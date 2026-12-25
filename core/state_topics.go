@@ -121,7 +121,8 @@ func (a *actor) queueState(topic string) {
 	case coreprotocol.TopicStatus:
 		var value coreprotocol.StatusSnapshot
 		if status := a.ws.Status; status != nil {
-			value = coreprotocol.StatusSnapshot{Version: status.Version(), Agents: status.Agents(), Issues: status.Issues(), Notifications: status.Notifications(true)}
+			value = coreprotocol.StatusSnapshot{Version: status.Version(), Agents: status.Agents(), Issues: status.Issues()}
+			value.AddNotices(status.LatestNotices())
 		}
 		value.Update = a.runtime.updateStatus()
 		run = func(context.Context) coreprotocol.WorkspaceState { return coreprotocol.WorkspaceState{Status: &value} }

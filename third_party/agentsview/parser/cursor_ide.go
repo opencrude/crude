@@ -375,6 +375,8 @@ type cursorIDEBubble struct {
 	Text           string                   `json:"text"`
 	CreatedAt      string                   `json:"createdAt"`
 	ToolFormerData *cursorIDEToolFormerData `json:"toolFormerData"`
+	// crudeRecord is the bubble's row, unchanged. (Crude)
+	crudeRecord string
 }
 
 func cursorIDEToolResultText(v jsontext.Value) string {
@@ -425,6 +427,7 @@ func loadCursorIDEBubble(
 		return nil, fmt.Errorf(
 			"decoding cursor IDE bubble %s:%s: %w", composerID, bubbleID, err)
 	}
+	bubble.crudeRecord = string(raw)
 	return &bubble, nil
 }
 
@@ -614,6 +617,7 @@ func parseCursorIDEComposer(
 
 	truncated := headerIncomplete
 	var messages []ParsedMessage
+	crudeLoose := []string{string(raw)} // the composer document (Crude)
 	for _, header := range doc.Headers {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -639,6 +643,7 @@ func parseCursorIDEComposer(
 		}
 		msg, ok := cursorIDEMessageFromBubble(len(messages), *bubble)
 		if !ok {
+			crudeLoose = append(crudeLoose, bubble.crudeRecord) // (Crude)
 			if bubble.Type == cursorIDEBubbleTypeUser ||
 				bubble.Type == cursorIDEBubbleTypeAssistant {
 				// A conversational bubble that exists but renders nothing is
@@ -656,6 +661,7 @@ func parseCursorIDEComposer(
 		// truncation guard compares it against the archived messages so a
 		// gap transcript can never drop archived content unnoticed.
 		msg.SourceUUID = header.BubbleID
+		completeCursorIDEMessage(&msg, bubble.crudeRecord, raw) // (Crude)
 		messages = append(messages, msg)
 	}
 	if len(messages) == 0 && !headerIncomplete {
@@ -728,6 +734,10 @@ func parseCursorIDEComposer(
 			Mtime: endedAt.UnixNano(),
 			Hash:  cursorIDEComposerHash(raw, digest),
 		},
+	}
+	sess.SourceRecords = crudeLoose // (Crude)
+	if cwd == "" {
+		sess.Gaps = append(sess.Gaps, "Cursor does not record the project folder of this chat.")
 	}
 
 	return &ParseResult{Session: sess, Messages: messages}, nil

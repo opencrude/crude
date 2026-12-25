@@ -67,9 +67,12 @@ func (v *WorkspaceView) RedeemAccountPlanReset(ctx context.Context, input corepr
 	err := v.Client.Call(ctx, v.ID, coreprotocol.AccountPlanReset, &input, &out)
 	return out, err
 }
-func (v *WorkspaceView) CapabilityRuntimeSnapshot(ctx context.Context) (coreprotocol.CapabilityResult, error) {
+
+// CapabilityRuntimeSnapshot observes the live capabilities. An observation
+// with the known digest comes back Unchanged and empty.
+func (v *WorkspaceView) CapabilityRuntimeSnapshot(ctx context.Context, known string) (coreprotocol.CapabilityResult, error) {
 	var out coreprotocol.CapabilityResult
-	err := v.Client.Call(ctx, v.ID, coreprotocol.CapabilityRuntime, &coreprotocol.Empty{}, &out)
+	err := v.Client.Call(ctx, v.ID, coreprotocol.CapabilityRuntime, &coreprotocol.CapabilityRuntimeRequest{Known: known}, &out)
 	return out, err
 }
 func (v *WorkspaceView) CapabilitySnapshot(ctx context.Context) (coreprotocol.CapabilityResult, error) {

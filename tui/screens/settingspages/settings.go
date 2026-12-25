@@ -21,6 +21,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/core/coreprotocol"
+	"crude/internal/termstream"
 	"crude/text/textencoding"
 	"crude/tui/cell"
 	"crude/tui/rendering"
@@ -237,6 +238,8 @@ type Model struct {
 	fetchGeneration map[string]uint64
 	accountEditor   *accountEdit
 	planUsage       planUsageState
+	runOn           termstream.RunOn
+	chooseRunOn     func(choice string) // tells the browser that views the shell (SetRunOn)
 	accountBusy     bool
 	accountError    string
 	// accountRemovals are the confirmed accounts of a group removal that
@@ -2051,6 +2054,15 @@ func (m *Model) handleFieldChanged(category int, fieldID string) {
 		m.syncTerminalCommand(m.categories[catTerminal].Form)
 		return
 	}
+	if category == catAppearance && fieldID == fieldRunOn {
+		// The browser keeps this choice and answers with its new state.
+		field := m.fieldAt(catAppearance, fieldRunOn)
+		field.Initial, field.Dirty = field.Value, false
+		if m.chooseRunOn != nil {
+			m.chooseRunOn(field.Value.String())
+		}
+		return
+	}
 	if category == catAppearance && fieldID == "preset" {
 		m.syncAppearanceColors()
 		return
@@ -2578,6 +2590,7 @@ func (m *Model) rebased(application, effective setting.App, overrides setting.Wo
 	m.retainInvalidWrapColumn(next, keep)
 	next.selected = m.selected
 	next.capabilitySnapshot = m.capabilitySnapshot
+	next.SetRunOn(m.runOn, m.chooseRunOn)
 	return next
 }
 

@@ -82,16 +82,16 @@ func (p *geminiProvider) parseSession(
 		root = gjson.ParseBytes(data)
 		if root.Get("messages").IsArray() ||
 			root.Get("sessionId").Exists() {
-			return parseGeminiJSONObject(
+			return completeGeminiSession(parseGeminiJSONObject(
 				path, project, machine, info, root,
-			)
+			))
 		}
 	}
 	if strings.EqualFold(filepath.Ext(path), ".jsonl") ||
 		bytes.IndexByte(data, '\n') >= 0 {
-		return parseGeminiJSONL(
+		return completeGeminiSession(parseGeminiJSONL(
 			path, project, machine, info, data,
-		)
+		))
 	}
 	return nil, nil, fmt.Errorf("invalid Gemini session in %s", path)
 }
@@ -121,6 +121,7 @@ func parseGeminiJSONObject(
 		if !ok {
 			return
 		}
+		keepRecord(&parsed, msg.Raw) // (Crude)
 		if parsed.Role == RoleUser && firstMessage == "" {
 			firstMessage = truncate(
 				strings.ReplaceAll(parsed.Content, "\n", " "),
@@ -157,6 +158,10 @@ func parseGeminiJSONL(
 		summary      string
 		records      = make([]gjson.Result, 0)
 		recordIDs    = make(map[string]int)
+		// versions keeps every record of a message, and loose the records
+		// that are not messages, unchanged. (Crude)
+		versions = make(map[int][]string)
+		loose    []string
 	)
 	for len(data) > 0 {
 		line, rest, _ := bytes.Cut(data, []byte("\n"))
@@ -170,6 +175,7 @@ func parseGeminiJSONL(
 			// file while the session is live, so a watcher scan
 			// can race a partial trailing write. Matches the
 			// Claude JSONL parser's skip-invalid behavior.
+			loose = append(loose, string(line)) // (Crude)
 			continue
 		}
 		rec := gjson.ParseBytes(line)
@@ -203,6 +209,7 @@ func parseGeminiJSONL(
 
 		msgType := rec.Get("type").Str
 		if msgType != "user" && msgType != "gemini" {
+			loose = append(loose, string(line)) // (Crude)
 			continue
 		}
 		msgID := rec.Get("id").Str
@@ -213,10 +220,12 @@ func parseGeminiJSONL(
 			// slot's role while keeping its chronological position.
 			if idx, ok := recordIDs[msgID]; ok {
 				records[idx] = rec
+				versions[idx] = append(versions[idx], string(line)) // (Crude)
 				continue
 			}
 			recordIDs[msgID] = len(records)
 		}
+		versions[len(records)] = []string{string(line)} // (Crude)
 		records = append(records, rec)
 	}
 	if sessionID == "" {
@@ -226,11 +235,13 @@ func parseGeminiJSONL(
 	}
 
 	messages := make([]ParsedMessage, 0, len(records))
-	for _, rec := range records {
+	for i, rec := range records {
 		parsed, ok := parseGeminiMessage(rec, len(messages))
 		if !ok {
+			loose = append(loose, versions[i]...) // (Crude)
 			continue
 		}
+		keepRecord(&parsed, versions[i]...)
 		if parsed.Role == RoleUser && firstMessage == "" {
 			firstMessage = truncate(
 				strings.ReplaceAll(parsed.Content, "\n", " "),
@@ -239,11 +250,13 @@ func parseGeminiJSONL(
 		}
 		messages = append(messages, parsed)
 	}
-	return buildGeminiSession(
+	sess := buildGeminiSession(
 		path, project, machine, info,
 		sessionID, startTime, lastUpdated,
 		firstMessage, summary, messages,
-	), messages, nil
+	)
+	sess.SourceRecords = loose
+	return sess, messages, nil
 }
 
 func parseGeminiMessage(
@@ -467,6 +480,9 @@ func extractGeminiContent(
 							ToolUseID:     rid,
 							ContentLength: toolResultContentLength(output),
 							ContentRaw:    output.Raw,
+							// The text that the person saw, which
+							// is whole when the output is not. (Crude)
+							Shown: geminiDisplay(tc),
 						})
 						return true
 					},

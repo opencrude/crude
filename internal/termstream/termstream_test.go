@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"strings"
@@ -330,5 +331,49 @@ func checkCanonical(t *testing.T, what string, in, out []byte) {
 	}
 	if !bytes.Equal(again, out) {
 		t.Fatalf("%s is not stable: %x -> %x -> %x", what, in, out, again)
+	}
+}
+
+// Colorful rows can be larger than a frame. They arrive in parts that a viewer
+// puts together again, and only the first part moves what it has.
+func TestLargeAheadRowsFitTheFrames(t *testing.T) {
+	line := func(row int) string { return fmt.Sprint(row, ":", strings.Repeat("\x1b[0;38;2;1;2;3mx", 90)) }
+	sent := Ahead{ID: "chat", Offset: 40, Content: 900, Step: 1, Serial: 7, Moved: 5}
+	for _, first := range []int{10, 200} {
+		var lines []string
+		for row := range 60 {
+			lines = append(lines, line(first+row))
+		}
+		sent.Rows = append(sent.Rows, AheadRows{First: first, Count: len(lines), ANSI: strings.Join(lines, "\r\n")})
+	}
+	parts := EncodeAhead(sent)
+	if len(parts) < 2 {
+		t.Fatal("the rows are not larger than a frame")
+	}
+	got := map[int]string{}
+	for i, part := range parts {
+		if len(part) > MaxPayload {
+			t.Fatalf("part %d has %d bytes", i, len(part))
+		}
+		a, err := DecodeAhead(part)
+		if err != nil || a.ID != "chat" || a.Offset != 40 || a.Serial != 7 || (a.Moved == 5) != (i == 0) {
+			t.Fatalf("part %d: %+v, %v", i, a, err)
+		}
+		for _, run := range a.Rows {
+			lines := strings.Split(run.ANSI, "\r\n")
+			if len(lines) != run.Count {
+				t.Fatalf("part %d has %d lines for %d rows", i, len(lines), run.Count)
+			}
+			for j, text := range lines {
+				got[run.First+j] = text
+			}
+		}
+	}
+	if len(got) != 120 || got[10] != line(10) || got[69] != line(69) || got[259] != line(259) {
+		t.Fatalf("%d rows arrived", len(got))
+	}
+	sent.Rows = []AheadRows{{First: 1, Count: 1, ANSI: strings.Repeat("x", MaxPayload)}}
+	if parts := EncodeAhead(sent); len(parts) != 1 || len(parts[0]) > MaxPayload {
+		t.Fatal("a row that fits no frame must not stop the position")
 	}
 }

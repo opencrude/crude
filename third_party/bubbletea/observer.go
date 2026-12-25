@@ -62,4 +62,7 @@ func WithObserver(observer Observer) ProgramOption {
 type timedInput struct {
 	msg Msg
 	at  time.Time
+	// wheel has the wheel steps that arrived after msg, itself one, before
+	// the loop could take it (forwardInput).
+	wheel []Msg
 }

@@ -211,13 +211,12 @@ Unknown fields are kept as raw evidence instead of being dropped.
   workspace or unknown format leaves no partial import and explains the next step.
 - Source tree checksum is unchanged after every one of these cases.
 
-**Status: open.** The standalone readers and regeneration tests are in the
-repository. The product workflow and eight-source acceptance are not complete.
-[PR #20](https://github.com/opencrude/crude/pull/20) also carries a
-read-only import of its own (`agent/sessionimport`, with fixtures captured
-from seven of the agents and an import browser); the
-[import handoff](../issues/2026-12-24-external-session-import.md) decides
-which reader set stays, so that one import path remains.
+**Status: open.** [PR #20](https://github.com/opencrude/crude/pull/20) builds
+the workflow on the pinned AgentsView readers: one import path, with reading
+over ACP kept as a second way for agents whose files Crude cannot read. Its
+evidence is recorded in the [import handoff](../issues/2026-12-24-external-session-import.md#progress),
+item by item. Open: a fixture from a real Cursor export, the visual capture of
+the browser and the Gate 1 measurements.
 
 ## Gate 4: native ACP
 

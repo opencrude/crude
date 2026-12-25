@@ -177,6 +177,17 @@ func (s *Session) bindAgentControl(ctx context.Context, live *turnloop.Agent, ta
 				bound.ExecutionID = input.Target.ExecutionID
 			}
 		}
+		if input.Arguments, err = control.ArrangeInput(input.Command, input.Arguments); err != nil {
+			return tools.ToolResult{}, err
+		}
+		if d, _ := control.Lookup(input.Command); d.Requires.Resource && bound.ResourceID == "" {
+			// The arguments name the resource already.
+			var named struct {
+				ID string `json:"id"`
+			}
+			_ = json.Unmarshal(input.Arguments, &named)
+			bound.ResourceID = named.ID
+		}
 		identity, _ := callCtx.Value(tools.ExecutionIdentityKey{}).(tools.ExecutionIdentity)
 		if identity.ToolCallID == "" || identity.RunID != caller.RunID {
 			return tools.ToolResult{}, errors.New("crude operation requires originating tool-call identity")
@@ -297,9 +308,9 @@ func discoveryJSON(descriptors []control.Descriptor, query string, offset int) (
 		ID     string         `json:"id"`
 		Scope  control.Scope  `json:"scope"`
 		Effect control.Effect `json:"effect"`
-		Input  struct {
-			Document json.RawMessage `json:"document"`
-		} `json:"input"`
+		// Input is the schema itself. A model copies the shape it sees here into
+		// the arguments.
+		Input        json.RawMessage      `json:"input"`
 		Requires     control.Requirements `json:"requires,omitzero"`
 		Availability control.Availability `json:"availability"`
 	}
@@ -309,7 +320,7 @@ func discoveryJSON(descriptors []control.Descriptor, query string, offset int) (
 	for _, d := range descriptors[offset:end] {
 		e := entry{ID: d.ID, Scope: d.Scope, Effect: d.Effect, Requires: d.Requires}
 		e.Availability = d.Availability
-		e.Input.Document = d.Input.Document
+		e.Input = d.Input.Document
 		if query == d.ID {
 			return json.Marshal([]entry{e})
 		}
@@ -319,7 +330,7 @@ func discoveryJSON(descriptors []control.Descriptor, query string, offset int) (
 			}
 			_ = json.Unmarshal(d.Input.Document, &desc)
 			desc.Description, _, _ = strings.Cut(desc.Description, ". ")
-			e.Input.Document, _ = json.Marshal(desc)
+			e.Input, _ = json.Marshal(desc)
 		}
 		out = append(out, e)
 	}

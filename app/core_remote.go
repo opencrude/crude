@@ -19,7 +19,6 @@ import (
 
 	"github.com/coder/websocket"
 
-	"crude/app/internal/webpage"
 	"crude/core"
 	"crude/core/coreprotocol"
 	"crude/core/remoteaccess"
@@ -528,7 +527,7 @@ func (h *coreRemote) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return h.terminals.serve(ctx, remotelink.WebSocket(socket), roundTrips)
 		})
 	default:
-		webpage.Serve(w, r, path)
+		clientPage.Serve(w, r, path)
 	}
 }
 

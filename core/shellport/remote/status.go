@@ -8,8 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace"
 	"crude/workspace/workstatus"
 
+	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/internal/metrics"
@@ -33,6 +35,11 @@ type statusReplica struct {
 	footerVersion uint64
 	unread        int
 	toast         *statuscenter.NotificationRecord
+	// notices is how far core.Notifications follow the core's history, and
+	// noticesWanted how far the core is. noticesFetching is the connection of
+	// the one read in flight.
+	notices, noticesWanted statuscenter.NoticeCursor
+	noticesFetching        *coreclient.Client
 }
 
 var _ shellport.StatusService = (*statusReplica)(nil)
@@ -50,11 +57,19 @@ func (s *statusReplica) fetch(ctx context.Context) (statusSnapshot, error) {
 // install adopts a core snapshot on the Update goroutine. It reports whether
 // the shell must re-read status.
 func (s *statusReplica) install(snapshot statusSnapshot) bool {
-	if snapshot.Version <= s.core.Version && s.version != 0 {
+	first, merged := s.version == 0, false
+	if snapshot.Notices.Log != "" {
+		// The notifications have their own cursor: they arrive in pieces.
+		if merged = s.mergeNotices(snapshot); merged {
+			s.version++
+		}
+		snapshot.Notifications = s.core.Notifications
+	}
+	if snapshot.Version <= s.core.Version && !first {
 		// The update status is core-wide and has no status-center version:
 		// a publication that changes only it is still newer.
 		if updateEqual(snapshot.Update, s.core.Update) {
-			return false
+			return merged
 		}
 		s.core.Update = snapshot.Update
 		s.version++
@@ -72,6 +87,98 @@ func (s *statusReplica) install(snapshot statusSnapshot) bool {
 	}
 	s.version++
 	return true
+}
+
+// mergeNotices applies changed notifications that follow the mirror's cursor. It
+// keeps the mirror when some before them are missing; fetchNotices reads those.
+func (s *statusReplica) mergeNotices(snapshot statusSnapshot) bool {
+	s.noticesWanted = snapshot.Notices
+	have := &s.notices
+	same := have.Log == snapshot.Notices.Log
+	switch {
+	case same && snapshot.Notices.Revision <= have.Revision:
+		return false
+	case snapshot.NoticesFrom == 0:
+		s.core.Notifications = snapshot.Notifications
+	case !same || have.Revision < snapshot.NoticesFrom:
+		return false
+	default:
+		removed := make(map[string]bool, len(snapshot.RemovedNotices))
+		for _, id := range snapshot.RemovedNotices {
+			removed[id] = true
+		}
+		kept := make([]statuscenter.NotificationRecord, 0, len(s.core.Notifications)+len(snapshot.Notifications))
+		changed := make(map[string]statuscenter.NotificationRecord, len(snapshot.Notifications))
+		for _, n := range snapshot.Notifications {
+			changed[n.ID] = n
+		}
+		for _, n := range s.core.Notifications {
+			if next, ok := changed[n.ID]; ok {
+				kept = append(kept, next)
+				delete(changed, n.ID)
+			} else if !removed[n.ID] {
+				kept = append(kept, n)
+			}
+		}
+		fresh := make([]statuscenter.NotificationRecord, 0, len(changed)+len(kept))
+		for _, n := range snapshot.Notifications {
+			if _, ok := changed[n.ID]; ok {
+				fresh = append(fresh, n)
+			}
+		}
+		s.core.Notifications = append(fresh, kept...)
+	}
+	*have = snapshot.Notices
+	return true
+}
+
+// noticesBatch is one read of notifications, applied on Update.
+type noticesBatch struct {
+	client   *coreclient.Client
+	snapshot statusSnapshot
+	err      error
+}
+
+// fetchNotices reads the notifications that the mirror does not have. It runs
+// behind everything that a person waits for.
+func (s *statusReplica) fetchNotices(client *coreclient.Client) {
+	want, have := s.noticesWanted, s.notices
+	if s.w == nil || client == nil || s.noticesFetching != nil || want.Log == "" || want.Log == have.Log && want.Revision <= have.Revision {
+		return
+	}
+	s.noticesFetching = client
+	s.w.services.push(func(ctx context.Context) {
+		var out statusSnapshot
+		err := s.w.call(ctx, coreprotocol.StatusNoticesMethod, &have, &out)
+		s.w.post(noticesBatch{client: client, snapshot: out, err: err})
+	})
+}
+
+// applyNotices runs on Update. A read for a replaced connection is dropped.
+func (s *statusReplica) applyNotices(batch noticesBatch, current *coreclient.Client) []any {
+	if s.noticesFetching != batch.client {
+		return nil
+	}
+	s.noticesFetching = nil
+	if batch.client != current {
+		s.fetchNotices(current)
+		return nil
+	}
+	if batch.err != nil {
+		s.w.logger.Warn("REMOTE", "notifications_failed", "error", batch.err.Error())
+		return nil
+	}
+	wanted := s.noticesWanted
+	changed := s.mergeNotices(batch.snapshot)
+	if wanted.Log == s.notices.Log && wanted.Revision > s.notices.Revision {
+		s.noticesWanted = wanted
+	}
+	s.fetchNotices(current)
+	if !changed {
+		return nil
+	}
+	s.version++
+	return []any{workspace.StatusCenterHydratedMsg{}}
 }
 
 // A replacement core starts a new version domain. Preserve private toasts but

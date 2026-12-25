@@ -68,6 +68,7 @@ func (m *App) setTouch(touch bool) {
 	m.viewer.keyboard.Reset()
 	if m.rootHost != nil {
 		m.rootHost.SetCoarsePointer(touch)
+		m.rootHost.SetViewer(touch && m.viewer.hosted != nil)
 		m.rootHost.SetCaretHidden(m.caretHidden())
 		m.rootHost.MarkLayout()
 	}
@@ -76,8 +77,23 @@ func (m *App) setTouch(touch bool) {
 			fw.MarkContentDirty()
 		}
 	}
+	m.dockPhoneWindows()
 	m.presentPhoneSheets()
 	m.forceFrame()
+}
+
+// dockPhoneWindows turns windows into full pages when a phone takes over the
+// shell: Settings that the person opens in a window on a desktop, and tabs
+// that they moved into one. A phone shows one surface at a time, and a page
+// keeps its edits.
+func (m *App) dockPhoneWindows() {
+	if m.Win == nil || !m.phoneChrome() {
+		return
+	}
+	m.settings.window = settingsWindow{}
+	for _, group := range m.Win.FloatingGroupIDs() {
+		m.moveWindowToMainTabs(group)
+	}
 }
 
 // pickDeviceFiles asks the viewer to let the person choose files on the

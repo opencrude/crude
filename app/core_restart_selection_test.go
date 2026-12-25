@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"crude/app/shellstart"
 	"crude/core/coreprotocol"
 	"crude/core/shellport/remote"
 	startuptui "crude/tui/startup"
@@ -15,7 +16,7 @@ func TestCoreRestartFailedAttachmentNeverOpensChooserOrAlternateWorkspace(t *tes
 	selection := coreprotocol.StartupSnapshot{Root: root}
 	fail := errors.New("exact destination became unavailable after inspection")
 	attaches, choices := 0, 0
-	chosen, ws, _, err := attachStartupSelection(t.Context(), root, true, coreprotocol.EntryIntent{Explicit: true, FileOnly: true}, selection,
+	chosen, ws, _, err := shellstart.Attach(t.Context(), root, true, coreprotocol.EntryIntent{Explicit: true, FileOnly: true}, selection,
 		func(context.Context, coreprotocol.StartupSnapshot) (startuptui.Selection, error) {
 			choices++
 			return startuptui.Selection{Root: t.TempDir()}, nil
@@ -36,7 +37,7 @@ func TestCoreRestartOrdinaryAttachmentFailureRetainsRepairChooser(t *testing.T) 
 	selection := coreprotocol.StartupSnapshot{Root: root}
 	attaches, choices := 0, 0
 	expected := new(remote.Workspace)
-	chosen, ws, _, err := attachStartupSelection(t.Context(), root, false, coreprotocol.EntryIntent{}, selection,
+	chosen, ws, _, err := shellstart.Attach(t.Context(), root, false, coreprotocol.EntryIntent{}, selection,
 		func(_ context.Context, observed coreprotocol.StartupSnapshot) (startuptui.Selection, error) {
 			choices++
 			if observed.PathError == "" || observed.Root != root {

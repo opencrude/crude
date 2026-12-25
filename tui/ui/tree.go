@@ -73,7 +73,10 @@ type Tree struct {
 // SetPitch gives every item rows rows, one touch target on a phone. The
 // row painter draws the item's line on the middle row; scrolling, hit
 // testing and the viewport count items.
-func (t *Tree) SetPitch(rows int) { t.pitch = max(1, rows) }
+func (t *Tree) SetPitch(rows int) {
+	t.pitch = max(1, rows)
+	t.scroll.SetStep(t.pitch)
+}
 
 // Pitch reports the rows one item takes.
 func (t *Tree) Pitch() int { return max(1, t.pitch) }

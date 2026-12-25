@@ -6,3 +6,4 @@ NAME-ALIAS	tui/rendering/markdown_reflow.go	ParagraphWrapRange	Keeps the ANSI li
 NAME-GETTER	agent/capability/host.go	routedClient.GetPrompt	Implements the MCP prompts/get request, whose concept is a get.
 NAME-GETTER	agent/capability/service.go	Service.GetPrompt	Implements the MCP prompts/get request, whose concept is a get.
 NAME-GETTER	agent/mcpclient/client.go	Manager.GetPrompt	Implements the MCP prompts/get request, whose concept is a get.
+LAYOUT-CHILD	app/deviceshell/deviceclient	-	The entry program of app/deviceshell. It is built only for GOOS=js, so the import is in run_js.go, which the package list of this computer does not show.

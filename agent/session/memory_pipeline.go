@@ -659,6 +659,9 @@ func (s *Session) extractWindow(parent context.Context, sessionID string, notify
 	if !notify {
 		savedTitles = nil
 	}
+	if len(saved)+len(commit.Reinforced) > 0 {
+		s.chooseStandingMemories(ctx, store)
+	}
 	if (batch.Summary != nil || len(savedTitles) > 0) && s.sender != nil {
 		s.sender.SendAgentEvent("memory_saved", map[string]any{
 			"count": len(savedTitles), "titles": savedTitles,
@@ -816,6 +819,8 @@ func (s *Session) runMemoryMaintenance(parent context.Context) {
 	// Knowledge is never archived for its age or for the size of the store.
 	// Recall ranks recency and relevance; only an explicit forget, merge or
 	// supersession retires a record.
+
+	s.chooseStandingMemories(ctx, store)
 
 	// LLM pass: rate-limited, threshold-gated, conservative.
 	if !s.shouldRunLLMConsolidation(ctx, store) {

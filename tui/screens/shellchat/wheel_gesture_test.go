@@ -55,7 +55,7 @@ func TestDeliberatePaneWheelAndBoundaryChainRemainEasy(t *testing.T) {
 	host.Layout()
 	before := s.ScrollModel().Offset()
 	host.Handle(tea.MouseWheelMsg{X: 5, Y: 3, Button: tea.MouseWheelUp})
-	if pane.Offset() != 19 || s.ScrollModel().Offset() != before {
+	if pane.Offset() != 20-ui.WheelNotch || s.ScrollModel().Offset() != before {
 		t.Fatal("fresh direct pane wheel not independent")
 	}
 	pane.ScrollTo(1)
@@ -178,11 +178,12 @@ func TestRecursiveWheelConservesDeltaAndInvalidatesExactAncestors(t *testing.T) 
 	var invalidated []string
 	s.onPaneScrollChain = func(ids []string) { invalidated = append(invalidated, ids...) }
 	before := s.ScrollModel().Offset()
-	// Warm the same direction on child, then place both near boundary. The
-	// accelerated second event has two rows: exactly1 child +1 parent.
+	// Start on the child, then place both near their boundary. A notch has
+	// three rows: exactly 1 for the child and 2 for its parent.
+	child.ScrollTo(10)
 	host.Handle(tea.MouseWheelMsg{X: 5, Y: 3, Button: tea.MouseWheelUp})
 	child.ScrollTo(1)
-	parent.ScrollTo(1)
+	parent.ScrollTo(ui.WheelNotch - 1)
 	invalidated = nil
 	*now = now.Add(20 * time.Millisecond)
 	host.Handle(tea.MouseWheelMsg{X: 5, Y: 3, Button: tea.MouseWheelUp})
@@ -200,7 +201,7 @@ func TestRecursiveWheelConservesDeltaAndInvalidatesExactAncestors(t *testing.T) 
 	outer := s.ScrollModel().Offset()
 	*now = now.Add(20 * time.Millisecond)
 	host.Handle(tea.MouseWheelMsg{X: 5, Y: 3, Button: tea.MouseWheelDown})
-	if s.ScrollModel().Offset() != outer+1 || child.Offset() != 0 {
+	if s.ScrollModel().Offset() != outer+ui.WheelNotch || child.Offset() != 0 {
 		t.Fatal("direction reversal stole ownership or accelerated correction")
 	}
 }
@@ -211,14 +212,14 @@ func TestPaneModelReplacementAndStreamingDoNotShareOldGesture(t *testing.T) {
 	host.MarkLayout()
 	host.Layout()
 	host.Handle(tea.MouseWheelMsg{X: 5, Y: 3, Button: tea.MouseWheelUp})
-	if pane.Offset() != 19 {
+	if pane.Offset() != 20-ui.WheelNotch {
 		t.Fatal("setup")
 	}
 	// Ordinary generation advance preserves exact model lifetime.
 	s.SetMessages(s.rows, PaintParams{SourceID: s.rowsSourceID, Generation: 2, Compose: s.paintState.compose, PaneLineMap: s.paintState.paneLineMap})
 	*now = now.Add(40 * time.Millisecond)
 	host.Handle(tea.MouseWheelMsg{X: 5, Y: 3, Button: tea.MouseWheelUp})
-	if pane.Offset() >= 19 {
+	if pane.Offset() >= 20-ui.WheelNotch {
 		t.Fatal("stream update broke valid pane gesture")
 	}
 	replacement := ui.NewScrollModel()

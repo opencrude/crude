@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"crude/types/setting"
+	"crude/types/statuscenter"
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
@@ -18,9 +19,17 @@ func (a *actor) executeOwner(request coreprotocol.Request) (coreprotocol.Respons
 	switch request.Method {
 	case coreprotocol.StatusSnapshotMethod:
 		status := a.ws.Status
-		return rpccall.Respond(request, coreprotocol.StatusSnapshot{
-			Version: status.Version(), Agents: status.Agents(), Issues: status.Issues(), Notifications: status.Notifications(true),
-		}), true
+		out := coreprotocol.StatusSnapshot{Version: status.Version(), Agents: status.Agents(), Issues: status.Issues()}
+		out.AddNotices(status.NoticesSince(statuscenter.NoticeCursor{}))
+		return rpccall.Respond(request, out), true
+	case coreprotocol.StatusNoticesMethod:
+		var in statuscenter.NoticeCursor
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return rpccall.Fault(request, "invalid_request", err.Error()), true
+		}
+		var out coreprotocol.StatusSnapshot
+		out.AddNotices(a.ws.Status.NoticesSince(in))
+		return rpccall.Respond(request, out), true
 	case coreprotocol.StatusMutateMethod:
 		var in coreprotocol.StatusMutation
 		if err := rpccall.DecodeRequest(request, &in); err != nil {

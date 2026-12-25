@@ -218,17 +218,6 @@ func mergeCapabilityRegistration(current *FileConfig, change captypes.Registrati
 	return nil
 }
 
-func providerPresets() []setting.ProviderPreset {
-	out := make([]setting.ProviderPreset, 0, len(provider.PresetList()))
-	for _, p := range provider.PresetList() {
-		out = append(out, setting.ProviderPreset{
-			ID: p.ID, Name: p.Name, HelpText: p.HelpText,
-			BaseURL: p.BaseURL, StandardID: p.StandardID,
-		})
-	}
-	return out
-}
-
 // initialSettingsFrom builds a workspace's initial settings from one config
 // snapshot, so the core can build workspaces from its latest committed config.
 func (a *App) initialSettingsFrom(fc FileConfig) setting.Settings {

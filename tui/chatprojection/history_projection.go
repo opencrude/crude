@@ -40,4 +40,6 @@ func (r *Renderer) KeepHistoryPresentation(previous *Renderer) {
 		}
 	}
 	r.SetThinkingPanes(previous.thinkingPanes)
+	previous.HoldForHistory()
+	r.hold, previous.hold = previous.hold, nil
 }

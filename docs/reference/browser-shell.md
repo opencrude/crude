@@ -1,7 +1,7 @@
 # Browser shell
 
 > Status: Current reference — the browser client, its end-to-end link,
-> pairing, and the shell that the core hosts for each paired browser.
+> pairing, and the shell that runs in the browser or on the core's computer.
 
 The `crude` binary carries a complete browser client. A phone, tablet, TV or
 other computer opens the core's address in Chrome, Safari or Firefox, pairs
@@ -24,9 +24,12 @@ ciphertext.
 | Admission | `core/remoteaccess` | Core identity, paired devices, the pairing window, revocation |
 | Hosted shell | `app/web_terminal.go`, `app/web_shell.go` | One `crude -web-shell` process for each connected browser device |
 | Terminal stream | `internal/termstream` | Frames between the browser and its hosted shell |
-| Browser client | `app/internal/webclient` | Go program built for `GOOS=js`: binds the session to the page |
+| Shell on the device | `app/deviceshell/deviceclient`, `app/deviceshell` | The whole Crude interface built for `GOOS=js`, in a worker of the page |
+| Shared shell parts | `app/webshell`, `app/shellstart` | The browser terminal and the start steps of both kinds of shell |
+| Browser client | `app/internal/webclient` | Small Go program for `GOOS=js`: the link to a hosted shell, and pairing |
+| Page binding | `app/internal/pagebridge` | `globalThis.crudeClient`, the same for both programs |
 | Browser session | `app/internal/browsersession` | Link, stream, Kitty graphics, clipboard; no browser code, so it builds and is tested on every platform |
-| Page | `app/internal/webpage` | `index.html`, `crude.js`, `pairing.js`, `crude.css`, service worker, embedded bundle |
+| Page | `app/internal/webpage` | `index.html`, `crude.js` (connection, terminal view), `input.js` (fingers, keys), `scroll.js` (scrolling by pixels), `device.js`, `shell-worker.js`, `device-files.js` and `downloads.js` (the shell on the device), service worker, embedded bundle |
 | Terminal | `third_party/ghostty-web` | Vendored ghostty-web 0.4.0 |
 
 `go run ./tools/webbuild` (part of `make build`, `scripts/build.sh` and
@@ -194,6 +197,60 @@ the production carrier, and the link trusts nothing about it.
   access directory. Devices saved by a Crude before the web link hold no link
   identity and must pair again.
 
+## Where Crude runs
+
+A browser can run the shell itself, or show one that runs on the computer.
+Both draw the same interface through the same terminal stream.
+
+| Choice | What it does |
+|---|---|
+| **Automatic** (default) | Starts on the computer at once and downloads the shell for the device behind it, once for each version. After that Crude opens on the device. A browser with data saver on does not download by itself. |
+| **This device** | Keystrokes, menus and scrolling never wait for the network. Only core requests cross the link. |
+| **Computer** | No download. Each frame crosses the link. |
+
+The choice is on **Settings → Appearance → This device**, in the connection
+details of the app bar, and under **Details** on the page's connection card. It
+belongs to the browser (`crude.runOn` in its storage), not to a workspace or an
+account. The page reports the choice, the place and the download with the
+`run-on` event (`termstream.RunOn`); the shell asks for a change with the RunOn
+frame. A browser without `DecompressionStream` always uses the computer.
+
+- **Moving.** The new shell starts beside the old one. The old one stays on the
+  screen, with a moving line at the top, until the new one draws. If the new one
+  does not draw within 45 seconds, nothing changes and a notice says so.
+- **Download.** `downloads.js` fetches the compressed shell in parts of 256 KiB
+  that stay on the device. A dropped connection continues where it stopped, also
+  after the page was closed. The finished file is checked against the build's
+  digest, then kept decoded as one cache entry. The browser keeps its compiled
+  code with that entry, which cuts a start on a phone from about eight seconds
+  to less than three.
+- **State.** `device-files.js` is the file system of the worker. It keeps the
+  drafts and view memory of the profile `page-<device>` in IndexedDB. A shell on
+  the computer has its own profile (`web-<device>`), so drafts and open tabs do
+  not move between the two places.
+- **Clock.** All times in the state are the core's, and the clock of a phone can
+  be minutes away. The core sends its time when a session opens
+  (`Welcome.CoreTime`), and the worker's clock follows it, so ages and running
+  times are right.
+- **PDF pages.** The core's PDF engine draws them (`pdfdoc.Server`), and the
+  shell asks for one part at a time through `pdfdoc.RemoteSource`. The source
+  learns the file's version when it opens. Highlights and notes are saved only
+  for a file with a known version, in the profile of the device.
+- **Link.** The shell connects to `/link` as a native client does, with the
+  device's own identity. A link that drops while it opens is dialed again inside
+  the running shell for up to 30 seconds. Then the page tries again, with pauses
+  of up to 30 seconds.
+- **Updates.** A core of another build never takes the shell again. The shell
+  saves its drafts and ends with `version`, and the page loads the new one by
+  itself. If a page that was just loaded still does not fit, Crude runs on the
+  computer until the next load.
+
+**The last screen.** A touch page keeps a picture of the screen in IndexedDB for
+seven days, and shows it while Crude opens. It takes no input and goes when the
+shell has drawn. Forgetting the pairing deletes it. The shell opens the chat
+again that was on the screen (`tui.WithReturnToChat`); a terminal window never
+does that.
+
 ## Hosted shell
 
 A browser device that connects to `/terminal` gets its own shell: the core
@@ -228,6 +285,9 @@ Each frame is a kind byte, a uvarint length and at most 32 KiB of payload.
 | Notify 17, Withdraw 18 | shell → browser | desktop notifications |
 | Close 19 | core → browser | reason and message |
 | Keyboard 20 | shell → browser | the on-screen keyboard for the focus: 0 none, 1 prose, 2 code or a terminal (with the key bar), 3 a number |
+| Touch 22 | shell → browser | what fingers can do on this frame: the areas that follow them, the rows that scroll, the ends of the selection |
+| Ahead 24 | shell → browser | styled rows above and below the view of the surface that a finger scrolls, and its position ([scrolling](#scrolling-by-pixels)). An event larger than a frame arrives in parts |
+| RunOn 23 | shell → browser | where the person wants Crude to run |
 | PickFiles 21 | shell → browser | the zero-based cell of the composer that asked: open the device's file chooser and offer the chosen files there |
 
 The core relays every shell → browser kind above to the attached viewer
@@ -307,7 +367,8 @@ part through `ui.TouchSurface`, `ui.TouchCanvas`, `ui.TextPicker` and
 finger at once. `Finger` in `input.js` tells these apart. A finger rolls while
 it taps, so a press that slips stays a tap until a row or the drawer moved. A
 flick glides and stops at the end of the content; a touch on moving content
-only stops it, and a touch after it came to rest is a tap. A sideways drag goes
+only stops it, and a touch after it came to rest is a tap. A short press that
+moved less than a row is a tap: the rows that it asked for go back first. A sideways drag goes
 to Crude, whose navigation drawer follows the finger. The page never asks for
 full screen. Crude
 asks for the on-screen keyboard when the focus moves into text and puts it
@@ -329,6 +390,98 @@ page also takes the focus out of the text, so that the next tap does not bring
 the keyboard back. The page retries when the network returns.
 Closing a handle uses no dynamic JavaScript, including after a dropped link.
 
+### Scrolling by pixels
+
+A terminal moves its content by whole rows. `scroll.js` makes that follow a
+finger by pixels at the rate of the screen.
+
+- All distances are in terminal rows, not items. `TouchScroll.step` is the
+  height of one item. `Motion` keeps the distance from the press, including
+  the first movement that cleared the tap threshold. It moves the picture on
+  the phone, without waiting for the shell. A flick slows to a stop. A slow
+  release or a touch that catches a flick keeps the exact position.
+- `Ahead` gives the browser the visible surface, its absolute offset and styled
+  rows near it. The browser keeps the text within `termstream.AheadKeep` rows
+  on either side. It draws nearby tiles with Ghostty and the same icon and
+  picture layers as the visible terminal. A `moved` delta renumbers the cached
+  rows and the finger together when older messages arrive. A reset invalidates
+  the rows. A different surface never inherits the previous strip.
+- A `scroll` gesture gives the shell the new absolute position. The shell can
+  skip intermediate requests. Its `serial` reply distinguishes the latest
+  request from an old frame at the same offset after a reversal. Its `origin`
+  says which numbering the row belongs to: older messages can come in above it
+  while it is on its way, and the shell then counts it anew. During a
+  glide the page requests up to 48 rows ahead. It slows before a gap in
+  the cached rows, or before pictures that are still being decoded, without
+  replaying lost motion. A drag still follows the
+  finger directly.
+- In the shell, `ui.AheadPainter` paints content rows out of view without a
+  change to the component. Lists, trees, tables, the chat and PDF pages have
+  it. `aheadFeature` sends the closest missing rows first, at most `aheadFrame`
+  for one frame, and compares what the browser has every `aheadCheck`.
+  `tea.View.Written` sends them after the output of their frame. On a phone the
+  chat also reads earlier pages before a finger reaches them (`readChatAhead`).
+- On surfaces without `Ahead`, wheel requests use whole items. On a reversal,
+  the browser waits for outstanding wheels before it sends wheels the other
+  way. The finger still moves the strip immediately where the scroll area is
+  known. When it is not known, the first pair of terminal frames that share
+  moving text identifies it.
+- `SmoothScroll` moves the strip in whole screen pixels to keep text sharp.
+  A missing row shows the page background. Fixed controls show through holes.
+  If the strip rests between items, it stays on screen. Touches, selection
+  handles and the saved screen use the same displacement. A tap or long press
+  on the strip names the content row, including a partial row outside the
+  terminal. The shell positions and activates it in one operation.
+- Ghostty still parses every output. It skips only glyphs hidden behind the
+  strip and redraws them before the clip changes or the strip disappears.
+  `pictures.js` joins adjacent Kitty cells of the same image into rectangles.
+  A rectangle can stay on the canvas if its cells, geometry, bitmap and
+  placement still match. A replacement image redraws even if the cells did
+  not change. A picture that is still being decoded, or that the shell took
+  back, clears nothing: what is there stays until the next one can be drawn.
+
+### Zooming pictures and documents
+
+`TouchArea.plane` describes a drawing in cells, including fractional positions.
+`plane.js` moves the decoded tiles on one canvas under the fingers. The point
+between the fingers stays in place as their distance changes. A second finger
+can take over a pan or a fractional row in the scrolling strip. Over a document
+or picture, both fingers can lift one at a time without a jump. A double tap
+zooms in at the tap or returns to fit. A pen still uses one finger, and one
+finger still turns a 3D scene.
+
+A `look` hint, at most once per 120 ms, lets the shell prepare pictures. It
+does not move the view. Only the final `zoom` or `pan` and its end change the
+shell. The gesture includes the exact anchor and a serial. The page retains
+the old drawing while new tiles arrive, clips around fixed controls, and waits
+for the matching position, `ready` and all visible bitmaps. It aligns with the
+terminal's whole cells before removing the canvas. A scene fades to its new
+perspective. Switching documents, resizing or replacing the shell retires the
+old drawing. Surfaces without a plane still send their steps to the shell.
+
+A finger can throw a zoomed page several views away before a sharp tile of that
+place exists. `pdfview/soft.go` keeps a picture 300 pixels wide of each page
+within six views, up to 14 pages, and measures those pages first. They are
+`soft` tiles of the plane: drawn below all others, kept when the zoom changes,
+and never a reason to show the view as ready.
+
+The space between two pages has the same size at every zoom, so `Plane.pages`
+names the pages near the view. The old and the new drawing meet at the page
+under the fingers. While a document loads, two fingers are already for it and
+never change the text size of Crude.
+
+### Pictures in the shell on the device
+
+The worker of the shell has one thread, and Go decodes and encodes pictures
+slowly there. The browser does that work (`tui/imagepreview/browser_js.go`):
+
+- The image viewer sends the file as it is. The page decodes it and keeps at
+  most 16 megapixels of it. The shell only knows its size.
+- Other pictures, such as those in a chat, are decoded in a helper worker.
+- A picture with at most 256 colors, as a page of text has, becomes a PNG with
+  a palette. That is several times faster and smaller on every computer. The
+  helper encodes other large pictures.
+
 ## What the page trusts
 
 The link protects the session, but the page's own code arrives over the hop
@@ -342,6 +495,7 @@ sessions or pair a device without the owner's approval on the computer.
 | Test | Covers |
 |---|---|
 | `make web-client test-browser` (`TestBrowserPairingPage`, with Chrome and the `scripts/demo-video` dependencies installed) | Opens a host-generated link in an isolated headless browser. Checks the grouped identity and matching emoji below it before and after pressing **Pair**. Set `CHROME` if `google-chrome` is not on PATH. |
+| `TestBrowserScrolling` | The scroll area, the size of each move, fixed controls and the motion of drags and flicks over links from 30 to 400 ms, in Node |
 | `make test-browser` (`TestBrowserClientEndToEnd`, `TestBrowserPageScripts`) | The client built for the web, in Node with the vendored ghostty-web terminal core, against a real endpoint, and the page's scripts and pairing links: pairing with the emoji, the hosted stream, output and screen contents, Kitty image, clipboard, size and cursor answers, input, resize, notifications, revoke, a revoked seed |
 | `core/remotelink` tests, `FuzzAccept`, `FuzzRecord` | Handshake, refusals, pinning, ratchet, close |
 | `core/remoteaccess` tests, `FuzzCoreRemoteAuthority`, `FuzzCoreRemoteRegistry` | Window, decisions, revocation, registry files |

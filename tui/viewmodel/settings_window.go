@@ -31,8 +31,11 @@ const (
 	windowScopeID                 = windowNavID + "/scope"
 )
 
+// windowedSettings reports whether Settings opens in its own window. The
+// choice is for a screen that has room beside a window: on a phone, Settings
+// pages are always full pages.
 func (m *App) windowedSettings() bool {
-	if m.ws == nil {
+	if m.ws == nil || m.phoneChrome() {
 		return false
 	}
 	v := m.ws.LoadAppSettings().UI.SettingsWindow

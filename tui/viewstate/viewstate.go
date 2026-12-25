@@ -23,12 +23,14 @@ import (
 // session storage, so each shell keeps its own choices while several shells
 // share one workspace. Inventory and canonical state stay with the workspace.
 type Memory struct {
-	Version            int                 `json:"version"`
-	Layout             ToolLayout          `json:"layout"`
-	MinimizedAgents    []string            `json:"minimized_agents,omitempty"`
-	OpenedAgents       []string            `json:"opened_agents,omitempty"`
-	MinimizedAgentTabs []string            `json:"minimized_agent_tabs,omitempty"`
-	SelectedAgent      string              `json:"selected_agent,omitempty"`
+	Version            int        `json:"version"`
+	Layout             ToolLayout `json:"layout"`
+	MinimizedAgents    []string   `json:"minimized_agents,omitempty"`
+	OpenedAgents       []string   `json:"opened_agents,omitempty"`
+	MinimizedAgentTabs []string   `json:"minimized_agent_tabs,omitempty"`
+	SelectedAgent      string     `json:"selected_agent,omitempty"`
+	// AgentShown reports that its chat was the page on the screen.
+	AgentShown         bool                `json:"agent_shown,omitempty"`
 	FoldedAgents       []string            `json:"folded_agents,omitempty"`
 	ShowHiddenFiles    *bool               `json:"show_hidden_files,omitempty"`
 	SidebarHidden      bool                `json:"sidebar_hidden,omitempty"`

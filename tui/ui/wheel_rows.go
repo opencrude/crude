@@ -2,18 +2,18 @@ package ui
 
 import tea "charm.land/bubbletea/v2"
 
-// WheelNotch is how many rows one notch of a mouse wheel scrolls.
+// WheelNotch is how many rows a single notch of a mouse wheel scrolls.
 const WheelNotch = 3
 
 // WheelRows reports how many rows one wheel event scrolls. A mouse wheel
-// moves a notch at a time. A finger drags the content itself: its viewer
+// moves a notch at a time, and further with more effort (WheelEffort). A finger drags the content itself: its viewer
 // sends one event for each row the finger moved, so the content stays under
 // the finger.
 func (e Event) WheelRows() int {
 	if e.Finger {
 		return 1
 	}
-	return WheelNotch
+	return max(WheelNotch, e.rows)
 }
 
 // WheelDelta is the signed vertical scroll of a wheel event in rows: down is
@@ -36,7 +36,7 @@ func (e Event) WheelDelta() int {
 type WheelRest struct{ rows int }
 
 // Items is the signed number of items to scroll in a list whose items take
-// pitch rows each. A mouse notch scrolls WheelNotch items.
+// pitch rows each. A single mouse notch scrolls WheelNotch items.
 func (r *WheelRest) Items(evt Event, pitch int) int {
 	delta := evt.WheelDelta()
 	if !evt.Finger || pitch <= 1 || delta == 0 {
@@ -59,5 +59,5 @@ func (r *WheelRest) Notches(evt Event) int {
 		return r.Items(evt, WheelNotch)
 	}
 	r.rows = 0
-	return evt.WheelDelta() / WheelNotch
+	return evt.WheelDelta() / evt.WheelRows()
 }

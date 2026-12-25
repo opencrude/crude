@@ -394,8 +394,7 @@ mutable Workspace.
 
 A stream that has consumed the peer’s FIN and sent its own has completed both
 directions. Releasing its handle must not replace data or a FIN still in flight
-with a reset. In particular, the SDK waits for EOF to confirm release of a
-cancellable read’s result. An unfinished stream can still be cancelled to
+with a reset. In particular, the SDK reads EOF to confirm release of a result. An unfinished stream can still be cancelled to
 interrupt a blocked reader or writer.
 
 Protocol v2 uses generated MessagePack tuple codecs from the Go types, not JSON
@@ -438,10 +437,11 @@ socket/named-pipe mux or the end-to-end device link inside a
 WebSocket ([browser shell](browser-shell.md#link)). The byte-stream mux schedules
 control/input/interactive/bulk classes with bounded weighted service **8:4:2:1**. This is local scheduling, not a
 peer-negotiated priority protocol or a guarantee against physical network delay.
-Every network carrier uses the same per-direction compression wrapper: control,
-input and a first write below 256 bytes select identity; eligible directions keep
-one standard zstd frame/history through FIN, with synchronous flushes and bounded
-records. Streams never share compression history across trust boundaries. Local
+Every network carrier uses the same per-direction compression wrapper: control
+and input select identity. Other directions send short writes as they are until
+the first write of 256 bytes or more, and from there keep one standard zstd
+frame/history through FIN, with synchronous flushes and bounded records. So a
+large result is compressed although a short acknowledgment came before it. Streams never share compression history across trust boundaries. Local
 IPC is uncompressed. There is no timer-delayed compression batch.
 
 | Boundary | Limit/policy |
@@ -457,6 +457,10 @@ IPC is uncompressed. There is no timer-delayed compression batch.
 | Terminal history read | 512 rows per page; bounded engine grid/history |
 | Retained session grace | 15 minutes by default after carrier loss |
 
+A bulk transfer counts as a workspace operation only while it uses the workspace.
+The core ends that operation before the last message, so a client that continues with
+a clear or a close does not meet its own finished transfer.
+
 The first control stream exchanges Hello/Welcome. The independent session secret
 resumes the same owner over a replacement carrier; lease and topic cursors survive
 within grace. Clean session close ends it; carrier failure does not. When a
@@ -465,7 +469,10 @@ cancellation or close. They do not retry a stream on the dead link. Resume
 reattaches to exact command preimages and applied topic cursors, never replays an
 effect under a new identity. A retained result exists only for a call the client
 still awaits. The final ACK and the unretained `session.release_commands` request
-release it. A stream failure alone never proves abandonment; no elapsed-time
+release it. The caller gets a decoded result at once.
+The SDK reads the core's confirmation later, and the result keeps its window slot
+until then: that answer costs one more round trip, which doubled the time of every
+request and opened file on a slow link. A stream failure alone never proves abandonment; no elapsed-time
 heuristic drops a result that a reconnecting caller still awaits. The SDK queues
 a release when it holds a result whose ACK was lost or abandons a call, and sends
 it over the current or replacement carrier. A later call with the same identity
@@ -530,6 +537,20 @@ publications. Carrier byte credit still limits writes. ACKs advance only the
 exact sent prefix, and resume starts at the shell's applied cursor. An
 evicted gap drains the sent entries before reset; the initial and gap
 snapshots each require their own applied ACK before any deltas follow.
+
+**One view for each attachment.** The reply to `workspace.attach` carries the
+workspace view and `topic`, the last workspace publication that the view
+contains. The shell applies the view as its first publication and follows the
+topic from there. The view is the largest message of an open, so the core never
+sends it a second time as an initial snapshot.
+
+**Notifications follow a cursor.** The Status topic changes with every step of an
+agent, and a workspace keeps up to a thousand notifications. A status update
+therefore carries only the last changes (`notices_from`, `notices`,
+`removed_notices`), and a shell merges those that follow its own cursor. A shell
+that is further behind, also a new one, reads `status.notices` once, after its
+first screen. `status.snapshot` is complete; a shell on another computer does not
+ask for it, because the topic brings the same state.
 
 Workspace transcript publications compare semantic agent metadata independently
 of conversation/token and Status Center observation clocks. Token suffixes carry
@@ -637,7 +658,9 @@ Ordinary mutation `Call`/`CallWith` still abandon only their waiter on
 cancellation and retain uncertainty; they do not acquire implicit effect cancellation.
 A decoded result remains known even if release confirmation fails; that distinct
 cleanup state (`ResultKnown=true`, `completed_cleanup_unconfirmed`) must never
-authorize replay or be described as an unknown result. The joined path sends its
+authorize replay or be described as an unknown result. It exists only for a caller
+that cancelled; without cancellation the result returns first and the release ledger
+settles its confirmation. The joined path sends its
 final ACK and client FIN before receiving the server's release-confirmation FIN;
 the server waits for both instead of resetting an unread client direction.
 Before a result is known, failed cancellation/cleanup preserves the original
@@ -838,7 +861,9 @@ requests; that lifecycle and its budget-status topic remain integration work.
 
 Passive `settings.capability.runtime` and `.snapshot` reads bypass the serialized
 settings lane so a pending Connect/Sign in cannot starve home polling. Editable
-settings reads and writes remain ordered after prior publication. Each shell's
+settings reads and writes remain ordered after prior publication. A shell looks
+every two seconds and names the digest of the observation it has; an unchanged
+one comes back as a few bytes. Each shell's
 explicit capability refresh has its own sequence as well as workspace generation;
 cancelled or superseded results cannot replace newer success or cancel a newer poll.
 

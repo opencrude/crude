@@ -458,16 +458,23 @@ const (
 
 // columnWidths sizes every column from all visible rows together, so each
 // column has one width and one position for the whole table. Output and Stop
-// follow the metadata. Space goes, in order, to a short job name and each
+// end at the right margin. Space goes, in order, to a short job name and each
 // row's state, the elapsed time, a recognizable job name, some status detail,
-// the handle, and then to the job name and status up to their full text. The
-// time is whole or absent, never cut. PID and exit evidence belong to the
-// expanded result.
+// the handle, and then to the job name and status up to their full text. The job
+// column takes what is left, so no space is wasted beside the table. The time
+// is whole or absent, never cut. PID and exit evidence belong to the expanded
+// result.
 func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	gap := ui.TableMinGap
 	var c columnLayout
 	g := s.jobGutters(total)
+	// The buttons keep off the edge where a row has cells for it.
 	right := total
+	if total >= 100 {
+		right -= 2
+	} else if total >= 60 {
+		right--
+	}
 	reserve := func(w int) (int, int) {
 		w = min(max(0, right), w)
 		right -= w
@@ -562,9 +569,8 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 		ui.FitTableWidths(widths[:], floors[:], flex)
 		c.commandW, c.statusW = widths[0], widths[1]
 	}
-	c.commandW = min(c.commandW, max(0, flex))
+	c.commandW = min(max(c.commandW, flex-c.statusW), max(0, flex))
 	c.statusX = c.commandX + c.commandW + gap
-	// Keep controls together with their row, even in a wide terminal.
 	next := c.statusX + c.statusW + gap
 	if c.ownerW > 0 {
 		c.ownerX = next

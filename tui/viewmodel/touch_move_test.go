@@ -32,8 +32,8 @@ func phonePDF(t *testing.T) (phoneFinger, sceneSink) {
 func TestPhoneFingersMoveAndZoomAPDF(t *testing.T) {
 	f, _ := phonePDF(t)
 	view := f.app.activePDFView()
-	if !strings.Contains(f.app.viewer.touchShown, `"rows":true`) || strings.Contains(f.app.viewer.touchShown, `"columns":true`) {
-		t.Fatalf("a page that fits its width moves sideways or not at all: %s", f.app.viewer.touchShown)
+	if shown := f.app.viewer.touchShown; !strings.Contains(shown, `"areas":[`) || strings.Contains(shown, `"rows":true`) || strings.Contains(shown, `"columns":true`) {
+		t.Fatalf("two fingers must zoom a page that fits its width, and one slide it as a list: %s", shown)
 	}
 	at := termstream.Gesture{X: 20, Y: 20}
 	pan := func(columns, rows float64) {
@@ -225,5 +225,34 @@ func TestPhoneFingerDrawsOnAPage(t *testing.T) {
 	f.gesture(termstream.Gesture{Name: termstream.GestureZoomEnd})
 	if got := page.State(); got.Zoom <= after.Zoom {
 		t.Fatalf("two fingers did not zoom with the pen out: %d%%", got.Zoom)
+	}
+}
+
+// A page that fits the width slides under the finger as a list does. The rows
+// around the view come with pictures that the page of the browser already has.
+func TestPhoneSlidesAPDF(t *testing.T) {
+	f, sink := phonePDF(t)
+	view := f.app.activePDFView()
+	page := newSlidingPage(t, f.app)
+	uploaded := map[uint32]bool{}
+	ready := func() bool {
+		for range 8 { // the clock goes on while the pictures are drawn
+			shown := f.app.View()
+			for _, placement := range shown.Images {
+				uploaded[placement.Image.ID()] = true
+			}
+			if shown.Written != nil {
+				shown.Written()
+			}
+		}
+		return page.now.ID == string(view.ID()) && page.has(page.now.Offset, page.now.Offset+page.now.H+10)
+	}
+	pumpPDF(t, f.app, sink, ready)
+	page.matches("at the start of the PDF")
+	f.gesture(termstream.Gesture{Name: termstream.GestureScroll, X: 20, Y: 20, Row: 7.3})
+	pumpPDF(t, f.app, sink, func() bool { return ready() && page.now.Offset == 7 })
+	page.matches("seven rows down")
+	if len(uploaded) == 0 {
+		t.Fatal("the rows have no pictures")
 	}
 }

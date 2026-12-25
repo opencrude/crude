@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"crude/internal/fileuri"
+
+	_ "modernc.org/sqlite" // The tests write the agents' databases as the agents do.
 )
 
 func TestDamagedRecordsAreReportedAndTheRestIsRead(t *testing.T) {
@@ -86,7 +88,7 @@ func TestADamagedDatabaseIsAProblemNotAnEmptyList(t *testing.T) {
 	if len(page.Entries) != 0 || len(page.Problems) != 1 || page.Problems[0].Source != "opencode" {
 		t.Fatalf("page %+v", page)
 	}
-	_, err = catalog.Read(context.Background(), Entry{Source: "opencode", ID: "x", Locator: db + "#x"})
+	_, err = catalog.Read(context.Background(), Entry{Source: "opencode", ID: "x", Locator: "opencode\n" + filepath.Dir(db) + "\nx"})
 	if err == nil {
 		t.Fatal("a damaged database was read")
 	}
@@ -106,9 +108,17 @@ func TestARunningAgentsDatabaseIsReadFromACopy(t *testing.T) {
 	defer writer.Close()
 	writer.SetMaxOpenConns(1)
 	now := time.Now().UnixMilli()
-	if _, err := writer.Exec(`INSERT INTO session (id, project_id, slug, directory, title, version, time_created, time_updated)
-		SELECT 'ses_new', project_id, 'new', directory, 'Only in the log', version, ?, ? FROM session LIMIT 1`, now, now); err != nil {
-		t.Fatal(err)
+	for _, statement := range []string{
+		`INSERT INTO session (id, project_id, slug, directory, title, version, time_created, time_updated)
+		SELECT 'ses_new', project_id, 'new', directory, 'Only in the log', version, ?1, ?1 FROM session LIMIT 1`,
+		`INSERT INTO message (id, session_id, time_created, time_updated, data)
+		VALUES ('msg_new', 'ses_new', ?1, ?1, '{"role":"user","time":{"created":' || ?1 || '}}')`,
+		`INSERT INTO part (id, message_id, session_id, time_created, time_updated, data)
+		VALUES ('prt_new', 'msg_new', 'ses_new', ?1, ?1, '{"type":"text","text":"Written while Crude reads."}')`,
+	} {
+		if _, err := writer.Exec(statement, now); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := os.Stat(path + "-wal"); err != nil {
 		t.Fatalf("the test needs a write-ahead log: %v", err)
@@ -126,13 +136,23 @@ func TestARunningAgentsDatabaseIsReadFromACopy(t *testing.T) {
 
 func TestALocatorOutsideTheSourceIsRefused(t *testing.T) {
 	catalog, root := fixtureCatalog(t, "pi")
-	secret := filepath.Join(root, "secret.jsonl")
-	if err := os.WriteFile(secret, []byte(`{"type":"session","id":"x"}`+"\n"), 0o600); err != nil {
+	secret := filepath.Join(root, "secret")
+	if err := os.MkdirAll(secret, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, locator := range []string{secret, filepath.Join(root, "home", ".pi", "agent", "sessions", "..", "..", "..", "secret.jsonl")} {
+	if err := os.WriteFile(filepath.Join(secret, "2026-01-01T00-00-00-000Z_x.jsonl"), []byte(`{"type":"session","version":3,"id":"x","timestamp":"2026-01-01T00:00:00Z","cwd":"/x"}`+"\n"+
+		`{"type":"message","id":"m","timestamp":"2026-01-01T00:00:01Z","message":{"role":"user","content":"secret"}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sessions := filepath.Join(root, "home", ".pi", "agent", "sessions")
+	for _, locator := range []string{
+		"pi\n" + secret + "\n" + filepath.Join(secret, "2026-01-01T00-00-00-000Z_x.jsonl"),
+		"pi\n" + filepath.Join(sessions, "..", "..", "..", "..", "secret") + "\nx",
+		"pi\n" + sessions + "\n" + filepath.Join(sessions, "..", "..", "..", "..", "secret", "2026-01-01T00-00-00-000Z_x.jsonl"),
+		"claude\n" + sessions + "\nx",
+	} {
 		if _, err := catalog.Read(context.Background(), Entry{Source: "pi", Locator: locator}); err == nil {
-			t.Fatalf("%s was read", locator)
+			t.Fatalf("%q was read", locator)
 		}
 	}
 }
@@ -143,7 +163,7 @@ func TestAnUnknownFormatIsReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	catalog := &Catalog{Env: Environment{Home: home, GOOS: "linux", Getenv: func(string) string { return "" }},
-		Sources: []Source{{ID: "future", Name: "Future", Format: "future-v9", Roots: map[string][]string{"all": {"~/agent"}}}}}
+		Sources: []Source{{ID: "future", Name: "Future", Readers: []ReaderSpec{{Reader: "future-v9", Roots: map[string][]string{"all": {"~/agent"}}}}}}}
 	page, err := catalog.Page(context.Background(), Query{})
 	if err != nil {
 		t.Fatal(err)
@@ -250,7 +270,11 @@ func TestALargeSessionIsReadWhole(t *testing.T) {
 	}
 	catalog := NewCatalog(Environment{Home: home, GOOS: "linux", Getenv: func(string) string { return "" }})
 	started := time.Now()
-	session, err := catalog.Read(context.Background(), Entry{Source: "pi", ID: "big", Locator: path})
+	page, err := catalog.Page(context.Background(), Query{})
+	if err != nil || len(page.Entries) != 1 {
+		t.Fatalf("page %+v: %v", page, err)
+	}
+	session, err := catalog.Read(context.Background(), page.Entries[0])
 	if err != nil {
 		t.Fatal(err)
 	}

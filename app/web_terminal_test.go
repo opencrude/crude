@@ -12,6 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"crude/app/webshell"
 	"crude/core/remotelink"
 	"crude/internal/termstream"
 )
@@ -103,7 +104,7 @@ type shellStarts struct {
 func installFakeShells(h *coreRemote) *shellStarts {
 	starts := &shellStarts{shells: make(chan *fakeShell, 8)}
 	h.terminals.mu.Lock()
-	h.terminals.start = func(device string) (shellProcess, error) {
+	h.terminals.start = func(device string, _ bool) (shellProcess, error) {
 		starts.mu.Lock()
 		starts.count++
 		starts.mu.Unlock()
@@ -333,7 +334,7 @@ func TestWebTerminalRefusesBadViewers(t *testing.T) {
 	identity := remotePairDevice(t, h, address, "Phone")
 
 	h.terminals.mu.Lock()
-	h.terminals.start = func(string) (shellProcess, error) { return nil, errors.New("no shell here") }
+	h.terminals.start = func(string, bool) (shellProcess, error) { return nil, errors.New("no shell here") }
 	h.terminals.mu.Unlock()
 	failed := openBrowser(t, h, address, identity, termstream.Hello{Version: termstream.Version, Size: phoneSize})
 	if c := failed.expectClose(t, termstream.CloseFailed); !strings.Contains(c.Message, "no shell here") {
@@ -399,7 +400,7 @@ func TestWebShellDrainsOversizedErrors(t *testing.T) {
 
 func TestShellFailureMessageIsOneShortLine(t *testing.T) {
 	long := strings.Repeat("é", 400)
-	msg := shellFailureMessage(errors.New(long + "\nsecond line"))
+	msg := webshell.FailureMessage(errors.New(long + "\nsecond line"))
 	if strings.Contains(msg, "second") || len(msg) > len("Crude stopped: ")+300 || !strings.HasPrefix(msg, "Crude stopped: é") {
 		t.Fatalf("message %q", msg)
 	}

@@ -170,7 +170,9 @@ func (s rasterSlot) read(o FitOptions) (FittedMath, bool) {
 			continue
 		}
 		pixels, ok := im.(*image.NRGBA)
-		if !ok {
+		if p, few := im.(*image.Paletted); few {
+			pixels = unpaletted(p)
+		} else if !ok {
 			pixels = image.NewNRGBA(im.Bounds())
 			draw.Draw(pixels, pixels.Rect, im, im.Bounds().Min, draw.Src)
 		}

@@ -20,14 +20,6 @@ import (
 
 const historyImportOverlay ui.OverlayID = "history-import-browser"
 
-// historyReadTimeout limits one listing or preview read of other agents'
-// files.
-const historyReadTimeout = 2 * time.Minute
-
-// historyPreviewDisplay is how much text the preview shows. It is a limit of
-// the screen only: an import saves the whole session.
-const historyPreviewDisplay = 1 << 20
-
 // historyImportBrowser lists the sessions that other agents keep on the
 // core's computer, shows one whole, and saves it as a Crude session only
 // when the person confirms. Reading starts no agent and changes no file of
@@ -188,9 +180,9 @@ func (p *historyImportBrowser) page(root, after string, more bool) tea.Cmd {
 	}
 	seq := p.sequence
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(p.ctx, historyReadTimeout)
-		defer cancel()
-		page, err := p.reader.HistoryPage(ctx, query)
+		// Closing the browser cancels the read; a large store is read for
+		// as long as it takes.
+		page, err := p.reader.HistoryPage(p.ctx, query)
 		return historyImportMsg{p: p, sequence: seq, action: "listed", page: page, more: more, err: err}
 	}
 }
@@ -286,9 +278,7 @@ func (m *App) handleHistoryImportMessage(raw tea.Msg) (bool, tea.Cmd) {
 		p.detail.SetValue("Reading the whole session…")
 		refresh()
 		return true, func() tea.Msg {
-			ctx, cancel := context.WithTimeout(p.ctx, historyReadTimeout)
-			defer cancel()
-			preview, err := p.reader.HistoryRead(ctx, entry)
+			preview, err := p.reader.HistoryRead(p.ctx, entry)
 			return historyImportMsg{p: p, sequence: seq, action: "previewed", entry: entry, preview: preview, err: err}
 		}
 	case "previewed":
@@ -456,10 +446,6 @@ func historyPreviewText(preview workspace.HistoryPreview, relative func(string) 
 		b.WriteString("Source file: " + path + "\n")
 	}
 	for _, message := range record.Messages {
-		if b.Len() > historyPreviewDisplay {
-			b.WriteString("\n[The preview stops here. Import saves all of the session.]")
-			break
-		}
 		role := map[sessionimport.Role]string{sessionimport.RoleUser: "User", sessionimport.RoleAssistant: "Assistant", sessionimport.RoleTool: "Tool", sessionimport.RoleSystem: "System"}[message.Role]
 		if message.Meta {
 			role += " (context that the agent added)"

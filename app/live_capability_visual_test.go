@@ -9,6 +9,7 @@ import (
 
 	"crude/agent/prompthistory"
 	"crude/agent/provider"
+	"crude/app/shellstart"
 	"crude/core/shellport"
 	"crude/tui"
 	"crude/workspace"
@@ -23,7 +24,7 @@ func startLiveCapabilityVisual(t *testing.T, ws *workspace.Workspace, agentID st
 	if os.Getenv("CRUDE_VISUAL_CAPABILITIES") != "1" {
 		return nil
 	}
-	terminal, err := tui.Start(shellport.Local(ws), providerPresets(), prompthistory.New(), &appLogger{})
+	terminal, err := tui.Start(shellport.Local(ws), shellstart.ProviderPresets(), prompthistory.New(), &appLogger{})
 	if err != nil {
 		t.Fatal(err)
 	}

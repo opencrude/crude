@@ -26,13 +26,13 @@ type earlierChatProjection struct {
 	rows    []conversation.ChatMessage
 	byID    map[string]conversation.Message
 	loading bool
+	failed  bool // the last read failed: the next one waits for a scroll
 }
 
 type earlierChatPageMsg struct {
 	agent         string
 	owner         *workspace.Session
 	projection    *subPaneProjection
-	screen        *shellchat.Screen
 	source        *transcript.Conversation
 	generation    uint64
 	initialBefore sessiondb.TranscriptCursor
@@ -181,6 +181,24 @@ func (m *App) readEarlierChatOnScroll(msg tea.Msg) tea.Cmd {
 	return m.readEarlierChat(screen, false)
 }
 
+// chatAhead is how many rows a phone keeps above the view: more than one flick
+// goes, so that a finger does not get to the end of what is there.
+const chatAhead = 360
+
+// readChatAhead reads earlier messages before a finger reaches them. It goes on
+// until enough rows are above the view: the compact view can fold a page of
+// messages into a few lines.
+func (m *App) readChatAhead() tea.Cmd {
+	screen := m.chat.screen
+	if screen == nil || !m.viewer.touch || m.chat.rect.Empty() || screen.ScrollModel().Offset() >= chatAhead {
+		return nil
+	}
+	if p := m.subPaneProjections.Existing(screen.AgentID()); p == nil || p.history.failed {
+		return nil
+	}
+	return m.readEarlierChat(screen, false)
+}
+
 func (m *App) readEarlierChat(screen *shellchat.Screen, all bool) tea.Cmd {
 	if screen == nil || m.ws == nil {
 		return nil
@@ -203,10 +221,12 @@ func (m *App) readEarlierChat(screen *shellchat.Screen, all bool) tea.Cmd {
 	}
 	p.history.loading = true
 	before := *p.history.before
-	result := earlierChatPageMsg{agent: agent, owner: owner, projection: p, screen: screen, source: p.source,
+	result := earlierChatPageMsg{agent: agent, owner: owner, projection: p, source: p.source,
 		generation: p.source.SourceGeneration(), initialBefore: before}
 	var prepare func([]conversation.Message) *preparedChatHistory
-	if all || len(p.history.rows) > initialChatProjectionThreshold {
+	// One more page is a short update of the rows that are there, which stay
+	// laid out. Only the whole history, for a search, is worth a new projection.
+	if all {
 		prepare = m.prepareChatHistory(p, p.history)
 	}
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
@@ -277,7 +297,7 @@ func (m *App) installEarlierChat(msg earlierChatPageMsg) tea.Cmd {
 		m.ws.SessionForAgent(msg.agent) != msg.owner {
 		return nil
 	}
-	p.history.loading = false
+	p.history.loading, p.history.failed = false, msg.err != nil
 	if msg.err != nil {
 		newFeedbackSink(m).NotifyErrorDetail("Cannot read earlier messages. Scroll up to try again.", msg.err.Error())
 		m.refreshFindReplacePopup()
@@ -299,9 +319,6 @@ func (m *App) installEarlierChat(msg earlierChatPageMsg) tea.Cmd {
 			})
 		}
 		p.history.before, p.history.rows, p.history.byID = msg.page.Before, prepared.rows, prepared.byID
-		if msg.screen != nil && msg.screen.AgentID() == msg.agent {
-			msg.screen.PreserveHistoryAnchor()
-		}
 		prepared.renderer.KeepHistoryPresentation(p.renderer)
 		m.adoptInitialChatRenderer(msg.agent, p, prepared.renderer, p.source, false)
 		m.presentAgentThoughts(msg.agent)
@@ -321,15 +338,17 @@ func (m *App) installEarlierChat(msg earlierChatPageMsg) tea.Cmd {
 	}
 	if len(older) > 0 {
 		p.history.rows = append(older, p.history.rows...)
-		if msg.screen != nil && msg.screen.AgentID() == msg.agent {
-			msg.screen.PreserveHistoryAnchor()
-		}
+		p.renderer.HoldForHistory()
 		live, version := chatMessagesFromConversation(p.source)
 		p.renderer.InvalidateSource()
 		p.renderer.SyncMessages(chatWithEarlierRows(p.history.rows, live), version, msg.generation)
 		m.presentAgentThoughts(msg.agent)
 	}
-	return m.continueEarlierFind(msg.agent)
+	if next := m.continueEarlierFind(msg.agent); next != nil {
+		return next
+	}
+	// A finger that goes on up needs the next page now, not at the next tick.
+	return m.readChatAhead()
 }
 
 func (m *App) continueEarlierFind(agent string) tea.Cmd {

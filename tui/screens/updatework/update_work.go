@@ -223,16 +223,22 @@ func (s *Screen) Children() []ui.Component {
 	return []ui.Component{s.filter, s.list, s.scroll, s.actions}
 }
 
-// Measure fills the dialog.
-func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
-	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
+// Measure is the height of the text, all the work and the buttons.
+func (s *Screen) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
+	width := max(1, cs.MaxW)
+	h := len(rendering.WordWrap(s.questionText(), width)) + len(rendering.WordWrap(s.detailText(), width))
+	h += 3 + s.list.ContentSize(cs, len(s.state.Rows)+1).H + 1 + s.actions.HeightAt(ctx, width, cs.MaxH)
+	if s.state.Note != "" {
+		h++
+	}
+	return cs.ClampSize(ui.Size{W: cs.MaxW, H: h})
 }
 
 // Layout stacks the text, the search, the list, the note and the buttons.
 // A short dialog drops the explanation before it drops the list.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	actionsH := min(r.H, s.actions.PreferredHeightAtWidth(r.W))
+	actionsH := min(r.H, s.actions.HeightAt(ctx, r.W, r.H))
 	s.actions.Layout(ctx, ui.Rect{Y: r.H - actionsH, W: r.W, H: actionsH})
 	bottom := r.H - actionsH
 	s.noteY = -1

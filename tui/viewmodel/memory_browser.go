@@ -234,7 +234,7 @@ func (m *App) handleMemoryBrowserDetail(msg memorybrowser.DetailMsg) tea.Cmd {
 			result.Detail.Episode = msg.Episode
 		} else {
 			detail, err := service.InspectMemory(ctx, msg.ID)
-			result.Detail = memorybrowser.DetailData{Record: detail.Record, Revisions: detail.Revisions, Feedback: detail.Feedback, Exposures: detail.Exposures}
+			result.Detail = memorybrowser.DetailData{Record: detail.Record, Revisions: detail.Revisions, Feedback: detail.Feedback, Exposures: detail.Exposures, Standing: detail.Standing}
 			result.Err = err
 		}
 		return result

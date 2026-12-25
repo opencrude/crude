@@ -765,6 +765,10 @@ type searchControl struct {
 	owner *Surface
 }
 
+// TextEditor is the search text: clipboard commands and the keyboard of a
+// phone act on it.
+func (s *searchControl) TextEditor() ui.TextClipboardTarget { return s.field.TextEditor() }
+
 func (s *searchControl) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return s.field.Measure(ctx, cs)
 }

@@ -89,17 +89,24 @@ func TestConnectedGitAllChangesRoutesExactWorktree(t *testing.T) {
 	// Absorbed submodule index events occur under the *parent* .git folder.
 	// The scheduler must re-read only the owning worktree, not its sibling.
 	syncGit(t, child, "add", "--", "same.txt")
+	// The core also asks for a look at every repository when the shell starts to
+	// watch the folder. That can come before, during or after this event, so look
+	// at what this event alone makes the scheduler read, then let a late request
+	// arrive while that read is on its way.
+	states := &app.git.repositoryCatalog
+	clear(states.pending)
 	app.applyCoreFileChanges([]coreprotocol.FileChange{{Path: filepath.Join(root, ".git", "modules", "modules", "second", "index"), Git: true}})
-	checked := make(map[string]bool)
-	runAppCommand(t, app, app.tickGitRepositoryStates(time.Now()), func(msg tea.Msg) {
-		if batch, ok := msg.(gitRepositoryStatesMsg); ok {
-			for root := range batch.states {
-				checked[root] = true
-			}
-		}
-	})
-	if len(checked) != 1 || !checked[child] {
-		t.Fatalf("the child index invalidated these worktrees: %v", checked)
+	read := app.tickGitRepositoryStates(time.Now())
+	if _, ok := states.inFlight[child]; !ok || len(states.inFlight) != 1 {
+		t.Fatalf("the child index invalidated these worktrees: %v", states.inFlight)
+	}
+	app.applyCoreFileChanges([]coreprotocol.FileChange{{Resync: true}})
+	runAppCommand(t, app, read)
+	for range 5 {
+		runAppCommand(t, app, app.tickGitRepositoryStates(time.Now()))
+	}
+	if len(states.pending) != 0 {
+		t.Fatalf("these worktrees were not read again: %v", states.pending)
 	}
 	found := false
 	for _, group := range app.git.panel.RepositoryChangeGroups() {

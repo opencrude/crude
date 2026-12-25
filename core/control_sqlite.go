@@ -1,26 +1,47 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"crude/agent/session"
-	"crude/agent/sessiondb"
 	"crude/core/coreprotocol"
 	"crude/internal/buildinfo"
 	"crude/internal/fileuri"
 	"crude/types/control"
 	"crude/types/inspect"
 	"crude/types/usertext"
+	"crude/workspace"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
+)
+
+// diagnostics.sqlite reads any SQLite file that the agent's own shell could
+// read. A refusal here protects nothing and only stops the work, so there are
+// four: a write, more than one statement, an Incognito session of another
+// agent, and a path outside the checkout from a client that is not an agent.
+// What does not fit an answer is cut and named in the notes, never refused.
+
+const (
+	sqliteTime  = 30 * time.Second
+	sqliteRows  = 4096
+	sqliteBytes = 3 << 20 // of one observation (inspect.Store)
+	// sqliteValue bounds one value inside the engine. The core shares its
+	// memory with every session.
+	sqliteValue = 64 << 20
 )
 
 type sqliteInspection struct {
@@ -36,103 +57,65 @@ func (a *actor) prepareSQLiteInspection(in control.Request, owner coreprotocol.O
 	if err := controlDecode(in.Input, &q); err != nil {
 		return controlFailure(in, control.Invalid, err.Error())
 	}
-	if in.Target.ResourceID != "" || in.Preconditions.Revision != nil || in.Preconditions.OpenEpoch != nil || q.Page.View != "" || q.Page.Filter != "" {
-		return controlFailure(in, control.Invalid, "Use path and sql to select data. Use page only for delivery.")
-	}
-	if q.Page.SnapshotID != "" && (q.Path != "" || q.SQL != "" || q.Params != nil || q.Explain) {
-		return controlFailure(in, control.Invalid, "Send only the returned next page to continue this query.")
-	}
-	if q.Page.SnapshotID == "" && q.Path == "" && in.Caller.Kind != control.AgentCaller {
+	agentCaller := in.Caller.Kind == control.AgentCaller
+	if q.Path != "" || q.SQL != "" {
+		// A query next to the page of an earlier one is a query to run.
+		q.Page.SnapshotID = ""
+	} else if q.Page.SnapshotID == "" && !agentCaller {
 		return controlFailure(in, control.Denied, "Specify a project database. Only an agent can inspect its own session.")
 	}
-	if len(q.Path) > 4096 || len(q.SQL) > 16384 || len(q.Params) > 64 {
-		return controlFailure(in, control.Invalid, "Use a shorter path or query and at most 64 parameters.")
-	}
+	q.Page.View = ""
 	journal, dir := a.ws.Collaboration, a.ws.WorkspaceDir
-	// A session path selects an open owner, never a raw SQL connection to
-	// private storage. Capture its identity on the actor before worker I/O.
-	var usageDB *sql.DB
-	var sessionID, agentID string
-	agentCaller := in.Caller.Kind == control.AgentCaller
-	if agentCaller && dir != "" && filepath.IsAbs(q.Path) && filepath.Dir(q.Path) == filepath.Join(dir, "sessions") && filepath.Ext(q.Path) == ".db" {
-		sessionID = strings.TrimSuffix(filepath.Base(q.Path), ".db")
-		s := a.ws.SessionsByID[sessionID]
-		if s == nil || s.Incognito || s.DB == nil {
-			return controlFailure(in, control.Denied, "Select an open, non-Incognito session in this workspace.")
-		}
-		usageDB, agentID = s.DB, s.AgentID
-		if agentID == "" {
-			agentID = sessionID
+	private := make(map[string]bool)
+	for id, s := range a.ws.SessionsByID {
+		if s.Incognito {
+			private[id] = true
 		}
 	}
 	key := semanticInspectionOwner(owner, in) + "/checkout:" + in.Target.ExecutionID
 	return func(ctx context.Context) control.Result {
-		ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-		defer cancel()
 		root, err := a.controlDomainRoot(ctx, in)
 		if err != nil {
 			return failedControl(in, control.Denied, err.Error())
 		}
-		page, err := a.runtime.inspections.Read(ctx, key, q.Page, func(ctx context.Context) (inspect.Observation, error) {
-			var obs inspect.Observation
-			dsn := ":memory:"
-			var verify func() error
-			if q.Path != "" && usageDB == nil {
-				var err error
-				dsn, verify, err = inspectionDatabase(root, q.Path, agentCaller)
+		// The limit is on the query. A read that waits its turn behind other
+		// reads has not started, so the wait does not count.
+		late := false
+		page, err := a.runtime.inspections.Read(ctx, key, q.Page, func(ctx context.Context) (obs inspect.Observation, err error) {
+			ctx, cancel := context.WithTimeout(ctx, sqliteTime)
+			defer func() {
+				late = errors.Is(ctx.Err(), context.DeadlineExceeded)
+				cancel()
+			}()
+			if q.Path != "" {
+				path, err := inspectionPath(root, q.Path, agentCaller)
 				if err != nil {
-					return obs, err
+					return inspect.Observation{}, err
 				}
+				if id, hidden := workspace.IncognitoSession(ctx, path); hidden || private[id] {
+					return inspect.Observation{}, usertext.InputError("This session is Incognito. Only its own agent can read it.")
+				}
+				return q.read(ctx, path, map[string]any{"path": path})
 			}
-			store, err := sql.Open("sqlite", dsn)
+			if journal == nil || dir == "" {
+				return inspect.Observation{}, usertext.InputError("The session database is unavailable.")
+			}
+			agent, err := journal.Agent(ctx, in.Caller.AgentID)
 			if err != nil {
-				return obs, err
+				return inspect.Observation{}, err
 			}
-			defer store.Close()
-			conn, err := store.Conn(ctx)
+			path, err := session.AgentTranscriptPath(ctx, journal, filepath.Join(dir, "sessions"), agent)
 			if err != nil {
-				return obs, err
+				return inspect.Observation{}, err
 			}
-			defer conn.Close()
-			source := map[string]any{}
-			if usageDB != nil {
-				obs.Notes, err = sessiondb.CopyDiagnosticTables(ctx, usageDB, conn, agentID, sessionID, true)
-				if err != nil {
-					return obs, err
-				}
-				source["path"], source["agent_id"], source["session_id"] = q.Path, agentID, sessionID
-				obs.Notes = append(obs.Notes, "Named session: usage_requests and context_compactions only.")
-			} else if q.Path != "" {
-				source["path"] = q.Path
-			} else {
-				if journal == nil || dir == "" {
-					return obs, usertext.InputError("The session database is unavailable.")
-				}
-				agent, err := journal.Agent(ctx, in.Caller.AgentID)
-				if err != nil {
-					return obs, err
-				}
-				db, closeDB, err := session.OpenAgentTranscript(ctx, journal, filepath.Join(dir, "sessions"), agent)
-				if err != nil {
-					return obs, err
-				}
-				obs.Notes, err = sessiondb.CopyDiagnosticTables(ctx, db, conn, agent.ID, transcriptOwner(agent), false)
-				closeDB()
-				if err != nil {
-					return obs, err
-				}
-				source["agent_id"], source["session_id"] = agent.ID, agent.SessionID
-				obs.Notes = append(obs.Notes, "Session metadata only. Recovery summary, detail and action show up to 1024, 2048 and 512 characters.")
-			}
-			err = q.collect(ctx, conn, source, &obs)
-			if err == nil && verify != nil {
-				err = verify()
-			}
-			return obs, err
+			return q.read(ctx, path, map[string]any{"path": path, "agent_id": agent.ID, "session_id": agent.SessionID})
 		})
 		if err != nil {
+			if late {
+				return failedControl(in, control.Unavailable, fmt.Sprintf("The query did not finish in %d seconds. Use an index, a narrower WHERE or a LIMIT. explain shows the plan.", int(sqliteTime.Seconds())))
+			}
 			if ctx.Err() != nil {
-				return failedControl(in, control.Unavailable, "The SQLite read stopped. Use a smaller query.")
+				return failedControl(in, control.Unavailable, "The read stopped before it finished.")
 			}
 			return failedControl(in, control.Invalid, err.Error())
 		}
@@ -140,103 +123,224 @@ func (a *actor) prepareSQLiteInspection(in control.Request, owner coreprotocol.O
 	}, nil, true
 }
 
-// Use a checked path and the native read-only pager, not an arbitrary DSN or
-// a copy of the main file. A committed transaction may exist only in the WAL.
-func inspectionDatabase(root, name string, agentCaller bool) (string, func() error, error) {
-	volume := filepath.VolumeName(name)
-	if strings.ContainsAny(name[len(volume):], ":\x00") || strings.HasPrefix(volume, `\\`) || volume != "" && !filepath.IsAbs(name) {
-		return "", nil, usertext.InputError("Use a local file path, not a database URL or device name.")
+// inspectionPath finds the database file. An agent names it as in its shell: an
+// absolute path, one from the checkout, one with ~, a file: address or a link.
+// Any other control client stays inside the checkout.
+func inspectionPath(root, name string, agentCaller bool) (string, error) {
+	if strings.ContainsRune(name, 0) {
+		return "", usertext.InputError("The path has a character that no file name can have.")
 	}
-	// Only an explicit absolute agent path requests a same-user external
-	// read. Relative paths and project-scoped control clients stay rooted.
-	check := func() (string, error) {
-		if agentCaller && filepath.IsAbs(name) {
-			return externalReadPath(name)
+	path := name
+	if !agentCaller {
+		checked, err := controlCheckedPath(root, name, false)
+		if err != nil {
+			return "", err
 		}
-		return controlCheckedPath(root, name, false)
-	}
-	path, err := check()
-	if err != nil {
-		return "", nil, err
-	}
-	for part := range strings.SplitSeq(filepath.ToSlash(path), "/") {
-		if strings.EqualFold(part, buildinfo.DataDir()) || strings.EqualFold(part, ".git") {
-			return "", nil, usertext.InputError("Choose a database outside Crude and Git data folders.")
+		for part := range strings.SplitSeq(filepath.ToSlash(checked), "/") {
+			if strings.EqualFold(part, buildinfo.DataDir()) {
+				return "", usertext.InputError("Choose a database outside Crude's data folder.")
+			}
 		}
-	}
-	before, err := os.Lstat(path)
-	if err != nil || !before.Mode().IsRegular() || before.Size() < 100 {
-		return "", nil, usertext.InputError("Select an existing SQLite database file.")
-	}
-	// A read-only SQLite connection may otherwise create WAL sidecars in a
-	// writable folder. Use the no-lock immutable reader only for a standalone
-	// file, then reject the observation if the file or journal state changed.
-	standalone, err := standaloneDatabase(path)
-	if err != nil {
-		return "", nil, err
-	}
-	flags := "mode=ro&_pragma=query_only(1)&_pragma=trusted_schema(0)&_pragma=busy_timeout(500)"
-	if standalone {
-		flags += "&immutable=1"
-	}
-	verify := func() error {
-		if _, err := check(); err != nil {
-			return err
+		path = checked
+	} else {
+		if strings.HasPrefix(name, "file:") {
+			address, _, _ := strings.Cut(name, "?")
+			local, err := fileuri.ToPath(address)
+			if err != nil {
+				return "", err
+			}
+			path = local
+		} else if rest, ok := strings.CutPrefix(filepath.ToSlash(name), "~/"); ok {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return "", err
+			}
+			path = filepath.Join(home, rest)
 		}
-		after, err := os.Lstat(path)
-		stillStandalone, sideErr := standaloneDatabase(path)
-		if err != nil || sideErr != nil || !os.SameFile(before, after) || standalone && (!stillStandalone || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime())) {
-			return usertext.InputError("The database changed during the read. Run the query again.")
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(root, path)
 		}
-		return nil
+		resolved, err := filepath.EvalSymlinks(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return "", usertext.InputError("There is no file at " + path + ".")
+		}
+		if err != nil {
+			return "", err
+		}
+		path = resolved
 	}
-	return fileuri.SQLiteDSN(path, flags), verify, nil
+	if info, err := os.Stat(path); err != nil {
+		return "", err
+	} else if !info.Mode().IsRegular() {
+		return "", usertext.InputError(path + " is not a file.")
+	}
+	return path, nil
 }
 
-func standaloneDatabase(path string) (bool, error) {
-	var wal, shm, journal bool
-	for suffix, present := range map[string]*bool{"-wal": &wal, "-shm": &shm, "-journal": &journal} {
-		info, err := os.Lstat(path + suffix)
-		if os.IsNotExist(err) {
-			continue
+// read answers the query from the file. A file that changes in the middle is
+// read again: the reader asked about its content, not about its timing.
+func (q sqliteInspection) read(ctx context.Context, path string, source map[string]any) (obs inspect.Observation, err error) {
+	for attempt := range 4 {
+		var steady func() bool
+		var done func()
+		var dsn string
+		if dsn, steady, done, err = openInspection(ctx, path, attempt > 0 && hotJournal(err)); err != nil {
+			return obs, err
 		}
-		if err != nil || !info.Mode().IsRegular() {
-			return false, usertext.InputError("A SQLite sidecar is not a regular file. Select a complete backup.")
+		obs = inspect.Observation{}
+		err = q.query(ctx, dsn, source, &obs)
+		done()
+		if ctx.Err() != nil {
+			return obs, ctx.Err()
 		}
-		*present = true
+		if steady() && !hotJournal(err) {
+			break
+		}
+		if err == nil && attempt == 3 {
+			obs.Notes = append(obs.Notes, "The file changed during the read. Rows can come from before and after the change.")
+		}
 	}
-	if wal != shm {
-		return false, usertext.InputError("The SQLite WAL and shared memory files do not match. Select a complete backup.")
-	}
-	return !wal && !journal, nil
+	return obs, err
 }
 
-func (q sqliteInspection) collect(ctx context.Context, conn *sql.Conn, source map[string]any, obs *inspect.Observation) error {
-	for id, limit := range map[int]int{
-		sqlite3.SQLITE_LIMIT_ATTACHED: 0, sqlite3.SQLITE_LIMIT_LENGTH: 1 << 20, sqlite3.SQLITE_LIMIT_SQL_LENGTH: 32 << 10,
-		sqlite3.SQLITE_LIMIT_COLUMN: 128, sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER: 64, sqlite3.SQLITE_LIMIT_EXPR_DEPTH: 64,
-		sqlite3.SQLITE_LIMIT_COMPOUND_SELECT: 16, sqlite3.SQLITE_LIMIT_VDBE_OP: 25000, sqlite3.SQLITE_LIMIT_LIKE_PATTERN_LENGTH: 1024,
-	} {
-		if _, err := sqlite.Limit(conn, id, limit); err != nil {
-			return err
-		}
+func hotJournal(err error) bool {
+	failure, ok := errors.AsType[*sqlite.Error](err)
+	return ok && (failure.Code() == sqlite3.SQLITE_READONLY_ROLLBACK || failure.Code() == sqlite3.SQLITE_READONLY_RECOVERY)
+}
+
+// openInspection chooses how SQLite opens the file, so that a read changes
+// nothing beside it. steady reports whether the way of reading was right until
+// its end.
+//
+//   - A file alone is opened as immutable: a normal reader would create the
+//     shared memory of a WAL next to it.
+//   - A file with a complete WAL is in use, and SQLite's own locks apply.
+//   - A WAL without its shared memory is part of a copy or a backup. SQLite must
+//     build that memory, so it works in a private folder. The same is true for a
+//     journal that a crash left (recover).
+func openInspection(ctx context.Context, path string, recover bool) (dsn string, steady func() bool, done func(), err error) {
+	const flags = "_pragma=query_only(1)&_pragma=trusted_schema(0)&_pragma=busy_timeout(5000)"
+	before, err := os.Stat(path)
+	if err != nil {
+		return "", nil, nil, err
 	}
-	if _, err := conn.ExecContext(ctx, `PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;`); err != nil {
+	present := func(suffix string) bool {
+		info, err := os.Stat(path + suffix)
+		return err == nil && info.Mode().IsRegular() && (suffix == "-shm" || info.Size() > 0)
+	}
+	done = func() {}
+	wal, shm, journal := present("-wal"), present("-shm"), present("-journal")
+	switch {
+	case recover || wal && !shm:
+		folder, err := os.MkdirTemp("", "crude-sqlite-")
+		if err != nil {
+			return "", nil, nil, err
+		}
+		done = func() { _ = os.RemoveAll(folder) }
+		private := filepath.Join(folder, "copy.db")
+		// A WAL is read without a change to the database, so a second name for
+		// the same file is enough. A journal is written back into it.
+		if recover || os.Link(path, private) != nil {
+			err = copyFile(ctx, path, private)
+		}
+		for _, suffix := range []string{"-wal", "-journal"} {
+			if err == nil && present(suffix) {
+				err = copyFile(ctx, path+suffix, private+suffix)
+			}
+		}
+		if err != nil {
+			done()
+			return "", nil, nil, err
+		}
+		mode := "mode=ro&"
+		if recover {
+			mode = "mode=rw&"
+		}
+		return fileuri.SQLiteDSN(private, mode+flags), func() bool { return true }, done, nil
+	case wal || journal:
+		return fileuri.SQLiteDSN(path, "mode=ro&"+flags), func() bool { return true }, done, nil
+	}
+	return fileuri.SQLiteDSN(path, "mode=ro&immutable=1&"+flags), func() bool {
+		after, err := os.Stat(path)
+		return err == nil && os.SameFile(before, after) && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime()) && !present("-wal") && !present("-journal")
+	}, done, nil
+}
+
+func copyFile(ctx context.Context, from, to string) (err error) {
+	in, err := os.Open(from)
+	if err != nil {
 		return err
 	}
-	statement := strings.TrimSuffix(strings.TrimSpace(q.SQL), ";")
+	defer in.Close()
+	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, out.Close()) }()
+	for err == nil && ctx.Err() == nil {
+		_, err = io.CopyN(out, in, 16<<20)
+	}
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	return cmp.Or(err, ctx.Err())
+}
+
+func (q sqliteInspection) query(ctx context.Context, dsn string, source map[string]any, obs *inspect.Observation) error {
+	store, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	conn, err := store.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := sqlite.Limit(conn, sqlite3.SQLITE_LIMIT_LENGTH, sqliteValue); err != nil {
+		return err
+	}
+	statement, err := oneStatement(q.SQL)
+	if err != nil {
+		return err
+	}
+	args, err := q.arguments()
+	if err != nil {
+		return err
+	}
 	if statement == "" {
-		statement = `SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name`
+		tables, err := tableNames(ctx, conn)
+		if err != nil {
+			return err
+		}
+		source["tables"] = tables
+		statement = `SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_autoindex_%' ORDER BY type<>'table',type<>'view',type,name`
 	}
-	// Never hand the driver's multi-statement interface a script. SQLite's
-	// own parser requires a SELECT in this position, including after WITH.
-	if strings.ContainsAny(statement, ";\x00") {
-		return usertext.InputError("Use one SELECT. Pass values with semicolons in params.")
+	rows, err := conn.QueryContext(ctx, q.wrap(statement), args...)
+	if err != nil {
+		return explainFailure(ctx, conn, statement, err)
 	}
+	defer rows.Close()
+	return q.collect(rows, source, obs)
+}
+
+// wrap makes SQLite find all rows in its first step: the driver stops that step
+// when the time is over, but not the ones after it.
+func (q sqliteInspection) wrap(statement string) string {
+	switch word := firstWord(statement); {
+	case word == "PRAGMA" || word == "EXPLAIN":
+		return statement
+	case q.Explain:
+		return "EXPLAIN QUERY PLAN " + statement
+	}
+	return fmt.Sprintf("WITH _crude_rows AS MATERIALIZED (SELECT * FROM (\n%s\n) LIMIT %d) SELECT * FROM _crude_rows", statement, sqliteRows+1)
+}
+
+func (q sqliteInspection) arguments() ([]any, error) {
 	args := make([]any, len(q.Params))
 	for i, raw := range q.Params {
 		if err := json.Unmarshal(raw, &args[i]); err != nil {
-			return err
+			return nil, err
 		}
 		switch args[i].(type) {
 		case float64:
@@ -245,20 +349,14 @@ func (q sqliteInspection) collect(ctx context.Context, conn *sql.Conn, source ma
 			}
 		case nil, string, bool:
 		default:
-			return usertext.InputError("Use only strings, numbers, booleans or null for parameters.")
+			// json_each(?) reads a list, for example for IN.
+			args[i] = string(raw)
 		}
 	}
-	// modernc interrupts the initial step on context cancellation, not
-	// subsequent Rows.Next calls. Materialize the bounded result in that step.
-	query := "WITH _crude_rows AS MATERIALIZED (SELECT * FROM (\n" + statement + "\n) LIMIT 513) SELECT * FROM _crude_rows"
-	if q.Explain {
-		query = "EXPLAIN QUERY PLAN SELECT * FROM (\n" + statement + "\n)"
-	}
-	rows, err := conn.QueryContext(ctx, query, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
+	return args, nil
+}
+
+func (q sqliteInspection) collect(rows *sql.Rows, source map[string]any, obs *inspect.Observation) error {
 	cols, err := rows.Columns()
 	if err != nil {
 		return err
@@ -268,31 +366,200 @@ func (q sqliteInspection) collect(ctx context.Context, conn *sql.Conn, source ma
 	for i := range values {
 		targets[i] = &values[i]
 	}
-	total := 0
+	// A row must fit a page, with room for the page's own facts.
+	room := max(1024, cmp.Or(q.Page.MaxBytes, inspect.DefaultBytes)-3072-len(controlJSON(source)))
+	filter := strings.ToLower(q.Page.Filter)
+	total, wasCut := 0, false
 	for rows.Next() {
 		if err := rows.Scan(targets...); err != nil {
 			return err
 		}
-		for i, v := range values {
-			if b, ok := v.([]byte); ok {
-				values[i] = map[string]any{"base64": b}
-			}
-		}
-		raw, err := json.Marshal(values)
+		raw, cut, err := rowJSON(values, room)
 		if err != nil {
 			return err
 		}
-		if len(raw) > 32<<10 {
-			return usertext.InputError("A result row exceeds 32 KiB. Select fewer columns or use substr().")
+		if filter != "" && !strings.Contains(strings.ToLower(string(raw)), filter) {
+			continue
 		}
+		wasCut = wasCut || cut
 		total += len(raw)
-		if len(obs.Records) >= 512 || total > 1<<20 {
+		if len(obs.Records) >= sqliteRows || total > sqliteBytes {
 			source["truncated"] = true
-			obs.Notes = append(obs.Notes, "The query returned more rows than this snapshot holds. Narrow the query or use ORDER BY with LIMIT and OFFSET.")
+			obs.Notes = append(obs.Notes, fmt.Sprintf("There are more rows. This answer holds the first %d. Use WHERE, or ORDER BY with LIMIT and OFFSET, for the others.", len(obs.Records)))
 			break
 		}
 		obs.Records = append(obs.Records, inspect.Record{Kind: "sqlite_row", ID: strconv.Itoa(len(obs.Records) + 1), Value: raw})
 	}
+	if wasCut {
+		obs.Notes = append(obs.Notes, "Long values are cut where they say so. Read more with substr(column, start, length), or with a larger page.max_bytes.")
+	}
 	obs.Source = controlJSON(source)
 	return rows.Err()
+}
+
+// rowJSON encodes a row in at most room bytes. It cuts the longest values first.
+func rowJSON(values []any, room int) (raw []byte, cut bool, err error) {
+	for limit := room; ; limit /= 2 {
+		out := make([]any, len(values))
+		for i, value := range values {
+			switch v := value.(type) {
+			case []byte:
+				cell := map[string]any{"base64": v}
+				if len(v) > limit {
+					cell, cut = map[string]any{"base64": v[:limit], "bytes": len(v)}, true
+				}
+				out[i] = cell
+			case string:
+				if len(v) > limit {
+					end := limit
+					for end > 0 && !utf8.RuneStart(v[end]) {
+						end--
+					}
+					v, cut = fmt.Sprintf("%s… [cut, %d bytes in all]", v[:end], len(v)), true
+				}
+				out[i] = v
+			default:
+				out[i] = v
+			}
+		}
+		if raw, err = json.Marshal(out); err != nil || len(raw) <= room || limit <= 8 {
+			return raw, cut, err
+		}
+	}
+}
+
+// oneStatement returns the statement without its last semicolon. It knows text,
+// names and comments, where a semicolon ends nothing.
+func oneStatement(text string) (string, error) {
+	end := -1
+	for i := 0; i < len(text); i++ {
+		skip := func(closing string) {
+			if at := strings.Index(text[i+1:], closing); at >= 0 {
+				i += at + len(closing)
+			} else {
+				i = len(text)
+			}
+		}
+		switch c := text[i]; {
+		case c == '-' && strings.HasPrefix(text[i:], "--"):
+			skip("\n")
+			continue
+		case c == '/' && strings.HasPrefix(text[i:], "/*"):
+			i++
+			skip("*/")
+			continue
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+			continue
+		case c == ';':
+			if end < 0 {
+				end = i
+			}
+			continue
+		case end >= 0 && strings.TrimSpace(text[:end]) != "":
+			return "", usertext.InputError("Send one statement at a time. Run the next one in another call.")
+		case c == '\'' || c == '"' || c == '`':
+			skip(string(c))
+		case c == '[':
+			skip("]")
+		}
+		end = -1
+	}
+	if end >= 0 {
+		text = text[:end]
+	}
+	statement := strings.TrimSpace(text)
+	switch word := firstWord(statement); word {
+	case "", "SELECT", "WITH", "VALUES", "EXPLAIN":
+	case "PRAGMA":
+		if !readsPragma(statement) {
+			return "", usertext.InputError("This PRAGMA sets a value. The read cannot change the database.")
+		}
+	default:
+		return "", usertext.InputError(word + " changes a database. This tool only reads: use SELECT, WITH, VALUES, EXPLAIN or PRAGMA.")
+	}
+	return statement, nil
+}
+
+// firstWord is the keyword that a statement starts with, after its comments.
+func firstWord(statement string) string {
+	for {
+		statement = strings.TrimSpace(statement)
+		if rest, ok := strings.CutPrefix(statement, "--"); ok {
+			_, statement, _ = strings.Cut(rest, "\n")
+		} else if rest, ok := strings.CutPrefix(statement, "/*"); ok {
+			_, statement, _ = strings.Cut(rest, "*/")
+		} else {
+			break
+		}
+	}
+	end := strings.IndexFunc(statement, func(r rune) bool { return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') })
+	if end < 0 {
+		end = len(statement)
+	}
+	if end == 0 && statement != "" {
+		return statement[:1]
+	}
+	return strings.ToUpper(statement[:end])
+}
+
+// readsPragma accepts each PRAGMA without a value, and those whose value names
+// what to read. Some of the others change the engine for the whole core.
+func readsPragma(statement string) bool {
+	name, value, given := strings.Cut(statement[strings.IndexFunc(statement, func(r rune) bool { return r == 'P' || r == 'p' })+len("PRAGMA"):], "(")
+	if strings.Contains(name, "=") {
+		return false
+	}
+	_, last, schema := strings.Cut(name, ".")
+	if schema {
+		name = last
+	}
+	return !given || value == "" || slices.Contains([]string{"table_info", "table_xinfo", "table_list", "index_list", "index_info", "index_xinfo",
+		"foreign_key_list", "foreign_key_check", "integrity_check", "quick_check"}, strings.ToLower(strings.TrimSpace(name)))
+}
+
+func tableNames(ctx context.Context, conn *sql.Conn) (names []string, err error) {
+	rows, err := conn.QueryContext(ctx, `SELECT name FROM sqlite_schema WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 200`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
+}
+
+// explainFailure adds the names that exist to an error about one that does not,
+// so that the next query can be right.
+func explainFailure(ctx context.Context, conn *sql.Conn, statement string, failure error) error {
+	text := failure.Error()
+	if !strings.Contains(text, "no such column") && !strings.Contains(text, "no such table") {
+		return failure
+	}
+	tables, err := tableNames(ctx, conn)
+	if err != nil {
+		return failure
+	}
+	var known []string
+	for _, table := range tables {
+		if !strings.Contains(strings.ToLower(statement), strings.ToLower(table)) {
+			continue
+		}
+		var columns sql.NullString
+		if conn.QueryRowContext(ctx, `SELECT group_concat(name, ', ') FROM pragma_table_xinfo(?)`, table).Scan(&columns) == nil && columns.String != "" {
+			known = append(known, table+" has "+columns.String)
+		}
+	}
+	if len(known) == 0 || strings.Contains(text, "no such table") {
+		known = append(known, "The tables are "+strings.Join(tables, ", "))
+	}
+	hint := strings.Join(known, ". ")
+	if len(hint) > 6000 {
+		hint = hint[:6000] + "…"
+	}
+	return fmt.Errorf("%w. %s", failure, hint)
 }

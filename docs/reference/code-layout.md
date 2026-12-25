@@ -104,10 +104,12 @@ terminal parsing. They never import `app`, `core`, `agent`, `workspace` or
   Core's private packages may also use `workspace/fileio` for native file
   operations. `core/internal/gitservice` uses `workspace/gitrepo` for typed
   repository calls, and `core/internal/rpccall` uses the Core Wire message limit.
-  `app/internal/webclient` and
+  `app/internal/webclient`, `app/internal/pagebridge` and
   `app/internal/browsersession` use the `core/remotelink` handshake and records, so the browser and the core run one
   link implementation. Private packages do not import actor, shell,
-  workspace, or agent composition.
+  workspace, or agent composition. A package that puts a shell together
+  (`app/deviceshell`, `app/shellstart`) is composition and is directly below
+  `app`.
 - `workspace/gitrepo` owns Git commands and reviews. `workspace/docsave` owns
   deadlines and checked byte commits. `workspace/projectstore`,
   `workspace/projectcontext`, `workspace/historyruntime` and

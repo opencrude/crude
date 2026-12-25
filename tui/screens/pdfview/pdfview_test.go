@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -513,6 +514,32 @@ func TestReloadKeepsThePlace(t *testing.T) {
 	if got := h.s.Status(); !strings.Contains(got, "Page 15 of 25") {
 		t.Fatalf("after reload %q", got)
 	}
+}
+
+// A notice about a file does not say that its content changed: a watch that
+// starts sends one too. The open document stays then, with the selection.
+func TestNoticeOfAnUnchangedFileKeepsTheDocument(t *testing.T) {
+	file := func(pages int, version string) Opener {
+		return func(context.Context) (pdfdoc.Source, func(), error) {
+			return stampedBook{bytes.NewReader(testpdf.Book(pages).Bytes()), version}, nil, nil
+		}
+	}
+	h := mount(t, testpdf.Book(3).Bytes(), 80, 30)
+	h.s.Reload(file(4, "one"))
+	h.until("the first version", func() bool { return h.s.version == "one" })
+	doc := h.s.doc
+	var answered atomic.Bool
+	_, epoch := h.s.Fence()
+	h.s.Refresh(func(ctx context.Context) (pdfdoc.Source, func(), error) {
+		src, _, err := file(4, "one")(ctx)
+		return src, func() { answered.Store(true) }, err
+	})
+	h.drain()
+	if _, now := h.s.Fence(); !answered.Load() || h.s.doc != doc || h.s.opening || now != epoch {
+		t.Fatal("a file that did not change was opened again")
+	}
+	h.s.Refresh(file(5, "two"))
+	h.until("the new version", func() bool { return h.s.version == "two" && len(h.s.info.Pages) == 5 })
 }
 
 func TestDamagedFileSaysSo(t *testing.T) {

@@ -24,16 +24,14 @@ func TestAttachPipelinesInitialReads(t *testing.T) {
 		coreprotocol.SettingsFetch:      &coreprotocol.SettingsFetchResult{WorkspaceRevision: "settings-revision"},
 		coreprotocol.WorkspaceOverrides: &coreprotocol.OverridesResult{},
 		coreprotocol.WorkspaceStartup:   &coreprotocol.StartupResult{Issues: []statuscenter.OperationIssue{issue}},
-		coreprotocol.StatusSnapshotMethod: &coreprotocol.StatusSnapshot{
-			Version: 5,
-		},
-		coreprotocol.TerminalList:      new(coreprotocol.TerminalInfos{{ID: "terminal", Alive: true}}),
-		coreprotocol.LSPSnapshotMethod: &coreprotocol.LSPSnapshot{Version: 7, Diagnostics: insight.DiagnosticCursor{Log: "retained-diagnostics", Revision: 1}},
+		coreprotocol.TerminalList:       new(coreprotocol.TerminalInfos{{ID: "terminal", Alive: true}}),
+		coreprotocol.LSPSnapshotMethod:  &coreprotocol.LSPSnapshot{Version: 7, Diagnostics: insight.DiagnosticCursor{Log: "retained-diagnostics", Revision: 1}},
 	}
 
 	// A slow path may delay every initial reply. The shell should send the
 	// independent requests before any reply crosses that path, so the delay
-	// is paid once rather than testing a wall-clock threshold.
+	// is paid once rather than testing a wall-clock threshold. The status is not
+	// among them: on another computer its topic brings it after the first screen.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	received := make(chan string, len(answers))
@@ -113,7 +111,7 @@ func TestAttachPipelinesInitialReads(t *testing.T) {
 	if issues := w.TakeStartupIssues(); len(issues) != 1 || issues[0] != issue {
 		t.Fatalf("startup issues were not installed: %+v", issues)
 	}
-	if w.settings.current.fetch.WorkspaceRevision != "settings-revision" || w.status.core.Version != 5 ||
+	if w.settings.current.fetch.WorkspaceRevision != "settings-revision" ||
 		len(w.terminals.infos) != 1 || w.terminals.infos[0].ID != "terminal" || w.lsp.snapshot.Version != 7 {
 		t.Fatal("initial replicas were not populated from the core replies")
 	}

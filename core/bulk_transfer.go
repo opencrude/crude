@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"crude/workspace/promptrefs"
@@ -107,11 +108,17 @@ func (c *Connection) serveBulk(ctx context.Context, s corewire.Stream, reader *c
 		fail(errors.New("bulk owner detached or busy"))
 		return
 	}
-	defer func() {
-		a.jobs <- actorJobResult{admitted: true, command: actorCommand{result: make(chan coreprotocol.Response, 1)}, apply: func() coreprotocol.Response { return coreprotocol.Response{} }}
-	}()
 	stopOwner := context.AfterFunc(a.ctx, cancel)
-	defer stopOwner()
+	// The transfer is an operation of the workspace while it uses the
+	// workspace. It ends before the last message, because the client goes on as
+	// soon as it has that: a clear must not find its own finished read running.
+	endOperation := sync.OnceFunc(func() {
+		stopOwner()
+		ended := make(chan coreprotocol.Response, 1)
+		a.jobs <- actorJobResult{admitted: true, command: actorCommand{result: ended}, apply: func() coreprotocol.Response { return coreprotocol.Response{} }}
+		<-ended
+	})
+	defer endOperation()
 	if err = ctx.Err(); err != nil {
 		fail(err)
 		return
@@ -121,7 +128,7 @@ func (c *Connection) serveBulk(ctx context.Context, s corewire.Stream, reader *c
 			fail(errors.New("exact session unavailable"))
 			return
 		}
-		c.receiveBulkUpload(ctx, s, reader, open, start, store)
+		c.receiveBulkUpload(ctx, s, reader, open, start, store, endOperation)
 		return
 	}
 	var source io.ReadCloser
@@ -244,6 +251,8 @@ func (c *Connection) serveBulk(ctx context.Context, s corewire.Stream, reader *c
 	if err != nil {
 		final.Fault = &coreprotocol.Fault{Code: "bulk_failed", Message: err.Error()}
 	}
+	_ = source.Close()
+	endOperation()
 	if send(s, &final) == nil {
 		awaitBulkAck(reader, final.Seq)
 	}
@@ -394,7 +403,7 @@ func readCheckedAttachment(path string) ([]byte, error) {
 	return data, nil
 }
 
-func (c *Connection) receiveBulkUpload(ctx context.Context, s corewire.Stream, reader *corewire.Reader, open coreprotocol.Open, start coreprotocol.BulkStart, store promptrefs.SessionStore) {
+func (c *Connection) receiveBulkUpload(ctx context.Context, s corewire.Stream, reader *corewire.Reader, open coreprotocol.Open, start coreprotocol.BulkStart, store promptrefs.SessionStore, endOperation func()) {
 	var in coreprotocol.ReferenceUploadCommand
 	_ = coreprotocol.Decode(start.Metadata, &in)
 	m := c.runtime.uploads
@@ -452,6 +461,7 @@ func (c *Connection) receiveBulkUpload(ctx context.Context, s corewire.Stream, r
 			// Publication remains a separate durable command under its original
 			// request identity. A lost commit must never trigger staging cleanup.
 			staged = true
+			endOperation()
 			if send(s, &coreprotocol.BulkHeader{Seq: seq, Offset: offset, Final: true, Digest: in.Digest}) == nil {
 				awaitBulkAck(reader, seq)
 			}

@@ -65,6 +65,7 @@ type codexSessionIndexEntry struct {
 // codexSessionBuilder accumulates state while scanning a Codex
 // JSONL session file line by line.
 type codexSessionBuilder struct {
+	crudeRecords       codexRecords // (Crude)
 	sourceLine         int
 	sourceTurnID       string
 	sourceInTurn       bool
@@ -395,6 +396,7 @@ func (b *codexSessionBuilder) refreshPendingCallPositions() {
 func (b *codexSessionBuilder) processLine(ctx context.Context,
 	line string,
 ) (skip bool, err error) {
+	b.crudeRecords.begin(line)
 	b.sourceLine++
 	lineType := gjson.Get(line, "type").Str
 	// A token_usage_record is commonly followed by response_item and
@@ -487,7 +489,7 @@ func (b *codexSessionBuilder) handleCompacted(payload gjson.Result, ts time.Time
 	// A copy keeps the stored row from holding the whole line, which carries
 	// replacement_history, in memory.
 	content := strings.Clone(strings.TrimSpace(payload.Get("message").Str))
-	b.sink.AppendMessage(ParsedMessage{
+	b.appendMessage(ParsedMessage{
 		CodexOrigin:       CodexMessageOrigin{Line: b.sourceLine, TurnID: b.sourceTurnID, InTurn: b.sourceInTurn, TurnContext: len(b.sourceTurnContexts)},
 		Role:              RoleAssistant,
 		Content:           content,
@@ -522,6 +524,9 @@ func (b *codexSessionBuilder) handleSessionMeta(
 		b.startCwdSeen = true
 	}
 	b.metaSessionID = strings.Clone(payload.Get("session_id").Str)
+	if p := payload.Get("model_provider").Str; p != "" {
+		b.crudeRecords.provider = strings.Clone(p) // (Crude)
+	}
 	b.historyBase = strings.Clone(strings.TrimSpace(payload.Get("history_base.thread_id").Str))
 	b.forkedFromID = strings.Clone(strings.TrimSpace(payload.Get("forked_from_id").Str))
 	b.forkBaseInherited = codexForkBaseInherited(payload, b.historyBase, b.forkedFromID)
@@ -646,7 +651,7 @@ func (b *codexSessionBuilder) handleResponseItem(ctx context.Context,
 		msg.ReasoningEffort = b.reasoningEffort
 		msg.ProviderID = b.serviceTierProviderID
 	}
-	b.sink.AppendMessage(msg)
+	b.appendMessage(msg)
 }
 
 func (b *codexSessionBuilder) handleAgentMessage(
@@ -663,7 +668,7 @@ func (b *codexSessionBuilder) handleAgentMessage(
 	b.committedUsageTarget = nil
 	b.committedReasoningTarget = nil
 	b.committedUsageBlockedByUser = true
-	b.sink.AppendMessage(ParsedMessage{
+	b.appendMessage(ParsedMessage{
 		CodexOrigin:   CodexMessageOrigin{Line: b.sourceLine, TurnID: b.sourceTurnID, InTurn: b.sourceInTurn, TurnContext: len(b.sourceTurnContexts)},
 		CodexImported: b.importedTurn,
 		Role:          RoleUser,
@@ -778,7 +783,7 @@ func (b *codexSessionBuilder) handleReasoning(payload gjson.Result, ts time.Time
 		return
 	}
 	content := "[Thinking]\n" + thinking + "\n[/Thinking]"
-	b.sink.AppendMessage(ParsedMessage{
+	b.appendMessage(ParsedMessage{
 		CodexOrigin:     CodexMessageOrigin{Line: b.sourceLine, TurnID: b.sourceTurnID, InTurn: b.sourceInTurn, TurnContext: len(b.sourceTurnContexts)},
 		Role:            RoleAssistant,
 		Content:         content,
@@ -808,6 +813,9 @@ func codexReasoningText(parts gjson.Result) string {
 }
 
 func (b *codexSessionBuilder) applyThreadSettings(payload gjson.Result) {
+	if p := payload.Get("thread_settings.model_provider_id").Str; p != "" {
+		b.crudeRecords.provider = strings.Clone(p) // (Crude)
+	}
 	b.serviceTierProviderID = ""
 	if payload.Get("thread_settings.model_provider_id").Str == "openai" && payload.Get("thread_settings.service_tier").Str == "priority" {
 		b.serviceTierProviderID = pricing.OpenAIPriorityProviderID
@@ -824,6 +832,8 @@ func (b *codexSessionBuilder) handleEventMsg(payload gjson.Result) {
 		b.handleTokenCountEvent(payload)
 	case "collab_agent_spawn_end":
 		b.handleCollabAgentSpawnEnd(payload)
+	case "item_completed":
+		b.crudeRecords.noteCommandOutput(payload.Get("item"))
 	case "sub_agent_activity":
 		b.handleSubagentActivity(payload)
 	}
@@ -978,7 +988,7 @@ func (b *codexSessionBuilder) appendUsageOnlyMessage(raw string) {
 	}
 	applyCodexTokenUsage(&msg, raw)
 	if msg, ok := usageOnlyMessage(msg); ok {
-		b.sink.AppendMessage(msg)
+		b.appendMessage(msg)
 	}
 }
 
@@ -1072,7 +1082,7 @@ func (b *codexSessionBuilder) handleFunctionCall(
 		}
 	}
 
-	messageOrdinal := b.sink.AppendMessage(ParsedMessage{
+	messageOrdinal := b.appendMessage(ParsedMessage{
 		CodexOrigin:     CodexMessageOrigin{Line: b.sourceLine, TurnID: b.sourceTurnID, InTurn: b.sourceInTurn, TurnContext: len(b.sourceTurnContexts)},
 		Role:            RoleAssistant,
 		Content:         content,
@@ -1127,7 +1137,7 @@ func (b *codexSessionBuilder) handleImageGenerationCall(ctx context.Context,
 	}
 	// The viewer hides tool markers, so the call shows once, as its block.
 	content := formatToolHeader("Tool", generatedImageCallName)
-	messageOrdinal := b.sink.AppendMessage(ParsedMessage{
+	messageOrdinal := b.appendMessage(ParsedMessage{
 		CodexOrigin:     CodexMessageOrigin{Line: b.sourceLine, TurnID: b.sourceTurnID, InTurn: b.sourceInTurn, TurnContext: len(b.sourceTurnContexts)},
 		Role:            RoleAssistant,
 		Content:         content,
@@ -1215,6 +1225,8 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
 		})
 	default:
 		if text := strings.TrimSpace(raw); text != "" {
+			full, shown := b.crudeRecords.commandOutput(callID, text)
+			text = full
 			source := "function_call_output"
 			status := ""
 			if payload.Get("type").Str == "custom_tool_call_output" {
@@ -1229,6 +1241,7 @@ func (b *codexSessionBuilder) handleFunctionCallOutput(ctx context.Context,
 				Source:    source,
 				Status:    status,
 				Content:   text,
+				Shown:     shown,
 				Timestamp: ts,
 			})
 		}
@@ -1283,6 +1296,7 @@ func (b *codexSessionBuilder) appendToolResultEvent(ctx context.Context,
 	callID string, ev ParsedToolResultEvent,
 ) {
 	position, _ := b.toolCallPosition(callID)
+	ev.SourceRecord = b.crudeRecords.use()
 	b.sink.AppendToolResultEvent(ctx, callID, position, ev)
 }
 
@@ -2582,6 +2596,7 @@ func (p *codexProvider) parseCodexSessionSnapshotStreaming(
 		},
 	}
 
+	sess.SourceRecords = b.crudeRecords.done()
 	if b.forkGate.lineagePositive {
 		sess.CodexFork = &CodexForkInfo{ParentID: b.forkGate.parentSessionID, Resolved: b.forkGate.resolvedOnce, ParentTurns: b.parentTurnIDs, TurnContexts: b.sourceTurnContexts}
 	}

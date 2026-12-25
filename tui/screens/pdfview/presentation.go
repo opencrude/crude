@@ -21,7 +21,7 @@ type pageFrame struct {
 
 type pagePicture struct {
 	placement tea.ImagePlacement
-	markers   []string
+	markers   rendering.ImagePlaceholders
 	at        image.Point
 	source    image.Rectangle
 }
@@ -79,9 +79,8 @@ func (s *Screen) picture(t *tilePixels, row, col span) pagePicture {
 func (p pagePicture) paint(buf *surface.CellBuffer, x, y int, bg cell.Color) {
 	fg := rendering.ImagePlaceholderColor(p.placement.Image.ID())
 	for i := range p.source.Dy() {
-		start := (p.source.Min.Y+i)*p.placement.Columns + p.source.Min.X
 		for j := range p.source.Dx() {
-			buf.Set(x+p.at.X+j, y+p.at.Y+i, cell.NewClusterCell(p.markers[start+j], 1, fg, bg, 0))
+			buf.Set(x+p.at.X+j, y+p.at.Y+i, cell.NewClusterCell(p.markers.At(p.source.Min.Y+i, p.source.Min.X+j), 1, fg, bg, 0))
 		}
 	}
 }

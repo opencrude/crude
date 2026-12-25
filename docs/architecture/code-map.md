@@ -65,6 +65,9 @@ them, are in [code layout](../reference/code-layout.md).
 | `app/internal/dataupdate/` | Runtime-independent traversal and startup migration of saved data. The app supplies the known stores and gates core admission after the update. |
 | `app/internal/desktop/` | Per-user [file-manager actions and bundled font repair](../reference/updates.md#desktop-actions-and-fonts) for installers and standalone launches. |
 | `app/internal/releaseupdate/` | Release check, installer download and dispatch. The app owns restart choices. |
+| `app/deviceshell/deviceclient/`, `app/deviceshell/` | The whole shell built for `GOOS=js`, which runs on the person's device ([browser shell](../reference/browser-shell.md)). |
+| `app/webshell/`, `app/shellstart/` | The page terminal, and the start steps that all connected shells share. |
+| `app/internal/pagebridge/` | Binds a browser session to the page (`globalThis.crudeClient`). |
 | `app/internal/webclient/` | Go Wasm browser client: binds the browser session to the page ([browser shell](../reference/browser-shell.md)). |
 | `app/internal/webpage/` | The embedded browser page (Ghostty Wasm, touch, notifications, service worker) and its handler. `tools/webbuild` makes its bundle. |
 | `internal/buildinfo/` | Build identity and `buildinfo.Home`, the single Crude data root (`CRUDE_HOME`). |
@@ -224,11 +227,12 @@ params and atomic envelope validation ([fork provenance](../../third_party/jsonr
 `fastwalk` is the internal directory walker. Each folder's `CRUDE.md` states
 its upstream, base version, local changes and update steps.
 
-The [AgentsView reader module](../../third_party/agentsview/CRUDE.md) is staged
-for [history import](../plans/stable-v1.md#gate-3-history-import). It is not
-linked into Crude yet. The [extractor](../../scripts/agentsview/extract.py)
-publishes the upstream parser package without the AgentsView app or archive.
-Change the extraction inputs, not the generated copy.
+The [AgentsView reader module](../../third_party/agentsview/CRUDE.md) reads
+other agents' session files for [history import](../plans/stable-v1.md#gate-3-history-import),
+through `agent/sessionimport`. The root module requires it with a local
+replacement. The [extractor](../../scripts/agentsview/extract.py) publishes the
+upstream parser package without the AgentsView app or archive and applies
+Crude's patches. Change the extraction inputs, not the generated copy.
 
 `bubbletea` also exposes a narrow `WithPanicHandler` observation hook in both
 existing recovery paths. Crude writes the original panic and stack before

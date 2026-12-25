@@ -24,11 +24,13 @@ type fakeCore struct {
 	ending  func(s corewire.Stream) // overrides the clean-close acknowledgement
 	mu      sync.Mutex
 	gone    bool
+	other   bool // the core has another build
 	hellos  []coreprotocol.Hello
 	carrier []*corewire.Mux
 	buildID string
 	version string
 	grace   time.Duration
+	ahead   time.Duration // of this computer's clock; its zero sends no time
 	// released lists identities the client released as no longer awaited.
 	released []coreprotocol.CommandIdentity
 	release  func([]coreprotocol.CommandIdentity, corewire.Stream)
@@ -56,15 +58,21 @@ func (f *fakeCore) serve(conn net.Conn) {
 		f.mu.Lock()
 		f.hellos = append(f.hellos, hello)
 		gone := f.gone
-		buildID, version := f.buildID, f.version
+		buildID, version, other := f.buildID, f.version, f.other
 		f.mu.Unlock()
 		grace := f.grace
 		if grace == 0 {
 			grace = 5 * time.Second
 		}
 		welcome := coreprotocol.Welcome{Owner: coreprotocol.Owner{ClientID: hello.ClientID, Epoch: 7}, SessionID: "session", Secret: "secret", Schema: coreprotocol.Schema, Build: hello.Build, Grace: grace, Resumed: hello.Resume != nil, CoreBuildID: buildID, CoreVersion: version}
+		if f.ahead != 0 {
+			welcome.CoreTime = time.Now().Add(f.ahead)
+		}
 		if gone && hello.Resume != nil {
 			welcome = coreprotocol.Welcome{Fault: &coreprotocol.Fault{Code: "session_gone", Message: "expired"}}
+		}
+		if other {
+			welcome = coreprotocol.Welcome{Fault: &coreprotocol.Fault{Code: "build_mismatch", Message: "install the matching build"}}
 		}
 		if err := sendValues(control, &welcome); err != nil {
 			return
@@ -256,6 +264,17 @@ func TestConcurrentCommandsAndHandshake(t *testing.T) {
 	wg.Wait()
 }
 
+// A phone's clock can be minutes away from the core's. The client measures how
+// far, so that a shell on the phone shows right ages.
+func TestClientMeasuresTheClockOfTheCore(t *testing.T) {
+	for _, ahead := range []time.Duration{10 * time.Minute, -3 * time.Hour, 0} {
+		c := dial(t, &fakeCore{t: t, ahead: ahead})
+		if got := c.ClockAhead(); (got-ahead).Abs() > 5*time.Second || ahead == 0 && got != 0 {
+			t.Errorf("the core's clock is ahead by %v, measured %v", ahead, got)
+		}
+	}
+}
+
 // Cancelling an await reports the request identity as uncertain; the
 // session stays usable for the receipt lookup that resolves it.
 func TestCancelledAwaitReportsUncertainIdentity(t *testing.T) {
@@ -291,6 +310,25 @@ func TestCancelledAwaitReportsUncertainIdentity(t *testing.T) {
 
 // A carrier lost while a command runs is replaced: the session resumes and
 // the command is re-attached under its original identity, never lost.
+// After an update another core answers. Its client must end at once, not try
+// for the whole grace period: a phone then loads the new shell.
+func TestCoreOfAnotherBuildEndsTheSession(t *testing.T) {
+	f := &fakeCore{t: t, grace: 15 * time.Minute, handle: func(coreprotocol.Open, []byte, corewire.Stream) {}}
+	c := dial(t, f)
+	f.mu.Lock()
+	f.other = true
+	f.mu.Unlock()
+	f.dropCarriers()
+	select {
+	case <-c.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the client still tries to resume a session of the old core")
+	}
+	if !errors.Is(c.Err(), ErrSessionLost) {
+		t.Fatalf("end = %v", c.Err())
+	}
+}
+
 func TestCarrierLossResumesSessionAndReattachesCommand(t *testing.T) {
 	var mu sync.Mutex
 	seen := map[string]int{}

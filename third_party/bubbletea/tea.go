@@ -121,6 +121,10 @@ type View struct {
 	// NewViewFromSurface for its ownership and handoff lifetime contract.
 	Surface      uv.Surface
 	surfaceFrame uint64 // renderer-owned snapshot generation
+	// Written, when set, runs on the writer goroutine after the output of this
+	// view, also when the view changed nothing (Crude addition). A view that a
+	// newer one replaced is never written.
+	Written func()
 	// TextSizing enables OSC 66 for marked cells on a measured terminal.
 	TextSizing bool
 
@@ -803,7 +807,17 @@ func (p *Program) handleCommands(cmds chan Cmd) chan struct{} {
 // eventLoop is the central message loop. It receives and handles the default
 // Bubble Tea messages, update the model and triggers redraws.
 func (p *Program) eventLoop(model Model, cmds chan Cmd) (Model, error) {
+	// A run of wheel steps is applied one by one and drawn once, after the
+	// last one: wheel has the steps that remain.
+	var wheel []Msg
+	step := make(chan Msg, 1)
 	for {
+		giveHostTurn()
+		incoming := p.msgs
+		if len(wheel) > 0 {
+			step <- wheel[0]
+			incoming, wheel = step, wheel[1:]
+		}
 		select {
 		case <-p.ctx.Done():
 			return model, nil
@@ -811,10 +825,10 @@ func (p *Program) eventLoop(model Model, cmds chan Cmd) (Model, error) {
 		case err := <-p.errs:
 			return model, err
 
-		case msg := <-p.msgs:
+		case msg := <-incoming:
 			var sample LoopSample
 			if timed, ok := msg.(timedInput); ok {
-				msg = timed.msg
+				msg, wheel = timed.msg, timed.wheel
 				sample.Input = true
 				sample.Wait = time.Since(timed.at)
 			}
@@ -833,6 +847,9 @@ func (p *Program) eventLoop(model Model, cmds chan Cmd) (Model, error) {
 				msg = p.filter(model, msg)
 			}
 			if msg == nil {
+				if incoming != p.msgs && len(wheel) == 0 {
+					p.render(model) // the filter dropped the last step of a run
+				}
 				continue
 			}
 
@@ -974,6 +991,18 @@ func (p *Program) eventLoop(model Model, cmds chan Cmd) (Model, error) {
 				}
 				return model, nil
 			case cmds <- cmd: // process command (if any)
+			}
+
+			if len(wheel) > 0 {
+				if watched {
+					watcher.EndLoop()
+				}
+				if p.observer != nil {
+					sample.Dispatch = time.Since(dispatchStart)
+					sample.Msg = msg
+					p.observer.ObserveLoop(sample)
+				}
+				continue
 			}
 
 			if p.observer != nil {

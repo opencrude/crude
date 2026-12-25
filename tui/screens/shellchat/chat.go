@@ -44,10 +44,8 @@ type Screen struct {
 	privacy           *privacyButton
 	showPrivacy       bool
 	selection         textSelection
-	wheel             ui.WheelAccelState
 	wheelGesture      ui.WheelGesture
 	wheelNow          func() time.Time
-	wheelDirection    int
 	wheelModifiers    tea.KeyMod
 	wheelModels       map[string]*ui.ScrollModel
 	wheelChain        []string
@@ -56,7 +54,6 @@ type Screen struct {
 	transcriptHover   transcriptTarget
 	rowsSourceID      uint64
 	rowsGeneration    uint64
-	historyAnchor     *historyAnchor
 	onPaneScroll      func(string)
 	onPaneScrollChain func([]string)
 	paneRows          func(string) ([]chatprojection.MessageRow, bool)
@@ -245,6 +242,10 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 		owner:  s,
 	}
 	list.SetRowPainter(s.paintMessageRow)
+	list.SetAheadReady(func(item ui.VirtItem) bool {
+		i, ok := item.Payload.(int)
+		return ok && i < len(s.rows) && s.rows[i].Version != 0
+	})
 	s.scrollbar = &chatScrollbar{ScrollbarControl: ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), list.Scroll(), tokens), owner: s}
 	// The nested pane gutter sits two columns left of the main track. Claim the
 	// separator, but never expand across it and steal nested-pane interaction.
@@ -473,7 +474,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.list.Layout(ui.LayoutContext{}, listRect)
 	if s.mainScrollbarVisible() {
 		s.scrollbar.SetScroll(s.list.Scroll())
-		s.scrollbar.Layout(ui.LayoutContext{}, s.scrollbarLayoutRect(local))
+		s.scrollbar.Layout(ctx.Undocked(), s.scrollbarLayoutRect(local))
 	}
 	if s.latestVisible() && ctx.Phone() && !s.findOpen {
 		// A round button over the end of the text, in reach of the thumb.

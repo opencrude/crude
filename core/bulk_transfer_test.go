@@ -102,6 +102,44 @@ func TestBulkFileAndReferenceProductJourney(t *testing.T) {
 	}
 }
 
+// The client goes on as soon as it has a file. Its next command, for example a
+// clear, was refused because the finished transfer still counted as running.
+func TestAFinishedTransferIsNoLongerAnOperation(t *testing.T) {
+	runtime, client, root, id := bulkRuntimeClient(t)
+	if err := os.WriteFile(filepath.Join(root, "file.txt"), []byte("content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var owner *actor
+	for _, a := range runtime.actors() {
+		if a.id == id {
+			owner = a
+		}
+	}
+	view := &coreclient.WorkspaceView{Client: client, ID: id}
+	idle := func(after string) {
+		t.Helper()
+		if err := owner.inspect(t.Context(), func() {
+			if owner.inFlight != 0 {
+				t.Errorf("%d operations run after %s", owner.inFlight, after)
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 40 {
+		if _, err := client.ReadClientFile(t.Context(), id, "file.txt", false); err != nil {
+			t.Fatal(err)
+		}
+		idle("a read")
+	}
+	for range 10 {
+		if _, err := view.CreateReference(t.Context(), "bulk-session", coreprotocol.ReferenceCreateRequest{Kind: sessiondb.KindPastedTextFile, Data: []byte("pasted")}); err != nil {
+			t.Fatal(err)
+		}
+		idle("an upload")
+	}
+}
+
 func TestBulkUploadRejectsReplayAndDigestWithoutPublication(t *testing.T) {
 	r, client, _, id := bulkRuntimeClient(t)
 	// Open the carrier directly so deliberately invalid chunks use the real

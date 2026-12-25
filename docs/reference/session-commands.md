@@ -551,8 +551,10 @@ state the agent's turn is in.
 
 - `/import` opens Import Agent Sessions. It lists the sessions that Claude
   Code, Codex, Cursor, Gemini CLI, OpenCode, Kimi Code, Droid and Pi keep on
-  the computer of the Crude core, newest first, read from their own files. It
-  starts no agent and changes none of their files.
+  the computer of the Crude core, newest first, read from their own files
+  with the pinned AgentsView readers. It starts no agent and changes none of
+  their files. A listing or preview runs until it is done or the window
+  closes, and the preview shows the whole session.
 - The list shows this folder's sessions; All folders shows the others, More
   shows the next page, and Enter in the search box searches titles, folders
   and agent names. A source that Crude could not read is named under the

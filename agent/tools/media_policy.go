@@ -13,21 +13,29 @@ import (
 	"crude/internal/logger"
 )
 
-// AdmitBytes validates inline bytes without opening a path, fetching a URI or
-// transforming the media. It shares read_file's model and wire admission owner.
-func (p *MediaReadPolicy) AdmitBytes(name, declared string, data []byte) (provider.ContentPart, error) {
+// AdmitBytes validates inline bytes without opening a path or fetching a URI.
+// A picture that the wire cannot carry is converted or made smaller. It shares
+// read_file's model and wire admission owner.
+func (p *MediaReadPolicy) AdmitBytes(ctx context.Context, name, declared string, data []byte) (provider.ContentPart, error) {
 	if len(data) == 0 {
 		return provider.ContentPart{}, fmt.Errorf("empty media block")
 	}
 	if p == nil {
 		return provider.ContentPart{}, fmt.Errorf("media input is disabled: no active model policy")
 	}
-	if int64(len(data)) > provider.MaxImageFileSizeFor(p.Model) {
-		return provider.ContentPart{}, fmt.Errorf("media exceeds model %q byte limit", p.Model)
-	}
 	declared, _, err := mime.ParseMediaType(declared)
 	if err != nil {
 		return provider.ContentPart{}, fmt.Errorf("invalid media MIME: %w", err)
+	}
+	limit := provider.MaxImageFileSizeFor(p.Model)
+	if strings.HasPrefix(declared, "image/") && strings.HasPrefix(provider.MediaMIME(data), "image/") && p.enabled(provider.ModalityImage) {
+		// A wrong file extension is common and harmless: the bytes decide.
+		if data, declared, err = provider.PreparePicture(ctx, p.Standard, data, limit); err != nil {
+			return provider.ContentPart{}, err
+		}
+	}
+	if int64(len(data)) > limit {
+		return provider.ContentPart{}, fmt.Errorf("media exceeds model %q byte limit", p.Model)
 	}
 	actual := provider.MediaMIME(data)
 	switch declared {
@@ -178,17 +186,20 @@ func (p *MediaReadPolicy) tryMediaAttachment(ctx context.Context, path string, l
 		size := fileSizeOf(path)
 		return true, p.mediaRefusal(path, modality, mime, size), nil
 	}
-	if !provider.ProtocolSupportsMedia(p.Standard, modality, mime) {
+	limit := provider.MaxImageFileSizeFor(p.Model)
+	if modality == provider.ModalityImage && provider.ProtocolSupportsModality(p.Standard, modality) {
+		limit = max(limit, provider.MaxPictureSource) // AdmitBytes makes it fit.
+	} else if !provider.ProtocolSupportsMedia(p.Standard, modality, mime) {
 		return true, fmt.Sprintf(
 			"Error: %s input is enabled for model %q, but protocol %q cannot carry %s attachments with MIME %q. Convert or extract the file before retrying.",
 			modality, p.Model, p.Standard, modality, mime,
 		), nil
 	}
-	data, err := readMediaBounded(path, provider.MaxImageFileSizeFor(p.Model))
+	data, err := readMediaBounded(path, limit)
 	if err != nil {
 		return true, fmt.Sprintf("Error: reading %s: %v", path, err), nil
 	}
-	part, err := p.AdmitBytes(path, mime, data)
+	part, err := p.AdmitBytes(ctx, path, mime, data)
 	if err != nil {
 		return true, fmt.Sprintf("Error: reading %s: %v", path, err), nil
 	}
@@ -196,7 +207,7 @@ func (p *MediaReadPolicy) tryMediaAttachment(ctx context.Context, path string, l
 		lg.Info("TOOL", "media_attached", "path", path, "modality", modality, "bytes", len(data))
 	}
 	return true, fmt.Sprintf("%s read as %s attachment (%s, %d bytes) — attached to this tool result.",
-		path, modality, mime, len(data)), []provider.ContentPart{part}
+		path, modality, part.MimeType, len(data)), []provider.ContentPart{part}
 }
 
 // mediaPartType maps a modality to the neutral ContentPart type used across

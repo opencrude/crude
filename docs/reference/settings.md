@@ -1482,6 +1482,42 @@ provider selector, persisted Providers catalog, or compatibility reader.
 `workspace.LoadAppSettings()` returns the **effective** snapshot (app +
 workspace). Application defaults alone are `AppDefaults()`.
 
+
+#### Pictures in a request
+
+A conversation sends all its pictures again on every turn. One picture over a
+provider's limit would therefore stop every later turn. `agent/provider`
+(`picture_fit.go`, `pictures.go`) makes the pictures of the outgoing request
+fit. The conversation keeps the original bytes, and nobody has to resize a
+file.
+
+| Provider | Published limit that Crude keeps |
+|---|---|
+| Claude, on any wire | [3000 px per side, 10 MB of base64, 600 pictures](https://platform.claude.com/docs/en/build-with-claude/vision). The API takes 8000 px in a request with up to 20 pictures. Crude uses the lower number from the first picture on, so an earlier turn never changes and its prompt cache stays valid. |
+| OpenAI wires | [30,000 patches of 32 px and 1500 pictures](https://developers.openai.com/api/docs/guides/images-vision) |
+| Gemini wires | [3600 pictures](https://ai.google.dev/gemini-api/docs/image-understanding) |
+
+- **Size.** A larger picture is scaled and keeps its proportions. It stays PNG
+  unless its bytes are over the limit; then it becomes a JPEG. A photo that a
+  camera stored sideways is turned upright.
+- **Long screenshots.** A picture more than three times as long as it is wide,
+  and over the limit, is cut into at most eight sections of full width that
+  overlap a little. A note numbers them for the model.
+- **Format.** BMP and TIFF become PNG. HEIC, HEIF and AVIF become PNG with
+  FFmpeg, unless the wire takes them. The bytes decide the format, not the
+  name of the file.
+- **Lower limits.** When a gateway refuses a request and states a smaller side,
+  byte size or count, Crude fits the pictures to it, sends the request again
+  and keeps the limit for seven days for that route, account and model.
+- **Unreadable pictures.** When a refusal names one picture, or says that it
+  cannot read a picture, only that one is replaced with a note. The rest of the
+  turn goes on.
+- **Too many pictures.** The oldest ones are replaced with a note, a fifth of
+  the limit at a time, so the prefix does not change on each turn.
+
+A picture file up to 128 MiB can be read or attached. Fitted pictures stay in a
+128 MiB memory cache, so a long conversation does not scale them again.
+
 ## Who writes what
 
 CLI `--list-sessions`, `--resume last` (or an exact ID), and `--delete-session`

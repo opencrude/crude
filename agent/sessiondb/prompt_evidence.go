@@ -44,20 +44,24 @@ const successfulPromptModels = `u.session_id=? AND u.agent_id=? AND u.turn_gener
 
 type HistoricalPromptQuery struct {
 	PromptID      string
+	Text          string // words of the prompt, any case
 	Model         string
 	FirstForModel bool
 	Offset        int64
 	MaxBytes      int
 }
 
+// promptText is what the person typed.
+const promptText = `json_extract(m.display_meta,'$.snapshots[0].content')`
+
 // RecentPromptIDs pages through the same public human transcript as the exact
 // text reader. Use the message row ID as a keyset cursor, not a text offset.
-func RecentPromptIDs(ctx context.Context, db *sql.DB, agent, transcript string, before int64, limit int) ([]string, int64, error) {
+func RecentPromptIDs(ctx context.Context, db *sql.DB, agent, transcript, text string, before int64, limit int) ([]string, int64, error) {
 	if before < 0 || limit < 1 || limit > 32 {
 		return nil, 0, errors.New("invalid prompt page")
 	}
 	rows, err := db.QueryContext(ctx, `SELECT m.id, m.internal_id FROM messages m WHERE `+humanPromptRows+
-		` AND m.internal_id != '' AND (?=0 OR m.id<?) ORDER BY m.id DESC LIMIT ?`, agent, transcript, before, before, limit+1)
+		` AND m.internal_id != '' AND (?=0 OR m.id<?) AND (?='' OR instr(lower(`+promptText+`),lower(?))>0) ORDER BY m.id DESC LIMIT ?`, agent, transcript, before, before, text, text, limit+1)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -96,14 +100,18 @@ func InspectHistoricalPrompt(ctx context.Context, db *sql.DB, sessionID, agentID
 	if q.PromptID != "" {
 		condition += ` AND m.internal_id=?`
 		args = append(args, q.PromptID)
-	} else if q.FirstForModel {
+	} else if q.Text != "" {
+		condition += ` AND instr(lower(` + promptText + `),lower(?))>0`
+		args = append(args, q.Text)
+	}
+	if q.PromptID == "" && q.FirstForModel {
 		condition += ` AND m.origin='human' AND EXISTS(SELECT 1 FROM usage_requests u WHERE ` + successfulPromptModels + ` AND instr(lower(u.model_id),lower(?))>0)`
 		args = append(args, sessionID, agentID, accounting.Succeeded, q.Model)
 	}
 	var prompt HistoricalPrompt
 	var created int64
 	var rawText sql.NullString
-	const textColumn = `CAST(json_extract(m.display_meta,'$.snapshots[0].content') AS BLOB)`
+	const textColumn = `CAST(` + promptText + ` AS BLOB)`
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE(m.internal_id,''),m.origin,m.created_at,m.turn_number,
 		CAST(COALESCE(json_extract(m.display_meta,'$.turn_generation'),0) AS TEXT),
 		substr(`+textColumn+`,?,?), COALESCE(length(`+textColumn+`),0)

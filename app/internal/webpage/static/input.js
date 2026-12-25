@@ -42,29 +42,32 @@ export function fitGrid(rect, cell, ratio, touch, keep) {
 // Finger reads one finger from its press to its release. A finger is never
 // still: it rolls while it taps. So a press that slips a little stays a tap,
 // or a long press, until something on the screen moved. A drag up or down
-// scrolls whole rows; a clearly sideways drag is reported in columns from
+// scrolls by rows and parts of them; a clearly sideways drag is reported in columns from
 // where it became one, so what follows the finger does not jump. On an area
 // that follows fingers (a page, picture or scene) both are a pan: parts of
 // cells, each way that the area can move. On an area to draw in every step is
 // a point of a stroke. The stroke starts with the first step, not the press,
 // so that a second finger can still come to move the page.
-const SCROLL_SLIP = 10; // CSS pixels up or down before a press is a drag
+const SCROLL_SLIP = 6; // CSS pixels up or down before a press is a drag
 const SIDE_SLIP = 16; // sideways: a thumb slips further that way
 const PEN_SLIP = 2; // a pen draws small letters
+const TAP_TIME = 350; // ms: a press this short that moved less than a row is a tap that rolled
 const FLICK = 0.4; // pixels per ms: a finger this fast throws, it does not tap
 
 export class Finger {
   constructor(x, y, at, cell, area) {
-    Object.assign(this, { x, y, cell, area, axis: '', rows: 0, columns: 0, held: false });
+    Object.assign(this, { x, y, cell, area, axis: '', columns: 0, held: false, at, far: 0 });
     this.track = [{ x, y, at }];
   }
 
-  // move returns the rows to scroll now, or the columns of a sideways drag
-  // when they changed, or the way of a pan; null when nothing moves yet.
+  // move returns how many rows the content scrolls from where the drag began,
+  // or the columns of a sideways drag when they changed, or the way of a pan;
+  // null when nothing moves yet.
   move(x, y, at) {
     this.track.push({ x, y, at });
     while (this.track.length > 2 && at - this.track[0].at > 90) this.track.shift();
     const dx = x - this.x, dy = y - this.y;
+    this.far = Math.max(this.far, Math.abs(dy));
     if (this.area?.draws) {
       if (!this.axis && Math.hypot(dx, dy) < PEN_SLIP) return null;
       const first = !this.axis;
@@ -80,6 +83,9 @@ export class Finger {
       } else {
         if (Math.abs(dy) < SCROLL_SLIP) return null;
         this.axis = 'y';
+        // Chrome can coalesce a whole row into the first move. The slip
+        // decides the axis, not the distance the finger travelled.
+        this.from = this.y;
       }
       if (this.area && (this.axis === 'x' ? this.area.columns : this.area.rows)) {
         this.axis = 'pan';
@@ -93,12 +99,9 @@ export class Finger {
       this.columns = columns;
       return { columns };
     }
-    const total = Math.trunc(-dy / this.cell.height);
-    const rows = total - this.rows;
-    if (!rows) return null;
-    this.rows = total;
+    const starts = !this.scrolled;
     this.scrolled = true;
-    return { rows };
+    return { scroll: (this.from - y) / this.cell.height, starts };
   }
 
   // panned is a way in cells, only where the area can move.
@@ -114,7 +117,7 @@ export class Finger {
     const time = to.at - from.at;
     const speed = (distance) => (time > 0 && at - to.at < 50 ? distance / time : 0);
     const vx = speed(to.x - from.x), vy = speed(to.y - from.y);
-    const tap = !this.held && this.axis !== 'x' && this.axis !== 'pan' && this.axis !== 'draw' && !this.scrolled && Math.abs(vy) < FLICK;
+    const tap = !this.held && this.axis !== 'x' && this.axis !== 'pan' && this.axis !== 'draw' && (!this.scrolled || this.far < this.cell.height && at - this.at < TAP_TIME) && Math.abs(vy) < FLICK;
     return { tap, vx, vy };
   }
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -29,7 +30,9 @@ const DefaultCursorMaxTranscriptMB = 10
 var cursorMaxTranscriptBytes atomic.Int64
 
 func init() {
-	cursorMaxTranscriptBytes.Store(DefaultCursorMaxTranscriptMB << 20)
+	// Crude reads a transcript whole, however long it is.
+	// SetCursorMaxTranscriptMB still sets a cap. (Crude)
+	cursorMaxTranscriptBytes.Store(math.MaxInt64 - 1)
 }
 
 // SetCursorMaxTranscriptMB sets the largest Cursor transcript, in MiB, that
@@ -155,6 +158,8 @@ func (p *cursorProvider) parseSession(
 		sess.ParentSessionID = cursorSessionIDPrefix + loc.ParentRawID
 		sess.RelationshipType = RelSubagent
 	}
+	// The transcript is text; it is kept whole, unchanged. (Crude)
+	sess.SourceRecords = []string{string(data)}
 	return sess, messages, nil
 }
 

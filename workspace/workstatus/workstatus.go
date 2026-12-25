@@ -56,6 +56,7 @@ type Center struct {
 	notifications   []statuscenter.NotificationRecord
 	clearedSessions map[string]bool
 	byNoticeID      map[string]int
+	noticeLog       noticeLog
 	nextID          uint64
 	version         uint64
 	changed         chan struct{}
@@ -87,6 +88,7 @@ func New(db *sql.DB, logger Logger) *Center {
 		operations:   make(map[string]statuscenter.OperationSnapshot),
 		issues:       make(map[string]statuscenter.IssueSnapshot),
 		byNoticeID:   make(map[string]int),
+		noticeLog:    newNoticeLog(),
 		persistQueue: make(map[string]statusPersistRequest),
 		persistWake:  make(chan struct{}, 1), persistStop: make(chan struct{}), persistDone: make(chan struct{}),
 	}
@@ -148,6 +150,7 @@ func (c *Center) Hydrate() error {
 			continue
 		}
 		c.notifications = append(c.notifications, l)
+		c.noticeLog.change(l.ID)
 		added = true
 	}
 	c.reindexLocked()
@@ -483,6 +486,7 @@ func (c *Center) notify(n statuscenter.NotificationRecord, once bool) string {
 				old.Occurrences++
 				old.Actions = append([]statuscenter.Action(nil), n.Actions...)
 				updated := *old
+				c.noticeLog.change(old.ID)
 				c.bumpVersionLocked()
 				c.mu.Unlock()
 				LogNotice(c.logger, updated)
@@ -500,6 +504,7 @@ func (c *Center) notify(n statuscenter.NotificationRecord, once bool) string {
 	}
 	n.CreatedAt, n.UpdatedAt = now, now
 	c.notifications = append(c.notifications, n)
+	c.noticeLog.change(n.ID)
 	c.bumpVersionLocked()
 	c.pruneLocked(now)
 	c.reindexLocked()
@@ -522,6 +527,8 @@ func (c *Center) ClearSession(ctx context.Context, sessionID string) error {
 	for _, n := range c.notifications {
 		if n.Owner.SessionID != sessionID {
 			kept = append(kept, n)
+		} else {
+			c.noticeLog.remove(n.ID)
 		}
 	}
 	clear(c.notifications[len(kept):])
@@ -639,6 +646,7 @@ func (c *Center) updateNotice(id string, fn func(*statuscenter.NotificationRecor
 	// Read, dismiss, and resolve do not create a new occurrence.
 	c.bumpVersionLocked()
 	n := c.notifications[i]
+	c.noticeLog.change(n.ID)
 	c.mu.Unlock()
 	c.enqueue(statusPersistRequest{kind: persistNotice, notice: n})
 	return true
@@ -685,6 +693,7 @@ func (c *Center) pruneLocked(now time.Time) {
 		if live || n.UpdatedAt.After(cutoff) {
 			kept = append(kept, n)
 		} else {
+			c.noticeLog.remove(n.ID)
 			c.enqueue(statusPersistRequest{kind: persistDeleteNotice, id: n.ID})
 		}
 	}
@@ -698,6 +707,7 @@ func (c *Center) pruneLocked(now time.Time) {
 		if n.ResolvedAt.IsZero() && n.Severity >= statuscenter.SeverityWarning {
 			continue
 		}
+		c.noticeLog.remove(n.ID)
 		c.enqueue(statusPersistRequest{kind: persistDeleteNotice, id: n.ID})
 		c.notifications = append(c.notifications[:i], c.notifications[i+1:]...)
 		i--
@@ -705,6 +715,7 @@ func (c *Center) pruneLocked(now time.Time) {
 	}
 	for drop > 0 && len(c.notifications) > 0 {
 		oldest := c.notifications[0]
+		c.noticeLog.remove(oldest.ID)
 		c.enqueue(statusPersistRequest{kind: persistDeleteNotice, id: oldest.ID})
 		c.notifications = c.notifications[1:]
 		drop--

@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"crude/workspace/fileio"
-	"github.com/conductor-oss/markitdown"
 	"github.com/gabriel-vasile/mimetype"
 )
 
@@ -49,6 +48,9 @@ func FormatName(ext string) string {
 	return binaryFormats[strings.ToLower(ext)]
 }
 
+// hints tell the converter what a stream holds.
+type hints struct{ ext, name, path, mime string }
+
 const noTextSentinel = "[No readable text content found in PDF]"
 
 func isNoTextResult(md string) bool {
@@ -78,10 +80,7 @@ func ConvertFile(path string) (string, *Meta, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", nil, fmt.Errorf("docconv: seek %s: %w", path, err)
 	}
-	m := markitdown.New()
-	result, err := m.ConvertReader(f, markitdown.StreamInfo{
-		Extension: ext, Filename: filepath.Base(path), LocalPath: path, MIMEType: mimeType,
-	})
+	markdown, err := convert(f, hints{ext: ext, name: filepath.Base(path), path: path, mime: mimeType})
 	if err != nil {
 		return "", nil, fmt.Errorf("docconv: convert %s: %w", path, err)
 	}
@@ -91,7 +90,7 @@ func ConvertFile(path string) (string, *Meta, error) {
 		FileSize: fi.Size(),
 	}
 
-	md := strings.TrimSpace(result.Markdown)
+	md := strings.TrimSpace(markdown)
 	if md == "" || isNoTextResult(md) {
 		return "", meta, fmt.Errorf("docconv: no text content extracted from %s — the file may be image-only or empty", path)
 	}
@@ -107,10 +106,7 @@ func ConvertBytes(data []byte, ext string) (string, *Meta, error) {
 	}
 	ext = strings.ToLower(ext)
 
-	m := markitdown.New()
-	result, err := m.ConvertReader(bytes.NewReader(data), markitdown.StreamInfo{
-		Extension: ext,
-	})
+	markdown, err := convert(bytes.NewReader(data), hints{ext: ext})
 	if err != nil {
 		return "", nil, fmt.Errorf("docconv: convert %s bytes: %w", ext, err)
 	}
@@ -120,7 +116,7 @@ func ConvertBytes(data []byte, ext string) (string, *Meta, error) {
 		FileSize: int64(len(data)),
 	}
 
-	md := strings.TrimSpace(result.Markdown)
+	md := strings.TrimSpace(markdown)
 	if md == "" || isNoTextResult(md) {
 		return "", meta, fmt.Errorf("docconv: no text content extracted from %s data — the file may be image-only or empty", ext)
 	}

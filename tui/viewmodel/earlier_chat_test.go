@@ -8,6 +8,7 @@ import (
 	"crude/agent/sessiondb"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
+	"crude/tui/ui"
 	"crude/types/conversation"
 	"crude/workspace"
 	"crude/workspace/transcript"
@@ -93,5 +94,45 @@ func TestArchiveFindProjectionRetainsLiveRowsAndDisclosure(t *testing.T) {
 	app.installEarlierChat(ready)
 	if rows := p.renderer.Messages(); len(rows) != 1 || rows[0].InternalID != "replacement" {
 		t.Fatal("a late history result restored an old conversation")
+	}
+}
+
+// On a phone, earlier messages come before a finger asks for them: a page of
+// them can fold into a few lines. A page that cannot be read is not asked for
+// again until the person scrolls.
+func TestPhoneReadsEarlierMessagesAhead(t *testing.T) {
+	app := newTestApp(t)
+	node := app.ws.RegisterAgentRoot("root")
+	node.State.Messages.AppendMessage(conversation.Message{InternalID: "latest", Role: conversation.RoleAssistant, Content: "The latest answer"})
+	app.ensureAgentProjection(node.ID)
+	app.syncAgentMessages(node.ID, false)
+	cursors := []sessiondb.TranscriptCursor{{Sequence: 300, RowID: 300}, {Sequence: 172, RowID: 172}}
+	owner := &workspace.Session{AgentID: node.ID, HistoryBefore: &cursors[0]}
+	app.ws = archiveChatPort{Workspace: app.ws, owner: owner, pages: map[sessiondb.TranscriptCursor]coreprotocol.ChatHistoryPage{
+		cursors[0]: {Before: &cursors[1], Messages: []conversation.Message{{InternalID: "older", Role: conversation.RoleAssistant, Content: "An earlier answer"}}},
+	}}
+	app.chat.screen.SetAgentID(node.ID)
+	app.chat.rect = ui.Rect{W: 40, H: 20}
+	if app.readChatAhead() != nil {
+		t.Fatal("a shell with a mouse read earlier messages by itself")
+	}
+	app.viewer.touch = true
+	first := app.readChatAhead()
+	if first == nil || app.readChatAhead() != nil {
+		t.Fatal("want one read at a time")
+	}
+	second := app.installEarlierChat(first().(earlierChatPageMsg))
+	if got := len(app.subPaneProjections.Existing(node.ID).renderer.Messages()); got != 2 {
+		t.Fatalf("the chat has %d messages, not 2", got)
+	}
+	if second == nil {
+		t.Fatal("the chat still does not fill the view, but no more messages were read")
+	}
+	app.installEarlierChat(second().(earlierChatPageMsg)) // this page cannot be read
+	if app.readChatAhead() != nil {
+		t.Fatal("a read that failed goes on by itself")
+	}
+	if app.readEarlierChat(app.chat.screen, false) == nil {
+		t.Fatal("a scroll does not try again")
 	}
 }

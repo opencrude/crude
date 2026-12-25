@@ -45,6 +45,8 @@ body { position: fixed; inset: 0; overflow: hidden; }
 @media (pointer: coarse) {
   #app {
     background:
+      var(--strip-left, none) left / var(--strip-left-width, 0) 100% no-repeat,
+      var(--strip-right, none) right / var(--strip-right-width, 0) 100% no-repeat,
       var(--strip-top, none) top / 100% 50% no-repeat,
       var(--strip-bottom, none) bottom / 100% 50% no-repeat,
       var(--bg);
@@ -59,12 +61,16 @@ body { position: fixed; inset: 0; overflow: hidden; }
   min-height: 0;
   overflow: hidden;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .terminal { position: absolute; inset: 0; outline: none; }
 .terminal canvas, .images { margin-inline: auto; }
 .terminal:focus-visible { outline: none; }
-.terminal textarea { caret-color: transparent; }
+.terminal textarea { caret-color: transparent; pointer-events: none; resize: none; font-size: 16px; }
 
 .images {
   position: absolute;
@@ -73,6 +79,13 @@ body { position: fixed; inset: 0; overflow: hidden; }
   right: 0;
   pointer-events: none;
 }
+
+/* The content that a finger moves by pixels (scroll.js). */
+.scroller { position: absolute; overflow: hidden; pointer-events: none; }
+.scroller > div { will-change: transform; }
+.scroller canvas { position: absolute; left: 0; }
+.bars { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.bars div { position: absolute; width: 3px; border-radius: 2px; will-change: transform; }
 
 /* The key bar shows on touch screens, where Esc, Tab and arrows are missing. */
 .keys {
@@ -158,14 +171,32 @@ body.has-card .keys { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { .ripple { animation-duration: 1ms; opacity: 0; } }
 .status { flex: 0 0 auto; padding: 6px 12px; font-size: 13px; text-align: center; background: #3a2a14; color: var(--accent); }
 
+/* The picture of the last screen while Crude opens. It covers the terminal,
+   so a touch does nothing yet. */
+.last-screen { position: absolute; z-index: 3; left: 0; right: 0; margin: 0 auto; display: block; touch-action: none; user-select: none; -webkit-touch-callout: none; }
+.last-screen[hidden] { display: none; }
+
+/* The download of the shell for this device, as a line at the top. */
+.download { position: absolute; z-index: 5; top: 0; left: 0; right: 0; height: 3px; pointer-events: none; }
+.download span, .progress span { display: block; width: 100%; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform 240ms linear; }
+.download.moving { overflow: hidden; }
+.download.moving span { transform: none; transition: none; width: 40%; animation: moving 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+@keyframes moving { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.progress { height: 6px; margin: 6px 0 22px; border-radius: 3px; overflow: hidden; background: #0f141c; }
+
 .toast {
   position: absolute;
   left: 50%;
   bottom: calc(72px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 6;
-  max-width: min(90vw, 420px);
-  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: min(calc(100vw - 32px), 480px);
+  min-height: 48px;
+  padding: 0 16px;
   border-radius: 10px;
   background: #262e3d;
   color: var(--text);
@@ -253,7 +284,7 @@ body.has-card .keys { visibility: hidden; }
   color: var(--muted);
   font-size: 13px;
 }
-.field input, .card textarea {
+.field input, .field select, .card textarea {
   display: block;
   width: 100%;
   margin-top: 6px;
@@ -265,7 +296,7 @@ body.has-card .keys { visibility: hidden; }
   font: inherit;
   font-size: 16px;
 }
-.field input:focus, .card textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.field input:focus, .field select:focus, .card textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .actions { display: flex; flex-direction: column; gap: 10px; }
 .actions button {
@@ -285,7 +316,8 @@ body.has-card .keys { visibility: hidden; }
 .actions button.danger { color: var(--bad); }
 .actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.toast button { color: var(--accent); background: none; border: 0; font: inherit; min-height: 44px; cursor: pointer; }
+.toast[hidden] { display: none; }
+.toast button { flex: none; margin-left: auto; padding: 0 4px; font-weight: 600; color: var(--accent); background: none; border: 0; font: inherit; min-height: 44px; cursor: pointer; }
 .card textarea { height: min(30dvh, 12em); resize: vertical; }
 
 @media (prefers-reduced-motion: no-preference) {

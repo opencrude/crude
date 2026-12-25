@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"crude/agent/provider"
 )
@@ -152,6 +153,21 @@ func LoadTranscriptPage(db *sql.DB, sessionID string, before *TranscriptCursor, 
 		return TranscriptPage{}, err
 	}
 	return page, nil
+}
+
+// TranscriptTime is when the row at a page boundary was accepted. Records that
+// other tables own belong to the page whose time they have.
+func TranscriptTime(db *sql.DB, at TranscriptCursor) (time.Time, error) {
+	var created, accepted int64
+	err := db.QueryRow(`SELECT m.created_at, COALESCE(i.created_at,0) FROM messages m
+		LEFT JOIN immutable_message_identities i ON i.internal_id=m.internal_id WHERE m.id=?`, at.RowID).Scan(&created, &accepted)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("sessiondb: read history boundary: %w", err)
+	}
+	if accepted > 0 && accepted < created {
+		created = accepted
+	}
+	return time.Unix(0, created), nil
 }
 
 // transcriptQuery is the transcript select without a range or order.

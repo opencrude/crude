@@ -278,17 +278,22 @@ func parseKimiSessionWithFallbackModel(
 		}
 	}
 
+	var records recordKeeper // (Crude)
 	for {
 		line, ok := lr.next()
 		if !ok {
 			break
 		}
+		records.next(messages, line)
 		if !gjson.Valid(line) {
 			continue
 		}
 
 		root := gjson.Parse(line)
 		recordType := root.Get("type").Str
+		if recordType == "turn.ended" {
+			applyKimiReplyModel(messages, root.Get("replyModel")) // (Crude)
+		}
 
 		if t, ok := kimiRecordTimestamp(root); ok {
 			if startTime.IsZero() || t.Before(startTime) {
@@ -420,12 +425,17 @@ func parseKimiSessionWithFallbackModel(
 						continue
 					}
 
+					status := ""
+					if isError {
+						status = "errored" // (Crude)
+					}
 					messages = append(messages, ParsedMessage{
 						Ordinal:   ordinal,
 						Role:      RoleUser,
 						Timestamp: currentTS,
 						ToolResults: []ParsedToolResult{{
 							ToolUseID:     toolCallID,
+							Status:        status,
 							ContentRaw:    string(quoted),
 							ContentLength: len(output),
 						}},
@@ -674,6 +684,7 @@ func parseKimiSessionWithFallbackModel(
 
 	// Flush any remaining assistant content.
 	flushAssistantTurn()
+	keepLooseRecords(messages, records.done(messages)) // (Crude)
 
 	if len(messages) == 0 {
 		return nil, nil, nil
@@ -749,6 +760,9 @@ func parseKimiSessionWithFallbackModel(
 		}
 	}
 
+	if err := completeKimiSession(ctx, path, sess, messages); err != nil { // (Crude)
+		return nil, nil, err
+	}
 	return sess, messages, nil
 }
 

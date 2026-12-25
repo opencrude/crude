@@ -100,20 +100,34 @@ Tests: `TestRunnerDrivesAnACPAgentThroughAFullTurn`,
 
 ## History import
 
-Crude reads the sessions of other agents from their own files, without
-starting them ([session commands](session-commands.md#import-import)).
-Package `agent/sessionimport` holds one reader for each file format, and
-`sources.json` names the agents, where each keeps its sessions on each
-platform, and the fields that its reader maps. A database is read from a
-private copy, so a running agent is not disturbed, and a source file is
-never written. Each reader keeps the session whole: messages in order with
-their ids, times, models, providers and usage when the source records them,
-images and files with their bytes, tool calls with their input, complete
-tool output (also from the file where an agent saved output that it
-shortened for its model), plans, subagent sessions and the workspace folder.
-What a reader does not map stays in the record as the source wrote it, and
-what a source does not have (a time, a folder, an output that the agent did
-not keep) is reported as incomplete, never filled in.
+Crude reads the sessions of other agents in two ways, and keeps both
+([session commands](session-commands.md#import-import)):
+
+1. **From the agent's own files**, without starting the agent and without an
+   account. This is the default.
+2. **From the agent program over ACP**, which lists and replays its sessions
+   itself (`session/list` and `session/load`). This reaches an agent whose
+   files Crude cannot read.
+
+Files are read with the [pinned AgentsView readers](../../third_party/agentsview/CRUDE.md).
+`agent/sessionimport/sources.json` names the agents, the AgentsView reader of
+each store and where each store is on each platform. Crude's copy of the
+readers keeps what an import needs whole (`scripts/agentsview/crude.patch`):
+no record, saved output or transcript is cut at a size, each message keeps
+the source records that it was read from, and an output that the agent saved
+apart from its session is read in place of the shortened text that its model
+got. A SQLite store is read from a private copy with its write-ahead log, so
+a running agent is not disturbed, and a source file is never written.
+
+`agent/sessionimport` turns the readers' result into Crude's record:
+messages in order with their ids, times, models, providers and usage when
+the source records them, attachments with their bytes (found in the source
+records), tool calls with their input and file changes, complete tool output
+with the text that the model was given beside it, subagent sessions and the
+workspace folder. Each message keeps its source records unchanged, so a
+field that Crude does not map is kept as the source wrote it. What a source
+does not have (a time, a folder, an output that the agent did not keep) is
+reported as incomplete, never filled in.
 
 An import saves the record in the new session's database (`imported_session`
 and `imported_messages`, session format 8) and writes the transcript from it.
@@ -138,8 +152,11 @@ the next message resumes it in the agent program, so nothing is sent twice.
 If the agent cannot open that session any more, Crude starts a new one with
 the whole conversation and says so in the turn.
 
-Tests: `TestFixturesReadWholeAndLeaveTheSourceUnchanged` and the catalog
-tests in `agent/sessionimport`; `TestImportedHistoryKeepsItsSourceWhole`,
+Tests: `TestFixturesReadWholeAndLeaveTheSourceUnchanged`,
+`TestReviewCasesHoldOnTheReaders`, `TestAClaudeSavedOutputAbove16MiBIsReadWhole`,
+`TestACursorTranscriptAbove10MiBIsReadWhole`, `TestOpenCode2RowsAreRead`,
+`TestPagesCoverEverySessionOnceWithoutALimit`, `TestALargeSessionIsReadWhole`
+and `TestARunningAgentsDatabaseIsReadFromACopy` in `agent/sessionimport`; `TestImportedHistoryKeepsItsSourceWhole`,
 `TestEveryFixtureImports`, `TestConcurrentImportsMakeOneSession`,
 `TestAnInterruptedImportIsFinishedOnRetry` and
 `TestAReplayedSessionKeepsItsMessagesAfterARestart` in `agent/session`;

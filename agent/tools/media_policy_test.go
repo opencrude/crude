@@ -66,16 +66,16 @@ func TestMediaByteAdmissionPDFAndAudioProtocolContracts(t *testing.T) {
 		{"unknown", "image/png", "image_url", pngBytes.Bytes(), true},
 	} {
 		p := &MediaReadPolicy{Model: "fixture", Standard: tc.standard, Modalities: []string{"image", "pdf", "audio"}}
-		part, err := p.AdmitBytes("fixture", tc.mime, tc.data)
+		part, err := p.AdmitBytes(t.Context(), "fixture", tc.mime, tc.data)
 		if (err != nil) != tc.deny || (!tc.deny && part.Type != tc.kind) {
 			t.Fatalf("%s %s: part=%+v err=%v", tc.standard, tc.mime, part, err)
 		}
 	}
 	p := &MediaReadPolicy{Model: "fixture", Standard: "openai", Modalities: []string{}}
-	if _, err := p.AdmitBytes("fixture", "image/png", pngBytes.Bytes()); err == nil || !strings.Contains(err.Error(), "disabled") {
+	if _, err := p.AdmitBytes(t.Context(), "fixture", "image/png", pngBytes.Bytes()); err == nil || !strings.Contains(err.Error(), "disabled") {
 		t.Fatal("explicit empty became inherited")
 	}
-	if _, err := p.AdmitBytes("fixture", "image/png", []byte("not an image")); err == nil || !strings.Contains(err.Error(), "does not match") {
+	if _, err := p.AdmitBytes(t.Context(), "fixture", "image/png", []byte("not an image")); err == nil || !strings.Contains(err.Error(), "does not match") {
 		t.Fatal("spoofed MIME accepted")
 	}
 }

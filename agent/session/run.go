@@ -1150,12 +1150,12 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		s.releaseCollaborationReservations(o.ID, o.RuntimeEpoch, pendingCollaboration, "turn ended before context admission")
 	}()
 	childrenDigest := ""
-	memoryNotices := s.memoryModeNotices()
+	memoryNotices, standingNotices := s.memoryModeNotices(), s.standingMemoryNotices(ctx)
 	ag.PrepareRuntimeNotices = func(active []provider.ChatMessage) []provider.ChatMessage {
 		if ctx.Err() != nil || s.isHardCancelled() {
 			return nil
 		}
-		notices := memoryNotices(active)
+		notices := append(memoryNotices(active), standingNotices(active)...)
 		if len(pendingCollaboration) == 0 {
 			reserved, err := s.reserveCollaboration(ctx, o.ID, o.RuntimeEpoch, 20)
 			if err != nil && !errors.Is(err, collaboration.ErrUnavailable) {
@@ -2405,6 +2405,10 @@ referencesLoop:
 			if isMedia {
 				limit = provider.MaxImageFileSizeFor(model)
 			}
+			keep := limit
+			if modality == provider.ModalityImage {
+				limit = max(limit, provider.MaxPictureSource) // A large picture is made smaller below.
+			}
 			var data []byte
 			if info != nil {
 				if info.Size() > limit {
@@ -2462,6 +2466,20 @@ referencesLoop:
 				if len(data) == 0 && ref.Kind == sessiondb.KindPastedImage {
 					omit(ref, "The image capture is empty")
 					continue referencesLoop
+				}
+				if modality == provider.ModalityImage {
+					if int64(len(data)) > keep {
+						smaller, _, err := provider.PreparePicture(context.Background(), "", data, keep)
+						if err != nil {
+							omit(ref, "The image is too large and cannot be made smaller")
+							continue referencesLoop
+						}
+						data = smaller
+					}
+					// The bytes decide, not the name of the file.
+					if actual := provider.MediaMIME(data); strings.HasPrefix(actual, "image/") {
+						mime = actual
+					}
 				}
 				if len(data) == 0 || int64(len(data)) > limit {
 					return provider.ChatMessage{}, nil, nil, fmt.Errorf("selected reference %q has empty or oversized media; repair its capture before Continue", id)

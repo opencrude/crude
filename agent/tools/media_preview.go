@@ -114,7 +114,7 @@ func (p *MediaReadPolicy) Preview(ctx context.Context, mime string, data []byte,
 				return "", nil, ctx.Err()
 			}
 			if err == nil && len(pcm) >= 400 {
-				if sound, err := p.AdmitBytes("soundtrack.wav", "audio/wav", pcmWave(pcm)); err == nil {
+				if sound, err := p.AdmitBytes(ctx, "soundtrack.wav", "audio/wav", pcmWave(pcm)); err == nil {
 					parts = append(parts, sound)
 				}
 			}
@@ -130,7 +130,7 @@ func (p *MediaReadPolicy) Preview(ctx context.Context, mime string, data []byte,
 	if err := png.Encode(&encoded, img); err != nil {
 		return "", nil, err
 	}
-	part, err := p.AdmitBytes("preview.png", "image/png", encoded.Bytes())
+	part, err := p.AdmitBytes(ctx, "preview.png", "image/png", encoded.Bytes())
 	if err != nil {
 		return "", nil, err
 	}

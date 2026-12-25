@@ -34,7 +34,11 @@ Files, copied from the npm package's `dist/` folder:
   the page draws the badge on the icon.
   A Kitty image placeholder (U+10EEEE) draws nothing either: the page
   paints the picture there, and the placeholder's row and column marks
-  would show as boxes and accents around it.
+  would show as boxes and accents around it. `renderLineText` skips these
+  cells before glyph lookup. Their backgrounds still draw in runs. The
+  image layer borrows `renderer.frame` (the viewport and changed rows) and
+  the short-lived `getGrapheme` view, avoiding a second viewport read and
+  a copy for every cell. Other callers still get an owned array.
 - `devicePixels` rounds the canvas size to whole device pixels, both where
   `resize` sets it and where `render` checks it. On a phone the product of
   cells, cell size and device pixel ratio is a fraction such as
@@ -57,6 +61,10 @@ Files, copied from the npm package's `dist/` folder:
   beside a moved text with it (`rowLeads`); `renderLine` is now
   `renderLineBackground` and `renderLineText`, and the cursor's rows join the
   rows of the frame.
+- `setCover` skips text entirely behind the touch-scroll strip. It keeps
+  margins for wide glyphs, rows beside the clip and controls in holes. It
+  redraws the full terminal before changing or removing the cover. A new
+  terminal or grid size discards the cover and forces a complete frame.
 - `render` returns whether it drew a row, and the render loop then fires
   `onRender`. Upstream declares the event but never fires it; the page's
   image layer repaints through it. `drawnRows` is how many rows it drew, so

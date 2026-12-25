@@ -69,8 +69,9 @@ type CLIFlags struct {
 	DiagnosticsReport bool
 	// WebShell runs the shell that the core hosts for one paired browser
 	// device. Only the core starts it.
-	WebShell string
-	webShell *webShellHost // the hosted terminal of a web shell
+	WebShell       string
+	WebShellResume bool          // open the workspace that was used last
+	webShell       *webShellHost // the hosted terminal of a web shell
 }
 
 // ParseFlags parses os.Args flags into CLIFlags.
@@ -105,6 +106,7 @@ func ParseFlags() CLIFlags {
 	performanceReportFlag := flag.Bool("performance-report", false, "Save a performance report from this computer's saved history, print its path and exit")
 	diagnosticsReportFlag := flag.Bool("diagnostics-report", false, "Save a diagnostics report for a bug report: logs, crash reports and the running core's state. Print its path and exit")
 	webShellFlag := flag.String("web-shell", "", "Internal: run the shell the core hosts for one paired browser device (the core starts it)")
+	webShellResumeFlag := flag.Bool("web-shell-resume", false, "Internal: with --web-shell, open the workspace that was used last")
 	flag.Parse()
 	if *desktopFlag != "" {
 		fmt.Fprintln(os.Stderr, "Use crude --desktop install or crude --desktop remove by itself.")
@@ -144,6 +146,7 @@ func ParseFlags() CLIFlags {
 		PerformanceReport:    *performanceReportFlag,
 		DiagnosticsReport:    *diagnosticsReportFlag,
 		WebShell:             *webShellFlag,
+		WebShellResume:       *webShellResumeFlag,
 	}
 }
 
@@ -546,7 +549,7 @@ func handleCoreCommands(stderr io.Writer, flags CLIFlags) (int, bool) {
 		}
 		return 0, true
 	case flags.WebShell != "":
-		if err := RunWebShell(home, flags.WebShell); err != nil {
+		if err := RunWebShell(home, flags.WebShell, flags.WebShellResume); err != nil {
 			reportCLIFailure(stderr, "The web shell stopped", err)
 			return 1, true
 		}

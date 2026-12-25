@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -221,6 +222,44 @@ func TestPhoneLongPressInAChatScrolls(t *testing.T) {
 	f.gesture(termstream.Gesture{Name: termstream.GesturePickEnd})
 	if ends, _ := app.viewer.pick.picker.PickedEnds(); ends.Last.Shown {
 		t.Fatal("the end of the selection is still in view: the chat did not scroll")
+	}
+}
+
+// The page slides a chat by pixels, so Crude names the exact rows that move:
+// the text of the chat, not the app bar, the scrollbar or the composer.
+func TestPhoneNamesTheRowsThatScroll(t *testing.T) {
+	app, screen := findChatApp(t)
+	app.registerOverlayHandlers()
+	onPhone(t, app)
+	app.View()
+	areas := func() (found []termstream.TouchScroll) {
+		var state termstream.Touch
+		if err := json.Unmarshal([]byte(app.viewer.touchShown), &state); err != nil {
+			t.Fatal(err)
+		}
+		return state.Scrolls
+	}
+	got := areas()
+	if len(got) != 1 {
+		t.Fatalf("scroll areas = %+v", got)
+	}
+	chat := got[0]
+	r, ok := app.touchedRect(app.rootHost, screen.ID())
+	if !ok || chat.Y != r.Y || chat.Y+chat.H > r.Y+r.H || chat.H != screen.ScrollModel().Viewport() {
+		t.Fatalf("the chat is at %+v with %d rows, but the scroll area is %+v", r, screen.ScrollModel().Viewport(), chat)
+	}
+	if chat.X != r.X || chat.X+chat.W >= r.X+r.W {
+		t.Fatalf("the area %+v covers the scrollbar of %+v", chat, r)
+	}
+	if chat.Below != 0 || chat.Above == 0 {
+		t.Fatalf("at the end of the chat: %+v", chat)
+	}
+	for range 200 {
+		app.Update(tea.MouseWheelMsg{X: chat.X + 5, Y: chat.Y + 5, Button: tea.MouseWheelUp})
+	}
+	app.View()
+	if top := areas()[0]; top.Above != 0 || top.Below == 0 {
+		t.Fatalf("at the start of the chat: %+v", top)
 	}
 }
 

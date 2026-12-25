@@ -201,6 +201,7 @@ func (t *Table) Layout(ctx LayoutContext, r Rect) {
 		vp--
 	}
 	t.scroll.SetViewport(max(1, vp))
+	t.scroll.SetStep(1)
 	// Layout may run during scrollbar drags and resize. Selection changes call
 	// EnsureVisible at the time of the change; layout must not snap scrolling
 	// back to an offscreen selected row.

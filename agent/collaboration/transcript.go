@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"time"
 
 	"crude/agent/provider"
@@ -21,14 +22,22 @@ type AdmittedEvent struct {
 
 // AdmittedEvents reads the addressed events that entered this agent's chat.
 // Human steering is already retained as an ordinary transcript row, including
-// its attachments. Pending and unrelated deliveries never enter the result.
-func (store *Store) AdmittedEvents(ctx context.Context, agentID string) ([]AdmittedEvent, error) {
+// its attachments. Pending and unrelated deliveries never enter the result. The
+// events entered at from or later and before until; a zero time is no limit.
+func (store *Store) AdmittedEvents(ctx context.Context, agentID string, from, until time.Time) ([]AdmittedEvent, error) {
 	var out []AdmittedEvent
+	first, end := int64(math.MinInt64), int64(math.MaxInt64)
+	if !from.IsZero() {
+		first = from.UnixNano()
+	}
+	if !until.IsZero() {
+		end = until.UnixNano()
+	}
 	err := store.readTransaction(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `SELECT e.event_json,d.admitted_at
 			FROM collaboration_deliveries d JOIN collaboration_events e ON e.id=d.event_id
-			WHERE e.workspace_id=? AND d.recipient_id=? AND d.state=? AND e.kind<>?
-			ORDER BY d.admitted_at,e.sequence`, store.workspaceID, agentID, DeliveryAdmitted, EventHumanSteering)
+			WHERE e.workspace_id=? AND d.recipient_id=? AND d.state=? AND e.kind<>? AND d.admitted_at>=? AND d.admitted_at<?
+			ORDER BY d.admitted_at,e.sequence`, store.workspaceID, agentID, DeliveryAdmitted, EventHumanSteering, first, end)
 		if err != nil {
 			return err
 		}

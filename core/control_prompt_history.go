@@ -28,6 +28,7 @@ type promptHistoryQuery struct {
 	PromptID     string          `json:"prompt_id,omitempty"`
 	TextOffset   int64           `json:"text_offset,omitempty"`
 	Before       int64           `json:"before,omitempty"`
+	Query        string          `json:"query,omitempty"`
 }
 
 type promptHistorySource struct {
@@ -71,12 +72,15 @@ func (a *actor) preparePromptHistory(in control.Request, owner coreprotocol.Owne
 }
 
 func inspectPromptHistory(ctx context.Context, pages *inspect.Store, owner string, journal *collaboration.Store, directory string, q promptHistoryQuery) (inspect.Page, error) {
-	if q.Page.View != "" || q.Page.Filter != "" {
-		return inspect.Page{}, errors.New("use model, agent_id or category in arguments; page only controls delivery")
+	if q.Query == "" {
+		q.Query = q.Page.Filter // a filter is a search in the text
 	}
-	if q.Page.SnapshotID != "" && (q.AgentID != "" || q.Category != "" || q.Model != "" || q.Mode != "" || q.AfterAgentID != "" || q.PromptID != "" || q.TextOffset != 0 || q.Before != 0) {
-		return inspect.Page{}, errors.New("send only the returned next page to continue this observation")
+	page := q.Page
+	page.View, page.Filter = "", ""
+	if q.Page = (inspect.Request{}); q != (promptHistoryQuery{}) {
+		page.SnapshotID = "" // a search next to the page of an earlier one is a search to run
 	}
+	q.Page = page
 	if q.Page.SnapshotID == "" {
 		if err := normalizePromptHistory(&q); err != nil {
 			return inspect.Page{}, err
@@ -95,7 +99,7 @@ func normalizePromptHistory(q *promptHistoryQuery) error {
 	} else if q.Before != 0 {
 		return errors.New("use before only with recent")
 	}
-	for _, value := range []string{q.AgentID, q.Category, q.Model, q.Mode, q.AfterAgentID, q.PromptID} {
+	for _, value := range []string{q.AgentID, q.Category, q.Model, q.Mode, q.AfterAgentID, q.PromptID, q.Query} {
 		if len(value) > 256 || strings.ContainsAny(value, "\x00\n\r") {
 			return errors.New("history selectors must contain at most 256 bytes and no line breaks")
 		}
@@ -163,7 +167,7 @@ func collectPromptHistory(ctx context.Context, journal *collaboration.Store, dir
 				return out, err
 			}
 			defer closeDB() // recent is scoped to exactly one agent
-			ids, next, err := sessiondb.RecentPromptIDs(ctx, db, a.ID, transcriptOwner(a), q.Before, batch)
+			ids, next, err := sessiondb.RecentPromptIDs(ctx, db, a.ID, transcriptOwner(a), q.Query, q.Before, batch)
 			if err != nil {
 				return out, err
 			}
@@ -236,7 +240,7 @@ func transcriptOwner(a collaboration.Agent) string {
 }
 
 func promptFromTranscript(ctx context.Context, db *sql.DB, journal *collaboration.Store, a collaboration.Agent, q promptHistoryQuery, textBytes int) (*promptHistoryRecord, error) {
-	prompt, err := sessiondb.InspectHistoricalPrompt(ctx, db, a.SessionID, a.ID, transcriptOwner(a), sessiondb.HistoricalPromptQuery{PromptID: q.PromptID, Model: q.Model, FirstForModel: q.Mode == "first_for_model", Offset: q.TextOffset, MaxBytes: textBytes})
+	prompt, err := sessiondb.InspectHistoricalPrompt(ctx, db, a.SessionID, a.ID, transcriptOwner(a), sessiondb.HistoricalPromptQuery{PromptID: q.PromptID, Text: q.Query, Model: q.Model, FirstForModel: q.Mode == "first_for_model", Offset: q.TextOffset, MaxBytes: textBytes})
 	if err != nil || prompt == nil {
 		return nil, err
 	}

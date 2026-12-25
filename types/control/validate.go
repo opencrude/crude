@@ -2,6 +2,7 @@ package control
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -162,7 +163,7 @@ func (r Request) Validate(d Descriptor) *Fault {
 		return f
 	}
 	if d.Scope == Shell && r.Target.Shell == nil {
-		return invalid("shell", "shell-scoped command requires an exact attachment")
+		return invalid("shell", "this command needs the Crude window that the chat runs in, and no window is attached now. Use a core command such as diagnostics.workspace, or open the chat in a window")
 	}
 	for _, v := range []struct {
 		field, value string
@@ -233,7 +234,7 @@ func (r Request) ValidateAgainst(d Descriptor, current Current) *Fault {
 			return &Fault{Code: Unavailable, Field: v.field, Message: "current precondition is unavailable"}
 		}
 		if *v.want != *v.got {
-			return &Fault{Code: Stale, Field: v.field, Message: "precondition changed"}
+			return &Fault{Code: Stale, Field: v.field, Message: fmt.Sprintf("%s is now %d, not %d. Look at what changed before you send the command again", v.field, *v.got, *v.want)}
 		}
 	}
 	if !d.Availability.Available {

@@ -19,14 +19,18 @@ func (s *Screen) showsPages() bool {
 	return s.doc != nil && len(s.layout.pages) > 0 && !s.viewport.Empty() && s.reading.page == nil && !s.outlineCovers()
 }
 
-// TouchArea implements ui.TouchSurface: a finger moves the pages up and down,
-// and sideways too while they are wider than the view.
+// TouchArea implements ui.TouchSurface: a finger moves pages that are wider
+// than the view any way. Others only go up and down, as every list does, so the
+// viewer slides them itself (ahead.go).
 func (s *Screen) TouchArea() (area ui.Rect, columns, rows bool) {
+	if s.doc == nil && s.openErr == nil && !s.askPassword {
+		return s.viewport, false, false // two fingers are for the page that loads
+	}
 	if !s.showsPages() {
 		return ui.Rect{}, false, false
 	}
 	across, _ := s.layout.maxScroll()
-	return s.viewport, across > 0, true
+	return s.viewport, across > 0, !s.slides()
 }
 
 // TouchDraws implements ui.TouchCanvas: the pen is out, or the user marks the
@@ -69,6 +73,7 @@ func (s *Screen) TouchDraw(x, y float64, step ui.DrawStep) {
 
 // TouchMove implements ui.TouchSurface.
 func (s *Screen) TouchMove(columns, rows float64) bool {
+	s.fingers.looking = false
 	x, y := s.scrollX, s.scrollY
 	s.scrollBy(-columns*float64(s.layout.cellW), -rows*float64(s.layout.cellH), false)
 	if x == s.scrollX && y == s.scrollY {
@@ -78,17 +83,19 @@ func (s *Screen) TouchMove(columns, rows float64) bool {
 	return true
 }
 
-// TouchPinch implements ui.TouchSurface.
+// TouchPinch implements ui.TouchSurface. Size and place change together, so only
+// the end can meet an edge of the document.
 func (s *Screen) TouchPinch(factor, x, y, columns, rows float64) bool {
-	before := s.scale
-	if factor != 1 {
-		s.zoomTo(s.scale*factor, x-float64(s.viewport.X), y-float64(s.viewport.Y))
+	ax, ay := x-float64(s.viewport.X), y-float64(s.viewport.Y)
+	s.fingers = fingers{x: ax + columns, y: ay + rows}
+	scale := clampScale(s.scale * factor)
+	if factor == 1 || scale == s.scale || !s.showsPages() {
+		return s.TouchMove(columns, rows)
 	}
-	moved := s.TouchMove(columns, rows)
-	if before != s.scale && !moved {
-		s.moved()
-	}
-	return moved || before != s.scale
+	s.mode, s.scale = fitNone, scale
+	s.relayoutFrom(ax, ay, ax+columns, ay+rows)
+	s.moved()
+	return true
 }
 
 // PickText implements ui.TextPicker. The page's text can be a little beside

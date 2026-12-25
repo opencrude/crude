@@ -130,6 +130,10 @@ func (m *App) handleOperationIssueAction(msg operationissue.ActionMsg) tea.Cmd {
 	if owner == nil || owner.screen != msg.Screen || owner.generation != m.workspaces.switchGen.Load() || !m.overlayHost.IsOpen(ui.OverlayOperationIssue) {
 		return nil
 	}
+	if msg.Action == "details" {
+		m.presentPhoneSheet(m.overlayHost.Window(ui.OverlayOperationIssue)) // as tall as its new text
+		return nil
+	}
 	issue := owner.screen.Issue()
 	m.overlayHost.Close(ui.OverlayOperationIssue)
 	if msg.Action != "repair" {

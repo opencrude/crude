@@ -19,6 +19,9 @@ const ActionsID ui.ComponentID = "connection-health/actions"
 // or restarts into a Crude update, as the core's update state allows.
 const UpdateID ui.ComponentID = "connection-health/update"
 
+// ActionRunOn lets the person choose where a browser runs Crude.
+const ActionRunOn = "run-on"
+
 // ActionReportBug opens Report a bug. The popover closes when the pointer
 // leaves it or on Esc, so it needs no Close button.
 const ActionReportBug = "report-bug"
@@ -33,6 +36,8 @@ type Projection struct {
 	UpdateLabel   string
 	UpdateAction  string
 	UpdateEnabled bool
+	// RunOn names the choice of where a browser runs Crude; empty hides it.
+	RunOn string
 	// UpdateHint is shown opposite the actions when no update button is needed.
 	UpdateHint string
 }
@@ -86,6 +91,9 @@ func (s *Screen) setButtons(p Projection) {
 		buttons = append(buttons, ui.ActionBarButton{ID: UpdateID, Label: p.UpdateLabel, Action: p.UpdateAction, Enabled: p.UpdateEnabled, Variant: ui.VariantPrimary})
 		leading = 1
 	}
+	if p.RunOn != "" {
+		buttons = append(buttons, ui.ActionBarButton{Label: "Run on: " + p.RunOn, Action: ActionRunOn, Enabled: true, Variant: ui.VariantSecondary})
+	}
 	buttons = append(buttons,
 		ui.ActionBarButton{Label: "Connections", Action: "connections", Enabled: true, Variant: ui.VariantSecondary},
 		ui.ActionBarButton{Label: ui.BugIcon.Prefix(s.nerd, "Report a bug"), Action: ActionReportBug, Enabled: true, Variant: ui.VariantSecondary})
@@ -100,7 +108,7 @@ func (s *Screen) SetProjection(p Projection) bool {
 	if s.projection == p {
 		return false
 	}
-	if p.UpdateLabel != s.projection.UpdateLabel || p.UpdateAction != s.projection.UpdateAction || p.UpdateEnabled != s.projection.UpdateEnabled {
+	if p.UpdateLabel != s.projection.UpdateLabel || p.UpdateAction != s.projection.UpdateAction || p.UpdateEnabled != s.projection.UpdateEnabled || p.RunOn != s.projection.RunOn {
 		s.setButtons(p)
 	}
 	s.actions.SetHint(p.UpdateHint)
@@ -186,7 +194,7 @@ func (s *Screen) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 
 func (s *Screen) HandleAction(_ ui.EventContext, a ui.Action) ui.EventResult {
 	switch a.ID {
-	case "close", "connections", ActionReportBug:
+	case "close", "connections", ActionReportBug, ActionRunOn:
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ActionMsg{Screen: s, Action: a.ID} }}
 	case s.projection.UpdateAction:
 		if a.ID == "" || !s.projection.UpdateEnabled {

@@ -492,7 +492,8 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			return rpccall.Respond(request, coreprotocol.AccountPlanResetResult{Result: result})
 		}, nil, true
 	case coreprotocol.CapabilityRuntime:
-		if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
+		var in coreprotocol.CapabilityRuntimeRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad("invalid_request", err.Error())
 		}
 		service := a.ws.Capabilities
@@ -504,7 +505,12 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			if service != nil {
 				snapshot = service.Snapshot()
 			}
-			return rpccall.Respond(request, publicCapabilityResult(snapshot, nil, ""))
+			result := publicCapabilityResult(snapshot, nil, "")
+			result.Digest = entityRevision(result)
+			if in.Known == result.Digest {
+				result = coreprotocol.CapabilityResult{Digest: result.Digest, Unchanged: true}
+			}
+			return rpccall.Respond(request, result)
 		}, nil, true
 	case coreprotocol.SessionSettingsSave, coreprotocol.SessionSettingsReset, coreprotocol.SessionMultiAgentToggle, coreprotocol.SessionCapabilityToggle:
 		return a.prepareSessionSettings(request)

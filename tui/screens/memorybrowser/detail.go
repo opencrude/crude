@@ -19,6 +19,9 @@ func detailText(detail DetailData) string {
 		return text.String()
 	}
 	writeRecord(&text, detail.Record)
+	if detail.Standing {
+		text.WriteString("\nEvery session gets this memory, because it says how you want any task done. Correct or delete it to change that.\n")
+	}
 	text.WriteString("\nImmutable revision history\n")
 	if len(detail.Revisions) == 0 {
 		text.WriteString("Not loaded. Choose Reload to see the history.\n")

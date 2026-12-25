@@ -811,7 +811,7 @@ func (s *Screen) handleRelease(ctx ui.EventContext) ui.EventResult {
 func (s *Screen) handleWheel(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	wheel := evt.MouseWheel
 	if s.outlineOpen {
-		return s.outlineWheel(wheel)
+		return s.outlineWheel(evt.WheelDelta())
 	}
 	if s.doc == nil || len(s.layout.pages) == 0 || !s.viewport.Contains(ctx.LocalX, ctx.LocalY) && ctx.LocalX != s.barX {
 		return ui.EventResult{}

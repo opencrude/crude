@@ -47,6 +47,7 @@ func (t *Table) layoutPhone(r Rect) {
 		}
 	}
 	t.scroll.SetViewport(max(1, r.H/t.stride()))
+	t.scroll.SetStep(t.stride())
 	t.recomputeWidths()
 }
 

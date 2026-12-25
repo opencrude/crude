@@ -263,7 +263,7 @@ func TestCapabilityPresenceFollowsEachRedactedProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, method := range []string{coreprotocol.CapabilitySnapshot, coreprotocol.CapabilityRuntime, coreprotocol.CapabilityAction} {
-		payload := emptyPayload
+		payload := mustTestPayload(coreprotocol.CapabilityRuntimeRequest{})
 		if method != coreprotocol.CapabilityRuntime {
 			payload = mustTestPayload(coreprotocol.CapabilityActionRequest{Action: captypes.Action{Operation: "snapshot"}})
 		}

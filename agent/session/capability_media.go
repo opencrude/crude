@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -15,7 +16,7 @@ import (
 
 // capabilityMediaResult projects attributed remote evidence; URIs remain labels,
 // never authority to open a local file or make a second network request.
-func capabilityMediaResult(result captypes.Result, original error, policy *tools.MediaReadPolicy) (tools.ToolResult, error) {
+func capabilityMediaResult(ctx context.Context, result captypes.Result, original error, policy *tools.MediaReadPolicy) (tools.ToolResult, error) {
 	var text strings.Builder
 	out := tools.ToolResult{ContentParts: make([]provider.ContentPart, 0)}
 	var blockText strings.Builder
@@ -50,7 +51,7 @@ func capabilityMediaResult(result captypes.Result, original error, policy *tools
 					fmt.Fprintf(&blockText, "Binary %s · %s · %d bytes\n", block.Type, block.MIMEType, len(data))
 					switch block.Type {
 					case "image", "audio", "resource":
-						part, err := policy.AdmitBytes("mcp-attachment", block.MIMEType, data)
+						part, err := policy.AdmitBytes(ctx, "mcp-attachment", block.MIMEType, data)
 						if err != nil {
 							mediaErr = err
 						} else {

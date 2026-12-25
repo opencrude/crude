@@ -102,7 +102,7 @@ const RuntimeCapabilities = `<runtime_capabilities>
 <rule>When the user means what they are reading, such as this page, equation, figure or selection, start with crude_control command reader.inspect. reader.picture shows equations and scans. reader.annotate writes, solves or draws on a PDF. Edit other open files with file tools.</rule>
 <rule>Use diagnostics only as needed: start small, follow next pages and check freshness and coverage. Missing evidence is not a clean result. diagnostics.problems reads the shell's Problems panel; use lsp operation=diagnostics to check files. For unchecked files or no shell use diagnostics.workspace page.view=problems. Open documents: shell.inspect with include_diagnostics, or page.view=documents without a shell. Recent runs: page.view=runs.</rule>
 <rule>Directed messages and outcomes are delivered automatically. Broadcast reaches every other active attached run; reserve it for urgent shared notes. Never use it for routine progress, assignments, acknowledgments, permission or a single recipient. Verify critical claims even in immutable reports.</rule>
-<rule>Debug project failures in the project. Query SQLite with diagnostics.sqlite, not file reads. Always pass path for a named database. No path means the agent's own session.</rule>
+<rule>Debug project failures in the project. Query any SQLite file, also Crude's own, with diagnostics.sqlite, not file reads. Pass path for a named database. No path means the agent's own session.</rule>
 <rule>Only for a failure in Crude IDE itself: start with crude_commands query diagnostics.crude, then run that command with crude_control. Use its source_base for https://github.com/opencrude/crude and web_fetch with find at the relevant revision.</rule>
 </runtime_capabilities>`
 

@@ -6,8 +6,14 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
 	"io"
 	"strconv"
+
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
 )
 
 // This file decodes the part of the Kitty graphics protocol that a browser
@@ -30,8 +36,8 @@ const (
 type GraphicsChange struct {
 	Kind ChangeKind
 	ID   uint32
-	// changeImage. format is "png" (data is the file) or "rgba" (data is
-	// width*height*4 bytes).
+	// changeImage. format is "file" (data is a PNG file, or another one that a
+	// browser reads) or "rgba" (data is width*height*4 bytes).
 	Format        string
 	Width, Height int
 	Data          []byte
@@ -380,11 +386,11 @@ func decodeImage(u *upload) (GraphicsChange, error) {
 	change := GraphicsChange{Kind: ChangeImage, ID: u.id}
 	switch u.format {
 	case 100:
-		width, height, ok := pngSize(raw)
+		width, height, ok := pictureSize(raw)
 		if !ok {
 			return GraphicsChange{}, errImageData
 		}
-		change.Format, change.Width, change.Height, change.Data = "png", width, height, raw
+		change.Format, change.Width, change.Height, change.Data = "file", width, height, raw
 	case 24, 32:
 		if u.width <= 0 || u.height <= 0 || u.width > maxImageSide || u.height > maxImageSide {
 			return GraphicsChange{}, errors.New("EINVAL:bad image size")
@@ -403,6 +409,19 @@ func decodeImage(u *upload) (GraphicsChange, error) {
 		change.Format, change.Width, change.Height, change.Data = "rgba", u.width, u.height, rgba
 	}
 	return change, nil
+}
+
+// pictureSize reads the size of an image file. The protocol names only PNG. The
+// shell of a browser sends the files of its image viewer as they are.
+func pictureSize(data []byte) (width, height int, ok bool) {
+	if width, height, ok = pngSize(data); ok {
+		return width, height, true
+	}
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || format == "png" || config.Width <= 0 || config.Height <= 0 || config.Width > maxImageSide || config.Height > maxImageSide {
+		return 0, 0, false
+	}
+	return config.Width, config.Height, true
 }
 
 // pngSize reads the size from a PNG header.

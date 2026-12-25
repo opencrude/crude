@@ -77,6 +77,7 @@ type Client struct {
 	coreBuildID   string
 	coreVersion   string
 	coreStarted   time.Time
+	clockAhead    time.Duration
 	carrierChange chan struct{} // cancellation-aware carrier ownership gate
 	lifetime      context.Context
 	cancel        context.CancelFunc
@@ -113,6 +114,8 @@ type Client struct {
 	// or a call abandoned while its carrier was being replaced). One worker
 	// delivers them over the current carrier; they never block a caller.
 	// Each queued release keeps its window slot until the core confirms it.
+	// A result that its caller already has is here too, while the core still
+	// has to confirm the ACK: that answer costs a round trip.
 	releaseMu      sync.Mutex
 	releases       map[coreprotocol.CommandIdentity]*commandRelease
 	releaseWake    chan struct{}
@@ -120,25 +123,93 @@ type Client struct {
 	window         commandWindow
 }
 
-type commandRelease struct{ size int }
+type commandRelease struct {
+	size  int
+	acked bool // the ACK is on its way; the worker does not send it again
+}
+
+// releaseTimeout bounds the wait for the core's answer to a final ACK. The
+// release worker sends the identity again after it.
+const releaseTimeout = 30 * time.Second
+
+// confirmRelease acknowledges a result that its caller already has. The caller
+// does not wait for the core's answer, which only frees the slot: on a slow
+// link that wait doubled the time of every request.
+func (c *Client) confirmRelease(s corewire.Stream, reader *corewire.Reader, identity coreprotocol.CommandIdentity, size int) {
+	entry := &commandRelease{size: size, acked: true}
+	c.recordRelease(identity, entry)
+	settle := func(confirmed bool) {
+		c.releaseMu.Lock()
+		defer c.releaseMu.Unlock()
+		if c.releases[identity] != entry {
+			return
+		}
+		if confirmed {
+			delete(c.releases, identity)
+			c.window.release(identity.Method, entry.size)
+			c.signalReleaseLocked()
+			return
+		}
+		c.releases[identity] = &commandRelease{size: size}
+		c.wakeReleases()
+	}
+	if c.admitStream() != nil {
+		_ = s.Close()
+		settle(false)
+		return
+	}
+	go func() {
+		defer c.wg.Done()
+		settle(c.finishStream(s, reader, 1))
+	}()
+}
+
+// finishStream acknowledges the last message of a stream and reports whether
+// the core ended its side too.
+func (c *Client) finishStream(s corewire.Stream, reader *corewire.Reader, seq uint64) bool {
+	defer s.Close()
+	ctx, cancel := context.WithTimeout(c.lifetime, releaseTimeout)
+	defer cancel()
+	defer joinedAfterFunc(ctx, func() { _ = s.Close() })()
+	if sendValues(s, &coreprotocol.TopicAck{Seq: seq}) != nil || s.CloseWrite() != nil {
+		return false
+	}
+	_, err := reader.Next()
+	return errors.Is(err, io.EOF)
+}
+
+func (c *Client) wakeReleases() {
+	select {
+	case c.releaseWake <- struct{}{}:
+	default:
+	}
+}
+
+func (c *Client) signalReleaseLocked() {
+	if c.releaseChanged != nil {
+		close(c.releaseChanged)
+		c.releaseChanged = nil
+	}
+}
 
 // queueRelease hands a written command's window slot to the release ledger.
 // A record is immutable: a late delivery cannot delete a newer release of the
 // same identity. The charged command window bounds the ledger itself.
 func (c *Client) queueRelease(identity coreprotocol.CommandIdentity, size int) {
+	c.recordRelease(identity, &commandRelease{size: size})
+	c.wakeReleases()
+}
+
+func (c *Client) recordRelease(identity coreprotocol.CommandIdentity, entry *commandRelease) {
 	c.releaseMu.Lock()
+	defer c.releaseMu.Unlock()
 	if previous, queued := c.releases[identity]; queued {
 		c.window.release(identity.Method, previous.size)
 	}
 	if c.releases == nil {
 		c.releases = make(map[coreprotocol.CommandIdentity]*commandRelease)
 	}
-	c.releases[identity] = &commandRelease{size: size}
-	c.releaseMu.Unlock()
-	select {
-	case c.releaseWake <- struct{}{}:
-	default:
-	}
+	c.releases[identity] = entry
 }
 
 // awaitRelease orders a later call after any already-sent release of its old
@@ -181,12 +252,15 @@ func (c *Client) deliverReleases() {
 			c.releaseMu.Lock()
 			chunk := make([]coreprotocol.CommandIdentity, 0, min(len(c.releases), coreprotocol.ReleaseCommandsMax))
 			pending := make(map[coreprotocol.CommandIdentity]*commandRelease, cap(chunk))
-			for identity := range c.releases {
+			for identity, entry := range c.releases {
+				if entry.acked {
+					continue
+				}
 				if len(chunk) == coreprotocol.ReleaseCommandsMax {
 					break
 				}
 				chunk = append(chunk, identity)
-				pending[identity] = c.releases[identity]
+				pending[identity] = entry
 			}
 			c.releaseMu.Unlock()
 			if len(chunk) == 0 {
@@ -205,10 +279,7 @@ func (c *Client) deliverReleases() {
 					c.window.release(identity.Method, entry.size)
 				}
 			}
-			if c.releaseChanged != nil {
-				close(c.releaseChanged)
-				c.releaseChanged = nil
-			}
+			c.signalReleaseLocked()
 			c.releaseMu.Unlock()
 		}
 	}
@@ -289,7 +360,7 @@ func dialSession(ctx context.Context, dial Dialer, clientID, device string) (*Cl
 	}
 	lifetime, lifetimeCancel := context.WithCancel(context.Background())
 	c := &Client{dial: dial, lifetime: lifetime, cancel: lifetimeCancel, clientID: clientID, device: device, carrierChange: make(chan struct{}, 1), owner: welcome.Owner, resume: coreprotocol.SessionResume{SessionID: welcome.SessionID, Secret: welcome.Secret}, grace: welcome.Grace, resumeAttempt: attempt, localHost: welcome.LocalHost,
-		coreBuildID: welcome.CoreBuildID, coreVersion: welcome.CoreVersion, coreStarted: welcome.CoreStartedAt,
+		coreBuildID: welcome.CoreBuildID, coreVersion: welcome.CoreVersion, coreStarted: welcome.CoreStartedAt, clockAhead: clockAhead(welcome.CoreTime),
 		carrier: conn, control: control, done: make(chan struct{}), stopped: make(chan struct{}), controlEnded: make(chan struct{}, 1),
 		privateEffects: make(chan PrivateEffect), privateWake: make(chan struct{}, 1), controls: make(chan coreprotocol.ControlEnvelope, coreprotocol.ControlMaxOutstanding),
 		controlReceived: make(map[string]*receivedControl), hosts: newHostInbox(),
@@ -647,7 +718,9 @@ func (c *Client) reconnect() (corewire.Conn, corewire.Stream, error) {
 			}
 			_ = conn.Close()
 			var fault *coreprotocol.Fault
-			if errors.As(err, &fault) && fault.Code == "session_gone" || err == nil {
+			// A core of another build is a new process. It holds no session of
+			// the old one.
+			if errors.As(err, &fault) && fault.Code == "session_gone" || err == nil || coreprotocol.OtherBuild(err) {
 				return nil, nil, ErrSessionLost
 			}
 		} else {
@@ -678,6 +751,17 @@ func (c *Client) CoreVersion() string { return c.coreVersion }
 // CoreStartedAt is when the attached core process started, as reported at
 // this session's handshake; zero when the core did not report it.
 func (c *Client) CoreStartedAt() time.Time { return c.coreStarted }
+
+// ClockAhead is how far the core's clock is ahead of this computer's clock,
+// as the handshake measured it.
+func (c *Client) ClockAhead() time.Duration { return c.clockAhead }
+
+func clockAhead(core time.Time) time.Duration {
+	if core.IsZero() {
+		return 0
+	}
+	return core.Sub(time.Now().Round(0))
+}
 
 func randomID() string {
 	var id [16]byte
@@ -717,6 +801,11 @@ func (c *Client) CallWith(ctx context.Context, workspaceID, method string, in co
 type commandBoundary struct {
 	admitted    func()
 	acknowledge func(corewire.Stream, *corewire.Reader) error
+	// stopped reports that the caller cancelled. Only then does a known result
+	// wait for its acknowledge; nil waits always.
+	stopped func() bool
+	// detach takes over the stream of a known result that the core retains.
+	detach func(corewire.Stream, *corewire.Reader)
 }
 
 func (c *Client) callWith(ctx context.Context, workspaceID, method string, in coreprotocol.Value, out coreprotocol.Target, opts CallOptions, boundary commandBoundary) (uint64, error) {
@@ -773,6 +862,12 @@ func (c *Client) callWith(ctx context.Context, workspaceID, method string, in co
 			c.window.release(method, len(framed))
 		}
 	}()
+	if slot {
+		boundary.detach = func(s corewire.Stream, reader *corewire.Reader) {
+			slot = false
+			c.confirmRelease(s, reader, identity, len(framed))
+		}
+	}
 	sent := false
 	for {
 		conn, err := c.current(ctx)
@@ -821,8 +916,13 @@ func (c *Client) attempt(ctx context.Context, conn corewire.Conn, class corewire
 	if err != nil {
 		return 0, false, carrierLost(ctx, conn), false, err
 	}
-	defer s.Close()
-	stop := joinedAfterFunc(ctx, func() { _ = s.Close() })
+	detached := false
+	defer func() {
+		if !detached {
+			_ = s.Close()
+		}
+	}()
+	stop := sync.OnceFunc(joinedAfterFunc(ctx, func() { _ = s.Close() }))
 	defer stop()
 	_, err = s.Write(framed)
 	if err != nil {
@@ -865,7 +965,11 @@ func (c *Client) attempt(ctx context.Context, conn corewire.Conn, class corewire
 		}
 		// Once decoded, the original outcome is known even if this ACK or its
 		// confirmation is lost. Never replay a known result just to release it.
-		if boundary.acknowledge != nil {
+		if admitted && boundary.detach != nil && (boundary.acknowledge == nil || boundary.stopped != nil && !boundary.stopped()) {
+			stop()
+			detached = true
+			boundary.detach(s, reader)
+		} else if boundary.acknowledge != nil {
 			if err := boundary.acknowledge(s, reader); err != nil {
 				cause := err
 				if reply.Fault != nil {
@@ -945,6 +1049,12 @@ func (c *Client) admitStream() error {
 // change it resubscribes from the last applied sequence. An error from
 // handle ends the subscription.
 func (c *Client) Subscribe(ctx context.Context, workspaceID, topic, key string, handle func(header coreprotocol.TopicHeader, body []byte) error) *Subscription {
+	return c.SubscribeAfter(ctx, workspaceID, topic, key, 0, handle)
+}
+
+// SubscribeAfter follows a topic after a publication that the caller has
+// applied. The core sends a new snapshot when it no longer holds what follows.
+func (c *Client) SubscribeAfter(ctx context.Context, workspaceID, topic, key string, since uint64, handle func(header coreprotocol.TopicHeader, body []byte) error) *Subscription {
 	ctx, cancel := context.WithCancel(ctx)
 	sub := &Subscription{cancel: cancel, done: make(chan struct{})}
 	if c.admitStream() != nil {
@@ -956,7 +1066,6 @@ func (c *Client) Subscribe(ctx context.Context, workspaceID, topic, key string, 
 		defer c.wg.Done()
 		defer close(sub.done)
 		defer cancel()
-		var since uint64
 		for {
 			conn, err := c.current(ctx)
 			if err != nil {

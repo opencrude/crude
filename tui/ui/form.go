@@ -690,8 +690,7 @@ func (f *Form) Handle(ctx EventContext, evt Event) EventResult {
 			break
 		}
 		if f.scroll != nil && f.scroll.MaxOffset() > 0 {
-			step := f.scroll.wheelStep()
-			f.scroll.ScrollBy(min(step, max(-step, evt.WheelDelta())))
+			f.scroll.wheelBy(evt.WheelDelta())
 			f.relayout()
 			return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
 		}

@@ -187,12 +187,12 @@ func TestRemoteUIWordmarkDetailsAndPaletteUseRetainedRemotes(t *testing.T) {
 			app.paintShellFrame()
 			r, _ := app.rootHost.ScreenRect(shellheader.ScreenID)
 			row := rowText(app, r.Y)
-			if !strings.Contains(row, "Crude") || strings.Contains(row, "Local") || strings.Contains(row, "Web link") || strings.Contains(row, "12 ms") {
+			if !strings.Contains(row, "Crude") || strings.Contains(row, "Local") || strings.Contains(row, "Encrypted web link") || strings.Contains(row, "12 ms") {
 				t.Fatalf("header did not move link telemetry to the wordmark: %q", row)
 			}
 			anchor := app.headerActionRect(shellheader.ConnectionAction)
 			app.Update(tea.MouseMotionMsg{X: anchor.X + 2, Y: r.Y})
-			if text := connectionPopoverText(app); !strings.Contains(text, "Local") || !strings.Contains(text, "Web link") || !strings.Contains(text, "12 ms") {
+			if text := connectionPopoverText(app); !strings.Contains(text, "Local") || !strings.Contains(text, "Encrypted web link") || !strings.Contains(text, "12 ms") {
 				t.Fatalf("wordmark details lost live telemetry: %q", text)
 			}
 			fw := app.overlayHost.Window(ui.OverlayConnectionHealth)

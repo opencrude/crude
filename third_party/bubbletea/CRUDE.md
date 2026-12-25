@@ -18,6 +18,16 @@ Base version: v2.0.6 (the version required in Crude's `go.mod`). The root
   uses a stream without a PTY. Its renderer must not assume a line feed also
   returns the cursor to column one. Keep the console defaults unchanged.
 
+- `tty.go`, `tea.go`: wheel steps that arrive while the event loop is busy go
+  to it as one run. It applies every step and draws once, after the last one,
+  so a fast flick never waits for pictures that nobody sees.
+- `host_turn_js.go`, `tea.go`: in a browser the event loop gives the page a turn
+  every few milliseconds. Go returns its only thread when no goroutine can run,
+  and an animation whose frame takes longer than its tick always has one that
+  can: keys and network data then never arrived.
+- `tea.go`, `cursed_renderer.go`: `View.Written` runs on the writer after the
+  output of its view. Data that belongs to a frame, such as the content around
+  the view of a touch screen, then never overtakes that frame.
 - `width_probe.go`: probes the terminal's grapheme width behavior and shares
   one width profile with `xansi` and `ultraviolet`, so every layer measures
   text the same way ([terminal width](../../docs/reference/terminal-width.md)).

@@ -1,10 +1,8 @@
 package metrics
 
 import (
-	"runtime"
 	"runtime/metrics"
 	"slices"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -161,7 +159,10 @@ var uiBlocking = NewCounter(Meta{Name: "ui.blocking", Group: GroupUI, Title: "Bl
 // MarkUIGoroutine records the calling goroutine as the UI goroutine. The
 // shell calls it from its update loop; only the first call binds.
 func MarkUIGoroutine() {
-	if uiGoroutine.Load() == 0 && uiGoroutine.CompareAndSwap(0, goroutineID()) {
+	if uiGoroutine.Load() != 0 {
+		return
+	}
+	if id := goroutineID(); id != 0 && uiGoroutine.CompareAndSwap(0, id) {
 		bindUISignature()
 	}
 }
@@ -189,20 +190,4 @@ func ResetUIGoroutineForTest() {
 	uiWork.mu.Lock()
 	uiWork.signature, uiWork.last = nil, time.Time{}
 	uiWork.mu.Unlock()
-}
-
-func goroutineID() uint64 {
-	var buf [40]byte
-	n := runtime.Stack(buf[:], false)
-	// "goroutine 123 [running]:..."
-	const prefix = len("goroutine ")
-	if n <= prefix {
-		return 0
-	}
-	end := prefix
-	for end < n && buf[end] >= '0' && buf[end] <= '9' {
-		end++
-	}
-	id, _ := strconv.ParseUint(string(buf[prefix:end]), 10, 64)
-	return id
 }

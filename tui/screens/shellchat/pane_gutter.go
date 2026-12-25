@@ -189,8 +189,6 @@ func (s *Screen) handlePaneGutterRelease(ctx ui.EventContext, msg tea.MouseRelea
 // ResetWheelGesture ends retained scroll ownership at a mount/input boundary.
 func (s *Screen) ResetWheelGesture() {
 	s.wheelGesture.Reset()
-	s.wheel = ui.WheelAccelState{}
-	s.wheelDirection = 0
 	s.wheelModifiers = 0
 	s.wheelChain = nil
 	s.wheelModels = nil
@@ -202,13 +200,8 @@ func (s *Screen) handleNestedWheel(ctx ui.EventContext, evt ui.Event) ui.EventRe
 		s.ResetWheelGesture()
 		s.wheelModifiers = msg.Mod
 	}
-	sign := 0
-	switch msg.Button {
-	case tea.MouseWheelUp:
-		sign = -1
-	case tea.MouseWheelDown:
-		sign = 1
-	default:
+	delta := evt.WheelDelta()
+	if delta == 0 {
 		return ui.EventResult{}
 	}
 	const main = "chat"
@@ -248,20 +241,11 @@ func (s *Screen) handleNestedWheel(ctx ui.EventContext, evt ui.Event) ui.EventRe
 	}
 	owner, fresh := s.wheelGesture.Resolve(now, ctx.ScreenX, ctx.ScreenY, candidate, explicit)
 	if fresh {
-		s.wheel = ui.WheelAccelState{}
 		s.wheelChain = chain
 		s.wheelModels = make(map[string]*ui.ScrollModel, len(chain))
 		for _, id := range chain {
 			s.wheelModels[id] = s.paintState.compose.PaneGutters[id].Scroll
 		}
-	}
-	if sign != s.wheelDirection {
-		s.wheel = ui.WheelAccelState{}
-	}
-	s.wheelDirection = sign
-	delta := sign // a finger moves the chat with it, without acceleration
-	if !evt.Finger {
-		delta = s.wheel.WheelLines(sign)
 	}
 	if owner != main {
 		paneID := owner[len("pane/"):]

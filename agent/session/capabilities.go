@@ -238,7 +238,7 @@ func (s *Session) bindAgentRuntime(ctx context.Context, live *turnloop.Agent, ac
 					s.capabilitySharing.share(actor.ID, operation, id)
 				}
 			}
-			return capabilityMediaResult(result, err, live.MediaReadPolicy)
+			return capabilityMediaResult(ctx, result, err, live.MediaReadPolicy)
 		}
 		if _, native := tools.NativeMetadata(tool); !native && tool != "multi_tool_use.parallel" {
 			return tools.ToolResult{}, fmt.Errorf("tool %q is not available in this request; it may belong to an MCP connection that is disabled, turned off for this session, or reconnecting", tool)
