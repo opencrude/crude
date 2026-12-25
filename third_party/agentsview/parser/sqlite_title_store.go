@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"io/fs"
-	"log"
 	"os"
 	"strings"
 	"sync"
@@ -104,7 +103,7 @@ func readSQLiteTitles(
 	}
 	if missing := missingTitleSchema(table, idColumn, exists, hasID, hasTitle); missing != "" {
 		if stateChanged {
-			log.Printf("Warning: title database %s is missing %s", path, missing)
+			logPrintf("Warning: title database %s is missing %s", path, missing)
 		}
 		return nil, nil
 	}

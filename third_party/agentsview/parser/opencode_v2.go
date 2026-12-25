@@ -324,6 +324,8 @@ func loadOpenCodeV2Messages(ctx context.Context, db *sql.DB, sessionID, cwd stri
 	defer rows.Close()
 	var parsed []ParsedMessage
 	present := false
+	var records recordKeeper // (Crude)
+	defer func() { keepLooseRecords(parsed, records.done(parsed)) }()
 	for rows.Next() {
 		var id, kind, raw string
 		var created int64
@@ -331,6 +333,7 @@ func loadOpenCodeV2Messages(ctx context.Context, db *sql.DB, sessionID, cwd stri
 			return nil, false, "", fmt.Errorf("scanning opencode v2 message: %w", err)
 		}
 		present = true
+		records.next(parsed, raw)
 		fmt.Fprintf(hash, "%s\x00%s\x00%d\x00%s\x00", id, kind, created, raw)
 		var data openCodeV2Message
 		if err := json.Unmarshal([]byte(raw), &data, jsontext.AllowInvalidUTF8(true)); err != nil {

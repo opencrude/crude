@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 
 	"github.com/tinylib/msgp/msgp"
-	_ "modernc.org/sqlite"
 )
 
 // MarshalMsg implements msgp.Marshaler

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
 	"os"
 	"path"
 	"path/filepath"
@@ -437,7 +436,7 @@ func hermesRawExternalSessions(home string) (string, bool) {
 // this stderr warning, like local Hermes discovery's, is where the home and
 // the fix appear. Changed-path routing and capture do not warn.
 func warnHermesRawSkip(path, reason string) {
-	log.Printf("hermes: raw capture skipped %s: %s", path, reason)
+	logPrintf("hermes: raw capture skipped %s: %s", path, reason)
 }
 
 // hermesRawLinkTarget resolves a link inside a home and reports whether its

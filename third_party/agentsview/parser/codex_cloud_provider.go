@@ -2,7 +2,6 @@ package parser
 
 import (
 	"context"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -137,7 +136,7 @@ func codexCloudParseFile(
 	if !ok {
 		// The monitor writes thread metadata before anything else, so a
 		// file without it was written by a broken or older fetcher.
-		log.Printf("codex-cloud: skipping %s: no thread metadata record", path)
+		logPrintf("codex-cloud: skipping %s: no thread metadata record", path)
 		return nil, nil, nil
 	}
 	if req.Fingerprint.Hash != "" {

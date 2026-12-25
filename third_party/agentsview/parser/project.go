@@ -16,9 +16,9 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
+	"go.kenn.io/agentsview/internal/consolewindow"
 	"go.kenn.io/agentsview/internal/export"
 	"go.kenn.io/agentsview/internal/pathutil"
-	"go.kenn.io/kit/consolewindow"
 )
 
 // osStat and osLstat are indirected through vars so tests can intercept

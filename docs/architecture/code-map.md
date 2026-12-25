@@ -224,11 +224,12 @@ params and atomic envelope validation ([fork provenance](../../third_party/jsonr
 `fastwalk` is the internal directory walker. Each folder's `CRUDE.md` states
 its upstream, base version, local changes and update steps.
 
-The [AgentsView reader module](../../third_party/agentsview/CRUDE.md) is staged
-for [history import](../plans/stable-v1.md#gate-3-history-import). It is not
-linked into Crude yet. The [extractor](../../scripts/agentsview/extract.py)
-publishes the upstream parser package without the AgentsView app or archive.
-Change the extraction inputs, not the generated copy.
+The [AgentsView reader module](../../third_party/agentsview/CRUDE.md) reads
+other agents' session files for [history import](../plans/stable-v1.md#gate-3-history-import),
+through `agent/sessionimport`. The root module requires it with a local
+replacement. The [extractor](../../scripts/agentsview/extract.py) publishes the
+upstream parser package without the AgentsView app or archive and applies
+Crude's patches. Change the extraction inputs, not the generated copy.
 
 `bubbletea` also exposes a narrow `WithPanicHandler` observation hook in both
 existing recovery paths. Crude writes the original panic and stack before

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"log"
 	"strconv"
 
 	"go.kenn.io/agentsview/internal/money"
@@ -87,7 +86,7 @@ func readHermesModelUsage(ctx context.Context, conn *sql.DB, sessionID string) (
 			numericErr = row.Actual.Scan(actual)
 		}
 		if numericErr != nil {
-			log.Printf("hermes: invalid ledger number for session %q model %q task %q: %v; skipping row", row.SessionID, row.Model, row.Task, numericErr)
+			logPrintf("hermes: invalid ledger number for session %q model %q task %q: %v; skipping row", row.SessionID, row.Model, row.Task, numericErr)
 			continue
 		}
 		out[row.SessionID] = append(out[row.SessionID], row)

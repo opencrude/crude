@@ -17,18 +17,32 @@ var sourcesData []byte
 type Source struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// Format names the reader of the agent's files.
-	Format string `json:"format"`
-	// Roots lists where the agent keeps its sessions, by platform ("all",
-	// "linux", "darwin", "windows"). "~" is the home folder and "$NAME" an
-	// environment variable; a root whose variable is not set is skipped.
-	Roots map[string][]string `json:"roots"`
-	// Maps names what the reader takes from the agent's files, for the
+	// Readers are the AgentsView readers of the agent's stores, with where
+	// each store is. One agent can keep sessions in more than one store,
+	// such as the editor and the command line program of Cursor.
+	Readers []ReaderSpec `json:"readers"`
+	// Maps names what the readers take from the agent's files, for the
 	// person's information.
 	Maps []string `json:"maps"`
 	// Agents lists the ACP registry names of the agent program, so that a
 	// saved session can continue in it.
 	Agents []string `json:"agents"`
+}
+
+// ReaderSpec is one store of an agent and the reader of its files.
+type ReaderSpec struct {
+	// Reader is the AgentsView reader, such as "claude".
+	Reader string `json:"reader"`
+	// Roots lists where the agent keeps the store, by platform ("all",
+	// "linux", "darwin", "windows"). "~" is the home folder and "$NAME" an
+	// environment variable; a root whose variable is not set is skipped.
+	Roots map[string][]string `json:"roots"`
+	// Store names the SQLite database in the root, when the store is one.
+	// Crude reads a private copy of it.
+	Store string `json:"store,omitempty"`
+	// Sidecars are folders in the root that hold files that the database
+	// names, such as saved tool outputs. The copy reaches them read-only.
+	Sidecars []string `json:"sidecars,omitempty"`
 }
 
 // Environment is what a reader needs from the computer. Tests give their own.
@@ -67,13 +81,13 @@ func SourceByID(id string) (Source, bool) {
 	return Source{}, false
 }
 
-// rootPaths returns the existing roots of a source on this computer, without
+// rootPaths returns the existing roots of a store on this computer, without
 // duplicates, in the order that sources.json gives.
-func (s Source) rootPaths(env Environment) []string {
+func (r ReaderSpec) rootPaths(env Environment) []string {
 	var out []string
 	seen := make(map[string]bool)
 	for _, key := range []string{"all", env.GOOS} {
-		for _, pattern := range s.Roots[key] {
+		for _, pattern := range r.Roots[key] {
 			path, ok := expandRoot(pattern, env)
 			if !ok {
 				continue

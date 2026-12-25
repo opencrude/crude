@@ -91,10 +91,3 @@ app/internal/webpage/webpage.go	.js	Content type of an embedded browser page fil
 app/internal/webpage/webpage.go	.svg	Content type of an embedded browser page file the endpoint serves, not language detection.
 app/internal/webpage/webpage.go	.webmanifest	Content type of an embedded browser page file the endpoint serves, not language detection.
 agent/harness/runner.go	.md	Crude's own file of a conversation that an agent did not see, not a language mapping.
-agent/sessionimport/format_claude.go	.jsonl	Claude Code's own session file layout, not a language mapping.
-agent/sessionimport/format_codex.go	.jsonl	Codex's own session file layout, not a language mapping.
-agent/sessionimport/format_droid.go	.jsonl	Droid's own session file layout, not a language mapping.
-agent/sessionimport/format_gemini.go	.jsonl	Gemini CLI's own session file layout, not a language mapping.
-agent/sessionimport/format_gemini.go	.json	Gemini CLI's own session file layout, not a language mapping.
-agent/sessionimport/format_opencode.go	.json	OpenCode's own session file layout, not a language mapping.
-agent/sessionimport/format_pi.go	.jsonl	Pi's own session file layout, not a language mapping.

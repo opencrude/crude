@@ -5,23 +5,11 @@ package parser
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
-	"net"
-	"net/url"
-	"os"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
-	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
-	"github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/aws-sdk-go-v2/service/s3/types"
-	"github.com/aws/smithy-go"
 )
 
 // S3Object carries the durable source metadata needed for sync skip checks.
@@ -33,164 +21,14 @@ type S3Object struct {
 }
 
 var (
-	listS3Objects    = listS3
-	fetchS3Object    = fetchS3ObjectDefault
-	statS3Object     = statS3ObjectDefault
-	s3EndpointRegion = regexp.MustCompile(`^s3(?:-fips)?(?:\.dualstack)?[.-]([a-z]+(?:-[a-z]+)+-[0-9]+)\.amazonaws\.com(?:\.cn)?$`)
+	listS3Objects = listS3
+	fetchS3Object = fetchS3ObjectDefault
+	statS3Object  = statS3ObjectDefault
 )
 
-// s3Client builds an S3-compatible client from standard env vars:
-//
-//	AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION
-//	AWS_S3_ENDPOINT  — host of an S3-compatible endpoint (e.g.
-//	                   "oss-cn-shenzhen.aliyuncs.com"); empty = AWS S3.
-//	                   An "http://" prefix selects insecure transport for
-//	                   loopback endpoints, or with explicit unsafe opt-in.
-//
-// Returning an error here means an s3:// source simply yields nothing,
-// so a misconfigured store never aborts the local sync.
-func s3Client(ctx context.Context, bucket string) (*s3.Client, error) {
-	endpoint, secure, err := s3EndpointConfig(os.Getenv("AWS_S3_ENDPOINT"))
-	if err != nil {
-		return nil, err
-	}
-	scheme := "https://"
-	if !secure {
-		scheme = "http://"
-	}
-	u, err := url.Parse(scheme + endpoint)
-	if err != nil || u.Hostname() == "" || u.User != nil ||
-		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-		return nil, fmt.Errorf("invalid S3 endpoint: %q", endpoint)
-	}
-	region := os.Getenv("AWS_REGION")
-	if region == "" {
-		if match := s3EndpointRegion.FindStringSubmatch(u.Hostname()); match != nil {
-			region = match[1]
-		}
-	}
-	discoverRegion := region == ""
-	if region == "" {
-		region = "us-east-1"
-	}
-	// Keep credentials explicit and leave checksum-mode defaults unset.
-	cl := s3.NewFromConfig(aws.Config{
-		Region: region, Credentials: s3Credentials(),
-	}, func(opts *s3.Options) {
-		// AWS, Google, and Aliyun use virtual-hosted buckets. Other custom
-		// stores keep path-style addressing.
-		if endpoint != "s3.amazonaws.com" {
-			opts.BaseEndpoint = new(scheme + endpoint)
-			opts.UsePathStyle = !strings.HasSuffix(u.Hostname(), ".amazonaws.com") &&
-				!strings.HasSuffix(u.Hostname(), ".amazonaws.com.cn") &&
-				!strings.HasSuffix(u.Hostname(), ".aliyuncs.com") &&
-				u.Hostname() != "storage.googleapis.com"
-		}
-	})
-	if discoverRegion {
-		// Keep bucket-region discovery for operators who omit AWS_REGION.
-		location, err := cl.GetBucketLocation(ctx, &s3.GetBucketLocationInput{Bucket: new(bucket)})
-		if err != nil {
-			apiErr, hasAPI := errors.AsType[smithy.APIError](err)
-			resp, hasResponse := errors.AsType[*awshttp.ResponseError](err)
-			if !hasAPI || !hasResponse {
-				return nil, err
-			}
-			switch apiErr.ErrorCode() {
-			case "AccessDenied", "AuthorizationHeaderMalformed", "InvalidRegion":
-				region = resp.Response.Header.Get("X-Amz-Bucket-Region")
-			case "NotImplemented":
-				switch resp.Response.Header.Get("Server") {
-				case "cloudflare":
-					region = "us-east-1"
-				case "AmazonSnowball":
-					region = "snowball"
-				default:
-					return nil, err
-				}
-			default:
-				return nil, err
-			}
-		} else {
-			region = strings.TrimSpace(string(location.LocationConstraint))
-		}
-		switch region {
-		case "":
-			region = "us-east-1"
-		case "EU":
-			region = "eu-west-1"
-		}
-		opts := cl.Options()
-		opts.Region = region
-		cl = s3.New(opts)
-	}
-	return cl, nil
-}
-
-func s3EndpointConfig(raw string) (endpoint string, secure bool, err error) {
-	endpoint = strings.TrimSpace(raw)
-	secure = true
-	switch {
-	case endpoint == "":
-		return "s3.amazonaws.com", true, nil
-	case strings.HasPrefix(endpoint, "http://"):
-		secure, endpoint = false, strings.TrimPrefix(endpoint, "http://")
-	case strings.HasPrefix(endpoint, "https://"):
-		endpoint = strings.TrimPrefix(endpoint, "https://")
-	case strings.Contains(endpoint, "://"):
-		return "", false, fmt.Errorf("unsupported S3 endpoint scheme: %q", raw)
-	}
-
-	if !secure && !isLoopbackS3Endpoint(endpoint) &&
-		!allowUnsafeS3Endpoint() {
-		return "", false, fmt.Errorf(
-			"insecure S3 endpoint %q is only allowed for loopback hosts; "+
-				"set AGENTSVIEW_ALLOW_INSECURE_S3_ENDPOINT=true to override",
-			raw,
-		)
-	}
-	return endpoint, secure, nil
-}
-
-func allowUnsafeS3Endpoint() bool {
-	switch strings.ToLower(os.Getenv("AGENTSVIEW_ALLOW_INSECURE_S3_ENDPOINT")) {
-	case "1", "true", "yes":
-		return true
-	default:
-		return false
-	}
-}
-
-func isLoopbackS3Endpoint(endpoint string) bool {
-	host := endpoint
-	if before, _, ok := strings.Cut(host, "/"); ok {
-		host = before
-	}
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	host = strings.Trim(strings.ToLower(host), "[]")
-	if host == "localhost" {
-		return true
-	}
-	if before, _, ok := strings.Cut(host, "%"); ok {
-		host = before
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
-
-func s3Credentials() aws.CredentialsProvider {
-	// Incomplete explicit credentials previously selected anonymous reads.
-	if os.Getenv("AWS_ACCESS_KEY_ID") == "" || os.Getenv("AWS_SECRET_ACCESS_KEY") == "" {
-		return aws.AnonymousCredentials{}
-	}
-	return credentials.NewStaticCredentialsProvider(
-		os.Getenv("AWS_ACCESS_KEY_ID"),
-		os.Getenv("AWS_SECRET_ACCESS_KEY"),
-		os.Getenv("AWS_SESSION_TOKEN"),
-	)
-}
+// errNoObjectStore is returned for every s3:// source. Crude reads local
+// session files only: the object store client is not part of its readers.
+var errNoObjectStore = errors.New("S3 sources are not supported by Crude's readers")
 
 // parseS3URI splits s3://bucket/key into (bucket, key).
 func parseS3URI(uri string) (bucket, key string) {
@@ -208,45 +46,8 @@ func listS3(uri string) ([]S3Object, error) {
 }
 
 // ListS3ObjectsContext lists objects under a prefix for a caller-controlled read.
-func ListS3ObjectsContext(ctx context.Context, uri string) ([]S3Object, error) {
-	bucket, prefix := parseS3URI(uri)
-	cl, err := s3Client(ctx, bucket)
-	if err != nil {
-		return nil, err
-	}
-	if prefix != "" {
-		prefix = strings.TrimSuffix(prefix, "/") + "/"
-	}
-	var out []S3Object
-	pages := s3.NewListObjectsV2Paginator(cl, &s3.ListObjectsV2Input{
-		Bucket: new(bucket), Prefix: new(prefix), EncodingType: types.EncodingTypeUrl,
-	})
-	for pages.HasMorePages() {
-		page, err := pages.NextPage(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if aws.ToBool(page.IsTruncated) && aws.ToString(page.NextContinuationToken) == "" {
-			return nil, errors.New("truncated S3 listing has no continuation token")
-		}
-		for _, o := range page.Contents {
-			key := aws.ToString(o.Key)
-			if page.EncodingType == types.EncodingTypeUrl {
-				key, err = url.QueryUnescape(key)
-				if err != nil {
-					return nil, err
-				}
-			}
-			uri := "s3://" + bucket + "/" + key
-			out = append(out, S3Object{
-				URI:          uri,
-				Size:         aws.ToInt64(o.Size),
-				LastModified: aws.ToTime(o.LastModified).Truncate(time.Millisecond),
-				Fingerprint:  s3ObjectFingerprint(uri, &s3.HeadObjectOutput{ETag: o.ETag}),
-			})
-		}
-	}
-	return out, nil
+func ListS3ObjectsContext(context.Context, string) ([]S3Object, error) {
+	return nil, errNoObjectStore
 }
 
 // FetchS3Object opens one s3://bucket/key object for streaming reads. The
@@ -261,19 +62,8 @@ func fetchS3ObjectDefault(uri string) (io.ReadCloser, error) {
 }
 
 // FetchS3ObjectContext opens one object with a caller-controlled context.
-func FetchS3ObjectContext(ctx context.Context, uri string) (io.ReadCloser, error) {
-	bucket, key := parseS3URI(uri)
-	cl, err := s3Client(ctx, bucket)
-	if err != nil {
-		return nil, err
-	}
-	obj, err := cl.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: new(bucket), Key: new(key),
-	})
-	if err != nil {
-		return nil, err
-	}
-	return obj.Body, nil
+func FetchS3ObjectContext(context.Context, string) (io.ReadCloser, error) {
+	return nil, errNoObjectStore
 }
 
 // StatS3Object returns durable object metadata for an s3:// URI.
@@ -281,24 +71,8 @@ func StatS3Object(uri string) (S3Object, error) {
 	return statS3Object(uri)
 }
 
-func statS3ObjectDefault(uri string) (S3Object, error) {
-	bucket, key := parseS3URI(uri)
-	cl, err := s3Client(context.Background(), bucket)
-	if err != nil {
-		return S3Object{}, err
-	}
-	info, err := cl.HeadObject(context.Background(), &s3.HeadObjectInput{
-		Bucket: new(bucket), Key: new(key),
-	})
-	if err != nil {
-		return S3Object{}, err
-	}
-	return S3Object{
-		URI:          uri,
-		Size:         aws.ToInt64(info.ContentLength),
-		LastModified: aws.ToTime(info.LastModified),
-		Fingerprint:  s3ObjectFingerprint(uri, info),
-	}, nil
+func statS3ObjectDefault(string) (S3Object, error) {
+	return S3Object{}, errNoObjectStore
 }
 
 func s3RelativePath(root, uri string) (string, bool) {
@@ -347,34 +121,6 @@ func foldS3ObjectMetadata(obj, extra S3Object) S3Object {
 		obj.Fingerprint, extra.Fingerprint,
 	)
 	return obj
-}
-
-func s3ObjectFingerprint(uri string, info *s3.HeadObjectOutput) string {
-	parts := []string{
-		"etag=" + strings.Trim(aws.ToString(info.ETag), `"`),
-		"version=" + aws.ToString(info.VersionId),
-		"crc32=" + aws.ToString(info.ChecksumCRC32),
-		"crc32c=" + aws.ToString(info.ChecksumCRC32C),
-		"sha1=" + aws.ToString(info.ChecksumSHA1),
-		"sha256=" + aws.ToString(info.ChecksumSHA256),
-		"crc64nvme=" + aws.ToString(info.ChecksumCRC64NVME),
-		"md5=" + aws.ToString(info.ChecksumMD5),
-		"sha512=" + aws.ToString(info.ChecksumSHA512),
-		"xxhash64=" + aws.ToString(info.ChecksumXXHASH64),
-		"xxhash3=" + aws.ToString(info.ChecksumXXHASH3),
-		"xxhash128=" + aws.ToString(info.ChecksumXXHASH128),
-	}
-	nonEmpty := parts[:0]
-	for _, part := range parts {
-		if !strings.HasSuffix(part, "=") {
-			nonEmpty = append(nonEmpty, part)
-		}
-	}
-	if len(nonEmpty) == 0 {
-		return ""
-	}
-	sort.Strings(nonEmpty)
-	return combineS3Fingerprints(uri + "\x00" + strings.Join(nonEmpty, "\x00"))
 }
 
 func combineS3Fingerprints(values ...string) string {

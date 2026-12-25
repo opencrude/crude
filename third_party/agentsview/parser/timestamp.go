@@ -1,7 +1,6 @@
 package parser
 
 import (
-	"log"
 	"time"
 
 	"go.kenn.io/agentsview/internal/stringutil"
@@ -39,7 +38,7 @@ func logParseError(ts string) {
 	if len(ts) > maxLen {
 		ts = stringutil.SafeTruncate(ts, maxLen) + "..."
 	}
-	log.Printf(
+	logPrintf(
 		"unparseable timestamp %q: no matching layout", ts,
 	)
 }

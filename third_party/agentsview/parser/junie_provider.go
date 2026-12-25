@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -316,7 +315,7 @@ func (c *junieIndexCache) prepareDiscovery(ctx context.Context, preparation JSON
 		}
 		// Keep the last complete snapshot. A root without one will fail
 		// its own fingerprint reads without blocking healthy roots.
-		log.Printf("Junie index refresh: %v", err)
+		logPrintf("Junie index refresh: %v", err)
 		return nil
 	}
 	c.mu.Lock()

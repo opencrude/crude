@@ -7,7 +7,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,7 +123,7 @@ func (i *cursorStoreIndex) refresh(chatsRoot string) {
 		if _, ok := i.roots[key]; !ok {
 			i.roots[key] = nil
 		}
-		log.Printf("warning: Cursor store index: %v; continuing with transcripts and cached stores", err)
+		logPrintf("warning: Cursor store index: %v; continuing with transcripts and cached stores", err)
 		return
 	}
 	i.roots[key] = paths

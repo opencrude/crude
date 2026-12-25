@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,6 +65,7 @@ func parseFactorySession(
 
 	lr := newLineReaderContext(ctx, f, maxLineSize)
 	defer releaseLineReader(lr)
+	var records recordKeeper // (Crude)
 	for {
 		line, ok := lr.next()
 		if !ok {
@@ -74,6 +74,7 @@ func parseFactorySession(
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
+		records.next(messages, line)
 		if !gjson.Valid(line) {
 			malformed++
 			continue
@@ -91,6 +92,13 @@ func parseFactorySession(
 			}
 			continue
 		case "message":
+		case "agent_turn_figures":
+			applyFactoryTurnFigures(messages, gjson.Get(line, "figures.tokenUsage")) // (Crude)
+			if ts := parseTimestamp(gjson.Get(line, "timestamp").Str); !ts.IsZero() {
+				startedAt = earlierTime(startedAt, ts)
+				endedAt = laterTime(endedAt, ts)
+			}
+			continue
 		default:
 			// todo_state / agent_turn_outcome / compaction_state /
 			// session_end: keep their timestamps for session bounds.
@@ -173,9 +181,11 @@ func parseFactorySession(
 			ToolCalls:       tcs,
 			ToolResults:     trs,
 			SourceUUID:      gjson.Get(line, "id").Str,
+			ModelProvider:   msg.Get("apiProvider").Str, // (Crude)
 		})
 		ordinal++
 	}
+	loose := records.done(messages) // (Crude)
 	if err := lr.Err(); err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
@@ -214,6 +224,8 @@ func parseFactorySession(
 		sess.ParentSessionID = "factory:" + parentID
 		sess.RelationshipType = RelSubagent
 	}
+	sess.SourceRecords = looseRecordTexts(loose)  // (Crude)
+	sess.Gaps = factoryShortenedOutputs(messages) // (Crude)
 	// A subagent's usage is already in its parent's sidecar, which reports
 	// every child whether or not the child left a transcript. Counting it
 	// only there keeps each child counted once however its files come and go.
@@ -376,7 +388,7 @@ func readFactorySettings(transcriptPath string) (gjson.Result, bool) {
 		return gjson.Result{}, false
 	}
 	if int64(len(data)) > maxFactorySettingsBytes {
-		log.Printf("factory: skipping usage for %s: settings exceed %d bytes",
+		logPrintf("factory: skipping usage for %s: settings exceed %d bytes",
 			path, maxFactorySettingsBytes)
 		return gjson.Result{}, false
 	}

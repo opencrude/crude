@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"sync"
 
@@ -206,7 +207,7 @@ func (lr *lineReader) readLineBytes() ([]byte, error) {
 			// which reallocated about five times a multi-megabyte line's
 			// length for each file.
 			nextCap := max(cap(lr.buf)*2, need, initialScanBufSize)
-			if lr.maxLen > 0 && nextCap > lr.maxLen+1 {
+			if lr.maxLen > 0 && lr.maxLen < math.MaxInt && nextCap > lr.maxLen+1 {
 				nextCap = max(lr.maxLen+1, need)
 			}
 			grown := make([]byte, len(lr.buf), nextCap)

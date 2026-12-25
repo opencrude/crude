@@ -11,7 +11,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -53,8 +53,10 @@ const persistedOutputUnresolvedKey = "_persistedOutputUnresolved"
 const persistedOutputIndexKeyPrefix = "_persistedOutputIndex_"
 
 const (
-	initialScanBufSize         = 64 * 1024        // 64KB
-	maxLineSize                = 64 * 1024 * 1024 // 64MB
+	initialScanBufSize = 64 * 1024 // 64KB
+	// maxLineSize does not limit a record: a record is read whole. The
+	// value is the largest that the line readers accept. (Crude)
+	maxLineSize                = math.MaxInt
 	maxPersistedToolResultSize = 16 * 1024 * 1024 // 16MB
 	forkThreshold              = 3
 )
@@ -68,7 +70,9 @@ type dagEntry struct {
 	cwd        string
 	lineIndex  int
 	line       string
-	timestamp  time.Time
+	// record is the entry's source line, unchanged. (Crude)
+	record    string
+	timestamp time.Time
 	// outputs holds the saved tool outputs that blocks of line name by index.
 	outputs *claudeSavedOutputs
 }
@@ -184,6 +188,7 @@ func claudeParseFile(
 		subagentMap      = map[string]string{}
 		globalStart      time.Time
 		globalEnd        time.Time
+		sessionRecords   []string
 	)
 	allHaveUUID = true
 	if !opts.uploadIdentity {
@@ -209,6 +214,9 @@ func claudeParseFile(
 		if !lastLineValid {
 			malformedLines++
 			lastLineFailed = true
+			if lastLineHasData {
+				sessionRecords = append(sessionRecords, string(lineBytes)) // (Crude)
+			}
 			continue
 		}
 		lastLineFailed = false
@@ -226,6 +234,9 @@ func claudeParseFile(
 		}
 
 		entryType := gjson.GetBytes(lineBytes, "type").Str
+		if entryType != "user" && entryType != "assistant" {
+			sessionRecords = append(sessionRecords, string(lineBytes)) // (Crude)
+		}
 		if opts.compatibleTitleEvents || opts.aiTitleFallback {
 			if opts.compatibleTitleEvents && compatibleName == "" {
 				compatibleName = strings.Clone(strings.TrimSpace(
@@ -459,6 +470,7 @@ func claudeParseFile(
 			cwd:        strings.Clone(gjson.GetBytes(lineBytes, "cwd").Str),
 			lineIndex:  lineIndex,
 			line:       line,
+			record:     string(lineBytes),
 			timestamp:  ts,
 			outputs:    savedOutputs,
 		})
@@ -513,6 +525,7 @@ func claudeParseFile(
 	}
 
 	meta := claudeSessionMeta{
+		records:         sessionRecords,
 		sourceSessionID: sourceSessionID,
 		sourceVersion:   sourceVersion,
 		cwd:             cwd,
@@ -1543,9 +1556,12 @@ func extractMessagesFrom(
 		startedAt time.Time
 		endedAt   time.Time
 		ordinal   = startOrdinal
+		records   recordKeeper // (Crude)
 	)
+	defer func() { keepLooseClaudeRecords(messages, records.done(messages)) }()
 
 	for i, e := range entries {
+		records.next(messages, e.record)
 		if err := contextErrEvery(ctx, i); err != nil {
 			return nil, time.Time{}, time.Time{}, err
 		}
@@ -1724,10 +1740,13 @@ type claudeSessionMeta struct {
 	prLinks         []PRLink
 	malformedLines  int
 	isTruncated     bool
+	// records are the session's lines that are not messages. (Crude)
+	records []string
 }
 
 // applyTo sets source metadata fields on a ParsedSession.
 func (m claudeSessionMeta) applyTo(sess *ParsedSession) {
+	sess.SourceRecords = append(slices.Clone(m.records), sess.SourceRecords...)
 	sess.SourceSessionID = m.sourceSessionID
 	sess.SourceVersion = m.sourceVersion
 	sess.Cwd = m.cwd
@@ -2905,7 +2924,7 @@ func claudeToolResultAllowed(sessionPath, resultPath string) bool {
 func readClaudePersistedToolResultContext(
 	ctx context.Context, sessionPath, resultPath string,
 ) (string, bool, error) {
-	return readClaudePersistedToolResultLimit(ctx, sessionPath, resultPath, maxPersistedToolResultSize)
+	return readClaudePersistedToolResultLimit(ctx, sessionPath, resultPath, unlimitedPersistedToolResult)
 }
 
 // readClaudePersistedToolResultLimit reads a saved tool output without going
@@ -2917,6 +2936,7 @@ func readClaudePersistedToolResultLimit(
 	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
+	resultPath = relocatedClaudeToolResult(sessionPath, resultPath)
 	if !claudeToolResultAllowed(sessionPath, resultPath) {
 		return "", false, nil
 	}
@@ -3038,9 +3058,12 @@ func extractMessagesContext(
 		startedAt time.Time
 		endedAt   time.Time
 		ordinal   int
+		records   recordKeeper // (Crude)
 	)
+	defer func() { keepLooseClaudeRecords(messages, records.done(messages)) }()
 
 	for i, e := range entries {
+		records.next(messages, e.record)
 		if err := contextErrEvery(ctx, i); err != nil {
 			return nil, time.Time{}, time.Time{}, err
 		}
@@ -3399,7 +3422,7 @@ func ExtractClaudeProjectHints(
 		}
 	}
 	if err := lr.Err(); err != nil {
-		log.Printf("reading hints from %s: %v", path, err)
+		logPrintf("reading hints from %s: %v", path, err)
 	}
 	return cwd, gitBranch
 }

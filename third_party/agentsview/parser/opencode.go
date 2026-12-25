@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -1392,14 +1393,22 @@ func decodeOpenCodeMessageRowsContext(
 	parts map[string][]openCodePartRow,
 ) (parsed []ParsedMessage, hasUserOrAst bool, malformed int) {
 	ordinal := 0
+	var pending []string // records of rows that added no message (Crude)
+	defer func() {
+		if len(parsed) > 0 {
+			keepRecord(&parsed[len(parsed)-1], pending...)
+		}
+	}()
 	for _, m := range msgs {
 		var md openCodeMessageData
 		if json.Unmarshal([]byte(m.data), &md) != nil {
 			malformed++
+			pending = append(pending, openCodeRowRecords(m, parts[m.id])...)
 			continue
 		}
 		role := normalizeOpenCodeRole(md.Role)
 		if role == "" {
+			pending = append(pending, openCodeRowRecords(m, parts[m.id])...)
 			continue
 		}
 		hasUserOrAst = true
@@ -1425,13 +1434,18 @@ func decodeOpenCodeMessageRowsContext(
 		)
 		applyOpenCodeTokenUsage(&pm, md, m.data, msgParts, false)
 		applyOpenCodeRecordedCost(&pm, msgParts)
+		pm.ModelProvider = cmp.Or(md.ProviderID, md.Model.ProviderID) // (Crude)
 		if strings.TrimSpace(pm.Content) == "" &&
 			!pm.HasToolUse {
 			var ok bool
 			if pm, ok = usageOnlyMessage(pm); !ok {
+				pending = append(pending, openCodeRowRecords(m, msgParts)...)
 				continue
 			}
 		}
+		keepRecord(&pm, pending...)
+		pending = nil
+		keepRecord(&pm, openCodeRowRecords(m, msgParts)...)
 
 		parsed = append(parsed, pm)
 		ordinal++
@@ -1504,6 +1518,9 @@ func finishOpenCodeSessionContext(
 	}
 
 	accumulateMessageTokenUsage(sess, parsed)
+	if err := completeOpenCodeOutputs(ctx, sess, parsed); err != nil { // (Crude)
+		return nil, nil, err
+	}
 
 	return sess, parsed, nil
 }
@@ -1918,6 +1935,7 @@ func extractOpenCodeToolCall(ctx context.Context, data, cwd string) ParsedToolCa
 			Status:    "errored",
 		})
 	}
+	keepOpenCodeToolOutput(&tc, data) // (Crude)
 
 	return tc
 }

@@ -20,6 +20,14 @@ import (
 // fixtures.
 func readFixture(t *testing.T, source string) *sessionimport.Session {
 	t.Helper()
+	record, _ := readFixtureAt(t, source)
+	return record
+}
+
+// readFixtureAt is readFixture that also returns the folder of the copy
+// that it read.
+func readFixtureAt(t *testing.T, source string) (*sessionimport.Session, string) {
+	t.Helper()
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS(filepath.Join("..", "sessionimport", "testdata", source))); err != nil {
 		t.Fatal(err)
@@ -40,7 +48,7 @@ func readFixture(t *testing.T, source string) *sessionimport.Session {
 			best = record
 		}
 	}
-	return best
+	return best, root
 }
 
 func importFixture(t *testing.T, record *sessionimport.Session, dir string, again bool) (string, error) {
@@ -134,10 +142,14 @@ func TestImportedHistoryKeepsItsSourceWhole(t *testing.T) {
 func TestEveryFixtureImports(t *testing.T) {
 	for _, source := range []string{"claude-code", "codex", "cursor", "droid", "gemini-cli", "kimi", "opencode", "pi"} {
 		t.Run(source, func(t *testing.T) {
-			record := readFixture(t, source)
+			record, root := readFixtureAt(t, source)
 			dir := t.TempDir()
 			id, err := importFixture(t, record, dir, false)
 			if err != nil {
+				t.Fatal(err)
+			}
+			// The saved session does not depend on the agent's files.
+			if err := os.RemoveAll(root); err != nil {
 				t.Fatal(err)
 			}
 			resumed, err := ResumeSessionWithDir(filepath.Join(dir, id+".db"), testConfig(), t.TempDir(), dir)
@@ -156,6 +168,35 @@ func TestEveryFixtureImports(t *testing.T) {
 			}
 			if len(calls) == 0 || len(calls) != len(results) {
 				t.Fatalf("%d tool calls, %d results", len(calls), len(results))
+			}
+			// Tool output and images are byte for byte the source's.
+			sourceOutput, sourceImages := "", 0
+			for _, m := range record.Messages {
+				for _, p := range m.Parts {
+					if p.Kind == sessionimport.PartToolResult && len(p.Text) > len(sourceOutput) {
+						sourceOutput = p.Text
+					}
+					if p.Kind == sessionimport.PartImage {
+						sourceImages++
+					}
+				}
+			}
+			savedOutput, savedImages := "", 0
+			for _, row := range resumed.MessagesWithMeta() {
+				if text := row.Msg.Content.String(); row.Msg.Role == "tool" && len(text) > len(savedOutput) {
+					savedOutput = text
+				}
+				for _, part := range row.Msg.Content.Parts() {
+					if part.Type == "image" && len(part.Data) > 0 {
+						savedImages++
+					}
+				}
+			}
+			if savedOutput != sourceOutput {
+				t.Errorf("saved output %d bytes, source %d bytes", len(savedOutput), len(sourceOutput))
+			}
+			if savedImages != sourceImages {
+				t.Errorf("saved images %d, source %d", savedImages, sourceImages)
 			}
 			for id := range calls {
 				if !results[id] {
