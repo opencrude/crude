@@ -216,16 +216,7 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
 			var err error
-			if out.Detail.Record, err = store.Get(ctx, in.ID); err != nil {
-				return out, err
-			}
-			if out.Detail.Revisions, err = store.Revisions(ctx, in.ID); err != nil {
-				return out, err
-			}
-			if out.Detail.Feedback, err = store.FeedbackForMemory(ctx, in.ID, 100); err != nil {
-				return out, err
-			}
-			out.Detail.Exposures, err = store.ExposuresForMemory(ctx, in.ID, 100)
+			out.Detail, err = workspace.ReadMemory(ctx, store, in.ID)
 			return out, err
 		})
 	case coreprotocol.PinMemory:

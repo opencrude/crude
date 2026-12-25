@@ -178,7 +178,8 @@ export class Plane {
     const strip = this.view.scroller.takePlane(area);
     this.sent = { scale: p.scale, x: p.x, y: strip?.target ?? p.y };
     this.pose = { ...this.sent, y: strip?.shown ?? p.y };
-    if (!p.ready || !this.back.length || this.back.some(t => !t.bitmap)) this.snapshot(false);
+    const sharp = this.back.filter(t => !t.soft);
+    if (!p.ready || !sharp.length || sharp.some(t => !t.bitmap)) this.snapshot(false);
     this.view.placeGrips();
   }
 
@@ -360,9 +361,10 @@ export class Plane {
   }
 
   // Round the two edges, not the width, so abutting tiles never have a seam.
-  draw(tiles, scale, dx, dy) {
+  draw(tiles, scale, dx, dy, soft = false) {
     let complete = true, visible = false;
     for (const tile of tiles || []) {
+      if (!!tile.soft !== soft) continue;
       const l = Math.round((tile.x * scale + dx) * this.cw);
       const t = Math.round((tile.y * scale + dy) * this.ch);
       const r = Math.round(((tile.x + tile.w) * scale + dx) * this.cw);
@@ -405,6 +407,14 @@ export class Plane {
     const { pose, source, area, front, ctx, canvas, under } = this;
     ctx.fillStyle = area.plane.ground;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // A throw can go past every sharp tile. Small pictures of the pages lie
+    // below all the others, whichever layout they came with.
+    this.draw(this.back, pose.scale / source.scale, -pose.x, -pose.y, true);
+    const latest = front || (area.plane.id === source.id && area.plane !== source ? area.plane : null);
+    if (latest) {
+      const ratio = pose.scale / latest.scale, at = front ? this.frontAt : latest;
+      this.draw(latest.tiles, ratio, (at.x - latest.x) * ratio - pose.x, (at.y - latest.y) * ratio - pose.y, true);
+    }
     this.draw(this.back, pose.scale / source.scale, -pose.x, -pose.y);
     if (under) {
       const ratio = pose.scale / under.pose.scale;

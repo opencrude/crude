@@ -459,6 +459,12 @@ terminal's whole cells before removing the canvas. A scene fades to its new
 perspective. Switching documents, resizing or replacing the shell retires the
 old drawing. Surfaces without a plane still send their steps to the shell.
 
+A finger can throw a zoomed page several views away before a sharp tile of that
+place exists. `pdfview/soft.go` keeps a picture 300 pixels wide of each page
+within six views, up to 14 pages, and measures those pages first. They are
+`soft` tiles of the plane: drawn below all others, kept when the zoom changes,
+and never a reason to show the view as ready.
+
 The space between two pages has the same size at every zoom, so `Plane.pages`
 names the pages near the view. The old and the new drawing meet at the page
 under the fingers. While a document loads, two fingers are already for it and

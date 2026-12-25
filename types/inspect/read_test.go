@@ -112,36 +112,34 @@ func TestReadExpiryEvictionAndBoundedRetention(t *testing.T) {
 	}
 }
 
-func TestReadRejectsOversizeAndBadRanges(t *testing.T) {
+// A page smaller than its first record used to be refused, and the reader had
+// to send the same read again with a number from the error text.
+func TestReadGivesALargeRecordAndBoundsPages(t *testing.T) {
 	var s Store
-	for _, req := range []Request{{Offset: -1}, {Limit: 65}, {MaxBytes: 999}, {MaxBytes: MaxBytes + 1}} {
-		if _, err := s.Read(t.Context(), "one", req, nil); err == nil {
-			t.Fatalf("accepted %+v", req)
+	if _, err := s.Read(t.Context(), "one", Request{Offset: -1}, nil); err == nil {
+		t.Fatal("accepted a negative offset")
+	}
+	for _, size := range []int{2048, 3 * MaxBytes} {
+		for _, req := range []Request{{MaxBytes: 1024}, {MaxBytes: 10}, {Limit: 500, MaxBytes: 4 * MaxBytes}} {
+			page, err := s.Read(t.Context(), "one", req, func(context.Context) (Observation, error) {
+				raw, _ := json.Marshal(strings.Repeat("ж", size/2))
+				return Observation{Records: []Record{{ID: "large", Value: raw}, {ID: "next", Value: json.RawMessage(`1`)}}}, nil
+			})
+			if err != nil || page.Returned == 0 || page.Records[0].ID != "large" {
+				t.Fatalf("%d bytes with %+v: %+v %v", size, req, page, err)
+			}
+			if raw, _ := json.Marshal(page); len(raw) > MaxBytes {
+				t.Fatalf("a page of %d bytes", len(raw))
+			}
+			if cut := strings.Contains(string(page.Records[0].Value), `"cut":true`); cut != (size > MaxBytes) {
+				t.Fatalf("%d bytes: cut is %t", size, cut)
+			}
+			if page.Next != nil {
+				if rest, err := s.Read(t.Context(), "one", *page.Next, nil); err != nil || rest.Returned != 1 || rest.Records[0].ID != "next" {
+					t.Fatalf("the rest was lost: %+v %v", rest, err)
+				}
+			}
 		}
-	}
-	_, err := s.Read(t.Context(), "one", Request{MaxBytes: 1024}, func(context.Context) (Observation, error) {
-		raw, _ := json.Marshal(strings.Repeat("x", 2048))
-		return Observation{Records: []Record{{ID: "large", Value: raw}}}, nil
-	})
-	if err == nil || !strings.Contains(err.Error(), "record") {
-		t.Fatal(err)
-	}
-	// A byte-bound rejection must not force recollection of changing evidence.
-	const marker = "arguments.page="
-	start := strings.Index(err.Error(), marker)
-	if start < 0 {
-		t.Fatal("oversize result omitted an exact recovery request", err)
-	}
-	end := strings.Index(err.Error()[start+len(marker):], ". If")
-	if end < 0 {
-		t.Fatal("oversize result omitted an exact recovery request", err)
-	}
-	var retry Request
-	if json.Unmarshal([]byte(err.Error()[start+len(marker):start+len(marker)+end]), &retry) != nil {
-		t.Fatal("bad recovery request", err)
-	}
-	if page, err := s.Read(t.Context(), "one", retry, nil); err != nil || page.Returned != 1 {
-		t.Fatal("same observation unavailable after byte rejection", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

@@ -145,8 +145,8 @@ func TestMixedJobsLeadWithWorkAndKeepControlsAligned(t *testing.T) {
 // The reported deck: a failed activation whose short name kept a wide JOB
 // column while the error that explains it was cut after 34 cells. Widths are
 // decided from every visible row together, so each column has one position
-// for the whole table, the name takes what it needs and the error gets the
-// rest.
+// for the whole table, the error gets what it needs and the name takes all
+// that is left.
 func TestColumnsShareWidthAcrossAllVisibleRows(t *testing.T) {
 	now := time.Now()
 	failure := "server exited before it answered: Error: Missing command.\nserver stderr (tail):\nInstalled 84 packages\nError: Missing command."
@@ -166,9 +166,13 @@ func TestColumnsShareWidthAcrossAllVisibleRows(t *testing.T) {
 		header := lines[0]
 		statusAt := strings.Index(header, "STATUS")
 		jobAt := strings.Index(header, "JOB")
-		// The name column is as wide as its longest name, not wider.
-		if gap := statusAt - jobAt - rendering.VisibleWidth("Windows computer use"); gap != ui.TableMinGap {
-			t.Fatalf("%d: JOB column wastes %d cells:\n%s", width, gap-ui.TableMinGap, strings.Join(lines[:7], "\n"))
+		// The name column takes the spare width, and only that: the error keeps
+		// what it needs, and the table ends at the right margin.
+		if room := statusAt - jobAt - ui.TableMinGap; room < rendering.VisibleWidth("Windows computer use") {
+			t.Fatalf("%d: JOB has %d cells:\n%s", width, room, strings.Join(lines[:7], "\n"))
+		}
+		if end := rendering.VisibleWidth(strings.TrimRight(lines[2], " ")); end != width-min(2, 1+width/100) {
+			t.Fatalf("%d: the table ends at %d:\n%s", width, end, strings.Join(lines[:7], "\n"))
 		}
 		// Rows are ordered by start time.
 		for row, name := range []string{"go test ./...", "Windows computer use", "Fixture server"} {
@@ -192,6 +196,31 @@ func TestColumnsShareWidthAcrossAllVisibleRows(t *testing.T) {
 			if column(line) != column(lines[2]) {
 				t.Fatalf("%d: Output is not aligned:\n%s", width, strings.Join(lines[2:5], "\n"))
 			}
+		}
+	}
+}
+
+// The reported deck: one short command in a wide window. The table used the
+// left two thirds, and in a narrow window its buttons touched the edge.
+func TestJobColumnTakesTheSpareWidth(t *testing.T) {
+	now := time.Now()
+	for width := 60; width <= 220; width++ {
+		s := New(theme.DefaultDark())
+		s.SetJobs([]Job{{Handle: "ab3", Command: "bash run.sh", Status: "running", StartedAt: now.Add(-13 * time.Second)}}, now)
+		host := ui.NewHost(theme.DefaultDark(), s)
+		host.Resize(width, 5)
+		buf := surface.NewCellBuffer(width, 5)
+		host.Paint(buf)
+		margin := 1
+		if width >= 100 {
+			margin = 2
+		}
+		c := s.columns
+		if end := c.terminateX + c.terminateW; end != width-margin {
+			t.Fatalf("width=%d: Stop ends at %d:\n%s", width, end, bufferText(buf))
+		}
+		if width >= 110 && c.commandW < width-70 {
+			t.Fatalf("width=%d: the job column has %d cells:\n%s", width, c.commandW, bufferText(buf))
 		}
 	}
 }

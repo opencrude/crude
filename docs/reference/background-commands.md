@@ -56,8 +56,9 @@ files and does not launch agent commands.
   never cut. When space is spare, a running job has room for `59m 59s` from
   its first second, so Output and Stop do not move while it counts. A time
   that outgrows its column lays the table out again. Short tables
-  end at the last job. Output and Stop follow the metadata. The job column is
-  never wider than its longest name; spare width trails the status column.
+  end at the last job. Output and Stop end at the right margin, below Stop of
+  the activity strip. The job column takes all spare width, so a wide deck has
+  no empty space beside the table.
   On small screens, tap the status to see the agent and job actions.
   Running commands, installation, verification, and tool discovery use the
   shared blinking activity dot. Only a download or a connection handshake

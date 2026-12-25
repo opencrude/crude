@@ -252,27 +252,38 @@ func fitRecall(records []memory.ScoredRecord, limit, budget int) []memory.Scored
 }
 
 func projectRecall(ctx context.Context, store *memory.Store, records []memory.ScoredRecord, sessionID, kind string) (string, error) {
+	if err := exposeRecall(ctx, store, records, sessionID, kind); err != nil {
+		if errors.Is(err, memory.ErrRevisionConflict) {
+			return "", nil
+		}
+		return "", err
+	}
+	return recallBlock(records), nil
+}
+
+func exposeRecall(ctx context.Context, store *memory.Store, records []memory.ScoredRecord, sessionID, kind string) error {
 	refs := make([]memory.RevisionRef, 0, len(records))
 	for _, record := range records {
 		refs = append(refs, memory.RevisionRef{ID: record.ID, Revision: record.Revision})
 	}
 	if err := store.Expose(ctx, refs, sessionID, kind); err != nil {
-		if errors.Is(err, memory.ErrRevisionConflict) {
-			return "", nil
-		}
-		return "", fmt.Errorf("record workspace memory exposure: %w", err)
+		return fmt.Errorf("record workspace memory exposure: %w", err)
 	}
-	return recallBlock(records), nil
+	return nil
 }
 
 func recallBlock(records []memory.ScoredRecord) string {
+	return rootprompt.WorkspaceMemory(recalledRecords(records))
+}
+
+func recalledRecords(records []memory.ScoredRecord) []rootprompt.WorkspaceMemoryRecord {
 	projection := make([]rootprompt.WorkspaceMemoryRecord, 0, len(records))
 	for _, record := range records {
 		projection = append(projection, rootprompt.WorkspaceMemoryRecord{ID: record.ID, Revision: record.Revision, Kind: record.Kind,
 			Title: record.Title, Source: record.Source, EvidenceCount: len(record.Evidence), AppliesWhen: record.AppliesWhen,
 			Content: record.Content, Pinned: record.Pinned})
 	}
-	return rootprompt.WorkspaceMemory(projection)
+	return projection
 }
 
 // previousSessionContext builds the continuity block injected on the first

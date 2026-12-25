@@ -95,8 +95,8 @@ func TestCallCancellableNormalAndFaultAck(t *testing.T) {
 			}
 			select {
 			case <-acked:
-			default:
-				t.Fatal("returned before final ACK")
+			case <-ctx.Done():
+				t.Fatal("the result was not acknowledged")
 			}
 			if calls.Load() != 1 {
 				t.Fatal("unexpected additional command", calls.Load())
@@ -225,25 +225,38 @@ func TestCallCancellableUncooperativeProviderBounded(t *testing.T) {
 	}
 }
 
+// The caller has the result, so a lost confirmation is not its concern. The
+// client releases that exact identity and never sends the command again.
 func TestCallCancellableLostFinalAckDoesNotReplay(t *testing.T) {
 	var calls atomic.Int32
 	var original atomic.Value
-	c := dial(t, &fakeCore{t: t, handle: func(open coreprotocol.Open, _ []byte, s corewire.Stream) {
+	f := &fakeCore{t: t, handle: func(open coreprotocol.Open, _ []byte, s corewire.Stream) {
 		calls.Add(1)
 		original.Store(open.ID)
 		_ = sendValues(s, &coreprotocol.Reply{Admitted: true})
 		if joinedReply(t, s, &coreprotocol.ReceiptRequest{RequestID: "known-result"}, nil) {
 			_ = s.Close() // final ACK accepted, but no release confirmation
 		}
-	}})
+	}}
+	c := dial(t, f)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	var out coreprotocol.ReceiptRequest
 	err := c.CallCancellable(ctx, "exact-workspace", "read", &coreprotocol.Empty{}, &out)
-	var uncertain *UncertainError
-	if !errors.As(err, &uncertain) || !uncertain.ResultKnown || uncertain.State != "completed_cleanup_unconfirmed" ||
-		uncertain.RequestID != original.Load() || out.RequestID != "known-result" || calls.Load() != 1 {
-		t.Fatal("lost ACK confirmation replayed or lost exact identity", err, calls.Load())
+	if err != nil || out.RequestID != "known-result" {
+		t.Fatal("a known result was lost with its confirmation:", out, err)
+	}
+	want := coreprotocol.CommandIdentity{Method: "read", ID: original.Load().(string)}
+	for released := false; !released; time.Sleep(time.Millisecond) {
+		f.mu.Lock()
+		released = slices.Contains(f.released, want)
+		f.mu.Unlock()
+		if ctx.Err() != nil {
+			t.Fatal("the core was not told to release", want)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatal("the command was sent again:", calls.Load())
 	}
 }
 

@@ -1014,6 +1014,24 @@ If the current input names no version, steering can inherit one from the task.
 Pointer-only records and equivalent assertions
 do not take up extra slots. Explicit search remains available for inspection.
 
+**Standing memories.** Some records say how the user wants every task done:
+batch the work, fix what you find, keep answers short. No word of a task leads
+to them, so relevance cannot. In one workspace a preference with 16 separate
+statements still reached only the sessions whose words matched it.
+The curator chooses at most eight active preferences and conventions
+(`Store.ReviewStanding`, `ChooseStanding`). It chooses again after a statement
+was saved or restated, and at session start. The first review has all of them.
+Later ones have only the chosen records and those that changed, so the cost
+follows what the user says and not the size of the store. The choice names
+record IDs, never new text, and a forgotten or contradicted record drops out.
+Each run of a session's main agent gets the standing records that its context
+lacks, before its first request, and again when a compaction in the middle of a
+run removed them (`standingMemoryNotices`). They have their own budget of 1,500
+tokens. The block tells the agent that the statements are part of the request
+and also decide its scope: with the engineering contract alone, agents reported
+a defect that they met and left it. Errand and subagents do not get them; the
+parent gives an assignment its scope. A question still changes no file.
+
 At a configured tool-round boundary, the run uses its own task, paths and
 up to four actions from the latest three rounds, stopping at a new input.
 An action matching both a workflow's title and its trigger can bring a

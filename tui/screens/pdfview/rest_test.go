@@ -171,7 +171,7 @@ func TestAPlaneHasThePicturesThatFingersNeed(t *testing.T) {
 			for px := x + .5; px < min(x+w, p.W); px++ {
 				found := false
 				for _, pic := range p.Pictures {
-					found = found || px >= pic.X && px < pic.X+pic.W && py >= pic.Y && py < pic.Y+pic.H
+					found = found || !pic.Soft && px >= pic.X && px < pic.X+pic.W && py >= pic.Y && py < pic.Y+pic.H
 				}
 				if !found {
 					return false
@@ -201,4 +201,63 @@ func TestAPlaneHasThePicturesThatFingersNeed(t *testing.T) {
 	before := len(frame().Pictures)
 	s.TouchLook(.4, 20, 15, 0, 0)
 	h.until("the pages around", func() bool { return len(frame().Pictures) > before })
+}
+
+// A finger throws a zoomed page several views away before a sharp tile of that
+// place can be there. The plane has a small picture of every page on the way,
+// exactly on its page, at every size.
+func TestAThrowNeverPassesAnEmptyPage(t *testing.T) {
+	h := phoneBook(t)
+	s := h.s
+	for _, factor := range []float64{2.6, 1.5, .3} {
+		s.TouchPinch(factor, 20, 15, 0, 0)
+		s.TouchSettled()
+		s.scrollTo(s.scrollX, float64(s.layout.pages[5].y), false)
+		s.moved()
+		var p ui.TouchPlane
+		complete := func() bool {
+			h.paint()
+			s.AppendImagePlacements(nil)
+			p, _ = s.TouchPlane()
+			soft := make(map[float64]ui.PlanePicture)
+			for _, pic := range p.Pictures {
+				if pic.Soft {
+					soft[pic.Y] = pic
+				}
+			}
+			view, ch := float64(s.viewport.H), float64(s.layout.cellH)
+			for i, page := range s.layout.pages {
+				y, bottom := float64(page.y)/ch, float64(page.y+page.h)/ch
+				if y > p.Y+5*view || bottom < p.Y-4*view {
+					continue
+				}
+				pic, ok := soft[y]
+				if !ok {
+					return false
+				}
+				if x := float64(page.x) / float64(s.layout.cellW); pic.X != x || pic.X+pic.W < x+float64(page.w)/float64(s.layout.cellW)-.01 || pic.Y+pic.H < bottom-.01 {
+					t.Fatalf("size %.2f: the picture of page %d is at %+v, the page at %.2f,%.2f to %.2f", s.scale, i, pic, x, y, bottom)
+				}
+			}
+			return true
+		}
+		h.until("a picture of every page that a throw can reach", complete)
+		for i, sharp := range p.Pictures {
+			if i > 0 && sharp.Soft && !p.Pictures[i-1].Soft {
+				t.Fatal("a soft picture lies above a sharp one")
+			}
+		}
+	}
+	if len(s.soft) > maxSoft || s.softBytes > 24<<20 {
+		t.Fatalf("%d soft pages with %d MB", len(s.soft), s.softBytes>>20)
+	}
+	bytes := s.softBytes
+	s.TouchPinch(1.4, 20, 15, 0, 0)
+	if len(s.soft) == 0 || s.softBytes != bytes {
+		t.Fatal("a zoom drew the soft pages again")
+	}
+	s.Rest()
+	if s.PictureBytes() != 0 {
+		t.Fatal("a view that rests keeps soft pages")
+	}
 }

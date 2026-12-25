@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,9 +47,7 @@ func (a *actor) prepareTranscriptHistory(in control.Request, owner coreprotocol.
 		if query.AgentID != "" && query.AgentID != in.Caller.AgentID {
 			return controlFailure(in, control.Denied, "An agent can read only its own transcript. Use agent_inspect for another agent's public work.")
 		}
-		if query.Page.SnapshotID == "" {
-			query.AgentID = in.Caller.AgentID
-		}
+		query.AgentID = in.Caller.AgentID
 	} else if query.AgentID == "" && query.Page.SnapshotID == "" {
 		return controlFailure(in, control.Invalid, "Select the agent with agent_id.")
 	}
@@ -72,18 +71,28 @@ func (a *actor) prepareTranscriptHistory(in control.Request, owner coreprotocol.
 }
 
 func inspectTranscriptHistory(ctx context.Context, pages *inspect.Store, owner string, journal *collaboration.Store, directory string, q transcriptHistoryQuery) (inspect.Page, error) {
-	if q.Page.View != "" || q.Page.Filter != "" {
-		return inspect.Page{}, errors.New("use query, before or message_id in arguments; page only controls delivery")
+	// A filter is a search. With a query too, both must match.
+	filter := strings.TrimSpace(q.Page.Filter)
+	q.Page.View, q.Page.Filter = "", ""
+	if q.Query == "" && q.MessageID == 0 {
+		q.Query, filter = filter, ""
+	}
+	if q.Query != "" || q.Before != 0 || q.MessageID != 0 || q.TextOffset != 0 {
+		q.Page.SnapshotID = "" // a search next to the page of an earlier one is a search to run
 	}
 	if q.Page.SnapshotID == "" {
 		if err := normalizeTranscriptHistory(&q); err != nil {
 			return inspect.Page{}, err
 		}
-	} else if q.Query != "" || q.Before != 0 || q.MessageID != 0 || q.TextOffset != 0 {
-		return inspect.Page{}, errors.New("send only the returned next page to continue this observation")
 	}
 	return pages.Read(ctx, owner, q.Page, func(ctx context.Context) (inspect.Observation, error) {
-		return collectTranscriptHistory(ctx, journal, directory, q)
+		found, err := collectTranscriptHistory(ctx, journal, directory, q)
+		if filter != "" {
+			found.Records = slices.DeleteFunc(found.Records, func(r inspect.Record) bool {
+				return !strings.Contains(strings.ToLower(string(r.Value)), strings.ToLower(filter))
+			})
+		}
+		return found, err
 	})
 }
 

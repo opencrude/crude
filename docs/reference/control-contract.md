@@ -589,6 +589,26 @@ Everything else works or is cut with a note:
 Rows are arrays in `source.columns` order; BLOBs have a `base64` field. Echo
 `next` as `page` alone. SQL or a path beside it starts a new read.
 
+### What an agent sends is understood
+
+The same rule holds for every read command. If the meaning is certain, Crude
+does it; a refusal only makes the agent send the same thing again. In 24 days of
+saved sessions these were refused:
+
+- **Page fields beside `page`.** `limit`, `filter` and the other page fields work
+  at both places (`control.ArrangeInput`).
+- **A `document` wrapper.** Discovery showed each schema below `input.document`,
+  and models copied it. It now shows the schema as `input`, and a wrapper that no
+  command has is taken off.
+- **An unknown argument.** The answer names the arguments that the command has.
+- **`page.filter` for `history.prompts` and `history.transcript`.** It searches
+  the text, as `query` does.
+- **A search beside the `page` of an earlier one.** It is a new search.
+- **Page sizes out of range.** They are taken to the nearest allowed value. A
+  record larger than the page comes alone, and only one larger than 48 KiB is cut.
+- **An execution named only in the arguments.** Its `id` is also the target. A
+  target that names another one is still an error.
+
 For new checkpoints, `audit` in `context_compactions` contains the decision and,
 on commit, the [estimated breakdown](adaptive-context.md#auditing-a-compaction).
 Old rows have no audit. A positive `context_projected` is the estimate sent with a

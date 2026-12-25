@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -41,8 +42,8 @@ type Request struct {
 }
 
 func (r Request) Normalize() (Request, error) {
-	if r.Offset < 0 || r.Limit < 0 || r.Limit > MaxLimit || r.MaxBytes < 0 || r.MaxBytes > MaxBytes || r.MaxBytes > 0 && r.MaxBytes < 1024 {
-		return r, fmt.Errorf("offset must be nonnegative, limit 1–%d, max_bytes 1024–%d; omit limit/max_bytes for defaults", MaxLimit, MaxBytes)
+	if r.Offset < 0 || r.Limit < 0 || r.MaxBytes < 0 {
+		return r, errors.New("offset, limit and max_bytes cannot be negative; omit limit and max_bytes for defaults")
 	}
 	if len(r.View) > 64 || len(r.Filter) > 256 || len(r.SnapshotID) > 64 || strings.ContainsAny(r.View+r.Filter+r.SnapshotID, "\x00\r\n") {
 		return r, errors.New("inspection selectors exceed their bounds or contain control characters")
@@ -53,6 +54,8 @@ func (r Request) Normalize() (Request, error) {
 	if r.MaxBytes == 0 {
 		r.MaxBytes = DefaultBytes
 	}
+	// A page holds what fits; the reader continues with next.
+	r.Limit, r.MaxBytes = min(r.Limit, MaxLimit), min(max(r.MaxBytes, 1024), MaxBytes)
 	return r, nil
 }
 
@@ -260,11 +263,21 @@ func (s *Store) Read(ctx context.Context, owner string, request Request, collect
 		if len(raw) > r.MaxBytes {
 			p.Records = p.Records[:len(p.Records)-1]
 			setNext()
-			if len(p.Records) == 0 {
-				retry := Request{View: value.request.View, Filter: value.request.Filter, SnapshotID: id, Offset: r.Offset, Limit: r.Limit, MaxBytes: MaxBytes}
-				next, _ := json.Marshal(retry)
-				return Page{}, fmt.Errorf("inspection record %q (%s) does not fit max_bytes=%d. Retry this SAME retained observation with arguments.page=%s. If it still cannot fit 49152 bytes, start a narrower view/filter without snapshot_id", record.ID[:min(len(record.ID), 120)], record.Kind, r.MaxBytes, next)
+			if len(p.Records) != 0 {
+				break
 			}
+			// One record is larger than the page that was asked for. Give it
+			// alone, and cut it only at the size of the largest page.
+			p.Notes = append(slices.Clone(p.Notes), fmt.Sprintf("One record needs more than max_bytes=%d. This page has that record alone.", r.MaxBytes))
+			if room := MaxBytes - (len(raw) - len(record.Value)) - 1024; len(record.Value) > room {
+				record.Value, err = cutValue(record.Value, room)
+				if err != nil {
+					return Page{}, err
+				}
+			}
+			p.Records = append(p.Records, record)
+			setNext()
+			r.MaxBytes = MaxBytes
 			break
 		}
 	}
@@ -273,13 +286,29 @@ func (s *Store) Read(ctx context.Context, owner string, request Request, collect
 	if err != nil {
 		return Page{}, err
 	}
-	if len(raw) > r.MaxBytes {
-		return Page{}, errors.New("inspection metadata exceeds max_bytes; increase max_bytes or select a narrower view")
+	if len(raw) > MaxBytes {
+		return Page{}, errors.New("this view has too many facts for one page; select a narrower view")
 	}
 	// Pages are detached too; caller edits cannot corrupt retained evidence.
 	var detached Page
 	err = json.Unmarshal(raw, &detached)
 	return detached, err
+}
+
+// cutValue keeps the start of a value as text, because half of a JSON value is
+// not JSON.
+func cutValue(value json.RawMessage, room int) (json.RawMessage, error) {
+	type cut struct {
+		Start string `json:"start"`
+		Bytes int    `json:"bytes"`
+		Cut   bool   `json:"cut"`
+	}
+	for size := max(0, room); ; size /= 2 {
+		raw, err := json.Marshal(cut{Start: strings.ToValidUTF8(string(value[:min(size, len(value))]), ""), Bytes: len(value), Cut: true})
+		if err != nil || len(raw) <= room || size == 0 {
+			return raw, err
+		}
+	}
 }
 
 func (s *Store) remove(id string) { s.bytes -= s.items[id].bytes; delete(s.items, id) }

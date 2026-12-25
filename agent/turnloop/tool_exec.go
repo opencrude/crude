@@ -80,6 +80,11 @@ func findToolDef(name string, defs []tools.ToolDef) *tools.ToolFuncDef {
 // once instead of guessing again. It never runs the other tool.
 func closestToolHint(name string, defs []tools.ToolDef) string {
 	match := ""
+	// A conversation can move to a model that has the other family of tools.
+	if other := map[string]string{"exec_command": "execute_command", "shell": "execute_command", "apply_patch": "edit_file",
+		"edit_file": "apply_patch", "write_file": "apply_patch"}[name]; findToolDef(other, defs) != nil {
+		match = other
+	}
 	for i := range defs {
 		candidate := defs[i].Function.Name
 		if candidate != "" && len(candidate) > len(match) && strings.HasSuffix(name, "_"+candidate) {

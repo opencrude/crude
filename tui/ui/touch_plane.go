@@ -39,6 +39,9 @@ type PlanePage struct {
 type PlanePicture struct {
 	Image      uint32
 	X, Y, W, H float64
+	// Soft is a small picture that stands in for the ones above it. The view is
+	// complete without it.
+	Soft bool
 }
 
 // TouchPlaner is a TouchSurface that a viewer can move by itself.

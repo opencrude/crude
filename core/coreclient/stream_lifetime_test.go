@@ -87,7 +87,7 @@ func TestCancelledSubscriptionsDoNotWaitForCarrierClassification(t *testing.T) {
 		peer := corewire.NewMux(b, corewire.CarrierLocal, false)
 		defer wire.Close()
 		defer peer.Close()
-		c := &Client{carrier: wire, done: make(chan struct{})}
+		c := &Client{carrier: wire, done: make(chan struct{}), lifetime: t.Context()}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		var subs []*Subscription

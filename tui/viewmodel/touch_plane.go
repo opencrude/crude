@@ -29,7 +29,7 @@ func (m *App) touchPlane(host *ui.Host, area ui.Rect, s ui.TouchSurface, dx, dy 
 		ImageW: p.PictureW, ImageH: p.PictureH, Actual: p.Actual, Free: p.Free,
 		Fixed: m.fixedOver(host, area, s.ID(), dx, dy)}
 	for _, t := range p.Pictures {
-		out.Tiles = append(out.Tiles, termstream.PlaneTile{ID: t.Image, X: t.X, Y: t.Y, W: t.W, H: t.H})
+		out.Tiles = append(out.Tiles, termstream.PlaneTile{ID: t.Image, X: t.X, Y: t.Y, W: t.W, H: t.H, Soft: t.Soft})
 	}
 	for _, page := range p.Pages {
 		out.Pages = append(out.Pages, termstream.PlanePage(page))

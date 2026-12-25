@@ -230,11 +230,24 @@ func TestCommandSuccessfulWriteRetainedUntilFinalAck(t *testing.T) {
 	r.mu.Lock()
 	c := r.clients[client.Owner().ClientID]
 	r.mu.Unlock()
-	c.commandMu.Lock()
-	retained, retainedBytes := len(c.commands), c.commandBytes
-	c.commandMu.Unlock()
-	if retained != 0 || retainedBytes != 0 {
-		t.Fatalf("ACK did not release commands: %d/%d", retained, retainedBytes)
+	awaitCommandsReleased(t, ctx, c)
+}
+
+// awaitCommandsReleased waits for the ACK of a result. The caller has the
+// result before the core reads that ACK.
+func awaitCommandsReleased(t *testing.T, ctx context.Context, c *Connection) {
+	t.Helper()
+	for {
+		c.commandMu.Lock()
+		retained, retainedBytes := len(c.commands), c.commandBytes
+		c.commandMu.Unlock()
+		if retained == 0 && retainedBytes == 0 {
+			return
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("the core retains acknowledged results: %d commands, %d bytes", retained, retainedBytes)
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 
