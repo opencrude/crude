@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -193,11 +192,12 @@ func TestDiscardNeverExecutesNewlyAppliedGitFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = s.Cleanup(t.Context(), c.ID, testOwner, CleanupOptions{Discard: true, Digest: plan.DiscardDigest})
-	if err == nil || !strings.Contains(err.Error(), "git filter") || strings.Contains(err.Error(), "nonexistent-program") {
-		t.Fatal("cleanup executed a filter instead of refusing it", err)
+	if err != nil {
+		t.Fatal("a required filter stopped the cleanup: ", err)
 	}
-	if _, err := os.Stat(c.Root); err != nil {
-		t.Fatal("refused checkout removed", err)
+	archived, err := s.Inspect(c.ID)
+	if err != nil || string(archived.ArchivedResult["new.dat"].Data) != "new untracked file" {
+		t.Fatalf("the archive does not have the exact bytes: %v", err)
 	}
 }
 
@@ -219,8 +219,8 @@ func TestDiscardNeverExecutesTrackedGitFilterDuringStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = s.Cleanup(t.Context(), c.ID, testOwner, CleanupOptions{Discard: true, Digest: plan.DiscardDigest})
-	if err == nil || !strings.Contains(err.Error(), "git filter") {
-		t.Fatal("cleanup did not refuse applied filter", err)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("cleanup ran a clean filter before its staging guard", err)

@@ -80,6 +80,12 @@ func (s *ExecutionService) Apply(ctx context.Context, plan worktree.PlanDelta) (
 // Review binds the immutable source delta to current accepted document/disk
 // state. The returned digest covers actual merged results, not a guessed patch.
 func (s *ExecutionService) Review(ctx context.Context, id string) (worktree.PlanDelta, error) {
+	return s.ReviewReplacing(ctx, id, nil)
+}
+
+// ReviewReplacing is Review with the worktree's version of the paths in replace
+// for files that the project changed as well.
+func (s *ExecutionService) ReviewReplacing(ctx context.Context, id string, replace []string) (worktree.PlanDelta, error) {
 	if s.documents == nil {
 		return worktree.PlanDelta{}, errors.New("document authority unavailable")
 	}
@@ -106,7 +112,7 @@ func (s *ExecutionService) Review(ctx context.Context, id string) (worktree.Plan
 	if err != nil {
 		return worktree.PlanDelta{}, err
 	}
-	return s.Resolve(ctx, id, documents)
+	return s.Resolve(ctx, id, documents, replace)
 }
 
 // ReviewDiscard reviews a discard only if the checkout has no unsaved or unresolved document work.

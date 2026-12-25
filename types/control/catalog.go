@@ -252,7 +252,7 @@ var commandCatalog = sync.OnceValue(func() []Descriptor {
 		case "execution.settle":
 			props, required, effect = `{"id":{"type":"string"},"session_id":{"type":"string"},"agent_id":{"type":"string"},"recovery_id":{"type":"string"},"recovery_generation":{"type":"integer","minimum":1}}`, []string{"id", "session_id", "agent_id", "recovery_id", "recovery_generation"}, Write
 		case "execution.review":
-			props, required = `{"id":{"type":"string"},"discard":{"type":"boolean","description":"Review only the source for discard, even if destination changes conflict. plan.discard_digest covers HEAD and ignored-file bytes."},`+page+`}`, []string{"id"}
+			props, required = `{"id":{"type":"string"},"discard":{"type":"boolean","description":"Review only the source for discard, even if destination changes conflict. plan.discard_digest covers HEAD and ignored-file bytes."},"replace":{"type":"array","items":{"type":"string"},"description":"Paths whose worktree version is used although the project changed the same lines. First put the newer text of the project into them."},`+page+`}`, []string{"id"}
 		case "execution.keep":
 			props, required, effect = `{"id":{"type":"string"},"keep":{"type":"boolean","description":"True retains intentionally, false clears Keep so the parent can clean up."}}`, []string{"id", "keep"}, Write
 		case "execution.cleanup":
@@ -260,8 +260,10 @@ var commandCatalog = sync.OnceValue(func() []Descriptor {
 		}
 		description := "Managed execution through accepted documents and Local History. Any workspace agent may inspect/review and clean settled work; active work and recovery remain protected. Exact resource target matches id, plan.context_id or operation_id. Owner is gateway attribution."
 		switch id {
+		case "execution.create":
+			description = "Make your own worktree with mode worktree: a separate copy of the project with its uncommitted files. The result's root is its folder; use it as cwd and in absolute paths. Finish with execution.review, execution.apply and execution.cleanup, in this run or later, or give the id to another agent."
 		case "execution.review":
-			description = "Returns plan (pass it unchanged to execution.apply, or use plan.discard_digest for a discard cleanup), summary counts, and one page of changed paths with type, mode, hash and size. Follow next_cursor for more paths of the same review. File bytes are not returned; read them in the execution root. " + description
+			description = "Returns plan (pass it unchanged to execution.apply, or use plan.discard_digest for a discard cleanup), summary counts, and one page of changed paths with type, mode, hash and size. Follow next_cursor for more paths of the same review. File bytes are not returned; read them in the execution root. plan.links names changed symbolic links, which apply leaves out. " + description
 		case "execution.list":
 			description = "Lists compact identity, roots, readiness, pins and storage. Follow next_cursor for more. " + description
 		case "execution.integrations":

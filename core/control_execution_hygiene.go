@@ -33,7 +33,7 @@ func (a *actor) preparePlanInvestigationCleanup(agentID string) func(context.Con
 	if backend == nil || !a.ws.Executions.HasPlanInvestigations(sessionID) {
 		return nil
 	}
-	service, check, status := a.ws.Executions, a.executionRetentionCheck(), a.ws.Status
+	service, check, status := a.ws.Executions, a.executionRetentionCheck(worktree.Owner{}), a.ws.Status
 	return func(ctx context.Context) {
 		ids, err := backend.ClosedPlanInvestigationIDs(ctx)
 		if err != nil {
@@ -108,7 +108,7 @@ func discardClosedPlanInvestigation(ctx context.Context, service *livedoc.Execut
 }
 
 // Capture session handles on the actor; the worker never reads workspace maps.
-func (a *actor) executionRetentionCheck() func(context.Context, worktree.Owner, string, string) error {
+func (a *actor) executionRetentionCheck(self worktree.Owner) func(context.Context, worktree.Owner, string, string) error {
 	store, directory := a.ws.Collaboration, a.ws.WorkspaceDir
 	live := map[string]*session.Session{}
 	for _, frontend := range a.ws.Sessions {
@@ -126,7 +126,7 @@ func (a *actor) executionRetentionCheck() func(context.Context, worktree.Owner, 
 				}
 			}
 		}
-		if !strings.HasPrefix(owner.AgentID, "client:") {
+		if !strings.HasPrefix(owner.AgentID, "client:") && owner != self {
 			if store == nil {
 				return errors.New("execution run authority unavailable")
 			}

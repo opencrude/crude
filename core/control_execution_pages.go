@@ -31,8 +31,8 @@ var errExecutionReviewChanged = errors.New("the execution changed after this rev
 // reviewExecution reviews an execution on the first page and serves later pages
 // from that same review. A cursor whose review is no longer the latest is
 // checked against a fresh review and refused when the reviewed state changed.
-func (a *actor) reviewExecution(ctx context.Context, service *livedoc.ExecutionService, id string, discard bool, page executionPage) (executionReview, error) {
-	key := executionReviewKey(id, discard)
+func (a *actor) reviewExecution(ctx context.Context, service *livedoc.ExecutionService, id string, discard bool, replace []string, page executionPage) (executionReview, error) {
+	key := executionReviewKey(id, discard, replace)
 	offset := 0
 	if page.Cursor != "" {
 		identity, at, err := parseReviewCursor(page.Cursor)
@@ -43,7 +43,7 @@ func (a *actor) reviewExecution(ctx context.Context, service *livedoc.ExecutionS
 		if record, ok := a.executionReviews.load(key); ok && record.identity == identity {
 			return record.page(offset, page)
 		}
-		record, err := reviewExecutionRecord(ctx, service, id, discard)
+		record, err := reviewExecutionRecord(ctx, service, id, discard, replace)
 		if err != nil {
 			return executionReview{}, err
 		}
@@ -53,7 +53,7 @@ func (a *actor) reviewExecution(ctx context.Context, service *livedoc.ExecutionS
 		a.executionReviews.store(key, record)
 		return record.page(offset, page)
 	}
-	record, err := reviewExecutionRecord(ctx, service, id, discard)
+	record, err := reviewExecutionRecord(ctx, service, id, discard, replace)
 	if err != nil {
 		return executionReview{}, err
 	}
@@ -61,13 +61,13 @@ func (a *actor) reviewExecution(ctx context.Context, service *livedoc.ExecutionS
 	return record.page(offset, page)
 }
 
-func reviewExecutionRecord(ctx context.Context, service *livedoc.ExecutionService, id string, discard bool) (executionReviewRecord, error) {
+func reviewExecutionRecord(ctx context.Context, service *livedoc.ExecutionService, id string, discard bool, replace []string) (executionReviewRecord, error) {
 	var plan worktree.PlanDelta
 	var err error
 	if discard {
 		plan, err = service.ReviewDiscard(ctx, id)
 	} else {
-		plan, err = service.Review(ctx, id)
+		plan, err = service.ReviewReplacing(ctx, id, replace)
 	}
 	if err != nil {
 		return executionReviewRecord{}, err
@@ -333,11 +333,8 @@ type executionReviewCache struct {
 	records map[string]executionReviewRecord
 }
 
-func executionReviewKey(id string, discard bool) string {
-	if discard {
-		return id + "\x00discard"
-	}
-	return id
+func executionReviewKey(id string, discard bool, replace []string) string {
+	return strings.Join(append([]string{id, strconv.FormatBool(discard)}, replace...), "\x00")
 }
 
 func (c *executionReviewCache) load(key string) (executionReviewRecord, bool) {
@@ -356,10 +353,13 @@ func (c *executionReviewCache) store(key string, record executionReviewRecord) {
 	c.records[key] = record
 }
 
-// forget drops both reviews of an execution whose result was applied or removed.
+// forget drops every review of an execution whose result was applied or removed.
 func (c *executionReviewCache) forget(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.records, executionReviewKey(id, false))
-	delete(c.records, executionReviewKey(id, true))
+	for key := range c.records {
+		if strings.HasPrefix(key, id) {
+			delete(c.records, key)
+		}
+	}
 }

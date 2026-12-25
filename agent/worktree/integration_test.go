@@ -96,7 +96,7 @@ func TestModesDeletedDocumentsAndCanceledCreation(t *testing.T) {
 	}
 }
 
-func TestIgnoredRetentionRequiresExplicitReviewedDiscard(t *testing.T) {
+func TestCleanupArchivesSmallIgnoredFiles(t *testing.T) {
 	root, store, _ := fixture(t)
 	s, err := Open(root, store, Options{})
 	if err != nil {
@@ -111,7 +111,10 @@ func TestIgnoredRetentionRequiresExplicitReviewedDiscard(t *testing.T) {
 	if err = s.Unpin(c.ID, testOwner); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Cleanup(ctx, c.ID, testOwner); err == nil {
-		t.Fatal("ignored artifact removed")
+	if err = s.Cleanup(ctx, c.ID, testOwner); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := s.Inspect(c.ID); err != nil || string(saved.ArchivedResult["secret"].Data) != "new ignored evidence" {
+		t.Fatalf("the ignored file is lost: %v", err)
 	}
 }

@@ -36,6 +36,11 @@ func (s *Service) executionDocumentsLocked() (map[string]worktree.Document, erro
 		mode := uint32(0644)
 		if info, err := os.Lstat(d.snapshot.Path); err == nil {
 			mode = uint32(info.Mode().Perm())
+		} else if errors.Is(err, os.ErrNotExist) && !d.snapshot.ContentDirty() {
+			// The file is gone and its open tab has no changes: the tab must not
+			// bring the file back. A deleted source file broke the build of
+			// every new worktree while it stayed open.
+			continue
 		}
 		data, err := textencoding.EncodeText(d.snapshot.Text, d.snapshot.Encoding)
 		if err != nil {

@@ -24,7 +24,13 @@ it pins that exact checkout for the child's run. Explicit worktree
 requires a supported Git checkout; explicit shared preserves deliberate partitioned
 editing. This is a conservative policy, not universal automatic task analysis or
 a security sandbox. File claims cannot constrain opaque command/MCP effects.
-Use the service, not ad hoc shell `git worktree` setup or merge improvisation.
+Use the service, not `git worktree` in a shell: Crude cannot see or clean that one.
+
+Every agent can make its own worktree, also a main agent without subagents:
+`execution.create {"mode":"worktree"}` returns the folder in `root`, and the
+agent uses it as cwd and in absolute paths. The run that made it can review,
+apply and remove it before it ends. While that run is live, no other agent can
+apply or remove it; they can review it.
 
 ## Plan investigations
 
