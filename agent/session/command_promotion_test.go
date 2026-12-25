@@ -29,6 +29,9 @@ func TestCommandPromotionHelperProcess(t *testing.T) {
 	switch os.Getenv("CRUDE_PROMOTION_HELPER") {
 	case "sleep":
 		time.Sleep(30 * time.Second)
+	case "brief":
+		time.Sleep(300 * time.Millisecond)
+		fmt.Println("brief helper output")
 	case "echo":
 		fmt.Println("fast helper output")
 	case "fail":

@@ -174,13 +174,20 @@ func powerShellScript(args []string) (script, file string, ok bool) {
 	return "", "", false
 }
 
+// maxScriptDepth is the most commands that start one another in a line, such as
+// a shell that starts a shell. Crude does not check deeper ones.
+const (
+	maxScriptDepth = 4
+	tooManyShells  = "The command starts shells inside shells too deeply for Crude to check."
+)
+
 // classifyScript rates a script that a launcher runs as if it were the line
 // itself, so `bash -c 'rm -rf build'` is a recursive delete and
 // `wsl -- ls` is a read.
 func classifyScript(res *CommandSafetyResult, script string, syntax command.Syntax, scope callScope) *CommandSafetyResult {
-	if scope.depth >= 4 {
+	if scope.depth >= maxScriptDepth {
 		res.Risk = RiskUnknown
-		res.Reason = "The command starts shells inside shells too deeply for Crude to check."
+		res.Reason = tooManyShells
 		return res
 	}
 	policy := scope.policy
@@ -573,9 +580,9 @@ func classifyLauncher(call shellCall, args []string, name string, scope callScop
 		if len(inner) == 1 && strings.ContainsAny(inner[0], " ;|&<>") {
 			return classifyScript(res, inner[0], command.SyntaxPOSIX, scope), true
 		}
-		if scope.depth >= 4 {
+		if scope.depth >= maxScriptDepth {
 			res.Risk = RiskUnknown
-			res.Reason = "The command starts shells inside shells too deeply for Crude to check."
+			res.Reason = tooManyShells
 			return res, true
 		}
 		return classifyCall(shellCall{args: inner, stdin: call.stdin}, callScope{policy: scope.policy, depth: scope.depth + 1}), true

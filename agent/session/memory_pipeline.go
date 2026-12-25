@@ -313,7 +313,7 @@ func toolObservation(sessionID string, turn int, call provider.ToolCall, message
 			outcome = memory.OutcomeCancelled
 		case result.Failed() || message.ToolError:
 			outcome = memory.OutcomeFailed
-		case result.ExitCode != nil && result.OutputDescriptor.Status == "completed" && result.OutputEncoding == "" && result.OutputDescriptor.OmittedBytes == 0:
+		case result.ExitCode != nil && *result.ExitCode == 0 && result.OutputDescriptor.Status == "completed" && result.OutputEncoding == "" && result.OutputDescriptor.OmittedBytes == 0:
 			outcome = memory.OutcomeSucceeded
 		default:
 			outcome = memory.OutcomeUnmeasured
@@ -337,7 +337,7 @@ func toolObservation(sessionID string, turn int, call provider.ToolCall, message
 		}
 	}
 	// A partial run proves neither a test failure nor a fix.
-	if commandResult && outcome != memory.OutcomeCancelled && (result.Uncertain || result.TimedOut || result.Command != "" && result.Command != command) {
+	if commandResult && outcome != memory.OutcomeCancelled && (result.Uncertain || result.TimedOut || result.Command != "" && result.Command != tools.CommandEcho(command)) {
 		outcome = memory.OutcomeUnmeasured
 	}
 	if len(summary) > memory.MaxEvidenceSummaryBytes && outcome == memory.OutcomeSucceeded && kind == memory.EvidenceValidation {

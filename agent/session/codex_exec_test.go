@@ -137,7 +137,7 @@ func TestNativeLaunchYieldsToHumanSteering(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*humanInputGrace+10*time.Second)
 	defer cancel()
 	ctx = context.WithValue(ctx, tools.ExecutionIdentityKey{}, tools.ExecutionIdentity{AgentID: owner.ID})
 	call := s.buildToolFnAtRoot(nil, nil, t.TempDir())
