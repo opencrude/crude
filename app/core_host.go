@@ -643,16 +643,18 @@ func spawnCore(home string) error {
 	if err != nil {
 		return fmt.Errorf("stage core executable: %w", err)
 	}
-	cmd := exec.Command(image, "--core")
-	cmd.Env = coreProfileEnv(home, "")
-	// The core runs from its image; it updates the program that started it.
-	if program, err := os.Executable(); err == nil {
-		cmd.Env = append(cmd.Env, programEnv+"="+program)
-	}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, logFile, logFile
-	cmd.Dir = home
-	cmd.SysProcAttr = detachedProcAttr()
-	if err := cmd.Start(); err != nil {
+	cmd, err := startDetached(func() *exec.Cmd {
+		cmd := exec.Command(image, "--core")
+		cmd.Env = coreProfileEnv(home, "")
+		// The core runs from its image; it updates the program that started it.
+		if program, err := os.Executable(); err == nil {
+			cmd.Env = append(cmd.Env, programEnv+"="+program)
+		}
+		cmd.Stdout, cmd.Stderr = logFile, logFile
+		cmd.Dir = home
+		return cmd
+	})
+	if err != nil {
 		return err
 	}
 	// Reap without waiting on the core's lifetime.

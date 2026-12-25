@@ -466,6 +466,85 @@ func TestCancelStopsTheTurn(t *testing.T) {
 	}
 }
 
+// startSlowPrompt starts a prompt that works until something ends it.
+func startSlowPrompt(t *testing.T, conn *acp.ClientSideConnection, c *client, id acp.SessionId) <-chan acp.StopReason {
+	t.Helper()
+	done := make(chan acp.StopReason, 1)
+	go func() { done <- prompt(t, conn, id, "be slow") }()
+	deadline := time.After(10 * time.Second)
+	for !strings.Contains(agentText(peek(c, id)), "Working") {
+		select {
+		case <-c.changed:
+		case <-deadline:
+			t.Fatal("no streamed text")
+		}
+	}
+	return done
+}
+
+// A prompt that arrives while another one runs replaces it, and is not lost.
+func TestNewPromptReplacesTheRunningOne(t *testing.T) {
+	r := runtime(t, model(t).URL)
+	root := t.TempDir()
+	conn, c := connect(t, r, root)
+	created, err := conn.NewSession(t.Context(), acp.NewSessionRequest{Cwd: root, McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := startSlowPrompt(t, conn, c, created.SessionId)
+	if reason := prompt(t, conn, created.SessionId, "say hello again"); reason != acp.StopReasonEndTurn {
+		t.Fatalf("second prompt: %q", reason)
+	}
+	if reason := <-first; reason != acp.StopReasonCancelled {
+		t.Fatalf("first prompt: %q", reason)
+	}
+	if text := agentText(peek(c, created.SessionId)); !strings.Contains(text, "Reply: hello again") {
+		t.Fatalf("answer %q", text)
+	}
+}
+
+// Input for the running turn goes into that turn.
+func TestSteeringJoinsTheTurn(t *testing.T) {
+	r := runtime(t, model(t).URL)
+	root := t.TempDir()
+	conn, c := connect(t, r, root)
+	created, err := conn.NewSession(t.Context(), acp.NewSessionRequest{Cwd: root, McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steer := func() string {
+		raw, err := conn.CallExtension(t.Context(), steeringMethod, map[string]any{
+			"sessionId": created.SessionId, "prompt": []acp.ContentBlock{acp.TextBlock("say steered")},
+			"_meta": map[string]any{"steering": map[string]any{"idleBehavior": "promptRequired"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reply struct {
+			Outcome string `json:"outcome"`
+		}
+		if err := json.Unmarshal(raw, &reply); err != nil {
+			t.Fatal(err)
+		}
+		return reply.Outcome
+	}
+	if got := steer(); got != "promptRequired" {
+		t.Fatalf("steering an idle session: %q", got)
+	}
+	first := startSlowPrompt(t, conn, c, created.SessionId)
+	if got := steer(); got != "injected" {
+		t.Fatalf("steering a turn: %q", got)
+	}
+	if err := conn.Cancel(t.Context(), acp.CancelNotification{SessionId: created.SessionId}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-first:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the turn did not end")
+	}
+}
+
 func peek(c *client, id acp.SessionId) []acp.SessionUpdate {
 	c.mu.Lock()
 	defer c.mu.Unlock()

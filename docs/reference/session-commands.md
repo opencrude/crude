@@ -14,9 +14,19 @@ stay. A name that matches no command (a path such as `/usr/bin`) stays prose. A
 draft that starts with a command that takes no arguments runs the command and
 keeps the text after it as the draft; `/plan`, `/goal`, `/loop`, `/skills` and
 `/mcps` read the rest of the line. A draft that is only an unknown `/name` is
-explained and kept for correction, never sent or cleared. The exception is a
-session whose main agent is an agent program: the draft goes to the agent as
-a message, because agent programs have their own commands ([ACP](acp.md)). The command palette
+explained and kept for correction, never sent or cleared.
+
+In a session whose main agent is an agent program, the list has a second
+group with the commands of that agent, under the agent's name. They show only
+at the start of the draft, where agents read them. Enter or a click sends a
+command that takes no text as a message. A command that takes text stays in
+the draft for the text, and Enter then sends it. Crude's command wins when
+both have the same name, so `/compact` always makes the conversation of the
+session shorter: the agent then goes on from Crude's summary. An unknown
+`/name` alone also goes to the agent, which can know more commands than it
+reports ([ACP](acp.md)).
+
+The command palette
 (Ctrl+Alt+P) lists global commands with their live shortcuts; there is no
 Help window and no `/model` (model choice lives in `/settings`). The palette adds Nerd Font icons when enabled. Otherwise it shows
 command names without extra icons. Like the palettes of other IDEs, it follows

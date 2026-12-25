@@ -56,7 +56,9 @@ type externalRun struct {
 	tools   []provider.ToolDef
 	input   []RuntimeMessage
 	// alone reports input that the agent reads only as a prompt of its own.
-	alone    func(provider.ChatMessage) bool
+	alone func(provider.ChatMessage) bool
+	// joins reports that the agent takes input during a turn.
+	joins    bool
 	saveErr  error
 	inputErr error
 
@@ -124,12 +126,24 @@ func (r *externalRun) saveFailure() error {
 	return r.saveErr
 }
 
-// queue adds input that waits for the agent.
+// queue adds input that waits for the agent. A fact that needs no answer goes
+// with other input, at the next tool boundary or with the next prompt: an
+// agent that gets it while it writes its answer would answer a second time.
 func (r *externalRun) queue(message RuntimeMessage) {
 	r.mu.Lock()
 	r.input = append(r.input, message)
 	r.mu.Unlock()
-	r.signal()
+	if !message.passive {
+		r.signal()
+	}
+}
+
+// factJoins reports whether an agent that takes input during its turn can get
+// a fact that waits.
+func (r *externalRun) factJoins() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.joins && len(r.input) > 0 && !r.aloneLocked(r.input[0])
 }
 
 func (r *externalRun) nextInput() (RuntimeMessage, bool) {
@@ -254,13 +268,28 @@ func (t *ExternalTurn) InputAlone(alone func(provider.ChatMessage) bool) {
 	t.run.mu.Unlock()
 }
 
+// InputJoins tells the turn loop that the agent takes input during a turn.
+func (t *ExternalTurn) InputJoins() {
+	if t.run != nil {
+		t.run.mu.Lock()
+		t.run.joins = true
+		t.run.mu.Unlock()
+	}
+}
+
 // AtBoundary tells the runner that the agent's tool calls ended while input
 // waits. An agent that takes no input during a turn is stopped here and gets
 // the input as its next prompt: no work is lost at this point.
 func (t *ExternalTurn) AtBoundary() <-chan struct{} { return t.boundary }
 
 func (t *ExternalTurn) toolBoundary() {
-	if t.run == nil || !t.run.waiting() {
+	if t.run == nil {
+		return
+	}
+	if t.run.factJoins() {
+		t.run.signal()
+	}
+	if !t.run.waiting() {
 		return
 	}
 	select {

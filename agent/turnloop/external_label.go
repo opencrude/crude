@@ -49,7 +49,8 @@ func describeAgentCall(report ExternalToolCall) agentCall {
 	}
 	switch call.kind {
 	case "execute":
-		call.command = externalCommandLine(input)
+		// The place of a command is its folder, not what it works on.
+		call.command, call.paths = externalCommandLine(input), nil
 	case "read", "edit", "delete", "move":
 		if len(call.paths) == 0 {
 			call.paths = inputPaths(input)
@@ -150,6 +151,25 @@ func (t *ExternalTurn) absolutePaths(paths []string) []string {
 	for i, path := range paths {
 		if out[i] = path; !filepath.IsAbs(path) {
 			out[i] = filepath.Join(t.Agent.WorkDir, path)
+		}
+	}
+	return out
+}
+
+// projectPaths names the files of the work folder without the folder, as
+// Crude's own agents do. Most agent programs report full paths.
+func (t *ExternalTurn) projectPaths(paths []string) []string {
+	if t.Agent == nil || t.Agent.WorkDir == "" {
+		return paths
+	}
+	out := make([]string, len(paths))
+	for i, path := range paths {
+		out[i] = path
+		if !filepath.IsAbs(path) {
+			continue
+		}
+		if relative, err := filepath.Rel(t.Agent.WorkDir, path); err == nil && relative != "." && filepath.IsLocal(relative) {
+			out[i] = relative
 		}
 	}
 	return out

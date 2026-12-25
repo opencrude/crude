@@ -98,12 +98,12 @@ type sessionSetup struct {
 	system  *acp.SystemPrompt
 }
 
-func (r *Runner) setup(proc *process, turn *turnloop.ExternalTurn) sessionSetup {
+func (r *Runner) setup(proc *process, cwd string, turn *turnloop.ExternalTurn) sessionSetup {
 	out := sessionSetup{servers: []acp.McpServer{}}
 	if turn == nil {
 		return out
 	}
-	link, err := r.tools.open(turn.Tools(), proc.steers)
+	link, err := r.tools.open(toolPlace{proc, cwd}, turn.Tools(), proc.steers)
 	if err == nil {
 		var server acp.McpServer
 		if server, err = link.config(proc.init.AgentCapabilities.McpCapabilities, r.Pool.Installer.Executable); err == nil {
@@ -135,7 +135,7 @@ func (r *Runner) attach(ctx context.Context, proc *process, id acp.SessionId, cw
 	if capabilities.SessionCapabilities.Resume == nil && !capabilities.LoadSession {
 		return nil, errors.New("the agent cannot open an earlier session")
 	}
-	setup := r.setup(proc, turn)
+	setup := r.setup(proc, cwd, turn)
 	// An agent that loads a session replays its history first. Crude has that
 	// history already, so the replay goes to no turn.
 	route := proc.client.route(id)
@@ -163,7 +163,7 @@ func (r *Runner) attach(ctx context.Context, proc *process, id acp.SessionId, cw
 // create starts a new agent session. A nil turn makes a session without
 // Crude's tools, for a question about the agent itself.
 func (r *Runner) create(ctx context.Context, proc *process, cwd string, turn *turnloop.ExternalTurn) (acp.SessionId, error) {
-	setup := r.setup(proc, turn)
+	setup := r.setup(proc, cwd, turn)
 	request := acp.NewSessionRequest{Cwd: cwd, McpServers: setup.servers, SystemPrompt: setup.system}
 	response, err := proc.conn.NewSession(ctx, request)
 	if err != nil && isAuthRequired(err) {
@@ -291,6 +291,7 @@ func matchOption(option *acp.SessionConfigOptionSelect, value string) (acp.Sessi
 // start fills the route of a session that the agent opened.
 func (r *sessionRoute) start(link *toolLink, config []acp.SessionConfigOption, modes *acp.SessionModeState, instructed bool) {
 	r.setConfig(config)
+	link.belongsTo(r.id)
 	r.mu.Lock()
 	r.link, r.instructed = link, instructed
 	if modes != nil {

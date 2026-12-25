@@ -18,6 +18,12 @@ import (
 func (f *fakeAgent) setUp(session acp.SessionId, servers []acp.McpServer, system *acp.SystemPrompt) {
 	f.mu.Lock()
 	f.servers[session] = servers
+	if fakeOffers("one-server") {
+		// As some agents do: the newest tool server serves every session.
+		for id := range f.servers {
+			f.servers[id] = servers
+		}
+	}
 	f.mu.Unlock()
 	kinds := []string{}
 	for _, server := range servers {
@@ -128,6 +134,9 @@ func (f *fakeAgent) toolScenario(ctx context.Context, session acp.SessionId, tex
 	params := &mcp.CallToolParams{Name: "execute_command", Arguments: arguments}
 	if strings.Contains(text, "with-id") {
 		params.Meta = mcp.Meta{"fake/toolUseId": "crude-call-1"}
+	}
+	if strings.Contains(text, "with-session") {
+		params.Meta = mcp.Meta{"fake/session": string(session)}
 	}
 	if !strings.Contains(text, "report-late") {
 		announce()

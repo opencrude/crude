@@ -21,9 +21,10 @@ of an MCP client account ([MCP-driven agents](mcp-driven-agents.md)).
 
 Package `agent/harness` is the ACP client. Knowledge about agents is data:
 `agent/harness/registry.json` is a snapshot of the official ACP agent registry,
-and `agent/harness/launchers.json` names the package runners (for example
-`npx` and `uvx`) that can start an agent from a package. The code names no
-agent. Crude downloads the registry at most once a day, through Crude's
+`agent/harness/launchers.json` names the package managers that can install an
+agent from a package, and `agent/provider/agent_programs.json` says how each
+agent asks for approval and takes the models of a Crude account. The code
+names no agent. Crude downloads the registry at most once a day, through Crude's
 network settings, and again when an account names an agent that its copy does
 not have. The snapshot stays the fallback.
 
@@ -37,31 +38,84 @@ acp:<registry-id>                              an agent from the registry
 acp:command?path=<program>&arg=<a>&env=K=V     any program that speaks ACP
 ```
 
+Both take `account=<id>`: the agent then uses the models of that Crude
+account ([models from an account](#models-from-an-account)).
+
 Registry agents include Claude Agent (`acp:claude-acp`), Codex
 (`acp:codex-acp`), Gemini CLI (`acp:gemini`), GitHub Copilot, Cursor,
 OpenCode, goose, Amp, Qwen Code, Kimi, Cline, Factory Droid, Auggie, Kiro,
 Mistral Vibe, Junie, Kilo and Devin. `acp:crude` starts another Crude with
-`--acp`. Crude uses the program on `PATH` when it finds one. Otherwise it
-installs the registry's binary for this platform, or starts the package with
-a launcher. The agent keeps its own login and model calls.
+`--acp`. Crude starts the version that it installed itself, then a program on
+`PATH`, and otherwise installs the registry's binary for this platform or the
+agent's package. Installs are in `~/.crude/agents/installed`, one folder for
+each version, and are made in a staging folder first, so a stopped install is
+never used. An older version starts at once while Crude installs a newer one
+beside it.
 
-The models of an agent account come from the agent's model option. The model
-`default` leaves the choice to the agent.
+### Models from an account
+
+An agent program can work with its own sign-in or with an account of Crude
+(**Models from** in the account settings). With an account, one change of the
+key, the address or the model in Crude applies to all agents that use it, at
+their next turn.
+
+- `agent_programs.json` holds for each agent the arguments, variables and
+  files that connect it to an account with an HTTP model API. Texts in it are
+  templates with the values of the account (`.Root`, `.V1`, `.Key`, `.Model`,
+  `.HeaderLines` and others). Files hold no key: they name a variable.
+- A program from `acp:command` can use the same values in its `env` values,
+  for example `env=OPENAI_API_KEY={{.Key}}`.
+- When only a setting in the person's own folder of the agent decides about
+  the sign-in, the agent gets a folder of its own. Crude's changed files are
+  in it, and everything else is a link to the person's files, so their
+  extensions, skills, memory and sessions stay. Crude never changes the
+  person's own agent settings.
+- An account with a browser sign-in cannot give its models to an agent
+  program. That sign-in belongs to Crude.
+
+Without an account, the agent keeps its own login and model calls. Its models
+come from the agent's model option, and the model `default` leaves the choice
+to the agent.
 
 ### What a turn does
 
 A turn of a role that uses an agent account goes to the agent program. The
 agent process stays open in a pool and serves the next turn of the same
-session.
+session. The person works as with a model of Crude: the same composer,
+approvals, tool rows, plan, subagents, undo and history.
 
+- **Crude's own tools.** The agent gets all tools of Crude from a tool server
+  named `crude` (`agent/mcptools`), over HTTP on this computer with a secret
+  address, or over `crude --agent-tools` for an agent that takes only stdio.
+  A call runs as a tool of Crude: Crude's approval, one row and Crude's
+  result, whatever form the agent uses to report it. A tool that runs longer
+  than the agent waits goes on, and its result reaches the agent later. Some
+  agents, such as OpenCode, keep one tool server for a folder and use it for
+  every session in it. The server then gives each call to the turn of the
+  session that the agent names in the call, and an address answers until the
+  last session of the folder closes.
+- **Instructions.** Crude's system prompt and the project guidance go to the
+  agent as its system prompt, or once before the first message when the agent
+  takes none. Memories, notices and messages of other agents reach it as they
+  reach a model of Crude.
+- **Steering.** An agent that takes input during a turn gets it at once. Any
+  other agent gets it with the result of its next Crude tool, or is stopped
+  after its own tool call and gets it as the next prompt, so no work is lost.
+  A memory or a notice that Crude finds during a turn never starts another
+  answer: it goes with the next tool result or the next prompt.
 - **Prompts.** Crude sends only the conversation that the agent does not hold
   yet. After a rewind or a change of account, the agent starts a fresh
   session with the earlier history.
 - **Files and terminals.** The agent reads and writes files, and runs
   commands, through Crude. Edits show as Crude edits with their line counts,
-  and commands run in Crude terminals.
-- **Permissions.** A permission request of the agent is a Crude approval, with
-  the agent's own choices.
+  are in Local History, and never run at the same time as an edit of another
+  agent. Commands run in Crude terminals. An agent with `own_reads` in the
+  data reads files itself, because it cannot make a new file when the client
+  reads for it.
+- **Permissions.** Crude sets the agent to its mode that asks, and then
+  decides itself: Manual, Auto Review, YOLO and Plan mode work as for a model
+  of Crude. A question that remains is a Crude approval with the agent's own
+  choices. **Always** is a promise of Crude, so it holds for all agents.
 - **Forms.** A form of the agent (ACP elicitation) shows as Crude questions.
   The answers go back to the agent. Crude declines a form with a field that it
   cannot show.
@@ -80,18 +134,30 @@ session.
   when the agent reported a context window that it does not fit, the whole
   conversation goes as a file that the agent can read, linked in the prompt,
   with the newest part that fits half the window.
-- **Commands.** The agent's own commands, such as `/review`, go to the agent:
-  a draft that is only an unknown `/name` is sent as a message when the main
-  agent of the session uses an agent account. Commands with arguments are
-  sent as text in all sessions.
+- **Commands.** The agent's own commands, such as `/review`, are in the
+  composer's list, in a group after Crude's commands
+  ([session commands](session-commands.md)). A command goes to the agent alone,
+  because agents read one only at the start of a prompt; what Crude has to
+  say goes with the next message. A command that the person sends during a
+  turn waits for its end. Crude keeps the last list of each agent and folder
+  in `~/.crude/agents/commands.json`, so the list is there before the first
+  message.
 
 Tests: `TestRunnerDrivesAnACPAgentThroughAFullTurn`,
 `TestRunnerResumesTheAgentSessionInANewProcess`,
 `TestRunnerStartsAFreshSessionWithHistoryAfterARewind`,
-`TestRunnerDeniedPermissionStopsTheEdit`, `TestAgentFormIsAskedAsCrudeQuestions`
+`TestRunnerDeniedPermissionStopsTheEdit`, `TestAgentFormIsAskedAsCrudeQuestions`,
 `TestRunnerShowsPlanUpdatesAndCompaction`,
-`TestCatalogRefreshAddsNewAgentsAndKeepsTheSnapshot` and
-`TestResolveDownloadsTheRegistryForAnUnknownAgent` in `agent/harness`.
+`TestCatalogRefreshAddsNewAgentsAndKeepsTheSnapshot`,
+`TestResolveDownloadsTheRegistryForAnUnknownAgent`,
+`TestInstalledProgramComesBeforeTheTerminals`, `TestAgentUsesCrudesTools`,
+`TestSteeringReachesAWorkingAgent`, `TestAgentGetsCrudesInstructions`,
+`TestAgentUsesTheKeyAndModelOfAnAccount`, `TestShareHomeKeepsThePersonsFolder`,
+`TestAgentCommandGoesAlone`, `TestAgentCommandWaitsForTheTurn`,
+`TestSharedToolServerServesEachSession` and
+`TestMemoryDuringATurnStartsNoSecondAnswer` in
+`agent/harness`; `TestAgentsGetTheModelsOfAnAccount` in `agent/provider`;
+`TestAgentCommandIsAMessage` in `tui/input`.
 
 ## History import
 
@@ -161,18 +227,23 @@ and `TestARunningAgentsDatabaseIsReadFromACopy` in `agent/sessionimport`; `TestI
 
 ## Credentials
 
-Crude starts the vendor's own agent program, and the agent signs in with its
-own login, the same way as in its own terminal. Crude does not read, store,
-copy or send a subscription credential, and it does not give one person's
-login to another person. The agent program gets the environment of the Crude
-process and the variables that its registry entry names, nothing more.
+An agent account without **Models from** uses the agent's own login, the same
+way as in its own terminal. Crude does not read, store, copy or send a
+subscription credential, and it does not give one person's login to another
+person. The agent program gets the environment of the Crude process, the
+variables that its registry entry names, and the variables of its data entry.
+
+An agent account with **Models from** gets the API key and address of the
+selected Crude account in the environment of its process. The variables of
+the agent's own login are left out, so that no request goes to the wrong
+account. The key is not in a file, an argument, a log or an address.
 
 When the agent needs a sign-in, Crude asks the agent to use its own sign-in
 method. If that method needs a terminal, Crude shows the agent's own sign-in
 command for the person to run. The vendor's limits, sign-in and terms stay
 with the vendor.
 
-What Crude does with a credential, in short:
+What Crude does with the login of an agent, in short:
 
 - It does not see one. The agent program signs in by itself, in its own
   process, with its own stored login or the variables of its own
@@ -218,12 +289,17 @@ The server supports:
 - Crude's approvals as ACP permission requests. Crude's questions go to the
   client as forms when the client supports forms, and as permission
   requests when it does not.
-- `session/cancel`.
+- `session/cancel`. A prompt that arrives while another one runs replaces it.
+- `_session/steering`: input for the turn that runs. The answer to
+  `initialize` offers it as `_meta.steering`. The outcome is `injected`,
+  `startedNewTurn`, or `promptRequired` when no turn runs and the client asked
+  for no new one.
 
 Crude keeps its own accounts, so `authenticate` has nothing to do.
 
 Tests: `TestPromptStreamsTheAnswer`, `TestToolCallAsksForPermission`,
-`TestCancelStopsTheTurn`, `TestListLoadAndResume`, `TestModesAndModel`,
+`TestCancelStopsTheTurn`, `TestNewPromptReplacesTheRunningOne`,
+`TestSteeringJoinsTheTurn`, `TestListLoadAndResume`, `TestModesAndModel`,
 `TestQuestionsByPermission` and `TestQuestionsByForm` in `agent/acpserver`.
 
 ## The SDK

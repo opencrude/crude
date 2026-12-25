@@ -3,7 +3,9 @@
 package app
 
 import (
+	"errors"
 	"fmt"
+	"os/exec"
 	"syscall"
 
 	"golang.org/x/sys/windows"
@@ -17,6 +19,24 @@ func detachedProcAttr() *syscall.SysProcAttr {
 		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW,
 		HideWindow:    true,
 	}
+}
+
+// startDetached starts a program that must outlive the one that starts it.
+// command builds the same command each time. An SSH server, an editor or a
+// build tool can hold all its programs in one job, which ends with the
+// connection or the window, so the program leaves that job. A job that lets
+// no program leave keeps it: the program then lives as long as the job.
+func startDetached(command func() *exec.Cmd) (*exec.Cmd, error) {
+	cmd := command()
+	cmd.SysProcAttr = detachedProcAttr()
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_BREAKAWAY_FROM_JOB
+	err := cmd.Start()
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		cmd = command()
+		cmd.SysProcAttr = detachedProcAttr()
+		err = cmd.Start()
+	}
+	return cmd, err
 }
 
 // CREATE_NEW_PROCESS_GROUP starts with Ctrl+C ignored. Clear that inherited

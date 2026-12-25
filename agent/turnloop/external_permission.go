@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	rand2 "math/rand/v2"
-	"path/filepath"
+	"path"
 	"runtime"
 	"slices"
 	"strconv"
@@ -16,6 +16,7 @@ import (
 	"crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/safety"
+	"crude/internal/shellparse"
 	captypes "crude/types/capability"
 	"crude/types/command"
 	"crude/types/conversation"
@@ -349,7 +350,7 @@ func externalCommandLine(input json.RawMessage) string {
 		var line string
 		if json.Unmarshal(raw, &line) == nil {
 			if strings.TrimSpace(line) != "" {
-				return line
+				return shellCallScript(line)
 			}
 			continue
 		}
@@ -361,18 +362,36 @@ func externalCommandLine(input json.RawMessage) string {
 	return ""
 }
 
+// shellCallScript returns the script of a line that only calls a shell for it,
+// as in `"C:\\…\\pwsh.exe" -Command 'make'`, and any other line unchanged. The
+// person reads the script, and Crude's command rules read it too.
+func shellCallScript(line string) string {
+	if argv, ok := shellparse.Argv(line); ok {
+		if script, ok := shellScript(argv); ok {
+			return script
+		}
+	}
+	return line
+}
+
+func shellScript(argv []string) (string, bool) {
+	if len(argv) != 3 {
+		return "", false
+	}
+	switch strings.ToLower(argv[1]) {
+	case "-c", "-lc", "-command", "/c":
+		base := strings.TrimSuffix(strings.ToLower(path.Base(strings.ReplaceAll(argv[0], `\`, "/"))), ".exe")
+		return argv[2], slices.Contains([]string{"sh", "bash", "zsh", "dash", "pwsh", "powershell", "cmd"}, base)
+	}
+	return "", false
+}
+
 // CommandLine writes an argument list as one command line: the script of a
 // shell call such as ["bash", "-lc", "make"], or the quoted arguments of any
 // other program.
 func CommandLine(argv []string) string {
-	if len(argv) == 3 {
-		base := strings.ToLower(strings.TrimSuffix(filepath.Base(filepath.ToSlash(argv[0])), ".exe"))
-		switch strings.ToLower(argv[1]) {
-		case "-c", "-lc", "-command", "/c":
-			if slices.Contains([]string{"sh", "bash", "zsh", "dash", "pwsh", "powershell", "cmd"}, base) {
-				return argv[2]
-			}
-		}
+	if script, ok := shellScript(argv); ok {
+		return script
 	}
 	quoted := make([]string, len(argv))
 	for i, part := range argv {

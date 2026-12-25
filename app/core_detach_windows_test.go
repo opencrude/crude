@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"crude/workspace/terminalruntime"
 
@@ -22,6 +23,10 @@ import (
 func TestDetachedCoreConsoleProbe(t *testing.T) {
 	mode := os.Getenv("CRUDE_CONSOLE_PROBE")
 	if mode == "" {
+		return
+	}
+	if strings.HasPrefix(mode, "job") {
+		detachedJobProbe(t, mode)
 		return
 	}
 	if mode == "parent" {
@@ -153,5 +158,80 @@ func TestDetachedCoreNoWindowFlagsAreEffective(t *testing.T) {
 	}
 	if attr.CreationFlags&windows.CREATE_NEW_PROCESS_GROUP == 0 {
 		t.Fatal("core remains in the shell's process group")
+	}
+}
+
+// detachedJobProbe is a program that an SSH server or an editor holds in a job
+// ("job" with or without permission to leave) and the core that it starts
+// ("job-core"), which writes a file after the job has ended.
+func detachedJobProbe(t *testing.T, mode string) {
+	marker := os.Getenv("CRUDE_JOB_MARKER")
+	if mode == "job-core" {
+		time.Sleep(1500 * time.Millisecond)
+		if err := os.WriteFile(marker, []byte("alive"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if mode == "job-open" {
+		limits.BasicLimitInformation.LimitFlags |= windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK
+	}
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.AssignProcessToJobObject(job, windows.CurrentProcess()); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := startDetached(func() *exec.Cmd {
+		cmd := exec.Command(exe, "-test.run=^TestDetachedCoreConsoleProbe$")
+		cmd.Env = append(os.Environ(), "CRUDE_CONSOLE_PROBE=job-core")
+		return cmd
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("core started")
+	// The end of this process closes the job.
+}
+
+// The core outlives the SSH connection or the editor that started its shell.
+// When a job lets no program leave, the core still starts.
+func TestDetachedCoreLeavesTheJobOfItsShell(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"job-open", "job-closed"} {
+		t.Run(mode, func(t *testing.T) {
+			marker := filepath.Join(t.TempDir(), "alive.txt")
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, exe, "-test.run=^TestDetachedCoreConsoleProbe$")
+			cmd.Env = append(os.Environ(), "CRUDE_APP_TEST_MAIN=0", "CRUDE_CONSOLE_PROBE="+mode, "CRUDE_JOB_MARKER="+marker)
+			out, err := cmd.CombinedOutput()
+			// The end of the closed job can also end the probe itself.
+			if !strings.Contains(string(out), "core started") {
+				t.Fatalf("the core did not start: %s: %v", out, err)
+			}
+			if mode == "job-closed" {
+				return
+			}
+			for ctx.Err() == nil {
+				if _, err := os.Stat(marker); err == nil {
+					return
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			t.Fatal("the core ended with the job of its shell")
+		})
 	}
 }

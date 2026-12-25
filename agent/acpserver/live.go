@@ -9,6 +9,7 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 
+	"crude/agent/session"
 	"crude/core/coreprotocol"
 	"crude/types/conversation"
 	"crude/types/statuscenter"
@@ -54,6 +55,7 @@ type turn struct {
 	target    uint64 // the turn generation that answers the prompt
 	cancelled bool
 	finished  chan acp.StopReason
+	ended     chan struct{} // closes when the session can take another prompt
 }
 
 func newLive(srv *server, sp *space, id, agentID string) *live {
@@ -125,6 +127,7 @@ func (l *live) finish(reason acp.StopReason) {
 		return
 	}
 	l.turn = nil
+	close(t.ended)
 	if t.cancelled {
 		reason = acp.StopReasonCancelled
 	}
@@ -366,12 +369,32 @@ func costEqual(a, b *acp.Cost) bool {
 	return a == nil && b == nil || a != nil && b != nil && a.Amount == b.Amount && a.Currency == b.Currency
 }
 
-// submit sends one input and returns the turn that answers it. It runs
-// under space.mu.
-func (l *live) submit(ctx context.Context, text string) (*turn, error) {
-	if l.turn != nil {
-		return nil, acp.NewInvalidRequest(map[string]string{"error": "This session already has a prompt in progress."})
+// prompt sends one prompt and returns the turn that answers it. A new prompt
+// replaces the one that runs: the connection cancelled that one when the new
+// prompt arrived, so the new one starts when it stopped.
+func (l *live) prompt(ctx context.Context, text string) (*turn, error) {
+	for {
+		l.sp.mu.Lock()
+		before := l.turn
+		if before == nil {
+			t, err := l.submit(ctx, text)
+			l.sp.mu.Unlock()
+			return t, err
+		}
+		l.sp.mu.Unlock()
+		select {
+		case <-before.ended:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-l.srv.ctx.Done():
+			return nil, l.srv.ctx.Err()
+		}
 	}
+}
+
+// submit sends one input and returns the turn that answers it: the turn that
+// runs when it takes the input, else a new one. It runs under space.mu.
+func (l *live) submit(ctx context.Context, text string) (*turn, error) {
 	node := l.sp.view.AgentMgr.Node(l.agentID)
 	if node == nil || node.State == nil {
 		return nil, acp.NewInternalError(map[string]string{"error": "The session is not open in Crude."})
@@ -392,13 +415,16 @@ func (l *live) submit(ctx context.Context, text string) (*turn, error) {
 		}
 		return nil, acp.NewInternalError(map[string]string{"error": message})
 	}
-	t := &turn{target: generation + 1, finished: make(chan acp.StopReason, 1)}
+	target := generation + 1
 	switch {
-	case result.Status == "steered":
-		t.target = generation
+	case result.Status == session.InputAdmissionSteered:
+		target = generation
 	case result.Receipt.TurnGeneration > 0:
-		t.target = result.Receipt.TurnGeneration
+		target = result.Receipt.TurnGeneration
 	}
-	l.turn = t
-	return t, nil
+	if l.turn == nil {
+		l.turn = &turn{finished: make(chan acp.StopReason, 1), ended: make(chan struct{})}
+	}
+	l.turn.target = target
+	return l.turn, nil
 }

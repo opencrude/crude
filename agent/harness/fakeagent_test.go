@@ -447,6 +447,15 @@ func (f *fakeAgent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.P
 	switch {
 	case strings.Contains(text, "please use crude"):
 		return f.toolScenario(ctx, session, text)
+	case strings.Contains(text, "please think"):
+		// One long answer with no tool call.
+		select {
+		case <-ctx.Done():
+			return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
+		case <-time.After(700 * time.Millisecond):
+		}
+		f.update(ctx, session, acp.UpdateAgentMessageText("Thought about it."))
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	case strings.Contains(text, "please work"):
 		return f.workScenario(ctx, session, text)
 	case strings.Contains(text, "please ask twice"):

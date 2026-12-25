@@ -11,6 +11,7 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 
+	"crude/agent/prompt"
 	"crude/agent/provider"
 )
 
@@ -139,6 +140,29 @@ func TestPromptBlocksSendOnlyWhatTheAgentDoesNotHold(t *testing.T) {
 	}
 	if got := text(promptBlocks(messages[:2], 2, false, acp.PromptCapabilities{}, promptHistory{})); got != "Continue." {
 		t.Fatalf("prompt with no new input %q", got)
+	}
+}
+
+// A turn with nothing to tell keeps an empty note. The agent does not get it.
+func TestEmptyContextIsNotSent(t *testing.T) {
+	note := func(text string) provider.ChatMessage {
+		message := provider.NewTextMessage("user", prompt.TurnContext(text))
+		message.Origin = provider.OriginRuntimeContext
+		return message
+	}
+	input := provider.ChatMessage{Role: "user", Content: provider.TextContent("hello"), Origin: provider.OriginHuman}
+	for _, from := range []int{0, 1} {
+		messages := []provider.ChatMessage{note(""), {Role: "assistant", Content: provider.TextContent("hi")}, input, note("")}
+		var out []string
+		for _, block := range promptBlocks(messages, from, from == 0, acp.PromptCapabilities{}, promptHistory{}) {
+			out = append(out, blockText(block))
+		}
+		if text := strings.Join(out, "\n"); strings.Contains(text, "turn_context") || !strings.Contains(text, "hello") {
+			t.Errorf("from %d: %s", from, text)
+		}
+	}
+	if blocks := promptBlocks([]provider.ChatMessage{input, note("plan")}, 0, true, acp.PromptCapabilities{}, promptHistory{}); len(blocks) != 2 {
+		t.Errorf("a note with text was lost: %+v", blocks)
 	}
 }
 

@@ -82,6 +82,9 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 	}
 	r.applyOptions(ctx, proc, session, a)
 	commands := r.followCommands(ctx, session.route, want.address.ID(), workDir(a), turn.Messages, session.from)
+	if proc.steers {
+		turn.InputJoins()
+	}
 	turn.InputAlone(func(message provider.ChatMessage) bool {
 		_, command := commandInput([]provider.ChatMessage{message}, 0, commands())
 		return command

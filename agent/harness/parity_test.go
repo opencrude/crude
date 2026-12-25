@@ -2,12 +2,14 @@ package harness
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -385,5 +387,134 @@ func TestPackageProgramOnEachSystem(t *testing.T) {
 		if got := packageName(pkg); got != want {
 			t.Errorf("packageName(%q) = %q", pkg, got)
 		}
+	}
+}
+
+// A memory that Crude finds during a turn is a fact, not a message. An agent
+// that writes its answer does not get it, because it would answer twice; it
+// goes with the next prompt. An agent that works gets it after a tool.
+func TestMemoryDuringATurnStartsNoSecondAnswer(t *testing.T) {
+	const memory = "the project color is teal"
+	recall := func(run *fakeRun) {
+		started := false
+		run.agent.RecallMemories = func(ctx context.Context, _ []provider.ChatMessage) *turnloop.MemoryRecall {
+			if started {
+				return nil
+			}
+			started = true
+			return turnloop.StartMemoryRecall(ctx, func(context.Context) (func() (string, error), error) {
+				time.Sleep(200 * time.Millisecond)
+				return func() (string, error) { return memory, nil }, nil
+			})
+		}
+	}
+	history := []provider.ChatMessage{
+		{Role: "user", Content: provider.TextContent("hi"), InternalID: "user-0", Origin: "human"},
+		{Role: "assistant", Content: provider.TextContent("Hello."), InternalID: "assistant-0"},
+	}
+	t.Run("answer", func(t *testing.T) {
+		run := offering(t, "steer")
+		recall(run)
+		first := run.turn(turnContext(t), history, "please think", "")
+		prompts := promptsOf(t, run)
+		if len(prompts) != 1 || len(logValues(t, run.logPath, "steer")) != 0 {
+			t.Fatalf("%d prompts, %d notes for one message", len(prompts), len(logValues(t, run.logPath, "steer")))
+		}
+		run.turn(turnContext(t), first.messages, "hello", "")
+		if prompts = promptsOf(t, run); len(prompts) != 2 || !strings.Contains(prompts[1], memory) {
+			t.Fatalf("the memory is lost: %q", prompts[len(prompts)-1])
+		}
+	})
+	t.Run("work", func(t *testing.T) {
+		run := offering(t, "steer")
+		recall(run)
+		run.turn(turnContext(t), history, "please work for a second", "")
+		if got := logEntry(t, run, "steer").Text; !strings.Contains(got, memory) || len(promptsOf(t, run)) != 1 {
+			t.Fatalf("the agent got %q", got)
+		}
+	})
+}
+
+// Some agent programs keep one tool server for a folder, so the server of the
+// newest session gets the calls of every session. Each call must still run in
+// the turn that made it, also when both sessions work at the same time.
+func TestSharedToolServerServesEachSession(t *testing.T) {
+	first := offering(t, "http", "one-server")
+	second := first.sibling("session-2")
+	second.agent.FilteredTools = first.agent.FilteredTools
+	both := make(chan struct{})
+	var arrived atomic.Int32
+	for name, run := range map[string]*fakeRun{"first": first, "second": second} {
+		run.agent.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {
+			if arrived.Add(1) == 2 {
+				close(both)
+			}
+			select {
+			case <-both:
+			case <-time.After(10 * time.Second):
+			}
+			return tools.ToolResult{Content: "ran for the " + name}, nil
+		}
+		if reason := run.turn(turnContext(t), nil, "hello", "").doneReason(); reason != "completed" {
+			t.Fatalf("done %q", reason)
+		}
+	}
+	results := map[*fakeRun]runResult{}
+	var mu sync.Mutex
+	var group sync.WaitGroup
+	for _, run := range []*fakeRun{first, second} {
+		group.Go(func() {
+			result := run.turn(turnContext(t), nil, "please use crude with-session", turnloop.PermissionAllow)
+			mu.Lock()
+			results[run] = result
+			mu.Unlock()
+		})
+	}
+	group.Wait()
+	for run, want := range map[*fakeRun]string{first: "ran for the first", second: "ran for the second"} {
+		if text := transcript(results[run].messages); !strings.Contains(text, "result: "+want) {
+			t.Errorf("want %q in the transcript:\n%s", want, text)
+		}
+	}
+	// A call that names no session belongs to the only turn that runs.
+	result := first.turn(turnContext(t), nil, "please use crude", turnloop.PermissionAllow)
+	if text := transcript(result.messages); !strings.Contains(text, "result: ran for the first") {
+		t.Fatalf("transcript:\n%s", text)
+	}
+}
+
+// The address of a closed session answers until the last session of its folder
+// closes, because an open session can depend on it.
+func TestToolAddressLivesAsLongAsItsFolder(t *testing.T) {
+	var server toolServer
+	defer server.close()
+	proc := &process{}
+	open := func(place toolPlace) *toolLink {
+		link, err := server.open(place, nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return link
+	}
+	first, second := open(toolPlace{proc, "/a"}), open(toolPlace{proc, "/a"})
+	other := open(toolPlace{&process{}, "/a"})
+	answers := func(link *toolLink) bool {
+		response, err := http.Get(link.address())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		return response.StatusCode != http.StatusNotFound
+	}
+	second.close()
+	if !answers(second) || !answers(first) {
+		t.Fatal("the address of the folder does not answer while a session is open")
+	}
+	first.close()
+	if answers(first) || answers(second) {
+		t.Fatal("a closed folder still answers")
+	}
+	if !answers(other) {
+		t.Fatal("the session of another program lost its tools")
 	}
 }

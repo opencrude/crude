@@ -2,6 +2,7 @@ package turnloop
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -35,6 +36,16 @@ func TestDescribeAgentCall(t *testing.T) {
 			name:   "the title says what the kind says",
 			report: ExternalToolCall{Kind: "execute", Title: "Running: make", Input: json.RawMessage(`{"command":"make"}`)},
 			kind:   "execute", label: "Running make",
+		},
+		{
+			name:   "the place of a command is its folder",
+			report: ExternalToolCall{Kind: "execute", Title: "bash", Input: json.RawMessage(`{"command":"make"}`), Paths: []string{"/work"}},
+			kind:   "execute", label: "Running make",
+		},
+		{
+			name:   "the command calls a shell for a script",
+			report: ExternalToolCall{Kind: "execute", Title: "ls -la", Input: json.RawMessage(`{"command":"\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'ls -la'"}`)},
+			kind:   "execute", label: "Running ls -la",
 		},
 		{
 			name:   "only the name of the tool",
@@ -85,5 +96,16 @@ func TestNamesCrudeTool(t *testing.T) {
 		if got := namesCrudeTool(test.report, "read_file"); got != test.want {
 			t.Errorf("%s: %v", test.name, got)
 		}
+	}
+}
+
+func TestAgentFilesHaveTheNamesOfTheProject(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "other.txt")
+	turn := &ExternalTurn{Agent: &Agent{WorkDir: root}}
+	got := turn.projectPaths([]string{filepath.Join(root, "src", "main.go"), filepath.ToSlash(filepath.Join(root, "a.txt")), "b.txt", outside, root})
+	want := []string{filepath.Join("src", "main.go"), "a.txt", "b.txt", outside, root}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("paths %q, want %q", got, want)
 	}
 }

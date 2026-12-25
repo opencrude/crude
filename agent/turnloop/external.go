@@ -279,6 +279,7 @@ func (t *ExternalTurn) Tool(id string, call ExternalToolCall) {
 		tool.paths = append([]string(nil), call.Paths...)
 	}
 	shown := tool.describe()
+	shown.paths = t.projectPaths(shown.paths)
 	name, arguments := ExternalToolName(shown.kind), externalToolArguments(shown, tool.input)
 	if tool.emitted && name == tool.call.Function.Name && arguments == tool.call.Function.Arguments {
 		// Some agents report each piece of their own progress.

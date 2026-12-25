@@ -113,6 +113,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `agent/memory/` | Workspace memory records, evidence grounding, history search, audit journal. |
 | `agent/collaboration/` | Durable agents/runs, directed delivery, reports, claims and controls. |
 | `agent/capability/`, `agent/skills/`, `agent/mcpclient/` | Capability discovery/acquisition/grants, skill loading, MCP client transport. |
+| `agent/mcptools/` | Crude's agent tools on an MCP server, in one form for an app that drives an agent (`agent/mcphost/`) and an agent program that works for Crude (`agent/harness/`). |
 | `agent/harness/`, `agent/acpserver/`, `third_party/acp-go-sdk/` | Agent Client Protocol: running other agent programs as Crude agents (registry, launch, client callbacks, terminals), serving Crude itself as an ACP agent (`crude --acp`), and the vendored ACP Go SDK. |
 | `agent/safety/` | Command safety assessment and permission policy. |
 | `agent/hostshell/` | Installed-shell inventory on the core's machine and the agent command shell resolver. |
