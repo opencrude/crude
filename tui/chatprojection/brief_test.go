@@ -532,6 +532,10 @@ func BenchmarkBriefStream(b *testing.B) {
 // BenchmarkBriefSwitch is the first frame after a switch to the compact view.
 func BenchmarkBriefSwitch(b *testing.B) {
 	r := newActivityRenderer()
+	// Each frame may render offscreen rows for 4 ms. A clock that moves
+	// 20 µs a step gives every machine the same frame, so the gate measures
+	// allocations and not the speed of the runner.
+	r.MaterializeClock = steppingClock(20 * time.Microsecond)
 	r.SyncMessages(denseBrief(1000), 1, 0)
 	r.ExportMessageRowsSnapshot(100)
 	b.ReportAllocs()
