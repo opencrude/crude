@@ -926,7 +926,17 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	contentY := s.bodyStart()
 	bodyY := contentY
 	gap := 1
-	if s.pairingPage() {
+	// The touch picker owns the space between the page header and bottom
+	// while open. Do not leave pairing buttons active behind its bottom sheet.
+	choosing := false
+	if ctx.Phone() && s.remoteTab() == "access" {
+		listen := s.form.Field(fieldRemoteListen)
+		choosing = listen != nil && listen.SelectOpen()
+	}
+	if choosing {
+		footer = pageFooter{}
+	}
+	if choosing || s.pairingPage() {
 		s.remote.tabs.Layout(ctx, ui.Rect{})
 	} else if s.remoteAdmin() {
 		s.remote.setTab(s.remoteTab(), s.phone())
@@ -1032,7 +1042,7 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	// An editor's decision bar sits at the bottom left, like collection
 	// actions. Use the final catalog origin for parent-local bounds.
-	if footer = s.footer(); footer.bar != nil {
+	if footer = s.footer(); !choosing && footer.bar != nil {
 		w := min(formW, footer.bar.Measure(ctx, ui.Loose(formW, barH)).W)
 		if barH > 1 {
 			w = formW

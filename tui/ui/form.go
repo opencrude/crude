@@ -301,9 +301,13 @@ func (f *Form) rebuild() {
 	}
 	f.pointerField = -1
 	f.hovered = -1
+	var open *FormField
 	focusedID := ""
 	if f.focused >= 0 && f.focused < len(f.fields) {
 		focusedID = f.fields[f.focused].FieldState().ID
+		if ff := f.fields[f.focused]; ff.selectOpen && ff.field.Type == FieldMultiSelect {
+			open = ff
+		}
 	}
 	f.fields = nil
 	if f.model == nil {
@@ -311,6 +315,14 @@ func (f *Form) rebuild() {
 		return
 	}
 	for field, children := range f.model.visibleFields {
+		// A live status update can replace the rows around an open picker.
+		// Retain its filter and cursor only for the very same editable draft.
+		if open != nil && open.field == field && !field.ReadOnly && !field.Disabled {
+			open.model = f.model
+			open.Sync()
+			f.fields = append(f.fields, open)
+			continue
+		}
 		ff := NewBoundFormField(NewID(f.ID(), field.ID), f.model, field, f.tokens)
 		ff.section = children
 		for _, child := range children {

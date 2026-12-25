@@ -589,6 +589,7 @@ var wireTypes = []any{
 	new(p7.TableRow),
 	new(p7.TableSeries),
 	new(p7.WorkspaceDisk),
+	new(p8.RemoteInterface),
 	new(p8.Settings),
 	new(p9.Cell),
 	new(p9.Color),

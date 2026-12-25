@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"crude/core/coreprotocol"
 	"crude/core/remoteconn"
+	"crude/internal/network"
 	"crude/text/textsearch"
 	"crude/tui/rendering"
 	"crude/tui/screens/remotes"
@@ -144,7 +145,11 @@ func (s *WorkspaceSettingsSurface) certificateProblem(c coreprotocol.RemoteCerti
 		return "Expired. Choose a renewed certificate."
 	}
 	address := s.model.value(catNetworkRemoteAccess, fieldRemotePublicURL)
-	host, _, _ := net.SplitHostPort(s.model.value(catNetworkRemoteAccess, fieldRemoteListen))
+	binds, err := network.ResolveListen(s.model.value(catNetworkRemoteAccess, fieldRemoteListen), s.model.remoteAccess.view.Interfaces)
+	var host string
+	if err == nil {
+		host, _, _ = net.SplitHostPort(binds[0])
+	}
 	if address != "" {
 		if u, err := url.Parse(address); err == nil {
 			host = u.Hostname()
@@ -163,6 +168,14 @@ func (s *WorkspaceSettingsSurface) certificateProblem(c coreprotocol.RemoteCerti
 			cert.IPAddresses = append(cert.IPAddresses, ip)
 		} else {
 			cert.DNSNames = append(cert.DNSNames, name)
+		}
+	}
+	if address == "" && len(binds) > 1 {
+		for _, bind := range binds {
+			name, _, _ := net.SplitHostPort(bind)
+			if cert.VerifyHostname(name) != nil {
+				return "Does not cover " + name + ". Choose a matching certificate."
+			}
 		}
 	}
 	if cert.VerifyHostname(host) != nil {

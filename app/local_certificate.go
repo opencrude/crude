@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"crude/core/remoteconn"
@@ -34,7 +35,7 @@ func certificateDigest(cert *tls.Certificate) string {
 	return fmt.Sprintf("%X", sha256.Sum256(cert.Certificate[0]))
 }
 
-func (h *coreRemote) prepareLocalHTTPS(policy *webPolicy) error {
+func (h *coreRemote) prepareLocalHTTPS(policy *webPolicy, extra ...string) error {
 	u, err := url.Parse(policy.address)
 	if err != nil {
 		return err
@@ -47,7 +48,7 @@ func (h *coreRemote) prepareLocalHTTPS(policy *webPolicy) error {
 	load := func() (*tls.Certificate, error) {
 		ctx, cancel := context.WithTimeout(h.ctx, 10*time.Second)
 		defer cancel()
-		return loadLocalCertificate(ctx, file, h.access.Identity(), name, time.Now())
+		return loadLocalCertificate(ctx, file, h.access.Identity(), name, time.Now(), extra...)
 	}
 	cert, err := load()
 	if err != nil {
@@ -57,19 +58,19 @@ func (h *coreRemote) prepareLocalHTTPS(policy *webPolicy) error {
 	policy.certificate = &certificateSource{cert: cert, checked: time.Now(), renew: func() (*tls.Certificate, error) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		if h.closed || h.web == nil || h.web.failed || h.policy.Load() != policy || h.pending != nil {
+		if h.closed || len(h.web) == 0 || slices.ContainsFunc(h.web, func(e *webEndpoint) bool { return e.failed }) || h.policy.Load() != policy || h.pending != nil {
 			return nil, net.ErrClosed
 		}
 		next, err := load()
 		if err == nil {
-			h.access.PublishEndpoint(policy.address, certificateDigest(next), nil)
+			h.access.PublishEndpoint(policy.address, certificateDigest(next), nil, policy.alternates...)
 		}
 		return next, err
 	}}
 	return nil
 }
 
-func loadLocalCertificate(ctx context.Context, file *remoteconn.PrivateFile, id *remotelink.Identity, name string, now time.Time) (*tls.Certificate, error) {
+func loadLocalCertificate(ctx context.Context, file *remoteconn.PrivateFile, id *remotelink.Identity, name string, now time.Time, extra ...string) (*tls.Certificate, error) {
 	var cert *tls.Certificate
 	err := file.Update(ctx, func(raw []byte) ([]byte, error) {
 		if raw != nil {
@@ -85,7 +86,9 @@ func loadLocalCertificate(ctx context.Context, file *remoteconn.PrivateFile, id 
 			if err != nil || !key.PublicKey.Equal(leaf.PublicKey) || key.N.BitLen() < 2048 || !remotelink.BoundCertificate(leaf, id.Public().Fingerprint()) {
 				return nil, errors.New("the local certificate does not match this host")
 			}
-			if leaf.VerifyHostname(name) == nil && !now.Before(leaf.NotBefore) && leaf.NotAfter.Sub(now) >= localRenewBefore {
+			covers := len(leaf.IPAddresses)+len(leaf.DNSNames) == 1+len(extra) && leaf.VerifyHostname(name) == nil &&
+				!slices.ContainsFunc(extra, func(host string) bool { return leaf.VerifyHostname(host) != nil })
+			if covers && !now.Before(leaf.NotBefore) && leaf.NotAfter.Sub(now) >= localRenewBefore {
 				cert = &tls.Certificate{Certificate: [][]byte{doc.Leaf}, Leaf: leaf, PrivateKey: key}
 				return nil, nil
 			}
@@ -114,6 +117,9 @@ func loadLocalCertificate(ctx context.Context, file *remoteconn.PrivateFile, id 
 			tmpl.IPAddresses = []net.IP{ip}
 		} else {
 			tmpl.DNSNames = []string{name}
+		}
+		for _, host := range extra {
+			tmpl.IPAddresses = append(tmpl.IPAddresses, net.ParseIP(host))
 		}
 		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 		if err != nil {

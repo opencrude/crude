@@ -2405,6 +2405,8 @@ func (ff *FormField) syncSelectItems(preserveCursor bool) {
 	// stands in the control above.
 	placeholder := "Search"
 	switch {
+	case ff.field.FilterPlaceholder != "":
+		placeholder = ff.field.FilterPlaceholder
 	case ff.field.AllowCustomValue && ff.selectList.ModelRows():
 		placeholder = "Search, or enter a model ID"
 	case ff.field.AllowCustomValue && ff.field.Type == FieldMultiSelect:
@@ -2516,7 +2518,7 @@ func (ff *FormField) sameFormOptions(next []FormOption) bool {
 	}
 	for i, option := range next {
 		item := &current[i]
-		if item.ID != option.ID || item.Label != option.Label || item.Detail != option.Detail || item.Disabled != option.Disabled {
+		if item.ID != option.ID || item.Label != option.Label || item.Detail != option.Detail || item.CompactDetail != option.CompactDetail || item.Disabled != option.Disabled {
 			return false
 		}
 		icon, active, trailing := ff.choiceMarks(option.ID)

@@ -836,8 +836,11 @@ Certificate validation and preferences persistence run off the UI thread; failed
 saves retain the exact busy/draft owner.
 
 Remote access shows the switch, **Reachable from**, the live address and device
-controls. Choose **This computer** for loopback or **Your network**
-for direct network access. The picker also accepts a custom host and port.
+controls. Choose **Only this computer** for loopback or **Automatic** for a
+local network. Select one or more named interfaces to follow their addresses.
+The first online choice supplies the pairing link. **All IPv4 interfaces** (`0.0.0.0`)
+includes VPNs. A preset or a custom host and port replaces the selection.
+**Refresh** reads the current host adapters and devices.
 **Access** shows the address and host identity. **Advanced** holds the
 public address and reconnect time. **Paired devices** supports search,
 details, row menus and confirmed removal. **HTTPS** shows the selected

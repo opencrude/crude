@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/remoteconn"
 	"crude/core/remotelink"
+	"crude/internal/network"
 	"crude/workspace/fileio"
 )
 
@@ -98,6 +100,7 @@ type Authority struct {
 	identity          *remotelink.Identity
 	config            coreprotocol.RemoteAccessConfig
 	url               string
+	additionalURLs    []string
 	certificateSHA256 string
 	listenErr         string
 	now               func() time.Time
@@ -120,13 +123,16 @@ func ValidateConfig(c coreprotocol.RemoteAccessConfig) error {
 		return errors.New("core: remote grace must be between zero and 24 hours")
 	}
 	if c.ListenAddress != "" {
-		_, port, err := net.SplitHostPort(c.ListenAddress)
-		if err != nil || port == "" {
-			return errors.New("core: invalid remote listen address")
+		// Core callers can also supply a TCP service name for a single
+		// endpoint. Application preferences always require a numeric port.
+		address := c.ListenAddress
+		if host, port, err := net.SplitHostPort(address); err == nil && port != "" {
+			if number, err := net.LookupPort("tcp", port); err == nil {
+				address = net.JoinHostPort(host, strconv.Itoa(number))
+			}
 		}
-		// LookupPort parses numeric/service ports without network activity.
-		if _, err = net.LookupPort("tcp", port); err != nil {
-			return errors.New("core: invalid remote listen port")
+		if err := network.ValidateListenAddress(address); err != nil {
+			return err
 		}
 	} else if c.Enabled {
 		return errors.New("core: remote access requires a listen address")
@@ -298,10 +304,11 @@ func (s *Authority) Publish(address string, listenErr error) {
 }
 
 // PublishEndpoint updates the live address and its local certificate together.
-func (s *Authority) PublishEndpoint(address, certificateSHA256 string, listenErr error) {
+func (s *Authority) PublishEndpoint(address, certificateSHA256 string, listenErr error, additionalURLs ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.url = address
+	s.additionalURLs = slices.Clone(additionalURLs)
 	s.certificateSHA256 = certificateSHA256
 	s.listenErr = ""
 	if listenErr != nil {
@@ -388,6 +395,7 @@ func (s *Authority) viewLocked(ctx context.Context) (coreprotocol.RemoteAccessVi
 	if s.url != "" {
 		v.URL = s.url + "#pair=" + v.Fingerprint
 		v.CertificateSHA256 = s.certificateSHA256
+		v.AdditionalURLs = slices.Clone(s.additionalURLs)
 	}
 	if s.windowOpenLocked() {
 		v.Pairing = coreprotocol.RemotePairing{Open: true, ExpiresAt: s.windowEnd}

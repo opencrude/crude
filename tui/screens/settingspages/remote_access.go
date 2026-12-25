@@ -36,15 +36,16 @@ const (
 // remoteAccessState is the host's live view of remote access. A long poll
 // keeps it current: a device asking to pair appears without a refresh.
 type remoteAccessState struct {
-	admin      shellport.RemoteAccessAdmin
-	localHost  bool
-	generation uint64
-	cancel     context.CancelFunc
-	watching   context.CancelFunc
-	busy       bool
-	loaded     bool
-	notice     string
-	failed     bool // notice says why something did not work
+	admin         shellport.RemoteAccessAdmin
+	localHost     bool
+	generation    uint64
+	cancel        context.CancelFunc
+	watching      context.CancelFunc
+	watchSequence uint64
+	busy          bool
+	loaded        bool
+	notice        string
+	failed        bool // notice says why something did not work
 	// allowing is the listen address that the owner allowed on the pairing
 	// page, until the host listens there (continuePairing).
 	allowing string
@@ -76,6 +77,7 @@ func (v RemoteAccessResultMsg) GoString() string { return v.String() }
 
 // RemoteAccessWatchMsg carries a view that changed on the host.
 type RemoteAccessWatchMsg struct {
+	Sequence   uint64
 	Target     *Model
 	Generation uint64
 	View       coreprotocol.RemoteAccessView
@@ -92,27 +94,94 @@ func (r *remoteAccessState) listening() bool {
 	return r.loaded && r.view.Config.Enabled && r.view.URL != "" && r.view.ListenError == ""
 }
 
-// Keep one listen address, whether the owner chose a preset or typed a bind.
-func remoteListenOptions(address string) []ui.FormOption {
-	_, port, err := net.SplitHostPort(address)
-	if err != nil {
+func remoteListenPort(address string) string {
+	first, _, _ := strings.Cut(address, ",")
+	_, port, err := net.SplitHostPort(first)
+	if err != nil || network.ValidateListenAddress(net.JoinHostPort("127.0.0.1", port)) != nil {
 		_, port, _ = net.SplitHostPort(network.DefaultSettings().RemoteListenAddress)
 	}
-	options := []ui.FormOption{
-		{ID: net.JoinHostPort("127.0.0.1", port), Label: "Only this computer", Detail: "Also for a proxy on it"},
-		{ID: net.JoinHostPort("0.0.0.0", port), Label: "Your network", Detail: "Phones and other computers"},
+	return port
+}
+
+func remoteListenOptions(address string, interfaces []network.RemoteInterface) []ui.FormOption {
+	port := remoteListenPort(address)
+	option := func(host, label, detail string) ui.FormOption {
+		return ui.FormOption{ID: net.JoinHostPort(host, port), Label: label, Detail: detail}
 	}
-	if address != options[0].ID && address != options[1].ID {
-		options = append(options, ui.FormOption{ID: address, Label: address})
+	automatic := option(network.AutomaticHost, "Automatic", "No local network")
+	if best, ok := network.AutomaticInterface(interfaces); ok {
+		automatic.Detail = best.Name + " · " + best.Address
+		automatic.CompactDetail = best.Name
+	}
+	options := []ui.FormOption{
+		option("127.0.0.1", "Only this computer", "127.0.0.1"),
+		automatic,
+	}
+	for _, item := range interfaces {
+		detail := item.Address
+		if item.Tunnel {
+			detail = "Tunnel · " + detail
+		} else if item.Virtual {
+			detail = "Virtual · " + detail
+		}
+		adapter := option(network.InterfaceHost(item.Name), item.Name, detail)
+		adapter.CompactDetail = item.Address
+		options = append(options, adapter)
+	}
+	options = append(options, option("0.0.0.0", "All IPv4 interfaces", "0.0.0.0"))
+	for _, choice := range network.ListenChoices(address) {
+		if slices.ContainsFunc(options, func(o ui.FormOption) bool { return o.ID == choice }) {
+			continue
+		}
+		host, _, _ := net.SplitHostPort(choice)
+		if name, ok := network.InterfaceName(host); ok {
+			options = append(options, option(host, name, "Offline"))
+		} else {
+			options = append(options, ui.FormOption{ID: choice, Label: choice})
+		}
 	}
 	return options
 }
 
 func remoteListenField(address string) *ui.FieldState {
-	f := ui.SelectFieldState(fieldRemoteListen, "Reachable from", address, remoteListenOptions(address), "Only devices that you pair can use Crude.")
-	f.AllowCustomValue = true
-	f.Placeholder = "Choose or enter host:port"
-	return f
+	value := ui.StringsValue(network.ListenChoices(address))
+	return &ui.FieldState{ID: fieldRemoteListen, Label: "Reachable from", Type: ui.FieldMultiSelect, Value: value, Initial: value,
+		Description:      "Choose one or more interfaces. The first online choice sets the pairing address.",
+		AllowCustomValue: true, FilterPlaceholder: "Search or enter host:port",
+		Validator: func(value ui.FieldValue) []string {
+			if network.ValidateListenAddress(value.String()) != nil {
+				return []string{"Choose an interface or enter a host and port, such as 192.168.1.5:7340."}
+			}
+			return nil
+		},
+	}
+}
+
+// An interface toggles independently. A preset or a typed host replaces the
+// selection. Removing the last choice returns to loopback, never a wildcard.
+func (m *Model) changeRemoteListen(field *ui.FieldState) {
+	values := field.Value.Strings()
+	if values == nil && field.Value.String() != "" {
+		values = network.ListenChoices(field.Value.String())
+	}
+	if len(values) == 0 {
+		values = []string{field.Options[0].ID}
+	}
+	last := values[len(values)-1]
+	isInterface := func(id string) bool {
+		host, _, _ := net.SplitHostPort(id)
+		_, ok := network.InterfaceName(host)
+		return ok
+	}
+	if isInterface(last) {
+		values = slices.DeleteFunc(slices.Clone(values), func(id string) bool { return !isInterface(id) })
+	} else {
+		values = []string{last}
+	}
+	field.Value = ui.StringsValue(values)
+	field.Dirty = !field.Value.Equal(field.Initial)
+	field.Options = remoteListenOptions(field.Value.String(), m.remoteAccess.view.Interfaces)
+	field.Validate()
 }
 
 func (m *Model) buildRemoteAccessForm(settings network.Settings) *ui.FormModel {
@@ -147,10 +216,10 @@ func (m *Model) remoteStatus() string {
 		return "Loading devices…"
 	case !r.loaded:
 		return "Select Refresh to load devices."
-	case !v.Config.Enabled:
-		return "Off. Pair a device to turn it on."
 	case v.ListenError != "":
 		return "Not listening · " + v.ListenError
+	case !v.Config.Enabled:
+		return "Off. Pair a device to turn it on."
 	case v.URL == "":
 		return "Starting…"
 	case v.Pairing.Open && len(v.Pairing.Requests) > 0:
@@ -181,10 +250,14 @@ func (m *Model) remoteAccessForm(draft []*ui.FieldState) *ui.FormModel {
 			f.ReadOnly = !local
 		}
 	}
+	draft[1].Options = remoteListenOptions(draft[1].Value.String(), v.Interfaces)
 	fields := []*ui.FieldState{draft[0], draft[1], ui.ReadOnlyFieldState(fieldRemoteStatus, "Status", m.remoteStatus(), "")}
 	if local && r.listening() {
 		address, _, _ := strings.Cut(v.URL, "#")
 		fields = append(fields, ui.ReadOnlyFieldState("remote-url", "Address", address, "Open this address on a paired device."))
+		if len(v.AdditionalURLs) > 0 {
+			fields = append(fields, ui.ReadOnlyFieldState("remote-other-urls", "Also available at", strings.Join(v.AdditionalURLs, "\n"), "Use an address on the same network as your device."))
+		}
 	}
 	// Identities are for a person who wants to check them, so they are in
 	// Advanced: pairing itself compares what counts.
@@ -276,6 +349,8 @@ func (m *Model) cancelRemoteAccess() {
 	r.scanned = false
 	r.certificates = coreprotocol.RemoteCertificates{}
 	r.latest = coreprotocol.RemoteAccessView{}
+	r.loaded = false
+	r.view = coreprotocol.RemoteAccessView{}
 }
 
 func (m *Model) beginRemoteAccess(operation, id string) tea.Cmd {
@@ -351,16 +426,17 @@ func (m *Model) watchRemoteAccess() tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.watching = cancel
 	admin, generation, revision := r.admin, r.generation, max(r.view.Revision, r.latest.Revision)
+	sequence := r.watchSequence
 	return func() tea.Msg {
 		defer cancel()
 		view, err := admin.WatchRemoteAccess(ctx, revision)
-		return RemoteAccessWatchMsg{Target: m, Generation: generation, View: view, Err: err}
+		return RemoteAccessWatchMsg{Target: m, Generation: generation, Sequence: sequence, View: view, Err: err}
 	}
 }
 
 func (m *Model) applyRemoteAccessWatch(msg RemoteAccessWatchMsg) tea.Cmd {
 	r := &m.remoteAccess
-	if msg.Target != m || msg.Generation != r.generation || m.Scope() != setting.ScopeApplication {
+	if msg.Target != m || msg.Generation != r.generation || msg.Sequence != r.watchSequence || m.Scope() != setting.ScopeApplication {
 		return nil
 	}
 	r.watching = nil
@@ -510,6 +586,7 @@ func (s *WorkspaceSettingsSurface) handleRemoteAccessAction(action ui.Action) ui
 		if r.watching != nil {
 			r.watching()
 			r.watching = nil
+			r.watchSequence++
 		}
 		// A refresh trusts the host's answer, also after the core restarted
 		// and began its revisions again.

@@ -292,13 +292,29 @@ the pairing window with its link and QR code, pending requests with their emoji,
 paired devices and confirmed Revoke. Workspace scope and web attachments are
 read-only. The page watches the core's remote-access revision; pairing decisions
 and revocation are explicit operations. The public address takes precedence.
-Otherwise a wildcard listener advertises the local address of the default
-route, the address that other networks reach. Container and virtual machine
-bridges never carry it, so a server that runs Docker advertises its network
-address, not the bridge's. Without a default route it uses an IP on a running
-LAN interface, preferably a private IPv4 address, and the hostname only when no
-suitable address exists. Finding the route sends no packet and resolves no name. Set the public address explicitly for a particular network,
-proxy or TLS certificate name. Advertising a link never expands the bind.
+Otherwise **Automatic** binds one local interface. The core ranks running
+adapters by hardware and link properties, subnet, address family and route.
+It prefers a physical LAN to a tunnel even if the VPN owns the default route.
+Windows uses IP Helper, Linux uses sysfs when available, and other systems use
+portable interface flags, addresses and name hints. Route lookups send no
+packets. No privilege, network scan or external service is required. An adapter
+that emulates ordinary Ethernet can be indistinguishable from a LAN; select the
+wanted interface explicitly in that case.
+
+`remote_listen_address` stores one ordered selection as a single preference.
+`@lan:port` is automatic. `@if/<query-escaped name>:port` follows the named
+interface. Multiple selections use comma-separated addresses on the same
+port. A literal host and port stay fixed. `0.0.0.0` explicitly opens all IPv4
+interfaces, including VPNs. A wildcard advertises the highest-ranked compatible
+address or, if none exists, the host name. Advertising never expands the bind.
+The first selected interface that is online supplies the pairing link.
+The other live addresses appear on Access. Automatic HTTPS includes
+all selected IP addresses in the certificate. Changing the selection reserves
+all new sockets before saving and reuses unchanged ones. A failed change
+releases the new sockets and restores any displaced wildcard or specific binds.
+Every 15 seconds while using dynamic addresses the host checks for adapter
+changes. If the selection is unavailable, Crude withdraws the link rather than
+opening another interface. It checks again when the network changes.
 
 Automatic keeps plain HTTP for loopback and an explicitly configured reverse
 proxy. A direct network bind uses HTTPS with a self-signed RSA-2048/SHA-256

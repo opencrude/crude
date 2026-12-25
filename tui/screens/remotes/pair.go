@@ -13,6 +13,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/core/remoteconn"
 	"crude/core/remotelink"
+	"crude/internal/network"
 	"crude/internal/qrcode"
 	"crude/tui/cell"
 	"crude/tui/rendering"
@@ -828,14 +829,14 @@ func (p *PairDevice) HandleAction(ctx ui.EventContext, action ui.Action) ui.Even
 }
 
 // NetworkAddress is where the host must listen so that other devices reach
-// it: the address in its settings, but every interface instead of loopback. A
+// it: the address in its settings, but the best LAN instead of loopback. A
 // public address already leads to the loopback listener.
 func NetworkAddress(c coreprotocol.RemoteAccessConfig) string {
 	host, port, err := net.SplitHostPort(c.ListenAddress)
 	if err != nil || c.PublicURL != "" || !net.ParseIP(host).IsLoopback() && !strings.EqualFold(host, "localhost") {
 		return c.ListenAddress
 	}
-	return net.JoinHostPort("0.0.0.0", port)
+	return net.JoinHostPort(network.AutomaticHost, port)
 }
 
 // answer gives the owner's answer for the device on screen.

@@ -38,6 +38,8 @@ type ListItem struct {
 	Folded      bool          // the owned subtree is currently hidden
 	Prose       bool          // text is prose: the subtitle keeps its start; search matches words
 	Payload     any           // optional feature data (e.g. menu section/item index)
+
+	CompactDetail string // Short detail to preserve when both columns do not fit.
 }
 
 // RowBadges are a small group of whole, non-interactive badges. Their order is
@@ -746,9 +748,23 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			}
 			l.modelLayout.paint(buf, x+prefixW, y, 0, item.model, item.Label, fg, muted, bg, attr)
 		} else {
-			paintMenuDetail(buf, x+prefixW, y, available, item.Label, item.Detail, fg, muted, bg, attr)
+			label, detail := item.menuText(available)
+			paintMenuDetail(buf, x+prefixW, y, available, label, detail, fg, muted, bg, attr)
 		}
 	}
+}
+
+// A short fact such as an address is ambiguous if clipped. Prefer the
+// compact fact and keep both ends of a long name to distinguish similar rows.
+func (item *ListItem) menuText(width int) (string, string) {
+	if item.CompactDetail == "" || rendering.VisibleWidth(item.Label)+TableMinGap+rendering.VisibleWidth(item.Detail) <= width {
+		return item.Label, item.Detail
+	}
+	room := width - TableMinGap - rendering.VisibleWidth(item.CompactDetail)
+	if room < 5 {
+		return item.Label, item.Detail
+	}
+	return rendering.TruncateMiddleVisual(item.Label, room, "…"), item.CompactDetail
 }
 
 // paintTouchLine paints one line of a touch row. The item is one touch

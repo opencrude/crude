@@ -6,6 +6,7 @@ import (
 	"crude/agent/memory"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
+	"crude/internal/network"
 	"crude/internal/terminalvt"
 	"crude/text/fileindex"
 	"crude/text/textencoding"
@@ -22930,8 +22931,8 @@ func (z *RemoteAccessConfig) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *RemoteAccessView) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 8
-	o = append(o, 0x98)
+	// array header, size 10
+	o = append(o, 0x9a)
 	o = msgp.AppendUint64(o, z.Revision)
 	o, err = z.Config.MarshalMsg(o)
 	if err != nil {
@@ -22939,6 +22940,14 @@ func (z *RemoteAccessView) MarshalMsg(b []byte) (o []byte, err error) {
 		return
 	}
 	o = msgp.AppendString(o, z.URL)
+	if z.AdditionalURLs == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.AdditionalURLs)))
+		for za0001 := range z.AdditionalURLs {
+			o = msgp.AppendString(o, z.AdditionalURLs[za0001])
+		}
+	}
 	o = msgp.AppendString(o, z.CertificateSHA256)
 	o = msgp.AppendString(o, z.Fingerprint)
 	o, err = z.Pairing.MarshalMsg(o)
@@ -22950,10 +22959,22 @@ func (z *RemoteAccessView) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendNil(o)
 	} else {
 		o = msgp.AppendArrayHeader(o, uint32(len(z.Devices)))
-		for za0001 := range z.Devices {
-			o, err = z.Devices[za0001].MarshalMsg(o)
+		for za0002 := range z.Devices {
+			o, err = z.Devices[za0002].MarshalMsg(o)
 			if err != nil {
-				err = msgp.WrapError(err, "Devices", za0001)
+				err = msgp.WrapError(err, "Devices", za0002)
+				return
+			}
+		}
+	}
+	if z.Interfaces == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Interfaces)))
+		for za0003 := range z.Interfaces {
+			o, err = z.Interfaces[za0003].MarshalMsg(o)
+			if err != nil {
+				err = msgp.WrapError(err, "Interfaces", za0003)
 				return
 			}
 		}
@@ -22974,8 +22995,8 @@ func (z *RemoteAccessView) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 8 {
-		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
+	if zb0001 != 10 {
+		err = msgp.ArrayError{Wanted: 10, Got: zb0001}
 		return
 	}
 	z.Revision, bts, err = msgp.ReadUint64Bytes(bts)
@@ -22992,6 +23013,33 @@ func (z *RemoteAccessView) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	if err != nil {
 		err = msgp.WrapError(err, "URL")
 		return
+	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.AdditionalURLs = nil
+	} else {
+		var zb0002 uint32
+		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "AdditionalURLs")
+			return
+		}
+		if uint64(zb0002)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.AdditionalURLs != nil && cap(z.AdditionalURLs) >= int(zb0002) {
+			z.AdditionalURLs = (z.AdditionalURLs)[:zb0002]
+		} else {
+			z.AdditionalURLs = make([]string, zb0002)
+		}
+		for za0001 := range z.AdditionalURLs {
+			z.AdditionalURLs[za0001], bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "AdditionalURLs", za0001)
+				return
+			}
+		}
 	}
 	z.CertificateSHA256, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
@@ -23012,25 +23060,52 @@ func (z *RemoteAccessView) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		bts = bts[1:]
 		z.Devices = nil
 	} else {
-		var zb0002 uint32
-		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		var zb0003 uint32
+		zb0003, bts, err = msgp.ReadArrayHeaderBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Devices")
 			return
 		}
-		if uint64(zb0002)*1 > uint64(len(bts)) {
+		if uint64(zb0003)*1 > uint64(len(bts)) {
 			err = msgp.ErrShortBytes
 			return
 		}
-		if z.Devices != nil && cap(z.Devices) >= int(zb0002) {
-			z.Devices = (z.Devices)[:zb0002]
+		if z.Devices != nil && cap(z.Devices) >= int(zb0003) {
+			z.Devices = (z.Devices)[:zb0003]
 		} else {
-			z.Devices = make([]RemoteDevice, zb0002)
+			z.Devices = make([]RemoteDevice, zb0003)
 		}
-		for za0001 := range z.Devices {
-			bts, err = z.Devices[za0001].UnmarshalMsg(bts)
+		for za0002 := range z.Devices {
+			bts, err = z.Devices[za0002].UnmarshalMsg(bts)
 			if err != nil {
-				err = msgp.WrapError(err, "Devices", za0001)
+				err = msgp.WrapError(err, "Devices", za0002)
+				return
+			}
+		}
+	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Interfaces = nil
+	} else {
+		var zb0004 uint32
+		zb0004, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Interfaces")
+			return
+		}
+		if uint64(zb0004)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Interfaces != nil && cap(z.Interfaces) >= int(zb0004) {
+			z.Interfaces = (z.Interfaces)[:zb0004]
+		} else {
+			z.Interfaces = make([]network.RemoteInterface, zb0004)
+		}
+		for za0003 := range z.Interfaces {
+			bts, err = z.Interfaces[za0003].UnmarshalMsg(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Interfaces", za0003)
 				return
 			}
 		}
@@ -23046,9 +23121,17 @@ func (z *RemoteAccessView) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *RemoteAccessView) Msgsize() (s int) {
-	s = 1 + msgp.Uint64Size + z.Config.Msgsize() + msgp.StringPrefixSize + len(z.URL) + msgp.StringPrefixSize + len(z.CertificateSHA256) + msgp.StringPrefixSize + len(z.Fingerprint) + z.Pairing.Msgsize() + msgp.ArrayHeaderSize
-	for za0001 := range z.Devices {
-		s += z.Devices[za0001].Msgsize()
+	s = 1 + msgp.Uint64Size + z.Config.Msgsize() + msgp.StringPrefixSize + len(z.URL) + msgp.ArrayHeaderSize
+	for za0001 := range z.AdditionalURLs {
+		s += msgp.StringPrefixSize + len(z.AdditionalURLs[za0001])
+	}
+	s += msgp.StringPrefixSize + len(z.CertificateSHA256) + msgp.StringPrefixSize + len(z.Fingerprint) + z.Pairing.Msgsize() + msgp.ArrayHeaderSize
+	for za0002 := range z.Devices {
+		s += z.Devices[za0002].Msgsize()
+	}
+	s += msgp.ArrayHeaderSize
+	for za0003 := range z.Interfaces {
+		s += z.Interfaces[za0003].Msgsize()
 	}
 	s += msgp.StringPrefixSize + len(z.ListenError)
 	return

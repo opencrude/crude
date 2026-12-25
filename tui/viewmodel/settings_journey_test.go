@@ -12,6 +12,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/core/coreprotocol"
+	"crude/internal/network"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/accounting"
@@ -42,6 +43,12 @@ func settingsJourney(t *testing.T, w, h int) *App {
 	wsOf(app).SetAppDefaults(cfg)
 	if os.Getenv("CRUDE_VISUAL_REMOTE_ACCESS") == "1" {
 		view := integrationListeningView(coreprotocol.RemoteDevice{ID: "tablet", Name: "Tablet", CreatedAt: time.Now().AddDate(0, -1, 0), LastSeen: time.Now(), Fingerprint: "gfedcbahijklmnopqrstuvwxyz234567"}, coreprotocol.RemoteDevice{ID: "laptop", Name: "Studio laptop", CreatedAt: time.Now().AddDate(0, -2, 0), LastSeen: time.Now().Add(-3 * time.Hour), Fingerprint: "234567abcdefghijklmnopqrstuvwxyz"})
+		view.Interfaces = []network.RemoteInterface{
+			{Name: "Wi-Fi", Address: "192.168.1.25"},
+			{Name: "Ethernet", Address: "192.168.0.8"},
+			{Name: "Work VPN", Address: "10.8.0.2", Tunnel: true},
+			{Name: "vEthernet (Default Switch)", Address: "172.20.16.1", Virtual: true},
+		}
 		view.CertificateSHA256 = strings.Repeat("12AB", 16)
 		app.ws = &integrationRemoteHost{Workspace: app.ws, local: true, view: view}
 	}

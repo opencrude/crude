@@ -160,17 +160,8 @@ func Normalize(s Settings) Settings {
 // DNS, environment, or other external I/O.
 func (s Settings) Validate() error {
 	s = Normalize(s)
-	host, port, err := net.SplitHostPort(s.RemoteListenAddress)
-	if err != nil || strings.ContainsAny(host, "\x00\r\n /@") || len(host) > 253 {
-		return errors.New("remote_listen_address must be a listen host:port")
-	}
-	if host != "" {
-		if _, err := canonicalHost(host); err != nil {
-			return errors.New("remote_listen_address must contain a valid listen host")
-		}
-	}
-	if _, err := parsePort(port); err != nil {
-		return errors.New("remote_listen_address must contain a port between 1 and 65535")
+	if err := ValidateListenAddress(s.RemoteListenAddress); err != nil {
+		return err
 	}
 	if s.RemotePublicURL != "" {
 		u, err := url.Parse(s.RemotePublicURL)

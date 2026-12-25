@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/internal/network"
 	"crude/tui/screens/remotes"
 	"crude/tui/ui"
 )
@@ -57,8 +58,8 @@ func (m *Model) allowRemoteAccess() {
 	config.PublicURL = strings.TrimSpace(m.value(catNetworkRemoteAccess, fieldRemotePublicURL))
 	address := remotes.NetworkAddress(config)
 	// One edit: no save may turn access on for this computer alone.
-	enabled.Value, listen.Value = ui.StringValue("on"), ui.StringValue(address)
-	listen.Options = remoteListenOptions(address)
+	enabled.Value, listen.Value = ui.StringValue("on"), ui.StringsValue(network.ListenChoices(address))
+	listen.Options = remoteListenOptions(address, m.remoteAccess.view.Interfaces)
 	for _, f := range []*ui.FieldState{enabled, listen} {
 		f.Dirty = !f.Value.Equal(f.Initial)
 		f.Validate()
@@ -93,11 +94,12 @@ func (s *WorkspaceSettingsSurface) accessContent(form *ui.FormModel) *ui.FormMod
 		return formModel()
 	}
 	pair := ui.ActionBarButton{Label: "Pair a device", Action: "settings.remote.pair", Variant: ui.VariantPrimary, Enabled: !state.busy}
+	refresh := ui.ActionBarButton{Label: "Refresh", Action: "settings.remote.refresh", Enabled: !state.busy}
 	switch {
 	case !state.loaded && !state.busy:
-		r.actions.SetButtons(ui.ActionBarButton{Label: "Refresh", Action: "settings.remote.refresh", Enabled: true})
+		r.actions.SetButtons(refresh)
 	case v.ListenError != "":
-		r.actions.SetButtons() // the address needs a correction first
+		r.actions.SetButtons(refresh)
 	case v.Pairing.Open:
 		pair.Label = "Resume pairing"
 		if len(v.Pairing.Requests) > 0 {
@@ -105,7 +107,7 @@ func (s *WorkspaceSettingsSurface) accessContent(form *ui.FormModel) *ui.FormMod
 		}
 		r.actions.SetButtons(pair, ui.ActionBarButton{Label: "Stop pairing", Action: "settings.remote.stop-pairing", Enabled: !state.busy, Variant: ui.VariantSecondary})
 	default:
-		r.actions.SetButtons(pair)
+		r.actions.SetButtons(pair, refresh)
 	}
 	return form.View(accessFields(form)...)
 }

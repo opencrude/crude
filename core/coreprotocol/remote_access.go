@@ -1,6 +1,10 @@
 package coreprotocol
 
-import "time"
+import (
+	"time"
+
+	"crude/internal/network"
+)
 
 // Remote access commands. Every command requires an authenticated local host
 // session: a paired device can never list, approve or revoke devices.
@@ -20,7 +24,7 @@ const (
 // existing settings owner. The service does not create a second config file.
 type RemoteAccessConfig struct {
 	Enabled bool `json:"enabled"`
-	// ListenAddress is the TCP host:port of the HTTPS service.
+	// ListenAddress selects one or more host interfaces on a shared TCP port.
 	ListenAddress string `json:"listen_address"`
 	// PublicURL is the address that people open, for example a Tailscale or
 	// reverse-proxy URL. Empty means direct access.
@@ -87,12 +91,16 @@ type RemoteAccessView struct {
 	// URL is the address to open on a device, with the core fingerprint in
 	// its fragment. It is empty while the service is not listening.
 	URL string `json:"url"`
+	// AdditionalURLs lists the other direct addresses, without pairing fragments.
+	AdditionalURLs []string `json:"additional_urls"`
 	// CertificateSHA256 is the browser-verifiable digest of a local self-signed leaf.
 	CertificateSHA256 string `json:"certificate_sha256"`
 	// Fingerprint identifies the core's public link identity.
 	Fingerprint string         `json:"fingerprint"`
 	Pairing     RemotePairing  `json:"pairing"`
 	Devices     []RemoteDevice `json:"devices"`
+	// Interfaces lists active adapters on the host, in pairing preference order.
+	Interfaces []network.RemoteInterface `json:"interfaces"`
 	// ListenError is the reason the service is not listening, if any.
 	ListenError string `json:"listen_error"`
 }
