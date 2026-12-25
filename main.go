@@ -9,6 +9,7 @@ import (
 	_ "net/http/pprof" // registers handlers on http.DefaultServeMux
 	"os"
 
+	"crude/agent/harness"
 	"crude/app"
 	"crude/internal/clipboard"
 	"crude/internal/console"
@@ -23,6 +24,9 @@ func main() {
 		os.Exit(code)
 	}
 	if code, ok := clipboard.RunHelper(os.Args[1:]); ok {
+		os.Exit(code)
+	}
+	if code, ok := harness.RunHelper(os.Args[1:]); ok {
 		os.Exit(code)
 	}
 	// Suppress slog globally: powernap uses slog.Default() which writes to

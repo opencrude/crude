@@ -1,0 +1,434 @@
+package harness
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	acp "github.com/coder/acp-go-sdk"
+
+	"crude/agent/prompt"
+	"crude/agent/provider"
+	"crude/agent/turnloop"
+)
+
+// openedSession is an agent session ready for a prompt.
+type openedSession struct {
+	id    acp.SessionId
+	route *sessionRoute
+	// from is the index of the first message in turn.Messages that the
+	// agent session does not hold.
+	from int
+	// fresh is a new agent session that holds none of the conversation.
+	fresh bool
+	// lost is why the agent could not open the session that this Crude
+	// agent used before, when a new session replaces it.
+	lost error
+	// imported is an agent session that the Crude session adopted from the
+	// agent's own history and that no turn used yet.
+	imported bool
+}
+
+// open finds or starts the agent session for a turn.
+func (r *Runner) open(ctx context.Context, proc *process, address provider.AgentAddress, turn *turnloop.ExternalTurn) (openedSession, error) {
+	a := turn.Agent
+	cwd := workDir(a)
+	binding, ok := r.Bindings.Get(turn.SessionID, string(a.AgentID), address.ID())
+	imported := false
+	if !ok && a.ParentID == "" {
+		// A session imported from the agent's history names no Crude agent
+		// yet: the first turn of the main agent adopts it.
+		binding, ok = r.Bindings.Get(turn.SessionID, "", address.ID())
+		imported = ok
+	}
+	var lost error
+	if ok && binding.Cwd == cwd {
+		from := -1
+		if binding.Synced == "" {
+			from = 0
+		}
+		for i, message := range turn.Messages {
+			if message.InternalID == binding.Synced {
+				from = i + 1
+			}
+		}
+		// A synced message that is gone from the context means Crude
+		// compacted or rewound it. The agent's session holds a history that
+		// Crude no longer has, so a new session starts from Crude's.
+		if from >= 0 {
+			id := acp.SessionId(binding.Session)
+			r.holders.take(ctx, address.ID(), id, proc)
+			route, err := r.attach(ctx, proc, id, cwd, turn, binding.Instructed)
+			if err != nil && proc.alive() && isAuthRequired(err) {
+				if err := authenticate(ctx, proc, err); err != nil {
+					return openedSession{}, err
+				}
+				route, err = r.attach(ctx, proc, id, cwd, turn, binding.Instructed)
+			}
+			if err == nil {
+				route.setCost(binding.Cost, binding.CostKnown)
+				return openedSession{id: id, route: route, from: from, imported: imported}, nil
+			}
+			if !proc.alive() {
+				return openedSession{}, proc.failure("open its session", err)
+			}
+			if ctx.Err() != nil {
+				return openedSession{}, ctx.Err()
+			}
+			lost = err
+		}
+	}
+	id, err := r.create(ctx, proc, cwd, turn)
+	if err != nil {
+		return openedSession{}, err
+	}
+	r.holders.take(ctx, address.ID(), id, proc)
+	return openedSession{id: id, route: proc.client.route(id), from: 0, fresh: true, lost: lost}, nil
+}
+
+// sessionSetup is what Crude gives an agent session when the agent opens it:
+// Crude's own tools and Crude's instructions.
+type sessionSetup struct {
+	link    *toolLink
+	servers []acp.McpServer
+	system  *acp.SystemPrompt
+}
+
+func (r *Runner) setup(proc *process, turn *turnloop.ExternalTurn) sessionSetup {
+	out := sessionSetup{servers: []acp.McpServer{}}
+	if turn == nil {
+		return out
+	}
+	link, err := r.tools.open(turn.Tools(), proc.steers)
+	if err == nil {
+		var server acp.McpServer
+		if server, err = link.config(proc.init.AgentCapabilities.McpCapabilities, r.Pool.Installer.Executable); err == nil {
+			out.link, out.servers = link, append(out.servers, server)
+		} else {
+			link.close()
+		}
+	}
+	if err != nil {
+		turn.Status(fmt.Sprintf("%s works without Crude's own tools: %v.", proc.command.displayName(), err))
+	}
+	if proc.init.AgentCapabilities.SessionCapabilities.SystemPrompt != nil {
+		out.system = &acp.SystemPrompt{
+			Mode:    acp.SystemPromptModeAppend,
+			Content: []acp.ContentBlock{acp.TextBlock(prompt.AgentProgram(turn.SystemPrompt))},
+		}
+	}
+	return out
+}
+
+// attach makes a known agent session ready in this process. A session that
+// the process already serves needs nothing; else Crude resumes it, or loads
+// it when the agent cannot resume.
+func (r *Runner) attach(ctx context.Context, proc *process, id acp.SessionId, cwd string, turn *turnloop.ExternalTurn, instructed bool) (*sessionRoute, error) {
+	if route := proc.client.find(id); route != nil {
+		return route, nil
+	}
+	capabilities := proc.init.AgentCapabilities
+	if capabilities.SessionCapabilities.Resume == nil && !capabilities.LoadSession {
+		return nil, errors.New("the agent cannot open an earlier session")
+	}
+	setup := r.setup(proc, turn)
+	// An agent that loads a session replays its history first. Crude has that
+	// history already, so the replay goes to no turn.
+	route := proc.client.route(id)
+	var config []acp.SessionConfigOption
+	var modes *acp.SessionModeState
+	var err error
+	if capabilities.SessionCapabilities.Resume != nil {
+		var response acp.ResumeSessionResponse
+		response, err = proc.conn.ResumeSession(ctx, acp.ResumeSessionRequest{SessionId: id, Cwd: cwd, McpServers: setup.servers, SystemPrompt: setup.system})
+		config, modes = response.ConfigOptions, response.Modes
+	} else {
+		var response acp.LoadSessionResponse
+		response, err = proc.conn.LoadSession(ctx, acp.LoadSessionRequest{SessionId: id, Cwd: cwd, McpServers: setup.servers, SystemPrompt: setup.system})
+		config, modes = response.ConfigOptions, response.Modes
+	}
+	if err != nil {
+		proc.client.forget(id)
+		setup.link.close()
+		return nil, err
+	}
+	route.start(setup.link, config, modes, instructed || setup.system != nil)
+	return route, nil
+}
+
+// create starts a new agent session. A nil turn makes a session without
+// Crude's tools, for a question about the agent itself.
+func (r *Runner) create(ctx context.Context, proc *process, cwd string, turn *turnloop.ExternalTurn) (acp.SessionId, error) {
+	setup := r.setup(proc, turn)
+	request := acp.NewSessionRequest{Cwd: cwd, McpServers: setup.servers, SystemPrompt: setup.system}
+	response, err := proc.conn.NewSession(ctx, request)
+	if err != nil && isAuthRequired(err) {
+		if err := authenticate(ctx, proc, err); err != nil {
+			setup.link.close()
+			return "", err
+		}
+		response, err = proc.conn.NewSession(ctx, request)
+	}
+	if err != nil {
+		setup.link.close()
+		if isAuthRequired(err) {
+			return "", turnloop.ExternalSetupError(authError(proc, err))
+		}
+		return "", proc.failure("start a session", err)
+	}
+	proc.client.route(response.SessionId).start(setup.link, response.ConfigOptions, response.Modes, setup.system != nil)
+	return response.SessionId, nil
+}
+
+func isAuthRequired(err error) bool {
+	var request *acp.RequestError
+	return errors.As(err, &request) && request.Code == acp.NewAuthRequired(nil).Code
+}
+
+// authenticate signs in with the agent's own method, when it has one that
+// needs no terminal.
+func authenticate(ctx context.Context, proc *process, cause error) error {
+	for _, method := range proc.init.AuthMethods {
+		if method.Agent == nil {
+			continue
+		}
+		if _, err := proc.conn.Authenticate(ctx, acp.AuthenticateRequest{MethodId: method.Agent.Id}); err == nil {
+			return nil
+		}
+	}
+	return turnloop.ExternalSetupError(authError(proc, cause))
+}
+
+// authError tells the person how to sign in to an agent.
+func authError(proc *process, cause error) error {
+	name := proc.command.displayName()
+	for _, method := range proc.init.AuthMethods {
+		if method.Terminal == nil {
+			continue
+		}
+		command := append([]string{proc.command.Path}, proc.command.Args...)
+		command = append(command, method.Terminal.Args...)
+		return fmt.Errorf("%s needs you to sign in. Run this command in a terminal, then send your message again: %s", name, quoteCommand(command))
+	}
+	var request *acp.RequestError
+	if errors.As(cause, &request) && strings.TrimSpace(request.Message) != "" {
+		return fmt.Errorf("%s needs you to sign in: %s", name, request.Message)
+	}
+	return fmt.Errorf("%s needs you to sign in. Sign in with the agent program itself, then send your message again", name)
+}
+
+func quoteCommand(parts []string) string {
+	quoted := make([]string, len(parts))
+	for i, part := range parts {
+		if part == "" || strings.ContainsAny(part, " \t\"'\\$`") {
+			part = "'" + strings.ReplaceAll(part, "'", `'\''`) + "'"
+		}
+		quoted[i] = part
+	}
+	return strings.Join(quoted, " ")
+}
+
+// applyOptions sets the agent's model and reasoning level to the ones that
+// the person chose in Crude, when the agent offers them.
+func (r *Runner) applyOptions(ctx context.Context, proc *process, session openedSession, a *turnloop.Agent) {
+	wanted := map[acp.SessionConfigOptionCategory]string{
+		acp.SessionConfigOptionCategoryModel:        a.Model,
+		acp.SessionConfigOptionCategoryThoughtLevel: a.Provider.ThinkingEffort(),
+	}
+	for category, value := range wanted {
+		value = strings.TrimSpace(value)
+		if value == "" || value == DefaultModel {
+			continue
+		}
+		option, ok := session.route.option(category)
+		if !ok || strings.EqualFold(string(option.CurrentValue), value) {
+			continue
+		}
+		choice, ok := matchOption(option, value)
+		if !ok {
+			continue
+		}
+		response, err := proc.conn.SetSessionConfigOption(ctx, acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{
+			SessionId: session.id, ConfigId: option.Id, Value: choice,
+		}})
+		if err == nil {
+			session.route.setConfig(response.ConfigOptions)
+		}
+	}
+}
+
+func selectOptions(option *acp.SessionConfigOptionSelect) []acp.SessionConfigSelectOption {
+	var all []acp.SessionConfigSelectOption
+	if option.Options.Ungrouped != nil {
+		all = append(all, *option.Options.Ungrouped...)
+	}
+	if option.Options.Grouped != nil {
+		for _, group := range *option.Options.Grouped {
+			all = append(all, group.Options...)
+		}
+	}
+	return all
+}
+
+func matchOption(option *acp.SessionConfigOptionSelect, value string) (acp.SessionConfigValueId, bool) {
+	for _, choice := range selectOptions(option) {
+		if strings.EqualFold(string(choice.Value), value) {
+			return choice.Value, true
+		}
+	}
+	for _, choice := range selectOptions(option) {
+		if strings.EqualFold(choice.Name, value) {
+			return choice.Value, true
+		}
+	}
+	return "", false
+}
+
+// start fills the route of a session that the agent opened.
+func (r *sessionRoute) start(link *toolLink, config []acp.SessionConfigOption, modes *acp.SessionModeState, instructed bool) {
+	r.setConfig(config)
+	r.mu.Lock()
+	r.link, r.instructed = link, instructed
+	if modes != nil {
+		r.modes = *modes
+	}
+	r.mu.Unlock()
+}
+
+// toolLink is the session's connection to Crude's tools, or nil.
+func (r *sessionRoute) toolLink() *toolLink {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.link
+}
+
+// isInstructed reports whether the agent has Crude's instructions in this
+// session.
+func (r *sessionRoute) isInstructed() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.instructed
+}
+
+// sessionModes returns the modes of the agent session.
+func (r *sessionRoute) sessionModes() acp.SessionModeState {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.modes
+}
+
+// setMode records the mode that the agent changed to.
+func (r *sessionRoute) setMode(mode acp.SessionModeId) {
+	r.mu.Lock()
+	r.modes.CurrentModeId = mode
+	r.mu.Unlock()
+}
+
+// setCommands records the slash commands that the agent offers now.
+func (r *sessionRoute) setCommands(commands []acp.AvailableCommand) {
+	r.mu.Lock()
+	r.commands = commands
+	r.mu.Unlock()
+}
+
+func (r *sessionRoute) setInstructed(instructed bool) {
+	r.mu.Lock()
+	r.instructed = instructed
+	r.mu.Unlock()
+}
+
+func (r *sessionRoute) setConfig(options []acp.SessionConfigOption) {
+	if options == nil {
+		return
+	}
+	r.mu.Lock()
+	r.config = options
+	r.mu.Unlock()
+}
+
+func (r *sessionRoute) option(category acp.SessionConfigOptionCategory) (*acp.SessionConfigOptionSelect, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, option := range r.config {
+		if option.Select != nil && option.Select.Category != nil && *option.Select.Category == category {
+			copied := *option.Select
+			return &copied, true
+		}
+	}
+	return nil, false
+}
+
+func (r *sessionRoute) setContextWindow(tokens int) {
+	r.mu.Lock()
+	r.window = tokens
+	r.mu.Unlock()
+}
+
+// contextWindow is the session's context window in tokens, as the agent
+// last reported it, or 0.
+func (r *sessionRoute) contextWindow() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.window
+}
+
+// spillConversation saves the complete conversation that an agent did not
+// see, for a prompt that links to it. Each agent of a Crude session has one
+// file, which the next such prompt replaces.
+func (r *Runner) spillConversation(crudeSession, agent, text string) (string, error) {
+	if r.Bindings == nil || r.Bindings.Path == "" {
+		return "", errors.New("the harness has no data folder")
+	}
+	name := sanitizeFileName(crudeSession + "-" + agent)
+	path := filepath.Join(filepath.Dir(r.Bindings.Path), "conversations", name+".md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func sanitizeFileName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '-' || r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '_'
+	}, name)
+}
+
+func (r *sessionRoute) setCost(cost float64, known bool) {
+	r.mu.Lock()
+	r.cost, r.costKnown = cost, known
+	r.mu.Unlock()
+}
+
+func (r *sessionRoute) costState() (float64, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.cost, r.costKnown
+}
+
+// costDelta takes a cumulative session cost and returns the part that is
+// new since the last report.
+func (r *sessionRoute) costDelta(total float64) float64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delta := total - r.cost
+	if !r.costKnown || delta < 0 {
+		// The first report of a session that Crude did not start, or an
+		// agent that reset its count, has no known base.
+		if !r.costKnown && total >= 0 {
+			delta = total
+		} else {
+			delta = 0
+		}
+	}
+	r.cost, r.costKnown = total, true
+	return delta
+}

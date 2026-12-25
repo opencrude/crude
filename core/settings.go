@@ -51,6 +51,9 @@ func publicURL(raw string) string {
 			return raw
 		}
 	}
+	if provider.IsAgentAddress(raw) {
+		return publicAgentAddress(raw)
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return ""
@@ -59,6 +62,41 @@ func publicURL(raw string) string {
 	// URLs may carry query/fragment tokens; they are not a public projection.
 	u.RawQuery, u.Fragment = "", ""
 	return u.String()
+}
+
+// publicAgentAddress returns an agent address for a shell. Its env values can
+// be credentials, so a marker stands for each of them.
+func publicAgentAddress(raw string) string {
+	address, err := provider.ParseAgentAddress(raw)
+	if err != nil {
+		return ""
+	}
+	if len(address.Env) == 0 {
+		return raw
+	}
+	for name := range address.Env {
+		address.Env[name] = setting.StoredSecret
+	}
+	return address.String()
+}
+
+// storedAgentAddress puts the stored env values back in an address that a
+// shell edited.
+func storedAgentAddress(edited, before string) string {
+	address, err := provider.ParseAgentAddress(edited)
+	if err != nil {
+		return edited
+	}
+	stored, err := provider.ParseAgentAddress(before)
+	if err != nil {
+		return edited
+	}
+	for name, value := range address.Env {
+		if kept, ok := stored.Env[name]; ok && value == setting.StoredSecret {
+			address.Env[name] = kept
+		}
+	}
+	return address.String()
 }
 
 func publicCapabilities(value captypes.Settings, presence map[string]coreprotocol.ConnectionSecretPresence) captypes.Settings {
@@ -241,6 +279,9 @@ func resolveAccount(draft coreprotocol.AccountDraft, before provider.Account) (p
 	if out.Connection.ProviderURL, err = resolveSecret(draft.Endpoint, before.Connection.ProviderURL); err != nil {
 		return out, err
 	}
+	if provider.IsAgentAddress(out.Connection.ProviderURL) {
+		out.Connection.ProviderURL = storedAgentAddress(out.Connection.ProviderURL, before.Connection.ProviderURL)
+	}
 	if out.APIKey, err = resolveSecret(draft.APIKey, before.APIKey); err != nil {
 		return out, err
 	}
@@ -385,6 +426,10 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			}
 			models, err := operation(ctx)
 			if err != nil {
+				if provider.IsAgentAddress(account.Connection.ProviderURL) {
+					// The agent program says what it needs, such as a sign-in.
+					return rpccall.Fault(request, "models_failed", err.Error())
+				}
 				return rpccall.Fault(request, "models_failed", "Cannot fetch models. Check the account connection.")
 			}
 			return rpccall.Respond(request, coreprotocol.AccountModelsResult{Models: models})

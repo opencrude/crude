@@ -202,7 +202,7 @@ func TestAnAgentThatAsksForASignIn(t *testing.T) {
 				if reason := result.doneReason(); reason != "completed" {
 					t.Fatalf("done reason %q, events %+v", reason, result.events)
 				}
-				if got := strings.Join(methods, ","); got != "initialize,new-refused,authenticate,new,config,prompt" {
+				if got := strings.Join(methods, ","); got != "initialize,new-refused,authenticate,new,setup,config,prompt" {
 					t.Fatalf("agent log %s", got)
 				}
 			case "terminal":

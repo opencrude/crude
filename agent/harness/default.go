@@ -115,13 +115,16 @@ func Install() {
 
 // ListModels returns the models that an ACP agent offers. The first entry is
 // always the agent's own default, so an account works before the list is
-// known.
+// known. An agent with the models of another account offers those.
 func (h *Harness) ListModels(ctx context.Context, p *provider.Provider) ([]provider.ModelInfo, error) {
-	address, err := p.AgentAddress()
+	if models, linked, err := linkedModels(ctx, p); linked {
+		return models, err
+	}
+	want, err := h.Pool.launchOwn(p)
 	if err != nil {
 		return nil, err
 	}
-	key := address.String()
+	key := want.key
 	h.modelsMu.Lock()
 	if cached, ok := h.models[key]; ok && time.Since(cached.at) < modelsLifetime {
 		h.modelsMu.Unlock()
@@ -129,7 +132,7 @@ func (h *Harness) ListModels(ctx context.Context, p *provider.Provider) ([]provi
 	}
 	h.modelsMu.Unlock()
 
-	proc, err := h.Pool.get(ctx, address)
+	proc, err := h.Pool.get(ctx, want, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +141,7 @@ func (h *Harness) ListModels(ctx context.Context, p *provider.Provider) ([]provi
 	if err != nil {
 		cwd = string(filepath.Separator)
 	}
-	id, err := h.Runner.create(ctx, proc, cwd)
+	id, err := h.Runner.create(ctx, proc, cwd, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -176,4 +179,7 @@ func (h *Harness) ListModels(ctx context.Context, p *provider.Provider) ([]provi
 }
 
 // Close ends every agent program that the harness started.
-func (h *Harness) Close() { h.Pool.Close() }
+func (h *Harness) Close() {
+	h.Pool.Close()
+	h.Runner.tools.close()
+}

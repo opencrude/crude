@@ -35,6 +35,8 @@ type RuntimeMessage struct {
 	Prepare func(context.Context, []provider.ChatMessage) ([]provider.ChatMessage, error)
 	Admit   func([]provider.ChatMessage) error
 	Release func(string)
+	// passive is a fact for the context that needs no answer by itself.
+	passive bool
 }
 
 func (runtime RuntimeMessage) staged(ctx context.Context, current []provider.ChatMessage) ([]provider.ChatMessage, error) {
@@ -403,7 +405,7 @@ steps:
 					messages:     append([]provider.ChatMessage(nil), msgs[1:]...),
 					archive:      append([]provider.ChatMessage(nil), archiveMsgs...),
 					systemPrompt: systemPrompt, runtime: runtimeInput, stopID: stopID,
-					shownText: shownText,
+					shownText: shownText, prepared: true,
 				}, emit, blockResolveCh, sessionID)
 			}
 		}
@@ -459,22 +461,10 @@ steps:
 			if !slices.ContainsFunc(msgs, func(m provider.ChatMessage) bool { return m.Role == "assistant" }) {
 				wait = memoryRecallWait
 			}
-			if recall.settled(ctx, wait) {
-				admit, recallErr := recall.admit, recall.err
+			if notice, settled := a.settleRecall(ctx, recall, wait, emit, &warnedRecall); settled {
 				recall = nil
-				var block string
-				if admit != nil && recallErr == nil && ctx.Err() == nil {
-					block, recallErr = admit()
-				}
-				if block != "" {
-					notice := provider.NewTextMessage("user", block)
-					notice.Origin, notice.Visibility = provider.OriginRuntimeContext, provider.VisibilityContextOnly
-					appendWire(notice)
-				}
-				if recallErr != nil && ctx.Err() == nil && !errors.Is(recallErr, context.Canceled) && !warnedRecall {
-					warnedRecall = true
-					l.Warn("MEMORY", "recall_skipped", "error", recallErr.Error())
-					emit(AgentEvent{Type: "memory_recall_unavailable", Data: map[string]any{"reason": recallFailureReason(recallErr)}})
+				if notice != nil {
+					appendWire(*notice)
 				}
 			}
 		}
@@ -1708,7 +1698,7 @@ steps:
 				}
 				evidence = append(history, archiveMsgs...)
 			}
-			a.permissionEvidence = newPermissionEvidence(evidence)
+			a.setReviewEvidence(newPermissionEvidence(evidence))
 			resultCh := a.executeToolCalls(ctx, runCalls, batchEmit, blockResolveCh, step)
 			for received := 0; received < len(runCalls); {
 				var r execResult

@@ -123,6 +123,33 @@ func TestAccountDraftSecretKeepIsExplicitAndDetached(t *testing.T) {
 	}
 }
 
+// A person can edit an agent's address without seeing, or losing, the
+// credentials in its env values.
+func TestAgentAddressHidesItsEnvValues(t *testing.T) {
+	stored := provider.AgentAddress{Command: "my-agent", Args: []string{"--fast"}, Env: map[string]string{"TOKEN": "secret-token", "MODE": "one"}}
+	before := provider.Account{ID: "one", ProviderID: provider.CustomAgentTemplateID, Connection: provider.Template{
+		APIStandard: provider.AgentProtocolID, AuthType: provider.AuthNone, ProviderURL: stored.String(),
+	}}
+	public := publicAccount(before).Connection.ProviderURL
+	shown, err := provider.ParseAgentAddress(public)
+	if err != nil || strings.Contains(public, "secret-token") || shown.Command != "my-agent" || len(shown.Args) != 1 || len(shown.Env) != 2 {
+		t.Fatalf("public address = %q (%v)", public, err)
+	}
+	shown.Env["MODE"], shown.Account = "two", "lender"
+	edited := shown.String()
+	got, err := resolveAccount(coreprotocol.AccountDraft{ID: "one", ProviderID: before.ProviderID, Connection: before.Connection, Endpoint: coreprotocol.SecretString{Value: &edited}}, before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	address, err := provider.ParseAgentAddress(got.Connection.ProviderURL)
+	if err != nil || address.Env["TOKEN"] != "secret-token" || address.Env["MODE"] != "two" || address.Account != "lender" {
+		t.Fatalf("saved address = %+v (%v)", address, err)
+	}
+	if got := publicURL("acp:gemini?account=lender"); got != "acp:gemini?account=lender" {
+		t.Fatalf("the shell does not see the model account: %q", got)
+	}
+}
+
 func TestDraftModelsChecksIdentityWithoutConfigRevision(t *testing.T) {
 	ws := workspace.NewWorkspace(t.TempDir(), "", "tester", setting.Settings{}, coreTestLogger{})
 	defer ws.Close()

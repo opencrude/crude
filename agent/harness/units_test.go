@@ -96,7 +96,15 @@ func TestUnpackRefusesMembersOutsideTheFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(t.TempDir(), "agent")
-	if err := unpack(dir, "agent.tar.gz", "./agent", archive.Bytes()); err == nil {
+	file, err := os.Create(filepath.Join(t.TempDir(), "download"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, err := file.Write(archive.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := unpack(dir, "agent.tar.gz", "./agent", file); err == nil {
 		t.Fatal("an archive member outside the folder was unpacked")
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(dir), "escape")); err == nil {

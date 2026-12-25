@@ -2,15 +2,20 @@
   "launchers": [
     {
       "id": "npx",
-      "program": "npx",
-      "args": ["--yes"],
-      "missing": "Install Node.js, which includes npx, or install the agent program yourself."
+      "program": "npm",
+      "install": ["install", "--global", "--prefix", "{dir}", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error", "{package}"],
+      "bin": "bin",
+      "bin_windows": ".",
+      "missing": "Install Node.js, which includes npm, or install the agent program yourself."
     },
     {
       "id": "uvx",
-      "program": "uvx",
-      "args": [],
-      "missing": "Install uv, which includes uvx, or install the agent program yourself."
+      "program": "uv",
+      "install": ["tool", "install", "{package}"],
+      "env": {"UV_TOOL_DIR": "{dir}/tools", "UV_TOOL_BIN_DIR": "{dir}/bin"},
+      "bin": "bin",
+      "bin_windows": "bin",
+      "missing": "Install uv, or install the agent program yourself."
     }
   ]
 }

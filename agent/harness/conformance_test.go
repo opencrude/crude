@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/google/jsonschema-go/jsonschema"
+
+	acp "github.com/coder/acp-go-sdk"
 )
 
 // clientRequests are the requests that a client sends, with the schema types
@@ -130,6 +132,8 @@ func TestClientConformsToACPVersion1(t *testing.T) {
 		}
 		// The methods of the agent's requests, by id, to check Crude's answers.
 		asked := map[string]string{}
+		// An extension is used only after the agent offered it.
+		steers := false
 		reader := bufio.NewReader(file)
 		for {
 			line, err := reader.ReadBytes('\n')
@@ -144,6 +148,10 @@ func TestClientConformsToACPVersion1(t *testing.T) {
 					if message.Method != "" && message.ID != nil {
 						asked[string(message.ID)] = message.Method
 					}
+					var offer acp.InitializeResponse
+					if json.Unmarshal(orNull(message.Result), &offer) == nil && steersTurns(offer) {
+						steers = true
+					}
 					continue
 				}
 				var params, result any
@@ -151,6 +159,10 @@ func TestClientConformsToACPVersion1(t *testing.T) {
 				_ = json.Unmarshal(orNull(message.Result), &result)
 				switch {
 				case message.Method != "" && message.ID != nil:
+					if message.Method == steeringMethod && steers {
+						covered["extension "+message.Method]++
+						continue
+					}
 					types, ok := clientRequests[message.Method]
 					if !ok {
 						t.Errorf("Crude sent the request %q, which the client role does not have", message.Method)

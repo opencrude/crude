@@ -64,6 +64,31 @@ func (r *MemoryRecall) discard() {
 	}
 }
 
+// settleRecall ends a recall whose choice is ready within wait. It returns the
+// context message with the chosen memories, if any, and whether the recall
+// ended. The person is told about a failed choice once.
+func (a *Agent) settleRecall(ctx context.Context, recall *MemoryRecall, wait time.Duration, emit func(AgentEvent), warned *bool) (*provider.ChatMessage, bool) {
+	if !recall.settled(ctx, wait) {
+		return nil, false
+	}
+	admit, err := recall.admit, recall.err
+	block := ""
+	if admit != nil && err == nil && ctx.Err() == nil {
+		block, err = admit()
+	}
+	if err != nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) && !*warned {
+		*warned = true
+		a.logger.Warn("MEMORY", "recall_skipped", "error", err.Error())
+		emit(AgentEvent{Type: "memory_recall_unavailable", Data: map[string]any{"reason": recallFailureReason(err)}})
+	}
+	if block == "" {
+		return nil, true
+	}
+	notice := provider.NewTextMessage("user", block)
+	notice.Origin, notice.Visibility = provider.OriginRuntimeContext, provider.VisibilityContextOnly
+	return &notice, true
+}
+
 func recallFailureReason(err error) string {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):

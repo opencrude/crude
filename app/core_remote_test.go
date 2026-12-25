@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -415,6 +416,11 @@ func TestCoreRemoteAddressChangeKeepsLinks(t *testing.T) {
 // access off for it, the connected device stays, and a change that does not
 // happen gives the port back.
 func TestCoreRemoteSamePortMovesBetweenInterfaces(t *testing.T) {
+	// Windows asks the person about each new program that listens on the
+	// network, and go test builds a new one each time.
+	if runtime.GOOS == "windows" && os.Getenv("CRUDE_TEST_NETWORK") == "" {
+		t.Skip("set CRUDE_TEST_NETWORK=1 to let this test listen on the network")
+	}
 	local := remoteHostSettings(t, true)
 	h, _ := remoteHostFixture(t, local)
 	address := remoteHostAddress(h)

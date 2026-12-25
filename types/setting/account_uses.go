@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -106,6 +107,18 @@ func accountReferences(s *App, id string) []accountReference {
 	}
 	if s.UI.UsageAccount == id {
 		add("The star will show the first OAuth account.", func() { s.UI.UsageAccount = "" })
+	}
+	for _, agent := range slices.Sorted(maps.Keys(s.Accounts)) {
+		address, err := provider.ParseAgentAddress(s.Accounts[agent].Connection.ProviderURL)
+		if err != nil || address.Account != id || agent == id {
+			continue
+		}
+		add(fmt.Sprintf("%s will use its own sign-in.", AccountName(s.Accounts, agent)), func() {
+			address.Account = ""
+			account := s.Accounts[agent]
+			account.Connection.ProviderURL = address.String()
+			s.Accounts[agent] = account
+		})
 	}
 	categories := s.Agents.Categories
 	for _, role := range agentRoleOrder(categories) {

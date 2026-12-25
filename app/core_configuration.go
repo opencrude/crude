@@ -101,6 +101,20 @@ func releaseStoredAccount(current *FileConfig, id string, preview string) error 
 	if preview != "" && preview != setting.AccountRemovalPreview(before, id) {
 		return fmt.Errorf("account uses changed; review them and try again")
 	}
+	// Agent accounts that use the removed account's models change in the
+	// account set, which preference edits do not write.
+	agents := setting.App{Accounts: cloneAccounts(current.Accounts)}
+	setting.ReleaseAccount(&agents, id)
+	accountEdits := []setting.Edit{{Path: []string{"accounts", id}}}
+	for other, account := range agents.Accounts {
+		if address := account.Connection.ProviderURL; address != current.Accounts[other].Connection.ProviderURL {
+			value, err := json.Marshal(address)
+			if err != nil {
+				return err
+			}
+			accountEdits = append(accountEdits, setting.Edit{Path: []string{"accounts", other, "connection", "provider_url"}, After: value})
+		}
+	}
 	before.Accounts = nil
 	after := setting.CloneApp(before)
 	if setting.ReleaseAccount(&after, id) {
@@ -109,12 +123,13 @@ func releaseStoredAccount(current *FileConfig, id string, preview string) error 
 		}
 		// The preference patch now owns the stored bytes, so the account
 		// leaves them in the same patch.
-		raw, err := setting.PatchStored(current.raw, []setting.Edit{{Path: []string{"accounts", id}}})
+		raw, err := setting.PatchStored(current.raw, accountEdits)
 		if err != nil {
 			return err
 		}
 		current.raw = raw
 	}
+	current.Accounts = agents.Accounts
 	delete(current.Accounts, id)
 	return nil
 }

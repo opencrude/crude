@@ -60,7 +60,7 @@ func TestResolveDownloadsTheRegistryForAnUnknownAgent(t *testing.T) {
 		Catalog: &Catalog{Dir: t.TempDir(), URL: server.URL, Client: server.Client()},
 		Dir:     t.TempDir(),
 	}
-	_, err := installer.Resolve(context.Background(), provider.AgentAddress{Registry: "brand-new"})
+	_, err := installer.Resolve(context.Background(), provider.AgentAddress{Registry: "brand-new"}, nil)
 	if hits.Load() != 1 {
 		t.Fatalf("downloads = %d, want 1", hits.Load())
 	}

@@ -23,6 +23,9 @@ const (
 	accountFieldHeaders    = "account-extra-headers"
 	accountFieldProtocol   = "account-wire-protocol"
 	accountFieldCheck      = "account-check"
+	// accountFieldAgentModels selects the account that gives an agent
+	// program its models.
+	accountFieldAgentModels = "account-agent-models"
 
 	// accountConnectPrefix starts the field ID of each connection choice.
 	accountConnectPrefix = "connect/"
@@ -338,7 +341,7 @@ func (m *Model) storeAccountEditorForm() {
 	if isAgentConnection(connection) {
 		// An agent account has only an address. The agent signs in and
 		// sends its own requests.
-		connection.ProviderURL = strings.TrimSpace(m.value(catAccounts, accountFieldEndpoint))
+		connection.ProviderURL = m.agentAddressFromForm()
 		if before := m.accountEditor.draft; before.Connection.ProviderURL != connection.ProviderURL {
 			m.accountEditor.check = accountCheck{}
 			m.syncAccountCheckField()
@@ -600,11 +603,71 @@ func isAgentConnection(connection provider.Template) bool {
 	return strings.EqualFold(connection.APIStandard, provider.AgentProtocolID)
 }
 
-// agentAccountForm is the account form of an agent program. The agent signs
-// in and calls its models by itself, so the form has no key, header or
-// request settings.
+// agentAddressFromForm joins the agent's address and the account that gives
+// it its models. The form shows them as two fields.
+func (m *Model) agentAddressFromForm() string {
+	text := strings.TrimSpace(m.value(catAccounts, accountFieldEndpoint))
+	address, err := provider.ParseAgentAddress(text)
+	if err != nil {
+		return text
+	}
+	account := m.value(catAccounts, accountFieldAgentModels)
+	if account == "" || account == address.Account || !provider.AgentTakesAccount(address) {
+		return text
+	}
+	address.Account = account
+	return address.String()
+}
+
+// agentModelsChanged reports whether the edited agent address needs another
+// "Models from" row than the form shows: not every agent can use another
+// account's models. offered reports whether the form offers them now.
+func (m *Model) agentModelsChanged(offered bool) bool {
+	if m.accountEditor == nil || !isAgentConnection(m.accountEditor.draft.Connection) {
+		return false
+	}
+	address, err := provider.ParseAgentAddress(m.value(catAccounts, accountFieldEndpoint))
+	return err == nil && offered != provider.AgentTakesAccount(address)
+}
+
+// agentModelsField selects where an agent program gets its models: from its
+// own sign-in, or from another account of this Crude.
+func (m *Model) agentModelsField(account provider.Account, address provider.AgentAddress) *ui.FieldState {
+	if !provider.AgentTakesAccount(address) {
+		return &ui.FieldState{ID: "account-auth-none", Label: "Sign-in", Type: ui.FieldText, Value: ui.StringValue("The agent signs in by itself"), ReadOnly: true}
+	}
+	options := []ui.FormOption{{ID: "", Label: "The agent's own sign-in"}}
+	for id, other := range m.accounts {
+		if id != account.ID && (other.LendsModels() || id == address.Account) {
+			options = append(options, ui.FormOption{ID: id, Label: setting.AccountName(m.accounts, id)})
+		}
+	}
+	slices.SortFunc(options[1:], func(a, b ui.FormOption) int {
+		return strings.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label))
+	})
+	if address.Account != "" && m.accounts[address.Account].ID == "" {
+		options = append(options, ui.FormOption{ID: address.Account, Label: "An account that no longer exists"})
+	}
+	help := "The agent can use the models and the key of another account. Then it needs no sign-in of its own."
+	if address.Command != "" {
+		help = "The env values of the address can then hold {{.Key}}, {{.Model}} and {{.V1}}, the server address."
+	}
+	return ui.SelectFieldState(accountFieldAgentModels, "Models from", address.Account, options, help)
+}
+
+// agentAccountForm is the account form of an agent program. The agent calls
+// its models by itself, so the form has no key, header or request settings.
 func (m *Model) agentAccountForm(account provider.Account, connection provider.Template, label *ui.FieldState) *ui.FormModel {
-	address := ui.TextFieldState(accountFieldEndpoint, "Agent", connection.ProviderURL, "Write acp: and an agent name, for example acp:claude-acp, or acp:command?path= and the full path of a program.")
+	shown, err := provider.ParseAgentAddress(connection.ProviderURL)
+	models := shown
+	text := connection.ProviderURL
+	if err == nil && shown.Account != "" {
+		shown.Account = ""
+		text = shown.String()
+	}
+	address := ui.TextFieldState(accountFieldEndpoint, "Agent", text, "Write acp: and an agent name, for example acp:claude-acp, or acp:command?path= and the full path of a program.")
+	// Another agent can have another choice of models.
+	address.Live = true
 	if account.ProviderID == provider.CustomAgentTemplateID {
 		address.Placeholder = "acp:command?path=/usr/local/bin/my-agent"
 		address.DescriptionImportant = true
@@ -615,8 +678,7 @@ func (m *Model) agentAccountForm(account provider.Account, connection provider.T
 		}
 		return nil
 	}
-	signIn := &ui.FieldState{ID: "account-auth-none", Label: "Sign-in", Type: ui.FieldText, Value: ui.StringValue("The agent signs in by itself"), ReadOnly: true}
-	fields := []*ui.FieldState{label, address, signIn, m.accountCheckField()}
+	fields := []*ui.FieldState{label, address, m.agentModelsField(account, models), m.accountCheckField()}
 	if m.accountError != "" {
 		fields = append(fields, &ui.FieldState{ID: "account-error", Label: "Status", Type: ui.FieldText, Value: ui.StringValue(m.accountError), ReadOnly: true, Errors: []string{m.accountError}})
 	}

@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,7 +25,9 @@ const stderrTailBytes = 8 << 10
 
 // initializeTimeout bounds the handshake. A program that does not answer in
 // this time is not an ACP agent, or it waits for input that Crude cannot see.
-const initializeTimeout = 60 * time.Second
+// The first start of a large program can take a minute on a slow computer,
+// while its virus scanner reads it. The download is not part of this time.
+const initializeTimeout = 3 * time.Minute
 
 // process is one running agent program and its ACP connection. One process
 // serves every session of one agent command: agents keep sessions apart by
@@ -34,8 +37,10 @@ type process struct {
 	command Command
 	conn    *acp.ClientSideConnection
 	init    acp.InitializeResponse
-	stderr  *stderrTail
-	client  *clientHandler
+	// steers reports that the agent takes input during a turn.
+	steers bool
+	stderr *stderrTail
+	client *clientHandler
 
 	closeOnce sync.Once
 	closeErr  error
@@ -54,7 +59,7 @@ type process struct {
 // startProcess starts an agent program and runs the ACP handshake.
 func startProcess(ctx context.Context, key string, command Command) (*process, error) {
 	cmd := exec.Command(command.Path, command.Args...)
-	cmd.Env = append(os.Environ(), command.Env...)
+	cmd.Env = agentEnviron(os.Environ(), command.Unset, command.Env)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -111,6 +116,12 @@ func startProcess(ctx context.Context, key string, command Command) (*process, e
 			Fs:          acp.FileSystemCapabilities{ReadTextFile: true, WriteTextFile: true},
 			Terminal:    true,
 			Elicitation: &acp.ElicitationCapabilities{Form: &acp.ElicitationFormCapabilities{}},
+			Plan:        &acp.PlanCapabilities{},
+			Session: &acp.ClientSessionCapabilities{
+				Compaction: &acp.CompactionCapabilities{},
+				Notices:    &acp.NoticeCapabilities{},
+				TokenUsage: &acp.TokenUsageCapabilities{},
+			},
 		},
 	})
 	if err != nil {
@@ -121,8 +132,16 @@ func startProcess(ctx context.Context, key string, command Command) (*process, e
 		_ = p.close()
 		return nil, turnloop.ExternalSetupError(fmt.Errorf("%s uses ACP version %d; Crude uses version %d", command.displayName(), init.ProtocolVersion, acp.ProtocolVersionNumber))
 	}
-	p.init = init
+	p.init, p.steers = init, steersTurns(init)
 	return p, nil
+}
+
+// steersTurns reports whether the agent offers the steering extension.
+func steersTurns(init acp.InitializeResponse) bool {
+	var steering struct {
+		Supported bool `json:"supported"`
+	}
+	return json.Unmarshal(init.Meta["steering"], &steering) == nil && steering.Supported
 }
 
 // alive reports whether the connection is still open. The connection ends
@@ -169,7 +188,7 @@ func (p *process) failure(action string, err error) error {
 func (p *process) close() error {
 	p.closeOnce.Do(func() {
 		defer close(p.done)
-		p.client.closeTerminals()
+		p.client.close()
 		exited, timerDone := make(chan struct{}), make(chan struct{})
 		var stopErr error
 		go func() {

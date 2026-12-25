@@ -1,0 +1,187 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	acp "github.com/coder/acp-go-sdk"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// setUp keeps what Crude gave a session when it opened.
+func (f *fakeAgent) setUp(session acp.SessionId, servers []acp.McpServer, system *acp.SystemPrompt) {
+	f.mu.Lock()
+	f.servers[session] = servers
+	f.mu.Unlock()
+	kinds := []string{}
+	for _, server := range servers {
+		switch {
+		case server.Http != nil:
+			kinds = append(kinds, "http:"+server.Http.Name)
+		case server.Stdio != nil:
+			kinds = append(kinds, "stdio:"+server.Stdio.Name)
+		}
+	}
+	text := ""
+	if system != nil {
+		text = string(system.Mode) + "\n" + promptText(system.Content)
+	}
+	f.log(fakeLogEntry{Method: "setup", Session: string(session), Text: text, Value: strings.Join(kinds, ",")})
+}
+
+func (f *fakeAgent) setRunning(running bool) {
+	f.mu.Lock()
+	f.running = running
+	f.mu.Unlock()
+}
+
+// HandleExtensionMethod takes input for the turn that runs.
+func (f *fakeAgent) HandleExtensionMethod(_ context.Context, method string, params json.RawMessage) (any, error) {
+	if method != steeringMethod || !fakeOffers("steer") {
+		return nil, acp.NewMethodNotFound(method)
+	}
+	var request struct {
+		Prompt []acp.ContentBlock `json:"prompt"`
+	}
+	if err := json.Unmarshal(params, &request); err != nil {
+		return nil, acp.NewInvalidParams(nil)
+	}
+	f.mu.Lock()
+	running := f.running
+	f.mu.Unlock()
+	text := promptText(request.Prompt)
+	f.log(fakeLogEntry{Method: "steer", Text: text})
+	if !running {
+		return map[string]string{"outcome": "promptRequired", "reason": "noRunningTurn"}, nil
+	}
+	f.steering <- text
+	return map[string]string{"outcome": "injected"}, nil
+}
+
+// connect opens the tool server that Crude gave the session, as an agent
+// program does.
+func (f *fakeAgent) connect(ctx context.Context, session acp.SessionId) (*mcp.ClientSession, error) {
+	f.mu.Lock()
+	servers := f.servers[session]
+	f.mu.Unlock()
+	if len(servers) != 1 {
+		return nil, fmt.Errorf("%d tool servers", len(servers))
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "fake", Version: "1"}, nil)
+	if server := servers[0].Http; server != nil {
+		return client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.Url}, nil)
+	}
+	server := servers[0].Stdio
+	command := exec.Command(server.Command, server.Args...)
+	command.Env = os.Environ()
+	for _, variable := range server.Env {
+		command.Env = append(command.Env, variable.Name+"="+variable.Value)
+	}
+	return client.Connect(ctx, &mcp.CommandTransport{Command: command}, nil)
+}
+
+// toolScenario uses Crude's tools. The words of the prompt choose the form:
+// "with-id" sends the agent's own call id, "report-late" announces the call
+// after it ran, "impatient" stops waiting before the tool ends.
+func (f *fakeAgent) toolScenario(ctx context.Context, session acp.SessionId, text string) (acp.PromptResponse, error) {
+	end := func(answer string) (acp.PromptResponse, error) {
+		f.update(ctx, session, acp.UpdateAgentMessageText(answer))
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+	}
+	server, err := f.connect(ctx, session)
+	if err != nil {
+		return end("No tools: " + err.Error())
+	}
+	defer server.Close()
+	listed, err := server.ListTools(ctx, nil)
+	if err != nil {
+		return end("No list: " + err.Error())
+	}
+	names := []string{}
+	for _, tool := range listed.Tools {
+		names = append(names, tool.Name)
+	}
+	f.log(fakeLogEntry{Method: "tools", Value: strings.Join(names, ",")})
+
+	arguments := map[string]any{"command": "echo hello"}
+	announce := func() {
+		f.update(ctx, session, acp.StartToolCall("crude-call-1", "mcp__crude__execute_command",
+			acp.WithStartKind(acp.ToolKindOther), acp.WithStartStatus(acp.ToolCallStatusPending), acp.WithStartRawInput(arguments)))
+	}
+	params := &mcp.CallToolParams{Name: "execute_command", Arguments: arguments}
+	if strings.Contains(text, "with-id") {
+		params.Meta = mcp.Meta{"fake/toolUseId": "crude-call-1"}
+	}
+	if !strings.Contains(text, "report-late") {
+		announce()
+		f.logPermission(f.ask(ctx, session, "crude-call-1", acp.ToolKindOther, allowOnceOptions))
+	}
+	callCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if strings.Contains(text, "impatient") {
+		time.AfterFunc(200*time.Millisecond, cancel)
+	}
+	result, err := server.CallTool(callCtx, params)
+	if strings.Contains(text, "report-late") {
+		announce()
+	}
+	status, answer := acp.ToolCallStatusCompleted, ""
+	if err != nil {
+		status, answer = acp.ToolCallStatusFailed, "error: "+err.Error()
+	} else {
+		for _, content := range result.Content {
+			if content, ok := content.(*mcp.TextContent); ok {
+				answer += content.Text + "\n"
+			}
+		}
+	}
+	f.log(fakeLogEntry{Method: "tool-result", Text: answer, Value: fmt.Sprint(result != nil && result.IsError)})
+	f.update(ctx, session, acp.UpdateToolCall("crude-call-1", acp.WithUpdateStatus(status),
+		acp.WithUpdateContent([]acp.ToolCallContent{acp.ToolContent(acp.TextBlock("the agent's copy of the result"))})))
+	return end("Used Crude.")
+}
+
+// workScenario runs one tool of its own and goes on, until input arrives or
+// Crude stops it.
+func (f *fakeAgent) workScenario(ctx context.Context, session acp.SessionId, _ string) (acp.PromptResponse, error) {
+	f.update(ctx, session, withMessageID(acp.UpdateAgentMessageText("Working."), "m1"))
+	for step := 1; step <= 100; step++ {
+		id := acp.ToolCallId(fmt.Sprintf("work-%d", step))
+		f.update(ctx, session, acp.StartToolCall(id, "Work", acp.WithStartKind(acp.ToolKindRead), acp.WithStartStatus(acp.ToolCallStatusInProgress)))
+		time.Sleep(50 * time.Millisecond)
+		f.update(ctx, session, acp.UpdateToolCall(id, acp.WithUpdateStatus(acp.ToolCallStatusCompleted)))
+		select {
+		case text := <-f.steering:
+			f.update(ctx, session, withMessageID(acp.UpdateAgentMessageText("Heard "+strings.TrimSpace(lastLine(text))+"."), "m2"))
+			return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+		case <-ctx.Done():
+			return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+}
+
+// twoQuestions asks for two approvals side by side.
+func (f *fakeAgent) twoQuestions(ctx context.Context, session acp.SessionId) (acp.PromptResponse, error) {
+	var wait sync.WaitGroup
+	for _, name := range []string{"one", "two"} {
+		f.update(ctx, session, acp.StartToolCall(acp.ToolCallId("ask-"+name), "Delete "+name,
+			acp.WithStartKind(acp.ToolKindDelete), acp.WithStartStatus(acp.ToolCallStatusPending),
+			acp.WithStartLocations([]acp.ToolCallLocation{{Path: "/work/" + name + ".txt"}})))
+		wait.Go(func() {
+			answer := f.ask(ctx, session, acp.ToolCallId("ask-"+name), acp.ToolKindDelete, allowOnceOptions)
+			f.log(fakeLogEntry{Method: "answer-" + name, Value: answer})
+			f.update(ctx, session, acp.UpdateToolCall(acp.ToolCallId("ask-"+name), acp.WithUpdateStatus(acp.ToolCallStatusCompleted)))
+		})
+	}
+	wait.Wait()
+	f.update(ctx, session, acp.UpdateAgentMessageText("Asked twice."))
+	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+}

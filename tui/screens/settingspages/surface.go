@@ -1616,7 +1616,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 		// rebind the widget to paint the correct rows immediately.
 		if s.model != nil && s.accountsOpen() && s.model.accountEditor != nil {
 			changed := fieldID == accountFieldAuthType || fieldID == accountFieldProtocol || fieldID == openRouterScope
-			if fieldID == accountFieldEndpoint && (s.form.Field(openRouterNav) != nil) != s.model.accountEditor.routingAvailable() {
+			if fieldID == accountFieldEndpoint && ((s.form.Field(openRouterNav) != nil) != s.model.accountEditor.routingAvailable() || s.model.agentModelsChanged(s.form.Field(accountFieldAgentModels) != nil)) {
 				s.model.rebuildAccountsForm()
 				changed = true
 			}

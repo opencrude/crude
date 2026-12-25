@@ -3,10 +3,10 @@ package harness
 import (
 	"context"
 	"errors"
+	"io"
 	"sync"
 	"time"
 
-	"crude/agent/provider"
 	"crude/agent/turnloop"
 )
 
@@ -39,10 +39,51 @@ type Pool struct {
 // errPoolClosed refuses a turn that starts while Crude closes its agents.
 var errPoolClosed = errors.New("the agent pool is closing")
 
+// startCall is a start that runs. It belongs to the pool, not to the turn
+// that asked for it: a first start downloads the agent, and a person who
+// stops the turn, or sends the message again, must not start that over.
 type startCall struct {
 	done chan struct{}
 	p    *process
 	err  error
+
+	mu      sync.Mutex
+	text    string
+	changed chan struct{}
+}
+
+func newStartCall() *startCall {
+	return &startCall{done: make(chan struct{}), changed: make(chan struct{})}
+}
+
+// report tells every turn that waits for the start what Crude does.
+func (c *startCall) report(text string) {
+	c.mu.Lock()
+	c.text = text
+	close(c.changed)
+	c.changed = make(chan struct{})
+	c.mu.Unlock()
+}
+
+// wait returns when the start ended or ctx is done.
+func (c *startCall) wait(ctx context.Context, status func(string)) error {
+	shown := ""
+	for {
+		c.mu.Lock()
+		text, changed := c.text, c.changed
+		c.mu.Unlock()
+		if text != shown && status != nil {
+			status(text)
+		}
+		shown = text
+		select {
+		case <-c.done:
+			return nil
+		case <-changed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 func (p *Pool) init() {
@@ -57,86 +98,79 @@ func (p *Pool) init() {
 	p.reaper.Do(func() { go p.reap() })
 }
 
-// get returns the running process for an agent address and starts it when
-// none runs. Concurrent callers for one address share one start.
-func (p *Pool) get(ctx context.Context, address provider.AgentAddress) (*process, error) {
+// get returns the running process of an agent and starts it when none runs.
+// Turns that want one agent share one start. status, when set, receives what
+// Crude does while the start takes long.
+func (p *Pool) get(ctx context.Context, want launch, status func(string)) (*process, error) {
 	p.init()
-	key := address.String()
-	for {
-		p.mu.Lock()
-		if p.shut {
-			p.mu.Unlock()
-			return nil, errPoolClosed
-		}
-		if proc, ok := p.procs[key]; ok {
-			if proc.alive() {
-				proc.acquire()
-				p.mu.Unlock()
-				return proc, nil
-			}
-			delete(p.procs, key)
-		}
-		if call, ok := p.starting[key]; ok {
-			p.mu.Unlock()
-			select {
-			case <-call.done:
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
-			if call.err != nil {
-				return nil, call.err
-			}
-			continue
-		}
-		call := &startCall{done: make(chan struct{})}
-		p.starting[key] = call
-		p.starts.Add(1)
-		poolCtx := p.startCtx
+	p.mu.Lock()
+	if p.shut {
 		p.mu.Unlock()
-
-		call.p, call.err = p.startFenced(ctx, poolCtx, key, address)
-		p.mu.Lock()
-		delete(p.starting, key)
-		var late *process
-		switch {
-		case call.err != nil:
-		case p.shut:
-			// Close ran while the program started: it never joins the pool.
-			late, call.p, call.err = call.p, nil, errPoolClosed
-		default:
-			p.procs[key] = call.p
-			call.p.acquire()
-		}
-		p.mu.Unlock()
-		if late != nil {
-			_ = late.close()
-		}
-		close(call.done)
-		p.starts.Done()
-		return call.p, call.err
-	}
-}
-
-// startFenced starts a program and stops the start when the caller gives up
-// or the pool closes.
-func (p *Pool) startFenced(ctx, poolCtx context.Context, key string, address provider.AgentAddress) (*process, error) {
-	startCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stop := context.AfterFunc(poolCtx, cancel)
-	defer stop()
-	proc, err := p.start(startCtx, key, address)
-	if err != nil && poolCtx.Err() != nil {
 		return nil, errPoolClosed
 	}
-	return proc, err
+	if proc, ok := p.procs[want.key]; ok {
+		if proc.alive() {
+			proc.acquire()
+			p.mu.Unlock()
+			return proc, nil
+		}
+		delete(p.procs, want.key)
+	}
+	call, ok := p.starting[want.key]
+	if !ok {
+		call = newStartCall()
+		p.starting[want.key] = call
+		p.starts.Go(func() { p.start(call, want) })
+	}
+	p.mu.Unlock()
+	if err := call.wait(ctx, status); err != nil {
+		return nil, err
+	}
+	if call.err != nil {
+		return nil, call.err
+	}
+	call.p.acquire()
+	if !call.p.alive() {
+		call.p.release()
+		return nil, call.p.failure("start", io.EOF)
+	}
+	return call.p, nil
 }
 
-func (p *Pool) start(ctx context.Context, key string, address provider.AgentAddress) (*process, error) {
-	command, err := p.Installer.Resolve(ctx, address)
+// start runs one start to its end and publishes the process.
+func (p *Pool) start(call *startCall, want launch) {
+	proc, err := p.launch(p.startCtx, want, call.report)
+	p.mu.Lock()
+	delete(p.starting, want.key)
+	var late *process
+	switch {
+	case err != nil && p.shut:
+		err = errPoolClosed
+	case err != nil:
+	case p.shut:
+		// Close ran while the program started: it never joins the pool.
+		late, proc, err = proc, nil, errPoolClosed
+	default:
+		p.procs[want.key] = proc
+	}
+	call.p, call.err = proc, err
+	p.mu.Unlock()
+	if late != nil {
+		_ = late.close()
+	}
+	close(call.done)
+}
+
+// launch finds the program of an agent, starts it and runs the handshake.
+func (p *Pool) launch(ctx context.Context, want launch, report func(string)) (*process, error) {
+	command, err := p.Installer.Resolve(ctx, want.address, report)
 	if err != nil {
 		return nil, turnloop.ExternalSetupError(err)
 	}
-	return startProcess(ctx, key, command)
+	if err := want.prepare(&command); err != nil {
+		return nil, turnloop.ExternalSetupError(err)
+	}
+	return startProcess(ctx, want.key, command)
 }
 
 // drop closes a process that failed, so the next turn starts a fresh one.
@@ -188,6 +222,7 @@ func (p *Pool) Close() {
 	p.stopStarts()
 	p.mu.Unlock()
 	p.starts.Wait()
+	p.Installer.updates.Wait()
 	p.mu.Lock()
 	procs := p.procs
 	p.procs = make(map[string]*process)

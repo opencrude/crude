@@ -106,6 +106,8 @@ func newPermissionEvidence(messages []provider.ChatMessage) permissionEvidence {
 	return evidence
 }
 
+func (a *Agent) setReviewEvidence(evidence permissionEvidence) { a.permissionEvidence.Store(&evidence) }
+
 // reviewActionSummary names one earlier tool call: its command, or the
 // operand the tool row shows.
 func reviewActionSummary(call provider.ToolCall) string {
@@ -141,7 +143,11 @@ func clipReviewText(text string, limit int) string {
 
 // permissionRequest assembles what Auto Review sees of one call.
 func (a *Agent) permissionRequest(tc provider.ToolCall, params map[string]any, risk safety.CommandRisk, reason string) PermissionRequest {
-	request := PermissionRequest{Call: tc, Params: params, Risk: risk, Reason: reason, Requests: a.permissionEvidence.requests}
+	var evidence permissionEvidence
+	if current := a.permissionEvidence.Load(); current != nil {
+		evidence = *current
+	}
+	request := PermissionRequest{Call: tc, Params: params, Risk: risk, Reason: reason, Requests: evidence.requests}
 	if a.PermissionDecisions != nil {
 		request.Decisions = a.PermissionDecisions.Decisions()
 	}
@@ -149,7 +155,7 @@ func (a *Agent) permissionRequest(tc provider.ToolCall, params map[string]any, r
 	case "execute_command", "async_execute_command", "exec_command":
 		request.Shell = string(a.CommandPolicyFor(tc.Function.Name, params).Syntax)
 	}
-	for _, action := range a.permissionEvidence.actions {
+	for _, action := range evidence.actions {
 		if action.id != "" && action.id == tc.ID {
 			continue
 		}

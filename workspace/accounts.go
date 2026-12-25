@@ -148,6 +148,12 @@ func (w *Workspace) draftConnection(account provider.Account) (*provider.Provide
 	draftCfg := &session.Config{
 		Accounts: map[string]provider.Account{account.ID: provider.CloneAccount(account)},
 	}
+	if address, err := provider.ParseAgentAddress(account.Connection.ProviderURL); err == nil && address.Account != "" && w.sessionCfg != nil && w.sessionCfg.AccountManager != nil {
+		// The draft of an agent account can use the models of a saved account.
+		if source, ok := w.sessionCfg.AccountManager.Account(address.Account); ok {
+			draftCfg.Accounts[source.ID] = source
+		}
+	}
 	return draftCfg.ConnectionProvider(account.ID)
 }
 

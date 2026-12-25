@@ -47,6 +47,14 @@ type sessionRoute struct {
 	costKnown bool
 	// window is the context window in tokens that the agent last reported.
 	window int
+	// link gives the agent Crude's own tools in this session.
+	link *toolLink
+	// instructed reports that the agent has Crude's instructions.
+	instructed bool
+	// modes are the session's modes, for an agent that has them.
+	modes acp.SessionModeState
+	// commands are the slash commands that the agent offers.
+	commands []acp.AvailableCommand
 }
 
 func (r *sessionRoute) setSink(sink updateSink) {
@@ -98,12 +106,28 @@ func (c *clientHandler) find(id acp.SessionId) *sessionRoute {
 
 func (c *clientHandler) forget(id acp.SessionId) {
 	c.mu.Lock()
+	route := c.routes[id]
 	delete(c.routes, id)
 	c.mu.Unlock()
+	if route != nil {
+		route.toolLink().close()
+	}
 	c.terminals.releaseSession(id)
 }
 
-func (c *clientHandler) closeTerminals() { c.terminals.closeAll() }
+// close ends all that the program's sessions hold in Crude.
+func (c *clientHandler) close() {
+	c.terminals.closeAll()
+	c.mu.Lock()
+	routes := make([]*sessionRoute, 0, len(c.routes))
+	for _, route := range c.routes {
+		routes = append(routes, route)
+	}
+	c.mu.Unlock()
+	for _, route := range routes {
+		route.toolLink().close()
+	}
+}
 
 func (c *clientHandler) SessionUpdate(_ context.Context, n acp.SessionNotification) error {
 	if route := c.find(n.SessionId); route != nil {

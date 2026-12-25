@@ -2,7 +2,6 @@ package mcphost
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"crude/agent/mcptools"
 	"crude/agent/provider"
 	"crude/agent/turnloop"
 )
@@ -446,7 +446,7 @@ func (c *client) labelLocked() string {
 func (c *client) takeLocked() turnloop.DrivenReply {
 	var reply turnloop.DrivenReply
 	for _, next := range c.queue {
-		if !c.acct.hasTool(next.name) {
+		if !c.acct.tools.Has(next.name) {
 			next.done <- textResult("This Crude agent has no tool named "+next.name+" now. List the tools again.", true)
 			continue
 		}
@@ -523,45 +523,11 @@ func toolResult(message provider.ChatMessage) callResult {
 		out.content = []mcp.Content{&mcp.TextContent{Text: message.ContentString()}}
 		return out
 	}
-	for _, part := range message.Content.Parts() {
-		switch {
-		case part.Type == "text":
-			if part.Text != "" {
-				out.content = append(out.content, &mcp.TextContent{Text: part.Text})
-			}
-		case len(part.Data) > 0 && strings.HasPrefix(part.MimeType, "image/"):
-			out.content = append(out.content, &mcp.ImageContent{Data: part.Data, MIMEType: part.MimeType})
-		case part.ImageURL != nil:
-			if mime, data, ok := dataURL(part.ImageURL.URL); ok {
-				out.content = append(out.content, &mcp.ImageContent{Data: data, MIMEType: mime})
-			} else {
-				out.content = append(out.content, &mcp.TextContent{Text: "Image: " + part.ImageURL.URL})
-			}
-		case part.Filename != "":
-			out.content = append(out.content, &mcp.TextContent{Text: fmt.Sprintf("Attached file %s (%s) is not shown over MCP.", part.Filename, part.MimeType)})
-		}
-	}
+	out.content = mcptools.Content(message.Content.Parts())
 	if len(out.content) == 0 {
 		out.content = []mcp.Content{&mcp.TextContent{Text: message.Content.ContentDescription()}}
 	}
 	return out
-}
-
-func dataURL(raw string) (string, []byte, bool) {
-	rest, ok := strings.CutPrefix(raw, "data:")
-	if !ok {
-		return "", nil, false
-	}
-	header, payload, ok := strings.Cut(rest, ",")
-	mime, base64Mark := strings.CutSuffix(header, ";base64")
-	if !ok || !base64Mark || !strings.HasPrefix(mime, "image/") {
-		return "", nil, false
-	}
-	data, err := base64.StdEncoding.DecodeString(payload)
-	if err != nil {
-		return "", nil, false
-	}
-	return mime, data, true
 }
 
 func clip(text string, limit int) string {

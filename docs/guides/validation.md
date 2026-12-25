@@ -97,6 +97,8 @@ Its live Go heap and raw range sizes are not peak native RSS or model tokens.
 Native Windows and macOS jobs also check directory identity without list access
 on every push and pull request. Windows checks that a parent listing lock does
 not mask a deletion.
+On Windows, the remote access test that listens on the network needs
+`CRUDE_TEST_NETWORK=1`: Windows Firewall asks about each new test program.
 To test a second disk, set `CRUDE_TEST_PROJECT_VOLUME` to a writable absolute
 folder on it. Run `go test -count=1 -run '^TestAnalysis(CoreReopensTrustedFolder|CoreReplacedFolderAsksAgainWithoutNotice|TrustFailureKeepsRestrictedModeAvailable)$' ./core`.
 The tests create disposable projects under that folder. Keep `TEMP`, `TMP`

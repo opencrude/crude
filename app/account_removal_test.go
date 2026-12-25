@@ -26,6 +26,7 @@ func TestRemovingAnAccountReleasesEverySettingThatUsesIt(t *testing.T) {
 	fc := FileConfig{
 		Accounts: map[string]provider.Account{
 			removed: {ID: removed, Label: "Removed example", APIKey: "fixture-key", ProviderID: "ollama-cloud", Connection: provider.Template{APIStandard: "ollama", ProviderURL: "https://ollama.example/api"}},
+			"agent": {ID: "agent", Label: "Agent example", ProviderID: "acp-gemini", Connection: provider.Template{Name: "Gemini CLI", APIStandard: provider.AgentProtocolID, AuthType: provider.AuthNone, ProviderURL: "acp:gemini?account=" + removed}},
 			"keep":  {ID: "keep", Label: "Example account", APIKey: "fixture-key", ProviderID: "custom", Connection: provider.Template{APIStandard: "openai", ProviderURL: "https://example.invalid/v1"}},
 		},
 		Agents: &session.AgentsConfig{Enabled: true, ActiveProfile: "default", Profiles: map[string]session.ProfileConfig{"default": {Categories: map[string]session.CategoryConfig{
@@ -94,6 +95,9 @@ func TestRemovingAnAccountReleasesEverySettingThatUsesIt(t *testing.T) {
 	after := FileConfigToAppSettings(LoadFileConfig())
 	if _, exists := after.Accounts[removed]; exists || after.Accounts["keep"].Label != "Example account" {
 		t.Fatalf("accounts = %v", after.Accounts)
+	}
+	if agent := after.Accounts["agent"].Connection; agent.ProviderURL != "acp:gemini" || agent.Name != "Gemini CLI" {
+		t.Fatalf("the agent account did not go back to its own sign-in: %+v", agent)
 	}
 	crafter := after.Agents.Categories["crafter"]
 	if crafter.AccountID != "" || crafter.Model != "" || crafter.Description != "Builds" || crafter.Enabled == nil || !*crafter.Enabled {

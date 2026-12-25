@@ -262,9 +262,10 @@ type Agent struct {
 	runFailureKind  RecoveryFailureKind
 	runRecoveryKind rootprompt.RecoveryKind
 	lastArchive     []provider.ChatMessage
-	// permissionEvidence is set before each step's tool calls start and only
-	// read while they run.
-	permissionEvidence permissionEvidence
+	// permissionEvidence is what Auto Review sees of the conversation: a
+	// native step sets it before its tool calls start, an agent program's
+	// turn before each of its actions.
+	permissionEvidence atomic.Pointer[permissionEvidence]
 }
 
 // SeedContextUsage carries the latest provider-reported request baseline across

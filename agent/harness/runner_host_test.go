@@ -84,22 +84,32 @@ func TestPermissionAlwaysSelectsOnlyTheAlwaysOption(t *testing.T) {
 	}
 }
 
-func TestPermissionAlwaysIsNotSentForAllowOnce(t *testing.T) {
+// "Always" is Crude's own promise for this session and this file, as for
+// Crude's own tools. The agent gets "allow once" each time, so its own rules do
+// not change.
+func TestPermissionAlwaysStaysInCrude(t *testing.T) {
 	run := newFakeRun(t, "")
 	target := editTarget(t, run)
 	var choices []string
-	run.turnWith(turnContext(t), nil, "please edit "+target, func(data map[string]string) string {
+	result := run.turnWith(turnContext(t), nil, "please edit "+target, func(data map[string]string) string {
 		choices = append(choices, data["choices"])
 		return turnloop.PermissionAlways
 	})
-	if len(choices) == 0 || choices[0] != "allow,deny" {
+	if len(choices) == 0 || choices[0] != "allow,always,deny" {
 		t.Fatalf("offered choices %q", choices)
 	}
-	if got := logValues(t, run.logPath, "permission"); len(got) != 1 || got[0] != "reject" {
-		t.Fatalf("the agent got %q, want its reject answer", got)
+	if got := logValues(t, run.logPath, "permission"); len(got) != 1 || got[0] != "allow" {
+		t.Fatalf("the agent got %q, want allow once", got)
 	}
-	if text := fileText(t, target); text != "old text\n" {
+	if text := fileText(t, target); text != "new text\n" {
 		t.Fatalf("file %q", text)
+	}
+	kept := result.ofType("confirmation_always")
+	if len(kept) != 1 {
+		t.Fatalf("Crude kept %d answers", len(kept))
+	}
+	if data, _ := kept[0].Data.(map[string]string); data["target"] != target || data["tool"] != "edit_file" {
+		t.Fatalf("Crude kept %+v", kept[0].Data)
 	}
 }
 
@@ -205,13 +215,25 @@ func TestAgentReadsTheEditorsUnsavedText(t *testing.T) {
 	}
 }
 
+// A read-only turn refuses a change without a question, and the agent learns
+// why.
 func TestReadOnlyTurnRefusesWritesAndCommands(t *testing.T) {
 	run := newFakeRun(t, "")
 	run.agent.Policy = safety.ReadOnlyPolicy()
 	target := editTarget(t, run)
 	result := run.turn(turnContext(t), nil, "please edit "+target, turnloop.PermissionAllow)
-	if !strings.Contains(result.text(), "The write was refused.") {
+	if asked := result.ofType("blocking"); len(asked) != 0 {
+		t.Fatalf("a read-only turn asked the person: %+v", asked)
+	}
+	if !strings.Contains(result.text(), "The edit was rejected.") {
 		t.Fatalf("text %q", result.text())
+	}
+	told := false
+	for _, entry := range readFakeLog(t, run.logPath) {
+		told = told || entry.Method == "prompt" && strings.Contains(entry.Text, "This agent can only read.")
+	}
+	if !told {
+		t.Fatal("the agent does not know why Crude refused")
 	}
 	if text := fileText(t, target); text != "old text\n" {
 		t.Fatalf("a read-only turn changed the file: %q", text)
