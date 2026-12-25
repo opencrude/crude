@@ -417,6 +417,25 @@ func (list *changeList) Paint(buf *surface.CellBuffer, originX, originY int, ctx
 	}
 }
 
+// AheadScroll implements ui.AheadPainter.
+func (list *changeList) AheadScroll() (*ui.ScrollModel, ui.Rect) {
+	r := list.Bounds()
+	return list.scroll, ui.Rect{W: r.W, H: r.H / list.pitch() * list.pitch()}
+}
+
+// AheadReady implements ui.AheadPainter.
+func (list *changeList) AheadReady(row int) bool {
+	return row >= 0 && row < len(list.entries)*list.pitch()
+}
+
+// PaintAhead implements ui.AheadPainter.
+func (list *changeList) PaintAhead(buf *surface.CellBuffer, first, rows, width int, ctx ui.PaintContext) {
+	at := *list
+	at.scroll = list.scroll.ScrolledTo(first, rows)
+	at.SetBounds(ui.Rect{W: width, H: rows})
+	at.Paint(buf, 0, 0, ctx)
+}
+
 // paintPhoneRow draws entry index as a phone row from row y, the way Files
 // draws a file: the large file icon on the margin, the name and its folder,
 // and at the end the Git status, after a check when the file is selected.

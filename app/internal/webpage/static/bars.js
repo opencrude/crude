@@ -33,7 +33,7 @@ export class ScrollBars {
   position(s) {
     const { scroller, plane } = this.view;
     const middle = { col: s.x + Math.ceil(s.w / 2), row: s.y + Math.ceil(s.h / 2) };
-    if (plane?.active && scrollArea([{ ...plane.area, above: 0, below: 0 }], middle)) {
+    if (plane?.active && scrollArea([plane.area], middle)) {
       const { pose, source, area } = plane;
       return { row: pose.y, content: source.h * pose.scale / source.scale, view: area.h, source: 'plane' };
     }

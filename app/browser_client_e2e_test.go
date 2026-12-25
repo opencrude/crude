@@ -563,15 +563,15 @@ const screen = (top, {button = false, same = false} = {}) => {
   return cellKeys(cells, cols, rows);
 };
 // Crude names the part that scrolls. The smallest one under the finger wins.
-const scrolls = [{x: 0, y: 2, w: 19, h: 11, above: 40, below: 3}, {x: 4, y: 4, w: 6, h: 3, above: 1, below: 0}];
+const scrolls = [{x: 0, y: 2, w: 19, h: 11, offset: 60, max: 63}, {x: 4, y: 4, w: 6, h: 3, offset: 1, max: 1}];
 const area = scrollArea(scrolls, {col: 1, row: 3});
-assert.deepEqual([area.top, area.bottom, area.left, area.right, area.exact, area.below], [2, 13, 0, 19, true, 3]);
+assert.deepEqual([area.top, area.bottom, area.left, area.right, area.exact, area.max], [2, 13, 0, 19, true, 63]);
 assert.equal(scrollArea(scrolls, {col: 5, row: 5}).top, 4);
 assert.equal(scrollArea(scrolls, {col: 1, row: 2}), null);
 assert.equal(scrollArea(undefined, {col: 1, row: 3}), null);
 // The phone tree scrolls in three-row items. It must follow a slow finger
 // even before the shell answers, without waiting for three separate asks.
-const tree = new Motion(0, {}, {step: 3, above: 15, below: 30});
+const tree = new Motion(0, {}, {step: 3, offset: 15, max: 45});
 tree.drag(-0.2);
 assert.equal(tree.step(16), -3);
 assert.equal(tree.shown, -0.2);
@@ -588,7 +588,7 @@ const back = tree.step(95);
 if (back) tree.moved(back, 125);
 assert.ok(tree.done && tree.shown === -1.25 && tree.at % 3 === 0);
 // Catching a flick holds the precise pixel, even if a frame arrives late.
-const caught = new Motion(0, {}, {step: 1, above: 50, below: 50});
+const caught = new Motion(0, {}, {step: 1, offset: 50, max: 100});
 caught.drag(1.43);
 caught.step(16);
 caught.moved(caught.asked, 32);
@@ -599,6 +599,18 @@ caught.halt();
 caught.moved(caught.asked - caught.at, 65);
 caught.step(80);
 assert.equal(caught.shown, held);
+// The state of a frame comes after it. The end of the content does not move
+// with a state that is still old, or a flick goes on to an empty page.
+const stale = {step: 3, offset: 0, max: 54};
+const far = new Motion(0, {}, stale);
+far.drag(9);
+far.step(16);
+far.moved(far.asked, 32);
+far.bounds(stale);
+far.flick(0.2);
+assert.equal(far.end, 54);
+far.bounds({...stale, offset: far.at, max: 30}); // fewer files now
+assert.equal(far.end, 30);
 // A delayed reply moves only the shell, not the picture. A late chunk of
 // history renumbers current and buffered rows together, including on a turn.
 const pos = {id: 'files', x: 0, y: 3, w: 20, h: 12, offset: 300, content: 900, step: 3};

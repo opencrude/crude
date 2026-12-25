@@ -238,6 +238,12 @@ func (h *OverlayHost) Open(id OverlayID, fw *wm.FloatingWindow, policy OverlayPo
 	if existing := h.Get(id); existing != nil {
 		h.Close(id)
 	}
+	// A window that takes the keyboard ends an open menu, as a click outside
+	// it does. Windows can arrive late: a terminal opens when the core answers.
+	// The menu then stayed behind the window, and Esc did not reach it.
+	if _, menu := ContextMenuDepth(string(id)); !menu && (policy.Modal || !policy.Passive) && h.IsOpen(OverlayContextMenu) {
+		h.Close(OverlayContextMenu)
+	}
 	// Apply policy to the window.
 	fw.SetClickOutsideBehavior(policy.Outside.toWM())
 	// Capture the focused window BEFORE the new window steals focus, so the

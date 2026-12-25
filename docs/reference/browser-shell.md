@@ -416,8 +416,8 @@ finger by pixels at the rate of the screen.
   replaying lost motion. A drag still follows the
   finger directly.
 - In the shell, `ui.AheadPainter` paints content rows out of view without a
-  change to the component. Lists, trees, tables, the chat and PDF pages have
-  it. `aheadFeature` sends the closest missing rows first, at most `aheadFrame`
+  change to the component. Lists, trees, tables, Git changes, the chat and PDF
+  pages have it. `aheadFeature` sends the closest missing rows first, at most `aheadFrame`
   for one frame, and compares what the browser has every `aheadCheck`.
   `tea.View.Written` sends them after the output of their frame. On a phone the
   chat also reads earlier pages before a finger reaches them (`readChatAhead`).

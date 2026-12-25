@@ -516,20 +516,19 @@ type PlaneTile struct {
 	Soft bool `json:"soft,omitempty"`
 }
 
-// TouchScroll is a part of the screen with content above or below it. Above
-// and Below count those rows up to ScrollRows. The viewer draws the position
-// in the column Bar: Offset rows of Content are above the view.
+// TouchScroll is a part of the screen with content above or below it. Offset
+// rows of Content are above the view, and Max is the largest Offset. The viewer
+// draws the position in the column Bar.
 type TouchScroll struct {
-	X     int `json:"x"`
-	Y     int `json:"y"`
-	W     int `json:"w"`
-	H     int `json:"h"`
-	Above int `json:"above"`
-	Below int `json:"below"`
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+	H int `json:"h"`
 	// Step is how many rows move together: the height of an item that is a
 	// touch target.
 	Step    int `json:"step"`
 	Offset  int `json:"offset"`
+	Max     int `json:"max"`
 	Content int `json:"content"`
 	Bar     int `json:"bar"`
 }
@@ -623,10 +622,6 @@ func DecodeAhead(p []byte) (Ahead, error) {
 	}
 	return a, nil
 }
-
-// ScrollRows limits the rows of TouchScroll, so that it changes only near an
-// end of the content.
-const ScrollRows = 40
 
 // Picked has the edges of a text selection: the first character starts at
 // First and the last one ends before Last. An end out of view is nil.

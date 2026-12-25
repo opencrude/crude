@@ -226,7 +226,7 @@ func TestPhoneLongPressInAChatScrolls(t *testing.T) {
 }
 
 // The page slides a chat by pixels, so Crude names the exact rows that move:
-// the text of the chat, not the app bar, the scrollbar or the composer.
+// the text of the chat, not the app bar or the composer.
 func TestPhoneNamesTheRowsThatScroll(t *testing.T) {
 	app, screen := findChatApp(t)
 	app.registerOverlayHandlers()
@@ -248,17 +248,17 @@ func TestPhoneNamesTheRowsThatScroll(t *testing.T) {
 	if !ok || chat.Y != r.Y || chat.Y+chat.H > r.Y+r.H || chat.H != screen.ScrollModel().Viewport() {
 		t.Fatalf("the chat is at %+v with %d rows, but the scroll area is %+v", r, screen.ScrollModel().Viewport(), chat)
 	}
-	if chat.X != r.X || chat.X+chat.W >= r.X+r.W {
-		t.Fatalf("the area %+v covers the scrollbar of %+v", chat, r)
+	if chat.X != r.X || chat.X+chat.W != r.X+r.W {
+		t.Fatalf("the area %+v is not as wide as the chat %+v", chat, r)
 	}
-	if chat.Below != 0 || chat.Above == 0 {
+	if chat.Offset != chat.Max || chat.Offset == 0 {
 		t.Fatalf("at the end of the chat: %+v", chat)
 	}
 	for range 200 {
 		app.Update(tea.MouseWheelMsg{X: chat.X + 5, Y: chat.Y + 5, Button: tea.MouseWheelUp})
 	}
 	app.View()
-	if top := areas()[0]; top.Above != 0 || top.Below == 0 {
+	if top := areas()[0]; top.Offset != 0 || top.Max == 0 {
 		t.Fatalf("at the start of the chat: %+v", top)
 	}
 }
