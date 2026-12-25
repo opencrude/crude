@@ -25,9 +25,10 @@ func FuzzAppFrameState(f *testing.F) {
 	for _, seed := range [][]byte{
 		{0},
 		{1},
-		{0, 7, 8},    // Last overlay unmount must not retain its completed ink.
-		{0, 7, 5, 8}, // A window that arrives while a menu is open ends the menu.
-		{0, 5, 7, 8}, // Closing a menu restores floating-terminal focus ink.
+		{0, 7, 8},      // Last overlay unmount must not retain its completed ink.
+		{0, 7, 5, 8},   // A window that arrives while a menu is open ends the menu.
+		{0, 5, 7, 8},   // Closing a menu restores floating-terminal focus ink.
+		{0, 7, 131, 8}, // A terminal that floats over an open menu closes the menu.
 		{0, 0, 1, 1, 13, 2, 1, 11, 0, 13},
 		{1, 0, 1, 2, 13, 1, 11, 0, 3, 12, 26},
 		{0, 5, 0, 6, 20, 4, 5, 13, 0},

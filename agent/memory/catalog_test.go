@@ -143,3 +143,29 @@ func TestCleanupRetiresOnlyWhatAnotherRecordCovers(t *testing.T) {
 		}
 	}
 }
+
+// Memories saved within one tick of the clock keep the order they were saved in.
+// Windows reads the clock about every 16 ms, and the ids are random.
+func TestCatalogKeepsTheSavedOrderWithinOneTick(t *testing.T) {
+	st, ctx := openTestStore(t), t.Context()
+	var titles []string
+	for i := range 8 {
+		title := fmt.Sprintf("Memory %d", i)
+		if _, err := st.Remember(ctx, Record{Title: title, Content: "Text of " + title}); err != nil {
+			t.Fatal(err)
+		}
+		titles = append(titles, title)
+	}
+	if _, err := st.db.ExecContext(ctx, `UPDATE workspace_memories SET created_at=1`); err != nil {
+		t.Fatal(err)
+	}
+	list, err := st.Catalog(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, title := range titles {
+		if !strings.Contains(list.Text, fmt.Sprintf("[%d] %s\n", i, title)) {
+			t.Fatalf("%q is not number %d:\n%s", title, i, list.Text)
+		}
+	}
+}

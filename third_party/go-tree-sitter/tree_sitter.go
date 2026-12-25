@@ -8,7 +8,8 @@ package tree_sitter
 // - upstream 9ad096ef: reset cancels pending subtree balancing
 // - stack__iter limits all the paths that it follows
 // - a scanner state that is too large is dropped, not fatal
-// - the search for a token after an error checks the deadline
+// - the search for a token after an error checks the deadline, with its own
+//   count, so the parse loop keeps its upstream callback rhythm
 // - node reuse does not repeat an empty search for a pending subtree
 #include "lib.c" // <- This is needed to build the C library from the C source code, but cannot be included in files that have other declarations.
 */

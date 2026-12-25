@@ -133,7 +133,7 @@ func TestMarkdownNestingIsBounded(t *testing.T) {
 			if err != nil || !strings.Contains(ansi.Strip(out), "end") {
 				t.Errorf("%s at %d columns lost the text: %v", name, width, err)
 			}
-			if used := (after.TotalAlloc - before.TotalAlloc) >> 20; used > 40 {
+			if used := (after.TotalAlloc - before.TotalAlloc) >> 20; used > 40 && !raceDetector {
 				t.Errorf("%s at %d columns: %d MB were allocated for one line", name, width, used)
 			}
 		}

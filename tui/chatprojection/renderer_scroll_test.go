@@ -272,6 +272,9 @@ func TestExportMessageRowsRendersEveryDirtyItem(t *testing.T) {
 	r := NewRenderer(theme.DefaultDark())
 	r.SetSize(48, 3)
 	r.SetChatAreaBounds(0, 3)
+	// Render every row in this frame. With the 4 ms frame budget a slow
+	// machine leaves offscreen rows blank until a later frame.
+	r.MaterializeBudget = -1
 	for i := range 10 {
 		r.AppendMessage(conversation.ChatMessage{
 			InternalID: fmt.Sprintf("message-%d", i),

@@ -412,8 +412,10 @@ func TestNotebookAuthenticatedServer(t *testing.T) {
 	if err != nil || next.Generation != 2 {
 		t.Fatal("restart", err)
 	}
-	// Use the fresh channel generation, and route input back over stdin.
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	// Use the fresh channel generation, and route input back over stdin. The
+	// deadline finds a lost reply; it is not a speed limit. A busy runner
+	// took more than 20 seconds to start the restarted kernel's Python.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	run, err := k.ExecuteCell(ctx, kernelruntime.ExecuteRequest{Kernel: id, CellID: "stdin-check", Code: `print("answer:", input("Value: "))`, AllowStdin: true})
 	if err != nil {

@@ -20,6 +20,11 @@ LARGE_PACKAGES = {
 STRESS_TESTS = {
     "TestBrowseHugeFlatDirectoryAndOffset",
     "TestUploadBlackholeRecoveryDurableOwners",
+    # Each drives every provider wire through a real tool loop; under the race
+    # detector they take about 2.5 and 1.5 minutes, so together they used up
+    # a group's five minutes.
+    "TestAllWireTransitionsResumeAndContinueTheToolLoop",
+    "TestRequestPrefixSurvivesReopenOnEveryWire",
 }
 
 

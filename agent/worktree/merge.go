@@ -152,9 +152,16 @@ func (s *Service) resolve(ctx context.Context, id string, docs map[string]Docume
 			if d.Revision == 0 {
 				return PlanDelta{}, errors.New("document revision required")
 			}
+			mode := d.Mode
+			if mode == 0 {
+				mode = defaultDocumentMode
+				if current != nil {
+					mode = current.Mode
+				}
+			}
 			current = nil
 			if d.Exists {
-				current = &File{Type: "file", Mode: d.Mode, Data: append([]byte(nil), d.Data...), Hash: hash(d.Data), DocumentRevision: d.Revision}
+				current = &File{Type: "file", Mode: mode, Data: append([]byte(nil), d.Data...), Hash: hash(d.Data), DocumentRevision: d.Revision}
 			}
 		}
 		switch {

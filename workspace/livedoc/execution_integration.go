@@ -33,9 +33,10 @@ func (s *Service) executionDocumentsLocked() (map[string]worktree.Document, erro
 		if err != nil || p == ".." || strings.HasPrefix(p, ".."+string(filepath.Separator)) {
 			continue
 		}
-		// A file that is not on disk gets the mode that a new file reports on
-		// this platform. Another mode shows as a change of the file.
-		mode := uint32(fileio.MutationFileMode(0o644))
+		// Zero leaves the mode of a file that is not on disk to the worktree,
+		// which uses what a new file reports on this platform (0666 on
+		// Windows). A fixed 0644 showed as a mode change there.
+		mode := uint32(0)
 		if info, err := os.Lstat(d.snapshot.Path); err == nil {
 			mode = uint32(info.Mode().Perm())
 		} else if errors.Is(err, os.ErrNotExist) && !d.snapshot.ContentDirty() {

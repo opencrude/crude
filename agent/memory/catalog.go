@@ -44,9 +44,11 @@ func (st *Store) Catalog(ctx context.Context, exclude string) (Catalog, error) {
 
 // CatalogAt lists only the memories that existed at a time, to replay a request.
 func (st *Store) CatalogAt(ctx context.Context, exclude string, at int64) (Catalog, error) {
+	// Memories saved within one tick of the clock (about 16 ms on Windows) keep
+	// the order they were saved in; their ids are random.
 	rows, err := st.db.QueryContext(ctx, `SELECT `+recordSelectColumns+` FROM workspace_memories m WHERE status=? AND created_at<=?
 		AND NOT EXISTS(SELECT 1 FROM memory_feedback f WHERE f.memory_id=m.id AND f.revision=m.revision AND f.kind=?)
-		ORDER BY created_at, id`, StatusActive, at, FeedbackContradicted)
+		ORDER BY created_at, m.rowid`, StatusActive, at, FeedbackContradicted)
 	if err != nil {
 		return Catalog{}, fmt.Errorf("list memories to choose from: %w", err)
 	}
