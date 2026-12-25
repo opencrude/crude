@@ -1,12 +1,15 @@
 package rendering
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
 	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestMarkdownKeepsEstablishedVisualHierarchy(t *testing.T) {
@@ -110,5 +113,37 @@ func BenchmarkMarkdownUnlabeledFence(b *testing.B) {
 		if _, err := renderer.Render(source); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// Each nested quote or list takes columns. When none were left, 100 ">" took
+// seconds and a gigabyte, and a longer line ended the program.
+func TestMarkdownNestingIsBounded(t *testing.T) {
+	for _, width := range []int{12, 40, 80} {
+		renderer := MakeMdRenderer(width, theme.DefaultDark())
+		for name, source := range map[string]string{
+			"quotes": strings.Repeat(">", 100) + " end",
+			"lists":  strings.Repeat("- ", 50) + "end",
+			"mixed":  strings.Repeat("> - ", 25) + "end",
+		} {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			out, err := renderer.Render(source)
+			runtime.ReadMemStats(&after)
+			if err != nil || !strings.Contains(ansi.Strip(out), "end") {
+				t.Errorf("%s at %d columns lost the text: %v", name, width, err)
+			}
+			if used := (after.TotalAlloc - before.TotalAlloc) >> 20; used > 40 {
+				t.Errorf("%s at %d columns: %d MB were allocated for one line", name, width, used)
+			}
+		}
+	}
+	doc := MakeMdRenderer(80, theme.DefaultDark()).Parse(strings.Repeat(">", 1<<20))
+	depth := 0
+	for n := doc.node; n != nil; n = n.FirstChild() {
+		depth++
+	}
+	if depth > maxMarkdownNesting+3 {
+		t.Fatalf("%d levels", depth)
 	}
 }

@@ -67,3 +67,28 @@ func TestGrepFilesAcceptsGlobPath(t *testing.T) {
 		t.Fatal("a missing search path must be an error, not an empty result")
 	}
 }
+
+func TestMatchGlobPattern(t *testing.T) {
+	for _, c := range []struct {
+		pattern, path string
+		want          bool
+	}{
+		{"**/*.go", "a.go", true},
+		{"**/*.go", "a/b/c.go", true},
+		{"a/**/b/*.go", "a/b/x/b/c.go", true},
+		{"a/**/b/**/c", "a/x/b/b/y/c", true},
+		{"a/**/b/**/c", "a/x/y/c", false},
+		{"a/**", "a", true},
+		{"**", "a/b", true},
+		{"**/a/*/c", "a/a/b/c", true},
+		{"*/b", "a/b/c", false},
+		{"a/b", "a", false},
+		{"[", "a", false},
+		// To try each "**" at each folder took hours.
+		{strings.Repeat("**/", 30) + "x", strings.Repeat("a/", 60) + "b", false},
+	} {
+		if got := matchGlobPattern(c.pattern, c.path); got != c.want {
+			t.Errorf("%s with %s: got %v", c.pattern, c.path, got)
+		}
+	}
+}

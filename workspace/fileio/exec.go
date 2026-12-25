@@ -400,26 +400,33 @@ func matchGlobPattern(pattern, relPath string) bool {
 	return matchSegments(patParts, relParts)
 }
 
+// matchSegments compares path segments. When a segment does not match, only the
+// last "**" has to take one more: an earlier one could not lead to a match that
+// this one misses. To try them all made a pattern with many "**" run for hours.
 func matchSegments(pat, rel []string) bool {
-	for len(pat) > 0 && len(rel) > 0 {
-		p := pat[0]
-		if p == "**" {
-			for i := 0; i <= len(rel); i++ {
-				if matchSegments(pat[1:], rel[i:]) {
-					return true
-				}
+	p, r := 0, 0
+	star, from := -1, 0 // the last "**" and the first segment after what it took
+	for r < len(rel) {
+		if p < len(pat) {
+			if pat[p] == "**" {
+				star, from = p, r
+				p++
+				continue
 			}
+			if ok, err := filepath.Match(pat[p], rel[r]); err == nil && ok {
+				p++
+				r++
+				continue
+			}
+		}
+		if star < 0 {
 			return false
 		}
-		ok, err := filepath.Match(p, rel[0])
-		if err != nil || !ok {
-			return false
-		}
-		pat = pat[1:]
-		rel = rel[1:]
+		from++
+		p, r = star+1, from
 	}
-	for len(pat) > 0 && pat[0] == "**" {
-		pat = pat[1:]
+	for p < len(pat) && pat[p] == "**" {
+		p++
 	}
-	return len(pat) == 0 && len(rel) == 0
+	return p == len(pat)
 }

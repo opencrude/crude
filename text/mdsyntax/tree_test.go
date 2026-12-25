@@ -77,3 +77,30 @@ func BenchmarkTreeTyping(b *testing.B) {
 		at++
 	}
 }
+
+// A file can be one long line of markers. Its readers call themselves for each
+// level, and a million levels ended the program.
+func TestNestingIsBounded(t *testing.T) {
+	const n = 1 << 20
+	for name, c := range map[string]struct {
+		src     string
+		options Options
+	}{
+		"quotes":          {strings.Repeat(">", n) + "end", Extended},
+		"lists":           {strings.Repeat("- ", n/8) + "end", Extended},
+		"Typst lists":     {strings.Repeat("- ", n/8) + "end", TypstMarkup},
+		"Typst, unclosed": {strings.Repeat("#a[", 40) + "end", TypstMarkup}, // each level doubled the time
+	} {
+		var depth func(*Node) int
+		depth = func(n *Node) int {
+			deepest := 0
+			for _, child := range n.Children {
+				deepest = max(deepest, depth(child))
+			}
+			return deepest + 1
+		}
+		if got := depth(Parse(c.src, c.options)); got > 2*maxNesting+10 {
+			t.Errorf("%s: %d levels", name, got)
+		}
+	}
+}
