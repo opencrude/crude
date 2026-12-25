@@ -2,6 +2,7 @@ package projectstore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,7 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"crude/agent/sessiondb"
+	"crude/internal/damagedsession"
+	"crude/internal/fileuri"
 )
 
 // UsageReport is the model use recorded in a workspace's session databases,
@@ -220,7 +222,11 @@ func earliest(a, b int64) int64 {
 // read is reported, never guessed: it may belong to a newer Crude.
 func readDatabaseUsage(ctx context.Context, path string, cutoff int64, offset int) databaseUsage {
 	usage := databaseUsage{models: map[modelKey]ModelCost{}, days: map[string]DayCost{}}
-	db, err := sessiondb.OpenReader(path, 1)
+	if err := damagedsession.Check(path); err != nil {
+		usage.unreadable = true
+		return usage
+	}
+	db, err := sql.Open("sqlite", fileuri.SQLiteDSN(path, "mode=ro&_pragma=busy_timeout(1000)"))
 	if err != nil {
 		usage.unreadable = true
 		return usage

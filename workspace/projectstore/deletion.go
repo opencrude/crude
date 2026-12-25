@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"crude/agent/sessiondb"
+	"crude/internal/damagedsession"
 	"crude/types/statuscenter"
 	"crude/workspace/fileio"
 )
@@ -153,7 +153,7 @@ func Delete(ctx context.Context, plan Deletion) (Deleted, error) {
 	if err = fileio.MoveDirectoryNoReplace(plan.source, filepath.Join(dir, "data")); err != nil && !fileio.WriteCommitted(err) {
 		return Deleted{}, err
 	}
-	sessiondb.MoveProtection(plan.source, filepath.Join(dir, "data"))
+	damagedsession.Move(plan.source, filepath.Join(dir, "data"))
 	return deleted, err
 }
 
@@ -208,7 +208,7 @@ func Restore(ctx context.Context, deleted Deleted) error {
 	}
 	err = fileio.MoveDirectoryNoReplace(source, target)
 	if err == nil || fileio.WriteCommitted(err) {
-		sessiondb.MoveProtection(source, target)
+		damagedsession.Move(source, target)
 	}
 	return err
 }

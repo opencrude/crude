@@ -9,7 +9,7 @@ import (
 
 	"crude/agent/collaboration"
 	"crude/agent/session"
-	"crude/agent/sessiondb"
+	"crude/internal/damagedsession"
 	"crude/internal/fileuri"
 	"crude/types/setting"
 )
@@ -39,7 +39,7 @@ func (w *Workspace) PrepareAgentRename(id, child, previous, value string) (*Agen
 // operation. A missing conversation must never create a new database.
 func (op *AgentRename) Run(ctx context.Context) error {
 	path := filepath.Join(op.directory, "sessions", op.id+".db")
-	if err := sessiondb.CheckAccess(path); err != nil {
+	if err := damagedsession.Check(path); err != nil {
 		return err
 	}
 	db, err := sql.Open("sqlite", fileuri.SQLiteDSN(op.dbPath, "mode=rw&_txlock=immediate&_pragma=busy_timeout(5000)"))

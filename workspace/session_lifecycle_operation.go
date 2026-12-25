@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"crude/internal/damagedsession"
 	"crude/workspace/agentstate"
 	"crude/workspace/livedoc"
 	"crude/workspace/projectstore"
@@ -22,7 +23,6 @@ import (
 	"crude/agent/capability"
 	"crude/agent/collaboration"
 	"crude/agent/session"
-	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
 	"crude/internal/logger"
 	"crude/types/conversation"
@@ -465,7 +465,7 @@ func (w *Workspace) DiscardAgentSession(result SessionLifecycleResult) {
 func (w *Workspace) ApplyAgentSession(result SessionLifecycleResult) *NewSessionResult {
 	if result.Err != nil {
 		return &NewSessionResult{
-			Error: result.Err.Error(), Damaged: errors.Is(result.Err, sessiondb.ErrDamaged),
+			Error: result.Err.Error(), Damaged: errors.Is(result.Err, damagedsession.Err),
 			Missing:      errors.Is(result.Err, errSessionDatabaseMissing),
 			NeedsAccount: errors.Is(result.Err, session.ErrAccountRequired), NeedsModel: errors.Is(result.Err, session.ErrModelRequired),
 		}

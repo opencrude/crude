@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"time"
+
+	"crude/internal/damagedsession"
 )
 
 type SessionMeta struct {
@@ -225,7 +227,7 @@ func ListSessions(sessionsRoot string) ([]SessionMeta, error) {
 
 func DeleteSession(sessionsRoot, sessionID string) error {
 	dbPath := filepath.Join(sessionsRoot, sessionID+".db")
-	if err := CheckAccess(dbPath); err != nil {
+	if err := damagedsession.Check(dbPath); err != nil {
 		return err
 	}
 	if err := os.Remove(dbPath); err != nil && !os.IsNotExist(err) {
@@ -251,7 +253,7 @@ func CleanOldSessions(sessionsRoot string) {
 		if entry.IsDir() {
 			path += ".db"
 		}
-		if CheckAccess(path) != nil {
+		if damagedsession.Check(path) != nil {
 			continue
 		}
 		if entry.IsDir() {

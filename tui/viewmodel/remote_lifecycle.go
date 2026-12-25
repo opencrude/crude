@@ -5,12 +5,12 @@ import (
 	"sync"
 	"time"
 
+	"crude/internal/damagedsession"
 	"crude/tui/viewstate"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
-	"crude/agent/sessiondb"
 	"crude/core/shellport"
 	"crude/tui/editor"
 	"crude/types/statuscenter"
@@ -307,7 +307,7 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 			return nil
 		}
 		if msg.result != nil && msg.result.Damaged {
-			m.presentOperationIssue(statuscenter.OperationIssue{Title: "Session could not be opened", Summary: sessiondb.ErrDamaged.UserText(), Detail: msg.result.Error})
+			m.presentOperationIssue(statuscenter.OperationIssue{Title: "Session could not be opened", Summary: damagedsession.Err.UserText(), Detail: msg.result.Error})
 			return nil
 		}
 		if msg.result != nil && msg.result.Missing && msg.sessionID != "" && !msg.forked && msg.plan == nil {

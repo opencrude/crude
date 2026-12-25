@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"crude/internal/damagedsession"
 	"crude/lsp/lspclient"
 	"crypto/rand"
 	"crypto/sha256"
@@ -32,7 +33,6 @@ import (
 
 	"crude/agent/prompthistory"
 	"crude/agent/provider"
-	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
@@ -1859,7 +1859,7 @@ func (a *actor) startJob(command actorCommand) bool {
 		run = func() func() coreprotocol.Response {
 			err := op.Run(jobCtx)
 			return func() coreprotocol.Response {
-				if errors.Is(err, sessiondb.ErrDamaged) {
+				if errors.Is(err, damagedsession.Err) {
 					return rpccall.Fault(request, coreprotocol.FaultSessionDamaged, err.Error())
 				}
 				if err != nil {

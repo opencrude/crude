@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"crude/internal/damagedsession"
 	"crude/workspace/projectstore"
 
 	"crude/agent/collaboration"
@@ -365,7 +366,7 @@ func (wdb *DB) ListSessions() ([]sessiondb.SessionMeta, error) {
 func (wdb *DB) listSessions(ctx context.Context) ([]sessiondb.SessionMeta, error) {
 	metas, err := ReadSessionRegistry(ctx, wdb.reader)
 	for i := range metas {
-		metas[i].Damaged = sessiondb.CheckAccess(filepath.Join(wdb.Dir, "sessions", metas[i].ID+".db")) != nil
+		metas[i].Damaged = damagedsession.Check(filepath.Join(wdb.Dir, "sessions", metas[i].ID+".db")) != nil
 	}
 	return metas, err
 }

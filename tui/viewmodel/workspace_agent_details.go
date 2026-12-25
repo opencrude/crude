@@ -10,6 +10,7 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/core/shellport"
+	"crude/internal/damagedsession"
 	"crude/tui/rendering"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
@@ -241,7 +242,7 @@ func (m *App) syncWorkspaceAgentDetails() {
 		data.Subtitle = agentLine(meta.Model)
 		if meta.Damaged {
 			data.State = "Cannot open"
-			data.Problem = sessiondb.ErrDamaged.UserText()
+			data.Problem = damagedsession.Err.UserText()
 		}
 	}
 	data.CanDelete = m.agentDeleteSession(detail.item) != ""

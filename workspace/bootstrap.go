@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/internal/damagedsession"
 	"crude/workspace/agentstate"
 	"crude/workspace/projectstore"
 	"crude/workspace/subpane"
@@ -1085,7 +1086,7 @@ func (w *Workspace) enrichSessionMeta(r sessiondb.SessionMeta) sessiondb.Session
 
 // DeleteSession removes a session from this workspace.
 func (w *Workspace) DeleteSession(sessionID string) {
-	if w.WorkspaceDB == nil || sessiondb.CheckAccess(filepath.Join(w.WorkspaceDir, "sessions", sessionID+".db")) != nil {
+	if w.WorkspaceDB == nil || damagedsession.Check(filepath.Join(w.WorkspaceDir, "sessions", sessionID+".db")) != nil {
 		return
 	}
 	if err := w.WorkspaceDB.ForgetSession(sessionID); err != nil {

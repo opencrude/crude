@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"crude/agent/sessiondb"
+	"crude/internal/damagedsession"
 )
 
 func TestDamagedSessionVisibleAmongPreviousAgents(t *testing.T) {
 	app := newAgentsViewApp(t, "Saved Alpha", "Saved Beta")
-	var damage sessiondb.Damage
+	var damage damagedsession.Set
 	damage.Add(filepath.Join(wsOf(app).WorkspaceDB.Dir, "sessions", "saved-a.db"))
 	release := damage.Protect()
 	defer release()

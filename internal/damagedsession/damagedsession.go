@@ -1,4 +1,7 @@
-package sessiondb
+// Package damagedsession names the sessions whose saved data the startup check
+// found damaged. Every reader and writer of a session file asks it first, so the
+// files stay unchanged and the other sessions work.
+package damagedsession
 
 import (
 	"path/filepath"
@@ -9,12 +12,12 @@ import (
 	"crude/types/usertext"
 )
 
-// ErrDamaged refuses a whole session family without treating it as missing.
-const ErrDamaged = usertext.InputError("Crude cannot open this session. Its saved data is damaged. Keep the original files and restore a backup in a separate profile.")
+// Err refuses a whole session family without treating it as missing.
+const Err = usertext.InputError("Crude cannot open this session. Its saved data is damaged. Keep the original files and restore a backup in a separate profile.")
 
-// Damage records the families that the startup survey could not safely open.
+// Set records the families that the startup survey could not safely open.
 // A child cannot run independently of its parent's recovery and work records.
-type Damage struct{ roots map[string]struct{} }
+type Set struct{ roots map[string]struct{} }
 
 func familyPath(path string) string {
 	path = filepath.Clean(path)
@@ -28,7 +31,7 @@ func familyPath(path string) string {
 }
 
 // Add records a damaged parent or child database from the profile survey.
-func (d *Damage) Add(path string) {
+func (d *Set) Add(path string) {
 	if d.roots == nil {
 		d.roots = make(map[string]struct{})
 	}
@@ -36,7 +39,7 @@ func (d *Damage) Add(path string) {
 }
 
 // Contains reports whether this family must stay out of an update.
-func (d Damage) Contains(path string) bool {
+func (d Set) Contains(path string) bool {
 	if len(d.roots) == 0 {
 		return false
 	}
@@ -46,11 +49,11 @@ func (d Damage) Contains(path string) bool {
 
 // A core owns one profile from its pre-admission survey through shutdown. Key
 // by absolute path so another profile's session with the same ID is independent.
-var isolated sync.Map // family path -> *Damage
+var isolated sync.Map // family path -> *Set
 
 // Protect installs the survey before any session service starts. The core
 // releases it after closing its last workspace. No marker is written to disk.
-func (d Damage) Protect() func() {
+func (d Set) Protect() func() {
 	for path := range d.roots {
 		isolated.Store(path, &d)
 	}
@@ -64,9 +67,9 @@ func (d Damage) Protect() func() {
 	}
 }
 
-// MoveProtection follows an entire workspace into or out of recovery storage.
+// Move follows an entire workspace into or out of recovery storage.
 // The caller holds the workspace storage lock through the directory move.
-func MoveProtection(from, to string) {
+func Move(from, to string) {
 	oldDir := familyPath(filepath.Join(from, "sessions"))
 	newDir := familyPath(filepath.Join(to, "sessions"))
 	isolated.Range(func(key, owner any) bool {
@@ -79,11 +82,11 @@ func MoveProtection(from, to string) {
 	})
 }
 
-// CheckAccess applies the startup decision before opening or changing a
+// Check applies the startup decision before opening or changing a
 // session file. It does not stat the file or attempt a repair on the UI thread.
-func CheckAccess(path string) error {
+func Check(path string) error {
 	if _, found := isolated.Load(familyPath(path)); found {
-		return ErrDamaged
+		return Err
 	}
 	return nil
 }

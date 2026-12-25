@@ -11,6 +11,7 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/core/shellport"
+	"crude/internal/damagedsession"
 	"crude/tui/rendering"
 	"crude/tui/screens/activitybar"
 	"crude/tui/screens/activitylist"
@@ -309,7 +310,7 @@ func (state *agentSectionState) appendPreviousFamily(items []ui.ListItem, meta s
 
 func markDamagedSession(item *ui.ListItem) {
 	item.Detail = "Cannot open"
-	item.Tooltip = sessiondb.ErrDamaged.UserText() + "\n\n" + item.Tooltip
+	item.Tooltip = damagedsession.Err.UserText() + "\n\n" + item.Tooltip
 }
 
 // previousChildTarget belongs to the saved row. A child is not a standalone

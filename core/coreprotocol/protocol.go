@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/internal/damagedsession"
 	"crude/workspace/agentstate"
 	"crude/workspace/transcript"
 
@@ -104,7 +105,7 @@ func (f *Fault) UserText() string {
 	case FaultSessionClearRefused, FaultPlanReviewRefused, FaultLanguageServerControlRefused, FaultOpenFile, FaultFileNotEditable, FaultFileTooLarge, FaultFileChanged:
 		return f.Message // The owner supplied user text, not a raw cause.
 	case FaultSessionDamaged:
-		return sessiondb.ErrDamaged.UserText()
+		return damagedsession.Err.UserText()
 	case FaultBackupUnavailable:
 		return localhistory.ErrBackupUnavailable.UserText()
 	case FaultFolderIdentity:

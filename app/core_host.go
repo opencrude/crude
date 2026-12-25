@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"crude/internal/damagedsession"
 	"crude/workspace/projectstore"
 
 	"crude/app/internal/dataupdate"
@@ -26,7 +27,6 @@ import (
 	"crude/agent/prompthistory"
 	"crude/agent/provider"
 	"crude/agent/session"
-	"crude/agent/sessiondb"
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
@@ -296,7 +296,7 @@ func RunCore(opts CoreOptions) (result error) {
 // before the core opens any of them. While an update runs, shells that connect
 // see its progress; while the core only checks its data, they wait in the
 // endpoint's queue. The endpoint stays the same for the sessions that follow.
-func updateCoreData(ctx context.Context, dataDir, owner string, grace time.Duration, endpoint *core.HandoffListener, lg *logger.ProcessLog) (coreprotocol.DataUpdate, sessiondb.Damage, error) {
+func updateCoreData(ctx context.Context, dataDir, owner string, grace time.Duration, endpoint *core.HandoffListener, lg *logger.ProcessLog) (coreprotocol.DataUpdate, damagedsession.Set, error) {
 	server := core.NewDataUpdateServer(owner)
 	serving, stopServing := context.WithCancel(ctx)
 	served := make(chan error, 1)

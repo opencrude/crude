@@ -16,9 +16,9 @@ import (
 
 	"github.com/shirou/gopsutil/v4/disk"
 
-	"crude/agent/sessiondb"
 	"crude/core/coreprotocol"
 	"crude/internal/buildinfo"
+	"crude/internal/damagedsession"
 	"crude/internal/dataformat"
 	"crude/internal/fileuri"
 	"crude/internal/sqlitedriver"
@@ -180,7 +180,7 @@ func surveyData(ctx context.Context, dataDir string, stores []Store) ([]dataFile
 
 // dataUpdatePlan is what one update run does.
 type dataUpdatePlan struct {
-	damage       sessiondb.Damage
+	damage       damagedsession.Set
 	damagedFiles []dataFile
 	work         []dataFile // files to update, in order
 	newer        []dataFile
@@ -264,7 +264,7 @@ type Progress interface {
 
 // Runner runs the data update of one core start.
 type Runner struct {
-	Damage   sessiondb.Damage // output of the last successful survey
+	Damage   damagedsession.Set // output of the last successful survey
 	DataDir  string
 	Stores   []Store
 	Progress Progress
