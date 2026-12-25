@@ -507,6 +507,7 @@ static bool ts_parser__can_reuse_first_leaf(
 }
 
 static bool ts_parser__check_progress(TSParser *self, Subtree *lookahead, const uint32_t *position, unsigned operations);
+static bool ts_parser__should_stop(TSParser *self);
 
 static Subtree ts_parser__lex(
   TSParser *self,
@@ -532,6 +533,7 @@ static Subtree ts_parser__lex(
   uint32_t lookahead_end_byte = 0;
   uint32_t external_scanner_state_len = 0;
   bool external_scanner_state_changed = false;
+  uint32_t skipped_characters = 0;
   ts_lexer_reset(&self->lexer, start_position);
 
   for (;;) {
@@ -630,8 +632,10 @@ static Subtree ts_parser__lex(
 
     // Crude: this loop can call the scanner for each character that is left,
     // and the scanner can read all of them. Stop at the deadline here too, as
-    // after an error of the scanner.
-    if (!ts_parser__check_progress(self, NULL, NULL, 4)) {
+    // after an error of the scanner. Count the skipped characters apart from
+    // the parser's operations, so that the callback of the parse loop keeps
+    // its upstream rhythm.
+    if (++skipped_characters % 25 == 0 && ts_parser__should_stop(self)) {
       self->has_scanner_error = true;
       return NULL_SUBTREE;
     }
@@ -1547,6 +1551,15 @@ static void ts_parser__handle_error(
   LOG_STACK();
 }
 
+// Crude: the stop test of ts_parser__check_progress, without its operation
+// count, for the loop of ts_parser__lex that skips unknown characters.
+static bool ts_parser__should_stop(TSParser *self) {
+  // TODO(amaanq): remove cancellation flag & clock checks before 0.26
+  return (self->cancellation_flag && atomic_load(self->cancellation_flag)) ||
+    (!clock_is_null(self->end_clock) && clock_is_gt(clock_now(), self->end_clock)) ||
+    (self->parse_options.progress_callback && self->parse_options.progress_callback(&self->parse_state));
+}
+
 static bool ts_parser__check_progress(TSParser *self, Subtree *lookahead, const uint32_t *position, unsigned operations) {
   self->operation_count += operations;
   if (self->operation_count >= OP_COUNT_PER_PARSER_TIMEOUT_CHECK) {
@@ -1556,15 +1569,7 @@ static bool ts_parser__check_progress(TSParser *self, Subtree *lookahead, const 
     self->parse_state.current_byte_offset = *position;
     self->parse_state.has_error = self->has_error;
   }
-  if (
-    self->operation_count == 0 &&
-    (
-      // TODO(amaanq): remove cancellation flag & clock checks before 0.26
-      (self->cancellation_flag && atomic_load(self->cancellation_flag)) ||
-      (!clock_is_null(self->end_clock) && clock_is_gt(clock_now(), self->end_clock)) ||
-      (self->parse_options.progress_callback && self->parse_options.progress_callback(&self->parse_state))
-    )
-  ) {
+  if (self->operation_count == 0 && ts_parser__should_stop(self)) {
     if (lookahead && lookahead->ptr) {
       ts_subtree_release(&self->tree_pool, *lookahead);
     }
