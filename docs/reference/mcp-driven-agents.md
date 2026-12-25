@@ -20,6 +20,10 @@ mark:
   call that needs approval waits for the person's answer, exactly as a
   model's call does. The person answers in Crude, or in the app when the app
   takes MCP forms (elicitation): the first answer wins.
+- **Auto Review.** The person writes to the app, so Crude does not know what they
+  asked for. The reviewer hears that an app gives the work (`driven_by_app`), and
+  does not see Crude's own start message as a request. Ordinary project work runs;
+  an action with high risk still asks the person.
 - **Settings.** The server is an account (**MCP client**) in
   **Settings > Accounts**. A connected app is a model of that account. The
   person chooses it in any model picker, for a new session or for an open

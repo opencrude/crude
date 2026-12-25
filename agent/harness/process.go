@@ -135,6 +135,9 @@ func startProcess(ctx context.Context, key string, command Command) (*process, e
 		_ = p.close()
 		return nil, turnloop.ExternalSetupError(fmt.Errorf("%s uses ACP version %d; Crude uses version %d", command.displayName(), init.ProtocolVersion, acp.ProtocolVersionNumber))
 	}
+	if command.NoPictures {
+		init.AgentCapabilities.PromptCapabilities.Image = false
+	}
 	p.init, p.steers = init, steersTurns(init)
 	return p, nil
 }

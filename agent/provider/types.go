@@ -477,6 +477,16 @@ func (m ChatMessage) IsGenuineUserInput() bool {
 	return m.EffectiveOrigin() == OriginHuman || m.EffectiveOrigin() == OriginHumanSteering
 }
 
+const appStartID = "app-start-"
+
+// NewAppStartID returns the id of the message that starts a turn because an app
+// connected over MCP. It stands where a message of the person would, but the
+// person did not write it.
+func NewAppStartID() string { return appStartID + NewMessageID() }
+
+// StartsAppTurn reports whether m only says that an app started the turn.
+func (m ChatMessage) StartsAppTurn() bool { return strings.HasPrefix(m.InternalID, appStartID) }
+
 // InputReferencesSuffix identifies the immutable attachments of one input.
 const InputReferencesSuffix = "-references"
 

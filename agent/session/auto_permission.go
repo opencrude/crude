@@ -391,6 +391,7 @@ type permissionReviewInput struct {
 	} `json:"checker"`
 	Environment struct {
 		WorkspaceAgent bool   `json:"workspace_agent,omitempty"`
+		DrivenByApp    bool   `json:"driven_by_app,omitempty"`
 		OS             string `json:"os"`
 		Shell          string `json:"shell,omitempty"`
 		WorkspaceRoot  string `json:"workspace_root,omitempty"`
@@ -433,6 +434,7 @@ func permissionReviewPayload(root string, request turnloop.PermissionRequest, li
 	input.Checker.Says = request.Reason
 	input.Environment.OS = runtime.GOOS
 	input.Environment.WorkspaceAgent = request.WorkspaceAgent
+	input.Environment.DrivenByApp = request.DrivenByApp
 	input.Environment.Shell = request.Shell
 	input.Environment.WorkspaceRoot = root
 	input.UserRequests = redact(request.Requests)

@@ -43,6 +43,8 @@ type Command struct {
 	Unset []string
 	// OwnReads is a program that Crude offers no file reads.
 	OwnReads bool
+	// NoPictures is a program that drops the pictures of a prompt.
+	NoPictures bool
 	// ToolFile is where the program reads its tool servers, in the private
 	// folder ToolDir, or nil when it takes them from the client.
 	ToolFile *provider.AgentToolFile

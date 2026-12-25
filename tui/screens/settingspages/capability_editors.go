@@ -198,7 +198,7 @@ func editorView(draft *ui.FormModel) *ui.FormModel {
 		return false
 	}
 	// Sign-in in the browser rarely needs a value. The other ways cannot work
-	// without theirs, so these come before Advanced.
+	// without theirs, so these come right after the choice.
 	needed := func(id string) bool {
 		switch id {
 		case "oauth-client", "oauth-issuer", "oauth-secret-ref", "identity-token", "identity-issuer", "identity-client", "identity-secret":
@@ -207,21 +207,21 @@ func editorView(draft *ui.FormModel) *ui.FormModel {
 		return false
 	}
 	var fields, first []*ui.FieldState
-	advanced := -1
+	after := -1
 	for _, field := range draft.Fields() {
 		switch {
 		case hidden(field.ID):
-		case advanced >= 0 && needed(field.ID):
+		case after >= 0 && needed(field.ID):
 			first = append(first, field)
 		default:
-			if field.ID == "advanced" {
-				advanced = len(fields)
-			}
 			fields = append(fields, field)
+			if field.ID == "auth" {
+				after = len(fields)
+			}
 		}
 	}
 	if len(first) > 0 {
-		fields = slices.Insert(fields, advanced, first...)
+		fields = slices.Insert(fields, after, first...)
 	}
 	if len(fields) == len(draft.Fields()) && draft.Field("transport") == nil && draft.Field("kind") == nil && draft.Field("grant-effect") == nil {
 		return draft

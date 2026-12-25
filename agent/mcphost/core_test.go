@@ -2,6 +2,7 @@ package mcphost
 
 import (
 	"context"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"crude/agent/session"
 	"crude/core"
 	"crude/core/coreclient"
+	"crude/internal/providersim"
 	"crude/internal/testhome"
 	"crude/types/setting"
 	"crude/workspace"
@@ -35,7 +37,9 @@ type coreFixture struct {
 	ctx     context.Context
 }
 
-func newCoreFixture(t *testing.T) coreFixture {
+func newCoreFixture(t *testing.T) coreFixture { return newCoreFixtureWith(t, func(*session.Config) {}) }
+
+func newCoreFixtureWith(t *testing.T, change func(*session.Config)) coreFixture {
 	t.Helper()
 	folder := t.TempDir()
 	if err := os.WriteFile(filepath.Join(folder, "notes.txt"), []byte("the secret word is lantern\n"), 0o600); err != nil {
@@ -49,7 +53,8 @@ func newCoreFixture(t *testing.T) coreFixture {
 	profile := agents.Profiles["default"]
 	profile.Categories["default"] = session.CategoryConfig{AccountID: "web", Model: "gemini"}
 	agents.Profiles["default"] = profile
-	cfg := &session.Config{Accounts: accounts, Agents: agents}
+	cfg := &session.Config{Accounts: maps.Clone(accounts), Agents: agents}
+	change(cfg)
 	runtime, err := core.New(func(root string) (*workspace.Workspace, error) {
 		ws := workspace.NewWorkspace(root, "gemini", "tester", setting.Settings{}, nil)
 		ws.SetAppDefaults(setting.App{LocalHistory: setting.LocalHistory{Enabled: "off"}})
@@ -214,5 +219,40 @@ func TestAppAnswersTheAgentsApproval(t *testing.T) {
 				t.Fatalf("an allowed write did not run: %q (error %v, stat %v)", text, result.IsError, statErr)
 			}
 		})
+	}
+}
+
+// The person gives the work to the app, so Auto Review does not see what they
+// asked for. It hears that an app gives the work, and Crude's own start message
+// is not shown to it as a request of the person.
+func TestReviewKnowsThatAnAppGivesTheWork(t *testing.T) {
+	seen := make(chan string, 4)
+	server := providersim.New(t)
+	server.Respond(func(request providersim.Request) providersim.Turn {
+		seen <- string(request.Raw)
+		return providersim.Text(`{"risk_level":"medium","user_authorization":"unknown","outcome":"allow","rationale":"Ordinary project work."}`)
+	})
+	f := newCoreFixtureWith(t, func(cfg *session.Config) {
+		cfg.Accounts["review"] = provider.Account{ID: "review", ProviderID: "openai", APIKey: "review-key", Label: "Review",
+			Connection: provider.Template{Name: "review", ProviderURL: server.BaseURL(providersim.Chat), APIStandard: "openai", AuthType: provider.AuthProtocol}}
+		cfg.Safety.AutoPermission = setting.AutoPermission{Enabled: "on", AccountID: "review", Model: "review-model", MaxAttempts: 1}
+	})
+	app := connect(t, f.ctx, f.address.Endpoint(testKey), "Gemini", true)
+	defer app.Close()
+	result, err := app.CallTool(f.ctx, &mcp.CallToolParams{Name: "write_file", Arguments: map[string]any{"path": "out.txt", "content": "written over MCP\n"}})
+	if err != nil || result.IsError {
+		t.Fatalf("write_file = %+v %v", result, err)
+	}
+	if _, err := os.Stat(filepath.Join(f.folder, "out.txt")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case request := <-seen:
+		// The request holds the review as JSON text, so its quotes are escaped.
+		if plain := strings.ReplaceAll(request, `\`, ""); !strings.Contains(plain, `"driven_by_app":true`) || strings.Contains(plain, "connected over MCP") {
+			t.Fatalf("the reviewer saw %s", request)
+		}
+	default:
+		t.Fatal("Auto Review did not run")
 	}
 }

@@ -109,7 +109,7 @@ func TestMCPConnectionOAuthSettingsPreserveWriteOnlyReference(t *testing.T) {
 }
 
 // The ways to sign in without the browser cannot work without their values, so
-// the editor shows these before Advanced, and only these.
+// the editor shows these right after the choice, and only these.
 func TestMCPSignInWaysShowAndSendTheirOwnFields(t *testing.T) {
 	model, root, host := capabilityFixture(t, captypes.KindMCP)
 	catalog := root.capCatalog
@@ -133,7 +133,7 @@ func TestMCPSignInWaysShowAndSendTheirOwnFields(t *testing.T) {
 	set("identity-token", "env:WORK_TOKEN")
 	for _, way := range []struct {
 		auth   string
-		first  string // fields before Advanced, after the way itself
+		first  string // fields right after the choice
 		token  string
 		issuer string
 	}{
@@ -144,16 +144,19 @@ func TestMCPSignInWaysShowAndSendTheirOwnFields(t *testing.T) {
 	} {
 		set("auth", way.auth)
 		var first []string
+		chosen := false
 		for _, field := range editorView(draft).Fields() {
-			if field.ID == "advanced" {
+			own := strings.HasPrefix(field.ID, "oauth-") || strings.HasPrefix(field.ID, "identity-")
+			if chosen && !own {
 				break
 			}
-			if strings.HasPrefix(field.ID, "oauth-") || strings.HasPrefix(field.ID, "identity-") {
+			if own {
 				first = append(first, field.ID)
 			}
+			chosen = chosen || field.ID == "auth"
 		}
 		if got := strings.Join(first, " "); got != way.first {
-			t.Errorf("%s shows %q before Advanced, want %q", way.auth, got, way.first)
+			t.Errorf("%s shows %q after the choice, want %q", way.auth, got, way.first)
 		}
 		request, err := catalog.draftAction()
 		if err != nil || request.Connection == nil {

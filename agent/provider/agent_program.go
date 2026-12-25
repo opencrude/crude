@@ -41,8 +41,11 @@ type agentProgram struct {
 	// OwnReads is a program that must read files itself: it takes Crude's
 	// answer for a file that does not exist as a failure, and then cannot
 	// make a new file.
-	OwnReads bool           `json:"own_reads"`
-	Env      map[string]any `json:"env"`
+	OwnReads bool `json:"own_reads"`
+	// NoPictures is a program that says it takes pictures but drops the ones
+	// in a prompt. Its model opens them from their files.
+	NoPictures bool           `json:"no_pictures"`
+	Env        map[string]any `json:"env"`
 	// Unset names variables that the agent must not inherit from Crude.
 	Unset []string `json:"unset"`
 	// ToolFile is a program that takes tool servers only from its settings.
@@ -177,6 +180,8 @@ type AgentSetup struct {
 	AskMode string
 	// OwnReads is a program that Crude offers no file reads.
 	OwnReads bool
+	// NoPictures is a program that drops the pictures of a prompt.
+	NoPictures bool
 	// ToolFile is where the program reads its tool servers, or nil when it
 	// takes them from the client.
 	ToolFile *AgentToolFile
@@ -263,7 +268,7 @@ func (p *Provider) AgentSetup(model, dir string) (AgentSetup, error) {
 
 func agentSetup(address AgentAddress, source *Provider, model, dir string) (AgentSetup, error) {
 	program := agentPrograms()[address.Registry]
-	setup := AgentSetup{AskMode: program.AskMode, OwnReads: program.OwnReads, Unset: slices.Clone(program.Unset), ToolFile: program.ToolFile}
+	setup := AgentSetup{AskMode: program.AskMode, OwnReads: program.OwnReads, NoPictures: program.NoPictures, Unset: slices.Clone(program.Unset), ToolFile: program.ToolFile}
 	env, err := renderAgentObject(program.Env, agentModelValues{})
 	if err != nil {
 		return AgentSetup{}, err

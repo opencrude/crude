@@ -101,7 +101,9 @@ approvals, tool rows, plan, subagents, undo and history.
   agent as its system prompt, or once before the first message when the agent
   takes none. Memories, notices and messages of other agents reach it as they
   reach a model of Crude: before a prompt, and with the result of a Crude tool
-  while it works. A picture goes to the agent as a picture. The message names the
+  while it works. A picture goes to the agent as a picture. Cline says that it
+  takes pictures but drops the ones in a prompt (`no_pictures` in its program
+  data), so its model opens them with `read_file`. The message names the
   path of any other attachment that the agent cannot take, and a video comes as
   pictures of it.
 - **Steering.** An agent that takes input during a turn gets it at once. Any

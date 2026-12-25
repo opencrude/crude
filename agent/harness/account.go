@@ -127,7 +127,7 @@ func (h *sessionHolders) take(ctx context.Context, agent string, id acp.SessionI
 func (l launch) prepare(command *Command) error {
 	command.Args = append(command.Args, l.setup.Args...)
 	command.Env = append(command.Env, l.setup.Env...)
-	command.Unset, command.OwnReads = l.setup.Unset, l.setup.OwnReads
+	command.Unset, command.OwnReads, command.NoPictures = l.setup.Unset, l.setup.OwnReads, l.setup.NoPictures
 	if file := l.setup.ToolFile; file != nil && l.toolsIn != "" {
 		if err := os.MkdirAll(l.toolsIn, 0o700); err != nil {
 			return err

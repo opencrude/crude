@@ -58,7 +58,7 @@ func (s *Session) drivenWake(ctx context.Context, agentID, account, model, text 
 	if !current.IsDriven() || current.AccountID != account || current.Model != model {
 		return turnloop.ErrNotDriven
 	}
-	intent, err := s.PrepareInputAdmission(agentID, provider.UserInput{Text: text, Origin: provider.OriginHuman}, 0)
+	intent, err := s.PrepareInputAdmission(agentID, provider.UserInput{Text: text, Origin: provider.OriginHuman, InternalID: provider.NewAppStartID()}, 0)
 	if err != nil {
 		return err
 	}

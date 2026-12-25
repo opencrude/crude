@@ -127,7 +127,7 @@ func attachmentNote(part provider.ContentPart, kind string) string {
 	if part.Filename != "" {
 		kind += ", " + part.Filename + ","
 	}
-	return fmt.Sprintf("[The person attached %s that this message cannot show. When the message names its path, open the file there.]", kind)
+	return fmt.Sprintf("[The person attached %s that this message cannot show. When the message names its path, open the file there; Crude's read_file shows a picture.]", kind)
 }
 
 func isText(mime string) bool {
