@@ -56,6 +56,7 @@ type dragMode uint8
 const (
 	dragNone dragMode = iota
 	dragOrbit
+	dragRoll
 	dragPan
 )
 
@@ -524,6 +525,14 @@ func (s *Screen) orbitBy(dx, dy float64) {
 	s.camera.Orbit(-dx*float64(cw)*k, dy*float64(ch)*k)
 }
 
+// rollBy turns the picture with the pointer around the middle of the view.
+func (s *Screen) rollBy(x, y, dx, dy float64) {
+	_, _, cw, ch := s.pixelSize()
+	cx, cy := float64(s.viewport.X)+float64(s.viewport.W)/2, float64(s.viewport.Y)+float64(s.viewport.H)/2
+	angle := func(x, y float64) float64 { return math.Atan2((y+.5-cy)*float64(ch), (x+.5-cx)*float64(cw)) }
+	s.camera.Roll(math.Remainder(angle(x, y)-angle(x-dx, y-dy), 2*math.Pi))
+}
+
 func (s *Screen) panBy(dx, dy float64) {
 	w, h, cw, ch := s.pixelSize()
 	s.camera.Pan(dx*float64(cw), dy*float64(ch), w, h)
@@ -548,6 +557,8 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		case click.Button == tea.MouseLeft && click.Mod.Contains(tea.ModShift),
 			click.Button == tea.MouseRight, click.Button == tea.MouseMiddle:
 			s.drag = dragPan
+		case click.Button == tea.MouseLeft && click.Mod.Contains(tea.ModCtrl):
+			s.drag = dragRoll
 		case click.Button == tea.MouseLeft:
 			s.drag = dragOrbit
 		default:
@@ -565,9 +576,12 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		dx, dy := ctx.LocalX-s.dragX, ctx.LocalY-s.dragY
 		s.dragX, s.dragY = ctx.LocalX, ctx.LocalY
 		if (dx != 0 || dy != 0) && (evt.Kind == ui.EventMouseMotion || s.viewport.Contains(ctx.LocalX, ctx.LocalY)) {
-			if s.drag == dragOrbit {
+			switch s.drag {
+			case dragOrbit:
 				s.orbitBy(float64(dx), float64(dy))
-			} else {
+			case dragRoll:
+				s.rollBy(float64(ctx.LocalX), float64(ctx.LocalY), float64(dx), float64(dy))
+			default:
 				s.panBy(float64(dx), float64(dy))
 			}
 		} else if evt.Kind == ui.EventMouseMotion {
@@ -641,6 +655,10 @@ func (s *Screen) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui.EventRes
 		s.camera.Orbit(0, keyTurn)
 	case "down", "j":
 		s.camera.Orbit(0, -keyTurn)
+	case ",":
+		s.camera.Roll(-keyTurn)
+	case ".":
+		s.camera.Roll(keyTurn)
 	case "shift+left":
 		s.camera.Pan(-panX, 0, w, h)
 	case "shift+right":
@@ -661,7 +679,7 @@ func (s *Screen) CancelPointerCapture() { s.drag = dragNone }
 // Semantics describes the pane and how to use it.
 func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: "3D scene", Value: s.status,
-		Description: "Drag to turn the view. Right-drag or Shift+drag moves it. Wheel or plus and minus zoom. " +
+		Description: "Drag to turn the view in any direction. Ctrl+drag or comma and period turn the picture. Right-drag or Shift+drag moves it. Wheel or plus and minus zoom. " +
 			"Arrows turn and Shift+arrows move. 0 resets the view. W changes the style. A shows or hides the axes."}
 }
 

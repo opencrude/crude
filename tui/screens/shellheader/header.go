@@ -29,6 +29,7 @@ const (
 	EffortAction  = "agent.effort"
 	AgentAction   = "agent.options"
 	UsageAction   = "agent.usage"
+	CostAction    = "agent.cost"
 )
 
 // ConnectionState affects only the wordmark's ink and attention mark. The

@@ -160,7 +160,7 @@ for later images or placement changes.
 
 ### 3D model files
 
-Opening an OBJ, STL, PLY, OFF, glTF (`.gltf`) or GLB file uses the normal
+Opening an OBJ, STL, PLY, OFF, glTF (`.gltf`), GLB, 3MF, PCD, LAS, XYZ or PTS file uses the normal
 file-tab and pane routes (tree, Go to File, Find in Files, links, Open to
 the side, Open in window, drag to a pane), but never creates a text document
 or sends the file to a language server. The catalog's `model3d` file preview

@@ -736,7 +736,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case shellheader.ActionMsg:
 		switch msg.Action {
-		case sessionSkills, shellheader.UsageAction, shellheader.AccessAction, shellheader.AgentAction, shellheader.AccountAction, shellheader.ModelAction, shellheader.EffortAction:
+		case sessionSkills, shellheader.UsageAction, shellheader.CostAction, shellheader.AccessAction, shellheader.AgentAction, shellheader.AccountAction, shellheader.ModelAction, shellheader.EffortAction:
 			return m, m.openAgentSelector(msg)
 		case "navigation.open":
 			m.openNavigationMenu()

@@ -2,6 +2,7 @@ package coreclient
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"sort"
 	"time"
@@ -32,8 +33,16 @@ type WorkspaceView struct {
 	InitialSettings                          setting.Settings
 	revision                                 uint64
 	agents                                   map[string]agentstate.Snapshot
+	rollups                                  map[usageRollup]statuscenter.UsageSummary
 	appSettings                              setting.App
 	connectionIssues                         map[string]string
+}
+
+// usageRollup names one total over several agents. The header reads it on every
+// frame, so the view keeps it until an agent's own usage changes.
+type usageRollup struct {
+	agent string
+	scope statuscenter.UsageScope
 }
 
 func NewWorkspaceView(client *Client, snapshot coreprotocol.WorkspaceSnapshot) (*WorkspaceView, error) {
@@ -286,6 +295,7 @@ func (v *WorkspaceView) installChanges(changes coreprotocol.AgentChangesResult) 
 		v.AgentMgr.Remove(id)
 		v.PaneMgr.Remove(id)
 		delete(v.agents, id)
+		v.rollups = nil
 	}
 	// Parents need not precede children on the wire.
 	pending := append([]coreprotocol.AgentDelta(nil), deltas...)
@@ -320,6 +330,9 @@ func (v *WorkspaceView) installChanges(changes coreprotocol.AgentChangesResult) 
 			}
 			// Bodies belong only to Conversation, not a second retained snapshot.
 			a.Messages = nil
+			if old := v.agents[a.ID]; old.SessionID != a.SessionID || old.ParentID != a.ParentID || !reflect.DeepEqual(old.Usage, a.Usage) {
+				v.rollups = nil
+			}
 			v.agents[a.ID] = a
 			changed = append(changed, a.ID)
 		}
@@ -465,6 +478,9 @@ func (v *WorkspaceView) UsageSummary(id string, scope statuscenter.UsageScope) (
 	if scope == statuscenter.UsageThisAgent {
 		return result, result.Requests > 0
 	}
+	if kept, ok := v.rollups[usageRollup{id, scope}]; ok {
+		return kept, kept.Requests > 0
+	}
 	result.Requests, result.Turns, result.AgentTurns, result.Models = 0, 0, 0, nil
 	result.TurnsKnown = true
 	result.Cost = statuscenter.CostValue{Known: true, Confidence: statuscenter.ConfidenceMeasured}
@@ -534,6 +550,10 @@ func (v *WorkspaceView) UsageSummary(id string, scope statuscenter.UsageScope) (
 			}
 		}
 	}
+	if v.rollups == nil {
+		v.rollups = make(map[usageRollup]statuscenter.UsageSummary)
+	}
+	v.rollups[usageRollup{id, scope}] = result
 	return result, result.Requests > 0
 }
 

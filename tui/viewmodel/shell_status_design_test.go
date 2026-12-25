@@ -119,7 +119,7 @@ func TestAgentHeaderKeepsPricedSubtotalAfterModelSwitch(t *testing.T) {
 	record("priced", node.Model, now.Add(time.Second), 1.50, true)
 	for _, width := range []int{140, 76} {
 		paneJourneySize(app, width, 28)
-		if got := header(); strings.Contains(got, "$") || !strings.Contains(got, "318.4k/1.05M") {
+		if got := header(); !strings.Contains(got, "≥$1.50 · ↑318.4k/1.05M") {
 			t.Fatalf("width %d: model switch misplaced cost or context: %q", width, got)
 		}
 		checkUsageDropdown(t, app, "≥$1.50", "318.4k/1.05M")
