@@ -61,7 +61,7 @@ func TestParentOwnsChildExecutionDispositionAcrossModels(t *testing.T) {
 				"execution.list", "execution.inspect", "execution.review",
 				"crude_commands", "crude_control", "final evidence and authoritative terminal outcome",
 				"integrate useful changes", "explicitly discard unwanted work", "finished or failed worktrees",
-				"discard_digest, not its integration digest",
+				"discard_digest as the digest of execution.cleanup",
 				"Keep with a reason",
 				"never automatically merges or deletes", "live or recoverable work",
 				"intentional human work", "primary cleanup responsibility",

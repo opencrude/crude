@@ -194,8 +194,8 @@ age, silence and offline presence alone do not prove abandonment.
   it after that intention is resolved. A reason belongs in the report/handoff.
 - Ordinary `execution.cleanup` removes a settled clean or integrated result.
   Unintegrated newer work remains protected. For unwanted work use
-  `execution.review {id, discard:true}`, then cleanup with `discard:true` and its
-  exact `discard_digest`. This source-only review works even when the logical
+  `execution.review {id, discard:true}`, then cleanup with `discard:true` and
+  `digest` set to its `plan.discard_digest`. This source-only review works even when the logical
   destination has conflicting intentional human edits. It includes source HEAD
   and ignored bytes; changes since review refuse removal.
 
