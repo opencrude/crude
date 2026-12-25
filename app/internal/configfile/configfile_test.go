@@ -18,7 +18,7 @@ func TestRewriteSerializesPreimagesAndKeepsRejectedBytes(t *testing.T) {
 	var wg sync.WaitGroup
 	for range count {
 		wg.Go(func() {
-			if err := Rewrite(path, func(data []byte, err error) ([]byte, error) {
+			if err := Rewrite(path, os.Rename, func(data []byte, err error) ([]byte, error) {
 				if err != nil {
 					return nil, err
 				}
@@ -34,7 +34,7 @@ func TestRewriteSerializesPreimagesAndKeepsRejectedBytes(t *testing.T) {
 	}
 	wg.Wait()
 	reject := errors.New("precondition rejected")
-	if err := Rewrite(path, func([]byte, error) ([]byte, error) { return []byte("not committed"), reject }); !errors.Is(err, reject) {
+	if err := Rewrite(path, os.Rename, func([]byte, error) ([]byte, error) { return []byte("not committed"), reject }); !errors.Is(err, reject) {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != strconv.Itoa(count) {
