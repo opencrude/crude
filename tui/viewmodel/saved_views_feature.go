@@ -21,4 +21,6 @@ type savedViewsFeature struct {
 	sidebarHidden     *bool // A launch collapse does not replace this client's explicit choice.
 	incoming          *viewMemoryArrival
 	agent             string // agent this client last had selected here
+	agentShown        bool   // its chat was on the screen
+	returnToChat      bool   // open that chat again when this shell starts
 }

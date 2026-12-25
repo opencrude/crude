@@ -16,12 +16,13 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"strings"
 	"sync"
 )
 
 // Version is the stream version a viewer sends in its Hello. A shell refuses
 // any other version with a Close frame.
-const Version = 1
+const Version = 2
 
 // MaxPayload bounds one frame's payload. Output is split to fit.
 const MaxPayload = 32 << 10
@@ -60,7 +61,54 @@ const (
 	// KindTouch tells a touch viewer what fingers can do on the screen now
 	// (Touch): which parts they move and zoom, and where text is selected.
 	KindTouch Kind = 22
+	// KindRunOn asks the viewer to run its shell where the person chose. The
+	// payload is one of the RunOn choices. The viewer keeps the choice.
+	KindRunOn Kind = 23
+	// KindAhead gives a touch viewer content above and below the view (Ahead).
+	KindAhead Kind = 24
 )
+
+// Where a viewer runs its shell. The device draws without waiting for the
+// network; the computer needs no download.
+const (
+	RunOnAuto     = "auto"
+	RunOnDevice   = "device"
+	RunOnComputer = "computer"
+)
+
+// RunOn is what a viewer says about where its shell runs (EventRunOn).
+type RunOn struct {
+	// Choice is what the person chose, and Now where this shell runs:
+	// RunOnDevice or RunOnComputer.
+	Choice string `json:"choice"`
+	Now    string `json:"now"`
+	// Have and Size are the bytes of the shell for the device that are there
+	// and in all. Size is 0 while no download runs.
+	Have int64 `json:"have,omitempty"`
+	Size int64 `json:"size,omitempty"`
+	// Moving reports that Crude goes to the other place now.
+	Moving bool `json:"moving,omitempty"`
+	// Ready reports that the device has the shell. The next start uses it.
+	Ready bool `json:"ready,omitempty"`
+	// Unsupported reports a browser that cannot run the shell.
+	Unsupported bool `json:"unsupported,omitempty"`
+}
+
+// ParseRunOn reads the key of an EventRunOn. A viewer that says nothing
+// useful is one that offers no choice: the zero value.
+func ParseRunOn(key string) RunOn {
+	var state RunOn
+	if json.Unmarshal([]byte(key), &state) != nil || !ValidRunOn(state.Choice) || state.Now != RunOnDevice && state.Now != RunOnComputer ||
+		state.Have < 0 || state.Size < state.Have {
+		return RunOn{}
+	}
+	return state
+}
+
+// ValidRunOn reports whether choice is one of the RunOn choices.
+func ValidRunOn(choice string) bool {
+	return choice == RunOnAuto || choice == RunOnDevice || choice == RunOnComputer
+}
 
 // Keyboard modes of KindKeyboard. A viewer that does not know a mode shows
 // its keyboard for any mode except KeyboardHidden.
@@ -210,6 +258,8 @@ func (s Size) Valid() bool {
 type Hello struct {
 	Version int
 	Size    Size
+	// Resume opens the workspace that was used last: the viewer comes back.
+	Resume bool
 }
 
 // Event is something the viewer saw happen.
@@ -246,6 +296,9 @@ const (
 	// device, in Key as whole microseconds. The core that serves the viewer
 	// sends it; the viewer does not measure.
 	EventLink = "link"
+	// EventRunOn reports where the viewer runs its shell, in Key as a RunOn
+	// in JSON. The viewer sends it after each connect and when it changes.
+	EventRunOn = "run-on"
 )
 
 // States of EventKeyboard.
@@ -279,6 +332,17 @@ const (
 	GesturePanEnd  = "pan-end"
 	GestureZoom    = "zoom"
 	GestureZoomEnd = "zoom-end"
+	// GestureLook tells where fingers have taken a Plane, which the viewer moves
+	// itself. It moves nothing: the shell prepares pictures for that place.
+	GestureLook = "look"
+	// GesturePanStop is a finger that stops a page that still glides.
+	GesturePanStop = "pan-stop"
+	// GestureScroll puts the content row Row at the top of the surface under
+	// the cell, for a viewer that slides rows itself (Ahead).
+	GestureScroll = "scroll"
+	// GestureTap presses the content row Row of that surface. The row can be
+	// partly out of the view that Crude shows, so it comes into view first.
+	GestureTap = "tap"
 	// GesturePick is a long press. The finger that stays down moves the end
 	// of a text selection (GesturePickMove), and so does a finger on a handle
 	// of the selection (GesturePickGrab). GesturePickEnd is the last finger.
@@ -301,12 +365,25 @@ type Gesture struct {
 	// drag from where it became one, for an end how far a flick throws.
 	Columns float64 `json:"columns,omitempty"`
 	Rows    float64 `json:"rows,omitempty"`
+	// Row is where a GestureScroll goes, or the row under the finger of a
+	// GestureTap, in screen rows from the start of the content. Content says
+	// that a GesturePick has it too.
+	Row     float64 `json:"row,omitempty"`
+	Content bool    `json:"content,omitempty"`
+	// Origin is that of the Ahead that Row was counted in. Rows can come in
+	// above it while the gesture is on its way.
+	Origin int `json:"origin,omitempty"`
+	// Serial numbers the scrolls and taps of a viewer. Ahead repeats the last
+	// one that the shell did.
+	Serial uint64 `json:"serial,omitempty"`
 	// Scale is the size of a zoom, 1 where it began.
 	Scale float64 `json:"scale,omitempty"`
 	// X and Y are the cell where a drag, pan or zoom began, or where the
 	// finger of a pick is now.
 	X int `json:"x,omitempty"`
 	Y int `json:"y,omitempty"`
+	// At is the exact place of a pan, zoom or look, in cells and parts of them.
+	At *[2]float64 `json:"at,omitempty"`
 	// Finger tells two fingers of a pick apart: 0 or 1. Last is the end of
 	// the selection that a grabbed handle belongs to.
 	Finger int  `json:"finger,omitempty"`
@@ -336,8 +413,12 @@ func ParseGesture(key string) Gesture {
 		return Gesture{}
 	}
 	bound := func(v float64) float64 { return max(-maxGesture, min(v, maxGesture)) }
+	g.Row = max(0, min(g.Row, 1<<30))
 	g.Columns, g.Rows, g.Scale = bound(g.Columns), bound(g.Rows), max(0, bound(g.Scale))
 	g.X, g.Y, g.Finger = max(0, min(g.X, maxGesture)), max(0, min(g.Y, maxGesture)), max(0, min(g.Finger, 1))
+	if g.At != nil {
+		g.At = &[2]float64{max(0, bound(g.At[0])), max(0, bound(g.At[1]))}
+	}
 	g.Path = g.Path[:min(len(g.Path), maxGesturePath)]
 	for i, at := range g.Path {
 		g.Path[i] = [2]float64{max(0, bound(at[0])), max(0, bound(at[1]))}
@@ -349,6 +430,11 @@ func ParseGesture(key string) Gesture {
 // viewer follows a finger from its first step, so it must know this before.
 type Touch struct {
 	Areas []TouchArea `json:"areas,omitempty"`
+	// Scrolls has the rows that a finger scrolls. The viewer slides them by
+	// pixels, so it must know exactly which rows move.
+	Scrolls []TouchScroll `json:"scrolls,omitempty"`
+	// Thumb is the color of the scroll positions, as #rrggbb.
+	Thumb string `json:"thumb,omitempty"`
 	// Picked has the ends of the selected text, for the handles.
 	Picked *Picked `json:"picked,omitempty"`
 }
@@ -364,7 +450,181 @@ type TouchArea struct {
 	Columns bool `json:"columns,omitempty"`
 	Rows    bool `json:"rows,omitempty"`
 	Draws   bool `json:"draws,omitempty"`
+	// Coasting is a page that still glides: a finger stops it.
+	Coasting bool `json:"coasting,omitempty"`
+	// Plane is content that the viewer moves and zooms itself.
+	Plane *Plane `json:"plane,omitempty"`
 }
+
+// Plane is the content of a TouchArea as pictures. A viewer with a Plane moves
+// and scales the pictures under the fingers itself. It reports GestureLook on
+// the way, and one GesturePan or GestureZoom where they let go. All lengths are
+// cells, with parts of them.
+type Plane struct {
+	// Owner names the open document. ID is new with each layout of it.
+	Owner string `json:"owner"`
+	ID    string `json:"id"`
+	// Scale is the size now. A zoom stays between Min and Max; Fit is as wide
+	// as the area.
+	Scale float64 `json:"scale"`
+	Min   float64 `json:"min"`
+	Max   float64 `json:"max"`
+	Fit   float64 `json:"fit"`
+	// X and Y are the place at the top left of the area, W and H the size of
+	// all content.
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
+	// ImageW and ImageH are the size of one picture without the margins around
+	// it, and Actual is the scale of its real size.
+	ImageW float64 `json:"imageW,omitempty"`
+	ImageH float64 `json:"imageH,omitempty"`
+	Actual float64 `json:"actual,omitempty"`
+	// Free content has no edges. One finger does something else with it, such
+	// as turn it, so only two fingers move the pictures.
+	Free bool `json:"free,omitempty"`
+	// Ground is the color behind the pictures, as #rrggbb.
+	Ground string `json:"ground"`
+	// Serial is the last GesturePan or GestureZoom that this place includes.
+	Serial uint64 `json:"serial,omitempty"`
+	// Ready says that the cells on the screen show this place completely.
+	Ready bool        `json:"ready,omitempty"`
+	Tiles []PlaneTile `json:"tiles,omitempty"`
+	Fixed []AheadBox  `json:"fixed,omitempty"` // controls over the area, in cells of the screen
+	// Pages are the pages near the view. The space between two of them has the
+	// same size in every layout.
+	Pages []PlanePage `json:"pages,omitempty"`
+}
+
+// PlanePage is a page of a document and the rows that it takes.
+type PlanePage struct {
+	Page int     `json:"page"`
+	Y    float64 `json:"y"`
+	H    float64 `json:"h"`
+}
+
+// PlaneTile is a Kitty image that the viewer has, and where it lies in the
+// content. A later one is above an earlier one.
+type PlaneTile struct {
+	ID uint32  `json:"id"`
+	X  float64 `json:"x"`
+	Y  float64 `json:"y"`
+	W  float64 `json:"w"`
+	H  float64 `json:"h"`
+}
+
+// TouchScroll is a part of the screen with content above or below it. Above
+// and Below count those rows up to ScrollRows. The viewer draws the position
+// in the column Bar: Offset rows of Content are above the view.
+type TouchScroll struct {
+	X     int `json:"x"`
+	Y     int `json:"y"`
+	W     int `json:"w"`
+	H     int `json:"h"`
+	Above int `json:"above"`
+	Below int `json:"below"`
+	// Step is how many rows move together: the height of an item that is a
+	// touch target.
+	Step    int `json:"step"`
+	Offset  int `json:"offset"`
+	Content int `json:"content"`
+	Bar     int `json:"bar"`
+}
+
+// Ahead has content of the surface that a finger scrolls, above and below what
+// the screen shows (KindAhead). The viewer slides these rows under the finger
+// itself. All positions are screen rows from the start of the content. An
+// empty ID is a screen without such a surface.
+//
+// It comes after the output of the frame that it belongs to. A viewer applies
+// Moved or Reset first, then Rows, then Offset. It keeps the rows within
+// AheadKeep of Offset; a row comes again only when it changed.
+type Ahead struct {
+	ID string `json:"id"`
+	X  int    `json:"x"`
+	Y  int    `json:"y"`
+	W  int    `json:"w"`
+	H  int    `json:"h"`
+	// Offset is the row at the top of the area, always a multiple of Step.
+	Offset  int `json:"offset"`
+	Content int `json:"content"`
+	Step    int `json:"step"`
+	// Serial is the last GestureScroll or GestureTap that this position
+	// includes.
+	Serial uint64 `json:"serial,omitempty"`
+	// Moved is how far the known rows moved: content came in above them.
+	Moved int `json:"moved,omitempty"`
+	// Origin is the sum of every Moved so far. A gesture on a row repeats it.
+	Origin int         `json:"origin,omitempty"`
+	Reset  bool        `json:"reset,omitempty"`
+	Rows   []AheadRows `json:"rows,omitempty"`
+	// Fixed are the parts of the area under controls that do not scroll, such
+	// as a round button over the end of a chat, in cells of the screen.
+	Fixed []AheadBox `json:"fixed,omitempty"`
+}
+
+// AheadBox is a rectangle of cells.
+type AheadBox struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+	H int `json:"h"`
+}
+
+// AheadRows are rows that follow each other, as text with styles. Lines end
+// with CR LF.
+type AheadRows struct {
+	First int    `json:"first"`
+	Count int    `json:"count"`
+	ANSI  string `json:"ansi"`
+}
+
+// AheadKeep is how many rows on each side of the view a viewer keeps.
+const AheadKeep = 200
+
+// EncodeAhead encodes KindAhead payloads that fit MaxPayload. A viewer that
+// takes them in order gets the same as from one. Only the first moves or
+// resets the rows.
+func EncodeAhead(a Ahead) [][]byte {
+	text, _ := json.Marshal(a)
+	if len(text) <= MaxPayload {
+		return [][]byte{text}
+	}
+	first, second := a, a
+	second.Moved, second.Reset = 0, false
+	if half := len(a.Rows) / 2; half > 0 {
+		first.Rows, second.Rows = a.Rows[:half], a.Rows[half:]
+	} else {
+		// One run of rows, or a row that fits nowhere: the viewer does
+		// without that one.
+		run := a.Rows[0]
+		lines := strings.Split(run.ANSI, "\r\n")
+		half := len(lines) / 2
+		first.Rows, second.Rows = nil, nil
+		if half > 0 {
+			first.Rows = []AheadRows{{First: run.First, Count: half, ANSI: strings.Join(lines[:half], "\r\n")}}
+			second.Rows = []AheadRows{{First: run.First + half, Count: len(lines) - half, ANSI: strings.Join(lines[half:], "\r\n")}}
+		}
+	}
+	if len(second.Rows) == 0 {
+		return EncodeAhead(first)
+	}
+	return append(EncodeAhead(first), EncodeAhead(second)...)
+}
+
+// DecodeAhead decodes a KindAhead payload.
+func DecodeAhead(p []byte) (Ahead, error) {
+	var a Ahead
+	if err := json.Unmarshal(p, &a); err != nil {
+		return Ahead{}, fmt.Errorf("%w: rows ahead: %w", ErrFrame, err)
+	}
+	return a, nil
+}
+
+// ScrollRows limits the rows of TouchScroll, so that it changes only near an
+// end of the content.
+const ScrollRows = 40
 
 // Picked has the edges of a text selection: the first character starts at
 // First and the last one ends before Last. An end out of view is nil.
@@ -412,20 +672,32 @@ const (
 	CloseReplaced = "replaced" // the device opened the shell in another tab
 	CloseRevoked  = "revoked"  // the device was removed or remote access turned off
 	CloseFailed   = "failed"   // the shell could not start or stopped with an error
+	CloseStopping = "stopping" // the core stops or restarts; try again
 	CloseVersion  = "version"  // the viewer speaks another stream version
 )
 
 // EncodeHello encodes a Hello payload.
 func EncodeHello(h Hello) []byte {
-	return EncodeSize(h.Size, binary.AppendUvarint(nil, uint64(h.Version)))
+	resume := uint64(0)
+	if h.Resume {
+		resume = 1
+	}
+	return binary.AppendUvarint(EncodeSize(h.Size, binary.AppendUvarint(nil, uint64(h.Version))), resume)
 }
 
 // DecodeHello decodes a Hello payload.
 func DecodeHello(p []byte) (Hello, error) {
 	d := decoder{p: p}
 	h := Hello{Version: d.int()}
-	h.Size = d.size()
+	h.Size, h.Resume = d.size(), d.int() != 0
 	return h, d.finish()
+}
+
+// HelloVersion reads only the version of a Hello payload. The rest of a hello
+// from another version can have another form.
+func HelloVersion(p []byte) int {
+	d := decoder{p: p}
+	return d.int()
 }
 
 // EncodeSize appends a Size payload to dst.

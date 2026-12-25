@@ -294,7 +294,7 @@ func (h *Host) TouchCanvasAt(x, y int) TouchCanvas {
 
 // TouchSurfaces calls yield for each mounted surface that fingers move, zoom
 // or draw on now, with its area on the host.
-func (h *Host) TouchSurfaces(yield func(area Rect, columns, rows, draws bool)) {
+func (h *Host) TouchSurfaces(yield func(area Rect, s TouchSurface, columns, rows, draws bool)) {
 	if h == nil {
 		return
 	}
@@ -302,7 +302,59 @@ func (h *Host) TouchSurfaces(yield func(area Rect, columns, rows, draws bool)) {
 		area, columns, rows := s.TouchArea()
 		at := h.screen[s.ID()]
 		if area = intersectRect(Rect{X: at.X + area.X, Y: at.Y + area.Y, W: area.W, H: area.H}, at); !area.Empty() {
-			yield(area, columns, rows, touchDraws(s))
+			yield(area, s, columns, rows, touchDraws(s))
+		}
+	}
+}
+
+// scrollTrack is a mounted scrollbar. Its rows are the rows that scroll, and
+// it shows the position bleed columns beside it.
+type scrollTrack interface {
+	Component
+	scrollTrack() (scroll *ScrollModel, bleed int)
+}
+
+func (s *ScrollbarControl) scrollTrack() (*ScrollModel, int) {
+	if s.direction != Vertical {
+		return nil, 0
+	}
+	if !s.phone {
+		return s.scroll, 0
+	}
+	return s.scroll, s.bleed
+}
+
+// ScrollArea is a part of the screen whose content a finger scrolls. Offset and
+// Content are screen rows, and Step is how many of them move together. Bar is
+// the column of its scroll position.
+type ScrollArea struct {
+	Area                  Rect
+	Offset, Content, Step int
+	Bar                   int
+}
+
+// ScrollAreas calls yield for each ScrollArea of the host. The columns are
+// those beside the scrollbar, in the component that has both.
+func (h *Host) ScrollAreas(yield func(ScrollArea)) {
+	if h == nil {
+		return
+	}
+	for _, track := range h.scrollTracks {
+		scroll, bleed := track.scrollTrack()
+		bar := h.screen[track.ID()]
+		if scroll == nil || scroll.MaxOffset() == 0 {
+			continue
+		}
+		owner := Rect{}
+		if parent, ok := h.parent[track.ID()]; ok {
+			owner = h.screen[parent]
+		} else {
+			owner = h.screen[h.root.ID()]
+		}
+		if area := intersectRect(Rect{X: owner.X, Y: bar.Y, W: bar.X - owner.X, H: bar.H}, owner); !area.Empty() {
+			step := scroll.Step()
+			yield(ScrollArea{Area: area, Offset: scroll.Offset() * step, Content: (scroll.MaxOffset() + scroll.Viewport()) * step, Step: step,
+				Bar: bar.X + bar.W - 1 + bleed})
 		}
 	}
 }

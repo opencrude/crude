@@ -15,7 +15,7 @@ import (
 	"crude/internal/buildinfo"
 	"crude/internal/fileuri"
 	"crude/internal/metrics"
-	_ "modernc.org/sqlite"
+	_ "crude/internal/sqlitedriver"
 )
 
 const archiveSchema = `

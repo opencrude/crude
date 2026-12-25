@@ -65,6 +65,9 @@ them, are in [code layout](../reference/code-layout.md).
 | `app/internal/dataupdate/` | Runtime-independent traversal and startup migration of saved data. The app supplies the known stores and gates core admission after the update. |
 | `app/internal/desktop/` | Per-user [file-manager actions and bundled font repair](../reference/updates.md#desktop-actions-and-fonts) for installers and standalone launches. |
 | `app/internal/releaseupdate/` | Release check, installer download and dispatch. The app owns restart choices. |
+| `app/deviceshell/deviceclient/`, `app/deviceshell/` | The whole shell built for `GOOS=js`, which runs on the person's device ([browser shell](../reference/browser-shell.md)). |
+| `app/webshell/`, `app/shellstart/` | The page terminal, and the start steps that all connected shells share. |
+| `app/internal/pagebridge/` | Binds a browser session to the page (`globalThis.crudeClient`). |
 | `app/internal/webclient/` | Go Wasm browser client: binds the browser session to the page ([browser shell](../reference/browser-shell.md)). |
 | `app/internal/webpage/` | The embedded browser page (Ghostty Wasm, touch, notifications, service worker) and its handler. `tools/webbuild` makes its bundle. |
 | `internal/buildinfo/` | Build identity and `buildinfo.Home`, the single Crude data root (`CRUDE_HOME`). |

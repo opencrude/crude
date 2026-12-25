@@ -18,6 +18,7 @@ type panesFeature struct {
 	lastAgent      string
 	lastEditorPath string
 	layout         *mainPaneLayout
+	pdfs           pdfResidency
 	filePicker     *paneFilePickerOwner
 	// menuPress is a right press that a view took for a drag. It opens the
 	// context menu when it lets go without one.

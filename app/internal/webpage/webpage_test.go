@@ -27,6 +27,9 @@ func gzipped(t *testing.T, body string) []byte {
 	return b.Bytes()
 }
 
+// embeddedSite is the page as this build has it.
+func embeddedSite() siteFiles { return New(func() []File { return nil }).load() }
+
 func testSite(t *testing.T, withBundle bool) siteFiles {
 	t.Helper()
 	static := fstest.MapFS{
@@ -42,7 +45,7 @@ func testSite(t *testing.T, withBundle bool) siteFiles {
 		dist["wasm_exec.js"] = &fstest.MapFile{Data: []byte("// go runtime")}
 		dist[GhosttyStub] = &fstest.MapFile{Data: []byte("export default {}")}
 	}
-	return loadSite(static, dist)
+	return loadSite(static, dist, nil)
 }
 
 func get(s siteFiles, method, target string, header http.Header) *httptest.ResponseRecorder {
@@ -197,12 +200,12 @@ func TestPageSecurityHeaders(t *testing.T) {
 // The embedded page itself: every file that index.html loads is one the
 // site serves, so a release build that has the bundle has a working page.
 func TestEmbeddedPageReferencesExist(t *testing.T) {
-	index, ok := site.files["index.html"]
+	index, ok := embeddedSite().files["index.html"]
 	if !ok {
 		t.Fatal("index.html is not embedded")
 	}
 	for _, name := range []string{"crude.js", "input.js", "pairing.js", "crude.css", "manifest.webmanifest", "missing.html", "sw.js", "icon.svg", "icon-512.png"} {
-		if _, ok := site.files[name]; !ok {
+		if _, ok := embeddedSite().files[name]; !ok {
 			t.Errorf("%s is not served", name)
 		}
 	}
@@ -225,7 +228,7 @@ func TestPageStyleNamesFontsByContent(t *testing.T) {
 			"crude.css":                {Data: []byte(`@font-face { src: url("crude-mono-regular.woff2") format("woff2"); }`)},
 			"crude-mono-regular.woff2": {Data: []byte(font)},
 		}
-		s := loadSite(static, fstest.MapFS{})
+		s := loadSite(static, fstest.MapFS{}, nil)
 		w := get(s, http.MethodGet, "/crude.css", nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("crude.css: status %d", w.Code)
@@ -242,7 +245,7 @@ func TestPageStyleNamesFontsByContent(t *testing.T) {
 		t.Fatalf("font reference %q does not name the font file with a version", ref)
 	}
 	static := fstest.MapFS{"crude-mono-regular.woff2": {Data: []byte("new glyphs")}}
-	if w := get(loadSite(static, fstest.MapFS{}), http.MethodGet, "/"+ref, nil); w.Code != http.StatusOK || w.Body.String() != "new glyphs" {
+	if w := get(loadSite(static, fstest.MapFS{}, nil), http.MethodGet, "/"+ref, nil); w.Code != http.StatusOK || w.Body.String() != "new glyphs" {
 		t.Fatalf("versioned font URL %q: status %d body %q", ref, w.Code, w.Body.String())
 	}
 }

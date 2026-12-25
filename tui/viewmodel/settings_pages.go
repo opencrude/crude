@@ -80,6 +80,7 @@ func (m *App) newSettingsModel(page settingsui.Page) *settingsui.Model {
 	model := settingsui.NewScoped(m.Theme, working, m.settings.providerPresets, scope, application, overrides)
 	model.SelectPage(page)
 	model.SetCapabilitySnapshot(m.capabilities.snapshot)
+	m.showRunOn(model)
 	return model
 }
 

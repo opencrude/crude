@@ -44,6 +44,12 @@ type Terminal struct {
 	// TouchState, when set, tells the viewer what fingers can do on the
 	// screen now. ShowTouch calls it off the program's goroutine.
 	TouchState func(termstream.Touch)
+	// Ahead, when set, gives a touch viewer content around the view. The
+	// program calls it after the output of the frame (tea.View.Written).
+	Ahead func(termstream.Ahead)
+	// RunOn, when set, asks the viewer to run its shell somewhere else
+	// (a termstream RunOn choice). ChooseRunOn calls it.
+	RunOn func(choice string)
 
 	mu      sync.Mutex
 	program *tea.Program // the newest program on this terminal
@@ -52,10 +58,12 @@ type Terminal struct {
 	// of the screen. The person can put it away without asking the shell.
 	keyboardShown bool
 	roundTrip     time.Duration // to the viewer's device; 0 until measured
-	viewer        chan tea.Msg  // viewer reports, delivered in order
+	runOn         termstream.RunOn
+	viewer        chan tea.Msg // viewer reports, delivered in order
 	// moves has the newest step of each moving gesture that a moveReport in
 	// viewer stands for.
 	moves map[moveReport]termstream.Gesture
+	round int // see moveReport
 	// keyboard and touchState hold the newest request not yet sent.
 	keyboard   chan byte
 	touchState chan termstream.Touch
@@ -174,6 +182,36 @@ func (t *Terminal) SetRoundTrip(d time.Duration) {
 	t.post(RoundTripMsg{RoundTrip: d})
 }
 
+// RunOnMsg reports that the viewer's place for its shell changed.
+type RunOnMsg struct{}
+
+// RunsOn is the viewer's last report of where its shell runs. The zero value
+// is a viewer that offers no choice.
+func (t *Terminal) RunsOn() termstream.RunOn {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.runOn
+}
+
+// SetRunsOn records the viewer's report and tells the running program.
+func (t *Terminal) SetRunsOn(state termstream.RunOn) {
+	t.mu.Lock()
+	changed := t.runOn != state
+	t.runOn = state
+	t.mu.Unlock()
+	if changed {
+		t.post(RunOnMsg{})
+	}
+}
+
+// ChooseRunOn asks the viewer to run its shell where the person chose. It
+// never blocks. The viewer answers with a new report.
+func (t *Terminal) ChooseRunOn(choice string) {
+	if t.RunOn != nil {
+		go t.RunOn(choice)
+	}
+}
+
 // ViewerMsg reports how the person views the terminal. The running program
 // receives it when the viewer changes; a new program asks Touch.
 type ViewerMsg struct {
@@ -190,6 +228,9 @@ type GestureMsg termstream.Gesture
 type moveReport struct {
 	name   string
 	finger int
+	// round counts the gestures that do not move, such as a tap. A step after
+	// one never joins a step before it.
+	round int
 }
 
 // Touch reports whether the person uses a touch screen now.
@@ -217,13 +258,16 @@ func (t *Terminal) SetTouch(touch bool) {
 func (t *Terminal) Gesture(key string) {
 	gesture := termstream.ParseGesture(key)
 	switch gesture.Name {
-	case termstream.GestureDrag, termstream.GesturePan, termstream.GestureZoom, termstream.GesturePickMove, termstream.GestureDraw:
+	case termstream.GestureDrag, termstream.GesturePan, termstream.GestureZoom, termstream.GesturePickMove, termstream.GestureDraw, termstream.GestureScroll:
 	default:
+		t.mu.Lock()
+		t.round++
+		t.mu.Unlock()
 		t.post(GestureMsg(gesture))
 		return
 	}
-	move := moveReport{gesture.Name, gesture.Finger}
 	t.mu.Lock()
+	move := moveReport{gesture.Name, gesture.Finger, t.round}
 	if t.moves == nil {
 		t.moves = make(map[moveReport]termstream.Gesture)
 	}

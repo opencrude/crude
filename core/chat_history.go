@@ -29,7 +29,7 @@ func (a *actor) prepareChatHistory(request coreprotocol.Request) (func(context.C
 		}, true
 	}
 	path, pathErr := projectstore.SessionDBPath(a.ws.RootPath, owner.SessionID)
-	id := owner.SessionID
+	id, board, log := owner.SessionID, a.ws.Collaboration, a.ws.Logger
 	return serviceCall(request, func(ctx context.Context, req coreprotocol.ChatHistoryRequest) (coreprotocol.ChatHistoryPage, error) {
 		if pathErr != nil {
 			return coreprotocol.ChatHistoryPage{}, pathErr
@@ -42,7 +42,7 @@ func (a *actor) prepareChatHistory(request coreprotocol.Request) (func(context.C
 			return coreprotocol.ChatHistoryPage{}, err
 		}
 		defer reader.Close()
-		messages, before, err := workspace.ReadArchivedChat(reader, id, req.Before, req.Limit)
+		messages, before, err := workspace.ReadChatPage(ctx, reader, board, id, req.AgentID, req.Before, req.Limit, log)
 		if err != nil {
 			return coreprotocol.ChatHistoryPage{}, err
 		}

@@ -47,7 +47,9 @@ require (
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.2 // indirect
 	github.com/mohae/deepcopy v0.0.0-20170929034955-c48cc78d4826 // indirect
+	github.com/ncruces/go-sqlite3-wasm/v6 v6.8.35500 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
+	github.com/ncruces/julianday v1.0.0 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/pjbgf/sha1cd v0.6.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
@@ -159,6 +161,7 @@ require (
 	github.com/mattn/go-shellwords v1.0.13
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/muesli/cancelreader v0.2.2
+	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/nielsenko/tree-sitter-dart v0.3.0
 	github.com/numtide/tree-sitter-nix v0.5.0
 	github.com/r-lib/tree-sitter-r v1.3.0
@@ -202,13 +205,13 @@ require (
 	github.com/zalando/go-keyring v0.2.6
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.design/x/clipboard v0.11.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.44.0
 	golang.org/x/mod v0.43.0
 	golang.org/x/net v0.63.0
 	golang.org/x/oauth2 v0.35.0
 	golang.org/x/sync v0.25.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
 	golang.org/x/text v0.44.0
 	golang.org/x/tools v0.53.0
@@ -220,5 +223,8 @@ require (
 )
 
 replace github.com/numtide/tree-sitter-nix => ./third_party/tree-sitter-nix
+
+// Only the matcher packages, with a browser build. See third_party/fzf/CRUDE.md.
+replace github.com/junegunn/fzf => ./third_party/fzf
 
 replace github.com/alex-pinkus/tree-sitter-swift => ./third_party/tree-sitter-swift

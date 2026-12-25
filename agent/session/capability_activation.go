@@ -24,7 +24,7 @@ func (s *Session) runActivation(ctx context.Context, live *turnloop.Agent, agent
 	media := live.MediaReadPolicy
 	info, err := manager.StartTask(ctx, id, label, live.WorkDir, func(ctx context.Context, output commandrun.TaskOutput) error {
 		result, err := work(captypes.WithProgress(ctx, output.Report))
-		settled, resultErr := capabilityMediaResult(result, err, media)
+		settled, resultErr := capabilityMediaResult(ctx, result, err, media)
 		_, _ = io.WriteString(output, settled.Content)
 		if resultErr == nil {
 			s.capabilitySharing.share(agentID, "activated", id)

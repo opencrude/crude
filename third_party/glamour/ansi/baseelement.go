@@ -1,11 +1,9 @@
 package ansi
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"strings"
-	"text/template"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -21,21 +19,6 @@ type BaseElement struct {
 	Prefix    string
 	Suffix    string
 	Style     StylePrimitive
-}
-
-func formatToken(format string, token string) (string, error) {
-	var b bytes.Buffer
-
-	v := make(map[string]interface{})
-	v["text"] = token
-
-	tmpl, err := template.New(format).Funcs(TemplateFuncMap).Parse(format)
-	if err != nil {
-		return "", fmt.Errorf("glamour: error parsing template: %w", err)
-	}
-
-	err = tmpl.Execute(&b, v)
-	return b.String(), err
 }
 
 func renderText(w io.Writer, rules StylePrimitive, s string) (int, error) {

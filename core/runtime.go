@@ -78,6 +78,7 @@ type Runtime struct {
 	history          *prompthistory.Store
 	historyPath      string
 	uploads          *ReferenceUploads
+	pdf              PDFReader
 	startup          StartupOwner
 	draining         bool
 	stopping         bool // reversible lifecycle reservation, under mu
@@ -582,7 +583,7 @@ func (c *Connection) attach(ctx context.Context, request coreprotocol.Request) c
 			}
 		})
 	}
-	return rpccall.Respond(request, coreprotocol.AttachResult{WorkspaceID: id, Epoch: c.Owner.Epoch, Revision: view.Revision, View: view})
+	return rpccall.Respond(request, coreprotocol.AttachResult{WorkspaceID: id, Epoch: c.Owner.Epoch, Revision: view.snapshot.Revision, View: view.snapshot, Topic: view.topic})
 }
 
 type workspaceCreation struct {
@@ -771,7 +772,7 @@ type actorCommand struct {
 	attach   *Connection
 	detach   *Connection
 	result   chan coreprotocol.Response
-	view     chan coreprotocol.WorkspaceSnapshot
+	view     chan attachedView
 	inspect  func()
 	// releaseTerminal belongs to the exact detach, even if the same
 	// connection leaves and returns while the terminal lane is busy.
@@ -1195,7 +1196,14 @@ func (a *actor) runCommand(command actorCommand) (retired bool) {
 			a.subscribers[command.attach] = actorSubscription{ctx, cancel}
 		}
 		a.evaluateAttention(time.Now())
-		command.view <- a.snapshot()
+		// The view names its place in the workspace topic, so that the shell
+		// follows from there and does not get the same view a second time.
+		view := attachedView{}
+		if a.flushTopic() == nil {
+			view.topic = a.topic.hub.Sequence()
+		}
+		view.snapshot = a.snapshot()
+		command.view <- view
 		return false
 	}
 	if command.detach != nil {
@@ -1299,23 +1307,30 @@ func (a *actor) broadcast(change coreprotocol.Change) {
 	a.queueTopic(change)
 }
 
-func (a *actor) subscribe(ctx context.Context, c *Connection, fileOnly bool) (coreprotocol.WorkspaceSnapshot, error) {
-	ch := make(chan coreprotocol.WorkspaceSnapshot, 1)
+// attachedView is what a new shell starts from. topic is the last publication
+// of the workspace topic that the snapshot contains.
+type attachedView struct {
+	snapshot coreprotocol.WorkspaceSnapshot
+	topic    uint64
+}
+
+func (a *actor) subscribe(ctx context.Context, c *Connection, fileOnly bool) (attachedView, error) {
+	ch := make(chan attachedView, 1)
 	select {
 	case a.commands <- actorCommand{attach: c, view: ch, fileOnly: fileOnly}:
 	case <-ctx.Done():
-		return coreprotocol.WorkspaceSnapshot{}, ctx.Err()
+		return attachedView{}, ctx.Err()
 	case <-a.stop:
-		return coreprotocol.WorkspaceSnapshot{}, errors.New("workspace closed")
+		return attachedView{}, errors.New("workspace closed")
 	}
 	select {
 	case view := <-ch:
 		return view, nil
 	case <-ctx.Done():
 		a.unsubscribe(c)
-		return coreprotocol.WorkspaceSnapshot{}, ctx.Err()
+		return attachedView{}, ctx.Err()
 	case <-a.stop:
-		return coreprotocol.WorkspaceSnapshot{}, errors.New("workspace closed")
+		return attachedView{}, errors.New("workspace closed")
 	}
 }
 func (a *actor) unsubscribe(c *Connection) {

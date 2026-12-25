@@ -51,6 +51,7 @@ func (m *App) View() tea.View {
 	ghost := m.dragGhost()
 	if m.framePresented && !m.rootHost.NeedsPaint() && !m.windowManager.HasWindows() && !m.windowManager.NeedsRender() &&
 		!ghost.Active() && !m.dragGhostPainted {
+		m.publishAhead(time.Now()) // rows out of view can still be missing
 		return m.newSurfaceTerminalView()
 	}
 	m.compositor.BeginFrame()
@@ -96,6 +97,8 @@ func (m *App) View() tea.View {
 	m.noteFramePresented(time.Now())
 	m.publishTouch()
 
+	m.publishAhead(time.Now())
+
 	return m.newSurfaceTerminalView()
 }
 
@@ -105,6 +108,7 @@ func (m *App) newSurfaceTerminalView() tea.View {
 	v.TextSizing = m.terminals.textSizing
 	v.Images = m.images.placements
 	v.SixelCopy = m.terminals.images.sixelCopy
+	v.Written = m.touchWritten()
 	return v
 }
 
@@ -693,6 +697,7 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 	activeML.SetWorking(activity.Active)
 	screen.SetLiveStep(activeML.LiveStep(), brief)
 	m.searchChatFolds(screen, activeML)
+	activeML.KeepSelected(screen.SelectedRows())
 	// An empty compact composer already has one Stop target.
 	stop := ""
 	if agentID == m.activeAgentTabID() && (!m.compactShell() || m.compactPrimary().Action != "phone.stop") {
@@ -792,12 +797,8 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		chain = append(chain, ids...)
 		embedded.InvalidatePaneChain(chain)
 	}, PaneRows: embedded.PaneRows}
-	if screen.HasActiveSelection() {
-		paint.HasSelection = true
-		paint.SelStartLine, paint.SelStartCol, paint.SelEndLine, paint.SelEndCol = screen.SelectionRange()
-	}
 	screen.SetMessages(msgRows, paint)
-	if screen.FindWaiting() {
+	if screen.FindWaiting() || m.viewer.ahead.unready && screen == m.chat.screen {
 		activeML.SettleHistory()
 	}
 	if screen.TakeFindDirty() {

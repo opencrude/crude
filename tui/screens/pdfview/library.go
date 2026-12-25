@@ -55,7 +55,7 @@ func (t *tilePixels) cost() int {
 	} else if t.image.Supports(tea.ImageSixel) {
 		n += n/4 + 1024 // palette index per pixel and up to 256 RGBA entries
 	}
-	return n + cap(t.markers)*32
+	return n + t.markers.Bytes()
 }
 
 // Keep the viewport, pending search target and selected pages stable.

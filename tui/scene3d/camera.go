@@ -143,6 +143,16 @@ func (c *Camera) pixelSize(h int, distance float64) float64 {
 	return 2 * distance * math.Tan(c.fov()/2) / float64(h)
 }
 
+// Size is how large the camera shows its target, 1 at the first view, with the
+// least and the most that Zoom gives.
+func (c *Camera) Size() (now, least, most float64) {
+	home := c.home.distance
+	if !c.home.set || home <= 0 {
+		home = c.Distance
+	}
+	return home / c.Distance, home / c.maxDistance(), home / c.minDistance()
+}
+
 func (c *Camera) minDistance() float64 {
 	if c.home.set && c.home.distance > 0 {
 		return c.home.distance * 1e-4

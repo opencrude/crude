@@ -47,7 +47,7 @@ func (k *kernel) openChannels(ctx context.Context, gen uint64) (*process, error)
 	}
 	p := newProcess(gen)
 	endpoint := srv.base + "kernels/" + k.remoteID + "/channels?session_id=" + p.session
-	socket, _, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPClient: srv.client, HTTPHeader: srv.headers()})
+	socket, _, err := websocket.Dial(ctx, endpoint, channelOptions(srv))
 	if err != nil {
 		return nil, errors.New("cannot open Jupyter channels. Check WebSocket access")
 	}

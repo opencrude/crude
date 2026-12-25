@@ -3,12 +3,16 @@
 package provider
 
 import (
+	_ "crude/internal/sqlitedriver"
 	"crude/types/attachment"
 	"crude/types/command"
 	"crude/types/control"
+	_ "image/gif"
 
 	"github.com/tinylib/msgp/msgp"
-	_ "modernc.org/sqlite"
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/tiff"
+	_ "golang.org/x/image/webp"
 )
 
 // MarshalMsg implements msgp.Marshaler

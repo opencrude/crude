@@ -240,6 +240,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		previousEditor.IsOpen() && previousEditor != m.logicalEditorFocus() && m.editor.dirtyPromptPath == "" {
 		command = tea.Batch(command, m.requestEditorSave(previousEditor, docsave.FocusOut, false))
 	}
+	m.syncPDFResidency()
 	command = tea.Batch(command, m.finishCoreRestartUpdate(), m.syncImageResidency())
 	if m.viewer.ready != nil {
 		command = tea.Batch(command, m.acceptDesktopWindow())
@@ -658,6 +659,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case hostterm.KeyboardMsg:
 		m.setViewerKeyboard(msg.Shown)
 		return m, nil
+	case hostterm.RunOnMsg:
+		m.refreshRunOn()
+		return m, nil
 	case hostterm.RoundTripMsg:
 		return m, nil // the next frame reads it (connectionHealth)
 	case navdrawer.ActionMsg:
@@ -913,6 +917,7 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.fitContextMenuResults(0)
 			}
 			m.refreshUsageMenu()
+			m.dockPhoneWindows()
 			m.presentPhoneSheets()
 		}
 		if initialSize && m.ActiveSession != nil {
@@ -1237,7 +1242,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	}
 
 	perf.SentinelTick()
-	return m, tea.Batch(diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, m.tickGitRepositoryCatalog(now), m.tickGitRepositoryStates(now), launcherCmd, perfCmd, errandCmd, activityCmd, m.headerUsageTick(now), clockTickCmd(m.nextTickDelay(time.Now())))
+	return m, tea.Batch(diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, m.tickGitRepositoryCatalog(now), m.tickGitRepositoryStates(now), launcherCmd, perfCmd, errandCmd, activityCmd, m.headerUsageTick(now), m.readChatAhead(), clockTickCmd(m.nextTickDelay(time.Now())))
 }
 
 // wantsFastTick reports whether the 16 ms streaming tick is justified right
@@ -1246,6 +1251,9 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 // animation, and a permanent 16 ms tick there repaints full 160x40 frames
 // (roughly a quarter CPU on an idle floating terminal).
 func (m *App) wantsFastTick() bool {
+	if m.viewer.ahead.busy {
+		return true
+	}
 	// File operations own the footer's progress rule independently of agents.
 	// Waiting for disk or the core must not put a visible animation on idle ticks.
 	if m.treeDeleteProgress() != "" || m.viewer.drop != nil && (m.viewer.drop.cancel != nil || m.viewer.drop.probing) {

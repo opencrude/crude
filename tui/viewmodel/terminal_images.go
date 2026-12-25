@@ -16,6 +16,7 @@ import (
 
 type terminalImageState struct {
 	probeID               uint32
+	lateProbeID           uint32 // a probe without an answer in time
 	started               bool
 	supported             bool
 	placeholders          bool
@@ -39,6 +40,7 @@ func (m *App) probeTerminalImages() tea.Cmd {
 		cleanup = terminalImageSequence(fmt.Sprintf("\x1b_Ga=d,d=I,i=%d,q=2\x1b\\", state.probeID))
 	}
 	state.started = true
+	state.lateProbeID = 0
 	state.supported = false
 	state.placeholders = false
 	state.sixel = false
@@ -84,15 +86,18 @@ func (m *App) handleTerminalImageMessage(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		return nil, true
 	case uv.KittyGraphicsEvent:
-		if state.probeID != 0 && msg.Options.ID == int(state.probeID+1) {
+		if id := max(state.probeID, state.lateProbeID); id != 0 && msg.Options.ID == int(id+1) {
 			state.placeholders = msg.Options.VirtualPlacement && strings.TrimSpace(string(msg.Payload)) == "OK"
 			return nil, true
 		}
-		if state.probeID == 0 || uint32(msg.Options.ID) != state.probeID {
+		id := state.probeID
+		if id == 0 {
+			id = state.lateProbeID
+		}
+		if id == 0 || uint32(msg.Options.ID) != id {
 			return nil, true // never expose a terminal response as composer input
 		}
-		id := state.probeID
-		state.probeID = 0
+		state.probeID, state.lateProbeID = 0, 0
 		state.supported = strings.TrimSpace(string(msg.Payload)) == "OK"
 		m.refreshPaneImageGraphics()
 		return tea.Raw(terminalImageSequence(fmt.Sprintf("\x1b_Ga=d,d=I,i=%d,q=2\x1b\\", id))), true
@@ -103,7 +108,9 @@ func (m *App) handleTerminalImageMessage(msg tea.Msg) (tea.Cmd, bool) {
 		if state.probeID != msg.id {
 			return nil, true
 		}
-		state.probeID = 0
+		// A browser on a phone that still starts, or a slow link, answers
+		// later. That answer still counts.
+		state.probeID, state.lateProbeID = 0, msg.id
 		state.supported = false
 		m.refreshPaneImageGraphics()
 		// A nonresponsive or passthrough-blocked terminal keeps its cell preview.

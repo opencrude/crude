@@ -82,8 +82,9 @@ type Renderer struct {
 	// and foldLimit is the flat row before which finished work is folded.
 	brief, working, foldHeld bool
 	foldLimit                int
-	hold                     *heldRow                               // an item the next export keeps in place
-	search                   foldSearch                             // opens the folds that hold a match (fold_search.go)
+	hold                     *heldRow   // an item the next export keeps in place
+	search                   foldSearch // opens the folds that hold a match (fold_search.go)
+	selected                 selectedRows
 	activityMessages         map[string]*conversation.ChatMessage   // transient batch children, keyed by stable call ID
 	activityParents          map[string]string                      // leaf ID to its retained group
 	revealMessage            string                                 // explicit jump, applied with final render geometry

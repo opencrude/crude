@@ -3,7 +3,6 @@ package imagepreview
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
 	"image"
@@ -15,15 +14,6 @@ import (
 
 	"crude/tui/recolor"
 )
-
-// Built from tools/typstcodec with no host imports, like the SVG engine. The
-// Typst compiler and its default fonts are inside. Only the host can supply
-// virtual files, through the bounded import protocol in typst_imports.go.
-//
-//go:embed typstcodec.wasm.gz
-var typstCodec []byte
-
-var typstCompiler = wasmCodec{gz: typstCodec}
 
 // MaxTypstBytes is the longest Typst part, preamble included, that is drawn.
 const MaxTypstBytes = 256 << 10
@@ -272,7 +262,7 @@ func (s *Sources) typstSVG(ctx context.Context, document string, imports *TypstI
 	if err != nil {
 		return vector{}, err
 	}
-	data, ok := doc.module.Memory().Read(uint32(ptr), uint32(n))
+	data, ok := doc.module.read(uint32(ptr), uint32(n))
 	if !ok {
 		return vector{}, errors.New("cannot read the drawn Typst part")
 	}

@@ -23,7 +23,7 @@ type Picture struct {
 
 	preview   []cell.Color // top and bottom colour of each cell
 	previewBG cell.Color
-	markers   []string
+	markers   rendering.ImagePlaceholders
 }
 
 // DocumentPictureBudget bounds reusable drawings per document cache. Visible
@@ -93,7 +93,7 @@ func (p *Picture) PaintRow(buf *surface.CellBuffer, x, y, row, cols int, native 
 		fg := rendering.ImagePlaceholderColor(p.Resource.ID())
 		markers := p.placeholders()
 		for col := range cols {
-			buf.Set(x+col, y, cell.NewClusterCell(markers[row*p.Cols+col], 1, fg, bg, 0))
+			buf.Set(x+col, y, cell.NewClusterCell(markers.At(row, col), 1, fg, bg, 0))
 		}
 		return
 	}
@@ -110,17 +110,14 @@ func (p *Picture) PaintCell(buf *surface.CellBuffer, x, y, col, row int, bg cell
 	if col < 0 || row < 0 || col >= p.Cols || row >= p.Rows {
 		return
 	}
-	g := cell.NewClusterCell(p.placeholders()[row*p.Cols+col], 1, rendering.ImagePlaceholderColor(p.Resource.ID()), bg, 0)
+	g := cell.NewClusterCell(p.placeholders().At(row, col), 1, rendering.ImagePlaceholderColor(p.Resource.ID()), bg, 0)
 	g.Link = link
 	buf.Set(x, y, g)
 }
 
-func (p *Picture) placeholders() []string {
-	if p.markers == nil {
-		p.markers = make([]string, p.Cols*p.Rows)
-		for i := range p.markers {
-			p.markers[i] = rendering.ImagePlaceholder(p.Resource.ID(), i/p.Cols, i%p.Cols)
-		}
+func (p *Picture) placeholders() rendering.ImagePlaceholders {
+	if p.markers.Empty() {
+		p.markers = rendering.NewImagePlaceholders(p.Resource.ID(), p.Cols, p.Rows)
 	}
 	return p.markers
 }

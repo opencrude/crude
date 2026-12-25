@@ -110,6 +110,7 @@ type Screen struct {
 	info           pdfdoc.Info
 	openGen        uint64
 	cancelOpen     context.CancelFunc
+	cancelRefresh  context.CancelFunc
 	library        *Library
 	ownLibrary     bool
 	loading        bool
@@ -166,11 +167,16 @@ type Screen struct {
 
 	tiles     map[tileKey]*tile
 	presented pageFrame
-	tileUse   map[tileKey]uint64
-	useClock  uint64
-	texts     map[int]*pageText
-	pageMarks map[int][]mark // highlights per page for the current layout and marks version
-	marksAt   [2]uint64      // layout and marks version pageMarks is for
+	// uploaded are the pictures that the viewer has, and aheadScroll counts
+	// the pages in rows of the screen (ahead.go).
+	uploaded    map[*tea.TerminalImage]bool
+	aheadScroll ui.ScrollModel
+	fingers     fingers // plane.go
+	tileUse     map[tileKey]uint64
+	useClock    uint64
+	texts       map[int]*pageText
+	pageMarks   map[int][]mark // highlights per page for the current layout and marks version
+	marksAt     [2]uint64      // layout and marks version pageMarks is for
 
 	findOpen     bool // the shell shows Find over this file
 	query        pdfdoc.Query
@@ -402,9 +408,68 @@ func (s *Screen) Reload(open Opener) {
 	s.startOpen()
 }
 
+// Refresh follows a notice that the file changed. Such a notice also comes for
+// a file that is still the same, for example when a watch starts. The document
+// then stays open, with its selection and its place.
+func (s *Screen) Refresh(open Opener) {
+	if s.closed || open == nil || s.doc == nil || s.version == "" {
+		s.Reload(open)
+		return
+	}
+	if s.cancelRefresh != nil {
+		s.cancelRefresh()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancelRefresh = cancel
+	gen, owner, post := s.openGen, s, s.post
+	go func() {
+		version, err := readVersion(ctx, open)
+		if ctx.Err() == nil {
+			post(Msg{owner: owner, refreshed: &refreshResult{gen: gen, open: open, version: version, err: err}})
+		}
+	}()
+}
+
+// refreshResult is the version that a file has after a notice.
+type refreshResult struct {
+	gen     uint64
+	open    Opener
+	version string
+	err     error
+}
+
+func readVersion(ctx context.Context, open Opener) (string, error) {
+	src, release, err := open(ctx)
+	if release != nil {
+		defer release()
+	}
+	if err != nil {
+		return "", err
+	}
+	switch src := src.(type) {
+	case interface {
+		ReadVersion(ctx context.Context) (string, error)
+	}:
+		return src.ReadVersion(ctx)
+	case interface{ Version() string }:
+		return src.Version(), nil
+	}
+	return "", nil
+}
+
+func (s *Screen) applyRefresh(res *refreshResult) {
+	if res.gen == s.openGen && (res.err != nil || res.version == "" || res.version != s.version) {
+		s.Reload(res.open)
+	}
+}
+
 func (s *Screen) startOpen() {
 	if s.closed || s.opener == nil {
 		return
+	}
+	if s.cancelRefresh != nil {
+		s.cancelRefresh()
+		s.cancelRefresh = nil
 	}
 	if s.cancelOpen != nil {
 		s.cancelOpen()
@@ -429,10 +494,11 @@ func (s *Screen) startOpen() {
 		res := &openResult{gen: gen}
 		src, release, err := open(ctx)
 		if err == nil {
+			res.doc, res.content, err = library.open(ctx, src, password)
+			// The engine of another computer tells the version as it opens.
 			if stamped, ok := src.(interface{ Version() string }); ok {
 				res.version = stamped.Version()
 			}
-			res.doc, res.content, err = library.open(ctx, src, password)
 		}
 		if err != nil || strings.HasPrefix(res.content, "snapshot:") {
 			if release != nil {
@@ -467,9 +533,14 @@ func (s *Screen) Apply(msg Msg) (bool, tea.Cmd) {
 		msg.Discard()
 		return false, nil
 	}
+	s.renderer.took(msg.job)
 	switch {
 	case msg.opened != nil:
 		return s.applyOpen(msg.opened), nil
+	case msg.refreshed != nil:
+		gen := s.openGen
+		s.applyRefresh(msg.refreshed)
+		return s.openGen != gen, nil
 	case msg.frame != 0:
 		return s.stepAnimation(msg.frame)
 	case msg.palette != nil:
@@ -690,6 +761,9 @@ func (s *Screen) Close() {
 	if s.cancelOpen != nil {
 		s.cancelOpen()
 	}
+	if s.cancelRefresh != nil {
+		s.cancelRefresh()
+	}
 	s.closeDoc()
 	s.detachNotes()
 	s.reading.area.Clear()
@@ -888,9 +962,10 @@ const minBarRows = 4
 
 // syncWide gives the scrollbar below the pages its row, or takes it back. The
 // pages' width does not depend on that row. The text of a page wraps, so it
-// needs no scrollbar.
+// needs no scrollbar, and neither does a finger, which would see the page move
+// away when the row comes.
 func (s *Screen) syncWide() {
-	if wide := s.reading.page == nil && s.layout.width > s.layout.viewW; wide != s.wide {
+	if wide := s.reading.page == nil && s.layout.width > s.layout.viewW && !s.layoutCtx.Viewer; wide != s.wide {
 		s.wide = wide
 		s.layoutViewport()
 	}
@@ -931,7 +1006,11 @@ func (s *Screen) relayout() {
 }
 
 // relayoutAt keeps the document point under view cell (ax, ay) still.
-func (s *Screen) relayoutAt(ax, ay float64) {
+func (s *Screen) relayoutAt(ax, ay float64) { s.relayoutFrom(ax, ay, ax, ay) }
+
+// relayoutFrom moves the document point under view cell (ax, ay) to view cell
+// (bx, by), as far as the edges of the document allow.
+func (s *Screen) relayoutFrom(ax, ay, bx, by float64) {
 	// Zoom may keep the last drawing. A different surface, document or
 	// theme cannot use its pixels, even briefly.
 	next := s.currentInputs()
@@ -968,7 +1047,7 @@ func (s *Screen) relayoutAt(ax, ay float64) {
 	clear(s.tileUse)
 	if had && page < len(s.layout.pages) {
 		x, y := s.layout.toDoc(page, px, py)
-		s.scrollX, s.scrollY = x-ax*float64(cw), y-ay*float64(ch)
+		s.scrollX, s.scrollY = x-bx*float64(cw), y-by*float64(ch)
 	}
 	if s.hasPosition && len(s.layout.pages) > 0 {
 		p := s.layout.pages[min(s.resumePage, len(s.layout.pages)-1)]
@@ -1068,8 +1147,6 @@ func (s *Screen) request() {
 	_, y := s.view()
 	vh := s.viewport.H * l.cellH
 	visible := s.tileRows(float64(y), float64(y+vh))
-	ahead := s.tileRows(float64(y+vh), float64(y+2*vh))
-	behind := s.tileRows(float64(y-vh), float64(y))
 	_, cols := s.visibleSpans()
 	colRange := [2]int{0, g.cols - 1}
 	if len(cols) > 0 {
@@ -1102,10 +1179,6 @@ func (s *Screen) request() {
 			}
 		}
 	}
-	// Prefetch only what the pane can keep next to the visible tiles. A
-	// prefetched tile that pushes a shown one out of the budget makes the
-	// view draw and upload that tile again on every frame.
-	prefetch := s.prefetchRows(visible, ahead, behind, colRange[1]-colRange[0]+1)
 	// Text-only terminals should not have to wait behind rasterization.
 	if !s.wantsText() {
 		add(visible)
@@ -1130,11 +1203,37 @@ func (s *Screen) request() {
 		jobs = append(jobs, job{outline: true})
 	}
 	if !s.wantsText() || s.reading.page == nil {
-		for _, row := range prefetch {
-			add([2]int{row, row})
+		for _, at := range s.prefetch() {
+			if j := s.tileJob(at[0], at[1]); j != nil {
+				jobs = append(jobs, job{tile: j})
+			}
 		}
 	}
 	s.renderer.want(jobs)
+}
+
+// prefetch returns the tiles beside the visible ones that the view wants, the
+// closest first. Only what the pane can keep: request orders these, and
+// evictTiles keeps them. A tile that one wants and the other drops would be
+// drawn and sent again on every frame.
+func (s *Screen) prefetch() (tiles [][2]int) {
+	if tiles, ok := s.around(); ok {
+		return tiles
+	}
+	_, cols := s.visibleSpans()
+	if len(cols) == 0 {
+		return nil
+	}
+	_, y := s.view()
+	vh := s.viewport.H * s.layout.cellH
+	rows := s.prefetchRows(s.tileRows(float64(y), float64(y+vh)), s.tileRows(float64(y+vh), float64(y+2*vh)),
+		s.tileRows(float64(y-vh), float64(y)), cols[len(cols)-1].tile-cols[0].tile+1)
+	for _, row := range rows {
+		for col := cols[0].tile; col <= cols[len(cols)-1].tile; col++ {
+			tiles = append(tiles, [2]int{row, col})
+		}
+	}
+	return tiles
 }
 
 // A worker can dequeue the last tile while its partner still decodes a
@@ -1180,7 +1279,7 @@ func (s *Screen) prefetchRows(visible, ahead, behind [2]int, cols int) []int {
 		return nil
 	}
 	shown := max(0, visible[1]-visible[0]+1) * cols
-	room := (min(maxShownTiles, tileBudget/s.tileCost()) - shown) / cols
+	room := (min(maxShownTiles, s.budget()/s.tileCost()) - shown) / cols
 	var out []int
 	next, back := max(ahead[0], visible[1]+1), min(behind[1], visible[0]-1)
 	for room > 0 && (next <= ahead[1] || back >= behind[0]) {
@@ -1275,11 +1374,12 @@ func (s *Screen) touch(k tileKey) {
 	s.tileUse[k] = s.useClock
 }
 
-// evictTiles keeps the budget. It never drops a tile the view shows: it
+// evictTiles keeps the budget. It never drops a tile the view shows or wants
+// next (prefetch): it
 // drops replaced highlights first, then the tiles farthest from the view,
 // the least recently used of equals first.
 func (s *Screen) evictTiles() {
-	if len(s.tiles) <= maxShownTiles && s.tileBytes <= tileBudget {
+	if len(s.tiles) <= maxShownTiles && s.tileBytes <= s.budget() {
 		return
 	}
 	rows, cols := s.visibleSpans()
@@ -1289,6 +1389,11 @@ func (s *Screen) evictTiles() {
 			if t := s.shownTile(r.tile, c.tile); t != nil {
 				shown[t] = true
 			}
+		}
+	}
+	for _, at := range s.prefetch() {
+		if t := s.shownTile(at[0], at[1]); t != nil {
+			shown[t] = true
 		}
 	}
 	distance := func(k tileKey) int {
@@ -1324,7 +1429,7 @@ func (s *Screen) evictTiles() {
 		return cmp.Compare(a.use, b.use)
 	})
 	for _, v := range victims {
-		if len(s.tiles) <= maxShownTiles && s.tileBytes <= tileBudget {
+		if len(s.tiles) <= maxShownTiles && s.tileBytes <= s.budget() {
 			return
 		}
 		s.tileBytes -= s.tiles[v.key].cost()
@@ -1363,6 +1468,13 @@ func (s *Screen) shownTile(row, col int) *tile {
 // AppendImagePlacements publishes the tiles in view and, for Kitty, a few
 // drawn tiles next to it so they reach the terminal before they show.
 func (s *Screen) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlacement {
+	before := len(out)
+	out = s.appendPlacements(out)
+	s.noteUploads(out[before:])
+	return out
+}
+
+func (s *Screen) appendPlacements(out []tea.ImagePlacement) []tea.ImagePlacement {
 	if !s.native() || s.doc == nil || s.outlineCovers() || s.reading.page != nil {
 		return out
 	}
@@ -1377,17 +1489,20 @@ func (s *Screen) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlac
 	if palette, ok := s.inkPlacement(); ok {
 		out = append(out, palette)
 	}
+	if tiles, ok := s.around(); ok {
+		return s.uploadAround(out, rows, cols, tiles)
+	}
+	if s.planar() && s.holdingPages() {
+		return s.uploadAround(out, rows, cols, nil)
+	}
 	if s.graphics != tea.ImageKitty || len(rows) == 0 || s.holdingPages() {
 		return out
 	}
 	warm := 0
-	for _, dr := range []int{1, -1, 2, -2} {
-		row := rows[0].tile + dr
-		if dr > 0 {
-			row = rows[len(rows)-1].tile + dr
-		}
+	order, most := s.warmTiles(rows)
+	for _, row := range order {
 		for _, c := range cols {
-			if warm >= warmPlacements {
+			if warm >= most {
 				return out
 			}
 			t := s.shownTile(row, c.tile)

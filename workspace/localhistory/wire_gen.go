@@ -3,8 +3,9 @@
 package localhistory
 
 import (
+	_ "crude/internal/sqlitedriver"
+
 	"github.com/tinylib/msgp/msgp"
-	_ "modernc.org/sqlite"
 )
 
 // MarshalMsg implements msgp.Marshaler

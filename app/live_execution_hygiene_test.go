@@ -23,6 +23,7 @@ import (
 	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
 	"crude/agent/worktree"
+	"crude/app/shellstart"
 	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
@@ -192,7 +193,7 @@ func TestLiveExecutionHygieneAutonomy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		terminal, err = tui.Start(port, providerPresets(), prompthistory.New(), &appLogger{}, tui.WithOrchestrator(created.OrchID))
+		terminal, err = tui.Start(port, shellstart.ProviderPresets(), prompthistory.New(), &appLogger{}, tui.WithOrchestrator(created.OrchID))
 		if err != nil {
 			t.Fatal(err)
 		}

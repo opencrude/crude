@@ -19,6 +19,7 @@ import (
 )
 
 type cursedRenderer struct {
+	toldFrame                   uint64 // the last published frame whose View.Written ran
 	w                           io.Writer
 	buf                         bytes.Buffer // updates buffer to be flushed to [w]
 	scr                         *uv.TerminalRenderer
@@ -394,6 +395,7 @@ func (s *cursedRenderer) flush(closing bool) error {
 	s.snapshotHold, s.outputWrite = 0, 0
 	view, unchanged := s.drawFrame(closing)
 	if unchanged && !s.kittyReveal {
+		s.wrote(&view, closing)
 		return nil
 	}
 	// Kitty may compose the frame that introduces graphics before its layers
@@ -751,8 +753,17 @@ func (s *cursedRenderer) flush(closing bool) error {
 	s.viewMu.Lock()
 	s.onMouseView = view.OnMouse
 	s.viewMu.Unlock()
+	s.wrote(&view, closing)
 
 	return nil
+}
+
+// wrote tells the view's owner that its output is written.
+func (s *cursedRenderer) wrote(view *View, closing bool) {
+	if view.Written != nil && !closing && s.toldFrame != s.consumer.sequence {
+		s.toldFrame = s.consumer.sequence
+		view.Written()
+	}
 }
 
 // render implements renderer.

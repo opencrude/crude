@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 )
 
@@ -70,7 +71,7 @@ func Catalog(query string) []Descriptor { return catalogMatches(query, MaxPageLi
 
 // CatalogMatches returns all matching descriptors for a paginated consumer.
 // Filter permissions before applying the delivery limit.
-func CatalogMatches(query string) []Descriptor { return catalogMatches(query, len(commandCatalog)) }
+func CatalogMatches(query string) []Descriptor { return catalogMatches(query, len(commandCatalog())) }
 
 func catalogMatches(query string, limit int) []Descriptor {
 	terms := catalogTerms(query)
@@ -81,7 +82,7 @@ func catalogMatches(query string, limit int) []Descriptor {
 	}
 	matches := make([]ranked, 0)
 	complete := false
-	for _, d := range commandCatalog {
+	for _, d := range commandCatalog() {
 		match := ranked{descriptor: d}
 		if len(terms) > 0 {
 			id, text := strings.ToLower(d.ID), catalogText(d)
@@ -173,7 +174,7 @@ func catalogText(d Descriptor) string {
 }
 
 func Lookup(id string) (Descriptor, bool) {
-	for _, d := range commandCatalog {
+	for _, d := range commandCatalog() {
 		if d.ID == id {
 			return d.Clone(), true
 		}
@@ -193,7 +194,9 @@ func catalogCommand(id string, scope Scope, effect Effect, description, properti
 		Availability: Availability{Available: true}}
 }
 
-var commandCatalog = func() []Descriptor {
+// commandCatalog is built at its first use: a shell that opens on a phone
+// needs no schema yet.
+var commandCatalog = sync.OnceValue(func() []Descriptor {
 	var out []Descriptor
 	add := func(id string, scope Scope, effect Effect, description, properties string, required ...string) {
 		out = append(out, catalogCommand(id, scope, effect, description, properties, required...))
@@ -401,4 +404,4 @@ var commandCatalog = func() []Descriptor {
 		out[len(out)-1].Requires = Requirements{Session: true, Revision: restart.effect != Read, OpenEpoch: restart.effect != Read}
 	}
 	return out
-}()
+})

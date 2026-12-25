@@ -165,7 +165,10 @@ budget, and it shows a trace, not a document.
   The private profile stores versioned JSON in `document_notes_v1` with an
   attachment check and revision comparison. The writer coalesces pending edits
   and joins the shell I/O lifetime. Only committed annotations enter this store.
-  Each pane retains up to 96 recent tiles with a 48 MiB target.
+  Each pane retains up to 96 recent tiles with a 48 MiB target, twice that for
+  a touch viewer. PDF tabs that are not on the screen share 64 MiB: the ones
+  hidden last keep their pictures, the others only their document, place, zoom
+  and selection (`pdfResidency`), and draw again when they show.
   Only compiled code, never documents, enters the private `pdf-cache`.
 - **Cache.** The workspace keeps a 64 MiB fitted picture cache with two
   general slots and one reserved for inline formulas. A full queue of

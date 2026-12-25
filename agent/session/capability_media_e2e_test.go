@@ -85,7 +85,7 @@ func TestMCPMediaSDKPromptAttributionAndFailedTool(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			params := map[string]any{"connection_id": "media", "name": "image-prompt"}
 			raw, remoteErr := runtime.Execute(t.Context(), actor, snapshot, name, params)
-			result, err := capabilityMediaResult(raw, remoteErr, &tools.MediaReadPolicy{Model: "fixture", Standard: "openai", Modalities: []string{"image"}})
+			result, err := capabilityMediaResult(t.Context(), raw, remoteErr, &tools.MediaReadPolicy{Model: "fixture", Standard: "openai", Modalities: []string{"image"}})
 			if len(result.Attachments) != 1 || result.Attachments[0].ImageURL.URL != "data:image/png;base64,"+payload {
 				t.Fatalf("SDK media lost: %+v err=%v", result, err)
 			}

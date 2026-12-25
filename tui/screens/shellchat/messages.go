@@ -63,26 +63,6 @@ func (s *Screen) SetMessages(rows []chatprojection.MessageRow, paint PaintParams
 	s.observeFind(paint.SourceID, rebuilt)
 }
 
-type historyAnchor struct {
-	id   string
-	line int
-}
-
-// PreserveHistoryAnchor retains the first visible message while a committed
-// older page is inserted before it. It applies to the next row publication only.
-func (s *Screen) PreserveHistoryAnchor() {
-	scroll := s.list.Scroll()
-	starts := s.paintState.globalStart
-	if scroll.AutoScroll() || len(starts) == 0 || len(starts) != len(s.rows) {
-		return
-	}
-	offset := scroll.Offset()
-	index := sort.Search(len(starts), func(i int) bool { return starts[i] > offset }) - 1
-	if index >= 0 {
-		s.historyAnchor = &historyAnchor{id: s.rows[index].ID, line: offset - starts[index]}
-	}
-}
-
 // installMessages replaces the shown rows and reports whether any row changed.
 func (s *Screen) installMessages(rows []chatprojection.MessageRow, paint PaintParams) bool {
 	oldLen := len(s.rows)
@@ -97,12 +77,8 @@ func (s *Screen) installMessages(rows []chatprojection.MessageRow, paint PaintPa
 	if sourceChanged {
 		s.ResetWheelGesture()
 		s.selection.Clear()
-		s.historyAnchor = nil
 	}
 	sameRows := !sourceChanged && paint.Generation != 0 && s.rowsGeneration == paint.Generation
-	if !sourceChanged && !sameRows {
-		s.reflowSelection()
-	}
 	starts := s.paintState.globalStart
 	if sameRows {
 		s.paintState = messagePaintState{compose: paint.Compose, paneLineMap: paint.PaneLineMap, globalStart: starts}
@@ -114,6 +90,7 @@ func (s *Screen) installMessages(rows []chatprojection.MessageRow, paint PaintPa
 	// missed height changes and rebuilds below; offsets are integer work.
 	if !sourceChanged && paint.Generation != 0 && s.rowsGeneration != 0 && s.rowsGeneration == paint.BaseGeneration && !paint.StructureChanged && oldLen == len(rows) {
 		s.paintState = messagePaintState{compose: paint.Compose, paneLineMap: paint.PaneLineMap, globalStart: starts}
+		s.reflowSelection()
 		s.paintSelection(paint)
 		for _, i := range paint.ChangedIndices {
 			if i < 0 || i >= len(rows) {
@@ -155,20 +132,11 @@ func (s *Screen) installMessages(rows []chatprojection.MessageRow, paint PaintPa
 		global += h
 	}
 	s.paintState = messagePaintState{compose: paint.Compose, paneLineMap: paint.PaneLineMap, globalStart: starts}
+	if !sourceChanged {
+		s.reflowSelection()
+	}
 	s.paintSelection(paint)
 	s.list.SetItems(items)
-	if anchor := s.historyAnchor; anchor != nil {
-		s.historyAnchor = nil
-		if !s.list.Scroll().AutoScroll() {
-			for i, row := range rows {
-				if row.ID == anchor.id {
-					line := min(anchor.line, max(0, len(row.Lines)-1))
-					s.list.Scroll().ScrollTo(starts[i] + line)
-					break
-				}
-			}
-		}
-	}
 	s.rowsSourceID = paint.SourceID
 	s.rowsGeneration = paint.Generation
 	if s.list.Scroll().AutoScroll() {

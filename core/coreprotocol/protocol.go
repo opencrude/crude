@@ -70,6 +70,13 @@ type Request struct {
 	JSON bool `json:"-"`
 }
 
+// OtherBuild reports a core and a client of different builds. A new attempt
+// cannot help.
+func OtherBuild(err error) bool {
+	var fault *Fault
+	return errors.As(err, &fault) && (fault.Code == "schema_mismatch" || fault.Code == "build_mismatch")
+}
+
 type Fault struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -225,6 +232,9 @@ type AttachResult struct {
 	Epoch       uint64            `json:"epoch"`
 	Revision    uint64            `json:"revision"`
 	View        WorkspaceSnapshot `json:"view"`
+	// Topic is the last publication of the workspace topic that View contains.
+	// A shell follows the topic from there; zero asks for a new snapshot.
+	Topic uint64 `json:"topic"`
 }
 
 type SessionSnapshot struct {

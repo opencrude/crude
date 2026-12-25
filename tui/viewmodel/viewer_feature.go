@@ -49,6 +49,12 @@ type viewerFeature struct {
 	onBar bool
 	// touchShown is what publishTouch told the viewer last.
 	touchShown string
+	// touchOut is what waits for the output of its frame.
+	touchOut touchQueue
+	// planeSerial is the last move of a viewer that moves content itself.
+	planeSerial uint64
+	// ahead is the content around the view that the viewer has.
+	ahead aheadFeature
 	// popup is the focused popup at the last keyboard check.
 	popup string
 	// editing is whether a notebook had an open cell at the last keyboard

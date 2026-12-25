@@ -44,7 +44,8 @@ type VirtualList struct {
 	activate               string
 	hoverIdx               int
 	rowPainter             RowPainter
-	bottomPadding          int // trailing blank content rows
+	ready                  func(VirtItem) bool // nil: every item has its content (SetAheadReady)
+	bottomPadding          int                 // trailing blank content rows
 	bottomGravity          bool
 	pointerPolicy          PointerPolicy
 	noTextSelection        bool

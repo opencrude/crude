@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"crude/app/internal/webpage"
 	"crude/core/coreprotocol"
 	"crude/core/remoteconn"
 	"crude/core/remotelink"
@@ -238,7 +237,7 @@ func TestBrowserClientEndToEnd(t *testing.T) {
 		Format        string
 		Width, Height int
 	}
-	if err := json.Unmarshal(client.expect(t, "image", &output), &image); err != nil || image.ID != 3 || image.Format != "png" || image.Width != 16 || image.Height != 8 {
+	if err := json.Unmarshal(client.expect(t, "image", &output), &image); err != nil || image.ID != 3 || image.Format != "file" || image.Width != 16 || image.Height != 8 {
 		t.Fatalf("image %+v: %v", image, err)
 	}
 	var place struct{ ID, Cols, Rows int }
@@ -311,7 +310,7 @@ func TestBrowserClientEndToEnd(t *testing.T) {
 // TestBrowserPairingPage compares the link preview and the handshake in
 // a fresh browser profile. Neither step grants access to the browser.
 func TestBrowserPairingPage(t *testing.T) {
-	if os.Getenv("CRUDE_BROWSER_E2E") != "1" || !webpage.Complete() {
+	if os.Getenv("CRUDE_BROWSER_E2E") != "1" || !clientPage.Complete() {
 		t.Skip("run make web-client test-browser to check the embedded page")
 	}
 	// Reuse the repository's pinned browser driver when installed.
@@ -408,10 +407,14 @@ try {
   await page.reload({waitUntil: 'domcontentloaded'});
   await page.waitForSelector('#card-actions button', {visible: true});
   await page.evaluate(() => {
-    globalThis.crudeClient.connect = ({on}) => {
+    localStorage.setItem('crude.runOn', 'computer'); // the stub is that shell
+    globalThis.crudeClient.connect = ({on,cols,rows}) => {
+      globalThis.grid = {cols,rows};
+      globalThis.gestures = [];
       globalThis.sendToPage = on;
+      on('paired', {seed: new Uint8Array(32), core: 'core', device: 'device'});
       on('connected');
-      return {event() {}, resize() {}, input() {}, close() {}};
+      return {event(kind, data) { if (kind==='gesture') gestures.push(JSON.parse(data)); }, resize() {}, input() {}, close() {}};
     };
     Object.defineProperty(navigator, 'clipboard', {value: {writeText: async text => { globalThis.copied = text; }}});
   });
@@ -433,6 +436,76 @@ try {
   assert.equal(selected, multiline);
   await page.click('#card-actions button');
   assert.equal(await page.$('#card textarea'), null);
+
+  // A real two-finger pinch should paint the old bitmap while the shell is
+  // silent. Keep it through a delete, an old frame and a delayed decode.
+  const mid = await page.evaluate(() => {
+    const canvas = document.querySelector('#terminal canvas');
+    const rect = canvas.getBoundingClientRect();
+    const {cols, rows} = grid;
+    const width = canvas.width / cols, height = canvas.height / rows;
+    const area = {x: 4, y: 5, w: 20, h: 20};
+    const w = area.w * width, h = area.h * height;
+    globalThis.picture = (id, color) => {
+      const data = new Uint8Array(w * h * 4);
+      for (let i = 0; i < data.length; i += 4) {
+        const x = i / 4 % w;
+        data[i] = Math.abs(x - w/2) < 3 ? 0 : color;
+        data[i+3] = 255;
+      }
+      sendToPage('image', {id, format: 'rgba', width:w, height:h, data});
+      sendToPage('place', {id, placement:1, cols:area.w, rows:area.h});
+    };
+    globalThis.show = (id, scale, serial, ready) => {
+      const x = (scale-1)*area.w/2, y = (scale-1)*area.h/2;
+      const plane = {id:String(id), owner:'doc', x,y, w:scale*area.w, h:scale*area.h, scale, min:.5, max:5, fit:1,
+        ground:'#101010', serial, ready, tiles:[{id,x,y,w:area.w,h:area.h}]};
+      sendToPage('touch', JSON.stringify({areas:[{...area, plane, rows:scale>1, columns:scale>1}]}));
+    };
+    globalThis.sample = (selector, terminal = false) => {
+      const target = document.querySelector(selector);
+      const pixels = target.getContext('2d').getImageData(terminal ? area.x*width : 0, (terminal ? area.y*height : 0)+h/2, w, 1).data;
+      const red = Array.from({length:w}, (_, x) => pixels[4*x]);
+      return {color:red[10], marker:red.findIndex(v=>v<32)};
+    };
+    picture(1, 142);
+    show(1, 1, 0, true);
+    return {x:rect.left+(area.x+area.w/2)*rect.width/cols, y:rect.top+(area.y+area.h/2)*rect.height/rows};
+  });
+  const fingers = (type, size) => session.send('Input.dispatchTouchEvent', {type, touchPoints: size ?
+    [{x:mid.x-size,y:mid.y,id:1},{x:mid.x+size,y:mid.y,id:2}] : []});
+  await fingers('touchStart', 32);
+  for (const size of [38,46,54,64]) await fingers('touchMove', size);
+  await page.waitForFunction(() => !document.querySelector('.plane').hidden && sample('.plane').color===142);
+  assert.ok(await page.evaluate(() => gestures.every(g=>g.name==='look')));
+  await fingers('touchEnd');
+  await page.waitForFunction(() => gestures.some(g => g.name==='zoom-end'));
+  const reports = await page.evaluate(() => gestures.filter(g => g.name!=='look'));
+  assert.deepEqual(reports.map(g=>g.name), ['zoom','zoom-end']);
+  assert.ok(Math.abs(reports[0].scale - 2) < .001 && reports[0].serial > 0);
+  await page.evaluate(serial => {
+    sendToPage('delete',{id:1,keepImage:false});
+    show(2,2,serial-1,true);
+    show(2,2,serial,true);
+  }, reports[0].serial);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await page.evaluate(() => !document.querySelector('.plane').hidden && sample('.plane').color===142), true);
+  await page.evaluate(serial => {show(2,2,serial,false);picture(2,214)}, reports[0].serial);
+  await page.waitForFunction(() => sample('.plane').color===214);
+  const transformed = await page.evaluate(() => sample('.plane'));
+  await page.evaluate(serial => {
+    const marks = [0x305,0x30d,0x30e,0x310,0x312,0x33d,0x33e,0x33f,0x346,0x34a,0x34b,0x34c,0x350,0x351,0x352,0x357,0x35b,0x363,0x364,0x365];
+    let output='\x1b[?25l\x1b[38;2;0;0;2m';
+    for (let y=0;y<20;y++) {
+      output+='\x1b['+(6+y)+';5H';
+      for (let x=0;x<20;x++) output+=String.fromCodePoint(0x10eeee,marks[y],marks[x]);
+    }
+    sendToPage('output',new TextEncoder().encode(output));
+    show(2,2,serial,true);
+  }, reports[0].serial);
+  await page.waitForFunction(() => document.querySelector('.plane').hidden && sample('#images',true).color===214);
+  const final = await page.evaluate(() => sample('#images',true));
+  assert.ok(transformed.marker > 0 && Math.abs(transformed.marker-final.marker) <= 1, 'handoff moved the picture');
 } catch (error) {
   console.error(error);
   process.exitCode = 1;
@@ -449,6 +522,289 @@ try {
 	}
 }
 
+// TestBrowserScrolling checks the pixel motion between terminal frames.
+// These are frames of a small screen: a bar, content that scrolls, a round
+// button that stands still over it, and a composer.
+func TestBrowserScrolling(t *testing.T) {
+	if os.Getenv("CRUDE_BROWSER_E2E") != "1" {
+		t.Skip("set CRUDE_BROWSER_E2E=1 to check the page scripts with Node")
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal("TestBrowserScrolling needs Node 22 or later on PATH")
+	}
+	dir := t.TempDir()
+	for _, name := range []string{"scroll.js", "pictures.js", "bars.js"} {
+		source, err := os.ReadFile(filepath.Join("internal", "webpage", "static", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), source, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	module := filepath.Join(dir, "scroll.js")
+	const script = `import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+const {Ahead, Motion, SmoothScroll, cellKeys, changedRows, findFixed, findShift, scrollArea} = await import(pathToFileURL(process.argv[1]));
+const cols = 20, rows = 16;
+// screen draws the content from line top on, in rows 2 to 12.
+const screen = (top, {button = false, same = false} = {}) => {
+  const cells = [];
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    let text = ' ', ground = 1;
+    const line = top + y - 2;
+    if (y < 2) { text = 'Crude title bar    '[x] || ' '; ground = 2; }
+    else if (y > 12) { text = 'Message the agent  '[x] || ' '; ground = 3; }
+    else if (x < cols - 1) text = (same ? 'the same line' : 'line ' + line * 7919 % 1000 + ' text')[x] || ' ';
+    if (button && y >= 9 && y < 11 && x >= 14 && x < 17) { text = y === 9 ? 'v' : ' '; ground = 9; }
+    cells.push({codepoint: text.charCodeAt(0), bg_r: 0, bg_g: 0, bg_b: ground, fg_r: 200, fg_g: 0, fg_b: 0});
+  }
+  return cellKeys(cells, cols, rows);
+};
+// Crude names the part that scrolls. The smallest one under the finger wins.
+const scrolls = [{x: 0, y: 2, w: 19, h: 11, above: 40, below: 3}, {x: 4, y: 4, w: 6, h: 3, above: 1, below: 0}];
+const area = scrollArea(scrolls, {col: 1, row: 3});
+assert.deepEqual([area.top, area.bottom, area.left, area.right, area.exact, area.below], [2, 13, 0, 19, true, 3]);
+assert.equal(scrollArea(scrolls, {col: 5, row: 5}).top, 4);
+assert.equal(scrollArea(scrolls, {col: 1, row: 2}), null);
+assert.equal(scrollArea(undefined, {col: 1, row: 3}), null);
+// The phone tree scrolls in three-row items. It must follow a slow finger
+// even before the shell answers, without waiting for three separate asks.
+const tree = new Motion(0, {}, {step: 3, above: 15, below: 30});
+tree.drag(-0.2);
+assert.equal(tree.step(16), -3);
+assert.equal(tree.shown, -0.2);
+tree.drag(-2.75);
+tree.step(32);
+assert.equal(tree.shown, -2.75);
+tree.drag(-1.25);
+tree.step(48);
+assert.equal(tree.shown, -1.25);
+assert.ok(tree.asked < 0 && tree.asked % 3 === 0, 'lost the pending move on reversal');
+tree.moved(tree.asked, 90);
+tree.rest();
+const back = tree.step(95);
+if (back) tree.moved(back, 125);
+assert.ok(tree.done && tree.shown === -1.25 && tree.at % 3 === 0);
+// Catching a flick holds the precise pixel, even if a frame arrives late.
+const caught = new Motion(0, {}, {step: 1, above: 50, below: 50});
+caught.drag(1.43);
+caught.step(16);
+caught.moved(caught.asked, 32);
+caught.flick(0.06);
+caught.step(48);
+const held = caught.shown;
+caught.halt();
+caught.moved(caught.asked - caught.at, 65);
+caught.step(80);
+assert.equal(caught.shown, held);
+// A delayed reply moves only the shell, not the picture. A late chunk of
+// history renumbers current and buffered rows together, including on a turn.
+const pos = {id: 'files', x: 0, y: 3, w: 20, h: 12, offset: 300, content: 900, step: 3};
+const buffer = new Ahead({...pos, rows: [{first: 299, count: 2, ansi: 'first\r\nnext'}]});
+const direct = new Motion(0, {}, pos);
+buffer.bind(direct);
+for (let t = 16; t <= 400; t += 16) {
+  const row = t < 240 ? t / 16 : 29 - t / 16;
+  direct.drag(row + 0.4);
+  direct.step(t);
+  assert.equal(direct.shown, row + 0.4);
+}
+buffer.update({...pos, offset: 342, moved: 30, rows: [{first: 329, count: 1, ansi: 'changed'}]});
+buffer.bind(direct);
+assert.equal(buffer.lines.get(-1), 'changed');
+assert.equal(buffer.lines.get(0), 'next');
+assert.equal(direct.at, 12);
+assert.equal(direct.shown, 4.4);
+direct.rest();
+direct.step(432);
+buffer.update({...pos, offset: 333});
+buffer.bind(direct);
+assert.ok(direct.done && direct.shown === 4.4);
+// A finger on the last partial row can hit an item outside the terminal.
+// A fixed control on top of it keeps its original coordinates.
+const strip = Object.create(SmoothScroll.prototype);
+Object.assign(strip, {motion: direct, buffer, area: scrollArea([pos], {col: 2, row: 5}), box: {hidden: false},
+  fixed: [{left: 15, top: 10, right: 19, bottom: 15}]});
+const hit = strip.press(1.2, 14.8);
+assert.equal(Math.floor(hit.buffer.base + hit.row), 346);
+assert.equal(hit.y, 14);
+assert.equal(strip.press(16, 14.8), null);
+assert.equal(strip.offset(16, 14.8), 0);
+assert.equal(strip.press(1, 15), null);
+// An old answer can name the very same offset during a reversal.
+strip.serial = 0;
+const away = strip.nextSerial(true), returned = strip.nextSerial(true);
+buffer.update({...pos, offset: 333, serial: away});
+assert.ok(strip.active, 'uncovered a stale frame while turning');
+buffer.update({...pos, offset: 333, serial: returned});
+assert.ok(!strip.active, 'the latest frame did not settle');
+direct.grab(470);
+direct.drag(0.1);
+assert.equal(direct.shown, 4.5);
+direct.drag(-999);
+assert.equal(direct.shown, -330);
+direct.drag(-998);
+assert.equal(direct.shown, -329, 'turn around at a real edge');
+buffer.update({...pos, offset: 600});
+assert.equal(buffer.lines.size, 0, 'old rows were not pruned');
+buffer.update({...pos, reset: true, rows: [{first: 300, count: 1, ansi: 'new'}]});
+assert.equal(buffer.lines.size, 1);
+// A very fast flick outruns an initial 48-row buffer on a slow link. Drag
+// at full speed, then coast within the available rows until the reply.
+for (const direction of [1, -1]) {
+  const page = new Ahead({...pos, step: 1, rows: [{first: 252, count: 108, ansi: Array(108).fill('row').join('\r\n')}]});
+  const fast = new Motion(0, {}, page.frame);
+  page.bind(fast);
+  fast.drag(direction * 30);
+  assert.equal(fast.shown, direction * 30);
+  fast.flick(direction * 0.35);
+  for (let t = 16; t <= 448; t += 16) {
+    fast.step(t);
+    assert.ok(direction * fast.shown <= 48, 'a flick exposed missing rows at ' + t);
+  }
+  assert.ok(direction * fast.shown > 40, 'a flick stalled too early');
+  fast.halt();
+  const stopped = fast.shown;
+  fast.step(464);
+  assert.equal(fast.shown, stopped);
+  assert.equal(fast.asked, Math.floor(stopped));
+  // Rows whose pictures are still being decoded are not there yet.
+  assert.equal(page.room(0, direction, 48), 48);
+  page.waits = row => row === (direction > 0 ? page.frame.h + 20 : -21);
+  assert.equal(page.room(0, direction, 48), 20, 'a glide went on to an empty page');
+}
+// Preparation yields to a press and resumes from current input, not a
+// saved cursor into the old frame. A changed row also redraws both neighbours.
+const events = new Map(), frames = new Map(), paintedRows = [];
+let time = 0, number = 0;
+Object.defineProperty(globalThis, 'performance', {value: {now: () => time}});
+globalThis.requestAnimationFrame = fn => { frames.set(++number, fn); return number; };
+globalThis.cancelAnimationFrame = id => frames.delete(id);
+const frame = () => {
+  const [id, fn] = frames.entries().next().value;
+  frames.delete(id);
+  fn(time);
+};
+const ctx = {drawImage() {}, fillRect() {}};
+globalThis.document = {createElement: () => ({style: {}, append() {}, remove() {}, getContext: () => ctx})};
+const view = {
+  wrapper: {append() {}, addEventListener(name, fn) {events.set(name, fn);}},
+  term: {cols: 20, rows: 16, options: {theme: {}}, renderer: {getCanvas: () => ({height: 256, width: 160, style: {}})}},
+  metrics: () => ({height: 16}),
+  renderRows(w, text) {
+    time += 3;
+    paintedRows.push(text);
+    return {canvas: {width: w * 8, height: text.length * 16}, pictures: new Set()};
+  },
+};
+const work = new SmoothScroll(view, assert.fail, new Map());
+const drawn = () => paintedRows.splice(0).map(rows => rows.filter(Boolean).join(' '));
+work.ahead({...pos, rows: [{first: 300, count: 4, ansi: 'a\r\nb\r\nc\r\nd'}]});
+frame();
+assert.deepEqual(drawn(), ['a b c d'], 'rows that follow each other need one drawing');
+events.get('touchstart')({touches: [{}]});
+work.ahead({...pos, rows: [{first: 301, count: 1, ansi: 'new'}]});
+while (frames.size && time < 100) frame();
+assert.deepEqual(drawn(), [], 'a press waits for rows that nobody sees');
+events.get('touchend')({touches: []});
+while (frames.size && time < 100) frame();
+assert.deepEqual(drawn(), ['a new c d'], 'a changed row and its neighbours');
+// A folder opens on a strip that shows: all rows on the screen change in the
+// same frame, also under a finger. Rows around them can wait.
+const list = (name) => ({...pos, rows: [{first: 280, count: 80, ansi: Array.from({length: 80}, (_, i) => name + i).join('\r\n')}]});
+work.ahead(list('old'));
+while (frames.size && time < 1000) frame();
+work.box.hidden = false;
+events.get('touchstart')({touches: [{}]});
+drawn();
+work.ahead(list('open'));
+frame();
+const now = new Set(drawn().flatMap(text => text.split(' ')));
+for (let i = 20; i < 20 + pos.h; i++) assert.ok(now.has('open' + i), 'row ' + i + ' still shows the closed folder');
+events.get('touchend')({touches: []});
+work.box.hidden = true;
+work.ahead({...pos, rows: [{first: 301, count: 1, ansi: 'never'}]});
+work.ahead({id: ''});
+assert.equal(frames.size, 0, 'old work survived a surface change');
+// Each move is found with its exact size and way, and never one that was not
+// asked for. The rows are those that Crude named, or no row shows twice.
+for (const n of [1, 2, 5, 7, -1, -3, -7]) {
+  const found = findShift(screen(50), screen(50 + n), Math.sign(n) * 8, area);
+  assert.equal(found?.shift, n);
+  assert.deepEqual([found.top, found.bottom], [2, 13]);
+}
+assert.equal(findShift(screen(50), screen(50), 8, area), null);
+assert.equal(findShift(screen(50), screen(53), -8, area)?.shift ?? null, null);
+// Without a name the rows are found in the picture, not the bars.
+const guess = findShift(screen(50), screen(53), 8);
+assert.equal(guess.shift, 3);
+assert.ok(guess.top >= 2 && guess.bottom <= 13, JSON.stringify(guess));
+// The button is not part of the content that slides.
+const before = screen(50, {button: true}), after = screen(52, {button: true});
+const {boxes} = findFixed(before, after, 2, area);
+assert.deepEqual(boxes, [{left: 14, top: 9, right: 17, bottom: 11}]);
+// Only rows that came in, and those that the button covered, are drawn again.
+const fresh = changedRows(screen(50), screen(53), 3, area, []);
+assert.deepEqual(fresh, [{top: 9, bottom: 13}]);
+
+// play runs a motion at 60 frames a second against a shell that answers a
+// request after delay ms, in frames that are every ms apart. It returns the
+// places of the picture.
+const play = ({delay, every, flick = 0, drag = 0, limit = 1e9}) => {
+  const m = new Motion(0), sent = [], shown = [];
+  let asked = 0, next = 0;
+  for (let now = 0; now < 6000 && !m.done; now += 16.7) {
+    if (now < 200) m.drag(drag * now / 200);
+    else if (m.phase === 'drag') flick ? m.flick(flick) : m.rest();
+    const rows = m.step(now);
+    if (rows) { asked += rows; sent.push([now + delay, asked]); }
+    if (now >= next && sent.length && sent[0][0] <= now) {
+      let to = 0;
+      while (sent.length && sent[0][0] <= now) to = sent.shift()[1];
+      to = Math.min(limit, to);
+      if (to !== m.at) m.moved(to - m.at, now);
+      asked = sent.length ? asked : m.asked;
+      next = now + every;
+    }
+    shown.push(m.shown);
+  }
+  return {m, shown, steps: shown.slice(1).map((x, i) => x - shown[i])};
+};
+for (const link of [{delay: 30, every: 17}, {delay: 50, every: 50}, {delay: 180, every: 90}, {delay: 400, every: 120}]) {
+  const name = JSON.stringify(link);
+  // The last sample of this slow drag is at 183.7 ms. Keep that fraction.
+  let run = play({...link, drag: 6});
+  assert.ok(run.m.done, name + ': a drag did not come to rest');
+  assert.ok(Math.abs(run.m.shown - 6 * 183.7 / 200) < 1e-8, name + ': rest at ' + run.m.shown);
+  // A flick goes one way only, gets slower and stops on a row.
+  run = play({...link, drag: 8, flick: 0.12});
+  assert.ok(run.m.done && Number.isInteger(run.m.shown) && run.m.shown > 12, name + ': a flick ended at ' + run.m.shown);
+  assert.ok(run.steps.every((d) => d > -0.6), name + ': the picture went back');
+  // It slows down evenly to its end: no stop and go, and no last step to a row.
+  const tail = run.steps.slice(-30);
+  assert.ok(tail.every((d, i) => !i || d <= tail[i - 1] + 0.05), name + ': the end of a flick is uneven: ' + tail.map((d) => d.toFixed(2)));
+  // It also never brakes hard before the end, which looks like a jolt.
+  assert.ok(tail.every((d, i) => !i || d >= tail[i - 1] - 0.1), name + ': a flick brakes hard: ' + tail.map((d) => d.toFixed(2)));
+  // No frame makes a jump: a step is never far from the one before it.
+  const moving = run.steps.slice(run.steps.findIndex((d) => d > 0));
+  const jerk = Math.max(...moving.slice(1).map((d, i) => Math.abs(d - moving[i])));
+  assert.ok(jerk < 1.6, name + ': a jump of ' + jerk + ' rows between two frames');
+}
+// At the end of the content a flick stops there.
+const end = play({delay: 40, every: 17, drag: 5, flick: 0.2, limit: 9});
+assert.ok(end.m.done && end.m.shown === 9, 'the end is at 9, not ' + end.m.shown);
+// Rows that still wait there come in at the speed of the flick, not at once.
+const late = play({delay: 60, every: 45, drag: 8, flick: 0.35, limit: 60});
+const speed = Math.max(...late.steps.map((d, i) => d - (late.steps[i - 1] ?? 0)));
+assert.ok(late.m.done && late.m.shown === 60 && speed < 1.6, 'at the end the picture lurched by ' + speed + ' rows');
+`
+	if out, err := exec.Command(node, "--input-type=module", "-e", script, module).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
 // TestBrowserPageScripts checks that every script the page loads parses as
 // a module in Node's JavaScript engine, the one Chrome uses, and that the
 // page reads the pairing links that the core makes.
@@ -462,12 +818,15 @@ func TestBrowserPageScripts(t *testing.T) {
 	}
 	static := filepath.Join("internal", "webpage", "static")
 	dir := t.TempDir()
-	for _, name := range []string{"crude.js", "input.js", "pairing.js", "sw.js"} {
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"type":"module"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"crude.js", "input.js", "pairing.js", "scroll.js", "pictures.js", "plane.js", "bars.js", "device.js", "sw.js", "downloads.js", "device-files.js", "helper-worker.js", "shell-worker.js"} {
 		source, err := os.ReadFile(filepath.Join(static, name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		module := filepath.Join(dir, strings.TrimSuffix(name, ".js")+".mjs")
+		module := filepath.Join(dir, name)
 		if err := os.WriteFile(module, source, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -486,7 +845,7 @@ const touch = (steps, up = 90) => {
   const did = {rows:0, columns:0, drags:0};
   for (const [dx, dy, at] of steps) {
     const moved = f.move(100 + dx, 300 + dy, at);
-    if (moved?.rows) did.rows += moved.rows;
+    if (moved && 'scroll' in moved) did.rows = moved.scroll;
     if (moved && 'columns' in moved) { did.columns = moved.columns; did.drags++; }
   }
   return {...did, axis: f.axis, ...f.end(up)};
@@ -494,13 +853,16 @@ const touch = (steps, up = 90) => {
 // A real tap rolls. It stays a tap until something on the screen moved.
 for (const slip of [[], [[4, 11, 60]], [[13, 3, 60]], [[-15, 4, 60]], [[3, 14, 80]], [[6, -12, 80]]]) {
   const did = touch(slip);
-  assert.ok(did.tap && !did.rows && !did.drags, 'a tap that slipped ' + JSON.stringify(slip) + ' did ' + JSON.stringify(did));
+  assert.ok(did.tap && !did.drags && Math.abs(did.rows) < 1, 'a tap that slipped ' + JSON.stringify(slip) + ' did ' + JSON.stringify(did));
+}
+for (let d = 3; d <= 9; d++) {
+  assert.ok(touch([[0, d, 60]]).tap && touch([[0, -d, 60]]).tap, 'rolling tap: ' + d);
 }
 // A drag keeps the content under the finger from its first row.
 let did = touch([[2, -12, 30], [3, -31, 60], [4, -62, 90]], 200);
-assert.ok(!did.tap && did.rows === 4 && did.vy === 0, JSON.stringify(did));
+assert.ok(!did.tap && Math.abs(did.rows - 62 / 15.27) < 1e-9 && did.vy === 0, JSON.stringify(did));
 did = touch([[2, -40, 30], [3, -20, 60]]);
-assert.equal(did.rows, 1);
+assert.ok(Math.abs(did.rows - 20 / 15.27) < 1e-9, 'the content did not come back with the finger: ' + did.rows);
 // A short throw is no tap; it leaves with its speed.
 did = touch([[0, -7, 10], [0, -14, 20]], 25);
 assert.ok(!did.tap && did.vy < -0.4, JSON.stringify(did));
@@ -607,8 +969,251 @@ const edits = [
   {inputType:'insertParagraph'}, {inputType:'deleteContentForward'}, {inputType:'insertLineBreak'},
 ];
 assert.equal(edits.map(softKey).join(''), 'as\x7fسلام\r\x1b[3~\r');`
-	if out, err := exec.Command(node, "--input-type=module", "-e", keys, filepath.Join(dir, "input.mjs")).CombinedOutput(); err != nil {
+	if out, err := exec.Command(node, "--input-type=module", "-e", keys, filepath.Join(dir, "input.js")).CombinedOutput(); err != nil {
 		t.Fatalf("input.js: %v\n%s", err, out)
+	}
+
+	// The old browser sent every movement of a pinch to the shell. A plane
+	// follows the fingers locally, even while the last layout is in flight.
+	plane := `import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+const {Plane, transform, report, bounded, rowIn} = await import(pathToFileURL(process.argv[1]));
+const close = (x, y) => assert.ok(Math.abs(x - y) < 1e-8, x + ' != ' + y);
+const source = {owner:'paper', id:'one', scale:1, fit:1, min:0.5, max:5, w:40, h:300, x:0, y:52, ready:true,
+  tiles:[{id:1, x:0, y:40, w:40, h:60}], fixed:[{x:3, y:5, w:2, h:1}]};
+const area = {x:2, y:4, w:40, h:40, plane:source};
+const start = {x:15.13, y:12.9}, now = {x:17.2, y:7.7};
+const shown = transform(source, start, now, 2.3);
+close((source.x+start.x)*2.3-shown.x, now.x);
+close((source.y+start.y)*2.3-shown.y, now.y);
+const command = report(area, source, shown, start);
+assert.deepEqual([command.x, command.y], [17,16]);
+close(command.at[0], 17.13); close(command.at[1], 16.9);
+close(command.columns, now.x-start.x); close(command.rows, now.y-start.y);
+const past = {...shown, x:-10};
+const stretched = bounded(source, area, past, true);
+assert.ok(stretched.x < 0 && stretched.x > -10);
+assert.equal(bounded(source, area, past, false).x, 0);
+assert.equal(bounded({...source,free:true}, area, past, true).x, -10);
+const small = {...source,actual:3,imageW:20,imageH:10,h:40};
+assert.deepEqual(bounded(small, area, {x:9, y:8, scale:1}, false), {x:0, y:0, scale:1});
+// Pages grow with a zoom, the space between them does not. A place on a page
+// is found on the same page of the other size.
+const small3 = {h: 34, pages: [{page: 4, y: 1, h: 10}, {page: 5, y: 12, h: 10}, {page: 6, y: 23, h: 10}]};
+const large3 = {h: 94, pages: [{page: 4, y: 1, h: 30}, {page: 5, y: 32, h: 30}, {page: 6, y: 63, h: 30}]};
+close(rowIn(small3, large3, 63 + 15), 23 + 5);
+close(rowIn(large3, small3, 12 + 7), 32 + 21);
+close(rowIn(small3, large3, 62.25), 22.25);
+close(rowIn({h: 10}, {h: 20}, 6), 3);
+// A deterministic animation clock also checks the actual gesture lifecycle.
+let clock = 0, id = 0, closed = 0;
+const queue = new Map(), events = [], draws = [], holes = [];
+Object.defineProperty(globalThis, 'performance', {value: {now: () => clock}});
+globalThis.requestAnimationFrame = fn => {queue.set(++id, fn);return id;};
+globalThis.cancelAnimationFrame = id => queue.delete(id);
+const frame = ms => { clock+=ms;const batch=[...queue.values()];queue.clear();for(const f of batch)f(clock); };
+const ctx = {globalAlpha:1,fillRect(){},clearRect(...r){holes.push(r)},drawImage(img,...rect){draws.push([img.id,...rect])}};
+const element = {style:{},width:460,height:980,setAttribute(){},getContext:()=>ctx,getBoundingClientRect:()=>({left:0,top:0})};
+globalThis.document = {createElement:()=>({...element,style:{}})};
+const old = {id:1,close(){closed++}}, images = new Map([[1,{bitmap:old}]]);
+const view = {metrics:()=>({width:10,height:20}),wrapper:{append(){},getBoundingClientRect:element.getBoundingClientRect},
+  term:{renderer:{getCanvas:()=>element},cols:46,rows:49},scroller:{takePlane:()=>null},images:{images},placeGrips(){},
+  touchState:{areas:[area]},host:{viewerEvent(name,json){events.push({...JSON.parse(json),clock})}}};
+const plane = new Plane(view);
+const point = (x,y) => ({clientX:x,clientY:y});
+assert.equal(plane.at(34,105), null, 'fixed button intercepted');
+plane.begin(area,[point(120,380),point(280,380)],clock);
+for(let i=1;i<=16;i++){plane.move([point(120-5*i,380),point(280+5*i,380)],clock);frame(16)}
+assert.ok(!plane.canvas.hidden && draws.length && holes.length);
+assert.ok(events.every(e=>e.name==='look') && events.length <= 3);
+plane.lift([point(360,380)],clock);
+const zoomAt = plane.pose;
+plane.move([point(345,360)],clock+20);frame(20);
+close(plane.pose.x, zoomAt.x+1.5);close(plane.pose.y, zoomAt.y+1);
+plane.lift([],clock+90);
+assert.deepEqual(events.filter(e=>e.name!=='look').map(e=>e.name),['zoom','zoom-end']);
+assert.equal(events.at(-2).scale, 2);
+plane.retire(old); images.delete(1);
+const next={...source,id:'two',serial:1,scale:2,w:80,h:600,x:20,y:120,tiles:[{id:2,x:20,y:120,w:40,h:40}]};
+plane.update([{...area,plane:next}]);frame(130);frame(16);
+assert.ok(plane.active && closed===0 && draws.at(-1)[0]===1, 'blank while waiting for the new bitmap');
+images.set(2,{bitmap:{id:2}});plane.wake();frame(16);
+assert.deepEqual(draws.at(-1),[2,0,0,400,800]);
+frame(16);
+assert.ok(!plane.active && plane.canvas.hidden && closed===1);
+// A throw is local until another press catches it. A new pinch can use
+// that exact place before any reply, even if an old layout arrives.
+const large = {...area, plane:next, columns:true, rows:true};
+events.length = 0;
+plane.begin(large, [point(200,380)], clock);
+plane.move([point(160,350)], clock+16); frame(16);
+plane.lift([], clock); frame(48);
+assert.ok(plane.animation && events.every(e => e.name === 'look'));
+const held = plane.pose;
+assert.ok(plane.halt());
+assert.equal(events.at(-2).name, 'pan');
+assert.equal(events.at(-1).name, 'pan-end');
+assert.equal(events.at(-1).rows, undefined);
+plane.begin(large, [point(110,320),point(270,320)], clock);
+close(plane.pose.x, held.x); close(plane.pose.y, held.y);
+plane.move([point(90,320),point(290,320)], clock+16); frame(16);
+plane.lift([], clock+90);
+assert.equal(events.at(-2).scale, 1.25);
+assert.equal(events.at(-2).serial, 3);
+plane.update([large]); frame(150);
+assert.ok(plane.active, 'the first reply uncovered a later gesture');
+plane.update([{...large, plane:{...next,owner:'another document'}}]);
+assert.ok(!plane.active && !queue.size);
+// A double tap zooms a photo to at least its original resolution. A free
+// scene follows both fingers, then fades to the new perspective, no throw.
+const photo = {...area,plane:{...small,y:0,tiles:next.tiles}};
+plane.tap(photo, 180, 300, assert.fail);
+plane.tap(photo, 180, 300, assert.fail);
+frame(100);
+assert.ok(plane.pose.scale > 1 && plane.pose.scale < small.actual);
+frame(100);
+assert.equal(events.at(-2).scale, small.actual);
+plane.reset();
+const scene = {...area, plane:{...source,free:true,y:0,h:40,tiles:[{id:2,x:0,y:0,w:40,h:40}]}};
+plane.begin(scene, [point(110,320),point(270,320)],clock);
+plane.move([point(160,420),point(320,420)],clock+16); frame(16);
+assert.deepEqual(plane.pose,{x:-5,y:-5,scale:1});
+plane.lift([point(160,420)],clock);
+assert.equal(events.at(-2).name,'zoom');
+assert.ok(!plane.tracking && !plane.animation);
+images.set(3,{bitmap:{id:3}});
+const fades = [];
+ctx.drawImage = img => {if (img.id === 3) fades.push(ctx.globalAlpha)};
+plane.update([{...scene,plane:{...scene.plane,id:'scene2',serial:plane.serial,tiles:[{id:3,x:0,y:0,w:40,h:40}]}}]);
+frame(16); frame(40); frame(40); frame(16);
+assert.deepEqual(fades.slice(0,3),[0,0.5,1]);
+assert.equal(plane.active,false);
+
+`
+	if out, err := exec.Command(node, "--input-type=module", "-e", plane, filepath.Join(dir, "plane.js")).CombinedOutput(); err != nil {
+		t.Fatalf("plane.js: %v\n%s", err, out)
+	}
+
+	// The shell on the device asks a helper for drawings. Go reads its answers,
+	// and a BigInt among them would end the shell.
+	helper := `import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+// Two exports: f() is the i64 -1, and g(n) is the i32 n.
+const module = Uint8Array.from([0,97,115,109,1,0,0,0, 1,10,2,96,0,1,126,96,1,127,1,127, 3,3,2,0,1,
+  7,9,2,1,102,0,0,1,103,0,1, 10,11,2,4,0,66,127,11,4,0,32,0,11]);
+const answers = new Map();
+let listen;
+const scope = {WebAssembly: {compileStreaming: async () => WebAssembly.compile(module), instantiate: WebAssembly.instantiate},
+  Uint8Array, Uint8ClampedArray, Map, DataView, ArrayBuffer, Number, BigInt, String, Error, Promise, importScripts() {},
+  crudeDownloads: {load: async () => ({})}, addEventListener(_, fn) { listen = fn; },
+  postMessage([ticket, error, result]) { answers.set(ticket, {error, result}); }};
+vm.runInNewContext(readFileSync(process.argv[1], 'utf8'), scope);
+const call = async (ticket, name, ...args) => { await listen({data: [ticket, name, args]}); return answers.get(ticket); };
+await call(1, 'open', 7, 'x.wasm');
+assert.deepEqual(await call(2, 'call', 7, 'f', []), {error: null, result: '18446744073709551615'});
+assert.deepEqual(await call(3, 'call', 7, 'g', [-1n]), {error: null, result: '4294967295'});
+assert.deepEqual(await call(4, 'call', 7, 'g', [41n]), {error: null, result: '41'});
+assert.equal((await call(5, 'call', 7, 'missing', [])).error, 'no export');
+`
+	if out, err := exec.Command(node, "--input-type=module", "-e", helper, filepath.Join(dir, "helper-worker.js")).CombinedOutput(); err != nil {
+		t.Fatalf("helper-worker.js: %v\n%s", err, out)
+	}
+
+	// Adjacent Kitty placeholders share a draw, including across rows. The
+	// picture can decode or be replaced without any change to the terminal.
+	pictures := `import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+const {paintPictures, PictureRows, PLACEHOLDER} = await import(pathToFileURL(process.argv[1]));
+const marks = new Map([[101, 0], [102, 1], [103, 2]]);
+const cells = Array.from({length: 12}, (_, i) => ({codepoint: PLACEHOLDER, fg_b: i % 4 < 2 ? 1 : 2}));
+let reads = 0;
+const term = {cols: 4, rows: 3, renderer: {}, wasmTerm: {getGrapheme(y, x) {
+  reads++;
+  return x % 2 ? [PLACEHOLDER] : [PLACEHOLDER, 101 + y, 101];
+}}};
+let calls = [], saves = 0;
+const ctx = {beginPath() {}, clearRect() {}, fillRect() {}, rect() {}, clip() {},
+  save() { saves++; }, restore() { saves--; }, drawImage(bitmap) { calls.push(bitmap); }};
+const images = new Map(), placements = new Map();
+for (const id of [1, 2]) {
+  images.set(id, {bitmap: 'image' + id, width: 20, height: 60});
+  placements.set(id, new Map([[0, {cols: 2, rows: 3}]]));
+}
+const layer = {view: {term}, canvas: {width: 40, height: 60}, images, placements, ctx};
+const check = (expected, dirty) => {
+  calls = [];
+  paintPictures(layer, cells, 10, 20, marks, dirty);
+  assert.deepEqual(calls, expected);
+  assert.equal(saves, 0);
+};
+check(['image1', 'image2']);
+check([]);
+reads = 0;
+images.get(2).bitmap = 'replacement';
+check(['replacement'], new Set());
+assert.equal(reads, 0, 'a decoded picture read the same cells again');
+check([], new Set([1]));
+assert.equal(reads, 4, 'one changed row reread the entire page');
+placements.get(1).set(0, {cols: 3, rows: 3});
+check(['image1']);
+term.renderer.cover = {area: {top: 0, bottom: 3, left: 0, right: 4}, holes: []};
+check([]);
+term.renderer.cover.holes.push({top: 1, bottom: 2});
+check(['image1', 'replacement']);
+term.renderer.cover = null;
+check(['image1', 'replacement']);
+// Other pictures take the place of these, but are still being decoded: the
+// ones before them stay, without a blank frame, until each is there.
+let cleared = [];
+ctx.fillRect = () => cleared.push('fill');
+for (const cell of cells) cell.fg_b += 2;
+images.set(3, {bitmap: null, width: 20, height: 60});
+check([], new Set([0, 1, 2]));
+placements.set(3, new Map([[0, {cols: 2, rows: 3}]])).set(4, new Map([[0, {cols: 2, rows: 3}]]));
+images.set(4, {bitmap: 'image4', width: 20, height: 60});
+check(['image4']);
+assert.equal(cleared.length, 1, 'a picture that is not there yet cleared its place');
+images.get(3).bitmap = 'image3';
+check(['image3']);
+for (const cell of cells) cell.fg_b -= 2;
+check(['image1', 'replacement'], new Set([0, 1, 2]));
+ctx.fillRect = () => {};
+// A picture-only row can be refreshed without another parse. A mixed row
+// must go through the normal text and icon renderer.
+const parser = {cols: 4, write() {}, update() {}, getViewport: () => cells.slice(0, 4),
+  getGrapheme: term.wasmTerm.getGrapheme, free() { this.freed = true; }};
+const reader = new PictureRows({term: {ghostty: {createTerminal: () => parser}, buildWasmConfig() {}}, images: layer}, marks);
+const text = String.fromCodePoint(PLACEHOLDER).repeat(4);
+ctx.translate = () => {};
+const parts = reader.read(4, text);
+// A part whose picture is not there yet leaves what the row showed before.
+let fills = 0;
+ctx.fillRect = () => { fills++; };
+images.get(2).bitmap = null;
+assert.equal(reader.paint(ctx, parts, 0, 0, 10, 20), false, 'a row without all of its pictures');
+assert.equal(fills, 2);
+assert.equal(reader.paint(ctx, parts, 0, 0, 10, 20, {whole: false}), false);
+assert.equal(reader.paint(ctx, parts, 0, 0, 10, 20, {whole: true}), true);
+assert.equal(fills, 4, 'a missing picture cleared the one before it');
+images.get(2).bitmap = 'replacement';
+assert.equal(reader.paint(ctx, parts, 0, 0, 10, 20, {whole: false}), true);
+ctx.fillRect = () => {};
+reads = 0;
+calls = [];
+reader.paint(ctx, parts, 0, 0, 10, 20);
+images.get(1).bitmap = 'new';
+reader.paint(ctx, parts, 0, 0, 10, 20);
+assert.equal(reads, 0);
+assert.deepEqual(calls, ['image1', 'replacement', 'new', 'replacement']);
+cells[2].codepoint = 65;
+assert.equal(reader.read(4, text), null);
+reader.clear();
+assert.ok(parser.freed);
+
+`
+	if out, err := exec.Command(node, "--input-type=module", "-e", pictures, filepath.Join(dir, "pictures.js")).CombinedOutput(); err != nil {
+		t.Fatalf("pictures.js: %v\n%s", err, out)
 	}
 
 	// The terminal draws a title and its note a quarter of a row apart from
@@ -678,7 +1283,7 @@ const c = JSON.parse(process.argv[2]);
 const out = {};
 for (const [k, v] of Object.entries(c)) out[k] = Array.isArray(v) ? m.socketURL(v[0], v[1]) : m.pairingFingerprint(v);
 console.log(JSON.stringify(out));`
-	out, err := exec.Command(node, "--input-type=module", "-e", script, filepath.Join(dir, "pairing.mjs"), string(input)).CombinedOutput()
+	out, err := exec.Command(node, "--input-type=module", "-e", script, filepath.Join(dir, "pairing.js"), string(input)).CombinedOutput()
 	if err != nil {
 		t.Fatalf("pairing.js: %v\n%s", err, out)
 	}
@@ -781,6 +1386,52 @@ draw(); draw();
 term.write('ROW');
 const one = draw();
 assert.ok(one.drew && one.texts.includes('ROW') && one.texts.length <= 12, 'one row drew ' + one.texts);
+// A strip hides only the text inside its clip, never its fixed controls or
+// neighboring rows. The model still receives text under the strip.
+const cover = {left: 0, right: 40, top: 3, bottom: 30};
+renderer.setCover(term, cover, [{left: 5, right: 11, top: 11, bottom: 13}]);
+term.write('\x1b[10;4Hhidden\x1b[12;6Hfixed\x1b[2;4Hbar\x1b[10;42Hedge');
+const covered = draw();
+assert.ok(!covered.texts.includes('hidden') && covered.texts.includes('fixed') && covered.texts.includes('bar') && covered.texts.includes('edge'), covered.texts);
+const painted = () => calls.filter(([name]) => name === 'fillText').map(([, text]) => text).join('');
+calls = [];
+renderer.setCover(term, {...cover, top: 10}, []);
+assert.ok(painted().includes('hidden'), 'the new clip exposed stale text');
+term.write('\x1b[20;4Hchanged');
+draw();
+renderer.setCover(term, null);
+assert.ok(painted().includes('changed'), 'removing the strip left a hole');
+renderer.setCover(term, cover, []);
+term.resize(cols, rows - 1);
+assert.ok(draw(true).texts.includes('changed'), 'a resize kept the old clip');
+renderer.setCover(term, cover, []);
+const next = ghostty.createTerminal(cols, rows - 1, {});
+next.write('\x1b[20;4Hnew');
+calls = [];
+renderer.render(next, true);
+assert.ok(painted().includes('new'), 'a replacement terminal inherited the clip');
+// A page full of Kitty placeholders is not text. Only the image layer
+// should ask for the combining marks; the next text cell must still draw.
+const cell = String.fromCodePoint(0x10eeee, 0x305, 0x305, 0x305);
+const page = ghostty.createTerminal(cols, rows, {});
+page.write('\x1b[?25l\x1b[48;2;13;17;23m' + Array(rows).fill(cell.repeat(cols - 1) + 'X').join('\r\n'));
+let lookups = 0;
+const grapheme = page.getGrapheme;
+page.getGrapheme = function(...args) { lookups++; return grapheme.apply(this, args); };
+renderer.resize(cols, rows);
+calls = [];
+renderer.render(page, true);
+assert.equal(lookups, 0, 'the text renderer shaped Kitty placeholders');
+assert.equal(painted(), 'X'.repeat(rows));
+assert.equal(renderer.frame.cells[0].codepoint, 0x10eeee);
+assert.equal(renderer.frame.rows.size, rows);
+assert.ok(calls.filter(([k]) => k === 'fillRect').length <= 2 * rows, 'image backgrounds were not grouped');
+page.write('\x1b[18;1Hchanged');
+renderer.render(page);
+assert.ok(renderer.frame.rows.has(17) && !renderer.frame.rows.has(1), 'image layer received unrelated rows');
+page.free();
+next.free();
+term.free();
 `
 	if out, err := exec.Command(node, "--input-type=module", "-e", script, module).CombinedOutput(); err != nil {
 		t.Fatalf("terminal frames: %v\n%s", err, out)

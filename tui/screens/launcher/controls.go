@@ -52,7 +52,7 @@ func (s *searchWrapper) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 		return s.handlePhone(ctx, evt)
 	}
 	if evt.Kind == ui.EventMouseWheel {
-		return s.forwardWheel(evt.MouseWheel)
+		return s.forwardWheel(evt)
 	}
 	if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft {
 		s.owner.filterOn = true
@@ -88,13 +88,8 @@ func (s *searchWrapper) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 	}
 	return res
 }
-func (s *searchWrapper) forwardWheel(m tea.MouseWheelMsg) ui.EventResult {
-	switch m.Button {
-	case tea.MouseWheelUp:
-		s.owner.list.list.Scroll().ScrollBy(-3)
-	case tea.MouseWheelDown:
-		s.owner.list.list.Scroll().ScrollBy(3)
-	}
+func (s *searchWrapper) forwardWheel(evt ui.Event) ui.EventResult {
+	s.owner.list.list.Scroll().ScrollBy(evt.WheelDelta())
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 }
 

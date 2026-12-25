@@ -410,7 +410,8 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 		}
 	case clipboardAsyncWriteText:
 		if result.operationErr != nil {
-			if m.Feedback != nil {
+			// A browser says itself whether the copy reached its device.
+			if m.Feedback != nil && m.viewer.hosted == nil {
 				// OSC 52 has no acknowledgement. Confirm only the local copy.
 				m.Feedback.NotifyInfo("Copied in Crude. Use Paste or Ctrl+V.")
 				m.presentImmediateFrame()

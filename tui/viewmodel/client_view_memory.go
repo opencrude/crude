@@ -20,6 +20,7 @@ import (
 type viewMemoryMarks struct {
 	agents             uint64
 	selected           string
+	shown              bool
 	folds              uint64
 	showHidden         int8
 	sidebar            bool
@@ -32,7 +33,7 @@ type viewMemoryMarks struct {
 }
 
 func (m *App) viewMemoryMarks() viewMemoryMarks {
-	marks := viewMemoryMarks{agents: m.AgentView.Revision(), selected: m.AgentView.ActiveID(), folds: m.agents.foldRevision, activity: m.activity.view, panes: m.paneMemoryMark()}
+	marks := viewMemoryMarks{agents: m.AgentView.Revision(), selected: m.AgentView.ActiveID(), shown: m.activeAgentTabID() != "", folds: m.agents.foldRevision, activity: m.activity.view, panes: m.paneMemoryMark()}
 	marks.settings = m.settingsPlacementMark()
 	marks.gitBranchFavorites = m.git.branchFavorites.revision
 	if order := fileSortMemory(m.panes.filePickerSort); order != nil {
@@ -85,7 +86,7 @@ func (m *App) installViewMemory(memory viewstate.Memory) {
 		}
 	}
 	m.AgentView.Remember(memory.MinimizedAgents, opened, memory.MinimizedAgentTabs)
-	m.savedViews.agent = memory.SelectedAgent
+	m.savedViews.agent, m.savedViews.agentShown = memory.SelectedAgent, memory.AgentShown
 	m.agents.folded = make(map[string]bool, len(memory.FoldedAgents))
 	for _, id := range memory.FoldedAgents {
 		m.agents.folded[id] = true
@@ -190,7 +191,7 @@ func (m *App) captureViewMemory() viewstate.Memory {
 	}
 	memory.GitBranchFavorites = m.git.branchFavorites.capture()
 	memory.MinimizedAgents, memory.OpenedAgents, memory.MinimizedAgentTabs = m.AgentView.Choices()
-	memory.SelectedAgent = m.AgentView.ActiveID()
+	memory.SelectedAgent, memory.AgentShown = m.AgentView.ActiveID(), m.activeAgentTabID() != ""
 	if memory.SelectedAgent == "" && slices.Contains(memory.OpenedAgents, m.savedViews.agent) && !m.AgentView.IsHidden(m.savedViews.agent) {
 		memory.SelectedAgent = m.savedViews.agent
 	}
@@ -198,7 +199,7 @@ func (m *App) captureViewMemory() viewstate.Memory {
 	memory.MinimizedAgentTabs = slices.DeleteFunc(memory.MinimizedAgentTabs, m.incognitoAgent)
 	memory.OpenedAgents = slices.DeleteFunc(memory.OpenedAgents, m.incognitoAgent)
 	if m.incognitoAgent(memory.SelectedAgent) {
-		memory.SelectedAgent = ""
+		memory.SelectedAgent, memory.AgentShown = "", false
 	}
 	for id, folded := range m.agents.folded {
 		if folded && !m.incognitoAgent(id) {

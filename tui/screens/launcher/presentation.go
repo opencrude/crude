@@ -116,7 +116,7 @@ func (header *sectionHeader) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.Pai
 }
 func (header *sectionHeader) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 	if event.Kind == ui.EventMouseWheel {
-		return header.owner.search.forwardWheel(event.MouseWheel)
+		return header.owner.search.forwardWheel(event)
 	}
 	selection := header.owner.list.list.SelectionHeader()
 	head, _ := selection.Split(ui.Rect{W: header.Bounds().W, H: 1}, 12)

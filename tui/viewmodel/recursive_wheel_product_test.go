@@ -51,10 +51,10 @@ func TestRecursiveWheelChangesRenderedLeafAcrossHydrationAndWindow(t *testing.T)
 		host.Handle(tea.MouseWheelMsg{X: body.X + 4, Y: body.Y + row, Button: tea.MouseWheelDown})
 		project()
 		after := paint()
-		if leaf.Offset() != leafBefore+1 || child.Offset() != childBefore {
+		if leaf.Offset() != leafBefore+ui.WheelNotch || child.Offset() != childBefore {
 			t.Fatal("leaf wheel moved wrong authoritative model")
 		}
-		if before == after || !strings.Contains(after, "LEAF-01") {
+		if before == after || !strings.Contains(after, "LEAF-03") {
 			t.Fatalf("leaf model moved but rendered contents did not: %s", after)
 		}
 		// A title row belongs to the real enclosing child, never the leaf body.

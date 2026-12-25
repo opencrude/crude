@@ -435,3 +435,25 @@ func TestSixelBeatsUnconfirmedKittyPlaceholders(t *testing.T) {
 		}
 	}
 }
+
+// A phone that still starts Crude can take longer to answer than Crude waits.
+// Its answer still counts, or every PDF would open as text until a restart.
+func TestLateAnswerAboutPicturesCounts(t *testing.T) {
+	app := newTestApp(t)
+	app.probeTerminalImages()
+	id := app.terminals.images.probeID
+	app.terminals.images.cellWidth, app.terminals.images.cellHeight = 9, 20
+	app.handleTerminalImageMessage(terminalImageProbeTimeoutMsg{id: id})
+	if app.terminals.images.protocol() != tea.ImageNone {
+		t.Fatal("a terminal without an answer shows pictures")
+	}
+	app.handleTerminalImageMessage(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id ^ 1)}, Payload: []byte("OK")})
+	if app.terminals.images.supported {
+		t.Fatal("the answer to another question counted")
+	}
+	app.handleTerminalImageMessage(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id + 1), VirtualPlacement: true}, Payload: []byte("OK")})
+	app.handleTerminalImageMessage(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id)}, Payload: []byte("OK")})
+	if app.terminals.images.protocol() != tea.ImageKitty || !app.terminals.images.placeholders {
+		t.Fatalf("the late answer did not count: %+v", app.terminals.images)
+	}
+}

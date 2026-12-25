@@ -541,14 +541,15 @@ same native/MCP gateway and immutable external launch grants.
 | `performance.core` | Core process registry, OS resources and canonical Performance findings. Works headless. |
 | `performance.shell` | Exact originating shell registry/resources; never substitutes a focused peer or the core. |
 | `diagnostics.crude` | Core build, official repository, source base, code map and issue tracker. No network request. A release commit pins the source. `HEAD` is a comparison, not proof of the installed code. |
-| `diagnostics.sqlite` | Built-in read-only SQLite. Inspect a local database, an open session's usage or the calling agent's diagnostic tables. No shell or sqlite3 executable required. |
+| `diagnostics.sqlite` | Built-in read-only SQLite for every database that the agent's own shell could read. No shell or sqlite3 executable required. |
 | `diagnostics.core` | Retained runtime counts, clients/carriers/grace, workspace capacities, topic publication/applied ACK metadata and own transport request pressure. |
 | `diagnostics.workspace` | Status Center issues/operations/notices/agents, model usage, LSP health and capability runtime state. No service launch, notice read-marker change or panel opening. |
 | `diagnostics.problems` | The originating shell's retained Problems rows, filter, visibility, and check status. No panel opening, typing, file read, or request to a language server. |
 | `connection.inspect` | Small exact-shell identity/time, current carrier/RTT/state and safe notice. Not replica freshness or provider health. |
 
-For `diagnostics.sqlite`, start with `{}` for the agent's diagnostic schema or
-`{"path":"data/project.db"}` for a project schema. For example:
+For `diagnostics.sqlite`, start with `{}` for the agent's own session or
+`{"path":"data/project.db"}` for a project. The answer names all tables in
+`source.tables`, and its rows hold their schema. For example:
 
 ```json
 {"sql":"SELECT generation,state,summary,detail FROM agent_recoveries ORDER BY updated_at DESC LIMIT 3"}
@@ -558,22 +559,46 @@ For `diagnostics.sqlite`, start with `{}` for the agent's diagnostic schema or
 {"path":"data/project.db","sql":"SELECT kind,count(*) FROM events WHERE created_at > ? GROUP BY kind","params":[100]}
 ```
 
-The agent snapshot contains metadata from `messages`, `agent_turns`,
-`agent_recoveries`, `usage_requests`, `context_compactions` and
-`agent_context_state`. A read transaction copies only the caller's rows and
-explicit diagnostic columns into a separate in-memory database. Each table
-holds up to 2,048 recent rows. Notes identify omitted history and text bounds.
-No caller SQL runs against private session storage. Use `history.transcript`
-for message text. An agent can specify the absolute database path of an open,
-non-Incognito session in the same workspace (`sessions/<id>.db` under the
-workspace data directory). The path identifies the open session owner. Only
-`usage_requests` and `context_compactions` for its main agent are copied,
-including the checkpoint writer, before and after counts and context window.
-Leave `target.session_id` unchanged.
+**A refusal must protect something.** An agent has a shell that reads the same
+files, so a limit here only stops its work and makes it guess. Do not add one
+back. The tool refuses four things:
 
-For new checkpoints, `audit` contains the decision and, on commit, the
-[estimated breakdown](adaptive-context.md#auditing-a-compaction). Old rows
-have no audit. A positive `context_projected` is the estimate sent with a
+- a statement that writes, or a `PRAGMA` that sets a value: some of those change
+  the engine of the whole core;
+- a second statement in the same call;
+- the session of another agent that is Incognito, which is a promise to the
+  person (`workspace.IncognitoSession`);
+- a path outside the checkout, or in Crude's data folder, from a control client
+  that is not an agent.
+
+Everything else works or is cut with a note:
+
+- **Path.** Absolute, `~/`, from the checkout, a `file:` address or a symbolic
+  link; in `.git` and in Crude's data folder too. `workspace.db` and each session
+  (`sessions/<id>.db`, open or closed) are read from the file itself, with all
+  tables, rows and column types.
+- **Files in use and copies.** A database in use is read under SQLite's own
+  locks, with committed WAL data. A file alone is opened as immutable, so a read
+  leaves nothing beside it. A copy with a WAL but without its `-shm` file, or
+  with the journal of a crash, is completed in a private temporary folder. A file
+  that changes during the read is read again.
+- **Statements.** `SELECT`, `WITH`, `VALUES`, `EXPLAIN` and reading `PRAGMA`s, with
+  comments and with semicolons in text. An unknown table or column answers with
+  the names that exist.
+- **Size.** Up to 4,096 rows or 3 MiB are kept for paging. A long value is cut to
+  fit the page and says its full size; `substr()` or a larger `page.max_bytes`
+  reads more. `page.filter` keeps the rows that contain a text.
+- **Time.** A query has 30 seconds.
+- **Several at once.** Four inspections run at a time and the others wait their
+  turn. A fifth one was refused before, so a batch of ten lost most of its
+  answers.
+
+Rows are arrays in `source.columns` order; BLOBs have a `base64` field. Echo
+`next` as `page` alone. SQL or a path beside it starts a new read.
+
+For new checkpoints, `audit` in `context_compactions` contains the decision and,
+on commit, the [estimated breakdown](adaptive-context.md#auditing-a-compaction).
+Old rows have no audit. A positive `context_projected` is the estimate sent with a
 normal request whose input the provider measured. Compare it to `context_used`
 on the **same request**. Do not compare two different requests to infer
 estimation error. For example:
@@ -589,19 +614,6 @@ SELECT request_id, context_projected, context_used,
 FROM usage_requests WHERE context_projected > 0
 ORDER BY abs(correction) DESC LIMIT 10
 ```
-
-File queries use SQLite's read-only pager, including committed WAL data.
-Relative paths resolve inside the execution root. Agents can use an absolute
-local path outside the checkout. External control clients must supply a path
-inside the checkout, absolute or relative. URIs, symbolic links, Git and
-Crude data directories are not raw database targets.
-Use one `SELECT` or `WITH` query. Bind scalar values with `?` and `params`,
-including values with semicolons. Use `explain:true` for the query plan.
-The query has four seconds. The observation retains up to 512 rows and 1 MiB,
-with at most 32 KiB per JSON row. Rows are arrays in `source.columns` order;
-BLOBs have a `base64` field. Echo `next` as `page` alone, without SQL or path.
-`source.truncated` means to narrow the SQL or use an ordered range for more
-rows. A complete delivery page need not cover the whole database.
 
 `diagnostics.workspace` with `page.view=usage` reads usage without opening
 a panel. `agent_usage` includes the agent's own requests, its subtree if

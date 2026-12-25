@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"crude/agent/prompthistory"
+	"crude/app/shellstart"
 	"crude/core/coreclient"
 	"crude/core/shellport/remote"
 	"crude/tui"
@@ -27,7 +28,7 @@ func startLiveWaitVisual(t *testing.T, ctx context.Context, project, parent stri
 		t.Fatal("cannot connect visual shell to private wait core")
 	}
 	t.Cleanup(func() { _ = port.Close() })
-	terminal, err := tui.Start(port, providerPresets(), prompthistory.New(), &appLogger{}, tui.WithOrchestrator(parent))
+	terminal, err := tui.Start(port, shellstart.ProviderPresets(), prompthistory.New(), &appLogger{}, tui.WithOrchestrator(parent))
 	if err != nil {
 		t.Fatal("cannot start private wait visual shell")
 	}

@@ -21,7 +21,7 @@ func (*mediaTypedError) Error() string { return "approval required" }
 
 func TestCapabilityTransportFailureKeepsActionableCause(t *testing.T) {
 	cause := errors.New("request timed out while waiting for provider")
-	result, err := capabilityMediaResult(captypes.Result{IsError: true}, cause, nil)
+	result, err := capabilityMediaResult(t.Context(), captypes.Result{IsError: true}, cause, nil)
 	if !errors.Is(err, cause) || !strings.Contains(result.Content, cause.Error()) {
 		t.Fatalf("transport diagnostic replaced by generic failure: result=%q err=%v", result.Content, err)
 	}
@@ -51,7 +51,7 @@ func TestCapabilityMediaAdmissionEvidenceAndErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			original := &mediaTypedError{}
-			result, err := capabilityMediaResult(captypes.Result{Content: []captypes.Content{{Type: tc.typ, Data: tc.data, MIMEType: tc.mime, URI: "file:///never-open", Text: "retained text"}}, Structured: json.RawMessage(`{"external_prompt":true}`), IsError: true, Unknown: true}, original, policy)
+			result, err := capabilityMediaResult(t.Context(), captypes.Result{Content: []captypes.Content{{Type: tc.typ, Data: tc.data, MIMEType: tc.mime, URI: "file:///never-open", Text: "retained text"}}, Structured: json.RawMessage(`{"external_prompt":true}`), IsError: true, Unknown: true}, original, policy)
 			if _, ok := errors.AsType[*mediaTypedError](err); !ok {
 				t.Fatal("typed original error lost")
 			}
@@ -65,11 +65,11 @@ func TestCapabilityMediaAdmissionEvidenceAndErrors(t *testing.T) {
 			}
 		})
 	}
-	result, err := capabilityMediaResult(captypes.Result{Content: []captypes.Content{{Type: "image"}}}, nil, policy)
+	result, err := capabilityMediaResult(t.Context(), captypes.Result{Content: []captypes.Content{{Type: "image"}}}, nil, policy)
 	if err == nil || !strings.Contains(result.Content, "empty or malformed") {
 		t.Fatal("empty image treated as success")
 	}
-	result, err = capabilityMediaResult(captypes.Result{Content: []captypes.Content{{Type: "resource_link", URI: "file:///never-open"}}}, nil, policy)
+	result, err = capabilityMediaResult(t.Context(), captypes.Result{Content: []captypes.Content{{Type: "resource_link", URI: "file:///never-open"}}}, nil, policy)
 	if err != nil || len(result.Attachments) != 0 || !strings.Contains(result.Content, "file:///never-open") {
 		t.Fatal("resource link dereferenced or dropped")
 	}
@@ -83,7 +83,7 @@ func TestCapabilityMediaSupportedRegisteredWireProjection(t *testing.T) {
 	for _, standard := range []string{"openai", "openai-responses", "codex", "anthropic", "ollama"} {
 		t.Run(standard, func(t *testing.T) {
 			policy := &tools.MediaReadPolicy{Model: "fixture", Standard: standard, Modalities: []string{"image", "pdf", "audio"}}
-			result, err := capabilityMediaResult(captypes.Result{Content: []captypes.Content{{Type: "image", MIMEType: "image/png", Data: base64.StdEncoding.EncodeToString(pngBytes.Bytes())}}}, nil, policy)
+			result, err := capabilityMediaResult(t.Context(), captypes.Result{Content: []captypes.Content{{Type: "image", MIMEType: "image/png", Data: base64.StdEncoding.EncodeToString(pngBytes.Bytes())}}}, nil, policy)
 			if err != nil || len(result.Attachments) != 1 {
 				t.Fatalf("admission: %v", err)
 			}
@@ -113,7 +113,7 @@ func TestCapabilityMediaInterleavingAndDetachedComposition(t *testing.T) {
 		{Type: "audio", MIMEType: "audio/wav", Data: base64.StdEncoding.EncodeToString(wav)},
 		{Type: "text", Text: "C"},
 	}, Structured: json.RawMessage(`{"tail":true}`)}
-	result, err := capabilityMediaResult(raw, errors.New("LOCAL schema failure"), &tools.MediaReadPolicy{Model: "fixture", Standard: "openai", Modalities: []string{"image", "audio"}})
+	result, err := capabilityMediaResult(t.Context(), raw, errors.New("LOCAL schema failure"), &tools.MediaReadPolicy{Model: "fixture", Standard: "openai", Modalities: []string{"image", "audio"}})
 	if err == nil {
 		t.Fatal("original error lost")
 	}

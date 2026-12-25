@@ -52,6 +52,7 @@ type Screen struct {
 	filter    *treeFilterField
 	tree      *fileTreeView
 	scrollbar *ui.ScrollbarControl
+	layoutCtx ui.LayoutContext // of the last Layout
 	split     *ui.SplitModel
 	divider   *ui.SplitDivider
 }
@@ -74,6 +75,17 @@ func newFileTreeView(owner *Screen, tree *ui.Tree) *fileTreeView {
 	trail := ui.NewBreadcrumbs(ui.NewID(TreeID, "breadcrumb"))
 	trail.SetWheelTarget(TreeID)
 	return &fileTreeView{Base: ui.NewBase(TreeID), owner: owner, tree: tree, breadcrumb: trail}
+}
+
+// AheadScroll implements ui.AheadPainter.
+func (v *fileTreeView) AheadScroll() (*ui.ScrollModel, ui.Rect) { return v.tree.AheadScroll() }
+
+// AheadReady implements ui.AheadPainter.
+func (v *fileTreeView) AheadReady(row int) bool { return v.tree.AheadReady(row) }
+
+// PaintAhead implements ui.AheadPainter.
+func (v *fileTreeView) PaintAhead(buf *surface.CellBuffer, first, rows, width int, ctx ui.PaintContext) {
+	v.tree.PaintAhead(buf, first, rows, width, ctx)
 }
 
 func (s *Screen) displayModel() *filetree.Model {
@@ -622,6 +634,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 // Layout fits the filter, sticky path and visible files beside the divider.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.compact = ctx.Compact
+	s.layoutCtx = ctx
 	if phone := ctx.Phone(); phone != s.phone {
 		s.phone = phone
 		if s.tree != nil && s.tree.tree != nil {
@@ -769,7 +782,7 @@ func (s *Screen) layoutChildren(r ui.Rect) {
 		s.filter.Layout(ui.LayoutContext{Touch: s.phone, Compact: s.compact}, field)
 	}
 	if s.scrollbar != nil && treePanelW >= 1 {
-		s.scrollbar.Layout(ui.LayoutContext{}, ui.Rect{
+		s.scrollbar.Layout(s.layoutCtx.Undocked(), ui.Rect{
 			X: treePanelW - barW,
 			Y: top,
 			W: barW,
@@ -1118,6 +1131,15 @@ func (f *treeFilterField) finishSearch(before string, result ui.EventResult) ui.
 	}
 	f.owner.syncFromModel()
 	return result
+}
+
+// TextEditor is the search text: clipboard commands and the keyboard of a
+// phone act on it.
+func (f *treeFilterField) TextEditor() ui.TextClipboardTarget {
+	if f.field == nil {
+		return nil
+	}
+	return f.field.TextEditor()
 }
 
 func (f *treeFilterField) Semantics() ui.Semantics {

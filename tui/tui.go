@@ -317,6 +317,11 @@ func WithCoreRestart(host shellport.CoreRestartHost) StartOption {
 	return appOption(func(a *viewmodel.App) error { return a.ConfigureCoreRestart(host) })
 }
 
+// WithReturnToChat opens the chat again that this client had on the screen.
+func WithReturnToChat() StartOption {
+	return appOption(func(a *viewmodel.App) error { a.SetReturnToChat(); return nil })
+}
+
 // WithUpdateRelaunch lets the window reopen the installed program when the
 // core restarts into an update. Only a window on the core's computer can.
 func WithUpdateRelaunch(enabled bool) StartOption {

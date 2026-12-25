@@ -71,7 +71,7 @@ func TestNestedWheelJourneyRootWindowModalAndFocus(t *testing.T) {
 	x, y := fw.Position()
 	before := windowChat.ScrollModel().Offset()
 	app.dispatchMouseWheel(tea.MouseWheelMsg{X: x + r.X + 5, Y: y + r.Y + 3, Button: tea.MouseWheelUp})
-	if windowPane.Offset() != 19 || windowChat.ScrollModel().Offset() != before {
+	if windowPane.Offset() != 20-ui.WheelNotch || windowChat.ScrollModel().Offset() != before {
 		t.Fatal("direct unfocused-window pane scrolling lost")
 	}
 	buf := surface.NewCellBuffer(60, 14)

@@ -48,9 +48,9 @@ func TestImageMimeFromExt_Unknown(t *testing.T) {
 	if ok || mime != "" {
 		t.Errorf("ImageMimeFromExt(\"\"): got (%q, %v), want (\"\", false)", mime, ok)
 	}
-	mime, ok = ImageMimeFromExt(".tiff")
+	mime, ok = ImageMimeFromExt(".psd")
 	if ok || mime != "" {
-		t.Errorf("ImageMimeFromExt(.tiff): got (%q, %v), want (\"\", false)", mime, ok)
+		t.Errorf("ImageMimeFromExt(.psd): got (%q, %v), want (\"\", false)", mime, ok)
 	}
 }
 
@@ -66,6 +66,7 @@ func TestImageExtFromMime_Known(t *testing.T) {
 		{"image/webp", ".webp"},
 		{"image/svg+xml", ".svg"},
 		{"image/bmp", ".bmp"},
+		{"image/tiff", ".tiff"},
 	}
 	for _, tt := range tests {
 		got := ImageExtFromMime(tt.mime)
@@ -87,9 +88,9 @@ func TestImageExtFromMime_UpperCase(t *testing.T) {
 }
 
 func TestImageExtFromMime_Unknown(t *testing.T) {
-	got := ImageExtFromMime("image/tiff")
+	got := ImageExtFromMime("image/vnd.adobe.photoshop")
 	if got != ".png" {
-		t.Errorf("ImageExtFromMime(image/tiff): got %q, want .png (default)", got)
+		t.Errorf("ImageExtFromMime(image/vnd.adobe.photoshop): got %q, want .png (default)", got)
 	}
 	got = ImageExtFromMime("application/octet-stream")
 	if got != ".png" {

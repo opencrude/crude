@@ -456,8 +456,19 @@ func (m *App) publishTouch() {
 			host = windowContentHost(fw)
 		}
 		dx, dy := m.hostOrigin(host)
-		host.TouchSurfaces(func(area ui.Rect, columns, rows, draws bool) {
-			state.Areas = append(state.Areas, termstream.TouchArea{X: area.X + dx, Y: area.Y + dy, W: area.W, H: area.H, Columns: columns, Rows: rows, Draws: draws})
+		host.TouchSurfaces(func(area ui.Rect, s ui.TouchSurface, columns, rows, draws bool) {
+			t := m.viewer.move
+			coasting := t.surface != nil && !t.held && t.host == host && t.surface.ID() == s.ID()
+			state.Areas = append(state.Areas, termstream.TouchArea{X: area.X + dx, Y: area.Y + dy, W: area.W, H: area.H, Columns: columns, Rows: rows, Draws: draws, Coasting: coasting,
+				Plane: m.touchPlane(host, area, s, dx, dy)})
+		})
+		host.SetViewer(true)
+		state.Thumb = hexColor(host.Tokens().Color(ui.ColorBorder))
+		host.ScrollAreas(func(s ui.ScrollArea) {
+			below := max(0, s.Content-s.Offset-s.Area.H)
+			state.Scrolls = append(state.Scrolls, termstream.TouchScroll{X: s.Area.X + dx, Y: s.Area.Y + dy, W: s.Area.W, H: s.Area.H,
+				Above: min(s.Offset, termstream.ScrollRows), Below: min(below, termstream.ScrollRows), Step: s.Step,
+				Offset: s.Offset, Content: s.Content, Bar: s.Bar + dx})
 		})
 	}
 	if m.pickShown() {
@@ -475,6 +486,6 @@ func (m *App) publishTouch() {
 	}
 	if key := string(termstream.EncodeTouch(state)); key != m.viewer.touchShown {
 		m.viewer.touchShown = key
-		hosted.ShowTouch(state)
+		m.viewer.touchOut.add(state)
 	}
 }

@@ -177,6 +177,7 @@ func RunCore(opts CoreOptions) (result error) {
 		lg.Warn("CORE", "history_install_failed", "error", err.Error())
 	}
 	runtime.SetLogger(lg)
+	runtime.SetPDFReader(pdfReader(opts.Home))
 	updates := releaseupdate.New(dataDir, LogDir(opts.Home), coreProgram(opts.Home), owner.Generation, lg, application.updateMode, runtime.UpdateChanged)
 	runtime.SetUpdateService(updates)
 	runtime.RetainDataUpdate(updated)
@@ -421,7 +422,7 @@ func connectCoreWaiting(ctx context.Context, home, clientID string, waiting func
 		// different native executable images without replacing their owner.
 		return client, nil
 	}
-	if isCoreMismatch(err) {
+	if coreprotocol.OtherBuild(err) {
 		if err := handoverCoreWaiting(ctx, home, waiting); err != nil {
 			return nil, err
 		}
@@ -541,11 +542,6 @@ func dialCore(ctx context.Context, dataDir, clientID string) (*coreclient.Client
 
 func coreAbsent(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED)
-}
-
-func isCoreMismatch(err error) bool {
-	var fault *coreprotocol.Fault
-	return errors.As(err, &fault) && (fault.Code == "schema_mismatch" || fault.Code == "build_mismatch")
 }
 
 func isCoreDraining(err error) bool {

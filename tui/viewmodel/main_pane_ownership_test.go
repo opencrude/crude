@@ -394,7 +394,8 @@ func TestMainPaneOwnershipKeyboardNewSessionAndCancelledPicker(t *testing.T) {
 	paneJourneySize(app, 160, 40)
 	openEditorTabs(t, app, "existing.go")
 	target := paneJourneyEmptySplit(t, app, ui.Horizontal)
-	paneJourneyKey(app, 'n', 0)
+	_, create := app.Update(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	runAppCommand(t, app, create)
 	if tab := app.Win.ActiveTab(); tab == nil || !app.isAgentTabTitle(tab.Title) || tab.Group != target || app.focusTarget() != FocusInput {
 		t.Fatal("N did not create session in empty pane")
 	}

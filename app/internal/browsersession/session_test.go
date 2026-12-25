@@ -106,6 +106,7 @@ type pageLog struct {
 	keyboard  []byte
 	picks     []termstream.Cell
 	touch     termstream.Touch
+	runOn     string
 }
 
 func newPageLog() *pageLog {
@@ -131,9 +132,16 @@ func (p *pageLog) PickFiles(cell termstream.Cell) {
 	p.picks = append(p.picks, cell)
 	p.mu.Unlock()
 }
+func (p *pageLog) Ahead(termstream.Ahead) {}
+
 func (p *pageLog) Touch(state termstream.Touch) {
 	p.mu.Lock()
 	p.touch = state
+	p.mu.Unlock()
+}
+func (p *pageLog) RunOn(choice string) {
+	p.mu.Lock()
+	p.runOn = choice
 	p.mu.Unlock()
 }
 func (p *pageLog) Withdraw(key string) {
@@ -282,6 +290,7 @@ func TestSessionPairsThenCarriesTheShell(t *testing.T) {
 	touch := termstream.Touch{Areas: []termstream.TouchArea{{X: 1, Y: 3, W: 43, H: 40, Columns: true, Rows: true}},
 		Picked: &termstream.Picked{First: &termstream.Cell{X: 0, Y: 7}}}
 	_ = shell.w.Write(termstream.KindTouch, termstream.EncodeTouch(touch))
+	_ = shell.w.Write(termstream.KindRunOn, []byte(termstream.RunOnDevice))
 	_ = shell.w.Write(termstream.KindClose, termstream.EncodeClose(termstream.Close{Reason: termstream.CloseExited, Message: "The shell quit."}))
 	result := wait(t, done, "end of the session")
 	if result.err != nil || result.end.Reason != termstream.CloseExited {
@@ -294,6 +303,9 @@ func TestSessionPairsThenCarriesTheShell(t *testing.T) {
 	}
 	if len(page.keyboard) != 2 || page.keyboard[0] != termstream.KeyboardKeys || page.keyboard[1] != termstream.KeyboardHidden {
 		t.Fatalf("page keyboard requests %v, want keys then hidden", page.keyboard)
+	}
+	if page.runOn != termstream.RunOnDevice {
+		t.Fatalf("page moves the shell to %q", page.runOn)
 	}
 	if !reflect.DeepEqual(page.touch, touch) {
 		t.Fatalf("page learned %+v about touch, want %+v", page.touch, touch)

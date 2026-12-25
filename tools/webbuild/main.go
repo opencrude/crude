@@ -1,5 +1,6 @@
 // Command webbuild writes the browser client bundle that the crude binary
-// embeds (app/internal/webpage/dist): the Go WebAssembly client, the
+// embeds (app/internal/webpage/dist): the Go WebAssembly client, the whole
+// shell for browsers that run it themselves, the
 // wasm_exec.js loader of the same Go toolchain and the vendored ghostty-web
 // terminal. Run it from the repository root before go build; make build and
 // the release scripts do.
@@ -20,6 +21,7 @@ import (
 
 const (
 	clientPackage = "./app/internal/webclient"
+	shellPackage  = "./app/deviceshell/deviceclient"
 	ghosttyDir    = "third_party/ghostty-web"
 	ghosttyStub   = "__vite-browser-external-2447137e.js"
 )
@@ -42,12 +44,14 @@ func build(out string) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	wasm := filepath.Join(tmp, "crude.wasm")
-	cmd := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w", "-o", wasm, clientPackage)
-	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0")
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("build the WebAssembly client: %w", err)
+	client, shell := filepath.Join(tmp, "crude.wasm"), filepath.Join(tmp, "crude-shell.wasm")
+	for output, source := range map[string]string{client: clientPackage, shell: shellPackage} {
+		cmd := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w", "-o", output, source)
+		cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0")
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("build %s: %w", source, err)
+		}
 	}
 	root, err := exec.Command("go", "env", "GOROOT").Output()
 	if err != nil {
@@ -59,7 +63,8 @@ func build(out string) error {
 		from, to string
 		gzip     bool
 	}{
-		{wasm, "crude.wasm.gz", true},
+		{client, "crude.wasm.gz", true},
+		{shell, "crude-shell.wasm.gz", true},
 		{loader, "wasm_exec.js", false},
 		{filepath.Join(ghosttyDir, "ghostty-web.js"), "ghostty-web.js.gz", true},
 		{filepath.Join(ghosttyDir, ghosttyStub), ghosttyStub, false},

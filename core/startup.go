@@ -126,6 +126,13 @@ func (c *Connection) startupCall(ctx context.Context, request coreprotocol.Reque
 		if in.TakeDataUpdate {
 			out.DataUpdate = c.runtime.pendingDataUpdate.Swap(nil)
 		}
+		if in.Root == "" && !in.Explicit {
+			// A shell on a phone knows no folder of this computer. Start
+			// where a shell on this computer that names none starts.
+			if home, err := os.UserHomeDir(); err == nil { //nolint:forbidigo // the person's folder, not a Crude path
+				in.Root = home
+			}
+		}
 		location, file, missing, err := inspectLaunchPath(in)
 		out.FilePath, out.FileMissing = file, missing
 		if in.Explicit {

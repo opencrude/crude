@@ -604,7 +604,7 @@ func TestMediaReadPreservesSymlinkAndSizeSafety(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := file.Truncate(limit + 1); err != nil {
+	if err := file.Truncate(max(limit, provider.MaxPictureSource) + 1); err != nil {
 		file.Close()
 		t.Fatal(err)
 	}

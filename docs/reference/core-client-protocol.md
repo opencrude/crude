@@ -438,10 +438,11 @@ socket/named-pipe mux or the end-to-end device link inside a
 WebSocket ([browser shell](browser-shell.md#link)). The byte-stream mux schedules
 control/input/interactive/bulk classes with bounded weighted service **8:4:2:1**. This is local scheduling, not a
 peer-negotiated priority protocol or a guarantee against physical network delay.
-Every network carrier uses the same per-direction compression wrapper: control,
-input and a first write below 256 bytes select identity; eligible directions keep
-one standard zstd frame/history through FIN, with synchronous flushes and bounded
-records. Streams never share compression history across trust boundaries. Local
+Every network carrier uses the same per-direction compression wrapper: control
+and input select identity. Other directions send short writes as they are until
+the first write of 256 bytes or more, and from there keep one standard zstd
+frame/history through FIN, with synchronous flushes and bounded records. So a
+large result is compressed although a short acknowledgment came before it. Streams never share compression history across trust boundaries. Local
 IPC is uncompressed. There is no timer-delayed compression batch.
 
 | Boundary | Limit/policy |
@@ -530,6 +531,20 @@ publications. Carrier byte credit still limits writes. ACKs advance only the
 exact sent prefix, and resume starts at the shell's applied cursor. An
 evicted gap drains the sent entries before reset; the initial and gap
 snapshots each require their own applied ACK before any deltas follow.
+
+**One view for each attachment.** The reply to `workspace.attach` carries the
+workspace view and `topic`, the last workspace publication that the view
+contains. The shell applies the view as its first publication and follows the
+topic from there. The view is the largest message of an open, so the core never
+sends it a second time as an initial snapshot.
+
+**Notifications follow a cursor.** The Status topic changes with every step of an
+agent, and a workspace keeps up to a thousand notifications. A status update
+therefore carries only the last changes (`notices_from`, `notices`,
+`removed_notices`), and a shell merges those that follow its own cursor. A shell
+that is further behind, also a new one, reads `status.notices` once, after its
+first screen. `status.snapshot` is complete; a shell on another computer does not
+ask for it, because the topic brings the same state.
 
 Workspace transcript publications compare semantic agent metadata independently
 of conversation/token and Status Center observation clocks. Token suffixes carry
@@ -838,7 +853,9 @@ requests; that lifecycle and its budget-status topic remain integration work.
 
 Passive `settings.capability.runtime` and `.snapshot` reads bypass the serialized
 settings lane so a pending Connect/Sign in cannot starve home polling. Editable
-settings reads and writes remain ordered after prior publication. Each shell's
+settings reads and writes remain ordered after prior publication. A shell looks
+every two seconds and names the digest of the observation it has; an unchanged
+one comes back as a few bytes. Each shell's
 explicit capability refresh has its own sequence as well as workspace generation;
 cancelled or superseded results cannot replace newer success or cancel a newer poll.
 

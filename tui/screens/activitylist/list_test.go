@@ -156,14 +156,16 @@ func TestPerFrameSetItemsPreservesScrollAndSelection(t *testing.T) {
 	for range 4 {
 		host.Handle(tea.MouseWheelMsg{X: 5, Y: 6, Button: tea.MouseWheelDown})
 	}
-	if got := s.list.inner.Scroll().Offset(); got != 12 {
-		t.Fatalf("offset after wheel=%d want 12", got)
+	// Quick notches move further than single ones.
+	scrolled := s.list.inner.Scroll().Offset()
+	if scrolled < 4*ui.WheelNotch {
+		t.Fatalf("offset after wheel=%d want at least %d", scrolled, 4*ui.WheelNotch)
 	}
 
 	frame()
 	frame()
-	if got := s.list.inner.Scroll().Offset(); got != 12 {
-		t.Fatalf("offset after identical refresh frames=%d want 12", got)
+	if got := s.list.inner.Scroll().Offset(); got != scrolled {
+		t.Fatalf("offset after identical refresh frames=%d want %d", got, scrolled)
 	}
 	if sel, ok := s.list.inner.Selected(); !ok || sel.ID != "git:/repo/file03.go" {
 		t.Fatalf("selection lost across refresh: %+v", sel)
@@ -172,8 +174,8 @@ func TestPerFrameSetItemsPreservesScrollAndSelection(t *testing.T) {
 	changed := append([]ui.ListItem{{ID: "git:/repo/aaa.go", Label: "aaa.go", Detail: "A"}}, gitItems(40)...)
 	s.SetItems(changed)
 	paintFrame(host, testW, testH)
-	if got := s.list.inner.Scroll().Offset(); got != 12 {
-		t.Fatalf("offset after data change=%d want 12", got)
+	if got := s.list.inner.Scroll().Offset(); got != scrolled {
+		t.Fatalf("offset after data change=%d want %d", got, scrolled)
 	}
 	if idx := s.list.inner.SelectedIndex(); idx != 4 {
 		selected, _ := s.list.inner.Selected()

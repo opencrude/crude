@@ -1,6 +1,10 @@
+//go:build !js
+
 package ansi
 
 import (
+	"bytes"
+	"fmt"
 	"regexp"
 	"strings"
 	"text/template"
@@ -84,3 +88,18 @@ var (
 		"TrimSuffix":   strings.TrimSuffix,
 	}
 )
+
+func formatToken(format string, token string) (string, error) {
+	var b bytes.Buffer
+
+	v := make(map[string]interface{})
+	v["text"] = token
+
+	tmpl, err := template.New(format).Funcs(TemplateFuncMap).Parse(format)
+	if err != nil {
+		return "", fmt.Errorf("glamour: error parsing template: %w", err)
+	}
+
+	err = tmpl.Execute(&b, v)
+	return b.String(), err
+}

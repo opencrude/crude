@@ -15,6 +15,7 @@
 package recolor
 
 import (
+	"encoding/binary"
 	"image"
 	"image/color"
 	"math"
@@ -156,15 +157,22 @@ func (f *Filter) NRGBA(img *image.NRGBA, r image.Rectangle) {
 	}
 }
 
-// RGBA filters the premultiplied pixels of img inside r in place.
+// RGBA filters the premultiplied pixels of img inside r in place. Pages are
+// mostly runs of one color, so a pixel like the one before it costs no work.
 func (f *Filter) RGBA(img *image.RGBA, r image.Rectangle) {
 	if !f.Active() || img == nil {
 		return
 	}
 	r = r.Intersect(img.Rect)
+	var was, is uint32 // the last pixel, and what it became
 	for y := r.Min.Y; y < r.Max.Y; y++ {
 		row := img.Pix[img.PixOffset(r.Min.X, y):][:r.Dx()*4]
 		for i := 0; i < len(row); i += 4 {
+			pixel := binary.NativeEndian.Uint32(row[i:])
+			if pixel == was {
+				binary.NativeEndian.PutUint32(row[i:], is)
+				continue
+			}
 			a := row[i+3]
 			switch a {
 			case 0:
@@ -176,6 +184,7 @@ func (f *Filter) RGBA(img *image.RGBA, r image.Rectangle) {
 				pre := func(v uint8) uint8 { return uint8((uint32(v)*uint32(a) + 127) / 255) }
 				row[i], row[i+1], row[i+2] = pre(pr), pre(pg), pre(pb)
 			}
+			was, is = pixel, binary.NativeEndian.Uint32(row[i:])
 		}
 	}
 }

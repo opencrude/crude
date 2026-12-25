@@ -98,19 +98,20 @@ type Workspace struct {
 	// commands carries agent lifecycle and input in typed order, so Stop never
 	// overtakes the steer typed before it. services carries status, language
 	// server and terminal housekeeping; it never delays an agent command.
-	commands   commandQueue
-	services   commandQueue
-	stops      stopFence
-	status     *statusReplica
-	terminals  *terminalReplica
-	settings   *settingsReplica
-	settingsMu sync.RWMutex
-	lsp        *lspReplica
-	documents  *documentService
-	startup    coreprotocol.StartupResult
-	registryMu sync.RWMutex
-	registry   []sessiondb.SessionMeta
-	search     workspace.ProjectSearchService
+	commands     commandQueue
+	services     commandQueue
+	stops        stopFence
+	status       *statusReplica
+	terminals    *terminalReplica
+	settings     *settingsReplica
+	settingsMu   sync.RWMutex
+	lsp          *lspReplica
+	documents    *documentService
+	startup      coreprotocol.StartupResult
+	capabilities capabilityObservation
+	registryMu   sync.RWMutex
+	registry     []sessiondb.SessionMeta
+	search       workspace.ProjectSearchService
 
 	// admissions holds submitted input between Prepare (Update goroutine) and
 	// Commit (a command goroutine).
@@ -194,11 +195,13 @@ func attachWithClient(ctx context.Context, opts Options, client *coreclient.Clie
 	w.admissions = make(map[*session.InputAdmissionIntent]provider.UserInput)
 	w.wg.Add(3)
 	go w.collect(client)
-	w.startTopics(client)
+	w.startTopics(client, attached)
 	go w.runCommands(&w.commands)
 	go w.runCommands(&w.services)
 	return w, nil
 }
+
+var errStatusFollows = errors.New("the status topic brings the first status")
 
 func (w *Workspace) loadInitialState(ctx context.Context) error {
 	// The initial reads are independent snapshots. Issue them together: on a
@@ -233,7 +236,16 @@ func (w *Workspace) loadInitialState(ctx context.Context) error {
 	})
 	// The live topics also supply these optional initial snapshots. A failed
 	// fetch is not an attachment failure, but it must obey the attach deadline.
-	reads.Go(func() error { status, statusErr = w.status.fetch(readCtx); return nil })
+	reads.Go(func() error {
+		// On another computer the topic brings the status a moment later, without
+		// the whole notification history before the first screen.
+		if client, _ := w.conn(); client != nil && !client.LocalHost() {
+			statusErr = errStatusFollows
+			return nil
+		}
+		status, statusErr = w.status.fetch(readCtx)
+		return nil
+	})
 	reads.Go(func() error { terminals, terminalsErr = w.terminals.fetch(readCtx); return nil })
 	reads.Go(func() error { lsp, lspErr = w.lsp.fetch(readCtx); return nil })
 	if err := reads.Wait(); err != nil {
@@ -451,7 +463,7 @@ func (w *Workspace) reconnect() (*coreclient.Client, bool) {
 				w.startCapabilityHostLocked(client, attached.WorkspaceID)
 				w.connMu.Unlock()
 				w.logger.Info("REMOTE", "reconnected", "workspace", attached.WorkspaceID)
-				w.startTopics(client)
+				w.startTopics(client, attached)
 				return client, true
 			}
 			_ = client.Close()
@@ -487,7 +499,9 @@ var replicaTopics = []string{coreprotocol.TopicWorkspace, coreprotocol.TopicStat
 	coreprotocol.TopicSettings, coreprotocol.TopicLSP, coreprotocol.TopicTerminalInventory,
 	coreprotocol.TopicRegistry, coreprotocol.TopicGit, coreprotocol.TopicBoard, coreprotocol.TopicPresence}
 
-func (w *Workspace) startTopics(client *coreclient.Client) {
+// startTopics follows the core from an attachment. The workspace topic goes on
+// from the view that came with it.
+func (w *Workspace) startTopics(client *coreclient.Client, attached coreprotocol.AttachResult) {
 	w.topicMu.Lock()
 	for _, topic := range w.topics {
 		topic.cancel()
@@ -496,13 +510,17 @@ func (w *Workspace) startTopics(client *coreclient.Client) {
 	w.topicMu.Unlock()
 	for _, name := range replicaTopics {
 		w.wg.Add(1)
-		go w.followTopic(client, name)
+		var view *coreprotocol.AttachResult
+		if name == coreprotocol.TopicWorkspace && attached.Topic > 0 {
+			view = &attached
+		}
+		go w.followTopic(client, name, view)
 	}
 	w.startDocumentTopics(client)
 	w.sendPresence()
 }
 
-func (w *Workspace) followTopic(client *coreclient.Client, name string) {
+func (w *Workspace) followTopic(client *coreclient.Client, name string, view *coreprotocol.AttachResult) {
 	defer w.wg.Done()
 	for {
 		ctx, cancel := context.WithCancel(w.ctx)
@@ -522,7 +540,28 @@ func (w *Workspace) followTopic(client *coreclient.Client, name string) {
 			return
 		}
 		failures := 0
-		sub := client.Subscribe(ctx, id, name, "", func(header coreprotocol.TopicHeader, body []byte) error {
+		apply := func(batch publicationBatch) error {
+			if !w.sendContext(ctx, shellport.ReplicaChangesMsg{Owner: w, Batch: batch}) {
+				return context.Canceled
+			}
+			select {
+			case err := <-batch.done:
+				return err
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		// The attached view is the first publication. It is on this side already.
+		var since uint64
+		if view != nil {
+			first := publicationBatch{client: client, ctx: ctx, topic: name, header: coreprotocol.TopicHeader{Seq: view.Topic, Reset: true},
+				update: coreprotocol.WorkspaceUpdate{Snapshot: &view.View}, done: make(chan error, 1), owner: token}
+			if apply(first) == nil {
+				since = view.Topic
+			}
+			view = nil // a reset asks for a new one
+		}
+		sub := client.SubscribeAfter(ctx, id, name, "", since, func(header coreprotocol.TopicHeader, body []byte) error {
 			batch := publicationBatch{client: client, ctx: ctx, topic: name, header: header, done: make(chan error, 1), owner: token}
 			var err error
 			if name == coreprotocol.TopicWorkspace {
@@ -538,23 +577,15 @@ func (w *Workspace) followTopic(client *coreclient.Client, name string) {
 				}
 				return coreclient.ErrTopicReset
 			}
-			if !w.sendContext(ctx, shellport.ReplicaChangesMsg{Owner: w, Batch: batch}) {
-				return context.Canceled
-			}
-			select {
-			case err := <-batch.done:
-				if errors.Is(err, coreclient.ErrTopicReset) {
-					failures++
-					if failures > 1 {
-						return fmt.Errorf("repeated rejected %s", name)
-					}
-				} else if err == nil {
-					failures = 0
+			if err = apply(batch); errors.Is(err, coreclient.ErrTopicReset) {
+				failures++
+				if failures > 1 {
+					return fmt.Errorf("repeated rejected %s", name)
 				}
-				return err
-			case <-ctx.Done():
-				return ctx.Err()
+			} else if err == nil {
+				failures = 0
 			}
+			return err
 		})
 		<-sub.Done()
 		reset := ctx.Err() != nil && w.ctx.Err() == nil
@@ -640,6 +671,11 @@ func (w *Workspace) ApplyReplicaChanges(msg shellport.ReplicaChangesMsg) shellpo
 		client := w.client
 		w.connMu.Unlock()
 		applied.Follow = w.lsp.applyDiagnostics(diagnostics, client)
+		return applied
+	}
+	if notices, ok := msg.Batch.(noticesBatch); ok {
+		client, _ := w.conn()
+		applied.Follow = w.status.applyNotices(notices, client)
 		return applied
 	}
 	batch, ok := msg.Batch.(publicationBatch)
@@ -836,6 +872,7 @@ func (w *Workspace) applyState(batch publicationBatch) (shellport.ReplicaApplied
 			if w.status.install(*s.Status) {
 				applied.Follow = append(applied.Follow, workspace.StatusCenterHydratedMsg{})
 			}
+			w.status.fetchNotices(batch.client)
 			valid = true
 		}
 	case coreprotocol.TopicLSP:

@@ -111,3 +111,43 @@ func TestShortNoticeWarningsGoToTheShellLog(t *testing.T) {
 	}
 	newStatusReplica(nil).Notify(statuscenter.NotificationRecord{Severity: statuscenter.SeverityError, Summary: "no shell", Transient: true})
 }
+
+// The status arrives with the latest notices only. The mirror merges them by
+// their cursor and waits for a read when some before them are missing.
+func TestStatusReplicaMergesNoticeChanges(t *testing.T) {
+	s := newStatusReplica(nil)
+	record := func(id, summary string) statuscenter.NotificationRecord {
+		return statuscenter.NotificationRecord{ID: id, Summary: summary}
+	}
+	at := func(revision uint64) statuscenter.NoticeCursor {
+		return statuscenter.NoticeCursor{Log: "core", Revision: revision}
+	}
+	summaries := func() string {
+		var out []string
+		for _, n := range s.core.Notifications {
+			out = append(out, n.Summary)
+		}
+		return strings.Join(out, " ")
+	}
+	// The first status leaves older notices out: nothing shows until they come.
+	if !s.install(statusSnapshot{Version: 9, Notifications: []statuscenter.NotificationRecord{record("d", "d")}, NoticesFrom: 8, Notices: at(9)}) || summaries() != "" {
+		t.Fatalf("a part was shown as the whole: %q", summaries())
+	}
+	if !s.mergeNotices(statusSnapshot{Notifications: []statuscenter.NotificationRecord{record("d", "d"), record("b", "b"), record("a", "a")}, Notices: at(9)}) || summaries() != "d b a" {
+		t.Fatalf("history: %q", summaries())
+	}
+	// The next one follows at once: b changed, a went, e is new.
+	if !s.install(statusSnapshot{Version: 10, Notifications: []statuscenter.NotificationRecord{record("e", "e"), record("d", "d"), record("b", "B")}, RemovedNotices: []string{"a"}, NoticesFrom: 8, Notices: at(12)}) || summaries() != "e d B" {
+		t.Fatalf("changes: %q", summaries())
+	}
+	// An agent that changes its state brings no new notice, and loses none.
+	if !s.install(statusSnapshot{Version: 11, Notifications: []statuscenter.NotificationRecord{record("e", "e")}, NoticesFrom: 11, Notices: at(12)}) || summaries() != "e d B" {
+		t.Fatalf("status only: %q", summaries())
+	}
+	// Another core has another history.
+	s.resetRevision()
+	s.install(statusSnapshot{Version: 1, Notifications: []statuscenter.NotificationRecord{record("z", "z")}, NoticesFrom: 3, Notices: statuscenter.NoticeCursor{Log: "next", Revision: 4}})
+	if s.noticesWanted.Log != "next" || s.notices.Log != "core" {
+		t.Fatalf("the change of core was not noticed: %+v %+v", s.notices, s.noticesWanted)
+	}
+}

@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -266,7 +267,16 @@ func TestPreviousAgentMenu(t *testing.T) {
 	if got != "Open agent,Rename agent…,Delete agent…,Copy title,Copy agent name,Copy first prompt,New agent,New incognito agent,New agent with,Show previous agents,Select,Select all" || open == nil || !clearAvailable {
 		t.Fatalf("menu=%s open=%v clear=%v", got, open != nil, clearAvailable)
 	}
+	answers := make(chan tea.Msg, 8)
+	asyncIOStateFor(app).detachedMessageSink = func(msg tea.Msg) { answers <- msg }
 	open()
+	// The saved agent opens off Update; its answer comes back as a message.
+	select {
+	case msg := <-answers:
+		_, cmd := app.Update(msg)
+		runAppCommand(t, app, cmd)
+	case <-time.After(8 * time.Second):
+	}
 	if app.ActiveSession == nil || app.ActiveSession.SessionID != "saved-a" {
 		t.Fatal("Open agent did not open the saved agent")
 	}

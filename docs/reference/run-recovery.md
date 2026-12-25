@@ -471,6 +471,7 @@ can continue with a compatible model. For eligible videos the same request offer
 other intervals from the captured bytes. Only the offer on the accepted
 request permits dispatch. A name collision, overridden tool list or rejected
 function declaration cannot grant access. See [media settings](settings.md).
+One picture never stops a turn; see [pictures](settings.md#pictures-in-a-request).
 A rejected custom tool uses the ordinary JSON function form. An exact
 indexed function schema rejection can omit the offending declaration for
 that request, never a forced tool, the last tool or `publish_report`.

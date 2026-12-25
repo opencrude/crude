@@ -21,6 +21,8 @@ type Config struct {
 	Pair            bool
 	DeviceName      string
 	Size            termstream.Size
+	// Resume opens the workspace that was used last instead of the choice.
+	Resume bool
 }
 
 // Events receives what a session learns. Calls come from the
@@ -44,6 +46,9 @@ type Events interface {
 	PickFiles(cell termstream.Cell)
 	// Touch tells the page what fingers can do on the screen now.
 	Touch(state termstream.Touch)
+	Ahead(rows termstream.Ahead)
+	// RunOn moves the shell to the place that the person chose.
+	RunOn(choice string)
 }
 
 // maxQueuedInput bounds input that the link has not yet taken. A paste
@@ -101,19 +106,14 @@ func (d sessionDisplay) Drop(fields string)             { d.s.events.Drop(fields
 // Run connects over carrier and serves the stream until it ends. It returns
 // the shell's Close frame, or the error that ended the link.
 func (s *Session) Run(parent context.Context, carrier remotelink.Carrier) (termstream.Close, error) {
-	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
-	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
+	ctx, err := s.begin(parent)
+	if err != nil {
 		_ = carrier.Close()
-		return termstream.Close{}, context.Canceled
+		return termstream.Close{}, err
 	}
-	s.cancel = cancel
-	s.mu.Unlock()
+	defer s.cancel()
 
 	var identity *remotelink.Identity
-	var err error
 	if s.config.Seed != nil {
 		identity, err = remotelink.IdentityFromSeed(s.config.Seed)
 	} else if s.config.Pair {
@@ -136,18 +136,47 @@ func (s *Session) Run(parent context.Context, carrier remotelink.Carrier) (terms
 		return termstream.Close{}, err
 	}
 	defer link.Close()
-	// A link read waits for the network alone. Closing the link is what
-	// ends it when the page closes the session or the input queue fails.
-	stop := context.AfterFunc(ctx, func() { _ = link.Close() })
-	defer stop()
 	if result.Paired {
 		s.events.Paired(identity.Seed(), result.Core.Fingerprint(), result.DeviceID)
 	}
-	stream := termstream.NewWriter(link)
+	return s.serve(parent, ctx, link)
+}
+
+// RunShell serves the stream of a shell that runs on this device, until it
+// ends. It returns the shell's Close frame, or the error that ended it.
+func (s *Session) RunShell(parent context.Context, shell io.ReadWriteCloser) (termstream.Close, error) {
+	defer shell.Close()
+	ctx, err := s.begin(parent)
+	if err != nil {
+		return termstream.Close{}, err
+	}
+	defer s.cancel()
+	return s.serve(parent, ctx, shell)
+}
+
+// begin arms Close for one run.
+func (s *Session) begin(parent context.Context) (context.Context, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil, context.Canceled
+	}
+	ctx, cancel := context.WithCancel(parent)
+	s.cancel = cancel
+	return ctx, nil
+}
+
+// serve exchanges the terminal stream with a shell over conn.
+func (s *Session) serve(parent, ctx context.Context, conn io.ReadWriteCloser) (termstream.Close, error) {
+	// A read waits for the shell alone. Closing the stream is what ends it
+	// when the page closes the session or the input queue fails.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	stream := termstream.NewWriter(conn)
 	s.mu.Lock()
 	size := s.size
 	s.mu.Unlock()
-	if err := stream.Write(termstream.KindHello, termstream.EncodeHello(termstream.Hello{Version: termstream.Version, Size: size})); err != nil {
+	if err := stream.Write(termstream.KindHello, termstream.EncodeHello(termstream.Hello{Version: termstream.Version, Size: size, Resume: s.config.Resume})); err != nil {
 		return termstream.Close{}, err
 	}
 	s.events.Connected()
@@ -156,15 +185,15 @@ func (s *Session) Run(parent context.Context, carrier remotelink.Carrier) (terms
 	go func() {
 		err := s.pump(ctx, stream)
 		if err != nil {
-			cancel()
+			s.cancel()
 		}
 		writeErr <- err
 	}()
-	reader := termstream.NewReader(link)
+	reader := termstream.NewReader(conn)
 	for {
 		frame, err := reader.Read()
 		if err != nil {
-			cancel()
+			s.cancel()
 			return termstream.Close{}, s.endCause(parent, err, <-writeErr)
 		}
 		switch frame.Kind {
@@ -195,6 +224,18 @@ func (s *Session) Run(parent context.Context, carrier remotelink.Carrier) (terms
 				return termstream.Close{}, err
 			}
 			s.events.Touch(state)
+		case termstream.KindAhead:
+			rows, err := termstream.DecodeAhead(frame.Data)
+			if err != nil {
+				return termstream.Close{}, err
+			}
+			s.events.Ahead(rows)
+		case termstream.KindRunOn:
+			choice := string(frame.Data)
+			if !termstream.ValidRunOn(choice) {
+				return termstream.Close{}, fmt.Errorf("%w: unknown place for the shell", termstream.ErrFrame)
+			}
+			s.events.RunOn(choice)
 		case termstream.KindClose:
 			c, err := termstream.DecodeClose(frame.Data)
 			if err != nil {

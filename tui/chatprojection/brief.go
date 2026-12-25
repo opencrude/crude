@@ -84,6 +84,36 @@ type heldRow struct {
 	row     int
 	opened  string // the item was opened: show its rows up to this message, or its own
 	closed  bool
+	below   []heldItem // to hold instead when the item is gone
+}
+
+// heldItem is an item and the row of the view where it starts.
+type heldItem struct {
+	id  string
+	row int
+}
+
+// historySeam is how many items can hold the place when earlier messages come
+// in. Only those at the start of the chat can join what comes before them.
+const historySeam = 16
+
+// HoldForHistory keeps the reader's place while earlier messages come in above
+// it. The first item can become a part of a longer one, or lose the space over
+// it, so the items below it hold the place.
+func (r *Renderer) HoldForHistory() {
+	r.hold = nil
+	if r.autoScroll() || r.vl.ItemCount() == 0 {
+		return
+	}
+	r.vl.BuildIndex()
+	top := r.effectiveScrollY()
+	index, _ := r.vl.ItemAtLine(top)
+	if !r.holdRow(min(max(index, 1), r.vl.ItemCount()-1)) {
+		return
+	}
+	for i := max(index, 1) + 1; i < min(index+historySeam, r.vl.ItemCount()); i++ {
+		r.hold.below = append(r.hold.below, heldItem{r.vl.Item(i).ID, r.vl.LineOfItem(i) - top})
+	}
 }
 
 // holdItem keeps an item in place while the person opens or closes it.
@@ -134,15 +164,20 @@ func (r *Renderer) placeHeld() {
 	}
 	r.vl.BuildIndex()
 	index, ok := r.vl.byID[held.item]
+	row := held.row
+	for i := 0; !ok && i < len(held.below); i++ {
+		index, ok = r.vl.byID[held.below[i].id]
+		row = held.below[i].row
+	}
 	if !ok {
-		index = r.itemOfMessage(held.message)
+		index, row = r.itemOfMessage(held.message), held.row
 	}
 	if index < 0 {
 		return
 	}
 	line, view, total := r.vl.LineOfItem(index), r.vl.ViewportHeight(), r.vl.TotalHeight()
 	last := max(0, total-view)
-	want := line - held.row
+	want := line - row
 	if held.opened != "" {
 		end := line + max(1, r.vl.Item(index).Height)
 		if until := r.itemOfMessage(held.opened); until > index {
@@ -274,7 +309,7 @@ func (r *Renderer) deriveBriefItems(build *itemBuild, start int) {
 			build.add(i, item)
 			if r.expanded[item.ID] {
 				r.addBriefItems(build, i, last, false)
-			} else if r.search.active() {
+			} else if r.search.active() || len(r.selected.shown) > 0 {
 				r.addBriefItems(build, i, last, true)
 			}
 			i = last
@@ -285,12 +320,12 @@ func (r *Renderer) deriveBriefItems(build *itemBuild, start int) {
 }
 
 // addBriefItems adds the rows of messages[from:to]. foundOnly adds only the
-// rows a search found, each on its own, below the closed line of their turn.
+// rows a search found or with selected text, each on its own, below the closed line of their turn.
 func (r *Renderer) addBriefItems(build *itemBuild, from, to int, foundOnly bool) {
 	messages := r.activityFlat
 	for i := from; i < to; {
 		msg := messages[i]
-		if r.activityInvisible(msg) || foundOnly && !r.search.found(msg.InternalID) {
+		if r.activityInvisible(msg) || foundOnly && !r.standsApart(msg.InternalID) {
 			i++
 			continue
 		}

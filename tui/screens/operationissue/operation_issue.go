@@ -15,6 +15,9 @@ import (
 const ScreenID ui.ComponentID = "operation-issue/body"
 const ActionsID ui.ComponentID = "operation-issue/actions"
 
+// textRows are the rows of text that large buttons leave.
+const textRows = 5
+
 // DetailID identifies the focusable text inside the reader.
 const DetailID ui.ComponentID = "operation-issue/detail/text"
 
@@ -104,12 +107,28 @@ func (s *Screen) Children() []ui.Component {
 	}
 	return []ui.Component{s.reader, s.actions}
 }
-func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
-	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
+
+// actionRows gives a finger large buttons beside at least a few rows of text.
+// Longer text scrolls.
+func (s *Screen) actionRows(ctx ui.LayoutContext, width, room int) int {
+	if !ctx.Touch {
+		return s.actions.HeightAt(ctx, width, room)
+	}
+	return s.actions.TouchHeightBeside(width, min(textRows, s.reader.TextArea().VisualLineCount(max(1, width)))+1, room)
+}
+
+// Measure fits the message and its actions, for a phone sheet that is as tall
+// as its content.
+func (s *Screen) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
+	h := s.actionRows(ctx, cs.MaxW, cs.MaxH)
+	if s.reader.TextArea().Value() != "" {
+		h += 1 + s.reader.TextArea().VisualLineCount(max(1, cs.MaxW))
+	}
+	return cs.ClampSize(ui.Size{W: cs.MaxW, H: h})
 }
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	actionsH := min(r.H, s.actions.PreferredHeightAtWidth(r.W))
+	actionsH := min(r.H, s.actionRows(ctx, r.W, r.H))
 	if s.reader.TextArea().Value() != "" {
 		s.reader.Layout(ctx, ui.Rect{W: r.W, H: max(0, r.H-actionsH-1)})
 	} else {
@@ -131,7 +150,7 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		s.showDetails = !s.showDetails
 		s.updateReader()
 		s.updateActions()
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint, Cmd: func() tea.Msg { return ActionMsg{Screen: s, Action: "details"} }}
 	}
 	if action.ID == "repair" || action.ID == "close" {
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ActionMsg{Screen: s, Action: action.ID} }}

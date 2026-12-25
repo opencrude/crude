@@ -59,7 +59,7 @@ func TestCompressionModesAndLocalBypass(t *testing.T) {
 		mode  byte
 	}{
 		{ClassControl, 4096, 0}, {ClassInput, 4096, 0},
-		{ClassInteractive, compressionThreshold - 1, 0},
+		{ClassInteractive, compressionThreshold - 1, 1},
 		{ClassInteractive, compressionThreshold, 1}, {ClassBulk, 4096, 1},
 	} {
 		want := bytes.Repeat([]byte{'x'}, tt.size)
@@ -78,6 +78,32 @@ func TestCompressionModesAndLocalBypass(t *testing.T) {
 	}
 	if wire := compressedBytes(t, ClassInteractive); !bytes.Equal(wire, []byte{0}) {
 		t.Fatalf("empty FIN: %x", wire)
+	}
+}
+
+// A reply starts with a short acknowledgment. The large result behind it must
+// still be compressed: on mobile data, opening a workspace took six times as
+// long without it.
+func TestCompressionAfterShortFirstWrite(t *testing.T) {
+	result := bytes.Repeat([]byte("a chat message with ordinary words. "), 20_000)
+	want := slices.Concat([]byte("accepted"), []byte("progress"), result, []byte("done"))
+	wire := compressedBytes(t, ClassInteractive, []byte("accepted"), []byte("progress"), result, []byte("done"))
+	if len(wire) > len(want)/10 {
+		t.Fatalf("%d raw bytes took %d on the wire", len(want), len(wire))
+	}
+	for _, step := range []int{1, 7, 4096} {
+		if got, err := decodeCompression(wire, step); err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("step %d: %d of %d bytes: %v", step, len(got), len(want), err)
+		}
+	}
+	// A short exchange stays as it is, with a few bytes for its length.
+	if wire := compressedBytes(t, ClassInteractive, []byte("ok")); len(wire) != 7 {
+		t.Fatalf("short reply: %x", wire)
+	}
+	for _, bad := range [][]byte{{1, 0x80, 0, 0, 0}, {1, 0x80, 0, 1, 0}, {1, 0x80, 0, 0, 2, 'x'}, {1, 0x80, 0}} {
+		if _, err := decodeCompression(bad, 3); !errors.Is(err, ErrProtocol) {
+			t.Fatalf("%x accepted: %v", bad, err)
+		}
 	}
 }
 
@@ -306,6 +332,7 @@ func FuzzCompressedStream(f *testing.F) {
 	f.Add(compressedBytes(f, ClassInteractive, bytes.Repeat([]byte("seed"), 100)), uint8(1))
 	f.Add([]byte{1, 255, 255, 255, 255, 255, 255, 255, 255}, uint8(13))
 	f.Add([]byte{0, 'x'}, uint8(7))
+	f.Add(compressedBytes(f, ClassInteractive, []byte("ok"), bytes.Repeat([]byte("seed"), 100)), uint8(3))
 	f.Fuzz(func(t *testing.T, data []byte, fragment uint8) {
 		if len(data) > 1<<20 {
 			t.Skip()

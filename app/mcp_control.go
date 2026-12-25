@@ -30,7 +30,7 @@ func NeedsInteractiveConsole(args []string) bool {
 		switch name {
 		case "desktop", "desktop-open":
 			return false
-		case "version", "help", "h", "mcp", "core", "core-status", "core-stop", "core-handover-identity", "web-shell":
+		case "version", "help", "h", "mcp", "core", "core-status", "core-stop", "core-handover-identity", "web-shell", "web-shell-resume":
 			if !hasValue {
 				return false
 			}

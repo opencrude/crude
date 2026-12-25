@@ -39,13 +39,28 @@ func (m *App) handleGesture(msg hostterm.GestureMsg) tea.Cmd {
 	case termstream.GesturePan, termstream.GestureZoom:
 		m.moveTouched(msg)
 		return nil
+	case termstream.GestureLook:
+		return m.lookTouched(msg)
+	case termstream.GesturePanStop:
+		if !m.viewer.move.held {
+			m.viewer.move = touchMove{}
+		}
+		return nil
 	case termstream.GesturePanEnd, termstream.GestureZoomEnd:
 		return m.throwTouched(msg)
+	case termstream.GestureScroll:
+		m.viewer.ahead.renumber(&msg)
+		return m.scrollTouched(msg)
+	case termstream.GestureTap:
+		m.viewer.ahead.renumber(&msg)
+		return m.tapTouched(msg)
 	case termstream.GestureDraw, termstream.GestureDrawEnd, termstream.GestureDrawCancel:
 		m.drawTouched(msg)
 		return nil
 	case termstream.GesturePick:
-		return m.startPick(msg)
+		m.viewer.ahead.renumber(&msg)
+		shown := m.showTouchedRow(&msg)
+		return tea.Batch(shown, m.startPick(msg))
 	case termstream.GesturePickGrab, termstream.GesturePickMove:
 		return m.movePick(msg)
 	case termstream.GesturePickEnd:

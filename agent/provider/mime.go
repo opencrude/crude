@@ -25,6 +25,8 @@ func ImageMimeFromExt(ext string) (string, bool) {
 		return "image/svg+xml", true
 	case ".bmp":
 		return "image/bmp", true
+	case ".tif", ".tiff":
+		return "image/tiff", true
 	default:
 		return "", false
 	}
@@ -49,6 +51,8 @@ func ImageExtFromMime(mime string) string {
 		return ".svg"
 	case strings.Contains(lower, "bmp"):
 		return ".bmp"
+	case strings.Contains(lower, "tiff"):
+		return ".tiff"
 	default:
 		return ".png"
 	}

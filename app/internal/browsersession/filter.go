@@ -85,10 +85,39 @@ func newOutputFilter(d display) *outputFilter {
 
 // write processes one piece of output.
 func (f *outputFilter) write(p []byte) {
-	for _, b := range p {
-		f.step(b)
+	for len(p) > 0 {
+		switch f.state {
+		case stateGround, stateAPCData, stateAPCDrop:
+			// Text and the data of pictures are long runs without an ESC.
+			if run := f.run(p); run > 0 {
+				p = p[run:]
+				continue
+			}
+		}
+		f.step(p[0])
+		p = p[1:]
 	}
 	f.flush()
+}
+
+// run takes the bytes up to the next ESC as step would, one by one. It returns
+// how many it took.
+func (f *outputFilter) run(p []byte) int {
+	if f.state == stateAPCDrop && f.back == stateOSCData {
+		return 0 // a BEL ends this one too
+	}
+	n := bytes.IndexByte(p, 0x1b)
+	if n < 0 {
+		n = len(p)
+	}
+	switch f.state {
+	case stateGround:
+		f.emit(p[:n]...)
+	case stateAPCData:
+		n = min(n, maxGraphicsCommand-len(f.seq))
+		f.seq = append(f.seq, p[:n]...)
+	}
+	return n
 }
 
 func (f *outputFilter) flush() {

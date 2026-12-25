@@ -21,7 +21,7 @@ import (
 	"crude/internal/network"
 	"crude/internal/retry"
 
-	_ "modernc.org/sqlite"
+	_ "crude/internal/sqlitedriver"
 )
 
 const modelCatalogSchema = `

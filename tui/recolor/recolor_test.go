@@ -1,6 +1,7 @@
 package recolor
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"math/rand/v2"
@@ -248,5 +249,28 @@ func TestBackdropRemovesWhiteMatteAtTheSubjectEdge(t *testing.T) {
 	night.Filter().Backdrop(img, img.Rect, img.Rect)
 	if edge := img.RGBAAt(19, 48); edge.R < 98 || edge.R > 110 || edge.G > 30 || edge.B > 35 {
 		t.Fatalf("unexpected white outline on dark paper: %v", edge)
+	}
+}
+
+// Runs of one color take a short way through the filter. Every pixel must
+// still get what its own color alone gives.
+func TestFilterRunsMatchSinglePixels(t *testing.T) {
+	f := night.Filter()
+	img := image.NewRGBA(image.Rect(0, 0, 64, 40))
+	for i := 0; i < len(img.Pix); i += 4 {
+		n := i / 4
+		c := color.NRGBA{R: uint8(n / 5 * 13), G: uint8(n / 5 * 13), B: uint8(n / 7 * 13), A: []uint8{255, 255, 0, 90}[n/11%4]}
+		img.Set(n%64, n/64, c)
+	}
+	want := image.NewRGBA(img.Rect)
+	copy(want.Pix, img.Pix)
+	for y := range 40 {
+		for x := range 64 {
+			f.RGBA(want, image.Rect(x, y, x+1, y+1))
+		}
+	}
+	f.RGBA(img, img.Rect)
+	if !bytes.Equal(img.Pix, want.Pix) {
+		t.Fatal("a run of pixels got other colors than its pixels alone")
 	}
 }

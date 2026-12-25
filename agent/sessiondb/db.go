@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	_ "modernc.org/sqlite"
+	_ "crude/internal/sqlitedriver"
 )
 
 const schema = `

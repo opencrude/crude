@@ -474,7 +474,10 @@ func (s *Screen) zoomAt(dir int, x, y int) bool {
 
 // zoomTo keeps the source point at (x, y), in cells, in place, except where
 // centering a small image or clamping at an edge takes precedence.
-func (s *Screen) zoomTo(next, x, y float64) bool {
+func (s *Screen) zoomTo(next, x, y float64) bool { return s.zoomMoving(next, x, y, x, y) }
+
+// zoomMoving puts the source point at (x, y) at (toX, toY).
+func (s *Screen) zoomMoving(next, x, y, toX, toY float64) bool {
 	next = min(s.maxZoom, max(s.minZoom, next))
 	if s.virtual.Empty() || next == s.effectiveZoom() {
 		return false
@@ -484,8 +487,8 @@ func (s *Screen) zoomTo(next, x, y float64) bool {
 	s.CancelPointerCapture()
 	s.zoom = next
 	s.refreshViewport()
-	s.centerX = sourceX + (float64(s.viewport.W)/2-x+float64(s.viewport.X))/float64(s.virtual.W)
-	s.centerY = sourceY + (float64(s.viewport.H)/2-y+float64(s.viewport.Y))/float64(s.virtual.H)
+	s.centerX = sourceX + (float64(s.viewport.W)/2-toX+float64(s.viewport.X))/float64(s.virtual.W)
+	s.centerY = sourceY + (float64(s.viewport.H)/2-toY+float64(s.viewport.Y))/float64(s.virtual.H)
 	s.refresh()
 	return true
 }

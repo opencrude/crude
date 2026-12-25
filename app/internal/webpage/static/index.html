@@ -16,12 +16,15 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="crude.css">
 <script src="wasm_exec.js"></script>
+<script src="downloads.js"></script>
 <script type="module" src="crude.js"></script>
 </head>
 <body>
 <main id="app">
   <div id="status" class="status" role="status" hidden></div>
+  <div id="download" class="download" role="progressbar" aria-label="Downloading Crude for this device" aria-valuemin="0" aria-valuemax="100" hidden><span></span></div>
   <div id="screen" class="screen">
+    <img id="last-screen" class="last-screen" alt="Your last screen. Crude is opening." hidden>
     <div id="terminal" class="terminal"></div>
     <canvas id="images" class="images" aria-hidden="true"></canvas>
   </div>
@@ -58,10 +61,12 @@
       <h1 id="card-title">Starting Crude…</h1>
       <p id="card-text">Loading the secure client.</p>
       <div id="card-code" class="code" role="img" hidden></div>
+      <div id="card-progress" class="progress" role="progressbar" aria-labelledby="card-title" aria-valuemin="0" aria-valuemax="100" hidden><span></span></div>
       <div id="card-actions" class="actions"></div>
       <details id="card-details" class="details" hidden>
         <summary>Details</summary>
         <label id="card-field-label" class="field">Name of this device<input id="card-field" type="text" maxlength="64" autocomplete="off" autocapitalize="words" spellcheck="false"></label>
+        <label id="card-run-on-label" class="field">Run Crude on<select id="card-run-on"><option value="auto">Automatic</option><option value="device">This device</option><option value="computer">Your computer</option></select></label>
         <p id="card-identity" hidden>Your computer’s identity<br><code id="card-pin"></code><span id="card-host-emoji"></span></p>
       </details>
       <p id="card-private" class="private" hidden><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2h.5A1.5 1.5 0 0 1 14 8.5v4A1.5 1.5 0 0 1 12.5 14h-9A1.5 1.5 0 0 1 2 12.5v-4A1.5 1.5 0 0 1 3.500 7zm1.6 0h4.8V5a2.4 2.4 0 0 0-4.8 0z"/></svg>Only your two devices can read this connection</p>

@@ -10,6 +10,7 @@ type ScrollModel struct {
 	offset          int
 	viewport        int  // visible rows
 	content         int  // total rows
+	step            int  // screen rows of one content row (SetStep); 0 means 1
 	autoScroll      bool // stick-to-bottom when content grows (chat gravity)
 }
 
@@ -55,6 +56,13 @@ func (s *ScrollModel) MaxOffset() int {
 	return m
 }
 
+// SetStep tells how many screen rows one content row takes, such as an item
+// that is a touch target. Everything else here counts content rows.
+func (s *ScrollModel) SetStep(rows int) { s.step = rows }
+
+// Step is how many screen rows one content row takes.
+func (s *ScrollModel) Step() int { return max(1, s.step) }
+
 // Clamp keeps offset in range.
 func (s *ScrollModel) Clamp() {
 	if s.offset < 0 {
@@ -72,8 +80,12 @@ func (s *ScrollModel) ScrollBy(delta int) {
 	s.Clamp()
 }
 
-// wheelStep never skips an item when only one or two fit on screen.
-func (s *ScrollModel) wheelStep() int { return min(3, max(1, s.viewport)) }
+// wheelBy scrolls by the rows of one wheel event. It never skips an item:
+// the last one on the screen stays in view.
+func (s *ScrollModel) wheelBy(delta int) {
+	most := max(1, s.viewport-1)
+	s.ScrollBy(min(most, max(-most, delta)))
+}
 
 // ScrollTo sets absolute offset.
 func (s *ScrollModel) ScrollTo(off int) {

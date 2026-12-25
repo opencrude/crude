@@ -160,7 +160,7 @@ func TestStartupIssuesWaitForSizeAndRemainActionable(t *testing.T) {
 	}
 }
 
-func TestStartupResumeMissingSessionShowsPromptWithoutLeavingShell(t *testing.T) {
+func TestStartupResumeMissingSessionSaysSoWithoutLeavingShell(t *testing.T) {
 	fixtureHome := t.TempDir()
 	t.Setenv("HOME", fixtureHome)
 	t.Setenv("USERPROFILE", fixtureHome)
@@ -168,11 +168,10 @@ func TestStartupResumeMissingSessionShowsPromptWithoutLeavingShell(t *testing.T)
 	wsOf(app).RootPath = t.TempDir()
 	wsOf(app).SetBackendConfig(testAccountConfig(), t.TempDir())
 	app.ws.SetEventSender(noopEventSender{})
-	app.Update(statuscenter.ResumeStartupMsg{SessionID: "missing-session"})
-	text := paintedOperationIssue(t, app)
-	if !strings.Contains(text, "Session could not be resumed") || strings.Contains(text, "session database unavailable") ||
-		!strings.Contains(text, "Details") || !strings.Contains(app.issues.owner.screen.Issue().Detail, "missing-session") {
-		t.Fatal(text)
+	_, resume := app.Update(statuscenter.ResumeStartupMsg{SessionID: "missing-session"})
+	runAppCommand(t, app, resume)
+	if text := notices(app); !strings.Contains(text, "The saved session was not found. Choose another session or start a new one.") {
+		t.Fatalf("the person does not learn what happened and what to do: %q", text)
 	}
 	if app.launcher.screen == nil || app.ws.AgentMgr().Count() != 0 {
 		t.Fatal("startup resume failure left unusable shell")

@@ -52,13 +52,13 @@ func (w *typstWorker) take(scope string) *svgDocument {
 	}
 	w.mu.Unlock()
 	if old != nil {
-		_ = old.module.Close(context.Background())
+		old.module.close()
 	}
 	return nil
 }
 
 func (w *typstWorker) keep(scope string, doc *svgDocument) bool {
-	size := doc.module.Memory().Size()
+	size := doc.module.size()
 	if size > typstIdleBytes {
 		return false
 	}
@@ -82,7 +82,7 @@ func (w *typstWorker) keep(scope string, doc *svgDocument) bool {
 		}
 		w.remove(i)
 		w.mu.Unlock()
-		_ = doc.module.Close(context.Background())
+		doc.module.close()
 	})
 	return true
 }
@@ -96,7 +96,7 @@ func (w *typstWorker) close() {
 	w.mu.Unlock()
 	for _, p := range retired {
 		p.timer.Stop()
-		_ = p.doc.module.Close(context.Background())
+		p.doc.module.close()
 	}
 }
 
@@ -112,5 +112,5 @@ func (s *Sources) partCompiler(ctx context.Context, scope string) (*svgDocument,
 			return doc, nil
 		}
 	}
-	return instantiate(ctx, typstCompiler.engine, timeout)
+	return typstCompiler.instantiate(ctx, timeout)
 }

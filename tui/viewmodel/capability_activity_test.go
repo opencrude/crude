@@ -69,6 +69,15 @@ func TestWorkspaceMCPCountFromFile(t *testing.T) {
 	if !app.capabilityObservationVisible() {
 		t.Fatal("switching to a file stopped observing the footer count")
 	}
+	settings := app.ws.AppDefaults()
+	settings.UI.UseNerdFont, settings.UI.ShowIcons = new(true), new(true)
+	wsOf(app).SetAppDefaults(settings)
+	app.ApplyThemePreset("dark")
+	for _, place := range app.phoneWorkspaceDestinations() {
+		if !ui.IsLargeIcon(place.icon) {
+			t.Errorf("the drawer row %q has no icon: %q", place.label, place.icon)
+		}
+	}
 	// A phone carries the count on the drawer's MCP servers row.
 	clickWorkspaceCount(t, app, "workspace.tools", "2")
 	if app.Win.ActiveTab().ID != file || !app.workspacePageShown(workspacehub.TabTools) {

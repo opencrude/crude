@@ -52,12 +52,16 @@ func phonePages() []phonePage {
 	return pages
 }
 
-// openPhonePages runs check on every page as a phone shows it.
+// openPhonePages runs check on every page as a phone shows it. The choices
+// that a person made for the desktop are on: none of them may shape a phone.
 func openPhonePages(t *testing.T, check func(app *App, page string)) {
 	t.Helper()
 	root := t.TempDir()
 	app := newEditorPaintApp(t, root)
 	wsOf(app).RootPath = root
+	desktop := app.ws.AppDefaults()
+	desktop.UI.SettingsWindow = new(true)
+	wsOf(app).SetAppDefaults(desktop)
 	app.registerOverlayHandlers()
 	hostOnBrowser(t, app)
 	for _, name := range []string{"notes.md", "server.go"} {
@@ -82,6 +86,52 @@ func openPhonePages(t *testing.T, check func(app *App, page string)) {
 }
 
 const phoneTestCols, phoneTestRows = 45, 47
+
+// No page of the phone stands in a window: it has no frame and no other page
+// behind it.
+func TestPhonePagesNeverStandInAWindow(t *testing.T) {
+	openPhonePages(t, func(app *App, page string) {
+		if groups := app.Win.FloatingGroupIDs(); len(groups) != 0 {
+			t.Errorf("%s opened in a window", page)
+		}
+		for y := range phoneTestRows {
+			if row := rowText(app, y); strings.ContainsAny(row, "╭╮╰╯┌┐└┘") {
+				t.Errorf("%s has a frame in row %d: %q", page, y, row)
+				break
+			}
+		}
+	})
+}
+
+// A phone that takes over a shell with windows shows each as a full page.
+// Unsaved changes in it stay.
+func TestPhoneTurnsOpenWindowsIntoPages(t *testing.T) {
+	app := newEditorPaintApp(t, t.TempDir())
+	desktop := app.ws.AppDefaults()
+	desktop.UI.SettingsWindow = new(true)
+	wsOf(app).SetAppDefaults(desktop)
+	app.registerOverlayHandlers()
+	hostOnBrowser(t, app)
+	app.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	page, _ := app.openSettingsPage("appearance", "")
+	model := page.Model()
+	model.SetValueForTest(model.SelectedCategory(), "settings-window", "off")
+	if !app.settingsWindowActive() {
+		t.Fatal("Settings did not open in a window on the desktop")
+	}
+	app.Update(tea.WindowSizeMsg{Width: phoneTestCols, Height: phoneTestRows})
+	useFinger(t, app, true)
+	app.View()
+	if len(app.Win.FloatingGroupIDs()) != 0 || app.settingsWindowActive() {
+		t.Fatal("the window stayed on the phone")
+	}
+	if app.activeSettingsPage() != page || !strings.Contains(rowText(app, 1), page.PhoneTitle()) {
+		t.Fatalf("the page is not on the screen: %q", rowText(app, 1))
+	}
+	if got := model.ValueForTest(model.SelectedCategory(), "settings-window"); got != "off" {
+		t.Fatal("the unsaved change is gone")
+	}
+}
 
 // A page of the phone keeps its form when the theme changes: a theme is only
 // colors. Components that are made again for it must learn that they stand on
@@ -381,6 +431,9 @@ func TestPhonePagesShareTheSearchBar(t *testing.T) {
 				continue // a sentence with the word
 			}
 			found++
+			if !app.textAt(ui.PhoneMargin+8, y) {
+				t.Errorf("%s: a tap on the search bar does not bring the keyboard: %q", page, app.rootHost.HitTest(ui.PhoneMargin+8, y))
+			}
 			if column := len([]rune(row[:at])); column != ui.PhoneMargin+6 {
 				t.Errorf("%s: the text of the search bar starts at column %d: %q", page, column, row)
 			}
@@ -410,5 +463,32 @@ func TestPhonePagesShareTheSearchBar(t *testing.T) {
 	})
 	if found < 8 {
 		t.Fatalf("only %d pages have the search bar", found)
+	}
+}
+
+// A message is a sheet as tall as its text, with buttons for a finger. Its
+// details make it taller.
+func TestPhoneMessageSheetFitsItsText(t *testing.T) {
+	app := newEditorPaintApp(t, t.TempDir())
+	hostOnBrowser(t, app)
+	app.Update(tea.WindowSizeMsg{Width: phoneTestCols, Height: phoneTestRows})
+	useFinger(t, app, true)
+	app.presentOperationIssuePrompt(operationIssuePrompt{Title: "Could not open the file", Guidance: "Try again.", Detail: strings.Repeat("One more line.\n", 12)}, "")
+	app.View()
+	window := app.overlayHost.Window(ui.OverlayOperationIssue)
+	if window == nil {
+		t.Fatal("no message")
+	}
+	button := app.issues.owner.screen.Children()[1].Bounds()
+	_, short := window.Size()
+	if short > 12 || button.H < ui.PhoneTargetRows {
+		t.Fatalf("a message of one line takes %d rows, its buttons %d", short, button.H)
+	}
+	result := app.issues.owner.screen.HandleAction(ui.EventContext{}, ui.Action{ID: "details"})
+	app.Update(result.Cmd())
+	app.View()
+	_, y := window.Position()
+	if _, tall := window.Size(); tall <= short+8 || y+tall != phoneTestRows {
+		t.Fatalf("details: %d rows at %d, was %d", tall, y, short)
 	}
 }

@@ -39,6 +39,9 @@ type Event struct {
 	// Finger marks a wheel event that a finger dragging the content sent
 	// (Host.SetCoarsePointer); see WheelRows.
 	Finger bool
+	// rows is what a notch of a mouse wheel moves (WheelEffort); 0 is a
+	// single notch.
+	rows int
 }
 
 // KeyEvent returns a key-press event.

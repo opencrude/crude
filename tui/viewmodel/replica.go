@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/agent/session"
 	"crude/core/shellport"
 	"crude/workspace"
 )
@@ -42,6 +43,9 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 		arrival, m.workspaces.resourceArrival = m.workspaces.resourceArrival, nil
 		if arrival == nil {
 			focus = m.initialAgentFocus(applied.Attached)
+			if focus == "" {
+				commands = append(commands, m.returnToChat())
+			}
 		}
 	}
 	for _, id := range applied.Attached {
@@ -169,6 +173,21 @@ func (m *App) initialAgentFocus(attached []string) string {
 		}
 	}
 	return ""
+}
+
+// SetReturnToChat makes this shell open the chat again that this client had on
+// the screen. A phone stops the page of an app at any time, so its shell goes
+// on where the person was; a new terminal window starts at the home.
+func (m *App) SetReturnToChat() { m.savedViews.returnToChat = true }
+
+func (m *App) returnToChat() tea.Cmd {
+	again := m.savedViews.returnToChat && m.savedViews.agentShown && !m.AgentView.IsHidden(m.savedViews.agent)
+	m.savedViews.returnToChat = false
+	id, ok := session.OfRootAgent(m.savedViews.agent)
+	if !again || !ok {
+		return nil
+	}
+	return m.remoteSessionCommand(id)
 }
 
 // CloseWorkspaceAttachment releases this shell only, including after switching.

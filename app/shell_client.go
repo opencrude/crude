@@ -19,6 +19,7 @@ import (
 	"crude/app/internal/corefiles"
 	"crude/app/internal/desktop"
 	"crude/app/internal/winaccess"
+	"crude/app/shellstart"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/gofrs/flock"
@@ -180,25 +181,12 @@ func openShellDraftProfile(home, profile string) (*shellDraftProfile, error) {
 		return nil, fmt.Errorf("%w: %q; choose another --client-profile", ErrClientProfileBusy, profile)
 	}
 	path := filepath.Join(DataDir(home), "client-state.db")
-	store, err := clientstate.Open(path)
-	if err != nil {
-		_ = lock.Unlock()
-		return nil, err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	attachment, err := store.Acquire(ctx, profile, clientstate.AcquireOptions{})
-	if errors.Is(err, clientstate.ErrAttached) {
-		// This OS lock excludes another running owner. Only now observe the
-		// authoritative crash-left epoch and request its exact CAS takeover.
-		state, inspectErr := store.Profile(ctx, profile)
-		err = inspectErr
-		if err == nil {
-			attachment, err = store.Acquire(ctx, profile, clientstate.AcquireOptions{Takeover: true, ExpectedEpoch: state.Epoch})
-		}
-	}
+	// The OS lock above excludes another running owner, so an attachment
+	// that is still open there is crash-left.
+	store, attachment, err := clientstate.OpenProfile(ctx, path, profile)
 	if err != nil {
-		_ = store.Close()
 		_ = lock.Unlock()
 		return nil, err
 	}
@@ -336,8 +324,8 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	// A shell hosted for a browser runs its pages on the browser's terminal.
 	var pageOptions []tea.ProgramOption
 	if hosted := flags.webShell; hosted != nil {
-		ctx = hosted.terminal.Context
-		pageOptions = hosted.terminal.ProgramOptions()
+		ctx = hosted.Terminal.Context
+		pageOptions = hosted.Terminal.ProgramOptions()
 		dial = func(ctx context.Context, id string) (*coreclient.Client, error) {
 			return coreclient.DialDevice(ctx, localCarrier(DataDir(home)), id, hosted.device)
 		}
@@ -492,15 +480,18 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		}
 	}
 	selection.DataUpdate = nil
+	if flags.webShell != nil && flags.webShell.resume {
+		shellstart.OpenLast(&selection)
+	}
 	entry := coreprotocol.EntryIntent{Explicit: explicit}
 	if flags.CoreHandover != "" {
 		entry = flags.handoverEntry
 	}
-	selectedRoot, ws, startupIssues, err := attachStartupSelection(ctx, root, flags.CoreHandover != "", entry, selection,
+	selectedRoot, ws, startupIssues, err := shellstart.Attach(ctx, root, flags.CoreHandover != "", entry, selection,
 		func(ctx context.Context, initial coreprotocol.StartupSnapshot) (startuptui.Selection, error) {
 			var viewer *hostterm.Terminal
 			if flags.webShell != nil {
-				viewer = flags.webShell.terminal
+				viewer = flags.webShell.Terminal
 			}
 			selected, err := startuptui.Run(ctx, navigation, initial, viewer)
 			if err == nil && selected.Root != "" && selected.Root != initial.Root {
@@ -549,7 +540,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	// A hosted shell shows them on the browser that views it instead.
 	var notifier viewmodel.DesktopNotifier
 	if flags.webShell != nil {
-		notifier = flags.webShell.notifier
+		notifier = flags.webShell.Notifier
 	} else {
 		desktop := desktopnotify.Start(desktopnotify.Identity{AppID: "Crude", Name: "Crude", IconPNG: assets.IconPNG, Dir: filepath.Join(DataDir(home), "notifications")})
 		defer desktop.Close()
@@ -575,7 +566,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		options = append(options, tui.WithCommandExampleContext(context))
 	}
 	if flags.webShell != nil {
-		options = append(options, tui.WithTerminal(flags.webShell.terminal))
+		options = append(options, tui.WithTerminal(flags.webShell.Terminal), tui.WithReturnToChat())
 	} else {
 		options = append(options, tui.WithDesktopWindows(func(ctx context.Context, target viewmodel.WindowTarget) error {
 			return launchWindow(ctx, home, target, desktop.StartWindow)
@@ -601,7 +592,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			options = append(options, tui.WithCoreRestart(restart))
 		}
 	}
-	terminal, err := tui.Start(ws, providerPresets(), nil, lg, options...)
+	terminal, err := tui.Start(ws, shellstart.ProviderPresets(), nil, lg, options...)
 	if err != nil {
 		return fmt.Errorf("start terminal UI: %w", err)
 	}
