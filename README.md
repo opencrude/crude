@@ -138,7 +138,7 @@ Crude is beta and ships often. Version 1 needs the six gates below and two addit
 |---|---|---|
 | **1. Weak-machine smoothness** | No visible slowdown on a ThinkPad T450-class laptop (dual-core CPU, 8 GiB RAM, SSD): input-to-paint at most 16 ms at p95, and no stall over 32 ms. | Open |
 | **2. Trampoline sandbox** | The workspace runs in a throwaway [microsandbox](https://github.com/superradcompany/microsandbox) microVM. A second Crude core on the host hides host details and audits every message in and out. | Open |
-| **3. History import** | Browse, search and import sessions from other coding agents (Claude Code, Codex, Cursor, Gemini CLI, OpenCode and more) in a browser like [agent-dump](https://github.com/xingkaixin/agent-dump). | Open |
+| **3. History import** | Search, preview and import sessions from Codex, Claude Code, Cursor, Gemini CLI, OpenCode, Kimi, Droid and Pi without changing the originals. [Implementation task](docs/issues/2026-12-24-external-session-import.md) · [AgentsView readers](third_party/agentsview/CRUDE.md) · [agent-dump browser reference](https://github.com/xingkaixin/agent-dump) | Open |
 | **4. Native ACP** | Run vendor agents over the [Agent Client Protocol](https://agentclientprotocol.com/) with your own login and subscription, within the vendor's terms. Crude does not copy, store or proxy your credentials. | Open |
 | **5. Bidirectional text** | Right-to-left languages in every pane. | Shipped |
 | **6. Plugins** | WebAssembly plugins hosted by wazero, using Crude's own TUI components. The registry ships with an HTTP client, a database browser and a research notebook. | Open |
