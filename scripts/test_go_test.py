@@ -16,10 +16,8 @@ class GoGroupsTests(unittest.TestCase):
         self.assertCountEqual([name for group in groups for name in group], names)
         for name in names:
             self.assertEqual(sum(bool(re.fullmatch(test_go.pattern(group), name)) for group in groups), 1)
-        self.assertEqual(groups[-2:], [
-            ["TestBrowseHugeFlatDirectoryAndOffset"],
-            ["TestUploadBlackholeRecoveryDurableOwners"],
-        ])
+        # Each stress case runs alone, after the ordinary groups.
+        self.assertEqual(groups[-len(test_go.STRESS_TESTS):], [[name] for name in sorted(test_go.STRESS_TESTS)])
 
     def test_empty_and_small_collections(self):
         self.assertEqual(test_go.partition([]), [])
