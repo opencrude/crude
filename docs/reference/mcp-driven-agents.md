@@ -114,7 +114,10 @@ many tunnels. A call therefore belongs to the turn and not to the request:
 - A call without one gets an answer after 50 seconds: the tool still runs, and
   the same call again waits for its result.
 - A call that the app sends again with the same tool and arguments joins the
-  first one. It never runs twice while the app misses its result.
+  first one. It never runs twice while the app misses its result. This counts
+  too when the first request still looks open, because a tunnel does not always
+  tell that the app closed it. Equal calls that arrive within two seconds are
+  separate calls of one batch.
 - A request that the app closes does not stop the tool. The result goes to the
   app with its next answer. A tool that only waits, such as `wait`, ends.
 - When two requests in a row end after the same time, that time is the app's

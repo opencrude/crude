@@ -223,6 +223,68 @@ func TestLongCallAnswersInTimeAndRunsOnce(t *testing.T) {
 	}
 }
 
+// A tunnel can hide that the app closed its request. The app's second request
+// for the same call joins the first one, and gets what waits for the app. Equal
+// calls of one batch stay two calls.
+func TestCallAskedAgainThroughATunnelRunsOnce(t *testing.T) {
+	h, address := newTestHost(t)
+	h.timing.batchWait = 200 * time.Millisecond
+	var runs atomic.Int32
+	release := make(chan struct{})
+	run := startRun(t, "gemini", "go", func(ctx context.Context, name string, params map[string]any) (tools.ToolResult, error) {
+		runs.Add(1)
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return echoTool(ctx, name, params)
+	})
+	session := connect(t, t.Context(), address.Endpoint(testKey), "Gemini", true)
+	defer session.Close()
+	answers := make(chan string, 4)
+	ask := func(path string) {
+		go func() {
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "read_file", Arguments: map[string]any{"path": path}})
+			if err != nil {
+				answers <- err.Error()
+				return
+			}
+			answers <- resultText(result)
+		}()
+	}
+	await := func(want int32) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); runs.Load() < want; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%d calls run, want %d", runs.Load(), want)
+			}
+		}
+	}
+	ask("a.txt")
+	await(1)
+	time.Sleep(300 * time.Millisecond)
+	ask("a.txt") // the app asks again; the first request still looks open
+	time.Sleep(200 * time.Millisecond)
+	message := provider.NewTextMessage("user", "use the blue one")
+	message.Origin, message.InternalID = provider.OriginHumanSteering, "input-2"
+	run.runtime <- turnloop.RuntimeMessage{Message: message}
+	close(release)
+	first, second := <-answers, <-answers
+	if runs.Load() != 1 || !strings.Contains(first, "read a.txt") || !strings.Contains(second, "read a.txt") {
+		t.Fatalf("%d runs: %q, %q", runs.Load(), first, second)
+	}
+	if strings.Count(first+second, "use the blue one") != 1 {
+		t.Fatalf("the person's message: %q, %q", first, second)
+	}
+	ask("b.txt")
+	ask("b.txt")
+	<-answers
+	<-answers
+	if runs.Load() != 3 {
+		t.Fatalf("two equal calls of a batch made %d runs", runs.Load()-1)
+	}
+}
+
 // An app that closes a request, for example at its own time limit, gets the
 // result with its next answer. Crude learns the limit and answers before it.
 func TestClosedRequestKeepsItsResult(t *testing.T) {

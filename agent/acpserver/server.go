@@ -126,7 +126,7 @@ func (s *server) Initialize(_ context.Context, req acp.InitializeRequest) (acp.I
 		AgentInfo:       &acp.Implementation{Name: "crude", Title: new("Crude"), Version: s.version},
 		AgentCapabilities: acp.AgentCapabilities{
 			LoadSession:        true,
-			PromptCapabilities: acp.PromptCapabilities{EmbeddedContext: true},
+			PromptCapabilities: acp.PromptCapabilities{EmbeddedContext: true, Image: true, Audio: true},
 			SessionCapabilities: acp.SessionCapabilities{
 				Close:        &acp.SessionCloseCapabilities{},
 				Fork:         &acp.SessionForkCapabilities{},
@@ -488,11 +488,14 @@ func (s *server) Prompt(ctx context.Context, req acp.PromptRequest) (acp.PromptR
 	if err != nil {
 		return acp.PromptResponse{}, err
 	}
-	text := promptText(req.Prompt)
-	if strings.TrimSpace(text) == "" {
-		return acp.PromptResponse{}, acp.NewInvalidParams(map[string]string{"error": "The prompt is empty."})
+	input, err := l.readPrompt(ctx, req.Prompt)
+	if ctx.Err() != nil {
+		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
 	}
-	t, err := l.prompt(ctx, text)
+	if err != nil {
+		return acp.PromptResponse{}, err
+	}
+	t, err := l.prompt(ctx, input)
 	if ctx.Err() != nil && t == nil {
 		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
 	}
@@ -545,9 +548,9 @@ func (s *server) HandleExtensionMethod(ctx context.Context, method string, param
 	if err != nil {
 		return nil, err
 	}
-	text := promptText(req.Prompt)
-	if strings.TrimSpace(text) == "" {
-		return nil, acp.NewInvalidParams(map[string]string{"error": "The prompt is empty."})
+	input, err := l.readPrompt(ctx, req.Prompt)
+	if err != nil {
+		return nil, err
 	}
 	outcome := func(name string) (any, error) { return map[string]string{"outcome": name}, nil }
 	l.sp.mu.Lock()
@@ -560,7 +563,7 @@ func (s *server) HandleExtensionMethod(ctx context.Context, method string, param
 	if running != nil {
 		target = running.target
 	}
-	t, err := l.submit(ctx, text)
+	t, err := l.submit(ctx, input)
 	if err != nil {
 		return nil, err
 	}

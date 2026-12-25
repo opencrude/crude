@@ -1,9 +1,13 @@
 package acpserver
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
@@ -40,8 +44,9 @@ func model(t *testing.T) *httptest.Server {
 
 // toolResults records the tool results that the model received.
 type toolResults struct {
-	mu   sync.Mutex
-	seen []string
+	mu     sync.Mutex
+	seen   []string
+	images int // pictures in the last request
 }
 
 func (r *toolResults) all() string {
@@ -62,6 +67,11 @@ func recordingModel(t *testing.T) (*httptest.Server, *toolResults) {
 			} `json:"messages"`
 		}
 		_ = json.Unmarshal(raw, &request)
+		if strings.Contains(string(raw), "please look") {
+			results.mu.Lock()
+			results.images = strings.Count(string(raw), "data:image/png;base64,")
+			results.mu.Unlock()
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		send := func(chunk string) {
 			_, _ = fmt.Fprintf(w, "data: %s\n\n", chunk)
@@ -363,6 +373,47 @@ func TestPromptStreamsTheAnswer(t *testing.T) {
 	}
 	if got := agentText(c.take(created.SessionId)); got != "Reply: again" {
 		t.Fatalf("second agent text = %q", got)
+	}
+}
+
+// A picture and a file that come with a prompt reach the model, and stay with
+// the session as attachments of the composer do.
+func TestPromptTakesPicturesAndFiles(t *testing.T) {
+	server, results := recordingModel(t)
+	root := t.TempDir()
+	conn, c := connect(t, runtime(t, server.URL), root)
+	created, err := conn.NewSession(t.Context(), acp.NewSessionRequest{Cwd: root, McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	encoded := base64.StdEncoding.EncodeToString(picture.Bytes())
+	mime := "text/plain"
+	blob := acp.ResourceBlock(acp.EmbeddedResourceResource{BlobResourceContents: &acp.BlobResourceContents{
+		Uri: "attachment:notes.txt", MimeType: &mime, Blob: base64.StdEncoding.EncodeToString([]byte("the word is lantern")),
+	}})
+	response, err := conn.Prompt(t.Context(), acp.PromptRequest{SessionId: created.SessionId, Prompt: []acp.ContentBlock{
+		acp.TextBlock("please look at"), acp.ImageBlock(encoded, "image/png"), acp.TextBlock("and"), acp.ImageBlock(encoded, "image/png"), blob, acp.TextBlock("then say seen"),
+	}})
+	if err != nil || response.StopReason != acp.StopReasonEndTurn {
+		t.Fatalf("prompt = %+v %v", response, err)
+	}
+	results.mu.Lock()
+	images := results.images
+	results.mu.Unlock()
+	if images != 2 {
+		t.Errorf("the model got %d pictures", images)
+	}
+	// The model of the test repeats what follows its prompt.
+	if updates := c.take(created.SessionId); !strings.Contains(agentText(updates), "Reference [notes.txt]") || userText(updates) != "" {
+		t.Errorf("updates %s", mustJSON(updates))
+	}
+	_, err = conn.Prompt(t.Context(), acp.PromptRequest{SessionId: created.SessionId, Prompt: []acp.ContentBlock{acp.ImageBlock("bm90IGEgcGljdHVyZQ==", "image/png")}})
+	if err == nil || !strings.Contains(err.Error(), "attachment") {
+		t.Errorf("a broken picture = %v", err)
 	}
 }
 

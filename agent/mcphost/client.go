@@ -45,6 +45,9 @@ type timing struct {
 	// limitFloor is the shortest wait that can be the client's own limit.
 	// A request that ends sooner was stopped by the person.
 	limitFloor time.Duration
+	// batchWait is how far apart the calls of one batch can arrive. The same
+	// call after that is the app asking again, not a second call.
+	batchWait time.Duration
 	// wrongKeyWait slows down guesses of an access key.
 	wrongKeyWait time.Duration
 }
@@ -58,6 +61,7 @@ var defaultTiming = timing{
 	toolsWait:      30 * time.Second,
 	answerWait:     50 * time.Second,
 	limitFloor:     20 * time.Second,
+	batchWait:      2 * time.Second,
 	wrongKeyWait:   time.Second,
 }
 
@@ -83,6 +87,7 @@ type call struct {
 	name string
 	// key is the same for a call that the client sends again.
 	key    string
+	began  time.Time
 	turn   *drivenTurn
 	cancel context.CancelFunc
 	done   chan struct{} // closes when content and failed are set
@@ -90,8 +95,10 @@ type call struct {
 	content []mcp.Content
 	failed  bool
 
-	// waits reports that a request of the client waits for the result.
-	waits bool
+	// waits reports that a request of the client waits for the result, and
+	// waiter counts the requests that did: only the last one counts.
+	waits  bool
+	waiter int
 	// asks are the decisions that the person in the app may answer while
 	// this call waits.
 	asks chan *ask
@@ -575,7 +582,7 @@ func (c *client) serve(ctx context.Context, request *mcp.CallToolRequest, argume
 		defer timer.Stop()
 		expired = timer.C
 	}
-	next := c.adopt(callKey(name, arguments))
+	next, waiter := c.adopt(callKey(name, arguments))
 	for next == nil {
 		c.mu.Lock()
 		if turn := c.turn; turn != nil {
@@ -583,7 +590,7 @@ func (c *client) serve(ctx context.Context, request *mcp.CallToolRequest, argume
 				c.mu.Unlock()
 				return mcptools.Error("This Crude agent has no tool named " + name + " now. List the tools again."), nil
 			}
-			next = c.beginLocked(turn, name, arguments)
+			next, waiter = c.beginLocked(turn, name, arguments), 1
 			c.mu.Unlock()
 			break
 		}
@@ -613,7 +620,7 @@ func (c *client) serve(ctx context.Context, request *mcp.CallToolRequest, argume
 	for {
 		select {
 		case <-next.done:
-			return c.answer(ctx, next), nil
+			return c.answer(ctx, next, waiter), nil
 		case pending := <-next.asks:
 			go c.acct.elicit(ctx, request.Session, next, pending)
 		case <-progress.Due():
@@ -624,14 +631,14 @@ func (c *client) serve(ctx context.Context, request *mcp.CallToolRequest, argume
 				timer.Reset(limit)
 				continue
 			}
-			return c.postpone(ctx, next), nil
+			return c.postpone(ctx, next, waiter), nil
 		case <-c.acct.closed:
 			return mcptools.Error(accountChanged), nil
 		case <-ctx.Done():
-			c.leave(next, time.Since(started))
+			c.leave(next, waiter, time.Since(started))
 			return nil, ctx.Err()
 		case <-gone:
-			c.leave(next, time.Since(started))
+			c.leave(next, waiter, time.Since(started))
 			return nil, errClientGone
 		}
 	}
@@ -656,21 +663,27 @@ func callKey(name, arguments string) string {
 }
 
 // adopt returns the call that the client sends again: one with the same tool
-// and arguments whose result the client did not get. It runs once.
-func (c *client) adopt(key string) *call {
+// and arguments whose result the client did not get. It runs once. A tunnel
+// does not always tell that the app closed its request, so a call whose request
+// looks open counts too, unless both can belong to one batch.
+func (c *client) adopt(key string) (*call, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var found *call
 	for candidate := range c.calls {
-		if candidate.key == key && !candidate.waits && (found == nil || candidate.seq < found.seq) {
+		again := !candidate.waits || time.Since(candidate.began) > c.acct.h.timing.batchWait
+		if candidate.key == key && again && (found == nil || candidate.seq < found.seq) {
 			found = candidate
 		}
 	}
-	if found != nil {
-		found.waits = true
-		c.offerLocked()
+	if found == nil {
+		return nil, 0
 	}
-	return found
+	c.releaseAsksLocked(found)
+	found.waits = true
+	found.waiter++
+	c.offerLocked()
+	return found, found.waiter
 }
 
 // beginLocked starts a new call in the agent's turn.
@@ -684,7 +697,7 @@ func (c *client) beginLocked(turn *drivenTurn, name, arguments string) *call {
 	}
 	c.seq++
 	ctx, cancel := context.WithCancel(turn.ctx)
-	next := &call{seq: c.seq, name: name, key: callKey(name, arguments), turn: turn, cancel: cancel, done: make(chan struct{}), waits: true, asks: make(chan *ask, 4)}
+	next := &call{seq: c.seq, name: name, key: callKey(name, arguments), began: time.Now(), turn: turn, cancel: cancel, done: make(chan struct{}), waits: true, waiter: 1, asks: make(chan *ask, 4)}
 	c.calls[next] = struct{}{}
 	go func() {
 		defer cancel()
@@ -730,16 +743,28 @@ func (c *client) untakenLocked() []*call {
 }
 
 // answer gives the client the result of a call, with what else waits for it.
-func (c *client) answer(ctx context.Context, next *call) *mcp.CallToolResult {
+func (c *client) answer(ctx context.Context, next *call, waiter int) *mcp.CallToolResult {
 	c.mu.Lock()
-	delete(c.calls, next)
+	last := next.waiter == waiter
+	if last {
+		delete(c.calls, next)
+	}
 	c.mu.Unlock()
+	if !last {
+		// The app asked again, so nobody reads this answer. What else waits
+		// for the app goes with the other one.
+		return &mcp.CallToolResult{Content: next.content, IsError: next.failed}
+	}
 	return &mcp.CallToolResult{Content: append(slices.Clone(next.content), c.news(ctx)...), IsError: next.failed}
 }
 
 // postpone answers a call that runs longer than the client waits.
-func (c *client) postpone(ctx context.Context, next *call) *mcp.CallToolResult {
+func (c *client) postpone(ctx context.Context, next *call, waiter int) *mcp.CallToolResult {
 	c.mu.Lock()
+	if next.waiter != waiter {
+		c.mu.Unlock()
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: prompt.ToolStillRuns(next.name, "")}}}
+	}
 	next.waits = false
 	c.releaseAsksLocked(next)
 	decision := ""
@@ -786,9 +811,12 @@ func (c *client) news(ctx context.Context) []mcp.Content {
 // leave records that the client closed the request of a call. The call runs to
 // its end, and the client gets the result with a later answer. A tool that
 // only waits ends at once.
-func (c *client) leave(gone *call, waited time.Duration) {
+func (c *client) leave(gone *call, waiter int, waited time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if gone.waiter != waiter {
+		return
+	}
 	gone.waits = false
 	c.releaseAsksLocked(gone)
 	if turnloop.OnlyWaits(gone.name) {

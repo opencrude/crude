@@ -372,12 +372,12 @@ func costEqual(a, b *acp.Cost) bool {
 // prompt sends one prompt and returns the turn that answers it. A new prompt
 // replaces the one that runs: the connection cancelled that one when the new
 // prompt arrived, so the new one starts when it stopped.
-func (l *live) prompt(ctx context.Context, text string) (*turn, error) {
+func (l *live) prompt(ctx context.Context, input promptInput) (*turn, error) {
 	for {
 		l.sp.mu.Lock()
 		before := l.turn
 		if before == nil {
-			t, err := l.submit(ctx, text)
+			t, err := l.submit(ctx, input)
 			l.sp.mu.Unlock()
 			return t, err
 		}
@@ -394,7 +394,8 @@ func (l *live) prompt(ctx context.Context, text string) (*turn, error) {
 
 // submit sends one input and returns the turn that answers it: the turn that
 // runs when it takes the input, else a new one. It runs under space.mu.
-func (l *live) submit(ctx context.Context, text string) (*turn, error) {
+func (l *live) submit(ctx context.Context, input promptInput) (*turn, error) {
+	text := input.text
 	node := l.sp.view.AgentMgr.Node(l.agentID)
 	if node == nil || node.State == nil {
 		return nil, acp.NewInternalError(map[string]string{"error": "The session is not open in Crude."})
@@ -403,7 +404,7 @@ func (l *live) submit(ctx context.Context, text string) (*turn, error) {
 	l.srv.revision++
 	var result coreprotocol.InputResult
 	l.echo[text]++
-	if err := l.sp.call(ctx, coreprotocol.SubmitInput, &coreprotocol.InputRequest{AgentID: l.agentID, Text: text, DraftRevision: l.srv.revision}, &result); err != nil {
+	if err := l.sp.call(ctx, coreprotocol.SubmitInput, &coreprotocol.InputRequest{AgentID: l.agentID, Text: text, ReferenceIDs: input.ids, AttachmentSpans: input.spans, DraftRevision: l.srv.revision}, &result); err != nil {
 		l.echo[text]--
 		return nil, err
 	}
