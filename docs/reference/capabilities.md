@@ -266,6 +266,28 @@ protocol responses and bounded evidence still apply.
   discovered issuer. Crude sends the secret only to its validated token endpoint
   on that issuer's origin, never to the MCP resource or through a redirect. The
   token file does not contain a copy of the managed secret.
+- **Sign-in** has five choices. The connection stores the choice in `auth`:
+
+  | Choice | `auth` | Needs |
+  |---|---|---|
+  | Not needed | `none` | nothing |
+  | In the browser | `oauth` | a person signs in; the values above are optional |
+  | Through your company | `company` | issuer, client ID and the company's address and client ID; a person signs in at the company once, or an identity token proves who they are |
+  | With a service key | `client_credentials` | issuer, client ID and client secret; the secret can be a PEM private key (EC, RSA or Ed25519), which then signs each request |
+  | With a workload identity | `workload` | issuer, client ID and an identity token |
+
+  An identity token is a reference: `secret:NAME`, `env:NAME` or `file:` with a
+  full path. Crude reads it again for each token request, because platforms
+  replace it. It refuses a pasted token.
+- The last three get a new access token when the old one ends. A sign-in server
+  that refuses is not asked again, in this or another way, until the next
+  **Connect**. Access tokens of these ways stay in memory. The company sign-in is
+  stored like a browser sign-in; Crude renews it when the company's server allows
+  that, and **Sign out** removes it.
+- An MCP server that asks for DPoP (RFC 9449) in its challenge gets a token that
+  is bound to a key of the connection, and a new proof with each request. A
+  server that asks only for a bearer token gets one, also when its sign-in server
+  offers DPoP. `agent/mcpclient/proof.go` owns this.
 - If a Bearer challenge asks for more access, Crude stops the request and shows
   the scopes. The connection keeps the challenge until the user signs in again,
   disconnects, or changes the connection. Only a new **Sign in** can ask for the

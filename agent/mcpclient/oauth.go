@@ -30,19 +30,33 @@ type credential struct {
 	Binding  string
 	Config   oauth2.Config
 	Token    oauth2.Token
+	// ProofKey is the key that the token is bound to, or nothing.
+	ProofKey []byte `json:",omitempty"`
+	// IdentityToken is what a company sign-in gave. Config and Token then
+	// belong to the company's server.
+	IdentityToken string `json:",omitempty"`
 }
 
 var errNeedsSignIn = errors.New("MCP needs sign-in; use explicit Sign in")
 
 func validateOAuth(config captypes.ConnectionConfig) error {
-	if config.Auth != "oauth" {
-		if config.OAuthClientID != "" || config.OAuthMetadataURL != "" || config.OAuthIssuer != "" || config.CredentialRef != "" || len(config.OAuthScopes) != 0 {
+	if !config.SignsIn() {
+		if config.Auth != "" && config.Auth != captypes.AuthNone {
+			return errors.New("unknown way to sign in; choose one in MCP settings")
+		}
+		if config.IdentityToken+config.IdentityIssuer+config.IdentityClientID+config.IdentitySecret != "" || config.OAuthClientID != "" || config.OAuthMetadataURL != "" || config.OAuthIssuer != "" || config.CredentialRef != "" || len(config.OAuthScopes) != 0 {
 			return errors.New("OAuth is not selected; select OAuth to save these settings")
 		}
 		return nil
 	}
 	if config.Transport != "http" {
 		return errors.New("OAuth requires a Streamable HTTP connection")
+	}
+	if config.Auth != captypes.AuthBrowser {
+		return validateGrant(config)
+	}
+	if config.IdentityToken+config.IdentityIssuer+config.IdentityClientID+config.IdentitySecret != "" {
+		return errors.New("identity settings do not go with sign-in in the browser")
 	}
 	if config.OAuthMetadataURL != "" {
 		u, err := url.Parse(config.OAuthMetadataURL)
@@ -76,7 +90,12 @@ func oauthURL(u *url.URL) bool {
 }
 
 func oauthBinding(config captypes.ConnectionConfig) string {
-	binding, _ := json.Marshal([]any{config.Scope, config.OAuthClientID, config.OAuthMetadataURL, config.OAuthIssuer, config.CredentialRef, config.OAuthScopes})
+	parts := []any{config.Scope, config.OAuthClientID, config.OAuthMetadataURL, config.OAuthIssuer, config.CredentialRef, config.OAuthScopes}
+	if config.Auth == captypes.AuthCompany {
+		// The stored sign-in belongs to the company's server.
+		parts = []any{config.Scope, config.Auth, config.IdentityIssuer, config.IdentityClientID, config.IdentitySecret}
+	}
+	binding, _ := json.Marshal(parts)
 	return digest(binding)
 }
 
@@ -104,6 +123,7 @@ type durableTokenSource struct {
 	err        error
 	lifetime   context.Context
 	epoch      uint64
+	proofs     *tokenProofs
 }
 
 type tokenRefreshError struct{ cause error }
@@ -149,13 +169,17 @@ func (source *durableTokenSource) Token() (*oauth2.Token, error) {
 		// Do not expose token endpoint response bodies or retry a remote write.
 		return nil, &tokenRefreshError{cause: err}
 	}
+	source.proofs.bind(token)
 	if token != source.last {
 		saved := source.credential
 		saved.Token = *token
+		if identity, _ := token.Extra("id_token").(string); identity != "" && saved.IdentityToken != "" {
+			saved.IdentityToken = identity
+		}
 		if err := source.manager.persistToken(source.lifetime, source.epoch, saved); err != nil {
 			return nil, err
 		}
-		source.credential.Token, source.last = *token, token
+		source.credential, source.last = saved, token
 	}
 	return token, nil
 }
@@ -255,6 +279,7 @@ type oauthTransport struct {
 	clientID string
 	base     http.RoundTripper
 	tokenURL string
+	proofs   *tokenProofs
 }
 
 func (transport oauthTransport) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -281,6 +306,9 @@ func (transport oauthTransport) RoundTrip(request *http.Request) (*http.Response
 		request.ContentLength = int64(len(body))
 		request.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(body)), nil }
 	}
+	if transport.proofs.active() && request.Method == http.MethodPost && request.Header.Get("Content-Type") == "application/x-www-form-urlencoded" {
+		return transport.proofs.send(transport.base, request, "", refusedToken)
+	}
 	return transport.base.RoundTrip(request)
 }
 
@@ -290,9 +318,9 @@ func (transport oauthTransport) CloseIdleConnections() {
 	}
 }
 
-func oauthHTTPClient(clientID, tokenURL string) *http.Client {
+func oauthHTTPClient(clientID, tokenURL string, proofs *tokenProofs) *http.Client {
 	client := network.NewClient(30 * time.Second)
-	client.Transport = oauthTransport{clientID: clientID, base: client.Transport, tokenURL: tokenURL}
+	client.Transport = oauthTransport{clientID: clientID, base: client.Transport, tokenURL: tokenURL, proofs: proofs}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return client
 }
@@ -366,20 +394,25 @@ func (access *oauthAccess) Authorize(ctx context.Context, request *http.Request,
 }
 
 func bearerChallenge(response *http.Response) map[string]string {
-	challenges, err := oauthex.ParseWWWAuthenticate(response.Header.Values("WWW-Authenticate"))
-	if err != nil {
-		return nil
-	}
-	var params map[string]string
-	for _, challenge := range challenges {
-		if challenge.Scheme == "bearer" {
-			if params != nil {
+	var bearer, bound map[string]string
+	for _, challenge := range challengesOf(response) {
+		switch challenge.Scheme {
+		case "bearer":
+			if bearer != nil {
 				return nil
 			}
-			params = challenge.Params
+			bearer = challenge.Params
+		case "dpop":
+			if bound != nil {
+				return nil
+			}
+			bound = challenge.Params
 		}
 	}
-	return params
+	if bound != nil {
+		return bound
+	}
+	return bearer
 }
 
 func challengedScopes(raw string) []string {
@@ -425,15 +458,15 @@ func (manager *Manager) showScopeChallenge(entry *connection) {
 	manager.reportAttention(entry)
 }
 
-func (manager *Manager) newTokenSource(lifetime context.Context, epoch uint64, saved credential, configuration oauth2.Config, client *http.Client) *durableTokenSource {
+func (manager *Manager) newTokenSource(lifetime context.Context, epoch uint64, saved credential, configuration oauth2.Config, client *http.Client, proofs *tokenProofs) *durableTokenSource {
 	refreshContext := context.WithValue(lifetime, oauth2.HTTPClient, client)
 	initial := &saved.Token
 	return &durableTokenSource{source: configuration.TokenSource(refreshContext, initial), manager: manager, last: initial,
-		credential: saved, lifetime: lifetime, epoch: epoch, endpoint: configuration.Endpoint, scopes: slices.Clone(configuration.Scopes)}
+		credential: saved, lifetime: lifetime, epoch: epoch, endpoint: configuration.Endpoint, scopes: slices.Clone(configuration.Scopes), proofs: proofs}
 }
 
 func (manager *Manager) confidentialTokenEndpoint(ctx context.Context, config captypes.ConnectionConfig) (string, error) {
-	client := oauthHTTPClient("", "")
+	client := oauthHTTPClient("", "", &tokenProofs{})
 	defer client.CloseIdleConnections()
 	metadata, err := auth.GetAuthServerMetadata(ctx, config.OAuthIssuer, client)
 	if err != nil || metadata == nil {
@@ -459,7 +492,7 @@ func sameAuthorizationEndpoint(browserURL, previous string) bool {
 	return err == nil && oldErr == nil && current.Scheme == original.Scheme && current.Host == original.Host && current.EscapedPath() == original.EscapedPath()
 }
 
-func (manager *Manager) oauthHandler(ctx context.Context, config captypes.ConnectionConfig, lifetime context.Context, epoch uint64, interactive bool, challenge *scopeChallenge) (auth.OAuthHandler, func(), error) {
+func (manager *Manager) oauthHandler(ctx context.Context, config captypes.ConnectionConfig, lifetime context.Context, epoch uint64, interactive bool, challenge *scopeChallenge, proofs *tokenProofs) (auth.OAuthHandler, func(), error) {
 	cleanup := func() {}
 	access := &oauthAccess{manager: manager, config: config, epoch: epoch, lifetime: lifetime}
 	secret := ""
@@ -475,6 +508,9 @@ func (manager *Manager) oauthHandler(ctx context.Context, config captypes.Connec
 			return nil, cleanup, err
 		}
 		if saved != nil {
+			if err := proofs.restore(saved.ProofKey); err != nil {
+				return nil, cleanup, err
+			}
 			tokenURL := ""
 			credentialConfig := saved.Config
 			if secret != "" {
@@ -486,9 +522,9 @@ func (manager *Manager) oauthHandler(ctx context.Context, config captypes.Connec
 			} else if credentialConfig.ClientSecret == "" {
 				credentialConfig.Endpoint.AuthStyle = oauth2.AuthStyleInParams
 			}
-			client := oauthHTTPClient(publicClientID(config), tokenURL)
+			client := oauthHTTPClient(publicClientID(config), tokenURL, proofs)
 			context.AfterFunc(lifetime, client.CloseIdleConnections)
-			access.source = manager.newTokenSource(lifetime, epoch, *saved, credentialConfig, client)
+			access.source = manager.newTokenSource(lifetime, epoch, *saved, credentialConfig, client, proofs)
 			manager.mu.Lock()
 			if entry := manager.connections[config.ID]; entry != nil && entry.epoch == epoch {
 				entry.rememberToken(saved.Token)
@@ -511,99 +547,29 @@ func (manager *Manager) oauthHandler(ctx context.Context, config captypes.Connec
 	if challenge != nil {
 		tokenURL = challenge.tokenEndpoint
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	browser, err := manager.openBrowserFlow(ctx, config, lifetime, epoch)
 	if err != nil {
 		return nil, cleanup, err
 	}
-	redirect := "http://" + listener.Addr().String() + "/callback"
-	callback := make(chan string, 1)
-	flow := &authorizationFlow{callback: callback, redirect: redirect, epoch: epoch}
-	manager.mu.Lock()
-	if entry := manager.connections[config.ID]; manager.closed || entry == nil || entry.epoch != epoch || ctx.Err() != nil {
-		manager.mu.Unlock()
-		_ = listener.Close()
-		return nil, cleanup, context.Canceled
-	}
-	manager.authCallbacks[config.ID] = flow
-	manager.mu.Unlock()
-	server := &http.Server{ReadHeaderTimeout: 5 * time.Second}
-	var once sync.Once
-	cleanup = func() {
-		once.Do(func() {
-			// Receiving the code wakes the token exchange before this handler has
-			// returned. Graceful bounded shutdown lets its HTTP acknowledgement
-			// finish rather than racing server.Close against the browser response.
-			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-			defer cancel()
-			if err := server.Shutdown(ctx); err != nil {
-				_ = server.Close()
-			}
-			manager.mu.Lock()
-			if manager.authCallbacks[config.ID] == flow {
-				delete(manager.authCallbacks, config.ID)
-			}
-			if entry := manager.connections[config.ID]; entry != nil && entry.epoch == epoch {
-				entry.state.AuthPending, entry.state.AuthURL = false, ""
-			}
-			manager.mu.Unlock()
-		})
-	}
-	stop := context.AfterFunc(lifetime, cleanup)
 	closeAuth := func() {
 		access.attemptMu.Lock()
 		access.start = nil
 		access.attemptMu.Unlock()
-		stop()
-		cleanup()
+		browser.close()
 	}
-	server.Handler = http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.URL.Path != "/callback" {
-			http.NotFound(writer, request)
-			return
-		}
-		if err := manager.submitAuthorization(config.ID, flow, redirect+"?"+request.URL.RawQuery); err != nil {
-			http.Error(writer, "This sign-in link is no longer active.", http.StatusGone)
-			return
-		}
-		_, _ = writer.Write([]byte("Authorization received. You may return to Crude."))
-	})
-	go func() { _ = server.Serve(listener) }()
-	client := oauthHTTPClient(publicClientID(config), tokenURL)
+	client := oauthHTTPClient(publicClientID(config), tokenURL, proofs)
 	context.AfterFunc(lifetime, client.CloseIdleConnections)
 	configuration := &auth.AuthorizationCodeHandlerConfig{
 		Client:                          client,
-		RedirectURL:                     redirect,
+		RedirectURL:                     browser.redirect,
 		RequestRefreshToken:             true,
-		DynamicClientRegistrationConfig: &auth.DynamicClientRegistrationConfig{Metadata: &oauthex.ClientRegistrationMetadata{RedirectURIs: []string{redirect}, ClientName: "Crude", TokenEndpointAuthMethod: "none", GrantTypes: []string{"authorization_code", "refresh_token"}, ResponseTypes: []string{"code"}}},
+		DynamicClientRegistrationConfig: &auth.DynamicClientRegistrationConfig{Metadata: &oauthex.ClientRegistrationMetadata{RedirectURIs: []string{browser.redirect}, ClientName: "Crude", TokenEndpointAuthMethod: "none", GrantTypes: []string{"authorization_code", "refresh_token"}, ResponseTypes: []string{"code"}}},
 		AuthorizationCodeFetcher: func(ctx context.Context, arguments *auth.AuthorizationArgs) (*auth.AuthorizationResult, error) {
-			defer cleanup()
 			if challenge != nil && !sameAuthorizationEndpoint(arguments.URL, challenge.authEndpoint) {
+				browser.close()
 				return nil, errors.New("authorization server changed; select Sign out, then Sign in in MCP settings")
 			}
-			manager.mu.Lock()
-			entry := manager.connections[config.ID]
-			if manager.closed || entry == nil || entry.epoch != epoch || ctx.Err() != nil {
-				manager.mu.Unlock()
-				return nil, context.Canceled
-			}
-			entry.state.AuthPending, entry.state.AuthURL = true, arguments.URL
-			manager.mu.Unlock()
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case returned := <-callback:
-				parsed, err := url.Parse(returned)
-				if err != nil {
-					return nil, errors.New("invalid authorization return URL")
-				}
-				if ctx.Err() != nil {
-					return nil, ctx.Err()
-				}
-				if parsed.Query().Get("error") != "" || parsed.Query().Get("code") == "" {
-					return nil, errors.New("MCP authorization was declined")
-				}
-				return &auth.AuthorizationResult{Code: parsed.Query().Get("code"), State: parsed.Query().Get("state"), Iss: parsed.Query().Get("iss")}, nil
-			}
+			return browser.wait(ctx, arguments.URL)
 		},
 		NewTokenSource: func(_ context.Context, configuration *oauth2.Config, token *oauth2.Token) (oauth2.TokenSource, error) {
 			if err := ctx.Err(); err != nil {
@@ -614,10 +580,14 @@ func (manager *Manager) oauthHandler(ctx context.Context, config captypes.Connec
 				// Resolve a managed secret only at the host. Never copy it into the token file.
 				saved.Config.ClientSecret = ""
 			}
+			var err error
+			if saved.ProofKey, err = proofs.stored(); err != nil {
+				return nil, err
+			}
 			if err := manager.persistToken(ctx, epoch, saved); err != nil {
 				return nil, err
 			}
-			source := manager.newTokenSource(lifetime, epoch, saved, *configuration, client)
+			source := manager.newTokenSource(lifetime, epoch, saved, *configuration, client, proofs)
 			access.mu.Lock()
 			access.source = source
 			access.mu.Unlock()
@@ -653,6 +623,10 @@ func (manager *Manager) oauthHandler(ctx context.Context, config captypes.Connec
 		if challenge != nil && bearerChallenge(response)["resource_metadata"] != challenge.resourceHint {
 			_ = response.Body.Close()
 			return errors.New("OAuth resource details changed; select Sign out, then Sign in in MCP settings")
+		}
+		if err := proofs.want(response); err != nil {
+			_ = response.Body.Close()
+			return err
 		}
 		err := handler.Authorize(ctx, request, response)
 		// A token response can echo access credentials. Never publish its text.

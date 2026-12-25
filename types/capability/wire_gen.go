@@ -632,8 +632,8 @@ func (z *AgentBinding) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *ConnectionConfig) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 29
-	o = append(o, 0xdc, 0x0, 0x1d)
+	// array header, size 33
+	o = append(o, 0xdc, 0x0, 0x21)
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, z.Name)
 	o = msgp.AppendString(o, z.Host)
@@ -695,6 +695,10 @@ func (z *ConnectionConfig) MarshalMsg(b []byte) (o []byte, err error) {
 			o = msgp.AppendString(o, z.OAuthScopes[za0008])
 		}
 	}
+	o = msgp.AppendString(o, z.IdentityToken)
+	o = msgp.AppendString(o, z.IdentityIssuer)
+	o = msgp.AppendString(o, z.IdentityClientID)
+	o = msgp.AppendString(o, z.IdentitySecret)
 	if z.Grants == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
 	} else {
@@ -735,8 +739,8 @@ func (z *ConnectionConfig) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 29 {
-		err = msgp.ArrayError{Wanted: 29, Got: zb0001}
+	if zb0001 != 33 {
+		err = msgp.ArrayError{Wanted: 33, Got: zb0001}
 		return
 	}
 	z.ID, bts, err = msgp.ReadStringBytes(bts)
@@ -997,6 +1001,26 @@ func (z *ConnectionConfig) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			}
 		}
 	}
+	z.IdentityToken, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "IdentityToken")
+		return
+	}
+	z.IdentityIssuer, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "IdentityIssuer")
+		return
+	}
+	z.IdentityClientID, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "IdentityClientID")
+		return
+	}
+	z.IdentitySecret, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "IdentitySecret")
+		return
+	}
 	if msgp.IsNil(bts) {
 		bts = bts[1:]
 		z.Grants = nil
@@ -1115,7 +1139,7 @@ func (z *ConnectionConfig) Msgsize() (s int) {
 	for za0008 := range z.OAuthScopes {
 		s += msgp.StringPrefixSize + len(z.OAuthScopes[za0008])
 	}
-	s += msgp.MapHeaderSize
+	s += msgp.StringPrefixSize + len(z.IdentityToken) + msgp.StringPrefixSize + len(z.IdentityIssuer) + msgp.StringPrefixSize + len(z.IdentityClientID) + msgp.StringPrefixSize + len(z.IdentitySecret) + msgp.MapHeaderSize
 	if z.Grants != nil {
 		for za0009, za0010 := range z.Grants {
 			_ = za0010

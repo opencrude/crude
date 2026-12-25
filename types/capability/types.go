@@ -79,6 +79,29 @@ type ToolGrant struct {
 	Disabled    bool   `json:"disabled,omitempty"`
 }
 
+// The ways to sign in to an online server, in ConnectionConfig.Auth.
+const (
+	AuthNone     = "none"
+	AuthBrowser  = "oauth"              // a person, in the browser
+	AuthService  = "client_credentials" // a service, with its secret or private key
+	AuthWorkload = "workload"           // a program, with the identity that its platform gives it
+	AuthCompany  = "company"            // a person, through the company's sign-in
+)
+
+// SignsIn reports whether the server needs OAuth.
+func (config ConnectionConfig) SignsIn() bool {
+	switch config.Auth {
+	case AuthBrowser, AuthService, AuthWorkload, AuthCompany:
+		return true
+	}
+	return false
+}
+
+// SignsInInBrowser reports whether a person signs in to the server.
+func (config ConnectionConfig) SignsInInBrowser() bool {
+	return config.Auth == AuthBrowser || config.Auth == AuthCompany && config.IdentityToken == ""
+}
+
 type ConnectionConfig struct {
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
@@ -93,17 +116,26 @@ type ConnectionConfig struct {
 	SecretRefs  map[string]string `json:"secret_refs,omitempty"`
 	Auth        string            `json:"auth,omitempty"`
 	// CredentialRef is the write-only vault reference for a registered OAuth client secret.
-	CredentialRef    string               `json:"credential_ref,omitempty"`
-	TimeoutSeconds   int                  `json:"timeout_seconds,omitempty"`
-	Disabled         bool                 `json:"disabled,omitempty"`
-	Scope            Scope                `json:"scope,omitempty"`
-	Source           string               `json:"source,omitempty"`
-	Version          string               `json:"version,omitempty"`
-	LaunchApproved   bool                 `json:"launch_approved,omitempty"`
-	OAuthClientID    string               `json:"oauth_client_id,omitempty"`
-	OAuthMetadataURL string               `json:"oauth_metadata_url,omitempty"`
-	OAuthIssuer      string               `json:"oauth_issuer,omitempty"`
-	OAuthScopes      []string             `json:"oauth_scopes,omitempty"`
+	CredentialRef    string   `json:"credential_ref,omitempty"`
+	TimeoutSeconds   int      `json:"timeout_seconds,omitempty"`
+	Disabled         bool     `json:"disabled,omitempty"`
+	Scope            Scope    `json:"scope,omitempty"`
+	Source           string   `json:"source,omitempty"`
+	Version          string   `json:"version,omitempty"`
+	LaunchApproved   bool     `json:"launch_approved,omitempty"`
+	OAuthClientID    string   `json:"oauth_client_id,omitempty"`
+	OAuthMetadataURL string   `json:"oauth_metadata_url,omitempty"`
+	OAuthIssuer      string   `json:"oauth_issuer,omitempty"`
+	OAuthScopes      []string `json:"oauth_scopes,omitempty"`
+	// IdentityToken says where the token that proves who asks is: secret:NAME,
+	// env:NAME or file: with a full path. It is never the token itself. A
+	// company sign-in without it uses the browser.
+	IdentityToken string `json:"identity_token,omitempty"`
+	// IdentityIssuer, IdentityClientID and IdentitySecret are the company's
+	// sign-in server and Crude's registration there.
+	IdentityIssuer   string               `json:"identity_issuer,omitempty"`
+	IdentityClientID string               `json:"identity_client_id,omitempty"`
+	IdentitySecret   string               `json:"identity_secret,omitempty"`
 	Grants           map[string]ToolGrant `json:"grants,omitempty"`
 	PackageType      string               `json:"package_type,omitempty"`
 	PackageID        string               `json:"package_id,omitempty"`

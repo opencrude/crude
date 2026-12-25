@@ -25,6 +25,11 @@ const id = "referee"
 type scenarioContext struct {
 	ClientID     string `json:"client_id"`
 	ClientSecret string `json:"client_secret"`
+	PrivateKey   string `json:"private_key_pem"`
+	WorkloadJWT  string `json:"valid_jwt"`
+	IDToken      string `json:"idp_id_token"`
+	IDPClientID  string `json:"idp_client_id"`
+	IDPIssuer    string `json:"idp_issuer"`
 	ToolCalls    []struct {
 		Name      string
 		Arguments map[string]any
@@ -66,27 +71,47 @@ func run(ctx context.Context, name, endpoint string, extra scenarioContext) erro
 	config := captypes.ConnectionConfig{ID: id, Name: "Official MCP referee", Transport: "http", URL: endpoint, TimeoutSeconds: 12}
 	isAuth := strings.HasPrefix(name, "auth/")
 	if isAuth {
-		config.Auth, config.OAuthClientID = "oauth", extra.ClientID
+		config.Auth, config.OAuthClientID = captypes.AuthBrowser, extra.ClientID
 		// The pinned official fixture supplies its public CIMD identity in the
 		// upstream everything-client instead of MCP_CONFORMANCE_CONTEXT.
 		// This is a synthetic connection setting, not a product default.
 		if name == "auth/basic-cimd" {
 			config.OAuthMetadataURL = "https://conformance-test.local/client-metadata.json"
 		}
-		if extra.ClientSecret != "" && extra.ClientID != "" && name == "auth/pre-registration" {
+		const clientSecret, identity = "REFEREE_OAUTH_CLIENT", "REFEREE_IDENTITY"
+		secrets := map[string]string{}
+		switch name {
+		case "auth/pre-registration":
+			secrets[clientSecret] = extra.ClientSecret
+		case "auth/client-credentials-basic":
+			config.Auth, secrets[clientSecret] = captypes.AuthService, extra.ClientSecret
+		case "auth/client-credentials-jwt":
+			config.Auth, secrets[clientSecret] = captypes.AuthService, extra.PrivateKey
+		case "auth/wif-jwt-bearer":
+			config.Auth, secrets[identity] = captypes.AuthWorkload, extra.WorkloadJWT
+		case "auth/enterprise-managed-authorization":
+			config.Auth, secrets[clientSecret], secrets[identity] = captypes.AuthCompany, extra.ClientSecret, extra.IDToken
+			config.IdentityIssuer, config.IdentityClientID = extra.IDPIssuer, extra.IDPClientID
+		}
+		if len(secrets) > 0 {
 			issuer, err := syntheticIssuer(ctx, endpoint)
 			if err != nil {
 				return err
 			}
-			const secretName = "REFEREE_OAUTH_CLIENT"
-			if err := manager.SetSecrets(map[string]string{secretName: extra.ClientSecret}); err != nil {
+			if err := manager.SetSecrets(secrets); err != nil {
 				return errors.New("could not store synthetic client credentials")
 			}
-			config.OAuthIssuer, config.CredentialRef = issuer, "secret:"+secretName
+			config.OAuthIssuer = issuer
+			if secrets[clientSecret] != "" {
+				config.CredentialRef = "secret:" + clientSecret
+			}
+			if secrets[identity] != "" {
+				config.IdentityToken = "secret:" + identity
+			}
 		}
 	}
 	manager.Configure(map[string]captypes.ConnectionConfig{id: config})
-	if isAuth {
+	if config.SignsInInBrowser() {
 		err = signIn(ctx, manager)
 		if err != nil && name == "auth/authorization-server-migration" && manager.States()[0].State == "needs sign-in" {
 			// The synthetic user selects Sign in at the changed issuer.

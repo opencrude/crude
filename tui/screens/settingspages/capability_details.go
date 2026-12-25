@@ -495,7 +495,7 @@ func (c *capabilityCatalog) serverActions(entry captypes.Entry) []ui.ActionBarBu
 	}
 	if connected {
 		buttons = append(buttons, capabilityButton("Disconnect", "disconnect"))
-		if c.model.capabilities.Connections[c.id].Auth == "oauth" {
+		if c.model.capabilities.Connections[c.id].SignsInInBrowser() {
 			buttons = append(buttons, capabilityButton("Sign out", "sign-out"))
 		}
 	}

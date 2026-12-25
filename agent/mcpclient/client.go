@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"crude/internal/network"
@@ -301,9 +302,9 @@ func (manager *Manager) connect(ctx context.Context, id string, interactive bool
 		return errors.New("connection is unavailable")
 	}
 	config := entry.config
-	if interactive && config.Auth != "oauth" {
+	if interactive && !config.SignsInInBrowser() {
 		manager.mu.Unlock()
-		return errors.New("sign-in requires OAuth; select OAuth in MCP settings")
+		return errors.New("this server needs no sign-in in the browser; use Connect")
 	}
 	if config.Host == "shell" {
 		manager.mu.Unlock()
@@ -544,7 +545,10 @@ func (manager *Manager) failed(id string, epoch uint64, err error) {
 		entry.state.AuthPending, entry.state.AuthURL = false, ""
 		entry.state.Cached = hasCatalog(entry.state)
 		message := strings.ToLower(err.Error())
-		if errors.Is(err, errNeedsSignIn) || strings.Contains(message, "401") || strings.Contains(message, "unauthorized") || strings.Contains(message, "sign-in") || strings.Contains(message, "sign in again") {
+		// Only a person can sign in in the browser. The other ways need a
+		// setting or another try.
+		person := !entry.config.SignsIn() || entry.config.SignsInInBrowser()
+		if person && (errors.Is(err, errNeedsSignIn) || strings.Contains(message, "401") || strings.Contains(message, "unauthorized") || strings.Contains(message, "sign-in") || strings.Contains(message, "sign in again")) {
 			entry.state.State = "needs sign-in"
 		}
 		// Cancellation is not a server fault. A missed deadline is: keep its
@@ -673,14 +677,25 @@ func (manager *Manager) transport(ctx context.Context, config captypes.Connectio
 	manager.mu.Unlock()
 	endpoint, _ := url.Parse(config.URL)
 	client := network.NewClient(0)
+	proofs := &tokenProofs{}
+	if config.SignsIn() {
+		client.Transport = proofTransport{base: client.Transport, proofs: proofs}
+	}
 	client.Transport = headerTransport{base: client.Transport, headers: headers, endpoint: endpoint, lifetime: lifetime}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	if config.Transport == TransportSSE {
 		return &mcp.SSEClientTransport{Endpoint: config.URL, HTTPClient: client, MaxEventSize: maxResultBytes}, cleanup, nil
 	}
 	transport := &mcp.StreamableClientTransport{Endpoint: config.URL, HTTPClient: client, MaxRetries: -1, MaxEventSize: maxResultBytes}
-	if config.Auth == "oauth" {
-		handler, closeAuth, err := manager.oauthHandler(ctx, config, lifetime, epoch, interactive, challenge)
+	if config.SignsIn() {
+		var handler auth.OAuthHandler
+		var closeAuth func()
+		var err error
+		if config.Auth == captypes.AuthBrowser {
+			handler, closeAuth, err = manager.oauthHandler(ctx, config, lifetime, epoch, interactive, challenge, proofs)
+		} else {
+			handler, closeAuth, err = manager.grantHandler(ctx, config, lifetime, epoch, interactive, proofs)
+		}
 		if err != nil {
 			return nil, cleanup, err
 		}
@@ -712,10 +727,13 @@ func redactSecrets(config captypes.ConnectionConfig, secrets map[string]struct{}
 			values[value] = struct{}{}
 		}
 	}
-	if config.CredentialRef != "" {
-		values[config.CredentialRef] = struct{}{}
+	for _, reference := range []string{config.CredentialRef, config.IdentitySecret, config.IdentityToken} {
+		if reference == "" {
+			continue
+		}
+		values[reference] = struct{}{}
 		if resolve != nil {
-			if value, err := resolve(config.CredentialRef); err == nil {
+			if value, err := resolve(reference); err == nil {
 				values[value] = struct{}{}
 			}
 		}
