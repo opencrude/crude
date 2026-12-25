@@ -193,7 +193,12 @@ func (s *Screen) SetInspection(in insight.LSPInlayInspection) {
 	s.hint = cloneHint(in.Hint)
 	s.state = in.ResolveState
 	s.inspected, s.busy = true, false
-	s.setText(s.detailText())
+	// The list already shows the hint's text while its inspection is on the
+	// way, and the person may have scrolled it. An answer with the same text
+	// keeps their place; only new text starts again at the top.
+	if text := s.detailText(); limitText(text, maxDisplayBytes) != s.text.Value() {
+		s.setText(text)
+	}
 	s.rebuildActions()
 }
 
