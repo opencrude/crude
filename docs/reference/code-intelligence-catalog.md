@@ -116,9 +116,9 @@ these has a source language (JSON); the language stays for diffs and
 search, and the file opens in the viewer. `PreviewForPath`
 applies that mapping first, then the language's `preview` field.
 Neither choice changes the selected source grammar or server.
-`preview_inputs.json` separately lists exact dependency formats for each
-renderer. `Preview.InputForPath` distinguishes source modules from supporting
-data. Neither the file's editor nor this lookup grants read access. See
+`preview_inputs.json` separately lists the dependency formats with a role for
+each renderer. `Preview.InputForPath` tells source modules and pictures from
+other data. Neither the file's editor nor this lookup grants read access. See
 [rich content](./rich-content.md).
 
 go-enry runs only in the importer. Linking its classifier into Crude costs

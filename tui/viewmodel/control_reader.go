@@ -819,7 +819,7 @@ func (p readerPainter) typst(ctx context.Context, text string, first, last int) 
 	part := imagepreview.TypstOptions{Display: true, Imports: p.imports}
 	width := 0.0
 	if start > 0 {
-		part.Preamble, width = markdownlive.TypstRules(text, start), 480
+		part.Preamble, width = imagepreview.TypstFragment+markdownlive.TypstRules(text, start), 480
 	}
 	art, err := imagepreview.TypesetArtwork(ctx, p.sources, text[start:end], part, width, 0)
 	if err != nil {

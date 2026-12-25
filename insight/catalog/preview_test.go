@@ -5,8 +5,8 @@ import "testing"
 func TestPreviewInputsAreExplicit(t *testing.T) {
 	for name, want := range map[string]PreviewInput{
 		"lib.typ": InputSource, "sub/part.TYPST": InputSource,
-		"refs.bib": InputData, "refs.yml": InputData, "refs.yaml": InputData,
-		"lib.typ.bak": "", "credentials": "", "private.json": "", "notes.md": "",
+		"figures/plot.svg": InputPicture, "photo.JPG": InputPicture, "scan.pdf": InputPicture,
+		"refs.bib": "", "lib.typ.bak": "", "credentials": "", "private.json": "", "notes.md": "",
 	} {
 		if got := PreviewTypst.InputForPath(name); got != want {
 			t.Errorf("input %q = %q, want %q", name, got, want)

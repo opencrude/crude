@@ -65,8 +65,8 @@ type PreviewInput string
 const (
 	// InputSource is a module that may itself declare imports.
 	InputSource PreviewInput = "source"
-	// InputData is supporting data, not a source of further imports.
-	InputData PreviewInput = "data"
+	// InputPicture is an image that a document shows.
+	InputPicture PreviewInput = "picture"
 )
 
 //go:embed preview_inputs.json
@@ -80,7 +80,8 @@ var previewInputs = func() map[Preview]map[string]PreviewInput {
 	return inputs
 }()
 
-// InputForPath reports the exact dependency format. It grants no file access.
+// InputForPath reports the role of a dependency by its format. Data files
+// have none. It grants no file access.
 func (p Preview) InputForPath(name string) PreviewInput {
 	return previewInputs[p][strings.ToLower(filepath.Ext(name))]
 }

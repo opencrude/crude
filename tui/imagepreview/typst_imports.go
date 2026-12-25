@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
+	"path"
 	"strings"
 	"time"
 
@@ -18,9 +19,16 @@ import (
 // includes the base folder and the host's file and permission generation.
 // An empty scope disables vector reuse. No callback is installed in Wasm.
 type TypstImports struct {
-	Scope   string
+	Scope string
+	// Folder is the document's folder below the project root, with forward
+	// slashes. Relative paths start there. It is empty for the root itself.
+	Folder  string
 	Package func(context.Context, string) ([]byte, error)
-	File    func(context.Context, string) ([]byte, error)
+	// File reads a file by its path from the project root.
+	File func(context.Context, string) ([]byte, error)
+	// PicturesOnly refuses every file that is not a picture. It is for a
+	// document whose own code is not trusted, but whose pictures show.
+	PicturesOnly bool
 }
 
 // Key separates authorized file previews from isolated chat and notebooks.
@@ -35,7 +43,7 @@ func (i *TypstImports) Key() string {
 // requests one missing root. Compilation has one shared execution budget;
 // fetching a dependency on a slow link does not consume that budget.
 func (s *Sources) renderTypst(ctx context.Context, doc *svgDocument, source string, imports *TypstImports, portable *bool) (uint64, error) {
-	const maxInputs = 32
+	const maxInputs = 256
 	var loaded []typstpkg.Files
 	asOf := time.Now()
 	if s != nil {
@@ -45,6 +53,14 @@ func (s *Sources) renderTypst(ctx context.Context, doc *svgDocument, source stri
 	seen := map[string]bool{}
 	var size int64
 	files := 0
+	if imports != nil && imports.Folder != "" {
+		if err := doc.input([]byte(imports.Folder)); err != nil {
+			return 0, err
+		}
+		if _, err := doc.call("set_folder"); err != nil {
+			return 0, err
+		}
+	}
 	for {
 		if err := doc.input([]byte(source)); err != nil {
 			return 0, err
@@ -113,21 +129,29 @@ func (s *Sources) renderTypst(ctx context.Context, doc *svgDocument, source stri
 func (s *Sources) typstInput(ctx context.Context, request, source string, loaded []typstpkg.Files, imports *TypstImports, portable *bool) (string, typstpkg.Files, error) {
 	var empty typstpkg.Files
 	if name, local := strings.CutPrefix(request, "/"); local {
-		// Only document sources and bibliographies can enter the project
-		// root. Absolute OS paths and arbitrary read() calls are not grants.
+		// The part can use every project file that the document can: pictures,
+		// data and code. An absolute OS path and a hidden file, which often
+		// holds secrets, are not part of the project for a preview.
 		if imports == nil || imports.File == nil || !fs.ValidPath(name) || strings.ContainsAny(name, ":\\\x00") || strings.HasPrefix(name, ".") || strings.Contains(name, "/.") {
-			return "", empty, &TypstError{"this preview cannot read the requested file"}
+			return "", empty, &TypstError{"this preview cannot read " + name}
 		}
-		if catalog.PreviewTypst.InputForPath(name) == "" {
-			return "", empty, &TypstError{"this preview cannot read that file type"}
+		if imports.PicturesOnly && catalog.PreviewTypst.InputForPath(name) != catalog.InputPicture {
+			return "", empty, &TypstError{"this preview cannot read " + name + ". Open the document in a trusted workspace"}
 		}
 		*portable = false
 		data, err := imports.File(ctx, name)
+		if err != nil && imports.Folder != "" && ctx.Err() == nil {
+			// The Typst command line uses the document's folder as the root by
+			// default, so "/figures/a.png" can also mean a file beside it.
+			if beside, retryErr := imports.File(ctx, path.Join(imports.Folder, name)); retryErr == nil {
+				data, err = beside, nil
+			}
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return "", empty, ctx.Err()
 			}
-			return "", empty, &TypstError{fmt.Sprintf("cannot read %s beside the document", name)}
+			return "", empty, &TypstError{fmt.Sprintf("cannot read %s. Check the file name and the folder", name)}
 		}
 		return "", typstpkg.Files{Data: map[string][]byte{name: data}, Size: int64(len(data))}, nil
 	}

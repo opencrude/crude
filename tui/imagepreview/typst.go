@@ -1,12 +1,12 @@
 package imagepreview
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"math"
 	"strings"
 	"time"
@@ -28,6 +28,15 @@ var typstSVGLimits = svgLimits{maxTypstSVG, 400000, maxSVGDepth}
 // typstPoints is the text size of a drawn part. One em is mathEm cell
 // heights, the same as a TeX formula, so Typst and TeX math match.
 const typstPoints = 11
+
+// TypstFragment lets a part of a document name labels and sources that are in
+// another part. The compiler sees only this part, so it would refuse them.
+// They show as they do in the live text, such as "@results". The rules come
+// before the document's own, which win.
+const TypstFragment = `#show ref: it => context if it.element == none and query(bibliography).len() == 0 { "@" + str(it.target) } else { it }
+#show cite: it => context if query(bibliography).len() == 0 { "@" + str(it.key) } else { it }
+#show footnote: it => context if type(it.body) == label and query(it.body).len() == 0 { super(str(it.body)) } else { it }
+`
 
 // TypstError reports a Typst part that does not compile. Message is the
 // compiler's own text, such as "unknown variable: foo".
@@ -96,18 +105,18 @@ func FitTypst(ctx context.Context, source string, part TypstOptions, options Fit
 	// white paper. The page's filter then gives every color its dark
 	// counterpart, as it does for a PDF page, so black text takes the text
 	// color and a white box the background. Otherwise draw in the text color.
-	ink := options.Ink
-	if options.Page.Dark() {
-		ink, options.paper = color.Black, true
+	ink, paper := options.Ink, options.Page.Dark()
+	if paper {
+		ink = color.Black
 	}
 	compile := func(part TypstOptions, ink color.Color) ([]byte, float64, error) {
-		v, err := options.Sources.typst(ctx, typstDocument(source, part, ink, width), part)
+		v, err := options.Sources.typst(ctx, TypstFragment+typstDocument(source, part, ink, width), part)
 		if _, broken := err.(*TypstError); broken && part.Preamble != "" {
 			portable = false // a failed preamble may depend on a missing project file
 			part.Preamble = ""
 			// Keep the original error when the standalone retry also fails. In
 			// particular, do not replace a package error with "unknown variable".
-			if fallback, retryErr := options.Sources.typst(ctx, typstDocument(source, part, ink, width), part); retryErr == nil {
+			if fallback, retryErr := options.Sources.typst(ctx, TypstFragment+typstDocument(source, part, ink, width), part); retryErr == nil {
 				v, err = fallback, nil
 			}
 		}
@@ -116,11 +125,8 @@ func FitTypst(ctx context.Context, source string, part TypstOptions, options Fit
 		return v.svg, v.ascent, err
 	}
 	svg, ascent, err := compile(part, ink)
-	if err == nil && options.paper && bytes.Contains(svg, []byte("<image")) {
-		// Photographs keep their colors: draw a part with images in the
-		// text color instead, without the filter.
-		ink, options.paper, options.Page = options.Ink, false, recolor.Theme{}
-		svg, ascent, err = compile(part, ink)
+	if err == nil && paper {
+		options.typst, svg, err = newTypstPaper(ctx, svg, options, maxCols*cellW)
 	}
 	if err != nil {
 		return FittedMath{}, err
@@ -145,6 +151,16 @@ func FitTypst(ctx context.Context, source string, part TypstOptions, options Fit
 		page, err := doc.render(max(1, int(math.Round(doc.width*scale))), max(1, int(math.Round(doc.height*scale))))
 		if err != nil {
 			return FittedMath{}, err
+		}
+		if options.typst != nil {
+			sheet := image.NewNRGBA(page.Rect)
+			draw.Draw(sheet, sheet.Rect, page, image.Point{}, draw.Src)
+			if err := options.typst.adapt(ctx, sheet, sheet.Rect.Dx(), sheet.Rect.Dy()); err != nil {
+				return FittedMath{}, err
+			}
+			page = image.NewRGBA(sheet.Rect)
+			draw.Draw(page, page.Rect, sheet, image.Point{}, draw.Src)
+			options.Page = recolor.Theme{}
 		}
 		bounds := inkRows(page.Pix, page.Stride, page.Rect)
 		if bounds.Empty() {

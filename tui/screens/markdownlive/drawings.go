@@ -68,5 +68,9 @@ func Drawings(src string, first, last int) []Drawing {
 // before an offset and set up how the document draws after it.
 func TypstRules(src string, offset int) string {
 	tree := mdsyntax.NewTree(src, mdsyntax.TypstMarkup)
-	return tree.Preamble(tree.Find(offset))
+	i := tree.Find(offset)
+	if i == tree.Len() {
+		return tree.Preamble(i)
+	}
+	return tree.Preamble(i) + tree.Numbering(i)
 }

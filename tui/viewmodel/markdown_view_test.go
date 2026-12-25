@@ -307,6 +307,59 @@ func TestTypstConnectedImportTrustAndFileChanges(t *testing.T) {
 	}
 }
 
+// A figure in a document below the project root shows its picture by the same
+// path as on disk, also before the user trusts the workspace. A picture that
+// is missing is named, and shows as soon as it exists.
+func TestTypstFigureShowsProjectPicture(t *testing.T) {
+	if err := imagepreview.WarmTypst(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	initTestSVGRenderer(t)
+	root := t.TempDir()
+	for _, dir := range []string{"paper", "shared"} {
+		if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file, picture := filepath.Join(root, "paper", "main.typ"), filepath.Join(root, "shared", "plot.svg")
+	const source = "= Results\n\n#figure(\n  image(\"../shared/plot.svg\", width: 100%),\n  caption: [Distance $d_i$, as in @method.],\n) <results>\n\nEnd\n"
+	if err := os.WriteFile(file, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, ""), root)
+	app := shell.app
+	app.Update(TickMsg{})
+	ed := liveTestOpen(t, app, file)
+	md := app.activeMarkdown()
+	if md == nil || md.Live() == nil {
+		t.Fatal("no live preview")
+	}
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // open in restricted mode
+	runAppCommand(t, app, cmd)
+	render := func(ready func(string) bool) {
+		t.Helper()
+		remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+			text := liveText(app, md) // paint first: only painted parts draw
+			return !md.Live().NeedsFrame() && ready(text)
+		})
+	}
+	render(func(text string) bool {
+		return strings.Contains(text, "cannot read shared/plot.svg") && strings.Contains(text, "#figure(")
+	})
+	const plot = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160"><rect width="400" height="160" fill="#36c"/></svg>`
+	if err := os.WriteFile(picture, []byte(plot), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, cmd = app.Update(shellport.ClientFilesChangedMsg{Owner: app.ws, Changes: []coreprotocol.FileChange{{Path: picture}}})
+	runAppCommand(t, app, cmd)
+	render(func(text string) bool {
+		return strings.ContainsAny(text, "▀▄█") && !strings.Contains(text, "#figure(") && !strings.Contains(text, "cannot")
+	})
+	if ed.Modified() || ed.Value() != source {
+		t.Fatal("the preview changed the source")
+	}
+}
+
 // Alt+V moves through the three views. Side by side shows the source and
 // the live view; they share the caret, edits show on both sides at once, and
 // a scroll on either side scrolls the other.

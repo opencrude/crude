@@ -37,6 +37,8 @@ struct State {
     // host can remount a bundled package only after the current part asks
     // for it and passes the normal import checks and budgets.
     parked: HashMap<FileId, InputFile>,
+    // The folder of the document in the project, without slashes around it.
+    folder: String,
     // The first text baseline and the height of the first page, in
     // thousandths of a point.
     baseline: usize,
@@ -88,6 +90,7 @@ pub extern "C" fn begin_part() {
     STATE.with_borrow_mut(|s| {
         s.parked = std::mem::take(&mut s.files);
         s.input.clear();
+        s.folder.clear();
         s.baseline = 0;
         s.height = 0;
     });
@@ -114,6 +117,14 @@ pub extern "C" fn mount_bundle() -> usize {
         }
         mounted
     })
+}
+
+// Take the document's folder in the project from the buffer. Relative paths
+// in the part start there, so "../images/a.png" finds the file that it finds
+// for the document on disk.
+#[no_mangle]
+pub extern "C" fn set_folder() {
+    STATE.with_borrow_mut(|s| s.folder = String::from_utf8_lossy(&s.input).into_owned());
 }
 
 // Return a buffer of len bytes for the next input.
@@ -182,7 +193,8 @@ pub extern "C" fn render(unix_seconds: i64, local_offset: i32) -> usize {
     STATE.with_borrow_mut(|state| {
         let source = String::from_utf8_lossy(&state.input).into_owned();
         let missing = OnceLock::new();
-        match draw(source, &state.files, &missing, unix_seconds, local_offset) {
+        let main = format!("/{}/__preview__.typ", state.folder);
+        match draw(source, &main, &state.files, &missing, unix_seconds, local_offset) {
             Ok((svg, baseline, height)) => {
                 state.baseline = (baseline.to_pt() * 1000.0).max(0.0) as usize;
                 state.height = (height.to_pt() * 1000.0).max(0.0) as usize;
@@ -307,12 +319,13 @@ impl World for Part<'_> {
 
 fn draw(
     text: String,
+    main: &str,
     files: &HashMap<FileId, InputFile>,
     missing: &OnceLock<String>,
     unix_seconds: i64,
     local_offset: i32,
 ) -> Result<(String, Abs, Abs), String> {
-    let vpath = VirtualPath::new("/__preview__.typ").map_err(|_| "bad path".to_string())?;
+    let vpath = VirtualPath::new(main).map_err(|_| "bad path".to_string())?;
     let id = FileId::new(RootedPath::new(VirtualRoot::Project, vpath));
     let world = Part {
         main: Source::new(id, text),
