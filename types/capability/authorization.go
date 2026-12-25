@@ -63,6 +63,7 @@ func SafeConnection(config ConnectionConfig) ConnectionConfig {
 	}
 	safe.URL, safe.Command, safe.Directory = redact(safe.URL), redact(safe.Command), redact(safe.Directory)
 	safe.OAuthClientID, safe.OAuthIssuer, safe.OAuthMetadataURL = redact(safe.OAuthClientID), redact(safe.OAuthIssuer), redact(safe.OAuthMetadataURL)
+	safe.IdentityToken, safe.IdentityIssuer, safe.IdentityClientID, safe.IdentitySecret = redact(safe.IdentityToken), redact(safe.IdentityIssuer), redact(safe.IdentityClientID), redact(safe.IdentitySecret)
 	for i := range safe.Args {
 		safe.Args[i] = redact(safe.Args[i])
 	}

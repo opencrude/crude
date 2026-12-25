@@ -266,3 +266,79 @@ func TestTypstInlineMathOwnsItsContinuation(t *testing.T) {
 		t.Fatal(eq)
 	}
 }
+
+// Brackets in strings, raw text, equations and comments are not code. A block
+// with them ends at its own bracket and does not take the text after it.
+func TestTypstBlockEndsAtItsOwnBracket(t *testing.T) {
+	for _, block := range []string{
+		"#figure(\n  rect(),\n  caption: \"One\n  two)\",\n)",
+		"#figure(```python\nprint(\"(\")\n```, caption: [Code])",
+		"#figure(`(`, caption: [One tick])",
+		"#figure(raw(\"[\"), caption: [``Empty`` ( ])",
+		"#figure($ [0, 1) $, caption: [Half open])",
+		"#figure(rect(), caption: [$ \"a $ ]\" $])",
+		"#figure(rect(), caption: [Text // not ] here\n])",
+		"#figure(rect(), caption: [See https://typst.app/docs])",
+		"#figure(\n  // a ) comment\n  grid(columns: 2, [#image(\"a.png\")], [- a\n  - b ( c \\] ]),\n)",
+		"#let code = ```\n(\n```",
+		"#let half = $ [0, 1) $",
+	} {
+		src := block + "\n\nAfter\n"
+		tree := NewTree(src, TypstMarkup)
+		if got := src[:tree.End(0)]; tree.Len() != 2 || tree.Block(0).Kind != CodeExpr || strings.TrimRight(got, "\n") != block {
+			t.Errorf("%q: %d blocks, the first is %q", block, tree.Len(), got)
+		}
+	}
+}
+
+// Each part draws alone, so its numbers must continue from the parts before.
+func TestTypstNumberingContinues(t *testing.T) {
+	const images, tables, raws, equations = "figure.where(kind: image)", "figure.where(kind: table)", "figure.where(kind: raw)", "math.equation"
+	blocks := []string{
+		"#let plot(x) = figure(x)",
+		"#figure(\n  image(\"a.svg\", width: 100%),\n  caption: [A table(1) and $x$.],\n) <a>",
+		"#figure(table(columns: 2)[a][b], caption: [T])",
+		"// #figure(image(\"no.png\"))",
+		"#figure(\"figure(\", numbering: none)",
+		"#grid(columns: 2, figure(rect()), figure(kind: table, image(\"b.png\")))",
+		"$ x = 1 $",
+		"- item\n\n  #figure(```go\n  figure(\n  ```)",
+		"Text about figure(1).",
+		"#figure(kind: \"algorithm\", supplement: [Algorithm], [])",
+		"#figure(image(\"c.png\"), caption: [C])",
+		"#figure(table[a], caption: [T])",
+		"#figure(raw(\"x\"), caption: [R])",
+		"$ y = 2 $ <y>",
+	}
+	src := strings.Join(blocks, "\n\n") + "\n"
+	tree := NewTree(src, TypstMarkup)
+	numbering := func(tree *Tree, text string) string {
+		return tree.Numbering(tree.Find(strings.Index(tree.Source(), text)))
+	}
+	line := func(counter, n string) string { return "#counter(" + counter + ").update(n => n + " + n + ")\n" }
+	for text, want := range map[string]string{
+		"#figure(\n": "", "Text about": "",
+		"#figure(image(\"c.png": line(images, "2"),
+		"#figure(table[a]":      line(tables, "2"),
+		"#figure(raw(":          line(raws, "1"),
+		"$ y = 2":               line(equations, "1"),
+	} {
+		if got := numbering(tree, text); got != want {
+			t.Errorf("before %q: %q, want %q", text, got, want)
+		}
+	}
+	// A new figure renumbers the later parts. A caption edit does not
+	// touch them.
+	at := strings.Index(src, "A table(1)")
+	if _, end := tree.Edit(src[:at]+"Z"+src[at:], at, at, at+1); end == tree.Len() {
+		t.Error("typing in a caption draws every later part again")
+	}
+	src = tree.Source()
+	added := "#figure(rect())\n\n"
+	if _, end := tree.Edit(added+src, 0, 0, len(added)); end != tree.Len() {
+		t.Errorf("changed blocks end at %d of %d", end, tree.Len())
+	}
+	if got, want := numbering(tree, "#figure(image(\"c.png"), line(images, "3"); got != want {
+		t.Errorf("after the new figure: %q, want %q", got, want)
+	}
+}

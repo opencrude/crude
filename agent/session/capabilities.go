@@ -58,7 +58,7 @@ func (s *Session) bindAgentRuntime(ctx context.Context, live *turnloop.Agent, ac
 	runtime := s.capabilities
 	s.mu.Unlock()
 	actor.Effects = effectsForPolicy(live.Policy)
-	actor.AllowedTools, actor.DeniedTools = turnloop.ModelToolSelection(actor.AllowedTools, actor.DeniedTools, live.Model)
+	actor.AllowedTools, actor.DeniedTools = turnloop.ModelToolSelection(actor.AllowedTools, actor.DeniedTools, live.Provider.ToolModel(live.Model))
 	// A temporary turn mode limits execution, not the root role's declarations.
 	declarationPolicy := live.Policy
 	if live.PlanInvestigation != nil {

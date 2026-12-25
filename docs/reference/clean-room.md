@@ -91,6 +91,9 @@ Crude core ── agent harness ── trampoline relay ═ msb exec ═ launche
   The relay records each message in both directions before it moves on.
   - The harness offers the clean room no file system and no terminal, and the
     relay removes them from `initialize` again.
+  - The harness gives the clean room none of Crude's own tools and none of the
+    host's instructions: the Crude in the machine has its own. The relay also
+    empties `mcpServers` in every request that opens a session.
   - The clean room may ask permission questions and fill forms
     (`session/request_permission`, `elicitation/create`) and send session
     updates, for the sessions that the host opened. Every other request is

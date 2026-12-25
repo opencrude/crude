@@ -7,6 +7,7 @@ import (
 	"crude/types/attachment"
 	"crude/types/command"
 	"crude/types/control"
+	_ "embed"
 	_ "image/gif"
 
 	"github.com/tinylib/msgp/msgp"

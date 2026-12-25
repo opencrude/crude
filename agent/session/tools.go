@@ -37,7 +37,7 @@ func (s *Session) newAgent(p *provider.Provider, multiAgent bool, modalities []s
 	s.bindMemoryRecall(a, s.sessionID)
 	s.bindGuidanceCache(a)
 
-	a.FilteredTools = configuredOrchestratorTools(s.cfg, multiAgent, p.Model)
+	a.FilteredTools = configuredOrchestratorTools(s.cfg, multiAgent, p, p.Model)
 
 	a.Policy = safety.DefaultPolicy()
 

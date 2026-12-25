@@ -337,8 +337,10 @@ budget, and it shows a trace, not a document.
   author sees it, black ink on white paper, and the page filter of
   [document colors](#document-colors) then gives every color its dark
   counterpart: text and lines take the text color, white boxes and page
-  fills the background, and red stays red. A part with images draws in the
-  text color without the filter, so its photographs keep their colors.
+  fills the background, and red stays red. Images in a
+  part follow the rule of Markdown images: a plot adapts with the page, and
+  the filter leaves out the pixels that show a photograph
+  (`tui/imagepreview/typst_images.go`), so text and lines around it adapt.
   Otherwise parts draw in the text color. Typst shares the cache, fitting and
   drawing with KaTeX.
 - **Chat.** A message that names images renders block by block. While a
@@ -425,13 +427,22 @@ terminal-sizing changes do not replace file drawing providers.
 - Only a trusted workspace file (`.typ` or a Markdown `typst` fence) can
   request other packages through the [core network policy](network.md#coverage).
   The exact quoted `@preview/name:version` must appear in the source or a
-  supplied Typst module. Chat, notebook cells and external files stay isolated.
-- The project root for a part is the document's folder. The worker can supply
-  nonhidden `.typ`, `.typst`, `.bib`, `.yaml` and `.yml` files beneath it through
-  checked workspace reads. A missing package file never falls back to this
-  folder. File events and trust changes invalidate the preview source;
-  cache keys separate folder, generation and isolated output.
-- A render accepts up to 32 dependency requests, 1,024 files and 24 MiB
+  supplied Typst module. Chat, notebook cells and external files never download.
+- The project root for a part is the workspace, and relative paths start in
+  the document's folder, so `../figures/plot.svg` finds the same file as on
+  disk. A path from the root that is not in the workspace is also looked up in
+  the document's folder, which is the Typst command line's default root. A part
+  can use every nonhidden project file: pictures (PNG, JPEG, GIF, WebP, SVG,
+  PDF), data (`csv`, `json`, `toml`, `yaml`, `xml`, `cbor`, `read`),
+  bibliographies and Typst modules. Reads go through checked workspace reads.
+  A missing file is named in the error, and the part draws when the file
+  appears. A missing package file never falls back to the project. File events
+  and trust changes invalidate the preview source; cache keys separate folder,
+  generation and isolated output.
+- Without trust, in notebook cells and for a document outside the workspace,
+  a part can use pictures only, under the same rule as Markdown images. An outside document
+  reads them from its own folder.
+- A render accepts up to 256 dependency requests, 1,024 files and 24 MiB
   of imported data. Each archive is limited to 8 MiB compressed and
   24 MiB expanded. Links, duplicate files and unsafe paths are rejected.
   A failed standalone retry preserves the original import error.
@@ -444,9 +455,14 @@ terminal-sizing changes do not replace file drawing providers.
 
 **Document context.** The live tab edits source and renders parts; it is not a
 paginated proof. A fragment cannot see headings or labels in another fragment.
-An outline can therefore have no entries, equation and figure numbers can restart,
-and a cross-reference can fail even in a valid document. Use a whole-document
-Typst compilation to verify numbering, queries, placement and pagination.
+A reference or citation to one shows as its text, such as `@results`, and does
+not stop the fragment from drawing (`imagepreview.TypstFragment`).
+`mdsyntax.Tree` counts the figures and block equations of each block, so numbers
+continue through the document (`Tree.Numbering`). It reads the source: a figure
+that the document's own function makes is not counted, and numbers restart in
+the window of a very large file. An outline can have no entries. Use a
+whole-document Typst compilation to verify numbering, queries, placement and
+pagination.
 
 ## Readers
 

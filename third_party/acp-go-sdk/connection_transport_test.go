@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -75,9 +76,18 @@ func TestConnection_CloseTransportEndsBlockedWrite(t *testing.T) {
 			}
 			peer := <-accepted
 			t.Cleanup(func() { _ = peer.Close() })
-			// Small buffers, so that bigParams fills them.
 			_ = w.(*net.TCPConn).SetWriteBuffer(64 << 10)
 			_ = peer.(*net.TCPConn).SetReadBuffer(64 << 10)
+			// Fill the buffers. Windows accepts one write of any size while
+			// they have room, so the test's own write would not block.
+			for err = nil; err == nil; {
+				_ = w.SetWriteDeadline(time.Now().Add(300 * time.Millisecond))
+				_, err = w.Write(make([]byte, 64<<10))
+			}
+			if !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatal(err)
+			}
+			_ = w.SetWriteDeadline(time.Time{})
 			return w, w
 		}},
 		{name: "child stdin", open: func(t *testing.T) (io.Writer, io.Closer) {

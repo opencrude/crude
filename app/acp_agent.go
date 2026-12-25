@@ -13,6 +13,10 @@ import (
 	"crude/internal/buildinfo"
 )
 
+// acpStartWait is how long a client waits for Crude's core. A start can be slow
+// on a busy computer, and a client shows a start that fails as a broken agent.
+const acpStartWait = 3 * time.Minute
+
 // NeedsInteractiveConsole is a side-effect-free preflight for main, before
 // flag parsing or any console mutation. Invalid route values also stay inert;
 // the authoritative parser will report them on stderr.
@@ -77,7 +81,7 @@ func RunACP(ctx context.Context, flags CLIFlags) error {
 		Root:    root,
 		Version: buildinfo.Version,
 		Dial: func(ctx context.Context, id string) (*coreclient.Client, error) {
-			startup, cancel := context.WithTimeout(ctx, 30*time.Second)
+			startup, cancel := context.WithTimeout(ctx, acpStartWait)
 			defer cancel()
 			return dial(startup, id)
 		},

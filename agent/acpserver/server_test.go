@@ -1,9 +1,13 @@
 package acpserver
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
@@ -40,8 +44,9 @@ func model(t *testing.T) *httptest.Server {
 
 // toolResults records the tool results that the model received.
 type toolResults struct {
-	mu   sync.Mutex
-	seen []string
+	mu     sync.Mutex
+	seen   []string
+	images int // pictures in the last request
 }
 
 func (r *toolResults) all() string {
@@ -62,6 +67,11 @@ func recordingModel(t *testing.T) (*httptest.Server, *toolResults) {
 			} `json:"messages"`
 		}
 		_ = json.Unmarshal(raw, &request)
+		if strings.Contains(string(raw), "please look") {
+			results.mu.Lock()
+			results.images = strings.Count(string(raw), "data:image/png;base64,")
+			results.mu.Unlock()
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		send := func(chunk string) {
 			_, _ = fmt.Fprintf(w, "data: %s\n\n", chunk)
@@ -118,6 +128,9 @@ func recordingModel(t *testing.T) (*httptest.Server, *toolResults) {
 			argsJSON, _ := json.Marshal(string(args))
 			send(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"write_file","arguments":` + string(argsJSON) + `}}]}}]}`)
 			finish("tool_calls")
+		case strings.Contains(content, "talk to me"):
+			send(`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_r","type":"function","function":{"name":"reply","arguments":"{\"content\":\"Yes, both are.\"}"}}]}}]}`)
+			finish("tool_calls")
 		case strings.Contains(content, "ask me"):
 			args, _ := json.Marshal(map[string]any{"questions": []map[string]any{
 				{"question": "Which color?", "header": "Color", "options": []string{"red", "blue"}},
@@ -147,16 +160,21 @@ func recordingModel(t *testing.T) (*httptest.Server, *toolResults) {
 
 func runtime(t *testing.T, url string) *core.Runtime {
 	t.Helper()
+	return runtimeWithModel(t, url, "fixture-model")
+}
+
+func runtimeWithModel(t *testing.T, url, model string) *core.Runtime {
+	t.Helper()
 	home := t.TempDir()
 	accounts := map[string]provider.Account{"saved": {ID: "saved", ProviderID: "openai", APIKey: "saved-key", Label: "Fixture",
 		Connection: provider.Template{Name: "fixture", ProviderURL: url, APIStandard: "openai", AuthType: provider.AuthProtocol}}}
 	agents := session.DefaultAgentsConfig()
 	p := agents.Profiles["default"]
-	p.Categories["default"] = session.CategoryConfig{AccountID: "saved", Model: "fixture-model"}
+	p.Categories["default"] = session.CategoryConfig{AccountID: "saved", Model: model}
 	agents.Profiles["default"] = p
 	cfg := &session.Config{Accounts: accounts, Agents: agents}
 	r, err := core.New(func(root string) (*workspace.Workspace, error) {
-		ws := workspace.NewWorkspace(root, "fixture-model", "tester", setting.Settings{}, nil)
+		ws := workspace.NewWorkspace(root, model, "tester", setting.Settings{}, nil)
 		ws.SetAppDefaults(setting.App{LocalHistory: setting.LocalHistory{Enabled: "off"}})
 		ws.SetBackendConfig(cfg, home)
 		return ws, nil
@@ -366,6 +384,143 @@ func TestPromptStreamsTheAnswer(t *testing.T) {
 	}
 }
 
+// What a model says with the reply tool is agent text for the client, not a tool
+// call, live and when the session loads again. The next message starts apart.
+func TestReplyIsAgentTextForTheClient(t *testing.T) {
+	r := runtimeWithModel(t, model(t).URL, "claude-opus-5-6")
+	root := t.TempDir()
+	conn, c := connect(t, r, root)
+	created, err := conn.NewSession(t.Context(), acp.NewSessionRequest{Cwd: root, McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reason := prompt(t, conn, created.SessionId, "talk to me"); reason != acp.StopReasonEndTurn {
+		t.Fatalf("stop reason = %q", reason)
+	}
+	check := func(when string, updates []acp.SessionUpdate) {
+		t.Helper()
+		if got := agentText(updates); got != "Yes, both are.\n\nDone." {
+			t.Fatalf("%s: agent text = %q; updates %s", when, got, mustJSON(updates))
+		}
+		for _, update := range updates {
+			if update.ToolCall != nil {
+				t.Fatalf("%s: a tool call shows beside the text: %s", when, mustJSON(update))
+			}
+		}
+	}
+	check("live", c.take(created.SessionId))
+	if _, err := conn.LoadSession(t.Context(), acp.LoadSessionRequest{SessionId: created.SessionId, Cwd: root, McpServers: []acp.McpServer{}}); err != nil {
+		t.Fatal(err)
+	}
+	check("loaded", c.take(created.SessionId))
+}
+
+// A picture and a file that come with a prompt reach the model, and stay with
+// the session as attachments of the composer do.
+func TestPromptTakesPicturesAndFiles(t *testing.T) {
+	server, results := recordingModel(t)
+	root := t.TempDir()
+	conn, c := connect(t, runtime(t, server.URL), root)
+	created, err := conn.NewSession(t.Context(), acp.NewSessionRequest{Cwd: root, McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	encoded := base64.StdEncoding.EncodeToString(picture.Bytes())
+	mime := "text/plain"
+	blob := acp.ResourceBlock(acp.EmbeddedResourceResource{BlobResourceContents: &acp.BlobResourceContents{
+		Uri: "attachment:notes.txt", MimeType: &mime, Blob: base64.StdEncoding.EncodeToString([]byte("the word is lantern")),
+	}})
+	response, err := conn.Prompt(t.Context(), acp.PromptRequest{SessionId: created.SessionId, Prompt: []acp.ContentBlock{
+		acp.TextBlock("please look at"), acp.ImageBlock(encoded, "image/png"), acp.TextBlock("and"), acp.ImageBlock(encoded, "image/png"), blob, acp.TextBlock("then say seen"),
+	}})
+	if err != nil || response.StopReason != acp.StopReasonEndTurn {
+		t.Fatalf("prompt = %+v %v", response, err)
+	}
+	results.mu.Lock()
+	images := results.images
+	results.mu.Unlock()
+	if images != 2 {
+		t.Errorf("the model got %d pictures", images)
+	}
+	// The model of the test repeats what follows its prompt.
+	if updates := c.take(created.SessionId); !strings.Contains(agentText(updates), "Reference [notes.txt]") || userText(updates) != "" {
+		t.Errorf("updates %s", mustJSON(updates))
+	}
+	_, err = conn.Prompt(t.Context(), acp.PromptRequest{SessionId: created.SessionId, Prompt: []acp.ContentBlock{acp.ImageBlock("bm90IGEgcGljdHVyZQ==", "image/png")}})
+	if err == nil || !strings.Contains(err.Error(), "attachment") {
+		t.Errorf("a broken picture = %v", err)
+	}
+}
+
+// The client offers Crude's own commands, and a command does not go to the
+// model as text.
+func TestCompactCommandRunsInCrude(t *testing.T) {
+	root := t.TempDir()
+	conn, c := connect(t, runtime(t, model(t).URL), root)
+	created, err := conn.NewSession(t.Context(), acp.NewSessionRequest{Cwd: root, McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	offered := func() bool {
+		return slices.ContainsFunc(c.take(created.SessionId), func(update acp.SessionUpdate) bool {
+			return update.AvailableCommandsUpdate != nil && update.AvailableCommandsUpdate.AvailableCommands[0].Name == "compact"
+		})
+	}
+	for deadline := time.Now().Add(5 * time.Second); !offered(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the client got no commands")
+		}
+	}
+	if reason := prompt(t, conn, created.SessionId, "please say hello"); reason != acp.StopReasonEndTurn {
+		t.Fatalf("stop reason = %q", reason)
+	}
+	c.take(created.SessionId)
+	if reason := prompt(t, conn, created.SessionId, "/compact"); reason != acp.StopReasonEndTurn {
+		t.Fatalf("stop reason = %q", reason)
+	}
+	if got := agentText(c.take(created.SessionId)); got == "" || strings.Contains(got, "Reply:") {
+		t.Fatalf("answer = %q", got)
+	}
+}
+
+// A turn that waits for the person ends the prompt with the reason, so the client
+// never waits for it without an end.
+func TestTurnThatNeedsThePersonEndsThePrompt(t *testing.T) {
+	root := t.TempDir()
+	conn, c := connect(t, runtime(t, model(t).URL), root)
+	created, err := conn.NewSession(t.Context(), acp.NewSessionRequest{Cwd: root, McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	response, err := conn.Prompt(ctx, acp.PromptRequest{SessionId: created.SessionId, Prompt: []acp.ContentBlock{
+		acp.TextBlock("please hear this"), acp.AudioBlock(base64.StdEncoding.EncodeToString([]byte("fLaC\x00\x00\x00\x22 no real sound")), "audio/flac"),
+	}})
+	if err != nil || response.StopReason != acp.StopReasonEndTurn {
+		t.Fatalf("prompt = %+v %v", response, err)
+	}
+	if text := agentText(c.take(created.SessionId)); !strings.Contains(text, "audio") {
+		t.Fatalf("the client got no reason: %q", text)
+	}
+	// The next message makes the run try again. The cause is still there, so the
+	// client hears of it again and does not wait for ever.
+	response, err = conn.Prompt(ctx, acp.PromptRequest{SessionId: created.SessionId, Prompt: []acp.ContentBlock{acp.TextBlock("go on")}})
+	if err != nil || response.StopReason != acp.StopReasonEndTurn {
+		t.Fatalf("next prompt = %+v %v", response, err)
+	}
+	if text := agentText(c.take(created.SessionId)); !strings.Contains(text, "audio") {
+		t.Fatalf("the client got no reason again: %q", text)
+	}
+	if err := conn.Cancel(ctx, acp.CancelNotification{SessionId: created.SessionId}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestToolCallAsksForPermission(t *testing.T) {
 	r := runtime(t, model(t).URL)
 	root := t.TempDir()
@@ -463,6 +618,85 @@ func TestCancelStopsTheTurn(t *testing.T) {
 	// The session takes a new prompt after the cancel.
 	if reason := prompt(t, conn, created.SessionId, "say after"); reason != acp.StopReasonEndTurn {
 		t.Fatalf("stop reason after cancel = %q", reason)
+	}
+}
+
+// startSlowPrompt starts a prompt that works until something ends it.
+func startSlowPrompt(t *testing.T, conn *acp.ClientSideConnection, c *client, id acp.SessionId) <-chan acp.StopReason {
+	t.Helper()
+	done := make(chan acp.StopReason, 1)
+	go func() { done <- prompt(t, conn, id, "be slow") }()
+	deadline := time.After(10 * time.Second)
+	for !strings.Contains(agentText(peek(c, id)), "Working") {
+		select {
+		case <-c.changed:
+		case <-deadline:
+			t.Fatal("no streamed text")
+		}
+	}
+	return done
+}
+
+// A prompt that arrives while another one runs replaces it, and is not lost.
+func TestNewPromptReplacesTheRunningOne(t *testing.T) {
+	r := runtime(t, model(t).URL)
+	root := t.TempDir()
+	conn, c := connect(t, r, root)
+	created, err := conn.NewSession(t.Context(), acp.NewSessionRequest{Cwd: root, McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := startSlowPrompt(t, conn, c, created.SessionId)
+	if reason := prompt(t, conn, created.SessionId, "say hello again"); reason != acp.StopReasonEndTurn {
+		t.Fatalf("second prompt: %q", reason)
+	}
+	if reason := <-first; reason != acp.StopReasonCancelled {
+		t.Fatalf("first prompt: %q", reason)
+	}
+	if text := agentText(peek(c, created.SessionId)); !strings.Contains(text, "Reply: hello again") {
+		t.Fatalf("answer %q", text)
+	}
+}
+
+// Input for the running turn goes into that turn.
+func TestSteeringJoinsTheTurn(t *testing.T) {
+	r := runtime(t, model(t).URL)
+	root := t.TempDir()
+	conn, c := connect(t, r, root)
+	created, err := conn.NewSession(t.Context(), acp.NewSessionRequest{Cwd: root, McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steer := func() string {
+		raw, err := conn.CallExtension(t.Context(), steeringMethod, map[string]any{
+			"sessionId": created.SessionId, "prompt": []acp.ContentBlock{acp.TextBlock("say steered")},
+			"_meta": map[string]any{"steering": map[string]any{"idleBehavior": "promptRequired"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reply struct {
+			Outcome string `json:"outcome"`
+		}
+		if err := json.Unmarshal(raw, &reply); err != nil {
+			t.Fatal(err)
+		}
+		return reply.Outcome
+	}
+	if got := steer(); got != "promptRequired" {
+		t.Fatalf("steering an idle session: %q", got)
+	}
+	first := startSlowPrompt(t, conn, c, created.SessionId)
+	if got := steer(); got != "injected" {
+		t.Fatalf("steering a turn: %q", got)
+	}
+	if err := conn.Cancel(t.Context(), acp.CancelNotification{SessionId: created.SessionId}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-first:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the turn did not end")
 	}
 }
 

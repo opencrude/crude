@@ -31,6 +31,9 @@ func agentControlPath(category int, id string) string {
 		// One shell runs every agent's commands; it is not a role setting.
 		return "agents.shell"
 	}
+	if id == fieldWorkMessages {
+		return "agents.work_messages"
+	}
 	if id == fieldMaxWait {
 		// One bound applies to every agent's waits.
 		return "agents.max_wait_minutes"

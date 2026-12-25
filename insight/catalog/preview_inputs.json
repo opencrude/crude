@@ -1,9 +1,14 @@
 {
   "typst": {
-    ".bib": "data",
+    ".gif": "picture",
+    ".jpeg": "picture",
+    ".jpg": "picture",
+    ".pdf": "picture",
+    ".png": "picture",
+    ".svg": "picture",
+    ".svgz": "picture",
     ".typ": "source",
     ".typst": "source",
-    ".yaml": "data",
-    ".yml": "data"
+    ".webp": "picture"
   }
 }

@@ -32,6 +32,14 @@ type controlConnectionInput struct {
 	Headers        *map[string]string `json:"headers"`
 	SecretRefs     *map[string]string `json:"secret_refs"`
 	Auth           *string            `json:"auth"`
+	OAuthClientID  *string            `json:"oauth_client_id"`
+	OAuthIssuer    *string            `json:"oauth_issuer"`
+	OAuthScopes    *[]string          `json:"oauth_scopes"`
+	ClientSecret   *string            `json:"client_secret"`
+	IdentityToken  *string            `json:"identity_token"`
+	IdentityIssuer *string            `json:"identity_issuer"`
+	IdentityClient *string            `json:"identity_client_id"`
+	IdentitySecret *string            `json:"identity_secret"`
 	TimeoutSeconds *int               `json:"timeout_seconds"`
 	LaunchApproved *bool              `json:"launch_approved"`
 	Enabled        *bool              `json:"enabled"`
@@ -274,6 +282,18 @@ func mergeControlConnection(existing captypes.ConnectionConfig, input controlCon
 	set(&merged.Command, input.Command)
 	set(&merged.Directory, input.Directory)
 	set(&merged.Auth, input.Auth)
+	set(&merged.OAuthClientID, input.OAuthClientID)
+	set(&merged.OAuthIssuer, input.OAuthIssuer)
+	set(&merged.IdentityToken, input.IdentityToken)
+	set(&merged.IdentityIssuer, input.IdentityIssuer)
+	set(&merged.IdentityClientID, input.IdentityClient)
+	set(&merged.IdentitySecret, input.IdentitySecret)
+	if input.OAuthScopes != nil {
+		merged.OAuthScopes = *input.OAuthScopes
+	}
+	if input.ClientSecret != nil {
+		updates.CredentialRef = coreprotocol.SecretString{Value: input.ClientSecret}
+	}
 	if input.TimeoutSeconds != nil {
 		merged.TimeoutSeconds = *input.TimeoutSeconds
 	}

@@ -107,3 +107,63 @@ func TestMCPConnectionOAuthSettingsPreserveWriteOnlyReference(t *testing.T) {
 		t.Fatal("OAuth settings did not survive the normal connection wire format")
 	}
 }
+
+// The ways to sign in without the browser cannot work without their values, so
+// the editor shows these right after the choice, and only these.
+func TestMCPSignInWaysShowAndSendTheirOwnFields(t *testing.T) {
+	model, root, host := capabilityFixture(t, captypes.KindMCP)
+	catalog := root.capCatalog
+	capabilityAction(catalog, "add")
+	draft := model.capabilityDraft
+	host.Resize(38, 19)
+	set := func(id, value string) {
+		t.Helper()
+		draft.SetValue(id, ui.StringValue(value))
+		catalog.HandleAction(ui.EventContext{}, ui.Action{ID: "form.changed", Payload: id})
+		host.MarkLayout()
+		host.Layout()
+	}
+	set("name", "Documentation")
+	set("url", "https://example.test/mcp")
+	set("oauth-client", "crude")
+	set("oauth-issuer", "https://id.example.test")
+	set("oauth-secret-ref", "secret:KEY")
+	set("identity-issuer", "https://work.example.test")
+	set("identity-client", "crude-at-work")
+	set("identity-token", "env:WORK_TOKEN")
+	for _, way := range []struct {
+		auth   string
+		first  string // fields right after the choice
+		token  string
+		issuer string
+	}{
+		{captypes.AuthService, "oauth-client oauth-secret-ref oauth-issuer", "", ""},
+		{captypes.AuthWorkload, "oauth-client oauth-secret-ref oauth-issuer identity-token", "env:WORK_TOKEN", ""},
+		{captypes.AuthCompany, "oauth-client oauth-secret-ref oauth-issuer identity-issuer identity-client identity-secret identity-token", "env:WORK_TOKEN", "https://work.example.test"},
+		{captypes.AuthBrowser, "", "", ""},
+	} {
+		set("auth", way.auth)
+		var first []string
+		chosen := false
+		for _, field := range editorView(draft).Fields() {
+			own := strings.HasPrefix(field.ID, "oauth-") || strings.HasPrefix(field.ID, "identity-")
+			if chosen && !own {
+				break
+			}
+			if own {
+				first = append(first, field.ID)
+			}
+			chosen = chosen || field.ID == "auth"
+		}
+		if got := strings.Join(first, " "); got != way.first {
+			t.Errorf("%s shows %q after the choice, want %q", way.auth, got, way.first)
+		}
+		request, err := catalog.draftAction()
+		if err != nil || request.Connection == nil {
+			t.Fatalf("%s: %v", way.auth, err)
+		}
+		if c := request.Connection; c.Auth != way.auth || c.IdentityToken != way.token || c.IdentityIssuer != way.issuer || c.OAuthClientID != "crude" || c.CredentialRef != "secret:KEY" {
+			t.Errorf("%s sends %+v", way.auth, c)
+		}
+	}
+}

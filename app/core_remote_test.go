@@ -14,9 +14,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -88,7 +88,7 @@ func remoteHostApply(t *testing.T, h *coreRemote, settings network.Settings) {
 func remoteHostAddress(h *coreRemote) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return "http://" + h.web.address + "/"
+	return "http://" + h.web[0].address + "/"
 }
 
 // remotePairDevice pairs a new device through the endpoint the way a phone
@@ -171,22 +171,6 @@ func remoteHostStatus(t *testing.T, client *coreclient.Client) error {
 	return client.Call(ctx, "", coreprotocol.CoreStatusMethod, &coreprotocol.Empty{}, &out)
 }
 
-func TestPairingIPPrefersLAN(t *testing.T) {
-	ips := []netip.Addr{
-		netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("fe80::a"),
-		netip.MustParseAddr("0.0.0.0"), netip.MustParseAddr("::"),
-		netip.MustParseAddr("169.254.1.1"), netip.MustParseAddr("ff02::1"),
-		netip.MustParseAddr("fd00::7"), netip.MustParseAddr("203.0.113.1"),
-		netip.MustParseAddr("192.168.1.12"),
-	}
-	if pairingIP(ips[:6], false).IsValid() || pairingIP(ips[:7], true).IsValid() {
-		t.Fatal("unreachable host offered for pairing")
-	}
-	if pairingIP(ips[:7], false) != ips[6] || pairingIP(ips, false) != ips[8] || pairingIP(ips, true) != ips[8] {
-		t.Fatal("LAN address not preferred")
-	}
-}
-
 func TestWildcardPairingLinkUsesAnInterfaceIP(t *testing.T) {
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
@@ -202,7 +186,7 @@ func TestWildcardPairingLinkUsesAnInterfaceIP(t *testing.T) {
 		t.Skip("no LAN interface")
 	}
 	config := coreprotocol.RemoteAccessConfig{ListenAddress: "0.0.0.0:7340"}
-	link := publicAddress(config, "[::]:7340")
+	link := publicAddress(config, "[::]:7340", network.RemoteInterfaces())
 	for _, ip := range available {
 		if link == "https://"+ip.String()+":7340/" {
 			return
@@ -211,26 +195,12 @@ func TestWildcardPairingLinkUsesAnInterfaceIP(t *testing.T) {
 	t.Fatal("wildcard pairing link did not name an IPv4 interface")
 }
 
-// The address that other networks reach wins over a private bridge, such as
-// Docker's on a server with a public address.
-func TestPairingHostUsesTheDefaultRouteAddress(t *testing.T) {
-	route := routeIP(true)
-	if !route.IsValid() {
-		t.Skip("no default route")
+func TestPairingHostPrefersPhysicalLANOverVPNRoute(t *testing.T) {
+	interfaces := []network.RemoteInterface{{Name: "Wi-Fi", Address: "192.168.1.12"}, {Name: "Tunnel", Address: "10.1.1.1", Tunnel: true}}
+	config := coreprotocol.RemoteAccessConfig{ListenAddress: "0.0.0.0:7340"}
+	if got := publicAddress(config, "[::]:7340", interfaces); got != "https://192.168.1.12:7340/" {
+		t.Fatal(got)
 	}
-	if got := pairingHost(true); got != route.String() {
-		t.Fatalf("pairing host %s, default route address %s", got, route)
-	}
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, addr := range addrs {
-		if prefix, err := netip.ParsePrefix(addr.String()); err == nil && prefix.Addr().Unmap() == route {
-			return
-		}
-	}
-	t.Fatalf("default route address %s is not on an interface", route)
 }
 
 func TestCoreRemoteDefaults(t *testing.T) {
@@ -238,9 +208,10 @@ func TestCoreRemoteDefaults(t *testing.T) {
 	if err != nil || config.Enabled || config.ListenAddress != "127.0.0.1:7340" || config.GracePeriod != 15*time.Minute {
 		t.Fatalf("default config=%+v err=%v", config, err)
 	}
-	name := pairingHost(true)
+	interfaces := network.RemoteInterfaces()
+	name := network.PairingHost(interfaces, network.IPv4)
 	if name == "" {
-		name = "0.0.0.0"
+		name, _ = os.Hostname()
 	}
 	for _, c := range []struct {
 		config  coreprotocol.RemoteAccessConfig
@@ -253,7 +224,7 @@ func TestCoreRemoteDefaults(t *testing.T) {
 		{coreprotocol.RemoteAccessConfig{}, "192.168.1.8:7340", "https://192.168.1.8:7340/"},
 		{coreprotocol.RemoteAccessConfig{PublicURL: "https://box.example.ts.net/crude/"}, "127.0.0.1:7340", "https://box.example.ts.net/crude/"},
 	} {
-		if got := publicAddress(c.config, c.address); got != c.want {
+		if got := publicAddress(c.config, c.address, interfaces); got != c.want {
 			t.Errorf("publicAddress(%+v, %q) = %q, want %q", c.config, c.address, got, c.want)
 		}
 	}
@@ -415,6 +386,11 @@ func TestCoreRemoteAddressChangeKeepsLinks(t *testing.T) {
 // access off for it, the connected device stays, and a change that does not
 // happen gives the port back.
 func TestCoreRemoteSamePortMovesBetweenInterfaces(t *testing.T) {
+	// Windows asks the person about each new program that listens on the
+	// network, and go test builds a new one each time.
+	if runtime.GOOS == "windows" && os.Getenv("CRUDE_TEST_NETWORK") == "" {
+		t.Skip("set CRUDE_TEST_NETWORK=1 to let this test listen on the network")
+	}
 	local := remoteHostSettings(t, true)
 	h, _ := remoteHostFixture(t, local)
 	address := remoteHostAddress(h)
@@ -474,18 +450,18 @@ func TestCoreRemoteSamePortMovesBetweenInterfaces(t *testing.T) {
 func TestCoreRemotePrepareAbortAndOverlap(t *testing.T) {
 	s := remoteHostSettings(t, true)
 	h, _ := remoteHostFixture(t, s)
-	old := h.web
+	old := h.web[0]
 	same, err := h.Prepare(s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if same.newEndpoint {
+	if same.endpoints[0] != old {
 		t.Fatal("unchanged address rebound")
 	}
 	if _, err := h.Prepare(s); err == nil {
 		t.Fatal("overlapping change admitted")
 	}
-	if err := same.Commit(); err != nil || h.web != old {
+	if err := same.Commit(); err != nil || h.web[0] != old {
 		t.Fatalf("no-op commit replaced the endpoint: %v", err)
 	}
 	if err := same.Commit(); err != nil {
@@ -508,7 +484,7 @@ func TestCoreRemotePrepareAbortAndOverlap(t *testing.T) {
 		t.Fatalf("abort kept the reserved socket: %v", err)
 	}
 	_ = l.Close()
-	if h.web != old {
+	if h.web[0] != old {
 		t.Fatal("abort changed the live endpoint")
 	}
 }
@@ -520,7 +496,7 @@ func TestCoreRemoteServeFailureAndRepair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = h.web.listener.Close()
+	_ = h.web[0].listener.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	for view.ListenError == "" {

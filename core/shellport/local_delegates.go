@@ -235,6 +235,10 @@ func (l *local) ReadPlanEvidence(ctx context.Context, agentID string, revision i
 	return run()
 }
 
+func (l *local) AgentCommands(ctx context.Context, agentID string) ([]conversation.AgentCommand, error) {
+	return l.ws.AgentCommands(agentID), ctx.Err()
+}
+
 func (l *local) OpenPlanRevision(agentID string, revision int) (string, error) {
 	return l.ws.OpenPlanRevision(agentID, revision)
 }

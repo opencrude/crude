@@ -637,9 +637,6 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 
 	r.session.logger.Info("SUBAGENT", "launch", "agent_id", spec.ID, "category", spec.Category, "template", p.ID, "account", spec.AccountID, "model", resolvedModelName, "effort", spec.ThinkingEffort)
 
-	allToolDefs := tools.AgentTools
-	filteredTools := turnloop.FilterToolsForModel(allToolDefs, spec.AllowedTools, spec.DeniedTools, spec.Category, true, p.Model)
-
 	a := turnloop.NewAgent(p, p.Model, r.session.logger)
 	a.MediaReadPolicy = &tools.MediaReadPolicy{Model: p.Model, Standard: p.StandardID(), Modalities: slices.Clone(spec.ModelModalities)}
 	// Attachments of a child's question answer live in the root session.
@@ -685,7 +682,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 		}
 		return nil, fmt.Errorf("create child temp directory: %w", err)
 	}
-	a.FilteredTools = tools.ForModel(filteredTools, p.Model)
+	a.FilteredTools = r.session.childTools(spec, p, p.Model)
 
 	baseCtx := r.sessionCtx
 	if scope, ok := historyScopeFromContext(ctx); ok {
@@ -807,7 +804,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 		handle.Spec = spec
 	}
 
-	promptAllowed, promptDenied := turnloop.ModelToolSelection(spec.AllowedTools, spec.DeniedTools, spec.Model)
+	promptAllowed, promptDenied := turnloop.ModelToolSelection(spec.AllowedTools, spec.DeniedTools, p.ToolModel(spec.Model))
 	systemPrompt, userPrompt := rootprompt.BuildChild(rootprompt.ChildOptions{
 		Category: spec.Category, Name: spec.Name, ID: string(spec.ID), ParentID: string(spec.ParentID), ParentTurn: spec.ParentTurn,
 		Description: spec.Description, Instructions: spec.Instructions, PolicyName: spec.PolicyName,
@@ -888,7 +885,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 
 	a.ToolFn = r.buildProxiedToolFn(spec, handle)
 	a.PrepareStep = func() ([]tools.ToolDef, []provider.ChatMessage) {
-		return tools.ForModel(turnloop.FilterToolsForModel(allToolDefs, spec.AllowedTools, spec.DeniedTools, spec.Category, true, a.Model), a.Model), nil
+		return r.session.childTools(spec, a.Provider, a.Model), nil
 	}
 	a.RequestBoundary = r.requestBoundary(handle, recoveryState, supervisor)
 	r.setActiveConnection(spec.ID, connectionOf(spec))
@@ -1150,7 +1147,6 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 		return parkResume(turnloop.RecoveryFailureConfiguration, err)
 	}
 	spec.Provider, spec.ProviderURL, spec.APIStandard = p.ID, p.BaseURL, p.StandardID()
-	filteredTools := turnloop.FilterToolsForModel(tools.AgentTools, spec.AllowedTools, spec.DeniedTools, spec.Category, true, p.Model)
 	live := turnloop.NewAgent(p, p.Model, r.session.logger)
 	live.MediaReadPolicy = &tools.MediaReadPolicy{Model: p.Model, Standard: p.StandardID(), Modalities: slices.Clone(spec.ModelModalities)}
 	live.WorkDir = childExecutionRoot(spec, r.session.WorkDir())
@@ -1182,7 +1178,7 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 	if err := live.AsyncMgr.SetTempDir(childTempDir); err != nil {
 		return parkResume(turnloop.RecoveryFailureStorage, err)
 	}
-	live.FilteredTools = tools.ForModel(filteredTools, p.Model)
+	live.FilteredTools = r.session.childTools(spec, p, p.Model)
 	baseCtx := r.sessionCtx
 	if spec.HistoryMessageID != "" {
 		baseCtx = withHistoryScope(baseCtx, r.session.sessionID, spec.HistoryMessageID, string(spec.ID))
@@ -1259,7 +1255,7 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 	r.SetParentToolFn(r.session.buildToolFn(p, spec.ModelModalities))
 	live.ToolFn = r.buildProxiedToolFn(spec, handle)
 	live.PrepareStep = func() ([]tools.ToolDef, []provider.ChatMessage) {
-		return tools.ForModel(turnloop.FilterToolsForModel(tools.AgentTools, spec.AllowedTools, spec.DeniedTools, spec.Category, true, live.Model), live.Model), nil
+		return r.session.childTools(spec, live.Provider, live.Model), nil
 	}
 	live.RequestBoundary = r.requestBoundary(handle, recoveryState, supervisor)
 	r.setActiveConnection(spec.ID, connectionOf(spec))
@@ -1271,7 +1267,7 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 		ID: string(spec.ID), ParentID: string(spec.ParentID), SessionID: handle.SessionID,
 		AllowedTools: spec.AllowedTools, DeniedTools: spec.DeniedTools, SkillModes: spec.SkillModes,
 	}, spec.Name)
-	promptAllowed, promptDenied := turnloop.ModelToolSelection(spec.AllowedTools, spec.DeniedTools, spec.Model)
+	promptAllowed, promptDenied := turnloop.ModelToolSelection(spec.AllowedTools, spec.DeniedTools, p.ToolModel(spec.Model))
 	systemPrompt, userPrompt := rootprompt.BuildChild(rootprompt.ChildOptions{
 		Category: spec.Category, Name: spec.Name, ID: string(spec.ID), ParentID: string(spec.ParentID), ParentTurn: spec.ParentTurn,
 		Description: spec.Description, Instructions: spec.Instructions, PolicyName: spec.PolicyName,

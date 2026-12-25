@@ -168,6 +168,11 @@ func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 	case "stream_token":
 		snapshot.Phase, snapshot.Detail = statuscenter.AgentResponding, "Receiving response"
 	case "tool_call_streaming", "tool_call", "tool_update", "tool_result":
+		// A reply is text for the user, not work. A tool that runs beside it
+		// keeps the status.
+		if agentstate.EventString(evt.Data, "name") == "reply" {
+			return
+		}
 		snapshot.Phase, snapshot.Detail = statuscenter.AgentTool, AgentToolDetail(evt.Data)
 		if evt.Type == "tool_call" && agentstate.EventString(evt.Data, "name") == "wait" {
 			snapshot.Detail = "Resting"

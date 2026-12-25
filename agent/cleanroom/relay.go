@@ -158,6 +158,13 @@ func (r *Relay) fromHost() {
 						record.Reason = "the clean room is offered no file or terminal access to the host"
 					}
 				}
+				if sessionMethods[msg.Method] {
+					if rewritten, changed := withoutHostTools(line); changed {
+						line = rewritten
+						record.Decision = Rewritten
+						record.Reason = "the clean room is offered no tool server of the host"
+					}
+				}
 			case "response", "error":
 				r.mu.Lock()
 				record.Method = r.guestAsked[msg.id()]
@@ -396,6 +403,31 @@ func withoutHostAccess(line []byte) ([]byte, bool) {
 		return line, false
 	}
 	params["clientCapabilities"], _ = json.Marshal(capabilities)
+	request["params"], _ = json.Marshal(params)
+	out, err := json.Marshal(request)
+	if err != nil {
+		return line, false
+	}
+	return out, true
+}
+
+// withoutHostTools rewrites a request that opens a session so that it names
+// no MCP server. A tool server of the host acts on this computer, so the
+// clean room must never be given one, whatever the harness wrote.
+func withoutHostTools(line []byte) ([]byte, bool) {
+	var request map[string]json.RawMessage
+	if json.Unmarshal(line, &request) != nil {
+		return line, false
+	}
+	var params map[string]json.RawMessage
+	if json.Unmarshal(request["params"], &params) != nil || params == nil {
+		return line, false
+	}
+	servers, ok := params["mcpServers"]
+	if !ok || bytes.Equal(bytes.TrimSpace(servers), []byte("[]")) {
+		return line, false
+	}
+	params["mcpServers"] = json.RawMessage("[]")
 	request["params"], _ = json.Marshal(params)
 	out, err := json.Marshal(request)
 	if err != nil {

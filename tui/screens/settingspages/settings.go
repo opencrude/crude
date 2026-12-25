@@ -1511,6 +1511,7 @@ func (m *Model) buildAgentForm(cfg setting.Category, isMain bool, modelSection .
 			optionalNumberField(fieldMaxWait, "Longest wait", m.maxWaitMinutes(), "min",
 				fmt.Sprintf("An agent that waits looks again after this time. Auto is %d.", setting.DefaultMaxWaitMinutes),
 				1, setting.MaxWaitMinutesLimit),
+			m.workMessagesField(),
 			ui.SeparatorFieldState("commands", "Commands"),
 			m.agentShellField(),
 		)
@@ -2024,9 +2025,8 @@ func (m *Model) isAgentCategory(index int) bool {
 }
 
 func (m *Model) handleFieldChanged(category int, fieldID string) {
-	if category == catNetworkRemoteAccess && fieldID == fieldRemoteListen {
-		field := m.fieldAt(category, fieldID)
-		field.Options = remoteListenOptions(field.Value.String())
+	if category == catNetworkRemoteAccess && (fieldID == fieldRemoteListen || fieldID == fieldRemoteFamily) {
+		m.changeRemoteListen(fieldID)
 		return
 	}
 	if category == catLSP && fieldID == fieldAnalysisTrust {
@@ -2900,6 +2900,9 @@ func (m *Model) collectAgents(agents *setting.Agents) {
 	}
 	if field := m.categories[catMain].Form.Field(fieldMaxWait); field != nil {
 		agents.MaxWaitMinutes = optionalIntValue(field)
+	}
+	if choice, ok := workMessagesChoice(m.categories[catMain].Form); ok {
+		agents.WorkMessages = choice
 	}
 }
 

@@ -26,6 +26,10 @@ type Binding struct {
 	// Synced is the InternalID of the last Crude message that the agent
 	// session holds. The next prompt starts after it.
 	Synced string `json:"synced,omitempty"`
+	// Instructed reports that the agent session holds Crude's instructions
+	// as a message. An agent that takes a system prompt gets them each time
+	// it opens the session.
+	Instructed bool `json:"instructed,omitempty"`
 	// Imported marks a session that Crude imported from the agent's own
 	// history, not one that Crude started.
 	Imported bool `json:"imported,omitempty"`

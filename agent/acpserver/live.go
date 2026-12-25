@@ -3,14 +3,19 @@ package acpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 
+	"crude/agent/session"
 	"crude/core/coreprotocol"
+	"crude/internal/retry"
 	"crude/types/conversation"
+	"crude/types/recovery"
 	"crude/types/statuscenter"
 	"crude/workspace/agentstate"
 )
@@ -25,15 +30,18 @@ type live struct {
 	agentID string // the session's main agent
 
 	// replica state
-	text   map[string]string // emitted text by message ID
-	tools  map[string]string // emitted tool status by message ID
-	echo   map[string]int    // prompt texts whose user row the client already shows
+	text   map[string]string   // emitted text by message ID
+	tools  map[string]sentTool // emitted tool rows by message ID
+	last   string              // the agent message that the last update belongs to
+	echo   map[string]int      // prompt texts whose user row the client already shows
 	asks   map[string]context.CancelFunc
 	mode   string
 	model  string
 	usage  acp.SessionUsageUpdate
 	turn   *turn
 	closed bool
+	// stuck is the last incident that the client was told about.
+	stuck recovery.Status
 
 	qmu    sync.Mutex
 	queue  []func(context.Context)
@@ -41,18 +49,28 @@ type live struct {
 	done   chan struct{}
 }
 
+// sentTool is what the client knows about a tool row. An agent program can
+// tell more about its call while it runs.
+type sentTool struct{ status, name, input, args string }
+
+func toolState(m conversation.Message, status string) sentTool {
+	return sentTool{status: status, name: m.ToolName, input: m.ToolInput, args: m.ToolArgs}
+}
+
 // turn is one prompt that waits for the main agent to finish.
 type turn struct {
 	target    uint64 // the turn generation that answers the prompt
 	cancelled bool
 	finished  chan acp.StopReason
+	ended     chan struct{} // closes when the session can take another prompt
 }
 
 func newLive(srv *server, sp *space, id, agentID string) *live {
 	l := &live{srv: srv, sp: sp, id: id, agentID: agentID,
-		text: map[string]string{}, tools: map[string]string{}, echo: map[string]int{}, asks: map[string]context.CancelFunc{},
+		text: map[string]string{}, tools: map[string]sentTool{}, echo: map[string]int{}, asks: map[string]context.CancelFunc{},
 		signal: make(chan struct{}, 1), done: make(chan struct{})}
 	go l.send()
+	l.offerCommands()
 	return l
 }
 
@@ -117,6 +135,7 @@ func (l *live) finish(reason acp.StopReason) {
 		return
 	}
 	l.turn = nil
+	close(t.ended)
 	if t.cancelled {
 		reason = acp.StopReasonCancelled
 	}
@@ -133,7 +152,7 @@ func (l *live) prime() {
 	for _, m := range node.State.Messages.Messages() {
 		switch m.Role {
 		case conversation.RoleTool:
-			l.tools[m.InternalID] = node.State.Messages.SettledToolStatus(m.InternalID)
+			l.tools[m.InternalID] = toolState(m, node.State.Messages.SettledToolStatus(m.InternalID))
 		default:
 			l.text[m.InternalID] = m.Content
 		}
@@ -178,7 +197,26 @@ func (l *live) sync() {
 		})
 	}
 	l.syncUsage()
-	if t := l.turn; t != nil && state.TurnIdentity.Generation >= t.target && !state.Running && !state.Cancelling {
+	t := l.turn
+	if t == nil || state.Cancelling {
+		return
+	}
+	if !state.Running {
+		if state.TurnIdentity.Generation >= t.target {
+			l.finish(acp.StopReasonEndTurn)
+		}
+		return
+	}
+	// A run that waits for the person does not go on by itself, and a client
+	// has no other sign of it: it gets the reason, and the next prompt goes on.
+	// The run can stop before its turn starts, so the incident names the turn.
+	incident := state.RecoveryStatus()
+	waits := incident.ID != "" && incident.State == recovery.NeedsAttention && incident.Generation >= t.target
+	if waits && (incident.ID != l.stuck.ID || incident.Attempt != l.stuck.Attempt || !incident.UpdatedAt.Equal(l.stuck.UpdatedAt)) {
+		l.stuck = incident
+		if text := strings.TrimSpace(strings.Join([]string{incident.Summary, incident.Detail, incident.Action}, "\n")); text != "" {
+			l.update(acp.UpdateAgentMessageText("\n\n" + text))
+		}
 		l.finish(acp.StopReasonEndTurn)
 	}
 }
@@ -187,12 +225,14 @@ func (l *live) message(m conversation.Message) {
 	if m.InternalID == "" || m.PendingSteering {
 		return
 	}
+	last := l.last
 	switch m.Role {
 	case conversation.RoleAssistant, conversation.RoleThinking, conversation.RoleUser, conversation.RoleError:
 		sent, known := l.text[m.InternalID]
 		if m.Role == conversation.RoleUser && !known {
 			if n := l.echo[m.Content]; n > 0 {
 				l.echo[m.Content] = n - 1
+				l.last = "" // the client shows the prompt between the two
 				l.text[m.InternalID] = m.Content
 				return
 			}
@@ -202,6 +242,7 @@ func (l *live) message(m conversation.Message) {
 		}
 		chunk := m.Content[len(sent):]
 		l.text[m.InternalID] = m.Content
+		l.last = ""
 		switch m.Role {
 		case conversation.RoleThinking:
 			l.update(acp.UpdateAgentThoughtText(chunk))
@@ -213,6 +254,10 @@ func (l *live) message(m conversation.Message) {
 			}
 			l.update(acp.UpdateAgentMessageText(chunk))
 		default:
+			// A client joins the chunks of two messages in a row.
+			if l.last = m.InternalID; last != "" && last != l.last {
+				chunk = "\n\n" + chunk
+			}
 			l.update(acp.UpdateAgentMessageText(chunk))
 		}
 	case conversation.RoleTool:
@@ -220,10 +265,11 @@ func (l *live) message(m conversation.Message) {
 			return
 		}
 		sent, known := l.tools[m.InternalID]
-		if known && sent == m.ToolStatus {
+		now := toolState(m, m.ToolStatus)
+		if known && sent == now {
 			return
 		}
-		l.tools[m.InternalID] = m.ToolStatus
+		l.tools[m.InternalID], l.last = now, ""
 		status := toolStatus(m.ToolStatus)
 		id := acp.ToolCallId(m.InternalID)
 		if !known {
@@ -241,6 +287,15 @@ func (l *live) message(m conversation.Message) {
 			return
 		}
 		opts := []acp.ToolCallUpdateOpt{acp.WithUpdateStatus(status), acp.WithUpdateTitle(toolTitle(m))}
+		if now.name != sent.name || now.input != sent.input || now.args != sent.args {
+			opts = append(opts, acp.WithUpdateKind(toolKind(m.ToolName)), acp.WithUpdateName(m.ToolName))
+			if locations := toolLocations(l.sp.root, m); locations != nil {
+				opts = append(opts, acp.WithUpdateLocations(locations))
+			}
+			if m.ToolInput != "" {
+				opts = append(opts, acp.WithUpdateRawInput(rawInput(m.ToolInput)))
+			}
+		}
 		if status == acp.ToolCallStatusCompleted || status == acp.ToolCallStatusFailed {
 			if content := toolOutput(m); content != nil {
 				opts = append(opts, acp.WithUpdateContent(content))
@@ -348,12 +403,44 @@ func costEqual(a, b *acp.Cost) bool {
 	return a == nil && b == nil || a != nil && b != nil && a.Amount == b.Amount && a.Currency == b.Currency
 }
 
-// submit sends one input and returns the turn that answers it. It runs
-// under space.mu.
-func (l *live) submit(ctx context.Context, text string) (*turn, error) {
-	if l.turn != nil {
-		return nil, acp.NewInvalidRequest(map[string]string{"error": "This session already has a prompt in progress."})
+// busyWait is how long a prompt waits for the turn before it to end.
+const busyWait = 10 * time.Second
+
+// prompt sends one prompt and returns the turn that answers it. A new prompt
+// replaces the one that runs: the connection cancelled that one when the new
+// prompt arrived, so the new one starts when it stopped.
+func (l *live) prompt(ctx context.Context, input promptInput) (*turn, error) {
+	deadline := time.Now().Add(busyWait)
+	for {
+		l.sp.mu.Lock()
+		before := l.turn
+		if before == nil {
+			t, err := l.submit(ctx, input)
+			l.sp.mu.Unlock()
+			if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok && fault.Code == coreprotocol.InputBusy && time.Now().Before(deadline) {
+				// The turn before this prompt still ends in Crude.
+				if err := retry.Wait(ctx, 50*time.Millisecond); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			return t, err
+		}
+		l.sp.mu.Unlock()
+		select {
+		case <-before.ended:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-l.srv.ctx.Done():
+			return nil, l.srv.ctx.Err()
+		}
 	}
+}
+
+// submit sends one input and returns the turn that answers it: the turn that
+// runs when it takes the input, else a new one. It runs under space.mu.
+func (l *live) submit(ctx context.Context, input promptInput) (*turn, error) {
+	text := input.text
 	node := l.sp.view.AgentMgr.Node(l.agentID)
 	if node == nil || node.State == nil {
 		return nil, acp.NewInternalError(map[string]string{"error": "The session is not open in Crude."})
@@ -362,7 +449,7 @@ func (l *live) submit(ctx context.Context, text string) (*turn, error) {
 	l.srv.revision++
 	var result coreprotocol.InputResult
 	l.echo[text]++
-	if err := l.sp.call(ctx, coreprotocol.SubmitInput, &coreprotocol.InputRequest{AgentID: l.agentID, Text: text, DraftRevision: l.srv.revision}, &result); err != nil {
+	if err := l.sp.call(ctx, coreprotocol.SubmitInput, &coreprotocol.InputRequest{AgentID: l.agentID, Text: text, ReferenceIDs: input.ids, AttachmentSpans: input.spans, DraftRevision: l.srv.revision}, &result); err != nil {
 		l.echo[text]--
 		return nil, err
 	}
@@ -374,13 +461,18 @@ func (l *live) submit(ctx context.Context, text string) (*turn, error) {
 		}
 		return nil, acp.NewInternalError(map[string]string{"error": message})
 	}
-	t := &turn{target: generation + 1, finished: make(chan acp.StopReason, 1)}
+	target := generation + 1
 	switch {
-	case result.Status == "steered":
-		t.target = generation
 	case result.Receipt.TurnGeneration > 0:
-		t.target = result.Receipt.TurnGeneration
+		// The core names the turn. The view here can be behind it, for example
+		// when a subagent's report just started a turn.
+		target = result.Receipt.TurnGeneration
+	case result.Status == session.InputAdmissionSteered:
+		target = generation
 	}
-	l.turn = t
-	return t, nil
+	if l.turn == nil {
+		l.turn = &turn{finished: make(chan acp.StopReason, 1), ended: make(chan struct{})}
+	}
+	l.turn.target = target
+	return l.turn, nil
 }

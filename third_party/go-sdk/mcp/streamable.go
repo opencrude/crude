@@ -1513,7 +1513,9 @@ func (c *streamableServerConn) servePOST(w http.ResponseWriter, req *http.Reques
 			if meta := extractRequestMeta(jreq.Params); meta != nil {
 				metaVersion, _ = meta[MetaKeyProtocolVersion].(string)
 			}
-			if (jreq.IsCall() && protocolVersion >= protocolVersion20260728) || metaVersion != "" {
+			// A client of an older version can name that version in `_meta` too, as
+			// rmcp does. The field means nothing there, as in validateRequestMeta.
+			if (jreq.IsCall() && protocolVersion >= protocolVersion20260728) || metaVersion >= protocolVersion20260728 {
 				// Extract again the protocol version from the context to see what the client
 				// is advertising in the Mcp-Protocol-Version HTTP header.
 				headerVersion := protocolVersionFromContext(req.Context())

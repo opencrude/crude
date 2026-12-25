@@ -243,6 +243,13 @@ collections use shared search, tables, row menus and detail forms. On narrow
 screens keep names and put additional details below the table. Browsing a
 certificate never applies it. File rows lead to the shared single-file picker.
 
+**Reachable from** uses the shared searchable multi-select. Show the host's
+adapter names once, with a compact IPv6 indication on dual-stack adapters.
+**IP version** uses the shared segmented control. Keep long, selectable
+addresses on the page where they can wrap, not in the closed control. An adapter toggles independently. A preset or typed address replaces the
+selection. Keep the picker open during live status updates. **Refresh** reads
+the host adapters again.
+
 **Pair a device** sits at the bottom left of Access. Its breadcrumb detail
 replaces the tabs and settings, not the Access draft. Show the remaining time,
 **Copy link** and **Cancel**. Show the complete QR code only when it fits.

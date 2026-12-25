@@ -305,6 +305,9 @@ func (r *Runtime) superviseUpdateRestart(ctx context.Context, id string, wake <-
 			}
 		}
 		forced := r.updateRestartForced(id)
+		if server := r.outsideServer(); server != nil {
+			server.Release()
+		}
 		if closing.IsZero() {
 			if waiting, blockers := r.updateRestartBlockers(ctx, forced); len(blockers) > 0 {
 				if ctx.Err() != nil {

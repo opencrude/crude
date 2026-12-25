@@ -47,7 +47,7 @@ type AgentNotice struct {
 func NoticeFromEvent(evt agentstate.Event) (AgentNotice, bool) {
 	notice := AgentNotice{Type: evt.Type, AgentID: evt.AgentID, Identity: evt.Identity}
 	switch evt.Type {
-	case NoticeResponseContinuationUnavailable, NoticeAttachmentExcluded, NoticeMemoryRecallUnavailable, NoticeAgentSessionLinkUnsaved, NoticeCompactionRoute, NoticeProjectGuidanceWarning, NoticeQueuedInputFailed:
+	case NoticeResponseContinuationUnavailable, NoticeAttachmentExcluded, NoticeMemoryRecallUnavailable, NoticeCompactionRoute, NoticeProjectGuidanceWarning, NoticeQueuedInputFailed, NoticeAgentSessionLinkUnsaved:
 		data, _ := evt.Data.(map[string]any)
 		notice.Reason, _ = data["reason"].(string)
 	case NoticeMemorySaved:

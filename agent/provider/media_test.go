@@ -58,6 +58,11 @@ func TestProtocolMediaSupportMatrix(t *testing.T) {
 		{"codex", ModalityVideo, "video/mp4", false},
 		{"ollama", ModalityImage, "image/bmp", true},
 		{"ollama", ModalityPDF, "application/pdf", false},
+		{AgentProtocolID, ModalityImage, "image/png", true},
+		{AgentProtocolID, ModalityPDF, "application/pdf", true},
+		{AgentProtocolID, ModalityAudio, "audio/flac", true},
+		{AgentProtocolID, ModalityVideo, "video/mp4", false},
+		{DrivenProtocolID, ModalityImage, "image/png", true},
 	}
 	for _, testCase := range cases {
 		if got := ProtocolSupportsMedia(testCase.protocol, testCase.modality, testCase.mime); got != testCase.want {

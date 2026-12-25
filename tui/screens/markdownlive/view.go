@@ -491,6 +491,7 @@ func (v *View) layoutWith(i, lo, hi int) *blockLayout {
 	c.pics = func(req pictureRequest) pictureResult { return v.pics.measure(req, &progress) }
 	if c.typst && node != nil {
 		c.preamble = v.windowRules + v.tree.Preamble(i)
+		c.numbering = v.tree.Numbering(i)
 	}
 	if key.revealLo >= 0 {
 		c.revealLo, c.revealHi = base+key.revealLo, base+key.revealHi

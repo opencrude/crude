@@ -30,9 +30,12 @@ type PermissionReview struct {
 type PermissionRequest struct {
 	// WorkspaceAgent is set by the session, never by the tool or its caller.
 	WorkspaceAgent bool
-	Call           provider.ToolCall
-	Params         map[string]any
-	Risk           safety.CommandRisk
+	// DrivenByApp is set when an app gives the agent its work over MCP. The
+	// person writes to that app, so Requests does not hold what they asked for.
+	DrivenByApp bool
+	Call        provider.ToolCall
+	Params      map[string]any
+	Risk        safety.CommandRisk
 	// Reason says what the operation does, from the command checker.
 	Reason string
 	// Shell is the language of the shell that runs a command.
@@ -83,7 +86,7 @@ func newPermissionEvidence(messages []provider.ChatMessage) permissionEvidence {
 	budget := reviewRequestBudget
 	for _, message := range slices.Backward(messages) {
 		switch {
-		case message.Role == "user" && message.IsGenuineUserInput():
+		case message.Role == "user" && message.IsGenuineUserInput() && !message.StartsAppTurn():
 			if len(evidence.requests) < reviewRequestCount && budget > 0 {
 				if text := strings.TrimSpace(message.ContentString()); text != "" {
 					text = clipReviewText(text, min(reviewRequestBytes, max(budget, 64)))
@@ -105,6 +108,8 @@ func newPermissionEvidence(messages []provider.ChatMessage) permissionEvidence {
 	slices.Reverse(evidence.actions)
 	return evidence
 }
+
+func (a *Agent) setReviewEvidence(evidence permissionEvidence) { a.permissionEvidence.Store(&evidence) }
 
 // reviewActionSummary names one earlier tool call: its command, or the
 // operand the tool row shows.
@@ -141,7 +146,11 @@ func clipReviewText(text string, limit int) string {
 
 // permissionRequest assembles what Auto Review sees of one call.
 func (a *Agent) permissionRequest(tc provider.ToolCall, params map[string]any, risk safety.CommandRisk, reason string) PermissionRequest {
-	request := PermissionRequest{Call: tc, Params: params, Risk: risk, Reason: reason, Requests: a.permissionEvidence.requests}
+	var evidence permissionEvidence
+	if current := a.permissionEvidence.Load(); current != nil {
+		evidence = *current
+	}
+	request := PermissionRequest{Call: tc, Params: params, Risk: risk, Reason: reason, Requests: evidence.requests, DrivenByApp: a.Provider.IsDriven()}
 	if a.PermissionDecisions != nil {
 		request.Decisions = a.PermissionDecisions.Decisions()
 	}
@@ -149,7 +158,7 @@ func (a *Agent) permissionRequest(tc provider.ToolCall, params map[string]any, r
 	case "execute_command", "async_execute_command", "exec_command":
 		request.Shell = string(a.CommandPolicyFor(tc.Function.Name, params).Syntax)
 	}
-	for _, action := range a.permissionEvidence.actions {
+	for _, action := range evidence.actions {
 		if action.id != "" && action.id == tc.ID {
 			continue
 		}

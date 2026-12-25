@@ -423,10 +423,16 @@ func (ff *FormField) layoutPhoneCard(ctx LayoutContext, top, bottom int) {
 	if header {
 		head++
 	}
-	rows := min(max(1, len(ff.selectList.Items())), max(1, (bottom-top-head-1)/stride)) * stride
+	// A multi-select stays open after a tap. Leave a strip of the shaded
+	// form above the card so that another tap can always dismiss it.
+	capacity := max(1, (bottom-top-head-1)/stride)
+	if ff.field.Type == FieldMultiSelect {
+		capacity = max(1, (bottom-top-head-2)/stride)
+	}
+	rows := min(max(1, len(ff.selectList.Items())), capacity) * stride
 	// Typing narrows the list. The card keeps its place, so the search bar
 	// never moves under the finger.
-	full := min(max(1, len(ff.field.Options), len(ff.selectList.Items())), max(1, (bottom-top-head-1)/stride)) * stride
+	full := min(max(1, len(ff.field.Options), len(ff.selectList.Items())), capacity) * stride
 	ff.overlay = Rect{Y: bottom - head - full - 1 - r.Y, W: r.W, H: head + full + 1}
 	if !filter.Empty() {
 		filter.Y += ff.overlay.Y
@@ -446,6 +452,15 @@ func (ff *FormField) phoneCardText(width int) []string {
 		return nil
 	}
 	lines := rendering.WrapText(text, max(1, width-2*phoneBoxPad))
+	// Keep a complete touch target and room to tap outside to dismiss. Do
+	// not paint the top half of an explanation when the keyboard reduces space.
+	minimum := 2 + PhoneNotedRows + 1 + 1
+	if ff.phoneCardSearches() {
+		minimum += 1 + PhoneTargetRows
+	}
+	if ff.phoneRoom < minimum+len(lines) {
+		return nil
+	}
 	return lines[:min(len(lines), 4)]
 }
 

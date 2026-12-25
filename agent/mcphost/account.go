@@ -1,10 +1,7 @@
 package mcphost
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,6 +10,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"crude/agent/mcptools"
+	"crude/agent/prompt"
 	"crude/agent/provider"
 )
 
@@ -32,10 +31,10 @@ type account struct {
 	handler http.Handler
 	closed  chan struct{}
 
-	// toolsMu orders tool list changes; mu guards the fields below.
-	toolsMu    sync.Mutex
+	tools    *mcptools.Publisher
+	requests mcptools.Requests
+
 	mu         sync.Mutex
-	tools      map[string]provider.ToolDef
 	toolsReady chan struct{} // closed once tools are known
 	clients    map[string]*client
 }
@@ -43,12 +42,11 @@ type account struct {
 func newAccount(h *Host, id, label, key string, address provider.DrivenAddress) *account {
 	a := &account{
 		h: h, id: id, label: label, key: key, address: address,
-		closed: make(chan struct{}), tools: map[string]provider.ToolDef{},
+		closed:     make(chan struct{}),
 		toolsReady: make(chan struct{}), clients: map[string]*client{},
 	}
 	a.server = mcp.NewServer(&mcp.Implementation{Name: "crude", Title: "Crude", Version: h.opts.Version}, &mcp.ServerOptions{
-		Instructions: "This server is a Crude agent. Its tools are the agent's own tools: they read and change the project in " + a.folder() +
-			" with the same approvals as in Crude. A person may watch and answer approvals in Crude; their messages come with tool results.",
+		Instructions: a.instructions(a.folder()),
 		InitializedHandler: func(_ context.Context, request *mcp.InitializedRequest) {
 			if request.Session == nil {
 				return
@@ -58,8 +56,9 @@ func newAccount(h *Host, id, label, key string, address provider.DrivenAddress) 
 			c.connect()
 		},
 	})
+	a.tools = mcptools.NewPublisher(a.server, a.callTool)
 	a.server.AddReceivingMiddleware(a.middleware)
-	a.handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return a.server }, &mcp.StreamableHTTPOptions{
+	a.handler = mcptools.NewHandler(a.server, mcp.StreamableHTTPOptions{
 		SessionTimeout: sessionTimeout,
 		// The access key guards the server. A tunnel such as Tailscale
 		// sends its own host name to a local listener.
@@ -86,6 +85,27 @@ func (a *account) close() {
 	}
 }
 
+// instructions tells a client how to work with the agent in folder.
+func (a *account) instructions(folder string) string {
+	return prompt.MCPClient(folder, a.h.store.account(a.id).Environment, prompt.GuidanceFiles(folder))
+}
+
+// welcome gives a client that opens a connection the instructions for the
+// folder of its own session.
+func (a *account) welcome(request mcp.Request, result mcp.Result) {
+	opened, ok := result.(*mcp.InitializeResult)
+	if !ok {
+		return
+	}
+	folder := a.folder()
+	if params, ok := request.GetParams().(*mcp.InitializeParams); ok && params != nil && params.ClientInfo != nil {
+		if saved := a.h.store.account(a.id).Clients[modelName(params.ClientInfo.Name)]; saved.Folder != "" {
+			folder = saved.Folder
+		}
+	}
+	opened.Instructions = a.instructions(folder)
+}
+
 // middleware keeps each client's presence current and lets a first tool
 // listing wait until the agent's tools are known.
 func (a *account) middleware(next mcp.MethodHandler) mcp.MethodHandler {
@@ -95,11 +115,15 @@ func (a *account) middleware(next mcp.MethodHandler) mcp.MethodHandler {
 		if ss, ok := request.GetSession().(*mcp.ServerSession); ok && ss != nil && method != "initialize" && (namesClient(ss) || strings.HasPrefix(method, "tools/")) {
 			c := a.clientFor(ss)
 			c.touch(clientLabel(ss))
-			if method == "tools/list" {
+			if method == "tools/list" || method == "tools/call" {
 				a.awaitTools(ctx, c)
 			}
 		}
-		return next(ctx, method, request)
+		result, err := next(ctx, method, request)
+		if method == "initialize" && err == nil {
+			a.welcome(request, result)
+		}
+		return result, err
 	}
 }
 
@@ -188,148 +212,62 @@ func clientLabel(ss *mcp.ServerSession) string {
 	}, label), 64)
 }
 
-func (a *account) hasTool(name string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	_, ok := a.tools[name]
-	return ok
-}
-
 // setTools offers the agent's tools of its latest step. The MCP server tells
 // the clients when the list changes.
-func (a *account) setTools(defs []provider.ToolDef) {
-	a.toolsMu.Lock()
-	defer a.toolsMu.Unlock()
-	next := map[string]provider.ToolDef{}
-	schemas := map[string]map[string]any{}
-	for _, def := range defs {
-		name := def.Function.Name
-		if def.Format != nil || !validToolName(name) {
-			continue
+func (a *account) setTools(tools []mcptools.Tool) {
+	offered, changed := a.tools.Set(tools)
+	if len(offered) > 0 {
+		// A waiting tool listing goes on only once every tool is in place.
+		a.mu.Lock()
+		select {
+		case <-a.toolsReady:
+		default:
+			close(a.toolsReady)
 		}
-		schema := map[string]any{"type": "object"}
-		if len(bytes.TrimSpace(def.Function.Parameters)) > 0 {
-			if err := json.Unmarshal(def.Function.Parameters, &schema); err != nil || schema["type"] != "object" {
-				continue
-			}
-		}
-		next[name] = def
-		schemas[name] = schema
+		a.mu.Unlock()
 	}
-	a.mu.Lock()
-	changed := len(next) != len(a.tools)
-	var remove []string
-	for name, old := range a.tools {
-		def, ok := next[name]
-		if !ok {
-			remove = append(remove, name)
-			changed = true
-			continue
-		}
-		if def.Function.Description != old.Function.Description || !bytes.Equal(def.Function.Parameters, old.Function.Parameters) {
-			changed = true
-		}
+	if changed {
+		a.h.store.update(a.id, func(stored *storedAccount) { stored.Tools = offered })
 	}
-	var add []string
-	for name, def := range next {
-		old, ok := a.tools[name]
-		if !ok || def.Function.Description != old.Function.Description || !bytes.Equal(def.Function.Parameters, old.Function.Parameters) {
-			add = append(add, name)
-		}
-	}
-	a.tools = next
-	ready := a.toolsReady
-	a.mu.Unlock()
-	// A waiting tool listing goes on only once every tool is in place.
-	defer func() {
-		if len(next) > 0 {
-			select {
-			case <-ready:
-			default:
-				close(ready)
-			}
-		}
-	}()
-	if !changed {
-		return
-	}
-	if len(remove) > 0 {
-		a.server.RemoveTools(remove...)
-	}
-	slices.Sort(add)
-	for _, name := range add {
-		def := next[name]
-		a.server.AddTool(&mcp.Tool{Name: name, Description: def.Function.Description, InputSchema: schemas[name]}, a.callTool)
-	}
-	saved := make([]provider.ToolDef, 0, len(next))
-	for _, name := range slices.Sorted(maps.Keys(next)) {
-		saved = append(saved, next[name])
-	}
-	a.h.store.update(a.id, func(stored *storedAccount) { stored.Tools = saved })
 }
 
-// validToolName is the MCP tool name rule: 1 to 128 letters, digits, '_',
-// '-' and '.'.
-func validToolName(name string) bool {
-	if name == "" || len(name) > 128 {
-		return false
+// setEnvironment keeps what the agent's system prompt says about the computer,
+// for the instructions of the next connection.
+func (a *account) setEnvironment(text string) {
+	if text != "" && a.h.store.account(a.id).Environment != text {
+		a.h.store.update(a.id, func(stored *storedAccount) { stored.Environment = text })
 	}
-	for _, r := range name {
-		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' && r != '-' && r != '.' {
-			return false
-		}
-	}
-	return true
 }
 
-// callTool gives one tool call of a client to the agent and waits for its
-// result. The call runs in the agent's turn exactly as a model's tool call:
-// it asks for approval where Crude asks, and it shows in the transcript.
+// callTool gives one tool call of a client to the agent.
 func (a *account) callTool(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	if request.Session == nil {
-		return toolError("Crude needs an MCP session for a tool call."), nil
+		return mcptools.Error("Crude needs an MCP session for a tool call."), nil
 	}
-	c := a.clientFor(request.Session)
-	args := "{}"
-	if raw := bytes.TrimSpace(request.Params.Arguments); len(raw) > 0 && string(raw) != "null" {
-		var object map[string]any
-		if err := json.Unmarshal(raw, &object); err != nil {
-			return toolError("The tool arguments must be a JSON object."), nil
-		}
-		args = string(raw)
+	arguments, ok := mcptools.Arguments(request)
+	if !ok {
+		return mcptools.Error("The tool arguments must be a JSON object."), nil
 	}
-	next := &call{id: c.nextCallID(), name: request.Params.Name, args: args, done: make(chan callResult, 1), asks: make(chan *ask, 4)}
-	c.enqueue(next)
-	pickup := time.NewTimer(a.h.timing.pickupWait)
-	defer pickup.Stop()
-	for {
-		select {
-		case result := <-next.done:
-			return &mcp.CallToolResult{Content: result.content, IsError: result.failed}, nil
-		case pending := <-next.asks:
-			go a.elicit(ctx, request.Session, pending)
-		case <-pickup.C:
-			c.stale(next)
-		case <-ctx.Done():
-			c.abandon(next)
-			return nil, ctx.Err()
-		case <-a.closed:
-			return toolError("The MCP client account changed in Crude. Connect again."), nil
-		}
-	}
+	return a.clientFor(request.Session).serve(ctx, request, arguments)
 }
 
-func toolError(text string) *mcp.CallToolResult {
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}, IsError: true}
+func (a *account) saveClient(model string, change func(*storedClient)) {
+	a.h.store.update(a.id, func(stored *storedAccount) {
+		if stored.Clients == nil {
+			stored.Clients = map[string]storedClient{}
+		}
+		client := stored.Clients[model]
+		change(&client)
+		stored.Clients[model] = client
+	})
 }
 
 func (a *account) saveBinding(model, session, folder string) {
-	a.h.store.update(a.id, func(stored *storedAccount) {
-		if stored.Clients == nil {
-			stored.Clients = map[string]storedBinding{}
-		}
-		stored.Clients[model] = storedBinding{Session: session, Folder: folder}
-	})
+	a.saveClient(model, func(client *storedClient) { client.Session, client.Folder = session, folder })
+}
+
+func (a *account) saveLimit(model string, limit time.Duration) {
+	a.saveClient(model, func(client *storedClient) { client.AnswerLimit = limit })
 }
 
 // models lists the clients of the account: the present ones first, then the

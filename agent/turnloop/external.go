@@ -2,30 +2,28 @@ package turnloop
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	rand2 "math/rand/v2"
-	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	rootprompt "crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/tools"
 	"crude/types/accounting"
-	captypes "crude/types/capability"
-	"crude/types/conversation"
 	"crude/types/reasoning"
 	"crude/types/toolresult"
 )
 
-// ExternalRunner runs a turn in an agent program instead of a model API. The
-// program owns its model calls and its own tools; the turn loop keeps the
-// transcript, the approvals, steering, recovery and the subagent contract.
-// agent/harness implements it for agents that speak the Agent Client
-// Protocol.
+// ExternalRunner runs a turn in an agent program, or for an app that drives the
+// agent, instead of a model API. The other side owns its model calls and its
+// own tools; the turn loop keeps the transcript, the approvals, steering,
+// recovery and the subagent contract. agent/harness implements it for agents
+// that speak the Agent Client Protocol, and agent/mcphost for apps that
+// connect to Crude's MCP server.
 type ExternalRunner interface {
 	// RunTurn gives turn.Prompt to the agent and reports its output through
 	// the turn's methods. It returns when the agent ends the turn. A
@@ -70,7 +68,9 @@ func ExternalSetupError(err error) error {
 // ExternalToolCall describes a tool call of an agent program.
 type ExternalToolCall struct {
 	// Kind is the agent's tool category, such as "read", "edit" or "execute".
-	Kind  string
+	Kind string
+	// Name is the agent's own name of the tool, when it gives one.
+	Name  string
 	Title string
 	// Input is the raw tool input, as JSON, when the agent reports it.
 	Input json.RawMessage
@@ -98,41 +98,6 @@ type ExternalUsage struct {
 	ContextUsed, ContextWindow int
 }
 
-// ExternalPermission is a permission request of an agent program.
-type ExternalPermission struct {
-	// ToolID is the agent's tool call id, when the request is about one.
-	ToolID string
-	// Operation names the kind of action, for example "Run command".
-	Operation string
-	Target    string
-	// Once reports whether the agent offers an "allow once" answer.
-	Once bool
-	// Always reports whether the agent offers an "always allow" answer.
-	Always bool
-}
-
-// choices lists the answers that the person may give: only those that the
-// agent offers, so that Crude never sends an answer the person did not pick.
-// Deny is always offered: Crude sends the agent's "reject once" answer, or
-// cancels the request when the agent has none.
-func (r ExternalPermission) choices() []string {
-	var out []string
-	if r.Once {
-		out = append(out, PermissionAllow)
-	}
-	if r.Always {
-		out = append(out, PermissionAlways)
-	}
-	return append(out, PermissionDeny)
-}
-
-// Permission answers.
-const (
-	PermissionAllow  = "allow"
-	PermissionAlways = "always"
-	PermissionDeny   = "deny"
-)
-
 // ExternalTurn is one turn given to an ExternalRunner. Its methods are safe
 // for concurrent use: an agent program can send output and permission
 // requests on different goroutines.
@@ -141,8 +106,9 @@ type ExternalTurn struct {
 	SessionID string
 	// Messages is the active session context, without the system message.
 	Messages []provider.ChatMessage
-	// SystemPrompt is Crude's own system prompt. Agents have their own
-	// instructions; a runner uses it only for an agent that asks for one.
+	// SystemPrompt is what Crude tells every agent: its own system prompt
+	// with the project's guidance. An agent program keeps its own
+	// instructions too; the runner adds this text to them.
 	SystemPrompt string
 	// Recorded, when a runner sets it, is called after the turn loop stored
 	// the turn's messages, with the InternalID of the last message of the
@@ -150,27 +116,43 @@ type ExternalTurn struct {
 	// error tells the person that the link was not saved.
 	Recorded func(lastInternalID string) error
 
-	emit      func(AgentEvent)
-	blocks    <-chan conversation.BlockResponse
-	requestID string
+	emit       func(AgentEvent)
+	run        *externalRun
+	basePrompt string
+	requestID  string
+	boundary   chan struct{}
+
+	// taking orders the callers of TakeInput.
+	taking sync.Mutex
+
+	// calls counts Crude's own tools that the agent runs now.
+	calls sync.WaitGroup
 
 	mu          sync.Mutex
 	text        strings.Builder
 	thinking    strings.Builder
+	message     string
+	final       string
 	shownText   bool
 	textSeen    bool
 	thoughtSeen bool
+	closed      bool
+	wrote       bool
 	out         []provider.ChatMessage
 	pending     []provider.ToolCall
 	tools       map[string]*externalTool
 	order       []string
 	finished    []provider.ChatMessage
-	started     time.Time
+	// held is input that the agent has and the transcript shows when the
+	// open tool calls or the current message end.
+	held    []externalInput
+	started time.Time
 }
 
 type externalTool struct {
 	call     provider.ToolCall
 	kind     string
+	name     string
 	title    string
 	input    json.RawMessage
 	paths    []string
@@ -180,6 +162,14 @@ type externalTool struct {
 	// slot is the index in ExternalTurn.out of the result message that
 	// waits for this call, or -1 while the call's batch is not written.
 	slot int
+	// crude is a call of one of Crude's own tools. Crude runs it and records
+	// its result, so what the agent reports about it changes nothing.
+	crude bool
+	// reported is a call that the agent announced itself.
+	reported bool
+	// names are the ids that the tool server request carried. One of them can
+	// be the agent's own id of the call, which it can announce later.
+	names []string
 }
 
 // ExternalToolName is the transcript tool name of an agent tool category.
@@ -197,13 +187,18 @@ func ExternalToolName(kind string) string {
 	return tools.ExternalToolPrefix + kind
 }
 
-// Text adds assistant text.
-func (t *ExternalTurn) Text(delta string) {
+// Text adds assistant text. message names the agent's message that the text
+// belongs to, or is empty when the agent does not say.
+func (t *ExternalTurn) Text(message, delta string) {
 	if delta == "" {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.closed {
+		return
+	}
+	t.startMessageLocked(message)
 	t.flushToolsLocked()
 	t.text.WriteString(delta)
 	event := AgentEvent{Type: "stream_token", Data: delta}
@@ -215,13 +210,30 @@ func (t *ExternalTurn) Text(delta string) {
 	t.emit(event)
 }
 
-// Thinking adds visible reasoning.
-func (t *ExternalTurn) Thinking(delta string) {
+// startMessageLocked places held input before a new message of the agent: a
+// new message is the agent's answer to it.
+func (t *ExternalTurn) startMessageLocked(message string) {
+	if message == "" || message == t.message {
+		return
+	}
+	earlier := t.message
+	t.message = message
+	if earlier != "" && len(t.held) > 0 {
+		t.placeHeldLocked()
+	}
+}
+
+// Thinking adds visible reasoning. message is as in Text.
+func (t *ExternalTurn) Thinking(message, delta string) {
 	if delta == "" {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.closed {
+		return
+	}
+	t.startMessageLocked(message)
 	t.flushToolsLocked()
 	t.thinking.WriteString(delta)
 	event := AgentEvent{Type: "thinking", Data: reasoning.Delta{Text: delta, Kind: reasoning.Raw}}
@@ -240,24 +252,25 @@ func (t *ExternalTurn) Tool(id string, call ExternalToolCall) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.tools == nil {
-		t.tools = make(map[string]*externalTool)
+	if t.closed {
+		return
 	}
 	tool, ok := t.tools[id]
 	if !ok {
-		tool = &externalTool{started: time.Now(), slot: -1}
-		tool.call = provider.ToolCall{
-			ID: "acp-" + id, Type: "function",
-			InternalID: fmt.Sprintf("msg-%016x%016x", rand2.Uint64(), rand2.Uint64()),
+		if t.adoptReportLocked(id, call) {
+			return
 		}
-		t.tools[id] = tool
-		t.order = append(t.order, id)
+		tool = t.addToolLocked(id, externalCallID(id))
+		tool.reported = true
 	}
-	if tool.finished {
+	if tool.finished || tool.crude {
 		return
 	}
 	if call.Kind != "" {
 		tool.kind = call.Kind
+	}
+	if call.Name != "" {
+		tool.name = call.Name
 	}
 	if call.Title != "" {
 		tool.title = call.Title
@@ -268,28 +281,61 @@ func (t *ExternalTurn) Tool(id string, call ExternalToolCall) {
 	if len(call.Paths) > 0 {
 		tool.paths = append([]string(nil), call.Paths...)
 	}
-	tool.call.Function.Name = ExternalToolName(tool.kind)
-	tool.call.Function.Arguments = externalToolArguments(tool)
-	if !ok {
-		t.pending = append(t.pending, tool.call)
-	} else {
-		for i := range t.pending {
-			if t.pending[i].ID == tool.call.ID {
-				t.pending[i] = tool.call
-			}
-		}
-		for i := tool.slot - 1; tool.slot >= 0 && i >= 0; i-- {
-			if t.out[i].Role != "assistant" {
-				continue
-			}
-			for j := range t.out[i].ToolCalls {
-				if t.out[i].ToolCalls[j].ID == tool.call.ID {
-					t.out[i].ToolCalls[j] = tool.call
-				}
-			}
-			break
-		}
+	if isReplyReport(id, ExternalToolCall{Kind: tool.kind, Name: tool.name, Title: tool.title, Input: tool.input}) {
+		// The text shows as a message when the call arrives. A row that says
+		// "reply" before it tells the person nothing.
+		tool.call.Function = provider.FunctionCall{Name: tools.ReplyTool.Function.Name, Arguments: "{}"}
+		t.recordLocked(tool)
+		return
 	}
+	shown := tool.describe()
+	shown.paths = t.projectPaths(shown.paths)
+	name, arguments := ExternalToolName(shown.kind), externalToolArguments(shown, tool.input)
+	if tool.emitted && name == tool.call.Function.Name && arguments == tool.call.Function.Arguments {
+		// Some agents report each piece of their own progress.
+		return
+	}
+	tool.call.Function.Name, tool.call.Function.Arguments = name, arguments
+	t.announceLocked(tool)
+}
+
+// externalCallID is the id of an agent's tool call in the transcript. A model of
+// Crude can get the transcript later, and model servers take only short ids of
+// plain characters.
+func externalCallID(id string) string {
+	plain := !strings.ContainsFunc(id, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' && r != '-'
+	})
+	if plain && len(id) <= 40 {
+		return "acp-" + id
+	}
+	sum := sha256.Sum256([]byte(id))
+	return "acp-" + hex.EncodeToString(sum[:16])
+}
+
+// addToolLocked opens a tool call of the current batch.
+func (t *ExternalTurn) addToolLocked(id, callID string) *externalTool {
+	if t.tools == nil {
+		t.tools = make(map[string]*externalTool)
+	}
+	tool := &externalTool{started: time.Now(), slot: -1}
+	tool.call = provider.ToolCall{ID: callID, Type: "function", InternalID: provider.NewMessageID()}
+	t.tools[id] = tool
+	t.order = append(t.order, id)
+	t.pending = append(t.pending, tool.call)
+	return tool
+}
+
+// isReplyReport reports whether an agent's call is one of Crude's reply tool.
+func isReplyReport(id string, call ExternalToolCall) bool {
+	name := tools.ReplyTool.Function.Name
+	return namesCrudeTool(call, name) || idNamesCrudeTool(id, name)
+}
+
+// announceLocked writes a tool call as it is now to the transcript and shows
+// it.
+func (t *ExternalTurn) announceLocked(tool *externalTool) {
+	t.recordLocked(tool)
 	data := map[string]any{
 		"internal_id": tool.call.InternalID, "tool_id": tool.call.ID,
 		"name": tool.call.Function.Name, "args": tool.call.Function.Arguments,
@@ -301,16 +347,39 @@ func (t *ExternalTurn) Tool(id string, call ExternalToolCall) {
 	t.emit(AgentEvent{Type: "tool_call", Data: data})
 }
 
-func externalToolArguments(tool *externalTool) string {
-	args := map[string]any{"title": tool.title, "kind": tool.kind}
-	if len(tool.paths) > 0 {
-		args["path"] = tool.paths[0]
-		if len(tool.paths) > 1 {
-			args["paths"] = tool.paths
+// recordLocked writes a tool call as it is now to the transcript.
+func (t *ExternalTurn) recordLocked(tool *externalTool) {
+	for i := range t.pending {
+		if t.pending[i].ID == tool.call.ID {
+			t.pending[i] = tool.call
 		}
 	}
-	if len(tool.input) > 0 && json.Valid(tool.input) {
-		args["input"] = json.RawMessage(tool.input)
+	for i := tool.slot - 1; tool.slot >= 0 && i >= 0; i-- {
+		if t.out[i].Role != "assistant" {
+			continue
+		}
+		for j := range t.out[i].ToolCalls {
+			if t.out[i].ToolCalls[j].ID == tool.call.ID {
+				t.out[i].ToolCalls[j] = tool.call
+			}
+		}
+		break
+	}
+}
+
+func externalToolArguments(call agentCall, input json.RawMessage) string {
+	args := map[string]any{"title": call.title, "kind": call.kind}
+	if len(call.paths) > 0 {
+		args["path"] = call.paths[0]
+		if len(call.paths) > 1 {
+			args["paths"] = call.paths
+		}
+	}
+	if call.command != "" {
+		args["command"] = call.command
+	}
+	if len(input) > 0 && json.Valid(input) {
+		args["input"] = input
 	}
 	data, err := json.Marshal(args)
 	if err != nil {
@@ -322,13 +391,40 @@ func externalToolArguments(tool *externalTool) string {
 // FinishTool ends an agent tool call with its result.
 func (t *ExternalTurn) FinishTool(id string, result ExternalToolResult) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	tool, ok := t.tools[id]
-	if !ok || tool.finished {
+	if t.closed || !ok || tool.finished || tool.crude {
+		t.mu.Unlock()
 		return
 	}
 	tool.finished = true
 	t.finishToolLocked(tool, result, true)
+	settled := t.settleBatchLocked()
+	t.mu.Unlock()
+	if settled {
+		t.toolBoundary()
+	}
+}
+
+// openLocked reports whether a tool call of the turn still runs.
+func (t *ExternalTurn) openLocked() bool {
+	for _, tool := range t.tools {
+		if !tool.finished {
+			return true
+		}
+	}
+	return false
+}
+
+// settleBatchLocked writes the batch when its last open call ended, so that
+// the finished work is saved at each tool boundary, as in a native run. It
+// reports whether the turn is at such a boundary.
+func (t *ExternalTurn) settleBatchLocked() bool {
+	if t.run == nil || t.openLocked() {
+		return false
+	}
+	t.flushToolsLocked()
+	t.placeHeldLocked()
+	return true
 }
 
 func (t *ExternalTurn) finishToolLocked(tool *externalTool, result ExternalToolResult, publish bool) {
@@ -369,12 +465,48 @@ func (t *ExternalTurn) finishToolLocked(tool *externalTool, result ExternalToolR
 	message.Origin = provider.OriginTool
 	message.ToolError = state != toolresult.Succeeded
 	message.ToolOutcome = &outcome
-	message.InternalID = fmt.Sprintf("msg-%016x%016x", rand2.Uint64(), rand2.Uint64())
+	message.InternalID = provider.NewMessageID()
+	t.storeResultLocked(tool, message)
+}
+
+func (t *ExternalTurn) storeResultLocked(tool *externalTool, message provider.ChatMessage) {
 	if tool.slot >= 0 {
 		t.out[tool.slot] = message
+		tool.slot = -1
+		t.settleLocked()
 		return
 	}
 	t.finished = append(t.finished, message)
+}
+
+// settleLocked gives the finished start of the turn to the run, which saves
+// it. A batch with a call that still runs waits: its announcement can change.
+func (t *ExternalTurn) settleLocked() {
+	if t.run == nil {
+		return
+	}
+	done, batch := 0, 0
+	for i, message := range t.out {
+		if message.Role == "" {
+			done = batch
+			break
+		}
+		if message.Role != "tool" {
+			batch = i
+		}
+		done = i + 1
+	}
+	if done == 0 {
+		return
+	}
+	t.run.append(t.out[:done]...)
+	t.wrote = true
+	t.out = append([]provider.ChatMessage(nil), t.out[done:]...)
+	for _, id := range t.order {
+		if tool := t.tools[id]; tool.slot >= 0 {
+			tool.slot -= done
+		}
+	}
 }
 
 // flushToolsLocked writes the current tool batch when new text starts: the
@@ -404,6 +536,7 @@ func (t *ExternalTurn) flushToolsLocked() {
 	}
 	t.pending = nil
 	t.finished = nil
+	t.settleLocked()
 }
 
 func (t *ExternalTurn) assistantLocked(calls []provider.ToolCall) provider.ChatMessage {
@@ -411,7 +544,11 @@ func (t *ExternalTurn) assistantLocked(calls []provider.ToolCall) provider.ChatM
 	message.Origin = provider.OriginAssistant
 	message.ReasoningContent = t.thinking.String()
 	message.ToolCalls = append([]provider.ToolCall(nil), calls...)
-	message.InternalID = fmt.Sprintf("msg-%016x%016x", rand2.Uint64(), rand2.Uint64())
+	message.InternalID = provider.NewMessageID()
+	t.final = ""
+	if len(calls) == 0 {
+		t.final = t.text.String()
+	}
 	if t.Agent != nil && t.Agent.Provider != nil {
 		message.ReplayScope = t.Agent.Provider.ReplayScope()
 		message.ReplaySourceModel = t.Agent.Model
@@ -433,38 +570,59 @@ func NewRecordingTurn(agent *Agent) *ExternalTurn {
 // Close ends a recording turn and returns its messages in transcript order.
 func (t *ExternalTurn) Close() []provider.ChatMessage { return t.messages() }
 
-// messages ends the turn: every open tool call is closed as cancelled and the
-// turn's messages are returned in transcript order.
+// messages ends a recording turn: every open tool call is closed as cancelled
+// and the turn's messages are returned in transcript order.
 func (t *ExternalTurn) messages() []provider.ChatMessage {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.endLocked()
+	out := t.out
+	t.out = nil
+	return out
+}
+
+// end closes the turn after the agent ended it: it waits for Crude's own
+// tools, closes each open call as cancelled and gives the rest of the turn to
+// the run. Reports that come later change nothing.
+func (t *ExternalTurn) end() {
+	t.mu.Lock()
+	t.closed = true
+	t.mu.Unlock()
+	t.calls.Wait()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.endLocked()
+	t.settleLocked()
+	t.placeHeldLocked()
+}
+
+func (t *ExternalTurn) endLocked() {
+	t.closeToolsLocked()
+	t.flushToolsLocked()
+	t.flushTextLocked()
+}
+
+// closeToolsLocked ends each open call of the agent as cancelled.
+func (t *ExternalTurn) closeToolsLocked() {
 	for _, id := range t.order {
 		if tool := t.tools[id]; !tool.finished {
 			tool.finished = true
 			t.finishToolLocked(tool, ExternalToolResult{Cancelled: true}, true)
 		}
 	}
-	t.flushToolsLocked()
+}
+
+func (t *ExternalTurn) flushTextLocked() {
 	if t.text.Len() > 0 || t.thinking.Len() > 0 {
 		t.out = append(t.out, t.assistantLocked(nil))
 	}
-	out := t.out
-	t.out = nil
-	return out
 }
 
+// finalText is the agent's last message when it called no tool after it.
 func (t *ExternalTurn) finalText() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for _, v := range slices.Backward(t.out) {
-		if v.Role == "assistant" && len(v.ToolCalls) == 0 {
-			return v.Content.String()
-		}
-		if v.Role == "assistant" {
-			break
-		}
-	}
-	return ""
+	return t.final
 }
 
 // ExternalPlanEntry is one step of an agent's plan.
@@ -472,6 +630,14 @@ type ExternalPlanEntry struct {
 	Step string
 	// Status is pending, in_progress or completed.
 	Status string
+}
+
+// Status shows what Crude does before the agent can work, for example that it
+// downloads the agent program.
+func (t *ExternalTurn) Status(text string) {
+	if text = strings.TrimSpace(text); text != "" {
+		t.Thinking("crude-status", "\n"+text+"\n")
+	}
 }
 
 // Plan shows an agent's plan in Crude's plan banner. Each report is the
@@ -500,29 +666,19 @@ func (t *ExternalTurn) Plan(ctx context.Context, entries []ExternalPlanEntry) {
 		return
 	}
 	t.mu.Lock()
-	if t.tools == nil {
-		t.tools = make(map[string]*externalTool)
+	if t.closed {
+		t.mu.Unlock()
+		return
 	}
-	id := fmt.Sprintf("plan-%016x", rand2.Uint64())
-	tool := &externalTool{started: time.Now(), slot: -1, kind: "plan", finished: true}
-	tool.call = provider.ToolCall{
-		ID: "acp-" + id, Type: "function",
-		InternalID: fmt.Sprintf("msg-%016x%016x", rand2.Uint64(), rand2.Uint64()),
-		Function:   provider.FunctionCall{Name: "update_plan", Arguments: string(args)},
-	}
-	t.tools[id] = tool
-	t.order = append(t.order, id)
-	t.pending = append(t.pending, tool.call)
-	t.emit(AgentEvent{Type: "tool_call", Data: map[string]any{
-		"internal_id": tool.call.InternalID, "tool_id": tool.call.ID,
-		"name": tool.call.Function.Name, "args": tool.call.Function.Arguments,
-	}})
+	t.calls.Add(1)
+	defer t.calls.Done()
+	id := planToolPrefix + fmt.Sprintf("%016x", rand2.Uint64())
+	tool := t.addToolLocked(id, externalCallID(id))
+	tool.crude = true
+	tool.call.Function = provider.FunctionCall{Name: "update_plan", Arguments: string(args)}
+	t.announceLocked(tool)
 	t.mu.Unlock()
-	// The plan tool publishes its own result event.
-	result := a.executeOneToolCall(ctx, tool.call, t.emit, t.blocks)
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.finishToolLocked(tool, ExternalToolResult{Content: result.result.Content, Failed: result.toolError}, false)
+	t.runCrudeTool(ctx, tool)
 }
 
 // Usage reports token use and cost.
@@ -557,450 +713,14 @@ func (t *ExternalTurn) Usage(usage ExternalUsage) {
 	t.emit(AgentEvent{Type: "usage", Data: data})
 }
 
-// AskPermission shows a permission request and returns the answer: allow,
-// always or deny. It returns "" when the turn is cancelled first. In YOLO
-// mode it allows at once, as for Crude's own tools, but only when the agent
-// offers "allow once": YOLO never answers "always" for the person, because
-// the agent keeps that answer after YOLO is off.
-func (t *ExternalTurn) AskPermission(ctx context.Context, request ExternalPermission) string {
-	a := t.Agent
-	if a != nil && request.Once && a.yoloEnabled() {
-		return PermissionAllow
-	}
-	if t.blocks == nil {
-		return PermissionDeny
-	}
-	t.mu.Lock()
-	call := provider.ToolCall{ID: "acp-permission", InternalID: fmt.Sprintf("msg-%016x%016x", rand2.Uint64(), rand2.Uint64())}
-	name := ExternalToolName("other")
-	if tool, ok := t.tools[request.ToolID]; ok {
-		call = tool.call
-		name = tool.call.Function.Name
-	}
-	t.mu.Unlock()
-	blockID := call.InternalID
-	operation := request.Operation
-	if operation == "" {
-		operation = "Use a tool"
-	}
-	choices := request.choices()
-	t.emit(AgentEvent{Type: "blocking", Data: map[string]string{
-		"block_id":  blockID,
-		"operation": operation,
-		"tool":      name,
-		"target":    request.Target,
-		"question":  "Allow this action of " + t.agentName() + "?",
-		"choices":   strings.Join(choices, ","),
-	}})
-	var wait permissionWait
-	if request.Once && a != nil {
-		wait = a.awaitPermission(ctx, t.blocks, blockID, nil)
-	} else {
-		wait = awaitHumanAnswer(ctx, t.blocks, blockID)
-	}
-	t.emit(AgentEvent{Type: "blocking_complete", Data: map[string]string{"block_id": blockID}})
-	switch {
-	case wait.automatic != "":
-		// Only YOLO decides here, and only when the agent offers "allow once".
-		return PermissionAllow
-	case !wait.answered:
-		return ""
-	}
-	answer := wait.response.Value
-	if !slices.Contains(choices, answer) {
-		// An answer that the request did not offer is never widened or
-		// narrowed to another one.
-		answer = PermissionDeny
-	}
-	call.Function.Name = name
-	emitPermissionDecision(t.emit, call, answer)
-	return answer
-}
-
-// awaitHumanAnswer waits for the person's answer to blockID, with no policy
-// that can answer for them.
-func awaitHumanAnswer(ctx context.Context, responses <-chan conversation.BlockResponse, blockID string) permissionWait {
-	for {
-		select {
-		case response, ok := <-responses:
-			if !ok {
-				return permissionWait{}
-			}
-			if response.RequestID == blockID {
-				return permissionWait{response: response, answered: true}
-			}
-		case <-ctx.Done():
-			return permissionWait{}
-		}
-	}
-}
-
-// AskForm asks the person to fill in a form that the agent program sends,
-// with Crude's question view. toolID names the tool call that the form is
-// about, if any. It returns a cancel answer when nobody can answer. YOLO
-// never fills a form: only the person gives data.
-func (t *ExternalTurn) AskForm(ctx context.Context, toolID string, form captypes.Form) captypes.FormReply {
-	if t.blocks == nil {
-		return captypes.FormReply{Action: "cancel"}
-	}
-	t.mu.Lock()
-	name := ExternalToolName("other")
-	if tool, ok := t.tools[toolID]; ok {
-		name = tool.call.Function.Name
-	}
-	t.mu.Unlock()
-	if form.Recipient == "" {
-		form.Recipient = t.agentName()
-	}
-	blockID := fmt.Sprintf("acp-form-%016x", rand2.Uint64())
-	return formQuestionLane(blockID, name, t.emit, t.blocks)(ctx, form)
-}
-
-func (t *ExternalTurn) agentName() string {
-	if t.Agent != nil && t.Agent.Provider != nil && strings.TrimSpace(t.Agent.Provider.Name) != "" {
-		return t.Agent.Provider.Name
-	}
-	return "the agent"
-}
-
 // ExternalPromptOrigin tells whether a message is new input for the agent:
 // what the person or the runtime wrote, as opposed to output of a model.
 func ExternalPromptOrigin(message provider.ChatMessage) bool {
 	switch message.EffectiveOrigin() {
 	case provider.OriginHuman, provider.OriginHumanSteering, provider.OriginAssignment,
 		provider.OriginPeer, provider.OriginContinuation, provider.OriginRuntimeContext,
-		provider.OriginCompactionRequest:
+		provider.OriginTurnStopped, provider.OriginCompactionRequest:
 		return message.Role == "user"
 	}
 	return false
-}
-
-// externalStart is the state at which a run goes to an agent program: the
-// start of a run, or a request boundary of a native run whose connection the
-// person changed to an agent.
-type externalStart struct {
-	messages     []provider.ChatMessage
-	archive      []provider.ChatMessage // nil: build it as Run does
-	systemPrompt string
-	runtime      <-chan RuntimeMessage
-	stopID       string
-	shownText    bool
-}
-
-// runExternal is Run for an agent with an ExternalRunner.
-func (a *Agent) runExternal(
-	ctx context.Context,
-	start externalStart,
-	emit func(AgentEvent),
-	blockResolveCh <-chan conversation.BlockResponse,
-	sessionID string,
-) []provider.ChatMessage {
-	systemPrompt, runtimeCh, stopID := start.systemPrompt, start.runtime, start.stopID
-	msgs := append([]provider.ChatMessage(nil), start.messages...)
-	archive := start.archive
-	if archive == nil {
-		system := provider.ChatMessage{Role: "system", Content: provider.TextContent(systemPrompt)}
-		archive = []provider.ChatMessage{system}
-		if a.ContextArchive != nil {
-			archive = append(archive, a.ContextArchive...)
-		} else if a.ReviewArchive == nil {
-			archive = append(archive, start.messages...)
-		}
-	}
-	var checkpointErr error
-	appendWire := func(messages ...provider.ChatMessage) {
-		for i := range messages {
-			if messages[i].InternalID == "" {
-				messages[i].InternalID = fmt.Sprintf("msg-%016x%016x", rand2.Uint64(), rand2.Uint64())
-			}
-		}
-		msgs = append(msgs, messages...)
-		archive = append(archive, messages...)
-		a.lastActiveContext = append([]provider.ChatMessage(nil), msgs...)
-		a.lastArchive = append([]provider.ChatMessage(nil), archive...)
-		if checkpointErr == nil && a.Checkpoint != nil {
-			checkpointErr = a.Checkpoint(append([]provider.ChatMessage(nil), archive...), append([]provider.ChatMessage(nil), msgs...))
-		}
-	}
-	stopped := false
-	returnMessages := func() []provider.ChatMessage {
-		if stopped {
-			boundary := provider.NewTextMessage("user", rootprompt.TurnStoppedBoundary())
-			boundary.Origin, boundary.Visibility = provider.OriginTurnStopped, provider.VisibilityContextOnly
-			boundary.InternalID = stopID
-			appendWire(boundary)
-			stopped = false
-		}
-		a.lastActiveContext = append([]provider.ChatMessage(nil), msgs...)
-		a.lastArchive = append([]provider.ChatMessage(nil), archive...)
-		return append([]provider.ChatMessage(nil), archive...)
-	}
-	a.lastActiveContext = append([]provider.ChatMessage(nil), msgs...)
-	a.lastArchive = append([]provider.ChatMessage(nil), archive...)
-
-	var buffered []RuntimeMessage
-	defer func() {
-		for _, runtime := range buffered {
-			if runtime.Release != nil {
-				runtime.Release("attempt ended before context admission")
-			}
-		}
-	}()
-	admit := func(runtime RuntimeMessage) error {
-		staged, prepareErr := runtime.staged(ctx, msgs)
-		prospective := append(append([]provider.ChatMessage(nil), msgs...), staged...)
-		if runtime.Admit != nil {
-			if err := runtime.Admit(prospective); err != nil {
-				if runtime.Release != nil {
-					runtime.Release("context admission failed")
-				}
-				a.setRunFailure(err, rootprompt.RecoveryInterrupted, RecoveryFailureStorage)
-				return err
-			}
-		}
-		if len(staged) > 0 {
-			appendWire(staged...)
-		}
-		if prepareErr != nil {
-			if runtime.Release != nil {
-				runtime.Release("human steering preparation failed")
-			}
-			a.setRunFailure(prepareErr, rootprompt.RecoveryInterrupted, RecoveryFailurePrepareInput)
-			return prepareErr
-		}
-		return nil
-	}
-	drain := func() (int, error) {
-		if a.FlushRuntimeMessages != nil {
-			if err := a.FlushRuntimeMessages(ctx); err != nil {
-				a.setRunFailure(err, rootprompt.RecoveryInterrupted, RecoveryFailureStorage)
-				return 0, fmt.Errorf("flush runtime inbox: %w", err)
-			}
-		}
-		count := 0
-		for len(buffered) > 0 {
-			runtime := buffered[0]
-			buffered = buffered[1:]
-			if err := admit(runtime); err != nil {
-				return count, err
-			}
-			count++
-		}
-		for runtimeCh != nil {
-			select {
-			case runtime, ok := <-runtimeCh:
-				if !ok {
-					runtimeCh = nil
-					continue
-				}
-				if err := admit(runtime); err != nil {
-					return count, err
-				}
-				count++
-			default:
-				return count, nil
-			}
-		}
-		return count, nil
-	}
-	fail := func(err error) []provider.ChatMessage {
-		kind := RecoveryFailureTransport
-		if external, ok := errors.AsType[*ExternalError](err); ok && external.Kind != "" {
-			kind = external.Kind
-		}
-		a.setRunFailure(err, rootprompt.RecoveryInterrupted, kind)
-		a.emitError(emit, err)
-		return returnMessages()
-	}
-	if _, err := drain(); err != nil {
-		a.emitError(emit, err)
-		return returnMessages()
-	}
-	shown := start.shownText
-	lastText := ""
-	for turnIndex := 0; ; turnIndex++ {
-		if ctx.Err() != nil {
-			stopped = true
-			emit(AgentEvent{Type: "done", Data: map[string]any{"content": "Cancelled.", "reason": "cancelled"}})
-			return returnMessages()
-		}
-		turn := &ExternalTurn{
-			Agent: a, SessionID: sessionID,
-			Messages:     append([]provider.ChatMessage(nil), msgs...),
-			SystemPrompt: systemPrompt,
-			blocks:       blockResolveCh,
-			requestID:    fmt.Sprintf("req-%016x", rand2.Uint64()),
-			started:      time.Now(),
-		}
-		turn.emit = func(event AgentEvent) {
-			if event.Type == "done" || event.Type == "error" {
-				return
-			}
-			emit(event)
-		}
-		emit(AgentEvent{Type: "phase", Data: map[string]any{"name": "waiting"}})
-		turnCtx, cancelTurn := context.WithCancel(ctx)
-		runtimeDone := make(chan struct{})
-		var runtimeMu sync.Mutex
-		go func() {
-			defer close(runtimeDone)
-			for runtimeCh != nil {
-				select {
-				case runtime, ok := <-runtimeCh:
-					if !ok {
-						return
-					}
-					runtimeMu.Lock()
-					buffered = append(buffered, runtime)
-					runtimeMu.Unlock()
-				case <-turnCtx.Done():
-					return
-				}
-			}
-		}()
-		stop, err := a.External.RunTurn(turnCtx, turn)
-		cancelTurn()
-		<-runtimeDone
-		produced := turn.messages()
-		if len(produced) > 0 {
-			appendWire(produced...)
-		}
-		// After a failure the agent may not hold the prompt; the next attempt
-		// gives it again with what the failed turn showed.
-		if turn.Recorded != nil && len(msgs) > 0 && checkpointErr == nil && (err == nil || ctx.Err() != nil || stop == ExternalCancelled) {
-			if err := turn.Recorded(msgs[len(msgs)-1].InternalID); err != nil {
-				emit(AgentEvent{Type: "agent_session_link_unsaved", Data: map[string]any{"reason": err.Error()}})
-			}
-		}
-		if turn.shownText {
-			shown = true
-		}
-		if text := turn.finalText(); text != "" {
-			lastText = text
-		} else if len(produced) > 0 {
-			lastText = ""
-		}
-		if checkpointErr != nil {
-			a.setRunFailure(checkpointErr, rootprompt.RecoveryInterrupted, RecoveryFailureStorage)
-			a.emitError(emit, checkpointErr)
-			return returnMessages()
-		}
-		if ctx.Err() != nil || stop == ExternalCancelled {
-			stopped = true
-			emit(AgentEvent{Type: "done", Data: map[string]any{"content": "Cancelled.", "reason": "cancelled"}})
-			return returnMessages()
-		}
-		if err != nil {
-			return fail(err)
-		}
-		switch stop {
-		case ExternalMaxTokens:
-			emit(AgentEvent{Type: "done", Data: map[string]any{"content": lastText, "reason": "length"}})
-			return returnMessages()
-		case ExternalRefusal:
-			emit(AgentEvent{Type: "done", Data: map[string]any{"content": lastText, "reason": "content_filter"}})
-			return returnMessages()
-		}
-		if a.RequestBoundary != nil && a.RequestBoundary() && !a.Provider.IsExternalAgent() {
-			// The person moved this session to a model. The agent finished
-			// its turn; queued input starts the next run on the new route.
-			emit(AgentEvent{Type: "done", Data: map[string]any{"content": lastText, "reason": "completed"}})
-			return returnMessages()
-		}
-		// Input that arrived while the agent worked starts another prompt,
-		// as steering starts another model request in a native run.
-		if queued, err := drain(); err != nil {
-			a.emitError(emit, err)
-			return returnMessages()
-		} else if queued > 0 {
-			continue
-		}
-		if a.Depth > 0 && !a.reportPublished {
-			if published := a.publishExternalReport(ctx, lastText, emit, blockResolveCh, appendWire); !published {
-				emit(AgentEvent{Type: "done", Data: map[string]any{"content": lastText, "reason": "missing_final_report"}})
-				return returnMessages()
-			}
-		}
-		if a.SealRuntimeMessages != nil {
-			if err := a.SealRuntimeMessages(ctx); err != nil {
-				a.setRunFailure(err, rootprompt.RecoveryInterrupted, RecoveryFailureStorage)
-				a.emitError(emit, err)
-				return returnMessages()
-			}
-			queued, err := drain()
-			if err != nil {
-				a.emitError(emit, err)
-				return returnMessages()
-			}
-			if queued > 0 {
-				if a.ResumeRuntimeMessages != nil {
-					a.ResumeRuntimeMessages()
-				}
-				continue
-			}
-		}
-		switch {
-		case lastText != "":
-			emit(AgentEvent{Type: "done", Data: map[string]any{"content": lastText, "reason": "completed"}})
-		case shown:
-			emit(AgentEvent{Type: "done", Data: map[string]any{"content": "", "reason": "completed"}})
-		default:
-			emit(AgentEvent{Type: "done", Data: map[string]any{"content": "Done.", "reason": "completed"}})
-		}
-		return returnMessages()
-	}
-}
-
-// publishExternalReport publishes the agent's last answer as the final report
-// of a child run. An agent program does not know Crude's report tool, so the
-// turn loop calls it for the agent, through the ordinary tool path.
-func (a *Agent) publishExternalReport(
-	ctx context.Context,
-	answer string,
-	emit func(AgentEvent),
-	blockResolveCh <-chan conversation.BlockResponse,
-	appendWire func(...provider.ChatMessage),
-) bool {
-	if a.ToolFn == nil {
-		return false
-	}
-	body := strings.TrimSpace(answer)
-	if body == "" {
-		body = "The agent ended its work without a written answer."
-	}
-	summary := body
-	if line, _, ok := strings.Cut(summary, "\n"); ok {
-		summary = line
-	}
-	if runes := []rune(summary); len(runes) > 200 {
-		summary = string(runes[:199]) + "…"
-	}
-	args := map[string]any{"kind": "final", "summary": summary, "body": body}
-	if a.ParentID != "" {
-		args["recipient_ids"] = []string{string(a.ParentID)}
-	}
-	encoded, err := json.Marshal(args)
-	if err != nil {
-		return false
-	}
-	call := provider.ToolCall{
-		ID: fmt.Sprintf("acp-report-%016x", rand2.Uint64()), Type: "function",
-		InternalID: fmt.Sprintf("msg-%016x%016x", rand2.Uint64(), rand2.Uint64()),
-		Function:   provider.FunctionCall{Name: "publish_report", Arguments: string(encoded)},
-	}
-	announce := provider.NewTextMessage("assistant", "")
-	announce.Origin = provider.OriginAssistant
-	announce.ToolCalls = []provider.ToolCall{call}
-	emit(AgentEvent{Type: "tool_call", Data: map[string]any{
-		"internal_id": call.InternalID, "tool_id": call.ID, "name": call.Function.Name, "args": call.Function.Arguments,
-	}})
-	result := a.executeOneToolCall(ctx, call, emit, blockResolveCh)
-	message := provider.NewTextMessage("tool", result.result.Content)
-	message.ToolCallID = call.ID
-	message.Origin = provider.OriginTool
-	message.ToolError = result.toolError
-	outcome := result.result.Outcome
-	message.ToolOutcome = &outcome
-	appendWire(announce, message)
-	return a.reportPublished
 }

@@ -115,9 +115,11 @@ func drawFormula(ctx context.Context, doc *svgDocument, scale, ascent float64, o
 	}
 	out := FittedMath{Baseline: baseline, Cols: cols, Rows: rows, Pixels: canvas,
 		Width: int(math.Round(targetW)), Height: int(math.Round(targetH)), Missing: doc.missing}
-	if options.paper {
+	if options.typst != nil {
 		// A Typst part drawn for paper: its black ink takes the text color.
-		options.Page.Filter().NRGBA(canvas, canvas.Rect)
+		if err := options.typst.adapt(ctx, canvas, int(math.Round(targetW)), int(math.Round(targetH))); err != nil {
+			return FittedMath{}, err
+		}
 	}
 	out.Resource, out.encoded = TerminalResource(canvas, options.Protocol)
 	return out, nil

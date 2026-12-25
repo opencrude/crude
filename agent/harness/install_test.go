@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"crude/agent/provider"
 )
 
 const fakeProgram = "#!/bin/sh\necho agent\n"
@@ -90,5 +92,36 @@ func TestInstallRunsOnlyAVerifiedDownload(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(program); string(data) != fakeProgram {
 		t.Fatalf("program after the new install: %q", data)
+	}
+}
+
+// A program that Crude installed comes before one that a terminal finds, which
+// can be years older. The terminal's program works until Crude installs one.
+func TestInstalledProgramComesBeforeTheTerminals(t *testing.T) {
+	server, _ := installServer(t)
+	target := BinaryTarget{Archive: server.URL + "/agent", Cmd: "agent", SHA256: programSum()}
+	agent := Agent{ID: "fake", Name: "Fake", Version: "1.0.0", Distribution: Distribution{Binary: map[string]BinaryTarget{PlatformKey(): target}}}
+	installer := &Installer{
+		Dir: t.TempDir(), Client: server.Client(), Catalog: &Catalog{Dir: t.TempDir(), URL: server.URL, Client: server.Client()},
+		LookPath: func(string) (string, error) { return "from-the-terminal", nil },
+	}
+	installer.Catalog.current = &Registry{Agents: []Agent{agent}}
+	resolve := func() string {
+		t.Helper()
+		command, err := installer.Resolve(context.Background(), provider.AgentAddress{Registry: "fake"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return command.Path
+	}
+	if got := resolve(); got != "from-the-terminal" {
+		t.Fatalf("before the install: %q", got)
+	}
+	program, err := installer.install(context.Background(), agent, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resolve(); got != program {
+		t.Fatalf("after the install: %q, want %q", got, program)
 	}
 }

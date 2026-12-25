@@ -28,6 +28,7 @@ type composerFeature struct {
 	draftWrites   sync.WaitGroup
 	draftStopping atomic.Bool
 	input         input.Model
+	agentCommands agentCommandList
 	// firstInputs are first messages for new sessions whose tab is
 	// still pending; each is sent once its session reaches this shell.
 	firstInputs map[string][]provider.UserInput

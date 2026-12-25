@@ -1810,6 +1810,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		cmds = append(cmds, m.applyDesktopOpen(msg))
 	case mentionStoredMsg:
 		m.applyStoredMention(msg)
+	case agentCommandsMsg:
+		m.applyAgentCommands(msg)
 	case capabilityRevealMsg:
 		cmds = append(cmds, m.applyCapabilityReveal(msg))
 	case catalogSearchRows:

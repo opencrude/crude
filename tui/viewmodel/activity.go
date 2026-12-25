@@ -680,7 +680,7 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		}
 		return nil
 	case input.ActionSlashCommand:
-		if event, ok := action.Payload.(input.SlashCommandEvent); ok {
+		if event, ok := action.Payload.(input.Event); ok {
 			m.persistComposerDraftIfChanged()
 			return tea.Batch(m.handleInputEvent(event)...)
 		}

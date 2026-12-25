@@ -515,7 +515,7 @@ func (c *Conversation) EnsureAssistant() {
 		return
 	}
 	c.ClearTurnStatus()
-	if last := c.lastNonPending(); last != nil && last.Role == conversation.RoleAssistant {
+	if last := c.lastNonPending(); last != nil && last.Role == conversation.RoleAssistant && !strings.HasPrefix(last.InternalID, replyPrefix) {
 		return
 	}
 	c.AppendMessage(conversation.Message{

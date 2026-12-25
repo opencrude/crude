@@ -1,0 +1,325 @@
+{
+  "agents": [
+    {
+      "id": "claude-acp",
+      "ask_mode": "default",
+      "unset": ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"],
+      "models": [
+        {
+          "api": ["anthropic"],
+          "auth": ["protocol"],
+          "unset": ["ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"],
+          "env": {
+            "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "1",
+            "ANTHROPIC_BASE_URL": "{{.Root}}",
+            "ANTHROPIC_API_KEY": "{{.Key}}",
+            "ANTHROPIC_MODEL": "{{.Model}}",
+            "ANTHROPIC_CUSTOM_HEADERS": "{{.HeaderLines}}"
+          }
+        },
+        {
+          "unset": ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"],
+          "env": {
+            "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "1",
+            "ANTHROPIC_BASE_URL": "{{.Root}}",
+            "ANTHROPIC_AUTH_TOKEN": "{{.Key}}",
+            "ANTHROPIC_MODEL": "{{.Model}}",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": "{{.Model}}",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL": "{{.Model}}",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL": "{{.Model}}",
+            "ANTHROPIC_CUSTOM_HEADERS": "{{.HeaderLines}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "codex-acp",
+      "ask_mode": "read-only",
+      "env": {"CODEX_CONFIG": {"approvals_reviewer": "user"}},
+      "models": [
+        {
+          "env": {
+            "CRUDE_ACCOUNT_KEY": "{{.Key}}",
+            "MODEL_PROVIDER": "crude",
+            "NO_BROWSER": "1",
+            "CODEX_CONFIG": {
+              "model": "{{.Model}}",
+              "model_provider": "crude",
+              "model_providers": {
+                "crude": {
+                  "name": "{{.Name}}",
+                  "base_url": "{{.V1}}",
+                  "env_key": "CRUDE_ACCOUNT_KEY",
+                  "wire_api": "responses",
+                  "supports_websockets": false,
+                  "http_headers": "{{headers}}"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "gemini",
+      "ask_mode": "default",
+      "own_reads": true,
+      "models": [
+        {
+          "unset": ["GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_GCA"],
+          "env": {
+            "GEMINI_API_KEY": "{{.Key}}",
+            "GOOGLE_GEMINI_BASE_URL": "{{.Root}}",
+            "GEMINI_MODEL": "{{.Model}}"
+          },
+          "home": {
+            "env": "GEMINI_CLI_HOME",
+            "dir": ".gemini",
+            "files": {"settings.json": {"security": {"auth": {"selectedType": "gemini-api-key"}}}}
+          }
+        }
+      ]
+    },
+    {
+      "id": "opencode",
+      "env": {
+        "OPENCODE_CONFIG_CONTENT": {"permission": {"edit": "ask", "bash": "ask", "webfetch": "ask", "external_directory": "ask"}}
+      },
+      "models": [
+        {
+          "api": ["anthropic"],
+          "env": {
+            "CRUDE_ACCOUNT_KEY": "{{.Key}}",
+            "OPENCODE_CONFIG_CONTENT": {
+              "model": "crude/{{.Model}}",
+              "small_model": "crude/{{.Model}}",
+              "provider": {
+                "crude": {
+                  "npm": "@ai-sdk/anthropic",
+                  "name": "{{.Name}}",
+                  "options": {"baseURL": "{{.V1}}", "apiKey": "{env:CRUDE_ACCOUNT_KEY}", "headers": "{{headers}}"},
+                  "models": {"{{.Model}}": {"name": "{{.Model}}", "attachment": true, "reasoning": true, "tool_call": true}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "api": ["openai-responses"],
+          "env": {
+            "CRUDE_ACCOUNT_KEY": "{{.Key}}",
+            "OPENCODE_CONFIG_CONTENT": {
+              "model": "crude/{{.Model}}",
+              "small_model": "crude/{{.Model}}",
+              "provider": {
+                "crude": {
+                  "npm": "@ai-sdk/openai",
+                  "name": "{{.Name}}",
+                  "options": {"baseURL": "{{.V1}}", "apiKey": "{env:CRUDE_ACCOUNT_KEY}", "headers": "{{headers}}"},
+                  "models": {"{{.Model}}": {"name": "{{.Model}}", "attachment": true, "reasoning": true, "tool_call": true}}
+                }
+              }
+            }
+          }
+        },
+        {
+          "env": {
+            "CRUDE_ACCOUNT_KEY": "{{.Key}}",
+            "OPENCODE_CONFIG_CONTENT": {
+              "model": "crude/{{.Model}}",
+              "small_model": "crude/{{.Model}}",
+              "provider": {
+                "crude": {
+                  "npm": "@ai-sdk/openai-compatible",
+                  "name": "{{.Name}}",
+                  "options": {"baseURL": "{{.V1}}", "apiKey": "{env:CRUDE_ACCOUNT_KEY}", "headers": "{{headers}}"},
+                  "models": {"{{.Model}}": {"name": "{{.Model}}", "attachment": true, "reasoning": true, "tool_call": true}}
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "kilo",
+      "env": {
+        "KILO_CONFIG_CONTENT": {"permission": {"edit": "ask", "bash": "ask", "webfetch": "ask", "external_directory": "ask"}}
+      },
+      "models": [
+        {
+          "env": {
+            "CRUDE_ACCOUNT_KEY": "{{.Key}}",
+            "KILO_CONFIG_CONTENT": {
+              "model": "crude/{{.Model}}",
+              "small_model": "crude/{{.Model}}",
+              "provider": {
+                "crude": {
+                  "npm": "@ai-sdk/openai-compatible",
+                  "name": "{{.Name}}",
+                  "options": {"baseURL": "{{.V1}}", "apiKey": "{env:CRUDE_ACCOUNT_KEY}", "headers": "{{headers}}"},
+                  "models": {"{{.Model}}": {"name": "{{.Model}}", "attachment": true, "reasoning": true, "tool_call": true, "modalities": {"input": ["text", "image"], "output": ["text"]}}}
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "goose",
+      "ask_mode": "smart_approve",
+      "models": [
+        {
+          "api": ["anthropic"],
+          "env": {
+            "GOOSE_PROVIDER": "anthropic",
+            "GOOSE_MODEL": "{{.Model}}",
+            "ANTHROPIC_HOST": "{{.Root}}",
+            "ANTHROPIC_API_KEY": "{{.Key}}"
+          }
+        },
+        {
+          "unset": ["OPENAI_BASE_URL"],
+          "env": {
+            "GOOSE_PROVIDER": "openai",
+            "GOOSE_MODEL": "{{.Model}}",
+            "OPENAI_HOST": "{{.Origin}}",
+            "OPENAI_BASE_PATH": "{{with .Path}}{{.}}/v1/chat/completions{{end}}",
+            "OPENAI_API_KEY": "{{.Key}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen-code",
+      "ask_mode": "default",
+      "models": [
+        {
+          "api": ["anthropic"],
+          "args": ["--auth-type=anthropic", "--model={{.Model}}"],
+          "env": {
+            "ANTHROPIC_API_KEY": "{{.Key}}",
+            "ANTHROPIC_BASE_URL": "{{.Root}}",
+            "ANTHROPIC_MODEL": "{{.Model}}"
+          }
+        },
+        {
+          "args": ["--auth-type=openai", "--model={{.Model}}"],
+          "env": {
+            "OPENAI_API_KEY": "{{.Key}}",
+            "OPENAI_BASE_URL": "{{.V1}}",
+            "OPENAI_MODEL": "{{.Model}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kimi-code",
+      "ask_mode": "default",
+      "models": [
+        {
+          "api": ["anthropic"],
+          "env": {
+            "KIMI_MODEL_NAME": "{{.Model}}",
+            "KIMI_MODEL_API_KEY": "{{.Key}}",
+            "KIMI_MODEL_BASE_URL": "{{.Root}}",
+            "KIMI_MODEL_PROVIDER_TYPE": "anthropic",
+            "KIMI_MODEL_DISPLAY_NAME": "{{.Model}}"
+          }
+        },
+        {
+          "env": {
+            "KIMI_MODEL_NAME": "{{.Model}}",
+            "KIMI_MODEL_API_KEY": "{{.Key}}",
+            "KIMI_MODEL_BASE_URL": "{{.V1}}",
+            "KIMI_MODEL_PROVIDER_TYPE": "openai",
+            "KIMI_MODEL_DISPLAY_NAME": "{{.Model}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "github-copilot-cli",
+      "ask_mode": "https://agentclientprotocol.com/protocol/session-modes#agent",
+      "models": [
+        {
+          "api": ["anthropic"],
+          "env": {
+            "COPILOT_PROVIDER_TYPE": "anthropic",
+            "COPILOT_PROVIDER_BASE_URL": "{{.Root}}",
+            "COPILOT_PROVIDER_API_KEY": "{{.Key}}",
+            "COPILOT_PROVIDER_HEADERS": "{{.HeaderLines}}",
+            "COPILOT_MODEL": "{{.Model}}",
+            "COPILOT_PROVIDER_VISION": "true"
+          }
+        },
+        {
+          "api": ["openai-responses"],
+          "env": {
+            "COPILOT_PROVIDER_TYPE": "openai",
+            "COPILOT_PROVIDER_WIRE_API": "responses",
+            "COPILOT_PROVIDER_BASE_URL": "{{.V1}}",
+            "COPILOT_PROVIDER_API_KEY": "{{.Key}}",
+            "COPILOT_PROVIDER_HEADERS": "{{.HeaderLines}}",
+            "COPILOT_MODEL": "{{.Model}}",
+            "COPILOT_PROVIDER_VISION": "true"
+          }
+        },
+        {
+          "env": {
+            "COPILOT_PROVIDER_TYPE": "openai",
+            "COPILOT_PROVIDER_BASE_URL": "{{.V1}}",
+            "COPILOT_PROVIDER_API_KEY": "{{.Key}}",
+            "COPILOT_PROVIDER_HEADERS": "{{.HeaderLines}}",
+            "COPILOT_MODEL": "{{.Model}}",
+            "COPILOT_PROVIDER_VISION": "true"
+          }
+        }
+      ]
+    },
+    {
+      "id": "cline",
+      "ask_mode": "act",
+      "no_pictures": true,
+      "env": {"CLINE_NO_AUTO_UPDATE": "1"},
+      "tool_file": {
+        "env": "CLINE_MCP_SETTINGS_PATH",
+        "private": ["CLINE_HUB_DISCOVERY_PATH"],
+        "text": {"mcpServers": {"{{.Name}}": {"type": "streamableHttp", "url": "{{.URL}}", "timeout": 3600}}}
+      },
+      "models": [
+        {
+          "env": {
+            "CLINE_PROVIDER": "crude",
+            "CLINE_MODEL": "{{.Model}}",
+            "CLINE_API_KEY": "{{.Key}}",
+            "CLINE_PROVIDER_SETTINGS_PATH": "{{.Dir}}/providers.json"
+          },
+          "files": {
+            "providers.json": {
+              "version": 1,
+              "lastUsedProvider": "crude",
+              "providers": {
+                "crude": {
+                  "settings": {"provider": "crude", "baseUrl": "{{.V1}}", "model": "{{.Model}}"},
+                  "updatedAt": "2026-01-01T00:00:00.000Z",
+                  "tokenSource": "manual"
+                }
+              }
+            },
+            "models.json": {
+              "version": 1,
+              "providers": {
+                "crude": {
+                  "provider": {"name": "{{.Name}}", "baseUrl": "{{.V1}}", "defaultModelId": "{{.Model}}", "capabilities": ["tools", "reasoning"]},
+                  "models": {"{{.Model}}": {"id": "{{.Model}}", "name": "{{.Model}}", "supportsVision": true, "supportsReasoning": true}}
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

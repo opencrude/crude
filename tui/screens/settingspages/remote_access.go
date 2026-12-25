@@ -25,6 +25,7 @@ const (
 	fieldRemoteCertificateID = "remote-certificate-id"
 	fieldRemoteEnabled       = "remote-access-enabled"
 	fieldRemoteListen        = "remote-listen-address"
+	fieldRemoteFamily        = "remote-ip-version"
 	fieldRemotePublicURL     = "remote-public-url"
 	fieldRemoteCertificate   = "remote-certificate-file"
 	fieldRemoteKey           = "remote-key-file"
@@ -36,15 +37,16 @@ const (
 // remoteAccessState is the host's live view of remote access. A long poll
 // keeps it current: a device asking to pair appears without a refresh.
 type remoteAccessState struct {
-	admin      shellport.RemoteAccessAdmin
-	localHost  bool
-	generation uint64
-	cancel     context.CancelFunc
-	watching   context.CancelFunc
-	busy       bool
-	loaded     bool
-	notice     string
-	failed     bool // notice says why something did not work
+	admin         shellport.RemoteAccessAdmin
+	localHost     bool
+	generation    uint64
+	cancel        context.CancelFunc
+	watching      context.CancelFunc
+	watchSequence uint64
+	busy          bool
+	loaded        bool
+	notice        string
+	failed        bool // notice says why something did not work
 	// allowing is the listen address that the owner allowed on the pairing
 	// page, until the host listens there (continuePairing).
 	allowing string
@@ -76,6 +78,7 @@ func (v RemoteAccessResultMsg) GoString() string { return v.String() }
 
 // RemoteAccessWatchMsg carries a view that changed on the host.
 type RemoteAccessWatchMsg struct {
+	Sequence   uint64
 	Target     *Model
 	Generation uint64
 	View       coreprotocol.RemoteAccessView
@@ -92,34 +95,12 @@ func (r *remoteAccessState) listening() bool {
 	return r.loaded && r.view.Config.Enabled && r.view.URL != "" && r.view.ListenError == ""
 }
 
-// Keep one listen address, whether the owner chose a preset or typed a bind.
-func remoteListenOptions(address string) []ui.FormOption {
-	_, port, err := net.SplitHostPort(address)
-	if err != nil {
-		_, port, _ = net.SplitHostPort(network.DefaultSettings().RemoteListenAddress)
-	}
-	options := []ui.FormOption{
-		{ID: net.JoinHostPort("127.0.0.1", port), Label: "Only this computer", Detail: "Also for a proxy on it"},
-		{ID: net.JoinHostPort("0.0.0.0", port), Label: "Your network", Detail: "Phones and other computers"},
-	}
-	if address != options[0].ID && address != options[1].ID {
-		options = append(options, ui.FormOption{ID: address, Label: address})
-	}
-	return options
-}
-
-func remoteListenField(address string) *ui.FieldState {
-	f := ui.SelectFieldState(fieldRemoteListen, "Reachable from", address, remoteListenOptions(address), "Only devices that you pair can use Crude.")
-	f.AllowCustomValue = true
-	f.Placeholder = "Choose or enter host:port"
-	return f
-}
-
 func (m *Model) buildRemoteAccessForm(settings network.Settings) *ui.FormModel {
 	settings = m.networkDisplaySettings(settings)
 	fields := []*ui.FieldState{
 		ui.BoolFieldState(fieldRemoteEnabled, "Allow remote access", settings.RemoteAccessEnabled, "Let paired devices connect to Crude."),
 		remoteListenField(settings.RemoteListenAddress),
+		ui.SegmentedFieldState(fieldRemoteFamily, "IP version", nil, "", "Auto uses one address. Both uses IPv4 and IPv6 when available."),
 		advancedSettings("Set the public address and reconnect time."),
 		ui.TextFieldState(fieldRemotePublicURL, "Public address", settings.RemotePublicURL, "Use the address of your proxy. Leave blank for direct access."),
 		certificateFileField(fieldRemoteCertificate, "Certificate file", settings.RemoteCertificateFile),
@@ -127,7 +108,7 @@ func (m *Model) buildRemoteAccessForm(settings network.Settings) *ui.FormModel {
 		{ID: fieldRemoteCertificateID, Type: ui.FieldNav, Value: ui.StringValue(settings.RemoteCertificateID), Initial: ui.StringValue(settings.RemoteCertificateID)},
 		networkPositiveIntField(fieldRemoteGrace, "Wait for a device", "seconds", settings.SessionGraceSeconds, "How long Crude keeps a session for a device that lost its connection."),
 	}
-	fields[3].Placeholder = "Automatic"
+	fields[4].Placeholder = "Automatic"
 	return m.remoteAccessForm(fields)
 }
 
@@ -147,10 +128,10 @@ func (m *Model) remoteStatus() string {
 		return "Loading devices…"
 	case !r.loaded:
 		return "Select Refresh to load devices."
-	case !v.Config.Enabled:
-		return "Off. Pair a device to turn it on."
 	case v.ListenError != "":
 		return "Not listening · " + v.ListenError
+	case !v.Config.Enabled:
+		return "Off. Pair a device to turn it on."
 	case v.URL == "":
 		return "Starting…"
 	case v.Pairing.Open && len(v.Pairing.Requests) > 0:
@@ -181,22 +162,42 @@ func (m *Model) remoteAccessForm(draft []*ui.FieldState) *ui.FormModel {
 			f.ReadOnly = !local
 		}
 	}
-	fields := []*ui.FieldState{draft[0], draft[1], ui.ReadOnlyFieldState(fieldRemoteStatus, "Status", m.remoteStatus(), "")}
+	syncRemoteListen(draft[1], draft[2], v.Interfaces)
+	fields := []*ui.FieldState{draft[0], draft[1], draft[2], ui.ReadOnlyFieldState(fieldRemoteStatus, "Status", m.remoteStatus(), "")}
 	if local && r.listening() {
 		address, _, _ := strings.Cut(v.URL, "#")
-		fields = append(fields, ui.ReadOnlyFieldState("remote-url", "Address", address, "Open this address on a paired device."))
+		primary, other := "Address", "Also available at"
+		if len(v.AdditionalURLs) == 1 {
+			first, second := remoteIPLabel(address), remoteIPLabel(v.AdditionalURLs[0])
+			if first != "" && second != "" && first != second {
+				primary, other = first, second
+			}
+		}
+		fields = append(fields, ui.ReadOnlyFieldState("remote-url", primary, address, "Open this address on a paired device."))
+		if len(v.AdditionalURLs) > 0 {
+			fields = append(fields, ui.ReadOnlyFieldState("remote-other-urls", other, strings.Join(v.AdditionalURLs, "\n"), "Use an address on the same network as your device."))
+		}
 	}
 	// Identities are for a person who wants to check them, so they are in
 	// Advanced: pairing itself compares what counts.
-	fields = append(fields, draft[2])
+	fields = append(fields, draft[3])
 	if local && r.loaded && v.Fingerprint != "" {
 		fields = append(fields, ui.ReadOnlyFieldState("remote-fingerprint", "This computer", remoteconn.DisplayHostIdentity(v.Fingerprint), "The identity that paired devices know. Pairing shows it in Details."))
 	}
 	if local && r.listening() && v.CertificateSHA256 != "" {
 		fields = append(fields, ui.ReadOnlyFieldState("remote-tls-pin", "Certificate SHA-256", remoteconn.DisplayFingerprint(v.CertificateSHA256), "Your browser shows the same number for this address."))
 	}
-	fields = append(fields, draft[3:]...)
+	fields = append(fields, draft[4:]...)
 	return m.networkForm("remote-access", fields...)
+}
+
+func remoteIPLabel(address string) string {
+	if u, err := url.Parse(address); err == nil {
+		if family := network.AddressFamily(u.Hostname()); family != "" {
+			return "IPv" + family + " address"
+		}
+	}
+	return ""
 }
 
 func activeDevices(devices []coreprotocol.RemoteDevice) int {
@@ -217,7 +218,7 @@ func (m *Model) rebuildRemoteAccessStatus() {
 	}
 	old := m.categories[catNetworkRemoteAccess].Form
 	fields := []*ui.FieldState{
-		old.Field(fieldRemoteEnabled), old.Field(fieldRemoteListen), old.Field("advanced"),
+		old.Field(fieldRemoteEnabled), old.Field(fieldRemoteListen), old.Field(fieldRemoteFamily), old.Field("advanced"),
 		old.Field(fieldRemotePublicURL), old.Field(fieldRemoteCertificate), old.Field(fieldRemoteKey), old.Field(fieldRemoteCertificateID), old.Field(fieldRemoteGrace),
 	}
 	form := m.remoteAccessForm(fields)
@@ -276,6 +277,8 @@ func (m *Model) cancelRemoteAccess() {
 	r.scanned = false
 	r.certificates = coreprotocol.RemoteCertificates{}
 	r.latest = coreprotocol.RemoteAccessView{}
+	r.loaded = false
+	r.view = coreprotocol.RemoteAccessView{}
 }
 
 func (m *Model) beginRemoteAccess(operation, id string) tea.Cmd {
@@ -351,16 +354,17 @@ func (m *Model) watchRemoteAccess() tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.watching = cancel
 	admin, generation, revision := r.admin, r.generation, max(r.view.Revision, r.latest.Revision)
+	sequence := r.watchSequence
 	return func() tea.Msg {
 		defer cancel()
 		view, err := admin.WatchRemoteAccess(ctx, revision)
-		return RemoteAccessWatchMsg{Target: m, Generation: generation, View: view, Err: err}
+		return RemoteAccessWatchMsg{Target: m, Generation: generation, Sequence: sequence, View: view, Err: err}
 	}
 }
 
 func (m *Model) applyRemoteAccessWatch(msg RemoteAccessWatchMsg) tea.Cmd {
 	r := &m.remoteAccess
-	if msg.Target != m || msg.Generation != r.generation || m.Scope() != setting.ScopeApplication {
+	if msg.Target != m || msg.Generation != r.generation || msg.Sequence != r.watchSequence || m.Scope() != setting.ScopeApplication {
 		return nil
 	}
 	r.watching = nil
@@ -510,6 +514,7 @@ func (s *WorkspaceSettingsSurface) handleRemoteAccessAction(action ui.Action) ui
 		if r.watching != nil {
 			r.watching()
 			r.watching = nil
+			r.watchSequence++
 		}
 		// A refresh trusts the host's answer, also after the core restarted
 		// and began its revisions again.

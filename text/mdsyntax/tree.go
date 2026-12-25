@@ -30,6 +30,36 @@ type treeBlock struct {
 	delta int
 	// defines marks a block with link reference definitions.
 	defines bool
+	// counts are the Typst figures and equations that the block numbers.
+	counts typstCounts
+}
+
+func (t *Tree) block(src string, n *Node) treeBlock {
+	b := treeBlock{node: n, defines: defines(n)}
+	if t.options.Typst {
+		b.counts = countTypst(src, n)
+	}
+	return b
+}
+
+func sumCounts(blocks []treeBlock) (sum typstCounts) {
+	for i := range blocks {
+		for kind, n := range blocks[i].counts {
+			sum[kind] += n
+		}
+	}
+	return sum
+}
+
+// Numbering is the Typst code that continues the numbers of the figures and
+// equations before block i, so that block i draws "Figure 3" and not
+// "Figure 1". It is empty when block i has nothing to number.
+func (t *Tree) Numbering(i int) string {
+	own := t.blocks[i].counts
+	if own == (typstCounts{}) {
+		return ""
+	}
+	return sumCounts(t.blocks[:i]).advance(own)
 }
 
 // NewTree parses src.
@@ -46,7 +76,7 @@ func (t *Tree) Reset(src string) {
 	t.blocks = t.blocks[:0]
 	t.rules = t.rules[:0]
 	for i, b := range f.Blocks {
-		t.blocks = append(t.blocks, treeBlock{node: b, defines: defines(b)})
+		t.blocks = append(t.blocks, t.block(src, b))
 		if IsRule(src, b) {
 			t.rules = append(t.rules, i)
 		}
@@ -136,11 +166,12 @@ func (t *Tree) Edit(src string, start, oldEnd, newEnd int) (first, end int) {
 	fresh := make([]treeBlock, len(f.Blocks))
 	var freshRules []int
 	for i, b := range f.Blocks {
-		fresh[i] = treeBlock{node: b, defines: defines(b)}
+		fresh[i] = t.block(src, b)
 		if IsRule(src, b) {
 			freshRules = append(freshRules, first+i)
 		}
 	}
+	recounted := sumCounts(t.blocks[first:last]) != sumCounts(fresh)
 	t.blocks = slices.Replace(t.blocks, first, last, fresh...)
 	end = first + len(fresh)
 	// A changed rule changes how every later block draws.
@@ -186,7 +217,7 @@ func (t *Tree) Edit(src string, start, oldEnd, newEnd int) (first, end int) {
 		}
 		first, end = 0, len(t.blocks)
 	}
-	if rulesChanged {
+	if rulesChanged || recounted {
 		end = len(t.blocks)
 	}
 	return first, end

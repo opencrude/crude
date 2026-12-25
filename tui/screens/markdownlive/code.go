@@ -218,7 +218,7 @@ func (c *layoutCtx) drawing(n *mdsyntax.Node, lang string, first, cont []vcell, 
 	case c.typst && (n.Kind == mdsyntax.MathBlock || n.Kind == mdsyntax.CodeExpr):
 		// A Typst block draws from its whole source, dollar signs and
 		// hash included.
-		req = pictureRequest{kind: kindTypst, source: c.src[n.Start:n.End], preamble: c.preamble, display: true, maxCols: room, maxRows: max(3, c.height*3/4)}
+		req = pictureRequest{kind: kindTypst, source: c.src[n.Start:n.End], preamble: c.preamble + c.numbering, display: true, maxCols: room, maxRows: max(3, c.height*3/4)}
 	case lang == "typst":
 		req = pictureRequest{kind: kindTypst, source: text, display: true, maxCols: room, maxRows: max(3, c.height*3/4)}
 	case isMath(lang):

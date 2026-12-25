@@ -28,6 +28,7 @@ const (
 	AgentRecoverCancel  = "agent.recover_cancel"
 	AgentStopCommand    = "agent.stop_command"
 	AgentCompact        = "agent.compact"
+	AgentCommands       = "agent.commands"
 	// CommandViewOpen creates a private terminal mirror; all subsequent
 	// operations use the existing terminal row, stream and lease contracts.
 	CommandViewOpen       = "command_view.open"
@@ -153,6 +154,11 @@ type CommandViewOpenRequest struct {
 	Ref     commandrun.Ref `json:"ref"`
 	Cols    int            `json:"cols"`
 	Rows    int            `json:"rows"`
+}
+
+// AgentCommandsResult holds the slash commands of an agent program.
+type AgentCommandsResult struct {
+	Commands []conversation.AgentCommand
 }
 
 type AgentIDRequest struct {

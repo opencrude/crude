@@ -175,15 +175,18 @@ func (m *App) importAgentSession(account provider.Account, agentSession string) 
 
 // sessionRunsAgentProgram reports whether the main agent of the active session
 // runs in an agent program through ACP.
-func (m *App) sessionRunsAgentProgram() bool {
+func (m *App) sessionRunsAgentProgram() bool { return m.sessionAgentProgram() != "" }
+
+// sessionAgentProgram names the agent program that runs the main agent of the
+// active session through ACP. It is empty when a model runs the agent.
+func (m *App) sessionAgentProgram() string {
 	owner := m.ActiveSession
 	if owner == nil || owner.Settings == nil || m.ws == nil {
-		return false
+		return ""
 	}
-	id := owner.Settings.Effective.AccountID
-	if id == "" {
-		return false
+	account, ok := m.ws.AllAccounts()[owner.Settings.Effective.AccountID]
+	if !ok || !strings.EqualFold(account.Connection.APIStandard, provider.AgentProtocolID) {
+		return ""
 	}
-	account, ok := m.ws.AllAccounts()[id]
-	return ok && strings.EqualFold(account.Connection.APIStandard, provider.AgentProtocolID)
+	return agentAccountName(account)
 }

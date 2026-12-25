@@ -21,6 +21,7 @@ import (
 	"crude/agent/turnloop"
 	"crude/agent/worktree"
 	captypes "crude/types/capability"
+	recoverytypes "crude/types/recovery"
 	"crude/types/setting"
 	"crude/types/toolresult"
 )
@@ -61,30 +62,54 @@ func (s *Session) CollaborationStore() *collaboration.Store {
 	return s.collaborationStore
 }
 
-// SteeringPossible reports whether agentID has a live turn that steering can
+// SteerableTurn reports whether agentID has a live turn that steering can
 // reach. It reads runtime state only; PublishHumanSteering refuses every agent
 // this rejects, so a caller can skip the durable run lookups for it.
-func (s *Session) SteeringPossible(agentID string) bool {
+func (s *Session) SteerableTurn(agentID string) (generation uint64, ok bool) {
 	s.orchMu.Lock()
 	orchestrator := s.orchestrators[agentID]
 	s.orchMu.Unlock()
 	if orchestrator != nil {
 		orchestrator.turnMu.Lock()
 		defer orchestrator.turnMu.Unlock()
-		return !orchestrator.closing.Load() && orchestrator.turnCancel != nil && !orchestrator.turnCancelling && !orchestrator.turnSealed
+		return orchestrator.turnGeneration, !orchestrator.closing.Load() && orchestrator.turnCancel != nil && !orchestrator.turnCancelling && !orchestrator.turnSealed
 	}
 	runner := s.SubAgentRunner()
 	if runner == nil {
-		return false
+		return 0, false
 	}
-	_, ok := runner.Manager().Active(turnloop.AgentID(agentID))
-	return ok
+	_, ok = runner.Manager().Active(turnloop.AgentID(agentID))
+	return 0, ok
 }
 
 // PublishHumanSteering shares the execution owner's cancellation fence. The
 // journal's run record can still be running while an explicitly stopped turn
 // settles persistence; it must not accept new input on that turn's behalf.
 func (s *Session) PublishHumanSteering(ctx context.Context, agentID string, request collaboration.PublishRequest) (collaboration.PublishResult, error) {
+	result, err := s.publishHumanSteering(ctx, agentID, request)
+	if err == nil {
+		s.continueForMessage(agentID)
+	}
+	return result, err
+}
+
+// continueForMessage lets a run that waits for the person go on: their message
+// is the answer, as it is after the run ended (see parkedRecoveryForHuman). When
+// the cause is still there, the run stops again and says so again.
+func (s *Session) continueForMessage(agentID string) {
+	s.recoveryMu.Lock()
+	defer s.recoveryMu.Unlock()
+	slot := s.recoverySlots[agentID]
+	if slot == nil || slot.parking || slot.status.State != recoverytypes.NeedsAttention {
+		return
+	}
+	select {
+	case slot.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Session) publishHumanSteering(ctx context.Context, agentID string, request collaboration.PublishRequest) (collaboration.PublishResult, error) {
 	store := s.CollaborationStore()
 	if store == nil {
 		return collaboration.PublishResult{}, collaboration.ErrUnavailable
@@ -494,7 +519,22 @@ func (s *Session) newHumanSteeringRuntimeMessage(store *collaboration.Store, db 
 		return s.runtimeProfile.EffectiveConfig(agentID)
 	}
 	state, _, loadErr := sessiondb.LoadContextState(db, sessionID, contextOwnerID)
-	prepared, prepareErr := s.humanSteeringMessage(context.Background(), delivery, configuration(), state.Messages...)
+	// The person stopped the run that could not prepare this message. The
+	// conversation has the message, and it goes on without the attachment:
+	// each new turn would stop at it again.
+	abandoned := false
+	if delivery.Event.RunID != runID && slices.ContainsFunc(state.Messages, func(message provider.ChatMessage) bool { return message.InternalID == historyMessageID }) {
+		stopped, err := store.Run(context.Background(), delivery.Event.RunID)
+		abandoned = err == nil && stopped.State == collaboration.RunCancelled
+	}
+	prepare := func(ctx context.Context, retained ...provider.ChatMessage) (preparedInput, error) {
+		next, err := s.humanSteeringMessage(ctx, delivery, configuration(), retained...)
+		if abandoned {
+			next.Enrichment, next.AttachmentIssues, err = nil, nil, nil
+		}
+		return next, err
+	}
+	prepared, prepareErr := prepare(context.Background(), state.Messages...)
 	if loadErr != nil {
 		prepareErr = fmt.Errorf("load human steering context for model %q: %w", model, loadErr)
 	}
@@ -586,7 +626,7 @@ func (s *Session) newHumanSteeringRuntimeMessage(store *collaboration.Store, db 
 				return nil, displayErr
 			}
 			retained := append(append([]provider.ChatMessage(nil), current...), prepared.Enrichment...)
-			prepared, prepareErr = s.humanSteeringMessage(context.WithoutCancel(ctx), delivery, configuration(), retained...)
+			prepared, prepareErr = prepare(context.WithoutCancel(ctx), retained...)
 			return append([]provider.ChatMessage(nil), prepared.Enrichment...), prepareErr
 		},
 		Admit: func(messages []provider.ChatMessage) error {
@@ -711,8 +751,16 @@ func (s *Session) commitCollaborationAdmissions(
 		// number, so steering left at turn 0 never reached any of them.
 		deltas = slices.Clone(deltas)
 		for i := range deltas {
-			if deltas[i].Turn == 0 {
-				deltas[i].Turn = s.turnNumber
+			if deltas[i].Turn != 0 {
+				continue
+			}
+			deltas[i].Turn = s.turnNumber
+			// A message that an earlier turn kept, and that this turn admits
+			// again, stays in its own turn: its record cannot change.
+			if kept := slices.IndexFunc(s.msgs, func(message provider.ChatMessage) bool {
+				return message.InternalID != "" && message.InternalID == deltas[i].Message.InternalID
+			}); kept >= 0 && kept < len(s.msgTurns) {
+				deltas[i].Turn = s.msgTurns[kept]
 			}
 		}
 	}

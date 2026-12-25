@@ -8,7 +8,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -27,8 +26,8 @@ import (
 	"crude/workspace"
 )
 
-// coreRemote owns the web endpoint of remote access: one HTTP or HTTPS
-// listener that serves the browser client, the device link for native
+// coreRemote owns the web endpoint of remote access: HTTP or HTTPS
+// listeners that serve the browser client, the device link for native
 // clients and the terminal stream of browser shells. It never persists
 // application settings. Its admission owner is installed before local serving.
 //
@@ -36,21 +35,24 @@ import (
 // reverse proxies can use HTTP behind their own TLS endpoint. Every byte of a
 // session is sealed end to end by the device link either way.
 type coreRemote struct {
-	mu        sync.Mutex
-	dir       string
-	runtime   *core.Runtime
-	access    *remoteaccess.Authority
-	logger    workspace.Logger
-	ctx       context.Context
-	cancel    context.CancelFunc
-	stop      func() bool
-	workers   sync.WaitGroup
-	closed    bool
-	done      chan struct{}
-	err       error
-	web       *webEndpoint
-	pending   *remoteListenerChange
-	terminals *webTerminals
+	mu         sync.Mutex
+	dir        string
+	runtime    *core.Runtime
+	access     *remoteaccess.Authority
+	logger     workspace.Logger
+	ctx        context.Context
+	cancel     context.CancelFunc
+	stop       func() bool
+	workers    sync.WaitGroup
+	closed     bool
+	done       chan struct{}
+	err        error
+	web        []*webEndpoint
+	generation uint64
+	follow     coreprotocol.RemoteAccessConfig
+	interfaces []network.RemoteInterface
+	pending    *remoteListenerChange
+	terminals  *webTerminals
 
 	// policy is the committed request policy; connections read it lock-free.
 	policy atomic.Pointer[webPolicy]
@@ -72,6 +74,7 @@ type webPolicy struct {
 	release     func()
 	certificate *certificateSource // nil serves plain HTTP
 	address     string             // advertised URL resolved once during preparation
+	alternates  []string           // other live direct URLs, in selection order
 	digest      string             // browser fingerprint of the automatic certificate
 	hosts       map[string]bool    // allowed Host names; nil allows every name
 	origins     []string           // extra WebSocket origins (the public host)
@@ -82,14 +85,14 @@ type webPolicy struct {
 // settings. The application's config/accounts lock must cover Prepare, durable
 // persistence and Commit (or Abort). Only one preparation can be outstanding.
 type remoteListenerChange struct {
-	host        *coreRemote
-	config      coreprotocol.RemoteAccessConfig
-	policy      *webPolicy
-	endpoint    *webEndpoint
-	newEndpoint bool
-	// displaced is the serving endpoint that gave its port to the new one
+	host       *coreRemote
+	config     coreprotocol.RemoteAccessConfig
+	policy     *webPolicy
+	endpoints  []*webEndpoint
+	interfaces []network.RemoteInterface
+	// displaced holds the endpoints that gave their port to the new set
 	// (listenLocked). Until Commit a failure gives the port back.
-	displaced *webEndpoint
+	displaced []*webEndpoint
 	finished  bool
 	result    error
 }
@@ -123,6 +126,7 @@ func newCoreRemote(ctx context.Context, runtime *core.Runtime, dir string, setti
 	h.terminals = newWebTerminals(owned, access, logger)
 	// Parent cancellation closes prepared sockets as well as committed listeners.
 	h.mu.Lock()
+	h.workers.Go(h.watchInterfaces)
 	h.stop = context.AfterFunc(ctx, func() { _ = h.Close() })
 	h.mu.Unlock()
 	change, err := h.Prepare(settings)
@@ -130,7 +134,12 @@ func newCoreRemote(ctx context.Context, runtime *core.Runtime, dir string, setti
 		err = change.Commit()
 	} else {
 		// The settings page shows why the endpoint is not listening.
+		h.mu.Lock()
+		if config, configErr := remoteListenerConfig(settings); configErr == nil && followsInterfaces(config) {
+			h.follow = config
+		}
 		access.Publish("", err)
+		h.mu.Unlock()
 	}
 	return h, err
 }
@@ -164,39 +173,44 @@ func (h *coreRemote) Prepare(settings network.Settings) (*remoteListenerChange, 
 		h.recordErrorLocked(err)
 		return nil, err
 	}
-	c := &remoteListenerChange{host: h, config: config}
+	var interfaces []network.RemoteInterface
+	if followsInterfaces(config) {
+		interfaces = network.RemoteInterfaces()
+	}
+	return h.prepareLocked(config, interfaces)
+}
+
+func (h *coreRemote) prepareLocked(config coreprotocol.RemoteAccessConfig, interfaces []network.RemoteInterface) (*remoteListenerChange, error) {
+	c := &remoteListenerChange{host: h, config: config, interfaces: interfaces}
 	if !config.Enabled {
 		// A disabled profile holds no socket at all.
 		h.pending = c
 		return c, nil
 	}
-	c.policy, err = newWebPolicy(config)
+	addresses, err := network.ResolveListen(config.ListenAddress, interfaces)
 	if err == nil {
-		c.endpoint = h.web
-		if c.endpoint == nil || c.endpoint.failed || (c.endpoint.bindAddress != config.ListenAddress && c.endpoint.address != config.ListenAddress) {
-			var listener net.Listener
-			listener, err = c.listenLocked()
-			if err == nil {
-				c.endpoint = &webEndpoint{listener: listener, bindAddress: config.ListenAddress, address: listener.Addr().String()}
-				c.newEndpoint = true
+		c.policy, err = newWebPolicy(config)
+	}
+	if err == nil {
+		for _, address := range addresses {
+			if err = c.listenLocked(address); err != nil {
+				break
+			}
+			if c.policy.hosts != nil {
+				host, _, _ := net.SplitHostPort(address)
+				if host != "" {
+					c.policy.hosts[strings.ToLower(host)] = true
+				}
 			}
 		}
 	}
 	if err == nil {
-		c.policy.address = publicAddress(config, c.endpoint.address)
-		if config.CertificateID != "" {
-			var cert *tls.Certificate
-			cert, c.policy.release, err = h.access.SystemCertificate(h.ctx, config.CertificateID, c.policy.address)
-			if err == nil {
-				c.policy.certificate = &certificateSource{cert: cert}
-			}
-		} else if config.PublicURL == "" && c.policy.certificate == nil && strings.HasPrefix(c.policy.address, "https://") {
-			err = h.prepareLocalHTTPS(c.policy)
-		}
+		err = c.prepareHTTPSLocked()
 	}
+
 	if err != nil {
 		c.closePreparedLocked()
-		err = fmt.Errorf("prepare the remote access address %s: %w", config.ListenAddress, err)
+		err = fmt.Errorf("cannot start remote access: %w", err)
 		h.recordErrorLocked(err)
 		c.restoreLocked()
 		return nil, err
@@ -205,51 +219,148 @@ func (h *coreRemote) Prepare(settings network.Settings) (*remoteListenerChange, 
 	return c, nil
 }
 
-// listenLocked binds the new address. When only the interface changes, the
-// socket that serves now can hold the port: it steps aside, so that a person
-// can go from this computer to the network without turning access off first.
-// Its device links stay open.
-func (c *remoteListenerChange) listenLocked() (net.Listener, error) {
-	listener, err := net.Listen("tcp", c.config.ListenAddress)
-	old := c.host.web
-	if err == nil || old == nil || old.failed || old.server == nil {
-		return listener, err
+// All sockets share one policy and one certificate. Only the first live
+// address goes into the QR code; proxy URLs supersede every direct address.
+func (c *remoteListenerChange) prepareHTTPSLocked() error {
+	config, policy := c.config, c.policy
+	var names []string
+	for _, e := range c.endpoints {
+		address := publicAddress(config, e.address, c.interfaces)
+		if address == "" {
+			continue
+		}
+		if policy.address == "" {
+			policy.address = address
+		} else {
+			policy.alternates = append(policy.alternates, address)
+		}
+		if config.PublicURL != "" {
+			break
+		}
+		u, err := url.Parse(address)
+		if err != nil {
+			return err
+		}
+		names = append(names, u.Hostname())
 	}
-	_, before, _ := net.SplitHostPort(old.address)
-	if _, port, _ := net.SplitHostPort(c.config.ListenAddress); port != before {
-		return nil, err
+	if policy.address == "" {
+		return errors.New("no address is available. Connect to a network or choose another IP version")
 	}
-	c.displaced, old.retired = old, true
-	_ = old.server.Close()
-	return net.Listen("tcp", c.config.ListenAddress)
+	if config.CertificateID != "" {
+		cert, release, err := c.host.access.SystemCertificate(c.host.ctx, config.CertificateID, policy.address)
+		if err != nil {
+			return err
+		}
+		policy.release = release
+		policy.certificate = &certificateSource{cert: cert}
+	} else if config.PublicURL == "" && policy.certificate == nil && strings.HasPrefix(policy.address, "https://") {
+		return c.host.prepareLocalHTTPS(policy, names[1:]...)
+	}
+	if len(names) > 1 && policy.certificate != nil {
+		leaf := policy.certificate.cert.Leaf
+		for _, host := range names {
+			if leaf == nil || leaf.VerifyHostname(host) != nil {
+				return fmt.Errorf("the certificate does not cover %s. Choose a matching certificate", host)
+			}
+		}
+	}
+	return nil
 }
 
-// restoreLocked serves the displaced address again after a change that did
-// not happen.
-func (c *remoteListenerChange) restoreLocked() {
-	h, old := c.host, c.displaced
-	if old == nil || h.closed || h.ctx.Err() != nil {
-		return
+func (e *webEndpoint) closeLocked() {
+	e.retired = true
+	if e.server != nil {
+		_ = e.server.Close()
 	}
-	c.displaced = nil
-	listener, err := net.Listen("tcp", old.address)
+	// Serve might not yet have registered the listener with http.Server.
+	_ = e.listener.Close()
+}
+
+func listenWeb(address string) (net.Listener, error) {
+	family := "tcp"
+	host, _, _ := net.SplitHostPort(address)
+	switch network.AddressFamily(host) {
+	case network.IPv4:
+		family = "tcp4"
+	case network.IPv6:
+		family = "tcp6"
+	}
+	return net.Listen(family, address)
+}
+
+// Reuse unchanged sockets. Only a wildcard transition can require several
+// existing listeners to give up the port before we can reserve its replacement.
+func (c *remoteListenerChange) listenLocked(address string) error {
+	for _, e := range c.endpoints {
+		if e.bindAddress == address {
+			return errors.New("two interfaces use the same address. Choose one")
+		}
+	}
+	for _, old := range c.host.web {
+		if !old.failed && !old.retired && (old.bindAddress == address || old.address == address) {
+			c.endpoints = append(c.endpoints, old)
+			return nil
+		}
+	}
+	listener, err := listenWeb(address)
 	if err != nil {
-		old.failed = true
-		err = fmt.Errorf("remote access endpoint stopped: %w", err)
-		h.access.Publish("", err)
-		h.recordErrorLocked(err)
+		host, port, _ := net.SplitHostPort(address)
+		displaced := false
+		for _, old := range c.host.web {
+			before, p, _ := net.SplitHostPort(old.address)
+			if old.failed || old.retired || p != port || slices.Contains(c.endpoints, old) {
+				continue
+			}
+			if version := network.AddressFamily(host); version != "" {
+				wildcard := net.ParseIP(host).IsUnspecified() || net.ParseIP(before).IsUnspecified()
+				if !wildcard || version != network.AddressFamily(before) {
+					continue
+				}
+			}
+			old.closeLocked()
+			c.displaced = append(c.displaced, old)
+			displaced = true
+		}
+		if !displaced {
+			return err
+		}
+		listener, err = listenWeb(address)
+		if err != nil {
+			return err
+		}
+	}
+	c.endpoints = append(c.endpoints, &webEndpoint{listener: listener, bindAddress: address, address: listener.Addr().String()})
+	return nil
+}
+
+func (c *remoteListenerChange) restoreLocked() {
+	h := c.host
+	if h.closed || h.ctx.Err() != nil {
 		return
 	}
-	h.web = &webEndpoint{listener: listener, bindAddress: old.bindAddress, address: old.address}
-	h.startLocked(h.web)
+	for _, old := range c.displaced {
+		listener, err := listenWeb(old.address)
+		if err != nil {
+			old.failed = true
+			err = fmt.Errorf("remote access endpoint stopped: %w", err)
+			h.access.Publish("", err)
+			h.recordErrorLocked(err)
+			continue
+		}
+		replacement := &webEndpoint{listener: listener, bindAddress: old.bindAddress, address: old.address}
+		h.web[slices.Index(h.web, old)] = replacement
+		h.startLocked(replacement)
+	}
 }
 
 func (c *remoteListenerChange) closePreparedLocked() {
 	if c.policy != nil && c.policy.release != nil {
 		c.policy.release()
 	}
-	if c.newEndpoint {
-		_ = c.endpoint.listener.Close()
+	for _, e := range c.endpoints {
+		if e.server == nil {
+			e.closeLocked()
+		}
 	}
 }
 
@@ -275,6 +386,11 @@ func (c *remoteListenerChange) Commit() error {
 	h := c.host
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return c.commitLocked()
+}
+
+func (c *remoteListenerChange) commitLocked() error {
+	h := c.host
 	if c.finished {
 		return c.result
 	}
@@ -293,13 +409,16 @@ func (c *remoteListenerChange) Commit() error {
 		return err
 	}
 	old := h.web
-	h.web = c.endpoint
+	h.web = c.endpoints
+	h.generation++
+	h.follow, h.interfaces = c.config, c.interfaces
 	if previous := h.policy.Swap(c.policy); previous != nil && previous.release != nil {
 		previous.release()
 	}
-	if old != nil && old != c.endpoint {
-		old.retired = true
-		_ = old.server.Close()
+	for _, e := range old {
+		if !slices.Contains(h.web, e) {
+			e.closeLocked()
+		}
 	}
 	if !c.config.Enabled {
 		h.err = nil
@@ -307,17 +426,16 @@ func (c *remoteListenerChange) Commit() error {
 		h.access.Publish("", nil)
 		return nil
 	}
-	if c.endpoint.address == c.config.ListenAddress {
-		c.endpoint.bindAddress = c.config.ListenAddress
+	for _, e := range h.web {
+		if e.server == nil {
+			h.startLocked(e)
+		}
 	}
-	if c.newEndpoint {
-		h.startLocked(c.endpoint)
-	}
-	if c.endpoint.failed {
-		return nil // the serve loop already published its failure
+	if slices.ContainsFunc(h.web, func(e *webEndpoint) bool { return e.failed }) {
+		return nil
 	}
 	h.err = nil
-	h.access.PublishEndpoint(c.policy.address, c.policy.digest, nil)
+	h.access.PublishEndpoint(c.policy.address, c.policy.digest, nil, c.policy.alternates...)
 	return nil
 }
 
@@ -340,106 +458,19 @@ func newWebPolicy(config coreprotocol.RemoteAccessConfig) (*webPolicy, error) {
 		policy.prefix = strings.TrimSuffix(public.Path, "/")
 		policy.origins = []string{public.Host}
 		policy.hosts = map[string]bool{strings.ToLower(public.Hostname()): true, "localhost": true, "127.0.0.1": true, "::1": true}
-		if host, _, err := net.SplitHostPort(config.ListenAddress); err == nil && host != "" {
-			policy.hosts[strings.ToLower(host)] = true
-		}
 	}
 	return policy, nil
 }
 
-// A wildcard socket is not a usable link. Prefer an address on a running
-// LAN interface, without resolving names or contacting an external service.
-func pairingIP(addresses []netip.Addr, ipv4Only bool) netip.Addr {
-	var best netip.Addr
-	rank := -1
-	for _, addr := range addresses {
-		ip := addr.Unmap()
-		if !ip.IsGlobalUnicast() || ipv4Only && !ip.Is4() {
-			continue
-		}
-		score := 0
-		if ip.IsPrivate() {
-			score += 2
-		}
-		if ip.Is4() {
-			score++
-		}
-		if score > rank {
-			best, rank = ip, score
-		}
-	}
-	return best
-}
-
-// routeIP is the local address of the default route: the address that other
-// networks reach. A UDP "connect" to an address literal only consults the
-// routing table; it sends nothing and resolves no name. Container and virtual
-// machine bridges never carry the default route, so a server that runs
-// Docker advertises its network address, not the bridge's 172.17.0.1.
-func routeIP(ipv4Only bool) netip.Addr {
-	probes := [][2]string{{"udp4", "192.0.2.1:9"}}
-	if !ipv4Only {
-		probes = append(probes, [2]string{"udp6", "[2001:db8::1]:9"})
-	}
-	for _, probe := range probes {
-		conn, err := net.Dial(probe[0], probe[1])
-		if err != nil {
-			continue
-		}
-		local, _ := conn.LocalAddr().(*net.UDPAddr)
-		_ = conn.Close()
-		if local == nil {
-			continue
-		}
-		if ip, ok := netip.AddrFromSlice(local.IP); ok && ip.Unmap().IsGlobalUnicast() {
-			return ip.Unmap()
-		}
-	}
-	return netip.Addr{}
-}
-
-func pairingHost(ipv4Only bool) string {
-	if ip := routeIP(ipv4Only); ip.IsValid() {
-		return ip.String()
-	}
-	// Without a default route, prefer an address on a running LAN interface.
-	var lan, other []netip.Addr
-	interfaces, _ := net.Interfaces()
-	for _, iface := range interfaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		addrs, _ := iface.Addrs()
-		for _, addr := range addrs {
-			prefix, err := netip.ParsePrefix(addr.String())
-			if err != nil {
-				continue
-			}
-			if iface.Flags&net.FlagRunning != 0 && iface.Flags&net.FlagPointToPoint == 0 {
-				lan = append(lan, prefix.Addr())
-			} else {
-				other = append(other, prefix.Addr())
-			}
-		}
-	}
-	for _, candidates := range [][]netip.Addr{lan, other} {
-		if ip := pairingIP(candidates, ipv4Only); ip.IsValid() {
-			return ip.String()
-		}
-	}
-	name, _ := os.Hostname()
-	return name
-}
-
 // publicAddress respects a configured proxy URL and explicit binds. A TCP
 // wildcard may appear as [::] even when the requested address was 0.0.0.0.
-func publicAddress(config coreprotocol.RemoteAccessConfig, address string) string {
+func publicAddress(config coreprotocol.RemoteAccessConfig, address string, interfaces []network.RemoteInterface) string {
 	if config.PublicURL != "" {
 		return strings.TrimSuffix(config.PublicURL, "/") + "/"
 	}
 	scheme := "http"
 	bind, _, _ := net.SplitHostPort(address)
-	if config.CertificateFile != "" || config.CertificateID != "" || !net.ParseIP(bind).IsLoopback() && !strings.EqualFold(bind, "localhost") {
+	if strings.Contains(config.ListenAddress, ",") || config.CertificateFile != "" || config.CertificateID != "" || !net.ParseIP(bind).IsLoopback() && !strings.EqualFold(bind, "localhost") {
 		scheme = "https"
 	}
 	host, port, err := net.SplitHostPort(address)
@@ -447,9 +478,21 @@ func publicAddress(config coreprotocol.RemoteAccessConfig, address string) strin
 		return scheme + "://" + address + "/"
 	}
 	if ip := net.ParseIP(host); host == "" || ip.IsUnspecified() {
-		requested, _, _ := net.SplitHostPort(config.ListenAddress)
-		if name := pairingHost(ip.To4() != nil || requested == "0.0.0.0"); name != "" {
-			host = name
+		family := network.AddressFamily(host)
+		if requested, _, _ := net.SplitHostPort(config.ListenAddress); requested == "0.0.0.0" {
+			family = network.IPv4
+		}
+		host = network.PairingHost(interfaces, family)
+		if host == "" {
+			// A dual wildcard may have only one routed family. Do not invent a
+			// second link, or put a wildcard literal into a certificate.
+			if strings.HasPrefix(config.ListenAddress, ":") {
+				return ""
+			}
+			host, _ = os.Hostname()
+			if host == "" {
+				return ""
+			}
 		}
 	}
 	return (&url.URL{Scheme: scheme, Host: net.JoinHostPort(host, port), Path: "/"}).String()
@@ -652,13 +695,8 @@ func (h *coreRemote) Close() error {
 		c.closePreparedLocked()
 		h.pending = nil
 	}
-	if h.web != nil {
-		h.web.retired = true
-		if h.web.server != nil {
-			_ = h.web.server.Close()
-		} else {
-			_ = h.web.listener.Close()
-		}
+	for _, e := range h.web {
+		e.closeLocked()
 	}
 	h.mu.Unlock()
 	h.terminals.closeAll()

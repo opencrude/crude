@@ -74,10 +74,20 @@ type Agents struct {
 	// Auto (DefaultMaxWaitMinutes). A longer request ends at the bound and
 	// the agent may wait again.
 	MaxWaitMinutes int `json:"max_wait_minutes,omitempty"`
+	// WorkMessages lets agents send the user messages with a tool while they
+	// work: WorkMessagesOn, WorkMessagesOff, or empty for Auto, which does so
+	// for the models that hide the text beside their tool calls.
+	WorkMessages string `json:"work_messages,omitempty"`
 	// Suggestions is the connection for Errand's editor suggestions. It is
 	// application-wide; each workspace keeps its own mode and hourly cap.
 	Suggestions Suggestion `json:"suggestions"`
 }
+
+// The explicit choices of Agents.WorkMessages.
+const (
+	WorkMessagesOn  = "on"
+	WorkMessagesOff = "off"
+)
 
 // DefaultMaxWaitMinutes is the Auto bound on one agent wait; MaxWaitMinutesLimit
 // is the largest value Settings accepts.

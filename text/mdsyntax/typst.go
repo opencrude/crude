@@ -604,6 +604,8 @@ func (t *typstParser) statementEnd(at int) int {
 			if i = stringEnd(src, i, limit); i < 0 {
 				return lineEndOf(src, at)
 			}
+		case c == '`' || c == '$':
+			i = embeddedEnd(src, i, limit)
 		case c == '/' && i+1 < len(src) && src[i+1] == '/':
 			return lineEndOf(src, i)
 		case c == '/' && i+1 < len(src) && src[i+1] == '*':
@@ -732,6 +734,8 @@ func codeClose(src string, i, limit, depth int) int {
 			if j = stringEnd(src, j, limit); j < 0 {
 				return -1
 			}
+		case '`', '$':
+			j = embeddedEnd(src, j, limit)
 		case '/':
 			switch {
 			case j+1 < limit && src[j+1] == '/':
@@ -770,32 +774,8 @@ func contentClose(src string, i, limit, depth int) int {
 			if level == 0 {
 				return j
 			}
-		case '`':
-			ticks := 0
-			for j+ticks < limit && src[j+ticks] == '`' {
-				ticks++
-			}
-			end := strings.Index(src[j+ticks:limit], strings.Repeat("`", ticks))
-			if end < 0 {
-				j += ticks
-				continue
-			}
-			j += 2*ticks + end
-		case '$':
-			end := -1
-			for k := j + 1; k < limit; k++ {
-				if src[k] == '\\' {
-					k++
-				} else if src[k] == '$' {
-					end = k + 1
-					break
-				}
-			}
-			if end < 0 {
-				j++
-				continue
-			}
-			j = end
+		case '`', '$':
+			j = embeddedEnd(src, j, limit)
 		case '#':
 			if j+1 < limit && exprStart(src[j+1]) {
 				if end := exprEnd(src, j+1, limit, depth+1); end > j+1 {
@@ -813,6 +793,11 @@ func contentClose(src string, i, limit, depth int) int {
 					continue
 				}
 			}
+			// The slashes of https:// are not a comment.
+			if j+1 < limit && src[j+1] == '/' && src[j-1] != ':' {
+				j = lineEndOf(src, j)
+				continue
+			}
 			j++
 		default:
 			j++
@@ -821,8 +806,31 @@ func contentClose(src string, i, limit, depth int) int {
 	return typstUnclosed
 }
 
+// embeddedEnd returns the end of the raw text or equation at i, whose
+// brackets are not code. When it does not close, only its opening marks are
+// skipped.
+func embeddedEnd(src string, i, limit int) int {
+	if src[i] == '$' {
+		if end := typstMathEnd(src, i, limit); end > 0 {
+			return end
+		}
+		return i + 1
+	}
+	ticks := 0
+	for i+ticks < limit && src[i+ticks] == '`' {
+		ticks++
+	}
+	if ticks == 2 {
+		return i + ticks // empty raw text
+	}
+	if end := strings.Index(src[i+ticks:limit], src[i:i+ticks]); end >= 0 {
+		return i + ticks + end + ticks
+	}
+	return i + ticks
+}
+
 // stringEnd returns the end of the string literal at i, after its closing
-// quote, or -1.
+// quote, or -1. A string can contain line breaks.
 func stringEnd(src string, i, limit int) int {
 	for j := i + 1; j < limit; j++ {
 		switch src[j] {
@@ -830,8 +838,6 @@ func stringEnd(src string, i, limit int) int {
 			j++
 		case '"':
 			return j + 1
-		case '\n':
-			return -1
 		}
 	}
 	return -1

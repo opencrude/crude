@@ -396,10 +396,10 @@ func resourceMetadataURLFromChallenges(cs []oauthex.Challenge) string {
 }
 
 // scopesFromChallenges returns the scopes from the given "WWW-Authenticate" header challenges.
-// It only looks at challenges with the "Bearer" scheme.
+// It only looks at challenges with the "Bearer" or "DPoP" scheme.
 func scopesFromChallenges(cs []oauthex.Challenge) []string {
 	for _, c := range cs {
-		if c.Scheme == "bearer" && c.Params["scope"] != "" {
+		if (c.Scheme == "bearer" || c.Scheme == "dpop") && c.Params["scope"] != "" {
 			return strings.Fields(c.Params["scope"])
 		}
 	}
@@ -407,10 +407,10 @@ func scopesFromChallenges(cs []oauthex.Challenge) []string {
 }
 
 // errorFromChallenges returns the error from the given "WWW-Authenticate" header challenges.
-// It only looks at challenges with the "Bearer" scheme.
+// It only looks at challenges with the "Bearer" or "DPoP" scheme.
 func errorFromChallenges(cs []oauthex.Challenge) string {
 	for _, c := range cs {
-		if c.Scheme == "bearer" && c.Params["error"] != "" {
+		if (c.Scheme == "bearer" || c.Scheme == "dpop") && c.Params["error"] != "" {
 			return c.Params["error"]
 		}
 	}

@@ -97,8 +97,13 @@ func (s *Session) mentionActor(agentID, runID string) (captypes.RuntimeActor, bo
 	if !root || s.runtimeProfile == nil {
 		return captypes.RuntimeActor{}, false
 	}
-	category := s.runtimeProfile.EffectiveConfig(agentID).ActiveDefaultCategory()
-	allowed, denied := turnloop.ModelToolSelection(category.AllowedTools, category.DeniedTools, category.Model)
+	cfg := s.runtimeProfile.EffectiveConfig(agentID)
+	category := cfg.ActiveDefaultCategory()
+	model := category.Model
+	if p, err := cfg.providerForCategory(category); err == nil {
+		model = p.ToolModel(model)
+	}
+	allowed, denied := turnloop.ModelToolSelection(category.AllowedTools, category.DeniedTools, model)
 	return captypes.RuntimeActor{ID: agentID, SessionID: s.sessionID, Effects: []captypes.Effect{captypes.EffectRead, captypes.EffectCommunication},
 		AllowedTools: allowed, DeniedTools: denied, SkillModes: category.SkillModes, SessionDisabled: s.DisabledCapabilities()}, true
 }

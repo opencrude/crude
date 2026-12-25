@@ -49,6 +49,8 @@ type layoutCtx struct {
 	// the Typst compiler after the rules in preamble.
 	typst    bool
 	preamble string
+	// numbering continues the figure and equation numbers before the block.
+	numbering string
 	// source marks source code, colored by lexer. line is the number of
 	// the block's first line and gutter the width of the line numbers, or
 	// 0 for none.

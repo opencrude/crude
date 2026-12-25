@@ -32,6 +32,15 @@ const ActivityCommunication = `<activity_communication>
 <rule>Lead with the result and unverified limits. Keep the answer short; add reasons, risks, next steps or requested detail, not logs or bookkeeping.</rule>
 </activity_communication>`
 
+// ActivityCommunicationReply is ActivityCommunication for a model that hides the
+// text beside its tool calls and gets the reply tool instead.
+const ActivityCommunicationReply = `<activity_communication>
+<rule>Text that you write in the same response as tool calls does not reach the user. Call reply for what the user must read while you work, in the same response as your next tool calls.</rule>
+<rule>When the user asks something or corrects you during the work, answer first with reply, in full, then continue. Before extended work and at milestones, blockers or changes of approach, give a brief, truthful progress update with reply. In one or two sentences connect findings and next actions to the user's goal. Group related actions; skip routine reads, repeats and plan narration.</rule>
+<rule>A response without tool calls ends your turn, and the user sees all of its text. Give the final answer only there: do not send it with reply, and do not repeat what reply already said. The UI automatically groups routine settled tool calls and shows running work, failures and changes. Explain decisions, not tool lists.</rule>
+<rule>Lead with the result and unverified limits. Keep the answer short; add reasons, risks, next steps or requested detail, not logs or bookkeeping.</rule>
+</activity_communication>`
+
 // WorkspaceAgentContract applies only to the workspace's permanent Errand. The
 // user does not watch its conversation, so the question tool, which Crude shows
 // as a modal prompt, is its channel to the user. Crude itself tasks it with

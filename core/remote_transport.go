@@ -11,6 +11,7 @@ import (
 	"crude/core/internal/rpccall"
 	"crude/core/remoteaccess"
 	"crude/core/remotelink"
+	"crude/internal/network"
 )
 
 // linkHandshakeTimeout bounds a device link's handshake. A pairing waits for
@@ -169,6 +170,10 @@ func (c *Connection) dispatchRemote(ctx context.Context, request coreprotocol.Re
 	}
 	if err != nil {
 		return rpccall.Fault(request, "remote_failed", err.Error()), true
+	}
+	// Read only for the authenticated host, outside the admission lock.
+	if view, ok := value.(*coreprotocol.RemoteAccessView); ok {
+		view.Interfaces = network.RemoteInterfaces()
 	}
 	return rpccall.RespondValue(request, value), true
 }

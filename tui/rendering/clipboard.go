@@ -4,7 +4,10 @@ import (
 	"os"
 	"runtime"
 
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // ClipboardWriteMsg asks the shell to publish text through its clipboard owner.
@@ -27,3 +30,20 @@ func RemoteTerminalSession() bool {
 	}
 	return os.Getenv("SSH_TTY") != "" || os.Getenv("SSH_CONNECTION") != ""
 }
+
+// CopyThroughTerminal asks the terminal to put text on the clipboard of the
+// computer that shows it (OSC 52). A multiplexer in between can drop the plain
+// request, so the request is also sent in the form that passes through it.
+func CopyThroughTerminal(text string) tea.Msg {
+	request := ansi.SetSystemClipboard(text)
+	switch {
+	case os.Getenv("TMUX") != "" || strings.HasPrefix(os.Getenv("TERM"), "tmux"):
+		request += ansi.TmuxPassthrough(request)
+	case os.Getenv("STY") != "":
+		request = ansi.ScreenPassthrough(request, screenPassthroughLimit)
+	}
+	return tea.RawMsg{Msg: request}
+}
+
+// screenPassthroughLimit is below the longest string that GNU Screen passes.
+const screenPassthroughLimit = 512

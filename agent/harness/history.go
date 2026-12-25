@@ -38,14 +38,15 @@ func (h *Harness) Sessions(ctx context.Context, p *provider.Provider, cwd string
 	if !filepath.IsAbs(cwd) {
 		return nil, errors.New("the folder must be an absolute path")
 	}
-	address, err := p.AgentAddress()
+	want, err := h.Pool.launchOwn(p)
 	if err != nil {
 		return nil, err
 	}
+	address := want.address
 	if address.CleanRoom != nil {
 		return nil, errCleanRoomHistory
 	}
-	proc, err := h.Pool.get(ctx, address, cwd)
+	proc, err := h.Pool.get(ctx, want, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -116,21 +117,18 @@ func (h *Harness) History(ctx context.Context, p *provider.Provider, sessionID, 
 	if strings.TrimSpace(sessionID) == "" {
 		return nil, errors.New("no agent session is selected")
 	}
-	address, err := p.AgentAddress()
+	want, err := h.Pool.launchOwn(p)
 	if err != nil {
 		return nil, err
 	}
+	address := want.address
 	if address.CleanRoom != nil {
 		return nil, errCleanRoomHistory
 	}
 	// A process of its own reads the history. The pool's process may serve
 	// this session already, and an agent replays a session only when it
 	// loads it. The next turn opens the session in the pool's process.
-	command, err := h.Pool.Installer.Resolve(ctx, address)
-	if err != nil {
-		return nil, turnloop.ExternalSetupError(err)
-	}
-	proc, err := startProcess(ctx, address.String(), command)
+	proc, err := h.Pool.launch(ctx, want, nil)
 	if err != nil {
 		return nil, err
 	}

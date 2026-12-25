@@ -176,7 +176,7 @@ includes remote HTTP and exact-version npm/PyPI packages; required setup is show
 and unsupported variants stay visible with reasons. Search is bounded to 100
 results and eight Registry cursor pages, not a claim of exhaustive marketplace
 coverage. In **Add server** or a server's **Connection**, choose **Online** for an
-address, headers and sign-in. Choose **In the browser** to see the OAuth fields
+address, headers and sign-in. Choose a way to sign in to see its fields. **In the browser** keeps them
 under **Advanced**. Choose **This computer** for a program, its arguments and
 values. Switching keeps the other values in the draft. Test and save use only
 the selected type, its secret references and the time limit.

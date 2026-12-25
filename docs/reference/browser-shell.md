@@ -19,7 +19,7 @@ ciphertext.
 
 | Part | Where | Job |
 |---|---|---|
-| Web endpoint | `app/core_remote.go` | One HTTP or HTTPS listener: the page, `/link` and `/terminal` |
+| Web endpoint | `app/core_remote.go` | HTTP or HTTPS listeners: the page, `/link` and `/terminal` |
 | End-to-end link | `core/remotelink` | Hybrid post-quantum handshake, emoji check, sealed records |
 | Admission | `core/remoteaccess` | Core identity, paired devices, the pairing window, revocation |
 | Hosted shell | `app/web_terminal.go`, `app/web_shell.go` | One `crude -web-shell` process for each connected browser device |
@@ -50,11 +50,15 @@ Font 3 Regular and Bold; it fails when an icon is missing from the source.
 
 **Pair a device** turns it on: when no other device can reach this computer
 yet, it asks **Let other devices connect?** first, and **Allow** saves
-**Remote access** on and **Reachable from → Your network** in one change.
+**Remote access** on and **Reachable from → Automatic** in one change.
 The same settings are in **Settings → Network → Remote access**. The listener
-is `127.0.0.1:7340` by default and serves plain HTTP; **Your network** listens
-on every network interface. For a single interface, enter its IP and port
-instead. The core moves a port from one interface to another by itself: it
+is `127.0.0.1:7340` by default and serves plain HTTP; **Automatic** prefers a local
+network over a VPN. Select one or more named interfaces to use those networks
+instead, or **All interfaces** to include every network, including VPNs.
+**IP version** selects Auto, IPv4, IPv6 or Both. Auto picks one address.
+Both uses each available version. The pairing code uses the first selected
+interface that is online. The other addresses appear on Access. You can also
+type a host and port, for example `[fd00::7]:7340`. The core moves a port from one interface to another by itself: it
 releases the old socket, and takes it back when the new one or the save fails.
 Open **Advanced** for a proxy and reconnect time. **HTTPS** offers system
 certificates, PEM files and Automatic. **Paired devices** lists the devices

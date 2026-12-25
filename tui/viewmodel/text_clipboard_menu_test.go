@@ -469,3 +469,56 @@ func TestPopupPasswordFieldMenuDisablesCopyAndCut(t *testing.T) {
 		}
 	}
 }
+
+// tmux drops the clipboard request of a program with its default settings, so
+// a copy over SSH reached neither tmux nor the terminal. tmux gets each copy
+// itself, and its newest copy, from any pane, answers a paste.
+func TestCopyAndPasteGoThroughTmux(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		kept, sent bool
+		footer     string
+		terminal   bool // the terminal is asked too
+	}{
+		{"forwarded", true, true, "Copied to tmux and sent to your terminal.", false},
+		{"kept only", true, false, "Copied to tmux, not to your terminal.", true},
+		{"no tmux", false, false, "Copied in Crude. Use Paste or Ctrl+V.", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			app := setupChatInputApp(t, 80, 24, false)
+			buffer := ""
+			t.Cleanup(installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{
+				read:      func(clipboard.Format) []byte { return nil },
+				writeText: func(string) error { return errors.New("desktop clipboard is not local") },
+				tmuxCopy: func(text string) (bool, bool) {
+					if test.kept {
+						buffer = text
+					}
+					return test.kept, test.sent
+				},
+				tmuxPaste: func() (string, bool) { return buffer, buffer != "" },
+			}))
+			request := app.prepareClipboardAsyncRequest(clipboardAsyncRequestMsg{operation: clipboardAsyncWriteText, text: "from Crude"})
+			cmd := app.applyClipboardAsyncResult(app.clipboardAsyncCommand(request)().(clipboardAsyncResultMsg))
+			asked := false
+			if cmd != nil {
+				_, asked = cmd().(clipboardTerminalWrite)
+			}
+			if asked != test.terminal {
+				t.Fatalf("asked the terminal = %t, want %t", asked, test.terminal)
+			}
+			app.paintShellFrame()
+			if footer := rowText(app, app.height-1); !strings.Contains(footer, test.footer) {
+				t.Fatalf("footer = %q, want %q", footer, test.footer)
+			}
+			want := "from Crude"
+			if test.kept {
+				buffer, want = "from another pane", "from another pane"
+			}
+			request = app.prepareClipboardAsyncRequest(clipboardAsyncRequestMsg{operation: clipboardAsyncPasteInputText})
+			if result := app.clipboardAsyncCommand(request)().(clipboardAsyncResultMsg); result.operationErr != nil || result.content != want {
+				t.Fatalf("pasted %q, %v; want %q", result.content, result.operationErr, want)
+			}
+		})
+	}
+}

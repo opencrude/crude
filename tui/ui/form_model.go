@@ -142,6 +142,8 @@ type FormOption struct {
 	Detail   string
 	Disabled bool
 	model    *modelChoice
+
+	CompactDetail string // Essential part of Detail to keep whole on narrow rows.
 }
 
 // FieldState tracks the current state of a single field.
@@ -211,6 +213,8 @@ type FieldState struct {
 	// FitValue gives a read-only text area the exact height of its wrapped
 	// content. The parent form, not a nested viewport, owns scrolling.
 	FitValue bool
+
+	FilterPlaceholder string // Optional prompt for a dropdown search box.
 }
 
 // FieldProgress is the measurement a read-only field shows as a bar.

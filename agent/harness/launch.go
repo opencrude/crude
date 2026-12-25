@@ -3,7 +3,7 @@ package harness
 import (
 	"archive/tar"
 	"archive/zip"
-	"bytes"
+	"bufio"
 	"compress/bzip2"
 	"compress/gzip"
 	"context"
@@ -22,8 +22,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"crude/agent/provider"
+	"crude/agent/turnloop"
 	"crude/internal/network"
 
 	"github.com/ulikunitz/xz"
@@ -37,6 +39,39 @@ type Command struct {
 	Args  []string
 	// Env holds NAME=value pairs added to the process environment.
 	Env []string
+	// Unset names variables that the program does not inherit.
+	Unset []string
+	// OwnReads is a program that Crude offers no file reads.
+	OwnReads bool
+	// NoPictures is a program that drops the pictures of a prompt.
+	NoPictures bool
+	// ToolFile is where the program reads its tool servers, in the private
+	// folder ToolDir, or nil when it takes them from the client.
+	ToolFile *provider.AgentToolFile
+	ToolDir  string
+}
+
+const (
+	toolFileName  = "tools.json"
+	toolDirPrefix = "tools-"
+)
+
+// removeOldToolDirs removes the private folders of programs that a stopped core
+// left behind. It runs before this core starts a program.
+func removeOldToolDirs(dir string) {
+	old, _ := filepath.Glob(filepath.Join(dir, toolDirPrefix+"*"))
+	for _, path := range old {
+		_ = os.RemoveAll(path)
+	}
+}
+
+// writeToolFile names the tool server of the program's session.
+func (c Command) writeToolFile(address string) error {
+	data, err := c.ToolFile.Render(turnloop.ExternalToolServer, address)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(filepath.Join(c.ToolDir, toolFileName), data, 0o600)
 }
 
 // Installer resolves agent addresses to programs and installs binary
@@ -51,23 +86,29 @@ type Installer struct {
 	LookPath func(string) (string, error)
 	// Executable returns this Crude program, for SelfID. Nil uses os.Executable.
 	Executable func() (string, error)
-	// Progress, when set, receives one line before a download starts.
-	Progress func(string)
 
-	mu sync.Map // install lock per agent directory
+	locks sync.Map // install lock per agent directory
+	// updates are the installs of a newer version that run beside an agent.
+	updates sync.WaitGroup
 }
-
-// maxArchiveBytes bounds one downloaded archive.
-const maxArchiveBytes = 1 << 30
 
 // selfAgent describes Crude as an ACP agent.
 func selfAgent() Agent {
 	return Agent{ID: SelfID, Name: "Crude", Description: "Another Crude process, driven over ACP."}
 }
 
+// lock keeps two installs of one agent folder apart.
+func (in *Installer) lock(dir string) func() {
+	lock, _ := in.locks.LoadOrStore(dir, &sync.Mutex{})
+	mutex := lock.(*sync.Mutex)
+	mutex.Lock()
+	return mutex.Unlock
+}
+
 // Resolve finds the program for an agent address. It downloads and installs
-// a binary distribution when that is the only way to start the agent.
-func (in *Installer) Resolve(ctx context.Context, address provider.AgentAddress) (Command, error) {
+// the agent when this computer does not have it, and tells report about it. An
+// install belongs to ctx.
+func (in *Installer) Resolve(ctx context.Context, address provider.AgentAddress, report func(string)) (Command, error) {
 	if address.Command != "" {
 		name := address.Command
 		program, err := in.lookPath(name)
@@ -104,12 +145,23 @@ func (in *Installer) Resolve(ctx context.Context, address provider.AgentAddress)
 	in.Catalog.refreshInBackground()
 	platform := PlatformKey()
 	target, hasBinary := agent.Distribution.Binary[platform]
+	binary := func(program string) Command {
+		return Command{Agent: agent, Path: program, Args: slices.Clone(target.Args), Env: envList(target.Env)}
+	}
 	if hasBinary {
-		if program, err := in.lookPath(path.Base(filepath.ToSlash(target.Cmd))); err == nil {
-			return Command{Agent: agent, Path: program, Args: slices.Clone(target.Args), Env: envList(target.Env)}, nil
-		}
+		// The version that the person installed in Crude comes before another
+		// one that a terminal finds, which can be years older.
 		if program, ok := in.installed(agent, target); ok {
-			return Command{Agent: agent, Path: program, Args: slices.Clone(target.Args), Env: envList(target.Env)}, nil
+			return binary(program), nil
+		}
+		if program, err := in.lookPath(path.Base(filepath.ToSlash(target.Cmd))); err == nil {
+			return binary(program), nil
+		}
+		if program, ok := in.earlier(agent, target); ok {
+			// The version before starts at once. The next start gets the new
+			// one.
+			in.updates.Go(func() { _, _ = in.install(ctx, agent, target) })
+			return binary(program), nil
 		}
 	}
 	var missing []string
@@ -118,20 +170,26 @@ func (in *Installer) Resolve(ctx context.Context, address provider.AgentAddress)
 		if !ok {
 			continue
 		}
-		program, err := in.lookPath(launcher.Program)
+		manager, err := in.lookPath(launcher.Program)
 		if err != nil {
 			missing = append(missing, launcher.Missing)
 			continue
 		}
-		args := append(append(slices.Clone(launcher.Args), pkg.Package), pkg.Args...)
-		return Command{Agent: agent, Path: program, Args: args, Env: envList(pkg.Env)}, nil
+		program, err := in.packageProgram(ctx, agent, launcher, pkg, manager, report)
+		if err != nil {
+			return Command{}, err
+		}
+		return Command{Agent: agent, Path: program, Args: slices.Clone(pkg.Args), Env: envList(pkg.Env)}, nil
 	}
 	if hasBinary {
+		if report != nil {
+			report(installingText(agent))
+		}
 		program, err := in.install(ctx, agent, target)
 		if err != nil {
 			return Command{}, err
 		}
-		return Command{Agent: agent, Path: program, Args: slices.Clone(target.Args), Env: envList(target.Env)}, nil
+		return binary(program), nil
 	}
 	if len(missing) > 0 {
 		return Command{}, fmt.Errorf("cannot start %s. %s", agent.Name, strings.Join(missing, " "))
@@ -199,11 +257,16 @@ func (in *Installer) agentDir(agent Agent) (string, error) {
 	if in.Dir == "" {
 		return "", errors.New("no folder for installed agents is set")
 	}
+	return filepath.Join(in.Dir, agent.ID, versionName(agent)), nil
+}
+
+// versionName is the version of an agent as a folder name.
+func versionName(agent Agent) string {
 	version := agent.Version
 	if version == "" || strings.ContainsAny(version, `/\`) || version == "." || version == ".." {
-		version = "current"
+		return "current"
 	}
-	return filepath.Join(in.Dir, agent.ID, version), nil
+	return version
 }
 
 // installed returns the program of an installed binary distribution.
@@ -230,6 +293,42 @@ func (in *Installer) installed(agent Agent, target BinaryTarget) (string, bool) 
 		return "", false
 	}
 	return program, true
+}
+
+// earlier returns the program of the newest other version that Crude
+// installed from the agent's archives and that is unchanged since.
+func (in *Installer) earlier(agent Agent, target BinaryTarget) (string, bool) {
+	if in.Dir == "" {
+		return "", false
+	}
+	root := filepath.Join(in.Dir, agent.ID)
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return "", false
+	}
+	newest, at := "", time.Time{}
+	for _, entry := range entries {
+		dir := filepath.Join(root, entry.Name())
+		marker := filepath.Join(dir, installedMarker)
+		info, err := os.Stat(marker)
+		if err != nil || strings.HasPrefix(entry.Name(), ".") || !info.ModTime().After(at) {
+			continue
+		}
+		record, err := os.ReadFile(marker)
+		if err != nil {
+			continue
+		}
+		program, err := commandPath(dir, target.Cmd)
+		if err != nil {
+			continue
+		}
+		sum, err := fileSHA256(program)
+		if err != nil || !strings.HasSuffix(string(record), "\nprogram "+sum+"\n") {
+			continue
+		}
+		newest, at = program, info.ModTime()
+	}
+	return newest, newest != ""
 }
 
 const installedMarker = ".crude-installed"
@@ -281,9 +380,7 @@ func (in *Installer) install(ctx context.Context, agent Agent, target BinaryTarg
 	if err != nil {
 		return "", err
 	}
-	lock, _ := in.mu.LoadOrStore(dir, &sync.Mutex{})
-	lock.(*sync.Mutex).Lock()
-	defer lock.(*sync.Mutex).Unlock()
+	defer in.lock(dir)()
 	if program, ok := in.installed(agent, target); ok {
 		return program, nil
 	}
@@ -295,26 +392,30 @@ func (in *Installer) install(ctx context.Context, agent Agent, target BinaryTarg
 		// Crude runs only a download that it can verify.
 		return "", fmt.Errorf("%s publishes no checksum for its download, so Crude does not install it. Install %s yourself so that %s is on PATH", agent.Name, agent.Name, path.Base(filepath.ToSlash(target.Cmd)))
 	}
-	if in.Progress != nil {
-		in.Progress(fmt.Sprintf("Crude is downloading %s %s.", agent.Name, agent.Version))
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return "", err
 	}
-	data, err := in.download(ctx, target.Archive)
+	archive, err := os.CreateTemp(filepath.Dir(dir), ".download-*")
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		_ = archive.Close()
+		_ = os.Remove(archive.Name())
+	}()
+	sum, err := in.download(ctx, target.Archive, archive)
 	if err != nil {
 		return "", fmt.Errorf("download %s: %w", agent.Name, err)
 	}
-	sum := sha256.Sum256(data)
-	if !strings.EqualFold(hex.EncodeToString(sum[:]), target.SHA256) {
+	if !strings.EqualFold(sum, target.SHA256) {
 		return "", fmt.Errorf("the download of %s does not match its checksum", agent.Name)
-	}
-	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
-		return "", err
 	}
 	staging, err := os.MkdirTemp(filepath.Dir(dir), "."+filepath.Base(dir)+".*")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(staging)
-	if err := unpack(staging, source.Path, target.Cmd, data); err != nil {
+	if err := unpack(staging, source.Path, target.Cmd, archive); err != nil {
 		return "", fmt.Errorf("unpack %s: %w", agent.Name, err)
 	}
 	program, err := commandPath(staging, target.Cmd)
@@ -347,52 +448,59 @@ func (in *Installer) install(ctx context.Context, agent Agent, target BinaryTarg
 	return program, nil
 }
 
-func (in *Installer) download(ctx context.Context, address string) ([]byte, error) {
+// download writes an archive to file and returns its checksum. The archive
+// goes to disk, not to memory: some agents are hundreds of megabytes.
+func (in *Installer) download(ctx context.Context, address string, file *os.File) (string, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	response, err := httpsOnly(in.Client).Do(request)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d", response.StatusCode)
+		return "", fmt.Errorf("HTTP %d", response.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, maxArchiveBytes+1))
-	if err != nil {
-		return nil, err
+	digest := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(file, digest), response.Body); err != nil {
+		return "", err
 	}
-	if len(data) > maxArchiveBytes {
-		return nil, errors.New("the archive is too large")
-	}
-	return data, nil
+	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
 // unpack writes an archive into dir. The archive kind comes from the name
 // in its address; an address with no archive suffix is the program itself.
-func unpack(dir, name, cmd string, data []byte) error {
+func unpack(dir, name, cmd string, archive *os.File) error {
+	size, err := archive.Seek(0, io.SeekEnd)
+	if err != nil {
+		return err
+	}
+	if _, err := archive.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	stream := bufio.NewReaderSize(archive, 1<<20)
 	lower := strings.ToLower(name)
 	switch {
 	case strings.HasSuffix(lower, ".zip"):
-		return unpackZip(dir, data)
+		return unpackZip(dir, archive, size)
 	case strings.HasSuffix(lower, ".tar.gz"), strings.HasSuffix(lower, ".tgz"):
-		reader, err := gzip.NewReader(bytes.NewReader(data))
+		reader, err := gzip.NewReader(stream)
 		if err != nil {
 			return err
 		}
 		return unpackTar(dir, reader)
 	case strings.HasSuffix(lower, ".tar.bz2"), strings.HasSuffix(lower, ".tbz2"):
-		return unpackTar(dir, bzip2.NewReader(bytes.NewReader(data)))
+		return unpackTar(dir, bzip2.NewReader(stream))
 	case strings.HasSuffix(lower, ".tar.xz"), strings.HasSuffix(lower, ".txz"):
-		reader, err := xz.NewReader(bytes.NewReader(data))
+		reader, err := xz.NewReader(stream)
 		if err != nil {
 			return err
 		}
 		return unpackTar(dir, reader)
 	case strings.HasSuffix(lower, ".tar"):
-		return unpackTar(dir, bytes.NewReader(data))
+		return unpackTar(dir, stream)
 	default:
 		program, err := commandPath(dir, cmd)
 		if err != nil {
@@ -401,7 +509,7 @@ func unpack(dir, name, cmd string, data []byte) error {
 		if err := os.MkdirAll(filepath.Dir(program), 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(program, data, 0o755)
+		return writeMember(program, stream, 0o755)
 	}
 }
 
@@ -418,8 +526,8 @@ func archivePath(dir, name string) (string, error) {
 	return filepath.Join(dir, filepath.FromSlash(clean)), nil
 }
 
-func unpackZip(dir string, data []byte) error {
-	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+func unpackZip(dir string, archive io.ReaderAt, size int64) error {
+	reader, err := zip.NewReader(archive, size)
 	if err != nil {
 		return err
 	}
@@ -499,7 +607,7 @@ func writeMember(target string, source io.Reader, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(file, io.LimitReader(source, maxArchiveBytes)); err != nil {
+	if _, err := io.Copy(file, source); err != nil {
 		file.Close()
 		return err
 	}

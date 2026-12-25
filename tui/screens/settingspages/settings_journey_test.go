@@ -2,6 +2,7 @@ package settingspages
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -461,6 +462,55 @@ func TestAgentAccountWizardJourney(t *testing.T) {
 	}
 	if problems := m.fieldAt(catAccounts, accountFieldEndpoint).Validator(ui.StringValue("https://example.com")); len(problems) == 0 {
 		t.Fatal("a web address was accepted as an agent")
+	}
+}
+
+// An agent account can use the models of another account. The form shows the
+// two choices as two fields and saves one address.
+func TestAgentAccountUsesTheModelsOfAnotherAccount(t *testing.T) {
+	app := accountSettingsFixture()
+	signedIn := app.Accounts["home"]
+	signedIn.ID, signedIn.Label, signedIn.APIKey, signedIn.OAuth = "plan", "My plan", "", &provider.OAuthCredentials{AccessToken: "token"}
+	app.Accounts["plan"] = signedIn
+	m := newTestModel(t, app)
+	m.SelectPage(PageAccounts)
+	s := NewSurface(theme.DefaultDark(), m)
+	s.ShowAccountSetup()
+	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.connect", Payload: accountConnectPrefix + "acp-gemini"})
+	field := m.fieldAt(catAccounts, accountFieldAgentModels)
+	if field == nil || field.Label != "Models from" {
+		t.Fatalf("models field: %+v", field)
+	}
+	var offered []string
+	for _, option := range field.Options {
+		offered = append(offered, option.ID)
+	}
+	if offered[0] != "" || !slices.Contains(offered, "work") || !slices.Contains(offered, "home") || slices.Contains(offered, "plan") {
+		t.Fatalf("offered accounts = %v", offered)
+	}
+	m.SetValueForTest(catAccounts, accountFieldAgentModels, "work")
+	m.storeAccountEditorForm()
+	if got := m.accountEditor.draft.Connection.ProviderURL; got != "acp:gemini?account=work" {
+		t.Fatalf("stored address = %q", got)
+	}
+	m.rebuildAccountsForm()
+	if address, models := m.value(catAccounts, accountFieldEndpoint), m.value(catAccounts, accountFieldAgentModels); address != "acp:gemini" || models != "work" {
+		t.Fatalf("form shows %q and %q", address, models)
+	}
+	m.SetValueForTest(catAccounts, accountFieldAgentModels, "")
+	m.storeAccountEditorForm()
+	if got := m.accountEditor.draft.Connection.ProviderURL; got != "acp:gemini" {
+		t.Fatalf("stored address = %q", got)
+	}
+	// Crude knows no way to give this agent another account's models.
+	m.SetValueForTest(catAccounts, accountFieldEndpoint, "acp:cursor")
+	if !m.agentModelsChanged(true) {
+		t.Fatal("the form keeps the choice for an agent that has none")
+	}
+	m.storeAccountEditorForm()
+	m.rebuildAccountsForm()
+	if m.fieldAt(catAccounts, accountFieldAgentModels) != nil {
+		t.Fatal("the form offers accounts that the agent cannot use")
 	}
 }
 

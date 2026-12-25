@@ -12,6 +12,9 @@ import (
 	"sync"
 
 	acp "github.com/coder/acp-go-sdk"
+
+	"crude/agent/provider"
+	"crude/types/conversation"
 )
 
 // updateSink receives what an agent sends about one session during one live
@@ -47,6 +50,39 @@ type sessionRoute struct {
 	costKnown bool
 	// window is the context window in tokens that the agent last reported.
 	window int
+	// link gives the agent Crude's own tools in this session.
+	link *toolLink
+	// instructed reports that the agent has Crude's instructions.
+	instructed bool
+	// modes are the session's modes, for an agent that has them.
+	modes acp.SessionModeState
+	// commands are the slash commands that the agent offers, and offered is
+	// told when they change.
+	commands []conversation.AgentCommand
+	offered  func([]conversation.AgentCommand)
+	// deferred are messages of Crude that the agent did not get yet, because
+	// a command of the person had to stand alone in its prompt.
+	deferred []provider.ChatMessage
+	// failures counts the prompts in a row that the agent refused.
+	failures int
+}
+
+// maxSessionFailures is the number of refused prompts in a row after which
+// Crude gives up an agent session and starts a new one with the conversation.
+const maxSessionFailures = 2
+
+// failed counts a refused prompt and reports whether the session is lost.
+func (r *sessionRoute) failed() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failures++
+	return r.failures >= maxSessionFailures
+}
+
+func (r *sessionRoute) answered() {
+	r.mu.Lock()
+	r.failures = 0
+	r.mu.Unlock()
 }
 
 func (r *sessionRoute) setSink(sink updateSink) {
@@ -98,15 +134,32 @@ func (c *clientHandler) find(id acp.SessionId) *sessionRoute {
 
 func (c *clientHandler) forget(id acp.SessionId) {
 	c.mu.Lock()
+	route := c.routes[id]
 	delete(c.routes, id)
 	c.mu.Unlock()
+	if route != nil {
+		route.toolLink().close()
+	}
 	c.terminals.releaseSession(id)
 }
 
-func (c *clientHandler) closeTerminals() { c.terminals.closeAll() }
+// close ends all that the program's sessions hold in Crude.
+func (c *clientHandler) close() {
+	c.terminals.closeAll()
+	c.mu.Lock()
+	routes := make([]*sessionRoute, 0, len(c.routes))
+	for _, route := range c.routes {
+		routes = append(routes, route)
+	}
+	c.mu.Unlock()
+	for _, route := range routes {
+		route.toolLink().close()
+	}
+}
 
 func (c *clientHandler) SessionUpdate(_ context.Context, n acp.SessionNotification) error {
 	if route := c.find(n.SessionId); route != nil {
+		route.observe(n.Update)
 		if sink := route.current(); sink != nil {
 			sink.update(n.Update)
 		}
@@ -172,9 +225,16 @@ func hostError(path string, err error) error {
 	case errors.Is(err, os.ErrNotExist):
 		return acp.NewResourceNotFound(path)
 	case errors.Is(err, errTurnEnded), errors.Is(err, errNotAllowed):
-		return acp.NewInvalidRequest(map[string]any{"error": err.Error()})
+		return hostFailure(acp.NewInvalidRequest(map[string]any{"error": err.Error()}), err)
 	}
-	return acp.NewInternalError(map[string]any{"error": err.Error()})
+	return hostFailure(acp.NewInternalError(map[string]any{"error": err.Error()}), err)
+}
+
+// hostFailure puts the reason in the message. Agent programs show only the
+// message to their model, which can then correct its request.
+func hostFailure(failure *acp.RequestError, err error) error {
+	failure.Message = err.Error()
+	return failure
 }
 
 var (

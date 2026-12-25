@@ -184,7 +184,7 @@ func (a *Agent) completeStreamWithOptions(
 		return completionResult{}, fmt.Errorf("agent provider is nil")
 	}
 	if a.Provider.IsDriven() {
-		return a.completeDriven(ctx, msgs, tools, emit, onToolCallStart, onToolCallDelta, onRequestAccepted, requestOptions)
+		return a.completeDriven(msgs, emit, onRequestAccepted, requestOptions)
 	}
 	// Project the mode at the same request boundary as model/effort. Never
 	// persist it as user input or leave it on a later non-Persistent route.

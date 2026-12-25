@@ -626,6 +626,24 @@ func anthropicThinkingOff(modelID string) string {
 	return ""
 }
 
+// HidesTextBesideTools reports a model whose text between tool calls does not
+// reach the user. Claude Opus and Sonnet 5.5, Fable 5, Mythos 5.1 and later
+// return such text as a thinking block that holds only a short summary of it.
+// No wire tells that block from reasoning, and some gateways drop it.
+// See https://platform.claude.com/docs/en/build-with-claude/thinking/progress-updates/reference.
+func HidesTextBesideTools(modelID string) bool {
+	family, major, minor := anthropicModelVersion(modelID)
+	switch family {
+	case "opus", "sonnet":
+		return major > 5 || major == 5 && minor >= 5 || strings.Contains(strings.ToLower(modelID), family+"-latest")
+	case "fable":
+		return true
+	case "mythos":
+		return major > 5 || major == 5 && minor >= 1
+	}
+	return false
+}
+
 // anthropicModelVersion reads the family and version from a Claude model ID
 // such as claude-opus-5-5 or claude-haiku-4-5-20251001.
 func anthropicModelVersion(modelID string) (family string, major, minor int) {

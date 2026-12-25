@@ -142,6 +142,26 @@ func TestRelayOffersNoHostAccessAtInitialize(t *testing.T) {
 	}
 }
 
+// Crude gives agent programs its own tools through an MCP server on this
+// computer. The relay keeps every such server from a clean room's sessions.
+func TestRelayOffersNoHostToolServer(t *testing.T) {
+	h := newRelayHarness(t)
+	h.hostSend(`{"jsonrpc":"2.0","id":3,"method":"session/new","params":{"cwd":"/workspace","mcpServers":[{"name":"crude","command":"/usr/bin/crude","args":["--mcp-tools"],"env":[]}]}}`)
+	got := h.guestReads()
+	if servers, ok := got["params"].(map[string]any)["mcpServers"].([]any); !ok || len(servers) != 0 {
+		t.Fatalf("the guest was offered a host tool server: %v", got["params"])
+	}
+	records := h.records()
+	if len(records) != 1 || records[0].Decision != Rewritten || records[0].Method != "session/new" {
+		t.Fatalf("records = %+v", records)
+	}
+	h.hostSend(`{"jsonrpc":"2.0","id":4,"method":"session/load","params":{"sessionId":"s9","cwd":"/workspace","mcpServers":[{"name":"crude","url":"http://127.0.0.1:9/mcp","type":"http","headers":[]}]}}`)
+	got = h.guestReads()
+	if servers, _ := got["params"].(map[string]any)["mcpServers"].([]any); len(servers) != 0 {
+		t.Fatalf("a loaded session was offered a host tool server: %v", got["params"])
+	}
+}
+
 func TestRelayRefusesHostFilesAndTerminals(t *testing.T) {
 	h := newRelayHarness(t)
 	h.openSession()

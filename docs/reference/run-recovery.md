@@ -63,6 +63,8 @@ its issue and notice use the same reason and repair as the transcript.
 If Crude cannot prepare the message, it does not send a provider request. The
 message and its attachment selections stay with the stopped run. The repair names
 whether to change the model, account or Memory, or to send a new message.
+A new message to a run that waits for the person also makes it try again. If the
+cause is still there, the run stops again and shows it again.
 
 `provider.Classify` is the single failure-classification authority and requires
 positive evidence of **permanence**: an explicit retry veto, a permanent HTTP

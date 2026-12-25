@@ -49,6 +49,7 @@ type Host struct {
 	cancel context.CancelFunc
 	store  *store
 	link   *coreLink
+	oauth  *oauth
 	timing timing
 
 	mu        sync.Mutex
@@ -74,6 +75,7 @@ func New(opts Options) *Host {
 		issues: map[string]error{},
 	}
 	h.link.changed = h.workspaceChanged
+	h.oauth = &oauth{h: h}
 	turnloop.SetDriver(h)
 	provider.SetDrivenModelLister(h.listModels)
 	go h.supervise()
@@ -229,6 +231,38 @@ func (h *Host) listen(address string) error {
 	return nil
 }
 
+// Serving reports whether apps can reach the server now.
+func (h *Host) Serving() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.listeners) > 0
+}
+
+// Release ends the turns whose app waits and runs nothing, and closes the link
+// to the core when no app needs it, so that the core can stop. An app that
+// calls a tool later starts a new turn. It reports whether it ended something.
+func (h *Host) Release() bool {
+	released, working := false, false
+	for _, c := range h.clients() {
+		ended, runs := c.release()
+		released, working = released || ended, working || runs
+	}
+	return !working && h.link.closeNow() || released
+}
+
+func (h *Host) clients() []*client {
+	h.mu.Lock()
+	accounts := slices.Collect(maps.Values(h.accounts))
+	h.mu.Unlock()
+	var out []*client
+	for _, a := range accounts {
+		a.mu.Lock()
+		out = slices.AppendSeq(out, maps.Values(a.clients))
+		a.mu.Unlock()
+	}
+	return out
+}
+
 // Issues reports the listeners that could not start.
 func (h *Host) Issues() []error {
 	h.mu.Lock()
@@ -240,41 +274,58 @@ func (h *Host) Issues() []error {
 	return out
 }
 
-// serve finds the account of a request by its access key: in the path,
-// /mcp/<key>, or as a bearer token on /mcp.
+// serve finds the account of a request: by the access key in the path,
+// /mcp/<key>, or by the access key or a sign-in token as a bearer token on
+// /mcp. The rest of the paths are the sign-in of apps.
 func (h *Host) serve(address string, w http.ResponseWriter, r *http.Request) {
 	// An app that runs in a browser calls the server from its own origin.
 	// The access key, not the origin, guards the server.
-	if r.URL.Path == "/mcp" || strings.HasPrefix(r.URL.Path, "/mcp/") {
-		header := w.Header()
-		header.Set("Access-Control-Allow-Origin", "*")
-		header.Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-		header.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, Last-Event-ID, Mcp-Session-Id, Mcp-Protocol-Version")
-		header.Set("Access-Control-Expose-Headers", "Mcp-Session-Id, Mcp-Protocol-Version, WWW-Authenticate")
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
+	header := w.Header()
+	header.Set("Access-Control-Allow-Origin", "*")
+	if r.Method == http.MethodOptions {
+		header.Set("Access-Control-Allow-Methods", "GET, HEAD, POST, DELETE, OPTIONS")
+		header.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, Last-Event-ID, Mcp-Session-Id, Mcp-Protocol-Version, Mcp-Method, Mcp-Name")
+		header.Set("Access-Control-Max-Age", "3600")
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
-	key := ""
+	header.Set("Access-Control-Expose-Headers", "Mcp-Session-Id, Mcp-Protocol-Version, WWW-Authenticate")
+	var a *account
+	inPath := strings.HasPrefix(r.URL.Path, pathMCP+"/")
 	switch {
-	case strings.HasPrefix(r.URL.Path, "/mcp/"):
-		key, _, _ = strings.Cut(strings.TrimPrefix(r.URL.Path, "/mcp/"), "/")
-	case r.URL.Path == "/mcp":
+	case h.oauth.serve(address, w, r):
+		return
+	case inPath:
+		key, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, pathMCP+"/"), "/")
+		a = h.accountByKey(address, key)
+	case r.URL.Path == pathMCP:
 		if scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " "); ok && strings.EqualFold(scheme, "Bearer") {
-			key = strings.TrimSpace(token)
+			token = strings.TrimSpace(token)
+			if a = h.accountByKey(address, token); a == nil {
+				a, _ = h.oauth.accountByToken(address, token, "access")
+			}
 		}
 	default:
 		http.NotFound(w, r)
 		return
 	}
-	a := h.accountByKey(address, key)
-	if a == nil {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="crude"`)
-		http.Error(w, "Open the MCP address that Crude shows in Settings, with its access key.", http.StatusUnauthorized)
-		return
+	switch {
+	case wantsPage(r) && (a != nil || !inPath):
+		serverPage(w)
+	case a == nil && inPath:
+		// Signing in cannot help an address with a wrong key.
+		http.Error(w, "This address does not hold a valid access key. Get a new MCP address in Crude: open the MCP client account in Settings and turn on New access key.", http.StatusUnauthorized)
+	case a == nil:
+		header.Set("WWW-Authenticate", `Bearer realm="crude", resource_metadata="`+h.publicBase(address, r)+pathResource+pathMCP+`", scope="`+oauthScope+`"`)
+		http.Error(w, "Sign in to Crude, or use the MCP address that Crude shows in Settings.", http.StatusUnauthorized)
+	case r.Method == http.MethodHead:
+		// Some apps look with HEAD whether an address answers.
+		header.Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+	default:
+		defer a.requests.Track(r)()
+		a.handler.ServeHTTP(w, r)
 	}
-	a.handler.ServeHTTP(w, r)
 }
 
 func (h *Host) accountByKey(address, key string) *account {
@@ -298,20 +349,22 @@ func (h *Host) account(id string) *account {
 	return h.accounts[id]
 }
 
-// Step implements turnloop.Driver.
-func (h *Host) Step(ctx context.Context, step *turnloop.DrivenStep) (turnloop.DrivenReply, error) {
-	if step.Provider == nil {
-		return turnloop.DrivenReply{}, errors.New("the driven step has no account")
+// RunTurn implements turnloop.ExternalRunner: the client of the turn's account
+// works in the turn.
+func (h *Host) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turnloop.ExternalStop, error) {
+	if turn.Agent == nil || turn.Agent.Provider == nil {
+		return "", turnloop.ExternalSetupError(errors.New("the turn has no account"))
 	}
-	a := h.account(step.Provider.AccountID)
+	a := h.account(turn.Agent.Provider.AccountID)
 	if a == nil {
-		return turnloop.DrivenReply{Text: "Crude's MCP server does not serve this account now. Open the MCP client account in Settings to see why."}, nil
+		turn.Text("", "Crude's MCP server does not serve this account now. Open the MCP client account in Settings to see why.")
+		return turnloop.ExternalEndTurn, nil
 	}
-	model := strings.TrimSpace(step.Model)
+	model := strings.TrimSpace(turn.Agent.Model)
 	if model == "" {
 		model = "client"
 	}
-	return a.client(model, "").step(ctx, step)
+	return a.client(model, "").run(ctx, turn)
 }
 
 func (h *Host) listModels(_ context.Context, p *provider.Provider) ([]provider.ModelInfo, error) {
@@ -333,25 +386,7 @@ func (h *Host) supervise() {
 			return
 		case <-ticker.C:
 		}
-		h.mu.Lock()
-		accounts := make([]*account, 0, len(h.accounts))
-		for _, a := range h.accounts {
-			accounts = append(accounts, a)
-		}
-		h.mu.Unlock()
-		busy := false
-		for _, a := range accounts {
-			a.mu.Lock()
-			clients := make([]*client, 0, len(a.clients))
-			for _, c := range a.clients {
-				clients = append(clients, c)
-			}
-			a.mu.Unlock()
-			for _, c := range clients {
-				busy = busy || c.busy()
-			}
-		}
-		h.link.closeIdle(busy)
+		h.link.closeIdle(slices.ContainsFunc(h.clients(), (*client).busy))
 	}
 }
 

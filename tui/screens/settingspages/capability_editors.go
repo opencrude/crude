@@ -182,8 +182,14 @@ func editorView(draft *ui.FormModel) *ui.FormModel {
 			return value("transport") == "stdio"
 		case "command", "directory", "args", "environment", "launch":
 			return value("transport") != "stdio"
-		case "oauth-client", "oauth-metadata", "oauth-issuer", "oauth-secret-ref", "oauth-scopes":
-			return value("transport") == "stdio" || value("auth") != "oauth"
+		case "oauth-client", "oauth-issuer", "oauth-secret-ref", "oauth-scopes":
+			return value("transport") == "stdio" || value("auth") == captypes.AuthNone
+		case "oauth-metadata":
+			return value("transport") == "stdio" || value("auth") != captypes.AuthBrowser
+		case "identity-token":
+			return value("transport") == "stdio" || value("auth") != captypes.AuthWorkload && value("auth") != captypes.AuthCompany
+		case "identity-issuer", "identity-client", "identity-secret":
+			return value("transport") == "stdio" || value("auth") != captypes.AuthCompany
 		case "revision":
 			return value("kind") != "repository"
 		case "grant-scope":
@@ -191,11 +197,31 @@ func editorView(draft *ui.FormModel) *ui.FormModel {
 		}
 		return false
 	}
-	var fields []*ui.FieldState
-	for _, field := range draft.Fields() {
-		if !hidden(field.ID) {
-			fields = append(fields, field)
+	// Sign-in in the browser rarely needs a value. The other ways cannot work
+	// without theirs, so these come right after the choice.
+	needed := func(id string) bool {
+		switch id {
+		case "oauth-client", "oauth-issuer", "oauth-secret-ref", "identity-token", "identity-issuer", "identity-client", "identity-secret":
+			return value("auth") != captypes.AuthBrowser
 		}
+		return false
+	}
+	var fields, first []*ui.FieldState
+	after := -1
+	for _, field := range draft.Fields() {
+		switch {
+		case hidden(field.ID):
+		case after >= 0 && needed(field.ID):
+			first = append(first, field)
+		default:
+			fields = append(fields, field)
+			if field.ID == "auth" {
+				after = len(fields)
+			}
+		}
+	}
+	if len(first) > 0 {
+		fields = slices.Insert(fields, after, first...)
 	}
 	if len(fields) == len(draft.Fields()) && draft.Field("transport") == nil && draft.Field("kind") == nil && draft.Field("grant-effect") == nil {
 		return draft
@@ -240,7 +266,7 @@ func mcpConnectionFields(value captypes.ConnectionConfig, adding bool) []*ui.Fie
 	if len(value.RequiredEnv) > 0 {
 		environmentHelp = "This program needs " + strings.Join(value.RequiredEnv, ", ") + ". Put a secret in Secrets instead."
 	}
-	clientSecret := ui.PasswordFieldState("oauth-secret-ref", "Client secret", "", "Enter secret:NAME. Blank keeps it and - removes it.")
+	clientSecret := ui.PasswordFieldState("oauth-secret-ref", "Client secret", "", "Enter secret:NAME. It can be a private key. Blank keeps it and - removes it.")
 	if value.CredentialRef != "" {
 		clientSecret.Placeholder = "Stored"
 	}
@@ -248,7 +274,10 @@ func mcpConnectionFields(value captypes.ConnectionConfig, adding bool) []*ui.Fie
 		ui.TextFieldState("name", "Name", value.Name, "How this server appears to you and your agents."),
 		ui.SegmentedFieldState("transport", "Runs on", runs, mapDefault(value.Transport, "http"), "Online has a web address. This computer runs a program."),
 		ui.TextFieldState("url", "Address", value.URL, "The web address of the server. It starts with https."),
-		ui.SegmentedFieldState("auth", "Sign-in", []ui.FormOption{{ID: "none", Label: "Not needed"}, {ID: "oauth", Label: "In the browser"}}, mapDefault(value.Auth, "none"), "Choose In the browser if the server asks you to sign in."),
+		ui.SelectFieldState("auth", "Sign-in", mapDefault(value.Auth, captypes.AuthNone), []ui.FormOption{
+			{ID: captypes.AuthNone, Label: "Not needed"}, {ID: captypes.AuthBrowser, Label: "In the browser"}, {ID: captypes.AuthCompany, Label: "Through your company"},
+			{ID: captypes.AuthService, Label: "With a service key"}, {ID: captypes.AuthWorkload, Label: "With a workload identity"},
+		}, "Choose In the browser if the server asks you to sign in."),
 		ui.TextFieldState("command", "Program", value.Command, "A program name such as npx, or a full path."),
 		args,
 		ui.BoolFieldState("launch", "Allow it to run", value.LaunchApproved, "It runs with your permissions. Allow only a program that you trust."),
@@ -261,6 +290,10 @@ func mcpConnectionFields(value captypes.ConnectionConfig, adding bool) []*ui.Fie
 		ui.TextFieldState("oauth-client", "Client ID", value.OAuthClientID, "Only if the server gave you one."),
 		clientSecret,
 		ui.TextFieldState("oauth-issuer", "Issuer address", value.OAuthIssuer, "The sign-in server that gave you the client ID."),
+		ui.TextFieldState("identity-issuer", "Company address", value.IdentityIssuer, "The web address of your company's sign-in."),
+		ui.TextFieldState("identity-client", "Company client ID", value.IdentityClientID, "The ID that your company gave Crude."),
+		ui.TextFieldState("identity-secret", "Company secret", value.IdentitySecret, "Enter secret:NAME. Only if your company gave Crude one."),
+		ui.TextFieldState("identity-token", "Identity token", value.IdentityToken, "Enter secret:NAME, env:NAME or file:PATH. Your company sign-in works without it."),
 		ui.TextFieldState("oauth-metadata", "Metadata address", value.OAuthMetadataURL, "A public web address that describes this app."),
 		ui.TextFieldState("oauth-scopes", "Permissions", strings.Join(value.OAuthScopes, " "), "What to ask for at sign-in, with spaces between them."),
 		identityField(value.ID, adding),
@@ -456,9 +489,11 @@ func (c *capabilityCatalog) connectionDraft(request captypes.Action, form *ui.Fo
 	}
 	connection.Name, connection.Transport, connection.URL, connection.Command, connection.Directory = value("name"), value("transport"), value("url"), value("command"), value("directory")
 	connection.Auth, connection.OAuthClientID, connection.OAuthIssuer, connection.OAuthMetadataURL = value("auth"), value("oauth-client"), value("oauth-issuer"), value("oauth-metadata")
+	connection.IdentityToken, connection.IdentityIssuer = value("identity-token"), value("identity-issuer")
+	connection.IdentityClientID, connection.IdentitySecret = value("identity-client"), value("identity-secret")
 	switch reference := value("oauth-secret-ref"); reference {
 	case "":
-		if before.CredentialRef != "" && (before.OAuthClientID != connection.OAuthClientID || before.OAuthIssuer != connection.OAuthIssuer) && connection.Auth == "oauth" {
+		if before.CredentialRef != "" && (before.OAuthClientID != connection.OAuthClientID || before.OAuthIssuer != connection.OAuthIssuer) && connection.SignsIn() {
 			return request, errors.New("enter the client secret again, or enter - to remove it")
 		}
 	case "-":
@@ -470,11 +505,20 @@ func (c *capabilityCatalog) connectionDraft(request captypes.Action, form *ui.Fo
 	connection.TimeoutSeconds, _ = strconv.Atoi(value("timeout"))
 	connection.OAuthScopes = splitList(value("oauth-scopes"))
 	if connection.Transport == "stdio" {
-		connection.Auth = "none"
+		connection.Auth = captypes.AuthNone
 	}
-	if connection.Auth == "none" {
+	if connection.Auth == captypes.AuthNone {
 		connection.OAuthClientID, connection.OAuthIssuer, connection.OAuthMetadataURL, connection.CredentialRef = "", "", "", ""
 		connection.OAuthScopes = nil
+	}
+	if connection.Auth != captypes.AuthBrowser {
+		connection.OAuthMetadataURL = ""
+	}
+	if connection.Auth != captypes.AuthCompany {
+		connection.IdentityIssuer, connection.IdentityClientID, connection.IdentitySecret = "", "", ""
+		if connection.Auth != captypes.AuthWorkload {
+			connection.IdentityToken = ""
+		}
 	}
 	switch typed := value("args"); {
 	case typed == "" && storedArguments(before.Args) && connection.Transport == "stdio":

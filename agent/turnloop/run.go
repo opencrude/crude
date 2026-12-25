@@ -35,6 +35,8 @@ type RuntimeMessage struct {
 	Prepare func(context.Context, []provider.ChatMessage) ([]provider.ChatMessage, error)
 	Admit   func([]provider.ChatMessage) error
 	Release func(string)
+	// passive is a fact for the context that needs no answer by itself.
+	passive bool
 }
 
 func (runtime RuntimeMessage) staged(ctx context.Context, current []provider.ChatMessage) ([]provider.ChatMessage, error) {
@@ -161,7 +163,7 @@ func (a *Agent) Run(
 		a.emitError(emit, fmt.Errorf("agent provider is nil"))
 		return a.ArchiveContext()
 	}
-	if a.External != nil && a.Provider.IsExternalAgent() {
+	if a.externalRunner() != nil {
 		return a.runExternal(ctx, externalStart{
 			messages: sessionMessages, systemPrompt: systemPrompt,
 			runtime: runtimeCh, stopID: stopID,
@@ -392,7 +394,7 @@ steps:
 			}
 			providerName = a.providerDisplayName()
 			l.Info("AGENT", "connection_changed", "step", step, "model", a.Model, "provider", providerName, "effort", a.Provider.ThinkingEffort())
-			if a.External != nil && a.Provider.IsExternalAgent() {
+			if a.externalRunner() != nil {
 				// The person moved this run to an agent program. It goes on
 				// from the same context, as the next request would.
 				if err := admitBufferedRuntime(); err != nil {
@@ -403,7 +405,7 @@ steps:
 					messages:     append([]provider.ChatMessage(nil), msgs[1:]...),
 					archive:      append([]provider.ChatMessage(nil), archiveMsgs...),
 					systemPrompt: systemPrompt, runtime: runtimeInput, stopID: stopID,
-					shownText: shownText,
+					shownText: shownText, prepared: true,
 				}, emit, blockResolveCh, sessionID)
 			}
 		}
@@ -459,22 +461,10 @@ steps:
 			if !slices.ContainsFunc(msgs, func(m provider.ChatMessage) bool { return m.Role == "assistant" }) {
 				wait = memoryRecallWait
 			}
-			if recall.settled(ctx, wait) {
-				admit, recallErr := recall.admit, recall.err
+			if notice, settled := a.settleRecall(ctx, recall, wait, emit, &warnedRecall); settled {
 				recall = nil
-				var block string
-				if admit != nil && recallErr == nil && ctx.Err() == nil {
-					block, recallErr = admit()
-				}
-				if block != "" {
-					notice := provider.NewTextMessage("user", block)
-					notice.Origin, notice.Visibility = provider.OriginRuntimeContext, provider.VisibilityContextOnly
-					appendWire(notice)
-				}
-				if recallErr != nil && ctx.Err() == nil && !errors.Is(recallErr, context.Canceled) && !warnedRecall {
-					warnedRecall = true
-					l.Warn("MEMORY", "recall_skipped", "error", recallErr.Error())
-					emit(AgentEvent{Type: "memory_recall_unavailable", Data: map[string]any{"reason": recallFailureReason(recallErr)}})
+				if notice != nil {
+					appendWire(*notice)
 				}
 			}
 		}
@@ -1587,6 +1577,7 @@ steps:
 			message.InternalID = resultIDs[result.index]
 			resultMessages[result.index] = message
 			receivedResults[result.index] = true
+			shownText = shownText || result.name == "reply" && !result.toolError
 		}
 		checkpointResults := func() {
 			if a.Checkpoint == nil && a.CheckpointTools == nil {
@@ -1708,7 +1699,7 @@ steps:
 				}
 				evidence = append(history, archiveMsgs...)
 			}
-			a.permissionEvidence = newPermissionEvidence(evidence)
+			a.setReviewEvidence(newPermissionEvidence(evidence))
 			resultCh := a.executeToolCalls(ctx, runCalls, batchEmit, blockResolveCh, step)
 			for received := 0; received < len(runCalls); {
 				var r execResult
@@ -1970,8 +1961,11 @@ func (a *Agent) makeStreamingDeltaCallback(emit func(AgentEvent), prevPreviewKey
 		previewKey := fmt.Sprintf("%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%d",
 			path, command, urlStr, query, source, dest, pattern, agentID, runID, artifactID,
 			offsetVal, limitVal, contentLines, oldLines, newLines)
-		if name == "multi_tool_use.parallel" {
+		switch name {
+		case "multi_tool_use.parallel":
 			previewKey = args
+		case "reply":
+			previewKey = contentStr
 		}
 		if prev, ok := prevPreviewKeys[internalID]; ok && prev == previewKey {
 			return
@@ -1985,6 +1979,9 @@ func (a *Agent) makeStreamingDeltaCallback(emit func(AgentEvent), prevPreviewKey
 			"preview":         tools.FormatPreview(name, preview.Params),
 			"args":            args,
 			"tool_est_tokens": provider.EstimateTokens(args, a.Model),
+		}
+		if name == "reply" {
+			data["content"] = contentStr
 		}
 		if name == "multi_tool_use.parallel" && preview.Params["tool_uses"] != nil {
 			if input, err := json.Marshal(preview.Params); err == nil {

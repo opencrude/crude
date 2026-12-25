@@ -8,6 +8,12 @@ import (
 // ToolHint is appended only while composing provider input, never display data.
 func ToolHint(hint string) string { return "Hint: " + hint }
 
+// ActionRefused tells an agent program why Crude refused its action. The
+// refusal itself carries no reason.
+func ActionRefused(reason string) string {
+	return "<action_refused>Crude refused your last action. " + XMLText(strings.TrimSpace(reason)) + "</action_refused>"
+}
+
 // UnavailableInput marks an omitted attachment in its original position.
 func UnavailableInput(kind string) string {
 	return fmt.Sprintf("Native %s input is unavailable on this connection.", kind)

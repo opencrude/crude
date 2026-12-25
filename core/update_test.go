@@ -157,6 +157,28 @@ func TestUpdaterDoesNotIdleOutDuringAnInstallation(t *testing.T) {
 	}
 }
 
+type fixtureOutsideServer struct{ serving bool }
+
+func (s *fixtureOutsideServer) Serving() bool { return s.serving }
+func (s *fixtureOutsideServer) Release() bool { return false }
+
+// Programs outside Crude reach a server of this core with no window open.
+func TestCoreStaysWhileItServesOutsidePrograms(t *testing.T) {
+	r, s := updateTestRuntime(t)
+	s.mu.Lock()
+	s.status.State = coreprotocol.UpdateReady
+	s.mu.Unlock()
+	server := &fixtureOutsideServer{serving: true}
+	r.SetOutsideServer(server)
+	if idle, err := r.Idle(context.Background(), 0); idle || err != nil {
+		t.Fatalf("a serving core counted as idle: %v %v", idle, err)
+	}
+	server.serving = false
+	if idle, err := r.Idle(context.Background(), 0); !idle || err != nil {
+		t.Fatalf("the core stayed after its server stopped: %v %v", idle, err)
+	}
+}
+
 func TestRemoteWindowCannotInstallOrRestartCrude(t *testing.T) {
 	r, s := updateTestRuntime(t)
 	c, err := r.Connect("remote-window")

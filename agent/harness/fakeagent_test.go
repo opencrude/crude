@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -36,9 +37,29 @@ const (
 	// session: "agent" offers a sign-in through authenticate, "terminal"
 	// only one in a terminal.
 	fakeAuthEnv = "CRUDE_FAKE_ACP_AUTH"
+	// fakeOfferEnv lists what the fake agent offers besides the basic
+	// protocol: "steer", "http" for HTTP tool servers, "system" for a system
+	// prompt and "commands" for a slash command.
+	fakeOfferEnv = "CRUDE_FAKE_ACP_OFFER"
 )
 
+// fakeCommands are the slash commands of a fake agent that offers some.
+func fakeCommands() []acp.AvailableCommand {
+	return []acp.AvailableCommand{
+		{Name: "review", Description: "Review the changes\nin detail", Input: &acp.AvailableCommandInput{Unstructured: &acp.UnstructuredCommandInput{Hint: "what to review"}}},
+		{Name: "status", Description: "Show the state"},
+	}
+}
+
+func fakeOffers(name string) bool {
+	return slices.Contains(strings.Split(os.Getenv(fakeOfferEnv), ","), name)
+}
+
 func TestMain(m *testing.M) {
+	// The stdio side of Crude's tool server is this program again.
+	if code, ok := RunHelper(os.Args[1:]); ok {
+		os.Exit(code)
+	}
 	if os.Getenv(fakeAgentEnv) != "" {
 		runFakeAgent()
 		os.Exit(0)
@@ -88,13 +109,19 @@ type fakeAgent struct {
 	logMu    sync.Mutex
 	logPath  string
 	sessions map[acp.SessionId]string
+	resumed  map[acp.SessionId]bool
 	mu       sync.Mutex
 	next     int
 	signedIn bool
+	// servers are the tool servers that Crude gave each session.
+	servers map[acp.SessionId][]acp.McpServer
+	// steering receives input for the turn that runs.
+	steering chan string
+	running  bool
 }
 
 func runFakeAgent() {
-	agent := &fakeAgent{logPath: os.Getenv(fakeLogEnv), sessions: map[acp.SessionId]string{}}
+	agent := &fakeAgent{logPath: os.Getenv(fakeLogEnv), sessions: map[acp.SessionId]string{}, servers: map[acp.SessionId][]acp.McpServer{}, steering: make(chan string, 8)}
 	var in io.Reader = os.Stdin
 	var out io.Writer = os.Stdout
 	if dir := os.Getenv(fakeWireEnv); dir != "" {
@@ -166,15 +193,19 @@ func fakeModelOption(current string) []acp.SessionConfigOption {
 	}}}
 }
 
-func (f *fakeAgent) Initialize(ctx context.Context, _ acp.InitializeRequest) (acp.InitializeResponse, error) {
-	f.log(fakeLogEntry{Method: "initialize"})
+func (f *fakeAgent) Initialize(ctx context.Context, request acp.InitializeRequest) (acp.InitializeResponse, error) {
+	capabilities, _ := json.Marshal(request.ClientCapabilities)
+	f.log(fakeLogEntry{Method: "initialize", Value: string(capabilities)})
+	if fakeOffers("account") {
+		f.log(fakeLogEntry{Method: "account", Text: os.Getenv("GEMINI_MODEL"), Value: os.Getenv("GEMINI_API_KEY")})
+	}
 	if os.Getenv(fakeSlowInitEnv) != "" {
 		select {
 		case <-ctx.Done():
 		case <-time.After(time.Minute):
 		}
 	}
-	return acp.InitializeResponse{
+	response := acp.InitializeResponse{
 		ProtocolVersion: acp.ProtocolVersionNumber,
 		AgentCapabilities: acp.AgentCapabilities{
 			LoadSession:         true,
@@ -182,7 +213,17 @@ func (f *fakeAgent) Initialize(ctx context.Context, _ acp.InitializeRequest) (ac
 			SessionCapabilities: acp.SessionCapabilities{Resume: &acp.SessionResumeCapabilities{}, Close: &acp.SessionCloseCapabilities{}, List: &acp.SessionListCapabilities{}},
 		},
 		AuthMethods: fakeAuthMethods(),
-	}, nil
+	}
+	if fakeOffers("steer") {
+		response.Meta = acp.Meta{"steering": json.RawMessage(`{"supported":true}`)}
+	}
+	if fakeOffers("http") {
+		response.AgentCapabilities.McpCapabilities.Http = true
+	}
+	if fakeOffers("system") {
+		response.AgentCapabilities.SessionCapabilities.SystemPrompt = &acp.SessionSystemPromptCapabilities{}
+	}
+	return response, nil
 }
 
 func fakeAuthMethods() []acp.AuthMethod {
@@ -229,12 +270,16 @@ func (f *fakeAgent) NewSession(_ context.Context, params acp.NewSessionRequest) 
 		return acp.NewSessionResponse{}, err
 	}
 	f.mu.Lock()
-	f.next++
-	id := acp.SessionId(fmt.Sprintf("fake-%d", f.next))
+	id := acp.SessionId("")
+	for id == "" || f.resumed[id] {
+		f.next++
+		id = acp.SessionId(fmt.Sprintf("fake-%d", f.next))
+	}
 	f.sessions[id] = "fast"
 	f.mu.Unlock()
 	f.log(fakeLogEntry{Method: "new", Session: string(id), Text: params.Cwd})
-	return acp.NewSessionResponse{SessionId: id, ConfigOptions: fakeModelOption("fast")}, nil
+	f.setUp(id, params.McpServers, params.SystemPrompt)
+	return acp.NewSessionResponse{SessionId: id, ConfigOptions: fakeModelOption("fast"), Modes: fakeModes()}, nil
 }
 
 // fakePastSession is a session that the fake agent keeps in its own history,
@@ -318,9 +363,14 @@ func (f *fakeAgent) replayReview(ctx context.Context, session acp.SessionId) {
 func (f *fakeAgent) ResumeSession(_ context.Context, params acp.ResumeSessionRequest) (acp.ResumeSessionResponse, error) {
 	f.mu.Lock()
 	f.sessions[params.SessionId] = "fast"
+	if f.resumed == nil {
+		f.resumed = map[acp.SessionId]bool{}
+	}
+	f.resumed[params.SessionId] = true
 	f.mu.Unlock()
 	f.log(fakeLogEntry{Method: "resume", Session: string(params.SessionId)})
-	return acp.ResumeSessionResponse{ConfigOptions: fakeModelOption("fast")}, nil
+	f.setUp(params.SessionId, params.McpServers, params.SystemPrompt)
+	return acp.ResumeSessionResponse{ConfigOptions: fakeModelOption("fast"), Modes: fakeModes()}, nil
 }
 
 func (f *fakeAgent) ListSessions(_ context.Context, params acp.ListSessionsRequest) (acp.ListSessionsResponse, error) {
@@ -347,7 +397,17 @@ func (f *fakeAgent) DeleteSession(context.Context, acp.DeleteSessionRequest) (ac
 	return acp.DeleteSessionResponse{}, nil
 }
 
-func (f *fakeAgent) SetSessionMode(context.Context, acp.SetSessionModeRequest) (acp.SetSessionModeResponse, error) {
+// fakeModes starts each session in a mode that asks nobody, as some agent
+// programs do.
+func fakeModes() *acp.SessionModeState {
+	if !fakeOffers("modes") {
+		return nil
+	}
+	return &acp.SessionModeState{CurrentModeId: "auto", AvailableModes: []acp.SessionMode{{Id: "auto", Name: "Auto"}, {Id: "default", Name: "Ask"}}}
+}
+
+func (f *fakeAgent) SetSessionMode(_ context.Context, params acp.SetSessionModeRequest) (acp.SetSessionModeResponse, error) {
+	f.log(fakeLogEntry{Method: "mode", Session: string(params.SessionId), Value: string(params.ModeId)})
 	return acp.SetSessionModeResponse{}, nil
 }
 
@@ -390,7 +450,31 @@ func (f *fakeAgent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.P
 	text := promptText(params.Prompt)
 	f.log(fakeLogEntry{Method: "prompt", Session: string(params.SessionId), Text: text})
 	session := params.SessionId
+	f.setRunning(true)
+	defer f.setRunning(false)
+	f.mu.Lock()
+	resumed := f.resumed[session]
+	f.mu.Unlock()
 	switch {
+	case resumed && fakeOffers("lost-sessions"):
+		return acp.PromptResponse{}, acp.NewInternalError(map[string]string{"service": "session"})
+	case strings.Contains(text, "please use crude"):
+		return f.toolScenario(ctx, session, text)
+	case strings.Contains(text, "please think"):
+		// One long answer with no tool call.
+		select {
+		case <-ctx.Done():
+			return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
+		case <-time.After(700 * time.Millisecond):
+		}
+		f.update(ctx, session, acp.UpdateAgentMessageText("Thought about it."))
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+	case strings.Contains(text, "please print"):
+		return f.shellScenario(ctx, session)
+	case strings.Contains(text, "please work"):
+		return f.workScenario(ctx, session, text)
+	case strings.Contains(text, "please ask twice"):
+		return f.twoQuestions(ctx, session)
 	case strings.Contains(text, "please edit"):
 		return f.editScenario(ctx, session, text)
 	case strings.Contains(text, "please compact"):
@@ -468,7 +552,19 @@ func (f *fakeAgent) formScenario(ctx context.Context, session acp.SessionId) (ac
 	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 }
 
+// lastLine is the last line that the person wrote: Crude's own messages are
+// in tags of their own.
 func lastLine(text string) string {
+	for _, tag := range []string{"runtime_continuity", "action_refused"} {
+		for {
+			before, rest, open := strings.Cut(text, "<"+tag)
+			_, after, closed := strings.Cut(rest, "</"+tag+">")
+			if !open || !closed {
+				break
+			}
+			text = before + after
+		}
+	}
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	return lines[len(lines)-1]
 }

@@ -28,11 +28,39 @@ func orchestratorTools(enabled bool) []tools.ToolDef {
 	return turnloop.ApplyOrchestratorOverrides(turnloop.FilterTools(tools.AgentTools, nil, nil, "", false))
 }
 
-func configuredOrchestratorTools(cfg *Config, enabled bool, model string) []tools.ToolDef {
+func configuredOrchestratorTools(cfg *Config, enabled bool, p *provider.Provider, model string) []tools.ToolDef {
 	category := cfg.ActiveDefaultCategory()
 	definitions := append(orchestratorTools(enabled), tools.GoalTools...)
 	definitions = append(definitions, tools.OpenPlanInvestigationTool)
-	return turnloop.FilterToolsForModel(definitions, category.AllowedTools, category.DeniedTools, "", false, model)
+	definitions = turnloop.FilterToolsForModel(definitions, category.AllowedTools, category.DeniedTools, "", false, p.ToolModel(model))
+	return turnloop.WithReply(definitions, cfg.workMessages(), replyModel(p, model), category.DeniedTools)
+}
+
+// replyModel is the model whose text can be hidden. An agent program shows
+// only a short summary of that text, so its model counts too. An app that
+// drives Crude talks to its user in its own window.
+func replyModel(p *provider.Provider, model string) string {
+	if p != nil && p.StandardName == provider.DrivenProtocolID {
+		return ""
+	}
+	return model
+}
+
+func (c *Config) workMessages() string {
+	if c == nil {
+		return ""
+	}
+	return c.Agents.WorkMessages
+}
+
+// childTools are the tools of a sub-agent for its current model and settings.
+func (s *Session) childTools(spec turnloop.SubAgentSpec, p *provider.Provider, model string) []tools.ToolDef {
+	toolModel := p.ToolModel(model)
+	definitions := tools.ForModel(turnloop.FilterToolsForModel(tools.AgentTools, spec.AllowedTools, spec.DeniedTools, spec.Category, true, toolModel), toolModel)
+	s.mu.Lock()
+	choice := s.cfg.workMessages()
+	s.mu.Unlock()
+	return turnloop.WithReply(definitions, choice, replyModel(p, model), spec.DeniedTools)
 }
 
 // childCoordinationTools are a child's channel back to its parent: report the

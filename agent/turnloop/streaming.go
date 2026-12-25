@@ -256,6 +256,7 @@ var toolPreviewKeys = map[string][]string{
 	"web_fetch":             {"url", "offset", "limit"},
 	"update_plan":           {"plan_id", "revision", "objective", "status", "steps"},
 	"get_plan":              {"plan_id"},
+	"reply":                 {"content"},
 	"async_execute_command": {"command", "handle", "cwd", "timeout_seconds"},
 	"check_async_command":   {"handle"},
 	"kill_async_command":    {"handle"},

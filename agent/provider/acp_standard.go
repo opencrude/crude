@@ -69,6 +69,9 @@ type AgentAddress struct {
 	Command  string
 	Args     []string
 	Env      map[string]string
+	// Account is the ID of the Crude account that gives the agent its
+	// models. Empty means that the agent uses its own sign-in.
+	Account string
 	// CleanRoom is set for a clean room: Crude itself, started in an
 	// isolated virtual machine and driven over ACP.
 	CleanRoom *CleanRoomAddress
@@ -120,7 +123,9 @@ func CleanRoomAccountAddress(accountID, network string) string {
 //	acp:command?path=<program>&arg=<a>&env=K=V  any program that speaks ACP
 //	acp:cleanroom?account=<id>&net=<policy>&allow=<host>  Crude in a clean room
 //
-// The second form keeps the argument order of repeated arg values.
+// The second form keeps the argument order of repeated arg values. Both forms
+// take account=<account ID>: the agent then uses the models of that account.
+// An env value can hold them as {{.Key}}, {{.Model}}, {{.Root}} and {{.V1}}.
 func ParseAgentAddress(raw string) (AgentAddress, error) {
 	raw = strings.TrimSpace(raw)
 	scheme, rest, ok := strings.Cut(raw, ":")
@@ -138,16 +143,19 @@ func ParseAgentAddress(raw string) (AgentAddress, error) {
 	if name == CleanRoomAgent {
 		return parseCleanRoomAddress(values)
 	}
+	account := strings.TrimSpace(values.Get("account"))
 	if name != "command" {
 		if !validTemplateID(name) {
 			return AgentAddress{}, usertext.InputError("Use only lowercase letters, digits, - and _ in the agent name.")
 		}
-		if query != "" {
-			return AgentAddress{}, usertext.InputError("Remove the part after ? from a registry agent address.")
+		for key := range values {
+			if key != "account" {
+				return AgentAddress{}, usertext.InputError(fmt.Sprintf("Remove %s from the agent address. A registry agent takes only account.", key))
+			}
 		}
-		return AgentAddress{Registry: name}, nil
+		return AgentAddress{Registry: name, Account: account}, nil
 	}
-	address := AgentAddress{Command: strings.TrimSpace(values.Get("path")), Args: values["arg"]}
+	address := AgentAddress{Command: strings.TrimSpace(values.Get("path")), Args: values["arg"], Account: account}
 	if address.Command == "" {
 		return AgentAddress{}, usertext.InputError("Add path=<program> to the agent address.")
 	}
@@ -166,9 +174,9 @@ func ParseAgentAddress(raw string) (AgentAddress, error) {
 	}
 	for key := range values {
 		switch key {
-		case "path", "arg", "env":
+		case "path", "arg", "env", "account":
 		default:
-			return AgentAddress{}, usertext.InputError(fmt.Sprintf("Remove %s from the agent address. Use path, arg or env.", key))
+			return AgentAddress{}, usertext.InputError(fmt.Sprintf("Remove %s from the agent address. Use path, arg, env or account.", key))
 		}
 	}
 	return address, nil
@@ -247,9 +255,15 @@ func (a AgentAddress) String() string {
 		return AgentAddressScheme + ":" + CleanRoomAgent + "?" + values.Encode()
 	}
 	if a.Registry != "" {
-		return AgentAddressScheme + ":" + a.Registry
+		if a.Account == "" {
+			return AgentAddressScheme + ":" + a.Registry
+		}
+		return AgentAddressScheme + ":" + a.Registry + "?" + url.Values{"account": {a.Account}}.Encode()
 	}
 	values := url.Values{"path": {a.Command}}
+	if a.Account != "" {
+		values.Set("account", a.Account)
+	}
 	if len(a.Args) > 0 {
 		values["arg"] = append([]string(nil), a.Args...)
 	}
@@ -266,7 +280,7 @@ func (a AgentAddress) String() string {
 // no argument or env value, which can hold a credential: a command address
 // gives the program's name and a digest of its path, arguments and env names.
 // Two addresses that start the same program with the same arguments have the
-// same ID, so a changed credential keeps the agent's sessions.
+// same ID, so a changed credential or model account keeps the agent's sessions.
 func (a AgentAddress) ID() string {
 	if a.Registry != "" {
 		return AgentAddressScheme + ":" + a.Registry
@@ -320,6 +334,16 @@ func CleanRoomOf(connection Template) (CleanRoomAddress, bool) {
 // IsExternalAgent reports whether this provider is an ACP agent account.
 func (p *Provider) IsExternalAgent() bool {
 	return p != nil && p.StandardName == AgentProtocolID
+}
+
+// ToolModel is the model whose own tool forms Crude offers. An agent program
+// and an app that drives Crude get the tools over MCP, which has no text
+// grammars: they get the common form of each tool, whatever model they use.
+func (p *Provider) ToolModel(model string) string {
+	if p != nil && (p.StandardName == AgentProtocolID || p.StandardName == DrivenProtocolID) {
+		return ""
+	}
+	return model
 }
 
 // AgentAddress returns the agent address of an ACP account.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"path/filepath"
@@ -113,6 +114,7 @@ var (
 	_ acp.Agent                    = (*server)(nil)
 	_ acp.AgentLoader              = (*server)(nil)
 	_ acp.AgentUnstableForkSession = (*server)(nil)
+	_ acp.ExtensionMethodHandler   = (*server)(nil)
 )
 
 func (s *server) Initialize(_ context.Context, req acp.InitializeRequest) (acp.InitializeResponse, error) {
@@ -124,7 +126,7 @@ func (s *server) Initialize(_ context.Context, req acp.InitializeRequest) (acp.I
 		AgentInfo:       &acp.Implementation{Name: "crude", Title: new("Crude"), Version: s.version},
 		AgentCapabilities: acp.AgentCapabilities{
 			LoadSession:        true,
-			PromptCapabilities: acp.PromptCapabilities{EmbeddedContext: true},
+			PromptCapabilities: acp.PromptCapabilities{EmbeddedContext: true, Image: true, Audio: true},
 			SessionCapabilities: acp.SessionCapabilities{
 				Close:        &acp.SessionCloseCapabilities{},
 				Fork:         &acp.SessionForkCapabilities{},
@@ -134,6 +136,7 @@ func (s *server) Initialize(_ context.Context, req acp.InitializeRequest) (acp.I
 			},
 		},
 		AuthMethods: []acp.AuthMethod{},
+		Meta:        map[string]json.RawMessage{"steering": json.RawMessage(`{"supported":true}`)},
 	}, nil
 }
 
@@ -485,13 +488,20 @@ func (s *server) Prompt(ctx context.Context, req acp.PromptRequest) (acp.PromptR
 	if err != nil {
 		return acp.PromptResponse{}, err
 	}
-	text := promptText(req.Prompt)
-	if strings.TrimSpace(text) == "" {
-		return acp.PromptResponse{}, acp.NewInvalidParams(map[string]string{"error": "The prompt is empty."})
+	input, err := l.readPrompt(ctx, req.Prompt)
+	if ctx.Err() != nil {
+		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
 	}
-	l.sp.mu.Lock()
-	t, err := l.submit(ctx, text)
-	l.sp.mu.Unlock()
+	if err != nil {
+		return acp.PromptResponse{}, err
+	}
+	if input.text == commandCompact {
+		return l.compact(ctx)
+	}
+	t, err := l.prompt(ctx, input)
+	if ctx.Err() != nil && t == nil {
+		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
+	}
 	if err != nil {
 		return acp.PromptResponse{}, err
 	}
@@ -513,6 +523,57 @@ func (s *server) Prompt(ctx context.Context, req acp.PromptRequest) (acp.PromptR
 	case <-s.ctx.Done():
 	}
 	return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
+}
+
+// steeringMethod gives a session input for the turn that runs. It is an
+// extension of the protocol that Crude offers in its answer to initialize.
+const steeringMethod = "_session/steering"
+
+// HandleExtensionMethod takes input for a running turn.
+func (s *server) HandleExtensionMethod(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	if method != steeringMethod {
+		return nil, acp.NewMethodNotFound(method)
+	}
+	var req struct {
+		SessionID acp.SessionId      `json:"sessionId"`
+		Prompt    []acp.ContentBlock `json:"prompt"`
+		Meta      struct {
+			Steering struct {
+				// IdleBehavior "promptRequired" asks for no new turn when none runs.
+				IdleBehavior string `json:"idleBehavior"`
+			} `json:"steering"`
+		} `json:"_meta"`
+	}
+	if err := json.Unmarshal(params, &req); err != nil {
+		return nil, acp.NewInvalidParams(map[string]string{"error": err.Error()})
+	}
+	l, err := s.session(req.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	input, err := l.readPrompt(ctx, req.Prompt)
+	if err != nil {
+		return nil, err
+	}
+	outcome := func(name string) (any, error) { return map[string]string{"outcome": name}, nil }
+	l.sp.mu.Lock()
+	defer l.sp.mu.Unlock()
+	running := l.turn
+	if running == nil && req.Meta.Steering.IdleBehavior == "promptRequired" {
+		return outcome("promptRequired")
+	}
+	var target uint64
+	if running != nil {
+		target = running.target
+	}
+	t, err := l.submit(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	if running != nil && t.target == target {
+		return outcome("injected")
+	}
+	return outcome("startedNewTurn")
 }
 
 func (s *server) Cancel(ctx context.Context, req acp.CancelNotification) error {

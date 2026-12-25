@@ -195,16 +195,17 @@ func canonicalizeDisplayMeta(message provider.ChatMessage, meta sessiondb.Displa
 	}
 	switch message.Role {
 	case "tool":
-		// Sessions recorded before the reply tool was retired hold its calls.
-		// Their results were progress text the user read, so they reopen as
-		// assistant text, never a tool row. Progress is now ordinary text
-		// beside the tool calls; a failed call (such as an unknown tool)
-		// stays an ordinary failed tool row.
-		if meta.ToolName == "reply" && !message.ToolError {
+		// A reply is assistant text the user read while the agent worked, so
+		// it reopens as that text, never a tool row. The call holds the text;
+		// a session without the call's arguments has it in the result. A stop
+		// that came before the result does not take back what was shown. A
+		// failed call (such as an unknown tool) stays a failed tool row.
+		text, shown := replyText(message, meta.ToolName, rawToolArgs)
+		if shown {
 			meta.Snapshots = nil
-			if message.Content.String() != "" {
+			if text != "" {
 				meta.Snapshots = []conversation.Message{{
-					InternalID: "reply:" + toolResultKey(message), Role: "assistant", Content: message.Content.String(), Time: atAppearance(observed.Tool, now),
+					InternalID: "reply:" + toolResultKey(message), Role: "assistant", Content: text, Time: atAppearance(observed.Tool, now),
 					ExecutionID: meta.ExecutionID, TurnGeneration: meta.TurnGeneration, ProviderID: meta.ProviderID, AccountID: meta.AccountID, ModelID: meta.ModelID,
 				}}
 			}
@@ -294,6 +295,21 @@ func canonicalizeDisplayMeta(message provider.ChatMessage, meta sessiondb.Displa
 		}}
 	}
 	return meta
+}
+
+// replyText is the text a reply call showed, and whether it was shown.
+func replyText(message provider.ChatMessage, tool, rawArgs string) (string, bool) {
+	if tool != "reply" {
+		return "", false
+	}
+	text := tools.ExtractArg(rawArgs, "content")
+	if !message.ToolError {
+		if text == "" {
+			text = message.Content.String()
+		}
+		return text, true
+	}
+	return text, text != "" && message.ToolOutcome != nil && message.ToolOutcome.State == toolresult.Cancelled
 }
 
 // toolOutcomeFromEvent reads only the execution owner's typed result facts.

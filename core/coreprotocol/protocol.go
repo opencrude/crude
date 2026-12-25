@@ -381,6 +381,11 @@ type InputRequest struct {
 	DisplayText  string   `json:"display_text,omitempty"`
 	ContextParts []string `json:"context_parts,omitempty"`
 }
+
+// InputBusy is the fault of input that came while the turn before it ends. The
+// same input can go again a moment later.
+const InputBusy = "input_busy"
+
 type InputResult struct {
 	Status  session.InputAdmissionStatus  `json:"status"`
 	Receipt session.InputAdmissionReceipt `json:"receipt"`

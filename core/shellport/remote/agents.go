@@ -128,6 +128,18 @@ func (w *Workspace) ReadPlanEvidence(ctx context.Context, agentID string, revisi
 	return out.Text, nil
 }
 
+// AgentCommands lists the slash commands of the agent program that an agent
+// works with.
+func (w *Workspace) AgentCommands(ctx context.Context, agentID string) ([]conversation.AgentCommand, error) {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	var out coreprotocol.AgentCommandsResult
+	if err := w.call(ctx, coreprotocol.AgentCommands, coreprotocol.AgentIDRequest{AgentID: agentID}, &out); err != nil {
+		return nil, err
+	}
+	return out.Commands, nil
+}
+
 func (w *Workspace) OpenPlanRevision(agentID string, revision int) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()

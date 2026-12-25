@@ -95,20 +95,22 @@ The older stable 0.1.16 does not know the new stateless lifecycle. The full
 command runs the official [frozen 2026-07-28 client requirements](https://github.com/modelcontextprotocol/conformance/blob/c321dd32035556e6769d3724a8ee97d87c3faaac/requirements/2026-07-28.yaml),
 not a handpicked subset. `scripts/mcpconformance/baseline.yml` has no waivers.
 
-### Local evidence, 2026-11-25
+### Local evidence, 2026-12-25
 
-The integrated native Windows run produced **39 check files**. All **32 scored
-client scenarios passed** with an empty waiver list. Of the seven non-scored
-scenarios, JSON Schema preservation passed. Six optional authorization extension
-scenarios did not: client credentials (basic and JWT), enterprise-managed
-authorization, DPoP, DPoP with a nonce, and workload identity. Across all scenarios
-the referee counted **455 successful checks, 16 failures and one warning**. All
-failures and the warning belong to those six extensions. Five individual wire
-observations were marked skipped by the referee; no scenario was omitted. These
-are wire checks, not counts of distinct requirements or of hosted CI runs.
+The native Windows run produced **39 check files**. All **32 scored client
+scenarios and all seven non-scored ones passed** with an empty waiver list:
+**458 successful checks, no failure and no warning**. The non-scored ones are JSON
+Schema preservation, client credentials (basic and JWT), enterprise-managed
+authorization, DPoP, DPoP with a nonce, and workload identity. The driver sets
+each of those up as a person does in Settings: the way to sign in, the issuer, and
+references to the stored secret or token. These are wire checks, not counts of
+distinct requirements or of hosted CI runs.
 
-Four scored scenarios had not passed in the initial run (446 successful checks,
-20 failures and three warnings). The integrated run also confirmed each of these
+The earlier run of 2026-11-25 had 455 successful checks, 16 failures and one
+warning, all in the six authorization extensions.
+
+Before that, four scored scenarios had not passed in the initial run (446 successful checks,
+20 failures and three warnings). The run also confirmed each of these
 four reached the driver's expected result, not just the expected request:
 
 | Scenario | What passed |

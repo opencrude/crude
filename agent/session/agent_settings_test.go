@@ -25,7 +25,7 @@ func TestAgentSettingsRoundTripAndRuntimeRestrictions(t *testing.T) {
 	if got.Categories[CategoryDefault].Instructions != "Explain uncertainty" || got.AgentProfiles["audit"].Instructions != "Review safety" {
 		t.Fatalf("agent settings round-trip lost data: %+v", got)
 	}
-	for _, tool := range configuredOrchestratorTools(cfg, true, "gpt-test") {
+	for _, tool := range configuredOrchestratorTools(cfg, true, nil, "gpt-test") {
 		if tool.Function.Name == "exec_command" || tool.Function.Name == "write_stdin" || tool.Function.Name == "apply_patch" {
 			t.Fatalf("native tool alias bypassed restrictions: %s", tool.Function.Name)
 		}

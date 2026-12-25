@@ -110,12 +110,18 @@ func (d Distribution) MarshalJSON() ([]byte, error) {
 	return json.Marshal(raw)
 }
 
-// Launcher is a package runner from launchers.json.
+// Launcher is a package manager from launchers.json. ID is the name that the
+// registry uses for it. In Install and Env, {dir} is the folder that Crude
+// gives the package and {package} is the package.
 type Launcher struct {
-	ID      string   `json:"id"`
-	Program string   `json:"program"`
-	Args    []string `json:"args"`
-	Missing string   `json:"missing"`
+	ID      string            `json:"id"`
+	Program string            `json:"program"`
+	Install []string          `json:"install"`
+	Env     map[string]string `json:"env"`
+	// Bin is the folder of the installed programs in {dir}.
+	Bin        string `json:"bin"`
+	BinWindows string `json:"bin_windows"`
+	Missing    string `json:"missing"`
 }
 
 var launchers = sync.OnceValue(func() []Launcher {

@@ -67,8 +67,18 @@ func (m *App) documentPicturesFor(file string, allowImports bool) markdownlive.P
 		p.live = make(map[pictureFolder]*livePictures)
 	}
 	source := m.newLivePictures(m.pictureOptions(previewPictureRows), m.pictureFiles(folder.base, folder.external))
+	root := m.ws.RootPath()
+	if folder.external {
+		root = folder.base
+	}
+	source.imports = &imagepreview.TypstImports{
+		Scope:  strconv.FormatUint(p.generation, 10) + ":" + strconv.FormatBool(folder.imports) + ":" + folder.base,
+		Folder: folderBelow(root, folder.base), PicturesOnly: !folder.imports,
+		File: func(ctx context.Context, name string) ([]byte, error) {
+			return source.files.read(ctx, path.Join(strings.ReplaceAll(root, `\`, "/"), name))
+		},
+	}
 	if folder.imports {
-		source.imports = &imagepreview.TypstImports{Scope: strconv.FormatUint(p.generation, 10) + ":" + folder.base, File: source.files.read}
 		if host, ok := m.ws.(interface {
 			ReadTypstPackage(context.Context, string) ([]byte, error)
 		}); ok {
@@ -77,6 +87,17 @@ func (m *App) documentPicturesFor(file string, allowImports bool) markdownlive.P
 	}
 	p.live[folder] = source
 	return source
+}
+
+// folderBelow is the path of folder from root, with forward slashes. It is
+// empty for the root itself. The caller knows that folder is inside root.
+func folderBelow(root, folder string) string {
+	root = strings.TrimSuffix(strings.ReplaceAll(root, `\`, "/"), "/")
+	folder = path.Clean(strings.ReplaceAll(folder, `\`, "/"))
+	if len(folder) <= len(root) {
+		return ""
+	}
+	return strings.Trim(folder[len(root):], "/")
 }
 
 // mermaidTheme colors diagrams with the theme: nodes on quiet surfaces,

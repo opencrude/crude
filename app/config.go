@@ -344,9 +344,9 @@ func ApplyAppSettingsToFileConfig(fc *FileConfig, s setting.App) {
 		fc.Accounts = cloneAccounts(s.Accounts)
 	}
 	if len(s.Agents.Categories) > 0 || s.Agents.ActiveProfile != "" ||
-		s.Agents.MaxConcurrent > 0 || s.Agents.Shell != "" || s.Agents.MaxWaitMinutes > 0 ||
+		s.Agents.MaxConcurrent > 0 || s.Agents.Shell != "" || s.Agents.MaxWaitMinutes > 0 || s.Agents.WorkMessages != "" ||
 		s.Agents.Suggestions != (setting.Suggestion{}) ||
-		fc.Agents != nil && (fc.Agents.Shell != "" || fc.Agents.MaxWaitMinutes > 0 || fc.Agents.Suggestions != (setting.Suggestion{})) {
+		fc.Agents != nil && (fc.Agents.Shell != "" || fc.Agents.MaxWaitMinutes > 0 || fc.Agents.WorkMessages != "" || fc.Agents.Suggestions != (setting.Suggestion{})) {
 		agents := session.DefaultAgentsConfig()
 		if fc.Agents != nil {
 			agents = session.CloneAgentsConfig(*fc.Agents)

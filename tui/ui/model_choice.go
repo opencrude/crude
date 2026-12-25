@@ -14,7 +14,7 @@ import (
 
 // ListItem retains a select option's presentation without changing the model ID.
 func (o FormOption) ListItem() ListItem {
-	return ListItem{ID: o.ID, Label: o.Label, Detail: o.Detail, Disabled: o.Disabled, Payload: o.ID, model: o.model}
+	return ListItem{ID: o.ID, Label: o.Label, Detail: o.Detail, CompactDetail: o.CompactDetail, Disabled: o.Disabled, Payload: o.ID, model: o.model}
 }
 
 // ModelMenuItem retains model columns and matches the same ID and details as a form.

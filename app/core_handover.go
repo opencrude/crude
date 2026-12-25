@@ -34,6 +34,9 @@ const expectedCoreOwnerEnv = "CRUDE_EXPECT_CORE_OWNER"
 const (
 	coreOwnerWait = 90 * time.Second
 	coreReadyWait = 15 * time.Second
+	// coreStartWait is for a core that starts now. On a busy computer the new
+	// process alone can need many seconds before it runs.
+	coreStartWait = 60 * time.Second
 )
 
 // Only the owned helper's decoded Accepted=false branch emits this status.

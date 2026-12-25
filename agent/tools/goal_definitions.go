@@ -10,6 +10,11 @@ var GoalTools = []ToolDef{
 	capabilityTool("update_goal", "Settle the active goal. status \"complete\" claims the objective is achieved: it starts an independent verifier that checks the current state; the goal completes only on its verdict, and otherwise its findings come back to you. Claim complete only after your own audit proves every requirement, never because work is slow or you are stopping. status \"blocked\" only after the same blocker repeated for three consecutive goal turns and you cannot progress without the user or an external change. status \"paused\" only at the user's explicit request. You cannot resume, budget-limit or replace a goal; the user and the runtime own those.", `{"type":"object","properties":{"status":{"type":"string","enum":["complete","blocked","paused"]},"evidence":{"type":"string","description":"For complete: what you did and how you verified each requirement, for the verifier to check."},"reason":{"type":"string","description":"For blocked or paused: one short sentence the user reads."}},"required":["status"],"additionalProperties":false}`),
 }
 
+// ReplyTool shows the user a message while the agent works. Only models that
+// hide the text beside their tool calls get it (turnloop.OffersReply): other
+// models write that text directly, and with this tool they say things twice.
+var ReplyTool = capabilityTool("reply", "Show the user a message while you continue to work: an answer to their question, or a progress update. The user reads the exact text, with Markdown. It does not end your turn. Call it together with your next tool calls. Do not use it for the final answer.", `{"type":"object","properties":{"content":{"type":"string","minLength":1,"description":"The complete message for the user."}},"required":["content"],"additionalProperties":false}`)
+
 // WithGoalVerdict gives a goal verifier's publish_report a required verdict,
 // so the runtime reads a typed answer instead of prose. The executor moves
 // it into the report's goal_verdict metadata.

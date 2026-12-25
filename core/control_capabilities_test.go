@@ -127,6 +127,16 @@ func TestControlCapabilitiesManageSecretsAndConnectionsWithoutRevealingValues(t 
 	if renamed.State != control.Committed || got.Name != "Team docs" || got.URL != "https://mcp.example.com/mcp" || got.SecretRefs["Authorization"] != "secret:DOCS_TOKEN" {
 		t.Fatalf("partial edit lost stored fields: %+v %+v", renamed, got)
 	}
+	signIn := runCapabilityControl(t, a, "service", "capabilities.save_connection", map[string]any{"connection": map[string]any{
+		"id": "docs", "auth": "client_credentials", "oauth_client_id": "crude", "oauth_issuer": "https://id.example.com", "client_secret": "secret:DOCS_CLIENT",
+	}})
+	got = ws.AppDefaults().Capabilities.Connections["docs"]
+	if signIn.State != control.Committed || got.Auth != "client_credentials" || got.OAuthClientID != "crude" || got.OAuthIssuer != "https://id.example.com" || got.CredentialRef != "secret:DOCS_CLIENT" {
+		t.Fatalf("sign-in settings: %+v %+v", signIn, got)
+	}
+	if strings.Contains(string(signIn.Output), "DOCS_CLIENT") {
+		t.Fatalf("the result shows the secret reference: %s", signIn.Output)
+	}
 }
 
 func TestControlCapabilitiesManageSearchMethods(t *testing.T) {

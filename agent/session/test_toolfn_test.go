@@ -54,5 +54,5 @@ func (s *Session) systemPromptForModel(multiAgent bool, model string) string {
 		}
 		s.mu.Unlock()
 	}
-	return rootprompt.BuildRoot(s.rootOptions(cfg, multiAgent, false, model, s.WorkDir()))
+	return rootprompt.BuildRoot(s.rootOptions(cfg, multiAgent, false, nil, model, s.WorkDir()))
 }

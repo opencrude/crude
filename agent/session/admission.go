@@ -36,6 +36,11 @@ const (
 	InputAdmissionDispatchFailure   InputAdmissionErrorKind = "dispatch"
 )
 
+// ErrInputOwnerBusy refuses input while the turn before it ends: that turn takes
+// no more input, and the next one cannot start yet. The same input goes in a
+// moment later.
+var ErrInputOwnerBusy = errors.New("input owner is busy or has unfinished work")
+
 type InputAdmissionReceipt struct {
 	SessionID       string
 	AgentID         string
@@ -212,7 +217,7 @@ func (s *Session) prepareReservedAdmissionLocked(orchestratorID string, input pr
 	}
 	request, reserved := orchestrator.reserveTurn(input, nil, nil)
 	if !reserved {
-		return nil, errors.New("input owner is busy or has unfinished work")
+		return nil, ErrInputOwnerBusy
 	}
 	s.msgsMu.Lock()
 	request.sessionTurn = s.turnNumber + 1

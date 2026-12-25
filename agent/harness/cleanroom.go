@@ -91,14 +91,14 @@ var errCleanRoomsUnavailable = errors.New("clean rooms are not available in this
 // cleanRoomName names the clean room agent in messages.
 const cleanRoomName = "The clean room"
 
-// poolKey identifies the process that serves an address. A clean room holds
-// one workspace folder, so each folder has its own.
-func poolKey(address provider.AgentAddress, workspace string) string {
-	key := address.String()
-	if address.CleanRoom != nil {
-		key += "\x00" + workspace
+// inWorkspace gives a clean room the host folder of the turn. A clean room
+// holds one workspace folder, so each folder has its own process.
+func (l launch) inWorkspace(workspace string) launch {
+	if l.address.CleanRoom != nil {
+		l.workspace = workspace
+		l.key += "\x00" + workspace
 	}
-	return key
+	return l
 }
 
 // relativeToRoot shows a path of an agent that sees the workspace at root

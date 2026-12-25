@@ -37,10 +37,30 @@ quotes. Both preserve line feeds and tabs. Do not rewrite accepted input.
 
 Progress updates are ordinary assistant text in the same response as the tool
 calls that start the work, as with Codex preambles and Claude Code text beside
-tool use. No tool exists only to talk to the user: a separate progress tool made
-agents send an update and then end the turn with a second, near-identical
-message, which cost a model request each time. A response without tool calls
-ends the turn (`ActivityCommunication`).
+tool use. A response without tool calls ends the turn (`ActivityCommunication`).
+
+Some models hide that text. Claude Opus and Sonnet 5.5, Fable 5, Mythos 5.1 and
+later return it as a thinking block that holds a short summary
+([Anthropic's reference](https://platform.claude.com/docs/en/build-with-claude/thinking/progress-updates/reference)).
+No wire tells such a block from reasoning, and some gateways drop it, so the
+person saw only "Thought for 3s" where the answer to a question was. These
+models get the `reply` tool, and `ActivityCommunicationReply` replaces the rule
+above. The rules that keep it right:
+
+- `provider.HidesTextBesideTools` is the only list of these models.
+  `turnloop.OffersReply` is the only decision: it takes the user's choice
+  (Settings › Agents › Main Agent › **Messages during work**), then the list. The
+  tool list and the prompt both ask it, so they cannot disagree.
+- Other models do not get the tool. With it they sent an update and then ended
+  the turn with a second, near-identical message, which cost a model request
+  each time.
+- The tool goes on after the tool filters. A task allow-list does not remove
+  the agent's only channel to the person; an explicit deny does.
+- An agent program with such a model gets the tool too, because the program
+  shows only the summary. An app that drives Crude over MCP does not: its user
+  reads the app's own window.
+- Do not guess from the order of thinking blocks which one is text, and do not
+  read the block's signature. Both can show private reasoning as an answer.
 
 | Owner | Responsibility |
 |---|---|

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -255,4 +256,26 @@ func TestConcurrentLazyRunnerAndDisableKeepsChildControl(t *testing.T) {
 		t.Fatal("closing disabled parent did not cancel its child")
 	}
 	runner.Manager().MarkFinished(handle.Spec.ID, turnloop.SubAgentResult{AgentID: handle.Spec.ID, Status: turnloop.SubAgentCancelled})
+}
+
+// An agent program gets Crude's tools over MCP, which has no text grammars. On
+// a GPT model it must get the common file tools, not a patch grammar.
+func TestAgentProgramGetsTheCommonFileTools(t *testing.T) {
+	names := func(p *provider.Provider) []string {
+		var out []string
+		for _, def := range configuredOrchestratorTools(&Config{}, true, p, "gpt-6-luna") {
+			out = append(out, def.Function.Name)
+		}
+		return out
+	}
+	native := names(&provider.Provider{StandardName: "openai-responses"})
+	if !slices.Contains(native, "apply_patch") {
+		t.Fatalf("a GPT model has no apply_patch: %v", native)
+	}
+	for _, standard := range []string{provider.AgentProtocolID, provider.DrivenProtocolID} {
+		got := names(&provider.Provider{StandardName: standard})
+		if slices.Contains(got, "apply_patch") || !slices.Contains(got, "write_file") || !slices.Contains(got, "edit_file") {
+			t.Fatalf("%s tools %v", standard, got)
+		}
+	}
 }

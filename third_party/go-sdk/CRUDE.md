@@ -11,6 +11,12 @@ unchanged. Examples, development tools, tests and documentation are not included
 - `mcp/client.go` exposes the SDK form schema validator as `ValidateElicitSchema`
   for callers that handle `NeedsInput` themselves. A null titled-enum entry
   reports a missing constant instead of dereferencing nil.
+- `mcp/streamable.go` applies the rules of protocol 2026-07-28 only to a request
+  whose `_meta` names that version or a later one. Upstream applied them to any
+  version there and refused, for example, a `2025-11-25` client that uses rmcp
+  (goose) with "not supported".
+- `auth/authorization_code.go` reads the scope and the error of a `DPoP` challenge
+  as of a `Bearer` one (RFC 9449, 7.1). `agent/mcpclient` adds the proofs.
 
 To update, obtain the upstream revision through the Go module checksum database.
 Copy `go.mod`, `go.sum`, `LICENSE` and the non-test source of the used packages

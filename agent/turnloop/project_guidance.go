@@ -427,7 +427,7 @@ func guidanceCallPaths(calls []provider.ToolCall) []string {
 var guidanceReadTools = map[string]bool{
 	"read_file": true, "glob_files": true, "grep_files": true, "list_directory": true,
 	"recall_memory": true, "search_history": true, "get_plan": true,
-	"check_async_command": true, "read_async_output": true,
+	"check_async_command": true, "read_async_output": true, "reply": true,
 	"board_read": true, "artifact_read": true, "agent_list": true, "agent_inspect": true,
 }
 

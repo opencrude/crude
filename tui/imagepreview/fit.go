@@ -56,6 +56,8 @@ type FitOptions struct {
 	// paper marks a drawing made for white paper with black ink, such as a
 	// Typst part or a diagram's own theme: it always adapts.
 	paper bool
+	// typst adapts a drawn Typst part to the dark page.
+	typst *typstPaper
 }
 
 // Key identifies the options in a cache key.

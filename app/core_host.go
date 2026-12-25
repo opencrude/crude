@@ -230,6 +230,7 @@ func RunCore(opts CoreOptions) (result error) {
 		Logger:    lg,
 	})
 	defer mcpHost.Close()
+	runtime.SetOutsideServer(mcpHost)
 	// A problem shows once; a settings change that keeps it adds no notice.
 	mcpProblem := ""
 	if err := mcpHost.Configure(application.accounts.Snapshot()); err != nil {
@@ -580,7 +581,7 @@ func coreOwnerWaitError(home string, err error) error {
 }
 
 func waitForStartedCore(ctx context.Context, home, clientID string) (*coreclient.Client, error) {
-	wait, cancel := context.WithTimeout(ctx, coreReadyWait)
+	wait, cancel := context.WithTimeout(ctx, coreStartWait)
 	defer cancel()
 	for attempt := 1; ; attempt++ {
 		client, err := dialCore(wait, DataDir(home), clientID)
@@ -648,16 +649,18 @@ func spawnCore(home string) error {
 	if err != nil {
 		return fmt.Errorf("stage core executable: %w", err)
 	}
-	cmd := exec.Command(image, "--core")
-	cmd.Env = coreProfileEnv(home, "")
-	// The core runs from its image; it updates the program that started it.
-	if program, err := os.Executable(); err == nil {
-		cmd.Env = append(cmd.Env, programEnv+"="+program)
-	}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, logFile, logFile
-	cmd.Dir = home
-	cmd.SysProcAttr = detachedProcAttr()
-	if err := cmd.Start(); err != nil {
+	cmd, err := startDetached(func() *exec.Cmd {
+		cmd := exec.Command(image, "--core")
+		cmd.Env = coreProfileEnv(home, "")
+		// The core runs from its image; it updates the program that started it.
+		if program, err := os.Executable(); err == nil {
+			cmd.Env = append(cmd.Env, programEnv+"="+program)
+		}
+		cmd.Stdout, cmd.Stderr = logFile, logFile
+		cmd.Dir = home
+		return cmd
+	})
+	if err != nil {
 		return err
 	}
 	// Reap without waiting on the core's lifetime.

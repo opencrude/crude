@@ -836,8 +836,14 @@ Certificate validation and preferences persistence run off the UI thread; failed
 saves retain the exact busy/draft owner.
 
 Remote access shows the switch, **Reachable from**, the live address and device
-controls. Choose **This computer** for loopback or **Your network**
-for direct network access. The picker also accepts a custom host and port.
+controls. Choose **Only this computer** for loopback or **Automatic** for a
+local network. Select one or more named interfaces to follow their addresses.
+The first online choice supplies the pairing link. **IP version** sets the
+address family for all selected adapters. Auto picks one address. Both uses
+each available family on each selected adapter. **All interfaces** includes
+VPNs: IPv4 binds `0.0.0.0`, IPv6 binds `::`, and Both opens separate sockets.
+A preset or a custom host and port replaces the selection.
+**Refresh** reads the current host adapters and devices.
 **Access** shows the address and host identity. **Advanced** holds the
 public address and reconnect time. **Paired devices** supports search,
 details, row menus and confirmed removal. **HTTPS** shows the selected
@@ -1224,6 +1230,13 @@ children and the remedy (`agent_wait` / `agent_control`). Resetting the
 workspace/app field to Auto restores the default, not the last explicit value.
 Sub-agents start minimized in the shell; see
 [main view panes](main-view-panes.md#new-agents-surface-a-tab-immediately).
+
+**Messages during work is one choice for every agent** (Main Agent,
+`agents.work_messages`; Auto is stored as absent). **Auto** gives the `reply` tool
+to the models that hide the text between their tool calls. **On** gives it to
+every agent, for a new model that Crude does not know yet. **Off** removes it.
+Running agents follow a change at their next request. See
+[prompt architecture](prompt-architecture.md).
 
 **One command shell runs every agent's commands.** Main Agent settings hold
 **Command shell** (`agents.shell`): Auto (shown with the shell it resolves to)

@@ -8,6 +8,7 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 
+	"crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/turnloop"
 )
@@ -72,6 +73,9 @@ func promptBlocks(messages []provider.ChatMessage, from int, fresh bool, capabil
 
 // messageBlocks converts one input message to prompt content.
 func messageBlocks(message provider.ChatMessage, capabilities acp.PromptCapabilities) []acp.ContentBlock {
+	if emptyContext(message) {
+		return nil
+	}
 	parts := message.Content.Parts()
 	if len(parts) == 0 {
 		if text := message.Content.String(); strings.TrimSpace(text) != "" {
@@ -113,11 +117,17 @@ func messageBlocks(message provider.ChatMessage, capabilities acp.PromptCapabili
 	return blocks
 }
 
+// emptyContext reports the note that Crude keeps for a turn with nothing to
+// tell. It marks the turn as prepared and says nothing to an agent.
+func emptyContext(message provider.ChatMessage) bool {
+	return message.EffectiveOrigin() == provider.OriginRuntimeContext && prompt.IsEmptyTurnContext(message.Content.String())
+}
+
 func attachmentNote(part provider.ContentPart, kind string) string {
 	if part.Filename != "" {
-		return fmt.Sprintf("[The person attached %s, %s, that this agent cannot read.]", kind, part.Filename)
+		kind += ", " + part.Filename + ","
 	}
-	return fmt.Sprintf("[The person attached %s that this agent cannot read.]", kind)
+	return fmt.Sprintf("[The person attached %s that this message cannot show. When the message names its path, open the file there; Crude's read_file shows a picture.]", kind)
 }
 
 func isText(mime string) bool {
@@ -173,7 +183,7 @@ func renderHistory(messages []provider.ChatMessage) (string, []provider.ChatMess
 	var attachments []provider.ChatMessage
 	names := make(map[string]string)
 	for _, message := range messages {
-		if message.Role == "system" {
+		if message.Role == "system" || emptyContext(message) {
 			continue
 		}
 		switch message.Role {
