@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -25,12 +26,14 @@ type recallCase struct {
 	at      int64
 	text    string
 	want    []string
+	list    memory.Catalog
 }
 
 // TestLiveRecallQuality is opt-in and billable. It replays real requests of a
 // COPY of a workspace database. A judge that reads each saved memory in full says
 // which ones change the work on a request; then each way of recall is compared
-// with that. Only memories that existed at the time of the request count.
+// with that. Both use a conservative pre-turn snapshot. This measures
+// agreement with a judge, not whether the agent solves more tasks.
 func TestLiveRecallQuality(t *testing.T) {
 	config, copyPath, model := os.Getenv("CRUDE_RECALL_CONFIG"), os.Getenv("CRUDE_RECALL_DB"), os.Getenv("CRUDE_RECALL_MODEL")
 	if config == "" || copyPath == "" || model == "" {
@@ -46,15 +49,6 @@ func TestLiveRecallQuality(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listed, err := store.List(t.Context(), memory.ListQuery{Status: memory.StatusActive, Limit: 500})
-	if err != nil {
-		t.Fatal(err)
-	}
-	records := make([]memory.Record, len(listed))
-	for i := range listed {
-		records[i] = listed[i].Record
-	}
-	slices.SortFunc(records, func(a, b memory.Record) int { return int(a.CreatedAt/1e9 - b.CreatedAt/1e9) })
 	cases := recallCases(t, db, 48)
 	saved := filepath.Join(filepath.Dir(copyPath), "judged.json")
 	answers := map[string][]string{}
@@ -62,33 +56,12 @@ func TestLiveRecallQuality(t *testing.T) {
 		_ = json.Unmarshal(raw, &answers)
 	}
 
-	known := func(c recallCase) []memory.Record {
-		n := 0
-		for n < len(records) && records[n].CreatedAt < c.at {
-			n++
-		}
-		return records[:n]
-	}
-	number := func(answer string, from []memory.Record) (ids []string) {
-		start, end := strings.LastIndexByte(answer, '['), strings.LastIndexByte(answer, ']')
-		var picked []int
-		if start < 0 || end < start || json.Unmarshal([]byte(answer[start:end+1]), &picked) != nil {
-			return nil
-		}
-		for _, n := range picked {
-			if n >= 0 && n < len(from) {
-				ids = append(ids, from[n].ID)
-			}
-		}
-		return ids
-	}
-
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, 6)
 	if os.Getenv("CRUDE_RECALL_SERIAL") == "1" {
 		slots = make(chan struct{}, 1)
-		cases = cases[len(cases)-14:]
+		cases = cases[max(0, len(cases)-14):]
 	}
 	each := func(run func(i int)) {
 		for i := range cases {
@@ -102,14 +75,22 @@ func TestLiveRecallQuality(t *testing.T) {
 	}
 
 	each(func(i int) {
-		key := fmt.Sprintf("%s/%d", cases[i].session, cases[i].turn)
+		c := &cases[i]
+		list, err := store.CatalogAt(t.Context(), c.session, c.at)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		c.list = list
+		records := list.Records()
+		key := recallJudgeKey(model, *c, records)
 		mu.Lock()
 		want, done := answers[key]
 		mu.Unlock()
 		if !done {
 			var b strings.Builder
 			b.WriteString("MEMORIES\n")
-			for n, r := range known(cases[i]) {
+			for n, r := range records {
 				fmt.Fprintf(&b, "[%d] %s | when: %s | %s\n", n, r.Title, r.AppliesWhen, r.Content)
 			}
 			fmt.Fprintf(&b, "\nREQUEST\n%s\n", cases[i].text)
@@ -118,7 +99,14 @@ func TestLiveRecallQuality(t *testing.T) {
 				t.Errorf("judge %s: %v", key, err)
 				return
 			}
-			want = number(answer, known(cases[i]))
+			chosen, _, err := list.Chosen(answer)
+			if err != nil {
+				t.Errorf("judge %s: %v", key, err)
+				return
+			}
+			for _, r := range chosen {
+				want = append(want, r.ID)
+			}
 			mu.Lock()
 			answers[key] = want
 			mu.Unlock()
@@ -127,6 +115,10 @@ func TestLiveRecallQuality(t *testing.T) {
 	})
 	if raw, err := json.MarshalIndent(answers, "", " "); err == nil {
 		_ = os.WriteFile(saved, raw, 0o600)
+	}
+
+	if t.Failed() {
+		return
 	}
 
 	score := func(name string, pick func(recallCase) ([]string, time.Duration)) {
@@ -141,6 +133,9 @@ func TestLiveRecallQuality(t *testing.T) {
 			slow = max(slow, took)
 			mu.Unlock()
 		})
+		if t.Failed() {
+			return
+		}
 		for i, c := range cases {
 			wanted += len(c.want)
 			sent += len(got[i])
@@ -162,19 +157,19 @@ func TestLiveRecallQuality(t *testing.T) {
 			times[len(times)/2].Round(10*time.Millisecond), slow.Round(10*time.Millisecond))
 	}
 
-	// The code of the product, with the list as it was at the time.
+	// Compare the two reasoning settings on the same single-list prompt.
 	for _, effort := range []string{"none", "low"} {
 		score("list, "+effort, func(c recallCase) ([]string, time.Duration) {
-			list, err := store.CatalogAt(t.Context(), c.session, c.at)
-			if err != nil {
-				t.Error(err)
-				return nil, 0
-			}
+			list := c.list
 			answer, took, err := complete(effort, prompt.MemoryChoiceSystem(), prompt.MemoryChoiceList(list.Text)+prompt.MemoryChoiceUser(nil, prompt.MemoryWork{Request: c.text}))
 			if err != nil {
 				t.Errorf("list %s: %v", effort, err)
 			}
-			chosen, _, _ := list.Chosen(answer)
+			chosen, _, err := list.Chosen(answer)
+			if err != nil {
+				t.Errorf("list %s: %v", effort, err)
+				return nil, took
+			}
 			var ids []string
 			for _, r := range chosen {
 				ids = append(ids, r.ID)
@@ -300,11 +295,28 @@ func TestLiveStandingChoice(t *testing.T) {
 	}
 }
 
+// A cached judgement belongs to the exact input and ordered revision set,
+// not just a session/turn pair reused across snapshots and models.
+func recallJudgeKey(model string, c recallCase, records []memory.Record) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%q/%q/%d/%d/%q", model, c.session, c.turn, c.at, c.text)
+	for _, r := range records {
+		fmt.Fprintf(h, "/%q/%d/%q/%q/%q", r.ID, r.Revision, r.Title, r.AppliesWhen, r.Content)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
 // recallCases spreads the sample over the whole history.
 func recallCases(t *testing.T, db *sql.DB, count int) []recallCase {
 	t.Helper()
-	rows, err := db.QueryContext(t.Context(), `SELECT session_id, turn, created_at, user_text FROM memory_history_turns
-		WHERE length(user_text) BETWEEN 50 AND 4000 ORDER BY created_at`)
+	// A history row timestamps completion, not admission. The preceding
+	// turn must have finished before this one started. Skip first turns,
+	// gaps and ties instead of guessing the length of the current turn.
+	rows, err := db.QueryContext(t.Context(), `SELECT t.session_id,t.turn,p.created_at,t.user_text
+  FROM memory_history_turns t JOIN memory_history_turns p
+   ON p.session_id=t.session_id AND p.turn=t.turn-1
+  WHERE length(t.user_text) BETWEEN 50 AND 4000 AND p.created_at<t.created_at
+  ORDER BY t.created_at,t.session_id,t.turn`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,9 +327,6 @@ func recallCases(t *testing.T, db *sql.DB, count int) []recallCase {
 		if err := rows.Scan(&c.session, &c.turn, &c.at, &c.text); err != nil {
 			t.Fatal(err)
 		}
-		// The turn is mirrored at its end. Knowledge from the turn itself is not
-		// knowledge the agent could have had.
-		c.at -= int64(30 * time.Minute)
 		all = append(all, c)
 	}
 	if err := rows.Err(); err != nil {
@@ -325,8 +334,41 @@ func recallCases(t *testing.T, db *sql.DB, count int) []recallCase {
 	}
 	all = all[len(all)/3:] // the first memories need some history
 	var out []recallCase
+	if len(all) == 0 {
+		t.Fatal("no eligible requests with a preceding turn")
+	}
+	count = min(count, len(all))
 	for i := range count {
 		out = append(out, all[i*len(all)/count])
 	}
 	return out
+}
+
+func TestRecallReplayUsesPriorTurnAndExactJudgement(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	db.SetMaxOpenConns(1)
+	store, err := memory.Attach(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{1, 2, 4} {
+		if err := store.RecordTurn(t.Context(), memory.TurnRecord{SessionID: "session", Turn: n, CreatedAt: int64(n) * int64(4*time.Hour), UserText: strings.Repeat("sample ", 10)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := recallCases(t, db, 48)
+	if len(cases) != 1 || cases[0].turn != 2 || cases[0].at != int64(4*time.Hour) {
+		t.Fatalf("unexpected historical sample: %+v", cases)
+	}
+	c := cases[0]
+	r := memory.Record{ID: "m", Revision: 1, Content: "before"}
+	key := recallJudgeKey("model", c, []memory.Record{r})
+	r.Revision++
+	if key == recallJudgeKey("model", c, []memory.Record{r}) {
+		t.Fatal("stale judgement reused after revision change")
+	}
 }

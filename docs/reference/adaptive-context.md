@@ -1066,8 +1066,17 @@ memories in full named 332 that would have helped. Word matching found 8 of them
 on the judge's list, against 57. The ranker had made 2,753 requests in that
 workspace; 86 percent chose nothing, and 23 percent of what it sent in these turns
 was needed. Judge and chooser were the same model, and the judge was generous, so
-read the numbers as a comparison. `TestLiveRecallQuality` repeats it on a copy of a
-workspace database.
+these are historical figures, not a clean estimate of user benefit. The old
+replay also exposed later revisions and summaries and applied later feedback.
+
+`TestLiveRecallQuality` now compares single-list choices against the same
+historical candidate set on a copy of a workspace database. The history
+mirror timestamps turn completion. Replay uses completion of the preceding
+turn in that session as a conservative cutoff. First turns, gaps and tied
+completion times are not eligible. The judge and chooser share one ordered
+catalog of retained revisions. Feedback is cut off at that same time. Erased
+records stay erased. An overwritten session summary cannot be reconstructed
+and is omitted. Live recall still reads the current catalog directly.
 
 **Standing rules.** Some records say how the user wants every task done:
 batch the work, fix what you find, keep answers short. No word of a task leads

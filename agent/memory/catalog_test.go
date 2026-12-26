@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCatalogListsMemoriesAndReadsTheChoice(t *testing.T) {
@@ -175,5 +176,79 @@ func TestCatalogKeepsTheSavedOrderWithinOneTick(t *testing.T) {
 		if !strings.Contains(list.Text, fmt.Sprintf("[%d] %s\n", i, title)) {
 			t.Fatalf("%q is not number %d:\n%s", title, i, list.Text)
 		}
+	}
+}
+
+func TestCatalogAtKeepsHistoricalRevisionsAndDecisions(t *testing.T) {
+	st, ctx := openTestStore(t), t.Context()
+	save := func(title string) Record {
+		t.Helper()
+		r, err := st.Remember(ctx, Record{Title: title, Content: title + " was documented"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	original := save("Original rule")
+	retired := save("Still active")
+	archived := save("Available before decay")
+	prior := save("Prior statement")
+	cutoff := time.Now().UnixNano()
+	// Feedback and summary timestamps have the host clock's resolution. Make
+	// the later observation unambiguously later even on a coarse Windows clock.
+	for time.Now().UnixNano() <= cutoff {
+		time.Sleep(time.Millisecond)
+	}
+	if err := st.SetPinned(ctx, prior.ID, 1, true, ActorUser); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Archive(ctx, []RevisionRef{{ID: archived.ID, Revision: 1}}, ActorConsolidation, "decayed"); err != nil {
+		t.Fatal(err)
+	}
+	updated := original
+	updated.Title = "Later decision"
+	updated.Content = "Future revision"
+	if _, err := st.Update(ctx, original.ID, updated, ActorUser, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Supersede(ctx, retired.ID, 1, original.ID, ActorUser, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveSessionSummary(ctx, SessionSummary{SessionID: "future", Title: "Future session title", Summary: "not available at request time"}); err != nil {
+		t.Fatal(err)
+	}
+	ref := RevisionRef{ID: prior.ID, Revision: 2}
+	if err := st.Feedback(ctx, []Feedback{{RevisionRef: ref, Kind: FeedbackContradicted, Evidence: userEvidence(t, st, "late"), Actor: ActorUser}}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := st.CatalogAt(ctx, "", cutoff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list.Text != "[0] Original rule\n[1] Still active\n[2] Available before decay\n[3] Prior statement\n" {
+		t.Fatalf("history changed: %q", list.Text)
+	}
+	rs := list.Records()
+	if rs[3].Pinned || rs[3].Revision != 1 {
+		t.Fatal("a later pin changed the historical rule")
+	}
+	chosen, _, err := list.Chosen("[0]")
+	if err != nil || len(chosen) != 1 || chosen[0].Revision != 1 || chosen[0].Content != original.Content || rs[0].Content != original.Content {
+		t.Fatalf("wrong revision: %+v %v", chosen, err)
+	}
+	live, err := st.Catalog(ctx, "")
+	if err != nil || !strings.HasPrefix(live.Text, "[0] Later decision\n[S0] Future session title") {
+		t.Fatalf("live catalog changed: %s %v", live.Text, err)
+	}
+	now, err := st.CatalogAt(ctx, "", time.Now().UnixNano())
+	if err != nil || live.Text != now.Text {
+		t.Fatalf("late replay disagrees: %s %v", now.Text, err)
+	}
+	if err := st.Delete(ctx, prior.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+	past, err := st.CatalogAt(ctx, "", cutoff)
+	if err != nil || strings.Contains(past.Text, prior.Title) {
+		t.Fatalf("erased memory returned: %s %v", past.Text, err)
 	}
 }
