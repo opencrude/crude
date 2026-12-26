@@ -4,16 +4,31 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	acp "github.com/coder/acp-go-sdk"
 
 	"crude/agent/prompt"
 	"crude/agent/provider"
 )
+
+func TestPagedReadReportsFailureOnlyWithinRequestedLines(t *testing.T) {
+	source := func() io.Reader {
+		return io.MultiReader(strings.NewReader("one\ntw"), iotest.ErrReader(io.ErrUnexpectedEOF))
+	}
+	if text, err := readLines("note.txt", source(), nil, new(uint32(1))); err != nil || text != "one\n" {
+		t.Fatalf("complete page = %q, %v", text, err)
+	}
+	if text, err := readLines("note.txt", source(), new(uint32(2)), nil); text != "" || !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("incomplete page = %q, %v", text, err)
+	}
+}
 
 func TestSnapshotHasEveryAgentPreset(t *testing.T) {
 	registry := Snapshot()

@@ -256,7 +256,7 @@ func readTextFile(path string, line, limit *uint32) (string, error) {
 	if line == nil && limit == nil {
 		// The agent asked for the whole file; it pages with line and limit
 		// when it wants less.
-		data, err := os.ReadFile(path)
+		data, err := io.ReadAll(file)
 		return string(data), err
 	}
 	return readLines(path, file, line, limit)
@@ -271,19 +271,19 @@ func readLines(path string, source io.Reader, line, limit *uint32) (string, erro
 	reader := bufio.NewReaderSize(source, 64<<10)
 	var out strings.Builder
 	var number, taken uint32
-	for {
+	for limit == nil || taken < *limit {
 		text, err := reader.ReadString('\n')
+		if err != nil && err != io.EOF {
+			return "", fmt.Errorf("read %s: %w", path, err)
+		}
 		if text != "" {
 			number++
 			if number >= first {
-				if limit != nil && taken >= *limit {
-					break
-				}
 				out.WriteString(text)
 				taken++
 			}
 		}
-		if err != nil {
+		if err == io.EOF {
 			break
 		}
 	}

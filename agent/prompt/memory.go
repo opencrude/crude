@@ -201,11 +201,17 @@ func MemoryChoiceUser(list string, has []string, earlier, request string) string
 	text.WriteString("MEMORIES AND SESSIONS\n")
 	text.WriteString(list)
 	if len(has) > 0 {
-		text.WriteString("\nTHE AGENT HAS ALREADY: " + strings.Join(has, ", ") + "\n")
+		text.WriteString("\nTHE AGENT HAS ALREADY: ")
+		text.WriteString(strings.Join(has, ", "))
+		text.WriteByte('\n')
 	}
 	if earlier != "" {
-		text.WriteString("\nEARLIER REQUEST (only to understand the current one)\n" + earlier + "\n")
+		text.WriteString("\nEARLIER REQUEST (only to understand the current one)\n")
+		text.WriteString(earlier)
+		text.WriteByte('\n')
 	}
-	text.WriteString("\nREQUEST\n" + request + "\n")
+	text.WriteString("\nREQUEST\n")
+	text.WriteString(request)
+	text.WriteByte('\n')
 	return text.String()
 }

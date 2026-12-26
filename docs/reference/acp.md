@@ -300,7 +300,9 @@ The server supports:
 - A turn that waits for the person, for example because the model takes no
   audio, ends the prompt with the reason. The next prompt goes on.
 - The modes Ask, Plan and Auto, and a model option with the models of
-  Crude's accounts.
+  Crude's accounts. A selection identifies both the account and the model.
+  The reply reflects the saved selection even when two accounts offer the
+  same model.
 - Crude's approvals as ACP permission requests. Crude's questions go to the
   client as forms when the client supports forms, and as permission
   requests when it does not.
@@ -315,7 +317,8 @@ Crude keeps its own accounts, so `authenticate` has nothing to do.
 Tests: `TestPromptStreamsTheAnswer`, `TestToolCallAsksForPermission`,
 `TestCancelStopsTheTurn`, `TestNewPromptReplacesTheRunningOne`,
 `TestSteeringJoinsTheTurn`, `TestListLoadAndResume`, `TestModesAndModel`,
-`TestQuestionsByPermission` and `TestQuestionsByForm` in `agent/acpserver`.
+`TestSwitchAccountWithSameModel`, `TestQuestionsByPermission` and
+`TestQuestionsByForm` in `agent/acpserver`.
 
 ## The SDK
 

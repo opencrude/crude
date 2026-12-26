@@ -1700,7 +1700,7 @@ steps:
 				evidence = append(history, archiveMsgs...)
 			}
 			a.setReviewEvidence(newPermissionEvidence(evidence))
-			resultCh := a.executeToolCalls(ctx, runCalls, batchEmit, blockResolveCh, step)
+			resultCh := a.executeToolCalls(ctx, runCalls, batchEmit, blockResolveCh)
 			for received := 0; received < len(runCalls); {
 				var r execResult
 				select {

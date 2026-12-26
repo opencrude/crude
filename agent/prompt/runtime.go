@@ -267,7 +267,9 @@ func workspaceMemory(handling string, records []WorkspaceMemoryRecord) string {
 		return ""
 	}
 	var text strings.Builder
-	text.WriteString("<workspace_memory>\n<handling>" + handling + "</handling>\n")
+	text.WriteString("<workspace_memory>\n<handling>")
+	text.WriteString(handling)
+	text.WriteString("</handling>\n")
 	for _, record := range records {
 		kind := record.Kind
 		if record.Pinned {

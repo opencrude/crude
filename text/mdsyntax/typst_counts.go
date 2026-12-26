@@ -28,7 +28,11 @@ func (c typstCounts) advance(own typstCounts) string {
 	var b strings.Builder
 	for kind, n := range c {
 		if n > 0 && own[kind] > 0 {
-			b.WriteString("#counter(" + typstCounters[kind] + ").update(n => n + " + strconv.Itoa(n) + ")\n")
+			b.WriteString("#counter(")
+			b.WriteString(typstCounters[kind])
+			b.WriteString(").update(n => n + ")
+			b.WriteString(strconv.Itoa(n))
+			b.WriteString(")\n")
 		}
 	}
 	return b.String()

@@ -47,6 +47,7 @@ type toolResults struct {
 	mu     sync.Mutex
 	seen   []string
 	images int // pictures in the last request
+	user   string
 }
 
 func (r *toolResults) all() string {
@@ -116,6 +117,11 @@ func recordingModel(t *testing.T) (*httptest.Server, *toolResults) {
 			}
 		}
 		content := last.content
+		if last.Role == "user" {
+			results.mu.Lock()
+			results.user = content
+			results.mu.Unlock()
+		}
 		switch {
 		case last.Role == "tool":
 			results.mu.Lock()
@@ -163,11 +169,14 @@ func runtime(t *testing.T, url string) *core.Runtime {
 	return runtimeWithModel(t, url, "fixture-model")
 }
 
-func runtimeWithModel(t *testing.T, url, model string) *core.Runtime {
+func runtimeWithModel(t *testing.T, url, model string, more ...provider.Account) *core.Runtime {
 	t.Helper()
 	home := t.TempDir()
 	accounts := map[string]provider.Account{"saved": {ID: "saved", ProviderID: "openai", APIKey: "saved-key", Label: "Fixture",
 		Connection: provider.Template{Name: "fixture", ProviderURL: url, APIStandard: "openai", AuthType: provider.AuthProtocol}}}
+	for _, account := range more {
+		accounts[account.ID] = account
+	}
 	agents := session.DefaultAgentsConfig()
 	p := agents.Profiles["default"]
 	p.Categories["default"] = session.CategoryConfig{AccountID: "saved", Model: model}
@@ -334,7 +343,8 @@ func userText(updates []acp.SessionUpdate) string {
 	var b strings.Builder
 	for _, u := range updates {
 		if u.UserMessageChunk != nil && u.UserMessageChunk.Content.Text != nil {
-			b.WriteString(u.UserMessageChunk.Content.Text.Text + "|")
+			b.WriteString(u.UserMessageChunk.Content.Text.Text)
+			b.WriteByte('|')
 		}
 	}
 	return b.String()
@@ -771,6 +781,36 @@ func TestListLoadAndResume(t *testing.T) {
 
 	if _, err := other.LoadSession(t.Context(), acp.LoadSessionRequest{SessionId: "missing", Cwd: root, McpServers: []acp.McpServer{}}); err == nil {
 		t.Fatal("loading a missing session succeeded")
+	}
+}
+
+func TestSwitchAccountWithSameModel(t *testing.T) {
+	endpoint, requests := recordingModel(t)
+	r := runtimeWithModel(t, model(t).URL, "fixture-model", provider.Account{
+		ID: "second", ProviderID: "openai", APIKey: "other-key", Label: "Second",
+		Connection: provider.Template{Name: "fixture", ProviderURL: endpoint.URL, APIStandard: "openai", AuthType: provider.AuthProtocol},
+	})
+	root := t.TempDir()
+	conn, _ := connect(t, r, root)
+	created, err := conn.NewSession(t.Context(), acp.NewSessionRequest{Cwd: root, McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := joinModel("second", "fixture-model")
+	resp, err := conn.SetSessionConfigOption(t.Context(), acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{
+		SessionId: created.SessionId, ConfigId: optionModel, Value: acp.SessionConfigValueId(want),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := currentValue(resp.ConfigOptions, optionModel); got != want {
+		t.Errorf("selected %q, want %q", got, want)
+	}
+	prompt(t, conn, created.SessionId, "please say switched")
+	requests.mu.Lock()
+	defer requests.mu.Unlock()
+	if !strings.Contains(requests.user, "please say switched") {
+		t.Fatalf("the second account received %q instead of the next prompt", requests.user)
 	}
 }
 

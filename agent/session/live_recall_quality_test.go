@@ -320,6 +320,9 @@ func recallCases(t *testing.T, db *sql.DB, count int) []recallCase {
 		c.at -= int64(30 * time.Minute)
 		all = append(all, c)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	all = all[len(all)/3:] // the first memories need some history
 	var out []recallCase
 	for i := range count {

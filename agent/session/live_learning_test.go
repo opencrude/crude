@@ -182,7 +182,10 @@ func TestLiveMemoryLearning(t *testing.T) {
 func memoryTexts(records []memory.Record) string {
 	var b strings.Builder
 	for _, r := range records {
-		b.WriteString(r.Title + " " + r.Content + "\n")
+		b.WriteString(r.Title)
+		b.WriteByte(' ')
+		b.WriteString(r.Content)
+		b.WriteByte('\n')
 	}
 	return b.String()
 }

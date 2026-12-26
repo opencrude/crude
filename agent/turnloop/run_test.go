@@ -1130,7 +1130,7 @@ func TestCancellationDoesNotStartQueuedBlockingMutation(t *testing.T) {
 	results := agent.executeToolCalls(ctx, []provider.ToolCall{
 		{ID: "command", Function: provider.FunctionCall{Name: "execute_command", Arguments: `{"command":"wait"}`}},
 		{ID: "write", Function: provider.FunctionCall{Name: "write_file", Arguments: `{"path":"x","content":"x"}`}},
-	}, func(AgentEvent) {}, nil, 1)
+	}, func(AgentEvent) {}, nil)
 	<-started
 	cancel()
 	<-results

@@ -205,7 +205,9 @@ func kittyFileOffer(uri string) string {
 	data := base64.StdEncoding.EncodeToString([]byte(uri + "\r\n"))
 	for len(data) > 0 {
 		n := min(4096, len(data))
-		out.WriteString(dropPrefix + "t=p:x=0:m=1;" + data[:n] + dropEnd)
+		out.WriteString(dropPrefix + "t=p:x=0:m=1;")
+		out.WriteString(data[:n])
+		out.WriteString(dropEnd)
 		data = data[n:]
 	}
 	out.WriteString(dropPrefix + "t=p:x=0:m=0;" + dropEnd + dropPrefix + "t=P:x=-1" + dropEnd)

@@ -25,7 +25,7 @@ func TestClosedApprovalChannelCancelsPendingQuestion(t *testing.T) {
 		Name: "question", Arguments: `{"questions":[{"header":"Build","question":"Which target?"}]}`,
 	}}
 	select {
-	case result := <-a.executeToolCalls(t.Context(), []provider.ToolCall{call}, func(AgentEvent) {}, responses, 1):
+	case result := <-a.executeToolCalls(t.Context(), []provider.ToolCall{call}, func(AgentEvent) {}, responses):
 		if !result.toolError || result.result.Outcome.State != toolresult.Cancelled {
 			t.Fatalf("closed response channel did not interrupt the question: %+v", result)
 		}
@@ -60,7 +60,7 @@ func TestParallelWaitsDoNotBlockCommandStop(t *testing.T) {
 			}
 			return tools.ToolResult{Content: "stopped"}, nil
 		}
-		results := a.executeToolCalls(ctx, calls, func(AgentEvent) {}, nil, 1)
+		results := a.executeToolCalls(ctx, calls, func(AgentEvent) {}, nil)
 		synctest.Wait()
 		select {
 		case result := <-results:
@@ -99,7 +99,7 @@ func TestToolBurstBackpressureAndCancel(t *testing.T) {
 			<-ctx.Done()
 			return tools.ToolResult{}, ctx.Err()
 		}
-		results := a.executeToolCalls(ctx, calls, func(AgentEvent) {}, nil, 1)
+		results := a.executeToolCalls(ctx, calls, func(AgentEvent) {}, nil)
 		synctest.Wait()
 		inFlight := len(started)
 		cancel()

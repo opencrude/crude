@@ -18,7 +18,11 @@ func TestARefusalIsNotACheckpoint(t *testing.T) {
 	all := func() string {
 		var b strings.Builder
 		for _, name := range []string{"intent", "work", "state", "continuation"} {
-			b.WriteString("<<<" + name + ">>>\n" + sections[name] + "\n")
+			b.WriteString("<<<")
+			b.WriteString(name)
+			b.WriteString(">>>\n")
+			b.WriteString(sections[name])
+			b.WriteByte('\n')
 		}
 		return b.String()
 	}
