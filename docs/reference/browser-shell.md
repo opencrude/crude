@@ -386,7 +386,11 @@ to Crude, whose navigation drawer follows the finger. The page never asks for
 full screen. Crude
 asks for the on-screen keyboard when the focus moves into text and puts it
 away when the focus leaves text, so a tap in a file or the composer opens the
-keyboard. The key bar shows only while the keyboard is up; otherwise its row
+keyboard. Text fields show their caret while the person can type: the keyboard
+is up, or Crude asked for it and the page did not report it gone. The page
+detects the keyboard from the height that it takes, so it can miss a floating,
+split or short one; the caret must not depend on that. The key bar shows only
+while the keyboard is up; otherwise its row
 goes to the terminal. The keyboard button toggles text entry. **•••**
 opens Alt, Home, End, page keys, Paste and the notification permission action.
 The latter never covers a terminal cell. Hardware keys and IME commits go

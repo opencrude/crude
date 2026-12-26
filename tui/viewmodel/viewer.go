@@ -54,9 +54,9 @@ func (m *App) syncViewer() {
 	}
 }
 
-// caretHidden reports a phone or tablet without its keyboard: no text field
-// shows a caret then (ui.Host.SetCaretHidden).
-func (m *App) caretHidden() bool { return m.touchViewer() && !m.viewer.keyboard.Shown() }
+// caretHidden reports a phone or tablet where the person cannot type now: no
+// text field shows a caret then (ui.Host.SetCaretHidden).
+func (m *App) caretHidden() bool { return m.touchViewer() && !m.viewer.keyboard.Typing() }
 
 // setTouch switches press handling, hint rows and the phone chrome between
 // a finger and a mouse.
@@ -171,6 +171,7 @@ func (m *App) syncSoftKeyboard(msg tea.Msg) {
 	m.viewer.editing = editing
 	if mode, send := m.viewer.keyboard.Next(m.softKeyboardMode(), tapped, typing); send {
 		hosted.ShowKeyboard(mode)
+		m.syncCaret()
 	}
 }
 
@@ -192,8 +193,15 @@ func (m *App) setViewerKeyboard(shown bool) {
 		return
 	}
 	if m.rootHost != nil {
-		m.rootHost.SetCaretHidden(m.caretHidden())
 		m.rootHost.MarkLayout()
+	}
+	m.syncCaret()
+}
+
+// syncCaret shows or hides every caret after the keyboard changed.
+func (m *App) syncCaret() {
+	if m.rootHost != nil {
+		m.rootHost.SetCaretHidden(m.caretHidden())
 	}
 	if m.windowManager != nil {
 		for _, fw := range m.windowManager.Windows() {

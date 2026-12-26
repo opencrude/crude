@@ -217,7 +217,7 @@ func newModel(ctx context.Context, service shellport.Startup, initial coreprotoc
 	if m.viewer = viewer; viewer != nil {
 		m.host.SetCoarsePointer(viewer.Touch())
 		m.keyboard.SetShown(viewer.KeyboardShown())
-		m.host.SetCaretHidden(viewer.Touch() && !m.keyboard.Shown())
+		m.host.SetCaretHidden(viewer.Touch() && !m.keyboard.Typing())
 	}
 	return m
 }
@@ -339,12 +339,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.host.SetCoarsePointer(v.Touch)
 			m.syncPhoneScreen()
 			m.keyboard.Reset()
-			m.host.SetCaretHidden(v.Touch && !m.keyboard.Shown())
+			m.host.SetCaretHidden(v.Touch && !m.keyboard.Typing())
 			m.layout()
 			return m, nil
 		case hostterm.KeyboardMsg:
 			m.keyboard.SetShown(v.Shown)
-			m.host.SetCaretHidden(m.viewer.Touch() && !m.keyboard.Shown())
+			m.host.SetCaretHidden(m.viewer.Touch() && !m.keyboard.Typing())
 			return m, nil
 		case hostterm.GestureMsg:
 			// Back leaves the folder picker or the search. The list of
@@ -668,6 +668,7 @@ func (m *Model) syncKeyboard(msg tea.Msg) {
 	release, tapped := msg.(tea.MouseReleaseMsg)
 	if next, send := m.keyboard.Next(mode, tapped && release.Button == tea.MouseLeft, false); send {
 		m.viewer.ShowKeyboard(next)
+		m.host.SetCaretHidden(!m.keyboard.Typing())
 	}
 }
 
