@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/cancelreader"
 
+	"crude/internal/audiodevice"
 	"crude/internal/termstream"
 )
 
@@ -38,6 +39,10 @@ type Terminal struct {
 	// keyboard in one of the termstream keyboard modes. ShowKeyboard calls
 	// it off the program's goroutine.
 	Keyboard func(mode byte)
+	// Sound, when set, opens the viewer's microphone and speakers for a
+	// voice activity: the person's own device, not the computer that runs
+	// this shell.
+	Sound audiodevice.Opener
 	// PickFiles, when set, asks the viewer to let the person choose files
 	// on the device and offer them as a drop at the zero-based cell.
 	PickFiles func(x, y int)

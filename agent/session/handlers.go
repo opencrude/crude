@@ -550,6 +550,7 @@ func (s *Session) UpdateWorkspaceDefaults(settings setting.App) {
 	s.workspaceCfg.Memory = settings.Memory
 	s.workspaceCfg.Capabilities = settings.Capabilities
 	s.workspaceCfg.Safety = settings.Safety
+	s.workspaceCfg.Voice = setting.CloneVoice(settings.Voice)
 	s.rebuildEffectiveConfigLocked()
 	s.wakeAllRecoveries()
 }

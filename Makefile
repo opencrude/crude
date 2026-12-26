@@ -45,6 +45,7 @@ test-tui: ensure-libghostty protocol-check
 
 # Fast pre-merge coverage: components, frame-state seeds and reviewed actions.
 test-ui-state: ensure-libghostty
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(Voice|Dictation|RelayConversation|RealtimeAnswersTheCall)' ./agent/voice ./core ./workspace/fileio ./tui/screens/settingspages ./tui/viewmodel ./tui/voicecall
 	go test -count=1 -timeout=90s ./internal/filelink
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(MarkdownFileLinksLeaveMountsAsText|WorkspaceTrustSaveBusyAndFailure|AnalysisTrustFailureKeepsRestrictedModeAvailable)' ./tui/rendering ./tui/viewmodel ./core
 	cd third_party/glamour && go test -mod=readonly -count=1 -timeout=90s ./...
@@ -108,6 +109,7 @@ test-syntax:
 # The browser client, built for the web, run in Node against a real core
 # endpoint with the vendored ghostty-web terminal. Needs Node 22 or later.
 test-browser: ensure-libghostty
+	node --test app/testdata/voice-device.test.mjs
 	. scripts/libghostty_env.sh && CRUDE_BROWSER_E2E=1 go test ./app -count=1 -timeout=5m -run '^TestBrowser'
 
 # Neutral data/transport must not acquire a native-parser dependency. The nested

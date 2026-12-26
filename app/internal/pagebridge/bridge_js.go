@@ -147,6 +147,9 @@ func (p pageEvents) Touch(state termstream.Touch) {
 
 func (p pageEvents) RunOn(choice string) { p.send("run-on", choice) }
 
+// Sound drives the page's microphone and speakers (audio.js).
+func (p pageEvents) Sound(payload []byte) { p.send("sound", bytesToJS(payload)) }
+
 func sizeFromJS(o js.Value) termstream.Size {
 	number := func(name string) int {
 		v := o.Get(name)
@@ -214,6 +217,12 @@ func connectFromPage(options js.Value, run Runner) js.Value {
 			s.Event(termstream.Event{Kind: args[0].String(), Key: args[1].String()})
 		}
 	})
+	// audio carries one period of the page's sound devices.
+	method("audio", func(args []js.Value) {
+		if len(args) == 1 {
+			s.Audio(bytesFromJS(args[0]))
+		}
+	})
 	method("answer", func(args []js.Value) {
 		if len(args) == 1 {
 			s.Answer(args[0].Truthy())
@@ -226,7 +235,7 @@ func connectFromPage(options js.Value, run Runner) js.Value {
 	method("close", func([]js.Value) {
 		s.Close()
 		cancel()
-		for _, name := range []string{"input", "resize", "event", "answer", "close"} {
+		for _, name := range []string{"input", "resize", "event", "audio", "answer", "close"} {
 			handle.Set(name, closedMethod)
 		}
 		for _, f := range funcs {

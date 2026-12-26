@@ -92,6 +92,9 @@ func (m *App) handleProductControl(msg shellport.ControlRequestMsg) (tea.Cmd, bo
 			return fail(control.Denied, "floating owner owns input")
 		}
 	}
+	if strings.HasPrefix(r.CommandID, "voice.") {
+		return m.handleVoiceControl(msg), true
+	}
 	result := control.Result{State: control.Applied}
 	invalid := func(err error) (tea.Cmd, bool) { return fail(control.Invalid, err.Error()) }
 	switch r.CommandID {

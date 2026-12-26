@@ -704,6 +704,13 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		stop = m.currentStopTarget(agentID).key()
 	}
 	screen.SetStopTarget(stop)
+	readTarget := ""
+	if m.chat.speechAvailable && !activity.Active && m.voice.activity == "" && agentID == m.activeAgentTabID() {
+		if id, _ := activeML.LastReply(); id != "" {
+			readTarget = agentID + "\x00" + id
+		}
+	}
+	screen.SetReadTarget(readTarget)
 	screen.SetTurnReview(m.turnReview(projection, agentID, activity.Active))
 	owner := m.ws.SessionForAgent(agentID)
 	available := owner != nil && owner.AgentID == agentID && owner.CanIncognito && !activity.Active && activity.Status.TurnGeneration == 0

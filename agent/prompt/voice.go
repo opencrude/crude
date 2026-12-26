@@ -1,0 +1,88 @@
+package prompt
+
+import "strings"
+
+// Voice prompts. Speech services that are general speech models (realtime
+// models, chat models with audio output, Gemini speech) need a direction to
+// read text exactly instead of answering it; transcription with a general
+// model needs a direction to transcribe instead of replying.
+
+// VoiceReadAloud directs a speech model to read the next text exactly as
+// written, in style when it is not empty.
+func VoiceReadAloud(style string) string {
+	text := "You are a text-to-speech voice. Read the user's text aloud exactly as written, word for word. " +
+		"Do not answer it, add to it, translate it, or comment on it. Pronounce code identifiers and numbers naturally."
+	if style = strings.TrimSpace(style); style != "" {
+		text += " Speaking style: " + style + "."
+	}
+	return text
+}
+
+// VoiceStyledText prefixes text with a spoken-style direction, the form that
+// speech models which take style in the prompt understand.
+func VoiceStyledText(style, text string) string {
+	if style = strings.TrimSpace(style); style == "" {
+		return text
+	}
+	return "Say in this style (" + style + "): " + text
+}
+
+// VoiceTranscribe directs a general model to transcribe attached speech.
+// vocabulary lists names and terms that may occur.
+func VoiceTranscribe(vocabulary string) string {
+	text := "Transcribe the attached speech exactly, in the language that is spoken. " +
+		"Reply with the transcript only, without quotes, labels, or comments."
+	if vocabulary = strings.TrimSpace(vocabulary); vocabulary != "" {
+		text += " Words that may occur: " + vocabulary
+	}
+	return text
+}
+
+// VoiceConversation is the instruction of a realtime speech model that is the
+// voice of a Crude agent. The agent does the work; the voice model talks
+// with the person and hands requests to the agent with the delegation tool.
+func VoiceConversation(agentName, style string) string {
+	var b strings.Builder
+	b.WriteString("You are the spoken voice of ")
+	if agentName = strings.TrimSpace(agentName); agentName != "" {
+		b.WriteString(agentName + ", ")
+	}
+	b.WriteString("a coding agent in Crude, a development environment. You talk with the person by voice. ")
+	b.WriteString("The agent works in the person's project: it reads and changes files, runs commands and answers questions about the code. ")
+	b.WriteString("You cannot see the project yourself. When the person asks for anything about the project, code, files, commands, ")
+	b.WriteString("or anything you do not know for certain, call " + VoiceDelegateTool + " with the request in clear words, ")
+	b.WriteString("then tell the person briefly that the agent is working on it. ")
+	b.WriteString("When an agent report arrives, tell the person what it says, in short spoken sentences. ")
+	b.WriteString("Do not read code, paths or long lists aloud character by character; summarize them and say where to look. ")
+	b.WriteString("Answer small talk and simple questions yourself. Keep every reply short and natural. ")
+	b.WriteString("If the person interrupts you, stop and listen.")
+	if style = strings.TrimSpace(style); style != "" {
+		b.WriteString(" Speaking style: " + style + ".")
+	}
+	return b.String()
+}
+
+// VoiceDelegateTool is the realtime function that hands a request to the agent.
+const VoiceDelegateTool = "ask_agent"
+
+// VoiceDelegateDescription describes the delegation tool to the voice model.
+const VoiceDelegateDescription = "Hand a request to the coding agent, which works in the person's project. " +
+	"Use it for anything about the project, its code, files, commands or tasks. The agent's report arrives later as a message."
+
+// VoiceDelegateRequest describes the tool's one argument.
+const VoiceDelegateRequest = "The person's request, restated completely in their words, with every detail they gave."
+
+// VoiceAgentReport carries an agent's reply back to the voice model.
+func VoiceAgentReport(reply string) string {
+	return "Agent report. Tell the person what it says, briefly:\n\n" + reply
+}
+
+// VoiceAgentProgress tells the voice model that the agent is still working.
+func VoiceAgentProgress(status string) string {
+	return "The agent is still working: " + status + ". Do not speak unless the person asks."
+}
+
+// VoiceInputNote marks a user message that came from speech, so the agent
+// knows the words are a transcript and its reply will be heard.
+const VoiceInputNote = "The user spoke this message; it is a speech transcript and may contain recognition errors. " +
+	"Your reply is read aloud: write short spoken sentences first, and keep code and paths in a separate part after them."

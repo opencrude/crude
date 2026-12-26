@@ -1034,6 +1034,17 @@ stops that same run while the prompt still says Waiting. Both shells must settle
 one row, keep a newer draft and send the note exactly once as history on the
 next explicit turn. Reopening must not run the model. These tests use no external model.
 
+### Voice acceptance
+
+`TestVoiceConnectedRelayAndControl` connects the real shell to separate local
+transcription, model and speech services. It checks human confirmation, a stale
+Stop, the typed draft and device shutdown. `TestVoiceLiveSteersRunningAgent`
+uses a live WebSocket hand-off during a running turn and checks the response
+returns to the same call. `TestVoiceDesktopResizePlainTerminal` checks the same
+plain window at both sides of the compact breakpoint. See the [Windows resize
+capture](windows-visual-capture.md#resize-one-running-window) for live checks.
+These fixtures never need the user's microphone or accounts.
+
 ### Streaming separator and thinking pane acceptance
 
 `TestFollowupVisualAcceptance` uses `CRUDE_VISUAL_FOLLOWUP=questions`,

@@ -23,16 +23,19 @@ type SubPaneContentFn func(paneID string, width, maxH, spinFrame int, expanded b
 
 type Renderer struct {
 	// pad is the shell's side padding (SetContentPad), used once padSet.
-	pad        int
-	padSet     bool
-	phone      bool // SetPhone
-	vl         itemList
-	extScroll  *ui.ScrollModel
-	paneScroll *ui.ScrollModel
-	sync       *MessageSync
-	compact    *CompactToolRows // allocated only by a compact child view
-	theme      *theme.Theme
-	sourceID   uint64
+	pad              int
+	padSet           bool
+	phone            bool // SetPhone
+	lastReply        *conversation.ChatMessage
+	lastReplyVersion uint64
+	lastReplySource  *MessageSync
+	vl               itemList
+	extScroll        *ui.ScrollModel
+	paneScroll       *ui.ScrollModel
+	sync             *MessageSync
+	compact          *CompactToolRows // allocated only by a compact child view
+	theme            *theme.Theme
+	sourceID         uint64
 	// renderSeq stamps every item render. It never repeats within this
 	// Renderer, so a replaced item cannot reuse the stamp of the one it
 	// replaced.
@@ -1224,18 +1227,27 @@ func (r *Renderer) Update(_ tea.Msg) (*Renderer, tea.Cmd) {
 	return r, nil
 }
 
-// LastAssistantText returns the content of the most recent
-// assistant message, or "" if there isn't one. Used by the
-// right-click "Copy last assistant" item.
-func (r *Renderer) LastAssistantText() string {
-	for _, msg := range slices.Backward(r.sync.Messages) {
-
-		if msg.Role == "assistant" && msg.Content != "" {
-			return msg.Content
+// LastReply returns the ID and text of the latest assistant row. Cache the
+// lookup, including misses, so a long tail of tool rows is not scanned on
+// every paint of the activity strip.
+func (r *Renderer) LastReply() (string, string) {
+	if r.lastReplySource != r.sync || r.lastReplyVersion != r.Version() {
+		r.lastReplySource, r.lastReplyVersion, r.lastReply = r.sync, r.Version(), nil
+		for _, msg := range slices.Backward(r.sync.Messages) {
+			if msg.Role == conversation.RoleAssistant && msg.Content != "" {
+				r.lastReply = msg
+				break
+			}
 		}
 	}
-	return ""
+	if r.lastReply == nil {
+		return "", ""
+	}
+	return r.lastReply.InternalID, r.lastReply.Content
 }
+
+// LastAssistantText returns the most recent reply for copy and playback.
+func (r *Renderer) LastAssistantText() string { _, text := r.LastReply(); return text }
 
 // Render produces the visible chat lines for subpane projections.
 func (r *Renderer) Render(width int) []string {

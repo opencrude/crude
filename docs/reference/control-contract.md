@@ -250,6 +250,11 @@ changing the caller's session target.
 Domain operations may run headless; shell operations
 never select whichever shell or tab happens to be focused.
 
+[Voice](voice.md#self-control) addresses an exact shell, session and agent.
+`voice.inspect` does not expose utterances. `voice.start` requests a human-only
+device confirmation. It does not record on admission. `voice.end_turn`,
+`voice.interrupt` and `voice.stop` also require the inspected call ID.
+
 `composer.inspect` is an explicit own-draft read, never part of generic shell or
 performance inspection. It reports `pending_pastes` from the existing Send
 barrier, so an automation caller can observe attachment readiness before one

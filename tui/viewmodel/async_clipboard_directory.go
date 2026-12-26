@@ -932,6 +932,7 @@ func (m *App) StopAsyncIO() {
 }
 
 func (m *App) stopAsyncIO() {
+	m.stopVoice()
 	m.cancelDesktopDrop()
 	m.stopOutgoing()
 	m.editor.cancelConfiguration()

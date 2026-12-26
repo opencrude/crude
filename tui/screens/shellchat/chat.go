@@ -77,6 +77,7 @@ type Screen struct {
 	review                *activityAction[TurnReview]
 	reviewData            TurnReview
 	stopTarget            string
+	readTarget            string
 	runActions            ui.ActionSpans
 	activityWidth         int
 	agentID               string
@@ -520,6 +521,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			width -= size.W + 1
 		}
 		width = s.layoutReview(ctx, width)
+		width = s.layoutReadAloud(ctx, width)
 		s.activityWidth = width
 		s.activityStrip.Update(s.activity, width, s.th, s.tokens)
 		line, interactive := s.activityStrip.Presentation(s.activityFrame)

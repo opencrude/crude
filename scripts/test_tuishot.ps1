@@ -50,6 +50,9 @@ try {
     Assert-Failure { Test-CaptureSteps @('video:stop') } 'requires video:start'
     Assert-Failure { Test-CaptureSteps @('record:121') } 'duration'
     Assert-Failure { Test-CaptureSteps @('record:8','video:start') } 'one recording'
+    Test-CaptureSteps @('resize:50x14','resize:106x30','quit:F9')
+    Assert-Failure { Test-CaptureSteps @('resize:narrow') } 'resize needs a grid'
+    Assert-Failure { Test-CaptureSteps @('video:start','resize:50x14','video:stop') } 'outside a recording'
     Test-CaptureSteps @("key:F3", "await:READY phase=1", "quit:F9")
     Assert-Failure { Test-CaptureSteps @("quit:F9", "key:F4") } "final capture step"
     [IO.File]::WriteAllText($env:CRUDE_CAPTURE_EVIDENCE, "READY phase=1`n")

@@ -58,7 +58,7 @@ export class DeviceShell {
     } });
     const call = (method) => (...args) => worker.postMessage({ method, args });
     return {
-      input: call('input'), resize: call('resize'), event: call('event'), answer() {},
+      input: call('input'), resize: call('resize'), event: call('event'), audio: call('audio'), answer() {},
       close() {
         call('close')();
         timer ||= setTimeout(end, STOP_WAIT);

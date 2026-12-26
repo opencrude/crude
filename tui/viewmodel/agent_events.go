@@ -49,19 +49,20 @@ func (m *App) memoryContextPaths() []string {
 func (m *App) SetCommandExampleContext(text string) { m.chat.commandExampleContext = text }
 
 type inputAdmissionMsg struct {
-	workspace       shellport.Workspace
-	workspaceGen    uint64
-	session         *workspace.Session
-	intent          *session.InputAdmissionIntent
-	agentID         string
-	draftRevision   uint64
-	draftEpoch      uint64
-	input           provider.UserInput
-	referenceLabels []string
-	references      []sessiondb.Reference
-	result          session.InputAdmissionResult
-	submitted       time.Time
-	skipHistory     bool
+	voiceSeq, voiceSubmission uint64
+	workspace                 shellport.Workspace
+	workspaceGen              uint64
+	session                   *workspace.Session
+	intent                    *session.InputAdmissionIntent
+	agentID                   string
+	draftRevision             uint64
+	draftEpoch                uint64
+	input                     provider.UserInput
+	referenceLabels           []string
+	references                []sessiondb.Reference
+	result                    session.InputAdmissionResult
+	submitted                 time.Time
+	skipHistory               bool
 }
 
 func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, draftRevision uint64) tea.Cmd {
@@ -90,7 +91,7 @@ func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, dr
 		}
 		return nil
 	}
-	frontend := owner.SessionsByAgent()[sessionID]
+	frontend := owner.SessionForAgent(sessionID)
 	skipHistory := !frontend.RetainPrompts()
 	labels := m.referenceLabels(input.ReferenceIDs)
 	var references []sessiondb.Reference
@@ -141,7 +142,7 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 		return nil
 	}
 	if msg.workspace == nil || msg.workspace != m.ws || msg.workspaceGen != m.workspaces.switchGen.Load() ||
-		msg.session == nil || m.ws.SessionsByAgent()[msg.agentID] != msg.session {
+		msg.session == nil || m.ws.SessionForAgent(msg.agentID) != msg.session {
 		delete(m.composer.admissions, msg.intent)
 		return nil
 	}
@@ -163,7 +164,8 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 			return nil
 		}
 		m.syncAgentMessages(msg.agentID, true)
-		if m.ActiveSession == msg.session && m.AgentView.ActiveID() == msg.agentID &&
+		m.voiceAdmission(msg)
+		if msg.voiceSeq == 0 && m.ActiveSession == msg.session && m.AgentView.ActiveID() == msg.agentID &&
 			m.composer.input.DraftEpoch() == msg.draftEpoch && m.composer.input.ClearInputAtRevision(msg.draftRevision) {
 			m.persistComposerDraftIfChanged()
 		}
@@ -178,6 +180,7 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 		// admission, so it must not make a separate promise in the footer.
 		return historyCmd
 	case workspace.InputAdmissionRejected:
+		m.voiceAdmission(msg)
 		delete(m.composer.admissions, msg.intent)
 		if m.Feedback != nil {
 			if _, uncertain := errors.AsType[*coreclient.UncertainError](msg.result.Err); uncertain {
@@ -326,6 +329,7 @@ func (m *App) presentAgentReduction(change workspace.AgentReduction) tea.Cmd {
 		m.syncAgentMessages(id, false)
 	}
 	m.applyAgentEffects(change.AgentID, change.Effects)
+	voice := m.followVoiceReply(change.AgentID, change.Effects.Done != nil || change.Effects.Error != nil)
 	if change.ChildCompleted {
 		if node := m.ws.AgentMgr().Node(change.AgentID); node != nil {
 			m.publishSubAgentTerminalStatus(node.ID, node.Label, node.Category, node.State.Status)
@@ -343,11 +347,11 @@ func (m *App) presentAgentReduction(change workspace.AgentReduction) tea.Cmd {
 		if node := m.ws.AgentMgr().Node(done.AgentID); node != nil && node.State != nil {
 			generation = node.State.TurnIdentity.Generation
 		}
-		return func() tea.Msg {
+		return tea.Batch(voice, func() tea.Msg {
 			return agentResultFeedbackMsg{agentID: done.AgentID, reason: done.Reason, generation: generation}
-		}
+		})
 	}
-	return nil
+	return voice
 }
 
 // applyAgentEffects projects neutral reducer output into this shell. The

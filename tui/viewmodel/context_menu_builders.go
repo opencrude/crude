@@ -1119,6 +1119,21 @@ func (c *composerFeature) replaceRefSpans(spans []input.RefRange, newLabel strin
 func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	st := &ui.ContextMenuState{Title: "Chat", CheckRight: true}
 	agentID := m.AgentView.ActiveID()
+	if m.chat.speechAvailable && m.chat.screen != nil && m.voice.activity == "" {
+		if rect, ok := m.screenRectOf(m.chat.screen.VirtualList().ID()); ok {
+			if row, ok := m.chat.screen.MessageAtLocalY(mouse.Y - rect.Y); ok {
+				if n := m.AgentView.ActiveNode(); n != nil {
+					if reply, ok := m.chatCanonicalMessage(n.State, row.ID); ok && reply.Role == conversation.RoleAssistant && reply.Content != "" {
+						st.Sections = append(st.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: "Read aloud", Action: func() {
+							if m.AgentView.ActiveNode() == n && m.voice.activity == "" {
+								m.runDetachedAsyncCmd(m.readAloud(reply.Content))
+							}
+						}}}})
+					}
+				}
+			}
+		}
+	}
 	if m.canRetryAgentRecovery(agentID) {
 		status := m.ws.AgentMgr().Node(agentID).State.RecoveryStatus()
 		st.Sections = append(st.Sections, ui.ContextMenuSection{

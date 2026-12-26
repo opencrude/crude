@@ -133,6 +133,7 @@ func (p *pageLog) PickFiles(cell termstream.Cell) {
 	p.mu.Unlock()
 }
 func (p *pageLog) Ahead(termstream.Ahead) {}
+func (p *pageLog) Sound([]byte)           {}
 
 func (p *pageLog) Touch(state termstream.Touch) {
 	p.mu.Lock()

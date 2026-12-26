@@ -7,6 +7,7 @@ import (
 
 // chatFeature holds the chat view's screen, geometry and file reference requests.
 type chatFeature struct {
+	speechAvailable       bool
 	commandExampleContext string
 	areaHeight            int
 	reflowContentW        int

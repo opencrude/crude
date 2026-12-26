@@ -216,3 +216,35 @@ func TestTrackedWriteRejectsParentSymlinkSwapAfterWAL(t *testing.T) {
 		t.Fatalf("write escaped through swapped parent: data=%q err=%v", data, readErr)
 	}
 }
+
+func TestVoiceBinaryWriteUsesExactHistoryAndRejectsLateEdits(t *testing.T) {
+	e := newMutationEditor(t, "voice-test")
+	path := filepath.Join(t.TempDir(), "audio", "speech.wav")
+	write, err := e.PrepareBinaryWrite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := []byte{0, 255, 1, 2, 3}
+	prepared, completed := false, false
+	err = write(t.Context(), data, func(r MutationReceipt) (MutationComplete, error) {
+		target := r.Paths[len(r.Paths)-1]
+		prepared = target.Before.Kind == MutationAbsent && string(target.After.Bytes) == string(data)
+		return func(_ string, committed bool) error { completed = committed; return nil }, nil
+	})
+	if err != nil || !prepared || !completed {
+		t.Fatalf("history prepare/commit=%v/%v: %v", prepared, completed, err)
+	}
+	write, err = e.PrepareBinaryWrite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("later edit"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := write(t.Context(), data, nil); err == nil {
+		t.Fatal("overwrote a newer file")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "later edit" {
+		t.Fatal("lost later edit", err)
+	}
+}
