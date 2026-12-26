@@ -1043,10 +1043,11 @@ does not come when a memory from it does.
   ended it at once, so the memories of a task were usually lost.
 - The list starts with the oldest memory and grows at its end. A list larger
   than 96 KiB is read in parts of at most 96 KiB, up to six at once, and a part
-  that fails does not lose the others. The model then reads the full text of the
-  picks, also seeing what the agent already has, so an old rule whose replacement
-  it got earlier is not sent, and keeps at most eight. No memory is left out
-  for size. Each part is a
+  that fails does not lose the others. Each part gives up to 24 candidates. The
+  model then reads their full text, also seeing what the agent already has, so an
+  old rule whose replacement it got earlier is not sent, and keeps at most eight,
+  facts about what the work touches first. No memory is left out for size. Each
+  part is a
   message of its own, before the request and the actions, so a provider reuses
   it: in a test through the proxy, 99 percent of the input of the second choice
   was cached, and none when the list and the request shared a message. A

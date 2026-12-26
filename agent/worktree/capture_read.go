@@ -246,7 +246,9 @@ func behindJunction(root, path string) bool {
 // writeBaseline writes the files of a baseline into a new, private checkout.
 // A file under a link of the baseline is refused before anything is written.
 // Folders and files are made through a root anchored at the checkout, so a
-// link that appears there while Crude writes cannot send a write outside it.
+// link that appears there while Crude writes cannot send their writes outside
+// it. Links are made by path after a check of their folders: nothing else
+// writes a new checkout before its first use.
 func writeBaseline(ctx context.Context, root string, baseline map[string]File) error {
 	paths := slices.Sorted(maps.Keys(baseline))
 	folders := map[string]bool{}

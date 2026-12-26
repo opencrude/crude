@@ -116,7 +116,8 @@ func TestMemoryCorrectionReachesNextSessionWithoutReinforcingOldAdvice(t *testin
 		Restated: []memory.Restatement{{ID: old.ID, Evidence: []int{index}}},
 		Feedback: []memory.Assessment{{ID: old.ID, Revision: old.Revision, Kind: memory.FeedbackContradicted, Observation: &index, Quote: correction}},
 	}, func(input string) {
-		if !strings.Contains(input, old.Content) {
+		// The review of standing rules leaves a contradicted rule out.
+		if strings.Contains(input, "NEW TURNS:") && !strings.Contains(input, old.Content) {
 			t.Error("curator did not see the original assertion")
 		}
 	})
