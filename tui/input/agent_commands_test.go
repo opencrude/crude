@@ -1,6 +1,7 @@
 package input
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,7 +51,8 @@ func TestAgentCommandsFollowCrudesOwn(t *testing.T) {
 		t.Fatalf("selected %+v", item)
 	}
 	model.SetAgentCommands("", nil)
-	if model.SlashActive() {
+	// A command of Crude can still match the typed text.
+	if slices.ContainsFunc(model.SlashFiltered(), func(c CmdInfo) bool { return c.Name == "review" || c.Name == "init" }) {
 		t.Fatalf("the command of another agent stays in the list: %+v", model.SlashFiltered())
 	}
 }
