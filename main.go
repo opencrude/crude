@@ -11,12 +11,16 @@ import (
 
 	"crude/agent/harness"
 	"crude/app"
+	"crude/core/shellaccess"
 	"crude/internal/clipboard"
 	"crude/internal/console"
 	"crude/workspace/docsave"
 )
 
 func main() {
+	if code, handled := shellaccess.RunHelper(os.Args[1:]); handled {
+		os.Exit(code)
+	}
 	if code, handled := docsave.RunHelper(os.Args[1:]); handled {
 		os.Exit(code)
 	}
