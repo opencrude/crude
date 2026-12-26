@@ -694,6 +694,14 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		id, _ := action.Payload.(string)
 		m.closeAgentPromptTab(id)
 		return nil
+	case "chat.access":
+		key, _ := action.Payload.(string)
+		id, _, _ := strings.Cut(key, "\x00")
+		target, _ := shellAccessTarget(id, m.ws.ShellRights(id))
+		if key != "" && key == target {
+			return m.toggleAgentAccess(id)
+		}
+		return nil
 	case "chat.read-aloud":
 		if renderer := m.activeMsgList(); renderer != nil && m.voice.activity == "" && m.chat.speechAvailable {
 			id, text := renderer.LastReply()

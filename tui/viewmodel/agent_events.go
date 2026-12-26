@@ -319,6 +319,7 @@ func (m *App) presentAgentReduction(change workspace.AgentReduction) tea.Cmd {
 		// inventory/navigation event and must never activate or hydrate a draft.
 		for _, id := range change.ChangedAgents {
 			m.syncAgentMessages(id, false)
+			m.syncAccessPrompt(id)
 		}
 		return nil
 	}
@@ -340,6 +341,9 @@ func (m *App) presentAgentReduction(change workspace.AgentReduction) tea.Cmd {
 		m.dismissAgentPromptFor(change.AgentID)
 		m.handleSubPaneCompletion(change.AgentID)
 		m.endGuest(change.AgentID)
+	}
+	for _, id := range change.ChangedAgents {
+		m.syncAccessPrompt(id)
 	}
 	m.syncAgentWindowTabs()
 	if done := change.Effects.Done; done != nil {

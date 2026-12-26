@@ -43,7 +43,7 @@ them, are in [code layout](../reference/code-layout.md).
 |---|---|
 | `main.go` | The `crude` command (`go run .`). |
 | `app/` | CLI, application config, core spawning. Private owners: `app/internal/browsersession/`, `app/internal/configfile/`, `app/internal/corefiles/`, `app/internal/dataupdate/`, `app/internal/desktop/`, `app/internal/releaseupdate/`, `app/internal/webclient/`, `app/internal/webpage/`. |
-| `core/` | Retained actor; private watcher, receipt journal, publication log, Git adapters, RPC binding, resource lanes and first-save ordering in `internal/`; public peers and seams in `coreclient/`, `coreprotocol/`, `corewire/`, `shellport/` (with `shellport/remote/`), `projectpath/`, `remoteaccess/`, `remoteconn/`; test extensions `wiretest/`, `wirefault/`. |
+| `core/` | Retained actor; private watcher, receipt journal, publication log, Git adapters, RPC binding, resource lanes and first-save ordering in `internal/`; public peers and seams in `coreclient/`, `coreprotocol/`, `corewire/`, `shellaccess/`, `shellport/` (with `shellport/remote/`), `projectpath/`, `remoteaccess/`, `remoteconn/`; test extensions `wiretest/`, `wirefault/`. |
 | `workspace/` | Per-project composition plus `agentstate/`, `commandrun/`, `docsave/`, `document/`, `eventbus/`, `fileio/`, `fileops/`, `folderkind/`, `gitrepo/`, `historyruntime/`, `kernelruntime/`, `langserver/`, `localhistory/`, `projectcontext/`, `projectstore/`, `promptrefs/`, `subpane/`, `terminalruntime/`, `transcript/`, `workstatus/`. |
 | `agent/` | Group: `turnloop/` (the turn loop), `session/`, `sessiondb/`, `provider/`, `prompt/`, `tools/`, `voice/`, `codexio/`, `capability/`, `collaboration/`, `acpserver/`, `harness/`, `docconv/`, `hostshell/`, `mcpclient/`, `memory/`, `plan/`, `prompthistory/`, `safety/`, `skills/`, `toolstore/`, `webmcp/`, `websearch/`, `worktree/`. |
 | `tui/` | `tui/` itself hosts the Bubble Tea program; its parts are listed under Terminal UI below. |
@@ -85,6 +85,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `core/projectpath/` | Bounded directory browsing and folder creation before attachment. `workspace/folderkind` owns native directory identity and home, personal-folder and volume-root classification for admission and service defaults. |
 | `core/corewire/` | Bounded framed transport (local socket, paired web link). |
 | `core/coreclient/` | Client multiplexer and detached read mirrors (`WorkspaceView`). |
+| `core/shellaccess/` | One private, OS-approved connection for agent commands or a terminal. See [shell access](../reference/elevation.md). |
 | `core/shellport/` | The `shellport.Workspace` seam the TUI consumes; `core/shellport/remote` is the CLI runtime path. |
 | `tui/desktopnotify/` | Native desktop notifications for one shell process: `backend_windows.go` (WinRT toasts), `backend_linux.go` (freedesktop D-Bus), `backend_darwin.go` (not yet implemented), `backend_other.go`. Delivery only; policy is in `tui/viewmodel/desktop_notices.go` ([desktop notifications](../reference/desktop-notifications.md)). |
 | `assets/` | Brand images; `assets.IconPNG` is the notification icon. `assets/fonts/` holds Crude RTL, the right-to-left fallback font the installers register, which also draws Crude's own symbols such as the Errand usage ring (built by `scripts/build_rtl_font.py`, [bidi](../reference/bidi.md#fonts)). |

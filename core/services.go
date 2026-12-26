@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"crude/workspace/gitrepo"
+	"crude/workspace/terminalruntime"
 
 	"crude/agent/collaboration"
 	"crude/agent/memory"
@@ -351,6 +352,15 @@ func (a *actor) applyService(request coreprotocol.Request, result coreprotocol.R
 				if root := a.ws.AgentMgr.OrchestratorFor(in.AgentID); root != nil {
 					a.changed([]string{root.ID})
 				}
+			}
+		case coreprotocol.ShellAccess:
+			var in coreprotocol.ShellAccessRequest
+			if rpccall.DecodeRequest(request, &in) == nil && in.Decision.AgentID != "" {
+				a.changed([]string{in.Decision.AgentID})
+			}
+			var info terminalruntime.Info
+			if decode(result.Payload, &info) == nil && info.ID != "" {
+				a.broadcast(coreprotocol.Change{Terminals: []string{info.ID}})
 			}
 		case coreprotocol.AgentPlanMode:
 			var in coreprotocol.AgentPlanModeRequest

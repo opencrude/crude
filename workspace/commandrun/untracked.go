@@ -42,9 +42,13 @@ func (m *Manager) startUntracked(shell *command.Shell, command, cwd string, time
 		return nil, errors.New("async command manager is closing")
 	}
 	m.startWg.Add(1)
+	grant := m.grant
 	tempDir, resolve, observe := m.tempDir, m.shell, m.settleObserver
 	m.mu.Unlock()
 	defer m.startWg.Done()
+	if shell != nil || opts != nil && (opts.Prepare != nil || len(opts.DirectArgv) > 0) {
+		grant = nil
+	}
 	if interactive != nil && interactive.Shell.Path != "" {
 		shell = &interactive.Shell
 	} else if shell == nil {
@@ -92,60 +96,17 @@ func (m *Manager) startUntracked(shell *command.Shell, command, cwd string, time
 	c.Stderr = state
 	c.Cancel = func() error { state.killGroup(); return nil }
 
-	var outputDone <-chan struct{}
-	start := c.Start
-	if interactive != nil {
-		state.interactionLease = make(chan struct{}, 1)
-		start = func() error {
-			var startErr error
-			state.input, outputDone, startErr = startInteractiveProcess(c, interactive.TTY, state)
-			return startErr
-		}
-	}
 	if err := opts.checkStart(); err != nil {
 		cancel()
 		cleanup()
 		return nil, err
 	}
-	if err := start(); err != nil {
+	outputDone, err := state.launch(ctx, grant, interactive)
+	if err != nil {
 		cancel()
 		cleanup()
 		return nil, fmt.Errorf("failed to start command: %w", err)
 	}
-	state.info.PID = c.Process.Pid
-	tree, err := ownProcessTree(c)
-	if err != nil {
-		state.killGroup()
-		_ = c.Wait()
-		if state.input != nil {
-			_ = state.input.Close()
-		}
-		if outputDone != nil {
-			<-outputDone
-		}
-		cleanup()
-		return nil, err
-	}
-	state.mu.Lock()
-	state.tree = tree
-	state.mu.Unlock()
-	state.cleanup = func() {
-		if state.input != nil {
-			_ = state.input.Close()
-		}
-		tree.close()
-		cleanup()
-	}
-	if err := resumeOwnedProcess(c); err != nil {
-		state.killGroup()
-		_ = c.Wait()
-		state.cleanup()
-		if outputDone != nil {
-			<-outputDone
-		}
-		return nil, err
-	}
-
 	uc := &Untracked{state: state}
 	m.mu.Lock()
 	m.ownProcessLocked(state)
@@ -153,7 +114,7 @@ func (m *Manager) startUntracked(shell *command.Shell, command, cwd string, time
 	go func() {
 		defer m.finishProcess(state)
 		defer state.cleanup()
-		waitErr := tree.wait()
+		waitErr := state.tree.wait()
 		err := state.settle(waitErr)
 		if outputDone != nil {
 			// Closing a PTY after process exit is safe after its final output drains.

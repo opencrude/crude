@@ -181,7 +181,7 @@ func (s *Service) saveRevival() {
 	}
 	now := time.Now().Unix()
 	for _, info := range s.manager.List() {
-		if !info.Alive || !s.manager.isInteractive(info.ID) {
+		if !info.Alive || info.Access || !s.manager.isInteractive(info.ID) {
 			continue
 		}
 		s.mu.Lock()

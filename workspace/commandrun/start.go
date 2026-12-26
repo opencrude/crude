@@ -97,6 +97,7 @@ func (m *Manager) Start(handle, command, cwd string, timeoutSeconds int, options
 	}
 	m.reserved[handle] = true
 	m.startWg.Add(1)
+	grant := m.grant
 	tempDir, resolve, observe := m.tempDir, m.shell, m.settleObserver
 	m.mu.Unlock()
 	defer m.startWg.Done()
@@ -113,6 +114,9 @@ func (m *Manager) Start(handle, command, cwd string, timeoutSeconds int, options
 	}
 
 	opts := firstCommandOptions(options)
+	if opts != nil && (opts.Prepare != nil || len(opts.DirectArgv) > 0) {
+		grant = nil
+	}
 	c, cleanup, err := prepareShellCommand(ctx, shell, command, cwd, tempDir, false, opts)
 	if err != nil {
 		cancel()
@@ -180,7 +184,7 @@ func (m *Manager) Start(handle, command, cwd string, timeoutSeconds int, options
 		releaseReservation()
 		return nil, err
 	}
-	if err := c.Start(); err != nil {
+	if _, err := state.launch(ctx, grant, nil); err != nil {
 		cancel()
 		cleanup()
 		releaseReservation()
@@ -190,27 +194,6 @@ func (m *Manager) Start(handle, command, cwd string, timeoutSeconds int, options
 		return nil, fmt.Errorf("failed to start async command %q: %w", handle, err)
 	}
 	started = true
-	state.info.PID = c.Process.Pid
-	tree, err := ownProcessTree(c)
-	if err != nil {
-		state.killGroup()
-		_ = c.Wait()
-		cleanup()
-		releaseReservation()
-		return nil, err
-	}
-	state.mu.Lock()
-	state.tree = tree
-	state.mu.Unlock()
-	state.cleanup = func() { tree.close(); cleanup() }
-	if err := resumeOwnedProcess(c); err != nil {
-		state.killGroup()
-		_ = c.Wait()
-		state.cleanup()
-		releaseReservation()
-		return nil, err
-	}
-
 	m.mu.Lock()
 	m.commands[handle] = state
 	m.ownProcessLocked(state)
@@ -224,7 +207,7 @@ func (m *Manager) Start(handle, command, cwd string, timeoutSeconds int, options
 	go func() {
 		defer m.finishProcess(state)
 		defer state.cleanup()
-		waitErr := tree.wait()
+		waitErr := state.tree.wait()
 		state.logs.seal()
 		err := state.settle(waitErr)
 		state.publishOutcome(ctx.Err(), err, complete, errors.Is(waitErr, exec.ErrWaitDelay))

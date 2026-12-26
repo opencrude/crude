@@ -568,6 +568,12 @@ func handleCoreCommands(stderr io.Writer, flags CLIFlags) (int, bool) {
 	home, _ := buildinfo.Home()
 	switch {
 	case flags.Core:
+		if !detachedCoreImage(home) {
+			if err := approveCoreStart(); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1, true
+			}
+		}
 		if err := RunCore(CoreOptions{Home: home, Server: flags.Server, Grace: flags.CoreGrace}); err != nil {
 			if err == errCoreOwned {
 				fmt.Fprintln(stderr, "Crude is already running.")

@@ -98,6 +98,8 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 			}
 			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
 		}, true
+	case coreprotocol.ShellAccess:
+		return a.prepareShellAccess(request), true
 	case coreprotocol.AgentPlanMode:
 		var in coreprotocol.AgentPlanModeRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
@@ -372,7 +374,7 @@ func ownerMutation(method string) bool {
 		return method != coreprotocol.CoreRestartInspect
 	}
 	switch method {
-	case coreprotocol.WorkspaceOpenFolder, coreprotocol.AgentRecover, coreprotocol.AgentRecoverCancel, coreprotocol.AgentStopCommand, coreprotocol.AgentCompact, coreprotocol.AgentReview, coreprotocol.ChildConnection, coreprotocol.AgentPlanMode, coreprotocol.AgentGoal, coreprotocol.AgentLoop,
+	case coreprotocol.WorkspaceOpenFolder, coreprotocol.AgentRecover, coreprotocol.AgentRecoverCancel, coreprotocol.AgentStopCommand, coreprotocol.AgentCompact, coreprotocol.AgentReview, coreprotocol.ChildConnection, coreprotocol.ShellAccess, coreprotocol.AgentPlanMode, coreprotocol.AgentGoal, coreprotocol.AgentLoop,
 		coreprotocol.AgentPlanReviewOpen, coreprotocol.AgentPlanComment, coreprotocol.AgentPlanSettle,
 		coreprotocol.WorkspaceOverridesSet,
 		coreprotocol.GitStagePaths, coreprotocol.GitUnstagePaths:
@@ -386,7 +388,7 @@ func ownerOperation(method string) bool {
 		return true
 	}
 	switch method {
-	case coreprotocol.WorkspaceOpenFolder, coreprotocol.AgentRecover, coreprotocol.AgentRecoverCancel, coreprotocol.AgentStopCommand, coreprotocol.AgentCompact, coreprotocol.AgentReview, coreprotocol.ChildConnection, coreprotocol.AgentPlanMode, coreprotocol.AgentGoal, coreprotocol.AgentLoop,
+	case coreprotocol.WorkspaceOpenFolder, coreprotocol.AgentRecover, coreprotocol.AgentRecoverCancel, coreprotocol.AgentStopCommand, coreprotocol.AgentCompact, coreprotocol.AgentReview, coreprotocol.ChildConnection, coreprotocol.ShellAccess, coreprotocol.AgentPlanMode, coreprotocol.AgentGoal, coreprotocol.AgentLoop,
 		coreprotocol.AgentPlanReviewOpen, coreprotocol.AgentPlanComment, coreprotocol.AgentPlanSettle,
 		coreprotocol.HistoryUndoScopes, coreprotocol.CommandViewOpen, coreprotocol.AgentPlanEvidence, coreprotocol.AgentCommands,
 		coreprotocol.GitStagePaths, coreprotocol.GitUnstagePaths, coreprotocol.GitCommitModel, coreprotocol.GitCommitMessage:

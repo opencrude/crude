@@ -722,6 +722,9 @@ terminals that pass it through.
 
 ## Opening
 
+The terminal menu also opens a [new elevated terminal or another user's
+shell](elevation.md#open-a-terminal). The phone app bar opens that same menu.
+
 - Command Palette: New Terminal / Toggle Terminal
 - **Alt+F12** summons the last-used terminal in its existing placement or creates
   the first one; repeating returns focus to content without closing the PTY.

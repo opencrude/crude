@@ -3,6 +3,7 @@ package shellport
 import (
 	"context"
 	"crude/agent/sessionimport"
+	"crude/types/usertext"
 	"time"
 
 	"crude/workspace/agentstate"
@@ -208,6 +209,10 @@ func (l *local) PrepareChildConnection(id, sessionID string, choice conversation
 	return l.ws.PrepareChildConnection(id, sessionID, choice)
 }
 
+func (l *local) ShellRights(id string) commandrun.AccessView { return l.ws.ShellManager(id).Rights() }
+func (l *local) DecideShellAccess(context.Context, commandrun.AccessDecision) (terminalruntime.Info, error) {
+	return terminalruntime.Info{}, usertext.InputError("Open a connected Crude window to change shell access.")
+}
 func (l *local) YoloForAgent(agentID string) bool {
 	return l.ws.YoloForAgent(agentID)
 }

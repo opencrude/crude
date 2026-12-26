@@ -534,13 +534,11 @@ func connectCoreWaiting(ctx context.Context, home, clientID string, waiting func
 }
 
 // awaitStandardCore waits while a core with administrator rights runs. Crude
-// starts with standard rights whenever Windows keeps them, so such a core
-// comes only from a session without them (UAC off, the built-in
-// Administrator, an SSH logon) or from an older version. It
+// keeps the rights of the process that started the core. It
 // refuses standard processes: they could otherwise run commands with its
 // rights. It closes about a minute after its last window when no work runs.
 func awaitStandardCore(ctx context.Context, dataDir, clientID string) (*coreclient.Client, error) {
-	fmt.Fprintln(shellMessageOutput(), "Crude runs with administrator rights in another window or session. Close it to continue here.")
+	fmt.Fprintln(shellMessageOutput(), "Crude runs with administrator rights in another window or session. Run this window as administrator to join it. Or stop Crude and start it again.")
 	wait, cancel := context.WithTimeout(ctx, coreOwnerWait)
 	defer cancel()
 	for attempt := 1; ; attempt++ {
@@ -627,6 +625,9 @@ func localCarrier(dataDir string) coreclient.Dialer {
 // spawnCore starts `crude --core` detached from the invoking terminal so it
 // outlives the shell that started it. A losing concurrent start exits on its own.
 func spawnCore(home string) error {
+	if err := approveCoreStart(); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(DataDir(home), 0o700); err != nil {
 		return err
 	}

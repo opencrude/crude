@@ -704,6 +704,7 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		stop = m.currentStopTarget(agentID).key()
 	}
 	screen.SetStopTarget(stop)
+	screen.SetShellAccess(shellAccessTarget(agentID, m.ws.ShellRights(agentID)))
 	readTarget := ""
 	if m.chat.speechAvailable && !activity.Active && m.voice.activity == "" && agentID == m.activeAgentTabID() {
 		if id, _ := activeML.LastReply(); id != "" {

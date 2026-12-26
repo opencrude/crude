@@ -316,6 +316,9 @@ var commandCatalog = sync.OnceValue(func() []Descriptor {
 	for _, id := range []string{"document.undo", "document.redo", "document.format"} {
 		add(id, Domain, Write, "Use the shared document's exact current revision and trusted author owner.", `{"id":{"type":"string"},"revision":{"type":"integer","minimum":0},"reason":{"type":"string"}}`, "id", "revision")
 	}
+	add("agent.elevate", Domain, Execute, "Request administrator or root rights for your shell until revoked or terminated. Only a person can approve. Returns a background job; keep working until its outcome arrives.", `{}`)
+	add("terminal.elevate", Domain, Execute, "Request a new retained administrator or root terminal. The job reports the terminal ID after approval. Do not send passwords.", `{}`)
+	add("terminal.run_as", Domain, Execute, "Request a new retained terminal as the named user. The user signs in on the host. The job reports the terminal ID.", `{"account":{"type":"string","minLength":1}}`, "account")
 	add("terminal.list", Domain, Read, "List retained terminals.", `{}`)
 	add("terminal.create", Domain, Execute, "Create a retained terminal using the exact typed launch options.", `{"Args":{"items":{"type":"string"},"type":"array"},"CWD":{"type":"string"},"Cols":{"type":"integer"},"Command":{"type":"string"},"Rows":{"type":"integer"},"Title":{"type":"string"}}`)
 	add("terminal.rows", Domain, Read, "Read retained terminal rows as plain text lines with the cursor and screen state. start -1 reads the live screen; 0 is the oldest retained row. Set styles for compact color and emphasis runs. If More is set, continue at NextStart with NextTextOffset.", `{"count":{"type":"integer","minimum":1,"maximum":128},"id":{"type":"string"},"start":{"type":"integer","minimum":-1},"text_offset":{"type":"integer","minimum":0},"styles":{"type":"boolean"},"history_epoch":{"type":"integer","minimum":0},"history_base":{"type":"integer","minimum":0}}`, "id", "start", "count")

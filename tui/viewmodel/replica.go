@@ -94,6 +94,9 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 			}
 		}
 	}
+	for _, id := range applied.Attached {
+		m.syncAccessPrompt(id)
+	}
 	for _, notice := range applied.Notices {
 		commands = append(commands, m.presentAgentNotice(notice))
 	}

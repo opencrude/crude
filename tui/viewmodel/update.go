@@ -1528,6 +1528,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 	case commandOutputOpenedMsg:
 		cmds = append(cmds, m.applyCommandOutputOpened(msg))
+	case accessResultMsg:
+		m.applyAccessResult(msg)
 	case terminalCreatedMsg:
 		cmds = append(cmds, m.applyTerminalCreated(msg))
 	case gitCommitTestCreatedMsg:

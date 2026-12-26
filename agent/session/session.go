@@ -1265,6 +1265,11 @@ func (s *Session) CloseOrchestrator(id string) {
 	s.orchMu.Lock()
 	o, ok := s.orchestrators[id]
 	delete(s.orchestrators, id)
+	if ok && s.asyncMgr != nil {
+		if grant := s.asyncMgr.EndAccess(); grant != nil {
+			defer func() { _ = grant.Close() }()
+		}
+	}
 	s.orchMu.Unlock()
 	if ok && o.closing.CompareAndSwap(false, true) {
 		s.closePrecompaction(id)

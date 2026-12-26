@@ -409,6 +409,12 @@ its exact originating shell detaches. Such partial/uncertain evidence is not a
 successful visible mount. `applied` acknowledges the shell owner, not proof that
 physical terminal pixels were displayed.
 
+[Shell access requests](elevation.md#agent-requests) are asynchronous. The
+agent can request a decision, not make it. These requests retain the Execute
+ceiling and journal their job handle. They use the job's human-only decision
+instead of a second, blocking approval to ask the question. No input lease
+confers administrator access.
+
 Agents read and type through the same terminal owner that windows use.
 `terminal.rows` returns plain text lines with the cursor, screen mode and history
 position; start -1 reads the live screen. Set `styles` to read color and emphasis

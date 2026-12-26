@@ -435,7 +435,7 @@ func (w *Workspace) AgentStateSnapshot(id string) (agentstate.Snapshot, bool) {
 
 func (w *Workspace) snapshotAgent(node *agentstate.Node, includeMessages bool) agentstate.Snapshot {
 	state := node.State
-	snapshot := agentstate.Snapshot{ID: node.ID, Label: node.Label, Model: node.Model, Category: node.Category,
+	snapshot := agentstate.Snapshot{ShellAccess: w.ShellManager(node.ID).Rights(), ID: node.ID, Label: node.Label, Model: node.Model, Category: node.Category,
 		Streaming: state.Streaming, Thinking: state.Thinking, Running: state.Running, Cancelling: state.Cancelling,
 		Completed: state.Completed, Status: state.Status, TurnIdentity: state.TurnIdentity,
 		RuntimeIdentity: state.RuntimeIdentity(), ReasoningMode: state.ReasoningMode, Recovery: state.RecoveryStatus(),

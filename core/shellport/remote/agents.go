@@ -96,6 +96,15 @@ func (w *Workspace) prepareAgentChoice(method string, request coreprotocol.Value
 	}
 }
 
+// ShellRights reads the host's immutable rights projection.
+func (w *Workspace) ShellRights(id string) commandrun.AccessView { return w.view.ShellRights(id) }
+
+// DecideShellAccess submits a single human decision to the exact core.
+func (w *Workspace) DecideShellAccess(ctx context.Context, d commandrun.AccessDecision) (terminalruntime.Info, error) {
+	var out terminalruntime.Info
+	err := w.call(ctx, coreprotocol.ShellAccess, &coreprotocol.ShellAccessRequest{Decision: d}, &out)
+	return out, err
+}
 func (w *Workspace) YoloForAgent(agentID string) bool { return w.view.YoloForAgent(agentID) }
 
 func (w *Workspace) PlanModeForAgent(agentID string) bool { return w.view.PlanModeForAgent(agentID) }

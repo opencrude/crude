@@ -44,6 +44,9 @@ type Agents interface {
 	PrepareAgentReview(id, sessionID, mode string) func(context.Context) error
 	// PrepareChildConnection captures a change to this child, not its parent.
 	PrepareChildConnection(id, sessionID string, choice conversation.TurnIdentity) func(context.Context) error
+	// ShellRights is an exact agent projection. DecideShellAccess requires a person.
+	ShellRights(id string) commandrun.AccessView
+	DecideShellAccess(context.Context, commandrun.AccessDecision) (terminalruntime.Info, error)
 	// YoloForAgent reports the owning session's current live safety policy.
 	YoloForAgent(agentID string) bool
 	// SetYoloForAgent updates the owning session's live safety policy.

@@ -19,7 +19,8 @@ import (
 type actorControlRuntime struct{ actor *actor }
 
 type actorControlCommand struct {
-	peerSettings bool // derived by the actor, never supplied by a caller
+	accessOnly   string // a protected terminal request, never permission to send the input
+	peerSettings bool   // derived by the actor, never supplied by a caller
 	caller       control.Caller
 	target       control.Target
 	request      *control.Request
@@ -145,8 +146,23 @@ func (r *actorControlRuntime) Execute(ctx context.Context, request control.Reque
 	if descriptor.HumanOnly || descriptor.Effect == control.Authority {
 		return control.Result{}, errors.New("control operation requires a human-owned authority path")
 	}
+	var accessOnly string
+	if request.Caller.Kind == control.AgentCaller {
+		if id := terminalMutationTarget(request); id != "" {
+			if err := r.actor.inspect(ctx, func() {
+				if info, ok := r.actor.ws.TermMgr.Get(id); ok && info.Access {
+					mgr := r.actor.ws.ShellManager(request.Caller.AgentID)
+					if !permitsTerminal(mgr, mgr.Rights().Core, info.Account) {
+						accessOnly = id
+					}
+				}
+			}); err != nil {
+				return control.Result{}, err
+			}
+		}
+	}
 	approval := control.NewApproval(request, descriptor)
-	if descriptor.Effect != control.Read && request.Caller.Kind == control.AgentCaller {
+	if accessOnly == "" && descriptor.Effect != control.Read && request.Caller.Kind == control.AgentCaller && !requestsShellAccess(request.CommandID) {
 		if _, authorized := approval.Authorized(ctx); !authorized {
 			if err := r.actor.describeControlGit(ctx, approval); err != nil {
 				return control.Result{}, err
@@ -155,7 +171,7 @@ func (r *actorControlRuntime) Execute(ctx context.Context, request control.Reque
 		}
 	}
 	ready := make(chan control.Result, 1)
-	if err := r.enqueue(ctx, &actorControlCommand{request: &request, caller: request.Caller, target: request.Target, result: ready, ctx: ctx}); err != nil {
+	if err := r.enqueue(ctx, &actorControlCommand{accessOnly: accessOnly, request: &request, caller: request.Caller, target: request.Target, result: ready, ctx: ctx}); err != nil {
 		return control.Result{}, err
 	}
 	select {
@@ -450,7 +466,7 @@ func (a *actor) admitControl(command *actorControlCommand) {
 		command.result <- failedControl(request, control.Denied, "human-owned operation is not offered through agent control")
 		return
 	}
-	if descriptor.Effect != control.Read && request.Caller.Kind == control.AgentCaller {
+	if command.accessOnly == "" && descriptor.Effect != control.Read && request.Caller.Kind == control.AgentCaller && !requestsShellAccess(request.CommandID) {
 		if _, ok := control.NewApproval(request, descriptor).Authorized(command.ctx); !ok {
 			command.result <- failedControl(request, control.Denied, "exact control authorization changed before admission")
 			return
@@ -599,7 +615,17 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 		}
 	}
 	run, apply, finish, handled := a.prepareControlHistory(in, owner)
-	if command.peerSettings {
+	if command.accessOnly != "" {
+		// This route can only enqueue a decision. If the owner changed between
+		// inspection and admission, do not fall through to the original input.
+		root, err := a.controlDomainRoot(context.Background(), in)
+		if err == nil && terminalMutationTarget(in) == command.accessOnly {
+			run, apply, handled = a.prepareAccessControl(in, root, command.accessOnly)
+		}
+		if err != nil || !handled {
+			run, apply, handled = controlFailure(in, control.Stale, "Terminal access changed. Check the terminal before you try again.")
+		}
+	} else if command.peerSettings {
 		run, apply, handled = a.prepareSettingsRead(in, true)
 	} else if !handled {
 		run, apply, handled = a.prepareControlDomain(in, owner)

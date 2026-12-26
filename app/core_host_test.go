@@ -22,6 +22,7 @@ import (
 // TestMain lets this test binary act as the crude executable: spawnCore and
 // the helpers below re-execute it with core flags.
 func TestMain(m *testing.M) {
+	approveCoreStart = func() error { return nil } // local test binaries never ask for host privileges
 	if runtime.GOOS == "windows" && len(os.Args) == 2 && os.Args[1] == detachedForegroundFixture {
 		os.Exit(runDetachedForegroundFixture())
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"crude/workspace/agentstate"
+	"crude/workspace/commandrun"
 	"crude/workspace/subpane"
 	"crude/workspace/transcript"
 
@@ -422,6 +423,9 @@ func (v *WorkspaceView) ReviewOverrideForAgent(id string) string {
 	}
 	return ""
 }
+
+// ShellRights returns the access state of this agent, never its parent.
+func (v *WorkspaceView) ShellRights(id string) commandrun.AccessView { return v.agents[id].ShellAccess }
 
 // YoloForAgent reads the session root even when a child's last delta predates
 // a change of policy in another shell.
