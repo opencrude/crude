@@ -12,10 +12,10 @@ import (
 	"crude/types/control"
 )
 
-// A cleanup that a precondition stops changes nothing, so its outcome is
-// known: it fails with the reason and the next step, never as an unknown
-// outcome that tells the caller to reconcile. Pins of runs that have ended do
-// not stop it. A missing or different target names the field to fix.
+// A cleanup that a precondition stops leaves the execution as it was, so its
+// outcome is known: it fails with the reason and the next step, never as an
+// unknown outcome that tells the caller to reconcile. Pins of runs that have
+// ended do not stop it; the output names the ones it released. A missing or different target names the field to fix.
 func TestExecutionCleanupRefusalsAreDefiniteAndSayWhatToDo(t *testing.T) {
 	a := controlExecutionFixture(t)
 	ctx := t.Context()
@@ -80,7 +80,14 @@ func TestExecutionCleanupRefusalsAreDefiniteAndSayWhatToDo(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Unapplied work is protected, and the refusal names both ways forward.
-	refused(call("execution.cleanup", created.ID, map[string]any{"id": created.ID}), control.Denied, "execution.review {id, discard:true}")
+	protected := call("execution.cleanup", created.ID, map[string]any{"id": created.ID})
+	refused(protected, control.Denied, "execution.review {id, discard:true}")
+	// The ended run's pin was released before the refusal, and the output
+	// says so: the refusal is definite about the cleanup, not about the pin.
+	var released executionCleanupOutput
+	if err := json.Unmarshal(protected.Output, &released); err != nil || len(released.ReleasedPins) != 1 || released.ReleasedPins[0].AgentID != owner.ID {
+		t.Fatalf("the refusal output must name the released pin: %s %v", protected.Output, err)
+	}
 	if kept, err := a.ws.Executions.Inspect(created.ID); err != nil || kept.Removed || len(kept.Pins) != 0 {
 		t.Fatalf("the refusal removed the execution or kept the ended run's pin: %+v %v", kept.Pins, err)
 	}

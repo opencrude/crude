@@ -1057,10 +1057,18 @@ workspace database.
 batch the work, fix what you find, keep answers short. No word of a task leads
 to them. The curator chooses at most eight active preferences and conventions and
 writes each as one short instruction with its condition (`Store.ReviewStanding`,
-`ChooseStanding`). It chooses again after a statement was saved or restated, and at
-session start. The first review has all of them. Later ones have only the chosen
-records and those that changed, so the cost follows what the user says and not the
-size of the store. A forgotten or contradicted record drops out. Each run of a
+`ChooseStanding`). It chooses again at session start and after a statement was
+saved or restated, but only when a preference or convention changed, so the number
+of reviews follows what the user says. Every review has all preferences and
+conventions (at most 400 records, 128 KiB): the chosen ones first, then those that
+changed, then the rest by how often the user said them. Until 2026-12-26 a later
+review had only the chosen and the changed records. That was a ratchet: a record
+the curator left out once was never shown again, and one workspace went from 8
+standing rules to 2 of 246 in a day, without "use inline Python for bulk edits"
+or "fix the failures you find". A choice saved by that version has no `whole`
+mark, so the next review reads every record once
+(`TestStandingReviewShowsEveryRuleAgain`). A forgotten or contradicted record
+drops out. Each run of a
 session's main agent gets the rules that its context lacks, before its first
 request, and again when a compaction in the middle of a run removed them
 (`standingMemoryNotices`). Pinned memories come with them, in full. Errand and

@@ -14,8 +14,15 @@ func TestUpdateRestartCarriesEveryOpenSession(t *testing.T) {
 	if !slices.Equal(got, []string{"a", "b"}) {
 		t.Fatalf("restore order = %q", got)
 	}
-	if got := restoreOrder([]string{"b"}, "b"); len(got) != 0 {
-		t.Fatalf("one session needs no restore queue: %q", got)
+	if got := restoreOrder([]string{"b"}, "b"); !slices.Equal(got, []string{"b"}) {
+		t.Fatalf("one session opens once: %q", got)
+	}
+	// A window without --resume still opens the one session it carried.
+	if got := restoreOrder([]string{"a"}, ""); !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("a carried session without --resume must open: %q", got)
+	}
+	if got := restoreOrder(nil, ""); len(got) != 0 {
+		t.Fatalf("nothing to open: %q", got)
 	}
 	args := relaunchArgs([]string{"--resume", "old"}, "b", CLIFlags{Workspace: "W"})
 	if !slices.Equal(args, []string{"--workspace", "W", "--resume", "b"}) {

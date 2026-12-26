@@ -1,8 +1,10 @@
 package worktree
 
-// Refusal is a request that a precondition stopped before it changed the
-// execution. The checkout and its records are as they were, so the caller
-// knows the outcome: nothing happened, and Next says what to do instead.
+// Refusal is a request that a precondition stopped before it made the change
+// that was asked for: the checkout, its archive and its integration are as
+// they were, and Next says what to do instead. A cleanup can release pins of
+// ended runs before its refusal, as execution.reconcile does; its output names
+// them. An error that joins a refusal with a later failure is not a refusal.
 type Refusal struct {
 	Reason string
 	Next   string

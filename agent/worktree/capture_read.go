@@ -29,8 +29,9 @@ type captureScan struct {
 	// folder remembers whether a folder is a symbolic link, so the parents
 	// of thousands of files are checked once each.
 	folder map[string]bool
-	// limit bounds the bytes that the reads hold together, counted before a
-	// file is read, so the workers never hold more than the capture may
+	// limit bounds the bytes that the reads hold together. A file counts its
+	// size before it is read and each byte it grew while it was read, so the
+	// workers hold at most one read call each beyond what the capture may
 	// keep. Paths in uncounted, which an accepted document replaces, do not
 	// count. Zero means no limit.
 	limit     int64
@@ -188,8 +189,17 @@ func writeBaseline(ctx context.Context, root string, baseline map[string]File) e
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
+		target := filepath.Join(root, filepath.FromSlash(dir))
+		if err := os.MkdirAll(target, 0o755); err != nil {
 			return err
+		}
+		// Folders are made parents first, so each one is checked once before
+		// anything is written below it: a link that appeared there refuses
+		// the checkout, as the check of every path did before.
+		if fi, err := os.Lstat(target); err != nil {
+			return err
+		} else if !fi.IsDir() {
+			return fmt.Errorf("symlink state unsupported: %s", dir)
 		}
 	}
 	ctx, cancel := context.WithCancel(ctx)

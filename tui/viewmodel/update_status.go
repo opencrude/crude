@@ -80,7 +80,7 @@ func (m *App) openTabSessions() []string {
 	seen := map[string]bool{}
 	selected := ""
 	if id := m.activeAgentTabID(); id != "" {
-		if owner := m.ws.SessionForAgent(id); owner != nil && !owner.Incognito {
+		if owner := m.ws.SessionForAgent(id); owner != nil && !owner.Incognito && !m.AgentView.IsHidden(owner.AgentID) {
 			selected = owner.SessionID
 		}
 	}

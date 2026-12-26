@@ -319,10 +319,17 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 				if err != nil {
 					break
 				}
+				out := executionCleanupOutput{ID: id}
+				output = &out
 				// Pins of runs that have ended are stale, not intent. Release
-				// only those, with the same proof as execution.reconcile.
+				// only those, with the same proof as execution.reconcile. They
+				// stay released even when the cleanup is refused later, so the
+				// output names them.
 				if slices.ContainsFunc(c.Pins, func(pin worktree.Owner) bool { return pin != self }) {
-					if _, err = reconcileExecution(ctx, service.Service, id, retention); err != nil {
+					var reconciled executionReconciliation
+					reconciled, err = reconcileExecution(ctx, service.Service, id, retention)
+					out.ReleasedPins = reconciled.Released
+					if err != nil {
 						break
 					}
 					if c, err = service.InspectSummary(id); err != nil {
@@ -339,10 +346,12 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 				err = service.Cleanup(ctx, id, trusted, cleanup)
 				if err != nil && pinned {
 					// The worktree stays, so the running agent still holds it.
-					err = errors.Join(err, service.Pin(id, self))
+					if pinErr := service.Pin(id, self); pinErr != nil {
+						// The pin is gone: not a refusal that left all as it was.
+						err = fmt.Errorf("%v; Crude could not pin the execution to this run again: %w", err, pinErr)
+					}
 				}
 				a.executionReviews.forget(id)
-				output = map[string]string{"id": id}
 			case "execution.undo":
 				output, err = service.Undo(ctx, id)
 			case "execution.recover":
@@ -488,6 +497,14 @@ func (a *actor) prepareControlExecutionSelection(in control.Request) (func(conte
 		}
 		return result
 	}, nil, true
+}
+
+// executionCleanupOutput is the output of execution.cleanup. ReleasedPins are
+// pins of ended runs that the cleanup released first, as execution.reconcile
+// does; they stay released when the cleanup itself fails.
+type executionCleanupOutput struct {
+	ID           string           `json:"id"`
+	ReleasedPins []worktree.Owner `json:"released_pins,omitempty"`
 }
 
 // executionFault classifies a failed execution command. A refusal stopped

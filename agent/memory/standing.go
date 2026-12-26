@@ -33,6 +33,10 @@ type standingChoice struct {
 	// Through is the time of the newest record that the curator has seen.
 	Through int64          `json:"through"`
 	Rules   []standingRule `json:"rules"`
+	// Whole marks a choice made from every preference and convention. A
+	// choice from before 2026-12-26 saw only the chosen and changed records,
+	// so the next review reads them all once.
+	Whole bool `json:"whole,omitempty"`
 }
 
 type standingRule struct {
@@ -82,9 +86,12 @@ type StandingReview struct {
 }
 
 // ReviewStanding returns the records to choose from, or false when nothing
-// changed since the last choice. The first review has all preferences and
-// conventions. A later one has the chosen records and those that changed, so
-// its cost follows what the user said and not the size of the store.
+// changed since the last choice. A review runs only when a preference or
+// convention changed, so its number follows what the user says. Each review
+// has every preference and convention: the chosen ones first, then those that
+// changed, then the rest. A review of only the chosen and changed records was a
+// ratchet: a record that the curator left out once was never shown again,
+// and one workspace went from 8 standing rules to 2 of 246 in a day.
 func (st *Store) ReviewStanding(ctx context.Context) (StandingReview, bool, error) {
 	review := StandingReview{ids: make(map[string]bool)}
 	choice, err := st.standingChoice(ctx)
@@ -96,29 +103,36 @@ func (st *Store) ReviewStanding(ctx context.Context) (StandingReview, bool, erro
 		return review, false, err
 	}
 	since := choice.Through
-	if len(standing) < len(choice.Rules) {
-		since = 0 // a chosen record went: another one can take its place
+	if len(standing) < len(choice.Rules) || !choice.Whole {
+		since = 0 // a chosen record went, or the last choice did not see them all
 	}
 	rows, err := st.db.QueryContext(ctx, `SELECT `+recordSelectColumns+` FROM workspace_memories
-		WHERE status=? AND kind IN (?,?) AND updated_at>? ORDER BY updated_at DESC`, StatusActive, KindPreference, KindConvention, since)
+		WHERE status=? AND kind IN (?,?) ORDER BY updated_at DESC`, StatusActive, KindPreference, KindConvention)
 	if err != nil {
 		return review, false, fmt.Errorf("read memories to review: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	var changed []Record
+	var changed, rest []Record
 	for rows.Next() {
 		record, err := scanRecord(rows)
 		if err != nil {
 			return review, false, err
 		}
-		changed = append(changed, record)
+		if record.UpdatedAt > since {
+			changed = append(changed, record)
+		} else {
+			rest = append(rest, record)
+		}
 	}
 	if err := rows.Err(); err != nil || len(changed) == 0 {
 		return review, false, err
 	}
 	review.through = changed[0].UpdatedAt
 	// What the user said most often comes first if not everything fits.
-	slices.SortStableFunc(changed, func(a, b Record) int { return cmp.Compare(Statements(b), Statements(a)) })
+	bySaid := func(a, b Record) int { return cmp.Compare(Statements(b), Statements(a)) }
+	slices.SortStableFunc(changed, bySaid)
+	slices.SortStableFunc(rest, bySaid)
+	changed = append(changed, rest...)
 	bytes := 0
 	add := func(record Record) error {
 		if review.ids[record.ID] || len(review.Records) == standingInputRecords {
@@ -159,7 +173,7 @@ func (st *Store) ChooseStanding(ctx context.Context, review StandingReview, answ
 		return nil, fmt.Errorf("memory: parse standing memories: %w", err)
 	}
 	var ids []string
-	choice := standingChoice{Through: review.through, Rules: []standingRule{}}
+	choice := standingChoice{Through: review.through, Rules: []standingRule{}, Whole: true}
 	for _, p := range proposed {
 		p.Rule = oneLine(p.Rule)
 		if review.ids[p.ID] && !slices.Contains(ids, p.ID) && len(ids) < MaxStanding && p.Rule != "" && len(p.Rule) <= maxRuleBytes && Redact(p.Rule) == p.Rule {

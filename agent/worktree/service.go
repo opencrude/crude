@@ -813,7 +813,12 @@ func (s *Service) readIn(root, common, path string, scan *captureScan) (*File, e
 	if err != nil {
 		return nil, err
 	}
-	data, readErr := io.ReadAll(io.LimitReader(f, s.options.MaxFileBytes+1))
+	// A file that grows while it is read counts each new byte before it is
+	// kept, so the reads together stay within the budget by at most one
+	// read call each.
+	var buf bytes.Buffer
+	buf.Grow(int(fi.Size()) + bytes.MinRead)
+	_, readErr := buf.ReadFrom(&growthReader{r: io.LimitReader(f, s.options.MaxFileBytes+1), scan: scan, path: path, counted: fi.Size()})
 	closeErr := f.Close()
 	if readErr != nil {
 		return nil, readErr
@@ -821,13 +826,33 @@ func (s *Service) readIn(root, common, path string, scan *captureScan) (*File, e
 	if closeErr != nil {
 		return nil, closeErr
 	}
+	data := buf.Bytes()
 	if int64(len(data)) > s.options.MaxFileBytes {
 		return nil, errors.New("file grew beyond baseline budget")
 	}
-	if !scan.reserve(path, int64(len(data))-fi.Size()) {
-		return nil, errBaselineBudget
-	}
 	return &File{Type: "file", Mode: uint32(fi.Mode().Perm()), Hash: hash(data), Data: data}, nil
+}
+
+// growthReader counts the bytes of a file beyond the size that its capture
+// already counted.
+type growthReader struct {
+	r       io.Reader
+	scan    *captureScan
+	path    string
+	counted int64
+}
+
+func (g *growthReader) Read(p []byte) (int, error) {
+	n, err := g.r.Read(p)
+	if extra := int64(n) - g.counted; extra > 0 {
+		g.counted = 0
+		if !g.scan.reserve(g.path, extra) {
+			return n, errBaselineBudget
+		}
+	} else {
+		g.counted -= int64(n)
+	}
+	return n, err
 }
 
 // errBaselineBudget is the error of a capture larger than Options.MaxBytes.

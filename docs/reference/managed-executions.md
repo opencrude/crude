@@ -199,20 +199,29 @@ age, silence and offline presence alone do not prove abandonment.
   destination has conflicting intentional human edits. It includes source HEAD
   and ignored bytes; changes since review refuse removal.
 - Cleanup first releases pins of runs that have ended, with the same proof as
-  `execution.reconcile`. A live run's pin still protects its checkout.
+  `execution.reconcile`. A live run's pin still protects its checkout. The
+  output lists the released pins (`released_pins`); they stay released when
+  the cleanup fails later.
 - A cleanup that a precondition stops removes nothing, so it is **failed**, not
   uncertain: `denied` for retained or unapplied work, `stale` for a discard
   digest that no longer matches. The message names the next step
   (`worktree.Refusal`). Any other cleanup failure stays **uncertain**, even when
   the checkout is still there: a cleanup archives, commits and updates refs
   before it removes the checkout, so a failure can follow some of its effects.
+  A refusal after which Crude could not pin the execution to the calling run
+  again is uncertain too.
 
 A capture reads the files of a checkout on a few workers and checks each
 parent folder once, because opening a file costs far more on Windows than
 reading it. The workers count each file against the baseline byte budget
-before they read it, so a capture never holds more than the budget. After the
-reads, each folder is checked again; a folder that became a link, or stopped
-being one, fails the capture. A new checkout's files are written the same way, and its index
+before they read it, and each byte that a file grew while it was read before
+they keep it, so the reads hold at most one read call each beyond the budget.
+After the reads, each folder is checked again; a folder that became a link, or
+stopped being one, fails the capture. A link that appears and goes again
+during the reads is not seen, as before, when each path was checked once just
+before its read. A new checkout's files are written the same way: its folders
+are made parents first and each is checked once before files are written
+below it, so a folder that is a link refuses the checkout. Its index
 records file times once (`git update-index --refresh`), so later `git status`
 calls compare times instead of hashing every file. The decoded saved baseline
 and archived result are kept for two idle minutes (`evidenceCache`, bounded to

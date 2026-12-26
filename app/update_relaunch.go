@@ -213,8 +213,9 @@ func updateSessionsFromEnv(value string) []string {
 	return out
 }
 
-// restoreOrder is the sessions to reopen after an update restart: each once,
-// the resumed one last so it stays selected.
+// restoreOrder is the sessions that startup opens: each once, the resumed
+// one last so it stays selected. Without an update restart it is only the
+// resumed session.
 func restoreOrder(sessions []string, resumeID string) []string {
 	var out []string
 	seen := map[string]bool{resumeID: true}
@@ -224,7 +225,7 @@ func restoreOrder(sessions []string, resumeID string) []string {
 			out = append(out, id)
 		}
 	}
-	if resumeID != "" && len(out) > 0 {
+	if resumeID != "" {
 		out = append(out, resumeID)
 	}
 	return out

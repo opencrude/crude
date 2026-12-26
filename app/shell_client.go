@@ -612,8 +612,8 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	case len(restore) > 1:
 		// An update restart reopens every agent tab, the selected one last.
 		terminal.RestoreStartupSessions(restore)
-	case resumeID != "":
-		terminal.ResumeStartupSession(resumeID)
+	case len(restore) == 1:
+		terminal.ResumeStartupSession(restore[0])
 	}
 	terminal.Wait() // Includes the draft flush barrier before profile release.
 	if id := terminal.CoreRestartOperationID(); id != "" {
