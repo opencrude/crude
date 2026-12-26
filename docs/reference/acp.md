@@ -84,6 +84,11 @@ agent process stays open in a pool and serves the next turn of the same
 session. The person works as with a model of Crude: the same composer,
 approvals, tool rows, plan, subagents, undo and history.
 
+The program starts in a private folder, not the core's home folder. Some
+programs scan that folder before they answer the first request. Model
+discovery uses the private folder too. Each real session still receives its
+own project folder over ACP.
+
 - **Crude's own tools.** The agent gets all tools of Crude from a tool server
   named `crude` (`agent/mcptools`), over HTTP on this computer with a secret
   address, or over `crude --agent-tools` for an agent that takes only stdio.

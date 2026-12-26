@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,7 @@ const initializeTimeout = 3 * time.Minute
 // id, and a warm process starts the next turn at once.
 type process struct {
 	key     string
+	dir     string
 	command Command
 	conn    *acp.ClientSideConnection
 	init    acp.InitializeResponse
@@ -57,9 +59,29 @@ type process struct {
 }
 
 // startProcess starts an agent program and runs the ACP handshake.
-func startProcess(ctx context.Context, key string, command Command) (*process, error) {
+func startProcess(ctx context.Context, key string, command Command, parent string) (*process, error) {
+	// A pooled program can scan its current folder before initialize.
+	// Neither the core's home nor a previous project belongs to this session.
+	parent, err := filepath.Abs(parent)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp(parent, "start-")
+	if err != nil {
+		return nil, err
+	}
+	started := false
+	defer func() {
+		if !started {
+			_ = os.Remove(dir)
+		}
+	}()
 	cmd := exec.Command(command.Path, command.Args...)
-	cmd.Env = agentEnviron(os.Environ(), command.Unset, command.Env)
+	cmd.Dir = dir
+	cmd.Env = agentEnviron(cmd.Environ(), command.Unset, command.Env)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -84,6 +106,7 @@ func startProcess(ctx context.Context, key string, command Command) (*process, e
 		_ = stderrRead.Close()
 		return nil, fmt.Errorf("start %s: %w", command.displayName(), err)
 	}
+	started = true // process.close owns the folder now
 	tail := newStderrTail()
 	go func() {
 		defer close(tail.done)
@@ -91,7 +114,7 @@ func startProcess(ctx context.Context, key string, command Command) (*process, e
 		_, _ = io.Copy(tail, stderrRead)
 	}()
 	p := &process{
-		key: key, command: command, stderr: tail,
+		key: key, dir: dir, command: command, stderr: tail,
 		done: make(chan struct{}),
 		stop: stop, wait: wait, in: stdin, out: stdout,
 		lastUsed: time.Now(),
@@ -215,6 +238,8 @@ func (p *process) close() error {
 		if p.command.ToolDir != "" {
 			_ = os.RemoveAll(p.command.ToolDir)
 		}
+		// Leave any files the program saved here intact.
+		_ = os.Remove(p.dir)
 		if stopErr != nil && !errors.Is(stopErr, os.ErrProcessDone) {
 			p.closeErr = errors.Join(p.closeErr, stopErr)
 		}

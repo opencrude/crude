@@ -419,6 +419,40 @@ func TestRunnerCancelStopsTheAgentPrompt(t *testing.T) {
 	}
 }
 
+func TestAgentStartsOutsideTheCoreFolder(t *testing.T) {
+	run := newFakeRun(t, "")
+	coreDir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run.harness.ListModels(t.Context(), run.agent.Provider); err != nil {
+		t.Fatal(err)
+	}
+	if result := run.turn(turnContext(t), nil, "hello", ""); result.doneReason() != "completed" {
+		t.Fatal(result.errorText())
+	}
+	var start string
+	var folders []string
+	for _, entry := range readFakeLog(t, run.logPath) {
+		switch entry.Method {
+		case "initialize":
+			start = entry.Text
+		case "new":
+			folders = append(folders, entry.Text)
+		}
+	}
+	if start == "" || start == coreDir || start == run.workDir {
+		t.Fatalf("the agent started in %q, not a private launch folder", start)
+	}
+	if len(folders) != 2 || folders[0] != start || folders[1] != run.workDir {
+		t.Fatalf("model discovery and project folders = %q, want %q and %q", folders, start, run.workDir)
+	}
+	run.harness.Close()
+	if _, err := os.Stat(start); !os.IsNotExist(err) {
+		t.Fatalf("empty launch folder left after shutdown: %s (%v)", start, err)
+	}
+}
+
 func TestListModelsReadsTheAgentModelOption(t *testing.T) {
 	run := newFakeRun(t, "")
 	models, err := run.harness.ListModels(t.Context(), run.agent.Provider)

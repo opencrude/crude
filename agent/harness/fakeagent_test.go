@@ -195,7 +195,8 @@ func fakeModelOption(current string) []acp.SessionConfigOption {
 
 func (f *fakeAgent) Initialize(ctx context.Context, request acp.InitializeRequest) (acp.InitializeResponse, error) {
 	capabilities, _ := json.Marshal(request.ClientCapabilities)
-	f.log(fakeLogEntry{Method: "initialize", Value: string(capabilities)})
+	cwd, _ := os.Getwd()
+	f.log(fakeLogEntry{Method: "initialize", Text: cwd, Value: string(capabilities)})
 	if fakeOffers("account") {
 		f.log(fakeLogEntry{Method: "account", Text: os.Getenv("GEMINI_MODEL"), Value: os.Getenv("GEMINI_API_KEY")})
 	}

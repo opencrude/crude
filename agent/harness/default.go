@@ -143,11 +143,7 @@ func (h *Harness) ListModels(ctx context.Context, p *provider.Provider) ([]provi
 		return nil, err
 	}
 	defer proc.release()
-	cwd, err := buildinfo.Home()
-	if err != nil {
-		cwd = string(filepath.Separator)
-	}
-	id, err := h.Runner.create(ctx, proc, cwd, nil)
+	id, err := h.Runner.create(ctx, proc, proc.dir, nil)
 	if err != nil {
 		return nil, err
 	}

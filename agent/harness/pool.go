@@ -172,7 +172,7 @@ func (p *Pool) launch(ctx context.Context, want launch, report func(string)) (*p
 	if err := want.prepare(&command); err != nil {
 		return nil, turnloop.ExternalSetupError(err)
 	}
-	return startProcess(ctx, want.key, command)
+	return startProcess(ctx, want.key, command, p.Installer.accountsDir())
 }
 
 // drop closes a process that failed, so the next turn starts a fresh one.
