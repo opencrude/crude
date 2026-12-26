@@ -3,6 +3,7 @@ package session
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,6 +13,7 @@ import (
 	"crude/agent/safety"
 	"crude/agent/turnloop"
 	"crude/internal/providersim"
+	"crude/types/setting"
 )
 
 func TestReviewerOptInScopeAndExistingGrantSpendNothing(t *testing.T) {
@@ -218,5 +220,49 @@ func TestYoloPolicyIsInheritedByOneSessionTreeOnly(t *testing.T) {
 	}
 	if firstRoot.YoloMode() || firstChild.YoloMode() || !secondRoot.YoloMode() || !secondChild.YoloMode() {
 		t.Fatal("live session-scoped YOLO toggle leaked across independent trees")
+	}
+}
+
+// The Manual or Auto Review choice of a session belongs to its conversation.
+// An update restart stops the core and resumes every session; the choice the
+// user made must still apply, not fall back to the workspace setting. Full
+// Access is never saved and needs a fresh confirmation.
+func TestSessionReviewChoiceSurvivesResume(t *testing.T) {
+	server := providersim.New(t)
+	cfg := modelAttributionConfig(server.BaseURL(providersim.Chat), "main-model")
+	cfg.Safety.AutoPermission = setting.AutoPermission{Enabled: "off", Provider: "openrouter", AccountID: "account", Model: "review-model"}
+	home, dir := t.TempDir(), filepath.Join(t.TempDir(), "sessions")
+	s, err := NewWithSessionDir("", cfg, home, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendWorkspaceHistoryEvent("keep the session", "Prior work"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetReviewOverride("on"); err != nil {
+		t.Fatal(err)
+	}
+	s.SetYolo(true)
+	path := filepath.Join(dir, s.SessionID()+".db")
+	s.Close()
+	resumed, err := ResumeSessionWithDir(path, cfg, home, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(resumed.Close)
+	if resumed.ReviewOverride() != "on" || resumed.YoloEnabled() {
+		t.Fatalf("after resume: review %q, full access %v; want Auto Review without Full Access", resumed.ReviewOverride(), resumed.YoloEnabled())
+	}
+	if err := resumed.SetReviewOverride(""); err != nil {
+		t.Fatal(err)
+	}
+	resumed.Close()
+	again, err := ResumeSessionWithDir(path, cfg, home, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if again.ReviewOverride() != "" {
+		t.Fatalf("Use workspace setting did not stick: %q", again.ReviewOverride())
 	}
 }

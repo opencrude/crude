@@ -1087,7 +1087,10 @@ standard warning confirmation from the header. `/yolo` asks in the session deck.
 Both bypass ordinary approval only. These are
 live choices for the whole session tree. They do not change another session.
 **Use workspace setting** clears the session review choice. Turning off
-`/yolo` restores the previous review choice. Closing the session clears both.
+`/yolo` restores the previous review choice. The Manual or Auto Review choice
+is saved with the conversation, so a restart of Crude, such as an update
+restart, keeps it (`TestSessionReviewChoiceSurvivesResume`). Full Access is
+never saved: after a restart the session uses its review choice again.
 
 The `/settings` root form offers **Default agent** for this session: built-in
 roles and enabled named agents (but not background-only Memory Agent). Choosing

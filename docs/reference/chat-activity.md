@@ -174,6 +174,16 @@ rules keep read leaves in place when results arrive.
 
 Unknown tools stay visible until intentionally classified. A failed or cancelled call, a child failure reported by an otherwise successful poll, and any required user action remain visible as boundaries. A background command's successful *start* is not evidence that the background job finished; label it as started, not completed. Never imply that all calls passed solely because their tool transport succeeded.
 
+A background command belongs to the activity where it started. While it runs,
+its start is an ordinary leaf of that run (**Started 1 background command**).
+When it settles, its outcome replaces the start in place, and the delivery row
+of the outcome is not shown again. A known success stays in the run
+(**Completed 1 background command**), so a long job never splits the work
+around it into two groups. A failure, timeout, stop or unknown outcome leaves
+the run and is a visible row of its own. An outcome whose start is not in the
+transcript keeps its own row
+(`TestFinishedBackgroundCommandJoinsTheActivityWhereItStarted`).
+
 Background-command settle notifications are runtime evidence, not peer-message
 cards. The journal retains typed handle, command, status, duration, exit
 availability, PID and a bounded immutable stdout/stderr excerpt, even when the

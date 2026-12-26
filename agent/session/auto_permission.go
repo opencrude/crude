@@ -14,11 +14,18 @@ import (
 	rootprompt "crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/safety"
+	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
 	"crude/types/accounting"
 	"crude/types/setting"
 	"crude/types/usertext"
 )
+
+// reviewOverrideKey persists the session's Manual or Auto Review choice with
+// the conversation, as planModeKey does for Plan mode. A restart of the core,
+// such as an update restart, reopens the session with the choice the user made.
+// Full Access is never saved: it needs a fresh confirmation after a restart.
+const reviewOverrideKey = "review_override"
 
 // ReviewOverride returns the live Auto Review choice, or empty for workspace policy.
 func (s *Session) ReviewOverride() string {
@@ -56,6 +63,19 @@ func (s *Session) SetReviewOverride(mode string) error {
 		s.mu.Unlock()
 		return usertext.InputError("Set up Errand or choose an account and model for Auto Review in Settings.")
 	}
+	s.mu.Unlock()
+	// Save before publishing, outside mu: a failed write leaves the live
+	// choice as it was. The settings operation keeps other writers out.
+	var saveErr error
+	if mode == "" {
+		saveErr = sessiondb.DeleteRuntimeState(context.Background(), s.db, reviewOverrideKey)
+	} else {
+		saveErr = sessiondb.SaveRuntimeState(context.Background(), s.db, reviewOverrideKey, []byte(mode))
+	}
+	if saveErr != nil {
+		return fmt.Errorf("save the session access choice: %w", saveErr)
+	}
+	s.mu.Lock()
 	s.reviewOverride.Store(override)
 	s.yolo.Store(false)
 	s.permissionReviewRevision.Add(1)
@@ -69,6 +89,22 @@ func (s *Session) SetReviewOverride(mode string) error {
 		message = "This session now follows the workspace approval setting."
 	}
 	s.recordStatusRow("session_review", message)
+	return nil
+}
+
+// loadReviewOverride restores the saved Manual or Auto Review choice of a
+// resumed session. An unknown value follows the workspace setting.
+func (s *Session) loadReviewOverride() error {
+	value, err := sessiondb.LoadRuntimeState(context.Background(), s.db, reviewOverrideKey)
+	if err != nil {
+		return err
+	}
+	switch string(value) {
+	case "on", "off":
+		s.reviewOverride.Store(new(string(value) == "on"))
+	default:
+		s.reviewOverride.Store(nil)
+	}
 	return nil
 }
 
