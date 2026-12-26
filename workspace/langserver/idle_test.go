@@ -87,10 +87,21 @@ func TestLSPUnsupportedDocumentExplainsNoMatchingServer(t *testing.T) {
 
 func assertLSPBroadcast(t *testing.T, m *Manager, mutate func()) {
 	t.Helper()
-	version, wake := m.Changed()
-	_, second := m.Changed()
-	if wake == nil || second != wake {
-		t.Fatal("unchanged LSP owner did not reuse broadcast")
+	// An earlier mutation, such as a stopped server, can still finish in
+	// the background and broadcast once. Check the reuse when it is quiet.
+	var version uint64
+	var wake <-chan struct{}
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		var second <-chan struct{}
+		version, wake = m.Changed()
+		_, second = m.Changed()
+		if wake != nil && second == wake {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("unchanged LSP owner did not reuse broadcast")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	mutate()
 	select {
