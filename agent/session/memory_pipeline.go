@@ -613,6 +613,7 @@ func (s *Session) extractWindow(parent context.Context, sessionID string, notify
 		savedTitles = nil
 	}
 	if len(saved)+len(commit.Reinforced) > 0 {
+		s.retireReplaced(ctx, store, turns[0].CreatedAt)
 		s.chooseStandingMemories(ctx, store)
 	}
 	if (batch.Summary != nil || len(savedTitles) > 0) && s.sender != nil {
@@ -772,6 +773,34 @@ func (s *Session) runMemoryMaintenance(parent context.Context) {
 	s.chooseStandingMemories(ctx, store)
 
 	s.cleanMemories(ctx, store)
+}
+
+// retireReplaced retires what the statements of these turns replaced, so that
+// a model is never given an old rule with its new one. The periodic pass runs
+// only every few hours; turns learned long after they ran wait for it.
+func (s *Session) retireReplaced(ctx context.Context, store *memory.Store, since int64) {
+	if !s.memorySettings().ConsolidationEnabled() || time.Since(time.Unix(0, since)) > time.Hour {
+		return
+	}
+	locked, err := store.TryLock(ctx, memory.ConsolidationLockName, consolidateLockTTL)
+	if err != nil || !locked {
+		return
+	}
+	defer func() {
+		if err := store.Unlock(context.Background(), memory.ConsolidationLockName); err != nil {
+			s.logger.Warn("MEMORY", "unlock_failed", "error", err.Error())
+		}
+	}()
+	complete, err := s.memoryCompleter()
+	if err != nil {
+		return
+	}
+	retired, groups, err := cleanMemoryStore(ctx, store, complete, s.sessionID, since)
+	if err != nil {
+		s.logger.Warn("MEMORY", "retire_replaced_failed", "error", err.Error())
+		return
+	}
+	s.logger.Info("MEMORY", "retire_replaced", "groups", groups, "retired", retired)
 }
 
 // cleanMemories retires duplicates and replaced rules. It runs at most every six

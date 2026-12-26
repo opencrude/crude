@@ -146,3 +146,34 @@ func TestCleanupReplacesAcrossParts(t *testing.T) {
 		t.Fatalf("the old rule stays: %+v %v", r, err)
 	}
 }
+
+// A rule that the user just replaced is retired at once, not at the next
+// periodic pass, so that the old and the new one are never given together.
+func TestLearningRetiresTheReplacedRuleAtOnce(t *testing.T) {
+	store := newTestMemoryStore(t)
+	remember := func(title string) memory.Record {
+		r, err := store.Remember(t.Context(), memory.Record{Title: title, Content: title + "."})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	old := remember("Command flags are documented in the README")
+	time.Sleep(20 * time.Millisecond) // past the clock's last tick
+	since := time.Now().UnixNano()
+	fresh := remember("Command flags are documented in docs/flags, not the README")
+	server := providersim.New(t)
+	server.Respond(func(request providersim.Request) providersim.Turn {
+		system := simText(request.System)
+		if strings.Contains(system, "compare new saved memories") {
+			return providersim.Text("[[1, 0]]")
+		}
+		// The group lists the new record first.
+		return providersim.Text(`[{"keep":0,"retire":[1],"why":"later"}]`)
+	})
+	s := &Session{sessionID: "learn", memoryStore: store, cfg: modelAttributionConfig(server.BaseURL(providersim.Chat), "curator")}
+	s.retireReplaced(t.Context(), store, since)
+	if r, err := store.Get(t.Context(), old.ID); err != nil || r.SupersededBy != fresh.ID {
+		t.Fatalf("the old rule stays: %+v %v", r, err)
+	}
+}

@@ -1126,8 +1126,11 @@ evidence, the saved memories that match in full (16 KiB), and up to three earlie
 turns of the session that the user may refer to (`Store.EarlierTurns`): "why is
 that test still red" becomes the rule to fix failing tests, long after the test.
 
-**Cleanup.** At most every six hours, and only when the knowledge changed, the
-curator looks for groups of memories that may repeat or replace each other. The
+**Cleanup.** When extraction saves or restates something from the last hour,
+the new records are compared with the whole store at once (`retireReplaced`), so
+a replaced rule is not given with its replacement. Otherwise, at most every six
+hours and only when the knowledge changed, the curator looks for groups of
+memories that may repeat or replace each other. The
 first pass, and a pass after more than 100 new memories, searches each part of
 the list on its own. Later passes show the new memories to every part, so a rule
 saved today can replace one saved months ago (`MemoryReplacedSystem`). A second

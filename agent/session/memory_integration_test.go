@@ -54,6 +54,9 @@ func memoryExtractionServer(t *testing.T, proposal memory.ExtractionResult, insp
 	}
 	sim := providersim.New(t)
 	sim.Respond(func(request providersim.Request) providersim.Turn {
+		if strings.Contains(simText(request.System), "compare new saved memories") {
+			return providersim.Text("[]") // nothing replaced
+		}
 		var transcript strings.Builder
 		transcript.WriteString(simText(request.System))
 		for _, message := range request.Messages {
