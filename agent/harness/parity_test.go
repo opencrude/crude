@@ -187,7 +187,19 @@ func TestLateToolResultReachesTheAgent(t *testing.T) {
 			return tools.ToolResult{Content: "Error: stopped"}, ctx.Err()
 		}
 	}
-	time.AfterFunc(time.Second, func() { close(release) })
+	// Release the tool only after the agent stopped waiting for it, as its
+	// log shows. A fixed time is not enough: a slow machine can take longer
+	// to start the agent than the time, and then the tool is not late.
+	go func() {
+		defer close(release)
+		deadline := time.Now().Add(30 * time.Second)
+		for time.Now().Before(deadline) {
+			if data, err := os.ReadFile(run.logPath); err == nil && strings.Contains(string(data), `"method":"tool-result"`) {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
 	result := run.turn(turnContext(t), nil, "please use crude with-id impatient", turnloop.PermissionAllow)
 	if reason := result.doneReason(); reason != "completed" {
 		t.Fatalf("done %q", reason)

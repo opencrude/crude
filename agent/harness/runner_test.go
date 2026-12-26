@@ -51,6 +51,9 @@ func newFakeRun(t *testing.T, dir string) *fakeRun {
 	values := url.Values{"path": {self}, "env": {fakeAgentEnv + "=1", fakeLogEnv + "=" + run.logPath}}
 	account := &provider.Provider{Name: "Fake agent", StandardName: provider.AgentProtocolID, BaseURL: "acp:command?" + values.Encode()}
 	run.harness = New(filepath.Join(dir, "agents"))
+	// A test never downloads the real agent registry. A download in the
+	// background would replace a registry that the test set.
+	run.harness.Catalog.markRefreshed()
 	t.Cleanup(run.harness.Close)
 	run.agent = run.newAgent(account)
 	return run
