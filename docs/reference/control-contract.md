@@ -78,6 +78,21 @@ in approval prompts. Testing opens a detached client without calling a tool or s
 exact connection inspection includes its original tool names and stored rules.
 The session permission mode governs actual tool calls, not the connection editor.
 
+Accounts are human-owned. An agent reads them and asks the user to change them:
+
+- `accounts.list` (`read`) lists each account's ID, name, connection type, API
+  format, sign-in type, whether credentials are saved and what removing it
+  changes. It also lists the connection types. It returns no key, token, header
+  or server address.
+- `settings.account` (shell, `write`) opens the account editor (`add`, `edit`)
+  or the removal question (`remove`) in the calling window and returns at once.
+  The user enters keys, signs in, saves and confirms; generic control cannot.
+  `add` can suggest a connection type, a name and, for a custom or keyless
+  server, its address and API format. It never changes a saved account's
+  address or sign-in, because that could send a saved key to another server.
+  It does not replace an editor with unsaved changes. The editor and the
+  removal question say that an agent asked.
+
 OpenRouter provider routing uses the account owner, not ordinary settings:
 
 - `openrouter.inspect` lists accounts that support routing, with each ID, label

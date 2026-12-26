@@ -161,6 +161,21 @@ func TestControlGatewayOpenRouterRules(t *testing.T) {
 		t.Fatalf("OpenRouter save schema does not match the rule: %s", schema.Properties["rule"])
 	}
 
+	// The general account list names accounts and connection types, and no
+	// credential.
+	var raw json.RawMessage
+	success(readOnly, "accounts.list", map[string]any{}, &raw)
+	var inventory controlAccountList
+	if err := json.Unmarshal(raw, &inventory); err != nil || len(inventory.Accounts) < 2 || len(inventory.Connections) == 0 {
+		t.Fatalf("accounts.list = %s (%v)", raw, err)
+	}
+	if i := slices.IndexFunc(inventory.Accounts, func(a controlAccount) bool { return a.ID == accountID }); i < 0 || inventory.Accounts[i].Name != account.Label || !inventory.Accounts[i].HasCredentials {
+		t.Fatalf("accounts.list omitted the account: %s", raw)
+	}
+	if account.APIKey == "" || strings.Contains(string(raw), account.APIKey) {
+		t.Fatalf("accounts.list leaked a key or the fixture has none")
+	}
+
 	var list openRouterAccountList
 	success(readOnly, "openrouter.inspect", map[string]any{}, &list)
 	if len(list.Accounts) != 2 || list.Accounts[0].ID != accountID || list.Accounts[0].Label != account.Label || list.Accounts[1].ID != "preset" || list.Accounts[0].Revision == "" {

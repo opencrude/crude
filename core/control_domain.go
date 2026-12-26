@@ -72,6 +72,9 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 	if strings.HasPrefix(in.CommandID, "capabilities.") {
 		return a.prepareControlCapabilities(in, owner)
 	}
+	if in.CommandID == "accounts.list" {
+		return a.prepareControlAccounts(in)
+	}
 	if strings.HasPrefix(in.CommandID, "openrouter.") {
 		return a.prepareControlOpenRouter(in, owner)
 	}

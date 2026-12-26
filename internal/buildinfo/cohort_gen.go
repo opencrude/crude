@@ -6,4 +6,4 @@ package buildinfo
 // It is distinct from Schema (wire semantics) and ExecutableID (local image bytes).
 // Supported builds require go run ./tools/wiregen -check; plain go build does
 // not run generators or establish freshness after source edits.
-const ProtocolBuild = "ffa99ab9b51344d0aeecd432d404c191017f2c62b964b19853b8e0c3549c8738"
+const ProtocolBuild = "c7819d0d89c70c16a06293c5ceb78ab78976f5397059a9abc541d26dfa8f3d1e"

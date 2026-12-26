@@ -291,6 +291,7 @@ var commandCatalog = sync.OnceValue(func() []Descriptor {
 		}
 		add(id, Domain, Write, "Explicit single-field settings operation: last write wins; unspecified fields inherit. Authority and account entities are not editable here. Use openrouter.* for OpenRouter routing rules and capabilities.* for MCP connections and their secrets.", props+`}`, required...)
 	}
+	add("accounts.list", Domain, Read, "List saved accounts without keys or tokens: name, connection type, whether credentials are saved and what removing each account changes. connections lists the types that settings.account can add.", `{}`)
 	add("session.list", Domain, Read, "List saved sessions without starting model work.", `{}`)
 	add("operation.receipt", Domain, Read, "Observe the original domain or shell mutation receipt owned by this exact caller. Never replay uncertain effects.", `{"request_id":{"type":"string"}}`, "request_id")
 	add("session.create", Domain, Execute, "Create a session through the core lifecycle owner; does not submit input.", `{}`)
@@ -380,6 +381,7 @@ var commandCatalog = sync.OnceValue(func() []Descriptor {
 		{"panel.show", "Show an existing workspace panel.", `{"id":{"type":"string"}}`, []string{"id"}},
 		{"panel.hide", "Hide the workspace panel.", `{}`, nil},
 		{"settings.open", "Open native settings in this shell.", `{"scope":{"type":"string","enum":["application","workspace","session"]}}`, []string{"scope"}},
+		{"settings.account", "Ask the user to add, edit or remove an account. This window opens the account editor or the removal question; only the user enters keys, signs in and confirms. The call does not wait: check accounts.list later. A saved account's server and sign-in are not set here.", `{"action":{"type":"string","enum":["add","edit","remove"]},"id":{"type":"string","description":"Account ID from accounts.list, for edit and remove."},"connection":{"type":"string","description":"Connection type ID for add. Omit to let the user choose."},"name":{"type":"string","description":"Suggested account name."},"url":{"type":"string","description":"Server address, only for a custom or keyless connection."},"api_standard":{"type":"string","description":"API format, only for a custom connection."}}`, []string{"action"}},
 		{"shell.describe_control", "Resolve exact control action effects before authorization.", `{"component_id":{"type":"string"},"operation":{"type":"object","properties":{"verb":{"type":"string"},"value":{},"item_id":{"type":"string"},"offset":{"type":"integer"},"secondary_offset":{"type":"integer"},"start":{"type":"integer"},"end":{"type":"integer"},"fraction":{"type":"number"}},"required":["verb"],"additionalProperties":false}}`, []string{"component_id", "operation"}},
 	} {
 		effect := Write

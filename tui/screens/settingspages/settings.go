@@ -76,7 +76,9 @@ type PromptMsg struct {
 	// IDs names every account or agent of a group removal. ID is empty then.
 	IDs []string
 	// PlanReset is the usage reset a PromptPlanReset spends.
-	PlanReset        *PlanResetPrompt
+	PlanReset *PlanResetPrompt
+	// Requested marks a removal that an agent asked for.
+	Requested        bool
 	beforeAccount    *provider.Account
 	beforeAccounts   map[string]provider.Account
 	beforeAgent      []byte
@@ -297,6 +299,8 @@ type Model struct {
 type accountEdit struct {
 	clone      bool
 	disconnect bool
+	// requested marks an editor that opened because an agent asked.
+	requested bool
 	// connecting is the first wizard step of a new account: the user picks
 	// how to connect before seeing any field.
 	connecting       bool
