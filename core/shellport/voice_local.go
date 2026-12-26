@@ -5,6 +5,7 @@ import (
 	"io"
 	"sync"
 
+	"crude/agent/voice"
 	"crude/types/voicelink"
 )
 
@@ -26,6 +27,7 @@ func (l *local) OpenVoice(ctx context.Context, start voicelink.Start) (voicelink
 	link.down <- voicelink.Down{Ready: &ready}
 	go func() {
 		defer close(link.down)
+		defer activity.Close()
 		defer cancel() // a runner that ended reads no more: free Send
 		err := activity.Run(ctx, link.up, func(m voicelink.Down) error {
 			select {
@@ -37,7 +39,7 @@ func (l *local) OpenVoice(ctx context.Context, start voicelink.Start) (voicelink
 		})
 		if err != nil && ctx.Err() == nil {
 			select {
-			case link.down <- voicelink.Down{Fault: err.Error()}:
+			case link.down <- voicelink.Down{Fault: voice.PublicError(err)}:
 			case <-ctx.Done():
 			}
 		}
@@ -80,12 +82,12 @@ func (v *localVoice) Recv() (voicelink.Down, error) {
 }
 
 func (v *localVoice) Close() error {
+	v.cancel() // unblock a full Send before joining its mutex
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !v.closed {
 		v.closed = true
 		close(v.up)
-		v.cancel()
 	}
 	return nil
 }

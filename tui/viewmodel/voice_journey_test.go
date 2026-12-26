@@ -1,0 +1,370 @@
+package viewmodel
+
+import (
+	"encoding/json"
+	"github.com/coder/websocket"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"crude/agent/provider"
+	"crude/agent/session"
+	"crude/internal/audio"
+	"crude/internal/audiodevice"
+	"crude/internal/providersim"
+	"crude/tui/hostterm"
+	"crude/tui/rendering"
+	"crude/types/control"
+	"crude/types/setting"
+	"crude/types/statuscenter"
+	"crude/types/voicelink"
+	"crude/workspace"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// The device, listening account, text agent and speech account have distinct
+// owners. No external service or real sound hardware is involved.
+type voiceTestDevice struct {
+	process func([]int16, []int16)
+	closed  chan struct{}
+}
+
+func (d *voiceTestDevice) Start(process func([]int16, []int16), _ func(error)) error {
+	d.process = process
+	return nil
+}
+func (d *voiceTestDevice) CancelsEcho() bool { return true }
+func (d *voiceTestDevice) Close() error      { close(d.closed); return nil }
+
+func TestVoiceConnectedRelayAndControl(t *testing.T) {
+	var heard, spoken, requests atomic.Int32
+	listener := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1 << 20); err != nil || r.FormValue("model") != "custom-listener" {
+			t.Error("wrong transcription route", err)
+		}
+		heard.Add(1)
+		_, _ = io.WriteString(w, `{"text":"Describe this project"}`)
+	}))
+	defer listener.Close()
+	speaker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req["model"] != "custom-speaker" || req["input"] != "A project description." {
+			t.Error("unexpected speech request", req, err)
+		}
+		spoken.Add(1)
+		w.Header().Set("Content-Type", "audio/pcm")
+		_, _ = w.Write(make([]byte, 960))
+	}))
+	defer speaker.Close()
+	server := providersim.New(t)
+	server.Respond(func(req providersim.Request) providersim.Turn {
+		requests.Add(1)
+		return simulatedAnswer("A project description.")
+	})
+	accounts := map[string]provider.Account{}
+	for id, url := range map[string]string{"in": listener.URL, "out": speaker.URL} {
+		accounts[id] = provider.Account{ID: id, ProviderID: "custom", Label: id, APIKey: "private-test-marker", Connection: provider.Template{Name: id, ProviderURL: url + "/v1", APIStandard: "openai", AuthType: provider.AuthBearer}}
+	}
+	cfg := setting.Voice{Engine: setting.VoiceEngineRelay, Turns: setting.VoiceTurnsPushToTalk, Transcription: setting.VoiceRoute{AccountID: "in", Model: "custom-listener"}, Speech: setting.VoiceRoute{AccountID: "out", Model: "custom-speaker"}}
+	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(providersim.Chat), func(c *session.Config) {
+		maps.Copy(c.Accounts, accounts)
+		c.Voice = cfg
+	}, func(ws *workspace.Workspace) {
+		app := ws.AppDefaults()
+		app.Voice = cfg
+		app.Accounts = accounts
+		ws.SetAppDefaults(app)
+	})
+	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
+	m := shell.app
+	id := remoteJourneyCreate(t, shell)
+	sid := m.ActiveSession.SessionID
+	device := &voiceTestDevice{closed: make(chan struct{})}
+	m.ConfigureHostedTerminal(&hostterm.Terminal{Context: t.Context(), Sound: func(mode audiodevice.Mode) (audiodevice.Backend, error) {
+		if mode != audiodevice.Both {
+			t.Error("missing duplex device")
+		}
+		return device, nil
+	}})
+	until := func(fn func() bool) { t.Helper(); remoteJourneyUntil(t, []remoteJourneyShell{shell}, fn) }
+	until(func() bool {
+		return m.activeAgentTabID() == id && m.composer.hydratedFor == m.ActiveSession && !m.composer.draftOwner(m.ActiveSession).loading
+	})
+	m.composer.input.SetInput("keep my unsent draft")
+	do := func(name string, args any) control.Result {
+		t.Helper()
+		return productRequest(t, m, "voice."+name, id, sid, args, nil)
+	}
+	status := do("inspect", struct{}{})
+	if status.State != control.Applied || strings.Contains(string(status.Output), "private-test-marker") || strings.Contains(string(status.Output), "keep my unsent") {
+		t.Fatal("inspection unavailable or private data escaped")
+	}
+	result := do("start", map[string]string{"activity": "converse", "engine": "relay", "turns": "push-to-talk"})
+	if result.State != control.Applied || m.voice.activity != "" || m.overlayHost.Window(voiceRequestOverlay) == nil || len(m.controlHosts(control.Target{})) != 0 {
+		t.Fatalf("start must ask the device owner: %v", result.Fault)
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if m.voice.activity != "" || m.overlayHost.Window(voiceRequestOverlay) != nil {
+		t.Fatal("Escape opened the microphone")
+	}
+	do("start", map[string]string{"activity": "converse", "engine": "relay", "turns": "push-to-talk"})
+	// The human chooses Start, not the agent control.
+	m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil || m.voice.activity == "" {
+		t.Fatal("manual confirmation did not open voice")
+	}
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		if msg := cmd(); msg != nil {
+			shell.fifo <- msg
+		}
+	}()
+	t.Cleanup(func() {
+		m.stopVoice()
+		select {
+		case <-finished:
+		case <-time.After(2 * time.Second):
+			t.Error("voice worker leaked")
+		}
+	})
+	until(func() bool { return m.voice.status.Ready.Engine == voicelink.EngineRelay || m.voice.activity == "" })
+	if m.voice.call == nil || m.voice.status.Ready.Listener != "in" || m.voice.status.Ready.Account != "out" {
+		t.Fatalf("wrong connected voice route: %+v", m.voice.status)
+	}
+	if do("stop", map[string]string{"call_id": "obsolete"}).State != control.Failed || m.voice.call == nil {
+		t.Fatal("stale stop ended the call")
+	}
+	frame := make([]int16, audio.FrameSamples)
+	for i := range frame {
+		frame[i] = 1000
+	}
+	device.process(make([]int16, len(frame)), frame)
+	until(func() bool { return m.voice.status.State == voicelink.StateHearing })
+	current := map[string]string{"call_id": m.voiceTarget()}
+	if got := do("end_turn", current); got.State != control.Applied {
+		t.Fatal(got.Fault)
+	}
+	until(func() bool { return spoken.Load() > 0 && !m.voice.waiting })
+	if m.composer.input.Value() != "keep my unsent draft" || requests.Load() != 1 || heard.Load() != 1 || spoken.Load() != 1 {
+		t.Fatalf("draft changed or requests repeated: %d %d %d", requests.Load(), heard.Load(), spoken.Load())
+	}
+	if got := do("stop", current); got.State != control.Applied {
+		t.Fatal(got.Fault)
+	}
+	select {
+	case <-device.closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop left microphone open")
+	}
+}
+
+func TestVoiceLiveSteersRunningAgent(t *testing.T) {
+	var answered, received atomic.Bool
+	live := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.CloseNow() }()
+		for {
+			_, raw, err := conn.Read(r.Context())
+			if err != nil {
+				return
+			}
+			var event struct {
+				Type string `json:"type"`
+				Item struct {
+					CallID string `json:"call_id"`
+					Output string `json:"output"`
+				} `json:"item"`
+			}
+			if json.Unmarshal(raw, &event) != nil {
+				return
+			}
+			switch event.Type {
+			case "input_audio_buffer.append":
+				if !received.Swap(true) {
+					_ = conn.Write(r.Context(), websocket.MessageText, []byte(`{"type":"response.function_call_arguments.done","call_id":"live-task","name":"ask_agent","arguments":"{\"request\":\"Check the tests too\"}"}`))
+				}
+			case "conversation.item.create":
+				if event.Item.CallID == "live-task" && strings.Contains(event.Item.Output, "Additional tests passed.") {
+					answered.Store(true)
+				}
+			}
+		}
+	}))
+	defer live.Close()
+	gate := providersim.NewGate()
+	defer gate.Release()
+	var calls atomic.Int32
+	server := providersim.New(t)
+	server.Respond(func(req providersim.Request) providersim.Turn {
+		if calls.Add(1) == 1 {
+			return simulatedAnswer("Working on the original request.").WithGateAfter(chatFirstTextEvents, gate)
+		}
+		for _, msg := range req.Messages {
+			if strings.Contains(simulatedText(msg.Parts), "Check the tests too") {
+				return simulatedAnswer("Additional tests passed.")
+			}
+		}
+		t.Error("voice steering did not reach the running model")
+		return simulatedAnswer("No note.")
+	})
+	a := provider.Account{ID: "live", ProviderID: "custom", Label: "Live", APIKey: "private-test-marker", Connection: provider.Template{Name: "Live", ProviderURL: live.URL + "/v1", APIStandard: "openai", AuthType: provider.AuthBearer}}
+	cfg := setting.Voice{Engine: setting.VoiceEngineRealtime, Conversation: setting.VoiceRoute{AccountID: a.ID, Model: "private-live"}}
+	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(providersim.Chat), func(c *session.Config) { c.Accounts[a.ID] = a; c.Voice = cfg }, func(ws *workspace.Workspace) {
+		app := ws.AppDefaults()
+		app.Voice = cfg
+		app.Accounts = map[string]provider.Account{a.ID: a}
+		ws.SetAppDefaults(app)
+	})
+	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
+	m := shell.app
+	id := remoteJourneyCreate(t, shell)
+	until := func(fn func() bool) { t.Helper(); remoteJourneyUntil(t, []remoteJourneyShell{shell}, fn) }
+	device := &voiceTestDevice{closed: make(chan struct{})}
+	m.ConfigureHostedTerminal(&hostterm.Terminal{Context: t.Context(), Sound: func(mode audiodevice.Mode) (audiodevice.Backend, error) { return device, nil }})
+	m.composer.input.SetInput("Start a task")
+	m.setFocusInput()
+	_, send := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, m, send)
+	until(func() bool { return m.ws.AgentMgr().Node(id).State.Streaming })
+	m.composer.input.SetInput("separate draft")
+	_, talk := m.Update(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl | tea.ModAlt})
+	if talk == nil || m.voice.agentID != id {
+		t.Fatal("Ctrl+Alt+V did not start a conversation")
+	}
+	go func() {
+		if msg := talk(); msg != nil {
+			shell.fifo <- msg
+		}
+	}()
+	defer m.stopVoice()
+	until(func() bool { return m.voice.call != nil || m.voice.activity == "" })
+	if m.voice.status.Ready.Engine != voicelink.EngineRealtime {
+		t.Fatalf("expected live engine: %+v", m.voice.status)
+	}
+	frame := make([]int16, audio.FrameSamples)
+	device.process(frame, frame)
+	until(func() bool { return m.voice.waiting && !m.voice.pending && m.voice.promptID != "" })
+	note := m.voice.promptID
+	gate.Release()
+	until(answered.Load)
+	row, ok := m.ws.AgentMgr().Node(id).State.Messages.Message(note)
+	if !ok || row.PendingSteering || row.Origin != provider.OriginHumanSteering || calls.Load() != 2 || m.composer.input.Value() != "separate draft" {
+		t.Fatal("wrong live delivery, replay or draft replacement")
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	select {
+	case <-device.closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Escape left the microphone open")
+	}
+}
+
+func TestVoiceOneClickReadAloud(t *testing.T) {
+	for _, manual := range []bool{false, true} {
+		name := "automatic-desktop"
+		if manual {
+			name = "manual-touch"
+		}
+		t.Run(name, func(t *testing.T) {
+			var spoken atomic.Int32
+			speaker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["input"] != "Read this exact answer." {
+					t.Error("unexpected speech request", err, body)
+				}
+				spoken.Add(1)
+				w.Header().Set("Content-Type", "audio/wav")
+				_, _ = w.Write(audio.WAV(make([]int16, 480), audio.LinkRate))
+			}))
+			defer speaker.Close()
+			var v setting.Voice
+			account := provider.Account{ID: "speaker", ProviderID: "groq", Label: "Speaker", APIKey: "test", Connection: provider.Template{Name: "Speaker", ProviderURL: speaker.URL + "/v1", APIStandard: "openai", AuthType: provider.AuthBearer}}
+			if manual {
+				account.ProviderID = "custom"
+				v.Speech = setting.VoiceRoute{AccountID: account.ID, Model: "private-voice"}
+			}
+			model := providersim.New(t)
+			model.Respond(func(providersim.Request) providersim.Turn { return simulatedAnswer("Read this exact answer.") })
+			runtime := remoteJourneyRuntimeConfig(t, model.BaseURL(providersim.Chat), func(c *session.Config) {
+				c.Accounts[account.ID] = account
+				c.Voice = v
+				c.Accounts["test"] = provider.Account{ID: "test", ProviderID: "custom", APIKey: "test", Connection: provider.Template{Name: "test", ProviderURL: model.BaseURL(providersim.Chat), APIStandard: "openai", AuthType: provider.AuthProtocol}}
+			}, func(ws *workspace.Workspace) {
+				app := ws.AppDefaults()
+				app.Voice = v
+				app.Accounts = map[string]provider.Account{account.ID: account}
+				ws.SetAppDefaults(app)
+			})
+			shell := newRemoteJourneyShell(t, runtime, t.TempDir())
+			m := shell.app
+			id := remoteJourneyCreate(t, shell)
+			dev := &voiceTestDevice{closed: make(chan struct{})}
+			m.ConfigureHostedTerminal(&hostterm.Terminal{Context: t.Context(), NerdFont: manual, Sound: func(mode audiodevice.Mode) (audiodevice.Backend, error) {
+				if mode != audiodevice.Playback {
+					t.Error("Read aloud opened a microphone")
+				}
+				return dev, nil
+			}})
+			if manual {
+				m.Update(tea.WindowSizeMsg{Width: 38, Height: 18})
+				useFinger(t, m, true)
+			}
+			m.composer.input.SetInput("Give an answer")
+			m.setFocusInput()
+			_, send := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			runAppCommand(t, m, send)
+			remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+				return m.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted && m.activeMsgList() != nil && m.activeMsgList().LastAssistantText() != ""
+			})
+			m.View()
+			if spoken.Load() != 0 {
+				t.Fatal("automatic route enabled automatic reading")
+			}
+			x, y := -1, -1
+			for line := range m.height {
+				row := shellBufferRow(m, line)
+				if i := strings.Index(row, "Read aloud"); i >= 0 {
+					x, y = rendering.VisibleWidth(row[:i])+2, line
+					break
+				}
+			}
+			if x < 0 {
+				t.Fatalf("no direct read action: speech=%v, %s", m.chat.speechAvailable, ansi.Strip(m.View().RenderContent()))
+			}
+			for _, msg := range []tea.Msg{tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft}} {
+				_, cmd := m.Update(msg)
+				if cmd != nil {
+					go func() {
+						if result := cmd(); result != nil {
+							shell.fifo <- result
+						}
+					}()
+				}
+			}
+			remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return spoken.Load() == 1 && m.voice.call != nil })
+			if m.voice.activity != voicelink.ActivitySpeak || m.overlayHost.Window(voiceRequestOverlay) != nil {
+				t.Fatal("unexpected setup or confirmation")
+			}
+			dev.process(make([]int16, 480), nil)
+			m.stopVoice()
+			select {
+			case <-dev.closed:
+			case <-time.After(2 * time.Second):
+				t.Fatal("playback did not stop")
+			}
+		})
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"crude/internal/audio"
+	"crude/internal/network"
 
 	"github.com/coder/websocket"
 	"github.com/pion/opus"
@@ -166,5 +167,33 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the person's audio did not reach the peer")
+	}
+}
+
+func TestVoiceCustomGatewayKeepsItsOwnSideband(t *testing.T) {
+	c := client(t, "chatgpt", "https://gateway.invalid/backend-api/codex", Realtime)
+	u, err := c.sidebandEndpoint()
+	if err != nil || u.String() != "wss://gateway.invalid/v1/realtime" {
+		t.Fatalf("custom sideband: %v %v", u, err)
+	}
+	c.account.BaseURL = "https://chatgpt.com/backend-api/codex"
+	u, err = c.sidebandEndpoint()
+	if err != nil || u.String() != c.service.Sideband {
+		t.Fatalf("official sideband: %v %v", u, err)
+	}
+}
+
+func TestVoiceMediaRespectsProxyPolicy(t *testing.T) {
+	c := client(t, "chatgpt", "https://voice.invalid/v1", Realtime)
+	policy := network.DefaultSettings()
+	policy.ProxyMode = network.ProxyModeCustom
+	policy.ProxyURL = "http://127.0.0.1:1"
+	transport, err := network.NewTransport(policy, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.http.Transport = transport
+	if _, err := c.dialWebRTC(t.Context(), ConversationConfig{}); err != errMediaProxy {
+		t.Fatalf("direct media was not refused before setup: %v", err)
 	}
 }

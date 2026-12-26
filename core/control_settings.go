@@ -84,6 +84,9 @@ func (a *actor) prepareControlSettings(in control.Request, owner coreprotocol.Ow
 	if input.Path == "" {
 		return controlFailure(in, control.Invalid, "exact field path is required")
 	}
+	if input.Scope != "application" && strings.HasPrefix(input.Path, "voice.") {
+		return controlFailure(in, control.Invalid, "Use application scope for voice settings.")
+	}
 	if ControlSettingsAuthority(input.Path) && !a.errandOwnsSetting(in.Caller, input.Scope, input.Path) {
 		return controlFailure(in, control.Denied, "authority, secret and entity settings require a human-owned operation")
 	}
@@ -376,6 +379,26 @@ func controlExactJSONKeys(t reflect.Type, value any) error {
 }
 
 func controlValidatePreferences(value setting.App, path string) error {
+	if strings.HasPrefix(path, "voice.") {
+		v := value.Voice
+		switch path {
+		case "voice.engine":
+			if v.Engine != "" && v.Engine != setting.VoiceEngineRealtime && v.Engine != setting.VoiceEngineRelay {
+				return errors.New("use realtime, relay or reset for Automatic")
+			}
+		case "voice.turns":
+			if v.Turns != "" && v.Turns != setting.VoiceTurnsHandsFree && v.Turns != setting.VoiceTurnsPushToTalk {
+				return errors.New("use hands-free or push-to-talk")
+			}
+		case "voice.language":
+			if v.Language != "" && (len(v.Language) != 2 || v.Language[0] < 'a' || v.Language[0] > 'z' || v.Language[1] < 'a' || v.Language[1] > 'z') {
+				return errors.New("use a two-letter language code such as en")
+			}
+		}
+		if strings.HasSuffix(path, ".speed") && (v.Speech.Speed < 0 || v.Conversation.Speed < 0) {
+			return errors.New("use a positive speaking speed or reset for Automatic")
+		}
+	}
 	if path == "editor" || strings.HasPrefix(path, "editor.") {
 		if value.Editor.TabSize < 0 || value.Editor.TabSize > 16 {
 			return errors.New("tab_size must be 0..16")

@@ -175,3 +175,27 @@ func TestVoiceStreamRefusesWithoutAnAccount(t *testing.T) {
 		t.Fatalf("got %+v, %v; want a fault", m, err)
 	}
 }
+
+func TestVoiceStreamDoesNotExposeProviderDiagnostic(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(400)
+		_, _ = io.WriteString(w, `{"error":{"message":"sensitive-provider-diagnostic"}}`)
+	}))
+	defer server.Close()
+	client, id := voiceRuntimeClient(t, server.URL)
+	stream, err := client.OpenVoice(t.Context(), id, voicelink.Start{Activity: voicelink.ActivitySpeak})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if _, err := stream.Recv(); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Send(voicelink.Up{Text: "Read this.", Flush: true}); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := stream.Recv()
+	if err != nil || !strings.Contains(msg.Notice, "400") || strings.Contains(msg.Notice, "sensitive-provider-diagnostic") {
+		t.Fatalf("unexpected public notice: %q, err=%v", msg.Notice, err)
+	}
+}

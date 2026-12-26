@@ -88,7 +88,10 @@ func decodeMP3(data []byte) (Clip, error) {
 		return Clip{}, err
 	}
 	// go-mp3 always produces 16-bit stereo.
-	raw, err := io.ReadAll(io.LimitReader(d, 2*MaxDecoded))
+	raw, err := io.ReadAll(io.LimitReader(d, 2*MaxDecoded+1))
+	if len(raw) > 2*MaxDecoded {
+		return Clip{}, errors.New("audio: the recording is too large to decode at once. Split it into shorter recordings")
+	}
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return Clip{}, err
 	}

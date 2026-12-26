@@ -503,8 +503,10 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"view.activity.workspaces",
 		"view.jobs",
 		"view.toggle.sidebar",
+		"voice.choose",
 		"voice.dictate",
 		"voice.read",
+		"voice.settings",
 		"voice.stop",
 		"voice.talk",
 	}

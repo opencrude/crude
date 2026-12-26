@@ -136,6 +136,26 @@ func (c *Conversation) Messages() []conversation.Message {
 	return out
 }
 
+// RecentDialogue returns the last visible exchanges without copying tool
+// results, hidden context, pending notes or the rest of a dense transcript.
+func (c *Conversation) RecentDialogue(limit int) []conversation.Message {
+	var rows []conversation.Message
+	if c == nil || limit <= 0 {
+		return nil
+	}
+	for _, msg := range slices.Backward(c.messages) {
+		if msg.Content == "" || msg.ToolName != "" || msg.PendingSteering || msg.LifecyclePhase == conversation.InputCancelled || (msg.Role != conversation.RoleUser && msg.Role != conversation.RoleAssistant) {
+			continue
+		}
+		rows = append(rows, conversation.Message{Role: msg.Role, Content: msg.Content})
+		if len(rows) == limit {
+			break
+		}
+	}
+	slices.Reverse(rows)
+	return rows
+}
+
 // Empty inspects presence without exporting the conversation.
 func (c *Conversation) Empty() bool { return c == nil || len(c.messages) == 0 }
 

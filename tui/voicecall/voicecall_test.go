@@ -72,7 +72,7 @@ func TestRelayConversation(t *testing.T) {
 	call, err := Start(t.Context(), host{link}, Options{
 		Start:   voicelink.Start{Activity: voicelink.ActivityConverse},
 		Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { return &quiet{}, nil },
-		Spoke:   func(text string) { spoke <- text },
+		Spoke:   func(text, _ string) { spoke <- text },
 		Update: func(s Status) {
 			if s.Ended {
 				ended <- s
@@ -93,7 +93,7 @@ func TestRelayConversation(t *testing.T) {
 	link.down <- voicelink.Down{Interrupted: true}
 	time.Sleep(50 * time.Millisecond)
 	call.Speak("This part is dropped.")
-	call.Replied("")
+	call.Replied("", "")
 	close(link.down)
 	if s := <-ended; s.Err != nil {
 		t.Fatalf("ended with %v", s.Err)
@@ -118,7 +118,7 @@ func TestRealtimeAnswersTheCall(t *testing.T) {
 	call, err := Start(t.Context(), host{link}, Options{
 		Start:   voicelink.Start{Activity: voicelink.ActivityConverse},
 		Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { return &quiet{}, nil },
-		Spoke:   func(text string) { spoke <- text },
+		Spoke:   func(text, id string) { spoke <- id + ":" + text },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -126,11 +126,11 @@ func TestRealtimeAnswersTheCall(t *testing.T) {
 	defer call.Stop()
 	link.down <- voicelink.Down{Ready: &voicelink.Ready{Engine: voicelink.EngineRealtime, Speaks: true}}
 	link.down <- voicelink.Down{Call: &voicelink.Call{CallID: "c1", Request: "run the tests"}}
-	if got := <-spoke; got != "run the tests" {
+	if got := <-spoke; got != "c1:run the tests" {
 		t.Fatalf("spoke %q", got)
 	}
 	call.Progress("running go test")
-	call.Replied("All tests pass.")
+	call.Replied("c1", "All tests pass.")
 	var control []voicelink.Up
 	for _, m := range link.sent() {
 		if len(m.Audio) == 0 {
@@ -139,5 +139,53 @@ func TestRealtimeAnswersTheCall(t *testing.T) {
 	}
 	if len(control) != 2 || control[0].Tell != "running go test" || control[1].CallID != "c1" || control[1].Output != "All tests pass." {
 		t.Fatalf("sent %+v", control)
+	}
+}
+
+func TestVoiceStopRejectsLateReady(t *testing.T) {
+	link := &fakeLink{down: make(chan voicelink.Down)}
+	opened := false
+	c, err := Start(t.Context(), host{link}, Options{Start: voicelink.Start{Activity: voicelink.ActivityTranscribe}, Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { opened = true; return &quiet{}, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Stop()
+	close(link.down)
+	_ = c.handle(voicelink.Down{Ready: &voicelink.Ready{}})
+	if opened {
+		_ = c.device.Close()
+		t.Fatal("a late Ready opened a stopped microphone")
+	}
+}
+
+func TestVoiceReadAloudEndsAfterPlayback(t *testing.T) {
+	link := &fakeLink{down: make(chan voicelink.Down, 4)}
+	ended := make(chan Status, 1)
+	q := &quiet{}
+	call, err := Start(t.Context(), host{link}, Options{Start: voicelink.Start{Activity: voicelink.ActivitySpeak}, Devices: func(mode audiodevice.Mode) (audiodevice.Backend, error) {
+		if mode != audiodevice.Playback {
+			t.Error("read opened a microphone")
+		}
+		return q, nil
+	}, Update: func(s Status) {
+		if s.Ended {
+			ended <- s
+		}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer call.Stop()
+	defer close(link.down)
+	link.down <- voicelink.Down{Ready: &voicelink.Ready{}}
+	link.down <- voicelink.Down{Audio: make([]byte, 4800)}
+	link.down <- voicelink.Down{Spoken: true}
+	select {
+	case s := <-ended:
+		if s.Err != nil || call.device.Pending() != 0 {
+			t.Fatal("playback was cut short", s.Err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Reading aloud never ended")
 	}
 }

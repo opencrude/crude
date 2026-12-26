@@ -36,6 +36,10 @@ func (m *App) controlHosts(target control.Target) []shellControlHost {
 		}
 	}
 	if floating != nil {
+		// No semantic control or simulated button can grant microphone access.
+		if floating.ID == string(voiceRequestOverlay) {
+			return nil
+		}
 		if body, ok := floating.Content.(interface{ Host() *ui.Host }); ok && body.Host() != nil {
 			w, h := floating.Size()
 			body.Host().Resize(w, h)

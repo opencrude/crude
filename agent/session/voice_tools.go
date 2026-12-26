@@ -1,9 +1,11 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,7 +42,7 @@ func (s *Session) executeVoiceTool(ctx context.Context, name string, params map[
 	if name == "transcribe_audio" {
 		kind, base = voice.Transcription, settings.Transcription
 	}
-	request := setting.VoiceRoute{Model: getStrParam(params, "model"), Voice: getStrParam(params, "voice"), Style: getStrParam(params, "style")}
+	request := setting.VoiceRoute{AccountID: getStrParam(params, "account_id"), Model: getStrParam(params, "model"), Voice: getStrParam(params, "voice"), Style: getStrParam(params, "style")}
 	if speed, ok := params["speed"].(float64); ok {
 		request.Speed = speed
 	}
@@ -50,19 +52,19 @@ func (s *Session) executeVoiceTool(ctx context.Context, name string, params map[
 	}
 	connection, err := connections.ConnectionProvider(choice.AccountID)
 	if err != nil {
-		return tools.ToolResult{}, fmt.Errorf("the voice account is unavailable: %w", err)
+		return tools.ToolResult{}, errors.New(voice.PublicError(err))
 	}
 	client, err := voice.Open(connection, choice.Service)
 	if err != nil {
-		return tools.ToolResult{}, err
+		return tools.ToolResult{}, errors.New(voice.PublicError(err))
 	}
 	if name == "transcribe_audio" {
-		return transcribeFile(ctx, client, choice, params)
+		return transcribeFile(ctx, client, choice, params, settings.Language)
 	}
-	return speakToFile(ctx, client, choice, params)
+	return s.speakToFile(ctx, client, choice, params)
 }
 
-func speakToFile(ctx context.Context, client *voice.Client, choice voice.Choice, params map[string]any) (tools.ToolResult, error) {
+func (s *Session) speakToFile(ctx context.Context, client *voice.Client, choice voice.Choice, params map[string]any) (tools.ToolResult, error) {
 	text, path := strings.TrimSpace(getStrParam(params, "text")), getStrParam(params, "path")
 	if text == "" || path == "" {
 		return tools.ToolResult{}, errors.New("generate_speech needs text and path")
@@ -71,19 +73,24 @@ func speakToFile(ctx context.Context, client *voice.Client, choice voice.Choice,
 	if !ok {
 		return tools.ToolResult{}, fmt.Errorf("generate_speech: %s has no audio extension; use .wav, .mp3, .opus, .ogg, .flac or .aac", filepath.Base(path))
 	}
+	commit, err := s.editor.PrepareBinaryWrite(path)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
 	saved, err := client.Save(ctx, voice.SpeechRequest{Text: text, Model: choice.Model, Voice: choice.Voice, Style: choice.Style, Speed: choice.Speed}, format)
 	if err != nil {
-		return tools.ToolResult{}, err
+		return tools.ToolResult{}, errors.New(voice.PublicError(err))
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return tools.ToolResult{}, err
-	}
-	unlock, err := fileio.LockMutationContext(ctx)
-	if err != nil {
-		return tools.ToolResult{}, err
-	}
-	err = fileio.WriteAtomicChecked(path, saved.Data, 0o644, nil)
-	unlock()
+	err = commit(ctx, saved.Data, func(receipt fileio.MutationReceipt) (fileio.MutationComplete, error) {
+		targets := make([]string, 0, len(receipt.Paths))
+		for _, image := range receipt.Paths {
+			targets = append(targets, image.Path)
+		}
+		if err := s.validateNoInvestigationMutation(targets); err != nil {
+			return nil, err
+		}
+		return s.prepareHistoryMutation(ctx, receipt)
+	})
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
@@ -95,16 +102,27 @@ func speakToFile(ctx context.Context, client *voice.Client, choice voice.Choice,
 		path, saved.Format, len(saved.Data), length, choice.Account, choice.Model, choice.Voice)}, nil
 }
 
-func transcribeFile(ctx context.Context, client *voice.Client, choice voice.Choice, params map[string]any) (tools.ToolResult, error) {
+func transcribeFile(ctx context.Context, client *voice.Client, choice voice.Choice, params map[string]any, language string) (tools.ToolResult, error) {
 	path := getStrParam(params, "path")
 	info, err := os.Stat(path)
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
+	if !info.Mode().IsRegular() {
+		return tools.ToolResult{}, errors.New("choose a regular audio or video file")
+	}
 	if info.Size() > maxTranscribedFile {
 		return tools.ToolResult{}, fmt.Errorf("transcribe_audio: %s is larger than %d MB", filepath.Base(path), maxTranscribedFile>>20)
 	}
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return tools.ToolResult{}, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxTranscribedFile+1))
+	if len(data) > maxTranscribedFile {
+		return tools.ToolResult{}, errors.New("the recording grew during the read. Split it into shorter recordings")
+	}
 	if err != nil {
 		return tools.ToolResult{}, err
 	}
@@ -113,9 +131,9 @@ func transcribeFile(ctx context.Context, client *voice.Client, choice voice.Choi
 		return tools.ToolResult{}, fmt.Errorf("transcribe_audio: could not read the audio of %s: %w", filepath.Base(path), err)
 	}
 	transcript, err := client.Transcribe(ctx, voice.TranscriptionRequest{Audio: clip, Model: choice.Model,
-		Language: getStrParam(params, "language"), Prompt: getStrParam(params, "vocabulary")}, nil)
+		Language: cmp.Or(getStrParam(params, "language"), language), Prompt: getStrParam(params, "vocabulary")}, nil)
 	if err != nil {
-		return tools.ToolResult{}, err
+		return tools.ToolResult{}, errors.New(voice.PublicError(err))
 	}
 	if strings.TrimSpace(transcript.Text) == "" {
 		return tools.ToolResult{Content: fmt.Sprintf("No speech found in %s (%.1f s).", path, clip.Duration())}, nil

@@ -96,6 +96,9 @@ type Service struct {
 	Transcriber string `json:"transcriber,omitempty"`
 	// Sideband is the realtime event WebSocket of a WebRTC call.
 	Sideband string `json:"sideband,omitempty"`
+	// SidebandOrigin identifies the account origin for a separate, official
+	// event host. A custom gateway keeps its own credentials on its own host.
+	SidebandOrigin string `json:"sideband_origin,omitempty"`
 	// TextRole is the chat role that carries text to speak (chat-audio).
 	TextRole string `json:"text_role,omitempty"`
 	// Probe marks a service that the connection's API format suggests but

@@ -31,6 +31,22 @@ func serialized(down Down) Down {
 	}
 }
 
+// inputs stops a blocked receiver when the service ends before the device.
+func inputs(ctx context.Context, up <-chan voicelink.Up) func(func(voicelink.Up) bool) {
+	return func(yield func(voicelink.Up) bool) {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case m, ok := <-up:
+				if !ok || !yield(m) {
+					return
+				}
+			}
+		}
+	}
+}
+
 // RunSpeech reads streamed text aloud until up closes.
 func RunSpeech(ctx context.Context, u Utterances, up <-chan voicelink.Up, down Down) error {
 	down = serialized(down)
@@ -39,7 +55,7 @@ func RunSpeech(ctx context.Context, u Utterances, up <-chan voicelink.Up, down D
 	s := newSpeaker(u, down)
 	go func() {
 		defer cancel()
-		for m := range up {
+		for m := range inputs(ctx, up) {
 			switch {
 			case m.Cancel:
 				s.cancel()
@@ -64,10 +80,10 @@ func RunTranscription(ctx context.Context, c *Client, options TranscriptionOptio
 	down = serialized(down)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	l := newListener(c, options, down, nil)
+	l := newListener(ctx, c, options, down, nil)
 	go func() {
 		defer cancel()
-		for m := range up {
+		for m := range inputs(ctx, up) {
 			if len(m.Audio) > 0 {
 				l.hear(audio.Samples(m.Audio))
 			}
@@ -97,14 +113,16 @@ func RunRelay(ctx context.Context, c *Client, u Utterances, options Transcriptio
 		s = newSpeaker(u, down)
 	}
 	interrupt := func() {
-		if s != nil && s.cancel() {
+		if s != nil {
+			// The device may still have queued sound after synthesis finishes.
+			s.cancel()
 			_ = down(voicelink.Down{Interrupted: true})
 		}
 	}
-	l := newListener(c, options, down, interrupt)
+	l := newListener(ctx, c, options, down, interrupt)
 	go func() {
 		defer cancel()
-		for m := range up {
+		for m := range inputs(ctx, up) {
 			if len(m.Audio) > 0 {
 				l.hear(audio.Samples(m.Audio))
 			}
@@ -127,6 +145,11 @@ func RunRelay(ctx context.Context, c *Client, u Utterances, options Transcriptio
 	}
 	err := <-errs
 	cancel()
+	if s != nil {
+		if other := <-errs; err == nil && !errors.Is(other, context.Canceled) {
+			err = other
+		}
+	}
 	return err
 }
 
@@ -137,10 +160,10 @@ func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up,
 	down = serialized(down)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	defer conv.Close()
+
 	go func() {
 		defer cancel()
-		for m := range up {
+		for m := range inputs(ctx, up) {
 			var err error
 			switch {
 			case len(m.Audio) > 0:
@@ -155,7 +178,7 @@ func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up,
 				err = conv.Tell(prompt.VoiceAgentProgress(m.Tell))
 			}
 			if err != nil {
-				_ = down(voicelink.Down{Notice: err.Error()})
+				_ = down(voicelink.Down{Notice: PublicError(err)})
 				return
 			}
 		}
@@ -203,7 +226,7 @@ func relayEvent(conv Conversation, e Event, down Down) error {
 	case EventReplyDone:
 		return down(voicelink.Down{State: voicelink.StateListening})
 	case EventError:
-		return down(voicelink.Down{Notice: e.Err.Error()})
+		return down(voicelink.Down{Notice: PublicError(e.Err)})
 	case EventClosed:
 		if e.Err != nil {
 			return e.Err
@@ -237,7 +260,6 @@ type speaker struct {
 	flush      bool // Spoken is owed once the queue empties
 	generation uint64
 	stop       context.CancelFunc
-	busy       bool
 	wake       chan struct{}
 }
 
@@ -259,11 +281,9 @@ func (s *speaker) add(text string, flush bool) {
 	}
 }
 
-// cancel reports whether speech was playing or waiting.
-func (s *speaker) cancel() bool {
+func (s *speaker) cancel() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	had := s.busy || len(s.queue) > 0
 	s.queue = nil
 	s.sentences = Sentences{}
 	s.flush = false
@@ -271,7 +291,6 @@ func (s *speaker) cancel() bool {
 	if s.stop != nil {
 		s.stop()
 	}
-	return had
 }
 
 func (s *speaker) run(ctx context.Context) error {
@@ -296,7 +315,7 @@ func (s *speaker) run(ctx context.Context) error {
 		text := s.queue[0]
 		s.queue = s.queue[1:]
 		sayCtx, stop := context.WithCancel(ctx)
-		s.stop, s.busy = stop, true
+		s.stop = stop
 		generation := s.generation
 		s.mu.Unlock()
 		var res *audio.Resampler
@@ -322,13 +341,13 @@ func (s *speaker) run(ctx context.Context) error {
 		}
 		stop()
 		s.mu.Lock()
-		s.busy, s.stop = false, nil
+		s.stop = nil
 		s.mu.Unlock()
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if err != nil && !errors.Is(err, context.Canceled) {
-			if derr := s.down(voicelink.Down{Notice: "Crude could not speak a sentence: " + err.Error()}); derr != nil {
+			if derr := s.down(voicelink.Down{Notice: "Crude could not speak a sentence: " + PublicError(err)}); derr != nil {
 				return derr
 			}
 		}
@@ -340,6 +359,7 @@ func (s *speaker) run(ctx context.Context) error {
 // listener cuts the person's audio into turns (or takes push-to-talk turns)
 // and transcribes each turn in order.
 type listener struct {
+	ctx     context.Context
 	client  *Client
 	options TranscriptionOptions
 	down    Down
@@ -352,9 +372,9 @@ type listener struct {
 	count   int
 }
 
-func newListener(c *Client, options TranscriptionOptions, down Down, onStart func()) *listener {
+func newListener(ctx context.Context, c *Client, options TranscriptionOptions, down Down, onStart func()) *listener {
 	return &listener{
-		client: c, options: options, down: down, onStart: onStart,
+		ctx: ctx, client: c, options: options, down: down, onStart: onStart,
 		segment: audio.NewSegmenter(audio.LinkRate, options.Turns),
 		turns:   make(chan []int16, 16),
 	}
@@ -417,7 +437,10 @@ func (l *listener) drop() {
 // means transcription is far behind the person; the turn is still kept by
 // waiting, since dropping speech would lose what they said.
 func (l *listener) queue(turn []int16) {
-	l.turns <- turn
+	select {
+	case l.turns <- turn:
+	case <-l.ctx.Done():
+	}
 }
 
 func (l *listener) run(ctx context.Context) error {
@@ -440,7 +463,7 @@ func (l *listener) run(ctx context.Context) error {
 				return ctx.Err()
 			}
 			if err != nil {
-				if derr := l.down(voicelink.Down{Notice: "Crude could not transcribe what you said: " + err.Error(), State: voicelink.StateListening}); derr != nil {
+				if derr := l.down(voicelink.Down{Notice: "Crude could not transcribe what you said: " + PublicError(err), State: voicelink.StateListening}); derr != nil {
 					return derr
 				}
 				continue

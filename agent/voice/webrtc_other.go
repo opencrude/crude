@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"crude/internal/audio"
+	"crude/internal/network"
 
 	"github.com/pion/ice/v4"
 	"github.com/pion/logging"
@@ -44,6 +45,21 @@ type rtcCall struct {
 }
 
 func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Conversation, error) {
+	// The media track uses ICE, not the HTTP transport used for signaling.
+	// Do not leak it onto a direct network when the endpoint requires a proxy.
+	endpoint, err := c.endpoint(c.service.Path, false)
+	if err != nil {
+		return nil, err
+	}
+	if transport, ok := c.http.Transport.(*network.Transport); ok {
+		proxied, err := transport.UsesProxy(endpoint)
+		if err != nil {
+			return nil, err
+		}
+		if proxied {
+			return nil, errMediaProxy
+		}
+	}
 	engine := &webrtc.MediaEngine{}
 	codec := webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: opusRate, Channels: 2, SDPFmtpLine: "minptime=10;useinbandfec=1"}
 	if err := engine.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: codec, PayloadType: 111}, webrtc.RTPCodecTypeAudio); err != nil {
@@ -96,7 +112,7 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	if err != nil {
 		return fail(err)
 	}
-	sideband, err := url.Parse(c.service.Sideband)
+	sideband, err := c.sidebandEndpoint()
 	if err != nil {
 		return fail(err)
 	}
@@ -139,6 +155,21 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	})
 	go r.read(conn)
 	return call, nil
+}
+
+func (c *Client) sidebandEndpoint() (*url.URL, error) {
+	u, err := url.Parse(c.service.Sideband)
+	if err != nil {
+		return nil, err
+	}
+	base, err := url.Parse(c.account.BaseURL)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.EqualFold(base.Scheme+"://"+base.Host, c.service.SidebandOrigin) {
+		return c.endpoint(u.RequestURI(), true)
+	}
+	return u, nil
 }
 
 // createCall posts the offer and returns the answer SDP and the call ID.

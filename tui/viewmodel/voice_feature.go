@@ -2,8 +2,11 @@ package viewmodel
 
 import (
 	"context"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -11,11 +14,16 @@ import (
 	"crude/agent/provider"
 	"crude/core/shellport"
 	"crude/internal/audiodevice"
+	"crude/tui/rendering"
+	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/shellfooter"
 	"crude/tui/ui"
 	"crude/tui/voicecall"
 	"crude/types/conversation"
+	"crude/types/setting"
+	"crude/types/statuscenter"
 	"crude/types/voicelink"
+	"crude/workspace"
 )
 
 // voiceFeature is the shell state of the one voice activity that can run:
@@ -24,11 +32,22 @@ import (
 // the audio.
 type voiceFeature struct {
 	// seq names the activity; messages of an older one are stale.
-	seq      uint64
-	call     *voicecall.Call
-	activity string
-	agentID  string
-	status   voicecall.Status
+	seq        uint64
+	cancel     context.CancelFunc
+	commands   *voiceCommands
+	manual     bool
+	draftEpoch uint64
+	promptID   string
+	prefix     string
+	submission uint64
+	handoff    string
+	pending    bool
+	autoAgent  string
+	autoTurn   uint64
+	call       *voicecall.Call
+	activity   string
+	agentID    string
+	status     voicecall.Status
 	// before is the agent's turn generation when the person last spoke to
 	// it; turn is the generation of the turn that answers, once it starts.
 	before, turn uint64
@@ -54,14 +73,69 @@ type voiceStatusMsg struct {
 }
 
 type voiceSpokeMsg struct {
-	seq  uint64
-	text string
+	callID string
+	seq    uint64
+	text   string
 }
 
 const voiceFooterAction = "voice.stop"
+const voiceTurnAction = "voice.end_turn"
+
+func (m *App) voiceTarget() string { return strconv.FormatUint(m.voice.seq, 10) }
+
+// voiceCommands keeps control and streamed reply text ordered without
+// running transport, device or synchronous event delivery on Update.
+type voiceCommands struct {
+	mu      sync.Mutex
+	pending []func(*voicecall.Call)
+	wake    chan struct{}
+}
+
+func (v *voiceFeature) post(fn func(*voicecall.Call)) {
+	q := v.commands
+	if q == nil {
+		return
+	}
+	q.mu.Lock()
+	q.pending = append(q.pending, fn)
+	q.mu.Unlock()
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (q *voiceCommands) run(ctx context.Context, call *voicecall.Call) {
+	for {
+		select {
+		case <-ctx.Done():
+			call.Cancel()
+			<-call.Done()
+			return
+		case <-call.Done():
+			return
+		case <-q.wake:
+			q.mu.Lock()
+			batch := q.pending
+			q.pending = nil
+			q.mu.Unlock()
+			for _, send := range batch {
+				if ctx.Err() != nil {
+					break
+				}
+				send(call)
+			}
+		}
+	}
+}
 
 // startVoice opens a voice activity. Only one runs: a new one ends the old.
 func (m *App) startVoice(activity, agentID string, route voicelink.Start) tea.Cmd {
+	route.PushToTalk = m.ws.LoadAppSettings().Voice.PushToTalk() && activity == voicelink.ActivityConverse
+	return m.openVoice(activity, agentID, route)
+}
+
+func (m *App) openVoice(activity, agentID string, start voicelink.Start) tea.Cmd {
 	host, ok := m.ws.(shellport.VoiceHost)
 	if !ok || m.eventBus == nil {
 		m.Feedback.NotifyError("Voice is not available in this window.")
@@ -69,42 +143,43 @@ func (m *App) startVoice(activity, agentID string, route voicelink.Start) tea.Cm
 	}
 	devices, ok := m.voiceDevices()
 	if !ok {
-		m.Feedback.NotifyError("This device gives Crude no microphone or speakers.")
+		m.Feedback.NotifyError("No sound device is connected. Check the audio settings on this device.")
 		return nil
 	}
 	m.stopVoice()
-	settings := m.ws.LoadAppSettings().Voice
-	start := route
 	start.Activity, start.AgentID = activity, agentID
-	start.PushToTalk = settings.PushToTalk() && activity == voicelink.ActivityConverse
-	if activity == voicelink.ActivityConverse {
+	if activity == voicelink.ActivityConverse && start.Engine != setting.VoiceEngineRelay {
 		start.History = m.voiceHistory(agentID)
 	}
 	bus := m.eventBus
 	seq := m.voice.seq + 1
-	var call *voicecall.Call
-	ready := make(chan struct{})
-	options := voicecall.Options{
-		Start:   start,
-		Devices: devices,
-		Spoke: func(text string) {
-			bus.Send(voiceSpokeMsg{seq: seq, text: text})
-		},
-		Update: func(s voicecall.Status) {
-			<-ready
-			bus.Send(voiceStatusMsg{seq: seq, call: call, status: s})
-		},
-	}
-	m.voice = voiceFeature{seq: seq, activity: activity, agentID: agentID, status: voicecall.Status{Activity: activity, State: voicelink.StateThinking}}
-	return func() tea.Msg {
-		c, err := voicecall.Start(context.Background(), host, options)
+	parent, cancel := context.WithCancel(context.Background())
+	commands := &voiceCommands{wake: make(chan struct{}, 1)}
+	m.voice = voiceFeature{seq: seq, activity: activity, agentID: agentID, commands: commands, cancel: cancel, manual: start.PushToTalk, draftEpoch: m.composer.input.DraftEpoch(), autoAgent: m.voice.autoAgent, autoTurn: m.voice.autoTurn}
+	m.forceFrame()
+	return m.clientIOCommand(parent, func(ctx context.Context) tea.Msg {
+		defer cancel()
+		var call *voicecall.Call
+		ready := make(chan struct{})
+		options := voicecall.Options{Start: start, Devices: devices,
+			Spoke: func(text, callID string) {
+				<-ready
+				bus.SendContext(ctx, voiceSpokeMsg{seq: seq, text: text, callID: callID})
+			},
+			Update: func(s voicecall.Status) {
+				<-ready
+				bus.SendContext(ctx, voiceStatusMsg{seq: seq, call: call, status: s})
+			},
+		}
+		c, err := voicecall.Start(ctx, host, options)
 		call = c
 		close(ready)
 		if err != nil {
 			return voiceStatusMsg{seq: seq, status: voicecall.Status{Activity: activity, Ended: true, Err: err}}
 		}
-		return voiceStatusMsg{seq: seq, call: c, status: voicecall.Status{Activity: activity, State: voicelink.StateThinking}}
-	}
+		commands.run(ctx, c)
+		return nil
+	})
 }
 
 // voiceDevices is the viewer's microphone and speakers in a browser shell,
@@ -124,39 +199,30 @@ func (m *App) voiceHistory(agentID string) []voicelink.Line {
 	if node == nil || node.State == nil || node.State.Messages == nil {
 		return nil
 	}
-	messages := node.State.Messages.Messages()
 	var lines []voicelink.Line
-	for i := len(messages) - 1; i >= 0 && len(lines) < 8; i-- {
-		message := messages[i]
-		if message.Content == "" || message.ToolName != "" {
-			continue
-		}
-		switch message.Role {
-		case conversation.RoleUser, conversation.RoleAssistant:
-			lines = append(lines, voicelink.Line{Assistant: message.Role == conversation.RoleAssistant, Text: message.Content})
-		}
-	}
-	for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
-		lines[i], lines[j] = lines[j], lines[i]
+	for _, message := range node.State.Messages.RecentDialogue(8) {
+		lines = append(lines, voicelink.Line{Assistant: message.Role == conversation.RoleAssistant, Text: message.Content})
 	}
 	return lines
 }
 
 // stopVoice ends the running activity.
 func (m *App) stopVoice() {
-	if m.voice.call != nil {
-		m.voice.call.Stop()
+	if m.voice.cancel != nil {
+		m.voice.cancel()
+	} else if m.voice.call != nil {
+		m.voice.call.Cancel()
 	}
-	m.voice = voiceFeature{seq: m.voice.seq}
+	m.voice = voiceFeature{seq: m.voice.seq, autoAgent: m.voice.autoAgent, autoTurn: m.voice.autoTurn}
 }
 
 // toggleVoiceTalk is Talk with Agent: it starts a conversation with the
 // active agent; while one runs it ends the person's turn (push to talk) or
 // the conversation.
 func (m *App) toggleVoiceTalk() tea.Cmd {
-	if m.voice.activity == voicelink.ActivityConverse {
-		if m.voice.call != nil && m.ws.LoadAppSettings().Voice.PushToTalk() {
-			m.voice.call.EndTurn()
+	if m.voice.activity == voicelink.ActivityConverse && m.activeAgentTabID() == m.voice.agentID {
+		if m.voice.call != nil && m.voice.manual {
+			m.voice.post((*voicecall.Call).EndTurn)
 			return nil
 		}
 		m.stopVoice()
@@ -176,7 +242,13 @@ func (m *App) toggleVoiceDictation() tea.Cmd {
 		m.stopVoice()
 		return nil
 	}
-	return m.startVoice(voicelink.ActivityTranscribe, m.activeAgentTabID(), voicelink.Start{})
+	id := m.activeAgentTabID()
+	if id == "" {
+		m.Feedback.NotifyInfo("Open an agent chat to dictate a message.")
+		return nil
+	}
+	m.setFocusInput()
+	return m.startVoice(voicelink.ActivityTranscribe, id, voicelink.Start{})
 }
 
 // readAloud reads text aloud with Settings > Voice > Speech.
@@ -188,14 +260,8 @@ func (m *App) readAloud(text string) tea.Cmd {
 	if cmd == nil {
 		return nil
 	}
-	return func() tea.Msg {
-		msg := cmd()
-		if started, ok := msg.(voiceStatusMsg); ok && started.call != nil {
-			started.call.Speak(text)
-			started.call.EndTurn()
-		}
-		return msg
-	}
+	m.voice.post(func(c *voicecall.Call) { c.Speak(text); c.EndTurn() })
+	return cmd
 }
 
 // toggleReadReply is Read Reply Aloud.
@@ -215,7 +281,7 @@ func (m *App) toggleReadReply() tea.Cmd {
 func (m *App) applyVoiceStatus(msg voiceStatusMsg) {
 	if msg.seq != m.voice.seq || m.voice.activity == "" {
 		if msg.call != nil && !msg.status.Ended {
-			msg.call.Stop() // the person stopped or replaced it while it opened
+			msg.call.Cancel() // the person stopped or replaced it while it opened
 		}
 		return
 	}
@@ -227,7 +293,7 @@ func (m *App) applyVoiceStatus(msg voiceStatusMsg) {
 	}
 	m.voice.status = msg.status
 	if msg.status.Ended {
-		m.voice = voiceFeature{seq: m.voice.seq}
+		m.stopVoice()
 		if msg.status.Err != nil {
 			m.Feedback.NotifyFailure("Voice stopped", msg.status.Err)
 		}
@@ -240,12 +306,25 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 	if msg.seq != m.voice.seq || m.voice.call == nil {
 		return nil
 	}
+	if m.voice.agentID != "" && m.voice.agentID != m.activeAgentTabID() {
+		m.stopVoice()
+		return nil
+	}
 	text := strings.TrimSpace(msg.text)
 	if text == "" {
 		return nil
 	}
 	if m.voice.activity == voicelink.ActivityTranscribe {
-		if value := m.composer.input.Value(); value != "" && !strings.HasSuffix(value, " ") && !strings.HasSuffix(value, "\n") {
+		if m.voice.agentID != "" && m.composer.input.DraftEpoch() != m.voice.draftEpoch {
+			m.stopVoice()
+			return nil
+		}
+		runes := []rune(m.composer.input.Value())
+		at := min(len(runes), max(0, m.composer.input.CursorFlat()))
+		if at < len(runes) && !unicode.IsSpace(runes[at]) && !unicode.IsPunct(runes[at]) {
+			text += " "
+		}
+		if at > 0 && !unicode.IsSpace(runes[at-1]) {
 			text = " " + text
 		}
 		m.composer.input.InsertText(text)
@@ -258,53 +337,137 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 		m.stopVoice()
 		return nil
 	}
+	// Do not let a delayed worker use a replacement hand-off ID. A new
+	// request can steer the same turn while its predecessor still waits.
+	if previous := m.voice.handoff; previous != "" && m.voice.waiting {
+		m.voice.post(func(c *voicecall.Call) {
+			c.Replied(previous, "A newer spoken request arrived. The agent is still working.")
+		})
+	}
+	m.voice.handoff = msg.callID
 	m.voice.before = node.State.TurnIdentity.Generation
+	m.voice.prefix, _ = node.State.Messages.AssistantText(m.voice.before)
+	m.voice.pending = true
+	m.voice.promptID = ""
 	m.voice.turn, m.voice.sent, m.voice.waiting = 0, 0, true
+	m.voice.progress, m.voice.progressAt = "", time.Time{}
 	input := provider.UserInput{Text: text, Origin: provider.OriginHuman, ContextParts: []string{prompt.VoiceInputNote}}
-	return m.submitPreparedInput(m.voice.agentID, input, 0)
+	cmd := m.submitPreparedInput(m.voice.agentID, input, 0)
+	if cmd == nil {
+		m.voiceSubmissionFailed()
+		return nil
+	}
+	m.voice.submission++
+	seq, submission := m.voice.seq, m.voice.submission
+	return func() tea.Msg {
+		admission := cmd().(inputAdmissionMsg)
+		admission.voiceSeq, admission.voiceSubmission = seq, submission
+		return admission
+	}
 }
 
-// followVoiceReply streams the agent's reply to the call as it changes, and
-// reads finished replies aloud when Settings > Voice says so.
-func (m *App) followVoiceReply(agentID string, done bool) tea.Cmd {
-	if m.voice.call == nil || !m.voice.waiting || agentID != m.voice.agentID {
-		if done && m.voice.call == nil && m.ws.LoadAppSettings().Voice.ReadsReplies() && agentID == m.activeAgentTabID() {
-			if renderer := m.activeMsgList(); renderer != nil {
-				return m.readAloud(renderer.LastAssistantText())
-			}
+func (m *App) voiceSubmissionFailed() {
+	m.voice.waiting, m.voice.pending = false, false
+	id := m.voice.handoff
+	m.voice.post(func(c *voicecall.Call) { c.Replied(id, "The message did not reach the agent. Check the chat.") })
+}
+
+// Admissions and replica publications travel independently. Only the exact
+// accepted prompt can select a reply, even if the answer arrived first.
+func (m *App) voiceAdmission(msg inputAdmissionMsg) {
+	if msg.voiceSeq == 0 || msg.voiceSeq != m.voice.seq || msg.voiceSubmission != m.voice.submission || m.voice.agentID != msg.agentID {
+		return
+	}
+	v := &m.voice
+	switch msg.result.Status {
+	case workspace.InputAdmissionAccepted, workspace.InputAdmissionSteered, workspace.InputAdmissionQueued:
+		v.promptID = msg.result.Receipt.InputID
+		v.turn = msg.result.Receipt.TurnGeneration
+		if msg.result.Status == workspace.InputAdmissionQueued {
+			v.turn = 0
 		}
+		if msg.result.Status == workspace.InputAdmissionSteered && v.turn == 0 {
+			v.turn = v.before
+		}
+		v.pending = false
+		if n := m.ws.AgentMgr().Node(msg.agentID); n != nil {
+			m.followVoiceReply(msg.agentID, !n.IsActive() && (n.IsCompleted() || m.ws.AgentActivity(msg.agentID).Status.Phase == statuscenter.AgentCompleted))
+		}
+	default:
+		m.voiceSubmissionFailed()
+	}
+}
+
+// followVoiceReply streams only the new part of the addressed reply. It
+// handles both local events and connected shells' installed snapshots.
+func (m *App) followVoiceReply(agentID string, done bool) tea.Cmd {
+	if agentID == "" {
 		return nil
 	}
 	node := m.ws.AgentMgr().Node(agentID)
 	if node == nil || node.State == nil || node.State.Messages == nil {
 		return nil
 	}
-	if m.voice.turn == 0 {
-		if generation := node.State.TurnIdentity.Generation; generation > m.voice.before {
-			m.voice.turn = generation
-		} else if !done {
+	generation := node.State.TurnIdentity.Generation
+	if m.voice.activity == "" {
+		if done && generation != 0 && agentID == m.activeAgentTabID() && (m.voice.autoAgent != agentID || m.voice.autoTurn != generation) && m.ws.LoadAppSettings().Voice.ReadsReplies() {
+			_, last := node.State.Messages.AssistantText(generation)
+			if last != "" {
+				m.voice.autoAgent, m.voice.autoTurn = agentID, generation
+				return m.readAloud(last)
+			}
+		}
+		return nil
+	}
+	if m.voice.call == nil || !m.voice.waiting || m.voice.pending || agentID != m.voice.agentID {
+		return nil
+	}
+	if m.voice.promptID != "" {
+		row, ok := node.State.Messages.Message(m.voice.promptID)
+		if !ok || row.PendingSteering {
 			return nil
 		}
+		if row.LifecyclePhase == conversation.InputCancelled {
+			m.voiceSubmissionFailed()
+			return nil
+		}
+		if m.voice.turn == 0 {
+			m.voice.turn = row.TurnGeneration
+			if m.voice.turn == 0 && node.State.Messages.LastPromptID() == m.voice.promptID && generation > m.voice.before {
+				m.voice.turn = generation
+			}
+		}
+	}
+	if m.voice.turn == 0 || generation < m.voice.turn {
+		return nil
 	}
 	all, last := node.State.Messages.AssistantText(m.voice.turn)
-	call := m.voice.call
+	if m.voice.turn == m.voice.before && m.voice.prefix != "" {
+		all = strings.TrimPrefix(all, m.voice.prefix)
+		if !strings.HasSuffix(all, last) {
+			last = all
+		}
+	}
 	if m.voice.status.Ready.Engine == voicelink.EngineRelay && len(all) > m.voice.sent {
-		call.Speak(all[m.voice.sent:])
+		part := all[m.voice.sent:]
+		m.voice.post(func(c *voicecall.Call) { c.Speak(part) })
 		m.voice.sent = len(all)
 	}
-	if !done {
+	if !done && generation == m.voice.turn {
 		status := node.State.Status
 		if m.voice.status.Ready.Engine == voicelink.EngineRealtime && status != "" && status != m.voice.progress && time.Since(m.voice.progressAt) >= voiceProgressEvery {
 			m.voice.progress, m.voice.progressAt = status, time.Now()
-			call.Progress(status)
+			m.voice.post(func(c *voicecall.Call) { c.Progress(status) })
 		}
 		return nil
 	}
 	m.voice.waiting = false
+	m.voice.autoAgent, m.voice.autoTurn = agentID, m.voice.turn
 	if last == "" {
 		last = "The agent finished without a reply."
 	}
-	call.Replied(last)
+	id := m.voice.handoff
+	m.voice.post(func(c *voicecall.Call) { c.Replied(id, last) })
 	return nil
 }
 
@@ -333,7 +496,23 @@ func (m *App) voiceFooterSegment() (shellfooter.Segment, bool) {
 	} else if s.Said != "" && s.State == voicelink.StateSpeaking {
 		label += ": " + lastWords(s.Said, 48)
 	}
-	return shellfooter.Segment{Text: label, Icon: "\uf130", Compact: "Voice", Detail: "Stop voice", Role: ui.ColorAccent,
+	icon := ""
+	if panelchrome.NerdFont(m.Theme) {
+		icon = "\uf130"
+		if m.voice.activity == voicelink.ActivitySpeak {
+			icon = "\uf028"
+		}
+	}
+	if n := m.ws.AgentMgr().Node(m.voice.agentID); n != nil && m.voice.agentID != "" {
+		label = m.agentName(n) + " · " + label
+	}
+	label = rendering.TruncateLine(label, max(0, min(48, m.usableWidth()/2-12)))
+	if label != "" {
+		label = "Stop · " + label
+	} else {
+		label = "Stop voice"
+	}
+	return shellfooter.Segment{Text: label, Icon: icon, Compact: "Stop", Detail: "Stop voice", TargetID: m.voiceTarget(), Role: ui.ColorAccent,
 		Pill: true, FillRole: ui.ColorAccent, Active: true, Action: voiceFooterAction, Priority: 0}, true
 }
 

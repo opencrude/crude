@@ -145,7 +145,12 @@ const phoneShortGrid = 18
 func (m *App) footerRows() int {
 	if m.phoneChrome() {
 		switch {
-		case m.viewer.keyboard.Shown(), m.phoneSideways():
+		case m.phoneSideways():
+			return 0
+		case m.viewer.keyboard.Shown():
+			if m.voice.activity != "" {
+				return 1
+			}
 			return 0
 		case m.height < phoneShortGrid:
 			return 1

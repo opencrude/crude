@@ -40,6 +40,7 @@ and run. Use **Stop current run** in the menu to keep a draft while stopping.
 
 | Action | Binding (current) | Notes |
 |--------|-------------------|-------|
+| Talk with Agent | Ctrl+Alt+V | In manual mode this ends the turn. Otherwise a second press stops the conversation. Stop voice closes audio without stopping the agent. Esc in chat stops voice after higher-priority input owners. |
 | Command palette | Ctrl+Alt+P | Not Ctrl+P; tmux Shift issue. The single discovery surface for global commands and their shortcuts; there is no Help window. It lists only commands that can act now: **Recently used** first, then the **Editor** group of the active editor tab, then the global groups. See [session commands](session-commands.md). |
 | Open File | Ctrl+O, palette **Open File**, or right-click a tab or blank tab strip | Browse the active file's folder or enter a full path on the connected host. Space, Ctrl+click or **Mark** toggles files across locations. **Open Files** opens the marked set in the requesting pane. The sort control on the search row, and **Sort by** in the list menu, order folders by name, date modified, size or type, in either direction, with folders first or mixed; folder windows sort by name or date. Search results keep their shallow-first order. The choice is kept for every file window of this client, including Save File and Attach File. A terminal keeps its keys. Ctrl+P in a project search still visits query history. |
 | Find in Files | Ctrl+Alt+F | Not Ctrl+Shift+F under tmux 3.4 |

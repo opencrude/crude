@@ -18,6 +18,7 @@
 #   dragburst:<c1>,<r1>,<c2>,<r2>,<steps>
 #   wheel:<col>,<row>,<n>      positive=down, negative=up
 #   hwheel:<col>,<row>,<n>     positive=right, negative=left
+#   resize:<cols>x<rows>       resize this same window and capture it
 #   sleep:<seconds>
 #   mark:<label>               append "<label><TAB><unix ms>" to <outdir>/marks.tsv
 #   video:start ... video:stop   record intervening steps to native-window.mp4
@@ -508,6 +509,7 @@ function Test-CaptureSteps {
     $seen = $false
     for ($i = 0; $i -lt $CaptureSteps.Count; $i++) {
         $step = $CaptureSteps[$i]
+        if ($step -like 'resize:*' -and ($started -or $step -notmatch '^resize:[0-9]+x[0-9]+$')) { throw 'resize needs a grid outside a recording' }
         if ($step -eq 'video:start' -or $step -match '^record:') {
             if ($seen) { throw 'only one recording per capture' }
             $seen = $true
@@ -1016,6 +1018,23 @@ ping -n 900 127.0.0.1 >nul
             Start-CaptureVideo
             Wait-Seconds ([Math]::Max(0.0, $seconds - $VideoClock.Elapsed.TotalSeconds))
             Stop-CaptureVideo
+        } elseif ($step -match '^resize:([0-9]+)x([0-9]+)$') {
+            $nextCols, $nextRows = [int]$Matches[1], [int]$Matches[2]
+            if ($nextCols -lt 20 -or $nextRows -lt 8) { throw 'resize requires at least 20x8 cells' }
+            $grid = Get-CaptureGrid
+            $dx = [int](($nextCols - $Cols) * $grid.CellWidth)
+            $dy = [int](($nextRows - $Rows) * $grid.CellHeight)
+            $old = [CrudeShot.Native]::ClientScreenRect($CaptureHwnd)
+            $handleText = "0x{0:X}" -f $CaptureHwnd.ToInt64()
+            & $NirCmd win move handle $handleText 0 0 $dx $dy
+            Wait-Seconds $StepWait
+            $now = [CrudeShot.Native]::ClientScreenRect($CaptureHwnd)
+            if ([Math]::Abs(($now.Right - $now.Left) - ($old.Right - $old.Left) - $dx) -ge $grid.CellWidth -or
+                [Math]::Abs(($now.Bottom - $now.Top) - ($old.Bottom - $old.Top) - $dy) -ge $grid.CellHeight) {
+                throw 'the terminal did not accept the requested resize'
+            }
+            $Cols, $Rows = $nextCols, $nextRows
+            Save-Shot "resize-${Cols}x${Rows}"
         } elseif ($step -match "^await:(.*)$") {
             $marker = $Matches[1]
             $patience = if ($env:AWAIT_SECONDS) { [int]$env:AWAIT_SECONDS } else { 30 }

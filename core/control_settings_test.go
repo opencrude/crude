@@ -342,3 +342,43 @@ func TestControlTerminalLoginAllowsAuto(t *testing.T) {
 		t.Fatalf("login choices lost Auto: %+v", schema)
 	}
 }
+
+func TestVoiceSettingsControlComposesRoutes(t *testing.T) {
+	ws := workspace.NewWorkspace(t.TempDir(), "", "tester", setting.Settings{}, coreTestLogger{})
+	defer ws.Close()
+	ws.SetAppDefaults(setting.App{})
+	ws.OnAppPreferencesCommit = func(edits []setting.Edit) (setting.App, error) {
+		app := ws.AppDefaults()
+		err := setting.ApplyEdits(&app, edits)
+		return app, err
+	}
+	a := &actor{ws: ws}
+	set := func(scope, path string, value any, valid bool) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"scope": scope, "path": "voice." + path, "value": value})
+		req := control.Request{CommandID: "settings.set", ID: "voice-" + path, Input: raw}
+		run, apply, handled := a.prepareControlDomain(req, coreprotocol.Owner{ClientID: "test", Epoch: 1})
+		if !handled {
+			t.Fatal("undiscoverable voice setting", path)
+		}
+		got := run(t.Context())
+		if valid != (got.State == control.Committed) {
+			t.Fatalf("%s: state=%s fault=%v", path, got.State, got.Fault)
+		}
+		if valid {
+			apply(got)
+		}
+	}
+	set("application", "engine", "relay", true)
+	set("application", "turns", "push-to-talk", true)
+	set("application", "transcription.model", "own-stt", true)
+	set("application", "speech.model", "own-tts", true)
+	set("application", "speech.speed", 1.12, true)
+	set("application", "conversation.model", "own-live", true)
+	set("workspace", "engine", "realtime", false)
+	set("application", "engine", "invented", false)
+	v := ws.AppDefaults().Voice
+	if !v.PushToTalk() || v.Engine != "relay" || v.Speech.Speed != 1.12 || v.Speech.Model != "own-tts" || v.Transcription.Model != "own-stt" || v.Conversation.Model != "own-live" {
+		t.Fatalf("lost voice choices: %+v", v)
+	}
+}

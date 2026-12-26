@@ -33,6 +33,9 @@ func (c *Client) OpenVoice(ctx context.Context, workspaceID string, start voicel
 	if err != nil {
 		return nil, err
 	}
+	// Interrupt a blocked opening write if Stop beats the handshake.
+	stopOpening := context.AfterFunc(ctx, func() { _ = s.Close() })
+	defer stopOpening()
 	if err := sendValues(s, &coreprotocol.Open{Kind: coreprotocol.StreamLive, ID: randomID(), WorkspaceID: workspaceID, Topic: coreprotocol.TopicVoice}, &start); err != nil {
 		_ = s.Close()
 		return nil, err
@@ -70,9 +73,8 @@ func (v *VoiceStream) Recv() (voicelink.Down, error) {
 func (v *VoiceStream) Close() error {
 	v.once.Do(func() {
 		v.stop()
-		v.sendMu.Lock()
-		_ = v.s.CloseWrite()
-		v.sendMu.Unlock()
+		// Abort pending writes before acquiring any writer lock. The server
+		// treats a lost voice stream as cancellation, not a half close.
 		_ = v.s.Close()
 	})
 	return nil

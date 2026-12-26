@@ -167,6 +167,41 @@ func (m *App) configureFooterScreen() {
 		// A phone shows notices on a snackbar, not in a row of its tab bar.
 		left = nil
 	}
+	// The microphone is a safety control, not a hint. It owns a stable
+	// target even when notices, the touch dock or the keyboard take the row.
+	if stop, active := m.voiceFooterSegment(); active {
+		controls := []shellfooter.Segment{stop}
+		if m.voice.manual && m.voice.call != nil {
+			controls = append(controls, shellfooter.Segment{Text: "End turn", Action: voiceTurnAction, TargetID: m.voiceTarget(), Pill: true, FillRole: ui.ColorDiffHunk, Active: true})
+		}
+		if m.phoneChrome() {
+			for i := range controls {
+				if i == 0 {
+					controls[i].Text = "Stop voice"
+				}
+				if panelchrome.NerdFont(m.Theme) && controls[i].Action == voiceTurnAction {
+					controls[i].Icon = "\uf1d8"
+				}
+				controls[i].Attention = true
+			}
+			dock = append(controls, m.phoneTabs()...)
+			left, right = nil, nil
+			if m.viewer.keyboard.Shown() && !m.phoneSideways() {
+				dock = nil
+				left = controls
+			}
+		} else {
+			left = controls
+			if m.usableWidth() < 60 || len(controls) > 1 {
+				left[0].Text = "Stop voice"
+			}
+			if len(controls) > 1 && m.usableWidth() < 38 {
+				left[0].Text = "Stop"
+				left[1].Text = "End turn"
+				left[0].Icon = ""
+			}
+		}
+	}
 	m.syncSnackbar()
 	m.syncPickBar()
 	if m.footerScreen.SetProjection(shellfooter.Projection{Left: left, Right: right, Dock: dock, Progress: progress && !m.phoneSideways(), Phone: m.phoneChrome(), Rail: m.phoneSideways(),
@@ -638,11 +673,6 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 // configureFooterScreen left-aligns it.
 func (m *App) footerHelpSegments() []shellfooter.Segment {
 	segments := make([]shellfooter.Segment, 0, 4)
-	// A running voice activity leads: the person must always see that the
-	// microphone is open, and one click stops it.
-	if voice, ok := m.voiceFooterSegment(); ok {
-		segments = append(segments, voice)
-	}
 	// An update the user can act on leads the guidance group.
 	if update, ok := m.updateFooterSegment(); ok {
 		segments = append(segments, update)

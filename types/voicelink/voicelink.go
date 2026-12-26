@@ -37,6 +37,8 @@ const (
 // Start is the first message a shell sends on a voice stream.
 type Start struct {
 	Activity string `json:"activity"`
+	// Engine overrides the conversation engine only for this call.
+	Engine string `json:"engine,omitempty"`
 	// AgentID is the agent the person talks to. Automatic voice choices
 	// prefer its account.
 	AgentID string `json:"agent_id,omitempty"`

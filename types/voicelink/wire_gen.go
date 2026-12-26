@@ -393,9 +393,10 @@ func (z *Ready) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Start) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 6
-	o = append(o, 0x96)
+	// array header, size 7
+	o = append(o, 0x97)
 	o = msgp.AppendString(o, z.Activity)
+	o = msgp.AppendString(o, z.Engine)
 	o = msgp.AppendString(o, z.AgentID)
 	o, err = z.Route.MarshalMsg(o)
 	if err != nil {
@@ -430,13 +431,18 @@ func (z *Start) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 6 {
-		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
+	if zb0001 != 7 {
+		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
 		return
 	}
 	z.Activity, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Activity")
+		return
+	}
+	z.Engine, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Engine")
 		return
 	}
 	z.AgentID, bts, err = msgp.ReadStringBytes(bts)
@@ -511,7 +517,7 @@ func (z *Start) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Start) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Activity) + msgp.StringPrefixSize + len(z.AgentID) + z.Route.Msgsize() + msgp.BoolSize + msgp.StringPrefixSize + len(z.Prompt) + msgp.ArrayHeaderSize
+	s = 1 + msgp.StringPrefixSize + len(z.Activity) + msgp.StringPrefixSize + len(z.Engine) + msgp.StringPrefixSize + len(z.AgentID) + z.Route.Msgsize() + msgp.BoolSize + msgp.StringPrefixSize + len(z.Prompt) + msgp.ArrayHeaderSize
 	for za0001 := range z.History {
 		s += 1 + msgp.BoolSize + msgp.StringPrefixSize + len(z.History[za0001].Text)
 	}

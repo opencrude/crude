@@ -17,20 +17,27 @@ export class PageSound {
     this.node = null;
     this.stream = null;
     this.opening = null;
+    this.generation = 0;
   }
 
   handle(payload) {
+    const generation = this.generation;
     switch (payload[0]) {
-      case OPEN:
-        this.opening = this.open(payload[1]).catch((error) => this.fail(error));
+      case OPEN: {
+        this.close();
+        const owner = this.generation;
+        this.opening = this.open(payload[1], owner).catch(error => {
+          if (owner === this.generation) this.fail(error);
+        });
         break;
+      }
       case PLAY: {
         const pcm = new Int16Array(payload.buffer.slice(payload.byteOffset + 1, payload.byteOffset + payload.length));
-        (this.opening || Promise.resolve()).then(() => this.node?.port.postMessage(pcm, [pcm.buffer]));
+        (this.opening || Promise.resolve()).then(() => generation === this.generation && this.node?.port.postMessage(pcm, [pcm.buffer]));
         break;
       }
       case FLUSH:
-        (this.opening || Promise.resolve()).then(() => this.node?.port.postMessage('flush'));
+        (this.opening || Promise.resolve()).then(() => generation === this.generation && this.node?.port.postMessage('flush'));
         break;
       case CLOSE:
         this.close();
@@ -38,14 +45,19 @@ export class PageSound {
     }
   }
 
-  async open(mode) {
-    this.close();
+  async open(mode, owner) {
     const listen = mode !== SPEAKERS;
     if (listen) {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser gives Crude no microphone. Open Crude over HTTPS.');
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
+      // Permission may resolve after Stop, disconnect or a newer call.
+      if (owner !== this.generation) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      this.stream = stream;
     }
     // The link's own rate saves resampling; a browser that refuses it for a
     // microphone gets its usual rate, and the worklet resamples.
@@ -59,10 +71,12 @@ export class PageSound {
     }
     this.context = context;
     await context.audioWorklet.addModule('audio-worklet.js');
+    if (owner !== this.generation) return;
     const node = new AudioWorkletNode(context, 'crude-voice', {
       numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { listen },
     });
     node.port.onmessage = ({ data }) => {
+      if (owner !== this.generation) return;
       if (data.mic) {
         const bytes = new Uint8Array(1 + data.mic.byteLength);
         bytes[0] = MICROPHONE;
@@ -74,7 +88,9 @@ export class PageSound {
     };
     if (this.stream) {
       context.createMediaStreamSource(this.stream).connect(node);
-      this.stream.getAudioTracks()[0]?.addEventListener('ended', () => this.fail(new Error('The microphone stopped.')));
+      this.stream.getAudioTracks()[0]?.addEventListener('ended', () => {
+        if (owner === this.generation) this.fail(new Error('The microphone stopped.'));
+      });
     }
     node.connect(context.destination);
     this.node = node;
@@ -85,11 +101,14 @@ export class PageSound {
     const denied = error?.name === 'NotAllowedError' || error?.name === 'SecurityError';
     const words = denied ? 'Crude cannot use the microphone. Allow the microphone for this page in the browser settings.'
       : String(error?.message || error || 'The sound devices stopped.');
-    this.send(new Uint8Array([FAILED, ...new TextEncoder().encode(words)]));
     this.close();
+    this.send(new Uint8Array([FAILED, ...new TextEncoder().encode(words)]));
   }
 
   close() {
+    this.generation++;
+    this.opening = null;
+    if (this.node) this.node.port.onmessage = null;
     this.node?.disconnect();
     this.node = null;
     this.stream?.getTracks().forEach((track) => track.stop());

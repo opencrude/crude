@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -518,5 +519,21 @@ func TestSplitTextPrefersSentenceEnds(t *testing.T) {
 	}
 	if got := SplitText("short", 0); len(got) != 1 {
 		t.Fatalf("no limit split into %q", got)
+	}
+}
+
+func TestVoiceSaveNeverReplaysOrRedirectsAnAuthenticatedRequest(t *testing.T) {
+	var attempts atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("audio request left the selected origin") }))
+	defer target.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	c := client(t, "openrouter", server.URL, Speech)
+	c.service.Files = []string{"wav"}
+	if _, err := c.Save(t.Context(), SpeechRequest{Text: "Say this once."}, "wav"); err == nil || attempts.Load() != 1 {
+		t.Fatalf("request replay: %d attempts, error=%v", attempts.Load(), err)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/agent/voice"
+	"crude/types/setting"
 	"crude/types/voicelink"
 )
 
@@ -33,6 +34,14 @@ type VoicePlan struct {
 type VoiceActivity struct {
 	Ready voicelink.Ready
 	Run   func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error
+	close func() error
+}
+
+// Close releases the provider even when the shell leaves before Ready.
+func (a VoiceActivity) Close() {
+	if a.close != nil {
+		_ = a.close()
+	}
 }
 
 // PlanVoice resolves a voice activity. It reads settings and accounts at the
@@ -60,6 +69,12 @@ func (w *Workspace) PlanVoice(start voicelink.Start) (VoicePlan, error) {
 		}
 		plan.transcription = &choice
 	case voicelink.ActivityConverse:
+		if start.Engine != "" {
+			if start.Engine != setting.VoiceEngineRealtime && start.Engine != setting.VoiceEngineRelay {
+				return VoicePlan{}, errors.New("choose live speech or the agent model")
+			}
+			settings.Engine = start.Engine
+		}
 		settings.Conversation = voice.Overlay(settings.Conversation, start.Route)
 		choices, err := voice.ChooseConversation(settings, accounts, preferred, now)
 		if err != nil {
@@ -75,6 +90,14 @@ func (w *Workspace) PlanVoice(start voicelink.Start) (VoicePlan, error) {
 
 // Open connects the plan's services.
 func (p VoicePlan) Open(ctx context.Context) (VoiceActivity, error) {
+	activity, err := p.open(ctx)
+	if err != nil {
+		return VoiceActivity{}, errors.New(voice.PublicError(err))
+	}
+	return activity, nil
+}
+
+func (p VoicePlan) open(ctx context.Context) (VoiceActivity, error) {
 	transcription := voice.TranscriptionOptions{
 		Request:    voice.TranscriptionRequest{Language: p.language, Prompt: p.start.Prompt},
 		PushToTalk: p.start.PushToTalk,
@@ -103,9 +126,8 @@ func (p VoicePlan) Open(ctx context.Context) (VoiceActivity, error) {
 			return VoiceActivity{}, err
 		}
 		return VoiceActivity{
-			Ready: readyFor(*p.speech),
+			Ready: readyFor(*p.speech), close: utterances.Close,
 			Run: func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error {
-				defer utterances.Close()
 				return voice.RunSpeech(ctx, utterances, up, down)
 			},
 		}, nil
@@ -139,7 +161,7 @@ func (p VoicePlan) openRealtime(ctx context.Context) (VoiceActivity, error) {
 	ready := readyFor(choice)
 	ready.Engine, ready.Speaks = voicelink.EngineRealtime, true
 	return VoiceActivity{
-		Ready: ready,
+		Ready: ready, close: conv.Close,
 		Run: func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error {
 			return voice.RunRealtime(ctx, conv, up, down)
 		},
@@ -160,11 +182,13 @@ func (p VoicePlan) openRelay(ctx context.Context, client *voice.Client, transcri
 		ready.Account, ready.Model = p.transcription.Account, p.transcription.Model
 	}
 	return VoiceActivity{
-		Ready: ready,
-		Run: func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error {
+		Ready: ready, close: func() error {
 			if utterances != nil {
-				defer utterances.Close()
+				return utterances.Close()
 			}
+			return nil
+		},
+		Run: func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error {
 			return voice.RunRelay(ctx, client, utterances, transcription, up, down)
 		},
 	}, nil

@@ -53,7 +53,7 @@ var paletteOrder = append(slices.Clone(paletteEditorCommands),
 	// Session
 	"agent.newSession", "agent.newIncognito", "agent.newWith", "agent.options", "agent.restore",
 	"file.attach", "agents.previous", "app.copyLastAssistant", "prompt.history",
-	"voice.talk", "voice.dictate", "voice.read", "voice.stop",
+	"voice.talk", "voice.choose", "voice.dictate", "voice.read", "voice.stop", "voice.settings",
 	"memory.browse", "board.browse", "plan.review", "plan.send", "plan.implement", "plan.evidence",
 	"capabilities.pick", "capabilities.pick.mcp",
 	// File
@@ -240,8 +240,12 @@ func (m *App) paletteCommandAvailable(id string) bool {
 		return m.currentTerminalID() != ""
 	case "app.copyLastAssistant":
 		return m.promptAgentShown() && m.activeMsgList() != nil
+	case "voice.choose":
+		return len(m.ws.AgentMgr().AllNodes()) > 0
 	case "voice.talk":
 		return m.voice.activity == voicelink.ActivityConverse || m.activeAgentTabID() != ""
+	case "voice.dictate":
+		return m.activeAgentTabID() != ""
 	case "voice.read":
 		return m.voice.activity == voicelink.ActivitySpeak || m.promptAgentShown() && m.activeMsgList() != nil
 	case "voice.stop":
@@ -547,6 +551,20 @@ func (m *App) toggleCommandPalette() (tea.Model, tea.Cmd) {
 		m.palette.remember(cmdID)
 		return m.executePaletteCommand(cmdID)
 	}, m.actionRegistry)
+	for i, entry := range model.items {
+		if entry.ID == "voice.talk" {
+			if node := m.ws.AgentMgr().Node(m.activeAgentTabID()); node != nil {
+				model.items[i].Label = "Talk with " + m.agentName(node)
+			}
+			if m.voice.activity == voicelink.ActivityConverse {
+				if m.voice.manual {
+					model.items[i].Label = "End Voice Turn"
+				} else {
+					model.items[i].Label = "End Conversation"
+				}
+			}
+		}
+	}
 	model.recent = slices.Clone(m.palette.recent)
 	model.showIn(panelchrome.NerdFont(m.Theme), m.paletteCommandAvailable)
 
@@ -976,6 +994,11 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 	case "app.copyLastAssistant":
 		return m.copyLastChatText(false)
 
+	case "voice.choose":
+		return m.chooseVoiceAgent()
+	case "voice.settings":
+		m.openSettingsAt(setting.ScopeApplication, settingsui.PageVoice, "")
+		return nil
 	case "voice.talk":
 		return m.toggleVoiceTalk()
 	case "voice.dictate":
@@ -997,4 +1020,38 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 		return tea.Batch(cmds...)
 	}
 	return nil
+}
+
+// chooseVoiceAgent uses the same searchable, touch-aware picker as other
+// commands. The ID, not the label or focused pane, owns the conversation.
+func (m *App) chooseVoiceAgent() tea.Cmd {
+	generation := m.workspaces.switchGen.Load()
+	model := newCommandPaletteModel(m.Theme, func(id string) tea.Cmd {
+		m.overlayHost.Close(ui.OverlayCommandPalette)
+		node := m.ws.AgentMgr().Node(id)
+		if generation != m.workspaces.switchGen.Load() || node == nil || node.State == nil || (!node.IsOrchestrator() && !node.IsActive()) {
+			m.Feedback.NotifyInfo("The agent is no longer available. Choose another agent.")
+			return nil
+		}
+		m.restoreAgent(id)
+		if m.activeAgentTabID() != id {
+			return nil
+		}
+		return m.startVoice(voicelink.ActivityConverse, id, voicelink.Start{})
+	}, m.actionRegistry)
+	model.items = nil
+	for _, node := range m.ws.AgentMgr().AllNodes() {
+		if node.State == nil || (!node.IsOrchestrator() && !node.IsActive()) {
+			continue
+		}
+		label := m.agentName(node)
+		if node.Parent != nil {
+			label += " · " + m.agentName(node.Parent)
+		}
+		model.items = append(model.items, cmdEntry{ID: node.ID, Label: label, Shortcut: m.agentStatus(node.ID)})
+	}
+	model.searchPlaceholder = "Find an agent"
+	model.applyFilter()
+	_, cmd := m.openCommandPicker(model, "Talk with an agent")
+	return cmd
 }

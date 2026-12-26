@@ -65,12 +65,12 @@ func (c *Client) Save(ctx context.Context, req SpeechRequest, format string) (Sa
 	if c.service.Wire == WireREST && slices.Contains(c.service.Files, format) &&
 		len(SplitText(req.Text, c.service.MaxText)) == 1 {
 		data, err := c.restSave(ctx, req, format)
-		if err == nil {
-			return Saved{Data: data, Format: format}, nil
-		}
-		if ctx.Err() != nil {
+		// A failed response can follow a billable request. Do not silently
+		// synthesize the same text twice. Unsupported formats are handled below.
+		if err != nil {
 			return Saved{}, err
 		}
+		return Saved{Data: data, Format: format}, nil
 	}
 	clip := audio.Clip{Rate: audio.LinkRate}
 	err := c.Speak(ctx, req, func(samples []int16, rate int) error {

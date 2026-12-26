@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"crude/agent/voice"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/types/voicelink"
@@ -52,18 +53,11 @@ func (c *Connection) serveVoice(ctx context.Context, s corewire.Stream, reader *
 		fail(err)
 		return
 	}
-	activity, err := plan.Open(ctx)
-	if err != nil {
-		fail(err)
-		return
-	}
-	ready := activity.Ready
-	if down(voicelink.Down{Ready: &ready}) != nil {
-		return
-	}
+	// Observe a departing shell even during a slow provider handshake.
 	up := make(chan voicelink.Up, voiceUpBacklog)
 	go func() {
 		defer close(up)
+		defer cancel()
 		for {
 			body, err := reader.Next()
 			if err != nil {
@@ -81,8 +75,19 @@ func (c *Connection) serveVoice(ctx context.Context, s corewire.Stream, reader *
 			}
 		}
 	}()
-	if err := activity.Run(ctx, up, down); err != nil && ctx.Err() == nil {
+	activity, err := plan.Open(ctx)
+	if err != nil {
 		fail(err)
+		return
+	}
+	defer activity.Close()
+	ready := activity.Ready
+	if ctx.Err() != nil || down(voicelink.Down{Ready: &ready}) != nil {
+		cancel()
+		return
+	}
+	if err := activity.Run(ctx, up, down); err != nil && ctx.Err() == nil {
+		fail(errors.New(voice.PublicError(err)))
 		return
 	}
 	_ = s.CloseWrite()

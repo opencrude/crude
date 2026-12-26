@@ -19,7 +19,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 devicons=$(cd "$root" && go list -m -f '{{.Dir}}' github.com/epilande/go-devicons)
 out="$root/app/internal/webpage/static"
 
-uv run --quiet --no-project --with 'fonttools[woff]==4.63.0' python3 - "$root" "$devicons" "$out" "$1" "$2" <<'PY'
+uv run --quiet --no-project --with 'fonttools[woff]==4.63.0' python - "$root" "$devicons" "$out" "$1" "$2" <<'PY'
 import os
 import re
 import sys

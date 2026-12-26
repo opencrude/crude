@@ -118,6 +118,13 @@ func rejectRequest(request *http.Request, err error) (*http.Response, error) {
 	return nil, err
 }
 
+// UsesProxy reports the transport policy for an endpoint without exposing
+// the proxy address. Media transports must not silently open a direct path.
+func (t *Transport) UsesProxy(endpoint *url.URL) (bool, error) {
+	proxy, err := t.policy.proxyForURL(endpoint)
+	return proxy != nil, err
+}
+
 // RoundTrip implements http.RoundTripper.
 func (t *Transport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if request == nil || request.URL == nil {

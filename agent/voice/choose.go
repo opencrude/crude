@@ -60,6 +60,7 @@ func Choose(kind Kind, route setting.VoiceRoute, accounts map[string]provider.Ac
 	choice := candidates[0]
 	if route.Model != "" {
 		choice.Model = route.Model
+		choice.Voice = choice.Service.DefaultVoiceFor(route.Model)
 	}
 	if route.Voice != "" {
 		choice.Voice = route.Voice
@@ -127,11 +128,11 @@ type MissingError struct{ Kind Kind }
 func (e *MissingError) Error() string {
 	switch e.Kind {
 	case Realtime:
-		return "No connected account offers live voice conversation. Connect OpenAI, ChatGPT, Gemini, xAI, Qwen or OpenRouter in Settings > Accounts"
+		return "No account offers automatic live speech. Choose an account and model in Settings > Voice."
 	case Speech:
-		return "No connected account can speak. Connect an account with speech (for example OpenAI, Gemini or Mistral) in Settings > Accounts"
+		return "No account offers automatic speech. Choose an account and model in Settings > Voice."
 	default:
-		return "No connected account can transcribe speech. Connect an account with transcription (for example OpenAI, Gemini, Groq or Mistral) in Settings > Accounts"
+		return "No account offers automatic transcription. Choose an account and model in Settings > Voice."
 	}
 }
 

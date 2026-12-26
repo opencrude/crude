@@ -2,6 +2,8 @@ package viewmodel
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"crude/agent/voice"
+	"time"
 
 	"crude/tui/chatprojection"
 	"crude/tui/screens/shellchat"
@@ -16,6 +18,10 @@ import (
 // applyReadingSettings applies the saved choices about how text reads: its
 // direction and the chat view.
 func (m *App) applyReadingSettings(settings setting.App) {
+	// Resolve against the live account projection once per settings change,
+	// never on each frame. Playback itself uses the core's current route.
+	_, err := voice.Choose(voice.Speech, settings.Voice.Speech, settings.Accounts, "", time.Now())
+	m.chat.speechAvailable = err == nil
 	m.applyTextDirectionSettings(settings)
 	m.chat.view = settings.UI.ChatViewOrDefault()
 }

@@ -46,6 +46,12 @@ shell always uses Nerd Font icons (`hostterm.Terminal.NerdFont`). When Crude
 starts to use another icon, run `scripts/webfont.sh` with JetBrainsMono Nerd
 Font 3 Regular and Bold; it fails when an icon is missing from the source.
 
+The browser keeps its own icon and graphics capabilities at all widths.
+On the desktop, narrowing the window does not grant those capabilities.
+Voice checks the device generation after permission and worklet setup. Late
+microphone grants are stopped and cannot take over a newer call. Run
+`node --test app/testdata/voice-device.test.mjs` for the permission race.
+
 ## Endpoint
 
 **Pair a device** turns it on: when no other device can reach this computer

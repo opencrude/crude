@@ -142,7 +142,10 @@ func (c *Client) multipartTranscribe(ctx context.Context, req TranscriptionReque
 	if stream && isEventStream(resp) {
 		return c.transcriptEvents(ctx, resp.Body, partial)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONResponse))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONResponse+1))
+	if len(raw) > maxJSONResponse {
+		return Transcript{}, errors.New("the transcript is too large. Split the recording into shorter parts")
+	}
 	if err != nil {
 		return Transcript{}, fmt.Errorf("the transcription answer stopped: %w", err)
 	}

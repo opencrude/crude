@@ -39,3 +39,24 @@ func TestChooseConversationFollowsThePersonsChoices(t *testing.T) {
 		t.Fatalf("no accounts: %v", err)
 	}
 }
+
+func TestVoiceExplicitCompatibleRoutes(t *testing.T) {
+	a := provider.Account{ID: "custom", Connection: provider.Template{APIStandard: "openai", ProviderURL: "https://local.invalid/v1"}}
+	accounts := map[string]provider.Account{a.ID: a}
+	for _, kind := range Kinds {
+		if len(Candidates(kind, accounts, time.Now())) != 0 {
+			t.Fatal("unconfirmed endpoint chosen automatically")
+		}
+		choice, err := Choose(kind, setting.VoiceRoute{AccountID: a.ID, Model: "private-model"}, accounts, "", time.Now())
+		if err != nil || choice.Model != "private-model" {
+			t.Errorf("custom %s: %v", kind, err)
+		}
+	}
+	for _, id := range []string{"google", "openrouter"} {
+		c := client(t, id, "https://local.invalid/v1", Realtime)
+		u, err := c.endpoint(c.service.Path, true)
+		if err != nil || u.Host != "local.invalid" {
+			t.Errorf("%s ignored the configured endpoint: %v %v", id, u, err)
+		}
+	}
+}

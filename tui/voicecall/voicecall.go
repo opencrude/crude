@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"time"
 
 	"crude/internal/audio"
 	"crude/internal/audiodevice"
@@ -30,7 +31,7 @@ type Options struct {
 	// Spoke receives each finished thing the person said that is for the
 	// agent or the composer: a transcribed turn (dictation and relay
 	// conversations) or the request a live speech model hands over.
-	Spoke func(text string)
+	Spoke func(text, callID string)
 	// Update receives every change of Status. Both callbacks run off the
 	// caller's goroutine and must not block.
 	Update func(Status)
@@ -56,13 +57,15 @@ type Call struct {
 	options Options
 	link    voicelink.Link
 	cancel  context.CancelFunc
+	ctx     context.Context
+	done    chan struct{}
 
-	mu      sync.Mutex
-	status  Status
-	device  *audiodevice.Duplex
-	mic     []int16
-	call    string // the live speech model's open request
-	muted   bool   // the person interrupted this reply: drop the rest of it
+	mu     sync.Mutex
+	status Status
+	device *audiodevice.Duplex
+	mic    []int16
+
+	muted   bool // the person interrupted this reply: drop the rest of it
 	stopped bool
 	// heardDone and saidDone mark a finished turn: its words stay shown
 	// until the next turn starts.
@@ -78,7 +81,8 @@ func Start(ctx context.Context, host Host, options Options) (*Call, error) {
 		cancel()
 		return nil, err
 	}
-	c := &Call{options: options, link: link, cancel: cancel, status: Status{Activity: options.Start.Activity}}
+	c := &Call{ctx: ctx, done: make(chan struct{}), options: options, link: link, cancel: cancel, status: Status{Activity: options.Start.Activity}}
+	context.AfterFunc(ctx, c.Stop)
 	go c.receive()
 	return c, nil
 }
@@ -94,8 +98,33 @@ func (c *Call) receive() {
 			c.end(err)
 			return
 		}
+		if c.ctx.Err() != nil {
+			return
+		}
 		if err := c.handle(m); err != nil {
 			c.end(err)
+			return
+		}
+		if m.Spoken && c.options.Start.Activity == voicelink.ActivitySpeak {
+			// The core finished synthesis. The device may still hold the tail.
+			c.mu.Lock()
+			device := c.device
+			c.mu.Unlock()
+			if device != nil {
+				for device.Pending() > 0 {
+					select {
+					case <-c.ctx.Done():
+						return
+					case <-time.After(20 * time.Millisecond):
+					}
+				}
+				select {
+				case <-c.ctx.Done():
+					return
+				case <-time.After(40 * time.Millisecond):
+				}
+			}
+			c.end(nil)
 			return
 		}
 	}
@@ -103,6 +132,11 @@ func (c *Call) receive() {
 
 func (c *Call) handle(m voicelink.Down) error {
 	c.mu.Lock()
+	if c.stopped || c.ctx.Err() != nil {
+		c.mu.Unlock()
+		return context.Canceled
+	}
+	previous := c.status
 	if m.Ready != nil {
 		c.status.Ready = *m.Ready
 		if err := c.openDevices(*m.Ready); err != nil {
@@ -131,7 +165,7 @@ func (c *Call) handle(m voicelink.Down) error {
 	if m.Notice != "" {
 		c.status.Notice = m.Notice
 	}
-	var spoke string
+	var spoke, callID string
 	if m.Heard != nil {
 		c.status.Heard, c.heardDone = merge(c.status.Heard, c.heardDone, *m.Heard)
 		// A transcribed turn goes to the agent or the composer; a live
@@ -145,7 +179,7 @@ func (c *Call) handle(m voicelink.Down) error {
 		c.status.Said, c.saidDone = merge(c.status.Said, c.saidDone, *m.Said)
 	}
 	if m.Call != nil {
-		c.call = m.Call.CallID
+		callID = m.Call.CallID
 		spoke = m.Call.Request
 	}
 	status := c.status
@@ -156,9 +190,12 @@ func (c *Call) handle(m voicelink.Down) error {
 		}
 	}
 	if spoke != "" && c.options.Spoke != nil {
-		c.options.Spoke(spoke)
+		c.options.Spoke(spoke, callID)
 	}
-	c.update(status)
+	// Do not wake the shell for each PCM frame.
+	if previous != status {
+		c.update(status)
+	}
 	return nil
 }
 
@@ -198,8 +235,12 @@ func (c *Call) openDevices(ready voicelink.Ready) error {
 		return err
 	}
 	go func(device *audiodevice.Duplex) {
-		if err, ok := <-device.Failed(); ok && err != nil {
-			c.end(err)
+		select {
+		case <-c.ctx.Done():
+		case err := <-device.Failed():
+			if err != nil {
+				c.end(err)
+			}
 		}
 	}(c.device)
 	return nil
@@ -208,6 +249,10 @@ func (c *Call) openDevices(ready voicelink.Ready) error {
 // capture sends the microphone in 20 ms frames.
 func (c *Call) capture(samples []int16) {
 	c.mu.Lock()
+	if c.stopped || c.ctx.Err() != nil {
+		c.mu.Unlock()
+		return
+	}
 	c.mic = append(c.mic, samples...)
 	var frames [][]int16
 	for len(c.mic) >= audio.FrameSamples {
@@ -219,9 +264,19 @@ func (c *Call) capture(samples []int16) {
 	}
 	c.mu.Unlock()
 	for _, frame := range frames {
-		if c.link.Send(voicelink.Up{Audio: audio.Bytes(frame)}) != nil {
+		if err := c.link.Send(voicelink.Up{Audio: audio.Bytes(frame)}); err != nil {
+			c.end(err)
 			return
 		}
+	}
+}
+
+func (c *Call) send(message voicelink.Up) {
+	if c.ctx.Err() != nil {
+		return
+	}
+	if err := c.link.Send(message); err != nil {
+		c.end(err)
 	}
 }
 
@@ -232,34 +287,29 @@ func (c *Call) Speak(text string) {
 	muted := c.muted
 	c.mu.Unlock()
 	if text != "" && !muted {
-		_ = c.link.Send(voicelink.Up{Text: text})
+		c.send(voicelink.Up{Text: text})
 	}
 }
 
 // Replied ends the agent's reply. A live speech model gets the whole reply
 // as the answer to its request; a relay conversation speaks what is left.
-func (c *Call) Replied(reply string) {
+func (c *Call) Replied(callID, reply string) {
+	if callID != "" {
+		c.send(voicelink.Up{CallID: callID, Output: reply})
+		return
+	}
 	c.mu.Lock()
-	call := c.call
-	c.call = ""
 	muted := c.muted
 	c.mu.Unlock()
-	switch {
-	case call != "":
-		_ = c.link.Send(voicelink.Up{CallID: call, Output: reply})
-	case !muted:
-		_ = c.link.Send(voicelink.Up{Flush: true})
+	if !muted {
+		c.send(voicelink.Up{Flush: true})
 	}
 }
 
-// Progress tells a live speech model what the agent is doing while it
-// works on the person's request.
+// Progress tells a live speech model what the agent is doing while it works.
 func (c *Call) Progress(status string) {
-	c.mu.Lock()
-	waiting := c.call != ""
-	c.mu.Unlock()
-	if waiting && status != "" {
-		_ = c.link.Send(voicelink.Up{Tell: status})
+	if status != "" {
+		c.send(voicelink.Up{Tell: status})
 	}
 }
 
@@ -267,7 +317,7 @@ func (c *Call) Progress(status string) {
 // dictation. For speak it ends the text.
 func (c *Call) EndTurn() {
 	if c.options.Start.Activity == voicelink.ActivitySpeak {
-		_ = c.link.Send(voicelink.Up{Flush: true})
+		c.send(voicelink.Up{Flush: true})
 		return
 	}
 	c.mu.Lock()
@@ -275,21 +325,24 @@ func (c *Call) EndTurn() {
 	c.mic = nil
 	c.mu.Unlock()
 	if len(rest) > 0 {
-		_ = c.link.Send(voicelink.Up{Audio: audio.Bytes(rest)})
+		c.send(voicelink.Up{Audio: audio.Bytes(rest)})
 	}
-	_ = c.link.Send(voicelink.Up{Commit: true, Flush: c.options.Start.Activity == voicelink.ActivityTranscribe})
+	c.send(voicelink.Up{Commit: true, Flush: c.options.Start.Activity == voicelink.ActivityTranscribe})
 }
 
 // Hush stops the speech now and drops what is queued.
 func (c *Call) Hush() {
 	c.mu.Lock()
+	if c.status.Ready.Engine == voicelink.EngineRelay {
+		c.muted = true
+	}
 	device := c.device
 	c.mu.Unlock()
 	if device == nil {
 		return
 	}
 	played := device.Stop()
-	_ = c.link.Send(voicelink.Up{Cancel: true, PlayedMS: played.Milliseconds()})
+	c.send(voicelink.Up{Cancel: true, PlayedMS: played.Milliseconds()})
 }
 
 // Level is the microphone level in dBFS, for a level meter.
@@ -301,6 +354,12 @@ func (c *Call) Level() float64 {
 	}
 	return c.device.Level()
 }
+
+// Done closes after the microphone, speakers and stream have closed.
+func (c *Call) Done() <-chan struct{} { return c.done }
+
+// Cancel requests shutdown without doing device or network work on the caller.
+func (c *Call) Cancel() { c.cancel() }
 
 // Stop ends the call.
 func (c *Call) Stop() { c.end(nil) }
@@ -316,12 +375,13 @@ func (c *Call) end(err error) {
 	c.status.Ended, c.status.Err = true, err
 	status := c.status
 	c.mu.Unlock()
+	c.cancel()
 	if device != nil {
 		_ = device.Close()
 	}
 	_ = c.link.Close()
-	c.cancel()
 	c.update(status)
+	close(c.done)
 }
 
 func (c *Call) update(s Status) {

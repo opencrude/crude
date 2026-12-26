@@ -74,6 +74,7 @@
       "path": "realtime/calls",
       "dialect": "quicksilver",
       "sideband": "wss://api.openai.com/v1/realtime",
+      "sideband_origin": "https://chatgpt.com",
       "models": [{"id": "chatgpt-voice", "name": "ChatGPT voice"}],
       "default_model": "chatgpt-voice",
       "voices": [
@@ -134,7 +135,7 @@
     },
     "realtime": {
       "wire": "gemini-live",
-      "path": "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
+      "path": "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
       "models": [
         {"id": "gemini-3.8-live", "name": "Gemini 3.8 Live"},
         {"id": "gemini-3.8-live-extended-thinking", "name": "Gemini 3.8 Live (extended thinking)"},
@@ -240,7 +241,7 @@
     },
     "realtime": {
       "wire": "openai-realtime",
-      "path": "wss://openrouter.ai/api/alpha/realtime",
+      "path": "../alpha/realtime",
       "dialect": "ga",
       "style": "instructions",
       "transcriber": "gpt-transcribe",
@@ -533,6 +534,14 @@
     "id": "openai-compatible",
     "name": "OpenAI-compatible server",
     "protocols": ["openai", "openai-responses"],
+    "realtime": {
+      "wire": "openai-realtime",
+      "path": "realtime",
+      "dialect": "ga",
+      "probe": true,
+      "models": [],
+      "style": "instructions"
+    },
     "speech": {
       "wire": "rest",
       "path": "audio/speech",
@@ -542,6 +551,8 @@
       "files": ["mp3", "wav", "opus", "flac"],
       "style": "instructions",
       "probe": true,
+      "default_model": "tts-1",
+      "default_voice": "alloy",
       "models": [{"id": "tts-1", "name": "tts-1"}],
       "voices": [{"id": "alloy", "name": "Alloy"}]
     },
@@ -552,6 +563,7 @@
       "response": "text:text",
       "upload": 16000,
       "probe": true,
+      "default_model": "whisper-1",
       "models": [{"id": "whisper-1", "name": "whisper-1"}]
     }
   }

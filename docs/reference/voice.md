@@ -15,9 +15,17 @@ Anthropic has no voice service, so an Anthropic account adds none.
 |---|---|---|
 | **Talk with Agent** | Ctrl+Alt+V, palette | A spoken conversation with the agent of the active tab. With push to talk, Ctrl+Alt+V ends each turn. |
 | **Dictate** | Palette | Each spoken turn is written into the composer at the caret. |
-| **Read Reply Aloud** | Palette | Reads the last reply of the chat. |
+| **Read aloud** | Below the reply, the chat menu, or **Read Reply Aloud** in the palette | Plays the reply directly, without opening a microphone. |
 | **Stop Voice** | Palette, the voice pill in the footer | Closes the microphone and stops speech. |
 | **Read replies aloud** | Settings → Voice | Reads each finished reply of the agent you look at. |
+
+**Talk to Another Agent** searches open agents by name, including active
+children. The selection opens that exact chat. A spoken request uses the
+normal message owner: it starts an idle agent or steers a running turn.
+It never consumes a typed draft. A switch of agent or project stops the old
+activity rather than retargeting the microphone. In chat, Esc stops voice;
+a modal or terminal keeps its normal key ownership. **End turn** is also a
+touch action in manual mode. **Configure Voice** opens the application page.
 
 Only one voice activity runs at a time; a new one ends the old one. While one
 runs, the footer shows a pill with its state (Listening, Hearing you,
@@ -112,7 +120,7 @@ fit `max_seconds`, and the transcripts are joined.
 The core owns the accounts and runs the voice services; the shell owns the
 microphone and speakers. They talk over one live stream (`StreamLive`, topic
 `voice`, `core/voice_stream.go`) in the input class: ahead of other traffic
-and uncompressed. Nothing on it is retained or resumed: a lost carrier ends
+and uncompressed. The shell does not receive provider error bodies or transport URLs. Nothing on it is retained or resumed: a lost carrier ends
 the activity.
 
 1. The shell sends `Open` and a `voicelink.Start` (activity, agent, route
@@ -150,6 +158,24 @@ filter with a foreground and a background filter (the two-path method), so
 the person's voice during double talk does not detune the output filter.
 A browser's own echo cancellation replaces it there.
 
+## Self-control
+
+`voice.inspect` describes an exact session and agent in the originating shell,
+including available services, call ID and active route. It returns no transcript,
+connection headers, endpoints or draft. `voice.start` asks the person on that
+device to start `converse`, `transcribe` or `speak`. A successful request means
+the confirmation opened, not that the microphone opened. Cancel is selected
+first. A conversation can override the engine and turn mode for one call.
+`voice.stop`, `voice.interrupt` and `voice.end_turn` require the same call ID,
+shell revision, open epoch and agent target. They never stop the agent.
+
+Use `settings.fields`, `settings.set` and `settings.reset` in application scope
+for `voice.engine`, `voice.turns`, `voice.language`, `voice.read_replies` and
+the three routes. For example, choose `relay`, set `voice.transcription.account_id`
+and `voice.speech.account_id` independently, then set the two models. These
+choices apply on the next start. A compatible endpoint can also be chosen for
+live voice with a custom model ID. Crude never probes it automatically.
+
 ## Agent tools
 
 | Tool | Effect | Does |
@@ -157,7 +183,11 @@ A browser's own echo cancellation replaces it there.
 | `generate_speech` | write | Saves spoken text as `.wav`, `.mp3`, `.opus`, `.ogg`, `.flac` or `.aac`, with Settings → Voice → Speech unless the call names a voice, style, model or speed |
 | `transcribe_audio` | read | Transcribes an audio or video file with Settings → Voice → Listening |
 
-They follow the permission mode like other file tools. Formats other than
+Both tools accept a connected `account_id` and `model` for one request.
+They follow the permission mode like other file tools. Generated files use
+the editor's checked binary writer and Local History. Generation does not
+hold a mutation lease across the network. A later edit to the target wins.
+A lost or refused synthesis response is not a reason to synthesize twice. Formats other than
 WAVE that the service cannot write are encoded with FFmpeg.
 
 ## Rules

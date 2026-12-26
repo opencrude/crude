@@ -34,6 +34,21 @@ func Open(p *provider.Provider, s Service) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A redirect must not transfer custom account headers or a recording
+	// to another origin. Preserve stricter checks from the network owner.
+	previous := hc.CheckRedirect
+	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) > 0 && (req.URL.Scheme != via[0].URL.Scheme || !strings.EqualFold(req.URL.Host, via[0].URL.Host)) {
+			return http.ErrUseLastResponse
+		}
+		if previous != nil {
+			return previous(req, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("too many voice service redirects")
+		}
+		return nil
+	}
 	return &Client{account: p, service: s, http: hc, now: time.Now}, nil
 }
 
@@ -234,4 +249,24 @@ func shorten(s string, n int) string {
 		cut--
 	}
 	return s[:cut] + "…"
+}
+
+var errMediaProxy = errors.New("the call needs a direct media path")
+
+// PublicError keeps credential-bearing transport URLs, provider diagnostics
+// and echoed request headers out of the voice stream and tool results.
+func PublicError(err error) string {
+	if errors.Is(err, errMediaProxy) {
+		return "The proxy cannot carry this call. Choose another live account or the agent model in Settings > Voice."
+	}
+	if status, ok := errors.AsType[*StatusError](err); ok {
+		return (&StatusError{Status: status.Status}).Error()
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "The voice service did not respond. Check the connection."
+	}
+	if errors.Is(err, context.Canceled) {
+		return "Voice stopped."
+	}
+	return "The voice service could not complete the request. Check the account and model in Settings > Voice."
 }

@@ -107,6 +107,10 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if msg.Code == tea.KeyEsc && m.voice.activity != "" && m.focusedPopup() == nil && !m.terminalOwnsKeys() && !m.sessionDecisionPending() && !m.settingsWindowActive() && !m.sessionDeckCapturesInput() && m.focusTarget() == FocusInput {
+		m.stopVoice()
+		return m, nil
+	}
 	// Global keybindings from the action registry are checked first,
 	// before focus routing. These work across shell views, while terminal
 	// key ownership keeps the explicit passthrough exceptions below.

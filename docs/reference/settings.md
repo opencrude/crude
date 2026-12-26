@@ -821,7 +821,7 @@ row starts at Automatic. The model, voice and style rows follow the chosen
 account and change when it changes; choosing another account drops the old
 account's rows. Voice is application-owned: Workspace Settings shows a
 read-only Application only row, and the workspace edit path refuses
-`voice`. See [voice](voice.md).
+`voice`. Model and voice lists accept custom IDs. Speed accepts exact values within the service range. See [voice](voice.md).
 
 ### Updates
 

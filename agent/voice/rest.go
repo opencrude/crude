@@ -91,7 +91,7 @@ func (c *Client) speechValues(req SpeechRequest, format string) values {
 	case "instructions", "choice":
 		v["style"] = req.Style
 	}
-	if req.Speed != 0 && c.service.SpeedFor(req.Model) != nil {
+	if req.Speed != 0 && (c.service.SpeedFor(req.Model) != nil || c.service.Probe) {
 		v["speed"] = req.Speed
 	}
 	return v
@@ -195,7 +195,10 @@ func (c *Client) restAudio(resp *http.Response) ([]byte, string, error) {
 	if media := resp.Header.Get("X-Audio-Media-Type"); media != "" {
 		contentType = strings.ToLower(media)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAudioResponse))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAudioResponse+1))
+	if len(raw) > maxAudioResponse {
+		return nil, "", errors.New("the audio response is too large. Split the text into shorter parts")
+	}
 	if err != nil {
 		return nil, "", fmt.Errorf("the speech answer stopped: %w", err)
 	}
