@@ -117,7 +117,7 @@ func (s *Session) chooseMemories(ctx context.Context, settings setting.Memory, l
 	var unread error
 	read := 0
 	for i, answer := range answers {
-		chosen, earlier, err := list.Chosen(answer)
+		chosen, earlier, err := list.Candidates(answer)
 		if failed[i] != nil {
 			err = failed[i]
 		}

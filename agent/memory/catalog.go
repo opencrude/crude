@@ -25,6 +25,10 @@ const (
 	catalogSessions = 80
 	// MaxChosen bounds the memories of one choice.
 	MaxChosen = 8
+	// maxCandidates bounds the likely memories of one part of a large list.
+	// With eight, general habits crowded out the one record about the exact
+	// subject; the final choice reads them all with their text.
+	maxCandidates = 24
 	// MaxChosenSessions bounds the summaries of earlier sessions.
 	MaxChosenSessions = 2
 )
@@ -273,6 +277,15 @@ func (c Catalog) Numbers(has func(Record) bool) []string {
 // Chosen reads the answer: a JSON array with the numbers of memories (12) and
 // sessions ("S3"). A number that is not in the list is ignored.
 func (c Catalog) Chosen(answer string) (records []Record, sessions []SessionSummary, err error) {
+	return c.read(answer, MaxChosen)
+}
+
+// Candidates reads the answer about one part of a large list.
+func (c Catalog) Candidates(answer string) (records []Record, sessions []SessionSummary, err error) {
+	return c.read(answer, maxCandidates)
+}
+
+func (c Catalog) read(answer string, limit int) (records []Record, sessions []SessionSummary, err error) {
 	items, err := lastList(answer)
 	if err != nil {
 		return nil, nil, err
@@ -289,7 +302,7 @@ func (c Catalog) Chosen(answer string) (records []Record, sessions []SessionSumm
 		switch {
 		case isSession && n < len(c.sessions) && len(sessions) < MaxChosenSessions:
 			sessions = append(sessions, c.sessions[n])
-		case !isSession && n < len(c.records) && len(records) < MaxChosen:
+		case !isSession && n < len(c.records) && len(records) < limit:
 			records = append(records, c.records[n])
 		}
 	}
