@@ -812,6 +812,17 @@ The [Codex client implementation](https://github.com/openai/codex/blob/main/code
 is not a public API contract for third-party clients. OpenAI documents a
 [separate flow for open-source clients](https://developers.openai.com/siwc/token-sharing-open-source).
 
+### Voice
+
+Application Settings → **Voice** holds `voice`: the conversation engine and
+turns, reading replies aloud, the spoken language, and the account, model,
+voice, style and speed of the live conversation, speech and listening. Every
+row starts at Automatic. The model, voice and style rows follow the chosen
+account and change when it changes; choosing another account drops the old
+account's rows. Voice is application-owned: Workspace Settings shows a
+read-only Application only row, and the workspace edit path refuses
+`voice`. See [voice](voice.md).
+
 ### Updates
 
 Application Settings → **General → Updates** offers Automatically, Ask first and

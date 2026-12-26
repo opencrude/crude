@@ -326,6 +326,7 @@ func (m *App) presentAgentReduction(change workspace.AgentReduction) tea.Cmd {
 		m.syncAgentMessages(id, false)
 	}
 	m.applyAgentEffects(change.AgentID, change.Effects)
+	voice := m.followVoiceReply(change.AgentID, change.Effects.Done != nil || change.Effects.Error != nil)
 	if change.ChildCompleted {
 		if node := m.ws.AgentMgr().Node(change.AgentID); node != nil {
 			m.publishSubAgentTerminalStatus(node.ID, node.Label, node.Category, node.State.Status)
@@ -343,11 +344,11 @@ func (m *App) presentAgentReduction(change workspace.AgentReduction) tea.Cmd {
 		if node := m.ws.AgentMgr().Node(done.AgentID); node != nil && node.State != nil {
 			generation = node.State.TurnIdentity.Generation
 		}
-		return func() tea.Msg {
+		return tea.Batch(voice, func() tea.Msg {
 			return agentResultFeedbackMsg{agentID: done.AgentID, reason: done.Reason, generation: generation}
-		}
+		})
 	}
-	return nil
+	return voice
 }
 
 // applyAgentEffects projects neutral reducer output into this shell. The

@@ -26,6 +26,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/insight"
 	"crude/types/setting"
+	"crude/types/voicelink"
 	"crude/workspace"
 )
 
@@ -52,6 +53,7 @@ var paletteOrder = append(slices.Clone(paletteEditorCommands),
 	// Session
 	"agent.newSession", "agent.newIncognito", "agent.newWith", "agent.options", "agent.restore",
 	"file.attach", "agents.previous", "app.copyLastAssistant", "prompt.history",
+	"voice.talk", "voice.dictate", "voice.read", "voice.stop",
 	"memory.browse", "board.browse", "plan.review", "plan.send", "plan.implement", "plan.evidence",
 	"capabilities.pick", "capabilities.pick.mcp",
 	// File
@@ -238,6 +240,12 @@ func (m *App) paletteCommandAvailable(id string) bool {
 		return m.currentTerminalID() != ""
 	case "app.copyLastAssistant":
 		return m.promptAgentShown() && m.activeMsgList() != nil
+	case "voice.talk":
+		return m.voice.activity == voicelink.ActivityConverse || m.activeAgentTabID() != ""
+	case "voice.read":
+		return m.voice.activity == voicelink.ActivitySpeak || m.promptAgentShown() && m.activeMsgList() != nil
+	case "voice.stop":
+		return m.voice.activity != ""
 	case "prompt.history":
 		return m.composer.history != nil && m.activeAgentTabID() != ""
 	case "history.open":
@@ -967,6 +975,15 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 
 	case "app.copyLastAssistant":
 		return m.copyLastChatText(false)
+
+	case "voice.talk":
+		return m.toggleVoiceTalk()
+	case "voice.dictate":
+		return m.toggleVoiceDictation()
+	case "voice.read":
+		return m.toggleReadReply()
+	case "voice.stop":
+		m.stopVoice()
 
 	case "app.quit":
 		// Route through the hierarchical quit ladder so it closes the

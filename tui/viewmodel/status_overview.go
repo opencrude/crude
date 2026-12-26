@@ -638,6 +638,11 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 // configureFooterScreen left-aligns it.
 func (m *App) footerHelpSegments() []shellfooter.Segment {
 	segments := make([]shellfooter.Segment, 0, 4)
+	// A running voice activity leads: the person must always see that the
+	// microphone is open, and one click stops it.
+	if voice, ok := m.voiceFooterSegment(); ok {
+		segments = append(segments, voice)
+	}
 	// An update the user can act on leads the guidance group.
 	if update, ok := m.updateFooterSegment(); ok {
 		segments = append(segments, update)

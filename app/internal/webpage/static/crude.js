@@ -12,6 +12,7 @@ import { SmoothScroll } from './scroll.js';
 import { Plane } from './plane.js';
 import { ScrollBars } from './bars.js';
 import { paintPictures, PLACEHOLDER } from './pictures.js';
+import { PageSound } from './audio.js';
 
 // Crude's large icon marks (tui/ui LargeIconMark): the glyph in the cell
 // before a mark is drawn large over both cells; a pill mark also draws a
@@ -1842,6 +1843,7 @@ class App {
   }
 
   stop() {
+    this.sound?.close();
     this.view.plane.reset();
     this.next?.close();
     this.next = null;
@@ -1966,6 +1968,11 @@ class App {
       case 'withdraw':
         notifications.withdraw(data);
         break;
+      case 'sound':
+        // Voice: the shell uses this device's microphone and speakers.
+        this.sound ??= new PageSound((bytes) => this.handle?.audio?.(bytes));
+        this.sound.handle(data);
+        break;
       case 'closed':
         this.closed(handle, data);
         break;
@@ -2004,6 +2011,7 @@ class App {
   }
 
   closed(handle, end) {
+    this.sound?.close();
     this.view.plane.reset();
     console.info('crude: the shell ended', JSON.stringify(end));
     this.files.clear();

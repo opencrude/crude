@@ -1,0 +1,210 @@
+package workspace
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"crude/agent/prompt"
+	"crude/agent/provider"
+	"crude/agent/session"
+	"crude/agent/voice"
+	"crude/types/voicelink"
+)
+
+// VoicePlan is a voice activity resolved against Settings > Voice and the
+// live accounts. PlanVoice reads workspace state and runs on the workspace's
+// owner goroutine; Open does the network work and runs on any goroutine.
+type VoicePlan struct {
+	start     voicelink.Start
+	language  string
+	agentName string
+	// Exactly one of realtime, speech (alone) and transcription (alone or
+	// with speech, for a relay conversation) is set.
+	realtime      *voice.Choice
+	speech        *voice.Choice
+	transcription *voice.Choice
+	connector     voiceConnector
+}
+
+// VoiceActivity is an opened voice activity: what the device is told runs
+// it, and the runner that holds it until the device leaves.
+type VoiceActivity struct {
+	Ready voicelink.Ready
+	Run   func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error
+}
+
+// PlanVoice resolves a voice activity. It reads settings and accounts at the
+// moment of the request; nothing is cached between activities.
+func (w *Workspace) PlanVoice(start voicelink.Start) (VoicePlan, error) {
+	settings := w.EffectiveAppSettings().Voice
+	accounts := w.AllAccounts()
+	preferred := ""
+	if start.AgentID != "" {
+		preferred = w.AgentModelIdentity(start.AgentID).AccountID
+	}
+	plan := VoicePlan{start: start, language: settings.Language, connector: w.voiceConnector(accounts)}
+	now := time.Now()
+	switch start.Activity {
+	case voicelink.ActivitySpeak:
+		choice, err := voice.Choose(voice.Speech, voice.Overlay(settings.Speech, start.Route), accounts, preferred, now)
+		if err != nil {
+			return VoicePlan{}, err
+		}
+		plan.speech = &choice
+	case voicelink.ActivityTranscribe:
+		choice, err := voice.Choose(voice.Transcription, voice.Overlay(settings.Transcription, start.Route), accounts, preferred, now)
+		if err != nil {
+			return VoicePlan{}, err
+		}
+		plan.transcription = &choice
+	case voicelink.ActivityConverse:
+		settings.Conversation = voice.Overlay(settings.Conversation, start.Route)
+		choices, err := voice.ChooseConversation(settings, accounts, preferred, now)
+		if err != nil {
+			return VoicePlan{}, err
+		}
+		plan.realtime, plan.transcription, plan.speech = choices.Realtime, choices.Transcription, choices.Speech
+		plan.agentName = w.AgentNameFor(start.AgentID)
+	default:
+		return VoicePlan{}, errors.New("unknown voice activity")
+	}
+	return plan, nil
+}
+
+// Open connects the plan's services.
+func (p VoicePlan) Open(ctx context.Context) (VoiceActivity, error) {
+	transcription := voice.TranscriptionOptions{
+		Request:    voice.TranscriptionRequest{Language: p.language, Prompt: p.start.Prompt},
+		PushToTalk: p.start.PushToTalk,
+	}
+	switch {
+	case p.realtime != nil:
+		return p.openRealtime(ctx)
+	case p.transcription != nil:
+		client, err := p.connector.client(*p.transcription)
+		if err != nil {
+			return VoiceActivity{}, err
+		}
+		transcription.Request.Model = p.transcription.Model
+		if p.start.Activity == voicelink.ActivityTranscribe {
+			return VoiceActivity{
+				Ready: readyFor(*p.transcription),
+				Run: func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error {
+					return voice.RunTranscription(ctx, client, transcription, up, down)
+				},
+			}, nil
+		}
+		return p.openRelay(ctx, client, transcription)
+	case p.speech != nil:
+		utterances, err := p.connector.utterances(ctx, *p.speech)
+		if err != nil {
+			return VoiceActivity{}, err
+		}
+		return VoiceActivity{
+			Ready: readyFor(*p.speech),
+			Run: func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error {
+				defer utterances.Close()
+				return voice.RunSpeech(ctx, utterances, up, down)
+			},
+		}, nil
+	}
+	return VoiceActivity{}, errors.New("unknown voice activity")
+}
+
+func (p VoicePlan) openRealtime(ctx context.Context) (VoiceActivity, error) {
+	choice := *p.realtime
+	client, err := p.connector.client(choice)
+	if err != nil {
+		return VoiceActivity{}, err
+	}
+	history := make([]voice.Line, 0, len(p.start.History))
+	for _, line := range p.start.History {
+		history = append(history, voice.Line{Assistant: line.Assistant, Text: line.Text})
+	}
+	conv, err := client.Converse(ctx, voice.ConversationConfig{
+		Model:        choice.Model,
+		Voice:        choice.Voice,
+		Speed:        choice.Speed,
+		Instructions: prompt.VoiceConversation(p.agentName, choice.Style),
+		Language:     p.language,
+		Tools:        []voice.Tool{voice.DelegateTool()},
+		Manual:       p.start.PushToTalk,
+		History:      history,
+	})
+	if err != nil {
+		return VoiceActivity{}, err
+	}
+	ready := readyFor(choice)
+	ready.Engine, ready.Speaks = voicelink.EngineRealtime, true
+	return VoiceActivity{
+		Ready: ready,
+		Run: func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error {
+			return voice.RunRealtime(ctx, conv, up, down)
+		},
+	}, nil
+}
+
+func (p VoicePlan) openRelay(ctx context.Context, client *voice.Client, transcription voice.TranscriptionOptions) (VoiceActivity, error) {
+	ready := voicelink.Ready{Engine: voicelink.EngineRelay, Listener: p.transcription.Account}
+	var utterances voice.Utterances
+	if p.speech != nil {
+		var err error
+		if utterances, err = p.connector.utterances(ctx, *p.speech); err != nil {
+			return VoiceActivity{}, err
+		}
+		speech := readyFor(*p.speech)
+		ready.Account, ready.Model, ready.Voice, ready.Speaks = speech.Account, speech.Model, speech.Voice, true
+	} else {
+		ready.Account, ready.Model = p.transcription.Account, p.transcription.Model
+	}
+	return VoiceActivity{
+		Ready: ready,
+		Run: func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error {
+			if utterances != nil {
+				defer utterances.Close()
+			}
+			return voice.RunRelay(ctx, client, utterances, transcription, up, down)
+		},
+	}, nil
+}
+
+// voiceConnector binds voice clients through the same credential owner the
+// agents use; it holds no copy of credentials.
+type voiceConnector struct {
+	manager  *provider.AccountManager
+	accounts map[string]provider.Account
+}
+
+// voiceConnector captures the account manager and a detached snapshot of
+// the accounts, so Open never reads workspace maps off the owner goroutine.
+func (w *Workspace) voiceConnector(accounts map[string]provider.Account) voiceConnector {
+	if w.sessionCfg == nil {
+		return voiceConnector{}
+	}
+	return voiceConnector{manager: w.sessionCfg.AccountManager, accounts: accounts}
+}
+
+func (c voiceConnector) client(choice voice.Choice) (*voice.Client, error) {
+	if c.manager == nil && c.accounts == nil {
+		return nil, errors.New("the accounts are not ready yet. Try again in a moment")
+	}
+	connection, err := (&session.Config{AccountManager: c.manager, Accounts: c.accounts}).ConnectionProvider(choice.AccountID)
+	if err != nil {
+		return nil, fmt.Errorf("the account for voice is unavailable: %w. Choose another account in Settings > Voice", err)
+	}
+	return voice.Open(connection, choice.Service)
+}
+
+func (c voiceConnector) utterances(ctx context.Context, choice voice.Choice) (voice.Utterances, error) {
+	client, err := c.client(choice)
+	if err != nil {
+		return nil, err
+	}
+	return client.Utterances(ctx, voice.SpeechRequest{Model: choice.Model, Voice: choice.Voice, Style: choice.Style, Speed: choice.Speed})
+}
+
+func readyFor(choice voice.Choice) voicelink.Ready {
+	return voicelink.Ready{Account: choice.Account, Model: choice.Model, Voice: choice.Voice}
+}

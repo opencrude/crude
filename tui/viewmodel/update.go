@@ -862,6 +862,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case shellfooter.ActionMsg:
 		switch msg.Action {
+		case voiceFooterAction:
+			m.stopVoice()
 		case "phone.files":
 			return m, m.showPhoneList(activityFiles)
 		case "phone.chats", "phone.agents":
@@ -1926,6 +1928,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyGitEvidence(msg)
 	case gitCommitDeltaMsg:
 		m.git.applyCommitMessageDelta(msg)
+	case voiceStatusMsg:
+		m.applyVoiceStatus(msg)
+	case voiceSpokeMsg:
+		cmds = append(cmds, m.applyVoiceSpoke(msg))
 	case gitCommitWrittenMsg:
 		cmds = append(cmds, m.applyCommitMessageWritten(msg))
 	case gitDiscardPreviewMsg:

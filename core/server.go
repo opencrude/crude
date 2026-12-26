@@ -285,6 +285,8 @@ func (c *Connection) serveStream(ctx context.Context, s corewire.Stream) {
 		c.serveTopic(ctx, s, reader, open)
 	case coreprotocol.StreamInput:
 		c.serveInput(ctx, s, reader, open)
+	case coreprotocol.StreamLive:
+		c.serveLive(ctx, s, reader, open, rest)
 	case coreprotocol.StreamBulk:
 		if len(rest) == 0 && s.Class() == corewire.ClassBulk {
 			reader.SetLimit(coreprotocol.BulkMessageBytes)

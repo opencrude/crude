@@ -256,8 +256,11 @@ type Model struct {
 	collectedBase   setting.App
 	layerBase       setting.App
 	resetPaths      [][]string
-	remoteAccess    remoteAccessState
-	codeTools       codeToolsSettingsState
+	// voiceShown is the voice settings the Voice page was built from: the
+	// rows of an account the person then left are dropped on collect.
+	voiceShown   setting.Voice
+	remoteAccess remoteAccessState
+	codeTools    codeToolsSettingsState
 	// lspHealth is the shell's latest language-server runtime snapshot. The
 	// workspace LSP manager owns the state; Settings only projects it.
 	lspHealth []statuscenter.LSPServerHealth
@@ -482,6 +485,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		Category{Name: "Terminal", Group: "IDE", Description: "Choose a shell and where it opens.", Form: m.buildTerminalForm(current.Terminal)},
 		Category{Name: "Notifications", Group: "IDE", Description: "Choose when to get desktop alerts.", Form: m.buildNotificationsForm(current.UI.DesktopNotifications)},
 		Category{Name: "Git", Group: "IDE", Description: "Choose how you and your agents use Git.", Form: m.buildGitForm(current)},
+		Category{Name: "Voice", Group: "AI", Description: "Choose how Crude listens and speaks.", Form: m.buildVoiceForm(current.Voice)},
 	)
 	for index := range m.categories {
 		m.bindForm(index)
@@ -1011,6 +1015,7 @@ func (m *Model) applyAccountChange(result AccountChangeResultMsg) {
 	}
 	m.rebuildAccountsForm()
 	m.refreshAgentConnectionFields()
+	m.rebuildVoiceForm()
 }
 
 // A listing can publish service tiers before its own model reply arrives.
@@ -2044,6 +2049,10 @@ func (m *Model) handleFieldChanged(category int, fieldID string) {
 		}
 		return
 	}
+	if category == catVoice {
+		m.syncVoiceForm(fieldID)
+		return
+	}
 	if category == catNotifications && fieldID == fieldNotifyEnabled {
 		syncNotificationsForm(m.categories[catNotifications].Form)
 		return
@@ -2478,6 +2487,7 @@ func (m *Model) SetScope(scope setting.Scope) {
 	m.syncAnalysisScope()
 	m.syncPredictionScope()
 	m.syncUpdatesScope()
+	m.rebuildVoiceForm()
 }
 
 // Overrides returns the workspace overrides that the draft would save.
@@ -2496,7 +2506,7 @@ func (m *Model) Edits() []setting.Edit {
 	edits := setting.Edits(m.collectedBase, m.AppSettings())
 	filtered := edits[:0]
 	for _, edit := range edits {
-		if len(edit.Path) == 0 || edit.Path[0] == "accounts" || (edit.Path[0] == "analysis" || edit.Path[0] == "prediction") && m.Scope() != setting.ScopeWorkspace || edit.Path[0] == "capabilities" && (len(edit.Path) < 2 || edit.Path[1] != "acquisition") || edit.Path[0] == "updates" && m.Scope() != setting.ScopeApplication {
+		if len(edit.Path) == 0 || edit.Path[0] == "accounts" || (edit.Path[0] == "analysis" || edit.Path[0] == "prediction") && m.Scope() != setting.ScopeWorkspace || edit.Path[0] == "capabilities" && (len(edit.Path) < 2 || edit.Path[1] != "acquisition") || (edit.Path[0] == "updates" || edit.Path[0] == "voice") && m.Scope() != setting.ScopeApplication {
 			continue
 		}
 		leaf := edit.Path[len(edit.Path)-1]
@@ -2694,8 +2704,8 @@ func railPosition(index int) int {
 	if position := slices.Index(idePages, index); position >= 0 {
 		return position
 	}
-	if index == catAgents {
-		return catMain
+	if index == catAgents || index == catVoice {
+		return catMain // Voice follows Agents: it is how you talk to them
 	}
 	return index
 }
@@ -2729,6 +2739,7 @@ const (
 	catTerminal
 	catNotifications
 	catGit
+	catVoice
 )
 
 // AppSettings returns the values held by the shared form models.
@@ -2749,6 +2760,7 @@ func (m *Model) AppSettings() setting.App {
 	m.collectTerminal(&settings.Terminal)
 	m.collectGit(&settings.Git)
 	m.collectUpdates(&settings.Updates)
+	m.collectVoice(&settings.Voice)
 	settings.Capabilities = capability.Clone(m.capabilities)
 	settings.Capabilities.Acquisition = m.acquisitionFromForm()
 	return settings

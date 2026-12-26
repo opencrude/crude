@@ -763,6 +763,7 @@ func cloneAppSettings(s App) App {
 	out.CompactionChecks = slices.Clone(s.CompactionChecks)
 	out.TerminalShells = CloneTerminalShells(s.TerminalShells)
 	out.AgentShells = CloneTerminalShells(s.AgentShells)
+	out.Voice = CloneVoice(s.Voice)
 	return out
 }
 

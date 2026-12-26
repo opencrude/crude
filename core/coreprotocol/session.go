@@ -133,6 +133,10 @@ const (
 	StreamInput StreamKind = 3
 	// StreamBulk carries credit-controlled digest-verified chunks.
 	StreamBulk StreamKind = 4
+	// StreamLive carries one live exchange: the shell's opening value, then
+	// values in both directions until either side closes. Nothing is retained
+	// or resumed; a lost carrier ends the exchange.
+	StreamLive StreamKind = 5
 )
 
 // Open is the first message on every stream after the control stream. A

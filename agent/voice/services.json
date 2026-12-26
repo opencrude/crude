@@ -1,0 +1,558 @@
+[
+  {
+    "id": "openai",
+    "name": "OpenAI",
+    "templates": ["openai", "openai-chat"],
+    "hosts": ["api.openai.com"],
+    "speech": {
+      "wire": "openai-realtime",
+      "path": "realtime",
+      "dialect": "ga",
+      "style": "instructions",
+      "speed": [0.25, 1.5],
+      "pcm": {"format": "pcm", "rate": 24000},
+      "models": [
+        {"id": "gpt-realtime-2.1-mini", "name": "GPT Realtime 2.1 mini"},
+        {"id": "gpt-realtime-2.1", "name": "GPT Realtime 2.1"},
+        {"id": "gpt-realtime-1.5", "name": "GPT Realtime 1.5"}
+      ],
+      "default_model": "gpt-realtime-2.1-mini",
+      "voices": [
+        {"id": "marin", "name": "Marin"}, {"id": "cedar", "name": "Cedar"}, {"id": "alloy", "name": "Alloy"},
+        {"id": "ash", "name": "Ash"}, {"id": "ballad", "name": "Ballad"}, {"id": "coral", "name": "Coral"},
+        {"id": "echo", "name": "Echo"}, {"id": "sage", "name": "Sage"}, {"id": "shimmer", "name": "Shimmer"},
+        {"id": "verse", "name": "Verse"}
+      ],
+      "default_voice": "marin"
+    },
+    "transcription": {
+      "wire": "multipart",
+      "path": "audio/transcriptions",
+      "fields": {"model": "{model}", "language": "{language}", "prompt": "{prompt}", "response_format": "json"},
+      "response": "text:text",
+      "stream": {"fields": {"stream": "true"}, "delta_event": "transcript.text.delta", "delta": "delta", "done_event": "transcript.text.done", "done": "text"},
+      "upload": 24000,
+      "max_seconds": 1200,
+      "models": [
+        {"id": "gpt-transcribe", "name": "GPT Transcribe"},
+        {"id": "gpt-4o-mini-transcribe", "name": "GPT-4o mini Transcribe", "retires": "2027-02-26"},
+        {"id": "gpt-4o-transcribe", "name": "GPT-4o Transcribe", "retires": "2027-02-26"},
+        {"id": "whisper-1", "name": "Whisper", "retires": "2027-02-26"}
+      ],
+      "default_model": "gpt-transcribe"
+    },
+    "realtime": {
+      "wire": "openai-realtime",
+      "path": "realtime",
+      "dialect": "ga",
+      "style": "instructions",
+      "speed": [0.25, 1.5],
+      "transcriber": "gpt-transcribe",
+      "models": [
+        {"id": "gpt-realtime-2.1", "name": "GPT Realtime 2.1"},
+        {"id": "gpt-realtime-2.1-mini", "name": "GPT Realtime 2.1 mini"},
+        {"id": "gpt-realtime-1.5", "name": "GPT Realtime 1.5"},
+        {"id": "gpt-realtime-2", "name": "GPT Realtime 2", "retires": "2027-06-01"}
+      ],
+      "default_model": "gpt-realtime-2.1",
+      "voices": [
+        {"id": "marin", "name": "Marin"}, {"id": "cedar", "name": "Cedar"}, {"id": "alloy", "name": "Alloy"},
+        {"id": "ash", "name": "Ash"}, {"id": "ballad", "name": "Ballad"}, {"id": "coral", "name": "Coral"},
+        {"id": "echo", "name": "Echo"}, {"id": "sage", "name": "Sage"}, {"id": "shimmer", "name": "Shimmer"},
+        {"id": "verse", "name": "Verse"}
+      ],
+      "default_voice": "marin"
+    }
+  },
+  {
+    "id": "chatgpt",
+    "name": "ChatGPT",
+    "templates": ["chatgpt"],
+    "hosts": ["chatgpt.com"],
+    "realtime": {
+      "wire": "openai-webrtc",
+      "path": "realtime/calls",
+      "dialect": "quicksilver",
+      "sideband": "wss://api.openai.com/v1/realtime",
+      "models": [{"id": "chatgpt-voice", "name": "ChatGPT voice"}],
+      "default_model": "chatgpt-voice",
+      "voices": [
+        {"id": "cove", "name": "Cove"}, {"id": "juniper", "name": "Juniper"}, {"id": "maple", "name": "Maple"},
+        {"id": "spruce", "name": "Spruce"}, {"id": "ember", "name": "Ember"}, {"id": "vale", "name": "Vale"},
+        {"id": "breeze", "name": "Breeze"}, {"id": "arbor", "name": "Arbor"}, {"id": "sol", "name": "Sol"}
+      ],
+      "default_voice": "cove"
+    }
+  },
+  {
+    "id": "google",
+    "name": "Google Gemini",
+    "templates": ["google"],
+    "hosts": ["generativelanguage.googleapis.com"],
+    "speech": {
+      "wire": "gemini",
+      "path": "models",
+      "style": "prompt",
+      "pcm": {"format": "pcm", "rate": 24000},
+      "max_text": 8000,
+      "models": [
+        {"id": "gemini-3.8-flash-tts", "name": "Gemini 3.8 Flash TTS"},
+        {"id": "gemini-3.8-flash-lite-tts", "name": "Gemini 3.8 Flash Lite TTS"},
+        {"id": "gemini-2.5-pro-preview-tts", "name": "Gemini 2.5 Pro TTS"},
+        {"id": "gemini-2.5-flash-preview-tts", "name": "Gemini 2.5 Flash TTS"}
+      ],
+      "default_model": "gemini-3.8-flash-tts",
+      "voices": [
+        {"id": "Kore", "name": "Kore", "description": "Firm"}, {"id": "Puck", "name": "Puck", "description": "Upbeat"},
+        {"id": "Zephyr", "name": "Zephyr", "description": "Bright"}, {"id": "Charon", "name": "Charon", "description": "Informative"},
+        {"id": "Fenrir", "name": "Fenrir", "description": "Excitable"}, {"id": "Leda", "name": "Leda", "description": "Youthful"},
+        {"id": "Orus", "name": "Orus", "description": "Firm"}, {"id": "Aoede", "name": "Aoede", "description": "Breezy"},
+        {"id": "Callirrhoe", "name": "Callirrhoe", "description": "Easy-going"}, {"id": "Autonoe", "name": "Autonoe", "description": "Bright"},
+        {"id": "Enceladus", "name": "Enceladus", "description": "Breathy"}, {"id": "Iapetus", "name": "Iapetus", "description": "Clear"},
+        {"id": "Umbriel", "name": "Umbriel", "description": "Easy-going"}, {"id": "Algieba", "name": "Algieba", "description": "Smooth"},
+        {"id": "Despina", "name": "Despina", "description": "Smooth"}, {"id": "Erinome", "name": "Erinome", "description": "Clear"},
+        {"id": "Algenib", "name": "Algenib", "description": "Gravelly"}, {"id": "Rasalgethi", "name": "Rasalgethi", "description": "Informative"},
+        {"id": "Laomedeia", "name": "Laomedeia", "description": "Upbeat"}, {"id": "Achernar", "name": "Achernar", "description": "Soft"},
+        {"id": "Alnilam", "name": "Alnilam", "description": "Firm"}, {"id": "Schedar", "name": "Schedar", "description": "Even"},
+        {"id": "Gacrux", "name": "Gacrux", "description": "Mature"}, {"id": "Pulcherrima", "name": "Pulcherrima", "description": "Forward"},
+        {"id": "Achird", "name": "Achird", "description": "Friendly"}, {"id": "Zubenelgenubi", "name": "Zubenelgenubi", "description": "Casual"},
+        {"id": "Vindemiatrix", "name": "Vindemiatrix", "description": "Gentle"}, {"id": "Sadachbia", "name": "Sadachbia", "description": "Lively"},
+        {"id": "Sadaltager", "name": "Sadaltager", "description": "Knowledgeable"}, {"id": "Sulafat", "name": "Sulafat", "description": "Warm"}
+      ],
+      "default_voice": "Kore"
+    },
+    "transcription": {
+      "wire": "gemini",
+      "path": "models",
+      "upload": 16000,
+      "max_seconds": 600,
+      "models": [
+        {"id": "gemini-3.5-transcribe", "name": "Gemini 3.5 Transcribe"},
+        {"id": "gemini-3.8-flash", "name": "Gemini 3.8 Flash"}
+      ],
+      "default_model": "gemini-3.5-transcribe"
+    },
+    "realtime": {
+      "wire": "gemini-live",
+      "path": "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
+      "models": [
+        {"id": "gemini-3.8-live", "name": "Gemini 3.8 Live"},
+        {"id": "gemini-3.8-live-extended-thinking", "name": "Gemini 3.8 Live (extended thinking)"},
+        {"id": "gemini-3.1-flash-live-preview", "name": "Gemini 3.1 Flash Live"},
+        {"id": "gemini-2.5-flash-native-audio-preview-12-2025", "name": "Gemini 2.5 Flash native audio"}
+      ],
+      "default_model": "gemini-3.8-live",
+      "voices": [
+        {"id": "Kore", "name": "Kore"}, {"id": "Puck", "name": "Puck"}, {"id": "Zephyr", "name": "Zephyr"},
+        {"id": "Charon", "name": "Charon"}, {"id": "Fenrir", "name": "Fenrir"}, {"id": "Leda", "name": "Leda"},
+        {"id": "Orus", "name": "Orus"}, {"id": "Aoede", "name": "Aoede"}, {"id": "Callirrhoe", "name": "Callirrhoe"},
+        {"id": "Autonoe", "name": "Autonoe"}, {"id": "Enceladus", "name": "Enceladus"}, {"id": "Iapetus", "name": "Iapetus"},
+        {"id": "Umbriel", "name": "Umbriel"}, {"id": "Algieba", "name": "Algieba"}, {"id": "Despina", "name": "Despina"},
+        {"id": "Erinome", "name": "Erinome"}, {"id": "Algenib", "name": "Algenib"}, {"id": "Rasalgethi", "name": "Rasalgethi"},
+        {"id": "Laomedeia", "name": "Laomedeia"}, {"id": "Achernar", "name": "Achernar"}, {"id": "Alnilam", "name": "Alnilam"},
+        {"id": "Schedar", "name": "Schedar"}, {"id": "Gacrux", "name": "Gacrux"}, {"id": "Pulcherrima", "name": "Pulcherrima"},
+        {"id": "Achird", "name": "Achird"}, {"id": "Zubenelgenubi", "name": "Zubenelgenubi"}, {"id": "Vindemiatrix", "name": "Vindemiatrix"},
+        {"id": "Sadachbia", "name": "Sadachbia"}, {"id": "Sadaltager", "name": "Sadaltager"}, {"id": "Sulafat", "name": "Sulafat"}
+      ],
+      "default_voice": "Puck"
+    }
+  },
+  {
+    "id": "mistral",
+    "name": "Mistral",
+    "templates": ["mistral"],
+    "hosts": ["api.mistral.ai"],
+    "speech": {
+      "wire": "rest",
+      "path": "audio/speech",
+      "body": {"model": "{model}", "input": "{text}", "voice_id": "{voice}", "response_format": "{format}"},
+      "response": "base64:audio_data",
+      "stream": {"body": {"stream": true}, "delta_event": "speech.audio.delta", "delta": "audio_data", "done_event": "speech.audio.done"},
+      "pcm": {"format": "pcm", "rate": 24000, "encoding": "f32le"},
+      "files": ["wav", "mp3", "flac", "opus"],
+      "max_text": 1500,
+      "models": [{"id": "voxtral-mini-tts-3", "name": "Voxtral Mini TTS"}],
+      "default_model": "voxtral-mini-tts-3",
+      "voices": [{"id": "fr_marie_neutral", "name": "Marie (French)"}],
+      "default_voice": "fr_marie_neutral"
+    },
+    "transcription": {
+      "wire": "multipart",
+      "path": "audio/transcriptions",
+      "fields": {"model": "{model}", "language": "{language}"},
+      "response": "text:text",
+      "stream": {"fields": {"stream": "true"}, "delta_event": "transcription.text.delta", "delta": "text", "done_event": "transcription.done"},
+      "upload": 16000,
+      "max_seconds": 1800,
+      "models": [
+        {"id": "voxtral-mini-transcribe-3", "name": "Voxtral Mini Transcribe"},
+        {"id": "voxtral-small-transcribe-3", "name": "Voxtral Small Transcribe"}
+      ],
+      "default_model": "voxtral-mini-transcribe-3"
+    }
+  },
+  {
+    "id": "openrouter",
+    "name": "OpenRouter",
+    "templates": ["openrouter"],
+    "hosts": ["openrouter.ai"],
+    "speech": {
+      "wire": "rest",
+      "path": "audio/speech",
+      "body": {"model": "{model}", "input": "{text}", "voice": "{voice}", "instructions": "{style}", "speed": "{speed}", "response_format": "{format}"},
+      "response": "binary",
+      "pcm": {"format": "pcm", "rate": 24000},
+      "files": ["mp3", "wav", "opus", "flac"],
+      "style": "instructions",
+      "speed": [0.25, 4],
+      "max_text": 4000,
+      "models": [
+        {"id": "openai/gpt-4o-mini-tts-2025-12-15", "name": "OpenAI GPT-4o mini TTS", "voices": ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse"]},
+        {"id": "google/gemini-3.1-flash-tts-preview", "name": "Gemini 3.1 Flash TTS", "voices": ["Kore", "Puck", "Zephyr", "Charon", "Fenrir", "Leda", "Orus", "Aoede"]},
+        {"id": "mistralai/voxtral-mini-tts-2603", "name": "Voxtral Mini TTS", "voices": ["fr_marie_neutral"]}
+      ],
+      "default_model": "openai/gpt-4o-mini-tts-2025-12-15",
+      "voices": [
+        {"id": "marin", "name": "Marin"}, {"id": "cedar", "name": "Cedar"}, {"id": "alloy", "name": "Alloy"},
+        {"id": "ash", "name": "Ash"}, {"id": "ballad", "name": "Ballad"}, {"id": "coral", "name": "Coral"},
+        {"id": "echo", "name": "Echo"}, {"id": "fable", "name": "Fable"}, {"id": "nova", "name": "Nova"},
+        {"id": "onyx", "name": "Onyx"}, {"id": "sage", "name": "Sage"}, {"id": "shimmer", "name": "Shimmer"},
+        {"id": "verse", "name": "Verse"}, {"id": "Kore", "name": "Kore"}, {"id": "Puck", "name": "Puck"},
+        {"id": "Zephyr", "name": "Zephyr"}, {"id": "Charon", "name": "Charon"}, {"id": "Fenrir", "name": "Fenrir"},
+        {"id": "Leda", "name": "Leda"}, {"id": "Orus", "name": "Orus"}, {"id": "Aoede", "name": "Aoede"},
+        {"id": "fr_marie_neutral", "name": "Marie (French)"}
+      ],
+      "default_voice": "marin"
+    },
+    "transcription": {
+      "wire": "multipart",
+      "path": "audio/transcriptions",
+      "fields": {"model": "{model}", "language": "{language}", "response_format": "json"},
+      "response": "text:text",
+      "upload": 16000,
+      "max_seconds": 1200,
+      "models": [
+        {"id": "openai/gpt-4o-transcribe", "name": "OpenAI GPT-4o Transcribe"},
+        {"id": "openai/whisper-large-v3", "name": "Whisper large v3"},
+        {"id": "google/chirp-3", "name": "Google Chirp 3"}
+      ],
+      "default_model": "openai/gpt-4o-transcribe"
+    },
+    "realtime": {
+      "wire": "openai-realtime",
+      "path": "wss://openrouter.ai/api/alpha/realtime",
+      "dialect": "ga",
+      "style": "instructions",
+      "transcriber": "gpt-transcribe",
+      "models": [
+        {"id": "openai/gpt-realtime-2.1", "name": "OpenAI GPT Realtime 2.1"},
+        {"id": "openai/gpt-realtime-2.1-mini", "name": "OpenAI GPT Realtime 2.1 mini"},
+        {"id": "google/gemini-3.8-live", "name": "Gemini 3.8 Live"}
+      ],
+      "default_model": "openai/gpt-realtime-2.1-mini",
+      "voices": [
+        {"id": "marin", "name": "Marin"}, {"id": "cedar", "name": "Cedar"}, {"id": "alloy", "name": "Alloy"},
+        {"id": "ash", "name": "Ash"}, {"id": "ballad", "name": "Ballad"}, {"id": "coral", "name": "Coral"},
+        {"id": "echo", "name": "Echo"}, {"id": "sage", "name": "Sage"}, {"id": "shimmer", "name": "Shimmer"},
+        {"id": "verse", "name": "Verse"}
+      ],
+      "default_voice": "marin"
+    }
+  },
+  {
+    "id": "xai",
+    "name": "xAI",
+    "templates": ["xai"],
+    "hosts": ["api.x.ai", "api.grok.com"],
+    "speech": {
+      "wire": "rest",
+      "path": "tts",
+      "body": {"text": "{text}", "voice_id": "{voice}", "language": "auto", "speed": "{speed}", "output_format": {"codec": "{format}", "sample_rate": 24000}},
+      "response": "base64:audio",
+      "pcm": {"format": "pcm", "rate": 24000},
+      "files": ["mp3", "wav"],
+      "speed": [0.7, 1.5],
+      "max_text": 60000,
+      "models": [{"id": "grok-tts", "name": "Grok speech"}],
+      "default_model": "grok-tts",
+      "voices": [
+        {"id": "eve", "name": "Eve"}, {"id": "ara", "name": "Ara"}, {"id": "rex", "name": "Rex"},
+        {"id": "sal", "name": "Sal"}, {"id": "leo", "name": "Leo"}
+      ],
+      "default_voice": "eve"
+    },
+    "transcription": {
+      "wire": "multipart",
+      "path": "stt",
+      "fields": {"language": "{language}"},
+      "response": "text:text",
+      "upload": 16000,
+      "max_seconds": 3600,
+      "models": [{"id": "grok-voice-transcribe-2.0", "name": "Grok transcription"}],
+      "default_model": "grok-voice-transcribe-2.0"
+    },
+    "realtime": {
+      "wire": "openai-realtime",
+      "path": "realtime",
+      "dialect": "ga",
+      "style": "instructions",
+      "speed": [0.7, 1.5],
+      "transcriber": "grok-transcribe",
+      "models": [
+        {"id": "grok-voice-latest", "name": "Grok Voice"},
+        {"id": "grok-voice-3.0", "name": "Grok Voice 3.0"}
+      ],
+      "default_model": "grok-voice-latest",
+      "voices": [
+        {"id": "eve", "name": "Eve"}, {"id": "ara", "name": "Ara"}, {"id": "rex", "name": "Rex"},
+        {"id": "sal", "name": "Sal"}, {"id": "leo", "name": "Leo"}
+      ],
+      "default_voice": "eve"
+    }
+  },
+  {
+    "id": "groq",
+    "name": "Groq",
+    "templates": ["groq"],
+    "hosts": ["api.groq.com"],
+    "speech": {
+      "wire": "rest",
+      "path": "audio/speech",
+      "body": {"model": "{model}", "input": "{text}", "voice": "{voice}", "response_format": "wav"},
+      "response": "binary",
+      "files": ["wav"],
+      "max_text": 200,
+      "models": [
+        {"id": "canopylabs/orpheus-v1-english", "name": "Orpheus English", "voices": ["autumn", "diana", "hannah", "austin", "daniel", "troy"]},
+        {"id": "canopylabs/orpheus-arabic-saudi", "name": "Orpheus Arabic", "voices": ["abdullah", "fahad", "sultan", "lulwa", "noura", "aisha"]}
+      ],
+      "default_model": "canopylabs/orpheus-v1-english",
+      "voices": [
+        {"id": "autumn", "name": "Autumn"}, {"id": "diana", "name": "Diana"}, {"id": "hannah", "name": "Hannah"},
+        {"id": "austin", "name": "Austin"}, {"id": "daniel", "name": "Daniel"}, {"id": "troy", "name": "Troy"},
+        {"id": "abdullah", "name": "Abdullah"}, {"id": "fahad", "name": "Fahad"}, {"id": "sultan", "name": "Sultan"},
+        {"id": "lulwa", "name": "Lulwa"}, {"id": "noura", "name": "Noura"}, {"id": "aisha", "name": "Aisha"}
+      ],
+      "default_voice": "autumn"
+    },
+    "transcription": {
+      "wire": "multipart",
+      "path": "audio/transcriptions",
+      "fields": {"model": "{model}", "language": "{language}", "prompt": "{prompt}", "response_format": "json"},
+      "response": "text:text",
+      "upload": 16000,
+      "max_seconds": 1200,
+      "models": [
+        {"id": "whisper-large-v3-turbo", "name": "Whisper large v3 turbo"},
+        {"id": "whisper-large-v3", "name": "Whisper large v3"}
+      ],
+      "default_model": "whisper-large-v3-turbo"
+    }
+  },
+  {
+    "id": "alibaba",
+    "name": "Alibaba Qwen",
+    "templates": ["alibaba"],
+    "hosts": ["dashscope-intl.aliyuncs.com", "dashscope.aliyuncs.com"],
+    "speech": {
+      "wire": "rest",
+      "path": "../../api/v1/services/aigc/multimodal-generation/generation",
+      "body": {"model": "{model}", "input": {"text": "{text}", "voice": "{voice}", "language_type": "Auto"}},
+      "response": "base64:output.audio.data",
+      "stream": {"headers": {"X-DashScope-SSE": "enable"}, "delta": "output.audio.data"},
+      "pcm": {"format": "pcm", "rate": 24000},
+      "max_text": 600,
+      "models": [{"id": "qwen3-tts-flash", "name": "Qwen3 TTS Flash"}],
+      "default_model": "qwen3-tts-flash",
+      "voices": [
+        {"id": "Cherry", "name": "Cherry"}, {"id": "Ethan", "name": "Ethan"},
+        {"id": "Serena", "name": "Serena"}, {"id": "Chelsie", "name": "Chelsie"}
+      ],
+      "default_voice": "Cherry"
+    },
+    "transcription": {
+      "wire": "chat-audio",
+      "path": "chat/completions",
+      "upload": 16000,
+      "max_seconds": 300,
+      "models": [{"id": "qwen3-asr-flash", "name": "Qwen3 ASR Flash"}],
+      "default_model": "qwen3-asr-flash"
+    },
+    "realtime": {
+      "wire": "openai-realtime",
+      "path": "../../api-ws/v1/realtime",
+      "dialect": "beta",
+      "style": "instructions",
+      "transcriber": "qwen3-asr-flash-realtime",
+      "models": [
+        {"id": "qwen3.8-omni-flash-realtime", "name": "Qwen3.8 Omni Flash Realtime"},
+        {"id": "qwen3.5-omni-plus-realtime", "name": "Qwen3.5 Omni Plus Realtime"},
+        {"id": "qwen3.5-omni-flash-realtime", "name": "Qwen3.5 Omni Flash Realtime"}
+      ],
+      "default_model": "qwen3.8-omni-flash-realtime",
+      "voices": [{"id": "Tina", "name": "Tina"}, {"id": "Cherry", "name": "Cherry"}, {"id": "Ethan", "name": "Ethan"}],
+      "default_voice": "Tina"
+    }
+  },
+  {
+    "id": "minimax",
+    "name": "MiniMax",
+    "templates": ["minimax"],
+    "hosts": ["api.minimax.io", "api.minimaxi.com"],
+    "speech": {
+      "wire": "rest",
+      "path": "t2a_v2",
+      "body": {"model": "{model}", "text": "{text}", "stream": false, "output_format": "hex",
+        "voice_setting": {"voice_id": "{voice}", "speed": "{speed}", "emotion": "{style}"},
+        "audio_setting": {"sample_rate": 24000, "format": "{format}", "channel": 1}},
+      "response": "hex:data.audio",
+      "pcm": {"format": "pcm", "rate": 24000},
+      "files": ["mp3", "wav", "flac", "opus"],
+      "style": "choice",
+      "styles": ["happy", "sad", "angry", "fearful", "disgusted", "surprised", "calm", "fluent", "whisper"],
+      "speed": [0.5, 2],
+      "max_text": 9000,
+      "models": [
+        {"id": "speech-2.8-hd", "name": "Speech 2.8 HD"}, {"id": "speech-2.8-turbo", "name": "Speech 2.8 Turbo"},
+        {"id": "speech-2.6-hd", "name": "Speech 2.6 HD"}, {"id": "speech-2.6-turbo", "name": "Speech 2.6 Turbo"}
+      ],
+      "default_model": "speech-2.8-turbo",
+      "voices": [
+        {"id": "English_Graceful_Lady", "name": "Graceful Lady"}, {"id": "English_Persuasive_Man", "name": "Persuasive Man"},
+        {"id": "Japanese_Whisper_Belle", "name": "Whisper Belle (Japanese)"}
+      ],
+      "default_voice": "English_Graceful_Lady"
+    },
+    "transcription": {
+      "wire": "multipart",
+      "path": "speech_to_text",
+      "fields": {"model": "{model}", "response_format": "json"},
+      "response": "text:text",
+      "upload": 16000,
+      "max_seconds": 480,
+      "models": [{"id": "asr-1.0", "name": "MiniMax ASR"}],
+      "default_model": "asr-1.0"
+    }
+  },
+  {
+    "id": "deepseek",
+    "name": "DeepSeek",
+    "templates": ["deepseek"],
+    "hosts": ["api.deepseek.com"],
+    "speech": {
+      "wire": "rest",
+      "path": "tools/tts",
+      "body": {"text": "{text}", "voice_id": "{voice}", "format": "{format}", "filter_markdown": true},
+      "response": "auto",
+      "pcm": {"format": "pcm", "rate": 24000},
+      "files": ["wav"],
+      "max_text": 4000,
+      "models": [{"id": "deepseek-tts", "name": "DeepSeek speech"}],
+      "default_model": "deepseek-tts",
+      "voices": [{"id": "stella", "name": "Stella"}, {"id": "tide", "name": "Tide"}],
+      "default_voice": "stella"
+    },
+    "transcription": {
+      "wire": "multipart",
+      "path": "tools/asr",
+      "response": "text:text",
+      "upload": 16000,
+      "max_seconds": 120,
+      "models": [{"id": "deepseek-asr", "name": "DeepSeek transcription"}],
+      "default_model": "deepseek-asr"
+    }
+  },
+  {
+    "id": "xiaomi",
+    "name": "Xiaomi MiMo",
+    "templates": ["xiaomi"],
+    "hosts": ["api.xiaomimimo.com"],
+    "speech": {
+      "wire": "chat-audio",
+      "path": "chat/completions",
+      "text_role": "assistant",
+      "pcm": {"format": "pcm16", "rate": 24000},
+      "max_text": 2000,
+      "models": [{"id": "mimo-v2.5-tts", "name": "MiMo 2.5 TTS"}],
+      "default_model": "mimo-v2.5-tts",
+      "voices": [
+        {"id": "mimo_default", "name": "MiMo"}, {"id": "Mia", "name": "Mia"}, {"id": "Chloe", "name": "Chloe"},
+        {"id": "Milo", "name": "Milo"}, {"id": "Dean", "name": "Dean"}, {"id": "冰糖", "name": "冰糖"},
+        {"id": "茉莉", "name": "茉莉"}, {"id": "苏打", "name": "苏打"}, {"id": "白桦", "name": "白桦"}
+      ],
+      "default_voice": "mimo_default"
+    },
+    "transcription": {
+      "wire": "chat-audio",
+      "path": "chat/completions",
+      "upload": 16000,
+      "max_seconds": 600,
+      "models": [{"id": "mimo-v2.5-asr", "name": "MiMo 2.5 ASR"}],
+      "default_model": "mimo-v2.5-asr"
+    }
+  },
+  {
+    "id": "zai",
+    "name": "Z.AI",
+    "templates": ["zai"],
+    "hosts": ["api.z.ai", "open.bigmodel.cn"],
+    "transcription": {
+      "wire": "multipart",
+      "path": "audio/transcriptions",
+      "fields": {"model": "{model}", "prompt": "{prompt}"},
+      "response": "text:text",
+      "upload": 16000,
+      "max_seconds": 30,
+      "models": [{"id": "glm-asr-2512", "name": "GLM ASR"}],
+      "default_model": "glm-asr-2512"
+    }
+  },
+  {
+    "id": "ollama",
+    "name": "Ollama",
+    "templates": ["ollama"],
+    "speech": {
+      "wire": "rest",
+      "path": "../v1/audio/speech",
+      "body": {"model": "{model}", "input": "{text}", "voice": "{voice}", "response_format": "{format}"},
+      "response": "binary",
+      "files": ["wav"],
+      "models": []
+    },
+    "transcription": {
+      "wire": "multipart",
+      "path": "../v1/audio/transcriptions",
+      "fields": {"model": "{model}", "language": "{language}", "prompt": "{prompt}", "response_format": "json"},
+      "response": "text:text",
+      "stream": {"fields": {"stream": "true"}, "delta_event": "transcript.text.delta", "delta": "delta", "done_event": "transcript.text.done", "done": "text"},
+      "upload": 16000,
+      "models": []
+    }
+  },
+  {
+    "id": "openai-compatible",
+    "name": "OpenAI-compatible server",
+    "protocols": ["openai", "openai-responses"],
+    "speech": {
+      "wire": "rest",
+      "path": "audio/speech",
+      "body": {"model": "{model}", "input": "{text}", "voice": "{voice}", "instructions": "{style}", "speed": "{speed}", "response_format": "{format}"},
+      "response": "binary",
+      "pcm": {"format": "pcm", "rate": 24000},
+      "files": ["mp3", "wav", "opus", "flac"],
+      "style": "instructions",
+      "probe": true,
+      "models": [{"id": "tts-1", "name": "tts-1"}],
+      "voices": [{"id": "alloy", "name": "Alloy"}]
+    },
+    "transcription": {
+      "wire": "multipart",
+      "path": "audio/transcriptions",
+      "fields": {"model": "{model}", "language": "{language}", "prompt": "{prompt}", "response_format": "json"},
+      "response": "text:text",
+      "upload": 16000,
+      "probe": true,
+      "models": [{"id": "whisper-1", "name": "whisper-1"}]
+    }
+  }
+]

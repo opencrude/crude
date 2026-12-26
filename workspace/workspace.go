@@ -963,6 +963,7 @@ func (w *Workspace) SetBackendConfig(cfg *session.Config, homeDir string) {
 		session.ApplyWorkspaceAgentDefaults(cfg, effective.Agents)
 	}
 	cfg.Memory = effective.Memory
+	cfg.Voice = setting.CloneVoice(effective.Voice)
 	w.sessionCfg = cfg
 	w.homeDir = homeDir
 }
