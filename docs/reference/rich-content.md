@@ -348,6 +348,40 @@ budget, and it shows a trace, not a document.
   messages that waited render again. Live and hydrated messages render the
   same way.
 
+### HTML in Markdown
+
+Markdown documents and agent replies show HTML as GitHub shows it
+(`tui/screens/markdownlive/html.go`, `html_block.go`). The same code serves
+the Markdown editor, chat replies, notebook Markdown and the other readers.
+
+- **Elements.** The elements that GitHub keeps take effect: `p`, `div`,
+  `center`, `h1` to `h6` (with large headings), `br`, `hr`, `b`, `strong`,
+  `i`, `em`, `u`, `s`, `del`, `code`, `kbd`, `mark`, `small`, `sub`, `sup`,
+  `a`, `img`, `picture`, lists, `blockquote`, `pre`, `details` and `summary`
+  (shown open), `dl`, and table rows as cell text with separators. `align`
+  centers or right-aligns a block. Character references such as `&nbsp;`
+  and `&amp;` show as their characters. White space collapses as in a
+  browser, except in `pre`.
+- **Safety.** Nothing runs and nothing is fetched. `script`, `style`,
+  `iframe`, `svg`, `video` and similar elements show nothing; CSS and event
+  attributes are ignored. An element that is not in the list, such as the
+  `T` of `List<T>`, stays as written.
+- **Images.** A local or `data:` image draws through the usual pictures,
+  inside its line, and its `width` and `height` (pixels or a percentage)
+  become cells at 8 × 16 pixels a cell. When the author gives both, the
+  editor reserves that size while the picture loads, so the text below does
+  not move. A remote image is never downloaded: it shows its `alt` text,
+  linked to the enclosing `a` or to its own address.
+- **Editing.** An HTML block shows its result until the caret is on one of
+  its lines. Then each source line is a row at the margin: text keeps its
+  styles, tags and comments show as quiet markup, and the arrows reach every
+  line. A block that shows nothing, such as a comment, keeps its source as a
+  quiet row in the editor, so the caret can reach it; readers leave it out.
+  An inline tag inside a paragraph shows its markup on the line being edited,
+  like `**`; an inline `img` opens only when the caret is on it.
+- Typst documents keep their own meaning for `<label>` and comments; this
+  applies only to Markdown.
+
 ### Document colors
 
 Most documents are made for white paper. On a dark theme, **Settings →
@@ -507,6 +541,7 @@ layout per reader. Width, theme and item changes invalidate old results.
 | Completion documentation | `tui/screens/completion/documentation.go` |
 | Markdown, Typst and SVG tab layout | `tui/screens/markdownview/` |
 | Live Markdown view | `tui/screens/markdownlive/` |
+| HTML in Markdown | `tui/screens/markdownlive/html.go`, `tui/screens/markdownlive/html_block.go` |
 | Markdown, Typst and source-code parser and incremental tree | `text/mdsyntax/` |
 | Large files | `tui/largetext/`, `tui/screens/largeview/`, `tui/viewmodel/large_files.go` |
 | Text source shared by the editor and large files | `tui/textsource/` |
@@ -562,6 +597,10 @@ layout per reader. Width, theme and item changes invalidate old results.
 - `TestNotebookTreeJourneyEditsCellsThroughTheEditor`,
   `TestNotebookRunsACellOnTheCoreKernel` (`tui/viewmodel`),
   `TestEventsBecomeOutputs` (`tui/screens/notebookview`).
+- `TestHTMLBlocksShowWhatGitHubShows`, `TestCaretInAnHTMLBlockEditsEachLineInPlace`,
+  `TestInlineHTMLMarkupShowsOnlyOnTheEditedLine`, `TestHTMLInRepliesReadsLikeTheDocument`,
+  `TestHTMLImagesDrawCenteredAtTheirSize`, `TestHTMLFitsNarrowPanes` and
+  `TestArrowsReachEveryLineOfAnHTMLBlock` (`tui/screens/markdownlive`).
 - `TestLiveRightToLeft`, `TestLiveRightToLeftTable` (`tui/screens/markdownlive`),
   `TestMarkdownLiveFind`, `TestLargeMarkdownFileOpensEditsAndSaves`
   (`tui/viewmodel`), `TestLiveViewScrollsThroughALargeDocument`

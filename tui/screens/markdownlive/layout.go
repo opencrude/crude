@@ -154,7 +154,7 @@ func (c *layoutCtx) block(n *mdsyntax.Node, first, cont []vcell, st style, out *
 	case mdsyntax.CodeExpr:
 		c.codeExpr(n, first, cont, out)
 	case mdsyntax.HTMLBlock:
-		c.rawLines(n.Lines, n.End, first, cont, style{fg: c.pal.muted}, false, out)
+		c.htmlBlock(n, first, cont, out)
 	case mdsyntax.FrontMatter:
 		c.rawSpan(n.Start, n.End, first, cont, style{fg: c.pal.muted, bg: c.pal.codeBg}, true, out)
 	case mdsyntax.LinkDefinition:
@@ -349,7 +349,7 @@ func (c *layoutCtx) heading(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 		}
 	}
 	spec := wrapSpec{width: c.width, first: first, cont: cont, end: int32(c.rel(end)), dir: c.direction(n.Lines, n.Start, n.End)}
-	*out = append(*out, c.headingRows(in.items, spec, n.Level, st.fg)...)
+	*out = append(*out, c.headingRows(in.items, spec, n.Level, st.fg, "")...)
 	in.release()
 	if n.Level <= 2 && (!n.Setext || !shown) {
 		glyph, color := pal.glyphs.h1, pal.accent
