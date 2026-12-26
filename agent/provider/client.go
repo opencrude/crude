@@ -479,6 +479,21 @@ type ChatStream struct {
 	finished             bool // metrics: the open-stream gauge was released
 }
 
+// brokenTransport says unexpected EOF where err says EOF, and keeps the types
+// that classify the failure.
+func brokenTransport(err error) error {
+	switch e := err.(type) {
+	case *ExhaustedError:
+		return &ExhaustedError{Attempts: e.Attempts, Cause: brokenTransport(e.Cause)}
+	case *url.Error:
+		return &url.Error{Op: e.Op, URL: e.URL, Err: brokenTransport(e.Err)}
+	}
+	if err == io.EOF {
+		return io.ErrUnexpectedEOF
+	}
+	return fmt.Errorf("%w: %v", io.ErrUnexpectedEOF, err)
+}
+
 // finish releases the stream's metrics once, recording a complete response.
 func (s *ChatStream) finish(complete bool) {
 	if s.finished {
@@ -495,7 +510,14 @@ func (s *ChatStream) finish(complete bool) {
 // terminal update. Errors before model output has been accepted are retried
 // transparently when retryable; errors after output has been seen
 // are surfaced as-is so callers can preserve the partial result.
-func (s *ChatStream) Next() (StreamUpdate, error) {
+func (s *ChatStream) Next() (_ StreamUpdate, err error) {
+	// Only the end of a complete response is io.EOF. A connection that broke
+	// with EOF must not read as one, or a failed turn looks finished.
+	defer func() {
+		if err != nil && err != io.EOF && errors.Is(err, io.EOF) {
+			err = brokenTransport(err)
+		}
+	}()
 	if s.closed {
 		return StreamUpdate{}, io.EOF
 	}
