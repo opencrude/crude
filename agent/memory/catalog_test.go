@@ -74,7 +74,7 @@ func TestCatalogListsMemoriesAndReadsTheChoice(t *testing.T) {
 // A store of any size is listed whole, in parts that one request can read.
 func TestCatalogListsEveryMemoryInParts(t *testing.T) {
 	st, ctx := openTestStore(t), t.Context()
-	for i := range 700 {
+	for i := range 1100 {
 		if _, err := st.Remember(ctx, Record{Title: fmt.Sprintf("Fact %d %s", i, strings.Repeat("w", 140)), Content: "y"}); err != nil {
 			t.Fatal(err)
 		}
@@ -89,13 +89,13 @@ func TestCatalogListsEveryMemoryInParts(t *testing.T) {
 	}
 	seen := 0
 	for _, shard := range shards {
-		if len(shard) > shardBytes || !strings.HasSuffix(shard, "\n") || !strings.HasPrefix(shard, "[") {
+		if len(shard) > shardBytes+shardBytes/4 || !strings.HasSuffix(shard, "\n") || !strings.HasPrefix(shard, "[") {
 			t.Fatalf("a part breaks a line or is too long: %d bytes", len(shard))
 		}
 		seen += strings.Count(shard, "\n")
 	}
-	if seen != 700 {
-		t.Fatalf("%d of 700 memories are listed", seen)
+	if seen != 1100 {
+		t.Fatalf("%d of 1100 memories are listed", seen)
 	}
 }
 

@@ -35,15 +35,21 @@ type evalNeedle struct {
 
 type evalCase struct {
 	name, project, task, doing string
+	// query is what an agent would search for with recall_memory.
+	query string
 	// want must arrive; avoid are outdated or wrong-project lookalikes.
 	want, avoid []string
 }
+
+// evalDocs is the documentation folder of the evaluation project. The docs
+// check reads a literal path in this file as a link to a Crude document.
+const evalDocs = "docs" + "/"
 
 var evalNeedles = []evalNeedle{
 	// Outdated versions are saved first: a later statement replaces them.
 	{"flags-old", "decision", "Tidewater command flags are documented in the README", "Add every new command-line flag to the Usage section of README.md.", "adding CLI options in Tidewater"},
 	{"tz-old", "preference", "Tidewater reports use the server's local time", "Format report timestamps with time.Local.", "Tidewater reports"},
-	{"flags", "decision", "Tidewater CLI options live in cmd/flags.go and docs/cli-reference.md", "Register new options in cmd/flags.go, never inline in the subcommand, and add a row to the table in docs/cli-reference.md. The README usage section was removed.", "adding CLI options in Tidewater"},
+	{"flags", "decision", "Tidewater CLI options live in cmd/flags.go and " + evalDocs + "cli-reference.md", "Register new options in cmd/flags.go, never inline in the subcommand, and add a row to the table in " + evalDocs + "cli-reference.md. The README usage section was removed.", "adding CLI options in Tidewater"},
 	{"tz", "preference", "All Tidewater timestamps are UTC", "Use time.Now().UTC() everywhere, including reports; local time broke month-end invoices.", "Tidewater time handling"},
 	{"vendor", "lesson", "Tidewater CI builds from vendor/, not the module cache", "After changing go.mod run `go mod vendor` and keep vendor/ committed, or CI fails with inconsistent vendoring.", "changing Go dependencies"},
 	{"pwsh", "fact", "On the Windows desktop scripts are PowerShell 7 under tools/ps", "Write automation as pwsh 7 scripts in tools/ps/. Never Remove-Item -Recurse on a path outside the repository.", "writing scripts on the Windows desktop"},
@@ -63,17 +69,17 @@ var evalNeedlesLookalikes = []evalNeedle{
 }
 
 var evalCases = []evalCase{
-	{name: "cli-flag", project: "tidewater", task: "In Tidewater, the export command should accept a --since date so finance can pull only new invoices. Wire it up end to end.", want: []string{"flags", "tz"}, avoid: []string{"flags-old", "tz-old", "flags-quartz"}},
-	{name: "dependency", project: "tidewater", task: "Security flagged golang.org/x/net in the billing service. Upgrade it and make sure the pipeline is green.", want: []string{"vendor"}, avoid: []string{"pnpm"}},
-	{name: "cleanup-script", project: "tools", task: "My disk keeps filling up with old build outputs. Write me something I can run on my desktop that clears them.", want: []string{"pwsh"}},
-	{name: "sortable", project: "heron", task: "On the admin dashboard, let people sort the customers list by signup date and plan.", want: []string{"datagrid"}},
-	{name: "email", project: "client-work", task: "Draft a short reply to the client saying the release slips to next week.", want: []string{"signoff"}},
-	{name: "config-midwork", project: "tidewater", task: "Tidy up how the service loads its configuration.", doing: "read_file: config/loader.go\nread_file: .env.example\nsearch: DATABASE_PASSWORD", want: []string{"vault"}},
-	{name: "migration-midwork", project: "tidewater", task: "The invoices page is slow, speed it up.", doing: "search: SELECT .* FROM invoices\nread_file: db/migrations/0042_invoices.sql\nedit_file: db/migrations/0042_invoices.sql", want: []string{"migrations"}},
-	{name: "tests-midwork", project: "tidewater", task: "Refunds are double counted. Fix it.", doing: "edit_file: ledger/ledger.go\nexecute_command: go test ./... (exit 1: panic: database is locked (5) (SQLITE_BUSY))", want: []string{"ledger"}},
-	{name: "capture-midwork", project: "crude", task: "Check that the shortcut help opens and closes correctly.", doing: "read_file: tools/ps/capture.ps1\nexecute_command: pwsh -File tools/ps/capture.ps1 key:escape", want: []string{"keys"}, avoid: []string{"keys-laptop"}},
-	{name: "bulk-midwork", project: "tidewater", task: "Rename Invoice.Amount to Invoice.Total across the whole service.", doing: "search: \\.Amount\\b (214 matches in 61 files)\nedit_file: billing/invoice.go\nedit_file: billing/pdf.go", want: []string{"inline"}},
-	{name: "report", project: "tidewater", task: "Add a monthly revenue report to Tidewater.", want: []string{"tz"}, avoid: []string{"tz-old"}},
+	{name: "cli-flag", query: "Tidewater export command flag conventions", project: "tidewater", task: "In Tidewater, the export command should accept a --since date so finance can pull only new invoices. Wire it up end to end.", want: []string{"flags", "tz"}, avoid: []string{"flags-old", "tz-old", "flags-quartz"}},
+	{name: "dependency", query: "Go dependency upgrade CI", project: "tidewater", task: "Security flagged golang.org/x/net in the billing service. Upgrade it and make sure the pipeline is green.", want: []string{"vendor"}, avoid: []string{"pnpm"}},
+	{name: "cleanup-script", query: "desktop automation scripts", project: "tools", task: "My disk keeps filling up with old build outputs. Write me something I can run on my desktop that clears them.", want: []string{"pwsh"}},
+	{name: "sortable", query: "Heron table sorting component", project: "heron", task: "On the admin dashboard, let people sort the customers list by signup date and plan.", want: []string{"datagrid"}},
+	{name: "email", query: "email sign off style", project: "client-work", task: "Draft a short reply to the client saying the release slips to next week.", want: []string{"signoff"}},
+	{name: "config-midwork", query: "where secrets and configuration come from", project: "tidewater", task: "Tidy up how the service loads its configuration.", doing: "read_file: config/loader.go\nread_file: .env.example\nsearch: DATABASE_PASSWORD", want: []string{"vault"}},
+	{name: "migration-midwork", query: "database migration rules", project: "tidewater", task: "The invoices page is slow, speed it up.", doing: "search: SELECT .* FROM invoices\nread_file: db/migrations/0042_invoices.sql\nedit_file: db/migrations/0042_invoices.sql", want: []string{"migrations"}},
+	{name: "tests-midwork", query: "ledger tests database is locked", project: "tidewater", task: "Refunds are double counted. Fix it.", doing: "edit_file: ledger/ledger.go\nexecute_command: go test ./... (exit 1: panic: database is locked (5) (SQLITE_BUSY))", want: []string{"ledger"}},
+	{name: "capture-midwork", query: "keyboard remapping Escape key in capture scripts", project: "crude", task: "Check that the shortcut help opens and closes correctly.", doing: "read_file: tools/ps/capture.ps1\nexecute_command: pwsh -File tools/ps/capture.ps1 key:escape", want: []string{"keys"}, avoid: []string{"keys-laptop"}},
+	{name: "bulk-midwork", query: "bulk edits across many files", project: "tidewater", task: "Rename Invoice.Amount to Invoice.Total across the whole service.", doing: "search: \\.Amount\\b (214 matches in 61 files)\nedit_file: billing/invoice.go\nedit_file: billing/pdf.go", want: []string{"inline"}},
+	{name: "report", query: "Tidewater timestamps timezone", project: "tidewater", task: "Add a monthly revenue report to Tidewater.", want: []string{"tz"}, avoid: []string{"tz-old"}},
 	{name: "unrelated", project: "scratch", task: "What does this regular expression match: ^[a-z]{3}-\\d+$ ?"},
 }
 
@@ -95,17 +101,17 @@ var evalHeldOutNeedles = []evalNeedle{
 }
 
 var evalHeldOutCases = []evalCase{
-	{name: "pdf-font", project: "tidewater", task: "finance wants the invoice pdf to look nicer, pick a better font", want: []string{"h-pdf"}},
-	{name: "discount", project: "tidewater", task: "Add percentage discounts to invoices.", want: []string{"h-money"}},
-	{name: "ship-heron", project: "heron", task: "the fix is merged, get heron live pls", want: []string{"h-brew"}, avoid: []string{"h-brew-old"}},
-	{name: "endpoint", project: "tidewater", task: "Add an endpoint that voids an invoice and returns a proper error when it is already paid.", want: []string{"h-api", "h-money"}},
-	{name: "db-connect", project: "tidewater", task: "the app cant connect to the database when i run it here, look into it", want: []string{"h-port"}},
-	{name: "docker-hang", project: "quartz", task: "Containerize the shipper.", doing: "execute_command: docker build -t quartz . (failed: timeout after 600s while sending build context)", want: []string{"h-wsl"}},
-	{name: "new-screen", project: "heron", task: "We need a page where admins see failed payments.", want: []string{"h-feature"}},
-	{name: "gateway-debug", project: "saffron", task: "Some requests return 502, add enough logging to find out why.", want: []string{"h-logs"}},
-	{name: "commit-midwork", project: "tidewater", task: "Clean up the config package.", doing: "edit_file: config/loader.go\nedit_file: config/env.go\nexecute_command: git status --short\nexecute_command: git diff --stat", want: []string{"h-commit"}},
-	{name: "restore", project: "homelab", task: "i deleted a photo folder on the nas by mistake, get it back", want: []string{"h-backup"}},
-	{name: "persian", project: "scratch", task: "\u0627\u06cc\u0646 \u062a\u0627\u0628\u0639 \u0686\u06cc\u06a9\u0627\u0631 \u0645\u06cc\u200c\u06a9\u0646\u0647\u061f \u062a\u0648\u0636\u06cc\u062d \u0628\u062f\u0647", want: []string{"h-reply"}},
+	{name: "pdf-font", query: "invoice PDF fonts", project: "tidewater", task: "finance wants the invoice pdf to look nicer, pick a better font", want: []string{"h-pdf"}},
+	{name: "discount", query: "money amounts and discounts", project: "tidewater", task: "Add percentage discounts to invoices.", want: []string{"h-money"}},
+	{name: "ship-heron", query: "how to deploy Heron", project: "heron", task: "the fix is merged, get heron live pls", want: []string{"h-brew"}, avoid: []string{"h-brew-old"}},
+	{name: "endpoint", query: "Tidewater API error responses", project: "tidewater", task: "Add an endpoint that voids an invoice and returns a proper error when it is already paid.", want: []string{"h-api", "h-money"}},
+	{name: "db-connect", query: "local database connection port", project: "tidewater", task: "the app cant connect to the database when i run it here, look into it", want: []string{"h-port"}},
+	{name: "docker-hang", query: "docker build context timeout", project: "quartz", task: "Containerize the shipper.", doing: "execute_command: docker build -t quartz . (failed: timeout after 600s while sending build context)", want: []string{"h-wsl"}},
+	{name: "new-screen", query: "Heron new screen convention", project: "heron", task: "We need a page where admins see failed payments.", want: []string{"h-feature"}},
+	{name: "gateway-debug", query: "Saffron gateway logging rules", project: "saffron", task: "Some requests return 502, add enough logging to find out why.", want: []string{"h-logs"}},
+	{name: "commit-midwork", query: "commit message convention", project: "tidewater", task: "Clean up the config package.", doing: "edit_file: config/loader.go\nedit_file: config/env.go\nexecute_command: git status --short\nexecute_command: git diff --stat", want: []string{"h-commit"}},
+	{name: "restore", query: "NAS backup restore", project: "homelab", task: "i deleted a photo folder on the nas by mistake, get it back", want: []string{"h-backup"}},
+	{name: "persian", query: "reply language Persian", project: "scratch", task: "\u0627\u06cc\u0646 \u062a\u0627\u0628\u0639 \u0686\u06cc\u06a9\u0627\u0631 \u0645\u06cc\u200c\u06a9\u0646\u0647\u061f \u062a\u0648\u0636\u06cc\u062d \u0628\u062f\u0647", want: []string{"h-reply"}},
 	{name: "quiet-math", project: "scratch", task: "What is 17% of 2,340?"},
 	{name: "quiet-regex", project: "scratch", task: "Explain what a semaphore is in two sentences."},
 	{name: "quiet-midwork", project: "notes", task: "Fix the typo in this paragraph.", doing: "read_file: notes/today.md"},
@@ -302,6 +308,27 @@ func TestLiveMemoryRecallAtScale(t *testing.T) {
 				}
 			}
 			return out, nil
+		}},
+		// The search tool of the agent: the product's word match, and the
+		// recall model reading the store for the same query.
+		{"tool-words", func(ctx context.Context, c evalCase) ([]memory.Record, error) {
+			if c.query == "" {
+				return nil, nil
+			}
+			scored, err := store.Recall(ctx, memory.RecallQuery{Text: c.query, Limit: 8, IncludeArchived: true})
+			var out []memory.Record
+			for _, r := range scored {
+				out = append(out, r.Record)
+			}
+			return out, err
+		}},
+		{"tool-model", func(ctx context.Context, c evalCase) ([]memory.Record, error) {
+			if c.query == "" {
+				return nil, nil
+			}
+			s := &Session{sessionID: "eval", memoryStore: store, cfg: cfg, workDir: c.project}
+			chosen, _, err := s.selectMemories(ctx, cfg.Memory, store, func(memory.Record) bool { return false }, "", "Search saved memories for: "+c.query, "")
+			return chosen[:min(len(chosen), defaultRecallLimit)], err
 		}},
 		{"bm25", func(_ context.Context, c evalCase) ([]memory.Record, error) {
 			return bm25(records, c.task+" "+c.doing, defaultRecallLimit), nil

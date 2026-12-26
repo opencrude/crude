@@ -243,13 +243,15 @@ func TestOptionalRequestsRunTogetherAndYield(t *testing.T) {
 }
 
 // Until a provider refuses a request, a serving request neither waits for an
-// optional one nor ends it: the memory lookup of a task must survive the first
-// request of its agent.
+// optional one nor ends it, and optional ones run together: the memory lookup
+// of a task must survive the first request of its agent, and be quick.
 func TestOptionalRequestSurvivesServingWithoutALearnedLimit(t *testing.T) {
 	p, started, finished, serve := optionalFixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	startOptional(ctx, p, finished)
+	startOptional(ctx, p, finished)
+	<-started
 	<-started
 	for range 3 {
 		if err := serve(ctx); err != nil {

@@ -268,10 +268,15 @@ func MemoryChoiceUser(has []string, work MemoryWork) string {
 	return text.String()
 }
 
-// MemoryRerankUser is the work and the candidates.
-func MemoryRerankUser(candidates string, work MemoryWork) string {
+// MemoryRerankUser is the work, the memories the agent already has, and the
+// candidates. Without the ones it has, an old rule whose replacement the agent
+// got earlier would look current.
+func MemoryRerankUser(candidates, given string, work MemoryWork) string {
 	var text strings.Builder
 	work.write(&text)
+	if given != "" {
+		text.WriteString("\nTHE AGENT ALREADY HAS (do not choose these, nor a candidate that one of them replaces)\n" + given)
+	}
 	text.WriteString("\nCANDIDATES\n" + candidates + memoryChoiceAsk)
 	return text.String()
 }

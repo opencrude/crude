@@ -1037,15 +1037,16 @@ does not come when a memory from it does.
 - Only one choice runs at a time; rounds that pass meanwhile join the next one.
 - It never makes the agent wait. It runs beside the agent, and its memories join
   the first request that goes out after it ends. A new message ends an
-  unfinished choice. The request is optional: it takes no place from an agent
-  while Crude only probes how many requests the connection serves, and it ends
-  only when the provider refused more requests at once and an agent needs the
-  place (`provider.YieldToServing`). Until 2026-12-26 the agent's first request
+  unfinished choice. The request is optional: until the provider
+  refuses more requests at once, up to four run beside the agent and never
+  hold it back; after a refusal, one ends when an agent needs the place (`provider.YieldToServing`). Until 2026-12-26 the agent's first request
   ended it at once, so the memories of a task were usually lost.
 - The list starts with the oldest memory and grows at its end. A list larger
   than 96 KiB is read in parts of at most 96 KiB, up to six at once, and a part
   that fails does not lose the others. The model then reads the full text of the
-  picks and keeps at most eight. No memory is left out for size. Each part is a
+  picks, also seeing what the agent already has, so an old rule whose replacement
+  it got earlier is not sent, and keeps at most eight. No memory is left out
+  for size. Each part is a
   message of its own, before the request and the actions, so a provider reuses
   it: in a test through the proxy, 99 percent of the input of the second choice
   was cached, and none when the list and the request shared a message. A

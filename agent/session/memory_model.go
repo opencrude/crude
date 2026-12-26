@@ -137,7 +137,7 @@ func (s *Session) chooseMemories(ctx context.Context, settings setting.Memory, l
 	if len(records)+len(sessions) == 0 {
 		return "[]", nil
 	}
-	return ask(ctx, prompt.MemoryRerankSystem(), "", prompt.MemoryRerankUser(list.Details(records, sessions), work))
+	return ask(ctx, prompt.MemoryRerankSystem(), "", prompt.MemoryRerankUser(list.Details(records, sessions), list.Given(has), work))
 }
 
 // decideMemories asks a decision model about each entry that the agent does

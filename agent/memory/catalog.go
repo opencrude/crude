@@ -153,6 +153,10 @@ func splitLines(text string) []string {
 		}
 		shards, text = append(shards, text[:end]), text[end:]
 	}
+	// A short rest joins the last part: a request of its own is not worth it.
+	if n := len(shards); n > 0 && len(text) < shardBytes/4 {
+		shards[n-1], text = shards[n-1]+text, ""
+	}
 	if text != "" {
 		shards = append(shards, text)
 	}
@@ -176,6 +180,17 @@ func (c Catalog) Details(records []Record, sessions []SessionSummary) string {
 	for i, session := range c.sessions {
 		if slices.ContainsFunc(sessions, func(s SessionSummary) bool { return s.SessionID == session.SessionID }) {
 			fmt.Fprintf(&text, "[S%d] %s | %s\n", i, sessionLine(session), TruncateBytes(Redact(oneLine(session.Summary)), 400))
+		}
+	}
+	return text.String()
+}
+
+// Given lists the memories that the agent has, under their list numbers.
+func (c Catalog) Given(has func(Record) bool) string {
+	var text strings.Builder
+	for i, record := range c.records {
+		if has(record) {
+			fmt.Fprintf(&text, "[%d] saved %s | %s\n", i, dateOf(record.UpdatedAt), catalogLine(record))
 		}
 	}
 	return text.String()

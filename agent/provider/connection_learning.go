@@ -58,6 +58,10 @@ func SerializesWith(writer, serving *Provider) bool {
 	return key == capacityKey(serving) && activeLearnedLimits().get(key) == 1
 }
 
+// optionalProbe is the most optional requests that run at once on a
+// connection that never refused one for concurrency.
+const optionalProbe = 4
+
 type concurrencyGate struct {
 	// The store lock protects membership, including callers waiting for
 	// capacity. Never open a second gate while the first has users.
@@ -141,12 +145,15 @@ func (s *learnedLimitStore) acquire(ctx context.Context, key learnedLimitKey, bi
 		}
 		limit := s.get(key)
 		width, running := g.width, g.running
-		if limit > 0 {
+		// Without a refusal from the provider, the width is only how far Crude
+		// has probed. Optional requests neither hold back an agent for that
+		// nor wait for its requests: the parts of one job run together.
+		switch {
+		case limit > 0:
 			width = limit
-		} else if yield == nil {
-			// Without a refusal from the provider, the width is only how far
-			// Crude has probed. An optional request must not hold back or
-			// lose its place to an agent for that.
+		case yield != nil:
+			width, running = optionalProbe, len(g.optional)
+		default:
 			running -= len(g.optional)
 		}
 		if running < width {
