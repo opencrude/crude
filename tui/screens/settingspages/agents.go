@@ -278,7 +278,7 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 		c.model.autoReviewer = autoPermissionFromForm(c.model.autoReviewer, c.model.categories[catAutoReviewPolicy].Form)
 		c.draft = c.model.buildAutoReviewerForm()
 	case catMemory:
-		c.draft = c.model.buildAgentForm(c.base, false)
+		c.draft = c.model.buildAgentForm(c.base, false, c.model.recallFields()...)
 	default:
 		c.draft = c.model.buildAgentForm(c.base, c.roleIndex == catMain)
 	}
@@ -340,6 +340,7 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 	c.model.draftParent = c.parentKind()
 	c.model.syncAgentConnection(catAgents)
 	c.model.syncSuggestionConnection()
+	c.model.syncRecallConnection()
 	c.draft.OnChanged(c.fieldChanged)
 	if c.roleIndex != catAutoReviewPolicy {
 		c.model.autofillCapabilities(catAgents)
@@ -384,6 +385,12 @@ func (c *agentCatalog) fieldChanged(id string) {
 	}
 	if id == fieldConnection || id == fieldModel || id == fieldSuggestAccount {
 		defer c.model.syncSuggestionConnection()
+	}
+	if id == fieldRecallAccount {
+		c.draft.SetValue(fieldRecallModel, ui.StringValue(""))
+	}
+	if id == fieldConnection || id == fieldModel || id == fieldRecallAccount {
+		defer c.model.syncRecallConnection()
 	}
 	if strings.HasPrefix(id, fieldModalityPrefix) {
 		c.draft.SetValue("agent-inherit-modalities", ui.StringValue("off"))
@@ -578,6 +585,12 @@ func (c *agentCatalog) commit(reveal bool) bool {
 	cfg := c.prospectiveCategory()
 	if c.roleIndex >= 0 {
 		if c.roleIndex == catMemory {
+			if id, problem := c.model.validateRecall(c.draft); id != "" {
+				c.draft.Field(id).Errors = []string{problem}
+				c.revealInvalid(reveal, "model", id)
+				return false
+			}
+			c.model.memoryRecall = recallFromForm(c.draft, c.model.memoryRecall)
 			c.model.memoryAgent = cfg
 			c.base = cfg
 			return true
@@ -869,7 +882,7 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 				if c.roleIndex == catErrand {
 					result.Cmd = tea.Batch(result.Cmd, c.model.syncSecondaryAccount())
 				}
-			case fieldSuggestAccount:
+			case fieldSuggestAccount, fieldRecallAccount:
 				result.Cmd = c.model.syncSecondaryAccount()
 			}
 			c.form.RevealHiddenError()
@@ -912,7 +925,7 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 		}
 	case "form.select.open":
 		id, _ := action.Payload.(string)
-		if id == fieldSuggestModel {
+		if id == fieldSuggestModel || id == fieldRecallModel {
 			if f := c.draft.Field(id); f != nil && !f.Loading {
 				result.Cmd = c.model.syncSecondaryAccount()
 			}

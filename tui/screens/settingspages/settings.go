@@ -265,6 +265,8 @@ type Model struct {
 	// Multi-Agent toggle reads and writes the real workspace flag.
 	agents      *setting.Agents
 	memoryAgent setting.Category
+	// memoryRecall holds the recall choices of the Memory Agent page.
+	memoryRecall setting.Memory
 	// draftParent is the parent kind of the agent open on the Agents page.
 	draftParent              string
 	autoReviewer             setting.AutoPermission
@@ -409,6 +411,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		layerBase:           setting.CloneApp(current),
 		agents:              &current.Agents,
 		memoryAgent:         current.Memory.MemoryCategory,
+		memoryRecall:        current.Memory,
 		autoReviewer:        current.Safety.AutoPermission.Normalized(),
 		capabilities:        capability.Normalize(current.Capabilities),
 		capabilityDiscovery: make(map[capability.Kind][]capability.Entry),
@@ -2783,6 +2786,11 @@ func (m *Model) collectMemory(cfg *setting.Memory) {
 		RecallBudgetTokens: parseOpt(m.value(catMemory, "recall-budget"), setting.DefaultMemoryRecallBudget),
 		RecallLimit:        parseOpt(m.value(catMemory, "recall-limit"), setting.DefaultMemoryRecallLimit),
 		ExtractEveryTurns:  parseOpt(m.value(catMemory, "extract-every"), setting.DefaultMemoryExtractCadence),
+		RecallDuringWork:   m.memoryRecall.RecallDuringWork,
+		RecallEveryRounds:  m.memoryRecall.RecallEveryRounds,
+		RecallAccountID:    m.memoryRecall.RecallAccountID,
+		RecallModel:        m.memoryRecall.RecallModel,
+		RecallModelType:    m.memoryRecall.RecallModelType,
 		MemoryCategory:     m.memoryAgent,
 	}
 }

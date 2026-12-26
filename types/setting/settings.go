@@ -209,6 +209,15 @@ func ApplyAppDefaults(s *App) {
 	if s.Memory.ExtractEveryTurns == 0 {
 		s.Memory.ExtractEveryTurns = DefaultMemoryExtractCadence
 	}
+	if s.Memory.RecallDuringWork == "" {
+		s.Memory.RecallDuringWork = "on"
+	}
+	if s.Memory.RecallEveryRounds <= 0 {
+		s.Memory.RecallEveryRounds = DefaultMemoryRecallEveryRounds
+	}
+	if !ValidModelType(s.Memory.RecallModelType) {
+		s.Memory.RecallModelType = ModelTypeAutomatic
+	}
 	if s.Safety.ConfirmAt == "" {
 		s.Safety.ConfirmAt = "unknown"
 	}

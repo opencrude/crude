@@ -20,6 +20,12 @@ type pageOwnership struct {
 
 // autoReviewIdentity are the Auto Review Agent fields edited on Agents; the
 // rest of safety.auto_permission is the Auto Review Policy page.
+// memoryAgentRecall are the memory settings that the Memory Agent page owns.
+var memoryAgentRecall = [][]string{
+	{"memory", "recall_during_work"}, {"memory", "recall_every_rounds"}, {"memory", "recall_account_id"},
+	{"memory", "recall_model"}, {"memory", "recall_model_type"},
+}
+
 var autoReviewIdentity = [][]string{
 	{"safety", "auto_permission", "enabled"}, {"safety", "auto_permission", "account_id"},
 	{"safety", "auto_permission", "model"}, {"safety", "auto_permission", "provider"},
@@ -54,7 +60,8 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 		// The Git panel owns the repositories that a workspace leaves out.
 		return pageOwnership{include: [][]string{{"git"}, {"ui", "skip_lfs_track_confirmation"}, {"safety", "agent_commits"}, {"safety", "agent_pushes"}}, exclude: [][]string{{"git", "excluded"}}}, true
 	case catMemory:
-		return pageOwnership{include: [][]string{{"memory"}}, exclude: [][]string{{"memory", "memory_category"}}}, true
+		// The Memory Agent page owns how memories are chosen.
+		return pageOwnership{include: [][]string{{"memory"}}, exclude: append([][]string{{"memory", "memory_category"}}, memoryAgentRecall...)}, true
 	case catSafety:
 		return pageOwnership{include: [][]string{{"safety"}}, exclude: [][]string{{"safety", "auto_permission"}, {"safety", "agent_commits"}, {"safety", "agent_pushes"}}}, true
 	case catAutoReviewPolicy:
@@ -73,6 +80,7 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 			return pageOwnership{}, false
 		}
 		include := append([][]string{{"agents"}, {"memory", "memory_category"}}, autoReviewIdentity...)
+		include = append(include, memoryAgentRecall...)
 		return pageOwnership{include: include}, true
 	}
 	return pageOwnership{}, false

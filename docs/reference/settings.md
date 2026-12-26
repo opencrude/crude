@@ -973,13 +973,18 @@ Memory Agent uses no tools. Its account and model follow Errand unless the
 user chooses an override. Session Settings shows the session's effective
 Errand connection in both the Memory Agent row and its editor. Changing only
 Thinking or Speed keeps that connection live. Instructions and availability remain independent in
-Agents, and recall and extraction cadence remain on the Memory page. Disabling Memory Agent
+Agents, and the recall budget and extraction cadence remain on the Memory page. Disabling Memory Agent
 stops its automatic jobs and recall without deleting stored memories.
 
 **Agents › Memory Agent › Model** sets the account and model that write, tidy and
 choose memories. For each message Crude sends the list of memory titles and the
 message to that model, and adds the memories that it names. A quick model is enough.
-See [choosing memories](adaptive-context.md#memory-jobs-and-shutdown).
+Under **Advanced**, **Memory recall** sets how memories follow an agent's work
+(**Follow the agent's work**, **Choose again after**) and can give the choice its
+own **Recall account**, **Recall model** and **Model type**. Empty follows the
+Memory Agent. The account and model settings need your choice: an agent cannot
+change where saved memories are sent. See
+[choosing memories](adaptive-context.md#memory-jobs-and-shutdown).
 
 **Model type** of the Auto Review Agent is **Automatic** (default), **Chat** or **Decision**. A decision model
 answers typed questions with probabilities; a chat model replies in text.

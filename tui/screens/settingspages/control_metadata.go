@@ -60,6 +60,9 @@ func (s *WorkspaceSettingsSurface) controlField(id ui.ComponentID) (*ui.FieldSta
 			if s.agents.roleIndex == catAutoReviewPolicy {
 				return field, "safety.auto_permission"
 			}
+			if name, ok := strings.CutPrefix(field.ID, "recall-"); ok && s.agents.roleIndex == catMemory {
+				return field, "memory.recall_" + name
+			}
 			path := agentControlPath(catMain, field.ID)
 			leaf := strings.TrimPrefix(path, "agents.categories.default.")
 			if path == "" {

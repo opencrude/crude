@@ -167,6 +167,11 @@ func accountReferences(s *App, id string) []accountReference {
 			memory.AccountID, memory.Provider, memory.Model = "", "", ""
 		})
 	}
+	if s.Memory.RecallAccountID == id {
+		add("Memory recall will use the Memory Agent's account and model.", func() {
+			s.Memory.RecallAccountID, s.Memory.RecallModel, s.Memory.RecallModelType = "", "", ""
+		})
+	}
 	// Auto Review uses its own account, else only Errand's saved account.
 	review := s.Safety.AutoPermission
 	named, inherited := review.AccountID == id, review.AccountID == "" && categories[ErrandRoleID].AccountID == id

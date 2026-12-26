@@ -170,7 +170,7 @@ func TestLiveRecallQuality(t *testing.T) {
 				t.Error(err)
 				return nil, 0
 			}
-			answer, took, err := complete(effort, prompt.MemoryChoiceSystem(), prompt.MemoryChoiceUser(list.Text, nil, "", c.text))
+			answer, took, err := complete(effort, prompt.MemoryChoiceSystem(), prompt.MemoryChoiceUser(list.Text, nil, "", c.text, ""))
 			if err != nil {
 				t.Errorf("list %s: %v", effort, err)
 			}

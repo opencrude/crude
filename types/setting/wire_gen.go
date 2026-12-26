@@ -3017,14 +3017,19 @@ func (z *LocalHistory) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Memory) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 7
-	o = append(o, 0x97)
+	// array header, size 12
+	o = append(o, 0x9c)
 	o = msgp.AppendString(o, z.AutoRecall)
 	o = msgp.AppendString(o, z.AutoExtract)
 	o = msgp.AppendString(o, z.Consolidation)
 	o = msgp.AppendInt(o, z.RecallBudgetTokens)
 	o = msgp.AppendInt(o, z.RecallLimit)
 	o = msgp.AppendInt(o, z.ExtractEveryTurns)
+	o = msgp.AppendString(o, z.RecallDuringWork)
+	o = msgp.AppendInt(o, z.RecallEveryRounds)
+	o = msgp.AppendString(o, z.RecallAccountID)
+	o = msgp.AppendString(o, z.RecallModel)
+	o = msgp.AppendString(o, z.RecallModelType)
 	o, err = z.MemoryCategory.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "MemoryCategory")
@@ -3045,8 +3050,8 @@ func (z *Memory) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 7 {
-		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
+	if zb0001 != 12 {
+		err = msgp.ArrayError{Wanted: 12, Got: zb0001}
 		return
 	}
 	z.AutoRecall, bts, err = msgp.ReadStringBytes(bts)
@@ -3079,6 +3084,31 @@ func (z *Memory) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "ExtractEveryTurns")
 		return
 	}
+	z.RecallDuringWork, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "RecallDuringWork")
+		return
+	}
+	z.RecallEveryRounds, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "RecallEveryRounds")
+		return
+	}
+	z.RecallAccountID, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "RecallAccountID")
+		return
+	}
+	z.RecallModel, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "RecallModel")
+		return
+	}
+	z.RecallModelType, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "RecallModelType")
+		return
+	}
 	bts, err = z.MemoryCategory.UnmarshalMsg(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "MemoryCategory")
@@ -3090,7 +3120,7 @@ func (z *Memory) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Memory) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.AutoRecall) + msgp.StringPrefixSize + len(z.AutoExtract) + msgp.StringPrefixSize + len(z.Consolidation) + msgp.IntSize + msgp.IntSize + msgp.IntSize + z.MemoryCategory.Msgsize()
+	s = 1 + msgp.StringPrefixSize + len(z.AutoRecall) + msgp.StringPrefixSize + len(z.AutoExtract) + msgp.StringPrefixSize + len(z.Consolidation) + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.StringPrefixSize + len(z.RecallDuringWork) + msgp.IntSize + msgp.StringPrefixSize + len(z.RecallAccountID) + msgp.StringPrefixSize + len(z.RecallModel) + msgp.StringPrefixSize + len(z.RecallModelType) + z.MemoryCategory.Msgsize()
 	return
 }
 

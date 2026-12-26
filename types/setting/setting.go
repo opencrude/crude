@@ -589,6 +589,9 @@ const (
 	DefaultMemoryRecallBudget   = 1500
 	DefaultMemoryRecallLimit    = 10
 	DefaultMemoryExtractCadence = 3
+	// DefaultMemoryRecallEveryRounds is the tool rounds between two choices
+	// of memories while an agent works.
+	DefaultMemoryRecallEveryRounds = 3
 )
 
 // MemorySettings configures the workspace memory system. Tri-state strings
@@ -610,6 +613,18 @@ type Memory struct {
 	RecallLimit int `json:"recall_limit,omitempty"`
 	// ExtractEveryTurns is the extraction cadence. Default 3.
 	ExtractEveryTurns int `json:"extract_every_turns,omitempty"`
+	// RecallDuringWork chooses memories again while an agent works, from its
+	// latest actions. Default on.
+	RecallDuringWork string `json:"recall_during_work,omitempty"`
+	// RecallEveryRounds is the tool rounds between two such choices.
+	// Default 3.
+	RecallEveryRounds int `json:"recall_every_rounds,omitempty"`
+	// RecallAccountID and RecallModel choose the model that picks memories.
+	// Empty follows the Memory Agent, which follows Errand.
+	RecallAccountID string `json:"recall_account_id,omitempty"`
+	RecallModel     string `json:"recall_model,omitempty"`
+	// RecallModelType is Automatic, Chat or Decision, as for Auto Review.
+	RecallModelType string `json:"recall_model_type,omitempty"`
 	// MemoryCategory configures the independent memory agent. Only a missing
 	// account and model follow Errand; its instructions and request settings
 	// remain its own.
@@ -618,6 +633,18 @@ type Memory struct {
 
 // AutoRecallEnabled reports whether recall injection is active (default on).
 func (m Memory) AutoRecallEnabled() bool { return m.AutoRecall != "off" }
+
+// RecallDuringWorkEnabled reports whether memories are chosen again while an
+// agent works (default on).
+func (m Memory) RecallDuringWorkEnabled() bool { return m.RecallDuringWork != "off" }
+
+// RecallEveryRoundsOrDefault returns the configured interval or fallback.
+func (m Memory) RecallEveryRoundsOrDefault(fallback int) int {
+	if m.RecallEveryRounds > 0 {
+		return m.RecallEveryRounds
+	}
+	return fallback
+}
 
 // AutoExtractEnabled reports whether background extraction is active
 // (default on).

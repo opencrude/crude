@@ -94,7 +94,7 @@ func (st *Store) CatalogAt(ctx context.Context, exclude string, at int64) (Catal
 	}
 	list.memories = text.Len()
 	for i, session := range list.sessions {
-		fmt.Fprintf(&text, "[S%d] %s (%s, %s)\n", i, TruncateBytes(Redact(oneLine(session.Title)), 120), dateOf(session.UpdatedAt), session.Outcome)
+		fmt.Fprintf(&text, "[S%d] %s\n", i, sessionLine(session))
 	}
 	list.Text = text.String()
 	return list, nil
@@ -135,6 +135,22 @@ func catalogLine(record Record) string {
 		line += " | when: " + TruncateBytes(oneLine(record.AppliesWhen), 120)
 	}
 	return line
+}
+
+// Lines are the list lines of the memories and of the sessions, in the order
+// of their numbers, for a model that judges one at a time.
+func (c Catalog) Lines() (memories, sessions []string) {
+	for _, record := range c.records {
+		memories = append(memories, catalogLine(record))
+	}
+	for _, session := range c.sessions {
+		sessions = append(sessions, sessionLine(session))
+	}
+	return memories, sessions
+}
+
+func sessionLine(session SessionSummary) string {
+	return fmt.Sprintf("%s (%s, %s)", TruncateBytes(Redact(oneLine(session.Title)), 120), dateOf(session.UpdatedAt), session.Outcome)
 }
 
 // Memories is the part of the text without the sessions.

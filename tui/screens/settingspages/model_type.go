@@ -7,7 +7,8 @@ import (
 
 const fieldReviewModelType = "agent-model_type"
 
-// modelTypeField is the Model type control of Auto Review. Automatic follows the account's model list.
+// modelTypeField is the Model type control of Auto Review and memory recall.
+// Automatic follows the account's model list.
 func modelTypeField(id, value string) *ui.FieldState {
 	return ui.SegmentedFieldState(id, "Model type", []ui.FormOption{
 		{ID: setting.ModelTypeAutomatic, Label: "Automatic"},

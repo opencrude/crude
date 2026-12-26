@@ -1028,8 +1028,13 @@ chosen ones joins the context as hidden workspace memory; the summary of a sessi
 does not come when a memory from it does.
 
 - It runs once for each message of the user, each steering message and each
-  assignment, and again when a compaction replaced the context (`recallKey`). It
-  does not run between tool calls.
+  assignment, and again when a compaction replaced the context (`recallKey`).
+- While an agent works, it runs again after every few rounds of tool calls (3
+  by default, `workRecall`), with the request and what those rounds did: the
+  operands that the tool rows show, and why a call failed. So a script, a tool
+  or a failure that no word of the request names can bring its memory. **Follow
+  the agent's work** turns this off.
+- Only one choice runs at a time; rounds that pass meanwhile join the next one.
 - It runs beside the agent. Only the first request of a new conversation waits
   for it, at most four seconds (`memoryRecallWait`); later the memories join the
   next request. A new message ends an unfinished choice. The request is optional:
@@ -1040,7 +1045,10 @@ does not come when a memory from it does.
   left out. A contradicted memory, and a session whose memory was contradicted
   later, are never in it.
 - It uses the account and model of the Memory Agent, without reasoning:
-  reasoning did not choose better.
+  reasoning did not choose better. **Recall account** and **Recall model** give
+  it a model of its own, and **Model type** works as for Auto Review: a decision
+  model judges one memory per question, at most 64 questions per request, and
+  chooses those it rates above one half.
 
 Until 2026-12-25 Crude matched the words of a request with those of the memories,
 and an optional ranker scored up to eight word matches after every third tool
