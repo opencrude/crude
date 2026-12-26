@@ -667,8 +667,10 @@ func (f *fakeAgent) editScenario(ctx context.Context, session acp.SessionId, tex
 	answer := f.ask(ctx, session, "edit-1", acp.ToolKindEdit, options)
 	f.logPermission(answer)
 	if answer != "allow" && answer != "always" {
-		f.update(ctx, session, acp.UpdateToolCall("edit-1", acp.WithUpdateStatus(acp.ToolCallStatusFailed)))
+		// The text comes first: Crude can stop the agent at the end of the
+		// tool call, to give it the reason of a refusal.
 		f.update(ctx, session, acp.UpdateAgentMessageText(" The edit was rejected."))
+		f.update(ctx, session, acp.UpdateToolCall("edit-1", acp.WithUpdateStatus(acp.ToolCallStatusFailed)))
 		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}
 	old, err := f.conn.ReadTextFile(ctx, acp.ReadTextFileRequest{SessionId: session, Path: path})

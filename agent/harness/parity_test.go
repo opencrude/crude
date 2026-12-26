@@ -178,16 +178,22 @@ func TestOutputOfTheAgentsOwnShellShows(t *testing.T) {
 // gets the result as its next input.
 func TestLateToolResultReachesTheAgent(t *testing.T) {
 	run := offering(t, "http")
-	release := make(chan struct{})
 	run.agent.ToolFn = func(ctx context.Context, _ string, _ map[string]any) (tools.ToolResult, error) {
-		select {
-		case <-release:
-			return tools.ToolResult{Content: "slow but complete"}, nil
-		case <-ctx.Done():
-			return tools.ToolResult{Content: "Error: stopped"}, ctx.Err()
+		// The tool ends only after the agent stopped waiting for it, however
+		// slow the machine is.
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-tick.C:
+				if data, _ := os.ReadFile(run.logPath); strings.Contains(string(data), `"method":"tool-result"`) {
+					return tools.ToolResult{Content: "slow but complete"}, nil
+				}
+			case <-ctx.Done():
+				return tools.ToolResult{Content: "Error: stopped"}, ctx.Err()
+			}
 		}
 	}
-	time.AfterFunc(time.Second, func() { close(release) })
 	result := run.turn(turnContext(t), nil, "please use crude with-id impatient", turnloop.PermissionAllow)
 	if reason := result.doneReason(); reason != "completed" {
 		t.Fatalf("done %q", reason)
