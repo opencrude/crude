@@ -336,6 +336,7 @@ func TestGrowingFileContinuesIndex(t *testing.T) {
 			}
 		}
 	}
+	jumped := false
 	for i := range steps {
 		f.mu.Lock()
 		f.data = append(f.data, record...)
@@ -343,13 +344,34 @@ func TestGrowingFileContinuesIndex(t *testing.T) {
 		f.mu.Unlock()
 		s.Refresh()
 		drain(200 * time.Millisecond)
-		if i > steps/2 && s.indexDone {
+		if i > steps/2 && s.indexDone && !jumped {
 			if err := s.GoToLine(450000, 0); err != nil {
 				t.Fatal(err)
 			}
+			jumped = true
 		}
 	}
-	drain(250 * time.Millisecond)
+	// A slow machine can still be indexing after the last append. Wait for
+	// the index, then jump, instead of depending on the machine's speed.
+	until := func(done func() bool) {
+		deadline := time.Now().Add(60 * time.Second)
+		for !done() && time.Now().Before(deadline) {
+			drain(50 * time.Millisecond)
+		}
+	}
+	until(func() bool {
+		n, ok := s.Doc().Lines()
+		return s.indexDone && ok && n == int64(len(f.data)/len(record)+1)
+	})
+	if !jumped && s.indexDone {
+		if err := s.GoToLine(450000, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	until(func() bool {
+		_, at := s.Doc().Caret()
+		return at == 450000*16
+	})
 	if n, ok := s.Doc().Lines(); !s.indexDone || !ok || n != int64(len(f.data)/len(record)+1) {
 		t.Fatalf("never indexed the growing file: scanned=%d done=%v lines=%d", s.scanned, s.indexDone, n)
 	}

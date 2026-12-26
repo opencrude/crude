@@ -180,3 +180,12 @@ func (d *Doc) AdvanceSeek() error {
 
 // SeekingLine reports whether a source line jump needs more index or page data.
 func (d *Doc) SeekingLine() bool { return d.seek != nil }
+
+// PendingSeek returns the line and column of a jump that still looks for its
+// line, so that a reload of the file can start it again.
+func (d *Doc) PendingSeek() (line, column int64, ok bool) {
+	if d.seek == nil {
+		return 0, 0, false
+	}
+	return d.seek.line, d.seek.column, true
+}
