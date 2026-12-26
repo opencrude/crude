@@ -1,0 +1,227 @@
+package voice
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"path"
+	"strings"
+	"sync"
+	"time"
+
+	"crude/internal/audio"
+
+	"github.com/pion/ice/v4"
+	"github.com/pion/logging"
+	"github.com/pion/opus"
+	"github.com/pion/webrtc/v4"
+	"github.com/pion/webrtc/v4/pkg/media"
+)
+
+// A ChatGPT sign-in reaches realtime voice only over WebRTC: Crude offers a
+// call (SDP and the session) to the account's realtime/calls endpoint, sends
+// and receives Opus audio on the media track, and exchanges the protocol's
+// events on the call's sideband WebSocket, the path the Codex client uses.
+
+// opusRate is the RTP clock and encoder rate of Opus.
+const opusRate = 48000
+
+type rtcCall struct {
+	*realtime
+	pc      *webrtc.PeerConnection
+	track   *webrtc.TrackLocalStaticSample
+	encoder *opus.Encoder
+	up      *audio.Resampler
+	mu      sync.Mutex
+	pending []int16 // 48 kHz samples waiting for a whole 20 ms frame
+	packet  []byte
+}
+
+func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Conversation, error) {
+	engine := &webrtc.MediaEngine{}
+	codec := webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: opusRate, Channels: 2, SDPFmtpLine: "minptime=10;useinbandfec=1"}
+	if err := engine.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: codec, PayloadType: 111}, webrtc.RTPCodecTypeAudio); err != nil {
+		return nil, err
+	}
+	// mDNS candidates only help browsers hide local addresses, and pion's
+	// default logger writes to standard error, which a terminal UI owns.
+	settings := webrtc.SettingEngine{LoggerFactory: &logging.DefaultLoggerFactory{Writer: io.Discard, DefaultLogLevel: logging.LogLevelDisabled}}
+	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
+	pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(engine), webrtc.WithSettingEngine(settings)).NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		return nil, fmt.Errorf("could not start the voice call: %w", err)
+	}
+	fail := func(err error) (Conversation, error) {
+		_ = pc.Close()
+		return nil, err
+	}
+	track, err := webrtc.NewTrackLocalStaticSample(codec, "audio", "crude")
+	if err != nil {
+		return fail(err)
+	}
+	if _, err := pc.AddTrack(track); err != nil {
+		return fail(err)
+	}
+	encoder, err := opus.NewEncoder(opus.WithSampleRate(opusRate), opus.WithChannels(1), opus.WithBitrate(32000), opus.WithApplication(opus.ApplicationVoIP))
+	if err != nil {
+		return fail(err)
+	}
+	call := &rtcCall{pc: pc, track: track, encoder: encoder, up: audio.NewResampler(audio.LinkRate, opusRate), packet: make([]byte, 1500)}
+	pc.OnTrack(func(remote *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+		go call.receive(remote)
+	})
+	offer, err := pc.CreateOffer(nil)
+	if err != nil {
+		return fail(err)
+	}
+	gathered := webrtc.GatheringCompletePromise(pc)
+	if err := pc.SetLocalDescription(offer); err != nil {
+		return fail(err)
+	}
+	select {
+	case <-gathered:
+	case <-ctx.Done():
+		return fail(ctx.Err())
+	case <-time.After(10 * time.Second):
+		return fail(errors.New("could not find a network path for the voice call"))
+	}
+	session := c.realtimeSession(config)
+	answer, callID, err := c.createCall(ctx, pc.LocalDescription().SDP, session)
+	if err != nil {
+		return fail(err)
+	}
+	sideband, err := url.Parse(c.service.Sideband)
+	if err != nil {
+		return fail(err)
+	}
+	q := sideband.Query()
+	q.Set("call_id", callID)
+	sideband.RawQuery = q.Encode()
+	conn, err := c.dial(ctx, sideband)
+	if err != nil {
+		return fail(err)
+	}
+	r := c.newRealtime(conn)
+	r.mediaAudio = true
+	call.realtime = r
+	closeSocket := r.closer
+	r.closer = func() error {
+		err := closeSocket()
+		_ = pc.Close()
+		return err
+	}
+	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
+		_ = r.Close()
+		return nil, fmt.Errorf("the voice service sent a call answer Crude cannot use: %w", err)
+	}
+	// The sideband of this protocol takes its session after joining.
+	if err := r.send(ctx, map[string]any{"type": "session.update", "session": session}); err != nil {
+		_ = r.Close()
+		return nil, err
+	}
+	for _, line := range config.History {
+		if err := r.sendItem(ctx, line.Text, line.Assistant); err != nil {
+			_ = r.Close()
+			return nil, err
+		}
+	}
+	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+		if state == webrtc.PeerConnectionStateFailed {
+			r.emit(Event{Kind: EventError, Err: errors.New("the voice call lost its network path")})
+			_ = r.Close()
+		}
+	})
+	go r.read(conn)
+	return call, nil
+}
+
+// createCall posts the offer and returns the answer SDP and the call ID.
+func (c *Client) createCall(ctx context.Context, sdp string, session map[string]any) (string, string, error) {
+	u, err := c.endpoint(c.service.Path, false)
+	if err != nil {
+		return "", "", err
+	}
+	if c.service.Dialect == "quicksilver" {
+		q := u.Query()
+		q.Set("intent", "quicksilver")
+		q.Set("architecture", "avas")
+		u.RawQuery = q.Encode()
+	}
+	body, err := json.Marshal(map[string]any{"sdp": sdp, "session": session})
+	if err != nil {
+		return "", "", err
+	}
+	resp, err := c.post(ctx, u, "application/json", bytes.NewReader(body), nil)
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", "", err
+	}
+	answer := string(raw)
+	if !strings.HasPrefix(strings.TrimSpace(answer), "v=") {
+		// Some gateways wrap the answer in JSON.
+		var wrapped struct {
+			SDP string `json:"sdp"`
+		}
+		if json.Unmarshal(raw, &wrapped) == nil && wrapped.SDP != "" {
+			answer = wrapped.SDP
+		}
+	}
+	location := resp.Header.Get("Location")
+	callID := path.Base(strings.TrimRight(location, "/"))
+	if location == "" || callID == "." || callID == "/" {
+		return "", "", errors.New("the voice service did not name the call")
+	}
+	return answer, callID, nil
+}
+
+// Append encodes the person's audio as 20 ms Opus packets on the track.
+func (call *rtcCall) Append(samples []int16) error {
+	call.mu.Lock()
+	defer call.mu.Unlock()
+	call.pending = append(call.pending, call.up.Process(samples)...)
+	const frame = opusRate / 50
+	for len(call.pending) >= frame {
+		n, err := call.encoder.Encode(audio.Bytes(call.pending[:frame]), call.packet)
+		if err != nil {
+			return fmt.Errorf("could not encode the voice call audio: %w", err)
+		}
+		call.pending = call.pending[frame:]
+		if err := call.track.WriteSample(media.Sample{Data: append([]byte(nil), call.packet[:n]...), Duration: audio.FrameDuration}); err != nil {
+			return fmt.Errorf("the voice call stopped: %w", err)
+		}
+	}
+	return nil
+}
+
+// receive decodes the model's Opus audio from the remote track.
+func (call *rtcCall) receive(remote *webrtc.TrackRemote) {
+	decoder, err := opus.NewDecoderWithOutput(audio.LinkRate, 1)
+	if err != nil {
+		return
+	}
+	pcm := make([]int16, audio.LinkRate*120/1000)
+	for {
+		packet, _, err := remote.ReadRTP()
+		if err != nil {
+			return
+		}
+		if len(packet.Payload) == 0 {
+			continue
+		}
+		n, err := decoder.DecodeToInt16(packet.Payload, pcm)
+		if err != nil || n == 0 {
+			continue
+		}
+		if call.realtime != nil {
+			call.realtime.emit(Event{Kind: EventAudio, Audio: append([]int16(nil), pcm[:n]...)})
+		}
+	}
+}

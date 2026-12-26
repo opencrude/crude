@@ -1,0 +1,168 @@
+package voice
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"crude/internal/audio"
+
+	"github.com/coder/websocket"
+	"github.com/pion/opus"
+	"github.com/pion/webrtc/v4"
+	"github.com/pion/webrtc/v4/pkg/media"
+)
+
+// TestChatGPTCallOverWebRTC runs the ChatGPT voice path against an in-process
+// peer: the call offer, the Opus media track both ways, and the sideband's
+// hand-off events.
+func TestChatGPTCallOverWebRTC(t *testing.T) {
+	sideband := make(chan map[string]any, 32)
+	heardAudio := make(chan int, 64)
+	var serverPC *webrtc.PeerConnection
+	mux := http.NewServeMux()
+	mux.HandleFunc("/backend-api/codex/realtime/calls", func(w http.ResponseWriter, r *http.Request) {
+		if q := r.URL.Query(); q.Get("intent") != "quicksilver" || q.Get("architecture") != "avas" {
+			t.Errorf("call query %v", q)
+		}
+		var offer struct {
+			SDP     string         `json:"sdp"`
+			Session map[string]any `json:"session"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&offer); err != nil || offer.Session["type"] != "quicksilver" {
+			t.Errorf("offer: %v session %v", err, offer.Session)
+		}
+		settings := webrtc.SettingEngine{}
+		settings.SetIncludeLoopbackCandidate(true)
+		engine := &webrtc.MediaEngine{}
+		_ = engine.RegisterDefaultCodecs()
+		pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(engine), webrtc.WithSettingEngine(settings)).NewPeerConnection(webrtc.Configuration{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		serverPC = pc
+		track, _ := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}, "audio", "model")
+		_, _ = pc.AddTrack(track)
+		pc.OnTrack(func(remote *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+			decoder, _ := opus.NewDecoderWithOutput(48000, 1)
+			pcm := make([]int16, 5760)
+			for {
+				packet, _, err := remote.ReadRTP()
+				if err != nil {
+					return
+				}
+				if n, err := decoder.DecodeToInt16(packet.Payload, pcm); err == nil {
+					heardAudio <- n
+				}
+			}
+		})
+		pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+			if state != webrtc.PeerConnectionStateConnected {
+				return
+			}
+			go func() {
+				encoder, _ := opus.NewEncoder(opus.WithSampleRate(48000), opus.WithChannels(1))
+				frame := audio.Resample(sine(480), 24000, 48000)[:960]
+				out := make([]byte, 1500)
+				for range 25 {
+					n, err := encoder.Encode(audio.Bytes(frame), out)
+					if err != nil {
+						return
+					}
+					_ = track.WriteSample(media.Sample{Data: append([]byte(nil), out[:n]...), Duration: 20 * time.Millisecond})
+					time.Sleep(20 * time.Millisecond)
+				}
+			}()
+		})
+		if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer.SDP}); err != nil {
+			t.Fatal(err)
+		}
+		answer, _ := pc.CreateAnswer(nil)
+		gathered := webrtc.GatheringCompletePromise(pc)
+		_ = pc.SetLocalDescription(answer)
+		<-gathered
+		w.Header().Set("Location", "/v1/realtime/calls/rtc_test")
+		w.Header().Set("Content-Type", "application/sdp")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(pc.LocalDescription().SDP))
+	})
+	mux.HandleFunc("/v1/realtime", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("call_id") != "rtc_test" || r.Header.Get("Authorization") != "Bearer test-key" {
+			t.Errorf("sideband %s", r.URL)
+		}
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		ctx := r.Context()
+		for {
+			_, data, err := conn.Read(ctx)
+			if err != nil {
+				return
+			}
+			var m map[string]any
+			_ = json.Unmarshal(data, &m)
+			sideband <- m
+			if m["type"] == "session.update" {
+				serverSend(ctx, conn, map[string]any{"type": "conversation.input_transcript.delta", "delta": "Deploy it"})
+				serverSend(ctx, conn, map[string]any{"type": "conversation.handoff.requested", "handoff_id": "h1", "item_id": "i1", "input_transcript": "Deploy it"})
+			}
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	defer func() {
+		if serverPC != nil {
+			_ = serverPC.Close()
+		}
+	}()
+
+	c := client(t, "chatgpt", srv.URL+"/backend-api/codex", Realtime)
+	c.service.Sideband = strings.Replace(srv.URL, "http", "ws", 1) + "/v1/realtime"
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	conv, err := c.Converse(ctx, ConversationConfig{Instructions: "voice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conv.Close()
+	if m := <-sideband; m["type"] != "session.update" {
+		t.Fatalf("first sideband event %v", m)
+	}
+	call := nextEvent(t, conv, EventCall)
+	if call.CallID != "h1" || call.Name != "ask_agent" || !strings.Contains(call.Arguments, "Deploy it") {
+		t.Fatalf("hand-off %+v", call)
+	}
+	if err := conv.Answer("h1", "Deployed."); err != nil {
+		t.Fatal(err)
+	}
+	for m := range sideband {
+		if m["type"] == "conversation.handoff.append" {
+			if m["handoff_id"] != "h1" || m["output_text"] != "Deployed." {
+				t.Fatalf("append %v", m)
+			}
+			break
+		}
+	}
+	if e := nextEvent(t, conv, EventAudio); len(e.Audio) == 0 {
+		t.Fatal("no model audio over the media track")
+	}
+	for range 10 {
+		if err := conv.Append(sine(480)); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	select {
+	case n := <-heardAudio:
+		if n != 960 {
+			t.Fatalf("server decoded %d samples per packet, want 960", n)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the person's audio did not reach the peer")
+	}
+}
