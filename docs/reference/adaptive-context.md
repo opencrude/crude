@@ -1079,6 +1079,14 @@ catalog of retained revisions. Feedback is cut off at that same time. Erased
 records stay erased. An overwritten session summary cannot be reconstructed
 and is omitted. Live recall still reads the current catalog directly.
 
+**What the user said.** A recalled record marked `from="user"` may replace a
+choice of the code; other records may only add to it (`memory.Said`). The mark
+needs `/remember`, an edit by hand, or the user's words as evidence. A fact,
+decision or convention with other evidence too, such as a tool result, stays
+unmarked: the curator may have added what the user never said, and stale code
+facts must not win over the code. A preference is the user's wish by kind, so
+their words are enough.
+
 **Standing rules.** Some records say how the user wants every task done:
 batch the work, fix what you find, keep answers short. No word of a task leads
 to them. The curator chooses at most eight active preferences and conventions and
