@@ -174,19 +174,32 @@ func TestOutputOfTheAgentsOwnShellShows(t *testing.T) {
 	}
 }
 
+// sawClientLeave reports that the tool server saw a client stop waiting.
+func sawClientLeave(h *Harness) bool {
+	s := &h.Runner.tools
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, link := range s.links {
+		if link.lateCalls() != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // A tool that runs longer than the agent waits is not stopped, and the agent
 // gets the result as its next input.
 func TestLateToolResultReachesTheAgent(t *testing.T) {
 	run := offering(t, "http")
 	run.agent.ToolFn = func(ctx context.Context, _ string, _ map[string]any) (tools.ToolResult, error) {
-		// The tool ends only after the agent stopped waiting for it, however
-		// slow the machine is.
+		// The tool ends only after Crude saw that the agent stopped waiting,
+		// however slow the machine is. The agent can see that before Crude.
 		tick := time.NewTicker(10 * time.Millisecond)
 		defer tick.Stop()
 		for {
 			select {
 			case <-tick.C:
-				if data, _ := os.ReadFile(run.logPath); strings.Contains(string(data), `"method":"tool-result"`) {
+				if sawClientLeave(run.harness) {
 					return tools.ToolResult{Content: "slow but complete"}, nil
 				}
 			case <-ctx.Done():
