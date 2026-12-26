@@ -1,6 +1,7 @@
 package input
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,12 +51,9 @@ func TestAgentCommandsFollowCrudesOwn(t *testing.T) {
 		t.Fatalf("selected %+v", item)
 	}
 	model.SetAgentCommands("", nil)
-	// Crude's own commands can still match the text by their description,
-	// as "ini" matches "administrator". Only the agent's command must go.
-	for _, command := range model.SlashFiltered() {
-		if command.Name == "init" || command.Label == "Claude Code" {
-			t.Fatalf("the command of another agent stays in the list: %+v", model.SlashFiltered())
-		}
+	// A command of Crude can still match the typed text.
+	if slices.ContainsFunc(model.SlashFiltered(), func(c CmdInfo) bool { return c.Name == "review" || c.Name == "init" }) {
+		t.Fatalf("the command of another agent stays in the list: %+v", model.SlashFiltered())
 	}
 }
 
