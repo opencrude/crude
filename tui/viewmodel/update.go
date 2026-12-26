@@ -573,7 +573,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case localSessionPreparedMsg:
 		return m, m.openLocalSession(msg)
 	case remoteSessionReadyMsg:
-		return m, m.applyRemoteSession(msg)
+		cmd := m.applyRemoteSession(msg)
+		return m, tea.Batch(cmd, m.continueStartupRestore())
 	case agentSessionsMsg:
 		return m, m.applyAgentSessions(msg)
 	case unusedAgentClosedMsg:
@@ -588,6 +589,10 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleAgentEnvelope(msg)
 	case statuscenter.ResumeStartupMsg:
 		return m, m.launcherResumeSession(msg.SessionID, nil)
+	case statuscenter.RestoreStartupMsg:
+		m.sessions.restoreQueue = append([]string(nil), msg.SessionIDs...)
+		m.sessions.restoreGen = m.workspaces.switchGen.Load()
+		return m, m.continueStartupRestore()
 	case operationissue.ActionMsg:
 		return m, m.handleOperationIssueAction(msg)
 	case repairConfigLoadedMsg:

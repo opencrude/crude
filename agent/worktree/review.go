@@ -532,8 +532,11 @@ func (s *Service) Cleanup(ctx context.Context, id string, owner Owner, options .
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, ok := s.contexts[id]
-	if !ok || c.Owner != owner {
-		return errors.New("context owner mismatch")
+	if !ok {
+		return &Refusal{Reason: "No execution has this ID", Next: "Use execution.list to find it"}
+	}
+	if c.Owner != owner {
+		return &Refusal{Reason: "The execution belongs to another owner", Next: "Use execution.inspect to see its owner"}
 	}
 	if c.Removed {
 		if c.Investigation == nil {
@@ -542,13 +545,16 @@ func (s *Service) Cleanup(ctx context.Context, id string, owner Owner, options .
 		return nil
 	}
 	if c.Investigation != nil && (option.Check == nil || !option.Discard) {
-		return errors.New("review the Plan investigation for discard, then use execution cleanup with its discard digest")
+		return &Refusal{Reason: "This is a Plan investigation", Next: "Review it with execution.review {id, discard:true}, then use execution.cleanup {id, discard:true, digest: plan.discard_digest}"}
 	}
 	if option.InvestigationAutomatic && (c.Investigation == nil || c.InvestigationDiscardBlocked || c.InvestigationDiscardDigest == "" || c.InvestigationDiscardDigest != option.Digest) {
-		return errors.New("automatic discard is no longer authorized; review the checkout before cleanup")
+		return &Refusal{Reason: "Automatic discard is no longer allowed", Next: "Review the checkout before cleanup", Stale: true}
 	}
-	if c.Kept || len(c.Pins) > 0 {
-		return errors.New("context retained or pinned")
+	if c.Kept {
+		return &Refusal{Reason: "The execution is marked Keep", Next: "Clear it with execution.keep {id, keep:false} when the reason to keep it is resolved"}
+	}
+	if len(c.Pins) > 0 {
+		return &Refusal{Reason: "Agent runs still hold the execution: " + pinList(c.Pins), Next: "When those runs have ended, execution.reconcile releases their pins"}
 	}
 	if c.Investigation != nil {
 		// Recheck durable baseline evidence before any source mutation. A
@@ -563,20 +569,20 @@ func (s *Service) Cleanup(ctx context.Context, id string, owner Owner, options .
 	}
 	if !c.Ready {
 		if !option.Discard {
-			return errors.New("preparation incomplete; review with discard=true, then cleanup using discard_digest")
+			return &Refusal{Reason: "Preparation of the execution did not finish", Next: "Review it with execution.review {id, discard:true}, then use execution.cleanup {id, discard:true, digest: plan.discard_digest}"}
 		}
 		plan, err := s.reviewDiscard(ctx, id)
 		if err != nil {
 			return err
 		}
 		if option.Digest == "" || option.Digest != plan.DiscardDigest {
-			return errors.New("preparation remnants changed; review discard again")
+			return &Refusal{Reason: "The preparation remnants changed after the review", Next: nextReviewDiscard, Stale: true}
 		}
 		return s.cleanupPreparation(ctx, c)
 	}
 	for _, other := range s.contexts {
 		if other.ID != c.ID && !other.Removed && other.Root == c.Root && len(other.Pins) > 0 {
-			return errors.New("checkout retained by shared execution pins")
+			return &Refusal{Reason: "A shared execution of the same checkout is still pinned", Next: "Clean up or reconcile execution " + other.ID + " first"}
 		}
 	}
 	var plan PlanDelta
@@ -589,17 +595,17 @@ func (s *Service) Cleanup(ctx context.Context, id string, owner Owner, options .
 		return err
 	}
 	if option.Discard && (option.Digest == "" || option.Digest != plan.DiscardDigest) {
-		return errors.New("discard requires the current execution.review discard_digest; review again")
+		return &Refusal{Reason: "The discard digest does not match the checkout now", Next: nextReviewDiscard, Stale: true}
 	}
 	if len(plan.Changes) > 0 && !option.Discard && (c.Integration == nil || c.IntegratedSource != plan.Digest) {
-		return errors.New("unintegrated or newer dirty result retained")
+		return &Refusal{Reason: "The execution has changes that were not applied", Next: nextDiscard}
 	}
 	head, err := s.git(ctx, c.Root, "rev-parse", "HEAD")
 	if err != nil {
 		return err
 	}
 	if strings.TrimSpace(string(head)) != c.BaseCommit && c.Integration == nil && !option.Discard {
-		return errors.New("new commits retained")
+		return &Refusal{Reason: "The execution has commits that were not applied", Next: nextDiscard}
 	}
 	// Even status may run a tracked file's clean/process filter while comparing
 	// it with the index.
@@ -616,7 +622,7 @@ func (s *Service) Cleanup(ctx context.Context, id string, owner Owner, options .
 	}
 	if len(status) > 0 || len(ignored) > 0 || strings.TrimSpace(string(head)) != c.BaseCommit {
 		if c.Integration == nil && !option.Discard && len(plan.Changes) != 0 {
-			return errors.New("git dirty bytes retained")
+			return &Refusal{Reason: "The execution has changes that were not applied", Next: nextDiscard}
 		}
 		full, err := s.loaded(c)
 		if err != nil {
@@ -693,4 +699,13 @@ func equalArchive(a, b map[string]File) bool {
 		}
 	}
 	return true
+}
+
+// pinList names the runs that pin an execution.
+func pinList(pins []Owner) string {
+	names := make([]string, 0, len(pins))
+	for _, p := range pins {
+		names = append(names, p.AgentID+" ("+p.RunID+")")
+	}
+	return strings.Join(names, ", ")
 }

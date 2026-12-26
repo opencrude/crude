@@ -203,17 +203,20 @@ func (p *shellDraftProfile) Close() error {
 type coreRestartExit struct {
 	host *coreRestartHost
 	id   string
-	// updateProgram and updateSession reopen this window after an update
-	// restart.
-	updateProgram, updateSession, updateRoot, updateProfile string
+	// updateProgram and updateSessions reopen this window after an update
+	// restart, the selected session last.
+	updateProgram, updateRoot, updateProfile string
+	updateSessions                           []string
 }
 
 func runConnectedShell(home, root, resumeID, profile string, flags CLIFlags) error {
 	// A window that an update restart opened waits for the older core.
 	if os.Getenv(updateRestartEnv) != "" {
 		flags.olderCoreRestarting = true
+		flags.restoreSessions = updateSessionsFromEnv(os.Getenv(updateSessionsEnv))
 		_ = os.Unsetenv(updateRestartEnv)
 	}
+	_ = os.Unsetenv(updateSessionsEnv)
 	// The icon font is a fact of this terminal, local even when the core is
 	// remote. Read it before starting the UI, not on the first frame.
 	if flags.olderCoreRestarting {
@@ -260,7 +263,7 @@ func runConnectedShell(home, root, resumeID, profile string, flags CLIFlags) err
 		}
 		if next.updateProgram != "" {
 			flags.Workspace, flags.ClientProfile = next.updateRoot, next.updateProfile
-			return reopenUpdated(home, next.updateProgram, next.updateSession, flags)
+			return reopenUpdated(home, next.updateProgram, next.updateSessions, flags)
 		}
 		if next.host == nil || next.id == "" {
 			return nil
@@ -605,15 +608,19 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			resumeID = metas[0].ID
 		}
 	}
-	if resumeID != "" {
+	switch restore := restoreOrder(flags.restoreSessions, resumeID); {
+	case len(restore) > 1:
+		// An update restart reopens every agent tab, the selected one last.
+		terminal.RestoreStartupSessions(restore)
+	case resumeID != "":
 		terminal.ResumeStartupSession(resumeID)
 	}
 	terminal.Wait() // Includes the draft flush barrier before profile release.
 	if id := terminal.CoreRestartOperationID(); id != "" {
 		next.host, next.id = restart, id
 	}
-	if program, session, currentRoot, ok := terminal.UpdateRelaunch(); ok {
-		next.updateProgram, next.updateSession, next.updateRoot, next.updateProfile = program, session, currentRoot, profile
+	if program, sessions, currentRoot, ok := terminal.UpdateRelaunch(); ok {
+		next.updateProgram, next.updateSessions, next.updateRoot, next.updateProfile = program, sessions, currentRoot, profile
 	}
 	return nil
 }

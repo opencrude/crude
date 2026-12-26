@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,7 +35,9 @@ type Service struct {
 	sizes                  map[string]int64
 	investigationArtifacts map[string]investigationArtifacts
 	evidence               map[string]evidence
-	filtersOff             []string // Git options from disableFilters, under mu
+	// verified holds decoded evidence for a short time (evidence_cache.go).
+	verified   *evidenceCache
+	filtersOff []string // Git options from disableFilters, under mu
 	// Derived from committed manifests under mu, read without blocking the actor.
 	investigationCounts sync.Map
 }
@@ -87,6 +90,7 @@ func Open(root, store string, options Options) (*Service, error) {
 		options.MaxFileBytes = 32 << 20
 	}
 	s := &Service{root: r, store: a, options: options, contexts: map[string]Context{}, sizes: map[string]int64{}, investigationArtifacts: map[string]investigationArtifacts{}, evidence: map[string]evidence{}}
+	s.verified = newEvidenceCache(2*options.MaxBytes + 64<<20)
 	entries, err := os.ReadDir(a)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
@@ -688,29 +692,14 @@ func (s *Service) Create(ctx context.Context, req Request) (Context, error) {
 		// The checkout is new and private, and an interrupted preparation is
 		// never Ready, so per-file atomic replacement and fsync buy nothing.
 		// Readiness is published only after every file is written.
-		for p, f := range baseline {
-			if err := ctx.Err(); err != nil {
-				return created(), err
-			}
-			target, err := safePath(c.Root, p)
-			if err != nil {
-				return created(), err
-			}
-			if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
-				return created(), err
-			}
-			if f.Type == linkType {
-				if err := os.Symlink(string(f.Data), target); err != nil {
-					return created(), err
-				}
-				continue
-			}
-			if err := os.WriteFile(target, f.Data, os.FileMode(f.Mode)); err != nil {
-				return created(), err
-			}
-			if err := os.Chmod(target, os.FileMode(f.Mode)); err != nil {
-				return created(), err
-			}
+		if err := writeBaseline(ctx, c.Root, baseline); err != nil {
+			return created(), err
+		}
+		// read-tree left the index without file times, so every later
+		// "git status" hashed each file again. Record them once now; the
+		// service runs Git without optional locks, which never saves them.
+		if _, err := s.git(ctx, c.Root, "update-index", "-q", "--refresh"); err != nil && ctx.Err() != nil {
+			return created(), ctx.Err()
 		}
 	}
 	ready := c
@@ -769,27 +758,6 @@ func nulPaths(data []byte) []string {
 	return parts
 }
 
-func safePath(root, path string) (string, error) {
-	if err := safeRelative(path); err != nil {
-		return "", err
-	}
-	p := root
-	for part := range strings.SplitSeq(path, "/") {
-		p = filepath.Join(p, part)
-		fi, err := os.Lstat(p)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			return "", fmt.Errorf("symlink state unsupported: %s", path)
-		}
-	}
-	return p, nil
-}
-
 // linkType is the File type of a symbolic link. Data is the target as written;
 // Crude never follows it.
 const linkType = "symlink"
@@ -797,20 +765,21 @@ const linkType = "symlink"
 func (f *File) link() bool { return f != nil && f.Type == linkType }
 
 func (s *Service) read(root, common, path string) (*File, error) {
+	return s.readIn(root, common, path, nil)
+}
+
+// readIn reads one path. scan, when set, shares the folder checks and the
+// byte budget of one capture.
+func (s *Service) readIn(root, common, path string, scan *captureScan) (*File, error) {
 	if err := safeRelative(path); err != nil {
 		return nil, err
 	}
 	// A folder on the way that is a link is an entry of its own. The files
 	// behind it are not part of this checkout.
-	parent := root
-	parts := strings.Split(path, "/")
-	for _, part := range parts[:len(parts)-1] {
-		parent = filepath.Join(parent, part)
-		if fi, err := os.Lstat(parent); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-			return nil, nil
-		}
+	if parentLinked(root, path, scan) {
+		return nil, nil
 	}
-	p := filepath.Join(parent, parts[len(parts)-1])
+	p := filepath.Join(root, filepath.FromSlash(path))
 	if common != "" && within(common, p) {
 		return nil, errors.New("git administration excluded")
 	}
@@ -826,6 +795,9 @@ func (s *Service) read(root, common, path string) (*File, error) {
 		if err != nil {
 			return nil, err
 		}
+		if !scan.reserve(path, int64(len(target))) {
+			return nil, errBaselineBudget
+		}
 		return &File{Type: linkType, Mode: 0o777, Hash: hash([]byte(target)), Data: []byte(target)}, nil
 	}
 	if !fi.Mode().IsRegular() {
@@ -833,6 +805,9 @@ func (s *Service) read(root, common, path string) (*File, error) {
 	}
 	if fi.Size() > s.options.MaxFileBytes {
 		return nil, errors.New("file exceeds baseline budget")
+	}
+	if !scan.reserve(path, fi.Size()) {
+		return nil, errBaselineBudget
 	}
 	f, err := os.Open(p)
 	if err != nil {
@@ -849,8 +824,14 @@ func (s *Service) read(root, common, path string) (*File, error) {
 	if int64(len(data)) > s.options.MaxFileBytes {
 		return nil, errors.New("file grew beyond baseline budget")
 	}
+	if !scan.reserve(path, int64(len(data))-fi.Size()) {
+		return nil, errBaselineBudget
+	}
 	return &File{Type: "file", Mode: uint32(fi.Mode().Perm()), Hash: hash(data), Data: data}, nil
 }
+
+// errBaselineBudget is the error of a capture larger than Options.MaxBytes.
+var errBaselineBudget = errors.New("baseline byte budget exceeded")
 
 func (s *Service) capture(ctx context.Context, root, common string, docs map[string]Document, include []string, isGit bool) (map[string]File, error) {
 	paths, submodules := map[string]bool{}, map[string]bool{}
@@ -923,16 +904,14 @@ func (s *Service) capture(ctx context.Context, root, common string, docs map[str
 	if len(paths) > s.options.MaxFiles {
 		return nil, errors.New("baseline file-count budget exceeded")
 	}
+	read, err := s.readAll(ctx, root, common, slices.Collect(maps.Keys(paths)), docs)
+	if err != nil {
+		return nil, err
+	}
 	files := map[string]File{}
 	var total int64
-	for p := range paths {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		f, err := s.read(root, common, p)
-		if err != nil {
-			return nil, err
-		}
+	for _, p := range slices.Sorted(maps.Keys(paths)) {
+		f := read[p]
 		if d, ok := docs[p]; ok {
 			if d.Revision == 0 {
 				return nil, errors.New("accepted document revision required")
@@ -953,7 +932,7 @@ func (s *Service) capture(ctx context.Context, root, common string, docs map[str
 		if f != nil {
 			total += int64(len(f.Data))
 			if int64(len(f.Data)) > s.options.MaxFileBytes || total > s.options.MaxBytes {
-				return nil, errors.New("baseline byte budget exceeded")
+				return nil, errBaselineBudget
 			}
 			files[p] = *f
 		}

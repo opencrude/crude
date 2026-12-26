@@ -35,6 +35,10 @@ const (
 	// updateRestartEnv marks a window that an update restart opened. It waits
 	// for the older core to stop instead of opening a fallback shell.
 	updateRestartEnv = "CRUDE_UPDATE_RESTART"
+	// updateSessionsEnv lists, comma-separated, the sessions that had agent
+	// tabs in the window that an update restart closed, the selected one
+	// last. --resume still names the selected one.
+	updateSessionsEnv = "CRUDE_UPDATE_SESSIONS"
 	// Total reconnect budget, including a slow final flush and successor start.
 	olderCoreWait = 150 * time.Second
 	// Leave room for the core's ten-second window close deadline. A refusal
@@ -136,7 +140,7 @@ func shellEnv(home string, extra ...string) []string {
 	env := make([]string, 0, len(os.Environ())+len(extra)+1)
 	for _, value := range os.Environ() {
 		key, _, _ := strings.Cut(value, "=")
-		if strings.EqualFold(key, fallbackShellEnv) || strings.EqualFold(key, updateRestartEnv) || strings.EqualFold(key, programEnv) || strings.EqualFold(key, buildinfo.HomeEnv) {
+		if strings.EqualFold(key, fallbackShellEnv) || strings.EqualFold(key, updateRestartEnv) || strings.EqualFold(key, updateSessionsEnv) || strings.EqualFold(key, programEnv) || strings.EqualFold(key, buildinfo.HomeEnv) {
 			continue
 		}
 		env = append(env, value)
@@ -167,11 +171,16 @@ func runForeground(program string, args, env []string) (int, error) {
 
 // reopenUpdated opens the installed program after this window closed for an
 // update restart.
-func reopenUpdated(home, program, session string, destination CLIFlags) error {
+func reopenUpdated(home, program string, sessions []string, destination CLIFlags) error {
 	// Even a fallback shell must pass its current workspace and session. Its
 	// parent only knows the original launch arguments, not later navigation.
 	fmt.Fprintln(shellMessageOutput(), "Crude is restarting to update…")
-	code, err := runForeground(program, relaunchArgs(os.Args[1:], session, destination), shellEnv(home, updateRestartEnv+"=1"))
+	session := ""
+	if len(sessions) > 0 {
+		session = sessions[len(sessions)-1]
+	}
+	env := shellEnv(home, updateRestartEnv+"=1", updateSessionsEnv+"="+strings.Join(sessions, ","))
+	code, err := runForeground(program, relaunchArgs(os.Args[1:], session, destination), env)
 	if err != nil {
 		return fmt.Errorf("open the updated Crude %s: %w", program, err)
 	}
@@ -188,4 +197,35 @@ func runFallbackShell(home string, busy *olderCoreBusy) (int, error) {
 	// Pass the exact one we just released, without re-parsing the selection.
 	args := append([]string{"--client-profile", busy.profile}, os.Args[1:]...)
 	return runForeground(busy.image, args, shellEnv(home, fallbackShellEnv+"=1"))
+}
+
+// updateSessionsFromEnv reads updateSessionsEnv. Only session IDs are kept:
+// an ID is a plain name, never a path or a flag.
+func updateSessionsFromEnv(value string) []string {
+	var out []string
+	for id := range strings.SplitSeq(value, ",") {
+		id = strings.TrimSpace(id)
+		if id == "" || strings.ContainsAny(id, "/\\ \t") || strings.HasPrefix(id, "-") {
+			continue
+		}
+		out = append(out, id)
+	}
+	return out
+}
+
+// restoreOrder is the sessions to reopen after an update restart: each once,
+// the resumed one last so it stays selected.
+func restoreOrder(sessions []string, resumeID string) []string {
+	var out []string
+	seen := map[string]bool{resumeID: true}
+	for _, id := range sessions {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	if resumeID != "" && len(out) > 0 {
+		out = append(out, resumeID)
+	}
+	return out
 }

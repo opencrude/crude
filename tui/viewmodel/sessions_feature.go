@@ -24,6 +24,10 @@ type sessionsFeature struct {
 	// while the automatic Errand open held the slot; it starts when that open
 	// settles. A new attachment discards it with the Errand state.
 	lifecycleAfterErrand func() tea.Cmd
+	// restoreQueue holds sessions that an update restart reopens one after
+	// another, for the attachment generation restoreGen.
+	restoreQueue []string
+	restoreGen   uint64
 	// sessionRequestedAt is when the user asked for the session that is still
 	// opening; sessionWaitNoticed is the request already told to wait.
 	requestedAt time.Time

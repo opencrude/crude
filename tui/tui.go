@@ -40,9 +40,10 @@ type TUI struct {
 	doneCh                 chan struct{}
 	stopOnce               sync.Once
 	coreRestartOperationID string // published by doneCh only after successful teardown
-	// updateProgram and updateSession reopen the window after an update
+	// updateProgram and updateSessions reopen the window after an update
 	// restart; published by doneCh only after successful teardown.
-	updateProgram, updateSession, updateRoot string
+	updateProgram, updateRoot string
+	updateSessions            []string
 
 	// OnQuit is called when the TUI program exits.
 	OnQuit func()
@@ -427,7 +428,7 @@ func Start(ws shellport.Workspace, presets []setting.ProviderPreset, prompts *pr
 				lg.Warn("TUI", "detach_failed", "error", err.Error())
 			} else if runErr == nil {
 				t.coreRestartOperationID = t.app.CoreRestartOperationID()
-				t.updateProgram, t.updateSession, t.updateRoot, _ = t.app.UpdateRelaunch()
+				t.updateProgram, t.updateSessions, t.updateRoot, _ = t.app.UpdateRelaunch()
 			}
 		}
 		if t.OnQuit != nil {
@@ -458,18 +459,19 @@ func (t *TUI) Wait() {
 	<-t.doneCh
 }
 
-// UpdateRelaunch is the installed program and session to open after the
-// window closed for an update restart. It is set only after Wait's teardown.
-func (t *TUI) UpdateRelaunch() (program, session, root string, ok bool) {
+// UpdateRelaunch is the installed program and the sessions to open after the
+// window closed for an update restart, the selected one last. It is set only
+// after Wait's teardown.
+func (t *TUI) UpdateRelaunch() (program string, sessions []string, root string, ok bool) {
 	if t == nil || t.doneCh == nil {
-		return "", "", "", false
+		return "", nil, "", false
 	}
 	select {
 	case <-t.doneCh:
-		return t.updateProgram, t.updateSession, t.updateRoot, t.updateProgram != ""
+		return t.updateProgram, t.updateSessions, t.updateRoot, t.updateProgram != ""
 	default:
 	}
-	return "", "", "", false
+	return "", nil, "", false
 }
 
 // CoreRestartOperationID is available only after Wait's draft flush and detach
@@ -517,6 +519,12 @@ func (t *TUI) ShowOperationIssue(issue statuscenter.OperationIssue) {
 
 // ResumeStartupSession asks the shell to resume a session at startup.
 func (t *TUI) ResumeStartupSession(id string) { t.send(statuscenter.ResumeStartupMsg{SessionID: id}) }
+
+// RestoreStartupSessions reopens the sessions an update restart found open,
+// one after another; the last one stays selected.
+func (t *TUI) RestoreStartupSessions(ids []string) {
+	t.send(statuscenter.RestoreStartupMsg{SessionIDs: ids})
+}
 
 func (t *TUI) UpdateModelName(name string) {
 	t.send(viewmodel.UpdateModelMsg(name))

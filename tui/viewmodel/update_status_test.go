@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"crude/tui/screens/shellfooter"
 	"crude/tui/screens/shellheader"
 	"crude/tui/ui"
+	"crude/types/statuscenter"
 	"crude/workspace"
 )
 
@@ -288,8 +290,65 @@ func TestUpdateRestartDoesNotResumeClosedAgent(t *testing.T) {
 	app.ActiveSession = &workspace.Session{SessionID: "last-composer", AgentID: "owner"}
 	app.handleAgentTabClose(app.Win.ActiveIndex())
 	app.syncUpdate()
-	if _, session, _, ok := app.UpdateRelaunch(); !ok || session != "" {
-		t.Fatalf("restart would resume a closed agent: %q, restarting=%v", session, ok)
+	if _, sessions, _, ok := app.UpdateRelaunch(); !ok || len(sessions) != 0 {
+		t.Fatalf("restart would resume a closed agent: %q, restarting=%v", sessions, ok)
+	}
+}
+
+// ownedSessionsWorkspace names the session of each agent.
+type ownedSessionsWorkspace struct {
+	*updateTestWorkspace
+	owners map[string]*workspace.Session
+}
+
+func (w *ownedSessionsWorkspace) SessionForAgent(id string) *workspace.Session { return w.owners[id] }
+
+// An update restart stops the core, so the window reopens every agent that
+// had a tab, not only the selected one: the others used to move to a folded
+// Previous agents and looked lost. The selected agent comes last and stays
+// selected; incognito and minimized agents stay closed.
+func TestUpdateRestartReopensEveryAgentTab(t *testing.T) {
+	restart := coreprotocol.UpdateStatus{State: coreprotocol.UpdateReady, Program: "crude",
+		Restart: coreprotocol.UpdateRestartNow, RestartID: "restart"}
+	app, base := newUpdateApp(t, restart)
+	app.ConfigureUpdateRelaunch(true)
+	for _, id := range []string{"second", "private", "folded", "third"} {
+		app.AddOrchestrator(id)
+	}
+	app.MinimizeAgent("folded")
+	w := &ownedSessionsWorkspace{updateTestWorkspace: base, owners: map[string]*workspace.Session{
+		"owner":   {SessionID: "s-owner", AgentID: "owner"},
+		"second":  {SessionID: "s-second", AgentID: "second"},
+		"private": {SessionID: "s-private", AgentID: "private", Incognito: true},
+		"folded":  {SessionID: "s-folded", AgentID: "folded"},
+		"third":   {SessionID: "s-third", AgentID: "third"},
+	}}
+	app.ws = w
+	app.switchToAgentView("second")
+	app.syncUpdate()
+	_, sessions, _, ok := app.UpdateRelaunch()
+	if !ok || len(sessions) != 3 || sessions[len(sessions)-1] != "s-second" ||
+		!slices.Contains(sessions, "s-owner") || !slices.Contains(sessions, "s-third") {
+		t.Fatalf("restart reopens %q, want every open agent with the selected one last", sessions)
+	}
+}
+
+// The restart's sessions open one after another: one session opens at a time,
+// and a request made while another opens would be refused.
+func TestStartupRestoreOpensSessionsOneAtATime(t *testing.T) {
+	app, _ := newUpdateApp(t, coreprotocol.UpdateStatus{})
+	app.sessions.lifecyclePending = true
+	_, cmd := app.Update(statuscenter.RestoreStartupMsg{SessionIDs: []string{"a", "b"}})
+	if cmd != nil || len(app.sessions.restoreQueue) != 2 {
+		t.Fatalf("restore started while a session was opening: queue %q", app.sessions.restoreQueue)
+	}
+	app.sessions.lifecyclePending = false
+	if cmd := app.continueStartupRestore(); cmd == nil || len(app.sessions.restoreQueue) != 1 || app.sessions.restoreQueue[0] != "b" {
+		t.Fatalf("the first session did not start: queue %q", app.sessions.restoreQueue)
+	}
+	app.workspaces.switchGen.Add(1)
+	if cmd := app.continueStartupRestore(); cmd != nil || len(app.sessions.restoreQueue) != 0 {
+		t.Fatal("a workspace switch kept restoring the old workspace's sessions")
 	}
 }
 

@@ -36,3 +36,7 @@ type OperationIssueMsg struct{ Issue OperationIssue }
 // ResumeStartupMsg asks the frontend owner to activate passive startup resume.
 // Account/persistence failures are presented by its normal launcher path.
 type ResumeStartupMsg struct{ SessionID string }
+
+// RestoreStartupMsg reopens saved sessions one after another, as an update
+// restart found them open. The last one stays selected.
+type RestoreStartupMsg struct{ SessionIDs []string }

@@ -738,3 +738,22 @@ func draftWorkspaceID(ws shellport.Workspace) string {
 	}
 	return ""
 }
+
+// continueStartupRestore opens the next session that an update restart
+// reopens, once no other session is opening. Only one session opens at a
+// time, so the queue waits for each to land. A workspace switch drops it.
+func (m *App) continueStartupRestore() tea.Cmd {
+	if len(m.sessions.restoreQueue) == 0 {
+		return nil
+	}
+	if m.sessions.restoreGen != m.workspaces.switchGen.Load() {
+		m.sessions.restoreQueue = nil
+		return nil
+	}
+	if m.sessions.lifecyclePending || m.workspaces.attachPending {
+		return nil
+	}
+	id := m.sessions.restoreQueue[0]
+	m.sessions.restoreQueue = m.sessions.restoreQueue[1:]
+	return m.launcherResumeSession(id, nil)
+}
