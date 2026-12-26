@@ -99,12 +99,13 @@ func TestStandingMemoriesReachUnrelatedTasksAndSurviveCompaction(t *testing.T) {
 		t.Fatal("a compaction in the middle of a run lost the habit")
 	}
 
-	// Only what changed, and what is chosen, goes to the curator again.
+	// A later review sees every saved preference again, also one that an
+	// earlier review left out.
 	short := remember(memory.KindPreference, "Short answers", "Keep every answer short.")
 	chosen = answer(short.ID, habit.ID)
 	s.chooseStandingMemories(t.Context(), memories)
-	if choices.Load() != 2 || asked.Load() != 2 {
-		t.Fatalf("%d choices, the last of %d records", choices.Load(), asked.Load())
+	if choices.Load() != 2 || asked.Load() != 3 {
+		t.Fatalf("%d choices, the last of %d records; want all three preferences", choices.Load(), asked.Load())
 	}
 	current, err := memories.Get(t.Context(), habit.ID)
 	if err != nil {

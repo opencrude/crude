@@ -809,8 +809,21 @@ func (s *Service) readIn(root, common, path string, scan *captureScan) (*File, e
 	if !scan.reserve(path, fi.Size()) {
 		return nil, errBaselineBudget
 	}
+	if scan == nil {
+		scan = newCaptureScan(root)
+	}
+	if scan.beforeOpen != nil {
+		scan.beforeOpen(path)
+	}
 	f, err := os.Open(p)
 	if err != nil {
+		return nil, err
+	}
+	if scan.afterOpen != nil {
+		scan.afterOpen(path)
+	}
+	if err := verifyOpened(f, root, path, fi, scan); err != nil {
+		f.Close()
 		return nil, err
 	}
 	// A file that grows while it is read counts each new byte before it is
@@ -854,6 +867,10 @@ func (g *growthReader) Read(p []byte) (int, error) {
 	}
 	return n, err
 }
+
+// errChangedWhileRead is the error of a path that was replaced while it was
+// read, so its bytes may come from outside the checkout.
+var errChangedWhileRead = errors.New("a file or folder changed while Crude read it; try again")
 
 // errBaselineBudget is the error of a capture larger than Options.MaxBytes.
 var errBaselineBudget = errors.New("baseline byte budget exceeded")

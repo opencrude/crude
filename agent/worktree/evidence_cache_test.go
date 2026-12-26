@@ -3,6 +3,7 @@ package worktree
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -155,5 +156,73 @@ func TestCaptureScanNoticesAFolderThatBecameALink(t *testing.T) {
 	}
 	if err := scan.recheck(); err == nil {
 		t.Fatal("a folder that became a link was not noticed")
+	}
+}
+
+// A file or a folder that is a link only while the file is opened leads the
+// read outside the checkout. The capture must not keep those bytes, also when
+// the link is gone again before the file is checked.
+func TestReadRefusesALinkThatLedTheOpenOutside(t *testing.T) {
+	for _, swap := range []string{"file", "folder"} {
+		for _, restore := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s restored=%v", swap, restore), func(t *testing.T) {
+				outside, dir := t.TempDir(), t.TempDir()
+				put(t, outside, "file.txt", []byte("outside"))
+				folder := filepath.Join(dir, "sub")
+				if err := os.Mkdir(folder, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				put(t, folder, "file.txt", []byte("inside"))
+				target, from := filepath.Join(outside, "file.txt"), filepath.Join(folder, "file.txt")
+				if swap == "folder" {
+					target, from = outside, folder
+				}
+				scan := newCaptureScan(dir)
+				scan.beforeOpen = func(string) {
+					if err := os.Rename(from, from+".moved"); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(target, from); err != nil {
+						t.Skip("symbolic links are not available:", err)
+					}
+				}
+				if restore {
+					scan.afterOpen = func(string) {
+						if err := os.Remove(from); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.Rename(from+".moved", from); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				f, err := (&Service{options: Options{MaxFileBytes: 1 << 20}}).readIn(dir, "", "sub/file.txt", scan)
+				if !errors.Is(err, errChangedWhileRead) {
+					t.Fatalf("the read followed a link outside: %+v, %v", f, err)
+				}
+			})
+		}
+	}
+}
+
+// A file behind a folder that is a link is not part of the checkout, and a
+// root that is reached through a link still reads its own files.
+func TestReadKeepsItsOwnFilesAndSkipsLinkedOnes(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	put(t, outside, "file.txt", []byte("outside"))
+	put(t, dir, "own.txt", []byte("own"))
+	link := filepath.Join(t.TempDir(), "root")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skip("symbolic links are not available:", err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "sub")); err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{options: Options{MaxFileBytes: 1 << 20}}
+	if f, err := s.read(link, "", "sub/file.txt"); f != nil || err != nil {
+		t.Fatalf("a file behind a linked folder was read: %+v, %v", f, err)
+	}
+	if f, err := s.read(link, "", "own.txt"); err != nil || f == nil || string(f.Data) != "own" {
+		t.Fatalf("an own file was not read: %+v, %v", f, err)
 	}
 }
