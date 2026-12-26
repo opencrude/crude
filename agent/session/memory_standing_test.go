@@ -123,3 +123,34 @@ func TestStandingMemoriesReachUnrelatedTasksAndSurviveCompaction(t *testing.T) {
 		t.Fatal("Memory is off")
 	}
 }
+
+// A fresh session must not have to wait for a curator to recover an older
+// choice. It sees the original statement, not an unverified paraphrase.
+func TestStandingFirstRequestDuringCacheRefresh(t *testing.T) {
+	st, ctx := newTestMemoryStore(t), t.Context()
+	r, err := st.Remember(ctx, memory.Record{ID: "format", Title: "Formatting", Kind: memory.KindPreference, Content: "Use spaces for source code.", AppliesWhen: "Go examples"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = st.SetMeta(ctx, "standing_rules", `{"through":1,"whole":true,"rules":[{"id":"format","rule":"Use tabs."}]}`); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig()
+	cfg.Memory.AutoExtract, cfg.Memory.Consolidation = "off", "off"
+	s, err := NewWithSessionDir("", cfg, t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.SetMemoryStore(st)
+	task := provider.NewTextMessage("user", "Explain this function.")
+	task.InternalID, task.Origin = "task", provider.OriginHuman
+	msgs := s.standingMemoryNotices(ctx)([]provider.ChatMessage{task})
+	if len(msgs) != 1 {
+		t.Fatalf("first request got %d blocks", len(msgs))
+	}
+	text := msgs[0].ContentString()
+	if !strings.Contains(text, r.Content) || !strings.Contains(text, r.AppliesWhen) || strings.Contains(text, "Use tabs.") {
+		t.Fatalf("wrong context: %q", text)
+	}
+}

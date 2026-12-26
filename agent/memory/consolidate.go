@@ -138,8 +138,8 @@ func ParseRetirements(answer string) ([]Retirement, error) {
 }
 
 // Retire applies the decisions. A pinned record never goes, a record that
-// changed meanwhile is left alone, and the one that stays takes over the human
-// statements: the user did say it that often.
+// changed meanwhile is left alone. Only an explicit same-assertion decision
+// may carry over support. A replaced rule is not evidence for its opposite.
 func (st *Store) Retire(ctx context.Context, records []Record, decisions []Retirement, sessionID string) (retired int, err error) {
 	gone := make(map[int]bool)
 	for _, d := range decisions {
@@ -150,7 +150,7 @@ func (st *Store) Retire(ctx context.Context, records []Record, decisions []Retir
 			if n < 0 || n >= len(records) || n == d.Keep || gone[n] || records[n].Pinned {
 				continue
 			}
-			ok, err := st.replaceRecord(ctx, records[n], records[d.Keep], sessionID)
+			ok, err := st.replaceRecord(ctx, records[n], records[d.Keep], d.Why == "same", sessionID)
 			if err != nil {
 				return retired, err
 			}
@@ -163,7 +163,7 @@ func (st *Store) Retire(ctx context.Context, records []Record, decisions []Retir
 	return retired, nil
 }
 
-func (st *Store) replaceRecord(ctx context.Context, old, stays Record, sessionID string) (bool, error) {
+func (st *Store) replaceRecord(ctx context.Context, old, stays Record, same bool, sessionID string) (bool, error) {
 	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -179,31 +179,43 @@ func (st *Store) replaceRecord(ctx context.Context, old, stays Record, sessionID
 	// The record that stays can have a new revision: an earlier decision gave it
 	// more statements.
 	kept, err := scanRecord(tx.QueryRowContext(ctx, `SELECT `+recordSelectColumns+` FROM workspace_memories WHERE id=? AND status=?`, stays.ID, StatusActive))
-	if err != nil || kept.Content != stays.Content || current.Status != StatusActive {
+	if err != nil || kept.Title != stays.Title || kept.Content != stays.Content || !sameApplicability(kept, stays) || kept.Pinned != stays.Pinned || current.Status != StatusActive {
 		return false, nil
 	}
 	if blocked, err := disputed(ctx, tx, kept.ID, kept.Revision); err != nil || blocked {
 		return false, err
 	}
-	added := false
-	for _, item := range current.Evidence {
-		if item.Kind == EvidenceUser && !slices.Contains(kept.Evidence, item) && len(kept.Evidence) < MaxEvidence {
-			kept.Evidence, added = append(kept.Evidence, item), true
-		}
-	}
-	if added {
-		expected := kept.Revision
-		kept.Revision++
-		kept.Actor = ActorConsolidation
-		kept.UpdatedAt = max(kept.UpdatedAt, current.UpdatedAt)
-		if err := writeRecordTx(ctx, tx, kept, expected, "absorb", sessionID); err != nil {
+	// The old record may be narrower or superseded by a correction. That
+	// is enough to retire it but never enough to count it as support.
+	if same && sameApplicability(current, kept) {
+		blocked, err := disputed(ctx, tx, current.ID, current.Revision)
+		if err != nil {
 			return false, err
+		}
+		if !blocked && absorbStatements(&kept, current) {
+			expected := kept.Revision
+			kept.Revision++
+			kept.Actor = ActorConsolidation
+			kept.UpdatedAt = max(kept.UpdatedAt, current.UpdatedAt)
+			if err := writeRecordTx(ctx, tx, kept, expected, "absorb", sessionID); err != nil {
+				return false, err
+			}
 		}
 	}
 	if err := retireTx(ctx, tx, current, kept.ID, ActorConsolidation, sessionID); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
+}
+
+func absorbStatements(kept *Record, old Record) bool {
+	before := len(kept.Evidence)
+	for _, item := range old.Evidence {
+		if item.Kind == EvidenceUser && len(kept.Evidence) < MaxEvidence && !slices.Contains(kept.Evidence, item) {
+			kept.Evidence = append(kept.Evidence, item)
+		}
+	}
+	return len(kept.Evidence) > before
 }
 
 func sameApplicability(first, second Record) bool {

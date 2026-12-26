@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -95,5 +96,125 @@ func TestStandingChoiceFromPartialReviewIsReviewedAgain(t *testing.T) {
 	}
 	if got := reviewIDs(t, review); !slices.Equal(got, []string{"mem-a", "mem-b"}) {
 		t.Fatalf("review = %q", got)
+	}
+}
+
+func TestStandingDropsChangedInstructionBeforeAndAfterChoice(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		t.Run(fmt.Sprintf("late=%v", late), func(t *testing.T) {
+			st, ctx := openTestStore(t), t.Context()
+			r, e := st.Remember(ctx, Record{Title: "Editor preference", Kind: KindPreference, Content: "Use tabs for source code."})
+			if e != nil {
+				t.Fatal(e)
+			}
+			review, ready, e := st.ReviewStanding(ctx)
+			if e != nil || !ready {
+				t.Fatal(e)
+			}
+			choose := func() {
+				if _, err := st.ChooseStanding(ctx, review, fmt.Sprintf(`[{"id":%q,"rule":"Use tabs for source code."}]`, r.ID), "eval"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !late {
+				choose()
+			}
+			r.Content = "Use spaces for source code."
+			if _, e = st.Update(ctx, r.ID, r, ActorUser, "eval"); e != nil {
+				t.Fatal(e)
+			}
+			if late {
+				choose()
+			}
+			got, e := st.Standing(ctx)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if len(got) > 0 {
+				t.Errorf("delivered r%d content=%q but instruction=%q", got[0].Revision, got[0].Content, got[0].Rule)
+			}
+		})
+	}
+}
+
+func TestStandingChoiceTracksScopeAndNeverOverwritesNewerReview(t *testing.T) {
+	ctx := t.Context()
+	st := openTestStore(t)
+	r, err := st.Remember(ctx, Record{Kind: KindConvention, Title: "Edit files", Content: "Keep lines short.", ScopePaths: []string{"desktop/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	review := func() StandingReview {
+		t.Helper()
+		v, changed, err := st.ReviewStanding(ctx)
+		if err != nil || !changed {
+			t.Fatalf("review = %v, %v", changed, err)
+		}
+		return v
+	}
+	choose := func(v StandingReview, text string) []string {
+		t.Helper()
+		ids, err := st.ChooseStanding(ctx, v, fmt.Sprintf(`[{"id":%q,"rule":%q,"source":"untrusted"}]`, r.ID, text), "eval")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	first := review()
+	choose(first, "Short lines on desktop.")
+	r.ScopePaths = []string{"mobile/"}
+	r, err = st.Update(ctx, r.ID, r, ActorUser, "eval")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rules, err := st.Standing(ctx); err != nil || len(rules) != 0 {
+		t.Fatalf("stale scope returned: %v %v", rules, err)
+	}
+	second := review()
+	choose(second, "Short lines on mobile.")
+	if ids := choose(first, "Short lines on desktop."); len(ids) != 0 {
+		t.Fatal("late decision was accepted")
+	}
+	if ids := choose(second, "Different words from a stale parallel review."); len(ids) != 0 {
+		t.Fatal("older review replaced the accepted choice")
+	}
+	rules, err := st.Standing(ctx)
+	if err != nil || len(rules) != 1 || rules[0].Rule != "Short lines on mobile." {
+		t.Fatalf("newer rule lost: %v %v", rules, err)
+	}
+	if _, err := st.Update(ctx, r.ID, r, ActorUser, "eval"); err != nil {
+		t.Fatal(err)
+	}
+	if rules, err := st.Standing(ctx); err != nil || len(rules) != 1 {
+		t.Fatalf("identical restatement invalidated rule: %v %v", rules, err)
+	}
+}
+
+func TestUnboundStandingChoiceUsesCurrentStatementUntilOneReview(t *testing.T) {
+	st, ctx := openTestStore(t), t.Context()
+	r, err := st.Remember(ctx, Record{ID: "editor-1", Title: "Formatting", Kind: KindPreference, Content: "Use spaces for source code."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = st.SetMeta(ctx, metaStanding, fmt.Sprintf(`{"through":%d,"whole":true,"rules":[{"id":%q,"rule":"Use tabs."}]}`, r.UpdatedAt, r.ID)); err != nil {
+		t.Fatal(err)
+	}
+	current, err := st.Standing(ctx)
+	if err != nil || len(current) != 1 || current[0].Content != r.Content || current[0].Rule != "" {
+		t.Fatalf("want the current full statement, not an empty block or unverified instruction: %+v %v", current, err)
+	}
+	v, ready, err := st.ReviewStanding(ctx)
+	if err != nil || !ready {
+		t.Fatalf("unbound sentence was not refreshed: %v", err)
+	}
+	if _, err = st.ChooseStanding(ctx, v, fmt.Sprintf(`[{"id":%q,"rule":"Use spaces."}]`, r.ID), "review"); err != nil {
+		t.Fatal(err)
+	}
+	current, err = st.Standing(ctx)
+	if err != nil || len(current) != 1 || current[0].Rule != "Use spaces." {
+		t.Fatalf("new choice not applied: %+v %v", current, err)
+	}
+	if _, ready, err = st.ReviewStanding(ctx); err != nil || ready {
+		t.Fatalf("repeated identical review: %v", err)
 	}
 }

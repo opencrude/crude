@@ -1093,7 +1093,11 @@ standing rules to 2 of 246 in a day, without "use inline Python for bulk edits"
 or "fix the failures you find". A choice saved by that version has no `whole`
 mark, so the next review reads every record once
 (`TestStandingReviewShowsEveryRuleAgain`). A forgotten or contradicted record
-drops out. Each run of a
+drops out. Each cached sentence is bound to the identity, text and scope
+of the statement the curator read. A changed statement or a cache without
+this binding needs a fresh review. Until a cache without a binding is reviewed,
+Crude gives the current preference with its conditions instead of the old
+sentence. A repetition with unchanged words keeps its rule. A late review cannot overwrite a newer choice. Each run of a
 session's main agent gets the rules that its context lacks, before its first
 request, and again when a compaction in the middle of a run removed them
 (`standingMemoryNotices`). Pinned memories come with them, in full. Errand and
@@ -1137,9 +1141,11 @@ saved today can replace one saved months ago (`MemoryReplacedSystem`). A second
 request reads the records of the groups in full, twelve groups at a time, and
 decides which one can stay for others (`cleanMemoryStore`, `Store.Retire`). A
 record saved while a pass runs is new for the next pass. Crude writes no new
-text. The record
-that stays takes over the user's statements, the others point to it and stay in the
-history, and a pinned record never goes. `TestLiveMemoryCleanup` prints each
+text. The curator distinguishes equivalent assertions (`same`), a narrower
+record (`covered`) and a correction (`replaced`). Only equivalent statements
+with matching conditions and paths transfer human support. Changed targets
+are rechecked before retirement. Retired records point to the survivor and
+stay in history. A pinned record never goes. `TestLiveMemoryCleanup` prints each
 decision for a copy of a database.
 
 - **Prompt removal** resolves the original project and session. The core
