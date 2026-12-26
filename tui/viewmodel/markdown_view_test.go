@@ -58,9 +58,13 @@ func startMarkdownFile(t *testing.T, app *App, root, name, text string) (*markdo
 func pumpMarkdown(t *testing.T, app *App, sink markdownSink, done func() bool) {
 	t.Helper()
 	// The deadline finds a rendering that never arrives; it is not a speed
-	// limit. The first picture compiles the SVG engine, which takes about ten
-	// seconds under the race detector.
-	deadline := time.After(time.Minute)
+	// limit. Under the race detector a loaded CI runner needs more than a
+	// minute for the first math and diagram drawings.
+	limit := time.Minute
+	if raceDetector {
+		limit = 3 * time.Minute
+	}
+	deadline := time.After(limit)
 	for !done() {
 		select {
 		case msg := <-sink:
