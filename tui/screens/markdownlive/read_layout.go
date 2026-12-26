@@ -2,8 +2,8 @@ package markdownlive
 
 import (
 	"context"
+	"strings"
 	"sync"
-	"sync/atomic"
 
 	"crude/tui/ui"
 )
@@ -12,7 +12,8 @@ import (
 // A reply can have more pictures than the raster cache can ever hold at once.
 // Its next pass must only wait for the requests it has not yet measured.
 type ReadLayout struct {
-	current atomic.Pointer[readMeasurements]
+	mu      sync.Mutex
+	current *readMeasurements
 }
 
 type readMeasurements struct {
@@ -21,14 +22,28 @@ type readMeasurements struct {
 	width int
 	mu    sync.Mutex
 	items map[string]pictureResult
+	// Retain just the latest preview of a growing block, not one source
+	// and callback for every intermediate version of a long diagram.
+	draft *readDraft
+}
+
+type readDraft struct {
+	place               picturePlace
+	requested, measured string
+	result              pictureResult
 }
 
 func (l *ReadLayout) forRead(p *ReadPictures, src string, width int) *readMeasurements {
-	m := l.current.Load()
-	if m == nil || m.owner != p || m.width != width || m.src != src {
-		m = &readMeasurements{owner: p, src: src, width: width, items: make(map[string]pictureResult)}
-		l.current.Store(m)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	// The request key includes the drawing source, kind and fit. An append
+	// keeps finished measurements and lets in-flight work join the next pass.
+	m := l.current
+	if m == nil || m.owner != p || m.width != width || !strings.HasPrefix(src, m.src) {
+		m = &readMeasurements{owner: p, width: width, items: make(map[string]pictureResult)}
+		l.current = m
 	}
+	m.src = src
 	return m
 }
 
@@ -54,9 +69,42 @@ func (m *readMeasurements) record(key string, req pictureRequest, result picture
 		result.reverse = nil
 	}
 	m.mu.Lock()
-	m.items[key] = result
+	if !req.editing {
+		m.items[key] = result
+	} else if d := m.draft; d != nil && d.requested == key && d.place == req.places()[0] && result.picture != nil {
+		d.measured, d.result = key, result
+	}
 	m.mu.Unlock()
 	return result
+}
+
+// lookup returns the exact fit or, while another line of a drawing is
+// pending, the last measured fit at that opening fence. Only a closed
+// block joins the document's permanent measurements.
+func (m *readMeasurements) lookup(key string, r pictureRequest) (pictureResult, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if got, ok := m.items[key]; ok || r.head == 0 {
+		return got, ok
+	}
+	place := r.places()[0]
+	d := m.draft
+	if d == nil || d.place != place {
+		if !r.editing {
+			return pictureResult{}, false
+		}
+		d = &readDraft{place: place}
+		m.draft = d
+	}
+	d.requested = key
+	if d.measured == key {
+		if !r.editing {
+			m.items[key] = d.result
+			m.draft = nil
+		}
+		return d.result, true
+	}
+	return d.result, false
 }
 
 func (p *ReadPictures) measure(r pictureRequest, m *readMeasurements) pictureResult {
@@ -67,13 +115,13 @@ func (p *ReadPictures) measure(r pictureRequest, m *readMeasurements) pictureRes
 		return pictureResult{}
 	}
 	key := r.key()
+	var previous pictureResult
 	if m != nil {
-		m.mu.Lock()
-		got, ok := m.items[key]
-		m.mu.Unlock()
+		got, ok := m.lookup(key, r)
 		if ok {
 			return got
 		}
+		previous = got
 	}
 	if got, ok, _ := p.cache.Lookup(key); ok {
 		if m != nil {
@@ -82,6 +130,10 @@ func (p *ReadPictures) measure(r pictureRequest, m *readMeasurements) pictureRes
 		return got
 	}
 	p.start(key, r, m)
+	if previous.picture != nil {
+		previous.stale = true
+		return previous
+	}
 	return pictureResult{pending: true}
 }
 

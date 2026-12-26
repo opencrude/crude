@@ -16,6 +16,18 @@ A turn that ends or fails does not switch a reader back to live output.
 A pane at the bottom follows the next reply. A reader in history keeps
 their place until they scroll down, choose **Latest** or send a prompt.
 
+The transcript measures the visible rows before publishing the scroll range.
+Inside a long reply it anchors the first visible Markdown block and source
+position, or the row of a drawing, not only the message. An unfinished line
+keeps the completed prefix's picture requests. Growing diagrams retain their
+last drawing while the next version is prepared. Following the tail uses
+measured rows for the thumb, not temporary picture reservations. During
+scrollback, a height correction preserves the thumb's position after input;
+paint and drag share a mapping from that point to the two real endpoints.
+The viewport, hit tests and wheel always use actual rows. Guarded by
+`TestChatDrawingsKeepTextAndThumbUnderTheWheel`, `TestRichReplyKeepsReadingPosition`,
+`TestFollowingRichStreamDoesNotBounce` and `TestReflowThumbTracksBothDirectionsAndDrag`.
+
 Disclosure actions carry their owning agent ID so a background pane or window
 cannot toggle the selected main agent's message. Work that Crude sends to the
 workspace Errand shows a readable summary, not its structured order:

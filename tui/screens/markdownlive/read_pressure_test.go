@@ -324,3 +324,54 @@ func TestVisiblePicturesSurviveEvictionAndScroll(t *testing.T) {
 		}
 	})
 }
+
+func TestGrowingReplyKeepsMeasuredPicturesBeyondCache(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		photos := &countedPhotos{}
+		p := NewReadPictures(photos, "text", false, nil)
+		defer p.Close()
+		p.cache = imagepreview.NewCache(1, func(pictureResult) int64 { return 1 })
+		reader := Reader{Pictures: p, Layout: &ReadLayout{}}
+		src := pressureDocument(12).src
+		reader.ReadRows(src, 44)
+		synctest.Wait()
+		rows, _, waiting := reader.ReadRows(src+"Another line.\n", 44)
+		if waiting || photos.draws.Load() != 12 {
+			t.Fatalf("append reopened 12 drawings: pending %v, draws %d", waiting, photos.draws.Load())
+		}
+		if len(rows) < 24 {
+			t.Fatalf("measured picture rows lost: %d", len(rows))
+		}
+		if _, _, pending := reader.ReadRows(src+"Another line.\n", 23); !pending {
+			t.Fatal("reused a fit at a different width")
+		}
+		synctest.Wait()
+	})
+}
+
+func TestGrowingDiagramKeepsLastDrawing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := NewReadPictures(fakePictures{graphics: true}, "text", false, nil)
+		defer p.Close()
+		reader := Reader{Pictures: p, Layout: &ReadLayout{}}
+		src := "```mermaid\ngraph LR\nA-->B\n"
+		reader.ReadRows(src, 44)
+		synctest.Wait()
+		previous, _, pending := reader.ReadRows(src, 44)
+		if pending || len(previous) != 5 {
+			t.Fatal("first chart never appeared")
+		}
+		for i := range 20 {
+			src += fmt.Sprintf("B-->C%d\n", i)
+			rows, _, waiting := reader.ReadRows(src, 44)
+			if !waiting || len(rows) != len(previous) || rows[0].Media == nil || rows[0].Media.Loading() {
+				t.Fatalf("line %d replaced a %d-row drawing with %d new rows, pending %v", i, len(previous), len(rows), waiting)
+			}
+			synctest.Wait()
+			reader.ReadRows(src, 44)
+		}
+		if rows, _, waiting := reader.ReadRows(src+"```\n", 44); waiting || len(rows) != 5 || rows[0].Media.Loading() {
+			t.Fatal("closing a diagram lost its final drawing")
+		}
+	})
+}

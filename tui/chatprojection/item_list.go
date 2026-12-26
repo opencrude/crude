@@ -10,9 +10,10 @@ import (
 )
 
 type renderItem struct {
-	ID     string
-	Height int
-	Dirty  bool
+	ID          string
+	Height      int
+	waitingRows int // part of Height reserved for block drawings that are not measured yet
+	Dirty       bool
 	// Version is the Renderer.renderSeq of the render that produced Rendered
 	// and Native; zero until the item is first rendered.
 	Version   uint64
@@ -26,16 +27,23 @@ type renderItem struct {
 }
 
 type heightIndex struct {
-	prefixSums []int
-	total      int
+	prefixSums  []int
+	total       int
+	waitingRows int
 }
 
 func (hi *heightIndex) Rebuild(items []renderItem) {
 	n := len(items)
-	hi.prefixSums = make([]int, n+1)
+	hi.waitingRows = 0
+	if cap(hi.prefixSums) < n+1 {
+		hi.prefixSums = make([]int, n+1)
+	} else {
+		hi.prefixSums = hi.prefixSums[:n+1]
+	}
 	for i, item := range items {
 		h := max(item.Height, 1)
 		hi.prefixSums[i+1] = hi.prefixSums[i] + h
+		hi.waitingRows += item.waitingRows
 	}
 	hi.total = hi.prefixSums[n]
 }
@@ -426,9 +434,18 @@ func (vl *itemList) RenderVisible(renderFn func(idx int, item *renderItem, width
 		}
 		item := &vl.items[i]
 		if item.Dirty {
+			previous, waiting := item.Native, item.waitingRows
 			item.Rendered = renderFn(i, item, width)
 			item.Height = len(item.Rendered)
 			item.Dirty = false
+			changed = changed || waiting != item.waitingRows
+			if !follow && i == first {
+				// A reply is one item even when it fills hundreds of screens.
+				// Corrections inside it count just like whole items above it.
+				moved := readingShift(previous, item.Native, vl.scrollY-vl.index.LineOfItem(i))
+				shift += moved
+				remaining += moved
+			}
 		}
 		height := max(item.Height, 1)
 		delta := height - (vl.index.prefixSums[i+1] - vl.index.prefixSums[i])

@@ -751,7 +751,6 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 	// scrollbar until the next frame.
 	snapshot := activeML.ExportMessageRowsSnapshot(renderInnerW)
 	msgRows, paneLineMap, contentH := snapshot.Rows, snapshot.PaneLineMap, snapshot.ContentHeight
-	syncPaneScroll(screen, chatH, contentH)
 
 	paneGutters := embedded.BuildPaneGutters(paneLineMap, m)
 	nestingLevel := 0
@@ -767,7 +766,6 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		// so the pane width and painted columns agree on this same frame.
 		snapshot = activeML.ExportMessageRowsSnapshot(renderInnerW)
 		msgRows, paneLineMap, contentH = snapshot.Rows, snapshot.PaneLineMap, snapshot.ContentHeight
-		syncPaneScroll(screen, chatH, contentH)
 		paneGutters = embedded.BuildPaneGutters(paneLineMap, m)
 	}
 
@@ -803,17 +801,6 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 	}
 	if screen.TakeFindDirty() {
 		m.hostFor(screen.ID()).MarkSubtreePaint(screen.ID())
-	}
-}
-
-func syncPaneScroll(screen *shellchat.Screen, viewport, content int) {
-	scroll := screen.ScrollModel()
-	scroll.SetViewport(viewport)
-	scroll.SetContent(content)
-	if scroll.AutoScroll() {
-		scroll.ApplyAutoScroll()
-	} else {
-		scroll.Clamp()
 	}
 }
 
