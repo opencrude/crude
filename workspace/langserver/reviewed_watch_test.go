@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -268,7 +269,12 @@ func TestReviewedWatchInvalidatesOtherChangesBeforeOrderedReplay(t *testing.T) {
 		t.Fatalf("external change did not immediately revoke the review: %d to %d", before, after)
 	}
 	tx.EndCommit(target, true)
-	events := drainReviewedWatch(&m.reviewWatch, tx)
+	// The manager's worker also replays once the review finishes, so read the
+	// queued events before that.
+	m.reviewWatch.mu.Lock()
+	events := slices.Clone(tx.events)
+	m.reviewWatch.mu.Unlock()
+	drainReviewedWatch(&m.reviewWatch, tx)
 	if len(events) != 2 || events[0].path != target || events[0].invalidated ||
 		events[1].path != unrelated || !events[1].invalidated {
 		t.Fatalf("ordered events or invalidation changed: %+v", events)
