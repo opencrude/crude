@@ -782,15 +782,8 @@ func (s *Session) retireReplaced(ctx context.Context, store *memory.Store, since
 	if !s.memorySettings().ConsolidationEnabled() || time.Since(time.Unix(0, since)) > time.Hour {
 		return
 	}
-	locked, err := store.TryLock(ctx, memory.ConsolidationLockName, consolidateLockTTL)
-	if err != nil || !locked {
-		return
-	}
-	defer func() {
-		if err := store.Unlock(context.Background(), memory.ConsolidationLockName); err != nil {
-			s.logger.Warn("MEMORY", "unlock_failed", "error", err.Error())
-		}
-	}()
+	// No consolidation lock: the maintenance pass often holds it, and every
+	// retirement checks the revision it read.
 	complete, err := s.memoryCompleter()
 	if err != nil {
 		return

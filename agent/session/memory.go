@@ -237,7 +237,8 @@ func recalledRecords(records []memory.ScoredRecord) []rootprompt.WorkspaceMemory
 	for _, record := range records {
 		projection = append(projection, rootprompt.WorkspaceMemoryRecord{ID: record.ID, Revision: record.Revision, Kind: record.Kind,
 			Title: record.Title, Source: record.Source, EvidenceCount: len(record.Evidence), AppliesWhen: record.AppliesWhen,
-			Content: record.Content, Pinned: record.Pinned, Saved: time.Unix(0, record.UpdatedAt).UTC().Format(time.DateOnly)})
+			Content: record.Content, Pinned: record.Pinned, Saved: time.Unix(0, record.UpdatedAt).UTC().Format(time.DateOnly),
+			UserStated: memory.Statements(record.Record) > 0})
 	}
 	return projection
 }
