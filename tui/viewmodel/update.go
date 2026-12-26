@@ -1621,6 +1621,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 	case navigationResultMsg:
 		m.handleNavigationResult(msg)
+	case navigationWaitMsg:
+		cmds = append(cmds, m.retryNavigation(msg))
 	case navigationTargetMsg:
 		cmds = append(cmds, m.handleNavigationTarget(msg))
 	case navigation.OpenMsg:

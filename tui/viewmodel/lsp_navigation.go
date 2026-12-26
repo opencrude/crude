@@ -120,7 +120,42 @@ func (m *App) navigateAt(msg editor.NavigateAtMsg) tea.Cmd {
 	return m.startNavigation(kind, true)
 }
 
+// navigationSyncWait is how long a navigation waits for its file to sync
+// with the language server, as just after Crude opened the file, before it
+// says that the file is still syncing.
+const navigationSyncWait = 2 * time.Second
+
+// navigationWaitMsg tries a navigation again once its file may have synced.
+type navigationWaitMsg struct {
+	sequence  uint64
+	kind      string
+	direct    bool
+	editor    *editor.Editor
+	revision  uint64
+	line, col int
+	until     time.Time
+}
+
 func (m *App) startNavigation(kind string, direct bool) tea.Cmd {
+	m.lsp.navigationWait++
+	return m.startNavigationUntil(kind, direct, m.lsp.navigationWait, time.Now().Add(navigationSyncWait))
+}
+
+// retryNavigation runs a navigation that waited for its file to sync. It
+// runs only while the person is still at the same place in the same file
+// and started no other navigation.
+func (m *App) retryNavigation(msg navigationWaitMsg) tea.Cmd {
+	ed := m.EditorState.Editor
+	if msg.sequence != m.lsp.navigationWait || ed != msg.editor || ed == nil || !ed.IsOpen() || ed.Revision() != msg.revision {
+		return nil
+	}
+	if line, col := ed.LSPCursorPosition(); line != msg.line || col != msg.col {
+		return nil
+	}
+	return m.startNavigationUntil(msg.kind, msg.direct, msg.sequence, msg.until)
+}
+
+func (m *App) startNavigationUntil(kind string, direct bool, sequence uint64, until time.Time) tea.Cmd {
 	m.closeNavigation()
 	m.closeSignatureHelp()
 	m.closeCodeActions()
@@ -132,6 +167,12 @@ func (m *App) startNavigation(kind string, direct bool) tea.Cmd {
 	}
 	source, current := ed.CurrentInsightSource()
 	if !current || source.Kind != "canonical" {
+		if time.Now().Before(until) {
+			line, col := ed.LSPCursorPosition()
+			wait := navigationWaitMsg{sequence: sequence, kind: kind, direct: direct, editor: ed,
+				revision: ed.Revision(), line: line, col: col, until: until}
+			return tea.Tick(50*time.Millisecond, func(time.Time) tea.Msg { return wait })
+		}
 		m.Feedback.NotifyInfo("The file is still syncing. Try again in a moment.")
 		return nil
 	}
