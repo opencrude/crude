@@ -136,7 +136,7 @@ func checkResponsesThresholdMixedReopen(t *testing.T, store bool) {
 		first := simDecodeRequest[struct{ Input []any }](t, dedicated).Input
 		second := simDecodeRequest[struct{ Input []any }](t, alternate).Input
 		if dedicated.PreviousResponseID != anchor || alternate.PreviousResponseID != anchor ||
-			len(dedicated.Raw) >= 32<<10 || len(alternate.Raw) >= 32<<10 ||
+			bytes.Contains(dedicated.Raw, []byte("prior bulky evidence")) || bytes.Contains(alternate.Raw, []byte("prior bulky evidence")) ||
 			len(second) != len(first)+1 || !reflect.DeepEqual(first, second[:len(first)]) ||
 			bytes.Contains(threshold.Raw, []byte("prior bulky evidence")) {
 			t.Fatal("a definite refusal lost the stored prefix or re-uploaded the large history")
