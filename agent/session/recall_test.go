@@ -140,8 +140,11 @@ func TestMemoryCorrectionReachesNextSessionWithoutReinforcingOldAdvice(t *testin
 func TestRecallBudgetIncludesEscapedContent(t *testing.T) {
 	large := memory.ScoredRecord{ID: "big", Content: strings.Repeat("<", 150)}
 	small := memory.ScoredRecord{ID: "small", Content: "Useful"}
-	got := fitRecall([]memory.ScoredRecord{large, small}, 1, 120)
-	if len(got) != 1 || got[0].ID != "small" || memory.EstimateTokens(recallBlock(got)) > 120 {
+	// Room for the small record and 60 tokens more: enough for 150 characters,
+	// not for the same characters escaped.
+	budget := memory.EstimateTokens(recallBlock([]memory.ScoredRecord{small})) + 60
+	got := fitRecall([]memory.ScoredRecord{large, small}, 1, budget)
+	if len(got) != 1 || got[0].ID != "small" || memory.EstimateTokens(recallBlock(got)) > budget {
 		t.Fatalf("bad recall budget: %v", got)
 	}
 }

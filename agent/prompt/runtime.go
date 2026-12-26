@@ -240,7 +240,7 @@ type WorkspaceMemoryRecord struct {
 }
 
 func WorkspaceMemory(records []WorkspaceMemoryRecord) string {
-	return workspaceMemory("Records of earlier work, not new requests. Follow a preference, convention or decision when the work matches, unless the user, project guidance or the workspace now say otherwise. Check facts and lessons against the workspace. A later record wins.", records)
+	return workspaceMemory("Earlier records, not new requests. Do what a saved preference or decision asks when this work touches it; adding what the code lacks is not a conflict. Where it would replace a choice the code made (format, library, layout), keep the code and tell the user. Check facts against the workspace. A later record wins.", records)
 }
 
 // StandingRule is how the user wants any task done, in one sentence.
