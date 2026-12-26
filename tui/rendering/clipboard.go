@@ -2,9 +2,9 @@ package rendering
 
 import (
 	"os"
-	"runtime"
-
 	"strings"
+
+	"crude/internal/hostenv"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -22,13 +22,10 @@ func CopyToClipboardCmd(text string) tea.Cmd {
 	return func() tea.Msg { return ClipboardWriteMsg(text) }
 }
 
-// RemoteTerminalSession reports a Unix session reached over SSH, whose
-// system clipboard is not the user's.
+// RemoteTerminalSession reports an SSH session. Its system clipboard is
+// on the host, not on the computer that displays the terminal.
 func RemoteTerminalSession() bool {
-	if runtime.GOOS == "windows" {
-		return false
-	}
-	return os.Getenv("SSH_TTY") != "" || os.Getenv("SSH_CONNECTION") != ""
+	return hostenv.SSHSession(os.Getenv)
 }
 
 // CopyThroughTerminal asks the terminal to put text on the clipboard of the

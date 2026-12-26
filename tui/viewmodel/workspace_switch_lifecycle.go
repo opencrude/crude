@@ -101,6 +101,7 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 		state.tree = m.Tree.Model
 	}
 	m.workspaces.switchGen.Add(1)
+	m.supersedeSSHPaste()
 	m.workspaces.cancelActivity()
 	m.composer.cancelAttachmentOpen()
 	m.images.cancelLoad()

@@ -1,13 +1,15 @@
 package viewmodel
 
 import (
-	tea "charm.land/bubbletea/v2"
-	"crude/tui/ui"
+	"context"
 	"errors"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/editor"
 	"crude/tui/rendering"
+	"crude/tui/ui"
 )
 
 type clipboardTerminalWrite struct {
@@ -30,10 +32,14 @@ func (m *App) FilterTerminalClipboard(_ tea.Model, msg tea.Msg) tea.Msg {
 		}
 		if read.workspace != m.workspaces.switchGen.Load() {
 			state.terminalQuery = nil
-			close(read.answer)
+			read.cancel()
 			return nil
 		}
 		read.sent = true
+		if read.tmuxReady != nil {
+			close(read.tmuxReady) // The ordered worker runs tmux, never Update.
+			return nil
+		}
 		return tea.ReadClipboard()
 	}
 	write, ok := msg.(clipboardTerminalWrite)
@@ -141,34 +147,87 @@ type terminalPasteQuery struct {
 	workspace uint64
 	answer    chan string
 	sent      bool // guarded by the clipboard worker's mutex
+	ssh       bool
+	tmuxReady chan struct{}
+	cancel    context.CancelFunc
 }
 
 func (s *appAsyncIOState) readTerminalPaste(job clipboardAsyncJob, r *clipboardAsyncResultMsg) {
+	r.sshQuery = job.backend.sshPaste
+	timeout := 15 * time.Second // Ghostty may ask the user to allow the read.
 	r.operationErr = errors.New("cannot read the clipboard. Use the terminal's Paste command, or allow its clipboard prompt")
+	if r.sshQuery {
+		// Many SSH clients support writes but not reads. Never stall the
+		// clipboard queue for a local desktop permission prompt in this case.
+		timeout = 2 * time.Second
+		r.operationErr = errClipboardRead
+	}
 	s.mu.Lock()
-	if s.clipboardClosed || s.terminalQuery != nil {
+	if s.clipboardClosed || s.terminalQuery != nil || (r.sshQuery && job.request.generation <= s.sshPasteThrough) {
 		s.mu.Unlock()
 		return
 	}
-	q := &terminalPasteQuery{workspace: job.request.workspaceGeneration, answer: make(chan string, 1)}
+	answer := make(chan string, 1)
+	q := &terminalPasteQuery{workspace: job.request.workspaceGeneration, answer: answer, ssh: r.sshQuery}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	q.cancel = cancel
+	if q.ssh && job.backend.tmuxQuery != nil {
+		q.tmuxReady = make(chan struct{})
+	}
 	s.terminalQuery = q
 	s.mu.Unlock()
 	// The command waiting for this job wakes the shell, which sends the read
 	// and resumes waiting for the same job. Shutdown releases either wait.
 	job.result <- clipboardAsyncResultMsg{request: job.request, terminalQuery: q}
-	select {
-	case text, ok := <-q.answer:
-		if ok {
+	ready := q.tmuxReady
+	for {
+		select {
+		case <-ready:
+			ready = nil
+			if !job.backend.tmuxQuery(ctx) {
+				s.mu.Lock()
+				if s.terminalQuery == q {
+					s.terminalQuery = nil
+				}
+				s.mu.Unlock()
+				return
+			}
+			continue
+		case text := <-answer:
 			r.content, r.readable, r.operationErr = ui.PastedLineBreaks(text), true, nil
+		case <-ctx.Done():
 		}
-	case <-s.clipboardStop:
-	case <-time.After(15 * time.Second): // Ghostty may ask the user to allow the read.
+		break
 	}
 	s.mu.Lock()
-	if s.terminalQuery == q && !q.sent {
-		s.terminalQuery = nil
+	if s.terminalQuery == q {
+		q.answer = nil // discard any delayed reply without retaining its contents
+		if !q.sent {
+			s.terminalQuery = nil
+		}
 	}
 	s.mu.Unlock()
+}
+
+// A terminal paste or workspace change retires any older SSH fallback,
+// including a response still awaiting delivery in the UI. Keep an emitted
+// query reserved until its untagged reply has been drained.
+func (m *App) supersedeSSHPaste() {
+	s := m.asyncIO.Load()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sshPasteThrough = s.nextClipboard
+	if q := s.terminalQuery; q != nil && q.ssh && q.answer != nil {
+		q.cancel()
+		q.answer = nil
+		if !q.sent {
+			s.terminalQuery = nil
+		}
+	}
 }
 
 func (m *App) terminalPasteAnswer(msg tea.ClipboardMsg) {
@@ -183,6 +242,8 @@ func (m *App) terminalPasteAnswer(msg tea.ClipboardMsg) {
 	defer s.mu.Unlock()
 	if q := s.terminalQuery; q != nil && q.sent && !s.clipboardClosed {
 		s.terminalQuery = nil
-		q.answer <- msg.Content
+		if q.answer != nil {
+			q.answer <- msg.Content
+		}
 	}
 }

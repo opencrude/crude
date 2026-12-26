@@ -182,16 +182,33 @@ selectors.
   neither tmux nor the terminal. `tmux load-buffer -w` works with each setting:
   tmux keeps the text for its own paste and sends it to the terminal of the
   client, also over SSH. A desktop write does not replace this, because tmux
-  keeps the display of the place where it started. If tmux knows no `Ms`
-  capability for the terminal of the client, the footer says that the copy did
-  not reach the terminal; `set -as terminal-features ',<TERM>:clipboard'` adds it.
-  When no
-  desktop clipboard can be read, Paste takes the newest tmux copy, from any pane.
-  With tmux on the near side of SSH, only that tmux can allow the copy
-  (`set -s set-clipboard on`). Crude then sends the plain and the passthrough
-  form of the request.
-- An external text paste over SSH still uses the host terminal's paste
-  shortcut. An empty but readable clipboard never replays an older copy.
+  keeps the display of the place where it started. `Ms` in `tmux info` means
+  tmux knows how to send a request, not that the outer terminal accepted it.
+  The footer confirms only the tmux copy. When no desktop clipboard can be
+  read, Paste takes the newest tmux copy, from any pane.
+- **Paste from the computer that runs the terminal:** use the terminal's
+  own Paste action. It sends the current text as a bracketed paste, even
+  when the terminal refuses clipboard reads. This is also the way to replace
+  an earlier Crude or tmux copy with text from another application.
+  If Ctrl+V reaches Crude over SSH and neither tmux nor Crude has a copy,
+  an explicit text paste can ask the terminal for text (OSC 52). Zellij
+  0.46.2 blocks these reads by default. To paste between its panes, use
+  the terminal’s own Paste action. No change to Zellij permissions is needed.
+  For tmux, `refresh-client -l%0` (for pane `%0`) asks the client to reply to this pane
+  only. Crude checks the active pane, its tty and the single attached client;
+  it never imports the desktop's text into a shared tmux buffer. Older tmux,
+  a shared session or a nested terminal may not provide this route.
+  There is no remote clipboard probe at startup, for snippets, for image-only
+  paste, or for a browser. A bracketed paste supersedes an outstanding SSH
+  read. After two seconds without a reply, use the terminal's Paste action.
+  Late replies are discarded. A readable empty clipboard is final.
+- **When a copy stays in tmux:** check `tmux info` for `Ms`. If it is missing,
+  `set -as terminal-features ',<TERM>:clipboard'` can describe a terminal
+  that supports OSC 52. With two layers of tmux, or tmux on the local side
+  of SSH, the outside tmux must also allow applications to set the clipboard
+  (`set -s set-clipboard on`). This gives all programs in that server the
+  ability to change the clipboard. Crude never changes this policy. See
+  [tmux clipboard support](https://github.com/tmux/tmux/wiki/Clipboard).
 - **One clipboard per desktop session** (`internal/clipboard`). Crude reads
   the clipboard of the display server it runs in. Linux uses native X11 selections or
   Wayland ext/wlr data-control without helper packages. The copy owner serves the

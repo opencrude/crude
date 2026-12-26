@@ -480,8 +480,8 @@ func TestCopyAndPasteGoThroughTmux(t *testing.T) {
 		footer     string
 		terminal   bool // the terminal is asked too
 	}{
-		{"forwarded", true, true, "Copied to tmux and sent to your terminal.", false},
-		{"kept only", true, false, "Copied to tmux, not to your terminal.", true},
+		{"forwarded", true, true, "Copied to tmux. Use Paste or Ctrl+V.", false},
+		{"kept only", true, false, "Copied to tmux. Use Paste or Ctrl+V.", true},
 		{"no tmux", false, false, "Copied in Crude. Use Paste or Ctrl+V.", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {

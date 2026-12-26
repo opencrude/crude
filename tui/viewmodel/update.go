@@ -130,6 +130,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if paste, pasted := msg.(tea.PasteMsg); pasted {
+		m.supersedeSSHPaste()
 		// One decode for every text owner: composer, fields, editor, terminals.
 		msg = tea.PasteMsg{Content: ui.PastedLineBreaks(paste.Content)}
 	}

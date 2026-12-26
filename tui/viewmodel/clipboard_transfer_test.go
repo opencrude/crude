@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -265,5 +266,151 @@ func TestUnconsumedTerminalPasteDoesNotHoldShutdown(t *testing.T) {
 	case <-s.clipboardWorkerDone:
 	default:
 		t.Fatal("worker outlived shutdown")
+	}
+}
+
+func TestSSHExplicitPasteQueriesOnlyTheTerminal(t *testing.T) {
+	t.Setenv("SSH_CONNECTION", "synthetic")
+	t.Setenv("WAYLAND_DISPLAY", "")
+	t.Setenv("TMUX", "")
+	t.Setenv("STY", "")
+	app := setupChatInputApp(t, 100, 30, false)
+	wsOf(app).Logger = stubLogger{}
+	activatePasteSession(app, workspace.NewSession("ssh", t.TempDir(), nil, stubLogger{}))
+	t.Cleanup(app.StopAsyncIO)
+	// Keep this test isolated even on a desktop or with broken SSH detection.
+	b := asyncIOStateFor(app).clipboardBackend
+	b.read = func(clipboard.Format) []byte { return nil }
+	b.missingTool = nil
+	b.tmuxPaste = nil
+	t.Cleanup(installAsyncClipboardBackendForTest(app, b))
+	for _, op := range []clipboardAsyncOperation{clipboardAsyncReadText, clipboardAsyncPasteInputImage} {
+		r := app.prepareClipboardAsyncRequest(clipboardAsyncRequestMsg{operation: op})
+		if (<-r.result).terminalQuery != nil {
+			t.Fatal("implicit read or image gesture asked for remote text")
+		}
+	}
+	start := func() clipboardAsyncResultMsg {
+		t.Helper()
+		_, cmd := app.dispatchChatKey(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl}, nil)
+		query := cmd().(clipboardAsyncResultMsg)
+		if query.terminalQuery == nil || reflect.TypeOf(app.FilterTerminalClipboard(app, query.terminalQuery)) != reflect.TypeOf(tea.ReadClipboard()) {
+			t.Fatal("explicit paste did not request the terminal clipboard")
+		}
+		return query
+	}
+	q := start()
+	var d uv.EventDecoder
+	_, event := d.Decode([]byte("\x1b]52;;b25lDQp0d28=\x07"))
+	app.Update(tea.ClipboardMsg(event.(uv.ClipboardEvent)))
+	runAppCommand(t, app, app.clipboardAsyncCommand(q.request))
+	if got := app.composer.input.Value(); got != "one\ntwo" {
+		t.Fatalf("tmux response gave %q", got)
+	}
+	q = start()
+	_, cmd := app.Update(tea.PasteMsg{Content: "!"})
+	runAppCommand(t, app, cmd)
+	app.Update(tea.ClipboardMsg{Selection: 'c', Content: "duplicate"})
+	runAppCommand(t, app, app.clipboardAsyncCommand(q.request))
+	if got := app.composer.input.Value(); got != "one\ntwo!" {
+		t.Fatalf("terminal paste followed by late OSC 52 gave %q", got)
+	}
+}
+
+func TestSSHTmuxPasteWaitsForTheRightPane(t *testing.T) {
+	app := newTestApp(t)
+	t.Cleanup(app.StopAsyncIO)
+	start := make(chan struct{}, 1)
+	t.Cleanup(installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{
+		read: func(clipboard.Format) []byte { return nil }, sshPaste: true,
+		tmuxQuery: func(ctx context.Context) bool { start <- struct{}{}; return true },
+	}))
+	ask := func() clipboardAsyncRequestMsg {
+		t.Helper()
+		r := app.prepareClipboardAsyncRequest(clipboardAsyncRequestMsg{operation: clipboardAsyncPasteInputText})
+		q := (<-r.result).terminalQuery
+		if q == nil || q.tmuxReady == nil {
+			t.Fatal("tmux not selected")
+		}
+		if msg := app.FilterTerminalClipboard(app, q); msg != nil {
+			t.Fatal("also sent a plain terminal query")
+		}
+		return r
+	}
+	r := ask()
+	select {
+	case <-start:
+	case <-time.After(time.Second):
+		t.Fatal("tmux not asked")
+	}
+	app.terminalPasteAnswer(tea.ClipboardMsg{Selection: 'c', Content: "desk"})
+	if result := <-r.result; result.content != "desk" || !result.readable {
+		t.Fatalf("missing tmux answer: %q", result.content)
+	}
+	app.workspaces.switchGen.Add(1)
+	r = app.prepareClipboardAsyncRequest(clipboardAsyncRequestMsg{operation: clipboardAsyncPasteInputText})
+	q := (<-r.result).terminalQuery
+	app.workspaces.switchGen.Add(1)
+	if msg := app.FilterTerminalClipboard(app, q); msg != nil {
+		t.Fatal("sent stale request")
+	}
+	<-r.result
+	if len(start) != 0 {
+		t.Fatal("asked tmux after workspace switch")
+	}
+}
+
+func TestSSHPasteCancellationDrainsBeforeAnotherQuery(t *testing.T) {
+	app := newTestApp(t)
+	t.Cleanup(app.StopAsyncIO)
+	t.Cleanup(installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{read: func(clipboard.Format) []byte { return nil }, sshPaste: true}))
+	ask := func() clipboardAsyncRequestMsg {
+		return app.prepareClipboardAsyncRequest(clipboardAsyncRequestMsg{operation: clipboardAsyncPasteInputText})
+	}
+	r := ask()
+	q := (<-r.result).terminalQuery
+	if q == nil || app.FilterTerminalClipboard(app, q) == nil {
+		t.Fatal("no initial query")
+	}
+	app.supersedeSSHPaste()
+	select {
+	case <-r.result:
+	case <-time.After(time.Second):
+		t.Fatal("terminal paste left the worker waiting")
+	}
+	if v := <-ask().result; v.terminalQuery != nil || v.operationErr == nil {
+		t.Fatal("untagged reply could satisfy another paste")
+	}
+	app.terminalPasteAnswer(tea.ClipboardMsg{Selection: 'c', Content: "late"})
+	r = ask()
+	q = (<-r.result).terminalQuery
+	if q == nil || app.FilterTerminalClipboard(app, q) == nil {
+		t.Fatal("query did not recover after draining")
+	}
+	app.terminalPasteAnswer(tea.ClipboardMsg{Selection: 'c', Content: "new"})
+	if got := (<-r.result).content; got != "new" {
+		t.Fatalf("paste = %q", got)
+	}
+}
+
+func TestSSHUnavailablePasteShowsTerminalAction(t *testing.T) {
+	app := setupChatInputApp(t, 80, 24, false)
+	wsOf(app).Logger = stubLogger{}
+	activatePasteSession(app, workspace.NewSession("ssh", t.TempDir(), nil, stubLogger{}))
+	t.Cleanup(app.StopAsyncIO)
+	t.Cleanup(installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{
+		read: func(clipboard.Format) []byte { return nil }, sshPaste: true,
+		tmuxQuery: func(context.Context) bool { return false },
+	}))
+	_, cmd := app.dispatchChatKey(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl}, nil)
+	r := cmd().(clipboardAsyncResultMsg)
+	if r.terminalQuery == nil {
+		t.Fatal("paste did not ask for terminal text")
+	}
+	app.FilterTerminalClipboard(app, r.terminalQuery)
+	runAppCommand(t, app, app.clipboardAsyncCommand(r.request))
+	app.paintShellFrame()
+	if footer := rowText(app, app.height-1); !strings.Contains(footer, "Use Paste in your terminal.") || app.composer.input.Value() != "" {
+		t.Fatalf("blocked clipboard did not show a usable alternative: %q", footer)
 	}
 }
