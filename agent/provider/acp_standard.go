@@ -72,12 +72,56 @@ type AgentAddress struct {
 	// Account is the ID of the Crude account that gives the agent its
 	// models. Empty means that the agent uses its own sign-in.
 	Account string
+	// CleanRoom is set for a clean room: Crude itself, started in an
+	// isolated virtual machine and driven over ACP.
+	CleanRoom *CleanRoomAddress
 }
 
-// ParseAgentAddress reads an agent account address. Two forms exist:
+// CleanRoomAgent is the agent name of a clean room address.
+const CleanRoomAgent = "cleanroom"
+
+// Network policies of a clean room. Off allows no network at all; model
+// requests reach the host through Crude's model relay, never the network.
+// Registries allows the package registries in the clean room data, and open
+// allows every public address.
+const (
+	CleanRoomNetworkOff        = "off"
+	CleanRoomNetworkRegistries = "registries"
+	CleanRoomNetworkOpen       = "open"
+)
+
+// CleanRoomAddress describes a clean room: which saved model accounts the
+// agents in it may use through the host's model relay, and its network.
+type CleanRoomAddress struct {
+	// Accounts are the saved model accounts that the clean room may use. The
+	// first is the account of the main agent. Credentials never enter the
+	// clean room; the host adds them to each relayed request.
+	Accounts []string
+	// Network is one of the CleanRoomNetwork values; empty means off.
+	Network string
+	// Allow names more hosts that the clean room may reach.
+	Allow []string
+}
+
+// NetworkPolicy returns the clean room's network policy, off when unset.
+func (c CleanRoomAddress) NetworkPolicy() string {
+	if c.Network == "" {
+		return CleanRoomNetworkOff
+	}
+	return c.Network
+}
+
+// CleanRoomAccountAddress returns the address of a clean room whose main
+// agent uses accountID, with the given network policy.
+func CleanRoomAccountAddress(accountID, network string) string {
+	return AgentAddress{CleanRoom: &CleanRoomAddress{Accounts: []string{accountID}, Network: network}}.String()
+}
+
+// ParseAgentAddress reads an agent account address. Three forms exist:
 //
 //	acp:<registry-id>                         an agent from the ACP registry
 //	acp:command?path=<program>&arg=<a>&env=K=V  any program that speaks ACP
+//	acp:cleanroom?account=<id>&net=<policy>&allow=<host>  Crude in a clean room
 //
 // The second form keeps the argument order of repeated arg values. Both forms
 // take account=<account ID>: the agent then uses the models of that account.
@@ -95,6 +139,9 @@ func ParseAgentAddress(raw string) (AgentAddress, error) {
 	values, err := url.ParseQuery(query)
 	if err != nil {
 		return AgentAddress{}, usertext.InputError("The part of the agent address after ? is not valid.")
+	}
+	if name == CleanRoomAgent {
+		return parseCleanRoomAddress(values)
 	}
 	account := strings.TrimSpace(values.Get("account"))
 	if name != "command" {
@@ -135,8 +182,78 @@ func ParseAgentAddress(raw string) (AgentAddress, error) {
 	return address, nil
 }
 
+func parseCleanRoomAddress(values url.Values) (AgentAddress, error) {
+	room := CleanRoomAddress{Network: strings.TrimSpace(values.Get("net"))}
+	for key := range values {
+		switch key {
+		case "account", "net", "allow":
+		default:
+			return AgentAddress{}, usertext.InputError(fmt.Sprintf("Remove %s from the clean room address. Use account, net or allow.", key))
+		}
+	}
+	for _, id := range values["account"] {
+		id = strings.TrimSpace(id)
+		if id == "" || slices.Contains(room.Accounts, id) {
+			continue
+		}
+		room.Accounts = append(room.Accounts, id)
+	}
+	if len(room.Accounts) == 0 {
+		return AgentAddress{}, usertext.InputError("Add account=<account> to the clean room address.")
+	}
+	switch room.Network {
+	case "", CleanRoomNetworkOff, CleanRoomNetworkRegistries, CleanRoomNetworkOpen:
+	default:
+		return AgentAddress{}, usertext.InputError("Set net to off, registries or open in the clean room address.")
+	}
+	if room.Network == CleanRoomNetworkOff {
+		room.Network = ""
+	}
+	for _, host := range values["allow"] {
+		host = strings.ToLower(strings.TrimSpace(host))
+		if host == "" || slices.Contains(room.Allow, host) {
+			continue
+		}
+		if !validNetworkHost(host) {
+			return AgentAddress{}, usertext.InputError(fmt.Sprintf("%s is not a host name. Write allow values as names such as example.com or *.example.com.", host))
+		}
+		room.Allow = append(room.Allow, host)
+	}
+	return AgentAddress{CleanRoom: &room}, nil
+}
+
+// validNetworkHost accepts a DNS name, optionally with a leading "*." for
+// every name below it.
+func validNetworkHost(host string) bool {
+	name := strings.TrimPrefix(host, "*.")
+	if len(name) > 253 || !strings.Contains(name, ".") {
+		return false
+	}
+	for label := range strings.SplitSeq(name, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // String writes the address in the form that ParseAgentAddress reads.
 func (a AgentAddress) String() string {
+	if room := a.CleanRoom; room != nil {
+		values := url.Values{"account": append([]string(nil), room.Accounts...)}
+		if room.Network != "" && room.Network != CleanRoomNetworkOff {
+			values.Set("net", room.Network)
+		}
+		if len(room.Allow) > 0 {
+			values["allow"] = append([]string(nil), room.Allow...)
+		}
+		return AgentAddressScheme + ":" + CleanRoomAgent + "?" + values.Encode()
+	}
 	if a.Registry != "" {
 		if a.Account == "" {
 			return AgentAddressScheme + ":" + a.Registry
@@ -169,6 +286,14 @@ func (a AgentAddress) ID() string {
 		return AgentAddressScheme + ":" + a.Registry
 	}
 	digest := sha256.New()
+	if room := a.CleanRoom; room != nil {
+		// A clean room is the same agent for its accounts, whatever its
+		// network policy: changing the network keeps the agent's sessions.
+		for _, id := range room.Accounts {
+			_, _ = fmt.Fprintf(digest, "%d:%s;", len(id), id)
+		}
+		return AgentAddressScheme + ":" + CleanRoomAgent + ":" + hex.EncodeToString(digest.Sum(nil)[:12])
+	}
 	write := func(part string) {
 		_, _ = fmt.Fprintf(digest, "%d:%s;", len(part), part)
 	}
@@ -191,6 +316,19 @@ func (a AgentAddress) ID() string {
 func IsAgentAddress(value string) bool {
 	scheme, _, ok := strings.Cut(strings.TrimSpace(value), ":")
 	return ok && strings.EqualFold(scheme, AgentAddressScheme)
+}
+
+// CleanRoomOf returns the clean room of an account connection, if the account
+// is a clean room.
+func CleanRoomOf(connection Template) (CleanRoomAddress, bool) {
+	if !strings.EqualFold(connection.APIStandard, AgentProtocolID) {
+		return CleanRoomAddress{}, false
+	}
+	address, err := ParseAgentAddress(connection.ProviderURL)
+	if err != nil || address.CleanRoom == nil {
+		return CleanRoomAddress{}, false
+	}
+	return *address.CleanRoom, true
 }
 
 // IsExternalAgent reports whether this provider is an ACP agent account.

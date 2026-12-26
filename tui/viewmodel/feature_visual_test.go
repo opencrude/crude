@@ -230,8 +230,11 @@ func (m *featureVisualModel) evidence(line string) error {
 func (m *featureVisualModel) action(run func(*App) tea.Cmd) {
 	m.program.Send(featureVisualAction{run})
 }
+
+// await waits for product work as long as one app command journey may take:
+// a real language server answers a race build several times slower.
 func (m *featureVisualModel) await(check func(*controlVisualModel) error) error {
-	ctx, cancel := context.WithTimeout(m.ctx, 8*time.Second)
+	ctx, cancel := context.WithTimeout(m.ctx, appCommandSettleLimit())
 	defer cancel()
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()

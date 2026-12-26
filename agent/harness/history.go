@@ -17,6 +17,10 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 )
 
+// errCleanRoomHistory refuses to import from a clean room: its sessions are
+// Crude sessions already.
+var errCleanRoomHistory = errors.New("a clean room keeps its conversations as Crude sessions, so it has no sessions to import")
+
 // AgentSession is a session that an agent program keeps in its own history.
 type AgentSession struct {
 	ID        string
@@ -39,6 +43,9 @@ func (h *Harness) Sessions(ctx context.Context, p *provider.Provider, cwd string
 		return nil, err
 	}
 	address := want.address
+	if address.CleanRoom != nil {
+		return nil, errCleanRoomHistory
+	}
 	proc, err := h.Pool.get(ctx, want, nil)
 	if err != nil {
 		return nil, err
@@ -115,6 +122,9 @@ func (h *Harness) History(ctx context.Context, p *provider.Provider, sessionID, 
 		return nil, err
 	}
 	address := want.address
+	if address.CleanRoom != nil {
+		return nil, errCleanRoomHistory
+	}
 	// A process of its own reads the history. The pool's process may serve
 	// this session already, and an agent replays a session only when it
 	// loads it. The next turn opens the session in the pool's process.

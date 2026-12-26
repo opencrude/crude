@@ -30,6 +30,9 @@ type turnSink struct {
 	// tool call of the agent. Each one covers one terminal that the agent
 	// starts, so Crude does not ask a second time for the same command.
 	commandApprovals int
+	// refusals counts the clean room requests that the trampoline refused
+	// in this turn, to name their rows.
+	refusals int
 	// shells are the commands that the agent runs itself, by tool call.
 	shells map[string]*shellOutput
 }
@@ -185,7 +188,7 @@ func (s *turnSink) update(update acp.SessionUpdate) {
 		id := string(call.ToolCallId)
 		s.turn.Tool(id, turnloop.ExternalToolCall{
 			Kind: string(call.Kind), Name: toolName(call.Name, call.Meta), Title: call.Title, Input: call.RawInput,
-			Paths: toolPaths(call.Locations, call.Content),
+			Paths: s.proc.displayPaths(toolPaths(call.Locations, call.Content)),
 		})
 		s.noteShell(id, call.Meta)
 		s.finishIfDone(id, call.Status, call.Content, call.RawOutput)
@@ -204,7 +207,7 @@ func (s *turnSink) update(update acp.SessionUpdate) {
 		}
 		locations, _ := patch.Locations.Value()
 		content, _ := patch.Content.Value()
-		call.Paths = toolPaths(locations, content)
+		call.Paths = s.proc.displayPaths(toolPaths(locations, content))
 		status, _ := patch.Status.Value()
 		if len(call.Input) == 0 && status != acp.ToolCallStatusCompleted && status != acp.ToolCallStatusFailed {
 			call.Input = streamedInput(content)
@@ -433,6 +436,28 @@ func metaToolName(fields map[string]json.RawMessage, depth int) string {
 	return ""
 }
 
+// refused shows a guest message that the clean room's trampoline refused as
+// a failed step of the turn.
+func (s *turnSink) refused(text string) {
+	s.mu.Lock()
+	s.refusals++
+	id := fmt.Sprintf("crude-refused-%d", s.refusals)
+	s.mu.Unlock()
+	s.turn.Tool(id, turnloop.ExternalToolCall{Kind: "other", Title: "Crude refused a request of the clean room"})
+	s.turn.FinishTool(id, turnloop.ExternalToolResult{Content: text, Failed: true})
+}
+
+// displayPaths shows the paths of a tool call as Crude shows them.
+func (p *process) displayPaths(paths []string) []string {
+	if p == nil || p.root == "" {
+		return paths
+	}
+	for i, name := range paths {
+		paths[i] = p.displayPath(name)
+	}
+	return paths
+}
+
 func toolPaths(locations []acp.ToolCallLocation, content []acp.ToolCallContent) []string {
 	var paths []string
 	seen := make(map[string]bool)
@@ -492,7 +517,7 @@ func (s *turnSink) permission(ctx context.Context, request acp.RequestPermission
 	}
 	locations, _ := call.Locations.Value()
 	content, _ := call.Content.Value()
-	tool.Paths = toolPaths(locations, content)
+	tool.Paths = s.proc.displayPaths(toolPaths(locations, content))
 	if id != "" {
 		s.turn.Tool(id, tool)
 	}

@@ -52,7 +52,7 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 	if err != nil {
 		return "", turnloop.ExternalSetupError(err)
 	}
-	want = want.forSession(turn.SessionID, string(a.AgentID))
+	want = want.forSession(turn.SessionID, string(a.AgentID)).inWorkspace(workDir(a))
 	proc, err := r.Pool.get(ctx, want, turn.Status)
 	if err != nil {
 		return "", err
@@ -104,7 +104,9 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 			spill:  func(text string) (string, error) { return r.spillConversation(turn.SessionID, crudeAgent, text) },
 		})
 		var before []acp.ContentBlock
-		if !session.route.isInstructed() {
+		// A clean room is Crude itself, with its own instructions for its
+		// own copy of the folder: it gets none of the host's.
+		if !session.route.isInstructed() && !proc.isolated {
 			preamble := prompt.AgentProgramPreamble(prompt.AgentProgram(turn.SystemPrompt))
 			before = append(before, acp.TextBlock(preamble))
 			session.route.setInstructed(true)

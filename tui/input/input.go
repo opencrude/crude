@@ -97,6 +97,7 @@ var availableCmds = []CmdInfo{
 	{Name: "compact", Label: "compact", Desc: "Summarize older conversation history to free context"},
 	{Name: "fork", Label: "fork", Desc: "Continue this conversation in a new session; this one stays as it is"},
 	{Name: "memory", Label: "memory", Desc: "Browse durable workspace memory"},
+	{Name: "cleanroom", Label: "cleanroom", Desc: "Run this session in a clean room: a virtual machine with a copy of this folder"},
 	{Name: "import", Label: "import", Desc: "Continue a session from another agent program, such as Claude Code or Codex"},
 	{Name: "skills", Label: "skills", Desc: "Search and activate or deactivate skills", Args: true},
 	{Name: "mcps", Label: "mcps", Desc: "Search and activate or deactivate MCPs", Args: true},

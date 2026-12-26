@@ -207,6 +207,16 @@ func TestRemoteBackendPairingThatStopsSavesNothing(t *testing.T) {
 	nothingSaved := func(t *testing.T, m *remoteBackendManager) {
 		t.Helper()
 		remoteKeyringSettles(t, m.keyring.(*memoryKeyring), 0)
+		// The keyring entry goes first, under the identity file's lock; the
+		// file write follows. Get takes the same lock, so it returns only
+		// after the cleanup is finished and the test folder is quiet.
+		secrets, err := m.secrets(false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := secrets.Get(t.Context(), draft.Connection.ID); !errors.Is(err, remoteconn.ErrNotFound) {
+			t.Fatalf("a pairing that stopped kept its device identity: %v", err)
+		}
 		if snapshot, _ := m.Snapshot(t.Context()); len(snapshot.Connections) != 0 {
 			t.Fatal("a pairing that stopped saved a connection")
 		}

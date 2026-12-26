@@ -28,6 +28,8 @@ type launch struct {
 	// key names the running program: accounts with the same key share it. An
 	// account whose key or model changes gets a new program.
 	key string
+	// workspace is the host folder that a clean room holds (inWorkspace).
+	workspace string
 }
 
 // accountsDir is the folder for the files of agents that use the models of a

@@ -14,6 +14,7 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 
+	"crude/agent/provider"
 	"crude/agent/turnloop"
 	"crude/internal/buildinfo"
 	"crude/workspace/commandrun"
@@ -35,8 +36,14 @@ const initializeTimeout = 3 * time.Minute
 type process struct {
 	key     string
 	command Command
-	conn    *acp.ClientSideConnection
-	init    acp.InitializeResponse
+	// root is the workspace folder as the agent sees it, when that is not
+	// the host's folder. Only a clean room sets it.
+	root string
+	// isolated is a clean room: the agent has no file or terminal access to
+	// this computer, so Crude offers none and refuses every such request.
+	isolated bool
+	conn     *acp.ClientSideConnection
+	init     acp.InitializeResponse
 	// steers reports that the agent takes input during a turn.
 	steers bool
 	stderr *stderrTail
@@ -84,20 +91,52 @@ func startProcess(ctx context.Context, key string, command Command) (*process, e
 		_ = stderrRead.Close()
 		return nil, fmt.Errorf("start %s: %w", command.displayName(), err)
 	}
+	transport := &Transport{In: stdin, Out: stdout, Stderr: stderrRead, Stop: stop, Wait: wait}
+	return connect(ctx, key, command, transport, false)
+}
+
+// startCleanRoom starts a clean room through the installed starter and runs
+// the ACP handshake with the Crude agent in it.
+func startCleanRoom(ctx context.Context, key string, room CleanRoom, progress func(string)) (*process, error) {
+	rooms, err := installedCleanRooms()
+	if err != nil {
+		return nil, err
+	}
+	transport, err := rooms.Start(ctx, room, progress)
+	if err != nil {
+		return nil, err
+	}
+	name := transport.Name
+	if name == "" {
+		name = cleanRoomName
+	}
+	command := Command{Agent: Agent{ID: provider.CleanRoomAgent, Name: name}}
+	return connect(ctx, key, command, transport, true)
+}
+
+// connect runs the ACP handshake over a transport.
+func connect(ctx context.Context, key string, command Command, transport *Transport, isolated bool) (*process, error) {
 	tail := newStderrTail()
-	go func() {
-		defer close(tail.done)
-		defer func() { _ = stderrRead.Close() }()
-		_, _ = io.Copy(tail, stderrRead)
-	}()
+	if transport.Stderr != nil {
+		go func() {
+			defer close(tail.done)
+			if closer, ok := transport.Stderr.(io.Closer); ok {
+				defer func() { _ = closer.Close() }()
+			}
+			_, _ = io.Copy(tail, transport.Stderr)
+		}()
+	} else {
+		close(tail.done)
+	}
 	p := &process{
 		key: key, command: command, stderr: tail,
+		root: transport.Root, isolated: isolated,
 		done: make(chan struct{}),
-		stop: stop, wait: wait, in: stdin, out: stdout,
+		stop: transport.Stop, wait: transport.Wait, in: transport.In, out: transport.Out,
 		lastUsed: time.Now(),
 	}
 	p.client = newClientHandler(p)
-	p.conn = acp.NewClientSideConnection(p.client, stdin, stdout)
+	p.conn = acp.NewClientSideConnection(p.client, transport.In, transport.Out)
 	go func() {
 		select {
 		case <-p.conn.Done():
@@ -105,27 +144,38 @@ func startProcess(ctx context.Context, key string, command Command) (*process, e
 		case <-p.done:
 		}
 	}()
+	if transport.Refusals != nil {
+		go p.showRefusals(transport.Refusals)
+	}
 
 	initCtx, cancel := context.WithTimeout(ctx, initializeTimeout)
 	defer cancel()
 	title := "Crude"
-	init, err := p.conn.Initialize(initCtx, acp.InitializeRequest{
-		ProtocolVersion: acp.ProtocolVersionNumber,
-		ClientInfo:      &acp.Implementation{Name: "crude", Title: &title, Version: buildinfo.Version},
-		ClientCapabilities: acp.ClientCapabilities{
-			Fs:          acp.FileSystemCapabilities{ReadTextFile: !command.OwnReads, WriteTextFile: true},
-			Terminal:    true,
-			Elicitation: &acp.ElicitationCapabilities{Form: &acp.ElicitationFormCapabilities{}},
-			Plan:        &acp.PlanCapabilities{},
-			Session: &acp.ClientSessionCapabilities{
-				Compaction: &acp.CompactionCapabilities{},
-				Notices:    &acp.NoticeCapabilities{},
-				TokenUsage: &acp.TokenUsageCapabilities{},
-			},
-			// An agent that runs commands in a shell of its own sends what
-			// they print, in pieces.
-			Meta: acp.Meta{"terminal_output_delta": json.RawMessage("true")},
+	capabilities := acp.ClientCapabilities{
+		Fs:          acp.FileSystemCapabilities{ReadTextFile: !command.OwnReads, WriteTextFile: true},
+		Terminal:    true,
+		Elicitation: &acp.ElicitationCapabilities{Form: &acp.ElicitationFormCapabilities{}},
+		Plan:        &acp.PlanCapabilities{},
+		Session: &acp.ClientSessionCapabilities{
+			Compaction: &acp.CompactionCapabilities{},
+			Notices:    &acp.NoticeCapabilities{},
+			TokenUsage: &acp.TokenUsageCapabilities{},
 		},
+		// An agent that runs commands in a shell of its own sends what
+		// they print, in pieces.
+		Meta: acp.Meta{"terminal_output_delta": json.RawMessage("true")},
+	}
+	if isolated {
+		// The clean room keeps its own copy of the workspace and runs its own
+		// commands. It never reaches this computer's files or terminals.
+		capabilities.Fs = acp.FileSystemCapabilities{}
+		capabilities.Terminal = false
+		capabilities.Meta = nil
+	}
+	init, err := p.conn.Initialize(initCtx, acp.InitializeRequest{
+		ProtocolVersion:    acp.ProtocolVersionNumber,
+		ClientInfo:         &acp.Implementation{Name: "crude", Title: &title, Version: buildinfo.Version},
+		ClientCapabilities: capabilities,
 	})
 	if err != nil {
 		_ = p.close()
@@ -141,6 +191,39 @@ func startProcess(ctx context.Context, key string, command Command) (*process, e
 	p.init, p.steers = init, steersTurns(init)
 	return p, nil
 }
+
+// showRefusals shows each refused guest message in the running turn of its
+// session. A refusal with no running turn stays in the audit log only.
+func (p *process) showRefusals(refusals <-chan Refusal) {
+	for {
+		select {
+		case <-p.done:
+			return
+		case refusal, ok := <-refusals:
+			if !ok {
+				return
+			}
+			route := p.client.find(acp.SessionId(refusal.Session))
+			if route == nil {
+				continue
+			}
+			if sink, ok := route.current().(*turnSink); ok && sink != nil {
+				sink.refused(refusal.Text)
+			}
+		}
+	}
+}
+
+// agentDir is the session folder to send to the agent for a host folder.
+func (p *process) agentDir(cwd string) string {
+	if p.root != "" {
+		return p.root
+	}
+	return cwd
+}
+
+// displayPath shows an agent's path as Crude shows it to the person.
+func (p *process) displayPath(name string) string { return relativeToRoot(p.root, name) }
 
 // steersTurns reports whether the agent offers the steering extension.
 func steersTurns(init acp.InitializeResponse) bool {

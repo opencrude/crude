@@ -54,13 +54,18 @@ func (m *App) agentLabel(node *agentstate.Node) string {
 	if node != nil && m.drivenAgent(node.ID) {
 		label = ui.DrivenIcon.ForFont(nerd) + " " + label
 	}
+	if node != nil {
+		if _, ok := m.cleanRoomOfAgent(node.ID); ok {
+			label = ui.CleanRoomIcon.ForFont(nerd) + " " + label
+		}
+	}
 	if node != nil && m.incognitoAgent(node.ID) && label != "Errand" {
 		return ui.IncognitoIcon.ForFont(nerd) + " " + label
 	}
 	return label
 }
 
-// agentName is agentLabel without the Incognito and MCP marks, for a
+// agentName is agentLabel without the Incognito, MCP and clean room marks, for a
 // surface that shows the marks on its own, such as the phone app bar.
 func (m *App) agentName(node *agentstate.Node) string {
 	if node != nil && node.IsOrchestrator() && workspace.SessionIsErrand(m.ws.SessionsByAgent()[node.ID]) {

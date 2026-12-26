@@ -1,0 +1,120 @@
+{
+  "microsandbox": {
+    "version": "0.8.7",
+    "release": "https://github.com/superradcompany/microsandbox/releases/download/v0.8.7/",
+    "bundles": {
+      "linux-amd64": {
+        "file": "microsandbox-linux-x86_64.tar.gz",
+        "sha256": "7a7b6914f58bc0806585b128ce99b26088b2572a42be87531ef4424281b42572"
+      },
+      "linux-arm64": {
+        "file": "microsandbox-linux-aarch64.tar.gz",
+        "sha256": "32df073f60645ba4be28b10beac30b47b6ea2d1511d42064efc9a49cdf7ead6d"
+      },
+      "darwin-arm64": {
+        "file": "microsandbox-darwin-aarch64.tar.gz",
+        "sha256": "1956b5435c507b37953a03042d4ef9b82a9874a7016432a893552cd927f8a37f"
+      },
+      "windows-amd64": {
+        "file": "microsandbox-windows-x86_64.tar.gz",
+        "sha256": "a8504e2559896920c86908d69eb03c5ebb853cd7ea66cee9dbbec083b595752e"
+      },
+      "windows-arm64": {
+        "file": "microsandbox-windows-aarch64.tar.gz",
+        "sha256": "27e16fb0a6f434d9bd0276e36664c506d5d783709b307105caafd75a065dd4ed"
+      }
+    }
+  },
+  "image": "buildpack-deps:bookworm-scm",
+  "cpus": 4,
+  "memory": "4G",
+  "root_disk": "16G",
+  "registries": [
+    "registry.npmjs.org",
+    "registry.yarnpkg.com",
+    "pypi.org",
+    "files.pythonhosted.org",
+    "proxy.golang.org",
+    "sum.golang.org",
+    "index.crates.io",
+    "static.crates.io",
+    "crates.io",
+    "rubygems.org",
+    "repo.maven.apache.org",
+    "repo1.maven.org",
+    "plugins.gradle.org",
+    "api.nuget.org",
+    "github.com",
+    "codeload.github.com",
+    "objects.githubusercontent.com",
+    "deb.debian.org",
+    "security.debian.org"
+  ],
+  "second_look": [
+    {
+      "path": ".envrc",
+      "match": "name",
+      "reason": "direnv runs this file when you enter the folder"
+    },
+    {
+      "path": ".env",
+      "match": "name-and-variants",
+      "reason": "programs on this computer read environment values from this file"
+    },
+    {
+      "path": ".vscode/",
+      "match": "folder",
+      "reason": "editors run tasks and settings from this folder"
+    },
+    {
+      "path": ".idea/",
+      "match": "folder",
+      "reason": "JetBrains IDEs run run configurations from this folder"
+    },
+    {
+      "path": ".devcontainer/",
+      "match": "folder",
+      "reason": "development container tools run this configuration"
+    },
+    {
+      "path": ".github/workflows/",
+      "match": "folder",
+      "reason": "GitHub runs these workflows with the repository's secrets"
+    },
+    {
+      "path": ".gitlab-ci.yml",
+      "match": "name",
+      "reason": "GitLab runs this pipeline with the repository's secrets"
+    },
+    {
+      "path": ".husky/",
+      "match": "folder",
+      "reason": "Git hooks run these scripts on this computer"
+    },
+    {
+      "path": ".pre-commit-config.yaml",
+      "match": "name",
+      "reason": "pre-commit runs these hooks on this computer"
+    },
+    {
+      "path": ".gitattributes",
+      "match": "name",
+      "reason": "Git can run filter programs that this file names"
+    },
+    {
+      "path": ".gitmodules",
+      "match": "name",
+      "reason": "Git fetches the submodules that this file names"
+    },
+    {
+      "path": ".npmrc",
+      "match": "name",
+      "reason": "npm reads registry addresses and tokens from this file"
+    },
+    {
+      "path": ".crude/",
+      "match": "folder",
+      "reason": "Crude reads this folder's settings"
+    }
+  ]
+}

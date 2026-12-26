@@ -574,6 +574,16 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.openLocalSession(msg)
 	case remoteSessionReadyMsg:
 		return m, m.applyRemoteSession(msg)
+	case cleanRoomStatusMsg:
+		cmds = append(cmds, m.applyCleanRoomStatus(msg))
+	case cleanRoomEnteredMsg:
+		cmds = append(cmds, m.selectCleanRoomAccount(msg))
+	case cleanRoomDiscardedMsg:
+		cmds = append(cmds, m.applyCleanRoomDiscarded(msg))
+	case cleanRoomReviewMsg:
+		cmds = append(cmds, m.applyCleanRoomReview(msg))
+	case cleanRoomAppliedMsg:
+		cmds = append(cmds, m.applyCleanRoomApplied(msg))
 	case agentSessionsMsg:
 		return m, m.applyAgentSessions(msg)
 	case unusedAgentClosedMsg:
@@ -1611,6 +1621,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 	case navigationResultMsg:
 		m.handleNavigationResult(msg)
+	case navigationWaitMsg:
+		cmds = append(cmds, m.retryNavigation(msg))
 	case navigationTargetMsg:
 		cmds = append(cmds, m.handleNavigationTarget(msg))
 	case navigation.OpenMsg:

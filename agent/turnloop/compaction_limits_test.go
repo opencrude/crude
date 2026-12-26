@@ -428,7 +428,7 @@ func newConcurrencyErrand(t *testing.T, protocol string, limit int32, latency ti
 		go func() {
 			select {
 			case <-saturation:
-			case <-time.After(4 * time.Second):
+			case <-time.After(waveTimeout):
 				t.Errorf("first wave did not reach capacity %d", limit)
 				releaseWave()
 			}
@@ -441,6 +441,16 @@ func newConcurrencyErrand(t *testing.T, protocol string, limit int32, latency ti
 	e.connection.SetContextWindow(40_000)
 	return e
 }
+
+// waveTimeout bounds the wait for the first wave of requests to reach the
+// provider's capacity. A request that reached capacity never waits for it; a
+// race build on a busy runner can take more than four seconds to start them.
+var waveTimeout = func() time.Duration {
+	if raceDetector {
+		return 30 * time.Second
+	}
+	return 4 * time.Second
+}()
 
 // The history is read once, in parts at the same time, and every section is
 // written from the same notes: a long compaction takes about as long as its

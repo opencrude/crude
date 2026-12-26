@@ -5,6 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"crude/workspace/fileio"
 )
 
 func TestWorkspaceEditRefusesChangedStagingFile(t *testing.T) {
@@ -102,5 +105,43 @@ func TestWorkspaceEditDoesNotOverwriteChangedCommittedTarget(t *testing.T) {
 	}
 	if data, err := os.ReadFile(a); err != nil || string(data) != "outside change" {
 		t.Fatalf("later change was overwritten: %q %v", data, err)
+	}
+}
+
+// A file action waits for a short change that holds the mutation lease, and
+// still refuses when the lease stays held.
+func TestCopyWaitsForAShortMutation(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "manual")
+	if err := os.MkdirAll(source, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "guide.txt"), []byte("guide"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ops := New(root, nil)
+	unlock, ok := fileio.TryLockMutation()
+	if !ok {
+		t.Fatal("the mutation lease is held at the start")
+	}
+	go func() {
+		time.Sleep(mutationWait / 5)
+		unlock()
+	}()
+	if result := ops.CopyPath(source, filepath.Join(root, "manual copy")); result.Err != nil {
+		t.Fatal("copy failed during a short change", result.Err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "manual copy", "guide.txt"))
+	if err != nil || string(data) != "guide" {
+		t.Fatalf("copy = %q, %v", data, err)
+	}
+
+	held, ok := fileio.TryLockMutation()
+	if !ok {
+		t.Fatal("the copy kept the mutation lease")
+	}
+	defer held()
+	if result := ops.CopyPath(source, filepath.Join(root, "manual copy 2")); result.Err == nil {
+		t.Fatal("copy ran while another change held the lease")
 	}
 }

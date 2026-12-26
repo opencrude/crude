@@ -60,6 +60,8 @@ documents to read before changing each area.
   lifetime, termination, completion delivery and bounded output.
 - [Agent Client Protocol](reference/acp.md) — Crude drives agent programs such as
   Claude Code and Codex, other programs drive Crude with `crude --acp`, and `/import`.
+- [Clean room](reference/clean-room.md) — `/cleanroom` runs a session's Crude in a
+  microsandbox virtual machine with a copy of the folder, behind an audited relay.
 - [MCP-driven agents](reference/mcp-driven-agents.md) — an app such as Gemini on
   the web drives a Crude agent with Crude's own tools through an MCP client account.
 - [Session commands](reference/session-commands.md) — Plan mode, verified goals,

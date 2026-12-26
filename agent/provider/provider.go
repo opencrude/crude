@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 
@@ -385,6 +386,42 @@ func (p *Provider) headerSource(proto Protocol, routeID string) func(ctx context
 		}
 		return headers, nil
 	}
+}
+
+// credentialRouteID is the session route that CredentialHeaders uses to tell
+// the headers that carry credentials from the ones that a session sets.
+const credentialRouteID = "crude-credential-headers"
+
+// CredentialHeaders resolves only the headers that carry this provider's
+// credentials: the authentication header, the account's configured headers
+// (whose values can be secret) and any session header that depends on the
+// signed-in identity. It refreshes OAuth when due. A header that a request of
+// this provider sends whatever the credential is, such as the protocol
+// version or a session id, is not in the result. Crude's clean room model
+// relay adds these headers to requests that come from a clean room, which
+// never holds a credential.
+func (p *Provider) CredentialHeaders(ctx context.Context) (http.Header, error) {
+	proto := p.Protocol()
+	full, err := p.headerSource(proto, credentialRouteID)(ctx)
+	if err != nil {
+		return nil, err
+	}
+	bare := protocolHeaders(proto)
+	if ss, ok := proto.(SessionScope); ok {
+		for key, values := range ss.SessionHeaders(AuthContext{}, credentialRouteID) {
+			for _, value := range values {
+				bare.Set(key, value)
+			}
+		}
+	}
+	out := http.Header{}
+	for key, values := range full {
+		if slices.Equal(bare.Values(key), values) {
+			continue
+		}
+		out[key] = slices.Clone(values)
+	}
+	return out, nil
 }
 
 // RequestHeaders resolves the complete header set a request from this

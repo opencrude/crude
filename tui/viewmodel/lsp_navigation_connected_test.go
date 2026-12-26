@@ -967,24 +967,25 @@ func TestConnectedNavigationFreshInvocationRejectsOldIdenticalSourceReply(t *tes
 	}
 }
 
+// A navigation asked while the edit is still syncing waits for the file to
+// sync and then runs on the synced text, with no second key press. The
+// provider never sees text that the core has not acknowledged, and the
+// acknowledged dirty text is not saved to disk.
 func TestConnectedNavigationWaitsForPendingSourceButPermitsAcknowledgedDirtySource(t *testing.T) {
 	f := newNavigationConnectedFixture(t, navigationConnectedPoint, "\t😀name\r\n")
 	one := f.shells[0]
 	f.main.InsertRune('X') // Deliberately not submitted: no canonical source authority.
-	f.key(t, tea.KeyPressMsg{Code: ';', Mod: tea.ModAlt})
+	_, cmd := one.app.Update(tea.KeyPressMsg{Code: ';', Mod: tea.ModAlt})
 	f.engine.mu.Lock()
 	calls := len(f.engine.navigationCalls)
 	f.engine.mu.Unlock()
-	if calls != 0 || one.app.lsp.navigation != nil {
-		t.Fatal("pending optimistic text reached the provider")
+	if calls != 0 || one.app.lsp.navigation != nil || cmd == nil {
+		t.Fatal("pending optimistic text reached the provider, or navigation did not wait", calls)
 	}
-	runAppCommand(t, one.app, one.app.drainLiveEditorCommands())
+	runAppCommand(t, one.app, cmd)
 	remoteJourneyUntil(t, f.shells, func() bool {
-		_, ready := f.main.CurrentInsightSource()
-		return ready && f.main.Value() == "package journey\n\nvar Xold = 1\n"
+		return one.app.lsp.navigation != nil && one.app.lsp.navigation.shown
 	})
-	f.synchronize(t, f.engine.main)
-	f.open(t, tea.KeyPressMsg{Code: ';', Mod: tea.ModAlt})
 	f.engine.mu.Lock()
 	call := f.engine.navigationCalls[len(f.engine.navigationCalls)-1]
 	f.engine.mu.Unlock()
@@ -994,6 +995,20 @@ func TestConnectedNavigationWaitsForPendingSourceButPermitsAcknowledgedDirtySour
 	disk, err := os.ReadFile(f.engine.main)
 	if err != nil || string(disk) != renameConnectedMain {
 		t.Fatal("navigation silently saved acknowledged dirty source", string(disk), err)
+	}
+
+	// A wait that the person left behind does nothing.
+	one.app.closeNavigation()
+	line, col := f.main.LSPCursorPosition()
+	left := navigationWaitMsg{sequence: one.app.lsp.navigationWait, kind: insight.LSPNavigationDefinition,
+		editor: f.main, revision: f.main.Revision(), line: line, col: col + 1, until: time.Now().Add(time.Second)}
+	if one.app.retryNavigation(left) != nil || one.app.lsp.navigation != nil {
+		t.Fatal("a wait at a place the person left started a navigation")
+	}
+	old := navigationWaitMsg{sequence: one.app.lsp.navigationWait - 1, kind: insight.LSPNavigationDefinition,
+		editor: f.main, revision: f.main.Revision(), line: line, col: col, until: time.Now().Add(time.Second)}
+	if one.app.retryNavigation(old) != nil || one.app.lsp.navigation != nil {
+		t.Fatal("an older wait started a navigation after a newer one")
 	}
 }
 

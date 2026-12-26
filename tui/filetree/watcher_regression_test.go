@@ -91,3 +91,36 @@ func TestWatcherStopIsIdempotent(t *testing.T) {
 		t.Fatal("watcher Done channel was not closed")
 	}
 }
+
+// A new hidden folder, such as a copy's staging folder, gets no watch of its
+// own, as Start gives it none. A new visible folder gets one.
+func TestWatcherDoesNotWatchNewHiddenFolders(t *testing.T) {
+	root := t.TempDir()
+	w := NewWatcher(root)
+	if err := w.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer w.Stop()
+	hidden := filepath.Join(root, ".guide copy.copy-1")
+	visible := filepath.Join(root, "guide copy")
+	for _, dir := range []string{hidden, visible} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	watched := func(dir string) bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.watchedDirs[dir]
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !watched(visible) {
+		if time.Now().After(deadline) {
+			t.Fatal("the new visible folder got no watch")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if watched(hidden) {
+		t.Fatal("the new hidden staging folder got a watch")
+	}
+}

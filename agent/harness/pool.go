@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"crude/agent/provider"
 	"crude/agent/turnloop"
 )
 
@@ -163,8 +164,16 @@ func (p *Pool) start(call *startCall, want launch) {
 	close(call.done)
 }
 
-// launch finds the program of an agent, starts it and runs the handshake.
+// launch finds the program of an agent, starts it and runs the handshake. A
+// clean room starts its virtual machine instead.
 func (p *Pool) launch(ctx context.Context, want launch, report func(string)) (*process, error) {
+	if room := want.address.CleanRoom; room != nil {
+		proc, err := startCleanRoom(ctx, want.key, CleanRoom{Address: *room, Workspace: want.workspace}, report)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			return nil, turnloop.ExternalSetupError(err)
+		}
+		return proc, err
+	}
 	command, err := p.Installer.Resolve(ctx, want.address, report)
 	if err != nil {
 		return nil, turnloop.ExternalSetupError(err)
@@ -173,6 +182,22 @@ func (p *Pool) launch(ctx context.Context, want launch, report func(string)) (*p
 		return nil, turnloop.ExternalSetupError(err)
 	}
 	return startProcess(ctx, want.key, command)
+}
+
+// Forget closes the process of a clean room's workspace folder, so that
+// nothing still holds the clean room when it is discarded.
+func (p *Pool) Forget(address provider.AgentAddress, workspace string) {
+	p.init()
+	key := launch{address: address, key: address.String()}.inWorkspace(workspace).key
+	p.mu.Lock()
+	proc, ok := p.procs[key]
+	if ok {
+		delete(p.procs, key)
+	}
+	p.mu.Unlock()
+	if ok {
+		_ = proc.close()
+	}
 }
 
 // drop closes a process that failed, so the next turn starts a fresh one.

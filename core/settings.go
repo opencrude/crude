@@ -251,7 +251,15 @@ func publicSessionSet(value session.SettingsSnapshotSet) coreprotocol.SessionSet
 func publicAccount(value provider.Account) coreprotocol.AccountView {
 	connection := provider.CloneTemplate(value.Connection)
 	connection.Headers, connection.ExtraBody = nil, nil
-	connection.ProviderURL = publicURL(connection.ProviderURL)
+	if _, room := provider.CleanRoomOf(connection); room {
+		// A clean room address names accounts, a network policy and hosts.
+		// It holds no secret, and shells need it whole to show the clean
+		// room's badge and its network.
+		address, _ := provider.ParseAgentAddress(connection.ProviderURL)
+		connection.ProviderURL = address.String()
+	} else {
+		connection.ProviderURL = publicURL(connection.ProviderURL)
+	}
 	return coreprotocol.AccountView{ModelTiers: provider.CachedTierRoster(value), ID: value.ID, ProviderID: value.ProviderID, Label: value.Label, Revision: entityRevision(value), Connection: connection, APIKeyPresent: value.APIKey != "", OAuthPresent: value.OAuth != nil, HeaderNames: coreprotocol.SecretNames(value.Connection.Headers), ExtraBodyPresent: len(value.Connection.ExtraBody) != 0}
 }
 

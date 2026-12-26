@@ -252,9 +252,12 @@ func (w *Watcher) handleRawEvent(rawEvent fsnotify.Event) {
 
 	w.mu.Lock()
 
-	// For Create events on directories, auto-add to the watch list.
+	// For Create events on directories, auto-add to the watch list. Hidden
+	// directories are skipped, as Start skips them. A hidden directory is
+	// often a staging folder that Crude or another program renames at once,
+	// and on Windows a watch handle on it can make that rename fail.
 	if rawEvent.Op&fsnotify.Create != 0 {
-		if isDir(rawEvent.Name) {
+		if isDir(rawEvent.Name) && !isHiddenDir(rawEvent.Name) {
 			_ = w.addWatchLocked(rawEvent.Name)
 		}
 	}

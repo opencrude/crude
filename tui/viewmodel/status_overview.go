@@ -696,6 +696,9 @@ func (m *App) footerHelpSegments() []shellfooter.Segment {
 			if m.ws.PlanModeForAgent(agentID) {
 				segments = append(segments, shellfooter.Segment{Text: "Plan · next turn", Role: ui.ColorAccent2, Priority: 0})
 			}
+			if text := m.cleanRoomFooter(agentID); text != "" {
+				segments = append(segments, shellfooter.Segment{Text: text, Role: ui.ColorAccent2, Priority: 0})
+			}
 			if text, role := speedIndicator(m.speedForAgent(agentID), panelchrome.NerdFont(m.Theme)); text != "" {
 				segments = append(segments, shellfooter.Segment{Text: text, Role: role, Priority: 0})
 			}

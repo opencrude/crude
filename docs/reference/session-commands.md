@@ -3,7 +3,7 @@
 > Status: Current reference — Plan mode, verified goals, scheduled loops, session fork, and where commands live.
 
 The composer's slash commands act on the selected session (`/plan`, `/goal`, `/loop`,
-`/fork`, `/import`, `/incognito`, `/clear`, `/compact`, `/retry`, `/undo`, `/history`, `/memory`,
+`/fork`, `/import`, `/cleanroom`, `/incognito`, `/clear`, `/compact`, `/retry`, `/undo`, `/history`, `/memory`,
 `/skills`, `/mcps`, `/settings`, `/persistent`, `/fast`, `/ultrafast`, `/flex`, `/yolo`). A command can be typed
 anywhere in a draft. Type `/` at the start of the draft or after whitespace
 to open the full-width list immediately. It shows up to eight matches at a time.
@@ -538,6 +538,24 @@ state the agent's turn is in.
 - An active goal is kept but waits for the user in the fork.
 - The core method is `session.fork`; it runs through the same lifecycle job
   as `session.open`.
+
+## Clean room (`/cleanroom`)
+
+- `/cleanroom` runs the session's main agent in the folder's clean room: Crude
+  in a virtual machine with a copy of the folder ([clean room](clean-room.md)).
+  On a session that is not in a clean room, it asks for the network (**No
+  network**, **Package registries only**, **Full network**), saves a clean room
+  account for the session's account when none exists, and selects it for the
+  session's main agent. The conversation continues in the clean room.
+- In a clean room it offers **Review changes and bring them back**, **Leave
+  the clean room** (the clean room keeps its changes), **Delete the clean
+  room** (shared confirm) and **About this clean room**.
+- A session whose main agent is an agent program, or that has no account, gets
+  a notice that names the next step.
+- The core methods are `clean_room.status`, `clean_room.review`,
+  `clean_room.apply` and `clean_room.discard`. A review is used one time;
+  `clean_room.apply` refuses a review that is not the latest one or whose files
+  changed.
 
 ## Import (`/import`)
 

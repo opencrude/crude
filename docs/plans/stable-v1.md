@@ -149,6 +149,20 @@ workspace changes, plans and output paint through chat rows, and cancel and
 resume follow run recovery. The credentials note is in the ACP reference.
 Open: the live journeys with real subscriptions on Linux and Windows.
 
+The trampoline is the [clean room](../reference/clean-room.md) (`/cleanroom`):
+the host core drives `crude --acp` in a microsandbox virtual machine through an
+audited relay. The relay records one line per message in each direction and
+refuses file, terminal and forged-session requests with a visible step in the
+turn. Credentials stay on the host: a model relay adds them to the clean
+room's requests. The network is off by default, with registries-only and
+public settings. Changes come back only after review, with a safety snapshot.
+`TestCleanRoomEndToEnd` is the escape suite on a test runtime, and
+`TestCleanRoomInARealMachine` runs it in a real machine in CI on Linux with
+KVM, including a direct network attempt and a read of a host path. Open: live
+runs on Windows (Windows Hypervisor Platform) and macOS (Apple silicon), which
+CI cannot run; clipboard and keyring checks (the machine has neither); snapshot
+and fork; and the Gate 1 overhead measurement.
+
 ## Gate 3: history import
 
 **Requirement.** A person can bring sessions from the coding agents they already
