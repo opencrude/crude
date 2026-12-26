@@ -1,0 +1,177 @@
+package core
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"crude/agent/provider"
+	"crude/agent/session"
+	"crude/core/coreclient"
+	"crude/core/coreprotocol"
+	"crude/internal/audio"
+	"crude/types/setting"
+	"crude/types/voicelink"
+	"crude/workspace"
+)
+
+// voiceServer is an OpenAI-compatible endpoint that speaks a tone and
+// transcribes every upload as the same words.
+func voiceServer(t *testing.T) *httptest.Server {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/audio/speech":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["input"] == "" || body["voice"] != "alloy" {
+				http.Error(w, `{"error":{"message":"bad request"}}`, http.StatusBadRequest)
+				return
+			}
+			pcm := make([]byte, 0, 2*4800)
+			for i := range 4800 {
+				pcm = binary.LittleEndian.AppendUint16(pcm, uint16(int16(8000*math.Sin(float64(i)/8))))
+			}
+			_, _ = w.Write(pcm)
+		case "/v1/audio/transcriptions":
+			_ = r.ParseMultipartForm(32 << 20)
+			_ = json.NewEncoder(w).Encode(map[string]string{"text": "open the readme"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func voiceRuntimeClient(t *testing.T, url string) (*coreclient.Client, string) {
+	t.Helper()
+	setCoreTestHome(t, t.TempDir())
+	root := t.TempDir()
+	account := provider.Account{ID: "local", ProviderID: "custom", Label: "Local speech", APIKey: "key",
+		Connection: provider.Template{Name: "Local speech", ProviderURL: url + "/v1", APIStandard: "openai", AuthType: provider.AuthBearer}}
+	accounts := map[string]provider.Account{"local": account}
+	r, err := New(func(root string) (*workspace.Workspace, error) {
+		ws := workspace.NewWorkspace(root, "", "voice-test", setting.Settings{}, coreTestLogger{})
+		ws.SetAppDefaults(setting.App{Accounts: accounts, Voice: setting.Voice{
+			Speech:        setting.VoiceRoute{AccountID: "local", Model: "tts-1"},
+			Transcription: setting.VoiceRoute{AccountID: "local", Model: "whisper-1"},
+		}})
+		ws.SetBackendConfig(&session.Config{Accounts: accounts}, t.TempDir())
+		return ws, nil
+	}, filepath.Join(t.TempDir(), "receipts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	a, b := net.Pipe()
+	go func() { _ = ServeConnection(t.Context(), r, b) }()
+	client, err := coreclient.Dial(t.Context(), coreclient.SingleCarrier(a), "voice-client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	var attached coreprotocol.AttachResult
+	if err := client.Call(t.Context(), "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, &attached); err != nil {
+		t.Fatal(err)
+	}
+	return client, attached.WorkspaceID
+}
+
+func TestVoiceStreamSpeaksText(t *testing.T) {
+	server := voiceServer(t)
+	client, id := voiceRuntimeClient(t, server.URL)
+	stream, err := client.OpenVoice(t.Context(), id, voicelink.Start{Activity: voicelink.ActivitySpeak})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	ready, err := stream.Recv()
+	if err != nil || ready.Ready == nil || ready.Ready.Account != "Local speech" || ready.Ready.Voice != "alloy" {
+		t.Fatalf("first message %+v, %v", ready, err)
+	}
+	if err := stream.Send(voicelink.Up{Text: "Hello there."}); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Send(voicelink.Up{Flush: true}); err != nil {
+		t.Fatal(err)
+	}
+	samples := 0
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case <-deadline:
+			t.Fatalf("no Spoken after %d samples", samples)
+		default:
+		}
+		m, err := stream.Recv()
+		if err != nil {
+			t.Fatalf("recv after %d samples: %v", samples, err)
+		}
+		samples += len(m.Audio) / 2
+		if m.Spoken {
+			break
+		}
+	}
+	if samples != 4800 {
+		t.Fatalf("played %d samples, want the 4800 the service sent", samples)
+	}
+}
+
+func TestVoiceStreamTranscribesATurn(t *testing.T) {
+	server := voiceServer(t)
+	client, id := voiceRuntimeClient(t, server.URL)
+	stream, err := client.OpenVoice(t.Context(), id, voicelink.Start{Activity: voicelink.ActivityTranscribe, PushToTalk: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if m, err := stream.Recv(); err != nil || m.Ready == nil {
+		t.Fatalf("first message %+v, %v", m, err)
+	}
+	speech := make([]int16, audio.LinkRate)
+	for i := range speech {
+		speech[i] = int16(6000 * math.Sin(float64(i)/5))
+	}
+	for i := 0; i < len(speech); i += audio.FrameSamples {
+		if err := stream.Send(voicelink.Up{Audio: audio.Bytes(speech[i : i+audio.FrameSamples])}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := stream.Send(voicelink.Up{Commit: true}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		m, err := stream.Recv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Heard != nil && m.Heard.Final {
+			if strings.TrimSpace(m.Heard.Text) != "open the readme" {
+				t.Fatalf("heard %q", m.Heard.Text)
+			}
+			return
+		}
+	}
+}
+
+func TestVoiceStreamRefusesWithoutAnAccount(t *testing.T) {
+	client, id := voiceRuntimeClient(t, "http://127.0.0.1:1")
+	stream, err := client.OpenVoice(t.Context(), id, voicelink.Start{Activity: voicelink.ActivityConverse, Route: setting.VoiceRoute{AccountID: "gone"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	m, err := stream.Recv()
+	if err == nil || m.Fault == "" || errors.Is(err, io.EOF) {
+		t.Fatalf("got %+v, %v; want a fault", m, err)
+	}
+}

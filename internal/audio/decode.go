@@ -54,7 +54,7 @@ func Decode(ctx context.Context, data []byte, mime string) (Clip, error) {
 }
 
 func mimeRate(mime string) int {
-	for _, part := range strings.Split(mime, ";") {
+	for part := range strings.SplitSeq(mime, ";") {
 		key, value, ok := strings.Cut(strings.TrimSpace(part), "=")
 		if ok && strings.TrimSpace(key) == "rate" {
 			n := 0

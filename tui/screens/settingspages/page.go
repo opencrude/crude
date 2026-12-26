@@ -28,6 +28,7 @@ const (
 	PageAcquisition   Page = "acquisition"
 	PageRemoteAccess  Page = "remote-access"
 	PageGit           Page = "git"
+	PageVoice         Page = "voice"
 )
 
 var pages = [...]Page{
@@ -38,7 +39,7 @@ var pages = [...]Page{
 	catNetworkCertificates: "certificates", catNetworkRemoteAccess: PageRemoteAccess,
 	catSafety: "safety", catAutoReviewPolicy: "auto-review", catLSP: "code-intelligence",
 	catLanguageServers: PageLanguageTools, catSkills: PageSkills, catMCP: PageMCP,
-	catSources: PageSources, catAcquisition: PageAcquisition,
+	catSources: PageSources, catAcquisition: PageAcquisition, catVoice: PageVoice,
 }
 
 // Icon returns the page's tab glyph. With a plain terminal font, keep the
@@ -73,6 +74,7 @@ var pageIcons = map[Page]string{
 	"proxy":             "\uf0ec",     // exchange
 	"certificates":      "\uf0a3",     // certificate
 	"remote-access":     "\uf108",     // desktop
+	PageVoice:           "\uf130",     // microphone
 }
 
 // CapabilityPage returns the Settings category for a capability kind.

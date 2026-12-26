@@ -534,4 +534,6 @@ var AgentTools = []ToolDef{
 			}`),
 		},
 	},
+	generateSpeechTool,
+	transcribeAudioTool,
 }

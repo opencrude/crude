@@ -76,9 +76,9 @@ func (c *Client) dialLive(ctx context.Context, config ConversationConfig) (Conve
 			_ = l.closer()
 			var reason websocket.CloseError
 			if errors.As(err, &reason) && reason.Reason != "" {
-				return nil, fmt.Errorf("Gemini Live refused the session: %s", shorten(reason.Reason, 240))
+				return nil, fmt.Errorf("the Gemini Live service refused the session: %s", shorten(reason.Reason, 240))
 			}
-			return nil, fmt.Errorf("Gemini Live did not start: %w", err)
+			return nil, fmt.Errorf("the Gemini Live session did not start: %w", err)
 		}
 		var message map[string]json.RawMessage
 		if json.Unmarshal(data, &message) == nil {
@@ -256,7 +256,7 @@ func (l *live) read(conn *websocket.Conn) {
 				reason = fmt.Errorf("the Gemini Live connection closed: %w", err)
 				var ce websocket.CloseError
 				if errors.As(err, &ce) && ce.Reason != "" {
-					reason = fmt.Errorf("Gemini Live ended the session: %s", shorten(ce.Reason, 240))
+					reason = fmt.Errorf("the Gemini Live service ended the session: %s", shorten(ce.Reason, 240))
 				}
 			}
 			return
@@ -288,7 +288,7 @@ func (l *live) handle(m liveMessage) {
 		}
 	}
 	if m.GoAway != nil {
-		l.emit(Event{Kind: EventError, Err: fmt.Errorf("Gemini Live will end this session in %s", m.GoAway.TimeLeft)})
+		l.emit(Event{Kind: EventError, Err: fmt.Errorf("the Gemini Live service ends this session in %s", m.GoAway.TimeLeft)})
 	}
 	sc := m.ServerContent
 	if sc == nil {

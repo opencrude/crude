@@ -168,6 +168,8 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					return m, nil
 				case "memory.browse":
 					return m.toggleMemoryBrowser()
+				case "voice.talk":
+					return m, m.toggleVoiceTalk()
 				case "file.attach":
 					target := m.focusedDraft()
 					if target.store() == nil {

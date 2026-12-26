@@ -50,6 +50,11 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 		return pageOwnership{include: include, exclude: append([][]string{{"ui", "desktop_notifications"}, {"ui", "usage_account"}, {"ui", "skip_lfs_track_confirmation"}}, appearanceUIPaths...)}, true
 	case catNotifications:
 		return pageOwnership{include: [][]string{{"ui", "desktop_notifications"}}}, true
+	case catVoice:
+		if scope != setting.ScopeApplication {
+			return pageOwnership{}, false // a workspace cannot change voice
+		}
+		return pageOwnership{include: [][]string{{"voice"}}}, true
 	case catGit:
 		// The Git panel owns the repositories that a workspace leaves out.
 		return pageOwnership{include: [][]string{{"git"}, {"ui", "skip_lfs_track_confirmation"}, {"safety", "agent_commits"}, {"safety", "agent_pushes"}}, exclude: [][]string{{"git", "excluded"}}}, true

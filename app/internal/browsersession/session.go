@@ -49,7 +49,14 @@ type Events interface {
 	Ahead(rows termstream.Ahead)
 	// RunOn moves the shell to the place that the person chose.
 	RunOn(choice string)
+	// Sound drives the page's microphone and speakers: a checked
+	// KindSound payload. The page answers with Session.Audio.
+	Sound(payload []byte)
 }
+
+// maxQueuedAudio is how much device audio may wait for the link (about a
+// second). Audio is live: a period that cannot go soon is dropped.
+const maxQueuedAudio = 48 << 10
 
 // maxQueuedInput bounds input that the link has not yet taken. A paste
 // larger than this ends the session instead of growing without limit.
@@ -236,6 +243,11 @@ func (s *Session) serve(parent, ctx context.Context, conn io.ReadWriteCloser) (t
 				return termstream.Close{}, fmt.Errorf("%w: unknown place for the shell", termstream.ErrFrame)
 			}
 			s.events.RunOn(choice)
+		case termstream.KindSound:
+			if !termstream.ValidSound(frame.Data) {
+				return termstream.Close{}, fmt.Errorf("%w: sound frame", termstream.ErrFrame)
+			}
+			s.events.Sound(frame.Data)
 		case termstream.KindClose:
 			c, err := termstream.DecodeClose(frame.Data)
 			if err != nil {
@@ -386,6 +398,20 @@ func (s *Session) Resize(size termstream.Size) {
 // Event reports a page event, such as a click on a notification.
 func (s *Session) Event(e termstream.Event) {
 	s.enqueue(termstream.KindEvent, termstream.EncodeEvent(e))
+}
+
+// Audio sends one period of the page's sound devices (a KindAudio
+// payload). A period that would wait behind a busy link is dropped.
+func (s *Session) Audio(p []byte) {
+	if _, err := termstream.DecodeAudio(p); err != nil {
+		return
+	}
+	s.mu.Lock()
+	busy := s.queued+len(p) > maxQueuedAudio
+	s.mu.Unlock()
+	if !busy {
+		s.enqueue(termstream.KindAudio, append([]byte(nil), p...))
+	}
 }
 
 // Close ends the session.

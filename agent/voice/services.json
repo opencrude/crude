@@ -171,7 +171,6 @@
       "pcm": {"format": "pcm", "rate": 24000, "encoding": "f32le"},
       "files": ["wav", "mp3", "flac", "opus"],
       "max_text": 1500,
-      "voices_path": "audio/voices",
       "models": [{"id": "voxtral-mini-tts-3", "name": "Voxtral Mini TTS"}],
       "default_model": "voxtral-mini-tts-3",
       "voices": [{"id": "fr_marie_neutral", "name": "Marie (French)"}],
@@ -274,7 +273,6 @@
       "files": ["mp3", "wav"],
       "speed": [0.7, 1.5],
       "max_text": 60000,
-      "voices_path": "tts/voices",
       "models": [{"id": "grok-tts", "name": "Grok speech"}],
       "default_model": "grok-tts",
       "voices": [

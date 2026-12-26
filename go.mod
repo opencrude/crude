@@ -31,7 +31,6 @@ require (
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 	github.com/google/pprof v0.0.0-20261207092506-5fc685c84086 // indirect
 	github.com/gorilla/css v1.0.1 // indirect
-	github.com/hajimehoshi/go-mp3 v0.3.4 // indirect
 	github.com/jbenet/go-context v0.0.0-20150711004518-d14ea06fba99 // indirect
 	github.com/jolestar/go-commons-pool/v2 v2.1.2 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
@@ -56,11 +55,8 @@ require (
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/pion/datachannel v1.6.4 // indirect
 	github.com/pion/dtls/v3 v3.1.16 // indirect
-	github.com/pion/ice/v4 v4.4.10 // indirect
 	github.com/pion/interceptor v0.1.53 // indirect
-	github.com/pion/logging v0.2.4 // indirect
 	github.com/pion/mdns/v2 v2.2.2 // indirect
-	github.com/pion/opus v0.2.0 // indirect
 	github.com/pion/randutil v0.1.0 // indirect
 	github.com/pion/rtcp v1.2.21 // indirect
 	github.com/pion/rtp v1.10.6 // indirect
@@ -70,7 +66,6 @@ require (
 	github.com/pion/stun/v4 v4.0.1 // indirect
 	github.com/pion/transport/v5 v5.1.7 // indirect
 	github.com/pion/turn/v5 v5.1.4 // indirect
-	github.com/pion/webrtc/v4 v4.2.30 // indirect
 	github.com/pjbgf/sha1cd v0.6.0 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
@@ -176,6 +171,7 @@ require (
 	github.com/epilande/go-devicons v0.0.0-20250505162540-0661cab71a28
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gabriel-vasile/mimetype v1.4.8
+	github.com/gen2brain/malgo v0.11.28
 	github.com/go-enry/go-enry/v2 v2.9.6
 	github.com/go-fonts/dejavu v0.3.4
 	github.com/go-git/go-billy/v5 v5.9.0
@@ -187,6 +183,7 @@ require (
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/jsonschema-go v0.4.3
 	github.com/google/uuid v1.6.0
+	github.com/hajimehoshi/go-mp3 v0.3.4
 	github.com/jezek/xgb v1.3.1
 	github.com/junegunn/fzf v0.65.2
 	github.com/klauspost/compress v1.20.5
@@ -197,6 +194,10 @@ require (
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/nielsenko/tree-sitter-dart v0.3.0
 	github.com/numtide/tree-sitter-nix v0.5.0
+	github.com/pion/ice/v4 v4.4.10
+	github.com/pion/logging v0.2.4
+	github.com/pion/opus v0.2.0
+	github.com/pion/webrtc/v4 v4.2.30
 	github.com/r-lib/tree-sitter-r v1.3.0
 	github.com/restic/chunker v0.5.0
 	github.com/sergi/go-diff v1.3.2-0.20230802210424-5b0b94c5c0d3

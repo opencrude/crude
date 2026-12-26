@@ -97,7 +97,7 @@ func (c *Client) geminiSpeak(ctx context.Context, req SpeechRequest, sink Sink) 
 			return nil
 		}
 		if answer.PromptFeedback != nil && answer.PromptFeedback.BlockReason != "" {
-			return fmt.Errorf("Gemini declined to speak this text (%s)", answer.PromptFeedback.BlockReason)
+			return fmt.Errorf("the Gemini service declined to speak this text (%s)", answer.PromptFeedback.BlockReason)
 		}
 		for _, candidate := range answer.Candidates {
 			for _, part := range candidate.Content.Parts {
@@ -106,7 +106,7 @@ func (c *Client) geminiSpeak(ctx context.Context, req SpeechRequest, sink Sink) 
 				}
 				data, err := base64.StdEncoding.DecodeString(part.InlineData.Data)
 				if err != nil {
-					return fmt.Errorf("Gemini sent audio Crude cannot read: %w", err)
+					return fmt.Errorf("the Gemini service sent audio that Crude cannot read: %w", err)
 				}
 				samples, rate, err := geminiPCM(data, part.InlineData.MimeType)
 				if err != nil {
@@ -121,7 +121,7 @@ func (c *Client) geminiSpeak(ctx context.Context, req SpeechRequest, sink Sink) 
 		return nil
 	})
 	if err == nil && !spoke {
-		return errors.New("Gemini sent no audio. Check that the speech model is a TTS model in Settings > Voice")
+		return errors.New("the Gemini service sent no audio. Check that the speech model is a TTS model in Settings > Voice")
 	}
 	return err
 }
@@ -133,10 +133,10 @@ func geminiPCM(data []byte, mime string) ([]int16, int, error) {
 	}
 	rate := 24000
 	if _, params, ok := strings.Cut(strings.ToLower(mime), ";"); ok {
-		for _, p := range strings.Split(params, ";") {
+		for p := range strings.SplitSeq(params, ";") {
 			if key, value, ok := strings.Cut(strings.TrimSpace(p), "="); ok && key == "rate" {
 				if _, err := fmt.Sscanf(value, "%d", &rate); err != nil || rate <= 0 || rate > 192000 {
-					return nil, 0, fmt.Errorf("Gemini sent audio at an unknown rate %q", value)
+					return nil, 0, fmt.Errorf("the Gemini service sent audio at an unknown rate %q", value)
 				}
 			}
 		}
@@ -184,7 +184,7 @@ func (c *Client) geminiTranscribe(ctx context.Context, req TranscriptionRequest)
 	}
 	var answer geminiAnswer
 	if json.Unmarshal(raw, &answer) != nil {
-		return Transcript{}, errors.New("Gemini sent an answer Crude cannot read")
+		return Transcript{}, errors.New("the Gemini service sent an answer that Crude cannot read")
 	}
 	var b strings.Builder
 	for _, candidate := range answer.Candidates {

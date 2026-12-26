@@ -29,7 +29,7 @@ ciphertext.
 | Browser client | `app/internal/webclient` | Small Go program for `GOOS=js`: the link to a hosted shell, and pairing |
 | Page binding | `app/internal/pagebridge` | `globalThis.crudeClient`, the same for both programs |
 | Browser session | `app/internal/browsersession` | Link, stream, Kitty graphics, clipboard; no browser code, so it builds and is tested on every platform |
-| Page | `app/internal/webpage` | `index.html`, `crude.js` (connection, terminal view), `input.js` (fingers, keys), `scroll.js` (scrolling by pixels), `device.js`, `shell-worker.js`, `device-files.js` and `downloads.js` (the shell on the device), service worker, embedded bundle |
+| Page | `app/internal/webpage` | `index.html`, `crude.js` (connection, terminal view), `input.js` (fingers, keys), `scroll.js` (scrolling by pixels), `device.js`, `shell-worker.js`, `device-files.js` and `downloads.js` (the shell on the device), `audio.js` and `audio-worklet.js` (microphone and speakers for voice), service worker, embedded bundle |
 | Terminal | `third_party/ghostty-web` | Vendored ghostty-web 0.4.0 |
 
 `go run ./tools/webbuild` (part of `make build`, `scripts/build.sh` and
@@ -286,6 +286,7 @@ Each frame is a kind byte, a uvarint length and at most 32 KiB of payload.
 | Resize 3 | browser → shell | new size |
 | Event 4 | browser → shell | `activated` (a notification click), notification permission state, `pointer` (`touch` or `mouse`, after each connect and on a change) and `gesture` (`swipe-right`, `swipe-left`) |
 | Attach 5 | core → shell | size of the viewer that attached |
+| Audio 6 | browser → shell | one 20 ms period of the page's sound devices: microphone PCM, a tick with speakers only, or a failure in words ([voice](voice.md#sound-devices)) |
 | Output 16 | shell → browser | terminal output |
 | Notify 17, Withdraw 18 | shell → browser | desktop notifications |
 | Close 19 | core → browser | reason and message |
@@ -294,6 +295,7 @@ Each frame is a kind byte, a uvarint length and at most 32 KiB of payload.
 | Ahead 24 | shell → browser | styled rows above and below the view of the surface that a finger scrolls, and its position ([scrolling](#scrolling-by-pixels)). An event larger than a frame arrives in parts |
 | RunOn 23 | shell → browser | where the person wants Crude to run |
 | PickFiles 21 | shell → browser | the zero-based cell of the composer that asked: open the device's file chooser and offer the chosen files there |
+| Sound 25 | shell → browser | open the speakers, the microphone or both (`audio.js`), speech to play, flush the speech, close |
 
 The core relays every shell → browser kind above to the attached viewer
 (`relayOutput`); a kind it does not relay never reaches the page.

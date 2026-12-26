@@ -19,7 +19,7 @@ func CategoryToolDefaults(category string) CategoryToolConfig {
 	case CatResearcher:
 		return CategoryToolConfig{
 			AllowedTools: []string{
-				"read_file", "glob_files", "grep_files", "list_directory",
+				"read_file", "glob_files", "grep_files", "list_directory", "transcribe_audio",
 				"web_search", "web_fetch",
 				"execute_command",
 				"publish_report", "question",

@@ -1,3 +1,5 @@
+//go:build !js
+
 package voice
 
 import (
@@ -221,7 +223,7 @@ func (call *rtcCall) receive(remote *webrtc.TrackRemote) {
 			continue
 		}
 		if call.realtime != nil {
-			call.realtime.emit(Event{Kind: EventAudio, Audio: append([]int16(nil), pcm[:n]...)})
+			call.emit(Event{Kind: EventAudio, Audio: append([]int16(nil), pcm[:n]...)})
 		}
 	}
 }

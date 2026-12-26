@@ -1,0 +1,142 @@
+// Package voicelink is the message contract of a voice stream between a shell,
+// which owns the microphone and speakers, and its core, which owns the
+// accounts and the voice services. Audio is mono 16-bit little-endian PCM at
+// audio.LinkRate in both directions.
+package voicelink
+
+import "crude/types/setting"
+
+// The activities a voice stream runs.
+const (
+	// ActivitySpeak reads text aloud. The shell sends text as it arrives
+	// (Up.Text) and Up.Flush when no more follows.
+	ActivitySpeak = "speak"
+	// ActivityTranscribe turns the person's speech into text: dictation.
+	ActivityTranscribe = "transcribe"
+	// ActivityConverse holds a spoken conversation with an agent. The core
+	// runs it with a live speech model or by relaying transcription and
+	// speech around the agent's own model; Ready says which.
+	ActivityConverse = "converse"
+)
+
+// The engines of a conversation.
+const (
+	EngineRealtime = "realtime"
+	EngineRelay    = "relay"
+)
+
+// The states a voice stream reports.
+const (
+	StateListening    = "listening"    // waiting for the person to speak
+	StateHearing      = "hearing"      // the person is speaking
+	StateTranscribing = "transcribing" // turning a finished turn into text
+	StateThinking     = "thinking"     // the agent or model is working
+	StateSpeaking     = "speaking"     // reply audio is arriving
+)
+
+// Start is the first message a shell sends on a voice stream.
+type Start struct {
+	Activity string `json:"activity"`
+	// AgentID is the agent the person talks to. Automatic voice choices
+	// prefer its account.
+	AgentID string `json:"agent_id,omitempty"`
+	// Route overrides Settings > Voice for this activity (for example, a
+	// speech request that names a voice). Empty fields follow Settings.
+	Route setting.VoiceRoute `json:"route,omitzero"`
+	// PushToTalk means the shell ends each turn (Up.Commit or Up.Flush).
+	// Otherwise the core detects turns and the person can interrupt.
+	PushToTalk bool `json:"push_to_talk,omitempty"`
+	// Prompt lists names and terms that may occur, for transcription.
+	Prompt string `json:"prompt,omitempty"`
+	// History is the recent text of the conversation, oldest first.
+	History []Line `json:"history,omitempty"`
+}
+
+// Line is one earlier turn of the conversation.
+type Line struct {
+	Assistant bool   `json:"assistant,omitempty"`
+	Text      string `json:"text"`
+}
+
+// Up is a shell message after Start.
+type Up struct {
+	// Audio is microphone audio.
+	Audio []byte `json:"audio,omitempty"`
+	// Text is more text to speak (speak, and a relay conversation's reply).
+	Text string `json:"text,omitempty"`
+	// Flush ends the text to speak, or ends the person's turn now
+	// (transcribe).
+	Flush bool `json:"flush,omitempty"`
+	// Cancel stops speech now and drops text not yet spoken. In a
+	// conversation it interrupts the reply; PlayedMS is how much of the
+	// reply the person heard.
+	Cancel   bool  `json:"cancel,omitempty"`
+	PlayedMS int64 `json:"played_ms,omitempty"`
+	// Commit ends the person's turn with push to talk.
+	Commit bool `json:"commit,omitempty"`
+	// CallID and Output answer a Down.Call with the agent's reply.
+	CallID string `json:"call_id,omitempty"`
+	Output string `json:"output,omitempty"`
+	// Tell gives the live speech model a message to speak about (agent
+	// progress or a question the agent asks).
+	Tell string `json:"tell,omitempty"`
+}
+
+// Down is a core message on a voice stream.
+type Down struct {
+	// Ready is the first message: what runs the activity.
+	Ready *Ready `json:"ready,omitempty"`
+	// Audio is speech to play.
+	Audio []byte `json:"audio,omitempty"`
+	State string `json:"state,omitempty"`
+	// Heard is a transcript of the person; Said of the speech model.
+	Heard *Text `json:"heard,omitempty"`
+	Said  *Text `json:"said,omitempty"`
+	// Call asks the shell to hand a request to the agent and answer with
+	// Up.CallID and Up.Output.
+	Call *Call `json:"call,omitempty"`
+	// Spoken means all text up to the last Flush was spoken.
+	Spoken bool `json:"spoken,omitempty"`
+	// Interrupted means the person started to speak: stop playback now.
+	Interrupted bool `json:"interrupted,omitempty"`
+	// Notice is a problem the activity survives, in words for the person.
+	Notice string `json:"notice,omitempty"`
+	// Fault ends the stream, in words for the person.
+	Fault string `json:"fault,omitempty"`
+}
+
+// Ready names the engine, account, model and voice of an activity.
+type Ready struct {
+	Engine  string `json:"engine,omitempty"`
+	Account string `json:"account"`
+	Model   string `json:"model,omitempty"`
+	Voice   string `json:"voice,omitempty"`
+	// Speaks is false when a relay conversation has no account that can
+	// speak: replies are shown, not spoken.
+	Speaks bool `json:"speaks,omitempty"`
+	// Listener names the account that transcribes in a relay conversation.
+	Listener string `json:"listener,omitempty"`
+}
+
+// Text is a transcript piece. Final marks the last version of an item;
+// Replace means Text replaces what came before for the same item.
+type Text struct {
+	Text    string `json:"text"`
+	Final   bool   `json:"final,omitempty"`
+	Replace bool   `json:"replace,omitempty"`
+	ItemID  string `json:"item_id,omitempty"`
+}
+
+// Call is a request the live speech model hands to the agent.
+type Call struct {
+	CallID  string `json:"call_id"`
+	Request string `json:"request"`
+}
+
+// Link is the shell's end of a voice stream. Send and Recv may run on
+// different goroutines; Close ends the activity and unblocks Recv.
+type Link interface {
+	Send(Up) error
+	Recv() (Down, error)
+	Close() error
+}

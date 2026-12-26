@@ -203,6 +203,7 @@ func (w *Workspace) applySettingsProjection(effective setting.App) {
 		w.sessionCfg.Memory = effective.Memory
 		w.sessionCfg.Capabilities = effective.Capabilities
 		w.sessionCfg.Safety = effective.Safety
+		w.sessionCfg.Voice = setting.CloneVoice(effective.Voice)
 	}
 	if w.HistoryService != nil {
 		w.HistoryService.UpdateSettings(effective.LocalHistory)
@@ -224,6 +225,7 @@ func (w *Workspace) applySettingsProjection(effective setting.App) {
 			Memory:       effective.Memory,
 			Capabilities: effective.Capabilities,
 			Safety:       effective.Safety,
+			Voice:        effective.Voice,
 		})
 		frontendSession.installSettings(frontendSession.backend.SettingsSnapshots())
 	}

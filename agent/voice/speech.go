@@ -111,7 +111,7 @@ func Encode(ctx context.Context, clip audio.Clip, format string) ([]byte, error)
 	case "aac", "m4a":
 		args = []string{"-c:a", "aac", "-b:a", "96k", "-f", "adts"}
 	default:
-		return nil, fmt.Errorf("Crude cannot save speech as %q. Use wav, mp3, opus, flac or aac", format)
+		return nil, fmt.Errorf("cannot save speech as %q. Use wav, mp3, opus, flac or aac", format)
 	}
 	out, err := mediapipe.Run(ctx, false, "wav", wav, audio.MaxDecoded, append([]string{"-vn"}, append(args, "pipe:1")...)...)
 	if err != nil {
@@ -266,7 +266,7 @@ func (s *Sentences) Flush() []string {
 func Speakable(markdown string) string {
 	var b bytes.Buffer
 	fence := false
-	for _, line := range strings.Split(markdown, "\n") {
+	for line := range strings.SplitSeq(markdown, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
 			fence = !fence

@@ -2538,7 +2538,7 @@ func writeToolTargets(tool string, params map[string]any) []string {
 			return nil
 		}
 		return patch.Paths(getStrParam(params, "_patch_root"))
-	case "write_file", "edit_file", "delete_file":
+	case "write_file", "edit_file", "delete_file", "generate_speech":
 		return nonEmptyStrings(getStrParam(params, "path"))
 	case "move_file":
 		return nonEmptyStrings(getStrParam(params, "source"), getStrParam(params, "destination"))
@@ -2795,7 +2795,7 @@ func (r *SubAgentRunner) applyCategoryDefaults(spec *turnloop.SubAgentSpec) {
 
 func isWriteTool(name string) bool {
 	switch name {
-	case "apply_patch", "write_file", "edit_file", "delete_file", "move_file", "copy_file":
+	case "apply_patch", "write_file", "edit_file", "delete_file", "move_file", "copy_file", "generate_speech":
 		return true
 	}
 	return false

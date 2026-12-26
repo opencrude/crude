@@ -178,25 +178,6 @@ func (c *Client) post(ctx context.Context, u *url.URL, contentType string, body 
 	return resp, nil
 }
 
-func (c *Client) get(ctx context.Context, u *url.URL) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-	if req.Header, err = c.headers(ctx); err != nil {
-		return nil, err
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("could not reach the voice service: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return nil, readStatusError(resp)
-	}
-	return io.ReadAll(io.LimitReader(resp.Body, maxJSONResponse))
-}
-
 // maxJSONResponse bounds a JSON answer; maxAudioResponse bounds encoded
 // speech (about an hour of 24 kHz PCM).
 const (

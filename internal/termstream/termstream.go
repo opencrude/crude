@@ -22,7 +22,7 @@ import (
 
 // Version is the stream version a viewer sends in its Hello. A shell refuses
 // any other version with a Close frame.
-const Version = 2
+const Version = 3
 
 // MaxPayload bounds one frame's payload. Output is split to fit.
 const MaxPayload = 32 << 10
@@ -42,6 +42,8 @@ const (
 	// KindAttach tells a running shell that a new viewer took the session:
 	// the shell redraws everything for the viewer's size.
 	KindAttach Kind = 5
+	// KindAudio carries the viewer's sound device to the shell (AudioIn).
+	KindAudio Kind = 6
 
 	// KindOutput carries terminal output bytes to the viewer.
 	KindOutput Kind = 16
@@ -66,6 +68,8 @@ const (
 	KindRunOn Kind = 23
 	// KindAhead gives a touch viewer content above and below the view (Ahead).
 	KindAhead Kind = 24
+	// KindSound drives the viewer's speakers and microphone (SoundOut).
+	KindSound Kind = 25
 )
 
 // Where a viewer runs its shell. The device draws without waiting for the

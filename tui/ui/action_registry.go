@@ -419,6 +419,24 @@ var defaultActions = []*ActionDef{
 		HintKey: "Ctrl+Alt+M",
 	},
 	{
+		ID:          "voice.talk",
+		Label:       "Talk with Agent",
+		Icon:        ActionIcon{Text: "v", Nerd: "\uf086"},
+		Description: "speak with the agent of the active tab; with push to talk, end your turn",
+		Category:    "Session",
+		// Ctrl+Alt+V: V for voice, free of the other Ctrl+Alt shortcuts.
+		Bindings: []KeyBinding{
+			{Key: "ctrl+alt+v"},
+			{Key: "ctrl+alt+V"},
+			{Mod: tea.ModCtrl | tea.ModAlt, Code: 'v'},
+			{Mod: tea.ModCtrl | tea.ModAlt, Code: 'V'},
+		},
+		HintKey: "Ctrl+Alt+V",
+	},
+	{ID: "voice.dictate", Label: "Dictate", Icon: ActionIcon{Text: "d", Nerd: "\uf130"}, Description: "speak, and Crude writes your words into the prompt", Category: "Session"},
+	{ID: "voice.read", Label: "Read Reply Aloud", Icon: ActionIcon{Text: ")", Nerd: "\uf028"}, Description: "read the last reply aloud", Category: "Session"},
+	{ID: "voice.stop", Label: "Stop Voice", Icon: ActionIcon{Text: "x", Nerd: "\uf131"}, Description: "close the microphone and stop speech", Category: "Session"},
+	{
 		ID:          "app.copyLastAssistant",
 		Label:       "Copy Last Reply",
 		Icon:        ActionIcon{Text: `"`, Nerd: "\uebcc"},

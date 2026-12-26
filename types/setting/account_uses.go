@@ -185,6 +185,19 @@ func accountReferences(s *App, id string) []accountReference {
 			}
 		})
 	}
+	// A voice route that names the account goes back to Automatic. Its
+	// style and speed are the person's and stay.
+	for _, voice := range []struct {
+		route *VoiceRoute
+		name  string
+	}{{&s.Voice.Conversation, "Live conversation"}, {&s.Voice.Speech, "Speech"}, {&s.Voice.Transcription, "Listening"}} {
+		if voice.route.AccountID != id {
+			continue
+		}
+		add(voice.name+" in Voice will use Automatic.", func() {
+			voice.route.AccountID, voice.route.Model, voice.route.Voice = "", "", ""
+		})
+	}
 	routes := 0
 	for _, route := range s.Capabilities.WebSearchRoutes {
 		if route.Account == id {

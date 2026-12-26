@@ -127,7 +127,7 @@ func DefaultAgentRoleCategories() map[string]Category {
 		"default": {},
 		"researcher": {
 			Policy: "read-only", Description: "Gatherer - explores codebase, searches web, runs experiments",
-			AllowedTools: []string{"read_file", "glob_files", "grep_files", "list_directory", "web_search", "web_fetch", "publish_report", "question"},
+			AllowedTools: []string{"read_file", "glob_files", "grep_files", "list_directory", "transcribe_audio", "web_search", "web_fetch", "publish_report", "question"},
 			DeniedTools:  []string{"write_file", "edit_file", "delete_file", "move_file", "copy_file", "execute_command", "async_execute_command"},
 		},
 		"crafter": {Policy: "no-delete", Description: "Implementer - writes code, edits files, runs tests", DeniedTools: []string{"delete_file"}},
@@ -316,6 +316,8 @@ type App struct {
 	// Updates is application-owned: a workspace cannot change how Crude
 	// updates itself.
 	Updates Updates `json:"updates"`
+	// Voice is application-owned: how the person listens and speaks.
+	Voice Voice `json:"voice,omitzero"`
 }
 
 // Git holds how Crude fetches, pulls and commits for the person. What agents

@@ -141,7 +141,7 @@ func merge[V any](base, extra map[string]V) map[string]V {
 // lookup reads a dotted path ("data.audio") from decoded JSON.
 func lookup(doc any, path string) (any, bool) {
 	current := doc
-	for _, key := range strings.Split(path, ".") {
+	for key := range strings.SplitSeq(path, ".") {
 		object, ok := current.(map[string]any)
 		if !ok {
 			return nil, false

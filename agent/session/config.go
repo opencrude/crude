@@ -122,6 +122,8 @@ type Config struct {
 	Memory               setting.Memory
 	Capabilities         captypes.Settings
 	Safety               setting.Safety
+	// Voice is the person's voice choices, for the voice tools.
+	Voice setting.Voice
 
 	// workspaceMain is a copy of the workspace baseline's main-agent
 	// category. Categories carrying Inherit="workspace" resolve through it

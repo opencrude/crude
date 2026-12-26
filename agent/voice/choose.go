@@ -1,0 +1,215 @@
+package voice
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"crude/agent/provider"
+	"crude/types/setting"
+)
+
+// Choice is one voice job resolved against the connected accounts: the
+// account that runs it, its service and the model, voice and style to use.
+type Choice struct {
+	Kind      Kind
+	AccountID string
+	Account   string // the account's display name
+	Offer     Offer
+	Service   Service
+	Model     string
+	Voice     string
+	Style     string
+	Speed     float64
+	// Automatic is true when Crude chose the account rather than the person.
+	Automatic bool
+}
+
+// Choose resolves a route for kind. An explicit account must offer the kind
+// (a probe service counts); an empty account is Automatic: the account of
+// the agent the person talks to when it offers the kind, then the other
+// accounts in catalog order. Automatic never picks a probe service or a
+// service without a usable default model.
+func Choose(kind Kind, route setting.VoiceRoute, accounts map[string]provider.Account, preferred string, now time.Time) (Choice, error) {
+	if route.AccountID != "" {
+		account, ok := accounts[route.AccountID]
+		if !ok {
+			return Choice{}, fmt.Errorf("the %s account in Settings > Voice was removed. Choose another account", kind.Noun())
+		}
+		offer, ok := For(account)
+		service := offer.Service(kind)
+		if !ok || service == nil {
+			return Choice{}, fmt.Errorf("%s has no %s. Choose another account in Settings > Voice", setting.SavedAccountName(account.Label, true), kind.Noun())
+		}
+		choice := resolved(kind, route, account, offer, *service, now)
+		if choice.Model == "" {
+			return Choice{}, fmt.Errorf("choose a %s model for %s in Settings > Voice", kind.Noun(), choice.Account)
+		}
+		return choice, nil
+	}
+	candidates := Candidates(kind, accounts, now)
+	if i := slices.IndexFunc(candidates, func(c Choice) bool { return c.AccountID == preferred }); i > 0 {
+		candidates[0], candidates[i] = candidates[i], candidates[0]
+	}
+	if len(candidates) == 0 {
+		return Choice{}, &MissingError{Kind: kind}
+	}
+	choice := candidates[0]
+	if route.Model != "" {
+		choice.Model = route.Model
+	}
+	if route.Voice != "" {
+		choice.Voice = route.Voice
+	}
+	choice.Style, choice.Speed = route.Style, route.Speed
+	return choice, nil
+}
+
+// Candidates lists the accounts that Automatic could use for kind, in the
+// order it tries them.
+func Candidates(kind Kind, accounts map[string]provider.Account, now time.Time) []Choice {
+	return offering(kind, accounts, now, true)
+}
+
+// Offering lists every account that offers kind, in catalog order: the
+// choices a person can make in Settings > Voice. It includes services that
+// Automatic skips (an OpenAI-compatible endpoint that may or may not speak).
+func Offering(kind Kind, accounts map[string]provider.Account, now time.Time) []Choice {
+	return offering(kind, accounts, now, false)
+}
+
+func offering(kind Kind, accounts map[string]provider.Account, now time.Time, automatic bool) []Choice {
+	order := map[string]int{}
+	for i, offer := range catalog {
+		order[offer.ID] = i
+	}
+	var out []Choice
+	for _, account := range accounts {
+		offer, ok := For(account)
+		if !ok {
+			continue
+		}
+		service := offer.Service(kind)
+		if service == nil || automatic && (service.Probe || service.AutomaticModel(now) == "") {
+			continue
+		}
+		choice := resolved(kind, setting.VoiceRoute{}, account, offer, *service, now)
+		choice.Automatic = automatic
+		out = append(out, choice)
+	}
+	slices.SortFunc(out, func(a, b Choice) int {
+		return cmp.Or(cmp.Compare(order[a.Offer.ID], order[b.Offer.ID]), strings.Compare(a.Account, b.Account), strings.Compare(a.AccountID, b.AccountID))
+	})
+	return out
+}
+
+func resolved(kind Kind, route setting.VoiceRoute, account provider.Account, offer Offer, service Service, now time.Time) Choice {
+	model := route.Model
+	if model == "" {
+		model = service.AutomaticModel(now)
+	}
+	voice := route.Voice
+	if voice == "" {
+		voice = service.DefaultVoiceFor(model)
+	}
+	return Choice{
+		Kind: kind, AccountID: account.ID, Account: setting.SavedAccountName(account.Label, true),
+		Offer: offer, Service: service, Model: model, Voice: voice, Style: route.Style, Speed: route.Speed,
+	}
+}
+
+// MissingError means no connected account offers a voice job.
+type MissingError struct{ Kind Kind }
+
+func (e *MissingError) Error() string {
+	switch e.Kind {
+	case Realtime:
+		return "No connected account offers live voice conversation. Connect OpenAI, ChatGPT, Gemini, xAI, Qwen or OpenRouter in Settings > Accounts"
+	case Speech:
+		return "No connected account can speak. Connect an account with speech (for example OpenAI, Gemini or Mistral) in Settings > Accounts"
+	default:
+		return "No connected account can transcribe speech. Connect an account with transcription (for example OpenAI, Gemini, Groq or Mistral) in Settings > Accounts"
+	}
+}
+
+// Noun is the kind as a word in a sentence.
+func (k Kind) Noun() string {
+	switch k {
+	case Realtime:
+		return "live voice conversation"
+	case Speech:
+		return "speech"
+	default:
+		return "transcription"
+	}
+}
+
+// Plan is the resolved way to hold a spoken conversation.
+type Plan struct {
+	// Realtime is set when a live speech model runs the conversation.
+	Realtime *Choice
+	// Transcription and Speech run a relay conversation around the agent's
+	// own model. Speech is nil when no account can speak; replies are then
+	// shown, not spoken.
+	Transcription *Choice
+	Speech        *Choice
+}
+
+// ChooseConversation resolves Settings > Voice for a conversation with the
+// agent whose account is preferred.
+func ChooseConversation(v setting.Voice, accounts map[string]provider.Account, preferred string, now time.Time) (Plan, error) {
+	plan := Plan{}
+	if v.Engine != setting.VoiceEngineRelay {
+		realtime, err := Choose(Realtime, v.Conversation, accounts, preferred, now)
+		if err == nil {
+			plan.Realtime = &realtime
+			return plan, nil
+		}
+		// Automatic relays only when no account offers a live model. A
+		// choice the person made that no longer works is an error, not a
+		// reason to run another way.
+		var missing *MissingError
+		if v.Engine == setting.VoiceEngineRealtime || v.Conversation.AccountID != "" || !errors.As(err, &missing) {
+			return plan, err
+		}
+	}
+	transcription, err := Choose(Transcription, v.Transcription, accounts, preferred, now)
+	if err != nil {
+		return plan, err
+	}
+	plan.Transcription = &transcription
+	speech, err := Choose(Speech, v.Speech, accounts, preferred, now)
+	var missing *MissingError
+	switch {
+	case err == nil:
+		plan.Speech = &speech
+	case v.Speech.AccountID != "" || !errors.As(err, &missing):
+		return plan, err
+	}
+	return plan, nil
+}
+
+// Overlay applies a request's explicit route fields over a saved route.
+// Naming a different account drops the saved model and voice, which belong
+// to the saved account.
+func Overlay(saved, request setting.VoiceRoute) setting.VoiceRoute {
+	if request.AccountID != "" && request.AccountID != saved.AccountID {
+		saved = setting.VoiceRoute{AccountID: request.AccountID, Style: saved.Style, Speed: saved.Speed}
+	}
+	if request.Model != "" {
+		saved.Model = request.Model
+	}
+	if request.Voice != "" {
+		saved.Voice = request.Voice
+	}
+	if request.Style != "" {
+		saved.Style = request.Style
+	}
+	if request.Speed != 0 {
+		saved.Speed = request.Speed
+	}
+	return saved
+}

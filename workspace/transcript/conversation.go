@@ -712,3 +712,26 @@ func formatUint(value uint64) string {
 	}
 	return string(buffer[index:])
 }
+
+// AssistantText returns the assistant's words in turn generation, in order
+// (all), and the words of its last message (last). It reads from the end.
+func (c *Conversation) AssistantText(generation uint64) (all, last string) {
+	if c == nil || generation == 0 {
+		return "", ""
+	}
+	var parts []string
+	for _, message := range slices.Backward(c.messages) {
+		if message.TurnGeneration != 0 && message.TurnGeneration < generation {
+			break
+		}
+		if message.TurnGeneration != generation || message.Role != conversation.RoleAssistant || message.Content == "" {
+			continue
+		}
+		parts = append(parts, message.Content)
+	}
+	if len(parts) == 0 {
+		return "", ""
+	}
+	slices.Reverse(parts)
+	return strings.Join(parts, "\n\n"), parts[len(parts)-1]
+}

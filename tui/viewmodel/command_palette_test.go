@@ -503,6 +503,10 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"view.activity.workspaces",
 		"view.jobs",
 		"view.toggle.sidebar",
+		"voice.dictate",
+		"voice.read",
+		"voice.stop",
+		"voice.talk",
 	}
 	got := make([]string, 0, len(entries))
 	for _, entry := range entries {

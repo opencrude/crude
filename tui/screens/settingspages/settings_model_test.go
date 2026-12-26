@@ -34,7 +34,7 @@ func TestSettingsCategoriesKeepCapabilitiesInOneAIGroup(t *testing.T) {
 			}
 			// Accounts belong to the application; the page is the same in
 			// either scope.
-			want := []string{"Accounts", "Agents", "Memory", "Skills", "MCP", "Sources", "Installs"}
+			want := []string{"Accounts", "Agents", "Voice", "Memory", "Skills", "MCP", "Sources", "Installs"}
 			if !reflect.DeepEqual(ai, want) {
 				t.Fatalf("scope %s AI category order = %v, want %v", scope, ai, want)
 			}

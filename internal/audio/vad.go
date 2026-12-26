@@ -106,9 +106,9 @@ func (d *Detector) Reset() {
 // highpass is a one-pole DC and rumble filter, so desk thumps and
 // microphone offset do not read as speech energy.
 type highpass struct {
-	a        float64
-	lastIn   float64
-	lastOut  float64
+	a       float64
+	lastIn  float64
+	lastOut float64
 }
 
 func newHighpass(rate, cutoff int) highpass {

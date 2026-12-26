@@ -299,6 +299,7 @@ most often broken there.
 | Keyboard/mouse behavior | [interaction matrix](docs/reference/interaction-matrix.md) | Esc is back; Ctrl+C is copy |
 | Dialogs and confirms | [dialog design language](docs/reference/dialog-design-language.md) | Use the shared confirm frame |
 | Any user-visible text: status, errors, prompts, help | [user language](docs/reference/user-language.md) | State and next step; never show internal state names |
+| Voice: conversations, dictation, speech, audio devices | [voice](docs/reference/voice.md) | One catalog, no per-provider branches; the shell never holds a credential |
 | Desktop notifications, shell presence | [desktop notifications](docs/reference/desktop-notifications.md) | Only the elected shell notifies an away user; never announce what the user saw |
 | Main panes, tabs, agent tabs | [main view panes](docs/reference/main-view-panes.md) | Closing a tab never stops work; only a proven unused new agent can end automatically |
 | Chat transcript, tool rows, activity strip | [chat activity](docs/reference/chat-activity.md) | Live and hydrated rows must paint identically |

@@ -15,7 +15,6 @@ type Resampler struct {
 	reach    int     // input samples on each side of the filter centre
 	pending  []float64
 	position float64 // next output time, in input samples from pending[0]
-	flushed  bool
 }
 
 const (

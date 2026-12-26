@@ -1,8 +1,3 @@
-// Package voice speaks the speech, transcription and realtime conversation
-// services that model accounts offer. What each service is, where it lives
-// and which models and voices it has is data (services.json); Go code here
-// implements the few wire families those services share. Session policy,
-// devices and presentation stay outside.
 package voice
 
 import (
@@ -88,11 +83,10 @@ type Service struct {
 	Styles []string `json:"styles,omitempty"`
 	// Speed is the allowed speaking-rate range, when the service has one.
 	Speed []float64 `json:"speed,omitempty"`
-	// Voices is the service's voice list. VoicesPath lists the account's
-	// own voices (designed or cloned) as well.
-	Voices     []Voice `json:"voices,omitempty"`
-	VoicesPath string  `json:"voices_path,omitempty"`
-	Models     []Model `json:"models"`
+	// Voices is the service's voice list. A person can also name a voice
+	// they made with the provider by its ID.
+	Voices []Voice `json:"voices,omitempty"`
+	Models []Model `json:"models"`
 	// DefaultModel and DefaultVoice are what Automatic uses. A service with
 	// no default model needs the person to choose one.
 	DefaultModel string `json:"default_model,omitempty"`

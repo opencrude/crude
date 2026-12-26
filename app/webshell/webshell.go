@@ -25,6 +25,7 @@ type Host struct {
 
 	frames *termstream.Reader
 	out    *termstream.Writer
+	sound  *viewerSound
 }
 
 // Open reads the viewer's size from the first frame and prepares its
@@ -58,6 +59,9 @@ func Open(ctx context.Context, in io.Reader, out io.Writer, env []string) (*Host
 			_ = h.out.Write(termstream.KindAhead, part)
 		}
 	}
+	// Voice uses the person's own microphone and speakers, on the page.
+	h.sound = &viewerSound{out: h.out}
+	h.Terminal.Sound = h.sound.open
 	// The person can choose where this shell runs. Only the page can move it.
 	h.Terminal.RunOn = func(choice string) { _ = h.out.Write(termstream.KindRunOn, []byte(choice)) }
 	h.Notifier = newNotifier(h.out)
@@ -135,8 +139,15 @@ func (h *Host) pump() error {
 			}
 			if frame.Kind == termstream.KindAttach {
 				terminal.Redraw()
+				h.sound.viewerChanged()
 			}
 			terminal.Resize(size.Cols, size.Rows, size.Width, size.Height)
+		case termstream.KindAudio:
+			in, err := termstream.DecodeAudio(frame.Data)
+			if err != nil {
+				return err
+			}
+			h.sound.period(in)
 		case termstream.KindEvent:
 			event, err := termstream.DecodeEvent(frame.Data)
 			if err != nil {

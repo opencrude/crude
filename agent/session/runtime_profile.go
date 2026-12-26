@@ -329,6 +329,7 @@ func copyConfig(src *Config) *Config {
 		Memory:          src.Memory,
 		Capabilities:    captypes.Clone(src.Capabilities),
 		Safety:          src.Safety,
+		Voice:           setting.CloneVoice(src.Voice),
 	}
 	if src.selectedMainOverride != nil {
 		override := *src.selectedMainOverride
