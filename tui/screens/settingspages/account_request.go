@@ -1,7 +1,6 @@
 package settingspages
 
 import (
-	"errors"
 	"slices"
 	"strings"
 
@@ -26,13 +25,13 @@ type AccountRequest struct {
 // on this Accounts page. It saves nothing.
 func (s *WorkspaceSettingsSurface) OpenAccountRequest(r AccountRequest) (ui.EventResult, error) {
 	if !s.accountsOpen() {
-		return ui.EventResult{}, errors.New("Accounts did not open.")
+		return ui.EventResult{}, usertext.InputError("Accounts did not open.")
 	}
 	if s.model.accountBusy {
-		return ui.EventResult{}, errors.New("Crude is saving an account. Try again in a moment.")
+		return ui.EventResult{}, usertext.InputError("Crude is saving an account. Try again in a moment.")
 	}
 	if s.unfinishedEditor() != "" {
-		return ui.EventResult{}, errors.New("The user has an unfinished account editor. Ask them to save or close it first.")
+		return ui.EventResult{}, usertext.InputError("The user has an unfinished account editor. Ask them to save or close it first.")
 	}
 	if err := s.checkAccountRequest(r); err != nil {
 		return ui.EventResult{}, err
@@ -52,7 +51,7 @@ func (s *WorkspaceSettingsSurface) OpenAccountRequest(r AccountRequest) (ui.Even
 	result := s.openAccountEditor(r.Action == "add", r.Connection)
 	edit := s.model.accountEditor
 	if edit == nil {
-		return result, errors.New("Crude could not open the account editor.")
+		return result, usertext.InputError("Crude could not open the account editor.")
 	}
 	edit.requested = true
 	if r.Name != "" {
@@ -77,23 +76,23 @@ func (s *WorkspaceSettingsSurface) checkAccountRequest(r AccountRequest) error {
 	switch r.Action {
 	case "edit", "remove":
 		if _, ok := s.model.accounts[r.ID]; !ok {
-			return errors.New("No account has this ID. Get IDs from accounts.list.")
+			return usertext.InputError("No account has this ID. Get IDs from accounts.list.")
 		}
 		if r.Connection != "" || r.URL != "" || r.APIStandard != "" {
-			return errors.New("The server and sign-in of a saved account change only by the user. Open the account and tell them what to change.")
+			return usertext.InputError("The server and sign-in of a saved account change only by the user. Open the account and tell them what to change.")
 		}
 		if r.Action == "remove" && r.Name != "" {
-			return errors.New("A removal takes only the account ID.")
+			return usertext.InputError("A removal takes only the account ID.")
 		}
 	case "add":
 		if r.ID != "" {
-			return errors.New("A new account gets its own ID. Omit id.")
+			return usertext.InputError("A new account gets its own ID. Omit id.")
 		}
 		var seed provider.Template
 		if r.Connection != "" {
 			var ok bool
 			if seed, ok = provider.DefaultTemplates()[r.Connection]; !ok {
-				return errors.New("Unknown connection type. Get types from accounts.list.")
+				return usertext.InputError("Unknown connection type. Get types from accounts.list.")
 			}
 		}
 		// Only a Custom or keyless server shows its address at the top of the
@@ -101,22 +100,22 @@ func (s *WorkspaceSettingsSurface) checkAccountRequest(r AccountRequest) error {
 		visible := r.Connection == "custom" || r.Connection != "" && seed.AuthType == provider.AuthNone && !isAgentConnection(seed) && !isDrivenConnection(seed)
 		if r.URL != "" {
 			if !visible {
-				return errors.New("Only a custom or keyless connection takes a server address. Use connection custom.")
+				return usertext.InputError("Only a custom or keyless connection takes a server address. Use connection custom.")
 			}
 			if err := provider.ValidateProviderURL(r.URL); err != nil {
-				return errors.New(usertext.Reason(err))
+				return usertext.InputError(usertext.Reason(err))
 			}
 		}
 		if r.APIStandard != "" {
 			if r.Connection != "custom" || !slices.ContainsFunc(standardOptions(nil), func(o ui.FormOption) bool { return o.ID == r.APIStandard }) {
-				return errors.New("api_standard applies to a custom connection, with a value that the editor offers.")
+				return usertext.InputError("api_standard applies to a custom connection, with a value that the editor offers.")
 			}
 		}
 	default:
-		return errors.New("Use action add, edit or remove.")
+		return usertext.InputError("Use action add, edit or remove.")
 	}
 	if r.Name != strings.TrimSpace(r.Name) || len(r.Name) > 80 || strings.ContainsAny(r.Name, "\r\n\t") {
-		return errors.New("Use a short account name on one line.")
+		return usertext.InputError("Use a short account name on one line.")
 	}
 	return nil
 }

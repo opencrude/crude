@@ -1,6 +1,7 @@
 package session
 
 import (
+	"slices"
 	"strings"
 
 	"crude/agent/provider"
@@ -24,8 +25,8 @@ type workRecall struct{ rounds int }
 // of the current task, oldest first.
 func taskRounds(active []provider.ChatMessage) []int {
 	start := 0
-	for i := len(active) - 1; i >= 0; i-- {
-		if active[i].IsGenuineUserInput() || active[i].Origin == provider.OriginAssignment {
+	for i, message := range slices.Backward(active) {
+		if message.IsGenuineUserInput() || message.Origin == provider.OriginAssignment {
 			start = i + 1
 			break
 		}

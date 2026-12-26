@@ -1,3 +1,5 @@
+// Package shellaccess connects one human-authorized OS helper to one owner.
+// There is no address to reconnect to and no reusable token on disk.
 package shellaccess
 
 import (

@@ -124,7 +124,7 @@ func (m *App) applyAccessResult(msg accessResultMsg) {
 	}
 	switch {
 	case msg.err != nil:
-		m.Feedback.NotifyError(msg.err.Error())
+		m.Feedback.NotifyError(usertext.Failure("Could not change access.", msg.err))
 	case msg.action == "grant":
 		m.Feedback.NotifyInfo("The agent has administrator or root access.")
 	case msg.action == "revoke":
