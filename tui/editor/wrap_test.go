@@ -3,6 +3,7 @@ package editor
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -344,6 +345,9 @@ func BenchmarkWrappedRowPreparation(b *testing.B) {
 			settleRows(b, e)
 			e.SetCursorPosition(10000, 4)
 			e.Render(surf, ui.PaintContext{Theme: e.th})
+			// Setup leaves much garbage. A collection that runs during the
+			// timed loop adds bytes that the stage does not allocate.
+			runtime.GC()
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
