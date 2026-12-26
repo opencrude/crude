@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"encoding/json"
-	"github.com/coder/websocket"
 	"io"
 	"maps"
 	"net/http"
@@ -13,6 +12,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/coder/websocket"
 
 	"crude/agent/provider"
 	"crude/agent/session"
@@ -26,7 +27,6 @@ import (
 	"crude/types/statuscenter"
 	"crude/types/voicelink"
 	"crude/workspace"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // The device, listening account, text agent and speech account have distinct
@@ -336,8 +336,8 @@ func TestVoiceOneClickReadAloud(t *testing.T) {
 			x, y := -1, -1
 			for line := range m.height {
 				row := shellBufferRow(m, line)
-				if i := strings.Index(row, "Read aloud"); i >= 0 {
-					x, y = rendering.VisibleWidth(row[:i])+2, line
+				if before, _, found := strings.Cut(row, "Read aloud"); found {
+					x, y = rendering.VisibleWidth(before)+2, line
 					break
 				}
 			}
