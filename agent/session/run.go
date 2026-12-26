@@ -42,7 +42,7 @@ func (s *Session) RunOrchestrator(o *Orchestrator, sender EventSender, initializ
 	s.sender = sender
 	s.observeCommandOutcomes(s.asyncMgr, o.ID, "")
 	defer s.detachCollaborator(context.Background(), o.ID)
-	s.reconcileCollaborationAdmissions(s.db, o.ID)
+	_ = s.reconcileCollaborationAdmissions(s.db, o.ID) // Registration already validated takeover receipts.
 	const collaborationPollInterval = 500 * time.Millisecond
 	var passiveRetryAt time.Time
 	if err := s.admitPassiveCollaboration(o, sender); err != nil {
@@ -1197,11 +1197,14 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	ag.Ctx = historyCtx
 	activeCfg = effectiveCfg.rootInferenceCategory()
 
-	steeringCtx, stopSteering := context.WithCancel(historyCtx)
+	// Stop cancels model work, not the inbox reader. Join that reader after
+	// the consumer has finished, so their final context writes cannot race.
+	steeringCtx, stopSteering := context.WithCancel(context.WithoutCancel(historyCtx))
 	runtimeMessages, runtimeMessagesDone, flushRuntime := s.humanSteeringMessages(
 		steeringCtx, s.db, s.sessionID, o.ID, collaborationRun.ID, o.RuntimeEpoch,
 		activeCfg.Model, sender,
 	)
+	defer func() { stopSteering(); <-runtimeMessagesDone }()
 	ag.FlushRuntimeMessages = flushRuntime
 	ag.SealRuntimeMessages = func(ctx context.Context) error {
 		o.turnMu.Lock()

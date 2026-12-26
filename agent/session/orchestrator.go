@@ -23,6 +23,7 @@ type Orchestrator struct {
 	RunVersion     uint64
 	// The idle loop drains this journal prefix without starting another run.
 	// A negative value fences wake-ups until a failed boundary read succeeds.
+	passiveMu       sync.Mutex
 	passiveThrough  atomic.Int64
 	stoppedChildren map[string]string // child run -> agent, guarded by turnMu
 

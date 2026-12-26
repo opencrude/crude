@@ -1361,7 +1361,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 	var terminalPublicationErr error
 	defer r.session.detachCollaborator(context.Background(), string(handle.Spec.ID))
 	defer r.forgetConnection(handle.Spec.ID)
-	r.session.reconcileCollaborationAdmissions(handle.DB, string(handle.Spec.ID))
+	_ = r.session.reconcileCollaborationAdmissions(handle.DB, string(handle.Spec.ID)) // Registration already validated takeover receipts.
 
 	// Send agent identity to TUI for tab labeling
 	if r.sender != nil {
@@ -2218,6 +2218,15 @@ func (r *SubAgentRunner) finalizeSubAgent(
 			handle.SetRunVersion(finished.Version)
 			if handle.Agent != nil {
 				r.revokeChildCapabilityRun(handle, runID)
+			}
+			if handle.DB != nil && finished.State == collaboration.RunCancelled {
+				epoch := handle.RuntimeEpoch
+				if settlementEpoch != 0 {
+					epoch = settlementEpoch
+				}
+				if err := r.session.drainChildSteering(store, handle.DB, handle.SessionID, string(handle.Spec.ID), epoch, r.sender); err != nil {
+					return err
+				}
 			}
 			if handle.Spec.ParentID != "" {
 				var references []collaboration.Reference

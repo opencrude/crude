@@ -1029,7 +1029,10 @@ arc, measured download, static failure, and the sender header above the prompt.
 The fixture observes the arc on the shared clock and requires a clean exit.
 `TestRemoteAppJourneyStaleIdleShellSteersPeerRun` separately sends a real
 steering prompt through a framed core and compares its settled rows and
-attachment identity with a cold reopen. Neither fixture uses an external model.
+attachment identity with a cold reopen. `TestRemoteAppJourneyStopWithPendingSteering`
+stops that same run while the prompt still says Waiting. Both shells must settle
+one row, keep a newer draft and send the note exactly once as history on the
+next explicit turn. Reopening must not run the model. These tests use no external model.
 
 ### Streaming separator and thinking pane acceptance
 

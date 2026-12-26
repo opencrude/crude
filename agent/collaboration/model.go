@@ -359,6 +359,9 @@ type PageQuery struct {
 	// Unadmitted restricts a recipient's page to pending or admitting
 	// obligations. It observes delivery state without reserving or consuming it.
 	Unadmitted bool
+	// SteeringRunID limits human steering to the observing run. Other
+	// kinds, including peer reports from different runs, are unaffected.
+	SteeringRunID string
 }
 
 type Page struct {

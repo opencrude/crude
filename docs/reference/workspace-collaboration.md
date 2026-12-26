@@ -150,7 +150,10 @@ handling. The result preserves unmet conditions: waking is not completion.
 
 Waiting observes the existing journal, never reserves or admits deliveries,
 marks human history read, or writes context/checkpoints. An atomic initial page
-captures pending/admitting obligations and the publication sequence; a journal
+captures pending/admitting obligations and the publication sequence. Both waits
+and command promotion filter human steering by the observing run **before**
+limiting the page. A stopped run's note cannot wake another run or hide a new
+peer message. The filter does not apply to peer or runtime events. A journal
 read after subscription observes later addressed publications even if normal
 admission already committed them. This closes both entry/subscription gaps
 without replaying previously admitted history on the next wait. Normal safe-boundary
@@ -245,6 +248,15 @@ terminal sealing and durable settlement. Already accepted duplicate receipts
 remain observable after that fence. Natural completion seals admission and drains
 previously accepted notes before it can finish, so a last-moment note cannot be
 acknowledged into an inbox whose consumer has already ended.
+
+Stop cancels inference, then joins the steering reader after the consumer exits.
+The idle owner drains the journal through the Stop or reopen boundary in order.
+It first reconciles durable receipts, then preserves uncommitted terminal-run
+steering under its original event and history identity, without starting a turn.
+An open recovery keeps control of unfinished preparation. A failed write keeps
+the boundary for retry. A new send cannot overtake that boundary. Children use
+their own database and terminal owner. A late admission can settle a completed
+agent's transcript but cannot reactivate it or consume a newer draft.
 
 ## Rare running-agent broadcast
 

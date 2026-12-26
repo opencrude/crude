@@ -259,6 +259,11 @@ func (s *Session) retryTerminalSettlement(checkpoint sessiondb.RecoveryCheckpoin
 				}
 			}
 			if err == nil {
+				if orchestrator != nil && intent.Stopped {
+					// A terminal retry owns the run until the exact Stop receipt commits.
+					// Fence its pending steering before clearing the recovery slot.
+					orchestrator.fenceStoppedInbox(intent.Generation)
+				}
 				s.finishRecovery(intent.AgentID, checkpoint.Status.ID, intent.Generation)
 				if sender != nil {
 					sender.SendAgentEventWithID("done", map[string]any{"reason": "terminal_settled"}, intent.AgentID)

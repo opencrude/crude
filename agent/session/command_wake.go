@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"crude/agent/collaboration"
+	"crude/agent/tools"
 )
 
 // humanInputGrace is how long a command runs before a waiting human message can
@@ -24,6 +25,7 @@ func (s *Session) humanInputWake(ctx context.Context, agentID string) <-chan str
 	if store == nil || agentID == "" {
 		return nil
 	}
+	identity, _ := ctx.Value(tools.ExecutionIdentityKey{}).(tools.ExecutionIdentity)
 	compaction := s.compactionWake(agentID)
 	wake := make(chan struct{})
 	grace := time.NewTimer(humanInputGrace)
@@ -41,7 +43,7 @@ func (s *Session) humanInputWake(ctx context.Context, agentID string) <-chan str
 		for {
 			// Subscribing before the first read closes the read/subscribe gap.
 			page, err := store.Page(ctx, collaboration.PageQuery{
-				RecipientID: agentID, Unadmitted: true, Kind: collaboration.EventHumanSteering, Limit: 1,
+				RecipientID: agentID, SteeringRunID: identity.RunID, Unadmitted: true, Kind: collaboration.EventHumanSteering, Limit: 1,
 			})
 			if err == nil && len(page.Events) > 0 {
 				end()

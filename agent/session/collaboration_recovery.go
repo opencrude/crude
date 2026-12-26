@@ -80,6 +80,13 @@ func (s *Session) recoverChildCollaborators(ctx context.Context, parentID string
 						break
 					}
 				}
+				if err == nil && registered.State == collaboration.AgentAvailable {
+					var parked bool
+					_, parked, err = sessiondb.LoadRecoveryCheckpoint(db, child.SessionID, existing.ID)
+					if err == nil && !parked {
+						err = s.drainChildSteering(store, db, child.SessionID, existing.ID, registered.RuntimeEpoch, nil)
+					}
+				}
 				detachErr := store.DetachAgent(ctx, existing.ID, s.collaborationInstance, registered.RuntimeEpoch)
 				if err == nil {
 					err = detachErr
@@ -161,6 +168,10 @@ func (s *Session) admitPassiveCollaboration(o *Orchestrator, sender EventSender)
 		return errors.New("session is reserved for core shutdown")
 	}
 	defer release()
+	// A fresh user send can reserve the next slot before the idle poll. Both
+	// workers must finish the same prefix before publishing the next input.
+	o.passiveMu.Lock()
+	defer o.passiveMu.Unlock()
 	through := o.passiveThrough.Load()
 	if through == 0 {
 		return nil
@@ -179,22 +190,48 @@ func (s *Session) admitPassiveCollaboration(o *Orchestrator, sender EventSender)
 		}
 		through = sequence
 	}
+	request := collaboration.ReserveRequest{RecipientID: o.ID, RuntimeEpoch: o.RuntimeEpoch, ThroughSequence: through, Limit: 20}
+	s.recoveryMu.Lock()
+	_, parked := s.pendingRecoveries[o.ID]
+	s.recoveryMu.Unlock()
+	if parked {
+		// Continue still owns unfinished attachment preparation.
+		request.ExcludeKinds = []collaboration.EventKind{collaboration.EventHumanSteering}
+	}
+	if err := s.drainPassiveInbox(store, s.db, s.sessionID, request, sender, o); err != nil {
+		return err
+	}
+	o.passiveThrough.CompareAndSwap(through, 0)
+	return nil
+}
+
+// A child has no idle turn loop. Its terminal publisher (or exclusive cold
+// recovery owner) settles steering only, in the child's own database.
+func (s *Session) drainChildSteering(store *collaboration.Store, db *sql.DB, sessionID, agentID string, epoch uint64, sender EventSender) error {
+	through, err := store.LatestSequence(context.Background())
+	if err != nil || through == 0 {
+		return err
+	}
+	return s.drainPassiveInbox(store, db, sessionID, collaboration.ReserveRequest{RecipientID: agentID, RuntimeEpoch: epoch, ThroughSequence: through, OnlyKinds: []collaboration.EventKind{collaboration.EventHumanSteering}, Limit: 1}, sender, nil)
+}
+
+func (s *Session) drainPassiveInbox(store *collaboration.Store, db *sql.DB, sessionID string, request collaboration.ReserveRequest, sender EventSender, root *Orchestrator) error {
 	for {
-		deliveries, err := store.ReservePending(context.Background(), collaboration.ReserveRequest{
-			RecipientID: o.ID, RuntimeEpoch: o.RuntimeEpoch, ThroughSequence: through,
-			Limit: 20, ExcludeKinds: []collaboration.EventKind{collaboration.EventLifecycleControl, collaboration.EventHumanSteering},
-		})
-		if errors.Is(err, collaboration.ErrUnavailable) {
-			return err // Suspension keeps the passive boundary closed until explicit resume.
-		}
-		if err != nil {
+		// Retry a committed receipt alone. Only an uncommitted reservation may
+		// be prepared again, with its original event, version and history ID.
+		if err := s.reconcileCollaborationAdmissions(db, request.RecipientID); err != nil {
 			return err
 		}
-		if len(deliveries) == 0 {
-			o.passiveThrough.CompareAndSwap(through, 0)
-			return nil
+		deliveries, err := store.ReservePassive(context.Background(), request)
+		if err != nil || len(deliveries) == 0 {
+			return err
 		}
-		if err := s.commitPassiveDeliveries(o, sender, deliveries); err != nil {
+		if deliveries[0].Event.Kind == collaboration.EventHumanSteering {
+			_, preserve := s.newHumanSteeringRuntimeMessage(store, db, sessionID, request.RecipientID, "", request.RuntimeEpoch, "", sender, deliveries[0])
+			if err := preserve("target run ended before admission"); err != nil {
+				return err
+			}
+		} else if err := s.commitPassiveDeliveries(root, sender, deliveries); err != nil {
 			return err
 		}
 	}

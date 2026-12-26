@@ -88,3 +88,37 @@ func TestQueuedInputShowsOnePendingRowAndAdmitsInPlace(t *testing.T) {
 		}
 	}
 }
+
+func TestStoppedSteeringReceiptKeepsItsRowAfterReopen(t *testing.T) {
+	for _, id := range []string{"root", "child"} {
+		t.Run(id, func(t *testing.T) {
+			w := newIngressWorkspace(t)
+			if id == "child" {
+				w.ApplyAgentEvent(agentstate.Event{AgentID: id, Type: "sub_agent_started", Data: map[string]string{"agent_id": id, "parent_id": "root"}})
+			}
+			state := w.AgentMgr.Node(id).State
+			state.Completed = true
+			state.Status = "cancelled"
+			row := conversation.Message{InternalID: "second", Role: conversation.RoleUser, Content: "hot", Origin: provider.OriginHumanSteering, Time: time.Now(), Collaboration: &provider.CollaborationAttribution{EventID: "event", RunID: "old", RecipientIDs: []string{id}}}
+			// The passive admission can finish after the transcript snapshot was read.
+			event := agentstate.Event{Type: "collaboration_delivery_admitted", AgentID: id, Data: map[string]any{"event_id": "event", "history_message_id": row.InternalID, "message": row}}
+			wrong := event
+			wrong.AgentID = "root"
+			if id != "root" && w.ApplyAgentEvent(wrong).Accepted {
+				t.Fatal("child receipt settled the parent")
+			}
+			if got := w.ApplyAgentEvent(event); !got.Accepted || !got.EvidenceOnly {
+				t.Fatal("completed owner dropped the admission")
+			}
+			row.PendingSteering = true
+			state.Messages.AppendMessageIfAbsent(row)
+			if got, ok := state.Messages.Message(row.InternalID); !ok || got.PendingSteering || got.Content != "hot" {
+				t.Fatalf("late receipt revived Waiting: %+v", got)
+			}
+			w.ApplyAgentEvent(event)
+			if len(state.Messages.Messages()) != 1 || !state.Completed || state.Status != "cancelled" {
+				t.Fatal("a duplicate receipt restarted or duplicated the note")
+			}
+		})
+	}
+}

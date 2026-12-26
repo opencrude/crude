@@ -135,6 +135,30 @@ func (w *Workspace) ApplyAgentEvent(evt agentstate.Event) AgentReduction {
 	if identified && !state.AcceptRuntimeEvent(evt.Identity) {
 		return result
 	}
+	// The durable receipt belongs to the transcript, not the live turn. It
+	// can follow completion or arrive before a cold shell sees the waiting row.
+	if evt.Type == "queued_input_admitted" || evt.Type == "collaboration_delivery_admitted" {
+		data, _ := evt.Data.(map[string]any)
+		row, hasRow := data["message"].(conversation.Message)
+		id := agentstate.EventString(evt.Data, "input_id")
+		if evt.Type == "collaboration_delivery_admitted" {
+			id = agentstate.EventString(evt.Data, "history_message_id")
+			if hasRow && (row.Origin != provider.OriginHumanSteering || row.Collaboration == nil ||
+				row.Collaboration.EventID != agentstate.EventString(evt.Data, "event_id") || !slices.Contains(row.Collaboration.RecipientIDs, node.ID)) {
+				return result
+			}
+		}
+		if id == "" || hasRow && (row.InternalID != id || row.Role != conversation.RoleUser || row.PendingSteering) {
+			return result
+		}
+		if !state.Messages.ConsumePendingSteering(id) && hasRow {
+			state.Messages.AppendMessageIfAbsent(row)
+		}
+		w.agentRevision++
+		result.ChangedAgents = append(result.ChangedAgents, node.ID)
+		result.Accepted, result.EvidenceOnly, result.Revision = true, true, w.agentRevision
+		return result
+	}
 	if state.Completed {
 		semantic := identified && (evt.Type == "tool_result" || evt.Type == "stream_token" || evt.Type == "thinking" || evt.Type == "reasoning_classified" || evt.Type == "usage")
 		turn, valid := agentstate.ParseTurnIdentity(evt.Data)
@@ -200,21 +224,6 @@ func (w *Workspace) ApplyAgentEvent(evt agentstate.Event) AgentReduction {
 		text, _ := data["text"].(string)
 		display, _ := data["display_text"].(string)
 		state.Messages.AppendMessageIfAbsent(queuedInputMessage(id, provider.UserInput{Text: text, DisplayText: display}, time.Now()))
-		result.EvidenceOnly = true
-	case "queued_input_admitted":
-		id := agentstate.EventString(evt.Data, "input_id")
-		if !state.Messages.ConsumePendingSteering(id) {
-			// A completion wake can beat both the queue event and the
-			// submitting job's receipt. Install the committed display row
-			// now so neither late arrival can resurrect Waiting.
-			data, _ := evt.Data.(map[string]any)
-			if row, ok := data["message"].(conversation.Message); ok && row.InternalID == id && row.Role == conversation.RoleUser {
-				state.Messages.AppendMessageIfAbsent(row)
-			}
-		}
-		result.EvidenceOnly = true
-	case "collaboration_delivery_admitted":
-		state.Messages.ConsumePendingSteering(agentstate.EventString(evt.Data, "history_message_id"))
 		result.EvidenceOnly = true
 	case "collaboration_delivery_rejected":
 		state.Messages.SettlePendingSteeringMessages([]string{agentstate.EventString(evt.Data, "history_message_id")})
