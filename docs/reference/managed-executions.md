@@ -198,6 +198,44 @@ age, silence and offline presence alone do not prove abandonment.
   `digest` set to its `plan.discard_digest`. This source-only review works even when the logical
   destination has conflicting intentional human edits. It includes source HEAD
   and ignored bytes; changes since review refuse removal.
+- Cleanup first releases pins of runs that have ended, with the same proof as
+  `execution.reconcile`. A live run's pin still protects its checkout. The
+  output lists the released pins (`released_pins`); they stay released when
+  the cleanup fails later.
+- A cleanup that a precondition stops removes nothing, so it is **failed**, not
+  uncertain: `denied` for retained or unapplied work, `stale` for a discard
+  digest that no longer matches. The message names the next step
+  (`worktree.Refusal`). Any other cleanup failure stays **uncertain**, even when
+  the checkout is still there: a cleanup archives, commits and updates refs
+  before it removes the checkout, so a failure can follow some of its effects.
+  A refusal after which Crude could not pin the execution to the calling run
+  again is uncertain too.
+
+A capture reads the files of a checkout on a few workers and checks each
+parent folder once, because opening a file costs far more on Windows than
+reading it. The workers count each file against the baseline byte budget
+before they read it, and each byte that a file grew while it was read before
+they keep it, so the reads hold at most one read call each beyond the budget.
+After the reads, each folder is checked again; a folder that became a link, or
+stopped being one, fails the capture. A link that appears and goes again
+during the reads is not seen, as before, when each path was checked once just
+before its read. A new checkout's files are written the same way: its folders
+are made parents first and each is checked once before files are written
+below it, so a folder that is a link refuses the checkout. Its index
+records file times once (`git update-index --refresh`), so later `git status`
+calls compare times instead of hashing every file. The decoded saved baseline
+and archived result are kept for two idle minutes (`evidenceCache`, bounded to
+twice the baseline budget). The cache saves decoding only: each use first
+streams the evidence on disk through SHA-256, so missing or changed evidence
+fails as it does on a cold service. The cache holds private copies of the file
+data and returns new ones. A cleanup checks the
+archived result it wrote by the hash of the bytes on disk, and builds the
+removed execution's archive by joining the verified evidence bytes instead of
+decoding and encoding every file again (`archiveRecord`). On a 12,467-file checkout
+this took review from about 6.5 s to about 1.8 s, creation from about 22 s to
+about 11 s and a discarding cleanup from about 52 s to about 16 s on the same
+Windows machine (`TestMeasureExecutionStagesOnARealRepository`
+with `CRUDE_MEASURE_REPO` set to a disposable clone).
 
 Reviewed discard durably archives actual results before removal, with links as
 links, also after a preparation that did not finish. Ignored build output is
@@ -237,7 +275,9 @@ asked to clean up. See [prompt architecture](prompt-architecture.md#execution-li
 `workspace/livedoc/execution_integration_test.go`, `execution_parent_test.go`,
 `agent/session/worktree_e2e_test.go`, `parent_execution_test.go`, the hygiene regression
 tests in worktree/session/core/workspace, and core execution journey
-suites cover focused service and product paths. Test presence is not a claim that
+suites cover focused service and product paths.
+`TestExecutionCleanupRefusalsAreDefiniteAndSayWhatToDo` (`core`) covers failed,
+not uncertain, cleanup refusals, their next steps and pins of ended runs. Test presence is not a claim that
 all gates currently pass. Native Windows filesystem/Git behavior, remote host locality
 and distinct-host execution remain separate acceptance.
 `app/live_execution_hygiene_test.go` is opt-in actual-model acceptance through the

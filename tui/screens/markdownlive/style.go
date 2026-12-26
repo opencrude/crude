@@ -116,6 +116,7 @@ type glyphs struct {
 	link               string
 	tableH, tableV     string
 	corners            [9]string // ┌ ┬ ┐ ├ ┼ ┤ └ ┴ ┘
+	disclosure         string    // an open <details> element
 }
 
 func newGlyphs(nerd bool) glyphs {
@@ -124,7 +125,7 @@ func newGlyphs(nerd bool) glyphs {
 		taskOpen: "[ ]", taskDone: "[x]",
 
 		quote: "▎", rule: "─", h1: "━", h2: "─",
-		tableH: "─", tableV: "│",
+		tableH: "─", tableV: "│", disclosure: "▾",
 		corners: [9]string{"┌", "┬", "┐", "├", "┼", "┤", "└", "┴", "┘"},
 	}
 	if nerd {

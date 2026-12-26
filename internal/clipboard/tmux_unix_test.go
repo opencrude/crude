@@ -55,3 +55,26 @@ func TestTmuxIsNotAskedOutsideTmux(t *testing.T) {
 		t.Fatalf("ran %s", strings.Join(got, " "))
 	}
 }
+
+func TestTmuxClipboardQueryRequiresAnUnambiguousActivePane(t *testing.T) {
+	stdin, err := os.Stat("/dev/null")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const active = "%2 /dev/null /dev/pts/11 1 0\n"
+	for _, tt := range []struct{ name, clients, want string }{
+		{"active", "%3 /dev/null /dev/pts/9 1 0\n" + active, "/dev/pts/11"},
+		{"inactive", "%1 /dev/null /dev/pts/11 1 0", ""},
+		{"nested terminal", "%2 /dev/zero /dev/pts/11 1 0", ""},
+		{"shared", "%2 /dev/null /dev/pts/11 2 0", ""},
+		{"ambiguous", active + active, ""},
+		{"linked", "%2 /dev/null /dev/pts/11 1 1", ""},
+		{"missing client", "%2 /dev/null 1 0", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tmuxClient(tt.clients, "%2", stdin); got != tt.want {
+				t.Fatalf("client %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

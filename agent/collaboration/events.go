@@ -230,6 +230,20 @@ func (store *Store) LatestSequence(ctx context.Context) (int64, error) {
 }
 
 func (store *Store) ReservePending(ctx context.Context, request ReserveRequest) ([]PendingDelivery, error) {
+	return store.reservePending(ctx, request, false)
+}
+
+// ReservePassive returns a bounded prefix in journal order, stopping at
+// each human message because it has its own immutable display and receipt.
+// The caller must own the idle inbox and reconcile local receipts first.
+func (store *Store) ReservePassive(ctx context.Context, request ReserveRequest) ([]PendingDelivery, error) {
+	if request.ThroughSequence <= 0 {
+		return nil, fmt.Errorf("%w: missing passive boundary", ErrInvalid)
+	}
+	return store.reservePending(ctx, request, true)
+}
+
+func (store *Store) reservePending(ctx context.Context, request ReserveRequest, passive bool) ([]PendingDelivery, error) {
 	if err := validateIdentity("recipient_id", request.RecipientID, 256); err != nil {
 		return nil, err
 	}
@@ -257,8 +271,20 @@ func (store *Store) ReservePending(ctx context.Context, request ReserveRequest) 
 	}
 	where := ` FROM collaboration_deliveries d
 		JOIN collaboration_events e ON e.id=d.event_id
-		WHERE d.recipient_id=? AND d.state='pending'`
+		WHERE d.recipient_id=?`
 	arguments := []any{request.RecipientID}
+	if passive {
+		// Only terminal steering may have an unfinished reservation. Never
+		// steal another worker's lifecycle control, peer evidence or live input.
+		where += ` AND d.state IN ('pending','admitting') AND (
+			(d.state='pending' AND e.kind NOT IN (?,?)) OR
+			(e.kind=? AND e.origin=? AND (d.state='pending' OR d.reserved_epoch=?)
+			 AND EXISTS (SELECT 1 FROM collaboration_runs r WHERE r.id=e.run_id
+			  AND r.agent_id=d.recipient_id AND r.state IN (?,?,?,?))))`
+		arguments = append(arguments, EventLifecycleControl, EventHumanSteering, EventHumanSteering, OriginHuman, request.RuntimeEpoch, RunCancelled, RunFailed, RunSucceeded, RunInterrupted)
+	} else {
+		where += ` AND d.state='pending'`
+	}
 	if request.ThroughSequence > 0 {
 		where += ` AND e.sequence<=?`
 		arguments = append(arguments, request.ThroughSequence)
@@ -333,6 +359,14 @@ func (store *Store) ReservePending(ctx context.Context, request ReserveRequest) 
 		}
 		now := time.Now().UTC()
 		for _, candidate := range candidates {
+			if passive && len(result) > 0 && (result[0].Event.Kind == EventHumanSteering || candidate.event.Kind == EventHumanSteering) {
+				break
+			}
+			if passive && candidate.delivery.State == DeliveryAdmitting {
+				// Same owner, same version. A retry must not invent a new receipt.
+				result = append(result, PendingDelivery{Event: candidate.event, Delivery: candidate.delivery})
+				continue
+			}
 			update, err := tx.ExecContext(ctx, `UPDATE collaboration_deliveries SET
 				state='admitting',version=version+1,reserved_epoch=?,updated_at=?
 				WHERE id=? AND recipient_id=? AND state='pending' AND version=?`,
@@ -363,8 +397,9 @@ func (store *Store) HasUnsettledAdmission(ctx context.Context, recipientID strin
 	var found bool
 	err := store.readTransaction(ctx, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `SELECT EXISTS (
-			SELECT 1 FROM collaboration_deliveries WHERE recipient_id=? AND state='admitting'
-		)`, recipientID).Scan(&found)
+			SELECT 1 FROM collaboration_deliveries d JOIN collaboration_events e ON e.id=d.event_id
+			WHERE d.recipient_id=? AND d.state IN ('pending','admitting') AND (d.state='admitting' OR e.kind=?)
+		)`, recipientID, EventHumanSteering).Scan(&found)
 	})
 	return found, err
 }
@@ -522,6 +557,14 @@ func (store *Store) Page(ctx context.Context, query PageQuery) (Page, error) {
 	if query.Since < 0 || query.Snapshot < 0 {
 		return Page{}, fmt.Errorf("%w: negative cursor", ErrInvalid)
 	}
+	if query.SteeringRunID != "" {
+		if query.RecipientID == "" {
+			return Page{}, fmt.Errorf("%w: steering observation requires a recipient", ErrInvalid)
+		}
+		if err := validateIdentity("run_id", query.SteeringRunID, 256); err != nil {
+			return Page{}, err
+		}
+	}
 	if query.Unadmitted && query.RecipientID == "" {
 		return Page{}, fmt.Errorf("%w: unadmitted events require a recipient", ErrInvalid)
 	}
@@ -581,6 +624,10 @@ func (store *Store) Page(ctx context.Context, query PageQuery) (Page, error) {
 		}
 		if query.Unadmitted {
 			statement += ` AND d.state IN ('pending','admitting')`
+		}
+		if query.SteeringRunID != "" {
+			statement += ` AND (e.kind<>? OR e.run_id=?)`
+			arguments = append(arguments, EventHumanSteering, query.SteeringRunID)
 		}
 		if query.Kind != "" {
 			statement += ` AND e.kind=?`

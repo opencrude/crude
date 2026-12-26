@@ -86,11 +86,9 @@ installer lock, and updates the user PATH. It leaves running copies alone.
 Windows Terminal and Git Bash setup failures do not remove the working IDE.
 The script options below remain available for custom installation directories.
 
-A normal terminal and **Run as administrator** both work. Before the profile or
-the core opens, an elevated `crude.exe` runs again in the same console with the
-account's standard rights. Crude uses a restricted copy of its own token,
-including for a logon without a linked UAC token. If Windows cannot start the
-restricted process, the window keeps the caller's rights. The
+A normal terminal and **Run as administrator** both work. Only the per-user
+installer tries to restart with the account's standard rights. A new core
+keeps administrator rights after the person confirms the warning. The
 PowerShell installers install for the same account from an elevated window. On
 denied local access, interactive startup and setup offer Windows Properties and
 a separate Retry. Windows handles any consent. Crude never grants another

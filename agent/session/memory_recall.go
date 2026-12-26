@@ -13,28 +13,45 @@ import (
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
+	"crude/types/setting"
 )
 
 // memoryRecallDeadline is for one choice of memories. Reasoning did not choose
 // better, and took longer.
 const (
-	memoryRecallDeadline = 20 * time.Second
+	// A large store takes two steps: its parts at once, then the likely ones.
+	memoryRecallDeadline = 60 * time.Second
 	memoryRecallEffort   = "none"
 )
 
 // bindMemoryRecall gives the agent the saved memories that its task needs: for
-// each new message of the user or assignment of a parent, and again when a
-// compaction replaced the context that had them.
+// each new message of the user or assignment of a parent, again when a
+// compaction replaced the context that had them, and every few rounds of tool
+// calls while it works (memory_actions.go). Only one choice runs at a time:
+// the run asks again only when the previous one settled.
 func (s *Session) bindMemoryRecall(a *turnloop.Agent, owner string) {
 	answered := ""
+	var work workRecall
 	a.RecallMemories = func(ctx context.Context, active []provider.ChatMessage) *turnloop.MemoryRecall {
 		key := recallKey(active, s.typedText)
-		if key == "" || key == answered {
+		if key == "" {
 			return nil
 		}
-		answered = key
+		doing := ""
+		if key == answered {
+			settings := s.memorySettings()
+			if !settings.RecallDuringWorkEnabled() {
+				return nil
+			}
+			if doing = work.due(active, settings.RecallEveryRoundsOrDefault(setting.DefaultMemoryRecallEveryRounds)); doing == "" {
+				return nil
+			}
+		} else {
+			answered = key
+			work.mark(active)
+		}
 		task, prior, _ := recallTask(active, s.typedText)
-		return s.recallForTask(ctx, owner, task, prior, active)
+		return s.recallForTask(ctx, owner, task, prior, doing, active)
 	}
 }
 
@@ -58,7 +75,9 @@ func recallTask(active []provider.ChatMessage, typed func(provider.ChatMessage) 
 	return "", "", ""
 }
 
-func (s *Session) recallForTask(parent context.Context, owner, task, prior string, active []provider.ChatMessage) *turnloop.MemoryRecall {
+// recallForTask chooses the memories for a task. doing, when set, describes
+// what the agent did since the last choice.
+func (s *Session) recallForTask(parent context.Context, owner, task, prior, doing string, active []provider.ChatMessage) *turnloop.MemoryRecall {
 	s.mu.Lock()
 	settings, store, revision := s.memorySettingsLocked(), s.memoryStore, s.settingsRevision
 	s.mu.Unlock()
@@ -79,25 +98,13 @@ func (s *Session) recallForTask(parent context.Context, owner, task, prior strin
 		if err != nil {
 			return nil, err
 		}
-		list, err := store.Catalog(ctx, s.sessionID)
-		if err != nil || list.Empty() {
-			return nil, err
-		}
 		has := func(r memory.Record) bool {
 			return shown[memory.RevisionRef{ID: r.ID, Revision: r.Revision}] || slices.ContainsFunc(given, func(g memory.ScoredRecord) bool { return g.ID == r.ID })
 		}
-		connection, category, err := s.memoryConnection()
-		if err != nil {
-			return nil, nil // without a Memory Agent there is no recall
-		}
-		connection.SetThinkingEffort(memoryRecallEffort)
 		start := time.Now()
-		answer, err := turnloop.CompleteOptionalText(ctx, connection, category.Model, prompt.MemoryChoiceSystem(),
-			prompt.MemoryChoiceUser(list.Text, list.Numbers(has), prior, task), category.ModelMaxOutput)
-		var records []memory.Record
-		var earlier []memory.SessionSummary
-		if err == nil {
-			records, earlier, err = list.Chosen(answer)
+		records, earlier, err := s.selectMemories(ctx, settings, store, has, prior, task, doing)
+		if errors.Is(err, errNoRecallModel) {
+			return nil, nil // without a Memory Agent there is no recall
 		}
 		if scoped.Err() != nil {
 			return nil, nil
@@ -127,7 +134,11 @@ func (s *Session) recallForTask(parent context.Context, owner, task, prior strin
 		for _, r := range chosen {
 			ids = append(ids, r.ID)
 		}
-		s.logger.Info("MEMORY", "recalled", "agent_id", owner, "ms", time.Since(start).Milliseconds(), "memories", strings.Join(ids, ","), "sessions", len(earlier))
+		trigger := "task"
+		if doing != "" {
+			trigger = "actions"
+		}
+		s.logger.Info("MEMORY", "recalled", "agent_id", owner, "trigger", trigger, "ms", time.Since(start).Milliseconds(), "memories", strings.Join(ids, ","), "sessions", len(earlier))
 		if len(chosen)+len(earlier) == 0 {
 			return nil, nil
 		}
@@ -153,6 +164,20 @@ func (s *Session) recallForTask(parent context.Context, owner, task, prior strin
 			return strings.TrimSpace(block + "\n\n" + previousSessions(earlier, budget)), nil
 		}, nil
 	})
+}
+
+// selectMemories is the choice of one recall: the memories and earlier
+// sessions that the recall model says the work needs.
+func (s *Session) selectMemories(ctx context.Context, settings setting.Memory, store *memory.Store, has func(memory.Record) bool, prior, task, doing string) ([]memory.Record, []memory.SessionSummary, error) {
+	list, err := store.Catalog(ctx, s.sessionID)
+	if err != nil || list.Empty() {
+		return nil, nil, err
+	}
+	answer, err := s.chooseMemories(ctx, settings, list, has, prior, task, doing)
+	if err != nil {
+		return nil, nil, err
+	}
+	return list.Chosen(answer)
 }
 
 // previousSessions renders summaries of earlier sessions within budget.

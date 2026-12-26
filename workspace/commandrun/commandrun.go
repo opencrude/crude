@@ -8,24 +8,30 @@ import (
 	"strings"
 	"sync"
 
+	"crude/internal/elevation"
 	"crude/internal/logger"
 	"crude/types/command"
 )
 
 // Manager owns process admission, retained job identity and captured output for one session.
 type Manager struct {
-	mu          sync.Mutex
-	commands    map[string]*asyncCmdState
-	tasks       map[string]*asyncCmdState // admitted in-process work, including before promotion
-	processes   map[*asyncCmdState]bool   // independent of promotion and handle cleanup
-	captures    captureStore
-	reserved    map[string]bool
-	autoCounter int
-	closing     bool
-	tempDir     string
-	shell       func() command.Shell
-	startWg     sync.WaitGroup
-	logger      *logger.Logger
+	mu               sync.Mutex
+	commands         map[string]*asyncCmdState
+	tasks            map[string]*asyncCmdState // admitted in-process work, including before promotion
+	processes        map[*asyncCmdState]bool   // independent of promotion and handle cleanup
+	captures         captureStore
+	reserved         map[string]bool
+	autoCounter      int
+	closing          bool
+	grant            elevation.Grant
+	rightsGeneration uint64
+	rightsOwner      string
+	accessAccounts   map[string]bool
+	accessPrompt     *accessPrompt
+	tempDir          string
+	shell            func() command.Shell
+	startWg          sync.WaitGroup
+	logger           *logger.Logger
 	// settleObserver reports tracked commands' terminal states to their owner.
 	settleObserver func(Info)
 	settlements    []*asyncCmdState // nil when no publisher owns the queue
@@ -209,8 +215,12 @@ func (m *Manager) CloseAndWait() {
 	}
 	m.mu.Lock()
 	m.closing = true
+	grant := m.replaceAccessLocked(nil)
 	m.settlements = nil
 	m.mu.Unlock()
+	if grant != nil {
+		_ = grant.Close()
+	}
 	m.startWg.Wait()
 	m.mu.Lock()
 	states := make(map[*asyncCmdState]bool, len(m.commands))

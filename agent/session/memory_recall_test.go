@@ -6,11 +6,22 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"crude/agent/memory"
 	"crude/agent/provider"
 	"crude/internal/providersim"
 )
+
+// afterOneRead answers an agent after one tool round that takes a moment, as a
+// real one does. Memories never hold back a request: they join the next one.
+func afterOneRead(request providersim.Request) providersim.Turn {
+	if last := request.Messages[len(request.Messages)-1]; last.Role == "tool" {
+		return providersim.Text("Done.")
+	}
+	time.Sleep(time.Second)
+	return providersim.CallTools(providersim.ToolCall{ID: "read", Name: "read_file", Arguments: `{"path":"missing"}`})
+}
 
 // recallJourney is a real session whose model chooses memories with choose and
 // answers every other request with one line.
@@ -32,7 +43,7 @@ func recallJourney(t *testing.T, choose func(input string) providersim.Turn) (s 
 		mu.Lock()
 		last = input
 		mu.Unlock()
-		return providersim.Text("Done.")
+		return afterOneRead(request)
 	})
 	cfg := modelAttributionConfig(server.BaseURL(providersim.Chat), "recall-model")
 	cfg.Memory.AutoExtract, cfg.Memory.Consolidation = "off", "off"

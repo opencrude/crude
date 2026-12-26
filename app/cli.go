@@ -61,7 +61,10 @@ type CLIFlags struct {
 	// olderCoreRestarting makes startup wait for an older core that stops
 	// for an update restart, instead of opening a fallback shell.
 	olderCoreRestarting bool
-	extraPaths          bool
+	// restoreSessions are the sessions an update restart reopens, the
+	// selected one last (updateSessionsEnv).
+	restoreSessions []string
+	extraPaths      bool
 	// ACP serves Crude as an Agent Client Protocol agent on stdio.
 	ACP bool
 	// PerformanceReport saves a report from the saved performance history.
@@ -565,6 +568,12 @@ func handleCoreCommands(stderr io.Writer, flags CLIFlags) (int, bool) {
 	home, _ := buildinfo.Home()
 	switch {
 	case flags.Core:
+		if !detachedCoreImage(home) {
+			if err := approveCoreStart(); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1, true
+			}
+		}
 		if err := RunCore(CoreOptions{Home: home, Server: flags.Server, Grace: flags.CoreGrace}); err != nil {
 			if err == errCoreOwned {
 				fmt.Fprintln(stderr, "Crude is already running.")

@@ -1028,19 +1028,36 @@ chosen ones joins the context as hidden workspace memory; the summary of a sessi
 does not come when a memory from it does.
 
 - It runs once for each message of the user, each steering message and each
-  assignment, and again when a compaction replaced the context (`recallKey`). It
-  does not run between tool calls.
-- It runs beside the agent. Only the first request of a new conversation waits
-  for it, at most four seconds (`memoryRecallWait`); later the memories join the
-  next request. A new message ends an unfinished choice. The request is optional:
-  it ends when the agent needs the only free connection
-  (`provider.YieldToServing`).
-- The list starts with the oldest memory and grows at its end, so a provider
-  reuses its cache. Above 96 KiB, memories that were said once and long ago are
-  left out. A contradicted memory, and a session whose memory was contradicted
-  later, are never in it.
+  assignment, and again when a compaction replaced the context (`recallKey`).
+- While an agent works, it runs again after every few rounds of tool calls (3
+  by default, `workRecall`), with the request and what those rounds did: the
+  operands that the tool rows show, and why a call failed. So a script, a tool
+  or a failure that no word of the request names can bring its memory. **Follow
+  the agent's work** turns this off.
+- Only one choice runs at a time; rounds that pass meanwhile join the next one.
+- It never makes the agent wait. It runs beside the agent, and its memories join
+  the first request that goes out after it ends. A new message ends an
+  unfinished choice. The request is optional: until the provider
+  refuses more requests at once, up to four run beside the agent and never
+  hold it back; after a refusal, one ends when an agent needs the place (`provider.YieldToServing`). Until 2026-12-26 the agent's first request
+  ended it at once, so the memories of a task were usually lost.
+- The list starts with the oldest memory and grows at its end. A list larger
+  than 96 KiB is read in parts of at most 96 KiB, up to six at once, and a part
+  that fails does not lose the others. Each part gives up to 24 candidates. The
+  model then reads their full text, also seeing what the agent already has, so an
+  old rule whose replacement it got earlier is not sent, and keeps at most eight,
+  facts about what the work touches first. No memory is left out for size. Each
+  part is a
+  message of its own, before the request and the actions, so a provider reuses
+  it: in a test through the proxy, 99 percent of the input of the second choice
+  was cached, and none when the list and the request shared a message. A
+  contradicted memory, and a session whose memory was contradicted later, are
+  never in the list.
 - It uses the account and model of the Memory Agent, without reasoning:
-  reasoning did not choose better.
+  reasoning did not choose better. **Recall account** and **Recall model** give
+  it a model of its own, and **Model type** works as for Auto Review: a decision
+  model judges one memory per question, at most 64 questions per request, and
+  chooses those it rates above one half.
 
 Until 2026-12-25 Crude matched the words of a request with those of the memories,
 and an optional ranker scored up to eight word matches after every third tool
@@ -1050,17 +1067,46 @@ memories in full named 332 that would have helped. Word matching found 8 of them
 on the judge's list, against 57. The ranker had made 2,753 requests in that
 workspace; 86 percent chose nothing, and 23 percent of what it sent in these turns
 was needed. Judge and chooser were the same model, and the judge was generous, so
-read the numbers as a comparison. `TestLiveRecallQuality` repeats it on a copy of a
-workspace database.
+these are historical figures, not a clean estimate of user benefit. The old
+replay also exposed later revisions and summaries and applied later feedback.
+
+`TestLiveRecallQuality` now compares single-list choices against the same
+historical candidate set on a copy of a workspace database. The history
+mirror timestamps turn completion. Replay uses completion of the preceding
+turn in that session as a conservative cutoff. First turns, gaps and tied
+completion times are not eligible. The judge and chooser share one ordered
+catalog of retained revisions. Feedback is cut off at that same time. Erased
+records stay erased. An overwritten session summary cannot be reconstructed
+and is omitted. Live recall still reads the current catalog directly.
+
+**What the user said.** A recalled record marked `from="user"` may replace a
+choice of the code; other records may only add to it (`memory.Said`). The mark
+needs `/remember`, an edit by hand, or the user's words as evidence. A fact,
+decision or convention with other evidence too, such as a tool result, stays
+unmarked: the curator may have added what the user never said, and stale code
+facts must not win over the code. A preference is the user's wish by kind, so
+their words are enough.
 
 **Standing rules.** Some records say how the user wants every task done:
 batch the work, fix what you find, keep answers short. No word of a task leads
 to them. The curator chooses at most eight active preferences and conventions and
 writes each as one short instruction with its condition (`Store.ReviewStanding`,
-`ChooseStanding`). It chooses again after a statement was saved or restated, and at
-session start. The first review has all of them. Later ones have only the chosen
-records and those that changed, so the cost follows what the user says and not the
-size of the store. A forgotten or contradicted record drops out. Each run of a
+`ChooseStanding`). It chooses again at session start and after a statement was
+saved or restated, but only when a preference or convention changed, so the number
+of reviews follows what the user says. Every review has all preferences and
+conventions (at most 400 records, 128 KiB): the chosen ones first, then those that
+changed, then the rest by how often the user said them. Until 2026-12-26 a later
+review had only the chosen and the changed records. That was a ratchet: a record
+the curator left out once was never shown again, and one workspace went from 8
+standing rules to 2 of 246 in a day, without "use inline Python for bulk edits"
+or "fix the failures you find". A choice saved by that version has no `whole`
+mark, so the next review reads every record once
+(`TestStandingReviewShowsEveryRuleAgain`). A forgotten or contradicted record
+drops out. Each cached sentence is bound to the identity, text and scope
+of the statement the curator read. A changed statement or a cache without
+this binding needs a fresh review. Until a cache without a binding is reviewed,
+Crude gives the current preference with its conditions instead of the old
+sentence. A repetition with unchanged words keeps its rule. A late review cannot overwrite a newer choice. Each run of a
 session's main agent gets the rules that its context lacks, before its first
 request, and again when a compaction in the middle of a run removed them
 (`standingMemoryNotices`). Pinned memories come with them, in full. Errand and
@@ -1093,12 +1139,22 @@ evidence, the saved memories that match in full (16 KiB), and up to three earlie
 turns of the session that the user may refer to (`Store.EarlierTurns`): "why is
 that test still red" becomes the rule to fix failing tests, long after the test.
 
-**Cleanup.** At most every six hours, and only when the knowledge changed, the
-curator reads the list and names groups that may repeat or replace each other. A
-second request reads those records in full and decides which one can stay for
-others (`cleanMemoryStore`, `Store.Retire`). Crude writes no new text. The record
-that stays takes over the user's statements, the others point to it and stay in the
-history, and a pinned record never goes. `TestLiveMemoryCleanup` prints each
+**Cleanup.** When extraction saves or restates something from the last hour,
+the new records are compared with the whole store at once (`retireReplaced`), so
+a replaced rule is not given with its replacement. Otherwise, at most every six
+hours and only when the knowledge changed, the curator looks for groups of
+memories that may repeat or replace each other. The
+first pass, and a pass after more than 100 new memories, searches each part of
+the list on its own. Later passes show the new memories to every part, so a rule
+saved today can replace one saved months ago (`MemoryReplacedSystem`). A second
+request reads the records of the groups in full, twelve groups at a time, and
+decides which one can stay for others (`cleanMemoryStore`, `Store.Retire`). A
+record saved while a pass runs is new for the next pass. Crude writes no new
+text. The curator distinguishes equivalent assertions (`same`), a narrower
+record (`covered`) and a correction (`replaced`). Only equivalent statements
+with matching conditions and paths transfer human support. Changed targets
+are rechecked before retirement. Retired records point to the survivor and
+stay in history. A pinned record never goes. `TestLiveMemoryCleanup` prints each
 decision for a copy of a database.
 
 - **Prompt removal** resolves the original project and session. The core

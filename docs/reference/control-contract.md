@@ -78,6 +78,21 @@ in approval prompts. Testing opens a detached client without calling a tool or s
 exact connection inspection includes its original tool names and stored rules.
 The session permission mode governs actual tool calls, not the connection editor.
 
+Accounts are human-owned. An agent reads them and asks the user to change them:
+
+- `accounts.list` (`read`) lists each account's ID, name, connection type, API
+  format, sign-in type, whether credentials are saved and what removing it
+  changes. It also lists the connection types. It returns no key, token, header
+  or server address.
+- `settings.account` (shell, `write`) opens the account editor (`add`, `edit`)
+  or the removal question (`remove`) in the calling window and returns at once.
+  The user enters keys, signs in, saves and confirms; generic control cannot.
+  `add` can suggest a connection type, a name and, for a custom or keyless
+  server, its address and API format. It never changes a saved account's
+  address or sign-in, because that could send a saved key to another server.
+  It does not replace an editor with unsaved changes. The editor and the
+  removal question say that an agent asked.
+
 OpenRouter provider routing uses the account owner, not ordinary settings:
 
 - `openrouter.inspect` lists accounts that support routing, with each ID, label
@@ -250,6 +265,11 @@ changing the caller's session target.
 Domain operations may run headless; shell operations
 never select whichever shell or tab happens to be focused.
 
+[Voice](voice.md#self-control) addresses an exact shell, session and agent.
+`voice.inspect` does not expose utterances. `voice.start` requests a human-only
+device confirmation. It does not record on admission. `voice.end_turn`,
+`voice.interrupt` and `voice.stop` also require the inspected call ID.
+
 `composer.inspect` is an explicit own-draft read, never part of generic shell or
 performance inspection. It reports `pending_pastes` from the existing Send
 barrier, so an automation caller can observe attachment readiness before one
@@ -403,6 +423,12 @@ Domain commitment and shell mounting are separate: a terminal may exist while
 its exact originating shell detaches. Such partial/uncertain evidence is not a
 successful visible mount. `applied` acknowledges the shell owner, not proof that
 physical terminal pixels were displayed.
+
+[Shell access requests](elevation.md#agent-requests) are asynchronous. The
+agent can request a decision, not make it. These requests retain the Execute
+ceiling and journal their job handle. They use the job's human-only decision
+instead of a second, blocking approval to ask the question. No input lease
+confers administrator access.
 
 Agents read and type through the same terminal owner that windows use.
 `terminal.rows` returns plain text lines with the cursor, screen mode and history

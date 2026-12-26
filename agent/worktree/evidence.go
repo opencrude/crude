@@ -2,6 +2,8 @@ package worktree
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,15 +61,40 @@ func (s *Service) openEvidence(r record) error {
 	return nil
 }
 
-func (s *Service) readEvidence(path, digest string, out any) error {
+// readEvidence decodes verified evidence and returns its size on disk.
+func (s *Service) readEvidence(path, digest string, out any) (int64, error) {
+	data, err := s.evidenceBytes(path, digest)
+	if err != nil {
+		return 0, err
+	}
+	return int64(len(data)), json.Unmarshal(data, out)
+}
+
+// evidenceBytes reads evidence and checks that its bytes are the ones named
+// by digest.
+func (s *Service) evidenceBytes(path, digest string) ([]byte, error) {
 	data, err := fileio.ReadRegularNoFollow(context.Background(), path, s.options.MaxBytes*2+(16<<20))
 	if err != nil {
-		return fmt.Errorf("read the saved files of the worktree: %w", err)
+		return nil, fmt.Errorf("read the saved files of the worktree: %w", err)
 	}
 	if hash(data) != digest {
+		return nil, errors.New("the saved files of the worktree changed on disk")
+	}
+	return data, nil
+}
+
+// evidenceOnDisk checks that the evidence on disk still has the bytes named by
+// digest. It streams the file through the hash, so a cached copy is used only
+// while the evidence it came from is intact.
+func (s *Service) evidenceOnDisk(path, digest string) error {
+	h := sha256.New()
+	if _, err := fileio.CopyRegularNoFollow(context.Background(), h, path, s.options.MaxBytes*2+(16<<20)); err != nil {
+		return fmt.Errorf("read the saved files of the worktree: %w", err)
+	}
+	if hex.EncodeToString(h.Sum(nil)) != digest {
 		return errors.New("the saved files of the worktree changed on disk")
 	}
-	return json.Unmarshal(data, out)
+	return nil
 }
 
 func (s *Service) writeEvidence(path string, value any) (string, int64, error) {
@@ -91,8 +118,17 @@ func (s *Service) loaded(c Context) (Context, error) {
 	if c.Investigation != nil || saved.files == "" {
 		return c, nil
 	}
+	if files, revisions, ok := s.verified.get(saved.files); ok {
+		if err := s.evidenceOnDisk(s.filesPath(c.ID), saved.files); err != nil {
+			s.verified.drop(saved.files)
+			return Context{}, err
+		}
+		c.Baseline, c.DocumentRevisions = files, revisions
+		return c, nil
+	}
 	var files investigationBaseline
-	if err := s.readEvidence(s.filesPath(c.ID), saved.files, &files); err != nil {
+	size, err := s.readEvidence(s.filesPath(c.ID), saved.files, &files)
+	if err != nil {
 		return Context{}, err
 	}
 	if err := s.validateFiles(files.Files); err != nil {
@@ -106,6 +142,7 @@ func (s *Service) loaded(c Context) (Context, error) {
 			return Context{}, errors.New("invalid accepted document revision")
 		}
 	}
+	s.verified.put(saved.files, files.Files, files.Revisions, size)
 	c.Baseline, c.DocumentRevisions = files.Files, files.Revisions
 	return c, nil
 }
@@ -115,11 +152,23 @@ func (s *Service) loadedResult(id string) (map[string]File, error) {
 	if saved.result == "" {
 		return nil, nil
 	}
+	if files, _, ok := s.verified.get(saved.result); ok {
+		if err := s.evidenceOnDisk(s.resultFile(id), saved.result); err != nil {
+			s.verified.drop(saved.result)
+			return nil, err
+		}
+		return files, nil
+	}
 	var files map[string]File
-	if err := s.readEvidence(s.resultFile(id), saved.result, &files); err != nil {
+	size, err := s.readEvidence(s.resultFile(id), saved.result, &files)
+	if err != nil {
 		return nil, err
 	}
-	return files, s.validateFiles(files)
+	if err := s.validateFiles(files); err != nil {
+		return nil, err
+	}
+	s.verified.put(saved.result, files, nil, size)
+	return files, nil
 }
 
 // saveExecution writes the state of an ordinary execution. The first save
@@ -128,9 +177,12 @@ func (s *Service) saveExecution(c Context) error {
 	saved, exists := s.evidence[c.ID]
 	if !exists && len(c.Baseline) != 0 {
 		var err error
-		if saved.files, saved.bytes, err = s.writeEvidence(s.filesPath(c.ID), investigationBaseline{Files: c.Baseline, Revisions: c.DocumentRevisions}); err != nil {
+		baseline := investigationBaseline{Files: c.Baseline, Revisions: c.DocumentRevisions}
+		if saved.files, saved.bytes, err = s.writeEvidence(s.filesPath(c.ID), baseline); err != nil {
 			return err
 		}
+		// The first review needs exactly what was just captured and written.
+		s.verified.put(saved.files, c.Baseline, c.DocumentRevisions, saved.bytes)
 	}
 	if err := os.MkdirAll(s.store, 0700); err != nil {
 		return err
@@ -138,14 +190,7 @@ func (s *Service) saveExecution(c Context) error {
 	if c.Removed && (saved.files != "" || saved.result != "") {
 		// Keep undo evidence on disk, not in every live inventory. The
 		// record stays inspectable; the archive is read on demand.
-		full, err := s.loaded(c)
-		if err != nil {
-			return err
-		}
-		if full.ArchivedResult, err = s.loadedResult(c.ID); err != nil {
-			return err
-		}
-		data, err := json.Marshal(full)
+		data, err := s.archiveRecord(c, saved)
 		if err != nil {
 			return err
 		}
@@ -178,7 +223,8 @@ func (s *Service) writeRecord(c Context, saved evidence) error {
 	return nil
 }
 
-// saveResult stores what a cleanup archives and verifies it on disk.
+// saveResult stores what a cleanup archives and verifies it on disk: the
+// bytes on disk must be exactly the bytes written, which encode files.
 func (s *Service) saveResult(c Context, files map[string]File) error {
 	digest, size, err := s.writeEvidence(s.resultFile(c.ID), files)
 	if err != nil {
@@ -189,19 +235,53 @@ func (s *Service) saveResult(c Context, files map[string]File) error {
 	if err := s.writeRecord(c, saved); err != nil {
 		return err
 	}
-	stored, err := s.loadedResult(c.ID)
-	if err != nil {
-		return err
+	if _, err := s.evidenceBytes(s.resultFile(c.ID), digest); err != nil {
+		return fmt.Errorf("archive verification failed: %w", err)
 	}
-	if !equalArchive(stored, files) {
-		return errors.New("archive verification failed")
-	}
+	s.verified.put(digest, files, nil, size)
 	return nil
+}
+
+// archiveRecord is the archive of a removed execution: its record with the
+// baseline and the archived result. It joins the verified evidence bytes as
+// they are on disk instead of decoding and encoding every file again, which
+// took most of a cleanup on a large project.
+func (s *Service) archiveRecord(c Context, saved evidence) ([]byte, error) {
+	var baseline struct {
+		Files     json.RawMessage `json:"files"`
+		Revisions json.RawMessage `json:"document_revisions,omitempty"`
+	}
+	if saved.files != "" {
+		data, err := s.evidenceBytes(s.filesPath(c.ID), saved.files)
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(data, &baseline); err != nil {
+			return nil, err
+		}
+	}
+	var result json.RawMessage
+	if saved.result != "" {
+		data, err := s.evidenceBytes(s.resultFile(c.ID), saved.result)
+		if err != nil {
+			return nil, err
+		}
+		result = data
+	}
+	return json.Marshal(struct {
+		Context
+		Baseline          json.RawMessage `json:"baseline"`
+		DocumentRevisions json.RawMessage `json:"document_revisions,omitempty"`
+		ArchivedResult    json.RawMessage `json:"archived_result,omitempty"`
+	}{compactContext(c), baseline.Files, baseline.Revisions, result})
 }
 
 // dropArchivedFiles removes files that the archive of a removed execution
 // already holds.
 func (s *Service) dropArchivedFiles(id string) error {
+	saved := s.evidence[id]
+	s.verified.drop(saved.files)
+	s.verified.drop(saved.result)
 	for _, path := range []string{s.filesPath(id), s.resultFile(id)} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err

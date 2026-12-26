@@ -275,6 +275,9 @@ func reportContinuation(t *testing.T, backend *session.Session, project string, 
 		}
 		t.Logf("COMPACTION writer=%s trigger=%s model=%s state=%s before=%d after=%d summary=%d %s", writer, trigger, model, state, before, after, summary, failure)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	usage, err := backend.DB().Query(`SELECT request_kind,model_id,count(*),sum(prompt_tokens),sum(cached_tokens),sum(completion_tokens),sum(cost_usd) FROM usage_requests GROUP BY 1,2`)
 	if err != nil {
 		t.Fatal(err)
@@ -288,6 +291,9 @@ func reportContinuation(t *testing.T, backend *session.Session, project string, 
 			t.Fatal(err)
 		}
 		t.Logf("USAGE kind=%s model=%s requests=%d input=%d cached=%d output=%d cost=$%.4f", kind, model, count, prompt, cached, output, cost)
+	}
+	if err := usage.Err(); err != nil {
+		t.Fatal(err)
 	}
 	if dir := os.Getenv("CRUDE_CONTINUE_PROOF"); dir != "" {
 		if _, err := backend.DB().Exec("VACUUM INTO ?", filepath.Join(dir, fmt.Sprintf("session-%d.db", time.Now().Unix()))); err != nil {

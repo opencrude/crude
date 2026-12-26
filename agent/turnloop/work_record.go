@@ -132,6 +132,10 @@ func ToolCallLeaves(call provider.ToolCall, result provider.ChatMessage, found b
 	return leaves
 }
 
+// Outcome is how one call ended, as "exit 1", "failed" or "running", and
+// whether it proves success.
+func (l ToolLeaf) Outcome() (string, bool) { return workOutcome(l.Name, l.Result, l.Found) }
+
 // workOutcome is the recorded outcome of one call. A command reports its exit
 // code: a test run that exited 1 is not a success, and a started background
 // job is not finished. Only a successful call proves that the files it names

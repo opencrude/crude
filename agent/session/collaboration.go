@@ -416,6 +416,11 @@ func (s *Session) humanSteeringMessages(
 		defer unsubscribe()
 		ticker := time.NewTicker(100 * time.Millisecond)
 		defer ticker.Stop()
+		// The consumer releases its buffer first; only after it joins does this
+		// reader release the channel tail. A failed write leaves that entire
+		// suffix reserved for ordered passive recovery, not just the failed row.
+		var releaseMu sync.Mutex
+		var releaseBlocked bool
 		process := func() error {
 			for range cap(messages) {
 				if len(messages) == cap(messages) {
@@ -435,7 +440,14 @@ func (s *Session) humanSteeringMessages(
 					return nil
 				}
 				delivery := deliveries[0]
-				runtime := s.newHumanSteeringRuntimeMessage(store, db, sessionID, agentID, runID, runtimeEpoch, model, sender, delivery)
+				runtime, preserve := s.newHumanSteeringRuntimeMessage(store, db, sessionID, agentID, runID, runtimeEpoch, model, sender, delivery)
+				runtime.Release = func(reason string) {
+					releaseMu.Lock()
+					defer releaseMu.Unlock()
+					if !releaseBlocked {
+						releaseBlocked = preserve(reason) != nil
+					}
+				}
 				// A preserved, unfinished preparation may continue in a replacement
 				// run. Its immutable original is the authority, not the old run ID.
 				ownerID := agentID
@@ -453,18 +465,16 @@ func (s *Session) humanSteeringMessages(
 						message.Collaboration.EventID == delivery.Event.ID
 				})
 				if delivery.Event.Origin != collaboration.OriginHuman || (delivery.Event.RunID != runID && !retained) {
-					runtime.Release("human steering target run is stale")
-					continue
-				}
-				select {
-				case messages <- runtime:
-					if !retained {
-						s.wakeRecovery(agentID)
+					if err := preserve("human steering target run is stale"); err != nil {
+						return err
 					}
 					continue
-				case <-ctx.Done():
-					runtime.Release("target run ended before admission")
-					return ctx.Err()
+				}
+				// This is the sole producer and checked capacity before reserving.
+				// Always enqueue in order, even when cancellation races preparation.
+				messages <- runtime
+				if !retained {
+					s.wakeRecovery(agentID)
 				}
 			}
 			return nil
@@ -504,7 +514,7 @@ func (s *Session) humanSteeringMessages(
 	return messages, done, flush
 }
 
-func (s *Session) newHumanSteeringRuntimeMessage(store *collaboration.Store, db *sql.DB, sessionID, agentID, runID string, runtimeEpoch uint64, model string, sender EventSender, delivery collaboration.PendingDelivery) turnloop.RuntimeMessage {
+func (s *Session) newHumanSteeringRuntimeMessage(store *collaboration.Store, db *sql.DB, sessionID, agentID, runID string, runtimeEpoch uint64, model string, sender EventSender, delivery collaboration.PendingDelivery) (turnloop.RuntimeMessage, func(string) error) {
 	var mu sync.Mutex
 	settled := false
 	historyMessageID := collaborationHistoryMessageID(delivery.Event)
@@ -571,32 +581,50 @@ func (s *Session) newHumanSteeringRuntimeMessage(store *collaboration.Store, db 
 		if sender == nil {
 			return
 		}
-		sender.SendAgentEventWithID(typ, map[string]any{
+		data := map[string]any{
 			"event_id":           delivery.Event.ID,
 			"delivery_id":        delivery.Delivery.ID,
 			"history_message_id": historyMessageID,
 			"reason":             reason,
-		}, agentID)
+		}
+		if len(display.Snapshots) == 1 {
+			data["message"] = display.Snapshots[0]
+		}
+		sender.SendAgentEventWithID(typ, data, agentID)
 	}
-	release := func(reason string) {
+	preserve := func(reason string) error {
 		mu.Lock()
 		if settled {
 			mu.Unlock()
-			return
+			return nil
 		}
 		settled = true
 		mu.Unlock()
 		state, found, err := sessiondb.LoadContextState(db, sessionID, contextOwnerID)
+		// A passive drain has no consumer to retry a failed attachment.
+		// Preserve the authored note without a partial enrichment, as on
+		// the next turn after stopping a failed preparation.
+		passive := runID == ""
+		if prepareErr != nil {
+			// A failed read of the captured input is not a rejected attachment.
+			// Leave the reservation intact until the original can be loaded.
+			if loadErr != nil || prepared.Message.InternalID != historyMessageID {
+				err = errors.Join(err, prepareErr)
+			}
+			if passive {
+				prepared.Enrichment = nil
+			}
+		}
 		var deliveries []collaboration.PendingDelivery
-		if prepareErr == nil {
+		if prepareErr == nil || passive {
 			deliveries = []collaboration.PendingDelivery{delivery}
 		}
 		err = errors.Join(err, displayErr)
 		if err == nil {
-			_, err = s.commitCollaborationAdmissions(db, sessionID, contextOwnerID, agentID, runID, runtimeEpoch,
+			_, err = s.commitCollaborationAdmissions(db, sessionID, contextOwnerID, agentID, delivery.Event.RunID, runtimeEpoch,
 				loadContextRevision(state, found), deltas(), deliveries)
 		}
-		if err == nil && prepareErr != nil {
+		if err == nil && prepareErr != nil && !passive {
 			_, err = store.ReleaseReservation(context.Background(), collaboration.ReleaseRequest{
 				DeliveryID: delivery.Delivery.ID, RecipientID: agentID, RuntimeEpoch: runtimeEpoch,
 				ExpectedVersion: delivery.Delivery.Version, Reason: reason,
@@ -609,13 +637,14 @@ func (s *Session) newHumanSteeringRuntimeMessage(store *collaboration.Store, db 
 			if s.logger != nil {
 				s.logger.Warn("COLLAB", "human_steering_preserve_failed", "delivery_id", delivery.Delivery.ID, "error", err.Error())
 			}
-			return
+			return err
 		}
 		if prepareErr != nil {
 			notify("collaboration_delivery_admitted", prepareErr.Error())
 		} else {
 			notify("collaboration_delivery_admitted", reason)
 		}
+		return nil
 	}
 	return turnloop.RuntimeMessage{
 		Message: message,
@@ -671,8 +700,7 @@ func (s *Session) newHumanSteeringRuntimeMessage(store *collaboration.Store, db 
 			notifyAttachmentIssues(sender, agentID, prepared.AttachmentIssues)
 			return nil
 		},
-		Release: release,
-	}
+	}, preserve
 }
 
 func collaborationKindLabel(kind collaboration.EventKind) string {
@@ -810,40 +838,50 @@ func (s *Session) commitCollaborationAdmissions(
 	return state, nil
 }
 
-func (s *Session) reconcileCollaborationAdmissions(db *sql.DB, agentID string) {
+func (s *Session) reconcileCollaborationAdmissions(db *sql.DB, agentID string) error {
 	if db == nil || agentID == "" {
-		return
+		return nil
 	}
 	s.mu.Lock()
-	store := s.collaborationStore
+	store, registered := s.collaborationStore, s.collaborationAgents[agentID]
 	s.mu.Unlock()
 	if store == nil {
-		return
+		return nil
 	}
 	pending, err := sessiondb.PendingCollaborationAdmissions(db, agentID)
 	if err != nil {
 		if s.logger != nil {
 			s.logger.Warn("COLLAB", "receipt_recovery_load_failed", "agent_id", agentID, "error", err.Error())
 		}
-		return
+		return err
 	}
+	var failures error
 	for _, admission := range pending {
-		if _, err := store.Admit(context.Background(), collaboration.AdmitRequest{
-			DeliveryID: admission.DeliveryID, RecipientID: admission.AgentID,
-			RuntimeEpoch: admission.RuntimeEpoch, ExpectedVersion: admission.DeliveryVersion,
-			ContextCommitID: admission.ContextCommitID,
-		}); err != nil {
-			if s.logger != nil {
-				s.logger.Warn("COLLAB", "receipt_recovery_failed",
-					"delivery_id", admission.DeliveryID, "error", err.Error())
+		// A new attachment atomically verified every old-epoch receipt. If
+		// marking it locally failed, retry only that mark: publishing again
+		// as the former runtime would (correctly) be rejected as stale.
+		if registered.SessionID != admission.SessionID || registered.RuntimeEpoch <= admission.RuntimeEpoch {
+			if _, err := store.Admit(context.Background(), collaboration.AdmitRequest{
+				DeliveryID: admission.DeliveryID, RecipientID: admission.AgentID,
+				RuntimeEpoch: admission.RuntimeEpoch, ExpectedVersion: admission.DeliveryVersion,
+				ContextCommitID: admission.ContextCommitID,
+			}); err != nil {
+				if s.logger != nil {
+					s.logger.Warn("COLLAB", "receipt_recovery_failed",
+						"delivery_id", admission.DeliveryID, "error", err.Error())
+				}
+				failures = errors.Join(failures, err)
+				continue
 			}
-			continue
 		}
-		if err := sessiondb.MarkCollaborationAdmissionPublished(db, admission.DeliveryID, admission.ContextCommitID); err != nil && s.logger != nil {
-			s.logger.Warn("COLLAB", "receipt_recovery_mark_failed",
-				"delivery_id", admission.DeliveryID, "error", err.Error())
+		if err := sessiondb.MarkCollaborationAdmissionPublished(db, admission.DeliveryID, admission.ContextCommitID); err != nil {
+			failures = errors.Join(failures, err)
+			if s.logger != nil {
+				s.logger.Warn("COLLAB", "receipt_recovery_mark_failed", "delivery_id", admission.DeliveryID, "error", err.Error())
+			}
 		}
 	}
+	return failures
 }
 
 func (s *Session) releaseCollaborationReservations(agentID string, runtimeEpoch uint64, deliveries []collaboration.PendingDelivery, reason string) {

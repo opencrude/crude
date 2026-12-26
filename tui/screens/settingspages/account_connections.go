@@ -124,6 +124,9 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 		}
 		return nil
 	}
+	if edit.requested {
+		label.Description, label.DescriptionImportant = "An agent filled in this form. Check each value before you save.", true
+	}
 	if isAgentConnection(connection) {
 		return m.agentAccountForm(account, connection, label)
 	}

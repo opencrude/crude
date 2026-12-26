@@ -4,7 +4,7 @@
 
 The composer's slash commands act on the selected session (`/plan`, `/goal`, `/loop`,
 `/fork`, `/import`, `/cleanroom`, `/incognito`, `/clear`, `/compact`, `/retry`, `/undo`, `/history`, `/memory`,
-`/skills`, `/mcps`, `/settings`, `/persistent`, `/fast`, `/ultrafast`, `/flex`, `/yolo`). A command can be typed
+`/skills`, `/mcps`, `/settings`, `/persistent`, `/fast`, `/ultrafast`, `/flex`, `/elevate`, `/yolo`). A command can be typed
 anywhere in a draft. Type `/` at the start of the draft or after whitespace
 to open the full-width list immediately. It shows up to eight matches at a time.
 Click a command or press Enter to run it. Tab completes a command line.
@@ -56,6 +56,12 @@ goals and fork follow the established Codex contracts (`/plan`, `/goal`,
 There is no `/sessions`: earlier agents are listed under **Previous agents** in
 the Agents view (palette **Previous Agents**, Ctrl+Alt+S); see
 [Agents panel](interaction-matrix.md#agents-panel).
+
+## Shell access (`/elevate`)
+
+Request administrator or root access for the selected agent. The person
+reviews the request. Select the warning beside Stop or use the command again
+to revoke. See [shell access](elevation.md#give-one-agent-access).
 
 ## Incognito (`/incognito`)
 

@@ -8,6 +8,7 @@ import (
 
 	"crude/agent/session"
 	"crude/core/shellport"
+	"crude/types/statuscenter"
 	"crude/workspace"
 )
 
@@ -20,6 +21,18 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 	replica, ok := m.ws.(shellport.Replica)
 	if !ok {
 		return nil
+	}
+	// A replica installs conversation batches rather than replaying local
+	// Done events. Never read an old answer aloud just because a tab reopened.
+	voiceOwner := m.activeAgentTabID()
+	if m.voice.activity != "" {
+		voiceOwner = m.voice.agentID
+	}
+	var previous uint64
+	var wasActive bool
+	if n := m.ws.AgentMgr().Node(voiceOwner); n != nil && n.State != nil {
+		previous = n.State.TurnIdentity.Generation
+		wasActive = n.IsActive()
 	}
 	applied := replica.ApplyReplicaChanges(msg)
 	for id, seed := range applied.Conversations {
@@ -81,11 +94,24 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 			}
 		}
 	}
+	for _, id := range applied.Attached {
+		m.syncAccessPrompt(id)
+	}
 	for _, notice := range applied.Notices {
 		commands = append(commands, m.presentAgentNotice(notice))
 	}
 	for _, reduction := range applied.Reductions {
 		commands = append(commands, m.presentAgentReduction(reduction))
+	}
+	if voiceOwner != "" && !applied.Initial {
+		if n := m.ws.AgentMgr().Node(voiceOwner); n != nil && n.State != nil {
+			done := !n.IsActive() && (n.IsCompleted() || m.ws.AgentActivity(voiceOwner).Status.Phase == statuscenter.AgentCompleted)
+			if m.voice.waiting || done && (wasActive || n.State.TurnIdentity.Generation > previous) {
+				commands = append(commands, m.followVoiceReply(voiceOwner, done))
+			}
+		} else if m.voice.agentID == voiceOwner {
+			m.stopVoice()
+		}
 	}
 	for _, follow := range applied.Follow {
 		switch change := follow.(type) {

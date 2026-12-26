@@ -139,7 +139,7 @@ func TestMultiGiBPDFReadsOnlyDemandedBlocks(t *testing.T) {
 		t.Fatal("missing xref")
 	}
 	const gap = int64(3) << 30
-	trailer := bytes.Replace(data[at:], []byte(fmt.Sprintf("startxref\n%d", at)), []byte(fmt.Sprintf("startxref\n%d", gap+int64(at))), 1)
+	trailer := bytes.Replace(data[at:], fmt.Appendf(nil, "startxref\n%d", at), fmt.Appendf(nil, "startxref\n%d", gap+int64(at)), 1)
 	var fetched atomic.Int64
 	src, err := NewRangeSource(t.Context(), func(_ context.Context, off, limit int64, _ string) ([]byte, int64, string, error) {
 		size := int64(at) + gap + int64(len(trailer))

@@ -14,25 +14,21 @@ import (
 	"crude/internal/elevation"
 )
 
-// PrepareProcess runs before the console, core, crash reporter or profile opens.
-// A process that the user opened as administrator continues in the same console
-// with this account's standard rights, so administrator and normal windows
-// share one standard core, and every file Crude creates belongs to the user.
-// If Windows cannot start the restricted process, Crude continues with the
-// rights it has instead of refusing to start.
+// PrepareProcess reserves the standard-rights relaunch for the per-user
+// installer. The shell and its core keep the rights the user chose.
 func PrepareProcess(args []string) (int, bool) {
 	if len(args) == 1 && (args[0] == "--version" || args[0] == "-version" || args[0] == "--help" || args[0] == "-h") {
+		return 0, false
+	}
+	explicit := len(args) > 0 && (args[0] == "--install" || args[0] == "-install")
+	setup := len(args) == 0 && strings.EqualFold(filepath.Base(os.Args[0]), "crude-setup.exe")
+	if !explicit && !setup {
 		return 0, false
 	}
 	if elevation.Elevated() {
 		if code, err := runWithStandardRights(args); err == nil {
 			return code, true
 		}
-	}
-	explicit := len(args) > 0 && (args[0] == "--install" || args[0] == "-install")
-	setup := len(args) == 0 && strings.EqualFold(filepath.Base(os.Args[0]), "crude-setup.exe")
-	if !explicit && !setup {
-		return 0, false
 	}
 	if explicit {
 		args = args[1:]

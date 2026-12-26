@@ -22,4 +22,5 @@ type Workspace interface {
 	Memory
 	TerminalHost
 	StatusHost
+	VoiceHost
 }

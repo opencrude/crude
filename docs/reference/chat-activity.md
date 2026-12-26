@@ -16,6 +16,18 @@ A turn that ends or fails does not switch a reader back to live output.
 A pane at the bottom follows the next reply. A reader in history keeps
 their place until they scroll down, choose **Latest** or send a prompt.
 
+The transcript measures the visible rows before publishing the scroll range.
+Inside a long reply it anchors the first visible Markdown block and source
+position, or the row of a drawing, not only the message. An unfinished line
+keeps the completed prefix's picture requests. Growing diagrams retain their
+last drawing while the next version is prepared. Following the tail uses
+measured rows for the thumb, not temporary picture reservations. During
+scrollback, a height correction preserves the thumb's position after input;
+paint and drag share a mapping from that point to the two real endpoints.
+The viewport, hit tests and wheel always use actual rows. Guarded by
+`TestChatDrawingsKeepTextAndThumbUnderTheWheel`, `TestRichReplyKeepsReadingPosition`,
+`TestFollowingRichStreamDoesNotBounce` and `TestReflowThumbTracksBothDirectionsAndDrag`.
+
 Disclosure actions carry their owning agent ID so a background pane or window
 cannot toggle the selected main agent's message. Work that Crude sends to the
 workspace Errand shows a readable summary, not its structured order:
@@ -161,6 +173,16 @@ partial, or failed results stay separate. The existing active and recent-round
 rules keep read leaves in place when results arrive.
 
 Unknown tools stay visible until intentionally classified. A failed or cancelled call, a child failure reported by an otherwise successful poll, and any required user action remain visible as boundaries. A background command's successful *start* is not evidence that the background job finished; label it as started, not completed. Never imply that all calls passed solely because their tool transport succeeded.
+
+A background command belongs to the activity where it started. While it runs,
+its start is an ordinary leaf of that run (**Started 1 background command**).
+When it settles, its outcome replaces the start in place, and the delivery row
+of the outcome is not shown again. A known success stays in the run
+(**Completed 1 background command**), so a long job never splits the work
+around it into two groups. A failure, timeout, stop or unknown outcome leaves
+the run and is a visible row of its own. An outcome whose start is not in the
+transcript keeps its own row
+(`TestFinishedBackgroundCommandJoinsTheActivityWhereItStarted`).
 
 Background-command settle notifications are runtime evidence, not peer-message
 cards. The journal retains typed handle, command, status, duration, exit
@@ -1228,6 +1250,11 @@ items below them hold the place. A page is an update of the projection that is
 there, so its rows stay laid out. Only the whole history, for Find, is built
 off Update as a new one. Pages preserve stored order, IDs,
 timestamps, and presentation evidence such as attachments and tool calls.
+When the selected chat has a speech route, **Read aloud** on the activity
+row plays its latest reply. The action binds the agent and reply ID. A changed
+reply cannot redirect an old click. The chat menu can read an earlier reply.
+Playback never opens a microphone or requires automatic reading to be on.
+
 Copy last response can read an older page without moving the chat.
 
 Deliveries between agents, compactions and status rows are stored outside the

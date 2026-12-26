@@ -210,3 +210,99 @@ func TestDecisionChoiceRejectsInventedLabels(t *testing.T) {
 		}
 	}
 }
+
+// Optional requests share the places that the provider allows, so parts of one
+// job run at once, and a serving request ends one to get its place.
+func TestOptionalRequestsRunTogetherAndYield(t *testing.T) {
+	p, started, finished, serve := optionalFixture(t)
+	if err := RecordRequestLimit("", p, p.Model, LearnedConcurrency, 2, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	startOptional(ctx, p, finished)
+	startOptional(ctx, p, finished)
+	for range 2 {
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatal("the second optional request waited for the first")
+		}
+	}
+	if err := serve(ctx); err != nil {
+		t.Fatalf("serving request blocked: %v", err)
+	}
+	if err := <-finished; !errors.Is(err, context.Canceled) {
+		t.Fatalf("an optional request did not yield: %v", err)
+	}
+	select {
+	case err := <-finished:
+		t.Fatalf("one place was needed, but both optional requests ended: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// Until a provider refuses a request, a serving request neither waits for an
+// optional one nor ends it, and optional ones run together: the memory lookup
+// of a task must survive the first request of its agent, and be quick.
+func TestOptionalRequestSurvivesServingWithoutALearnedLimit(t *testing.T) {
+	p, started, finished, serve := optionalFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	startOptional(ctx, p, finished)
+	startOptional(ctx, p, finished)
+	<-started
+	<-started
+	for range 3 {
+		if err := serve(ctx); err != nil {
+			t.Fatalf("serving request blocked: %v", err)
+		}
+	}
+	select {
+	case err := <-finished:
+		t.Fatalf("the optional request ended: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// optionalFixture serves "serving" requests at once and holds "rank" requests
+// until they are cancelled.
+func optionalFixture(t *testing.T) (*Provider, chan struct{}, chan error, func(context.Context) error) {
+	started := make(chan struct{}, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Model string }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		if req.Model == "rank" {
+			started <- struct{}{}
+			<-r.Context().Done()
+			return
+		}
+		fmt.Fprint(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"done"}}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	p := FromPreset("openai-chat", "key", srv.URL)
+	p.Model, p.AccountID = "rank", t.Name()
+	serve := func(ctx context.Context) error {
+		c, err := p.Client(WithMaxAttempts(1))
+		if err != nil {
+			return err
+		}
+		_, err = c.Complete(ctx, &ChatRequest{Model: "serving", Messages: []ChatMessage{NewTextMessage("user", "hello")}})
+		return err
+	}
+	return p, started, make(chan error, 2), serve
+}
+
+func startOptional(ctx context.Context, p *Provider, finished chan<- error) {
+	go func() {
+		optional, stop := context.WithCancel(ctx)
+		defer stop()
+		c, err := p.Client(WithMaxAttempts(1), YieldToServing(stop))
+		if err == nil {
+			_, err = c.Complete(optional, &ChatRequest{Model: "rank", Messages: []ChatMessage{NewTextMessage("user", "data")}})
+		}
+		finished <- err
+	}()
+}

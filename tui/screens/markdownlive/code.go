@@ -227,6 +227,11 @@ func (c *layoutCtx) drawing(n *mdsyntax.Node, lang string, first, cont []vcell, 
 	active := c.editingDrawing(n)
 	req = c.at(req, n)
 	req.editing = active
+	if c.reader != nil && (n.Fenced || n.Kind == mdsyntax.MathBlock) {
+		// An appended line can still change this block until its closing fence.
+		req.head = n.Start + 1
+		req.editing = n.Closer.Len() == 0
+	}
 	got := c.picture(req)
 	stop := n.Start
 	if len(n.Lines) > 0 {

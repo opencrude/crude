@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace/commandrun"
 	"crude/workspace/terminalruntime"
 
 	tea "charm.land/bubbletea/v2"
@@ -222,6 +223,10 @@ func (m *App) openNewTerminal() tea.Cmd {
 }
 
 func (m *App) openTerminalAt(root, title string, validate func(context.Context) error) tea.Cmd {
+	return m.openTerminalWithAccess(root, title, validate, nil)
+}
+func (m *App) openTerminalWithAccess(root, title string, validate func(context.Context) error, decision *commandrun.AccessDecision) tea.Cmd {
+	owner := m.ws
 	if !m.terminalSummonAllowed() {
 		return nil
 	}
@@ -239,7 +244,13 @@ func (m *App) openTerminalAt(root, title string, validate func(context.Context) 
 				return terminalCreatedMsg{service: service, generation: generation, err: err}
 			}
 		}
-		info, err := service.Create(terminalruntime.CreateOptions{CWD: root, Title: title, Cols: defaultTermCols, Rows: defaultTermRows})
+		var info terminalruntime.Info
+		var err error
+		if decision != nil {
+			info, err = owner.DecideShellAccess(ctx, *decision)
+		} else {
+			info, err = service.Create(terminalruntime.CreateOptions{CWD: root, Title: title, Cols: defaultTermCols, Rows: defaultTermRows})
+		}
 		if barrier, ok := service.(shellport.TerminalInventoryBarrier); err == nil && ok {
 			err = barrier.AwaitInventory(ctx)
 		}

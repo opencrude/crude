@@ -36,7 +36,7 @@ func TestCrudeControlApprovalPromptsHumanThroughBatchExecutor(t *testing.T) {
 			block = event.Data.(map[string]string)
 			responses <- conversation.BlockResponse{RequestID: "internal", Value: "allow", Outcome: conversation.BlockAnswered}
 		}
-	}, responses, 1)
+	}, responses)
 	result := <-results
 	if result.toolError || calls != 2 || block == nil {
 		t.Fatalf("control was not approved by a human prompt: calls=%d block=%v result=%+v", calls, block, result)
@@ -79,7 +79,7 @@ func TestControlPushAsksThePersonInEveryMode(t *testing.T) {
 					block = event.Data.(map[string]string)
 					responses <- conversation.BlockResponse{RequestID: "internal", Value: answer, Outcome: conversation.BlockAnswered}
 				}
-			}, responses, 1)
+			}, responses)
 			if block == nil || ran != (answer == "allow") {
 				t.Fatalf("yolo %v, %s: block=%v ran=%v", yolo, answer, block, ran)
 			}
@@ -164,7 +164,7 @@ func TestCrudeControlResolvedApprovalMatrix(t *testing.T) {
 						value = "deny"
 					}
 					responses <- conversation.BlockResponse{RequestID: "internal", Value: value, Outcome: conversation.BlockAnswered}
-				}, responses, 1)
+				}, responses)
 				result := <-results
 				denied := mode == "deny" || mode == "cancel"
 				if denied && (effects != 0 || calls != 1 || !result.toolError) || !denied && (effects != 1 || calls != 2 || result.toolError) {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"crude/agent/hostshell"
+	"crude/internal/elevation"
 	"crude/types/setting"
 
 	"crude/workspace/fileio"
@@ -75,6 +77,9 @@ const (
 
 // Info is a presentation-neutral snapshot of one PTY session.
 type Info struct {
+	Access       bool   // immutable; never derived from OSC or the editable name
+	Account      string // empty for an administrator terminal
+	HostWindows  bool
 	ProcessState ProcessState
 	ID           string
 	Title        string
@@ -92,6 +97,17 @@ type Info struct {
 
 // DisplayName is independent of application-supplied OSC window titles.
 func (info Info) DisplayName() string {
+	if info.Access {
+		role := "Root"
+		if info.HostWindows {
+			role = "Administrator"
+		}
+		if info.Account != "" {
+			role = "User: " + info.Account
+		}
+		info.Access = false
+		return role + " · " + info.DisplayName()
+	}
 	if info.Name != "" {
 		return info.Name
 	}
@@ -183,6 +199,8 @@ type terminalShellEnvironment struct {
 }
 
 type terminalSession struct {
+	access    bool
+	account   string
 	state     ProcessState
 	id        string
 	title     string
@@ -487,6 +505,15 @@ func (m *Manager) Create(opts CreateOptions) (Info, error) {
 // exit publisher starts. A failed preparation closes and removes only that PTY.
 // prepare must not start consuming the PTY itself.
 func (m *Manager) CreatePrepared(opts CreateOptions, prepare func(Info) error) (Info, error) {
+	return m.createPrepared(context.Background(), opts, prepare, "", nil)
+}
+
+// StartAuthorized runs inside the OS-authorized helper, not the shell.
+func StartAuthorized(spec elevation.Launch) (elevation.Process, error) {
+	return startTerminalIO(spec.Path, spec.Args, spec.Env, spec.Dir, spec.Cols, spec.Rows)
+}
+
+func (m *Manager) createPrepared(ctx context.Context, opts CreateOptions, prepare func(Info) error, access string, grant elevation.Grant) (Info, error) {
 	if m == nil {
 		return Info{}, fmt.Errorf("terminal manager is nil")
 	}
@@ -554,7 +581,12 @@ func (m *Manager) CreatePrepared(opts CreateOptions, prepare func(Info) error) (
 		}
 		command = path
 	}
-	io, err := startTerminalIO(command, args, env, cwd, cols, rows)
+	var io terminalIO
+	if grant != nil {
+		io, err = grant.Start(ctx, elevation.Launch{Path: command, Args: args, Env: env, Dir: cwd, Cols: cols, Rows: rows, TTY: true, Interactive: true})
+	} else {
+		io, err = startTerminalIO(command, args, env, cwd, cols, rows)
+	}
 	if err != nil {
 		if interactive {
 			return Info{}, fmt.Errorf("could not start the terminal shell %q. Check Command in Settings › Terminal: %w", command, err)
@@ -562,6 +594,7 @@ func (m *Manager) CreatePrepared(opts CreateOptions, prepare func(Info) error) (
 		return Info{}, fmt.Errorf("start %s: %w", command, err)
 	}
 	sess := &terminalSession{
+		access: grant != nil, account: access,
 		id:          id,
 		title:       title,
 		cwd:         cwd,
@@ -855,6 +888,7 @@ func (s *terminalSession) info() Info {
 		}
 	}
 	return Info{
+		Access: s.access, Account: s.account, HostWindows: runtime.GOOS == "windows" && s.access,
 		ProcessState: state,
 		ID:           s.id,
 		Title:        s.title,

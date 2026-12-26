@@ -8,6 +8,7 @@ import (
 	"math"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -335,6 +336,20 @@ func Statements(record Record) int {
 		}
 	}
 	return len(seen)
+}
+
+// Said reports that a record is what the user said, so it may replace a
+// choice of the code. /remember and edits by hand are. So is a preference
+// that the user's words support. A fact, decision or convention that also
+// rests on tool results or the agent's claims can say more than the user did.
+func Said(record Record) bool {
+	if record.Source == SourceUser {
+		return true
+	}
+	if Statements(record) == 0 {
+		return false
+	}
+	return record.Kind == KindPreference || !slices.ContainsFunc(record.Evidence, func(item Evidence) bool { return item.Kind != EvidenceUser })
 }
 
 // salience is 0 for knowledge said once and approaches 1 as it is restated.

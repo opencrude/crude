@@ -23,16 +23,19 @@ type SubPaneContentFn func(paneID string, width, maxH, spinFrame int, expanded b
 
 type Renderer struct {
 	// pad is the shell's side padding (SetContentPad), used once padSet.
-	pad        int
-	padSet     bool
-	phone      bool // SetPhone
-	vl         itemList
-	extScroll  *ui.ScrollModel
-	paneScroll *ui.ScrollModel
-	sync       *MessageSync
-	compact    *CompactToolRows // allocated only by a compact child view
-	theme      *theme.Theme
-	sourceID   uint64
+	pad              int
+	padSet           bool
+	phone            bool // SetPhone
+	lastReply        *conversation.ChatMessage
+	lastReplyVersion uint64
+	lastReplySource  *MessageSync
+	vl               itemList
+	extScroll        *ui.ScrollModel
+	paneScroll       *ui.ScrollModel
+	sync             *MessageSync
+	compact          *CompactToolRows // allocated only by a compact child view
+	theme            *theme.Theme
+	sourceID         uint64
 	// renderSeq stamps every item render. It never repeats within this
 	// Renderer, so a replaced item cannot reuse the stamp of the one it
 	// replaced.
@@ -389,7 +392,9 @@ func (r *Renderer) invalidatePictureMessages(pendingOnly bool) bool {
 				delete(r.pictureMessages, id)
 			}
 			if r.streamCache.id == id {
-				r.streamCache = streamBodyCache{}
+				// Invalidate only the measured prefix. A token can arrive before
+				// this wake is painted and must not forget the owning message.
+				r.streamCache.prefix, r.streamCache.head = "", messageLines{}
 			}
 			r.invalidatePaneRow(msg)
 			changed = true
@@ -406,7 +411,9 @@ func (r *Renderer) notePictures(id string, state pictureMessage) {
 	if r.pictureMessages == nil {
 		r.pictureMessages = make(map[string]pictureMessage)
 	}
-	if !state.pending {
+	// A streaming prefix can grow beyond both the raster and parse caches.
+	// Keep its measured sizes until the final document takes over.
+	if !state.pending && (!r.streaming || r.streamCache.id != id) {
 		state.layout = nil
 	}
 	r.pictureMessages[id] = state
@@ -1123,6 +1130,7 @@ func (r *Renderer) SyncMessages(messages []conversation.ChatMessage, sourceVersi
 		return
 	}
 	if generationChanged {
+		r.streamCache = streamBodyCache{}
 		r.compact = nil
 		r.markdownReflow = markdownReflowCache{}
 	}
@@ -1165,7 +1173,12 @@ func (r *Renderer) restoreThinkingOriginals() string {
 func (r *Renderer) applySyncResult(result SyncResult, cursorOwnerID string) {
 	for _, id := range result.ChangedIDs {
 		delete(r.markdownReflow.entries, id)
-		delete(r.pictureMessages, id)
+		// The completed prefix is still on screen when only the unfinished
+		// line changes. Its pending drawing must still wake this message.
+		msg := r.sync.MsgByID[id]
+		if msg == nil || id != r.streamCache.id || !strings.HasPrefix(msg.Content, r.streamCache.prefix) {
+			delete(r.pictureMessages, id)
+		}
 	}
 	if cursorOwnerID != "" && result.PureAppend {
 		if previous := r.sync.MsgByID[cursorOwnerID]; previous != nil {
@@ -1214,18 +1227,27 @@ func (r *Renderer) Update(_ tea.Msg) (*Renderer, tea.Cmd) {
 	return r, nil
 }
 
-// LastAssistantText returns the content of the most recent
-// assistant message, or "" if there isn't one. Used by the
-// right-click "Copy last assistant" item.
-func (r *Renderer) LastAssistantText() string {
-	for _, msg := range slices.Backward(r.sync.Messages) {
-
-		if msg.Role == "assistant" && msg.Content != "" {
-			return msg.Content
+// LastReply returns the ID and text of the latest assistant row. Cache the
+// lookup, including misses, so a long tail of tool rows is not scanned on
+// every paint of the activity strip.
+func (r *Renderer) LastReply() (string, string) {
+	if r.lastReplySource != r.sync || r.lastReplyVersion != r.Version() {
+		r.lastReplySource, r.lastReplyVersion, r.lastReply = r.sync, r.Version(), nil
+		for _, msg := range slices.Backward(r.sync.Messages) {
+			if msg.Role == conversation.RoleAssistant && msg.Content != "" {
+				r.lastReply = msg
+				break
+			}
 		}
 	}
-	return ""
+	if r.lastReply == nil {
+		return "", ""
+	}
+	return r.lastReply.InternalID, r.lastReply.Content
 }
+
+// LastAssistantText returns the most recent reply for copy and playback.
+func (r *Renderer) LastAssistantText() string { _, text := r.LastReply(); return text }
 
 // Render produces the visible chat lines for subpane projections.
 func (r *Renderer) Render(width int) []string {
@@ -1284,6 +1306,11 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 	if r.revealMessage == "" && r.hold == nil && !r.materializing && r.exportSnapshot.Generation != 0 && r.exportRevision == r.vl.Revision() && r.exportWidth == width && r.exportScrollbarW == scrollbarW && r.exportScrollY == scrollY && r.exportViewportH == viewportH {
 		return r.exportSnapshot
 	}
+	var before ui.ScrollModel
+	sameView := r.exportWidth == width && r.exportSnapshot.Generation != 0
+	if r.extScroll != nil && r.revealMessage == "" && (sameView || r.hold != nil) {
+		before = *r.extScroll
+	}
 	geometryChanged := r.exportSnapshot.Generation == 0 || r.exportWidth != width || r.exportScrollbarW != scrollbarW
 	replaceRows := geometryChanged || r.exportStructureChanged || len(r.exportSnapshot.Rows) != r.vl.ItemCount()
 	dirty := make([]int, 0)
@@ -1327,14 +1354,18 @@ func (r *Renderer) ExportMessageRowsSnapshot(width int) MessageRowsSnapshot {
 		renderedDirty = append(renderedDirty, i)
 	}
 	r.vl.BuildIndex()
+	if scroll := r.extScroll; scroll != nil {
+		scroll.SetViewport(viewportH)
+		scroll.SetContent(r.vl.TotalHeight())
+	}
 	if r.autoScroll() {
 		r.vl.ScrollToBottom()
 		r.syncScrollFromVL()
-		if scroll := r.authoritativeScroll(); scroll != nil {
-			scroll.ApplyAutoScroll()
-		}
 	} else {
 		r.vl.ClampScroll()
+	}
+	if scroll := r.extScroll; scroll != nil {
+		scroll.ReflowThumb(before, r.vl.index.waitingRows, r.streaming)
 	}
 	// Row descriptors do not depend on global offsets. A height-only change
 	// updates the same borrowed rows as a same-height change. Consumers still
@@ -1652,6 +1683,7 @@ func (r *Renderer) ScrollbarWidth() int {
 func (r *Renderer) renderItem(idx int, item *renderItem, width int) []string {
 	r.renderSeq++
 	item.Version = r.renderSeq
+	item.waitingRows = 0
 	item.PaneLines = nil
 	if group, ok := item.Data.(*activityGroup); ok {
 		return r.renderActivity(item, group, width)
@@ -1732,6 +1764,13 @@ func (r *Renderer) renderItem(idx int, item *renderItem, width int) []string {
 	}
 
 	lines, native := r.renderSingleMessage(msg)
+	if r.pictureMessages[msg.InternalID].pending {
+		for i := range native {
+			if m := native[i].Media(); m != nil && m.Loading() {
+				item.waitingRows++
+			}
+		}
+	}
 	item.Native = native
 	return lines
 }

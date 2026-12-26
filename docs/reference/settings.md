@@ -812,6 +812,17 @@ The [Codex client implementation](https://github.com/openai/codex/blob/main/code
 is not a public API contract for third-party clients. OpenAI documents a
 [separate flow for open-source clients](https://developers.openai.com/siwc/token-sharing-open-source).
 
+### Voice
+
+Application Settings → **Voice** holds `voice`: the conversation engine and
+turns, reading replies aloud, the spoken language, and the account, model,
+voice, style and speed of the live conversation, speech and listening. Every
+row starts at Automatic. The model, voice and style rows follow the chosen
+account and change when it changes; choosing another account drops the old
+account's rows. Voice is application-owned: Workspace Settings shows a
+read-only Application only row, and the workspace edit path refuses
+`voice`. Model and voice lists accept custom IDs. Speed accepts exact values within the service range. See [voice](voice.md).
+
 ### Updates
 
 Application Settings → **General → Updates** offers Automatically, Ask first and
@@ -973,13 +984,18 @@ Memory Agent uses no tools. Its account and model follow Errand unless the
 user chooses an override. Session Settings shows the session's effective
 Errand connection in both the Memory Agent row and its editor. Changing only
 Thinking or Speed keeps that connection live. Instructions and availability remain independent in
-Agents, and recall and extraction cadence remain on the Memory page. Disabling Memory Agent
+Agents, and the recall budget and extraction cadence remain on the Memory page. Disabling Memory Agent
 stops its automatic jobs and recall without deleting stored memories.
 
 **Agents › Memory Agent › Model** sets the account and model that write, tidy and
 choose memories. For each message Crude sends the list of memory titles and the
 message to that model, and adds the memories that it names. A quick model is enough.
-See [choosing memories](adaptive-context.md#memory-jobs-and-shutdown).
+Under **Advanced**, **Memory recall** sets how memories follow an agent's work
+(**Follow the agent's work**, **Choose again after**) and can give the choice its
+own **Recall account**, **Recall model** and **Model type**. Empty follows the
+Memory Agent. The account and model settings need your choice: an agent cannot
+change where saved memories are sent. See
+[choosing memories](adaptive-context.md#memory-jobs-and-shutdown).
 
 **Model type** of the Auto Review Agent is **Automatic** (default), **Chat** or **Decision**. A decision model
 answers typed questions with probabilities; a chat model replies in text.
@@ -1087,7 +1103,10 @@ standard warning confirmation from the header. `/yolo` asks in the session deck.
 Both bypass ordinary approval only. These are
 live choices for the whole session tree. They do not change another session.
 **Use workspace setting** clears the session review choice. Turning off
-`/yolo` restores the previous review choice. Closing the session clears both.
+`/yolo` restores the previous review choice. The Manual or Auto Review choice
+is saved with the conversation, so a restart of Crude, such as an update
+restart, keeps it (`TestSessionReviewChoiceSurvivesResume`). Full Access is
+never saved: after a restart the session uses its review choice again.
 
 The `/settings` root form offers **Default agent** for this session: built-in
 roles and enabled named agents (but not background-only Memory Agent). Choosing

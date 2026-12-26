@@ -39,10 +39,11 @@ type updateUIState struct {
 	checkPriorEpoch string
 	// restart is the restart this window asked for and its list of work.
 	restart updateRestartState
-	// program and session are what the application reopens after exit.
-	program string
-	session string
-	root    string
+	// program and sessions are what the application reopens after exit:
+	// every session with an agent tab, the selected one last.
+	program  string
+	sessions []string
+	root     string
 }
 
 // updateActionMsg is the core's answer to an update request.
@@ -63,10 +64,38 @@ type updateRestartRecheckMsg struct{ id string }
 // the core restarts into an update.
 func (m *App) ConfigureUpdateRelaunch(enabled bool) { m.updateUI.relaunch = enabled }
 
-// UpdateRelaunch is the program and session to open after this window
-// closed for an update restart.
-func (m *App) UpdateRelaunch() (program, session, root string, ok bool) {
-	return m.updateUI.program, m.updateUI.session, m.updateUI.root, m.updateUI.program != ""
+// UpdateRelaunch is the program and the sessions to open after this window
+// closed for an update restart, the selected session last.
+func (m *App) UpdateRelaunch() (program string, sessions []string, root string, ok bool) {
+	return m.updateUI.program, m.updateUI.sessions, m.updateUI.root, m.updateUI.program != ""
+}
+
+// openTabSessions lists the sessions that have an agent tab in this window,
+// in tab order with the selected one last. An update restart stops the core,
+// so it reopens them all; with only the selected one, the others moved to a
+// folded Previous agents and looked lost. Incognito sessions keep nothing to
+// reopen, and minimized agents stay closed.
+func (m *App) openTabSessions() []string {
+	var sessions []string
+	seen := map[string]bool{}
+	selected := ""
+	if id := m.activeAgentTabID(); id != "" {
+		if owner := m.ws.SessionForAgent(id); owner != nil && !owner.Incognito && !m.AgentView.IsHidden(owner.AgentID) {
+			selected = owner.SessionID
+		}
+	}
+	for _, tab := range m.AgentTabViews() {
+		owner := m.ws.SessionForAgent(tab.ID)
+		if owner == nil || owner.Incognito || owner.SessionID == "" || owner.SessionID == selected || seen[owner.SessionID] || m.AgentView.IsHidden(owner.AgentID) {
+			continue
+		}
+		seen[owner.SessionID] = true
+		sessions = append(sessions, owner.SessionID)
+	}
+	if selected != "" {
+		sessions = append(sessions, selected)
+	}
+	return sessions
 }
 
 func (m *App) updateStatus() (coreprotocol.UpdateStatus, bool) {
@@ -326,14 +355,9 @@ func (m *App) syncUpdate() tea.Cmd {
 	m.updateUI.program = status.Program
 	m.updateUI.root = m.ws.RootPath()
 	// ActiveSession can still own the last composer's draft after its tab
-	// closed. A relaunch --resume is an explicit open, not a draft restore.
-	m.updateUI.session = ""
-	if id := m.activeAgentTabID(); id != "" {
-		if owner := m.ws.SessionForAgent(id); owner != nil && !owner.Incognito && !m.AgentView.IsHidden(owner.AgentID) {
-			m.updateUI.session = owner.SessionID
-		}
-	}
-	m.shellLog("INFO", "UPDATE", "window_closes_for_restart", "version", status.Latest, "session", m.updateUI.session)
+	// closed. A relaunch is an explicit open of tabs, not a draft restore.
+	m.updateUI.sessions = m.openTabSessions()
+	m.shellLog("INFO", "UPDATE", "window_closes_for_restart", "version", status.Latest, "sessions", len(m.updateUI.sessions))
 	m.Quit = true
 	return tea.Quit
 }

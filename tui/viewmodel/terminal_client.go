@@ -582,6 +582,8 @@ func (m *App) terminalContextMenu(id string) *ui.ContextMenuState {
 		manage = append(manage, ui.ContextMenuItem{Label: "New terminal", Action: guard(func() { m.runDetachedAsyncCmd(m.openNewTerminal()) })})
 	}
 	manage = append(manage,
+		ui.ContextMenuItem{Label: "New elevated terminal", Action: guard(func() { m.confirmTerminalRights("") })},
+		ui.ContextMenuItem{Label: "Run as another user…", Action: guard(m.chooseTerminalAccount)},
 		ui.ContextMenuItem{Label: "Rename terminal", Disabled: !screen.PasteActive(), Action: guard(func() {
 			lease := m.terminals.leases[id]
 			m.openTextPrompt(ui.TextPromptRename, "Rename terminal", "Terminal name", screen.Title(), func(name string) error {

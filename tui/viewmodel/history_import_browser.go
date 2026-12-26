@@ -439,11 +439,15 @@ func historyPreviewText(preview workspace.HistoryPreview, relative func(string) 
 	if len(record.Incomplete) > 0 {
 		b.WriteString("\nCrude could not read all of this session:\n")
 		for _, note := range record.Incomplete {
-			b.WriteString("- " + note + "\n")
+			b.WriteString("- ")
+			b.WriteString(note)
+			b.WriteByte('\n')
 		}
 	}
 	for _, path := range record.Files {
-		b.WriteString("Source file: " + path + "\n")
+		b.WriteString("Source file: ")
+		b.WriteString(path)
+		b.WriteByte('\n')
 	}
 	for _, message := range record.Messages {
 		role := map[sessionimport.Role]string{sessionimport.RoleUser: "User", sessionimport.RoleAssistant: "Assistant", sessionimport.RoleTool: "Tool", sessionimport.RoleSystem: "System"}[message.Role]
@@ -476,7 +480,8 @@ func writeHistoryPart(b *strings.Builder, part sessionimport.Part) {
 			fmt.Fprintf(b, "%s\n[%s more are not shown here; Import saves them.]\n", s[:end], historySize(len(s)-end))
 			return
 		}
-		b.WriteString(s + "\n")
+		b.WriteString(s)
+		b.WriteByte('\n')
 	}
 	switch part.Kind {
 	case sessionimport.PartText:

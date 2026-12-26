@@ -7,6 +7,9 @@ The root `go.mod` replaces the module with this folder.
 
 ## Local changes
 
+- Decode tmux OSC 52 clipboard replies with an empty selection and keep
+  the two bytes of ST together across reads. `TestClipboardFramesAcrossReads`
+  covers both explicit and default clipboard selections.
 - Keep an incomplete OSC 72 string terminator across input reads. A drop
   payload can exceed one read; never leak the trailing backslash as a key.
   `TestDropFramesAcrossReads` covers the framing boundary.

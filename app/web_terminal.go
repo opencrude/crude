@@ -274,6 +274,10 @@ func (s *hostedShell) relayInput(viewer *webViewer, frames *termstream.Reader) e
 		}
 		switch frame.Kind {
 		case termstream.KindInput, termstream.KindEvent:
+		case termstream.KindAudio:
+			if _, err := termstream.DecodeAudio(frame.Data); err != nil {
+				return err
+			}
 		case termstream.KindResize:
 			size, err := termstream.DecodeSize(frame.Data)
 			if err != nil || !size.Valid() {
@@ -328,7 +332,7 @@ func (t *webTerminals) relayOutput(shell *hostedShell) {
 			break
 		}
 		switch frame.Kind {
-		case termstream.KindOutput, termstream.KindNotify, termstream.KindWithdraw, termstream.KindKeyboard, termstream.KindPickFiles, termstream.KindTouch, termstream.KindAhead, termstream.KindRunOn:
+		case termstream.KindOutput, termstream.KindNotify, termstream.KindWithdraw, termstream.KindKeyboard, termstream.KindPickFiles, termstream.KindTouch, termstream.KindAhead, termstream.KindRunOn, termstream.KindSound:
 		case termstream.KindClose:
 			if c, err := termstream.DecodeClose(frame.Data); err == nil {
 				closing = &c

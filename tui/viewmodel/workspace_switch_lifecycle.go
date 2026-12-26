@@ -61,6 +61,7 @@ func sameWorkspaceRoot(current, candidate string) bool {
 // domain starts tearing down. The old tree watcher is stopped synchronously,
 // while git and launcher work already in flight becomes stale immediately.
 func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
+	m.stopVoice()
 	m.cancelDesktopDrop()
 	m.stopOutgoing()
 	m.viewer.handoff, m.viewer.ready = nil, nil
@@ -100,6 +101,7 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 		state.tree = m.Tree.Model
 	}
 	m.workspaces.switchGen.Add(1)
+	m.supersedeSSHPaste()
 	m.workspaces.cancelActivity()
 	m.composer.cancelAttachmentOpen()
 	m.images.cancelLoad()

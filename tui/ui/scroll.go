@@ -6,6 +6,7 @@ const ScrollbarWidth = 1
 
 // ScrollModel tracks viewport offset for a 1-line-per-item collection.
 type ScrollModel struct {
+	thumb           reflowThumb
 	trailingControl bool // the content owns pointer hits up to the track
 	offset          int
 	viewport        int  // visible rows
@@ -25,6 +26,9 @@ func (s *ScrollModel) SetViewport(h int) {
 	if h < 0 {
 		h = 0
 	}
+	if s.viewport != h {
+		s.thumb = reflowThumb{}
+	}
 	s.viewport = h
 	s.Clamp()
 }
@@ -33,6 +37,9 @@ func (s *ScrollModel) SetViewport(h int) {
 func (s *ScrollModel) SetContent(n int) {
 	if n < 0 {
 		n = 0
+	}
+	if s.content != n {
+		s.thumb = reflowThumb{}
 	}
 	s.content = n
 	s.Clamp()
@@ -110,7 +117,7 @@ func (s *ScrollModel) EnsureVisible(idx int) {
 }
 
 // ThumbBounds returns thumbTop and thumbHeight for a track of trackH rows.
-// Matches tui/scrollbar math for migration compatibility.
+// Reflow and dragging use the same mapping as paint.
 func (s *ScrollModel) ThumbBounds(trackH int) (thumbTop, thumbH int) {
 	if s.content <= 0 || s.viewport <= 0 || trackH <= 0 {
 		return 0, trackH
@@ -120,9 +127,15 @@ func (s *ScrollModel) ThumbBounds(trackH int) (thumbTop, thumbH int) {
 		return 0, trackH
 	}
 	thumbH = max(s.viewport*trackH/s.content, 1)
+	if trackH == s.viewport && s.thumb.height > 0 {
+		thumbH = s.thumb.height
+	}
 	available := trackH - thumbH
 	if available <= 0 {
 		return 0, trackH
+	}
+	if trackH == s.viewport && s.thumb.pivot > 0 {
+		return int(s.thumb.position(s.offset, maxScroll, available)), thumbH
 	}
 	thumbTop = s.offset * available / maxScroll
 	return thumbTop, thumbH

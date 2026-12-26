@@ -131,6 +131,9 @@ type App struct {
 	viewer viewerFeature
 	// drawer holds the phone navigation drawer and its slide.
 	drawer drawerFeature
+	// voice holds the running voice activity: a spoken conversation,
+	// dictation or reading aloud.
+	voice voiceFeature
 	// snackbar shows short notices on a phone.
 	snackbar snackbarFeature
 

@@ -45,6 +45,7 @@ test-tui: ensure-libghostty protocol-check
 
 # Fast pre-merge coverage: components, frame-state seeds and reviewed actions.
 test-ui-state: ensure-libghostty
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(Voice|Dictation|RelayConversation|RealtimeAnswersTheCall)' ./agent/voice ./core ./workspace/fileio ./tui/screens/settingspages ./tui/viewmodel ./tui/voicecall
 	go test -count=1 -timeout=90s ./internal/filelink
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(MarkdownFileLinksLeaveMountsAsText|WorkspaceTrustSaveBusyAndFailure|AnalysisTrustFailureKeepsRestrictedModeAvailable)' ./tui/rendering ./tui/viewmodel ./core
 	cd third_party/glamour && go test -mod=readonly -count=1 -timeout=90s ./...
@@ -68,6 +69,7 @@ test-ui-state: ensure-libghostty
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(SessionMemorySwitchKeepsPrefixAndStopsReadsAndWrites|SessionMemoryOffSurvivesResume|SessionMemoryNoticesFollowAcceptedContext|ResponsesDeltaSessionToolsTurnsAndPassiveResume|PrepareReferencesFailsClosed|ControlSessionMemoryFieldSetAndReset|ConnectedSessionMemorySettingsJourney|HistoricalJobAlertsStayInEvidenceNotNotices|DenseNoticeFooterReads|ThinkingStripClickOpensAndClosesHiddenLiveTrace)$$' ./agent/session ./core ./workspace ./core/shellport/remote ./tui/viewmodel
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^FuzzAppFrameState$$' ./tui/viewmodel
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^(TestProgressReply|TestConnectedReplyIsVisibleBeforeWaitFinishes|TestConnectedPromptAppearsWhenContinuingParkedRun|TestConnectedTranscriptKeepsLiveOrderAfterColdReopen|TestRestoredTranscriptKeepsAddressedDeliveryOrder|TestRestoredLegacyReplyUsesExactAcceptanceEvidence|TestDisplayEvidenceSurvivesOlderBuildUpgrades|TestDisplayTimingRetainsFirstAppearanceAcrossRecovery|TestRemoteAppJourneyCompactDuringActiveTurnIsAccepted|TestRemoteAppJourneyStaleIdleShellSteersPeerRun|TestQueuedCompactionFollowsLiveOutputAndBecomesOneBoundary|TestWaitingPromptWraps|TestRenderPendingSteeringUsesCanonicalActivityDot)' ./agent/turnloop ./agent/session ./agent/sessiondb ./workspace ./workspace/transcript ./tui/chatprojection ./tui/viewmodel
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(StoppedSteering|WaitSkipsOtherRunsSteering|PassiveSteering|RemoteAppJourneyStopWithPendingSteering)' ./agent/collaboration ./agent/session ./workspace ./tui/viewmodel
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(ConnectedGitChangesCheckboxJourney|ConnectedGitHistory(Amend|SearchAndFilters)|GitHistoryMenuTargetsPaintedRowAcrossPlacements|GitLogPagesRejectOldResults|GitUndoFromHistoryKeepsOriginalCommit|GitWorktreeApplyRejectsADocumentOpenedAfterReview|GitNativePatchPreservesAcceptedUnsavedText|GitShelfLeavesDiskAloneWhenDocumentCheckFails|AgentViewIndependentShellNavigationPreservesSharedLifecycle)$$' ./tui/viewmodel ./workspace
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=120s -run '^Test(ApplicationPromptHistoryWithoutWorkspace|SessionClearCommitsExactReviewedCleanup|AnalysisStartupFolderCheckRetry|PredictionStartupReopensSavedConsent|TransientFolderCheckDoesNotAskForTrustAgain|AnalysisCore(ReopensTrustedFolder|ReplacedFolderAsksAgainWithoutNotice)|SessionClearChoicesUseOnlyApplicationSettings|AgentCommandNoticeLeavesProcessExitInJobs|SessionClearConnectedComposerJourney|PromptHistoryMenuTargetsClickedRowNotSelection|NoticeMenuInspectsExactAgent|HistoryMenuTargetsExactSnapshot|SearchMenuOpensClickedFile|CapabilityStoreInstallsExactlyTheReviewedCard|CatalogCheckedCardsCopyTheExactGroup|CatalogRichOverviewAndInstallAtBothSizes)$$' ./core ./workspace ./tui/viewmodel ./tui/screens/settingspages
 	go test -count=1 -timeout=90s -run '^Test(AutomaticCasePreference|DirectoryIdentity|GoToFileRanksNearby|ProjectSearchShallowFirst|ProjectSearchRequiresEvidence|FileNameSearchFiltersAndLateExactMatch|FuzzyRequiresCompleteQuery)' ./workspace/fileio ./text/textsearch
@@ -117,6 +119,7 @@ test-syntax:
 # The browser client, built for the web, run in Node against a real core
 # endpoint with the vendored ghostty-web terminal. Needs Node 22 or later.
 test-browser: ensure-libghostty
+	node --test app/testdata/voice-device.test.mjs
 	. scripts/libghostty_env.sh && CRUDE_BROWSER_E2E=1 go test ./app -count=1 -timeout=5m -run '^TestBrowser'
 
 # Neutral data/transport must not acquire a native-parser dependency. The nested

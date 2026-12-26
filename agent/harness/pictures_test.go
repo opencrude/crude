@@ -28,7 +28,7 @@ func TestProgramThatDropsPicturesGetsTheirFiles(t *testing.T) {
 	defer cancel()
 	for _, drops := range []bool{setup.NoPictures, false} {
 		command := Command{Path: self, Env: []string{fakeAgentEnv + "=1", fakeLogEnv + "=" + t.TempDir() + "/log"}, NoPictures: drops}
-		proc, err := startProcess(ctx, "cline", command)
+		proc, err := startProcess(ctx, "cline", command, t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}

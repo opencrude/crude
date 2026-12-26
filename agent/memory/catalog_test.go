@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCatalogListsMemoriesAndReadsTheChoice(t *testing.T) {
@@ -38,7 +39,7 @@ func TestCatalogListsMemoriesAndReadsTheChoice(t *testing.T) {
 	}
 	before := list.Text[:strings.Index(list.Text, "[S0]")]
 	remember("A newer one", "")
-	if list, err = st.Catalog(ctx, "mine"); err != nil || !strings.HasPrefix(list.Text, before) || list.Memories() != before+"[2] A newer one\n" {
+	if list, err = st.Catalog(ctx, "mine"); err != nil || !strings.HasPrefix(list.Text, before) || strings.Join(list.MemoryShards(), "") != before+"[2] A newer one\n" {
 		t.Fatalf("a new memory changed the start of the list, so a provider cannot reuse it:\n%s", list.Text)
 	}
 	if numbers := list.Numbers(func(r Record) bool { return r.ID == second.ID }); len(numbers) != 1 || numbers[0] != "1" {
@@ -49,6 +50,7 @@ func TestCatalogListsMemoriesAndReadsTheChoice(t *testing.T) {
 		"The user wants [things].\n```json\n[0, 0, 99, -1, \"S7\", \"x\"]\n```": first.ID,
 		`["1"]`: second.ID,
 		`[]`:    "",
+		"[1]\nThe choice [the newest fact] is above.": second.ID,
 	} {
 		records, sessions, err := list.Chosen(answer)
 		if err != nil {
@@ -70,14 +72,10 @@ func TestCatalogListsMemoriesAndReadsTheChoice(t *testing.T) {
 	}
 }
 
-func TestCatalogKeepsWhatTheUserRepeatedWhenItIsTooLong(t *testing.T) {
+// A store of any size is listed whole, in parts that one request can read.
+func TestCatalogListsEveryMemoryInParts(t *testing.T) {
 	st, ctx := openTestStore(t), t.Context()
-	repeated, err := st.Remember(ctx, Record{Title: "Said twice", Content: "x", Source: SourceTool,
-		Evidence: []Evidence{statement("a", "1", "x"), statement("b", "2", "x")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := range 700 {
+	for i := range 1100 {
 		if _, err := st.Remember(ctx, Record{Title: fmt.Sprintf("Fact %d %s", i, strings.Repeat("w", 140)), Content: "y"}); err != nil {
 			t.Fatal(err)
 		}
@@ -86,8 +84,19 @@ func TestCatalogKeepsWhatTheUserRepeatedWhenItIsTooLong(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Text) > catalogBytes || !strings.Contains(list.Text, repeated.Title) || strings.Contains(list.Text, "Fact 0 ") || !strings.Contains(list.Text, "Fact 699 ") {
-		t.Fatalf("%d bytes; want the repeated and the newest records", len(list.Text))
+	shards := list.Shards()
+	if len(shards) < 2 || strings.Join(shards, "") != list.Text {
+		t.Fatalf("%d parts of %d bytes", len(shards), len(list.Text))
+	}
+	seen := 0
+	for _, shard := range shards {
+		if len(shard) > shardBytes+shardBytes/4 || !strings.HasSuffix(shard, "\n") || !strings.HasPrefix(shard, "[") {
+			t.Fatalf("a part breaks a line or is too long: %d bytes", len(shard))
+		}
+		seen += strings.Count(shard, "\n")
+	}
+	if seen != 1100 {
+		t.Fatalf("%d of 1100 memories are listed", seen)
 	}
 }
 
@@ -167,5 +176,79 @@ func TestCatalogKeepsTheSavedOrderWithinOneTick(t *testing.T) {
 		if !strings.Contains(list.Text, fmt.Sprintf("[%d] %s\n", i, title)) {
 			t.Fatalf("%q is not number %d:\n%s", title, i, list.Text)
 		}
+	}
+}
+
+func TestCatalogAtKeepsHistoricalRevisionsAndDecisions(t *testing.T) {
+	st, ctx := openTestStore(t), t.Context()
+	save := func(title string) Record {
+		t.Helper()
+		r, err := st.Remember(ctx, Record{Title: title, Content: title + " was documented"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	original := save("Original rule")
+	retired := save("Still active")
+	archived := save("Available before decay")
+	prior := save("Prior statement")
+	cutoff := time.Now().UnixNano()
+	// Feedback and summary timestamps have the host clock's resolution. Make
+	// the later observation unambiguously later even on a coarse Windows clock.
+	for time.Now().UnixNano() <= cutoff {
+		time.Sleep(time.Millisecond)
+	}
+	if err := st.SetPinned(ctx, prior.ID, 1, true, ActorUser); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Archive(ctx, []RevisionRef{{ID: archived.ID, Revision: 1}}, ActorConsolidation, "decayed"); err != nil {
+		t.Fatal(err)
+	}
+	updated := original
+	updated.Title = "Later decision"
+	updated.Content = "Future revision"
+	if _, err := st.Update(ctx, original.ID, updated, ActorUser, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Supersede(ctx, retired.ID, 1, original.ID, ActorUser, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveSessionSummary(ctx, SessionSummary{SessionID: "future", Title: "Future session title", Summary: "not available at request time"}); err != nil {
+		t.Fatal(err)
+	}
+	ref := RevisionRef{ID: prior.ID, Revision: 2}
+	if err := st.Feedback(ctx, []Feedback{{RevisionRef: ref, Kind: FeedbackContradicted, Evidence: userEvidence(t, st, "late"), Actor: ActorUser}}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := st.CatalogAt(ctx, "", cutoff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list.Text != "[0] Original rule\n[1] Still active\n[2] Available before decay\n[3] Prior statement\n" {
+		t.Fatalf("history changed: %q", list.Text)
+	}
+	rs := list.Records()
+	if rs[3].Pinned || rs[3].Revision != 1 {
+		t.Fatal("a later pin changed the historical rule")
+	}
+	chosen, _, err := list.Chosen("[0]")
+	if err != nil || len(chosen) != 1 || chosen[0].Revision != 1 || chosen[0].Content != original.Content || rs[0].Content != original.Content {
+		t.Fatalf("wrong revision: %+v %v", chosen, err)
+	}
+	live, err := st.Catalog(ctx, "")
+	if err != nil || !strings.HasPrefix(live.Text, "[0] Later decision\n[S0] Future session title") {
+		t.Fatalf("live catalog changed: %s %v", live.Text, err)
+	}
+	now, err := st.CatalogAt(ctx, "", time.Now().UnixNano())
+	if err != nil || live.Text != now.Text {
+		t.Fatalf("late replay disagrees: %s %v", now.Text, err)
+	}
+	if err := st.Delete(ctx, prior.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+	past, err := st.CatalogAt(ctx, "", cutoff)
+	if err != nil || strings.Contains(past.Text, prior.Title) {
+		t.Fatalf("erased memory returned: %s %v", past.Text, err)
 	}
 }

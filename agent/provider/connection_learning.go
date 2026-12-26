@@ -58,6 +58,10 @@ func SerializesWith(writer, serving *Provider) bool {
 	return key == capacityKey(serving) && activeLearnedLimits().get(key) == 1
 }
 
+// optionalProbe is the most optional requests that run at once on a
+// connection that never refused one for concurrency.
+const optionalProbe = 4
+
 type concurrencyGate struct {
 	// The store lock protects membership, including callers waiting for
 	// capacity. Never open a second gate while the first has users.
@@ -71,7 +75,9 @@ type concurrencyGate struct {
 	releases       uint64 // a departure during a probe invalidates its overlap evidence
 	changed        chan struct{}
 	notBefore      time.Time
-	optional       *modelSlot
+	// optional holds the running requests that a serving request may end when
+	// the provider allows no more requests at once.
+	optional map[*modelSlot]struct{}
 }
 
 func (s *learnedLimitStore) retainGate(key learnedLimitKey, binding *accountBinding) (*concurrencyGate, error) {
@@ -138,22 +144,36 @@ func (s *learnedLimitStore) acquire(ctx context.Context, key learnedLimitKey, bi
 			continue
 		}
 		limit := s.get(key)
-		width := g.width
-		if limit > 0 {
+		width, running := g.width, g.running
+		// Without a refusal from the provider, the width is only how far Crude
+		// has probed. Optional requests neither hold back an agent for that
+		// nor wait for its requests: the parts of one job run together.
+		switch {
+		case limit > 0:
 			width = limit
+		case yield != nil:
+			width, running = optionalProbe, len(g.optional)
+		default:
+			running -= len(g.optional)
 		}
-		if g.running < width && (yield == nil || g.optional == nil) {
+		if running < width {
 			g.running++
 			slot = &modelSlot{gate: g, key: key, store: s, width: g.running, releases: g.releases, yield: yield}
 			if yield != nil {
-				g.optional = slot
+				if g.optional == nil {
+					g.optional = map[*modelSlot]struct{}{}
+				}
+				g.optional[slot] = struct{}{}
 			}
 			return slot, nil
 		}
-		// Never bypass the learned ceiling. Reclaim the optional slot by
+		// Never bypass the learned ceiling. Reclaim an optional slot by
 		// cancelling its request, then wait for normal HTTP body release.
-		if yield == nil && g.optional != nil {
-			g.optional.yield()
+		if yield == nil && limit > 0 {
+			for optional := range g.optional {
+				optional.yield()
+				break
+			}
 		}
 		wake := g.changed
 		g.mu.Unlock()
@@ -179,9 +199,7 @@ func (s *modelSlot) release() {
 		defer s.store.releaseGate(s.key, g)
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		if g.optional == s {
-			g.optional = nil
-		}
+		delete(g.optional, s)
 		g.running--
 		g.releases++
 		g.wake()

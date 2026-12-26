@@ -4,6 +4,7 @@ import (
 	"crude/core/shellport"
 	"crude/types/conversation"
 	"crude/types/statuscenter"
+	"crude/workspace/commandrun"
 	"fmt"
 	"time"
 
@@ -25,6 +26,7 @@ const (
 )
 
 type agentPromptRequest struct {
+	access            *commandrun.AccessDecision
 	kind              agentPromptKind
 	agentID           string
 	blockID           string
@@ -134,7 +136,7 @@ func (m *App) refreshConfirmationChoices(state *agentPromptState, force bool) bo
 	req := state.request
 	state.offerAutoReview = offer
 	state.confirmation.Reset(confirmation.Details{
-		Question: req.question, Operation: req.operation, Tool: req.tool, Target: req.target,
+		ShellAccess: req.access != nil, Question: req.question, Operation: req.operation, Tool: req.tool, Target: req.target,
 		Risk: req.risk, Reason: req.reason, Suggestion: req.suggestion, AutoReview: req.autoReview,
 		OfferAutoReview: offer, InvestigationPath: req.investigationPath, Offered: req.choices, Directory: req.directory, ReviewFirst: true,
 	})
@@ -515,10 +517,25 @@ func (m *App) cancelPromptConfirmation(target *confirmation.Screen) {
 	if state == nil {
 		return
 	}
+	if state.request.access != nil {
+		m.resolvePromptConfirmation(target, confirmation.ChoiceDeny)
+		return
+	}
 	m.requestStopAgent(state.request.agentID)
 }
 
 func (m *App) resolveAgentPromptConfirmation(req agentPromptRequest, choice string) {
+	if req.access != nil {
+		d := *req.access
+		if choice != confirmation.ChoiceAllow {
+			if d.Pending == "" {
+				return
+			}
+			d.Action = "deny"
+		}
+		m.runDetachedAsyncCmd(m.sendAccessDecision(d))
+		return
+	}
 	if m.ws.ResolveConfirmation(req.agentID, req.blockID, choice) {
 		m.syncAgentStatusInventory()
 	} else if m.Feedback != nil {

@@ -175,7 +175,7 @@ func validateRequiredParams(toolName string, params map[string]any, defs []tools
 	return ""
 }
 
-func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []provider.ToolCall, emit func(AgentEvent), blockResolveCh <-chan conversation.BlockResponse, step int) <-chan execResult {
+func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []provider.ToolCall, emit func(AgentEvent), blockResolveCh <-chan conversation.BlockResponse) <-chan execResult {
 	ch := make(chan execResult, len(toolCalls))
 
 	type indexedToolCall struct {

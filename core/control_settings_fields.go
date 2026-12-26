@@ -89,6 +89,10 @@ func controlFieldSchema(t reflect.Type, path string) map[string]any {
 		"agent_commits": {"", setting.AgentGitUsual, setting.AgentGitAsk, setting.AgentGitNever}, "agent_pushes": {"", setting.AgentGitUsual, setting.AgentGitAsk, setting.AgentGitNever},
 	}
 	switch path {
+	case "voice.engine":
+		schema["enum"] = []string{"", setting.VoiceEngineRealtime, setting.VoiceEngineRelay}
+	case "voice.turns":
+		schema["enum"] = []string{"", setting.VoiceTurnsHandsFree, setting.VoiceTurnsPushToTalk}
 	case "git.pull":
 		schema["enum"] = []string{"", setting.GitPullMerge, setting.GitPullRebase, setting.GitPullFastForward}
 	case "git.commit_messages":
@@ -286,7 +290,7 @@ func (a *actor) prepareControlSettingsFields(in control.Request) (func(context.C
 		human := ControlSettingsAuthority(path) && !a.errandOwnsSetting(in.Caller, input.Scope, path)
 		readonly := false
 		ownership := input.Scope
-		if input.Scope == "workspace" && (strings.HasPrefix(path, "accounts.") || strings.HasPrefix(path, "network.")) {
+		if input.Scope == "workspace" && (strings.HasPrefix(path, "accounts.") || strings.HasPrefix(path, "network.") || strings.HasPrefix(path, "voice.")) {
 			readonly = true
 			ownership = "application"
 		}

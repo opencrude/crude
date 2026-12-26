@@ -1,62 +1,78 @@
 # Administrator and root starts
 
-> Status: Current — one standard-rights core for every window, whatever rights a window has.
+> Status: Current — the core keeps the rights it starts with. Only a person can approve additional access.
 
-Many users open their terminal with **Run as administrator**, or run Crude
-with `sudo`. Crude starts in those windows without a reinstall or a profile reset.
-A window cannot use a core to gain rights that it does not have.
+## Start Crude
 
-## Rules
+The first process to start the shared core determines its rights. Before an
+administrator or root launch, the terminal warns that **all agents and
+terminals**, including those in connected windows, can change system files.
+Type `yes` to continue. Enter, EOF and an unavailable terminal do not approve.
+For a headless client, start the core in a terminal first. The launcher asks
+before starting its detached copy. A direct `--core` asks at its own terminal.
 
-- **One core with standard rights.** Every window of an account attaches to
-  one core that runs with the account's standard rights. A window opened as
-  administrator and a normal window share that core, its sessions and its
-  files.
-- **The same account, never another one.** Crude lowers rights only to the
-  same account's own standard token. It never borrows another account's token
-  and never gives another account access to a file.
-- **Files from any window stay the account's files.** Items that an
-  administrator window created are accepted by a normal window, and the
-  reverse. A replacement that would change who can open a file is still
-  refused.
-- **No standard window drives an administrator core.** When the only core
-  has administrator rights, a standard window waits for it to close. It never
-  sends that core commands.
+Opening another window never replaces the running core just to change rights.
+If the core has standard rights, an administrator window still uses that core.
+If the whole core has extra rights, its **Admin** or **Root** action explains
+how to stop Crude and start it again as a standard user. No button can remove
+rights that the core itself has.
+
+Windows keeps the high-integrity label on an administrator core's pipe. A
+standard process cannot drive it. Open an administrator window to join it,
+or stop the administrator core and start normally. The per-user installer
+still uses the same account's restricted token. On Unix, `sudo` keeps root.
+If it inherited another user's home or profile, Crude selects root's private
+profile instead. It never gives ownership of a user's home to another account.
+
+## Give one agent access
+
+Use `/elevate` in the agent chat. The normal confirmation screen describes
+what the agent can do. **Deny** is the safe choice. Auto Review and Full
+Access do not grant rights. Answer the OS prompt on the host. A remote window
+cannot activate Windows UAC. Select the warning beside **Stop** to revoke.
+Closing or hiding a tab, ending a turn and detaching a window do not revoke.
+Termination of the agent or core ends the grant. It is not stored on disk.
+
+The command manager retains the authorization, not a tab or a model. Blocking,
+background and interactive agent commands use the same launch path. Plan
+inspections and explicit internal host commands do not borrow it. Revoking
+closes the helper connection and stops its owned processes. It cannot undo
+changes a command already made. A lost helper is not silently replaced.
+
+## Open a terminal
+
+Use **New elevated terminal** or **Run as another user…** in the terminal
+menu. On a phone, select **More** above the terminal. The original process
+stays open. The new tab identifies its access independently of its editable
+name. Enter only the account name in Crude. Windows `runas` owns the separate
+sign-in console. On Unix, the authorized helper starts a login shell with
+`sudo -i -u`. Linux needs polkit and an authentication agent. macOS uses the
+system administrator dialog. Local OS permission and access to the executable
+are required. The terminal stays alive across window detach, but a core restart
+never recreates a privileged terminal from a saved buffer.
+
+## Agent requests
+
+`agent.elevate`, `terminal.elevate` and `terminal.run_as` start a tracked job.
+Its receipt confirms the request, not the grant. The turn continues while a
+person reviews the request in any eligible window. The job reports the result
+and a new terminal ID, if applicable. An agent needs approval to use a protected
+terminal even when it knows the ID or previously held an input lease. The
+approval applies to that agent and terminal account, not its children.
+Administrator or root rights cover only the current account. Each other account
+requires a separate decision, even when the entire core runs as root.
+The original input is never replayed. Normal command safety rules still apply.
+
+`core/shellaccess` uses a one-use local pipe or private socket. The launcher
+closes the listener after connection. Before sending the nonce, the helper
+checks that the OS reports the original core PID on that connection. A
+missing or different peer PID ends the request without sending any data.
+Each command has a bounded Core Wire
+stream and its own native process tree. A terminal keeps the usual PTY,
+parser and input leases. Helper arguments contain no passwords or command
+text. This is not a sandbox against processes already running as the same user.
 
 ## Windows
-
-Except for the isolated [save helper](#protected-file-saves),
-`app.PrepareProcess` runs first in `main`, before the console, crash report,
-profile or core. When `internal/elevation.Elevated` reports a full token, it
-starts the same command again in the same console with
-`elevation.StandardToken` and waits for its exit code. The administrator
-process only waits; console control events reach the child.
-
-Windows keeps the account's standard rights as the *linked token* of the
-elevated token. A process without the TCB privilege gets that token only at
-identification level, so `CreateProcessAsUser` refuses it ("a required
-impersonation level was not provided"). This was the defect that made v0.9.17
-refuse every administrator start. `StandardToken` instead restricts a copy of
-the process's own token, which needs no special privilege
-([CreateRestrictedToken](https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-createrestrictedtoken)):
-
-- groups that are deny-only in the linked token (the local Administrators
-  group) become deny-only,
-- privileges that the linked token lacks are removed,
-- the integrity level, default owner and default DACL are copied from the
-  linked token, so files it creates belong to the account, as from a normal
-  window.
-
-An elevated logon without a linked token (for example an SSH logon) uses
-`CreateRestrictedToken` with `LUA_TOKEN` and `DISABLE_MAX_PRIVILEGE`, a
-deny-only Administrators SID, Medium integrity and the user's own default
-owner. Both paths check that `TokenElevation` is zero. If the OS cannot create
-or start a lower-rights token, Crude keeps the caller's rights instead of
-refusing to open. SYSTEM is not a user's desktop and does not change account.
-
-The environment is passed unchanged, so `CRUDE_HOME`, `WT_SESSION` and the
-terminal settings stay. A window title shows `[Administrator]` only when a
-process really keeps administrator rights, as VS Code does.
 
 ### Files that older versions created
 
@@ -76,52 +92,11 @@ the creator as owner and in inherited allow entries only when they follow
 that exact owner change (CREATOR OWNER). Explicit grants, denials, other
 accounts, protection flags, labels and attributes must still match.
 
-### The core endpoint
-
-A core with administrator rights adds a High integrity label with no write up
-to its named pipe. The DACL alone admits the account's standard processes, and
-they could otherwise run commands with the core's rights. A standard dialer
-then receives `corewire.ErrAdministratorCore`. The shell says "Crude runs with
-administrator rights in another window or session. Close it to continue
-here." and waits up to 90 seconds; the core closes a minute after its last
-window when no work runs. This is a safety boundary if Windows could not
-start a restricted process. An older version's administrator core without a
-label is reachable through the normal handover.
-
-### Installers
-
-`install.ps1`, the site command and `crude.exe --install` install from an
-administrator window for the same account. `crude-setup.exe` and
-`--install` first continue with standard rights like any start. Updates run
-inside the standard core.
-
-## Linux and other Unix systems
-
-Root that uses another account's profile continues as that account.
-`sudo -E` or a sudoers policy can keep the caller's `HOME`; root would then
-create files in that profile that its owner cannot read, and the owner's next
-start would fail. `PrepareProcess` (`app/startup_unix.go`) finds the owner of
-the selected profile home. The account must match the sudo caller, real UID,
-or login home. The development profile stays separate. Crude then:
-
-1. gives root-owned items under the data directory back to that owner, inside
-   an `os.Root`. It checks the opened identity and changes ownership through
-   that descriptor. It skips symbolic links, hard-linked files, other devices
-   and other users' trees,
-2. replaces the process with the same command as that owner (groups, group,
-   user, then `exec`), with `USER` and `LOGNAME` set and a foreign
-   `XDG_RUNTIME_DIR` removed.
-
-Root with its own home (`sudo -i`, an SSH login as root) keeps root and its own
-profile. If the system refuses the change, Crude continues as root; the repair
-runs again on the next start as root. A standard process that meets a
-root-owned core item gets the path and a request to have ownership restored.
-
 ## Protected file saves
 
 Open a readable file with Ctrl+O. For example, enter `/etc/hosts` or
 `C:\Windows\System32\drivers\etc\hosts`. The selected core resolves a typed
-path before opening it. The editor and the core keep standard rights.
+path before opening it. This flow applies to a standard core.
 
 After a manual write fails for lack of access, **Request access to save
 protected files?** asks once. Cancel is the default. **Request access**
@@ -159,29 +134,11 @@ protected directories with compatible ownership. New destinations use
 the checked create-only publisher. A lost helper reply requires disk
 reconciliation, not another write.
 
-## Remote and paired windows
-
-Elevation is a property of each local process. A paired window runs
-its shell on the client; the core host applies these rules to its own core.
-The icon font probe (`tui/fileicons`) also runs in the local shell.
-An authorized remote user can edit files accessible to the host account.
-When the host requires administrator approval, review the shared document
-in the same workspace on that host and save there. The connecting machine
-cannot grant rights on the host.
-
 ## Verification
 
-- `go test ./internal/elevation ./app/internal/corefiles ./core/corewire
-  ./workspace/fileio ./app -run 'Elevat|Standard|TrustedOwner|ValidateDescriptor|ValidatePath|AdministratorCore|SharedReplacement|CheckedSave'`
-  in a normal shell covers the rules. The cross-rights tests
-  (`TestElevatedStartContinuesWithStandardRights`,
-  `TestElevatedRemoteFirstStartSharesTheDesktopCore`,
-  `TestAdministratorCoreRefusesStandardProcesses`,
-  `TestCheckedSaveOfFileCreatedWithAdministratorRights`) run their standard
-  half in a child process. They need an elevated test process and skip
-  without one; run them from an administrator terminal
-  before changing this area. Under the old byte comparison the checked-save
-  test fails with "file access metadata differs".
-- Product journey: open a release in an administrator Windows Terminal, then a
-  normal one, on the same profile; check the process tokens (both shells and
-  the core at Medium integrity) and that both windows attach to one core.
+Use focused `TestShellAccessConnectedRequest`, `TestGrantOwnsExactCommands`,
+`TestAccessDecisionBoundToOwnerAndRevocation` and `TestCoreRightsDecision`.
+Without changing real system rights, these exercise human decisions, task
+lifetime and the connected command path. Separately test a fresh profile in
+an administrator terminal, an ordinary window, a paired device, real OS
+approval and refusal, a second account and a core restart on each target OS.

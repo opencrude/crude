@@ -292,7 +292,7 @@ most often broken there.
 | Async I/O, workspace switch, shutdown | [async lifecycle](docs/reference/async-lifecycle.md) | Owner + generation on every async result |
 | Release updates and installation | [release updates](docs/reference/updates.md) | Development builds never check; installation never forces a restart |
 | Process crashes and fatal logs | [crash reports](docs/reference/crash-reports.md) | Write before cleanup; keep runtime fatal capture and TUI recovery connected |
-| Administrator, root, file ownership | [elevation](docs/reference/elevation.md) | Never refuse to start; lower to the same account's standard rights, never another account |
+| Administrator, root, file ownership | [elevation](docs/reference/elevation.md) | Keep chosen core rights after a warning; only a person can grant shell access |
 | Settings model and persistence | [settings](docs/reference/settings.md) | Only explicit choices are stored; absent fields inherit live |
 | Settings pages | [settings design](docs/reference/settings-design.md) | One page anatomy and control dialect |
 | Shell layout, Host, overlays, frames | [shell host](docs/architecture/shell-host.md), [compositing engine](docs/architecture/compositing-engine.md) | No frame-level dirty flag; parent-local rects |
@@ -300,6 +300,7 @@ most often broken there.
 | Keyboard/mouse behavior | [interaction matrix](docs/reference/interaction-matrix.md) | Esc is back; Ctrl+C is copy |
 | Dialogs and confirms | [dialog design language](docs/reference/dialog-design-language.md) | Use the shared confirm frame |
 | Any user-visible text: status, errors, prompts, help | [user language](docs/reference/user-language.md) | State and next step; never show internal state names |
+| Voice: conversations, dictation, speech, audio devices | [voice](docs/reference/voice.md) | One catalog, no per-provider branches; the shell never holds a credential |
 | Desktop notifications, shell presence | [desktop notifications](docs/reference/desktop-notifications.md) | Only the elected shell notifies an away user; never announce what the user saw |
 | Main panes, tabs, agent tabs | [main view panes](docs/reference/main-view-panes.md) | Closing a tab never stops work; only a proven unused new agent can end automatically |
 | Chat transcript, tool rows, activity strip | [chat activity](docs/reference/chat-activity.md) | Live and hydrated rows must paint identically |

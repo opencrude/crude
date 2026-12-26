@@ -43,6 +43,8 @@ var toolVerbs = map[string][3]string{
 	"delete_file":             {"Preparing to delete", "Deleting", "Deleted"},
 	"move_file":               {"Preparing to move", "Moving", "Moved"},
 	"copy_file":               {"Preparing to copy", "Copying", "Copied"},
+	"generate_speech":         {"Preparing speech", "Speaking into", "Spoke into"},
+	"transcribe_audio":        {"Preparing to listen", "Transcribing", "Transcribed"},
 	"grep_files":              {"Preparing search", "Searching", "Searched"},
 	"glob_files":              {"Preparing file listing", "Finding", "Found files matching"},
 	"list_directory":          {"Preparing file listing", "Listing", "Listed"},

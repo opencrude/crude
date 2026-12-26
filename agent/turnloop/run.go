@@ -9,7 +9,6 @@ import (
 	"io"
 	"maps"
 	rand2 "math/rand/v2"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -457,11 +456,7 @@ steps:
 			recall = a.RecallMemories(ctx, msgs[1:])
 		}
 		if recall != nil {
-			wait := time.Duration(0)
-			if !slices.ContainsFunc(msgs, func(m provider.ChatMessage) bool { return m.Role == "assistant" }) {
-				wait = memoryRecallWait
-			}
-			if notice, settled := a.settleRecall(ctx, recall, wait, emit, &warnedRecall); settled {
+			if notice, settled := a.settleRecall(ctx, recall, emit, &warnedRecall); settled {
 				recall = nil
 				if notice != nil {
 					appendWire(*notice)
@@ -1700,7 +1695,7 @@ steps:
 				evidence = append(history, archiveMsgs...)
 			}
 			a.setReviewEvidence(newPermissionEvidence(evidence))
-			resultCh := a.executeToolCalls(ctx, runCalls, batchEmit, blockResolveCh, step)
+			resultCh := a.executeToolCalls(ctx, runCalls, batchEmit, blockResolveCh)
 			for received := 0; received < len(runCalls); {
 				var r execResult
 				select {

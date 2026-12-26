@@ -38,7 +38,7 @@ import (
 // discovery. Registration does not authorize any of these operations.
 func ShellCommandDescriptor(id string) (control.Descriptor, bool) {
 	switch id {
-	case control.ShellOutput, "core.restart", "core.restart.inspect", "core.restart.cancel", "shell.inspect", "shell.controls", "shell.describe_control", "performance.shell", "performance.archive.shell", "connection.inspect", "diagnostics.problems", "tree.set_visible", "tree.set_width", "tree.reveal", "tree.filter", "pane.split", "pane.merge", "pane.focus", "pane.resize", "tab.select", "tab.close", "file.open", "editor.navigate", "editor.select", "terminal.open", "terminal.show", "terminal.hide", "terminal.resize_dock", "panel.show", "panel.hide", "settings.open":
+	case control.ShellOutput, "core.restart", "core.restart.inspect", "core.restart.cancel", "shell.inspect", "shell.controls", "shell.describe_control", "performance.shell", "performance.archive.shell", "connection.inspect", "diagnostics.problems", "tree.set_visible", "tree.set_width", "tree.reveal", "tree.filter", "pane.split", "pane.merge", "pane.focus", "pane.resize", "tab.select", "tab.close", "file.open", "editor.navigate", "editor.select", "terminal.open", "terminal.show", "terminal.hide", "terminal.resize_dock", "panel.show", "panel.hide", "settings.open", "settings.account":
 		return control.Lookup(id)
 	default:
 		return productDescriptor(id)
@@ -695,6 +695,8 @@ func (m *App) handleShellControl(msg shellport.ControlRequestMsg) tea.Cmd {
 		default:
 			return m.failShellControl(msg, control.Unavailable, "panel is unsupported by this command")
 		}
+	case "settings.account":
+		return m.controlAccountRequest(msg)
 	case "settings.open":
 		var in struct {
 			Scope string `json:"scope"`

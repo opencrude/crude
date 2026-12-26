@@ -114,6 +114,8 @@ func (s *Session) buildToolFnAtRoot(turnProvider *provider.Provider, modalities 
 			return s.executePlanTool(ctx, tool, params)
 		case "get_goal", "create_goal", "update_goal":
 			return s.executeGoalTool(ctx, tool, params)
+		case "generate_speech", "transcribe_audio":
+			return s.executeVoiceTool(ctx, tool, params)
 		case "async_execute_command":
 			command := getStrParam(params, "command")
 			if sr := safety.CheckCommandSafetyWithPolicy(command, s.logger, s.commandPolicy(tool, params)); sr.Risk.IsAlwaysBlocked() {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -612,6 +613,7 @@ func (s *Session) extractWindow(parent context.Context, sessionID string, notify
 		savedTitles = nil
 	}
 	if len(saved)+len(commit.Reinforced) > 0 {
+		s.retireReplaced(ctx, store, turns[0].CreatedAt)
 		s.chooseStandingMemories(ctx, store)
 	}
 	if (batch.Summary != nil || len(savedTitles) > 0) && s.sender != nil {
@@ -773,6 +775,27 @@ func (s *Session) runMemoryMaintenance(parent context.Context) {
 	s.cleanMemories(ctx, store)
 }
 
+// retireReplaced retires what the statements of these turns replaced, so that
+// a model is never given an old rule with its new one. The periodic pass runs
+// only every few hours; turns learned long after they ran wait for it.
+func (s *Session) retireReplaced(ctx context.Context, store *memory.Store, since int64) {
+	if !s.memorySettings().ConsolidationEnabled() || time.Since(time.Unix(0, since)) > time.Hour {
+		return
+	}
+	// No consolidation lock: the maintenance pass often holds it, and every
+	// retirement checks the revision it read.
+	complete, err := s.memoryCompleter()
+	if err != nil {
+		return
+	}
+	retired, groups, err := cleanMemoryStore(ctx, store, complete, s.sessionID, since)
+	if err != nil {
+		s.logger.Warn("MEMORY", "retire_replaced_failed", "error", err.Error())
+		return
+	}
+	s.logger.Info("MEMORY", "retire_replaced", "groups", groups, "retired", retired)
+}
+
 // cleanMemories retires duplicates and replaced rules. It runs at most every six
 // hours, and only when the knowledge changed.
 func (s *Session) cleanMemories(ctx context.Context, store *memory.Store) {
@@ -792,13 +815,15 @@ func (s *Session) cleanMemories(ctx context.Context, store *memory.Store) {
 	if err != nil {
 		return
 	}
-	retired, groups, err := cleanMemoryStore(ctx, store, complete, s.sessionID)
+	// What is saved while this pass runs is new for the next one.
+	started := time.Now()
+	retired, groups, err := cleanMemoryStore(ctx, store, complete, s.sessionID, at)
 	if err != nil {
 		s.logger.Warn("MEMORY", "cleanup_failed", "error", err.Error())
 		return
 	}
 	if generation, err = store.KnowledgeGeneration(ctx); err == nil {
-		err = store.SetMeta(ctx, last, fmt.Sprintf("%d %d", time.Now().UnixNano(), generation))
+		err = store.SetMeta(ctx, last, fmt.Sprintf("%d %d", started.UnixNano(), generation))
 	}
 	if err != nil {
 		s.logger.Warn("MEMORY", "cleanup_meta_failed", "error", err.Error())
@@ -806,30 +831,61 @@ func (s *Session) cleanMemories(ctx context.Context, store *memory.Store) {
 	s.logger.Info("MEMORY", "cleanup_done", "groups", groups, "retired", retired)
 }
 
-func cleanMemoryStore(ctx context.Context, store *memory.Store, complete func(context.Context, string, string) (string, error), sessionID string) (retired, found int, err error) {
+func cleanMemoryStore(ctx context.Context, store *memory.Store, complete func(context.Context, string, string) (string, error), sessionID string, since int64) (retired, found int, err error) {
 	list, err := store.Catalog(ctx, "")
 	if err != nil || list.Empty() {
 		return 0, 0, err
 	}
-	answer, err := complete(ctx, rootprompt.MemoryGroupsSystem(), rootprompt.MemoryGroupsUser(list.Memories()))
-	if err != nil {
-		return 0, 0, err
+	var groups [][]memory.Record
+	// Later passes compare only what is new, with every part of the list: an old
+	// rule and the new one that replaces it are rarely saved close together.
+	fresh := list.Since(since)
+	for _, shard := range list.MemoryShards() {
+		var answer string
+		if since > 0 && len(fresh) <= cleanupNewest {
+			if len(fresh) == 0 {
+				return 0, 0, nil
+			}
+			answer, err = complete(ctx, rootprompt.MemoryReplacedSystem(), rootprompt.MemoryGroupsUser(shard)+"\n"+rootprompt.MemoryReplacedUser(fresh))
+		} else {
+			answer, err = complete(ctx, rootprompt.MemoryGroupsSystem(), rootprompt.MemoryGroupsUser(shard))
+		}
+		if err != nil {
+			return 0, 0, err
+		}
+		part, err := list.Groups(answer)
+		if err != nil {
+			return 0, 0, err
+		}
+		groups = append(groups, part...)
 	}
-	groups, err := list.Groups(answer)
-	if err != nil || len(groups) == 0 {
-		return 0, 0, err
+	groups = memory.MergeGroups(groups)
+	// The full text of a few groups fits one request.
+	for chunk := range slices.Chunk(groups, cleanupGroupsAtOnce) {
+		rows, records := memory.CleanupInput(chunk)
+		answer, err := complete(ctx, rootprompt.MemoryRetireSystem(), rootprompt.MemoryRetireUser(rows))
+		if err != nil {
+			return retired, len(groups), err
+		}
+		decisions, err := memory.ParseRetirements(answer)
+		if err != nil {
+			return retired, len(groups), err
+		}
+		n, err := store.Retire(ctx, records, decisions, sessionID)
+		retired += n
+		if err != nil {
+			return retired, len(groups), err
+		}
 	}
-	rows, records := memory.CleanupInput(groups)
-	if answer, err = complete(ctx, rootprompt.MemoryRetireSystem(), rootprompt.MemoryRetireUser(rows)); err != nil {
-		return 0, len(groups), err
-	}
-	decisions, err := memory.ParseRetirements(answer)
-	if err != nil {
-		return 0, len(groups), err
-	}
-	retired, err = store.Retire(ctx, records, decisions, sessionID)
-	return retired, len(groups), err
+	return retired, len(groups), nil
 }
+
+const (
+	// cleanupNewest is the most new memories that one pass compares with the
+	// whole list; after more, the parts are searched as at the start.
+	cleanupNewest       = 100
+	cleanupGroupsAtOnce = 12
+)
 
 // finishMemoryJobs stops optional provider work and joins workers before the
 // workspace DB closes. Turn mirrors finish durably; unprocessed extraction

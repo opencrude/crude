@@ -174,13 +174,14 @@ func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 	// Preserve a bounded guidance/feedback group before fitting navigation.
 	// Panel destinations can overflow into More; a transient completion notice
 	// cannot, and adding an app utility must not silently crowd it out.
+	leftSeparator := groupSeparator(s.projection.Left)
 	rightSeparator := groupSeparator(s.projection.Right)
 	rightBudget := innerW
 	if hasPills(s.projection.Right) {
 		width := innerW / 2
 		if !s.projection.ReserveGuidance {
-			guidance := s.leftFit.fit(s.projection.Left, width, " · ")
-			width = segmentsWidth(guidance, " · ")
+			guidance := s.leftFit.fit(s.projection.Left, width, leftSeparator)
+			width = segmentsWidth(guidance, leftSeparator)
 			if left := s.projection.Left; len(left) == 1 && left[0].Compact != "" {
 				// Try the whole sentence before overflowing to its short action.
 				// Keep More and all active or attention pills reachable.
@@ -198,6 +199,11 @@ func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 		rightBudget = max(rightBudget, min(innerW, keptPillsWidth(s.projection.Right, rightSeparator)))
 	} else {
 		rightBudget = max(8, innerW/2)
+	}
+	// A live control strip is not optional help. Reserve its measured
+	// width before panel overflow, even if it needs more than half the rail.
+	if hasPills(s.projection.Left) && s.projection.Left[0].Active {
+		rightBudget = min(rightBudget, max(0, innerW-segmentsWidth(s.projection.Left, leftSeparator)-2))
 	}
 	right := s.rightFit.fit(s.projection.Right, rightBudget, rightSeparator)
 	// A compact action strip already has its own More destination. Keep
@@ -232,8 +238,8 @@ func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 		}
 	}
 	rightW := paintedGroupWidth(right, rightSeparator)
-	left := s.leftFit.fit(s.projection.Left, max(0, innerW-rightW-2), " · ")
-	s.layoutGroup(ctx, leftRail, left, " · ")
+	left := s.leftFit.fit(s.projection.Left, max(0, innerW-rightW-2), leftSeparator)
+	s.layoutGroup(ctx, leftRail, left, leftSeparator)
 	// The left budget already reserves separation when hints fit. Do not reserve
 	// a phantom gap when they collapse: a full-width strip must stay on the rail.
 	rightX := rightRail - rightW

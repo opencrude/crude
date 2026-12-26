@@ -34,3 +34,19 @@ func TestTerminalCopyPassesThroughMultiplexers(t *testing.T) {
 		}
 	}
 }
+
+func TestSSHClipboardUsesTheClientOnEveryHost(t *testing.T) {
+	for _, key := range []string{"SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"} {
+		t.Setenv(key, "")
+	}
+	if RemoteTerminalSession() {
+		t.Fatal("local desktop misclassified as SSH")
+	}
+	for _, key := range []string{"SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"} {
+		t.Setenv(key, "synthetic")
+		if !RemoteTerminalSession() {
+			t.Errorf("%s: would access host desktop instead of terminal", key)
+		}
+		t.Setenv(key, "")
+	}
+}

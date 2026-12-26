@@ -43,15 +43,15 @@ them, are in [code layout](../reference/code-layout.md).
 |---|---|
 | `main.go` | The `crude` command (`go run .`). |
 | `app/` | CLI, application config, core spawning. Private owners: `app/internal/browsersession/`, `app/internal/configfile/`, `app/internal/corefiles/`, `app/internal/dataupdate/`, `app/internal/desktop/`, `app/internal/releaseupdate/`, `app/internal/webclient/`, `app/internal/webpage/`. |
-| `core/` | Retained actor; private watcher, receipt journal, publication log, Git adapters, RPC binding, resource lanes and first-save ordering in `internal/`; public peers and seams in `coreclient/`, `coreprotocol/`, `corewire/`, `shellport/` (with `shellport/remote/`), `projectpath/`, `remoteaccess/`, `remoteconn/`; test extensions `wiretest/`, `wirefault/`. |
+| `core/` | Retained actor; private watcher, receipt journal, publication log, Git adapters, RPC binding, resource lanes and first-save ordering in `internal/`; public peers and seams in `coreclient/`, `coreprotocol/`, `corewire/`, `shellaccess/`, `shellport/` (with `shellport/remote/`), `projectpath/`, `remoteaccess/`, `remoteconn/`; test extensions `wiretest/`, `wirefault/`. |
 | `workspace/` | Per-project composition plus `agentstate/`, `commandrun/`, `docsave/`, `document/`, `eventbus/`, `fileio/`, `fileops/`, `folderkind/`, `gitrepo/`, `historyruntime/`, `kernelruntime/`, `langserver/`, `localhistory/`, `projectcontext/`, `projectstore/`, `promptrefs/`, `subpane/`, `terminalruntime/`, `transcript/`, `workstatus/`. |
-| `agent/` | Group: `turnloop/` (the turn loop), `session/`, `sessiondb/`, `provider/`, `prompt/`, `tools/`, `codexio/`, `capability/`, `collaboration/`, `acpserver/`, `harness/`, `docconv/`, `hostshell/`, `mcpclient/`, `memory/`, `plan/`, `prompthistory/`, `safety/`, `skills/`, `toolstore/`, `webmcp/`, `websearch/`, `worktree/`. |
+| `agent/` | Group: `turnloop/` (the turn loop), `session/`, `sessiondb/`, `provider/`, `prompt/`, `tools/`, `voice/`, `codexio/`, `capability/`, `collaboration/`, `acpserver/`, `harness/`, `docconv/`, `hostshell/`, `mcpclient/`, `memory/`, `plan/`, `prompthistory/`, `safety/`, `skills/`, `toolstore/`, `webmcp/`, `websearch/`, `worktree/`. |
 | `tui/` | `tui/` itself hosts the Bubble Tea program; its parts are listed under Terminal UI below. |
 | `insight/` | Group: `catalog/`, `facts/`, `governor/`, `predictionbudget/`, `predictioncontext/`, `project/`, `syntax/`, `textindex/`. |
 | `lsp/` | Group: `lspaction/`, `lspclient/`, `lspcompletion/`, `lspedit/`, `lspinlay/`, `lspnav/`, `lspsemantic/`. |
 | `text/` | Group: `anchor/`, `indentation/`, `jsonrepair/`, `nbformat/`, `snippet/`, `textdiff/`, `textencoding/`, `textsearch/`, `unidiff/`. |
-| `types/` | Group of neutral contracts by subject: `setting/`, `conversation/`, `insight/`, `statuscenter/`, `syntaxdata/`, `accounting/`, `activity/`, `attachment/`, `capability/`, `command/`, `control/`, `handover/`, `inspect/`, `jsondoc/`, `reasoning/`, `recovery/`, `toolresult/`. |
-| `internal/` | Group of shared support with no product rules: `buildinfo/`, `clientstate/`, `clipboard/`, `conpty/`, `console/`, `crashlog/`, `filelink/`, `fileuri/`, `hostenv/`, `logger/`, `metrics/`, `network/`, `perfdata/`, `providersim/`, `qrcode/`, `retry/`, `sysload/`, `terminalvt/`, `termstream/`, `testgit/`, `testhome/`, `testsymlink/`, `testterminal/`, `wasmcompile/`. |
+| `types/` | Group of neutral contracts by subject: `setting/`, `conversation/`, `insight/`, `statuscenter/`, `syntaxdata/`, `accounting/`, `activity/`, `attachment/`, `capability/`, `command/`, `control/`, `handover/`, `inspect/`, `jsondoc/`, `reasoning/`, `recovery/`, `toolresult/`, `voicelink/`. |
+| `internal/` | Group of shared support with no product rules: `audio/`, `audiodevice/`, `buildinfo/`, `clientstate/`, `clipboard/`, `conpty/`, `console/`, `crashlog/`, `filelink/`, `fileuri/`, `hostenv/`, `logger/`, `metrics/`, `network/`, `perfdata/`, `providersim/`, `qrcode/`, `retry/`, `sysload/`, `terminalvt/`, `termstream/`, `testgit/`, `testhome/`, `testsymlink/`, `testterminal/`, `wasmcompile/`. |
 | `tools/` | Group of development programs: `wiregen/`, `namesgate/`, `layoutcheck/`, `catalogimport/`, `coreshellobserver/`, `castrec/`, `webbuild/`. |
 
 ## Application and runtime
@@ -85,6 +85,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `core/projectpath/` | Bounded directory browsing and folder creation before attachment. `workspace/folderkind` owns native directory identity and home, personal-folder and volume-root classification for admission and service defaults. |
 | `core/corewire/` | Bounded framed transport (local socket, paired web link). |
 | `core/coreclient/` | Client multiplexer and detached read mirrors (`WorkspaceView`). |
+| `core/shellaccess/` | One private, OS-approved connection for agent commands or a terminal. See [shell access](../reference/elevation.md). |
 | `core/shellport/` | The `shellport.Workspace` seam the TUI consumes; `core/shellport/remote` is the CLI runtime path. |
 | `tui/desktopnotify/` | Native desktop notifications for one shell process: `backend_windows.go` (WinRT toasts), `backend_linux.go` (freedesktop D-Bus), `backend_darwin.go` (not yet implemented), `backend_other.go`. Delivery only; policy is in `tui/viewmodel/desktop_notices.go` ([desktop notifications](../reference/desktop-notifications.md)). |
 | `assets/` | Brand images; `assets.IconPNG` is the notification icon. `assets/fonts/` holds Crude RTL, the right-to-left fallback font the installers register, which also draws Crude's own symbols such as the Errand usage ring (built by `scripts/build_rtl_font.py`, [bidi](../reference/bidi.md#fonts)). |
@@ -109,6 +110,12 @@ them, are in [code layout](../reference/code-layout.md).
 | `agent/session/editor_prediction.go` | Captured Errand account/role binding for usage-preserving one-shot requests; live connection preflight, no consent, endpoint probing or chat-session creation. |
 | `agent/codexio/` | Native Codex/OpenAI interfaces such as freeform `apply_patch`. |
 | `agent/tools/` | Tool schemas, argument summaries, parallel dispatch, effects. |
+| `agent/voice/` | The voice catalog (`services.json`), account matching and Automatic choice, the wire families (REST, multipart, chat audio, Gemini, OpenAI realtime, Gemini Live, ChatGPT WebRTC) and the runners of speech, dictation and conversations ([voice](../reference/voice.md)). |
+| `agent/session/voice_tools.go` | `generate_speech` and `transcribe_audio` with the person's voice choices. |
+| `workspace/voice.go`, `core/voice_stream.go` | Voice plans resolved on the workspace actor and the live voice stream of the core. |
+| `types/voicelink/` | Messages of the voice stream between a shell and its core. |
+| `internal/audio/` | PCM, resampling, WAVE, decoding (Opus, MP3, FFmpeg), voice activity and turn detection, echo cancellation. |
+| `internal/audiodevice/` | Speakers and microphone of a voice activity: miniaudio on this computer, the page's Web Audio in a browser, with a speech queue. |
 | `agent/plan/` | Revisioned declarative plan store and activity view. |
 | `agent/memory/` | Workspace memory records, evidence grounding, history search, audit journal. |
 | `agent/collaboration/` | Durable agents/runs, directed delivery, reports, claims and controls. |
@@ -201,7 +208,8 @@ them, are in [code layout](../reference/code-layout.md).
 | `tui/bidi/` | Right-to-left arrangement: UAX #9 paragraphs and display lines, Arabic joined forms, column maps, caret stepping and the process-wide policy ([bidi](../reference/bidi.md)). |
 | `tui/theme/` | Themes and design tokens; the only place for hard-coded hex. |
 | `tui/termview/` | Terminal scrollback, selection and copy projection. |
-| `tui/hostterm/` | Terminal for a TUI that a hosted browser shell runs: size, pictures, clipboard and notifications go over `internal/termstream` to the paired page. |
+| `tui/hostterm/` | Terminal for a TUI that a hosted browser shell runs: size, pictures, clipboard, notifications and sound go over `internal/termstream` to the paired page. |
+| `tui/voicecall/` | One voice activity of the shell: the voice stream, the sound devices, interruptions and the hand-off of what the person said ([voice](../reference/voice.md)). |
 | `tui/tools/` | Tool-result presentation helpers. |
 | `tui/screens/perfdash/` | Performance presentation: sections (including Resources), charts, owner tables and Save report, consuming canonical `internal/perfdata/` findings and its Markdown report writer. |
 | `tui/screens/markdownview/` | Markdown, Typst and SVG tabs: view switcher, split scrolling and SVG worker. |

@@ -63,6 +63,7 @@ type clipboardAsyncRequestMsg struct {
 
 type clipboardAsyncResultMsg struct {
 	terminalQuery *terminalPasteQuery // intermediate wake; not a completed read
+	sshQuery      bool                // final result of a terminal paste fallback over SSH
 	request       clipboardAsyncRequestMsg
 	content       string
 	readable      bool
@@ -74,8 +75,8 @@ type clipboardAsyncResultMsg struct {
 	imageBytes   int
 	imageData    []byte
 	operationErr error
-	// inTmux reports that tmux keeps the copy, and sent that it passed the
-	// copy to the terminal.
+	// inTmux confirms storage. sent suppresses a duplicate terminal request;
+	// neither proves that the desktop accepted the copy.
 	inTmux, sent bool
 }
 
@@ -83,11 +84,13 @@ type clipboardAsyncBackend struct {
 	read         func(clipboard.Format) []byte
 	writeText    func(string) error
 	terminalRead bool // a local Wayland terminal can read the current selection
+	sshPaste     bool // ask the client terminal only for an explicit text paste
 	// missingTool reports the package to install after a failed read.
 	missingTool func() string
 	// tmuxCopy and tmuxPaste reach the tmux that shows this shell; nil has none.
 	tmuxCopy  func(string) (kept, sent bool)
 	tmuxPaste func() (string, bool)
+	tmuxQuery func(context.Context) bool
 }
 
 type clipboardAsyncJob struct {
@@ -133,8 +136,8 @@ type appAsyncIOState struct {
 	clipboardCond           *sync.Cond
 	clipboardClosed         bool
 	clipboardWorkerDone     chan struct{}
-	clipboardStop           chan struct{}
 	terminalQuery           *terminalPasteQuery
+	sshPasteThrough         uint64 // a bracketed paste superseded these remote fallback reads
 	clipboardWorkerRun      bool
 	nextDirectory           uint64
 	latestDirectory         map[*filepickerscreen.Screen]uint64
@@ -168,23 +171,25 @@ func asyncIOStateFor(m *App) *appAsyncIOState {
 	if state := m.asyncIO.Load(); state != nil {
 		return state
 	}
+	remote := rendering.RemoteTerminalSession()
 	state := &appAsyncIOState{
 		clipboardBackend: clipboardAsyncBackend{
-			terminalRead: os.Getenv("WAYLAND_DISPLAY") != "" && !rendering.RemoteTerminalSession(),
+			terminalRead: os.Getenv("WAYLAND_DISPLAY") != "" && !remote,
+			sshPaste:     remote && os.Getenv("STY") == "",
 			read: func(format clipboard.Format) []byte {
-				if rendering.RemoteTerminalSession() {
+				if remote {
 					return nil // The SSH host does not own the user's clipboard.
 				}
 				return clipboard.Read(format)
 			},
 			writeText: func(text string) error {
-				if rendering.RemoteTerminalSession() {
+				if remote {
 					return errors.New("desktop clipboard is not local")
 				}
 				return clipboard.WriteText(text)
 			},
 			missingTool: func() string {
-				if rendering.RemoteTerminalSession() {
+				if remote {
 					return ""
 				}
 				return clipboard.MissingTool()
@@ -206,10 +211,12 @@ func asyncIOStateFor(m *App) *appAsyncIOState {
 		pathSearchIntent:    make(map[*filepickerscreen.Screen]filepickerscreen.IntentToken),
 		treePathSearch:      newTreePathSearchState(),
 		clipboardWorkerDone: make(chan struct{}),
-		clipboardStop:       make(chan struct{}),
 		desktopLaunch:       fileio.OpenDesktopPathContext,
 		browserLaunch:       fileio.OpenConfirmedWebURL,
 		clientIOJobs:        make(map[uint64]context.CancelFunc),
+	}
+	if remote && os.Getenv("TMUX") != "" {
+		state.clipboardBackend.tmuxQuery = clipboard.QueryTmuxClipboard
 	}
 	state.clipboardCond = sync.NewCond(&state.mu)
 	if m.asyncIO.CompareAndSwap(nil, state) {
@@ -252,9 +259,15 @@ func (m *App) prepareClipboardAsyncRequest(request clipboardAsyncRequestMsg) cli
 	if request.operation == clipboardAsyncWriteText {
 		state.lastClipboardWrite = request.generation
 	}
+	backend := state.clipboardBackend
+	// A browser supplies its own paste. A snippet or patch lookup is not
+	// permission to request text from a remote terminal.
+	if m.viewer.hosted != nil || request.operation == clipboardAsyncReadText {
+		backend.sshPaste = false
+	}
 	state.clipboardJobs = append(state.clipboardJobs, clipboardAsyncJob{
 		request: request,
-		backend: state.clipboardBackend,
+		backend: backend,
 		result:  result,
 	})
 	state.clipboardCond.Signal()
@@ -318,7 +331,7 @@ func (s *appAsyncIOState) runClipboardWorker() {
 				result.content, result.readable, result.operationErr = text, true, nil
 			} else if terminalCopy != "" {
 				result.content, result.operationErr = terminalCopy, nil
-			} else if job.backend.terminalRead {
+			} else if job.backend.terminalRead || job.backend.sshPaste {
 				s.readTerminalPaste(job, &result)
 			}
 		}
@@ -399,7 +412,9 @@ func (m *App) applyClipboardAsyncResult(result clipboardAsyncResultMsg) tea.Cmd 
 		item := state.clipboardReady[0]
 		state.clipboardReady[0] = clipboardAsyncResultMsg{}
 		state.clipboardReady = state.clipboardReady[1:]
-		ready = append(ready, item)
+		if !item.sshQuery || item.request.generation > state.sshPasteThrough {
+			ready = append(ready, item)
+		}
 		state.lastClipboard = item.request.generation
 	}
 	state.mu.Unlock()
@@ -434,11 +449,8 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 			if m.Feedback != nil && m.viewer.hosted == nil {
 				// OSC 52 has no acknowledgement. Confirm only the local copy.
 				text := "Copied in Crude. Use Paste or Ctrl+V."
-				switch {
-				case result.sent:
-					text = "Copied to tmux and sent to your terminal."
-				case result.inTmux:
-					text = "Copied to tmux, not to your terminal."
+				if result.inTmux {
+					text = "Copied to tmux. Use Paste or Ctrl+V."
 				}
 				m.Feedback.NotifyInfo(text)
 				m.presentImmediateFrame()
@@ -459,7 +471,7 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 			return nil
 		}
 		if result.operationErr != nil {
-			m.setClipboardAsyncError(result.operationErr.Error())
+			m.reportPasteFailure(result)
 			return nil
 		}
 		if m.Feedback != nil {
@@ -479,7 +491,7 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 			}
 		}
 		if result.operationErr != nil {
-			m.setClipboardAsyncError(result.operationErr.Error())
+			m.reportPasteFailure(result)
 			return nil
 		}
 		if request.nativeDeliver != nil {
@@ -500,7 +512,7 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 			return nil
 		}
 		if result.operationErr != nil {
-			m.setClipboardAsyncError(result.operationErr.Error())
+			m.reportPasteFailure(result)
 			return nil
 		}
 		if request.operation == clipboardAsyncPasteInputImage && !result.image {
@@ -687,6 +699,17 @@ func (m *App) ownsClipboardTargetEditor(target *editor.Editor) bool {
 		}
 	}
 	return false
+}
+
+// A terminal that permits copies but not reads is normal over SSH. Show
+// the alternate gesture at the point of use, not as a persistent incident.
+func (m *App) reportPasteFailure(result clipboardAsyncResultMsg) {
+	if result.sshQuery && m.Feedback != nil {
+		m.Feedback.NotifyInfo("Use Paste in your terminal.")
+		m.presentImmediateFrame()
+		return
+	}
+	m.setClipboardAsyncError(result.operationErr.Error())
 }
 
 func (m *App) setClipboardAsyncError(message string) {
@@ -932,6 +955,7 @@ func (m *App) StopAsyncIO() {
 }
 
 func (m *App) stopAsyncIO() {
+	m.stopVoice()
 	m.cancelDesktopDrop()
 	m.stopOutgoing()
 	m.editor.cancelConfiguration()
@@ -1037,8 +1061,8 @@ func (m *App) stopAsyncIO() {
 	}
 	state.mu.Lock()
 	state.clipboardClosed = true
-	if state.clipboardStop != nil {
-		close(state.clipboardStop)
+	if q := state.terminalQuery; q != nil {
+		q.cancel()
 	}
 	for _, cancel := range state.clientIOJobs {
 		cancel()

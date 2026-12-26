@@ -195,7 +195,8 @@ func fakeModelOption(current string) []acp.SessionConfigOption {
 
 func (f *fakeAgent) Initialize(ctx context.Context, request acp.InitializeRequest) (acp.InitializeResponse, error) {
 	capabilities, _ := json.Marshal(request.ClientCapabilities)
-	f.log(fakeLogEntry{Method: "initialize", Value: string(capabilities)})
+	cwd, _ := os.Getwd()
+	f.log(fakeLogEntry{Method: "initialize", Text: cwd, Value: string(capabilities)})
 	if fakeOffers("account") {
 		f.log(fakeLogEntry{Method: "account", Text: os.Getenv("GEMINI_MODEL"), Value: os.Getenv("GEMINI_API_KEY")})
 	}
@@ -666,8 +667,10 @@ func (f *fakeAgent) editScenario(ctx context.Context, session acp.SessionId, tex
 	answer := f.ask(ctx, session, "edit-1", acp.ToolKindEdit, options)
 	f.logPermission(answer)
 	if answer != "allow" && answer != "always" {
-		f.update(ctx, session, acp.UpdateToolCall("edit-1", acp.WithUpdateStatus(acp.ToolCallStatusFailed)))
+		// The text comes first: Crude can stop the agent at the end of the
+		// tool call, to give it the reason of a refusal.
 		f.update(ctx, session, acp.UpdateAgentMessageText(" The edit was rejected."))
+		f.update(ctx, session, acp.UpdateToolCall("edit-1", acp.WithUpdateStatus(acp.ToolCallStatusFailed)))
 		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}
 	old, err := f.conn.ReadTextFile(ctx, acp.ReadTextFileRequest{SessionId: session, Path: path})

@@ -97,18 +97,23 @@ func CompleteTextWithMaxOutput(
 }
 
 // CompleteOptionalText is CompleteTextWithMaxOutput for work beside an agent: one
-// attempt, which ends when an agent needs the connection.
+// attempt, which ends when an agent needs the connection. prefix, when set, is a
+// message that many requests share, which a provider can cache.
 func CompleteOptionalText(
-	ctx context.Context, p *provider.Provider, model, system, user string, maxOutput int,
+	ctx context.Context, p *provider.Provider, model, system, prefix, user string, maxOutput int,
 ) (string, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	a := NewAgent(p, model, nil)
 	a.MaxOutputTokens = maxOutput
-	result, err := a.completeStreamWithOptions(ctx, []provider.ChatMessage{
-		provider.NewTextMessage("system", system),
-		provider.NewTextMessage("user", user),
-	}, nil, nil, nil, nil, nil, nil, nil, nil, completionRequestOptions{boundary: provider.YieldToServing(cancel), maxAttempts: 1})
+	messages := []provider.ChatMessage{provider.NewTextMessage("system", system)}
+	if prefix != "" {
+		shared := provider.NewTextMessage("user", prefix)
+		shared.CacheControl = &provider.CacheControl{Type: "ephemeral"}
+		messages = append(messages, shared)
+	}
+	messages = append(messages, provider.NewTextMessage("user", user))
+	result, err := a.completeStreamWithOptions(ctx, messages, nil, nil, nil, nil, nil, nil, nil, nil, completionRequestOptions{boundary: provider.YieldToServing(cancel), maxAttempts: 1})
 	if err != nil {
 		return "", err
 	}

@@ -59,6 +59,15 @@ func ProductCommands() []Descriptor {
 	add("editor.find", Write, "Open normal find/replace for the focused document. Does not replace content.", `{"replace":{"type":"boolean"}}`, false, true, "replace")
 	add("project.go_to_file", Write, "Open Go to File. Search names and paths without opening a document.", `{"query":{"type":"string","maxLength":4096}}`, false, false)
 	add("project.search_open", Write, "Open normal project find/replace UX without performing replacement.", `{"replace":{"type":"boolean"}}`, false, false, "replace")
+	add("voice.inspect", Read, "Inspect one agent's voice activity on this shell, its call_id, route choices and connected services. No transcript or credentials. Change application voice.* with settings.set or settings.reset.", `{}`, true, true)
+	add("voice.start", Communication, "Request a spoken conversation, dictation or read-aloud for this exact agent. The person confirms on the device. Applied means the prompt opened, not that recording started. Empty options follow Settings > Voice. Set speech, conversation and transcription routes independently with settings.set.", `{"activity":{"type":"string","enum":["converse","transcribe","speak"]},"engine":{"type":"string","enum":["realtime","relay"]},"turns":{"type":"string","enum":["hands-free","push-to-talk"]},"text":{"type":"string","description":"Optional text for speak; otherwise read the last reply."}}`, true, true, "activity")
+	for _, item := range []struct{ id, job string }{
+		{"voice.end_turn", "Send the recorded turn in a manual conversation."},
+		{"voice.interrupt", "Stop playing the reply and keep listening."},
+		{"voice.stop", "Close the microphone and speakers without stopping the agent."},
+	} {
+		add(item.id, Communication, item.job+" Use call_id from voice.inspect for this agent and shell.", `{"call_id":{"type":"string","minLength":1}}`, true, true, "call_id")
+	}
 	add("composer.inspect", Read, "Explicitly inspect only this shell's bound selected root-session composer. Generic shell inspection still omits all draft text.", `{}`, true, true)
 	add("composer.set", Write, "Edit the exact own bound draft; stage only, never send. Preserves chips outside the changed text. Use composer.reference to add a chip.", `{"text":{"type":"string","maxLength":32768}}`, true, true, "text")
 	add("composer.reference", Write, "Stage an already-existing exact session reference in the own composer, not arbitrary external context or approval.", `{"id":{"type":"string"}}`, true, true, "id")

@@ -116,7 +116,8 @@ func TestMemoryCorrectionReachesNextSessionWithoutReinforcingOldAdvice(t *testin
 		Restated: []memory.Restatement{{ID: old.ID, Evidence: []int{index}}},
 		Feedback: []memory.Assessment{{ID: old.ID, Revision: old.Revision, Kind: memory.FeedbackContradicted, Observation: &index, Quote: correction}},
 	}, func(input string) {
-		if !strings.Contains(input, old.Content) {
+		// The review of standing rules leaves a contradicted rule out.
+		if strings.Contains(input, "NEW TURNS:") && !strings.Contains(input, old.Content) {
 			t.Error("curator did not see the original assertion")
 		}
 	})
@@ -140,8 +141,11 @@ func TestMemoryCorrectionReachesNextSessionWithoutReinforcingOldAdvice(t *testin
 func TestRecallBudgetIncludesEscapedContent(t *testing.T) {
 	large := memory.ScoredRecord{ID: "big", Content: strings.Repeat("<", 150)}
 	small := memory.ScoredRecord{ID: "small", Content: "Useful"}
-	got := fitRecall([]memory.ScoredRecord{large, small}, 1, 120)
-	if len(got) != 1 || got[0].ID != "small" || memory.EstimateTokens(recallBlock(got)) > 120 {
+	// Room for the small record and 60 tokens more: enough for 150 characters,
+	// not for the same characters escaped.
+	budget := memory.EstimateTokens(recallBlock([]memory.ScoredRecord{small})) + 60
+	got := fitRecall([]memory.ScoredRecord{large, small}, 1, budget)
+	if len(got) != 1 || got[0].ID != "small" || memory.EstimateTokens(recallBlock(got)) > budget {
 		t.Fatalf("bad recall budget: %v", got)
 	}
 }

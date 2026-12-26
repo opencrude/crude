@@ -107,3 +107,63 @@ func TestPageUnadmittedObservesOnlyOutstandingRecipientObligations(t *testing.T)
 		t.Fatalf("delivery filter altered ordinary history or human read state: %+v err=%v", history, err)
 	}
 }
+
+func TestPassiveSteeringRespectsOwnerBoundaryAndJournalOrder(t *testing.T) {
+	store, _ := openTestStore(t)
+	peer, owner := registerTestAgents(t, store)
+	ctx := t.Context()
+	run, err := store.StartRun(ctx, StartRunRequest{AgentID: owner.ID, RuntimeEpoch: owner.RuntimeEpoch, Origin: OriginHuman})
+	if err != nil {
+		t.Fatal(err)
+	}
+	publish := func(key string, human bool) Event {
+		t.Helper()
+		req := PublishRequest{RecipientIDs: []string{owner.ID}, SenderID: peer.ID, Origin: OriginPeer, Kind: EventPeerNote, IdempotencyKey: key, Body: key}
+		if human {
+			req.SenderID, req.Origin, req.Kind, req.RunID = "human", OriginHuman, EventHumanSteering, run.ID
+		}
+		result, err := store.Publish(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Event
+	}
+	before := publish("before", false)
+	note := publish("retained", true)
+	after := publish("after", false)
+	publish("future", false)
+	request := ReserveRequest{RecipientID: owner.ID, RuntimeEpoch: owner.RuntimeEpoch, ThroughSequence: after.Sequence}
+	steering := request
+	steering.OnlyKinds = []EventKind{EventHumanSteering}
+	if batch, err := store.ReservePassive(ctx, steering); err != nil || len(batch) != 0 {
+		t.Fatalf("reserved live steering: %v %v", batch, err)
+	}
+	reserved, err := store.ReservePending(ctx, steering)
+	if err != nil || len(reserved) != 1 {
+		t.Fatalf("active reservation: %v %v", reserved, err)
+	}
+	if _, err := store.FinishRun(ctx, FinishRunRequest{AgentID: owner.ID, RuntimeEpoch: owner.RuntimeEpoch, RunID: run.ID, ExpectedVersion: run.Version, State: RunCancelled}); err != nil {
+		t.Fatal(err)
+	}
+	stale := request
+	stale.RuntimeEpoch++
+	if _, err := store.ReservePassive(ctx, stale); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("stale epoch accepted: %v", err)
+	}
+	for _, want := range []Event{before, note, after} {
+		batch, err := store.ReservePassive(ctx, request)
+		if err != nil || len(batch) != 1 || batch[0].Event.ID != want.ID {
+			t.Fatalf("out of order at %s: %v %v", want.Body, batch, err)
+		}
+		d := batch[0].Delivery
+		if want.ID == note.ID && d.Version != reserved[0].Delivery.Version {
+			t.Fatal("replaced an unfinished reservation")
+		}
+		if _, err := store.Admit(ctx, AdmitRequest{DeliveryID: d.ID, RecipientID: owner.ID, RuntimeEpoch: owner.RuntimeEpoch, ExpectedVersion: d.Version, ContextCommitID: want.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if batch, err := store.ReservePassive(ctx, request); err != nil || len(batch) != 0 {
+		t.Fatalf("crossed the stop boundary: %v %v", batch, err)
+	}
+}

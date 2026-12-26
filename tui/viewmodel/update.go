@@ -66,6 +66,7 @@ import (
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/tui/viewstate"
+	"crude/tui/voicecall"
 	"crude/tui/window"
 	"crude/tui/wm"
 	"crude/types/accounting"
@@ -129,6 +130,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if paste, pasted := msg.(tea.PasteMsg); pasted {
+		m.supersedeSSHPaste()
 		// One decode for every text owner: composer, fields, editor, terminals.
 		msg = tea.PasteMsg{Content: ui.PastedLineBreaks(paste.Content)}
 	}
@@ -573,7 +575,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case localSessionPreparedMsg:
 		return m, m.openLocalSession(msg)
 	case remoteSessionReadyMsg:
-		return m, m.applyRemoteSession(msg)
+		cmd := m.applyRemoteSession(msg)
+		return m, tea.Batch(cmd, m.continueStartupRestore())
 	case cleanRoomStatusMsg:
 		cmds = append(cmds, m.applyCleanRoomStatus(msg))
 	case cleanRoomEnteredMsg:
@@ -598,6 +601,10 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleAgentEnvelope(msg)
 	case statuscenter.ResumeStartupMsg:
 		return m, m.launcherResumeSession(msg.SessionID, nil)
+	case statuscenter.RestoreStartupMsg:
+		m.sessions.restoreQueue = append([]string(nil), msg.SessionIDs...)
+		m.sessions.restoreGen = m.workspaces.switchGen.Load()
+		return m, m.continueStartupRestore()
 	case operationissue.ActionMsg:
 		return m, m.handleOperationIssueAction(msg)
 	case repairConfigLoadedMsg:
@@ -872,6 +879,14 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case shellfooter.ActionMsg:
 		switch msg.Action {
+		case voiceFooterAction, voiceTurnAction:
+			if msg.TargetID == m.voiceTarget() {
+				if msg.Action == voiceFooterAction {
+					m.stopVoice()
+				} else if m.voice.manual {
+					m.voice.post((*voicecall.Call).EndTurn)
+				}
+			}
 		case "phone.files":
 			return m, m.showPhoneList(activityFiles)
 		case "phone.chats", "phone.agents":
@@ -1524,6 +1539,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 	case commandOutputOpenedMsg:
 		cmds = append(cmds, m.applyCommandOutputOpened(msg))
+	case accessResultMsg:
+		m.applyAccessResult(msg)
 	case terminalCreatedMsg:
 		cmds = append(cmds, m.applyTerminalCreated(msg))
 	case gitCommitTestCreatedMsg:
@@ -1938,6 +1955,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyGitEvidence(msg)
 	case gitCommitDeltaMsg:
 		m.git.applyCommitMessageDelta(msg)
+	case voiceStatusMsg:
+		m.applyVoiceStatus(msg)
+	case voiceSpokeMsg:
+		cmds = append(cmds, m.applyVoiceSpoke(msg))
 	case gitCommitWrittenMsg:
 		cmds = append(cmds, m.applyCommitMessageWritten(msg))
 	case gitDiscardPreviewMsg:
@@ -2706,6 +2727,9 @@ func (m *App) closeMainTab(index int, batch bool) tea.Cmd {
 // active would break the renderer's region classification and cause
 // Ctrl+Q to attempt a no-op close instead of quitting.
 func (m *App) handleTabSwitch() {
+	if m.voice.activity != "" && m.voice.agentID != m.activeAgentTabID() {
+		m.stopVoice()
+	}
 	prevEditorPath := m.EditorState.ActiveView
 	prevEditor := m.EditorState.Editor
 	prevAgentID := m.AgentView.ActiveID()

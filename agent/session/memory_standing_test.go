@@ -99,12 +99,13 @@ func TestStandingMemoriesReachUnrelatedTasksAndSurviveCompaction(t *testing.T) {
 		t.Fatal("a compaction in the middle of a run lost the habit")
 	}
 
-	// Only what changed, and what is chosen, goes to the curator again.
+	// A later review sees every saved preference again, also one that an
+	// earlier review left out.
 	short := remember(memory.KindPreference, "Short answers", "Keep every answer short.")
 	chosen = answer(short.ID, habit.ID)
 	s.chooseStandingMemories(t.Context(), memories)
-	if choices.Load() != 2 || asked.Load() != 2 {
-		t.Fatalf("%d choices, the last of %d records", choices.Load(), asked.Load())
+	if choices.Load() != 2 || asked.Load() != 3 {
+		t.Fatalf("%d choices, the last of %d records; want all three preferences", choices.Load(), asked.Load())
 	}
 	current, err := memories.Get(t.Context(), habit.ID)
 	if err != nil {
@@ -120,5 +121,36 @@ func TestStandingMemoriesReachUnrelatedTasksAndSurviveCompaction(t *testing.T) {
 	s.memoryJobs.apply(false)
 	if off := s.standingMemoryNotices(t.Context())([]provider.ChatMessage{task}); len(off) != 0 {
 		t.Fatal("Memory is off")
+	}
+}
+
+// A fresh session must not have to wait for a curator to recover an older
+// choice. It sees the original statement, not an unverified paraphrase.
+func TestStandingFirstRequestDuringCacheRefresh(t *testing.T) {
+	st, ctx := newTestMemoryStore(t), t.Context()
+	r, err := st.Remember(ctx, memory.Record{ID: "format", Title: "Formatting", Kind: memory.KindPreference, Content: "Use spaces for source code.", AppliesWhen: "Go examples"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = st.SetMeta(ctx, "standing_rules", `{"through":1,"whole":true,"rules":[{"id":"format","rule":"Use tabs."}]}`); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig()
+	cfg.Memory.AutoExtract, cfg.Memory.Consolidation = "off", "off"
+	s, err := NewWithSessionDir("", cfg, t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.SetMemoryStore(st)
+	task := provider.NewTextMessage("user", "Explain this function.")
+	task.InternalID, task.Origin = "task", provider.OriginHuman
+	msgs := s.standingMemoryNotices(ctx)([]provider.ChatMessage{task})
+	if len(msgs) != 1 {
+		t.Fatalf("first request got %d blocks", len(msgs))
+	}
+	text := msgs[0].ContentString()
+	if !strings.Contains(text, r.Content) || !strings.Contains(text, r.AppliesWhen) || strings.Contains(text, "Use tabs.") {
+		t.Fatalf("wrong context: %q", text)
 	}
 }

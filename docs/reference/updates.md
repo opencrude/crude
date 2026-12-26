@@ -220,8 +220,13 @@ name or the operation in progress. The popover that supplies the
 restart button closes before this check, so it cannot block its own action.
 A ready window closes through the ordinary flush/detach path, then reopens the
 installed executable in the same terminal on the current workspace and profile.
-Only a visible agent selection requests session resume. A retained composer
-does not reopen a closed chat. The old
+The window reopens every session that had a visible agent tab, one after
+another, with the selected one last so it stays selected
+(`CRUDE_UPDATE_SESSIONS`, `--resume` for the selected one). Otherwise they
+would move to a folded **Previous agents** and look lost. Incognito and minimized agents stay closed. A
+retained composer does not reopen a closed chat
+(`TestUpdateRestartReopensEveryAgentTab`, `TestStartupRestoreOpensSessionsOneAtATime`,
+`TestUpdateRestartCarriesEveryOpenSession`). The old
 core stops only after windows detach and the normal idle reservation succeeds.
 For an update restart it retains every open session through shutdown, including
 empty sessions. Ordinary close still prunes unreferenced empty sessions. A

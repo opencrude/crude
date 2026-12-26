@@ -119,6 +119,8 @@ func (m *App) executeSlashCommandWithRefs(cmd string, referenceIDs []string) tea
 
 	case "/fast", "/ultrafast", "/flex":
 		return m.toggleSessionSpeed(strings.TrimPrefix(cmdName, "/"))
+	case "/elevate":
+		return m.toggleAgentAccess(m.activeAgentTabID())
 	case "/yolo":
 		if agentID == "" {
 			m.Feedback.NotifyError("No active session")

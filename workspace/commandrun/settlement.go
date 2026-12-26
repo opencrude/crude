@@ -116,7 +116,10 @@ func (info *Info) finishOutcome(ctxErr, waitErr error, quiet bool) {
 	}
 	info.Status, info.Error = AsyncFailed, waitErr.Error()
 	info.Uncertain = unverified != nil
-	if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
+	if exitErr, ok := errors.AsType[interface {
+		error
+		ExitCode() int
+	}](waitErr); ok {
 		info.ExitCode = exitErr.ExitCode()
 		if !info.Uncertain && answers(info.Command, info.ExitCode, quiet) {
 			info.Status, info.Error = AsyncCompleted, ""

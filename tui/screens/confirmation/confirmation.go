@@ -41,6 +41,8 @@ type Details struct {
 	Offered []string
 	// ReviewFirst requires focus on the actions before a key can choose one.
 	ReviewFirst bool
+	// ShellAccess keeps scope and duration visible before a human grants access.
+	ShellAccess bool
 }
 
 // Choice is one answer a tool confirmation offers. The docked screen and the
@@ -226,6 +228,8 @@ func (s *Screen) Reset(details Details) {
 		s.form = ui.NewDockedReadingForm(FormID, title, reading(modelSwitchNote), s.tokens)
 		s.remember = ui.NewRememberChoiceToggle(RememberID, "confirmation.remember", s.tokens)
 		s.remember.SetCancelAction("confirmation.cancel")
+	} else if details.ShellAccess {
+		s.form = ui.NewDockedReadingForm(FormID, title, details.Reason+"\n"+details.Target+"\n"+details.Suggestion, s.tokens)
 	} else if hostConsent {
 		s.form = ui.NewDockedReadingForm(FormID, title, reading(details.HostDetails()), s.tokens)
 	} else {

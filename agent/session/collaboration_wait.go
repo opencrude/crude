@@ -75,7 +75,7 @@ func (s *Session) waitForCollaborationDuration(ctx context.Context, store collab
 	var pendingEvent *collaboration.Event
 	if identity.AgentID != "" {
 		initial, err := store.Page(waitCtx, collaboration.PageQuery{
-			RecipientID: identity.AgentID, Unadmitted: true, Limit: 1,
+			RecipientID: identity.AgentID, SteeringRunID: identity.RunID, Unadmitted: true, Limit: 1,
 		})
 		if err != nil {
 			if ctx.Err() != nil {
@@ -162,7 +162,7 @@ func (s *Session) waitForCollaborationDuration(ctx context.Context, store collab
 		event := pendingEvent
 		if event == nil {
 			page, err := store.Page(readCtx, collaboration.PageQuery{
-				Since: snapshot, RecipientID: identity.AgentID, Limit: 1,
+				Since: snapshot, RecipientID: identity.AgentID, SteeringRunID: identity.RunID, Limit: 1,
 			})
 			if err != nil {
 				return err

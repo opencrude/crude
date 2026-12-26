@@ -23,6 +23,13 @@ import (
 // and authorized the actual descriptor. owner is trusted gateway attribution;
 // it is never derived from request input or a claimed shell ID.
 func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owner) (func(context.Context) control.Result, func(control.Result) control.Result, bool) {
+	if requestsShellAccess(in.CommandID) {
+		root, err := a.controlDomainRoot(context.Background(), in)
+		if err != nil {
+			return controlFailure(in, control.Denied, err.Error())
+		}
+		return a.prepareAccessControl(in, root, "")
+	}
 	if in.CommandID == control.DomainOutput {
 		var args struct {
 			Page inspect.Request `json:"page"`
@@ -64,6 +71,9 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 	}
 	if strings.HasPrefix(in.CommandID, "capabilities.") {
 		return a.prepareControlCapabilities(in, owner)
+	}
+	if in.CommandID == "accounts.list" {
+		return a.prepareControlAccounts(in)
 	}
 	if strings.HasPrefix(in.CommandID, "openrouter.") {
 		return a.prepareControlOpenRouter(in, owner)
@@ -115,16 +125,8 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 	_ = json.Unmarshal(in.Input, &identity)
 	if identity.ID == "" {
 		switch in.CommandID {
-		case "terminal.input":
-			var input coreprotocol.TerminalInputRequest
-			if json.Unmarshal(in.Input, &input) == nil {
-				identity.ID = input.Lease.TerminalID
-			}
-		case "terminal.process":
-			var input coreprotocol.TerminalProcessRequest
-			if json.Unmarshal(in.Input, &input) == nil {
-				identity.ID = input.Lease.TerminalID
-			}
+		case "terminal.input", "terminal.process":
+			identity.ID = terminalMutationTarget(in)
 		case "terminal.release":
 			var lease terminalruntime.Lease
 			if json.Unmarshal(in.Input, &lease) == nil {
@@ -146,6 +148,17 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 	root, err := a.controlDomainRoot(context.Background(), in)
 	if err != nil {
 		return controlFailure(in, control.Denied, err.Error())
+	}
+	switch method {
+	case coreprotocol.TerminalControl, coreprotocol.TerminalInput, coreprotocol.TerminalClose, coreprotocol.TerminalProcess:
+		if identity.ID == "" || terminalMutationTarget(in) != identity.ID {
+			return controlFailure(in, control.Invalid, "Use the exact terminal ID or lease.")
+		}
+		if info, ok := a.ws.TermMgr.Get(identity.ID); ok && info.Access {
+			if run, apply, handled := a.prepareAccessControl(in, root, identity.ID); handled {
+				return run, apply, true
+			}
+		}
 	}
 	request, paths, err := a.controlDomainPaths(request, root)
 	if err != nil {

@@ -63,6 +63,9 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 	case settingsui.PromptRemoveAccount:
 		spec.Title, spec.Question = "Remove account", "Remove this account?"
 		spec.Detail = removeAccountDetail(msg.Label, msg.AccountUses)
+		if msg.Requested {
+			spec.Detail = "An agent asks to remove this account.\n" + spec.Detail
+		}
 		spec.DetailMaxLines = maxInt(1, m.height-10)
 		spec.Severity = ui.ConfirmPromptDanger
 		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove account", ActionID: ui.ConfirmActionYes}, {Label: "Keep account", ActionID: ui.ConfirmActionCancel}}

@@ -59,7 +59,7 @@ func TestMemoryModelSectionControls(t *testing.T) {
 			t.Fatalf("Advanced is not interactive:\n%s", paint())
 		}
 		frame := paint()
-		if !accordionClosed(frame, "Advanced") || strings.Contains(frame, "Response sampling") {
+		if !accordionClosed(frame, "Advanced") || strings.Contains(frame, "Response sampling") || strings.Contains(frame, "Memory recall") {
 			t.Fatal(frame)
 		}
 		r, ok := h.ScreenRect(form.ID())
@@ -87,12 +87,17 @@ func TestMemoryModelSectionControls(t *testing.T) {
 		if !accordionOpen(frame, "Advanced") || form.Field(fieldCtxWindow) == nil {
 			t.Fatal(frame)
 		}
-		for _, id := range []string{"capabilities", "context-management", "sampling"} {
+		for _, id := range []string{fieldRecallWork, fieldRecallEvery, fieldRecallAccount, fieldRecallModel, fieldRecallModelType} {
+			if form.Field(id) == nil {
+				t.Fatalf("the recall choice %s is missing:\n%s", id, frame)
+			}
+		}
+		for _, id := range []string{"recall", "capabilities", "context-management", "sampling"} {
 			if f := form.Field(id); f == nil || f.FieldState().Type != ui.FieldSeparator {
 				t.Fatalf("%s must be a plain separator", id)
 			}
 		}
-		if form.Field("capabilities").Bounds().Y != form.Field("advanced").Bounds().Y+2 {
+		if form.Field("recall").Bounds().Y != form.Field("advanced").Bounds().Y+2 {
 			t.Fatalf("unexpected gap before the first topic:\n%s", frame)
 		}
 		for _, k := range []rune{tea.KeyRight, tea.KeyLeft, tea.KeyLeft, tea.KeySpace, tea.KeyEnter} {

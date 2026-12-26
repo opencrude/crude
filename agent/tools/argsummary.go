@@ -407,9 +407,13 @@ func FileOperands(tool, argsStr string) (changed, read []string) {
 		if path := ExtractArg(argsStr, "path"); path != "" {
 			read = []string{path}
 		}
-	case "write_file", "edit_file", "delete_file":
+	case "write_file", "edit_file", "delete_file", "generate_speech":
 		if path := ExtractArg(argsStr, "path"); path != "" {
 			changed = []string{path}
+		}
+	case "transcribe_audio":
+		if path := ExtractArg(argsStr, "path"); path != "" {
+			read = []string{path}
 		}
 	case "move_file":
 		for _, key := range []string{"source", "destination"} {

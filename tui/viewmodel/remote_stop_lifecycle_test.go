@@ -418,6 +418,15 @@ func TestRemoteAppJourneyStaleRunningShellSendsAfterPeerCompletion(t *testing.T)
 }
 
 func TestRemoteAppJourneyStaleIdleShellSteersPeerRun(t *testing.T) {
+	checkConnectedSteering(t, false)
+}
+
+func TestRemoteAppJourneyStopWithPendingSteering(t *testing.T) {
+	checkConnectedSteering(t, true)
+}
+
+func checkConnectedSteering(t *testing.T, stop bool) {
+	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	var calls atomic.Int32
 	gate := providersim.NewGate()
@@ -427,12 +436,14 @@ func TestRemoteAppJourneyStaleIdleShellSteersPeerRun(t *testing.T) {
 		if calls.Add(1) == 1 {
 			return providersim.Turn{}.WithTextDeltas("Peer work is running", "CORRECTION COMPLETED").WithoutUsage().WithGateAfter(chatFirstTextEvents, gate)
 		}
-		found := false
+		count := 0
 		for _, message := range request.Messages {
 			text := simulatedText(message.Parts)
-			found = found || strings.Contains(text, `kind="human_steering"`) && strings.Contains(text, "Correction from stale idle shell")
+			if strings.Contains(text, `kind="human_steering"`) {
+				count += strings.Count(text, "Correction from stale idle shell")
+			}
 		}
-		steeringObserved <- found
+		steeringObserved <- count == 1
 		return simulatedAnswer("CORRECTION COMPLETED")
 	})
 	runtime := remoteJourneyRuntime(t, server.BaseURL(providersim.Chat))
@@ -501,6 +512,38 @@ func TestRemoteAppJourneyStaleIdleShellSteersPeerRun(t *testing.T) {
 	})
 	pending, _ := prompt(one)
 	readRow(one, pending)
+	if stop {
+		two.app.composer.input.SetInput("newer unsent draft")
+		if !one.app.cancelAgentTurn(id) {
+			t.Fatal("could not stop the streaming owner")
+		}
+		remoteJourneyUntil(t, shells, func() bool {
+			for _, shell := range shells {
+				if shell.app.ws.AgentTurnActive(id) || shell.app.ws.AgentMgr().Node(id).State.Cancelling {
+					return false
+				}
+				msg, ok := prompt(shell)
+				if !ok || msg.PendingSteering {
+					return false
+				}
+			}
+			return true
+		})
+		for _, shell := range shells {
+			msg, _ := prompt(shell)
+			if msg.InternalID != pending.InternalID {
+				t.Fatal("Stop replaced the steering row")
+			}
+			readRow(shell, msg)
+		}
+		if calls.Load() != 1 || two.app.composer.input.Value() != "newer unsent draft" {
+			t.Fatal("Stop started work or consumed the newer draft")
+		}
+		one.app.composer.input.SetInput("Start a fresh turn")
+		one.app.setFocusInput()
+		_, cmd = one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		runAppCommand(t, one.app, cmd)
+	}
 	gate.Release()
 	remoteJourneyUntil(t, shells, func() bool {
 		return calls.Load() == 2 && one.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted && two.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted

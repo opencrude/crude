@@ -67,22 +67,24 @@ type Screen struct {
 	touch bool
 	// emptyTitle and emptyHint name an empty chat on a phone (SetEmptyState);
 	// emptyY is the row of its picture, or -1 when it is not shown.
-	emptyTitle, emptyHint string
-	emptyY                int
-	activitySet           bool
-	activityStrip         chatprojection.ActivityStrip
-	activityFrame         int
-	activityLine          chatprojection.ActivityLine
-	reasoning             *activityAction[chatprojection.ChatTogglePayload]
-	review                *activityAction[TurnReview]
-	reviewData            TurnReview
-	stopTarget            string
-	runActions            ui.ActionSpans
-	activityWidth         int
-	agentID               string
-	find                  chatFind
-	findOpen              bool
-	findDirty             bool
+	emptyTitle, emptyHint     string
+	emptyY                    int
+	activitySet               bool
+	activityStrip             chatprojection.ActivityStrip
+	activityFrame             int
+	activityLine              chatprojection.ActivityLine
+	reasoning                 *activityAction[chatprojection.ChatTogglePayload]
+	review                    *activityAction[TurnReview]
+	reviewData                TurnReview
+	stopTarget                string
+	accessTarget, accessLabel string
+	readTarget                string
+	runActions                ui.ActionSpans
+	activityWidth             int
+	agentID                   string
+	find                      chatFind
+	findOpen                  bool
+	findDirty                 bool
 	// findSeen is when rows were last counted, so a chat that stopped being
 	// shown never keeps the shell awake.
 	findSeen time.Time
@@ -500,6 +502,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if s.activitySet && ActivityRows(r.H) > 0 {
 		width := max(0, r.W-2*s.layout.padLR)
 		width = s.layoutStop(ctx, width)
+		width = s.layoutAccess(ctx, width)
 		if s.showPrivacy && width >= 20 && !ctx.Touch {
 			s.privacy.SetTokens(s.tokens)
 			s.privacy.SetSurfaceBackground(s.surface)
@@ -520,6 +523,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			width -= size.W + 1
 		}
 		width = s.layoutReview(ctx, width)
+		width = s.layoutReadAloud(ctx, width)
 		s.activityWidth = width
 		s.activityStrip.Update(s.activity, width, s.th, s.tokens)
 		line, interactive := s.activityStrip.Presentation(s.activityFrame)

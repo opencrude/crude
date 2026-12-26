@@ -184,11 +184,30 @@ func (in *inliner) brk(at int) {
 // nodes shows a list of inline nodes. pos is where the previous node ended;
 // source between nodes shows where the caret reveals it.
 func (in *inliner) nodes(list []*mdsyntax.Node, st style, pos int) {
+	// Inline HTML elements style the nodes between their tags.
+	var tags htmlStyles
+	broke := false
 	for _, n := range list {
 		if pos < n.Start && in.c.revealed(pos, n.Start) {
 			in.source(pos, n.Start, style{fg: in.c.pal.muted})
 		}
-		in.node(n, st)
+		switch {
+		case broke && n.Kind == mdsyntax.SoftBreak:
+			// The line ending after <br> is part of that break.
+		case n.Kind == mdsyntax.RawHTML && !in.c.typst:
+			var handled bool
+			handled, broke = in.inlineHTML(n, &tags, st)
+			if !handled {
+				in.node(n, tags.style(st))
+			}
+			pos = n.End
+			continue
+		default:
+			if !in.scripted(n, &tags, tags.style(st)) {
+				in.node(n, tags.style(st))
+			}
+		}
+		broke = false
 		pos = n.End
 	}
 }

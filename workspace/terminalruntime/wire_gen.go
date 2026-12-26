@@ -208,8 +208,11 @@ func (z *EffectsMsg) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Info) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 13
-	o = append(o, 0x9d)
+	// array header, size 16
+	o = append(o, 0xdc, 0x0, 0x10)
+	o = msgp.AppendBool(o, z.Access)
+	o = msgp.AppendString(o, z.Account)
+	o = msgp.AppendBool(o, z.HostWindows)
 	o = msgp.AppendString(o, string(z.ProcessState))
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, z.Title)
@@ -238,8 +241,23 @@ func (z *Info) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 13 {
-		err = msgp.ArrayError{Wanted: 13, Got: zb0001}
+	if zb0001 != 16 {
+		err = msgp.ArrayError{Wanted: 16, Got: zb0001}
+		return
+	}
+	z.Access, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Access")
+		return
+	}
+	z.Account, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Account")
+		return
+	}
+	z.HostWindows, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "HostWindows")
 		return
 	}
 	{
@@ -321,7 +339,7 @@ func (z *Info) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Info) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(string(z.ProcessState)) + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.Title) + msgp.StringPrefixSize + len(z.Name) + msgp.IntSize + msgp.StringPrefixSize + len(z.CWD) + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.Uint8Size + msgp.BoolSize + msgp.IntSize + msgp.StringPrefixSize + len(z.ExitErr)
+	s = 3 + msgp.BoolSize + msgp.StringPrefixSize + len(z.Account) + msgp.BoolSize + msgp.StringPrefixSize + len(string(z.ProcessState)) + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.Title) + msgp.StringPrefixSize + len(z.Name) + msgp.IntSize + msgp.StringPrefixSize + len(z.CWD) + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.Uint8Size + msgp.BoolSize + msgp.IntSize + msgp.StringPrefixSize + len(z.ExitErr)
 	return
 }
 

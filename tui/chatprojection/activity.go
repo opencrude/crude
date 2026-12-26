@@ -75,6 +75,9 @@ func activityEligible(msg *conversation.ChatMessage) bool {
 	if msg.Role == conversation.RoleThinking {
 		return !msg.ThinkingActive && !msg.ThinkingInterrupted && msg.Content != ""
 	}
+	if isCommandOutcome(msg) {
+		return settledInActivity(msg)
+	}
 	if msg.SubPaneID != "" || msg.Role != conversation.RoleTool || msg.Incomplete || msg.ToolOutcome.Unsuccessful() {
 		return false
 	}
@@ -89,7 +92,11 @@ func activityEligible(msg *conversation.ChatMessage) bool {
 	// Tool errors are boundaries, even if the transport reported success but
 	// returned an explicit failure in its payload.
 	if msg.ToolStatus == conversation.ToolStatusSuccess {
-		if result, ok := toolargs.ParseCommandResult(msg.ToolName, msg.Content); ok && (result.Cancelled || result.Failed() || result.OutputDescriptor.Status == "running" && msg.ToolName != "read_async_output") {
+		// A background command that is still running is ordinary activity:
+		// its start is labeled as a start, and its outcome later replaces
+		// it in place. Other running results stay visible on their own.
+		if result, ok := toolargs.ParseCommandResult(msg.ToolName, msg.Content); ok && (result.Cancelled || result.Failed() ||
+			result.OutputDescriptor.Status == "running" && msg.ToolName != "read_async_output" && msg.ToolName != "async_execute_command") {
 			return false
 		}
 		content := strings.TrimSpace(msg.Content)
@@ -247,6 +254,20 @@ func (r *Renderer) pruneEligibility(live map[string]*conversation.ChatMessage) {
 	}
 }
 
+// settledInActivity reports whether a background command's outcome joins the
+// activity around its originating call. Only an outcome joined to its exact
+// origin (the presentation copy that keeps the origin's tool name) that
+// completed with a known success joins. A failure, timeout, stop or unknown
+// outcome stays a visible row of its own, as does an outcome whose origin is
+// not in this transcript.
+func settledInActivity(msg *conversation.ChatMessage) bool {
+	info := msg.Collaboration.Command
+	if msg.ToolName == "" || info == nil || info.Uncertain || info.TimedOut || info.Error != "" || info.Status != "completed" {
+		return false
+	}
+	return info.TaskID != "" || info.ExitKnown && info.ExitCode == 0
+}
+
 func activitySuccessfulResult(msg *conversation.ChatMessage) bool {
 	if msg.ToolName == "read_async_output" {
 		return true // output is evidence, not an assertion that the job succeeded
@@ -299,6 +320,8 @@ func activityLabel(name string, count int) string {
 		return "Ran " + plural("command", "commands")
 	case "async_execute_command":
 		return "Started " + plural("background command", "background commands")
+	case "background_completed":
+		return "Completed " + plural("background command", "background commands")
 	case "read_file":
 		return "Read " + plural("file", "files")
 	case "thinking":
@@ -393,6 +416,9 @@ func (g *activityGroup) title() string {
 		if msg.Role == conversation.RoleThinking {
 			name = "thinking"
 			thoughtDuration += msg.ThinkingDuration
+		}
+		if isCommandOutcome(msg) {
+			name = "background_completed"
 		}
 		if counts[name] == 0 {
 			order = append(order, name)
@@ -541,7 +567,9 @@ func (r *Renderer) deriveActivityItems(flatFrom, from int, changed map[string]bo
 		if r.brief {
 			break // the activity strip shows the work in progress
 		}
-		if msg.Role == conversation.RoleUser && !msg.PendingSteering {
+		// A joined background outcome sits at its origin's place in the
+		// activity, not at the turn boundary of its delivery.
+		if msg.Role == conversation.RoleUser && !msg.PendingSteering && !r.activityEligibleCached(msg) {
 			break
 		}
 		if msg.Role != conversation.RoleTool || !r.activityEligibleCached(msg) {

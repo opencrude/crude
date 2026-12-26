@@ -1,8 +1,5 @@
-// Package elevation reports whether this process runs with administrator
-// (Windows) or root (Unix) rights, and lowers those rights to the same
-// account's standard rights when the operating system keeps them. Crude starts
-// with the least rights the account has, so a window that a user opened as
-// administrator and a normal window share one core and the same files.
+// Package elevation reports the process rights and supports a per-user
+// installation with the same account's standard token.
 package elevation
 
 import "runtime"

@@ -291,6 +291,7 @@ var commandCatalog = sync.OnceValue(func() []Descriptor {
 		}
 		add(id, Domain, Write, "Explicit single-field settings operation: last write wins; unspecified fields inherit. Authority and account entities are not editable here. Use openrouter.* for OpenRouter routing rules and capabilities.* for MCP connections and their secrets.", props+`}`, required...)
 	}
+	add("accounts.list", Domain, Read, "List saved accounts without keys or tokens: name, connection type, whether credentials are saved and what removing each account changes. connections lists the types that settings.account can add.", `{}`)
 	add("session.list", Domain, Read, "List saved sessions without starting model work.", `{}`)
 	add("operation.receipt", Domain, Read, "Observe the original domain or shell mutation receipt owned by this exact caller. Never replay uncertain effects.", `{"request_id":{"type":"string"}}`, "request_id")
 	add("session.create", Domain, Execute, "Create a session through the core lifecycle owner; does not submit input.", `{}`)
@@ -316,6 +317,9 @@ var commandCatalog = sync.OnceValue(func() []Descriptor {
 	for _, id := range []string{"document.undo", "document.redo", "document.format"} {
 		add(id, Domain, Write, "Use the shared document's exact current revision and trusted author owner.", `{"id":{"type":"string"},"revision":{"type":"integer","minimum":0},"reason":{"type":"string"}}`, "id", "revision")
 	}
+	add("agent.elevate", Domain, Execute, "Request administrator or root rights for your shell until revoked or terminated. Only a person can approve. Returns a background job; keep working until its outcome arrives.", `{}`)
+	add("terminal.elevate", Domain, Execute, "Request a new retained administrator or root terminal. The job reports the terminal ID after approval. Do not send passwords.", `{}`)
+	add("terminal.run_as", Domain, Execute, "Request a new retained terminal as the named user. The user signs in on the host. The job reports the terminal ID.", `{"account":{"type":"string","minLength":1}}`, "account")
 	add("terminal.list", Domain, Read, "List retained terminals.", `{}`)
 	add("terminal.create", Domain, Execute, "Create a retained terminal using the exact typed launch options.", `{"Args":{"items":{"type":"string"},"type":"array"},"CWD":{"type":"string"},"Cols":{"type":"integer"},"Command":{"type":"string"},"Rows":{"type":"integer"},"Title":{"type":"string"}}`)
 	add("terminal.rows", Domain, Read, "Read retained terminal rows as plain text lines with the cursor and screen state. start -1 reads the live screen; 0 is the oldest retained row. Set styles for compact color and emphasis runs. If More is set, continue at NextStart with NextTextOffset.", `{"count":{"type":"integer","minimum":1,"maximum":128},"id":{"type":"string"},"start":{"type":"integer","minimum":-1},"text_offset":{"type":"integer","minimum":0},"styles":{"type":"boolean"},"history_epoch":{"type":"integer","minimum":0},"history_base":{"type":"integer","minimum":0}}`, "id", "start", "count")
@@ -377,6 +381,7 @@ var commandCatalog = sync.OnceValue(func() []Descriptor {
 		{"panel.show", "Show an existing workspace panel.", `{"id":{"type":"string"}}`, []string{"id"}},
 		{"panel.hide", "Hide the workspace panel.", `{}`, nil},
 		{"settings.open", "Open native settings in this shell.", `{"scope":{"type":"string","enum":["application","workspace","session"]}}`, []string{"scope"}},
+		{"settings.account", "Ask the user to add, edit or remove an account. This window opens the account editor or the removal question; only the user enters keys, signs in and confirms. The call does not wait: check accounts.list later. A saved account's server and sign-in are not set here.", `{"action":{"type":"string","enum":["add","edit","remove"]},"id":{"type":"string","description":"Account ID from accounts.list, for edit and remove."},"connection":{"type":"string","description":"Connection type ID for add. Omit to let the user choose."},"name":{"type":"string","description":"Suggested account name."},"url":{"type":"string","description":"Server address, only for a custom or keyless connection."},"api_standard":{"type":"string","description":"API format, only for a custom connection."}}`, []string{"action"}},
 		{"shell.describe_control", "Resolve exact control action effects before authorization.", `{"component_id":{"type":"string"},"operation":{"type":"object","properties":{"verb":{"type":"string"},"value":{},"item_id":{"type":"string"},"offset":{"type":"integer"},"secondary_offset":{"type":"integer"},"start":{"type":"integer"},"end":{"type":"integer"},"fraction":{"type":"number"}},"required":["verb"],"additionalProperties":false}}`, []string{"component_id", "operation"}},
 	} {
 		effect := Write

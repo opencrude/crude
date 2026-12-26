@@ -133,13 +133,15 @@ func drivenSummary(msgs []provider.ChatMessage) string {
 	if len(requests) > 0 {
 		out.WriteString("\n\nRequests in this session:")
 		for _, request := range requests[max(0, len(requests)-12):] {
-			out.WriteString("\n- " + request)
+			out.WriteString("\n- ")
+			out.WriteString(request)
 		}
 	}
 	if len(calls) > 0 {
 		out.WriteString("\n\nLatest tool calls:")
 		for _, call := range calls[max(0, len(calls)-drivenSummaryCalls):] {
-			out.WriteString("\n- " + call)
+			out.WriteString("\n- ")
+			out.WriteString(call)
 		}
 	}
 	return out.String()

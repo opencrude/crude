@@ -147,8 +147,13 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 	}
 	settlementOwner := a.ws.BackendSession(settle.SessionID)
 	discovery := in.CommandID == "execution.list" || in.CommandID == "execution.integrations" || in.CommandID == "execution.create"
-	if discovery && in.Target.ResourceID != "" || !discovery && (id == "" || in.Target.ResourceID != id) {
-		return controlFailure(in, control.Invalid, "exact resource target must match input identity")
+	switch {
+	case discovery && in.Target.ResourceID != "":
+		return controlFailure(in, control.Invalid, in.CommandID+" takes no target; remove target.resource_id")
+	case !discovery && id == "":
+		return controlFailure(in, control.Invalid, "Give the execution ID as input id and as target.resource_id")
+	case !discovery && in.Target.ResourceID != id:
+		return controlFailure(in, control.Invalid, fmt.Sprintf("target.resource_id %q differs from input id %q; set both to the same execution ID", in.Target.ResourceID, id))
 	}
 	if in.Preconditions.Revision != nil || in.Preconditions.OpenEpoch != nil {
 		return controlFailure(in, control.Invalid, "execution uses immutable plan digests, not revision/epoch preconditions")
@@ -307,10 +312,29 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 				err = service.Keep(id, trusted, keep)
 				output = map[string]string{"id": id}
 			case "execution.cleanup":
+				// The summary has the pins and root; the full inspection would
+				// read the whole baseline only to throw it away.
 				var c worktree.Context
-				c, err = service.Inspect(id)
+				c, err = service.InspectSummary(id)
 				if err != nil {
 					break
+				}
+				out := executionCleanupOutput{ID: id}
+				output = &out
+				// Pins of runs that have ended are stale, not intent. Release
+				// only those, with the same proof as execution.reconcile. They
+				// stay released even when the cleanup is refused later, so the
+				// output names them.
+				if slices.ContainsFunc(c.Pins, func(pin worktree.Owner) bool { return pin != self }) {
+					var reconciled executionReconciliation
+					reconciled, err = reconcileExecution(ctx, service.Service, id, retention)
+					out.ReleasedPins = reconciled.Released
+					if err != nil {
+						break
+					}
+					if c, err = service.InspectSummary(id); err != nil {
+						break
+					}
 				}
 				cleanup.Check = func(ctx context.Context) error { return retention(ctx, trusted, id, c.Root) }
 				pinned := agent && slices.Contains(c.Pins, self)
@@ -322,10 +346,12 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 				err = service.Cleanup(ctx, id, trusted, cleanup)
 				if err != nil && pinned {
 					// The worktree stays, so the running agent still holds it.
-					err = errors.Join(err, service.Pin(id, self))
+					if pinErr := service.Pin(id, self); pinErr != nil {
+						// The pin is gone: not a refusal that left all as it was.
+						err = fmt.Errorf("%v; Crude could not pin the execution to this run again: %w", err, pinErr)
+					}
 				}
 				a.executionReviews.forget(id)
-				output = map[string]string{"id": id}
 			case "execution.undo":
 				output, err = service.Undo(ctx, id)
 			case "execution.recover":
@@ -336,12 +362,7 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 			}
 			result.Output, _ = json.Marshal(output)
 			if err != nil {
-				result.State = control.Failed
-				code := control.OperationFailed
-				if in.CommandID == "execution.apply" || in.CommandID == "execution.undo" || in.CommandID == "execution.recover" || in.CommandID == "execution.create" || in.CommandID == "execution.cleanup" {
-					result.State, code = control.Uncertain, control.UnknownOutcome
-				}
-				result.Fault = &control.Fault{Code: code, Message: err.Error()}
+				result.State, result.Fault = executionFault(in.CommandID, err)
 			}
 		})
 		return result.Clone()
@@ -476,4 +497,32 @@ func (a *actor) prepareControlExecutionSelection(in control.Request) (func(conte
 		}
 		return result
 	}, nil, true
+}
+
+// executionCleanupOutput is the output of execution.cleanup. ReleasedPins are
+// pins of ended runs that the cleanup released first, as execution.reconcile
+// does; they stay released when the cleanup itself fails.
+type executionCleanupOutput struct {
+	ID           string           `json:"id"`
+	ReleasedPins []worktree.Owner `json:"released_pins,omitempty"`
+}
+
+// executionFault classifies a failed execution command. A refusal stopped
+// before any effect, so it is a definite failure with its next step, never an
+// unknown outcome. Any other failure of a command with effects can come after
+// some of them (a cleanup archives and commits before it removes the
+// checkout), so its outcome stays uncertain.
+func executionFault(command string, err error) (control.ResultState, *control.Fault) {
+	if refusal, ok := errors.AsType[*worktree.Refusal](err); ok {
+		code := control.Denied
+		if refusal.Stale {
+			code = control.Stale
+		}
+		return control.Failed, &control.Fault{Code: code, Message: err.Error()}
+	}
+	switch command {
+	case "execution.apply", "execution.undo", "execution.recover", "execution.create", "execution.cleanup":
+		return control.Uncertain, &control.Fault{Code: control.UnknownOutcome, Message: err.Error()}
+	}
+	return control.Failed, &control.Fault{Code: control.OperationFailed, Message: err.Error()}
 }

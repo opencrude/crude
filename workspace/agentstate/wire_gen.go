@@ -469,8 +469,13 @@ func (z *Prompt) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Snapshot) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 30
-	o = append(o, 0xdc, 0x0, 0x1e)
+	// array header, size 31
+	o = append(o, 0xdc, 0x0, 0x1f)
+	o, err = z.ShellAccess.MarshalMsg(o)
+	if err != nil {
+		err = msgp.WrapError(err, "ShellAccess")
+		return
+	}
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, z.ParentID)
 	o = msgp.AppendString(o, z.SessionID)
@@ -594,8 +599,13 @@ func (z *Snapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 30 {
-		err = msgp.ArrayError{Wanted: 30, Got: zb0001}
+	if zb0001 != 31 {
+		err = msgp.ArrayError{Wanted: 31, Got: zb0001}
+		return
+	}
+	bts, err = z.ShellAccess.UnmarshalMsg(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ShellAccess")
 		return
 	}
 	z.ID, bts, err = msgp.ReadStringBytes(bts)
@@ -831,7 +841,7 @@ func (z *Snapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Snapshot) Msgsize() (s int) {
-	s = 3 + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.ParentID) + msgp.StringPrefixSize + len(z.SessionID) + msgp.StringPrefixSize + len(z.Label) + msgp.StringPrefixSize + len(z.Model) + msgp.StringPrefixSize + len(z.Category) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.Status) + z.TurnIdentity.Msgsize() + z.RuntimeIdentity.Msgsize() + z.ReasoningMode.Msgsize() + z.Recovery.Msgsize() + msgp.BoolSize + msgp.StringPrefixSize + len(z.ReviewOverride) + z.PendingConnection.Msgsize() + msgp.BoolSize
+	s = 3 + z.ShellAccess.Msgsize() + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.ParentID) + msgp.StringPrefixSize + len(z.SessionID) + msgp.StringPrefixSize + len(z.Label) + msgp.StringPrefixSize + len(z.Model) + msgp.StringPrefixSize + len(z.Category) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.Status) + z.TurnIdentity.Msgsize() + z.RuntimeIdentity.Msgsize() + z.ReasoningMode.Msgsize() + z.Recovery.Msgsize() + msgp.BoolSize + msgp.StringPrefixSize + len(z.ReviewOverride) + z.PendingConnection.Msgsize() + msgp.BoolSize
 	if z.Goal == nil {
 		s += msgp.NilSize
 	} else {

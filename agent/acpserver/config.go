@@ -249,16 +249,18 @@ func (l *live) setModel(ctx context.Context, value string) error {
 	overrides[key] = category
 	settings.SessionOverrides = overrides
 	edits := setting.Edits(before, setting.SessionPreferencesOf(settings))
-	if len(edits) == 0 {
-		return nil
+	revision := current.Revision
+	if len(edits) != 0 {
+		var saved coreprotocol.SessionSettingsResult
+		if err := l.sp.call(ctx, coreprotocol.SessionSettingsSave, &coreprotocol.SessionSettingsMutationRequest{SessionID: l.id, Edits: edits}, &saved); err != nil {
+			return err
+		}
+		revision = saved.Revision
 	}
-	var saved coreprotocol.SessionSettingsResult
-	if err := l.sp.call(ctx, coreprotocol.SessionSettingsSave, &coreprotocol.SessionSettingsMutationRequest{SessionID: l.id, Edits: edits}, &saved); err != nil {
-		return err
-	}
+	// The RPC can finish before the workspace publishes the new account.
+	// A model name alone cannot distinguish accounts that share a catalog.
 	return l.sp.wait(ctx, func() bool {
-		_, now := splitModel(l.currentModel())
-		return now == model
+		return l.sp.view.SessionSettingsRevision(l.id) >= revision
 	})
 }
 

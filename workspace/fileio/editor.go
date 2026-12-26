@@ -2,6 +2,7 @@ package fileio
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -221,6 +222,56 @@ func (e *Editor) WriteTracked(path string, content string, prepare MutationPrepa
 		}
 		return prepareMutation(prepare, receipt)
 	})
+}
+
+// PrepareBinaryWrite captures a generated file's preimage before an
+// asynchronous operation. The returned commit rechecks it under the same
+// mutation lease and history transaction used by the text editor.
+func (e *Editor) PrepareBinaryWrite(path string) (func(context.Context, []byte, MutationPrepare) error, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	if err = e.policy.validatePath(abs); err != nil {
+		return nil, err
+	}
+	guard, err := captureMutationParentGuard(abs)
+	if err != nil {
+		return nil, err
+	}
+	before, err := snapshotMutationState(abs)
+	if err != nil {
+		return nil, err
+	}
+	if before.Kind == MutationDirectory {
+		return nil, fmt.Errorf("%s is a folder", path)
+	}
+	return func(ctx context.Context, data []byte, prepare MutationPrepare) error {
+		release, err := LockMutationContext(ctx)
+		if err != nil {
+			return err
+		}
+		defer release()
+		current, err := captureMutationParentGuard(abs)
+		if err != nil {
+			return err
+		}
+		anchor, err := os.Stat(guard.anchorPath)
+		if err != nil || !os.SameFile(guard.anchorInfo, anchor) || !sameMutationPath(current.resolvedParent, guard.resolvedParent) {
+			return fmt.Errorf("the destination folder changed while generating %s", path)
+		}
+		return e.writeBytesTracked(abs, data, func(receipt MutationReceipt) (MutationComplete, error) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			for _, image := range receipt.Paths {
+				if image.Path == abs && (image.Before.Kind != before.Kind || image.Before.Mode != before.Mode || !bytes.Equal(image.Before.Bytes, before.Bytes)) {
+					return nil, fmt.Errorf("%s changed while generating the file", path)
+				}
+			}
+			return prepareMutation(prepare, receipt)
+		})
+	}, nil
 }
 
 // writeBytesTracked requires the shared mutation lease. Text-only callers

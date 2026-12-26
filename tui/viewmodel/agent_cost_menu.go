@@ -134,7 +134,12 @@ func costText(sections []ui.ContextMenuSection) string {
 	var text strings.Builder
 	for _, section := range sections {
 		for _, item := range section.Items {
-			text.WriteString(item.ID + "\x00" + item.SearchText + "\x00" + item.Detail + "\n")
+			text.WriteString(item.ID)
+			text.WriteByte('\x00')
+			text.WriteString(item.SearchText)
+			text.WriteByte('\x00')
+			text.WriteString(item.Detail)
+			text.WriteByte('\n')
 		}
 	}
 	return text.String()

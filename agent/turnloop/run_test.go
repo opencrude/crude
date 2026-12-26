@@ -859,22 +859,14 @@ func TestRunRecallsBesideTheAgent(t *testing.T) {
 			})
 		}
 	}
-	t.Run("first request waits", func(t *testing.T) {
-		requests, _ := run(t, nil, after(150*time.Millisecond), providersim.Text("done"))
-		if len(requests) != 1 || !strings.Contains(requests[0], "remember the flag") {
-			t.Fatalf("the first request went out without the memory: %q", requests)
-		}
-	})
-	t.Run("a later turn does not wait", func(t *testing.T) {
-		history := []provider.ChatMessage{provider.NewTextMessage("user", "hello"), provider.NewTextMessage("assistant", "hi")}
-		requests, _ := run(t, history, after(150*time.Millisecond), read, providersim.Text("done"))
+	t.Run("the memory joins the next request", func(t *testing.T) {
+		requests, _ := run(t, nil, after(150*time.Millisecond), read, providersim.Text("done"))
 		if len(requests) != 2 || strings.Contains(requests[0], "remember the flag") || strings.Count(requests[1], "remember the flag") != 1 {
 			t.Fatalf("want the memory in the second request only: %q", requests)
 		}
 	})
 	t.Run("a choice that never ends", func(t *testing.T) {
-		history := []provider.ChatMessage{provider.NewTextMessage("user", "hello"), provider.NewTextMessage("assistant", "hi")}
-		requests, started := run(t, history, after(time.Hour), read, providersim.Text("done"))
+		requests, started := run(t, nil, after(time.Hour), read, providersim.Text("done"))
 		if len(requests) != 2 || started != 1 {
 			t.Fatalf("%d requests, %d choices", len(requests), started)
 		}
@@ -1130,7 +1122,7 @@ func TestCancellationDoesNotStartQueuedBlockingMutation(t *testing.T) {
 	results := agent.executeToolCalls(ctx, []provider.ToolCall{
 		{ID: "command", Function: provider.FunctionCall{Name: "execute_command", Arguments: `{"command":"wait"}`}},
 		{ID: "write", Function: provider.FunctionCall{Name: "write_file", Arguments: `{"path":"x","content":"x"}`}},
-	}, func(AgentEvent) {}, nil, 1)
+	}, func(AgentEvent) {}, nil)
 	<-started
 	cancel()
 	<-results

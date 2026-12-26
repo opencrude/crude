@@ -52,6 +52,7 @@ Unavailable document and terminal samples are not empty inventories.
 | `collaboration.go` | `Collaboration` | agent Board |
 | `terminals.go` | `TerminalHost`, `TerminalService`, `TerminalManager` | PTY services |
 | `status.go` | `StatusHost`, `StatusService` | workspace status center |
+| `voice.go`, `voice_local.go` | `VoiceHost` | voice activities over the core's voice stream ([voice](voice.md)) |
 | `remotes.go`, `remote_access.go` | `RemoteManager`, `BackendLink`, `RemoteAccessAdmin`, `InlinePairingAdmin` | shell-local connection catalog/backend switching; host-local admission administration |
 | `local.go`, `local_delegates.go` | `Local`, `Unwrap` | in-process adapter over `*workspace.Workspace` |
 
@@ -701,6 +702,14 @@ StatusHost exposes the workspace status center.
 | Member | Sites | TUI | RPC-able as-is | coreprotocol |
 |--------|------:|-----|----------------|--------------|
 | `Status` | 37 | reads | accessor | status state topic replica |
+
+### `VoiceHost`
+
+VoiceHost starts voice activities: read aloud, dictation and spoken conversations.
+
+| Member | Sites | TUI | RPC-able as-is | coreprotocol |
+|--------|------:|-----|----------------|--------------|
+| `OpenVoice` | 1 | streams | live stream | `StreamLive` topic `voice` |
 
 ### `StatusService`
 

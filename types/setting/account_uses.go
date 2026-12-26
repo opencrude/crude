@@ -167,6 +167,11 @@ func accountReferences(s *App, id string) []accountReference {
 			memory.AccountID, memory.Provider, memory.Model = "", "", ""
 		})
 	}
+	if s.Memory.RecallAccountID == id {
+		add("Memory recall will use the Memory Agent's account and model.", func() {
+			s.Memory.RecallAccountID, s.Memory.RecallModel, s.Memory.RecallModelType = "", "", ""
+		})
+	}
 	// Auto Review uses its own account, else only Errand's saved account.
 	review := s.Safety.AutoPermission
 	named, inherited := review.AccountID == id, review.AccountID == "" && categories[ErrandRoleID].AccountID == id
@@ -183,6 +188,19 @@ func accountReferences(s *App, id string) []accountReference {
 			if review.Enabled == "on" {
 				review.Enabled = "off"
 			}
+		})
+	}
+	// A voice route that names the account goes back to Automatic. Its
+	// style and speed are the person's and stay.
+	for _, voice := range []struct {
+		route *VoiceRoute
+		name  string
+	}{{&s.Voice.Conversation, "Live conversation"}, {&s.Voice.Speech, "Speech"}, {&s.Voice.Transcription, "Listening"}} {
+		if voice.route.AccountID != id {
+			continue
+		}
+		add(voice.name+" in Voice will use Automatic.", func() {
+			voice.route.AccountID, voice.route.Model, voice.route.Voice = "", "", ""
 		})
 	}
 	routes := 0

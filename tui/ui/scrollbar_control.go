@@ -408,8 +408,7 @@ func (s *ScrollbarControl) dragTo(coordinate int) {
 	if adjusted > available {
 		adjusted = available
 	}
-	off := adjusted * maxOff / available
-	s.scroll.ScrollTo(off)
+	s.scroll.dragThumb(adjusted, trackLen, available)
 }
 
 // ScrollToLocalY maps a local Y on the track to a content scroll offset.

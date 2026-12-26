@@ -376,6 +376,12 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
   to edit the literal table syntax. A fenced block shows the language on
   its opening rule, with the file-type icon when enabled and space permits.
   Edit the opening fence to change the language. Copying code excludes the label.
+- HTML in Markdown edits the same way (see
+  [HTML in Markdown](rich-content.md#html-in-markdown)). An HTML block shows
+  its result until the caret is on one of its lines. Then each of its lines is
+  a row at the margin: the text keeps its styles and the tags show quietly, so
+  the arrows reach every line, including lines that hold only tags. An inline
+  tag shows its markup only on the line being edited.
 - Esc clears a selection first, then leaves live editing without closing
   the tab or throwing away edits. Ctrl+Z undoes an edit. Ctrl+W closes the
   tab. A text click anchors the hit grapheme's row across layout changes.

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	rand2 "math/rand/v2"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -770,11 +769,7 @@ func (a *Agent) prepareExternalTurn(ctx context.Context, run *externalRun, emit 
 	if a.RecallMemories != nil {
 		messages := run.messages()
 		if recall := a.RecallMemories(ctx, messages); recall != nil {
-			wait := time.Duration(0)
-			if !slices.ContainsFunc(messages, func(m provider.ChatMessage) bool { return m.Role == "assistant" }) {
-				wait = memoryRecallWait
-			}
-			if notice, settled := a.settleRecall(ctx, recall, wait, emit, warnedRecall); notice != nil {
+			if notice, settled := a.settleRecall(ctx, recall, emit, warnedRecall); notice != nil {
 				run.append(*notice)
 			} else if !settled {
 				// The agent starts at once. The memories reach it at its next
@@ -782,7 +777,7 @@ func (a *Agent) prepareExternalTurn(ctx context.Context, run *externalRun, emit 
 				run.recalls.Go(func() {
 					defer recall.discard()
 					<-recall.done
-					if notice, _ := a.settleRecall(ctx, recall, 0, emit, new(bool)); notice != nil {
+					if notice, _ := a.settleRecall(ctx, recall, emit, new(bool)); notice != nil {
 						run.queue(RuntimeMessage{Message: *notice, passive: true})
 					}
 				})

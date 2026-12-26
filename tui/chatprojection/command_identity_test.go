@@ -128,3 +128,64 @@ func BenchmarkDenseCommandSettlementPresentedFrame(b *testing.B) {
 		r.ExportMessageRows(100)
 	}
 }
+
+// A background command that finished well is part of the work around it. Its
+// start and its outcome used to stand apart and split one run of activity into
+// two groups around a "Completed command" row. It now joins the run where it
+// started, live and after reopening, with its outcome still on expansion. A
+// failure keeps its own visible row.
+func TestFinishedBackgroundCommandJoinsTheActivityWhereItStarted(t *testing.T) {
+	read := func(id string) conversation.ChatMessage {
+		return conversation.ChatMessage{InternalID: id, Role: conversation.RoleTool, ToolName: "read_file", ToolArgs: id + ".go",
+			Content: "contents", ToolStatus: conversation.ToolStatusSuccess, ToolRoundID: id}
+	}
+	start, settled := commandIdentityFixture()
+	start.ToolRoundID = "start"
+	success := func() conversation.ChatMessage {
+		s := settled
+		info := *settled.Collaboration.Command
+		info.Status, info.ExitCode, info.Error = "completed", 0, ""
+		info.Duration = 54 * time.Second
+		info.Output = &command.Result{OutputDescriptor: command.OutputDescriptor{Status: command.Completed, TotalBytes: 20}, Output: "all tests passed"}
+		collab := *settled.Collaboration
+		collab.Command = &info
+		s.Collaboration = &collab
+		return s
+	}
+	// The settlement arrives as its own turn, after later work.
+	running := []conversation.ChatMessage{read("a"), read("b"), start, read("c"), read("d")}
+	live := newActivityRenderer()
+	live.SyncMessages(running, 1, 0)
+	rows, _, _ := live.ExportMessageRows(100)
+	if len(rows) != 1 || !strings.Contains(strings.Join(rows[0].Lines, "\n"), "Started 1 background command") {
+		t.Fatalf("a running background command split the activity: %d rows %v", len(rows), rows)
+	}
+	finished := append(append([]conversation.ChatMessage(nil), running...), success())
+	live.SyncMessages(finished, 2, 0)
+	cold := newActivityRenderer()
+	cold.SyncMessages(finished, 1, 0)
+	for name, r := range map[string]*Renderer{"live": live, "cold": cold} {
+		rows, _, _ := r.ExportMessageRows(100)
+		if len(rows) != 1 {
+			t.Fatalf("%s: a finished background command split the activity into %d rows", name, len(rows))
+		}
+		text := strings.Join(rows[0].Lines, "\n")
+		if !strings.Contains(text, "Completed 1 background command") || strings.Contains(text, "Started") {
+			t.Fatalf("%s: the group does not say that the command finished: %s", name, text)
+		}
+		r.ToggleDisclosure(rows[0].ID)
+		rows, _, _ = r.ExportMessageRows(100)
+		text = strings.Join(rows[0].Lines, "\n")
+		if !strings.Contains(text, "Completed command") || !strings.Contains(text, "54s") {
+			t.Fatalf("%s: the expanded group lost the outcome: %s", name, text)
+		}
+	}
+	// A failure is a boundary of its own.
+	failed := append(append([]conversation.ChatMessage(nil), running...), settled)
+	r := newActivityRenderer()
+	r.SyncMessages(failed, 1, 0)
+	rows, _, _ = r.ExportMessageRows(100)
+	if len(rows) != 3 || !strings.Contains(strings.Join(rows[1].Lines, "\n"), "Command failed") {
+		t.Fatalf("a failed background command was folded away: %d rows", len(rows))
+	}
+}

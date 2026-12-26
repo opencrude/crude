@@ -87,7 +87,8 @@ func TestWorkspaceAgentsPageOpensAPreviousAgent(t *testing.T) {
 			}
 			var painted strings.Builder
 			for row := 0; row < app.height-2; row++ {
-				painted.WriteString(rowText(app, row) + "\n")
+				painted.WriteString(rowText(app, row))
+				painted.WriteByte('\n')
 			}
 			if text := painted.String(); !strings.Contains(text, "Previous agents") || strings.Contains(text, "Resume session") || strings.Contains(text, "Previous Sessions") {
 				t.Fatalf("the page is not the Agents list:\n%s", text)
@@ -127,7 +128,8 @@ func TestWorkspaceAgentsPageOpensAPreviousAgent(t *testing.T) {
 			if !titled || !back || !open || !deleted || backY != openY || openY != deleteY || backY <= titleY || backY != panel.Y+panel.H-1 || openX <= backX {
 				var frame strings.Builder
 				for row := 0; row < app.height; row++ {
-					frame.WriteString(rowText(app, row) + "\n")
+					frame.WriteString(rowText(app, row))
+					frame.WriteByte('\n')
 				}
 				t.Fatalf("the details footer is not under the page (title %d, footer %d, panel %+v):\n%s", titleY, backY, panel, frame.String())
 			}

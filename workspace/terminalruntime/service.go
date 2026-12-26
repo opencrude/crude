@@ -1,13 +1,16 @@
 package terminalruntime
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"runtime"
 	"sync"
 	"time"
 
+	"crude/internal/elevation"
 	"crude/internal/terminalvt"
+	"crude/types/usertext"
 )
 
 // ErrControl reports a missing or stale terminal control lease.
@@ -131,6 +134,14 @@ func newPTYEngine(info Info, scrollback int) (*terminalvt.Engine, error) {
 
 // Create starts a PTY with its parser in place before output arrives.
 func (s *Service) Create(opts CreateOptions) (Info, error) {
+	return s.CreateWithAccess(context.Background(), opts, "", nil)
+}
+
+// CreateWithAccess binds a non-serializable authorization to this PTY only.
+func (s *Service) CreateWithAccess(ctx context.Context, opts CreateOptions, access string, grant elevation.Grant) (Info, error) {
+	if access != "" && grant == nil {
+		return Info{}, usertext.InputError("Request terminal access first.")
+	}
 	s.mu.Lock()
 	closed := s.closed || s.idleFenced
 	if !closed {
@@ -142,7 +153,7 @@ func (s *Service) Create(opts CreateOptions) (Info, error) {
 	}
 	defer func() { s.mu.Lock(); s.creating--; s.mu.Unlock() }()
 	scrollback := s.manager.Settings().ScrollbackLines
-	return s.manager.CreatePrepared(opts, func(info Info) error {
+	return s.manager.createPrepared(ctx, opts, func(info Info) error {
 		e, err := newPTYEngine(info, scrollback)
 		if err != nil {
 			return err
@@ -156,7 +167,7 @@ func (s *Service) Create(opts CreateOptions) (Info, error) {
 		s.items[info.ID] = &terminalResource{engine: e}
 		s.mu.Unlock()
 		return nil
-	})
+	}, access, grant)
 }
 
 // Send is the sole synchronous PTY byte ingress. Protocol replies are enqueued

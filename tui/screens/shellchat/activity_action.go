@@ -139,3 +139,44 @@ func (s *Screen) layoutStop(ctx ui.LayoutContext, width int) int {
 	s.runActions.Place(ctx, ui.Rect{X: s.layout.padLR + width - w, Y: s.height - 1, W: w, H: 1}, label, "chat.stop", s.stopTarget, style)
 	return width - w - 1
 }
+
+// SetShellAccess binds the status action to the grant the user can see.
+func (s *Screen) SetShellAccess(target, label string) { s.accessTarget, s.accessLabel = target, label }
+
+func (s *Screen) layoutAccess(ctx ui.LayoutContext, width int) int {
+	if s.accessTarget == "" || width < 3 {
+		return width
+	}
+	label := ui.WarningIcon.ForFont(s.tokens.NerdFont()) + " " + s.accessLabel
+	if rendering.VisibleWidth(label)+2 > width {
+		label = ui.WarningIcon.ForFont(s.tokens.NerdFont())
+	}
+	w := rendering.VisibleWidth(label) + 2
+	if w > width {
+		return width
+	}
+	style := ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorWarning, PadLeft: 1, Bold: true, Tooltip: "Review or revoke shell access"}
+	s.runActions.Place(ctx, ui.Rect{X: s.layout.padLR + width - w, Y: s.height - 1, W: w, H: 1}, label, "chat.access", s.accessTarget, style)
+	return max(0, width-w-1)
+}
+
+// SetReadTarget binds the shared action strip to an exact reply.
+func (s *Screen) SetReadTarget(target string) { s.readTarget = target }
+
+func (s *Screen) layoutReadAloud(ctx ui.LayoutContext, width int) int {
+	if s.readTarget == "" || s.activity.Active {
+		return width
+	}
+	icon := ui.ActionIcon{Nerd: "\uf028", Text: "Read"}
+	label := icon.Prefix(s.tokens.NerdFont(), "Read aloud")
+	if rendering.VisibleWidth(label)+5 > width {
+		label = icon.ForFont(s.tokens.NerdFont())
+	}
+	w := rendering.VisibleWidth(label) + 2
+	if w > width {
+		return width
+	}
+	style := ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorAccent2, PadLeft: 1, Tooltip: "Read the last reply aloud"}
+	s.runActions.Place(ctx, ui.Rect{X: s.layout.padLR + width - w, Y: s.height - 1, W: w, H: 1}, label, "chat.read-aloud", s.readTarget, style)
+	return max(0, width-w-1)
+}

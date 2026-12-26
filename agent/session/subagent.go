@@ -1361,7 +1361,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 	var terminalPublicationErr error
 	defer r.session.detachCollaborator(context.Background(), string(handle.Spec.ID))
 	defer r.forgetConnection(handle.Spec.ID)
-	r.session.reconcileCollaborationAdmissions(handle.DB, string(handle.Spec.ID))
+	_ = r.session.reconcileCollaborationAdmissions(handle.DB, string(handle.Spec.ID)) // Registration already validated takeover receipts.
 
 	// Send agent identity to TUI for tab labeling
 	if r.sender != nil {
@@ -2219,6 +2219,15 @@ func (r *SubAgentRunner) finalizeSubAgent(
 			if handle.Agent != nil {
 				r.revokeChildCapabilityRun(handle, runID)
 			}
+			if handle.DB != nil && finished.State == collaboration.RunCancelled {
+				epoch := handle.RuntimeEpoch
+				if settlementEpoch != 0 {
+					epoch = settlementEpoch
+				}
+				if err := r.session.drainChildSteering(store, handle.DB, handle.SessionID, string(handle.Spec.ID), epoch, r.sender); err != nil {
+					return err
+				}
+			}
 			if handle.Spec.ParentID != "" {
 				var references []collaboration.Reference
 				if result.HistoryMessageID != "" {
@@ -2529,7 +2538,7 @@ func writeToolTargets(tool string, params map[string]any) []string {
 			return nil
 		}
 		return patch.Paths(getStrParam(params, "_patch_root"))
-	case "write_file", "edit_file", "delete_file":
+	case "write_file", "edit_file", "delete_file", "generate_speech":
 		return nonEmptyStrings(getStrParam(params, "path"))
 	case "move_file":
 		return nonEmptyStrings(getStrParam(params, "source"), getStrParam(params, "destination"))
@@ -2786,7 +2795,7 @@ func (r *SubAgentRunner) applyCategoryDefaults(spec *turnloop.SubAgentSpec) {
 
 func isWriteTool(name string) bool {
 	switch name {
-	case "apply_patch", "write_file", "edit_file", "delete_file", "move_file", "copy_file":
+	case "apply_patch", "write_file", "edit_file", "delete_file", "move_file", "copy_file", "generate_speech":
 		return true
 	}
 	return false

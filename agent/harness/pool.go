@@ -181,7 +181,7 @@ func (p *Pool) launch(ctx context.Context, want launch, report func(string)) (*p
 	if err := want.prepare(&command); err != nil {
 		return nil, turnloop.ExternalSetupError(err)
 	}
-	return startProcess(ctx, want.key, command)
+	return startProcess(ctx, want.key, command, p.Installer.accountsDir())
 }
 
 // Forget closes the process of a clean room's workspace folder, so that

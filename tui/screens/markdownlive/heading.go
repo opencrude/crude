@@ -72,7 +72,9 @@ func headingMode(choice string, sized bool) string {
 	return choice
 }
 
-func (c *layoutCtx) headingRows(items []item, spec wrapSpec, level int, ink cell.Color) []row {
+// headingRows lays out a heading. align ("center" or "right") places each
+// row before its glyphs are drawn, so a large heading moves as one picture.
+func (c *layoutCtx) headingRows(items []item, spec wrapSpec, level int, ink cell.Color, align string) []row {
 	sized := c.headings == setting.MarkdownHeadingsTerminal
 	if c.typst || c.headings == setting.MarkdownHeadingsText || !sized && (!c.graphics || ink.Type != cell.ColorTrueColor) || level < 1 || level > 6 || len(items) == 0 || c.height < 2 {
 		return wrap(items, spec)
@@ -94,6 +96,7 @@ func (c *layoutCtx) headingRows(items []item, spec wrapSpec, level int, ink cell
 	spec.width = columns
 	spec.pixels = true
 	rows := wrap(items, spec)
+	alignRows(rows, cellsWidth(spec.cont), align, columns)
 	out := make([]row, 0, 2*len(rows))
 	for _, r := range rows {
 		if sized {

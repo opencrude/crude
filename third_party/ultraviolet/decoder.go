@@ -815,8 +815,8 @@ func (p *EventDecoder) parseOsc(b []byte) (int, Event) {
 	case ansi.CAN, ansi.SUB:
 		return i, ignoredEvent(b[:i])
 	case ansi.ESC:
-		if cmd == 72 && i == len(b) {
-			// A file drop can split even between the two bytes of ST.
+		if (cmd == 72 || cmd == 52) && i == len(b) {
+			// A drop or clipboard reply can split between the two bytes of ST.
 			return i, UnknownEvent(b[:i])
 		}
 		if i >= len(b) || b[i] != '\\' {
@@ -846,7 +846,7 @@ func (p *EventDecoder) parseOsc(b []byte) (int, Event) {
 		return i, CursorColorEvent{ansi.XParseColor(data)}
 	case 52:
 		parts := strings.Split(data, ";")
-		if len(parts) != 2 || len(parts[0]) < 1 {
+		if len(parts) != 2 {
 			return i, ClipboardEvent{}
 		}
 
@@ -856,7 +856,12 @@ func (p *EventDecoder) parseOsc(b []byte) (int, Event) {
 			return i, ClipboardEvent{Content: parts[1]}
 		}
 
-		sel := ClipboardSelection(parts[0][0]) //nolint:unconvert
+		// tmux answers a clipboard request with OSC 52 ;; data, even
+		// when the application explicitly requested selection c.
+		sel := SystemClipboard
+		if parts[0] != "" {
+			sel = parts[0][0]
+		}
 		return i, ClipboardEvent{Selection: sel, Content: string(bts)}
 	}
 

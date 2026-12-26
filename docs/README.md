@@ -90,13 +90,16 @@ documents to read before changing each area.
 - [Async ownership and lifecycle](reference/async-lifecycle.md) — the Update
   goroutine, generation boundaries, shutdown ordering and retained resources.
 - [Release updates](reference/updates.md) — quiet installer-managed updates, source-build isolation, explicit restart and retention.
-- [Administrator and root starts](reference/elevation.md) — one standard-rights core for administrator, root and normal windows; files from either stay the account's.
+- [Administrator and root starts](reference/elevation.md) — shared core rights, human approval, revocation and terminals for another account.
 - [Process crash reports](reference/crash-reports.md) — synchronous TUI/core
   disaster reports, private paths, framework panics and hard-stop limitations.
 - [Settings layers](reference/settings.md) — the app → workspace → session model,
   agent settings, LSP settings and semantic settings control.
 - [In-app terminals](reference/in-app-terminals.md) — libghostty-vt PTY engine,
   placement, focus, core lane and input backpressure.
+- [Voice](reference/voice.md) — spoken conversations, dictation, reading
+  aloud, the voice catalog of every provider, the voice stream and sound
+  devices.
 - [Desktop notifications](reference/desktop-notifications.md) — native
   Windows/Linux notifications, presence election across shells, what is news
   and when a message is shown, replaced or withdrawn.

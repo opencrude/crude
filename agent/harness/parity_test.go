@@ -174,32 +174,39 @@ func TestOutputOfTheAgentsOwnShellShows(t *testing.T) {
 	}
 }
 
+// sawClientLeave reports that the tool server saw a client stop waiting.
+func sawClientLeave(h *Harness) bool {
+	s := &h.Runner.tools
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, link := range s.links {
+		if link.lateCalls() != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // A tool that runs longer than the agent waits is not stopped, and the agent
 // gets the result as its next input.
 func TestLateToolResultReachesTheAgent(t *testing.T) {
 	run := offering(t, "http")
-	release := make(chan struct{})
 	run.agent.ToolFn = func(ctx context.Context, _ string, _ map[string]any) (tools.ToolResult, error) {
-		select {
-		case <-release:
-			return tools.ToolResult{Content: "slow but complete"}, nil
-		case <-ctx.Done():
-			return tools.ToolResult{Content: "Error: stopped"}, ctx.Err()
+		// The tool ends only after Crude saw that the agent stopped waiting,
+		// however slow the machine is. The agent can see that before Crude.
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-tick.C:
+				if sawClientLeave(run.harness) {
+					return tools.ToolResult{Content: "slow but complete"}, nil
+				}
+			case <-ctx.Done():
+				return tools.ToolResult{Content: "Error: stopped"}, ctx.Err()
+			}
 		}
 	}
-	// Release the tool only after the agent stopped waiting for it, as its
-	// log shows. A fixed time is not enough: a slow machine can take longer
-	// to start the agent than the time, and then the tool is not late.
-	go func() {
-		defer close(release)
-		deadline := time.Now().Add(30 * time.Second)
-		for time.Now().Before(deadline) {
-			if data, err := os.ReadFile(run.logPath); err == nil && strings.Contains(string(data), `"method":"tool-result"`) {
-				return
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}()
 	result := run.turn(turnContext(t), nil, "please use crude with-id impatient", turnloop.PermissionAllow)
 	if reason := result.doneReason(); reason != "completed" {
 		t.Fatalf("done %q", reason)

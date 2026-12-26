@@ -97,7 +97,7 @@ func (a *Agent) executeParallel(ctx context.Context, tc provider.ToolCall, emit 
 			emit(event)
 		}
 	}
-	results := a.executeToolCalls(context.WithValue(ctx, parallelBatchKey{}, true), calls, childEmit, responses, 0)
+	results := a.executeToolCalls(context.WithValue(ctx, parallelBatchKey{}, true), calls, childEmit, responses)
 	result := tools.ToolResult{}
 	var uncertain error
 	for range calls {

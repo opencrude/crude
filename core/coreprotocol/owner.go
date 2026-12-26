@@ -12,6 +12,8 @@ import (
 // agent/session target; none depends on which tab a shell has selected.
 const (
 	AgentYolo = "agent.yolo"
+	// ShellAccess accepts a human choice on an attached shell only.
+	ShellAccess = "shell.access"
 	// AgentReview changes the session's opt-in to bounded review, not its limits.
 	AgentReview = "agent.review"
 	// ChildConnection selects a connection for one live or stopped child.
@@ -48,6 +50,9 @@ const (
 type CancelRequestPayload struct {
 	RequestID string `json:"request_id"`
 }
+
+// ShellAccessRequest carries one human decision, never an OS credential.
+type ShellAccessRequest struct{ Decision commandrun.AccessDecision }
 
 type AgentYoloRequest struct {
 	AgentID string `json:"agent_id"`

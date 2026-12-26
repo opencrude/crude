@@ -104,6 +104,12 @@ func OrdinaryAgentLeaf(name string) bool {
 // SettingsAuthority classifies canonical JSON field paths, never labels. Exact
 // effect owners must also check container writes and the actual changed leaves.
 func SettingsAuthority(path string) bool {
+	// Recall sends saved memories and the agent's work to this model, so an
+	// agent must not move it to another account.
+	switch path {
+	case "memory.recall_account_id", "memory.recall_model", "memory.recall_model_type":
+		return true
+	}
 	parts := strings.Split(path, ".")
 	for _, part := range parts {
 		switch strings.ToLower(part) {

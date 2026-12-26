@@ -373,6 +373,9 @@ func mapReadSource(src string, n *mdsyntax.Node, block int, rows []ReadRow) {
 	runs := local[:0]
 	for i := range rows {
 		rows[i].Table = n.Kind == mdsyntax.Table
+		if media := rows[i].Media; media != nil {
+			media.Block = block
+		}
 		for j := range rows[i].Runs {
 			r := &rows[i].Runs[j]
 			if r.Copy.Start >= 0 {

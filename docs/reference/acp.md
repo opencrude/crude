@@ -88,6 +88,11 @@ agent process stays open in a pool and serves the next turn of the same
 session. The person works as with a model of Crude: the same composer,
 approvals, tool rows, plan, subagents, undo and history.
 
+The program starts in a private folder, not the core's home folder. Some
+programs scan that folder before they answer the first request. Model
+discovery uses the private folder too. Each real session still receives its
+own project folder over ACP.
+
 - **Crude's own tools.** The agent gets all tools of Crude from a tool server
   named `crude` (`agent/mcptools`), over HTTP on this computer with a secret
   address, or over `crude --agent-tools` for an agent that takes only stdio.
@@ -304,7 +309,9 @@ The server supports:
 - A turn that waits for the person, for example because the model takes no
   audio, ends the prompt with the reason. The next prompt goes on.
 - The modes Ask, Plan and Auto, and a model option with the models of
-  Crude's accounts.
+  Crude's accounts. A selection identifies both the account and the model.
+  The reply reflects the saved selection even when two accounts offer the
+  same model.
 - Crude's approvals as ACP permission requests. Crude's questions go to the
   client as forms when the client supports forms, and as permission
   requests when it does not.
@@ -319,7 +326,8 @@ Crude keeps its own accounts, so `authenticate` has nothing to do.
 Tests: `TestPromptStreamsTheAnswer`, `TestToolCallAsksForPermission`,
 `TestCancelStopsTheTurn`, `TestNewPromptReplacesTheRunningOne`,
 `TestSteeringJoinsTheTurn`, `TestListLoadAndResume`, `TestModesAndModel`,
-`TestQuestionsByPermission` and `TestQuestionsByForm` in `agent/acpserver`.
+`TestSwitchAccountWithSameModel`, `TestQuestionsByPermission` and
+`TestQuestionsByForm` in `agent/acpserver`.
 
 ## The SDK
 

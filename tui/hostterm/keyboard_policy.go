@@ -38,6 +38,13 @@ func (p *KeyboardPolicy) SetShown(shown bool) bool {
 // Shown reports whether the viewer's keyboard is up.
 func (p *KeyboardPolicy) Shown() bool { return p.shown }
 
+// Typing reports that the person can type, so fields show a caret: the
+// keyboard is up, or Crude asked for it and the viewer did not report it
+// gone. A viewer can miss a floating, split or short keyboard.
+func (p *KeyboardPolicy) Typing() bool {
+	return p.shown && !p.hiding || p.requested != termstream.KeyboardHidden
+}
+
 // Reset forgets the requests, for example when the person picks up a mouse.
 func (p *KeyboardPolicy) Reset() {
 	p.requested, p.hiding, p.pressInText = termstream.KeyboardHidden, false, false

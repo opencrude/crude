@@ -38,7 +38,7 @@ func (a *actor) prepareWorkspacePreferences(request coreprotocol.Request) (func(
 		}, nil, true
 	}
 	for _, edit := range input.Edits {
-		if len(edit.Path) == 0 || edit.Path[0] == "onboarding" || edit.Path[0] == "accounts" || edit.Path[0] == "network" || edit.Path[0] == "capabilities" && (len(edit.Path) < 2 || edit.Path[1] != "acquisition") {
+		if len(edit.Path) == 0 || edit.Path[0] == "onboarding" || edit.Path[0] == "accounts" || edit.Path[0] == "network" || edit.Path[0] == "voice" || edit.Path[0] == "capabilities" && (len(edit.Path) < 2 || edit.Path[1] != "acquisition") {
 			return func(context.Context) coreprotocol.Response {
 				return rpccall.Fault(request, "invalid_request", "field is not a workspace preference")
 			}, nil, true

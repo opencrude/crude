@@ -7,12 +7,14 @@ import (
 	"crude/types/reasoning"
 	"crude/types/recovery"
 	"crude/types/statuscenter"
+	"crude/workspace/commandrun"
 	"crude/workspace/transcript"
 )
 
 // Snapshot is detached semantic data; it includes no selected/hidden tab,
 // width-dependent pane, service handle, logger or producer-owned mutable value.
 type Snapshot struct {
+	ShellAccess                                         commandrun.AccessView
 	ID, ParentID, SessionID, Label, Model, Category     string
 	Streaming, Thinking, Running, Cancelling, Completed bool
 	Status                                              string

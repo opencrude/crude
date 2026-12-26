@@ -377,3 +377,18 @@ func TestLargeAheadRowsFitTheFrames(t *testing.T) {
 		t.Fatal("a row that fits no frame must not stop the position")
 	}
 }
+
+func TestAudioFramesAreChecked(t *testing.T) {
+	if _, err := DecodeAudio([]byte{AudioMicrophone, 1}); err == nil {
+		t.Fatal("an odd PCM length passed")
+	}
+	if in, err := DecodeAudio([]byte{AudioTick, 0xe0, 0x03}); err != nil || in.Samples != 480 {
+		t.Fatalf("tick: %+v, %v", in, err)
+	}
+	if _, err := DecodeAudio([]byte{AudioTick, 0x80, 0x80, 0x01}); err == nil {
+		t.Fatal("a tick over the period limit passed")
+	}
+	if !ValidSound([]byte{SoundOpen, SoundBoth}) || ValidSound([]byte{SoundOpen, 9}) || ValidSound([]byte{SoundPlay, 1}) {
+		t.Fatal("sound frames are not checked")
+	}
+}

@@ -404,7 +404,7 @@ func TestDesktopDropPlaceBatchInFolder(t *testing.T) {
 	var paths []string
 	for i, name := range []string{"same.txt", "same.txt", "name #3.txt"} {
 		p := filepath.Join(t.TempDir(), name)
-		if err := os.WriteFile(p, []byte(fmt.Sprint(i)), 0600); err != nil {
+		if err := os.WriteFile(p, fmt.Append(nil, i), 0600); err != nil {
 			t.Fatal(err)
 		}
 		paths = append(paths, fileuri.FromPath(p))

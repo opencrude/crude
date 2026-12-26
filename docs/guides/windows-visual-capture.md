@@ -100,6 +100,20 @@ $env:CRUDE_BIN = 'C:\path\to\crude.exe'
 pwsh scripts/tuishot.ps1 .\tmp\crude-shots
 ```
 
+## Resize one running window
+
+Use `resize:50x14 resize:60x20 resize:61x21 resize:106x30` outside a video
+recording. Each step uses the current cell size and captures the same window.
+Windows Terminal can refuse a width below its minimum. The driver reports a
+refusal rather than claiming that a larger window represents the target.
+
+For the Voice controls, use `CRUDE_VISUAL_VOICE=desktop`, a viewmodel test
+binary, `-test.run=^TestVoiceVisualAcceptance$`, and a fresh `CRUDE_VISUAL_PROOF`
+file. Start at 106×30. Press F4 to show a reply with **Read aloud**. Resize, press F2 for Settings, resize back, press F3 for
+the agent picker and `quit:F9`. Check for `VOICE_PASS`. The fixture does not
+open devices. It intentionally keeps desktop input and plain icons. Check the
+browser separately with its own fonts and touch reports.
+
 ## Keyboard workflow
 
 Steps use the same vocabulary as the Linux

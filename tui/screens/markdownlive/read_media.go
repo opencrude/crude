@@ -10,6 +10,9 @@ import (
 // ReadMedia carries only the additional paint data of a rich row. Its text,
 // links and selection still belong to ordinary transcript spans.
 type ReadMedia struct {
+	// Block is the same document ordinal as CopyText.Block, including on
+	// picture rows that have no copyable text.
+	Block   int
 	heading *headingLine
 	columns []int
 	parts   []readPart

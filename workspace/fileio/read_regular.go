@@ -25,48 +25,16 @@ var ErrReadLimit = errors.New("fileio: regular input exceeds read bound")
 // ordinary directory traversal, a kernel call on a stalled filesystem cannot
 // be preempted by context cancellation.
 func ReadRegularNoFollow(ctx context.Context, path string, maxBytes int64) ([]byte, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if maxBytes < 0 || maxBytes == int64(^uint64(0)>>1) {
-		return nil, ErrReadLimit
-	}
-	before, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !before.Mode().IsRegular() {
-		return nil, ErrNotRegular
-	}
-	if before.Size() > maxBytes {
-		return nil, ErrReadLimit
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	f, err := openRegularNoFollow(path)
+	f, size, err := openRegularBounded(ctx, path, maxBytes)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	opened, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !opened.Mode().IsRegular() {
-		return nil, ErrNotRegular
-	}
-	if !os.SameFile(before, opened) {
-		return nil, errors.New("fileio: regular input changed while opening")
-	}
-	if opened.Size() > maxBytes {
-		return nil, ErrReadLimit
-	}
 	// The handle already gave us a size. Avoid geometrically growing and
 	// copying a second large evidence image; keep the read limit in force
 	// if the file changes. ReadFrom needs MinRead spare for its EOF probe.
 	var data bytes.Buffer
-	if size := opened.Size(); size > 0 && size <= math.MaxInt-bytes.MinRead {
+	if size > 0 && size <= math.MaxInt-bytes.MinRead {
 		data.Grow(int(size) + bytes.MinRead)
 	}
 	if _, err := data.ReadFrom(io.LimitReader(regularContextReader{ctx, f}, maxBytes+1)); err != nil {
@@ -79,6 +47,69 @@ func ReadRegularNoFollow(ctx context.Context, path string, maxBytes int64) ([]by
 		return nil, err
 	}
 	return data.Bytes(), nil
+}
+
+// CopyRegularNoFollow streams a regular file into w with the checks of
+// ReadRegularNoFollow, without holding the file in memory. It returns the
+// bytes copied. A caller that hashes large evidence uses it.
+func CopyRegularNoFollow(ctx context.Context, w io.Writer, path string, maxBytes int64) (int64, error) {
+	f, _, err := openRegularBounded(ctx, path, maxBytes)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	n, err := io.Copy(w, io.LimitReader(regularContextReader{ctx, f}, maxBytes+1))
+	if err != nil {
+		return n, err
+	}
+	if n > maxBytes {
+		return n, ErrReadLimit
+	}
+	return n, ctx.Err()
+}
+
+// openRegularBounded opens a regular file without following its final
+// component and checks that the opened file is the one that was examined and
+// is within maxBytes. It returns the opened size.
+func openRegularBounded(ctx context.Context, path string, maxBytes int64) (*os.File, int64, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+	if maxBytes < 0 || maxBytes == int64(^uint64(0)>>1) {
+		return nil, 0, ErrReadLimit
+	}
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, 0, ErrNotRegular
+	}
+	if before.Size() > maxBytes {
+		return nil, 0, ErrReadLimit
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+	f, err := openRegularNoFollow(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	opened, err := f.Stat()
+	if err == nil && !opened.Mode().IsRegular() {
+		err = ErrNotRegular
+	}
+	if err == nil && !os.SameFile(before, opened) {
+		err = errors.New("fileio: regular input changed while opening")
+	}
+	if err == nil && opened.Size() > maxBytes {
+		err = ErrReadLimit
+	}
+	if err != nil {
+		f.Close()
+		return nil, 0, err
+	}
+	return f, opened.Size(), nil
 }
 
 type regularContextReader struct {

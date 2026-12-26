@@ -320,6 +320,16 @@ func (s *Session) CommitInputAdmission(ctx context.Context, intent *InputAdmissi
 			return intent.result
 		}
 	}
+	// Do not let a fast follow-up overtake an accepted message from Stop.
+	// This is the persistence worker, never the shell's reservation path.
+	if o := intent.orchestrator; o.passiveThrough.Load() != 0 {
+		if err := s.admitPassiveCollaboration(o, o.sender); err != nil {
+			o.endTurn(intent.TurnGeneration)
+			intent.committed = true
+			intent.result = InputAdmissionResult{Status: InputAdmissionRejected, ErrorKind: InputAdmissionStorageFailure, Err: err}
+			return intent.result
+		}
+	}
 	sourceID := ""
 	if input.ControlTarget != nil {
 		sourceID = input.ControlTarget.ExecutionID

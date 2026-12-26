@@ -34,7 +34,7 @@ func TestSettingsCategoriesKeepCapabilitiesInOneAIGroup(t *testing.T) {
 			}
 			// Accounts belong to the application; the page is the same in
 			// either scope.
-			want := []string{"Accounts", "Agents", "Memory", "Skills", "MCP", "Sources", "Installs"}
+			want := []string{"Accounts", "Agents", "Voice", "Memory", "Skills", "MCP", "Sources", "Installs"}
 			if !reflect.DeepEqual(ai, want) {
 				t.Fatalf("scope %s AI category order = %v, want %v", scope, ai, want)
 			}
@@ -301,4 +301,17 @@ func bufferContains(buf *surface.CellBuffer, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestVoiceSettingsAllowTheWholeSpeedRange(t *testing.T) {
+	m := New(theme.DefaultDark(), setting.App{Accounts: map[string]provider.Account{"speech": {ID: "speech", Label: "Speech", ProviderID: "openai"}}, Voice: setting.Voice{Speech: setting.VoiceRoute{AccountID: "speech", Model: "my-model", Voice: "my-voice", Speed: 0.42}}}, nil)
+	f := m.fieldAt(catVoice, "voice-speech-speed")
+	if f == nil || !f.AllowCustomValue || f.Validator == nil || len(f.Validator(ui.StringValue("0.42"))) != 0 || len(f.Validator(ui.StringValue("2.8"))) == 0 || len(f.Validator(ui.StringValue("NaN"))) == 0 {
+		t.Fatal("valid custom speed unavailable or invalid speed accepted")
+	}
+	var saved setting.Voice
+	m.collectVoice(&saved)
+	if saved.Speech.Speed != 0.42 || saved.Speech.Model != "my-model" || saved.Speech.Voice != "my-voice" {
+		t.Fatalf("dropped custom values: %+v", saved.Speech)
+	}
 }
