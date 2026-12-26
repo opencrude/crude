@@ -19,7 +19,8 @@ import (
 // memoryRecallDeadline is for one choice of memories. Reasoning did not choose
 // better, and took longer.
 const (
-	memoryRecallDeadline = 20 * time.Second
+	// A large store takes two steps: its parts at once, then the likely ones.
+	memoryRecallDeadline = 60 * time.Second
 	memoryRecallEffort   = "none"
 )
 
@@ -97,22 +98,13 @@ func (s *Session) recallForTask(parent context.Context, owner, task, prior, doin
 		if err != nil {
 			return nil, err
 		}
-		list, err := store.Catalog(ctx, s.sessionID)
-		if err != nil || list.Empty() {
-			return nil, err
-		}
 		has := func(r memory.Record) bool {
 			return shown[memory.RevisionRef{ID: r.ID, Revision: r.Revision}] || slices.ContainsFunc(given, func(g memory.ScoredRecord) bool { return g.ID == r.ID })
 		}
 		start := time.Now()
-		answer, err := s.chooseMemories(ctx, settings, list, has, prior, task, doing)
+		records, earlier, err := s.selectMemories(ctx, settings, store, has, prior, task, doing)
 		if errors.Is(err, errNoRecallModel) {
 			return nil, nil // without a Memory Agent there is no recall
-		}
-		var records []memory.Record
-		var earlier []memory.SessionSummary
-		if err == nil {
-			records, earlier, err = list.Chosen(answer)
 		}
 		if scoped.Err() != nil {
 			return nil, nil
@@ -172,6 +164,20 @@ func (s *Session) recallForTask(parent context.Context, owner, task, prior, doin
 			return strings.TrimSpace(block + "\n\n" + previousSessions(earlier, budget)), nil
 		}, nil
 	})
+}
+
+// selectMemories is the choice of one recall: the memories and earlier
+// sessions that the recall model says the work needs.
+func (s *Session) selectMemories(ctx context.Context, settings setting.Memory, store *memory.Store, has func(memory.Record) bool, prior, task, doing string) ([]memory.Record, []memory.SessionSummary, error) {
+	list, err := store.Catalog(ctx, s.sessionID)
+	if err != nil || list.Empty() {
+		return nil, nil, err
+	}
+	answer, err := s.chooseMemories(ctx, settings, list, has, prior, task, doing)
+	if err != nil {
+		return nil, nil, err
+	}
+	return list.Chosen(answer)
 }
 
 // previousSessions renders summaries of earlier sessions within budget.

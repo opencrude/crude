@@ -61,6 +61,46 @@ func (c Catalog) Groups(answer string) ([][]Record, error) {
 	return groups, nil
 }
 
+// Since lists the memories saved or changed at or after at with their text,
+// under their list numbers. A clock can give a record saved just after at the
+// same time.
+func (c Catalog) Since(at int64) []string {
+	var lines []string
+	for i, r := range c.records {
+		if r.UpdatedAt >= at {
+			lines = append(lines, fmt.Sprintf("[%d] %s | %s", i, catalogLine(r), TruncateBytes(Redact(oneLine(r.Content)), 300)))
+		}
+	}
+	return lines
+}
+
+// MergeGroups joins groups that share a record. Parts of a large list are
+// searched one by one, and each can name other records for the same one.
+func MergeGroups(groups [][]Record) [][]Record {
+	var merged [][]Record
+	at := map[string]int{}
+	for _, group := range groups {
+		target := -1
+		for _, r := range group {
+			if i, ok := at[r.ID]; ok {
+				target = i
+				break
+			}
+		}
+		if target < 0 {
+			target = len(merged)
+			merged = append(merged, nil)
+		}
+		for _, r := range group {
+			if _, ok := at[r.ID]; !ok && len(merged[target]) < cleanupGroupSize {
+				at[r.ID] = target
+				merged[target] = append(merged[target], r)
+			}
+		}
+	}
+	return slices.DeleteFunc(merged, func(g []Record) bool { return len(g) < 2 })
+}
+
 // CleanupInput numbers the full records of the groups for the second request.
 func CleanupInput(groups [][]Record) (rows []string, records []Record) {
 	spent := 0

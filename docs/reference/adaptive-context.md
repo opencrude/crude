@@ -1035,15 +1035,22 @@ does not come when a memory from it does.
   or a failure that no word of the request names can bring its memory. **Follow
   the agent's work** turns this off.
 - Only one choice runs at a time; rounds that pass meanwhile join the next one.
-- It runs beside the agent. Only the first request of a new conversation waits
-  for it, at most four seconds (`memoryRecallWait`); later the memories join the
-  next request. A new message ends an unfinished choice. The request is optional:
-  it ends when the agent needs the only free connection
-  (`provider.YieldToServing`).
-- The list starts with the oldest memory and grows at its end, so a provider
-  reuses its cache. Above 96 KiB, memories that were said once and long ago are
-  left out. A contradicted memory, and a session whose memory was contradicted
-  later, are never in it.
+- It never makes the agent wait. It runs beside the agent, and its memories join
+  the first request that goes out after it ends. A new message ends an
+  unfinished choice. The request is optional: it takes no place from an agent
+  while Crude only probes how many requests the connection serves, and it ends
+  only when the provider refused more requests at once and an agent needs the
+  place (`provider.YieldToServing`). Until 2026-12-26 the agent's first request
+  ended it at once, so the memories of a task were usually lost.
+- The list starts with the oldest memory and grows at its end. A list larger
+  than 96 KiB is read in parts of at most 96 KiB, up to six at once, and a part
+  that fails does not lose the others. The model then reads the full text of the
+  picks and keeps at most eight. No memory is left out for size. Each part is a
+  message of its own, before the request and the actions, so a provider reuses
+  it: in a test through the proxy, 99 percent of the input of the second choice
+  was cached, and none when the list and the request shared a message. A
+  contradicted memory, and a session whose memory was contradicted later, are
+  never in the list.
 - It uses the account and model of the Memory Agent, without reasoning:
   reasoning did not choose better. **Recall account** and **Recall model** give
   it a model of its own, and **Model type** works as for Auto Review: a decision
@@ -1110,9 +1117,14 @@ turns of the session that the user may refer to (`Store.EarlierTurns`): "why is
 that test still red" becomes the rule to fix failing tests, long after the test.
 
 **Cleanup.** At most every six hours, and only when the knowledge changed, the
-curator reads the list and names groups that may repeat or replace each other. A
-second request reads those records in full and decides which one can stay for
-others (`cleanMemoryStore`, `Store.Retire`). Crude writes no new text. The record
+curator looks for groups of memories that may repeat or replace each other. The
+first pass, and a pass after more than 100 new memories, searches each part of
+the list on its own. Later passes show the new memories to every part, so a rule
+saved today can replace one saved months ago (`MemoryReplacedSystem`). A second
+request reads the records of the groups in full, twelve groups at a time, and
+decides which one can stay for others (`cleanMemoryStore`, `Store.Retire`). A
+record saved while a pass runs is new for the next pass. Crude writes no new
+text. The record
 that stays takes over the user's statements, the others point to it and stay in the
 history, and a pinned record never goes. `TestLiveMemoryCleanup` prints each
 decision for a copy of a database.

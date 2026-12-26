@@ -1,7 +1,6 @@
 package memory
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,7 +18,9 @@ import (
 // typing errors and in any language, and rarely in the words of a saved record.
 
 const (
-	catalogBytes    = 96 << 10
+	// shardBytes is the size of one part of the list that one request reads.
+	// A store of any size is read in parts, so no memory is left out.
+	shardBytes      = 96 << 10
 	catalogSessions = 80
 	// MaxChosen bounds the memories of one choice.
 	MaxChosen = 8
@@ -54,7 +55,6 @@ func (st *Store) CatalogAt(ctx context.Context, exclude string, at int64) (Catal
 	}
 	defer func() { _ = rows.Close() }()
 	var list Catalog
-	size := 0
 	for rows.Next() {
 		record, err := scanRecord(rows)
 		if err != nil {
@@ -63,27 +63,10 @@ func (st *Store) CatalogAt(ctx context.Context, exclude string, at int64) (Catal
 		if memoryPointer.MatchString(record.Content) || Redact(catalogLine(record)) != catalogLine(record) {
 			continue
 		}
-		size += len(catalogLine(record)) + 8
 		list.records = append(list.records, record)
 	}
 	if err := rows.Err(); err != nil {
 		return Catalog{}, err
-	}
-	if size > catalogBytes {
-		// What was said once and long ago goes first.
-		order := slices.Clone(list.records)
-		slices.SortFunc(order, func(a, b Record) int {
-			return cmp.Or(cmp.Compare(min(Statements(a), 2), min(Statements(b), 2)), cmp.Compare(a.UpdatedAt, b.UpdatedAt))
-		})
-		dropped := make(map[string]bool)
-		for _, record := range order {
-			if size <= catalogBytes {
-				break
-			}
-			size -= len(catalogLine(record)) + 8
-			dropped[record.ID] = true
-		}
-		list.records = slices.DeleteFunc(list.records, func(r Record) bool { return dropped[r.ID] })
 	}
 	if list.sessions, err = st.catalogSessions(ctx, exclude); err != nil {
 		return Catalog{}, err
@@ -153,8 +136,50 @@ func sessionLine(session SessionSummary) string {
 	return fmt.Sprintf("%s (%s, %s)", TruncateBytes(Redact(oneLine(session.Title)), 120), dateOf(session.UpdatedAt), session.Outcome)
 }
 
-// Memories is the part of the text without the sessions.
-func (c Catalog) Memories() string { return c.Text[:c.memories] }
+// Shards splits the list into parts of at most shardBytes, whole lines only.
+// The oldest memories come first, so earlier parts stay the same between
+// requests and a provider can reuse what it cached for them.
+func (c Catalog) Shards() []string { return splitLines(c.Text) }
+
+// MemoryShards are the parts of the list without the sessions.
+func (c Catalog) MemoryShards() []string { return splitLines(c.Text[:c.memories]) }
+
+func splitLines(text string) []string {
+	var shards []string
+	for len(text) > shardBytes {
+		end := strings.LastIndexByte(text[:shardBytes], '\n') + 1
+		if end == 0 {
+			end = shardBytes
+		}
+		shards, text = append(shards, text[:end]), text[end:]
+	}
+	if text != "" {
+		shards = append(shards, text)
+	}
+	return shards
+}
+
+// Details lists memories and sessions of the list in full, under their list
+// numbers, for a second look at the likely ones.
+func (c Catalog) Details(records []Record, sessions []SessionSummary) string {
+	var text strings.Builder
+	for i, record := range c.records {
+		if !slices.ContainsFunc(records, func(r Record) bool { return r.ID == record.ID }) {
+			continue
+		}
+		fmt.Fprintf(&text, "[%d] saved %s | %s", i, dateOf(record.UpdatedAt), catalogLine(record))
+		if record.Content != record.Title {
+			fmt.Fprintf(&text, " | %s", TruncateBytes(Redact(oneLine(record.Content)), 600))
+		}
+		text.WriteByte('\n')
+	}
+	for i, session := range c.sessions {
+		if slices.ContainsFunc(sessions, func(s SessionSummary) bool { return s.SessionID == session.SessionID }) {
+			fmt.Fprintf(&text, "[S%d] %s | %s\n", i, sessionLine(session), TruncateBytes(Redact(oneLine(session.Summary)), 400))
+		}
+	}
+	return text.String()
+}
 
 // Empty reports that there is nothing to choose.
 func (c Catalog) Empty() bool { return len(c.records)+len(c.sessions) == 0 }
@@ -173,13 +198,9 @@ func (c Catalog) Numbers(has func(Record) bool) []string {
 // Chosen reads the answer: a JSON array with the numbers of memories (12) and
 // sessions ("S3"). A number that is not in the list is ignored.
 func (c Catalog) Chosen(answer string) (records []Record, sessions []SessionSummary, err error) {
-	start, end := strings.LastIndexByte(answer, '['), strings.LastIndexByte(answer, ']')
-	if start < 0 || end < start {
-		return nil, nil, errors.New("memory: the choice contains no JSON array")
-	}
-	var items []any
-	if err := json.Unmarshal([]byte(answer[start:end+1]), &items); err != nil {
-		return nil, nil, fmt.Errorf("memory: parse the choice: %w", err)
+	items, err := lastList(answer)
+	if err != nil {
+		return nil, nil, err
 	}
 	seen := make(map[string]bool)
 	for _, item := range items {
@@ -198,6 +219,18 @@ func (c Catalog) Chosen(answer string) (records []Record, sessions []SessionSumm
 		}
 	}
 	return records, sessions, nil
+}
+
+// lastList reads the last JSON array of an answer that may also explain
+// itself in words with brackets.
+func lastList(answer string) ([]any, error) {
+	for start := strings.LastIndexByte(answer, '['); start >= 0; start = strings.LastIndexByte(answer[:start], '[') {
+		var items []any
+		if json.NewDecoder(strings.NewReader(answer[start:])).Decode(&items) == nil {
+			return items, nil
+		}
+	}
+	return nil, errors.New("memory: the choice contains no JSON array")
 }
 
 // AlwaysGiven returns the pinned records: the user or an agent marked them for

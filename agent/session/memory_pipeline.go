@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -792,13 +793,15 @@ func (s *Session) cleanMemories(ctx context.Context, store *memory.Store) {
 	if err != nil {
 		return
 	}
-	retired, groups, err := cleanMemoryStore(ctx, store, complete, s.sessionID)
+	// What is saved while this pass runs is new for the next one.
+	started := time.Now()
+	retired, groups, err := cleanMemoryStore(ctx, store, complete, s.sessionID, at)
 	if err != nil {
 		s.logger.Warn("MEMORY", "cleanup_failed", "error", err.Error())
 		return
 	}
 	if generation, err = store.KnowledgeGeneration(ctx); err == nil {
-		err = store.SetMeta(ctx, last, fmt.Sprintf("%d %d", time.Now().UnixNano(), generation))
+		err = store.SetMeta(ctx, last, fmt.Sprintf("%d %d", started.UnixNano(), generation))
 	}
 	if err != nil {
 		s.logger.Warn("MEMORY", "cleanup_meta_failed", "error", err.Error())
@@ -806,30 +809,61 @@ func (s *Session) cleanMemories(ctx context.Context, store *memory.Store) {
 	s.logger.Info("MEMORY", "cleanup_done", "groups", groups, "retired", retired)
 }
 
-func cleanMemoryStore(ctx context.Context, store *memory.Store, complete func(context.Context, string, string) (string, error), sessionID string) (retired, found int, err error) {
+func cleanMemoryStore(ctx context.Context, store *memory.Store, complete func(context.Context, string, string) (string, error), sessionID string, since int64) (retired, found int, err error) {
 	list, err := store.Catalog(ctx, "")
 	if err != nil || list.Empty() {
 		return 0, 0, err
 	}
-	answer, err := complete(ctx, rootprompt.MemoryGroupsSystem(), rootprompt.MemoryGroupsUser(list.Memories()))
-	if err != nil {
-		return 0, 0, err
+	var groups [][]memory.Record
+	// Later passes compare only what is new, with every part of the list: an old
+	// rule and the new one that replaces it are rarely saved close together.
+	fresh := list.Since(since)
+	for _, shard := range list.MemoryShards() {
+		var answer string
+		if since > 0 && len(fresh) <= cleanupNewest {
+			if len(fresh) == 0 {
+				return 0, 0, nil
+			}
+			answer, err = complete(ctx, rootprompt.MemoryReplacedSystem(), rootprompt.MemoryGroupsUser(shard)+"\n"+rootprompt.MemoryReplacedUser(fresh))
+		} else {
+			answer, err = complete(ctx, rootprompt.MemoryGroupsSystem(), rootprompt.MemoryGroupsUser(shard))
+		}
+		if err != nil {
+			return 0, 0, err
+		}
+		part, err := list.Groups(answer)
+		if err != nil {
+			return 0, 0, err
+		}
+		groups = append(groups, part...)
 	}
-	groups, err := list.Groups(answer)
-	if err != nil || len(groups) == 0 {
-		return 0, 0, err
+	groups = memory.MergeGroups(groups)
+	// The full text of a few groups fits one request.
+	for chunk := range slices.Chunk(groups, cleanupGroupsAtOnce) {
+		rows, records := memory.CleanupInput(chunk)
+		answer, err := complete(ctx, rootprompt.MemoryRetireSystem(), rootprompt.MemoryRetireUser(rows))
+		if err != nil {
+			return retired, len(groups), err
+		}
+		decisions, err := memory.ParseRetirements(answer)
+		if err != nil {
+			return retired, len(groups), err
+		}
+		n, err := store.Retire(ctx, records, decisions, sessionID)
+		retired += n
+		if err != nil {
+			return retired, len(groups), err
+		}
 	}
-	rows, records := memory.CleanupInput(groups)
-	if answer, err = complete(ctx, rootprompt.MemoryRetireSystem(), rootprompt.MemoryRetireUser(rows)); err != nil {
-		return 0, len(groups), err
-	}
-	decisions, err := memory.ParseRetirements(answer)
-	if err != nil {
-		return 0, len(groups), err
-	}
-	retired, err = store.Retire(ctx, records, decisions, sessionID)
-	return retired, len(groups), err
+	return retired, len(groups), nil
 }
+
+const (
+	// cleanupNewest is the most new memories that one pass compares with the
+	// whole list; after more, the parts are searched as at the start.
+	cleanupNewest       = 100
+	cleanupGroupsAtOnce = 12
+)
 
 // finishMemoryJobs stops optional provider work and joins workers before the
 // workspace DB closes. Turn mirrors finish durably; unprocessed extraction

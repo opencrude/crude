@@ -3,16 +3,9 @@ package turnloop
 import (
 	"context"
 	"errors"
-	"time"
 
 	"crude/agent/provider"
 )
-
-// memoryRecallWait is how long the first request of a new conversation waits for
-// the memories of its task: the agent knows nothing yet, and what it does first
-// sets the direction. Later the choice runs beside the agent and joins its next
-// request. The median choice took 3.2 seconds.
-const memoryRecallWait = 4 * time.Second
 
 // MemoryRecall is one choice of memories in progress. Only the run goroutine
 // adds its result to the context.
@@ -36,25 +29,14 @@ func StartMemoryRecall(parent context.Context, choose func(context.Context) (fun
 	return r
 }
 
-// settled reports whether the choice ends within wait.
-func (r *MemoryRecall) settled(ctx context.Context, wait time.Duration) bool {
+// settled reports whether the choice has ended.
+func (r *MemoryRecall) settled() bool {
 	select {
 	case <-r.done:
 		return true
 	default:
-	}
-	if wait <= 0 {
 		return false
 	}
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case <-r.done:
-		return true
-	case <-timer.C:
-	case <-ctx.Done():
-	}
-	return false
 }
 
 func (r *MemoryRecall) discard() {
@@ -64,11 +46,12 @@ func (r *MemoryRecall) discard() {
 	}
 }
 
-// settleRecall ends a recall whose choice is ready within wait. It returns the
-// context message with the chosen memories, if any, and whether the recall
-// ended. The person is told about a failed choice once.
-func (a *Agent) settleRecall(ctx context.Context, recall *MemoryRecall, wait time.Duration, emit func(AgentEvent), warned *bool) (*provider.ChatMessage, bool) {
-	if !recall.settled(ctx, wait) {
+// settleRecall ends a recall whose choice is ready. It never waits: memories
+// join the next request after their choice, so they cannot slow the agent. It
+// returns the context message with the chosen memories, if any, and whether
+// the recall ended. The person is told about a failed choice once.
+func (a *Agent) settleRecall(ctx context.Context, recall *MemoryRecall, emit func(AgentEvent), warned *bool) (*provider.ChatMessage, bool) {
+	if !recall.settled() {
 		return nil, false
 	}
 	admit, err := recall.admit, recall.err

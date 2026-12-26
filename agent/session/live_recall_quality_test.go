@@ -170,7 +170,7 @@ func TestLiveRecallQuality(t *testing.T) {
 				t.Error(err)
 				return nil, 0
 			}
-			answer, took, err := complete(effort, prompt.MemoryChoiceSystem(), prompt.MemoryChoiceUser(list.Text, nil, "", c.text, ""))
+			answer, took, err := complete(effort, prompt.MemoryChoiceSystem(), prompt.MemoryChoiceList(list.Text)+prompt.MemoryChoiceUser(nil, prompt.MemoryWork{Request: c.text}))
 			if err != nil {
 				t.Errorf("list %s: %v", effort, err)
 			}
@@ -241,7 +241,7 @@ func TestLiveMemoryCleanup(t *testing.T) {
 			answer, took, err := ask("high", system, user)
 			t.Logf("pass %d, %s: %s", pass+1, took.Round(time.Second), answer)
 			return answer, err
-		}, "cleanup")
+		}, "cleanup", 0)
 		if err != nil {
 			t.Fatal(err)
 		}

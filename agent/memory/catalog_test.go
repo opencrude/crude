@@ -38,7 +38,7 @@ func TestCatalogListsMemoriesAndReadsTheChoice(t *testing.T) {
 	}
 	before := list.Text[:strings.Index(list.Text, "[S0]")]
 	remember("A newer one", "")
-	if list, err = st.Catalog(ctx, "mine"); err != nil || !strings.HasPrefix(list.Text, before) || list.Memories() != before+"[2] A newer one\n" {
+	if list, err = st.Catalog(ctx, "mine"); err != nil || !strings.HasPrefix(list.Text, before) || strings.Join(list.MemoryShards(), "") != before+"[2] A newer one\n" {
 		t.Fatalf("a new memory changed the start of the list, so a provider cannot reuse it:\n%s", list.Text)
 	}
 	if numbers := list.Numbers(func(r Record) bool { return r.ID == second.ID }); len(numbers) != 1 || numbers[0] != "1" {
@@ -49,6 +49,7 @@ func TestCatalogListsMemoriesAndReadsTheChoice(t *testing.T) {
 		"The user wants [things].\n```json\n[0, 0, 99, -1, \"S7\", \"x\"]\n```": first.ID,
 		`["1"]`: second.ID,
 		`[]`:    "",
+		"[1]\nThe choice [the newest fact] is above.": second.ID,
 	} {
 		records, sessions, err := list.Chosen(answer)
 		if err != nil {
@@ -70,13 +71,9 @@ func TestCatalogListsMemoriesAndReadsTheChoice(t *testing.T) {
 	}
 }
 
-func TestCatalogKeepsWhatTheUserRepeatedWhenItIsTooLong(t *testing.T) {
+// A store of any size is listed whole, in parts that one request can read.
+func TestCatalogListsEveryMemoryInParts(t *testing.T) {
 	st, ctx := openTestStore(t), t.Context()
-	repeated, err := st.Remember(ctx, Record{Title: "Said twice", Content: "x", Source: SourceTool,
-		Evidence: []Evidence{statement("a", "1", "x"), statement("b", "2", "x")}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	for i := range 700 {
 		if _, err := st.Remember(ctx, Record{Title: fmt.Sprintf("Fact %d %s", i, strings.Repeat("w", 140)), Content: "y"}); err != nil {
 			t.Fatal(err)
@@ -86,8 +83,19 @@ func TestCatalogKeepsWhatTheUserRepeatedWhenItIsTooLong(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Text) > catalogBytes || !strings.Contains(list.Text, repeated.Title) || strings.Contains(list.Text, "Fact 0 ") || !strings.Contains(list.Text, "Fact 699 ") {
-		t.Fatalf("%d bytes; want the repeated and the newest records", len(list.Text))
+	shards := list.Shards()
+	if len(shards) < 2 || strings.Join(shards, "") != list.Text {
+		t.Fatalf("%d parts of %d bytes", len(shards), len(list.Text))
+	}
+	seen := 0
+	for _, shard := range shards {
+		if len(shard) > shardBytes || !strings.HasSuffix(shard, "\n") || !strings.HasPrefix(shard, "[") {
+			t.Fatalf("a part breaks a line or is too long: %d bytes", len(shard))
+		}
+		seen += strings.Count(shard, "\n")
+	}
+	if seen != 700 {
+		t.Fatalf("%d of 700 memories are listed", seen)
 	}
 }
 

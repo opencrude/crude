@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,6 +31,8 @@ const (
 	decisionQuestions = 64
 	// decisionRequests run at once; a list of memories needs a few.
 	decisionRequests = 4
+	// shardRequests read parts of a large list at once.
+	shardRequests = 6
 )
 
 // recallModel is the connection that picks memories.
@@ -70,6 +73,13 @@ func (s *Session) recallModel(settings setting.Memory) (*provider.Provider, Cate
 // chooseMemories asks the recall model which entries of list the work needs
 // and returns the answer that list.Chosen reads.
 func (s *Session) chooseMemories(ctx context.Context, settings setting.Memory, list memory.Catalog, has func(memory.Record) bool, prior, task, doing string) (string, error) {
+	s.mu.Lock()
+	dir := s.workDir
+	s.mu.Unlock()
+	work := prompt.MemoryWork{Earlier: prior, Request: task, Actions: doing}
+	if dir != "" {
+		work.Project = filepath.Base(dir)
+	}
 	connection, category, err := s.recallModel(settings)
 	if err != nil {
 		return "", err
@@ -79,11 +89,55 @@ func (s *Session) chooseMemories(ctx context.Context, settings setting.Memory, l
 		return "", err
 	}
 	if kind == setting.ModelTypeDecision {
-		return decideMemories(ctx, connection, list, list.Numbers(has), prompt.MemoryDecisionState(prior, task, doing))
+		return decideMemories(ctx, connection, list, list.Numbers(has), prompt.MemoryDecisionState(work))
 	}
 	connection.SetThinkingEffort(memoryRecallEffort)
-	return turnloop.CompleteOptionalText(ctx, connection, category.Model, prompt.MemoryChoiceSystem(),
-		prompt.MemoryChoiceUser(list.Text, list.Numbers(has), prior, task, doing), category.ModelMaxOutput)
+	ask := func(ctx context.Context, system, list, user string) (string, error) {
+		return turnloop.CompleteOptionalText(ctx, connection, category.Model, system, list, user, category.ModelMaxOutput)
+	}
+	numbers := list.Numbers(has)
+	shards := list.Shards()
+	if len(shards) == 1 {
+		return ask(ctx, prompt.MemoryChoiceSystem(), prompt.MemoryChoiceList(shards[0]), prompt.MemoryChoiceUser(numbers, work))
+	}
+	// A large store is read in parts at once, then the likely memories are
+	// judged together with their text.
+	answers, failed := make([]string, len(shards)), make([]error, len(shards))
+	var group errgroup.Group
+	group.SetLimit(shardRequests)
+	for i, shard := range shards {
+		group.Go(func() error {
+			answers[i], failed[i] = ask(ctx, prompt.MemoryShardSystem(), prompt.MemoryChoiceList(shard), prompt.MemoryChoiceUser(numbers, work))
+			return nil // one part that fails does not lose the others
+		})
+	}
+	_ = group.Wait()
+	var records []memory.Record
+	var sessions []memory.SessionSummary
+	var unread error
+	read := 0
+	for i, answer := range answers {
+		chosen, earlier, err := list.Chosen(answer)
+		if failed[i] != nil {
+			err = failed[i]
+		}
+		if err != nil {
+			unread = err
+			continue
+		}
+		read++
+		records, sessions = append(records, chosen...), append(sessions, earlier...)
+	}
+	if read == 0 {
+		return "", unread
+	}
+	if read < len(shards) {
+		s.logger.Warn("MEMORY", "recall_partial", "read", read, "parts", len(shards), "error", provider.ErrorSummary(unread))
+	}
+	if len(records)+len(sessions) == 0 {
+		return "[]", nil
+	}
+	return ask(ctx, prompt.MemoryRerankSystem(), "", prompt.MemoryRerankUser(list.Details(records, sessions), work))
 }
 
 // decideMemories asks a decision model about each entry that the agent does

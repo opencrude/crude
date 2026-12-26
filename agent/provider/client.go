@@ -159,8 +159,8 @@ func OnRetryRouteChange(changed <-chan struct{}) ClientOption {
 	return func(c *Client) { c.retryRouteChanged = changed }
 }
 
-// YieldToServing marks an optional request. When the connection allows no more
-// requests at once, yield ends it, so that it never delays an agent.
+// YieldToServing marks an optional request. When the provider has refused more
+// requests at once and an agent needs the place, yield ends it.
 func YieldToServing(yield context.CancelFunc) ClientOption {
 	return func(c *Client) { c.yield = yield }
 }
