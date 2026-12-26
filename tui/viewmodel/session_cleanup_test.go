@@ -74,7 +74,8 @@ func TestIncognitoClearAfterBillingFailure(t *testing.T) {
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.incognitoAgent(agent) })
 	send("private test")
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
-		return !app.ws.AgentTurnActive(agent) && strings.Contains(ansi.Strip(app.View().RenderContent()), "Turn failed")
+		// An elevated run shows an Admin badge, which can shorten the status.
+		return !app.ws.AgentTurnActive(agent) && strings.Contains(ansi.Strip(app.View().RenderContent()), "Turn faile")
 	})
 	peer := newRemoteJourneyShell(t, runtime, root)
 	_, err := peer.app.ws.(shellport.SessionCleaner).PreviewSessionClear(t.Context(), id)
