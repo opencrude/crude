@@ -74,8 +74,7 @@ func (c *Client) dialLive(ctx context.Context, config ConversationConfig) (Conve
 		_, data, err := conn.Read(setupCtx)
 		if err != nil {
 			_ = l.closer()
-			var reason websocket.CloseError
-			if errors.As(err, &reason) && reason.Reason != "" {
+			if reason, ok := errors.AsType[websocket.CloseError](err); ok && reason.Reason != "" {
 				return nil, fmt.Errorf("the Gemini Live service refused the session: %s", shorten(reason.Reason, 240))
 			}
 			return nil, fmt.Errorf("the Gemini Live session did not start: %w", err)
@@ -254,8 +253,7 @@ func (l *live) read(conn *websocket.Conn) {
 		if err != nil {
 			if websocket.CloseStatus(err) != websocket.StatusNormalClosure {
 				reason = fmt.Errorf("the Gemini Live connection closed: %w", err)
-				var ce websocket.CloseError
-				if errors.As(err, &ce) && ce.Reason != "" {
+				if ce, ok := errors.AsType[websocket.CloseError](err); ok && ce.Reason != "" {
 					reason = fmt.Errorf("the Gemini Live service ended the session: %s", shorten(ce.Reason, 240))
 				}
 			}

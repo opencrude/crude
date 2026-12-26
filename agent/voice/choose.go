@@ -171,8 +171,7 @@ func ChooseConversation(v setting.Voice, accounts map[string]provider.Account, p
 		// Automatic relays only when no account offers a live model. A
 		// choice the person made that no longer works is an error, not a
 		// reason to run another way.
-		var missing *MissingError
-		if v.Engine == setting.VoiceEngineRealtime || v.Conversation.AccountID != "" || !errors.As(err, &missing) {
+		if _, missing := errors.AsType[*MissingError](err); v.Engine == setting.VoiceEngineRealtime || v.Conversation.AccountID != "" || !missing {
 			return plan, err
 		}
 	}
@@ -182,11 +181,11 @@ func ChooseConversation(v setting.Voice, accounts map[string]provider.Account, p
 	}
 	plan.Transcription = &transcription
 	speech, err := Choose(Speech, v.Speech, accounts, preferred, now)
-	var missing *MissingError
+	_, missing := errors.AsType[*MissingError](err)
 	switch {
 	case err == nil:
 		plan.Speech = &speech
-	case v.Speech.AccountID != "" || !errors.As(err, &missing):
+	case v.Speech.AccountID != "" || !missing:
 		return plan, err
 	}
 	return plan, nil

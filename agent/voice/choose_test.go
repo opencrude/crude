@@ -35,8 +35,7 @@ func TestChooseConversationFollowsThePersonsChoices(t *testing.T) {
 	}
 	// Nothing that transcribes: the error names what is missing.
 	_, err = ChooseConversation(setting.Voice{}, map[string]provider.Account{}, "", now)
-	var missing *MissingError
-	if !errors.As(err, &missing) {
+	if _, ok := errors.AsType[*MissingError](err); !ok {
 		t.Fatalf("no accounts: %v", err)
 	}
 }
