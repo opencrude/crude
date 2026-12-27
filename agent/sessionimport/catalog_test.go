@@ -285,7 +285,7 @@ func TestALargeSessionIsReadWhole(t *testing.T) {
 	if len(last.Text) != len(huge) || !strings.HasSuffix(last.Text, "THEEND") {
 		t.Fatalf("the 24 MiB record was not read whole: %d bytes", len(last.Text))
 	}
-	if elapsed := time.Since(started); elapsed > 20*time.Second {
+	if elapsed := time.Since(started); elapsed > 20*time.Second && !raceDetector {
 		t.Fatalf("reading took %v", elapsed)
 	}
 }
