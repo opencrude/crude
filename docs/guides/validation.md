@@ -179,7 +179,7 @@ CI and the Make targets share `python scripts/test_go.py` (normal) and
 `python scripts/test_go.py --race`. They run every package. App, core,
 projectpath, session, turnloop, imagepreview, viewmodel, workspace and gitrepo use groups
 formed from discovered top-level test, example and fuzz names, each exactly
-once, with at most 200 cases per group. The multi-megabyte upload recovery
+once, with at most 150 cases per group. The multi-megabyte upload recovery
 and 100,003-entry directory stress cases each have their own group. On
 Windows the directory test timed out during fixture cleanup in a shared run
 and passed alone in 51.5 seconds. Its workload and deadline did not change.

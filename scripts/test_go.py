@@ -37,7 +37,8 @@ def partition(names, count=4):
     ordinary = [name for name in names if name not in STRESS_TESTS]
     # Keep suite growth from exhausting a group's shared deadline before a
     # newly started test can finish. This is not a retry or a larger timeout.
-    count = max(count, (len(ordinary) + 199) // 200)
+    # 190 viewmodel cases took up to 280 of the 300 seconds of a race group.
+    count = max(count, (len(ordinary) + 149) // 150)
     groups = [ordinary[index::count] for index in range(count)]
     groups += [[name] for name in names if name in STRESS_TESTS]
     groups = [group for group in groups if group]

@@ -28,7 +28,7 @@ class GoGroupsTests(unittest.TestCase):
         names = [f"TestCase{i}" for i in range(1649)] + list(test_go.STRESS_TESTS)
         groups = test_go.partition(names)
         self.assertCountEqual([name for group in groups for name in group], names)
-        self.assertTrue(all(0 < len(group) <= 200 for group in groups))
+        self.assertTrue(all(0 < len(group) <= 150 for group in groups))
         self.assertEqual(groups[-1], ["TestUploadBlackholeRecoveryDurableOwners"])
 
     def test_both_modes_run_every_package_and_case_once(self):
