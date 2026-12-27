@@ -188,11 +188,13 @@ func (r *Runner) converse(ctx context.Context, proc *process, session openedSess
 	capabilities := proc.init.AgentCapabilities.PromptCapabilities
 	link := session.route.toolLink()
 	for {
+		link.promptStarted()
 		result, undelivered, redirected := r.prompt(ctx, proc, session.id, turn, blocks)
+		late := link.promptEnded()
 		if result.cancelled || result.err != nil {
 			return result
 		}
-		if late := link.lateCalls(); late != nil && len(undelivered) == 0 && !redirected && result.response.StopReason == acp.StopReasonEndTurn {
+		if late != nil && len(undelivered) == 0 && !redirected && result.response.StopReason == acp.StopReasonEndTurn {
 			// A tool of Crude still runs whose result the agent did not wait
 			// for. Its result starts the next prompt.
 			select {
