@@ -25,6 +25,9 @@ STRESS_TESTS = {
     # a group's five minutes.
     "TestAllWireTransitionsResumeAndContinueTheToolLoop",
     "TestRequestPrefixSurvivesReopenOnEveryWire",
+    # The first math and diagram drawings take more than a minute under the
+    # race detector on a CI runner.
+    "TestChatDrawingsKeepTextAndThumbUnderTheWheel",
 }
 
 
