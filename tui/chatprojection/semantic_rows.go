@@ -1,6 +1,7 @@
 package chatprojection
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -40,17 +41,32 @@ func buildAssistantHeader(modelName string, incomplete bool, timeLabel string, i
 	return padHeaderWithTime(pl, timeLabel, innerW, actions...)
 }
 
-// padHeaderWithTime puts the time at the right end of a header, and actions
-// for the message after it. Without room the actions go first, then the time.
+// padHeaderWithTime puts the time at the right end of a header and the last
+// action after it, where every message has one. The other actions stand before
+// the time, so that a message without them leaves no gap: the rule goes on
+// instead. Without room the actions go first, then the time.
 func padHeaderWithTime(header PaintLine, timeLabel string, innerW int, actions ...RowSpan) PaintLine {
 	if len(actions) > 0 {
+		actions = slices.Clone(actions)
+		for i := range actions[:len(actions)-1] {
+			// The rule already ends with a space, and an icon can paint into the
+			// cell after it: move the free cells to the side of the time. The
+			// wide action for a finger keeps its place.
+			if label := strings.TrimLeft(actions[i].Text, " "); len(actions[i].Text)-len(label) == 2 {
+				actions[i].Text = label + " "
+			}
+		}
 		width := 0
 		for _, action := range actions {
 			width += rendering.VisibleWidth(action.Text)
 		}
 		if header.VisibleWidth()+4+rendering.VisibleWidth(timeLabel)+width <= innerW {
 			line := padHeaderWithTime(header, timeLabel, innerW-width)
-			line.Spans = append(line.Spans, actions...)
+			at, last := len(line.Spans), len(actions)-1
+			if timeLabel != "" {
+				at--
+			}
+			line.Spans = append(slices.Insert(line.Spans, at, actions[:last]...), actions[last])
 			return line
 		}
 	}

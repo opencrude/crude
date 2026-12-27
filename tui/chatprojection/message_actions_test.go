@@ -54,11 +54,11 @@ func TestMessagesOfferCopyAndReadAloudBesideTheTime(t *testing.T) {
 	r.SetMessageActions("agent", false, "", false, false)
 	check("no speech account", map[string]string{"q1": "Copy ", "a1": "Copy ", "q2": "Copy ", "a2": "Copy "})
 	r.SetMessageActions("agent", true, "", false, false)
-	check("speech account", map[string]string{"q1": "Copy ", "a1": "Copy Read ", "q2": "Copy ", "a2": "Copy Read "})
+	check("speech account", map[string]string{"q1": "Copy ", "a1": "Read Copy ", "q2": "Copy ", "a2": "Read Copy "})
 	r.SetMessageActions("agent", true, "a1", false, false)
-	check("while the first reply is read", map[string]string{"q1": "Copy ", "a1": "Copy Stop ", "q2": "Copy ", "a2": "Copy Read "})
+	check("while the first reply is read", map[string]string{"q1": "Copy ", "a1": "Stop Copy ", "q2": "Copy ", "a2": "Read Copy "})
 	r.SetMessageActions("agent", true, "a2", true, false)
-	check("while it waits for the next reply", map[string]string{"q1": "Copy ", "a1": "Copy Read ", "q2": "Copy ", "a2": "Copy Wait "})
+	check("while it waits for the next reply", map[string]string{"q1": "Copy ", "a1": "Read Copy ", "q2": "Copy ", "a2": "Wait Copy "})
 	r.SetMessageActions("agent", true, "a1", false, false)
 	if id, text := r.ReplyAfter("a1"); id != "a2" || text != "Two." {
 		t.Errorf("the reply after the first is %q %q", id, text)
@@ -69,9 +69,52 @@ func TestMessagesOfferCopyAndReadAloudBesideTheTime(t *testing.T) {
 			r.SetSize(width, 40)
 			// Narrow headers give the room to the name; the compact view always
 			// has the actions, after the words.
-			if got := shown(); brief && !maps.Equal(got, map[string]string{"q1": "Copy ", "a1": "Copy Stop ", "q2": "Copy ", "a2": "Copy Read "}) {
+			if got := shown(); brief && !maps.Equal(got, map[string]string{"q1": "Copy ", "a1": "Stop Copy ", "q2": "Copy ", "a2": "Read Copy "}) {
 				t.Errorf("compact view at %d: %q", width, got)
 			}
+		}
+	}
+}
+
+// A message without Read aloud has no empty place for it, and the time and Copy
+// still make one column.
+func TestMessageWithoutReadAloudHasNoGap(t *testing.T) {
+	for _, touch := range []bool{false, true} {
+		r := NewRenderer(theme.DefaultDark())
+		r.SetSize(90, 40)
+		r.SetChatAreaBounds(0, 40)
+		at := time.Now()
+		r.AppendMessage(conversation.ChatMessage{InternalID: "q", Role: conversation.RoleUser, Content: "First?", Time: at})
+		r.AppendMessage(conversation.ChatMessage{InternalID: "a", Role: conversation.RoleAssistant, ModelID: "model", Content: "One.", Time: at})
+		r.SetMessageActions("agent", true, "", false, touch)
+		rows, _, _ := r.ExportMessageRows(r.width)
+		var headers []string
+		for _, row := range rows {
+			for _, line := range row.Native {
+				if text := line.PlainText(); strings.Contains(text, "Copy") {
+					headers = append(headers, text)
+					last := line.Spans[len(line.Spans)-1]
+					if last.Action == nil || last.Action.ID != CopyMessageActionID {
+						t.Errorf("touch %v: the row ends with %q: %q", touch, last.Text, text)
+					}
+				}
+			}
+		}
+		if len(headers) != 2 {
+			t.Fatalf("touch %v: headers %q", touch, headers)
+		}
+		clock := rendering.FormatTimeLabel(at)
+		for _, mark := range []string{clock, "Copy"} {
+			question, reply := strings.Split(headers[0], mark)[0], strings.Split(headers[1], mark)[0]
+			if rendering.VisibleWidth(question) != rendering.VisibleWidth(reply) {
+				t.Errorf("touch %v: %q is not in one column:\n%s\n%s", touch, mark, headers[0], headers[1])
+			}
+		}
+		if before, _, _ := strings.Cut(headers[0], clock); !strings.HasSuffix(before, "─ ") {
+			t.Errorf("touch %v: a gap before the time: %q", touch, headers[0])
+		}
+		if !strings.Contains(headers[1], "─ Read  "+clock) && !touch {
+			t.Errorf("Read has no even space before the time: %q", headers[1])
 		}
 	}
 }

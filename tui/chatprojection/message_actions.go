@@ -53,7 +53,8 @@ func replyReadable(msg *conversation.ChatMessage) bool {
 const fingerCells = 6
 
 // messageActions are quiet, so they do not compete with the text. The icon of
-// the reply that is read stands out: it stops the voice.
+// the reply that is read stands out: it stops the voice. Copy is last, because
+// every message has it: a message without Read aloud then has no gap.
 func (c renderContext) messageActions(msg conversation.ChatMessage) []RowSpan {
 	a := c.actions
 	if a.owner == "" || msg.InternalID == "" || strings.TrimSpace(msg.Content) == "" || c.streaming && c.isLastMsg {
@@ -68,22 +69,15 @@ func (c renderContext) messageActions(msg conversation.ChatMessage) []RowSpan {
 		}
 		return RowSpan{Text: label, Role: role, Action: &ui.Action{ID: id, Payload: a.owner + "\x00" + msg.InternalID}}
 	}
-	actions := []RowSpan{span(CopyMessageActionID, ui.ActionIcon{Nerd: "\uf0c5", Text: "Copy"}, ui.ColorMuted)}
-	switch {
-	case !a.readable:
-	case !replyReadable(&msg) && c.brief && !a.touch:
-	case !replyReadable(&msg):
-		// The place stays empty, so the times and Copy make one column.
-		blank := span(ReadAloudActionID, ui.ActionIcon{Nerd: "\uf028", Text: "Read"}, ui.ColorMuted)
-		actions = append(actions, RowSpan{Text: strings.Repeat(" ", rendering.VisibleWidth(blank.Text)), Role: ui.ColorMuted})
-	default:
+	var actions []RowSpan
+	if a.readable && replyReadable(&msg) {
+		icon, role := ui.ActionIcon{Nerd: "\uf028", Text: "Read"}, ui.ColorMuted
 		if a.reading == msg.InternalID && a.waiting {
-			actions = append(actions, span(ReadAloudActionID, ui.ActionIcon{Nerd: "\uf017", Text: "Wait"}, ui.ColorMuted))
+			icon = ui.ActionIcon{Nerd: "\uf017", Text: "Wait"}
 		} else if a.reading == msg.InternalID {
-			actions = append(actions, span(ReadAloudActionID, ui.ActionIcon{Nerd: "\uf04d", Text: "Stop"}, ui.ColorAccent2))
-		} else {
-			actions = append(actions, span(ReadAloudActionID, ui.ActionIcon{Nerd: "\uf028", Text: "Read"}, ui.ColorMuted))
+			icon, role = ui.ActionIcon{Nerd: "\uf04d", Text: "Stop"}, ui.ColorAccent2
 		}
+		actions = append(actions, span(ReadAloudActionID, icon, role))
 	}
-	return actions
+	return append(actions, span(CopyMessageActionID, ui.ActionIcon{Nerd: "\uf0c5", Text: "Copy"}, ui.ColorMuted))
 }

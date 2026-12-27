@@ -1250,8 +1250,11 @@ items below them hold the place. A page is an update of the projection that is
 there, so its rows stay laid out. Only the whole history, for Find, is built
 off Update as a new one. Pages preserve stored order, IDs,
 timestamps, and presentation evidence such as attachments and tool calls.
-When the selected chat has a speech route, **Read aloud** on the activity
-row plays its latest reply. The action binds the agent and reply ID. A changed
+Each message ends with its time and **Copy**. When the selected chat has a
+speech route, **Read** stands before the time of each reply and plays it. A
+message that cannot be read has no empty place for it: the rule goes on to the
+time, and the times and **Copy** still make one column. The action binds the
+agent and reply ID. A changed
 reply cannot redirect an old click. The chat menu can read an earlier reply.
 Playback never opens a microphone or requires automatic reading to be on.
 

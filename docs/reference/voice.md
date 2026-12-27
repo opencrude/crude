@@ -18,7 +18,7 @@ Anthropic has no voice service, so an Anthropic account adds none.
 | **End** | The voice panel, or **Stop voice** in the footer; Esc in chat | Closes the microphone and stops speech. The agent goes on. |
 | **Use push to talk**, **Use hands-free** | The voice panel or the footer | Changes how turns work in the middle of a conversation and keeps the choice. |
 | **Dictate** | Palette | Each spoken turn is written into the composer at the caret. |
-| **Copy**, **Read** | Beside the time of each message, in the full and the compact view | Copies the message, or reads the reply and then each later one until the person stops. |
+| **Read**, **Copy** | Beside the time of each message, in the full and the compact view. **Copy** is last, so a message without **Read** has no gap | Copies the message, or reads the reply and then each later one until the person stops. |
 | **Read replies aloud** | Settings → Voice | Reads each finished reply of the agent you look at. |
 
 **The composer has one button.** A draft always makes it **Send**, so typing
