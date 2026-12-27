@@ -117,8 +117,11 @@ func (s *Screen) ID() ui.ComponentID {
 	return ui.ComponentID("shellterm/" + s.termID)
 }
 
+// TermID is the terminal that this screen shows.
 func (s *Screen) TermID() string { return s.termID }
-func (s *Screen) Number() int    { return s.number }
+
+// Number is the terminal's number in its workspace.
+func (s *Screen) Number() int { return s.number }
 
 // SetInfo names the terminal: its number, its name and the rights it has.
 func (s *Screen) SetInfo(info terminalruntime.Info) {
