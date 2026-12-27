@@ -612,7 +612,11 @@ func reinforceTx(ctx context.Context, tx *sql.Tx, id string, evidence []Evidence
 	}
 	expected := record.Revision
 	record.Revision++
-	record.UpdatedAt = laterThan(record.UpdatedAt)
+	changed, err := changeTime(ctx, tx)
+	if err != nil {
+		return Record{}, false, err
+	}
+	record.UpdatedAt = changed
 	record.Actor = ActorAuto
 	if err := writeRecordTx(ctx, tx, record, expected, "reinforce", sessionID); err != nil {
 		return Record{}, false, err

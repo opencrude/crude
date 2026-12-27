@@ -480,7 +480,10 @@ func rememberTx(ctx context.Context, tx *sql.Tx, record Record) (Record, error) 
 	if exists != 0 {
 		return Record{}, ErrExists
 	}
-	now := time.Now().UnixNano()
+	now, err := changeTime(ctx, tx)
+	if err != nil {
+		return Record{}, err
+	}
 	record.CreatedAt = now
 	record.UpdatedAt = now
 	record.Revision = 1
@@ -768,7 +771,11 @@ func (st *Store) Update(
 	replacement.ID = id
 	replacement.CreatedAt = existing.CreatedAt
 	replacement.Revision = existing.Revision + 1
-	replacement.UpdatedAt = laterThan(existing.UpdatedAt)
+	changed, err := changeTime(ctx, tx)
+	if err != nil {
+		return Record{}, err
+	}
+	replacement.UpdatedAt = changed
 	replacement.Status = existing.Status
 	replacement.SupersededBy = ""
 	replacement.Actor = actor
@@ -807,16 +814,26 @@ func retireTx(ctx context.Context, tx *sql.Tx, record Record, byID, actor, sessi
 	expected := record.Revision
 	record.Revision++
 	record.Status, record.SupersededBy, record.Actor = StatusSuperseded, byID, actor
-	record.UpdatedAt = laterThan(record.UpdatedAt)
+	var err error
+	if record.UpdatedAt, err = changeTime(ctx, tx); err != nil {
+		return err
+	}
 	return writeRecordTx(ctx, tx, record, expected, "supersede", sessionID)
 }
 
-// laterThan returns the time of a change to a record that was last changed
-// at previous, in Unix nanoseconds. It is always after previous: a coarse
-// system clock, such as the one on Windows, can give the same time twice,
-// and the order of records by change time must follow their changes.
-func laterThan(previous int64) int64 {
-	return max(time.Now().UnixNano(), previous+1)
+// clock is the system clock; a test can make it as coarse as it needs.
+var clock = time.Now
+
+// changeTime returns the time of a change to a record, in Unix nanoseconds.
+// It is after every change before it, of any record: a coarse system clock,
+// such as the one on Windows, can give the same time twice. Then a new rule
+// had the time of the last reviewed one, and no review ever showed it.
+func changeTime(ctx context.Context, tx *sql.Tx) (int64, error) {
+	var newest int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(updated_at),0) FROM workspace_memories`).Scan(&newest); err != nil {
+		return 0, fmt.Errorf("memory: read the newest change: %w", err)
+	}
+	return max(clock().UnixNano(), newest+1), nil
 }
 
 func (st *Store) SetPinned(ctx context.Context, id string, expectedRevision int64, pinned bool, actor string) error {

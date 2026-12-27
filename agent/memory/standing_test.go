@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 )
 
 // reviewIDs returns the record IDs of a standing review in order.
@@ -75,6 +76,39 @@ func TestStandingReviewShowsEveryRuleAgain(t *testing.T) {
 	if err != nil || len(standing) != 2 || standing[1].Rule != "Use inline Python for bulk edits when faster." {
 		t.Fatalf("standing = %+v %v", standing, err)
 	}
+}
+
+// A clock that stands still for a moment, as the one on Windows does, must not
+// hide a new or changed rule from the next review.
+func TestStandingReviewSeesChangesInOneClockTick(t *testing.T) {
+	st, ctx := openTestStore(t), t.Context()
+	tick := time.Now()
+	clock = func() time.Time { return tick }
+	t.Cleanup(func() { clock = time.Now })
+	review := func(when string) StandingReview {
+		t.Helper()
+		review, changed, err := st.ReviewStanding(ctx)
+		if err != nil || !changed {
+			t.Fatalf("%s: changed=%v err=%v", when, changed, err)
+		}
+		if _, err := st.ChooseStanding(ctx, review, `[{"id":"mem-a","rule":"Rule a."}]`, "s1"); err != nil {
+			t.Fatal(err)
+		}
+		return review
+	}
+	var last Record
+	for _, id := range []string{"mem-a", "mem-b"} {
+		var err error
+		if last, err = st.Remember(ctx, Record{ID: id, Kind: KindPreference, Title: id, Content: "Rule " + id, SourceSessionID: "s1"}); err != nil {
+			t.Fatal(err)
+		}
+		review("after " + id)
+	}
+	last.Content = "Another rule"
+	if _, err := st.Update(ctx, last.ID, last, ActorUser, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	review("after the update")
 }
 
 // A choice saved before every review read all records saw only some of them,
