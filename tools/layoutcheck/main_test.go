@@ -355,3 +355,18 @@ func TestEveryRuleHasAReferenceSection(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyOwnersWatchTheDisk(t *testing.T) {
+	for rel, want := range map[string]int{"core/internal/filewatch": 0, "workspace/livedoc": 0, "tui/editor": 1, "workspace/historyruntime": 1} {
+		c := newChecker(t.TempDir())
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "watch.go", "package p\nimport \"github.com/fsnotify/fsnotify\"\n", parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.checkImports(fset, f, rel+"/watch.go", rel)
+		if got := rules(c); len(got) != want || want == 1 && !strings.HasPrefix(got[0], "LAYOUT-WATCH") {
+			t.Errorf("%s: %v", rel, got)
+		}
+	}
+}

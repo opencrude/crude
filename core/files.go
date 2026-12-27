@@ -52,6 +52,29 @@ func workspaceFilePath(root, path string, missing bool) (string, error) {
 	return path, nil
 }
 
+// workspaceEntryPath is workspaceFilePath for an operation on the entry itself.
+// Only its folder must be free of links: renaming or deleting a link, or
+// refusing its name to a new entry, never touches what the link names.
+func workspaceEntryPath(root, path string, missing bool) (string, error) {
+	if path == "" {
+		path = root
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+	path = filepath.Clean(path)
+	if path == filepath.Clean(root) {
+		return workspaceFilePath(root, path, missing)
+	}
+	if _, err := workspaceFilePath(root, filepath.Dir(path), missing); err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(path); err != nil && (!missing || !os.IsNotExist(err)) {
+		return "", err
+	}
+	return path, nil
+}
+
 func readFileChunk(ctx context.Context, root string, in coreprotocol.FileReadRequest) (coreprotocol.FileChunk, error) {
 	var out coreprotocol.FileChunk
 	if in.Offset != 0 || in.Digest != "" || in.Limit < 0 || in.Limit > coreprotocol.MaxFileChunk {
@@ -289,7 +312,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 				}
 				result = documents.MutateFiles(ctx, fileops.OpApplyEdit, nil, edits.Edits, func() fileops.ResultMsg { return ops.ApplyWorkspaceEdit(edits.Edits) })
 			} else {
-				path, err := workspaceFilePath(root, in.Path, request.Method == coreprotocol.FilesCreate || request.Method == coreprotocol.FilesCreateFolder)
+				path, err := workspaceEntryPath(root, in.Path, request.Method == coreprotocol.FilesCreate || request.Method == coreprotocol.FilesCreateFolder)
 				if err != nil {
 					return nil, err
 				}
@@ -320,7 +343,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 						return ops.DeletePath(path)
 					})
 				case coreprotocol.FilesCopy:
-					target, err := workspaceFilePath(root, in.NewPath, true)
+					target, err := workspaceEntryPath(root, in.NewPath, true)
 					if err != nil {
 						return nil, err
 					}
@@ -332,7 +355,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 					}
 					result = documents.MutateFiles(ctx, fileops.OpCopy, []string{target}, nil, func() fileops.ResultMsg { return ops.CopyPath(path, target) })
 				case coreprotocol.FilesRename:
-					target, err := workspaceFilePath(root, in.NewPath, true)
+					target, err := workspaceEntryPath(root, in.NewPath, true)
 					if err != nil {
 						return nil, err
 					}

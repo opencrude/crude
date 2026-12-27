@@ -539,13 +539,6 @@ func (m *App) Init() tea.Cmd {
 	m.wireLSPDiagnostics()
 	m.syncFileTreeDiagnosticsFromLSP()
 
-	// Hook file tree watcher events into the LSP server so it learns about
-	// disk changes (git checkout, external edits, etc.). Workspace switches
-	// use this exact helper too, keeping startup and replacement in lockstep.
-	if _, connected := m.ws.(shellport.ClientFiles); !connected && m.Tree != nil {
-		m.wireAndStartWorkspaceTreeWatcher(m.Tree.Model)
-	}
-
 	// Kick the async launcher workspace listing for the welcome screen so
 	// the first frame paints immediately (no workspace DB scan on boot).
 	if m.launcher.screen != nil {

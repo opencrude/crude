@@ -36,94 +36,176 @@ func (m *App) openFileFromTree(path string) (tea.Cmd, error) {
 	return m.openEditorTab(path)
 }
 
-// startNewFileInTree starts a small prompt for naming a new file
-// inside the given directory. Opens a focused text-input popup
-// above the active editor. On Enter, the file is created (empty)
-// and the tree is updated.
+// treeMutationMsg brings one finished file change back to Update.
+type treeMutationMsg struct {
+	owner      shellport.Workspace
+	generation uint64
+	result     fileops.ResultMsg
+	paths      []string // the entries that it was about
+	finish     func(fileops.ResultMsg) tea.Cmd
+}
+
+// mutateTree changes files off Update. finish runs on Update, for success and
+// failure, while the workspace is still the same.
+func (m *App) mutateTree(paths []string, run func(shellport.Workspace) fileops.ResultMsg, finish func(fileops.ResultMsg) tea.Cmd) tea.Cmd {
+	owner, generation := m.ws, m.workspaces.switchGen.Load()
+	return func() tea.Msg {
+		return treeMutationMsg{owner: owner, generation: generation, result: run(owner), paths: paths, finish: finish}
+	}
+}
+
+func (m *App) applyTreeMutation(msg treeMutationMsg) tea.Cmd {
+	if m.asyncIOStopped.Load() || msg.owner != m.ws || msg.generation != m.workspaces.switchGen.Load() {
+		return nil
+	}
+	return tea.Batch(m.readTreeAround(msg.result, msg.paths), msg.finish(msg.result))
+}
+
+// readTreeAround reads the folders of paths again after Crude changed them. It
+// does so after a failure too: "already exists" names an entry that the tree
+// must show.
+func (m *App) readTreeAround(result fileops.ResultMsg, paths []string) tea.Cmd {
+	if m.Tree == nil || m.Tree.Model == nil {
+		return nil
+	}
+	if _, connected := m.ws.(shellport.ClientFiles); connected {
+		folders := make(map[string]bool, len(paths))
+		for _, path := range paths {
+			folders[filepath.Dir(path)] = true
+		}
+		return m.treeReader().want(folders, time.Now())
+	}
+	// An in-process workspace reads its own disk.
+	switch {
+	case !result.Succeeded():
+	case result.Op == fileops.OpRename:
+		m.Tree.Model.ApplyLocalMutation(filetree.FileChangeEvent{Type: filetree.FileRenamed, OldPath: result.OldPath, Path: result.NewPath})
+	case result.Op == fileops.OpDelete:
+		m.Tree.Model.ApplyLocalMutation(filetree.FileChangeEvent{Type: filetree.FileDeleted, Path: paths[0]})
+	default:
+		m.Tree.Model.ApplyLocalMutation(filetree.FileChangeEvent{Type: filetree.FileCreated, Path: paths[0]})
+	}
+	return nil
+}
+
+// treeNamePrompt asks for one name. run starts the change; a refusal opens the
+// prompt again with the same name and the reason.
+func (m *App) treeNamePrompt(kind ui.TextPromptKind, title, detail, initial, value string, check func(string) error,
+	paths func(string) []string, run func(shellport.Workspace, string) fileops.ResultMsg, done func(string) tea.Cmd) {
+	prompt := ui.NewTextPromptState(kind, title, detail, initial)
+	if value != "" {
+		prompt.Edit.SetValue(value)
+		prompt.SyncFromEdit()
+	}
+	prompt.SubmitCommand = func(name string) (tea.Cmd, error) {
+		if name == "" {
+			return nil, usertext.InputError("Enter a name.")
+		}
+		if check != nil {
+			if err := check(name); err != nil {
+				return nil, err
+			}
+		}
+		return m.mutateTree(paths(name), func(owner shellport.Workspace) fileops.ResultMsg { return run(owner, name) }, func(result fileops.ResultMsg) tea.Cmd {
+			if result.Succeeded() {
+				return done(name)
+			}
+			if m.TextPrompt != nil || m.focusedPopup() != nil {
+				m.Feedback.NotifyFailure(title+" "+name, result.Err) // the person went on
+				return nil
+			}
+			m.treeNamePrompt(kind, title, detail, initial, name, check, paths, run, done)
+			m.TextPrompt.Error = usertext.Sentence(result.Err.Error())
+			m.refreshTextPrompt()
+			return nil
+		}), nil
+	}
+	m.mountTextPrompt(prompt)
+}
+
+// startNewFileInTree asks for the name of a new empty file in dir, makes it,
+// shows it in the tree and opens it.
 func (m *App) startNewFileInTree(dir string) {
-	m.openTextPrompt(ui.TextPromptNewFile, "New file",
-		"in "+dir, "", func(value string) error {
-			if value == "" {
-				return fmt.Errorf("name cannot be empty")
+	target := func(name string) string { return filepath.Join(dir, name) }
+	m.treeNamePrompt(ui.TextPromptNewFile, "New file", "in "+dir, "", "", nil,
+		func(name string) []string { return []string{target(name)} },
+		func(owner shellport.Workspace, name string) fileops.ResultMsg { return owner.CreateFile(target(name)) },
+		func(name string) tea.Cmd {
+			m.Feedback.NotifyInfo("Created " + name)
+			show := m.showInTree(target(name))
+			open, err := m.openEditorTab(target(name))
+			if err != nil {
+				m.Feedback.NotifyFailure("Could not open "+name, err)
 			}
-			full := filepath.Join(dir, value)
-			msg := m.ws.CreateFile(full)
-			if !msg.Succeeded() {
-				return msg.Err
-			}
-			m.Tree.Model.ApplyLocalMutation(filetree.FileChangeEvent{
-				Type: filetree.FileCreated, Path: full,
-			})
-			m.Feedback.NotifyInfo("Created " + value)
-			// Open the new file in the editor so the user can
-			// start typing immediately.
-			if _, err := m.openEditorTab(full); err != nil {
-				m.Feedback.NotifyFailure("Could not open "+value, err)
-			}
-			return nil
+			return tea.Batch(show, open)
 		})
 }
 
-// startNewFolderInTree starts a small prompt for naming a new
-// folder inside the given directory. On Enter, the folder is
-// created and the tree is updated.
+// startNewFolderInTree asks for the name of a new folder in dir, makes it and
+// shows it in the tree.
 func (m *App) startNewFolderInTree(dir string) {
-	m.openTextPrompt(ui.TextPromptNewFolder, "New folder",
-		"in "+dir, "", func(value string) error {
-			if value == "" {
-				return fmt.Errorf("name cannot be empty")
-			}
-			full := filepath.Join(dir, value)
-			msg := m.ws.CreateFolder(full)
-			if !msg.Succeeded() {
-				return msg.Err
-			}
-			m.Tree.Model.ApplyLocalMutation(filetree.FileChangeEvent{
-				Type: filetree.FileCreated, Path: full,
-			})
-			// Expand the parent so the new folder is visible.
-			m.Tree.Model.ExpandToPath(full)
-			m.Feedback.NotifyInfo("Created folder " + value)
-			return nil
+	target := func(name string) string { return filepath.Join(dir, name) }
+	m.treeNamePrompt(ui.TextPromptNewFolder, "New folder", "in "+dir, "", "", nil,
+		func(name string) []string { return []string{target(name)} },
+		func(owner shellport.Workspace, name string) fileops.ResultMsg {
+			return owner.CreateFolder(target(name))
+		},
+		func(name string) tea.Cmd {
+			m.Feedback.NotifyInfo("Created folder " + name)
+			return m.showInTree(target(name))
 		})
 }
 
-// startRenameInTree starts a rename prompt prefilled with the
-// current name of the path. On Enter, the file or folder is
-// renamed; if it was open in an editor, the tab key is updated
-// to follow the new path.
+// startRenameInTree asks for a new name. Open tabs follow the file.
 func (m *App) startRenameInTree(path string) {
 	if path == "" {
 		return
 	}
 	base := filepath.Base(path)
-	m.openTextPrompt(ui.TextPromptRename, "Rename",
-		path, base, func(value string) error {
-			if value == "" {
-				return fmt.Errorf("name cannot be empty")
+	target := func(name string) string { return filepath.Join(filepath.Dir(path), name) }
+	m.treeNamePrompt(ui.TextPromptRename, "Rename", path, base, "", func(name string) error {
+		if name == base {
+			return usertext.InputError("The name is the same.")
+		}
+		return nil
+	}, func(name string) []string { return []string{path, target(name)} },
+		func(owner shellport.Workspace, name string) fileops.ResultMsg {
+			return owner.RenamePath(path, target(name))
+		},
+		func(name string) tea.Cmd {
+			if err := m.followRelocation(path, target(name)); err != nil {
+				m.Feedback.NotifyFailure("Could not follow "+name, err)
+				return nil
 			}
-			if value == base {
-				return fmt.Errorf("name unchanged")
-			}
-			if err := m.relocateTreePath(path, filepath.Join(filepath.Dir(path), value)); err != nil {
-				return err
-			}
-			m.Feedback.NotifyInfo(fmt.Sprintf("Renamed to %s", value))
-			return nil
+			m.Feedback.NotifyInfo("Renamed to " + name)
+			return m.showInTree(target(name))
 		})
 }
 
-// relocateTreePath renames or moves path to newPath through the workspace
-// file owner and carries open editors with it. Rename, drag and drop, paste
-// and undo all use it, so they keep editors and the tree identical.
-func (m *App) relocateTreePath(path, newPath string) error {
-	msg := m.ws.RenamePath(path, newPath)
-	if !msg.Succeeded() {
-		return msg.Err
+// relocateTreePath moves path to newPath through the workspace file owner and
+// carries open editors with it. Drag and drop, paste and undo use it.
+func (m *App) relocateTreePath(path, newPath string, done func(error) tea.Cmd) tea.Cmd {
+	return m.mutateTree([]string{path, newPath}, func(owner shellport.Workspace) fileops.ResultMsg { return owner.RenamePath(path, newPath) },
+		func(result fileops.ResultMsg) tea.Cmd {
+			err := result.Err
+			if err == nil {
+				err = m.followRelocation(path, newPath)
+			}
+			if err != nil {
+				return done(err)
+			}
+			return tea.Batch(done(nil), m.showInTree(newPath))
+		})
+}
+
+// followRelocation gives open tabs the new path of their file.
+func (m *App) followRelocation(path, newPath string) error {
+	isDir := m.Tree != nil && m.Tree.Model != nil && m.Tree.Model.IsDir(newPath)
+	if !isDir {
+		for tabPath := range m.EditorState.Tabs {
+			isDir = isDir || strings.HasPrefix(tabPath, path+string(filepath.Separator))
+		}
 	}
-	m.Tree.Model.ApplyLocalMutation(filetree.FileChangeEvent{
-		Type: filetree.FileRenamed, OldPath: path, Path: newPath,
-	})
 	type editorRetarget struct {
 		oldPath, newPath string
 		tab              *EditorTab
@@ -140,7 +222,7 @@ func (m *App) relocateTreePath(path, newPath string) error {
 		if tabPath == path {
 			target = newPath
 		}
-		if msg.IsDir {
+		if isDir {
 			rel, err := filepath.Rel(path, tabPath)
 			if err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				target = filepath.Join(newPath, rel)
@@ -170,7 +252,7 @@ func (m *App) relocateTreePath(path, newPath string) error {
 		}
 		m.retitleEditorWindowTab(item.oldPath, item.newPath, item.tab.Editor)
 	}
-	m.retargetViewerTabs(path, newPath, msg.IsDir)
+	m.retargetViewerTabs(path, newPath, true)
 	if len(retargets) > 0 {
 		m.editor.markGitStaleNow()
 	}
@@ -560,16 +642,7 @@ func (m *App) applyTreeDeleteResult(done treeDeleteResultMsg) tea.Cmd {
 		m.Feedback.NotifyFailure("Could not delete "+filepath.Base(path), msg.Err)
 		return nil
 	}
-	var refresh tea.Cmd
-	if m.Tree != nil && m.Tree.Model != nil {
-		if _, connected := m.ws.(shellport.ClientFiles); connected {
-			// A remote tree cannot reload client disk. Refresh the affected
-			// directory explicitly, including dot-folders, without a watcher.
-			refresh = m.Tree.Model.RequestRemoteDirectory(filepath.Dir(path))
-		} else {
-			m.Tree.Model.ApplyLocalMutation(filetree.FileChangeEvent{Type: filetree.FileDeleted, Path: path})
-		}
-	}
+	refresh := m.readTreeAround(msg, []string{path})
 	// Folder deletion also retires the editors of its descendants.
 	for tabPath := range m.EditorState.Tabs {
 		rel, err := filepath.Rel(path, tabPath)

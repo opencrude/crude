@@ -11,7 +11,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/alecthomas/chroma/v2"
-	"github.com/fsnotify/fsnotify"
 
 	"crude/text/textdiff"
 	"crude/text/textencoding"
@@ -206,11 +205,7 @@ type Editor struct {
 	ghost               *editorGhost
 	ghostEdit           *ghostEdit
 
-	watcher      *fsnotify.Watcher
-	watchDir     string
-	watchChanged chan struct{}
-	watchDone    chan struct{}
-	watchMu      sync.Mutex
+	diskChanged bool // see SignalDiskChanged
 
 	diagMu                sync.RWMutex
 	diagnostics           []insight.LSPDiagnostic
@@ -405,9 +400,7 @@ func (e *Editor) OpenBuffer(buf *Buffer) {
 	e.invalidateEditorCaches()
 	e.markDocumentWidthAll()
 	e.initChroma()
-	if e.filePath != "" {
-		e.startWatching()
-	}
+	e.diskChanged = false
 }
 
 // ReplaceDocument replaces the whole buffer text (shared Buffer or local
@@ -459,7 +452,7 @@ func (e *Editor) Close() {
 	e.ClearInlayHints()
 	e.StopSyntax()
 	e.detachDocument()
-	e.stopWatching()
+	e.diskChanged = false
 	e.open = false
 	e.filePath = ""
 	e.title = ""
@@ -479,8 +472,6 @@ func (e *Editor) Retarget(path string) error {
 	if err != nil {
 		return err
 	}
-	primary := e.Primary()
-	primary.stopWatching()
 	if e.buffer != nil {
 		e.buffer.Path, e.buffer.Title = abs, filepath.Base(abs)
 		e.buffer.buf.filePath = abs
@@ -491,7 +482,6 @@ func (e *Editor) Retarget(path string) error {
 		v.filePath, v.title = abs, filepath.Base(abs)
 		v.initChroma()
 	})
-	primary.startWatching()
 	return nil
 }
 

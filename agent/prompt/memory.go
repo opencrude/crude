@@ -241,16 +241,22 @@ type MemoryWork struct {
 // and without this a small model answers the request instead of choosing.
 const memoryChoiceAsk = "\nDo not answer or carry out the request above. Answer with ONLY the JSON array of list numbers for it.\n"
 
+func writeAll(text *strings.Builder, parts ...string) {
+	for _, part := range parts {
+		text.WriteString(part)
+	}
+}
+
 func (w MemoryWork) write(text *strings.Builder) {
 	if w.Project != "" {
-		text.WriteString("\nPROJECT FOLDER\n" + w.Project + "\n")
+		writeAll(text, "\nPROJECT FOLDER\n", w.Project, "\n")
 	}
 	if w.Earlier != "" {
-		text.WriteString("\nEARLIER REQUEST (only to understand the current one)\n" + w.Earlier + "\n")
+		writeAll(text, "\nEARLIER REQUEST (only to understand the current one)\n", w.Earlier, "\n")
 	}
-	text.WriteString("\nREQUEST\n" + w.Request + "\n")
+	writeAll(text, "\nREQUEST\n", w.Request, "\n")
 	if w.Actions != "" {
-		text.WriteString("\nLATEST ACTIONS (tool calls since the last choice, newest last)\n" + w.Actions + "\n")
+		writeAll(text, "\nLATEST ACTIONS (tool calls since the last choice, newest last)\n", w.Actions, "\n")
 	}
 }
 
@@ -262,7 +268,7 @@ func MemoryChoiceList(list string) string { return "MEMORIES AND SESSIONS\n" + l
 func MemoryChoiceUser(has []string, work MemoryWork) string {
 	var text strings.Builder
 	if len(has) > 0 {
-		text.WriteString("\nTHE AGENT HAS ALREADY: " + strings.Join(has, ", ") + "\n")
+		writeAll(&text, "\nTHE AGENT HAS ALREADY: ", strings.Join(has, ", "), "\n")
 	}
 	work.write(&text)
 	text.WriteString(memoryChoiceAsk)
@@ -276,9 +282,10 @@ func MemoryRerankUser(candidates, given string, work MemoryWork) string {
 	var text strings.Builder
 	work.write(&text)
 	if given != "" {
-		text.WriteString("\nTHE AGENT ALREADY HAS (do not choose these, nor a candidate that one of them replaces)\n" + given)
+		text.WriteString("\nTHE AGENT ALREADY HAS (do not choose these, nor a candidate that one of them replaces)\n")
+		text.WriteString(given)
 	}
-	text.WriteString("\nCANDIDATES\n" + candidates + memoryChoiceAsk)
+	writeAll(&text, "\nCANDIDATES\n", candidates, memoryChoiceAsk)
 	return text.String()
 }
 

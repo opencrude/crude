@@ -2,9 +2,9 @@ package filetree
 
 import (
 	"context"
-	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -32,15 +32,13 @@ func TestRemoteRefreshRenewsOnlyBrowsedListings(t *testing.T) {
 	tree.SetDirectoryEntries(nested, nil)
 	tree.Expand(pending)
 	tree.CollapseAll()
-	clear(requests)
-	tree.RefreshRemoteDirectories(nil)
-	if want := map[string]int{root: 1, parent: 1, nested: 1, pending: 1}; !maps.Equal(requests, want) {
-		t.Fatalf("resync requested %v, want %v", requests, want)
+	loaded := tree.LoadedDirectories(nil)
+	slices.Sort(loaded)
+	if want := []string{root, parent, nested, pending}; !slices.Equal(loaded, want) {
+		t.Fatalf("resync names %v, want %v", loaded, want)
 	}
-	clear(requests)
-	tree.RefreshRemoteDirectories(map[string]bool{nested: true, unopened: true, filepath.Join(root, "unknown"): true})
-	if !maps.Equal(requests, map[string]int{nested: 1}) {
-		t.Fatalf("targeted refresh requested %v, want only %q", requests, nested)
+	if got := tree.LoadedDirectories(map[string]bool{nested: true, unopened: true, filepath.Join(root, "unknown"): true}); !slices.Equal(got, []string{nested}) {
+		t.Fatalf("a change names %v, want only %q", got, nested)
 	}
 	if rows := tree.VisibleRows(); len(rows) != 1 || rows[0] != parent {
 		t.Fatalf("refresh changed collapsed rows: %v", rows)
@@ -56,9 +54,6 @@ func TestRemoteModelNeverLoadsClientDisk(t *testing.T) {
 	m := NewRemoteModel(root, func(context.Context, string) tea.Cmd { requests++; return func() tea.Msg { return nil } })
 	if len(m.VisibleNodes()) != 0 || !m.Root.ModTime.IsZero() || m.GitResolver() != nil {
 		t.Fatal("constructor read local metadata")
-	}
-	if err := m.StartWatcher(); err != nil || m.Watcher() != nil {
-		t.Fatal("remote watcher started", err)
 	}
 	m.SetFilter("local")
 	m.ExpandAll()

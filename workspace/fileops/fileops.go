@@ -11,8 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"crude/workspace/fileio"
@@ -125,15 +127,18 @@ func (s *Service) CreateFile(path string) ResultMsg {
 	}
 	defer unlock()
 
-	// Check if file already exists.
-	if _, err := os.Stat(path); err == nil {
+	if msg.Err = fileio.CheckName(path); msg.Err != nil {
+		return msg
+	}
+
+	// Create the file only if the name is free. A link takes its name, also
+	// when its target is gone.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+	if errors.Is(err, fs.ErrExist) {
 		msg.Err = fmt.Errorf("already exists: %s", filepath.Base(path))
 		msg.Detail = "already exists"
 		return msg
 	}
-
-	// Create the file.
-	f, err := os.Create(path)
 	if err != nil {
 		msg.Err = err
 		return msg
@@ -162,8 +167,12 @@ func (s *Service) CreateFolder(path string) ResultMsg {
 	}
 	defer unlock()
 
+	if msg.Err = fileio.CheckName(path); msg.Err != nil {
+		return msg
+	}
+
 	// Check if folder already exists.
-	if _, err := os.Stat(path); err == nil {
+	if _, err := os.Lstat(path); err == nil {
 		msg.Err = fmt.Errorf("already exists: %s", filepath.Base(path))
 		msg.Detail = "already exists"
 		return msg
@@ -212,7 +221,7 @@ func (s *Service) RenamePath(oldPath, newPath string) ResultMsg {
 	defer unlock()
 
 	// Check source exists.
-	srcInfo, err := os.Stat(oldPath)
+	srcInfo, err := os.Lstat(oldPath)
 	if err != nil {
 		msg.Err = fmt.Errorf("source does not exist: %s", filepath.Base(oldPath))
 		msg.Detail = "source not found"
@@ -220,8 +229,13 @@ func (s *Service) RenamePath(oldPath, newPath string) ResultMsg {
 	}
 	msg.IsDir = srcInfo.IsDir()
 
-	// Check target does not exist.
-	if _, err := os.Stat(newPath); err == nil {
+	if msg.Err = fileio.CheckName(newPath); msg.Err != nil {
+		return msg
+	}
+
+	// Check target does not exist. A disk that ignores case finds the source
+	// itself when only the case of its name changes.
+	if target, err := os.Lstat(newPath); err == nil && (!os.SameFile(srcInfo, target) || hasEntry(newPath)) {
 		msg.Err = fmt.Errorf("target already exists: %s", filepath.Base(newPath))
 		msg.Detail = "target exists"
 		return msg
@@ -255,6 +269,9 @@ func (s *Service) CopyPath(oldPath, newPath string) ResultMsg {
 	}
 	if rel, err := filepath.Rel(oldPath, newPath); err == nil && (rel == "." || rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) {
 		msg.Err, msg.Detail = fmt.Errorf("cannot copy %s into itself", filepath.Base(oldPath)), "target inside source"
+		return msg
+	}
+	if msg.Err = fileio.CheckName(newPath); msg.Err != nil {
 		return msg
 	}
 	unlock, ok := fileio.TryLockMutation()
@@ -318,6 +335,12 @@ func (s *Service) CopyPath(oldPath, newPath string) ResultMsg {
 	return msg
 }
 
+// hasEntry reports whether the folder of path lists exactly this name.
+func hasEntry(path string) bool {
+	entries, err := os.ReadDir(filepath.Dir(path))
+	return err != nil || slices.ContainsFunc(entries, func(entry fs.DirEntry) bool { return entry.Name() == filepath.Base(path) })
+}
+
 func copyRegularFile(source, target string, mode os.FileMode) error {
 	in, err := fileio.OpenReadSharedDelete(source)
 	if err != nil {
@@ -355,8 +378,8 @@ func (s *Service) DeletePath(path string) ResultMsg {
 	}
 	defer unlock()
 
-	// Check if path exists.
-	info, err := os.Stat(path)
+	// Check if path exists. Delete a link, never what it names.
+	info, err := os.Lstat(path)
 	if err != nil {
 		msg.Err = fmt.Errorf("does not exist: %s", filepath.Base(path))
 		msg.Detail = "not found"

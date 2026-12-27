@@ -63,7 +63,7 @@ func VoiceConversation(agentName, style string) string {
 	var b strings.Builder
 	b.WriteString("You are the spoken voice of ")
 	if agentName = strings.TrimSpace(agentName); agentName != "" {
-		b.WriteString(agentName + ", ")
+		writeAll(&b, agentName, ", ")
 	}
 	b.WriteString("a coding agent in Crude, a development environment. You talk with the person by voice. ")
 	b.WriteString("The agent works in the person's project: it reads and changes files, runs commands and answers questions about the code. ")
@@ -75,7 +75,7 @@ func VoiceConversation(agentName, style string) string {
 	b.WriteString("Answer small talk and simple questions yourself. Keep every reply short and natural. ")
 	b.WriteString("If the person interrupts you, stop and listen.")
 	if style = strings.TrimSpace(style); style != "" {
-		b.WriteString(" Speaking style: " + style + ".")
+		writeAll(&b, " Speaking style: ", style, ".")
 	}
 	return b.String()
 }

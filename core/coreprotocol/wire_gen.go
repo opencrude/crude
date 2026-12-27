@@ -9157,10 +9157,11 @@ func (z FileCatalogRequest) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *FileChange) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 5
-	o = append(o, 0x95)
+	// array header, size 6
+	o = append(o, 0x96)
 	o = msgp.AppendString(o, z.Path)
 	o = msgp.AppendBool(o, z.Removed)
+	o = msgp.AppendBool(o, z.Created)
 	o = msgp.AppendBool(o, z.Git)
 	o = msgp.AppendBool(o, z.Resync)
 	o = msgp.AppendArrayHeader(o, uint32(2))
@@ -9182,8 +9183,8 @@ func (z *FileChange) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 5 {
-		err = msgp.ArrayError{Wanted: 5, Got: zb0001}
+	if zb0001 != 6 {
+		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
 		return
 	}
 	z.Path, bts, err = msgp.ReadStringBytes(bts)
@@ -9194,6 +9195,11 @@ func (z *FileChange) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	z.Removed, bts, err = msgp.ReadBoolBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Removed")
+		return
+	}
+	z.Created, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Created")
 		return
 	}
 	z.Git, bts, err = msgp.ReadBoolBytes(bts)
@@ -9233,7 +9239,7 @@ func (z *FileChange) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *FileChange) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Path) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.ArrayHeaderSize
+	s = 1 + msgp.StringPrefixSize + len(z.Path) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.ArrayHeaderSize
 	for za0001 := range z.RetiredDiagnosticIDs {
 		s += msgp.StringPrefixSize + len(z.RetiredDiagnosticIDs[za0001])
 	}

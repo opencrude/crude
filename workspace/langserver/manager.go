@@ -110,12 +110,13 @@ type Manager struct {
 	// project observation was complete; watchGap while events are being
 	// lost; stamps record the last metadata observation of each project
 	// file; reconciling and reconcileAgain make one comparison run at a
-	// time; reconciledAt is when the last one started.
+	// time; reconciledAt is when the last one started and reconcileNext is
+	// the earliest start of the next one.
 	watchReady                  bool
 	watchGap                    bool
 	reconciling, reconcileAgain bool
 	watchScanCancel             context.CancelFunc
-	reconciledAt                time.Time
+	reconciledAt, reconcileNext time.Time
 	stamps                      map[string]fileio.FileStamp
 	watchedObservations         map[string]watchedObservation
 	// Assembly (lsp_assembly.go): the published plan, the cached project

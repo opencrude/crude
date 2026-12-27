@@ -8,15 +8,12 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
 	"crude/workspace/gitrepo"
 
-	"github.com/fsnotify/fsnotify"
 	"github.com/go-git/go-git/v5"
 )
 
@@ -57,7 +54,6 @@ const (
 // (nil repo), all queries return GitNone.
 type GitStatusResolver struct {
 	repoPath  string
-	gitDirs   []string
 	statuses  map[string]GitStatus
 	mu        sync.RWMutex
 	refreshMu sync.Mutex
@@ -92,7 +88,6 @@ func NewGitStatusResolver(repoPath string) *GitStatusResolver {
 		root = abs
 	}
 	r.repoPath = root
-	r.gitDirs = repositoryMetadataDirs(r.repoPath)
 
 	// Perform initial status scan. Errors are non-fatal; the resolver will
 	// simply operate with an empty cache until the next successful Refresh.
@@ -274,164 +269,6 @@ func (r *GitStatusResolver) AllStatuses() map[string]GitStatus {
 	result := make(map[string]GitStatus, len(r.statuses))
 	maps.Copy(result, r.statuses)
 	return result
-}
-
-// WatchForChanges watches repository metadata directories and invokes onChange
-// after a short debounce. It deliberately watches directories rather than the
-// index file: Git commonly writes index.lock and atomically renames it over the
-// index, which silently invalidates a file watch. Current-worktree and common
-// refs directories are watched recursively so commits and branch operations
-// are detected for normal and linked worktrees.
-//
-// The returned stop function should be called to shut down the watcher
-// goroutine. If the resolver is in no-op mode (nil repo), WatchForChanges
-// returns nil without starting anything.
-func (r *GitStatusResolver) WatchForChanges(onChange func()) (stop func()) {
-	if r == nil || r.repo == nil || onChange == nil || len(r.gitDirs) == 0 {
-		return nil
-	}
-
-	watcher, err := fsnotify.NewWatcher()
-	if err != nil {
-		return nil
-	}
-	watched := make(map[string]struct{})
-	addDir := func(path string) {
-		path = filepath.Clean(path)
-		if _, ok := watched[path]; ok {
-			return
-		}
-		if info, statErr := os.Stat(path); statErr != nil || !info.IsDir() {
-			return
-		}
-		if addErr := watcher.Add(path); addErr == nil {
-			watched[path] = struct{}{}
-		}
-	}
-	for _, dir := range r.gitDirs {
-		addDir(dir)
-		refs := filepath.Join(dir, "refs")
-		_ = filepath.Walk(refs, func(path string, info os.FileInfo, walkErr error) error {
-			if walkErr == nil && info.IsDir() {
-				addDir(path)
-			}
-			return nil
-		})
-	}
-	if len(watched) == 0 {
-		_ = watcher.Close()
-		return nil
-	}
-
-	stopCh := make(chan struct{})
-	var stopOnce sync.Once
-
-	go func() {
-		defer func() { _ = watcher.Close() }()
-
-		var debounce *time.Timer
-		var debounceC <-chan time.Time
-		const debounceDur = 100 * time.Millisecond
-		resetDebounce := func() {
-			if debounce == nil {
-				debounce = time.NewTimer(debounceDur)
-			} else {
-				if !debounce.Stop() {
-					select {
-					case <-debounce.C:
-					default:
-					}
-				}
-				debounce.Reset(debounceDur)
-			}
-			debounceC = debounce.C
-		}
-
-		for {
-			select {
-			case <-stopCh:
-				if debounce != nil {
-					debounce.Stop()
-				}
-				return
-
-			case event, ok := <-watcher.Events:
-				if !ok {
-					return
-				}
-				if event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename) == 0 {
-					continue
-				}
-				// A newly-created refs subdirectory must join the recursive watch.
-				if event.Op&fsnotify.Create != 0 {
-					addDir(event.Name)
-				}
-				resetDebounce()
-
-			case _, ok := <-watcher.Errors:
-				if !ok {
-					return
-				}
-				// Watcher errors are benign (e.g. removed watch target);
-				// continue running.
-
-			case <-debounceC:
-				debounceC = nil
-				onChange()
-			}
-		}
-	}()
-
-	return func() {
-		stopOnce.Do(func() { close(stopCh) })
-	}
-}
-
-func repositoryMetadataDirs(repoRoot string) []string {
-	gitDir := resolveGitDir(repoRoot)
-	if gitDir == "" {
-		return nil
-	}
-	dirs := []string{gitDir}
-	data, err := os.ReadFile(filepath.Join(gitDir, "commondir"))
-	if err == nil {
-		common := strings.TrimSpace(string(data))
-		if common != "" {
-			if !filepath.IsAbs(common) {
-				common = filepath.Join(gitDir, common)
-			}
-			common = filepath.Clean(common)
-			if common != gitDir {
-				dirs = append(dirs, common)
-			}
-		}
-	}
-	return dirs
-}
-
-func resolveGitDir(repoRoot string) string {
-	dotGit := filepath.Join(repoRoot, ".git")
-	info, err := os.Stat(dotGit)
-	if err != nil {
-		return ""
-	}
-	if info.IsDir() {
-		return filepath.Clean(dotGit)
-	}
-	data, err := os.ReadFile(dotGit)
-	if err != nil {
-		return ""
-	}
-	line := strings.TrimSpace(string(data))
-	const prefix = "gitdir:"
-	if !strings.HasPrefix(strings.ToLower(line), prefix) {
-		return ""
-	}
-	dir := strings.TrimSpace(line[len(prefix):])
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(repoRoot, dir)
-	}
-	return filepath.Clean(dir)
 }
 
 // ---------------------------------------------------------------------------

@@ -38,7 +38,10 @@ func newClientFileTree(m *App) *filetree.Model {
 		sequences[path]++
 		sequence := sequences[path]
 		mu.Unlock()
-		return m.clientIOCommand(parent, func(ctx context.Context) tea.Msg {
+		answer := func(entries []filetree.DirectoryEntry, err error) tea.Msg {
+			return clientTreeDirectoryMsg{generation: generation, latest: func() uint64 { mu.Lock(); defer mu.Unlock(); return sequences[path] }, result: filetree.RemoteDirectoryMsg{Model: model, Path: path, Generation: sequence, Entries: entries, Err: err}}
+		}
+		read := m.clientIOCommand(parent, func(ctx context.Context) tea.Msg {
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
 			entries, err := files.BrowseDirectory(ctx, path)
@@ -46,8 +49,14 @@ func newClientFileTree(m *App) *filetree.Model {
 			for i, e := range entries {
 				converted[i] = filetree.DirectoryEntry{Name: e.Name, Path: e.Path, IsDir: e.IsDir, IsSymlink: e.IsSymlink, ModTime: e.ModTime}
 			}
-			return clientTreeDirectoryMsg{generation: generation, latest: func() uint64 { mu.Lock(); defer mu.Unlock(); return sequences[path] }, result: filetree.RemoteDirectoryMsg{Model: model, Path: path, Generation: sequence, Entries: converted, Err: err}}
+			return answer(converted, err)
 		})
+		return func() tea.Msg {
+			if msg := read(); msg != nil {
+				return msg
+			}
+			return answer(nil, context.Canceled) // the reader waits for an end
+		}
 	})
 	return model
 }
@@ -76,13 +85,14 @@ type clientTreeDirectoryMsg struct {
 	result     filetree.RemoteDirectoryMsg
 }
 
-func (m *App) applyClientTreeDirectory(msg clientTreeDirectoryMsg) {
+func (m *App) applyClientTreeDirectory(msg clientTreeDirectoryMsg) tea.Cmd {
 	if m.asyncIOStopped.Load() || msg.generation != m.workspaces.switchGen.Load() || m.Tree == nil || m.Tree.Model != msg.result.Model {
-		return
+		return nil
 	}
 	if msg.latest != nil {
 		msg.result.Model.InstallRemoteDirectory(msg.result, msg.latest())
 	}
+	return m.settleTreeRead(msg.result)
 }
 
 // The header, panel and connected tree share the same core-owned status read.
@@ -149,24 +159,24 @@ func (m *App) applyCoreFileChanges(changes []coreprotocol.FileChange) tea.Cmd {
 			break
 		}
 	}
+	if len(changes) != 0 {
+		// Working-tree bytes matter just as much as .git metadata. A save can
+		// change M/U/D markers without touching the index or branch files.
+		m.requestGitSnapshot(now)
+	}
 	if _, ok := m.ws.(shellport.ClientFiles); !ok || m.Tree == nil || m.Tree.Model == nil {
 		return nil
 	}
 	paths := make(map[string]bool)
-	if len(changes) != 0 {
-		// Working-tree bytes matter just as much as .git metadata. A save can
-		// change M/U/D markers without touching the index or branch files.
-		m.requestGitSnapshot(time.Now())
-	}
 	for _, change := range changes {
 		if change.Resync {
-			return m.Tree.Model.RefreshRemoteDirectories(nil)
+			return tea.Batch(m.refreshTreeSearch(changes), m.treeReader().want(nil, now))
 		}
 		if change.Path != "" {
 			paths[filepath.Dir(change.Path)] = true
 		}
 	}
-	return m.Tree.Model.RefreshRemoteDirectories(paths)
+	return tea.Batch(m.refreshTreeSearch(changes), m.treeReader().want(paths, now))
 }
 
 func clientDirectoryListing(path string, entries []coreprotocol.ClientDirectoryEntry) pathbrowse.DirectoryListing {

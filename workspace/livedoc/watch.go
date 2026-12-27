@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"crude/agent/worktree"
 	"crude/workspace/docsave"
 	"crude/workspace/document"
+	"crude/workspace/fileio"
 )
 
 // One directory watcher follows atomic replacement as well as in-place writes.
@@ -29,15 +31,24 @@ type documentWatch struct {
 	// for the service lock, which New holds while it adds watches, would
 	// stop every later Add for good.
 	inboxMu sync.Mutex
-	inbox   []watchReport
+	inbox   map[string]fsnotify.Op // by path: a burst on one file is one report
+	lost    bool                   // reports are missing: read every document
 	ready   chan struct{}
 }
 
-// watchReport is one event, or an overflow that loses events.
-type watchReport struct {
-	event    fsnotify.Event
-	overflow bool
-}
+const (
+	// maxWatchReports bounds the inbox. A larger burst reads the open files
+	// once instead.
+	maxWatchReports = 1024
+	// folderWatchBuffer is the memory that Windows needs for each folder.
+	folderWatchBuffer = 16 << 10
+	// Open files are compared with the disk on a short clock, because a
+	// notification can get lost and some disks send none. The checks take one
+	// part in documentLookShare of the time.
+	documentLook        = 2 * time.Second
+	documentLookShare   = 100
+	documentLookLongest = 30 * time.Second
+)
 
 func newDocumentWatch(s *Service) *documentWatch {
 	w := &documentWatch{s: s, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), ready: make(chan struct{}, 1)}
@@ -63,7 +74,9 @@ func (w *documentWatch) add(dir string) error {
 		default:
 		}
 	}
-	return w.walkDirectories(dir, w.watcher.Add)
+	return w.walkDirectories(dir, func(dir string) error {
+		return w.watcher.AddWith(dir, fsnotify.WithBufferSize(folderWatchBuffer))
+	})
 }
 
 func (w *documentWatch) walkDirectories(dir string, visit func(string) error) error {
@@ -143,6 +156,9 @@ func (w *documentWatch) run() {
 	// timer and rereads the file without sleeping under the document lock.
 	truncations := make(map[string]pendingTruncation)
 	var confirm <-chan time.Time
+	seen := make(map[string]fileStamp)
+	look := time.NewTimer(documentLook)
+	defer look.Stop()
 	for {
 		select {
 		case <-w.stop:
@@ -151,27 +167,28 @@ func (w *documentWatch) run() {
 			confirm = w.confirmTruncations(truncations)
 		case <-w.ready:
 			w.inboxMu.Lock()
-			reports := w.inbox
-			w.inbox = nil
+			reports, lost := w.inbox, w.lost
+			w.inbox, w.lost = nil, false
 			w.inboxMu.Unlock()
-			for _, report := range reports {
-				if report.overflow {
-					w.reconcileAll()
-					continue
-				}
-				event := report.event
-				if event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename|fsnotify.Chmod) == 0 {
-					continue
-				}
-				path := filepath.Clean(event.Name)
-				if event.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
+			for path, op := range reports {
+				if op&(fsnotify.Remove|fsnotify.Rename) != 0 {
 					w.forget(path)
 				}
 				w.s.reconcilePath(path, truncations)
 			}
+			if lost {
+				w.reconcileAll()
+			}
 			if confirm == nil && len(truncations) != 0 {
 				confirm = time.After(truncationWindow)
 			}
+		case <-look.C:
+			began := time.Now()
+			w.lookAtDocuments(seen, truncations)
+			if confirm == nil && len(truncations) != 0 {
+				confirm = time.After(truncationWindow)
+			}
+			look.Reset(min(max(documentLook, time.Since(began)*documentLookShare), documentLookLongest))
 		case <-w.wake:
 			w.mu.Lock()
 			if w.watcher != nil {
@@ -186,29 +203,82 @@ func (w *documentWatch) run() {
 // for the service. It ends when the watcher closes.
 func (w *documentWatch) pump(watcher *fsnotify.Watcher) {
 	events, failures := watcher.Events, watcher.Errors
+	muted := fileio.IgnoreNotifications()
 	for events != nil || failures != nil {
-		var report watchReport
+		var path string
+		var op fsnotify.Op
 		select {
 		case event, ok := <-events:
 			if !ok {
 				events = nil
 				continue
 			}
-			report.event = event
+			path, op = filepath.Clean(event.Name), event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename|fsnotify.Chmod)
+			if op == 0 {
+				continue
+			}
 		case _, ok := <-failures:
 			if !ok {
 				failures = nil
 				continue
 			}
-			report.overflow = true
+		}
+		if muted {
+			continue
 		}
 		w.inboxMu.Lock()
-		w.inbox = append(w.inbox, report)
+		if _, known := w.inbox[path]; path == "" || !known && len(w.inbox) >= maxWatchReports {
+			w.inbox, w.lost = nil, true
+		} else if !w.lost {
+			if w.inbox == nil {
+				w.inbox = make(map[string]fsnotify.Op)
+			}
+			w.inbox[path] |= op
+		}
 		w.inboxMu.Unlock()
 		select {
 		case w.ready <- struct{}{}:
 		default:
 		}
+	}
+}
+
+// fileStamp is what a cheap look at a file can tell.
+type fileStamp struct {
+	path string
+	size int64
+	time time.Time
+	gone bool
+}
+
+// lookAtDocuments compares the open files with the disk and reads only those
+// whose stamp changed since the last look.
+func (w *documentWatch) lookAtDocuments(seen map[string]fileStamp, truncations map[string]pendingTruncation) {
+	w.s.mu.Lock()
+	paths := make(map[string]string, len(w.s.docs))
+	for id, d := range w.s.docs {
+		if d.snapshot.Path != "" {
+			paths[id] = d.snapshot.Path
+		}
+	}
+	w.s.mu.Unlock()
+	for id := range seen {
+		if _, open := paths[id]; !open {
+			delete(seen, id)
+		}
+	}
+	for id, path := range paths {
+		stamp := fileStamp{path: path}
+		if info, err := os.Stat(path); err == nil {
+			stamp.size, stamp.time = info.Size(), info.ModTime()
+		} else if stamp.gone = errors.Is(err, os.ErrNotExist); !stamp.gone {
+			continue // it cannot be read now
+		}
+		if old, known := seen[id]; known && old == stamp {
+			continue
+		}
+		seen[id] = stamp
+		w.s.reconcilePath(path, truncations)
 	}
 }
 

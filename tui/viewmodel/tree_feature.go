@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"crude/tui/screens/shelltree"
-	"sync"
 	"time"
 )
 
@@ -11,6 +10,7 @@ import (
 // tree model itself.
 type treeFeature struct {
 	reveal        *treeRevealIntent
+	reads         *treeReads // reads folders again when they change
 	deletePending string
 	deletes       []*treeDeleteOperation
 	movePending   *treeMoveRequest
@@ -18,9 +18,7 @@ type treeFeature struct {
 	lastMove      *treeMove
 	deleteChoice  int
 	hiddenSetting bool
-	hiddenChoice  *bool      // this client's tree toggle; nil follows the setting
-	watcherLifeMu sync.Mutex // fences startup admission against UI shutdown
-	watcherStarts sync.WaitGroup
+	hiddenChoice  *bool // this client's tree toggle; nil follows the setting
 	gitRefreshAt  time.Time
 	screen        *shelltree.Screen
 }

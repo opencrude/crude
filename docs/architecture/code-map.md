@@ -75,7 +75,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `internal/wasmcompile/` | Bounded, cancellable compiler admission and private native-code cache lifecycle for one immutable module per slot. The caller owns imports, instance memory and authority. |
 | `core/` | Retained workspace actors, serialized ingress lanes, snapshot/subscription admission, receipt decisions. `core/attention.go` sends the workspace Errand one notice per Investigate issue; `core/presence.go` elects the shell that shows desktop notifications. |
 | `core/internal/receipts/` | Durable SQLite request journal, exact intent digest, private file permissions and exclusive writer lock. |
-| `core/internal/filewatch/` | Native observation, pinned folder identity, listing interest, coverage promotion and ordered notifications. No analysis or index policy. |
+| `core/internal/filewatch/` | Native observation, pinned folder identity, coverage promotion and ordered notifications. `Listings` owns what shells know of each shown folder and compares it with the disk ([files on disk](../reference/file-sync.md)). No analysis or index policy. |
 | `core/internal/gitservice/` | Typed repository RPCs and checkout selection. Core owns worker admission and composes operations that need live documents or Local History. |
 | `core/internal/rpccall/` | Typed request validation and result encoding shared by core handlers. |
 | `core/remoteaccess/` | Host link identity, paired devices, pairing window and revocation. The app owns the web listener; core owns session admission. |

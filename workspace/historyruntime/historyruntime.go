@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,8 +13,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/fsnotify/fsnotify"
 
 	"crude/types/setting"
 	"crude/workspace/fileio"
@@ -45,9 +42,19 @@ type historyScopeState struct {
 	collisions map[string]bool
 }
 
+// maxPendingChanges bounds the reported files that wait for the worker. One
+// that counts is enough for a snapshot, so the rest need no place.
+const maxPendingChanges = 256
+
 // Service owns capture lifetimes and activity arbitration over the borrowed store.
 type Service struct {
-	root   string
+	root string
+	// changes and lost bring the project watcher's reports. Local History has
+	// no watcher of its own: a second one for every folder costs memory and
+	// can disagree with the first.
+	changes chan string
+	lost    chan struct{}
+
 	store  *localhistory.Store
 	logger Logger
 
@@ -85,11 +92,33 @@ type Service struct {
 // seconds; maintenance must not take the store from them.
 const maintenanceQuietPeriod = 30 * time.Second
 
+// captureRest is how many times its own length a capture of outside changes
+// waits before the next one.
+const captureRest = 10
+
 // New constructs an idle history service; Stop joins work before its store closes.
 func New(root string, store *localhistory.Store, logger Logger) *Service {
 	return &Service{
 		root: root, store: store, logger: logger, active: make(map[string]*historyScopeState),
+		changes: make(chan string, maxPendingChanges), lost: make(chan struct{}, 1),
 		leases: make(map[string]int), reopened: make(map[string]bool),
+	}
+}
+
+// FileChanged reports that a file changed on disk. It never waits.
+func (s *Service) FileChanged(path string) {
+	select {
+	case s.changes <- path:
+	default:
+		s.FilesLost()
+	}
+}
+
+// FilesLost reports that any file can have changed. It never waits.
+func (s *Service) FilesLost() {
+	select {
+	case s.lost <- struct{}{}:
+	default:
 	}
 }
 
@@ -120,8 +149,8 @@ func (s *Service) UpdateSettings(settings setting.LocalHistory) {
 	}
 }
 
-// One worker owns the watcher and any restart. Even while a snapshot or a
-// synchronous notification blocks, only the latest settings need a new watch.
+// One worker owns the captures and any restart. Even while a snapshot or a
+// synchronous notification blocks, only the latest settings need a new run.
 func (s *Service) runSettings() {
 	s.mu.Lock()
 	for !s.stopping && s.settings.EnabledValue() {
@@ -133,7 +162,7 @@ func (s *Service) runSettings() {
 		cancel()
 		s.mu.Lock()
 		if generation == s.generation {
-			break // Watch failed or closed; do not retry in a loop.
+			break // The store failed; do not retry in a loop.
 		}
 	}
 	close(s.done)
@@ -221,18 +250,8 @@ func (s *Service) run(ctx context.Context, generation uint64, settings setting.L
 		s.setError(generation, err)
 		return
 	}
-	watcher, err := fsnotify.NewWatcher()
-	if err != nil {
-		s.setError(generation, err)
-		return
-	}
-	defer watcher.Close()
 	ignore, err := s.store.IgnoreFilter(historyOptions(settings, "", "", ""))
 	if err != nil {
-		s.setError(generation, err)
-		return
-	}
-	if err := addHistoryWatchDirs(ctx, s.root, s.root, watcher, ignore); err != nil {
 		s.setError(generation, err)
 		return
 	}
@@ -254,9 +273,13 @@ func (s *Service) run(ctx context.Context, generation uint64, settings setting.L
 	pruneDue := true
 	var timer *time.Timer
 	var timerC <-chan time.Time
+	var took time.Duration // the last capture of outside changes
 	resetTimer := func() {
+		// A capture reads the whole project. While files keep changing it
+		// takes a small part of the time.
+		wait := max(debounce, min(took*captureRest, reconcile))
 		if timer == nil {
-			timer = time.NewTimer(debounce)
+			timer = time.NewTimer(wait)
 		} else {
 			if !timer.Stop() {
 				select {
@@ -264,7 +287,7 @@ func (s *Service) run(ctx context.Context, generation uint64, settings setting.L
 				default:
 				}
 			}
-			timer.Reset(debounce)
+			timer.Reset(wait)
 		}
 		timerC = timer.C
 	}
@@ -275,41 +298,30 @@ func (s *Service) run(ctx context.Context, generation uint64, settings setting.L
 				timer.Stop()
 			}
 			return
-		case event, ok := <-watcher.Events:
-			if !ok {
-				return
-			}
-			rel, relErr := filepath.Rel(s.root, event.Name)
+		case <-s.lost:
+			resetTimer()
+		case path := <-s.changes:
+			rel, relErr := filepath.Rel(s.root, path)
 			if relErr != nil {
 				continue
 			}
-			info, statErr := os.Lstat(event.Name)
-			isDir := statErr == nil && info.IsDir()
-			if ignore(filepath.ToSlash(rel), isDir) {
+			info, statErr := os.Lstat(path)
+			if ignore(filepath.ToSlash(rel), statErr == nil && info.IsDir()) {
 				continue
-			}
-			if event.Op&fsnotify.Create != 0 && isDir {
-				_ = addHistoryWatchDirs(ctx, s.root, event.Name, watcher, ignore)
 			}
 			// SnapshotIfChanged reconciles the complete tree. A debounce
 			// deadline is sufficient even for a burst of unique paths.
 			resetTimer()
-		case err, ok := <-watcher.Errors:
-			if !ok {
-				return
-			}
-			if err != nil {
-				s.setError(generation, err)
-				resetTimer()
-			}
 		case <-timerC:
 			timerC = nil
 			// While agents work, their turns record message scopes and
 			// operation receipts. The next reconciliation covers any gap.
 			if settings.CaptureExternalValue() && !s.agentsWorking() {
+				began := time.Now()
 				if _, changed, _ := s.captureIfChanged(ctx, historyOptions(settings, "external_change", "External workspace changes", "")); changed {
 					pruneDue = true
 				}
+				took = time.Since(began)
 			}
 		case <-ticker.C:
 			maintenanceCtx, ok := s.beginMaintenance(ctx)
@@ -327,25 +339,6 @@ func (s *Service) run(ctx context.Context, generation uint64, settings setting.L
 			s.endMaintenance()
 		}
 	}
-}
-
-func addHistoryWatchDirs(ctx context.Context, workspaceRoot, start string, watcher *fsnotify.Watcher, ignore func(string, bool) bool) error {
-	return filepath.WalkDir(start, func(path string, entry fs.DirEntry, err error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if err != nil {
-			return err
-		}
-		if !entry.IsDir() {
-			return nil
-		}
-		rel, _ := filepath.Rel(workspaceRoot, path)
-		if path != workspaceRoot && ignore(filepath.ToSlash(rel), true) {
-			return filepath.SkipDir
-		}
-		return watcher.Add(path)
-	})
 }
 
 func (s *Service) captureIfChanged(ctx context.Context, opts localhistory.SnapshotOptions) (localhistory.Manifest, bool, error) {

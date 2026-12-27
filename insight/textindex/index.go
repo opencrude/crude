@@ -159,6 +159,15 @@ func New(root string, memoryLimit int64) *Index {
 		updates: make(chan string, 1024), rescan: make(chan struct{}, 1)}
 }
 
+// The worker rests restFactor times its last work, so files that change all
+// the time take a fifth of one processor at most. Work after a quiet time
+// starts at once.
+const (
+	restFactor        = 4
+	longestBuildRest  = 30 * time.Second
+	longestUpdateRest = 500 * time.Millisecond
+)
+
 // Start builds the index on its own worker and then applies changes in
 // order. It runs once; later calls and calls after Close do nothing.
 func (x *Index) Start() {
@@ -177,16 +186,48 @@ func (x *Index) run(ctx context.Context) {
 	if !x.rebuild(ctx) {
 		return
 	}
+	rescan := x.rescan // nil while a build rests
+	var rested <-chan time.Time
+	rest := func() { rescan, rested = nil, time.After(min(x.Stats().BuildTime*restFactor, longestBuildRest)) }
+	rest()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-x.rescan:
+		case <-rested:
+			rescan, rested = x.rescan, nil
+		case <-rescan:
 			if !x.rebuild(ctx) {
 				return
 			}
+			rest()
 		case path := <-x.updates:
-			x.refresh(ctx, path)
+			began := time.Now()
+			for path := range x.queued(path) {
+				if ctx.Err() != nil {
+					return
+				}
+				x.refresh(ctx, path)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(min(time.Since(began)*restFactor, longestUpdateRest)):
+			}
+		}
+	}
+}
+
+// queued returns first and the other paths that wait, each one once. A file
+// that changed a hundred times is read once.
+func (x *Index) queued(first string) map[string]struct{} {
+	paths := map[string]struct{}{first: {}}
+	for {
+		select {
+		case path := <-x.updates:
+			paths[path] = struct{}{}
+		default:
+			return paths
 		}
 	}
 }

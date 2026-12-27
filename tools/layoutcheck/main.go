@@ -534,6 +534,10 @@ var workspaceLeafOwners = []string{
 	"workspace/projectcontext", "workspace/projectstore", "workspace/workstatus",
 }
 
+// diskWatchers are the only packages that ask the system for file
+// notifications. Every other view gets its news from them.
+var diskWatchers = []string{"core/internal/filewatch", "workspace/livedoc", "app/internal/configfile"}
+
 // checkImports reads all production variants, not just Imports for this host.
 // Tests may drive the real composition path without adding a product dependency.
 func (c *checker) checkImports(fset *token.FileSet, f *ast.File, file, rel string) {
@@ -545,6 +549,11 @@ func (c *checker) checkImports(fset *token.FileSet, f *ast.File, file, rel strin
 			continue
 		}
 		dep, local := strings.CutPrefix(ip, module+"/")
+		if ip == "github.com/fsnotify/fsnotify" && !slices.Contains(diskWatchers, rel) {
+			c.add("LAYOUT-WATCH", fmt.Sprintf("%s:%d", file, fset.Position(spec.Pos()).Line), ip,
+				fmt.Sprintf("%s starts another watch of the disk", rel),
+				"Use the reports of core/internal/filewatch; read docs/reference/file-sync.md.")
+		}
 		if !local {
 			continue
 		}

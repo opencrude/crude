@@ -38,6 +38,10 @@ type TreeRefreshDoneMsg struct {
 	Err      error
 }
 
+// TreeRefreshMsg asks the owner of a connected tree to read every open folder
+// again.
+type TreeRefreshMsg struct{ Model *Model }
+
 // ---------------------------------------------------------------------------
 // TreeMsg carries messages routed through the tree's event loop
 // ---------------------------------------------------------------------------
@@ -62,13 +66,6 @@ type TreeMouseMsg struct {
 
 func (TreeMouseMsg) treeMsg() {}
 
-// TreeWatcherMsg wraps a file system watcher event.
-type TreeWatcherMsg struct {
-	Event FileChangeEvent
-}
-
-func (TreeWatcherMsg) treeMsg() {}
-
 // TreeGitRefreshMsg carries one exact asynchronous status scan back to the
 // model that requested it. Model identity and generation reject retired or
 // superseded results after a workspace switch or coalesced refresh.
@@ -80,12 +77,6 @@ type TreeGitRefreshMsg struct {
 }
 
 func (TreeGitRefreshMsg) treeMsg() {}
-
-// TreeGitChangedMsg is emitted by the repository-metadata watcher. The app
-// verifies Model ownership before scheduling filesystem I/O as a tea.Cmd.
-type TreeGitChangedMsg struct {
-	Model *Model
-}
 
 // TreeWidthMsg signals a sidebar width change.
 type TreeWidthMsg struct {
@@ -123,10 +114,6 @@ func (m *Model) Update(msg TreeMsg) tea.Cmd {
 
 	case TreeMouseMsg:
 		return m.handleMouse(msg.Mouse)
-
-	case TreeWatcherMsg:
-		m.ProcessWatcherEvent(msg.Event)
-		return nil
 
 	case TreeGitRefreshMsg:
 		return m.applyGitRefresh(msg)
@@ -601,7 +588,7 @@ func (m *Model) FilterActive() bool {
 func (m *Model) RefreshFromDisk() tea.Cmd {
 	rootPath := m.RootPath()
 	if m.noLocalIO {
-		return m.RequestRemoteDirectory(rootPath)
+		return func() tea.Msg { return TreeRefreshMsg{Model: m} }
 	}
 
 	return func() tea.Msg {

@@ -144,6 +144,15 @@ configures its startup attribute. Terminals, agent commands, and developer
 tools share that implementation; each caller still owns its process lifetime.
 The gate reads native-only sources on every host.
 
+<a id="layout-watch"></a>
+### LAYOUT-WATCH: few owners watch the disk
+
+Only `core/internal/filewatch` (the project), `workspace/livedoc` (open files)
+and `app/internal/configfile` (settings) import the file notification library.
+Another watcher is a second answer to "what is on the disk", and it can lose
+events that the first one has. Everything else follows
+[files on disk](file-sync.md).
+
 <a id="layout-fixture"></a>
 ### LAYOUT-FIXTURE: keep the test shell small
 

@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -50,44 +49,5 @@ func TestTreeScrollbarHasContentGutter(t *testing.T) {
 		if sb.Char == ' ' || sb.Char == 0 {
 			t.Fatalf("row %d expected scrollbar glyph at col %d", y, contentW)
 		}
-	}
-}
-
-func TestProcessWatcherEventCallsBackOutsideTreeLock(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "main.go")
-	if err := os.WriteFile(path, []byte("package main\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	model := NewFileTreeModel(dir)
-	callbackDone := make(chan struct{})
-	model.SetOnFileChanged(func(filePath string, changeType int) {
-		if filePath != path || changeType != 2 {
-			t.Errorf("callback=(%q,%d), want (%q,2)", filePath, changeType, path)
-		}
-		_ = model.VisibleNodes()
-		_ = model.RootPath()
-		close(callbackDone)
-	})
-
-	go model.ProcessWatcherEvent(FileChangeEvent{Type: FileModified, Path: path})
-	select {
-	case <-callbackDone:
-	case <-time.After(time.Second):
-		t.Fatal("watcher callback deadlocked against tree readers")
-	}
-}
-
-func TestWatcherStopIsIdempotent(t *testing.T) {
-	w := NewWatcher(t.TempDir())
-	if err := w.Start(); err != nil {
-		t.Fatal(err)
-	}
-	w.Stop()
-	w.Stop()
-	select {
-	case <-w.Done():
-	case <-time.After(time.Second):
-		t.Fatal("watcher Done channel was not closed")
 	}
 }

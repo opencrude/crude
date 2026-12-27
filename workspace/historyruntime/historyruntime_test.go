@@ -321,8 +321,14 @@ func TestHistoryServiceCapturesExternalAndReconciledChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "external.txt"), []byte("outside"), 0o644); err != nil {
+	external := filepath.Join(root, "external.txt")
+	if err := os.WriteFile(external, []byte("outside"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	// The project watcher reports it. Far more reports than the queue holds
+	// cost one snapshot and never block the reporter.
+	for range 10 * maxPendingChanges {
+		service.FileChanged(external)
 	}
 	waitHistory(t, func() bool { records, _ := store.Timeline(100); return len(records) > len(before) })
 	records, err := store.Timeline(100)

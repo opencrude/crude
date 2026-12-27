@@ -204,7 +204,7 @@ func TestPDFFileFollowsRenameAndDelete(t *testing.T) {
 	view := app.activePDFView()
 	pumpPDF(t, app, sink, func() bool { return len(view.Info().Pages) == 4 })
 	renamed := filepath.Join(ws.RootPath, "after.pdf")
-	if err := app.relocateTreePath(path, renamed); err != nil {
+	if err := relocateNow(t, app, path, renamed); err != nil {
 		t.Fatal(err)
 	}
 	tab := app.Win.ActiveTab()

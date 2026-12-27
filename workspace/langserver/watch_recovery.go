@@ -15,6 +15,13 @@ import (
 // their stamps while file events are being lost.
 const watchReconcileEvery = 2 * time.Second
 
+// A comparison reads the metadata of every known file. The next one waits
+// reconcileRest times its length, at most reconcileLongest.
+const (
+	reconcileRest    = 4
+	reconcileLongest = 5 * time.Second
+)
+
 // stampInventoryLocked records the files of a new inventory that have no
 // stamp yet, off the lock.
 func (m *Manager) stampInventoryLocked(inventory *analysisInventory) {
@@ -108,6 +115,19 @@ func (m *Manager) reconcileFiles(ctx context.Context) {
 	}()
 	for {
 		m.mu.Lock()
+		wait := time.Until(m.reconcileNext)
+		m.mu.Unlock()
+		if wait > 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+		}
+		began := time.Now()
+		m.mu.Lock()
+		// This comparison serves every request until now.
+		m.reconcileAgain = false
 		known := maps.Clone(m.stamps)
 		var listed []string
 		if m.inventory != nil {
@@ -149,6 +169,7 @@ func (m *Manager) reconcileFiles(ctx context.Context) {
 		}
 		m.notifyWatchedFiles(ctx, files, watchDelivery{reconciled: true})
 		m.mu.Lock()
+		m.reconcileNext = time.Now().Add(min(time.Since(began)*reconcileRest, reconcileLongest))
 		if !m.reconcileAgain || m.closed || ctx.Err() != nil {
 			m.mu.Unlock()
 			return

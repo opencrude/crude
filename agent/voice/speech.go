@@ -314,7 +314,8 @@ func Speakable(markdown string) string {
 				return false
 			case mdsyntax.List:
 				if n.Ordered {
-					b.WriteString(line[n.Children[0].Marker.Start:n.Children[0].Marker.End] + " ")
+					b.WriteString(line[n.Children[0].Marker.Start:n.Children[0].Marker.End])
+					b.WriteByte(' ')
 				}
 			case mdsyntax.HTMLBlock:
 				b.WriteString(line[n.Start:n.End])

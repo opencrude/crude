@@ -288,6 +288,7 @@ most often broken there.
 | Local History, undo, restore | [local history](docs/reference/local-history.md) | Preview first; mandatory safety snapshot; fail closed |
 | Network, timeouts, TLS | [network](docs/reference/network.md) | Proxy failure never falls back to direct |
 | Core/shell protocol, shared documents | [core client protocol](docs/reference/core-client-protocol.md), [shell port](docs/reference/shell-port.md) | Shells are detached mirrors, never a second authority |
+| File tree, file searches, watching the disk, writing files | [files on disk](docs/reference/file-sync.md) | A notification only says "look"; every queue and retry has a limit |
 | Async I/O, workspace switch, shutdown | [async lifecycle](docs/reference/async-lifecycle.md) | Owner + generation on every async result |
 | Release updates and installation | [release updates](docs/reference/updates.md) | Development builds never check; installation never forces a restart |
 | Process crashes and fatal logs | [crash reports](docs/reference/crash-reports.md) | Write before cleanup; keep runtime fatal capture and TUI recovery connected |

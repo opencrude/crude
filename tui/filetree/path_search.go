@@ -221,6 +221,29 @@ func NewSearchModelFromBase(base *Model, matches []PathMatch) *Model {
 	return m
 }
 
+// KeepPlace gives a new projection of the same search the selection, the closed
+// folders and the scroll position of the old one.
+func (m *Model) KeepPlace(old *Model) {
+	old.mu.RLock()
+	var closed []string
+	for path, node := range old.nodes {
+		if node.IsDir && !node.IsExpanded {
+			closed = append(closed, path)
+		}
+	}
+	selected, offset, height := old.selectedPath, old.scrollOffset, old.visibleHeight
+	old.mu.RUnlock()
+	for _, path := range closed {
+		m.Collapse(path)
+	}
+	m.mu.Lock()
+	m.visibleHeight = height
+	m.mu.Unlock()
+	if selected != "" && m.SelectVisible(selected) {
+		m.SetScrollOffset(offset)
+	}
+}
+
 // RefreshStatusFrom updates only presentation metadata on an existing search
 // projection. Its selection, disclosure and scroll remain privately owned.
 func (m *Model) RefreshStatusFrom(base *Model) {

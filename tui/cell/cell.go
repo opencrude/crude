@@ -16,6 +16,8 @@ package cell
 import (
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ---------------------------------------------------------------------------
@@ -430,8 +432,24 @@ func NewWideCell(ch rune, fg, bg Color, attr Attrs) Cell {
 // already applied (bidi.TerminalText). width is the measured terminal
 // advance for the whole cluster.
 func NewClusterCell(cluster string, width int, fg, bg Color, attr Attrs) Cell {
+	cluster = SafeCluster(cluster)
 	r := firstRune(cluster)
 	return Cell{Char: r, Content: cluster, Width: uint8(width), FG: fg, BG: bg, Attr: attr}
+}
+
+// SafeCluster returns cluster with a mark for each part that is not valid text
+// and for each control character. A file name on Linux can hold any bytes. A
+// terminal that gets them can lose its place in the row or obey them.
+func SafeCluster(cluster string) string {
+	if len(cluster) == 1 && cluster[0] >= ' ' && cluster[0] < 0x7f || utf8.ValidString(cluster) && !strings.ContainsFunc(cluster, unicode.IsControl) {
+		return cluster
+	}
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return utf8.RuneError
+		}
+		return r // Map reads a broken byte as RuneError
+	}, cluster)
 }
 
 // firstRune returns the first rune of s, or 0 if empty.

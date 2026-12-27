@@ -404,7 +404,7 @@ func TestImageFileRestoresPaneAndFollowsRename(t *testing.T) {
 	path := writeImageFixture(t, ws.RootPath, "before.png")
 	openImageFromTree(t, app, path)
 	renamed := filepath.Join(ws.RootPath, "after.png")
-	if err := app.relocateTreePath(path, renamed); err != nil {
+	if err := relocateNow(t, app, path, renamed); err != nil {
 		t.Fatal(err)
 	}
 	if tab := app.Win.ActiveTab(); !isImageTab(tab) || tab.Resource.ID != renamed || tab.DisplayTitle != "after.png" {

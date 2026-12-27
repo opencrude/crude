@@ -52,9 +52,7 @@ func TestScopeObservesWhileRecursiveAdmissionPending(t *testing.T) {
 	}
 	defer w.Close()
 	defer close(release)
-	owner := coreprotocol.Owner{ClientID: "browser", Epoch: 1}
-	w.Attach(owner)
-	if err := w.Observe(t.Context(), owner, path); err != nil {
+	if err := w.Observe(t.Context(), path); err != nil {
 		t.Fatal(err)
 	}
 	close(analysis)
@@ -123,9 +121,7 @@ func TestScopeRejectsReplacementDuringRecursiveAdmission(t *testing.T) {
 	// Browse must not install a watch in the replacement. No producer may start.
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	owner := coreprotocol.Owner{ClientID: "browser", Epoch: 1}
-	w.Attach(owner)
-	if err := w.Observe(ctx, owner, root); err == nil {
+	if err := w.Observe(ctx, root); err == nil {
 		t.Error("admitted a listing in the replacement root")
 	}
 	w.Close()

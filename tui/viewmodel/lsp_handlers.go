@@ -1,11 +1,7 @@
 package viewmodel
 
 import (
-	"context"
 	"fmt"
-	"time"
-
-	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/editor"
 	"crude/types/insight"
@@ -140,26 +136,6 @@ func (m *App) syncFileTreeDiagnosticsFromLSP() {
 	m.wireLSPDiagnostics()
 	m.Tree.Model.ClearDiagnostics()
 	m.drainLSPDiagnostics()
-}
-
-// handleFileWatcherEvent processes a file system change that arrived through
-// the event bus from the file watcher goroutine. Forwards the change to the
-// LSP server for re-analysis.
-func (m *App) handleFileWatcherEvent(msg workspace.FileWatcherMsg) tea.Cmd {
-	if m.ws.LSPMgr() == nil {
-		return nil
-	}
-	lspMgr := m.ws.LSPMgr()
-	if tab := m.EditorState.Tabs[msg.FilePath]; tab != nil && tab.Editor != nil {
-		// Inactive unsaved buffers remain editor-owned, not watcher-owned overlays.
-		tab.Editor.SignalDiskChanged()
-	}
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		lspMgr.NotifyWatchedFilesChanged(ctx, msg.FilePath, msg.ChangeType)
-		return nil
-	}
 }
 
 // startLSPForWorkspace explicitly resumes intelligence for open editor buffers.

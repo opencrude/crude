@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 
 	"crude/text/textencoding"
@@ -180,12 +181,26 @@ func (s *Service) renameDocumentsLocked(paths []string, run func() fileops.Resul
 	fail := func(err error) fileops.ResultMsg {
 		return fileops.ResultMsg{Op: fileops.OpRename, Err: err, Detail: "shared relocation refused; no files changed"}
 	}
-	if len(paths) != 2 || !filepath.IsAbs(paths[0]) || !filepath.IsAbs(paths[1]) || paths[0] == paths[1] || PathUnder(paths[0], paths[1]) {
+	if len(paths) != 2 || !filepath.IsAbs(paths[0]) || !filepath.IsAbs(paths[1]) || paths[0] == paths[1] {
 		return fail(fmt.Errorf("invalid shared relocation paths"))
 	}
 	source, target := filepath.Clean(paths[0]), filepath.Clean(paths[1])
-	if _, err := os.Lstat(target); !os.IsNotExist(err) {
-		return fail(fmt.Errorf("relocation destination exists or is inaccessible"))
+	info, err := os.Lstat(source)
+	if err != nil {
+		return fail(err)
+	}
+	recased := onlyCaseChanges(source, target, info)
+	if !recased {
+		if PathUnder(source, target) {
+			return fail(fmt.Errorf("invalid shared relocation paths"))
+		}
+		if _, err := os.Lstat(target); !os.IsNotExist(err) {
+			return fail(fmt.Errorf("relocation destination exists or is inaccessible"))
+		}
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		// Open files have real paths, so none of them is below a link.
+		return run()
 	}
 	intent := &documentRelocation{Source: source, Target: target, Preimages: make(map[string]documentPathPreimage)}
 	pre, err := documentPreimage(source)
@@ -195,7 +210,7 @@ func (s *Service) renameDocumentsLocked(paths []string, run func() fileops.Resul
 	intent.Preimages[source] = pre
 	staged := []*liveDocument{}
 	for _, d := range s.docs {
-		if PathUnder(target, d.snapshot.Path) {
+		if !recased && PathUnder(target, d.snapshot.Path) {
 			return fail(fmt.Errorf("relocation destination has retained document %s", d.snapshot.Path))
 		}
 		if !PathUnder(source, d.snapshot.Path) {
@@ -241,6 +256,29 @@ func (s *Service) renameDocumentsLocked(paths []string, run func() fileops.Resul
 	return result
 }
 
+// onlyCaseChanges reports a rename that changes only the case of a name on a
+// disk that ignores case. Both paths then name the same entry.
+func onlyCaseChanges(source, target string, info os.FileInfo) bool {
+	if source == target || !strings.EqualFold(source, target) {
+		return false
+	}
+	other, err := os.Lstat(target)
+	return err == nil && os.SameFile(info, other)
+}
+
+// entryExists reports whether the entry exists under this spelling. Lstat alone
+// finds an entry under any case on some disks.
+func entryExists(path string) (bool, error) {
+	if _, err := os.Lstat(path); err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	return slices.ContainsFunc(entries, func(entry os.DirEntry) bool { return entry.Name() == filepath.Base(path) }), err
+}
+
 func (s *Service) recoverRelocationsLocked() error {
 	groups := map[string]*documentRelocation{}
 	for _, d := range s.docs {
@@ -249,10 +287,11 @@ func (s *Service) recoverRelocationsLocked() error {
 		}
 	}
 	for _, intent := range groups {
-		_, srcErr := os.Lstat(intent.Source)
-		_, dstErr := os.Lstat(intent.Target)
-		moved := os.IsNotExist(srcErr) && dstErr == nil
-		original := srcErr == nil && os.IsNotExist(dstErr)
+		atSource, srcErr := entryExists(intent.Source)
+		atTarget, dstErr := entryExists(intent.Target)
+		known := srcErr == nil && dstErr == nil
+		moved := known && !atSource && atTarget
+		original := known && atSource && !atTarget
 		valid := moved || original
 		for path, pre := range intent.Preimages {
 			check := path

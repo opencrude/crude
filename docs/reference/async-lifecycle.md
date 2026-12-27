@@ -40,9 +40,9 @@ status worker, not an RPC on Update.
   already executing on Bubble Tea's `Update` goroutine. File mutations return
   `fileops.ResultMsg` directly, terminal close is command-owned, and OSC
   title publication runs from a `tea.Cmd`; reintroducing an event echo on any
-  of those paths can deadlock `Program.Send`. Manual tree mutations use
-  `ApplyLocalMutation`; only real background watcher events use
-  `ProcessWatcherEvent`. Backend agent events enter the TUI through its FIFO
+  of those paths can deadlock `Program.Send`. The tree changes files in
+  commands (`App.mutateTree`) and then reads the folders again; see
+  [files on disk](file-sync.md). Backend agent events enter the TUI through its FIFO
   message pump so session teardown never waits on the active `Update`.
   File-tree delete confirmation returns a joined, cancellable command. Safety
   snapshots and deletion run off Update through the original core attachment.
@@ -257,13 +257,12 @@ callback before it starts; once running, its caller waits for the callback to
 finish before returning and reading captured results. A cancelled snapshot must
 not keep writing caller-owned result memory after the caller has returned.
 
-- **A workspace switch is an explicit generation boundary.** Stop the old tree
-  watcher first; cancel search without replacing its monotonic ID service;
+- **A workspace switch is an explicit generation boundary.** Cancel search without replacing its monotonic ID service;
   invalidate git/launcher/editor-git/LSP callbacks and request contexts; close every
-  distinct editor watcher and project-bound overlay; clear the old input draft;
+  distinct editor and project-bound overlay; clear the old input draft;
   then rebuild managers and projections. Validate the target directory and DB
   before teardown, apply its effective theme before construction, and build
-  the root tree plus recursive watcher asynchronously with generation checks.
+  the root tree asynchronously with generation checks.
   Terminal IDs are process-wide monotonic so queued old-manager messages cannot
   target a replacement PTY.
 - **UI shutdown owns UI resources.** `App.StopAsyncIO` flushes drafts, rejects
@@ -272,14 +271,13 @@ not keep writing caller-owned result memory after the caller has returned.
   not a topic ACK and grants no normal Update authority; a newer revision must be
   observed again before another shutdown command. Read refusal retains the draft,
   and uncertain commands are inspected under their original IDs, never replayed.
-  It then rejects
-  new tree-watcher starts, joins accepted startup work, then closes the tree and
-  every distinct editor watcher. It is idempotent. Closing `Workspace` cannot
+  It then closes every distinct editor. It is idempotent. Closing `Workspace` cannot
   release TUI-owned editors; real-shell test fixtures must invoke the same UI
-  teardown and standalone editor fixtures must register `Editor.Close`. Leaked
-  fsnotify instances exhaust Linux inotify limits and make later watcher tests
-  fail with EMFILE even though they pass in isolation; never hide that with
-  retries, sleeps, skipped assertions or raised OS limits.
+  teardown and standalone editor fixtures must register `Editor.Close`. Editors
+  hold no file watcher: the core watches the files of open documents. A core that
+  a test does not close leaks its watchers, which exhausts Linux inotify limits
+  and makes later tests fail with EMFILE. Never hide that with retries, sleeps,
+  skipped assertions or raised OS limits.
 - **Collaboration shares the current workspace database lifetime.** Prepare the
   target collaboration attachment before switch teardown. Detach old sessions and
   release their store's runtime locks before closing its borrowed SQL handle;

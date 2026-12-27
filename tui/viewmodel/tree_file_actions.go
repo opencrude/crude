@@ -95,7 +95,7 @@ func (m *App) handleTreeAction(a *ui.Action) (tea.Cmd, bool) {
 	case shelltree.ActionDuplicate:
 		return m.copyTreeEntry(path, filepath.Dir(path), "Duplicated"), true
 	case shelltree.ActionUndo:
-		m.undoTreeMove()
+		return m.undoTreeMove(), true
 	default:
 		return nil, false
 	}
@@ -170,7 +170,7 @@ func (m *App) activateTreeMove(choice int) tea.Cmd {
 	request := m.tree.movePending
 	m.overlayHost.Close(overlayTreeMove)
 	if choice == 0 && request != nil && request.owner == m.ws && request.generation == m.workspaces.switchGen.Load() {
-		m.moveTreeEntry(request.source, request.dir)
+		return m.moveTreeEntry(request.source, request.dir)
 	}
 	return nil
 }
@@ -180,31 +180,39 @@ func (m *App) treeMoveConfirmKey(msg tea.KeyPressMsg) tea.Cmd {
 	return cmd
 }
 
-func (m *App) moveTreeEntry(source, dir string) bool {
-	target := filepath.Join(dir, filepath.Base(source))
-	if err := m.relocateTreePath(source, target); err != nil {
-		m.Feedback.NotifyFailure("Could not move "+filepath.Base(source), err)
-		return false
-	}
-	m.tree.lastMove = &treeMove{owner: m.ws, from: target, to: source}
-	m.Tree.Model.Select(target)
-	m.Feedback.NotifyInfo("Moved " + filepath.Base(source) + " to " + m.treeRel(dir) + ". Press Ctrl+Z in the file tree to undo.")
-	return true
+func (m *App) moveTreeEntry(source, dir string) tea.Cmd {
+	target, cut := filepath.Join(dir, filepath.Base(source)), m.tree.clip
+	return m.relocateTreePath(source, target, func(err error) tea.Cmd {
+		if err != nil {
+			m.Feedback.NotifyFailure("Could not move "+filepath.Base(source), err)
+			return nil
+		}
+		if clip := m.tree.clip; clip != nil && clip == cut && clip.cut && clip.path == source {
+			m.tree.clip = nil // a cut entry is pasted once
+		}
+		m.tree.lastMove = &treeMove{owner: m.ws, from: target, to: source}
+		m.Tree.Model.Select(target)
+		m.Feedback.NotifyInfo("Moved " + filepath.Base(source) + " to " + m.treeRel(dir) + ". Press Ctrl+Z in the file tree to undo.")
+		return nil
+	})
 }
 
-func (m *App) undoTreeMove() {
+func (m *App) undoTreeMove() tea.Cmd {
 	move := m.tree.lastMove
 	if move == nil || move.owner != m.ws {
 		m.Feedback.NotifyInfo("There is no move to undo.")
-		return
+		return nil
 	}
 	m.tree.lastMove = nil
-	if err := m.relocateTreePath(move.from, move.to); err != nil {
-		m.Feedback.NotifyFailure("Could not move "+filepath.Base(move.from)+" back", err)
-		return
-	}
-	m.Tree.Model.Select(move.to)
-	m.Feedback.NotifyInfo("Moved " + filepath.Base(move.to) + " back to " + m.treeRel(filepath.Dir(move.to)) + ".")
+	return m.relocateTreePath(move.from, move.to, func(err error) tea.Cmd {
+		if err != nil {
+			m.Feedback.NotifyFailure("Could not move "+filepath.Base(move.from)+" back", err)
+			return nil
+		}
+		m.Tree.Model.Select(move.to)
+		m.Feedback.NotifyInfo("Moved " + filepath.Base(move.to) + " back to " + m.treeRel(filepath.Dir(move.to)) + ".")
+		return nil
+	})
 }
 
 func (m *App) setTreeClipboard(path string, cut bool) {
@@ -248,10 +256,7 @@ func (m *App) pasteTreeEntry(dir string) tea.Cmd {
 			m.Feedback.NotifyError("Cannot move " + filepath.Base(clip.path) + " into itself.")
 			return nil
 		}
-		if m.moveTreeEntry(clip.path, dir) {
-			m.tree.clip = nil
-		}
-		return nil
+		return m.moveTreeEntry(clip.path, dir)
 	}
 	return m.copyTreeEntry(clip.path, dir, "Pasted")
 }
@@ -277,10 +282,10 @@ func (m *App) applyTreeCopyResult(msg treeCopyResultMsg) tea.Cmd {
 		m.Feedback.NotifyFailure("Could not copy "+name, msg.result.Err)
 		return nil
 	}
-	m.Tree.Model.ApplyLocalMutation(filetree.FileChangeEvent{Type: filetree.FileCreated, Path: msg.result.NewPath})
+	refresh := m.readTreeAround(msg.result, []string{msg.result.NewPath})
 	m.Tree.Model.Select(msg.result.NewPath)
 	m.Feedback.NotifyInfo(msg.verb + " " + filepath.Base(msg.result.NewPath) + " in " + m.treeRel(filepath.Dir(msg.result.NewPath)) + ".")
-	return nil
+	return tea.Batch(refresh, m.showInTree(msg.result.NewPath))
 }
 
 // freeTreeName picks the first unused "name copy", "name copy 2" … in dir,

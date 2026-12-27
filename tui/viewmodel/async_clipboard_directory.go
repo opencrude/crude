@@ -157,6 +157,7 @@ type appAsyncIOState struct {
 	pathSearchDirsOnly      map[*filepickerscreen.Screen]bool
 	pathSearchHidden        map[*filepickerscreen.Screen]bool
 	pathSearchCatalog       map[*filepickerscreen.Screen]pathbrowse.Catalog
+	pathSearchChanges       uint64 // new and removed names so far
 	pathSearchRunning       map[*filepickerscreen.Screen]bool
 	pathSearchQuery         map[*filepickerscreen.Screen]string
 	pathSearchIntent        map[*filepickerscreen.Screen]filepickerscreen.IntentToken
@@ -1036,20 +1037,9 @@ func (m *App) stopAsyncIO() {
 	m.comparison.stopWork()
 	m.stopComparisonSearch()
 	m.cancelTreeReveal()
-	// The UI, not Workspace, owns editor and tree watcher lifetimes. Closing
-	// only the domain leaves fsnotify handles alive across another shell/test.
-	// Reject new starts before joining accepted recursive watcher construction.
-	m.tree.watcherLifeMu.Lock()
 	m.asyncIOStopped.Store(true)
 	m.workspaces.switchGen.Add(1)
-	m.tree.watcherLifeMu.Unlock()
 	m.composer.cancelAttachmentOpen()
-	m.tree.watcherStarts.Wait()
-	if m.Tree != nil && m.Tree.Model != nil {
-		m.Tree.Model.SetOnFileChanged(nil)
-		m.Tree.Model.SetOnGitChanged(nil)
-		m.Tree.Model.StopWatcher()
-	}
 	if len(retainedEditors) == 0 {
 		m.closeWorkspaceEditors()
 	} else if m.EditorState != nil {

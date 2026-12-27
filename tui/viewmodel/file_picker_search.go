@@ -70,6 +70,7 @@ type pickerPathSearchResultMsg struct {
 	intent     filepickerscreen.IntentToken
 	query      string
 	catalog    pathbrowse.Catalog
+	changes    uint64 // pathSearchChanges before the names were read
 	model      *filetree.Model
 	items      []ui.TreeItem
 	err        error
@@ -136,7 +137,7 @@ func (m *App) beginPickerPathSearch(msg filepickerscreen.SearchMsg) tea.Cmd {
 			state.latestPathSearch[msg.Target] = generation
 			state.pathSearchRunning[msg.Target] = true
 			state.mu.Unlock()
-			return rankPickerCatalogCmd(msg.Target, generation, msg.Query, msg.Intent(), catalog, projection)
+			return rankPickerCatalogCmd(msg.Target, generation, msg.Query, msg.Intent(), catalog, state.pathSearchChanges, projection)
 		}
 	}
 	if cancel := state.pathSearchCancel[msg.Target]; cancel != nil {
@@ -151,6 +152,7 @@ func (m *App) beginPickerPathSearch(msg filepickerscreen.SearchMsg) tea.Cmd {
 	state.pathSearchDirsOnly[msg.Target] = directoriesOnly
 	state.pathSearchHidden[msg.Target] = includeHidden
 	state.pathSearchRunning[msg.Target] = true
+	changes := state.pathSearchChanges
 	state.mu.Unlock()
 	files, connected := m.pickerFiles(msg.Target)
 	workspaceRoot := m.ws.RootPath()
@@ -191,7 +193,7 @@ func (m *App) beginPickerPathSearch(msg filepickerscreen.SearchMsg) tea.Cmd {
 		state.mu.Unlock()
 		result := pickerPathSearchResultMsg{
 			target: msg.Target, generation: generation, intent: intent,
-			query: query, catalog: catalog, err: err,
+			query: query, catalog: catalog, changes: changes, err: err,
 		}
 		if err == nil {
 			return projection.rank(result)
@@ -200,18 +202,21 @@ func (m *App) beginPickerPathSearch(msg filepickerscreen.SearchMsg) tea.Cmd {
 	}
 }
 
+// rankPickerCatalogCmd ranks names that are current: a change of the files
+// clears the kept catalog.
 func rankPickerCatalogCmd(
 	target *filepickerscreen.Screen,
 	generation uint64,
 	query string,
 	intent filepickerscreen.IntentToken,
 	catalog pathbrowse.Catalog,
+	changes uint64,
 	projection pickerSearchProjection,
 ) tea.Cmd {
 	return func() tea.Msg {
 		return projection.rank(pickerPathSearchResultMsg{
 			target: target, generation: generation, intent: intent,
-			query: query, catalog: catalog,
+			query: query, catalog: catalog, changes: changes,
 		})
 	}
 }
@@ -229,7 +234,7 @@ func (m *App) applyPickerPathSearchResult(result pickerPathSearchResultMsg) tea.
 	}
 	currentQuery := state.pathSearchQuery[result.target]
 	currentIntent := state.pathSearchIntent[result.target]
-	if result.err == nil {
+	if result.err == nil && result.changes == state.pathSearchChanges {
 		state.pathSearchCatalog[result.target] = result.catalog
 	}
 	state.pathSearchRunning[result.target] = false
@@ -254,7 +259,7 @@ func (m *App) applyPickerPathSearchResult(result pickerPathSearchResultMsg) tea.
 		state.mu.Unlock()
 		projection := pickerSearchProjection{root: result.target.Current(), folders: result.target.Mode() == filepickerscreen.ModeFolder,
 			showHidden: result.target.ShowHidden()}
-		return rankPickerCatalogCmd(result.target, result.generation, currentQuery, currentIntent, result.catalog, projection)
+		return rankPickerCatalogCmd(result.target, result.generation, currentQuery, currentIntent, result.catalog, result.changes, projection)
 	}
 	if result.target != m.FilePicker || !result.target.IsOpen() {
 		return nil

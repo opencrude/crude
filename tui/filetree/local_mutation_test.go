@@ -10,14 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-func TestApplyLocalMutationUpdatesTreeWithoutWatcherCallback(t *testing.T) {
+func TestApplyLocalMutationUpdatesTree(t *testing.T) {
 	root := t.TempDir()
 	model := NewFileTreeModel(root)
-
-	callbackCalls := 0
-	model.SetOnFileChanged(func(string, int) {
-		callbackCalls++
-	})
 
 	createdFile := filepath.Join(root, "created.go")
 	if err := os.WriteFile(createdFile, []byte("package created\n"), 0o600); err != nil {
@@ -50,10 +45,6 @@ func TestApplyLocalMutationUpdatesTreeWithoutWatcherCallback(t *testing.T) {
 	}
 	model.ApplyLocalMutation(FileChangeEvent{Type: FileDeleted, Path: createdDir})
 	assertTreePathState(t, model, createdDir, false, false)
-
-	if callbackCalls != 0 {
-		t.Fatalf("local mutations invoked watcher callback %d times, want 0", callbackCalls)
-	}
 }
 
 func assertTreePathState(t *testing.T, model *Model, path string, wantPresent, wantDir bool) {
@@ -88,13 +79,13 @@ func TestWatcherDeletionReconcilesCursorBeforeMouseWheel(t *testing.T) {
 	model.SetCursorIndex(44)
 	model.SetScrollOffset(39)
 
-	// This is the production crash shape: watcher events shrink 45 rows to 37
+	// This is the production crash shape: changes shrink 45 rows to 37
 	// while the cursor used to be 44, then wheel-up calls MoveUp repeatedly.
 	for i := 37; i < len(paths); i++ {
 		if err := os.Remove(paths[i]); err != nil {
 			t.Fatal(err)
 		}
-		model.ProcessWatcherEvent(FileChangeEvent{Type: FileDeleted, Path: paths[i]})
+		model.ApplyLocalMutation(FileChangeEvent{Type: FileDeleted, Path: paths[i]})
 	}
 
 	model.Update(TreeMouseMsg{Mouse: tea.MouseWheelMsg{Button: tea.MouseWheelUp}})

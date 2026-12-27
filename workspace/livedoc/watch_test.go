@@ -5,8 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
 
 	"crude/workspace/document"
 )
@@ -222,5 +225,56 @@ func TestDocumentServiceFormatIsOwnUndoAndNeverSaves(t *testing.T) {
 	disk, err := os.ReadFile(path)
 	if err != nil || string(disk) != string(input) {
 		t.Fatal(string(disk), err)
+	}
+}
+
+// Nothing reports the change, as on a disk that sends no notifications. The
+// open file still shows it.
+func TestOpenFileFollowsTheDiskWithoutNotifications(t *testing.T) {
+	t.Setenv("CRUDE_FILE_EVENTS", "off")
+	s, snap, _, _ := documentFixture(t, "alpha\n")
+	if err := os.WriteFile(snap.Path, []byte("alpha\nfrom outside\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(4 * documentLook)
+	for {
+		current, err := s.Snapshot(snap.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(current.Text) == "alpha\nfrom outside\n" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the open file still shows %q", current.Text)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// A storm fills the inbox with one report for each file, and then with none.
+func TestDocumentWatchInboxStaysSmall(t *testing.T) {
+	events, failures := make(chan fsnotify.Event), make(chan error)
+	w := &documentWatch{ready: make(chan struct{}, 1)}
+	done := make(chan struct{})
+	go func() { defer close(done); w.pump(&fsnotify.Watcher{Events: events, Errors: failures}) }()
+	for range 5000 {
+		events <- fsnotify.Event{Name: "same", Op: fsnotify.Write}
+	}
+	events <- fsnotify.Event{Name: "same", Op: fsnotify.Remove}
+	events <- fsnotify.Event{Name: "other", Op: fsnotify.Chmod}
+	w.inboxMu.Lock()
+	if len(w.inbox) != 2 && len(w.inbox) != 1 || w.inbox["same"] != fsnotify.Write|fsnotify.Remove || w.lost {
+		t.Errorf("5000 writes of one file wait as %v", w.inbox)
+	}
+	w.inboxMu.Unlock()
+	for i := range 3 * maxWatchReports {
+		events <- fsnotify.Event{Name: strconv.Itoa(i), Op: fsnotify.Write}
+	}
+	close(events)
+	close(failures)
+	<-done
+	if !w.lost || len(w.inbox) != 0 {
+		t.Errorf("a storm of %d files waits as %d reports, lost %v", 3*maxWatchReports, len(w.inbox), w.lost)
 	}
 }

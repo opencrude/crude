@@ -131,7 +131,9 @@ A top-level actor first watches the root and each directory for which a shell
 loads a listing. This includes cached collapsed rows; detach releases that
 shell's directory interests. On reconnect the shell refreshes every loaded
 listing, including collapsed ones, without reading unopened subtrees. Open
-documents keep their own outside-edit watch.
+documents keep their own outside-edit watch. `filewatch.Listings` owns these
+interests and compares each listed folder with the disk, so a lost notification
+delays a row and never hides it; see [files on disk](file-sync.md).
 Find in Files and Go to File scan on explicit requests, not at attach. No
 project-wide language discovery, recursive watch setup or text-index build
 runs by default. An explicit request for indexed content or enabling language

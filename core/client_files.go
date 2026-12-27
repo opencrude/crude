@@ -44,7 +44,7 @@ func browseClientDirectory(ctx context.Context, root, path string, external bool
 			return nil, err
 		}
 		info, err := entry.Info()
-		if external && (errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission)) {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
 			// A vanished or inaccessible sibling cannot hide the rest of the
 			// folder. Retain the name on denial so opening it can explain why.
 			if errors.Is(err, os.ErrPermission) {
@@ -84,7 +84,7 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 		return nil, false
 	}
 	root := a.ws.RootPath
-	watch := a.fileWatch
+	watch, listings := a.fileWatch, a.listings
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
 			return rpccall.Fault(request, "cancelled", err.Error())
@@ -157,21 +157,15 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 			if err := rpccall.DecodeRequest(request, &in); err != nil {
 				return rpccall.Fault(request, "invalid_request", err.Error())
 			}
-			if request.Method == coreprotocol.ClientFilesBrowse && watch.Scoped() {
+			if request.Method == coreprotocol.ClientFilesBrowse {
 				path, checkErr := workspaceFilePath(root, in.Path, false)
 				if checkErr != nil {
 					return rpccall.Fault(request, "files_failed", checkErr.Error())
 				}
-				if err := watch.Observe(ctx, request.Owner, path); err != nil {
-					return rpccall.Fault(request, "files_failed", err.Error())
-				}
-			}
-			external := request.Method == coreprotocol.ClientFilesBrowseExternal
-			entries, readErr := browseClientDirectory(ctx, root, in.Path, external)
-			if external {
-				value, err = wired(coreprotocol.ExternalDirectory{Entries: entries, Drives: pathbrowse.Drives(), Places: folderkind.Places()}, readErr)
+				value, err = wiredList[coreprotocol.ClientDirectoryEntries](listings.Browse(ctx, request.Owner, path, watch.Observe))
 			} else {
-				value, err = wiredList[coreprotocol.ClientDirectoryEntries](entries, readErr)
+				entries, readErr := browseClientDirectory(ctx, root, in.Path, true)
+				value, err = wired(coreprotocol.ExternalDirectory{Entries: entries, Drives: pathbrowse.Drives(), Places: folderkind.Places()}, readErr)
 			}
 		}
 		if err != nil {

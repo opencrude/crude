@@ -417,7 +417,7 @@ func TestModelFileRestoresPaneAndFollowsRename(t *testing.T) {
 	path := writeModelFixture(t, ws.RootPath, "before.obj", cubeOBJ)
 	openModelFromTree(t, app, path)
 	renamed := filepath.Join(ws.RootPath, "after.obj")
-	if err := app.relocateTreePath(path, renamed); err != nil {
+	if err := relocateNow(t, app, path, renamed); err != nil {
 		t.Fatal(err)
 	}
 	if tab := app.Win.ActiveTab(); !isModelTab(tab) || tab.Resource.ID != renamed || tab.DisplayTitle != "after.obj" ||

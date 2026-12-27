@@ -446,8 +446,13 @@ func (s *Screen) ApplyPathSearch(query string, matches []filetree.PathMatch) boo
 		return false
 	}
 	s.setPathQuery(query)
+	before := s.searchModel
+	same := s.resultQuery == query && before != nil
 	s.resultQuery = query
 	s.searchModel = filetree.NewSearchModelFromBase(s.model, matches)
+	if same { // the files changed under an open search
+		s.searchModel.KeepPlace(before)
+	}
 	s.rebuildTree()
 	s.syncFromModel()
 	return true

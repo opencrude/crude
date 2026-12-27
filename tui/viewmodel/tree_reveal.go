@@ -109,6 +109,7 @@ type treeRevealIntent struct {
 	workspace  shellport.Workspace
 	owner      paneMenuOwner
 	tabTitle   string
+	quiet      bool // the person did not ask for the tree: no focus, no errors
 	generation uint64
 	sequence   uint64
 	ctx        context.Context
@@ -165,6 +166,30 @@ func (m *App) beginUserTreeReveal(path string, owner paneMenuOwner) tea.Cmd {
 		tabTitle = tab.Title
 	}
 	intent := &treeRevealIntent{treeRevealTraversal: traversal, workspace: m.ws, owner: owner, tabTitle: tabTitle,
+		generation: m.workspaces.switchGen.Load(), sequence: sequence, ctx: ctx, cancel: cancel}
+	m.tree.reveal = intent
+	return m.continueUserTreeReveal(intent)
+}
+
+// showInTree selects an entry that the person just made or moved, when the tree
+// is in view. It takes no focus and says nothing.
+func (m *App) showInTree(path string) tea.Cmd {
+	if m.Tree == nil || !m.Tree.Visible || m.Tree.Model == nil || m.tree.screen == nil || m.activity.view != activityFiles {
+		return nil
+	}
+	traversal, err := newTreeRevealTraversal(m.Tree.Model, m.tree.screen, []string{path})
+	if err != nil {
+		return nil
+	}
+	m.cancelTreeReveal()
+	m.pauseTreePathSearch(m.tree.screen)
+	m.tree.screen.ClearPathSearch()
+	ctx, cancel := context.WithCancel(context.Background())
+	state := asyncIOStateFor(m)
+	state.mu.Lock()
+	sequence := state.treeControlSequence
+	state.mu.Unlock()
+	intent := &treeRevealIntent{treeRevealTraversal: traversal, workspace: m.ws, owner: m.paneOwner(0, m.Win.ActiveGroup()), quiet: true,
 		generation: m.workspaces.switchGen.Load(), sequence: sequence, ctx: ctx, cancel: cancel}
 	m.tree.reveal = intent
 	return m.continueUserTreeReveal(intent)
@@ -296,13 +321,14 @@ func (m *App) finishUserTreeReveal(done treeRevealDirectoryDone) tea.Cmd {
 		// A completed page is still a valid tree refresh, but cannot select or
 		// expand anything for an obsolete reveal. The directory owner's own
 		// workspace and per-path sequence fences decide whether to install it.
+		var settled tea.Cmd
 		if result, ok := done.result.(clientTreeDirectoryMsg); ok {
-			m.applyClientTreeDirectory(result)
+			settled = m.applyClientTreeDirectory(result)
 		}
 		if m.tree.reveal == intent {
 			m.cancelTreeReveal()
 		}
-		return nil
+		return settled
 	}
 	result, ok := done.result.(clientTreeDirectoryMsg)
 	if !ok {
@@ -310,28 +336,30 @@ func (m *App) finishUserTreeReveal(done treeRevealDirectoryDone) tea.Cmd {
 		return nil
 	}
 	if result.latest == nil || result.result.Generation != result.latest() {
+		settled := m.applyClientTreeDirectory(result)
 		intent.retries++
 		if intent.retries <= 3 {
-			return m.continueUserTreeReveal(intent)
+			return tea.Batch(settled, m.continueUserTreeReveal(intent))
 		}
 		m.failUserTreeReveal(intent, "The file tree changed while it was loading. Try again.")
-		return nil
+		return settled
 	}
+	settled := m.applyClientTreeDirectory(result)
 	if result.result.Err != nil {
-		m.applyClientTreeDirectory(result)
 		m.failUserTreeReveal(intent, "Cannot load the file tree. Check the folder and try again.")
-		return nil
+		return settled
 	}
-	m.applyClientTreeDirectory(result)
 	intent.retries = 0
 	intent.directories = intent.directories[1:]
-	return m.continueUserTreeReveal(intent)
+	return tea.Batch(settled, m.continueUserTreeReveal(intent))
 }
 
 func (m *App) failUserTreeReveal(intent *treeRevealIntent, message string) {
 	if m.tree.reveal == intent {
 		m.tree.reveal = nil
 		intent.cancel()
-		m.Feedback.NotifyError(message)
+		if !intent.quiet {
+			m.Feedback.NotifyError(message)
+		}
 	}
 }

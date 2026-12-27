@@ -3,7 +3,6 @@ package viewmodel
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -17,10 +16,8 @@ import (
 	"crude/types/usertext"
 )
 
-// An open model tab follows its files on disk. The project watcher reports
-// changes in two ways: workspace.FileWatcherMsg from the local file tree
-// watcher, and shellport.ClientFilesChangedMsg from the core's watcher. A
-// change to the model file or to a buffer file that the model uses waits
+// An open model tab follows its files on disk. The core reports changes with
+// shellport.ClientFilesChangedMsg. A change to the model file or to a buffer file that the model uses waits
 // modelReloadDelay, so that one save that writes several times reads once,
 // then reads and parses the model again off Update. The new scene replaces
 // the old one in the same view, which keeps its camera. A failed reload keeps
@@ -48,13 +45,6 @@ type modelReloadedMsg struct {
 	scene      *scene3d.Scene
 	resources  []string
 	err        error
-}
-
-// reloadLocalModelFiles reloads the model tabs that show or use path, after
-// the local file tree watcher reported a change.
-func (m *App) reloadLocalModelFiles(path string) tea.Cmd {
-	path = filepath.Clean(path)
-	return m.reloadModelTabs(func(file string) bool { return filepath.Clean(file) == path })
 }
 
 // reloadCoreModelFiles reloads the model tabs that show or use a changed

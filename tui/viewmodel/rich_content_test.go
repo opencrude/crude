@@ -16,6 +16,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
 	"crude/tui/chatprojection"
 	"crude/tui/imagepreview"
 	"crude/tui/screens/markdownlive"
@@ -395,7 +396,7 @@ func TestMarkdownPreviewShowsImagesBesideTheFile(t *testing.T) {
 	// not the pixels of the last version or an unrelated file.
 	path := filepath.Join(ws.RootPath, "img", "diagram.png")
 	generation := app.images.pictures.generation
-	app.reloadLocalModelFiles(filepath.Join(ws.RootPath, "other.png"))
+	app.reloadCoreModelFiles([]coreprotocol.FileChange{{Path: filepath.Join(ws.RootPath, "other.png")}})
 	if generation != app.images.pictures.generation {
 		t.Fatal("unrelated file invalidated the pictures")
 	}
@@ -403,7 +404,7 @@ func TestMarkdownPreviewShowsImagesBesideTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	count := strings.Count(text, "▀") + strings.Count(text, "▄")
-	app.reloadLocalModelFiles(path)
+	app.reloadCoreModelFiles([]coreprotocol.FileChange{{Path: path}})
 	app.presentImmediateFrame()
 	pumpMarkdown(t, app, sink, func() bool {
 		after := liveText(app, md)

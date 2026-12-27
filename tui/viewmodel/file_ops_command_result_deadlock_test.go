@@ -16,7 +16,6 @@ import (
 	"crude/tui/editor"
 	"crude/tui/filetree"
 	"crude/tui/screens/findinfiles"
-	"crude/workspace"
 	"crude/workspace/fileio"
 )
 
@@ -203,9 +202,6 @@ func newUndrainedTreeMutationApp(t *testing.T, root string) (*App, *eventbus.Bus
 	model := filetree.NewFileTreeModel(root)
 	app.Tree = NewTreeState(model, 30)
 	app.tree.screen.SetModel(model)
-	model.SetOnFileChanged(func(filePath string, changeType int) {
-		bus.Send(workspace.FileWatcherMsg{FilePath: filePath, ChangeType: changeType})
-	})
 	setUndrainedProgram(t, bus)
 
 	return app, bus

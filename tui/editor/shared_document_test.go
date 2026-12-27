@@ -108,8 +108,8 @@ func TestDocumentProjectionUnicodeReceiptRetainsNewerTyping(t *testing.T) {
 	if exports != 0 || notifications < 2 {
 		t.Fatalf("notifications=%d full exports=%d", notifications, exports)
 	}
-	if e.watcher != nil {
-		t.Fatal("canonical install opened a watcher")
+	if e.SignalDiskChanged(); e.DiskChanged() {
+		t.Fatal("the shell reads the file of a core document")
 	}
 }
 

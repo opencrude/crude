@@ -20,13 +20,11 @@ import (
 	"crude/tui/ui"
 	captypes "crude/types/capability"
 	"crude/types/setting"
-	"crude/workspace"
 )
 
 // workspaceSwitchState retains only the old projections needed to finish a
 // successful switch or restore the old file watcher after validation fails.
 type workspaceSwitchState struct {
-	tree             *filetree.Model
 	workspaceGen     uint64
 	gitGen           uint64
 	editorGitGen     uint64
@@ -97,9 +95,6 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 		gitBoundary:      m.git.readsBoundary,
 		comparisonReflow: comparisonReflow,
 	}
-	if m.Tree != nil {
-		state.tree = m.Tree.Model
-	}
 	m.workspaces.switchGen.Add(1)
 	m.supersedeSSHPaste()
 	m.workspaces.cancelActivity()
@@ -129,11 +124,6 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 	if m.rootHost != nil {
 		m.rootHost.CancelPointerCapture()
 	}
-	if state.tree != nil {
-		state.tree.SetOnFileChanged(nil)
-		state.tree.SetOnGitChanged(nil)
-		state.tree.StopWatcher()
-	}
 	return state
 }
 
@@ -160,9 +150,6 @@ func (state workspaceSwitchState) restore(m *App) {
 	// derivation when a failed switch restores the same workspace.
 	m.comparison.reflow = state.comparisonReflow
 	m.wireLSPDiagnostics()
-	if state.tree != nil {
-		m.wireAndStartWorkspaceTreeWatcher(state.tree)
-	}
 }
 
 // finishWorkspaceSwitch releases every project-owned TUI projection before
@@ -337,96 +324,16 @@ func (m *App) applyWorkspaceTreeReady(msg workspaceTreeReadyMsg) {
 		m.asyncIOStopped.Load() ||
 		msg.generation != m.workspaces.switchGen.Load() ||
 		!sameWorkspaceRoot(m.ws.RootPath(), msg.rootPath) {
-		if msg.model != nil {
-			msg.model.StopWatcher()
-		}
 		return
 	}
 	if m.Tree != nil && m.Tree.Model != nil && m.Tree.Model != msg.model {
 		msg.model.SetShowHidden(m.Tree.Model.ShowHidden())
-		m.Tree.Model.SetOnFileChanged(nil)
-		m.Tree.Model.SetOnGitChanged(nil)
-		m.Tree.Model.StopWatcher()
 	}
 	m.Tree = NewTreeState(msg.model, m.Theme.Tree.Config.DefaultWidth)
 	if m.tree.screen != nil {
 		m.tree.screen.SetModel(msg.model)
 	}
-	m.wireAndStartWorkspaceTreeWatcherAsync(msg.model, msg.generation)
 	m.syncFileTreeDiagnosticsFromLSP()
-}
-
-// wireAndStartWorkspaceTreeWatcherAsync keeps the recursive watcher walk off
-// the update goroutine. A generation change during startup stops the newly
-// created watcher before it can outlive its project.
-func (m *App) wireAndStartWorkspaceTreeWatcherAsync(model *filetree.Model, generation uint64) {
-	if m == nil || model == nil {
-		return
-	}
-	m.tree.watcherLifeMu.Lock()
-	if m.asyncIOStopped.Load() {
-		m.tree.watcherLifeMu.Unlock()
-		return
-	}
-	m.tree.watcherStarts.Add(1)
-	m.tree.watcherLifeMu.Unlock()
-	bus := m.eventBus
-	model.SetOnFileChanged(func(filePath string, changeType int) {
-		if m.workspaces.switchGen.Load() != generation || bus == nil {
-			return
-		}
-		bus.Send(workspace.FileWatcherMsg{FilePath: filePath, ChangeType: changeType})
-	})
-	model.SetOnGitChanged(func() {
-		if m.workspaces.switchGen.Load() != generation || bus == nil {
-			return
-		}
-		bus.Send(filetree.TreeGitChangedMsg{Model: model})
-	})
-	go func() {
-		defer m.tree.watcherStarts.Done()
-		err := model.StartWatcher()
-		if m.asyncIOStopped.Load() || m.workspaces.switchGen.Load() != generation {
-			model.SetOnFileChanged(nil)
-			model.SetOnGitChanged(nil)
-			model.StopWatcher()
-			return
-		}
-		if err != nil && m.ws.Logger() != nil {
-			m.ws.Logger().Warn("FILETREE", "watcher_start_failed", "error", err.Error())
-		}
-	}()
-}
-
-// wireAndStartWorkspaceTreeWatcher is the single startup path used by Init and
-// project switching. The captured generation prevents a stopped old model from
-// publishing a late callback into the new workspace.
-func (m *App) wireAndStartWorkspaceTreeWatcher(model *filetree.Model) {
-	if m == nil || model == nil {
-		return
-	}
-	m.tree.watcherLifeMu.Lock()
-	defer m.tree.watcherLifeMu.Unlock()
-	if m.asyncIOStopped.Load() {
-		return
-	}
-	generation := m.workspaces.switchGen.Load()
-	bus := m.eventBus
-	model.SetOnFileChanged(func(filePath string, changeType int) {
-		if m.workspaces.switchGen.Load() != generation || bus == nil {
-			return
-		}
-		bus.Send(workspace.FileWatcherMsg{FilePath: filePath, ChangeType: changeType})
-	})
-	model.SetOnGitChanged(func() {
-		if m.workspaces.switchGen.Load() != generation || bus == nil {
-			return
-		}
-		bus.Send(filetree.TreeGitChangedMsg{Model: model})
-	})
-	if err := model.StartWatcher(); err != nil && m.ws.Logger() != nil {
-		m.ws.Logger().Warn("FILETREE", "watcher_start_failed", "error", err.Error())
-	}
 }
 
 // closeWorkspaceEditors closes each editor projection exactly once. The active

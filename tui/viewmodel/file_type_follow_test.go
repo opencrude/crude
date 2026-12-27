@@ -166,7 +166,7 @@ func TestRenamedFileFollowsItsNewFileType(t *testing.T) {
 	}
 
 	markdown := filepath.Join(root, "notes.md")
-	if err := app.relocateTreePath(plain, markdown); err != nil {
+	if err := relocateNow(t, app, plain, markdown); err != nil {
 		t.Fatal(err)
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return ed.FilePath() == markdown })
@@ -185,7 +185,7 @@ func TestRenamedFileFollowsItsNewFileType(t *testing.T) {
 	// A Markdown file renamed to another Markdown name keeps the view the user chose.
 	app.setMarkdownMode(markdownview.Split)
 	moved := filepath.Join(root, "plan.md")
-	if err := app.relocateTreePath(markdown, moved); err != nil {
+	if err := relocateNow(t, app, markdown, moved); err != nil {
 		t.Fatal(err)
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return ed.FilePath() == moved })
@@ -195,7 +195,7 @@ func TestRenamedFileFollowsItsNewFileType(t *testing.T) {
 	}
 
 	back := filepath.Join(root, "plan.txt")
-	if err := app.relocateTreePath(moved, back); err != nil {
+	if err := relocateNow(t, app, moved, back); err != nil {
 		t.Fatal(err)
 	}
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return ed.FilePath() == back })

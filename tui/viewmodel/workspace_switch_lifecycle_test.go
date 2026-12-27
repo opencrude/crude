@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 
 	"crude/core/shellport"
 	"crude/tui/editor"
-	"crude/tui/filetree"
 	"crude/tui/imagepreview"
 	"crude/tui/screens/findinfiles"
 	"crude/tui/theme"
@@ -61,22 +59,9 @@ func writeWorkspaceSwitchFile(t *testing.T, dir, name, contents string) string {
 	return path
 }
 
-func fileWatcherEventCount(app *App) int {
-	if app == nil || app.eventBus == nil {
-		return 0
-	}
-	count := 0
-	for _, event := range app.eventBus.RecentEvents(200) {
-		if strings.Contains(event, "workspace.FileWatcherMsg") {
-			count++
-		}
-	}
-	return count
-}
-
-func TestWorkspaceSwitchStopsOldTreeAndStartsGenerationBoundReplacement(t *testing.T) {
+func TestWorkspaceSwitchReplacesTheTree(t *testing.T) {
 	oldRoot := t.TempDir()
-	oldFile := writeWorkspaceSwitchFile(t, oldRoot, "old.txt", "old\n")
+	writeWorkspaceSwitchFile(t, oldRoot, "old.txt", "old\n")
 	newRoot := t.TempDir()
 	newFile := writeWorkspaceSwitchFile(t, newRoot, "new.txt", "new\n")
 	app := newWorkspaceSwitchLifecycleApp(t, oldRoot)
@@ -88,10 +73,6 @@ func TestWorkspaceSwitchStopsOldTreeAndStartsGenerationBoundReplacement(t *testi
 
 	_ = app.Init()
 	oldModel := app.Tree.Model
-	oldWatcher := oldModel.Watcher()
-	if oldWatcher == nil {
-		t.Fatal("Init did not start the original file-tree watcher")
-	}
 	app.git.panel.SetRemoteBusy("Push")
 	app.git.panel.SetRemoteError("The old remote refused the push.")
 
@@ -102,19 +83,8 @@ func TestWorkspaceSwitchStopsOldTreeAndStartsGenerationBoundReplacement(t *testi
 		t.Fatal("the new workspace inherited the old Git operation")
 	}
 
-	select {
-	case <-oldWatcher.Done():
-	default:
-		t.Fatal("old file-tree watcher is still running after switch")
-	}
-	if oldModel.Watcher() != nil {
-		t.Fatal("old model still retains its watcher")
-	}
 	if app.Tree == nil || app.Tree.Model == nil || app.Tree.Model == oldModel {
 		t.Fatal("switch did not install a new file-tree projection")
-	}
-	if app.Tree.Model.Watcher() != nil {
-		t.Fatal("placeholder tree unexpectedly started a watcher on the update goroutine")
 	}
 
 	deadline := time.After(2 * time.Second)
@@ -133,43 +103,18 @@ func TestWorkspaceSwitchStopsOldTreeAndStartsGenerationBoundReplacement(t *testi
 	}
 
 treeReady:
-	var newWatcher = app.Tree.Model.Watcher()
-	watcherDeadline := time.Now().Add(2 * time.Second)
-	for newWatcher == nil && time.Now().Before(watcherDeadline) {
-		time.Sleep(5 * time.Millisecond)
-		newWatcher = app.Tree.Model.Watcher()
-	}
-	if newWatcher == nil {
-		t.Fatal("replacement file-tree watcher was not started asynchronously")
-	}
-	select {
-	case <-newWatcher.Done():
-		t.Fatal("replacement file-tree watcher stopped during startup")
-	default:
-	}
-
-	before := fileWatcherEventCount(app)
-	oldModel.ProcessWatcherEvent(filetree.FileChangeEvent{Type: filetree.FileModified, Path: oldFile})
-	if got := fileWatcherEventCount(app); got != before {
-		t.Fatalf("stale tree callback published across generation: before=%d after=%d", before, got)
-	}
-	app.Tree.Model.ProcessWatcherEvent(filetree.FileChangeEvent{Type: filetree.FileModified, Path: newFile})
-	if got := fileWatcherEventCount(app); got != before+1 {
-		t.Fatalf("replacement tree callback not wired: got %d watcher events, want %d", got, before+1)
+	if app.Tree.Model.NodeByPath(newFile) == nil {
+		t.Fatal("the new tree does not show the files of the new workspace")
 	}
 }
 
-func TestWorkspaceSwitchValidationFailureRestoresOldWatcherAndGenerations(t *testing.T) {
+func TestWorkspaceSwitchValidationFailureRestoresGenerations(t *testing.T) {
 	oldRoot := t.TempDir()
 	newRoot := t.TempDir()
 	app := newWorkspaceSwitchLifecycleApp(t, oldRoot)
 	_ = app.Init()
 
 	oldModel := app.Tree.Model
-	oldWatcher := oldModel.Watcher()
-	if oldWatcher == nil {
-		t.Fatal("Init did not start the original file-tree watcher")
-	}
 	app.git.refreshGen.Store(41)
 	app.editor.gitGen.Store(17)
 	app.launcher.loadGen.Store(73)
@@ -187,14 +132,6 @@ func TestWorkspaceSwitchValidationFailureRestoresOldWatcherAndGenerations(t *tes
 	}
 	if app.ws.RootPath() != oldRoot || app.Tree.Model != oldModel {
 		t.Fatalf("failed switch replaced old workspace: root=%q modelChanged=%v", app.ws.RootPath(), app.Tree.Model != oldModel)
-	}
-	select {
-	case <-oldWatcher.Done():
-	default:
-		t.Fatal("failed switch did not stop the original watcher instance")
-	}
-	if replacement := oldModel.Watcher(); replacement == nil {
-		t.Fatal("failed switch did not restore a watcher on the old tree")
 	}
 	if got := app.git.refreshGen.Load(); got != 41 {
 		t.Fatalf("git generation=%d, want restored 41", got)
@@ -321,7 +258,7 @@ func TestWorkspaceSwitchShutdownJoinsDetachedCommand(t *testing.T) {
 	})
 }
 
-func TestTreeReadyReplacesAndStopsRestoredPlaceholderWatcher(t *testing.T) {
+func TestTreeReadyReplacesRestoredPlaceholder(t *testing.T) {
 	oldRoot := t.TempDir()
 	newRoot := t.TempDir()
 	rejectedRoot := t.TempDir()
@@ -360,19 +297,10 @@ func TestTreeReadyReplacesAndStopsRestoredPlaceholderWatcher(t *testing.T) {
 	if err := app.SwitchProject(rejectedRoot); err == nil {
 		t.Fatal("invalid persistence root unexpectedly switched")
 	}
-	restoredWatcher := placeholder.Watcher()
-	if restoredWatcher == nil {
-		t.Fatal("failed switch did not restore placeholder watcher")
-	}
 
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	_, _ = app.Update(ready)
-	select {
-	case <-restoredWatcher.Done():
-	case <-time.After(2 * time.Second):
-		t.Fatal("ready tree replacement leaked the restored placeholder watcher")
-	}
 	if app.Tree.Model == placeholder {
 		t.Fatal("ready tree did not replace placeholder")
 	}

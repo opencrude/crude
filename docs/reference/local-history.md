@@ -9,10 +9,12 @@ and mandatory safety checks still apply. See [workspace entry defaults](settings
 
 ## Storage and recovery
 
-One settings worker replaces the current watcher and takes only the latest
-pending settings. Superseded scans stop without publishing a cancellation
-as a history failure. The watcher signals a new snapshot check; the snapshot
-owner determines which files changed.
+One settings worker takes only the latest pending settings. Superseded scans
+stop without publishing a cancellation as a history failure. Local History has
+no watcher of its own. The core reports file changes to it
+(`historyruntime.Service.FileChanged`, see [files on disk](file-sync.md)); the
+snapshot owner determines which files changed. While files keep changing, a
+capture rests ten times its own length before the next one.
 
 - Atomic publication has one shared low-level owner: `fileio.CommitAtomicFile`.
   Local History stages and syncs its own files, then delegates replacement and
@@ -69,7 +71,7 @@ owner determines which files changed.
   12.6 MB, a 10,000-path capture indexes in about 35 ms and each pruned
   snapshot commits in about 35 ms.
 - `localhistory.Store` owns immutable objects/manifests/plans and SQLite index
-  metadata. `workspace/historyruntime` owns watcher lifecycle, settings,
+  metadata. `workspace/historyruntime` owns captures of outside changes, settings,
   message scopes, reconciliation, and restore suppression. TUI only calls
   workspace methods and renders neutral plans.
 - Continuing an accepted human input reuses its existing message scope and
@@ -197,7 +199,7 @@ capture does not record a snapshot from a scan shared with other requests.
   continuation lease) is active. They run on the reconcile tick only after
   agents have been idle for `maintenanceQuietPeriod` (30 s), prune only when a
   snapshot was added since the last pass, and yield: starting a turn or a
-  restore cancels the maintenance context. Watcher captures also wait while
+  restore cancels the maintenance context. Captures of outside changes also wait while
   agents work; changed paths stay pending and the turn's after-message
   snapshot or the next gap records them.
 - Retention removes each generation in its own transaction and stops between

@@ -60,11 +60,12 @@ func (m *Model) RequestRemoteDirectory(path string) tea.Cmd {
 	return m.requestRemoteDirectory(context.Background(), path, true)
 }
 
-// RefreshRemoteDirectories renews requested listings without expanding them.
-// A nil set resyncs all cached or pending listings, even under collapsed rows.
-// A folder known only from its parent's listing needs no read or watch.
-func (m *Model) RefreshRemoteDirectories(parents map[string]bool) tea.Cmd {
+// LoadedDirectories names the folders whose listing the tree has or waits for,
+// even under collapsed rows. A nil set asks for all of them. A folder known
+// only from its parent's listing has nothing to renew.
+func (m *Model) LoadedDirectories(parents map[string]bool) []string {
 	m.mu.RLock()
+	defer m.mu.RUnlock()
 	var paths []string
 	add := func(node *TreeNode) {
 		if node != nil && node.IsDir && (node == m.Root || node.Children != nil || node.Loading || node.IsExpanded) {
@@ -80,13 +81,7 @@ func (m *Model) RefreshRemoteDirectories(parents map[string]bool) tea.Cmd {
 			add(m.nodes[path])
 		}
 	}
-	m.mu.RUnlock()
-
-	var cmds []tea.Cmd
-	for _, path := range paths {
-		cmds = append(cmds, m.RequestRemoteDirectory(path))
-	}
-	return tea.Batch(cmds...)
+	return paths
 }
 
 // RequestRemoteDirectoryContext reads without changing expansion/loading state.

@@ -317,7 +317,7 @@ func (e *Editor) InstallDocument(s document.Snapshot) error {
 	e.rowsStopped = false
 	width := e.TabWidth()
 	e.detachDocument()
-	e.stopWatching()
+	e.diskChanged = false
 	pt := NewPieceTable()
 	pt.tabSize = width
 	pt.ReplaceAll(string(s.Text))

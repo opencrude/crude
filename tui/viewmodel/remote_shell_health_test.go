@@ -53,13 +53,14 @@ func TestRemoteShellTreeProjectsGitBeforeAndAfterDirectoryLoad(t *testing.T) {
 		}
 		shell.app.Tree.Model.SetDiagnostics(path, 1, 0, 0)
 		for _, directory := range directories {
-			shell.app.Update(directory)
+			_, command := shell.app.Update(directory)
+			runAppCommand(t, shell.app, command)
 		}
 		node := shell.app.Tree.Model.NodeByPath(path)
 		if node == nil || node.GitStatus != filetree.GitModified || node.DiagErrors != 1 {
 			t.Fatalf("late directory lost status projection: %+v", node)
 		}
-		if shell.app.Tree.Model.GitResolver() != nil || shell.app.Tree.Model.Watcher() != nil {
+		if shell.app.Tree.Model.GitResolver() != nil {
 			t.Fatal("connected tree started a client-side Git resolver or watcher")
 		}
 		_, command := shell.app.Update(shellheader.ActionMsg{Action: "git-changes"})

@@ -13,7 +13,6 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
-	"crude/workspace"
 )
 
 // squareBin is the buffer of squareGLTFText: four corners of a square of
@@ -80,9 +79,9 @@ func TestModelFileReloadsAfterAnExternalChangeAndKeepsItsView(t *testing.T) {
 	view := scene.Camera()
 	first := scene.Scene()
 
-	// The buffer changes: the local watcher's report reloads the model.
+	// The buffer changes: the core's report reloads the model.
 	writeModelBytes(t, buffer, squareBin(3))
-	_, command = app.Update(workspace.FileWatcherMsg{FilePath: buffer, ChangeType: 2})
+	_, command = app.Update(shellport.ClientFilesChangedMsg{Owner: app.ws, Changes: []coreprotocol.FileChange{{Path: buffer}}})
 	runAppCommand(t, app, command)
 	if scene.Scene() == first || app.activeSceneView() != scene {
 		t.Fatal("a change to the buffer file did not reload the model in the same view")
@@ -98,7 +97,7 @@ func TestModelFileReloadsAfterAnExternalChangeAndKeepsItsView(t *testing.T) {
 	}
 
 	// A change to an unrelated file reloads nothing.
-	if cmd := app.reloadLocalModelFiles(filepath.Join(ws.RootPath, "other.bin")); cmd != nil {
+	if cmd := app.reloadCoreModelFiles([]coreprotocol.FileChange{{Path: filepath.Join(ws.RootPath, "other.bin")}}); cmd != nil {
 		t.Fatal("an unrelated change scheduled a reload")
 	}
 
@@ -136,9 +135,9 @@ func TestModelFileReloadDropsStaleResults(t *testing.T) {
 	scene := view.scene
 	shown := scene.Scene()
 
-	app.reloadLocalModelFiles(path)
+	app.reloadCoreModelFiles([]coreprotocol.FileChange{{Path: path}})
 	older := modelReloadDueMsg{tab: tab.ID, screen: scene, seq: view.modelReload, generation: app.workspaces.switchGen.Load()}
-	app.reloadLocalModelFiles(path)
+	app.reloadCoreModelFiles([]coreprotocol.FileChange{{Path: path}})
 	if app.startModelReload(older) != nil {
 		t.Fatal("a reload that a newer change replaced still read the file")
 	}

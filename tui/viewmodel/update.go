@@ -452,8 +452,21 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case clientTreeDirectoryMsg:
-		m.applyClientTreeDirectory(msg)
-		return m, nil
+		return m, m.applyClientTreeDirectory(msg)
+	case treeReadsDueMsg:
+		if m.Tree == nil || msg.reads != m.tree.reads || m.asyncIOStopped.Load() {
+			return m, nil
+		}
+		return m, msg.reads.woke(msg.at, time.Now())
+	case filetree.TreeRefreshMsg:
+		if m.Tree == nil || msg.Model != m.Tree.Model {
+			return m, nil
+		}
+		return m, tea.Batch(m.refreshTreeSearch([]coreprotocol.FileChange{{Resync: true}}), m.treeReader().want(nil, time.Now()))
+	case treeSearchDueMsg:
+		return m, m.rescanTreeSearch(msg)
+	case treeMutationMsg:
+		return m, m.applyTreeMutation(msg)
 	case treeRevealDirectoryDone:
 		return m, m.finishUserTreeReveal(msg)
 	case shellport.ClientFilesChangedMsg:
@@ -1491,25 +1504,6 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if msg.Owner == m.ws {
 			m.drainLSPDiagnostics()
 		}
-	case workspace.FileWatcherMsg:
-		if msg.ChangeType == 1 || msg.ChangeType == 3 { // LSP Created or Deleted
-			m.requestGitRepositoryRefresh(time.Now())
-		}
-		m.git.expireRepositoryState(msg.FilePath)
-		if cmd := m.handleFileWatcherEvent(msg); cmd != nil {
-			cmds = append(cmds, cmd)
-		}
-		if cmd := m.reloadLocalModelFiles(msg.FilePath); cmd != nil {
-			cmds = append(cmds, cmd)
-		}
-		if m.Tree != nil && m.Tree.Model != nil {
-			if cmd := m.Tree.Model.RefreshGitStatus(); cmd != nil {
-				cmds = append(cmds, cmd)
-			}
-		}
-		// A working-tree write (our save, an agent edit, an external tool) can
-		// change the header's change count; arm the coalesced reconcile read.
-		m.requestGitSnapshot(time.Now())
 	case findinfiles.SearchRequestMsg:
 		if m.find.inFiles != nil && m.find.inFiles.AcceptsSearch(msg.Screen, msg.Generation) {
 			if c := m.find.fileLanding.catalog; c != nil && msg.Options.NamesOnly {
@@ -2443,16 +2437,6 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 				cmds = append(cmds, cmd)
 			}
 		}
-	case filetree.TreeGitChangedMsg:
-		if msg.Model != nil && m.Tree != nil && m.Tree.Model == msg.Model {
-			if cmd := msg.Model.RefreshGitStatus(); cmd != nil {
-				cmds = append(cmds, cmd)
-			}
-		}
-		// Index, ref, and HEAD writes (commit, checkout, reset, whether ours or an
-		// external tool's) move the branch and tracking counts: arm the header's
-		// own reconciliation instead of waiting for the panel to be opened.
-		m.requestGitSnapshot(time.Now())
 	case filetree.TreeGitRefreshMsg:
 		if msg.Model == nil || m.Tree == nil || m.Tree.Model != msg.Model {
 			break

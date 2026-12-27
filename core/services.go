@@ -324,6 +324,17 @@ func serviceMutation(method string) bool {
 	return false
 }
 
+// writesFiles reports a request that changes files of the project.
+func writesFiles(method string) bool {
+	switch method {
+	case coreprotocol.FilesCreate, coreprotocol.FilesCreateFolder, coreprotocol.FilesRename, coreprotocol.FilesCopy, coreprotocol.FilesImport,
+		coreprotocol.FilesDelete, coreprotocol.FilesEdit, coreprotocol.ReviewedEditApply, coreprotocol.HistoryApply, coreprotocol.ClientFilesSplice,
+		coreprotocol.DocumentSave, coreprotocol.DocumentSaveUntitled, coreprotocol.DocumentSnapshotSave:
+		return true
+	}
+	return false
+}
+
 // Called only on the actor after worker completion, never from the worker.
 func (a *actor) applyService(request coreprotocol.Request, result coreprotocol.Response) {
 	if result.Error == nil && serviceMutation(request.Method) {
@@ -331,6 +342,11 @@ func (a *actor) applyService(request coreprotocol.Request, result coreprotocol.R
 		if strings.HasPrefix(request.Method, "git.") {
 			a.queueState(coreprotocol.TopicGit)
 		}
+	}
+	if writesFiles(request.Method) {
+		// The change can be in a folder that nobody shows, and the system can
+		// lose its report. A refused change can still have done a part.
+		a.queueState(coreprotocol.TopicGit)
 	}
 	if request.Method == coreprotocol.AgentPlanSettle {
 		var in coreprotocol.AgentPlanSettleRequest

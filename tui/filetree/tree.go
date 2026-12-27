@@ -415,11 +415,6 @@ type Model struct {
 	// The map key is the absolute file path.
 	diagnosticResolver map[string]DiagCounts
 
-	// watcher watches for file system changes (may be nil).
-	watcher *Watcher
-	// gitWatcherStop stops the repository-metadata watcher paired with watcher.
-	gitWatcherStop func()
-
 	// width is the available display width for the tree sidebar.
 	width int
 
@@ -434,13 +429,6 @@ type Model struct {
 
 	// hscrollOffset is the horizontal scroll offset for deeply nested items.
 	hscrollOffset int
-
-	// onFileChanged is called when a file changes on disk via the watcher.
-	// The viewmodel sets this to forward events to the LSP server.
-	onFileChanged func(filePath string, changeType int)
-	// onGitChanged asks the viewmodel to schedule an asynchronous status scan.
-	// The metadata watcher never performs repository I/O or mutates tree rows.
-	onGitChanged func()
 
 	// directoryLoader returns an owned asynchronous directory request.
 	// The tree never performs that I/O itself.
@@ -1499,56 +1487,18 @@ func (m *Model) resortAll(node *TreeNode) {
 }
 
 // ---------------------------------------------------------------------------
-// Refresh (for file system watcher events)
+// Local changes
 // ---------------------------------------------------------------------------
 
-// ProcessWatcherEvent handles a file system change event.
-//
-//   - FileCreated: adds the new entry to the parent directory's children
-//     and rebuilds the visible list.
-//   - FileDeleted: removes the entry from the parent's children and rebuilds.
-//   - FileModified: refreshes the node's mod time and optionally its git status.
-//   - FileRenamed: removes the old entry and adds the new one.
-func (m *Model) ProcessWatcherEvent(evt FileChangeEvent) {
-	m.mu.Lock()
-	m.applyMutationLocked(evt)
-	onFileChanged := m.onFileChanged
-	m.mu.Unlock()
-
-	// Never invoke external code while holding the tree lock. eventbus.Bus.Send can
-	// wait for Bubble Tea, whose render path reads this model; calling it under
-	// the write lock deadlocks the watcher and renderer against each other.
-	if onFileChanged != nil {
-		// Map FileEvent to LSP FileChangeType: 1=Created, 2=Changed, 3=Deleted.
-		var changeType int
-		switch evt.Type {
-		case FileCreated:
-			changeType = 1
-		case FileModified:
-			changeType = 2
-		case FileDeleted, FileRenamed:
-			changeType = 3
-		}
-		if changeType > 0 {
-			onFileChanged(evt.Path, changeType)
-		}
-	}
-}
-
-// ApplyLocalMutation immediately updates the tree after a filesystem mutation
-// initiated by the TUI. Unlike ProcessWatcherEvent, it does not invoke the
-// external watcher callback: local mutations run inside Bubble Tea Update, so
-// synchronously publishing back through the event bus would re-enter that same
-// update loop. A later fsnotify event remains responsible for notifying
-// external consumers such as the LSP.
+// ApplyLocalMutation updates a tree that reads its own disk after a change that
+// the shell made. A connected tree has no disk: its owner reads the folder.
 func (m *Model) ApplyLocalMutation(evt FileChangeEvent) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.applyMutationLocked(evt)
 }
 
-// applyMutationLocked applies the tree-state portion shared by local
-// mutations and background watcher events. The caller must hold m.mu.
+// applyMutationLocked needs m.mu.
 func (m *Model) applyMutationLocked(evt FileChangeEvent) {
 	switch evt.Type {
 	case FileCreated:
@@ -1560,21 +1510,6 @@ func (m *Model) applyMutationLocked(evt FileChangeEvent) {
 	case FileRenamed:
 		m.handleFileRenamed(evt.OldPath, evt.Path)
 	}
-}
-
-// SetOnFileChanged sets the callback invoked when a file changes on disk.
-func (m *Model) SetOnFileChanged(fn func(filePath string, changeType int)) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.onFileChanged = fn
-}
-
-// SetOnGitChanged sets the callback used only to schedule a Git refresh on the
-// Bubble Tea event loop. Repository watcher goroutines never mutate tree rows.
-func (m *Model) SetOnGitChanged(fn func()) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.onGitChanged = fn
 }
 
 func (m *Model) handleFileCreated(path string) {
@@ -1887,96 +1822,9 @@ func (m *Model) IconResolver() *IconResolver {
 	return m.iconResolver
 }
 
-// Watcher returns the file system watcher (may be nil).
-func (m *Model) Watcher() *Watcher {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.watcher
-}
-
 // GitResolver returns the git status resolver (may be nil).
 func (m *Model) GitResolver() *GitStatusResolver {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.gitResolver
-}
-
-// StartWatcher creates and starts a file system watcher for the tree's root
-// path. Events are delivered to ProcessWatcherEvent in a background goroutine.
-func (m *Model) StartWatcher() error {
-	m.mu.RLock()
-	if m.noLocalIO {
-		m.mu.RUnlock()
-		return nil
-	}
-	rootPath := m.rootPath
-	alreadyStarted := m.watcher != nil
-	m.mu.RUnlock()
-	if alreadyStarted {
-		return nil
-	}
-
-	w := NewWatcher(rootPath)
-	if err := w.Start(); err != nil {
-		return fmt.Errorf("failed to start file watcher: %w", err)
-	}
-	m.mu.Lock()
-	if m.watcher != nil {
-		m.mu.Unlock()
-		w.Stop()
-		return nil
-	}
-	m.watcher = w
-	resolver := m.gitResolver
-	m.mu.Unlock()
-
-	var stopGit func()
-	if resolver != nil {
-		stopGit = resolver.WatchForChanges(func() {
-			m.mu.RLock()
-			active := m.watcher == w
-			callback := m.onGitChanged
-			m.mu.RUnlock()
-			if active && callback != nil {
-				callback()
-			}
-		})
-	}
-	m.mu.Lock()
-	if m.watcher == w {
-		m.gitWatcherStop = stopGit
-		stopGit = nil
-	}
-	m.mu.Unlock()
-	if stopGit != nil {
-		stopGit()
-	}
-
-	go func() {
-		for {
-			select {
-			case <-w.Done():
-				return
-			case evt := <-w.Events():
-				m.ProcessWatcherEvent(evt)
-			}
-		}
-	}()
-	return nil
-}
-
-// StopWatcher stops the file system watcher if one is active.
-func (m *Model) StopWatcher() {
-	m.mu.Lock()
-	w := m.watcher
-	stopGit := m.gitWatcherStop
-	m.watcher = nil
-	m.gitWatcherStop = nil
-	m.mu.Unlock()
-	if stopGit != nil {
-		stopGit()
-	}
-	if w != nil {
-		w.Stop()
-	}
 }

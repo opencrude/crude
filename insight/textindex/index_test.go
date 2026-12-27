@@ -455,3 +455,47 @@ func TestUnreadableDirectoryKeepsRankingButNotCompleteCoverage(t *testing.T) {
 		t.Fatalf("readable ranking must not imply complete coverage: %+v", x.Stats())
 	}
 }
+
+// Files that change all the time cost a part of one processor, not all of it.
+func TestIndexRestsInAStorm(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{}
+	for i := range 400 {
+		files[fmt.Sprintf("d%d/f%d.go", i%20, i)] = strings.Repeat("func walrusAlpha() { return beta }\n", 40)
+	}
+	writeTree(t, root, files)
+	x := New(root, 0)
+	quickest := time.Hour
+	for range 5 {
+		began := time.Now()
+		if _, err := x.build(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		quickest = min(quickest, time.Since(began))
+	}
+	x.Start()
+	defer x.Close()
+	ready(t, x)
+	began := time.Now()
+	for time.Since(began) < time.Second {
+		x.Rescan()
+		x.Changed(filepath.Join(root, "d1", "f1.go"))
+		time.Sleep(100 * time.Microsecond)
+	}
+	builds := x.Stats().Builds
+	t.Logf("%d builds of %v in %v", builds, quickest, time.Since(began))
+	if limit := int(time.Since(began)/(quickest*restFactor)) + 2; builds > limit {
+		t.Errorf("%d builds, at most %d expected", builds, limit)
+	}
+	until(t, "complete after the storm", x.Complete)
+}
+
+func TestIndexReadsARepeatedFileOnce(t *testing.T) {
+	x := New(t.TempDir(), 0)
+	for i := range 1000 {
+		x.Changed(fmt.Sprintf("f%d", i%3))
+	}
+	if got := len(x.queued("f0")); got != 3 {
+		t.Fatalf("%d reads", got)
+	}
+}

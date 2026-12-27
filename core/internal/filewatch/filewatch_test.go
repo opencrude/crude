@@ -677,3 +677,54 @@ func TestNotifyBatchesEventsQueuedDuringDelivery(t *testing.T) {
 		}
 	}
 }
+
+// While events keep getting lost, every reader of the project reads it again
+// at most once each second, whatever the number of changes. The last repair
+// comes after the last loss.
+func TestLostEventsDoNotRepairInALoop(t *testing.T) {
+	root := t.TempDir()
+	var mu sync.Mutex
+	gaps, usable := 0, false
+	w, err := startRecursiveWatch(root, nil, func(ctx context.Context, _ string, _ int) { <-ctx.Done() }, func(v bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if usable = v; !v {
+			gaps++
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	<-w.ready
+	began := time.Now()
+	var writers sync.WaitGroup
+	for writer := range 4 {
+		writers.Go(func() {
+			for i := 0; time.Since(began) < 3*time.Second; i++ {
+				_ = os.WriteFile(filepath.Join(root, fmt.Sprintf("f-%d-%d", writer, i%500)), []byte("x"), 0600)
+			}
+		})
+	}
+	writers.Wait()
+	mu.Lock()
+	during := gaps
+	mu.Unlock()
+	t.Logf("%d gaps in %v", during, time.Since(began))
+	if limit := int(time.Since(began)/lostLeast) + 3; during > limit {
+		t.Errorf("%d gaps, at most %d expected", during, limit)
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		mu.Lock()
+		done := usable
+		mu.Unlock()
+		if done {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the watch did not recover after the storm")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

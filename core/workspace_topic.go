@@ -32,6 +32,43 @@ type workspaceTopicState struct {
 	effects []terminalruntime.EffectsMsg
 }
 
+// maxPendingFiles bounds the files of one publication. More changes than this
+// between two frames tell the shells to read their open folders once.
+const maxPendingFiles = 256
+
+// addFiles joins changes of the same path, so a burst costs one entry for each
+// file, and a storm costs one entry in all.
+func (s *workspaceTopicState) addFiles(changes []coreprotocol.FileChange) {
+	p := &s.pending
+	for _, change := range changes {
+		if len(p.Files) == 1 && p.Files[0].Resync {
+			return
+		}
+		if change.Resync {
+			p.Files = []coreprotocol.FileChange{change}
+			return
+		}
+		at := slices.IndexFunc(p.Files, func(old coreprotocol.FileChange) bool { return old.Path == change.Path })
+		if at < 0 {
+			if len(p.Files) == maxPendingFiles {
+				p.Files = []coreprotocol.FileChange{{Resync: true}}
+				return
+			}
+			p.Files = append(p.Files, change)
+			continue
+		}
+		old := &p.Files[at]
+		// A name that came and went in between can be in either state now; both
+		// marks make every list of names read again.
+		change.Removed = change.Removed || old.Removed
+		change.Created = change.Created || old.Created
+		if change.RetiredDiagnosticIDs == [2]string{} {
+			change.RetiredDiagnosticIDs = old.RetiredDiagnosticIDs
+		}
+		*old = change
+	}
+}
+
 func appendUnique(dst []string, values ...string) []string {
 	for _, value := range values {
 		if !slices.Contains(dst, value) {
@@ -69,7 +106,7 @@ func (a *actor) queueTopic(change coreprotocol.Change) {
 	}
 	a.topic.dirty = true
 	p.Agents = appendUnique(p.Agents, change.Agents...)
-	p.Files = append(p.Files, change.Files...)
+	a.topic.addFiles(change.Files)
 	p.Notices = append(p.Notices, change.Notices...)
 	p.Reductions = append(p.Reductions, change.Reductions...)
 	p.Terminals = appendUnique(p.Terminals, change.Terminals...)

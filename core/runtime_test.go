@@ -191,13 +191,14 @@ func TestDomainPublicationNeverEntersPrivateSessionInbox(t *testing.T) {
 			return
 		}
 		before := a.revision
-		for i := range 1000 {
+		const burst = maxPendingFiles
+		for i := range burst {
 			a.broadcast(coreprotocol.Change{Files: []coreprotocol.FileChange{{Path: fmt.Sprintf("file-%d", i)}}})
 		}
-		if a.revision != before+1000 {
+		if a.revision != before+burst {
 			t.Error("publication pacing delayed accepted mutation")
 		}
-		if len(a.topic.pending.Files) != 1000 || !a.topic.dirty {
+		if len(a.topic.pending.Files) != burst || !a.topic.dirty {
 			t.Error("authoritative topic lost accepted facts")
 		}
 		if err := a.flushTopic(); err != nil {
@@ -210,8 +211,8 @@ func TestDomainPublicationNeverEntersPrivateSessionInbox(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		if len(published.Files) != 1000 {
-			t.Errorf("published %d file facts, want 1000", len(published.Files))
+		if len(published.Files) != burst {
+			t.Errorf("published %d file facts, want %d", len(published.Files), burst)
 			return
 		}
 		for i, file := range published.Files {

@@ -28,10 +28,7 @@ func TestEventBusConcurrentSendAndRecentEventsDuringTeardown(t *testing.T) {
 		go func(id int) {
 			defer wg.Done()
 			for i := range perWorker {
-				bus.Send(workspace.FileWatcherMsg{
-					FilePath:   fmt.Sprintf("/tmp/vm-%d-%d.go", id, i),
-					ChangeType: i % 3,
-				})
+				bus.Send(workspace.LSPDiagnosticsMsg{FilePath: fmt.Sprintf("/tmp/vm-%d-%d.go", id, i)})
 				_ = bus.RecentEvents(16)
 			}
 		}(w)

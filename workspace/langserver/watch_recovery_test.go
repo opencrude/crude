@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"crude/types/insight"
 	"crude/types/setting"
@@ -261,4 +262,50 @@ func TestWatchedFileBatchIsOneNotificationPerServer(t *testing.T) {
 	if first < 0 || last < first {
 		t.Fatalf("the notification lost the order of the events: %v", calls)
 	}
+}
+
+// Lost events in a row compare the project files with a rest between, not in
+// a loop, and the last comparison comes after the last loss.
+func TestLostEventsCompareFilesWithARest(t *testing.T) {
+	m, _, root, _ := projectFixture(t)
+	m.SetProjectWatchReliable(true)
+	stamps := make(map[string]fileio.FileStamp)
+	for i := range 1000 {
+		path := filepath.Join(root, fmt.Sprintf("many%04d.go", i))
+		createFile(t, path, "package main\n")
+		stamp, err := fileio.ReadFileStamp(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stamps[path] = stamp
+	}
+	quickest := time.Hour
+	for range 3 {
+		began := time.Now()
+		for path, stamp := range stamps {
+			_, _ = stamp.MatchesFile(path)
+		}
+		quickest = min(quickest, time.Since(began))
+	}
+	m.mu.Lock()
+	m.stamps = stamps
+	m.mu.Unlock()
+	passes := make(map[time.Time]bool)
+	began := time.Now()
+	for time.Since(began) < time.Second {
+		m.ProjectWatchGap()
+		m.mu.Lock()
+		passes[m.reconcileNext] = true
+		m.mu.Unlock()
+		time.Sleep(100 * time.Microsecond)
+	}
+	t.Logf("%d comparisons of %v in %v", len(passes), quickest, time.Since(began))
+	if limit := int(time.Since(began)/(quickest*reconcileRest)) + 3; len(passes) > limit {
+		t.Errorf("%d comparisons, at most %d expected", len(passes), limit)
+	}
+	awaitLSP(t, func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return !m.reconciling && !m.reconcileAgain
+	})
 }

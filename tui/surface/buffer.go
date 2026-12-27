@@ -234,6 +234,7 @@ func (b *CellBuffer) writeTextRun(x, y, right int, text string, fg, bg cell.Colo
 			break
 		}
 		rest = rest[len(cluster):]
+		cluster = cell.SafeCluster(cluster)
 		r, _ := utf8.DecodeRuneInString(cluster)
 		if r >= 0x0590 && !reorders {
 			reorders = bidi.Triggers(r)

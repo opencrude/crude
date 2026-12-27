@@ -135,10 +135,11 @@ func (m *App) finishTreeControl(done shellControlDoneMsg, c treeControlCompletio
 	if !valid || c.sequence != latest || m.Tree == nil || m.Tree.Model != c.model || m.tree.screen != c.screen {
 		// A stale reveal cannot select rows, but its completed directory page
 		// can still settle the current tree refresh under its own fences.
+		var settled tea.Cmd
 		if result, ok := c.message.(clientTreeDirectoryMsg); ok {
-			m.applyClientTreeDirectory(result)
+			settled = m.applyClientTreeDirectory(result)
 		}
-		return m.failShellControl(done.request, control.Stale, "tree owner or intent changed")
+		return tea.Batch(settled, m.failShellControl(done.request, control.Stale, "tree owner or intent changed"))
 	}
 	if c.filter {
 		result, ok := c.message.(treePathSearchResultMsg)
@@ -154,12 +155,12 @@ func (m *App) finishTreeControl(done shellControlDoneMsg, c treeControlCompletio
 		if result.err != nil {
 			return m.failShellControl(done.request, control.OperationFailed, result.err.Error())
 		}
-		m.applyTreePathSearchResult(result)
+		settled := m.applyTreePathSearchResult(result)
 		m.configureShell()
 		m.rootHost.MarkLayout()
 		m.rootHost.Layout()
 		m.forceFrame()
-		return m.replyShellControl(done.request, control.Result{State: control.Applied})
+		return tea.Batch(settled, m.replyShellControl(done.request, control.Result{State: control.Applied}))
 	}
 	result, ok := c.message.(clientTreeDirectoryMsg)
 	if !ok {
@@ -167,13 +168,13 @@ func (m *App) finishTreeControl(done shellControlDoneMsg, c treeControlCompletio
 	}
 	if result.latest == nil || result.result.Generation != result.latest() {
 		// A refresh of the same folder overtook this read. Read it again.
+		settled := m.applyClientTreeDirectory(result)
 		c.directories = append([]string{result.result.Path}, c.directories...)
-		return m.continueTreeReveal(done.request, c)
+		return tea.Batch(settled, m.continueTreeReveal(done.request, c))
 	}
+	settled := m.applyClientTreeDirectory(result)
 	if result.result.Err != nil {
-		m.applyClientTreeDirectory(result)
-		return m.failShellControl(done.request, control.OperationFailed, result.result.Err.Error())
+		return tea.Batch(settled, m.failShellControl(done.request, control.OperationFailed, result.result.Err.Error()))
 	}
-	m.applyClientTreeDirectory(result)
-	return m.continueTreeReveal(done.request, c)
+	return tea.Batch(settled, m.continueTreeReveal(done.request, c))
 }

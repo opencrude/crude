@@ -85,6 +85,9 @@ documents to read before changing each area.
   handoff, durable goal permits, receipts and the explicit bootstrap boundary.
 - [Shell port](reference/shell-port.md) — the `shellport.Workspace` interface the
   TUI consumes and the matching `coreprotocol` methods.
+- [Files on disk and every view of them](reference/file-sync.md) — who owns
+  folder listings, searches and open files, lost notifications, and the limits on
+  work and memory.
 - [Async ownership and lifecycle](reference/async-lifecycle.md) — the Update
   goroutine, generation boundaries, shutdown ordering and retained resources.
 - [Release updates](reference/updates.md) — quiet installer-managed updates, source-build isolation, explicit restart and retention.

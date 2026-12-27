@@ -26,6 +26,7 @@ import (
 
 	"crude/workspace/agentstate"
 	"crude/workspace/eventbus"
+	"crude/workspace/fileio"
 	"crude/workspace/projectstore"
 
 	"crude/agent/toolstore"
@@ -757,6 +758,8 @@ type actor struct {
 	// language servers, so their slow work never delays a keystroke.
 	terminalLane     *resourcelane.Lane
 	fileWatch        *filewatch.Watch
+	listings         *filewatch.Listings // the folders that the shells show
+	stopMutations    func()
 	firstSaves       saveorder.Order
 	stopGitFetch     func()
 	documentReleases []document.Owner
@@ -816,6 +819,14 @@ func newActor(id string, ws *workspace.Workspace, receipts *receipts.Journal) *a
 	a.resourceLane = resourcelane.New(ctx, 32)
 	a.terminalLane = resourcelane.New(ctx, 32)
 	a.serviceEvents = make(chan any, 256)
+	// The listings read the disk on their own clock and after each change that
+	// Crude makes. Watching the disk only makes them look sooner.
+	a.listings = filewatch.NewListings(ws.RootPath,
+		func(path string) ([]coreprotocol.ClientDirectoryEntry, error) {
+			return browseClientDirectory(ctx, ws.RootPath, path, false)
+		},
+		func(changes ...coreprotocol.FileChange) { a.Send(changes) })
+	a.stopMutations = fileio.OnMutation(a.listings.Wake)
 	bus := eventbus.New()
 	bus.SetSink(a)
 	ws.SetEventBus(bus)
@@ -862,7 +873,7 @@ func newActor(id string, ws *workspace.Workspace, receipts *receipts.Journal) *a
 			watched = true
 		}
 	}
-	feed := filewatch.Feed{Publish: func(change coreprotocol.FileChange) { a.Send(change) }, Notify: a.notifyProjectFiles,
+	feed := filewatch.Feed{Publish: func(change coreprotocol.FileChange) { a.Send(change) }, Listings: a.listings, Notify: a.notifyProjectFiles,
 		Observe: ws.LSPMgr.ObserveProjectFileChange, Coverage: coverage}
 	var promotion *filewatch.Promotion
 	if onDemand {
@@ -878,7 +889,7 @@ func newActor(id string, ws *workspace.Workspace, receipts *receipts.Journal) *a
 		}
 		// A bridge can allow reads but not change notifications. Do not
 		// blame permissions unless the filesystem actually denied access.
-		detail := "Crude may miss changes from other programs. Reopen the folder to see those changes."
+		detail := "The file tree stays current. Search and problems can miss changes from other programs. Reopen the folder to update them."
 		if errors.Is(err, fs.ErrPermission) {
 			detail = "Check access to this folder and its parent. Then reopen the folder."
 		}
@@ -956,15 +967,32 @@ func (a *actor) SendContext(ctx context.Context, message any) bool {
 	}
 }
 
+func (a *actor) filesChanged(changes ...coreprotocol.FileChange) {
+	if a.ws.ProjectContext != nil {
+		a.ws.ProjectContext.Invalidate()
+	}
+	if history := a.ws.HistoryService; history != nil {
+		for _, change := range changes {
+			switch {
+			case change.Resync:
+				history.FilesLost()
+			case !change.Git:
+				history.FileChanged(change.Path)
+			}
+		}
+	}
+	a.broadcast(coreprotocol.Change{Files: changes})
+}
+
 func (a *actor) serviceEvent(message any) {
 	var id string
 	var effects *terminalruntime.EffectsMsg
 	switch event := message.(type) {
 	case coreprotocol.FileChange:
-		if a.ws.ProjectContext != nil {
-			a.ws.ProjectContext.Invalidate()
-		}
-		a.broadcast(coreprotocol.Change{Files: []coreprotocol.FileChange{event}})
+		a.filesChanged(event)
+		return
+	case []coreprotocol.FileChange:
+		a.filesChanged(event...)
 		return
 	case terminalruntime.ExitedMsg:
 		id = event.ID
@@ -1191,7 +1219,7 @@ func (a *actor) runCommand(command actorCommand) (retired bool) {
 		if command.fileOnly && a.ws.LiveDocuments != nil {
 			a.ws.LiveDocuments.SetFileOnlyOwner(document.Owner{ClientID: command.attach.Owner.ClientID, Epoch: command.attach.Owner.Epoch})
 		}
-		a.fileWatch.Attach(command.attach.Owner)
+		a.listings.Attach(command.attach.Owner)
 		for id, creator := range a.creators {
 			if creator.owner != command.attach.Owner && !creator.shared {
 				creator.shared = true
@@ -1214,7 +1242,8 @@ func (a *actor) runCommand(command actorCommand) (retired bool) {
 		return false
 	}
 	if command.detach != nil {
-		a.fileWatch.Detach(command.detach.Owner)
+		a.listings.Detach(command.detach.Owner)
+		a.fileWatch.Prune()
 		if subscription, ok := a.subscribers[command.detach]; ok {
 			subscription.cancel()
 		}
@@ -1373,6 +1402,8 @@ func (a *actor) close() {
 		if a.projectTools != nil {
 			a.projectTools.Close()
 		}
+		a.stopMutations()
+		a.listings.Close()
 		a.fileWatch.Close()
 		a.firstSaves.SetCoverage(false)
 		if a.ws.TextIndex != nil {

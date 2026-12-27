@@ -94,6 +94,10 @@ func replaceAtomic(path string, data []byte, perm os.FileMode, lg *logger.Logger
 	if err != nil {
 		return fmt.Errorf("atomic write: resolve path: %w", err)
 	}
+	// filepath.Abs already dropped what Windows ignores, so check the request.
+	if err := CheckName(path); err != nil {
+		return err
+	}
 
 	if fi, err := os.Stat(abs); err == nil && fi.Mode().IsRegular() {
 		perm = fi.Mode().Perm()

@@ -105,36 +105,6 @@ func TestGitRefreshCoalescesOneTrailingScan(t *testing.T) {
 	}
 }
 
-func TestGitMetadataWatcherSignalsIndexAndCommitChanges(t *testing.T) {
-	root, _, worktree, tracked := newFileTreeGitRepo(t)
-	model := NewFileTreeModel(root)
-	changed := make(chan struct{}, 4)
-	model.SetOnGitChanged(func() {
-		select {
-		case changed <- struct{}{}:
-		default:
-		}
-	})
-	if err := model.StartWatcher(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(model.StopWatcher)
-
-	if err := os.WriteFile(tracked, []byte("package main\nvar staged = true\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := worktree.Add("main.go"); err != nil {
-		t.Fatal(err)
-	}
-	waitForGitMetadataSignal(t, changed, "index update")
-	drainGitSignals(changed)
-
-	if _, err := worktree.Commit("watch commit", &git.CommitOptions{Author: testGitSignature()}); err != nil {
-		t.Fatal(err)
-	}
-	waitForGitMetadataSignal(t, changed, "commit ref update")
-}
-
 func newFileTreeGitRepo(t *testing.T) (string, *git.Repository, *git.Worktree, string) {
 	t.Helper()
 	root := t.TempDir()
@@ -187,24 +157,5 @@ func applyGitRefreshCommand(t *testing.T, model *Model) {
 			t.Fatal(nextMsg.Err)
 		}
 		next = model.Update(nextMsg)
-	}
-}
-
-func waitForGitMetadataSignal(t *testing.T, changed <-chan struct{}, operation string) {
-	t.Helper()
-	select {
-	case <-changed:
-	case <-time.After(3 * time.Second):
-		t.Fatalf("no Git metadata signal after %s", operation)
-	}
-}
-
-func drainGitSignals(changed <-chan struct{}) {
-	for {
-		select {
-		case <-changed:
-		default:
-			return
-		}
 	}
 }

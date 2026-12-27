@@ -26,6 +26,15 @@ const queueSize = 1024
 // producers reindex instead.
 const subtreeLimit = queueSize / 2
 
+// Every loss of events makes the watch and all its readers read the project
+// again. The first loss is repaired at once. While events keep getting lost,
+// repairs wait lostRest times the last one, within these limits.
+const (
+	lostRest    = 10
+	lostLeast   = time.Second
+	lostLongest = 30 * time.Second
+)
+
 type watchNotification struct {
 	path string
 	kind int
@@ -52,6 +61,10 @@ type Change struct {
 // Coverage is required. Scoped observation also requires Publish.
 type Feed struct {
 	Publish func(coreprotocol.FileChange)
+	// Listings hears of each publication before the shells do, and asks for
+	// recovery when the system lost one. It names the folders that a shell
+	// shows. Nil leaves both out.
+	Listings *Listings
 	// Notify receives every event already queued for one watch generation
 	// at once, in order. Nothing waits for more events: a burst arrives in
 	// a few large batches because the queue fills while Notify works. Notify
@@ -74,6 +87,16 @@ type Promotion struct {
 // or a listing-only watch that promotes on demand.
 func (f Feed) Start(path string, promotion *Promotion) (*Watch, error) {
 	f.Coverage(Coverage{})
+	if publish := f.Publish; publish != nil {
+		f.Publish = func(change coreprotocol.FileChange) {
+			if change.Resync {
+				f.Listings.ToldAll()
+			} else {
+				change.Path = f.Listings.Told(change.Path)
+			}
+			publish(change)
+		}
+	}
 	root, err := pinWatchRoot(path)
 	if err != nil {
 		return nil, err
@@ -160,7 +183,7 @@ func (f Feed) startRecursive(pin watchRoot) (*Watch, error) {
 		excluded := make(map[string]bool)
 		rootLost := false
 		admittedOnce := false
-		events, watchErrors := watcher.Events, watcher.Errors
+		events, watchErrors := notifications(watcher.Events, watcher.Errors)
 		var recoveryTimer *time.Timer
 		var recoverAt <-chan time.Time
 		recoveryAttempt := 0
@@ -283,6 +306,44 @@ func (f Feed) startRecursive(pin watchRoot) (*Watch, error) {
 			})
 			return err == nil, complete
 		}
+		// lost repairs the watch after lost events: every producer reads the
+		// project again. With folders, some can have no watch yet. Losses that
+		// come before the repair join it.
+		var repairAt <-chan time.Time
+		var repairTimer *time.Timer
+		var rested time.Time // no repair before
+		addFolders := false
+		defer func() {
+			if repairTimer != nil {
+				repairTimer.Stop()
+			}
+		}()
+		repair := func() {
+			repairAt = nil
+			began := time.Now()
+			if addFolders {
+				addFolders = false
+				clear(excluded)
+				if admitted, _ := add(root, nil); !admitted {
+					admissionFailed = true
+				}
+			}
+			recoverObservation()
+			rested = time.Now().Add(min(max(time.Since(began)*lostRest, lostLeast), lostLongest))
+		}
+		lost := func(folders bool) {
+			addFolders = addFolders || folders
+			if repairAt != nil {
+				return
+			}
+			gap()
+			if wait := time.Until(rested); wait > 0 {
+				repairTimer = time.NewTimer(wait)
+				repairAt = repairTimer.C
+				return
+			}
+			repair()
+		}
 		start := time.Now()
 		// The initial traversal cannot observe files in directories not yet
 		// admitted. Fence producers until the entire traversal completes.
@@ -305,6 +366,8 @@ func (f Feed) startRecursive(pin watchRoot) (*Watch, error) {
 			select {
 			case <-ctx.Done():
 				return
+			case <-repairAt:
+				repair()
 			case <-recoverAt:
 				recoverAt = nil
 				// Never recover into another workspace at the same path.
@@ -348,9 +411,10 @@ func (f Feed) startRecursive(pin watchRoot) (*Watch, error) {
 					scheduleRecovery()
 					continue
 				}
-				events, watchErrors = watcher.Events, watcher.Errors
+				events, watchErrors = notifications(watcher.Events, watcher.Errors)
 				dirs = make(map[string]bool)
 				clear(excluded)
+				repairAt, addFolders = nil, false // this is the repair
 				admitted, _ := add(root, nil)
 				admissionFailed = !addNativeParent(watcher, root) || !admitted
 				recoverObservation()
@@ -400,7 +464,10 @@ func (f Feed) startRecursive(pin watchRoot) (*Watch, error) {
 								gap()
 								recoverObservation()
 							}
-						case !complete || len(excluded) != previousExcluded:
+						case !complete:
+							existing = nil
+							lost(false)
+						case len(excluded) != previousExcluded:
 							existing = nil
 							gap()
 							recoverObservation()
@@ -434,7 +501,8 @@ func (f Feed) startRecursive(pin watchRoot) (*Watch, error) {
 				}
 				// Directory metadata changes do not modify every source below it.
 				var retired [2]string
-				if admittedOnce && !rootLost && !git && notify != nil && (!dirs[key] || event.Op&(fsnotify.Create|fsnotify.Remove|fsnotify.Rename) != 0) {
+				// Producers read everything at the repair, so events before it need no place.
+				if admittedOnce && !rootLost && repairAt == nil && !git && notify != nil && (!dirs[key] || event.Op&(fsnotify.Create|fsnotify.Remove|fsnotify.Rename) != 0) {
 					kind := 2
 					if event.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
 						kind = 3
@@ -452,26 +520,23 @@ func (f Feed) startRecursive(pin watchRoot) (*Watch, error) {
 						case queue <- queuedNotification{item, generation}:
 							continue
 						default:
-							gap()
-							recoverObservation()
+							lost(false)
 						}
 						break
 					}
 				}
 				if admittedOnce && ctx.Err() == nil && publish != nil {
-					publish(coreprotocol.FileChange{Path: path, Removed: event.Op&(fsnotify.Remove|fsnotify.Rename) != 0, Git: git,
+					publish(coreprotocol.FileChange{Path: path, Removed: event.Op&(fsnotify.Remove|fsnotify.Rename) != 0, Created: event.Op&fsnotify.Create != 0, Git: git,
 						RetiredDiagnosticIDs: retired})
 				}
+			case <-f.Listings.Missed():
+				lost(true)
 			case watchErr, ok := <-watchErrors:
 				if ctx.Err() == nil {
-					gap()
 					if ok && watchErr == fsnotify.ErrEventOverflow {
-						clear(excluded)
-						if admitted, _ := add(root, nil); !admitted {
-							admissionFailed = true
-						}
-						recoverObservation()
+						lost(true)
 					} else {
+						gap()
 						admissionFailed = true
 						events, watchErrors = nil, nil
 						recoverObservation()

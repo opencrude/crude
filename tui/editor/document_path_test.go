@@ -15,7 +15,7 @@ func TestRetargetDocumentPathPreservesPendingProjectionAndNoWatcher(t *testing.T
 	if err := e.RetargetDocumentPath(target); err != nil {
 		t.Fatal(err)
 	}
-	if e.documentProjection != projection || e.buffer != buffer || e.BufferID() != snap.ID || e.DocumentState().PendingEdits != 1 || e.Value() != "work!" || e.cursor != cursor || e.watcher != nil {
+	if e.documentProjection != projection || e.buffer != buffer || e.BufferID() != snap.ID || e.DocumentState().PendingEdits != 1 || e.Value() != "work!" || e.cursor != cursor {
 		t.Fatal("retarget replaced document or started watcher")
 	}
 	if e.FilePath() != target || e.DocumentSnapshot().Path != target || e.buffer.Path != target {

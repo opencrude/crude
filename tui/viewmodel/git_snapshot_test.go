@@ -12,6 +12,8 @@ import (
 	"crude/tui/screens/termdock"
 	"crude/workspace/gitrepo"
 
+	"crude/core/coreprotocol"
+	"crude/core/shellport"
 	"crude/tui/filetree"
 )
 
@@ -20,7 +22,7 @@ import (
 // count, and history to project.
 func newGitRepoFixture(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
+	root := projectDir(t)
 	runGitFixture(t, root, "init")
 	runGitFixture(t, root, "checkout", "-B", "work")
 	if err := os.WriteFile(filepath.Join(root, "tracked.txt"), []byte("one\n"), 0o600); err != nil {
@@ -132,11 +134,8 @@ func TestRepositoryEventReconcilesHeaderWithoutOpeningPanel(t *testing.T) {
 	wsOf(app).Git = gitrepo.New(root)
 	treeModel := filetree.NewFileTreeModel(root)
 	app.Tree = NewTreeState(treeModel, 24)
-	t.Cleanup(treeModel.StopWatcher)
 
-	if _, cmd := app.Update(filetree.TreeGitChangedMsg{Model: treeModel}); cmd == nil {
-		t.Fatal("repository metadata change did not even refresh the tree")
-	}
+	app.Update(shellport.ClientFilesChangedMsg{Owner: app.ws, Changes: []coreprotocol.FileChange{{Path: filepath.Join(root, ".git", "index"), Git: true}}})
 	if app.git.snapshotEventAt.IsZero() {
 		t.Fatal("repository metadata change did not arm the header reconcile")
 	}

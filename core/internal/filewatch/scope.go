@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -14,45 +13,31 @@ import (
 	"crude/internal/retry"
 )
 
-// directoryScope observes only loaded directory listings. Each shell retains
-// its cache (including collapsed rows) until it detaches. No read or handle
-// is needed for any other subtree. Open documents have their own disk watcher.
+// directoryScope observes only the folders that a shell shows (Listings),
+// including collapsed rows, until the shell detaches. No read or handle is
+// needed for any other subtree. Open documents have their own disk watcher.
 type directoryScope struct {
 	root     watchRoot
-	mu       sync.Mutex
-	owners   map[coreprotocol.Owner]map[string]bool
+	listings *Listings
 	requests chan directoryInterest
 	prune    chan struct{}
 	promoted chan struct{}
 	done     <-chan struct{}
 }
+
+// folderWatchBuffer is the memory that Windows needs for each watched folder. A
+// burst can overflow it; Listings finds what was lost.
+const folderWatchBuffer = 16 << 10
+
 type directoryInterest struct {
-	owner coreprotocol.Owner
 	path  string
 	reply chan error
 }
 
-func (s *directoryScope) attach(owner coreprotocol.Owner) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.owners[owner] == nil {
-		s.owners[owner] = make(map[string]bool)
-	}
-}
-func (s *directoryScope) detach(owner coreprotocol.Owner) {
-	s.mu.Lock()
-	delete(s.owners, owner)
-	s.mu.Unlock()
-	select {
-	case s.prune <- struct{}{}:
-	default:
-	}
-}
-
 // observe runs on the directory read worker. Install the watch before the
 // listing so an outside edit cannot fall between the read and observation.
-func (s *directoryScope) observe(ctx context.Context, owner coreprotocol.Owner, path string) error {
-	req := directoryInterest{owner, path, make(chan error, 1)}
+func (s *directoryScope) observe(ctx context.Context, path string) error {
+	req := directoryInterest{path, make(chan error, 1)}
 	select {
 	case <-s.promoted:
 		return s.root.check()
@@ -91,7 +76,7 @@ func (f Feed) startScope(pin watchRoot, promotion Promotion) (*Watch, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &Watch{cancel: cancel, done: make(chan struct{}), ready: make(chan struct{}), notifyDone: make(chan struct{})}
 	close(w.notifyDone)
-	s := &directoryScope{root: pin, owners: make(map[coreprotocol.Owner]map[string]bool), requests: make(chan directoryInterest), prune: make(chan struct{}, 1), promoted: make(chan struct{}), done: w.done}
+	s := &directoryScope{root: pin, listings: f.Listings, requests: make(chan directoryInterest), prune: make(chan struct{}, 1), promoted: make(chan struct{}), done: w.done}
 	w.scope = s
 	go func() {
 		defer close(w.done)
@@ -110,7 +95,7 @@ func (f Feed) startScope(pin watchRoot, promotion Promotion) (*Watch, error) {
 		reports := make(chan Coverage)
 		ack := make(chan struct{})
 		var usable bool
-		events, watchErrors := native.Events, native.Errors
+		events, watchErrors := notifications(native.Events, native.Errors)
 		requests, prune := s.requests, s.prune
 		var retryAt <-chan time.Time
 		var timer *time.Timer
@@ -169,37 +154,17 @@ func (f Feed) startScope(pin watchRoot, promotion Promotion) (*Watch, error) {
 					req.reply <- err
 					continue
 				}
-				s.mu.Lock()
-				lease := s.owners[req.owner]
-				s.mu.Unlock()
-				if lease == nil {
-					req.reply <- context.Canceled
+				// A folder can have a watch of an earlier folder with the same
+				// name. Adding again is free when it is the same folder.
+				if err := native.AddWith(req.path, fsnotify.WithBufferSize(folderWatchBuffer)); err != nil {
+					req.reply <- err
 					continue
 				}
-				if !paths[req.path] {
-					if err := native.Add(req.path); err != nil {
-						req.reply <- err
-						continue
-					}
-					paths[req.path] = true
-				}
-				s.mu.Lock()
-				if s.owners[req.owner] != nil {
-					lease[req.path] = true
-				}
-				s.mu.Unlock()
+				paths[req.path] = true
 				req.reply <- nil
 			case <-prune:
-				s.mu.Lock()
-				keep := map[string]bool{root: true}
-				for _, dirs := range s.owners {
-					for path := range dirs {
-						keep[path] = true
-					}
-				}
-				s.mu.Unlock()
 				for path := range paths {
-					if !keep[path] {
+					if path != root && !s.listings.Wanted(path) {
 						_ = native.Remove(path)
 						delete(paths, path)
 					}
@@ -216,13 +181,14 @@ func (f Feed) startScope(pin watchRoot, promotion Promotion) (*Watch, error) {
 						return
 					}
 					delete(paths, path)
+					_ = native.Remove(path) // a folder that takes the name gets its own watch
 				}
 				if skipPath(root, path) {
 					continue
 				}
 				rel, _ := filepath.Rel(root, path)
 				git := isGit(rel)
-				publish(coreprotocol.FileChange{Path: path, Removed: removed, Git: git})
+				publish(coreprotocol.FileChange{Path: path, Removed: removed, Created: evt.Has(fsnotify.Create), Git: git})
 			case _, ok := <-watchErrors:
 				if !ok {
 					return
@@ -273,22 +239,21 @@ func (f Feed) startScope(pin watchRoot, promotion Promotion) (*Watch, error) {
 // Scoped reports whether directory reads must register observation before a listing.
 func (w *Watch) Scoped() bool { return w != nil && w.scope != nil }
 
-// Attach records a shell that can request listings in a scoped watch.
-func (w *Watch) Attach(owner coreprotocol.Owner) {
+// Prune releases the watches of folders that no shell shows any longer.
+func (w *Watch) Prune() {
 	if w.Scoped() {
-		w.scope.attach(owner)
+		select {
+		case w.scope.prune <- struct{}{}:
+		default:
+		}
 	}
 }
 
-// Detach releases the listing interests of a shell in a scoped watch.
-func (w *Watch) Detach(owner coreprotocol.Owner) {
-	if w.Scoped() {
-		w.scope.detach(owner)
+// Observe installs the watch of one folder that a shell is about to read. The
+// caller validates the path. A watch of the whole project needs none.
+func (w *Watch) Observe(ctx context.Context, path string) error {
+	if !w.Scoped() {
+		return nil
 	}
-}
-
-// Observe installs observation before reading a scoped listing. Callers must
-// first validate the path and check Scoped.
-func (w *Watch) Observe(ctx context.Context, owner coreprotocol.Owner, path string) error {
-	return w.scope.observe(ctx, owner, path)
+	return w.scope.observe(ctx, path)
 }

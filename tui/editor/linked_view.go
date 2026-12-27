@@ -211,13 +211,7 @@ func (e *Editor) unlink() bool {
 		next.gitBlameHunks, next.gitBlame = e.gitBlameHunks, e.gitBlame
 		next.gitLoaded, next.gitConflicted, next.gitRevision = e.gitLoaded, e.gitConflicted, e.gitRevision
 		next.markDocumentWidthAll()
-		e.watchMu.Lock()
-		watching := e.watcher != nil
-		e.watchMu.Unlock()
-		if watching {
-			e.stopWatching()
-			next.startWatching()
-		}
+		next.diskChanged = e.diskChanged
 	}
 	return true
 }

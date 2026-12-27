@@ -26,19 +26,6 @@ func (m LSPDiagnosticsMsg) EventDetail() string {
 	return fmt.Sprintf("file=%s fact=%s state=%s diags=%d", m.FilePath, m.Facts.ID, m.Facts.State, len(m.Facts.Diagnostics))
 }
 
-// FileWatcherMsg carries a file system watcher event. The file tree's watcher
-// goroutine sends this through the event bus so the LSP notification runs as a
-// command (not blocking the watcher) and the UI re-renders.
-type FileWatcherMsg struct {
-	FilePath   string
-	ChangeType int
-}
-
-// EventDetail summarizes the message for the event bus log.
-func (m FileWatcherMsg) EventDetail() string {
-	return fmt.Sprintf("file=%s change=%d", m.FilePath, m.ChangeType)
-}
-
 // ProjectSearchCompletedMsg is published through the event bus after the
 // search service accepts a current (non-stale) result.
 type ProjectSearchCompletedMsg struct {
