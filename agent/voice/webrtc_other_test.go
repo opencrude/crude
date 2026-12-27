@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -238,5 +239,75 @@ func TestVoiceMediaRespectsProxyPolicy(t *testing.T) {
 	c.http.Transport = transport
 	if _, err := c.dialWebRTC(t.Context(), ConversationConfig{}); err != errMediaProxy {
 		t.Fatalf("direct media was not refused before setup: %v", err)
+	}
+}
+
+// A bad network loses, repeats and reorders packets. Speech must keep its
+// order and its time, and a good network must not wait.
+func TestVoicePacketsKeepOrderAndTime(t *testing.T) {
+	for name, c := range map[string]struct {
+		arrive []uint16
+		want   string // the packets in the order they play; "-" fills a gap
+	}{
+		"good network":    {[]uint16{7, 8, 9}, "7 8 9"},
+		"wrong order":     {[]uint16{7, 9, 8, 10}, "7 8 9 10"},
+		"repeated":        {[]uint16{7, 8, 8, 7, 9}, "7 8 9"},
+		"one lost":        {[]uint16{7, 9, 10, 11, 12}, "7 - 9 10 11 12"},
+		"too late":        {[]uint16{7, 9, 10, 11, 12, 8, 13}, "7 - 9 10 11 12 13"},
+		"two gaps":        {[]uint16{7, 9, 11, 12, 13, 14}, "7 - 9 - 11 12 13 14"},
+		"long stall":      {[]uint16{7, 107, 108, 109, 110}, "7 - - - - - 107 108 109 110"},
+		"number wraps":    {[]uint16{65534, 0, 65535, 1}, "65534 65535 0 1"},
+		"sender restarts": {[]uint16{7, 30000, 30001}, "7 30000 30001"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var order packetOrder
+			var got []string
+			for i, sequence := range c.arrive {
+				played := order.push(sequence, []byte(strconv.Itoa(int(sequence))))
+				if name == "good network" && len(played) != 1 {
+					t.Fatalf("packet %d waited", i)
+				}
+				for _, p := range played {
+					if p.lost {
+						got = append(got, "-")
+					} else {
+						got = append(got, string(p.payload))
+					}
+				}
+			}
+			if strings.Join(got, " ") != c.want {
+				t.Fatalf("played %q, want %q", strings.Join(got, " "), c.want)
+			}
+		})
+	}
+}
+
+// The decoder fills a lost packet with sound of the same length.
+func TestLostVoicePacketIsFilled(t *testing.T) {
+	encoder, err := opus.NewEncoder(opus.WithSampleRate(opusRate), opus.WithChannels(1), opus.WithBitrate(32000), opus.WithApplication(opus.ApplicationVoIP))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoder, err := opus.NewDecoderWithOutput(audio.LinkRate, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sound := audio.Resample(sine(50*audio.FrameSamples), audio.LinkRate, opusRate)
+	pcm, packet := make([]int16, audio.LinkRate*120/1000), make([]byte, 1500)
+	for i := range 20 {
+		n, err := encoder.Encode(audio.Bytes(sound[i*960:(i+1)*960]), packet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err = decoder.DecodeToInt16(packet[:n], pcm); err != nil || n != audio.FrameSamples {
+			t.Fatalf("decoded %d samples: %v", n, err)
+		}
+	}
+	before := audio.Level(pcm[:audio.FrameSamples])
+	if err := decoder.DecodePLC(pcm[:audio.FrameSamples]); err != nil {
+		t.Fatal(err)
+	}
+	if filled := audio.Level(pcm[:audio.FrameSamples]); filled < before-12 {
+		t.Fatalf("a lost packet plays at %.0f dBFS after %.0f: the listener hears a hole", filled, before)
 	}
 }

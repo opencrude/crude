@@ -238,20 +238,92 @@ func (call *rtcCall) receive(remote *webrtc.TrackRemote) {
 		return
 	}
 	pcm := make([]int16, audio.LinkRate*120/1000)
+	last := audio.FrameSamples // samples of the packet before
+	var order packetOrder
 	for {
 		packet, _, err := remote.ReadRTP()
 		if err != nil {
 			return
 		}
-		if len(packet.Payload) == 0 {
-			continue
-		}
-		n, err := decoder.DecodeToInt16(packet.Payload, pcm)
-		if err != nil || n == 0 {
-			continue
-		}
-		if call.realtime != nil {
-			call.emit(Event{Kind: EventAudio, Audio: append([]int16(nil), pcm[:n]...)})
+		for _, p := range order.push(packet.SequenceNumber, packet.Payload) {
+			n := last
+			switch {
+			case p.lost:
+				// Fill the gap from the sound before it. A cut would click and
+				// take that time from the reply.
+				if decoder.DecodePLC(pcm[:n]) != nil {
+					clear(pcm[:n])
+				}
+			case len(p.payload) == 0:
+				continue // padding
+			default:
+				if n, err = decoder.DecodeToInt16(p.payload, pcm); err != nil || n == 0 {
+					continue
+				}
+				last = n
+			}
+			if call.realtime != nil {
+				call.emit(Event{Kind: EventAudio, Audio: append([]int16(nil), pcm[:n]...)})
+			}
 		}
 	}
+}
+
+const (
+	// heldPackets is how many later packets wait for a missing one, about
+	// 60 ms. Without a gap no packet waits.
+	heldPackets = 3
+	// concealedPackets bounds the sound that fills one gap. After a longer
+	// stall the reply goes on at once.
+	concealedPackets = 5
+	// restartedStream is a jump that no network causes: the sender started again.
+	restartedStream = 1000
+)
+
+// packetOrder puts the packets of a media track in their order. A network can
+// deliver them late, twice, in another order, or not at all.
+type packetOrder struct {
+	started bool
+	next    uint16
+	held    map[uint16][]byte
+}
+
+// orderedPacket is the next packet to play. lost means that it did not arrive.
+type orderedPacket struct {
+	payload []byte
+	lost    bool
+}
+
+// push takes a packet as it arrived and returns those that can play now.
+func (o *packetOrder) push(sequence uint16, payload []byte) []orderedPacket {
+	ahead := int(int16(sequence - o.next)) // sequence numbers wrap
+	if !o.started || ahead > restartedStream || ahead < -restartedStream {
+		o.started, o.next, o.held = true, sequence, make(map[uint16][]byte)
+		ahead = 0
+	}
+	if ahead < 0 {
+		return nil // it played already, or its gap was filled
+	}
+	o.held[sequence] = payload
+	var out []orderedPacket
+	for len(o.held) > 0 {
+		if payload, ok := o.held[o.next]; ok {
+			delete(o.held, o.next)
+			out = append(out, orderedPacket{payload: payload})
+			o.next++
+			continue
+		}
+		if len(o.held) <= heldPackets {
+			break
+		}
+		gap := uint16(restartedStream)
+		for held := range o.held {
+			gap = min(gap, held-o.next)
+		}
+		for range min(gap, concealedPackets) {
+			out = append(out, orderedPacket{lost: true})
+		}
+		o.next += gap
+	}
+	return out
 }
