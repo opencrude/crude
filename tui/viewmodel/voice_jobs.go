@@ -61,6 +61,8 @@ type voiceJob struct {
 	start   voicelink.Start    // of the microphone or the file
 	limit   time.Duration      // how long the microphone stays open
 
+	turn    uint64 // the turn of the agent that this window knew when the job came
+	worked  bool   // this window has seen the agent at work since then
 	seq     uint64 // the call of the current step
 	spoken  bool
 	began   time.Time // when the microphone opened
@@ -123,6 +125,9 @@ func (m *App) addVoiceJob(job *voiceJob) tea.Cmd {
 	v := &m.voice
 	v.lastJob++
 	job.id = fmt.Sprintf("voice-%d", v.lastJob)
+	if node := m.ws.AgentMgr().Node(job.agentID); node != nil && node.State != nil {
+		job.turn, job.worked = node.State.TurnIdentity.Generation, node.IsActive()
+	}
 	v.jobs = append(v.jobs, job)
 	for i := 0; len(v.jobs) > voiceKeptJobs+voiceQueuedJobs && i < len(v.jobs); {
 		if v.jobs[i].outcome != "" {
@@ -307,13 +312,19 @@ func (m *App) stopVoiceJob() bool {
 }
 
 // endOrphanedVoiceJob closes the microphone of an agent that works no more:
-// nobody waits for the words.
+// nobody waits for the words. The agent's request can arrive before the news
+// that its turn began. An agent that looks idle in the turn this window knew
+// then has not finished: its next turn, or its work, comes first.
 func (m *App) endOrphanedVoiceJob() {
 	job := m.voice.job
 	if job == nil || !job.microphone() {
 		return
 	}
-	if node := m.ws.AgentMgr().Node(job.agentID); node == nil || !node.IsActive() {
+	node := m.ws.AgentMgr().Node(job.agentID)
+	switch {
+	case node != nil && node.IsActive():
+		job.worked = true
+	case node == nil || node.State == nil || job.worked || node.State.TurnIdentity.Generation > job.turn:
 		m.stopVoice()
 	}
 }

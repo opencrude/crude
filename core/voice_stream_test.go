@@ -170,6 +170,7 @@ func TestVoiceStreamRefusesWithoutAnAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stream.Close()
+	time.Sleep(300 * time.Millisecond) // a busy device still learns the reason
 	m, err := stream.Recv()
 	if err == nil || m.Fault == "" || errors.Is(err, io.EOF) {
 		t.Fatalf("got %+v, %v; want a fault", m, err)

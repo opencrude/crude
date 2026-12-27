@@ -45,18 +45,6 @@ func (c *Connection) serveVoice(ctx context.Context, s corewire.Stream, reader *
 		_ = down(voicelink.Down{Fault: err.Error()})
 		_ = s.CloseWrite()
 	}
-	c.mu.Lock()
-	a := c.attached[open.WorkspaceID]
-	c.mu.Unlock()
-	if a == nil {
-		fail(errors.New("the project is not open"))
-		return
-	}
-	plan, err := a.planVoice(ctx, start)
-	if err != nil {
-		fail(err)
-		return
-	}
 	// Observe a departing shell even during a slow provider handshake.
 	up := make(chan voicelink.Up, voiceUpBacklog)
 	go func() {
@@ -98,6 +86,18 @@ func (c *Connection) serveVoice(ctx context.Context, s corewire.Stream, reader *
 			}
 		}
 	}()
+	c.mu.Lock()
+	a := c.attached[open.WorkspaceID]
+	c.mu.Unlock()
+	if a == nil {
+		fail(errors.New("the project is not open"))
+		return
+	}
+	plan, err := a.planVoice(ctx, start)
+	if err != nil {
+		fail(err)
+		return
+	}
 	activity, err := plan.Open(ctx)
 	if err != nil {
 		fail(err)

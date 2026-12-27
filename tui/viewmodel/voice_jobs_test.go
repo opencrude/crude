@@ -26,6 +26,7 @@ import (
 	"crude/tui/hostterm"
 	"crude/tui/rendering"
 	"crude/types/setting"
+	"crude/types/voicelink"
 	"crude/workspace"
 )
 
@@ -333,5 +334,37 @@ func TestAgentVoiceFollowsPermissionsAndSettings(t *testing.T) {
 	}
 	if result := lab.result("the speech"); !strings.Contains(result, `"said":true`) {
 		t.Errorf("voice.say returned %s", result)
+	}
+}
+
+// The request of an agent can overtake the news that its turn began. Its
+// question must stay until that turn ends, also when both reports come at once.
+func TestVoiceJobWaitsForTheNewsOfItsAgent(t *testing.T) {
+	for _, atOnce := range []bool{false, true} {
+		m := voiceButtonApp(t)
+		state := m.ws.AgentMgr().Node("owner").State
+		state.Running, state.Streaming, state.Thinking = false, false, false
+		state.TurnIdentity.Generation = 3
+		job := &voiceJob{agentID: "owner", kind: voiceAsk, text: "Which one?"}
+		m.voice.activity = voicelink.ActivitySpeak // this device plays something: the job waits
+		m.addVoiceJob(job)
+		m.voice.job, m.voice.queue = job, nil
+		m.endOrphanedVoiceJob()
+		if job.outcome != "" || m.voice.job != job {
+			t.Fatalf("the question ended before its turn began: %q", job.outcome)
+		}
+		state.TurnIdentity.Generation = 4
+		if !atOnce {
+			state.Running = true
+			m.endOrphanedVoiceJob()
+			if job.outcome != "" {
+				t.Fatalf("the question ended while its agent works: %q", job.outcome)
+			}
+			state.Running = false
+		}
+		m.endOrphanedVoiceJob()
+		if job.outcome != voiceStopped || m.voice.job != nil {
+			t.Fatalf("the question outlives the turn of its agent: %q", job.outcome)
+		}
 	}
 }

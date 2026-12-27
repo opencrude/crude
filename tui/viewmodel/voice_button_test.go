@@ -100,7 +100,7 @@ func TestEnterSendsTheSpokenTurn(t *testing.T) {
 		m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		return len(v.commands.pending)
 	}
-	v := voiceFeature{seq: 4, activity: voicelink.ActivityConverse, agentID: "owner", call: call, manual: true, status: voicecall.Status{Turn: true}}
+	v := voiceFeature{seq: 4, activity: voicelink.ActivityConverse, agentID: "owner", call: call, manual: true, status: voicecall.Status{Turn: true, Open: true}}
 	if enter(v) != 1 {
 		t.Error("Enter did not send the turn")
 	}
