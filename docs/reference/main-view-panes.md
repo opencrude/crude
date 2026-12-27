@@ -879,8 +879,9 @@ subagents, forks and resumed sessions do not qualify.
   retained in the Agents panel as closed review surfaces, never mass-opened.
   The core publishes a restored parent and all of its children in one update
   for connected shells, as it does in a new shell's initial snapshot. A family
-  starts folded when no descendant is running. Disclosure and search can show
-  the children for review without reopening their tabs.
+  starts folded when no descendant is running, unless the person opened it
+  before (`TestOpenedAgentFamilyStaysOpenAfterRestart`). Disclosure and search
+  can show the children for review without reopening their tabs.
 - **`AgentMgr.Count()` vs `AgentView.VisibleCount()`**: shell gates choosing between
   launcher / chat / editor must use the latter, otherwise a workspace
   whose agents are all minimized shows an empty chat instead of the
@@ -1057,7 +1058,7 @@ window: Windows Terminal, for example, gives each new tab a new identity.
 - **Files that do not exist now** stay in the record and are left out of the
   answer. They open again when they are back, for example after a Git branch
   switch.
-- **Each terminal also keeps** its folded Agents-list rows, hidden-files toggle,
+- **Each terminal also keeps** its folded and opened Agents-list families, hidden-files toggle,
   sidebar, rail order, list positions, panel heights and Settings pages, in the
   private client profile (`clientstate`), fenced by its attachment epoch. A
   terminal without a profile takes these from the window that was used last. A

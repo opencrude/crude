@@ -31,8 +31,11 @@ type Memory struct {
 	MinimizedAgentTabs []string   `json:"minimized_agent_tabs,omitempty"`
 	SelectedAgent      string     `json:"selected_agent,omitempty"`
 	// AgentShown reports that its chat was the page on the screen.
-	AgentShown         bool                `json:"agent_shown,omitempty"`
+	AgentShown bool `json:"agent_shown,omitempty"`
+	// FoldedAgents and UnfoldedAgents are the families this person closed
+	// and opened. Any other family is open only while a subagent works.
 	FoldedAgents       []string            `json:"folded_agents,omitempty"`
+	UnfoldedAgents     []string            `json:"unfolded_agents,omitempty"`
 	ShowHiddenFiles    *bool               `json:"show_hidden_files,omitempty"`
 	SidebarHidden      bool                `json:"sidebar_hidden,omitempty"`
 	Activity           string              `json:"activity,omitempty"`

@@ -92,7 +92,10 @@ func (m *App) installViewMemory(memory viewstate.Memory) {
 	}
 	m.AgentView.Remember(memory.MinimizedAgents, opened, memory.MinimizedAgentTabs)
 	m.savedViews.agent, m.savedViews.agentShown = memory.SelectedAgent, memory.AgentShown
-	m.agents.folded = make(map[string]bool, len(memory.FoldedAgents))
+	m.agents.folded = make(map[string]bool, len(memory.FoldedAgents)+len(memory.UnfoldedAgents))
+	for _, id := range memory.UnfoldedAgents {
+		m.agents.folded[id] = false
+	}
 	for _, id := range memory.FoldedAgents {
 		m.agents.folded[id] = true
 	}
@@ -222,11 +225,16 @@ func (m *App) captureViewMemory() viewstate.Memory {
 		memory.SelectedAgent, memory.AgentShown = "", false
 	}
 	for id, folded := range m.agents.folded {
-		if folded && !m.incognitoAgent(id) {
+		switch {
+		case m.incognitoAgent(id):
+		case folded:
 			memory.FoldedAgents = append(memory.FoldedAgents, id)
+		default:
+			memory.UnfoldedAgents = append(memory.UnfoldedAgents, id)
 		}
 	}
 	slices.Sort(memory.FoldedAgents)
+	slices.Sort(memory.UnfoldedAgents)
 	if m.tree.hiddenChoice != nil {
 		show := *m.tree.hiddenChoice
 		memory.ShowHiddenFiles = &show

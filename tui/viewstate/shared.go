@@ -370,7 +370,8 @@ type Shown struct {
 func windowOf(view Memory) Memory {
 	view.Panes, view.PaneLayout, view.ActivePane = nil, nil, 0
 	view.Settings, view.SettingsScope = nil, ""
-	view.MinimizedAgents, view.OpenedAgents, view.MinimizedAgentTabs, view.FoldedAgents = nil, nil, nil, nil
+	view.MinimizedAgents, view.OpenedAgents, view.MinimizedAgentTabs = nil, nil, nil
+	view.FoldedAgents, view.UnfoldedAgents = nil, nil
 	view.SelectedAgent, view.AgentShown = "", false
 	if view.BeforeSettings != "" {
 		view.Activity, view.SidebarHidden = view.BeforeSettings, view.BeforeSettingsHidden

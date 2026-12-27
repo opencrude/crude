@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"crude/tui/screens/activitybar"
 	"crude/tui/screens/activitylist"
 	"crude/tui/ui"
+	"crude/tui/viewstate"
 	"crude/workspace/agentstate"
 )
 
@@ -174,6 +176,41 @@ func TestAgentSidebarFoldsAndUnfoldsSubtree(t *testing.T) {
 	app.handleHostAction(&ui.Action{ID: activitylist.ActionToggleFold, Payload: parent})
 	if again := app.agentSidebarItems(); len(again) != 4 || findSidebarAgent(t, app, "root").Folded {
 		t.Fatalf("unfold must restore the children: %#v", again)
+	}
+}
+
+// A family that the user opened stays open in the next window. It used to
+// close, so after an update its subagents were gone until a search.
+func TestOpenedAgentFamilyStaysOpenAfterRestart(t *testing.T) {
+	window := func() *App {
+		app := newFullTestApp(t)
+		for _, id := range []string{"opened", "closed", "untouched"} {
+			app.ws.AgentMgr().AddOrchestrator(id, agentstate.New(id, nil, nil)).Category = "default"
+			app.ws.AgentMgr().AddSubAgent(id+"-child", id, "Child of "+id, "model", "crafter", agentstate.New(id+"-child", nil, nil))
+		}
+		return app
+	}
+	before := window()
+	toggle := func(id string) {
+		before.handleHostAction(&ui.Action{ID: activitylist.ActionToggleFold, Payload: findSidebarAgent(t, before, id)})
+	}
+	toggle("opened")
+	toggle("closed")
+	toggle("closed")
+	raw, err := json.Marshal(before.captureViewMemory())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var memory viewstate.Memory
+	if err := json.Unmarshal(raw, &memory); err != nil {
+		t.Fatal(err)
+	}
+	after := window()
+	after.installViewMemory(memory)
+	for id, folded := range map[string]bool{"opened": false, "closed": true, "untouched": true} {
+		if got := findSidebarAgent(t, after, id).Folded; got != folded {
+			t.Errorf("after the restart the family %q is folded = %v, want %v", id, got, folded)
+		}
 	}
 }
 
