@@ -193,7 +193,11 @@ func (s *Screen) SetInspection(in insight.LSPInlayInspection) {
 	s.hint = cloneHint(in.Hint)
 	s.state = in.ResolveState
 	s.inspected, s.busy = true, false
-	s.setText(s.detailText())
+	// The list often has the whole text already, so a person can be reading
+	// when this answer comes. The same text keeps its place.
+	if text := s.detailText(); limitText(text, maxDisplayBytes) != s.text.Value() {
+		s.setText(text)
+	}
 	s.rebuildActions()
 }
 

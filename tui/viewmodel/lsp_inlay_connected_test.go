@@ -307,6 +307,30 @@ func TestConnectedInlayNativeInspectorResolveBackCloseAndSemanticReceipt(t *test
 	f.unchanged(t)
 }
 
+// A person can enter the text before its details arrive. The answer must leave
+// the focus there, or the next scroll key goes to a button.
+func TestConnectedInlayDetailsKeepTheFocusInTheText(t *testing.T) {
+	f := newInlayConnectedFixture(t, true, inlayConnectedAnswer)
+	one := f.shells[0]
+	s := f.open(t)
+	_, activate := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	intent := captureNavigationCommand[inlay.InspectMsg](t, one, activate)
+	one.app.View().RenderContent()
+	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyTab})
+	host := one.app.overlayHost.Window(ui.OverlayInlayHints).Content.(*ui.WindowFrameWidget).Host()
+	if got := host.Focused(); got != inlay.TextID {
+		t.Fatalf("Tab moved the focus to %q", got)
+	}
+	one.app.runDetachedAsyncCmd(one.app.inspectInlayHintCmd(intent))
+	if !s.reading {
+		t.Fatal("the details were not requested")
+	}
+	remoteJourneyUntil(t, f.shells, func() bool { return !s.reading })
+	if got := host.Focused(); got != inlay.TextID || !s.screen.InDetail() {
+		t.Fatalf("the answer moved the focus to %q", got)
+	}
+}
+
 func TestConnectedInlayBackCancelsTooltipReaderAndCannotReopenDetail(t *testing.T) {
 	f := newInlayConnectedFixture(t, true, inlayConnectedAnswer)
 	one := f.shells[0]

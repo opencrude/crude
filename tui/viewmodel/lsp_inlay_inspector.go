@@ -128,7 +128,10 @@ func (m *App) markInlayInspectorDirty(s *inlayInspectorState) {
 		frame := fw.Content.(*ui.WindowFrameWidget)
 		frame.Host().MarkLayout()
 		frame.Host().Layout()
-		frame.Focus(s.screen.DefaultFocus())
+		// An answer must not move the focus of a person who reads the text.
+		if !s.screen.InDetail() || frame.Host().Focused() != inlay.TextID {
+			frame.Focus(s.screen.DefaultFocus())
+		}
 		fw.MarkContentDirty()
 		m.forceFrame()
 	}

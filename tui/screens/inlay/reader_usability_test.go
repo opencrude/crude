@@ -55,6 +55,29 @@ func TestInlayReaderShowsUsefulDetailsWithoutInternalEvidence(t *testing.T) {
 	}
 }
 
+// A person can scroll before the details arrive. The answer then keeps the
+// place when the text is the same.
+func TestInlayReaderKeepsItsPlaceWhenDetailsArrive(t *testing.T) {
+	r := fixture()
+	r.Hints[0].Tooltip = insight.LSPInlayMarkup{Present: true, Form: "string", Value: strings.Repeat("A useful line.\n", 60)}
+	s := New(nil)
+	s.SetResult(r)
+	host := mount(s, 60, 16)
+	assertInspect(t, key(host, tea.KeyEnter), s, 7, false)
+	host.MarkLayout()
+	paint(host, 60, 16)
+	s.text.SetScrollOffset(20)
+	s.SetInspection(inspection(r, 0))
+	host.MarkLayout()
+	paint(host, 60, 16)
+	if got := s.text.Scroll().Offset(); got != 20 {
+		t.Fatalf("the reader moved from line 20 to %d", got)
+	}
+	if !s.inspected {
+		t.Fatal("the answer was not accepted")
+	}
+}
+
 func TestInlayReaderEmptyAndFailureStatesHaveUsefulMessages(t *testing.T) {
 	for _, answer := range []string{insight.LSPInlayNull, insight.LSPInlayEmpty, insight.LSPInlayUnsupported} {
 		t.Run(answer, func(t *testing.T) {
