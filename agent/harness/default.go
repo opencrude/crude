@@ -130,6 +130,19 @@ func (h *Harness) ListModels(ctx context.Context, p *provider.Provider) ([]provi
 	if err != nil {
 		return nil, err
 	}
+	if room := want.address.CleanRoom; room != nil {
+		// A clean room offers the models of its accounts. Listing them must
+		// not start a virtual machine.
+		rooms, err := installedCleanRooms()
+		if err != nil {
+			return nil, err
+		}
+		listed, err := rooms.Models(ctx, *room)
+		if err != nil {
+			return nil, err
+		}
+		return append([]provider.ModelInfo{{ID: DefaultModel, Name: "Clean room default"}}, listed...), nil
+	}
 	key := want.key
 	h.modelsMu.Lock()
 	if cached, ok := h.models[key]; ok && time.Since(cached.at) < modelsLifetime {

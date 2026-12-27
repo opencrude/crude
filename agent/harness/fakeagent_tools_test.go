@@ -100,7 +100,8 @@ func (f *fakeAgent) connect(ctx context.Context, session acp.SessionId) (*mcp.Cl
 
 // toolScenario uses Crude's tools. The words of the prompt choose the form:
 // "with-id" sends the agent's own call id, "report-late" announces the call
-// after it ran, "impatient" stops waiting before the tool ends.
+// after it ran, "impatient" stops waiting before the tool ends, and
+// "abandons" ends its prompt while the call still runs.
 func (f *fakeAgent) toolScenario(ctx context.Context, session acp.SessionId, text string) (acp.PromptResponse, error) {
 	end := func(answer string) (acp.PromptResponse, error) {
 		f.update(ctx, session, acp.UpdateAgentMessageText(answer))
@@ -110,7 +111,10 @@ func (f *fakeAgent) toolScenario(ctx context.Context, session acp.SessionId, tex
 	if err != nil {
 		return end("No tools: " + err.Error())
 	}
-	defer server.Close()
+	abandons := strings.Contains(text, "abandons")
+	if !abandons {
+		defer server.Close()
+	}
 	listed, err := server.ListTools(ctx, nil)
 	if err != nil {
 		return end("No list: " + err.Error())
@@ -148,6 +152,16 @@ func (f *fakeAgent) toolScenario(ctx context.Context, session acp.SessionId, tex
 	if !strings.Contains(text, "report-late") {
 		announce()
 		f.logPermission(f.ask(ctx, session, id, acp.ToolKindOther, allowOnceOptions))
+	}
+	if abandons {
+		// The agent ends its prompt and leaves the request open, so Crude
+		// sees the end of the prompt before any sign that it stopped waiting.
+		go func() {
+			defer server.Close()
+			_, _ = server.CallTool(context.WithoutCancel(ctx), params)
+		}()
+		time.Sleep(100 * time.Millisecond)
+		return end("Moved on.")
 	}
 	callCtx, cancel := context.WithCancel(ctx)
 	defer cancel()

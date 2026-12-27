@@ -500,3 +500,30 @@ func TestBoundedRawScrollingGeometryAndThemes(t *testing.T) {
 		t.Fatal("aggregate output limit was silent or exceeded")
 	}
 }
+
+// A person can scroll a long tooltip while its inspection is still on the
+// way. An answer that shows the same text keeps their place.
+func TestLateInspectionKeepsTheReadingPlace(t *testing.T) {
+	s, r := New(nil), fixture()
+	r.Hints[1].Tooltip = insight.LSPInlayMarkup{Present: true, Form: "string",
+		Value: strings.Repeat("Useful hint line.\n", 60) + "Final useful hint."}
+	s.SetResult(r)
+	host := mount(s, 60, 16)
+	key(host, tea.KeyDown)
+	assertInspect(t, key(host, tea.KeyEnter), s, 19, false)
+	host.MarkLayout()
+	host.Focus(TextID)
+	paint(host, 60, 16)
+	key(host, tea.KeyEnd)
+	for range 40 {
+		key(host, tea.KeyPgDown)
+	}
+	scrolled := s.text.ScrollOffset()
+	if scrolled == 0 || !strings.Contains(paint(host, 60, 16), "Final useful hint.") {
+		t.Fatal("the long tooltip did not scroll to its end")
+	}
+	s.SetInspection(inspection(r, 1))
+	if !s.inspected || s.text.ScrollOffset() != scrolled || !strings.Contains(paint(host, 60, 16), "Final useful hint.") {
+		t.Fatalf("a late inspection moved the reader from offset %d to %d", scrolled, s.text.ScrollOffset())
+	}
+}

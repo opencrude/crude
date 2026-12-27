@@ -7,6 +7,7 @@ package fileops
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"crude/workspace/fileio"
 	"crude/workspace/langserver"
@@ -23,6 +25,24 @@ import (
 // directly to the caller, which owns any follow-up UI state changes. Results
 // must not be echoed through the event bus: TUI callers execute inside Bubble Tea's
 // Update loop, where a synchronous Program.Send would recursively block.
+
+// mutationWait is how long a file action waits for another Crude change,
+// such as a background save, to release the shared mutation lease. It is
+// short because the TUI calls file actions from its Update loop.
+const mutationWait = 500 * time.Millisecond
+
+// lockMutation takes the shared mutation lease, waiting briefly for a short
+// change to finish, so that a person's file action does not fail only
+// because a background change held the lease for a moment.
+func lockMutation() (func(), bool) {
+	if unlock, ok := fileio.TryLockMutation(); ok {
+		return unlock, true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), mutationWait)
+	defer cancel()
+	unlock, err := fileio.LockMutationContext(ctx)
+	return unlock, err == nil
+}
 
 // ResultMsg is the returned result of a file mutation.
 type ResultMsg struct {
@@ -118,7 +138,7 @@ func (s *Service) CreateFile(path string) ResultMsg {
 	if msg.Err != nil {
 		return msg
 	}
-	unlock, ok := fileio.TryLockMutation()
+	unlock, ok := lockMutation()
 	if !ok {
 		msg.Err = fmt.Errorf("another file mutation is in progress")
 		return msg
@@ -155,7 +175,7 @@ func (s *Service) CreateFolder(path string) ResultMsg {
 	if msg.Err != nil {
 		return msg
 	}
-	unlock, ok := fileio.TryLockMutation()
+	unlock, ok := lockMutation()
 	if !ok {
 		msg.Err = fmt.Errorf("another file mutation is in progress")
 		return msg
@@ -204,7 +224,7 @@ func (s *Service) RenamePath(oldPath, newPath string) ResultMsg {
 		msg.Detail = "invalid target path"
 		return msg
 	}
-	unlock, ok := fileio.TryLockMutation()
+	unlock, ok := lockMutation()
 	if !ok {
 		msg.Err = fmt.Errorf("another file mutation is in progress")
 		return msg
@@ -257,7 +277,7 @@ func (s *Service) CopyPath(oldPath, newPath string) ResultMsg {
 		msg.Err, msg.Detail = fmt.Errorf("cannot copy %s into itself", filepath.Base(oldPath)), "target inside source"
 		return msg
 	}
-	unlock, ok := fileio.TryLockMutation()
+	unlock, ok := lockMutation()
 	if !ok {
 		msg.Err = fmt.Errorf("another file mutation is in progress")
 		return msg
@@ -348,7 +368,7 @@ func (s *Service) DeletePath(path string) ResultMsg {
 	if msg.Err != nil {
 		return msg
 	}
-	unlock, ok := fileio.TryLockMutation()
+	unlock, ok := lockMutation()
 	if !ok {
 		msg.Err = fmt.Errorf("another file mutation is in progress")
 		return msg
@@ -419,7 +439,7 @@ func (s *Service) ApplyReviewed(edits []Edit, reviewed []Preimage, beforeCommit 
 		}
 		seen[path] = true
 	}
-	unlock, ok := fileio.TryLockMutation()
+	unlock, ok := lockMutation()
 	if !ok {
 		msg.Err = fmt.Errorf("another file mutation is in progress")
 		return msg

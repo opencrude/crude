@@ -219,3 +219,16 @@ func TestAgentThatReadsFilesItself(t *testing.T) {
 		t.Fatalf("initialize %+v", got)
 	}
 }
+
+// The account run's registry stays the one that the test set: no download
+// replaces it after the first launch.
+func TestAccountRunKeepsItsTestRegistry(t *testing.T) {
+	run := newAccountRun(t, "https://proxy.example/v1")
+	if run.harness.Catalog.Refresh(t.Context()) != nil {
+		t.Fatal("refresh failed")
+	}
+	agent, ok := run.harness.Catalog.Registry().Lookup("gemini")
+	if !ok || agent.Name != "Fake Gemini" {
+		t.Fatalf("the test registry was replaced: %+v", agent)
+	}
+}

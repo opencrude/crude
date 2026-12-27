@@ -124,6 +124,9 @@ func (s *Screen) applyReload(msg Msg) bool {
 	}
 	s.conflict = ""
 	place := s.Place()
+	// A go to line that still looks for its line survives the reload, as
+	// when the person jumps in a log that grows meanwhile.
+	line, column, seeking := s.doc.PendingSeek()
 	if msg.staged == nil {
 		s.Refresh()
 		return false
@@ -138,5 +141,9 @@ func (s *Screen) applyReload(msg Msg) bool {
 	s.startIndex(delay)
 	s.setNotice("", false)
 	s.Restore(place)
+	if seeking && s.doc.SeekLine(line, column) == nil {
+		s.live.CenterLanding()
+		s.pump()
+	}
 	return true
 }

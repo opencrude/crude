@@ -104,6 +104,12 @@ func (r *Runner) setup(proc *process, cwd string, turn *turnloop.ExternalTurn) s
 	if turn == nil {
 		return out
 	}
+	if proc.isolated {
+		// Crude's own tools act on this computer. A clean room has its own
+		// Crude with its own tools inside the machine, and gets none of the
+		// host's: they would open the wall that the machine is.
+		return out
+	}
 	link, err := r.tools.open(toolPlace{proc, cwd}, mcptools.Tools(turn.Tools(), turn.ToolMetadata), proc.steers)
 	if err == nil {
 		var server acp.McpServer
@@ -151,11 +157,11 @@ func (r *Runner) attach(ctx context.Context, proc *process, id acp.SessionId, cw
 	var err error
 	if capabilities.SessionCapabilities.Resume != nil {
 		var response acp.ResumeSessionResponse
-		response, err = proc.conn.ResumeSession(ctx, acp.ResumeSessionRequest{SessionId: id, Cwd: cwd, McpServers: setup.servers, SystemPrompt: setup.system})
+		response, err = proc.conn.ResumeSession(ctx, acp.ResumeSessionRequest{SessionId: id, Cwd: proc.agentDir(cwd), McpServers: setup.servers, SystemPrompt: setup.system})
 		config, modes = response.ConfigOptions, response.Modes
 	} else {
 		var response acp.LoadSessionResponse
-		response, err = proc.conn.LoadSession(ctx, acp.LoadSessionRequest{SessionId: id, Cwd: cwd, McpServers: setup.servers, SystemPrompt: setup.system})
+		response, err = proc.conn.LoadSession(ctx, acp.LoadSessionRequest{SessionId: id, Cwd: proc.agentDir(cwd), McpServers: setup.servers, SystemPrompt: setup.system})
 		config, modes = response.ConfigOptions, response.Modes
 	}
 	if err != nil {
@@ -171,7 +177,7 @@ func (r *Runner) attach(ctx context.Context, proc *process, id acp.SessionId, cw
 // Crude's tools, for a question about the agent itself.
 func (r *Runner) create(ctx context.Context, proc *process, cwd string, turn *turnloop.ExternalTurn) (acp.SessionId, error) {
 	setup := r.setup(proc, cwd, turn)
-	request := acp.NewSessionRequest{Cwd: cwd, McpServers: setup.servers, SystemPrompt: setup.system}
+	request := acp.NewSessionRequest{Cwd: proc.agentDir(cwd), McpServers: setup.servers, SystemPrompt: setup.system}
 	response, err := proc.conn.NewSession(ctx, request)
 	if err != nil && isAuthRequired(err) {
 		if err := authenticate(ctx, proc, err); err != nil {

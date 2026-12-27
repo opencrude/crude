@@ -33,6 +33,10 @@ type agentSessionsMsg struct {
 func agentAccounts(all map[string]provider.Account) []provider.Account {
 	var accounts []provider.Account
 	for _, account := range all {
+		if _, room := provider.CleanRoomOf(account.Connection); room {
+			// Crude in a clean room keeps no sessions to import.
+			continue
+		}
 		if strings.EqualFold(account.Connection.APIStandard, provider.AgentProtocolID) {
 			accounts = append(accounts, account)
 		}

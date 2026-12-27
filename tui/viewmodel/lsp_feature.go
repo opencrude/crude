@@ -25,6 +25,7 @@ type lspFeature struct {
 	signatureIntent    *signatureHelpIntent
 	codeActions        *codeActionState
 	navigation         *navigationState
+	navigationWait     uint64 // the latest navigation that waits for its file to sync
 	completion         *completionState
 	completionIntent   *completionIntent
 	completionSequence uint64

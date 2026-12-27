@@ -9,6 +9,7 @@ import (
 	_ "net/http/pprof" // registers handlers on http.DefaultServeMux
 	"os"
 
+	"crude/agent/cleanroom/guest"
 	"crude/agent/harness"
 	"crude/app"
 	"crude/core/shellaccess"
@@ -22,6 +23,10 @@ func main() {
 		os.Exit(code)
 	}
 	if code, handled := docsave.RunHelper(os.Args[1:]); handled {
+		os.Exit(code)
+	}
+	// Inside a clean room's virtual machine, the host starts the launcher.
+	if code, handled := guest.RunHelper(os.Args[1:]); handled {
 		os.Exit(code)
 	}
 	if code, handled := app.PrepareProcess(os.Args[1:]); handled {

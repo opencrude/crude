@@ -303,3 +303,16 @@ func TestSettingsShellDiscoveryTracksLocalAttachOnTheExistingTopic(t *testing.T)
 	requirePath(next(), updatePath)
 	requirePath(fetch(remote), updatePath)
 }
+
+func TestPublicAccountKeepsOnlyTheCleanRoomAddress(t *testing.T) {
+	room := provider.Account{ID: "room", Connection: provider.Template{Name: "Clean room", APIStandard: provider.AgentProtocolID, ProviderURL: "acp:cleanroom?account=main&net=registries&allow=example.com", AuthType: provider.AuthNone}}
+	view := publicAccount(room)
+	address, err := provider.ParseAgentAddress(view.Connection.ProviderURL)
+	if err != nil || address.CleanRoom == nil || address.CleanRoom.Accounts[0] != "main" || address.CleanRoom.NetworkPolicy() != provider.CleanRoomNetworkRegistries {
+		t.Fatalf("clean room address = %q (%v)", view.Connection.ProviderURL, err)
+	}
+	program := provider.Account{ID: "agent", Connection: provider.Template{Name: "Agent", APIStandard: provider.AgentProtocolID, ProviderURL: "acp:command?path=/bin/agent&env=TOKEN=secret", AuthType: provider.AuthNone}}
+	if got := publicAccount(program).Connection.ProviderURL; strings.Contains(got, "secret") {
+		t.Fatalf("a program address kept its environment: %q", got)
+	}
+}

@@ -52,7 +52,7 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 	if err != nil {
 		return "", turnloop.ExternalSetupError(err)
 	}
-	want = want.forSession(turn.SessionID, string(a.AgentID))
+	want = want.forSession(turn.SessionID, string(a.AgentID)).inWorkspace(workDir(a))
 	proc, err := r.Pool.get(ctx, want, turn.Status)
 	if err != nil {
 		return "", err
@@ -104,7 +104,9 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 			spill:  func(text string) (string, error) { return r.spillConversation(turn.SessionID, crudeAgent, text) },
 		})
 		var before []acp.ContentBlock
-		if !session.route.isInstructed() {
+		// A clean room is Crude itself, with its own instructions for its
+		// own copy of the folder: it gets none of the host's.
+		if !session.route.isInstructed() && !proc.isolated {
 			preamble := prompt.AgentProgramPreamble(prompt.AgentProgram(turn.SystemPrompt))
 			before = append(before, acp.TextBlock(preamble))
 			session.route.setInstructed(true)
@@ -186,11 +188,13 @@ func (r *Runner) converse(ctx context.Context, proc *process, session openedSess
 	capabilities := proc.init.AgentCapabilities.PromptCapabilities
 	link := session.route.toolLink()
 	for {
+		link.promptStarted()
 		result, undelivered, redirected := r.prompt(ctx, proc, session.id, turn, blocks)
+		late := link.promptEnded()
 		if result.cancelled || result.err != nil {
 			return result
 		}
-		if late := link.lateCalls(); late != nil && len(undelivered) == 0 && !redirected && result.response.StopReason == acp.StopReasonEndTurn {
+		if late != nil && len(undelivered) == 0 && !redirected && result.response.StopReason == acp.StopReasonEndTurn {
 			// A tool of Crude still runs whose result the agent did not wait
 			// for. Its result starts the next prompt.
 			select {

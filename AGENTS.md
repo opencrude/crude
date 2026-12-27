@@ -284,6 +284,7 @@ most often broken there.
 | Skills, MCP, capability grants | [capabilities](docs/reference/capabilities.md), [workflows](docs/guides/capability-workflows.md) | Application-bound by default; approval binds exact bytes |
 | Crude self-control tools | [control contract](docs/reference/control-contract.md) | Never replay or retarget an uncertain receipt |
 | Worktrees, managed execution | [managed executions](docs/reference/managed-executions.md) | Worktrees are not sandboxes |
+| Clean rooms, agent isolation | [clean room](docs/reference/clean-room.md) | Never run a clean room session on the host; every guest message is audited, credentials stay on the host |
 | Background commands | [background commands](docs/reference/background-commands.md) | Signal only the exact retained command tree |
 | Local History, undo, restore | [local history](docs/reference/local-history.md) | Preview first; mandatory safety snapshot; fail closed |
 | Network, timeouts, TLS | [network](docs/reference/network.md) | Proxy failure never falls back to direct |

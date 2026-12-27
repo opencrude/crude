@@ -180,11 +180,61 @@ func sawClientLeave(h *Harness) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, link := range s.links {
-		if link.lateCalls() != nil {
+		link.mu.Lock()
+		late := link.late
+		link.mu.Unlock()
+		if late > 0 {
 			return true
 		}
 	}
 	return false
+}
+
+// promptsOver reports that the agent's prompt ended on a tool connection.
+func promptsOver(h *Harness) bool {
+	s := &h.Runner.tools
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, link := range s.links {
+		if link.promptOver() {
+			return true
+		}
+	}
+	return false
+}
+
+// The agent can end its prompt while Crude's tool still runs, before Crude
+// sees any sign that it stopped waiting. The result is not lost: it starts
+// the next prompt, as for a client that stopped waiting.
+func TestToolResultAfterThePromptEndedReachesTheAgent(t *testing.T) {
+	run := offering(t, "http")
+	run.agent.ToolFn = func(ctx context.Context, _ string, _ map[string]any) (tools.ToolResult, error) {
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-tick.C:
+				if promptsOver(run.harness) {
+					return tools.ToolResult{Content: "done after the prompt"}, nil
+				}
+			case <-ctx.Done():
+				return tools.ToolResult{Content: "Error: stopped"}, ctx.Err()
+			}
+		}
+	}
+	result := run.turn(turnContext(t), nil, "please use crude with-id abandons", turnloop.PermissionAllow)
+	if reason := result.doneReason(); reason != "completed" {
+		t.Fatalf("done %q", reason)
+	}
+	prompts := []string{}
+	for _, entry := range readFakeLog(t, run.logPath) {
+		if entry.Method == "prompt" {
+			prompts = append(prompts, entry.Text)
+		}
+	}
+	if len(prompts) != 2 || !strings.Contains(prompts[1], `<tool_result_late tool="execute_command" state="finished">`) || !strings.Contains(prompts[1], "done after the prompt") {
+		t.Fatalf("prompts %q", prompts)
+	}
 }
 
 // A tool that runs longer than the agent waits is not stopped, and the agent

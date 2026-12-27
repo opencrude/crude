@@ -130,10 +130,14 @@ type Workspace struct {
 
 	// Git owns source-control reads and mutations for this workspace.
 	// Frontends consume neutral snapshots and never execute Git directly.
-	Git              *gitrepo.Service
-	Capabilities     *capability.Service
-	Collaboration    *collaboration.Store
-	FileOwnership    *turnloop.FileOwnership
+	Git           *gitrepo.Service
+	Capabilities  *capability.Service
+	Collaboration *collaboration.Store
+	FileOwnership *turnloop.FileOwnership
+	// cleanRoomMu guards cleanRoomReview: the clean room changes that the
+	// person reviews before they come back.
+	cleanRoomMu      sync.Mutex
+	cleanRoomReview  *pendingCleanRoomReview
 	capabilityMu     sync.RWMutex
 	collaborationErr error
 	instanceID       string

@@ -83,10 +83,14 @@ type toolLink struct {
 	// steers reports that the agent takes input during a turn. For any other
 	// agent, input that waits goes with the result of a tool.
 	steers bool
-	// late counts the calls whose client stopped waiting; idle closes when
-	// the last one ended.
+	// late counts the calls whose client stopped waiting.
 	late int
-	idle chan struct{}
+	// busy counts the calls that run; quiet closes when the last one ended.
+	// ended reports that the agent's prompt ended: a call that still runs
+	// then has nobody to answer, and its result is a late result.
+	busy  int
+	quiet chan struct{}
+	ended bool
 }
 
 // open returns a new tool connection that offers tools. It fails when this
@@ -364,6 +368,7 @@ func (l *toolLink) call(ctx context.Context, request *mcp.CallToolRequest) (*mcp
 	if turn == nil {
 		return mcptools.Error("No turn of this session runs in Crude now."), nil
 	}
+	l.begin()
 	callCtx, cancel := context.WithCancel(turnCtx)
 	replied := make(chan turnloop.ExternalReply, 1)
 	go func() {
@@ -388,7 +393,15 @@ func (l *toolLink) call(ctx context.Context, request *mcp.CallToolRequest) (*mcp
 				return nil, errClientGone
 			default:
 			}
-			return l.result(turnCtx, turn, reply), nil
+			if l.promptOver() {
+				// The agent's prompt ended before Crude saw the client go.
+				replied <- reply
+				l.finishLate(turnCtx, turn, name, cancel, replied)
+				return nil, errClientGone
+			}
+			result := l.result(turnCtx, turn, reply)
+			l.end()
+			return result, nil
 		case <-progress.Due():
 			progress.Report(ctx)
 		case <-ctx.Done():
@@ -429,12 +442,10 @@ func (l *toolLink) result(ctx context.Context, turn *turnloop.ExternalTurn, repl
 func (l *toolLink) finishLate(ctx context.Context, turn *turnloop.ExternalTurn, name string, cancel context.CancelFunc, replied <-chan turnloop.ExternalReply) {
 	if turnloop.OnlyWaits(name) {
 		cancel()
+		l.end()
 		return
 	}
 	l.mu.Lock()
-	if l.late == 0 {
-		l.idle = make(chan struct{})
-	}
 	l.late++
 	l.mu.Unlock()
 	go func() {
@@ -448,25 +459,63 @@ func (l *toolLink) finishLate(ctx context.Context, turn *turnloop.ExternalTurn, 
 		}
 		l.mu.Lock()
 		l.late--
-		if l.late == 0 {
-			close(l.idle)
-		}
 		l.mu.Unlock()
+		l.end()
 	}()
 }
 
-// lateCalls returns a channel that closes when every call that its client
-// left has ended, or nil when there is none.
-func (l *toolLink) lateCalls() <-chan struct{} {
+// begin counts a call that starts to run.
+func (l *toolLink) begin() {
+	l.mu.Lock()
+	if l.busy == 0 {
+		l.quiet = make(chan struct{})
+	}
+	l.busy++
+	l.mu.Unlock()
+}
+
+// end counts a call that ended, with its result given to the agent or noted
+// as a late result.
+func (l *toolLink) end() {
+	l.mu.Lock()
+	l.busy--
+	if l.busy == 0 {
+		close(l.quiet)
+	}
+	l.mu.Unlock()
+}
+
+func (l *toolLink) promptOver() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.ended
+}
+
+// promptStarted marks that the agent works on a prompt again.
+func (l *toolLink) promptStarted() {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	l.ended = false
+	l.mu.Unlock()
+}
+
+// promptEnded marks that the agent's prompt ended. It returns a channel that
+// closes when the calls that still run ended, or nil when none runs. The
+// agent can end its prompt before Crude sees that it stopped waiting for a
+// call: such a call is late too, and its result starts the next prompt.
+func (l *toolLink) promptEnded() <-chan struct{} {
 	if l == nil {
 		return nil
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.late == 0 {
+	l.ended = true
+	if l.busy == 0 {
 		return nil
 	}
-	return l.idle
+	return l.quiet
 }
 
 func messageParts(message provider.ChatMessage) []provider.ContentPart {
