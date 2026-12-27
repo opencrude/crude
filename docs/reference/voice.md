@@ -53,8 +53,8 @@ so no last word is lost, and it drops the rest of a reply that the person
 interrupted, however late it arrives.
 
 Speech can be interrupted: in a hands-free conversation the person talks
-over a reply and it stops at once. Crude tells the speech model how much of
-the reply the person heard, so the conversation continues from there.
+over a reply and it stops at once. For models that support it, Crude
+reports how much of the reply the person heard.
 
 ## Engines
 
@@ -63,11 +63,11 @@ A conversation runs one of two ways (Settings → Voice → Conversation):
 A ChatGPT sign-in alone covers every job: live conversation, speech and
 listening. Automatic uses it with no other choice.
 
-- **Live speech model** (`realtime`): a full-duplex speech model hears and
+- **Live speech model** (`realtime`): a streaming speech model hears and
   answers the person. Work that needs the project goes to the agent through
   the hand-off tool `ask_agent` (`agent/prompt/voice.go`). The shell submits
-  the request to the agent as the person's prompt, tells the model what the
-  agent is doing while it works, and answers the hand-off with the agent's
+  the request to the agent as the person's prompt, sends progress if the
+  protocol accepts it, and answers the hand-off with the agent's
   last reply. The model then speaks the answer.
 - **Agent's own model** (`relay`): Crude detects each turn of the person
   (`internal/audio` voice activity detection), transcribes it, submits it to
@@ -135,7 +135,7 @@ The wire families (`agent/voice`):
 | `multipart` | File-upload transcription, with SSE partial text |
 | `chat-audio` | Chat Completions with audio input or output |
 | `gemini` | Gemini `generateContent` speech and transcription |
-| `openai-realtime` | Realtime WebSocket; dialects `ga`, `beta`, `grok` |
+| `openai-realtime` | Realtime WebSocket; dialects `ga`, `beta`, `grok`, `duplex` |
 | `gemini-live` | Gemini Live `BidiGenerateContent` |
 | `openai-webrtc` | ChatGPT voice (dialect `live`): WebRTC call with Opus media and a sideband socket |
 
@@ -173,6 +173,25 @@ It skips with `-short` or without a network. When it fails:
 Measured on 2026-12-27 with a ChatGPT sign-in: listening wrote the sample
 without an error in 0.8 to 1.6 s; speech read 7 of 7 texts completely, with
 the first sound after 1.0 to 1.7 s.
+
+### OpenRouter full duplex
+
+In **Settings → Voice**, choose **Hands-free**, the OpenRouter conversation
+account and **Gemini Live Duplex 1**. The account must have access to
+[OpenRouter Realtime](https://openrouter.ai/docs/guides/overview/multimodal/realtime#google-gemini-live-duplex-1).
+OpenRouter bills this model for connected time as well as tokens. The default
+remains GPT Realtime 2.1 mini.
+
+A model can override the dialect of its service. The `duplex` dialect sends
+one setup with low reasoning effort, then microphone sound and hand-off
+results only. It accepts no prior text turns, progress messages or other
+unsolicited text. It transcribes the caller and owns replies and interruptions.
+The shell drops queued speech when the person interrupts. It does not ask
+the service to cancel or truncate. With push to talk, Automatic prefers a
+relay; an explicit live call needs hands-free or another model.
+
+To check a specific realtime model with `TestLiveConversation`, set
+`CRUDE_VOICE_MODEL` as well as the live account and question below.
 
 ### ChatGPT sign-in
 
@@ -238,11 +257,12 @@ read aloud, the microphone to dictate, both for a conversation. Backends:
   cancellation, noise suppression and gain control. Its permissions policy
   allows the microphone for the page itself only.
 
-With speakers and a microphone at once, `audio.EchoCanceller` removes the
-speakers from the microphone: a partitioned-block frequency-domain adaptive
-filter with a foreground and a background filter (the two-path method), so
-the person's voice during double talk does not detune the output filter.
-A browser's own echo cancellation replaces it there.
+With speakers and a microphone at once, native `audio.EchoCanceller` uses
+WebRTC AEC3 (`goaec3`) on the actual playback and capture samples. It tracks
+speaker delay and suppresses residual echo from the start of playback.
+A half-second playback history also catches delayed copies of short sounds
+such as the turn cue. The microphone stays open during a reply so the person
+can interrupt. A browser's own echo cancellation replaces it there.
 
 ## Self-control
 

@@ -76,3 +76,22 @@ func TestVoiceExplicitCompatibleRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestDuplexRouteUsesAutomaticRelayOnlyForPushToTalk(t *testing.T) {
+	accounts := map[string]provider.Account{"router": {ID: "router", ProviderID: "openrouter"}}
+	v := setting.Voice{Conversation: setting.VoiceRoute{AccountID: "router", Model: "google/gemini-live-duplex-1"}}
+	live, err := ChooseConversation(v, accounts, "", time.Now())
+	if err != nil || live.Realtime == nil || live.Realtime.Voice != "Kore" {
+		t.Fatalf("hands-free: %+v, %v", live, err)
+	}
+	v.Turns = setting.VoiceTurnsPushToTalk
+	relay, err := ChooseConversation(v, accounts, "", time.Now())
+	if err != nil || relay.Realtime != nil || relay.Speech == nil || relay.Transcription == nil {
+		t.Fatalf("push to talk: %+v, %v", relay, err)
+	}
+	c := client(t, "openrouter", "https://local.invalid/api/v1", Realtime)
+	_, err = c.Converse(t.Context(), ConversationConfig{Model: v.Conversation.Model, Manual: true})
+	if _, ok := errors.AsType[PlainError](err); !ok {
+		t.Fatalf("manual call: %v", err)
+	}
+}

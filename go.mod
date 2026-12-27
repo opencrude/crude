@@ -146,6 +146,7 @@ require (
 	charm.land/lipgloss/v2 v2.0.3
 	github.com/BurntSushi/toml v1.6.0
 	github.com/DerekStride/tree-sitter-sql v0.0.0-20261216044459-df94628d6880
+	github.com/GetStream/goaec3 v0.1.1
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.3.3
 	github.com/Microsoft/go-winio v0.6.2
 	github.com/PuerkitoBio/goquery v1.11.0

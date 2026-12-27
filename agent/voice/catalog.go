@@ -49,7 +49,7 @@ type Service struct {
 	// URL (https:, wss:) is used as written.
 	Path string `json:"path"`
 	// Dialect selects a variant inside a wire family (realtime: "ga",
-	// "grok", "beta", "live").
+	// "grok", "beta", "live", "duplex").
 	Dialect string `json:"dialect,omitempty"`
 	// Body and Fields are request templates. A string value that is exactly
 	// "{name}" takes the request's typed value and is dropped when empty;
@@ -133,6 +133,9 @@ type PCMShape struct {
 type Model struct {
 	ID   string `json:"id"`
 	Name string `json:"name,omitempty"`
+	// Dialect overrides the realtime protocol when a gateway serves models
+	// with different turn and event contracts.
+	Dialect string `json:"dialect,omitempty"`
 	// Voices narrows the service's voices for this model.
 	Voices []string `json:"voices,omitempty"`
 	// Style and Speed override the service's controls for this model.
@@ -331,6 +334,10 @@ func (s Service) AutomaticModel(now time.Time) string {
 
 // ModelName is how a person reads a model.
 func (s Service) ModelName(id string) string { return cmp.Or(s.Model(id).Name, id) }
+
+func (s Service) dialectFor(model string) string {
+	return cmp.Or(s.Model(model).Dialect, s.Dialect)
+}
 
 // VoicesFor lists the voices a model can use.
 func (s Service) VoicesFor(model string) []Voice {

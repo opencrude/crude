@@ -57,6 +57,9 @@ func liveAccount(t *testing.T, kind Kind) *Client {
 		t.Fatalf("the account has no %s", kind.Noun())
 	}
 	p := provider.FromPreset(account.ProviderID, "", account.Connection.ProviderURL)
+	if err := account.Connection.Apply(p); err != nil {
+		t.Fatal("cannot apply the live connection settings")
+	}
 	if err := provider.NewAccountManager(map[string]provider.Account{id: account}, nil).Bind(p, id); err != nil {
 		t.Fatal("cannot bind the live account")
 	}
@@ -156,6 +159,7 @@ func TestLiveSpeech(t *testing.T) {
 
 // TestLiveConversation asks the agent something by voice (CRUDE_VOICE_QUESTION,
 // a WAVE file that asks how many tests failed) and hears the agent's answer.
+// CRUDE_VOICE_MODEL overrides the default for this call only.
 func TestLiveConversation(t *testing.T) {
 	data, err := os.ReadFile(os.Getenv("CRUDE_VOICE_QUESTION"))
 	if err != nil {
@@ -170,7 +174,13 @@ func TestLiveConversation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 70*time.Second)
 			defer cancel()
-			conv, err := liveAccount(t, Realtime).Converse(ctx, ConversationConfig{
+			client := liveAccount(t, Realtime)
+			model := os.Getenv("CRUDE_VOICE_MODEL")
+			if manual && client.service.dialectFor(model) == dialectDuplex {
+				t.Skip("the model takes its own turns")
+			}
+			conv, err := client.Converse(ctx, ConversationConfig{
+				Model:        model,
 				Instructions: prompt.VoiceConversation("Afolabi", ""), Tools: []Tool{DelegateTool()}, Manual: manual,
 				History: []Line{{Text: "Run the tests."}, {Assistant: true, Text: "The tests are running."}},
 			})

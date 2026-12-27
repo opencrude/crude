@@ -1,199 +1,126 @@
 package audio
 
-import (
-	"math"
-	"time"
+import "github.com/GetStream/goaec3"
+
+// AEC3 works in 64-sample blocks and holds two blocks of capture audio.
+// Its single-band API consumes 160 samples per call. Three calls cover a
+// link frame exactly, even when the device callbacks are a different size.
+const (
+	echoFrame = 160
+	// Give even a direct loopback two blocks of delay for alignment.
+	echoHeadroom = 128
+	echoDelay    = 128 + echoHeadroom
+	echoStride   = 4
 )
 
-// EchoCanceller removes the sound of the speakers from the microphone, so a
-// person can talk over speech that plays on speakers (full duplex) without
-// the speech model hearing itself.
-//
-// It is a partitioned-block frequency-domain adaptive filter (the multidelay
-// filter of Soo and Pang, as in Speex): the echo path is modelled as a
-// filter of Tail length split into blocks, adapted per frequency bin with a
-// normalized step. A second, foreground filter keeps the output stable while the person
-// talks (the two-path method). A light residual suppressor removes what the filter has not yet learned.
+// EchoCanceller tracks the delay between the speakers and microphone and
+// suppresses residual echo even before the adaptive filter has converged.
 type EchoCanceller struct {
-	block      int
-	partitions int
-	fft        *fft
-	// weights[p][k] is partition p of the echo path at bin k.
-	weights [][]complex128
-	// spectra[p] is the far-end spectrum of p blocks ago.
-	spectra   [][]complex128
-	power     []float64 // smoothed far-end power per bin
-	farPrev   []float64 // the far-end block before the current one
-	near, far []float64 // samples waiting for a full block
+	filter    *goaec3.EchoCanceller
+	near, far [echoFrame]float32
+	used      int
 	out       []int16
-	// foreground is the filter that makes the output; weights (the
-	// background) adapt and replace it when they do clearly better.
-	foreground [][]complex128
-	fgLevel    float64
-	bgLevel    float64
-	better     int // blocks in a row the background did clearly better
-	constrain  int // the partition whose gradient is constrained next
-	scratch    []complex128
-	echo       []complex128
+	capture   [(echoDelay + echoFrame) / echoStride]float32
+	render    [(LinkRate/2 + echoDelay + echoFrame) / echoStride]float32
 }
 
-// NewEchoCanceller returns a canceller for audio at rate with an echo path of
-// up to tail (speaker latency plus the room's reverberation).
-func NewEchoCanceller(rate int, tail time.Duration) *EchoCanceller {
-	block := 256
-	if rate <= 16000 {
-		block = 128
+// NewEchoCanceller prepares one mono pair at LinkRate.
+func NewEchoCanceller() *EchoCanceller {
+	// Use the single-band kernel on the original samples. Both streams
+	// advance together at 24 kHz, 1.5 times its nominal 16 kHz clock.
+	// Avoid a lossy trip through a lower sample rate or a filter bank.
+	// Eight delay filters of 1536 samples cover about half a second.
+	cfg := goaec3.DefaultConfig()
+	cfg.Delay.NumFilters = 8
+	cfg.Delay.FixedCaptureDelaySamples = echoHeadroom
+	// Until the delay locks, consider up to 100 older blocks (267 ms)
+	// when estimating residual echo. The default one block misses the
+	// first syllables when the speaker or capture device buffers audio.
+	cfg.EchoModel.RenderPostWindowSize = 100
+	filter, err := goaec3.New(cfg, 16000, 1, 1)
+	if err != nil {
+		panic(err) // fixed configuration, no device or caller inputs
 	}
-	partitions := max(1, (SamplesIn(tail, rate)+block-1)/block)
-	n := 2 * block
-	e := &EchoCanceller{block: block, partitions: partitions, fft: newFFT(n),
-		power: make([]float64, n), farPrev: make([]float64, block), scratch: make([]complex128, n), echo: make([]complex128, n)}
-	e.weights = make([][]complex128, partitions)
-	e.spectra = make([][]complex128, partitions)
-	e.foreground = make([][]complex128, partitions)
-	for p := range partitions {
-		e.weights[p] = make([]complex128, n)
-		e.foreground[p] = make([]complex128, n)
-		e.spectra[p] = make([]complex128, n)
-	}
-	return e
+	return &EchoCanceller{filter: filter}
 }
 
-// Latency is how long Process holds samples before it returns them: it
-// works on whole blocks.
-func (e *EchoCanceller) Latency(rate int) time.Duration {
-	return time.Duration(e.block) * time.Second / time.Duration(rate)
-}
-
-// Process takes microphone samples and the speaker samples that played at
-// the same time (equal lengths; silence when nothing played) and returns
-// the microphone without the echo. It returns the samples of every block it
-// completed, in order, so the output count follows the input count.
+// Process pairs microphone and speaker samples in playback order. Missing
+// speaker samples mean silence. The result is valid until the next call.
 func (e *EchoCanceller) Process(near, far []int16) []int16 {
-	for i := range near {
-		e.near = append(e.near, float64(near[i]))
-		f := 0.0
-		if i < len(far) {
-			f = float64(far[i])
-		}
-		e.far = append(e.far, f)
-	}
 	e.out = e.out[:0]
-	for len(e.near) >= e.block {
-		e.step(e.near[:e.block], e.far[:e.block])
-		e.near = append(e.near[:0], e.near[e.block:]...)
-		e.far = append(e.far[:0], e.far[e.block:]...)
+	for i, sample := range near {
+		e.near[e.used] = float32(sample) / 32768
+		e.far[e.used] = 0
+		if i < len(far) {
+			e.far[e.used] = float32(far[i]) / 32768
+		}
+		e.used++
+		if e.used != echoFrame {
+			continue
+		}
+		e.used = 0
+		const n = echoFrame / echoStride
+		copy(e.render[:], e.render[n:])
+		decimate(e.render[len(e.render)-n:], &e.far)
+		copy(e.capture[:], e.capture[n:])
+		decimate(e.capture[len(e.capture)-n:], &e.near)
+		// Never forward unfiltered audio on a frame error, or AEC3's
+		// comfort noise when the microphone is disconnected.
+		if e.filter.AnalyzeRender([][]float32{e.far[:]}) != nil ||
+			e.filter.ProcessCapture([][]float32{e.near[:]}) != nil ||
+			e.playbackCopy() {
+			clear(e.near[:])
+		}
+		for _, v := range e.near {
+			e.out = append(e.out, clamp16(float64(v)*32768))
+		}
 	}
 	return e.out
 }
 
-func (e *EchoCanceller) step(near, far []float64) {
-	n, b := 2*e.block, e.block
-	// Newest far-end spectrum from the previous and the current block.
-	last := e.spectra[e.partitions-1]
-	copy(e.spectra[1:], e.spectra[:e.partitions-1])
-	e.spectra[0] = last
-	x := e.spectra[0]
-	for i := range b {
-		x[i] = complex(e.farPrev[i], 0)
-		x[b+i] = complex(far[i], 0)
+// A short cue or first syllable can return later than the initial echo
+// window. Look for an almost exact loopback in the original capture, or
+// a strong match in what remains after cancellation. A loud echo in a
+// mixture is not by itself a reason to drop the person's voice.
+func (e *EchoCanceller) playbackCopy() bool {
+	mic := e.capture[:echoFrame/echoStride] // aligned to AEC3 output
+	var residual [echoFrame / echoStride]float32
+	decimate(residual[:], &e.near)
+	var micPower, residualPower float32
+	for i, v := range mic {
+		micPower += v * v
+		residualPower += residual[i] * residual[i]
 	}
-	copy(e.farPrev, far)
-	e.fft.transform(x, false)
-	fg, fgEcho := e.residual(e.foreground, near)
-	bg, _ := e.residual(e.weights, near)
-	fgEnergy, bgEnergy := energyOf(fg), energyOf(bg)
-	// The background filter adapts on every block. While its residual is
-	// clearly lower it replaces the foreground, which makes the output; while
-	// the person talks it may drift, so it falls back to the foreground when
-	// its residual grows clearly higher.
-	e.fgLevel = 0.7*e.fgLevel + 0.3*fgEnergy
-	e.bgLevel = 0.7*e.bgLevel + 0.3*bgEnergy
-	switch {
-	case e.bgLevel < 0.5*e.fgLevel:
-		e.better++
-		if e.better >= 3 {
-			copyFilter(e.foreground, e.weights)
-			e.fgLevel, e.better = e.bgLevel, 0
-			fg, fgEcho = e.residual(e.foreground, near)
+	if micPower == 0 {
+		return true // no microphone signal, not even room noise
+	}
+	// Skip the search for inaudible residuals (below -60 dBFS).
+	var fullPower float32
+	for _, v := range e.near {
+		fullPower += v * v
+	}
+	if fullPower < 1e-6*echoFrame {
+		return false
+	}
+	// Squared normalized correlation also detects an inverted signal.
+	for i := len(e.render) - len(e.capture); i >= 0; i-- {
+		var raw, clean, power float32
+		for j, v := range e.render[i : i+len(mic)] {
+			raw += v * mic[j]
+			clean += v * residual[j]
+			power += v * v
 		}
-	case e.bgLevel > 8*e.fgLevel:
-		copyFilter(e.weights, e.foreground)
-		e.bgLevel, e.better = e.fgLevel, 0
-	default:
-		e.better = 0
-	}
-	var farEnergy float64
-	for k := range n {
-		p := real(x[k])*real(x[k]) + imag(x[k])*imag(x[k])
-		e.power[k] = 0.9*e.power[k] + 0.1*p
-		farEnergy += p
-	}
-	if farEnergy > float64(n)*float64(b)*1e4 { // the speakers play audibly
-		for i := range b {
-			e.scratch[i] = 0
-			e.scratch[b+i] = complex(bg[i], 0)
+		if raw*raw > .99*.99*power*micPower || clean*clean > .9*.9*power*residualPower {
+			return true
 		}
-		e.fft.transform(e.scratch, false)
-		regular := 1e3 * float64(n)
-		for p := range e.partitions {
-			for k := range n {
-				e.weights[p][k] += complex(0.5, 0) * e.scratch[k] * complex(real(e.spectra[p][k]), -imag(e.spectra[p][k])) / complex(float64(e.partitions)*e.power[k]+regular, 0)
-			}
-		}
-		// Constrain one partition per block to a causal filter of one block.
-		w := e.weights[e.constrain]
-		copy(e.scratch, w)
-		e.fft.transform(e.scratch, true)
-		for i := b; i < n; i++ {
-			e.scratch[i] = 0
-		}
-		e.fft.transform(e.scratch, false)
-		copy(w, e.scratch)
-		e.constrain = (e.constrain + 1) % e.partitions
 	}
-	// Residual suppression: a residual small against the echo the filter
-	// explains is mostly echo it has not learned, so it is turned down. A
-	// residual near or above the echo is the person, kept whole.
-	gain := 1.0
-	if echo := energyOf(fgEcho); echo > 0 && fgEnergy < 0.25*echo {
-		gain = math.Max(0.3, 4*fgEnergy/echo)
-	}
-	for i := range b {
-		e.out = append(e.out, clamp16(fg[i]*gain))
-	}
+	return false
 }
 
-// residual filters the far-end history with weights and returns near minus
-// the echo estimate, and the estimate.
-func (e *EchoCanceller) residual(weights [][]complex128, near []float64) (residual, echo []float64) {
-	n, b := 2*e.block, e.block
-	for k := range n {
-		var y complex128
-		for p := range e.partitions {
-			y += weights[p][k] * e.spectra[p][k]
-		}
-		e.echo[k] = y
-	}
-	e.fft.transform(e.echo, true)
-	residual, echo = make([]float64, b), make([]float64, b)
-	for i := range b {
-		echo[i] = real(e.echo[b+i])
-		residual[i] = near[i] - echo[i]
-	}
-	return residual, echo
-}
-
-func energyOf(x []float64) float64 {
-	var sum float64
-	for _, v := range x {
-		sum += v * v
-	}
-	return sum
-}
-
-func copyFilter(dst, src [][]complex128) {
-	for p := range src {
-		copy(dst[p], src[p])
+// Four-sample sums keep the half-second correlation search small.
+func decimate(dst []float32, src *[echoFrame]float32) {
+	for i := range dst {
+		j := i * echoStride
+		dst[i] = src[j] + src[j+1] + src[j+2] + src[j+3]
 	}
 }

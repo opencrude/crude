@@ -73,10 +73,15 @@ func (d *Detector) Speech(frame []int16, rate int) (speech bool, silence time.Du
 	if !d.primed {
 		d.floor, d.primed = max(level, -90), true
 	}
-	if level < d.floor {
-		d.floor += (level - d.floor) * floorFallMix
-	} else if !d.speaking {
-		d.floor = min(d.floor+floorRiseDB, level)
+	// Echo suppression can replace a block with digital silence. It counts
+	// toward the end of a turn, but is not a measurement of room noise.
+	// Learning it as the new floor makes the returning room start a turn.
+	if level > Silence {
+		if level < d.floor {
+			d.floor += (level - d.floor) * floorFallMix
+		} else if !d.speaking {
+			d.floor = min(d.floor+floorRiseDB, level)
+		}
 	}
 	length := Duration(len(frame), rate)
 	if !d.speaking {

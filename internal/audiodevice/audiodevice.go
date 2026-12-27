@@ -49,10 +49,6 @@ const (
 // Opener opens the platform's backend for a mode.
 type Opener func(Mode) (Backend, error)
 
-// echoTail is the echo path the canceller models: output latency plus the
-// room's reverberation.
-const echoTail = 250 * time.Millisecond
-
 // Duplex is an open device pair with a speech queue.
 type Duplex struct {
 	backend Backend
@@ -140,7 +136,7 @@ func (d *Duplex) process(out, in []int16) {
 func (d *Duplex) clean(echo bool) {
 	var canceller *audio.EchoCanceller
 	if echo {
-		canceller = audio.NewEchoCanceller(audio.LinkRate, echoTail)
+		canceller = audio.NewEchoCanceller()
 	}
 	for {
 		select {

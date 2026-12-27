@@ -47,7 +47,7 @@ func TestEchoCancellerRemovesEcho(t *testing.T) {
 			}
 		}
 	}
-	e := NewEchoCanceller(rate, 200*time.Millisecond)
+	e := NewEchoCanceller()
 	nearIn, farIn := make([]int16, n), make([]int16, n)
 	for i := range n {
 		nearIn[i], farIn[i] = clamp16(echo[i]), clamp16(far[i])
@@ -56,8 +56,8 @@ func TestEchoCancellerRemovesEcho(t *testing.T) {
 	for i := 0; i < n; i += FrameSamples {
 		out = append(out, e.Process(nearIn[i:i+FrameSamples], farIn[i:i+FrameSamples])...)
 	}
-	// Compare the last two seconds, after convergence (out lags one block).
-	lag := 0
+	// Compare the last two seconds, after convergence (align the filter delay).
+	lag := echoDelay
 	tail := 2 * rate
 	residual := make([]float64, tail)
 	original := make([]float64, tail)
@@ -76,7 +76,7 @@ func TestEchoCancellerKeepsTheNearTalker(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4))
 	n := 4 * rate
 	near := speechLike(r, n, rate, 5000)
-	e := NewEchoCanceller(rate, 200*time.Millisecond)
+	e := NewEchoCanceller()
 	in, silence := make([]int16, n), make([]int16, n)
 	for i := range n {
 		in[i] = clamp16(near[i])
@@ -85,7 +85,7 @@ func TestEchoCancellerKeepsTheNearTalker(t *testing.T) {
 	for i := 0; i < n; i += FrameSamples {
 		out = append(out, e.Process(in[i:i+FrameSamples], silence[i:i+FrameSamples])...)
 	}
-	lag := 0
+	lag := echoDelay
 	var diff, total float64
 	for i := lag; i < len(out); i++ {
 		d := float64(out[i]) - near[i-lag]
@@ -114,7 +114,7 @@ func TestEchoCancellerDoubleTalk(t *testing.T) {
 		}
 		mic[i], farIn[i] = clamp16(echo[i]+near[i]), clamp16(far[i])
 	}
-	e := NewEchoCanceller(rate, 200*time.Millisecond)
+	e := NewEchoCanceller()
 	var out []int16
 	for i := 0; i < n; i += FrameSamples {
 		out = append(out, e.Process(mic[i:i+FrameSamples], farIn[i:i+FrameSamples])...)
@@ -122,15 +122,70 @@ func TestEchoCancellerDoubleTalk(t *testing.T) {
 	// During double talk the output must stay close to the person.
 	var diff, total, echoLeft float64
 	for i := talk + rate; i < len(out); i++ {
-		d := float64(out[i]) - near[i]
+		d := float64(out[i]) - near[i-echoDelay]
 		diff += d * d
-		total += near[i] * near[i]
-		echoLeft += echo[i] * echo[i]
+		total += near[i-echoDelay] * near[i-echoDelay]
+		echoLeft += echo[i-echoDelay] * echo[i-echoDelay]
 	}
 	if diff > 0.25*total {
 		t.Fatalf("double talk: output differs from the person by %.0f%% of their energy", 100*diff/total)
 	}
 	if diff > 0.1*echoLeft {
 		t.Fatalf("double talk: residual is %.1f dB below the echo, want at least 10", 10*math.Log10(echoLeft/diff))
+	}
+}
+
+// A reply must not start a turn, even before the first delay estimate or
+// after playback ends. Feed native ten-millisecond periods and check the
+// actual twenty-millisecond frames the listener uses.
+func TestFirstReplyDoesNotStartATurn(t *testing.T) {
+	for _, delay := range []int{0, 240, 1954, 6620, 9200} {
+		r := rand.New(rand.NewPCG(15, 9))
+		far := make([]int16, 5*LinkRate)
+		copy(far, Cue(520, 780))
+		for i, v := range speechLike(r, 3*LinkRate, LinkRate, 11000) {
+			far[LinkRate/2+i] = clamp16(v)
+		}
+		mic := make([]int16, len(far))
+		for i := delay + 40; i < len(mic); i++ {
+			mic[i] = clamp16(float64(far[i-delay])*.45 + float64(far[i-delay-37])*.16 + r.NormFloat64()*8)
+		}
+		e := NewEchoCanceller()
+		var out []int16
+		const period = FrameSamples / 2
+		for i := 0; i < len(mic); i += period {
+			out = append(out, e.Process(mic[i:i+period], far[i:i+period])...)
+		}
+		if len(out) < len(mic)-FrameSamples {
+			t.Fatalf("lost %d microphone samples", len(mic)-len(out))
+		}
+		v := NewSegmenter(LinkRate, Turns{})
+		for i := 0; i+FrameSamples <= len(out); i += FrameSamples {
+			if v.Push(out[i : i+FrameSamples]).Started {
+				t.Errorf("speaker delay %v: echo started a turn at %v", Duration(delay, LinkRate), Duration(i, LinkRate))
+				break
+			}
+		}
+	}
+}
+
+func TestEchoSuppressionDoesNotMakeRoomNoiseATurn(t *testing.T) {
+	r := rand.New(rand.NewPCG(15, 9))
+	mic := make([]int16, LinkRate)
+	far := make([]int16, len(mic))
+	copy(far, Cue(520, 780))
+	const delay = 9200
+	for i := range mic {
+		mic[i] = clamp16(120 * r.NormFloat64())
+		if i > delay+40 {
+			mic[i] += clamp16(float64(far[i-delay])*.45 + float64(far[i-delay-37])*.16)
+		}
+	}
+	e := NewEchoCanceller()
+	v := NewSegmenter(LinkRate, Turns{})
+	for i := 0; i < len(mic); i += FrameSamples {
+		if v.Push(e.Process(mic[i:i+FrameSamples], far[i:i+FrameSamples])).Started {
+			t.Fatalf("ambient noise started a turn at %v after the cue", Duration(i, LinkRate))
+		}
 	}
 }

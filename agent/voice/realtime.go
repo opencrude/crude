@@ -26,6 +26,10 @@ import (
 //     and speaks at the same time, starts its own replies, and hands work to
 //     the client with delegations.
 
+// dialectDuplex takes only audio and function results after the first
+// update. The service owns both turn detection and reply cancellation.
+const dialectDuplex = "duplex"
+
 // realtimeRate is the PCM rate of realtime audio output and of GA input.
 const realtimeRate = 24000
 
@@ -53,7 +57,15 @@ type realtime struct {
 	sealed bool
 }
 
-func (c *Client) dialRealtime(ctx context.Context, config ConversationConfig) (Conversation, error) {
+func (c Client) dialRealtime(ctx context.Context, config ConversationConfig) (Conversation, error) {
+	// Override only this call. A gateway can also serve ordinary GA models.
+	c.service.Dialect = c.service.dialectFor(config.Model)
+	if c.service.Dialect == dialectDuplex {
+		if config.Manual {
+			return nil, PlainError("This model needs hands-free voice. Choose hands-free or another model in Settings > Voice.")
+		}
+		config.History = nil // message items are not supported
+	}
 	conn, err := c.realtimeSocket(ctx, config.Model)
 	if err != nil {
 		return nil, err
@@ -190,6 +202,13 @@ func (c *Client) realtimeSession(config ConversationConfig) map[string]any {
 		"output_modalities": []string{"audio"},
 		"audio":             map[string]any{"input": input, "output": output},
 	}
+	if c.service.Dialect == dialectDuplex {
+		session["audio"] = map[string]any{
+			"input":  map[string]any{"format": input["format"]},
+			"output": map[string]any{"voice": config.Voice},
+		}
+		session["reasoning"] = map[string]any{"effort": "low"}
+	}
 	if c.service.Dialect == "grok" {
 		delete(session, "type")
 		session["voice"] = config.Voice
@@ -213,6 +232,9 @@ func (r *realtime) Append(samples []int16) error {
 }
 
 func (r *realtime) Commit() error {
+	if r.dialect == dialectDuplex {
+		return nil // completion is inferred from the audio stream
+	}
 	if r.inRes != nil {
 		if tail := r.inRes.Flush(); len(tail) > 0 {
 			if err := r.send(context.Background(), map[string]any{"type": "input_audio_buffer.append", "audio": base64.StdEncoding.EncodeToString(audio.Bytes(tail))}); err != nil {
@@ -229,7 +251,7 @@ func (r *realtime) Commit() error {
 // respond asks for a reply now, or as soon as the active one ends: the
 // protocol refuses a second response.create while one is in progress.
 func (r *realtime) respond() error {
-	if r.dialect == dialectLive {
+	if r.dialect == dialectLive || r.dialect == dialectDuplex {
 		return nil // the model starts its own replies
 	}
 	r.mu.Lock()
@@ -244,7 +266,7 @@ func (r *realtime) respond() error {
 }
 
 func (r *realtime) Interrupt(played time.Duration) error {
-	if r.dialect == dialectLive {
+	if r.dialect == dialectLive || r.dialect == dialectDuplex {
 		return nil // the model hears the person and stops by itself
 	}
 	r.mu.Lock()
@@ -279,6 +301,9 @@ func (r *realtime) sendItem(ctx context.Context, text string, assistant bool) er
 }
 
 func (r *realtime) Tell(text string) error {
+	if r.dialect == dialectDuplex {
+		return nil // no unsolicited text, only Answer can send a tool result
+	}
 	if r.dialect == dialectLive {
 		return r.appendContext(context.Background(), "", channelSpeak, text)
 	}
@@ -289,6 +314,9 @@ func (r *realtime) Tell(text string) error {
 }
 
 func (r *realtime) Note(text string) error {
+	if r.dialect == dialectDuplex {
+		return nil
+	}
 	if r.dialect == dialectLive {
 		return r.appendContext(context.Background(), "", channelNote, text)
 	}

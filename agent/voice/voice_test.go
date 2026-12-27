@@ -562,3 +562,62 @@ func TestVoiceSaveNeverReplaysOrRedirectsAnAuthenticatedRequest(t *testing.T) {
 		t.Fatalf("request replay: %d attempts, error=%v", attempts.Load(), err)
 	}
 }
+
+func TestRealtimeDuplexOwnsTurns(t *testing.T) {
+	srv, received := fakeRealtime(t, func(ctx context.Context, conn *websocket.Conn, _ chan map[string]any) {
+		serverSend(ctx, conn, map[string]any{"type": "response.created"})
+		serverSend(ctx, conn, map[string]any{"type": "response.output_audio.delta", "item_id": "reply", "delta": base64.StdEncoding.EncodeToString(audio.Bytes(sine(480)))})
+		serverSend(ctx, conn, map[string]any{"type": "input_audio_buffer.speech_started"})
+		serverSend(ctx, conn, map[string]any{"type": "response.done"})
+	})
+	defer srv.Close()
+	c := client(t, "openrouter", srv.URL+"/api/v1", Realtime)
+	const model = "google/gemini-live-duplex-1"
+	conv, err := c.Converse(t.Context(), ConversationConfig{Model: model, Instructions: "voice", History: []Line{{Text: "previous turn"}}, Tools: []Tool{DelegateTool()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conv.Close()
+	session := next(t, received, "session.update")["session"].(map[string]any)
+	sound := session["audio"].(map[string]any)
+	input := sound["input"].(map[string]any)
+	if len(input) != 1 || input["format"].(map[string]any)["rate"] != float64(audio.LinkRate) ||
+		sound["output"].(map[string]any)["voice"] != "Kore" || len(session["tools"].([]any)) != 1 ||
+		session["reasoning"].(map[string]any)["effort"] != "low" {
+		t.Fatalf("wrong duplex setup: %v", session)
+	}
+	nextEvent(t, conv, EventAudio)
+	if err := conv.Append(sine(480)); err != nil {
+		t.Fatal(err)
+	}
+	nextEvent(t, conv, EventSpeechStarted)
+	if err := conv.Interrupt(time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	nextEvent(t, conv, EventReplyDone)
+	if err := conv.Tell("progress"); err != nil {
+		t.Fatal(err)
+	}
+	if err := conv.Answer("tool", "result"); err != nil {
+		t.Fatal(err)
+	}
+	if err := conv.Append(sine(480)); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"input_audio_buffer.append", "conversation.item.create", "input_audio_buffer.append"} {
+		select {
+		case msg := <-received:
+			if msg["type"] != want {
+				t.Fatalf("want %s, got %v", want, msg)
+			}
+			if want == "conversation.item.create" {
+				item := msg["item"].(map[string]any)
+				if item["type"] != "function_call_output" || item["output"] != "result" || item["call_id"] != "tool" {
+					t.Fatalf("bad handoff: %v", item)
+				}
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("missing %s", want)
+		}
+	}
+}

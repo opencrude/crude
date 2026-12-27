@@ -166,7 +166,8 @@ func ChooseConversation(v setting.Voice, accounts map[string]provider.Account, p
 	plan := Plan{}
 	if v.Engine != setting.VoiceEngineRelay {
 		realtime, err := Choose(Realtime, v.Conversation, accounts, preferred, now)
-		if err == nil && v.Engine == "" && v.PushToTalk() && realtime.Service.OwnTurns {
+		if err == nil && v.Engine == "" && v.PushToTalk() &&
+			(realtime.Service.OwnTurns || realtime.Service.dialectFor(realtime.Model) == dialectDuplex) {
 			relay := v
 			relay.Engine = setting.VoiceEngineRelay
 			if turns, relayErr := ChooseConversation(relay, accounts, preferred, now); relayErr == nil && turns.Speech != nil {

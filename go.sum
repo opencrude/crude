@@ -6,6 +6,8 @@ github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/DerekStride/tree-sitter-sql v0.0.0-20261216044459-df94628d6880 h1:svQN+Og0Wpt9jLmQALTkrqMN41n0RqtJoFmtfxdlbrs=
 github.com/DerekStride/tree-sitter-sql v0.0.0-20261216044459-df94628d6880/go.mod h1:tKhfNbTiFmw3xaK1QSZjCPlOXhPkcf168z/FOpsBDCQ=
+github.com/GetStream/goaec3 v0.1.1 h1:QxCC6sVbR+4N0KVkQCIeu/M0yOixTVU8Wrdsc5I2mpg=
+github.com/GetStream/goaec3 v0.1.1/go.mod h1:l0nwpf068reylNG59pTtn27CWLoFhFRfGdPHfvq89Q4=
 github.com/JohannesKaufmann/dom v0.2.0 h1:1bragmEb19K8lHAqgFgqCpiPCFEZMTXzOIEjuxkUfLQ=
 github.com/JohannesKaufmann/dom v0.2.0/go.mod h1:57iSUl5RKric4bUkgos4zu6Xt5LMHUnw3TF1l5CbGZo=
 github.com/JohannesKaufmann/html-to-markdown/v2 v2.3.3 h1:r3fokGFRDk/8pHmwLwJ8zsX4qiqfS1/1TZm2BH8ueY8=
