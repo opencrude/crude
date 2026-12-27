@@ -193,6 +193,11 @@ func TestCatalogAtKeepsHistoricalRevisionsAndDecisions(t *testing.T) {
 	retired := save("Still active")
 	archived := save("Available before decay")
 	prior := save("Prior statement")
+	// Changes in one tick of a coarse clock get times after each other, so the
+	// last one can be a little ahead of the clock.
+	for time.Now().UnixNano() <= prior.UpdatedAt {
+		time.Sleep(time.Millisecond)
+	}
 	cutoff := time.Now().UnixNano()
 	// Feedback and summary timestamps have the host clock's resolution. Make
 	// the later observation unambiguously later even on a coarse Windows clock.
