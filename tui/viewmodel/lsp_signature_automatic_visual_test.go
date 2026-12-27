@@ -26,37 +26,10 @@ import (
 	"crude/workspace"
 )
 
-// Sequential scripts/tuishot.sh captures use a prebuilt test binary,
-// CRUDE_VISUAL_AUTOMATIC_SIGNATURE=1,
-// CRUDE_ARGS=-test.run=^TestAutomaticSignatureVisualAcceptance$, and optionally
-// CRUDE_AUTOMATIC_SIGNATURE_VISUAL_RESULT=/absolute/evidence.txt.
-// Use COLS=160 ROWS=40, then (after that window closes) COLS=80 ROWS=24.
-//
-// External driver (wait for F3 SETUP):
-// key:F3 sleep:3
-// key:ctrl+End key:Up key:End key:F4
-// 'type:(' key:F4
-// type:x key:F4
-// key:ctrl+space key:F4
-// key:Escape key:F4
-// key:comma key:F4
-// key:Escape key:F4
-// key:alt+i key:F4
-// key:shift+Right key:F4
-// key:Escape key:Escape key:F4 quit:F9
-//
-// F3 sets up. F4 only observes; no requests, edits, caret setters or focus repair.
-func TestAutomaticSignatureVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_AUTOMATIC_SIGNATURE") != "1" {
-		t.Skip("dedicated-terminal installed-gopls automatic parameter-help acceptance")
-	}
-	runAutomaticSignatureVisual(t, false, 0, 0)
-}
-
 func TestAutomaticSignatureVisualHeadless(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {80, 24}} {
 		if !t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
-			runAutomaticSignatureVisual(t, true, size[0], size[1])
+			runAutomaticSignatureVisual(t, size[0], size[1])
 		}) {
 			return
 		}
@@ -92,7 +65,7 @@ type automaticSignatureVisualDone struct {
 	err   error
 }
 
-func runAutomaticSignatureVisual(t *testing.T, headless bool, width, height int) {
+func runAutomaticSignatureVisual(t *testing.T, width, height int) {
 	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip("exact provider process ownership oracle requires Linux /proc")
@@ -203,9 +176,7 @@ func runAutomaticSignatureVisual(t *testing.T, headless bool, width, height int)
 		t.Fatal(err)
 	}
 	opts := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
-	if headless {
-		opts = append(opts, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
-	}
+	opts = append(opts, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
 	program := tea.NewProgram(m, opts...)
 	m.program = program
 	m.App.SetProgram(program)
@@ -226,11 +197,9 @@ func runAutomaticSignatureVisual(t *testing.T, headless bool, width, height int)
 		}
 	})
 	m.App.ws.(shellport.ShellControl).StartShellControl()
-	if headless {
-		workers.Go(func() {
-			m.driveAutomaticSignatureVisual(pumpCtx)
-		})
-	}
+	workers.Go(func() {
+		m.driveAutomaticSignatureVisual(pumpCtx)
+	})
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
 	}

@@ -22,22 +22,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Real engine, core, editor and ordinary input. F3 prepares the fixture, F4
-// observes four boundaries (preview, cancelled, fresh preview, committed).
-// Between observations native capture supplies F2/type/Enter, default Cancel,
-// another F2/type/Enter, then Left/Enter Apply. F9 is the final joined exit.
-// No verifier phase performs a scored rename mutation.
-func TestLSPRenameVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_RENAME") != "1" {
-		t.Skip("dedicated terminal real-provider rename acceptance only")
-	}
-	runRenameVisual(t, false, 0, 0)
-}
-
 func TestLSPRenameVisualHeadless(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {80, 24}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
-			runRenameVisual(t, true, size[0], size[1])
+			runRenameVisual(t, size[0], size[1])
 		})
 	}
 }
@@ -60,17 +48,14 @@ type renameVisualDone struct {
 	err   error
 }
 
-func runRenameVisual(t *testing.T, headless bool, width, height int) {
+func runRenameVisual(t *testing.T, width, height int) {
 	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip("process join oracle uses Linux /proc")
 	}
 	executable, err := visualGoplsPath()
 	if err != nil {
-		if headless {
-			t.Skipf("installed gopls unavailable: %v", err)
-		}
-		t.Fatal(err)
+		t.Skipf("installed gopls unavailable: %v", err)
 	}
 	goroot, err := exec.Command("go", "env", "GOROOT").Output()
 	if err != nil {
@@ -101,9 +86,6 @@ func runRenameVisual(t *testing.T, headless bool, width, height int) {
 	m := &renameVisualModel{featureVisualModel: &featureVisualModel{
 		controlVisualModel: &controlVisualModel{App: shell.app, runtime: coreRuntime, root: root, path: path,
 			ctx: t.Context(), completed: map[int]bool{}}, settled: make(chan struct{}, 1)}, executable: executable}
-	if !headless {
-		m.resultPath = os.Getenv("CRUDE_RENAME_VISUAL_RESULT")
-	}
 	defer func() {
 		if m.client != nil {
 			if err := m.client.Close(); err != nil {
@@ -127,9 +109,7 @@ func runRenameVisual(t *testing.T, headless bool, width, height int) {
 		}
 	}()
 	opts := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
-	if headless {
-		opts = append(opts, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
-	}
+	opts = append(opts, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
 	program := tea.NewProgram(m, opts...)
 	m.program = program
 	m.App.SetProgram(program)
@@ -146,46 +126,44 @@ func runRenameVisual(t *testing.T, headless bool, width, height int) {
 		}
 	}()
 	m.App.ws.(shellport.ShellControl).StartShellControl()
-	if headless {
-		go func() {
-			observe := func(code rune) bool {
-				program.Send(tea.KeyPressMsg{Code: code})
-				select {
-				case <-m.settled:
-					return true
-				case <-pumpCtx.Done():
-					return false
-				}
+	go func() {
+		observe := func(code rune) bool {
+			program.Send(tea.KeyPressMsg{Code: code})
+			select {
+			case <-m.settled:
+				return true
+			case <-pumpCtx.Done():
+				return false
 			}
-			name := func() {
-				program.Send(tea.KeyPressMsg{Code: tea.KeyF2})
-				for _, r := range "renameNew" {
-					program.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
-				}
-				program.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
-			}
-			if !observe(tea.KeyF3) {
-				return
-			}
-			name()
-			if !observe(tea.KeyF4) {
-				return
+		}
+		name := func() {
+			program.Send(tea.KeyPressMsg{Code: tea.KeyF2})
+			for _, r := range "renameNew" {
+				program.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
 			}
 			program.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
-			if !observe(tea.KeyF4) {
-				return
-			}
-			name()
-			if !observe(tea.KeyF4) {
-				return
-			}
-			program.Send(tea.KeyPressMsg{Code: tea.KeyLeft})
-			program.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
-			if observe(tea.KeyF4) {
-				program.Send(tea.KeyPressMsg{Code: tea.KeyF9})
-			}
-		}()
-	}
+		}
+		if !observe(tea.KeyF3) {
+			return
+		}
+		name()
+		if !observe(tea.KeyF4) {
+			return
+		}
+		program.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if !observe(tea.KeyF4) {
+			return
+		}
+		name()
+		if !observe(tea.KeyF4) {
+			return
+		}
+		program.Send(tea.KeyPressMsg{Code: tea.KeyLeft})
+		program.Send(tea.KeyPressMsg{Code: tea.KeyEnter})
+		if observe(tea.KeyF4) {
+			program.Send(tea.KeyPressMsg{Code: tea.KeyF9})
+		}
+	}()
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
 	}

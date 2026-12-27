@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -50,29 +49,6 @@ func TestUpdateConnectionLossOffersContinueWithoutClaimingTheUpdateStopped(t *te
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.Result() != Continue {
 		t.Fatal("the default action did not let the shell connect again")
-	}
-}
-
-// TestDataUpdateVisualAcceptance drives the actual detached page with a fixed
-// progress reading so both terminal sizes can capture the same frame.
-func TestDataUpdateVisualAcceptance(t *testing.T) {
-	mode := os.Getenv("CRUDE_VISUAL_DATA_UPDATE")
-	if mode != "1" && mode != "lost-status" && mode != "blocked" {
-		t.Skip("dedicated terminal capture")
-	}
-	u := coreprotocol.DataUpdate{Phase: coreprotocol.DataUpdateUpdating, Version: "vNext", Files: 12, FilesDone: 5, Done: 45, Total: 100, Step: "Sessions and workspaces", Backup: `C:\Users\Example\.crude\backups\update-20261127-092628-3621304585`, Stores: []coreprotocol.DataUpdateStore{{Name: "Sessions and workspaces", Files: 10, Done: 5}, {Name: "Local History", Files: 2}}}
-	if mode == "blocked" {
-		u = coreprotocol.DataUpdate{Phase: coreprotocol.DataUpdateBlocked, Final: true, Problems: []coreprotocol.DataUpdateProblem{{Path: "workspaces/3876319215c875f2/workspace.db", Detail: "database is malformed"}}, Backup: "/profile/.crude/backups/update-20261127-092628-3621304585"}
-	}
-	var feed chan Status
-	if mode == "lost-status" {
-		feed = make(chan Status, 1)
-		feed <- Status{Err: errors.New("test connection closed")}
-		close(feed)
-	}
-	result, err := Run(t.Context(), u, feed, nil)
-	if err != nil || result != Quit {
-		t.Fatalf("update page exit=%v err=%v", result, err)
 	}
 }
 

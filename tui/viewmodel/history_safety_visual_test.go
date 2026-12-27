@@ -19,20 +19,10 @@ import (
 	"crude/workspace/livedoc"
 )
 
-// The ordinary reviewed mutation creates the fixture through real connected
-// editor keys. All scored safety navigation and consent then comes from native
-// input. F3 only observes each boundary; it never authorizes a protection change.
-func TestReviewSafetyVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_REVIEW_SAFETY") != "1" {
-		t.Skip("dedicated sequential native capture only")
-	}
-	runReviewSafetyVisual(t, false, 0, 0)
-}
-
 func TestReviewSafetyVisualHeadless(t *testing.T) {
 	for _, size := range []ui.Size{{W: 160, H: 40}, {W: 80, H: 24}} {
 		t.Run(fmt.Sprintf("%dx%d", size.W, size.H), func(t *testing.T) {
-			runReviewSafetyVisual(t, true, size.W, size.H)
+			runReviewSafetyVisual(t, size.W, size.H)
 		})
 	}
 }
@@ -50,7 +40,7 @@ type reviewSafetyVisualDone struct {
 	err   error
 }
 
-func runReviewSafetyVisual(t *testing.T, headless bool, width, height int) {
+func runReviewSafetyVisual(t *testing.T, width, height int) {
 	t.Helper()
 	// Do not inherit or operate the developer's live core/profile.
 	t.Setenv("CRUDE_HOME", t.TempDir())
@@ -64,9 +54,7 @@ func runReviewSafetyVisual(t *testing.T, headless bool, width, height int) {
 		original: original, path: f.engine.main, peerPath: f.engine.peer,
 	}
 	options := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
-	if headless {
-		options = append(options, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
-	}
+	options = append(options, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
 	program := tea.NewProgram(m, options...)
 	m.program = program
 	m.App.SetProgram(program)
@@ -85,77 +73,75 @@ func runReviewSafetyVisual(t *testing.T, headless bool, width, height int) {
 			}
 		}
 	}()
-	if headless {
-		driverDone := make(chan struct{})
-		defer func() { cancelPump(); <-driverDone }()
-		go func() {
-			defer close(driverDone)
-			key := func(code rune) { program.Send(tea.KeyPressMsg{Code: code}) }
-			observe := func() bool {
-				key(tea.KeyF3)
-				select {
-				case <-m.settled:
-					return true
-				case <-pumpCtx.Done():
-					return false
-				}
+	driverDone := make(chan struct{})
+	defer func() { cancelPump(); <-driverDone }()
+	go func() {
+		defer close(driverDone)
+		key := func(code rune) { program.Send(tea.KeyPressMsg{Code: code}) }
+		observe := func() bool {
+			key(tea.KeyF3)
+			select {
+			case <-m.settled:
+				return true
+			case <-pumpCtx.Done():
+				return false
 			}
-			if !observe() {
-				return
-			}
-			program.Send(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl | tea.ModAlt})
-			for _, r := range "Local History" {
-				program.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
-			}
-			key(tea.KeyEnter)
-			// Tab to Kept for review in the Local History tab and press it.
-			if !m.awaitHistoryTimeline() || !m.focusKept() {
-				return
-			}
-			key(tea.KeyEnter)
-			if !observe() {
-				return
-			}
-			key(tea.KeyEnter)
-			if !observe() {
-				return
-			}
-			if !m.clickSafety(historyscreen.ActionSafetyRelease) {
-				return
-			}
-			if !observe() {
-				return
-			}
-			key(tea.KeyEnter) // Cancel
-			if !observe() {
-				return
-			}
-			if !m.clickSafety(historyscreen.ActionSafetyRelease) {
-				return
-			}
-			key(tea.KeyLeft)
-			key(tea.KeyEnter) // explicit release
-			if !observe() {
-				return
-			}
-			if !m.clickSafety(historyscreen.ActionSafetyReprotect) {
-				return
-			}
-			key(tea.KeyLeft)
-			key(tea.KeyEnter) // explicit re-protection
-			if observe() {
-				key(tea.KeyEsc) // detail to reference page
-				key(tea.KeyEsc) // close Kept for review
-				// Close the Workspace panel's window as its × does.
-				_ = m.check(func(v *controlVisualModel) error {
-					closeWorkspacePanelWindow(v.App)
-					return nil
-				})
-				key(tea.KeyEsc) // leave editor focus before native quit
-				program.Send(tea.KeyPressMsg{Code: 'q', Mod: tea.ModCtrl})
-			}
-		}()
-	}
+		}
+		if !observe() {
+			return
+		}
+		program.Send(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl | tea.ModAlt})
+		for _, r := range "Local History" {
+			program.Send(tea.KeyPressMsg{Code: r, Text: string(r)})
+		}
+		key(tea.KeyEnter)
+		// Tab to Kept for review in the Local History tab and press it.
+		if !m.awaitHistoryTimeline() || !m.focusKept() {
+			return
+		}
+		key(tea.KeyEnter)
+		if !observe() {
+			return
+		}
+		key(tea.KeyEnter)
+		if !observe() {
+			return
+		}
+		if !m.clickSafety(historyscreen.ActionSafetyRelease) {
+			return
+		}
+		if !observe() {
+			return
+		}
+		key(tea.KeyEnter) // Cancel
+		if !observe() {
+			return
+		}
+		if !m.clickSafety(historyscreen.ActionSafetyRelease) {
+			return
+		}
+		key(tea.KeyLeft)
+		key(tea.KeyEnter) // explicit release
+		if !observe() {
+			return
+		}
+		if !m.clickSafety(historyscreen.ActionSafetyReprotect) {
+			return
+		}
+		key(tea.KeyLeft)
+		key(tea.KeyEnter) // explicit re-protection
+		if observe() {
+			key(tea.KeyEsc) // detail to reference page
+			key(tea.KeyEsc) // close Kept for review
+			// Close the Workspace panel's window as its × does.
+			_ = m.check(func(v *controlVisualModel) error {
+				closeWorkspacePanelWindow(v.App)
+				return nil
+			})
+			key(tea.KeyEsc) // leave editor focus before native quit
+			program.Send(tea.KeyPressMsg{Code: 'q', Mod: tea.ModCtrl})
+		}
+	}()
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
 	}

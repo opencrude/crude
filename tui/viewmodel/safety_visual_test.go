@@ -18,26 +18,15 @@ import (
 	"crude/workspace/localhistory"
 )
 
-// Run sequentially through scripts/tuishot.sh: F2 target preview, F3 Restore
-// focused (no mutation), F4 applied/safety snapshot, F5 inverse preview,
-// F6 inverse Restore focused (still no mutation), F7 undone, F9 verify and
-// exit.
-func TestHistorySafetyVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_HISTORY_SAFETY") != "1" {
-		t.Skip("dedicated sequential native restore capture")
-	}
-	runHistorySafetyVisual(t, false, 0, 0)
-}
-
 func TestHistorySafetyVisualHarnessHeadless(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {60, 20}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
-			runHistorySafetyVisual(t, true, size[0], size[1])
+			runHistorySafetyVisual(t, size[0], size[1])
 		})
 	}
 }
 
-func runHistorySafetyVisual(t *testing.T, headless bool, width, height int) {
+func runHistorySafetyVisual(t *testing.T, width, height int) {
 	t.Helper()
 	home, root := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
@@ -57,9 +46,6 @@ func runHistorySafetyVisual(t *testing.T, headless bool, width, height int) {
 		t.Fatal(err)
 	}
 	m := &historySafetyVisualModel{featureVisualModel: &featureVisualModel{controlVisualModel: &controlVisualModel{App: shell.app, runtime: r, root: root, path: path, ctx: t.Context(), completed: map[int]bool{}}, settled: make(chan struct{}, 1)}, target: target.ID}
-	if !headless {
-		m.resultPath = os.Getenv("CRUDE_HISTORY_SAFETY_RESULT")
-	}
 	defer func() {
 		if m.client != nil {
 			if err := m.client.Close(); err != nil {
@@ -72,9 +58,7 @@ func runHistorySafetyVisual(t *testing.T, headless bool, width, height int) {
 		}
 	}()
 	opts := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
-	if headless {
-		opts = append(opts, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
-	}
+	opts = append(opts, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
 	p := tea.NewProgram(m, opts...)
 	m.program = p
 	m.App.SetProgram(p)
@@ -91,19 +75,17 @@ func runHistorySafetyVisual(t *testing.T, headless bool, width, height int) {
 		}
 	}()
 	m.App.ws.(shellport.ShellControl).StartShellControl()
-	if headless {
-		go func() {
-			for key := tea.KeyF2; key <= tea.KeyF7; key++ {
-				p.Send(tea.KeyPressMsg{Code: key})
-				select {
-				case <-m.settled:
-				case <-ctx.Done():
-					return
-				}
+	go func() {
+		for key := tea.KeyF2; key <= tea.KeyF7; key++ {
+			p.Send(tea.KeyPressMsg{Code: key})
+			select {
+			case <-m.settled:
+			case <-ctx.Done():
+				return
 			}
-			p.Send(tea.KeyPressMsg{Code: tea.KeyF9})
-		}()
-	}
+		}
+		p.Send(tea.KeyPressMsg{Code: tea.KeyF9})
+	}()
 	if _, err := p.Run(); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +134,7 @@ func (m *historySafetyVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.phase = v.phase
 		select {
 		case m.settled <- struct{}{}:
-		default: // Native capture has no headless phase waiter.
+		default:
 		}
 		return m, nil
 	case tea.KeyPressMsg:

@@ -19,22 +19,10 @@ import (
 	"crude/workspace"
 )
 
-// Internal candidate injection, NOT automatic prediction/provider acceptance.
-// Native capture: CRUDE_VISUAL_GHOST=1, -test.run=^TestEditorGhostVisualAcceptance$.
-// F2 supplies the first candidate; F3 supplies the dismissal candidate. F4 only
-// observes settled source/paint. All edits, acceptance, history and dismissal use
-// ordinary terminal keys. F9 verifies the observations and exits without saving.
-func TestEditorGhostVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_GHOST") != "1" {
-		t.Skip("dedicated sequential terminal capture")
-	}
-	runEditorGhostVisual(t, false, 0, 0)
-}
-
 func TestEditorGhostVisualHeadless(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {80, 24}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
-			runEditorGhostVisual(t, true, size[0], size[1])
+			runEditorGhostVisual(t, size[0], size[1])
 		})
 	}
 }
@@ -222,7 +210,7 @@ func (m *ghostVisualModel) observe() error {
 	return nil
 }
 
-func runEditorGhostVisual(t *testing.T, headless bool, width, height int) {
+func runEditorGhostVisual(t *testing.T, width, height int) {
 	t.Helper()
 	// This journey exercises editor input, not the first-use Trust decision. Make
 	// the same durable restricted choice as a user before attaching the shell.
@@ -245,9 +233,7 @@ func runEditorGhostVisual(t *testing.T, headless bool, width, height int) {
 	shell.app.composer.input.SetInput("private ghost visual draft")
 	m := &ghostVisualModel{App: shell.app, ed: ed, settled: make(chan int, len(ghostVisualExpected))}
 	options := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
-	if headless {
-		options = append(options, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
-	}
+	options = append(options, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
 	program := tea.NewProgram(m, options...)
 	m.App.SetProgram(program)
 	pumpCtx, cancelPump := context.WithCancel(t.Context())
@@ -265,39 +251,37 @@ func runEditorGhostVisual(t *testing.T, headless bool, width, height int) {
 	}()
 	m.App.ws.(shellport.ShellControl).StartShellControl()
 	finished := make(chan struct{})
-	if headless {
-		go func() {
-			groups := [][]tea.KeyPressMsg{
-				{{Code: tea.KeyF2}},
-				{{Code: 'v', Text: "val"}},
-				{{Code: tea.KeyRight, Mod: tea.ModCtrl}},
-				{{Code: tea.KeyTab}},
-				{{Code: 'z', Mod: tea.ModCtrl}},
-				{{Code: 'z', Mod: tea.ModCtrl | tea.ModShift}},
-				{{Code: tea.KeyF3}},
-				{{Code: tea.KeyEsc}},
-				{{Code: tea.KeyTab}},
-				{{Code: 'z', Mod: tea.ModCtrl}},
+	go func() {
+		groups := [][]tea.KeyPressMsg{
+			{{Code: tea.KeyF2}},
+			{{Code: 'v', Text: "val"}},
+			{{Code: tea.KeyRight, Mod: tea.ModCtrl}},
+			{{Code: tea.KeyTab}},
+			{{Code: 'z', Mod: tea.ModCtrl}},
+			{{Code: 'z', Mod: tea.ModCtrl | tea.ModShift}},
+			{{Code: tea.KeyF3}},
+			{{Code: tea.KeyEsc}},
+			{{Code: tea.KeyTab}},
+			{{Code: 'z', Mod: tea.ModCtrl}},
+		}
+		for _, group := range groups {
+			for _, key := range group {
+				program.Send(key)
 			}
-			for _, group := range groups {
-				for _, key := range group {
-					program.Send(key)
-				}
-				// A real periodic tick may open first-use overlays. Exercise it
-				// at every phase rather than depending on scheduler timing.
-				program.Send(TickMsg(time.Now()))
-				program.Send(tea.KeyPressMsg{Code: tea.KeyF4})
-				select {
-				case <-m.settled:
-				case <-finished:
-					return
-				case <-t.Context().Done():
-					return
-				}
+			// A real periodic tick may open first-use overlays. Exercise it
+			// at every phase rather than depending on scheduler timing.
+			program.Send(TickMsg(time.Now()))
+			program.Send(tea.KeyPressMsg{Code: tea.KeyF4})
+			select {
+			case <-m.settled:
+			case <-finished:
+				return
+			case <-t.Context().Done():
+				return
 			}
-			program.Send(tea.KeyPressMsg{Code: tea.KeyF9})
-		}()
-	}
+		}
+		program.Send(tea.KeyPressMsg{Code: tea.KeyF9})
+	}()
 	_, runErr := program.Run()
 	close(finished)
 	cancelPump()
@@ -309,11 +293,5 @@ func runEditorGhostVisual(t *testing.T, headless bool, width, height int) {
 	}
 	if disk, err := os.ReadFile(path); err != nil || string(disk) != original {
 		t.Fatalf("display/acceptance/history implicitly saved source: %q, %v", disk, err)
-	}
-	if result := os.Getenv("CRUDE_GHOST_VISUAL_RESULT"); !headless && result != "" {
-		report := strings.Join(m.observations, "") + "GHOST_VISUAL_PREREQUISITE_SUCCESS; internal supply, real keys and canonical history, no provider/consent acceptance\n"
-		if err := os.WriteFile(result, []byte(report), 0600); err != nil {
-			t.Fatal(err)
-		}
 	}
 }

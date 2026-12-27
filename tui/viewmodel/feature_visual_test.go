@@ -26,32 +26,17 @@ import (
 	"crude/workspace/localhistory"
 )
 
-// Capture sequentially with scripts/tuishot.sh and this prebuilt test binary:
-// CRUDE_FEATURE_VISUAL=1 CRUDE_ARGS=-test.run=^TestFeatureVisualAcceptance$
-// F2 x3: Git changes/review/history; F3 x2: tree+file/project search;
-// F4 x4: workspace/Problems/Notices/Board; F5 x3: Performance overview/core/resources;
-// F6: real capabilities snapshot (no activation); F7 x2: history/restore preview;
-// F8: saved workspace settings; quit:F9 verifies every phase and exits cleanly.
-// CRUDE_FEATURE_VISUAL_RESULT receives per-phase proof and a final success line.
-// This local framed-core fixture is not SSH or web link, Windows or full-matrix evidence.
-func TestFeatureVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_FEATURE_VISUAL") != "1" {
-		t.Skip("dedicated sequential connected feature capture")
-	}
-	runFeatureVisual(t, false, 0, 0)
-}
-
 func TestFeatureVisualHarnessHeadless(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {60, 20}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
-			runFeatureVisual(t, true, size[0], size[1])
+			runFeatureVisual(t, size[0], size[1])
 		})
 	}
 }
 
 var featureVisualPhases = map[int]int{2: 3, 3: 2, 4: 4, 5: 3, 6: 1, 7: 2, 8: 1}
 
-func runFeatureVisual(t *testing.T, headless bool, width, height int) {
+func runFeatureVisual(t *testing.T, width, height int) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("CRUDE_HOME", home)
@@ -79,9 +64,6 @@ func runFeatureVisual(t *testing.T, headless bool, width, height int) {
 		t.Fatal(err)
 	}
 	m := &featureVisualModel{controlVisualModel: &controlVisualModel{App: shell.app, runtime: runtime, root: root, path: path, completed: map[int]bool{}, ctx: t.Context()}, phases: map[int]int{}, settled: make(chan struct{}, 1)}
-	if !headless {
-		m.resultPath = os.Getenv("CRUDE_FEATURE_VISUAL_RESULT")
-	}
 	t.Cleanup(func() {
 		if m.client != nil {
 			if err := m.client.Close(); err != nil {
@@ -90,9 +72,7 @@ func runFeatureVisual(t *testing.T, headless bool, width, height int) {
 		}
 	})
 	opts := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
-	if headless {
-		opts = append(opts, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
-	}
+	opts = append(opts, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
 	program := tea.NewProgram(m, opts...)
 	m.program = program
 	m.App.SetProgram(program)
@@ -109,21 +89,19 @@ func runFeatureVisual(t *testing.T, headless bool, width, height int) {
 		}
 	}()
 	m.App.ws.(shellport.ShellControl).StartShellControl()
-	if headless {
-		go func() {
-			for key := 2; key <= 8; key++ {
-				for phase := 0; phase < featureVisualPhases[key]; phase++ {
-					program.Send(tea.KeyPressMsg{Code: tea.KeyF2 + rune(key-2)})
-					select {
-					case <-m.settled:
-					case <-t.Context().Done():
-						return
-					}
+	go func() {
+		for key := 2; key <= 8; key++ {
+			for phase := 0; phase < featureVisualPhases[key]; phase++ {
+				program.Send(tea.KeyPressMsg{Code: tea.KeyF2 + rune(key-2)})
+				select {
+				case <-m.settled:
+				case <-t.Context().Done():
+					return
 				}
 			}
-			program.Send(tea.KeyPressMsg{Code: tea.KeyF9})
-		}()
-	}
+		}
+		program.Send(tea.KeyPressMsg{Code: tea.KeyF9})
+	}()
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
 	}

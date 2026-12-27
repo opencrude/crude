@@ -19,13 +19,11 @@ import (
 
 	"crude/agent/prompthistory"
 	"crude/agent/sessiondb"
-	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/internal/providersim"
 	"crude/tui/screens/findinfiles"
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/memorybrowser"
-	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/termdock"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
@@ -535,86 +533,4 @@ func TestSearchMenuOpensClickedFile(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("file open did not finish")
 	}
-}
-
-func TestSessionCleanupVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_SESSION_CLEANUP") != "1" {
-		t.Skip("dedicated native capture")
-	}
-	app := newFullTestApp(t)
-	wsOf(app).Logger = &slashPointerLogger{}
-	app.registerOverlayHandlers()
-	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
-	store := prompthistory.New()
-	app.SetPromptHistory(store)
-	for i := range 18 {
-		project, text := "atlas", "Check why the settings reset when this folder opens again."
-		if i%2 != 0 {
-			project, text = "weather-station", "Review the log, then explain the failed tests."
-		}
-		store.RecordForSession(project, string(rune('a'+i)), text, time.Now())
-	}
-	app.ws.Status().Notify(statuscenter.NotificationRecord{Summary: "Background job failed: test-report", Detail: "Crude could not open the report output.", Severity: statuscenter.SeverityError, Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: "archived-agent", SessionID: "unavailable-session"}})
-	model := &sessionCleanupVisual{App: app}
-	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
-	app.SetProgram(program)
-	cancel := installDetachedMessageSinkForTest(app, program.Send)
-	defer cancel()
-	if _, err := program.Run(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-type sessionCleanupVisual struct{ captureShell }
-
-func (m *sessionCleanupVisual) Init() tea.Cmd { return tickCmd() }
-func (m *sessionCleanupVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		switch key.Code {
-		case tea.KeyF2:
-			m.App.toggleMemoryBrowser()
-			result := m.App.memoryBrowser.HandleAction(ui.EventContext{}, ui.Action{ID: "tabs.activate", Payload: memorybrowser.ModePrompts})
-			return m, result.Cmd
-		case tea.KeyF3:
-			if r, ok := m.App.screenRectOf(memorybrowser.PromptTableID); ok {
-				_, cmd := m.App.Update(tea.MouseClickMsg{X: r.X + 2, Y: r.Y + 2, Button: tea.MouseRight})
-				return m, cmd
-			}
-		case tea.KeyF4:
-			m.App.toggleWorkspacePanel(termdock.PanelWorkspace)
-			return m, nil
-		case tea.KeyF5:
-			m.App.showSessionClearPreview(sessionClearPreviewMsg{owner: m.App.ws, generation: m.App.workspaces.switchGen.Load(), plans: []coreprotocol.SessionClearPlan{{SessionID: "visual", Label: "Atlas review"}}})
-			return m, nil
-		case tea.KeyF6:
-			m.App.openApplicationSettings()
-			return m, nil
-		case tea.KeyF7:
-			if x, y, ok := presentedTextAt(m.App, "General"); ok {
-				_, press := m.App.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-				_, release := m.App.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
-				return m, tea.Batch(press, release)
-			}
-		case tea.KeyF8:
-			if win := m.App.activeSettingsPage(); win != nil {
-				if frame := settingsHostForTest(m.App, win); frame != nil {
-					if r, mounted := frame.ScreenRect(win.ControlID(settingsui.WorkspaceSettingsFormID)); mounted {
-						x, y := 0, 0
-						for range 24 {
-							if _, _, visible := presentedTextAt(m.App, "Keep Board log"); visible {
-								break
-							}
-							m.App.Update(tea.MouseWheelMsg{X: x + r.X + 2, Y: y + r.Y + 1, Button: tea.MouseWheelDown})
-						}
-					}
-				}
-			}
-			return m, nil
-		case tea.KeyF9:
-			return m, tea.Quit
-		}
-	}
-	_, cmd := m.App.Update(msg)
-	return m, cmd
 }

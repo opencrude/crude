@@ -26,27 +26,15 @@ import (
 	"crude/workspace"
 )
 
-// Build: go test -c ./tui/viewmodel -o /tmp/control-visual.test
-// Run in the dedicated capture terminal with CRUDE_VISUAL_CONTROL=1 and
-// -test.run=^TestControlVisualAcceptance$. F2: editor, F3: PTY, F4: saved
-// workspace settings, F9: verify/exit. No desktop input is owned by this test.
-// CRUDE_CONTROL_VISUAL_RESULT is an optional absolute evidence-file path.
-func TestControlVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_CONTROL") != "1" {
-		t.Skip("dedicated sequential terminal capture")
-	}
-	runControlVisual(t, false, 0, 0)
-}
-
 // The same tea.Program and framed client run without a physical terminal. This
 // checks routing/lifecycle, not visual desktop acceptance.
 func TestControlVisualHarnessHeadless(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {80, 24}} {
-		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) { runControlVisual(t, true, size[0], size[1]) })
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) { runControlVisual(t, size[0], size[1]) })
 	}
 }
 
-func runControlVisual(t *testing.T, headless bool, width, height int) {
+func runControlVisual(t *testing.T, width, height int) {
 	t.Helper()
 	t.Setenv("CRUDE_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
@@ -72,9 +60,7 @@ func runControlVisual(t *testing.T, headless bool, width, height int) {
 	})
 	opts := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
 	m.settled = make(chan struct{}, 4)
-	if headless {
-		opts = append(opts, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
-	}
+	opts = append(opts, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
 	program := tea.NewProgram(m, opts...)
 	m.program = program
 	m.App.SetProgram(program)
@@ -93,19 +79,17 @@ func runControlVisual(t *testing.T, headless bool, width, height int) {
 		}
 	}()
 	m.App.ws.(shellport.ShellControl).StartShellControl()
-	if headless {
-		go func() {
-			for _, key := range []rune{tea.KeyF2, tea.KeyF3, tea.KeyF5, tea.KeyF4} {
-				program.Send(tea.KeyPressMsg{Code: key})
-				select {
-				case <-m.settled:
-				case <-t.Context().Done():
-					return
-				}
+	go func() {
+		for _, key := range []rune{tea.KeyF2, tea.KeyF3, tea.KeyF5, tea.KeyF4} {
+			program.Send(tea.KeyPressMsg{Code: key})
+			select {
+			case <-m.settled:
+			case <-t.Context().Done():
+				return
 			}
-			program.Send(tea.KeyPressMsg{Code: tea.KeyF9})
-		}()
-	}
+		}
+		program.Send(tea.KeyPressMsg{Code: tea.KeyF9})
+	}()
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
 	}

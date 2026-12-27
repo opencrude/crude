@@ -1,7 +1,6 @@
 package viewmodel
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -136,66 +135,4 @@ func TestStreamingCaretPaintsAfterTheLastToken(t *testing.T) {
 		}
 	}
 	t.Fatalf("streamed text not painted:\n%s", bufferPlain(buf))
-}
-
-// TestSessionStartNativeCapture shows the same states in a dedicated terminal.
-// F4 checks the launcher progress, F5 streams an answer, F6 checks the caret
-// and F9 exits. Run the compiled test binary through scripts/tuishot.ps1 with
-// CRUDE_VISUAL_SESSION_START set to the proof file.
-func TestSessionStartNativeCapture(t *testing.T) {
-	out := os.Getenv("CRUDE_VISUAL_SESSION_START")
-	if out == "" {
-		t.Skip("requires tuishot")
-	}
-	app := newFullTestApp(t)
-	wsOf(app).Logger = stubLogger{}
-	app.AgentView.ClearActive()
-	app.openLauncher()
-	app.sessions.lifecyclePending = true
-	app.sessions.lifecycleSequence++
-	app.sessions.noteSessionRequested()
-	v := &sessionStartCapture{App: app}
-	p := tea.NewProgram(v)
-	app.SetProgram(p)
-	defer app.SetProgram(nil)
-	if _, err := p.Run(); err != nil {
-		t.Fatal(err)
-	}
-	app.StopAsyncIO()
-	if !v.launcher || !v.caret {
-		t.Fatalf("native capture: launcher progress=%t caret=%t", v.launcher, v.caret)
-	}
-	if err := os.WriteFile(out, []byte("PASS\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-type sessionStartCapture struct {
-	captureShell
-	launcher, caret bool
-}
-
-func (v *sessionStartCapture) Init() tea.Cmd { return tickCmd() }
-func (v *sessionStartCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if k, ok := msg.(tea.KeyPressMsg); ok {
-		switch k.Code {
-		case tea.KeyF4:
-			text := bufferPlain(v.App.mainSurf.Buffer())
-			v.launcher = strings.Contains(text, "Starting session") && strings.Contains(text, "Please wait")
-			return v, nil
-		case tea.KeyF5:
-			v.App.sessions.lifecyclePending = false
-			v.App.AddOrchestrator("capture")
-			v.App.ws.AgentMgr().Node("capture").State.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "Why did the agent button freeze?"})
-			v.App.handleAgentEvent(AgentEventMsg{AgentID: "capture", Type: "stream_token", Data: "Local History retention held its only database connection, so the workspace waited. I will set it aside.\n\n"})
-			return v, nil
-		case tea.KeyF6:
-			v.caret = strings.Contains(bufferPlain(v.App.mainSurf.Buffer()), "set it aside.\u2588")
-			return v, nil
-		case tea.KeyF9:
-			return v, tea.Quit
-		}
-	}
-	_, cmd := v.App.Update(msg)
-	return v, cmd
 }

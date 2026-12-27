@@ -17,15 +17,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func TestEditorSmartIndentVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_SMART_INDENT") != "1" {
-		t.Skip("dedicated native Smart Enter and auto-dedent journey")
-	}
-	runEditorSmartIndentVisual(t, false, 0, 0)
-}
 func TestEditorSmartIndentVisualHeadless(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {80, 24}} {
-		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) { runEditorSmartIndentVisual(t, true, size[0], size[1]) })
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) { runEditorSmartIndentVisual(t, size[0], size[1]) })
 	}
 }
 
@@ -38,7 +32,7 @@ type smartIndentVisualDone struct {
 	err   error
 }
 
-func runEditorSmartIndentVisual(t *testing.T, headless bool, width, height int) {
+func runEditorSmartIndentVisual(t *testing.T, width, height int) {
 	root := t.TempDir()
 	path := filepath.Join(root, "block.py")
 	sources := map[string]string{"block.py": "if ready:", "block.js": "if (ready) {\n  work();\n  ", "comment.js": "/** */"}
@@ -82,14 +76,12 @@ func runEditorSmartIndentVisual(t *testing.T, headless bool, width, height int) 
 				t.Error("indent journey changed disk", name, err)
 			}
 		}
-		if err := m.evidence(fmt.Sprintf("SMART_JOIN phase=%d passed=%t headless=%t", m.phase, !t.Failed(), headless)); err != nil {
+		if err := m.evidence(fmt.Sprintf("SMART_JOIN phase=%d passed=%t", m.phase, !t.Failed())); err != nil {
 			t.Error(err)
 		}
 	}()
 	opts := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
-	if headless {
-		opts = append(opts, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
-	}
+	opts = append(opts, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(), tea.WithWindowSize(width, height))
 	program := tea.NewProgram(m, opts...)
 	m.program = program
 	m.App.SetProgram(program)
@@ -104,58 +96,56 @@ func runEditorSmartIndentVisual(t *testing.T, headless bool, width, height int) 
 		}
 	})
 	m.App.ws.(shellport.ShellControl).StartShellControl()
-	if headless {
-		workers.Go(func() {
-			key := func(code rune, mod tea.KeyMod) { program.Send(tea.KeyPressMsg{Code: code, Mod: mod}) }
-			observe := func(code rune) bool {
-				key(code, 0)
-				select {
-				case <-m.settled:
-					return true
-				case <-ctx.Done():
-					return false
-				}
+	workers.Go(func() {
+		key := func(code rune, mod tea.KeyMod) { program.Send(tea.KeyPressMsg{Code: code, Mod: mod}) }
+		observe := func(code rune) bool {
+			key(code, 0)
+			select {
+			case <-m.settled:
+				return true
+			case <-ctx.Done():
+				return false
 			}
-			if !observe(tea.KeyF3) {
-				return
-			}
-			key(tea.KeyEnter, 0)
-			if !observe(tea.KeyF4) {
-				return
-			}
-			key('z', tea.ModCtrl)
-			if !observe(tea.KeyF4) {
-				return
-			}
-			// The observer opens the next file only after Undo is acknowledged.
-			if !observe(tea.KeyF4) {
-				return
-			}
-			program.Send(tea.KeyPressMsg{Code: '}', Text: "}"})
-			if !observe(tea.KeyF4) {
-				return
-			}
-			key('z', tea.ModCtrl)
-			if !observe(tea.KeyF4) {
-				return
-			}
-			key('y', tea.ModCtrl)
-			if !observe(tea.KeyF4) {
-				return
-			}
-			if !observe(tea.KeyF4) {
-				return
-			}
-			key(tea.KeyEnter, 0)
-			if !observe(tea.KeyF4) {
-				return
-			}
-			key('z', tea.ModCtrl)
-			if observe(tea.KeyF4) {
-				key(tea.KeyF9, 0)
-			}
-		})
-	}
+		}
+		if !observe(tea.KeyF3) {
+			return
+		}
+		key(tea.KeyEnter, 0)
+		if !observe(tea.KeyF4) {
+			return
+		}
+		key('z', tea.ModCtrl)
+		if !observe(tea.KeyF4) {
+			return
+		}
+		// The observer opens the next file only after Undo is acknowledged.
+		if !observe(tea.KeyF4) {
+			return
+		}
+		program.Send(tea.KeyPressMsg{Code: '}', Text: "}"})
+		if !observe(tea.KeyF4) {
+			return
+		}
+		key('z', tea.ModCtrl)
+		if !observe(tea.KeyF4) {
+			return
+		}
+		key('y', tea.ModCtrl)
+		if !observe(tea.KeyF4) {
+			return
+		}
+		if !observe(tea.KeyF4) {
+			return
+		}
+		key(tea.KeyEnter, 0)
+		if !observe(tea.KeyF4) {
+			return
+		}
+		key('z', tea.ModCtrl)
+		if observe(tea.KeyF4) {
+			key(tea.KeyF9, 0)
+		}
+	})
 	if _, err := program.Run(); err != nil {
 		t.Fatal(err)
 	}

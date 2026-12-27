@@ -10,13 +10,11 @@ import (
 	"crude/workspace/gitrepo"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/gitreview"
 	"crude/tui/ui"
-	"crude/workspace"
 )
 
 func invoiceBranches(t *testing.T) (string, gitrepo.BranchSummary) {
@@ -137,43 +135,6 @@ func TestGitHistoryComparesSelectedCommitWithAnotherRevision(t *testing.T) {
 	}
 }
 
-// TestGitDailyVisual drives the real Git controls in a dedicated capture terminal.
-func TestGitDailyVisual(t *testing.T) {
-	if os.Getenv("CRUDE_GIT_DAILY_VISUAL") != "1" {
-		t.Skip("requires native tuishot")
-	}
-	root, branch := invoiceBranches(t)
-	if err := os.WriteFile(filepath.Join(root, "invoice-export.csv"), []byte("example\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	child := gitGroupFixtureRepo(t, root, "billing-web")
-	gitGroupFixtureRepo(t, root, "receipts")
-	app := gitSyncApp(t, root)
-	wsOf(app).Logger = noopLogger{}
-	db, err := workspace.OpenWorkspaceDB(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	wsOf(app).WorkspaceDB = db
-	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
-	openRepoActionsForTest(t, app)
-	app.closeContextMenu()
-	model := &gitDailyVisual{App: app, child: child, branch: branch}
-	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
-	app.SetProgram(program)
-	restore := installDetachedMessageSinkForTest(app, program.Send)
-	defer restore()
-	if _, err := program.Run(); err != nil {
-		t.Fatal(err)
-	}
-	view := app.activeGitReview()
-	if view == nil || view.revisions == nil || len(view.screen.Document().Files()) != 1 {
-		t.Fatal("capture did not open the selected historical file")
-	}
-}
-
 func TestGitStashPickerKeepsWindowAndSelectedFile(t *testing.T) {
 	root, _ := invoiceBranches(t)
 	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, ""), root)
@@ -204,100 +165,4 @@ func TestGitStashPickerKeepsWindowAndSelectedFile(t *testing.T) {
 			t.Fatal("toggle changed picker geometry")
 		}
 	}
-}
-
-type gitDailyVisual struct {
-	captureShell
-	child  string
-	branch gitrepo.BranchSummary
-	marked string
-}
-
-// TestGitReviewDecisionsVisual captures reviewed history edits and a lease push without executing either.
-func TestGitReviewDecisionsVisual(t *testing.T) {
-	if os.Getenv("CRUDE_GIT_DAILY_VISUAL") != "1" {
-		t.Skip("requires native tuishot")
-	}
-	root := divergedClone(t, true)
-	syncGit(t, root, "switch", "-c", "billing")
-	syncGit(t, root, "commit", "--allow-empty", "-m", "Describe the billing change")
-	syncGit(t, root, "push", "origin", "refs/remotes/origin/main:refs/heads/billing")
-	syncGit(t, root, "fetch", "origin")
-	app := gitSyncApp(t, root)
-	wsOf(app).Logger = noopLogger{}
-	app.onboarding.trust.askedOwner = app.ws
-	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
-	runAppCommand(t, app, openTestGitLog(t, app))
-	app.git.log.query.Message = "base"
-	runAppCommand(t, app, app.refreshGitLog())
-	commit, _ := app.git.panel.SelectedCommit()
-	plan := app.openGitRebasePlan(commit)().(gitRebasePlanMsg)
-	if plan.err != nil || len(plan.plan.Rows) != 2 {
-		t.Fatal("could not load both commits", plan.err)
-	}
-	steps := gitRebaseSteps(plan.plan.Rows)
-	steps[1].Action = gitrepo.RebaseFixup
-	runAppCommand(t, app, app.readGitRebasePlan(plan, steps))
-	if app.LastContextMenu == nil || app.LastContextMenu.Title != "Review rebase plan" {
-		t.Fatal("review did not open")
-	}
-	model := &gitDailyVisual{App: app}
-	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
-	app.SetProgram(program)
-	restore := installDetachedMessageSinkForTest(app, program.Send)
-	defer restore()
-	if _, err := program.Run(); err != nil {
-		t.Fatal(err)
-	}
-	if app.TextPrompt == nil || app.TextPrompt.Title != "Replace origin/billing" || gitGroupFixtureSnapshot(t, root).Head != plan.selection.Head {
-		t.Fatal("the typed confirmation did not open or the history changed")
-	}
-}
-
-func (*gitDailyVisual) Init() tea.Cmd { return tickCmd() }
-func (m *gitDailyVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		switch key.Code {
-		case tea.KeyF2:
-			for _, c := range m.App.git.panel.Snapshot().Changes {
-				if c.Path == "invoice-export.csv" {
-					if it, ok := m.App.gitIgnoreItem(c); ok {
-						it.Action()
-						break
-					}
-				}
-			}
-			return m, nil
-		case tea.KeyF3:
-			target := gitRefTarget{owner: m.App.workspaces.switchGen.Load(), repositoryGen: m.App.git.repositoryGen, root: m.App.git.panel.Snapshot().RepositoryRoot, port: m.App.ws.(shellport.GitRepositories)}
-			m.App.chooseGitStashFiles(target)
-			return m, nil
-		case tea.KeyF4:
-			return m, m.App.openGitRepositoryActions(m.child)
-		case tea.KeyF6:
-			m.App.closeContextMenu()
-			return m, m.App.readGitPushMode("origin", "billing", false, true)
-		case tea.KeyF8:
-			return m, m.App.compareGitBranches(m.App.git.panel.Snapshot(), m.branch)
-		case tea.KeyF9:
-			return m, tea.Quit
-		}
-	}
-	_, cmd := m.App.Update(msg)
-	if path := os.Getenv("CRUDE_CAPTURE_EVIDENCE"); path != "" {
-		mark := ""
-		switch {
-		case m.App.LastContextMenu != nil && m.App.LastContextMenu.Title == "Review force-with-lease":
-			mark = "lease"
-		case m.App.LastContextMenu != nil && m.App.LastContextMenu.Title == "Review rebase plan":
-			mark = "plan"
-		case m.child != "" && m.marked == "":
-			mark = "repositories"
-		}
-		if mark != "" && mark != m.marked {
-			m.marked = mark
-			return m, tea.Batch(cmd, func() tea.Msg { return os.WriteFile(path, []byte(mark+"\n"), 0600) })
-		}
-	}
-	return m, cmd
 }

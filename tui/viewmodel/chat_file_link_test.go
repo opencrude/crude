@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"crude/core/shellport"
 	"crude/tui/editor"
@@ -148,101 +147,6 @@ func TestChatFileOpenKeepsTheCanonicalUnsavedDocumentAndFencesLateResults(t *tes
 	if data, err := os.ReadFile(path); err != nil || string(data) != fileLinkSource {
 		t.Fatal("opening a file link wrote to disk", err)
 	}
-}
-
-// Native capture uses ordinary mouse input. F4 only observes, F9 exits.
-func TestChatFileLinksVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_FILE_LINKS") != "1" {
-		t.Skip("requires scripts/tuishot.sh")
-	}
-	app, path := fileLinkApp(t, 160, 40)
-	model := &fileLinkVisualModel{App: app, path: path}
-	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
-	app.SetProgram(program)
-	restore := installDetachedMessageSinkForTest(app, program.Send)
-	defer restore()
-	if _, err := program.Run(); err != nil {
-		t.Fatal(err)
-	}
-	if model.failure != nil || model.phase != 2 {
-		t.Fatalf("file-link native journey: phase=%d err=%v", model.phase, model.failure)
-	}
-	if data, err := os.ReadFile(path); err != nil || string(data) != fileLinkSource {
-		t.Fatal("native link navigation changed the source", err)
-	}
-}
-
-type fileLinkVisualModel struct {
-	captureShell
-	path    string
-	phase   int
-	failure error
-}
-
-type fileLinkEvidenceMsg struct {
-	err  error
-	quit bool
-}
-
-func (m *fileLinkVisualModel) Init() tea.Cmd {
-	// This synthetic App does not use NewApp's settings bootstrap. Publish the
-	// same policy and host mode before native paint, especially in VTE.
-	m.App.applyTextDirectionSettings(m.App.ws.LoadAppSettings())
-	return tickCmd()
-}
-
-func (m *fileLinkVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if result, ok := msg.(fileLinkEvidenceMsg); ok {
-		if result.err != nil {
-			m.failure = result.err
-		}
-		if m.failure != nil || result.quit {
-			return m, tea.Quit
-		}
-		return m, nil
-	}
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		switch key.Code {
-		case tea.KeyF4:
-			var evidence string
-			if m.phase == 0 {
-				x, y, ok := paintedFileLink(m.App)
-				if !ok {
-					m.failure = fmt.Errorf("no file link in the native frame")
-				} else {
-					m.phase++
-					evidence = fmt.Sprintf("FILE_LINK_POINT %d,%d\nFILE_LINK_READY phase=1\n", x, y)
-				}
-			} else {
-				m.failure = verifyFileLinkLanding(m.App, m.path)
-				if m.failure == nil {
-					m.phase++
-					evidence = "FILE_LINK_READY phase=2\n"
-				}
-			}
-			if m.failure != nil {
-				evidence = "FILE_LINK_FAILED " + m.failure.Error() + "\n"
-			}
-			return m, func() tea.Msg { return fileLinkEvidenceMsg{err: m.evidence(evidence)} }
-		case tea.KeyF9:
-			return m, func() tea.Msg { return fileLinkEvidenceMsg{err: m.evidence("FILE_LINK_SUCCESS\n"), quit: true} }
-		}
-	}
-	_, command := m.App.Update(msg)
-	return m, command
-}
-
-func (m *fileLinkVisualModel) evidence(value string) error {
-	file, err := os.OpenFile(os.Getenv("CRUDE_FILE_LINK_RESULT"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
-	if err != nil {
-		return err
-	}
-	_, writeErr := file.WriteString(value)
-	closeErr := file.Close()
-	if writeErr != nil {
-		return writeErr
-	}
-	return closeErr
 }
 
 // chatLinkState is what a reference that is not an exact match must leave

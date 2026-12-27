@@ -15,7 +15,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"golang.org/x/term"
 
 	"crude/agent/provider"
 	"crude/agent/session"
@@ -25,44 +24,10 @@ import (
 	"crude/workspace/fileio"
 )
 
-// Preference/consent acceptance only: suggestions stay Off until the native
-// choice is saved. This does not accept a prediction service, provider
-// request, budget meter, automatic prediction, or distinct-host transport.
-//
-// Native capture (parent-owned, sequential 160x40 then 80x24):
-// CRUDE_VISUAL_PREDICTION_SETTINGS=1
-// CRUDE_PREDICTION_SETTINGS_VISUAL_RESULT=<private result file>
-// CRUDE_BIN=<compiled viewmodel test binary>
-// CRUDE_ARGS='-test.run=^TestPredictionSettingsVisualAcceptance$ -test.count=1 -test.timeout=180s'
-//
-// Identical scripts/tuishot.sh steps at both grids, ending in clean quit:
-//
-//	key:F4
-//	key:Tab key:ctrl+a type:0 key:F2 key:Right key:F4
-//	key:F2 key:Tab key:ctrl+a key:BackSpace type:4200 key:F4
-//	key:F2 key:Left key:F4
-//	quit:F9
-//
-// F2 focuses only prediction.mode. F4 is a
-// read-only observer, waiting at most eight seconds for real save/publication
-// completion. None sets field values, invokes Save, manufactures an ACK, grants
-// authority, or retires work. Every scored action is ordinary App.Update input.
-func TestPredictionSettingsVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_PREDICTION_SETTINGS") != "1" {
-		t.Skip("dedicated sequential terminal capture; preferences only")
-	}
-	// Windows reports screen-buffer geometry on the output handle, not stdin.
-	width, height, err := term.GetSize(int(os.Stdout.Fd()))
-	if err != nil {
-		t.Fatal("native prediction preferences acceptance requires a terminal")
-	}
-	runPredictionSettingsVisual(t, false, width, height)
-}
-
 func TestPredictionSettingsVisualHeadless(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {80, 24}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
-			runPredictionSettingsVisual(t, true, size[0], size[1])
+			runPredictionSettingsVisual(t, size[0], size[1])
 		})
 	}
 }
@@ -333,7 +298,7 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 	return true, nil
 }
 
-func runPredictionSettingsVisual(t *testing.T, headless bool, width, height int) {
+func runPredictionSettingsVisual(t *testing.T, width, height int) {
 	t.Helper()
 	// Package TestMain uses internal/testhome; the real runtime and its framed
 	// remote port additionally use private fixture directories, never user data.
@@ -376,10 +341,8 @@ func runPredictionSettingsVisual(t *testing.T, headless bool, width, height int)
 	}
 	shell.app.paintShellFrame()
 	options := []tea.ProgramOption{tea.WithWidthMethod(ansi.GraphemeWidth)}
-	if headless {
-		options = append(options, tea.WithInput(nil), tea.WithOutput(io.Discard),
-			tea.WithoutRenderer(), tea.WithWindowSize(width, height))
-	}
+	options = append(options, tea.WithInput(nil), tea.WithOutput(io.Discard),
+		tea.WithoutRenderer(), tea.WithWindowSize(width, height))
 	program := tea.NewProgram(m, options...)
 	m.App.SetProgram(program)
 	pumpCtx, cancelPump := context.WithCancel(t.Context())
@@ -397,39 +360,35 @@ func runPredictionSettingsVisual(t *testing.T, headless bool, width, height int)
 	}()
 	finished := make(chan struct{})
 	driverDone := make(chan struct{})
-	if headless {
-		go func() {
-			defer close(driverDone)
-			// Same literal native sequence documented above; the only driver
-			// barrier is the shared read-only F4 observer, never a mock ACK.
-			groups := [][]tea.KeyPressMsg{
-				{},
-				{{Code: tea.KeyTab}, {Code: 'a', Mod: tea.ModCtrl}, {Code: '0', Text: "0"}, {Code: tea.KeyF2}, {Code: tea.KeyRight}},
-				{
-					{Code: tea.KeyF2}, {Code: tea.KeyTab}, {Code: 'a', Mod: tea.ModCtrl},
-					{Code: tea.KeyBackspace}, {Code: '4', Text: "4"}, {Code: '2', Text: "2"},
-					{Code: '0', Text: "0"}, {Code: '0', Text: "0"},
-				},
-				{{Code: tea.KeyF2}, {Code: tea.KeyLeft}},
+	go func() {
+		defer close(driverDone)
+		// Only ordinary keys change a setting. F4 only observes: it waits for
+		// the real save to finish.
+		groups := [][]tea.KeyPressMsg{
+			{},
+			{{Code: tea.KeyTab}, {Code: 'a', Mod: tea.ModCtrl}, {Code: '0', Text: "0"}, {Code: tea.KeyF2}, {Code: tea.KeyRight}},
+			{
+				{Code: tea.KeyF2}, {Code: tea.KeyTab}, {Code: 'a', Mod: tea.ModCtrl},
+				{Code: tea.KeyBackspace}, {Code: '4', Text: "4"}, {Code: '2', Text: "2"},
+				{Code: '0', Text: "0"}, {Code: '0', Text: "0"},
+			},
+			{{Code: tea.KeyF2}, {Code: tea.KeyLeft}},
+		}
+		for _, group := range groups {
+			for _, key := range group {
+				program.Send(key)
 			}
-			for _, group := range groups {
-				for _, key := range group {
-					program.Send(key)
-				}
-				program.Send(tea.KeyPressMsg{Code: tea.KeyF4})
-				select {
-				case <-m.settled:
-				case <-finished:
-					return
-				case <-t.Context().Done():
-					return
-				}
+			program.Send(tea.KeyPressMsg{Code: tea.KeyF4})
+			select {
+			case <-m.settled:
+			case <-finished:
+				return
+			case <-t.Context().Done():
+				return
 			}
-			program.Send(tea.KeyPressMsg{Code: tea.KeyF9})
-		}()
-	} else {
-		close(driverDone)
-	}
+		}
+		program.Send(tea.KeyPressMsg{Code: tea.KeyF9})
+	}()
 	_, runErr := program.Run()
 	close(finished)
 	<-driverDone
@@ -442,12 +401,5 @@ func runPredictionSettingsVisual(t *testing.T, headless bool, width, height int)
 		t.Fatalf("prediction preferences journey: run=%v close=%v failure=%v observations=%d/4 provider_HTTP=%d",
 			runErr, closeErr, m.failure, m.phase, calls.Load())
 	}
-	report := strings.Join(m.observations, "") +
-		"PREDICTION_SETTINGS_VISUAL_SUCCESS; real core and remote App, native ordinary preference keys; suggestions remain Off during this preferences-only journey; NOT prediction-service/provider-request/budget-meter acceptance\n"
 	t.Logf("prediction preferences: %d/4 phases, provider HTTP=0; suggestions remain Off during this preferences-only journey", m.phase)
-	if result := os.Getenv("CRUDE_PREDICTION_SETTINGS_VISUAL_RESULT"); !headless && result != "" {
-		if err := os.WriteFile(result, []byte(report), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
 }

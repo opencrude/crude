@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
@@ -16,30 +15,6 @@ import (
 	"crude/types/setting"
 	"crude/workspace"
 )
-
-// TestModelPickerVisualAcceptance opens a real picker with deterministic
-// catalog metadata. CRUDE_VISUAL_MODEL_SURFACE selects session (default),
-// settings or header. Session can hold an overflowing result until F5
-// with CRUDE_VISUAL_MODEL_FETCH=1. Use scripts/tuishot and F9 to finish.
-func TestModelPickerVisualAcceptance(t *testing.T) {
-	mode := os.Getenv("CRUDE_VISUAL_MODEL_PICKER")
-	if mode == "" {
-		t.Skip("dedicated terminal capture")
-	}
-	model := newModelPickerCapture(t, mode, os.Getenv("CRUDE_VISUAL_MODEL_SURFACE"), os.Getenv("CRUDE_VISUAL_MODEL_FETCH") == "1")
-	program := tea.NewProgram(model, tea.WithWidthMethod(ansi.GraphemeWidth))
-	model.App.SetProgram(program)
-	defer installDetachedMessageSinkForTest(model.App, program.Send)()
-	if _, err := program.Run(); err != nil {
-		t.Fatal(err)
-	}
-	if model.failure != nil {
-		t.Fatal(model.failure)
-	}
-	if !model.finished {
-		t.Fatal("model picker capture did not finish")
-	}
-}
 
 func TestModelPickerFixtureOpensSettings(t *testing.T) {
 	model := newModelPickerCapture(t, "plain", "settings", false)

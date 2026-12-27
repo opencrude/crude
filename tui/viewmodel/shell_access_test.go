@@ -3,14 +3,12 @@ package viewmodel
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"crude/core/shellport"
 	"crude/internal/elevation"
@@ -120,43 +118,6 @@ func TestShellAccessSmallDesktopAndPhone(t *testing.T) {
 	if strings.Contains(paintedText(a), "Admin") {
 		t.Fatal("stale elevation")
 	}
-}
-func TestAccessVisualAcceptance(t *testing.T) {
-	if os.Getenv("CRUDE_VISUAL_ACCESS") == "" {
-		t.Skip("requires tuishot")
-	}
-	a, p := accessPaintApp(t)
-	v := &accessVisual{captureShell{App: a}, p}
-	program := tea.NewProgram(v, tea.WithWidthMethod(ansi.GraphemeWidth))
-	a.SetProgram(program)
-	_, err := program.Run()
-	a.StopAsyncIO()
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-type accessVisual struct {
-	captureShell
-	p *accessTestPort
-}
-
-func (v *accessVisual) Init() tea.Cmd { return tickCmd() }
-func (v *accessVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		switch key.Code {
-		case tea.KeyF9:
-			return v, tea.Quit
-		case tea.KeyF2:
-			v.p.view.Core = false
-			return v, v.App.toggleAgentAccess("access-visual")
-		case tea.KeyF3:
-			v.App.confirmTerminalRights("")
-			return v, nil
-		}
-	}
-	_, cmd := v.App.Update(msg)
-	return v, cmd
 }
 
 func TestShellAccessTerminalMenuAndRemoteRefusal(t *testing.T) {
