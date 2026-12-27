@@ -400,8 +400,8 @@ func (w *inotify) readEvents() {
 				}
 			}
 
-			ev, ok := w.handleEvent(inEvent, &buf, offset)
-			if !ok {
+			ev, failure := w.handleEvent(inEvent, &buf, offset)
+			if !w.sendError(failure) {
 				return
 			}
 			if !w.sendEvent(ev) {
@@ -414,7 +414,9 @@ func (w *inotify) readEvents() {
 	}
 }
 
-func (w *inotify) handleEvent(inEvent *unix.InotifyEvent, buf *[65536]byte, offset uint32) (Event, bool) {
+// Crude: handleEvent returns its error. Sending it here would wait with w.mu
+// held for a reader that can itself wait for w.mu in Add or Remove.
+func (w *inotify) handleEvent(inEvent *unix.InotifyEvent, buf *[65536]byte, offset uint32) (_ Event, failure error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -428,7 +430,7 @@ func (w *inotify) handleEvent(inEvent *unix.InotifyEvent, buf *[65536]byte, offs
 	/// state. Not much we can do about it, so just skip. See #616.
 	watch := w.watches.byWd(uint32(inEvent.Wd))
 	if watch == nil {
-		return Event{}, true
+		return Event{}, failure
 	}
 
 	var (
@@ -445,7 +447,7 @@ func (w *inotify) handleEvent(inEvent *unix.InotifyEvent, buf *[65536]byte, offs
 
 	if inEvent.Mask&unix.IN_IGNORED != 0 || inEvent.Mask&unix.IN_UNMOUNT != 0 {
 		w.watches.remove(watch)
-		return Event{}, true
+		return Event{}, failure
 	}
 
 	// inotify will automatically remove the watch on deletes; just need
@@ -460,18 +462,18 @@ func (w *inotify) handleEvent(inEvent *unix.InotifyEvent, buf *[65536]byte, offs
 		// Watch is set up as part of recurse: do nothing as the move gets
 		// registered from the parent directory.
 		if watch.recurse() && !watch.byUser() {
-			return Event{}, true
+			return Event{}, failure
 		}
 
+		// Crude: EINVAL means that the kernel removed the watch already,
+		// because the path was deleted after it moved.
 		err := w.remove(watch.path)
-		if err != nil && !errors.Is(err, ErrNonExistentWatch) {
-			if !w.sendError(err) {
-				return Event{}, false
-			}
+		if err != nil && !errors.Is(err, ErrNonExistentWatch) && !errors.Is(err, unix.EINVAL) {
+			failure = err
 		}
 
 		if watch.recurse() {
-			return Event{Name: watch.path, Op: Rename}, true
+			return Event{Name: watch.path, Op: Rename}, failure
 		}
 	}
 
@@ -480,7 +482,7 @@ func (w *inotify) handleEvent(inEvent *unix.InotifyEvent, buf *[65536]byte, offs
 	if inEvent.Mask&unix.IN_DELETE_SELF != 0 {
 		_, ok := w.watches.path[filepath.Dir(watch.path)]
 		if ok {
-			return Event{}, true
+			return Event{}, failure
 		}
 	}
 
@@ -490,9 +492,8 @@ func (w *inotify) handleEvent(inEvent *unix.InotifyEvent, buf *[65536]byte, offs
 		isDir := inEvent.Mask&unix.IN_ISDIR == unix.IN_ISDIR
 		/// New directory created: set up watch on it.
 		if isDir && ev.Has(Create) {
-			err := w.register(ev.Name, watch.flags, flagRecurse)
-			if !w.sendError(err) {
-				return Event{}, false
+			if err := w.register(ev.Name, watch.flags, flagRecurse); err != nil {
+				failure = err
 			}
 
 			// This was a directory rename, so we need to update all the
@@ -517,7 +518,7 @@ func (w *inotify) handleEvent(inEvent *unix.InotifyEvent, buf *[65536]byte, offs
 		}
 	}
 
-	return ev, true
+	return ev, failure
 }
 
 func inotifyEventName(buf *[65536]byte, offset, nameLen uint32) string {
