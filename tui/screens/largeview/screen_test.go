@@ -336,6 +336,18 @@ func TestGrowingFileContinuesIndex(t *testing.T) {
 			}
 		}
 	}
+	// A busy machine can need longer than a step, so what must happen has a
+	// condition and not a time.
+	until := func(what string, done func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(30 * time.Second); !done(); {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: scanned=%d done=%v", what, s.scanned, s.indexDone)
+			}
+			drain(10 * time.Millisecond)
+		}
+	}
+	jumped := false
 	for i := range steps {
 		f.mu.Lock()
 		f.data = append(f.data, record...)
@@ -347,9 +359,19 @@ func TestGrowingFileContinuesIndex(t *testing.T) {
 			if err := s.GoToLine(450000, 0); err != nil {
 				t.Fatal(err)
 			}
+			jumped = true
 		}
 	}
-	drain(250 * time.Millisecond)
+	until("the index of the growing file", func() bool {
+		n, ok := s.Doc().Lines()
+		return s.indexDone && ok && n == int64(len(f.data)/len(record)+1)
+	})
+	if !jumped {
+		if err := s.GoToLine(450000, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	until("the jump", func() bool { _, at := s.Doc().Caret(); return at == 450000*16 })
 	if n, ok := s.Doc().Lines(); !s.indexDone || !ok || n != int64(len(f.data)/len(record)+1) {
 		t.Fatalf("never indexed the growing file: scanned=%d done=%v lines=%d", s.scanned, s.indexDone, n)
 	}

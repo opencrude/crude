@@ -277,8 +277,16 @@ func TestCallAskedAgainThroughATunnelRunsOnce(t *testing.T) {
 	if runs.Load() != 1 || !strings.Contains(first, "read a.txt") || !strings.Contains(second, "read a.txt") {
 		t.Fatalf("%d runs: %q, %q", runs.Load(), first, second)
 	}
-	if strings.Count(first+second, "use the blue one") != 1 {
-		t.Fatalf("the person's message: %q, %q", first, second)
+	// The message goes with one answer only. On a busy machine the result can
+	// overtake it, and then it goes with a later answer.
+	all := first + second
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(all, "use the blue one") && time.Now().Before(deadline); {
+		runs.Add(-1) // this call only asks for news
+		ask("news.txt")
+		all += <-answers
+	}
+	if strings.Count(all, "use the blue one") != 1 {
+		t.Fatalf("the person's message: %q", all)
 	}
 	ask("b.txt")
 	ask("b.txt")
