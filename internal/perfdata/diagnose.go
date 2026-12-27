@@ -309,14 +309,23 @@ func tableFinding(d Data, p Process, name, section, title string) Finding {
 	if !ok {
 		return Finding{}
 	}
+	// A Git request takes as long as git takes, so git's own limits judge it.
+	gitLimits := table.Meta
+	if commands, ok := d.Table(ProcessCore, "git.commands"); ok {
+		gitLimits = commands.Meta
+	}
 	var worst metrics.TableRow
 	sev := SeverityOK
 	for _, row := range DiagnosticRows(table) {
 		if row.Count == 0 {
 			continue
 		}
+		limits := table.Meta
+		if strings.HasPrefix(row.Key, "git.") {
+			limits = gitLimits
+		}
 		mean := row.Sum / int64(row.Count)
-		rowSev := max(SeverityOf(mean, table.Meta), min(SeverityOf(row.Max, table.Meta), SeverityWarn))
+		rowSev := max(SeverityOf(mean, limits), min(SeverityOf(row.Max, limits), SeverityWarn))
 		if rowSev > sev || rowSev == sev && rowSev > SeverityOK && row.Max > worst.Max {
 			sev, worst = rowSev, row
 		}

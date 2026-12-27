@@ -48,6 +48,13 @@ func (r *voiceRoom) Start(process func(out, in []int16), _ func(error)) error {
 		r.open.Add(1)
 		r.total.Add(1)
 	}
+	// Speakers run twenty times as fast as real time. A microphone runs four
+	// times as fast: Crude plays a recording in real time, so a second of
+	// recording must not hold twenty seconds of sound.
+	tick := time.Millisecond
+	if r.mode != audiodevice.Playback {
+		tick = 5 * time.Millisecond
+	}
 	go func() {
 		out, loud, silent := make([]int16, audio.FrameSamples), make([]int16, audio.FrameSamples), make([]int16, audio.FrameSamples)
 		for i := range loud {
@@ -57,7 +64,7 @@ func (r *voiceRoom) Start(process func(out, in []int16), _ func(error)) error {
 			select {
 			case <-r.stop:
 				return
-			case <-time.After(time.Millisecond): // twenty times real time
+			case <-time.After(tick):
 			}
 			in := silent
 			if !r.quiet && n%120 > 20 && n%120 < 50 {

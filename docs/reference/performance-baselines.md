@@ -945,6 +945,9 @@ The same tables record `remote.access.watch`: it waits for a change or
 cancellation. A 5.7 s watch produced a false slow-request alert. A local
 pairing test reproduced this on both sides of the link. Remote access reads,
 pairing actions and revocation still use the local latency thresholds.
+Requests that run `git` (`git.*`) use the limits of `git.commands`: a status read
+of a repository with 5,000 files takes 100 ms in `git` itself, and the general
+100 ms limit kept the panel yellow.
 `storage.session` now saves its operation labels, so archived stalls name the
 write. Still open: a single offscreen assistant message whose Markdown takes
 50–340 ms to render is materialized on the UI goroutine during `View`, inside

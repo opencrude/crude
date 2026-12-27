@@ -134,6 +134,27 @@ func TestModelAndRemoteRequestsAreNotSlowCoreWork(t *testing.T) {
 	}
 }
 
+// A Git request takes as long as git takes, which has its own limits. A status
+// of 105 ms in a repository with 5,000 files is no slow core.
+func TestGitRequestsUseTheLimitsOfGit(t *testing.T) {
+	for micros, want := range map[int64]Severity{105_000: SeverityOK, 700_000: SeverityWarn, 4_000_000: SeverityCrit} {
+		rows := []metrics.TableRow{{Key: "git.snapshot", Count: 4, Sum: 4 * micros, Max: micros}}
+		core := metrics.Snapshot{Taken: time.Now(), Tables: []metrics.TableSeries{
+			{Meta: metrics.Meta{Name: "core.requests", Warn: 100_000, Crit: 1_000_000}, Rows: rows},
+			{Meta: metrics.Meta{Name: "git.commands", Warn: 500_000, Crit: 3_000_000}}}}
+		shell := metrics.Snapshot{Taken: core.Taken, Tables: []metrics.TableSeries{{Meta: metrics.Meta{Name: "link.requests", Warn: 100_000, Crit: 1_000_000}, Rows: rows}}}
+		d := Data{Shell: shell, Core: &core}
+		for _, finding := range []Finding{
+			tableFinding(d, ProcessShell, "link.requests", SectionCore, "Slow core requests"),
+			tableFinding(d, ProcessCore, "core.requests", SectionCore, "Slow core work"),
+		} {
+			if finding.Severity != want {
+				t.Errorf("%d µs rated %v, want %v: %+v", micros, finding.Severity, want, finding)
+			}
+		}
+	}
+}
+
 func TestBusyUsesMetricsProjectionAndNotProcessCPU(t *testing.T) {
 	s := metrics.Snapshot{Taken: time.Now(), Seconds: 2, Step: 1, UIBusyPeak: 80, Latencies: []metrics.LatencySeries{
 		{Meta: metrics.Meta{Name: "ui.update"}, Total: 2, Window: metrics.Summary{Count: 2, Sum: 800_000}, Recent: metrics.Summary{Count: 2, Sum: 800_000}, Points: []metrics.LatencyPoint{{Sum: 800_000}, {}}},

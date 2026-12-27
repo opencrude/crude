@@ -30,6 +30,11 @@ STRESS_TESTS = {
     # The first math and diagram drawings take more than a minute under the
     # race detector on a CI runner.
     "TestChatDrawingsKeepTextAndThumbUnderTheWheel",
+    # These save, reopen and reset every value of every Settings page on a real
+    # core. Under the race detector both together took 200 of the 300 seconds
+    # of the group that they shared.
+    "TestEveryApplicationSettingSavesReopensAndGoesBack",
+    "TestEveryWorkspaceSettingSavesReopensAndGoesBack",
 }
 
 

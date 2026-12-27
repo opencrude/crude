@@ -329,69 +329,76 @@ func sweepCertificate(t *testing.T) (certificate, key string) {
 // change it, let the page save it, open the page again. It must also go back,
 // and it must not move any other value. A choice can add rows, such as the
 // voices of an account; those rows get the same check.
-func TestEverySettingSavesReopensAndGoesBack(t *testing.T) {
-	for _, scope := range []setting.Scope{setting.ScopeApplication, setting.ScopeWorkspace} {
-		t.Run(string(scope), func(t *testing.T) {
-			s := newSettingsSweep(t)
-			tried, reached := 0, map[string]bool{}
-			var check func(f sweepField, path string)
-			check = func(f sweepField, path string) {
-				start := s.open(scope)
-				reached[f.String()] = true
-				before := sweepSnapshot(start)
-				values := sweepValues(start, f)
-				if len(values) == 0 {
-					t.Errorf("%s%s was not tried: add a value that it accepts to sweepText", path, f)
-				}
-				for _, value := range values {
-					tried++
-					step := fmt.Sprintf("%s%s = %q", path, f, value)
-					page := s.open(scope)
-					expected := append(sweepSet(page, f, value), f.String(), sweepFollows[f.String()])
-					if err := s.save(page); err != nil {
-						t.Errorf("%s: %v", step, err)
-						continue
-					}
-					again := s.open(scope)
-					after := sweepSnapshot(again)
-					if got, ok := after[f.String()]; !ok || got != value.String() {
-						t.Errorf("%s: the page shows %q when it opens again", step, got)
-						continue
-					}
-					for _, drift := range sweepDrift(before, after, expected...) {
-						t.Errorf("%s also changed %s", step, drift)
-					}
-					for _, row := range sweepFields(again) {
-						if _, old := before[row.String()]; !old && !reached[row.String()] {
-							check(row, step+" -> ")
-						}
-					}
-					// Every row that this step set goes back, also a row
-					// that only a file picker changes.
-					back, form := s.open(scope), start.Categories()[f.page].Form
-					for _, row := range back.Categories()[f.page].Form.Fields() {
-						if old := form.Field(row.ID); old != nil && slices.Contains(expected, f.name+"/"+row.ID) {
-							back.Categories()[f.page].Form.SetValue(row.ID, old.Value)
-						}
-					}
-					if err := s.save(back); err != nil {
-						t.Errorf("%s, then back: %v", step, err)
-						continue
-					}
-					for _, drift := range sweepDrift(before, sweepSnapshot(s.open(scope))) {
-						t.Errorf("%s does not go back: %s", step, drift)
-					}
+//
+// Each scope is a case of its own: with the race detector one takes minutes.
+func TestEveryApplicationSettingSavesReopensAndGoesBack(t *testing.T) {
+	settingsGoBack(t, setting.ScopeApplication)
+}
+
+func TestEveryWorkspaceSettingSavesReopensAndGoesBack(t *testing.T) {
+	settingsGoBack(t, setting.ScopeWorkspace)
+}
+
+func settingsGoBack(t *testing.T, scope setting.Scope) {
+	t.Helper()
+	s := newSettingsSweep(t)
+	tried, reached := 0, map[string]bool{}
+	var check func(f sweepField, path string)
+	check = func(f sweepField, path string) {
+		start := s.open(scope)
+		reached[f.String()] = true
+		before := sweepSnapshot(start)
+		values := sweepValues(start, f)
+		if len(values) == 0 {
+			t.Errorf("%s%s was not tried: add a value that it accepts to sweepText", path, f)
+		}
+		for _, value := range values {
+			tried++
+			step := fmt.Sprintf("%s%s = %q", path, f, value)
+			page := s.open(scope)
+			expected := append(sweepSet(page, f, value), f.String(), sweepFollows[f.String()])
+			if err := s.save(page); err != nil {
+				t.Errorf("%s: %v", step, err)
+				continue
+			}
+			again := s.open(scope)
+			after := sweepSnapshot(again)
+			if got, ok := after[f.String()]; !ok || got != value.String() {
+				t.Errorf("%s: the page shows %q when it opens again", step, got)
+				continue
+			}
+			for _, drift := range sweepDrift(before, after, expected...) {
+				t.Errorf("%s also changed %s", step, drift)
+			}
+			for _, row := range sweepFields(again) {
+				if _, old := before[row.String()]; !old && !reached[row.String()] {
+					check(row, step+" -> ")
 				}
 			}
-			for _, f := range sweepFields(s.open(scope)) {
-				check(f, "")
+			// Every row that this step set goes back, also a row
+			// that only a file picker changes.
+			back, form := s.open(scope), start.Categories()[f.page].Form
+			for _, row := range back.Categories()[f.page].Form.Fields() {
+				if old := form.Field(row.ID); old != nil && slices.Contains(expected, f.name+"/"+row.ID) {
+					back.Categories()[f.page].Form.SetValue(row.ID, old.Value)
+				}
 			}
-			if len(reached) < 150 {
-				t.Errorf("the pages offered only %d values", len(reached))
+			if err := s.save(back); err != nil {
+				t.Errorf("%s, then back: %v", step, err)
+				continue
 			}
-			t.Logf("%d fields, %d values", len(reached), tried)
-		})
+			for _, drift := range sweepDrift(before, sweepSnapshot(s.open(scope))) {
+				t.Errorf("%s does not go back: %s", step, drift)
+			}
+		}
 	}
+	for _, f := range sweepFields(s.open(scope)) {
+		check(f, "")
+	}
+	if len(reached) < 150 {
+		t.Errorf("the pages offered only %d values", len(reached))
+	}
+	t.Logf("%d fields, %d values", len(reached), tried)
 }
 
 // All values together must still be there after Crude stops and starts again.
