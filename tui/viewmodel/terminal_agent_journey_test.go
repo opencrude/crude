@@ -158,7 +158,10 @@ func TestConnectedMountedTerminalHandoffAndCommandResults(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		command = "echo CRUDE_FINAL_^OUTPUT&exit"
 	}
-	typeTerminalText(t, mounted, command+"\r")
+	// The agent ends the shell, so its last output stays readable.
+	act("terminal.control", coreprotocol.TerminalIDRequest{ID: id, TakeOver: true}, &lease)
+	var ended struct{}
+	act("terminal.input", coreprotocol.TerminalInputRequest{Lease: lease, Kind: "text", Text: command + "\r"}, &ended)
 	remoteJourneyUntil(t, shells, func() bool {
 		info, retained := mounted.app.termMgr().Get(id)
 		view := mounted.app.terminals.screens[id]

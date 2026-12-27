@@ -996,6 +996,9 @@ func (a *actor) serviceEvent(message any) {
 		return
 	case terminalruntime.ExitedMsg:
 		id = event.ID
+		if _, kept := a.ws.TermMgr.Get(id); !kept {
+			a.releaseTerminalViews(id)
+		}
 	case terminalruntime.RevivedMsg:
 		id = event.ID
 	case terminalruntime.RevivalFailedMsg:

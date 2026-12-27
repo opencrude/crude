@@ -75,6 +75,7 @@ type terminalResource struct {
 	inputStream     string
 	inputSequence   uint64
 	inputErrors     map[uint64]error
+	typed           bool // the last text came from a person in a Crude window
 }
 
 // Input is one ordered intent, encoded only by the authoritative engine.
@@ -174,12 +175,21 @@ func (s *Service) CreateWithAccess(ctx context.Context, opts CreateOptions, acce
 // before downstream effects, and no PTY bytes are broadcast to clients.
 func (s *Service) Send(msg any) {
 	if exit, ok := msg.(ExitedMsg); ok {
+		// A shell that a person ended, for example with exit, is done: its
+		// terminal closes in every window. Other terminals keep their last
+		// output: an agent still reads it, and a shell that ended by itself
+		// must show why.
+		ended := false
 		s.mu.Lock()
 		if r := s.items[exit.ID]; r != nil {
+			ended = r.typed && s.manager.isInteractive(exit.ID)
 			r.output.exit = &OutputEvent{ID: exit.ID, Kind: "exit", Sequence: r.output.sequence, Time: time.Now(), ExitCode: exit.ExitCode, ProcessState: exit.ProcessState, Error: exit.Err}
 			s.notify(r)
 		}
 		s.mu.Unlock()
+		if ended {
+			s.Close(exit.ID)
+		}
 		return
 	}
 	out, ok := msg.(OutputMsg)
@@ -302,6 +312,11 @@ func (s *Service) ApplyInput(stream string, sequence, acknowledged uint64, input
 	// lock between these stages let a fullscreen export overtake one key three
 	// times and made lease replacement race the receipt commit.
 	err = s.inputLocked(r, input)
+	if err == nil && (input.Kind == "key" || input.Kind == "paste") {
+		// Only windows use this stream. Agents and other clients send
+		// their text with a request (Input, InputSequence, Key, Paste).
+		r.typed = true
+	}
 	r.inputSequence = sequence
 	if err != nil {
 		if r.inputErrors == nil {
@@ -487,7 +502,7 @@ func (s *Service) Input(lease Lease, data []byte) error {
 	if r.command != nil {
 		return ErrControl
 	}
-	r.kept = nil
+	r.kept, r.typed = nil, false
 	return s.manager.Write(lease.TerminalID, data)
 }
 
@@ -542,6 +557,9 @@ func (s *Service) input(input Input) error {
 	r, err := s.controlled(input.Lease)
 	if err != nil {
 		return err
+	}
+	if input.Kind == "key" || input.Kind == "paste" {
+		r.typed = false
 	}
 	return s.inputLocked(r, input)
 }

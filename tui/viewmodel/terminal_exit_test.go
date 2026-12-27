@@ -2,12 +2,57 @@ package viewmodel
 
 import (
 	"runtime"
+	"strings"
 	"testing"
 
-	"crude/workspace/terminalruntime"
-
 	"crude/tui/screens/shellterm"
+	"crude/types/control"
+	"crude/types/setting"
+	"crude/workspace"
+	"crude/workspace/terminalruntime"
 )
+
+// The reported defect: after exit, the dead terminal stayed on the screen of
+// every window until someone found the close button.
+func TestTypedExitClosesTheTerminalInEveryWindow(t *testing.T) {
+	shell := setting.Terminal{Shell: setting.TerminalShellCustom, Command: "/bin/sh", Args: []string{"-i"}, LoginShell: "off"}
+	if runtime.GOOS == "windows" {
+		shell.Command, shell.Args = "cmd.exe", []string{"/d", "/q", "/k", "prompt $G"}
+	}
+	rt := remoteJourneyRuntime(t, "", func(ws *workspace.Workspace) {
+		defaults := ws.AppDefaults()
+		defaults.Terminal = shell
+		ws.SetAppDefaults(defaults)
+	})
+	root := t.TempDir()
+	first := newRemoteJourneyShell(t, rt, root)
+	second := newRemoteJourneyShell(t, rt, root)
+	shells := []remoteJourneyShell{first, second}
+	opened := requestShellForTest(t, rt, shells, first, "terminal.open", struct{}{}, nil)
+	if opened.State != control.Applied || len(opened.ResourceIDs) != 1 {
+		t.Fatalf("open receipt: %+v", opened)
+	}
+	id := opened.ResourceIDs[0]
+	remoteJourneyUntil(t, shells, func() bool {
+		_, peer := second.app.termMgr().Get(id)
+		return peer && first.app.terminals.leases[id].Generation != 0
+	})
+	second.app.focusTerminal(id)
+	remoteJourneyUntil(t, shells, func() bool { return second.app.terminals.dock.Contains(id) })
+	remoteJourneyUntil(t, shells, func() bool { return strings.TrimSpace(paintedText(first.app)) != "" && first.app.terminalOwnsKeys() })
+	typeTerminalText(t, first, "exit\r")
+	remoteJourneyUntil(t, shells, func() bool {
+		for _, shell := range shells {
+			if _, kept := shell.app.termMgr().Get(id); kept || shell.app.terminals.screens[id] != nil || shell.app.terminals.dock.Contains(id) {
+				return false
+			}
+		}
+		return true
+	})
+	if first.app.terminalOwnsKeys() {
+		t.Fatal("keys still go to the closed terminal")
+	}
+}
 
 func TestRemovedTerminalUnmountsFromDock(t *testing.T) {
 	app := newFullTestApp(t)

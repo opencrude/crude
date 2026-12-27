@@ -269,6 +269,8 @@ func (s *Service) WaitOutput(ctx context.Context, owner Controller, filter Outpu
 	}
 }
 
+var errClosedDuringWait = usertext.InputError("Terminal closed before the wait finished.")
+
 type outputWatch struct {
 	id       string
 	resource *terminalResource
@@ -280,11 +282,14 @@ type outputWatch struct {
 func (s *Service) matchOutput(w outputWatch, text string, pattern *regexp.Regexp, exit bool, started time.Time, quiet time.Duration) (OutputEvent, time.Time, error) {
 	s.mu.Lock()
 	r := w.resource
-	if s.items[w.id] != r {
-		s.mu.Unlock()
-		return OutputEvent{}, time.Time{}, usertext.InputError("Terminal closed before the wait finished.")
-	}
 	j := &r.output
+	// A terminal can close as soon as its shell ends. A wait that began
+	// earlier still gets the output and the exit.
+	closed := s.items[w.id] != r
+	if closed && j.exit == nil {
+		s.mu.Unlock()
+		return OutputEvent{}, time.Time{}, errClosedDuringWait
+	}
 	base, sequence, last, exited := j.base(), j.sequence, j.last, j.exit
 	var entries []outputEntry
 	if (text != "" || pattern != nil) && w.after < sequence {
@@ -320,6 +325,9 @@ func (s *Service) matchOutput(w outputWatch, text string, pattern *regexp.Regexp
 	}
 	if exited != nil && exit {
 		return *exited, time.Time{}, nil
+	}
+	if closed {
+		return OutputEvent{}, time.Time{}, errClosedDuringWait
 	}
 	if quiet > 0 {
 		if last.Before(started) {
@@ -365,6 +373,6 @@ func (s *Service) InputSequence(lease Lease, parts []Input) error {
 		}
 		data = append(data, next...)
 	}
-	resource.kept = nil
+	resource.kept, resource.typed = nil, false
 	return s.manager.Write(lease.TerminalID, data)
 }

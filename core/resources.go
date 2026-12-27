@@ -505,19 +505,24 @@ func (a *actor) applyResource(request coreprotocol.Request, result coreprotocol.
 		var input coreprotocol.TerminalIDRequest
 		if rpccall.DecodeRequest(request, &input) == nil {
 			id = input.ID
-			// A peer may have unmounted before close, with no producer
-			// left to observe the removal and release the cached grid.
-			for client := range a.subscribers {
-				client.topicMu.Lock()
-				client.stopResourceTopic(a.id + "/terminal/" + id)
-				client.stopResourceTopic(a.id + "/input/" + id)
-				delete(client.terminalViews, a.id+"/"+id)
-				client.topicMu.Unlock()
-			}
+			a.releaseTerminalViews(id)
 		}
 	}
 	if id != "" {
 		a.broadcast(coreprotocol.Change{Terminals: []string{id}})
+	}
+}
+
+// releaseTerminalViews drops what each connection keeps for a closed terminal.
+// A peer may have unmounted before the close, with no producer left to observe
+// the removal and release the cached grid.
+func (a *actor) releaseTerminalViews(id string) {
+	for client := range a.subscribers {
+		client.topicMu.Lock()
+		client.stopResourceTopic(a.id + "/terminal/" + id)
+		client.stopResourceTopic(a.id + "/input/" + id)
+		delete(client.terminalViews, a.id+"/"+id)
+		client.topicMu.Unlock()
 	}
 }
 

@@ -584,8 +584,13 @@ the core. Explicit close or core/workspace shutdown owns process termination.
 Detach revokes control at once. The actor cancels private output opens and
 retires the detach marker after earlier control requests have drained. A
 reattached shell can request control again. Its old lease stays invalid.
-A child exit leaves its terminal and final output readable until explicit
-close. An exited view does not accept input. Peer closes remove the view
+When a person ends a shell, for example with `exit` or Ctrl+D, the core closes
+its terminal, and every window unmounts it. A person ended it when the last
+accepted text came through a window's input stream. All other terminals keep
+their final output readable until an explicit close: an agent typed the last
+text, the terminal ran its own command, or the shell ended before anyone typed.
+An exited view does not accept input. A wait that began before the terminal
+closed still returns its output and its exit. Peer closes remove the view
 without sending another close request.
 Explicit close is command-owned and does not publish a `TerminalClosedMsg`:
 workspace switches and close actions run on Bubble Tea's update goroutine, so
@@ -665,8 +670,8 @@ and the outstanding native/performance acceptance gates.
   span the full dock width. The divider plus
   two-row tab strip still reserve at least two PTY body rows.
   Closing the last docked terminal closes Terminal mode without affecting the
-  other workspace panel views. A shell's natural exit removes its instance;
-  exited PTYs never remain as stale `process killed` rows requiring manual close.
+  other workspace panel views. A shell that a person ends removes its instance,
+  as the close button does.
 - **Floating:** `OverlayHost` + `FloatingWindow` + `WindowFrame`,
   `DefaultOverlayPolicy` (KeepRoute, movable, resizable). Overlay IDs are
   dynamic: `ui.TerminalOverlayID(id)` → `"terminal/"+id`.

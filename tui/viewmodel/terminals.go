@@ -564,8 +564,8 @@ func (m *App) handleTerminalExited(msg terminalruntime.ExitedMsg) {
 	}
 	info, retained := m.terminalInfo(msg.ID)
 	if !retained {
-		// A peer close removes the resource from inventory. An exit alone
-		// must leave the transcript and final status available to every reader.
+		// The core removed the terminal: a window or agent closed it, or a
+		// person ended its shell. Any other exit keeps the last output.
 		m.unmountTerminal(msg.ID)
 		return
 	}
