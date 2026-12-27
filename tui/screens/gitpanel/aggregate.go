@@ -261,14 +261,25 @@ func (list *allChangesList) stageSelection() (checked, total int) {
 
 // checkedSets returns checked changes matching keep, grouped in display order.
 func (list *allChangesList) checkedSets(keep func(gitrepo.Change) bool) []RepositoryChangeSet {
+	return list.changeSets(func(root string, change gitrepo.Change) bool {
+		return keep(change) && list.checked[root][gitdiff.ChangeKey(change)]
+	})
+}
+
+// stageableSets returns every change that Stage can take.
+func (list *allChangesList) stageableSets() []RepositoryChangeSet {
+	return list.changeSets(func(_ string, change gitrepo.Change) bool { return stageable(change) })
+}
+
+func (list *allChangesList) changeSets(keep func(string, gitrepo.Change) bool) []RepositoryChangeSet {
 	var sets []RepositoryChangeSet
 	for _, group := range list.groups {
-		if group.Stale || len(list.checked[group.Root]) == 0 {
+		if group.Stale {
 			continue
 		}
 		var changes []gitrepo.Change
 		for _, change := range group.Changes {
-			if keep(change) && list.checked[group.Root][gitdiff.ChangeKey(change)] {
+			if keep(group.Root, change) {
 				changes = append(changes, change)
 			}
 		}
@@ -620,6 +631,11 @@ func (list *allChangesList) move(direction int) bool {
 }
 
 func (list *allChangesList) handleKey(key tea.KeyPressMsg) ui.EventResult {
+	if key.String() == "esc" && list.owner.AnyChecked() {
+		// As in every list with checks: Esc clears them before it leaves.
+		list.owner.ClearChecks()
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateLayout}
+	}
 	paint := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	if list.selected >= 0 && list.selected < len(list.entries) {
 		item := list.entries[list.selected]
@@ -699,5 +715,5 @@ func (list *allChangesList) Semantics() ui.Semantics {
 			value += ": " + list.entries[list.selected].change.Path
 		}
 	}
-	return ui.Semantics{Role: ui.RoleList, Label: "Changed files in all repositories", Value: value, Description: "Space checks a row. Ctrl+A selects all unstaged files. Enter opens the change or folds a repository."}
+	return ui.Semantics{Role: ui.RoleList, Label: "Changed files in all repositories", Value: value, Description: "Space checks a row. Ctrl+A selects all unstaged files. Esc clears the checks. Enter opens the change or folds a repository."}
 }

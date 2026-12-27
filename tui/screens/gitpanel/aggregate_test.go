@@ -84,7 +84,46 @@ func TestGroupedChangesNarrowCommitAndStaleRows(t *testing.T) {
 		t.Fatalf("stale working change offered Discard: %+v", result.Action)
 	}
 	repaint(host, 30, 15)
-	assertNoChangeControl(t, host, StageSelectedID)
+	// Stage takes what the other repository has, never the stale rows.
+	for _, set := range clickChangeControl(t, host, StageSelectedID).Action.Payload.([]RepositoryChangeSet) {
+		if set.Root == groups[0].Root {
+			t.Fatalf("Stage took the rows of a repository that could not be read: %+v", set)
+		}
+	}
+}
+
+// A row of the grouped list reports what an action on it takes, in every
+// repository, and Esc clears the checks.
+func TestGroupedChangeRowTakesTheCheckedRows(t *testing.T) {
+	panel, groups := groupedChanges(2)
+	host, _ := mount(t, panel, 80, 20)
+	rowOf := func(root string) ChangeRow {
+		t.Helper()
+		for y := range 20 {
+			if row, ok := panel.ChangeRowAt(y); ok && row.Root == root && row.Change.Area == gitrepo.AreaWorking {
+				return row
+			}
+		}
+		t.Fatalf("no working change of %s", root)
+		return ChangeRow{}
+	}
+	panel.SetRowChecked(rowOf(groups[0].Root), true)
+	if row := rowOf(groups[1].Root); row.Checked || len(row.Sets) != 1 || row.Sets[0].Root != groups[1].Root {
+		t.Fatalf("a row beside the checked one: %+v", row)
+	}
+	panel.SetRowChecked(rowOf(groups[1].Root), true)
+	if row := rowOf(groups[1].Root); !row.Checked || len(row.Sets) != 2 || len(row.Paths()) != 2 {
+		t.Fatalf("a checked row: %+v", row)
+	}
+	host.Focus(AllChangesID)
+	if result := host.Handle(key(tea.KeyEsc, "")); !result.Handled || panel.AnyChecked() {
+		t.Fatal("Esc did not clear the checks")
+	}
+	groups[1].Stale = true
+	panel.SetAllChanges(groups, "", true)
+	if row := rowOf(groups[1].Root); !row.Stale {
+		t.Fatal("a repository that could not be read allows changes")
+	}
 }
 
 func BenchmarkGroupedChanges(b *testing.B) {

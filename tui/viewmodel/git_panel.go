@@ -548,12 +548,12 @@ func (m *App) unstageGitChanges(changes []gitrepo.Change) tea.Cmd {
 	})
 }
 
-// commitGit commits exactly the set the panel showed; "commit all" stages the
-// listed paths first. Either way a staged set the user did not see fails closed.
+// commitGit commits exactly the set the panel showed and stages the files of it
+// that are not staged yet. A staged set the user did not see fails closed.
 func (m *App) commitGit(request gitpanel.CommitRequest) tea.Cmd {
-	if request.StageAll {
+	if len(request.Stage) != 0 {
 		if path := m.gitDirtyEditor(request.Changes); path != "" {
-			m.git.panel.SetErrorText(fmt.Sprintf("%s has unsaved edits · save it before committing everything", path))
+			m.git.panel.SetErrorText(fmt.Sprintf("%s has unsaved edits · save it before you commit it", path))
 			return nil
 		}
 	}
@@ -561,8 +561,8 @@ func (m *App) commitGit(request gitpanel.CommitRequest) tea.Cmd {
 	copy := request
 	notice := "Committed " + gitCountNoun(len(request.Paths), "file")
 	return m.sourceControlMutation(notice, &copy, func(ctx context.Context, service shellport.GitService) error {
-		if request.StageAll {
-			if err := service.Stage(ctx, request.Paths...); err != nil {
+		if len(request.Stage) != 0 {
+			if err := service.Stage(ctx, request.Stage...); err != nil {
 				return err
 			}
 		}

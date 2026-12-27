@@ -1429,9 +1429,10 @@ workspace database, so its cost grows with the number of saved workspaces.
   **All repositories** comes back. Each group and file has a left checkbox;
   Space checks a row, a group's checkbox checks its files, Ctrl+A checks every
   unstaged file. **Stage N** and **Unstage N** act on the exact checked files
-  of each worktree in one action. D (or `d`) on a working change
+  of each worktree in one action; without checks **Stage all N** takes every file. D (or `d`) on a working change
   opens the same reviewed Discard for its own worktree. The commit message and
-  **Commit N files in K repositories** commit what each worktree has staged: Crude
+  **Commit N staged files in K repositories** commit what each worktree has
+  staged, whatever is checked: Crude
   reads every staged index, shows the files per repository, asks once, checks
   each index again at use, and stops on failure without undoing completed
   commits. Enter or double-click a file to open its worktree at that change.
@@ -1486,14 +1487,22 @@ workspace database, so its cost grows with the number of saved workspaces.
 - In Changes, check files individually or use the checkbox in a section header.
   Empty, partial, and full checks share the same column. **Select all** checks
   working changes and untracked files, including those in folded sections.
-  **Stage N** stages those checks; the Staged section has a separate checked
+  **Stage N** stages those checks, and **Stage all N** every unstaged file
+  while nothing is checked. The Staged section has a separate checked
   set for **Unstage N**. Both show only while they can act, in the row of
-  Select all, which stays in place. The row under the pointer or the cursor has
+  Select all, which stays in place. Esc clears the checks. The row under the pointer or the cursor has
   its own **Stage** or **Unstage**, and a section title does it for all of its
   files, so one file never needs a check. Checking and folding never change the
   index. Resolve conflicts separately. A refresh drops checks for disappeared
   rows and does not check new rows; a repository switch clears all checks.
-- Stage/Unstage and **Commit all** send exact selected paths as literal
+- **Commit** records the staged files plus the checked ones, and its label counts
+  exactly those and names each step: **Commit 2 staged files**, **Stage and
+  commit 2 files**, **Stage 2 and commit 4 files**. With nothing staged and
+  nothing checked it says **Stage and commit all N files**. A narrow row shows
+  the short form, **Commit N files**. A changelist that is shown alone limits
+  what is listed, and the branch row says **Only** and its name. A moved file is one change: staging, unstaging or committing it always
+  takes its old and its new name.
+- Stage, Unstage and **Commit** send exact selected paths as literal
   NUL-delimited Git pathspecs on stdin. Large selections
   do not become an oversized Windows command line, and glob-like filenames cannot
   select neighboring files. Unstage preserves working bytes and unrelated index

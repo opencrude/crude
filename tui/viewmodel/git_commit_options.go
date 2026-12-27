@@ -12,7 +12,7 @@ import (
 	"crude/types/usertext"
 )
 
-// The input is the reviewed index, not working files or dirty editor text.
+// The input is what the commit takes, not dirty editor text.
 func gitCommitWarnings(review gitrepo.CommitReview, detached bool) []string {
 	var out []string
 	if detached {
@@ -79,7 +79,7 @@ func (m *App) openStagedCommitReview(msg gitCommitWorkflowMsg) {
 	if msg.push {
 		submit = "Commit and push"
 	}
-	m.openGitForm(gitFormSpec{title: "Commit " + gitCountNoun(len(msg.review.Comparisons), "staged file"), submit: submit, model: model, run: func(form *ui.FormModel) error {
+	m.openGitForm(gitFormSpec{title: "Commit " + gitCountNoun(len(msg.request.Paths), "file"), submit: submit, model: model, run: func(form *ui.FormModel) error {
 		value := func(id string) string { return strings.TrimSpace(form.Field(id).Value.String()) }
 		next := msg
 		next.options = gitrepo.CommitOptions{Author: value("author"), SignOff: ui.BoolFieldValue(form.Field("sign-off")), SkipHooks: !ui.BoolFieldValue(form.Field("hooks")),

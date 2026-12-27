@@ -149,7 +149,7 @@ func newSurface(th *theme.Theme, items []Item, docked bool) *Surface {
 	s.list = &listControl{Base: ui.NewBase(ListID), owner: s, list: ui.NewList(ListID, tokens)}
 	if docked {
 		s.list.list.SetDefaultRowBackground(ui.ColorBg)
-		s.list.list.SetMarkStyle(ui.RowChecksOnSelection)
+		s.list.list.SetMarkStyle(ui.RowChecksBesideText)
 		s.list.list.SetRowActions("status.row-menu")
 		s.list.list.SetFlatRows(true)
 	}

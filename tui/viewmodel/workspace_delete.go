@@ -225,7 +225,7 @@ func (m *App) showWorkspaceReview(p *workspaceDeletePrompt) {
 	remove := ui.ActionBarButton{Label: "Delete workspace", Action: "delete", Enabled: true, Variant: ui.VariantDanger}
 	if pos == 0 && n > 1 {
 		lines := []string{fmt.Sprintf("Delete %d saved workspaces?", n), "Move sessions, settings, memories and history to recovery. Project files stay. You can undo this."}
-		remove.Label = "Delete all"
+		remove.Label = fmt.Sprintf("Delete %d", n)
 		for _, row := range p.review.Approved() {
 			text := fmt.Sprintf("%s (%d sessions)", row.plan.ProjectDir, row.plan.SessionCount)
 			if row.err != nil || row.plan.Issue != nil {

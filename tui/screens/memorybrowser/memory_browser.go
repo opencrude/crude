@@ -113,7 +113,7 @@ func New(th *theme.Theme) *Screen {
 
 	list := ui.NewList(ui.NewID(ListID, "control"), tokens)
 	list.SetActivateAction("memorybrowser.activate")
-	list.SetMarkStyle(ui.RowChecksOnSelection)
+	list.SetMarkStyle(ui.RowChecksBesideText)
 	list.SetRowActions("memorybrowser.row-menu")
 	list.SetDefaultRowBackground(ui.ColorBg)
 	list.SetFlushRows(true)
@@ -1196,7 +1196,7 @@ func (s *Screen) syncActions() {
 			pos, n := s.deleteReview.Position()
 			if n > 1 {
 				if pos == 0 {
-					s.actionSpecs[1].Label = "Delete all"
+					s.actionSpecs[1].Label = fmt.Sprintf("Delete %d", n)
 					s.actionSpecs = append(s.actionSpecs, button("Review one by one", "review", !s.mutating))
 				} else if pos <= n {
 					s.actionSpecs = append(s.actionSpecs, button("Skip", "skip", !s.mutating))

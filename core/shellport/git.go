@@ -80,7 +80,7 @@ type SourceControl interface {
 // CommitMessageWriter performs repository reads and model generation off the
 // shell's owner thread. Its implementation never transfers a runtime handle.
 type CommitMessageWriter interface {
-	Write(ctx context.Context, stageAll bool, emit func(string)) (string, error)
+	Write(ctx context.Context, stage []string, emit func(string)) (string, error)
 }
 
 // GitService owns source-control reads and mutations.

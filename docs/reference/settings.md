@@ -408,8 +408,8 @@ Main Agent model. A ChatGPT account needs no second choice: Errand uses its
 background model (see [ChatGPT accounts](#chatgpt-accounts-set-up-the-background-agents)).
 The text always shows in full; the frame grows instead.
 The reminder reads committed state and appears at most once per shell launch.
-It has exactly two buttons: **Do not show this again** and **OK**.
-OK has initial focus and opens the native Add Account form directly.
+It has exactly two buttons: **Do not show this again** and **Add account**.
+**Add account** has initial focus and opens the native Add Account form directly.
 Esc defers setup without suppression.
 Suppression closes the reminder only after a successful application preference save.
 
@@ -816,7 +816,7 @@ is not a public API contract for third-party clients. OpenAI documents a
 
 `app.FileConfig` names each application group of `setting.App`. A group that is
 missing there is saved by its edit path and never loaded.
-`TestEverySettingSavesReopensAndGoesBack` changes every field of every page in
+`TestEveryApplicationSettingSavesReopensAndGoesBack` and its workspace twin change every field of every page in
 both scopes over the real wire and file, opens the page again and goes back.
 `TestEverySettingSurvivesARestart` starts the core again from disk.
 `TestEverySettingHasAReader` fails for a saved value that no code uses. A new

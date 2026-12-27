@@ -285,7 +285,7 @@ readers retain a read lease until their actual SQL handles close, including
 timeout unwinding; directory review/move excludes them. Preview tokens are exact
 connection-owned, single-use, ten-minute reviews. A new review replaces only
 that project's earlier token on this connection. The group holds one reviewed
-preimage per project. Commit rechecks use and directory preimages. **Delete all**
+preimage per project. Commit rechecks use and directory preimages. **Delete N**
 requires a complete actionable preview. **Review each** can skip a blocked item.
 After review, deletes run in order; an error stops the group. Undo restores
 confirmed moves in reverse order. `workspace.delete_saved` moves the complete saved directory to recovery

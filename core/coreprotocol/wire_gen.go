@@ -4684,12 +4684,19 @@ func (z *CommandViewOpenRequest) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
-func (z CommitMessageRequest) MarshalMsg(b []byte) (o []byte, err error) {
+func (z *CommitMessageRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 2
 	o = append(o, 0x92)
 	o = msgp.AppendString(o, z.RepositoryRoot)
-	o = msgp.AppendBool(o, z.StageAll)
+	if z.Stage == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Stage)))
+		for za0001 := range z.Stage {
+			o = msgp.AppendString(o, z.Stage[za0001])
+		}
+	}
 	return
 }
 
@@ -4714,18 +4721,43 @@ func (z *CommitMessageRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "RepositoryRoot")
 		return
 	}
-	z.StageAll, bts, err = msgp.ReadBoolBytes(bts)
-	if err != nil {
-		err = msgp.WrapError(err, "StageAll")
-		return
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Stage = nil
+	} else {
+		var zb0002 uint32
+		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Stage")
+			return
+		}
+		if uint64(zb0002)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Stage != nil && cap(z.Stage) >= int(zb0002) {
+			z.Stage = (z.Stage)[:zb0002]
+		} else {
+			z.Stage = make([]string, zb0002)
+		}
+		for za0001 := range z.Stage {
+			z.Stage[za0001], bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Stage", za0001)
+				return
+			}
+		}
 	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
-func (z CommitMessageRequest) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.RepositoryRoot) + msgp.BoolSize
+func (z *CommitMessageRequest) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.RepositoryRoot) + msgp.ArrayHeaderSize
+	for za0001 := range z.Stage {
+		s += msgp.StringPrefixSize + len(z.Stage[za0001])
+	}
 	return
 }
 

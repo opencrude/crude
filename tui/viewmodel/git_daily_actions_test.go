@@ -229,7 +229,7 @@ func TestGitGroupUpdateRestoresTrackedEditsOnlyWhenChosen(t *testing.T) {
 	choose, load, confirm := gitGroupJourney(t, app)
 	openRepoActionsForTest(t, app)
 	choose("Update repositories…")
-	choose("[ ] alpha")
+	choose("alpha")
 	choose("Continue with 1 repository…")
 	if msg := load(); msg.rows[0].err == nil {
 		t.Fatal("default update accepted dirty worktree")

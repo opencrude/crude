@@ -74,18 +74,41 @@ func (m *App) signsOffCommits() bool {
 	return m.ws != nil && m.ws.LoadAppSettings().Git.SignOffOrDefault()
 }
 
+// gitCommitRequest is what Commit takes now, or the reason why it cannot.
+func (m *App) gitCommitRequest() (gitpanel.CommitRequest, error) {
+	request, ok := m.git.panel.CommitRequest()
+	switch {
+	case ok && len(request.Paths) != 0:
+		return request, nil
+	case len(m.git.panel.Snapshot().ConflictedPaths()) != 0:
+		return request, errors.New("resolve the conflicts before you commit")
+	case len(m.git.panel.CommitPaths()) == 0:
+		return request, errors.New("stage the files to commit first")
+	case strings.TrimSpace(m.git.panel.Message()) == "":
+		return request, errors.New("write a commit message first")
+	}
+	return request, errors.New("finish the current Git action and try again")
+}
+
 func (m *App) reviewStagedCommit(target gitRefTarget, push bool) tea.Cmd {
 	if !m.gitRefTargetCurrent(target) {
 		return nil
 	}
-	request, ok := m.git.panel.CommitRequest()
-	if !ok || request.StageAll {
-		m.reportGitRefError(errors.New("Stage the changes and enter a commit message first"))
+	snapshot := m.git.panel.Snapshot()
+	request, err := m.gitCommitRequest()
+	switch {
+	case err != nil:
+		m.reportGitRefError(err)
+		return nil
+	case snapshot.Operation != "":
+		m.reportGitRefError(errors.New("finish the current operation before you commit"))
+		return nil
+	case push && (snapshot.Detached || snapshot.Head == ""):
+		m.reportGitRefError(errors.New("switch to a branch with commits before you push"))
 		return nil
 	}
-	snapshot := m.git.panel.Snapshot()
-	if snapshot.Operation != "" || push && (snapshot.Detached || snapshot.Head == "") {
-		m.reportGitRefError(errors.New("finish the current operation and switch to a branch with commits first"))
+	if path := m.gitDirtyEditor(request.Changes); path != "" {
+		m.reportGitRefError(fmt.Errorf("%s has unsaved edits. Save it before you commit it", path))
 		return nil
 	}
 	signOff := m.signsOffCommits()
@@ -99,7 +122,14 @@ func (m *App) reviewStagedCommit(target gitRefTarget, push bool) tea.Cmd {
 		if err != nil {
 			return err
 		}
-		if review.RepositoryRoot != target.root || review.Head != snapshot.Head || len(review.Comparisons) == 0 {
+		if review.RepositoryRoot != target.root || review.Head != snapshot.Head {
+			return gitrepo.ErrReviewStale
+		}
+		// The checked files are staged only when the person confirms.
+		if review.Comparisons, err = gitReviewedChanges(ctx, service, review.Comparisons, request.Changes); err != nil {
+			return err
+		}
+		if len(review.Comparisons) == 0 {
 			return gitrepo.ErrReviewStale
 		}
 		msg.request, msg.review = request, review
@@ -107,6 +137,36 @@ func (m *App) reviewStagedCommit(target gitRefTarget, push bool) tea.Cmd {
 		msg.warnings = gitCommitWarnings(review, snapshot.Detached)
 		return nil
 	})
+}
+
+// gitReviewedChanges puts the files that Commit stages first beside the staged
+// ones. A file with both parts shows what the commit then holds.
+func gitReviewedChanges(ctx context.Context, service shellport.GitService, staged []gitrepo.Comparison, changes []gitrepo.Change) ([]gitrepo.Comparison, error) {
+	if len(changes) == 0 {
+		return staged, nil
+	}
+	results, err := service.CompareChanges(ctx, changes)
+	if err != nil {
+		return nil, err
+	}
+	place := make(map[string]int, len(staged))
+	for i, comparison := range staged {
+		place[comparison.Path] = i
+	}
+	for i, result := range results {
+		comparison := result.Comparison
+		if result.Err != nil {
+			// A file too large to compare is still part of the commit.
+			comparison = gitrepo.Comparison{Path: changes[i].Path}
+		}
+		if at, found := place[comparison.Path]; found {
+			comparison.Before, comparison.BeforePresent = staged[at].Before, staged[at].BeforePresent
+			staged[at] = comparison
+			continue
+		}
+		staged = append(staged, comparison)
+	}
+	return staged, nil
 }
 
 func (m *App) readGitCommitWorkflow(target gitRefTarget, read func(context.Context, shellport.GitService, *gitCommitWorkflowMsg) error) tea.Cmd {
@@ -172,7 +232,24 @@ func (m *App) commitReviewedWithOptions(msg gitCommitWorkflowMsg) tea.Cmd {
 		if !ok {
 			return errors.New("reviewed commit is unavailable")
 		}
-		return owned.CommitReviewed(ctx, msg.request.Paths, msg.request.Message, msg.review.Fingerprint, msg.options)
+		fingerprint := msg.review.Fingerprint
+		if len(msg.request.Stage) != 0 {
+			review, err := owned.ReviewCommit(ctx)
+			if err != nil {
+				return err
+			}
+			if review.Fingerprint != fingerprint {
+				return gitrepo.ErrReviewStale
+			}
+			if err := service.Stage(ctx, msg.request.Stage...); err != nil {
+				return err
+			}
+			if review, err = owned.ReviewCommit(ctx); err != nil {
+				return err
+			}
+			fingerprint = review.Fingerprint
+		}
+		return owned.CommitReviewed(ctx, msg.request.Paths, msg.request.Message, fingerprint, msg.options)
 	})
 	return func() tea.Msg {
 		result := cmd().(sourceControlResultMsg)

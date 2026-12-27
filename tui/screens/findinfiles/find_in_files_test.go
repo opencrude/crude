@@ -681,6 +681,49 @@ func TestReplaceInFilesEmitsReplaceMessages(t *testing.T) {
 	}
 }
 
+// With checked results no button replaces the other ones.
+func TestReplaceInFilesTakesTheCheckedResults(t *testing.T) {
+	th := theme.DefaultDark()
+	screen := New(th)
+	screen.OpenReplace(t.TempDir())
+	component := ui.NewComponentWidget(th, screen, 100, 30)
+	screen.SetFocusHandler(component.Focus)
+	host := component.Host()
+	screen.SetLayoutHandler(host.MarkLayout)
+	host.Resize(100, 30)
+	host.Layout()
+	screen.SetQuery("alpha")
+	screen.ScheduleSearch()
+	var results []fileio.ProjectSearchMatch
+	for _, name := range []string{"a.go", "b.go"} {
+		results = append(results, fileio.ProjectSearchMatch{Path: "/root/" + name, RelativePath: name, Line: 1, EndColumn: 5, LineText: "alpha", TextMatches: []int{0, 1, 2, 3, 4}})
+	}
+	screen.ApplySearchResults(screen.Generation(), results, nil, time.Millisecond)
+	paint := func() string {
+		host.Layout()
+		buf := surface.NewCellBuffer(100, 30)
+		host.Paint(buf)
+		return bufferText(buf)
+	}
+	paint()
+	host.Focus(ListID)
+	host.Handle(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	if text := paint(); !strings.Contains(text, "[ Replace 1 selected… ]") || strings.Contains(text, "Replace all") {
+		t.Fatalf("the buttons do not follow the check:\n%s", text)
+	}
+	cmd := screen.replaceAll()
+	if cmd == nil {
+		t.Fatal("the button did nothing")
+	}
+	if request := cmd().(ReplaceMsg); request.All || len(request.Matches) != 1 {
+		t.Fatalf("the button takes %+v", request)
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if text := paint(); !strings.Contains(text, "[ Replace all… ]") {
+		t.Fatalf("Esc kept the checked button:\n%s", text)
+	}
+}
+
 func bufferText(buf *surface.CellBuffer) string {
 	var result strings.Builder
 	for y := 0; y < buf.Height(); y++ {

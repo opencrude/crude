@@ -138,6 +138,7 @@ func (m *App) searchResultMenu(open findinfiles.OpenMsg) *ui.ContextMenuState {
 		selection[i].Action = func() {
 			if current() {
 				act()
+				search.ChecksChanged()
 				m.markProjectSearchDirty()
 			}
 		}

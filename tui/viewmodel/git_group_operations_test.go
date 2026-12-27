@@ -121,9 +121,9 @@ func TestGitGroupUpdateSelectionDoesNotTouchUnselectedWorktree(t *testing.T) {
 	if empty := findGitRefMenuItem(t, app, "Select at least one repository"); !empty.Disabled {
 		t.Fatal("No repository should be selected initially")
 	}
-	choose("[ ] alpha")
-	choose("[ ] beta")
-	choose("[x] beta")
+	choose("alpha")
+	choose("beta")
+	choose("beta")
 	choose("Continue with 1 repository…")
 	if msg := load(); len(msg.rows) != 1 || msg.rows[0].root != a || msg.rows[0].err != nil {
 		t.Fatalf("Review did not bind only alpha: %+v", msg.rows)
@@ -156,8 +156,8 @@ func TestGitGroupCheckoutSharedAndSeparateBranches(t *testing.T) {
 		openRepoActionsForTest(t, app)
 
 		choose("Check out branches…")
-		choose("[ ] alpha")
-		choose("[ ] beta")
+		choose("alpha")
+		choose("beta")
 		choose("Continue with 2 repositories…")
 		load()
 	}
@@ -208,8 +208,8 @@ func TestGitGroupCheckoutRestoresEarlierBranchOnFailure(t *testing.T) {
 	choose, load, confirm := gitGroupJourney(t, app)
 	openRepoActionsForTest(t, app)
 	choose("Check out branches…")
-	choose("[ ] alpha")
-	choose("[ ] beta")
+	choose("alpha")
+	choose("beta")
 	choose("Continue with 2 repositories…")
 	load()
 	choose("Choose the same branch for all…")
@@ -258,8 +258,8 @@ func TestGitGroupSmartCheckoutPreservesIndexAndLocalEdits(t *testing.T) {
 	review := func() {
 		openRepoActionsForTest(t, app)
 		choose("Check out branches…")
-		choose("[ ] alpha")
-		choose("[ ] beta")
+		choose("alpha")
+		choose("beta")
 		choose("Continue with 2 repositories…")
 		if p := load(); p.rows[0].err != nil || p.rows[0].switchToken == "" {
 			t.Fatalf("No Smart Checkout review: %v", p.rows[0].err)
@@ -328,8 +328,8 @@ func TestGitGroupCommitChecksEveryStagedPreimageAndPreservesUnselectedWork(t *te
 		t.Helper()
 		openRepoActionsForTest(t, app)
 		choose("Commit staged changes in repositories…")
-		choose("[ ] alpha")
-		choose("[ ] beta")
+		choose("alpha")
+		choose("beta")
 		choose("Continue with 2 repositories…")
 		plan := load()
 		if len(plan.rows) != 2 || plan.rows[0].err != nil || plan.rows[1].err != nil ||
@@ -388,8 +388,8 @@ func TestGitGroupPushSeparatePreviewsAndOutcomes(t *testing.T) {
 	openRepoActionsForTest(t, app)
 
 	choose("Push repositories…")
-	choose("[ ] alpha")
-	choose("[ ] beta")
+	choose("alpha")
+	choose("beta")
 	choose("Continue with 2 repositories…")
 	load()
 	for i, remote := range []string{"one", "two"} {

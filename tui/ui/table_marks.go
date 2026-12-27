@@ -120,10 +120,17 @@ const (
 	RowChecks RowMarkStyle = iota
 	// RowChecksOnSelection shows the check column only during batch work.
 	RowChecksOnSelection
+	// RowChecksBesideText is RowChecksOnSelection for rows whose text starts at
+	// the edge: a blank column keeps the check apart from it.
+	RowChecksBesideText
 )
 
 func (style RowMarkStyle) gutters(width int, marks *RowMarks, compact bool) RowGutters {
-	return ResourceGutters(width, style != RowChecks, marks, compact)
+	g := ResourceGutters(width, style != RowChecks, marks, compact)
+	if style == RowChecksBesideText && g.Left > 0 && width >= 40 {
+		g.Left++
+	}
+	return g
 }
 
 // RowGutters is the single paint and hit geometry for checked collections.

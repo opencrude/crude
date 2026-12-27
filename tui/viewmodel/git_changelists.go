@@ -27,10 +27,10 @@ func (m *App) gitChangelistKey(root string) gitChangelistKey {
 	return gitChangelistKey{workspace: m.ws.RootPath(), repository: root}
 }
 
-func (m *App) filterGitChangelist(snapshot gitrepo.Snapshot) gitrepo.Snapshot {
+func (m *App) filterGitChangelist(snapshot gitrepo.Snapshot) (gitrepo.Snapshot, string) {
 	state := m.git.changelists[m.gitChangelistKey(snapshot.RepositoryRoot)]
 	if state == nil || state.filter == "" && !state.unassignedOnly {
-		return snapshot
+		return snapshot, ""
 	}
 	visible := make([]gitrepo.Change, 0, len(snapshot.Changes))
 	for _, change := range snapshot.Changes {
@@ -40,7 +40,10 @@ func (m *App) filterGitChangelist(snapshot gitrepo.Snapshot) gitrepo.Snapshot {
 		}
 	}
 	snapshot.Changes = visible
-	return snapshot
+	if state.unassignedOnly {
+		return snapshot, "unassigned files"
+	}
+	return snapshot, state.filter
 }
 
 func (m *App) gitChangelistItems(changes []gitrepo.Change) []ui.ContextMenuItem {

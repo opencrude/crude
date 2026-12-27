@@ -110,6 +110,7 @@ type Screen struct {
 	preview        *previewPane
 	actions        *ui.ActionBar
 	replaceActions *ui.ActionBar
+	marked         int // checks that the replace button counts
 	divider        *ui.SplitDivider
 	focus          func(ui.ComponentID)
 	icons          *filetree.IconResolver
@@ -693,12 +694,48 @@ func (s *Screen) rebuildActions() {
 	s.actions.SetExitActions("actionbar.exit.forward", "actionbar.exit.backward")
 }
 
+// markedMatches lists the checked matches that Replace can take.
+func (s *Screen) markedMatches() []fileio.ProjectSearchMatch {
+	marks := s.list.list.Marks()
+	if marks.Count() == 0 {
+		return nil
+	}
+	var matches []fileio.ProjectSearchMatch
+	for _, result := range s.results {
+		if fileio.ReplaceableMatch(result) && marks.Has(matchID(result)) {
+			matches = append(matches, result)
+		}
+	}
+	return matches
+}
+
+// syncMarks names the checked matches on the replace button. With a check, no
+// button takes the matches that the person did not check.
+func (s *Screen) syncMarks() {
+	if s.mode == ModeReplace && s.list.list.Marks().Count() != s.marked {
+		s.rebuildReplaceActions()
+		s.syncActionEnabled()
+	}
+}
+
+// ChecksChanged lays the window out again after a menu changed the checks.
+func (s *Screen) ChecksChanged() {
+	if s.relayout != nil {
+		s.relayout()
+	}
+}
+
 func (s *Screen) rebuildReplaceActions() {
+	s.marked = s.list.list.Marks().Count()
 	buttons := []ui.ActionBarButton{
 		{ID: ui.NewID(ReplaceActionsID, "one"), Label: "Replace", Action: "find.replace.one", Variant: ui.VariantPrimary, Enabled: s.canReplaceSelected()},
 		{ID: ui.NewID(ReplaceActionsID, "all"), Label: "Replace all…", Action: "find.replace.all", Variant: ui.VariantSecondary, Enabled: s.replaceableCount() > 0},
 	}
-	if s.phone {
+	if s.marked > 0 {
+		n := len(s.markedMatches())
+		buttons[1].Label, buttons[1].Enabled = fmt.Sprintf("Replace %d selected…", n), n > 0
+	}
+	if s.phone || s.marked > 0 {
 		buttons = buttons[1:] // a finger has no selected result
 		buttons[0].Variant = ui.VariantPrimary
 	}
@@ -713,7 +750,11 @@ func (s *Screen) syncActionEnabled() {
 	}
 	if s.replaceActions != nil {
 		s.replaceActions.SetEnabled("find.replace.one", s.canReplaceSelected())
-		s.replaceActions.SetEnabled("find.replace.all", !s.replacing && !s.loading && s.replaceableCount() > 0)
+		n := s.replaceableCount()
+		if s.marked > 0 {
+			n = len(s.markedMatches())
+		}
+		s.replaceActions.SetEnabled("find.replace.all", !s.replacing && !s.loading && n > 0)
 	}
 }
 
@@ -775,7 +816,11 @@ func (s *Screen) replaceAll() tea.Cmd {
 		return nil
 	}
 	queryHistory.Add(s.Query())
-	request := ReplaceMsg{Screen: s, Generation: s.generation, All: true, Query: s.Query(), Replacement: s.Replacement(), Options: s.searchOptions()}
+	marked := s.markedMatches()
+	if s.list.list.Marks().Count() > 0 && len(marked) == 0 {
+		return nil
+	}
+	request := ReplaceMsg{Screen: s, Generation: s.generation, Matches: marked, All: len(marked) == 0, Query: s.Query(), Replacement: s.Replacement(), Options: s.searchOptions()}
 	return func() tea.Msg {
 		return request
 	}
@@ -831,6 +876,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	s.setPhone(ctx.Phone())
+	s.syncMarks()
 	if s.phone {
 		s.layoutPhone(ctx, r)
 		return
@@ -1120,6 +1166,7 @@ func (l *findList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		} else if evt.Kind == ui.EventMouseClick {
 			l.owner.selectRow(l.list.SelectedIndex())
 		}
+		result.Invalidate |= ui.InvalidateLayout // the replace button counts the checks
 		return result
 	}
 	if evt.IsKey() {

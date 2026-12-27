@@ -213,7 +213,7 @@ func (m *App) aiSetupReminderFrame() *ui.ComponentWidget {
 		Severity: ui.ConfirmPromptInfo, Width: min(70, max(36, m.width-4)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{
 			{Label: "Do not show this again", ActionID: ui.ConfirmActionNo},
-			{Label: "OK", ActionID: ui.ConfirmActionYes},
+			{Label: "Add account", ActionID: ui.ConfirmActionYes},
 		},
 	})
 	if m.onboarding.prompt != nil && m.onboarding.prompt.busy {

@@ -61,7 +61,7 @@ func (m *App) startCommitMessageWriter(request gitpanel.GenerateRequest) tea.Cmd
 	git := m.gitPanelService()
 	return func() tea.Msg {
 		defer cancel()
-		message, err := writer.Write(ctx, request.StageAll, func(token string) {
+		message, err := writer.Write(ctx, request.Stage, func(token string) {
 			if bus != nil && token != "" {
 				bus.Send(gitCommitDeltaMsg{sequence: sequence, text: token})
 			}

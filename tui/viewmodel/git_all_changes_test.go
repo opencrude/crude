@@ -271,7 +271,7 @@ func TestConnectedGitAllChangesStageDiscardAndCommitAcrossRepositories(t *testin
 	// One message commits what each repository has staged.
 	app.git.panel.SetMessage("Commit two repositories")
 	app.paintShellFrame()
-	if paint := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(paint, "Commit 3 files in 2 repositories") {
+	if paint := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(paint, "Commit 3 staged files in 2 repositories") {
 		t.Fatalf("Commit does not name the staged files and repositories:\n%s", paint)
 	}
 	press(gitpanel.CommitID, tea.KeyPressMsg{Code: tea.KeyEnter})

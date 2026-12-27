@@ -59,9 +59,10 @@ func (w *Workspace) PrepareCommitMessageWriter() (CommitMessageWriter, error) {
 	})}, nil
 }
 
-// Write describes exactly what the commit would record: the staged set, or
-// every listed change when all will be staged. emit streams the draft.
-func (writer CommitMessageWriter) Write(ctx context.Context, stageAll bool, emit func(string)) (string, error) {
+// Write describes exactly what the commit would record: the staged set and the
+// changes of the files in stage, which the commit stages first. emit streams
+// the draft.
+func (writer CommitMessageWriter) Write(ctx context.Context, stage []string, emit func(string)) (string, error) {
 	if writer.git == nil {
 		return "", errors.New("git service is unavailable")
 	}
@@ -69,12 +70,23 @@ func (writer CommitMessageWriter) Write(ctx context.Context, stageAll bool, emit
 	if err != nil {
 		return "", err
 	}
-	if stageAll && len(snapshot.Changes) == 0 || !stageAll && len(snapshot.StagedPaths()) == 0 {
+	chosen := make(map[string]bool, len(stage))
+	for _, path := range stage {
+		chosen[path] = true
+	}
+	var toStage []gitrepo.Change
+	for _, change := range snapshot.Changes {
+		if change.Area != gitrepo.AreaStaged && chosen[change.Path] {
+			toStage = append(toStage, change)
+		}
+	}
+	staged := len(snapshot.StagedPaths()) != 0
+	if !staged && len(toStage) == 0 {
 		return "", ErrGitNoChanges
 	}
 	var comparisons []gitrepo.Comparison
-	if stageAll {
-		results, err := writer.git.CompareChanges(ctx, snapshot.Changes)
+	if len(toStage) != 0 {
+		results, err := writer.git.CompareChanges(ctx, toStage)
 		if err != nil {
 			return "", err
 		}
@@ -83,12 +95,13 @@ func (writer CommitMessageWriter) Write(ctx context.Context, stageAll bool, emit
 				comparisons = append(comparisons, result.Comparison)
 			}
 		}
-	} else {
+	}
+	if staged {
 		review, err := writer.git.ReviewCommit(ctx)
 		if err != nil {
 			return "", err
 		}
-		comparisons = review.Comparisons
+		comparisons = append(comparisons, review.Comparisons...)
 	}
 	if len(comparisons) == 0 {
 		return "", errors.New("the changes could not be loaded; refresh Git and review them before generating a message")

@@ -293,13 +293,11 @@ func (m *App) gitBranchMenu(branch gitrepo.BranchSummary) *ui.ContextMenuState {
 				}
 			}})
 		}
-	} else if branch.Current {
-		items = append(items, ui.ContextMenuItem{Label: "Copy branch name", Action: func() { m.copyToClipboard(branch.Name) }})
 	} else {
-		items = []ui.ContextMenuItem{
-			{Label: "Switch to " + branch.Name, Action: func() { m.startGitCheckout(branch) }},
+		if !branch.Current {
+			items = append(items, ui.ContextMenuItem{Label: "Switch to " + branch.Name, Action: func() { m.startGitCheckout(branch) }})
 		}
-		if snapshot.Operation == "" && !strings.HasPrefix(snapshot.Branch, "detached@") {
+		if !branch.Current && snapshot.Operation == "" && !strings.HasPrefix(snapshot.Branch, "detached@") {
 			if _, ok := m.gitPanelService().(shellport.GitHistory); ok {
 				items = append(items, ui.ContextMenuItem{Label: "Compare with " + snapshot.Branch, Action: func() {
 					m.runDetachedAsyncCmd(m.compareGitBranches(snapshot, branch))
@@ -307,8 +305,24 @@ func (m *App) gitBranchMenu(branch gitrepo.BranchSummary) *ui.ContextMenuState {
 			}
 			items = append(items, ui.ContextMenuItem{Label: "Merge into " + snapshot.Branch + "…", Action: func() { m.openGitMergeOptions(snapshot, branch) }})
 		}
+		items = append(items, m.gitBranchRowItems(snapshot, branch)...)
 	}
 	return &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{Items: items}, {Items: list.SelectionItems("branch:" + branch.Name)}}}
+}
+
+// gitBranchRowItems name, make and delete branches from the row of one.
+func (m *App) gitBranchRowItems(snapshot gitrepo.Snapshot, branch gitrepo.BranchSummary) []ui.ContextMenuItem {
+	items := []ui.ContextMenuItem{{Label: "Copy branch name", Action: func() { m.copyToClipboard(branch.Name) }}}
+	port, ok := m.ws.(shellport.GitRepositories)
+	if _, actions := m.gitPanelService().(shellport.GitRefActions); !ok || !actions {
+		return items
+	}
+	target := gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: snapshot.RepositoryRoot, port: port}
+	items = append(items, m.gitCreateRefItem(target, branch.Tip, "New branch from "+branch.Name+"…", false, false))
+	if !branch.Remote {
+		items = append(items, m.gitBranchManageItems(target, branch)...)
+	}
+	return items
 }
 
 // confirmAbortGitOperation asks before abandoning the merge: resolutions
@@ -393,8 +407,9 @@ func (m *App) applyGitMessageEditor(msg gitMessageEditorMsg) tea.Cmd {
 	if msg.action != gitpanel.ActionMessageCommit {
 		return nil
 	}
-	request, ok := m.git.panel.CommitRequest()
-	if !ok {
+	request, err := m.gitCommitRequest()
+	if err != nil {
+		m.reportGitRefError(err)
 		return nil
 	}
 	m.git.panel.SetBusy("Committing")

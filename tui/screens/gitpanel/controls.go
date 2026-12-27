@@ -15,9 +15,10 @@ type selectionPlacement struct {
 }
 
 // selectionLayout places what acts on the list in the row above it: Select
-// all, then Stage and Unstage for the checked files, and Review all at the
-// end. Stage and Unstage show only while they can act. The row is there with
-// or without them, so a check never moves the list.
+// all, Stage, Unstage for the checked files, and Review all at the end. Stage
+// takes the checked files, or every one while nothing is checked. Stage and
+// Unstage show only while they can act. The row is there with or without them,
+// so a check never moves the list.
 func (panel *Panel) selectionLayout(ctx ui.LayoutContext, width int) ([]selectionPlacement, int) {
 	if width <= 0 {
 		return nil, 0
@@ -39,9 +40,17 @@ func (panel *Panel) selectionLayout(ctx ui.LayoutContext, width int) ([]selectio
 		panel.selectAll.SetLabel("Select all")
 		controls = append(controls, panel.selectAll)
 	}
-	if checked > 0 {
-		panel.stageSelected.SetLabel(fmt.Sprintf("Stage %d", checked))
-		controls = append(controls, panel.stageSelected)
+	review := 0
+	if !panel.allChanges {
+		review = panel.reviewAll.Measure(ctx, ui.Loose(width, 1)).W
+	}
+	if n, _ := panel.stageChoice(); n > 0 {
+		panel.stageSelected.SetLabel(panel.stageLabel())
+		// Without checks, Review all keeps its place in a narrow row.
+		used := panel.selectAll.Measure(ctx, ui.Loose(width, 1)).W + 1 + panel.stageSelected.Measure(ctx, ui.Loose(width, 1)).W + 1
+		if checked > 0 || used+review < width {
+			controls = append(controls, panel.stageSelected)
+		}
 	}
 	if checkedStaged > 0 {
 		panel.unstageSelected.SetLabel(fmt.Sprintf("Unstage %d", checkedStaged))
@@ -58,8 +67,8 @@ func (panel *Panel) selectionLayout(ctx ui.LayoutContext, width int) ([]selectio
 		x += w + 1
 	}
 	// Review reads the open repository only.
-	if w := panel.reviewAll.Measure(ctx, ui.Loose(width, 1)).W; !panel.allChanges && x+w < width {
-		positions = append(positions, selectionPlacement{panel.reviewAll, ui.Rect{X: width - w - 1, W: w, H: 1}})
+	if review > 0 && x+review < width {
+		positions = append(positions, selectionPlacement{panel.reviewAll, ui.Rect{X: width - review - 1, W: review, H: 1}})
 	}
 	return positions, 1
 }
@@ -73,17 +82,21 @@ func (panel *Panel) phoneSelectionLayout(width, total, staged int) ([]selectionP
 		return nil, 0
 	}
 	panel.selectAll.SetLabel("Select all")
-	panel.stageSelected.SetLabel("Stage")
-	panel.unstageSelected.SetLabel("Unstage")
+	panel.stageSelected.SetLabel(panel.stageLabel())
+	unstage := "Unstage"
+	if n := len(panel.list.checked[sectionStaged]); n > 0 {
+		unstage = fmt.Sprintf("Unstage %d", n)
+	}
+	panel.unstageSelected.SetLabel(unstage)
 	var controls []ui.Component
 	var labels []string
 	if total > 0 {
 		controls = append(controls, panel.selectAll, panel.stageSelected)
-		labels = append(labels, "Select all", "Stage")
+		labels = append(labels, "Select all", panel.stageLabel())
 	}
 	if staged > 0 {
 		controls = append(controls, panel.unstageSelected)
-		labels = append(labels, "Unstage")
+		labels = append(labels, unstage)
 	}
 	rects := ui.TouchButtonRects(width, labels)
 	positions := make([]selectionPlacement, len(controls))
@@ -149,7 +162,7 @@ func (box *messageBox) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 	if box.area.TotalVisualLines() != rows {
 		result.Invalidate |= ui.InvalidateLayout
 	}
-	box.owner.syncCommit()
+	box.owner.syncMessage()
 	return result
 }
 

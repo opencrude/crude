@@ -117,13 +117,14 @@ const (
 
 var modes = []Mode{ModeChanges, ModeHistory, ModeBranches, ModeRepositories}
 
-// CommitRequest is the exact set the user saw when pressing Commit. StageAll
-// commits every listed change; Paths is then the full listed set.
+// CommitRequest is the exact set the user saw when pressing Commit: what is
+// staged and the checked files, or every listed change when there is neither.
+// Stage names the files of Paths to stage first; Changes are their rows.
 type CommitRequest struct {
-	Message  string
-	Paths    []string
-	StageAll bool
-	Changes  []gitrepo.Change
+	Message string
+	Paths   []string
+	Stage   []string
+	Changes []gitrepo.Change
 }
 
 const (
@@ -139,7 +140,9 @@ type Panel struct {
 	tokens           *ui.TokenSet
 	tabs             *ui.Tabs
 	list             *changeList
-	changeFilter     func(gitrepo.Snapshot) gitrepo.Snapshot
+	changeFilter     ChangeFilter
+	changelist       string // name of the changelist that is shown alone
+	messageMissing   bool   // Commit was pressed without a message
 	message          *ui.TextArea
 	messageBox       *messageBox
 	commit           *ui.Button
@@ -152,6 +155,7 @@ type Panel struct {
 	allChanges       bool
 	allChangesStatus string
 	commitLabel      string
+	commitShort      string
 	repos            *repositoryTab
 	scopeChosen      bool
 	pendingFocus     ui.ComponentID
@@ -505,17 +509,24 @@ func (panel *Panel) SetSnapshot(snapshot gitrepo.Snapshot) {
 	}
 }
 
-// SetChangeFilter changes only the displayed rows, not commit or status scope.
-func (panel *Panel) SetChangeFilter(filter func(gitrepo.Snapshot) gitrepo.Snapshot) {
+// ChangeFilter keeps the changes of one changelist and names it. The name is
+// empty when every change is shown.
+type ChangeFilter func(gitrepo.Snapshot) (visible gitrepo.Snapshot, changelist string)
+
+// SetChangeFilter changes the displayed rows, and so what Commit takes when
+// nothing is staged or checked. Staged files stay part of the commit.
+func (panel *Panel) SetChangeFilter(filter ChangeFilter) {
 	panel.changeFilter = filter
 	panel.syncChanges()
+	panel.syncCommit()
 	panel.syncPreview()
 }
 
 func (panel *Panel) syncChanges() {
 	visible := panel.snapshot
+	panel.changelist = ""
 	if panel.changeFilter != nil {
-		visible = panel.changeFilter(visible)
+		visible, panel.changelist = panel.changeFilter(visible)
 	}
 	panel.list.setChanges(visible.Changes)
 	panel.syncSelection()
@@ -876,30 +887,80 @@ func fileCount(n int) string {
 	return fmt.Sprintf("%d files", n)
 }
 
-func (panel *Panel) syncCommit() {
-	staged, changes := panel.stagedCount(), panel.changeCount()
-	label := "Commit"
-	switch {
-	case panel.allChanges:
-		// Every repository: commit what is staged in each one.
-		if files, repositories := panel.allList.stagedFiles, panel.allList.stagedRoots; repositories == 1 {
-			label = "Commit " + fileCount(files)
-		} else if repositories > 1 {
-			label = fmt.Sprintf("Commit %s in %d repositories", fileCount(files), repositories)
+func stagedFileCount(n int) string {
+	if n == 1 {
+		return "1 staged file"
+	}
+	return fmt.Sprintf("%d staged files", n)
+}
+
+// commitLabels names each step that Commit takes and the files it takes it on.
+// The short form is for a row that has no room for the full one.
+func (panel *Panel) commitLabels() (full, short string) {
+	if panel.allChanges {
+		// Every repository: commit what is staged in each one. A check only
+		// chooses files for Stage here, so the label says staged.
+		files, repositories := panel.allList.stagedFiles, panel.allList.stagedRoots
+		if repositories == 0 {
+			return "Commit staged files", "Commit"
 		}
-	case staged > 0:
-		label = "Commit " + fileCount(staged)
-	case changes == 1:
-		label = "Commit 1 file"
-	case changes > 1:
-		label = "Commit all " + fileCount(changes)
+		full, short = "Commit "+stagedFileCount(files), "Commit "+fileCount(files)
+		if repositories > 1 {
+			full += fmt.Sprintf(" in %d repositories", repositories)
+		}
+		return full, short
 	}
-	if label != "Commit" {
-		label = ui.SuccessIcon.Prefix(panel.tokens.NerdFont(), label)
+	changes := panel.changeCount()
+	if changes == 0 {
+		return "Commit", "Commit"
 	}
-	panel.commitLabel = label
-	panel.commit.SetLabel(label)
-	panel.commit.SetDisabled(!panel.canCommit())
+	// The number is the size of the commit, also when a changelist hides some
+	// of the staged files.
+	staged, stage, n := panel.stagedCount(), len(changePaths(panel.changesToStage())), len(panel.CommitPaths())
+	files := fileCount(n)
+	if n > 2 && n == changes && stage > 0 {
+		files = "all " + files
+	}
+	short = "Commit " + files
+	switch {
+	case stage == 0:
+		full = "Commit " + stagedFileCount(n)
+	case staged == 0:
+		full = "Stage and commit " + files
+	default:
+		full = fmt.Sprintf("Stage %d and commit %s", stage, files)
+	}
+	return full, short
+}
+
+// layoutCommitLabel shows the full label if the row holds it beside rest, else
+// the short one, so that a long label never hides the button after it.
+func (panel *Panel) layoutCommitLabel(width, rest int, buttonWidth func(string) int) {
+	for _, label := range []string{panel.commitLabel, panel.commitShort, "Commit"} {
+		panel.commit.SetLabel(label)
+		if buttonWidth(label)+rest <= width {
+			return
+		}
+	}
+}
+
+// syncMessage follows the text of the message. Typing changes nothing else.
+func (panel *Panel) syncMessage() {
+	panel.commit.SetDisabled(!panel.hasCommit())
+	panel.messageMissing = panel.messageMissing && !panel.hasMessage()
+}
+
+func (panel *Panel) syncCommit() {
+	changes := panel.changeCount()
+	full, short := panel.commitLabels()
+	if changes > 0 && !panel.allChanges || panel.allChanges && panel.allList.stagedFiles > 0 {
+		full, short = ui.SuccessIcon.Prefix(panel.tokens.NerdFont(), full), ui.SuccessIcon.Prefix(panel.tokens.NerdFont(), short)
+	}
+	if full != panel.commitLabel {
+		panel.commit.SetLabel(full) // layout shortens it when the row is narrow
+	}
+	panel.commitLabel, panel.commitShort = full, short
+	panel.syncMessage()
 	if panel.writing {
 		panel.generate.SetLabel("Stop")
 		panel.generate.SetActionID(ActionStopGenerate)
@@ -927,8 +988,38 @@ func (panel *Panel) syncSelection() {
 	}
 	blocked := panel.selectionBlocked()
 	panel.selectAll.SetDisabled(total == 0)
-	panel.stageSelected.SetDisabled(blocked || n == 0)
+	stage, _ := panel.stageChoice()
+	panel.stageSelected.SetDisabled(blocked || stage == 0)
 	panel.unstageSelected.SetDisabled(blocked || checkedStaged == 0)
+}
+
+// stageChoice reports how many files Stage takes: the checked ones, or every
+// one that is not staged when nothing is checked.
+func (panel *Panel) stageChoice() (n int, all bool) {
+	checked, total := panel.list.stageSelection()
+	checkedStaged := len(panel.list.checked[sectionStaged])
+	if panel.allChanges {
+		checked, total = panel.allList.stageSelection()
+		checkedStaged = panel.allList.checkedIndex
+	}
+	switch {
+	case checked > 0:
+		n = checked
+	case checkedStaged == 0:
+		n = total
+	}
+	return n, n > 2 && n == total
+}
+
+func (panel *Panel) stageLabel() string {
+	n, all := panel.stageChoice()
+	switch {
+	case n == 0:
+		return "Stage"
+	case all:
+		return fmt.Sprintf("Stage all %d", n)
+	}
+	return fmt.Sprintf("Stage %d", n)
 }
 
 func (panel *Panel) selectionBlocked() bool {
@@ -984,13 +1075,33 @@ func operationVerb(operation string, complete bool) string {
 }
 
 func (panel *Panel) canCommit() bool {
-	if panel.busy != "" || panel.writing || strings.TrimSpace(panel.message.Value()) == "" {
+	return panel.hasMessage() && panel.hasCommit()
+}
+
+func (panel *Panel) hasMessage() bool { return strings.TrimSpace(panel.message.Value()) != "" }
+
+// needsMessage reports that only the message is missing. Commit then stays
+// active: a press goes to the message and says so.
+func (panel *Panel) needsMessage() bool { return !panel.hasMessage() && panel.hasCommit() }
+
+func (panel *Panel) hasCommit() bool {
+	if panel.busy != "" || panel.writing {
 		return false
 	}
 	if panel.allChanges {
 		return panel.allList.stagedFiles > 0 && !panel.loading && panel.remoteBusy == ""
 	}
 	return panel.changeCount() > 0 && !panel.hasConflicts()
+}
+
+// askForMessage goes to the empty message instead of a press without effect.
+func (panel *Panel) askForMessage(result ui.EventResult) ui.EventResult {
+	if panel.needsMessage() {
+		panel.messageMissing = true
+		panel.focusID(MessageID)
+		result.Invalidate |= ui.InvalidateFocus | ui.InvalidatePaint
+	}
+	return result
 }
 
 func (panel *Panel) hasConflicts() bool {
@@ -1009,19 +1120,66 @@ func (panel *Panel) commitRequest() (CommitRequest, bool) {
 	if !panel.canCommit() {
 		return CommitRequest{}, false
 	}
-	request := CommitRequest{Message: panel.message.Value(), Paths: panel.snapshot.StagedPaths()}
-	if len(request.Paths) == 0 {
-		request.StageAll = true
-		request.Changes = append([]gitrepo.Change(nil), panel.snapshot.Changes...)
-		seen := make(map[string]bool)
-		for _, change := range panel.snapshot.Changes {
-			if !seen[change.Path] {
-				seen[change.Path] = true
-				request.Paths = append(request.Paths, change.Path)
-			}
+	request := CommitRequest{Message: panel.message.Value(), Paths: panel.CommitPaths(), Changes: panel.changesToStage()}
+	request.Stage = changePaths(request.Changes)
+	return request, true
+}
+
+// CommitPaths lists the files that Commit records now: the staged files and
+// those it stages first.
+func (panel *Panel) CommitPaths() []string {
+	paths := panel.snapshot.StagedPaths() // sorted
+	staged := paths
+	for _, path := range changePaths(panel.changesToStage()) {
+		if _, found := slices.BinarySearch(staged, path); !found {
+			paths = append(paths, path)
 		}
 	}
-	return request, true
+	return paths
+}
+
+// changesToStage lists the changes that Commit stages first: the checked files,
+// or every listed one when nothing is staged or checked. A changelist that is
+// shown alone is a choice too: Commit leaves the files outside it.
+func (panel *Panel) changesToStage() []gitrepo.Change {
+	if panel.allChanges {
+		return nil // here checks only choose files for Stage and Unstage
+	}
+	if panel.list.stageChecked() {
+		return panel.list.checkedChanges(sectionChanges, sectionUntracked)
+	}
+	if panel.stagedCount() > 0 {
+		return nil
+	}
+	return panel.list.changes()
+}
+
+// CheckedPaths lists the files of a repository that the person checked.
+func (panel *Panel) CheckedPaths(root string) []string {
+	if panel.allChanges {
+		for _, set := range panel.allList.checkedSets(func(gitrepo.Change) bool { return true }) {
+			if set.Root == root {
+				return changePaths(set.Changes)
+			}
+		}
+		return nil
+	}
+	if panel.snapshot.RepositoryRoot != root {
+		return nil
+	}
+	return changePaths(panel.list.checkedChanges(sectionStaged, sectionChanges, sectionUntracked))
+}
+
+func changePaths(changes []gitrepo.Change) []string {
+	var paths []string
+	seen := make(map[string]bool, len(changes))
+	for _, change := range changes {
+		if !seen[change.Path] {
+			seen[change.Path] = true
+			paths = append(paths, change.Path)
+		}
+	}
+	return paths
 }
 
 func (panel *Panel) syncPreview() {
@@ -1127,9 +1285,8 @@ func (panel *Panel) layoutPhoneCommit(ctx ui.LayoutContext, x, y, w int) int {
 	buttons := []*ui.Button{panel.commit}
 	if !panel.allChanges {
 		buttons = append(buttons, panel.generate, panel.edit)
-	} else {
-		panel.commit.SetLabel(panel.commitLabel)
 	}
+	panel.layoutCommitLabel(w, 0, ui.TouchButtonWidth)
 	labels := make([]string, len(buttons))
 	for i, button := range buttons {
 		labels[i] = button.Label()
@@ -1328,14 +1485,14 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			if panel.allChanges {
 				// Generate and Edit read the open repository only.
 				buttons = buttons[:1]
-				label := panel.commitLabel
-				if ui.ButtonWidth(label) > inner.W {
-					label = "Commit"
-				}
-				panel.commit.SetLabel(label)
 			}
+			rest := 0
+			if len(buttons) > 1 {
+				rest = 1 + buttons[1].Measure(ctx, ui.Loose(inner.W, 1)).W
+			}
+			panel.layoutCommitLabel(inner.W, rest, ui.ButtonWidth)
 			for _, button := range buttons {
-				w := button.Measure(ctx, ui.Loose(40, 1)).W
+				w := button.Measure(ctx, ui.Loose(inner.W, 1)).W
 				if x+w > inner.X+inner.W {
 					break
 				}
@@ -1481,6 +1638,10 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 		write(text, ui.ColorError, 0)
 		return
 	}
+	if panel.mode == ModeChanges && panel.messageMissing {
+		write(ui.WarningIcon.ForFont(panel.tokens.NerdFont())+" Write a commit message first", ui.ColorWarning, 0)
+		return
+	}
 	if panel.mode == ModeChanges && panel.allChanges {
 		write(panel.allChangesStatus, ui.ColorMuted, 0)
 		return
@@ -1564,6 +1725,9 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 		write("  · "+panel.busy+"…", ui.ColorAccent, 0)
 	case panel.loading:
 		write("  · refreshing…", ui.ColorMuted, 0)
+	case panel.mode == ModeChanges && panel.changelist != "":
+		// Files outside it are hidden, so the row says so.
+		write("  · Only "+panel.changelist, ui.ColorWarning, 0)
 	case panel.snapshot.Upstream != "":
 		optional("  → "+panel.snapshot.Upstream, ui.ColorMuted)
 	}
@@ -1773,7 +1937,11 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 			if action.ID == actionUnstageChecked {
 				id, keep = ActionUnstageRepositories, func(change gitrepo.Change) bool { return change.Area == gitrepo.AreaStaged }
 			}
-			if sets := panel.allList.checkedSets(keep); len(sets) != 0 {
+			sets := panel.allList.checkedSets(keep)
+			if len(sets) == 0 && id == ActionStageRepositories && panel.allList.checkedIndex == 0 {
+				sets = panel.allList.stageableSets()
+			}
+			if len(sets) != 0 {
 				result.Action = &ui.Action{ID: id, Payload: sets}
 			}
 			return result
@@ -1782,7 +1950,11 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 		if action.ID == actionUnstageChecked {
 			id, sections = ActionUnstage, []section{sectionStaged}
 		}
-		if changes := panel.list.checkedChanges(sections...); len(changes) != 0 {
+		changes := panel.list.checkedChanges(sections...)
+		if len(changes) == 0 && id == ActionStage && len(panel.list.checked[sectionStaged]) == 0 {
+			changes = slices.Concat(panel.list.groups[sectionChanges], panel.list.groups[sectionUntracked])
+		}
+		if len(changes) != 0 {
 			result.Action = &ui.Action{ID: id, Payload: changes}
 		}
 		return result
@@ -1833,7 +2005,7 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 		if panel.writing || panel.changeCount() == 0 {
 			return result
 		}
-		result.Action = &ui.Action{ID: ActionGenerate, Payload: GenerateRequest{StageAll: panel.stagedCount() == 0}}
+		result.Action = &ui.Action{ID: ActionGenerate, Payload: GenerateRequest{Stage: changePaths(panel.changesToStage())}}
 		return result
 	case ActionStopGenerate:
 		result.Action = &ui.Action{ID: ActionStopGenerate}
@@ -1841,22 +2013,14 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 	case ActionCommit:
 		if panel.allChanges {
 			if !panel.canCommit() {
-				if strings.TrimSpace(panel.message.Value()) == "" {
-					panel.focusID(MessageID)
-					result.Invalidate |= ui.InvalidateFocus
-				}
-				return result
+				return panel.askForMessage(result)
 			}
 			result.Action = &ui.Action{ID: ActionCommitRepositories, Payload: panel.message.Value()}
 			return result
 		}
 		request, ok := panel.commitRequest()
 		if !ok {
-			if strings.TrimSpace(panel.message.Value()) == "" {
-				panel.focusID(MessageID)
-				result.Invalidate |= ui.InvalidateFocus
-			}
-			return result
+			return panel.askForMessage(result)
 		}
 		panel.busy = "Committing"
 		panel.syncCommit()
@@ -1912,10 +2076,10 @@ var _ ui.ActionHandler = (*Panel)(nil)
 // ChangeListOffset is the change list's first painted row.
 func (panel *Panel) ChangeListOffset() int { return panel.list.scroll.Offset() }
 
-// GenerateRequest asks for a message describing what Commit would record:
-// the staged set, or every listed change when nothing is staged.
+// GenerateRequest asks for a message describing what Commit would record: the
+// staged set and the files of Stage, which Commit stages first.
 type GenerateRequest struct {
-	StageAll bool
+	Stage []string
 }
 
 // Writing reports whether Errand is drafting the message.

@@ -1,6 +1,10 @@
 package viewmodel
 
 import (
+	"cmp"
+	"path"
+	"strings"
+
 	"crude/workspace/gitrepo"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,65 +20,101 @@ func (m *App) gitChangeMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 	if !m.gitPanelOpen() || m.git.panel.Mode() != gitpanel.ModeChanges {
 		return nil
 	}
-	rect, ok := m.screenRectOf(gitpanel.ListID)
+	rect, ok := m.screenRectOf(m.git.panel.ChangeListID())
 	if !ok || !rect.Contains(mouse.X, mouse.Y) {
 		return nil
 	}
-	change, ok := m.git.panel.ChangeAt(mouse.Y - rect.Y)
+	row, ok := m.git.panel.ChangeRowAt(mouse.Y - rect.Y)
 	if !ok {
 		return nil
 	}
-	return m.gitChangeMenu(change)
+	return m.gitChangeMenu(row)
 }
 
 // gitChangeMenu lists the actions of one changed file. They are the actions
 // of the file's row buttons, check box and keys, with the same rules, so a
-// finger reaches every one of them without hover or a keyboard.
-func (m *App) gitChangeMenu(change gitrepo.Change) *ui.ContextMenuState {
-	run := func(action ui.Action) func() {
+// finger reaches every one of them without hover or a keyboard. On a checked
+// file, Stage, Unstage and Copy take every checked file; what takes the one
+// file then names it.
+func (m *App) gitChangeMenu(row gitpanel.ChangeRow) *ui.ContextMenuState {
+	change, paths := row.Change, row.Paths()
+	run := func(id string, payload any) func() {
 		return func() {
 			if !m.gitPanelOpen() {
 				return
 			}
-			cmd, _ := m.handleGitPanelAction(action)
+			cmd, _ := m.handleGitPanelAction(ui.Action{ID: id, Payload: payload})
 			m.runDetachedAsyncCmd(cmd)
 		}
 	}
-	items := []ui.ContextMenuItem{{Label: "Review changes", Action: run(ui.Action{ID: gitpanel.ActionReview, Payload: gitdiff.ChangeKey(change)})}}
+	name, count := "", ""
+	if len(paths) > 1 {
+		name, count = " "+gitRefStashSubject(path.Base(change.Path)), " "+gitCountNoun(len(paths), "file")
+	}
+	// The list of every repository names the worktree of each change.
+	review, stage, unstage, discard := gitpanel.ActionReview, gitpanel.ActionStage, gitpanel.ActionUnstage, gitpanel.ActionDiscard
+	reviewed, one := any(gitdiff.ChangeKey(change)), any(change)
+	taken := any(row.Sets[0].Changes)
+	if row.Root != "" {
+		review, stage, unstage, discard = gitpanel.ActionOpenRepositoryChange, gitpanel.ActionStageRepositories, gitpanel.ActionUnstageRepositories, gitpanel.ActionDiscardRepositoryChange
+		reviewed = gitpanel.RepositoryChange{Root: row.Root, Key: gitdiff.ChangeKey(change)}
+		one = gitpanel.RepositoryChangeSet{Root: row.Root, Changes: []gitrepo.Change{change}}
+		taken = row.Sets
+	}
+	items := []ui.ContextMenuItem{{Label: "Review" + cmp.Or(name, " changes"), Action: run(review, reviewed)}}
 	if change.AbsolutePath != "" {
-		items = append(items, ui.ContextMenuItem{Label: "Open file", Action: run(ui.Action{ID: gitpanel.ActionOpenFile, Payload: change})})
+		items = append(items, ui.ContextMenuItem{Label: "Open" + cmp.Or(name, " file"), Action: run(gitpanel.ActionOpenFile, change)})
 	}
-	switch change.Area {
-	case gitrepo.AreaConflict:
-		items = append(items, ui.ContextMenuItem{Label: "Mark resolved", Action: run(ui.Action{ID: gitpanel.ActionStage, Payload: []gitrepo.Change{change}})})
-	case gitrepo.AreaStaged:
-		items = append(items, ui.ContextMenuItem{Label: "Unstage", Action: run(ui.Action{ID: gitpanel.ActionUnstage, Payload: []gitrepo.Change{change}})})
+	switch {
+	case row.Stale:
+	case change.Area == gitrepo.AreaConflict:
+		if row.Root == "" { // its repository resolves it
+			items = append(items, ui.ContextMenuItem{Label: "Mark resolved", Action: run(stage, taken)})
+		}
+	case change.Area == gitrepo.AreaStaged:
+		items = append(items, ui.ContextMenuItem{Label: "Unstage" + count, Action: run(unstage, taken)})
 	default:
-		items = append(items, ui.ContextMenuItem{Label: "Stage", Action: run(ui.Action{ID: gitpanel.ActionStage, Payload: []gitrepo.Change{change}})})
+		items = append(items, ui.ContextMenuItem{Label: "Stage" + count, Action: run(stage, taken)})
 	}
-	if change.Area != gitrepo.AreaConflict {
-		checked := m.git.panel.ChangeChecked(change)
+	copyLabel := "Copy path"
+	if len(paths) > 1 {
+		copyLabel = "Copy " + gitCountNoun(len(paths), "path")
+	}
+	items = append(items, ui.ContextMenuItem{Label: copyLabel, Action: func() { m.copyToClipboard(strings.Join(paths, "\n")) }})
+	menu := ui.QuickMenu(change.Path, items...)
+	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: m.gitCheckItems(row)})
+	if change.Area == gitrepo.AreaWorking && !row.Stale {
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
+			{Label: "Discard changes" + strings.Replace(name, " ", " in ", 1), Danger: true, Action: run(discard, one)},
+		}})
+	}
+	menu.Build()
+	return menu
+}
+
+// gitCheckItems are the check actions that every list with checks offers.
+func (m *App) gitCheckItems(row gitpanel.ChangeRow) []ui.ContextMenuItem {
+	change := func(apply func(*gitpanel.Panel)) func() {
+		return func() {
+			if m.gitPanelOpen() {
+				apply(m.git.panel)
+				m.hostFor(m.git.panel.ID()).MarkLayout()
+			}
+		}
+	}
+	var items []ui.ContextMenuItem
+	if row.Change.Area != gitrepo.AreaConflict && !row.Stale {
 		label := "Select"
-		if checked {
+		if row.Checked {
 			label = "Deselect"
 		}
-		items = append(items, ui.ContextMenuItem{Label: label, Action: func() {
-			if !m.gitPanelOpen() {
-				return
-			}
-			m.git.panel.SetChangeChecked(change, !checked)
-			m.hostFor(m.git.panel.ID()).MarkLayout()
-		}})
+		items = append(items, ui.ContextMenuItem{Label: label, Detail: "Space", Action: change(func(panel *gitpanel.Panel) { panel.SetRowChecked(row, !row.Checked) })})
 	}
-	items = append(items, ui.ContextMenuItem{Label: "Copy path", Action: func() { m.copyToClipboard(change.Path) }})
-	menu := ui.QuickMenu(change.Path, items...)
-	if change.Area == gitrepo.AreaWorking {
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
-			{Label: "Discard changes", Danger: true, Action: run(ui.Action{ID: gitpanel.ActionDiscard, Payload: change})},
-		}})
-		menu.Build()
+	items = append(items, ui.ContextMenuItem{Label: "Select all", Detail: "Ctrl+A", Action: change((*gitpanel.Panel).CheckAllChanges)})
+	if m.git.panel.AnyChecked() {
+		items = append(items, ui.ContextMenuItem{Label: "Clear selection", Detail: "Esc", Action: change((*gitpanel.Panel).ClearChecks)})
 	}
-	return menu
+	return items
 }
 
 // gitMoreMenu lists what a finger can do with one file or change of a diff.

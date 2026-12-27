@@ -154,6 +154,13 @@ func (s *Service) commitStaged(ctx context.Context, expected []string, message, 
 	actual := Snapshot{Changes: projectGitChanges(root, status)}.StagedPaths()
 	want := slices.Clone(expected)
 	slices.Sort(want)
+	// The panel lists a moved file twice before Git stages it: the old name as
+	// deleted and the new name as untracked. Afterwards it is one renamed file.
+	for _, old := range renameSources(status, want) {
+		if !slices.Contains(actual, old) {
+			want = slices.DeleteFunc(want, func(path string) bool { return path == old })
+		}
+	}
 	if !slices.Equal(actual, slices.Compact(want)) {
 		return fmt.Errorf("%w (staged %d files, expected %d)", ErrReviewStale, len(actual), len(want))
 	}

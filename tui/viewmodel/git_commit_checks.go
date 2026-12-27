@@ -31,15 +31,14 @@ func (m *App) openGitCommitDiagnostics(target gitRefTarget) {
 	if !m.gitRefTargetCurrent(target) {
 		return
 	}
-	snapshot := m.git.panel.Snapshot()
-	paths := snapshot.StagedPaths()
+	paths := m.git.panel.CommitPaths()
 	if len(paths) == 0 {
-		m.reportGitRefError(errors.New("Stage changes to review their diagnostics"))
+		m.reportGitRefError(errors.New("there are no changes to commit"))
 		return
 	}
 	items := []ui.ContextMenuItem{
 		{Label: gitRefStashSubject(target.root), Disabled: true},
-		{Label: "Staged paths · editor and working tree results", Detail: "These results do not check staged content.", Disabled: true},
+		{Label: "Files to commit · editor and working tree results", Detail: "These results do not check staged content.", Disabled: true},
 	}
 	for _, rel := range paths {
 		path := filepath.Join(target.root, filepath.FromSlash(rel))

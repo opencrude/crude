@@ -12,7 +12,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
-	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
 )
 
@@ -53,7 +52,7 @@ func (m *App) chooseGitShelfFiles() {
 	if !ok {
 		return
 	}
-	snapshot := m.filterGitChangelist(m.git.panel.Snapshot())
+	snapshot, _ := m.filterGitChangelist(m.git.panel.Snapshot())
 	var files []gitrepo.Change
 	for _, change := range snapshot.Changes {
 		if change.Area == gitrepo.AreaWorking && change.Code == "M" {
@@ -63,56 +62,32 @@ func (m *App) chooseGitShelfFiles() {
 	m.openGitFileSelection(target, "Select files to shelve", "No modified tracked files to shelve", files, m.promptGitShelf)
 }
 
+// openGitFileSelection asks which files an action takes, starting with the
+// files that are checked in the panel.
 func (m *App) openGitFileSelection(target gitRefTarget, title, empty string, files []gitrepo.Change, submit func([]gitrepo.Change)) {
 	if !m.gitRefTargetCurrent(target) {
 		return
 	}
-	selected := map[string]bool{}
-	menu := &ui.ContextMenuState{Title: title, SearchPlaceholder: "Find a file"}
-	controls := []ui.ContextMenuItem{{Label: "Select at least one file", Disabled: true, Action: func() {
-		if !m.gitRefTargetCurrent(target) || len(selected) == 0 {
-			return
-		}
-		var chosen []gitrepo.Change
-		for _, f := range files {
-			if selected[f.Path] {
-				chosen = append(chosen, f)
-			}
-		}
-		submit(chosen)
-	}}}
-	items := make([]ui.ContextMenuItem, len(files))
-	for i, f := range files {
-		label := gitRefStashSubject(f.Path)
-		items[i] = ui.ContextMenuItem{ID: f.Path, FilePath: f.Path, Label: "[ ] " + label, SearchText: label, KeepOpen: true, Action: func() {
-			if !m.gitRefTargetCurrent(target) || m.LastContextMenu != menu {
-				return
-			}
-			if selected[f.Path] {
-				delete(selected, f.Path)
-				items[i].Label = "[ ] " + label
-			} else {
-				if len(selected) >= 200 {
-					m.reportGitRefError(errors.New("select at most 200 files at a time"))
-					return
-				}
-				selected[f.Path] = true
-				items[i].Label = "[x] " + label
-			}
-			controls[0].Disabled = len(selected) == 0
-			controls[0].Label = "Select at least one file"
-			if len(selected) > 0 {
-				controls[0].Label = "Continue with " + gitCountNoun(len(selected), "file") + "…"
-			}
-			m.refreshGitSelection(menu)
-		}}
+	checked := m.git.panel.CheckedPaths(target.root)
+	byPath := make(map[string]gitrepo.Change, len(files))
+	rows := make([]gitSelectionRow, len(files))
+	for i, file := range files {
+		label := gitRefStashSubject(file.Path)
+		rows[i] = gitSelectionRow{id: file.Path, label: label, filePath: file.Path, search: label}
+		byPath[file.Path] = file
 	}
-	if len(items) == 0 {
-		items = append(items, ui.ContextMenuItem{Label: empty, Disabled: true})
-	}
-	menu.Sections = []ui.ContextMenuSection{{SectionLabel: title, Searchable: true, Items: items}, {Items: controls}}
-	anchor, _ := m.screenRectOf(gitpanel.RepositoryActionsID)
-	m.openMenuFor(anchor, menu)
+	m.openGitSelection(gitSelection{
+		title: title, search: "Find a file", empty: empty, one: "file", many: "files", limit: 200, rows: rows,
+		checked: func(path string) bool { return slices.Contains(checked, path) },
+		current: func() bool { return m.gitRefTargetCurrent(target) },
+		submit: func(paths []string) {
+			chosen := make([]gitrepo.Change, len(paths))
+			for i, path := range paths {
+				chosen[i] = byPath[path]
+			}
+			submit(chosen)
+		},
+	})
 }
 
 func (m *App) promptGitShelf(changes []gitrepo.Change) {

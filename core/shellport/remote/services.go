@@ -256,7 +256,7 @@ func (w *Workspace) PrepareCommitMessageWriterAt(root string) (shellport.CommitM
 	return commitWriter{w: w, root: root}, nil
 }
 
-func (c commitWriter) Write(ctx context.Context, stageAll bool, emit func(string)) (string, error) {
+func (c commitWriter) Write(ctx context.Context, stage []string, emit func(string)) (string, error) {
 	var sent strings.Builder
 	var mu sync.Mutex
 	progress := func(text string) {
@@ -269,7 +269,7 @@ func (c commitWriter) Write(ctx context.Context, stageAll bool, emit func(string
 		}
 	}
 	var out coreprotocol.CommitMessageResult
-	err := c.w.callWithProgress(ctx, coreprotocol.GitCommitMessage, coreprotocol.CommitMessageRequest{RepositoryRoot: c.root, StageAll: stageAll}, &out, progress)
+	err := c.w.callWithProgress(ctx, coreprotocol.GitCommitMessage, &coreprotocol.CommitMessageRequest{RepositoryRoot: c.root, Stage: stage}, &out, progress)
 	if failure, ok := errors.AsType[*coreprotocol.Fault](err); ok {
 		if failure.Code == "git_no_changes" {
 			return "", workspace.ErrGitNoChanges

@@ -203,7 +203,8 @@ type GitPathsRequest struct {
 
 type CommitMessageRequest struct {
 	RepositoryRoot string `json:"repository,omitempty"`
-	StageAll       bool   `json:"stage_all"`
+	// Stage names the files that the commit stages first.
+	Stage []string `json:"stage,omitempty"`
 }
 
 type CommitMessageResult struct {

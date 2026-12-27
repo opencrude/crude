@@ -194,6 +194,15 @@ func (list *changeList) stageSelection() (int, int) {
 		len(list.groups[sectionChanges]) + len(list.groups[sectionUntracked])
 }
 
+// stageChecked reports whether files outside the index are checked.
+func (list *changeList) stageChecked() bool {
+	checked, _ := list.stageSelection()
+	return checked > 0
+}
+
+// changes lists every shown change, folded or not.
+func (list *changeList) changes() []gitrepo.Change { return slices.Concat(list.groups[:]...) }
+
 func (list *changeList) checkedChanges(sections ...section) []gitrepo.Change {
 	var changes []gitrepo.Change
 	for _, sec := range sections {
@@ -221,7 +230,7 @@ func (list *changeList) setSectionChecked(sec section, on bool) {
 func (list *changeList) setStageSelection(on bool) {
 	list.setSectionChecked(sectionChanges, on)
 	list.setSectionChecked(sectionUntracked, on)
-	list.owner.syncSelection()
+	list.owner.syncCommit()
 }
 
 func (list *changeList) toggleCheck(index int) ui.EventResult {
@@ -238,7 +247,7 @@ func (list *changeList) toggleCheck(index int) ui.EventResult {
 		list.checked[sec][item.change.Path] = true
 	}
 	list.selected, list.lastRow = index, -1
-	list.owner.syncSelection()
+	list.owner.syncCommit()
 	// A phone shows the selection actions only while files are checked.
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus | ui.InvalidateLayout, Action: &ui.Action{ID: actionSelect}}
 }
@@ -681,6 +690,11 @@ func (list *changeList) toggleSection(index int) ui.EventResult {
 }
 
 func (list *changeList) handleKey(key tea.KeyPressMsg) ui.EventResult {
+	if key.String() == "esc" && list.owner.AnyChecked() {
+		// As in every list with checks: Esc clears them before it leaves.
+		list.owner.ClearChecks()
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateLayout}
+	}
 	paint := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	selectAction := &ui.Action{ID: actionSelect}
 	if list.selected >= 0 && list.selected < len(list.entries) {
@@ -760,5 +774,5 @@ func (list *changeList) Semantics() ui.Semantics {
 	if change, ok := list.selectedChange(); ok {
 		value = change.Path
 	}
-	return ui.Semantics{Role: ui.RoleList, Label: "Changed files", Value: value, Description: "Space checks a row. Ctrl+A selects all unstaged files. Enter opens the review or folds a section."}
+	return ui.Semantics{Role: ui.RoleList, Label: "Changed files", Value: value, Description: "Space checks a row. Ctrl+A selects all unstaged files. Esc clears the checks. Enter opens the review or folds a section."}
 }

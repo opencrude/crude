@@ -191,11 +191,12 @@ func TestGitStashPickerKeepsWindowAndSelectedFile(t *testing.T) {
 	x, y := window.Position()
 	w, h := window.Size()
 	frame := window.Content.(*ui.ComponentWidget)
-	for _, label := range []string{"[x] invoice.txt", "[ ] invoice.txt"} {
+	for _, label := range []string{"[x]", "[ ]"} {
 		m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		row, ok := ui.ContextMenuList(frame).Selected()
-		if !ok || row.Label != label || m.overlayHost.Window(ui.OverlayContextMenu) != window {
-			t.Fatalf("toggle moved the selection or replaced the picker: %q", row.Label)
+		item, _ := row.Payload.(ui.ContextMenuPayload).Item()
+		if !ok || item.Mark != label || m.overlayHost.Window(ui.OverlayContextMenu) != window {
+			t.Fatalf("toggle moved the selection or replaced the picker: %q", item.Mark)
 		}
 		nx, ny := window.Position()
 		nw, nh := window.Size()

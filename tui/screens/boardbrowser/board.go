@@ -84,7 +84,7 @@ func New(th *theme.Theme) *Screen {
 	screen.table = ui.NewTable("boardbrowser/table", tokens)
 	screen.table.SetSurfaceBackground(ui.ColorBg)
 	screen.table.SetShowHeader(true)
-	screen.table.SetMarkStyle(ui.RowChecksOnSelection)
+	screen.table.SetMarkStyle(ui.RowChecksBesideText)
 	screen.table.SetRowActions("board.row-menu")
 	screen.table.SetActivateAction("board.inspect")
 	screen.detail = ui.NewTextArea("boardbrowser/detail", tokens, true)

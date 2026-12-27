@@ -129,13 +129,19 @@ const (
 // settled it. It returns nil when the file needs no decision.
 func (m *App) editorDiskBar(v *mainPaneView, tab window.TabID, ed *editor.Editor) *ui.NoticeBar {
 	conflict, removed := m.editor.diskState(ed)
-	if v == nil || !conflict {
+	missing := ed != nil && ed.IsOpen() && ed.DiskMissing()
+	if v == nil || !conflict && !missing {
 		return nil
 	}
 	if v.diskBar == nil {
 		v.diskBar = ui.NewNoticeBar(ui.ComponentID(fmt.Sprintf("main-panes/view-%d/disk", tab)), m.rootHost.Tokens())
 	}
 	switch {
+	case missing:
+		// Without the bar, a deleted file reads as an empty one.
+		v.diskBar.Set("This file is not on disk.", ui.ColorWarning, ed,
+			ui.ActionBarButton{Label: "Create", Action: actionDiskRecreate, Enabled: !ed.ReadOnly(), Variant: ui.VariantSecondary},
+			ui.ActionBarButton{Label: "Close", Action: actionDiskClose, Enabled: true, Variant: ui.VariantSecondary})
 	case removed:
 		v.diskBar.Set("File deleted from disk.", ui.ColorWarning, ed,
 			ui.ActionBarButton{Label: "Recreate", Action: actionDiskRecreate, Enabled: !ed.ReadOnly(), Variant: ui.VariantSecondary},
@@ -173,7 +179,7 @@ func (m *App) handleEditorDiskAction(action ui.Action) (tea.Cmd, bool) {
 		return nil, true
 	}
 	conflict, removed := m.editor.diskState(ed)
-	if !conflict || removed != (action.ID == actionDiskRecreate || action.ID == actionDiskClose) {
+	if gone := removed || ed.DiskMissing(); !conflict && !gone || gone != (action.ID == actionDiskRecreate || action.ID == actionDiskClose) {
 		return nil, true // the file changed or the conflict ended since the click
 	}
 	if action.ID == actionDiskRecreate {

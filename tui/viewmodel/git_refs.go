@@ -94,32 +94,43 @@ func (m *App) openGitRefBranches(target gitRefTarget) {
 			if !m.gitRefTargetCurrent(target) {
 				return
 			}
-			m.openGitMenu("Branch: "+branch.Name, []ui.ContextMenuItem{
+			m.openGitMenu("Branch: "+branch.Name, append([]ui.ContextMenuItem{
 				{Label: "Switch to this branch", Disabled: branch.Current, Action: func() {
 					if m.gitRefTargetCurrent(target) {
 						m.startGitCheckout(branch)
 					}
 				}},
-				m.gitBranchFavoriteItem(target, branch),
-				{Label: "Rename branch…", Action: func() {
-					m.promptGitRefName(target, "Rename branch: "+branch.Name, "Enter the new branch name.", branch.Name, func(name string) error {
-						if name == branch.Name {
-							return errors.New("enter a different branch name")
-						}
-						return m.runGitRefMutation(target, "Renamed branch to "+name, func(ctx context.Context, refs shellport.GitRefActions) error {
-							return refs.RenameBranch(ctx, branch.Name, name)
-						})
-					})
-				}},
-				{Label: "Delete branch…", Danger: true, Disabled: branch.Current, Action: func() {
-					m.confirmGitRefRemoval(target, "Delete branch", "Delete the branch "+branch.Name+"?", nil, "Git deletes it only when another branch has its commits.", "Deleted branch "+branch.Name, func(ctx context.Context, refs shellport.GitRefActions) error {
-						return refs.DeleteBranch(ctx, branch.Name)
-					})
-				}},
-			})
+			}, m.gitBranchManageItems(target, branch)...))
 		}})
 	}
 	m.openContextMenuState(m.gitMenuAnchor(), &ui.ContextMenuState{Title: "Local branches", SearchPlaceholder: "Find a local branch", Sections: []ui.ContextMenuSection{{SectionLabel: "Local branches", Searchable: true, Items: items[1:]}, {Items: items[:1]}}})
+}
+
+// gitBranchManageItems change one local branch. The row menu on the Branches
+// tab and Manage branches offer the same ones.
+func (m *App) gitBranchManageItems(target gitRefTarget, branch gitrepo.BranchSummary) []ui.ContextMenuItem {
+	current := ""
+	if branch.Current {
+		current = "Current branch" // why Delete cannot act
+	}
+	return []ui.ContextMenuItem{
+		m.gitBranchFavoriteItem(target, branch),
+		{Label: "Rename branch…", Action: func() {
+			m.promptGitRefName(target, "Rename branch: "+branch.Name, "Enter the new branch name.", branch.Name, func(name string) error {
+				if name == branch.Name {
+					return errors.New("enter a different branch name")
+				}
+				return m.runGitRefMutation(target, "Renamed branch to "+name, func(ctx context.Context, refs shellport.GitRefActions) error {
+					return refs.RenameBranch(ctx, branch.Name, name)
+				})
+			})
+		}},
+		{Label: "Delete branch…", Detail: current, Danger: true, Disabled: branch.Current, Action: func() {
+			m.confirmGitRefRemoval(target, "Delete branch", "Delete the branch "+branch.Name+"?", nil, "Git deletes it only when another branch has its commits.", "Deleted branch "+branch.Name, func(ctx context.Context, refs shellport.GitRefActions) error {
+				return refs.DeleteBranch(ctx, branch.Name)
+			})
+		}},
+	}
 }
 
 func (m *App) readGitRefList(target gitRefTarget, kind gitRefListKind) tea.Cmd {

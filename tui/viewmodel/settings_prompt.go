@@ -113,7 +113,7 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 			spec.Detail = "Crude disconnects the devices after the last confirmation. Cancel to keep all devices."
 			spec.Buttons[0].Label = "Continue"
 			if msg.DeviceIndex == msg.RelatedCount {
-				spec.Buttons[0].Label = "Remove all"
+				spec.Buttons[0].Label = fmt.Sprintf("Remove %d", msg.RelatedCount)
 			}
 			spec.Buttons[1].Label = "Cancel"
 		}

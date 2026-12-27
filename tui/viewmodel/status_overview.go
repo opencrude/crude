@@ -1635,6 +1635,9 @@ func (m *App) gitPanelHints() []ui.HintSegment {
 		}
 		return []ui.HintSegment{ui.ChordSeg("Enter", "open"), ui.ChordSeg("/", "find"), ui.ChordSeg("Alt+A", "actions"), ui.ChordSeg("Tab", "next area")}
 	}
+	if m.git.panel.AnyChecked() {
+		return []ui.HintSegment{ui.ChordSeg("Space", "check"), ui.ChordSeg("Enter", "review"), ui.ChordSeg("Esc", "clear selection"), ui.ChordSeg("Tab", "next area")}
+	}
 	return []ui.HintSegment{ui.ChordSeg("Space", "check"), ui.ChordSeg("Enter", "review"), ui.ChordSeg("Ctrl+A", "select all"), ui.ChordSeg("Tab", "next area")}
 }
 

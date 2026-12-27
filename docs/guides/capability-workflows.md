@@ -446,8 +446,9 @@ Unstaged compares index→disk; staged compares HEAD→index. Stage/Unstage from
 painted diff records exactly those bytes (`StageReviewed`) and rejects a changed
 HEAD/index/disk; a file with unsaved editor text is refused until saved. Commit
 runs Git itself (hooks, signing and templates apply) after verifying the staged
-path set equals the set shown; "Commit all N files" stages exactly the listed paths
-first. A different set fails closed with nothing committed; conflicts disable
+path set equals the set shown. The button names what it records: the staged files
+plus the checked ones, or every listed file only when nothing is staged or checked
+("Stage and commit all N files"). Crude stages exactly those paths first. A different set fails closed with nothing committed; conflicts disable
 Commit. Discard prepares an exact preimage, defaults to Cancel, captures
 mandatory Local History recovery and aborts when the file/index/HEAD changes.
 Hunk stage/unstage writes only that hunk's lines to the index under the same

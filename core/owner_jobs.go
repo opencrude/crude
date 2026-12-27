@@ -355,7 +355,7 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 				}
 				draft = writer.ForRepository(service)
 			}
-			message, err := draft.Write(ctx, in.StageAll, progress)
+			message, err := draft.Write(ctx, in.Stage, progress)
 			if err != nil {
 				if errors.Is(err, workspace.ErrGitNoChanges) {
 					return rpccall.Fault(request, "git_no_changes", err.Error())

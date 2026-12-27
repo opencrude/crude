@@ -64,7 +64,7 @@ func TestOnboardingReminderNativeActionsAndEscDefersOnce(t *testing.T) {
 		loadOnboarding(t, m)
 		m.Update(TickMsg{})
 		painted := paintOnboarding(t, m)
-		for _, want := range []string{"No AI account is configured.", "Do not show this again", "OK"} {
+		for _, want := range []string{"No AI account is configured.", "Do not show this again", "Add account"} {
 			if !strings.Contains(painted, want) {
 				t.Fatalf("missing %q at %v:\n%s", want, size, painted)
 			}
@@ -213,7 +213,7 @@ func TestOnboardingReminderSuppressionFailureAndRetry(t *testing.T) {
 	}
 	m.handleOnboardingMessage(cmd())
 	painted := paintOnboarding(t, m)
-	for _, want := range []string{"disk full", "Do not show this again", "OK"} {
+	for _, want := range []string{"disk full", "Do not show this again", "Add account"} {
 		if !strings.Contains(painted, want) {
 			t.Fatal("failure lost modal actions or reason:", painted)
 		}

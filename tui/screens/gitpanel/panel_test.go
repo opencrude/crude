@@ -102,7 +102,7 @@ func TestPanelGroupsChangesAndPreviewsSelection(t *testing.T) {
 		Comparison: gitrepo.Comparison{Path: "README.md", Area: gitrepo.AreaStaged, Before: []byte("old\n"), After: []byte("new title\n"), BeforePresent: true, AfterPresent: true},
 	}}))
 	_, text := mount(t, panel, 140, 20)
-	for _, want := range []string{"Changes 3", "History", "Branches", "main", "Staged  1", "Changes  2", "[ ] Select all", "Review all", "main.go", "src", "Commit 1 file", "new title"} {
+	for _, want := range []string{"Changes 3", "History", "Branches", "main", "Staged  1", "Changes  2", "[ ] Select all", "Stage 2", "Review all", "main.go", "src", "Commit 1 staged file", "new title"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
 		}
@@ -186,7 +186,7 @@ func TestPanelCommitRequestIsTheVisibleSet(t *testing.T) {
 	panel.SetMessage("Ship it")
 	result = panel.HandleAction(ui.EventContext{}, ui.Action{ID: ActionCommit})
 	request, ok := result.Action.Payload.(CommitRequest)
-	if !ok || request.StageAll || len(request.Paths) != 1 || request.Paths[0] != "a.go" {
+	if !ok || len(request.Stage) != 0 || len(request.Paths) != 1 || request.Paths[0] != "a.go" {
 		t.Fatalf("staged commit request=%+v", result.Action)
 	}
 	if result := panel.HandleAction(ui.EventContext{}, ui.Action{ID: ActionCommit}); result.Action != nil {
@@ -201,8 +201,66 @@ func TestPanelCommitRequestIsTheVisibleSet(t *testing.T) {
 	panel.SetMessage("Everything")
 	result = panel.HandleAction(ui.EventContext{}, ui.Action{ID: ActionCommit})
 	request = result.Action.Payload.(CommitRequest)
-	if !request.StageAll || strings.Join(request.Paths, ",") != "b.go,c.go" {
+	if strings.Join(request.Stage, ",") != "b.go,c.go" || strings.Join(request.Paths, ",") != "b.go,c.go" {
 		t.Fatalf("commit-all request=%+v", request)
+	}
+}
+
+// The checks decide what Commit records. The button counts exactly those
+// files, and Generate describes them. It says "all" only without a choice.
+func TestCommitRecordsTheStagedAndCheckedFiles(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		changes      []gitrepo.Change
+		check        []string
+		label        string
+		stage, paths string
+	}{
+		{"no choice", []gitrepo.Change{working("a"), working("b"), working("c")}, nil, "Stage and commit all 3 files", "a,b,c", "a,b,c"},
+		{"two of four", []gitrepo.Change{working("a"), working("b"), working("c"), working("d")}, []string{"a", "b"}, "Stage and commit 2 files", "a,b", "a,b"},
+		{"one", []gitrepo.Change{working("a"), working("b")}, []string{"b"}, "Stage and commit 1 file", "b", "b"},
+		{"every file", []gitrepo.Change{working("a"), working("b")}, []string{"a", "b"}, "Stage and commit 2 files", "a,b", "a,b"},
+		{"staged only", []gitrepo.Change{staged("a"), working("b")}, nil, "Commit 1 staged file", "", "a"},
+		{"staged and checked", []gitrepo.Change{staged("a"), working("b"), working("c")}, []string{"c"}, "Stage 1 and commit 2 files", "c", "a,c"},
+		{"both parts of one file", []gitrepo.Change{staged("a"), working("a"), working("b")}, []string{"a"}, "Stage 1 and commit 1 file", "a", "a"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			panel := New(theme.DefaultDark())
+			panel.SetSnapshot(snapshot(c.changes...))
+			panel.SetMessage("Ship it")
+			host, _ := mount(t, panel, 140, 20)
+			toggle := func(path string) {
+				for index, item := range panel.list.entries {
+					if !item.header && item.section != sectionStaged && item.change.Path == path {
+						panel.list.selected = index
+						host.Focus(ListID)
+						host.Handle(key(tea.KeySpace, " "))
+						return
+					}
+				}
+				t.Fatalf("no row for %s", path)
+			}
+			for _, path := range c.check {
+				toggle(path)
+			}
+			host.RefreshLayout()
+			if text := repaint(host, 140, 20); !strings.Contains(text, c.label+" ]") {
+				t.Errorf("no %q:\n%s", c.label, text)
+			}
+			if generate := panel.HandleAction(ui.EventContext{}, ui.Action{ID: ActionGenerate}).Action.Payload.(GenerateRequest); strings.Join(generate.Stage, ",") != c.stage {
+				t.Errorf("Generate describes %v", generate.Stage)
+			}
+			request, ok := panel.CommitRequest()
+			if !ok || strings.Join(request.Stage, ",") != c.stage || strings.Join(request.Paths, ",") != c.paths {
+				t.Errorf("request=%+v", request)
+			}
+			for _, path := range c.check { // without a choice again
+				toggle(path)
+			}
+			if again, _ := panel.CommitRequest(); len(c.check) != 0 && strings.Join(again.Paths, ",") == c.paths && c.name != "every file" && c.name != "both parts of one file" {
+				t.Errorf("the checks went, the request stays: %+v", again)
+			}
+		})
 	}
 }
 
@@ -316,7 +374,7 @@ func TestPanelStreamsGeneratedMessageAndRestoresDraftOnFailure(t *testing.T) {
 	panel.SetMessage("my own draft")
 	result := panel.HandleAction(ui.EventContext{}, ui.Action{ID: ActionGenerate})
 	request, ok := result.Action.Payload.(GenerateRequest)
-	if !ok || !request.StageAll {
+	if !ok || len(request.Stage) != 1 {
 		t.Fatalf("generate with nothing staged must describe everything: %+v", result.Action)
 	}
 	panel.BeginWriting()
@@ -804,4 +862,33 @@ func TestPhoneChangesPaintAhead(t *testing.T) {
 	if !status {
 		t.Fatal("the rows have no status")
 	}
+}
+
+// Stage follows the same rule as Commit: the checked files, or every one that
+// is not staged while nothing is checked. Checks on staged files are a choice
+// too, so Stage then takes nothing.
+func TestStageTakesTheCheckedFilesOrAll(t *testing.T) {
+	p := New(nil)
+	p.SetSnapshot(snapshot(staged("a"), working("b"), working("c"), working("d")))
+	h, text := mount(t, p, 140, 20)
+	if !strings.Contains(text, "[ Stage all 3 ]") {
+		t.Fatalf("no button for every file:\n%s", text)
+	}
+	assertChangeAction(t, clickChangeControl(t, h, StageSelectedID), ActionStage, "b", "c", "d")
+	check := func(path string) {
+		p.SelectChange(gitdiff.ChangeKey(working(path)))
+		h.Focus(ListID)
+		h.Handle(key(tea.KeySpace, " "))
+	}
+	check("c")
+	if text = repaint(h, 140, 20); !strings.Contains(text, "[ Stage 1 ]") || !strings.Contains(text, "Stage 1 and commit 2 files") {
+		t.Fatalf("the buttons do not follow the check:\n%s", text)
+	}
+	assertChangeAction(t, clickChangeControl(t, h, StageSelectedID), ActionStage, "c")
+	check("c")
+	p.SelectChange(gitdiff.ChangeKey(staged("a")))
+	h.Handle(key(tea.KeySpace, " "))
+	repaint(h, 140, 20)
+	assertNoChangeControl(t, h, StageSelectedID)
+	assertChangeAction(t, clickChangeControl(t, h, UnstageSelectedID), ActionUnstage, "a")
 }

@@ -152,7 +152,7 @@ const ActionRowMenu = "historypanel.row-menu"
 func NewPanel(tokens *ui.TokenSet) *Panel {
 	p := &Panel{Base: ui.NewBase(PanelID), tokens: tokens, mode: ModeTimeline, names: map[string]string{}}
 	p.events = ui.NewList(EventsID, tokens)
-	p.events.SetMarkStyle(ui.RowChecksOnSelection)
+	p.events.SetMarkStyle(ui.RowChecksBesideText)
 	p.events.SetRowActions(ActionRowMenu)
 	p.events.SetActivateAction(actionOpenPreview)
 	p.events.SetDefaultRowBackground(ui.ColorBg)
@@ -161,7 +161,7 @@ func NewPanel(tokens *ui.TokenSet) *Panel {
 	p.eventsBar = ui.NewScrollbarControl(ui.NewID(EventsID, "scrollbar"), p.events.Scroll(), tokens)
 	p.eventsBar.SetSurfaceBackground(ui.ColorBg)
 	p.receipts = ui.NewList(ReceiptsID, tokens)
-	p.receipts.SetMarkStyle(ui.RowChecksOnSelection)
+	p.receipts.SetMarkStyle(ui.RowChecksBesideText)
 	p.receipts.SetRowActions(ActionRowMenu)
 	p.receipts.SetActivateAction(actionOpenPreview)
 	p.receipts.SetDefaultRowBackground(ui.ColorBg)

@@ -181,7 +181,7 @@ func TestBoardSelectionReplacesActionsOnlyWhileMarked(t *testing.T) {
 			return b.String()
 		}
 		header, y := line(s.filter.Bounds().Y), s.table.Bounds().Y
-		if !strings.Contains(header, "[ Copy 2 ]") || !strings.Contains(header, "[ Clear ]") || !strings.HasPrefix(line(y+1), "[x]One") {
+		if !strings.Contains(header, "[ Copy 2 ]") || !strings.Contains(header, "[ Clear ]") || !strings.HasPrefix(line(y+1), "[x] One") {
 			t.Fatalf("selected board at %d: %q, %q", w, header, line(y+1))
 		}
 		copied = ""

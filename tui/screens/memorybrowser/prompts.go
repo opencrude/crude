@@ -34,7 +34,7 @@ func newPromptTable(owner *Screen, tokens *ui.TokenSet) *promptTable {
 	t := ui.NewTable(PromptTableID, tokens)
 	t.SetActivateAction("memorybrowser.prompt")
 	t.SetSurfaceBackground(ui.ColorBg)
-	t.SetMarkStyle(ui.RowChecksOnSelection)
+	t.SetMarkStyle(ui.RowChecksBesideText)
 	t.SetShowHeader(true)
 	t.SetRowActions("memorybrowser.row-menu")
 	t.SetColumnGap(ui.TableMinGap)

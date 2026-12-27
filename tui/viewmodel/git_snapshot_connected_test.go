@@ -51,7 +51,7 @@ func TestConnectedGitExternalCommitRefreshAndEmptyGeneration(t *testing.T) {
 			// Generate entered while the panel still painted its old diff.
 			// A typed empty result must restore the draft, refresh all Git
 			// surfaces and never turn into an apparent commit/model failure.
-			command, handled := app.handleGitPanelAction(ui.Action{ID: gitpanel.ActionGenerate, Payload: gitpanel.GenerateRequest{StageAll: true}})
+			command, handled := app.handleGitPanelAction(ui.Action{ID: gitpanel.ActionGenerate, Payload: gitpanel.GenerateRequest{Stage: []string{"tracked.txt"}}})
 			if !handled || command == nil {
 				t.Fatal("Generate did not reach the connected native action")
 			}

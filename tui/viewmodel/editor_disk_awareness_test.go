@@ -126,6 +126,43 @@ func TestDeletedEditorActions(t *testing.T) {
 	}
 }
 
+// A tab whose file went away while Crude was closed says so. Without a word it
+// reads as an empty file.
+func TestMissingFileSaysSoAndCanBeCreated(t *testing.T) {
+	for _, action := range []string{"Create", "Close"} {
+		t.Run(action, func(t *testing.T) {
+			root := t.TempDir()
+			app := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://127.0.0.1:1"), root).app
+			app.Tree.Visible = false
+			path := filepath.Join(root, "gone.txt")
+			ed := liveTestOpen(t, app, path)
+			settleLive(t, app)
+			if screen := ansi.Strip(app.View().RenderContent()); !strings.Contains(screen, "This file is not on disk.") {
+				t.Fatalf("a missing file looks like an empty one:\n%s", screen)
+			}
+			x, y, ok := paintedCell(app, action)
+			if !ok {
+				t.Fatalf("missing action %q", action)
+			}
+			_, cmd := app.Update(tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
+			runAppCommand(t, app, cmd)
+			_, cmd = app.Update(tea.MouseReleaseMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
+			runAppCommand(t, app, cmd)
+			settleLive(t, app)
+			_, err := os.Stat(path)
+			if action == "Close" {
+				if !os.IsNotExist(err) || app.EditorState.Tabs[path] != nil {
+					t.Fatalf("Close: %v, open=%v", err, app.EditorState.Tabs[path] != nil)
+				}
+				return
+			}
+			if err != nil || ed.DiskMissing() || strings.Contains(ansi.Strip(app.View().RenderContent()), "not on disk") {
+				t.Fatalf("Create: %v, missing=%v", err, ed.DiskMissing())
+			}
+		})
+	}
+}
+
 func TestDeletedEditorFailedCreateKeepsTheDraft(t *testing.T) {
 	rt := remoteJourneyRuntime(t, "http://127.0.0.1:1")
 	root := t.TempDir()

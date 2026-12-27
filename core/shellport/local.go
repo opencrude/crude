@@ -188,12 +188,12 @@ type localRepositoryWriter struct {
 	root   string
 }
 
-func (w localRepositoryWriter) Write(ctx context.Context, stageAll bool, emit func(string)) (string, error) {
+func (w localRepositoryWriter) Write(ctx context.Context, stage []string, emit func(string)) (string, error) {
 	git, err := w.owner.Repository(w.root)
 	if err != nil {
 		return "", err
 	}
-	return w.writer.ForRepository(git).Write(ctx, stageAll, emit)
+	return w.writer.ForRepository(git).Write(ctx, stage, emit)
 }
 
 func (l *local) LocalHistory() LocalHistoryStore {

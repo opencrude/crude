@@ -23,7 +23,7 @@ func reviewBatch[T any](m *App, id ui.OverlayID, verb, noun, detail string, rows
 		if pos == 0 && n > 1 {
 			title += "s"
 			question = fmt.Sprintf("%s %d selected %ss?", verb, n, noun)
-			buttons[1].Label = verb + " all"
+			buttons[1].Label = fmt.Sprintf("%s %d", verb, n)
 			buttons = append(buttons, ui.ConfirmButtonSpec{Label: "Review each", ActionID: ui.ConfirmActionCompare})
 		} else {
 			body = describe(review.Current()) + "\n" + detail
