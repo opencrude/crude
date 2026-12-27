@@ -64,6 +64,25 @@ class GoGroupsTests(unittest.TestCase):
                     for stress in test_go.STRESS_TESTS:
                         self.assertIn(f"^({stress})$", patterns)
 
+    def test_the_two_parts_together_are_the_full_run(self):
+        def inventory(command, *, text):
+            if command == ["go", "list", "./..."]:
+                return "\n".join(["crude/a", *test_go.LARGE_PACKAGES, "crude/z"])
+            return "TestFirst\nTestLast\n" + "\n".join(test_go.STRESS_TESTS)
+
+        def commands(*argv):
+            ran = []
+            with mock.patch.object(test_go.subprocess, "check_output", side_effect=inventory), \
+                 mock.patch.object(test_go, "run", side_effect=ran.append):
+                test_go.main(["--race", *argv])
+            return ran
+
+        ui, rest = commands("--part", "ui"), commands("--part", "rest")
+        self.assertTrue(ui)
+        self.assertTrue(rest)
+        self.assertCountEqual(ui + rest, commands())
+        self.assertLessEqual(test_go.UI_PACKAGES, set(test_go.LARGE_PACKAGES))
+
     def test_a_failed_group_is_not_retried_or_hidden(self):
         failure = subprocess.CalledProcessError(1, ["go", "test"])
         with mock.patch.object(test_go.subprocess, "check_output", return_value="crude/a\n"), \

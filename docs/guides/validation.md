@@ -12,8 +12,8 @@ passing.
 Command-only CI (`.github/workflows/tui.yml`, reusable
 `.github/workflows/verify.yml`) runs
 Linux workflow/installer checks, full-repo lint, design/docs/performance gates,
-build and full tests. A separate Linux job runs the full race suite at the same
-time, and another runs the bounded native fuzz campaigns. A native Windows job
+build and full tests. Two separate Linux jobs together run the full race suite at
+the same time, and another runs the bounded native fuzz campaigns. A native Windows job
 builds/tests with cgo and exercises both PowerShell 5.1 and 7 installers.
 Release jobs reuse these checks; see [releases](releases.md). Native CI
 configuration is not proof that the corresponding run has passed. These
@@ -209,8 +209,11 @@ suite growth from creating that recurring failure without raising the deadline
 or excluding tests. Runner regressions independently verify package coverage,
 exactly-once name matching, both modes and immediate propagation of a failure.
 Report an ungrouped timeout as a failure, never as a pass of that command.
-Hosted Linux verification runs the normal and race suites in the 90-minute
-quality job. Fuzz campaigns have their own 40-minute job and must pass before
+Hosted Linux verification runs the normal suite in the 90-minute quality job.
+Two more 90-minute jobs split the race suite: `--part ui` runs imagepreview and
+viewmodel, and `--part rest` runs every other package. Together they run exactly
+what `--race` runs alone. As one job on a slow runner, the suite reached a
+two-hour limit with no failed test. Fuzz campaigns have their own 40-minute job and must pass before
 packaging. The v0.8.14 rerun passed both suites but exhausted the combined job
 limit during fuzzing. Per-group limits, benchmark ceilings and fuzz budgets
 are unchanged.

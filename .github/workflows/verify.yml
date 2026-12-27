@@ -73,12 +73,16 @@ jobs:
       - name: Neutral contracts and LSP process ownership
         run: make test-lsp
   linux-race:
-    name: Linux race suite
+    name: Linux race suite (${{ matrix.part }})
     runs-on: ubuntu-22.04
-    # The whole suite under the race detector takes about an hour. On the same
-    # runner as the normal suite it exceeded that job's limit. A slow runner
-    # takes about 1.5 times as long, so the limit keeps that margin.
-    timeout-minutes: 120
+    # The suite takes 80 minutes under the race detector, and a slow runner
+    # needs 1.6 times as long. One job reached a two hour limit with no failed
+    # test, so two jobs each run about half. Each part reports its own failure.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ui, rest]
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -87,7 +91,7 @@ jobs:
       - name: Install the pinned language server for LSP fixtures
         run: go install golang.org/x/tools/gopls@v0.22.0
       - name: Full race suite
-        run: . scripts/libghostty_env.sh && python scripts/test_go.py --race
+        run: . scripts/libghostty_env.sh && python scripts/test_go.py --race --part ${{ matrix.part }}
   linux-fuzz:
     name: Linux native protocol fuzz
     runs-on: ubuntu-22.04
