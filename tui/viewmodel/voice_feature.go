@@ -19,6 +19,7 @@ import (
 	"crude/tui/screens/shellfooter"
 	"crude/tui/ui"
 	"crude/tui/voicecall"
+	"crude/types/control"
 	"crude/types/conversation"
 	"crude/types/setting"
 	"crude/types/statuscenter"
@@ -32,10 +33,33 @@ import (
 // the audio.
 type voiceFeature struct {
 	// seq names the activity; messages of an older one are stale.
-	seq        uint64
-	cancel     context.CancelFunc
-	commands   *voiceCommands
-	manual     bool
+	seq      uint64
+	cancel   context.CancelFunc
+	commands *voiceCommands
+	manual   bool
+	start    voicelink.Start // what opened the call, to open it again
+	level    float64         // smoothed sound level, 0 to 1
+	phase    float64         // position of the wave
+	noise    float64         // level of the room without speech, in dBFS
+	loud     float64         // level of recent speech, in dBFS
+	sampled  time.Time
+	replied  bool      // the last words are the agent's
+	worded   time.Time // when the last words arrived
+	// reading is the reply that is read aloud, or was read last. It stays
+	// until the person stops: each later reply is then read too.
+	reading    string
+	saidBefore string // the last words before the current reply
+	// job is the work of an agent that this call does. jobs are the last ones,
+	// also those that still save, and queue the speech that waits.
+	job                 *voiceJob
+	jobs, queue         []*voiceJob
+	lastJob             uint64
+	replies             []tea.Cmd // for the agents, until the next voiceJobsMsg
+	resume, resumeAgent string    // reading aloud that goes on after a job
+	// starter is the agent's request that opened this conversation, and
+	// opening the first words that the agent says in it.
+	starter    *shellport.ControlRequestMsg
+	opening    string
 	draftEpoch uint64
 	promptID   string
 	prefix     string
@@ -72,10 +96,19 @@ type voiceStatusMsg struct {
 	status voicecall.Status
 }
 
+// running reports whether the person can stop something: a call, or the
+// reading that waits for the next reply.
+func (v *voiceFeature) running() bool { return v.activity != "" || v.reading != "" }
+
+// idle is the state without a call. It keeps what outlives one.
+func (v *voiceFeature) idle() voiceFeature {
+	return voiceFeature{seq: v.seq, submission: v.submission, autoAgent: v.autoAgent, autoTurn: v.autoTurn,
+		jobs: v.jobs, queue: v.queue, lastJob: v.lastJob, replies: v.replies, resume: v.resume, resumeAgent: v.resumeAgent}
+}
+
 type voiceSpokeMsg struct {
-	callID string
 	seq    uint64
-	text   string
+	spoken voicecall.Spoken
 }
 
 const voiceFooterAction = "voice.stop"
@@ -155,16 +188,18 @@ func (m *App) openVoice(activity, agentID string, start voicelink.Start) tea.Cmd
 	seq := m.voice.seq + 1
 	parent, cancel := context.WithCancel(context.Background())
 	commands := &voiceCommands{wake: make(chan struct{}, 1)}
-	m.voice = voiceFeature{seq: seq, activity: activity, agentID: agentID, commands: commands, cancel: cancel, manual: start.PushToTalk, draftEpoch: m.composer.input.DraftEpoch(), autoAgent: m.voice.autoAgent, autoTurn: m.voice.autoTurn}
+	v := m.voice.idle()
+	v.seq, v.activity, v.agentID, v.commands, v.cancel, v.start, v.manual, v.draftEpoch = seq, activity, agentID, commands, cancel, start, start.PushToTalk, m.composer.input.DraftEpoch()
+	m.voice = v
 	m.forceFrame()
 	return m.clientIOCommand(parent, func(ctx context.Context) tea.Msg {
 		defer cancel()
 		var call *voicecall.Call
 		ready := make(chan struct{})
 		options := voicecall.Options{Start: start, Devices: devices,
-			Spoke: func(text, callID string) {
+			Spoke: func(spoken voicecall.Spoken) {
 				<-ready
-				bus.SendContext(ctx, voiceSpokeMsg{seq: seq, text: text, callID: callID})
+				bus.SendContext(ctx, voiceSpokeMsg{seq: seq, spoken: spoken})
 			},
 			Update: func(s voicecall.Status) {
 				<-ready
@@ -208,12 +243,21 @@ func (m *App) voiceHistory(agentID string) []voicelink.Line {
 
 // stopVoice ends the running activity.
 func (m *App) stopVoice() {
+	if m.voice.starter != nil {
+		m.voice.replies = append(m.voice.replies, m.failShellControl(*m.voice.starter, control.Unavailable, "The conversation did not open. The person stopped it, or the voice service refused. Use voice.inspect."))
+		m.voice.starter = nil
+		m.wakeVoiceJobs()
+	}
+	if m.stopVoiceJob() {
+		m.voice = m.voice.idle()
+		return
+	}
 	if m.voice.cancel != nil {
 		m.voice.cancel()
 	} else if m.voice.call != nil {
 		m.voice.call.Cancel()
 	}
-	m.voice = voiceFeature{seq: m.voice.seq, autoAgent: m.voice.autoAgent, autoTurn: m.voice.autoTurn}
+	m.voice = m.voice.idle()
 }
 
 // toggleVoiceTalk is Talk with Agent: it starts a conversation with the
@@ -222,8 +266,12 @@ func (m *App) stopVoice() {
 func (m *App) toggleVoiceTalk() tea.Cmd {
 	if m.voice.activity == voicelink.ActivityConverse && m.activeAgentTabID() == m.voice.agentID {
 		if m.voice.call != nil && m.voice.manual {
-			m.voice.post((*voicecall.Call).EndTurn)
-			return nil
+			// The same as the composer's button: send the turn or take it.
+			action := voiceTalkAction
+			if m.voice.status.Turn {
+				action = voiceTurnAction
+			}
+			return m.pressVoice(action)
 		}
 		m.stopVoice()
 		return nil
@@ -264,6 +312,58 @@ func (m *App) readAloud(text string) tea.Cmd {
 	return cmd
 }
 
+// toggleReadMessage reads one reply of the shown agent, or stops it.
+// It goes on with the replies after it until the person stops it.
+func (m *App) toggleReadMessage(agentID, id string) tea.Cmd {
+	node := m.ws.AgentMgr().Node(agentID)
+	if id != "" && m.voice.reading == id {
+		m.stopVoice()
+		m.forceFrame()
+		return nil
+	}
+	if node == nil || id == "" || agentID != m.activeAgentTabID() || !m.chat.speechAvailable {
+		return nil
+	}
+	if m.voice.activity != "" && m.voice.activity != voicelink.ActivitySpeak {
+		m.Feedback.NotifyInfo("End the conversation first. Then select Read aloud again.")
+		return nil
+	}
+	reply, ok := m.chatCanonicalMessage(node.State, id)
+	if !ok || reply.Role != conversation.RoleAssistant {
+		return nil
+	}
+	return m.readReply(id, reply.Content)
+}
+
+func (m *App) readReply(id, text string) tea.Cmd {
+	cmd := m.readAloud(text)
+	if cmd != nil {
+		m.voice.reading = id
+	}
+	return cmd
+}
+
+// readNextReply goes on after the reply that was read last. With no next
+// reply it waits for one until the person stops it or leaves the agent.
+func (m *App) readNextReply(agentID, last string) tea.Cmd {
+	node, renderer := m.ws.AgentMgr().Node(agentID), m.activeMsgList()
+	if node == nil || node.State == nil || renderer == nil || agentID != m.activeAgentTabID() {
+		m.stopVoice()
+		return nil
+	}
+	id, text := renderer.ReplyAfter(last)
+	newest, _ := renderer.LastReply()
+	if !node.IsActive() {
+		// This turn is read here, not again as a finished reply.
+		m.voice.autoAgent, m.voice.autoTurn = agentID, node.State.TurnIdentity.Generation
+	}
+	if id != "" && (id != newest || !node.IsActive()) {
+		return m.readReply(id, text)
+	}
+	m.voice.reading, m.voice.agentID = last, agentID
+	return nil
+}
+
 // toggleReadReply is Read Reply Aloud.
 func (m *App) toggleReadReply() tea.Cmd {
 	if m.voice.activity == voicelink.ActivitySpeak {
@@ -278,12 +378,15 @@ func (m *App) toggleReadReply() tea.Cmd {
 	return m.readAloud(renderer.LastAssistantText())
 }
 
-func (m *App) applyVoiceStatus(msg voiceStatusMsg) {
+func (m *App) applyVoiceStatus(msg voiceStatusMsg) tea.Cmd {
+	if job := m.voice.jobAt(msg.seq); job != nil {
+		return m.voiceJobStatus(job, msg)
+	}
 	if msg.seq != m.voice.seq || m.voice.activity == "" {
 		if msg.call != nil && !msg.status.Ended {
 			msg.call.Cancel() // the person stopped or replaced it while it opened
 		}
-		return
+		return nil
 	}
 	if m.voice.call == nil {
 		m.voice.call = msg.call
@@ -291,18 +394,37 @@ func (m *App) applyVoiceStatus(msg voiceStatusMsg) {
 	if msg.status.Notice != "" && msg.status.Notice != m.voice.status.Notice {
 		m.Feedback.NotifyError(msg.status.Notice)
 	}
+	if msg.status.Said != m.voice.status.Said {
+		m.voice.replied, m.voice.worded = true, time.Now()
+	} else if msg.status.Heard != m.voice.status.Heard {
+		m.voice.replied, m.voice.worded = false, time.Now()
+	}
+	opened := m.voice.status.Ready.Account == "" && msg.status.Ready.Account != ""
 	m.voice.status = msg.status
+	var answer tea.Cmd
+	if opened {
+		m.resumeVoiceReply()
+		answer = m.voiceOpened()
+	}
 	if msg.status.Ended {
+		agentID, reading := m.voice.agentID, m.voice.reading
 		m.stopVoice()
 		if msg.status.Err != nil {
 			m.Feedback.NotifyFailure("Voice stopped", msg.status.Err)
+		} else if reading != "" {
+			return m.readNextReply(agentID, reading)
 		}
 	}
+	return answer
 }
 
 // applyVoiceSpoke takes what the person said: dictation goes into the
 // composer; in a conversation it goes to the agent as their prompt.
 func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
+	if job := m.voice.jobAt(msg.seq); job != nil {
+		m.voiceJobHeard(job, msg.spoken.Text)
+		return nil
+	}
 	if msg.seq != m.voice.seq || m.voice.call == nil {
 		return nil
 	}
@@ -310,7 +432,7 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 		m.stopVoice()
 		return nil
 	}
-	text := strings.TrimSpace(msg.text)
+	text := strings.TrimSpace(msg.spoken.Text)
 	if text == "" {
 		return nil
 	}
@@ -344,7 +466,8 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 			c.Replied(previous, "A newer spoken request arrived. The agent is still working.")
 		})
 	}
-	m.voice.handoff = msg.callID
+	m.voice.handoff = msg.spoken.CallID
+	m.voice.saidBefore = m.voice.status.Said
 	m.voice.before = node.State.TurnIdentity.Generation
 	m.voice.prefix, _ = node.State.Messages.AssistantText(m.voice.before)
 	m.voice.pending = true
@@ -352,16 +475,20 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 	m.voice.turn, m.voice.sent, m.voice.waiting = 0, 0, true
 	m.voice.progress, m.voice.progressAt = "", time.Time{}
 	input := provider.UserInput{Text: text, Origin: provider.OriginHuman, ContextParts: []string{prompt.VoiceInputNote}}
+	if msg.spoken.Voice != "" {
+		input.ReferenceIDs = []string{msg.spoken.Voice}
+		input.ContextParts = append(input.ContextParts, prompt.VoiceHeardNote)
+	}
 	cmd := m.submitPreparedInput(m.voice.agentID, input, 0)
 	if cmd == nil {
 		m.voiceSubmissionFailed()
 		return nil
 	}
 	m.voice.submission++
-	seq, submission := m.voice.seq, m.voice.submission
+	submission := m.voice.submission
 	return func() tea.Msg {
 		admission := cmd().(inputAdmissionMsg)
-		admission.voiceSeq, admission.voiceSubmission = seq, submission
+		admission.voiceSubmission = submission
 		return admission
 	}
 }
@@ -373,9 +500,11 @@ func (m *App) voiceSubmissionFailed() {
 }
 
 // Admissions and replica publications travel independently. Only the exact
-// accepted prompt can select a reply, even if the answer arrived first.
+// accepted prompt can select a reply, even if the answer arrived first. The
+// person can switch how they take turns in between, so the submission and not
+// the call identifies the prompt.
 func (m *App) voiceAdmission(msg inputAdmissionMsg) {
-	if msg.voiceSeq == 0 || msg.voiceSeq != m.voice.seq || msg.voiceSubmission != m.voice.submission || m.voice.agentID != msg.agentID {
+	if msg.voiceSubmission == 0 || !m.voice.pending || msg.voiceSubmission != m.voice.submission || m.voice.agentID != msg.agentID {
 		return
 	}
 	v := &m.voice
@@ -410,6 +539,12 @@ func (m *App) followVoiceReply(agentID string, done bool) tea.Cmd {
 	}
 	generation := node.State.TurnIdentity.Generation
 	if m.voice.activity == "" {
+		if m.voice.reading != "" {
+			if agentID != m.voice.agentID {
+				return nil
+			}
+			return m.readNextReply(agentID, m.voice.reading)
+		}
 		if done && generation != 0 && agentID == m.activeAgentTabID() && (m.voice.autoAgent != agentID || m.voice.autoTurn != generation) && m.ws.LoadAppSettings().Voice.ReadsReplies() {
 			_, last := node.State.Messages.AssistantText(generation)
 			if last != "" {
@@ -466,6 +601,9 @@ func (m *App) followVoiceReply(agentID string, done bool) tea.Cmd {
 	if last == "" {
 		last = "The agent finished without a reply."
 	}
+	if m.voice.status.Ready.Engine == voicelink.EngineRealtime && m.voice.sent > 0 && m.voice.sent < len(all) {
+		last = all[m.voice.sent:] // an earlier call said the start
+	}
 	id := m.voice.handoff
 	m.voice.post(func(c *voicecall.Call) { c.Replied(id, last) })
 	return nil
@@ -474,7 +612,7 @@ func (m *App) followVoiceReply(agentID string, done bool) tea.Cmd {
 // voiceFooterSegment shows the running activity in the footer; a click
 // stops it.
 func (m *App) voiceFooterSegment() (shellfooter.Segment, bool) {
-	if m.voice.activity == "" {
+	if !m.voice.running() {
 		return shellfooter.Segment{}, false
 	}
 	s := m.voice.status
@@ -486,20 +624,24 @@ func (m *App) voiceFooterSegment() (shellfooter.Segment, bool) {
 		voicelink.StateSpeaking:     "Speaking",
 	}[s.State]
 	switch {
+	case m.voice.job != nil:
+		label = m.voice.job.label(s.State)
+	case m.voice.activity == "":
+		label = "Read aloud waits for the next reply"
 	case m.voice.activity == voicelink.ActivitySpeak:
 		label = "Reading aloud"
 	case label == "":
 		label = "Starting voice"
 	}
 	if s.Heard != "" && (s.State == voicelink.StateHearing || s.State == voicelink.StateTranscribing) {
-		label += ": " + lastWords(s.Heard, 48)
+		label += ": " + rendering.TruncateStart(s.Heard, 48)
 	} else if s.Said != "" && s.State == voicelink.StateSpeaking {
-		label += ": " + lastWords(s.Said, 48)
+		label += ": " + rendering.TruncateStart(s.Said, 48)
 	}
 	icon := ""
 	if panelchrome.NerdFont(m.Theme) {
 		icon = "\uf130"
-		if m.voice.activity == voicelink.ActivitySpeak {
+		if m.voice.activity == voicelink.ActivitySpeak || m.voice.activity == voicelink.ActivityPlay || m.voice.activity == "" {
 			icon = "\uf028"
 		}
 	}
@@ -514,14 +656,4 @@ func (m *App) voiceFooterSegment() (shellfooter.Segment, bool) {
 	}
 	return shellfooter.Segment{Text: label, Icon: icon, Compact: "Stop", Detail: "Stop voice", TargetID: m.voiceTarget(), Role: ui.ColorAccent,
 		Pill: true, FillRole: ui.ColorAccent, Active: true, Action: voiceFooterAction, Priority: 0}, true
-}
-
-// lastWords keeps the end of text that fits in width characters.
-func lastWords(text string, width int) string {
-	text = strings.Join(strings.Fields(text), " ")
-	runes := []rune(text)
-	if len(runes) <= width {
-		return text
-	}
-	return "…" + string(runes[len(runes)-width+1:])
 }

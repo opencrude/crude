@@ -27,8 +27,8 @@ func (c *Client) Speak(ctx context.Context, req SpeechRequest, sink Sink) error 
 	if strings.TrimSpace(req.Text) == "" {
 		return nil
 	}
-	if c.service.Wire == WireRealtime {
-		return c.realtimeSpeak(ctx, req, sink)
+	if c.service.Wire == WireRealtime || c.service.Wire == WireWebRTC {
+		return c.sessionSpeak(ctx, req, sink)
 	}
 	for _, part := range SplitText(req.Text, c.service.MaxText) {
 		one := req
@@ -258,6 +258,30 @@ func (s *Sentences) Flush() []string {
 		return nil
 	}
 	return []string{rest}
+}
+
+// SpokenFrom is where the sentence in said starts in text, or -1. said is what
+// a speaker reported (one sentence, or several that it said at once), so a new
+// call can go on with the words that the person did not hear.
+func SpokenFrom(text, said string) int {
+	if said == "" {
+		return -1
+	}
+	var sentences Sentences
+	start, found := 0, -1
+	check := func(done []string, next int) {
+		for _, sentence := range done {
+			if strings.HasPrefix(said, sentence) {
+				found = start
+			}
+			start = next
+		}
+	}
+	for i, r := range text {
+		check(sentences.Add(string(r)), i)
+	}
+	check(sentences.Flush(), len(text))
+	return found
 }
 
 // speechMarkup is the Markdown that speech reads. Dollar signs stay: they are

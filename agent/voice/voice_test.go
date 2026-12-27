@@ -133,7 +133,7 @@ func TestRESTSpeechShapes(t *testing.T) {
 		if err != nil || len(heard) != len(pcm) {
 			t.Fatalf("err %v, %d samples", err, len(heard))
 		}
-		if got["instructions"] != "warm" || got["speed"] != 1.2 || got["response_format"] != "pcm" || got["voice"] != "marin" {
+		if got["instructions"] != "warm" || got["speed"] != 1.2 || got["response_format"] != "pcm" || got["voice"] != "Kore" {
 			t.Fatalf("body %v", got)
 		}
 	})

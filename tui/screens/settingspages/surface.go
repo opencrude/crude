@@ -77,6 +77,7 @@ type WorkspaceSettingsSurface struct {
 	accountAuthBar   *ui.ActionBar
 	accountScroll    *ui.ScrollbarControl
 	form             *ui.Form
+	formSource       *ui.FormModel // the page form that the mounted form shows
 	agents           *agentCatalog
 	capCatalog       *capabilityCatalog
 	lsp              *lspCatalog
@@ -841,12 +842,26 @@ func (s *WorkspaceSettingsSurface) syncModel() {
 	s.syncAccountControls()
 	s.refreshForm()
 }
+
+// syncReplacedForm mounts the page's form again after the model replaced it.
+// Some choices rebuild their page: an account brings its own models and
+// voices. Edits to the old form would look accepted but never be saved.
+func (s *WorkspaceSettingsSurface) syncReplacedForm() bool {
+	m := s.model
+	if m == nil || m.selected < 0 || m.selected >= len(m.categories) || m.categories[m.selected].Form == s.formSource {
+		return false
+	}
+	s.refreshForm()
+	return true
+}
+
 func (s *WorkspaceSettingsSurface) refreshForm() {
 	if s.model == nil || s.model.selected < 0 || s.model.selected >= len(s.model.categories) {
 		s.form.SetForm(nil, "", "")
 		return
 	}
 	category := s.model.categories[s.model.selected]
+	s.formSource = category.Form
 	if s.agentsOpen() || s.capabilitiesOpen() || s.lspServersOpen() {
 		s.form.SetForm(nil, "", "")
 	} else {
@@ -876,6 +891,7 @@ func (s *WorkspaceSettingsSurface) Measure(_ ui.LayoutContext, cs ui.Constraints
 // Layout places the open page: its header, its content and its actions.
 func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
+	s.syncReplacedForm()
 	if finger := s.phonePage(ctx); finger != s.finger {
 		s.finger = finger
 		if s.agents != nil {
@@ -1605,6 +1621,9 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 		// single-line control only invalidates paint. The surface owns those
 		// status/button bounds; never wait for resize or a later focus move.
 		invalidate := ui.InvalidateLayout | ui.InvalidatePaint
+		if s.syncReplacedForm() {
+			invalidate |= ui.InvalidateFocus
+		}
 		fieldID, _ := action.Payload.(string)
 		if fieldID == "preset" {
 			preset, target := s.model.value(catAppearance, "preset"), s.model

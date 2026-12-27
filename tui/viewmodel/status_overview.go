@@ -169,18 +169,26 @@ func (m *App) configureFooterScreen() {
 	}
 	// The microphone is a safety control, not a hint. It owns a stable
 	// target even when notices, the touch dock or the keyboard take the row.
-	if stop, active := m.voiceFooterSegment(); active {
-		controls := []shellfooter.Segment{stop}
-		if m.voice.manual && m.voice.call != nil {
-			controls = append(controls, shellfooter.Segment{Text: "End turn", Action: voiceTurnAction, TargetID: m.voiceTarget(), Pill: true, FillRole: ui.ColorDiffHunk, Active: true})
+	shown := m.voicePanelControls()
+	controls := m.voiceControls(shown)
+	stop, active := m.voiceFooterSegment()
+	if active && !shown.End {
+		controls = append([]shellfooter.Segment{stop}, controls...)
+	}
+	if len(controls) > 0 {
+		stops := controls[0].Action == voiceFooterAction
+		if !panelchrome.NerdFont(m.Theme) {
+			for i := range controls {
+				controls[i].Icon = ""
+			}
 		}
 		if m.phoneChrome() {
 			for i := range controls {
-				if i == 0 {
+				if i == 0 && stops {
 					controls[i].Text = "Stop voice"
-				}
-				if panelchrome.NerdFont(m.Theme) && controls[i].Action == voiceTurnAction {
-					controls[i].Icon = "\uf1d8"
+					if m.voice.activity == "" {
+						controls[i].Text = "Waiting"
+					}
 				}
 				controls[i].Attention = true
 			}
@@ -192,12 +200,11 @@ func (m *App) configureFooterScreen() {
 			}
 		} else {
 			left = controls
-			if m.usableWidth() < 60 || len(controls) > 1 {
+			if stops && (m.usableWidth() < 60 || len(controls) > 1) {
 				left[0].Text = "Stop voice"
 			}
-			if len(controls) > 1 && m.usableWidth() < 38 {
+			if stops && len(controls) > 1 && m.usableWidth() < 38 {
 				left[0].Text = "Stop"
-				left[1].Text = "End turn"
 				left[0].Icon = ""
 			}
 		}

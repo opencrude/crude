@@ -120,10 +120,7 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	if err != nil {
 		return fail(err)
 	}
-	q := sideband.Query()
-	q.Set("call_id", callID)
-	sideband.RawQuery = q.Encode()
-	conn, err := c.dial(ctx, sideband)
+	conn, err := c.dial(ctx, sideband.JoinPath(callID))
 	if err != nil {
 		return fail(err)
 	}
@@ -139,17 +136,6 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
 		_ = r.Close()
 		return nil, fmt.Errorf("the voice service sent a call answer Crude cannot use: %w", err)
-	}
-	// The sideband of this protocol takes its session after joining.
-	if err := r.send(ctx, map[string]any{"type": "session.update", "session": session}); err != nil {
-		_ = r.Close()
-		return nil, err
-	}
-	for _, line := range config.History {
-		if err := r.sendItem(ctx, line.Text, line.Assistant); err != nil {
-			_ = r.Close()
-			return nil, err
-		}
 	}
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		if state == webrtc.PeerConnectionStateFailed {
@@ -182,12 +168,10 @@ func (c *Client) createCall(ctx context.Context, sdp string, session map[string]
 	if err != nil {
 		return "", "", err
 	}
-	if c.service.Dialect == "quicksilver" {
-		q := u.Query()
-		q.Set("intent", "quicksilver")
-		q.Set("architecture", "avas")
-		u.RawQuery = q.Encode()
-	}
+	q := u.Query()
+	q.Set("intent", "quicksilver")
+	q.Set("architecture", "avas")
+	u.RawQuery = q.Encode()
 	body, err := json.Marshal(map[string]any{"sdp": sdp, "session": session})
 	if err != nil {
 		return "", "", err
@@ -236,6 +220,15 @@ func (call *rtcCall) Append(samples []int16) error {
 		}
 	}
 	return nil
+}
+
+// turnEnd is the silence that ends a push-to-talk turn: the model hears the
+// end of a turn, and a closed microphone sends nothing.
+const turnEnd = time.Second
+
+// Commit ends the person's turn.
+func (call *rtcCall) Commit() error {
+	return call.Append(make([]int16, audio.SamplesIn(turnEnd, audio.LinkRate)))
 }
 
 // receive decodes the model's Opus audio from the remote track.

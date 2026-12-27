@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"slices"
 
+	"crude/tui/filetree"
 	"crude/tui/viewstate"
 
 	"crude/tui/screens/activitybar"
@@ -17,11 +18,42 @@ func (m *App) captureToolView() {
 		m.activity.toolLayout.Views = make(map[string]viewstate.ToolViewState)
 	}
 	state := viewstate.ToolViewState{Width: m.Tree.Width}
+	if state.Width == m.activity.width && m.activity.view != activitySettings {
+		state.Width = 0 // not dragged: it follows Settings
+	}
 	if m.activity.list != nil && m.activity.view != activityFiles {
 		list := m.activity.list.ViewState()
 		state.Filter, state.Selection, state.Offset = list.Filter, list.Selection, list.Offset
 	}
 	m.activity.toolLayout.Views[m.activity.view.ID()] = state
+}
+
+// applySidebarWidth uses the width that the person chose in Settings. A new
+// choice replaces the widths that they dragged before.
+func (m *App) applySidebarWidth(width int) {
+	if m.Tree == nil || width <= 0 || width == m.activity.width {
+		return
+	}
+	if m.activity.width != 0 {
+		for id, state := range m.activity.toolLayout.Views {
+			if id != activitySettings.ID() {
+				state.Width = 0
+				m.activity.toolLayout.Views[id] = state
+			}
+		}
+		m.savedViews.version++
+	}
+	m.activity.width = width
+	if m.activity.view != activitySettings && m.activity.toolLayout.Views[m.activity.view.ID()].Width == 0 {
+		m.setTreeWidth(width)
+	}
+}
+
+func (m *App) setTreeWidth(width int) {
+	m.Tree.Width = width
+	if m.Tree.Model != nil {
+		m.Tree.Model.Update(filetree.TreeWidthMsg{Width: width})
+	}
 }
 
 func (m *App) navigationActions(view activitybar.View) ui.ContextMenuSection {

@@ -13,24 +13,44 @@ Anthropic has no voice service, so an Anthropic account adds none.
 
 | Action | Where | What happens |
 |---|---|---|
-| **Talk with Agent** | Ctrl+Alt+V, palette | A spoken conversation with the agent of the active tab. With push to talk, Ctrl+Alt+V ends each turn. |
+| **Talk** | The composer's button when the draft is empty; Ctrl+Alt+V; palette | A spoken conversation with the agent of the active tab. |
+| **Send**, **Talk** | The same button, and Enter, during push to talk | Sends the spoken turn, or takes the turn back while the agent speaks. |
+| **End** | The voice panel, or **Stop voice** in the footer; Esc in chat | Closes the microphone and stops speech. The agent goes on. |
+| **Use push to talk**, **Use hands-free** | The voice panel or the footer | Changes how turns work in the middle of a conversation and keeps the choice. |
 | **Dictate** | Palette | Each spoken turn is written into the composer at the caret. |
-| **Read aloud** | Below the reply, the chat menu, or **Read Reply Aloud** in the palette | Plays the reply directly, without opening a microphone. |
-| **Stop Voice** | Palette, the voice pill in the footer | Closes the microphone and stops speech. |
+| **Copy**, **Read** | Beside the time of each message, in the full and the compact view | Copies the message, or reads the reply and then each later one until the person stops. |
 | **Read replies aloud** | Settings → Voice | Reads each finished reply of the agent you look at. |
+
+**The composer has one button.** A draft always makes it **Send**, so typing
+and talking never compete, and a voice action never consumes a draft. In a
+conversation the empty composer is the voice panel: a wave that follows the
+sound, the last words in quiet text with the newest ones bright, and whose turn
+it is. At every size the person can reach the next step and the end; what the
+panel has no room for is in the footer (`shellinput.VoiceControls`). Enter never
+opens or closes a microphone.
+
+On a phone the words have the whole row and a small wave stands after the state.
+Copy and Read are wide targets at the end of the row, at the same place in
+every message (`chatprojection.SetMessageActions`).
+
+**Read** goes on after the last reply: it waits, shows that it waits, and reads
+the next reply when it is finished. Stop, another agent, another project or a
+conversation ends it.
 
 **Talk to Another Agent** searches open agents by name, including active
 children. The selection opens that exact chat. A spoken request uses the
-normal message owner: it starts an idle agent or steers a running turn.
-It never consumes a typed draft. A switch of agent or project stops the old
-activity rather than retargeting the microphone. In chat, Esc stops voice;
-a modal or terminal keeps its normal key ownership. **End turn** is also a
-touch action in manual mode. **Configure Voice** opens the application page.
+normal message owner: it starts an idle agent or steers a running turn. A switch
+of agent or project stops the old activity rather than retargeting the
+microphone. **Configure Voice** opens the application page.
 
 Only one voice activity runs at a time; a new one ends the old one. While one
-runs, the footer shows a pill with its state (Listening, Hearing you,
-Writing down, Working, Speaking, Reading aloud) and the last words heard or
-said. A click on the pill stops it.
+runs without the panel, the footer shows a pill with its state and the last
+words heard or said. A click on the pill stops it.
+
+A push-to-talk turn ends after 10 minutes: it is sent, or the conversation stops
+when nobody spoke. The shell sends sound and the end of the turn in one order,
+so no last word is lost, and it drops the rest of a reply that the person
+interrupted, however late it arrives.
 
 Speech can be interrupted: in a hands-free conversation the person talks
 over a reply and it stops at once. Crude tells the speech model how much of
@@ -39,6 +59,9 @@ the reply the person heard, so the conversation continues from there.
 ## Engines
 
 A conversation runs one of two ways (Settings → Voice → Conversation):
+
+A ChatGPT sign-in alone covers every job: live conversation, speech and
+listening. Automatic uses it with no other choice.
 
 - **Live speech model** (`realtime`): a full-duplex speech model hears and
   answers the person. Work that needs the project goes to the agent through
@@ -50,7 +73,10 @@ A conversation runs one of two ways (Settings → Voice → Conversation):
   (`internal/audio` voice activity detection), transcribes it, submits it to
   the agent with a note that it is speech (`prompt.VoiceInputNote`), and reads
   the agent's reply aloud sentence by sentence as it streams. The agent works
-  exactly as with a typed prompt.
+  exactly as with a typed prompt. When the agent's model can hear, the message
+  also carries the recorded turn as an attachment (`Session.VoiceForAgent`,
+  `prompt.VoiceHeardNote`), so it understands names and tone that a transcript
+  loses. **Send your voice** turns that off.
 
 Automatic uses a live speech model when an account offers one (the agent's
 account first), and otherwise relays. A relay needs an account that
@@ -65,7 +91,8 @@ starts and stops) or **push to talk** (the person ends each turn).
 a microphone habit and a spoken language belong to the person, not to a
 project. The workspace edit path refuses `voice`, and the Voice page shows
 "Application only" in workspace scope. Every field is an explicit choice;
-an empty field is Automatic and follows the connected accounts live.
+an empty field is Automatic and follows the connected accounts live. The page
+names the account and the model that Automatic uses.
 
 | Field | Meaning |
 |---|---|
@@ -73,6 +100,8 @@ an empty field is Automatic and follows the connected accounts live.
 | `engine` | `realtime`, `relay`, or empty (Automatic) |
 | `turns` | `hands-free`, `push-to-talk`, or empty (hands-free) |
 | `read_replies` | Read finished replies aloud outside a conversation |
+| `hear_voice` | Give an agent that can hear the recorded turn; empty is on |
+| `agents` | What agents may do by themselves: empty (speak and listen), `speak`, `off` |
 | `language` | ISO 639-1 code of the person's speech; empty detects it |
 
 A route never holds credentials or endpoints; the account owner
@@ -106,14 +135,71 @@ The wire families (`agent/voice`):
 | `multipart` | File-upload transcription, with SSE partial text |
 | `chat-audio` | Chat Completions with audio input or output |
 | `gemini` | Gemini `generateContent` speech and transcription |
-| `openai-realtime` | Realtime WebSocket; dialects `ga`, `beta`, `grok`, `quicksilver` |
+| `openai-realtime` | Realtime WebSocket; dialects `ga`, `beta`, `grok` |
 | `gemini-live` | Gemini Live `BidiGenerateContent` |
-| `openai-webrtc` | ChatGPT voice: WebRTC call with Opus media and a sideband socket |
+| `openai-webrtc` | ChatGPT voice (dialect `live`): WebRTC call with Opus media and a sideband socket |
 
 OpenAI's REST speech models retire on 2027-01-06, so OpenAI speech uses an
 out-of-band response of a realtime session. Long text is split at sentence
 ends to fit `max_text`; long recordings are split at their quietest moment to
 fit `max_seconds`, and the transcripts are joined.
+
+### Keep the models current
+
+Automatic promises the best current model of each job. For each service the
+catalog lists the best model first in quality, names it `default_model`, and
+gives each model's end (`retires`); a retired model is never picked. A choice of
+the person in Settings always wins and is never replaced.
+
+New voice models appear every few weeks. `catalog_current_test.go` compares the
+catalog with what the providers publish and fails when
+
+- OpenAI or OpenRouter lists a voice model that the catalog neither offers nor
+  declines in `notOffered`,
+- a listed model ends on another day than the catalog says, or
+- nobody compared a service with its documentation for 120 days (`checked`).
+
+It skips with `-short` or without a network. When it fails:
+
+1. Read the provider's model and deprecation pages. Add the new model to
+   `services.json`, or say in `notOffered` why Crude does not offer it.
+2. With an account at hand, measure before you change a default:
+   `go test ./agent/voice -run TestLive -v` prints the transcript, the time to
+   the first sound and the length of each answer. Change the default only when
+   the new model reads and hears without errors and is not clearly slower. Without
+   an account, follow the provider's own recommendation and say so in the commit.
+3. Set `checked` to today.
+
+Measured on 2026-12-27 with a ChatGPT sign-in: listening wrote the sample
+without an error in 0.8 to 1.6 s; speech read 7 of 7 texts completely, with
+the first sound after 1.0 to 1.7 s.
+
+### ChatGPT sign-in
+
+The protocol is the one that the Codex client speaks (`openai-alpha:
+quicksilver=v2`, `agent/voice/gptlive.go`). ChatGPT refuses other versions. The
+call takes its instructions, voice and history with the offer. The sideband at
+`/v1/live/{call}` then adds context (`session.context.append`,
+`delegation.context.append`, at most 500 bytes each) and reports transcripts,
+turns and delegations. The model hears turns by itself, so **End turn** sends a
+second of silence.
+
+There is no speech endpoint. `agent/voice/livespeech.go` reads text aloud over
+a call: the model decides when to speak, so each text is a direct request to
+read it (`prompt.VoiceReadNow`). A text ends when its last words were said and a
+short silence follows, not with the end of the turn about two seconds later.
+A text that stays silent is asked once more on a new call. An interruption
+closes the call, or the model would go on with the old words.
+
+Dictation posts one file to `/backend-api/transcribe`. It has no model choice.
+
+The Sound plugin of ChatGPT and Codex is not a speech service: it is a hosted
+tool that queues each clip for up to minutes.
+
+A fake peer cannot show that the service accepts a protocol. After a change to
+these files run the live checks with a real account (`CRUDE_VOICE_CONFIG`,
+`CRUDE_VOICE_ACCOUNT`, `CRUDE_VOICE_SAMPLE`, `CRUDE_VOICE_QUESTION`):
+`go test ./agent/voice -run TestLive -v`. They never refresh the sign-in.
 
 ## Voice stream
 
@@ -160,27 +246,49 @@ A browser's own echo cancellation replaces it there.
 
 ## Self-control
 
-`voice.inspect` describes an exact session and agent in the originating shell,
-including available services, call ID and active route. It returns no transcript,
-connection headers, endpoints or draft. `voice.start` asks the person on that
-device to start `converse`, `transcribe` or `speak`. A successful request means
-the confirmation opened, not that the microphone opened. Cancel is selected
-first. A conversation can override the engine and turn mode for one call.
-`voice.stop`, `voice.interrupt` and `voice.end_turn` require the same call ID,
-shell revision, open epoch and agent target. They never stop the agent.
+Agents can use the person's speakers and microphone by themselves
+(`tui/viewmodel/control_voice.go`, `voice_jobs.go`). The person never sets this
+up, and there is no question of its own: the permission mode decides as for any
+other command. Commands that open the microphone are `execute`, so Manual asks,
+Auto Review reviews and YOLO runs them.
 
-Use `settings.fields`, `settings.set` and `settings.reset` in application scope
-for `voice.engine`, `voice.turns`, `voice.language`, `voice.read_replies` and
-the three routes. For example, choose `relay`, set `voice.transcription.account_id`
-and `voice.speech.account_id` independently, then set the two models. These
-choices apply on the next start. A compatible endpoint can also be chosen for
-live voice with a custom model ID. Crude never probes it automatically.
+| Command | Does |
+|---|---|
+| `voice.say` | Speaks to the person now. In an open conversation it speaks there. |
+| `voice.ask` | Asks aloud, listens for one answer and returns it as text. |
+| `voice.listen` | Hears the room and returns the words, and keeps the sound with `path`. |
+| `voice.record` | Records to a new audio file, with a transcript on request. It needs no voice account. |
+| `voice.heard` | The next words of a listen or record call that goes on. |
+| `voice.play` | Plays an audio or video file to the person. |
+| `voice.start` | Opens a conversation or dictation in the shown tab, with first words (`opening`). It answers when the call is open. |
+| `voice.turns`, `voice.end_turn`, `voice.interrupt`, `voice.stop` | Change the call that `call_id` names. |
+| `voice.inspect` | Services with their voices and styles, what agents may do, and the running activity. No words, no credentials. |
+
+- A command needs no window revision: it has no place in the window, and
+  `call_id` names the call that it changes. Words return only to the agent whose
+  call heard them.
+- An open microphone always shows (**Recording 0:12**, **Waits for your answer**)
+  with one control that stops it. The agent then gets what was heard and saved so
+  far and reads that the person stopped it.
+- The microphone closes after `seconds` (30 minutes at most), after the answer, or
+  when the agent's run ends.
+- A recording never replaces a file, stays inside the agent's checkout, and is
+  still saved when the window closes.
+- Speech of several agents waits in order. An agent cannot take the microphone
+  from the person or from another agent.
+- **Agents can** in Settings → Voice limits all of this to speech, or to nothing.
+
+For example, choose `relay` with `settings.set`, set
+`voice.transcription.account_id` and `voice.speech.account_id` independently, then
+the two models. These choices apply on the next start. A compatible endpoint can
+also be chosen for live voice with a custom model ID. Crude never probes it
+automatically.
 
 ## Agent tools
 
 | Tool | Effect | Does |
 |---|---|---|
-| `generate_speech` | write | Saves spoken text as `.wav`, `.mp3`, `.opus`, `.ogg`, `.flac` or `.aac`, with Settings → Voice → Speech unless the call names a voice, style, model or speed |
+| `generate_speech` | write | Saves spoken text as `.wav`, `.mp3`, `.opus`, `.ogg`, `.flac` or `.aac`. `lines` makes one file of a dialogue, each line with its own voice, style and pause |
 | `transcribe_audio` | read | Transcribes an audio or video file with Settings → Voice → Listening |
 
 Both tools accept a connected `account_id` and `model` for one request.

@@ -2,6 +2,7 @@ package control
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -21,6 +22,12 @@ func TestProductCatalogClosedSemanticEffects(t *testing.T) {
 		}
 		if schema["additionalProperties"] != false {
 			t.Fatal("open input", d.ID)
+		}
+		if strings.HasPrefix(d.ID, "voice.") {
+			if d.Requires != (Requirements{Session: true}) {
+				t.Fatal("a voice command must not need a window revision", d.ID)
+			}
+			continue // its call_id is the fence
 		}
 		if d.Effect != Read && (!d.Requires.Revision || !d.Requires.OpenEpoch) {
 			t.Fatal("unfenced mutation", d.ID)

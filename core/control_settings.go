@@ -390,6 +390,10 @@ func controlValidatePreferences(value setting.App, path string) error {
 			if v.Turns != "" && v.Turns != setting.VoiceTurnsHandsFree && v.Turns != setting.VoiceTurnsPushToTalk {
 				return errors.New("use hands-free or push-to-talk")
 			}
+		case "voice.agents":
+			if v.Agents != "" && v.Agents != setting.VoiceAgentsSpeak && v.Agents != setting.VoiceAgentsOff {
+				return errors.New("use speak, off or reset to let agents speak and listen")
+			}
 		case "voice.language":
 			if v.Language != "" && (len(v.Language) != 2 || v.Language[0] < 'a' || v.Language[0] > 'z' || v.Language[1] < 'a' || v.Language[1] > 'z') {
 				return errors.New("use a two-letter language code such as en")

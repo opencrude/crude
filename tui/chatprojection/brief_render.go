@@ -598,11 +598,19 @@ func titleSpans(title tools.ToolTitle, kind workKind, width int) []RowSpan {
 // authorBar marks the person's messages in the compact view.
 const authorBar = "▎ "
 
+// briefTime is the time of a message after its words.
+func briefTime(at time.Time) string {
+	if at.IsZero() {
+		return ""
+	}
+	return "  " + strings.TrimPrefix(rendering.FormatTimeLabel(at), "today at ")
+}
+
 // markAuthored puts the bar before the person's words and the time after them.
 // They replace the header row of the full view.
-func (ml *messageLines) markAuthored(start, width int, at time.Time) {
-	if !at.IsZero() {
-		ml.appendInputLabel(start, width, "  "+strings.TrimPrefix(rendering.FormatTimeLabel(at), "today at "))
+func (ml *messageLines) markAuthored(start, width int, at time.Time, actions ...RowSpan) {
+	if !at.IsZero() || len(actions) > 0 {
+		ml.appendInputLabel(start, width, briefTime(at), actions...)
 	}
 	shift := rendering.VisibleWidth(authorBar)
 	for i := start; i < len(ml.native); i++ {

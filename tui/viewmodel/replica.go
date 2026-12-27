@@ -25,7 +25,7 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 	// A replica installs conversation batches rather than replaying local
 	// Done events. Never read an old answer aloud just because a tab reopened.
 	voiceOwner := m.activeAgentTabID()
-	if m.voice.activity != "" {
+	if m.voice.running() {
 		voiceOwner = m.voice.agentID
 	}
 	var previous uint64
@@ -106,13 +106,14 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 	if voiceOwner != "" && !applied.Initial {
 		if n := m.ws.AgentMgr().Node(voiceOwner); n != nil && n.State != nil {
 			done := !n.IsActive() && (n.IsCompleted() || m.ws.AgentActivity(voiceOwner).Status.Phase == statuscenter.AgentCompleted)
-			if m.voice.waiting || done && (wasActive || n.State.TurnIdentity.Generation > previous) {
+			if m.voice.waiting || m.voice.activity == "" && m.voice.reading != "" || done && (wasActive || n.State.TurnIdentity.Generation > previous) {
 				commands = append(commands, m.followVoiceReply(voiceOwner, done))
 			}
 		} else if m.voice.agentID == voiceOwner {
 			m.stopVoice()
 		}
 	}
+	m.endOrphanedVoiceJob()
 	for _, follow := range applied.Follow {
 		switch change := follow.(type) {
 		case shellport.GitSnapshotChangedMsg:

@@ -188,10 +188,6 @@ func (d *AgentDetails) paintStats(p pen, row int) int {
 	return row
 }
 
-// brailleDots are the braille bits of a cell's left and right columns, top
-// to bottom.
-var brailleDots = [2][4]rune{{0x01, 0x02, 0x04, 0x40}, {0x08, 0x10, 0x20, 0x80}}
-
 // brailleArea plots values as a filled area in a width by height grid of
 // braille cells, two samples per cell, so the top edge is smooth to a
 // quarter of a cell. The first row is the top.
@@ -217,7 +213,7 @@ func brailleArea(values []float64, peak float64, width, height int) [][]rune {
 			continue
 		}
 		for dot := y; dot < levels; dot++ {
-			grid[dot/4][s/2] |= brailleDots[s%2][dot%4]
+			grid[dot/4][s/2] |= ui.BrailleDots[s%2][dot%4]
 		}
 	}
 	return grid

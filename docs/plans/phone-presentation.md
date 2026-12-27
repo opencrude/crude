@@ -109,7 +109,7 @@ shells, not second cores.
   | Run and draft | Primary action |
   |---|---|
   | No active run; sendable draft | **Send** |
-  | No active run; empty draft | **Send**, unavailable |
+  | No active run; empty draft | **Talk** when an account and a microphone are there, otherwise **Send**, unavailable |
   | Active run; empty draft | **Stop** this run |
   | Active run; sendable draft | **Send follow-up** through the existing input path |
   | Draft present but blocked or already submitting | Keep the send action unavailable; never substitute **Stop** |

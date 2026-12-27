@@ -22,6 +22,7 @@ var nextRendererSourceID atomic.Uint64
 type SubPaneContentFn func(paneID string, width, maxH, spinFrame int, expanded bool) []SubPaneLine
 
 type Renderer struct {
+	actions messageActions // Copy and Read aloud beside the time (message_actions.go)
 	// pad is the shell's side padding (SetContentPad), used once padSet.
 	pad              int
 	padSet           bool
@@ -1246,6 +1247,24 @@ func (r *Renderer) LastReply() (string, string) {
 	return r.lastReply.InternalID, r.lastReply.Content
 }
 
+// ReplyAfter returns the next reply after message id that can be read aloud, or
+// empty strings. It looks from the end, where a reader waits.
+func (r *Renderer) ReplyAfter(id string) (string, string) {
+	var next *conversation.ChatMessage
+	for _, msg := range slices.Backward(r.sync.Messages) {
+		if msg.InternalID == id {
+			if next == nil {
+				break
+			}
+			return next.InternalID, next.Content
+		}
+		if replyReadable(msg) {
+			next = msg
+		}
+	}
+	return "", ""
+}
+
 // LastAssistantText returns the most recent reply for copy and playback.
 func (r *Renderer) LastAssistantText() string { _, text := r.LastReply(); return text }
 
@@ -1885,6 +1904,7 @@ func (r *Renderer) buildRenderContext(msg *conversation.ChatMessage) renderConte
 		thinkingBodyOnly: r.thinkingBodyOnly,
 		planSuperseded:   r.planMessageSuperseded(msg),
 		brief:            r.brief,
+		actions:          r.actions,
 	}
 }
 

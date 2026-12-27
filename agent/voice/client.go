@@ -258,9 +258,18 @@ func shorten(s string, n int) string {
 
 var errMediaProxy = errors.New("the call needs a direct media path")
 
+// PlainError is a problem that is not the voice service's, in words for the
+// person.
+type PlainError string
+
+func (e PlainError) Error() string { return string(e) }
+
 // PublicError keeps credential-bearing transport URLs, provider diagnostics
 // and echoed request headers out of the voice stream and tool results.
 func PublicError(err error) string {
+	if plain, ok := errors.AsType[PlainError](err); ok {
+		return string(plain)
+	}
 	if errors.Is(err, errMediaProxy) {
 		return "The proxy cannot carry this call. Choose another live account or the agent model in Settings > Voice."
 	}

@@ -6,7 +6,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/tui/filetree"
 	"crude/tui/screens/launcher"
 	"crude/tui/screens/shellterm"
 	"crude/tui/ui"
@@ -155,10 +154,7 @@ func (m *App) setSidebarWidth(w int) {
 	if m.Tree.Width == w {
 		return
 	}
-	m.Tree.Width = w
-	if m.Tree.Model != nil {
-		m.Tree.Model.Update(filetree.TreeWidthMsg{Width: w})
-	}
+	m.setTreeWidth(w)
 }
 
 func (m *App) routeInputMouse(msg tea.Msg) []tea.Cmd {

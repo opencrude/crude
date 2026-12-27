@@ -21,6 +21,8 @@ const (
 	fieldVoiceTurns    = "voice-turns"
 	fieldVoiceRead     = "voice-read-replies"
 	fieldVoiceLanguage = "voice-language"
+	fieldVoiceAgents   = "voice-agents"
+	fieldVoiceHear     = "voice-hear"
 )
 
 // voiceRoutes are the three voice jobs, in page order.
@@ -55,7 +57,13 @@ func (m *Model) buildVoiceForm(current setting.Voice) *ui.FormModel {
 			{ID: setting.VoiceTurnsPushToTalk, Label: "Push to talk"},
 		}, current.Turns, "Hands-free lets you interrupt a reply. With push to talk, select End turn or press Ctrl+Alt+V to send."),
 		ui.BoolFieldState(fieldVoiceRead, "Read replies aloud", current.ReadsReplies(), "Read new replies in the active chat when you are not talking."),
+		ui.BoolFieldState(fieldVoiceHear, "Send your voice", current.SendsVoice(), "An agent whose model can hear gets your recorded words with the text, when its own model runs the conversation. It hears tone and names better."),
 		voiceLanguageField(current.Language),
+		ui.SegmentedFieldState(fieldVoiceAgents, "Agents can", []ui.FormOption{
+			{ID: "", Label: "Speak and listen"},
+			{ID: setting.VoiceAgentsSpeak, Label: "Speak"},
+			{ID: setting.VoiceAgentsOff, Label: "Neither"},
+		}, current.Agents, "Agents can talk to you, ask aloud, listen and record. Your permission mode applies. You always see an open microphone and can stop it."),
 	}
 	routes := map[string]setting.VoiceRoute{"conversation": current.Conversation, "speech": current.Speech, "transcription": current.Transcription}
 	for _, r := range voiceRoutes {
@@ -88,7 +96,8 @@ func voiceLanguageField(value string) *ui.FieldState {
 func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.VoiceRoute) []*ui.FieldState {
 	now := time.Now()
 	offers := voice.Offering(kind, m.accounts, now)
-	accounts := []ui.FormOption{{ID: "", Label: voiceAutomatic}}
+	candidates := voice.Candidates(kind, m.accounts, now)
+	accounts := []ui.FormOption{{ID: "", Label: automaticAccount(offers, candidates)}}
 	var chosen *voice.Choice
 	for i := range offers {
 		accounts = append(accounts, ui.FormOption{ID: offers[i].AccountID, Label: offers[i].Account})
@@ -99,7 +108,10 @@ func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.Voic
 	if route.AccountID != "" && chosen == nil {
 		accounts = append(accounts, ui.FormOption{ID: route.AccountID, Label: "Removed account"})
 	}
-	description := "Automatic prefers the agent's account. Choose an account to set its model."
+	description := "Choose an account to set the model, voice and style yourself."
+	if len(candidates) > 0 && candidates[0].Model != "" {
+		description = "Automatic uses " + candidates[0].Service.ModelName(candidates[0].Model) + ", the best model for this now. " + description
+	}
 	if chosen != nil && chosen.Service.Probe {
 		description = "Check that this server supports the selected voice model."
 	}
@@ -112,6 +124,9 @@ func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.Voic
 	}
 	service := chosen.Service
 	models := []ui.FormOption{{ID: "", Label: voiceAutomatic}}
+	if best := service.AutomaticModel(now); best != "" {
+		models[0].Label += ": " + service.ModelName(best)
+	}
 	for _, model := range service.Models {
 		if model.Retired(now) && model.ID != route.Model {
 			continue
@@ -119,7 +134,7 @@ func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.Voic
 		models = append(models, ui.FormOption{ID: model.ID, Label: defaultString(model.Name, model.ID)})
 	}
 	if len(service.Models) > 0 {
-		fields = append(fields, ui.ModelFieldState(voiceField(key, "model"), "Model", route.Model, models, "Automatic uses "+service.AutomaticModel(now)+"."))
+		fields = append(fields, ui.ModelFieldState(voiceField(key, "model"), "Model", route.Model, models, "Automatic uses the best current model for this job, and changes when a better one replaces it. Your own choice stays."))
 	} else {
 		fields = append(fields, ui.TextFieldState(voiceField(key, "model"), "Model", route.Model, "The model ID that this account serves."))
 	}
@@ -175,6 +190,21 @@ func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.Voic
 	return fields
 }
 
+// automaticAccount says what Automatic does now, so a person sees that a new
+// account works without a choice. With several accounts the agent decides.
+func automaticAccount(offers, candidates []voice.Choice) string {
+	switch {
+	case len(candidates) == 1:
+		return voiceAutomatic + ": " + candidates[0].Account
+	case len(candidates) > 1:
+		return voiceAutomatic
+	case len(offers) > 0:
+		return "Choose an account"
+	default:
+		return "No account offers this yet"
+	}
+}
+
 func speedValue(speed float64) string {
 	if speed == 0 {
 		return ""
@@ -216,6 +246,12 @@ func (m *Model) collectVoice(cfg *setting.Voice) {
 	cfg.Engine = m.value(catVoice, fieldVoiceEngine)
 	cfg.Turns = m.value(catVoice, fieldVoiceTurns)
 	cfg.Language = strings.ToLower(strings.TrimSpace(m.value(catVoice, fieldVoiceLanguage)))
+	cfg.HearVoice = nil
+	if m.value(catVoice, fieldVoiceHear) == "off" {
+		hear := false
+		cfg.HearVoice = &hear
+	}
+	cfg.Agents = m.value(catVoice, fieldVoiceAgents)
 	cfg.ReadReplies = nil
 	if m.value(catVoice, fieldVoiceRead) == "on" {
 		read := true

@@ -96,7 +96,12 @@ func (m *App) offerShellAccess(id string, v commandrun.AccessView) {
 		target = name + " can control terminals as " + role + "."
 		if v.Purpose == "terminal" {
 			target += " Crude will open a new terminal."
+		} else {
+			target += " The terminal is already open, so the system does not ask again."
 		}
+	}
+	if v.Windows && v.Account == "" && v.Purpose != "use" {
+		target += " Windows asks if there is no recent approval."
 	}
 	d := commandrun.AccessDecision{AgentID: id, Action: "grant", Pending: v.Pending, Owner: v.Owner, Generation: v.Generation}
 	key := "access:" + v.Pending
@@ -130,7 +135,7 @@ func (m *App) applyAccessResult(msg accessResultMsg) {
 	case msg.action == "revoke":
 		m.Feedback.NotifyInfo("Agent access revoked.")
 	case msg.action == "approve":
-		m.Feedback.NotifyInfo("Request approved. Check the host for a sign-in prompt.")
+		m.Feedback.NotifyInfo("Request approved. If the system asks, answer on the host computer.")
 	}
 }
 

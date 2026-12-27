@@ -160,11 +160,19 @@ type Plan struct {
 }
 
 // ChooseConversation resolves Settings > Voice for a conversation with the
-// agent whose account is preferred.
+// agent whose account is preferred. With push to talk, Automatic relays when
+// the live model would take its turn at every pause.
 func ChooseConversation(v setting.Voice, accounts map[string]provider.Account, preferred string, now time.Time) (Plan, error) {
 	plan := Plan{}
 	if v.Engine != setting.VoiceEngineRelay {
 		realtime, err := Choose(Realtime, v.Conversation, accounts, preferred, now)
+		if err == nil && v.Engine == "" && v.PushToTalk() && realtime.Service.OwnTurns {
+			relay := v
+			relay.Engine = setting.VoiceEngineRelay
+			if turns, relayErr := ChooseConversation(relay, accounts, preferred, now); relayErr == nil && turns.Speech != nil {
+				return turns, nil
+			}
+		}
 		if err == nil {
 			plan.Realtime = &realtime
 			return plan, nil

@@ -869,6 +869,15 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case shellfooter.ActionMsg:
 		switch msg.Action {
+		case voiceTalkAction:
+			if msg.TargetID == m.voiceTarget() && m.voice.manual {
+				return m, m.pressVoice(msg.Action)
+			}
+			return m, m.runCompactAction(msg.Action, msg.TargetID)
+		case voiceTurnsAction:
+			if msg.TargetID == m.voiceTarget() {
+				return m, m.switchVoiceTurns()
+			}
 		case voiceFooterAction, voiceTurnAction:
 			if msg.TargetID == m.voiceTarget() {
 				if msg.Action == voiceFooterAction {
@@ -1181,6 +1190,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 		large.CheckDisk(now)
 	}
 	m.composer.input.SetSpinFrame(spinFrame)
+	m.sampleVoiceLevels(now)
 	m.refreshSessionBackgroundJobs(now)
 	m.drainLSPDiagnostics()
 	m.syncWorkspacePanels()
@@ -1944,7 +1954,11 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case gitCommitDeltaMsg:
 		m.git.applyCommitMessageDelta(msg)
 	case voiceStatusMsg:
-		m.applyVoiceStatus(msg)
+		cmds = append(cmds, m.applyVoiceStatus(msg))
+	case voiceJobsMsg:
+		cmds = append(cmds, m.applyVoiceJobs())
+	case voiceJobTickMsg:
+		cmds = append(cmds, m.voiceJobTick(msg))
 	case voiceSpokeMsg:
 		cmds = append(cmds, m.applyVoiceSpoke(msg))
 	case gitCommitWrittenMsg:
@@ -2715,7 +2729,7 @@ func (m *App) closeMainTab(index int, batch bool) tea.Cmd {
 // active would break the renderer's region classification and cause
 // Ctrl+Q to attempt a no-op close instead of quitting.
 func (m *App) handleTabSwitch() {
-	if m.voice.activity != "" && m.voice.agentID != m.activeAgentTabID() {
+	if m.voice.running() && m.voice.job == nil && m.voice.agentID != m.activeAgentTabID() {
 		m.stopVoice()
 	}
 	prevEditorPath := m.EditorState.ActiveView

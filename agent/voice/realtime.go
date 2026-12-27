@@ -22,8 +22,9 @@ import (
 //     top level, as xAI documents.
 //   - "beta": the earlier schema (modalities, input_audio_format,
 //     response.audio.delta), which Qwen Omni realtime speaks.
-//   - "quicksilver": the voice-front protocol of a ChatGPT sign-in, whose
-//     hand-off to the coding agent is part of the protocol.
+//   - "live": the GPT-Live protocol of a ChatGPT sign-in. The model listens
+//     and speaks at the same time, starts its own replies, and hands work to
+//     the client with delegations.
 
 // realtimeRate is the PCM rate of realtime audio output and of GA input.
 const realtimeRate = 24000
@@ -35,8 +36,6 @@ type realtime struct {
 	events  chan Event
 	inRate  int
 	inRes   *audio.Resampler
-	outRes  *audio.Resampler
-	outRate int
 
 	mu        sync.Mutex
 	active    bool // a response is being generated
@@ -98,7 +97,6 @@ func (c *Client) newRealtime(conn *websocket.Conn) *realtime {
 		dialect: c.service.Dialect,
 		events:  make(chan Event, 512),
 		inRate:  inRate,
-		outRate: realtimeRate,
 		done:    make(chan struct{}),
 	}
 	if inRate != audio.LinkRate {
@@ -140,16 +138,8 @@ func (c *Client) realtimeSession(config ConversationConfig) map[string]any {
 			transcription["language"] = config.Language
 		}
 	}
-	if c.service.Dialect == "quicksilver" {
-		output := map[string]any{"voice": config.Voice}
-		return map[string]any{
-			"type":         "quicksilver",
-			"instructions": config.Instructions,
-			"audio": map[string]any{
-				"input":  map[string]any{"format": map[string]any{"type": "audio/pcm", "rate": realtimeRate}},
-				"output": output,
-			},
-		}
+	if c.service.Dialect == dialectLive {
+		return liveSession(config)
 	}
 	if c.service.Dialect == "beta" {
 		session := map[string]any{
@@ -239,8 +229,8 @@ func (r *realtime) Commit() error {
 // respond asks for a reply now, or as soon as the active one ends: the
 // protocol refuses a second response.create while one is in progress.
 func (r *realtime) respond() error {
-	if r.dialect == "quicksilver" {
-		return nil // the service starts its own replies
+	if r.dialect == dialectLive {
+		return nil // the model starts its own replies
 	}
 	r.mu.Lock()
 	if r.active {
@@ -254,8 +244,8 @@ func (r *realtime) respond() error {
 }
 
 func (r *realtime) Interrupt(played time.Duration) error {
-	if r.dialect == "quicksilver" {
-		return nil // the call's media path stops the reply itself
+	if r.dialect == dialectLive {
+		return nil // the model hears the person and stops by itself
 	}
 	r.mu.Lock()
 	active, item := r.active, r.audioItem
@@ -289,6 +279,9 @@ func (r *realtime) sendItem(ctx context.Context, text string, assistant bool) er
 }
 
 func (r *realtime) Tell(text string) error {
+	if r.dialect == dialectLive {
+		return r.appendContext(context.Background(), "", channelSpeak, text)
+	}
 	if err := r.sendItem(context.Background(), text, false); err != nil {
 		return err
 	}
@@ -296,12 +289,15 @@ func (r *realtime) Tell(text string) error {
 }
 
 func (r *realtime) Note(text string) error {
+	if r.dialect == dialectLive {
+		return r.appendContext(context.Background(), "", channelNote, text)
+	}
 	return r.sendItem(context.Background(), text, false)
 }
 
 func (r *realtime) Answer(callID, output string) error {
-	if r.dialect == "quicksilver" {
-		return r.send(context.Background(), map[string]any{"type": "conversation.handoff.append", "handoff_id": callID, "output_text": output})
+	if r.dialect == dialectLive {
+		return r.appendContext(context.Background(), callID, channelSpeak, output)
 	}
 	if err := r.send(context.Background(), map[string]any{
 		"type": "conversation.item.create",
@@ -383,14 +379,13 @@ type realtimeEvent struct {
 	Name       string          `json:"name"`
 	Arguments  string          `json:"arguments"`
 	Error      json.RawMessage `json:"error"`
-	// quicksilver
-	HandoffID       string `json:"handoff_id"`
-	InputTranscript string `json:"input_transcript"`
-	Data            string `json:"data"`
-	SampleRate      int    `json:"sample_rate"`
 }
 
 func (r *realtime) handle(data []byte) {
+	if r.dialect == dialectLive {
+		r.handleLive(data)
+		return
+	}
 	var e realtimeEvent
 	if json.Unmarshal(data, &e) != nil {
 		return
@@ -410,29 +405,15 @@ func (r *realtime) handle(data []byte) {
 		if pending {
 			_ = r.respond()
 		}
-	case "response.output_audio.delta", "response.audio.delta", "conversation.output_audio.delta":
+	case "response.output_audio.delta", "response.audio.delta":
 		if r.mediaAudio {
 			return
 		}
-		piece := e.Delta
-		if piece == "" {
-			piece = e.Data
-		}
-		raw, err := base64.StdEncoding.DecodeString(piece)
+		raw, err := base64.StdEncoding.DecodeString(e.Delta)
 		if err != nil || len(raw) == 0 {
 			return
 		}
-		rate := realtimeRate
-		if e.SampleRate > 0 {
-			rate = e.SampleRate
-		}
 		samples := audio.Samples(raw)
-		if rate != audio.LinkRate {
-			if r.outRes == nil || r.outRate != rate {
-				r.outRes, r.outRate = audio.NewResampler(rate, audio.LinkRate), rate
-			}
-			samples = r.outRes.Process(samples)
-		}
 		if e.ItemID != "" {
 			r.mu.Lock()
 			r.audioItem = e.ItemID
@@ -440,7 +421,7 @@ func (r *realtime) handle(data []byte) {
 		}
 		r.emit(Event{Kind: EventAudio, Audio: samples, ItemID: e.ItemID})
 	case "response.output_audio_transcript.delta", "response.audio_transcript.delta", "response.output_text.delta",
-		"response.text.delta", "conversation.output_transcript.delta":
+		"response.text.delta":
 		r.emit(Event{Kind: EventSaid, Text: e.Delta, ItemID: e.ItemID})
 	case "response.output_audio_transcript.done", "response.audio_transcript.done", "response.output_text.done", "response.text.done":
 		text := e.Transcript
@@ -448,11 +429,11 @@ func (r *realtime) handle(data []byte) {
 			text = e.Text
 		}
 		r.emit(Event{Kind: EventSaid, Text: text, Final: true, Replace: true, ItemID: e.ItemID})
-	case "conversation.item.input_audio_transcription.delta", "conversation.input_transcript.delta":
+	case "conversation.item.input_audio_transcription.delta":
 		r.emit(Event{Kind: EventHeard, Text: e.Delta, ItemID: e.ItemID})
 	case "conversation.item.input_audio_transcription.updated":
 		r.emit(Event{Kind: EventHeard, Text: e.Transcript, Replace: true, ItemID: e.ItemID})
-	case "conversation.item.input_audio_transcription.completed", "conversation.input_transcript.turn_marked":
+	case "conversation.item.input_audio_transcription.completed":
 		r.emit(Event{Kind: EventHeard, Text: e.Transcript, Final: true, Replace: true, ItemID: e.ItemID})
 	case "input_audio_buffer.speech_started":
 		r.emit(Event{Kind: EventSpeechStarted, ItemID: e.ItemID})
@@ -460,11 +441,6 @@ func (r *realtime) handle(data []byte) {
 		r.emit(Event{Kind: EventSpeechStopped, ItemID: e.ItemID})
 	case "response.function_call_arguments.done":
 		r.emit(Event{Kind: EventCall, CallID: e.CallID, Name: e.Name, Arguments: e.Arguments, ItemID: e.ItemID})
-	case "conversation.handoff.requested":
-		// Quicksilver hands the request to the coding agent itself; it reads
-		// like a delegation call whose answer is appended to the hand-off.
-		args, _ := json.Marshal(map[string]string{"request": e.InputTranscript})
-		r.emit(Event{Kind: EventCall, CallID: e.HandoffID, Name: prompt.VoiceDelegateTool, Arguments: string(args), ItemID: e.ItemID})
 	case "error":
 		if code, msg := realtimeError(e.Error); code != "response_cancel_not_active" {
 			r.emit(Event{Kind: EventError, Err: errors.New("the voice model reported: " + msg)})
@@ -566,8 +542,9 @@ func (u *realtimeUtterances) Say(ctx context.Context, text string, sink Sink) er
 
 func (u *realtimeUtterances) Close() error { return u.conv.Close() }
 
-func (c *Client) realtimeSpeak(ctx context.Context, req SpeechRequest, sink Sink) error {
-	u, err := c.realtimeUtterances(ctx, req)
+// sessionSpeak speaks one text with a service that needs a session.
+func (c *Client) sessionSpeak(ctx context.Context, req SpeechRequest, sink Sink) error {
+	u, err := c.Utterances(ctx, req)
 	if err != nil {
 		return err
 	}

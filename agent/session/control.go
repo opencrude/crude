@@ -180,6 +180,11 @@ func (s *Session) bindAgentControl(ctx context.Context, live *turnloop.Agent, ta
 		if input.Arguments, err = control.ArrangeInput(input.Command, input.Arguments); err != nil {
 			return tools.ToolResult{}, err
 		}
+		if strings.HasPrefix(input.Command, "voice.") {
+			if input.Arguments, err = s.voiceControlInput(live, input.Command, input.Arguments); err != nil {
+				return tools.ToolResult{}, err
+			}
+		}
 		if d, _ := control.Lookup(input.Command); d.Requires.Resource && bound.ResourceID == "" {
 			// The arguments name the resource already.
 			var named struct {

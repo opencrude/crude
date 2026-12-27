@@ -23,8 +23,15 @@ type Voice struct {
 	// ReadReplies reads agent replies aloud when no conversation runs.
 	// nil is off.
 	ReadReplies *bool `json:"read_replies,omitempty"`
+	// HearVoice gives an agent whose model can hear the person's recorded
+	// turn with its transcript. nil is on.
+	HearVoice *bool `json:"hear_voice,omitempty"`
 	// Language is the ISO 639-1 language the person speaks; empty detects it.
 	Language string `json:"language,omitempty"`
+	// Agents is what agents can do with the sound devices by themselves:
+	// VoiceAgentsSpeak, VoiceAgentsOff, or empty to speak and listen. Each
+	// use still follows the permission mode.
+	Agents string `json:"agents,omitempty"`
 }
 
 // VoiceRoute is the account, model, voice and speaking style of one voice
@@ -54,8 +61,23 @@ const (
 	VoiceTurnsPushToTalk = "push-to-talk"
 )
 
+// The explicit choices of Voice.Agents.
+const (
+	VoiceAgentsSpeak = "speak"
+	VoiceAgentsOff   = "off"
+)
+
+// AgentsSpeak reports whether agents can use the speakers.
+func (v Voice) AgentsSpeak() bool { return v.Agents != VoiceAgentsOff }
+
+// AgentsListen reports whether agents can use the microphone.
+func (v Voice) AgentsListen() bool { return v.Agents == "" }
+
 // ReadsReplies reports whether replies are read aloud outside a conversation.
 func (v Voice) ReadsReplies() bool { return v.ReadReplies != nil && *v.ReadReplies }
+
+// SendsVoice reports whether an agent that can hear gets the recorded turn.
+func (v Voice) SendsVoice() bool { return v.HearVoice == nil || *v.HearVoice }
 
 // PushToTalk reports whether the person ends each turn themselves.
 func (v Voice) PushToTalk() bool { return v.Turns == VoiceTurnsPushToTalk }
@@ -65,6 +87,10 @@ func CloneVoice(v Voice) Voice {
 	if v.ReadReplies != nil {
 		read := *v.ReadReplies
 		v.ReadReplies = &read
+	}
+	if v.HearVoice != nil {
+		hear := *v.HearVoice
+		v.HearVoice = &hear
 	}
 	return v
 }

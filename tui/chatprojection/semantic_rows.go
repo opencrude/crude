@@ -9,7 +9,7 @@ import (
 	"crude/tui/ui"
 )
 
-func buildUserHeader(username, timeLabel string, innerW int, suppressHeader bool) PaintLine {
+func buildUserHeader(username, timeLabel string, innerW int, suppressHeader bool, actions ...RowSpan) PaintLine {
 	if suppressHeader {
 		return PaintLine{}
 	}
@@ -17,10 +17,10 @@ func buildUserHeader(username, timeLabel string, innerW int, suppressHeader bool
 	pl := PaintLine{Spans: []RowSpan{
 		{Text: label, Role: ui.ColorFg, Attr: cell.AttrBold},
 	}}
-	return padHeaderWithTime(pl, timeLabel, innerW)
+	return padHeaderWithTime(pl, timeLabel, innerW, actions...)
 }
 
-func buildAssistantHeader(modelName string, incomplete bool, timeLabel string, innerW int, suppressHeader bool) PaintLine {
+func buildAssistantHeader(modelName string, incomplete bool, timeLabel string, innerW int, suppressHeader bool, actions ...RowSpan) PaintLine {
 	if suppressHeader {
 		return PaintLine{}
 	}
@@ -37,10 +37,23 @@ func buildAssistantHeader(modelName string, incomplete bool, timeLabel string, i
 		attr = cell.AttrBold
 	}
 	pl := PaintLine{Spans: []RowSpan{{Text: label, Role: role, Attr: attr}}}
-	return padHeaderWithTime(pl, timeLabel, innerW)
+	return padHeaderWithTime(pl, timeLabel, innerW, actions...)
 }
 
-func padHeaderWithTime(header PaintLine, timeLabel string, innerW int) PaintLine {
+// padHeaderWithTime puts the time at the right end of a header, and actions
+// for the message after it. Without room the actions go first, then the time.
+func padHeaderWithTime(header PaintLine, timeLabel string, innerW int, actions ...RowSpan) PaintLine {
+	if len(actions) > 0 {
+		width := 0
+		for _, action := range actions {
+			width += rendering.VisibleWidth(action.Text)
+		}
+		if header.VisibleWidth()+4+rendering.VisibleWidth(timeLabel)+width <= innerW {
+			line := padHeaderWithTime(header, timeLabel, innerW-width)
+			line.Spans = append(line.Spans, actions...)
+			return line
+		}
+	}
 	lineW := header.VisibleWidth()
 	timeW := rendering.VisibleWidth(timeLabel)
 	if lineW+1+timeW > innerW {

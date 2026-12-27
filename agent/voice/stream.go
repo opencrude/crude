@@ -71,6 +71,9 @@ func RunSpeech(ctx context.Context, u Utterances, up <-chan voicelink.Up, down D
 type TranscriptionOptions struct {
 	Request    TranscriptionRequest
 	PushToTalk bool
+	// Keep stores the sound of a turn for the agent and returns its
+	// reference, or empty. nil keeps nothing.
+	Keep func(context.Context, audio.Clip) string
 	// Turns tunes turn detection; zero is the services' usual timing.
 	Turns audio.Turns
 }
@@ -97,6 +100,96 @@ func RunTranscription(ctx context.Context, c *Client, options TranscriptionOptio
 	}()
 	_ = down(voicelink.Down{State: voicelink.StateListening})
 	return l.run(ctx)
+}
+
+// RunListen hears the microphone for an agent until the device sends Flush. c
+// writes down each turn and save keeps the sound; either may be nil. When the
+// device leaves without Flush, the sound so far is still saved.
+func RunListen(ctx context.Context, c *Client, options TranscriptionOptions, save func(context.Context, audio.Clip) (voicelink.Saved, error), up <-chan voicelink.Up, down Down) error {
+	down = serialized(down)
+	run, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var l *listener
+	heard := make(chan error, 1)
+	if c != nil {
+		l = newListener(run, c, options, down, nil)
+		go func() { heard <- l.run(run) }()
+	}
+	_ = down(voicelink.Down{State: voicelink.StateListening})
+	clip := audio.Clip{Rate: audio.LinkRate}
+	ended := false
+	for m := range inputs(ctx, up) {
+		if len(m.Audio) > 0 {
+			samples := audio.Samples(m.Audio)
+			if save != nil {
+				clip.Samples = append(clip.Samples, samples...)
+			}
+			if l != nil {
+				l.hear(samples)
+			}
+		}
+		if m.Flush {
+			ended = true
+			break
+		}
+	}
+	var err error
+	if l != nil {
+		if ended {
+			l.close()
+		} else {
+			cancel()
+		}
+		if err = <-heard; errors.Is(err, context.Canceled) {
+			err = nil
+		}
+	}
+	if save != nil && len(clip.Samples) > 0 {
+		keep, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer stop()
+		saved, failed := save(keep, clip)
+		if failed != nil {
+			return errors.Join(PlainError("Crude could not save the recording: "+failed.Error()), err)
+		}
+		_ = down(voicelink.Down{Saved: &saved})
+	}
+	return err
+}
+
+// playAhead is how much sound a device holds before it plays.
+const playAhead = 3 * time.Second
+
+// RunPlay plays a clip on the device until its end, or until Cancel.
+func RunPlay(ctx context.Context, clip audio.Clip, up <-chan voicelink.Up, down Down) error {
+	down = serialized(down)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		defer cancel()
+		for m := range inputs(ctx, up) {
+			if m.Cancel {
+				return
+			}
+		}
+	}()
+	samples := clip.At(audio.LinkRate).Samples
+	step := audio.SamplesIn(100*time.Millisecond, audio.LinkRate)
+	start := time.Now()
+	for sent := 0; sent < len(samples); {
+		n := min(step, len(samples)-sent)
+		if err := down(voicelink.Down{Audio: audio.Bytes(samples[sent : sent+n]), State: voicelink.StateSpeaking}); err != nil {
+			return err
+		}
+		sent += n
+		if early := audio.Duration(sent, audio.LinkRate) - time.Since(start) - playAhead; early > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(early):
+			}
+		}
+	}
+	return down(voicelink.Down{Spoken: true, State: voicelink.StateListening})
 }
 
 // RunRelay holds a conversation with an agent's own model: Crude transcribes
@@ -174,6 +267,9 @@ func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up,
 				err = conv.Interrupt(time.Duration(m.PlayedMS) * time.Millisecond)
 			case m.CallID != "":
 				err = conv.Answer(m.CallID, prompt.VoiceAgentReport(m.Output))
+			case m.Output != "":
+				// The reply to a request from before this call.
+				err = conv.Tell(prompt.VoiceAgentReport(m.Output))
 			case m.Tell != "":
 				err = conv.Tell(prompt.VoiceAgentProgress(m.Tell))
 			}
@@ -199,10 +295,18 @@ func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up,
 	}
 }
 
+// audibleLevel separates speech from the silence of an open call, in dBFS.
+const audibleLevel = -60.0
+
 func relayEvent(conv Conversation, e Event, down Down) error {
 	switch e.Kind {
 	case EventAudio:
-		return down(voicelink.Down{Audio: audio.Bytes(e.Audio), State: voicelink.StateSpeaking})
+		m := voicelink.Down{Audio: audio.Bytes(e.Audio)}
+		if audio.Level(e.Audio) > audibleLevel {
+			// A call carries silence too while nobody speaks.
+			m.State = voicelink.StateSpeaking
+		}
+		return down(m)
 	case EventSpeechStarted:
 		return down(voicelink.Down{Interrupted: true, State: voicelink.StateHearing})
 	case EventSpeechStopped:
@@ -281,6 +385,20 @@ func (s *speaker) add(text string, flush bool) {
 	}
 }
 
+// next takes the next sentence, or as many waiting sentences as a service
+// that starts slowly wants at once. It runs under s.mu.
+func (s *speaker) next() string {
+	text := s.queue[0]
+	s.queue = s.queue[1:]
+	if u, ok := s.u.(interface{ Batch() int }); ok {
+		for len(s.queue) > 0 && len(text)+1+len(s.queue[0]) <= u.Batch() {
+			text += " " + s.queue[0]
+			s.queue = s.queue[1:]
+		}
+	}
+	return text
+}
+
 func (s *speaker) cancel() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -312,12 +430,13 @@ func (s *speaker) run(ctx context.Context) error {
 			}
 			continue
 		}
-		text := s.queue[0]
-		s.queue = s.queue[1:]
+		text := s.next()
 		sayCtx, stop := context.WithCancel(ctx)
 		s.stop = stop
 		generation := s.generation
 		s.mu.Unlock()
+		// The device shows the words that it plays.
+		_ = s.down(voicelink.Down{Said: &voicelink.Text{Text: text, Replace: true, Final: true}})
 		var res *audio.Resampler
 		err := s.u.Say(sayCtx, text, func(samples []int16, rate int) error {
 			if rate != audio.LinkRate {
@@ -367,6 +486,7 @@ type listener struct {
 
 	mu      sync.Mutex
 	segment *audio.Segmenter
+	closed  bool    // no more turns follow
 	held    []int16 // push-to-talk audio of the current turn
 	turns   chan []int16
 	count   int
@@ -383,6 +503,9 @@ func newListener(ctx context.Context, c *Client, options TranscriptionOptions, d
 func (l *listener) hear(samples []int16) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.closed {
+		return
+	}
 	if l.options.PushToTalk {
 		if len(l.held) == 0 {
 			_ = l.down(voicelink.Down{State: voicelink.StateHearing})
@@ -414,14 +537,27 @@ func (l *listener) end() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.options.PushToTalk {
-		if len(l.held) > 0 {
-			l.queue(l.held)
-			l.held = nil
+		if len(l.held) == 0 {
+			_ = l.down(voicelink.Down{Heard: &voicelink.Text{Final: true, Replace: true}, State: voicelink.StateListening})
+			return
 		}
+		l.queue(l.held)
+		l.held = nil
 		return
 	}
 	if segment := l.segment.End(); segment.Ended && !segment.Dropped {
 		l.queue(segment.Audio)
+	}
+}
+
+// close ends the listener after the turns that wait.
+func (l *listener) close() {
+	l.end()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.closed {
+		l.closed = true
+		close(l.turns)
 	}
 }
 
@@ -448,7 +584,10 @@ func (l *listener) run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case turn := <-l.turns:
+		case turn, ok := <-l.turns:
+			if !ok {
+				return nil
+			}
 			l.count++
 			item := fmt.Sprintf("turn-%d", l.count)
 			if err := l.down(voicelink.Down{State: voicelink.StateTranscribing}); err != nil {
@@ -468,7 +607,11 @@ func (l *listener) run(ctx context.Context) error {
 				}
 				continue
 			}
-			if err := l.down(voicelink.Down{Heard: &voicelink.Text{Text: t.Text, Final: true, Replace: true, ItemID: item}, State: voicelink.StateListening}); err != nil {
+			heard := &voicelink.Text{Text: t.Text, Final: true, Replace: true, ItemID: item}
+			if l.options.Keep != nil && strings.TrimSpace(t.Text) != "" {
+				heard.Voice = l.options.Keep(ctx, req.Audio)
+			}
+			if err := l.down(voicelink.Down{Heard: heard, State: voicelink.StateListening}); err != nil {
 				return err
 			}
 		}

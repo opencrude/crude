@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	captypes "crude/types/capability"
@@ -112,5 +115,124 @@ func TestUpdatePreferenceSurvivesSaveReopenAndUnrelatedEdits(t *testing.T) {
 		if got := FileConfigToAppSettings(LoadFileConfig()).Updates.ModeOrDefault(); got != mode {
 			t.Fatalf("reopened update mode %q, want %q", got, mode)
 		}
+	}
+}
+
+// A voice choice was written to config.json, but the loader had no voice
+// group: the page and the conversations went back to Automatic.
+func TestVoicePreferenceSurvivesSaveReopenAndUnrelatedEdits(t *testing.T) {
+	restore := setTestHome(t, t.TempDir())
+	defer restore()
+	application, err := New(Opts{FC: DefaultFileConfig()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := true
+	want := setting.Voice{
+		Conversation:  setting.VoiceRoute{AccountID: "one", Model: "live", Voice: "cove"},
+		Speech:        setting.VoiceRoute{AccountID: "two", Style: "calm", Speed: 1.25},
+		Transcription: setting.VoiceRoute{AccountID: "three", Model: "listen"},
+		Engine:        setting.VoiceEngineRelay, Turns: setting.VoiceTurnsPushToTalk, ReadReplies: &read, Language: "de",
+	}
+	before := application.committedDefaults()
+	after := setting.CloneApp(before)
+	after.Voice = want
+	saved, err := application.commitCorePreferences(setting.Edits(before, after))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(saved.Voice, want) {
+		t.Fatalf("the save answered with %+v, want %+v", saved.Voice, want)
+	}
+	if _, err := application.commitCorePreferences([]setting.Edit{{Path: []string{"editor", "tab_size"}, After: json.RawMessage(`6`)}}); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := New(Opts{FC: LoadFileConfig()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.committedDefaults().Voice; !reflect.DeepEqual(got, want) {
+		t.Fatalf("voice after a restart = %+v, want %+v", got, want)
+	}
+	// Restore defaults removes the group again.
+	if _, err := reopened.commitCorePreferences([]setting.Edit{{Path: []string{"voice"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := FileConfigToAppSettings(LoadFileConfig()).Voice; !reflect.DeepEqual(got, setting.Voice{}) {
+		t.Fatalf("voice after Restore defaults = %+v", got)
+	}
+}
+
+// Every application settings group must pass through config.json in both
+// directions. A group the file does not know is saved but never loaded.
+func TestEverySettingsGroupPassesThroughTheConfigFile(t *testing.T) {
+	// A workspace owns these two; config.json must not carry them.
+	workspaceOwned := []string{"analysis", "prediction"}
+	groups := func(typ reflect.Type) map[string]int {
+		out := map[string]int{}
+		for i := range typ.NumField() {
+			if name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ","); name != "" && name != "-" {
+				out[name] = i
+			}
+		}
+		return out
+	}
+	file := groups(reflect.TypeFor[FileConfig]())
+	base := reflect.ValueOf(FileConfigToAppSettings(FileConfig{}))
+	for name, index := range groups(reflect.TypeFor[setting.App]()) {
+		at, stored := file[name]
+		if slices.Contains(workspaceOwned, name) {
+			if stored {
+				t.Errorf("config.json carries %q, which belongs to a workspace", name)
+			}
+			continue
+		}
+		if !stored {
+			t.Errorf("config.json has no %q group: its choices are saved but never loaded", name)
+			continue
+		}
+		var fc FileConfig
+		fillSettings(reflect.ValueOf(&fc).Elem().Field(at), 0)
+		loaded := FileConfigToAppSettings(fc)
+		if reflect.DeepEqual(reflect.ValueOf(loaded).Field(index).Interface(), base.Field(index).Interface()) {
+			t.Errorf("FileConfigToAppSettings drops %q", name)
+		}
+		var written FileConfig
+		ApplyAppSettingsToFileConfig(&written, loaded)
+		got := reflect.ValueOf(FileConfigToAppSettings(written)).Field(index).Interface()
+		if !reflect.DeepEqual(got, reflect.ValueOf(loaded).Field(index).Interface()) {
+			t.Errorf("ApplyAppSettingsToFileConfig drops part of %q", name)
+		}
+	}
+}
+
+// fillSettings gives every simple value under v a value that is not zero.
+func fillSettings(v reflect.Value, depth int) {
+	if !v.CanSet() || depth > 6 {
+		return
+	}
+	switch v.Kind() {
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+		fillSettings(v.Elem(), depth+1)
+	case reflect.Struct:
+		for _, field := range v.Fields() {
+			fillSettings(field, depth+1)
+		}
+	case reflect.Map:
+		if v.Type().Key().Kind() == reflect.String {
+			element := reflect.New(v.Type().Elem()).Elem()
+			fillSettings(element, depth+1)
+			v.Set(reflect.MakeMap(v.Type()))
+			v.SetMapIndex(reflect.ValueOf("sample").Convert(v.Type().Key()), element)
+		}
+	case reflect.String:
+		v.SetString("sample")
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.Int, reflect.Int64:
+		v.SetInt(7)
+	case reflect.Float64:
+		v.SetFloat(1.5)
 	}
 }

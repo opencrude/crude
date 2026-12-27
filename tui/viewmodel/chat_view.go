@@ -22,7 +22,10 @@ func (m *App) applyReadingSettings(settings setting.App) {
 	// never on each frame. Playback itself uses the core's current route.
 	_, err := voice.Choose(voice.Speech, settings.Voice.Speech, settings.Accounts, "", time.Now())
 	m.chat.speechAvailable = err == nil
+	_, err = voice.ChooseConversation(settings.Voice, settings.Accounts, "", time.Now())
+	m.chat.talkAvailable = err == nil
 	m.applyTextDirectionSettings(settings)
+	m.applySidebarWidth(settings.UI.SidebarWidth)
 	m.chat.view = settings.UI.ChatViewOrDefault()
 }
 

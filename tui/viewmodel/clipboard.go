@@ -107,6 +107,17 @@ func (m *App) pasteClipboardImage() bool {
 	return true
 }
 
+// copyMessage copies one message of a chat as its author wrote it.
+func (m *App) copyMessage(agentID, id string) {
+	node := m.ws.AgentMgr().Node(agentID)
+	if node == nil {
+		return
+	}
+	if message, ok := m.chatCanonicalMessage(node.State, id); ok && message.Content != "" {
+		m.copyToClipboard(message.Content)
+	}
+}
+
 func (m *App) copyToClipboard(s string) {
 	if s == "" {
 		return

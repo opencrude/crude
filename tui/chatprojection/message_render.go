@@ -27,6 +27,8 @@ type messageLines struct {
 	// titleRows counts the leading rows that name the row; the compact view
 	// paints its own title above the rest.
 	titleRows int
+	// actionsLast puts the actions of a message at the end of their row.
+	actionsLast bool
 }
 
 // withCursor places the streaming caret right after the last streamed text,
@@ -102,6 +104,7 @@ type renderContext struct {
 	// under an indented title starts outdent columns before the title.
 	brief          bool
 	outdent        int
+	actions        messageActions
 	streamBody     *streamBodyCache
 	markdownReflow *markdownReflowCache
 	// thought is the renderer's retained body of its active thought; nil
@@ -162,7 +165,7 @@ func (c renderContext) markdownContent(message conversation.ChatMessage) string 
 func renderUserMessage(msg conversation.ChatMessage, ctx renderContext, suppressHeader bool) messageLines {
 	var ml messageLines
 	referenceLabels := userReferenceLabels(msg.Content, msg.ReferenceLabels)
-	header := buildUserHeader(ctx.username, rendering.FormatTimeLabel(msg.Time), ctx.innerW, suppressHeader)
+	header := buildUserHeader(ctx.username, rendering.FormatTimeLabel(msg.Time), ctx.innerW, suppressHeader, ctx.messageActions(msg)...)
 	if !header.IsZero() {
 		ml.lines = append(ml.lines, header.PlainText())
 		ml.native = append(ml.native, header)
@@ -194,7 +197,8 @@ func renderUserMessage(msg conversation.ChatMessage, ctx renderContext, suppress
 		ml.appendInputLabel(start, width, " · Cancelled")
 	}
 	if ctx.brief && !msg.PendingSteering {
-		ml.markAuthored(start, width, msg.Time)
+		ml.actionsLast = ctx.actions.touch
+		ml.markAuthored(start, width, msg.Time, ctx.messageActions(msg)...)
 	}
 	for _, line := range ml.native[start:] {
 		ml.lines = append(ml.lines, line.PlainText())
@@ -211,7 +215,7 @@ func waitingBodyWidth(width, frame int) int {
 }
 
 // appendInputLabel decorates the rendered body, never its source or author header.
-func (ml *messageLines) appendInputLabel(start, bodyWidth int, suffix string) {
+func (ml *messageLines) appendInputLabel(start, bodyWidth int, suffix string, actions ...RowSpan) {
 	if len(ml.native) == start {
 		ml.native = append(ml.native, PaintLine{})
 	}
@@ -227,15 +231,24 @@ func (ml *messageLines) appendInputLabel(start, bodyWidth int, suffix string) {
 			last.Spans = last.Spans[:len(last.Spans)-1]
 		}
 	}
-	if used := last.VisibleWidth(); used+rendering.VisibleWidth(suffix) <= bodyWidth && last.picture == nil {
-		last.Spans = append(slices.Clip(last.Spans), RowSpan{Text: suffix, Role: ui.ColorMuted})
+	label := append([]RowSpan{{Text: suffix, Role: ui.ColorMuted}}, actions...)
+	// fill moves the actions to the end of a row that has used cells.
+	fill := func(used int) {
+		if free := bodyWidth - used - (PaintLine{Spans: label}).VisibleWidth(); ml.actionsLast && len(actions) > 0 && free > 0 {
+			label[0].Text += strings.Repeat(" ", free)
+		}
+	}
+	if used := last.VisibleWidth(); used+(PaintLine{Spans: label}).VisibleWidth() <= bodyWidth && last.picture == nil && !last.code {
+		fill(used)
+		last.Spans = append(slices.Clip(last.Spans), label...)
 		if last.prose != nil {
 			last.prose = last.prose.shifted(0)
 			last.setBlockWidth(used)
 		}
 	} else {
-		label := PaintLine{SourceAware: true, Spans: []RowSpan{{Text: strings.TrimSpace(suffix), Role: ui.ColorMuted}}}
-		ml.native = append(ml.native, wrapPaintLine(label, bodyWidth)...)
+		label[0].Text = strings.TrimSpace(suffix)
+		fill(0)
+		ml.native = append(ml.native, wrapPaintLine(PaintLine{SourceAware: true, Spans: label}, bodyWidth)...)
 	}
 }
 
@@ -396,7 +409,7 @@ func renderAssignmentMessage(msg conversation.ChatMessage, ctx renderContext, su
 func renderAssistantMessage(msg conversation.ChatMessage, ctx renderContext, suppressHeader bool) messageLines {
 	var ml messageLines
 	timeLabel := rendering.FormatTimeLabel(msg.Time)
-	header := buildAssistantHeader(msg.ModelID, msg.Incomplete, timeLabel, ctx.innerW, suppressHeader)
+	header := buildAssistantHeader(msg.ModelID, msg.Incomplete, timeLabel, ctx.innerW, suppressHeader, ctx.messageActions(msg)...)
 	if !header.IsZero() {
 		ml.lines = append(ml.lines, header.PlainText())
 		ml.native = append(ml.native, header)
@@ -430,8 +443,19 @@ func renderAssistantMessage(msg conversation.ChatMessage, ctx renderContext, sup
 		bodyLines = []string{""}
 		bodyNative = []PaintLine{buildPlainBodyLine("")}
 	}
+	start := len(ml.native)
 	ml.lines = append(ml.lines, bodyLines...)
 	ml.native = append(ml.native, bodyNative...)
+	if actions := ctx.messageActions(msg); ctx.brief && len(actions) > 0 {
+		// The compact view has no header, so the time and its actions follow
+		// the words.
+		ml.actionsLast = ctx.actions.touch
+		ml.appendInputLabel(start, ctx.contentWidth, briefTime(msg.Time), actions...)
+		ml.lines = ml.lines[:start]
+		for _, line := range ml.native[start:] {
+			ml.lines = append(ml.lines, line.PlainText())
+		}
+	}
 	return ml
 }
 

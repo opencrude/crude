@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"time"
 
 	"crude/agent/voice"
 	"crude/core/coreprotocol"
@@ -14,6 +15,9 @@ import (
 // voiceUpBacklog bounds the device messages waiting for a voice activity:
 // about two seconds of 20 ms microphone frames.
 const voiceUpBacklog = 100
+
+// voiceFarewell bounds the wait for a device that read the last message.
+const voiceFarewell = 5 * time.Second
 
 func (c *Connection) serveLive(ctx context.Context, s corewire.Stream, reader *corewire.Reader, open coreprotocol.Open, rest []byte) {
 	if open.Topic != coreprotocol.TopicVoice || !validID(open.ID) {
@@ -71,6 +75,25 @@ func (c *Connection) serveVoice(ctx context.Context, s corewire.Stream, reader *
 			select {
 			case up <- m:
 			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	// The end of this handler resets the stream, and a reset can overtake the
+	// last message: the saved file, or the reason of a failure. Let the device
+	// read it and leave first.
+	defer func() {
+		late := time.NewTimer(voiceFarewell)
+		defer late.Stop()
+		for {
+			select {
+			case _, open := <-up:
+				if !open {
+					return
+				}
+			case <-ctx.Done():
+				return
+			case <-late.C:
 				return
 			}
 		}

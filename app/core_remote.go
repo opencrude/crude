@@ -180,6 +180,25 @@ func (h *coreRemote) Prepare(settings network.Settings) (*remoteListenerChange, 
 	return h.prepareLocked(config, interfaces)
 }
 
+// publish applies settings that are already on disk.
+func (h *coreRemote) publish(settings network.Settings) error {
+	change, err := h.Prepare(settings)
+	if err != nil {
+		return err
+	}
+	defer change.Abort()
+	return change.Commit()
+}
+
+// remoteAccessChanged reports a change that needs new listeners. Only such a
+// change may fail because of a port: a busy port must not refuse or drop an
+// unrelated setting, such as a proxy or an account.
+func remoteAccessChanged(before, after network.Settings) bool {
+	old, oldErr := remoteListenerConfig(before)
+	next, err := remoteListenerConfig(after)
+	return oldErr != nil || err != nil || old != next
+}
+
 func (h *coreRemote) prepareLocked(config coreprotocol.RemoteAccessConfig, interfaces []network.RemoteInterface) (*remoteListenerChange, error) {
 	c := &remoteListenerChange{host: h, config: config, interfaces: interfaces}
 	if !config.Enabled {

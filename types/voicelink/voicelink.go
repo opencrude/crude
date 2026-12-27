@@ -17,6 +17,11 @@ const (
 	// runs it with a live speech model or by relaying transcription and
 	// speech around the agent's own model; Ready says which.
 	ActivityConverse = "converse"
+	// ActivityListen hears the microphone for an agent: it writes down what
+	// is said, saves the sound, or both. Up.Flush ends it.
+	ActivityListen = "listen"
+	// ActivityPlay plays an audio file of the project.
+	ActivityPlay = "play"
 )
 
 // The engines of a conversation.
@@ -48,6 +53,12 @@ type Start struct {
 	// PushToTalk means the shell ends each turn (Up.Commit or Up.Flush).
 	// Otherwise the core detects turns and the person can interrupt.
 	PushToTalk bool `json:"push_to_talk,omitempty"`
+	// Path is the absolute path of the file that play reads and listen saves.
+	Path string `json:"path,omitempty"`
+	// Transcribe writes down what listen hears.
+	Transcribe bool `json:"transcribe,omitempty"`
+	// PauseMS is the silence that ends a turn; zero is the usual timing.
+	PauseMS int `json:"pause_ms,omitempty"`
 	// Prompt lists names and terms that may occur, for transcription.
 	Prompt string `json:"prompt,omitempty"`
 	// History is the recent text of the conversation, oldest first.
@@ -76,7 +87,8 @@ type Up struct {
 	PlayedMS int64 `json:"played_ms,omitempty"`
 	// Commit ends the person's turn with push to talk.
 	Commit bool `json:"commit,omitempty"`
-	// CallID and Output answer a Down.Call with the agent's reply.
+	// CallID and Output answer a Down.Call with the agent's reply. Output
+	// without CallID is the reply to a request from before this call.
 	CallID string `json:"call_id,omitempty"`
 	Output string `json:"output,omitempty"`
 	// Tell gives the live speech model a message to speak about (agent
@@ -97,6 +109,8 @@ type Down struct {
 	// Call asks the shell to hand a request to the agent and answer with
 	// Up.CallID and Up.Output.
 	Call *Call `json:"call,omitempty"`
+	// Saved is the file that listen wrote.
+	Saved *Saved `json:"saved,omitempty"`
 	// Spoken means all text up to the last Flush was spoken.
 	Spoken bool `json:"spoken,omitempty"`
 	// Interrupted means the person started to speak: stop playback now.
@@ -120,6 +134,16 @@ type Ready struct {
 	Listener string `json:"listener,omitempty"`
 }
 
+// Saved is a recording that was written to a file.
+type Saved struct {
+	Path    string  `json:"path"`
+	Seconds float64 `json:"seconds"`
+	Bytes   int     `json:"bytes"`
+	// Peak is the level of the loudest part in dBFS. A silent microphone
+	// stays below -70.
+	Peak float64 `json:"peak_dbfs"`
+}
+
 // Text is a transcript piece. Final marks the last version of an item;
 // Replace means Text replaces what came before for the same item.
 type Text struct {
@@ -127,6 +151,9 @@ type Text struct {
 	Final   bool   `json:"final,omitempty"`
 	Replace bool   `json:"replace,omitempty"`
 	ItemID  string `json:"item_id,omitempty"`
+	// Voice is the recording of a final turn, a reference of the agent's
+	// session, when the agent's model can hear.
+	Voice string `json:"voice,omitempty"`
 }
 
 // Call is a request the live speech model hands to the agent.

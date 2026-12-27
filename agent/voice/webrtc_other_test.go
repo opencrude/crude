@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"crude/internal/audio"
 	"crude/internal/network"
@@ -57,8 +58,16 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 			SDP     string         `json:"sdp"`
 			Session map[string]any `json:"session"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&offer); err != nil || offer.Session["type"] != "quicksilver" {
-			t.Errorf("offer: %v session %v", err, offer.Session)
+		// The real service refuses a call without this header.
+		if got := r.Header.Get("OpenAI-Alpha"); got != "quicksilver=v2" {
+			t.Errorf("OpenAI-Alpha = %q", got)
+		}
+		if err := json.NewDecoder(r.Body).Decode(&offer); err != nil {
+			t.Errorf("offer: %v", err)
+		}
+		session, _ := json.Marshal(offer.Session)
+		if want := `{"audio":{"output":{"voice":"juniper"}},"delegation":{"type":"client"},"initial_items":[{"content":[{"text":"Hello.","type":"input_text"}],"role":"user","type":"message"},{"content":[{"text":"Hi.","type":"output_text"}],"role":"assistant","type":"message"}],"instructions":"voice"}`; string(session) != want {
+			t.Errorf("session %s\n   want %s", session, want)
 		}
 		loopbackCandidates(t, "Crude", offer.SDP)
 		settings := webrtc.SettingEngine{}
@@ -113,13 +122,13 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 		_ = pc.SetLocalDescription(answer)
 		<-gathered
 		loopbackCandidates(t, "the peer", pc.LocalDescription().SDP)
-		w.Header().Set("Location", "/v1/realtime/calls/rtc_test")
+		w.Header().Set("Location", "/v1/realtime/calls/live_test")
 		w.Header().Set("Content-Type", "application/sdp")
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(pc.LocalDescription().SDP))
 	})
-	mux.HandleFunc("/v1/realtime", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("call_id") != "rtc_test" || r.Header.Get("Authorization") != "Bearer test-key" {
+	mux.HandleFunc("/v1/live/live_test", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("OpenAI-Alpha") != "quicksilver=v2" || r.Header.Get("Authorization") != "Bearer test-key" {
 			t.Errorf("sideband %s", r.URL)
 		}
 		conn, err := websocket.Accept(w, r, nil)
@@ -127,6 +136,11 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 			return
 		}
 		ctx := r.Context()
+		serverSend(ctx, conn, map[string]any{"type": "session.started", "session": map[string]any{"status": "active"}})
+		serverSend(ctx, conn, map[string]any{"type": "input_transcript.added", "item": map[string]any{"text": "Deploy it"}})
+		serverSend(ctx, conn, map[string]any{"type": "delegation.created", "item": map[string]any{
+			"id": "d1", "type": "delegation", "target": "client", "content": []any{map[string]any{"type": "input_text", "text": "Deploy it"}},
+		}})
 		for {
 			_, data, err := conn.Read(ctx)
 			if err != nil {
@@ -135,9 +149,9 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 			var m map[string]any
 			_ = json.Unmarshal(data, &m)
 			sideband <- m
-			if m["type"] == "session.update" {
-				serverSend(ctx, conn, map[string]any{"type": "conversation.input_transcript.delta", "delta": "Deploy it"})
-				serverSend(ctx, conn, map[string]any{"type": "conversation.handoff.requested", "handoff_id": "h1", "item_id": "i1", "input_transcript": "Deploy it"})
+			if m["type"] == "delegation.context.append" {
+				serverSend(ctx, conn, map[string]any{"type": "output_transcript.added", "item": map[string]any{"text": "It is live."}})
+				serverSend(ctx, conn, map[string]any{"type": "turn.done", "turn": map[string]any{"role": "assistant", "transcript": "It is live."}})
 			}
 		}
 	})
@@ -150,32 +164,35 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 	}()
 
 	c := client(t, "chatgpt", srv.URL+"/backend-api/codex", Realtime)
-	c.service.Sideband = strings.Replace(srv.URL, "http", "ws", 1) + "/v1/realtime"
+	c.service.Sideband = strings.Replace(srv.URL, "http", "ws", 1) + "/v1/live"
 	c.mediaIP = net.IP.IsLoopback
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	conv, err := c.Converse(ctx, ConversationConfig{Instructions: "voice"})
+	conv, err := c.Converse(ctx, ConversationConfig{Instructions: "voice", Voice: "juniper", History: []Line{{Text: "Hello."}, {Assistant: true, Text: "Hi."}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conv.Close()
-	if m := <-sideband; m["type"] != "session.update" {
-		t.Fatalf("first sideband event %v", m)
-	}
 	call := nextEvent(t, conv, EventCall)
-	if call.CallID != "h1" || call.Name != "ask_agent" || !strings.Contains(call.Arguments, "Deploy it") {
+	if call.CallID != "d1" || call.Name != "ask_agent" || !strings.Contains(call.Arguments, "Deploy it") {
 		t.Fatalf("hand-off %+v", call)
 	}
-	if err := conv.Answer("h1", "Deployed."); err != nil {
+	long := strings.Repeat("Deployé. ", 90)
+	if err := conv.Answer("d1", long); err != nil {
 		t.Fatal(err)
 	}
-	for m := range sideband {
-		if m["type"] == "conversation.handoff.append" {
-			if m["handoff_id"] != "h1" || m["output_text"] != "Deployed." {
-				t.Fatalf("append %v", m)
-			}
-			break
+	for got := ""; got != long; {
+		m := <-sideband
+		text := m["content"].([]any)[0].(map[string]any)["text"].(string)
+		if m["type"] != "delegation.context.append" || m["delegation_item_id"] != "d1" || m["channel"] != "speakable" || len(text) > 500 || !utf8.ValidString(text) {
+			t.Fatalf("append %v", m)
 		}
+		if got += text; !strings.HasPrefix(long, got) {
+			t.Fatalf("the answer arrived as %q", got)
+		}
+	}
+	if e := nextEvent(t, conv, EventReplyDone); e.Err != nil {
+		t.Fatal(e.Err)
 	}
 	if e := nextEvent(t, conv, EventAudio); len(e.Audio) == 0 {
 		t.Fatal("no model audio over the media track")
@@ -199,7 +216,7 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 func TestVoiceCustomGatewayKeepsItsOwnSideband(t *testing.T) {
 	c := client(t, "chatgpt", "https://gateway.invalid/backend-api/codex", Realtime)
 	u, err := c.sidebandEndpoint()
-	if err != nil || u.String() != "wss://gateway.invalid/v1/realtime" {
+	if err != nil || u.String() != "wss://gateway.invalid/v1/live" {
 		t.Fatalf("custom sideband: %v %v", u, err)
 	}
 	c.account.BaseURL = "https://chatgpt.com/backend-api/codex"

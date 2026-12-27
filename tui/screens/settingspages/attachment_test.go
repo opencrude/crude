@@ -54,7 +54,7 @@ func TestAttachmentOpenGeneralFieldChoicesAndSearch(t *testing.T) {
 func TestAttachmentOpenSparseFormEditsPreserveSiblings(t *testing.T) {
 	for _, scope := range []setting.Scope{setting.ScopeApplication, setting.ScopeWorkspace} {
 		t.Run(string(scope), func(t *testing.T) {
-			app := setting.App{UI: setting.UI{AttachmentOpen: "file-manager", SidebarWidth: 42, ShowIcons: new(true), CompactMode: true, MessageDelay: 15, AnimationsEnabled: true}}
+			app := setting.App{UI: setting.UI{AttachmentOpen: "file-manager", SidebarWidth: 42, ShowIcons: new(true)}}
 			setting.ApplyAppDefaults(&app)
 			stored := setting.WorkspaceOverrides{UI: json.RawMessage(`{"show_hidden_files":true}`), Editor: json.RawMessage(`{"tab_size":8}`)}
 			current := app

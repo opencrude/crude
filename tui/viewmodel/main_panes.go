@@ -510,26 +510,33 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 	sess, proj := m.sessionProjectionForAgent(id)
 	v.deck.projection = proj
 	model := m.paneComposer(sess)
-	inputH, inputW, inset := 0, body.W, 0
+	inputH, inputW := 0, body.W
+	line := m.voiceLine(id)
 	showDeck := proj != nil && proj.deck.IsOpen() && p.ownsSessionChrome(g.id, sess)
 	active := id == m.activeAgentTabID()
 	phone := m.phoneChrome() && active
+	// A keyboard over a sideways phone can leave three rows or fewer. The
+	// person types or speaks then, so the composer gets them, as one line.
+	strip := phone && body.H > 0 && body.H <= phoneStripRows
+	field := phone && !strip
 	var action, target string
-	if active && (phone || !m.compactShell()) && !m.termDockOwnsKeys() && !m.sessionDeckCapturesInput() {
+	if active && (phone || !m.compactShell() || m.voiceConversation(id)) && !m.termDockOwnsKeys() && !m.sessionDeckCapturesInput() {
 		primary := m.compactPrimary()
-		if phone || primary.Action == "phone.send" {
+		if field || primary.Action == "phone.send" || isVoiceButton(primary.Action) {
 			action, target = primary.Action, primary.TargetID
+		}
+		if strip && line.Active && (body.H < phoneStripRows || model != nil && model.HasDraftText()) {
+			action, target = voiceFooterAction, m.voiceTarget() // one place: End, and Enter sends
 		}
 	}
 	if (node.State == nil || !node.State.Completed) && model != nil && (sess == nil || p.ownsSessionComposer(g.id, sess)) {
-		if phone {
-			// The phone composer places its field on the phone margin.
-			inset, inputW = 0, body.W
-		}
-		model.SetPhoneComposer(phone)
-		model.SetInlineSend(!m.compactShell())
+		model.SetPhoneComposer(field)
+		model.SetBare(strip && body.H == 1)
+		model.SetInlineSend(strip || !m.compactShell())
 		limit := body.H / 3
-		if phone {
+		if strip {
+			limit = body.H
+		} else if phone {
 			// The phone field has four rows of chrome; it grows to six
 			// lines of text, up to half the screen, then scrolls.
 			limit = body.H / 2
@@ -539,6 +546,9 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 			limit = body.H / 2
 		}
 		inputH = min(model.ShellHeight(inputW), max(0, limit))
+		if rows := shellinput.VoiceRows(field, line, model.ShellHeight(inputW)); rows > inputH && !model.HasDraftText() {
+			inputH = max(inputH, min(rows, limit))
+		}
 	}
 	deckH := 0
 	// Session decks have one exact owner even when root and child are both
@@ -581,16 +591,19 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 	if inputH > 0 {
 		model.SetSpinFrame(m.SpinFrame)
 		v.input.Bind(model)
-		if v.input.SetComposerAction(phone, action, target) {
+		if v.input.SetComposerAction(field, action, target) {
 			m.rootHost.MarkComponentPaint(v.input.ID())
 		}
-		if v.input.SetAttach(phone && m.viewer.hosted != nil && m.viewer.hosted.CanPickFiles()) {
+		if v.input.SetAttach(field && m.viewer.hosted != nil && m.viewer.hosted.CanPickFiles()) {
 			m.rootHost.MarkLayout()
 		}
 		steering, blocking, parked := m.composerRunMode(node)
 		v.input.SetHint(workspace.AgentDisplayLabel(node), steering, blocking || parked && !node.IsOrchestrator(), m.menuShortcut("file.attach"))
+		if v.input.SetVoice(line) {
+			m.rootHost.MarkComponentPaint(v.input.ID())
+		}
 		v.input.SetWidth(inputW)
-		r := ui.Rect{X: inset, Y: body.Y + chatH + deckH, W: inputW, H: inputH}
+		r := ui.Rect{Y: body.Y + chatH + deckH, W: inputW, H: inputH}
 		g.add(v.input, r)
 		g.input = g.screen(r)
 	}

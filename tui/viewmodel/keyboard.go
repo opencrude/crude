@@ -107,7 +107,7 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	if msg.Code == tea.KeyEsc && m.voice.activity != "" && m.focusedPopup() == nil && !m.terminalOwnsKeys() && !m.sessionDecisionPending() && !m.settingsWindowActive() && !m.sessionDeckCapturesInput() && m.focusTarget() == FocusInput {
+	if msg.Code == tea.KeyEsc && m.voice.running() && m.focusedPopup() == nil && !m.terminalOwnsKeys() && !m.sessionDecisionPending() && !m.settingsWindowActive() && !m.sessionDeckCapturesInput() && m.focusTarget() == FocusInput {
 		m.stopVoice()
 		return m, nil
 	}
@@ -872,6 +872,9 @@ func (m *App) dispatchChatKey(msg tea.KeyPressMsg, cmds *[]tea.Cmd) (tea.Model, 
 	// and never send this keypress, so the two paths cannot double-insert.
 	if ui.IsPasteChord(msg) {
 		return m, m.beginInputClipboardPaste(m.sessionDraft(), clipboardAsyncPasteInputImageFirst)
+	}
+	if cmd, spoken := m.voiceEnter(msg); spoken {
+		return m, cmd
 	}
 	switch msg.String() {
 	case "ctrl+alt+e":

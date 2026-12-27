@@ -36,6 +36,10 @@ type Screen struct {
 	action, target string
 	phone          bool
 	attach         bool // the viewer can offer files from its device
+	voice          VoiceLine
+	panel          bool          // the conversation has its whole panel
+	controls       VoiceControls // of the panel
+	controlsX      int           // first column that the panel's state leaves free
 }
 
 type draftHint struct {
@@ -221,13 +225,25 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if s.model != nil {
 		s.model.LayoutShell(r.W, r.H)
 		if s.phone {
+			s.panel = false
 			s.layoutPhoneControls(ctx, r)
+			s.actions.End()
+			return
+		}
+		if s.panel = s.voiceShown() && r.H >= voicePanelRows; s.panel {
+			s.layoutVoice(ctx, r)
 			s.actions.End()
 			return
 		}
 		if b := s.model.ComposerActionBounds(r.W, r.H); !b.Empty() && s.action != "" {
 			label, style := input.SendControl(s.tokens, "")
-			if s.hint.steering {
+			if voice, ok := voiceButtons[s.action]; ok {
+				label = voice.icon.Prefix(s.tokens.NerdFont(), voice.label)
+				style.Tooltip = voice.tip
+				if s.action == ActionEndTalk {
+					style.Ink = ui.ColorError
+				}
+			} else if s.hint.steering {
 				label, style = input.SendControl(s.tokens, "Note")
 				style.Tooltip = "Send follow-up"
 			}
@@ -252,6 +268,12 @@ func (s *Screen) layoutPhoneControls(ctx ui.LayoutContext, r ui.Rect) {
 		return
 	}
 	id, icon, fill, tip := s.action, ui.ActionIcon{Text: "↑", Nerd: "\uf1d8"}.ForFont(nerd), ui.ColorAccent, "Send"
+	if voice, ok := voiceButtons[id]; ok {
+		icon, tip = ui.ActionIcon{Text: voice.touch, Nerd: voice.icon.Nerd}.ForFont(nerd), voice.tip
+		if id == ActionEndTalk {
+			fill = ui.ColorError
+		}
+	}
 	switch id {
 	case "phone.stop":
 		icon, fill, tip = ui.ActionIcon{Text: "■", Nerd: "\uf04d"}.ForFont(nerd), ui.ColorError, "Stop"
@@ -297,6 +319,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 		ctx.Focused = false // a quiet field, with its placeholder
 	}
 	s.model.PaintShell(buf, ox+b.X, oy+b.Y, b.W, b.H, ctx)
+	s.paintVoice(buf, ox+b.X, oy+b.Y, ctx)
 	if s.model.Sending() {
 		// The submitted draft stays intact until the core's receipt; dim it so
 		// Enter is acknowledged on the very next frame. The chat status strip

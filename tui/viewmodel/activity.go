@@ -144,6 +144,9 @@ func (m *App) setActivity(view activitybar.View, showContent bool) {
 		}
 	}
 	m.refreshActivityList()
+	if m.Tree != nil && m.activity.width > 0 && view != activitySettings {
+		m.Tree.Width = m.activity.width
+	}
 	if state, exists := m.activity.toolLayout.Views[view.ID()]; exists {
 		if state.Width > 0 {
 			m.Tree.Width = state.Width
@@ -702,15 +705,15 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			return m.toggleAgentAccess(id)
 		}
 		return nil
-	case "chat.read-aloud":
-		if renderer := m.activeMsgList(); renderer != nil && m.voice.activity == "" && m.chat.speechAvailable {
-			id, text := renderer.LastReply()
-			key, _ := action.Payload.(string)
-			if id != "" && key == m.activeAgentTabID()+"\x00"+id {
-				return m.readAloud(text)
-			}
-		}
+	case chatprojection.CopyMessageActionID:
+		key, _ := action.Payload.(string)
+		agent, id, _ := strings.Cut(key, "\x00")
+		m.copyMessage(agent, id)
 		return nil
+	case chatprojection.ReadAloudActionID:
+		key, _ := action.Payload.(string)
+		agent, id, _ := strings.Cut(key, "\x00")
+		return m.toggleReadMessage(agent, id)
 	case "chat.stop":
 		target := m.currentStopTarget(m.activeAgentTabID())
 		if key, ok := action.Payload.(string); ok && key != "" && key == target.key() {
@@ -781,7 +784,7 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 	case "terminal.picker":
 		m.openTerminalPicker()
 		return nil
-	case "phone.send", "phone.stop":
+	case "phone.send", "phone.stop", voiceTalkAction, voiceTurnAction, voiceFooterAction, voiceTurnsAction:
 		target, _ := action.Payload.(string)
 		return m.runCompactAction(action.ID, target)
 	case "phone.attach":

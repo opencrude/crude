@@ -74,5 +74,23 @@ func CodexRoleModel(role string, account provider.Account) string {
 	return model
 }
 
+// ErrandReady reports whether Errand has a model of its own: a chosen one, or
+// the background model of a ChatGPT account. The helpers that run on Errand's
+// connection are then on, unless the person turned one off. A heavy Main Agent
+// model is not a reason to start them.
+func ErrandReady(app App) bool {
+	errand := app.Agents.Categories[ErrandRoleID]
+	if errand.AccountID != "" && errand.Model != "" {
+		_, saved := app.Accounts[errand.AccountID]
+		return saved
+	}
+	id := errand.AccountID
+	if id == "" {
+		id = app.Agents.Categories["default"].AccountID
+	}
+	account, saved := app.Accounts[id]
+	return saved && errand.Model == "" && CodexRoleModel(ErrandRoleID, account) != ""
+}
+
 // CodexRoleDefaultName names the source of a CodexRoleModel in Settings.
 const CodexRoleDefaultName = "ChatGPT default"

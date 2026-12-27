@@ -1059,15 +1059,12 @@ type UI struct {
 	UsageAccount                    string `json:"usage_account,omitempty"`
 	// ShowUsageRing shows the plan usage ring around the Errand star. Off
 	// also stops the header's usage reads. It is application-only.
-	ShowUsageRing     *bool `json:"show_usage_ring,omitempty"`
-	ShowHiddenFiles   *bool `json:"show_hidden_files,omitempty"`
-	ShowIcons         *bool `json:"show_icons,omitempty"`
-	UseNerdFont       *bool `json:"use_nerd_font,omitempty"`
-	ShowGitStatus     *bool `json:"show_git_status,omitempty"`
-	ShowDiagnostics   *bool `json:"show_diagnostics,omitempty"`
-	CompactMode       bool  `json:"compact_mode,omitempty"`
-	MessageDelay      int   `json:"message_delay,omitempty"`
-	AnimationsEnabled bool  `json:"animations_enabled,omitempty"`
+	ShowUsageRing   *bool `json:"show_usage_ring,omitempty"`
+	ShowHiddenFiles *bool `json:"show_hidden_files,omitempty"`
+	ShowIcons       *bool `json:"show_icons,omitempty"`
+	UseNerdFont     *bool `json:"use_nerd_font,omitempty"`
+	ShowGitStatus   *bool `json:"show_git_status,omitempty"`
+	ShowDiagnostics *bool `json:"show_diagnostics,omitempty"`
 	// ContextHelp is compact, expanded, or off. Full Help remains available.
 	ContextHelp string `json:"context_help,omitempty"`
 	// AttachmentOpen selects the destination for opening chat attachments.

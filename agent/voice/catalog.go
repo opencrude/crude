@@ -1,6 +1,7 @@
 package voice
 
 import (
+	"cmp"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -48,7 +49,7 @@ type Service struct {
 	// URL (https:, wss:) is used as written.
 	Path string `json:"path"`
 	// Dialect selects a variant inside a wire family (realtime: "ga",
-	// "beta", "quicksilver").
+	// "grok", "beta", "live").
 	Dialect string `json:"dialect,omitempty"`
 	// Body and Fields are request templates. A string value that is exactly
 	// "{name}" takes the request's typed value and is dropped when empty;
@@ -101,6 +102,9 @@ type Service struct {
 	SidebandOrigin string `json:"sideband_origin,omitempty"`
 	// TextRole is the chat role that carries text to speak (chat-audio).
 	TextRole string `json:"text_role,omitempty"`
+	// OwnTurns marks a live model that decides by itself when the person
+	// finished. It answers at a pause, so it cannot wait for push to talk.
+	OwnTurns bool `json:"own_turns,omitempty"`
 	// Probe marks a service that the connection's API format suggests but
 	// the catalog cannot confirm. Automatic never picks it; a person may.
 	Probe bool `json:"probe,omitempty"`
@@ -156,8 +160,11 @@ func (v Voice) Label() string {
 
 // Offer is the voice services one provider gives its accounts.
 type Offer struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Checked is the day (YYYY-MM-DD) when somebody last compared the offer
+	// with the provider's documentation. docs/reference/voice.md says how.
+	Checked   string   `json:"checked"`
 	Templates []string `json:"templates,omitempty"`
 	Hosts     []string `json:"hosts,omitempty"`
 	// Protocols matches custom accounts by their API format (Probe offers).
@@ -207,7 +214,7 @@ func loadCatalog() []Offer {
 }
 
 var wires = map[Kind][]string{
-	Speech:        {WireREST, WireChatAudio, WireGemini, WireRealtime},
+	Speech:        {WireREST, WireChatAudio, WireGemini, WireRealtime, WireWebRTC},
 	Transcription: {WireMultipart, WireChatAudio, WireGemini, WireRealtime},
 	Realtime:      {WireRealtime, WireGeminiLive, WireWebRTC},
 }
@@ -219,6 +226,9 @@ func validateCatalog(offers []Offer) error {
 			return fmt.Errorf("voice: catalog offer %q is missing or repeated", offer.ID)
 		}
 		seen[offer.ID] = true
+		if _, err := time.Parse(time.DateOnly, offer.Checked); err != nil {
+			return fmt.Errorf("voice: %s has no day of its last check: %w", offer.ID, err)
+		}
 		for _, kind := range Kinds {
 			s := offer.Service(kind)
 			if s == nil {
@@ -318,6 +328,9 @@ func (s Service) AutomaticModel(now time.Time) string {
 	}
 	return ""
 }
+
+// ModelName is how a person reads a model.
+func (s Service) ModelName(id string) string { return cmp.Or(s.Model(id).Name, id) }
 
 // VoicesFor lists the voices a model can use.
 func (s Service) VoicesFor(model string) []Voice {

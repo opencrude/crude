@@ -207,7 +207,8 @@ func (m *App) compactFooter(panels []shellfooter.Segment) (dock, right []shellfo
 		edit.Priority = -1
 		right = append(right, edit)
 	}
-	if primary := m.compactPrimary(); primary.Text != "" {
+	// The footer already has the controls of a running conversation.
+	if primary := m.compactPrimary(); primary.Text != "" && (m.voice.activity == "" || !isVoiceButton(primary.Action)) {
 		if primary.Compact != "" && (m.usableWidth() < 40 || len(right) > 3) {
 			primary.Text = primary.Compact
 		}
@@ -231,6 +232,13 @@ func (m *App) compactPrimary() shellfooter.Segment {
 	draft := m.composer.input
 	s.Text = "Send"
 	if !draft.HasDraftText() {
+		talk, canTalk := m.voicePrimary(id)
+		if canTalk && m.voice.activity != "" {
+			return talk // a running conversation keeps the button
+		}
+		if canTalk && (!m.compactShell() || m.currentStopTarget(id).agent == "") && (node == nil || node.State == nil || !node.State.Cancelling) {
+			return talk // the desktop has Stop beside the activity
+		}
 		if node != nil && node.State != nil && node.State.Cancelling {
 			s.Text = "Stopping…"
 		} else if target := m.currentStopTarget(id); target.agent != "" {
@@ -252,7 +260,15 @@ func (m *App) compactPrimary() shellfooter.Segment {
 
 // The posted action must still belong to the same draft, file, or exact run.
 func (m *App) runCompactAction(action, target string) tea.Cmd {
-	if !m.compactShell() && action != "phone.send" || m.compactShell() && m.sidebarHostVisible() || m.focusedPopup() != nil || m.termDockOwnsKeys() || m.sessionDeckCapturesInput() {
+	if action == voiceTurnsAction && target == m.voiceTarget() {
+		return m.switchVoiceTurns()
+	}
+	if action == voiceFooterAction && target == m.voiceTarget() {
+		m.stopVoice()
+		m.forceFrame()
+		return nil
+	}
+	if !m.compactShell() && action != "phone.send" && !isVoiceButton(action) || m.compactShell() && m.sidebarHostVisible() || m.focusedPopup() != nil || m.termDockOwnsKeys() || m.sessionDeckCapturesInput() {
 		return nil
 	}
 	if action == "phone.edit" {
@@ -264,6 +280,9 @@ func (m *App) runCompactAction(action, target string) tea.Cmd {
 	s := m.compactPrimary()
 	if s.Action != action || s.TargetID != target {
 		return nil
+	}
+	if isVoiceButton(action) {
+		return m.pressVoice(action)
 	}
 	switch action {
 	case "phone.save":

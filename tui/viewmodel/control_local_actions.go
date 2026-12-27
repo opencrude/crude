@@ -20,7 +20,7 @@ import (
 // final receipt bridge; Write describes local navigation, not completion.
 func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentID, action string, op ui.ControlOperation) (control.Effect, bool, error) {
 	switch action {
-	case "chat.access", "chat.stop", "chat.read-aloud", "phone.send", "phone.stop", voiceFooterAction, voiceTurnAction:
+	case "chat.access", "chat.stop", "chat.read-aloud", "phone.send", "phone.stop", voiceFooterAction, voiceTurnAction, voiceTalkAction, voiceTurnsAction:
 		return control.Authority, true, nil
 	case "workspace.jobs", "workspace.notices", "workspace.tools", "jobs.next", "jobs.previous":
 		return control.Write, false, nil

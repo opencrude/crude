@@ -53,6 +53,11 @@ func (m *App) handleProductControl(msg shellport.ControlRequestMsg) (tea.Cmd, bo
 		}
 		target.SessionID = r.Target.SessionID
 	}
+	if strings.HasPrefix(r.CommandID, "voice.") {
+		// Speech and the microphone need no place in the window. A person who
+		// answers a question or reads Settings can still hear an agent.
+		return m.handleVoiceControl(msg), true
+	}
 	if strings.HasPrefix(r.CommandID, "reader.") {
 		return m.handleReaderControl(msg, d, target), true
 	}
@@ -91,9 +96,6 @@ func (m *App) handleProductControl(msg shellport.ControlRequestMsg) (tea.Cmd, bo
 		if m.windowManager.Focused() != nil && !windowAction {
 			return fail(control.Denied, "floating owner owns input")
 		}
-	}
-	if strings.HasPrefix(r.CommandID, "voice.") {
-		return m.handleVoiceControl(msg), true
 	}
 	result := control.Result{State: control.Applied}
 	invalid := func(err error) (tea.Cmd, bool) { return fail(control.Invalid, err.Error()) }

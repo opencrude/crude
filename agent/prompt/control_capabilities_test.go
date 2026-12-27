@@ -7,16 +7,18 @@ import (
 
 // Measure only shipped policy. Machine paths, project instructions, profiles
 // and user input are not a budget to truncate. Bytes are not billed tokens.
+// The ceilings hold what every request must carry. The last raise (2026-12-27)
+// is the rule that agents may speak and listen, which the user asked for.
 func TestRootPolicyFootprint(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		opts RootOptions
 		max  int
 	}{
-		{"solo", RootOptions{}, 17_000},
-		{"orchestrator", RootOptions{MultiAgent: true}, 18_000},
-		{"plan", RootOptions{PlanMode: true}, 20_000},
-		{"workspace errand", RootOptions{WorkspaceAgent: true}, 19_500},
+		{"solo", RootOptions{}, 17_400},
+		{"orchestrator", RootOptions{MultiAgent: true}, 18_350},
+		{"plan", RootOptions{PlanMode: true}, 20_200},
+		{"workspace errand", RootOptions{WorkspaceAgent: true}, 19_750},
 	} {
 		sections := RootSections(tc.opts)
 		for i := range sections {

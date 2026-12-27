@@ -249,7 +249,7 @@ func (m *App) paletteCommandAvailable(id string) bool {
 	case "voice.read":
 		return m.voice.activity == voicelink.ActivitySpeak || m.promptAgentShown() && m.activeMsgList() != nil
 	case "voice.stop":
-		return m.voice.activity != ""
+		return m.voice.running()
 	case "prompt.history":
 		return m.composer.history != nil && m.activeAgentTabID() != ""
 	case "history.open":

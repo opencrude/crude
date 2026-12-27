@@ -230,6 +230,9 @@ func ApplyAppDefaults(s *App) {
 	if s.Safety.NotifyDangerous == "" {
 		s.Safety.NotifyDangerous = "on"
 	}
+	if s.Safety.AutoPermission.Enabled == "" && ErrandReady(*s) {
+		s.Safety.AutoPermission.Enabled = "on"
+	}
 	if s.LocalHistory.Enabled == "" {
 		s.LocalHistory.Enabled = "on"
 	}

@@ -22,6 +22,7 @@ import (
 	"crude/core/internal/resourcelane"
 	"crude/core/internal/saveorder"
 	"crude/core/remoteaccess"
+	"crude/core/shellaccess"
 
 	"crude/workspace/agentstate"
 	"crude/workspace/eventbus"
@@ -101,6 +102,7 @@ type Runtime struct {
 	diagnosticWG       sync.WaitGroup // registered under mu; joined before workspace DB close
 	watch              commandWatch
 	update             updateRuntime
+	access             *shellaccess.Shared // the one administrator approval
 }
 
 // coreGoroutineLimit bounds one goroutine dump in a diagnostics report.
@@ -123,7 +125,7 @@ func New(factory Factory, receiptPath string) (*Runtime, error) {
 		_ = journal.Close()
 		return nil, err
 	}
-	return &Runtime{factory: factory, lifetime: lifetimePolicy{buildID: buildinfo.ExecutableID()}, receipts: journal, performanceArchive: perfdata.ArchivePathIn(filepath.Dir(receiptPath)), workspaces: make(map[string]*actor), clients: make(map[string]*Connection), epochs: make(map[string]uint64), creating: make(map[string]*workspaceCreation), sessions: make(map[string]*Connection), uploads: NewReferenceUploads(filepath.Join(filepath.Dir(receiptPath), "media-staging")), analysisGovernor: analysis}, nil
+	return &Runtime{factory: factory, lifetime: lifetimePolicy{buildID: buildinfo.ExecutableID()}, receipts: journal, performanceArchive: perfdata.ArchivePathIn(filepath.Dir(receiptPath)), workspaces: make(map[string]*actor), clients: make(map[string]*Connection), epochs: make(map[string]uint64), creating: make(map[string]*workspaceCreation), sessions: make(map[string]*Connection), uploads: NewReferenceUploads(filepath.Join(filepath.Dir(receiptPath), "media-staging")), analysisGovernor: analysis, access: shellaccess.NewShared()}, nil
 }
 
 // SetPromptHistory installs the one application-owned history before clients
@@ -355,6 +357,7 @@ func (r *Runtime) Close() error {
 	for _, a := range actors {
 		a.close()
 	}
+	r.access.Close()
 	if r.idleRelease != nil {
 		r.idleRelease()
 	}

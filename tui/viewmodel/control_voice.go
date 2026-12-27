@@ -1,156 +1,284 @@
 package viewmodel
 
 import (
+	"cmp"
 	"encoding/json"
-	"reflect"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/agent/voice"
 	"crude/core/shellport"
-	"crude/tui/ui"
 	"crude/tui/voicecall"
 	"crude/types/control"
 	"crude/types/setting"
 	"crude/types/voicelink"
 )
 
-const voiceRequestOverlay ui.OverlayID = "voice-request"
+// voiceInput holds the arguments of every voice command. The catalog's schema
+// says which of them a command has.
+type voiceInput struct {
+	Text        string  `json:"text"`
+	AccountID   string  `json:"account_id"`
+	Model       string  `json:"model"`
+	Voice       string  `json:"voice"`
+	Style       string  `json:"style"`
+	Speed       float64 `json:"speed"`
+	Wait        *bool   `json:"wait"`
+	Seconds     int     `json:"seconds"`
+	WaitSeconds *int    `json:"wait_seconds"`
+	Path        string  `json:"path"`
+	Transcribe  *bool   `json:"transcribe"`
+	Vocabulary  string  `json:"vocabulary"`
+	CallID      string  `json:"call_id"`
+	From        int     `json:"from"`
+	Activity    string  `json:"activity"`
+	Engine      string  `json:"engine"`
+	Turns       string  `json:"turns"`
+	Opening     string  `json:"opening"`
+}
 
-// The product router has validated this shell, session and agent. Never
-// expose draft text, transcripts, account objects or carrier information.
+func (in voiceInput) route() setting.VoiceRoute {
+	return setting.VoiceRoute{AccountID: in.AccountID, Model: in.Model, Voice: in.Voice, Style: in.Style, Speed: in.Speed}
+}
+
+// handleVoiceControl runs a voice command of an agent. The router checked the
+// shell and the session. A command that changes a call names it, so it needs
+// no window revision. Never expose the draft, account objects or carrier
+// information; words are returned only to the agent whose job heard them.
 func (m *App) handleVoiceControl(msg shellport.ControlRequestMsg) tea.Cmd {
 	r := msg.Envelope.Request
-	id := r.Target.ResourceID
 	fail := func(code control.FaultCode, text string) tea.Cmd { return m.failShellControl(msg, code, text) }
 	reply := func(value any) tea.Cmd {
 		raw, _ := json.Marshal(value)
 		return m.replyShellControl(msg, control.Result{State: control.Applied, Output: raw})
 	}
-	node := m.ws.AgentMgr().Node(id)
-	if node == nil || node.State == nil {
+	id := cmp.Or(r.Target.ResourceID, r.Caller.AgentID)
+	node, owner := m.ws.AgentMgr().Node(id), m.ws.SessionForAgent(id)
+	if node == nil || node.State == nil || owner == nil {
 		return fail(control.Unavailable, "Open the agent in this window first.")
 	}
-	active := m.voice.activity != "" && m.voice.agentID == id
+	if owner.SessionID != r.Target.SessionID {
+		return fail(control.Denied, "Use an agent of your own session as the target.")
+	}
+	var in voiceInput
+	if err := decodeShellInput(r.Input, &in); err != nil {
+		return fail(control.Invalid, err.Error())
+	}
+	seconds := func(standard, most int) (time.Duration, bool) {
+		n := cmp.Or(in.Seconds, standard)
+		return time.Duration(n) * time.Second, n >= 1 && n <= most
+	}
 	switch r.CommandID {
 	case "voice.inspect":
-		if err := decodeShellInput(r.Input, &struct{}{}); err != nil {
-			return fail(control.Invalid, err.Error())
+		return reply(m.inspectVoice(id))
+	case "voice.say":
+		if strings.TrimSpace(in.Text) == "" {
+			return fail(control.Invalid, "Give the text to say.")
 		}
-		_, devices := m.voiceDevices()
-		snapshot := m.inspectShell()
-		out := map[string]any{"agent_id": id, "selected": id == m.activeAgentTabID(), "active": active, "device_available": devices, "revision": snapshot.Revision, "open_epoch": snapshot.OpenEpoch, "settings": m.ws.LoadAppSettings().Voice}
-		if active {
-			out["call_id"], out["activity"], out["state"], out["ready"], out["manual"] = m.voiceTarget(), m.voice.activity, m.voice.status.State, m.voice.status.Ready, m.voice.manual
+		if m.voiceConversation(id) {
+			return m.sayInConversation(msg, in.Text)
 		}
-		services := map[voice.Kind][]map[string]any{}
-		accounts := m.ws.AllAccounts()
-		for _, kind := range voice.Kinds {
-			for _, c := range voice.Offering(kind, accounts, time.Now()) {
-				services[kind] = append(services[kind], map[string]any{"account_id": c.AccountID, "label": c.Account, "model": c.Model, "voice": c.Voice, "speed": c.Service.SpeedFor(c.Model), "probe": c.Service.Probe})
-			}
-		}
-		out["services"] = services
-		return reply(out)
-	case "voice.start":
-		var in struct {
-			Activity string `json:"activity"`
-			Engine   string `json:"engine"`
-			Turns    string `json:"turns"`
-			Text     string `json:"text"`
-		}
-		if err := decodeShellInput(r.Input, &in); err != nil {
-			return fail(control.Invalid, err.Error())
-		}
-		if m.activeAgentTabID() != id {
-			return fail(control.Stale, "Use agent.select for this agent first.")
-		}
-		if m.voice.activity != "" {
-			return fail(control.Unavailable, "Voice is already active. Stop that call first.")
-		}
-		if _, ok := m.voiceDevices(); !ok {
-			return fail(control.Unavailable, "Connect a sound device to this window first.")
-		}
-		if in.Activity != voicelink.ActivityConverse && (in.Engine != "" || in.Turns != "") || in.Activity != voicelink.ActivitySpeak && in.Text != "" {
-			return fail(control.Invalid, "Use engine and turns for converse, or text for speak.")
-		}
-		if in.Engine != "" && in.Engine != setting.VoiceEngineRealtime && in.Engine != setting.VoiceEngineRelay || in.Turns != "" && in.Turns != setting.VoiceTurnsHandsFree && in.Turns != setting.VoiceTurnsPushToTalk {
-			return fail(control.Invalid, "Choose a listed engine and turn mode.")
-		}
-		cfg := m.ws.LoadAppSettings().Voice
-		manual := in.Turns == setting.VoiceTurnsPushToTalk || in.Turns == "" && cfg.PushToTalk()
-		name := m.agentName(node)
-		question, detail := "", ""
-		switch in.Activity {
-		case voicelink.ActivityConverse:
-			question = "Talk with " + name + "?"
-			detail = "The voice service receives microphone audio and recent chat. Spoken requests go to this agent."
-			if in.Engine == setting.VoiceEngineRelay || in.Engine == "" && cfg.Engine == setting.VoiceEngineRelay {
-				detail = "The listening service transcribes your speech. This agent receives the text. The speech service reads replies."
-			}
-		case voicelink.ActivityTranscribe:
-			question = "Dictate a message for " + name + "?"
-			detail = "The listening service receives microphone audio. Review the text before you send it."
-		case voicelink.ActivitySpeak:
-			if in.Text == "" && m.activeMsgList() != nil {
-				in.Text = m.activeMsgList().LastAssistantText()
-			}
+		return m.runVoiceJob(msg, &voiceJob{agentID: id, kind: voiceSay, text: in.Text, route: in.route()}, in)
+	case "voice.ask":
+		if m.voiceConversation(id) {
 			if strings.TrimSpace(in.Text) == "" {
-				return fail(control.Unavailable, "Supply text or open a chat with a reply.")
+				return fail(control.Invalid, "The person is in a conversation with you. Their words arrive as messages.")
 			}
-			question = "Read aloud for " + name + "?"
-			detail = "The speech service receives this text: " + in.Text
-		default:
-			return fail(control.Invalid, "Use converse, transcribe or speak.")
+			return m.sayInConversation(msg, in.Text)
 		}
-		seq, gen, epoch := m.voice.seq, m.workspaces.switchGen.Load(), m.composer.input.DraftEpoch()
-		frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{Title: "Start voice", Question: question, Detail: detail, DetailMaxLines: 4, Width: min(64, m.width-4), FocusedIndex: 1, Buttons: []ui.ConfirmButtonSpec{{Label: "Start", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}}})
-		m.openOneShotConfirm(voiceRequestOverlay, frame, func(index int) tea.Cmd {
-			if index != 0 {
-				return nil
-			}
-			if m.voice.seq != seq || m.workspaces.switchGen.Load() != gen || m.activeAgentTabID() != id || m.ws.AgentMgr().Node(id) != node || !reflect.DeepEqual(cfg, m.ws.LoadAppSettings().Voice) || in.Activity == voicelink.ActivityTranscribe && epoch != m.composer.input.DraftEpoch() {
-				m.Feedback.NotifyInfo("The chat or voice settings changed. Start voice again.")
-				return nil
-			}
-			if in.Activity == voicelink.ActivitySpeak {
-				return m.readAloud(in.Text)
-			}
-			if in.Activity == voicelink.ActivityTranscribe {
-				return m.toggleVoiceDictation()
-			}
-			return m.openVoice(in.Activity, id, voicelink.Start{Engine: in.Engine, PushToTalk: manual})
-		})
-		return reply(map[string]bool{"confirmation_requested": true})
-	default:
-		var in struct {
-			ID string `json:"call_id"`
+		limit, ok := seconds(60, 300)
+		if !ok {
+			return fail(control.Invalid, "seconds must be 1 to 300.")
 		}
-		if err := decodeShellInput(r.Input, &in); err != nil {
-			return fail(control.Invalid, err.Error())
+		return m.runVoiceJob(msg, &voiceJob{agentID: id, kind: voiceAsk, text: strings.TrimSpace(in.Text), route: in.route(), limit: limit,
+			start: voicelink.Start{Transcribe: true, PauseMS: voiceAskPause, Prompt: in.Vocabulary}}, in)
+	case "voice.listen", "voice.record":
+		if m.voiceConversation(id) {
+			return fail(control.Unavailable, "The person is in a conversation with you. Their words arrive as messages.")
 		}
-		if !active || in.ID != m.voiceTarget() {
-			return fail(control.Stale, "The voice activity changed. Use voice.inspect.")
+		limit, ok := seconds(60, voiceLongestSound)
+		if !ok {
+			return fail(control.Invalid, "seconds must be 1 to 1800. Record a longer time in parts.")
 		}
-		switch r.CommandID {
-		case "voice.stop":
-			m.stopVoice()
-		case "voice.end_turn":
-			if m.voice.call == nil || !m.voice.manual {
-				return fail(control.Unavailable, "Start a push-to-talk conversation first.")
-			}
-			m.voice.post((*voicecall.Call).EndTurn)
-		case "voice.interrupt":
-			if m.voice.call == nil || m.voice.activity != voicelink.ActivityConverse {
-				return fail(control.Unavailable, "Start a conversation first.")
-			}
-			m.voice.post((*voicecall.Call).Hush)
-		default:
-			return fail(control.Invalid, "Unknown voice command.")
+		job := &voiceJob{agentID: id, kind: voiceListen, limit: limit, start: voicelink.Start{Transcribe: true, Path: in.Path, Prompt: in.Vocabulary}}
+		if r.CommandID == "voice.record" {
+			job.kind, job.start.Transcribe = voiceRecord, in.Transcribe != nil && *in.Transcribe
+		}
+		return m.runVoiceJob(msg, job, in)
+	case "voice.play":
+		return m.runVoiceJob(msg, &voiceJob{agentID: id, kind: voicePlay, start: voicelink.Start{Path: in.Path}}, in)
+	case "voice.heard":
+		job := m.voice.jobByID(in.CallID)
+		if job == nil || job.agentID != id {
+			return fail(control.Stale, "Crude does not know this call. Only the last calls of this agent are kept.")
+		}
+		wait := time.Duration(0)
+		if in.WaitSeconds != nil {
+			wait = time.Duration(*in.WaitSeconds) * time.Second
+		}
+		return m.waitForVoiceJob(job, msg, in.From, true, wait)
+	case "voice.start":
+		return m.startAgentConversation(msg, id, in)
+	}
+	job := m.voice.job
+	if own := job != nil && job.id == in.CallID && job.agentID == id; !own && (m.voice.activity == "" || m.voice.agentID != id || in.CallID != m.voiceTarget()) {
+		if done := m.voice.jobByID(in.CallID); done != nil && done.agentID == id && r.CommandID == "voice.stop" {
+			return m.waitForVoiceJob(done, msg, 0, false, voiceLongestWait) // it stops already
+		}
+		return fail(control.Stale, "This voice activity ended. Use voice.inspect.")
+	}
+	talking := m.voice.call != nil && m.voice.activity == voicelink.ActivityConverse
+	switch r.CommandID {
+	case "voice.stop":
+		m.stopVoice()
+		m.forceFrame()
+		if job != nil {
+			return m.waitForVoiceJob(job, msg, 0, false, voiceLongestWait)
+		}
+	case "voice.end_turn":
+		if !talking || !m.voice.manual {
+			return fail(control.Unavailable, "Start a push-to-talk conversation first.")
+		}
+		m.voice.post((*voicecall.Call).EndTurn)
+	case "voice.interrupt":
+		if !talking {
+			return fail(control.Unavailable, "Start a conversation first.")
+		}
+		interrupt := (*voicecall.Call).Hush
+		if m.voice.manual {
+			interrupt = (*voicecall.Call).TakeTurn // the person's turn starts now
+		}
+		m.voice.post(interrupt)
+	case "voice.turns":
+		if !talking {
+			return fail(control.Unavailable, "Start a conversation first.")
+		}
+		var change tea.Cmd
+		if manual := in.Turns == setting.VoiceTurnsPushToTalk; manual != m.voice.manual {
+			change = m.switchVoiceTurns()
 		}
 		m.forceFrame()
-		return reply(map[string]string{"call_id": in.ID})
+		return tea.Batch(change, reply(map[string]string{"call_id": m.voiceTarget(), "turns": in.Turns}))
+	default:
+		return fail(control.Invalid, "Unknown voice command.")
 	}
+	m.forceFrame()
+	return reply(map[string]string{"call_id": in.CallID})
+}
+
+// runVoiceJob starts a job and answers when it ends, or at once when the agent
+// does not wait.
+func (m *App) runVoiceJob(msg shellport.ControlRequestMsg, job *voiceJob, in voiceInput) tea.Cmd {
+	if code, text := m.voiceRefusal(job.kind); text != "" {
+		return m.failShellControl(msg, code, text)
+	}
+	start := m.addVoiceJob(job)
+	wait := voiceLongestWait
+	if in.WaitSeconds != nil {
+		wait = time.Duration(*in.WaitSeconds) * time.Second
+	}
+	if in.Wait != nil && !*in.Wait {
+		wait = 0
+	}
+	m.forceFrame()
+	return tea.Batch(start, m.waitForVoiceJob(job, msg, 0, false, wait))
+}
+
+// sayInConversation speaks up in the open conversation. The person answers
+// there, and the answer reaches the agent as their next message.
+func (m *App) sayInConversation(msg shellport.ControlRequestMsg, text string) tea.Cmd {
+	if m.voice.call == nil {
+		return m.failShellControl(msg, control.Unavailable, "The conversation still opens. Try again in a moment.")
+	}
+	m.speakUp(text)
+	raw, _ := json.Marshal(map[string]any{"call_id": m.voiceTarget(), "in_conversation": true, "next_step": "The person hears it in the open conversation. An answer arrives as their next message."})
+	return m.replyShellControl(msg, control.Result{State: control.Applied, Output: raw})
+}
+
+func (m *App) speakUp(text string) {
+	if m.voice.status.Ready.Engine == voicelink.EngineRealtime {
+		m.voice.post(func(c *voicecall.Call) { c.Replied("", text) })
+		return
+	}
+	m.voice.post(func(c *voicecall.Call) { c.Speak(text); c.Replied("", "") })
+}
+
+// startAgentConversation opens a conversation, or dictation into the prompt,
+// for the person. The agent can say the first words. The answer comes when the
+// call is open, so the agent knows that it works.
+func (m *App) startAgentConversation(msg shellport.ControlRequestMsg, id string, in voiceInput) tea.Cmd {
+	fail := func(code control.FaultCode, text string) tea.Cmd { return m.failShellControl(msg, code, text) }
+	activity := cmp.Or(in.Activity, voicelink.ActivityConverse)
+	switch {
+	case activity != voicelink.ActivityConverse && activity != voicelink.ActivityTranscribe:
+		return fail(control.Invalid, "Use converse or transcribe.")
+	case activity == voicelink.ActivityTranscribe && (in.Engine != "" || in.Turns != "" || in.Opening != ""):
+		return fail(control.Invalid, "Use engine, turns and opening only for converse.")
+	case in.Engine != "" && in.Engine != setting.VoiceEngineRealtime && in.Engine != setting.VoiceEngineRelay,
+		in.Turns != "" && in.Turns != setting.VoiceTurnsHandsFree && in.Turns != setting.VoiceTurnsPushToTalk:
+		return fail(control.Invalid, "Choose a listed engine and turn mode.")
+	}
+	if m.activeAgentTabID() != id {
+		return fail(control.Stale, "The person looks at another tab. Use agent.select for this agent first, or voice.say to speak now.")
+	}
+	if m.voiceConversation(id) {
+		return fail(control.Unavailable, "The conversation is open already. Use voice.say to speak in it.")
+	}
+	if code, text := m.voiceRefusal(voiceListen); text != "" {
+		return fail(code, text)
+	}
+	manual := in.Turns == setting.VoiceTurnsPushToTalk || in.Turns == "" && m.ws.LoadAppSettings().Voice.PushToTalk()
+	start := voicelink.Start{Engine: in.Engine, PushToTalk: manual && activity == voicelink.ActivityConverse}
+	if activity == voicelink.ActivityTranscribe {
+		m.setFocusInput()
+	}
+	open := m.openVoice(activity, id, start)
+	if open == nil {
+		return fail(control.Unavailable, "This window cannot use voice now.")
+	}
+	m.voice.opening, m.voice.starter = strings.TrimSpace(in.Opening), &msg
+	return open
+}
+
+// voiceOpened answers the agent that started a call, and says its first words.
+func (m *App) voiceOpened() tea.Cmd {
+	v := &m.voice
+	if v.opening != "" {
+		m.speakUp(v.opening)
+		v.opening = ""
+	}
+	if v.starter == nil {
+		return nil
+	}
+	msg := *v.starter
+	v.starter = nil
+	turns := setting.VoiceTurnsHandsFree
+	if v.manual {
+		turns = setting.VoiceTurnsPushToTalk
+	}
+	raw, _ := json.Marshal(map[string]any{"call_id": m.voiceTarget(), "active": true, "activity": v.activity, "engine": v.status.Ready.Engine, "account": v.status.Ready.Account, "turns": turns,
+		"next_step": "The person talks with you now. Their words arrive as messages, and your replies are spoken."})
+	return m.replyShellControl(msg, control.Result{State: control.Applied, Output: raw})
+}
+
+func (m *App) inspectVoice(id string) map[string]any {
+	v := &m.voice
+	cfg := m.ws.LoadAppSettings().Voice
+	_, devices := m.voiceDevices()
+	out := map[string]any{"agent_id": id, "selected": id == m.activeAgentTabID(), "active": v.activity != "", "device_available": devices,
+		"agents_may_speak": cfg.AgentsSpeak(), "agents_may_listen": cfg.AgentsListen(), "settings": cfg, "services": m.voiceServices()}
+	if v.activity == "" {
+		return out
+	}
+	out["activity"], out["state"], out["ready"] = v.activity, v.status.State, v.status.Ready
+	if v.agentID != id {
+		out["used_by"] = "another agent"
+		return out
+	}
+	out["call_id"], out["manual"] = m.voiceTarget(), v.manual
+	if v.job != nil {
+		out["call_id"], out["job"], out["waiting_jobs"] = v.job.id, v.job.kind, len(v.queue)
+	}
+	return out
 }

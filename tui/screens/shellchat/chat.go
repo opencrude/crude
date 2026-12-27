@@ -78,7 +78,6 @@ type Screen struct {
 	reviewData                TurnReview
 	stopTarget                string
 	accessTarget, accessLabel string
-	readTarget                string
 	runActions                ui.ActionSpans
 	activityWidth             int
 	agentID                   string
@@ -523,7 +522,6 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			width -= size.W + 1
 		}
 		width = s.layoutReview(ctx, width)
-		width = s.layoutReadAloud(ctx, width)
 		s.activityWidth = width
 		s.activityStrip.Update(s.activity, width, s.th, s.tokens)
 		line, interactive := s.activityStrip.Presentation(s.activityFrame)
@@ -632,6 +630,9 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			s.ClearSelection()
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 		}
+	}
+	if evt.Kind == ui.EventMouseClick || evt.Kind == ui.EventMouseRelease {
+		ctx = s.touchLastRow(ctx)
 	}
 	if s.activitySet && ctx.LocalY >= s.height-ActivityRows(s.height) && (evt.Kind == ui.EventMouseClick || evt.Kind == ui.EventMouseMotion) && !s.selection.selecting && s.paneDrag == nil {
 		return ui.EventResult{Handled: true, Invalidate: s.setTranscriptHover(transcriptTarget{})}

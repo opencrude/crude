@@ -141,6 +141,9 @@ func (c *Client) Utterances(ctx context.Context, req SpeechRequest) (Utterances,
 	if c.service.Wire == WireRealtime {
 		return c.realtimeUtterances(ctx, req)
 	}
+	if c.service.Wire == WireWebRTC {
+		return c.liveUtterances(ctx, req)
+	}
 	return &requestUtterances{client: c, req: req}, nil
 }
 

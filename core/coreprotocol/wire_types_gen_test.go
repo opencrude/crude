@@ -865,6 +865,7 @@ var wireTypes = []any{
 	new(p32.Down),
 	new(p32.Line),
 	new(p32.Ready),
+	new(p32.Saved),
 	new(p32.Start),
 	new(p32.Text),
 	new(p32.Up),

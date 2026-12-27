@@ -278,12 +278,18 @@ func RunCore(opts CoreOptions) (result error) {
 			case <-ctx.Done():
 				return
 			case <-fileChanged:
-				if err := application.reloadFileConfiguration(); err != nil {
+				listenerErr, err := application.reloadFileConfiguration()
+				if err != nil {
 					lg.Warn("CONFIG", "reload_rejected", "error", err.Error())
 					for _, ws := range runtime.Workspaces() {
-						ws.QueueStartupIssue(remoteListenerIssue(err))
+						ws.QueueStartupIssue(configReloadIssue(err))
 					}
 					continue
+				}
+				if listenerErr != nil {
+					for _, ws := range runtime.Workspaces() {
+						ws.QueueStartupIssue(remoteListenerIssue(listenerErr))
+					}
 				}
 				if err := runtime.ApplyAppDefaults(ctx, application.committedDefaults()); err != nil {
 					lg.Warn("CONFIG", "defaults_publish_failed", "error", err.Error())

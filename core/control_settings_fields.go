@@ -93,6 +93,8 @@ func controlFieldSchema(t reflect.Type, path string) map[string]any {
 		schema["enum"] = []string{"", setting.VoiceEngineRealtime, setting.VoiceEngineRelay}
 	case "voice.turns":
 		schema["enum"] = []string{"", setting.VoiceTurnsHandsFree, setting.VoiceTurnsPushToTalk}
+	case "voice.agents":
+		schema["enum"] = []string{"", setting.VoiceAgentsSpeak, setting.VoiceAgentsOff}
 	case "git.pull":
 		schema["enum"] = []string{"", setting.GitPullMerge, setting.GitPullRebase, setting.GitPullFastForward}
 	case "git.commit_messages":

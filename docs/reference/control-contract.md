@@ -265,10 +265,11 @@ changing the caller's session target.
 Domain operations may run headless; shell operations
 never select whichever shell or tab happens to be focused.
 
-[Voice](voice.md#self-control) addresses an exact shell, session and agent.
-`voice.inspect` does not expose utterances. `voice.start` requests a human-only
-device confirmation. It does not record on admission. `voice.end_turn`,
-`voice.interrupt` and `voice.stop` also require the inspected call ID.
+[Voice](voice.md#self-control) addresses an exact shell and session; without a
+resource it is the calling agent. The permission mode decides before a
+microphone opens, and there is no second question. The commands need no window
+revision or epoch: those that change a call name its `call_id`. Words return
+only to the agent whose call heard them.
 
 `composer.inspect` is an explicit own-draft read, never part of generic shell or
 performance inspection. It reports `pending_pastes` from the existing Send

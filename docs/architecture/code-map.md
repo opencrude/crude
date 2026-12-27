@@ -111,7 +111,8 @@ them, are in [code layout](../reference/code-layout.md).
 | `agent/codexio/` | Native Codex/OpenAI interfaces such as freeform `apply_patch`. |
 | `agent/tools/` | Tool schemas, argument summaries, parallel dispatch, effects. |
 | `agent/voice/` | The voice catalog (`services.json`), account matching and Automatic choice, the wire families (REST, multipart, chat audio, Gemini, OpenAI realtime, Gemini Live, ChatGPT WebRTC) and the runners of speech, dictation and conversations ([voice](../reference/voice.md)). |
-| `agent/session/voice_tools.go` | `generate_speech` and `transcribe_audio` with the person's voice choices. |
+| `agent/session/voice_tools.go` | `generate_speech` and `transcribe_audio` with the person's voice choices, and the files of agent recordings and spoken turns. |
+| `tui/viewmodel/voice_*.go`, `control_voice.go` | The shell's voice state, the composer button and panel, and the voice work that agents start (`voice_jobs.go`). |
 | `workspace/voice.go`, `core/voice_stream.go` | Voice plans resolved on the workspace actor and the live voice stream of the core. |
 | `types/voicelink/` | Messages of the voice stream between a shell and its core. |
 | `internal/audio/` | PCM, resampling, WAVE, decoding (Opus, MP3, FFmpeg), voice activity and turn detection, echo cancellation. |

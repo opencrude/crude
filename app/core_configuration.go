@@ -134,8 +134,8 @@ func releaseStoredAccount(current *FileConfig, id string, preview string) error 
 	return nil
 }
 
-func (a *App) reloadFileConfiguration() error {
-	return a.accounts.Commit(func(_ map[string]provider.Account) (map[string]provider.Account, error) {
+func (a *App) reloadFileConfiguration() (listenerErr, err error) {
+	err = a.accounts.Commit(func(_ map[string]provider.Account) (map[string]provider.Account, error) {
 		a.configMu.Lock()
 		defer a.configMu.Unlock()
 		// Read at the owner boundary, not from a potentially delayed watcher
@@ -148,15 +148,8 @@ func (a *App) reloadFileConfiguration() error {
 		if err := settings.Network.ValidateFiles(); err != nil {
 			return nil, err
 		}
-		if a.remote != nil {
-			change, err := a.remote.Prepare(settings.Network)
-			if err != nil {
-				return nil, err
-			}
-			defer change.Abort()
-			if err = change.Commit(); err != nil {
-				return nil, err
-			}
+		if a.remote != nil && remoteAccessChanged(FileConfigToAppSettings(a.fc).Network, settings.Network) {
+			listenerErr = a.remote.publish(settings.Network)
 		}
 		if err := network.ConfigureDefault(settings.Network); err != nil {
 			return nil, err
@@ -165,6 +158,7 @@ func (a *App) reloadFileConfiguration() error {
 		a.persistedAccounts = cloneAccounts(latest.Accounts)
 		return latest.Accounts, nil
 	})
+	return listenerErr, err
 }
 
 // commitCorePreferences commits only the changed fields against latest disk data.
@@ -201,10 +195,11 @@ func (a *App) commitCorePreferences(edits []setting.Edit) (setting.App, error) {
 				return err
 			}
 			if networkChanged {
+				remoteChanged := remoteAccessChanged(FileConfigToAppSettings(*current).Network, actual.Network)
 				if err := actual.Network.ValidateFiles(); err != nil {
 					return err
 				}
-				if a.remote != nil {
+				if a.remote != nil && remoteChanged {
 					listeners, err = a.remote.Prepare(actual.Network)
 					if err != nil {
 						return err

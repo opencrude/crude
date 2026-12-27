@@ -208,8 +208,8 @@ func (h *Host) TextAt(x, y int) bool {
 
 // Touch reach: how far a finger press may miss a control, in cells.
 const (
-	touchReachX = 2
-	touchReachY = 1
+	TouchReachX = 2
+	TouchReachY = 1
 )
 
 // touchSlop sends a finger press that landed in a container's empty space
@@ -232,7 +232,7 @@ func (h *Host) touchSlop(hit ComponentID, x, y int) ComponentID {
 		}
 		dx := max(r.X-x, 0, x-(r.X+r.W-1))
 		dy := max(r.Y-y, 0, y-(r.Y+r.H-1))
-		if dx > touchReachX || dy > touchReachY {
+		if dx > TouchReachX || dy > TouchReachY {
 			continue
 		}
 		// A row away weighs more than a column away: cells are taller than wide.

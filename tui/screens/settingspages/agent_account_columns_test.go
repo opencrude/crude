@@ -90,7 +90,7 @@ func TestAccountsListLeadsWithTheNameAndItsAgents(t *testing.T) {
 	}
 	got := tableText(t, rows)
 	for _, want := range []string{
-		"Example account | custom | 5 Agents | API key configured",
+		"Example account | custom | 6 Agents | API key configured",
 		"Idle account | Spare | No agent | No credentials",
 		"Other account | ollama-cloud | 1 Agent | API key configured",
 	} {

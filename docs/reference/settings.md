@@ -812,12 +812,27 @@ The [Codex client implementation](https://github.com/openai/codex/blob/main/code
 is not a public API contract for third-party clients. OpenAI documents a
 [separate flow for open-source clients](https://developers.openai.com/siwc/token-sharing-open-source).
 
+### Every value is loaded and used
+
+`app.FileConfig` names each application group of `setting.App`. A group that is
+missing there is saved by its edit path and never loaded.
+`TestEverySettingSavesReopensAndGoesBack` changes every field of every page in
+both scopes over the real wire and file, opens the page again and goes back.
+`TestEverySettingSurvivesARestart` starts the core again from disk.
+`TestEverySettingHasAReader` fails for a saved value that no code uses. A new
+field needs no new test; if the sweep cannot find a value that it accepts, add
+one to `sweepText`.
+
+`ui.sidebar_width` applies to every sidebar at once. A bar that the person drags
+keeps its own width until the setting changes again.
+
 ### Voice
 
 Application Settings → **Voice** holds `voice`: the conversation engine and
-turns, reading replies aloud, the spoken language, and the account, model,
-voice, style and speed of the live conversation, speech and listening. Every
-row starts at Automatic. The model, voice and style rows follow the chosen
+turns, reading replies aloud, what agents may do with voice by themselves,
+whether an agent that can hear gets the recorded turn, the spoken language,
+and the account, model, voice, style and speed of the live conversation,
+speech and listening. Every row starts at Automatic. The model, voice and style rows follow the chosen
 account and change when it changes; choosing another account drops the old
 account's rows. Voice is application-owned: Workspace Settings shows a
 read-only Application only row, and the workspace edit path refuses
@@ -1267,7 +1282,12 @@ selected as `name (not installed)`. Role pages and Terminal settings do not
 change it; terminals keep their own shell. See
 [background commands](background-commands.md).
 
-**Auto permissions are an explicit, bounded opt-in.** Settings → Agents →
+**Auto Review is on when Errand has a model of its own**: a chosen one, or the
+background model of a ChatGPT account (`setting.ErrandReady`). The choice stays
+absent in the file until a person turns it on or off, and an explicit Off
+stays. Without an Errand model it is off; a Main Agent model alone never starts
+it. Errand suggestions keep their own consent for each workspace, because they
+send code while a person types. Settings → Agents →
 Auto Review Agent can use Errand's configured workspace account and model.
 Changing that binding is human-only. With no valid connection, the reviewer
 cannot approve the request. Its Review tab owns thinking effort, response

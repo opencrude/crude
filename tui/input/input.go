@@ -200,6 +200,7 @@ type Model struct {
 	// history, slash commands and the composer's top rule are absent. Every
 	// editing, paste, attachment and chip behavior stays the composer's own.
 	answer bool
+	bare   bool // no rule above the text: one row is all there is
 }
 
 // ActionRegistry is the interface the input model needs to derive
@@ -763,6 +764,12 @@ func SendControl(tokens *ui.TokenSet, label string) (string, ui.SpanStyle) {
 	return ui.ActionIcon{Nerd: "\uf1d8"}.Prefix(tokens.NerdFont(), label), style
 }
 
+// TextBounds is the place of the draft's text in the composer.
+func (m Model) TextBounds() ui.Rect { return m.input.Bounds() }
+
+// SetBare drops the rule above the text where a row is too valuable for it.
+func (m *Model) SetBare(on bool) { m.bare = on }
+
 // SetInlineSend reserves a desktop submit target without changing the draft.
 func (m *Model) SetInlineSend(show bool) { m.inlineSend = show }
 
@@ -869,7 +876,7 @@ func (m Model) chipRow() int {
 // separatorRows is the docked composer's top rule. A question write-in sits
 // inside a deck that draws its own chrome, so it has none.
 func (m Model) separatorRows() int {
-	if m.answer {
+	if m.answer || m.bare {
 		return 0
 	}
 	return 1

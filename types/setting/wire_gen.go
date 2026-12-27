@@ -4554,8 +4554,8 @@ func (z *Theme) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *UI) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 23
-	o = append(o, 0xdc, 0x0, 0x17)
+	// array header, size 20
+	o = append(o, 0xdc, 0x0, 0x14)
 	// array header, size 3
 	o = append(o, 0x93)
 	o = msgp.AppendBool(o, z.SessionClear.KeepPrompts)
@@ -4602,9 +4602,6 @@ func (z *UI) MarshalMsg(b []byte) (o []byte, err error) {
 	} else {
 		o = msgp.AppendBool(o, *z.ShowDiagnostics)
 	}
-	o = msgp.AppendBool(o, z.CompactMode)
-	o = msgp.AppendInt(o, z.MessageDelay)
-	o = msgp.AppendBool(o, z.AnimationsEnabled)
 	o = msgp.AppendString(o, z.ContextHelp)
 	o = msgp.AppendString(o, z.AttachmentOpen)
 	o, err = z.DesktopNotifications.MarshalMsg(o)
@@ -4630,8 +4627,8 @@ func (z *UI) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 23 {
-		err = msgp.ArrayError{Wanted: 23, Got: zb0001}
+	if zb0001 != 20 {
+		err = msgp.ArrayError{Wanted: 20, Got: zb0001}
 		return
 	}
 	var zb0002 uint32
@@ -4809,21 +4806,6 @@ func (z *UI) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			return
 		}
 	}
-	z.CompactMode, bts, err = msgp.ReadBoolBytes(bts)
-	if err != nil {
-		err = msgp.WrapError(err, "CompactMode")
-		return
-	}
-	z.MessageDelay, bts, err = msgp.ReadIntBytes(bts)
-	if err != nil {
-		err = msgp.WrapError(err, "MessageDelay")
-		return
-	}
-	z.AnimationsEnabled, bts, err = msgp.ReadBoolBytes(bts)
-	if err != nil {
-		err = msgp.WrapError(err, "AnimationsEnabled")
-		return
-	}
 	z.ContextHelp, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "ContextHelp")
@@ -4897,7 +4879,7 @@ func (z *UI) Msgsize() (s int) {
 	} else {
 		s += msgp.BoolSize
 	}
-	s += msgp.BoolSize + msgp.IntSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.ContextHelp) + msgp.StringPrefixSize + len(z.AttachmentOpen) + z.DesktopNotifications.Msgsize() + msgp.StringPrefixSize + len(z.ChatView) + msgp.StringPrefixSize + len(z.RightToLeft) + msgp.StringPrefixSize + len(z.CaretMovement)
+	s += msgp.StringPrefixSize + len(z.ContextHelp) + msgp.StringPrefixSize + len(z.AttachmentOpen) + z.DesktopNotifications.Msgsize() + msgp.StringPrefixSize + len(z.ChatView) + msgp.StringPrefixSize + len(z.RightToLeft) + msgp.StringPrefixSize + len(z.CaretMovement)
 	return
 }
 
@@ -4944,8 +4926,8 @@ func (z Updates) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Voice) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 7
-	o = append(o, 0x97)
+	// array header, size 9
+	o = append(o, 0x99)
 	o, err = z.Conversation.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Conversation")
@@ -4968,7 +4950,13 @@ func (z *Voice) MarshalMsg(b []byte) (o []byte, err error) {
 	} else {
 		o = msgp.AppendBool(o, *z.ReadReplies)
 	}
+	if z.HearVoice == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendBool(o, *z.HearVoice)
+	}
 	o = msgp.AppendString(o, z.Language)
+	o = msgp.AppendString(o, z.Agents)
 	return
 }
 
@@ -4984,8 +4972,8 @@ func (z *Voice) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 7 {
-		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
+	if zb0001 != 9 {
+		err = msgp.ArrayError{Wanted: 9, Got: zb0001}
 		return
 	}
 	bts, err = z.Conversation.UnmarshalMsg(bts)
@@ -5029,9 +5017,30 @@ func (z *Voice) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			return
 		}
 	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.HearVoice = nil
+	} else {
+		if z.HearVoice == nil {
+			z.HearVoice = new(bool)
+		}
+		*z.HearVoice, bts, err = msgp.ReadBoolBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "HearVoice")
+			return
+		}
+	}
 	z.Language, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Language")
+		return
+	}
+	z.Agents, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Agents")
 		return
 	}
 	o = bts
@@ -5046,7 +5055,12 @@ func (z *Voice) Msgsize() (s int) {
 	} else {
 		s += msgp.BoolSize
 	}
-	s += msgp.StringPrefixSize + len(z.Language)
+	if z.HearVoice == nil {
+		s += msgp.NilSize
+	} else {
+		s += msgp.BoolSize
+	}
+	s += msgp.StringPrefixSize + len(z.Language) + msgp.StringPrefixSize + len(z.Agents)
 	return
 }
 

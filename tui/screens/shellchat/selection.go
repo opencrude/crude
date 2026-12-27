@@ -483,12 +483,54 @@ func (s *Screen) handleSelectionRelease(ctx ui.EventContext, msg tea.MouseReleas
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 }
 
+// inlineActionAt is the action under a press. A finger can miss a small icon by
+// as much as it can miss any control (ui.TouchReachX and TouchReachY); a press
+// on another action or on a row that opens keeps its exact target.
 func (s *Screen) inlineActionAt(globalLine, col int) *ui.Action {
 	row, line, ok := s.transcriptRowAt(globalLine)
-	if !ok || line >= len(row.Native) {
+	if ok && line < len(row.Native) {
+		if action := inlineActionAt(row.Native[line], col); action != nil {
+			return action
+		}
+	}
+	if !s.touch || ok && transcriptDisclosure(row, line) != "" {
 		return nil
 	}
-	return inlineActionAt(row.Native[line], col)
+	return s.inlineActionNear(globalLine, col, ui.TouchReachY)
+}
+
+// touchLastRow moves a finger press just below the transcript to its last row,
+// when the press is within reach of an action there.
+func (s *Screen) touchLastRow(ctx ui.EventContext) ui.EventContext {
+	if _, inside := s.mouseToGlobalLine(ctx.LocalY); inside || !s.touch {
+		return ctx
+	}
+	line, ok := s.mouseToGlobalLine(ctx.LocalY - ui.TouchReachY)
+	if ok && s.inlineActionNear(line, max(0, ctx.LocalX-s.layout.padLR), 0) != nil {
+		ctx.LocalY -= ui.TouchReachY
+	}
+	return ctx
+}
+
+func (s *Screen) inlineActionNear(globalLine, col, reachY int) *ui.Action {
+	var best *ui.Action
+	nearest := -1
+	for dy := -reachY; dy <= reachY; dy++ {
+		row, line, ok := s.transcriptRowAt(globalLine + dy)
+		if !ok || line >= len(row.Native) {
+			continue
+		}
+		for dx := -ui.TouchReachX; dx <= ui.TouchReachX; dx++ {
+			distance := dx*dx + 4*dy*dy
+			if nearest >= 0 && distance >= nearest {
+				continue
+			}
+			if action := inlineActionAt(row.Native[line], col+dx); action != nil {
+				best, nearest = action, distance
+			}
+		}
+	}
+	return best
 }
 
 func inlineActionAt(line chatprojection.PaintLine, col int) *ui.Action {

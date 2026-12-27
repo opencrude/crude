@@ -214,7 +214,8 @@ func TestAgentView_LongChatDoesNotOverflowInputOrStatus(t *testing.T) {
 	}
 
 	prompt := rowText(app, inputY+1)
-	// Beyond the prompt glyph and its space, everything must be blank.
+	// Beyond the prompt glyph and its space, everything up to the button must
+	// be blank. A computer with sound offers Talk there.
 	// Slice by RUNES: the prompt glyph is wide (multi-byte UTF-8), and a
 	// byte-wise slice can land mid-rune.
 	promptRunes := []rune(prompt)
@@ -222,7 +223,7 @@ func TestAgentView_LongChatDoesNotOverflowInputOrStatus(t *testing.T) {
 	if checkCol >= len(promptRunes) {
 		checkCol = len(promptRunes) - 1
 	}
-	if strings.TrimSpace(string(promptRunes[checkCol:])) != "" {
+	if rest := strings.TrimSpace(string(promptRunes[checkCol:])); rest != "" && !strings.HasSuffix(rest, "Talk") || strings.Count(rest, " ") > 1 {
 		t.Fatalf("input prompt row polluted by chat overflow: %q", prompt)
 	}
 

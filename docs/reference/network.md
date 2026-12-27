@@ -277,7 +277,10 @@ application configuration and listener lifecycle; `core/` owns authenticated
 admission, retained sessions and device checks. The application prepares and
 validates new listener sockets before committing configuration under the existing
 settings lock, publishes admission/listener ownership only after durable Save, and
-aborts only newly reserved sockets on failure. It does not publish a setting that
+aborts only newly reserved sockets on failure. Only a change of remote access
+prepares listeners, so a busy port never refuses a proxy or timeout. When
+`config.json` changes outside Crude and its port is busy, all other settings
+load and Crude reports the port. A save does not publish a setting that
 failed to bind, nor retire established carriers just because the listen address
 changed. A new address on the port that the endpoint already has replaces its
 socket: the old one closes first, established links stay, and a failed bind or

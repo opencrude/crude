@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"crude/internal/audio"
 	"crude/internal/audiodevice"
 	"crude/types/voicelink"
 )
@@ -72,7 +73,7 @@ func TestRelayConversation(t *testing.T) {
 	call, err := Start(t.Context(), host{link}, Options{
 		Start:   voicelink.Start{Activity: voicelink.ActivityConverse},
 		Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { return &quiet{}, nil },
-		Spoke:   func(text, _ string) { spoke <- text },
+		Spoke:   func(s Spoken) { spoke <- s.Text },
 		Update: func(s Status) {
 			if s.Ended {
 				ended <- s
@@ -118,7 +119,7 @@ func TestRealtimeAnswersTheCall(t *testing.T) {
 	call, err := Start(t.Context(), host{link}, Options{
 		Start:   voicelink.Start{Activity: voicelink.ActivityConverse},
 		Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { return &quiet{}, nil },
-		Spoke:   func(text, id string) { spoke <- id + ":" + text },
+		Spoke:   func(s Spoken) { spoke <- s.CallID + ":" + s.Text },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -132,11 +133,15 @@ func TestRealtimeAnswersTheCall(t *testing.T) {
 	call.Progress("running go test")
 	call.Replied("c1", "All tests pass.")
 	var control []voicelink.Up
-	for _, m := range link.sent() {
-		if len(m.Audio) == 0 {
-			control = append(control, m)
+	until(t, "the messages arrive", func() bool {
+		control = nil
+		for _, m := range link.sent() {
+			if len(m.Audio) == 0 {
+				control = append(control, m)
+			}
 		}
-	}
+		return len(control) == 2
+	})
 	if len(control) != 2 || control[0].Tell != "running go test" || control[1].CallID != "c1" || control[1].Output != "All tests pass." {
 		t.Fatalf("sent %+v", control)
 	}
@@ -188,4 +193,288 @@ func TestVoiceReadAloudEndsAfterPlayback(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("Reading aloud never ended")
 	}
+}
+
+// loud is a device whose microphone hears a loud room all the time.
+type loud struct{ quiet }
+
+func (l *loud) CancelsEcho() bool { return true }
+func (l *loud) Start(process func(out, in []int16), _ func(error)) error {
+	l.stop = make(chan struct{})
+	go func() {
+		out, in := make([]int16, 480), make([]int16, 480)
+		for i := range in {
+			in[i] = int16(8000 * (1 - 2*(i%2)))
+		}
+		for {
+			select {
+			case <-l.stop:
+				return
+			case <-time.After(5 * time.Millisecond):
+				process(out, in)
+			}
+		}
+	}()
+	return nil
+}
+
+// Push to talk recorded the reply from the speakers into the person's next
+// turn, and nothing said whose turn it was.
+func TestPushToTalkTakesTurns(t *testing.T) {
+	link := &fakeLink{down: make(chan voicelink.Down, 16)}
+	states := make(chan Status, 64)
+	call, err := Start(t.Context(), host{link}, Options{
+		Start:   voicelink.Start{Activity: voicelink.ActivityConverse, PushToTalk: true},
+		Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { return &loud{}, nil },
+		Spoke:   func(Spoken) {},
+		Update:  func(s Status) { states <- s },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer call.Stop()
+	until := func(what string, ok func(Status) bool) {
+		t.Helper()
+		for deadline := time.After(3 * time.Second); ; {
+			select {
+			case s := <-states:
+				if ok(s) {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("never reached: %s", what)
+			}
+		}
+	}
+	sent := func() (frames int) {
+		for _, m := range link.sent() {
+			if len(m.Audio) > 0 {
+				frames++
+			}
+		}
+		return frames
+	}
+	link.down <- voicelink.Down{Ready: &voicelink.Ready{Engine: voicelink.EngineRelay, Speaks: true}}
+	until("the person's first turn", func(s Status) bool { return s.Turn })
+	for deadline := time.Now().Add(3 * time.Second); sent() == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the open microphone sent nothing")
+		}
+	}
+	call.EndTurn()
+	until("the sent turn", func(s Status) bool { return !s.Turn && s.State == voicelink.StateTranscribing })
+	before := sent()
+	link.down <- voicelink.Down{Heard: &voicelink.Text{Text: "run the tests", Replace: true, Final: true}, State: voicelink.StateListening}
+	link.down <- voicelink.Down{Audio: make([]byte, 9600), State: voicelink.StateSpeaking}
+	until("the reply", func(s Status) bool { return s.State == voicelink.StateSpeaking })
+	time.Sleep(60 * time.Millisecond)
+	if after := sent(); after > before+1 { // the rest of the last frame
+		t.Fatalf("the microphone sent %d frames during the reply", after-before)
+	}
+	link.down <- voicelink.Down{Spoken: true, State: voicelink.StateListening}
+	until("the next turn", func(s Status) bool { return s.Turn })
+
+	time.Sleep(50 * time.Millisecond)
+	call.EndTurn()
+	until("a turn without words", func(s Status) bool { return !s.Turn })
+	link.down <- voicelink.Down{Heard: &voicelink.Text{Replace: true, Final: true}, State: voicelink.StateListening}
+	until("another turn, with the reason", func(s Status) bool { return s.Turn && s.Missed })
+
+	time.Sleep(50 * time.Millisecond)
+	call.EndTurn()
+	until("the second turn", func(s Status) bool { return !s.Turn })
+	link.down <- voicelink.Down{Audio: make([]byte, 480000), State: voicelink.StateSpeaking}
+	until("the second reply", func(s Status) bool { return s.State == voicelink.StateSpeaking })
+	call.TakeTurn() // ten seconds of speech are left
+	until("the turn that the person took", func(s Status) bool { return s.Turn })
+}
+
+// A closed microphone must not send a turn of silence, which a service can
+// transcribe as invented words.
+func TestPushToTalkKeepsASilentTurnOpen(t *testing.T) {
+	link := &fakeLink{down: make(chan voicelink.Down, 16)}
+	notice := make(chan string, 16)
+	call, err := Start(t.Context(), host{link}, Options{
+		Start:   voicelink.Start{Activity: voicelink.ActivityConverse, PushToTalk: true},
+		Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { return &quiet{}, nil },
+		Update: func(s Status) {
+			if s.Notice != "" {
+				notice <- s.Notice
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer call.Stop()
+	link.down <- voicelink.Down{Ready: &voicelink.Ready{Engine: voicelink.EngineRelay, Speaks: true}}
+	for turn := 0; turn < audio.LinkRate; { // a second of silence
+		time.Sleep(20 * time.Millisecond)
+		call.mu.Lock()
+		turn = call.length
+		call.mu.Unlock()
+	}
+	call.EndTurn()
+	select {
+	case <-notice:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the person was not told that the microphone is silent")
+	}
+	for _, m := range link.sent() {
+		if m.Commit {
+			t.Fatal("a silent turn was sent")
+		}
+	}
+}
+
+// slowLink takes its time for each message.
+type slowLink struct {
+	fakeLink
+	wait time.Duration
+}
+
+func newSlowLink(wait time.Duration) *slowLink {
+	link := &slowLink{wait: wait}
+	link.down = make(chan voicelink.Down, 16)
+	return link
+}
+
+func (l *slowLink) Send(m voicelink.Up) error {
+	time.Sleep(l.wait)
+	return l.fakeLink.Send(m)
+}
+
+type slowHost struct{ link *slowLink }
+
+func (h slowHost) OpenVoice(context.Context, voicelink.Start) (voicelink.Link, error) {
+	return h.link, nil
+}
+
+// step is a device that hears only what the test feeds it.
+type step struct{ process func(out, in []int16) }
+
+func (s *step) Start(process func(out, in []int16), _ func(error)) error {
+	s.process = process
+	return nil
+}
+func (s *step) Close() error      { return nil }
+func (s *step) CancelsEcho() bool { return true }
+
+func manualCall(t *testing.T, link *slowLink, engine string) (*Call, *step) {
+	t.Helper()
+	device := &step{}
+	call, err := Start(t.Context(), slowHost{link}, Options{
+		Start:   voicelink.Start{Activity: voicelink.ActivityConverse, PushToTalk: true},
+		Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { return device, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(call.Stop)
+	link.down <- voicelink.Down{Ready: &voicelink.Ready{Engine: engine, Account: "Yek", Speaks: true}}
+	until(t, "the turn opens", func() bool { return state(call).Turn })
+	return call, device
+}
+
+func state(c *Call) Status {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.status
+}
+
+func until(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(3 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("timeout: %s", what)
+		}
+	}
+}
+
+func tone(n int) []int16 {
+	out := make([]int16, n)
+	for i := range out {
+		out[i] = int16(8000 * (1 - 2*(i/40%2)))
+	}
+	return out
+}
+
+// Every sound of a turn reaches the core before the end of the turn, also the
+// last piece that fills no frame.
+func TestTurnEndsAfterItsLastSound(t *testing.T) {
+	link := newSlowLink(5 * time.Millisecond)
+	call, device := manualCall(t, link, voicelink.EngineRelay)
+	const samples = 10*audio.FrameSamples + 7
+	device.process(make([]int16, samples), tone(samples))
+	until(t, "the microphone arrives", func() bool { call.mu.Lock(); defer call.mu.Unlock(); return call.length == samples })
+	call.EndTurn()
+	until(t, "the turn ends", func() bool { sent := link.sent(); return len(sent) > 0 && sent[len(sent)-1].Commit })
+	time.Sleep(20 * time.Millisecond)
+	bytes, sent := 0, link.sent()
+	for i, m := range sent {
+		bytes += len(m.Audio)
+		if m.Commit != (i == len(sent)-1) {
+			t.Errorf("message %d of %d: commit %v", i, len(sent), m.Commit)
+		}
+	}
+	if bytes != 2*samples {
+		t.Errorf("%d bytes arrived, want %d", bytes, 2*samples)
+	}
+}
+
+// After the person takes the turn, the end of the old reply must neither
+// sound nor close their microphone. A later reply still speaks.
+func TestLateSoundOfAnInterruptedReply(t *testing.T) {
+	link := newSlowLink(0)
+	call, device := manualCall(t, link, voicelink.EngineRealtime)
+	device.process(make([]int16, audio.FrameSamples), tone(audio.FrameSamples))
+	until(t, "the microphone arrives", func() bool { call.mu.Lock(); defer call.mu.Unlock(); return call.length > 0 })
+	call.EndTurn()
+	speech := voicelink.Down{Audio: audio.Bytes(tone(audio.FrameSamples)), State: voicelink.StateSpeaking}
+	link.down <- speech
+	until(t, "the reply speaks", func() bool { return state(call).State == voicelink.StateSpeaking })
+	call.TakeTurn()
+	link.down <- speech
+	link.down <- voicelink.Down{Notice: "seen"}
+	until(t, "the late sound", func() bool { return state(call).Notice == "seen" })
+	if s := state(call); !s.Turn || s.State != voicelink.StateListening {
+		t.Errorf("the late sound changed the turn: %+v", s)
+	}
+	// A slow connection can deliver more of it much later.
+	call.mu.Lock()
+	call.stale = time.Now().Add(-time.Minute)
+	call.mu.Unlock()
+	link.down <- speech
+	link.down <- voicelink.Down{Notice: "seen again"}
+	until(t, "the later sound", func() bool { return state(call).Notice == "seen again" })
+	if s := state(call); !s.Turn || s.State != voicelink.StateListening {
+		t.Errorf("the later sound changed the turn: %+v", s)
+	}
+	call.Replied("", "The tests pass.")
+	link.down <- speech
+	until(t, "the next reply speaks", func() bool { return state(call).State == voicelink.StateSpeaking })
+}
+
+// An open microphone has an end: the turn is sent, or, when nobody spoke, the
+// conversation stops.
+func TestOpenTurnHasALimit(t *testing.T) {
+	before := longestTurn
+	longestTurn = 400 * time.Millisecond
+	defer func() { longestTurn = before }()
+	quietFrame := make([]int16, audio.FrameSamples)
+	link := newSlowLink(0)
+	call, device := manualCall(t, link, voicelink.EngineRelay)
+	for i := range 25 {
+		in := quietFrame
+		if i > 8 {
+			in = tone(audio.FrameSamples)
+		}
+		device.process(make([]int16, audio.FrameSamples), in)
+	}
+	until(t, "the turn is sent", func() bool { return !state(call).Turn && state(call).Notice != "" })
+	call, device = manualCall(t, newSlowLink(0), voicelink.EngineRelay)
+	for range 25 {
+		device.process(make([]int16, audio.FrameSamples), quietFrame)
+	}
+	until(t, "the conversation stops", func() bool { return state(call).Ended && state(call).Err != nil })
 }

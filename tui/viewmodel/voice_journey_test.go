@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"maps"
@@ -17,6 +18,8 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/session"
+	"crude/core/coreprotocol"
+	"crude/core/shellport"
 	"crude/internal/audio"
 	"crude/internal/audiodevice"
 	"crude/internal/providersim"
@@ -44,7 +47,7 @@ func (d *voiceTestDevice) CancelsEcho() bool { return true }
 func (d *voiceTestDevice) Close() error      { close(d.closed); return nil }
 
 func TestVoiceConnectedRelayAndControl(t *testing.T) {
-	var heard, spoken, requests atomic.Int32
+	var heard, spoken, requests, recordings atomic.Int32
 	listener := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseMultipartForm(1 << 20); err != nil || r.FormValue("model") != "custom-listener" {
 			t.Error("wrong transcription route", err)
@@ -66,6 +69,7 @@ func TestVoiceConnectedRelayAndControl(t *testing.T) {
 	server := providersim.New(t)
 	server.Respond(func(req providersim.Request) providersim.Turn {
 		requests.Add(1)
+		recordings.Add(int32(strings.Count(string(req.Raw), `"type":"input_audio"`)))
 		return simulatedAnswer("A project description.")
 	})
 	accounts := map[string]provider.Account{}
@@ -76,6 +80,11 @@ func TestVoiceConnectedRelayAndControl(t *testing.T) {
 	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(providersim.Chat), func(c *session.Config) {
 		maps.Copy(c.Accounts, accounts)
 		c.Voice = cfg
+		// The agent's model can hear, so it also gets the recorded turn.
+		profile := c.Agents.Profiles["default"]
+		category := profile.Categories["default"]
+		category.ModelModalities = []string{provider.ModalityAudio}
+		profile.Categories["default"] = category
 	}, func(ws *workspace.Workspace) {
 		app := ws.AppDefaults()
 		app.Voice = cfg
@@ -106,37 +115,32 @@ func TestVoiceConnectedRelayAndControl(t *testing.T) {
 	if status.State != control.Applied || strings.Contains(string(status.Output), "private-test-marker") || strings.Contains(string(status.Output), "keep my unsent") {
 		t.Fatal("inspection unavailable or private data escaped")
 	}
-	result := do("start", map[string]string{"activity": "converse", "engine": "relay", "turns": "push-to-talk"})
-	if result.State != control.Applied || m.voice.activity != "" || m.overlayHost.Window(voiceRequestOverlay) == nil || len(m.controlHosts(control.Target{})) != 0 {
-		t.Fatalf("start must ask the device owner: %v", result.Fault)
+	// The permission mode approved the start before it arrives here. It opens
+	// the call without another question and answers when the call is open.
+	d, _ := productDescriptor("voice.start")
+	port := m.ws.(shellport.ShellControl)
+	request := control.Request{ID: "start", CommandID: "voice.start", Caller: control.Caller{Kind: control.ExternalCaller, ClientID: "test"}, Target: port.ControlIdentity(), Input: json.RawMessage(`{"engine":"relay","turns":"push-to-talk"}`)}
+	request.Target.ResourceID, request.Target.SessionID = id, sid
+	started := make(chan control.Result, 1)
+	open, handled := m.handleProductControl(shellport.ControlRequestMsg{Owner: port, Envelope: coreprotocol.ControlEnvelope{Descriptor: d, Request: request}, Reply: func(_ context.Context, got control.Result) error { started <- got; return nil }})
+	if !handled || open == nil || m.voice.activity != voicelink.ActivityConverse || !m.voice.manual {
+		t.Fatalf("the approved start opened nothing: %+v", m.voice)
 	}
-	m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if m.voice.activity != "" || m.overlayHost.Window(voiceRequestOverlay) != nil {
-		t.Fatal("Escape opened the microphone")
-	}
-	do("start", map[string]string{"activity": "converse", "engine": "relay", "turns": "push-to-talk"})
-	// The human chooses Start, not the agent control.
-	m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
-	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if cmd == nil || m.voice.activity == "" {
-		t.Fatal("manual confirmation did not open voice")
-	}
-	finished := make(chan struct{})
 	go func() {
-		defer close(finished)
-		if msg := cmd(); msg != nil {
+		if msg := open(); msg != nil {
 			shell.fifo <- msg
 		}
 	}()
-	t.Cleanup(func() {
-		m.stopVoice()
-		select {
-		case <-finished:
-		case <-time.After(2 * time.Second):
-			t.Error("voice worker leaked")
-		}
-	})
+	t.Cleanup(m.stopVoice)
 	until(func() bool { return m.voice.status.Ready.Engine == voicelink.EngineRelay || m.voice.activity == "" })
+	select {
+	case result := <-started:
+		if result.State != control.Applied || !strings.Contains(string(result.Output), `"active":true`) {
+			t.Fatalf("the start answered %+v", result)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the start did not answer")
+	}
 	if m.voice.call == nil || m.voice.status.Ready.Listener != "in" || m.voice.status.Ready.Account != "out" {
 		t.Fatalf("wrong connected voice route: %+v", m.voice.status)
 	}
@@ -156,6 +160,9 @@ func TestVoiceConnectedRelayAndControl(t *testing.T) {
 	until(func() bool { return spoken.Load() > 0 && !m.voice.waiting })
 	if m.composer.input.Value() != "keep my unsent draft" || requests.Load() != 1 || heard.Load() != 1 || spoken.Load() != 1 {
 		t.Fatalf("draft changed or requests repeated: %d %d %d", requests.Load(), heard.Load(), spoken.Load())
+	}
+	if recordings.Load() != 1 {
+		t.Errorf("the agent got %d recordings of the spoken turn, want 1", recordings.Load())
 	}
 	if got := do("stop", current); got.State != control.Applied {
 		t.Fatal(got.Fault)
@@ -336,8 +343,12 @@ func TestVoiceOneClickReadAloud(t *testing.T) {
 			x, y := -1, -1
 			for line := range m.height {
 				row := shellBufferRow(m, line)
-				if before, _, found := strings.Cut(row, "Read aloud"); found {
-					x, y = rendering.VisibleWidth(before)+2, line
+				copies, reads := "Copy", "Read " // beside the time of the reply
+				if manual {
+					copies, reads = "\uf0c5", "\uf028"
+				}
+				if before, _, found := strings.Cut(row, reads); found && strings.Contains(row, copies) {
+					x, y = rendering.VisibleWidth(before), line
 					break
 				}
 			}
@@ -355,8 +366,8 @@ func TestVoiceOneClickReadAloud(t *testing.T) {
 				}
 			}
 			remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return spoken.Load() == 1 && m.voice.call != nil })
-			if m.voice.activity != voicelink.ActivitySpeak || m.overlayHost.Window(voiceRequestOverlay) != nil {
-				t.Fatal("unexpected setup or confirmation")
+			if m.voice.activity != voicelink.ActivitySpeak {
+				t.Fatal("unexpected setup")
 			}
 			dev.process(make([]int16, 480), nil)
 			m.stopVoice()

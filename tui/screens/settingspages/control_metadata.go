@@ -19,7 +19,7 @@ var controlFieldPaths = map[int]map[string]string{
 	catTerminal:   {fieldTerminalShell: "terminal.shell", fieldTerminalCommand: "terminal.command", fieldTerminalArgs: "terminal.args", fieldTerminalLogin: "terminal.login_shell", fieldTerminalEnv: "terminal.environment", fieldTerminalPlacement: "terminal.placement", fieldTerminalScrollback: "terminal.scrollback_lines", fieldTerminalRTL: "terminal.right_to_left"},
 	catGit: {fieldGitFetch: "git.fetch_minutes", fieldGitPull: "git.pull", fieldGitMessages: "git.commit_messages", fieldGitRules: "git.message_rules", fieldGitSignOff: "git.sign_off",
 		fieldGitCommits: "safety.agent_commits", fieldGitPushes: "safety.agent_pushes", fieldLFSConfirm: "ui.skip_lfs_track_confirmation"},
-	catVoice: {fieldVoiceEngine: "voice.engine", fieldVoiceTurns: "voice.turns", fieldVoiceRead: "voice.read_replies", fieldVoiceLanguage: "voice.language",
+	catVoice: {fieldVoiceEngine: "voice.engine", fieldVoiceTurns: "voice.turns", fieldVoiceRead: "voice.read_replies", fieldVoiceLanguage: "voice.language", fieldVoiceAgents: "voice.agents", fieldVoiceHear: "voice.hear_voice",
 		"voice-conversation-account": "voice.conversation.account_id", "voice-conversation-model": "voice.conversation.model", "voice-conversation-voice": "voice.conversation.voice", "voice-conversation-style": "voice.conversation.style", "voice-conversation-speed": "voice.conversation.speed",
 		"voice-speech-account": "voice.speech.account_id", "voice-speech-model": "voice.speech.model", "voice-speech-voice": "voice.speech.voice", "voice-speech-style": "voice.speech.style", "voice-speech-speed": "voice.speech.speed",
 		"voice-transcription-account": "voice.transcription.account_id", "voice-transcription-model": "voice.transcription.model"},

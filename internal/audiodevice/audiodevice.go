@@ -6,7 +6,9 @@ package audiodevice
 
 import (
 	"errors"
+	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"crude/internal/audio"
@@ -64,8 +66,15 @@ type Duplex struct {
 	mu     sync.Mutex
 	queue  []int16
 	played int // samples of the current reply that reached the speakers
-	level  float64
+
+	level, spoken meter // of the microphone, and of the speech, in the last period
 }
+
+// meter is a level that the shell reads without waiting for the device.
+type meter struct{ bits atomic.Uint64 }
+
+func (m *meter) set(level float64) { m.bits.Store(math.Float64bits(level)) }
+func (m *meter) get() float64      { return math.Float64frombits(m.bits.Load()) }
 
 type frame struct{ near, far []int16 }
 
@@ -83,6 +92,8 @@ func New(open Opener, mode Mode, capture func([]int16)) (*Duplex, error) {
 		return nil, err
 	}
 	d := &Duplex{backend: backend, listen: mode != Playback, capture: capture, frames: make(chan frame, 64), done: make(chan struct{}), failed: make(chan error, 1)}
+	d.level.set(audio.Silence)
+	d.spoken.set(audio.Silence)
 	if mode != Playback {
 		echoFree := false
 		if e, ok := backend.(EchoFree); ok {
@@ -113,6 +124,7 @@ func (d *Duplex) process(out, in []int16) {
 	}
 	d.played += n
 	d.mu.Unlock()
+	d.spoken.set(audio.Level(out[:n]))
 	clear(out[n:])
 	if in == nil || !d.listen {
 		return
@@ -138,9 +150,7 @@ func (d *Duplex) clean(echo bool) {
 				samples = canceller.Process(f.near, f.far)
 			}
 			if len(samples) > 0 {
-				d.mu.Lock()
-				d.level = audio.Level(samples)
-				d.mu.Unlock()
+				d.level.set(audio.Level(samples))
 				if d.capture != nil {
 					d.capture(samples)
 				}
@@ -172,20 +182,19 @@ func (d *Duplex) Pending() time.Duration {
 // reached the speakers. The next reply counts from zero.
 func (d *Duplex) Stop() time.Duration {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	played := audio.Duration(d.played, audio.LinkRate)
 	d.queue, d.played = nil, 0
+	d.mu.Unlock()
 	if f, ok := d.backend.(Flusher); ok {
-		f.Flush()
+		f.Flush() // can wait for a remote viewer
 	}
 	return played
 }
 
-// Level is the microphone's last level in dBFS, for a level meter.
-func (d *Duplex) Level() float64 {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.level
+// Levels are the last levels of the microphone and of the speech in dBFS, for
+// a level meter.
+func (d *Duplex) Levels() (microphone, speech float64) {
+	return d.level.get(), d.spoken.get()
 }
 
 // Close stops the devices.

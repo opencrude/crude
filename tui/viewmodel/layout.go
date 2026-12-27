@@ -139,6 +139,9 @@ func (m *App) headerRows() int {
 // single line each.
 const phoneShortGrid = 18
 
+// phoneStripRows is the most rows that a phone composer uses as one plain line.
+const phoneStripRows = 3
+
 // The phone tab bar centres its icons in a three-row tap area. While the
 // on-screen keyboard is up it gives its rows to the content, as a native
 // tab bar does. The desktop uses its second row for the progress rule.
@@ -148,7 +151,7 @@ func (m *App) footerRows() int {
 		case m.phoneSideways():
 			return 0
 		case m.viewer.keyboard.Shown():
-			if m.voice.activity != "" {
+			if m.voice.running() {
 				return 1
 			}
 			return 0

@@ -2,6 +2,7 @@ package settingspages
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -301,6 +302,29 @@ func bufferContains(buf *surface.CellBuffer, want string) bool {
 		}
 	}
 	return false
+}
+
+// A ChatGPT sign-in alone must give all three voice jobs, and the page must
+// say so. "Automatic" alone looked as if nothing was set up.
+func TestVoiceSettingsNameTheAutomaticAccount(t *testing.T) {
+	accounts := map[string]provider.Account{"yek": {ID: "yek", Label: "Yek", ProviderID: "chatgpt", OAuth: &provider.OAuthCredentials{AccessToken: "x"}}}
+	labels := func(accounts map[string]provider.Account) (out []string) {
+		m := New(theme.DefaultDark(), setting.App{Accounts: accounts}, nil)
+		for _, r := range voiceRoutes {
+			out = append(out, m.fieldAt(catVoice, voiceField(r.key, "account")).Placeholder)
+		}
+		return out
+	}
+	if got, want := labels(accounts), []string{"Automatic: Yek", "Automatic: Yek", "Automatic: Yek"}; !slices.Equal(got, want) {
+		t.Errorf("one account: %q, want %q", got, want)
+	}
+	if got := labels(nil); got[1] != "No account offers this yet" {
+		t.Errorf("no account: %q", got)
+	}
+	accounts["two"] = provider.Account{ID: "two", Label: "Two", ProviderID: "openai", APIKey: "x"}
+	if got := labels(accounts); got[1] != "Automatic" {
+		t.Errorf("several accounts: %q", got)
+	}
 }
 
 func TestVoiceSettingsAllowTheWholeSpeedRange(t *testing.T) {

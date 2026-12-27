@@ -12,4 +12,7 @@ type activityFeature struct {
 	list       *activitylist.Screen
 	view       activitybar.View
 	toolLayout viewstate.ToolLayout
+	// width is the sidebar width of Settings. A bar that the person dragged
+	// keeps its own width in toolLayout.
+	width int
 }

@@ -220,6 +220,13 @@ func (f *Form) SetBreadcrumb(parts []string, action string) {
 	}
 }
 
+// SetValueForTest edits a shown field the way its control does.
+func (f *Form) SetValueForTest(id string, value FieldValue) {
+	if field := f.Field(id); field != nil {
+		field.setValue(value)
+	}
+}
+
 func (f *Form) sameFieldStructure(model *FormModel) bool {
 	if model == nil {
 		return false

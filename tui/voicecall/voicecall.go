@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"crude/internal/audio"
@@ -31,10 +32,19 @@ type Options struct {
 	// Spoke receives each finished thing the person said that is for the
 	// agent or the composer: a transcribed turn (dictation and relay
 	// conversations) or the request a live speech model hands over.
-	Spoke func(text, callID string)
+	Spoke func(Spoken)
 	// Update receives every change of Status. Both callbacks run off the
 	// caller's goroutine and must not block.
 	Update func(Status)
+}
+
+// Spoken is one finished thing the person said.
+type Spoken struct {
+	Text string
+	// CallID is the hand-off of a live speech model that asks for an answer.
+	CallID string
+	// Voice is the recording for an agent that can hear, or empty.
+	Voice string
 }
 
 // Status is what the person sees of a call.
@@ -47,6 +57,17 @@ type Status struct {
 	Heard  string
 	Said   string
 	Notice string
+	// Turn is true while the microphone sends what the person says. With push
+	// to talk it is false from End turn until the reply ends.
+	Turn bool
+	// Open is true from the first sound of the microphone. A browser asks the
+	// person first, so an opened call does not hear yet.
+	Open bool
+	// Missed means that the person's last turn had no words, so there is no
+	// reply to wait for.
+	Missed bool
+	// Saved is the file of a recording.
+	Saved *voicelink.Saved
 	// Ended reports the end of the call, with Err when it failed.
 	Ended bool
 	Err   error
@@ -65,8 +86,22 @@ type Call struct {
 	device *audiodevice.Duplex
 	mic    []int16
 
-	muted   bool // the person interrupted this reply: drop the rest of it
+	meter atomic.Pointer[audiodevice.Duplex] // device, for Levels
+
+	// out holds the messages for the core in their order. Only one goroutine
+	// sends, so a turn never ends before its last sound.
+	out    []voicelink.Up
+	queued int // audio messages in out
+	wake   chan struct{}
+
+	muted   bool      // the person interrupted this reply: drop the rest of it
+	stale   time.Time // when a live model last sent sound of an interrupted reply
 	stopped bool
+	peak    float64 // loudest sound of the person's turn
+	speech  audio.Detector
+	spoke   bool   // the person's turn has speech
+	length  int    // samples of the person's turn
+	turn    uint64 // counts turn changes, so a late reply opens no old one
 	// heardDone and saidDone mark a finished turn: its words stay shown
 	// until the next turn starts.
 	heardDone, saidDone bool
@@ -81,10 +116,61 @@ func Start(ctx context.Context, host Host, options Options) (*Call, error) {
 		cancel()
 		return nil, err
 	}
-	c := &Call{ctx: ctx, done: make(chan struct{}), options: options, link: link, cancel: cancel, status: Status{Activity: options.Start.Activity}}
+	c := &Call{ctx: ctx, done: make(chan struct{}), options: options, link: link, cancel: cancel, wake: make(chan struct{}, 1), status: Status{Activity: options.Start.Activity}}
 	context.AfterFunc(ctx, c.Stop)
+	go c.transmit()
 	go c.receive()
 	return c, nil
+}
+
+// post queues a message for the core. It runs under c.mu.
+func (c *Call) post(m voicelink.Up) {
+	if c.stopped || c.ctx.Err() != nil {
+		return
+	}
+	if len(m.Audio) > 0 {
+		if c.queued++; c.queued > maxQueued {
+			go c.end(errors.New("the connection is too slow for voice. Check the network, then start again"))
+			return
+		}
+	}
+	c.out = append(c.out, m)
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+// transmit sends the queued messages in order.
+func (c *Call) transmit() {
+	for {
+		c.mu.Lock()
+		batch := c.out
+		c.out = nil
+		c.mu.Unlock()
+		for _, m := range batch {
+			if c.ctx.Err() != nil {
+				return
+			}
+			if err := c.link.Send(m); err != nil {
+				c.end(err)
+				return
+			}
+			if len(m.Audio) > 0 {
+				c.mu.Lock()
+				c.queued--
+				c.mu.Unlock()
+			}
+		}
+		if len(batch) > 0 {
+			continue
+		}
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-c.wake:
+		}
+	}
 }
 
 // receive handles the core's messages until the stream ends.
@@ -105,7 +191,7 @@ func (c *Call) receive() {
 			c.end(err)
 			return
 		}
-		if m.Spoken && c.options.Start.Activity == voicelink.ActivitySpeak {
+		if m.Spoken && c.playsOnly() {
 			// The core finished synthesis. The device may still hold the tail.
 			c.mu.Lock()
 			device := c.device
@@ -145,15 +231,35 @@ func (c *Call) handle(m voicelink.Down) error {
 		}
 	}
 	device := c.device
-	if len(m.Audio) > 0 && device != nil && !c.muted {
+	speaking := len(m.Audio) > 0 && m.State == voicelink.StateSpeaking
+	drop := c.muted
+	if !c.stale.IsZero() {
+		// The rest of an interrupted reply can still be on its way, also after
+		// a stall. With push to talk only the person's turn or an agent's
+		// report starts new speech; hands-free, a gap shows a new reply.
+		switch now := time.Now(); {
+		case !speaking:
+			drop = true
+		case c.manual() || now.Sub(c.stale) < staleGap:
+			c.stale, drop = now, true
+		default:
+			c.stale = time.Time{}
+		}
+	}
+	if speaking && drop {
+		m.State = ""
+	}
+	if len(m.Audio) > 0 && device != nil && !drop {
+		if c.manual() && c.status.Turn && c.peak < talkingLevel && m.State == voicelink.StateSpeaking {
+			c.setTurn(false) // the reply speaks first; do not record it
+		}
 		device.Play(audio.Samples(m.Audio))
 	}
-	var cancel *voicelink.Up
 	if m.Interrupted && device != nil {
 		pending := device.Pending()
 		played := device.Stop()
 		if c.status.Ready.Engine == voicelink.EngineRealtime && (played > 0 || pending > 0) {
-			cancel = &voicelink.Up{Cancel: true, PlayedMS: played.Milliseconds()}
+			c.post(voicelink.Up{Cancel: true, PlayedMS: played.Milliseconds()})
 		}
 		if c.status.Ready.Engine == voicelink.EngineRelay {
 			c.muted = true
@@ -165,13 +271,16 @@ func (c *Call) handle(m voicelink.Down) error {
 	if m.Notice != "" {
 		c.status.Notice = m.Notice
 	}
-	var spoke, callID string
+	if m.Saved != nil {
+		c.status.Saved = m.Saved
+	}
+	var spoke, callID, recording string
 	if m.Heard != nil {
 		c.status.Heard, c.heardDone = merge(c.status.Heard, c.heardDone, *m.Heard)
 		// A transcribed turn goes to the agent or the composer; a live
 		// speech model hands requests over with Call instead.
 		if m.Heard.Final && c.status.Ready.Engine != voicelink.EngineRealtime {
-			spoke = strings.TrimSpace(c.status.Heard)
+			spoke, recording = strings.TrimSpace(c.status.Heard), m.Heard.Voice
 			c.muted = false
 		}
 	}
@@ -182,15 +291,20 @@ func (c *Call) handle(m voicelink.Down) error {
 		callID = m.Call.CallID
 		spoke = m.Call.Request
 	}
-	status := c.status
-	c.mu.Unlock()
-	if cancel != nil {
-		if err := c.link.Send(*cancel); err != nil {
-			return err
+	if c.manual() && !c.status.Turn {
+		realtime := c.status.Ready.Engine == voicelink.EngineRealtime
+		nothing := m.Heard != nil && m.Heard.Final && spoke == ""
+		// A relay reports each spoken reply; a live model goes back to
+		// listening. A turn without words or with a problem has no reply.
+		c.status.Missed = c.status.Missed || nothing && !realtime
+		if m.Spoken || nothing && !realtime || m.State == voicelink.StateListening && (realtime || m.Notice != "") {
+			go c.openTurn(c.turn)
 		}
 	}
+	status := c.status
+	c.mu.Unlock()
 	if spoke != "" && c.options.Spoke != nil {
-		c.options.Spoke(spoke, callID)
+		c.options.Spoke(Spoken{Text: spoke, CallID: callID, Voice: recording})
 	}
 	// Do not wake the shell for each PCM frame.
 	if previous != status {
@@ -219,9 +333,9 @@ func (c *Call) openDevices(ready voicelink.Ready) error {
 	}
 	mode := audiodevice.Both
 	switch {
-	case c.options.Start.Activity == voicelink.ActivitySpeak:
+	case c.playsOnly():
 		mode = audiodevice.Playback
-	case c.options.Start.Activity == voicelink.ActivityTranscribe, !ready.Speaks:
+	case c.options.Start.Activity == voicelink.ActivityTranscribe, c.options.Start.Activity == voicelink.ActivityListen, !ready.Speaks:
 		mode = audiodevice.Capture
 	}
 	open := c.options.Devices
@@ -233,6 +347,11 @@ func (c *Call) openDevices(ready voicelink.Ready) error {
 	}
 	if err != nil {
 		return err
+	}
+	c.meter.Store(c.device)
+	if !c.playsOnly() {
+		c.setTurn(true)
+		c.cue(yourTurn)
 	}
 	go func(device *audiodevice.Duplex) {
 		select {
@@ -253,31 +372,44 @@ func (c *Call) capture(samples []int16) {
 		c.mu.Unlock()
 		return
 	}
+	if !c.status.Open {
+		c.status.Open = true
+		status := c.status
+		defer c.update(status)
+	}
+	if !c.status.Turn {
+		c.mu.Unlock()
+		return
+	}
+	before := c.length
+	c.peak, c.length = max(c.peak, audio.Level(samples)), c.length+len(samples)
 	c.mic = append(c.mic, samples...)
-	var frames [][]int16
 	for len(c.mic) >= audio.FrameSamples {
-		frames = append(frames, c.mic[:audio.FrameSamples:audio.FrameSamples])
+		frame := c.mic[:audio.FrameSamples:audio.FrameSamples]
 		c.mic = c.mic[audio.FrameSamples:]
+		if c.manual() && !c.spoke {
+			c.spoke, _ = c.speech.Speech(frame, audio.LinkRate)
+		}
+		c.post(voicelink.Up{Audio: audio.Bytes(frame)})
 	}
 	if len(c.mic) == 0 {
 		c.mic = nil
 	}
+	limit := audio.SamplesIn(longestTurn, audio.LinkRate)
+	full, spoke := c.manual() && before < limit && c.length >= limit, c.spoke
 	c.mu.Unlock()
-	for _, frame := range frames {
-		if err := c.link.Send(voicelink.Up{Audio: audio.Bytes(frame)}); err != nil {
-			c.end(err)
-			return
-		}
+	switch {
+	case full && spoke:
+		c.endTurn("Your turn reached 10 minutes, so Crude sent it.")
+	case full:
+		go c.end(errors.New("nobody spoke for 10 minutes, so Crude turned off the microphone"))
 	}
 }
 
 func (c *Call) send(message voicelink.Up) {
-	if c.ctx.Err() != nil {
-		return
-	}
-	if err := c.link.Send(message); err != nil {
-		c.end(err)
-	}
+	c.mu.Lock()
+	c.post(message)
+	c.mu.Unlock()
 }
 
 // Speak adds text to read aloud (speak), or the agent's reply as it
@@ -294,14 +426,25 @@ func (c *Call) Speak(text string) {
 // Replied ends the agent's reply. A live speech model gets the whole reply
 // as the answer to its request; a relay conversation speaks what is left.
 func (c *Call) Replied(callID, reply string) {
+	c.mu.Lock()
+	c.stale = time.Time{} // the model speaks about this now
 	if callID != "" {
-		c.send(voicelink.Up{CallID: callID, Output: reply})
+		c.post(voicelink.Up{CallID: callID, Output: reply})
+		c.mu.Unlock()
 		return
 	}
-	c.mu.Lock()
-	muted := c.muted
+	muted, ready, turn := c.muted, c.status.Ready, c.turn
 	c.mu.Unlock()
-	if !muted {
+	switch {
+	case ready.Engine == voicelink.EngineRealtime:
+		// The request came from before this call, so the model has no
+		// hand-off to answer. It still says the result.
+		if reply != "" {
+			c.send(voicelink.Up{Output: reply})
+		}
+	case !ready.Speaks:
+		c.openTurn(turn) // the reply is on the screen
+	case !muted:
 		c.send(voicelink.Up{Flush: true})
 	}
 }
@@ -315,44 +458,185 @@ func (c *Call) Progress(status string) {
 
 // EndTurn ends the person's turn now: the push-to-talk key, or the end of a
 // dictation. For speak it ends the text.
-func (c *Call) EndTurn() {
+func (c *Call) EndTurn() { c.endTurn("") }
+
+func (c *Call) endTurn(notice string) {
 	if c.options.Start.Activity == voicelink.ActivitySpeak {
 		c.send(voicelink.Up{Flush: true})
 		return
 	}
 	c.mu.Lock()
-	rest := c.mic
-	c.mic = nil
-	c.mu.Unlock()
-	if len(rest) > 0 {
-		c.send(voicelink.Up{Audio: audio.Bytes(rest)})
+	if c.manual() {
+		if !c.status.Turn {
+			c.mu.Unlock()
+			return
+		}
+		if c.peak < heardLevel {
+			// Nothing to send. The turn stays open. Only a turn that had
+			// time to hear something tells of a silent microphone.
+			if audio.Duration(c.length, audio.LinkRate) >= time.Second/2 {
+				c.status.Notice, c.status.Missed = "Crude hears no sound. Check the microphone, then speak again.", true
+			}
+			status := c.status
+			c.mu.Unlock()
+			c.update(status)
+			return
+		}
 	}
-	c.send(voicelink.Up{Commit: true, Flush: c.options.Start.Activity == voicelink.ActivityTranscribe})
+	if len(c.mic) > 0 {
+		c.post(voicelink.Up{Audio: audio.Bytes(c.mic)})
+		c.mic = nil
+	}
+	c.post(voicelink.Up{Commit: true, Flush: c.options.Start.Activity == voicelink.ActivityTranscribe})
+	if c.manual() {
+		c.setTurn(false)
+		c.stale = time.Time{}
+		c.status.State, c.status.Notice, c.status.Missed = voicelink.StateTranscribing, notice, false
+		c.cue(turnSent)
+	}
+	status := c.status
+	c.mu.Unlock()
+	c.update(status)
+}
+
+// Finish closes the microphone of listen now. The call ends by itself when the
+// core wrote down the last words and saved the file.
+func (c *Call) Finish() {
+	c.mu.Lock()
+	if c.stopped || c.options.Start.Activity != voicelink.ActivityListen || !c.status.Turn {
+		c.mu.Unlock()
+		c.Stop()
+		return
+	}
+	if len(c.mic) > 0 {
+		c.post(voicelink.Up{Audio: audio.Bytes(c.mic)})
+	}
+	c.post(voicelink.Up{Flush: true})
+	c.setTurn(false)
+	c.status.State = voicelink.StateTranscribing
+	device, status := c.device, c.status
+	c.mu.Unlock()
+	_ = device.Close()
+	c.update(status)
+	time.AfterFunc(finishLimit, func() { c.end(errors.New("the voice service did not finish")) })
+}
+
+// finishLimit bounds the last transcript and the save of a recording.
+const finishLimit = 3 * time.Minute
+
+// playsOnly reports whether the activity needs no microphone.
+func (c *Call) playsOnly() bool {
+	return c.options.Start.Activity == voicelink.ActivitySpeak || c.options.Start.Activity == voicelink.ActivityPlay
+}
+
+// TakeTurn stops the reply and opens the microphone (push to talk).
+func (c *Call) TakeTurn() {
+	c.Hush()
+	c.mu.Lock()
+	turn := c.turn
+	c.mu.Unlock()
+	c.openTurn(turn)
+}
+
+// Sounds that say whose turn it is, for a person who does not look.
+var yourTurn, turnSent = audio.Cue(520, 780), audio.Cue(620, 470)
+
+// heardLevel is the level below which a turn holds no sound at all: a closed
+// or disconnected microphone. It does not judge quiet speech.
+const heardLevel = -70.0
+
+// talkingLevel is the level that a person who talks reaches, and an empty
+// room does not.
+const talkingLevel = -42.0
+
+// maxQueued is how many 20 ms frames may wait for a slow connection.
+const maxQueued = 1500
+
+// staleGap without sound ends an interrupted reply.
+const staleGap = 700 * time.Millisecond
+
+// longestTurn bounds an open microphone with push to talk: the turn is sent,
+// or the conversation ends when nobody spoke.
+var longestTurn = 10 * time.Minute
+
+func (c *Call) manual() bool {
+	return c.options.Start.PushToTalk && c.options.Start.Activity == voicelink.ActivityConverse
+}
+
+// playedOut is the queue of an open call that carries only silence.
+const playedOut = 80 * time.Millisecond
+
+// setTurn and cue run under c.mu.
+func (c *Call) setTurn(open bool) {
+	c.turn++
+	c.status.Turn, c.peak, c.length, c.mic, c.spoke = open, audio.Silence, 0, nil, false
+	c.speech.Reset()
+}
+
+func (c *Call) cue(sound []int16) {
+	if c.device != nil && c.status.Ready.Speaks {
+		c.device.Play(sound)
+	}
+}
+
+// openTurn gives the person the turn after the reply left the speakers.
+// turn is the turn that asked for it; a later change wins.
+func (c *Call) openTurn(turn uint64) {
+	for {
+		c.mu.Lock()
+		if c.stopped || c.turn != turn || c.status.Turn || !c.manual() {
+			c.mu.Unlock()
+			return
+		}
+		if c.device == nil || !c.status.Ready.Speaks || c.device.Pending() < playedOut {
+			c.setTurn(true)
+			c.status.State = voicelink.StateListening
+			c.cue(yourTurn)
+			status := c.status
+			c.mu.Unlock()
+			c.update(status)
+			return
+		}
+		c.mu.Unlock()
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
 
 // Hush stops the speech now and drops what is queued.
 func (c *Call) Hush() {
 	c.mu.Lock()
-	if c.status.Ready.Engine == voicelink.EngineRelay {
-		c.muted = true
-	}
 	device := c.device
-	c.mu.Unlock()
 	if device == nil {
+		c.mu.Unlock()
 		return
 	}
+	if c.status.Ready.Engine == voicelink.EngineRelay {
+		c.muted = true
+	} else {
+		c.stale = time.Now()
+	}
+	if c.status.State == voicelink.StateSpeaking {
+		c.status.State = voicelink.StateListening
+	}
+	status := c.status
+	c.mu.Unlock()
 	played := device.Stop()
 	c.send(voicelink.Up{Cancel: true, PlayedMS: played.Milliseconds()})
+	c.update(status)
 }
 
-// Level is the microphone level in dBFS, for a level meter.
-func (c *Call) Level() float64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.device == nil {
-		return -96
+// Levels are the levels of the microphone and the speech in dBFS. It never
+// waits for a device that is opening.
+func (c *Call) Levels() (microphone, speech float64) {
+	device := c.meter.Load()
+	if device == nil {
+		return audio.Silence, audio.Silence
 	}
-	return c.device.Level()
+	return device.Levels()
 }
 
 // Done closes after the microphone, speakers and stream have closed.

@@ -315,6 +315,24 @@ func walkWordWrap(s string, maxWidth int, objects []WrapRange, emit func(start, 
 	}
 }
 
+// TruncateStart keeps the end of plain text that fits in width cells, on one
+// line: the newest words of a transcript.
+func TruncateStart(s string, width int) string {
+	plain := strings.Join(strings.Fields(StripAnsi(s)), " ")
+	total := VisibleWidth(plain)
+	if total <= width {
+		return plain
+	}
+	for total > max(0, width-VisibleWidth("…")) {
+		cluster, w := FirstGrapheme(plain)
+		if cluster == "" {
+			break
+		}
+		plain, total = plain[len(cluster):], total-w
+	}
+	return "…" + strings.TrimLeft(plain, " ")
+}
+
 func TruncateLine(s string, max int) string {
 	plain := StripAnsi(s)
 	if VisibleWidth(plain) <= max {

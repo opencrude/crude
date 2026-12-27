@@ -49,20 +49,20 @@ func (m *App) memoryContextPaths() []string {
 func (m *App) SetCommandExampleContext(text string) { m.chat.commandExampleContext = text }
 
 type inputAdmissionMsg struct {
-	voiceSeq, voiceSubmission uint64
-	workspace                 shellport.Workspace
-	workspaceGen              uint64
-	session                   *workspace.Session
-	intent                    *session.InputAdmissionIntent
-	agentID                   string
-	draftRevision             uint64
-	draftEpoch                uint64
-	input                     provider.UserInput
-	referenceLabels           []string
-	references                []sessiondb.Reference
-	result                    session.InputAdmissionResult
-	submitted                 time.Time
-	skipHistory               bool
+	voiceSubmission uint64
+	workspace       shellport.Workspace
+	workspaceGen    uint64
+	session         *workspace.Session
+	intent          *session.InputAdmissionIntent
+	agentID         string
+	draftRevision   uint64
+	draftEpoch      uint64
+	input           provider.UserInput
+	referenceLabels []string
+	references      []sessiondb.Reference
+	result          session.InputAdmissionResult
+	submitted       time.Time
+	skipHistory     bool
 }
 
 func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, draftRevision uint64) tea.Cmd {
@@ -165,7 +165,7 @@ func (m *App) applyInputAdmission(msg inputAdmissionMsg) tea.Cmd {
 		}
 		m.syncAgentMessages(msg.agentID, true)
 		m.voiceAdmission(msg)
-		if msg.voiceSeq == 0 && m.ActiveSession == msg.session && m.AgentView.ActiveID() == msg.agentID &&
+		if msg.voiceSubmission == 0 && m.ActiveSession == msg.session && m.AgentView.ActiveID() == msg.agentID &&
 			m.composer.input.DraftEpoch() == msg.draftEpoch && m.composer.input.ClearInputAtRevision(msg.draftRevision) {
 			m.persistComposerDraftIfChanged()
 		}

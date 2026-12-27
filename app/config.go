@@ -37,6 +37,7 @@ type FileConfig struct {
 	Capabilities    *captypes.Settings          `json:"capabilities,omitempty"`
 	Network         *network.Settings           `json:"network,omitempty"`
 	Updates         *setting.Updates            `json:"updates,omitempty"`
+	Voice           *setting.Voice              `json:"voice,omitempty"`
 }
 
 // IsTurnLogsEnabled reports whether full request/response dumps are written
@@ -305,6 +306,9 @@ func FileConfigToAppSettings(fc FileConfig) setting.App {
 	if fc.Updates != nil {
 		s.Updates = *fc.Updates
 	}
+	if fc.Voice != nil {
+		s.Voice = setting.CloneVoice(*fc.Voice)
+	}
 	setting.ApplyAppDefaults(&s)
 	return setting.CloneApp(s)
 }
@@ -339,6 +343,10 @@ func ApplyAppSettingsToFileConfig(fc *FileConfig, s setting.App) {
 	if s.Updates != (setting.Updates{}) || fc.Updates != nil {
 		updates := s.Updates
 		fc.Updates = &updates
+	}
+	if s.Voice != (setting.Voice{}) || fc.Voice != nil {
+		voice := setting.CloneVoice(s.Voice)
+		fc.Voice = &voice
 	}
 	if s.Accounts != nil {
 		fc.Accounts = cloneAccounts(s.Accounts)

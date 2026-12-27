@@ -4,14 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 
 	"crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/session"
+	"crude/agent/sessiondb"
 	"crude/agent/voice"
+	"crude/internal/audio"
 	"crude/types/setting"
 	"crude/types/voicelink"
+	"crude/workspace/promptrefs"
 )
 
 // VoicePlan is a voice activity resolved against Settings > Voice and the
@@ -27,6 +32,10 @@ type VoicePlan struct {
 	speech        *voice.Choice
 	transcription *voice.Choice
 	connector     voiceConnector
+	files         *session.Session // reads and writes the files of listen and play
+	// keep stores a spoken turn for an agent that can hear. It runs off the
+	// owner goroutine.
+	keep func(context.Context, audio.Clip) string
 }
 
 // VoiceActivity is an opened voice activity: what the device is told runs
@@ -75,6 +84,10 @@ func (w *Workspace) PlanVoice(start voicelink.Start) (VoicePlan, error) {
 			}
 			settings.Engine = start.Engine
 		}
+		settings.Turns = setting.VoiceTurnsHandsFree
+		if start.PushToTalk {
+			settings.Turns = setting.VoiceTurnsPushToTalk
+		}
 		settings.Conversation = voice.Overlay(settings.Conversation, start.Route)
 		choices, err := voice.ChooseConversation(settings, accounts, preferred, now)
 		if err != nil {
@@ -82,6 +95,28 @@ func (w *Workspace) PlanVoice(start voicelink.Start) (VoicePlan, error) {
 		}
 		plan.realtime, plan.transcription, plan.speech = choices.Realtime, choices.Transcription, choices.Speech
 		plan.agentName = w.AgentNameFor(start.AgentID)
+		if owner := w.SessionForAgent(start.AgentID); owner != nil && plan.realtime == nil && settings.SendsVoice() {
+			plan.keep = keepVoice(w.BackendSession(owner.SessionID), owner.RefStore, start.AgentID)
+		}
+	case voicelink.ActivityListen, voicelink.ActivityPlay:
+		if start.Transcribe {
+			choice, err := voice.Choose(voice.Transcription, voice.Overlay(settings.Transcription, start.Route), accounts, preferred, now)
+			if err != nil {
+				return VoicePlan{}, err
+			}
+			plan.transcription = &choice
+		}
+		if start.Path != "" {
+			if owner := w.SessionForAgent(start.AgentID); owner != nil {
+				plan.files = w.BackendSession(owner.SessionID)
+			}
+			if plan.files == nil {
+				return VoicePlan{}, errors.New("the agent's session is not open")
+			}
+		}
+		if plan.files == nil && (plan.transcription == nil || start.Activity == voicelink.ActivityPlay) {
+			return VoicePlan{}, errors.New("nothing to do with the sound. Give a path, or ask for a transcript")
+		}
 	default:
 		return VoicePlan{}, errors.New("unknown voice activity")
 	}
@@ -101,6 +136,22 @@ func (p VoicePlan) open(ctx context.Context) (VoiceActivity, error) {
 	transcription := voice.TranscriptionOptions{
 		Request:    voice.TranscriptionRequest{Language: p.language, Prompt: p.start.Prompt},
 		PushToTalk: p.start.PushToTalk,
+		Turns:      audio.Turns{Silence: time.Duration(p.start.PauseMS) * time.Millisecond},
+	}
+	switch p.start.Activity {
+	case voicelink.ActivityListen:
+		return p.openListen(transcription)
+	case voicelink.ActivityPlay:
+		clip, err := p.files.ReadAudio(ctx, p.start.Path)
+		if err != nil {
+			return VoiceActivity{}, voice.PlainError(err.Error())
+		}
+		return VoiceActivity{
+			Ready: voicelink.Ready{Account: "Crude", Speaks: true},
+			Run: func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error {
+				return voice.RunPlay(ctx, clip, up, down)
+			},
+		}, nil
 	}
 	switch {
 	case p.realtime != nil:
@@ -119,6 +170,7 @@ func (p VoicePlan) open(ctx context.Context) (VoiceActivity, error) {
 				},
 			}, nil
 		}
+		transcription.Keep = p.keep
 		return p.openRelay(ctx, client, transcription)
 	case p.speech != nil:
 		utterances, err := p.connector.utterances(ctx, *p.speech)
@@ -133,6 +185,59 @@ func (p VoicePlan) open(ctx context.Context) (VoiceActivity, error) {
 		}, nil
 	}
 	return VoiceActivity{}, errors.New("unknown voice activity")
+}
+
+// keepVoice saves each turn beside the session and names it as a reference, so
+// the agent's prompt carries it as any attached recording. A problem costs only
+// the recording: the transcript still goes.
+func keepVoice(backend *session.Session, references promptrefs.SessionStore, agentID string) func(context.Context, audio.Clip) string {
+	if backend == nil || references == nil {
+		return nil
+	}
+	return func(_ context.Context, clip audio.Clip) string {
+		data, ok := backend.VoiceForAgent(agentID, clip)
+		if !ok {
+			return ""
+		}
+		folder := filepath.Join(backend.SessionDir(), "voice")
+		if os.MkdirAll(folder, 0o700) != nil {
+			return ""
+		}
+		path := filepath.Join(folder, time.Now().UTC().Format("20060102-150405.000")+".wav")
+		if os.WriteFile(path, data, 0o600) != nil {
+			return ""
+		}
+		reference, err := references.CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindSelectedFile, Label: "[Voice]", FilePath: path})
+		if err != nil {
+			_ = os.Remove(path)
+			return ""
+		}
+		return reference.ID
+	}
+}
+
+// openListen opens the ear of an agent. A recording needs no account.
+func (p VoicePlan) openListen(options voice.TranscriptionOptions) (VoiceActivity, error) {
+	ready := voicelink.Ready{Account: "Crude"}
+	var client *voice.Client
+	if p.transcription != nil {
+		var err error
+		if client, err = p.connector.client(*p.transcription); err != nil {
+			return VoiceActivity{}, err
+		}
+		options.Request.Model = p.transcription.Model
+		ready = readyFor(*p.transcription)
+	}
+	var save func(context.Context, audio.Clip) (voicelink.Saved, error)
+	if p.files != nil {
+		var err error
+		if save, err = p.files.PrepareRecording(p.start.Path); err != nil {
+			return VoiceActivity{}, voice.PlainError(err.Error())
+		}
+	}
+	return VoiceActivity{Ready: ready, Run: func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error {
+		return voice.RunListen(ctx, client, options, save, up, down)
+	}}, nil
 }
 
 func (p VoicePlan) openRealtime(ctx context.Context) (VoiceActivity, error) {

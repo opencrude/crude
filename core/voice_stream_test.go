@@ -195,7 +195,45 @@ func TestVoiceStreamDoesNotExposeProviderDiagnostic(t *testing.T) {
 		t.Fatal(err)
 	}
 	msg, err := stream.Recv()
+	for err == nil && msg.Notice == "" { // the words that it tries to say come first
+		msg, err = stream.Recv()
+	}
 	if err != nil || !strings.Contains(msg.Notice, "400") || strings.Contains(msg.Notice, "sensitive-provider-diagnostic") {
 		t.Fatalf("unexpected public notice: %q, err=%v", msg.Notice, err)
+	}
+}
+
+// The core ends a listen call itself. Its last words must reach a device that
+// reads them late, and the end must be a plain end and not a broken stream.
+func TestVoiceStreamDeliversItsLastWords(t *testing.T) {
+	server := voiceServer(t)
+	client, id := voiceRuntimeClient(t, server.URL)
+	stream, err := client.OpenVoice(t.Context(), id, voicelink.Start{Activity: voicelink.ActivityListen, Transcribe: true, PushToTalk: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if err := stream.Send(voicelink.Up{Audio: audio.Bytes(make([]int16, 4800))}); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Send(voicelink.Up{Flush: true}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond) // a busy device
+	heard := ""
+	for {
+		m, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("after %q the stream broke: %v", heard, err)
+		}
+		if m.Heard != nil && m.Heard.Final {
+			heard = m.Heard.Text
+		}
+	}
+	if heard != "open the readme" {
+		t.Errorf("heard %q", heard)
 	}
 }

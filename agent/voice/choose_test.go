@@ -33,6 +33,22 @@ func TestChooseConversationFollowsThePersonsChoices(t *testing.T) {
 	if err != nil || plan.Realtime != nil || plan.Transcription == nil {
 		t.Fatalf("relay: %+v, %v", plan, err)
 	}
+	// ChatGPT's live model answers at every pause. Push to talk then relays,
+	// unless the person chose live speech.
+	chatgpt := map[string]provider.Account{"yek": {ID: "yek", ProviderID: "chatgpt", Label: "Yek"}}
+	for _, c := range []struct {
+		voice setting.Voice
+		live  bool
+	}{
+		{setting.Voice{}, true},
+		{setting.Voice{Turns: setting.VoiceTurnsPushToTalk}, false},
+		{setting.Voice{Turns: setting.VoiceTurnsPushToTalk, Engine: setting.VoiceEngineRealtime}, true},
+	} {
+		plan, err = ChooseConversation(c.voice, chatgpt, "", now)
+		if err != nil || (plan.Realtime != nil) != c.live || !c.live && (plan.Transcription == nil || plan.Speech == nil) {
+			t.Errorf("ChatGPT with %+v: %+v, %v", c.voice, plan, err)
+		}
+	}
 	// Nothing that transcribes: the error names what is missing.
 	_, err = ChooseConversation(setting.Voice{}, map[string]provider.Account{}, "", now)
 	if _, ok := errors.AsType[*MissingError](err); !ok {

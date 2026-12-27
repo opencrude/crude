@@ -49,12 +49,12 @@ func TestDictationWritesIntoTheComposerAndThePillStopsIt(t *testing.T) {
 		t.Fatalf("footer segment %+v, %v", segment, ok)
 	}
 	m.composer.input.InsertText("Please")
-	m.applyVoiceSpoke(voiceSpokeMsg{seq: 3, text: "open the readme"})
+	m.applyVoiceSpoke(voiceSpokeMsg{seq: 3, spoken: voicecall.Spoken{Text: "open the readme"}})
 	if got := m.composer.input.Value(); got != "Please open the readme" {
 		t.Fatalf("composer = %q", got)
 	}
 	// A message of an older activity changes nothing.
-	m.applyVoiceSpoke(voiceSpokeMsg{seq: 2, text: "stale words"})
+	m.applyVoiceSpoke(voiceSpokeMsg{seq: 2, spoken: voicecall.Spoken{Text: "stale words"}})
 	if strings.Contains(m.composer.input.Value(), "stale") {
 		t.Fatal("a stale activity wrote into the composer")
 	}
@@ -99,7 +99,7 @@ func TestVoiceDictationAtCaret(t *testing.T) {
 	m.voice = voiceFeature{seq: 5, call: call, activity: voicelink.ActivityTranscribe}
 	m.composer.input.SetInput("Hello world")
 	m.composer.input.SetCursorFlat(6)
-	m.applyVoiceSpoke(voiceSpokeMsg{seq: 5, text: "bright"})
+	m.applyVoiceSpoke(voiceSpokeMsg{seq: 5, spoken: voicecall.Spoken{Text: "bright"}})
 	if got := m.composer.input.Value(); got != "Hello bright world" {
 		t.Fatalf("dictation joined the wrong words: %q", got)
 	}
@@ -123,7 +123,7 @@ func TestVoiceDesktopResizePlainTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer call.Stop()
-	m.voice = voiceFeature{activity: voicelink.ActivityConverse, agentID: "owner", seq: 7, call: call, manual: true, status: voicecall.Status{State: voicelink.StateHearing, Heard: "Show the changes"}}
+	m.voice = voiceFeature{activity: voicelink.ActivityConverse, agentID: "owner", seq: 7, call: call, manual: true, status: voicecall.Status{Turn: true, State: voicelink.StateHearing, Heard: "Show the changes"}}
 	for _, w := range []int{132, 86, 62, 61, 60, 59, 48, 40, 36, 32, 28, 32, 40, 60, 61, 86, 132} {
 		h := max(10, w/4)
 		m.Update(tea.WindowSizeMsg{Width: w, Height: h})

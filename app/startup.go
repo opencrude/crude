@@ -70,6 +70,10 @@ func remoteListenerIssue(err error) statuscenter.OperationIssue {
 	return statuscenter.OperationIssue{Title: "Remote access needs attention", Summary: "The local core is available, but its remote listeners could not start.", Detail: err.Error(), Guidance: "Open Application Settings › Network › Remote access. Choose an address and port that are free.", Target: statuscenter.RepairNetwork}
 }
 
+func configReloadIssue(err error) statuscenter.OperationIssue {
+	return statuscenter.OperationIssue{Title: "Could not load the changed settings", Summary: "Crude cannot use the changes in config.json. The previous settings stay active.", Detail: err.Error(), Guidance: "Correct config.json, then save it again."}
+}
+
 func mcpServerIssue(err error) statuscenter.OperationIssue {
 	return statuscenter.OperationIssue{Title: "The MCP server needs attention", Summary: "An MCP client account cannot serve its clients.", Detail: err.Error(), Guidance: "Open Application Settings › Accounts and check the MCP client account: its listen address must be free, and it needs an access key.", Target: statuscenter.RepairAccounts}
 }

@@ -173,10 +173,11 @@ func TestBackgroundAgentFormsUseErrandWithoutStoringCopiedDefaults(t *testing.T)
 			t.Fatalf("%s did not show Errand inheritance: %q / %q", key, account, model)
 		}
 		if key == "role/auto-review" {
-			if ui.BoolFieldValue(c.draft.Field("agent-enabled")) {
-				t.Fatal("Errand enabled Auto Review without consent")
+			// A person who gives Errand a model wants its helpers. They can
+			// still turn this one off.
+			if !ui.BoolFieldValue(c.draft.Field("agent-enabled")) {
+				t.Fatal("Errand has a model, and Auto Review is off")
 			}
-			c.draft.SetValue("agent-enabled", ui.StringValue("on"))
 		}
 		if !c.apply() {
 			t.Fatalf("cannot apply %s with inherited binding", key)
@@ -185,5 +186,57 @@ func TestBackgroundAgentFormsUseErrandWithoutStoringCopiedDefaults(t *testing.T)
 	got := m.AppSettings()
 	if got.Safety.AutoPermission.Enabled != "on" || got.Safety.AutoPermission.AccountID != "" || got.Safety.AutoPermission.Model != "" || got.Memory.MemoryCategory.AccountID != "" || got.Memory.MemoryCategory.Model != "" {
 		t.Fatal("settings saved a copy of inherited defaults")
+	}
+}
+
+// Auto Review follows Errand: it starts when Errand gets a model and stops
+// when the model goes. Only a choice of the person is saved, and it stays.
+func TestAutoReviewFollowsErrandUntilThePersonChooses(t *testing.T) {
+	stored := setting.App{
+		Accounts: map[string]provider.Account{"key": {ID: "key", ProviderID: "openai", Label: "Key", APIKey: "x"}},
+		Agents:   setting.Agents{Categories: map[string]setting.Category{"default": {AccountID: "key", Model: "large"}}},
+	}
+	change := func(role string, edit func(*ui.FormModel)) {
+		t.Helper()
+		m := New(theme.DefaultDark(), stored, nil)
+		s := NewSurface(theme.DefaultDark(), m)
+		m.SelectCategory(catAgents)
+		s.agents.begin("role/"+role, false)
+		edit(s.agents.draft)
+		if !s.agents.apply() {
+			t.Fatalf("the page refused the change of %s", role)
+		}
+		if err := setting.ApplyEdits(&stored, m.Edits()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reviews := func() string {
+		live := setting.CloneApp(stored)
+		setting.ApplyAppDefaults(&live)
+		return live.Safety.AutoPermission.Enabled
+	}
+	model := func(value string) func(*ui.FormModel) {
+		return func(form *ui.FormModel) {
+			account := ""
+			if value != "" {
+				account = "key"
+			}
+			form.SetValue(fieldConnection, ui.StringValue(account))
+			form.SetValue(fieldModel, ui.StringValue(value))
+		}
+	}
+	change("errand", model("small"))
+	if got := reviews(); got != "on" || stored.Safety.AutoPermission.Enabled != "" {
+		t.Fatalf("with an Errand model Auto Review is %q, saved as %q", got, stored.Safety.AutoPermission.Enabled)
+	}
+	change("errand", model(""))
+	if got := reviews(); got == "on" {
+		t.Fatal("Auto Review stays on without an Errand model")
+	}
+	change("errand", model("small"))
+	change("auto-review", func(form *ui.FormModel) { form.SetValue("agent-enabled", ui.StringValue("off")) })
+	change("errand", model("other"))
+	if got := reviews(); got != "off" {
+		t.Fatalf("the person turned Auto Review off, and it is %q", got)
 	}
 }

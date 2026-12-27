@@ -111,10 +111,13 @@ func clamp16(v float64) int16 {
 	}
 }
 
+// Silence is the level of no sound, in dBFS.
+const Silence = -96.0
+
 // Level is the RMS level of samples in dBFS, from -96 (silence) to 0.
 func Level(samples []int16) float64 {
 	if len(samples) == 0 {
-		return -96
+		return Silence
 	}
 	var sum float64
 	for _, s := range samples {
@@ -123,7 +126,22 @@ func Level(samples []int16) float64 {
 	}
 	rms := math.Sqrt(sum / float64(len(samples)))
 	if rms < 1.0/65536 {
-		return -96
+		return Silence
 	}
-	return max(-96, 20*math.Log10(rms))
+	return max(Silence, 20*math.Log10(rms))
+}
+
+// Cue is a short, soft sound that glides from one pitch to another, for an
+// event that a person must notice without looking at the screen.
+func Cue(from, to float64) []int16 {
+	const length = LinkRate * 110 / 1000
+	out := make([]int16, length)
+	phase := 0.0
+	for i := range out {
+		at := float64(i) / length
+		phase += 2 * math.Pi * (from + (to-from)*at) / LinkRate
+		envelope := math.Sin(math.Pi * at) // no click at either end
+		out[i] = int16(2600 * envelope * envelope * math.Sin(phase))
+	}
+	return out
 }
