@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"crude/internal/terminalvt"
 	"crude/internal/testterminal"
 	"crude/types/setting"
 )
@@ -173,7 +172,7 @@ func TestTerminalEnvironmentExpandsEnvReferences(t *testing.T) {
 		"VIRTUAL_ENV": root + "/.venv", "UNKNOWN": "beforeafter",
 		"LITERAL": "$PATH ${PATH} %PATH% ${command:test}", "COPY": "base-value",
 		"PEER": "override-value", "INDIRECT": "${workspaceFolder}",
-		"OUTER_TERM": "outer-terminal", "TERM": terminalvt.GhosttyTermName,
+		"OUTER_TERM": "outer-terminal", "TERM": childTerm(os.Geteuid() == 0, systemTerminfoDirs),
 	} {
 		if !strings.Contains(output, fmt.Sprintf("%s=[%s]", key, want)) {
 			t.Errorf("child did not receive %s=%q: %q", key, want, output)

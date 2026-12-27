@@ -103,9 +103,9 @@ func TestTerminalManagerCloseAllReapsChildren(t *testing.T) {
 }
 
 // TestPTYChildResolvesPinnedTerminfo proves the exact PTY child environment
-// (TERM=xterm-ghostty plus TERMINFO from TerminfoDir) resolves the pinned
-// Ghostty terminfo entry: tput must report 256 colors and infocmp must find
-// the entry. Previously Crude advertised TERM=xterm-ghostty with no resolvable
+// (TERM plus TERMINFO from TerminfoDir) resolves its entry, which is the pinned
+// Ghostty entry for every account but root: tput must report 256 colors and
+// infocmp must find the entry. Previously Crude advertised TERM=xterm-ghostty with no resolvable
 // database, so tput failed and child rc scripts broke.
 func TestPTYChildResolvesPinnedTerminfo(t *testing.T) {
 	if runtime.GOOS == "darwin" {
@@ -121,7 +121,7 @@ func TestPTYChildResolvesPinnedTerminfo(t *testing.T) {
 	t.Setenv("CRUDE_TERMINFO_DIR", "")
 
 	io, err := startTerminalIO("sh", []string{"-c",
-		`printf 'colors='; tput colors; echo; infocmp -x xterm-ghostty >/dev/null && echo TERMINFO_OK; exit 0`,
+		`printf 'colors='; tput colors; echo; infocmp -x "$TERM" >/dev/null && echo TERMINFO_OK; exit 0`,
 	}, PTYEnviron(nil), t.TempDir(), 80, 24)
 	if err != nil {
 		t.Fatalf("start PTY: %v", err)

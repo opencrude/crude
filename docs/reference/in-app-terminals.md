@@ -37,10 +37,15 @@ compiled with `tic -x`, committed under `internal/terminalvt/terminfo/`, and emb
    `~/.crude/terminfo/x/xterm-ghostty`. On macOS it also writes
    `78/xterm-ghostty` for Apple's ncurses. `CRUDE_TERMINFO_DIR` overrides both.
 2. `PTYEnviron` sets `TERMINFO` to that directory.
+3. A root shell cannot rely on that directory. Some systems, such as Arch
+   Linux, build ncurses with `--disable-root-environ`, which ignores `TERMINFO`
+   for root, and `sudo` removes it for the account that it starts. When the
+   system database has no Ghostty entry, a shell that root starts gets
+   `TERM=xterm-256color`.
 
 Guarded by `TestTerminfoDirMaterializesPinnedEntry` and
 `TestPTYChildResolvesPinnedTerminfo` (real PTY child: `tput colors` = 256,
-`infocmp -x xterm-ghostty` succeeds). Never advertise the Ghostty TERM
+`infocmp -x "$TERM"` succeeds). Never advertise the Ghostty TERM
 without this database: child rc scripts break (`tput colors` returns empty).
 
 ## Terminal capabilities

@@ -61,8 +61,8 @@ func TestPTYEnvironPinsGhostty(t *testing.T) {
 			got[k] = v
 		}
 	}
-	if got["TERM"] != terminalvt.GhosttyTermName {
-		t.Fatalf("TERM=%q want %q", got["TERM"], terminalvt.GhosttyTermName)
+	if want := childTerm(os.Geteuid() == 0, systemTerminfoDirs); got["TERM"] != want {
+		t.Fatalf("TERM=%q want %q", got["TERM"], want)
 	}
 	if got["TERM_PROGRAM"] != "crude" {
 		t.Fatalf("TERM_PROGRAM=%q", got["TERM_PROGRAM"])
@@ -80,6 +80,27 @@ func TestPTYEnvironPinsGhostty(t *testing.T) {
 	}
 	if got["PATH"] != "/bin" {
 		t.Fatalf("PATH clobbered: %q", got["PATH"])
+	}
+}
+
+// A root shell cannot use the entry that Crude brings, so it gets the Ghostty
+// name only when the system knows it.
+func TestRootGetsATerminalNameTheSystemKnows(t *testing.T) {
+	system := t.TempDir()
+	if got := childTerm(false, nil); got != terminalvt.GhosttyTermName {
+		t.Errorf("a normal account gets %q", got)
+	}
+	if got := childTerm(true, []string{system}); got != "xterm-256color" {
+		t.Errorf("root without a system entry gets %q", got)
+	}
+	if err := os.MkdirAll(filepath.Join(system, "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(system, "x", terminalvt.GhosttyTermName), terminalvt.GhosttyTerminfoEntry, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := childTerm(true, []string{system}); got != terminalvt.GhosttyTermName {
+		t.Errorf("root with a system entry gets %q", got)
 	}
 }
 

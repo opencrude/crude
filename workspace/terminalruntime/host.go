@@ -101,13 +101,14 @@ func ghosttyVersionMatchesPin(version string) bool {
 // Setting TERM=xterm-ghostty is only half of the contract: the terminfo
 // database entry must also resolve. PTYEnviron therefore points TERMINFO at
 // TerminfoDir(), which materializes the embedded pinned entry under the app
-// data dir when no system database provides it.
+// data dir when no system database provides it. A root shell can use only the
+// system database; childTerm chooses a name that it knows.
 func PTYEnviron(base []string) []string {
 	env := slices.Clone(base)
 	if base == nil {
 		env = os.Environ()
 	}
-	env = setEnv(env, "TERM", terminalvt.GhosttyTermName)
+	env = setEnv(env, "TERM", childTerm(os.Geteuid() == 0, systemTerminfoDirs))
 	env = setEnv(env, "COLORTERM", "truecolor")
 	env = setEnv(env, "TERM_PROGRAM", "crude")
 	// Outer-window identity does not describe this embedded terminal's renderer
@@ -125,6 +126,28 @@ func PTYEnviron(base []string) []string {
 		env = setEnv(env, "TERMINFO", dir)
 	}
 	return env
+}
+
+// systemTerminfoDirs are the databases that ncurses reads for every account.
+var systemTerminfoDirs = []string{"/etc/terminfo", "/lib/terminfo", "/usr/lib/terminfo", "/usr/share/terminfo"}
+
+// childTerm names the terminal for a child. Some systems, such as Arch Linux,
+// build ncurses with --disable-root-environ: it ignores TERMINFO for root. sudo
+// also removes TERMINFO for the account that it starts. Without a system entry
+// the Ghostty name then makes full-screen programs fail, so root gets the
+// common name, which describes the same basic terminal.
+func childTerm(root bool, systemDirs []string) string {
+	if !root {
+		return terminalvt.GhosttyTermName
+	}
+	for _, dir := range systemDirs {
+		for _, letter := range []string{"x", "78"} {
+			if _, err := os.Stat(filepath.Join(dir, letter, terminalvt.GhosttyTermName)); err == nil {
+				return terminalvt.GhosttyTermName
+			}
+		}
+	}
+	return "xterm-256color"
 }
 
 // TerminfoDir returns the directory to expose as TERMINFO to child PTYs so
