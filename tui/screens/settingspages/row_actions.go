@@ -263,20 +263,23 @@ func (s *WorkspaceSettingsSurface) RowMenu(msg RowMenuMsg, apply func(ui.EventRe
 	flush()
 	marks := table.Marks()
 	if len(rows) == 1 {
-		label := "Select row"
+		label := "Select"
 		if marks.Has(msg.ID) {
-			label = "Deselect row"
+			label = "Deselect"
 		}
 		add(label, func() ui.EventResult { marks.Toggle(msg.ID); return ui.EventResult{Handled: true} })
+		items[len(items)-1].Detail = "Space"
 	}
 	if marks.Count() < len(table.Rows()) {
-		add("Select all results", func() ui.EventResult {
+		add("Select all", func() ui.EventResult {
 			marks.SelectAll(len(table.Rows()), func(i int) string { return table.Rows()[i].ID })
 			return ui.EventResult{Handled: true}
 		})
+		items[len(items)-1].Detail = "Ctrl+A"
 	}
 	if marks.Count() > 0 {
 		add("Clear selection", func() ui.EventResult { marks.Clear(); return ui.EventResult{Handled: true} })
+		items[len(items)-1].Detail = "Esc"
 	}
 	flush()
 	danger = true
@@ -362,9 +365,22 @@ func (s *WorkspaceSettingsSurface) toolGroupActions(rows []ui.TableRow, add addR
 		}
 		return fmt.Sprintf("%d tools", len(acting))
 	}
+	// partial says how many of the selected tools an action takes when it
+	// cannot take all of them.
+	partial := func(label string, acting []languageToolRow) string {
+		if len(acting) == len(tools) {
+			return label
+		}
+		verb, more := strings.CutSuffix(label, "…")
+		label = fmt.Sprintf("%s %d of %d", verb, len(acting), len(tools))
+		if more {
+			label += "…"
+		}
+		return label
+	}
 	for _, action := range []toolAction{{"start", "Start"}, {"stop", "Stop"}, {"restart", "Restart"}} {
 		if acting := applying(action.id); len(acting) != 0 {
-			add(action.label, func() ui.EventResult {
+			add(partial(action.label, acting), func() ui.EventResult {
 				if !unchanged() {
 					return ui.EventResult{Handled: true}
 				}
@@ -383,7 +399,7 @@ func (s *WorkspaceSettingsSurface) toolGroupActions(rows []ui.TableRow, add addR
 			id, label = "enable", "Enable"
 		}
 		if acting := applying(id); len(acting) != 0 {
-			add(label, func() ui.EventResult {
+			add(partial(label, acting), func() ui.EventResult {
 				if !unchanged() {
 					return ui.EventResult{Handled: true}
 				}
@@ -401,21 +417,23 @@ func (s *WorkspaceSettingsSurface) toolGroupActions(rows []ui.TableRow, add addR
 	// catalog suggestions out of the list; Delete… opens one exact review of
 	// Crude-installed programs. Other tools stay as they are.
 	if acting := applying("remove"); len(acting) != 0 {
-		add("Remove", func() ui.EventResult {
+		add(partial("Remove", acting), func() ui.EventResult {
 			if !unchanged() {
 				return ui.EventResult{Handled: true}
 			}
 			// The removed tools leave the list now, so their checks go too.
 			c.table.Marks().Clear()
 			text := c.removeTools(acting)
-			if skipped := len(tools) - len(acting); skipped > 0 {
+			if skipped := len(tools) - len(acting); skipped == 1 {
+				text += " 1 selected tool is an installed program and stays in the list."
+			} else if skipped > 1 {
 				text += fmt.Sprintf(" %d selected tools are installed programs and stay in the list.", skipped)
 			}
 			return c.reported(text)
 		})
 	}
 	if acting := applying("uninstall"); len(acting) != 0 {
-		add("Delete…", func() ui.EventResult {
+		add(partial("Delete…", acting), func() ui.EventResult {
 			if !unchanged() {
 				return ui.EventResult{Handled: true}
 			}

@@ -60,9 +60,14 @@ func (s *Screen) layoutDesktop(ctx ui.LayoutContext, r ui.Rect) {
 		y++
 	}
 	y += gap
-	above := ui.Rect{X: pad + 1, Y: y, W: max(0, inner-1), H: 1}
+	// The group's check stands above the checks of the rows; a message alone
+	// starts with the text of the fields.
+	above := ui.Rect{X: pad, Y: y, W: inner, H: 1}
 	s.selectionRow, above = s.list.list.SelectionHeader().Split(above, 12)
 	if message {
+		if s.selectionRow.Empty() {
+			above.X, above.W = above.X+1, max(0, above.W-1)
+		}
 		s.status.Layout(ctx, above)
 	}
 	if message || !s.selectionRow.Empty() {

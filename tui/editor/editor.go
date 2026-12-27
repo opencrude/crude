@@ -535,8 +535,7 @@ func (e *Editor) DiskRemoved() bool {
 }
 
 // DiskMissing reports a shared document whose file is not on disk, though
-// nothing deleted it while it was open: a tab of the last session whose file
-// went away since, or a new path that was never saved.
+// nothing deleted it while it was open: a path that was never saved.
 func (e *Editor) DiskMissing() bool {
 	p := e.Primary().documentProjection
 	return p != nil && p.snapshot.Path != "" && !p.snapshot.DiskExists && !p.snapshot.Removed && !p.snapshot.Conflict

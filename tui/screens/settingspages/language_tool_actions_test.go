@@ -127,7 +127,7 @@ func TestLanguageToolJointActions(t *testing.T) {
 		t.Fatalf("joint menu = %+v", menu)
 	}
 	labels := menuLabels(menu)
-	for _, want := range []string{"Stop", "Restart", "Disable"} {
+	for _, want := range []string{"Stop 1 of 2", "Restart 1 of 2", "Disable 1 of 2"} {
 		if !slices.Contains(labels, want) {
 			t.Fatalf("joint menu has no %s: %q", want, labels)
 		}
@@ -135,7 +135,7 @@ func TestLanguageToolJointActions(t *testing.T) {
 	if slices.Contains(labels, "Open details") || slices.Contains(labels, "Edit configuration") {
 		t.Fatalf("joint menu offers a single-tool action: %q", labels)
 	}
-	chooseToolMenu(t, menu, "Stop")
+	chooseToolMenu(t, menu, "Stop 1 of 2")
 	msg, ok := results[len(results)-1].Cmd().(LanguageServerControlMsg)
 	if !ok || msg.Subject != running.name || len(msg.Requests) != 1 || msg.Requests[0].Targets[0].ID != "first" {
 		t.Fatalf("joint Stop acted on the wrong tools: %#v", results[len(results)-1].Cmd())

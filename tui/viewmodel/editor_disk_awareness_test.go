@@ -126,8 +126,8 @@ func TestDeletedEditorActions(t *testing.T) {
 	}
 }
 
-// A tab whose file went away while Crude was closed says so. Without a word it
-// reads as an empty file.
+// A tab for a path that does not exist says so. Without a word it reads as an
+// empty file.
 func TestMissingFileSaysSoAndCanBeCreated(t *testing.T) {
 	for _, action := range []string{"Create", "Close"} {
 		t.Run(action, func(t *testing.T) {

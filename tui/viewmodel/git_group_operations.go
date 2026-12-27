@@ -806,7 +806,7 @@ func (m *App) applyGitGroupResult(msg gitGroupResultMsg) tea.Cmd {
 	if msg.kind == gitGroupCommit && msg.remote.err == nil && msg.message != "" {
 		m.git.panel.CompleteCommit(gitpanel.CommitRequest{Message: msg.message})
 	}
-	sections := []ui.ContextMenuSection{{SectionLabel: msg.remote.remoteLabel + " results", Items: []ui.ContextMenuItem{{Label: "Close"}}}}
+	var sections []ui.ContextMenuSection
 	var detail []string
 	for _, row := range msg.outcomes {
 		lines := []string{row.state}
@@ -821,7 +821,8 @@ func (m *App) applyGitGroupResult(msg gitGroupResultMsg) tea.Cmd {
 	m.ws.Status().Notify(statuscenter.NotificationRecord{Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()},
 		Severity: statuscenter.SeverityInfo, Source: "git", Summary: summary, Detail: strings.Join(detail, "\n\n")})
 	if m.overlayHost != nil && m.overlayHost.Top() == nil {
-		m.openGitGroupMenu(summary, sections, 0)
+		copyItem := ui.ContextMenuItem{Label: "Copy results", Action: func() { m.copyToClipboard(strings.Join(detail, "\n\n")) }}
+		m.openGitGroupMenu(summary, append([]ui.ContextMenuSection{{SectionLabel: summary, Items: []ui.ContextMenuItem{copyItem}}}, sections...), 0)
 	}
 	return cmd
 }

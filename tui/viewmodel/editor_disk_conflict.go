@@ -138,7 +138,7 @@ func (m *App) editorDiskBar(v *mainPaneView, tab window.TabID, ed *editor.Editor
 	}
 	switch {
 	case missing:
-		// Without the bar, a deleted file reads as an empty one.
+		// Without the bar, a missing file reads as an empty one.
 		v.diskBar.Set("This file is not on disk.", ui.ColorWarning, ed,
 			ui.ActionBarButton{Label: "Create", Action: actionDiskRecreate, Enabled: !ed.ReadOnly(), Variant: ui.VariantSecondary},
 			ui.ActionBarButton{Label: "Close", Action: actionDiskClose, Enabled: true, Variant: ui.VariantSecondary})

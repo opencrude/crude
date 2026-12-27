@@ -159,7 +159,7 @@ func TestExplorerReviewKeepsOwningRepository(t *testing.T) {
 	section, _ := app.explorerGitSection(filepath.Join(nested, "src", "file.txt"), false)
 	checkedWrite := false
 	for _, item := range section.Items {
-		if item.Label != "Stage Changes" {
+		if item.Label != "Stage changes" {
 			continue
 		}
 		item.Action()

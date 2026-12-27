@@ -395,7 +395,7 @@ window derive from current bytes, not replayed change guesses.
 | Auto-close pairs | ( [ { " ' | Type-over closers; openers wrap an active selection; Backspace deletes an empty pair |
 | Close tab / contextual back | Ctrl+W / Esc | Both use the dirty-safe close path; Ctrl+W is the explicit Close Tab command |
 | Git line edits / blame | (gutter + header + inspector) | Colored rails mark additions and modifications. A new file has no full-height addition rail. The header shows branch and current-line blame. Click a committed line’s blame to see the hash and **Copy blame commit**. The editor context menu has the same command. |
-| File not on disk | **Create** or Ctrl+S; **Close** or Ctrl+W | A tab of the last session whose file is gone, or a new path, says so. Create writes the text only if the file is still absent. |
+| File not on disk | **Create** or Ctrl+S; **Close** or Ctrl+W | A tab opened for a path that does not exist, for example from a link, says so. Create writes the text only if the file is still absent. |
 | File deleted from disk | **Recreate** or Ctrl+S; **Close** or Ctrl+W | Recreate writes the current text only if the file is still absent. Close asks before discarding unsaved edits in the last view. |
 | Horizontal scroll | Two-finger horizontal / wheel-left/right; Shift+vertical wheel fallback | Scrollbar extent is the widest line in the whole document and does not change with vertical viewport. Some terminals keep horizontal gestures for themselves (Ghostty 1.3 on GTK switches tabs); there, drag the horizontal scrollbar or move the caret and the view follows |
 | Text cursor | Shared 400 ms phase after 800 ms activity hold | Muted reverse-video block; idle shell remains at 2.5 FPS so blink never freezes |

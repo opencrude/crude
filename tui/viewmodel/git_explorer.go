@@ -3,7 +3,6 @@ package viewmodel
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -201,9 +200,9 @@ func (m *App) explorerGitSection(path string, isDir bool) (ui.ContextMenuSection
 			m.runDetachedAsyncCmd(m.explorerGitAction(target, isDir, panelRoot, changes, write))
 		}
 	}
-	noun := "Changes"
-	if isDir || path == "" {
-		noun = fmt.Sprintf("%d Changes", len(unstaged))
+	noun := "changes"
+	if (isDir || path == "") && len(unstaged) > 0 {
+		noun = gitCountNoun(len(unstaged), "change")
 	}
 	section.Items = append(section.Items,
 		ui.ContextMenuItem{Label: "Stage " + noun, Disabled: len(unstaged) == 0, Action: withPanelOwner(unstaged, func() {
