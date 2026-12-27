@@ -256,7 +256,8 @@ func (wdb *DB) publishSettingsRow(value string) {
 }
 
 // RegisterSession records a new AI session in the workspace's session registry.
-// Called when a new session is created within this workspace.
+// Called when a session is created or opened again. The row stays open
+// (closed_at 0) until CloseSession; see recoverUnclosedSessions.
 // Returns a non-nil error when the INSERT fails. Callers must log/surface the
 // error but must not treat it as fatal for session creation; the session DB
 // remains the source of truth.
@@ -276,6 +277,7 @@ func (wdb *DB) RegisterSession(sessionID, projectPath, projectName, model, provi
 			project_name = CASE WHEN excluded.project_name != '' THEN excluded.project_name ELSE workspace_sessions.project_name END,
 			model = CASE WHEN excluded.model != '' THEN excluded.model ELSE workspace_sessions.model END,
 			provider = CASE WHEN excluded.provider != '' THEN excluded.provider ELSE workspace_sessions.provider END,
+			closed_at = 0,
 			db_missing = 0
 	`, sessionID, projectPath, projectName, model, provider, time.Now().UnixNano())
 	if err != nil {
@@ -488,6 +490,45 @@ func (wdb *DB) SyncSessionMeta(projectDir, sessionID string) error {
 	}
 	defer func() { _ = sdb.Close() }()
 	return wdb.syncSessionMetaFromDB(sdb, sessionID)
+}
+
+// recoverUnclosedSessions finishes the close that a stopped core never did.
+// The registry gets a session's prompts and counts when it closes. After a
+// power cut, a crash or a forced stop it still said that the session was
+// empty, and the agent lists leave out an agent without a prompt although its
+// conversation is on disk. Call it before this workspace opens a session.
+func (wdb *DB) recoverUnclosedSessions(projectDir string, note func(string, error)) {
+	if wdb == nil || wdb.DB == nil {
+		return
+	}
+	// A private session leaves no prompt in the registry; its cleanup owns it.
+	rows, err := wdb.DB.Query(`SELECT session_id FROM workspace_sessions s
+		WHERE closed_at = 0 AND NOT EXISTS (SELECT 1 FROM workspace_metadata WHERE key = ? || s.session_id)`, incognitoPrefix)
+	if err != nil {
+		note("session_recovery_failed", err)
+		return
+	}
+	// The database has one connection: read every ID before the next query.
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			break
+		}
+		ids = append(ids, id)
+	}
+	if err := errors.Join(err, rows.Err(), rows.Close()); err != nil {
+		note("session_recovery_failed", err)
+		return
+	}
+	for _, id := range ids {
+		// A session that cannot be read now stays open for the next attempt.
+		if err := wdb.SyncSessionMeta(projectDir, id); err != nil {
+			note("session_recovery_failed", fmt.Errorf("session %s: %w", id, err))
+		} else if err := wdb.CloseSession(id); err != nil {
+			note("session_recovery_failed", fmt.Errorf("session %s: %w", id, err))
+		}
+	}
 }
 
 // syncSessionMetaFromDB is the testable core of SyncSessionMeta: it reads

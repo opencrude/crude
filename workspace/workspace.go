@@ -328,6 +328,9 @@ func NewWorkspace(
 	}
 	errandSessionID := ""
 	if wsDB != nil {
+		wsDB.recoverUnclosedSessions(rootPath, func(operation string, err error) {
+			lg.Warn("WORKSPACE", operation, "error", err.Error())
+		})
 		errandSessionID = wsDB.Setting(workspaceErrandSessionKey)
 	}
 	location, classificationErr := folderkind.Inspect(rootPath)
@@ -630,15 +633,20 @@ func persistSessionRegistry(db *DB, root string, fs *Session, sessionDB *sql.DB,
 	} else {
 		note("", nil)
 	}
+	var syncErr error
 	if sessionDB != nil {
-		if err := db.syncSessionMetaFromDB(sessionDB, fs.SessionID); err != nil {
-			note("session_sync_failed", err)
-			if err := db.SyncSessionMeta(root, fs.SessionID); err != nil {
-				note("session_sync_failed", err)
-			}
+		if syncErr = db.syncSessionMetaFromDB(sessionDB, fs.SessionID); syncErr != nil {
+			note("session_sync_failed", syncErr)
+			syncErr = db.SyncSessionMeta(root, fs.SessionID)
 		}
-	} else if err := db.SyncSessionMeta(root, fs.SessionID); err != nil {
-		note("session_sync_failed", err)
+	} else {
+		syncErr = db.SyncSessionMeta(root, fs.SessionID)
+	}
+	if syncErr != nil {
+		// Without the close stamp, the next start reads the session again
+		// (recoverUnclosedSessions).
+		note("session_sync_failed", syncErr)
+		return
 	}
 	if err := db.CloseSession(fs.SessionID); err != nil {
 		note("session_close_registry_failed", err)
@@ -746,6 +754,11 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 		}
 		return fmt.Errorf("switch project: prepare workspace database for %q: %w", abs, err)
 	}
+	wsDB.recoverUnclosedSessions(abs, func(operation string, err error) {
+		if w.Logger != nil {
+			w.Logger.Warn("WORKSPACE", operation, "error", err.Error())
+		}
+	})
 	collaborationStore, err := wsDB.AttachCollaboration(
 		projectstore.CanonicalPath(abs), filepath.Join(wsDir, "collaboration-locks"),
 	)

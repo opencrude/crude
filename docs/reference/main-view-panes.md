@@ -952,6 +952,13 @@ investigate with Crude first and ask the user once before it changes anything.
   read the saved conversation without restarting the stopped turn. Terminating the only docked agent returns the
   main area to the workspace launcher, consistent with closing the last tab;
   terminating the last tab in a window closes that window.
+- **After a power cut or a crash** the core never closed its sessions, so
+  the registry still says that they are empty, and the agent lists leave out
+  an agent without a prompt. When a workspace opens, the core reads each
+  session that was not closed from its own database and completes its row
+  (`recoverUnclosedSessions`, `TestAgentsOfAStoppedCoreStayListed`). A row is
+  open from the moment its session opens until its final data is saved.
+  Private sessions are left to their own cleanup.
 - Guarded by `tui/viewmodel/agent_minimize_test.go` and
   `tui/viewmodel/remote_terminate_lifecycle_test.go`.
 
