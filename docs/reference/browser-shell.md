@@ -332,6 +332,8 @@ The client takes out of the output what a canvas terminal cannot do itself:
   browser blocks a copy, the notice offers **Show text** without displaying
   the contents. **Show text** opens a box with the text already selected.
   Use the browser's Copy action, then select **Done** to return to the terminal.
+  A browser shell that runs on the computer copies only this way and never
+  reads or writes the computer's clipboard. Paste is the browser's.
 - **OSC 72**: the page offers files from a trusted browser drop, with the
   zero-based cell at release. The shell requests the URI list, then the
   selected files by index after review. The browser adds an offer ID, offset
@@ -393,8 +395,10 @@ split or short one; the caret must not depend on that. The key bar shows only
 while the keyboard is up; otherwise its row
 goes to the terminal. The keyboard button toggles text entry. **•••**
 opens Alt, Home, End, page keys, Paste and the notification permission action.
-The latter never covers a terminal cell. Hardware keys and IME commits go
-through Ghostty. `input.js` maps unconsumed `beforeinput` edits, such as
+The latter never covers a terminal cell. A page notice shows under the header
+on a phone, clear of the composer, and only its button takes a tap. Hardware
+keys and IME commits go through Ghostty; a key without a `code`, as a phone
+keyboard sends its arrows, Esc and Ctrl chords, is named by its `key`. `input.js` maps unconsumed `beforeinput` edits, such as
 Android text, deletion and line breaks. Back closes the extra keys first.
 Then, while connected, it is Esc in a desktop browser; on a phone it goes to
 Crude as the gesture `back`, which closes what is open over the screen or

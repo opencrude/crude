@@ -1,7 +1,7 @@
 # tree-sitter-swift Go binding
 
 Source: https://github.com/alex-pinkus/tree-sitter-swift at
-`82bb3a533e08` (`0.7.4-with-generated-files`, MIT). Only the Go binding and its
+`f137ac5cee3e` (the `with-generated-files` branch, MIT). Only the Go binding and its
 C inputs are included. The parser and scanner are unchanged. The binding
 undefines the parser's `TOKEN_COUNT` before including the scanner, which
 uses the same macro name for its own token count. The binding test imports
