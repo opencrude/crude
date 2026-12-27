@@ -62,6 +62,10 @@ func (m *App) tabIcon(tab window.Tab) (string, cell.Color) {
 		return m.rootHost.Tokens().FileIcon(tab.Resource.ID)
 	case window.ResourceSettings:
 		return settingsui.Page(tab.Resource.ID).Icon(panelchrome.NerdFont(m.Theme)), m.rootHost.Tokens().Color(ui.ColorMuted)
+	case window.ResourcePanel:
+		if id, ok := terminalIDFromPanel(tab.Resource.ID); ok && m.terminals.screens[id] != nil {
+			return m.terminals.screens[id].TabIcon(m.rootHost.Tokens())
+		}
 	}
 	return "", cell.NoColor
 }

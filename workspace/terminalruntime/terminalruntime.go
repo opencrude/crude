@@ -97,17 +97,28 @@ type Info struct {
 
 // DisplayName is independent of application-supplied OSC window titles.
 func (info Info) DisplayName() string {
-	if info.Access {
-		role := "Root"
-		if info.HostWindows {
-			role = "Administrator"
-		}
-		if info.Account != "" {
-			role = "User: " + info.Account
-		}
-		info.Access = false
-		return role + " · " + info.DisplayName()
+	if role := info.Role(); role != "" {
+		return role + " · " + info.BaseName()
 	}
+	return info.BaseName()
+}
+
+// Role names the rights of a terminal that does not run as the person who
+// started Crude. It is empty for every other terminal.
+func (info Info) Role() string {
+	switch {
+	case !info.Access:
+		return ""
+	case info.Account != "":
+		return "User: " + info.Account
+	case info.HostWindows:
+		return "Administrator"
+	}
+	return "Root"
+}
+
+// BaseName is the name a person can edit, or the number of the terminal.
+func (info Info) BaseName() string {
 	if info.Name != "" {
 		return info.Name
 	}

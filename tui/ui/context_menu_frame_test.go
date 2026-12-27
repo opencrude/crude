@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/wm"
@@ -622,5 +623,33 @@ func TestContextMenuKeepsDangerApart(t *testing.T) {
 		if !red || sheet && rules != 2 {
 			t.Fatalf("sheet %v: red %v, %d hairlines", sheet, red, rules)
 		}
+	}
+}
+
+// A section title starts at the icons of its rows. Without icons it starts at
+// their labels.
+func TestContextMenuTitleStartsWithItsRows(t *testing.T) {
+	column := func(st *ContextMenuState, text string) int {
+		surf, _ := renderContextMenuFrame(t, st)
+		for y := range surf.Bounds().H {
+			if before, _, ok := strings.Cut(plainRow(surf, y), text); ok {
+				return rendering.VisibleWidth(before)
+			}
+		}
+		t.Fatalf("no %q", text)
+		return 0
+	}
+	icons := &ContextMenuState{Sections: []ContextMenuSection{{SectionLabel: "Access", Items: []ContextMenuItem{{Label: "Manual", Mark: "@"}}}}}
+	if title, icon := column(icons, "Access"), column(icons, "@"); title != icon {
+		t.Fatalf("title at %d, icons at %d", title, icon)
+	}
+	// Pins of some rows do not move the title away from the first label.
+	pins := &ContextMenuState{Sections: []ContextMenuSection{{Items: []ContextMenuItem{{Label: "Open"}}}, {SectionLabel: "Usage", Items: []ContextMenuItem{{Label: "Home", Mark: "@"}}}}}
+	if title, label := column(pins, "Usage"), column(pins, "Open"); title != label {
+		t.Fatalf("title at %d, labels at %d", title, label)
+	}
+	checks := &ContextMenuState{Sections: []ContextMenuSection{{SectionLabel: "Order", Items: []ContextMenuItem{{Label: "Name", Checked: true}}}}}
+	if title, label := column(checks, "Order"), column(checks, "Name"); title != label {
+		t.Fatalf("title at %d, labels at %d", title, label)
 	}
 }

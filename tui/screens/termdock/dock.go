@@ -39,7 +39,7 @@ const (
 
 	// MinRenderableHeight fits the divider, the tab strip, and the smallest terminal grid.
 	MinRenderableHeight = dividerH + ui.StripHeight + terminalruntime.MinRows
-	terminalLabelWidth  = 16
+	terminalLabelWidth  = 18
 )
 
 // Actions from the shared bottom-panel header.
@@ -389,7 +389,9 @@ func (s *Screen) SetTitle(id, title string) {
 // like every other tab strip: the full name, folder and state.
 func (s *Screen) SetTooltipFunc(fn func(id string) string) { s.tabs.SetTooltipFunc(fn) }
 
-func (s *Screen) syncTabs() {
+func (s *Screen) syncTabs() { s.tabs.SetItems(s.tabItems(), s.active) }
+
+func (s *Screen) tabItems() []ui.TabItem {
 	items := make([]ui.TabItem, 0, len(s.order))
 	for index, id := range s.order {
 		child := s.screens[id]
@@ -401,10 +403,11 @@ func (s *Screen) syncTabs() {
 			numberValue = index + 1
 		}
 		number := strconv.Itoa(numberValue)
-		label := rendering.TruncateVisual(child.Title(), terminalLabelWidth, "…")
-		items = append(items, ui.TabItem{ID: id, Label: label, CompactLabel: "T " + number, Attention: s.attention[id]})
+		label := rendering.TruncateVisual(child.TabLabel(s.tokens.NerdFont()), terminalLabelWidth, "…")
+		icon, ink := child.TabIcon(s.tokens)
+		items = append(items, ui.TabItem{ID: id, Label: label, CompactLabel: "T " + number, Attention: s.attention[id], Icon: icon, IconColor: ink})
 	}
-	s.tabs.SetItems(items, s.active)
+	return items
 }
 
 func (s *Screen) activeContent() ui.Component {

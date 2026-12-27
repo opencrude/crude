@@ -177,7 +177,7 @@ func (m *App) placePanel(id string, floating bool) bool {
 		m.panes.setPlacement(id, placeTab)
 		title := panelTitles[id]
 		if terminal, ok := terminalIDFromPanel(id); ok {
-			title = m.terminals.screens[terminal].Title()
+			title = m.terminals.screens[terminal].TabLabel(m.rootHost.Tokens().NerdFont())
 		}
 		tab := m.Win.OpenResource(panelResource(id), title, true)
 		m.Win.SwitchTo(m.Win.IndexOf(tab.ID))

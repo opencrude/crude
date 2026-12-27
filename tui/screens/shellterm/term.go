@@ -37,6 +37,7 @@ type Screen struct {
 	tokens                 *ui.TokenSet
 	termID                 string
 	title                  string
+	info                   terminalruntime.Info // names and rights only; empty without a terminal
 	number                 int
 	view                   termview.View
 	projection             terminalruntime.Projection
@@ -116,9 +117,49 @@ func (s *Screen) ID() ui.ComponentID {
 	return ui.ComponentID("shellterm/" + s.termID)
 }
 
-func (s *Screen) TermID() string       { return s.termID }
-func (s *Screen) Number() int          { return s.number }
-func (s *Screen) SetNumber(number int) { s.number = number }
+func (s *Screen) TermID() string { return s.termID }
+func (s *Screen) Number() int    { return s.number }
+
+// SetInfo names the terminal: its number, its name and the rights it has.
+func (s *Screen) SetInfo(info terminalruntime.Info) {
+	s.title, s.number, s.info = info.DisplayName(), info.Number, info
+}
+
+// EditableName is the name without the rights, which a rename cannot change.
+func (s *Screen) EditableName() string {
+	if s.info.ID == "" {
+		return s.Title()
+	}
+	return s.info.BaseName()
+}
+
+// TabLabel is the short name for a tab strip. An icon shows special rights
+// there, so that the name keeps its room; without icons a short word does.
+func (s *Screen) TabLabel(nerd bool) string {
+	switch {
+	case s.info.ID == "" || s.info.Role() == "":
+		return s.Title()
+	case nerd:
+		return s.info.BaseName()
+	case s.info.Account != "":
+		return s.info.Account + ": " + s.info.BaseName()
+	case s.info.HostWindows:
+		return "Admin: " + s.info.BaseName()
+	}
+	return "Root: " + s.info.BaseName()
+}
+
+// TabIcon marks a terminal with administrator, root or another user's rights.
+func (s *Screen) TabIcon(tokens *ui.TokenSet) (string, cell.Color) {
+	switch {
+	case s.info.Role() == "" || !tokens.NerdFont():
+		return "", cell.NoColor
+	case s.info.Account != "":
+		return "\U000f0004", tokens.Color(ui.ColorWarning) // md-account
+	}
+	return "\U000f0498", tokens.Color(ui.ColorWarning) // md-shield, as the system prompt shows
+}
+
 func (s *Screen) Title() string {
 	if s.title != "" {
 		return s.title
@@ -212,8 +253,7 @@ func (s *Screen) setProjection(p terminalruntime.Projection, install func(termin
 	p.Grid = s.view.Grid
 	s.projection = p
 	s.cols, s.rows = p.Grid.Cols, p.Grid.GridRows
-	s.title = p.Info.DisplayName()
-	s.number = p.Info.Number
+	s.SetInfo(p.Info)
 	s.exited = !p.Info.Alive
 	if p.Grid.Synchronized && !wasSynchronized {
 		s.syncRetryAt = time.Now().Add(terminalvt.SynchronizedOutputTimeout)

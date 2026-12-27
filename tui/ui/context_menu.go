@@ -238,11 +238,16 @@ func (s *ContextMenuState) Prev() {
 // choice mark before the label and the submenu chevron after the detail.
 type contextMenuColumns struct {
 	markWidth int
+	icons     bool // the first section starts with icons, so titles do too
 	chevrons  bool
 }
 
 func (s *ContextMenuState) columns() contextMenuColumns {
 	columns := contextMenuColumns{chevrons: s.HasSubmenus()}
+	if len(s.Sections) > 0 {
+		first := s.Sections[0].Items
+		columns.icons = len(first) > 0 && !slices.ContainsFunc(first, func(item ContextMenuItem) bool { return item.Mark == "" })
+	}
 	for _, section := range s.Sections {
 		for _, item := range section.Items {
 			if item.Mark != "" && s.Sheet {

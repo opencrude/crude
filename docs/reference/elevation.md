@@ -60,7 +60,11 @@ Only a helper that does not answer leaves an unknown outcome.
 Use **New elevated terminal** or **Run as another user…** in the terminal
 menu. On a phone, select **More** above the terminal. The original process
 stays open. The new tab identifies its access independently of its editable
-name. Enter only the account name in Crude. Windows `runas` owns the separate
+name: a shield for administrator or root, a person for another account, or a
+short word such as `Admin:` without icons. The terminal keeps its whole name.
+Tooltips, menus and window titles name the rights in words.
+
+Enter only the account name in Crude. Windows `runas` owns the separate
 sign-in console. On Unix, the authorized helper starts a login shell with
 `sudo -i -u`. Linux needs polkit and an authentication agent. macOS uses the
 system administrator dialog. Local OS permission and access to the executable

@@ -199,7 +199,12 @@ func contextMenuRow(id string, item ContextMenuItem, payload ContextMenuPayload)
 }
 
 func setContextMenuColumns(list *List, columns contextMenuColumns) {
-	list.headerInset = list.itemIndent() + columns.markWidth
+	// A section title starts where the menu starts: at the icons, or at the
+	// labels when the first rows have no icons.
+	list.headerInset = list.itemIndent()
+	if !columns.icons {
+		list.headerInset += columns.markWidth
+	}
 	list.SetRowPainter(contextMenuRowPainter(columns, list))
 }
 

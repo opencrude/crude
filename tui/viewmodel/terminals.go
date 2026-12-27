@@ -179,7 +179,7 @@ func (m *App) ensureTermScreen(id, title string) *shellterm.Screen {
 	}
 	s := shellterm.New(m.Theme, id, title)
 	if info, ok := m.terminalInfo(id); ok {
-		s.SetNumber(info.Number)
+		s.SetInfo(info)
 	}
 	s.SetCommand(m.terminalCommand)
 	s.SetCopy(m.clipboardCopyCommand)
@@ -286,7 +286,7 @@ func (m *App) placeTerminalInDock(info terminalruntime.Info, activate bool) {
 	id := info.ID
 	m.releasePlacement("terminal/" + id)
 	screen := m.ensureTermScreen(id, info.DisplayName())
-	screen.SetNumber(info.Number)
+	screen.SetInfo(info)
 	screen.SetFloating(false)
 	screen.SetAttention(false)
 	if m.overlayHost != nil {
@@ -321,7 +321,7 @@ func (m *App) floatTerminalInfo(info terminalruntime.Info) {
 	m.releasePlacement("terminal/" + id)
 	m.terminals.lastUsedID = id
 	screen := m.ensureTermScreen(id, info.DisplayName())
-	screen.SetNumber(info.Number)
+	screen.SetInfo(info)
 	if m.terminals.dock != nil {
 		m.terminals.dock.Unmount(id)
 	}
@@ -681,6 +681,9 @@ func (m *App) applyTerminalTitle(id, title string) {
 		m.terminals.dock.SetTitle(id, title)
 	}
 	if tab := m.panelTab("terminal/" + id); tab != nil {
+		if s := m.terminals.screens[id]; s != nil {
+			title = s.TabLabel(m.rootHost.Tokens().NerdFont())
+		}
 		m.Win.SetTabTitleByIndex(m.Win.IndexOf(tab.ID), title)
 	}
 	if m.overlayHost != nil {

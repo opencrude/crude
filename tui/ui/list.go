@@ -105,7 +105,7 @@ type List struct {
 	noTextSelection  bool
 	rowPainter       ListRowPainter
 	regularWeight    bool
-	headerInset      int // context menu section titles use the item label column
+	headerInset      int // where context menu section titles start
 	flatRows         bool
 	flushRows        bool
 	// centredRows paints each label on the middle line of its stride, so

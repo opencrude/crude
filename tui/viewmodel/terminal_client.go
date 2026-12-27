@@ -586,7 +586,7 @@ func (m *App) terminalContextMenu(id string) *ui.ContextMenuState {
 		ui.ContextMenuItem{Label: "Run as another user…", Action: guard(m.chooseTerminalAccount)},
 		ui.ContextMenuItem{Label: "Rename terminal", Disabled: !screen.PasteActive(), Action: guard(func() {
 			lease := m.terminals.leases[id]
-			m.openTextPrompt(ui.TextPromptRename, "Rename terminal", "Terminal name", screen.Title(), func(name string) error {
+			m.openTextPrompt(ui.TextPromptRename, "Rename terminal", "Terminal name", screen.EditableName(), func(name string) error {
 				if !current() || m.terminals.leases[id] != lease {
 					return errors.New("terminal changed; open Rename terminal again")
 				}
