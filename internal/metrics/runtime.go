@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"math"
 	"runtime/metrics"
 	"slices"
 	"sync"
@@ -45,7 +46,7 @@ var (
 	runtimeMemory = NewGauge(Meta{Name: "runtime.memory", Group: GroupRuntime, Title: "Process memory", Unit: "bytes",
 		Help: "Memory mapped by the Go runtime (heap, stacks, metadata)."}, nil)
 	runtimeCPU = NewGauge(Meta{Name: "runtime.cpu", Group: GroupRuntime, Title: "CPU", Unit: "%",
-		Help: "Go CPU time over wall time, 100% = one core.", Warn: 80, Crit: 150}, nil)
+		Help: "CPU time of the process over wall time, 100% = one core.", Warn: 80, Crit: 150}, nil)
 	runtimeGCPause = NewGauge(Meta{Name: "runtime.gc.pause", Group: GroupRuntime, Title: "Worst GC pause", Unit: "µs",
 		Help: "Longest stop-the-world pause in the second; every pause also stalls the UI thread.", Warn: 2_000, Crit: 10_000}, nil)
 	runtimeGCCycles = NewCounter(Meta{Name: "runtime.gc.cycles", Group: GroupRuntime, Title: "GC cycles", Unit: "cycles",
@@ -67,8 +68,6 @@ var runtimeSamples = []metrics.Sample{
 	{Name: "/sched/goroutines:goroutines"},
 	{Name: "/memory/classes/heap/objects:bytes"},
 	{Name: "/memory/classes/total:bytes"},
-	{Name: "/cpu/classes/total:cpu-seconds"},
-	{Name: "/cpu/classes/idle:cpu-seconds"},
 	{Name: "/gc/cycles/total:gc-cycles"},
 	{Name: "/gc/heap/allocs:bytes"},
 	{Name: "/sched/pauses/total/gc:seconds"},
@@ -81,7 +80,7 @@ func sampleLoop() {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	samples := slices.Clone(runtimeSamples)
-	var lastCPU, lastIdle, lastCycles, lastAllocs float64
+	var lastCycles, lastAllocs float64
 	var lastPauses, lastScheduler []uint64
 	var lastAssist float64
 	var lastAt time.Time
@@ -104,21 +103,23 @@ func sampleLoop() {
 		runtimeGoroutines.Set(int64(value(0)))
 		runtimeHeap.Set(int64(value(1)))
 		runtimeMemory.Set(int64(value(2)))
-		cpu, idle, cycles, allocs := value(3), value(4), value(5), value(6)
-		pause := histogramIntervalMax(samples[7].Value, &lastPauses)
-		scheduler := histogramIntervalMax(samples[8].Value, &lastScheduler)
-		assist := value(9)
+		cycles, allocs := value(3), value(4)
+		pause := histogramIntervalMax(samples[5].Value, &lastPauses)
+		scheduler := histogramIntervalMax(samples[6].Value, &lastScheduler)
+		assist := value(7)
 		if !lastAt.IsZero() {
 			assistMicros := int64(-1)
-			if samples[9].Value.Kind() == metrics.KindFloat64 && assist >= lastAssist {
+			if samples[7].Value.Kind() == metrics.KindFloat64 && assist >= lastAssist {
 				assistMicros = int64((assist - lastAssist) * 1e6)
 			}
 			latestStallContext.Store(&StallContext{From: lastAt, Until: at, ProcessCPUPercent: processCPU,
 				HostCPUPercent: hostCPU, SchedulerMaxMicros: scheduler, GCPauseMaxMicros: pause, GCAssistCPUMicros: assistMicros})
-			wall := at.Sub(lastAt).Seconds()
-			if wall > 0 {
-				busy := (cpu - lastCPU) - (idle - lastIdle)
-				runtimeCPU.Set(int64(busy / wall * 100))
+			// Not the runtime's own CPU classes: they change only when a garbage
+			// collection ends, so a quiet minute would look like one busy second.
+			if processCPU >= 0 {
+				runtimeCPU.Set(int64(math.Round(processCPU)))
+			}
+			if wall := at.Sub(lastAt).Seconds(); wall > 0 {
 				runtimeAllocs.Set(int64((allocs - lastAllocs) / wall))
 			}
 			if delta := cycles - lastCycles; delta > 0 {
@@ -129,9 +130,9 @@ func sampleLoop() {
 			}
 		}
 		lastAssist = assist
-		lastCPU, lastIdle, lastCycles, lastAllocs, lastAt = cpu, idle, cycles, allocs, at
+		lastCycles, lastAllocs, lastAt = cycles, allocs, at
 		sampleGauges()
-		pressure.observe(at, uint64(value(0)), uint64(value(1)), uint64(value(10)), uint64(value(2)))
+		pressure.observe(at, uint64(value(0)), uint64(value(1)), uint64(value(8)), uint64(value(2)))
 	}
 }
 

@@ -2381,8 +2381,11 @@ when Linux boot identity and process creation time prove equivalence), the machi
 by part and by saved workspace (sessions, Local History, worktrees), with the
 workspaces whose project folder no longer exists. The Overview's Memory and
 CPU tiles show the individual shell and core processes, not descendants.
-Resources labels totals as tree memory and tree CPU. Go heap and runtime CPU
-stay under Runtime.
+Resources labels totals as tree memory and tree CPU. Go heap and process CPU
+stay under Runtime. `runtime.cpu` is the time that the operating system charged
+to the process. Never use the runtime's `/cpu/classes` for it: they change only
+when a garbage collection ends, so a shell that used 9% of a core and collected
+every 80 seconds showed 749% and kept the panel red.
 Low disk space (under 10% free, critical under 5%) and memory pressure are
 findings. Process and machine figures come from gopsutil. Demand snapshot
 collection (`internal/metrics/resources.go`) owns the process
