@@ -53,15 +53,17 @@ type Opener func(Mode) (Backend, error)
 type Duplex struct {
 	backend Backend
 	listen  bool
-	capture func([]int16)
+	capture func([]int16, int64)
 	frames  chan frame
 	done    chan struct{}
 	failed  chan error
 	closeMu sync.Once
 
-	mu     sync.Mutex
-	queue  []int16
-	played int // samples of the current reply that reached the speakers
+	mu       sync.Mutex
+	queue    []int16
+	captured int64 // microphone samples admitted to the cleaner
+	audible  int   // queued samples through the last audible frame
+	played   int   // samples of the current reply that reached the speakers
 
 	level, spoken meter // of the microphone, and of the speech, in the last period
 }
@@ -75,14 +77,14 @@ func (m *meter) get() float64      { return math.Float64frombits(m.bits.Load()) 
 type frame struct{ near, far []int16 }
 
 // Open opens the devices for mode with the platform backend. capture
-// receives echo-free microphone audio on a worker goroutine; it is unused
-// for Playback.
-func Open(mode Mode, capture func([]int16)) (*Duplex, error) {
+// receives echo-free audio and its first sample position on a worker.
+// Filter priming precedes position zero. Playback does not call capture.
+func Open(mode Mode, capture func([]int16, int64)) (*Duplex, error) {
 	return New(platform, mode, capture)
 }
 
 // New opens the devices with open; tests pass a simulated backend.
-func New(open Opener, mode Mode, capture func([]int16)) (*Duplex, error) {
+func New(open Opener, mode Mode, capture func([]int16, int64)) (*Duplex, error) {
 	backend, err := open(mode)
 	if err != nil {
 		return nil, err
@@ -119,24 +121,29 @@ func (d *Duplex) process(out, in []int16) {
 		d.queue = nil
 	}
 	d.played += n
+	d.audible = max(0, d.audible-n)
+	clear(out[n:])
+	// Publish the capture position and speaker progress together. A turn
+	// opened at this point must exclude the input paired with this output.
+	if in != nil && d.listen {
+		f := frame{near: append([]int16(nil), in...), far: append([]int16(nil), out...)}
+		select {
+		case d.frames <- f:
+			d.captured += int64(len(in))
+		default: // the worker is behind; drop rather than stall the device
+		}
+	}
 	d.mu.Unlock()
 	d.spoken.set(audio.Level(out[:n]))
-	clear(out[n:])
-	if in == nil || !d.listen {
-		return
-	}
-	f := frame{near: append([]int16(nil), in...), far: append([]int16(nil), out...)}
-	select {
-	case d.frames <- f:
-	default: // the worker is behind; drop rather than stall the device
-	}
 }
 
 // clean removes the echo and hands the microphone to capture.
 func (d *Duplex) clean(echo bool) {
+	var first int64
 	var canceller *audio.EchoCanceller
 	if echo {
 		canceller = audio.NewEchoCanceller()
+		first = -audio.EchoDelay
 	}
 	for {
 		select {
@@ -148,7 +155,8 @@ func (d *Duplex) clean(echo bool) {
 			if len(samples) > 0 {
 				d.level.set(audio.Level(samples))
 				if d.capture != nil {
-					d.capture(samples)
+					d.capture(samples, first)
+					first += int64(len(samples))
 				}
 			}
 		case <-d.done:
@@ -162,9 +170,21 @@ func (d *Duplex) Failed() <-chan error { return d.failed }
 
 // Play queues speech.
 func (d *Duplex) Play(samples []int16) {
+	audible := audio.Level(samples) > audio.AudibleLevel
 	d.mu.Lock()
 	d.queue = append(d.queue, samples...)
+	if audible {
+		d.audible = len(d.queue)
+	}
 	d.mu.Unlock()
+}
+
+// CaptureBoundary returns the next microphone sample position and whether
+// all queued speech has played. A live stream may still be sending silence.
+func (d *Duplex) CaptureBoundary() (first int64, quiet bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.captured, d.audible == 0
 }
 
 // Pending is how much queued speech has not played yet.
@@ -179,7 +199,7 @@ func (d *Duplex) Pending() time.Duration {
 func (d *Duplex) Stop() time.Duration {
 	d.mu.Lock()
 	played := audio.Duration(d.played, audio.LinkRate)
-	d.queue, d.played = nil, 0
+	d.queue, d.played, d.audible = nil, 0, 0
 	d.mu.Unlock()
 	if f, ok := d.backend.(Flusher); ok {
 		f.Flush() // can wait for a remote viewer

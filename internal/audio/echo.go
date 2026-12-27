@@ -9,8 +9,9 @@ const (
 	echoFrame = 160
 	// Give even a direct loopback two blocks of delay for alignment.
 	echoHeadroom = 128
-	echoDelay    = 128 + echoHeadroom
-	echoStride   = 4
+	// EchoDelay is the number of capture samples held inside the filter.
+	EchoDelay  = 128 + echoHeadroom
+	echoStride = 4
 )
 
 // EchoCanceller tracks the delay between the speakers and microphone and
@@ -20,8 +21,8 @@ type EchoCanceller struct {
 	near, far [echoFrame]float32
 	used      int
 	out       []int16
-	capture   [(echoDelay + echoFrame) / echoStride]float32
-	render    [(LinkRate/2 + echoDelay + echoFrame) / echoStride]float32
+	capture   [(EchoDelay + echoFrame) / echoStride]float32
+	render    [(LinkRate/2 + EchoDelay + echoFrame) / echoStride]float32
 }
 
 // NewEchoCanceller prepares one mono pair at LinkRate.

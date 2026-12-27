@@ -1,10 +1,12 @@
 package voicecall
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"crude/internal/audio"
@@ -477,4 +479,154 @@ func TestOpenTurnHasALimit(t *testing.T) {
 		device.process(make([]int16, audio.FrameSamples), quietFrame)
 	}
 	until(t, "the conversation stops", func() bool { return state(call).Ended && state(call).Err != nil })
+}
+
+// The server can finish before the speaker has played its final syllable.
+// A realtime stream can also keep sending silence after that syllable.
+func TestManualTurnWaitsForSpeechNotSilence(t *testing.T) {
+	for _, engine := range []string{voicelink.EngineRelay, voicelink.EngineRealtime} {
+		t.Run(engine, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				link := newSlowLink(0)
+				call, device := manualCall(t, link, engine)
+				defer close(link.down)
+				device.process(make([]int16, len(yourTurn)), tone(audio.FrameSamples))
+				synctest.Wait()
+				call.EndTurn()
+				device.process(make([]int16, len(turnSent)), nil)
+				tail := tone(3 * audio.FrameSamples)
+				link.down <- voicelink.Down{Audio: audio.Bytes(tail), State: voicelink.StateSpeaking}
+				link.down <- voicelink.Down{Spoken: engine == voicelink.EngineRelay, State: voicelink.StateListening}
+				synctest.Wait()
+				if state(call).Turn {
+					t.Fatal("microphone reopened with 60 ms of speech still queued")
+				}
+				link.down <- voicelink.Down{Audio: make([]byte, 20*audio.FrameSamples)}
+				synctest.Wait()
+				device.process(make([]int16, len(tail)), tail)
+				until(t, "turn after the last spoken sample", func() bool { return state(call).Turn })
+				synctest.Wait()
+				if got := len(link.sent()); got != 2 {
+					t.Fatalf("got %d upstream messages, want only the first frame and its commit", got)
+				}
+			})
+		})
+	}
+}
+
+// A busy cleaner can deliver the previous turn's microphone after the
+// person takes the turn back. It must not be sent as new speech.
+func TestManualTurnRejectsCaptureBacklog(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		link := newSlowLink(0)
+		call, device := manualCall(t, link, voicelink.EngineRelay)
+		defer close(link.down)
+		hold := make(chan struct{})
+		started := make(chan struct{})
+		synctest.Wait()
+		call.options.Update = func(s Status) {
+			if s.Open && s.Turn {
+				select {
+				case <-started:
+				default:
+					close(started)
+					<-hold
+				}
+			}
+		}
+		device.process(make([]int16, len(yourTurn)), tone(audio.FrameSamples))
+		<-started
+		call.EndTurn()
+		link.down <- voicelink.Down{Audio: audio.Bytes(tone(audio.FrameSamples)), State: voicelink.StateSpeaking}
+		synctest.Wait()
+		device.process(make([]int16, len(turnSent)+audio.FrameSamples), tone(audio.FrameSamples))
+		call.TakeTurn()
+		close(hold)
+		synctest.Wait()
+		if !state(call).Turn {
+			t.Fatal("the person did not get the turn")
+		}
+		sent := link.sent()
+		for _, m := range sent[2:] {
+			if len(m.Audio) > 0 {
+				t.Fatal("sent the reply's microphone backlog as the next turn")
+			}
+		}
+		device.process(make([]int16, audio.FrameSamples), tone(audio.FrameSamples))
+		synctest.Wait()
+		if len(link.sent()) != len(sent)+1 {
+			t.Fatal("did not send the person's new speech")
+		}
+	})
+}
+
+func TestManualTurnDoesNotCommitResidualNoise(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		link := newSlowLink(0)
+		call, device := manualCall(t, link, voicelink.EngineRelay)
+		defer close(link.down)
+		noise := tone(audio.FrameSamples)
+		for i := range noise {
+			noise[i] /= 320
+		} // -62 dBFS: above digital silence but below speech.
+		for range 30 {
+			device.process(make([]int16, len(noise)), noise)
+		}
+		synctest.Wait()
+		call.EndTurn()
+		synctest.Wait()
+		if !state(call).Turn {
+			t.Fatal("sent a turn with only echo-canceller noise")
+		}
+		for _, m := range link.sent() {
+			if m.Commit {
+				t.Fatal("committed noise for transcription")
+			}
+		}
+		device.process(make([]int16, audio.FrameSamples), tone(audio.FrameSamples))
+		synctest.Wait()
+		call.EndTurn()
+		synctest.Wait()
+		if state(call).Turn {
+			t.Fatal("could not send a real answer after noise")
+		}
+	})
+}
+
+// A live model or voice.say can speak before the person presses Send.
+// The reply cannot share the open turn or erase the person's first words.
+func TestManualTurnPausesForUnsolicitedSpeech(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		link := newSlowLink(0)
+		call, device := manualCall(t, link, voicelink.EngineRelay)
+		defer close(link.down)
+		first := tone(audio.FrameSamples + 17)
+		device.process(make([]int16, len(yourTurn)), first)
+		synctest.Wait()
+		reply := tone(5 * audio.FrameSamples)
+		link.down <- voicelink.Down{Audio: audio.Bytes(reply), State: voicelink.StateSpeaking}
+		synctest.Wait()
+		if state(call).Turn {
+			t.Fatal("kept recording after a reply started")
+		}
+		device.process(make([]int16, len(reply)), reply)
+		synctest.Wait()
+		link.down <- voicelink.Down{Spoken: true, State: voicelink.StateListening}
+		synctest.Wait()
+		if !state(call).Turn {
+			t.Fatal("did not return the turn")
+		}
+		last := tone(audio.FrameSamples)
+		device.process(make([]int16, len(yourTurn)), last)
+		synctest.Wait()
+		call.EndTurn()
+		synctest.Wait()
+		var got []byte
+		for _, m := range link.sent() {
+			got = append(got, m.Audio...)
+		}
+		if !bytes.Equal(got, audio.Bytes(append(first, last...))) {
+			t.Fatalf("received %d samples, want both parts of the person's turn and no reply", len(got)/2)
+		}
+	})
 }

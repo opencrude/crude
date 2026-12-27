@@ -53,9 +53,10 @@ type Detector struct {
 }
 
 const (
-	onsetMargin  = 11.0  // dB above the floor that starts speech
-	holdMargin   = 6.0   // dB above the floor that keeps speech going
-	speechFloor  = -58.0 // dBFS: quieter than this is never speech
+	onsetMargin = 11.0 // dB above the floor that starts speech
+	holdMargin  = 6.0  // dB above the floor that keeps speech going
+	// SpeechFloor is the minimum level in dBFS for a spoken turn.
+	SpeechFloor  = -58.0
 	onsetFrames  = 3
 	floorRiseDB  = 0.04 // per frame while quiet: about 2 dB a second
 	floorFallMix = 0.25
@@ -85,7 +86,7 @@ func (d *Detector) Speech(frame []int16, rate int) (speech bool, silence time.Du
 	}
 	length := Duration(len(frame), rate)
 	if !d.speaking {
-		if level > d.floor+onsetMargin && level > speechFloor {
+		if level > d.floor+onsetMargin && level > SpeechFloor {
 			d.onset++
 		} else {
 			d.onset = 0
@@ -95,7 +96,7 @@ func (d *Detector) Speech(frame []int16, rate int) (speech bool, silence time.Du
 		}
 		return d.speaking, 0
 	}
-	if level > d.floor+holdMargin && level > speechFloor {
+	if level > d.floor+holdMargin && level > SpeechFloor {
 		d.quiet = 0
 	} else {
 		d.quiet += length

@@ -81,10 +81,11 @@ type Call struct {
 	ctx     context.Context
 	done    chan struct{}
 
-	mu     sync.Mutex
-	status Status
-	device *audiodevice.Duplex
-	mic    []int16
+	mu         sync.Mutex
+	status     Status
+	device     *audiodevice.Duplex
+	mic        []int16
+	listenFrom int64 // first device sample of the current push-to-talk turn
 
 	meter atomic.Pointer[audiodevice.Duplex] // device, for Levels
 
@@ -250,8 +251,10 @@ func (c *Call) handle(m voicelink.Down) error {
 		m.State = ""
 	}
 	if len(m.Audio) > 0 && device != nil && !drop {
-		if c.manual() && c.status.Turn && c.peak < talkingLevel && m.State == voicelink.StateSpeaking {
-			c.setTurn(false) // the reply speaks first; do not record it
+		if c.manual() && c.status.Turn && speaking {
+			// An unsolicited reply pauses but does not commit the person's
+			// turn. Keep any partial frame and the matching speech state.
+			c.setTurn(false)
 		}
 		device.Play(audio.Samples(m.Audio))
 	}
@@ -350,6 +353,7 @@ func (c *Call) openDevices(ready voicelink.Ready) error {
 	}
 	c.meter.Store(c.device)
 	if !c.playsOnly() {
+		c.peak = audio.Silence
 		c.setTurn(true)
 		c.cue(yourTurn)
 	}
@@ -366,7 +370,7 @@ func (c *Call) openDevices(ready voicelink.Ready) error {
 }
 
 // capture sends the microphone in 20 ms frames.
-func (c *Call) capture(samples []int16) {
+func (c *Call) capture(samples []int16, first int64) {
 	c.mu.Lock()
 	if c.stopped || c.ctx.Err() != nil {
 		c.mu.Unlock()
@@ -380,6 +384,16 @@ func (c *Call) capture(samples []int16) {
 	if !c.status.Turn {
 		c.mu.Unlock()
 		return
+	}
+	// The cleaner can finish an old period after the microphone reopens.
+	// Trim by sample, including blocks split across the filter delay.
+	if c.manual() && first < c.listenFrom {
+		skip := c.listenFrom - first
+		if skip >= int64(len(samples)) {
+			c.mu.Unlock()
+			return
+		}
+		samples = samples[skip:]
 	}
 	before := c.length
 	c.peak, c.length = max(c.peak, audio.Level(samples)), c.length+len(samples)
@@ -471,11 +485,11 @@ func (c *Call) endTurn(notice string) {
 			c.mu.Unlock()
 			return
 		}
-		if c.peak < heardLevel {
-			// Nothing to send. The turn stays open. Only a turn that had
-			// time to hear something tells of a silent microphone.
+		if c.peak <= audio.SpeechFloor && !c.spoke {
+			// Do not commit filter noise. A quick tap keeps listening
+			// without reporting a microphone problem.
 			if audio.Duration(c.length, audio.LinkRate) >= time.Second/2 {
-				c.status.Notice, c.status.Missed = "Crude hears no sound. Check the microphone, then speak again.", true
+				c.status.Notice, c.status.Missed = "Crude did not hear speech. Check the microphone, then speak again.", true
 			}
 			status := c.status
 			c.mu.Unlock()
@@ -489,7 +503,7 @@ func (c *Call) endTurn(notice string) {
 	}
 	c.post(voicelink.Up{Commit: true, Flush: c.options.Start.Activity == voicelink.ActivityTranscribe})
 	if c.manual() {
-		c.setTurn(false)
+		c.finishTurn()
 		c.stale = time.Time{}
 		c.status.State, c.status.Notice, c.status.Missed = voicelink.StateTranscribing, notice, false
 		c.cue(turnSent)
@@ -512,7 +526,7 @@ func (c *Call) Finish() {
 		c.post(voicelink.Up{Audio: audio.Bytes(c.mic)})
 	}
 	c.post(voicelink.Up{Flush: true})
-	c.setTurn(false)
+	c.finishTurn()
 	c.status.State = voicelink.StateTranscribing
 	device, status := c.device, c.status
 	c.mu.Unlock()
@@ -541,14 +555,6 @@ func (c *Call) TakeTurn() {
 // Sounds that say whose turn it is, for a person who does not look.
 var yourTurn, turnSent = audio.Cue(520, 780), audio.Cue(620, 470)
 
-// heardLevel is the level below which a turn holds no sound at all: a closed
-// or disconnected microphone. It does not judge quiet speech.
-const heardLevel = -70.0
-
-// talkingLevel is the level that a person who talks reaches, and an empty
-// room does not.
-const talkingLevel = -42.0
-
 // maxQueued is how many 20 ms frames may wait for a slow connection.
 const maxQueued = 1500
 
@@ -563,13 +569,16 @@ func (c *Call) manual() bool {
 	return c.options.Start.PushToTalk && c.options.Start.Activity == voicelink.ActivityConverse
 }
 
-// playedOut is the queue of an open call that carries only silence.
-const playedOut = 80 * time.Millisecond
-
-// setTurn and cue run under c.mu.
+// setTurn, finishTurn and cue run under c.mu. Only finishing a turn
+// resets its recording. Pausing and resuming it just fence late audio.
 func (c *Call) setTurn(open bool) {
 	c.turn++
-	c.status.Turn, c.peak, c.length, c.mic, c.spoke = open, audio.Silence, 0, nil, false
+	c.status.Turn = open
+}
+
+func (c *Call) finishTurn() {
+	c.setTurn(false)
+	c.peak, c.length, c.mic, c.spoke = audio.Silence, 0, nil, false
 	c.speech.Reset()
 }
 
@@ -584,11 +593,13 @@ func (c *Call) cue(sound []int16) {
 func (c *Call) openTurn(turn uint64) {
 	for {
 		c.mu.Lock()
-		if c.stopped || c.turn != turn || c.status.Turn || !c.manual() {
+		if c.stopped || c.device == nil || c.turn != turn || c.status.Turn || !c.manual() {
 			c.mu.Unlock()
 			return
 		}
-		if c.device == nil || !c.status.Ready.Speaks || c.device.Pending() < playedOut {
+		first, quiet := c.device.CaptureBoundary()
+		if quiet {
+			c.listenFrom = first
 			c.setTurn(true)
 			c.status.State = voicelink.StateListening
 			c.cue(yourTurn)

@@ -57,7 +57,7 @@ func TestEchoCancellerRemovesEcho(t *testing.T) {
 		out = append(out, e.Process(nearIn[i:i+FrameSamples], farIn[i:i+FrameSamples])...)
 	}
 	// Compare the last two seconds, after convergence (align the filter delay).
-	lag := echoDelay
+	lag := EchoDelay
 	tail := 2 * rate
 	residual := make([]float64, tail)
 	original := make([]float64, tail)
@@ -85,7 +85,7 @@ func TestEchoCancellerKeepsTheNearTalker(t *testing.T) {
 	for i := 0; i < n; i += FrameSamples {
 		out = append(out, e.Process(in[i:i+FrameSamples], silence[i:i+FrameSamples])...)
 	}
-	lag := echoDelay
+	lag := EchoDelay
 	var diff, total float64
 	for i := lag; i < len(out); i++ {
 		d := float64(out[i]) - near[i-lag]
@@ -122,10 +122,10 @@ func TestEchoCancellerDoubleTalk(t *testing.T) {
 	// During double talk the output must stay close to the person.
 	var diff, total, echoLeft float64
 	for i := talk + rate; i < len(out); i++ {
-		d := float64(out[i]) - near[i-echoDelay]
+		d := float64(out[i]) - near[i-EchoDelay]
 		diff += d * d
-		total += near[i-echoDelay] * near[i-echoDelay]
-		echoLeft += echo[i-echoDelay] * echo[i-echoDelay]
+		total += near[i-EchoDelay] * near[i-EchoDelay]
+		echoLeft += echo[i-EchoDelay] * echo[i-EchoDelay]
 	}
 	if diff > 0.25*total {
 		t.Fatalf("double talk: output differs from the person by %.0f%% of their energy", 100*diff/total)

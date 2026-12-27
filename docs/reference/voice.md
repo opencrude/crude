@@ -50,7 +50,12 @@ words heard or said. A click on the pill stops it.
 A push-to-talk turn ends after 10 minutes: it is sent, or the conversation stops
 when nobody spoke. The shell sends sound and the end of the turn in one order,
 so no last word is lost, and it drops the rest of a reply that the person
-interrupted, however late it arrives.
+interrupted, however late it arrives. A new push-to-talk turn waits for
+queued speech, not trailing silence. The shell checks when audio was captured,
+not when the echo filter returned it. Samples from the reply cannot enter the
+new turn. If the agent speaks before **Send**, Crude pauses recording and
+keeps the words already recorded. Residual sound below the speech floor
+alone cannot send a turn.
 
 Speech can be interrupted: in a hands-free conversation the person talks
 over a reply and it stops at once. For models that support it, Crude

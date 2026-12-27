@@ -295,14 +295,11 @@ func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up,
 	}
 }
 
-// audibleLevel separates speech from the silence of an open call, in dBFS.
-const audibleLevel = -60.0
-
 func relayEvent(conv Conversation, e Event, down Down) error {
 	switch e.Kind {
 	case EventAudio:
 		m := voicelink.Down{Audio: audio.Bytes(e.Audio)}
-		if audio.Level(e.Audio) > audibleLevel {
+		if audio.Level(e.Audio) > audio.AudibleLevel {
 			// A call carries silence too while nobody speaks.
 			m.State = voicelink.StateSpeaking
 		}

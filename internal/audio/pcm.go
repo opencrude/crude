@@ -111,6 +111,9 @@ func clamp16(v float64) int16 {
 	}
 }
 
+// AudibleLevel separates speaker output from silence on an open stream, in dBFS.
+const AudibleLevel = -60.0
+
 // Silence is the level of no sound, in dBFS.
 const Silence = -96.0
 
