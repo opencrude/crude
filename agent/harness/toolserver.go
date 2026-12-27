@@ -83,10 +83,8 @@ type toolLink struct {
 	// steers reports that the agent takes input during a turn. For any other
 	// agent, input that waits goes with the result of a tool.
 	steers bool
-	// late counts the calls whose client stopped waiting; idle closes when
-	// the last one ended.
+	// late counts the calls whose client stopped waiting.
 	late int
-	idle chan struct{}
 	// busy counts the calls that run; quiet closes when the last one ended.
 	// ended reports that the agent's prompt ended: a call that still runs
 	// then has nobody to answer, and its result is a late result.
@@ -448,9 +446,6 @@ func (l *toolLink) finishLate(ctx context.Context, turn *turnloop.ExternalTurn, 
 		return
 	}
 	l.mu.Lock()
-	if l.late == 0 {
-		l.idle = make(chan struct{})
-	}
 	l.late++
 	l.mu.Unlock()
 	go func() {
@@ -464,9 +459,6 @@ func (l *toolLink) finishLate(ctx context.Context, turn *turnloop.ExternalTurn, 
 		}
 		l.mu.Lock()
 		l.late--
-		if l.late == 0 {
-			close(l.idle)
-		}
 		l.mu.Unlock()
 		l.end()
 	}()
@@ -524,20 +516,6 @@ func (l *toolLink) promptEnded() <-chan struct{} {
 		return nil
 	}
 	return l.quiet
-}
-
-// lateCalls returns a channel that closes when every call that its client
-// left has ended, or nil when there is none.
-func (l *toolLink) lateCalls() <-chan struct{} {
-	if l == nil {
-		return nil
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.late == 0 {
-		return nil
-	}
-	return l.idle
 }
 
 func messageParts(message provider.ChatMessage) []provider.ContentPart {

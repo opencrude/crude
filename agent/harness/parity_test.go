@@ -180,7 +180,10 @@ func sawClientLeave(h *Harness) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, link := range s.links {
-		if link.lateCalls() != nil {
+		link.mu.Lock()
+		late := link.late
+		link.mu.Unlock()
+		if late > 0 {
 			return true
 		}
 	}
