@@ -1,9 +1,11 @@
 package commandrun
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"time"
 )
 
 func uncertainTreeStop(err error) error {
@@ -26,6 +28,7 @@ func (st *asyncCmdState) killGroup() {
 	if st.processSettled || st.info.Status != AsyncRunning {
 		return
 	}
+	st.stoppingLocked()
 	st.cancel()
 	if st.tree != nil {
 		_ = st.tree.kill()
@@ -46,6 +49,31 @@ func (m *Manager) Kill(handle string) error {
 	return m.KillRef(info.Ref())
 }
 
+// KillAndWait stops the current command under handle and returns how it ended.
+// In-process work can still be stopping when it returns.
+func (m *Manager) KillAndWait(ctx context.Context, handle string) (*Info, error) {
+	if err := m.Kill(handle); err != nil && !errors.Is(err, ErrAsyncCommandNotRunning) {
+		return nil, err
+	}
+	m.mu.Lock()
+	state := m.commands[handle]
+	m.mu.Unlock()
+	if state != nil {
+		timer := time.NewTimer(stopWait + time.Second)
+		defer timer.Stop()
+		select {
+		case <-state.done:
+		case <-timer.C:
+		case <-ctx.Done():
+		}
+	}
+	info, ok := m.Check(handle)
+	if !ok {
+		return nil, fmt.Errorf("%w: %q", ErrAsyncCommandNotFound, handle)
+	}
+	return info, nil
+}
+
 // KillRef requests stop only if ref still names the live owned process or task.
 func (m *Manager) KillRef(ref Ref) error {
 	m.mu.Lock()
@@ -62,9 +90,13 @@ func (m *Manager) KillRef(ref Ref) error {
 	if state.info.Status != AsyncRunning || state.processSettled || (state.info.TaskID == "" && state.tree == nil) {
 		return fmt.Errorf("%w: %q", ErrAsyncCommandNotRunning, ref.Handle)
 	}
+	if state.info.Stopping {
+		return nil // the first stop is still on its way
+	}
 	if m.logger != nil {
 		m.logger.Info("ASYNC", "kill", "handle", ref.Handle, "pid", ref.PID)
 	}
+	state.stoppingLocked()
 	state.cancel()
 	if state.info.TaskID != "" {
 		return nil

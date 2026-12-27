@@ -75,6 +75,8 @@ func RunCore(opts CoreOptions) (result error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return err
 	}
+	var closing closeLimit
+	defer closing.stop() // the last thing this core does
 	harness.SetDataDir(dataDir)
 	defer harness.Shutdown()
 	metrics.Start("core")
@@ -334,9 +336,14 @@ func RunCore(opts CoreOptions) (result error) {
 
 	serveErr := core.Serve(ctx, runtime, endpoint)
 	cancel()
+	lg.Info("CORE", "stopping")
+	closing.start(lg, coreCloseSlow, coreCloseLimit, func() {
+		_ = removeCoreOwner(opts.Home, owner.Generation) // still under the lifetime lock
+		_ = lg.Close()
+		os.Exit(1)
+	})
 	background.Wait()
 	_ = remoteHost.Close()
-	lg.Info("CORE", "stopping")
 	closeErr := runtime.Close()
 	if serveErr != nil && !errors.Is(serveErr, context.Canceled) && !errors.Is(serveErr, net.ErrClosed) {
 		return errors.Join(serveErr, closeErr)

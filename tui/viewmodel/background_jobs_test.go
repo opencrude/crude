@@ -141,6 +141,11 @@ func TestBackgroundJobMouseTerminationKeepsOtherJobsAndSessionAlive(t *testing.T
 	if !projection.deckFocused {
 		t.Fatal("button click failed to retain keyboard focus")
 	}
+	// The row answers the press itself, before the stop reaches the owner.
+	app.forceFrame()
+	if shown := rendering.StripAnsi(app.View().RenderContent()); !strings.Contains(shown, "Stopping") {
+		t.Fatalf("Stop shows no effect:\n%s", shown)
+	}
 	app.dispatchMouseRelease(tea.MouseReleaseMsg{X: click.X, Y: click.Y, Button: tea.MouseLeft})
 	app.ActiveSession = &workspace.Session{SessionID: "other-session"}
 	command()

@@ -98,7 +98,7 @@ func (st *asyncCmdState) finishOutcome(ctxErr, waitErr error, quiet bool) {
 
 // quiet reports a command without output.
 func (info *Info) finishOutcome(ctxErr, waitErr error, quiet bool) {
-	info.EndedAt = time.Now()
+	info.EndedAt, info.Stopping = time.Now(), false
 	if waitErr == nil {
 		info.Status, info.ExitCode = AsyncCompleted, 0
 		return

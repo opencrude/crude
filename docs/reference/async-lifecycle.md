@@ -320,6 +320,16 @@ not keep writing caller-owned result memory after the caller has returned.
   Active session goals and scheduled loops are reported in core status and count
   as autonomous work even between turns. Their admission reservations prevent an
   idle handover from racing a newly scheduled task.
+- **Closing has a limit.** After `CORE stopping`, the core joins what it owns.
+  After 10 seconds it writes every goroutine to `core-stacks.log`
+  (`stop_slow`). After one minute (`coreCloseLimit`) it removes its owner
+  record and ends (`stop_forced`). Chats, drafts and receipts are already in
+  their databases, so the next start recovers them as after a power loss.
+  Keep this limit shorter than `coreOwnerWait`, the wait of a new window.
+- **A new window shows its wait.** `launchWait` opens a small view below the
+  command (`corestop.ShowWaiting`) with the reason, the time and Ctrl+C. It
+  leaves nothing behind. Without a terminal it prints each reason once. Do not
+  print lines beside it: give the text to `launchWait.say`.
 - **Windows process control retains both signal and output ownership.** The
   detached core clears the inherited `CREATE_NEW_PROCESS_GROUP` Ctrl+C-ignore
   policy before spawning terminal children, without joining a shell console.

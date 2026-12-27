@@ -67,6 +67,7 @@ type Job struct {
 	Duration             time.Duration
 	ExitCode             int
 	Error                string
+	Stopping             bool // a stop was sent and the job has not ended yet
 }
 
 type Screen struct {
@@ -143,6 +144,18 @@ func (s *Screen) ContainsJob(job Job) bool {
 		}
 	}
 	return false
+}
+
+// MarkStopping answers a press on Stop at once. The next snapshot of the owner
+// replaces the row, also when the stop was refused.
+func (s *Screen) MarkStopping(job Job, now time.Time) {
+	for i := range s.jobs {
+		if jobKey(s.jobs[i]) == jobKey(job) && s.jobs[i].Status == "running" {
+			s.jobs[i].Stopping = true
+			s.rebuild(now)
+			return
+		}
+	}
 }
 
 func (s *Screen) SetJobs(jobs []Job, now time.Time) {
@@ -248,6 +261,7 @@ func (s *Screen) placeControl(ctx ui.LayoutContext, controls map[ui.ComponentID]
 	control.row, control.column, control.job = row, column, job
 	control.setLabel(label)
 	control.setTokens(s.tokens)
+	control.base().SetDisabled(kind == controlTerminate && job.Stopping)
 	control.Layout(ctx, r)
 	controls[id] = control
 	s.buttonJobs[id] = job
@@ -354,11 +368,11 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 }
 
 func showsArc(job Job) bool {
-	return job.Status == "running" && (job.Progress.Phase == command.PhaseDownloading || job.Progress.Phase == command.PhaseConnecting)
+	return job.Status == "running" && !job.Stopping && (job.Progress.Phase == command.PhaseDownloading || job.Progress.Phase == command.PhaseConnecting)
 }
 
 func hasBar(job Job) bool {
-	return job.Status == "running" && job.Progress.Phase == command.PhaseDownloading && job.Progress.Total > 0
+	return job.Status == "running" && !job.Stopping && job.Progress.Phase == command.PhaseDownloading && job.Progress.Total > 0
 }
 
 // Keep the distinguishing end of a short command on phone-size rows.
@@ -625,6 +639,9 @@ func describeStatus(job Job) rowStatus {
 		if hasBar(job) {
 			state = fmt.Sprintf("%3d%% · %s", job.Progress.Percent(), state)
 		}
+		if job.Stopping {
+			state = "Stopping"
+		}
 	case "completed":
 		state = "Completed"
 	case "killed":
@@ -780,7 +797,7 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 	case controlOutput:
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionOutput, Payload: OutputRequest{Target: s, Job: job}}}
 	case controlTerminate:
-		if job.Status == "running" {
+		if job.Status == "running" && !job.Stopping {
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionTerminate, Payload: TerminateRequest{Target: s, Job: job}}}
 		}
 	}
@@ -1137,6 +1154,10 @@ func (c *rowControl) Semantics() ui.Semantics {
 	default:
 		semantics.Label = terminateLabel + " " + c.job.Handle
 		semantics.Description = "Stops only this background command"
+		if c.job.Stopping {
+			semantics.Label = "Stopping " + c.job.Handle
+			semantics.Description = "Crude waits until the command has ended"
+		}
 	}
 	return semantics
 }

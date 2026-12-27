@@ -139,10 +139,7 @@ func (s *Session) buildToolFnAtRoot(turnProvider *provider.Provider, modalities 
 			if handle == "" {
 				return tools.ToolResult{}, fmt.Errorf("kill_async_command: missing 'handle'")
 			}
-			if err := s.asyncMgr.Kill(handle); err != nil {
-				return tools.ToolResult{}, fmt.Errorf("kill_async_command: %w", err)
-			}
-			return tools.ToolResult{Content: fmt.Sprintf("Async command [%s] killed.", handle)}, nil
+			return killAsyncCommand(ctx, s.asyncMgr, handle)
 
 		case "read_async_output":
 			return readAsyncCommandOutput(s.asyncMgr, params)

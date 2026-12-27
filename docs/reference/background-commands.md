@@ -124,6 +124,20 @@ files and does not launch agent commands.
   retain staged data in either case. This is not a sandbox: a process that
   detaches and closes its output cannot be detected by the pipe check. The
   primitive does not grant execution or configure network policy.
+- **Every listed command has one supervisor** (`commandrun.Manager.supervise`),
+  started in the same critical section that lists it. It alone waits for the
+  tree, publishes the outcome and releases the command. Nothing that can fail
+  runs between the two: a listed command without it can never end, ignores
+  Stop and keeps the core from closing.
+- **A stop has a deadline.** `Info.Stopping` is set when a stop is accepted.
+  A second stop changes nothing. Stop already ends the whole tree by force, so
+  there is no separate "force stop". When the system does not confirm the end
+  in ten seconds (`stopWait`), the job settles as failed with an unknown
+  outcome and says that a process can still run. Its handles stay open until
+  the wait returns, but the session and the core can close.
+- **Stop** answers at once: the row shows **Stopping** and its button turns
+  off. The next snapshot from the core replaces that row. `kill_async_command`
+  returns when the command ended, not when the stop was sent.
 - A background command whose tree could not be stopped settles as failed with
   that error, even when cancellation or a timeout was requested. A stop request
   is not evidence that its process tree stopped.

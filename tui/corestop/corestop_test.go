@@ -72,7 +72,7 @@ func TestIdleCoreStopsAtOnce(t *testing.T) {
 	core.status.Workspaces = []coreprotocol.WorkspaceStatus{folder()}
 	m := fixture(core, false)
 	next := step(t, m, m.read())
-	has(t, m, "running for 3 hours", "/work/crude", "Bo and Meera", "Saving your work")
+	has(t, m, "running for 3 hours", "/work/crude", "Bo and Meera", "Stopping Crude", "It saves your work")
 	next = step(t, m, next)
 	step(t, m, next)
 	has(t, m, "Bo and Meera  Saved", "Everything is saved", "Run crude to open it again")
@@ -187,6 +187,43 @@ func TestNarrowTerminalKeepsEveryLine(t *testing.T) {
 		if rendering.VisibleWidth(row) > 43 {
 			t.Fatalf("a row is too wide: %q", row)
 		}
+	}
+}
+
+// The explanation of a slow stop is whole on every width.
+func TestSlowStopTextIsNotCut(t *testing.T) {
+	for _, width := range []int{34, 80, 200} {
+		m := fixture(&fakeCore{}, true)
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 20})
+		m.phase, m.since = phaseStop, m.now().Add(-time.Minute)
+		text := strings.Join(strings.Fields(screen(m)), " ")
+		if strings.Contains(strings.ReplaceAll(text, "Crude…", ""), "…") || !strings.Contains(text, "You can close the terminal: the stop goes on.") {
+			t.Fatalf("width %d:\n%s", width, screen(m))
+		}
+	}
+}
+
+func TestWaitingNamesTheWaitAndCanBeCancelled(t *testing.T) {
+	cancelled := false
+	at := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	m := newWaiting(nil, func() { cancelled = true })
+	m.now = func() time.Time { return at }
+	m.since = at
+	view := func() string { return strings.Join(strings.Fields(rendering.StripAnsi(m.render())), " ") }
+	if got := view(); got != "● Waiting for Crude to close… It saves your work. This window opens after that. Press Ctrl+C to cancel." && !strings.HasSuffix(got, "Press Ctrl+C to cancel.") {
+		t.Fatal(got)
+	}
+	at = at.Add(24 * time.Second)
+	if got := view(); !strings.Contains(got, "24 seconds") {
+		t.Fatal(got)
+	}
+	m.Update(sayMsg("Yaretzi is at work."))
+	if got := view(); !strings.Contains(got, "Yaretzi is at work.") || !strings.Contains(got, "Ctrl+C") {
+		t.Fatal(got)
+	}
+	m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if !cancelled || strings.TrimSpace(view()) != "" {
+		t.Fatalf("cancelled=%v, the view leaves %q", cancelled, view())
 	}
 }
 

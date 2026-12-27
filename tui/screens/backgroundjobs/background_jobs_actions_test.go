@@ -258,3 +258,38 @@ func TestJobPagesPreserveIdentityAndSelection(t *testing.T) {
 		t.Fatal("widened list did not show all jobs")
 	}
 }
+
+// Stop answers at once: the row says so and cannot be pressed again, on every
+// layout, until the owner reports how the job ended.
+func TestStoppingJobSaysSoAndRefusesASecondStop(t *testing.T) {
+	now := time.Now()
+	for _, width := range []int{42, 80, 160} {
+		screen := New(theme.DefaultDark())
+		job := Job{OwnerID: "root", Handle: "watch", Command: "gh run watch", Status: "running", PID: 77, StartedAt: now.Add(-time.Minute)}
+		neighbor := Job{OwnerID: "root", Handle: "build", Command: "go build", Status: "running", PID: 78, StartedAt: now}
+		screen.SetJobs([]Job{job, neighbor}, now)
+		host := ui.NewHost(theme.DefaultDark(), screen)
+		host.Resize(width, 8)
+		screen.MarkStopping(job, now)
+		host.MarkLayout()
+		buffer := surface.NewCellBuffer(width, 8)
+		host.Paint(buffer)
+		text := bufferText(buffer)
+		if strings.Count(text, "Stopping") != 1 || !strings.Contains(text, "Running") {
+			t.Fatalf("width %d:\n%s", width, text)
+		}
+		stops := controlsOfKind(screen, controlTerminate)
+		if len(stops) != 2 || !stops[0].button.Disabled() || stops[1].button.Disabled() {
+			t.Fatalf("width %d: the wrong Stop is off", width)
+		}
+		bounds, _ := host.ScreenRect(stops[0].ID())
+		if result := host.Handle(tea.MouseClickMsg{X: bounds.X + 1, Y: bounds.Y, Button: tea.MouseLeft}); result.Action != nil && result.Action.ID == ActionTerminate {
+			t.Fatalf("width %d: a second Stop was sent", width)
+		}
+		job.Status, job.EndedAt = "killed", now
+		screen.SetJobs([]Job{job, neighbor}, now)
+		if screen.rows[0].Stopping || describeStatus(screen.rows[0]).text != "Stopped" {
+			t.Fatalf("the end did not replace Stopping: %+v", screen.rows[0])
+		}
+	}
+}

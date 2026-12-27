@@ -164,6 +164,8 @@ func (m *Manager) Start(handle, command, cwd string, timeoutSeconds int, options
 		logs:           logs,
 		cancel:         cancel,
 		done:           make(chan struct{}),
+		abandon:        make(chan struct{}),
+		stopWait:       m.stopWait,
 		cleanup:        cleanup,
 		info: Info{
 			Handle:    handle,
@@ -194,40 +196,19 @@ func (m *Manager) Start(handle, command, cwd string, timeoutSeconds int, options
 		return nil, fmt.Errorf("failed to start async command %q: %w", handle, err)
 	}
 	started = true
+	pid := state.info.PID
 	m.mu.Lock()
 	m.commands[handle] = state
 	m.ownProcessLocked(state)
 	delete(m.reserved, handle)
+	// A listed command always has the goroutine that ends it. Nothing that can
+	// fail runs between the two: a job without it could not stop or close.
+	go m.supervise(ctx, state, complete, nil)
 	m.mu.Unlock()
 
 	if m.logger != nil {
-		m.logger.Info("ASYNC", "start", "handle", handle, "pid", state.info.PID, "timeout", timeoutSeconds)
+		m.logger.Info("ASYNC", "start", "handle", handle, "pid", pid, "timeout", timeoutSeconds)
 	}
-
-	go func() {
-		defer m.finishProcess(state)
-		defer state.cleanup()
-		waitErr := state.tree.wait()
-		state.logs.seal()
-		err := state.settle(waitErr)
-		state.publishOutcome(ctx.Err(), err, complete, errors.Is(waitErr, exec.ErrWaitDelay))
-		if m.logger != nil {
-			state.mu.Lock()
-			defer state.mu.Unlock()
-			switch state.info.Status {
-			case AsyncKilled:
-				if ctx.Err() == context.Canceled {
-					m.logger.Warn("ASYNC", "killed", "handle", handle, "pid", state.info.PID, "duration", time.Since(state.info.StartedAt).Round(time.Second).String())
-				} else {
-					m.logger.Warn("ASYNC", "timeout", "handle", handle, "pid", state.info.PID, "timeout_seconds", timeoutSeconds)
-				}
-			case AsyncFailed:
-				m.logger.Warn("ASYNC", "failed", "handle", handle, "pid", state.info.PID, "exit_code", state.info.ExitCode, "error", state.info.Error)
-			case AsyncCompleted:
-				m.logger.Info("ASYNC", "completed", "handle", handle, "pid", state.info.PID, "duration", time.Since(state.info.StartedAt).Round(time.Second).String())
-			}
-		}
-	}()
 
 	state.mu.Lock()
 	info := state.snapshotInfo()

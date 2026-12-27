@@ -129,7 +129,7 @@ func (st *asyncCmdState) launch(ctx context.Context, grant elevation.Grant, inte
 		if interactive != nil {
 			st.input = proc
 		}
-		stop := context.AfterFunc(ctx, func() { _ = proc.Close() })
+		stop := context.AfterFunc(ctx, func() { _ = proc.Close(); st.killGroup() })
 		tree = &ownedCommandTree{kill: proc.Close, close: func() { stop(); _ = proc.Close() }, wait: func() error {
 			if _, err := io.Copy(st, proc); err != nil {
 				return &CommandTreeUnverifiedError{Err: err}

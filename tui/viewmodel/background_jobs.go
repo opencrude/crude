@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -47,7 +48,7 @@ func (m *App) currentJob(screen *backgroundjobs.Screen, job backgroundjobs.Job) 
 
 func (m *App) terminateBackgroundJob(request backgroundjobs.TerminateRequest) tea.Cmd {
 	job := request.Job
-	if !m.currentJob(request.Target, job) || job.Status != "running" {
+	if !m.currentJob(request.Target, job) || job.Status != "running" || job.Stopping {
 		return nil
 	}
 	ref := commandrun.Ref{TaskID: job.TaskID, Handle: job.Handle, PID: job.PID, StartedAt: job.StartedAt}
@@ -56,6 +57,7 @@ func (m *App) terminateBackgroundJob(request backgroundjobs.TerminateRequest) te
 		m.Feedback.NotifyFailure("Could not stop the command", err)
 		return nil
 	}
+	m.showJobStopping(job)
 	status := m.ws.Status()
 	resource := statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: job.OwnerID, SessionID: job.SessionID}
 	return func() tea.Msg {
@@ -69,6 +71,17 @@ func (m *App) terminateBackgroundJob(request backgroundjobs.TerminateRequest) te
 		}
 		return nil
 	}
+}
+
+// showJobStopping marks the row in every table that shows the job.
+func (m *App) showJobStopping(job backgroundjobs.Job) {
+	r, now := m.sessions.projections, time.Now()
+	r.jobs.MarkStopping(job, now)
+	if p := r.items[m.ws.SessionForAgent(job.OwnerID)]; p != nil && p.backgroundJobs != nil {
+		p.backgroundJobs.MarkStopping(job, now)
+		p.deckHost.MarkLayout()
+	}
+	m.jobsChanged()
 }
 
 // revealBackgroundJob shows the command's originating call in its agent's
@@ -154,7 +167,7 @@ func (m *App) jobMenu(screen *backgroundjobs.Screen, job backgroundjobs.Job) *ui
 		var commands []string
 		for _, j := range jobs {
 			commands = append(commands, j.Command)
-			if j.Status == "running" {
+			if j.Status == "running" && !j.Stopping {
 				running = append(running, j)
 			}
 		}
@@ -177,7 +190,7 @@ func (m *App) jobMenu(screen *backgroundjobs.Screen, job backgroundjobs.Job) *ui
 			m.runDetachedAsyncCmd(m.openCommandOutput(backgroundjobs.OutputRequest{Target: screen, Job: job}))
 		}},
 		{Label: "Show in conversation", Action: func() { m.revealBackgroundJob(backgroundjobs.RevealRequest{Target: screen, Job: job}) }},
-		{Label: "Stop job", Disabled: job.Status != "running", Action: func() {
+		{Label: "Stop job", Disabled: job.Status != "running" || job.Stopping, Action: func() {
 			m.runDetachedAsyncCmd(m.terminateBackgroundJob(backgroundjobs.TerminateRequest{Target: screen, Job: job}))
 		}},
 	}}, {Items: selection}}}

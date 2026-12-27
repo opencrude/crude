@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"crude/internal/elevation"
 	"crude/internal/logger"
@@ -35,6 +36,7 @@ type Manager struct {
 	// settleObserver reports tracked commands' terminal states to their owner.
 	settleObserver func(Info)
 	settlements    []*asyncCmdState // nil when no publisher owns the queue
+	stopWait       time.Duration    // tests shorten the wait for a stop
 }
 
 // New creates an empty command manager.
@@ -155,6 +157,9 @@ func (m *Manager) finishProcess(state *asyncCmdState) {
 	// copy of the launch environment and process tree for every past job.
 	state.mu.Lock()
 	state.cmd, state.tree, state.cleanup = nil, nil, nil
+	if state.overdue != nil {
+		state.overdue.Stop()
+	}
 	state.mu.Unlock()
 	m.mu.Lock()
 	delete(m.processes, state)

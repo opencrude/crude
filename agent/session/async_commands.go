@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"fmt"
 
 	"crude/agent/tools"
@@ -37,6 +38,24 @@ func startAsyncCommand(mgr *commandrun.Manager, root, command string, params map
 		return tools.ToolResult{}, fmt.Errorf("async_execute_command: %w", err)
 	}
 	return tools.ToolResult{Content: FormatCommandStart(*info)}, nil
+}
+
+// killAsyncCommand reports how the command ended, not that a stop was sent: an
+// agent that is told "killed" goes on as if nothing runs.
+func killAsyncCommand(ctx context.Context, mgr *commandrun.Manager, handle string) (tools.ToolResult, error) {
+	info, err := mgr.KillAndWait(ctx, handle)
+	if err != nil {
+		return tools.ToolResult{}, fmt.Errorf("kill_async_command: %w", err)
+	}
+	switch {
+	case info.Status == commandrun.AsyncRunning:
+		return tools.ToolResult{Content: fmt.Sprintf("Async command [%s] has the stop request but still runs. check_async_command shows when it ends.", handle)}, nil
+	case info.Uncertain:
+		return tools.ToolResult{Content: fmt.Sprintf("Async command [%s] (PID %d): %s Check that process before you rely on the stop.", handle, info.PID, info.Error)}, nil
+	case info.Status != commandrun.AsyncKilled:
+		return tools.ToolResult{Content: fmt.Sprintf("Async command [%s] had already ended: %s.", handle, info.Status)}, nil
+	}
+	return tools.ToolResult{Content: fmt.Sprintf("Async command [%s] stopped.", handle)}, nil
 }
 
 // ReadAsyncLog reads an exact job's registered output file without changing the

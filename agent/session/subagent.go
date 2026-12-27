@@ -2485,7 +2485,7 @@ func (r *SubAgentRunner) buildProxiedToolFn(spec turnloop.SubAgentSpec, handle *
 			return r.session.executeCodexCommand(ctx, handle.Agent.AsyncMgr, root, tool, params, handle.Agent.CommandPolicy)
 		}
 		if isAsyncCommandTool(tool) {
-			return r.executeSubAgentAsyncCommand(handle, tool, params)
+			return r.executeSubAgentAsyncCommand(ctx, handle, tool, params)
 		}
 
 		if tool == "execute_command" {
@@ -2828,7 +2828,7 @@ func (r *SubAgentRunner) executeSubAgentPlanningTool(handle *turnloop.SubAgentHa
 	return executePlanToolWithStore(context.Background(), store, handle.SessionID, tool, params)
 }
 
-func (r *SubAgentRunner) executeSubAgentAsyncCommand(handle *turnloop.SubAgentHandle, tool string, params map[string]any) (tools.ToolResult, error) {
+func (r *SubAgentRunner) executeSubAgentAsyncCommand(ctx context.Context, handle *turnloop.SubAgentHandle, tool string, params map[string]any) (tools.ToolResult, error) {
 	mgr := handle.Agent.AsyncMgr
 	if mgr == nil {
 		return tools.ToolResult{Content: "Error: async command system not available for this sub-agent"}, fmt.Errorf("async command system not available")
@@ -2858,10 +2858,7 @@ func (r *SubAgentRunner) executeSubAgentAsyncCommand(handle *turnloop.SubAgentHa
 		if handleName == "" {
 			return tools.ToolResult{}, fmt.Errorf("kill_async_command: missing 'handle'")
 		}
-		if err := mgr.Kill(handleName); err != nil {
-			return tools.ToolResult{}, fmt.Errorf("kill_async_command: %w", err)
-		}
-		return tools.ToolResult{Content: fmt.Sprintf("Async command [%s] killed.", handleName)}, nil
+		return killAsyncCommand(ctx, mgr, handleName)
 
 	case "read_async_output":
 		return readAsyncCommandOutput(mgr, params)

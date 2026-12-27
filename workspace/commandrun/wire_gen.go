@@ -181,8 +181,8 @@ func (z *AccessView) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Info) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 17
-	o = append(o, 0xdc, 0x0, 0x11)
+	// array header, size 18
+	o = append(o, 0xdc, 0x0, 0x12)
 	o = msgp.AppendString(o, z.TaskID)
 	o, err = z.Progress.MarshalMsg(o)
 	if err != nil {
@@ -212,6 +212,7 @@ func (z *Info) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendInt(o, z.ExitCode)
 	o = msgp.AppendString(o, z.Error)
 	o = msgp.AppendBool(o, z.TimedOut)
+	o = msgp.AppendBool(o, z.Stopping)
 	o = msgp.AppendBool(o, z.Uncertain)
 	o = msgp.AppendInt(o, z.OutputBytes)
 	if z.SettledOutput == nil {
@@ -238,8 +239,8 @@ func (z *Info) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 17 {
-		err = msgp.ArrayError{Wanted: 17, Got: zb0001}
+	if zb0001 != 18 {
+		err = msgp.ArrayError{Wanted: 18, Got: zb0001}
 		return
 	}
 	z.TaskID, bts, err = msgp.ReadStringBytes(bts)
@@ -334,6 +335,11 @@ func (z *Info) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "TimedOut")
 		return
 	}
+	z.Stopping, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Stopping")
+		return
+	}
 	z.Uncertain, bts, err = msgp.ReadBoolBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Uncertain")
@@ -370,7 +376,7 @@ func (z *Info) Msgsize() (s int) {
 	for za0001 := range z.LogFiles {
 		s += msgp.StringPrefixSize + len(z.LogFiles[za0001])
 	}
-	s += msgp.IntSize + z.Status.Msgsize() + msgp.TimeSize + msgp.TimeSize + msgp.DurationSize + msgp.IntSize + msgp.StringPrefixSize + len(z.Error) + msgp.BoolSize + msgp.BoolSize + msgp.IntSize
+	s += msgp.IntSize + z.Status.Msgsize() + msgp.TimeSize + msgp.TimeSize + msgp.DurationSize + msgp.IntSize + msgp.StringPrefixSize + len(z.Error) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.IntSize
 	if z.SettledOutput == nil {
 		s += msgp.NilSize
 	} else {

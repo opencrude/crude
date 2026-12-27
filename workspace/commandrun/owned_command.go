@@ -36,6 +36,9 @@ type OwnedCommandResult struct {
 type CommandTreeUnverifiedError struct{ Err error }
 
 func (e *CommandTreeUnverifiedError) Error() string {
+	if errors.Is(e.Err, errStopUnconfirmed) {
+		return e.Err.Error()
+	}
 	return fmt.Sprintf("the command left an unverified process: %v", e.Err)
 }
 

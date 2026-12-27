@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"slices"
 	"time"
 
@@ -84,6 +83,8 @@ func (m *Manager) startUntracked(shell *command.Shell, command, cwd string, time
 		cmd:            c,
 		cancel:         cancel,
 		done:           make(chan struct{}),
+		abandon:        make(chan struct{}),
+		stopWait:       m.stopWait,
 		cleanup:        cleanup,
 		info: Info{
 			Command:   command,
@@ -108,32 +109,19 @@ func (m *Manager) startUntracked(shell *command.Shell, command, cwd string, time
 		return nil, fmt.Errorf("failed to start command: %w", err)
 	}
 	uc := &Untracked{state: state}
-	m.mu.Lock()
-	m.ownProcessLocked(state)
-	m.mu.Unlock()
-	go func() {
-		defer m.finishProcess(state)
-		defer state.cleanup()
-		waitErr := state.tree.wait()
-		err := state.settle(waitErr)
-		if outputDone != nil {
-			// Closing a PTY after process exit is safe after its final output drains.
-			select {
-			case <-outputDone:
-			case <-time.After(time.Second):
-				_ = state.input.Close()
-				<-outputDone
-			}
-		}
-		state.publishOutcome(ctx.Err(), err, complete, errors.Is(waitErr, exec.ErrWaitDelay))
-		// The blocking caller may still need its result after shutdown
-		// closes retained output and refuses late promotion. Only that
-		// caller, not the manager's job table, needs this bounded copy.
+	// The blocking caller may still need its result after shutdown closes
+	// retained output and refuses late promotion. Only that caller, not the
+	// manager's job table, needs this bounded copy.
+	settled := func() {
 		if info := uc.Info(); info.Handle == "" && info.OutputBytes > DefaultOutputChunkBytes {
 			result := state.outputExcerpt(info)
 			uc.inline = &result
 		}
-	}()
+	}
+	m.mu.Lock()
+	m.ownProcessLocked(state)
+	go m.supervise(ctx, state, complete, &untrackedEnd{output: outputDone, settled: settled})
+	m.mu.Unlock()
 
 	return uc, nil
 }

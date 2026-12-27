@@ -366,7 +366,7 @@ func TestConnectCoreWaitsForClosingOwner(t *testing.T) {
 		if strings.Contains(view, "connect core:") {
 			t.Fatalf("the shell exited instead of waiting:\n%s", view)
 		}
-		if !released && release == nil && strings.Contains(view, "Waiting for the previous Crude process to finish.") {
+		if !released && release == nil && strings.Contains(view, "Waiting for Crude to close") {
 			// Hold the real lock beyond both the old absence deadline and
 			// the former outer 30-second shell connection deadline.
 			timer := time.NewTimer(31 * time.Second)

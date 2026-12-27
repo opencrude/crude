@@ -253,10 +253,12 @@ func (m *model) lines() []line {
 		wrapped(working, "Crude stops when "+who+is+" done.")
 		rows = append(append(rows, line{}), m.buttons()...)
 	case phaseStop:
-		rows = append(rows, line{working, plain(" Saving your work…")})
+		rows = append(rows, line{working, plain(" Stopping Crude…")})
+		note := "It saves your work and stops the commands that still run."
 		if m.slow() {
-			rows = append(rows, line{quiet("  This takes longer than usual. You can close the terminal; the stop goes on.")})
+			note = "This takes longer than usual. You can close the terminal: the stop goes on."
 		}
+		rows = append(rows, notes(note, m.room())...)
 	case phaseDone:
 		text := "Crude stopped. Run crude to open it again."
 		if len(busyNames(m.status)) == 0 && m.known {
@@ -290,22 +292,33 @@ func (m *model) buttons() []line {
 	return []line{row}
 }
 
-func (m *model) room() int { return max(20, min(widest, m.width-1)) }
+// notes puts a quiet explanation under a state, whole on any width.
+func notes(text string, room int) (rows []line) {
+	for _, part := range rendering.WordWrap(text, max(16, room-2)) {
+		rows = append(rows, line{quiet("  " + part)})
+	}
+	return rows
+}
 
-// render paints the lines with the colors of the person's theme on the
+func roomFor(width int) int { return max(20, min(widest, width-1)) }
+
+func (m *model) room() int { return roomFor(m.width) }
+
+func (m *model) render() string { return paint(m.tokens, m.room(), m.lines()) }
+
+// paint draws the lines with the colors of the person's theme on the
 // terminal's own background.
-func (m *model) render() string {
-	rows := m.lines()
-	buf := surface.NewCellBuffer(m.room(), len(rows)+1)
+func paint(tokens *ui.TokenSet, room int, rows []line) string {
+	buf := surface.NewCellBuffer(room, len(rows)+1)
 	for y, row := range rows {
 		x := 0
 		for _, s := range row {
-			fg, bg := m.tokens.Color(s.role), cell.NoColor
+			fg, bg := tokens.Color(s.role), cell.NoColor
 			if s.fill != 0 {
-				bg = m.tokens.Color(s.fill)
+				bg = tokens.Color(s.fill)
 				fg = cell.ContrastInk(bg)
 			}
-			x = buf.WriteString(x, y, rendering.TruncateVisual(s.text, max(0, m.room()-x), "…"), fg, bg, s.attr)
+			x = buf.WriteString(x, y, rendering.TruncateVisual(s.text, max(0, room-x), "…"), fg, bg, s.attr)
 		}
 	}
 	return compositor.GenerateANSI(buf)

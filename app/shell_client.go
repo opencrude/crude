@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"crude/agent/hostshell"
@@ -333,25 +332,11 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			return coreclient.DialDevice(ctx, localCarrier(DataDir(home)), id, hosted.device)
 		}
 	}
-	var reportCoreWait atomic.Bool
+	wait := &launchWait{log: lg}
+	defer wait.close()
 	if localStartup {
-		reportCoreWait.Store(true)
 		dial = func(ctx context.Context, id string) (*coreclient.Client, error) {
-			start := time.Now()
-			var last time.Time
-			return connectCoreWaiting(ctx, home, id, func() {
-				if !reportCoreWait.Load() || time.Since(last) < 10*time.Second {
-					return
-				}
-				if last.IsZero() {
-					lg.Info("CORE", "waiting_for_previous_owner")
-					fmt.Fprintln(shellMessageOutput(), "Waiting for the previous Crude process to finish. It still holds the profile lock.")
-					fmt.Fprintln(shellMessageOutput(), "Press Ctrl+C to cancel this launch. Crude will not force the other process to stop.")
-				} else {
-					fmt.Fprintf(shellMessageOutput(), "The profile is still locked after %s. See %s.\n", time.Since(start).Round(time.Second), CoreLogPath(home))
-				}
-				last = time.Now()
-			})
+			return connectCoreWaiting(ctx, home, id, wait.waiting)
 		}
 	}
 	var navigation *remote.StartupClient
@@ -365,6 +350,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		// Own the interrupt only during connection, never in the editor.
 		launchCtx, stopInterrupts = signal.NotifyContext(ctx, os.Interrupt)
 		defer stopInterrupts()
+		wait.cancel = stopInterrupts
 	}
 	connectCtx := launchCtx
 	if localStartup && flags.olderCoreRestarting {
@@ -396,16 +382,17 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			if olderSince.IsZero() {
 				olderSince = time.Now()
 			}
+			limit := olderCoreWaitFor(refused.Error(), flags.olderCoreRestarting)
 			if blocker != refused.Error() {
 				blocker = refused.Error()
 				lg.Info("UPDATE", "older_core_refused_stop", "reason", refused.Error(), "restarting", flags.olderCoreRestarting)
-				fmt.Fprintln(shellMessageOutput(), blocker)
-			}
-			wait := olderCoreWaitFor(refused.Error(), flags.olderCoreRestarting)
-			if time.Since(olderSince) < wait {
-				if time.Since(olderSince) < time.Second {
-					fmt.Fprintf(shellMessageOutput(), "Retrying for up to %s before opening the running version. Press Ctrl+C to cancel.\n", wait)
+				reason := usertext.Sentence(blocker)
+				if time.Since(olderSince) < limit {
+					reason += fmt.Sprintf(" Crude tries again for %s, then opens the running version.", limit)
 				}
+				wait.say(reason)
+			}
+			if time.Since(olderSince) < limit {
 				if retry.Wait(connectCtx, time.Second) == nil {
 					continue
 				}
@@ -424,8 +411,8 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			// lock first, so trying again cannot replace a running core.
 			lg.Info("UPDATE", "restart_connect_retry", "error", err.Error())
 			if blocker == "" {
-				blocker = "Crude lost the connection during restart. Retrying. Press Ctrl+C to cancel."
-				fmt.Fprintln(shellMessageOutput(), blocker)
+				blocker = "Crude lost the connection during restart. It tries again."
+				wait.say(blocker)
 			}
 			if retry.Wait(connectCtx, time.Second) == nil {
 				continue
@@ -437,6 +424,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		}
 		// The core updates saved data before it serves sessions. Show it,
 		// then connect again.
+		wait.hide()
 		connectCtx = launchCtx
 		flags.olderCoreRestarting = false
 		proceed, shown, updateErr := followDataUpdate(ctx, localCarrier(DataDir(home)), shellClientID(drafts.attachment.ClientID, namespace+"\x00update"))
@@ -448,7 +436,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 			return nil
 		}
 	}
-	reportCoreWait.Store(false)
+	wait.close()
 	if stopInterrupts != nil {
 		if launchCtx.Err() != nil {
 			if navigation != nil {

@@ -50,7 +50,7 @@ func (m *App) updateSessionBackgroundJobs(agentID string, commands []commandrun.
 			SessionID: owner.SessionID, OwnerID: agentID, OwnerName: name,
 			TaskID: c.TaskID, Progress: c.Progress, Handle: c.Handle, Command: c.Command,
 			PID: c.PID, Status: string(c.Status), StartedAt: c.StartedAt, EndedAt: c.EndedAt,
-			Duration: c.Duration, ExitCode: c.ExitCode, Error: c.Error,
+			Duration: c.Duration, ExitCode: c.ExitCode, Error: c.Error, Stopping: c.Stopping,
 		})
 	}
 	// The manager lists a map. Its iteration order alone must not churn

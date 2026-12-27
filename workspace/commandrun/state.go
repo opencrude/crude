@@ -6,6 +6,7 @@ import (
 	"io"
 	"os/exec"
 	"sync"
+	"time"
 )
 
 type asyncCmdState struct {
@@ -23,6 +24,9 @@ type asyncCmdState struct {
 	info             Info
 	logs             *jobLogs
 	done             chan struct{}
+	abandon          chan struct{} // closed when a stop is not confirmed in time; nil for a task
+	stopWait         time.Duration
+	overdue          *time.Timer
 	cleanup          func()
 	mu               sync.Mutex
 	outputMu         sync.Mutex

@@ -32,6 +32,8 @@ type Info struct {
 	ExitCode  int
 	Error     string
 	TimedOut  bool
+	// Stopping means that a stop was accepted and the end is not confirmed yet.
+	Stopping  bool
 	Uncertain bool
 	// OutputBytes is the complete number of raw stdout+stderr bytes retained
 	// under Handle at the instant this snapshot was taken.
