@@ -199,7 +199,8 @@ selectors.
   it never imports the desktop's text into a shared tmux buffer. Older tmux,
   a shared session or a nested terminal may not provide this route.
   There is no remote clipboard probe at startup, for snippets, for image-only
-  paste, or for a browser. A bracketed paste supersedes an outstanding SSH
+  paste, or for a browser. A paired browser gets every copy through OSC 52,
+  and its shell uses no clipboard of the computer. A bracketed paste supersedes an outstanding SSH
   read. After two seconds without a reply, use the terminal's Paste action.
   Late replies are discarded. A readable empty clipboard is final.
 - **When a copy stays in tmux:** check `tmux info` for `Ms`. If it is missing,

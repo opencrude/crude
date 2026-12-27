@@ -202,6 +202,13 @@ body.has-card .keys { visibility: hidden; }
   color: var(--text);
   font-size: 14px;
   box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+  /* A notice never takes a tap meant for Crude; only its button does. */
+  pointer-events: none;
+}
+/* A phone has the composer and the tabs at the bottom: a notice goes under
+   the header. */
+@media (pointer: coarse) {
+  .toast { bottom: auto; top: calc(56px + env(safe-area-inset-top)); }
 }
 
 .overlay {
@@ -317,7 +324,7 @@ body.has-card .keys { visibility: hidden; }
 .actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .toast[hidden] { display: none; }
-.toast button { flex: none; margin-left: auto; padding: 0 4px; font-weight: 600; color: var(--accent); background: none; border: 0; font: inherit; min-height: 44px; cursor: pointer; }
+.toast button { pointer-events: auto; flex: none; margin-left: auto; padding: 0 4px; font-weight: 600; color: var(--accent); background: none; border: 0; font: inherit; min-height: 44px; cursor: pointer; }
 .card textarea { height: min(30dvh, 12em); resize: vertical; }
 
 @media (prefers-reduced-motion: no-preference) {

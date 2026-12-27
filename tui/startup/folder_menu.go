@@ -50,7 +50,7 @@ func (m *Model) folderMenuInput(msg tea.Msg) (tea.Cmd, bool) {
 			return nil, false
 		}
 		menu = &folderPopup{}
-		state := m.picker.FolderMenu(m.host, click.X, click.Y, func(cmd tea.Cmd) { menu.cmd = cmd }, copyPath)
+		state := m.picker.FolderMenu(m.host, click.X, click.Y, func(cmd tea.Cmd) { menu.cmd = cmd }, m.copyPath)
 		if state == nil {
 			return nil, true
 		}
@@ -105,8 +105,12 @@ func (m *Model) folderMenuInput(msg tea.Msg) (tea.Cmd, bool) {
 
 // copyPath copies like the shell does. The chooser has no clipboard worker, so
 // the command does the work.
-func copyPath(text string) tea.Cmd {
+func (m *Model) copyPath(text string) tea.Cmd {
+	browser := m.viewer != nil
 	return func() tea.Msg {
+		if browser {
+			return rendering.CopyThroughTerminal(text) // to the person's device
+		}
 		desktop := !rendering.RemoteTerminalSession() && clipboard.WriteText(text) == nil
 		if _, sent := clipboard.CopyToTmux(text); desktop || sent {
 			return nil

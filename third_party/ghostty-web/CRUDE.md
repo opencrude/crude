@@ -73,6 +73,11 @@ Files, copied from the npm package's `dist/` folder:
   AltGr and types its letter, so Ctrl+Alt+F in Crude wrote an "f"
   (`isPrintableCharacter`). AltGr itself still types its sign. A letter that
   Option changes on a Mac is encoded by its key (`handleKeyDown`).
+- A key without `KeyboardEvent.code` is named by its `key` (`codeOf`).
+  Upstream maps only `code`, which a phone keyboard leaves empty, so its
+  arrows, Esc, Tab and Ctrl chords did nothing.
+- Alt sends Escape before the key, as Ghostty does by default. The bundle
+  left this option off, so Alt+F typed an "f".
 
 Reapply these after an update.
 

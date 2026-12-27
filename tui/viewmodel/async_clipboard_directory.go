@@ -93,6 +93,13 @@ type clipboardAsyncBackend struct {
 	tmuxQuery func(context.Context) bool
 }
 
+// browserClipboardBackend reaches no clipboard of this computer: a copy goes
+// to the browser through the terminal, and the browser pastes its own text.
+var browserClipboardBackend = clipboardAsyncBackend{
+	read:      func(clipboard.Format) []byte { return nil },
+	writeText: func(string) error { return errors.New("the browser keeps the clipboard") },
+}
+
 type clipboardAsyncJob struct {
 	request clipboardAsyncRequestMsg
 	backend clipboardAsyncBackend
@@ -260,9 +267,13 @@ func (m *App) prepareClipboardAsyncRequest(request clipboardAsyncRequestMsg) cli
 		state.lastClipboardWrite = request.generation
 	}
 	backend := state.clipboardBackend
-	// A browser supplies its own paste. A snippet or patch lookup is not
-	// permission to request text from a remote terminal.
-	if m.viewer.hosted != nil || request.operation == clipboardAsyncReadText {
+	switch {
+	case m.viewer.hosted != nil:
+		// The person is at the browser. This computer's clipboard is not theirs.
+		backend = browserClipboardBackend
+	case request.operation == clipboardAsyncReadText:
+		// A snippet or patch lookup is not permission to request text from a
+		// remote terminal.
 		backend.sshPaste = false
 	}
 	state.clipboardJobs = append(state.clipboardJobs, clipboardAsyncJob{
@@ -701,11 +712,19 @@ func (m *App) ownsClipboardTargetEditor(target *editor.Editor) bool {
 	return false
 }
 
-// A terminal that permits copies but not reads is normal over SSH. Show
-// the alternate gesture at the point of use, not as a persistent incident.
+// A terminal that permits copies but not reads is normal over SSH and in a
+// browser. Show the alternate gesture at the point of use, not as a
+// persistent incident.
 func (m *App) reportPasteFailure(result clipboardAsyncResultMsg) {
-	if result.sshQuery && m.Feedback != nil {
-		m.Feedback.NotifyInfo("Use Paste in your terminal.")
+	text := ""
+	switch {
+	case result.sshQuery:
+		text = "Use Paste in your terminal."
+	case m.viewer.hosted != nil:
+		text = "Use Paste on your device."
+	}
+	if text != "" && m.Feedback != nil {
+		m.Feedback.NotifyInfo(text)
 		m.presentImmediateFrame()
 		return
 	}

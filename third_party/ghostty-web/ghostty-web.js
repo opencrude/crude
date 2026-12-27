@@ -806,6 +806,8 @@ const u = {
   F23: o.F23,
   F24: o.F24
 };
+// The codes of keys whose KeyboardEvent.key is a sign, for codeOf.
+const keyCodes = { " ": "Space", "-": "Minus", "=": "Equal", "[": "BracketLeft", "]": "BracketRight", "\\": "Backslash", ";": "Semicolon", "'": "Quote", "`": "Backquote", ",": "Comma", ".": "Period", "/": "Slash" };
 class P {
   /**
    * Create a new InputHandler
@@ -818,7 +820,7 @@ class P {
    * @param getMode - Optional callback to query terminal mode state (for application cursor mode)
    */
   constructor(A, B, g, E, C, I, D) {
-    this.keydownListener = null, this.keypressListener = null, this.pasteListener = null, this.compositionStartListener = null, this.compositionUpdateListener = null, this.compositionEndListener = null, this.isComposing = !1, this.isDisposed = !1, this.encoder = A.createKeyEncoder(), this.container = B, this.onDataCallback = g, this.onBellCallback = E, this.onKeyCallback = C, this.customKeyEventHandler = I, this.getModeCallback = D, this.attach();
+    this.keydownListener = null, this.keypressListener = null, this.pasteListener = null, this.compositionStartListener = null, this.compositionUpdateListener = null, this.compositionEndListener = null, this.isComposing = !1, this.isDisposed = !1, this.encoder = A.createKeyEncoder(), this.container = B, this.onDataCallback = g, this.onBellCallback = E, this.onKeyCallback = C, this.customKeyEventHandler = I, this.getModeCallback = D, this.encoder.setOption(H.ALT_ESC_PREFIX, !0), this.attach();
   }
   /**
    * Set custom key event handler (for runtime updates)
@@ -839,6 +841,20 @@ class P {
    */
   mapKeyCode(A) {
     return u[A] ?? null;
+  }
+  /**
+   * The physical key of an event. A phone keyboard gives none for its arrows,
+   * Esc, Tab and Ctrl chords: there the key names it.
+   * @param event - KeyboardEvent
+   */
+  codeOf(A) {
+    if (A.code)
+      return A.code;
+    if (/^[a-z]$/i.test(A.key))
+      return "Key" + A.key.toUpperCase();
+    if (/^[0-9]$/.test(A.key))
+      return "Digit" + A.key;
+    return keyCodes[A.key] ?? A.key;
   }
   /**
    * Extract modifier flags from KeyboardEvent
@@ -873,13 +889,14 @@ class P {
       A.preventDefault();
       return;
     }
-    if ((A.ctrlKey || A.metaKey) && A.code === "KeyV" || A.metaKey && A.code === "KeyC")
+    const code = this.codeOf(A);
+    if ((A.ctrlKey || A.metaKey) && code === "KeyV" || A.metaKey && code === "KeyC")
       return;
     if (this.isPrintableCharacter(A)) {
       A.preventDefault(), this.onDataCallback(A.key);
       return;
     }
-    const B = this.mapKeyCode(A.code);
+    const B = this.mapKeyCode(code);
     if (B === null)
       return;
     const g = this.extractModifiers(A);
@@ -964,7 +981,7 @@ class P {
         const w = this.getModeCallback(1);
         this.encoder.setOption(H.CURSOR_KEY_APPLICATION, w);
       }
-      const C = A.key.length === 1 && A.key.charCodeAt(0) < 128 ? A.key.toLowerCase() : /^Key[A-Z]$/.test(A.code) ? A.code[3].toLowerCase() : void 0, I = this.encoder.encode({
+      const C = A.key.length === 1 && A.key.charCodeAt(0) < 128 ? A.key.toLowerCase() : /^Key[A-Z]$/.test(code) ? code[3].toLowerCase() : void 0, I = this.encoder.encode({
         action: E,
         key: B,
         mods: g,

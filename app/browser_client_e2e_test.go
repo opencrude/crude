@@ -1423,6 +1423,57 @@ console.log(JSON.stringify(out));`
 	}
 }
 
+// TestBrowserPhoneKeys checks the keys that a phone keyboard sends without
+// KeyboardEvent.code: the page once dropped its arrows, Esc, Tab and Ctrl
+// chords.
+func TestBrowserPhoneKeys(t *testing.T) {
+	if os.Getenv("CRUDE_BROWSER_E2E") != "1" {
+		t.Skip("set CRUDE_BROWSER_E2E=1 to check the page's terminal with Node")
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal("TestBrowserPhoneKeys needs Node 22 or later on PATH")
+	}
+	source, err := os.ReadFile(filepath.Join("..", "third_party", "ghostty-web", "ghostty-web.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := filepath.Join(t.TempDir(), "ghostty-web.mjs")
+	if err := os.WriteFile(module, source, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+globalThis.self = globalThis;
+const {Ghostty, InputHandler} = await import(pathToFileURL(process.argv[1]));
+const listeners = {};
+const page = {addEventListener: (type, listener) => { listeners[type] = listener; }, removeEventListener() {}};
+let sent = '';
+new InputHandler(await Ghostty.load(), page, data => { sent += data; }, () => {}, undefined, undefined, () => false);
+const press = (key, mods = {}) => {
+  sent = '';
+  let taken = false;
+  listeners.keydown({key, code: '', keyCode: 0, ...mods, preventDefault: () => { taken = true; }, stopPropagation() {}});
+  return [sent, taken];
+};
+for (const [key, want] of [
+  ['ArrowUp', '\x1b[A'], ['ArrowDown', '\x1b[B'], ['ArrowRight', '\x1b[C'], ['ArrowLeft', '\x1b[D'],
+  ['Home', '\x1b[H'], ['End', '\x1b[F'], ['Delete', '\x1b[3~'], ['PageUp', '\x1b[5~'],
+  ['Escape', '\x1b'], ['Tab', '\t'], ['Enter', '\r'], ['Backspace', '\x7f'], ['a', 'a'],
+]) {
+  assert.deepEqual(press(key), [want, true], key);
+}
+assert.deepEqual(press('c', {ctrlKey: true}), ['\x03', true]);
+assert.deepEqual(press('b', {altKey: true}), ['\x1bb', true]);
+// The browser pastes: the key is left to it.
+assert.deepEqual(press('v', {ctrlKey: true}), ['', false]);
+// A key that names nothing is left to the text field.
+assert.deepEqual(press('Unidentified'), ['', false]);`
+	if out, err := exec.Command(node, "--input-type=module", "-e", script, module).CombinedOutput(); err != nil {
+		t.Fatalf("ghostty-web.js: %v\n%s", err, out)
+	}
+}
+
 // TestBrowserTerminalDrawsOnlyChanges renders the page's terminal at the cell
 // size and pixel ratio of a real phone, where the canvas size in device
 // pixels is a fraction. A frame with no change must draw nothing, a changed
