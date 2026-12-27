@@ -150,7 +150,7 @@ require (
 	github.com/Microsoft/go-winio v0.6.2
 	github.com/PuerkitoBio/goquery v1.11.0
 	github.com/alecthomas/chroma/v2 v2.20.0
-	github.com/alex-pinkus/tree-sitter-swift v0.0.0-20261004031734-82bb3a533e08
+	github.com/alex-pinkus/tree-sitter-swift v0.0.0-20261227005937-f137ac5cee3e
 	github.com/aymanbagabas/go-udiff v0.4.1
 	github.com/bmatcuk/doublestar/v4 v4.8.1
 	github.com/buger/jsonparser v1.2.0
