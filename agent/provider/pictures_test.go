@@ -114,6 +114,7 @@ func ask(t *testing.T, c *Client, messages ...ChatMessage) {
 // Claude accepts at most 3000 px. No request may fail, and the pictures that
 // were already sent must not change.
 func TestManyLargeScreenshotsNeverFailTheTurn(t *testing.T) {
+	t.Parallel() // slow alone, and independent of the other tests
 	c, bodies := pictureServer(t, func(pictures []image.Config, _ []string) string {
 		limit := 8000
 		if len(pictures) > 20 {
@@ -223,6 +224,7 @@ func TestUnreadablePictureIsLeftOutAlone(t *testing.T) {
 }
 
 func TestLongScreenshotIsCutIntoReadableSections(t *testing.T) {
+	t.Parallel() // slow alone, and independent of the other tests
 	limits := documentedPictureLimits("anthropic", "claude-test")
 	parts, err := fitPicture(t.Context(), testPNG(t, 1080, 12000, 7), limits)
 	if err != nil {
@@ -253,6 +255,7 @@ func TestLongScreenshotIsCutIntoReadableSections(t *testing.T) {
 }
 
 func TestPicturesAreConvertedAndTurnedUpright(t *testing.T) {
+	t.Parallel() // slow alone, and independent of the other tests
 	limits := documentedPictureLimits("anthropic", "claude-test")
 	var data bytes.Buffer
 	if err := bmp.Encode(&data, image.NewRGBA(image.Rect(0, 0, 40, 20))); err != nil {
@@ -319,6 +322,7 @@ func BenchmarkPictureHistory(b *testing.B) {
 
 // A phone photo in a new format must reach a provider that does not take it.
 func TestModernPictureIsConverted(t *testing.T) {
+	t.Parallel() // slow alone, and independent of the other tests
 	bin, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("FFmpeg is not installed")

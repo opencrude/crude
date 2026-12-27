@@ -695,6 +695,7 @@ func TestClientStreamRequestTimeoutIncludesRetryBackoff(t *testing.T) {
 }
 
 func TestClientStreamReleasesRequestDeadline(t *testing.T) {
+	t.Parallel() // slow alone, and independent of the other tests
 	for _, outcome := range []string{"close before reading", "completed", "failed"} {
 		t.Run(outcome, func(t *testing.T) {
 			transport := roundTripFunc(func(request *http.Request) (*http.Response, error) {

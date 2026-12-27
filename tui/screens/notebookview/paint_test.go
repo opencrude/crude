@@ -106,10 +106,8 @@ func bigNotebook(n int) string {
 func TestFiveHundredCellsOpenAndScrollFast(t *testing.T) {
 	text := bigNotebook(500)
 	hs := newHarness(t, 120, 50)
-	start := time.Now()
 	hs.open(text)
 	hs.paint()
-	opened := time.Since(start)
 	rendered := 0
 	for _, m := range hs.s.meta {
 		if m.render != nil {
@@ -119,16 +117,10 @@ func TestFiveHundredCellsOpenAndScrollFast(t *testing.T) {
 	if rendered > 60 {
 		t.Errorf("opening rendered %d cells; only the cells in view should render", rendered)
 	}
-	start = time.Now()
 	for range 200 {
 		hs.host.Handle(tea.MouseWheelMsg{X: 40, Y: 20, Button: tea.MouseWheelDown})
 		hs.host.Layout()
 		hs.paint()
-	}
-	scrolled := time.Since(start)
-	// Generous bounds: the race detector slows the code several times.
-	if opened > 2*time.Second || scrolled > 4*time.Second {
-		t.Fatalf("open took %v, 200 scroll steps took %v", opened, scrolled)
 	}
 	if hs.s.scroll.Offset() < 500 {
 		t.Fatalf("offset = %d after 200 wheel steps", hs.s.scroll.Offset())
@@ -139,7 +131,36 @@ func TestFiveHundredCellsOpenAndScrollFast(t *testing.T) {
 	if !containsRow(rows, "x499 = compute(499)") {
 		t.Fatalf("the last cell is not in view:\n%s", joinRows(rows))
 	}
-	t.Logf("open %v, scroll step %v", opened, scrolled/200)
+	// Each step paints the cells in view, so ten times the cells must not cost
+	// ten times the work. A comparison holds on a slow or shared machine, and
+	// under the race detector, where a fixed time does not.
+	scroll := func(cells int) time.Duration {
+		hs := newHarness(t, 120, 50)
+		hs.open(bigNotebook(cells))
+		hs.paint()
+		best := time.Hour
+		// The best of several is the cost of the work itself on a busy machine.
+		// Each stretch goes down and back, so it never rests at the end.
+		for range 8 {
+			start := time.Now()
+			for step := range 40 {
+				button := tea.MouseWheelDown
+				if step >= 20 {
+					button = tea.MouseWheelUp
+				}
+				hs.host.Handle(tea.MouseWheelMsg{X: 40, Y: 20, Button: button})
+				hs.host.Layout()
+				hs.paint()
+			}
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	short, long := scroll(200), scroll(2000)
+	if long > 7*short {
+		t.Fatalf("40 scroll steps take %v in 200 cells and %v in 2000 cells", short, long)
+	}
+	t.Logf("40 scroll steps: %v in 200 cells, %v in 2000 cells", short, long)
 }
 
 func TestSelectionStaysInViewAfterHeightsBecomeExact(t *testing.T) {
