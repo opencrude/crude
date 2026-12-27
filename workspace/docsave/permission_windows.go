@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"crude/workspace/document"
@@ -37,24 +36,6 @@ func dialPermission(ctx context.Context, address string) (net.Conn, error) {
 		return nil, windows.ERROR_INVALID_NAME
 	}
 	return winio.DialPipeAccessImpLevel(ctx, address, windows.GENERIC_READ|windows.GENERIC_WRITE, winio.PipeImpLevelAnonymous)
-}
-
-func launchHelper(_ context.Context, exe, address, digest string) error {
-	verb, _ := windows.UTF16PtrFromString("runas")
-	program, err := windows.UTF16PtrFromString(exe)
-	if err != nil {
-		return err
-	}
-	args, err := windows.UTF16PtrFromString(windows.ComposeCommandLine([]string{helperFlag, address, digest}))
-	if err != nil {
-		return err
-	}
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED|windows.COINIT_DISABLE_OLE1DDE); err == nil {
-		defer windows.CoUninitialize()
-	}
-	return windows.ShellExecute(0, verb, program, args, nil, windows.SW_HIDE)
 }
 
 func safeTarget(r Request) bool {

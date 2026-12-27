@@ -135,6 +135,9 @@ func (st *asyncCmdState) launch(ctx context.Context, grant elevation.Grant, inte
 				return &CommandTreeUnverifiedError{Err: err}
 			}
 			code, err := proc.Wait()
+			if errors.Is(err, elevation.ErrAccessEnded) {
+				return err
+			}
 			if err != nil {
 				return &CommandTreeUnverifiedError{Err: err}
 			}

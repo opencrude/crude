@@ -3,10 +3,12 @@ package core
 import (
 	"context"
 	"errors"
+	"io"
 	"time"
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
+	"crude/internal/elevation"
 	"crude/workspace/docsave"
 )
 
@@ -78,13 +80,32 @@ func (c *Connection) withSavePermission(r coreprotocol.Request, prior string, ma
 		if !valid {
 			return rpccall.Fault(r, "permission_expired", "Save the file again to request access.")
 		}
-		session, err := docsave.Authorize(ctx, p.digest)
+		session, err := docsave.Authorize(ctx, p.digest, c.runtime.runSaveHelper)
 		if err != nil {
 			return rpccall.Fault(r, "permission_refused", "Crude could not get administrator access. Your changes are still open.")
 		}
 		c.keepElevation(session, r.Owner)
 		return run(session.Approved(ctx))
 	}
+}
+
+// runSaveHelper runs the protected-save helper with the shared administrator
+// approval, so a window that asks to save does not repeat the system prompt.
+// It returns when the helper stops.
+func (r *Runtime) runSaveHelper(ctx context.Context, exe string, args []string) error {
+	lease, err := r.access.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lease.Close() }()
+	helper, err := lease.Start(ctx, elevation.Launch{Path: exe, Args: args})
+	if err != nil {
+		return err
+	}
+	defer context.AfterFunc(ctx, func() { _ = helper.Close() })()
+	_, _ = io.Copy(io.Discard, helper)
+	_, err = helper.Wait()
+	return err
 }
 
 // activeElevation is the window's approved access, while its helper runs and

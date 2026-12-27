@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"time"
 
+	"crude/internal/elevation"
 	"crude/types/command"
 )
 
@@ -104,6 +105,10 @@ func (info *Info) finishOutcome(ctxErr, waitErr error, quiet bool) {
 	}
 	var unverified *CommandTreeUnverifiedError
 	if !errors.As(waitErr, &unverified) {
+		if errors.Is(waitErr, elevation.ErrAccessEnded) {
+			info.Status, info.Error = AsyncKilled, waitErr.Error()
+			return
+		}
 		switch ctxErr {
 		case context.Canceled:
 			info.Status, info.Error = AsyncKilled, "killed"

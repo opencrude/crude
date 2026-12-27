@@ -10,6 +10,7 @@ import (
 
 	"crude/core/corewire"
 	"crude/internal/elevation"
+	"crude/internal/logger"
 	"crude/workspace/commandrun"
 )
 
@@ -113,14 +114,35 @@ func TestGrantBackgroundAndInteractive(t *testing.T) {
 	a, b := net.Pipe()
 	g := &grant{Mux: corewire.NewMux(a, corewire.CarrierLocal, true)}
 	go serve(corewire.NewMux(b, corewire.CarrierLocal, false), "")
-	m := commandrun.New()
+	// The product always logs. A manager without a logger hid a crash that
+	// left each background command "running" without output.
+	log, err := logger.New(logger.Options{HomeDir: t.TempDir(), SessionID: "grant"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = log.Close() }()
+	m := commandrun.NewWithLogger(log)
 	defer m.CloseAndWait()
 	if err := m.ChangeAccess(0, g); err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	if _, err := m.Start("background", "echo done", root, 10); err != nil {
+	started, err := m.Start("background", "echo done", root, 10)
+	if err != nil || started.PID == 0 {
+		t.Fatalf("%+v %v", started, err)
+	}
+	if _, err := m.Start("long", longCommand(), root, 0); err != nil {
 		t.Fatal(err)
+	}
+	if err := m.Kill("long"); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(8 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if info, _ := m.Check("long"); info.Status == commandrun.AsyncKilled {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatalf("a stopped elevated command still shows %+v", info)
+		}
 	}
 	for _, tty := range []bool{false, true} {
 		result, err := m.StartInteractive(t.Context(), commandrun.InteractiveOptions{Command: "echo worked", CWD: root, TTY: tty}, 8*time.Second, 1000)
@@ -130,6 +152,9 @@ func TestGrantBackgroundAndInteractive(t *testing.T) {
 	}
 	if info, ok := m.Check("background"); !ok || info.Status != commandrun.AsyncCompleted {
 		t.Fatalf("background: %+v", info)
+	}
+	if page, err := m.ReadOutputPage("background", 0, 4096); err != nil || !strings.Contains(page.Output, "done") {
+		t.Fatalf("background output: %+v %v", page, err)
 	}
 }
 

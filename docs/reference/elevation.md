@@ -39,6 +39,22 @@ inspections and explicit internal host commands do not borrow it. Revoking
 closes the helper connection and stops its owned processes. It cannot undo
 changes a command already made. A lost helper is not silently replaced.
 
+## One approval, like sudo
+
+The core keeps one operating system approval (`shellaccess.Shared`). Windows
+UAC, polkit or macOS asks once; after that, elevated terminals, agents and
+protected saves use the same helper. Crude still asks a person before each
+agent gets access and before a window saves protected files.
+
+Each use holds a lease. Closing a terminal or revoking an agent stops only the
+processes of that lease. The approval ends after 15 minutes without use, when a
+person revokes access and nothing else uses it, or with the core. It is never
+stored. Another account always needs its own approval.
+
+A stopped elevated command waits for the helper to confirm the end of its
+process tree. A command that stops because access was taken back says so.
+Only a helper that does not answer leaves an unknown outcome.
+
 ## Open a terminal
 
 Use **New elevated terminal** or **Run as another user…** in the terminal
@@ -108,7 +124,9 @@ link or change accounts.
 
 Approved access works like a sudo timestamp. It belongs to the window
 (core connection) that approved it, and later manual saves in that window
-need no second prompt. It ends after five minutes without a protected save
+need no second confirmation. The save helper runs under the core's one
+operating system approval, so another window confirms in Crude only. The
+window's access ends after five minutes without a protected save
 (`docsave.SessionIdle`; each save starts the time again), when the window
 detaches, or when the helper stops. Other windows, users and remote
 attachments must ask on their own. The first save after approval says
@@ -136,7 +154,7 @@ reconciliation, not another write.
 
 ## Verification
 
-Use focused `TestShellAccessConnectedRequest`, `TestGrantOwnsExactCommands`,
+Use focused `TestOneApprovalServesEveryUse`, `TestShellAccessConnectedRequest`, `TestGrantOwnsExactCommands`,
 `TestAccessDecisionBoundToOwnerAndRevocation` and `TestCoreRightsDecision`.
 Without changing real system rights, these exercise human decisions, task
 lifetime and the connected command path. Separately test a fresh profile in

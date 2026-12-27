@@ -6,9 +6,7 @@ import (
 	"context"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"syscall"
 )
 
@@ -27,20 +25,6 @@ func permissionListener() (net.Listener, func(), error) {
 
 func dialPermission(ctx context.Context, address string) (net.Conn, error) {
 	return (&net.Dialer{}).DialContext(ctx, "unix", address)
-}
-
-func launchHelper(ctx context.Context, exe, address, digest string) error {
-	if runtime.GOOS == "darwin" {
-		const script = `on run argv
-set cmd to ""
-repeat with arg in argv
-set cmd to cmd & " " & quoted form of arg
-end repeat
-do shell script cmd with administrator privileges
-end run`
-		return exec.CommandContext(ctx, "/usr/bin/osascript", "-e", script, "--", exe, helperFlag, address, digest).Run()
-	}
-	return exec.CommandContext(ctx, "/usr/bin/pkexec", "--disable-internal-agent", exe, helperFlag, address, digest).Run()
 }
 
 func safeTarget(r Request) bool {

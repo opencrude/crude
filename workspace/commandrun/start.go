@@ -201,7 +201,7 @@ func (m *Manager) Start(handle, command, cwd string, timeoutSeconds int, options
 	m.mu.Unlock()
 
 	if m.logger != nil {
-		m.logger.Info("ASYNC", "start", "handle", handle, "pid", c.Process.Pid, "timeout", timeoutSeconds)
+		m.logger.Info("ASYNC", "start", "handle", handle, "pid", state.info.PID, "timeout", timeoutSeconds)
 	}
 
 	go func() {

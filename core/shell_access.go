@@ -54,11 +54,13 @@ func (a *actor) prepareShellAccess(r coreprotocol.Request) func(context.Context)
 		case "grant":
 			err = a.authorizeAgent(ctx, d.AgentID, m, v)
 		case "revoke":
-			err = m.ChangeAccess(v.Generation, nil)
+			if err = m.ChangeAccess(v.Generation, nil); err == nil {
+				a.runtime.access.End()
+			}
 		case "approve", "deny":
 			err = m.DecideAccess(d)
 		case "terminal":
-			info, err = newAccessTerminal(ctx, terminals, root, d.Account, nil)
+			info, err = a.newAccessTerminal(ctx, terminals, root, d.Account, nil)
 		default:
 			err = usertext.InputError("Choose a shell access action.")
 		}
@@ -73,7 +75,7 @@ func (a *actor) authorizeAgent(ctx context.Context, id string, m *commandrun.Man
 	if v.Core || v.Shell {
 		return nil
 	}
-	g, err := shellaccess.Authorize(ctx, "")
+	g, err := a.runtime.access.Acquire(ctx)
 	if err != nil {
 		return err
 	}
@@ -98,7 +100,7 @@ func (a *actor) authorizeAgent(ctx context.Context, id string, m *commandrun.Man
 	return nil
 }
 
-// A terminal opened by a person owns its OS grant until that PTY exits. A
+// A terminal opened by a person holds its lease until that PTY exits. A
 // terminal started under an agent's existing grant shares its revocation.
 type terminalGrant struct{ elevation.Grant }
 
@@ -122,7 +124,7 @@ func (p *terminalProcess) Wait() (int, error) {
 }
 func (p *terminalProcess) Close() error { err := p.Process.Close(); _ = p.grant.Close(); return err }
 
-func newAccessTerminal(ctx context.Context, t *terminalruntime.Service, root, account string, g elevation.Grant) (terminalruntime.Info, error) {
+func (a *actor) newAccessTerminal(ctx context.Context, t *terminalruntime.Service, root, account string, g elevation.Grant) (terminalruntime.Info, error) {
 	if t == nil {
 		return terminalruntime.Info{}, usertext.InputError("Open a terminal first.")
 	}
@@ -132,7 +134,13 @@ func newAccessTerminal(ctx context.Context, t *terminalruntime.Service, root, ac
 	}
 	own := g == nil
 	if own {
-		grant, err := shellaccess.Authorize(ctx, account)
+		var grant elevation.Grant
+		var err error
+		if account == "" {
+			grant, err = a.runtime.access.Acquire(ctx)
+		} else {
+			grant, err = shellaccess.Authorize(ctx, account)
+		}
 		if err != nil {
 			return terminalruntime.Info{}, err
 		}
@@ -201,7 +209,7 @@ func (a *actor) startAccessTask(ctx context.Context, id, root string, m *command
 			if v.Account != "" {
 				grant = nil
 			}
-			info, err := newAccessTerminal(ctx, t, root, v.Account, grant)
+			info, err := a.newAccessTerminal(ctx, t, root, v.Account, grant)
 			if err != nil {
 				return err
 			}

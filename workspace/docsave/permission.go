@@ -87,9 +87,10 @@ type Session struct {
 	stop   func()
 }
 
-// Authorize waits for the OS prompt before taking any document or mutation
-// locks. The helper connects back through a private pipe or socket.
-func Authorize(ctx context.Context, digest string) (*Session, error) {
+// Authorize waits for administrator access before taking any document or
+// mutation locks. run starts exe with that access and returns when it stops.
+// The helper connects back through a private pipe or socket.
+func Authorize(ctx context.Context, digest string, run func(ctx context.Context, exe string, args []string) error) (*Session, error) {
 	if !validDigest(digest) || elevation.Elevated() {
 		return nil, errors.New("cannot request administrator access")
 	}
@@ -113,12 +114,11 @@ func Authorize(ctx context.Context, digest string) (*Session, error) {
 	wait, stopWait := context.WithTimeout(ctx, 90*time.Second)
 	defer stopWait()
 	stop := context.AfterFunc(wait, func() { _ = l.Close() })
-	// The OS launch does not return until the user accepts or declines.
 	// No document bytes or filenames are passed on a command line.
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if err := launchHelper(life, exe, l.Addr().String(), digest); err != nil {
+		if err := run(life, exe, []string{helperFlag, l.Addr().String(), digest}); err != nil {
 			_ = l.Close()
 		}
 	}()

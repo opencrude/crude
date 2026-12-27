@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"time"
 
 	"crude/core/corewire"
 	"crude/internal/elevation"
@@ -23,6 +24,14 @@ const (
 	dataFrame byte = iota
 	resizeFrame
 	exitFrame
+)
+
+// stopWait bounds the confirmation of a stop. A reader has readWait of it to
+// take the last output; after that the rest is dropped, because unread output
+// must not hold back the confirmation.
+const (
+	stopWait = 5 * time.Second
+	readWait = time.Second
 )
 
 type reply struct {
@@ -91,6 +100,7 @@ type process struct {
 	done      chan struct{}
 	stream    corewire.Stream
 	write     sync.Mutex
+	close     sync.Once
 }
 
 func (p *process) drain(reader *corewire.Reader, w *io.PipeWriter) {
@@ -105,9 +115,7 @@ func (p *process) drain(reader *corewire.Reader, w *io.PipeWriter) {
 		}
 		switch frame[0] {
 		case dataFrame:
-			if _, p.err = w.Write(frame[1:]); p.err != nil {
-				return
-			}
+			_, _ = w.Write(frame[1:]) // fails only after Close, when nobody reads
 		case exitFrame:
 			var result reply
 			if p.err = json.Unmarshal(frame[1:], &result); p.err == nil {
@@ -140,7 +148,29 @@ func (p *process) SetSize(cols, rows int) error {
 	buf := binary.BigEndian.AppendUint32([]byte{resizeFrame}, uint32(cols))
 	return corewire.WriteMessage(p.stream, binary.BigEndian.AppendUint32(buf, uint32(rows)))
 }
-func (p *process) Close() error { _ = p.PipeReader.Close(); return p.stream.Close() }
+
+// Close ends the input, which makes the helper stop the exact process tree
+// and report its exit, so the stop is confirmed and not assumed. A helper that
+// does not answer loses the stream, and with it the tree.
+func (p *process) Close() error {
+	p.close.Do(func() {
+		go func() {
+			_ = p.stream.CloseWrite()
+			select {
+			case <-p.done:
+				return
+			case <-time.After(readWait):
+				_ = p.PipeReader.Close()
+			}
+			select {
+			case <-p.done:
+			case <-time.After(stopWait - readWait):
+				_ = p.stream.Close()
+			}
+		}()
+	})
+	return nil
+}
 
 func serve(m *corewire.Mux, account string) {
 	var work sync.WaitGroup
