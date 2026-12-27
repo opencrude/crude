@@ -352,12 +352,13 @@ func (m *App) readNextReply(agentID, last string) tea.Cmd {
 		return nil
 	}
 	id, text := renderer.ReplyAfter(last)
-	newest, _ := renderer.LastReply()
 	if !node.IsActive() {
 		// This turn is read here, not again as a finished reply.
 		m.voice.autoAgent, m.voice.autoTurn = agentID, node.State.TurnIdentity.Generation
 	}
-	if id != "" && (id != newest || !node.IsActive()) {
+	// The agent can work on for a long time after a message. Only text that
+	// still arrives must wait.
+	if id != "" && (!node.IsActive() || node.State.Messages.TextComplete(id)) {
 		return m.readReply(id, text)
 	}
 	m.voice.reading, m.voice.agentID = last, agentID

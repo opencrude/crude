@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -697,6 +698,64 @@ func TestRunRecoversPartialToolCallWithoutExecutingIt(t *testing.T) {
 	}
 	if !recovered {
 		t.Fatalf("recovery response missing from archive: %#v", archive)
+	}
+}
+
+// The network drops after a whole reply, while the call after it arrives. The
+// user already read the reply, so the model must know that. Half a reply is
+// not kept.
+func TestRunKeepsAShownReplyWhenTheStreamStops(t *testing.T) {
+	chunk := func(index int, id, name, args string) string {
+		raw, err := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{
+			"index": index, "id": id, "type": "function", "function": map[string]any{"name": name, "arguments": args}}}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "data: " + string(raw) + "\n\n"
+	}
+	var bodies []string
+	transport := agentRoundTripFunc(func(request *http.Request) (*http.Response, error) {
+		body, err := io.ReadAll(request.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bodies = append(bodies, string(body))
+		response := &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Request: request}
+		if len(bodies) == 1 {
+			response.Body = &eventThenErrorBody{
+				payload: []byte(chunk(0, "whole", "reply", `{"content":"The keys are swapped.`) + chunk(0, "", "", `"}`) +
+					chunk(1, "half", "reply", `{"content":"Now I che`)),
+				err: &provider.ProgressStallError{Phase: "download", Bytes: 9000, Silence: 45 * time.Second},
+			}
+			return response, nil
+		}
+		response.Body = io.NopCloser(strings.NewReader("data: {\"choices\":[{\"delta\":{\"content\":\"Done.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+		return response, nil
+	})
+	p := provider.FromPreset("openai-chat", "key", "https://stall.invalid")
+	p.SetDialSettings(provider.DialSettings{MaxAttempts: 1})
+	p.Model = "shown-reply-model"
+	provider.SetModelContext(p.Model, 200_000)
+	a := newTestAgent(t, p, p.Model)
+	a.testHTTPClient = &http.Client{Transport: transport}
+	whole := map[string]bool{}
+	archive := a.Run(t.Context(), []provider.ChatMessage{provider.NewTextMessage("user", "check")}, "system", func(event AgentEvent) {
+		if data, ok := event.Data.(map[string]any); ok && event.Type == "tool_call_streaming" && data["name"] == "reply" {
+			if complete, known := data["complete"].(bool); known {
+				whole[data["tool_id"].(string)] = complete
+			}
+		}
+	}, nil, "", nil)
+	if !whole["whole"] || whole["half"] {
+		t.Fatalf("whole replies while the stream runs: %v", whole)
+	}
+	if len(bodies) != 2 || !strings.Contains(bodies[1], "The keys are swapped.") || strings.Contains(bodies[1], "Now I che") {
+		t.Fatalf("the next request does not keep exactly the shown reply: %q", bodies[1:])
+	}
+	if !slices.ContainsFunc(archive, func(m provider.ChatMessage) bool {
+		return m.Role == "assistant" && m.ContentString() == "The keys are swapped."
+	}) {
+		t.Fatal("a reopened chat loses the reply that the user read")
 	}
 }
 

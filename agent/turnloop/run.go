@@ -1251,6 +1251,9 @@ steps:
 					// A stalled tool-call frame has no valid replay contract. No tool
 					// has executed yet, so preserve only ordinary visible content and
 					// let the next request re-evaluate the operation from scratch.
+					// The user already read a reply whose text is whole. Keep it, so
+					// the model does not send it again and a reopened chat shows it.
+					partialMessage.Content = provider.TextContent(a.withShownReplies(completion.Content, completion.ToolCalls))
 					partialMessage.ProviderItems = nil
 					partialMessage.ToolCalls = nil
 				}
@@ -1879,6 +1882,25 @@ func (a *Agent) observeReasoningVisibility(completion *completionResult) reasoni
 	return reasoning.Unknown
 }
 
+// withShownReplies adds the text of each whole reply call to what the model
+// wrote before the stream stopped. A reply that was cut off is not added.
+func (a *Agent) withShownReplies(content string, calls []provider.ToolCall) string {
+	parts := make([]string, 0, 1+len(calls))
+	if strings.TrimSpace(content) != "" {
+		parts = append(parts, content)
+	}
+	for _, call := range calls {
+		if call.Function.Name != "reply" {
+			continue
+		}
+		preview := ExtractPreview(call.ID, call.Function.Name, call.Function.Arguments, a.logger)
+		if text := getStr(preview.Params, "content"); preview.Complete && strings.TrimSpace(text) != "" {
+			parts = append(parts, text)
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
 func (a *Agent) makeStreamingDeltaCallback(emit func(AgentEvent), prevPreviewKeys map[string]string) func(internalID, id, name, args string) {
 	return func(internalID, id, name, args string) {
 		preview := ExtractPreview(id, name, args, a.logger)
@@ -1960,7 +1982,7 @@ func (a *Agent) makeStreamingDeltaCallback(emit func(AgentEvent), prevPreviewKey
 		case "multi_tool_use.parallel":
 			previewKey = args
 		case "reply":
-			previewKey = contentStr
+			previewKey = fmt.Sprintf("%t|%s", preview.Complete, contentStr)
 		}
 		if prev, ok := prevPreviewKeys[internalID]; ok && prev == previewKey {
 			return
@@ -1977,6 +1999,9 @@ func (a *Agent) makeStreamingDeltaCallback(emit func(AgentEvent), prevPreviewKey
 		}
 		if name == "reply" {
 			data["content"] = contentStr
+			// The arguments closed, so the text is whole although the calls
+			// after it still arrive. This holds for every provider.
+			data["complete"] = preview.Complete
 		}
 		if name == "multi_tool_use.parallel" && preview.Params["tool_uses"] != nil {
 			if input, err := json.Marshal(preview.Params); err == nil {

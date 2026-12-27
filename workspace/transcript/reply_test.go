@@ -47,3 +47,49 @@ func TestReplyGrowsInPlaceAndStaysApartFromLaterText(t *testing.T) {
 		t.Fatal("a call without text made an empty message")
 	}
 }
+
+// A reader must know when a message is whole, also in another window and while
+// the agent works on.
+func TestTextCompleteWhenNothingCanGrowIt(t *testing.T) {
+	source, replica := New(), New()
+	source.BeginTurn(conversation.TurnIdentity{Generation: 1})
+	check := func(step, id string, want bool) {
+		t.Helper()
+		if err := replica.InstallDelta(source.ChangesSince(replica.Version())); err != nil {
+			t.Fatal(err)
+		}
+		for name, c := range map[string]*Conversation{"owner": source, "remote window": replica} {
+			if got := c.TextComplete(id); got != want {
+				t.Errorf("%s, %s: complete = %v, want %v", step, name, got, want)
+			}
+		}
+	}
+	source.ShowReply("call", "Yes, ")
+	check("reply arrives", replyPrefix+"call", false)
+	source.ShowReply("call", "Yes, the keys are swapped.")
+	source.UpdateTurnStatus(TurnStatus{Phase: "working"})
+	check("whole text, call not sent", replyPrefix+"call", false)
+	source.CompleteReply("call")
+	check("reply sent", replyPrefix+"call", true)
+	source.EnsureAssistant()
+	source.AppendToken("I will")
+	last := source.lastNonPending().InternalID
+	check("answer arrives", last, false)
+	source.UpdateToolStreaming("tool", "tool-id", "read_file", map[string]any{"target": "one.go"})
+	check("a tool follows the answer", last, true)
+	check("unknown message", "missing", false)
+
+	// The network drops: half a reply is marked, a whole one is not.
+	source.ShowReply("half", "I am ch")
+	source.InterruptReply("half")
+	source.InterruptReply("call")
+	source.CompleteReply("whole")
+	source.ShowReply("whole", "It works.")
+	source.CompleteReply("whole")
+	source.MarkError("The provider is not available.")
+	for id, want := range map[string]bool{"half": true, "call": false, "whole": false} {
+		if message, _ := source.Message(replyPrefix + id); message.Incomplete != want {
+			t.Errorf("%s: incomplete = %v, want %v", id, message.Incomplete, want)
+		}
+	}
+}

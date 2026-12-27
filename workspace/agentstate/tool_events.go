@@ -16,14 +16,12 @@ import (
 
 // showReply projects a reply call. Its text is an assistant message and never
 // a tool row; only a call that showed no text stays an ordinary, failed tool.
-func showReply(data map[string]any, target *transcript.Conversation, effects *Effects) bool {
+// complete reports that the text is whole, so it no longer grows.
+func showReply(data map[string]any, complete bool, target *transcript.Conversation, effects *Effects) bool {
 	if name, _ := data["name"].(string); name != "reply" {
 		return false
 	}
-	id, _ := data["internal_id"].(string)
-	if id == "" {
-		id, _ = data["tool_id"].(string)
-	}
+	id := replyCallID(data)
 	text, _ := data["content"].(string)
 	if text == "" {
 		args, _ := data["args"].(string)
@@ -33,8 +31,19 @@ func showReply(data map[string]any, target *transcript.Conversation, effects *Ef
 	if !target.ShowsReply(id) {
 		return false
 	}
+	if complete {
+		target.CompleteReply(id)
+	}
 	effects.setStatus("Receiving response")
 	return true
+}
+
+func replyCallID(data map[string]any) string {
+	id, _ := data["internal_id"].(string)
+	if id == "" {
+		id, _ = data["tool_id"].(string)
+	}
+	return id
 }
 
 func (a *State) handleToolCallStreaming(evt Event, target *transcript.Conversation, effects *Effects) {
@@ -46,7 +55,8 @@ func (a *State) handleToolCallStreaming(evt Event, target *transcript.Conversati
 	internalID, _ := origData["internal_id"].(string)
 	name, _ := origData["name"].(string)
 	// The first event of a reply names the call before its text arrives.
-	if name == "" || showReply(origData, target, effects) || name == "reply" {
+	whole, _ := origData["complete"].(bool)
+	if name == "" || showReply(origData, whole, target, effects) || name == "reply" {
 		return
 	}
 	path, _ := origData["path"].(string)
@@ -199,7 +209,7 @@ func (a *State) handleToolCall(evt Event, target *transcript.Conversation, effec
 		toolID, _ := data["tool_id"].(string)
 		internalID, _ := data["internal_id"].(string)
 		name, _ := data["name"].(string)
-		if name == "" || showReply(data, target, effects) {
+		if name == "" || showReply(data, true, target, effects) {
 			return
 		}
 		args, _ := data["args"].(string)
@@ -282,11 +292,14 @@ func (a *State) handleToolResult(evt Event, target *transcript.Conversation, eff
 		toolID, _ := data["tool_id"].(string)
 		internalID, _ := data["internal_id"].(string)
 		name, _ := data["name"].(string)
-		if name == "" || showReply(data, target, effects) {
+		errFlag, _ := data["error"].(string)
+		if name == "" || showReply(data, errFlag != "true", target, effects) {
+			if interrupted, _ := data["interrupted"].(bool); interrupted && name == "reply" {
+				target.InterruptReply(replyCallID(data))
+			}
 			return
 		}
 		result, _ := data["result"].(string)
-		errFlag, _ := data["error"].(string)
 		isError := errFlag == "true"
 		outcome, _ := data["outcome"].(toolresult.Outcome)
 		identity := target.TurnIdentity()

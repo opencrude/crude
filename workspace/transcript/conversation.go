@@ -597,7 +597,7 @@ func (c *Conversation) MarkError(reason string) {
 	c.ClearTurnStatus()
 	if len(c.messages) > 0 {
 		message := c.messages[len(c.messages)-1]
-		if message.Role == conversation.RoleAssistant && message.Content != "" {
+		if message.Role == conversation.RoleAssistant && message.Content != "" && !message.TextComplete {
 			message.Incomplete = true
 			message.IncompleteReason = reason
 			c.commitChange(message)

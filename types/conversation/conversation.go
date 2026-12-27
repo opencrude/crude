@@ -75,6 +75,7 @@ type Message struct {
 	HistorySafetySnapshot  string            `json:"history_safety_snapshot,omitempty"`
 	Incomplete             bool              `json:"incomplete,omitempty"`
 	IncompleteReason       string            `json:"incomplete_reason,omitempty"`
+	TextComplete           bool              `json:"text_complete,omitempty"` // a whole reply: its text does not grow
 	SubPaneID              string            `json:"sub_pane_id,omitempty"`
 	PermTag                string            `json:"perm_tag,omitempty"`
 	PendingSteering        bool              `json:"pending_steering,omitempty"`

@@ -34,8 +34,11 @@ Copy and Read are wide targets at the end of the row, at the same place in
 every message (`chatprojection.SetMessageActions`).
 
 **Read** goes on after the last reply: it waits, shows that it waits, and reads
-the next reply when it is finished. Stop, another agent, another project or a
-conversation ends it.
+the next reply when its text is whole, also while the agent still works. Stop,
+another agent, another project or a conversation ends it. Text is whole when its
+`reply` call closed or when other content follows it
+(`transcript.Conversation.TextComplete`), so a cancelled command after it changes
+nothing. A reply that a lost connection cut off is marked and not read.
 
 **Talk to Another Agent** searches open agents by name, including active
 children. The selection opens that exact chat. A spoken request uses the
@@ -143,6 +146,11 @@ The wire families (`agent/voice`):
 | `openai-realtime` | Realtime WebSocket; dialects `ga`, `beta`, `grok`, `duplex` |
 | `gemini-live` | Gemini Live `BidiGenerateContent` |
 | `openai-webrtc` | ChatGPT voice (dialect `live`): WebRTC call with Opus media and a sideband socket |
+
+A bad network loses, repeats and reorders the packets of a WebRTC call.
+`packetOrder` puts them in order and holds later packets for at most about
+60 ms, only while one is missing. The Opus decoder then fills the gap from the
+sound before it, up to 100 ms. Without a gap no packet waits.
 
 OpenAI's REST speech models retire on 2027-01-06, so OpenAI speech uses an
 out-of-band response of a realtime session. Long text is split at sentence

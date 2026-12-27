@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -41,4 +42,46 @@ func (c *Conversation) ShowReply(callID, text string) {
 // ShowsReply reports whether the user sees the text of a reply call.
 func (c *Conversation) ShowsReply(callID string) bool {
 	return c != nil && c.byID[replyPrefix+callID] != nil
+}
+
+// CompleteReply marks the text of a reply call as whole. The agent can work on
+// for a long time after it, so a reader must not wait for the next message.
+func (c *Conversation) CompleteReply(callID string) {
+	if c == nil {
+		return
+	}
+	if message := c.byID[replyPrefix+callID]; message != nil && !message.TextComplete {
+		message.TextComplete = true
+		c.commitChange(message)
+	}
+}
+
+// InterruptReply marks a reply whose text was cut off, for example when the
+// network dropped. A reply that arrived whole stays an ordinary message.
+func (c *Conversation) InterruptReply(callID string) {
+	if c == nil {
+		return
+	}
+	if message := c.byID[replyPrefix+callID]; message != nil && !message.TextComplete && !message.Incomplete {
+		message.Incomplete, message.IncompleteReason = true, "interrupted"
+		c.commitChange(message)
+	}
+}
+
+// TextComplete reports whether the text of a message cannot grow while its
+// turn runs: its reply call closed, or other content follows it.
+func (c *Conversation) TextComplete(id string) bool {
+	if c == nil || c.byID[id] == nil {
+		return false
+	}
+	if c.byID[id].TextComplete {
+		return true
+	}
+	for _, message := range slices.Backward(c.messages) {
+		if message.WaitingAtTail() || message.Role == conversation.RoleStatus && message.LifecycleOperationID == "" {
+			continue // queued steering and transient turn status are not content
+		}
+		return message.InternalID != id
+	}
+	return false
 }

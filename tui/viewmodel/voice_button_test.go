@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/voicelink"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 	"crude/workspace/eventbus"
 )
 
@@ -186,6 +188,78 @@ func TestReadAloudGoesOnUntilStopped(t *testing.T) {
 	if m.toggleReadMessage("owner", "a1"); m.voice.activity != "" || m.voice.reading != "" {
 		t.Fatal("the second selection did not stop the voice")
 	}
+}
+
+// The reported defect: Read aloud waited for a second message before it read a
+// new one, because the agent still worked. A sent message is read at once; text
+// that still arrives is not.
+func TestReadAloudReadsAProgressMessageWhileTheAgentWorks(t *testing.T) {
+	m := voiceButtonApp(t)
+	m.eventBus = eventbus.New()
+	state := m.ws.AgentMgr().Node("owner").State
+	state.Messages.AppendMessageIfAbsent(conversation.Message{InternalID: "a1", Role: conversation.RoleAssistant, Content: "One."})
+	reply := func(event, id, text string, facts map[string]any) {
+		t.Helper()
+		data := map[string]any{"internal_id": id, "tool_id": id, "name": "reply", "content": text}
+		maps.Copy(data, facts)
+		state.ApplyEvent(agentstate.Event{Type: event, AgentID: "owner", Data: data})
+		m.syncAgentMessages("owner", true)
+		m.View()
+		m.followVoiceReply("owner", false)
+	}
+	m.syncAgentMessages("owner", true)
+	m.View()
+	if m.toggleReadMessage("owner", "a1") == nil {
+		t.Fatal("the first message was not read")
+	}
+	state.Running = true
+	ended := func() {
+		m.applyVoiceStatus(voiceStatusMsg{seq: m.voice.seq, status: voicecall.Status{Activity: voicelink.ActivitySpeak, Ended: true}})
+	}
+	reads := func(step, want string) {
+		t.Helper()
+		if !state.IsActive() || m.voice.reading != want || m.voice.activity != voicelink.ActivitySpeak {
+			t.Fatalf("%s: active %v, reading %q, activity %q; want %q", step, state.IsActive(), m.voice.reading, m.voice.activity, want)
+		}
+	}
+	waits := func(step, last string) {
+		t.Helper()
+		if m.voice.reading != last || m.voice.activity != "" {
+			t.Fatalf("%s: reading %q, activity %q; want to wait after %q", step, m.voice.reading, m.voice.activity, last)
+		}
+	}
+	ended()
+	reply("tool_call_streaming", "two", "Two is", nil)
+	waits("half a message", "a1")
+	// Its text closed. The calls after it still arrive, and it did not run.
+	reply("tool_call_streaming", "two", "Two is done.", map[string]any{"complete": true})
+	reads("a whole message", "reply:two")
+	ended()
+	// The network drops in the middle of the next message. The one after the
+	// reconnection is read; the broken one is not.
+	stopped := map[string]any{"error": "true", "interrupted": true, "result": "stopped"}
+	reply("tool_call_streaming", "broken", "Three is", nil)
+	reply("tool_result", "broken", "", stopped)
+	waits("a broken message", "reply:two")
+	reply("tool_call_streaming", "four", "Four is done.", map[string]any{"complete": true})
+	reply("tool_result", "four", "", stopped)
+	reads("a whole message before the network dropped", "reply:four")
+	ended()
+	// Ordinary text ends when the command after it starts, also when the
+	// command is cancelled.
+	state.ApplyEvent(agentstate.Event{Type: "stream_token", AgentID: "owner", Data: "Five is done."})
+	m.syncAgentMessages("owner", true)
+	m.View()
+	m.followVoiceReply("owner", false)
+	waits("text that arrives", "reply:four")
+	state.ApplyEvent(agentstate.Event{Type: "tool_call_streaming", AgentID: "owner", Data: map[string]any{"internal_id": "run", "tool_id": "run", "name": "execute_command", "command": "go test"}})
+	state.ApplyEvent(agentstate.Event{Type: "tool_result", AgentID: "owner", Data: map[string]any{"internal_id": "run", "tool_id": "run", "name": "execute_command", "error": "true", "interrupted": true, "result": "stopped"}})
+	m.syncAgentMessages("owner", true)
+	m.View()
+	m.followVoiceReply("owner", false)
+	five, _ := m.activeMsgList().LastReply()
+	reads("text before a cancelled command", five)
+	m.stopVoice()
 }
 
 // At every size the person can send the turn, and can end the conversation
