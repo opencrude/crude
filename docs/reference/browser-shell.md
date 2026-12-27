@@ -364,7 +364,8 @@ U+10F2FF out of the font.
 The hosted TUI uses raw output. No PTY driver converts line feeds to CRLF.
 The current grid follows the device from the startup chooser to the workspace.
 The browser sends pixel and cell sizes again when the keyboard or orientation
-changes. `fitGrid` measures the available space in whole device pixels
+changes. On a touch screen `lineGap` adds a seventh of the font size between
+rows, so long replies are easy to read. `fitGrid` measures the available space in whole device pixels
 without reserving a desktop scrollbar. The terminal and image canvases
 share an origin. Camera and gesture insets stay outside the grid. A short
 viewport keeps a small gap above the single-line header. It does not have

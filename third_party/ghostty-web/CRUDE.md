@@ -22,7 +22,8 @@ Files, copied from the npm package's `dist/` folder:
   instead of whole CSS pixels. On a phone (device pixel ratio 2.75) a
   9-pixel cell started at fractions of a device pixel, so the backgrounds
   of neighboring cells left thin seams and a highlighted row looked like a
-  grid.
+  grid. `lineGap` adds room between rows, as a part of the font size, and
+  keeps the text in the middle of its row. The page uses it on a phone.
 - `renderLine` and `drawShape` draw block elements, box drawing, half
   circles (U+25D6, U+25D7) and Crude's rounded-corner pieces
   (U+10F000-U+10F003) as exact shapes on whole device pixels, and the knob

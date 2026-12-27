@@ -1374,7 +1374,7 @@ class $ {
     const g = A.getContext("2d", { alpha: !0 });
     if (!g)
       throw new Error("Failed to get 2D rendering context");
-    this.ctx = g, this.fontSize = B.fontSize ?? 15, this.fontFamily = B.fontFamily ?? "monospace", this.cursorStyle = B.cursorStyle ?? "block", this.cursorBlink = B.cursorBlink ?? !1, this.theme = { ...f, ...B.theme }, this.devicePixelRatio = B.devicePixelRatio ?? window.devicePixelRatio ?? 1, this.palette = [
+    this.ctx = g, this.lineGap = B.lineGap ?? 0, this.fontSize = B.fontSize ?? 15, this.fontFamily = B.fontFamily ?? "monospace", this.cursorStyle = B.cursorStyle ?? "block", this.cursorBlink = B.cursorBlink ?? !1, this.theme = { ...f, ...B.theme }, this.devicePixelRatio = B.devicePixelRatio ?? window.devicePixelRatio ?? 1, this.palette = [
       this.theme.black,
       this.theme.red,
       this.theme.green,
@@ -1399,7 +1399,7 @@ class $ {
   measureFont() {
     const B = document.createElement("canvas").getContext("2d");
     B.font = `${this.fontSize}px ${this.fontFamily}`;
-    const g = B.measureText("M"), r = window.devicePixelRatio || 1, E = Math.ceil(g.width * r) / r, C = g.actualBoundingBoxAscent || this.fontSize * 0.8, I = g.actualBoundingBoxDescent || this.fontSize * 0.2, D = Math.ceil((Math.ceil(C + I) + 2) * r) / r, i = Math.ceil(C) + 1;
+    const g = B.measureText("M"), r = window.devicePixelRatio || 1, E = Math.ceil(g.width * r) / r, C = g.actualBoundingBoxAscent || this.fontSize * 0.8, I = g.actualBoundingBoxDescent || this.fontSize * 0.2, T = Math.round(this.lineGap * this.fontSize * r) / r, D = Math.ceil((Math.ceil(C + I) + 2) * r) / r + T, i = Math.ceil(C) + 1 + Math.floor(T * r / 2) / r;
     // Crude: a pill is as tall as a row, but centred on the capitals.
     return { width: E, height: D, baseline: i, pillShift: Math.round((i - C / 2 - D / 2) * r) / r };
   }
@@ -2507,6 +2507,8 @@ class IA {
       theme: A.theme ?? {},
       scrollback: A.scrollback ?? 1e4,
       fontSize: A.fontSize ?? 15,
+      // Crude: room between rows, as a part of the font size.
+      lineGap: A.lineGap ?? 0,
       fontFamily: A.fontFamily ?? "monospace",
       allowTransparency: A.allowTransparency ?? !1,
       convertEol: A.convertEol ?? !1,
@@ -2642,6 +2644,7 @@ class IA {
         E.preventDefault(), g.focus();
       }), this.renderer = new $(this.canvas, {
         fontSize: this.options.fontSize,
+        lineGap: this.options.lineGap,
         fontFamily: this.options.fontFamily,
         cursorStyle: this.options.cursorStyle,
         cursorBlink: this.options.cursorBlink,

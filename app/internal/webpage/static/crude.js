@@ -362,6 +362,8 @@ class TerminalView {
     this.fontSize = Number(localStorage.getItem('crude.fontSize')) || (touch.matches ? 14 : 15);
     this.term = new Terminal({
       fontSize: this.fontSize,
+      // Reading text on a phone needs air: 2 pixels at the usual size.
+      lineGap: touch.matches ? 1 / 7 : 0,
       fontFamily: '"Crude Mono", "JetBrains Mono", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace',
       cursorBlink: true,
       scrollback: 5000,
@@ -753,8 +755,8 @@ class TerminalView {
     if (!page || page.term.cols !== cols || page.term.rows !== rows || page.size !== options.fontSize) {
       page?.term.wasmTerm.free();
       page?.term.renderer.dispose();
-      const { fontSize, fontFamily, theme } = options;
-      const renderer = new CanvasRenderer(document.createElement('canvas'), { fontSize, fontFamily, theme });
+      const { fontSize, lineGap, fontFamily, theme } = options;
+      const renderer = new CanvasRenderer(document.createElement('canvas'), { fontSize, lineGap, fontFamily, theme });
       const wasmTerm = ghostty.createTerminal(cols, rows, { ...this.term.buildWasmConfig(), scrollbackLimit: 0 });
       const term = { cols, rows, options, renderer, wasmTerm, getViewportY: () => 0 };
       page = this.rowPage = { term, size: options.fontSize, layer: document.createElement('canvas'), metrics: () => this.metrics() };
