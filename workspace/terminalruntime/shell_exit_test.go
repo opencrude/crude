@@ -70,8 +70,8 @@ func waitShellExit(t *testing.T, sink *terminalTestSink, id string) {
 // button. A failed last command gives the shell a failure code; it must not
 // matter. A wait that an agent began earlier still learns about the exit.
 func TestTerminalClosesWhenAPersonEndsItsShell(t *testing.T) {
-	for _, text := range []string{"exit\r", "exit 3\r"} {
-		t.Run(strings.TrimSpace(text), func(t *testing.T) {
+	for _, text := range []string{"exit", "exit 3"} {
+		t.Run(text, func(t *testing.T) {
 			s, sink, lease := shellExitService(t)
 			id := lease.TerminalID
 			type result struct {
@@ -92,8 +92,15 @@ func TestTerminalClosesWhenAPersonEndsItsShell(t *testing.T) {
 				}
 				time.Sleep(time.Millisecond)
 			}
-			if err := s.ApplyInput("window", 1, 0, Input{Lease: lease, Kind: "paste", Data: []byte(text)}); err != nil {
-				t.Fatal(err)
+			// Type it: a shell with bracketed paste does not run pasted text.
+			keys := make([]terminalvt.Key, 0, len(text)+1)
+			for _, r := range text {
+				keys = append(keys, terminalvt.Key{Code: r, Text: string(r)})
+			}
+			for i, key := range append(keys, terminalvt.Key{Code: terminalvt.KeyEnter}) {
+				if err := s.ApplyInput("window", uint64(i+1), uint64(i), Input{Lease: lease, Kind: "key", Key: key}); err != nil {
+					t.Fatal(err)
+				}
 			}
 			waitShellExit(t, sink, id)
 			if info, kept := s.manager.Get(id); kept {
