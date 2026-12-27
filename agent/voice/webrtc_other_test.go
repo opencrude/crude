@@ -5,6 +5,7 @@ package voice
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,10 +16,30 @@ import (
 	"crude/internal/network"
 
 	"github.com/coder/websocket"
+	"github.com/pion/ice/v4"
 	"github.com/pion/opus"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 )
+
+// loopbackCandidates checks that one side of a test call opened ports only on
+// this computer. Any other port makes the Windows firewall ask the person, and
+// Go builds the test program at a new path each time, so it asks every time.
+func loopbackCandidates(t *testing.T, side, sdp string) {
+	t.Helper()
+	found := false
+	for line := range strings.SplitSeq(sdp, "\n") {
+		if candidate, ok := strings.CutPrefix(strings.TrimSpace(line), "a=candidate:"); ok {
+			found = true
+			if fields := strings.Fields(candidate); len(fields) < 5 || !net.ParseIP(fields[4]).IsLoopback() {
+				t.Errorf("%s opened a port outside this computer: %s", side, candidate)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("%s has no address for the call", side)
+	}
+}
 
 // TestChatGPTCallOverWebRTC runs the ChatGPT voice path against an in-process
 // peer: the call offer, the Opus media track both ways, and the sideband's
@@ -39,8 +60,11 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&offer); err != nil || offer.Session["type"] != "quicksilver" {
 			t.Errorf("offer: %v session %v", err, offer.Session)
 		}
+		loopbackCandidates(t, "Crude", offer.SDP)
 		settings := webrtc.SettingEngine{}
 		settings.SetIncludeLoopbackCandidate(true)
+		settings.SetIPFilter(net.IP.IsLoopback)
+		settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 		engine := &webrtc.MediaEngine{}
 		_ = engine.RegisterDefaultCodecs()
 		pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(engine), webrtc.WithSettingEngine(settings)).NewPeerConnection(webrtc.Configuration{})
@@ -88,6 +112,7 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 		gathered := webrtc.GatheringCompletePromise(pc)
 		_ = pc.SetLocalDescription(answer)
 		<-gathered
+		loopbackCandidates(t, "the peer", pc.LocalDescription().SDP)
 		w.Header().Set("Location", "/v1/realtime/calls/rtc_test")
 		w.Header().Set("Content-Type", "application/sdp")
 		w.WriteHeader(http.StatusCreated)
@@ -126,6 +151,7 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 
 	c := client(t, "chatgpt", srv.URL+"/backend-api/codex", Realtime)
 	c.service.Sideband = strings.Replace(srv.URL, "http", "ws", 1) + "/v1/realtime"
+	c.mediaIP = net.IP.IsLoopback
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	conv, err := c.Converse(ctx, ConversationConfig{Instructions: "voice"})

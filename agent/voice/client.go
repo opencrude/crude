@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -23,6 +24,10 @@ type Client struct {
 	service Service
 	http    *http.Client
 	now     func() time.Time
+	// mediaIP, when set, limits the addresses a WebRTC call may use. Tests
+	// stay on loopback: a port on a network adapter makes the Windows
+	// firewall ask the person about every new test program.
+	mediaIP func(net.IP) bool
 }
 
 // Open prepares a client for a service of the account bound to p.

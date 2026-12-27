@@ -69,6 +69,10 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	// default logger writes to standard error, which a terminal UI owns.
 	settings := webrtc.SettingEngine{LoggerFactory: &logging.DefaultLoggerFactory{Writer: io.Discard, DefaultLogLevel: logging.LogLevelDisabled}}
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
+	if c.mediaIP != nil {
+		settings.SetIPFilter(c.mediaIP)
+		settings.SetIncludeLoopbackCandidate(true)
+	}
 	pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(engine), webrtc.WithSettingEngine(settings)).NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		return nil, fmt.Errorf("could not start the voice call: %w", err)
