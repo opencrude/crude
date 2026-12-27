@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	rootprompt "crude/agent/prompt"
@@ -1233,7 +1234,7 @@ func (c extractionCursor) take(tokens, bytes int) ([]provider.ChatMessage, extra
 		pieceRunes := min(left, max(0, roomTokens)*4)
 		piece := text
 		if pieceRunes < left || len(piece) > roomBytes {
-			piece = runePrefix(text, pieceRunes, max(0, roomBytes))
+			piece = wholeWords(runePrefix(text, pieceRunes, max(0, roomBytes)))
 		}
 		if piece == "" {
 			if len(part) > 0 {
@@ -1265,6 +1266,17 @@ func (c extractionCursor) take(tokens, bytes int) ([]provider.ChatMessage, extra
 		}
 	}
 	return part, c
+}
+
+// wholeWords moves a cut back to the last space in its second half. Separate
+// requests read the parts, so a path or a name that a cut splits is whole for
+// neither of them. Text without a near space, such as encoded data, stays cut.
+func wholeWords(piece string) string {
+	if at := strings.LastIndexFunc(piece, unicode.IsSpace); at >= len(piece)/2 {
+		_, size := utf8.DecodeRuneInString(piece[at:])
+		return piece[:at+size]
+	}
+	return piece
 }
 
 // runePrefix is the longest prefix of text with at most runes runes and at

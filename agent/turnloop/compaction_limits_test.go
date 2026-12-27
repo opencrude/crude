@@ -521,3 +521,38 @@ func TestCheckpointSectionsStartBeforeFirstAnswerFinishes(t *testing.T) {
 	}
 	requireEveryFact(t, res.Messages[0].ContentString(), 32)
 }
+
+// Separate requests read the parts of a long message. A name that a cut splits
+// is whole for none of them, so the checkpoint loses it.
+func TestCompactionPartsDoNotSplitNames(t *testing.T) {
+	var text strings.Builder
+	for i := range 400 {
+		fmt.Fprintf(&text, "agent/turnloop/file-%03d.go ", i)
+	}
+	source := []provider.ChatMessage{provider.NewTextMessage("assistant", text.String()), provider.NewTextMessage("user", strings.Repeat("x", 9000))}
+	for room := 300; room < 340; room++ {
+		var read strings.Builder
+		names := 0
+		for cursor := newExtractionCursor(source); !cursor.done(); {
+			part, next := cursor.take(room, 0)
+			for _, fragment := range part {
+				names += strings.Count(fragment.ContentString(), ".go ")
+			}
+			for at := cursor; at.message < len(source) && (at.message < next.message || at.message == next.message && at.offset < next.offset); at.message, at.offset = at.message+1, 0 {
+				end := len(at.texts[at.message])
+				if at.message == next.message {
+					end = next.offset
+				}
+				read.WriteString(at.texts[at.message][at.offset:end])
+			}
+			cursor = next
+		}
+		if names != 400 {
+			t.Fatalf("room %d: %d of 400 names are whole", room, names)
+		}
+		whole := newExtractionCursor(source)
+		if read.String() != strings.Join(whole.texts, "") {
+			t.Fatalf("room %d: the parts do not carry the whole text", room)
+		}
+	}
+}
