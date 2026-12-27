@@ -203,8 +203,12 @@ func (m *Manager) recomputeActiveStatusLocked() {
 		m.applyAggregateStateLocked(*state)
 		return
 	}
-	if m.documents[m.activeFilePath] != nil {
-		m.applyAggregateStateLocked(lspClientState{status: insight.LSPIdle})
+	if doc := m.documents[m.activeFilePath]; doc != nil {
+		status := insight.LSPIdle
+		if m.serverPendingLocked(m.activeFilePath, doc) {
+			status = insight.LSPStarting
+		}
+		m.applyAggregateStateLocked(lspClientState{status: status})
 		return
 	}
 
@@ -243,6 +247,17 @@ func (m *Manager) recomputeActiveStatusLocked() {
 		return
 	}
 	m.applyAggregateStateLocked(lspClientState{status: insight.LSPIdle})
+}
+
+// serverPendingLocked reports a file that just opened and gets its server from
+// the worker next. That is a start, not a file without a server: a request
+// waits for it instead of being refused.
+func (m *Manager) serverPendingLocked(path string, doc *lspDocument) bool {
+	if doc.key != "" || m.runtime == nil || !m.wantedLocked(doc) {
+		return false
+	}
+	_, ok := m.resolveServerLocked(path)
+	return ok
 }
 
 func (m *Manager) activeFileStateLocked() (*lspClientState, bool) {

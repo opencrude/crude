@@ -1,10 +1,12 @@
 package langserver
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"crude/types/insight"
 	"crude/types/statuscenter"
 )
 
@@ -64,5 +66,26 @@ func TestLSPHealthInstanceTracksStartStopAndReplacement(t *testing.T) {
 	})
 	if replacement.InstanceID == first.InstanceID {
 		t.Fatalf("replacement reused a retired producer identity: %+v -> %+v", first, replacement)
+	}
+}
+
+// A file that just opened has a server on its way. It must not look like a
+// file without one: Go to implementation was refused in that moment.
+func TestOpenedFileIsNeverWithoutItsServer(t *testing.T) {
+	m, _, root := lifecycleManager(t)
+	editorSource(t, m, filepath.Join(root, "main.go"), "package main\n")
+	awaitLSP(t, m.ServerReady)
+	for i := range 20 {
+		path := filepath.Join(root, fmt.Sprintf("part%d.go", i))
+		editorSource(t, m, path, "package main\n")
+		m.SetActiveFile(path)
+		if _, status, _ := m.Status(); status != insight.LSPStarting && status != insight.LSPConnected {
+			t.Fatalf("file %d shows status %v while its server connects", i, status)
+		}
+		awaitLSP(t, m.ServerReady)
+	}
+	editorSource(t, m, filepath.Join(root, "file.crude-unknown-language"), "text\n")
+	if _, status, _ := m.Status(); status != insight.LSPIdle {
+		t.Fatalf("a file that no server handles shows status %v", status)
 	}
 }
