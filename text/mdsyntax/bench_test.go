@@ -93,6 +93,8 @@ func TestPathological(t *testing.T) {
 		"unclosed emph":    strings.Repeat("a_", n),
 		"unclosed links":   strings.Repeat("[a](b", n),
 		"unclosed links 2": strings.Repeat("[a](<b", n),
+		"spaced paths":     strings.Repeat("[a](b ", n),
+		"spaced titles":    strings.Repeat("[a](b (c 'd ", n),
 		"backticks":        strings.Repeat("e`", n),
 		"tick runs": func() string {
 			var b strings.Builder

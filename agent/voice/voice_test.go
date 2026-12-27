@@ -505,6 +505,31 @@ func TestSentencesReleaseSpeechAsItStreams(t *testing.T) {
 	}
 }
 
+// Speech reads Markdown with the parser that shows it, so what a listener
+// hears matches the reply on the screen.
+func TestSpeakableFollowsTheMarkdownOnScreen(t *testing.T) {
+	for source, want := range map[string]string{
+		"Read [the notes](my docs/notes (1).md) first.":   "Read the notes first.",
+		"Read [the notes](<my docs/notes (1).md>) first.": "Read the notes first.",
+		"The map ![Map](my map.png) shows it.":            "The map shows it.",
+		"Open [`main.go`](src/main.go) and **read** it.":  "Open main.go and read it.",
+		"1. First step":                 "1. First step",
+		"- [x] Done":                    "Done",
+		"> ### Note":                    "Note",
+		"It has 2 * 3 cells":            "It has 2 * 3 cells",
+		"Use snake_case and Vec<T> now": "Use snake_case and Vec<T> now",
+		"**Fixed it.":                   "Fixed it.",
+		"Then** more":                   "Then more",
+		"    indented words":            "indented words",
+		"| a | b |":                     "",
+		"See https://example.com/a":     "See https://example.com/a",
+	} {
+		if got := Speakable(source); got != want {
+			t.Errorf("Speakable(%q) = %q, want %q", source, got, want)
+		}
+	}
+}
+
 func TestSpeakableReadsMarkdownAsWords(t *testing.T) {
 	got := Speakable("## Result\n- **Fixed** the [parser](src/parse.go) in `read_file`.\n| a | b |\n```\ncode\n```\n![x](y.png)")
 	if got != "Result Fixed the parser in read_file." {

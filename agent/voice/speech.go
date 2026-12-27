@@ -1,7 +1,6 @@
 package voice
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"slices"
@@ -11,6 +10,7 @@ import (
 
 	"crude/internal/audio"
 	"crude/internal/mediapipe"
+	"crude/text/mdsyntax"
 )
 
 // Speak streams the speech of req to sink as it arrives. Text longer than
@@ -260,64 +260,47 @@ func (s *Sentences) Flush() []string {
 	return []string{rest}
 }
 
+// speechMarkup is the Markdown that speech reads. Dollar signs stay: they are
+// prices more often than TeX.
+var speechMarkup = mdsyntax.Options{TaskLists: true, Strikethrough: true, Autolinks: true, SpacedPaths: true}
+
+// speechMarks removes markup whose other half is in another sentence.
+var speechMarks = strings.NewReplacer("**", "", "__", "", "~~", "", "`", "")
+
 // Speakable turns Markdown into the words a listener should hear: code
 // blocks, tables and images are left out, links read as their text, and list
-// marks, headings and emphasis are removed.
+// marks, headings and emphasis are removed. A reply arrives in sentences, so
+// each line is read by itself.
 func Speakable(markdown string) string {
-	var b bytes.Buffer
+	var b strings.Builder
 	fence := false
 	for line := range strings.SplitSeq(markdown, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
 			fence = !fence
 			continue
 		}
-		if fence || strings.HasPrefix(trimmed, "|") || strings.HasPrefix(trimmed, "![") {
+		if fence || strings.HasPrefix(line, "|") {
 			continue
 		}
-		trimmed = strings.TrimLeft(trimmed, "#>")
-		trimmed = strings.TrimSpace(trimmed)
-		for _, mark := range []string{"- [ ] ", "- [x] ", "- ", "* ", "+ "} {
-			if strings.HasPrefix(trimmed, mark) {
-				trimmed = trimmed[len(mark):]
-				break
+		b.WriteByte(' ')
+		mdsyntax.Parse(line, speechMarkup).Walk(func(n *mdsyntax.Node) bool {
+			switch n.Kind {
+			case mdsyntax.Image:
+				return false
+			case mdsyntax.List:
+				if n.Ordered {
+					b.WriteString(line[n.Children[0].Marker.Start:n.Children[0].Marker.End] + " ")
+				}
+			case mdsyntax.HTMLBlock:
+				b.WriteString(line[n.Start:n.End])
+			case mdsyntax.Text:
+				b.WriteString(speechMarks.Replace(n.Literal))
+			case mdsyntax.CodeSpan, mdsyntax.Autolink, mdsyntax.RawHTML:
+				b.WriteString(n.Literal)
 			}
-		}
-		if b.Len() > 0 && trimmed != "" {
-			b.WriteByte(' ')
-		}
-		b.WriteString(inlineSpeakable(trimmed))
+			return true
+		})
 	}
 	return strings.Join(strings.Fields(b.String()), " ")
-}
-
-func inlineSpeakable(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		switch c := s[i]; c {
-		case '*', '_', '~':
-			// Emphasis marks; a lone underscore inside an identifier stays.
-			if c == '_' && i > 0 && i+1 < len(s) && isWord(s[i-1]) && isWord(s[i+1]) {
-				b.WriteByte(c)
-			}
-		case '`':
-			// Inline code keeps its words without the marks.
-		case '[':
-			end := strings.Index(s[i:], "](")
-			close := strings.IndexByte(s[i:], ')')
-			if end > 0 && close > end {
-				b.WriteString(s[i+1 : i+end])
-				i += close
-				continue
-			}
-			b.WriteByte(c)
-		default:
-			b.WriteByte(c)
-		}
-	}
-	return b.String()
-}
-
-func isWord(c byte) bool {
-	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }

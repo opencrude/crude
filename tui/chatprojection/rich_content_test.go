@@ -134,6 +134,37 @@ func TestImagesBecomePictureRowsBeforeTheirBlock(t *testing.T) {
 	}
 }
 
+// The chat's Markdown reads the paths with spaces that the file preview reads.
+func TestPathsWithSpacesInMessages(t *testing.T) {
+	for _, tt := range []struct{ source, dest string }{
+		{"![Map](my docs/full size (1).png)", "my docs/full size (1).png"},
+		{"![Map](my docs/map.png \"A title\")", "my docs/map.png"},
+		{`![Map](C:\My Pics\a b.png) and text`, `C:\My Pics\a b.png`},
+		{"- item\n\n  ![Map](my docs/map.png)", "my docs/map.png"},
+		{"![Map](<my docs/map.png>)", "my docs/map.png"},
+	} {
+		rows := richRows(tt.source, fixedPictures{tt.dest: testPicture(6, 2)})
+		found := false
+		for _, row := range rows {
+			picture, _, _ := row.Picture()
+			found = found || picture != nil
+		}
+		if text := rowsText(rows); !found || strings.Contains(text, "](") || strings.Contains(text, "png") {
+			t.Errorf("%q shows no picture:\n%s", tt.source, text)
+		}
+	}
+	rows := richRows("Read [the notes](my docs/the notes.md) first.", nil)
+	if span, ok := spanWith(rows, "notes"); !ok || span.Link.Target() != "my docs/the notes.md" {
+		t.Errorf("the link to a file with spaces is %q in:\n%s", span.Link.Target(), rowsText(rows))
+	}
+	// Prose in brackets stays as written.
+	for _, source := range []string{"See [1](the second part) here", "Use x[0](a * b.length) here"} {
+		if text := rowsText(richRows(source, nil)); text != source {
+			t.Errorf("%q shows as %q", source, text)
+		}
+	}
+}
+
 // An image that is not prepared stays in the text as a link to its file.
 func TestImagesWithoutPicturesStayLinks(t *testing.T) {
 	for name, pictures := range map[string]PictureSource{"no source": nil, "not prepared": fixedPictures{}} {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -408,6 +409,46 @@ func TestMarkdownPreviewShowsImagesBesideTheFile(t *testing.T) {
 		after := liveText(app, md)
 		return strings.Count(after, "▀")+strings.Count(after, "▄") > count
 	})
+}
+
+// Every spelling of a path with spaces shows its picture, in the preview of a
+// document whose own folder and name have spaces too.
+func TestPicturePathsWithSpaces(t *testing.T) {
+	app, ws := newRealShellApp(t)
+	paneJourneySize(app, 120, 32)
+	dir := filepath.Join(ws.RootPath, "my docs")
+	if err := os.MkdirAll(filepath.Join(dir, "my pictures"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "my pictures", "full size (1).png")
+	if err := os.WriteFile(file, richTestPNG(t, 64, 32), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	slash := filepath.ToSlash(file)
+	for i, image := range []string{
+		"![Map](my pictures/full size (1).png)",
+		"![Map](my pictures/full size (1).png \"A title\")",
+		"![Map](<my pictures/full size (1).png>)",
+		"![Map](my%20pictures/full%20size%20(1).png)",
+		"![Map](" + slash + ")",
+		"![Map](" + strings.ReplaceAll(slash, " ", "%20") + ")",
+		`<img src="my pictures/full size (1).png" alt="Map">`,
+		`<p align="center"><img src="my%20pictures/full%20size%20(1).png" alt="Map"></p>`,
+	} {
+		t.Run(image, func(t *testing.T) {
+			md, sink := openMarkdownFile(t, app, dir, fmt.Sprintf("my guide %d.md", i), "Introduction\n\n"+image+"\n\nEnd.")
+			pumpMarkdown(t, app, sink, func() bool { return strings.ContainsAny(liveText(app, md), "▀▄") })
+			if text := liveText(app, md); strings.Contains(text, "![") || strings.Contains(text, "full") {
+				t.Fatalf("the preview shows the image's Markdown:\n%s", text)
+			}
+			clickRenderedPicture(t, app, app.mainScreenRect(md.PreviewRect()))
+			tab := app.Win.ActiveTab()
+			if tab.Resource.ID != file {
+				t.Fatalf("the picture opened %q, want %q", tab.Resource.ID, file)
+			}
+			runAppCommand(t, app, app.closePopupWindowByID(string(paneWindowID(tab.Group))))
+		})
+	}
 }
 
 const svgDiagram = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320">

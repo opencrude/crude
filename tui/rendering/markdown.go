@@ -69,7 +69,7 @@ func newMarkdownRenderer(options ansi.Options) *MarkdownRenderer {
 	md := goldmark.New(
 		goldmark.WithParser(parser.NewParser(
 			parser.WithBlockParsers(withBlockStarts(withoutHTML(parser.DefaultBlockParsers(), parser.NewHTMLBlockParser()))...),
-			parser.WithInlineParsers(withoutHTML(parser.DefaultInlineParsers(), parser.NewRawHTMLParser())...),
+			parser.WithInlineParsers(withSpacedPaths(withoutHTML(parser.DefaultInlineParsers(), parser.NewRawHTMLParser()))...),
 			parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...),
 		)),
 		// Same extensions and options as glamour.NewTermRenderer.

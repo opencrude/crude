@@ -657,6 +657,25 @@ func normalizeLabel(label string) string {
 	return strings.ToUpper(s)
 }
 
+// linkTarget reads what follows an inline link's destination t[ds:de]: an
+// optional title and the closing parenthesis. It moves past a complete link.
+func (in *inliner) linkTarget(ds, de, next int, info *LinkInfo) bool {
+	t := in.text
+	target := LinkInfo{Dest: in.s.span(ds, de), Destination: unescape(t[ds:de])}
+	i := spnl(t, next)
+	if i > next {
+		if ts, te, after, ok := linkTitle(t, i); ok {
+			target.Title, target.TitleText = in.s.span(ts, te), unescape(t[ts:te])
+			i = spnl(t, after)
+		}
+	}
+	if peek(t, i) != ')' {
+		return false
+	}
+	*info, in.pos = target, i+1
+	return true
+}
+
 func (in *inliner) closeBracket() {
 	at := in.pos
 	in.pos++
@@ -677,21 +696,12 @@ func (in *inliner) closeBracket() {
 	matched := false
 	t := in.text
 	if in.peek() == '(' {
-		i := spnl(t, in.pos+1)
-		if ds, de, next, ok := linkDestination(t, i); ok {
-			info.Dest, info.Destination = in.s.span(ds, de), unescape(t[ds:de])
-			i = next
-			before := i
-			i = spnl(t, i)
-			if i > before {
-				if ts, te, n2, ok := linkTitle(t, i); ok {
-					info.Title, info.TitleText = in.s.span(ts, te), unescape(t[ts:te])
-					i = spnl(t, n2)
-				}
-			}
-			if peek(t, i) == ')' {
-				in.pos = i + 1
-				matched = true
+		if ds, de, next, ok := linkDestination(t, spnl(t, in.pos+1)); ok {
+			matched = in.linkTarget(ds, de, next, &info)
+		}
+		if !matched && in.p.options.SpacedPaths {
+			if ds, de, ok := SpacedPath(t, in.pos+1); ok {
+				matched = in.linkTarget(ds, de, de, &info)
 			}
 		}
 	}

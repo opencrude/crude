@@ -10,6 +10,9 @@ import (
 // CommonMark; Extended turns every extension on.
 type Options struct {
 	Tables, TaskLists, Strikethrough, Autolinks, Math, FrontMatter bool
+	// SpacedPaths reads ![a](my image.png), which CommonMark leaves as text,
+	// as an image or a link. See SpacedPath.
+	SpacedPaths bool
 	// Typst parses Typst markup, not Markdown. The other options do not
 	// apply to it.
 	Typst bool
@@ -26,7 +29,7 @@ var TypstMarkup = Options{Typst: true}
 var SourceCode = Options{Source: true}
 
 // Extended has every extension on.
-var Extended = Options{Tables: true, TaskLists: true, Strikethrough: true, Autolinks: true, Math: true, FrontMatter: true}
+var Extended = Options{Tables: true, TaskLists: true, Strikethrough: true, Autolinks: true, Math: true, FrontMatter: true, SpacedPaths: true}
 
 // Parse parses src. Spans are byte offsets into src.
 func Parse(src string, options Options) *Node {

@@ -43,7 +43,10 @@ func Classify(destination string) (SourceKind, string) {
 	}
 	// A drive letter parses as a one-letter scheme; it is a path.
 	if len(destination) > 2 && destination[1] == ':' && (destination[2] == '/' || destination[2] == '\\') {
-		return SourceFile, destination
+		if path, err := url.PathUnescape(destination); err == nil {
+			return SourceFile, path
+		}
+		return SourceFile, destination // a name with a plain % sign
 	}
 	parsed, err := url.Parse(destination)
 	if err != nil {

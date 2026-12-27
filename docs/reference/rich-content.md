@@ -106,6 +106,14 @@ budget, and it shows a trace, not a document.
   at the document's folder (a preview) or the workspace (the chat and
   editor popovers). Crude never downloads an image to show it; a remote image
   stays a link.
+- **Paths with spaces.** `![Map](my map.png)`, `![Map](<my map.png>)`,
+  `![Map](my%20map.png)` and `<img src="my map.png">` name the same file, with
+  or without a title, in links as in images. CommonMark leaves the first form
+  as text. `mdsyntax.SpacedPath` reads it, only where the standard finds no
+  link and the text names a file: it has an extension, no web address and no
+  character that file names cannot hold. The live editor and Goldmark share
+  this one rule. A reference definition (`[map]: <my map.png>`) still needs
+  the brackets. `TestPicturePathsWithSpaces` opens every form in the shell.
 - **Formats.** `tui/imagepreview` decodes by content, never by name: PNG,
   JPEG, GIF, WebP, BMP, TIFF and SVG. With FFmpeg and ffprobe on the viewing
   host it also reads AVIF, HEIC/HEIF, JPEG XL, JPEG 2000, ICO, PSD, DDS,
