@@ -22,6 +22,8 @@ import (
 	"crude/types/setting"
 	"crude/types/voicelink"
 	"crude/workspace"
+
+	"github.com/coder/websocket"
 )
 
 // voiceServer is an OpenAI-compatible endpoint that speaks a tone and
@@ -236,6 +238,50 @@ func TestVoiceStreamDeliversItsLastWords(t *testing.T) {
 	}
 	if heard != "open the readme" {
 		t.Errorf("heard %q", heard)
+	}
+}
+
+// A shell can hang up and detach while its provider's socket is stalled.
+// Local cleanup must still complete and acknowledge the control stream.
+func TestVoiceHangupDoesNotBlockSessionClose(t *testing.T) {
+	ready, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = c.CloseNow() }()
+		if _, _, err = c.Read(r.Context()); err != nil {
+			return
+		}
+		close(ready)
+		<-release // never read the close frame
+	}))
+	defer server.Close()
+	defer close(release)
+	client, id := voiceRuntimeClient(t, server.URL)
+	call, err := client.OpenVoice(t.Context(), id, voicelink.Start{
+		Activity: voicelink.ActivityConverse,
+		Engine:   setting.VoiceEngineRealtime,
+		Route:    setting.VoiceRoute{AccountID: "local", Model: "live-test"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err := call.Recv(); err != nil || m.Ready == nil || m.Ready.Engine != voicelink.EngineRealtime {
+		t.Fatalf("no live call: %v, %s", err, m.Fault)
+	}
+	select {
+	case <-ready:
+	case <-time.After(4 * time.Second):
+		t.Fatal("provider did not receive the session")
+	}
+	if err := call.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

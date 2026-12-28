@@ -321,6 +321,51 @@ func TestHeartbeatFindsASilentLoss(t *testing.T) {
 	})
 }
 
+// The core joins its voice activity before acknowledging shell detach.
+// A speech service that never replies to a WebSocket close must not own
+// the core session's one-second local drain budget.
+func TestDurableHangupDoesNotWaitForService(t *testing.T) {
+	for _, account := range []string{"openai", "google"} {
+		t.Run(account, func(t *testing.T) {
+			release := make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				socket, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer func() { _ = socket.CloseNow() }()
+				if _, _, err = socket.Read(r.Context()); err != nil {
+					return
+				}
+				if account == "google" {
+					serverSend(r.Context(), socket, map[string]any{"setupComplete": map[string]any{}})
+				}
+				<-release
+			}))
+			defer server.Close()
+			defer close(release)
+			c := client(t, account, server.URL, Realtime)
+			c.service.Path = strings.Replace(server.URL, "http", "ws", 1) + "/live"
+			conv, err := c.Converse(t.Context(), ConversationConfig{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			call := Durable(t.Context(), conv, func(context.Context) (Conversation, error) {
+				t.Error("reopened a cancelled call")
+				return nil, context.Canceled
+			})
+			start := time.Now()
+			if err := call.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if took := time.Since(start); took >= time.Second {
+				t.Fatalf("a stalled voice provider held shell cleanup for %s", took)
+			}
+		})
+	}
+}
+
 // The reason of a lost media path must reach the owner, not a silent end.
 func TestLostMediaPathNamesTheNetwork(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -239,6 +239,48 @@ func TestVoiceAcknowledgesWhileWaitingForFinal(t *testing.T) {
 	})
 }
 
+// A result can play before the final caption of the request that started it.
+// That caption may also carry a new instruction.
+func TestTalkLateCaptionDuringReport(t *testing.T) {
+	const request = "Check the branch."
+	const correction = "Wait, check the tag instead."
+	for name, rest := range map[string]string{"echo": "", "correction": correction} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var saved []voicelink.Line
+				s := startTrace(t, TranscriptionOptions{Record: func(_ context.Context, lines []voicelink.Line, _ string) error {
+					saved = append(saved, lines...)
+					return nil
+				}})
+				defer s.stop()
+				s.partial("", request)
+				s.delegate("work")
+				advance(time.Second)
+				s.expect(request)
+				s.command(voicelink.Up{CallID: s.accepted(), Output: "The branch is main."})
+				advance(time.Second)
+				s.output("The branch is main.")
+				s.final("", request+" "+rest)
+				s.event(Event{Kind: EventReplyDone})
+				advance(time.Second)
+				if rest != "" {
+					s.delegate("correction")
+					advance(time.Second)
+					s.expect(request, correction)
+					if s.interruptions != 1 {
+						t.Errorf("correction interrupted %d times", s.interruptions)
+					}
+					return
+				}
+				s.expect(request)
+				if s.frames != 1 || s.interruptions != 0 || len(saved) != 0 {
+					t.Errorf("late caption: %d frames, %d interruptions, extra chat %+v", s.frames, s.interruptions, saved)
+				}
+			})
+		})
+	}
+}
+
 func TestTalkDoesNotClipFastAnswersOrLoseAnInterruption(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var log []voicelink.Line

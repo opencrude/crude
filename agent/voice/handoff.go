@@ -499,6 +499,12 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				}
 				break
 			}
+			// Strip words already handed off before deciding who speaks.
+			// If the service reworded that prefix, keep only the newer deltas.
+			if e.Kind == EventHeard && e.ItemID == "" && e.Final && d.taken != "" {
+				e.Text, _ = cutSpoken(e.Text, d.taken)
+				d.taken = ""
+			}
 			// A delayed final for the original caller is not an interruption.
 			continuation := e.Kind == EventHeard && reply.started && (held.until == nil || e.Final) && slices.ContainsFunc(d.turns[d.cut:], func(t utterance) bool { return !t.Assistant && !t.final && t.id == e.ItemID })
 			if e.Kind == EventSpeechStarted || e.Kind == EventHeard && !continuation && e.Text != "" {

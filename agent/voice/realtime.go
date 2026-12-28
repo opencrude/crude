@@ -141,7 +141,9 @@ func (c *Client) newRealtime(conn *websocket.Conn) *realtime {
 		}
 		return nil
 	}
-	r.closer = func() error { return conn.Close(websocket.StatusNormalClosure, "") }
+	// Hangup joins this call before shell detach. Do not wait for a peer
+	// that may no longer be able to acknowledge a WebSocket close.
+	r.closer = conn.CloseNow
 	r.abort = conn.CloseNow
 	go beat(conn, r.done)
 	return r

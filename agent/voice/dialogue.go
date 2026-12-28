@@ -64,12 +64,6 @@ func (d *dialogue) add(e Event) error {
 	if e.ItemID != "" && d.seen["item:"+e.ItemID] {
 		return nil
 	}
-	if !assistant && e.ItemID == "" && e.Final && d.taken != "" {
-		// This caption repeats the words that were already handed over. If it
-		// has other words for them, the captions since then are the rest.
-		e.Text, _ = cutSpoken(e.Text, d.taken)
-		d.taken = ""
-	}
 	i := slices.IndexFunc(d.turns, func(t utterance) bool { return !t.final && t.Assistant == assistant && t.id == e.ItemID })
 	if i < 0 {
 		if e.Text == "" && e.Kind != EventSpeechStarted && e.ItemID == "" {

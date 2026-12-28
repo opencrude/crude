@@ -63,7 +63,7 @@ func (c *Client) dialLive(ctx context.Context, config ConversationConfig) (Conve
 		}
 		return nil
 	}
-	l.closer = func() error { return conn.Close(websocket.StatusNormalClosure, "") }
+	l.closer = conn.CloseNow
 	if err := l.send(ctx, map[string]any{"setup": liveSetup(config)}); err != nil {
 		_ = l.closer()
 		return nil, err

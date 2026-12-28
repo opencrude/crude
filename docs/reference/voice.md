@@ -145,8 +145,10 @@ The ChatGPT service sends the final caption of the person together with its
 own next words. After "stop" it stays silent, so that caption can come many
 seconds late. A request is therefore also complete when the service asked for
 work, the microphone was quiet for 700 ms and no more captions came
-(`dialogue.take`). The late caption adds only the words after them. Without
-the service's request a partial caption never starts work.
+(`dialogue.take`). Before it checks for an interruption, Crude removes the
+words it already sent. A late copy cannot cut off the answer. A correction
+can interrupt it and only the new words go to the agent. Without the
+service's request a partial caption never starts work.
 
 Crude closes a hand-off that needs no spoken result with
 `Conversation.Settle`. The model only knows that text. As speakable text it
@@ -452,6 +454,11 @@ the activity.
 
 Audio on the stream is mono 16-bit PCM at 24 kHz (`audio.LinkRate`) in 20 ms
 frames. The core resamples for services at other rates.
+
+On hangup, the core closes the provider socket without waiting for a
+WebSocket close reply. It still closes the media connection and joins the
+call before it confirms shell detach. A stalled provider cannot use the
+[shell cleanup deadline](core-client-protocol.md) for its close handshake.
 
 ## Sound devices
 
