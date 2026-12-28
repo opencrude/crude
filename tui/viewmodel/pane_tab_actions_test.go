@@ -28,8 +28,12 @@ func TestEmptyPaneRailAndBodyShareLayoutCommands(t *testing.T) {
 		tab := app.Win.ActiveTab().ID
 		paneOpenTabMenu(t, app, tab)
 		tabs, ok := menuSection(app.LastContextMenu, "Tabs")
-		if !ok || len(tabs.Items) < 2 || tabs.Items[0].Label != "Close this tab" || tabs.Items[1].Label != "Close other tabs" {
-			t.Fatal("tab close actions are not first")
+		var labels []string
+		for _, item := range tabs.Items {
+			labels = append(labels, item.Label)
+		}
+		if want := []string{"Close this tab", "Close other tabs", "Close all tabs", "Close tabs to the left", "Close tabs to the right"}; !ok || !slices.Equal(labels, want) {
+			t.Fatalf("the tab menu starts with %q, want %q", labels, want)
 		}
 		paneJourneyKey(app, tea.KeyEsc, 0)
 		group := paneJourneyEmptySplit(t, app, ui.Horizontal)
@@ -258,7 +262,7 @@ func TestPaneTabsMenuMixedBatchCancelAndResume(t *testing.T) {
 		t.Fatal("opening a tab menu selected the clicked tab")
 	}
 	checkTabsSection(t, app, "Close other tabs", "Close tabs to the left", "Close tabs to the right", "Close all tabs")
-	paneChooseMenuPath(t, app, true, "Close tabs", "Close tabs to the right")
+	paneChooseMenu(t, app, "Close tabs to the right", true)
 	if app.editor.dirtyPromptPath != dirtyPath || !dirty.Modified() || app.Win.GroupOf(later) != group || app.Win.GroupOf(tail) != group {
 		t.Fatal("batch did not stop at the dirty tab before closing later tabs")
 	}
@@ -267,7 +271,7 @@ func TestPaneTabsMenuMixedBatchCancelAndResume(t *testing.T) {
 		t.Fatal("Cancel did not preserve the dirty tab and the rest of the batch")
 	}
 	paneOpenTabMenu(t, app, clicked)
-	paneChooseMenuPath(t, app, false, "Close tabs", "Close tabs to the right")
+	paneChooseMenu(t, app, "Close tabs to the right", false)
 	paneJourneyKey(app, 'd', 0)
 	if app.EditorState.Tabs[dirtyPath] != nil || app.EditorState.Tabs[tailPath] != nil ||
 		app.Win.IndexOf(later) >= 0 || !app.AgentView.IsHidden("later") {
@@ -306,7 +310,7 @@ func TestPaneTabsMenuKeepsAgentDescendantInAnotherPane(t *testing.T) {
 	app.Win.MoveTabToGroup(childTab, sibling, 0)
 	app.focusMainGroup(sibling)
 	paneOpenTabMenu(t, app, parentTab)
-	paneChooseMenuPath(t, app, false, "Close tabs", "Close all tabs")
+	paneChooseMenu(t, app, "Close all tabs", false)
 	app.syncAgentWindowTabs()
 	_ = app.View()
 	if app.Win.IndexOf(parentTab) >= 0 || !app.AgentView.IsHidden("parent") {
@@ -343,7 +347,7 @@ func TestPaneTabsMenuResumedBatchSkipsTabMovedToSibling(t *testing.T) {
 	neighbor := app.Win.SplitGroup(group, ui.Horizontal, false)
 	app.focusMainGroup(group)
 	paneOpenTabMenu(t, app, anchor)
-	paneChooseMenuPath(t, app, false, "Close tabs", "Close tabs to the right")
+	paneChooseMenu(t, app, "Close tabs to the right", false)
 	if app.editor.dirtyPromptPath != dirtyPath {
 		t.Fatal("batch did not open the dirty decision")
 	}
@@ -370,7 +374,7 @@ func TestPaneTabsMenuClosesComparisonWithoutFollowingItsSource(t *testing.T) {
 	app.Win.MoveTabToGroup(source, neighbor, 0)
 	app.focusMainGroup(group)
 	paneOpenTabMenu(t, app, left)
-	paneChooseMenuPath(t, app, false, "Close tabs", "Close tabs to the right")
+	paneChooseMenu(t, app, "Close tabs to the right", false)
 	if app.Win.IndexOf(review.tab) >= 0 || app.git.reviews[review.tab] != nil ||
 		app.Win.GroupOf(source) != neighbor || app.Win.ActiveGroup() != group ||
 		app.Win.ActiveTab() == nil || app.Win.ActiveTab().ID != left {
@@ -455,7 +459,7 @@ func checkTabsSection(t *testing.T, app *App, labels ...string) {
 			}
 			for _, label := range labels {
 				if !slices.ContainsFunc(section.Items, func(item ui.ContextMenuItem) bool { return item.Label == label }) {
-					menuItem(t, menuItem(t, app.LastContextMenu, "Close tabs").Submenu, label)
+					t.Fatalf("%q is not a direct action of the Tabs section", label)
 				}
 			}
 			return

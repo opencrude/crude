@@ -182,11 +182,7 @@ func TestTabContextCloseReleasesStripFocus(t *testing.T) {
 			if app.LastContextMenu == nil {
 				t.Fatal("tab context menu did not open")
 			}
-			if action == "Close tabs to the right" {
-				paneChooseMenuPath(t, app, false, "Close tabs", action)
-			} else {
-				paneChooseMenu(t, app, action, false)
-			}
+			paneChooseMenu(t, app, action, false)
 			if app.overlayHost.IsOpen(ui.OverlayContextMenu) {
 				t.Fatal("tab action left its menu open")
 			}

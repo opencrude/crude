@@ -664,7 +664,7 @@ editor/chat facts. Workspace status remains workspace-owned.
 | Arrange tab beside any exact pane or mixed-axis subtree | Tab context menu **Move beside a pane** / palette **Move Tab Beside a Pane…** → layout scope → Left / Right / Above / Below; leaf scopes also offer **Move into this pane** |
 | Split a containing subtree, initially empty | **Layout → Split containing layout** → this pane / containing layout / entire layout → edge |
 | Move active tab to next/previous pane; Merge all panes | Command palette and tab context menu **Move to pane** or **Layout** |
-| Close tabs in the clicked tab's pane | **Close this tab** precedes **Close other tabs**. **Close tabs** contains left, right, and all tabs. |
+| Close tabs in the clicked tab's pane | **Close this tab**, other, all, left and right tabs, all in the first level of the menu. |
 | Reorder selected tab inside its group | Palette Move Tab Left/Right in Group |
 | Open File | Ctrl+O, Ctrl+Alt+P → Open File, or the tab strip's context menu |
 | Start or restore an agent in a pane | Right-click a tab, the blank tab strip or an empty pane → **Agents**: **New agent**, **New incognito agent**, **New agent with** (search the roles and profiles that can lead a session; Errand is never started twice) and **Restore agent** (search minimized agents, then earlier agents, each with its state). The agent opens in the clicked pane. Incognito is on before the agent appears. The palette offers the same commands. |

@@ -332,11 +332,7 @@ func TestPaneContextGroupTabCloseSafety(t *testing.T) {
 			app.focusMainGroup(neighbor)
 			_ = app.View()
 			paneOpenTabMenu(t, app, clicked)
-			if label == "Close tabs to the right" {
-				paneChooseMenuPath(t, app, true, "Close tabs", label)
-			} else {
-				paneChooseMenu(t, app, label, true)
-			}
+			paneChooseMenu(t, app, label, true)
 			if app.editor.dirtyPromptPath != paths[2] || !dirty.Modified() || app.EditorState.Tabs[paths[3]] == nil {
 				t.Fatal("bulk close bypassed dirty decision or continued past it")
 			}
@@ -352,11 +348,7 @@ func TestPaneContextGroupTabCloseSafety(t *testing.T) {
 				t.Fatal("Cancel should not reopen tabs already closed before the prompt")
 			}
 			paneOpenTabMenu(t, app, clicked)
-			if label == "Close tabs to the right" {
-				paneChooseMenuPath(t, app, false, "Close tabs", label)
-			} else {
-				paneChooseMenu(t, app, label, false)
-			}
+			paneChooseMenu(t, app, label, false)
 			paneJourneyKey(app, 'd', 0)
 			if app.EditorState.Tabs[paths[2]] != nil || app.EditorState.Tabs[paths[3]] != nil || app.EditorState.Tabs[paths[1]] == nil || app.EditorState.Tabs[paths[4]] == nil || ws.AgentMgr.Node("keep-agent") == nil {
 				t.Fatal("confirmed bulk close crossed group/resource boundary or did not resume")
@@ -399,7 +391,7 @@ func TestPaneContextCloseLeftSavedAndAll(t *testing.T) {
 			if tc.label == "Close saved files" {
 				paneChooseMenu(t, app, tc.label, true)
 			} else {
-				paneChooseMenuPath(t, app, true, "Close tabs", tc.label)
+				paneChooseMenu(t, app, tc.label, true)
 			}
 			if got := app.editor.dirtyPromptPath == paths[2]; got != tc.prompt {
 				t.Fatalf("dirty prompt = %v, want %v", got, tc.prompt)

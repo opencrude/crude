@@ -735,11 +735,9 @@ func (m *App) paneTabCloseSection(owner paneMenuOwner) ui.ContextMenuSection {
 		{Label: "Close this tab", Detail: shortcut, Disabled: !tab.Closable,
 			Action: owner.action(m, func() { m.runDetachedAsyncCmd(m.handleAgentTabClose(m.Win.IndexOf(owner.tab))) })},
 		{Label: "Close other tabs", Action: func() { m.closePaneTabs(owner, paneCloseOthers) }},
-		ui.MenuGroup("Close tabs",
-			ui.ContextMenuItem{Label: "Close tabs to the left", Action: func() { m.closePaneTabs(owner, paneCloseLeft) }},
-			ui.ContextMenuItem{Label: "Close tabs to the right", Action: func() { m.closePaneTabs(owner, paneCloseRight) }},
-			ui.ContextMenuItem{Label: "Close all tabs", Action: func() { m.closePaneTabs(owner, paneCloseAll) }},
-		),
+		{Label: "Close all tabs", Action: func() { m.closePaneTabs(owner, paneCloseAll) }},
+		{Label: "Close tabs to the left", Action: func() { m.closePaneTabs(owner, paneCloseLeft) }},
+		{Label: "Close tabs to the right", Action: func() { m.closePaneTabs(owner, paneCloseRight) }},
 	}}
 }
 
