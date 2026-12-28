@@ -1,3 +1,9 @@
+// The binding sets _POSIX_C_SOURCE. Request Darwin's malloc types before
+// allocator.h includes the first system header.
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE 1
+#endif
+
 #include "allocator.h"
 #include "tree_sitter/api.h"
 

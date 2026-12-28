@@ -96,7 +96,8 @@ CRUDE_TEST_TERMINAL_SCALE=1 go test ./workspace/terminalruntime \
 Its live Go heap and raw range sizes are not peak native RSS or model tokens.
 Native Windows and macOS jobs also check directory identity without list access
 on every push and pull request. Windows checks that a parent listing lock does
-not mask a deletion.
+not mask a deletion. The macOS job also builds the bundled Tree-sitter binding
+against the runner's SDK without extra compiler flags.
 On Windows, the remote access test that listens on the network needs
 `CRUDE_TEST_NETWORK=1`: Windows Firewall asks about each new test program.
 To test a second disk, set `CRUDE_TEST_PROJECT_VOLUME` to a writable absolute

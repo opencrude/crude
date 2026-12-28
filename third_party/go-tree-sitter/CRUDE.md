@@ -9,6 +9,8 @@ Crude changes:
 - Allocate in C and count the bytes that a thread holds (`HeldBytes`), so that a
   parse can have a memory limit. Upstream called Go for each allocation of the
   library. Its `SetAllocator` is gone; Crude never set another allocator.
+  On macOS, only `allocator.c` requests Darwin extensions so the SDK declares
+  the types used by `<malloc/malloc.h>` under the binding's POSIX flags.
 - Give scanner states 64 spare bytes and drop a state that is still too large.
   Upstream asserts, which ends the process. The YAML scanner writes 1,026 bytes
   for 254 nested lists, so opening such a file ended the core and all sessions.
