@@ -33,7 +33,7 @@ func (m *App) openGitCommitDiagnostics(target gitRefTarget) {
 	}
 	paths := m.git.panel.CommitPaths()
 	if len(paths) == 0 {
-		m.reportGitRefError(errors.New("there are no changes to commit"))
+		m.gitRefused("Could not commit", errors.New("there are no changes to commit"))
 		return
 	}
 	items := []ui.ContextMenuItem{
@@ -100,11 +100,11 @@ func (m *App) promptGitCommitTest(target gitRefTarget) {
 	}
 	if run := m.git.testRun; run != nil {
 		if run.id == "" {
-			m.reportGitRefError(errors.New("a test terminal is starting"))
+			m.gitRefused("Could not run the test", errors.New("a test terminal is starting"))
 			return
 		}
 		if _, present := m.terminalInfo(run.id); present {
-			m.reportGitRefError(errors.New("Close the previous test terminal before running another test"))
+			m.gitRefused("Could not run the test", errors.New("Close the previous test terminal before running another test"))
 			m.focusTerminal(run.id)
 			return
 		}
@@ -126,7 +126,7 @@ func (m *App) promptGitCommitTest(target gitRefTarget) {
 func (m *App) startGitCommitTest(target gitRefTarget, args []string) tea.Cmd {
 	service := m.terminalService()
 	if service == nil {
-		m.reportGitRefError(errors.New("Terminals are unavailable. No tests ran"))
+		m.gitRefused("Could not run the test", errors.New("Terminals are unavailable. No tests ran"))
 		return nil
 	}
 	run := &gitCommitTestRun{target: target, earlyExit: make(map[string]struct{})}
@@ -202,7 +202,7 @@ func (m *App) applyGitCommitTestCreated(msg gitCommitTestCreatedMsg) tea.Cmd {
 	info, present := m.terminalInfo(run.id)
 	if !present {
 		m.git.testRun = nil
-		m.reportGitRefError(errors.New("the test terminal closed. No result is available"))
+		m.gitRefused("Could not run the test", errors.New("the test terminal closed. No result is available"))
 		return nil
 	}
 	if !info.Alive || msg.lease.Generation == 0 {

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crude/types/usertext"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -18,8 +19,8 @@ import (
 // prepareApplicationSettings retains private committed snapshots only in this
 // closure. Responses never transport credentials or authorize publication.
 func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response), bool) {
-	bad := func(code, message string) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response), bool) {
-		return func(context.Context) coreprotocol.Response { return rpccall.Fault(request, code, message) }, nil, true
+	bad := func(code string, err error) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response), bool) {
+		return func(context.Context) coreprotocol.Response { return rpccall.FaultOf(request, code, err) }, nil, true
 	}
 	var operation func(context.Context) (setting.App, coreprotocol.Value, error)
 	var publishApp bool
@@ -28,17 +29,17 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 	case coreprotocol.AccountChange:
 		var in coreprotocol.AccountChangeRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		before, exists := a.ws.AllAccounts()[in.ID]
 		if in.ID == "" {
-			return bad("invalid_request", "account identity is required")
+			return bad("invalid_request", errors.New("account identity is required"))
 		}
 		if in.BeforeRevision != "" && (!exists || in.BeforeRevision != entityRevision(before)) {
-			return bad("stale_revision", setting.ErrAccountChanged.Error())
+			return bad("stale_revision", setting.ErrAccountChanged)
 		}
 		if (in.After == nil || in.ForgetCompaction) && !exists {
-			return bad("account_changed", "The account changed. Review it and try again.")
+			return bad("account_changed", usertext.InputError("The account changed. Review it and try again."))
 		}
 		change := setting.AccountChange{ID: in.ID, ProviderID: before.ProviderID, RemovalPreview: in.RemovalPreview, ForgetCompaction: in.ForgetCompaction}
 		change.RequireMatch = in.BeforeRevision != ""
@@ -48,24 +49,24 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 		}
 		if in.After != nil {
 			if in.After.ID != in.ID {
-				return bad("invalid_request", "account identity differs")
+				return bad("invalid_request", errors.New("account identity differs"))
 			}
 			after, err := resolveAccount(*in.After, before)
 			if err != nil {
-				return bad("invalid_request", err.Error())
+				return bad("invalid_request", err)
 			}
 			change.After = &after
 			change.ProviderID = after.ProviderID
 			if exists && !reflect.DeepEqual(before.Connection.OpenRouter, after.Connection.OpenRouter) && !change.RequireMatch {
-				return bad("stale_revision", setting.ErrAccountChanged.Error())
+				return bad("stale_revision", setting.ErrAccountChanged)
 			}
 			if change.DisconnectsChatGPT() && in.BeforeRevision != entityRevision(before) {
-				return bad("account_changed", "The sign-in changed. Open the account again.")
+				return bad("account_changed", usertext.InputError("The sign-in changed. Open the account again."))
 			}
 		}
 		commit := a.ws.OnAppAccountCommit
 		if commit == nil {
-			return bad("settings_unavailable", "application account persistence unavailable")
+			return bad("settings_unavailable", errors.New("application account persistence unavailable"))
 		}
 		operation = func(ctx context.Context) (setting.App, coreprotocol.Value, error) {
 			s, err := commit(change)
@@ -78,21 +79,21 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 	case coreprotocol.ApplicationPreferencesSave:
 		var in coreprotocol.ApplicationPreferencesRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		before := a.ws.AppDefaults()
 		if err := setting.ValidateEdits(setting.App{}, in.Edits); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		if err := setting.ValidateAnalysisEdits(setting.ScopeApplication, in.Edits); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		if err := setting.ValidatePredictionEdits(setting.ScopeApplication, in.Edits); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		for _, edit := range in.Edits {
 			if len(edit.Path) == 0 || edit.Path[0] == "accounts" || edit.Path[0] == "capabilities" && (len(edit.Path) < 2 || edit.Path[1] != "acquisition") {
-				return bad("invalid_request", "accounts and capabilities require entity operations")
+				return bad("invalid_request", errors.New("accounts and capabilities require entity operations"))
 			}
 		}
 		// Secrets never enter the ordinary projection. Keep leaves the stored
@@ -101,7 +102,10 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 		privateEdits = slices.DeleteFunc(privateEdits, func(e setting.Edit) bool { return slices.Equal(e.Path, []string{"network", "proxy_url"}) })
 		proxy, err := resolveSecret(in.ProxyURL, before.Network.ProxyURL)
 		if err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
+		}
+		if proxy, err = setting.RestoreProxyPassword(proxy, before.Network.ProxyURL); err != nil {
+			return bad("invalid_request", err)
 		}
 		if !in.ProxyURL.Keep {
 			raw, _ := json.Marshal(proxy)
@@ -109,7 +113,7 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 		}
 		commit := a.ws.OnAppPreferencesCommit
 		if commit == nil {
-			return bad("settings_unavailable", "application persistence unavailable")
+			return bad("settings_unavailable", errors.New("application persistence unavailable"))
 		}
 		operation = func(ctx context.Context) (setting.App, coreprotocol.Value, error) {
 			s, err := commit(privateEdits)
@@ -121,7 +125,7 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 		appCommit := a.ws.OnAppPreferencesCommit
 		var in coreprotocol.CapabilityActionRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		overlayCommit := a.ws.PrepareCapabilityOverlayCommit(in.Action)
 		effectiveBefore := a.ws.LoadAppSettings()
@@ -134,16 +138,16 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 		}
 		if in.Action.Operation == "save-connection" || in.Action.Operation == "test" {
 			if err := resolveConnectionSecrets(&in, secretBefore); err != nil {
-				return bad("invalid_request", err.Error())
+				return bad("invalid_request", err)
 			}
 		}
 		if in.Action.Operation == "save-source" {
 			if in.Action.Source == nil || in.Action.Source.ID != in.Action.ID {
-				return bad("invalid_request", "source identity differs")
+				return bad("invalid_request", errors.New("source identity differs"))
 			}
 			location, err := resolveSecret(in.SourceLocation, secretBefore.Sources[in.Action.ID].Location)
 			if err != nil {
-				return bad("invalid_request", err.Error())
+				return bad("invalid_request", err)
 			}
 			in.Action.Source.Location = location
 		}
@@ -158,7 +162,7 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 			return overlayCommit(ctx, before, after, scope)
 		})
 		if err != nil {
-			return bad("capability_unavailable", err.Error())
+			return bad("capability_unavailable", err)
 		}
 		publishApp = in.Action.Scope == captypes.ScopeApplication
 		switch request.Method {
@@ -182,11 +186,11 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 	case coreprotocol.SkillInput:
 		var in coreprotocol.SkillInputRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		run, err := a.ws.PrepareSkillActivation(in.AgentID, in.ID, in.Arguments)
 		if err != nil {
-			return bad("agent_missing", err.Error())
+			return bad("agent_missing", err)
 		}
 		operation = func(ctx context.Context) (setting.App, coreprotocol.Value, error) {
 			input, e := run(ctx)
@@ -212,11 +216,11 @@ func (a *actor) prepareApplicationSettings(request coreprotocol.Request) (func(c
 			retained, value, err = operation(ctx)
 			if err != nil {
 				if errors.Is(err, setting.ErrAccountChanged) {
-					out = rpccall.Fault(request, "stale_revision", err.Error())
+					out = rpccall.FaultOf(request, "stale_revision", err)
 				} else if capabilityFailure != nil {
-					out = rpccall.Fault(request, "capability_failed", capabilityFailure(err))
+					out = rpccall.FaultOf(request, "capability_failed", usertext.InputError(capabilityFailure(err)))
 				} else {
-					out = rpccall.Fault(request, "settings_failed", err.Error())
+					out = rpccall.FaultOf(request, "settings_failed", err)
 				}
 				return
 			}

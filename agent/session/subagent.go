@@ -674,6 +674,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 	childTempDir := r.childTempDir(spec.ID)
 	a.AsyncMgr = commandrun.NewWithLogger(r.session.logger)
 	a.AsyncMgr.SetShell(r.session.agentShell)
+	a.AsyncMgr.SetRoute(r.session.route())
 	a.CommandShell = r.session.agentShell
 	if err := a.AsyncMgr.SetTempDir(childTempDir); err != nil {
 		if subDB != nil {
@@ -1173,6 +1174,7 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 	childTempDir := r.childTempDir(spec.ID)
 	live.AsyncMgr = commandrun.NewWithLogger(r.session.logger)
 	live.AsyncMgr.SetShell(r.session.agentShell)
+	live.AsyncMgr.SetRoute(r.session.route())
 	live.CommandShell = r.session.agentShell
 	recoveryAsync = live.AsyncMgr
 	if err := live.AsyncMgr.SetTempDir(childTempDir); err != nil {

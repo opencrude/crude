@@ -214,7 +214,7 @@ func TestUpdateActionsRemainUsableAcrossSizeAndThemeChanges(t *testing.T) {
 		host.Focus(DetailID)
 		host.Paint(buf)
 		tokens := ui.NewTokenSet(theme.DefaultLight())
-		c := buf.Get(r.X, s.actions.Bounds().Y+r.Y)
+		c := buf.Get(r.X+2, s.actions.Bounds().Y+r.Y) // the first letter in the brackets
 		if !c.FG.Equal(tokens.Color(ui.ColorAccent)) || !c.BG.Equal(tokens.Color(ui.ColorPopupBg)) {
 			t.Fatal("the update button kept the previous theme")
 		}

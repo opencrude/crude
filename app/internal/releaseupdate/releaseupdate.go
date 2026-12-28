@@ -466,7 +466,7 @@ func openDownload(ctx context.Context, url, accept string) (io.ReadCloser, error
 	}
 	request.Header.Set("Accept", accept)
 	request.Header.Set("User-Agent", "crude/"+buildinfo.Version)
-	response, err := network.NewClient(0).Do(request)
+	response, err := network.Application.Client(0).Do(request)
 	if err != nil {
 		return nil, err
 	}

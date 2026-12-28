@@ -596,7 +596,7 @@ func TestChatReplyUsesDocumentHeadings(t *testing.T) {
 	settings.MarkdownHeadings = "text"
 	app.applyEditorSettings(settings)
 	app.paintShellFrame()
-	if got := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(got, "Heading rendering") || strings.Contains(got, "###") {
+	if got := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(got, "### Heading rendering") {
 		t.Fatalf("retained stale heading %q", got)
 	}
 }

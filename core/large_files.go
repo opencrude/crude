@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crude/types/usertext"
 	"errors"
 	"fmt"
 	"io"
@@ -16,7 +17,7 @@ import (
 )
 
 func fileChanged() error {
-	return &coreprotocol.Fault{Code: coreprotocol.FaultFileChanged, Message: "The file changed on disk after Crude read it. Open it again to see the change."}
+	return coreprotocol.NewFault(coreprotocol.FaultFileChanged, usertext.InputError("The file changed on disk after Crude read it. Open it again to see the change."))
 }
 
 // largeFilePath checks a path for a ranged read or a spliced write: inside

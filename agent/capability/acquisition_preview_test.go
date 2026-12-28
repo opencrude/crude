@@ -135,7 +135,7 @@ func TestReviewedAcquisitionIsPassiveAndRejectsChangedPreimage(test *testing.T) 
 	if _, err := skills.Create(directory, "guide", "Review the actual outcome before claiming success."); err != nil {
 		test.Fatal(err)
 	}
-	service, err := New(root, filepath.Join(root, "cache"), nil)
+	service, err := New(root, filepath.Join(root, "cache"), nil, nil)
 	if err != nil {
 		test.Fatal(err)
 	}

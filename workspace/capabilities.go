@@ -58,7 +58,7 @@ func (w *Workspace) ensureCapabilities(ctx context.Context) error {
 		return errors.New("application capability storage is unavailable")
 	}
 	cache := filepath.Join(home, buildinfo.DataDir(), "capabilities", "artifacts")
-	service, err := capability.New(w.RootPath, cache, w.WorkspaceDB.DB)
+	service, err := capability.New(w.RootPath, cache, w.WorkspaceDB.DB, w.route)
 	if err != nil {
 		return err
 	}

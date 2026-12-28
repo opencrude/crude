@@ -137,8 +137,8 @@ func (c *Client) cancelJob(caller, run context.Context, cancelRun context.Cancel
 	var result coreprotocol.BoolResult
 	err := c.callJoined(cleanup, workspaceID, coreprotocol.CancelRequest, randomID(),
 		&coreprotocol.CancelRequestPayload{RequestID: id}, &result, nil, nil, nil)
-	if err == nil && result.Error != "" {
-		err = errors.New(result.Error)
+	if err == nil && result.Error != nil {
+		err = result.Error
 	}
 	if err != nil {
 		cancelRun()

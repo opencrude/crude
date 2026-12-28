@@ -41,6 +41,8 @@ type Command struct {
 	Env []string
 	// Unset names variables that the program does not inherit.
 	Unset []string
+	// Proxy is the proxy choice of the workspace that starts the program.
+	Proxy network.Proxy
 	// OwnReads is a program that Crude offers no file reads.
 	OwnReads bool
 	// NoPictures is a program that drops the pictures of a prompt.
@@ -455,7 +457,7 @@ func (in *Installer) download(ctx context.Context, address string, file *os.File
 	if err != nil {
 		return "", err
 	}
-	response, err := httpsOnly(in.Client).Do(request)
+	response, err := httpsOnly(ctx, in.Client).Do(request)
 	if err != nil {
 		return "", err
 	}
@@ -616,9 +618,9 @@ func writeMember(target string, source io.Reader, mode os.FileMode) error {
 
 // httpsOnly returns client, or a client with Crude's network settings (proxy
 // and TLS), that refuses a redirect away from https.
-func httpsOnly(client *http.Client) *http.Client {
+func httpsOnly(ctx context.Context, client *http.Client) *http.Client {
 	if client == nil {
-		client = network.NewClient(0)
+		client = network.RouteOf(ctx).Client(0)
 	}
 	copied := *client
 	next := client.CheckRedirect

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crude/types/usertext"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"crude/internal/network"
 	"crude/workspace/terminalruntime"
 
 	"crude/agent/hostshell"
@@ -134,6 +136,12 @@ func publicWorkspaceOverrides(value setting.WorkspaceOverrides) setting.Workspac
 	if len(value.Capabilities) != 0 {
 		value.Capabilities = publicCapabilityOverrides(value.Capabilities)
 	}
+	if stored := setting.StoredWorkspaceProxy(value); stored != (network.Proxy{}) {
+		stored.URL = setting.PublicProxyURL(stored.URL)
+		value.Network, _ = json.Marshal(stored)
+	} else {
+		value.Network = nil
+	}
 	return value
 }
 
@@ -210,7 +218,7 @@ func publicAppWithPresence(value setting.App, presence map[string]coreprotocol.C
 	var out setting.App
 	_ = json.Unmarshal(raw, &out)
 	out.Accounts = nil
-	out.Network.ProxyURL = publicURL(out.Network.ProxyURL)
+	out.Network.ProxyURL = setting.PublicProxyURL(out.Network.ProxyURL)
 	out.Capabilities = publicCapabilities(out.Capabilities, presence)
 	return out
 }
@@ -352,13 +360,13 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 	result := func(value coreprotocol.Value) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response), bool) {
 		return func(context.Context) coreprotocol.Response { return rpccall.RespondValue(request, value) }, nil, true
 	}
-	bad := func(code, message string) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response), bool) {
-		return func(context.Context) coreprotocol.Response { return rpccall.Fault(request, code, message) }, nil, true
+	bad := func(code string, err error) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response), bool) {
+		return func(context.Context) coreprotocol.Response { return rpccall.FaultOf(request, code, err) }, nil, true
 	}
 	switch request.Method {
 	case coreprotocol.SettingsFetch:
 		if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		out, _ := a.captureSettings()
 		manager := a.ws.TermMgr
@@ -373,43 +381,43 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 	case coreprotocol.SessionSettingsRead:
 		var in coreprotocol.SessionSettingsRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		backend := a.ws.BackendSession(in.SessionID)
 		if backend == nil {
-			return bad("session_missing", "exact session is not open")
+			return bad("session_missing", errors.New("exact session is not open"))
 		}
 		return result(wire(publicSessionSet(backend.SettingsSnapshots())))
 	case coreprotocol.AccountModels:
 		var in coreprotocol.AccountModelsRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		before, exists := a.ws.AllAccounts()[in.AccountID]
 		account := before
 		if in.Draft == nil {
 			if !exists {
-				return bad("account_missing", "selected account is unavailable")
+				return bad("account_missing", errors.New("selected account is unavailable"))
 			}
 		} else {
 			if in.Draft.ID != in.AccountID {
-				return bad("invalid_request", "draft account identity differs from query owner")
+				return bad("invalid_request", errors.New("draft account identity differs from query owner"))
 			}
 			draft, err := resolveAccount(*in.Draft, before)
 			if err != nil {
-				return bad("invalid_request", err.Error())
+				return bad("invalid_request", err)
 			}
 			account = draft
 		}
 		if in.OpenRouterModel != nil {
 			if !account.SupportsOpenRouter() {
-				return bad("invalid_request", "Select an OpenRouter account.")
+				return bad("invalid_request", usertext.InputError("Select an OpenRouter account."))
 			}
 			fetch := a.ws.PrepareOpenRouterDirectory(account, *in.OpenRouterModel)
 			return func(ctx context.Context) coreprotocol.Response {
 				directory, err := fetch(ctx)
 				if err != nil {
-					return rpccall.Fault(request, "directory_failed", "Could not list providers. Check the account connection.")
+					return rpccall.FaultOf(request, "directory_failed", usertext.InputError("Could not list providers. Check the account connection."))
 				}
 				return rpccall.Respond(request, coreprotocol.AccountModelsResult{Directory: &directory})
 			}, nil, true
@@ -428,19 +436,19 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			if err != nil {
 				if provider.IsAgentAddress(account.Connection.ProviderURL) {
 					// The agent program says what it needs, such as a sign-in.
-					return rpccall.Fault(request, "models_failed", err.Error())
+					return rpccall.FaultOf(request, "models_failed", err)
 				}
-				return rpccall.Fault(request, "models_failed", "Cannot fetch models. Check the account connection.")
+				return rpccall.FaultOf(request, "models_failed", usertext.InputError("Cannot fetch models. Check the account connection."))
 			}
 			return rpccall.Respond(request, coreprotocol.AccountModelsResult{Models: models})
 		}, nil, true
 	case coreprotocol.AccountAgentSessions:
 		var in coreprotocol.AccountAgentSessionsRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		if _, exists := a.ws.AllAccounts()[in.AccountID]; !exists {
-			return bad("account_missing", "selected account is unavailable")
+			return bad("account_missing", errors.New("selected account is unavailable"))
 		}
 		operation := a.ws.PrepareAgentSessions(in.AccountID)
 		return func(ctx context.Context) coreprotocol.Response {
@@ -449,7 +457,7 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			}
 			sessions, err := operation(ctx)
 			if err != nil {
-				return rpccall.Fault(request, "agent_sessions_failed", err.Error())
+				return rpccall.FaultOf(request, "agent_sessions_failed", err)
 			}
 			out := coreprotocol.AccountAgentSessionsResult{Sessions: make([]coreprotocol.AgentSessionView, 0, len(sessions))}
 			for _, item := range sessions {
@@ -464,36 +472,72 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 	case coreprotocol.HistoryPage:
 		var in coreprotocol.HistoryPageRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		ws := a.ws
 		return func(ctx context.Context) coreprotocol.Response {
 			page, err := ws.HistoryPage(ctx, in.Query)
 			if err != nil {
-				return rpccall.Fault(request, "history_page_failed", err.Error())
+				return rpccall.FaultOf(request, "history_page_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.HistoryPageResult{Page: page})
 		}, nil, true
 	case coreprotocol.HistoryRead:
 		var in coreprotocol.HistoryReadRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		ws := a.ws
 		return func(ctx context.Context) coreprotocol.Response {
 			preview, err := ws.HistoryRead(ctx, in.Entry)
 			if err != nil {
-				return rpccall.Fault(request, "history_read_failed", err.Error())
+				return rpccall.FaultOf(request, "history_read_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.HistoryReadResult{Preview: preview})
+		}, nil, true
+	case coreprotocol.AccountRedeemSignIn:
+		var in coreprotocol.AccountSignInRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err)
+		}
+		return func(ctx context.Context) coreprotocol.Response {
+			creds, err := provider.RedeemChatGPTCode(ctx, provider.ChatGPTCode{Code: in.Code, RedirectURI: in.RedirectURI, Verifier: in.Verifier})
+			if err != nil {
+				return rpccall.FaultOf(request, coreprotocol.FaultSignIn, err)
+			}
+			return rpccall.Respond(request, coreprotocol.AccountSignInResult{OAuth: *creds})
+		}, nil, true
+	case coreprotocol.ProxyCheck:
+		var in coreprotocol.ProxyCheckRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err)
+		}
+		stored := a.ws.AppDefaults().Network.ProxyURL
+		if in.Scope == setting.ScopeWorkspace {
+			stored = setting.StoredWorkspaceProxy(a.ws.LoadWorkspaceOverrides()).URL
+		}
+		if in.Proxy != nil {
+			restored, err := setting.RestoreProxyPassword(in.Proxy.URL, stored)
+			if err != nil {
+				return bad(coreprotocol.FaultProxyCheck, err)
+			}
+			in.Proxy.URL = restored
+		}
+		check := a.ws.PrepareProxyCheck(in.Proxy)
+		return func(ctx context.Context) coreprotocol.Response {
+			result, err := check(ctx)
+			if err != nil {
+				return rpccall.FaultOf(request, coreprotocol.FaultProxyCheck, err)
+			}
+			return rpccall.Respond(request, coreprotocol.ProxyCheckResult{Host: result.Host, Proxy: result.Proxy, Milliseconds: result.Took.Milliseconds()})
 		}, nil, true
 	case coreprotocol.AccountPlanUsage:
 		var in coreprotocol.AccountPlanUsageRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		if _, exists := a.ws.AllAccounts()[in.AccountID]; !exists {
-			return bad("account_missing", "selected account is unavailable")
+			return bad("account_missing", errors.New("selected account is unavailable"))
 		}
 		operation := a.ws.PreparePlanUsage(in.AccountID, in.Read)
 		return func(ctx context.Context) coreprotocol.Response {
@@ -502,20 +546,20 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			}
 			usage, err := operation(ctx)
 			if err != nil {
-				return rpccall.Fault(request, "plan_usage_failed", planProblem(err, "Cannot read plan usage. Check the account connection."))
+				return rpccall.FaultOf(request, "plan_usage_failed", usertext.InputError(planProblem(err, "Cannot read plan usage. Check the account connection.")))
 			}
 			return rpccall.Respond(request, coreprotocol.AccountPlanUsageResult{Usage: usage})
 		}, nil, true
 	case coreprotocol.AccountPlanReset:
 		var in coreprotocol.AccountPlanResetRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		if _, exists := a.ws.AllAccounts()[in.AccountID]; !exists {
-			return bad("account_missing", "selected account is unavailable")
+			return bad("account_missing", errors.New("selected account is unavailable"))
 		}
 		if strings.TrimSpace(in.RequestID) == "" {
-			return bad("invalid_request", "a usage reset needs a request ID")
+			return bad("invalid_request", errors.New("a usage reset needs a request ID"))
 		}
 		operation := a.ws.PreparePlanReset(in.AccountID, in.RequestID, in.OfferID)
 		return func(ctx context.Context) coreprotocol.Response {
@@ -524,14 +568,14 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			}
 			result, err := operation(ctx)
 			if err != nil {
-				return rpccall.Fault(request, "plan_reset_failed", planProblem(err, "Cannot use the usage reset. Check plan usage before you try again."))
+				return rpccall.FaultOf(request, "plan_reset_failed", usertext.InputError(planProblem(err, "Cannot use the usage reset. Check plan usage before you try again.")))
 			}
 			return rpccall.Respond(request, coreprotocol.AccountPlanResetResult{Result: result})
 		}, nil, true
 	case coreprotocol.CapabilityRuntime:
 		var in coreprotocol.CapabilityRuntimeRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		service := a.ws.Capabilities
 		return func(ctx context.Context) coreprotocol.Response {
@@ -573,7 +617,7 @@ func settingsMutation(method string) bool {
 // save behind an endpoint that does not answer.
 func serializedSettings(method string) bool {
 	switch method {
-	case coreprotocol.CapabilityRuntime, coreprotocol.CapabilitySnapshot, coreprotocol.AccountModels, coreprotocol.AccountAgentSessions, coreprotocol.HistoryPage, coreprotocol.HistoryRead, coreprotocol.AccountPlanUsage, coreprotocol.AccountPlanReset:
+	case coreprotocol.CapabilityRuntime, coreprotocol.CapabilitySnapshot, coreprotocol.AccountModels, coreprotocol.AccountAgentSessions, coreprotocol.HistoryPage, coreprotocol.HistoryRead, coreprotocol.AccountPlanUsage, coreprotocol.AccountPlanReset, coreprotocol.ProxyCheck, coreprotocol.AccountRedeemSignIn:
 		return false
 	}
 	return strings.HasPrefix(method, "settings.") || method == coreprotocol.WorkspaceOverridesSet

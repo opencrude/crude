@@ -62,15 +62,11 @@ func (m *App) gitWorktreeMenuItems() []ui.ContextMenuItem {
 		}},
 		{Label: "Apply patch from clipboard…", Action: func() {
 			m.enqueueClipboardAsyncRequest(clipboardAsyncRequestMsg{operation: clipboardAsyncReadText, readResult: func(text string, err error) {
-				if !m.gitRefTargetCurrent(target) || m.overlayHost.Top() != nil {
-					return
-				}
-				if err != nil {
-					m.reportGitRefError(err)
+				if !m.gitAnswer(m.gitRefTargetCurrent(target), "Could not read the clipboard", err) {
 					return
 				}
 				if text == "" || len(text) > 16<<20 {
-					m.reportGitRefError(errors.New("copy a nonempty Git patch of at most 16 MiB"))
+					m.gitRefused("Could not apply the patch", errors.New("copy a nonempty Git patch of at most 16 MiB"))
 					return
 				}
 				m.readGitWorktreeAction(gitWorktreeActionMsg{target: target, kind: gitPatchChecked, text: text})
@@ -114,11 +110,11 @@ func (m *App) readGitWorktreeAction(msg gitWorktreeActionMsg) {
 }
 
 func (m *App) applyGitWorktreeAction(msg gitWorktreeActionMsg) {
-	if !m.gitRefTargetCurrent(msg.target) {
-		return
+	what := "Could not open the worktrees"
+	if msg.kind == gitPatchChecked {
+		what = "Could not check the patch"
 	}
-	if msg.err != nil {
-		m.reportGitRefError(msg.err)
+	if !m.gitAnswer(m.gitRefTargetCurrent(msg.target), what, msg.err) {
 		return
 	}
 	switch msg.kind {
@@ -132,9 +128,6 @@ func (m *App) applyGitWorktreeAction(msg gitWorktreeActionMsg) {
 			})
 		})
 	case gitPatchChecked:
-		if m.overlayHost.Top() != nil {
-			return
-		}
 		if len(msg.paths) > 1 {
 			items := make([]ui.ContextMenuItem, 0, len(msg.paths)+1)
 			for _, path := range msg.paths {
@@ -250,7 +243,7 @@ func (m *App) confirmGitPatchApply(msg gitWorktreeActionMsg) {
 				_, err := service.ApplyPatchSource(ctx, msg.path, msg.text, msg.digest)
 				return err
 			}); err != nil {
-				m.reportGitRefError(err)
+				m.gitRefused("Could not apply the patch", err)
 			}
 		}
 		return nil

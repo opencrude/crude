@@ -290,7 +290,7 @@ func fuseSearchHits(lists [][]searchHit, limit int) []SearchResult {
 const searchUserAgent = "Crude-WebSearch/1 (https://github.com/opencrude/crude)"
 
 func searchHTML(ctx context.Context, name, endpoint string) (*goquery.Document, error) {
-	client := network.NewClient(15 * time.Second)
+	client := network.RouteOf(ctx).Client(15 * time.Second)
 	defer client.CloseIdleConnections()
 	return getSearchHTML(ctx, client, name, endpoint, maxResponseBytes)
 }
@@ -447,7 +447,7 @@ func searchStartpage(ctx context.Context, query string, limit int) ([]SearchResu
 
 // Exa's hosted keyless service uses the SDK; configured keys use exaSearch.
 func searchExaMCP(ctx context.Context, endpoint, query string, limit int) ([]SearchResult, error) {
-	httpClient := network.NewClient(15 * time.Second)
+	httpClient := network.RouteOf(ctx).Client(15 * time.Second)
 	defer httpClient.CloseIdleConnections()
 	// The SDK detaches its session from the operation. Bind its session DELETE
 	// to the search too, so closing the session cannot delay cancellation.

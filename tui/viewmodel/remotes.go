@@ -812,7 +812,7 @@ func (m *App) applyRemoteResult(r remoteManagerResult) tea.Cmd {
 			s.add.SetPhase(remotesscreen.AddIdle, "Not paired. "+remoteSafeError(r.err), true)
 		default:
 			s.pairing, s.pairingID, adopted = r.pairing, r.id, true
-			s.add.ShowComparison(r.pairing.HostFingerprint(), r.pairing.Emoji(), r.pairing.EmojiNames(), !r.pinned)
+			s.add.ShowComparison(r.pairing.Emoji(), r.pairing.EmojiNames(), !r.pinned)
 			if r.pinned {
 				// The link named the computer and the handshake proved it.
 				// Only the owner still compares, on that computer.

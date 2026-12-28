@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -17,29 +18,29 @@ import (
 // by the shell. Dispatch must route SubmitControlInput here before ordinary jobs.
 func (c *Connection) ControlInputMethod(ctx context.Context, request coreprotocol.Request) <-chan coreprotocol.Response {
 	ready := make(chan coreprotocol.Response, 1)
-	fail := func(code, message string) <-chan coreprotocol.Response {
-		ready <- rpccall.Fault(request, code, message)
+	fail := func(code string, err error) <-chan coreprotocol.Response {
+		ready <- rpccall.FaultOf(request, code, err)
 		return ready
 	}
 	if request.Owner != c.Owner {
-		return fail("invalid_owner", "control input connection owner changed")
+		return fail("invalid_owner", errors.New("control input connection owner changed"))
 	}
 	var input coreprotocol.ControlInputRequest
 	if err := rpccall.DecodeRequest(request, &input); err != nil {
-		return fail("invalid_request", err.Error())
+		return fail("invalid_request", err)
 	}
 	original, ok := c.ControlAdmission(input.ControlRequestID, request.WorkspaceID)
 	if !ok || original.CommandID != "composer.send" || original.Target.SessionID != input.SessionID || original.Target.ResourceID != input.AgentID || original.Target.Shell == nil || original.Target.Shell.ClientID != c.Owner.ClientID || original.Target.Shell.Epoch != c.Owner.Epoch {
-		return fail("denied", "exact admitted composer send required")
+		return fail("denied", errors.New("exact admitted composer send required"))
 	}
 	if original.Preconditions.Revision == nil || original.Preconditions.OpenEpoch == nil || *original.Preconditions.Revision != input.DraftRevision || *original.Preconditions.OpenEpoch != input.DraftEpoch || strings.TrimSpace(input.Text) == "" || len(input.Text) > control.MaxValueBytes {
-		return fail("stale", "exact captured draft fences and bounded nonempty input required")
+		return fail("stale", errors.New("exact captured draft fences and bounded nonempty input required"))
 	}
 	c.mu.Lock()
 	a := c.attached[request.WorkspaceID]
 	c.mu.Unlock()
 	if a == nil {
-		return fail("detached", "control input workspace detached")
+		return fail("detached", errors.New("control input workspace detached"))
 	}
 	command := actorCommand{inspect: func() {
 		if !a.validClient(c) || ctx.Err() != nil {
@@ -52,7 +53,7 @@ func (c *Connection) ControlInputMethod(ctx context.Context, request coreprotoco
 		}
 		callerOwner, err := a.controlCaller(original.Caller, original.Target)
 		if err != nil {
-			ready <- rpccall.Fault(request, "denied", err.Error())
+			ready <- rpccall.FaultOf(request, "denied", err)
 			return
 		}
 		// The original gateway checked agent approval; external grants remain
@@ -82,7 +83,7 @@ func (c *Connection) ControlInputMethod(ctx context.Context, request coreprotoco
 		domain := coreprotocol.Request{ID: original.ID + "/input", Owner: callerOwner, WorkspaceID: a.id, Method: coreprotocol.SubmitControlInput, Payload: request.Payload, JSON: request.JSON}
 		prior, fresh, err := a.receipts.Begin(a.ctx, domain)
 		if err != nil {
-			ready <- rpccall.Fault(request, "receipt_failed", err.Error())
+			ready <- rpccall.FaultOf(request, "receipt_failed", err)
 			return
 		}
 		if !fresh {
@@ -105,7 +106,7 @@ func (c *Connection) ControlInputMethod(ctx context.Context, request coreprotoco
 		}
 		intent, err := a.ws.PrepareControlInputAdmission(input.SessionID, input.AgentID, value, input.DraftRevision)
 		if err != nil {
-			out := rpccall.Fault(domain, "input_rejected", err.Error())
+			out := rpccall.FaultOf(domain, "input_rejected", err)
 			if err := a.receipts.Complete(a.ctx, domain, out); err != nil {
 				out = rpccall.Fault(domain, "outcome_uncertain", "input rejection receipt failed")
 			}
@@ -141,7 +142,7 @@ func (c *Connection) ControlInputMethod(ctx context.Context, request coreprotoco
 				}
 				out := coreprotocol.InputResult{Status: result.Status, Receipt: result.Receipt}
 				if result.Err != nil {
-					out.Error = result.Err.Error()
+					out.Error = coreprotocol.NewFault("", result.Err)
 				}
 				// Journal the domain response under its original identity, then
 				// return this transport await's identity without changing evidence.
@@ -157,9 +158,9 @@ func (c *Connection) ControlInputMethod(ctx context.Context, request coreprotoco
 	select {
 	case a.commands <- command:
 	case <-ctx.Done():
-		return fail("cancelled", ctx.Err().Error())
+		return fail("cancelled", ctx.Err())
 	case <-a.done:
-		return fail("detached", "input actor closed")
+		return fail("detached", errors.New("input actor closed"))
 	}
 	return ready
 }

@@ -481,7 +481,7 @@ func (l *List) ContentSize(cs Constraints, maxRows int) Size {
 			if item.Icon != "" {
 				width += rendering.VisibleWidth(item.Icon) + 1
 			} else {
-				width += l.tokens.fileIconWidth(item.FilePath)
+				width += l.tokens.FileIconWidth(item.FilePath)
 			}
 			if item.Detail != "" {
 				width += TableMinGap + rendering.VisibleWidth(item.Detail)

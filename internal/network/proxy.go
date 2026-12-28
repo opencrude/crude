@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
@@ -16,6 +17,16 @@ import (
 	"strings"
 	"time"
 )
+
+// ErrProxyUnreachable reports that the proxy itself did not answer.
+var ErrProxyUnreachable = errors.New("could not connect to the proxy")
+
+// ErrProxySignIn reports that the proxy refused the user name or password, or
+// needs one.
+var ErrProxySignIn = errors.New("the proxy did not accept the user name and password")
+
+// ErrProxyNames reports that the proxy cannot look up names.
+var ErrProxyNames = errors.New("the proxy cannot look up names. Use a proxy that can, or change Name lookup in Settings › Proxy")
 
 const maxProxyConnectHeaderBytes = 64 << 10
 
@@ -187,28 +198,29 @@ type proxyPolicy struct {
 	refuseCGIHTTPProxy bool
 }
 
-func newProxyPolicy(settings Settings) (*proxyPolicy, error) {
-	policy := &proxyPolicy{mode: settings.ProxyMode}
-	switch settings.ProxyMode {
+func newProxyPolicy(choice Proxy) (*proxyPolicy, error) {
+	policy := &proxyPolicy{mode: choice.Mode}
+	switch choice.Mode {
 	case ProxyModeDirect:
 		return policy, nil
 	case ProxyModeCustom:
-		proxyURL, err := parseProxyURL(settings.ProxyURL, true)
+		proxyURL, err := parseProxyURL(choice.URL, true)
 		if err != nil {
 			return nil, fmt.Errorf("custom proxy URL is invalid: %w", err)
 		}
-		noProxy, err := compileNoProxy(settings.NoProxy)
+		noProxy, err := compileNoProxy(choice.NoProxy)
 		if err != nil {
 			return nil, fmt.Errorf("custom no_proxy is invalid: %w", err)
 		}
 		policy.httpProxy = proxyURL
 		policy.httpsProxy = proxyURL
 		policy.noProxy = noProxy
+		policy.lookup(choice.LocalDNS)
 		return policy, nil
 	case ProxyModeEnvironment:
 		httpValue := firstEnvironment("HTTP_PROXY", "http_proxy")
 		httpsValue := firstEnvironment("HTTPS_PROXY", "https_proxy")
-		noProxyValue := settings.NoProxy
+		noProxyValue := choice.NoProxy
 		if noProxyValue == "" {
 			noProxyValue = firstEnvironment("NO_PROXY", "no_proxy")
 		}
@@ -229,12 +241,37 @@ func newProxyPolicy(settings Settings) (*proxyPolicy, error) {
 		if err != nil {
 			return nil, fmt.Errorf("environment no_proxy is invalid: %w", err)
 		}
+		policy.lookup(choice.LocalDNS)
 		policy.bypassLocal = true
 		policy.refuseCGIHTTPProxy = os.Getenv("REQUEST_METHOD") != "" && policy.httpProxy != nil
 		return policy, nil
 	default:
 		return nil, errors.New("unsupported proxy mode")
 	}
+}
+
+// lookup selects who looks up names for a SOCKS proxy. By convention the
+// schemes socks5 and socks4 do it on this computer, which shows every address
+// to its DNS server. Crude does that only when the person accepted it.
+func (p *proxyPolicy) lookup(local bool) {
+	for _, proxy := range []*url.URL{p.httpProxy, p.httpsProxy} {
+		if proxy != nil {
+			proxy.Scheme = lookupScheme(proxy.Scheme, local)
+		}
+	}
+}
+
+func lookupScheme(scheme string, local bool) string {
+	switch {
+	case strings.HasPrefix(scheme, "socks5"):
+		scheme = "socks5h"
+	case strings.HasPrefix(scheme, "socks4"):
+		scheme = "socks4a"
+	}
+	if local && (scheme == "socks5h" || scheme == "socks4a") {
+		return scheme[:len("socks5")]
+	}
+	return scheme
 }
 
 func firstEnvironment(names ...string) string {
@@ -386,8 +423,18 @@ func (t *Transport) dialProxyTunnel(ctx context.Context, network, address string
 	}
 }
 
-func (t *Transport) dialHTTPConnect(ctx context.Context, address string, proxyURL *url.URL) (net.Conn, error) {
+// dialProxy connects to the proxy itself. Its error names the proxy, because
+// the person sees it beside the address that the request was for.
+func (t *Transport) dialProxy(ctx context.Context, proxyURL *url.URL) (net.Conn, error) {
 	conn, err := t.dialer.DialContext(ctx, "tcp", proxyURL.Host)
+	if err != nil {
+		return nil, fmt.Errorf("%w %s: %w", ErrProxyUnreachable, proxyURL.Host, err)
+	}
+	return conn, nil
+}
+
+func (t *Transport) dialHTTPConnect(ctx context.Context, address string, proxyURL *url.URL) (net.Conn, error) {
+	conn, err := t.dialProxy(ctx, proxyURL)
 	if err != nil {
 		return nil, err
 	}
@@ -428,6 +475,9 @@ func (t *Transport) dialHTTPConnect(ctx context.Context, address string, proxyUR
 		statusCode, err := proxyConnectStatus(header)
 		if err != nil {
 			return err
+		}
+		if statusCode == http.StatusProxyAuthRequired {
+			return ErrProxySignIn
 		}
 		if statusCode < 200 || statusCode > 299 {
 			return fmt.Errorf("proxy CONNECT returned HTTP %d", statusCode)
@@ -486,7 +536,7 @@ func (t *Transport) dialSOCKS4Target(
 	targetPort int,
 	proxyURL *url.URL,
 ) (net.Conn, error) {
-	conn, err := t.dialer.DialContext(ctx, "tcp", proxyURL.Host)
+	conn, err := t.dialProxy(ctx, proxyURL)
 	if err != nil {
 		return nil, err
 	}
@@ -516,6 +566,9 @@ func (t *Transport) dialSOCKS4Target(
 			return err
 		}
 		if response[1] != 0x5a {
+			if targetDomain != "" {
+				return fmt.Errorf("SOCKS4 proxy rejected connection with code %d, or it cannot look up names. Select Test in Settings › Proxy", response[1])
+			}
 			return fmt.Errorf("SOCKS4 proxy rejected connection with code %d", response[1])
 		}
 		return nil
@@ -564,7 +617,7 @@ func (t *Transport) dialSOCKS5Target(
 	targetPort int,
 	proxyURL *url.URL,
 ) (net.Conn, error) {
-	conn, err := t.dialer.DialContext(ctx, "tcp", proxyURL.Host)
+	conn, err := t.dialProxy(ctx, proxyURL)
 	if err != nil {
 		return nil, err
 	}
@@ -589,7 +642,7 @@ func (t *Transport) dialSOCKS5Target(
 			return err
 		}
 		if methodReply[0] != 0x05 || methodReply[1] != method {
-			return errors.New("SOCKS5 proxy did not accept the configured authentication method")
+			return ErrProxySignIn
 		}
 		if hasCredentials {
 			username := proxyURL.User.Username()
@@ -606,7 +659,7 @@ func (t *Transport) dialSOCKS5Target(
 				return err
 			}
 			if authReply[0] != 0x01 || authReply[1] != 0x00 {
-				return errors.New("SOCKS5 proxy authentication failed")
+				return ErrProxySignIn
 			}
 		}
 
@@ -632,6 +685,12 @@ func (t *Transport) dialSOCKS5Target(
 			return err
 		}
 		if err := readSOCKS5Reply(conn); err != nil {
+			if refused, ok := errors.AsType[socks5Refusal](err); ok && ip == nil {
+				if refused == socks5NoSuchAddressType {
+					return ErrProxyNames
+				}
+				return fmt.Errorf("%w, or it cannot look up names. Select Test in Settings › Proxy", err)
+			}
 			return err
 		}
 		return nil
@@ -697,6 +756,15 @@ func resolveIPs(ctx context.Context, host string) ([]string, error) {
 	return resolved, nil
 }
 
+// socks5Refusal is the reply code of a proxy that did not connect (RFC 1928).
+type socks5Refusal byte
+
+const socks5NoSuchAddressType socks5Refusal = 0x08
+
+func (code socks5Refusal) Error() string {
+	return fmt.Sprintf("SOCKS5 proxy rejected connection with code %d", byte(code))
+}
+
 func readSOCKS5Reply(reader io.Reader) error {
 	header := make([]byte, 4)
 	if _, err := io.ReadFull(reader, header); err != nil {
@@ -706,7 +774,7 @@ func readSOCKS5Reply(reader io.Reader) error {
 		return errors.New("SOCKS5 proxy returned an invalid protocol version")
 	}
 	if header[1] != 0x00 {
-		return fmt.Errorf("SOCKS5 proxy rejected connection with code %d", header[1])
+		return socks5Refusal(header[1])
 	}
 	var addressBytes int
 	switch header[3] {

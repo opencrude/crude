@@ -104,7 +104,7 @@ func TestClassifiedConnectionReopensPassivelyAndReconnectsOnUse(t *testing.T) {
 	settings.Connections["docs"] = cfg
 	s.Close()
 	before := requests.Load()
-	reopened, err := New(s.root, s.cache, s.db)
+	reopened, err := New(s.root, s.cache, s.db, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func BenchmarkPrepareConnectedToolCatalog(b *testing.B) {
 	}
 	endpoint := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
 	b.Cleanup(endpoint.Close)
-	svc, err := New(b.TempDir(), b.TempDir(), nil)
+	svc, err := New(b.TempDir(), b.TempDir(), nil, nil)
 	if err != nil {
 		b.Fatal(err)
 	}

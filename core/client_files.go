@@ -87,7 +87,7 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 	watch, listings := a.fileWatch, a.listings
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
-			return rpccall.Fault(request, "cancelled", err.Error())
+			return rpccall.FaultOf(request, "cancelled", err)
 		}
 		var value coreprotocol.Value
 		var err error
@@ -95,58 +95,58 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 		case coreprotocol.ClientFilesResolve:
 			var in coreprotocol.FilePathRequest
 			if err := rpccall.DecodeRequest(request, &in); err != nil || !filepath.IsAbs(in.Path) {
-				return rpccall.Fault(request, "invalid_request", "Enter the full path on the host.")
+				return rpccall.FaultOf(request, "invalid_request", usertext.InputError("Enter the full path on the host."))
 			}
 			// Only an explicitly submitted path follows links. Return the final
 			// name for the normal no-follow file and directory owners.
 			path, err := filepath.EvalSymlinks(in.Path)
 			if err != nil {
-				return rpccall.Fault(request, "path_unavailable", usertext.ReasonOr(err, "Check the path and its permissions."))
+				return rpccall.FaultOf(request, "path_unavailable", usertext.InputError(usertext.ReasonOr(err, "Check the path and its permissions.")))
 			}
 			info, err := os.Lstat(path)
 			if err != nil || (!info.IsDir() && !info.Mode().IsRegular()) {
-				return rpccall.Fault(request, "path_unavailable", "Choose a regular file or a folder.")
+				return rpccall.FaultOf(request, "path_unavailable", usertext.InputError("Choose a regular file or a folder."))
 			}
 			return rpccall.RespondValue(request, &coreprotocol.ClientDirectoryEntry{Path: path, Name: info.Name(), IsDir: info.IsDir()})
 		case coreprotocol.ClientFilesCatalogExternal:
 			var in coreprotocol.ClientCatalogRequest
 			if err := rpccall.DecodeRequest(request, &in); err != nil {
-				return rpccall.Fault(request, "invalid_request", err.Error())
+				return rpccall.FaultOf(request, "invalid_request", err)
 			}
 			path, pathErr := externalReadPath(in.Root)
 			if pathErr != nil {
-				return rpccall.Fault(request, "files_failed", pathErr.Error())
+				return rpccall.FaultOf(request, "files_failed", pathErr)
 			}
 			catalog, scanErr := pathbrowse.ScanPickerPaths(ctx, path, in.IncludeHidden)
 			if scanErr != nil {
-				return rpccall.Fault(request, "files_failed", scanErr.Error())
+				return rpccall.FaultOf(request, "files_failed", scanErr)
 			}
 			if _, err := externalReadPath(path); err != nil {
-				return rpccall.Fault(request, "files_failed", err.Error())
+				return rpccall.FaultOf(request, "files_failed", err)
 			}
 			value, err = wired(catalog, nil)
 		case coreprotocol.ClientFilesReadRange:
 			var in coreprotocol.FileRangeRequest
 			if err := rpccall.DecodeRequest(request, &in); err != nil {
-				return rpccall.Fault(request, "invalid_request", err.Error())
+				return rpccall.FaultOf(request, "invalid_request", err)
 			}
 			value, err = wired(readFileRange(ctx, root, in))
 		case coreprotocol.ClientFilesPDF:
 			var in coreprotocol.PDFRequest
 			if err := rpccall.DecodeRequest(request, &in); err != nil {
-				return rpccall.Fault(request, "invalid_request", err.Error())
+				return rpccall.FaultOf(request, "invalid_request", err)
 			}
 			value, err = wired(a.runtime.readPDF(ctx, root, in))
 		case coreprotocol.ClientFilesSplice:
 			var in coreprotocol.FileSpliceRequest
 			if err := rpccall.DecodeRequest(request, &in); err != nil {
-				return rpccall.Fault(request, "invalid_request", err.Error())
+				return rpccall.FaultOf(request, "invalid_request", err)
 			}
 			value, err = wired(spliceFile(ctx, root, in))
 		case coreprotocol.ClientFilesReadExternal:
 			var in coreprotocol.FileReadRequest
 			if err := rpccall.DecodeRequest(request, &in); err != nil {
-				return rpccall.Fault(request, "invalid_request", err.Error())
+				return rpccall.FaultOf(request, "invalid_request", err)
 			}
 			in.Path, err = externalReadPath(in.Path)
 			if err == nil {
@@ -155,12 +155,12 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 		default:
 			var in coreprotocol.FilePathRequest
 			if err := rpccall.DecodeRequest(request, &in); err != nil {
-				return rpccall.Fault(request, "invalid_request", err.Error())
+				return rpccall.FaultOf(request, "invalid_request", err)
 			}
 			if request.Method == coreprotocol.ClientFilesBrowse {
 				path, checkErr := workspaceFilePath(root, in.Path, false)
 				if checkErr != nil {
-					return rpccall.Fault(request, "files_failed", checkErr.Error())
+					return rpccall.FaultOf(request, "files_failed", checkErr)
 				}
 				value, err = wiredList[coreprotocol.ClientDirectoryEntries](listings.Browse(ctx, request.Owner, path, watch.Observe))
 			} else {
@@ -170,10 +170,10 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 		}
 		if err != nil {
 			if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok {
-				return rpccall.Fault(request, fault.Code, fault.Message)
+				return coreprotocol.Response{ID: request.ID, Error: fault}
 			}
 			if request.Method == coreprotocol.ClientFilesReadRange && errors.Is(err, os.ErrNotExist) {
-				return rpccall.Fault(request, coreprotocol.FaultFileNotFound, "The file no longer exists.")
+				return rpccall.FaultOf(request, coreprotocol.FaultFileNotFound, usertext.InputError("The file no longer exists."))
 			}
 			if request.Method == coreprotocol.ClientFilesSplice || request.Method == coreprotocol.ClientFilesReadRange {
 				reason := usertext.Reason(err)
@@ -183,13 +183,13 @@ func (a *actor) prepareClientFiles(request coreprotocol.Request) (func(context.C
 					if reason == "" {
 						reason = "The file no longer exists."
 					}
-					return rpccall.Fault(request, coreprotocol.FaultFileNotFound, reason)
+					return rpccall.FaultOf(request, coreprotocol.FaultFileNotFound, usertext.InputError(reason))
 				}
 				if reason != "" {
-					return rpccall.Fault(request, coreprotocol.FaultOpenFile, reason)
+					return rpccall.FaultOf(request, coreprotocol.FaultOpenFile, usertext.InputError(reason))
 				}
 			}
-			return rpccall.Fault(request, "files_failed", err.Error())
+			return rpccall.FaultOf(request, "files_failed", err)
 		}
 		return rpccall.RespondValue(request, value)
 	}, true

@@ -12,6 +12,7 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 
+	"crude/internal/network"
 	"crude/workspace/commandrun"
 )
 
@@ -19,6 +20,8 @@ import (
 // command runs as an owned process tree, so killing it or closing the agent
 // also ends every process that it started.
 type terminals struct {
+	proxy network.Proxy
+
 	mu   sync.Mutex
 	next int
 	all  map[acp.TerminalId]*terminal
@@ -31,8 +34,8 @@ type terminals struct {
 	closed bool
 }
 
-func newTerminals() *terminals {
-	return &terminals{all: make(map[acp.TerminalId]*terminal), released: make(map[acp.TerminalId]*terminal)}
+func newTerminals(proxy network.Proxy) *terminals {
+	return &terminals{proxy: proxy, all: make(map[acp.TerminalId]*terminal), released: make(map[acp.TerminalId]*terminal)}
 }
 
 // terminal keeps a command's whole output in a file of its own, not in
@@ -71,7 +74,7 @@ func (t *terminals) create(request acp.CreateTerminalRequest, dir string, live f
 
 	cmd := exec.Command(request.Command, request.Args...)
 	cmd.Dir = dir
-	cmd.Env = os.Environ()
+	cmd.Env = t.proxy.Environ(os.Environ())
 	for _, variable := range request.Env {
 		cmd.Env = append(cmd.Env, variable.Name+"="+variable.Value)
 	}

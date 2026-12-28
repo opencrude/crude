@@ -37,14 +37,14 @@ func (a *actor) prepareWorkspaceData(request coreprotocol.Request) (func(context
 	if request.Method == coreprotocol.WorkspaceAgentReport {
 		if err := rpccall.DecodeRequest(request, &agent); err != nil {
 			return func(context.Context) coreprotocol.Response {
-				return rpccall.Fault(request, "invalid_request", err.Error())
+				return rpccall.FaultOf(request, "invalid_request", err)
 			}, true
 		}
 	}
 	if request.Method == coreprotocol.WorkspaceCleanup {
 		if err := rpccall.DecodeRequest(request, &cleanup); err != nil {
 			return func(context.Context) coreprotocol.Response {
-				return rpccall.Fault(request, "invalid_request", err.Error())
+				return rpccall.FaultOf(request, "invalid_request", err)
 			}, true
 		}
 	}
@@ -62,19 +62,19 @@ func (a *actor) prepareWorkspaceData(request coreprotocol.Request) (func(context
 		case coreprotocol.WorkspaceUsage:
 			report, err := usage.Report(ctx)
 			if err != nil {
-				return rpccall.Fault(request, "workspace_data_failed", err.Error())
+				return rpccall.FaultOf(request, "workspace_data_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.WorkspaceUsageResult{Report: report})
 		case coreprotocol.WorkspaceAgentReport:
 			report, err := projectstore.ReadAgentReport(ctx, dir, agent.SessionID)
 			if err != nil {
-				return rpccall.Fault(request, "workspace_data_failed", err.Error())
+				return rpccall.FaultOf(request, "workspace_data_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.WorkspaceAgentReportResult{Report: report})
 		case coreprotocol.WorkspaceStorage:
 			report, err := projectstore.MeasureStorage(ctx, dir, open)
 			if err != nil {
-				return rpccall.Fault(request, "workspace_data_failed", err.Error())
+				return rpccall.FaultOf(request, "workspace_data_failed", err)
 			}
 			if executions != nil {
 				report.SetItems(projectstore.StorageWorktrees, separateCheckouts(executions.List()))
@@ -94,7 +94,7 @@ func (a *actor) prepareWorkspaceData(request coreprotocol.Request) (func(context
 			return rpccall.Fault(request, "invalid_request", fmt.Sprintf("unknown cleanup %q", cleanup.Kind))
 		}
 		if err != nil {
-			return rpccall.Fault(request, "workspace_cleanup_failed", err.Error())
+			return rpccall.FaultOf(request, "workspace_cleanup_failed", err)
 		}
 		return rpccall.Respond(request, coreprotocol.WorkspaceCleanupResult{Result: result})
 	}, true

@@ -30,6 +30,7 @@ func TestResponsesPartialResumeKeepsStoredAnchor(t *testing.T) {
 	p := provider.FromPreset("openai", "key", server.BaseURL(providersim.Responses))
 	p.Model = "stored-model"
 	p.AccountID = t.TempDir()
+	provider.ProveChain(p.ResponseContinuationScope(p.Model), true)
 	a := newTestAgent(t, p, p.Model)
 	a.FilteredTools = FilterTools(tools.AgentTools, []string{"read_file"}, nil, "", false)
 	a.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {
@@ -98,6 +99,9 @@ func TestRegisteredProtocolsResumeKeepsTheCutRequestAsPrefix(t *testing.T) {
 				}
 				p.Model, p.AccountID = "resume-"+id, t.TempDir()
 				p.SetDialSettings(provider.DialSettings{MaxAttempts: 1})
+				if id == "openai-responses" {
+					provider.ProveChain(p.ResponseContinuationScope(p.Model), true)
+				}
 				a := newTestAgent(t, p, p.Model)
 				a.FilteredTools = FilterTools(tools.AgentTools, []string{"read_file"}, nil, "", false)
 				a.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {

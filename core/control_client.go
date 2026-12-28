@@ -13,7 +13,7 @@ func (c *Connection) controlClientMethod(ctx context.Context, request coreprotoc
 	ready := make(chan coreprotocol.Response, 1)
 	complete := func(value coreprotocol.Value, err error) {
 		if err != nil {
-			ready <- rpccall.Fault(request, "control_failed", err.Error())
+			ready <- rpccall.FaultOf(request, "control_failed", err)
 		} else {
 			ready <- rpccall.RespondValue(request, value)
 		}

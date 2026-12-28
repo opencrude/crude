@@ -97,7 +97,7 @@ func formFixture(t *testing.T, stdio bool) (*Manager, captypes.ConnectionConfig,
 		t.Cleanup(endpoint.Close)
 		cfg.Transport, cfg.URL = "http", endpoint.URL
 	}
-	m := New(t.TempDir())
+	m := New(t.TempDir(), nil)
 	t.Cleanup(m.Close)
 	m.Configure(map[string]captypes.ConnectionConfig{cfg.ID: cfg})
 	if err := m.Connect(t.Context(), cfg.ID); err != nil {

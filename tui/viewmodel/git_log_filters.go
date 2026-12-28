@@ -93,7 +93,7 @@ func (m *App) applyGitLogFilters(action string) tea.Cmd {
 	dialog := frame.Body().(*gitLogFilterDialog)
 	if !m.gitLogVisible() || m.currentGitLogOwner() != dialog.owner || m.git.log.query != dialog.query {
 		m.overlayHost.Close(gitLogFiltersOverlay)
-		m.reportGitRefError(errors.New("history changed. Open Filters and try again"))
+		m.gitRefused("Could not filter the history", errors.New("history changed. Open Filters and try again"))
 		return nil
 	}
 	next := gitrepo.LogQuery{Search: dialog.query.Search}

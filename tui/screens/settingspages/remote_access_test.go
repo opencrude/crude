@@ -149,7 +149,7 @@ func TestRemoteAccessSettingsSparseRoundTripAndOtherPages(t *testing.T) {
 	configured.RemotePublicURL = "https://laptop.example.ts.net"
 	configured.SessionGraceSeconds = 1200
 	configured.ProxyMode = network.ProxyModeCustom
-	configured.ProxyURL = "socks5h://user:password@proxy.invalid:1080"
+	configured.ProxyURL = "socks5://user:password@proxy.invalid:1080"
 	configured.KeepAliveIntervalSeconds = 42
 	configured.HTTP2PingTimeoutSeconds = 33
 	for _, tc := range []struct {
@@ -157,7 +157,7 @@ func TestRemoteAccessSettingsSparseRoundTripAndOtherPages(t *testing.T) {
 		id, value, path string
 	}{
 		{catNetworkConnection, fieldNetworkConnectTimeout, "51", "network.connect_timeout_seconds"},
-		{catNetworkProxy, fieldNetworkNoProxy, "localhost", "network.no_proxy"},
+		{catNetworkProxy, fieldNoProxy, "localhost", "network.no_proxy"},
 		{catNetworkCertificates, fieldNetworkTLSMinimumVersion, "1.3", "network.tls_minimum_version"},
 		{catNetworkRemoteAccess, fieldRemoteListen, "[::1]:7442", "network.remote_listen_address"},
 		{catNetworkRemoteAccess, fieldRemotePublicURL, "https://crude.example.com/me", "network.remote_public_url"},
@@ -297,10 +297,6 @@ func TestRemotePairingPage(t *testing.T) {
 	s.remote.pair.HandleAction(ui.EventContext{}, ui.Action{ID: ui.ActionQRColors})
 	if bufferRow(paintAccountSurface(t, s, w, h), "Light QR") < 0 || before != s.remote.pair.State().View.Pairing.ExpiresAt || admin.opens != 1 || admin.closes != 0 {
 		t.Fatal("changing the scan colors must preserve the open pairing session")
-	}
-	s.remote.pair.HandleAction(ui.EventContext{}, ui.Action{ID: ui.ActionToggleSection})
-	if buf := paintAccountSurface(t, s, 124, 48); bufferRow(buf, "Certificate SHA-256") < 0 {
-		t.Fatalf("no certificate in Details:\n%s", bufferPlain(buf))
 	}
 	s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.breadcrumb.back", Payload: 0})
 	root = paintAccountSurface(t, s, w, h)
@@ -854,6 +850,34 @@ func TestRemoteAccessChoosesInterfacesAcrossWatchAndSave(t *testing.T) {
 	key(tea.KeyEnter)
 	if got := m.AppSettings().Network.RemoteListenAddress; got != "127.0.0.1:7340" {
 		t.Fatalf("last unchecked: %s", got)
+	}
+}
+
+// The host takes the next free port when another program has the usual one. A
+// page that still held the old port wrote it back with its next edit.
+func TestRemoteAccessKeepsThePortThatTheHostTook(t *testing.T) {
+	m, _, admin := remoteSettingsFixture(t)
+	m.remoteAccess.view = admin.view
+	m.allowRemoteAccess()
+	request, ok := m.PrepareSave()
+	if !ok {
+		t.Fatal("nothing to save")
+	}
+	saved := m.AppSettings()
+	if err := setting.ApplyEdits(&saved, request.Edits); err != nil {
+		t.Fatal(err)
+	}
+	saved.Network.RemoteListenAddress = network.WithListenPort(saved.Network.RemoteListenAddress, "7341")
+	m.FinishSave(nil)
+	m.AcceptLayers(saved, setting.WorkspaceOverrides{})
+	if got := m.AppSettings().Network.RemoteListenAddress; got != saved.Network.RemoteListenAddress || m.SaveDue() {
+		t.Fatalf("the page shows %q, stored %q", got, saved.Network.RemoteListenAddress)
+	}
+	m.SetValueForTest(catNetworkRemoteAccess, "remote-session-grace", "901")
+	for _, edit := range m.Edits() {
+		if strings.Contains(string(edit.After), "7340") {
+			t.Fatalf("the next edit moves the host back: %s", edit.After)
+		}
 	}
 }
 

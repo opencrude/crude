@@ -43,7 +43,7 @@ func TestControlCapabilitiesManageSecretsAndConnectionsWithoutRevealingValues(t 
 	webConfig.Grants = map[string]captypes.ToolGrant{"arxiv_search": {Disabled: true}}
 	app.Capabilities.Connections[captypes.WebConnectionID] = webConfig
 	ws.SetAppDefaults(app)
-	service, err := capability.New(ws.RootPath, filepath.Join(t.TempDir(), "artifacts"), nil)
+	service, err := capability.New(ws.RootPath, filepath.Join(t.TempDir(), "artifacts"), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestControlCapabilitiesManageSearchMethods(t *testing.T) {
 	}}
 	app.Capabilities = captypes.WithDefaults(app.Capabilities)
 	ws.SetAppDefaults(app)
-	service, err := capability.New(ws.RootPath, filepath.Join(t.TempDir(), "artifacts"), nil)
+	service, err := capability.New(ws.RootPath, filepath.Join(t.TempDir(), "artifacts"), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

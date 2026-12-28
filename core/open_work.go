@@ -16,7 +16,7 @@ func (a *actor) prepareOpenWork(request coreprotocol.Request) (func(context.Cont
 		return func(ctx context.Context) coreprotocol.Response {
 			record, err := db.OpenWork(ctx)
 			if err != nil {
-				return rpccall.Fault(request, coreprotocol.FaultOpenWork, err.Error())
+				return rpccall.FaultOf(request, coreprotocol.FaultOpenWork, err)
 			}
 			return rpccall.Respond(request, coreprotocol.OpenWorkResult{Record: record})
 		}, true
@@ -24,12 +24,12 @@ func (a *actor) prepareOpenWork(request coreprotocol.Request) (func(context.Cont
 		var input coreprotocol.ReportOpenWorkRequest
 		if err := rpccall.DecodeRequest(request, &input); err != nil {
 			return func(context.Context) coreprotocol.Response {
-				return rpccall.Fault(request, "invalid_request", err.Error())
+				return rpccall.FaultOf(request, "invalid_request", err)
 			}, true
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			if err := db.ReportOpenWork(ctx, input.Change); err != nil {
-				return rpccall.Fault(request, coreprotocol.FaultOpenWork, err.Error())
+				return rpccall.FaultOf(request, coreprotocol.FaultOpenWork, err)
 			}
 			return rpccall.Respond(request, coreprotocol.Empty{})
 		}, true

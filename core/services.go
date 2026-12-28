@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crude/types/usertext"
 	"errors"
 	"strings"
 	"time"
@@ -71,7 +72,7 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 	case coreprotocol.ReadChatHistory:
 		if root != ws.RootPath {
 			return func(context.Context) coreprotocol.Response {
-				return rpccall.Fault(request, "unavailable", "Chat history belongs to the attached workspace.")
+				return rpccall.FaultOf(request, "unavailable", usertext.InputError("Chat history belongs to the attached workspace."))
 			}, true
 		}
 		return a.prepareChatHistory(request)

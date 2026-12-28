@@ -68,6 +68,7 @@ type connection struct {
 }
 
 type Manager struct {
+	route         *network.Route
 	mu            sync.RWMutex
 	root          string
 	connections   map[string]*connection
@@ -83,8 +84,10 @@ type Manager struct {
 	attention        func(captypes.Entry)
 }
 
-func New(root string) *Manager {
-	return &Manager{root: root, connections: make(map[string]*connection), authCallbacks: make(map[string]*authorizationFlow)}
+// New creates the MCP connections of a folder. route is how they reach the
+// network.
+func New(root string, route *network.Route) *Manager {
+	return &Manager{route: route, root: root, connections: make(map[string]*connection), authCallbacks: make(map[string]*authorizationFlow)}
 }
 
 func Validate(config captypes.ConnectionConfig) error {
@@ -637,7 +640,7 @@ func (manager *Manager) transport(ctx context.Context, config captypes.Connectio
 		} else if !filepath.IsAbs(command.Dir) {
 			command.Dir = filepath.Join(manager.root, command.Dir)
 		}
-		command.Env = stdioBaseEnvironment()
+		command.Env = manager.route.Proxy().Environ(stdioBaseEnvironment())
 		for name, value := range config.Environment {
 			command.Env = append(command.Env, name+"="+value)
 		}
@@ -676,7 +679,7 @@ func (manager *Manager) transport(ctx context.Context, config captypes.Connectio
 	}
 	manager.mu.Unlock()
 	endpoint, _ := url.Parse(config.URL)
-	client := network.NewClient(0)
+	client := manager.route.Client(0)
 	proofs := &tokenProofs{}
 	if config.SignsIn() {
 		client.Transport = proofTransport{base: client.Transport, proofs: proofs}
@@ -1267,7 +1270,7 @@ func (manager *Manager) disconnect(id string, park bool) error {
 }
 
 func (manager *Manager) Test(ctx context.Context, config captypes.ConnectionConfig) (captypes.ConnectionState, error) {
-	detached := New(manager.root)
+	detached := New(manager.root, manager.route)
 	defer detached.Close()
 	detached.SetCredentialDirectory(manager.credentialDir)
 	// The explicit Test authorizes the draft only in this disposable manager.

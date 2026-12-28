@@ -107,6 +107,13 @@ type paletteKey struct {
 }
 
 // blockLayout is the rows of one block and what they depend on.
+// waitingFor is a drawing that a layout waits for, and whether its text shows
+// already.
+type waitingFor struct {
+	key  string
+	late bool
+}
+
 type blockLayout struct {
 	node *mdsyntax.Node
 	// gap is where the block starts after its base, and end where it ends.
@@ -119,7 +126,7 @@ type blockLayout struct {
 	ordered        bool // the rows have disjoint caret stops in source order
 	// pending is set when a picture was still being drawn.
 	pending    bool
-	waiting    []string
+	waiting    []waitingFor
 	progress   pictureProgress
 	picVersion uint64
 }
@@ -131,8 +138,8 @@ func (l *blockLayout) picturesCurrent(p *pictureCache) bool {
 	if !l.pending || l.picVersion == p.version {
 		return true
 	}
-	for _, key := range l.waiting {
-		if e := p.entries[key]; e == nil || !e.res.pending {
+	for _, w := range l.waiting {
+		if e := p.entries[w.key]; e == nil || !e.res.pending || e.res.late != w.late {
 			return false
 		}
 	}

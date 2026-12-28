@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"crude/internal/network"
 	"crude/workspace/commandrun"
 
 	"crude/agent/mcpclient"
@@ -164,7 +165,7 @@ func (w *HostWorker) Handle(ctx context.Context, r captypes.HostRequest) captype
 	key := taskKey(r.Actor) + "\x00" + r.Connection.ID
 	manager := w.managers[key]
 	if manager == nil {
-		manager = mcpclient.New(w.root)
+		manager = mcpclient.New(w.root, network.Application)
 		w.managers[key] = manager
 	}
 	w.mu.Unlock()

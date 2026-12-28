@@ -20,7 +20,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
 
-	"crude/internal/network"
 	captypes "crude/types/capability"
 )
 
@@ -318,8 +317,8 @@ func (transport oauthTransport) CloseIdleConnections() {
 	}
 }
 
-func oauthHTTPClient(clientID, tokenURL string, proofs *tokenProofs) *http.Client {
-	client := network.NewClient(30 * time.Second)
+func (manager *Manager) oauthHTTPClient(clientID, tokenURL string, proofs *tokenProofs) *http.Client {
+	client := manager.route.Client(30 * time.Second)
 	client.Transport = oauthTransport{clientID: clientID, base: client.Transport, tokenURL: tokenURL, proofs: proofs}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return client
@@ -466,7 +465,7 @@ func (manager *Manager) newTokenSource(lifetime context.Context, epoch uint64, s
 }
 
 func (manager *Manager) confidentialTokenEndpoint(ctx context.Context, config captypes.ConnectionConfig) (string, error) {
-	client := oauthHTTPClient("", "", &tokenProofs{})
+	client := manager.oauthHTTPClient("", "", &tokenProofs{})
 	defer client.CloseIdleConnections()
 	metadata, err := auth.GetAuthServerMetadata(ctx, config.OAuthIssuer, client)
 	if err != nil || metadata == nil {
@@ -522,7 +521,7 @@ func (manager *Manager) oauthHandler(ctx context.Context, config captypes.Connec
 			} else if credentialConfig.ClientSecret == "" {
 				credentialConfig.Endpoint.AuthStyle = oauth2.AuthStyleInParams
 			}
-			client := oauthHTTPClient(publicClientID(config), tokenURL, proofs)
+			client := manager.oauthHTTPClient(publicClientID(config), tokenURL, proofs)
 			context.AfterFunc(lifetime, client.CloseIdleConnections)
 			access.source = manager.newTokenSource(lifetime, epoch, *saved, credentialConfig, client, proofs)
 			manager.mu.Lock()
@@ -557,7 +556,7 @@ func (manager *Manager) oauthHandler(ctx context.Context, config captypes.Connec
 		access.attemptMu.Unlock()
 		browser.close()
 	}
-	client := oauthHTTPClient(publicClientID(config), tokenURL, proofs)
+	client := manager.oauthHTTPClient(publicClientID(config), tokenURL, proofs)
 	context.AfterFunc(lifetime, client.CloseIdleConnections)
 	configuration := &auth.AuthorizationCodeHandlerConfig{
 		Client:                          client,

@@ -579,7 +579,7 @@ func (m *App) terminalHeaderContext(id string) (context, metrics, target string)
 	return context, metrics, target
 }
 
-// footerStatusSegments forms a contiguous, vivid strip of status tools and
+// footerStatusSegments forms a contiguous strip of status tools and
 // Workspace. Previous Sessions lives inside Workspace, not in the footer.
 func (m *App) footerStatusSegments() []shellfooter.Segment {
 	insights := m.ws.LSPMgr().ProjectInsights()

@@ -892,3 +892,67 @@ func TestStageTakesTheCheckedFilesOrAll(t *testing.T) {
 	assertNoChangeControl(t, h, StageSelectedID)
 	assertChangeAction(t, clickChangeControl(t, h, UnstageSelectedID), ActionUnstage, "a")
 }
+
+// Every button on the right of the Changes pane ends on one column, clear of
+// the scrollbar, whether the list scrolls or not.
+func TestChangesButtonsShareOneRightEdge(t *testing.T) {
+	for _, count := range []int{2, 60} {
+		p := New(theme.DefaultDark())
+		changes := []gitrepo.Change{staged("a.go")}
+		for i := range count {
+			changes = append(changes, working(fmt.Sprintf("file-%02d.go", i)))
+		}
+		state := snapshot(changes...)
+		state.Upstream, state.Remotes = "origin/main", []string{"origin"}
+		p.SetSnapshot(state)
+		h, _ := mount(t, p, 140, 24)
+		end := func(id ui.ComponentID) int {
+			r, ok := h.ScreenRect(id)
+			if !ok || r.Empty() {
+				t.Fatalf("%s is not on the screen", id)
+			}
+			return r.X + r.W
+		}
+		list, _ := h.ScreenRect(ListID)
+		want := list.X + list.W - ui.ScrollbarWidth - 1
+		if got := []int{end(PushID), end(MessageID), end(ReviewID)}; got[0] != want || got[1] != want || got[2] != want {
+			t.Fatalf("%d files: push, message and review end at %v, want %d", count, got, want)
+		}
+		for index := range p.list.entries {
+			for i, action := range p.list.rowActions(index) {
+				if last := len(p.list.rowActions(index)) - 1; i == last && list.X+action.X+action.W != want {
+					t.Fatalf("%d files: row %d ends at %d, want %d", count, index, list.X+action.X+action.W, want)
+				}
+			}
+		}
+		if count == 60 && p.list.bar.Bounds().Empty() {
+			t.Fatal("fixture does not scroll")
+		}
+	}
+}
+
+// With files listed, the preview never says that the working tree is clean.
+func TestPreviewOfASectionAsksForAFile(t *testing.T) {
+	p := New(theme.DefaultDark())
+	p.SetSnapshot(snapshot(staged("a.go"), working("b.go")))
+	h, _ := mount(t, p, 140, 24)
+	p.list.toggleSection(0)
+	p.syncPreview()
+	if text := repaint(h, 140, 24); strings.Contains(text, "Working tree clean") || !strings.Contains(text, "Select a file to see its changes.") {
+		t.Fatalf("preview beside a section title:\n%s", text)
+	}
+}
+
+func TestToolbarSaysWhenEveryFileIsStaged(t *testing.T) {
+	p := New(theme.DefaultDark())
+	p.SetSnapshot(snapshot(staged("a.go")))
+	h, text := mount(t, p, 140, 24)
+	if !strings.Contains(text, "All files are staged") {
+		t.Fatalf("no state beside Review all:\n%s", text)
+	}
+	p.SetSnapshot(snapshot(staged("a.go"), working("b.go")))
+	h.MarkLayout()
+	if text := repaint(h, 140, 24); strings.Contains(text, "All files are staged") {
+		t.Fatalf("an unstaged file is listed:\n%s", text)
+	}
+}

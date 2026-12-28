@@ -297,7 +297,7 @@ func (screen *Screen) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		return
 	}
 	pad := screen.pad(bounds.W)
-	right := bounds.W - pad
+	right := bounds.W - max(pad, ui.ScrollbarWidth+1) // where the buttons of the files end
 	buttons := []*ui.Button{screen.refresh, screen.present}
 	if screen.scope != "" && screen.source == SourceChanges {
 		buttons = append(buttons, screen.clear)

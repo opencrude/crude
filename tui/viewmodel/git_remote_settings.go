@@ -90,7 +90,7 @@ func (m *App) promptGitRemoteRemoval(owner uint64, root string, remote gitrepo.R
 				return errors.New("the remote changed. Open Remotes and try again")
 			})
 			if err != nil {
-				m.reportGitRefError(err)
+				m.gitRefused("Could not remove the remote", err)
 			}
 			return nil
 		}}},

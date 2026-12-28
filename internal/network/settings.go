@@ -46,6 +46,10 @@ type Settings struct {
 	ProxyMode string `json:"proxy_mode,omitempty"`
 	ProxyURL  string `json:"proxy_url,omitempty"`
 	NoProxy   string `json:"no_proxy,omitempty"`
+	// LocalDNS is Proxy.LocalDNS.
+	LocalDNS bool `json:"proxy_local_dns,omitempty"`
+	// DirectPrograms is Proxy.DirectPrograms.
+	DirectPrograms bool `json:"proxy_direct_programs,omitempty"`
 
 	ConnectTimeoutSeconds      int `json:"connect_timeout_seconds,omitempty"`
 	TLSHandshakeTimeoutSeconds int `json:"tls_handshake_timeout_seconds,omitempty"`

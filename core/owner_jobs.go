@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"crude/agent/session"
+	"crude/types/usertext"
 	"crude/workspace/agentstate"
 	"crude/workspace/gitrepo"
 
@@ -21,9 +22,9 @@ import (
 
 func planReviewFault(request coreprotocol.Request, err error) coreprotocol.Response {
 	if refusal, ok := errors.AsType[session.PlanReviewError](err); ok {
-		return rpccall.Fault(request, coreprotocol.FaultPlanReviewRefused, refusal.UserText())
+		return rpccall.FaultOf(request, coreprotocol.FaultPlanReviewRefused, usertext.InputError(refusal.UserText()))
 	}
-	return rpccall.Fault(request, "plan_review_failed", err.Error())
+	return rpccall.FaultOf(request, "plan_review_failed", err)
 }
 
 // prepareOwner serves owner operations whose exact target is resolved on the
@@ -35,7 +36,7 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 	ws := a.ws
 	bad := func(err error) (func(context.Context) coreprotocol.Response, bool) {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
 	done := func(value coreprotocol.Value) (func(context.Context) coreprotocol.Response, bool) {
@@ -61,16 +62,16 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		run := ws.PrepareAgentRecovery(in.AgentID, in.IncidentID, in.Generation)
 		if request.Method == coreprotocol.AgentRecoverCancel {
 			if node := ws.AgentMgr.Node(in.AgentID); node != nil && node.State.ActiveCompaction.OperationID != "" {
-				return done(coreprotocol.BoolResult{Error: "Stop the compaction first."})
+				return done(wire(coreprotocol.BoolResult{Error: coreprotocol.NewFault("", usertext.InputError("Stop the compaction first."))}))
 			}
 			run = ws.PrepareCancelAgentRecovery(in.AgentID, in.IncidentID, in.Generation)
 		}
 		if run == nil {
-			return done(coreprotocol.BoolResult{Error: "no session owns this agent"})
+			return done(wire(coreprotocol.BoolResult{Error: coreprotocol.NewFault("", usertext.InputError("No open session has this agent. Open its session, then try again."))}))
 		}
 		return func(context.Context) coreprotocol.Response {
 			if err := run(); err != nil {
-				return rpccall.Respond(request, coreprotocol.BoolResult{Error: err.Error()})
+				return rpccall.Respond(request, coreprotocol.BoolResult{Error: coreprotocol.NewFault("", err)})
 			}
 			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
 		}, true
@@ -90,11 +91,11 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 			run = ws.PrepareChildConnection(in.AgentID, in.SessionID, in.Choice)
 		}
 		if run == nil {
-			return done(coreprotocol.BoolResult{Error: "The agent changed. Open the menu again."})
+			return done(wire(coreprotocol.BoolResult{Error: coreprotocol.NewFault("", usertext.InputError("The agent changed. Open the menu again."))}))
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			if err := run(ctx); err != nil {
-				return rpccall.Respond(request, coreprotocol.BoolResult{Error: err.Error()})
+				return rpccall.Respond(request, coreprotocol.BoolResult{Error: coreprotocol.NewFault("", err)})
 			}
 			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
 		}, true
@@ -107,11 +108,11 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		run, err := ws.PrepareSetPlanMode(in.AgentID, in.Enabled)
 		if err != nil {
-			return done(coreprotocol.BoolResult{Error: err.Error()})
+			return done(wire(coreprotocol.BoolResult{Error: coreprotocol.NewFault("", err)}))
 		}
 		return func(context.Context) coreprotocol.Response {
 			if err := run(); err != nil {
-				return rpccall.Respond(request, coreprotocol.BoolResult{Error: err.Error()})
+				return rpccall.Respond(request, coreprotocol.BoolResult{Error: coreprotocol.NewFault("", err)})
 			}
 			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
 		}, true
@@ -126,7 +127,7 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			if err := ctx.Err(); err != nil {
-				return rpccall.Fault(request, "cancelled", err.Error())
+				return rpccall.FaultOf(request, "cancelled", err)
 			}
 			text, err := run()
 			if err != nil {
@@ -190,12 +191,12 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		run, err := ws.PrepareGoalAction(in.AgentID, in.Action, in.Objective)
 		if err != nil {
-			return done(wire(coreprotocol.AgentGoalResult{Error: err.Error()}))
+			return done(wire(coreprotocol.AgentGoalResult{Error: coreprotocol.NewFault("", err)}))
 		}
 		return func(context.Context) coreprotocol.Response {
 			goal, present, err := run()
 			if err != nil {
-				return rpccall.Respond(request, coreprotocol.AgentGoalResult{Error: err.Error()})
+				return rpccall.Respond(request, coreprotocol.AgentGoalResult{Error: coreprotocol.NewFault("", err)})
 			}
 			out := coreprotocol.AgentGoalResult{}
 			if present {
@@ -210,11 +211,11 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		run, err := ws.PrepareLoopAction(in.AgentID, in.Action, in.ID, in.Prompt, time.Duration(in.Interval))
 		if err != nil {
-			return done(coreprotocol.BoolResult{Error: err.Error()})
+			return done(wire(coreprotocol.BoolResult{Error: coreprotocol.NewFault("", err)}))
 		}
 		return func(context.Context) coreprotocol.Response {
 			if err := run(); err != nil {
-				return rpccall.Respond(request, coreprotocol.BoolResult{Error: err.Error()})
+				return rpccall.Respond(request, coreprotocol.BoolResult{Error: coreprotocol.NewFault("", err)})
 			}
 			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
 		}, true
@@ -225,11 +226,11 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		stop, err := ws.PrepareAsyncCommandTermination(in.AgentID, in.Ref)
 		if err != nil {
-			return done(coreprotocol.BoolResult{Error: err.Error()})
+			return done(wire(coreprotocol.BoolResult{Error: coreprotocol.NewFault("", err)}))
 		}
 		return func(context.Context) coreprotocol.Response {
 			if err := stop(); err != nil {
-				return rpccall.Respond(request, coreprotocol.BoolResult{Error: err.Error()})
+				return rpccall.Respond(request, coreprotocol.BoolResult{Error: coreprotocol.NewFault("", err)})
 			}
 			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
 		}, true
@@ -280,11 +281,11 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		return func(ctx context.Context) coreprotocol.Response {
 			value, err := open(ctx)
 			if err != nil {
-				return rpccall.Fault(request, "unavailable", err.Error())
+				return rpccall.FaultOf(request, "unavailable", err)
 			}
 			if err := ctx.Err(); err != nil {
 				ws.Terminals.Close(value.ID)
-				return rpccall.Fault(request, "cancelled", err.Error())
+				return rpccall.FaultOf(request, "cancelled", err)
 			}
 			return rpccall.Respond(request, value)
 		}, true
@@ -300,7 +301,7 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 			}
 			scopes, err := service.AgentUndoableScopes(in.SessionID, in.AgentID)
 			if err != nil {
-				return rpccall.Fault(request, "history_failed", err.Error())
+				return rpccall.FaultOf(request, "history_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.UndoScopesResult{Scopes: scopes})
 		}, true
@@ -317,7 +318,7 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		return func(ctx context.Context) coreprotocol.Response {
 			git, err := gitservice.ResolveRepository(ctx, git, in.RepositoryRoot, true)
 			if err != nil {
-				return rpccall.Fault(request, "git_failed", err.Error())
+				return rpccall.FaultOf(request, "git_failed", err)
 			}
 			if stage {
 				err = git.Stage(ctx, in.Paths...)
@@ -325,14 +326,14 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 				err = git.Unstage(ctx, in.Paths...)
 			}
 			if err != nil {
-				return rpccall.Fault(request, "git_failed", err.Error())
+				return rpccall.FaultOf(request, "git_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.BoolResult{OK: true})
 		}, true
 	case coreprotocol.GitCommitModel:
 		writer, err := ws.PrepareCommitMessageWriter()
 		if err != nil {
-			return func(context.Context) coreprotocol.Response { return rpccall.Fault(request, "unavailable", err.Error()) }, true
+			return func(context.Context) coreprotocol.Response { return rpccall.FaultOf(request, "unavailable", err) }, true
 		}
 		return done(coreprotocol.CommitModelResult{Model: writer.Model})
 	case coreprotocol.GitCommitMessage:
@@ -342,7 +343,7 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		writer, err := ws.PrepareCommitMessageWriter()
 		if err != nil {
-			return func(context.Context) coreprotocol.Response { return rpccall.Fault(request, "unavailable", err.Error()) }, true
+			return func(context.Context) coreprotocol.Response { return rpccall.FaultOf(request, "unavailable", err) }, true
 		}
 		git := ws.Git
 		progress := a.progressSink(request)
@@ -351,16 +352,16 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 			if in.RepositoryRoot != "" {
 				service, err := gitservice.ResolveRepository(ctx, git, in.RepositoryRoot, true)
 				if err != nil {
-					return rpccall.Fault(request, "git_failed", err.Error())
+					return rpccall.FaultOf(request, "git_failed", err)
 				}
 				draft = writer.ForRepository(service)
 			}
 			message, err := draft.Write(ctx, in.Stage, progress)
 			if err != nil {
 				if errors.Is(err, workspace.ErrGitNoChanges) {
-					return rpccall.Fault(request, "git_no_changes", err.Error())
+					return rpccall.FaultOf(request, "git_no_changes", err)
 				}
-				return rpccall.Fault(request, "generation_failed", err.Error())
+				return rpccall.FaultOf(request, "generation_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.CommitMessageResult{Message: message})
 		}, true

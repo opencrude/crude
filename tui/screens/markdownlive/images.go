@@ -46,13 +46,13 @@ func (c *layoutCtx) paragraphPictures(n *mdsyntax.Node, room int) []placedPictur
 			return nil
 		}
 		got := c.picture(c.at(pictureRequest{kind: kindImage, source: img.Link.Destination, maxCols: max(4, room), maxRows: rows}, img))
-		if got.pending {
+		if got.waiting() {
 			got.picture = waitingPicture(kindImage, img.Link.Destination, room, rows)
 		}
 		if got.picture == nil {
 			return nil
 		}
-		out = append(out, placedPicture{pic: got.picture, link: img.Link.Destination, start: img.Start, end: img.End, loading: got.pending})
+		out = append(out, placedPicture{pic: got.picture, link: img.Link.Destination, start: img.Start, end: img.End, loading: got.waiting()})
 	}
 	return out
 }

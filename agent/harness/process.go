@@ -81,7 +81,7 @@ func startProcess(ctx context.Context, key string, command Command, parent strin
 	}()
 	cmd := exec.Command(command.Path, command.Args...)
 	cmd.Dir = dir
-	cmd.Env = agentEnviron(cmd.Environ(), command.Unset, command.Env)
+	cmd.Env = agentEnviron(command.Proxy.Environ(cmd.Environ()), command.Unset, command.Env)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err

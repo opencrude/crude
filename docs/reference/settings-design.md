@@ -77,6 +77,11 @@ never shifts the caret or scroll. Switching tabs and moving a page do not stop
 its writes. Scope and placement use [shared tab and shell rules](main-view-panes.md#settings-pages).
 Pending valid edits are sent before closing the page or changing scope. Only
 unfinished item editors require a discard decision when closing.
+A page that is closed during its save closes when the save ends. If that save
+fails, the page stays open and shows the reason. Crude does not send the same
+values again by itself: a second close or a workspace switch leaves the page,
+and the values that were not saved go with it. A scope change shows that page
+and waits until the value is correct or the page is closed.
 
 ## Controls
 
@@ -253,7 +258,7 @@ the host adapters again.
 **Pair a device** sits at the bottom left of Access. Its breadcrumb detail
 replaces the tabs and settings, not the Access draft. Show the remaining time,
 **Copy link** and **Cancel**. Show the complete QR code only when it fits.
-Keep the selectable link and host identity in **Details**. A request replaces
+The host identity is in Access, not here. A request replaces
 the link and QR code with one device, its four pictures and both decisions.
 Start each new comparison on no button, even when the request was waiting
 before the page opened. Never transfer keyboard focus from **Copy link** to

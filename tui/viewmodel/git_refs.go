@@ -11,8 +11,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/tui/ui"
+	"crude/types/statuscenter"
 	"crude/types/usertext"
 )
 
@@ -155,15 +157,11 @@ func (m *App) readGitRefList(target gitRefTarget, kind gitRefListKind) tea.Cmd {
 }
 
 func (m *App) applyGitRefList(msg gitRefListMsg) {
-	if !m.gitRefTargetCurrent(msg.target) {
-		return
+	what := "Could not open the stashes"
+	if msg.kind == gitTagList {
+		what = "Could not open the tags"
 	}
-	if msg.err != nil {
-		m.reportGitRefError(msg.err)
-		return
-	}
-	// Do not take focus from an overlay opened while the list was loading.
-	if m.overlayHost.Top() != nil {
+	if !m.gitAnswer(m.gitRefTargetCurrent(msg.target), what, msg.err) {
 		return
 	}
 	if msg.kind == gitTagList {
@@ -231,7 +229,7 @@ func (m *App) openGitRefStashes(target gitRefTarget, stashes []gitrepo.Stash) {
 				if err := m.runGitRefMutation(target, "Applied the stash", func(ctx context.Context, refs shellport.GitRefActions) error {
 					return refs.ApplyStash(ctx, selection, restoreIndex)
 				}); err != nil {
-					m.reportGitRefError(err)
+					m.gitRefused("Could not apply the stash", err)
 				}
 			}
 			m.openGitMenu(label, []ui.ContextMenuItem{
@@ -287,7 +285,7 @@ func (m *App) confirmGitRefRemoval(target gitRefTarget, title, question string, 
 		title: title, question: question, facts: facts, note: note, danger: true, current: func() bool { return m.gitRefTargetCurrent(target) },
 		answers: []gitAnswer{{label: title, danger: true, run: func() tea.Cmd {
 			if err := m.runGitRefMutation(target, notice, run); err != nil {
-				m.reportGitRefError(err)
+				m.gitRefused(title+" did not run", err)
 			}
 			return nil
 		}}},
@@ -314,10 +312,57 @@ func (m *App) runGitRefMutation(target gitRefTarget, notice string, run func(con
 	return nil
 }
 
-func (m *App) reportGitRefError(err error) {
-	if m.Feedback != nil {
-		m.Feedback.NotifyErrorDetail(usertext.ReasonOr(err, "Git could not finish the operation"), usertext.Detail(err))
+// gitErrorText is what the Git service or Git itself said, without the code
+// that carried it between the core and this window.
+func gitErrorText(err error) string {
+	if err == nil {
+		return ""
 	}
+	if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok {
+		return strings.TrimSpace(fault.Message)
+	}
+	return strings.TrimSpace(err.Error())
+}
+
+// gitReason is why Git refused, as one sentence or two. The Git service writes
+// its errors for people, with the next step; Git's own output comes after a
+// blank line and stays in the details.
+func gitReason(err error) string {
+	if reason := usertext.Reason(err); reason != "" {
+		return reason
+	}
+	text, _, _ := strings.Cut(gitErrorText(err), "\n\n")
+	return usertext.Sentence(strings.Join(strings.Fields(text), " "))
+}
+
+// gitRefused opens a window that names the action that did not run and says
+// why. An action that a person started never ends without an answer.
+func (m *App) gitRefused(what string, err error) {
+	if err == nil {
+		return
+	}
+	reason, detail := gitReason(err), gitErrorText(err)
+	if usertext.Sentence(strings.Join(strings.Fields(detail), " ")) == reason {
+		detail = ""
+	}
+	m.presentOperationIssueWithEvidence(statuscenter.OperationIssue{Title: what, Summary: reason}, detail)
+}
+
+// gitAnswer reports whether the result of a Git read can open its window. It
+// reports a refusal, and a result that another dialog covers. Only a result
+// for a repository that the person left ends in silence.
+func (m *App) gitAnswer(current bool, what string, err error) bool {
+	switch {
+	case !current || m.overlayHost == nil:
+		return false
+	case err != nil:
+		m.gitRefused(what, err)
+		return false
+	case m.dialogOpen():
+		m.gitRefused(what, errors.New("another window opened before Git answered. Try again"))
+		return false
+	}
+	return true
 }
 
 func gitRefCommitDetail(hash string) string {

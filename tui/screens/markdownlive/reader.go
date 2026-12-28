@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"crude/text/mdsyntax"
 	"crude/tui/bidi"
@@ -24,6 +25,7 @@ type ReadPictures struct {
 	mu       sync.Mutex
 	visible  map[string]*visiblePicture
 	repaint  bool
+	asked    map[string]time.Time // when each unfinished drawing was first wanted
 }
 
 // NewReadPictures uses the shared bounded image worker and completion path.
@@ -37,7 +39,7 @@ func (p *ReadPictures) Close() {
 	if p != nil {
 		p.cache.Close()
 		p.mu.Lock()
-		p.visible = nil
+		p.visible, p.asked = nil, nil
 		p.mu.Unlock()
 	}
 }
@@ -203,11 +205,11 @@ func (p *ReadPictures) FormulaRows(source string, width int, typst bool, layout 
 	room := min(width, 255)
 	got := p.measure(pictureRequest{kind: kind, source: source, display: true, maxCols: room, maxRows: 16},
 		layout.forRead(p, source, width))
-	if got.pending {
+	if got.waiting() {
 		got.picture = waitingPicture(kind, source, room, 16)
 	}
 	if got.picture == nil {
-		return nil, false
+		return nil, got.pending
 	}
 	c := layoutCtx{width: width}
 	var rows []row

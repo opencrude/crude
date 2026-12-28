@@ -151,7 +151,7 @@ func TestGitAutoFetchBackoffIsBounded(t *testing.T) {
 // Stop cancels the worker and joins it; a second stop is harmless.
 func TestGitAutoFetchStopJoins(t *testing.T) {
 	_, ours, _ := remoteFixture(t)
-	stop := New(ours).StartAutoFetch()
+	stop := New(ours).StartAutoFetch(t.Context())
 	done := make(chan struct{})
 	go func() { stop(); stop(); close(done) }()
 	select {

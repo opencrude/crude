@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"crude/agent/websearch"
+	"crude/internal/network"
 	captypes "crude/types/capability"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -77,14 +78,15 @@ var serverTools = []tool{
 // maxResultBytes is the client's bound on one encoded result; fetched pages
 // are cut to fit it with a continuation offset.
 func New(lookup func(string) string, maxResultBytes int) (*mcp.Server, map[string]captypes.Effect) {
-	return NewWithSearchMethods(lookup, maxResultBytes, nil)
+	return NewWithSearchMethods(lookup, maxResultBytes, network.Application, nil)
 }
 
 // NewWithSearchMethods adds the server owner's account search methods. Each
 // search snapshots them as it starts; tool arguments cannot reach or change
 // them.
-func NewWithSearchMethods(lookup func(string) string, maxResultBytes int, methods func() []websearch.Method) (*mcp.Server, map[string]captypes.Effect) {
+func NewWithSearchMethods(lookup func(string) string, maxResultBytes int, route *network.Route, methods func() []websearch.Method) (*mcp.Server, map[string]captypes.Effect) {
 	client := webClient{Client: websearch.New(lookup), methods: methods}
+	client.Route = route
 	// Reserve the enclosing MCP and neutral result fields, not just the JSON
 	// string. The ordinary MCP projection applies to built-ins too.
 	client.SetResultBudget(max(1, maxResultBytes-4096))

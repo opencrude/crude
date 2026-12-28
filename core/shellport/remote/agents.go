@@ -86,8 +86,8 @@ func (w *Workspace) prepareAgentChoice(method string, request coreprotocol.Value
 		if err := client.Call(ctx, id, method, request, &result); err != nil {
 			return err
 		}
-		if result.Error != "" {
-			return errors.New(result.Error)
+		if result.Error != nil {
+			return result.Error
 		}
 		if !result.OK {
 			return usertext.InputError("The agent is no longer available.")
@@ -116,8 +116,8 @@ func (w *Workspace) SetPlanModeForAgent(agentID string, enabled bool) error {
 	if err := w.call(ctx, coreprotocol.AgentPlanMode, coreprotocol.AgentPlanModeRequest{AgentID: agentID, Enabled: enabled}, &out); err != nil {
 		return err
 	}
-	if out.Error != "" {
-		return errors.New(out.Error)
+	if out.Error != nil {
+		return out.Error
 	}
 	return nil
 }
@@ -190,8 +190,8 @@ func (w *Workspace) GoalAction(agentID, action, objective string) (conversation.
 	if err := w.call(ctx, coreprotocol.AgentGoal, coreprotocol.AgentGoalRequest{AgentID: agentID, Action: action, Objective: objective}, &out); err != nil {
 		return conversation.Goal{}, false, err
 	}
-	if out.Error != "" {
-		return conversation.Goal{}, false, errors.New(out.Error)
+	if out.Error != nil {
+		return conversation.Goal{}, false, out.Error
 	}
 	if out.Goal == nil {
 		return conversation.Goal{}, false, nil
@@ -213,8 +213,8 @@ func (w *Workspace) LoopAction(agentID, action, id, task string, interval time.D
 	}, &out); err != nil {
 		return err
 	}
-	if out.Error != "" {
-		return errors.New(out.Error)
+	if out.Error != nil {
+		return out.Error
 	}
 	if !out.OK {
 		return errors.New("loop action was not accepted")
@@ -506,10 +506,10 @@ func (w *Workspace) recovery(method, agentID, incidentID string, generation uint
 			return err
 		}
 		if !out.OK {
-			if out.Error == "" {
+			if out.Error == nil {
 				return errors.New("the recovery action was not applied")
 			}
-			return errors.New(out.Error)
+			return out.Error
 		}
 		return nil
 	}
@@ -550,8 +550,8 @@ func (w *Workspace) PrepareAsyncCommandTermination(agentID string, ref commandru
 		if err := w.call(ctx, coreprotocol.AgentStopCommand, &request, &out); err != nil {
 			return err
 		}
-		if out.Error != "" {
-			return errors.New(out.Error)
+		if out.Error != nil {
+			return out.Error
 		}
 		return nil
 	}, nil
@@ -634,8 +634,8 @@ func (w *Workspace) CommitAgentInputAdmission(ctx context.Context, intent *sessi
 		return session.InputAdmissionResult{Status: workspace.InputAdmissionRejected, Err: err}
 	}
 	result := session.InputAdmissionResult{Status: out.Status, Receipt: out.Receipt}
-	if out.Error != "" {
-		result.Err = errors.New(out.Error)
+	if out.Error != nil {
+		result.Err = out.Error
 	}
 	intent.InputID, intent.OwnerEpoch, intent.TurnGeneration = out.Receipt.InputID, out.Receipt.OwnerEpoch, out.Receipt.TurnGeneration
 	return result

@@ -46,7 +46,7 @@ func TestSlowActivationSettlesWithDiscoveredToolsWithoutReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	service, err := capability.New(root, t.TempDir(), db)
+	service, err := capability.New(root, t.TempDir(), db, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestInstalledSkillAnswersInlineWithoutAJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	service, err := capability.New(root, t.TempDir(), db)
+	service, err := capability.New(root, t.TempDir(), db, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

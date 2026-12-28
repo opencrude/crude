@@ -297,7 +297,7 @@ func (c *Catalog) Refresh(ctx context.Context) error {
 	if url == "" {
 		url = RegistryURL
 	}
-	client := httpsOnly(c.Client)
+	client := httpsOnly(ctx, c.Client)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err

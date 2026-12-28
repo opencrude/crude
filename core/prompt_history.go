@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crude/types/usertext"
 	"errors"
 	"slices"
 	"strings"
@@ -21,14 +22,14 @@ func (c *Connection) dispatchApplicationHistory(ctx context.Context, request cor
 	ready := make(chan coreprotocol.Response, 1)
 	var input coreprotocol.HistoryCommand
 	if err := rpccall.DecodeRequest(request, &input); err != nil {
-		ready <- rpccall.Fault(request, "invalid_request", err.Error())
+		ready <- rpccall.FaultOf(request, "invalid_request", err)
 		return ready
 	}
 	r := c.runtime
 	r.mu.Lock()
 	if r.closed || r.draining || r.stopping || r.history == nil {
 		r.mu.Unlock()
-		ready <- rpccall.Fault(request, "history_unavailable", "Prompt history is not available.")
+		ready <- rpccall.FaultOf(request, "history_unavailable", usertext.InputError("Prompt history is not available."))
 		return ready
 	}
 	r.factoryWG.Add(1)
@@ -39,14 +40,14 @@ func (c *Connection) dispatchApplicationHistory(ctx context.Context, request cor
 		if mutation {
 			prior, fresh, err := r.receipts.Begin(ctx, request)
 			if err != nil {
-				ready <- rpccall.Fault(request, "receipt_failed", err.Error())
+				ready <- rpccall.FaultOf(request, "receipt_failed", err)
 				return
 			}
 			if !fresh {
 				if prior.State == "completed" {
 					ready <- prior.Response
 				} else {
-					ready <- rpccall.Fault(request, "outcome_"+prior.State, "Check the original removal request before retrying.")
+					ready <- rpccall.FaultOf(request, "outcome_"+prior.State, usertext.InputError("Check the original removal request before retrying."))
 				}
 				return
 			}
@@ -54,13 +55,13 @@ func (c *Connection) dispatchApplicationHistory(ctx context.Context, request cor
 		value, err := runHistoryCommand(ctx, r.history, r.historyPath, "", nil, request.Method, input)
 		var result coreprotocol.Response
 		if err != nil {
-			result = rpccall.Fault(request, "history_failed", err.Error())
+			result = rpccall.FaultOf(request, "history_failed", err)
 		} else {
 			result = rpccall.RespondValue(request, value)
 		}
 		if mutation {
 			if err := r.receipts.Complete(context.WithoutCancel(ctx), request, result); err != nil {
-				result = rpccall.Fault(request, "outcome_uncertain", "Check the original removal request before retrying.")
+				result = rpccall.FaultOf(request, "outcome_uncertain", usertext.InputError("Check the original removal request before retrying."))
 			}
 		}
 		ready <- result
@@ -85,7 +86,7 @@ func (a *actor) prepareHistory(request coreprotocol.Request) func(context.Contex
 	var in coreprotocol.HistoryCommand
 	if err := rpccall.DecodeRequest(request, &in); err != nil {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}
 	}
 	var store promptrefs.SessionStore
@@ -102,11 +103,11 @@ func (a *actor) prepareHistory(request coreprotocol.Request) func(context.Contex
 	project := a.ws.RootPath
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
-			return rpccall.Fault(request, "cancelled", err.Error())
+			return rpccall.FaultOf(request, "cancelled", err)
 		}
 		value, err := runHistoryCommand(ctx, h, path, project, store, request.Method, in)
 		if err != nil {
-			return rpccall.Fault(request, "history_failed", err.Error())
+			return rpccall.FaultOf(request, "history_failed", err)
 		}
 		return rpccall.RespondValue(request, value)
 	}

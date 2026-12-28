@@ -98,17 +98,17 @@ func (m *App) reviewStagedCommit(target gitRefTarget, push bool) tea.Cmd {
 	request, err := m.gitCommitRequest()
 	switch {
 	case err != nil:
-		m.reportGitRefError(err)
+		m.gitRefused("Could not commit", err)
 		return nil
 	case snapshot.Operation != "":
-		m.reportGitRefError(errors.New("finish the current operation before you commit"))
+		m.gitRefused("Could not commit", errors.New("finish the current operation before you commit"))
 		return nil
 	case push && (snapshot.Detached || snapshot.Head == ""):
-		m.reportGitRefError(errors.New("switch to a branch with commits before you push"))
+		m.gitRefused("Could not commit", errors.New("switch to a branch with commits before you push"))
 		return nil
 	}
 	if path := m.gitDirtyEditor(request.Changes); path != "" {
-		m.reportGitRefError(fmt.Errorf("%s has unsaved edits. Save it before you commit it", path))
+		m.gitRefused("Could not commit", fmt.Errorf("%s has unsaved edits. Save it before you commit it", path))
 		return nil
 	}
 	signOff := m.signsOffCommits()
@@ -184,11 +184,7 @@ func (m *App) readGitCommitWorkflow(target gitRefTarget, read func(context.Conte
 }
 
 func (m *App) applyGitCommitWorkflow(msg gitCommitWorkflowMsg) {
-	if !m.gitRefTargetCurrent(msg.target) || m.overlayHost.Top() != nil {
-		return
-	}
-	if msg.err != nil {
-		m.reportGitRefError(msg.err)
+	if !m.gitAnswer(m.gitRefTargetCurrent(msg.target), "Could not prepare the commit", msg.err) {
 		return
 	}
 	if msg.review.Fingerprint != "" {
@@ -197,7 +193,7 @@ func (m *App) applyGitCommitWorkflow(msg gitCommitWorkflowMsg) {
 	}
 	if msg.seed || msg.selectedMessage != "" {
 		if m.git.panel.Message() != msg.initialDraft {
-			m.reportGitRefError(errors.New("the commit draft changed. Select the message again"))
+			m.gitRefused("Could not commit", errors.New("the commit draft changed. Select the message again"))
 			return
 		}
 		m.openGitMessageEditor(strings.TrimRight(msg.selectedMessage, "\n"))
@@ -215,11 +211,11 @@ func (m *App) applyGitCommitWorkflow(msg gitCommitWorkflowMsg) {
 
 func (m *App) commitReviewedWithOptions(msg gitCommitWorkflowMsg) tea.Cmd {
 	if !m.gitRefTargetCurrent(msg.target) || m.git.panel.Message() != msg.request.Message || m.git.panel.Snapshot().Head != msg.review.Head {
-		m.reportGitRefError(gitrepo.ErrReviewStale)
+		m.gitRefused("Could not commit", gitrepo.ErrReviewStale)
 		return nil
 	}
 	if m.git.readsInFlight != 0 || m.git.panel.RemoteBusy() != "" || m.git.panel.Writing() {
-		m.reportGitRefError(errors.New("finish the current Git action and try again"))
+		m.gitRefused("Could not commit", errors.New("finish the current Git action and try again"))
 		return nil
 	}
 	m.git.panel.SetBusy("Committing")

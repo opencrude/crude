@@ -25,7 +25,7 @@ func (a *actor) executeOwner(request coreprotocol.Request) (coreprotocol.Respons
 	case coreprotocol.StatusNoticesMethod:
 		var in statuscenter.NoticeCursor
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return rpccall.Fault(request, "invalid_request", err.Error()), true
+			return rpccall.FaultOf(request, "invalid_request", err), true
 		}
 		var out coreprotocol.StatusSnapshot
 		out.AddNotices(a.ws.Status.NoticesSince(in))
@@ -33,25 +33,25 @@ func (a *actor) executeOwner(request coreprotocol.Request) (coreprotocol.Respons
 	case coreprotocol.StatusMutateMethod:
 		var in coreprotocol.StatusMutation
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return rpccall.Fault(request, "invalid_request", err.Error()), true
+			return rpccall.FaultOf(request, "invalid_request", err), true
 		}
 		out, err := a.mutateStatus(in)
 		if err != nil {
-			return rpccall.Fault(request, "invalid_request", err.Error()), true
+			return rpccall.FaultOf(request, "invalid_request", err), true
 		}
 		a.publishStatusIfChanged()
 		return rpccall.Respond(request, out), true
 	case coreprotocol.ShellPresenceMethod:
 		var in coreprotocol.ShellPresenceReport
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return rpccall.Fault(request, "invalid_request", err.Error()), true
+			return rpccall.FaultOf(request, "invalid_request", err), true
 		}
 		a.reportPresence(request.Owner, in, time.Now())
 		return rpccall.Respond(request, coreprotocol.Empty{}), true
 	case coreprotocol.CancelRequest:
 		var in coreprotocol.CancelRequestPayload
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return rpccall.Fault(request, "invalid_request", err.Error()), true
+			return rpccall.FaultOf(request, "invalid_request", err), true
 		}
 		// Only the requester's own job is reachable: the key includes its client.
 		key := jobKey(coreprotocol.Request{Owner: request.Owner, ID: in.RequestID})
@@ -65,7 +65,7 @@ func (a *actor) executeOwner(request coreprotocol.Request) (coreprotocol.Respons
 	case coreprotocol.AgentYolo:
 		var in coreprotocol.AgentYoloRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return rpccall.Fault(request, "invalid_request", err.Error()), true
+			return rpccall.FaultOf(request, "invalid_request", err), true
 		}
 		ok := a.ws.SetYoloForAgent(in.AgentID, in.Enabled)
 		if ok {
@@ -77,7 +77,7 @@ func (a *actor) executeOwner(request coreprotocol.Request) (coreprotocol.Respons
 	case coreprotocol.AgentAppendMessages:
 		var in coreprotocol.AppendMessagesRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return rpccall.Fault(request, "invalid_request", err.Error()), true
+			return rpccall.FaultOf(request, "invalid_request", err), true
 		}
 		ok := a.ws.AppendAgentMessages(in.AgentID, in.Messages, in.Stopped)
 		if ok {
@@ -87,7 +87,7 @@ func (a *actor) executeOwner(request coreprotocol.Request) (coreprotocol.Respons
 	case coreprotocol.WorkspaceStartup:
 		out := coreprotocol.StartupResult{Issues: a.ws.TakeStartupIssues()}
 		if err := a.ws.LastRegistryError(); err != nil {
-			out.RegistryError = err.Error()
+			out.RegistryError = coreprotocol.NewFault("", err)
 		}
 		return rpccall.Respond(request, out), true
 	case coreprotocol.WorkspaceOverrides:

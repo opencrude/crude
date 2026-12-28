@@ -20,16 +20,16 @@ func (a *actor) prepareSemantic(request coreprotocol.Request) (func(context.Cont
 		var in coreprotocol.SemanticRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return func(context.Context) coreprotocol.Response {
-				return rpccall.Fault(request, "invalid_request", err.Error())
+				return rpccall.FaultOf(request, "invalid_request", err)
 			}, true
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			set, err := w.RequestLSPSemantic(ctx, owner, in.Source, in.ViewID, in.Sequence, in.Range)
 			if errors.Is(err, livedoc.ErrSemanticBusy) {
-				return rpccall.Fault(request, "busy", err.Error())
+				return rpccall.FaultOf(request, "busy", err)
 			}
 			if err != nil {
-				return rpccall.Fault(request, "semantic_tokens_failed", err.Error())
+				return rpccall.FaultOf(request, "semantic_tokens_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.SemanticReply{Set: set})
 		}, true
@@ -37,18 +37,18 @@ func (a *actor) prepareSemantic(request coreprotocol.Request) (func(context.Cont
 	var in coreprotocol.SemanticReleaseRequest
 	if err := rpccall.DecodeRequest(request, &in); err != nil {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
-			return rpccall.Fault(request, "cancelled", err.Error())
+			return rpccall.FaultOf(request, "cancelled", err)
 		}
 		if w.LiveDocuments == nil {
 			return rpccall.Fault(request, "semantic_tokens_unavailable", "shared source is unavailable")
 		}
 		if err := w.LiveDocuments.ReleaseLSPSemantic(owner, in.ViewID, in.Sequence); err != nil {
-			return rpccall.Fault(request, "semantic_release_failed", err.Error())
+			return rpccall.FaultOf(request, "semantic_release_failed", err)
 		}
 		return rpccall.Respond(request, coreprotocol.SemanticReply{})
 	}, true

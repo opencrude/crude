@@ -111,7 +111,7 @@ type clientHandler struct {
 var _ acp.Client = (*clientHandler)(nil)
 
 func newClientHandler(p *process) *clientHandler {
-	return &clientHandler{p: p, routes: make(map[acp.SessionId]*sessionRoute), terminals: newTerminals()}
+	return &clientHandler{p: p, routes: make(map[acp.SessionId]*sessionRoute), terminals: newTerminals(p.command.Proxy)}
 }
 
 // route returns the route of a session and makes it when it is new.

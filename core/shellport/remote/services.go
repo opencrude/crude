@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"crude/types/usertext"
 	"crude/workspace/fileops"
 	"crude/workspace/gitrepo"
 
@@ -274,7 +275,7 @@ func (c commitWriter) Write(ctx context.Context, stage []string, emit func(strin
 		if failure.Code == "git_no_changes" {
 			return "", workspace.ErrGitNoChanges
 		}
-		return "", errors.New(failure.Message)
+		return "", &coreprotocol.Fault{Message: failure.Message, Reason: failure.UserText()}
 	}
 	return out.Message, err
 }
@@ -519,10 +520,10 @@ func (w *Workspace) CapabilityAction(ctx context.Context, action captypes.Action
 	}
 	result, err := w.rpc().CapabilityAction(ctx, request)
 	if err != nil {
-		if failure, ok := errors.AsType[*coreprotocol.Fault](err); ok {
+		if failure, ok := errors.AsType[*coreprotocol.Fault](err); ok && failure.Code == "capability_failed" {
 			// The core prepared this explanation for the user. Fault codes
 			// identify RPC failures and do not belong in Settings.
-			err = errors.New(failure.Message)
+			err = usertext.InputError(failure.UserText())
 		}
 		return captypes.Snapshot{}, nil, "", err
 	}
@@ -653,8 +654,8 @@ func (w *Workspace) CopyPath(oldPath, newPath string) fileops.ResultMsg {
 func (w *Workspace) DeletePath(ctx context.Context, path string, progress func(string)) fileops.ResultMsg {
 	var out coreprotocol.FileOperationResult
 	err := w.callCancellableWithProgress(ctx, coreprotocol.FilesDelete, coreprotocol.FilePathRequest{Path: path}, &out, progress)
-	if err == nil && out.Error != "" {
-		err = errors.New(out.Error)
+	if err == nil && out.Error != nil {
+		err = out.Error
 	}
 	return fileops.ResultMsg{Op: fileops.OpDelete, Path: path, IsDir: out.IsDir, Err: err, Detail: out.Detail}
 }

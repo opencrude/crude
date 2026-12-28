@@ -25,6 +25,8 @@ type settingsFeature struct {
 	scope setting.Scope
 	// Scope requested from the sidebar while a preference write is running.
 	scopeAfterWrite setting.Scope
+	// closeAfterWrite holds the pages that the person closed during their save.
+	closeAfterWrite map[*settingsui.Model]bool
 	window          settingsWindow
 	// The Settings sidebar borrows the last tool's space. The tool layout
 	// already retains its width, search, selection and scroll position.

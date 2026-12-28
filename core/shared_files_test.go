@@ -24,12 +24,12 @@ func TestSharedFilesProtectPeerUnsavedTextAndRetainedPaths(t *testing.T) {
 	callCore(t, b, "peer-edit", ws, coreprotocol.DocumentEdit, coreprotocol.DocumentEditRequest{ID: snap.ID, Revision: snap.Revision, Edits: []document.Edit{{Start: 4, End: 4, Text: " peer"}}})
 	var out coreprotocol.FileOperationResult
 	decodeResource(t, callCore(t, a, "disk-edit", ws, coreprotocol.FilesEdit, coreprotocol.FileEditsRequest{Edits: []fileops.Edit{{Path: path, OldContent: "disk", NewContent: "overwrite"}}}), &out)
-	if out.Error == "" {
+	if out.Error == nil {
 		t.Fatal("disk edit discarded peer work")
 	}
 	out = coreprotocol.FileOperationResult{}
 	decodeResource(t, callCore(t, a, "rename", ws, coreprotocol.FilesRename, coreprotocol.FilePathRequest{Path: path, NewPath: filepath.Join(root, "renamed.txt")}), &out)
-	if out.Error != "" {
+	if out.Error != nil {
 		t.Fatal(out.Error)
 	}
 	renamed := filepath.Join(root, "renamed.txt")
@@ -41,7 +41,7 @@ func TestSharedFilesProtectPeerUnsavedTextAndRetainedPaths(t *testing.T) {
 	path = renamed
 	out = coreprotocol.FileOperationResult{}
 	decodeResource(t, callCore(t, a, "delete", ws, coreprotocol.FilesDelete, coreprotocol.FilePathRequest{Path: path}), &out)
-	if out.Error == "" {
+	if out.Error == nil {
 		t.Fatal("retained path deleted")
 	}
 	decodeResource(t, callCore(t, b, "read", ws, coreprotocol.DocumentRead, coreprotocol.DocumentReadRequest{ID: snap.ID}), &snap)
@@ -68,7 +68,7 @@ func TestSharedFilesProtectPeerUnsavedTextAndRetainedPaths(t *testing.T) {
 	decodeResource(t, callCore(t, b, "save-undo", ws, coreprotocol.DocumentSave, coreprotocol.DocumentRevisionRequest{ID: snap.ID, Revision: snap.Revision}), &snap)
 	out = coreprotocol.FileOperationResult{}
 	decodeResource(t, callCore(t, a, "clean-edit", ws, coreprotocol.FilesEdit, coreprotocol.FileEditsRequest{Edits: []fileops.Edit{{Path: path, OldContent: "disk", NewContent: "reviewed"}}}), &out)
-	if out.Error != "" {
+	if out.Error != nil {
 		t.Fatal(out.Error)
 	}
 	decodeResource(t, callCore(t, b, "read-clean-edit", ws, coreprotocol.DocumentRead, coreprotocol.DocumentReadRequest{ID: snap.ID}), &snap)
@@ -99,7 +99,7 @@ func TestSharedFilesDirectoryRenameTwoOwnersSaveUndo(t *testing.T) {
 	}
 	var result coreprotocol.FileOperationResult
 	decodeResource(t, callCore(t, a, "rename-directory", ws, coreprotocol.FilesRename, coreprotocol.FilePathRequest{Path: dir, NewPath: target}), &result)
-	if result.Error != "" || !result.IsDir {
+	if result.Error != nil || !result.IsDir {
 		t.Fatal(result)
 	}
 	for _, id := range ids {

@@ -80,7 +80,7 @@ func (m *App) openGitSelection(spec gitSelection) {
 			case selected[row.id]:
 				delete(selected, row.id)
 			case spec.limit > 0 && len(selected) >= spec.limit:
-				m.reportGitRefError(fmt.Errorf("select at most %s at a time", count(spec.limit)))
+				m.Feedback.NotifyError(fmt.Sprintf("Select at most %s at a time.", count(spec.limit)))
 			default:
 				selected[row.id] = true
 			}

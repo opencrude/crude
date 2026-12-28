@@ -63,6 +63,7 @@ func newChangeList(owner *Panel) *changeList {
 	list := &changeList{Base: ui.NewBase(ListID), owner: owner, scroll: ui.NewScrollModel(), hover: -1, lastRow: -1}
 	list.bar = ui.NewScrollbarControl(ui.NewID(ListID, "scrollbar"), list.scroll, owner.tokens)
 	list.bar.SetSurfaceBackground(ui.ColorBg)
+	list.bar.SetPointerTargetSize(ui.ScrollbarWidth) // the actions beside it end at actionEnd
 	return list
 }
 
@@ -344,15 +345,19 @@ func (list *changeList) rowActions(index int) []ui.RowButton {
 	default:
 		actions = []ui.RowButton{stage}
 	}
-	return list.owner.placeRowActions(list.Bounds().W, list.bar, actions...)
+	return list.owner.placeRowActions(list.Bounds().W, actions...)
 }
 
+// actionEnd is the column where every button in a pane of width columns ends:
+// the status row, the commit form, the list toolbar and the rows. A blank
+// column keeps them clear of the scrollbar. They stay there with or without
+// one, so folding a section or a new height does not move them.
+func actionEnd(width int) int { return width - ui.ScrollbarWidth - 1 }
+
 // placeRowActions puts the actions of a row at the end of a list of width
-// columns. They reserve the same trailing cells with or without overflow, so
-// folding a section or changing the viewport height does not move them.
-func (panel *Panel) placeRowActions(width int, bar *ui.ScrollbarControl, actions ...ui.RowButton) []ui.RowButton {
-	track := ui.Rect{X: width - ui.ScrollbarWidth, W: ui.ScrollbarWidth}
-	end := bar.PointerHitBounds(track).X - 1
+// columns.
+func (panel *Panel) placeRowActions(width int, actions ...ui.RowButton) []ui.RowButton {
+	end := actionEnd(width)
 	for i := len(actions) - 1; i >= 0; i-- {
 		w := ui.ButtonWidth(actions[i].Label)
 		if end-w < changeTextX+minNameCols {
@@ -576,23 +581,14 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 	} else {
 		code := item.change.Code
 		buf.WriteString(x+changeCodeX, y, rendering.TruncateVisual(code, min(2, max(0, width-changeCodeX)), ""), tokens.Color(gitdiff.CodeRole(code, item.change.Area)), fill, cell.AttrBold)
-		name, dir := gitdiff.SplitPath(item.change.Path)
-		col := changeTextX
-		iconInk := cell.NoColor
+		iconInk, attr := cell.NoColor, cell.Attrs(0)
 		if state == ui.StateFocused {
 			iconInk = ink
 		}
-		col += tokens.PaintFileIcon(buf, x+col, y, limit-col, name, iconInk, fill)
-		nameText := rendering.TruncateVisual(name, max(0, limit-col), "…")
-		attr := cell.Attrs(0)
 		if index == list.selected {
 			attr = cell.AttrBold
 		}
-		buf.WriteString(x+col, y, nameText, ink, fill, attr)
-		col += rendering.VisibleWidth(nameText) + 1
-		if dir != "" && col < limit {
-			buf.WriteString(x+col, y, rendering.TruncateVisual(dir, limit-col, "…"), muted, fill, 0)
-		}
+		gitdiff.PaintPath(buf, x+changeTextX, y, x+limit, tokens, item.change.Path, ink, iconInk, muted, fill, attr)
 	}
 	for _, action := range actions {
 		hoveredAction := hovered && action.ActionAt(list.hoverX, 0) != ""

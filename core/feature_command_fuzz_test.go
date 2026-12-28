@@ -208,7 +208,7 @@ func FuzzCoreFeatureFilesHistory(f *testing.F) {
 			}
 			var result coreprotocol.FileOperationResult
 			featureCall(t, w, ws, fmt.Sprintf("file-%d", i), method, value, &result)
-			if result.Error != "" {
+			if result.Error != nil {
 				t.Fatal("valid bounded file mutation failed")
 			}
 			for n, name := range names {

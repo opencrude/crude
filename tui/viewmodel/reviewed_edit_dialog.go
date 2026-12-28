@@ -7,6 +7,7 @@ import (
 
 	"crude/core/shellport"
 	"crude/tui/editor"
+	"crude/tui/screens/gitdiff"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -52,7 +53,7 @@ type reviewedEditActionMsg struct {
 }
 type reviewedEditDialog struct {
 	ui.Base
-	area      *ui.TextArea
+	review    *gitdiff.Review
 	bar       *ui.ActionBar
 	request   reviewedEditDialogRequest
 	busy      bool
@@ -64,31 +65,33 @@ type reviewedEditDialog struct {
 func newReviewedEditDialog(th *theme.Theme, msg reviewedEditDialogRequest) *reviewedEditDialog {
 	tokens := ui.NewTokenSet(th)
 	p := &reviewedEditDialog{Base: ui.NewBase("reviewed-edit/body"), request: msg}
-	p.area = ui.NewTextArea("reviewed-edit/detail", tokens, true)
-	p.area.SetReadOnly(true)
-	intro := msg.intro + "\nCrude saves a Local History copy before it changes files.\n\n"
+	p.review = gitdiff.NewReview("reviewed-edit/detail", tokens)
+	intro := msg.intro + "\nCrude saves a Local History copy before it changes files."
 	allCreated := len(msg.preview.Files) != 0
 	for _, file := range msg.preview.Files {
 		allCreated = allCreated && file.Created
 	}
 	if allCreated {
-		intro = msg.intro + "\nCrude creates new files and changes no existing file.\n\n"
+		intro = msg.intro + "\nCrude creates new files and changes no existing file."
 	}
-	p.area.SetValue(intro + msg.preview.Text)
-	p.area.SetCursorFlat(0)
+	files, err := gitdiff.PatchFiles(msg.preview.Text)
+	if err != nil {
+		intro += "\n\n" + msg.preview.Text // never ask about a change that is not shown
+	}
+	p.review.Set(intro, files)
 	p.bar = ui.NewActionBar("reviewed-edit/actions", tokens, ui.ActionBarButton{Label: msg.applyLabel, Action: "apply", Enabled: true, Variant: ui.VariantPrimary}, ui.ActionBarButton{Label: "Cancel", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
 	p.bar.SetCancelAction("cancel")
 	p.bar.FocusLast()
 	return p
 }
-func (p *reviewedEditDialog) Children() []ui.Component { return []ui.Component{p.area, p.bar} }
+func (p *reviewedEditDialog) Children() []ui.Component { return []ui.Component{p.review, p.bar} }
 func (p *reviewedEditDialog) Measure(ctx ui.LayoutContext, c ui.Constraints) ui.Size {
-	size := p.area.Measure(ctx, ui.Constraints{MaxW: c.MaxW, MaxH: max(0, c.MaxH-2)})
+	size := p.review.Measure(ctx, ui.Constraints{MaxW: c.MaxW, MaxH: max(0, c.MaxH-2)})
 	return c.ClampSize(ui.Size{W: c.MaxW, H: size.H + 2})
 }
 func (p *reviewedEditDialog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	p.SetBounds(r)
-	p.area.Layout(ctx, ui.Rect{W: r.W, H: max(0, r.H-2)})
+	p.review.Layout(ctx, ui.Rect{W: r.W, H: max(0, r.H-2)})
 	p.bar.Layout(ctx, ui.Rect{Y: max(0, r.H-1), W: r.W, H: min(1, r.H)})
 }
 func (p *reviewedEditDialog) Paint(*surface.CellBuffer, int, int, ui.PaintContext) {}
@@ -99,7 +102,9 @@ func (p *reviewedEditDialog) Handle(ctx ui.EventContext, event ui.Event) ui.Even
 	if event.IsKey() {
 		switch event.Key.Code {
 		case tea.KeyPgUp, tea.KeyPgDown, tea.KeyUp, tea.KeyDown, tea.KeyHome, tea.KeyEnd:
-			return p.area.Handle(ctx, event)
+			return p.review.Scroll(ctx, event)
+		case tea.KeyTab:
+			return reviewFocus(p.bar.ID()) // the change gives the focus back
 		}
 		return p.bar.Handle(ctx, event)
 	}
@@ -109,14 +114,27 @@ func (p *reviewedEditDialog) HandleAction(_ ui.EventContext, a ui.Action) ui.Eve
 	if p.busy {
 		return ui.EventResult{Handled: true}
 	}
-	if a.ID == "apply" || a.ID == "cancel" || a.ID == "inspect" {
+	switch a.ID {
+	case "actionbar.exit.forward", "actionbar.exit.backward":
+		return reviewFocus(p.review.FocusID())
+	case "apply", "cancel", "inspect":
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return reviewedEditActionMsg{p, a.ID} }}
 	}
 	return ui.EventResult{}
 }
 
+// ComparisonDocuments is the change that the dialog asks about.
+func (p *reviewedEditDialog) ComparisonDocuments() []*gitdiff.Document {
+	return []*gitdiff.Document{p.review.Changes()}
+}
+
+// reviewFocus moves the keyboard focus inside a dialog.
+func reviewFocus(id ui.ComponentID) ui.EventResult {
+	return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: id}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+}
+
 func (p *reviewedEditDialog) SetTokens(tokens *ui.TokenSet) {
-	p.area.SetTokens(tokens)
+	p.review.SetTokens(tokens)
 	p.bar.SetTokens(tokens)
 }
 
@@ -259,8 +277,7 @@ func (m *App) handleReviewedEditReleased(msg reviewedEditReleasedMsg) {
 		return
 	}
 	m.logLSPFailure("reviewed-edit-cancel", msg.err)
-	p.area.SetValue("Could not cancel the review. Choose Cancel review again. Do not apply the change.")
-	p.area.SetCursorFlat(0)
+	p.review.Set("Could not cancel the review. Choose Cancel review again. Do not apply the change.", nil)
 	p.bar.SetButtons(ui.ActionBarButton{Label: "Cancel review", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
 	m.markReviewedEditDirty(p)
 }
@@ -295,8 +312,7 @@ func (m *App) handleReviewedEditApplied(msg reviewedEditAppliedMsg) {
 		m.Feedback.NotifyError("Crude could not confirm the change. Choose Check result. Do not apply it again.")
 	}
 	p.bar.FocusLast()
-	p.area.SetValue(status + "\n\n" + p.request.preview.Text)
-	p.area.SetCursorFlat(0)
+	p.review.Set(status, p.review.Changes().Files())
 	m.markReviewedEditDirty(p)
 }
 

@@ -94,7 +94,7 @@ func (o *ProjectToolSetupOwner) lifetimeLocked(owner document.Owner) (*projectTo
 	}
 	lifetime := o.owners[owner]
 	if lifetime == nil {
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(o.w.Route().Context(context.Background()))
 		lifetime = &projectToolSetupLifetime{ctx: ctx, cancel: cancel}
 		o.owners[owner] = lifetime
 	}
@@ -530,7 +530,7 @@ func (o *ProjectToolSetupOwner) Detach(owner document.Owner) {
 	defer o.mu.Unlock()
 	lifetime := o.owners[owner]
 	if lifetime == nil {
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(o.w.Route().Context(context.Background()))
 		lifetime = &projectToolSetupLifetime{ctx: ctx, cancel: cancel}
 		o.owners[owner] = lifetime
 	}

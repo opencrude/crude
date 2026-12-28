@@ -490,6 +490,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"settings.languageServers",
 		"settings.mcp",
 		"settings.open",
+		"settings.proxy",
 		"settings.skills",
 		"settings.workspace",
 		"status.overview",

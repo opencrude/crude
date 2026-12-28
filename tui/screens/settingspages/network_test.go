@@ -37,7 +37,7 @@ func TestSettingsNetworkGroupOrderAndSearch(t *testing.T) {
 		}
 
 		for query, want := range map[string]string{
-			"remote DNS":  "Proxy",
+			"HTTP_PROXY":  "Proxy",
 			"self-signed": "Certificates",
 			"keep-alive":  "Connection",
 		} {
@@ -52,7 +52,9 @@ func TestNetworkSettingsRoundTripAndValidation(t *testing.T) {
 	pin := strings.Repeat("ab", 32)
 	configured := network.Settings{
 		ProxyMode:                  network.ProxyModeCustom,
-		ProxyURL:                   "socks5h://user:password@proxy.example:1080",
+		ProxyURL:                   "socks5://user:password@proxy.example:1080",
+		LocalDNS:                   true,
+		DirectPrograms:             true,
 		NoProxy:                    "localhost,.internal.example,10.0.0.0/8",
 		ConnectTimeoutSeconds:      45,
 		TLSHandshakeTimeoutSeconds: 12,
@@ -103,62 +105,174 @@ func TestNetworkSettingsRoundTripAndValidation(t *testing.T) {
 	}
 }
 
-func TestNetworkWorkspaceScopeIsReadOnlyAndNeverOverridesApplication(t *testing.T) {
+func TestWorkspaceChangesOnlyItsProxy(t *testing.T) {
 	app := setting.App{Network: network.Settings{
 		ProxyMode:                network.ProxyModeCustom,
-		ProxyURL:                 "https://user:password@proxy.example:8443",
-		NoProxy:                  ".internal.example",
+		ProxyURL:                 "https://person@proxy.example:8443",
 		ConnectTimeoutSeconds:    44,
-		TLSMinimumVersion:        network.TLSMinimumVersion13,
 		TrustedCertificateHost:   "lab.example",
 		TrustedCertificateSHA256: strings.Repeat("cd", 32),
 	}}
 	setting.ApplyAppDefaults(&app)
-	working := app
-	working.Network.ProxyURL = "https://workspace-must-not-win.example"
-	working.Network.ConnectTimeoutSeconds = 99
-
-	model := NewScoped(theme.DefaultDark(), working, nil, setting.ScopeWorkspace, app, setting.WorkspaceOverrides{})
-	for _, category := range []int{catNetworkConnection, catNetworkProxy, catNetworkCertificates} {
+	model := NewScoped(theme.DefaultDark(), app, nil, setting.ScopeWorkspace, app, setting.WorkspaceOverrides{})
+	for _, category := range []int{catNetworkConnection, catNetworkCertificates} {
 		for _, field := range model.categories[category].Form.Fields() {
-			if field.Type == ui.FieldSeparator || field.Type == ui.FieldSpacer {
-				continue
-			}
-			if !field.ReadOnly {
+			if field.Type != ui.FieldSeparator && field.Type != ui.FieldSpacer && !field.ReadOnly {
 				t.Fatalf("workspace network field %q on category %d is editable", field.ID, category)
 			}
 		}
 	}
-	if got := model.value(catNetworkProxy, fieldNetworkProxyURL); got != app.Network.ProxyURL {
-		t.Fatalf("workspace proxy URL = %q, want inherited application value", got)
-	}
 	model.SetValueForTest(catNetworkConnection, fieldNetworkConnectTimeout, "88")
-	if got := model.value(catNetworkConnection, fieldNetworkConnectTimeout); got != "44" {
-		t.Fatalf("workspace edited application-owned timeout to %q", got)
-	}
-	if got := model.AppSettings().Network; !reflect.DeepEqual(got, app.Network) {
-		t.Fatalf("workspace AppSettings network = %+v, want application baseline %+v", got, app.Network)
-	}
-	baseline := NewScoped(theme.DefaultDark(), app, nil, setting.ScopeWorkspace, app, setting.WorkspaceOverrides{})
-	if got, want := model.Overrides(), baseline.Overrides(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("workspace Network values changed the override payload: got=%+v want=%+v", got, want)
+	if got := model.value(catNetworkConnection, fieldNetworkConnectTimeout); got != "44" || len(model.Edits()) != 0 {
+		t.Fatalf("workspace edited the application's time limit to %q", got)
 	}
 
+	// It starts with the application's proxy and shows which one that is.
 	model.SelectCategory(catNetworkProxy)
 	root := NewSurface(theme.DefaultDark(), model)
-	plain := bufferPlain(paintAccountSurface(t, root, 100, 25))
-	if !strings.Contains(plain, "Inherited from Application Settings") {
-		t.Fatalf("workspace Network page omitted inheritance explanation:\n%s", plain)
+	plain := bufferPlain(paintAccountSurface(t, root, 110, 25))
+	for _, want := range []string{"Same as application", "HTTPS · proxy.example:8443"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("the page does not show %q:\n%s", want, plain)
+		}
 	}
-	if strings.Contains(plain, "Reset section") {
-		t.Fatalf("workspace Network page exposed a reset action for a non-overridable section:\n%s", plain)
+	apply := func() network.Proxy {
+		t.Helper()
+		message, ok := model.PrepareSave()
+		if !ok {
+			t.Fatalf("not saved: %s", model.SaveError())
+		}
+		overrides := model.storedOverrides
+		if err := setting.ApplyEdits(&overrides, message.Edits); err != nil {
+			t.Fatal(err)
+		}
+		model.FinishSave(nil)
+		model.AcceptLayers(app, overrides)
+		return setting.StoredWorkspaceProxy(overrides)
 	}
-	if strings.Contains(plain, app.Network.ProxyURL) {
-		t.Fatal("masked proxy credentials were painted as plain text")
+	model.SetValueForTest(catNetworkProxy, fieldProxyMode, network.ProxyModeCustom)
+	if _, ok := model.PrepareSave(); ok || !strings.Contains(model.SaveError(), "Enter the address") {
+		t.Fatalf("a proxy without an address was saved: %q", model.SaveError())
 	}
-	field := root.form.Field(fieldNetworkProxyURL)
-	if field == nil || field.Control() == nil || !field.Control().TextSecret() {
-		t.Fatal("proxy URL is not backed by a secret TextField")
+	model.SetValueForTest(catNetworkProxy, fieldProxyAddress, "127.0.0.1:8118")
+	want := network.Proxy{Mode: network.ProxyModeCustom, URL: "http://127.0.0.1:8118", NoProxy: network.DefaultNoProxy}
+	if got := apply(); got != want {
+		t.Fatalf("workspace proxy = %+v, want %+v", got, want)
+	}
+	if !model.workspaceOverridesPage(catNetworkProxy) || model.workspaceOverridesPage(catNetworkConnection) {
+		t.Fatal("the sidebar does not mark the page that the workspace changes")
+	}
+	// Going back keeps the address for the next time.
+	model.SetValueForTest(catNetworkProxy, fieldProxyMode, proxyInherited)
+	if got := apply(); got.Mode != "" || got.URL != want.URL {
+		t.Fatalf("the workspace did not go back and keep its address: %+v", got)
+	}
+	model.SetValueForTest(catNetworkProxy, fieldProxyMode, network.ProxyModeCustom)
+	if got := apply(); got != want {
+		t.Fatalf("the kept proxy = %+v, want %+v", got, want)
+	}
+}
+
+func TestProxyPageUnderstandsWhatPeoplePaste(t *testing.T) {
+	model := New(theme.DefaultDark(), setting.App{}, nil)
+	model.SetValueForTest(catNetworkProxy, fieldProxyMode, network.ProxyModeCustom)
+	model.SetValueForTest(catNetworkProxy, fieldProxyAddress, "socks5h://person:pass%20word@proxy.example:1080")
+	for field, want := range map[string]string{fieldProxyType: "socks5", fieldProxyAddress: "proxy.example:1080", fieldProxyUser: "person", fieldProxyPassword: "pass word", fieldProxyLookup: lookupByProxy} {
+		if got := model.value(catNetworkProxy, field); got != want {
+			t.Fatalf("%s = %q, want %q", field, got, want)
+		}
+	}
+	if got := model.AppSettings().Network; got.ProxyURL != "socks5://person:pass%20word@proxy.example:1080" || got.LocalDNS {
+		t.Fatalf("stored proxy = %+v", got.Proxy())
+	}
+	// The risk is on the page, not only in help, for as long as it exists.
+	model.SetValueForTest(catNetworkProxy, fieldProxyLookup, lookupHere)
+	lookup := model.fieldAt(catNetworkProxy, fieldProxyLookup)
+	if !lookup.DescriptionImportant || !lookup.DescriptionRisk || !strings.Contains(lookup.Description, "Risk") || !model.AppSettings().Network.LocalDNS {
+		t.Fatalf("local name lookup has no warning: %+v", lookup)
+	}
+	// An HTTP proxy always looks up names itself.
+	model.SetValueForTest(catNetworkProxy, fieldProxyType, "http")
+	if model.fieldAt(catNetworkProxy, fieldProxyLookup) != nil || model.AppSettings().Network.LocalDNS {
+		t.Fatal("an HTTP proxy kept the choice of a SOCKS proxy")
+	}
+	model.SetValueForTest(catNetworkProxy, fieldProxyAddress, "proxy.example")
+	if _, ok := model.PrepareSave(); ok || !model.fieldAt(catNetworkProxy, fieldProxyAddress).HasErrors() {
+		t.Fatal("an address without a port was saved")
+	}
+}
+
+// A person can also type a whole address. The page must not split it while
+// they type.
+func TestProxyPageWaitsForATypedAddress(t *testing.T) {
+	const whole = "socks5://person:word@proxy.example:1080"
+	model := New(theme.DefaultDark(), setting.App{}, nil)
+	model.SelectCategory(catNetworkProxy)
+	model.SetValueForTest(catNetworkProxy, fieldProxyMode, network.ProxyModeCustom)
+	root := NewSurface(theme.DefaultDark(), model)
+	paintAccountSurface(t, root, 110, 40)
+	root.form.FocusField(fieldProxyAddress)
+	for end := range len(whole) {
+		model.SetValueForTest(catNetworkProxy, fieldProxyAddress, whole[:end+1])
+		if got := model.value(catNetworkProxy, fieldProxyAddress); got != whole[:end+1] {
+			t.Fatalf("the page changed %q to %q", whole[:end+1], got)
+		}
+	}
+	if got := model.AppSettings().Network.ProxyURL; got != whole {
+		t.Fatalf("a save before the next row stores %q", got)
+	}
+	root.form.FocusField(fieldProxyUser)
+	for field, want := range map[string]string{fieldProxyType: "socks5", fieldProxyAddress: "proxy.example:1080", fieldProxyUser: "person", fieldProxyPassword: "word"} {
+		if got := model.value(catNetworkProxy, field); got != want {
+			t.Fatalf("%s = %q, want %q", field, got, want)
+		}
+	}
+	if got := model.AppSettings().Network.ProxyURL; got != whole {
+		t.Fatalf("stored = %q", got)
+	}
+}
+
+func TestProxyPageNeverSendsAStoredPasswordElsewhere(t *testing.T) {
+	stored := setting.PublicProxyURL("http://person:private@proxy.example:8080")
+	model := New(theme.DefaultDark(), setting.App{Network: network.Settings{ProxyMode: network.ProxyModeCustom, ProxyURL: stored}}, nil)
+	if len(model.Edits()) != 0 {
+		t.Fatalf("opening the page changed the proxy: %v", model.Edits())
+	}
+	model.SetValueForTest(catNetworkProxy, fieldProxyUser, "someone")
+	model.SetValueForTest(catNetworkProxy, fieldProxyType, "socks5")
+	if got := model.value(catNetworkProxy, fieldProxyPassword); got != setting.StoredSecret {
+		t.Fatal("the same server asked for the password again")
+	}
+	model.SetValueForTest(catNetworkProxy, fieldProxyAddress, "proxy.example:9090")
+	if got := model.value(catNetworkProxy, fieldProxyPassword); got != "" || strings.Contains(model.AppSettings().Network.ProxyURL, "stored") {
+		t.Fatal("another server kept the stored password")
+	}
+}
+
+func TestProxyTestSaysWhatHappened(t *testing.T) {
+	model := New(theme.DefaultDark(), setting.App{}, nil)
+	model.SetValueForTest(catNetworkProxy, fieldProxyMode, network.ProxyModeCustom)
+	if cmd := model.checkProxy(); cmd != nil || !model.fieldAt(catNetworkProxy, fieldProxyCheck).HasErrors() {
+		t.Fatal("a test without an address started")
+	}
+	model.SetValueForTest(catNetworkProxy, fieldProxyAddress, "127.0.0.1:8118")
+	cmd := model.checkProxy()
+	if cmd == nil || model.checkProxy() != nil {
+		t.Fatal("the test did not start exactly one time")
+	}
+	request, ok := cmd().(ProxyCheckRequestMsg)
+	if !ok || request.Proxy == nil || request.Proxy.URL != "http://127.0.0.1:8118" {
+		t.Fatalf("request = %#v", request)
+	}
+	model.applyProxyCheck(ProxyCheckResultMsg{Target: model, Generation: request.Generation, Result: network.CheckResult{Host: "api.example.com", Proxy: "127.0.0.1:8118"}})
+	if field := model.fieldAt(catNetworkProxy, fieldProxyCheck); field.HasErrors() || !strings.Contains(field.Description, "api.example.com answered through 127.0.0.1:8118") {
+		t.Fatalf("result = %+v", field)
+	}
+	// An edit makes the old answer untrue.
+	model.SetValueForTest(catNetworkProxy, fieldProxyAddress, "127.0.0.1:8119")
+	model.applyProxyCheck(ProxyCheckResultMsg{Target: model, Generation: request.Generation, Err: errors.New("late")})
+	if field := model.fieldAt(catNetworkProxy, fieldProxyCheck); field.HasErrors() || strings.Contains(field.Description, "answered") {
+		t.Fatalf("an old answer stayed: %+v", field)
 	}
 }
 
@@ -198,8 +312,8 @@ func TestNetworkScopeSwitchRebuildsApplicationOwnership(t *testing.T) {
 func TestNetworkDirtyDiscardAndAsyncSaveLifecycle(t *testing.T) {
 	model := New(theme.DefaultDark(), setting.App{}, nil)
 	root := NewSurface(theme.DefaultDark(), model)
-	model.SetValueForTest(catNetworkProxy, fieldNetworkProxyMode, network.ProxyModeCustom)
-	model.SetValueForTest(catNetworkProxy, fieldNetworkProxyURL, "socks5h://user:password@proxy.example:1080")
+	model.SetValueForTest(catNetworkProxy, fieldProxyMode, network.ProxyModeCustom)
+	model.SetValueForTest(catNetworkProxy, fieldProxyAddress, "socks5h://user:password@proxy.example:1080")
 	if !model.hasUnsavedPreferences() {
 		t.Fatal("network edit did not mark settings dirty")
 	}
@@ -213,7 +327,7 @@ func TestNetworkDirtyDiscardAndAsyncSaveLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !ok || message.Target != model || settings.Network.ProxyURL != "socks5h://user:password@proxy.example:1080" {
+	if !ok || message.Target != model || settings.Network.ProxyURL != "socks5://user:password@proxy.example:1080" {
 		t.Fatalf("save message lost target or Network values: %#v", message)
 	}
 	model.SetValueForTest(catNetworkConnection, fieldNetworkConnectTimeout, "88")
@@ -228,7 +342,7 @@ func TestNetworkDirtyDiscardAndAsyncSaveLifecycle(t *testing.T) {
 	if !root.FinishSave(model, saveErr) || model.Saving() || model.SaveError() != "Could not save the settings. Choose a certificate file that Crude can read." {
 		t.Fatalf("failed save did not restore the retained draft: saving=%v error=%q", model.Saving(), model.SaveError())
 	}
-	if got := model.value(catNetworkProxy, fieldNetworkProxyURL); got != "socks5h://user:password@proxy.example:1080" || !model.hasUnsavedPreferences() {
+	if got := model.value(catNetworkProxy, fieldProxyAddress); got != "proxy.example:1080" || !model.hasUnsavedPreferences() {
 		t.Fatalf("failed save lost the dirty proxy draft: value=%q dirty=%v", got, model.hasUnsavedPreferences())
 	}
 
@@ -247,7 +361,7 @@ func TestNetworkPagesPaintAtDesktopAndNarrowSizes(t *testing.T) {
 		label    string
 	}{
 		{catNetworkConnection, fieldNetworkDisableHTTP2, "Use only HTTP/1.1"},
-		{catNetworkProxy, fieldNetworkProxyURL, "Proxy URL"},
+		{catNetworkProxy, fieldProxyCheck, "Test"},
 		{catNetworkCertificates, fieldNetworkTrustedCertificatePin, "Its SHA-256"},
 	} {
 		for _, size := range []ui.Size{{W: 124, H: 30}, {W: 70, H: 18}} {

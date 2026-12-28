@@ -37,7 +37,7 @@ func registerEchoBuiltin(t *testing.T, name string) *atomic.Value {
 
 func TestBuiltinServerStartsWithoutApprovalUsesPlainNamesAndStoredSecrets(t *testing.T) {
 	registerEchoBuiltin(t, "fixture-builtin")
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	manager.SetCredentialDirectory(t.TempDir())
 	t.Cleanup(manager.Close)
 	config := captypes.ConnectionConfig{ID: "fx", Name: "Fixture", Transport: captypes.TransportBuiltin, Command: "fixture-builtin",
@@ -81,7 +81,7 @@ func TestBuiltinServerStartsWithoutApprovalUsesPlainNamesAndStoredSecrets(t *tes
 }
 
 func TestSecretReferencesResolveFromStoreAndExplainMissingValues(t *testing.T) {
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	manager.SetCredentialDirectory(t.TempDir())
 	if err := manager.SetSecrets(map[string]string{"GITHUB_TOKEN": "ghp_x"}); err != nil {
 		t.Fatal(err)
@@ -115,7 +115,7 @@ func TestStreamableConnectionFallsBackToLegacySSE(t *testing.T) {
 		sse.ServeHTTP(w, r)
 	}))
 	t.Cleanup(endpoint.Close)
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	t.Cleanup(manager.Close)
 	config := captypes.ConnectionConfig{ID: "legacy", Name: "Legacy", Transport: "http", URL: endpoint.URL}
 	manager.Configure(map[string]captypes.ConnectionConfig{config.ID: config})
@@ -136,7 +136,7 @@ func TestStreamableConnectionFallsBackToLegacySSE(t *testing.T) {
 
 func TestRecoverReconnectsDroppedConnectionButRespectsUserDisconnect(t *testing.T) {
 	registerEchoBuiltin(t, "fixture-recover")
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	manager.SetCredentialDirectory(t.TempDir())
 	t.Cleanup(manager.Close)
 	config := captypes.ConnectionConfig{ID: "rc", Name: "Recover", Transport: captypes.TransportBuiltin, Command: "fixture-recover"}

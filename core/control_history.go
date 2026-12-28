@@ -57,7 +57,7 @@ func (a *actor) prepareControlHistory(in control.Request, owner coreprotocol.Own
 	request := coreprotocol.Request{ID: in.ID, Owner: owner, WorkspaceID: in.Target.WorkspaceID, Payload: in.Input, JSON: true}
 	work := func(ctx context.Context) coreprotocol.Response {
 		fail := func(err error) coreprotocol.Response {
-			return rpccall.Fault(request, "ownership_blocked", err.Error())
+			return rpccall.FaultOf(request, "ownership_blocked", err)
 		}
 		actual, err := a.controlDomainRoot(ctx, authority)
 		if err != nil || actual != root {

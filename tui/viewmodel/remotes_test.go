@@ -47,7 +47,6 @@ type fakeRemotePairing struct {
 	canceled int
 }
 
-func (p *fakeRemotePairing) HostFingerprint() string { return remoteTestPin }
 func (p *fakeRemotePairing) Emoji() []string {
 	return []string{"🐶", "🔑", "🌵", "🎸"}
 }
@@ -60,7 +59,7 @@ func (p *fakeRemotePairing) Finish(_ context.Context, match bool) (shellport.Rem
 		return shellport.RemoteStatus{}, errors.New("pairing stopped because the emoji did not match")
 	}
 	c := p.draft.Connection
-	c.Fingerprint = p.HostFingerprint()
+	c.Fingerprint = remoteTestPin
 	p.manager.snapshot.Connections = append(p.manager.snapshot.Connections, c)
 	return shellport.RemoteStatus{State: "connected", Carrier: "web"}, nil
 }
@@ -256,7 +255,7 @@ func TestRemotesInlinePairingJourney(t *testing.T) {
 	}
 	app.paintShellFrame()
 	screen := bufferPlain(app.mainSurf.Buffer())
-	for _, text := range []string{"Details", "They match", "They don't match", "guitar"} {
+	for _, text := range []string{"They match", "They don't match", "guitar"} {
 		if !strings.Contains(screen, text) {
 			t.Fatalf("the comparison does not show %q:\n%s", text, screen)
 		}

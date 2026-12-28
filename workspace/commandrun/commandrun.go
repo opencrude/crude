@@ -11,6 +11,7 @@ import (
 
 	"crude/internal/elevation"
 	"crude/internal/logger"
+	"crude/internal/network"
 	"crude/types/command"
 )
 
@@ -31,6 +32,7 @@ type Manager struct {
 	accessPrompt     *accessPrompt
 	tempDir          string
 	shell            func() command.Shell
+	route            *network.Route
 	startWg          sync.WaitGroup
 	logger           *logger.Logger
 	// settleObserver reports tracked commands' terminal states to their owner.

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"crude/agent/voice"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
+	"crude/types/usertext"
 	"crude/types/voicelink"
 	"crude/workspace"
 )
@@ -42,7 +44,7 @@ func (c *Connection) serveVoice(ctx context.Context, s corewire.Stream, reader *
 	defer stop()
 	down := func(m voicelink.Down) error { return send(s, &m) }
 	fail := func(err error) {
-		_ = down(voicelink.Down{Fault: err.Error()})
+		_ = down(voicelink.Down{Fault: cmp.Or(usertext.Reason(err), err.Error())})
 		_ = s.CloseWrite()
 	}
 	// Observe a departing shell even during a slow provider handshake.

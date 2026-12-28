@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/internal/network"
 	"crude/workspace/commandrun"
 )
 
@@ -138,7 +139,7 @@ func (in *Installer) installPackage(ctx context.Context, agent Agent, launcher L
 	for i, argument := range launcher.Install {
 		arguments[i] = expand(argument)
 	}
-	environment := os.Environ()
+	environment := network.RouteOf(ctx).Environ()
 	for name, value := range launcher.Env {
 		environment = append(environment, name+"="+filepath.FromSlash(expand(value)))
 	}

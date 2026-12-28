@@ -244,6 +244,18 @@ func TestResponsesDeltaSessionToolsTurnsAndPassiveResume(t *testing.T) {
 }
 
 // The simulator journals the request index used in its deterministic response ID.
+// proveSessionChain marks the connection of s as one that keeps conversations.
+// Crude sends them whole until a reply shows that.
+func proveSessionChain(s *Session) {
+	s.msgsMu.Lock()
+	defer s.msgsMu.Unlock()
+	for _, message := range s.activeContext {
+		if message.ResponseReference != nil {
+			provider.ProveChain(message.ResponseReference.Scope, true)
+		}
+	}
+}
+
 func simStoredResponseID(r providersim.Request) string { return fmt.Sprintf("resp_sim_%d", r.Index) }
 
 type simStoredResponse struct {

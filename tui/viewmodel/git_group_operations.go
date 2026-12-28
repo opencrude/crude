@@ -568,13 +568,13 @@ func (m *App) runGitGroup(target gitGroupTarget, rows []gitGroupRow) tea.Cmd {
 		return nil
 	}
 	if m.git.panel.Writing() || m.git.panel.RemoteBusy() != "" || m.git.readsInFlight != 0 || m.git.discardPending != nil || m.git.merge != nil || m.overlayHost.IsOpen(gitMessageEditorOverlay) {
-		m.reportGitRefError(errors.New("finish the current Git action and try again"))
+		m.gitRefused("Git did not start", errors.New("finish the current Git action and try again"))
 		return nil
 	}
 	if (target.kind == gitGroupCheckout || target.kind == gitGroupUpdate) && m.EditorState != nil {
 		for _, tab := range m.EditorState.Tabs {
 			if tab != nil && tab.Editor != nil && tab.Editor.Modified() {
-				m.reportGitRefError(errors.New("Save open files before changing branches or updating repositories"))
+				m.gitRefused("Git did not start", errors.New("Save open files before changing branches or updating repositories"))
 				return nil
 			}
 		}

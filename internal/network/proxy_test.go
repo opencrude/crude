@@ -205,7 +205,7 @@ func TestCustomNoProxyExplicitlyBypassesProxy(t *testing.T) {
 	}
 }
 
-func TestEnvironmentProxyIsSnapshotted(t *testing.T) {
+func TestEnvironmentProxy(t *testing.T) {
 	proxyCalls := make(chan string, 1)
 	proxy := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		proxyCalls <- request.Host
@@ -226,9 +226,6 @@ func TestEnvironmentProxyIsSnapshotted(t *testing.T) {
 	settings := DefaultSettings()
 	settings.ProxyMode = ProxyModeEnvironment
 	client := clientForSettings(t, settings)
-	// Mutating the process environment after construction must not affect this
-	// transport's immutable routing snapshot.
-	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
 
 	response, err := client.Get("http://environment-proxy.invalid/resource")
 	if err != nil {
@@ -259,7 +256,7 @@ func TestProxyConnectCancellationIsPrompt(t *testing.T) {
 	settings := DefaultSettings()
 	settings.ProxyMode = ProxyModeCustom
 	settings.ProxyURL = "http://cancel-user:cancel-password@" + listener.Addr().String()
-	roundTripper, err := NewTransport(settings, 5*time.Second)
+	roundTripper, err := newTransport(settings, 5*time.Second, Normalize(settings).Proxy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +293,7 @@ func TestProxyConnectCancellationIsPrompt(t *testing.T) {
 func TestTransportSupportsCloseIdleConnections(t *testing.T) {
 	settings := DefaultSettings()
 	settings.ProxyMode = ProxyModeDirect
-	roundTripper, err := NewTransport(settings, time.Second)
+	roundTripper, err := newTransport(settings, time.Second, Normalize(settings).Proxy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,9 +306,9 @@ func TestTransportSupportsCloseIdleConnections(t *testing.T) {
 
 func clientForSettings(t *testing.T, settings Settings) *http.Client {
 	t.Helper()
-	roundTripper, err := NewTransport(settings, 2*time.Second)
+	roundTripper, err := newTransport(settings, 2*time.Second, Normalize(settings).Proxy)
 	if err != nil {
-		t.Fatalf("NewTransport() error = %v", err)
+		t.Fatalf("newTransport() error = %v", err)
 	}
 	client := &http.Client{
 		Transport: roundTripper,

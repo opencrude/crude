@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"crude/internal/gitplatform"
+	"crude/internal/network"
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -93,6 +94,9 @@ func parseGitStatusZ(out []byte, branch *Snapshot, objects gitStatusEvidence) (g
 				case "branch.upstream":
 					branch.Upstream = value
 				case "branch.ab":
+					if value == "+? -?" {
+						continue // --no-ahead-behind: they differ, Git did not count
+					}
 					a, b, ok := strings.Cut(value, " ")
 					ahead, e1 := strconv.Atoi(a)
 					behind, e2 := strconv.Atoi(b)
@@ -216,9 +220,8 @@ func gitStdout(ctx context.Context, root string, stdin []byte, args ...string) (
 func gitStdoutWithEnv(ctx context.Context, root string, stdin []byte, env []string, args ...string) ([]byte, error) {
 	defer observeGit(args, time.Now())
 	cmd := exec.CommandContext(ctx, "git", append(append(gitplatform.Args(), "-C", root), args...)...)
-	if len(env) != 0 {
-		cmd.Env = append(cmd.Environ(), env...)
-	}
+	// A checkout can download large files, so local commands need the proxy too.
+	cmd.Env = append(network.RouteOf(ctx).Environ(), env...)
 	cmd.WaitDelay = time.Second
 	cmd.Stdin = bytes.NewReader(stdin)
 	stdout := gitBoundedOutput{limit: int(gitComparisonLimit)}

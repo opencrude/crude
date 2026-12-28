@@ -7,6 +7,7 @@ import (
 
 	"crude/internal/network"
 	"crude/tui/ui"
+	"crude/types/setting"
 )
 
 func remoteListenPort(address string) string {
@@ -187,4 +188,22 @@ func (m *Model) changeRemoteListen(id string) {
 	field.Dirty = !field.Value.Equal(field.Initial)
 	syncRemoteListen(field, version, m.remoteAccess.view.Interfaces)
 	field.Validate()
+}
+
+// adoptListenPort shows the port that the host took when the usual one was in
+// use. A later edit of the page then keeps it.
+func (m *Model) adoptListenPort(stored string) {
+	field := m.fieldAt(catNetworkRemoteAccess, fieldRemoteListen)
+	if field == nil || m.Scope() != setting.ScopeApplication {
+		return
+	}
+	shown := field.Value.String()
+	if shown == stored || network.WithListenPort(shown, network.ListenPort(stored)) != network.WithListenPort(stored, network.ListenPort(stored)) {
+		return
+	}
+	value := ui.StringsValue(network.ListenChoices(stored))
+	field.Value, field.Initial, field.Dirty = value, value, false
+	syncRemoteListen(field, m.fieldAt(catNetworkRemoteAccess, fieldRemoteFamily), m.remoteAccess.view.Interfaces)
+	m.collectedBase.Network.RemoteListenAddress = stored
+	m.preferencesBase = m.preferenceBytes()
 }

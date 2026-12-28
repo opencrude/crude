@@ -77,7 +77,7 @@ func prepareLargeFile(ctx context.Context, ws any, root, path string, openErr er
 		return nil, false, err
 	}
 	if first.Total <= document.MaxBytes || len(first.Data) != largetext.PageSize || first.Version == "" {
-		return nil, false, &coreprotocol.Fault{Code: coreprotocol.FaultFileChanged, Message: "The file changed while opening. Open it again."}
+		return nil, false, coreprotocol.NewFault(coreprotocol.FaultFileChanged, usertext.InputError("The file changed while opening. Open it again."))
 	}
 	return &first, external, nil
 }

@@ -189,7 +189,7 @@ func (m *App) connectionProjection() connectionpopover.Projection {
 	p := health.projection()
 	m.projectRunOn(&p)
 	if status, ok := m.updateStatus(); ok {
-		view := describeUpdate(status, health.now)
+		view := describeUpdate(status)
 		if view.Row != "" {
 			p.Detail += "\n\nUpdates: " + view.Row
 		}

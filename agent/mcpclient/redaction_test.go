@@ -15,7 +15,7 @@ func TestShortConnectionValuesDoNotAmplifyToolOutput(t *testing.T) {
 	endpoint, calls := managedServer(t, "read", func(context.Context) (*mcp.CallToolResult, error) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: strings.Repeat(source, 20000)}}}, nil
 	})
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	t.Cleanup(manager.Close)
 	config := captypes.ConnectionConfig{ID: "short", Name: "Short", Transport: "http", URL: endpoint.URL, Headers: map[string]string{"X-Mode": "e"}}
 	manager.Configure(map[string]captypes.ConnectionConfig{config.ID: config})

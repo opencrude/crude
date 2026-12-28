@@ -85,6 +85,7 @@ func TestResponsesContinuationDiagnosticsRespectRequestPolicy(t *testing.T) {
 						InputHash: provider.MessagePrefixHash(messages),
 					})
 					messages = append(messages, previous, provider.NewTextMessage("user", "next prompt"))
+					provider.ProveChain(p.ResponseContinuationScope(p.Model), true)
 					p.SetProtocolSettings(policy.settings)
 					p.SetExtraBody(policy.extras)
 					a := newTestAgent(t, p, p.Model)

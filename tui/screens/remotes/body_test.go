@@ -116,7 +116,7 @@ func TestPairingGridAndControlsSurviveResize(t *testing.T) {
 			if !strings.Contains(text, "Dark QR") || !strings.Contains(text, strings.Repeat("█", 41)) || !strings.Contains(text, "▄") || !strings.Contains(text, "▀") {
 				t.Fatalf("incomplete code at %v:\n%s", size, text)
 			}
-		} else if strings.Contains(text, "Dark QR") || strings.Contains(text, "██") || !strings.Contains(text, "Details") {
+		} else if strings.Contains(text, "Dark QR") || strings.Contains(text, "██") {
 			t.Fatalf("incomplete link fallback:\n%s", text)
 		}
 	}
@@ -156,10 +156,10 @@ func TestBothScreensShowTheSameOrderedCode(t *testing.T) {
 	names := []string{"Dog", "Cat", "Lion", "Bear"}
 	for _, section := range []string{"add", "pair"} {
 		p := newRemotesPanel(t, 32, 24, map[string]bool{section: true})
-		p.add.ShowComparison(testPin, emoji, names, true)
+		p.add.ShowComparison(emoji, names, true)
 		p.pair.SetState(PairState{Local: true, Loaded: true, View: coreprotocol.RemoteAccessView{URL: "https://studio", Fingerprint: testPin, Config: coreprotocol.RemoteAccessConfig{Enabled: true}, Pairing: coreprotocol.RemotePairing{Open: true, ExpiresAt: now.Add(time.Minute), Requests: []coreprotocol.RemotePairingRequest{{ID: "first", Name: "Laptop", Emoji: emoji, EmojiNames: names}}}}}, now)
 		text := p.text()
-		if !strings.Contains(strings.Join(strings.Fields(text), " "), strings.Join(emoji, " ")) || !strings.Contains(text, "Bear") || !strings.Contains(text, "Details") || !strings.Contains(text, "They match") || !strings.Contains(text, "They don't match") {
+		if !strings.Contains(strings.Join(strings.Fields(text), " "), strings.Join(emoji, " ")) || !strings.Contains(text, "Bear") || strings.Contains(text, "Details") || !strings.Contains(text, "They match") || !strings.Contains(text, "They don't match") {
 			t.Fatalf("%s obscured a decision or its proof:\n%s", section, text)
 		}
 	}

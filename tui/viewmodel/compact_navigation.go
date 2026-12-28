@@ -218,7 +218,7 @@ func (m *App) compactFooter(panels []shellfooter.Segment) (dock, right []shellfo
 }
 
 func (m *App) compactPrimary() shellfooter.Segment {
-	s := shellfooter.Segment{FillRole: ui.ColorAccent, Pill: true, Attention: true, Priority: -1}
+	s := shellfooter.Segment{FillRole: ui.ColorAccent, Pill: true, Primary: true, Attention: true, Priority: -1}
 	if path := m.EditorState.ActiveView; path != "" {
 		s.Text, s.Action, s.TargetID = "Save", "phone.save", path
 		return s

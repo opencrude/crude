@@ -153,18 +153,21 @@ type FieldState struct {
 	// per-field state (a denied tool, a catalog disagreement); routine
 	// explanations belong in the focused field's inline help.
 	DescriptionImportant bool
-	ID                   string
-	Label                string
-	Description          string
-	Type                 FieldType
-	Value                FieldValue
-	Initial              FieldValue
-	Default              FieldValue
-	Errors               []string
-	Dirty                bool
-	Touched              bool
-	Disabled             bool
-	ReadOnly             bool
+	// DescriptionRisk also paints an important description as a warning: the
+	// value on the page can harm the person.
+	DescriptionRisk bool
+	ID              string
+	Label           string
+	Description     string
+	Type            FieldType
+	Value           FieldValue
+	Initial         FieldValue
+	Default         FieldValue
+	Errors          []string
+	Dirty           bool
+	Touched         bool
+	Disabled        bool
+	ReadOnly        bool
 	// Loading marks a value being read: a select shows LoadMessage, and a
 	// read-only fitted value keeps its text behind the shared activity dot.
 	Loading          bool
@@ -181,7 +184,10 @@ type FieldState struct {
 	// Live marks fields whose edits fire the form.changed action on every
 	// value change (not just on commit). Used by numeric fields with a live
 	// visual effect (shell frame paddings) so the preview updates per keystroke.
-	Live    bool
+	Live bool
+	// OnLeave runs when keyboard focus goes to another field of the form, for
+	// a value that is complete only then. It can replace the page's form.
+	OnLeave func()
 	Target  string        // destination for FieldNav or command for FieldAction
 	Variant ButtonVariant // FieldAction uses the same variants as ActionBar
 	// Expanded is local to this draft and never changes its saved values.

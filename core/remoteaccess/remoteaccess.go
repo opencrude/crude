@@ -25,6 +25,7 @@ import (
 	"crude/core/remoteconn"
 	"crude/core/remotelink"
 	"crude/internal/network"
+	"crude/types/usertext"
 	"crude/workspace/fileio"
 )
 
@@ -312,7 +313,7 @@ func (s *Authority) PublishEndpoint(address, certificateSHA256 string, listenErr
 	s.certificateSHA256 = certificateSHA256
 	s.listenErr = ""
 	if listenErr != nil {
-		s.listenErr = listenErr.Error()
+		s.listenErr = usertext.ReasonOr(listenErr, "Crude cannot receive connections now. Turn remote access off, then on")
 	}
 	if address == "" {
 		s.closeWindowLocked()

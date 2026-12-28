@@ -21,7 +21,7 @@ func (a *actor) prepareDocumentSnapshotSave(request coreprotocol.Request) (func(
 	var input coreprotocol.DocumentSnapshotSaveRequest
 	if err := rpccall.DecodeRequest(request, &input); err != nil {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
 	service := a.ws.Documents

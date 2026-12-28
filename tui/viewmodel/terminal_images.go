@@ -75,7 +75,11 @@ func (m *App) handleTerminalImageMessage(msg tea.Msg) (tea.Cmd, bool) {
 		// or TERM: SSH, multiplexers and older terminals can change the path.
 		if state.sixelProbeID != 0 && len(msg) > 0 {
 			state.sixelProbeID = 0
-			state.sixel = slices.Contains(msg[1:], 4)
+			// tmux claims Sixel for every terminal behind it. It answers as
+			// a VT100, puts text in place of a picture that the terminal
+			// cannot draw, and erases a picture at the next text on its
+			// rows. Kitty pictures pass through it, so they still count.
+			state.sixel = slices.Contains(msg[1:], 4) && msg[0] != 1 && os.Getenv("TMUX") == ""
 			// DECCRA usually promises only text. Windows Terminal also
 			// copies Sixel pixels. Require its direct connection and the
 			// live report of both graphics and rectangle operations.

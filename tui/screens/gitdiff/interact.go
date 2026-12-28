@@ -128,10 +128,10 @@ func (document *Document) paintHunk(buf *surface.CellBuffer, x, y, index int) {
 	tokens := document.tokens
 	r := document.rows.At(index)
 	b := document.files[r.file].blocks[r.block]
-	bg := tokens.Color(ui.ColorBg)
+	bg := tokens.Color(document.surface)
 	hovered := document.hovered && document.hoverRow == index
-	text := fmt.Sprintf("@@ −%d,%d +%d,%d @@", b.oldStart+1, b.oldEnd-b.oldStart, b.newStart+1, b.newEnd-b.newStart)
-	actions := document.hunkLayout(r.file, document.body.W)
+	text := fmt.Sprintf("@@ −%d,%d +%d,%d @@", b.oldBase+b.oldStart+1, b.oldEnd-b.oldStart, b.newBase+b.newStart+1, b.newEnd-b.newStart)
+	actions := document.hunkLayout(r.file, document.actionEnd())
 	end := document.body.W
 	if len(actions) > 0 {
 		end = actions[0].x
@@ -146,12 +146,9 @@ func (document *Document) paintHunk(buf *surface.CellBuffer, x, y, index int) {
 
 // button is the action's row button; touch gives it the touch shape.
 func (action headerAction) button(touch bool) ui.RowButton {
-	variant := ui.VariantPrimary
-	switch action.op {
-	case OpDiscard, OpDiscardHunk:
+	variant := ui.VariantSecondary // Commit is the one primary action of Git
+	if action.op == OpDiscard || action.op == OpDiscardHunk {
 		variant = ui.VariantDanger
-	case OpOpen:
-		variant = ui.VariantSecondary
 	}
 	return ui.RowButton{X: action.x, W: action.w, H: 1, Label: action.label, Action: string(action.op), Variant: variant, Touch: touch}
 }
@@ -226,7 +223,7 @@ func (document *Document) columnAt(rowIndex, localX, side int) int {
 	// A right-to-left run is arranged on screen; the pointer addresses the
 	// source column painted under it.
 	width := document.sourceRect(side).W
-	from, to := document.hscroll, document.hscroll+width
+	from, to := document.across.Offset(), document.across.Offset()+width
 	if rowIndex >= 0 && rowIndex < document.rows.Len() {
 		from, to = document.columnsOf(document.rows.At(rowIndex), width)
 	}
@@ -509,8 +506,9 @@ func (document *Document) revealMatch() {
 	if target < offset+document.controlRows() || target >= offset+document.body.H {
 		document.scroll.ScrollTo(max(0, target-document.controlRows()-1))
 	}
-	if width := document.sourceRect(m.Side).W; m.Start < document.hscroll || m.End > document.hscroll+width {
-		document.scrollHorizontal(m.Start - 4 - document.hscroll)
+	if width := document.sourceRect(m.Side).W; m.Start < document.across.Offset() || m.End > document.across.Offset()+width {
+		document.syncAcross()
+		document.across.ScrollTo(m.Start - ui.WheelColumns)
 	}
 }
 

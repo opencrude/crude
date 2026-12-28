@@ -36,17 +36,19 @@ type transportKey struct {
 type Transport struct {
 	settings       Settings
 	connectTimeout time.Duration
-	policy         *proxyPolicy
-	material       tlsMaterial
-	dialer         net.Dialer
+	// proxy returns the choice for the next request.
+	proxy    func() Proxy
+	material tlsMaterial
+	dialer   net.Dialer
 
 	mu         sync.Mutex
 	transports map[transportKey]*http.Transport
 }
 
-// NewTransport builds a transport from an immutable settings snapshot.
-// connectTimeout overrides Settings.ConnectTimeoutSeconds when positive.
-func NewTransport(settings Settings, connectTimeout time.Duration) (http.RoundTripper, error) {
+// newTransport builds a transport from an immutable settings snapshot, except
+// for the proxy, which proxy returns for each request. connectTimeout
+// overrides Settings.ConnectTimeoutSeconds when positive.
+func newTransport(settings Settings, connectTimeout time.Duration, proxy func() Proxy) (http.RoundTripper, error) {
 	if err := currentStartupFailure(); err != nil {
 		return nil, err
 	}
@@ -68,14 +70,10 @@ func NewTransport(settings Settings, connectTimeout time.Duration) (http.RoundTr
 	if err != nil {
 		return nil, err
 	}
-	policy, err := newProxyPolicy(settings)
-	if err != nil {
-		return nil, err
-	}
 	transport := &Transport{
 		settings:       settings,
 		connectTimeout: connectTimeout,
-		policy:         policy,
+		proxy:          proxy,
 		material:       material,
 		transports:     make(map[transportKey]*http.Transport),
 	}
@@ -91,24 +89,6 @@ func NewTransport(settings Settings, connectTimeout time.Duration) (http.RoundTr
 	return transport, nil
 }
 
-// NewClient captures Current at construction time. Invalid or unreadable
-// certificate files produce a client whose requests fail closed.
-func NewClient(timeout time.Duration) *http.Client {
-	if timeout < 0 {
-		return &http.Client{
-			Transport: &errorRoundTripper{err: errors.New("HTTP client timeout must not be negative")},
-		}
-	}
-	roundTripper, err := NewTransport(Current(), 0)
-	if err != nil {
-		roundTripper = &errorRoundTripper{err: err}
-	}
-	return &http.Client{
-		Transport: roundTripper,
-		Timeout:   timeout,
-	}
-}
-
 // rejectRequest fulfills the RoundTripper body-close contract on errors
 // before the request transfers to the underlying transport.
 func rejectRequest(request *http.Request, err error) (*http.Response, error) {
@@ -121,8 +101,17 @@ func rejectRequest(request *http.Request, err error) (*http.Response, error) {
 // UsesProxy reports the transport policy for an endpoint without exposing
 // the proxy address. Media transports must not silently open a direct path.
 func (t *Transport) UsesProxy(endpoint *url.URL) (bool, error) {
-	proxy, err := t.policy.proxyForURL(endpoint)
+	proxy, err := t.proxyFor(endpoint)
 	return proxy != nil, err
+}
+
+// proxyFor returns the proxy for one request, or nil for a direct connection.
+func (t *Transport) proxyFor(endpoint *url.URL) (*url.URL, error) {
+	policy, err := newProxyPolicy(t.proxy())
+	if err != nil {
+		return nil, fmt.Errorf("the proxy settings are not valid: %w. Correct them in Settings › Proxy", err)
+	}
+	return policy.proxyForURL(endpoint)
 }
 
 // RoundTrip implements http.RoundTripper.
@@ -138,7 +127,7 @@ func (t *Transport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if err != nil {
 		return rejectRequest(request, fmt.Errorf("request hostname is invalid: %w", err))
 	}
-	proxyURL, err := t.policy.proxyForURL(request.URL)
+	proxyURL, err := t.proxyFor(request.URL)
 	if err != nil {
 		return rejectRequest(request, err)
 	}
@@ -253,7 +242,10 @@ func (t *Transport) buildTransport(scheme, host string, profile tlsProfile, prox
 		} else {
 			// Plain HTTP needs standard forward-proxy request formatting. No
 			// target TLS policy is present, so the base config is safe for an
-			// HTTPS proxy handshake.
+			// HTTPS proxy handshake. Every connection goes to the proxy.
+			transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return t.dialProxy(ctx, proxyURL)
+			}
 			transport.Proxy = func(*http.Request) (*url.URL, error) {
 				clone := *proxyURL
 				return &clone, nil

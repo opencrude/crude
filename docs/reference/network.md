@@ -10,16 +10,18 @@ the AI, Security, and IDE groups:
 | Page | Controls |
 |---|---|
 | Connection | TCP connect timeout, TLS handshake timeout, TCP keep-alive idle/interval/probes, idle-pool lifetime, idle connections per host, HTTP/2 compatibility and health checks |
-| Proxy | Environment / Direct / Custom URL, credential-masked proxy URL, proxy bypass |
+| Proxy | My proxy / No proxy / From the system; type, address, user name, password, name lookup, direct servers, programs, **Test** |
 | Certificates | Minimum TLS version, additive custom CA file, exact leaf-certificate exception, exact-host mTLS identity |
 | Remote access | Host-local opt-in, web listen address, public address, optional certificate, retained-session grace, core fingerprint, pairing window and device revocation |
 
-The palette's **Network Settings** opens Connection directly. Workspace Settings
-shows the application values read-only; it cannot introduce proxy credentials,
-trust exceptions, or client identities. These settings persist under `network`
-in the application `config.json`, whose permissions are owner-only. Proxy
-credentials are masked and refuse Copy and Cut. They are not encrypted
-inside that file. Certificate/private-key bytes are never persisted in settings;
+**Configure Proxy** in the Command Palette opens the Proxy page of this
+workspace. A workspace can have its own [proxy](#one-route-for-each-workspace). It shows the other values
+read-only: it cannot add trust exceptions or client identities. The application
+settings persist under `network` in `config.json`, whose permissions are
+owner-only. A workspace keeps its proxy in its own database. The password is
+masked, refuses Copy and Cut, and never leaves the core: a shell gets a marker.
+The core puts the stored password back only for the same server and port, and
+never from an HTTPS proxy to another type. It is not encrypted on disk. Certificate/private-key bytes are never persisted in settings;
 only their paths and exact destination hostname are stored.
 
 `internal/network/` owns outbound HTTP transport and scalar settings. Remote-core carriers
@@ -27,9 +29,9 @@ have the separate mandatory pinned end-to-end device link below; HTTP
 proxy or certificate settings cannot weaken core authentication. `app/` owns
 persistence and publishes its validated immutable default snapshot. Account connections retain their own
 request/progress/attempt budgets; they do not implement another proxy/TLS stack.
-New clients capture current policy. In-flight clients keep their snapshot, so a
-save cannot change TLS or routing halfway through a request. A retained MCP
-connection uses its captured policy until explicitly reconnected.
+A client captures time limits and TLS policy when it is made. It reads the proxy
+again for each request, so a change reaches a running agent and a connected MCP
+server with their next request. A request that has started does not change.
 
 Preferences Save runs certificate validation and persistence off the UI thread.
 Its exact retained form is busy until the owning workspace/overlay result arrives.
@@ -41,9 +43,65 @@ and blocks new outbound clients locally until a valid explicit repair. Malformed
 application configuration also blocks outbound activity rather than silently
 using defaults. No direct fallback, reset, or trust widening occurs.
 
+## One route for each workspace
+
+`network.Route` is the only owner of a proxy choice. Each workspace has one
+(`Workspace.Route`). Its services ask the route for a client. They never see or
+select a proxy.
+
+- There is no function that makes a client without a route. Work that belongs to
+  no workspace (updates, the model catalog) uses `network.Application`.
+- `AccountManager.Via(route)` gives every provider client of a workspace its
+  route, including sign-in refresh, search and voice.
+- Services that all workspaces share (the tool store, agent programs, Git
+  commands) read the route from the context: `Route.Context`, `RouteOf`. The
+  core puts it in the context of every workspace operation.
+- `TestProductionHTTPConsumersCannotBypassNetworkPolicy` refuses other HTTP
+  clients in the whole repository. A shell's link to its own core is the one
+  exception.
+
+A workspace uses the application's proxy until it selects its own. Its choice is
+complete: no field comes from the application. **Same as application** keeps the
+address for the next time. If the saved choice cannot be read, the route blocks
+the network. It never uses the application's proxy or a direct connection
+instead.
+
+**Programs** get the same choice as `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and
+`NO_PROXY` (`Proxy.Environ`): terminals, agent commands, Git, kernels, language
+servers and stdio MCP servers. **Also for programs** turns this off. Agent
+programs such as Codex use an account, so they always get it, and workspaces with
+different proxies never share one running program. A program keeps the values that
+it started with. With **From the system**, programs keep the system's values, except
+that a `socks5` or `socks4` address becomes `socks5h` or `socks4a`.
+
+Crude cannot route a browser, Git over SSH, or a program that ignores these
+variables. ChatGPT sign-in opens the browser, but the core exchanges the code over
+the workspace's route.
+
+**Test** (`Route.Check`) reaches the server of the main agent without account
+data. It also works for a choice that is not saved yet. When a SOCKS proxy fails,
+it asks the proxy for one public server (`1.1.1.1`) by address and by name. Only a
+proxy that reaches the address and not the name is reported as `ErrProxyNames`.
+
+### Addresses that must not leak
+
+A service can block an account when its requests and its DNS lookups come from
+different places.
+
+- With a proxy, the proxy looks up names. Crude sends the name also for the
+  `socks5` and `socks4` schemes, which by convention look it up on this computer.
+  Only the name of the proxy server itself is looked up here.
+- A SOCKS proxy that cannot look up names gives a clear error
+  (`ErrProxyNames`). **Name lookup: On this computer** accepts the risk. The
+  warning stays on the page. Crude never selects it.
+- WebRTC media uses UDP and shows local addresses. Crude refuses such a call when
+  a proxy applies, before it gathers addresses, and closes a running call within
+  about 100 ms after a proxy starts to apply, also when nobody speaks. It never asks a SOCKS server for UDP. HTTPS and WebSocket
+  voice services use the proxy.
+
 ## Notebook servers
 
-The workspace core uses the application HTTP client policy for both Jupyter
+The workspace core uses the workspace's route for both Jupyter
 REST calls and the WebSocket upgrade. Use HTTPS except for a loopback host.
 The masked URL accepts a Jupyter `token` query parameter or HTTP Basic user
 information, not both. The core removes credentials from the destination and
@@ -164,28 +222,27 @@ request, progress, or maintenance-job timeout is not a retry cooldown.
 Environment mode snapshots `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`, preferring
 uppercase over lowercase. It preserves CGI protection for `HTTP_PROXY`; it does
 not implicitly interpret `ALL_PROXY`. Direct mode ignores proxy routing. Custom
-mode uses one configured URL, subject to the explicit bypass list.
+mode uses one configured URL, subject to the explicit bypass list. A new proxy
+starts with this computer (`localhost`, `127.0.0.1`, `::1`) in that list.
 
 | Scheme | Destination DNS | Authentication |
 |---|---|---|
 | `http` | Proxy resolves the destination | URL-userinfo Basic |
 | `https` | Proxy resolves the destination; proxy hop is TLS | URL-userinfo Basic |
-| `socks4` | Local IPv4 lookup | SOCKS user ID; passwords are rejected |
+| `socks4` | As `socks4a`; local IPv4 lookup only when accepted | SOCKS user ID; passwords are rejected |
 | `socks4a` | Proxy/remote lookup | SOCKS user ID; passwords are rejected |
-| `socks5` | Local lookup | RFC 1929 username/password when configured |
+| `socks5` | As `socks5h`; local lookup only when accepted | RFC 1929 username/password when configured |
 | `socks5h` | Proxy/remote lookup | RFC 1929 username/password when configured |
 
 Bypasses accept comma-separated exact hosts, domain suffixes, IP addresses and
-CIDRs, with supported optional ports. Custom SOCKS modes deliberately distinguish
-local from remote DNS; they are not aliases. HTTPS destinations use an owned,
+CIDRs, with supported optional ports. HTTPS destinations use an owned,
 cancelable CONNECT tunnel with separate proxy TLS and origin TLS configuration.
 Proxy failure never falls back to a direct connection. Proxy errors redact
 credentials, and cancellation closes a stalled handshake.
 
 The current HTTPS tunnel uses HTTP/1.1 CONNECT. An exclusively HTTP/2-CONNECT
-proxy is unsupported. These are HTTP client settings, not a subprocess sandbox:
-external browsers, shell tools, LSP servers and stdio MCP programs retain their
-own networking configuration.
+proxy is unsupported. This is not a subprocess sandbox: a program can ignore the
+proxy variables that it gets.
 
 ## Trust and mutual TLS
 
@@ -223,22 +280,22 @@ is independent of its capped failure-retry schedule.
 For [Typst imports](rich-content.md#typst-imports) the attached core checks
 workspace trust before fetching an archive. Only the package name and exact
 version go into an HTTPS GET to `packages.typst.org/preview/`. No document
-bytes or local paths go to the registry. The request uses the application
-proxy and TLS policy, a 15-second deadline, no redirects and an 8 MiB limit.
+bytes or local paths go to the registry. The request uses the workspace's
+proxy and the application's TLS policy, a 15-second deadline, no redirects and an 8 MiB limit.
 
 `internal/network/` tests real HTTP/HTTPS forwarding and CONNECT, all SOCKS handshakes and
 DNS variants, cancellation, redaction, custom trust, mTLS redirect/proxy isolation,
 leaf-pin isolation, TLS minimums and HTTP/2. Provider integration tests exercise
-saved proxy changes, immutable in-flight policy, custom CA use and fail-closed
+proxy changes for existing clients, custom CA use and fail-closed
 missing material. App/settings tests cover persistence, scope and busy/failure
 ownership. Cross-compilation is not a claim of native-platform acceptance.
 
 ## Transport invariants, timeouts and stalled connections
 
 - `internal/network/` owns the shared outbound HTTP transport for providers, OAuth,
-  catalogs, web tools, capability and Typst downloads and MCP HTTP/OAuth. Network settings
-  are application-only Connection / Proxy / Certificates pages; Remote access
-  separately administers host admission. Workspaces
+  catalogs, web tools, capability and Typst downloads and MCP HTTP/OAuth. Connection and
+  Certificates are application-only pages; a workspace can have its own proxy.
+  Remote access separately administers host admission. Workspaces
   cannot grant trust or client credentials. Secure system trust, exact-host leaf
   exceptions and exact-host mTLS stay isolated from proxies/unrelated origins.
   Proxy failure never falls back direct, and invalid material fails closed.
@@ -286,6 +343,13 @@ changed. A new address on the port that the endpoint already has replaces its
 socket: the old one closes first, established links stay, and a failed bind or
 save binds the old address again. Unexpected listener failure is surfaced, not
 silently treated as saved and healthy.
+
+Another program can hold port 7340, for example a second copy of Crude. A
+change that a person makes in Remote access then takes the first free port of
+the next 20 on the same interfaces. The core stores that port in the same
+write, so the address stays the same after a restart. Any other port, and a
+port behind a **Public address**, never moves: the save fails and names the
+port. A start of the core and a change of `config.json` never choose a port.
 
 **Network → Remote access** is application-owned and administrable only from the
 selected core's authenticated host-local session. It exposes the opt-in, the web

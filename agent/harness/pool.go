@@ -165,7 +165,7 @@ func (p *Pool) start(call *startCall, want launch) {
 
 // launch finds the program of an agent, starts it and runs the handshake.
 func (p *Pool) launch(ctx context.Context, want launch, report func(string)) (*process, error) {
-	command, err := p.Installer.Resolve(ctx, want.address, report)
+	command, err := p.Installer.Resolve(want.route.Context(ctx), want.address, report)
 	if err != nil {
 		return nil, turnloop.ExternalSetupError(err)
 	}

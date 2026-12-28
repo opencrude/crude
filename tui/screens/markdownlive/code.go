@@ -238,7 +238,7 @@ func (c *layoutCtx) drawing(n *mdsyntax.Node, lang string, first, cont []vcell, 
 		stop = n.Lines[0].Start
 	}
 	start := len(*out)
-	if c.reader == nil && req.kind == kindMermaid && !active && (got.pending || got.picture != nil) {
+	if c.reader == nil && req.kind == kindMermaid && !active && (got.waiting() && c.graphics || got.picture != nil) {
 		c.noteRow("Mermaid · Edit source", first, cont, style{fg: pal.accent2, attr: cell.AttrBold}, stop, out)
 		first = cont
 	}
@@ -254,6 +254,8 @@ func (c *layoutCtx) drawing(n *mdsyntax.Node, lang string, first, cont []vcell, 
 		}
 	case got.err != "":
 		c.noteRow(got.err, first, cont, style{fg: pal.danger}, stop, out)
+		return false
+	case got.late, got.pending && req.written(c.graphics):
 		return false
 	case got.pending:
 		// A flow directive usually resolves to editable source with no

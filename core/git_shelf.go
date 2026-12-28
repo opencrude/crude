@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crude/types/usertext"
 	"errors"
 
 	"crude/core/coreprotocol"
@@ -14,7 +15,7 @@ import (
 func gitShelfServiceReply(request coreprotocol.Request, ws *workspace.Workspace, git *gitrepo.Service, canSelect bool) (func(context.Context) coreprotocol.Response, bool) {
 	if !canSelect {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "ownership_blocked", "Use the Git repositories menu to select a repository first.")
+			return rpccall.FaultOf(request, "ownership_blocked", usertext.InputError("Use the Git repositories menu to select a repository first."))
 		}, true
 	}
 	store, documents := ws.LocalHistory, ws.LiveDocuments

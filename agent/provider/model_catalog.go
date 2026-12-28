@@ -380,7 +380,7 @@ func (c *ModelCatalog) refresh(ctx context.Context, source ModelSource) error {
 	}
 	// Capture current application transport policy for this refresh, not once
 	// at catalog startup. In-flight requests keep their own immutable settings.
-	client := network.NewClient(20 * time.Second)
+	client := network.Application.Client(20 * time.Second)
 	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {

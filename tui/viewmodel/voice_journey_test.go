@@ -355,6 +355,11 @@ func TestVoiceOneClickReadAloud(t *testing.T) {
 			if x < 0 {
 				t.Fatalf("no direct read action: speech=%v, %s", m.chat.speechAvailable, ansi.Strip(m.View().RenderContent()))
 			}
+			// People click the first row of this menu to copy, without reading.
+			menu := m.buildChatContextMenu(tea.Mouse{X: x, Y: y})
+			if _, ok := contextMenuItem(menu, "Read aloud"); !ok || !strings.HasPrefix(menu.Sections[0].Items[0].Label, "Copy") {
+				t.Fatalf("Copy is not first, or Read aloud is missing: %+v", menu.Sections)
+			}
 			for _, msg := range []tea.Msg{tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft}} {
 				_, cmd := m.Update(msg)
 				if cmd != nil {

@@ -81,6 +81,7 @@ func (m *App) newSettingsModel(page settingsui.Page) *settingsui.Model {
 	model.SelectPage(page)
 	model.SetCapabilitySnapshot(m.capabilities.snapshot)
 	m.showRunOn(model)
+	model.SetSignIn(m.ws.RedeemChatGPTCode)
 	return model
 }
 
@@ -239,6 +240,7 @@ func (m *App) releaseSettingsPage(body *settingsui.WorkspaceSettingsSurface) {
 	body.CancelSignIn()
 	body.Model().CancelOpenRouter()
 	body.CancelCodeTools()
+	delete(m.settings.closeAfterWrite, body.Model())
 	m.settings.pages = slices.DeleteFunc(m.settings.pages, func(page *settingsui.WorkspaceSettingsSurface) bool { return page == body })
 	if m.settings.last == body {
 		m.settings.last = nil
@@ -248,14 +250,18 @@ func (m *App) releaseSettingsPage(body *settingsui.WorkspaceSettingsSurface) {
 	}
 }
 
-// closeSettingsPage closes a page after its pending writes settle.
+// closeSettingsPage closes a page after its pending writes settle. A write
+// that fails keeps the page open one time, to show why.
 func (m *App) closeSettingsPage(target *settingsui.Model) {
 	body := m.settingsOwner(target)
 	if body == nil || body.Busy() {
 		return
 	}
 	if m.flushSettingsPage(body) {
-		m.Feedback.NotifyInfo("Wait for the settings to apply, then close the page.")
+		if m.settings.closeAfterWrite == nil {
+			m.settings.closeAfterWrite = make(map[*settingsui.Model]bool)
+		}
+		m.settings.closeAfterWrite[target] = true
 		return
 	}
 	if tab := m.settingsTabOf(body); tab != nil {
@@ -277,7 +283,7 @@ func (m *App) closeSettingsPage(target *settingsui.Model) {
 // closePassedSettings closes the Settings pages that a phone has left. A phone
 // shows one screen, and no list there names a page behind it, so a page that
 // stayed open would come up again when the last file closes. A page with
-// unfinished work or a running operation stays; its row in Settings goes back
+// unfinished work, a failed save or a running operation stays; its row in Settings goes back
 // to it.
 func (m *App) closePassedSettings() {
 	if len(m.settings.tabs) == 0 || !m.phoneChrome() {
@@ -293,7 +299,7 @@ func (m *App) closePassedSettings() {
 		for _, op := range m.capabilities.operations {
 			running = running || op.target == target
 		}
-		if running || m.settingsTabOf(page) == nil || page.Busy() || page.Unfinished() || m.flushSettingsPage(page) {
+		if running || m.settingsTabOf(page) == nil || page.Busy() || page.Unfinished() || target.SaveRefused() || m.flushSettingsPage(page) {
 			continue
 		}
 		m.settings.priorHidden = !listed // the page goes, the screen stays
@@ -395,6 +401,15 @@ func (m *App) changeSettingsScope(scope setting.Scope, deferWhileWriting bool) b
 			m.Feedback.NotifyInfo("Wait for the settings to apply, then change the scope.")
 		}
 		return false
+	}
+	// The other scope has other values, so a draft would be lost. Its page
+	// shows what to correct.
+	for _, body := range m.settings.pages {
+		if body.Model().Page() != settingsui.PageAccounts && body.Model().Unsaved() {
+			m.showSettingsPage(body)
+			m.Feedback.NotifyInfo("This page has a value that is not saved. Correct it or close the page, then change the scope.")
+			return false
+		}
 	}
 	m.settings.scope = scope
 	m.settings.nav = nil
@@ -555,6 +570,9 @@ func (m *App) flushSettingsSaves() {
 
 func (m *App) flushSettingsPage(page *settingsui.WorkspaceSettingsSurface) bool {
 	target := page.Model()
+	if target.SaveRefused() {
+		return false
+	}
 	if target.Saving() || target.SaveDue() {
 		m.runDetachedAsyncCmd(m.startSettingsSave(target))
 	}

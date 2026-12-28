@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -278,56 +277,18 @@ func TestValidateFilesAndNewClientFailClosed(t *testing.T) {
 		t.Fatalf("ConfigureDefault() error = %v", err)
 	}
 
-	client := NewClient(time.Second)
+	client := Application.Client(time.Second)
 	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://127.0.0.1:1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = client.Do(request)
 	if err == nil {
-		t.Fatal("NewClient request unexpectedly succeeded")
+		t.Fatal("Client request unexpectedly succeeded")
 	}
 	if !strings.Contains(err.Error(), "network transport is unavailable") ||
 		!strings.Contains(err.Error(), "read CA file") {
-		t.Fatalf("NewClient error = %v", err)
-	}
-}
-
-func TestNewClientCapturesCurrentSnapshot(t *testing.T) {
-	previous := Current()
-	t.Cleanup(func() {
-		if err := ConfigureDefault(previous); err != nil {
-			t.Fatalf("restore settings: %v", err)
-		}
-	})
-
-	direct := DefaultSettings()
-	direct.ProxyMode = ProxyModeDirect
-	if err := ConfigureDefault(direct); err != nil {
-		t.Fatal(err)
-	}
-	client := NewClient(2 * time.Second)
-
-	custom := DefaultSettings()
-	custom.ProxyMode = ProxyModeCustom
-	custom.ProxyURL = "http://127.0.0.1:1"
-	if err := ConfigureDefault(custom); err != nil {
-		t.Fatal(err)
-	}
-
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		writer.WriteHeader(http.StatusNoContent)
-	}))
-	defer server.Close()
-	response, err := client.Get(server.URL)
-	if err != nil {
-		t.Fatalf("captured client changed with Current(): %v", err)
-	}
-	response.Body.Close()
-
-	_, err = NewClient(2 * time.Second).Get(server.URL)
-	if err == nil {
-		t.Fatal("new client did not capture the replacement proxy settings")
+		t.Fatalf("Client error = %v", err)
 	}
 }
 

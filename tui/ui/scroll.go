@@ -12,6 +12,7 @@ type ScrollModel struct {
 	viewport        int  // visible rows
 	content         int  // total rows
 	step            int  // screen rows of one content row (SetStep); 0 means 1
+	minThumb        int  // the least cells of the thumb; 0 means 1
 	autoScroll      bool // stick-to-bottom when content grows (chat gravity)
 }
 
@@ -126,7 +127,7 @@ func (s *ScrollModel) ThumbBounds(trackH int) (thumbTop, thumbH int) {
 	if maxScroll <= 0 {
 		return 0, trackH
 	}
-	thumbH = max(s.viewport*trackH/s.content, 1)
+	thumbH = max(s.viewport*trackH/s.content, min(trackH/2, s.minThumb), 1)
 	if trackH == s.viewport && s.thumb.height > 0 {
 		thumbH = s.thumb.height
 	}

@@ -8,8 +8,8 @@ import (
 
 func TestAttachmentOpenDefaultsAndChoices(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
-		{"", "system"}, {"system", "system"}, {"file-manager", "file-manager"},
-		{"crude", "crude"}, {"unknown", "system"}, {"Crude", "system"},
+		{"", "crude"}, {"system", "system"}, {"file-manager", "file-manager"},
+		{"crude", "crude"}, {"unknown", "crude"}, {"Crude", "crude"},
 	} {
 		t.Run(tc.input, func(t *testing.T) {
 			ui := UI{AttachmentOpen: tc.input}
@@ -71,8 +71,8 @@ func TestAttachmentOpenApplicationSparseRoundTripAndReset(t *testing.T) {
 				t.Fatal(err)
 			}
 			ApplyAppDefaults(&defaults)
-			if defaults.UI.AttachmentOpen != "system" {
-				t.Fatal("application reset did not restore System app")
+			if defaults.UI.AttachmentOpen != "crude" {
+				t.Fatal("application reset did not restore Crude")
 			}
 		})
 	}

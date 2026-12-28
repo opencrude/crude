@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crude/types/usertext"
 	"errors"
 	"io"
 	"time"
@@ -35,7 +36,7 @@ func (c *Connection) saveResponse(r coreprotocol.Request, prior string, err erro
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.localHost {
-		return rpccall.Fault(r, coreprotocol.FaultSavePermission, "Open this file in Crude on the host. Review the changes and save there.")
+		return rpccall.FaultOf(r, coreprotocol.FaultSavePermission, usertext.InputError("Open this file in Crude on the host. Review the changes and save there."))
 	}
 	if c.savePermissions == nil {
 		c.savePermissions = make(map[string]savePermission)
@@ -50,7 +51,7 @@ func (c *Connection) saveResponse(r coreprotocol.Request, prior string, err erro
 		return result
 	}
 	c.savePermissions[r.ID] = savePermission{r.WorkspaceID, r.Method, denied.Digest, now.Add(5 * time.Minute)}
-	return rpccall.Fault(r, coreprotocol.FaultSavePermission, "This file needs administrator access.")
+	return rpccall.FaultOf(r, coreprotocol.FaultSavePermission, usertext.InputError("This file needs administrator access."))
 }
 
 // withSavePermission runs a save. manual marks a user's own save from this
@@ -78,11 +79,11 @@ func (c *Connection) withSavePermission(r coreprotocol.Request, prior string, ma
 		}
 		c.mu.Unlock()
 		if !valid {
-			return rpccall.Fault(r, "permission_expired", "Save the file again to request access.")
+			return rpccall.FaultOf(r, "permission_expired", usertext.InputError("Save the file again to request access."))
 		}
 		session, err := docsave.Authorize(ctx, p.digest, c.runtime.runSaveHelper)
 		if err != nil {
-			return rpccall.Fault(r, "permission_refused", "Crude could not get administrator access. Your changes are still open.")
+			return rpccall.FaultOf(r, "permission_refused", usertext.InputError("Crude could not get administrator access. Your changes are still open."))
 		}
 		c.keepElevation(session, r.Owner)
 		return run(session.Approved(ctx))

@@ -41,7 +41,7 @@ func TestAutoReviewAcquiresLaunchesAndUsesMCPWithoutHumanResponse(test *testing.
 	// Match the product workspace DB's connection policy for the shared
 	// collaboration and capability authorization writers.
 	database.SetMaxOpenConns(1)
-	runtime, err := capability.New(root, filepath.Join(test.TempDir(), "artifacts"), database)
+	runtime, err := capability.New(root, filepath.Join(test.TempDir(), "artifacts"), database, nil)
 	if err != nil {
 		test.Fatal(err)
 	}

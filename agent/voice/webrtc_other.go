@@ -35,6 +35,7 @@ const opusRate = 48000
 
 type rtcCall struct {
 	*realtime
+	direct  func() error // fails once a proxy applies
 	pc      *webrtc.PeerConnection
 	track   *webrtc.TrackLocalStaticSample
 	encoder *opus.Encoder
@@ -51,14 +52,8 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	if err != nil {
 		return nil, err
 	}
-	if transport, ok := c.http.Transport.(*network.Transport); ok {
-		proxied, err := transport.UsesProxy(endpoint)
-		if err != nil {
-			return nil, err
-		}
-		if proxied {
-			return nil, errMediaProxy
-		}
+	if err := c.directMedia(endpoint); err != nil {
+		return nil, err
 	}
 	engine := &webrtc.MediaEngine{}
 	codec := webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: opusRate, Channels: 2, SDPFmtpLine: "minptime=10;useinbandfec=1"}
@@ -92,7 +87,7 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	if err != nil {
 		return fail(err)
 	}
-	call := &rtcCall{pc: pc, track: track, encoder: encoder, up: audio.NewResampler(audio.LinkRate, opusRate), packet: make([]byte, 1500)}
+	call := &rtcCall{direct: func() error { return c.directMedia(endpoint) }, pc: pc, track: track, encoder: encoder, up: audio.NewResampler(audio.LinkRate, opusRate), packet: make([]byte, 1500)}
 	pc.OnTrack(func(remote *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
 		go call.receive(remote)
 	})
@@ -110,6 +105,10 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 		return fail(ctx.Err())
 	case <-time.After(10 * time.Second):
 		return fail(errors.New("could not find a network path for the voice call"))
+	}
+	// The offer names this computer's addresses.
+	if err := call.direct(); err != nil {
+		return fail(err)
 	}
 	session := c.realtimeSession(config)
 	answer, callID, err := c.createCall(ctx, pc.LocalDescription().SDP, session)
@@ -133,6 +132,12 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 		_ = pc.Close()
 		return err
 	}
+	// Nothing goes to the service directly before it is told where to answer.
+	if err := call.direct(); err != nil {
+		_ = r.Close()
+		return nil, err
+	}
+	go call.watch()
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
 		_ = r.Close()
 		return nil, fmt.Errorf("the voice service sent a call answer Crude cannot use: %w", err)
@@ -145,6 +150,40 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	})
 	go r.read(conn)
 	return call, nil
+}
+
+// directMedia fails when a proxy applies to endpoint. Media uses UDP, which
+// proxies seldom carry, and ICE shows this computer's addresses.
+func (c *Client) directMedia(endpoint *url.URL) error {
+	transport, ok := c.http.Transport.(*network.Transport)
+	if !ok {
+		return nil
+	}
+	proxied, err := transport.UsesProxy(endpoint)
+	if err == nil && proxied {
+		err = errMediaProxy
+	}
+	return err
+}
+
+// watch ends the call soon after a proxy starts to apply. A call sends packets
+// also when nobody speaks.
+func (call *rtcCall) watch() {
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-call.done:
+			return
+		case <-ticker.C:
+			if err := call.direct(); err != nil {
+				_ = call.pc.Close() // first: the reader of the events can be slow
+				call.emit(Event{Kind: EventError, Err: err})
+				_ = call.Close()
+				return
+			}
+		}
+	}
 }
 
 func (c *Client) sidebandEndpoint() (*url.URL, error) {
@@ -205,6 +244,9 @@ func (c *Client) createCall(ctx context.Context, sdp string, session map[string]
 
 // Append encodes the person's audio as 20 ms Opus packets on the track.
 func (call *rtcCall) Append(samples []int16) error {
+	if err := call.direct(); err != nil {
+		return err
+	}
 	call.mu.Lock()
 	defer call.mu.Unlock()
 	call.pending = append(call.pending, call.up.Process(samples)...)

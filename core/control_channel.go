@@ -205,14 +205,14 @@ func (c *Connection) controlMethod(request coreprotocol.Request) coreprotocol.Re
 	if request.Method == coreprotocol.ControlShellRegister {
 		var empty coreprotocol.Empty
 		if err := rpccall.DecodeRequest(request, &empty); err != nil {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}
 		c.controlRegistered[request.WorkspaceID] = true
 		return rpccall.Respond(request, coreprotocol.Empty{})
 	}
 	var result control.Result
 	if err := rpccall.DecodeRequest(request, &result); err != nil {
-		return rpccall.Fault(request, "invalid_request", err.Error())
+		return rpccall.FaultOf(request, "invalid_request", err)
 	}
 	p := c.controlReceipts[result.RequestID]
 	if !c.controlRegistered[request.WorkspaceID] || p == nil || p.workspace != request.WorkspaceID {

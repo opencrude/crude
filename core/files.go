@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crude/types/usertext"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -146,20 +147,20 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 			a.progress(request.Owner, coreprotocol.Progress{RequestID: request.ID, Text: text})
 		}
 	}
-	bad := func(code, message string) (func(context.Context) coreprotocol.Response, bool) {
-		return func(context.Context) coreprotocol.Response { return rpccall.Fault(request, code, message) }, true
+	bad := func(code string, err error) (func(context.Context) coreprotocol.Response, bool) {
+		return func(context.Context) coreprotocol.Response { return rpccall.FaultOf(request, code, err) }, true
 	}
 	work := func(fn func(context.Context) (coreprotocol.Value, error)) (func(context.Context) coreprotocol.Response, bool) {
 		return func(ctx context.Context) coreprotocol.Response {
 			if err := ctx.Err(); err != nil {
-				return rpccall.Fault(request, "cancelled", err.Error())
+				return rpccall.FaultOf(request, "cancelled", err)
 			}
 			value, err := fn(ctx)
 			if err != nil {
 				if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok {
-					return rpccall.Fault(request, fault.Code, fault.Message)
+					return coreprotocol.Response{ID: request.ID, Error: fault}
 				}
-				return rpccall.Fault(request, "files_failed", err.Error())
+				return rpccall.FaultOf(request, "files_failed", err)
 			}
 			return rpccall.RespondValue(request, value)
 		}, true
@@ -167,11 +168,11 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 	switch request.Method {
 	case coreprotocol.FilesImport:
 		if root != a.ws.RootPath || documents == nil || a.runtime == nil || a.runtime.uploads == nil {
-			return bad("unavailable", "workspace import is unavailable")
+			return bad("unavailable", errors.New("workspace import is unavailable"))
 		}
 		var in coreprotocol.FileImportRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		uploads := a.runtime.uploads
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
@@ -222,7 +223,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 	case coreprotocol.FilesBrowse:
 		var in coreprotocol.FilePathRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
 			path, err := workspaceFilePath(root, in.Path, false)
@@ -234,7 +235,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 	case coreprotocol.FilesCatalog:
 		var in coreprotocol.FileCatalogRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
 			if _, err := workspaceFilePath(root, root, false); err != nil {
@@ -245,13 +246,13 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 	case coreprotocol.FilesRead:
 		var in coreprotocol.FileReadRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		return work(func(ctx context.Context) (coreprotocol.Value, error) { return wired(readFileChunk(ctx, root, in)) })
 	case coreprotocol.FilesSearch:
 		var in coreprotocol.FileSearchRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		// Cancellation is request-owned; never call global ProjectSearch.Begin/Cancel.
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
@@ -263,7 +264,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 		})
 	case coreprotocol.FilesCreate, coreprotocol.FilesCreateFolder, coreprotocol.FilesRename, coreprotocol.FilesCopy, coreprotocol.FilesDelete, coreprotocol.FilesEdit:
 		if ops == nil {
-			return bad("unavailable", "workspace file operations unavailable")
+			return bad("unavailable", errors.New("workspace file operations unavailable"))
 		}
 		var keepBeforeDelete func(context.Context, string) error
 		if request.Method == coreprotocol.FilesDelete {
@@ -273,7 +274,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 			case !a.ws.EffectiveAppSettings().LocalHistory.EnabledValue():
 				// History is off. Do not open a checkout store.
 			case root == a.ws.RootPath:
-				return bad(coreprotocol.FaultBackupUnavailable, "workspace Local History store is unavailable")
+				return bad(coreprotocol.FaultBackupUnavailable, errors.New("workspace Local History store is unavailable"))
 			default:
 				executionHistory := a.ws.ExecutionHistory
 				keepBeforeDelete = func(ctx context.Context, path string) error {
@@ -292,10 +293,10 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 		var edits coreprotocol.FileEditsRequest
 		if request.Method == coreprotocol.FilesEdit {
 			if err := rpccall.DecodeRequest(request, &edits); err != nil {
-				return bad("invalid_request", err.Error())
+				return bad("invalid_request", err)
 			}
 		} else if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
 			var result fileops.ResultMsg
@@ -334,7 +335,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 					if keepBeforeDelete != nil {
 						progress("Keeping safety copy of")
 						if err := keepBeforeDelete(ctx, path); err != nil {
-							return nil, &coreprotocol.Fault{Code: coreprotocol.FaultBackupUnavailable, Message: err.Error()}
+							return nil, coreprotocol.NewFault(coreprotocol.FaultBackupUnavailable, err)
 						}
 					}
 					progress("Checking saved files in")
@@ -370,24 +371,24 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 			}
 			out := coreprotocol.FileOperationResult{Op: result.Op, Path: result.Path, OldPath: result.OldPath, NewPath: result.NewPath, IsDir: result.IsDir, Detail: result.Detail}
 			if result.Err != nil {
-				out.Error = result.Err.Error()
+				out.Error = coreprotocol.NewFault("", result.Err)
 			}
 			return wire(out), nil
 		})
 	case coreprotocol.SavedWorkspaces:
 		if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
 			return wiredList[coreprotocol.WorkspaceInfos](projectstore.List(ctx))
 		})
 	case coreprotocol.SavedWorkspaceActivity:
 		if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		runtime := a.runtime
 		if runtime == nil {
-			return bad("unavailable", "workspace activity is unavailable")
+			return bad("unavailable", errors.New("workspace activity is unavailable"))
 		}
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
 			return wire(runtime.savedWorkspaceActivity(ctx)), ctx.Err()
@@ -395,11 +396,11 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 	case coreprotocol.SavedWorkspaceResources:
 		var in coreprotocol.WorkspaceResourcesRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		runtime := a.runtime
 		if runtime == nil || in.Root == "" || in.ID != projectstore.ID(in.Root) {
-			return bad("invalid_request", "Select the workspace again.")
+			return bad("invalid_request", usertext.InputError("Select the workspace again."))
 		}
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
 			var out coreprotocol.WorkspaceResources
@@ -417,7 +418,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 	case coreprotocol.HistoryAgentReceipts:
 		var in coreprotocol.AgentReceiptRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
 			if store == nil {
@@ -429,7 +430,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 	case coreprotocol.HistoryEvents:
 		var in coreprotocol.HistoryEventsRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		board := a.ws.Collaboration
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
@@ -458,7 +459,7 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 	case coreprotocol.HistoryEventChanges:
 		var in coreprotocol.HistoryEventChangesRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
 			if store == nil {
@@ -469,11 +470,11 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 		})
 	case coreprotocol.HistoryTimeline, coreprotocol.HistoryFile:
 		if store == nil {
-			return bad("unavailable", "local history unavailable")
+			return bad("unavailable", errors.New("local history unavailable"))
 		}
 		var in coreprotocol.HistoryListRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		if in.Limit <= 0 || in.Limit > 1000 {
 			in.Limit = 1000
@@ -486,19 +487,19 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 		})
 	case coreprotocol.HistoryStats:
 		if store == nil {
-			return bad("unavailable", "local history unavailable")
+			return bad("unavailable", errors.New("local history unavailable"))
 		}
 		if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		return work(func(context.Context) (coreprotocol.Value, error) { return wired(store.Stats()) })
 	case coreprotocol.HistoryPlan, coreprotocol.HistoryPlanPaths, coreprotocol.HistoryPlanMessage, coreprotocol.HistoryPlanAgent:
 		if store == nil {
-			return bad("unavailable", "local history unavailable")
+			return bad("unavailable", errors.New("local history unavailable"))
 		}
 		var in coreprotocol.HistoryPlanRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
 			switch request.Method {
@@ -520,11 +521,11 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 		})
 	case coreprotocol.HistoryVerify:
 		if store == nil {
-			return bad("unavailable", "local history unavailable")
+			return bad("unavailable", errors.New("local history unavailable"))
 		}
 		var in coreprotocol.HistoryVerifyRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		return work(func(ctx context.Context) (coreprotocol.Value, error) {
 			if in.SnapshotID == "" {
@@ -534,20 +535,20 @@ func (a *actor) prepareFilesAtRoot(request coreprotocol.Request, root, execution
 		})
 	case coreprotocol.HistoryPrune:
 		if store == nil {
-			return bad("unavailable", "local history unavailable")
+			return bad("unavailable", errors.New("local history unavailable"))
 		}
 		var in coreprotocol.HistoryPruneRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		return work(func(ctx context.Context) (coreprotocol.Value, error) { return store.Prune(ctx, in.Policy) })
 	case coreprotocol.HistoryCapture:
 		if store == nil {
-			return bad("unavailable", "local history unavailable")
+			return bad("unavailable", errors.New("local history unavailable"))
 		}
 		var in coreprotocol.HistoryCaptureRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return bad("invalid_request", err.Error())
+			return bad("invalid_request", err)
 		}
 		return work(func(ctx context.Context) (coreprotocol.Value, error) { return wired(store.Snapshot(ctx, in.Options)) })
 	}

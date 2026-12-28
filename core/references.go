@@ -54,7 +54,7 @@ func (a *actor) prepareReferences(request coreprotocol.Request) (func(context.Co
 	var input coreprotocol.ReferenceCommand
 	if err := rpccall.DecodeRequest(request, &input); err != nil {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
 	var owner *workspace.Session
@@ -75,11 +75,11 @@ func (a *actor) prepareReferences(request coreprotocol.Request) (func(context.Co
 	}
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
-			return rpccall.Fault(request, "cancelled", err.Error())
+			return rpccall.FaultOf(request, "cancelled", err)
 		}
 		value, err := runReferenceCommand(ctx, store, request.Method, input)
 		if err != nil {
-			return rpccall.Fault(request, "reference_failed", err.Error())
+			return rpccall.FaultOf(request, "reference_failed", err)
 		}
 		return rpccall.RespondValue(request, value)
 	}, true
@@ -97,7 +97,7 @@ func (a *actor) prepareCrossSessionImport(request coreprotocol.Request, input co
 	}
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
-			return rpccall.Fault(request, "cancelled", err.Error())
+			return rpccall.FaultOf(request, "cancelled", err)
 		}
 		if source == nil {
 			return rpccall.Fault(request, "session_missing", "the session the attachment came from is not open")
@@ -113,7 +113,7 @@ func (a *actor) prepareCrossSessionImport(request coreprotocol.Request, input co
 		}
 		created, err := store.ImportReference(ref)
 		if err != nil {
-			return rpccall.Fault(request, "reference_failed", err.Error())
+			return rpccall.FaultOf(request, "reference_failed", err)
 		}
 		return rpccall.RespondValue(request, wire(referenceView(created)))
 	}

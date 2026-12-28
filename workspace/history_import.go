@@ -111,7 +111,7 @@ func (w *Workspace) PrepareHistoryImport(request HistoryImportRequest) (*Invocat
 func (w *Workspace) ImportHistory(request HistoryImportRequest) *NewSessionResult {
 	op, err := w.PrepareHistoryImport(request)
 	if err != nil {
-		return &NewSessionResult{Error: err.Error()}
+		return &NewSessionResult{Error: err.Error(), Reason: usertext.Reason(err)}
 	}
 	return w.ApplyAgentSession(op.Run(context.Background()))
 }

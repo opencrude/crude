@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"crude/agent/session"
+	"crude/internal/network"
 	"crude/types/setting"
 	"crude/workspace/gitrepo"
 )
@@ -186,7 +187,29 @@ func (w *Workspace) applyEffectiveSettings() {
 	w.applySettingsProjection(effective)
 }
 
+// applyRoute gives the workspace its saved proxy. When the saved choice cannot
+// be read, it blocks the network: a direct connection could show the person's
+// address to a service that must not see it.
+func (w *Workspace) applyRoute() {
+	if w.route == nil {
+		return
+	}
+	unreadable := w.workspaceDBErr != nil
+	var overrides setting.WorkspaceOverrides
+	if w.WorkspaceDB != nil {
+		if raw := w.WorkspaceDB.Setting(workspaceSettingsKey); raw != "" {
+			unreadable = json.Unmarshal([]byte(raw), &overrides) != nil
+		}
+	}
+	if unreadable {
+		w.route.UseProxy(&network.Proxy{Mode: "unreadable"})
+		return
+	}
+	w.route.UseProxy(setting.WorkspaceProxy(overrides))
+}
+
 func (w *Workspace) applySettingsProjection(effective setting.App) {
+	w.applyRoute()
 	w.applyProviderSettings(effective)
 	defer w.configureSuggestions(effective)
 	if w.LSPMgr != nil {

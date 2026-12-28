@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crude/types/usertext"
 
 	"crude/core/coreprotocol"
 )
@@ -20,7 +21,7 @@ func (r *Runtime) SetPDFReader(reader PDFReader) { r.pdf = reader }
 // workspace, or outside it when the shell says so.
 func (r *Runtime) readPDF(ctx context.Context, root string, in coreprotocol.PDFRequest) (coreprotocol.PDFReply, error) {
 	if r == nil || r.pdf == nil {
-		return coreprotocol.PDFReply{}, &coreprotocol.Fault{Code: "unsupported", Message: "This Crude cannot read PDF files."}
+		return coreprotocol.PDFReply{}, coreprotocol.NewFault("unsupported", usertext.InputError("This Crude cannot read PDF files."))
 	}
 	read := func(ctx context.Context, offset, limit int64, version string) ([]byte, int64, string, error) {
 		got, err := readFileRange(ctx, root, coreprotocol.FileRangeRequest{Path: in.Path, External: in.External,

@@ -45,32 +45,27 @@ func TestChatGPTSignInResultUpdatesOpenSettingsWindow(t *testing.T) {
 
 	// Dispatch the sign-in result through the app Update, exactly as the
 	// background sign-in command would.
-	accountID, generation := model.SignInRequest()
-	_, cmd := app.Update(settingsui.ChatGPTSignInResultMsg{Target: model, AccountID: accountID, Generation: generation,
-		Creds: &provider.OAuthCredentials{AccessToken: "AT", Email: "u@example.com"},
-	})
-	if cmd != nil {
-		t.Fatalf("unexpected cmd: %v", cmd)
-	}
-
-	// The open window's model must now show signed in; this is the reported
-	// bug: it stayed "Not signed in" until the window was reopened.
-	if status := model.ValueForTest(model.SelectedCategory(), "chatgpt-status"); status != "Signed in" {
-		t.Errorf("status after sign-in = %q, want staged sign-in", status)
-	}
-
-	// Authentication is staged in the account editor until confirmed.
-	if app.ws.LoadAppSettings().Accounts["personal"].OAuth != nil {
-		t.Fatal("sign-in persisted before confirming the account editor")
-	}
 	wsOf(app).OnAppAccountChange = func(change setting.AccountChange) error {
 		settings := app.ws.LoadAppSettings()
 		settings.Accounts[change.ID] = *change.After
 		wsOf(app).SetAppDefaults(settings)
 		return nil
 	}
-	change := surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.commit"}).Cmd().(settingsui.AccountChangeMsg)
-	_, save := app.Update(change)
+	accountID, generation := model.SignInRequest()
+	_, cmd := app.Update(settingsui.ChatGPTSignInResultMsg{Target: model, AccountID: accountID, Generation: generation,
+		Creds: &provider.OAuthCredentials{AccessToken: "AT", Email: "u@example.com"},
+	})
+	if cmd == nil {
+		t.Fatal("the sign-in waits for another click")
+	}
+
+	// The open window's model must now show signed in; this is the reported
+	// bug: it stayed "Not signed in" until the window was reopened.
+	if status := model.ValueForTest(model.SelectedCategory(), "chatgpt-status"); status != "Signed in" {
+		t.Errorf("status after sign-in = %q, want Signed in", status)
+	}
+
+	_, save := app.Update(cmd().(settingsui.AccountChangeMsg))
 	_, _ = app.Update(save())
 	saved := app.ws.LoadAppSettings()
 	if saved.Accounts["personal"].OAuth == nil || saved.Accounts["personal"].OAuth.Email != "u@example.com" {
@@ -106,21 +101,20 @@ func TestSignInThenSwitchBackDoesNotCorruptConfig(t *testing.T) {
 	surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 
 	// Sign in.
-	accountID, generation := model.SignInRequest()
-	_, cmd := app.Update(settingsui.ChatGPTSignInResultMsg{Target: model, AccountID: accountID, Generation: generation,
-		Creds: &provider.OAuthCredentials{AccessToken: "AT", Email: "u@example.com"},
-	})
-	if cmd != nil {
-		t.Fatalf("unexpected cmd: %v", cmd)
-	}
 	wsOf(app).OnAppAccountChange = func(change setting.AccountChange) error {
 		settings := app.ws.LoadAppSettings()
 		settings.Accounts[change.ID] = *change.After
 		wsOf(app).SetAppDefaults(settings)
 		return nil
 	}
-	change := surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.commit"}).Cmd().(settingsui.AccountChangeMsg)
-	_, save := app.Update(change)
+	accountID, generation := model.SignInRequest()
+	_, cmd := app.Update(settingsui.ChatGPTSignInResultMsg{Target: model, AccountID: accountID, Generation: generation,
+		Creds: &provider.OAuthCredentials{AccessToken: "AT", Email: "u@example.com"},
+	})
+	if cmd == nil {
+		t.Fatal("the sign-in waits for another click")
+	}
+	_, save := app.Update(cmd().(settingsui.AccountChangeMsg))
 	_, _ = app.Update(save())
 
 	// The persisted deepseek provider must keep its own URL/standard.
@@ -198,10 +192,9 @@ func TestAccountSaveFailureKeepsOpenFormAndPersistedState(t *testing.T) {
 	surfaceRoot := fw
 	surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
 	id, generation := model.SignInRequest()
-	_, _ = app.Update(settingsui.ChatGPTSignInResultMsg{Target: model, AccountID: id, Generation: generation, Creds: &provider.OAuthCredentials{AccessToken: "staged"}})
 	wsOf(app).OnAppAccountChange = func(setting.AccountChange) error { return errors.New("disk unavailable") }
-	change := surfaceRoot.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.commit"}).Cmd().(settingsui.AccountChangeMsg)
-	_, save := app.Update(change)
+	_, cmd := app.Update(settingsui.ChatGPTSignInResultMsg{Target: model, AccountID: id, Generation: generation, Creds: &provider.OAuthCredentials{AccessToken: "staged"}})
+	_, save := app.Update(cmd().(settingsui.AccountChangeMsg))
 	_, _ = app.Update(save())
 	if app.activeSettingsPage() != fw {
 		t.Fatal("failed save closed the form")

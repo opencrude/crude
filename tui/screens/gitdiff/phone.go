@@ -44,7 +44,7 @@ func (document *Document) fileMore(fileIndex int) *More {
 	for _, action := range document.actionsFor(file) {
 		label := opLabels[action.op]
 		if action.op == OpStage && file.Change.Area == gitrepo.AreaConflict {
-			label = action.label // Mark Resolved
+			label = action.label // Mark resolved
 		}
 		more.add(label, action.op, document.intent(action.op, fileIndex, 0))
 	}
@@ -78,9 +78,9 @@ func (more *More) orNil() *More {
 
 // hunkLines names a hunk by the lines it shows, new side first.
 func hunkLines(b block) string {
-	from, to := b.newStart+1, b.newEnd
+	from, to := b.newBase+b.newStart+1, b.newBase+b.newEnd
 	if to < from {
-		from, to = b.oldStart+1, b.oldEnd // only deleted lines
+		from, to = b.oldBase+b.oldStart+1, b.oldBase+b.oldEnd // only deleted lines
 	}
 	if to <= from {
 		return fmt.Sprintf("Line %d", from)
@@ -93,7 +93,7 @@ func hunkLines(b block) string {
 func (document *Document) paintPhoneRow(buf *surface.CellBuffer, x, y, index int) {
 	r := document.rows.At(index)
 	tokens := document.tokens
-	fill := tokens.Color(ui.ColorBg)
+	fill := tokens.Color(document.surface)
 	if r.kind == rowHeader {
 		fill = tokens.Color(ui.ColorSubPaneBg)
 	}

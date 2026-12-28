@@ -34,6 +34,9 @@ type Lookup func(name string) string
 // Client runs web search and fetch. Search races configured providers with
 // free engines and any other methods supplied for the query.
 type Client struct {
+	// Route is how searches and pages reach the network.
+	Route *network.Route
+
 	// resultBudget bounds one returned result after JSON encoding; 0 is
 	// unbounded.
 	resultBudget int
@@ -121,6 +124,7 @@ func (client *Client) Search(ctx context.Context, query string, limit int) (stri
 // SearchWith races all search methods under one deadline and ranks results by
 // agreement across independent methods.
 func (client *Client) SearchWith(ctx context.Context, query string, limit int, extra []Method) (string, error) {
+	ctx = client.Route.Context(ctx)
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -235,7 +239,7 @@ func postJSON(ctx context.Context, provider, method, endpoint string, headers ma
 	for name, value := range headers {
 		req.Header.Set(name, value)
 	}
-	client := network.NewClient(30 * time.Second)
+	client := network.RouteOf(ctx).Client(30 * time.Second)
 	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {

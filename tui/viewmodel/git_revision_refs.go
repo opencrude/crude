@@ -38,7 +38,7 @@ func (m *App) gitCreateRefItem(target gitRefTarget, commit, label string, tag, a
 	}}
 }
 func (m *App) editTagAnnotation(msg gitAnnotationMsg) {
-	if !m.gitRefTargetCurrent(msg.target) || m.overlayHost.Top() != nil {
+	if !m.gitAnswer(m.gitRefTargetCurrent(msg.target), "Could not create the tag", nil) {
 		return
 	}
 	m.openTextPrompt(ui.TextPromptGeneric, "Annotate "+msg.name, "Enter a tag message for commit "+gitRefCommitDetail(msg.commit)+".", "", func(message string) error {

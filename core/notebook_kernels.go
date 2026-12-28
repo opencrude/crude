@@ -34,7 +34,7 @@ func (a *actor) prepareNotebookKernels(request coreprotocol.Request, root string
 	kernels := a.ws.Kernels
 	if kernels == nil || root != a.ws.RootPath {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "unavailable", "Notebook kernels belong to the attached workspace.")
+			return rpccall.FaultOf(request, "unavailable", usertext.InputError("Notebook kernels belong to the attached workspace."))
 		}, true
 	}
 	trusted := a.ws.EffectiveAnalysisSettings().Trusted()
@@ -44,7 +44,7 @@ func (a *actor) prepareNotebookKernels(request coreprotocol.Request, root string
 		coreprotocol.NotebookKernelInput, coreprotocol.NotebookKernelComplete:
 		if !trusted {
 			return func(context.Context) coreprotocol.Response {
-				return rpccall.Fault(request, "restricted", trustMessage)
+				return rpccall.FaultOf(request, "restricted", usertext.InputError(trustMessage))
 			}, true
 		}
 	}

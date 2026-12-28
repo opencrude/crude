@@ -296,10 +296,14 @@ Screens must implement `SetTokens` / `SetTheme` and forward to children.
 
 - Gallery: `TestDemoGalleryRuntimeThemeSwitchPreservesState` in `tui/ui/demo_test.go`.
 - Product screens: call `SetTheme` then re-paint; assert accent FG still present.
-- Built-in presets keep distinct color families: Light uses ivory, slate and
-  ink blue; Warm uses walnut, ember and jade; Midnight uses indigo, violet
-  and ice; High Contrast keeps black and white with vivid signal colors.
-  Selection, popup and code ink are checked on their own backgrounds.
+- Built-in presets keep distinct color families: Light uses white paper,
+  graphite and burnt orange; Warm uses charcoal, terracotta and sage; Midnight
+  uses deep blue, violet and ice; High Contrast uses black, white and light
+  signal colors.
+- A preset is one short `palette` (`tui/theme/palette.go`). Surfaces stay almost
+  neutral, lines stay quieter than text, and the accent marks only what is
+  active. `TestAllPresetsKeepTheDesignOfTheDefault` checks every ink on every
+  surface and that no two signals share a hue.
 - Contiguous footer pills keep their assigned hues. Resolve fills after
   overflow is fitted; if touching fills match, tint the later fill and
   recompute its ink. Do not insert gaps or change either hit area.

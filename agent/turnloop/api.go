@@ -420,6 +420,9 @@ func (a *Agent) consumeStream(
 
 	firstTokenLogged := false
 	finish := func() {
+		if result.ResponseReference != nil {
+			result.ResponseReference.Reported(req, result.Usage.PromptTokens)
+		}
 		result.videoDelivery = stream.VideoDelivery()
 		result.audioOmitted = stream.OmittedInput(provider.ModalityAudio)
 		result.imagesOmitted = stream.OmittedInput(provider.ModalityImage)

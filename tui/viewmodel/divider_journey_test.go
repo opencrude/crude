@@ -212,12 +212,12 @@ func newDividerJourney(t *testing.T, name string) *dividerJourney {
 		j.setup = func() {
 			screen := app.restoreScreen()
 			screen.Begin(historyscreen.PreviewRequest{SnapshotID: "preview"})
-			app.deliverRestoreState(historyscreen.PlanMsg{Generation: screen.Request().Generation, Plan: localhistory.RestorePlan{
+			app.deliverRestoreState(historyscreen.PlanReady(localhistory.RestorePlan{
 				ID: "review", Changes: []localhistory.Change{
-					{Path: "guide.txt", Action: localhistory.ChangeRestore, TextDiff: "@@ -1 +1 @@\n-later draft\n+earlier draft\n"},
-					{Path: "notes.txt", Action: localhistory.ChangeRestore, TextDiff: "@@ -1 +1 @@\n-note two\n+note one\n"},
+					{Path: "guide.txt", Action: localhistory.ChangeRestore, TextDiff: "--- a/guide.txt\n+++ b/guide.txt\n@@ -1 +1 @@\n-later draft\n+earlier draft\n"},
+					{Path: "notes.txt", Action: localhistory.ChangeRestore, TextDiff: "--- a/notes.txt\n+++ b/notes.txt\n@@ -1 +1 @@\n-note two\n+note one\n"},
 				},
-			}}, false)
+			}, screen.Request().Generation), false)
 		}
 	case "merge":
 		j.id, j.overlay = ui.NewID(gitmerge.ScreenID, "divider"), gitMergeOverlay

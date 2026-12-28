@@ -327,8 +327,8 @@ func TestRemotePairingWindow(t *testing.T) {
 	if _, err := s.OpenPairing(t.Context()); err == nil {
 		t.Fatal("pairing opened before the service listened")
 	}
-	s.Publish("", errors.New("address in use"))
-	if v, _ := s.View(t.Context()); v.URL != "" || v.ListenError != "address in use" {
+	s.Publish("", errors.New("raw socket detail"))
+	if v, _ := s.View(t.Context()); v.URL != "" || v.ListenError == "" || strings.Contains(v.ListenError, "raw") {
 		t.Fatalf("listen failure view %+v", v)
 	}
 	s.Publish(remoteTestURL, nil)

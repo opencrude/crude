@@ -22,16 +22,16 @@ func (a *actor) prepareCompletions(request coreprotocol.Request) (func(context.C
 		var in coreprotocol.CompletionsRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return func(context.Context) coreprotocol.Response {
-				return rpccall.Fault(request, "invalid_request", err.Error())
+				return rpccall.FaultOf(request, "invalid_request", err)
 			}, true
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			set, err := w.RequestLSPCompletions(ctx, owner, in.Source, in.ViewID, in.Sequence, in.Line, in.Col, in.Trigger)
 			if errors.Is(err, livedoc.ErrCompletionBusy) {
-				return rpccall.Fault(request, "busy", err.Error())
+				return rpccall.FaultOf(request, "busy", err)
 			}
 			if err != nil {
-				return rpccall.Fault(request, "completion_failed", err.Error())
+				return rpccall.FaultOf(request, "completion_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.CompletionReply{Set: set})
 		}, true
@@ -40,13 +40,13 @@ func (a *actor) prepareCompletions(request coreprotocol.Request) (func(context.C
 		var in coreprotocol.CompletionInspectRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return func(context.Context) coreprotocol.Response {
-				return rpccall.Fault(request, "invalid_request", err.Error())
+				return rpccall.FaultOf(request, "invalid_request", err)
 			}, true
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			detail, err := w.InspectLSPCompletion(ctx, owner, in.ID, in.Digest, in.ItemID, in.Resolve)
 			if err != nil {
-				return rpccall.Fault(request, "completion_inspect_failed", err.Error())
+				return rpccall.FaultOf(request, "completion_inspect_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.CompletionReply{Inspection: detail})
 		}, true
@@ -54,18 +54,18 @@ func (a *actor) prepareCompletions(request coreprotocol.Request) (func(context.C
 	var in coreprotocol.CompletionReleaseRequest
 	if err := rpccall.DecodeRequest(request, &in); err != nil {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
-			return rpccall.Fault(request, "cancelled", err.Error())
+			return rpccall.FaultOf(request, "cancelled", err)
 		}
 		if w.LiveDocuments == nil {
 			return rpccall.Fault(request, "completion_unavailable", "canonical source authority is unavailable")
 		}
 		if err := w.LiveDocuments.ReleaseLSPCompletions(owner, in.ViewID, in.Sequence); err != nil {
-			return rpccall.Fault(request, "completion_release_failed", err.Error())
+			return rpccall.FaultOf(request, "completion_release_failed", err)
 		}
 		return rpccall.Respond(request, coreprotocol.CompletionReply{})
 	}, true

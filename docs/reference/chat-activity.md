@@ -1444,8 +1444,9 @@ colours than Kitty; dithering reduces palette bands. No iTerm renderer is added.
 tmux transports image commands using passthrough; it needs
 `allow-passthrough on`, a successful capability reply and measured cell geometry.
 Without successful negotiation Crude falls back safely.
-System app remains the default and is useful for full-size viewing; images that
-were already pixelated before attaching cannot gain missing detail.
+Crude is the default destination. **Open with default app** is useful for
+full-size viewing; images that were already pixelated before attaching cannot
+gain missing detail.
 
 Captured attachments and foreign-core files open as bounded private client-local
 copies with their original file extension, retained until shell shutdown. Inline

@@ -63,16 +63,11 @@ func (m *App) readGitComparison(snapshot gitrepo.Snapshot, query gitrepo.BranchC
 }
 
 func (m *App) applyGitBranchComparison(msg gitBranchComparisonMsg) {
-	if !m.gitPushCurrent(msg.owner, msg.root) || msg.selection != m.git.repositoryGen || msg.head != m.git.panel.Snapshot().Head || m.overlayHost.Top() != nil {
-		return
+	comparison, err := msg.comparison, msg.err
+	if err == nil && (comparison.RepositoryRoot != msg.root || msg.head != m.git.panel.Snapshot().Head) {
+		err = gitrepo.ErrReviewStale
 	}
-	if msg.err != nil {
-		m.git.panel.SetError(msg.err)
-		return
-	}
-	comparison := msg.comparison
-	if comparison.RepositoryRoot != msg.root {
-		m.git.panel.SetError(gitrepo.ErrReviewStale)
+	if !m.gitAnswer(m.gitPushCurrent(msg.owner, msg.root) && msg.selection == m.git.repositoryGen, "Could not compare the versions", err) {
 		return
 	}
 	if msg.targetName == comparison.TargetHash {

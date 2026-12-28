@@ -293,26 +293,29 @@ func (p *cellMedia) bundleRows(o *nbformat.Output, width, sceneRows int) ([]pain
 			if formula := singleFormula(text, mime); formula != "" {
 				if rows, pending := s.markdown.FormulaRows(formula, width, mime == mimeTypst, p.measurements()); len(rows) != 0 {
 					return s.documentRows(rows, width), pending
+				} else if pending {
+					// A slow drawing: its text shows until it is done.
+					wait = true
 				}
 			}
 			if mime == mimeTypst {
 				if has[mimePlain] {
 					continue
 				}
-				return s.ansiRows(text, width, false), false
+				return s.ansiRows(text, width, false), wait
 			}
 			if lines, ok := latexOutput(text, width); ok {
 				rows := make([]paintRow, 0, len(lines))
 				for _, line := range lines {
 					rows = append(rows, s.ansiRows(line, width, false)...)
 				}
-				return rows, false
+				return rows, wait
 			}
 			if has[mimePlain] {
 				continue
 			}
 			rows := noteRows("Crude cannot show this LaTeX output. The terminal shows its source text.", width)
-			return append(rows, s.ansiRows(text, width, false)...), false
+			return append(rows, s.ansiRows(text, width, false)...), wait
 		case mime == mimeHTML:
 			text, ok := o.DataText(mime)
 			if !ok {

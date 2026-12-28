@@ -129,8 +129,7 @@ func TestNewBufferSavedAsMarkdownShowsPreviewWithoutReopening(t *testing.T) {
 	if button == nil || !button.Semantics().Selected {
 		t.Fatal("the Markdown toolbar does not show the selected view")
 	}
-	// The caret is on the last line, so only that line shows its markup.
-	if text := renderedPreview(t, shell); !strings.Contains(text, "Notes") || strings.Contains(text, "# Notes") {
+	if text := renderedPreview(t, shell); !strings.Contains(text, "# Notes") {
 		t.Fatalf("the preview does not render the saved file:\n%s", text)
 	}
 	typeInto(t, app, " More")
@@ -175,7 +174,7 @@ func TestRenamedFileFollowsItsNewFileType(t *testing.T) {
 	if md == nil || md.Mode() != markdownview.Preview || app.markdownPreviewOwnsKeys() {
 		t.Fatalf("renaming to .md did not show the live Markdown view: %v", md)
 	}
-	if text := renderedPreview(t, shell); !strings.Contains(text, "Plan") || strings.Contains(text, "# Plan") {
+	if text := renderedPreview(t, shell); !strings.Contains(text, "# Plan") {
 		t.Fatalf("the renamed file's preview does not render it:\n%s", text)
 	}
 	if ed.Value() != draft || !ed.Modified() {

@@ -44,8 +44,11 @@ type pair struct {
 type block struct {
 	oldStart, newStart int // zero-based first line shown
 	oldEnd, newEnd     int // zero-based exclusive end
-	lines              []line
-	pairs              []pair
+	// oldBase and newBase are added to a line to get its number in the whole
+	// text. They are 0 unless the file is a part of one (PatchFiles).
+	oldBase, newBase int
+	lines            []line
+	pairs            []pair
 }
 
 // File is one prepared file section. Construct with Prepare*; it is immutable.
@@ -165,6 +168,24 @@ func Highlight(ctx context.Context, jobs []SyntaxJob) []SyntaxResult {
 		results[i].done = true
 	}
 	return results
+}
+
+// lastNumber is the highest line number that the file can show.
+func (file *File) lastNumber() int {
+	last := max(len(file.before), len(file.after))
+	for _, b := range file.blocks {
+		last = max(last, b.oldBase+b.oldEnd, b.newBase+b.newEnd)
+	}
+	return last
+}
+
+// numbers are the line numbers that a row shows for its two sides.
+func (file *File) numbers(r row) (oldNumber, newNumber int) {
+	if r.inGap || r.block >= len(file.blocks) {
+		return r.old, r.new
+	}
+	b := &file.blocks[r.block]
+	return r.old + b.oldBase, r.new + b.newBase
 }
 
 // Path is the repository-relative path shown for the file.

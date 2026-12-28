@@ -53,7 +53,7 @@ func TestManagedHTTPGrantAndPassiveConfigure(t *testing.T) {
 	endpoint, calls := managedServer(t, "read", func(context.Context) (*mcp.CallToolResult, error) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "verified output"}}}, nil
 	})
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	t.Cleanup(manager.Close)
 	config := captypes.ConnectionConfig{ID: "fixture", Name: "Fixture", Transport: "http", URL: endpoint.URL}
 	manager.Configure(map[string]captypes.ConnectionConfig{config.ID: config})
@@ -96,7 +96,7 @@ func TestChangedSchemaRevokesGrantAndToolFailure(t *testing.T) {
 	endpoint, calls := managedServer(t, "write", func(context.Context) (*mcp.CallToolResult, error) {
 		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "mutation refused"}}}, nil
 	})
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	t.Cleanup(manager.Close)
 	config := captypes.ConnectionConfig{ID: "fixture", Name: "Fixture", Transport: "http", URL: endpoint.URL, Grants: map[string]captypes.ToolGrant{"write": {Effect: captypes.EffectWrite, Scope: "workspace", Fingerprint: "old-schema"}}}
 	manager.Configure(map[string]captypes.ConnectionConfig{config.ID: config})
@@ -129,7 +129,7 @@ func TestMutatingTimeoutIsUnknownWithoutRetry(t *testing.T) {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "late"}}}, nil
 		}
 	})
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	t.Cleanup(manager.Close)
 	config := captypes.ConnectionConfig{ID: "fixture", Name: "Fixture", Transport: "http", URL: endpoint.URL}
 	manager.Configure(map[string]captypes.ConnectionConfig{config.ID: config})
@@ -163,7 +163,7 @@ func TestEndpointCredentialsDoNotCrossRedirects(t *testing.T) {
 		http.Redirect(writer, request, other.URL, http.StatusTemporaryRedirect)
 	}))
 	defer endpoint.Close()
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	defer manager.Close()
 	t.Setenv("MCP_SECRET_TEST", "test-secret")
 	config := captypes.ConnectionConfig{ID: "private", Name: "Private", Transport: "http", URL: endpoint.URL, SecretRefs: map[string]string{"Authorization": "env:MCP_SECRET_TEST"}}
@@ -183,7 +183,7 @@ func TestEndpointCredentialsDoNotCrossRedirects(t *testing.T) {
 }
 
 func TestPackageConnectionRequiresDeclaredEnvironmentBeforeLaunch(t *testing.T) {
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	defer manager.Close()
 	config := captypes.ConnectionConfig{
 		ID: "ghidra", Name: "Ghidra", Transport: "stdio", Command: "uvx",
@@ -206,7 +206,7 @@ func TestAcknowledgedProjectionFailureDoesNotReplayMutation(t *testing.T) {
 					// after credential redaction. The actual SDK accepted it.
 					return &mcp.CallToolResult{IsError: serverError, Content: []mcp.Content{&mcp.TextContent{Text: "receipt"}, &mcp.TextContent{Text: strings.Repeat("x", maxResultBytes/8)}, &mcp.TextContent{Text: "tail"}}}, nil
 				})
-				manager := New(t.TempDir())
+				manager := New(t.TempDir(), nil)
 				defer manager.Close()
 				config := captypes.ConnectionConfig{ID: "fixture", Name: "Fixture", Transport: "http", URL: endpoint.URL, Headers: map[string]string{"X-Secret": "x"}}
 				manager.Configure(map[string]captypes.ConnectionConfig{config.ID: config})

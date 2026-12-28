@@ -65,7 +65,7 @@ func (a *actor) prepareLSP(request coreprotocol.Request) (func(context.Context) 
 	var in coreprotocol.LSPRequest
 	if err := rpccall.DecodeRequest(request, &in); err != nil {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
 	manager := a.ws.LSPMgr
@@ -74,7 +74,7 @@ func (a *actor) prepareLSP(request coreprotocol.Request) (func(context.Context) 
 	documents := a.ws.LiveDocuments
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
-			return rpccall.Fault(request, "cancelled", err.Error())
+			return rpccall.FaultOf(request, "cancelled", err)
 		}
 		if request.Method == coreprotocol.LSPSnapshotMethod {
 			return rpccall.Respond(request, lspSnapshot(manager))
@@ -87,19 +87,19 @@ func (a *actor) prepareLSP(request coreprotocol.Request) (func(context.Context) 
 		}
 		if request.Method == coreprotocol.LSPNotifyWatchedFilesChanged && documents != nil {
 			if err := documents.ReconcileDisk(ctx, in.Path); err != nil {
-				return rpccall.Fault(request, "lsp_failed", err.Error())
+				return rpccall.FaultOf(request, "lsp_failed", err)
 			}
 		}
 		result, err := runLSP(ctx, service, request.Method, in, root)
 		if err != nil {
 			var refusal usertext.InputError
 			if request.Method == coreprotocol.LSPControlServers && errors.As(err, &refusal) {
-				return rpccall.Fault(request, coreprotocol.FaultLanguageServerControlRefused, refusal.UserText())
+				return rpccall.FaultOf(request, coreprotocol.FaultLanguageServerControlRefused, usertext.InputError(refusal.UserText()))
 			}
 			if errors.Is(err, insight.ErrSignatureHelpUnsupported) {
-				return rpccall.Fault(request, coreprotocol.FaultSignatureHelpUnsupported, err.Error())
+				return rpccall.FaultOf(request, coreprotocol.FaultSignatureHelpUnsupported, err)
 			}
-			return rpccall.Fault(request, "lsp_failed", err.Error())
+			return rpccall.FaultOf(request, "lsp_failed", err)
 		}
 		return rpccall.Respond(request, result)
 	}, true

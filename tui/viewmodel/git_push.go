@@ -49,7 +49,7 @@ func (m *App) applyGitPushRemotes(msg gitPushRemotesMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.git.panel.SetError(msg.err)
+		m.git.panel.SetErrorText(gitReason(msg.err))
 		return
 	}
 	if msg.operation == "Pull" {
@@ -204,7 +204,7 @@ func (m *App) applyGitPushPreview(msg gitPushPreviewMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.git.panel.SetError(msg.err)
+		m.git.panel.SetErrorText(gitReason(msg.err))
 		return
 	}
 	preview := msg.preview
@@ -276,7 +276,7 @@ func (m *App) askGitPushBehind(msg gitPushPreviewMsg, q gitQuestion, target stri
 		}})
 	}
 	if len(q.answers) == 0 {
-		m.reportGitRefError(errors.New(target + " has commits that " + preview.LocalBranch + " does not have. Pull them first"))
+		m.gitRefused("Could not push", errors.New(target+" has commits that "+preview.LocalBranch+" does not have. Pull them first"))
 		return
 	}
 	m.askGit(q)
@@ -298,7 +298,7 @@ func (m *App) openLeasePushReview(msg gitPushPreviewMsg) {
 	p := msg.preview
 	dest := p.Remote + "/" + p.Branch
 	if len(p.Lease) < 12 || msg.comparison == nil || msg.comparison.BaseHash != p.Lease || msg.comparison.TargetHash != p.Head {
-		m.reportGitRefError(errors.New("could not review both commits. Fetch and review the push again"))
+		m.gitRefused("Could not push", errors.New("could not review both commits. Fetch and review the push again"))
 		return
 	}
 	m.askGit(gitQuestion{

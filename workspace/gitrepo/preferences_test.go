@@ -76,7 +76,7 @@ func TestAutoFetchFollowsTheChosenTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var fetched []time.Duration
 		service, start := New(t.TempDir()), time.Now()
-		stop := service.startAutoFetch(func(context.Context) error {
+		stop := service.startAutoFetch(t.Context(), func(context.Context) error {
 			fetched = append(fetched, time.Since(start))
 			return nil
 		})

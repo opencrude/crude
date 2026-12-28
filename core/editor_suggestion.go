@@ -21,7 +21,7 @@ func (a *actor) prepareSuggestions(request coreprotocol.Request) (func(context.C
 	owner := document.Owner{ClientID: request.Owner.ClientID, Epoch: request.Owner.Epoch}
 	bad := func(err error) (func(context.Context) coreprotocol.Response, bool) {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
 	switch request.Method {
@@ -33,7 +33,7 @@ func (a *actor) prepareSuggestions(request coreprotocol.Request) (func(context.C
 		return func(ctx context.Context) coreprotocol.Response {
 			result, err := w.RequestEditorSuggestion(ctx, owner, in.Request)
 			if err != nil {
-				return rpccall.Fault(request, "suggestion_failed", err.Error())
+				return rpccall.FaultOf(request, "suggestion_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.EditorSuggestReply{Result: result, Status: result.Status})
 		}, true

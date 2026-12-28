@@ -958,3 +958,19 @@ func TestTextAreaWheelAndOutsideDragScroll(t *testing.T) {
 		t.Fatalf("outside drag scroll=%d before=%d selection=%q", ta.ScrollOffset(), before, ta.SelectedText())
 	}
 }
+
+// Only text that a person can change lights up under the pointer.
+func TestTextAreaToReadIgnoresThePointer(t *testing.T) {
+	tokens := NewTokenSet(theme.DefaultDark())
+	for _, readOnly := range []bool{true, false} {
+		area := NewTextArea("reader", tokens, true)
+		area.SetReadOnly(readOnly)
+		area.SetValue("State  Connected")
+		area.Layout(LayoutContext{}, Rect{W: 20, H: 2})
+		buf := surface.NewCellBuffer(20, 2)
+		area.Paint(buf, 0, 0, PaintContext{Theme: theme.DefaultDark(), Hovered: true})
+		if lit := !buf.Get(19, 1).BG.Equal(tokens.Color(ColorPopupBg)); lit == readOnly {
+			t.Fatalf("read only %v: lit %v", readOnly, lit)
+		}
+	}
+}

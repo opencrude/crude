@@ -113,6 +113,30 @@ func ListenChoices(address string) []string {
 	return choices
 }
 
+// ListenPort is the port of a bind set, or "" when its parts do not share one.
+func ListenPort(address string) string {
+	port := ""
+	for i, choice := range ListenChoices(address) {
+		_, p, err := net.SplitHostPort(choice)
+		if err != nil || i > 0 && p != port {
+			return ""
+		}
+		port = p
+	}
+	return port
+}
+
+// WithListenPort is the same bind set on another port.
+func WithListenPort(address, port string) string {
+	choices := ListenChoices(address)
+	for i, choice := range choices {
+		if host, _, err := net.SplitHostPort(choice); err == nil {
+			choices[i] = net.JoinHostPort(host, port)
+		}
+	}
+	return strings.Join(choices, ", ")
+}
+
 // ValidateListenAddress validates a host:port or an ordered set of specific
 // interfaces. Automatic and wildcard presets stand alone.
 func ValidateListenAddress(raw string) error {

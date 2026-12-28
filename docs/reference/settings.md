@@ -701,6 +701,18 @@ notice.
 Changing model/account/protocol or context starts a new chain rather than
 guessing that another server context is equivalent.
 
+A gateway can also accept the stored response ID, answer with success and drop
+the conversation behind it. Then the model sees only the newest tool result.
+Crude therefore sends whole conversations until a reply proves the connection.
+It holds the first delta reply until its usage arrives. A reply that knows the
+conversation reads at least as much input as the reply before it. A smaller
+report means that the conversation is lost: Crude discards that reply before a
+person sees it or a tool runs, sends the whole conversation, and does so for
+that account and model for seven days. A proven connection is also remembered
+for seven days and its replies are not held. Crude still checks them: if the
+service starts to drop conversations, the next request is whole. A service
+that reports no usage always gets whole conversations.
+
 Responses protocol options also expose **Send refused images again**. It is
 On by default and configurable on each account. Crude first uses the documented
 stored-response delta. If the endpoint returns an exact pre-output invalid
@@ -765,9 +777,11 @@ them. A missing count does not mean that no tokens came from cache.
 ### ChatGPT accounts
 
 Choose **ChatGPT**, then **Sign in with ChatGPT**. Finish in your
-browser. Return to Crude and choose **Add account**. You do not need an API key.
+browser. Crude then saves the account. You do not need an API key.
 **Stop sign-in** cancels the pending request. To change the sign-in, edit the
-account and choose **Reconnect** or **Disconnect**, then **Update account**.
+account and choose **Reconnect**, or **Disconnect** and then **Update account**.
+Reconnect also saves by itself. Other changes on the page stay there until you
+choose **Update account**.
 Disconnect clears the saved sign-in without deleting the account or changing
 which agents use it. Sign in again before you run those agents. The core holds the sign-in
 and uses the Codex protocol (`codex`) on `https://chatgpt.com/backend-api/codex`.
@@ -859,12 +873,21 @@ Development builds never check for releases or show update prompts. See
 
 Application Settings has a dedicated **Network** group ordered last in the rail
 after AI, Security, and IDE:
-**Connection**, **Proxy**, **Certificates**, and **Remote access**. Workspace scope displays these
-application-owned values read-only, never a project-controlled trust or credential
-override. Connection reuse and HTTP/2, HTTP(S)/SOCKS routing, custom roots,
+**Connection**, **Proxy**, **Certificates**, and **Remote access**. A workspace can
+select its own proxy. Workspace scope displays the other values read-only, never a
+project-controlled trust override. Connection reuse and HTTP/2, HTTP(S)/SOCKS routing, custom roots,
 exact-host leaf-certificate exceptions and mTLS identities share one transport.
 Certificate validation and preferences persistence run off the UI thread; failed
 saves retain the exact busy/draft owner.
+
+**Proxy** asks for parts that people know: type, address, user name and password.
+**Address** also takes a complete URL and fills the other rows. The page shows only
+the rows that the choice needs. A proxy without an address is not saved, and the
+page says so. A workspace starts with **Same as application** and shows which proxy
+that is. **Name lookup** appears for SOCKS only; its warning stays visible while
+lookups run on this computer. **Test** tries the choice before or after it is saved.
+An edit removes an old result. See
+[one route for each workspace](network.md#one-route-for-each-workspace).
 
 Remote access shows the switch, **Reachable from**, the live address and device
 controls. Choose **Only this computer** for loopback or **Automatic** for a
@@ -1598,8 +1621,8 @@ change one tab. See [file views](editor.md#markdown-typst-and-svg-files).
 without changing the file. The application and workspace dropdown offers
 **Automatic** (default), **Large text** (`osc66`), **Pictures** (`graphics`) and **Normal text** (`text`). Automatic tries
 OSC 66 first, then graphics. Explicit choices do not switch to a different
-scaling method. If sizing is unavailable, the heading keeps its standard
-text style. Each shell measures its own terminal.
+scaling method. **Normal text**, and a terminal that cannot show large
+headings, puts the Markdown marks (`#` to `######`) before the heading. Each shell measures its own terminal.
 
 **Document colors** (`editor.document_colors`: `theme` or `original`) chooses
 how PDF pages and pictures made for white paper look on a dark theme. **Match
@@ -1712,16 +1735,18 @@ capability mentions and Notices, reveal the exact scope and record. See
 [Settings design](settings-design.md) and [shared placement](main-view-panes.md#settings-pages).
 
 **General → Attachments → Open attachments in** is an application/workspace
-preference (`ui.attachment_open`). **System app** (`system`, default) opens the
-OS-associated viewer/editor, **File manager** (`file-manager`) reveals the file,
-and **Crude** (`crude`) opens editable composer text in an editor tab. Images
-and read-only history use the native viewer. The preference applies to composer
+preference (`ui.attachment_open`). **Crude** (`crude`, default) opens editable
+composer text in an editor tab. Images and read-only history use the native
+viewer. For a file that Crude cannot show, Crude gives an error and starts no
+other app; use **Open with default app** in the attachment menu. **System app**
+(`system`) opens the OS-associated viewer/editor, and **File manager**
+(`file-manager`) reveals the file. The preference applies to composer
 chips, keyboard activation, posted/resumed chat links and prompt-history
 attachments. Crude automatically selects native Kitty or Sixel graphics after
 capability and cell-geometry negotiation. Kitty needs true-colour identity and
 is preferred; Sixel supports Windows Terminal 1.22+ with a dithered 256-colour
 palette. No graphics-protocol setting is needed. Unsupported terminals keep the low-resolution half-block
-preview. System app remains the default. Explicit context-menu destinations remain
+preview. Explicit context-menu destinations remain
 available regardless of the preference. Captured attachments and remote files are opened as private
 client-local copies, never passed to a local app as a foreign-core path. See
 [attachment identity and opening](chat-activity.md#data-and-parity).
@@ -2236,8 +2261,9 @@ setup flow, never an implicit grant from detection.
 
 The environment table supplies explicit choices over the analyzer's positive
 OS/toolchain inheritance policy, not over every variable in the core's process.
-Arbitrary ambient credentials, agent sockets, proxy credentials and executable
-flag variables are withheld. An explicit PATH must contain only bounded absolute
+Arbitrary ambient credentials, agent sockets and executable flag variables are
+withheld. The workspace's [proxy](network.md#one-route-for-each-workspace) is
+added, unless programs connect directly. An explicit PATH must contain only bounded absolute
 native directories; an empty/relative PATH is rejected. Ambient workspace and
 relative PATH entries are omitted, not silently searched. Executable lookup
 uses the prepared table at each start, so an explicit PATH controls Retry too.

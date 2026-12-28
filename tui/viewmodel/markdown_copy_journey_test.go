@@ -50,6 +50,9 @@ func TestMarkdownSourceCopyThroughMountedHost(t *testing.T) {
 				t.Fatal("keyboard copy changed the selected range")
 			}
 			expectCopyConfirmation(t, app)
+			if first := app.buildChatContextMenu(tea.Mouse{}).Sections[0].Items[0].Label; first != "Copy selection" {
+				t.Fatalf("the selection menu starts with %q", first)
+			}
 			app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 			if app.chat.screen.HasActiveSelection() || app.composer.input.Value() != "Keep this draft." {
 				t.Fatal("Escape failed to clear just the transcript selection")

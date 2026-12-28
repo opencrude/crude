@@ -20,9 +20,6 @@ const (
 	fieldNetworkDisableHTTP2           = "network-disable-http2"
 	fieldNetworkHTTP2PingInterval      = "network-http2-ping-interval"
 	fieldNetworkHTTP2PingTimeout       = "network-http2-ping-timeout"
-	fieldNetworkProxyMode              = "network-proxy-mode"
-	fieldNetworkProxyURL               = "network-proxy-url"
-	fieldNetworkNoProxy                = "network-no-proxy"
 	fieldNetworkTLSMinimumVersion      = "network-tls-minimum-version"
 	fieldNetworkCAFile                 = "network-ca-file"
 	fieldNetworkClientCertificateFile  = "network-client-certificate-file"
@@ -60,37 +57,6 @@ func (m *Model) buildNetworkConnectionForm(settings network.Settings) *ui.FormMo
 			"If the check has no reply in this time, Crude closes the connection."),
 	}
 	return m.networkForm("connection", fields...)
-}
-
-func (m *Model) buildNetworkProxyForm(settings network.Settings) *ui.FormModel {
-	settings = m.networkDisplaySettings(settings)
-	mode := ui.SegmentedFieldState(fieldNetworkProxyMode, "Proxy", []ui.FormOption{
-		{ID: network.ProxyModeEnvironment, Label: "From environment"},
-		{ID: network.ProxyModeDirect, Label: "None"},
-		{ID: network.ProxyModeCustom, Label: "Custom URL"},
-	}, settings.ProxyMode, "From environment uses HTTP_PROXY, HTTPS_PROXY and NO_PROXY. None connects directly. Custom URL uses the proxy below.")
-	proxyURL := ui.PasswordFieldState(fieldNetworkProxyURL, "Proxy URL", settings.ProxyURL,
-		"For Custom URL: http, https, socks4 or socks5. socks4a and socks5h use remote DNS. Crude hides the password.")
-	proxyURL.Placeholder = "http://proxy.example:8080 or socks5h://host:1080"
-	proxyURL.Validator = func(value ui.FieldValue) []string {
-		if proxyURL.ReadOnly {
-			return nil
-		}
-		raw := strings.TrimSpace(value.String())
-		if m.value(catNetworkProxy, fieldNetworkProxyMode) == network.ProxyModeCustom && raw == "" {
-			return []string{"Enter a proxy URL for Custom mode."}
-		}
-		return nil
-	}
-	noProxy := ui.TextAreaFieldState(fieldNetworkNoProxy, "Connect directly to", settings.NoProxy,
-		"Hosts, domains and IP addresses that do not use the proxy, with commas between them.")
-	noProxy.Rows = 3
-	return m.networkForm("proxy",
-		ui.SeparatorFieldState("network-proxy-routing", "Routing"),
-		mode,
-		proxyURL,
-		noProxy,
-	)
 }
 
 func (m *Model) buildNetworkCertificatesForm(settings network.Settings) *ui.FormModel {
@@ -184,18 +150,17 @@ func (m *Model) networkForm(page string, fields ...*ui.FieldState) *ui.FormModel
 		field.Inherited = true
 		field.InheritedFrom = "Application"
 	}
-	scope := ui.TextFieldState("network-"+page+"-scope", "Workspace policy", "Inherited from Application Settings",
-		"Network routing, trust, and credential paths are application-owned. This workspace cannot edit or override them.")
+	scope := ui.TextFieldState("network-"+page+"-scope", "Change these in", "Application settings",
+		"These settings are the same in every workspace. Change them in Application settings.")
 	scope.ReadOnly = true
 	return formModel(append([]*ui.FieldState{
-		ui.SeparatorFieldState("network-"+page+"-inheritance", "Application-owned network policy"),
 		scope,
 	}, fields...)...)
 }
 
 func (m *Model) networkSettingsFromForms() network.Settings {
 	defaults := network.DefaultSettings()
-	return network.Settings{
+	settings := network.Settings{
 		RemoteAccessEnabled:        m.value(catNetworkRemoteAccess, fieldRemoteEnabled) == "on",
 		RemoteListenAddress:        strings.TrimSpace(m.value(catNetworkRemoteAccess, fieldRemoteListen)),
 		RemotePublicURL:            strings.TrimSpace(m.value(catNetworkRemoteAccess, fieldRemotePublicURL)),
@@ -203,9 +168,6 @@ func (m *Model) networkSettingsFromForms() network.Settings {
 		RemoteCertificateFile:      strings.TrimSpace(m.value(catNetworkRemoteAccess, fieldRemoteCertificate)),
 		RemoteKeyFile:              strings.TrimSpace(m.value(catNetworkRemoteAccess, fieldRemoteKey)),
 		SessionGraceSeconds:        networkIntValue(m.value(catNetworkRemoteAccess, fieldRemoteGrace), defaults.SessionGraceSeconds),
-		ProxyMode:                  defaultString(strings.TrimSpace(m.value(catNetworkProxy, fieldNetworkProxyMode)), defaults.ProxyMode),
-		ProxyURL:                   strings.TrimSpace(m.value(catNetworkProxy, fieldNetworkProxyURL)),
-		NoProxy:                    strings.TrimSpace(m.value(catNetworkProxy, fieldNetworkNoProxy)),
 		ConnectTimeoutSeconds:      networkIntValue(m.value(catNetworkConnection, fieldNetworkConnectTimeout), defaults.ConnectTimeoutSeconds),
 		TLSHandshakeTimeoutSeconds: networkIntValue(m.value(catNetworkConnection, fieldNetworkTLSHandshakeTimeout), defaults.TLSHandshakeTimeoutSeconds),
 		KeepAliveSeconds:           networkIntValue(m.value(catNetworkConnection, fieldNetworkKeepAlive), defaults.KeepAliveSeconds),
@@ -224,6 +186,8 @@ func (m *Model) networkSettingsFromForms() network.Settings {
 		TrustedCertificateHost:     strings.TrimSpace(m.value(catNetworkCertificates, fieldNetworkTrustedCertificateHost)),
 		TrustedCertificateSHA256:   canonicalSHA256(m.value(catNetworkCertificates, fieldNetworkTrustedCertificatePin)),
 	}
+	settings.SetProxy(m.proxy.stored())
+	return settings
 }
 
 func networkIntValue(value string, fallback int) int {
@@ -239,10 +203,21 @@ func (m *Model) collectNetwork(settings *network.Settings) {
 		return
 	}
 	if m.Scope() == setting.ScopeWorkspace {
+		// A workspace chooses only its proxy.
 		*settings = network.Normalize(m.appDefaults.Network)
+		settings.SetProxy(m.proxy.stored())
 		return
 	}
 	*settings = network.Normalize(m.networkSettingsFromForms())
+}
+
+// loadProxy starts the page from the stored choice of the scope.
+func (m *Model) loadProxy(settings network.Settings) {
+	stored := settings.Proxy()
+	if m.Scope() == setting.ScopeWorkspace {
+		stored = setting.StoredWorkspaceProxy(m.storedOverrides)
+	}
+	m.proxy = newProxyDraft(stored, m.Scope())
 }
 
 func (m *Model) rebuildNetworkForms() {
@@ -250,12 +225,13 @@ func (m *Model) rebuildNetworkForms() {
 		return
 	}
 	settings := m.appDefaults.Network
+	m.loadProxy(settings)
 	forms := []struct {
 		index int
 		form  *ui.FormModel
 	}{
 		{catNetworkConnection, m.buildNetworkConnectionForm(settings)},
-		{catNetworkProxy, m.buildNetworkProxyForm(settings)},
+		{catNetworkProxy, m.buildProxyForm()},
 		{catNetworkCertificates, m.buildNetworkCertificatesForm(settings)},
 		{catNetworkRemoteAccess, m.buildRemoteAccessForm(settings)},
 	}
@@ -266,7 +242,7 @@ func (m *Model) rebuildNetworkForms() {
 }
 
 func (m *Model) validateNetworkSettings() (int, string, bool) {
-	if m == nil || m.Scope() != setting.ScopeApplication {
+	if m == nil {
 		return 0, "", true
 	}
 	changed := false
@@ -279,7 +255,11 @@ func (m *Model) validateNetworkSettings() (int, string, bool) {
 	if !changed {
 		return 0, "", true
 	}
-	for _, category := range []int{catNetworkConnection, catNetworkProxy, catNetworkCertificates, catNetworkRemoteAccess} {
+	pages := []int{catNetworkProxy}
+	if m.Scope() == setting.ScopeApplication {
+		pages = []int{catNetworkConnection, catNetworkProxy, catNetworkCertificates, catNetworkRemoteAccess}
+	}
+	for _, category := range pages {
 		form := m.categories[category].Form
 		form.ValidateAll()
 		for _, field := range form.Fields() {
@@ -287,6 +267,9 @@ func (m *Model) validateNetworkSettings() (int, string, bool) {
 				return category, field.ID, false
 			}
 		}
+	}
+	if m.Scope() != setting.ScopeApplication {
+		return 0, "", true
 	}
 	if err := m.networkSettingsFromForms().Validate(); err != nil {
 		category, fieldID := networkValidationTarget(err.Error())
@@ -312,11 +295,11 @@ func networkValidationTarget(message string) (int, string) {
 	case strings.Contains(lower, "session_grace"):
 		return catNetworkRemoteAccess, fieldRemoteGrace
 	case strings.Contains(lower, "no_proxy"), strings.Contains(lower, "no proxy"):
-		return catNetworkProxy, fieldNetworkNoProxy
+		return catNetworkProxy, fieldNoProxy
 	case strings.Contains(lower, "proxy_mode"), strings.Contains(lower, "proxy mode"):
-		return catNetworkProxy, fieldNetworkProxyMode
+		return catNetworkProxy, fieldProxyMode
 	case strings.Contains(lower, "proxy"):
-		return catNetworkProxy, fieldNetworkProxyURL
+		return catNetworkProxy, fieldProxyAddress
 	case strings.Contains(lower, "connect timeout"), strings.Contains(lower, "connect_timeout"):
 		return catNetworkConnection, fieldNetworkConnectTimeout
 	case strings.Contains(lower, "handshake"), strings.Contains(lower, "tls_handshake"):

@@ -14,6 +14,7 @@ import (
 	"crude/tui/surface"
 
 	"crude/types/setting"
+	"crude/types/usertext"
 	"crude/workspace"
 )
 
@@ -249,4 +250,78 @@ func stageTestPreference(t *testing.T, model *settingsui.Model) {
 	model.SelectPage("editor")
 	model.SetValueForTest(model.SelectedCategory(), "tab-size", "7")
 	model.SelectPage(page)
+}
+
+// A failed save held its page: each click on the close button tried the same
+// save again and asked the person to wait for it.
+func TestFailedSaveDoesNotHoldItsPage(t *testing.T) {
+	const reason = "Port 7340 is in use by another program."
+	app, _, body := newSettingsPromptApp(t)
+	model := body.Model()
+	attempts := 0
+	wsOf(app).OnAppPreferencesCommit = func([]setting.Edit) (setting.App, error) {
+		attempts++
+		return setting.App{}, usertext.InputError(reason)
+	}
+	stageTestPreference(t, model)
+	request, ok := model.PrepareSave()
+	if !ok {
+		t.Fatal("could not arm the save")
+	}
+	command := app.savePreferences(request)
+	// Closing waits for the running save. Its failure shows the reason first.
+	app.closeSettingsPage(model)
+	app.applyPreferencesSaved(command().(preferencesSavedMsg))
+	if app.settingsOwner(model) == nil || !strings.Contains(model.SaveError(), reason) {
+		t.Fatalf("the reason is not on the page: %q", model.SaveError())
+	}
+	if blocked := app.settingsLeaveReason(); blocked != "" || app.settingsQuitBlocked() {
+		t.Fatalf("a failed save holds Crude open: %q", blocked)
+	}
+	app.closeSettingsPage(model)
+	if app.settingsOwner(model) != nil || attempts != 1 {
+		t.Fatalf("the page stayed open after %d attempts", attempts)
+	}
+}
+
+// The other scope has other values, so a scope change once replaced a page
+// whose value was refused, and the draft was lost without a word.
+func TestScopeChangeKeepsAnUnsavedValue(t *testing.T) {
+	app, _, body := newSettingsPromptApp(t)
+	model := body.Model()
+	wsOf(app).OnAppPreferencesCommit = func([]setting.Edit) (setting.App, error) {
+		return setting.App{}, usertext.InputError("The disk is full.")
+	}
+	stageTestPreference(t, model)
+	request, ok := model.PrepareSave()
+	if !ok {
+		t.Fatal("could not arm the save")
+	}
+	app.applyPreferencesSaved(app.savePreferences(request)().(preferencesSavedMsg))
+	if app.changeSettingsScope(setting.ScopeWorkspace, false) || body.Model() != model || len(model.Edits()) == 0 {
+		t.Fatal("the scope change dropped the value")
+	}
+	app.closeSettingsPage(model)
+	if !app.changeSettingsScope(setting.ScopeWorkspace, false) {
+		t.Fatal("the scope stays blocked after the page closed")
+	}
+}
+
+func TestPageClosesWhenItsSaveEnds(t *testing.T) {
+	app, _, body := newSettingsPromptApp(t)
+	model := body.Model()
+	stageTestPreference(t, model)
+	request, ok := model.PrepareSave()
+	if !ok {
+		t.Fatal("could not arm the save")
+	}
+	command := app.savePreferences(request)
+	app.closeSettingsPage(model)
+	if app.settingsOwner(model) == nil {
+		t.Fatal("the page closed before its save ended")
+	}
+	app.applyPreferencesSaved(command().(preferencesSavedMsg))
+	if app.settingsOwner(model) != nil {
+		t.Fatal("the person has to close the page again")
+	}
 }

@@ -594,7 +594,7 @@ func (f *htmlFlow) flush() {
 		if !f.active {
 			heading = align
 		}
-		rows = c.headingRows(in.items, spec, level, pal.headingColor(level), heading)
+		rows = c.headingRows(in.items, spec, level, pal.headingColor(level), heading, f.active)
 		in.release()
 	} else {
 		rows = in.wrap(spec)

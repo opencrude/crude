@@ -42,16 +42,12 @@ func (m *App) gitIgnoreItem(change gitrepo.Change) (ui.ContextMenuItem, bool) {
 }
 
 func (m *App) applyGitIgnorePreview(msg gitIgnoreMsg) {
-	if !m.gitRefTargetCurrent(msg.target) || m.overlayHost.Top() != nil {
-		return
-	}
-	if msg.err != nil {
-		m.reportGitRefError(msg.err)
+	if !m.gitAnswer(m.gitRefTargetCurrent(msg.target), "Could not ignore the file", msg.err) {
 		return
 	}
 	v := msg.preview
 	if v.Root != msg.target.root || v.Token == "" {
-		m.reportGitRefError(gitrepo.ErrReviewStale)
+		m.gitRefused("Could not ignore the file", gitrepo.ErrReviewStale)
 		return
 	}
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{Title: "Ignore untracked file", Question: "Add a rule to " + v.IgnoreFile + "?", Detail: v.Rule + "\nThe file stays on disk. Remove this line to show it again.", FocusedIndex: 1,
@@ -61,7 +57,7 @@ func (m *App) applyGitIgnorePreview(msg gitIgnoreMsg) {
 			return nil
 		}
 		if m.gitDirtyEditor([]gitrepo.Change{{Path: v.IgnoreFile, AbsolutePath: filepath.Join(v.Root, filepath.FromSlash(v.IgnoreFile))}}) != "" {
-			m.reportGitRefError(errors.New("save the open ignore file first"))
+			m.gitRefused("Could not ignore the file", errors.New("save the open ignore file first"))
 			return nil
 		}
 		return m.sourceControlMutation("Added rule to "+v.IgnoreFile, nil, func(ctx context.Context, _ shellport.GitService) error { return msg.port.ApplyGitIgnore(ctx, v) })

@@ -24,6 +24,7 @@ import (
 	"github.com/sukujgrg/go-certstore"
 
 	"crude/core/coreprotocol"
+	"crude/types/usertext"
 )
 
 // Keep a token module open while any prepared or active listener uses it.
@@ -254,14 +255,14 @@ func openServerIdentity(ctx context.Context, id certstore.Identity, host string)
 	defer id.Close()
 	leaf, err := id.Certificate(ctx)
 	if err != nil {
-		return nil, errors.New("cannot read this certificate. Refresh the list")
+		return nil, usertext.InputError("Crude cannot read this certificate. Refresh the list.")
 	}
 	item := describeCertificate(leaf, "", time.Now())
 	if item.Problem != "" {
-		return nil, errors.New(item.Problem)
+		return nil, usertext.InputError(usertext.Sentence(item.Problem))
 	}
 	if leaf.VerifyHostname(host) != nil {
-		return nil, errors.New("this certificate does not cover the address. Choose a matching certificate or change the public address")
+		return nil, usertext.InputError("This certificate does not cover the address. Choose a matching certificate or change the public address.")
 	}
 	cert, err := certstore.FindTLSCertificate(ctx, exactIdentity{id}, certstore.SelectOptions{RequireCurrentlyValid: true})
 	if err != nil {

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crude/types/usertext"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -143,20 +144,20 @@ func (r *Runtime) updateStatus() *coreprotocol.UpdateStatus {
 
 func (r *Runtime) updateMethod(caller *Connection, request coreprotocol.Request) coreprotocol.Response {
 	if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
-		return rpccall.Fault(request, "invalid_request", err.Error())
+		return rpccall.FaultOf(request, "invalid_request", err)
 	}
 	r.update.mu.Lock()
 	service := r.update.service
 	r.update.mu.Unlock()
 	if service == nil {
-		return rpccall.Fault(request, "update_unavailable", "This Crude core does not install updates.")
+		return rpccall.FaultOf(request, "update_unavailable", usertext.InputError("This Crude core does not install updates."))
 	}
 	if request.Method != coreprotocol.UpdateCheckMethod && caller != nil {
 		caller.mu.Lock()
 		local := caller.localHost
 		caller.mu.Unlock()
 		if !local {
-			return rpccall.Fault(request, "forbidden", "Only a Crude window on the core's computer can install updates or restart Crude.")
+			return rpccall.FaultOf(request, "forbidden", usertext.InputError("Only a Crude window on the core's computer can install updates or restart Crude."))
 		}
 	}
 	var checkRequest uint64

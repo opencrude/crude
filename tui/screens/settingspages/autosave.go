@@ -16,6 +16,7 @@ const TypingPause = 600 * time.Millisecond
 // sentSave is what one running save carries. A success makes exactly these
 // values the page's baseline; edits made while it ran stay pending.
 type sentSave struct {
+	change    uint64 // ChangeSequence of the values
 	collected setting.App
 	bytes     []byte
 	languages map[string]setting.LSPLanguage
@@ -79,7 +80,11 @@ func (m *Model) PrepareSave() (SaveMsg, bool) {
 		m.commitSavedFields()
 		return SaveMsg{}, false
 	}
+	// A forced flush and its pending typing timer represent the same edit.
+	// Once the flush claims it, the old timer must not start a second write.
+	m.changeSequence++
 	sent := &sentSave{
+		change:    m.changeSequence,
 		collected: m.AppSettings(),
 		bytes:     m.preferenceBytes(),
 		languages: cloneLSPLanguages(m.lspLanguages),
@@ -94,9 +99,6 @@ func (m *Model) PrepareSave() (SaveMsg, bool) {
 			sent.values[field] = field.Value
 		}
 	}
-	// A forced flush and its pending typing timer represent the same edit.
-	// Once the flush claims it, the old timer must not start a second write.
-	m.changeSequence++
 	m.sent, m.saving, m.saveAgain, m.saveProgress = sent, true, false, ""
 	return SaveMsg{Target: m, Scope: m.Scope(), Edits: edits}, true
 }
@@ -105,6 +107,9 @@ func (m *Model) PrepareSave() (SaveMsg, bool) {
 func (m *Model) unsavableReason() string {
 	if m.invalidWrapColumn() {
 		return "Not saved. Correct Word wrap column."
+	}
+	if m.proxyNeedsAddress() {
+		return "Not saved yet. Enter the address of the proxy."
 	}
 	// Combined network constraints can be corrected in a sibling field.
 	// Refresh their errors before reading the form's cached validation.
@@ -157,8 +162,9 @@ func (m *Model) FinishSave(err error) bool {
 	m.saving, m.saveAgain, m.saveProgress, m.sent = false, false, "", nil
 	if err != nil {
 		m.saveFailed = usertext.Failure("Could not save the settings", err)
-		m.saveError = m.saveFailed
-		return again
+		m.saveError, m.refusedChange = m.saveFailed, sent.change
+		// The same values would fail again. Only a later edit is worth a save.
+		return again && m.changeSequence != sent.change
 	}
 	m.saveFailed, m.saveError = "", ""
 	if sent != nil {
@@ -196,6 +202,9 @@ func (m *Model) AcceptLayers(application setting.App, overrides setting.Workspac
 		return
 	}
 	m.storedOverrides = overrides
+	if !m.SaveDue() {
+		m.adoptListenPort(application.Network.RemoteListenAddress)
+	}
 	defaults := setting.CloneApp(application)
 	defaults.Prediction = setting.DefaultWorkspacePrediction()
 	if m.Scope() == setting.ScopeWorkspace {
@@ -203,6 +212,19 @@ func (m *Model) AcceptLayers(application setting.App, overrides setting.Workspac
 		defaults = setting.MergeAppWorkspace(defaults, setting.WorkspaceOverrides{})
 	}
 	m.appDefaults = defaults
+}
+
+// SaveRefused reports that the last save failed and nothing changed since. The
+// same save would fail again, so the page does not wait for it: it can close,
+// and the values that were not saved go with it.
+func (m *Model) SaveRefused() bool {
+	return m != nil && !m.saving && m.saveFailed != "" && m.changeSequence == m.refusedChange
+}
+
+// Unsaved reports values that no running save carries: Crude refused them, or
+// they still need a correction.
+func (m *Model) Unsaved() bool {
+	return m.SaveDue() || m != nil && !m.saving && m.firstInvalidPreference() != nil
 }
 
 // SaveDue reports edits that no save has carried yet.

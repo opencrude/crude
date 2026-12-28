@@ -2055,6 +2055,14 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 	case headerUsageResult:
 		cmds = append(cmds, m.applyHeaderUsage(msg))
+	case settingsui.ProxyCheckRequestMsg:
+		request, check := msg, m.ws.PrepareProxyCheck(msg.Scope, msg.Proxy)
+		cmds = append(cmds, func() tea.Msg {
+			result, err := check(context.Background())
+			return settingsui.ProxyCheckResultMsg{Target: request.Target, Generation: request.Generation, Result: result, Err: err}
+		})
+	case settingsui.ProxyCheckResultMsg:
+		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.PlanUsageRequestMsg:
 		// Prepare captures the account on Update; only the command reads.
 		request, read := msg, m.ws.PreparePlanUsage(msg.AccountID, accounting.PlanDetails)
@@ -2278,6 +2286,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		}
 	case settingsui.ChatGPTSignInResultMsg:
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
+		if body := m.settingsOwner(msg.Target); body != nil {
+			cmds = append(cmds, body.FinishSignIn(msg))
+		}
 	case settingsui.ChatGPTSignOutMsg:
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case sessionsettings.SaveMsg:

@@ -17,9 +17,9 @@ func TestRejectedRequestReleasesUpload(t *testing.T) {
 		client *http.Client
 		url    string
 	}{
-		{"unavailable", NewClient(-1), "https://example.invalid"},
-		{"unsupported scheme", NewClient(time.Second), "file:///local"},
-		{"empty host", NewClient(time.Second), "https:///path"},
+		{"unavailable", Application.Client(-1), "https://example.invalid"},
+		{"unsupported scheme", Application.Client(time.Second), "file:///local"},
+		{"empty host", Application.Client(time.Second), "https:///path"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reader, writer := io.Pipe()
@@ -82,7 +82,7 @@ func TestInvalidStartupPolicyFailsClosedWithoutContactingServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = NewClient(time.Second).Do(request)
+	_, err = Application.Client(time.Second).Do(request)
 	if err == nil {
 		t.Fatal("request used a previous/default transport after invalid startup policy")
 	}
@@ -105,7 +105,7 @@ func TestValidConfigureRepairsFailedStartupPolicy(t *testing.T) {
 	if err := ConfigureDefault(valid); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewTransport(Current(), 0); err != nil {
+	if _, err := Application.Transport(0, 0); err != nil {
 		t.Fatalf("valid save did not repair startup policy: %v", err)
 	}
 }

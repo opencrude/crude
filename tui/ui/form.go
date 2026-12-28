@@ -989,10 +989,15 @@ func (f *Form) focusIndex(index int) {
 		return
 	}
 	f.PointerLeft()
+	var left func()
 	if f.focused >= 0 && f.focused < len(f.fields) {
 		f.fields[f.focused].Blur()
+		left = f.fields[f.focused].FieldState().OnLeave
 	}
 	f.focused = index
+	if left != nil {
+		left()
+	}
 }
 
 func (f *Form) FocusFirst() {

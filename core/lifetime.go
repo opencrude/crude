@@ -292,7 +292,7 @@ func (r *Runtime) BeginDrain() bool {
 func (r *Runtime) coreMethod(ctx context.Context, caller *Connection, request coreprotocol.Request) coreprotocol.Response {
 	if request.Method == coreprotocol.CoreStatusMethod {
 		if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}
 		status, err := r.status(ctx, true)
 		r.mu.Lock()
@@ -310,7 +310,7 @@ func (r *Runtime) coreMethod(ctx context.Context, caller *Connection, request co
 	}
 	var input coreprotocol.ShutdownRequest
 	if err := rpccall.DecodeRequest(request, &input); err != nil {
-		return rpccall.Fault(request, "invalid_request", err.Error())
+		return rpccall.FaultOf(request, "invalid_request", err)
 	}
 	return rpccall.Respond(request, r.shutdown(ctx, caller, input))
 }

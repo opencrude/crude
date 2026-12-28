@@ -265,7 +265,7 @@ func (m *App) applyGitReviewLoaded(msg gitReviewLoadedMsg) tea.Cmd {
 	}
 	delete(m.git.evidenceCancel, msg.tab)
 	if msg.err != nil {
-		view.screen.SetError(msg.err)
+		view.screen.SetError(errors.New(gitReason(msg.err)))
 		return nil
 	}
 	if msg.revealFile && len(msg.files) > 0 {

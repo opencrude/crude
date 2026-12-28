@@ -55,7 +55,7 @@ func TestIncompleteDiscoveryPreservesLastConnection(t *testing.T) {
 				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":%s}`, request.ID, result)
 			}))
 			t.Cleanup(endpoint.Close)
-			manager := New(t.TempDir())
+			manager := New(t.TempDir(), nil)
 			t.Cleanup(manager.Close)
 			config := captypes.ConnectionConfig{ID: "fixture", Name: "Fixture", Transport: "http", URL: endpoint.URL}
 			manager.Configure(map[string]captypes.ConnectionConfig{config.ID: config})

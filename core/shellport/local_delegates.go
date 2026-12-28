@@ -3,6 +3,7 @@ package shellport
 import (
 	"context"
 	"crude/agent/sessionimport"
+	"crude/internal/network"
 	"crude/types/usertext"
 	"time"
 
@@ -167,6 +168,14 @@ func (l *local) PrepareDraftAccountModels(account provider.Account, baseURL, sta
 
 func (l *local) PrepareOpenRouterDirectory(account provider.Account, model string) func(context.Context) (provider.OpenRouterDirectory, error) {
 	return l.ws.PrepareOpenRouterDirectory(account, model)
+}
+
+func (l *local) RedeemChatGPTCode(ctx context.Context, code provider.ChatGPTCode) (*provider.OAuthCredentials, error) {
+	return provider.RedeemChatGPTCode(l.ws.Route().Context(ctx), code)
+}
+
+func (l *local) PrepareProxyCheck(_ setting.Scope, proxy *network.Proxy) func(context.Context) (network.CheckResult, error) {
+	return l.ws.PrepareProxyCheck(proxy)
 }
 
 func (l *local) PreparePlanUsage(accountID string, read accounting.PlanRead) func(context.Context) (accounting.PlanUsage, error) {

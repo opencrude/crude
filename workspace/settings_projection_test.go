@@ -33,7 +33,7 @@ func TestSettingsProjectionReadsAndPreparationBypassHeldDatabase(t *testing.T) {
 	if err := db.SetSetting(workspaceSettingsKey, `{"editor":{"tab_size":7},"capabilities":{"skills":{"x":null}}}`); err != nil {
 		t.Fatal(err)
 	}
-	service, err := capability.New(t.TempDir(), t.TempDir(), nil)
+	service, err := capability.New(t.TempDir(), t.TempDir(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

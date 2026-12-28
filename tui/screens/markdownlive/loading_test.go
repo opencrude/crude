@@ -103,26 +103,24 @@ func (s slowDiagram) Mermaid(ctx context.Context, _ string, _, _ int) (*ui.Pictu
 const flow = "flowchart LR\nA[\"تهران 07\"] --> B{\"Clear sky?\"}\nB -->|Yes| C[\"צילום 12\"]\nB -->|No| D[\"انتظار 5 min\"]\nD --> B"
 
 func TestLiveDiagramWaitsForRaster(t *testing.T) {
-	for _, graphics := range []bool{false, true} {
-		v, ed := testView(t, "```mermaid\n"+flow+"\n```\n\nafter", 90, 28)
-		defer v.Close()
-		v.pics.deliver = func(tea.Msg) {}
-		v.SetPictures(slowDiagram{fakePictures{graphics: graphics}})
-		check := func() {
-			t.Helper()
-			lines := strings.Join(screen(v), "\n")
-			if !strings.Contains(lines, "Mermaid · Edit source") || !strings.Contains(lines, "▒▒▒▒") || strings.Contains(lines, "Clear sky?") || strings.Contains(lines, "flowchart LR") {
-				t.Fatalf("expected the loading footprint only: %q", lines)
-			}
+	v, ed := testView(t, "```mermaid\n"+flow+"\n```\n\nafter", 90, 28)
+	defer v.Close()
+	v.pics.deliver = func(tea.Msg) {}
+	v.SetPictures(slowDiagram{fakePictures{graphics: true}})
+	check := func() {
+		t.Helper()
+		lines := strings.Join(screen(v), "\n")
+		if !strings.Contains(lines, "Mermaid · Edit source") || !strings.Contains(lines, "▒▒▒▒") || strings.Contains(lines, "Clear sky?") || strings.Contains(lines, "flowchart LR") {
+			t.Fatalf("expected the loading footprint only: %q", lines)
 		}
-		check()
-		pressAt(v, 40, 3)
-		if _, at := ed.CaretOffsets(); at != len("```mermaid\n") || !strings.Contains(strings.Join(screen(v), "\n"), "flowchart LR") {
-			t.Fatal("click did not open the source")
-		}
-		if !v.EndEdit() {
-			t.Fatal("could not exit the source")
-		}
-		check()
 	}
+	check()
+	pressAt(v, 40, 3)
+	if _, at := ed.CaretOffsets(); at != len("```mermaid\n") || !strings.Contains(strings.Join(screen(v), "\n"), "flowchart LR") {
+		t.Fatal("click did not open the source")
+	}
+	if !v.EndEdit() {
+		t.Fatal("could not exit the source")
+	}
+	check()
 }

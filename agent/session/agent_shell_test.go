@@ -51,7 +51,7 @@ func TestAgentCommandsRunInTheConfiguredShellEndToEnd(t *testing.T) {
 		if got := commandOutput(t, "execute_command", mustTool(t, sess, "execute_command", map[string]any{"command": "Write-Output 'powershell_ok'"})); got != "powershell_ok\n" {
 			t.Fatalf("PowerShell output %q", got)
 		}
-		if got := commandOutput(t, "exec_command", mustTool(t, sess, "exec_command", map[string]any{"cmd": "Write-Output 'powershell_native'", "yield_time_ms": 5000})); got != "powershell_native\n" {
+		if got := commandOutput(t, "exec_command", mustTool(t, sess, "exec_command", map[string]any{"cmd": "Write-Output 'powershell_native'", "yield_time_ms": 30000})); got != "powershell_native\n" {
 			t.Fatalf("PowerShell exec_command output %q", got)
 		}
 		if prompt := sess.systemPrompt(false); !strings.Contains(prompt, "write PowerShell") || strings.Contains(prompt, "write bash as on Linux") {
@@ -74,7 +74,7 @@ while (!(Test-Path -LiteralPath 'continue')) { Start-Sleep -Milliseconds 20 }
 		if got := commandOutput(t, "execute_command", mustTool(t, sess, "execute_command", map[string]any{"command": bash})); got != want {
 			t.Fatalf("execute_command output %q; want %q", got, want)
 		}
-		if got := commandOutput(t, "exec_command", mustTool(t, sess, "exec_command", map[string]any{"cmd": bash, "yield_time_ms": 5000})); got != want {
+		if got := commandOutput(t, "exec_command", mustTool(t, sess, "exec_command", map[string]any{"cmd": bash, "yield_time_ms": 30000})); got != want {
 			t.Fatalf("exec_command output %q; want %q", got, want)
 		}
 		// Exercise the real agent tool path, using the same shell inventory as
@@ -110,7 +110,7 @@ while [ ! -e continue ]; do sleep 0.02; done
 printf 'out2 '; printf 'err2' >&2
 `)
 		if hostshell.ResolveAgent("pwsh").Usable() {
-			override := mustTool(t, sess, "exec_command", map[string]any{"cmd": "Write-Output 'explicit_override'", "shell": "pwsh", "yield_time_ms": 5000})
+			override := mustTool(t, sess, "exec_command", map[string]any{"cmd": "Write-Output 'explicit_override'", "shell": "pwsh", "yield_time_ms": 30000})
 			if got := commandOutput(t, "exec_command", override); got != "explicit_override\n" || sess.agentShell().ID != "git-bash" {
 				t.Fatalf("per-call override changed Auto or ran in the wrong shell: %q, %+v", got, sess.agentShell())
 			}

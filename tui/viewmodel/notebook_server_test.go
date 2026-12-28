@@ -116,7 +116,7 @@ func notebookAPI(t *testing.T, base, secret, api string) int {
 	if secret != "" {
 		req.Header.Set("Authorization", "token "+secret)
 	}
-	res, err := network.NewClient(5 * time.Second).Do(req)
+	res, err := network.Application.Client(5 * time.Second).Do(req)
 	if err != nil {
 		t.Error("Jupyter unavailable")
 		return 0

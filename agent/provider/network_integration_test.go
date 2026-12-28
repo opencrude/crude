@@ -25,7 +25,7 @@ func preserveNetworkDefaults(t *testing.T) {
 	})
 }
 
-func TestProviderTrafficUsesSavedProxyAndCapturesRequestPolicy(t *testing.T) {
+func TestProviderTrafficUsesTheProxyOfTheMoment(t *testing.T) {
 	preserveNetworkDefaults(t)
 	var firstCalls, secondCalls atomic.Int32
 	proxy := func(label string, calls *atomic.Int32) *httptest.Server {
@@ -62,14 +62,15 @@ func TestProviderTrafficUsesSavedProxyAndCapturesRequestPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer newClient.hc.CloseIdleConnections()
+	// A running agent keeps its client. Its next request uses the new proxy.
 	for _, client := range []*Client{oldClient, newClient} {
 		response, err := client.Complete(context.Background(), &ChatRequest{Model: "sample", Messages: []ChatMessage{NewTextMessage("user", "hello")}})
 		if err != nil || len(response.Choices) != 1 {
 			t.Fatalf("saved proxy was bypassed: response=%+v err=%v", response, err)
 		}
 	}
-	if firstCalls.Load() != 1 || secondCalls.Load() != 1 {
-		t.Fatalf("policy crossed request boundaries: first=%d second=%d", firstCalls.Load(), secondCalls.Load())
+	if firstCalls.Load() != 0 || secondCalls.Load() != 2 {
+		t.Fatalf("requests used an old proxy: first=%d second=%d", firstCalls.Load(), secondCalls.Load())
 	}
 }
 

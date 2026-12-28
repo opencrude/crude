@@ -85,11 +85,7 @@ func (m *App) readGitTagRemotes(target gitRefTarget, tag gitrepo.Tag) tea.Cmd {
 }
 
 func (m *App) applyGitPushConfig(msg gitPushConfigMsg) {
-	if !m.gitRefTargetCurrent(msg.target) || m.overlayHost.Top() != nil {
-		return
-	}
-	if msg.err != nil {
-		m.reportGitRefError(msg.err)
+	if !m.gitAnswer(m.gitRefTargetCurrent(msg.target), "Could not read the remotes", msg.err) {
 		return
 	}
 	if msg.push != nil {

@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"crude/agent/sessiondb"
+	"crude/types/usertext"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -101,6 +102,9 @@ type lifecycleEventGate struct {
 	overflow bool
 }
 
+// errSessionSettings means that no settings are loaded for a new session.
+const errSessionSettings = usertext.InputError("Crude could not load its settings. Restart Crude, then try again.")
+
 func (g *lifecycleEventGate) SendAgentEvent(kind string, data any) {
 	g.SendAgentEventWithID(kind, data, "")
 }
@@ -134,7 +138,7 @@ func (g *lifecycleEventGate) activate(w *Workspace) {
 
 func (w *Workspace) PrepareAgentSession(sessionID string) (*SessionLifecycleOperation, error) {
 	if w == nil || w.sessionCfg == nil {
-		return nil, errors.New("Session configuration is unavailable")
+		return nil, errSessionSettings
 	}
 	if w.sender == nil {
 		return nil, errors.New("Session event transport is unavailable")
@@ -150,7 +154,7 @@ func (w *Workspace) PrepareAgentSession(sessionID string) (*SessionLifecycleOper
 // in-process shell has no core factory, so it runs this before owner capture.
 func (w *Workspace) EnsureSessionResources(ctx context.Context) error {
 	if w.sessionCfg == nil {
-		return errors.New("Session configuration is unavailable")
+		return errSessionSettings
 	}
 	return w.ensureSessionServices(ctx)
 }
@@ -167,7 +171,7 @@ func (w *Workspace) ensureSessionServices(ctx context.Context) error {
 
 func (w *Workspace) prepareSessionLifecycle(id string, cfg *session.Config, home string, start bool) (*SessionLifecycleOperation, error) {
 	if cfg == nil {
-		return nil, errors.New("session configuration is unavailable")
+		return nil, errSessionSettings
 	}
 	// Exceptional startup repair remains serialized: it replaces workspace-wide
 	// services. Normal configured workspace lifetimes already have these resources.
@@ -213,7 +217,7 @@ func (w *Workspace) PrepareForkSession(sourceID string) (*SessionLifecycleOperat
 		return nil, errors.New("only an open session can be forked")
 	}
 	if w.sessionCfg == nil {
-		return nil, errors.New("Session configuration is unavailable")
+		return nil, errSessionSettings
 	}
 	if w.sender == nil {
 		return nil, errors.New("Session event transport is unavailable")
@@ -237,7 +241,7 @@ func (w *Workspace) PrepareForkSession(sourceID string) (*SessionLifecycleOperat
 func (w *Workspace) ForkAgentSession(sourceID string) *NewSessionResult {
 	op, err := w.PrepareForkSession(sourceID)
 	if err != nil {
-		return &NewSessionResult{Error: err.Error()}
+		return &NewSessionResult{Error: err.Error(), Reason: usertext.Reason(err)}
 	}
 	return w.ApplyAgentSession(op.Run(context.Background()))
 }
@@ -482,7 +486,7 @@ func (w *Workspace) DiscardAgentSession(result SessionLifecycleResult) {
 func (w *Workspace) ApplyAgentSession(result SessionLifecycleResult) *NewSessionResult {
 	if result.Err != nil {
 		return &NewSessionResult{
-			Error: result.Err.Error(), Damaged: errors.Is(result.Err, damagedsession.Err),
+			Error: result.Err.Error(), Reason: usertext.Reason(result.Err), Damaged: errors.Is(result.Err, damagedsession.Err),
 			Missing:      errors.Is(result.Err, errSessionDatabaseMissing),
 			NeedsAccount: errors.Is(result.Err, session.ErrAccountRequired), NeedsModel: errors.Is(result.Err, session.ErrModelRequired),
 		}

@@ -220,7 +220,10 @@ selectors.
   order. Without either, wl-clipboard or the local terminal (OSC 52) can answer an
   explicit paste. A readable empty selection is final. Unsolicited or stale
   terminal replies are ignored. X11 can also use xclip or xsel. macOS, Termux and
-  Windows keep their own system clipboard paths.
+  Windows keep their own system clipboard paths. On Windows Crude
+  reads a picture from the clipboard itself: the original `PNG`, else `CF_DIB`.
+  Every image-first paste asks for a picture before the text, so never start a
+  helper program there; PowerShell alone took from half a second to seconds.
 - Composer Ctrl+V checks for actual image bytes before it attaches an image.
   Some X11 clipboard owners send plain text in response to an image request;
   in that case the composer reads the text format. An empty bracketed paste

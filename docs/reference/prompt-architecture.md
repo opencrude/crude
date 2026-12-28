@@ -742,6 +742,14 @@ token or prompt text. A different agent, endpoint or account uses a different
 route. An explicit account cache key takes precedence. These fields guide cache
 routing; they do not enable server-side response storage.
 
+An `ok` answer does not prove that a gateway kept the conversation. Crude sends
+whole conversations until the first held delta reply reports at least as much
+input as the reply before it, and goes back to whole conversations when a
+report shrinks. See [settings](settings.md) for the rules that a person sees;
+`agent/provider/response_chain.go` owns the decision and
+`TestGatewayThatStartsToDropTheConversation` its known limit: one reply can be
+wrong when a proven gateway changes.
+
 The first request, a changed prefix/configuration or compaction requires a
 complete upload. The anchor is the latest completed response with a stored ID.
 Output without an ID, such as a response cut by a stream interruption or a stop,

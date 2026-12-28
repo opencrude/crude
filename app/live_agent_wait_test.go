@@ -143,7 +143,7 @@ Then use agent_wait for the exact child/run as needed, without polling. Read the
 		t.Helper()
 		var admission coreprotocol.InputResult
 		if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.SubmitInput, &coreprotocol.InputRequest{AgentID: created.OrchID, Text: text, DraftRevision: revision}, &admission); err != nil ||
-			admission.Status != session.InputAdmissionAccepted || admission.Error != "" {
+			admission.Status != session.InputAdmissionAccepted || admission.Error != nil {
 			t.Fatal("private live wait input was not admitted")
 		}
 	}

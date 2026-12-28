@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"time"
 
 	"crude/tui/ui"
 )
@@ -134,7 +135,32 @@ func (p *ReadPictures) measure(r pictureRequest, m *readMeasurements) pictureRes
 		previous.stale = true
 		return previous
 	}
-	return pictureResult{pending: true}
+	return pictureResult{pending: true, late: p.late(key)}
+}
+
+// late reports a drawing that takes longer than drawPatience. The first call
+// arranges one more layout for that moment.
+func (p *ReadPictures) late(key string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if since, ok := p.asked[key]; ok {
+		return time.Since(since) >= drawPatience
+	}
+	if p.asked == nil {
+		p.asked = make(map[string]time.Time)
+	}
+	p.asked[key] = time.Now()
+	if p.ready != nil {
+		time.AfterFunc(drawPatience, func() {
+			p.mu.Lock()
+			_, waits := p.asked[key]
+			p.mu.Unlock()
+			if waits {
+				p.ready()
+			}
+		})
+	}
+	return false
 }
 
 func (p *ReadPictures) start(key string, r pictureRequest, m *readMeasurements) {
@@ -149,6 +175,7 @@ func (p *ReadPictures) start(key string, r pictureRequest, m *readMeasurements) 
 				m.record(key, r, got)
 			}
 			p.mu.Lock()
+			delete(p.asked, key)
 			if v := p.visible[key]; v != nil && !v.done {
 				v.picture, v.done = got.picture, true
 			}

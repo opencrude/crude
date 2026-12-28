@@ -23,6 +23,7 @@ import (
 	"crude/core/remoteaccess"
 	"crude/core/remotelink"
 	"crude/internal/network"
+	"crude/types/usertext"
 	"crude/workspace"
 )
 
@@ -207,7 +208,9 @@ func (h *coreRemote) prepareLocked(config coreprotocol.RemoteAccessConfig, inter
 		return c, nil
 	}
 	addresses, err := network.ResolveListen(config.ListenAddress, interfaces)
-	if err == nil {
+	if err != nil {
+		err = usertext.Explain(usertext.Sentence(err.Error()), err)
+	} else {
 		c.policy, err = newWebPolicy(config)
 	}
 	if err == nil {
@@ -263,7 +266,7 @@ func (c *remoteListenerChange) prepareHTTPSLocked() error {
 		names = append(names, u.Hostname())
 	}
 	if policy.address == "" {
-		return errors.New("no address is available. Connect to a network or choose another IP version")
+		return usertext.InputError("No address is available. Connect to a network or choose another IP version.")
 	}
 	if config.CertificateID != "" {
 		cert, release, err := c.host.access.SystemCertificate(c.host.ctx, config.CertificateID, policy.address)
@@ -279,7 +282,7 @@ func (c *remoteListenerChange) prepareHTTPSLocked() error {
 		leaf := policy.certificate.cert.Leaf
 		for _, host := range names {
 			if leaf == nil || leaf.VerifyHostname(host) != nil {
-				return fmt.Errorf("the certificate does not cover %s. Choose a matching certificate", host)
+				return usertext.InputError("The certificate does not cover " + host + ". Choose a matching certificate.")
 			}
 		}
 	}
@@ -312,7 +315,7 @@ func listenWeb(address string) (net.Listener, error) {
 func (c *remoteListenerChange) listenLocked(address string) error {
 	for _, e := range c.endpoints {
 		if e.bindAddress == address {
-			return errors.New("two interfaces use the same address. Choose one")
+			return usertext.InputError("Two interfaces use the same address. Choose one.")
 		}
 	}
 	for _, old := range c.host.web {
@@ -341,11 +344,11 @@ func (c *remoteListenerChange) listenLocked(address string) error {
 			displaced = true
 		}
 		if !displaced {
-			return err
+			return listenRefusal(address, err)
 		}
 		listener, err = listenWeb(address)
 		if err != nil {
-			return err
+			return listenRefusal(address, err)
 		}
 	}
 	c.endpoints = append(c.endpoints, &webEndpoint{listener: listener, bindAddress: address, address: listener.Addr().String()})
@@ -760,9 +763,9 @@ func loadCertificate(certFile, keyFile string) (*certificateSource, error) {
 	cert, err := s.read()
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
-			return nil, errors.New("cannot read the certificate or key. Ask for read access or choose another certificate")
+			return nil, usertext.InputError("Crude cannot read the certificate or key. Ask for read access or choose another certificate.")
 		}
-		return nil, fmt.Errorf("load the remote access certificate: %w", err)
+		return nil, usertext.Explain("Crude cannot use the certificate and its key. Choose a certificate and the key that belongs to it.", fmt.Errorf("load the remote access certificate: %w", err))
 	}
 	s.cert, s.checked = cert, time.Now()
 	return s, nil

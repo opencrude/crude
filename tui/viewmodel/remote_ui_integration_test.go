@@ -479,7 +479,7 @@ func TestRemoteUIPairADeviceInline(t *testing.T) {
 			app.Update(remoteHostWatchMsg{state: app.remotes, sequence: app.remotes.host.sequence, watch: app.remotes.host.watch, view: host.snapshot()})
 			app.paintShellFrame()
 			screen = bufferPlain(app.mainSurf.Buffer())
-			for _, text := range []string{"Crude on laptop", "🐶 🔑 🌵 🎸", "They match", "They don't match", "Details"} {
+			for _, text := range []string{"Crude on laptop", "🐶 🔑 🌵 🎸", "They match", "They don't match"} {
 				if !strings.Contains(strings.Join(strings.Fields(screen), " "), text) {
 					t.Fatalf("the request does not show %q:\n%s", text, screen)
 				}

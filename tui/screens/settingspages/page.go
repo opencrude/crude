@@ -28,6 +28,7 @@ const (
 	PageAcquisition   Page = "acquisition"
 	PageRemoteAccess  Page = "remote-access"
 	PageGit           Page = "git"
+	PageProxy         Page = "proxy"
 	PageVoice         Page = "voice"
 )
 
@@ -35,7 +36,7 @@ var pages = [...]Page{
 	catUI: PageGeneral, catAppearance: "appearance", catEditor: "editor",
 	catTerminal: "terminal", catNotifications: "notifications", catHistory: "local-history", catGit: PageGit,
 	catAccounts: PageAccounts, catAgents: PageAgents, catMemory: "memory",
-	catNetworkConnection: PageConnection, catNetworkProxy: "proxy",
+	catNetworkConnection: PageConnection, catNetworkProxy: PageProxy,
 	catNetworkCertificates: "certificates", catNetworkRemoteAccess: PageRemoteAccess,
 	catSafety: "safety", catAutoReviewPolicy: "auto-review", catLSP: "code-intelligence",
 	catLanguageServers: PageLanguageTools, catSkills: PageSkills, catMCP: PageMCP,
@@ -71,7 +72,7 @@ var pageIcons = map[Page]string{
 	"safety":            "\uf132",     // shield
 	"auto-review":       "\uf046",     // check in square
 	PageConnection:      "\uf0ac",     // globe
-	"proxy":             "\uf0ec",     // exchange
+	PageProxy:           "\uf0ec",     // exchange
 	"certificates":      "\uf0a3",     // certificate
 	"remote-access":     "\uf108",     // desktop
 	PageVoice:           "\uf130",     // microphone

@@ -85,7 +85,7 @@ func (s *Service) changeLocation(ctx context.Context, req SourceRequest) error {
 		}
 		*loc = *old
 	case req.ServerURL != "":
-		server, err := parseServer(req.ServerURL)
+		server, err := parseServer(s.opts.Route, req.ServerURL)
 		if err != nil {
 			return err
 		}

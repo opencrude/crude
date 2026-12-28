@@ -20,15 +20,15 @@ func (a *actor) prepareSessionSettings(request coreprotocol.Request) (func(conte
 	default:
 		return nil, nil, false
 	}
-	bad := func(code, message string) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response), bool) {
-		return func(context.Context) coreprotocol.Response { return rpccall.Fault(request, code, message) }, nil, true
+	bad := func(code string, err error) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response), bool) {
+		return func(context.Context) coreprotocol.Response { return rpccall.FaultOf(request, code, err) }, nil, true
 	}
 	var in coreprotocol.SessionSettingsMutationRequest
 	if err := rpccall.DecodeRequest(request, &in); err != nil {
-		return bad("invalid_request", err.Error())
+		return bad("invalid_request", err)
 	}
 	if err := setting.ValidateEdits(setting.SessionPreferences{}, in.Edits); err != nil {
-		return bad("invalid_request", err.Error())
+		return bad("invalid_request", err)
 	}
 	var op *workspace.SessionSettingsOperation
 	var err error
@@ -45,12 +45,12 @@ func (a *actor) prepareSessionSettings(request coreprotocol.Request) (func(conte
 		op, err = a.ws.PrepareMultiAgentToggle(in.SessionID)
 	case coreprotocol.SessionCapabilityToggle:
 		if in.Capability == nil || in.Capability.ID == "" {
-			return bad("invalid_request", "capability id is required")
+			return bad("invalid_request", errors.New("capability id is required"))
 		}
 		op, err = a.ws.PrepareSessionCapabilityToggle(in.SessionID, in.Capability.ID, in.Capability.Enabled)
 	}
 	if err != nil {
-		return bad("session_missing", "exact session is not open")
+		return bad("session_missing", errors.New("exact session is not open"))
 	}
 	var retained workspace.SessionSettingsResult
 	var completed bool
@@ -67,7 +67,7 @@ func (a *actor) prepareSessionSettings(request coreprotocol.Request) (func(conte
 			return rpccall.Fault(request, "session_closing", "session is closing")
 		}
 		if retained.Err != nil {
-			return rpccall.Fault(request, "settings_failed", retained.Err.Error())
+			return rpccall.FaultOf(request, "settings_failed", retained.Err)
 		}
 		return rpccall.Respond(request, publicSessionSet(retained.Snapshot))
 	}

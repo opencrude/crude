@@ -73,7 +73,9 @@ func (m *Model) allowRemoteAccess() {
 // owner allowed it.
 func (m *Model) continuePairing() tea.Cmd {
 	r := &m.remoteAccess
-	if r.busy || r.allowing == "" || !r.view.Config.Enabled || r.view.Config.ListenAddress != r.allowing || r.view.URL == "" && r.view.ListenError == "" {
+	// The host can use another port when the usual one is taken.
+	same := network.WithListenPort(r.view.Config.ListenAddress, network.ListenPort(r.allowing)) == network.WithListenPort(r.allowing, network.ListenPort(r.allowing))
+	if r.busy || r.allowing == "" || !r.view.Config.Enabled || !same || r.view.URL == "" && r.view.ListenError == "" {
 		return nil
 	}
 	r.allowing = ""

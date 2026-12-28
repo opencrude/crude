@@ -22,16 +22,16 @@ func (a *actor) prepareInlay(request coreprotocol.Request) (func(context.Context
 		var in coreprotocol.InlayHintsRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return func(context.Context) coreprotocol.Response {
-				return rpccall.Fault(request, "invalid_request", err.Error())
+				return rpccall.FaultOf(request, "invalid_request", err)
 			}, true
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			set, err := w.RequestLSPInlayHints(ctx, owner, in.Source, in.ViewID, in.Sequence, in.Range)
 			if errors.Is(err, livedoc.ErrInlayBusy) {
-				return rpccall.Fault(request, "busy", err.Error())
+				return rpccall.FaultOf(request, "busy", err)
 			}
 			if err != nil {
-				return rpccall.Fault(request, "inlay_hints_failed", err.Error())
+				return rpccall.FaultOf(request, "inlay_hints_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.InlayReply{Set: set})
 		}, true
@@ -40,13 +40,13 @@ func (a *actor) prepareInlay(request coreprotocol.Request) (func(context.Context
 		var in coreprotocol.InlayInspectRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return func(context.Context) coreprotocol.Response {
-				return rpccall.Fault(request, "invalid_request", err.Error())
+				return rpccall.FaultOf(request, "invalid_request", err)
 			}, true
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			detail, err := w.InspectLSPInlayHint(ctx, owner, in.ID, in.Digest, in.Index, in.Resolve)
 			if err != nil {
-				return rpccall.Fault(request, "inlay_inspect_failed", err.Error())
+				return rpccall.FaultOf(request, "inlay_inspect_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.InlayReply{Inspection: detail})
 		}, true
@@ -54,18 +54,18 @@ func (a *actor) prepareInlay(request coreprotocol.Request) (func(context.Context
 	var in coreprotocol.InlayReleaseRequest
 	if err := rpccall.DecodeRequest(request, &in); err != nil {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
-			return rpccall.Fault(request, "cancelled", err.Error())
+			return rpccall.FaultOf(request, "cancelled", err)
 		}
 		if w.LiveDocuments == nil {
 			return rpccall.Fault(request, "inlay_unavailable", "canonical source authority is unavailable")
 		}
 		if err := w.LiveDocuments.ReleaseLSPInlayHints(owner, in.ViewID, in.Sequence); err != nil {
-			return rpccall.Fault(request, "inlay_release_failed", err.Error())
+			return rpccall.FaultOf(request, "inlay_release_failed", err)
 		}
 		return rpccall.Respond(request, coreprotocol.InlayReply{})
 	}, true

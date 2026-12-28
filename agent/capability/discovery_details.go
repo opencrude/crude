@@ -39,7 +39,7 @@ func (s *Service) DiscoveryDetails(ctx context.Context, id string) (captypes.Ent
 	if slug == "" {
 		return candidate.Entry, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	ctx, cancel := context.WithTimeout(s.route.Context(ctx), 12*time.Second)
 	defer cancel()
 	return repositoryDetails(ctx, candidate, slug, fetchCatalogFile)
 }

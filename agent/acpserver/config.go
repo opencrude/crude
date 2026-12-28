@@ -212,8 +212,8 @@ func (l *live) toggle(ctx context.Context, method string, in coreprotocol.Value)
 	if err := l.sp.call(ctx, method, in, &result); err != nil {
 		return err
 	}
-	if result.Error != "" {
-		return acp.NewInternalError(map[string]string{"error": result.Error})
+	if result.Error != nil {
+		return acp.NewInternalError(map[string]string{"error": result.Error.Error()})
 	}
 	return nil
 }

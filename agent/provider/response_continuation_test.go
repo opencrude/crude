@@ -26,6 +26,7 @@ func continuationFixture(t *testing.T, endpoint string) (*Provider, ChatRequest)
 	p.AccountID = t.TempDir()
 	req := ChatRequest{Model: p.Model, ResponseContinuationScope: p.ResponseContinuationScope(p.Model),
 		Messages: []ChatMessage{NewTextMessage("system", strings.Repeat("stable policy\n", 8000)), NewTextMessage("user", "inspect")}}
+	ProveChain(req.ResponseContinuationScope, true)
 	message := ChatMessage{Role: "assistant", Content: TextContent(""), ToolCalls: []ToolCall{{ID: "patch", Type: "custom", Function: FunctionCall{Name: "apply_patch", Arguments: "patch"}}}}
 	BindResponseReference(&message, &ResponseReference{ID: "response-1", Scope: req.ResponseContinuationScope, InputHash: MessagePrefixHash(req.Messages)})
 	req.Messages = append(req.Messages, message, ChatMessage{Role: "tool", ToolCallID: "patch", Content: TextContent("written")})
@@ -164,6 +165,7 @@ func TestResponsesContinuationRequiresTheSameAccountAccess(t *testing.T) {
 	req.Messages[2].ResponseReference.Scope = scope()
 	a.Label = "Renamed"
 	req.ResponseContinuationScope = scope()
+	ProveChain(req.ResponseContinuationScope, true)
 	if id, start := responseContinuation(&req); id != "response-1" || start != 3 {
 		t.Fatal("renaming the account lost the stored response")
 	}

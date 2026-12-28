@@ -728,14 +728,17 @@ func (z CommitAction) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *CommitActionPreview) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 6
-	o = append(o, 0x96)
+	// array header, size 9
+	o = append(o, 0x99)
 	o = msgp.AppendString(o, z.RepositoryRoot)
 	o = msgp.AppendString(o, z.Token)
 	o = msgp.AppendString(o, z.Message)
 	o = msgp.AppendInt(o, z.Staged)
 	o = msgp.AppendString(o, z.Parent)
 	o = msgp.AppendString(o, z.RecoveryBranch)
+	o = msgp.AppendInt(o, z.Rewrites)
+	o = msgp.AppendInt(o, z.Signed)
+	o = msgp.AppendString(o, z.Published)
 	return
 }
 
@@ -751,8 +754,8 @@ func (z *CommitActionPreview) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 6 {
-		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
+	if zb0001 != 9 {
+		err = msgp.ArrayError{Wanted: 9, Got: zb0001}
 		return
 	}
 	z.RepositoryRoot, bts, err = msgp.ReadStringBytes(bts)
@@ -785,13 +788,28 @@ func (z *CommitActionPreview) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "RecoveryBranch")
 		return
 	}
+	z.Rewrites, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Rewrites")
+		return
+	}
+	z.Signed, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Signed")
+		return
+	}
+	z.Published, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Published")
+		return
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *CommitActionPreview) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.RepositoryRoot) + msgp.StringPrefixSize + len(z.Token) + msgp.StringPrefixSize + len(z.Message) + msgp.IntSize + msgp.StringPrefixSize + len(z.Parent) + msgp.StringPrefixSize + len(z.RecoveryBranch)
+	s = 1 + msgp.StringPrefixSize + len(z.RepositoryRoot) + msgp.StringPrefixSize + len(z.Token) + msgp.StringPrefixSize + len(z.Message) + msgp.IntSize + msgp.StringPrefixSize + len(z.Parent) + msgp.StringPrefixSize + len(z.RecoveryBranch) + msgp.IntSize + msgp.IntSize + msgp.StringPrefixSize + len(z.Published)
 	return
 }
 

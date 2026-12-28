@@ -154,7 +154,7 @@ func TestScrollbarPaddedHoverAndHorizontalOrientation(t *testing.T) {
 	bar.Layout(LayoutContext{}, Rect{W: 10, H: 3})
 	buf = surface.NewCellBuffer(10, 3)
 	bar.Paint(buf, 0, 0, PaintContext{})
-	if buf.Get(0, 0).Char != ' ' || buf.Get(0, 2).Char != ' ' || buf.Get(0, 1).Char != '▁' {
+	if buf.Get(0, 0).Char != ' ' || buf.Get(0, 2).Char != ' ' || buf.Get(0, 1).Char != '▂' || buf.Get(9, 1).Char != '▁' {
 		t.Fatalf("horizontal thumb/padding = %q %q %q", buf.Get(0, 0).Char, buf.Get(0, 1).Char, buf.Get(0, 2).Char)
 	}
 	bar.Paint(buf, 0, 0, PaintContext{Hovered: true})

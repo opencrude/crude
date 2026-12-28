@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"crude/internal/network"
+	"crude/types/usertext"
 	"crude/workspace/agentstate"
 	"crude/workspace/editorprediction"
 	"crude/workspace/eventbus"
@@ -50,7 +52,8 @@ import (
 type NewSessionResult struct {
 	SessionID    string
 	OrchID       string
-	Error        string
+	Error        string // Diagnostic text; empty after a success.
+	Reason       string // What the person reads about Error, if Crude knows it.
 	NeedsAccount bool
 	NeedsModel   bool
 	Missing      bool // Only the requested session database was not found.
@@ -65,6 +68,9 @@ type NewSessionResult struct {
 // owns project settings and metadata under CRUDE_HOME. The core owns admission
 // and connection lifetimes. Each shell owns its tabs, focus, and unsent drafts.
 type Workspace struct {
+	// route is how everything in this workspace reaches the network.
+	route *network.Route
+
 	// eventBus publishes workspace-originated events to the active frontend.
 	eventBus *eventbus.Bus
 
@@ -347,7 +353,9 @@ func NewWorkspace(
 		}
 	}
 
+	route := new(network.Route)
 	ws := &Workspace{
+		route:              route,
 		RootPath:           rootPath,
 		WorkspaceDir:       wsDir,
 		WorkspaceDB:        wsDB,
@@ -364,7 +372,7 @@ func NewWorkspace(
 		FileOwnership:      turnloop.NewFileOwnership(),
 		Documents:          docsave.New(),
 		TermMgr:            terminalruntime.NewManager(rootPath),
-		Kernels:            newKernelService(lg),
+		Kernels:            newKernelService(lg, route),
 		Status:             workstatus.New(workspaceSQLDB(wsDB), lg),
 		registryCostWriter: newRegistryCostWriter(wsDB, lg),
 		Sessions:           make([]*Session, 0),
@@ -386,6 +394,9 @@ func NewWorkspace(
 			ws.HistoryService = historyruntime.New(rootPath, ws.LocalHistory, lg)
 		}
 	}
+	ws.TermMgr.SetRoute(route)
+	ws.LSPMgr.SetRoute(route)
+	ws.applyRoute()
 	ws.Terminals, _ = terminalruntime.NewService(ws.TermMgr) // newly allocated, empty manager
 	if ws.Terminals != nil && wsDir != "" {
 		ws.Terminals.SetRevivalPath(filepath.Join(wsDir, "terminal-buffers.json"))
@@ -869,6 +880,7 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 	dbTransferred = true
 
 	w.LSPMgr = langserver.New(w.Logger)
+	w.LSPMgr.SetRoute(w.route)
 	w.LSPMgr.SetWorkspaceRoot(abs)
 	w.AgentMgr = agentstate.NewManager()
 	w.agentPrompts = nil
@@ -889,11 +901,12 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 	w.installSuggestions(abs, wsDB)
 	w.Executions = nil
 	w.TermMgr = terminalruntime.NewManager(abs)
+	w.TermMgr.SetRoute(w.route)
 	w.Terminals, _ = terminalruntime.NewService(w.TermMgr)
 	if w.Kernels != nil {
 		w.Kernels.Close()
 	}
-	w.Kernels = newKernelService(w.Logger)
+	w.Kernels = newKernelService(w.Logger, w.route)
 	if w.Terminals != nil && wsDir != "" {
 		w.Terminals.SetRevivalPath(filepath.Join(wsDir, "terminal-buffers.json"))
 	}
@@ -962,6 +975,15 @@ func validateProjectDirectory(path string) error {
 	return nil
 }
 
+// Route is how this workspace reaches the network. Work that starts outside
+// the workspace's services carries it in its context.
+func (w *Workspace) Route() *network.Route {
+	if w == nil {
+		return nil
+	}
+	return w.route
+}
+
 // LoadAppSettings returns the effective settings for this workspace:
 // application defaults overlaid with workspace overrides.
 func (w *Workspace) LoadAppSettings() setting.App {
@@ -975,6 +997,7 @@ func (w *Workspace) SetBackendConfig(cfg *session.Config, homeDir string) {
 	if len(effective.Agents.Categories) > 0 {
 		session.ApplyWorkspaceAgentDefaults(cfg, effective.Agents)
 	}
+	cfg.AccountManager = cfg.AccountManager.Via(w.route)
 	cfg.Memory = effective.Memory
 	cfg.Voice = setting.CloneVoice(effective.Voice)
 	w.sessionCfg = cfg
@@ -1005,7 +1028,7 @@ func (w *Workspace) OpenAgentSession(sessionID string) *NewSessionResult {
 func (w *Workspace) NewAgentSessionAs(mainAgent string) *NewSessionResult {
 	op, err := w.PrepareInvocationSession("", InvocationSelection{MainAgent: mainAgent})
 	if err != nil {
-		return &NewSessionResult{Error: err.Error(), NeedsAccount: errors.Is(err, session.ErrAccountRequired), NeedsModel: errors.Is(err, session.ErrModelRequired)}
+		return &NewSessionResult{Error: err.Error(), Reason: usertext.Reason(err), NeedsAccount: errors.Is(err, session.ErrAccountRequired), NeedsModel: errors.Is(err, session.ErrModelRequired)}
 	}
 	return w.ApplyAgentSession(op.Run(context.Background()))
 }
@@ -1016,7 +1039,7 @@ func (w *Workspace) NewAgentSessionAs(mainAgent string) *NewSessionResult {
 func (w *Workspace) ImportAgentSession(accountID, model, agentSession string) *NewSessionResult {
 	op, err := w.PrepareInvocationImport(InvocationSelection{AccountID: accountID, Model: model}, agentSession)
 	if err != nil {
-		return &NewSessionResult{Error: err.Error()}
+		return &NewSessionResult{Error: err.Error(), Reason: usertext.Reason(err)}
 	}
 	return w.ApplyAgentSession(op.Run(context.Background()))
 }
@@ -1024,7 +1047,7 @@ func (w *Workspace) ImportAgentSession(accountID, model, agentSession string) *N
 func (w *Workspace) openAgentSessionOperation(id string) *NewSessionResult {
 	op, err := w.PrepareAgentSession(id)
 	if err != nil {
-		return &NewSessionResult{Error: err.Error(), NeedsAccount: errors.Is(err, session.ErrAccountRequired), NeedsModel: errors.Is(err, session.ErrModelRequired)}
+		return &NewSessionResult{Error: err.Error(), Reason: usertext.Reason(err), NeedsAccount: errors.Is(err, session.ErrAccountRequired), NeedsModel: errors.Is(err, session.ErrModelRequired)}
 	}
 	return w.ApplyAgentSession(op.Run(context.Background()))
 }

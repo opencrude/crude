@@ -51,7 +51,7 @@ func BenchmarkGitDiffLongLineFarRightPaint(b *testing.B) {
 	doc := New("far-right", ui.NewTokenSet(theme.DefaultDark()))
 	doc.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{comparisonItem("large.txt", "old\n", strings.Repeat("x", 2_000_000)+" tail-marker\n", gitrepo.AreaWorking)}))
 	doc.Layout(ui.LayoutContext{}, ui.Rect{W: 120, H: 12})
-	doc.hscroll = 1_999_950
+	doc.across.ScrollTo(1_999_950)
 	buf := surface.NewCellBuffer(120, 12)
 	doc.Paint(buf, 0, 0, ui.PaintContext{})
 	b.ReportAllocs()
@@ -127,7 +127,7 @@ func TestGitSparseFarRightFindCopyAndCalibration(t *testing.T) {
 	paint(doc, 120, 12)
 	doc.SetQuery("tail-marker")
 	settleDocumentSearch(t, doc)
-	if text := paint(doc, 120, 12); !strings.Contains(text, "tail-marker") || doc.hscroll < 8000 {
+	if text := paint(doc, 120, 12); !strings.Contains(text, "tail-marker") || doc.across.Offset() < 8000 {
 		t.Fatalf("far-right Find not revealed:\n%s", text)
 	}
 	row := rowOf(t, doc, strings.Repeat("☰", 4096)+"\t界é👩‍💻\x1b tail-marker")
@@ -153,7 +153,7 @@ func TestGitSparseFarRightFindCopyAndCalibration(t *testing.T) {
 	doc.InvalidateWidthProfile()
 	paint(doc, 120, 12) // Layout clamps the old far-right scroll to the new width.
 	settleDocumentSearch(t, doc)
-	if text := paint(doc, 120, 12); !strings.Contains(text, "tail-marker") || doc.hscroll > 4200 || strings.Contains(text, "Calibrating") {
+	if text := paint(doc, 120, 12); !strings.Contains(text, "tail-marker") || doc.across.Offset() > 4200 || strings.Contains(text, "Calibrating") {
 		t.Fatalf("new calibrated checkpoint mapping not painted:\n%s", text)
 	}
 }

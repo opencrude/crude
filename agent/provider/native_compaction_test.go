@@ -407,6 +407,7 @@ func anchoredCheckpoint(t *testing.T, p *Provider) (NativeCheckpointRequest, str
 	assistant.ProviderItems = StampProviderItems(CanonicalizeProviderItems(assistant.ProviderItems), p, p.Model, assistant.ReplayPrefixHash)
 	BindResponseReference(&assistant, assistant.ResponseReference)
 	r.Messages = append(r.Messages, assistant, NewTextMessage("user", "next step"))
+	ProveChain(p.ResponseContinuationScope(p.Model), true)
 	return r, anchor
 }
 

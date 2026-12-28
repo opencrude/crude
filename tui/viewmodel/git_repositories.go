@@ -337,7 +337,7 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 		return nil
 	}
 	if msg.err != nil {
-		m.git.panel.SetError(msg.err)
+		m.git.panel.SetErrorText(gitReason(msg.err))
 		return nil
 	}
 	if msg.snapshot.RepositoryRoot == "" {

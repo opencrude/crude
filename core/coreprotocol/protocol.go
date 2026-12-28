@@ -1,6 +1,7 @@
 package coreprotocol
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -82,16 +83,32 @@ func OtherBuild(err error) bool {
 type Fault struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Reason is what the person reads: why it failed and what to do. It is
+	// empty when Crude has only diagnostic text.
+	Reason string `json:"reason,omitempty"`
 }
 
-func (f *Fault) Error() string { return f.Code + ": " + f.Message }
+// NewFault keeps both sides of err: its text for the log and its reason for
+// the person. code is empty for a failure that travels inside a result.
+func NewFault(code string, err error) *Fault {
+	return &Fault{Code: code, Message: err.Error(), Reason: usertext.Reason(err)}
+}
 
-// UserText returns a reason only for codes with known user-facing semantics.
-// The message field is diagnostic text and may contain output from other tools.
+// Error is the diagnostic text. The failure inside a result has no code.
+func (f *Fault) Error() string {
+	if f.Code == "" {
+		return f.Message
+	}
+	return f.Code + ": " + f.Message
+}
+
+// UserText returns the reason of the failure, never the message: that is
+// diagnostic text and can contain output from other tools. Some codes explain
+// themselves.
 func (f *Fault) UserText() string {
 	switch f.Code {
 	case "busy", "workspace_busy":
-		return "Crude is busy with another request."
+		return cmp.Or(f.Reason, "Crude is busy with another request.")
 	case "closed":
 		return "Crude is closing."
 	case "detached", "not_attached":
@@ -102,8 +119,6 @@ func (f *Fault) UserText() string {
 		return usertext.DiskFull
 	case FaultFileNotFound:
 		return "Crude cannot find the file."
-	case FaultSessionClearRefused, FaultPlanReviewRefused, FaultLanguageServerControlRefused, FaultOpenFile, FaultFileNotEditable, FaultFileTooLarge, FaultFileChanged:
-		return f.Message // The owner supplied user text, not a raw cause.
 	case FaultSessionDamaged:
 		return damagedsession.Err.UserText()
 	case FaultBackupUnavailable:
@@ -113,10 +128,16 @@ func (f *Fault) UserText() string {
 	case FaultSignatureHelpUnsupported:
 		return insight.ErrSignatureHelpUnsupported.UserText()
 	}
-	return ""
+	return f.Reason
 }
 
 const FaultFileNotFound = "file_not_found"
+
+// FaultProxyCheck carries the user-facing result of a proxy test that failed.
+const FaultProxyCheck = "proxy_check_failed"
+
+// FaultSignIn carries the reason of the account service or of the network.
+const FaultSignIn = "sign_in_failed"
 
 // FaultFolderIdentity means Trust could not be bound to the workspace folder.
 const FaultFolderIdentity = "folder_identity"
@@ -389,7 +410,7 @@ const InputBusy = "input_busy"
 type InputResult struct {
 	Status  session.InputAdmissionStatus  `json:"status"`
 	Receipt session.InputAdmissionReceipt `json:"receipt"`
-	Error   string                        `json:"error,omitempty"`
+	Error   *Fault                        `json:"error,omitempty"`
 }
 type DecisionRequest struct {
 	AgentID   string            `json:"agent_id"`

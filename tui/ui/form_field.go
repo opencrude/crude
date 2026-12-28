@@ -469,7 +469,11 @@ func (ff *FormField) notes(width int, draw func(int, string, SemanticColor)) int
 	} else if ff.field.Type == FieldNav {
 		emit(ff.navDetail(width), ColorMuted)
 	} else if !ff.hideDescription || ff.field.DescriptionImportant {
-		emit(ff.field.Description, ColorMuted)
+		role := ColorMuted
+		if ff.field.DescriptionRisk {
+			role = ColorWarning
+		}
+		emit(ff.field.Description, role)
 	}
 	for _, msg := range ff.field.Errors {
 		emit(msg, ColorError)

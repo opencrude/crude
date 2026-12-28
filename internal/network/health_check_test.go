@@ -12,7 +12,7 @@ func TestTransportHealthChecksUseConfiguredSettings(t *testing.T) {
 	settings := DefaultSettings()
 	settings.HTTP2PingIntervalSeconds, settings.HTTP2PingTimeoutSeconds = 21, 8
 	settings.KeepAliveSeconds, settings.KeepAliveIntervalSeconds, settings.KeepAliveCount = 33, 7, 5
-	roundTripper, err := NewTransport(settings, time.Second)
+	roundTripper, err := newTransport(settings, time.Second, Normalize(settings).Proxy)
 	if err != nil {
 		t.Fatal(err)
 	}

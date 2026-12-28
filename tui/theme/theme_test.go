@@ -267,3 +267,68 @@ func sameRGB(a, b color.Color) bool {
 	br, bg, bb, _ := b.RGBA()
 	return ar == br && ag == bg && ab == bb
 }
+
+// Every ink reads on every surface that it can be on, lines stay quieter than
+// text, and no two signals look alike. A theme that breaks one of these looks
+// worse than the default.
+func TestAllPresetsKeepTheDesignOfTheDefault(t *testing.T) {
+	for _, th := range AllPresets() {
+		t.Run(th.Name, func(t *testing.T) {
+			c := th.Colors
+			inks := map[string]color.Color{
+				"text": c.Fg, "muted": c.Muted, "accent": c.Accent, "link": c.Accent2, "git": c.StatusGit,
+				"success": c.Success, "error": c.Error, "warning": c.Warning, "folder": c.Tree.DirFg,
+				"keyword": c.Code.Keyword, "string": c.Code.String, "number": c.Code.Number, "comment": c.Code.Comment,
+				"function": c.Code.Function, "type": c.Code.Type, "operator": c.Code.Operator, "property": c.Code.Property,
+			}
+			surfaces := map[string]color.Color{
+				"page": c.Bg, "window": c.PopupBg, "field": c.PopupSubtleBg, "pointer": c.Hover, "current row": c.Selection, "side pane": c.SubPaneBg,
+			}
+			for ink, fg := range inks {
+				for surface, bg := range surfaces {
+					if ratio := contrastRatio(fg, bg); ratio < minFgBgContrast {
+						t.Errorf("%s on %s: contrast %.2f", ink, surface, ratio)
+					}
+				}
+			}
+			for name, pair := range map[string][2]color.Color{"added line": {c.Fg, c.Diff.AddBg}, "deleted line": {c.Fg, c.Diff.DeleteBg}, "added mark": {c.Diff.Add, c.Diff.AddBg}, "deleted mark": {c.Diff.Delete, c.Diff.DeleteBg}} {
+				if ratio := contrastRatio(pair[0], pair[1]); ratio < minFgBgContrast {
+					t.Errorf("%s: contrast %.2f", name, ratio)
+				}
+			}
+			for name, line := range map[string]color.Color{"divider": c.Border, "window edge": c.PopupBorder} {
+				if ratio := contrastRatio(line, c.Bg); ratio < 1.3 || ratio >= contrastRatio(c.Muted, c.Bg) {
+					t.Errorf("%s: contrast %.2f beside quiet text %.2f", name, ratio, contrastRatio(c.Muted, c.Bg))
+				}
+			}
+			signals := []struct {
+				name string
+				ink  color.Color
+			}{{"accent", c.Accent}, {"link", c.Accent2}, {"git", c.StatusGit}, {"success", c.Success}, {"error", c.Error}, {"warning", c.Warning}}
+			for i, a := range signals {
+				for _, b := range signals[i+1:] {
+					apart := math.Abs(hueOf(a.ink) - hueOf(b.ink))
+					if min(apart, 360-apart) < 14 {
+						t.Errorf("%s and %s have the same hue", a.name, b.name)
+					}
+				}
+			}
+		})
+	}
+}
+
+func hueOf(c color.Color) float64 {
+	r16, g16, b16, _ := c.RGBA()
+	r, g, b := float64(r16), float64(g16), float64(b16)
+	high, low := max(r, g, b), min(r, g, b)
+	if high == low {
+		return 0
+	}
+	switch high {
+	case r:
+		return math.Mod(60*(g-b)/(high-low)+360, 360)
+	case g:
+		return 60*(b-r)/(high-low) + 120
+	}
+	return 60*(r-g)/(high-low) + 240
+}

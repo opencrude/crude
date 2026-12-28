@@ -54,10 +54,17 @@ type acquisition struct {
 }
 type acquisitionWaiter struct{ report func(command.Progress) }
 
+// acquisitionKey joins equal downloads. Workspaces with different routes never
+// share one: it would use the proxy of the first.
+type acquisitionKey struct {
+	route    *network.Route
+	artifact string
+}
+
 var acquisitions = struct {
 	sync.Mutex
-	jobs map[string]*acquisition
-}{jobs: make(map[string]*acquisition)}
+	jobs map[acquisitionKey]*acquisition
+}{jobs: make(map[acquisitionKey]*acquisition)}
 
 func (job *acquisition) report(p command.Progress) {
 	acquisitions.Lock()
@@ -99,7 +106,7 @@ func readDocument(ctx context.Context, endpoint, accept string, timeout time.Dur
 		return err
 	}
 	request.Header.Set("Accept", accept)
-	client := network.NewClient(timeout)
+	client := network.RouteOf(ctx).Client(timeout)
 	defer client.CloseIdleConnections()
 	client.CheckRedirect = func(request *http.Request, previous []*http.Request) error {
 		if !redirects || len(previous) >= 5 || request.URL.Scheme != "https" && request.URL.Host != parsed.Host {
@@ -150,6 +157,7 @@ func repositoryIdentity(source captypes.SourceConfig) (string, string, string, e
 }
 
 func (s *Service) discoverRemote(ctx context.Context, source captypes.SourceConfig, query string, kind captypes.Kind, limit int) ([]captypes.Entry, error) {
+	ctx = s.route.Context(ctx)
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -286,23 +294,24 @@ func (s *Service) acquireArtifact(ctx context.Context, candidate Candidate, sett
 	key := hex.EncodeToString(keyDigest[:])
 	waiter := &acquisitionWaiter{report: captypes.ProgressObserver(ctx)}
 	acquisitions.Lock()
-	job := acquisitions.jobs[key]
+	shared := acquisitionKey{route: s.route, artifact: key}
+	job := acquisitions.jobs[shared]
 	if job == nil {
-		var bounded context.Context
+		bounded := s.route.Context(context.Background())
 		var cancel context.CancelFunc
 		if settings.TimeoutSeconds > 0 {
-			bounded, cancel = context.WithTimeout(context.Background(), time.Duration(settings.TimeoutSeconds)*time.Second)
+			bounded, cancel = context.WithTimeout(bounded, time.Duration(settings.TimeoutSeconds)*time.Second)
 		} else {
-			bounded, cancel = context.WithCancel(context.Background())
+			bounded, cancel = context.WithCancel(bounded)
 		}
 		job = &acquisition{done: make(chan struct{}), cancel: cancel, waiters: make(map[*acquisitionWaiter]struct{})}
-		acquisitions.jobs[key] = job
+		acquisitions.jobs[shared] = job
 		go func() {
 			defer cancel()
 			job.path, job.digest, job.err = s.installArtifact(captypes.WithProgress(bounded, job.report), key, candidate, settings.MaxDownloadBytes)
 			acquisitions.Lock()
-			if acquisitions.jobs[key] == job {
-				delete(acquisitions.jobs, key)
+			if acquisitions.jobs[shared] == job {
+				delete(acquisitions.jobs, shared)
 			}
 			close(job.done)
 			acquisitions.Unlock()
@@ -317,9 +326,9 @@ func (s *Service) acquireArtifact(ctx context.Context, candidate Candidate, sett
 	case <-ctx.Done():
 		acquisitions.Lock()
 		delete(job.waiters, waiter)
-		stop := len(job.waiters) == 0 && errors.Is(context.Cause(ctx), command.ErrStopped) && acquisitions.jobs[key] == job
+		stop := len(job.waiters) == 0 && errors.Is(context.Cause(ctx), command.ErrStopped) && acquisitions.jobs[shared] == job
 		if stop {
-			delete(acquisitions.jobs, key)
+			delete(acquisitions.jobs, shared)
 			job.cancel()
 		}
 		acquisitions.Unlock()

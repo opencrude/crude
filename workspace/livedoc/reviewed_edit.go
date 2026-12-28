@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -271,12 +270,7 @@ func (s *Service) prepareReviewedEdit(ctx context.Context, owner document.Owner,
 		if err != nil {
 			return ReviewedEditPreview{}, err
 		}
-		if target.Create && after == "" {
-			// An empty new file has no lines to diff; name it so the review still shows it.
-			err = appendText(strconv.Quote(filepath.ToSlash(displayPath)) + "  new empty file\n")
-		} else {
-			err = appendReviewedDiff(filepath.ToSlash(displayPath), before, after, appendText)
-		}
+		err = appendReviewedDiff(filepath.ToSlash(displayPath), before, after, target.Create, appendText)
 		if err != nil {
 			return ReviewedEditPreview{}, err
 		}

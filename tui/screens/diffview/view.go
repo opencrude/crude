@@ -830,23 +830,10 @@ func (p *pane) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 	}
 	switch e.Kind {
 	case ui.EventMouseWheel:
-		switch e.MouseWheel.Button {
-		case tea.MouseWheelLeft:
-			p.horizontal.ScrollBy(-4)
-		case tea.MouseWheelRight:
-			p.horizontal.ScrollBy(4)
-		case tea.MouseWheelUp:
-			if e.MouseWheel.Mod.Contains(tea.ModShift) {
-				p.horizontal.ScrollBy(-4)
-			} else {
-				s.scroll.ScrollBy(e.WheelDelta())
-			}
-		case tea.MouseWheelDown:
-			if e.MouseWheel.Mod.Contains(tea.ModShift) {
-				p.horizontal.ScrollBy(4)
-			} else {
-				s.scroll.ScrollBy(e.WheelDelta())
-			}
+		if across := e.WheelAcross(); across != 0 {
+			p.horizontal.ScrollBy(across)
+		} else {
+			s.scroll.ScrollBy(e.WheelDelta())
 		}
 	case ui.EventMouseClick:
 		if e.MouseClick.Button != tea.MouseLeft || ctx.LocalY < 1 {

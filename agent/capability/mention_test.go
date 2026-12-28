@@ -45,7 +45,7 @@ func TestMentionRechecksRegistrationScopeAndPolicy(t *testing.T) {
 		t.Fatal("chip bypassed the session's Off switch")
 	}
 	actor.SessionDisabled = nil
-	other, err := New(t.TempDir(), t.TempDir(), nil)
+	other, err := New(t.TempDir(), t.TempDir(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

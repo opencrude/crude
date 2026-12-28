@@ -28,17 +28,18 @@ var gitAutoFetchEnv = []string{"GIT_ASKPASS=", "SSH_ASKPASS=", "SSH_ASKPASS_REQU
 // so the snapshot's ahead/behind counts describe the remote rather than
 // whenever someone last fetched. The fetch moves only refs under .git, which
 // the workspace watcher already turns into a snapshot reconcile. The returned
-// stop cancels an in-flight fetch and joins the worker.
-func (s *Service) StartAutoFetch() (stop func()) {
+// stop cancels an in-flight fetch and joins the worker. ctx carries the network
+// route; its end stops the worker too.
+func (s *Service) StartAutoFetch(ctx context.Context) (stop func()) {
 	if s == nil || s.remote == nil {
 		return func() {}
 	}
-	return s.startAutoFetch(s.autoFetch)
+	return s.startAutoFetch(ctx, s.autoFetch)
 }
 
 // startAutoFetch runs fetch at the time that the person chose.
-func (s *Service) startAutoFetch(fetch func(context.Context) error) (stop func()) {
-	ctx, cancel := context.WithCancel(context.Background())
+func (s *Service) startAutoFetch(ctx context.Context, fetch func(context.Context) error) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

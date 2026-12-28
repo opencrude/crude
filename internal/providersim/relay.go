@@ -32,7 +32,7 @@ func (t relayTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 // each request and closes when t ends.
 func Relay(t testing.TB, proxy *httputil.ReverseProxy) http.Handler {
 	t.Helper()
-	client := network.NewClient(0)
+	client := network.Application.Client(0)
 	t.Cleanup(client.CloseIdleConnections)
 	proxy.Transport = relayTransport{client.Transport}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

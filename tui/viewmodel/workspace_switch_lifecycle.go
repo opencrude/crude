@@ -160,6 +160,7 @@ func (m *App) finishWorkspaceSwitch() {
 	m.settings.pages, m.settings.tabs, m.settings.last, m.settings.saves = nil, nil, nil, nil
 	m.settings.surfaceCommands, m.settings.nav, m.settings.recipients = nil, nil, nil
 	m.settings.scope, m.settings.scopeAfterWrite = setting.ScopeApplication, ""
+	m.settings.closeAfterWrite = nil
 	m.clearFramePreview()
 	m.settings.lspHealth = nil
 	m.FocusStack = NewFocusStack()

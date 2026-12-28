@@ -7,6 +7,7 @@ import (
 
 	"crude/tui/cell"
 	"crude/tui/rendering"
+	"crude/tui/screens/gitdiff"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -32,8 +33,10 @@ const (
 )
 
 // PlanMsg delivers the immutable restore plan a preview reads.
+// PlanReady builds it with the changes prepared for the screen.
 type PlanMsg struct {
 	Plan  localhistory.RestorePlan
+	Files map[string]gitdiff.File // by path
 	Error string
 	// Generation is the preview this plan answers. A plan for an earlier
 	// preview is dropped, so it can never be restored under a later heading.
@@ -77,7 +80,8 @@ type Screen struct {
 	tokens      *ui.TokenSet
 	list        *changeList
 	listBar     *ui.ScrollbarControl
-	diff        *diffText
+	diff        *changeDiff
+	files       map[string]gitdiff.File // the prepared change of each path
 	bar         *ui.ActionBar
 	request     PreviewRequest
 	plan        *localhistory.RestorePlan
@@ -93,7 +97,6 @@ type Screen struct {
 	generation  uint64
 	divider     *ui.SplitDivider
 	phone       bool // setPhone
-	diffTitleY  int  // the row of the name of the file above its changes on a phone, or 0
 }
 
 // New builds an empty dialog body that shows it is reading the plan.
@@ -115,7 +118,8 @@ func New(th *theme.Theme) *Screen {
 	s.list.SetActivateOnClick(true)
 	s.list.SetDefaultRowBackground(ui.ColorPopupBg)
 	s.listBar = ui.NewScrollbarControl(ScrollbarID, s.list.Scroll(), tokens)
-	s.diff = newDiffText(DiffID, tokens)
+	s.diff = &changeDiff{gitdiff.New(DiffID, tokens)}
+	s.diff.SetReviewOnly(ui.ColorPopupBg)
 	s.bar = ui.NewActionBar(ActionsID, tokens)
 	s.bar.SetShowRule(true)
 	s.bar.SetSurfaceBackground(ui.ColorPopupBg)
@@ -171,12 +175,17 @@ func (s *Screen) PreferredFocus() ui.ComponentID {
 // Children are the list, the diff and the actions.
 func (s *Screen) Children() []ui.Component {
 	var children []ui.Component
-	for _, child := range []ui.Component{s.list, s.listBar, s.diff, s.diff.bar, s.divider, s.bar} {
+	for _, child := range []ui.Component{s.list, s.listBar, s.diff, s.divider, s.bar} {
 		if !child.Bounds().Empty() {
 			children = append(children, child)
 		}
 	}
 	return children
+}
+
+// ComparisonDocuments is the diff of the selected file.
+func (s *Screen) ComparisonDocuments() []*gitdiff.Document {
+	return []*gitdiff.Document{s.diff.Document}
 }
 
 // Measure prefers room for the list and a readable diff.
@@ -193,10 +202,9 @@ const reviewHeader = 3 // question, detail, gap
 // action row at the bottom.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	for _, child := range []ui.Component{s.list, s.listBar, s.diff, s.diff.bar, s.divider, s.bar} {
+	for _, child := range []ui.Component{s.list, s.listBar, s.diff, s.divider, s.bar} {
 		child.Layout(ctx, ui.Rect{})
 	}
-	s.diffTitleY = 0
 	s.setPhone(ctx.Phone())
 	if s.phone {
 		s.layoutPhone(ctx, r.W, r.H)
@@ -436,7 +444,7 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 // CancelPointerCapture ends a scrollbar drag when the dialog closes.
 func (s *Screen) CancelPointerCapture() {
 	s.listBar.CancelPointerCapture()
-	s.diff.bar.CancelPointerCapture()
+	s.diff.CancelPointerCapture()
 }
 
 func (s *Screen) setPlan(msg PlanMsg) {
@@ -451,7 +459,7 @@ func (s *Screen) setPlan(msg PlanMsg) {
 		return
 	}
 	plan := msg.Plan
-	s.plan = &plan
+	s.plan, s.files = &plan, msg.Files
 	s.selected, s.exact = map[string]bool{}, map[string]bool{}
 	for _, c := range plan.Changes {
 		if c.UnsafeReason == "" && c.ConflictReason == "" {
@@ -488,7 +496,7 @@ func (s *Screen) setApplied(msg AppliedMsg) {
 		}
 	}
 	s.list.SetItems(nil)
-	s.diff.SetText("", "")
+	s.diff.SetFiles(nil)
 	s.sync()
 }
 
@@ -551,14 +559,23 @@ func (s *Screen) selectedChange() (localhistory.Change, bool) {
 func (s *Screen) showSelected() {
 	c, ok := s.selectedChange()
 	if !ok {
-		s.diff.SetText("", "Select a file to see what changes.")
+		s.diff.SetEmptyText("Select a file to see what changes.")
+		s.diff.SetFiles(nil)
 		return
 	}
 	empty := "Only the file's type or permissions change."
 	if c.Action == localhistory.ChangeDelete {
 		empty = "This file is removed."
 	}
-	s.diff.SetText(c.TextDiff, empty)
+	if text := strings.TrimSpace(c.TextDiff); text != "" {
+		empty = text // the store names a change that has no lines to show
+	}
+	s.diff.SetEmptyText(empty)
+	if file, ok := s.files[c.Path]; ok {
+		s.diff.SetFiles([]gitdiff.File{file})
+		return
+	}
+	s.diff.SetFiles(nil)
 }
 
 func (s *Screen) toggleSelected() {
@@ -643,173 +660,39 @@ func (l *changeList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	return result
 }
 
-// diffText is a read-only, scrolling unified diff with added lines, removed
-// lines and hunk headings in the diff colors.
-type diffText struct {
-	ui.Base
-	tokens *ui.TokenSet
-	lines  []string
-	empty  string
-	scroll *ui.ScrollModel
-	bar    *ui.ScrollbarControl
-	// A phone wraps the lines at wrap columns; 0 cuts them.
-	wrap int
-	rows []diffRow
-}
+// changeDiff is the change of the selected file. Tab leaves it for the buttons.
+type changeDiff struct{ *gitdiff.Document }
 
-// diffRow is one screen row of the diff: a line, or a part of a long one.
-type diffRow struct {
-	text string
-	sign byte // the first character of the line
-}
-
-// setWrap breaks the lines for a width, or cuts them at the edge for 0.
-func (d *diffText) setWrap(width int) {
-	if d.wrap == width && d.rows != nil {
-		return
-	}
-	d.wrap = width
-	d.rows = make([]diffRow, 0, len(d.lines))
-	for _, line := range d.lines {
-		sign := byte(' ')
-		if line != "" {
-			sign = line[0]
-		}
-		if width <= 1 || sign == '@' || rendering.VisibleWidth(line) <= width {
-			d.rows = append(d.rows, diffRow{line, sign})
-			continue
-		}
-		for i, part := range rendering.WordWrap(line[1:], width-1) {
-			mark := " "
-			if i == 0 {
-				mark = line[:1]
-			}
-			d.rows = append(d.rows, diffRow{mark + part, sign})
-		}
-	}
-}
-
-func newDiffText(id ui.ComponentID, tokens *ui.TokenSet) *diffText {
-	d := &diffText{Base: ui.NewBase(id), tokens: tokens, scroll: ui.NewScrollModel()}
-	d.bar = ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), d.scroll, tokens)
-	return d
-}
-
-func (d *diffText) SetTokens(tokens *ui.TokenSet) {
-	d.tokens = tokens
-	d.bar.SetTokens(tokens)
-	d.bar.SetSurfaceBackground(ui.ColorPopupBg)
-}
-
-// SetText shows a unified diff from its first line; empty explains a change
-// without text.
-func (d *diffText) SetText(diff, empty string) {
-	d.lines, d.rows, d.empty = nil, nil, empty
-	for line := range strings.SplitSeq(strings.TrimRight(diff, "\n"), "\n") {
-		if strings.HasPrefix(line, "--- ") || strings.HasPrefix(line, "+++ ") || line == "" && len(d.lines) == 0 {
-			continue
-		}
-		d.lines = append(d.lines, strings.ReplaceAll(line, "\t", "    "))
-	}
-	d.setWrap(d.wrap)
-	d.scroll.SetContent(len(d.rows))
-	d.scroll.ScrollTo(0)
-}
-
-func (d *diffText) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
-	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
-}
-
-func (d *diffText) Layout(ctx ui.LayoutContext, r ui.Rect) {
-	d.SetBounds(r)
-	wrap := 0
-	if ctx.Phone() && r.W > 0 {
-		wrap = r.W - 1 - ui.ScrollbarWidth
-	}
-	d.setWrap(wrap)
-	d.scroll.SetViewport(r.H)
-	d.scroll.SetContent(len(d.rows))
-	d.bar.Layout(ctx, ui.Rect{})
-	if !r.Empty() && d.bar.NeededForViewport(r.H) {
-		d.bar.Layout(ctx, ui.Rect{X: r.X + r.W - ui.ScrollbarWidth, Y: r.Y, W: ui.ScrollbarWidth, H: r.H})
-	}
-}
-
-func (d *diffText) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
-	r := d.Bounds()
-	bg := d.tokens.Color(ui.ColorPopupBg)
-	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
-	width := r.W - 1
-	if !d.bar.Bounds().Empty() {
-		width -= ui.ScrollbarWidth
-	}
-	x, y := ox+r.X+1, oy+r.Y
-	if len(d.lines) == 0 {
-		buf.WriteString(x, y, truncate(d.empty, width), d.tokens.Color(ui.ColorMuted), bg, 0)
-		return
-	}
-	for row := 0; row < r.H; row++ {
-		index := d.scroll.Offset() + row
-		if index >= len(d.rows) {
-			break
-		}
-		line, sign := d.rows[index].text, d.rows[index].sign
-		fg, lineBg, attr := d.tokens.Color(ui.ColorDiffContext), bg, cell.Attrs(0)
-		switch sign {
-		case '@':
-			fg, attr = d.tokens.Color(ui.ColorDiffHunk), cell.AttrBold
-		case '+':
-			fg, lineBg = d.tokens.Color(ui.ColorDiffAddition), d.tokens.Color(ui.ColorDiffAdditionBg)
-		case '-':
-			fg, lineBg = d.tokens.Color(ui.ColorDiffDeletion), d.tokens.Color(ui.ColorDiffDeletionBg)
-		}
-		if lineBg != bg {
-			ui.FillRect(buf, ox+r.X, y+row, ui.Rect{W: width + 1, H: 1}, cell.BlankCell(lineBg))
-		}
-		buf.WriteString(x, y+row, rendering.TruncateVisual(line, width, "…"), fg, lineBg, attr)
-	}
-	if ctx.Focused {
-		buf.Set(ox+r.X, y, cell.NewCell('▎', d.tokens.Color(ui.ColorAccent), bg, 0))
-	}
-}
-
-func (d *diffText) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
-	before := d.scroll.Offset()
-	switch {
-	case evt.Kind == ui.EventMouseWheel:
-		d.scroll.ScrollBy(evt.WheelDelta())
-	case evt.IsKey():
+func (d *changeDiff) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	if evt.IsKey() {
 		switch evt.Key.String() {
 		case "tab":
 			return focusTo(ActionsID)
 		case "shift+tab":
 			return focusTo(ListID)
-		case "up":
-			d.scroll.ScrollBy(-1)
-		case "down":
-			d.scroll.ScrollBy(1)
-		case "pgup":
-			d.scroll.ScrollBy(-max(1, d.scroll.Viewport()-1))
-		case "pgdown", "space":
-			d.scroll.ScrollBy(max(1, d.scroll.Viewport()-1))
-		case "home":
-			d.scroll.ScrollTo(0)
-		case "end":
-			d.scroll.ScrollTo(d.scroll.MaxOffset())
-		default:
-			return ui.EventResult{}
 		}
-	default:
-		return ui.EventResult{}
 	}
-	if d.scroll.Offset() == before && !evt.IsKey() {
-		return ui.EventResult{}
-	}
-	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+	return d.Document.Handle(ctx, evt)
 }
 
-func (d *diffText) Semantics() ui.Semantics {
-	return ui.Semantics{Role: ui.RoleGroup, Label: "Changes in the selected file"}
+// PlanReady is the message for a finished plan, with its changes prepared for
+// the screen. Call it off the UI goroutine.
+func PlanReady(plan localhistory.RestorePlan, generation uint64) PlanMsg {
+	files := make(map[string]gitdiff.File, len(plan.Changes))
+	for _, c := range plan.Changes {
+		if prepared, err := gitdiff.PatchFiles(c.TextDiff); err == nil && len(prepared) == 1 {
+			file := prepared[0]
+			file.Change.Path, file.Comparison.Path = c.Path, c.Path
+			switch c.Action {
+			case localhistory.ChangeCreate:
+				file.Change.Code = "A"
+			case localhistory.ChangeDelete:
+				file.Change.Code = "D"
+			}
+			files[c.Path] = file
+		}
+	}
+	return PlanMsg{Plan: plan, Files: files, Generation: generation}
 }
 
 func truncate(text string, width int) string { return rendering.TruncateVisual(text, width, "…") }

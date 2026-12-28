@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"crude/agent/provider"
+	"crude/internal/network"
 	"crude/types/accounting"
 	captypes "crude/types/capability"
 	"crude/types/jsondoc"
@@ -24,6 +25,8 @@ const (
 	AccountModels                = "settings.account.models"
 	AccountPlanUsage             = "settings.account.plan_usage"
 	AccountPlanReset             = "settings.account.plan_reset"
+	ProxyCheck                   = "settings.network.proxy_check"
+	AccountRedeemSignIn          = "settings.account.redeem_sign_in"
 	AccountAgentSessions         = "settings.account.agent_sessions"
 	CapabilityRuntime            = "settings.capability.runtime"
 	CapabilitySnapshot           = "settings.capability.snapshot"
@@ -210,6 +213,34 @@ type AgentSessionView struct {
 // AccountAgentSessionsResult lists agent sessions, newest first.
 type AccountAgentSessionsResult struct {
 	Sessions []AgentSessionView `json:"sessions"`
+}
+
+// AccountSignInRequest finishes a browser sign-in in the core, over the
+// workspace's network route. The code works once.
+type AccountSignInRequest struct {
+	Code        string `json:"code"`
+	RedirectURI string `json:"redirect_uri"`
+	Verifier    string `json:"verifier"`
+}
+
+// AccountSignInResult holds the tokens of a finished sign-in for the draft of
+// the account in the shell that started it.
+type AccountSignInResult struct {
+	OAuth provider.OAuthCredentials `json:"oauth"`
+}
+
+// ProxyCheckRequest tries a proxy choice that need not be saved. No Proxy
+// tries the application's.
+type ProxyCheckRequest struct {
+	Scope setting.Scope  `json:"scope"`
+	Proxy *network.Proxy `json:"proxy,omitempty"`
+}
+
+// ProxyCheckResult says which server answered, and through which proxy.
+type ProxyCheckResult struct {
+	Host         string `json:"host"`
+	Proxy        string `json:"proxy,omitempty"`
+	Milliseconds int64  `json:"milliseconds"`
 }
 
 // AccountPlanUsageRequest reads a saved subscription account's plan usage.

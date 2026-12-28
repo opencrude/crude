@@ -3658,6 +3658,34 @@ func (z *Safety) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
+func (z Scope) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	o = msgp.AppendString(o, string(z))
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *Scope) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	{
+		var zb0001 string
+		zb0001, bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err)
+			return
+		}
+		(*z) = Scope(zb0001)
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z Scope) Msgsize() (s int) {
+	s = msgp.StringPrefixSize + len(string(z))
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
 func (z SessionClear) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 3
@@ -5203,8 +5231,8 @@ func (z WorkspaceAnalysisTrust) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *WorkspaceOverrides) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 17
-	o = append(o, 0xdc, 0x0, 0x11)
+	// array header, size 18
+	o = append(o, 0xdc, 0x0, 0x12)
 	if z.Git == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
 	} else {
@@ -5274,6 +5302,11 @@ func (z *WorkspaceOverrides) MarshalMsg(b []byte) (o []byte, err error) {
 	} else {
 		o = msgp.AppendBytes(o, rawJSONToBytes(z.Terminal))
 	}
+	if z.Network == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendBytes(o, rawJSONToBytes(z.Network))
+	}
 	return
 }
 
@@ -5289,8 +5322,8 @@ func (z *WorkspaceOverrides) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 17 {
-		err = msgp.ArrayError{Wanted: 17, Got: zb0001}
+	if zb0001 != 18 {
+		err = msgp.ArrayError{Wanted: 18, Got: zb0001}
 		return
 	}
 	if msgp.IsNil(bts) {
@@ -5534,13 +5567,30 @@ func (z *WorkspaceOverrides) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			z.Terminal = bytesToRawJSON(zb0014)
 		}
 	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Network = nil
+	} else {
+		{
+			var zb0015 []byte
+			zb0015, bts, err = msgp.ReadBytesBytes(bts, rawJSONToBytes(z.Network))
+			if err != nil {
+				err = msgp.WrapError(err, "Network")
+				return
+			}
+			if zb0015 == nil {
+				zb0015 = make([]byte, 0)
+			}
+			z.Network = bytesToRawJSON(zb0015)
+		}
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *WorkspaceOverrides) Msgsize() (s int) {
-	s = 3 + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Git)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Theme)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Editor)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.LSP)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Analysis)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Prediction)) + msgp.StringPrefixSize + len(z.PredictionRootIdentity) + msgp.StringPrefixSize + len(z.PredictionConnectionIdentity) + msgp.StringPrefixSize + len(z.PredictionGrantID) + msgp.StringPrefixSize + len(z.AnalysisRootIdentity) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.UI)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Agents)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Memory)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Safety)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.LocalHistory)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Capabilities)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Terminal))
+	s = 3 + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Git)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Theme)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Editor)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.LSP)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Analysis)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Prediction)) + msgp.StringPrefixSize + len(z.PredictionRootIdentity) + msgp.StringPrefixSize + len(z.PredictionConnectionIdentity) + msgp.StringPrefixSize + len(z.PredictionGrantID) + msgp.StringPrefixSize + len(z.AnalysisRootIdentity) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.UI)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Agents)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Memory)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Safety)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.LocalHistory)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Capabilities)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Terminal)) + msgp.BytesPrefixSize + len(rawJSONToBytes(z.Network))
 	return
 }
 

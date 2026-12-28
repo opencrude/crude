@@ -31,7 +31,7 @@ func (a *actor) prepareHistorySafety(request coreprotocol.Request) (func(context
 	}
 	if err := rpccall.DecodeRequest(request, target); err != nil {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
 	return func(ctx context.Context) coreprotocol.Response {
@@ -53,7 +53,7 @@ func (a *actor) prepareHistorySafety(request coreprotocol.Request) (func(context
 			out.Result = documents.ChangeHistorySafetyProtection(ctx, store, owner, request.ID, change.Consent)
 		}
 		if err != nil {
-			return rpccall.Fault(request, "history_safety_failed", err.Error())
+			return rpccall.FaultOf(request, "history_safety_failed", err)
 		}
 		return rpccall.Respond(request, out)
 	}, true

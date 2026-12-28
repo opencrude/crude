@@ -18,7 +18,7 @@ func readTypstPackage(ctx context.Context, spec string) ([]byte, error) {
 	if !ok {
 		return nil, errors.New("invalid Typst package name or version")
 	}
-	client := network.NewClient(15 * time.Second)
+	client := network.RouteOf(ctx).Client(15 * time.Second)
 	defer client.CloseIdleConnections()
 	return downloadTypstArchive(ctx, client, name)
 }

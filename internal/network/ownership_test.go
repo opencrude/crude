@@ -15,7 +15,7 @@ import (
 // Explicit wrappers may build a Client with a Transport; they may not restore
 // bare clients, convenience functions or an independent http.Transport.
 func TestProductionHTTPConsumersCannotBypassNetworkPolicy(t *testing.T) {
-	root, err := filepath.Abs("..")
+	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,13 +25,16 @@ func TestProductionHTTPConsumersCannotBypassNetworkPolicy(t *testing.T) {
 		}
 		if entry.IsDir() {
 			switch entry.Name() {
-			case ".git", "third_party", "vendor", "node_modules", "tmp", "network":
+			case ".git", "third_party", "vendor", "node_modules", "tmp", "network", "tools", ".claude":
 				return filepath.SkipDir
 			}
 			return nil
 		}
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
+		}
+		if filepath.ToSlash(path) == filepath.ToSlash(filepath.Join(root, "core", "coreclient", "link_socket_other.go")) {
+			return nil // a shell reaches its own core, which is not a workspace's traffic
 		}
 		positions := token.NewFileSet()
 		file, err := parser.ParseFile(positions, path, nil, parser.SkipObjectResolution)

@@ -561,7 +561,8 @@ func (t *TextArea) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pain
 
 	fg, bg := cell.NoColor, cell.NoColor
 	if t.tokens != nil {
-		st := ResolveControlState(false, ctx.Focused, false, false, ctx.Hovered)
+		// Text to read is no control: it does not light up under the pointer.
+		st := ResolveControlState(false, ctx.Focused, false, false, ctx.Hovered && !t.edit.readOnly)
 		fg, bg, _ = t.tokens.InputColors(st)
 	}
 	cursorFG := fg

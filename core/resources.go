@@ -50,12 +50,12 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 	docs, terminals, manager := a.ws.LiveDocuments, a.ws.Terminals, a.ws.TermMgr
 	bad := func(err error) (func(context.Context) coreprotocol.Response, bool) {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
 	ok := func(value coreprotocol.Value, err error) coreprotocol.Response {
 		if err != nil {
-			return rpccall.Fault(request, resourceFaultCode(err), err.Error())
+			return rpccall.FaultOf(request, resourceFaultCode(err), err)
 		}
 		return rpccall.RespondValue(request, value)
 	}
@@ -78,7 +78,7 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 		return func(context.Context) coreprotocol.Response {
 			value, err := docs.CreateUntitled(owner, encoding, input.Name, input.Text)
 			if errors.Is(err, document.ErrLimit) && usertext.Reason(err) != "" {
-				return rpccall.Fault(request, coreprotocol.FaultOpenFile, usertext.Reason(err))
+				return rpccall.FaultOf(request, coreprotocol.FaultOpenFile, usertext.InputError(usertext.Reason(err)))
 			}
 			return ok(wire(value), err)
 		}, true
@@ -112,7 +112,7 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 			return func(ctx context.Context) coreprotocol.Response {
 				value, err := docs.PrepareUntitledOverwrite(ctx, owner, input.ID, input.Revision, filepath.Join(input.Directory, input.Name), input.Encoding)
 				if err != nil {
-					return rpccall.Fault(request, "review_failed", err.Error())
+					return rpccall.FaultOf(request, "review_failed", err)
 				}
 				return rpccall.Respond(request, coreprotocol.ReviewedEditReply{Preview: value})
 			}, true
@@ -126,10 +126,10 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 				a.firstSaves.Discard(input.ID, notice)
 			}
 			if errors.Is(err, livedoc.ErrDocumentSaveUncertain) {
-				return rpccall.Fault(request, "outcome_uncertain", err.Error())
+				return rpccall.FaultOf(request, "outcome_uncertain", err)
 			}
 			if errors.Is(err, docsave.ErrConflict) {
-				return rpccall.Fault(request, "destination_exists", "A file or open document uses this name.")
+				return rpccall.FaultOf(request, "destination_exists", usertext.InputError("A file or open document uses this name."))
 			}
 			return client.saveResponse(request, input.Permission, err, ok(wire(value), err))
 		}), true
@@ -150,23 +150,23 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 			if unsaved.ID != "" {
 				value, err = docs.OpenUnsaved(owner, unsaved.ID)
 				if errors.Is(err, os.ErrNotExist) {
-					return rpccall.Fault(request, coreprotocol.FaultOpenFile, "This document no longer has unsaved changes. Refresh the list.")
+					return rpccall.FaultOf(request, coreprotocol.FaultOpenFile, usertext.InputError("This document no longer has unsaved changes. Refresh the list."))
 				}
 			} else {
 				value, err = docs.OpenPath(owner, input.Path, input.ExistingOnly)
 			}
 			switch {
 			case errors.Is(err, livedoc.ErrFileTooLarge):
-				return rpccall.Fault(request, coreprotocol.FaultFileTooLarge, usertext.Reason(err))
+				return rpccall.FaultOf(request, coreprotocol.FaultFileTooLarge, usertext.InputError(usertext.Reason(err)))
 			case errors.Is(err, livedoc.ErrNotText):
-				return rpccall.Fault(request, coreprotocol.FaultFileNotEditable, usertext.Reason(err))
+				return rpccall.FaultOf(request, coreprotocol.FaultFileNotEditable, usertext.InputError(usertext.Reason(err)))
 			case errors.Is(err, document.ErrLimit):
-				return rpccall.Fault(request, coreprotocol.FaultOpenFile, usertext.ReasonOr(err, "The workspace has reached its document storage limit."))
+				return rpccall.FaultOf(request, coreprotocol.FaultOpenFile, usertext.InputError(usertext.ReasonOr(err, "The workspace has reached its document storage limit.")))
 			case errors.Is(err, os.ErrPermission):
-				return rpccall.Fault(request, coreprotocol.FaultOpenFile, "The host account cannot read this file. Check its permissions.")
+				return rpccall.FaultOf(request, coreprotocol.FaultOpenFile, usertext.InputError("The host account cannot read this file. Check its permissions."))
 			}
 			if input.ExistingOnly && errors.Is(err, os.ErrNotExist) {
-				return rpccall.Fault(request, coreprotocol.FaultFileNotFound, "The file no longer exists.")
+				return rpccall.FaultOf(request, coreprotocol.FaultFileNotFound, usertext.InputError("The file no longer exists."))
 			}
 			if err == nil && input.WithEditorConfig && value.Path != "" {
 				path, choices, readErr := docs.EditorConfig(ctx, owner, value.ID)
@@ -237,7 +237,7 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 			value, err := docs.Apply(document.Change{DocumentID: input.ID, RequestID: request.ID, Owner: owner, BaseRevision: input.Revision, GroupID: input.Group, Edits: input.Edits, Following: input.Following})
 			result := rpccall.RespondValue(request, wire(value))
 			if err != nil {
-				result.Error = &coreprotocol.Fault{Code: "resource_failed", Message: err.Error()}
+				result.Error = coreprotocol.NewFault("resource_failed", err)
 			} else if user && !document.IsUntitledID(input.ID) {
 				// The edit is saved either way. The next report of the window
 				// also brings the file back.
@@ -277,7 +277,7 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 					}
 					value, err := docs.SaveWithEncoding(ctx, owner, input.ID, input.Revision, *input.Encoding, store, files)
 					if errors.Is(err, livedoc.ErrDocumentSaveUncertain) {
-						return rpccall.Fault(request, "outcome_uncertain", err.Error())
+						return rpccall.FaultOf(request, "outcome_uncertain", err)
 					}
 					return ok(wire(value), err)
 				}

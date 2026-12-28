@@ -5,11 +5,11 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
-	"errors"
 	"io"
 	"sync"
 	"time"
 
+	"crude/core/coreprotocol"
 	"crude/core/corewire"
 	"crude/internal/elevation"
 	"crude/types/usertext"
@@ -36,7 +36,7 @@ const (
 
 type reply struct {
 	PID, Code int
-	Error     string
+	Error     *coreprotocol.Fault
 }
 type grant struct {
 	*corewire.Mux
@@ -85,7 +85,10 @@ func (g *grant) Start(ctx context.Context, spec elevation.Launch) (elevation.Pro
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, errors.New(resp.Error)
+		if resp.Error == nil {
+			return nil, corewire.ErrProtocol
+		}
+		return nil, resp.Error
 	}
 	r, w := io.Pipe()
 	p := &process{PipeReader: r, pid: resp.PID, stream: s, done: make(chan struct{})}
@@ -120,8 +123,8 @@ func (p *process) drain(reader *corewire.Reader, w *io.PipeWriter) {
 			var result reply
 			if p.err = json.Unmarshal(frame[1:], &result); p.err == nil {
 				p.code = result.Code
-				if result.Error != "" {
-					p.err = errors.New(result.Error)
+				if result.Error != nil {
+					p.err = result.Error
 				}
 			}
 			_ = p.stream.CloseWrite()
@@ -205,7 +208,7 @@ func serveProcess(s corewire.Stream, account string) {
 		err = usertext.InputError("Access is for a terminal only.")
 	}
 	if err != nil {
-		_ = send(s, reply{Error: err.Error()})
+		_ = send(s, reply{Error: coreprotocol.NewFault("", err)})
 		_ = s.CloseWrite()
 		_, _ = reader.Next()
 		return
@@ -267,7 +270,7 @@ func serveProcess(s corewire.Stream, account string) {
 	code, err := proc.Wait()
 	result := reply{Code: code}
 	if err != nil {
-		result.Error = err.Error()
+		result.Error = coreprotocol.NewFault("", err)
 	}
 	raw, _ := json.Marshal(result)
 	_ = corewire.WriteMessage(s, append([]byte{exitFrame}, raw...))

@@ -13,13 +13,8 @@ type comparisonSearchSurface interface {
 }
 
 func (m *App) visitComparisonSearch(visit func(comparisonSearchSurface)) {
-	if m.git.panel != nil {
-		for _, doc := range m.git.panel.ComparisonDocuments() {
-			visit(doc)
-		}
-	}
-	for _, view := range m.git.reviews {
-		visit(view.screen.Document())
+	for _, doc := range m.diffDocuments() {
+		visit(doc)
 	}
 	for _, view := range m.comparison.localDiffs {
 		visit(view.screen.ComparisonReader())

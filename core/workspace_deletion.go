@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crude/types/usertext"
 	"errors"
 	"fmt"
 	"strings"
@@ -92,20 +93,20 @@ func (c *Connection) dispatchWorkspaceDeletion(ctx context.Context, request core
 		}
 		prior, fresh, err := r.receipts.Begin(ctx, request)
 		if err != nil {
-			ready <- rpccall.Fault(request, "receipt_failed", err.Error())
+			ready <- rpccall.FaultOf(request, "receipt_failed", err)
 			return
 		}
 		if !fresh {
 			if prior.State == "completed" {
 				ready <- prior.Response
 			} else {
-				ready <- rpccall.Fault(request, "outcome_"+prior.State, "Observe the original deletion receipt; do not repeat this operation.")
+				ready <- rpccall.FaultOf(request, "outcome_"+prior.State, usertext.InputError("Observe the original deletion receipt; do not repeat this operation."))
 			}
 			return
 		}
 		out := c.workspaceDeletionCall(ctx, request)
 		if err := r.receipts.Complete(context.WithoutCancel(ctx), request, out); err != nil {
-			out = rpccall.Fault(request, "outcome_uncertain", "Workspace operation may have completed. Inspect its original receipt before trying again: "+err.Error())
+			out = rpccall.FaultOf(request, "outcome_uncertain", usertext.Explain("Crude cannot tell if it finished. Check the workspace before you try again.", err))
 		}
 		ready <- out
 	}()
@@ -220,7 +221,7 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 	current := c.attached[request.WorkspaceID]
 	c.mu.Unlock()
 	if current == nil || c.ctx.Err() != nil {
-		return rpccall.Fault(request, "not_attached", "This window is no longer connected to the workspace.")
+		return rpccall.FaultOf(request, "not_attached", usertext.InputError("This window is no longer connected to the workspace."))
 	}
 	r := c.runtime
 	var id, project string
@@ -230,13 +231,13 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 	case coreprotocol.WorkspaceDeletePreview:
 		var in coreprotocol.WorkspaceDeletePreviewRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}
 		id, project = in.ID, in.ProjectDir
 	case coreprotocol.WorkspaceDelete:
 		var in coreprotocol.WorkspaceDeleteRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}
 		r.mu.Lock()
 		preview, ok := r.deletionPreviews[in.Token]
@@ -245,25 +246,25 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 		}
 		r.mu.Unlock()
 		if !ok || preview.owner != c.Owner || time.Now().After(preview.expires) {
-			return rpccall.Fault(request, "preview_expired", "This preview expired. No saved data was moved. Open the removal preview again.")
+			return rpccall.FaultOf(request, "preview_expired", usertext.InputError("This preview expired. No saved data was moved. Open the removal preview again."))
 		}
 		plan = preview.plan
 		id, project = plan.ID, plan.ProjectDir
 	case coreprotocol.WorkspaceRestore:
 		if err := rpccall.DecodeRequest(request, &deleted); err != nil {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}
 		id, project = deleted.ID, deleted.ProjectDir
 	}
 	if id == "" || id != projectstore.ID(project) {
-		return rpccall.Fault(request, "invalid_request", "Workspace identity does not match the selected project.")
+		return rpccall.FaultOf(request, "invalid_request", usertext.InputError("Workspace identity does not match the selected project."))
 	}
 	if id == projectstore.ID(current.ws.RootPath) {
-		return rpccall.Fault(request, "workspace_in_use", "This is the current workspace. Switch to another workspace before deleting its saved data.")
+		return rpccall.FaultOf(request, "workspace_in_use", usertext.InputError("This is the current workspace. Switch to another workspace before deleting its saved data."))
 	}
 	release, err := r.lockWorkspaceStorage(ctx, id)
 	if err != nil {
-		return rpccall.Fault(request, "workspace_busy", "The workspace data is in use. Try again when it is free: "+err.Error())
+		return rpccall.FaultOf(request, "workspace_busy", usertext.Explain("The workspace data is in use. Try again when it is free.", err))
 	}
 	defer release()
 	if request.Method == coreprotocol.WorkspaceRestore {
@@ -279,31 +280,31 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 		}
 		r.mu.Unlock()
 		if replacement {
-			return rpccall.Fault(request, "workspace_replaced", "A new workspace for this project is open, so Crude did not restore the old one. The old data is kept at "+deleted.RecoveryPath)
+			return rpccall.FaultOf(request, "workspace_replaced", usertext.InputError("A new workspace for this project is open, so Crude did not restore the old one. The old data is kept at "+deleted.RecoveryPath))
 		}
 		err = projectstore.Restore(ctx, deleted)
 		return workspaceDeletionResponse(request, deleted, err)
 	}
 	issue, err := r.retireSavedWorkspace(ctx, id)
 	if err != nil {
-		return rpccall.Fault(request, "workspace_unavailable", "Crude could not close the workspace safely: "+err.Error())
+		return rpccall.FaultOf(request, "workspace_unavailable", usertext.Explain("Crude could not close the workspace safely.", err))
 	}
 	if issue != nil {
 		if request.Method == coreprotocol.WorkspaceDeletePreview {
 			return rpccall.Respond(request, projectstore.Deletion{ID: id, ProjectDir: project, Issue: issue})
 		}
-		return rpccall.Fault(request, "workspace_in_use", strings.Join([]string{issue.Summary, issue.Detail, issue.Guidance}, "\n"))
+		return rpccall.FaultOf(request, "workspace_in_use", usertext.InputError(strings.Join([]string{issue.Summary, issue.Detail, issue.Guidance}, "\n")))
 	}
 	if request.Method == coreprotocol.WorkspaceDeletePreview {
 		plan, err := projectstore.PreviewDeletion(ctx, id, project, current.ws.RootPath)
 		if err != nil {
-			return rpccall.Fault(request, "preview_failed", "Could not read the saved workspace data: "+err.Error())
+			return rpccall.FaultOf(request, "preview_failed", usertext.Explain("Crude could not read the saved workspace data.", err))
 		}
 		plan.Token = NewClientID()
 		r.mu.Lock()
 		if ctx.Err() != nil || c.ctx.Err() != nil {
 			r.mu.Unlock()
-			return rpccall.Fault(request, "cancelled", "Preview cancelled. Saved data did not change.")
+			return rpccall.FaultOf(request, "cancelled", usertext.InputError("Preview cancelled. Saved data did not change."))
 		}
 		if r.deletionPreviews == nil {
 			r.deletionPreviews = make(map[string]workspaceDeletionPreview)
@@ -325,7 +326,7 @@ func (c *Connection) workspaceDeletionCall(ctx context.Context, request coreprot
 
 func workspaceDeletionResponse(request coreprotocol.Request, deleted projectstore.Deleted, err error) coreprotocol.Response {
 	if err != nil && !fileio.WriteCommitted(err) {
-		return rpccall.Fault(request, "workspace_storage_failed", "Crude could not finish. Project files did not change, and Crude kept a copy of the saved data.\n"+err.Error()+"\nIf another program has the saved data open, close it and try again.")
+		return rpccall.FaultOf(request, "workspace_storage_failed", usertext.Explain("Crude could not finish. Project files did not change, and Crude kept a copy of the saved data. If another program has the saved data open, close it and try again.", err))
 	}
 	out := coreprotocol.WorkspaceDeletionResult{Deleted: deleted}
 	if err != nil {

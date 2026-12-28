@@ -829,7 +829,7 @@ func (m *Manager) startStateLocked(key string, state *lspClientState, foreground
 		m.finishStart(key, state, nil, err)
 		return true
 	}
-	client := runtime.NewClient(spec, rootURI, admission)
+	client := runtime.NewClient(m.withProxy(spec), rootURI, admission)
 	if client == nil {
 		if release != nil {
 			release()

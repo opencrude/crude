@@ -64,7 +64,7 @@ func testMCPOrderedJourney(t *testing.T, child, enabled bool) {
 	}
 	defer func() { _ = db.Close() }()
 	root := t.TempDir()
-	runtime, err := capability.New(root, t.TempDir(), db)
+	runtime, err := capability.New(root, t.TempDir(), db, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

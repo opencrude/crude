@@ -11,7 +11,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/coreprotocol"
-	"crude/core/remoteconn"
 	"crude/core/remotelink"
 	"crude/internal/network"
 	"crude/internal/qrcode"
@@ -71,17 +70,14 @@ func Comparable(req coreprotocol.RemotePairingRequest) bool {
 }
 
 // PairDevice lets another computer or a phone pair with this computer. It has
-// one thing to do at a time: scan the code, then answer one question. What
-// only an expert compares, such as identities and the certificate, is in
-// Details, closed. Settings shows it as a page and Remotes as a section.
+// one thing to do at a time: scan the code, then answer one question. Settings
+// shows it as a page and Remotes as a section. Identities and the certificate
+// are in Settings › Remote access.
 type PairDevice struct {
 	ui.Base
 	tokens  *ui.TokenSet
 	state   PairState
 	seconds int
-	model   *ui.FormModel
-	form    *ui.Form // Details
-	open    bool     // Details is open
 	qr      *ui.FormField
 	qrLink  string
 	grid    int // the width of the last code, kept while the window is open
@@ -98,7 +94,7 @@ type PairDevice struct {
 	asked    time.Time        // when the question on screen appeared
 	clockNow func() time.Time // time.Now, but in a test
 	// Layout, in body coordinates.
-	titleRect, codeRect, textRect, tipsRect, clockRect, qrRect, formRect, barRect ui.Rect
+	titleRect, codeRect, textRect, tipsRect, clockRect, qrRect, barRect ui.Rect
 }
 
 var _ activitylist.SectionBody = (*PairDevice)(nil)
@@ -113,7 +109,6 @@ func NewPairDevice(th *theme.Theme, id ui.ComponentID) *PairDevice {
 	p.decide = func(_ ui.EventContext, action, request string) ui.EventResult {
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return PairMsg{Target: p, Action: action, Request: request} }}
 	}
-	p.form = newBodyForm(ui.NewID(id, "form"), tokens)
 	p.actions = newBodyActions(ui.NewID(id, "actions"), tokens)
 	p.rebuild()
 	return p
@@ -417,17 +412,11 @@ func (p *PairDevice) showClock() bool {
 	return p.stage() == stageScan || p.stage() == stageCompare && p.seconds <= lateSeconds
 }
 
-// rebuild projects the state onto the code, the buttons and Details.
+// rebuild projects the state onto the code and the buttons.
 func (p *PairDevice) rebuild() {
 	s, v, stage := p.state, p.state.View, p.stage()
 	if stage != stageCompare {
 		p.request = ""
-	}
-	var facts []*ui.FieldState
-	fact := func(id, label, value string) {
-		if value != "" {
-			facts = append(facts, ui.ReadOnlyFieldState(id, label, value, ""))
-		}
 	}
 	var buttons []ui.ActionBarButton
 	button := func(label, action string, variant ui.ButtonVariant) {
@@ -450,11 +439,6 @@ func (p *PairDevice) rebuild() {
 		}
 	case stageScan:
 		link = v.URL
-		fact("link", "Link", v.URL)
-		fact("host", "This computer", remoteconn.DisplayHostIdentity(v.Fingerprint))
-		if v.CertificateSHA256 != "" {
-			fact("certificate", "Certificate SHA-256", remoteconn.DisplayFingerprint(v.CertificateSHA256))
-		}
 	case stageCompare:
 		req := p.current()
 		p.request = req.ID
@@ -464,9 +448,6 @@ func (p *PairDevice) rebuild() {
 		if len(v.Pairing.Requests) > 1 {
 			button("Next device", ActionHostNext, ui.VariantSecondary)
 		}
-		// One set of pictures is on screen, the one to compare.
-		fact("device", "That device", remoteconn.DisplayFingerprint(req.Fingerprint))
-		fact("host", "This computer", remoteconn.DisplayFingerprint(v.Fingerprint))
 	case stageFinishing:
 		button("Cancel", ActionHostStop, ui.VariantSecondary)
 	case stagePaired:
@@ -488,37 +469,11 @@ func (p *PairDevice) rebuild() {
 	if !p.Counting() {
 		p.grid = 0
 	}
-	if f := p.detailsHeader(); f != nil {
-		p.open = f.Expanded
-	}
-	focused := ""
-	if f := p.form.HelpField(); f != nil {
-		focused = f.ID
-	}
-	p.model = ui.NewFormModel()
-	if len(facts) > 0 {
-		header := ui.SectionFieldState(fieldDetails, "Details", "")
-		header.Expanded = p.open
-		for _, f := range append([]*ui.FieldState{header}, facts...) {
-			p.model.AddField(f)
-		}
-	}
-	p.form.SetForm(p.model, "", "")
-	if focused != "" {
-		p.form.FocusField(focused)
-	}
 	if link != "" {
 		p.linkActions(!p.qrRect.Empty())
 	} else {
 		p.actions.SetButtons(buttons...)
 	}
-}
-
-func (p *PairDevice) detailsHeader() *ui.FieldState {
-	if p.model == nil {
-		return nil
-	}
-	return p.model.Field(fieldDetails)
 }
 
 func (p *PairDevice) linkActions(scan bool) {
@@ -572,7 +527,7 @@ func (p *PairDevice) columns(width, height int) int {
 
 // blocks are the parts in one column, from the top. The scan code already has
 // a quiet zone around it and is never cut. Where the rows do not hold
-// everything, Details goes first, then the tips, the text, the countdown (its
+// everything, the tips go first, then the text, the countdown (its
 // section header shows it, HeaderDetail) and the title; the code and the
 // buttons stay.
 func (p *PairDevice) blocks(width, height int) []bodyBlock {
@@ -590,24 +545,20 @@ func (p *PairDevice) blocks(width, height int) []bodyBlock {
 	scan := &bodyBlock{rect: &p.qrRect, h: qr}
 	tips := &bodyBlock{rect: &p.tipsRect, h: len(p.tipLines(w))}
 	clock := &bodyBlock{rect: &p.clockRect}
-	details := &bodyBlock{rect: &p.formRect, h: formHeight(p.form, p.model, w), form: true, section: true}
 	if p.showClock() {
 		clock.h = 1
 	}
-	all := []*bodyBlock{title, text, code, scan, tips, clock, {rect: &p.barRect, h: bar}, details}
+	all := []*bodyBlock{title, text, code, scan, tips, clock, {rect: &p.barRect, h: bar}}
 	if p.qr != nil {
-		all = []*bodyBlock{title, scan, text, tips, clock, all[6], details, code}
+		all = []*bodyBlock{title, scan, text, tips, clock, all[6], code}
 	}
 	used := 0
 	for _, b := range all {
 		used += b.h
 	}
-	for _, b := range []*bodyBlock{details, tips, text, clock, title} {
+	for _, b := range []*bodyBlock{tips, text, clock, title} {
 		if used <= height {
 			break
-		}
-		if b == details && qr == 0 {
-			continue // it scrolls
 		}
 		used -= b.h
 		b.h = 0
@@ -629,24 +580,20 @@ func wrapped(text string, width int) []string {
 // BodyHeight requests space for the complete code.
 func (p *PairDevice) BodyHeight(width int) int { return 1 + bodyStack(p.blocks(width, 1<<16)) }
 
-// EnterFocus starts at the buttons from the header, and at Details from
-// below. A question starts on no control: the person has to choose an answer,
-// and an Enter meant for something else cannot give one.
-func (p *PairDevice) EnterFocus(last bool) ui.ComponentID {
+// EnterFocus starts at the buttons. A question starts on no control: the person
+// has to choose an answer, and an Enter meant for something else cannot give
+// one.
+func (p *PairDevice) EnterFocus(bool) ui.ComponentID {
 	if p.stage() == stageCompare {
 		return p.ID()
-	}
-	if last && len(p.model.Fields()) > 0 && !p.formRect.Empty() {
-		p.form.FocusLast()
-		return p.form.ID()
 	}
 	p.actions.FocusFirst()
 	return p.actions.ID()
 }
 
-// Children returns the buttons, Details and the scan code when it shows.
+// Children returns the buttons and the scan code when it shows.
 func (p *PairDevice) Children() []ui.Component {
-	children := []ui.Component{p.actions, p.form}
+	children := []ui.Component{p.actions}
 	if p.qr != nil && !p.qrRect.Empty() {
 		children = append(children, p.qr)
 	}
@@ -658,8 +605,8 @@ func (p *PairDevice) Measure(_ ui.LayoutContext, c ui.Constraints) ui.Size {
 	return c.ClampSize(ui.Size{W: c.MaxW, H: c.MaxH})
 }
 
-// Layout stacks the words, the code, the buttons and Details, with the scan
-// code beside them in a wide place.
+// Layout stacks the words, the code and the buttons, with the scan code beside
+// them in a wide place.
 func (p *PairDevice) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	p.SetBounds(r)
 	if p.qr != nil {
@@ -691,7 +638,6 @@ func (p *PairDevice) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if p.qr != nil {
 		p.qr.Layout(ctx, p.qrRect)
 	}
-	p.form.Layout(ctx, p.formRect)
 	p.actions.Layout(ctx, p.barRect)
 }
 
@@ -725,7 +671,6 @@ func (p *PairDevice) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContex
 // SetTokens applies a theme to the screen and its controls.
 func (p *PairDevice) SetTokens(t *ui.TokenSet) {
 	p.tokens = t
-	p.form.SetTokens(t)
 	p.actions.SetTokens(t)
 	if p.qr != nil {
 		p.qr.SetTokens(t)
@@ -736,10 +681,6 @@ func (p *PairDevice) SetTokens(t *ui.TokenSet) {
 // a page.
 func (p *PairDevice) leave(forward bool) ui.EventResult {
 	if p.page {
-		if !forward && !p.formRect.Empty() && len(p.model.Fields()) > 0 {
-			p.form.FocusLast()
-			return focusTarget(p.form.ID())
-		}
 		if !forward {
 			p.actions.FocusLast()
 			return focusTarget(p.actions.ID())
@@ -766,32 +707,14 @@ func (p *PairDevice) Handle(_ ui.EventContext, e ui.Event) ui.EventResult {
 	return ui.EventResult{}
 }
 
-// HandleAction moves the focus between the buttons and Details and gives a
-// decision to the owner of the screen.
+// HandleAction moves the focus out of the buttons and gives a decision to the
+// owner of the screen.
 func (p *PairDevice) HandleAction(ctx ui.EventContext, action ui.Action) ui.EventResult {
 	id := string(action.ID)
-	details := !p.formRect.Empty()
 	switch id {
 	case ui.ActionQRColors:
 		return p.qr.ToggleQRColors(p.actions)
-	case ui.ActionToggleSection:
-		p.form.ToggleSection(fieldDetails)
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
-	case "form.exit.forward":
-		return p.leave(true)
-	case "form.exit.backward":
-		p.actions.FocusLast()
-		return focusTarget(p.actions.ID())
-	case "form.cancel":
-		if p.page {
-			return ui.EventResult{}
-		}
-		return p.leave(false)
 	case "actionbar.exit.forward":
-		if details {
-			p.form.FocusFirst()
-			return focusTarget(p.form.ID())
-		}
 		return p.leave(true)
 	case "actionbar.exit.backward":
 		return p.leave(false)

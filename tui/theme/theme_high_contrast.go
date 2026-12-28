@@ -1,94 +1,19 @@
 package theme
 
-import "charm.land/lipgloss/v2"
-
-// DefaultHighContrast returns the high-contrast reference theme. It keeps the
-// same semantic roles, metrics, glyphs, and derived-style factory as dark and
-// light so controls cannot grow theme-specific layout or behavior. Colors are
-// chosen for maximum terminal contrast (near-black background, near-white
-// foreground, saturated accents).
+// DefaultHighContrast returns the theme for the strongest text: white on black
+// and light signal colors. Lines stay weaker than text, so they do not compete
+// with it.
 func DefaultHighContrast() *Theme {
-	c := Colors{
-		StatusGit:          lipgloss.Color("#ff95df"),
-		Bg:                 lipgloss.Color("#000000"),
-		Fg:                 lipgloss.Color("#ffffff"),
-		Muted:              lipgloss.Color("#d2e2f2"),
-		Accent:             lipgloss.Color("#ffe75a"),
-		Accent2:            lipgloss.Color("#65f0ff"),
-		Success:            lipgloss.Color("#6aff9a"),
-		Error:              lipgloss.Color("#ff7388"),
-		Warning:            lipgloss.Color("#ffd78a"),
-		Border:             lipgloss.Color("#ffffff"),
-		Selection:          lipgloss.Color("#203e80"),
-		TextSelection:      lipgloss.Color("#25749a"),
-		TextSelectionFg:    lipgloss.Color("#ffffff"),
-		ReviewCommentRange: lipgloss.Color("#3a3520"),
-		Hover:              lipgloss.Color("#26313e"),
-		Shadow:             lipgloss.Color("#000000"),
-		SubPaneBg:          lipgloss.Color("#101720"),
-		Gutter:             lipgloss.Color("#111c29"),
-		IncompleteBg:       lipgloss.Color("#4c1824"),
-		PopupBg:            lipgloss.Color("#000000"),
-		PopupBorder:        lipgloss.Color("#ffffff"),
-		PopupBorderFocused: lipgloss.Color("#ffe75a"),
-		PopupTitle:         lipgloss.Color("#d2e2f2"),
-		PopupTitleFocused:  lipgloss.Color("#ffe75a"),
-		PopupDivider:       lipgloss.Color("#a5bad2"),
-		PopupSubtleBg:      lipgloss.Color("#172331"),
-		PopupButtonBg:      lipgloss.Color("#65f0ff"),
-		PopupButtonFg:      lipgloss.Color("#000000"),
-		Code: CodeColors{
-			Keyword:  lipgloss.Color("#ff9ea9"),
-			String:   lipgloss.Color("#a1ffbe"),
-			Number:   lipgloss.Color("#99ebff"),
-			Comment:  lipgloss.Color("#d2e2f2"),
-			Function: lipgloss.Color("#fff37c"),
-			Type:     lipgloss.Color("#ffabfc"),
-			Operator: lipgloss.Color("#ffffff"),
-			Bg:       lipgloss.Color("#000000"),
-			Border:   lipgloss.Color("#ffffff"),
-			Property: lipgloss.Color("#99ebff"),
-		},
-		Spinner: SpinnerColors{
-			Grounding: lipgloss.Color("#ffe75a"),
-			Planning:  lipgloss.Color("#65f0ff"),
-			Executing: lipgloss.Color("#6aff9a"),
-			Default:   lipgloss.Color("#d2e2f2"),
-			Done:      lipgloss.Color("#6aff9a"),
-			Error:     lipgloss.Color("#ff7388"),
-		},
-		Diff: DiffColors{
-			File:     lipgloss.Color("#d2e2f2"),
-			Hunk:     lipgloss.Color("#ffabfc"),
-			Context:  lipgloss.Color("#d2e2f2"),
-			Add:      lipgloss.Color("#6aff9a"),
-			Delete:   lipgloss.Color("#ff7388"),
-			AddBg:    lipgloss.Color("#103523"),
-			DeleteBg: lipgloss.Color("#431728"),
-		},
-		Tree: TreeColors{
-			DirFg:         lipgloss.Color("#65f0ff"),
-			FileFg:        lipgloss.Color("#ffffff"),
-			SymlinkFg:     lipgloss.Color("#d2e2f2"),
-			SelectedBg:    lipgloss.Color("#203e80"),
-			SelectedFg:    lipgloss.Color("#ffffff"),
-			CursorBg:      lipgloss.Color("#284c91"),
-			CursorFg:      lipgloss.Color("#ffffff"),
-			Hover:         lipgloss.Color("#26313e"),
-			IndentLine:    lipgloss.Color("#a5bad2"),
-			GitModified:   lipgloss.Color("#ffd78a"),
-			GitAdded:      lipgloss.Color("#6aff9a"),
-			GitDeleted:    lipgloss.Color("#ff7388"),
-			GitUntracked:  lipgloss.Color("#d2e2f2"),
-			GitConflicted: lipgloss.Color("#ff7388"),
-			IconDir:       lipgloss.Color("#ffe75a"),
-			IconFile:      lipgloss.Color("#d2e2f2"),
-			IconSymlink:   lipgloss.Color("#65f0ff"),
-			BorderFg:      lipgloss.Color("#ffffff"),
-			DiagError:     lipgloss.Color("#ff7388"),
-			DiagWarning:   lipgloss.Color("#ffd78a"),
-			DiagInfo:      lipgloss.Color("#65f0ff"),
-		},
-	}
-	return named("high-contrast", newTheme(c))
+	return named("high-contrast", newTheme(palette{
+		bg: "#000000", fg: "#ffffff", muted: "#c6d0da", quiet: "#a9b6c3",
+		accent: "#ffa04d", accent2: "#8fcaff", git: "#e0b8ff",
+		success: "#5cf08a", failure: "#ff8f8a", warning: "#ffdd55",
+		border: "#66747f", popupBorder: "#8595a5", shadow: "#000000",
+		raised: "#0b0f14", pane: "#0f141a", gutter: "#0b0f14", fill: "#1b2530", hover: "#18202a",
+		selection: "#17365c", cursor: "#1f4677", textSelection: "#25659e", textSelectionFg: "#ffffff",
+		buttonBg: "#8fcaff", buttonFg: "#000000",
+		errorBg: "#4a1418", noteBg: "#3a2a10", addBg: "#0c3a1f", deleteBg: "#4a1418",
+		keyword: "#ff9d98", text: "#b5dcff", number: "#8fcaff", comment: "#b9c4cf",
+		function: "#e0b8ff", typeName: "#8fcaff", operator: "#ff9d98", property: "#8fcaff", folder: "#8fcaff",
+	}.colors()))
 }

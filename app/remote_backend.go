@@ -299,8 +299,6 @@ func (p *remotePairing) forget() {
 	}
 }
 
-func (p *remotePairing) HostFingerprint() string { return p.comparison.HostFingerprint }
-
 func (p *remotePairing) Emoji() []string {
 	out := make([]string, len(p.comparison.SAS))
 	for i, e := range p.comparison.SAS {

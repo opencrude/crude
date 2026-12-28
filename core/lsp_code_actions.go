@@ -20,13 +20,13 @@ func (a *actor) prepareCodeActions(request coreprotocol.Request) (func(context.C
 		var in coreprotocol.CodeActionsRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return func(context.Context) coreprotocol.Response {
-				return rpccall.Fault(request, "invalid_request", err.Error())
+				return rpccall.FaultOf(request, "invalid_request", err)
 			}, true
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			set, err := w.RequestLSPCodeActions(ctx, owner, in.Source, in.Start, in.End)
 			if err != nil {
-				return rpccall.Fault(request, "code_actions_failed", err.Error())
+				return rpccall.FaultOf(request, "code_actions_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.CodeActionsReply{Set: set})
 		}, true
@@ -34,17 +34,17 @@ func (a *actor) prepareCodeActions(request coreprotocol.Request) (func(context.C
 	var in coreprotocol.CodeActionRequest
 	if err := rpccall.DecodeRequest(request, &in); err != nil {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
 	return func(ctx context.Context) coreprotocol.Response {
 		if err := ctx.Err(); err != nil {
-			return rpccall.Fault(request, "cancelled", err.Error())
+			return rpccall.FaultOf(request, "cancelled", err)
 		}
 		if request.Method == coreprotocol.LSPPrepareCodeAction {
 			preview, err := w.PrepareLSPCodeAction(ctx, owner, in.ID, in.Digest, in.Index)
 			if err != nil {
-				return rpccall.Fault(request, "code_actions_failed", err.Error())
+				return rpccall.FaultOf(request, "code_actions_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.CodeActionsReply{Preview: preview})
 		}
@@ -52,7 +52,7 @@ func (a *actor) prepareCodeActions(request coreprotocol.Request) (func(context.C
 			return rpccall.Fault(request, "code_actions_unavailable", "canonical source authority is unavailable")
 		}
 		if err := w.LiveDocuments.ReleaseLSPCodeActions(owner, in.ID, in.Digest); err != nil {
-			return rpccall.Fault(request, "code_actions_failed", err.Error())
+			return rpccall.FaultOf(request, "code_actions_failed", err)
 		}
 		return rpccall.Respond(request, coreprotocol.CodeActionsReply{})
 	}, true

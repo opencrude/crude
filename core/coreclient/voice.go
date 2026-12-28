@@ -2,11 +2,11 @@ package coreclient
 
 import (
 	"context"
-	"errors"
 	"sync"
 
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
+	"crude/types/usertext"
 	"crude/types/voicelink"
 )
 
@@ -64,7 +64,7 @@ func (v *VoiceStream) Recv() (voicelink.Down, error) {
 		return voicelink.Down{}, err
 	}
 	if m.Fault != "" {
-		return m, errors.New(m.Fault)
+		return m, usertext.InputError(m.Fault)
 	}
 	return m, nil
 }

@@ -116,7 +116,7 @@ func input(path, url, wantSHA256 string) ([]byte, error) {
 
 func download(url string) ([]byte, error) {
 	// The shared client applies Crude's proxy and TLS policy.
-	client := network.NewClient(60 * time.Second)
+	client := network.Application.Client(60 * time.Second)
 	response, err := client.Get(url)
 	if err != nil {
 		return nil, err

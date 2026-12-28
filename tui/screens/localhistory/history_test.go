@@ -49,11 +49,11 @@ func answer(s *Screen, msg PlanMsg) {
 }
 
 func reviewPlan() PlanMsg {
-	return PlanMsg{Plan: model.RestorePlan{ID: "plan", Changes: []model.Change{
+	return PlanReady(model.RestorePlan{ID: "plan", Changes: []model.Change{
 		{Path: "safe.go", Action: model.ChangeRestore, TextDiff: "--- a/safe.go\n+++ b/safe.go\n@@ -1 +1 @@\n-later\n+earlier\n"},
 		{Path: "conflict.go", Action: model.ChangeRestore, ConflictReason: "changed later", ExactAllowed: true},
 		{Path: "escape", Action: model.ChangeRestore, UnsafeReason: "link points outside the workspace"},
-	}}}
+	}}, 0)
 }
 
 func TestRestorePreviewDividerResizesWithoutChangingChoices(t *testing.T) {
@@ -65,7 +65,7 @@ func TestRestorePreviewDividerResizesWithoutChangingChoices(t *testing.T) {
 	x, y := s.diff.Bounds().X-1, s.list.Bounds().Y+1
 	host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	host.Handle(tea.MouseReleaseMsg{X: x - 10, Y: y, Button: tea.MouseLeft})
-	if screen := paint(t, host, 110, 24); s.diff.Bounds().X != x-9 || !strings.Contains(screen, "[x] safe.go") || !strings.Contains(screen, "+earlier") {
+	if screen := paint(t, host, 110, 24); s.diff.Bounds().X != x-9 || !strings.Contains(screen, "[x] safe.go") || !strings.Contains(screen, "+ earlier") {
 		t.Fatalf("drag must move the diff without changing the selected file:\n%s", screen)
 	}
 	paint(t, host, 72, 24)
@@ -87,7 +87,7 @@ func TestRestorePreviewChoosesFilesAndRestoresOnlyWithRestore(t *testing.T) {
 	s.Begin(PreviewRequest{SnapshotID: "snap", Heading: "Restore every file to Today 10:42?"})
 	answer(s, reviewPlan())
 	screen := paint(t, host, 110, 24)
-	for _, want := range []string{"Restore every file to Today 10:42?", "[x] safe.go", "[ ] conflict.go", "cannot restore", "-later", "+earlier", "Restore 1 file", "Cancel"} {
+	for _, want := range []string{"Restore every file to Today 10:42?", "[x] safe.go", "[ ] conflict.go", "cannot restore", "− later", "+ earlier", "Restore 1 file", "Cancel"} {
 		if !strings.Contains(screen, want) {
 			t.Fatalf("review is missing %q:\n%s", want, screen)
 		}
@@ -378,8 +378,8 @@ func TestPanelHeadingKeepsALongTitleWhole(t *testing.T) {
 	if !okUndo || !okRestore || undo.Y != restore.Y || undo.Empty() {
 		t.Fatalf("row actions are not on one row: %v %v", undo, restore)
 	}
-	if preview := p.preview.Bounds(); p.headerRow.X != preview.X || restore.X+restore.W != preview.X+preview.W {
-		t.Fatalf("heading and actions must meet the preview edges: %v %v over %v", p.headerRow, restore, preview)
+	if preview := p.preview.Bounds(); p.headerRow.X != preview.X+1 || restore.X+restore.W != preview.X+preview.W-ui.ScrollbarWidth-1 {
+		t.Fatalf("heading and actions must meet the columns of the file headers: %v %v over %v", p.headerRow, restore, preview)
 	}
 }
 
@@ -449,5 +449,31 @@ func TestNarrowTurnReviewOpensSingleDiffAndKeepsScope(t *testing.T) {
 	p.SetReceipts(ref.Query(), page, "")
 	if len(p.receipts.Items()) != 0 || len(p.PreviewFiles()) != 0 {
 		t.Fatal("another turn's result survived")
+	}
+}
+
+// A recorded edit outside the project has a long folder. Its name stays whole
+// in the list, and the heading keeps the name at the end of the path.
+func TestAgentEditsKeepTheFileNameOfALongPath(t *testing.T) {
+	const path = "C:/Users/someone/.crude/workspaces/fb777db91a52df30/sessions/2026-12-25_223448/tmp/agent/notes-0930.md"
+	th := theme.DefaultDark()
+	p := NewPanel(ui.NewTokenSet(th))
+	host := ui.NewHost(th, p)
+	ref := AgentRef{SessionID: "s", AgentID: "a", Name: "Afolabi", RunID: "r"}
+	p.SetMode(ModeAgent)
+	p.SetAgent(ref)
+	p.SetReceipts(ref.Query(), model.RunChangePage{Changes: []model.RunChange{{OperationID: "edit", Path: path, Source: "write_file"}}}, "")
+	p.BeginPreview("key", path, "This turn", false)
+	screen := strings.Split(paint(t, host, 120, 12), "\n")
+	divider := p.splitter.Bounds().X
+	var list, heading string
+	for _, row := range screen {
+		if cells := []rune(row); len(cells) > divider {
+			list += string(cells[:divider])
+			heading += string(cells[divider:]) + "\n"
+		}
+	}
+	if !strings.Contains(list, "notes-0930.md C:/") || !strings.Contains(heading, "notes-0930.md") {
+		t.Fatalf("the file name is cut:\n%s", strings.Join(screen, "\n"))
 	}
 }

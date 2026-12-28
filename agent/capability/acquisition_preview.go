@@ -37,7 +37,7 @@ func (s *Service) PreviewAcquisition(ctx context.Context, id string, scope capty
 	if !exists || !source.Trusted || source.Disabled {
 		return captypes.AcquisitionPreview{}, errors.New("candidate source is disabled, untrusted or unavailable")
 	}
-	resolved, err := resolveSkillDirectoryCandidate(ctx, candidate, settings.Acquisition)
+	resolved, err := resolveSkillDirectoryCandidate(s.route.Context(ctx), candidate, settings.Acquisition)
 	if err != nil {
 		return captypes.AcquisitionPreview{}, err
 	}

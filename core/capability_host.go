@@ -168,14 +168,14 @@ func (c *Connection) CapabilityHostMethod(request coreprotocol.Request) coreprot
 	if request.Method == coreprotocol.CapabilityHostRegister {
 		var empty coreprotocol.Empty
 		if err := rpccall.DecodeRequest(request, &empty); err != nil {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}
 		h.registered[request.WorkspaceID] = true
 		return rpccall.Respond(request, coreprotocol.Empty{})
 	}
 	var reply captypes.HostReply
 	if err := rpccall.DecodeRequest(request, &reply); err != nil {
-		return rpccall.Fault(request, "invalid_request", err.Error())
+		return rpccall.FaultOf(request, "invalid_request", err)
 	}
 	if len(request.Payload) > coreprotocol.CapabilityHostMaxBytes {
 		return rpccall.Fault(request, "invalid_request", "MCP reply too large")

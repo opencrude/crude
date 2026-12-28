@@ -154,6 +154,7 @@ func (w *Workspace) draftConnection(account provider.Account) (*provider.Provide
 			draftCfg.Accounts[source.ID] = source
 		}
 	}
+	draftCfg.AccountManager = provider.NewAccountManager(draftCfg.Accounts, nil).Via(w.route)
 	return draftCfg.ConnectionProvider(account.ID)
 }
 

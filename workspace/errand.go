@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"crude/agent/session"
+	"crude/types/usertext"
 )
 
 // workspaceErrandSessionKey stores the workspace's one Errand session identity.
@@ -28,7 +29,7 @@ func (w *Workspace) liveErrandSession() *Session {
 // first one. It never starts a turn.
 func (w *Workspace) PrepareErrandSession() (*InvocationLifecycleOperation, error) {
 	if w == nil || w.sessionCfg == nil {
-		return nil, errors.New("Session configuration is unavailable")
+		return nil, errSessionSettings
 	}
 	if w.sender == nil {
 		return nil, errors.New("Session event transport is unavailable")
@@ -63,7 +64,7 @@ func (w *Workspace) PrepareErrandSession() (*InvocationLifecycleOperation, error
 func (w *Workspace) EnsureErrandSession() *NewSessionResult {
 	op, err := w.PrepareErrandSession()
 	if err != nil {
-		return &NewSessionResult{Error: err.Error(), NeedsAccount: errors.Is(err, session.ErrAccountRequired), NeedsModel: errors.Is(err, session.ErrModelRequired)}
+		return &NewSessionResult{Error: err.Error(), Reason: usertext.Reason(err), NeedsAccount: errors.Is(err, session.ErrAccountRequired), NeedsModel: errors.Is(err, session.ErrModelRequired)}
 	}
 	return w.ApplyAgentSession(op.Run(context.Background()))
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/internal/network"
 	"crude/workspace/localhistory"
 
 	"crude/internal/gitplatform"
@@ -165,7 +166,7 @@ func execRemoteAtRoot(ctx context.Context, root string, env []string, args ...st
 	}
 	out, err := commandrun.RunOwnedCommand(ctx, commandrun.OwnedCommand{
 		Executable: executable, Arguments: append(gitplatform.Args(), args...), Directory: root, OutputLimit: 1 << 20,
-		Environment: append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never"), env...),
+		Environment: append(append(network.RouteOf(ctx).Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never"), env...),
 	})
 	text := strings.TrimSpace(string(out.Output))
 	if out.Truncated {
@@ -525,7 +526,7 @@ func (s *Service) ContinueOperation(ctx context.Context) error {
 		args = []string{"commit", "--no-edit"}
 	}
 	cmd := exec.CommandContext(ctx, "git", append(append(gitplatform.Args(), "-C", root), args...)...)
-	cmd.Env = append(os.Environ(), "GIT_EDITOR=true")
+	cmd.Env = append(network.RouteOf(ctx).Environ(), "GIT_EDITOR=true")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(string(out)))
 	}

@@ -33,7 +33,7 @@ func TestPaintSnapshotWide(t *testing.T) {
 	want := []string{
 		"    ◂  No kernel service",
 		"   │",
-		"    │ ▌     Title",
+		"    │ ▌     # Title",
 		"    │ ▌     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
 		"   │ ▌",
 		"    │ ▌     Some text here.",

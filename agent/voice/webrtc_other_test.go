@@ -227,12 +227,48 @@ func TestVoiceCustomGatewayKeepsItsOwnSideband(t *testing.T) {
 	}
 }
 
+// A proxy that is turned on during a call ends it: the media connection would
+// go on showing the real address.
+func TestRunningCallStopsWhenAProxyApplies(t *testing.T) {
+	c := client(t, "chatgpt", "https://voice.invalid/v1", Realtime)
+	var route network.Route
+	route.UseProxy(&network.Proxy{Mode: network.ProxyModeDirect})
+	c.http = route.Client(time.Second)
+	endpoint, err := c.endpoint(c.service.Path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &realtime{events: make(chan Event), done: make(chan struct{}), closer: func() error { return nil }}
+	call := &rtcCall{realtime: r, pc: pc, direct: func() error { return c.directMedia(endpoint) }}
+	go call.watch()
+	if err := call.direct(); err != nil {
+		t.Fatalf("a direct call was refused: %v", err)
+	}
+	route.UseProxy(&network.Proxy{Mode: network.ProxyModeCustom, URL: "http://127.0.0.1:1"})
+	if err := call.Append(make([]int16, 480)); err != errMediaProxy {
+		t.Fatalf("the call went on: %v", err)
+	}
+	// Nobody speaks: the call ends all the same, before its owner reads why.
+	for deadline := time.Now().Add(5 * time.Second); pc.ConnectionState() != webrtc.PeerConnectionStateClosed; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a silent call kept its direct connection")
+		}
+	}
+	if event := <-r.events; event.Err != errMediaProxy {
+		t.Fatalf("event = %+v", event)
+	}
+	<-r.done
+}
+
 func TestVoiceMediaRespectsProxyPolicy(t *testing.T) {
 	c := client(t, "chatgpt", "https://voice.invalid/v1", Realtime)
-	policy := network.DefaultSettings()
-	policy.ProxyMode = network.ProxyModeCustom
-	policy.ProxyURL = "http://127.0.0.1:1"
-	transport, err := network.NewTransport(policy, time.Second)
+	var route network.Route
+	route.UseProxy(&network.Proxy{Mode: network.ProxyModeCustom, URL: "http://127.0.0.1:1"})
+	transport, err := route.Transport(time.Second, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

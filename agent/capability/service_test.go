@@ -39,7 +39,7 @@ func capabilityFixture(t *testing.T) (*Service, captypes.Settings, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	service, err := New(root, filepath.Join(t.TempDir(), "artifacts"), db)
+	service, err := New(root, filepath.Join(t.TempDir(), "artifacts"), db, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

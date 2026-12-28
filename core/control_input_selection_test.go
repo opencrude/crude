@@ -88,7 +88,7 @@ func TestControlInputCapturesSelectedExecutionForFreshSend(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	var admitted coreprotocol.InputResult
-	if err := c.Call(ctx, attached.WorkspaceID, coreprotocol.SubmitControlInput, &coreprotocol.ControlInputRequest{ControlRequestID: envelope.Request.ID, SessionID: created.SessionID, AgentID: created.OrchID, DraftEpoch: epoch, DraftRevision: revision, Text: "Read disk.txt in the selected execution."}, &admitted); err != nil || admitted.Error != "" || admitted.Status != session.InputAdmissionAccepted {
+	if err := c.Call(ctx, attached.WorkspaceID, coreprotocol.SubmitControlInput, &coreprotocol.ControlInputRequest{ControlRequestID: envelope.Request.ID, SessionID: created.SessionID, AgentID: created.OrchID, DraftEpoch: epoch, DraftRevision: revision, Text: "Read disk.txt in the selected execution."}, &admitted); err != nil || admitted.Error != nil || admitted.Status != session.InputAdmissionAccepted {
 		t.Fatal(admitted, err)
 	}
 	if err := c.ReplyControl(ctx, attached.WorkspaceID, control.Result{RequestID: envelope.Request.ID, OperationID: envelope.Request.ID, State: control.Applied}); err != nil {

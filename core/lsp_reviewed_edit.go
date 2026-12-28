@@ -28,7 +28,7 @@ func (a *actor) prepareReviewedLSP(request coreprotocol.Request) (func(context.C
 	owner := document.Owner{ClientID: request.Owner.ClientID, Epoch: request.Owner.Epoch}
 	bad := func(err error) (func(context.Context) coreprotocol.Response, bool) {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
 	if request.Method == coreprotocol.LSPPrepareRename {
@@ -40,9 +40,9 @@ func (a *actor) prepareReviewedLSP(request coreprotocol.Request) (func(context.C
 			preview, err := w.PrepareLSPRename(ctx, owner, in.Source, in.Line, in.Col, in.NewName)
 			if err != nil {
 				if errors.Is(err, localhistory.ErrBackupUnavailable) {
-					return rpccall.Fault(request, coreprotocol.FaultBackupUnavailable, err.Error())
+					return rpccall.FaultOf(request, coreprotocol.FaultBackupUnavailable, err)
 				}
-				return rpccall.Fault(request, "review_failed", err.Error())
+				return rpccall.FaultOf(request, "review_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.ReviewedEditReply{Preview: preview})
 		}, true
@@ -63,13 +63,13 @@ func (a *actor) prepareReviewedLSP(request coreprotocol.Request) (func(context.C
 		}
 		if request.Method == coreprotocol.ReviewedEditRelease {
 			if err := docs.ReleaseReviewedEdit(owner, in.ID, in.Digest); err != nil {
-				return rpccall.Fault(request, "review_failed", err.Error())
+				return rpccall.FaultOf(request, "review_failed", err)
 			}
 			return rpccall.Respond(request, coreprotocol.ReviewedEditReply{})
 		}
 		result, err := docs.InspectReviewedEdit(ctx, owner, in.ID, in.Digest)
 		if err != nil {
-			return rpccall.Fault(request, "review_failed", err.Error())
+			return rpccall.FaultOf(request, "review_failed", err)
 		}
 		return rpccall.Respond(request, coreprotocol.ReviewedEditReply{Result: result})
 	}, true

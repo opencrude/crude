@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"crude/internal/network"
 	"crude/types/command"
 )
 
@@ -20,6 +21,14 @@ func (m *Manager) SetShell(resolve func() command.Shell) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.shell = resolve
+}
+
+// SetRoute gives this manager's commands the proxy of route. It is read for
+// each command, so a settings change applies to the next one.
+func (m *Manager) SetRoute(route *network.Route) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.route = route
 }
 
 // resolveShell must not be called with m.mu held: the resolver reads its
@@ -57,7 +66,7 @@ func shellCommand(ctx context.Context, shell command.Shell, line, cwd, tempDir s
 		}
 		return nil, nil, errors.New("agent commands cannot run because no command shell was found on this computer")
 	}
-	environment := commandEnvironmentWithTemp(nil, tempDir)
+	environment := commandEnvironmentWithTemp(network.RouteOf(ctx).Environ(), tempDir)
 	var c *exec.Cmd
 	cleanup := func() {}
 	switch shell.Syntax {

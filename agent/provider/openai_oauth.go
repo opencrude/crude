@@ -89,7 +89,10 @@ func (e *ChatGPTSignInError) Error() string { return e.Msg }
 // OpenAI authorize endpoint, waits for the redirect, and exchanges the code for
 // tokens. It blocks until the flow completes, the context is cancelled, or the
 // callback wait times out (5 minutes).
-func SignInWithChatGPT(ctx context.Context) (*OAuthCredentials, error) {
+//
+// redeem exchanges the code. The caller does it where the account will be
+// used, so the service sees one address for the sign-in and the requests.
+func SignInWithChatGPT(ctx context.Context, redeem func(context.Context, ChatGPTCode) (*OAuthCredentials, error)) (*OAuthCredentials, error) {
 	select {
 	case signInGate <- struct{}{}:
 		defer func() { <-signInGate }()
@@ -122,11 +125,19 @@ func SignInWithChatGPT(ctx context.Context) (*OAuthCredentials, error) {
 		return nil, err
 	}
 
-	creds, err := exchangeCode(ctx, code, redirectURI, verifier)
-	if err != nil {
-		return nil, err
-	}
-	return creds, nil
+	return redeem(ctx, ChatGPTCode{Code: code, RedirectURI: redirectURI, Verifier: verifier})
+}
+
+// ChatGPTCode is the browser's answer to a sign-in. It works once.
+type ChatGPTCode struct {
+	Code        string
+	RedirectURI string
+	Verifier    string
+}
+
+// RedeemChatGPTCode exchanges the code for tokens over the route of ctx.
+func RedeemChatGPTCode(ctx context.Context, code ChatGPTCode) (*OAuthCredentials, error) {
+	return exchangeCode(ctx, code.Code, code.RedirectURI, code.Verifier)
 }
 
 // RefreshOpenAIToken exchanges a refresh token for a fresh access token. A
@@ -190,7 +201,7 @@ func postTokenRequest(ctx context.Context, form url.Values) (*OAuthCredentials, 
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 
-	client := network.NewClient(30 * time.Second)
+	client := network.RouteOf(ctx).Client(30 * time.Second)
 	defer client.CloseIdleConnections()
 	resp, err := client.Do(req)
 	if err != nil {

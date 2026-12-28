@@ -416,7 +416,7 @@ func (g *gitFeature) cancelPreparation() {
 // drainGitSyntax lexes the files in view in every Git comparison document,
 // one job at a time. Files nobody looks at are never lexed.
 func (m *App) drainGitSyntax() tea.Cmd {
-	if m.git.syntaxBusy || m.git.panel == nil || m.asyncIOStopped.Load() {
+	if m.git.syntaxBusy || m.asyncIOStopped.Load() {
 		return nil
 	}
 	var jobs []gitdiff.SyntaxJob
@@ -451,6 +451,11 @@ func (m *App) applyGitSyntax(msg gitSyntaxMsg) {
 		result.Apply()
 	}
 	if msg.workspace == m.workspaces.switchGen.Load() {
+		if m.windowManager != nil && len(m.windowDiffDocuments()) > 0 {
+			for _, fw := range m.windowManager.Windows() {
+				fw.MarkContentDirty()
+			}
+		}
 		m.forceFrame()
 	}
 }
@@ -470,5 +475,5 @@ func (m *App) gitComparisonDocuments() []*gitdiff.Document {
 	if m.history.panel != nil {
 		documents = append(documents, m.history.panel.PreviewDocument())
 	}
-	return documents
+	return append(documents, m.windowDiffDocuments()...)
 }

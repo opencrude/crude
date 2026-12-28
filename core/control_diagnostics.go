@@ -54,12 +54,12 @@ func (c *Connection) dispatchDiagnostics(ctx context.Context, request coreprotoc
 		if request.Method == coreprotocol.CorePerformanceInspect {
 			var in coreprotocol.PerformanceInspectRequest
 			if err := rpccall.DecodeRequest(request, &in); err != nil {
-				ready <- rpccall.Fault(request, "invalid_request", err.Error())
+				ready <- rpccall.FaultOf(request, "invalid_request", err)
 				return
 			}
 			page, err := performanceInspection(ctx, &c.runtime.inspections, inspectionOwner(c.Owner, request.WorkspaceID, "performance.core"), in, "core")
 			if err != nil {
-				ready <- rpccall.Fault(request, "inspection_failed", err.Error())
+				ready <- rpccall.FaultOf(request, "inspection_failed", err)
 				return
 			}
 			ready <- rpccall.Respond(request, page)
@@ -67,12 +67,12 @@ func (c *Connection) dispatchDiagnostics(ctx context.Context, request coreprotoc
 		}
 		var in coreprotocol.DiagnosticsInspectRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			ready <- rpccall.Fault(request, "invalid_request", err.Error())
+			ready <- rpccall.FaultOf(request, "invalid_request", err)
 			return
 		}
 		page, err := c.runtime.InspectDiagnostics(ctx, &c.runtime.inspections, c.Owner, request.WorkspaceID, in.Page)
 		if err != nil {
-			ready <- rpccall.Fault(request, "inspection_failed", err.Error())
+			ready <- rpccall.FaultOf(request, "inspection_failed", err)
 			return
 		}
 		ready <- rpccall.Respond(request, page)

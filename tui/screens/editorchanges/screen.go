@@ -1,81 +1,60 @@
-// Package editorchanges presents a read-only hunk through the native editor.
+// Package editorchanges shows one change of the open file with the shared diff
+// document, and steps through the others.
 package editorchanges
 
 import (
-	"fmt"
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
+
 	"crude/text/textdiff"
-	"crude/tui/editor"
-	"crude/tui/screens/shelleditor"
+	"crude/tui/screens/gitdiff"
 	"crude/tui/surface"
-	"crude/tui/theme"
 	"crude/tui/ui"
 )
 
-const ScreenID ui.ComponentID = "editor-changes"
+const (
+	// ScreenID identifies the comparison of a draft with its file.
+	ScreenID ui.ComponentID = "editor-changes"
+	// DocumentID is the change itself: it takes the keyboard focus.
+	DocumentID ui.ComponentID = "editor-changes/document"
+)
 
+// NavigateMsg asks the owner of Target for the next or the previous change.
 type NavigateMsg struct {
 	Target *Screen
 	Delta  int
 }
 
+// Screen is the body of the window that shows the change.
 type Screen struct {
 	ui.Base
-	preview  *editor.Editor
-	area     *shelleditor.Screen
+	name     string
+	document *gitdiff.Document
 	actions  *ui.ActionBar
-	th       *theme.Theme
-	baseline string
 }
 
-// New builds the change screen for one hunk against a baseline.
-func New(th *theme.Theme, hunk textdiff.Hunk, baseline string) *Screen {
-	s := &Screen{Base: ui.NewBase(ScreenID), th: th, baseline: baseline, area: shelleditor.New(th)}
-	s.actions = ui.NewActionBar("editor-changes/actions", ui.NewTokenSet(th),
+// New shows one change of the file called name.
+func New(tokens *ui.TokenSet, name string, hunk textdiff.Hunk) *Screen {
+	s := &Screen{Base: ui.NewBase(ScreenID), name: name, document: gitdiff.New(DocumentID, tokens)}
+	s.document.SetReviewOnly(ui.ColorPopupBg)
+	s.actions = ui.NewActionBar("editor-changes/actions", tokens,
 		ui.ActionBarButton{ID: "editor-changes/previous", Label: "Previous change", Action: "changes.previous", Enabled: true},
 		ui.ActionBarButton{ID: "editor-changes/next", Label: "Next change", Action: "changes.next", Enabled: true})
 	s.SetHunk(hunk)
 	return s
 }
 
-// SetHunk shows one hunk as a unified diff against the baseline.
+// SetHunk shows another change of the same file.
 func (s *Screen) SetHunk(hunk textdiff.Hunk) {
-	baseline := s.baseline
-	if baseline == "" {
-		baseline = "HEAD"
-	}
-	var text strings.Builder
-	fmt.Fprintf(&text, "@@ %s %d,%d -> Buffer %d,%d @@\n", baseline, hunk.OldStart+1, len(hunk.OldLines), hunk.NewStart+1, len(hunk.NewLines))
-	for _, part := range []struct {
-		sign  byte
-		start int
-		lines []string
-	}{
-		{'-', hunk.OldStart, hunk.OldLines}, {'+', hunk.NewStart, hunk.NewLines},
-	} {
-		for i, line := range part.lines {
-			fmt.Fprintf(&text, "%c %5d  %s", part.sign, part.start+i+1, line)
-			if !strings.HasSuffix(line, "\n") {
-				text.WriteString("\n\\ No newline at end of file\n")
-			}
-		}
-	}
-	if s.preview != nil {
-		s.preview.Close()
-	}
-	s.preview = editor.NewPreview(s.th, "changes.diff", text.String(), 1)
-	s.preview.SetLineNumbers(false)
-	s.area.Bind(s.preview)
+	s.document.SetFiles([]gitdiff.File{gitdiff.HunkFile(s.name, hunk)})
 }
 
-func (s *Screen) Close() { s.preview.Close() }
+// ComparisonDocuments is the document of the change.
+func (s *Screen) ComparisonDocuments() []*gitdiff.Document { return []*gitdiff.Document{s.document} }
 
-func (s *Screen) SyntaxEditor() *editor.Editor { return s.preview }
-func (s *Screen) Children() []ui.Component     { return []ui.Component{s.area, s.actions} }
+// Children returns the comparison and its buttons.
+func (s *Screen) Children() []ui.Component { return []ui.Component{s.document, s.actions} }
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
-	s.area.SetTokens(tokens)
+	s.document.SetTokens(tokens)
 	s.actions.SetTokens(tokens)
 }
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
@@ -83,7 +62,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 }
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	s.area.Layout(ctx, ui.Rect{W: r.W, H: max(0, r.H-1)})
+	s.document.Layout(ctx, ui.Rect{W: r.W, H: max(0, r.H-1)})
 	s.actions.Layout(ctx, ui.Rect{Y: max(0, r.H-1), W: r.W, H: min(1, r.H)})
 }
 func (s *Screen) Paint(*surface.CellBuffer, int, int, ui.PaintContext) {}

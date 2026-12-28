@@ -50,7 +50,7 @@ func (a *actor) prepareCoreRestart(request coreprotocol.Request) (func(context.C
 	}
 	fail := func(err error) (func(context.Context) coreprotocol.Response, bool) {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "handover_refused", err.Error())
+			return rpccall.FaultOf(request, "handover_refused", err)
 		}, true
 	}
 	client, err := a.coreRestartClient(request)
@@ -144,7 +144,7 @@ func (a *actor) prepareCoreRestart(request coreprotocol.Request) (func(context.C
 				return rpccall.Fault(request, "handover_refused", "restart control settled before reservation")
 			}
 			if _, err := a.controlCallerContext(ctx, original.Caller, original.Target); err != nil {
-				return rpccall.Fault(request, "handover_refused", err.Error())
+				return rpccall.FaultOf(request, "handover_refused", err)
 			}
 			member, memberErr := a.ws.Collaboration.Agent(ctx, original.Caller.AgentID)
 			if memberErr != nil || member.Presence != collaboration.RuntimeAttached || member.CurrentRunID != original.Caller.RunID {
@@ -207,7 +207,7 @@ func (a *actor) prepareCoreRestart(request coreprotocol.Request) (func(context.C
 			}
 		}
 		if err != nil {
-			return rpccall.Fault(request, "handover_refused", err.Error())
+			return rpccall.FaultOf(request, "handover_refused", err)
 		}
 		return rpccall.Respond(request, coreprotocol.CoreRestartResult{State: state})
 	}

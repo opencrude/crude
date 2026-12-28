@@ -45,7 +45,7 @@ func TestSessionCapabilityGateAppliesToRunningAgent(test *testing.T) {
 	}
 	defer func() { _ = database.Close() }()
 	database.SetMaxOpenConns(1)
-	runtime, err := capability.New(root, filepath.Join(test.TempDir(), "artifacts"), database)
+	runtime, err := capability.New(root, filepath.Join(test.TempDir(), "artifacts"), database, nil)
 	if err != nil {
 		test.Fatal(err)
 	}

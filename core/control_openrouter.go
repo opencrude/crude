@@ -203,11 +203,11 @@ func (a *actor) prepareControlOpenRouter(in control.Request, owner coreprotocol.
 			if response.Error.Code == "stale_revision" {
 				message = "The account changed. Inspect it again before you change a rule."
 			}
-			return rpccall.Fault(rpc, response.Error.Code, message)
+			return rpccall.FaultOf(rpc, response.Error.Code, usertext.InputError(message))
 		}
 		view, ok := resultValue[coreprotocol.AccountView](response)
 		if !ok {
-			return rpccall.Fault(rpc, "operation_failed", "Crude could not read the saved rule. Inspect the account before you change it.")
+			return rpccall.FaultOf(rpc, "operation_failed", usertext.InputError("Crude could not read the saved rule. Inspect the account before you change it."))
 		}
 		identity := openRouterAccount{ID: view.ID, Label: view.Label, Revision: view.Revision}
 		response.Value = projectOpenRouterRules(identity, view.Connection.OpenRouter, modelID, false)

@@ -262,7 +262,7 @@ func (f renameConnectedFixture) preview(t *testing.T) livedoc.ReviewedEditPrevie
 	}
 	p := one.app.lsp.popup.EditPreview.request.preview
 	paint := ansi.Strip(one.app.View().RenderContent())
-	for _, want := range []string{"Review rename", "Apply rename", "Cancel", "- var old = 1", "+ var new = 1", "Local History"} {
+	for _, want := range []string{"Review rename", "Apply rename", "Cancel", "− var old = 1", "+ var new = 1", "Local History"} {
 		if !strings.Contains(paint, want) {
 			t.Fatalf("immutable review does not paint %q:\n%s", want, paint)
 		}

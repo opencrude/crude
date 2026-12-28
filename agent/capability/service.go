@@ -18,6 +18,7 @@ import (
 	"crude/agent/mcpclient"
 	"crude/agent/skills"
 	"crude/agent/webmcp"
+	"crude/internal/network"
 	captypes "crude/types/capability"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -36,6 +37,7 @@ func init() {
 }
 
 type Service struct {
+	route            *network.Route
 	mu               sync.RWMutex
 	configureMu      sync.Mutex
 	publishMu        sync.Mutex
@@ -67,8 +69,10 @@ type Service struct {
 	attention       func(captypes.Entry)
 }
 
-func New(root, cache string, db *sql.DB) (*Service, error) {
-	service := &Service{root: root, cache: cache, db: db, settings: captypes.Normalize(captypes.Settings{}), entries: make(map[string]captypes.Entry), skills: make(map[string]skills.Skill), bindings: make(map[string]map[string]binding)}
+// New creates the capability service of a workspace. route is how its MCP
+// servers, web tools and downloads reach the network.
+func New(root, cache string, db *sql.DB, route *network.Route) (*Service, error) {
+	service := &Service{route: route, root: root, cache: cache, db: db, settings: captypes.Normalize(captypes.Settings{}), entries: make(map[string]captypes.Entry), skills: make(map[string]skills.Skill), bindings: make(map[string]map[string]binding)}
 	service.clients = service.newMCPManager(root)
 	service.clients.SetCredentialDirectory(filepath.Join(filepath.Dir(cache), "credentials"))
 	service.launches = make(map[string]map[string]string)
@@ -90,10 +94,10 @@ func New(root, cache string, db *sql.DB) (*Service, error) {
 }
 
 func (s *Service) newMCPManager(root string) *mcpclient.Manager {
-	clients := mcpclient.New(root)
+	clients := mcpclient.New(root, s.route)
 	s.connectAttentionSink(clients, s.attention)
 	clients.SetBuiltinFactory(captypes.WebConnectionID, func(lookup func(string) string, maxResultBytes int) (*mcp.Server, map[string]captypes.Effect) {
-		return webmcp.NewWithSearchMethods(lookup, maxResultBytes, s.webSearchMethods)
+		return webmcp.NewWithSearchMethods(lookup, maxResultBytes, s.route, s.webSearchMethods)
 	})
 	return clients
 }

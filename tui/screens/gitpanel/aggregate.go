@@ -170,6 +170,7 @@ func newAllChangesList(owner *Panel) *allChangesList {
 	list := &allChangesList{Base: ui.NewBase(AllChangesID), owner: owner, folded: map[string]bool{}, checked: map[string]map[string]bool{}, scroll: ui.NewScrollModel(), hover: -1, lastRow: -1}
 	list.bar = ui.NewScrollbarControl(ui.NewID(AllChangesID, "scrollbar"), list.scroll, owner.tokens)
 	list.bar.SetSurfaceBackground(ui.ColorBg)
+	list.bar.SetPointerTargetSize(ui.ScrollbarWidth)
 	return list
 }
 
@@ -407,9 +408,9 @@ func (list *allChangesList) rowActions(index int) []ui.RowButton {
 	case gitrepo.AreaStaged:
 		stage.Action, stage.Label = ActionUnstageRepositories, "Unstage"
 	case gitrepo.AreaWorking:
-		return list.owner.placeRowActions(list.Bounds().W, list.bar, stage, list.owner.discardButton(ActionDiscardRepositoryChange))
+		return list.owner.placeRowActions(list.Bounds().W, stage, list.owner.discardButton(ActionDiscardRepositoryChange))
 	}
-	return list.owner.placeRowActions(list.Bounds().W, list.bar, stage)
+	return list.owner.placeRowActions(list.Bounds().W, stage)
 }
 
 func (list *allChangesList) actionsShown(index int) bool {
@@ -522,29 +523,20 @@ func (list *allChangesList) paintRow(buf *surface.CellBuffer, x, y, width, index
 	code := item.change.Code
 	buf.WriteString(x+changeCodeX, y, rendering.TruncateVisual(code, min(2, max(0, width-changeCodeX)), ""), tokens.Color(gitdiff.CodeRole(code, item.change.Area)), fill, cell.AttrBold)
 	if item.change.Area == gitrepo.AreaStaged && len(actions) == 0 {
-		if label := "Staged"; rendering.VisibleWidth(label)+changeTextX+12 <= limit {
-			limit -= rendering.VisibleWidth(label) + 1
-			buf.WriteString(x+limit+1, y, label, muted, fill, 0)
-			limit--
+		// The word ends where the actions of the other rows do.
+		if at := actionEnd(list.Bounds().W) - rendering.VisibleWidth("Staged"); at >= changeTextX+12 {
+			buf.WriteString(x+at, y, "Staged", muted, fill, 0)
+			limit = at - 1
 		}
 	}
-	name, dir := gitdiff.SplitPath(item.change.Path)
-	col := changeTextX
-	iconInk := cell.NoColor
+	iconInk, attr := cell.NoColor, cell.Attrs(0)
 	if state == ui.StateFocused {
 		iconInk = ink
 	}
-	col += tokens.PaintFileIcon(buf, x+col, y, limit-col, name, iconInk, fill)
-	nameText := rendering.TruncateVisual(name, max(0, limit-col), "…")
-	attr := cell.Attrs(0)
 	if index == list.selected {
 		attr = cell.AttrBold
 	}
-	buf.WriteString(x+col, y, nameText, ink, fill, attr)
-	col += rendering.VisibleWidth(nameText) + 1
-	if dir != "" && col < limit {
-		buf.WriteString(x+col, y, rendering.TruncateVisual(dir, limit-col, "…"), muted, fill, 0)
-	}
+	gitdiff.PaintPath(buf, x+changeTextX, y, x+limit, tokens, item.change.Path, ink, iconInk, muted, fill, attr)
 	for _, action := range actions {
 		action.Paint(buf, x, y, tokens, fill, ui.ResolveControlState(false, false, false, false, hovered && action.ActionAt(list.hoverX, 0) != ""))
 	}

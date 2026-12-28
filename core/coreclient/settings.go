@@ -2,6 +2,7 @@ package coreclient
 
 import (
 	"context"
+	"crude/agent/provider"
 	"crude/core/coreprotocol"
 )
 
@@ -51,6 +52,22 @@ func (v *WorkspaceView) QueryAccountModels(ctx context.Context, input coreprotoc
 func (v *WorkspaceView) QueryAgentSessions(ctx context.Context, input coreprotocol.AccountAgentSessionsRequest) (coreprotocol.AccountAgentSessionsResult, error) {
 	var out coreprotocol.AccountAgentSessionsResult
 	err := v.Client.Call(ctx, v.ID, coreprotocol.AccountAgentSessions, &input, &out)
+	return out, err
+}
+
+// RedeemChatGPTCode finishes a browser sign-in in the core.
+func (v *WorkspaceView) RedeemChatGPTCode(ctx context.Context, code provider.ChatGPTCode) (*provider.OAuthCredentials, error) {
+	var out coreprotocol.AccountSignInResult
+	if err := v.Client.Call(ctx, v.ID, coreprotocol.AccountRedeemSignIn, &coreprotocol.AccountSignInRequest{Code: code.Code, RedirectURI: code.RedirectURI, Verifier: code.Verifier}, &out); err != nil {
+		return nil, err
+	}
+	return &out.OAuth, nil
+}
+
+// QueryProxyCheck tries a proxy choice in the core.
+func (v *WorkspaceView) QueryProxyCheck(ctx context.Context, input coreprotocol.ProxyCheckRequest) (coreprotocol.ProxyCheckResult, error) {
+	var out coreprotocol.ProxyCheckResult
+	err := v.Client.Call(ctx, v.ID, coreprotocol.ProxyCheck, &input, &out)
 	return out, err
 }
 

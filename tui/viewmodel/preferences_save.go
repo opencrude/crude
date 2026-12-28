@@ -77,6 +77,7 @@ func (m *App) applyPreferencesSaved(message preferencesSavedMsg) tea.Cmd {
 	body := m.settingsOwner(message.target)
 	if message.result.Err != nil {
 		m.settings.scopeAfterWrite = ""
+		delete(m.settings.closeAfterWrite, message.target)
 		if m.Feedback != nil {
 			m.Feedback.NotifyFailure("Could not save the settings", message.result.Err)
 		}
@@ -125,6 +126,9 @@ func (m *App) applyPreferencesSaved(message preferencesSavedMsg) tea.Cmd {
 	m.continueOnboardingErrand(message.target, body)
 	if scope := m.settings.scopeAfterWrite; scope != "" && len(m.settings.saves) == 0 {
 		m.changeSettingsScope(scope, true)
+	}
+	if m.settings.closeAfterWrite[message.target] && !message.target.Saving() {
+		m.closeSettingsPage(message.target)
 	}
 	return next
 }

@@ -183,7 +183,7 @@ func (m *nativeLSPCapture) observe() error {
 		want := fmt.Sprintf("%x", sha256.Sum256([]byte("package journey\n\nvar value = 42\n")))
 		if m.App.lsp.codeActions != nil || p == nil || len(p.request.preview.Files) != 1 ||
 			p.request.preview.Files[0].AfterSHA256 != want || !strings.Contains(paint, "Apply changes") ||
-			!strings.Contains(paint, "- import \"fmt\"") {
+			!strings.Contains(paint, "− import \"fmt\"") {
 			return fmt.Errorf("choosing the action did not show the actual import-removal review")
 		}
 		for _, word := range []string{"SHA-256", "canonical", "UTF-16", "(literal)", "Action title"} {

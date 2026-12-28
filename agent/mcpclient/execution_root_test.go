@@ -46,7 +46,7 @@ func TestOfficialSDKBindsCwdWithoutRebasingAbsoluteDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, directory := range []string{"", "relative", absolute} {
-			manager := New(root)
+			manager := New(root, nil)
 			t.Setenv("CRUDE_EXECUTION_ROOT_HELPER", "execution-root-helper-enabled")
 			config := captypes.ConnectionConfig{ID: "root", Name: "Root fixture", Transport: "stdio", Command: executable, Args: []string{"-test.run=^TestExecutionRootStdioHelper$"}, RequiredEnv: []string{"CRUDE_EXECUTION_ROOT_HELPER"}, Directory: directory, LaunchApproved: true}
 			manager.Configure(map[string]captypes.ConnectionConfig{"root": config})

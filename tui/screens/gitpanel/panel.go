@@ -210,6 +210,7 @@ type Panel struct {
 	statusRow        ui.Rect
 	selectionRow     ui.Rect
 	staleRow         ui.Rect
+	stagedNote       ui.Rect // names the state in a list toolbar with no choices
 }
 
 func New(th *theme.Theme) *Panel {
@@ -233,7 +234,7 @@ func New(th *theme.Theme) *Panel {
 	panel.selectAll.SetSwitchChrome(true)
 	panel.selectAll.SetSurfaceBackground(ui.ColorBg)
 	panel.stageSelected = ui.NewButton(StageSelectedID, "Stage selected", actionStageChecked)
-	panel.stageSelected.SetVariant(ui.VariantPrimary)
+	panel.stageSelected.SetVariant(ui.VariantSecondary) // as Stage in a row; Commit leads
 	panel.unstageSelected = ui.NewButton(UnstageSelectedID, "Unstage selected", actionUnstageChecked)
 	panel.unstageSelected.SetVariant(ui.VariantSecondary)
 	panel.reviewAll = ui.NewButton(ReviewID, "Review all", ActionReview)
@@ -1186,6 +1187,9 @@ func (panel *Panel) syncPreview() {
 	change, ok := panel.list.selectedChange()
 	if !ok {
 		text, _ := panel.emptyChangesText()
+		if len(panel.list.entries) > 0 {
+			text = "Select a file to see its changes." // the cursor is on a section
+		}
 		panel.preview.SetEmptyText(text)
 		panel.preview.SetFiles(nil)
 		return
@@ -1350,7 +1354,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	panel.tabs.Layout(ctx, ui.Rect{W: max(0, width-panel.dockHeaderInset), H: min(ui.StripHeight, height)})
 	top := min(ui.StripHeight, height)
 	bodyH := max(0, height-top)
-	panel.staleRow = ui.Rect{}
+	panel.staleRow, panel.stagedNote = ui.Rect{}, ui.Rect{}
 	if panel.statusStale && bodyH > 0 && (panel.mode != ModeChanges || !panel.allChanges) {
 		panel.staleRow = ui.Rect{X: 1, Y: top, W: max(0, width-2), H: 1}
 		top++
@@ -1381,7 +1385,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		leftW = left.W
 	}
 	// Row one of the body is the repository status line in every mode.
-	panel.statusRow = ui.Rect{X: contentX + 1, Y: top, W: max(0, leftW-2), H: min(1, bodyH)}
+	panel.statusRow = ui.Rect{X: contentX + 1, Y: top, W: max(0, actionEnd(leftW)-1), H: min(1, bodyH)}
 	formTop := top
 	buttonsY, buttonH, statusRows := top, 1, panel.statusRow.H
 	if ctx.Phone() {
@@ -1441,9 +1445,9 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	case ModeChanges:
 		// Every repository uses the same message, buttons and selection
 		// bar as one repository; only the list and its actions differ.
-		inner := ui.Rect{X: contentX + 1, W: max(0, leftW-2)}
+		inner := ui.Rect{X: contentX + 1, W: max(0, actionEnd(leftW)-1)}
 		// A phone's dock already puts the panel on the phone margins.
-		selectionX, selectionW := contentX+1, leftW-1
+		selectionX, selectionW := inner.X, inner.W
 		if ctx.Phone() && !panel.allChanges {
 			selectionX, selectionW = contentX, leftW
 		}
@@ -1513,6 +1517,12 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 				r.Y += y
 				item.control.Layout(ctx, r)
 			}
+			if !ctx.Phone() && panel.allStaged() {
+				panel.stagedNote = ui.Rect{X: inner.X, Y: y, W: inner.W, H: 1}
+				if review := panel.reviewAll.Bounds(); !review.Empty() {
+					panel.stagedNote.W = review.X - inner.X - 1
+				}
+			}
 			y += selectionRows
 		}
 		if panel.allChanges {
@@ -1529,14 +1539,15 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			ui.LayoutSearchRow(ctx, ui.Rect{Y: y + 1, W: leftW, H: ui.PhoneTargetRows}, panel.logSearch, panel.logFilters)
 			y += 1 + ui.PhoneTargetRows
 		} else if height-y >= 2 && listW >= 8 {
-			searchW := listW
+			searchW := max(0, actionEnd(leftW)-1)
 			// Leave room for the count without resizing the search field.
-			filterW := min(listW, max(ui.ButtonWidth("Y 8"), panel.logFilters.Measure(ctx, ui.Loose(listW, 1)).W))
+			ownW := panel.logFilters.Measure(ctx, ui.Loose(listW, 1)).W
+			filterW := min(listW, max(ui.ButtonWidth("Y 8"), ownW))
 			if searchW-filterW >= 15 {
 				searchW -= filterW + 1
-				panel.logFilters.Layout(ctx, ui.Rect{X: contentX + searchW + 1, Y: y, W: filterW, H: 1})
+				panel.logFilters.Layout(ctx, ui.Rect{X: contentX + actionEnd(leftW) - ownW, Y: y, W: ownW, H: 1})
 			}
-			panel.logSearch.Layout(ctx, ui.Rect{X: contentX, Y: y, W: searchW, H: 1})
+			panel.logSearch.Layout(ctx, ui.Rect{X: contentX + 1, Y: y, W: searchW, H: 1})
 			y++
 		}
 		listH := max(0, height-y)
@@ -1577,6 +1588,9 @@ func (panel *Panel) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.
 			text = full
 		}
 		buf.WriteString(x+row.X, y+row.Y, rendering.TruncateVisual(text, row.W, "…"), tokens.Color(ui.ColorWarning), bg, 0)
+	}
+	if row := panel.stagedNote; !row.Empty() && panel.allStaged() {
+		buf.WriteString(x+row.X, y+row.Y, rendering.TruncateVisual("All files are staged", row.W, "…"), tokens.Color(ui.ColorMuted), bg, 0)
 	}
 	panel.selectionHeader().Paint(buf, x, y, panel.selectionRow, tokens)
 	panel.paintStatus(buf, x, y)

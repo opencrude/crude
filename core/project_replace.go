@@ -17,7 +17,7 @@ func (a *actor) prepareProjectReplace(request coreprotocol.Request) (func(contex
 	var input coreprotocol.ProjectReplaceRequest
 	if err := rpccall.DecodeRequest(request, &input); err != nil {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
 	root, docs := a.ws.RootPath, a.ws.LiveDocuments
@@ -27,12 +27,12 @@ func (a *actor) prepareProjectReplace(request coreprotocol.Request) (func(contex
 		}
 		matches, err := input.Search.Matches()
 		if err != nil {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}
 		for i := range matches {
 			p, err := workspaceFilePath(root, matches[i].Path, false)
 			if err != nil {
-				return rpccall.Fault(request, "files_failed", err.Error())
+				return rpccall.FaultOf(request, "files_failed", err)
 			}
 			matches[i].Path = p
 		}
@@ -55,7 +55,7 @@ func (a *actor) prepareProjectReplace(request coreprotocol.Request) (func(contex
 			return chunk.Data, nil
 		}, rpccall.MaxResultBytes)
 		if err != nil {
-			return rpccall.Fault(request, "files_failed", err.Error())
+			return rpccall.FaultOf(request, "files_failed", err)
 		}
 		return rpccall.Respond(request, coreprotocol.ProjectReplaceResult{Edits: edits, Skipped: skipped})
 	}, true

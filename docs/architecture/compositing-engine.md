@@ -1113,6 +1113,11 @@ capability probe sends a Kitty feature query (`e=T,U=1`) and a transparent
 one-pixel virtual placement with separate reply IDs, a bounded timeout and
 exact-ID cleanup.
 
+tmux advertises Sixel for every terminal behind it, replaces a picture that the
+terminal cannot draw with text, and erases a picture at the next text on its
+rows. Crude recognizes tmux by its VT100 answer or `TMUX` and does not use Sixel
+there; Kitty placeholders still pass through. Headings and pictures then use
+text and cells.
 Sixel support is DA1 feature 4, with a separate bounded probe lifetime; a rejected
 or timed-out Kitty query does not disable Sixel. When both protocols answer,
 prefer Kitty only with explicit Unicode placeholder support. An upload can

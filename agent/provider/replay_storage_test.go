@@ -35,6 +35,7 @@ func TestProviderReplayProofSurvivesContextEncoding(t *testing.T) {
 			if before != after || len(projected[2].ProviderItems) != 1 {
 				t.Fatal("SQLite message encoding changed the accepted replay prefix")
 			}
+			ProveChain("scope", true)
 			plan := PlanResponseContinuation(&ChatRequest{Messages: projected, ResponseContinuationScope: "scope"})
 			if plan.PreviousResponseID != "accepted" || plan.Start != 3 {
 				t.Fatalf("reopened request lost its stored anchor: %+v", plan)

@@ -308,9 +308,18 @@ budget, and it shows a trace, not a document.
   Mermaid diagram family with the dagre and Cytoscape layouts (not the
   EPL-licensed ELK layout) and outlines labels with DejaVu fonts. It takes the
   theme's colors unless the diagram picks its own theme. Pictures come through
-  the same cache and draw through Kitty, Sixel or half-block cells. Without
-  native pictures, math shows as Unicode text (`tui/mathtext`). A formula or
-  diagram that fails to draw shows its source and the error.
+  the same cache and draw through Kitty or Sixel. A formula or diagram that
+  fails, or takes longer than one minute, shows its source and the error.
+- **Nothing is ever a gap.** One decision, `terminalGraphics`, says what the
+  terminal can draw, and every screen follows it. It believes only an answer
+  from the terminal that draws, not from tmux in between. A drawing that is
+  mostly text needs real pixels, so without native pictures it stays written:
+  headings keep their Markdown marks (`##`), math becomes Unicode text
+  (`tui/mathtext`), and Mermaid and Typst show their source. Photos use
+  half-block cells. An image that cannot be shown keeps its description.
+  A loading block holds the place of a drawing for three seconds at most;
+  then its text shows until the picture is done.
+  `TestEveryDrawingHasReadableText` holds each kind to this rule.
 - **Agent replies** use the document layout in read-only mode. Completed
   stream lines, final replies, restored sessions and notebook Markdown share
   `markdownlive.Reader.ReadRows` and the same projection to paint rows.

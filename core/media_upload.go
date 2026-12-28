@@ -60,7 +60,7 @@ func (a *actor) prepareUpload(request coreprotocol.Request) (func(context.Contex
 	var in coreprotocol.ReferenceUploadCommand
 	if err := rpccall.DecodeRequest(request, &in); err != nil {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
 	var store promptrefs.SessionStore
@@ -79,7 +79,7 @@ func (a *actor) prepareUpload(request coreprotocol.Request) (func(context.Contex
 	return func(ctx context.Context) coreprotocol.Response {
 		value, err := manager.run(ctx, request.Owner, request.WorkspaceID, store, request.Method, in)
 		if err != nil {
-			return rpccall.Fault(request, "upload_failed", err.Error())
+			return rpccall.FaultOf(request, "upload_failed", err)
 		}
 		return rpccall.RespondValue(request, value)
 	}, true

@@ -221,9 +221,10 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		bg, attr = t.Color(ColorSelection), attr|cell.AttrUnderline
 		fg = cell.ContrastInk(bg)
 	case StateHovered:
-		bg = t.Color(ColorHover)
 		if style.Pill {
-			fg = cell.ContrastInk(bg)
+			fg, bg = t.StatusStripHoverColors(style.Fill, style.Active, style.Attention)
+		} else {
+			bg = t.Color(ColorHover)
 		}
 	}
 	if style.Tab {
@@ -288,7 +289,10 @@ func (c *actionSpan) pillColors(tokens *TokenSet) (fg, bg cell.Color) {
 		_, previous = c.previousPill.pillColors(tokens)
 	}
 	bg = tokens.StatusStripFillBeside(c.style.Fill, c.style.Active, c.style.Attention, previous)
-	fg = cell.ContrastInk(bg)
+	fg, _ = tokens.StatusStripColors(c.style.Fill, c.style.Active, c.style.Attention)
+	if cell.ContrastRatio(fg, bg) < 4.5 {
+		fg = cell.ContrastInk(bg)
+	}
 	c.pillTokens, c.pillVersion, c.pillFG, c.pillBG = tokens, tokens.ColorVersion, fg, bg
 	return fg, bg
 }

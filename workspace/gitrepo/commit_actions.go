@@ -26,6 +26,8 @@ const (
 	CommitRevert CommitAction = "revert"
 	// CommitAmend replaces the current branch's latest commit.
 	CommitAmend CommitAction = "amend"
+	// CommitReword replaces the message of any commit on the current branch.
+	CommitReword CommitAction = "reword"
 	// CommitUndo returns the local branch to the first parent and preserves the exact index.
 	CommitUndo CommitAction = "undo"
 )
@@ -46,6 +48,11 @@ type CommitActionPreview struct {
 	Staged         int    `json:"staged"`
 	Parent         string `json:"parent,omitempty"`
 	RecoveryBranch string `json:"recovery_branch,omitempty"`
+	// Rewrites counts the commits that get a new ID, and Signed those of them
+	// that lose a signature. Published is a remote branch that has them.
+	Rewrites  int    `json:"rewrites,omitempty"`
+	Signed    int    `json:"signed,omitempty"`
+	Published string `json:"published,omitempty"`
 }
 
 // ErrCommitActionStale means the commit, destination or reviewed index changed.
@@ -63,7 +70,7 @@ func (s *Service) PreviewCommitAction(ctx context.Context, selection CommitSelec
 
 func (s *Service) previewCommitAction(ctx context.Context, selection CommitSelection) (CommitActionPreview, error) {
 	switch selection.Action {
-	case CommitCherryPick, CommitRevert, CommitAmend, CommitUndo:
+	case CommitCherryPick, CommitRevert, CommitAmend, CommitUndo, CommitReword:
 	default:
 		return CommitActionPreview{}, errors.New("no commit action selected")
 	}
@@ -86,6 +93,9 @@ func (s *Service) previewCommitAction(ctx context.Context, selection CommitSelec
 	branch, err := gitStdout(ctx, root, nil, "symbolic-ref", "--quiet", "HEAD")
 	if err != nil || strings.TrimSpace(string(branch)) != "refs/heads/"+selection.Branch {
 		return CommitActionPreview{}, ErrCommitActionStale
+	}
+	if selection.Action == CommitReword {
+		return s.previewReword(ctx, repo, root, selection)
 	}
 	if selection.Action == CommitAmend {
 		head, err := gitLogResolve(ctx, root, "HEAD")
@@ -160,17 +170,25 @@ func previewGitAmend(ctx context.Context, root string, selection CommitSelection
 	if err != nil {
 		return CommitActionPreview{}, err
 	}
-	message, err := gitStdout(ctx, root, nil, "show", "--no-patch", "--no-notes", "--no-show-signature", "--encoding=UTF-8", "--format=%B", selection.Commit, "--")
+	message, err := readCommitMessage(ctx, root, selection.Commit)
 	if err != nil {
 		return CommitActionPreview{}, err
-	}
-	if len(message) > gitAmendMessageLimit {
-		return CommitActionPreview{}, errors.New("the commit message is too long to edit here. Use Git in the terminal")
 	}
 	// --raw -z with --no-renames has one header and one path per file.
 	staged := bytes.Count(index, []byte{0}) / 2
 	return CommitActionPreview{RepositoryRoot: root, Token: gitCommitActionToken(root, selection, index),
-		Message: strings.TrimSuffix(string(message), "\n"), Staged: staged}, nil
+		Message: message, Staged: staged}, nil
+}
+
+func readCommitMessage(ctx context.Context, root, commit string) (string, error) {
+	message, err := gitStdout(ctx, root, nil, "show", "--no-patch", "--no-notes", "--no-show-signature", "--encoding=UTF-8", "--format=%B", commit, "--")
+	if err != nil {
+		return "", err
+	}
+	if len(message) > gitAmendMessageLimit {
+		return "", errors.New("the commit message is too long to edit here. Use Git in the terminal")
+	}
+	return strings.TrimSuffix(string(message), "\n"), nil
 }
 
 const gitAmendMessageLimit = 8 << 10
@@ -190,7 +208,7 @@ func (s *Service) ApplyCommitAction(ctx context.Context, selection CommitSelecti
 		return SyncResult{}, ErrCommitActionStale
 	}
 	message = strings.TrimSpace(message)
-	if selection.Action == CommitAmend {
+	if selection.Action == CommitAmend || selection.Action == CommitReword {
 		if message == "" || len(message) > gitAmendMessageLimit || strings.ContainsRune(message, 0) {
 			return SyncResult{}, errors.New("enter a valid commit message of at most 8 KiB")
 		}
@@ -222,6 +240,9 @@ func (s *Service) ApplyCommitAction(ctx context.Context, selection CommitSelecti
 		transaction := "create refs/heads/" + preview.RecoveryBranch + "\x00" + selection.Head + "\x00update refs/heads/" + selection.Branch + "\x00" + preview.Parent + "\x00" + selection.Head + "\x00"
 		_, err := gitStdout(ctx, preview.RepositoryRoot, []byte(transaction), "update-ref", "--no-deref", "-m", "Crude: undo last commit", "--stdin", "-z")
 		return SyncResult{}, err
+	}
+	if selection.Action == CommitReword {
+		return SyncResult{}, s.reword(ctx, preview.RepositoryRoot, selection, message)
 	}
 	if selection.Action == CommitAmend {
 		_, err := execRemoteAtRoot(ctx, preview.RepositoryRoot, nil, "commit", "--amend", "--cleanup=verbatim", "--message="+message, "--")

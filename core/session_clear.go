@@ -26,9 +26,9 @@ func (r *Runtime) sessionPromptCleanup(project string) func(context.Context, str
 
 func sessionClearFault(request coreprotocol.Request, err error) coreprotocol.Response {
 	if refusal, ok := errors.AsType[usertext.InputError](err); ok {
-		return rpccall.Fault(request, coreprotocol.FaultSessionClearRefused, refusal.UserText())
+		return rpccall.FaultOf(request, coreprotocol.FaultSessionClearRefused, usertext.InputError(refusal.UserText()))
 	}
-	return rpccall.Fault(request, "session_clear_failed", err.Error())
+	return rpccall.FaultOf(request, "session_clear_failed", err)
 }
 
 func (a *actor) prepareClear(input coreprotocol.SessionClearRequest, apply bool, caller coreprotocol.Owner) (func(context.Context) (coreprotocol.SessionClearPlan, error), func(), error) {

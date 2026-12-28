@@ -35,8 +35,8 @@ func (ts *TokenSet) FileIcon(path string) (string, cell.Color) {
 	return glyph, ts.fileIconInk
 }
 
-// fileIconWidth includes the gap only when the glyph will be painted.
-func (ts *TokenSet) fileIconWidth(path string) int {
+// FileIconWidth includes the gap only when the glyph will be painted.
+func (ts *TokenSet) FileIconWidth(path string) int {
 	if glyph, _ := ts.FileIcon(path); glyph != "" {
 		return rendering.VisibleWidth(glyph) + 1
 	}

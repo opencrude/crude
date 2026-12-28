@@ -764,6 +764,7 @@ func TestVideoRejectionReseedsStoredContextAcrossRestart(t *testing.T) {
 	p := FromPreset("openai", "key", server.URL)
 	p.Model = "video-model"
 	q := &ChatRequest{Model: p.Model, ResponseContinuationScope: p.ResponseContinuationScope(p.Model), Messages: []ChatMessage{NewMultiPartMessage("user", []ContentPart{{Type: "text", Text: "first question"}, {Type: "video", MimeType: "video/mp4", Data: []byte("source")}})}}
+	ProveChain(q.ResponseContinuationScope, true)
 	first := NewTextMessage("assistant", "first answer")
 	BindResponseReference(&first, &ResponseReference{ID: "old", Scope: q.ResponseContinuationScope, InputHash: MessagePrefixHash(q.Messages)})
 	q.Messages = append(q.Messages, first, NewTextMessage("user", "second question"))

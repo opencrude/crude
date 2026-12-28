@@ -148,16 +148,16 @@ func handshake(ctx context.Context, runtime *Runtime, conn corewire.Conn, auth A
 		return nil, nil, nil
 	}
 	welcome := coreprotocol.Welcome{Schema: coreprotocol.Schema, Build: buildinfo.ProtocolBuild, CoreBuildID: runtime.buildID(), CoreStartedAt: runtime.startedAt(), CoreTime: time.Now()}
-	refuse := func(code, message string) (*Connection, corewire.Stream, error) {
-		welcome.Fault = &coreprotocol.Fault{Code: code, Message: message}
+	refuse := func(fault *coreprotocol.Fault) (*Connection, corewire.Stream, error) {
+		welcome.Fault = fault
 		_ = send(control, &welcome)
 		_ = control.CloseWrite()
 		_, _ = reader.Next() // peer FIN drains the typed refusal before close
-		return nil, nil, errors.New(code + ": " + message)
+		return nil, nil, fault
 	}
 	hello, fault := admitHello(body)
 	if fault != nil {
-		return refuse(fault.Code, fault.Message)
+		return refuse(fault)
 	}
 	if hello.DataUpdate != nil {
 		// This core finished its data update before it served sessions.
@@ -173,10 +173,10 @@ func handshake(ctx context.Context, runtime *Runtime, conn corewire.Conn, auth A
 	draining := runtime.draining
 	runtime.mu.Unlock()
 	if draining {
-		return refuse("core_draining", "core is draining; retry after its owner finishes shutting down")
+		return refuse(&coreprotocol.Fault{Code: "core_draining", Message: "core is draining; retry after its owner finishes shutting down"})
 	}
 	if hello.Device != "" && (auth != nil || conn.Carrier() != corewire.CarrierLocal) {
-		return refuse("unauthorized", "only a local connection can narrow itself to a paired device")
+		return refuse(&coreprotocol.Fault{Code: "unauthorized", Message: "only a local connection can narrow itself to a paired device"})
 	}
 	runtime.remoteMu.Lock()
 	var principal remoteaccess.Principal
@@ -185,12 +185,12 @@ func handshake(ctx context.Context, runtime *Runtime, conn corewire.Conn, auth A
 		principal, err = auth(ctx, hello)
 		if err != nil || principal.DeviceID == "" {
 			runtime.remoteMu.Unlock()
-			return refuse("unauthorized", "this device is unknown, revoked or remote access is off")
+			return refuse(&coreprotocol.Fault{Code: "unauthorized", Message: "this device is unknown, revoked or remote access is off"})
 		}
 	} else if hello.Device != "" {
 		if runtime.remote == nil || runtime.remote.CheckDevice(ctx, hello.Device) != nil {
 			runtime.remoteMu.Unlock()
-			return refuse("unauthorized", "this device is unknown, revoked or remote access is off")
+			return refuse(&coreprotocol.Fault{Code: "unauthorized", Message: "this device is unknown, revoked or remote access is off"})
 		}
 		principal.DeviceID = hello.Device
 	}
@@ -201,7 +201,7 @@ func handshake(ctx context.Context, runtime *Runtime, conn corewire.Conn, auth A
 		if errors.Is(err, errSessionGone) {
 			code = "session_gone"
 		}
-		return refuse(code, err.Error())
+		return refuse(coreprotocol.NewFault(code, err))
 	}
 	if resumed {
 		c.mu.Lock()
@@ -209,16 +209,16 @@ func handshake(ctx context.Context, runtime *Runtime, conn corewire.Conn, auth A
 		c.mu.Unlock()
 		if auth != nil && localHost {
 			runtime.remoteMu.Unlock()
-			return refuse("unauthorized", "a local-host session cannot resume over a network carrier")
+			return refuse(&coreprotocol.Fault{Code: "unauthorized", Message: "a local-host session cannot resume over a network carrier"})
 		}
 		if deviceID != principal.DeviceID {
 			runtime.remoteMu.Unlock()
-			return refuse("unauthorized", "a session can resume only on the device that started it")
+			return refuse(&coreprotocol.Fault{Code: "unauthorized", Message: "a session can resume only on the device that started it"})
 		}
 		if deviceID != "" && (runtime.remote == nil || runtime.remote.CheckDevice(ctx, deviceID) != nil) {
 			runtime.remoteMu.Unlock()
 			c.Close()
-			return refuse("unauthorized", "remote device was disabled or revoked")
+			return refuse(&coreprotocol.Fault{Code: "unauthorized", Message: "remote device was disabled or revoked"})
 		}
 	} else {
 		c.mu.Lock()
@@ -338,7 +338,7 @@ func (c *Connection) serveCommand(ctx context.Context, s corewire.Stream, reader
 		if errors.Is(err, errCommandCapacity) {
 			code = "busy"
 		}
-		c.refuseCommand(ctx, s, reader, &coreprotocol.Fault{Code: code, Message: err.Error()})
+		c.refuseCommand(ctx, s, reader, coreprotocol.NewFault(code, err))
 		return
 	}
 	if admissionErr != nil {
@@ -460,7 +460,7 @@ func (c *Connection) serveTopic(ctx context.Context, s corewire.Stream, reader *
 	case coreprotocol.TopicStatus, coreprotocol.TopicSettings, coreprotocol.TopicLSP, coreprotocol.TopicTerminalInventory, coreprotocol.TopicRegistry, coreprotocol.TopicGit, coreprotocol.TopicBoard, coreprotocol.TopicPresence:
 		c.serveStateTopic(ctx, s, reader, open)
 	default:
-		_ = send(s, &coreprotocol.TopicHeader{}, &coreprotocol.Fault{Code: "unknown_topic", Message: open.Topic})
+		_ = send(s, &coreprotocol.TopicHeader{}, &coreprotocol.Fault{Code: "unknown_topic", Message: "unknown topic " + open.Topic})
 	}
 }
 
@@ -469,7 +469,7 @@ func (c *Connection) serveInput(ctx context.Context, s corewire.Stream, reader *
 		c.serveTerminalInput(ctx, s, reader, open)
 		return
 	}
-	_ = send(s, &coreprotocol.Reply{Final: true, Fault: &coreprotocol.Fault{Code: "unknown_input", Message: open.Topic}})
+	_ = send(s, &coreprotocol.Reply{Final: true, Fault: &coreprotocol.Fault{Code: "unknown_input", Message: "unknown input " + open.Topic}})
 }
 
 // serveSessionTopic is a carrier-independent, stop-and-wait event journal.
@@ -577,7 +577,7 @@ func admitHello(body []byte) (coreprotocol.Hello, *coreprotocol.Fault) {
 		if schema, build, idErr := coreprotocol.HandshakeIdentity(body); idErr == nil && (schema != coreprotocol.Schema || build != buildinfo.ProtocolBuild) {
 			return hello, &coreprotocol.Fault{Code: "schema_mismatch", Message: fmt.Sprintf("core speaks protocol %s (build %s); client speaks %s (build %s)", coreprotocol.Schema, buildinfo.ProtocolBuild, schema, build)}
 		}
-		return hello, &coreprotocol.Fault{Code: "invalid_hello", Message: err.Error()}
+		return hello, coreprotocol.NewFault("invalid_hello", err)
 	}
 	if hello.Schema != coreprotocol.Schema {
 		return hello, &coreprotocol.Fault{Code: "schema_mismatch", Message: fmt.Sprintf("core speaks protocol %s (build %s); client speaks %s (build %s)", coreprotocol.Schema, buildinfo.ProtocolBuild, hello.Schema, hello.Build)}

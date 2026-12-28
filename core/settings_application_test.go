@@ -171,7 +171,7 @@ func TestCapabilityFetchedSecretKeepRoundtrip(t *testing.T) {
 	ws.SetAppDefaults(before)
 	// The production service is initialized by Workspace construction; configuration
 	// is explicit setup here, never an opaque revision shortcut.
-	service, err := capability.New(ws.RootPath, t.TempDir(), nil)
+	service, err := capability.New(ws.RootPath, t.TempDir(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

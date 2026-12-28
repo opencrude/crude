@@ -43,7 +43,7 @@ func TestBuiltinFetchUsesOrdinaryMCPPathWithPagesAndActionableFailures(t *testin
 	}))
 	defer server.Close()
 	mcpclient.RegisterBuiltin("web-regression", New)
-	manager := mcpclient.New(t.TempDir())
+	manager := mcpclient.New(t.TempDir(), nil)
 	manager.SetCredentialDirectory(t.TempDir())
 	t.Cleanup(manager.Close)
 	manager.Configure(map[string]captypes.ConnectionConfig{"web": {ID: "web", Name: "Web", Transport: captypes.TransportBuiltin, Command: "web-regression"}})

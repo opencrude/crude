@@ -123,11 +123,7 @@ type updateView struct {
 	FooterRole ui.SemanticColor
 }
 
-func describeUpdate(s coreprotocol.UpdateStatus, now time.Time) updateView {
-	checked := ""
-	if !s.CheckedAt.IsZero() {
-		checked = " Checked " + formatUptime(now.Sub(s.CheckedAt)) + " ago."
-	}
+func describeUpdate(s coreprotocol.UpdateStatus) updateView {
 	switch s.Restart {
 	case coreprotocol.UpdateRestartNow:
 		if s.Waiting != "" {
@@ -158,7 +154,7 @@ func describeUpdate(s coreprotocol.UpdateStatus, now time.Time) updateView {
 		return updateView{Row: row, Button: "Restart to update", Action: coreprotocol.UpdateRestartMethod, Enabled: true,
 			Footer: "Update ready: restart to use " + s.Latest, FooterRole: ui.ColorAccent}
 	case coreprotocol.UpdateAvailable:
-		view := updateView{Row: s.Latest + " is available." + checked, Button: "Install " + s.Latest, Action: coreprotocol.UpdateInstallMethod, Enabled: true}
+		view := updateView{Row: s.Latest + " is available.", Button: "Install " + s.Latest, Action: coreprotocol.UpdateInstallMethod, Enabled: true}
 		// Automatic mode installs it now; the footer stays quiet meanwhile.
 		if s.Mode != "automatic" {
 			view.Footer, view.FooterRole = s.Latest+" is available: install", ui.ColorAccent
@@ -177,15 +173,15 @@ func describeUpdate(s coreprotocol.UpdateStatus, now time.Time) updateView {
 		}
 		return view
 	case coreprotocol.UpdateUnmanaged:
-		return updateView{Row: s.Message + checked, Button: "Check for updates", Action: coreprotocol.UpdateCheckMethod, Enabled: true}
+		return updateView{Row: s.Message, Button: "Check for updates", Action: coreprotocol.UpdateCheckMethod, Enabled: true}
 	}
 	if s.Mode == "off" {
-		return updateView{Row: "Automatic updates are off." + checked, Button: "Check for updates", Action: coreprotocol.UpdateCheckMethod, Enabled: true}
+		return updateView{Row: "Automatic updates are off.", Button: "Check for updates", Action: coreprotocol.UpdateCheckMethod, Enabled: true}
 	}
-	if checked == "" {
+	if s.CheckedAt.IsZero() {
 		return updateView{Row: "Crude checks for updates in the background.", Button: "Check for updates", Action: coreprotocol.UpdateCheckMethod, Enabled: true}
 	}
-	return updateView{Row: "Crude " + s.Current + " is up to date." + checked, Button: "Check for updates", Action: coreprotocol.UpdateCheckMethod, Enabled: true}
+	return updateView{Row: "Crude " + s.Current + " is up to date.", Button: "Check for updates", Action: coreprotocol.UpdateCheckMethod, Enabled: true}
 }
 
 // updateFooterSegment is the footer's update notice, when there is one.
@@ -194,7 +190,7 @@ func (m *App) updateFooterSegment() (shellfooter.Segment, bool) {
 	if !ok {
 		return shellfooter.Segment{}, false
 	}
-	view := describeUpdate(status, time.Now())
+	view := describeUpdate(status)
 	if view.Footer == "" {
 		return shellfooter.Segment{}, false
 	}

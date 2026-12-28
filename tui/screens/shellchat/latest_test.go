@@ -135,7 +135,7 @@ func TestLatestHostPaintClickAndStreamFollow(t *testing.T) {
 				if got := PlainRow(b, oy+h-2, b.Width()); !strings.Contains(got, label) {
 					t.Fatalf("button not painted at translated origin: %q", got)
 				}
-				ink := b.Get(ox+br.X, oy+br.Y)
+				ink := b.Get(ox+br.X+2, oy+br.Y)
 				if ink.FG != ui.NewTokenSet(th).Color(ui.ColorAccent2) || ink.FG == ink.BG {
 					t.Fatal("Latest label is invisible against the chat background")
 				}

@@ -79,10 +79,6 @@ func (s *Screen) layoutPhone(ctx ui.LayoutContext, width, height int) {
 		s.listBar.Layout(ctx, ui.Rect{X: width - 1, Y: list.Y, W: 1, H: list.H})
 	}
 	y += list.H + 1
-	if files > 1 {
-		s.diffTitleY = y
-		y++
-	}
 	s.diff.Layout(ctx, ui.Rect{Y: y, W: width, H: max(0, bottom-y)})
 }
 
@@ -93,9 +89,6 @@ func (s *Screen) paintPhone(buf *surface.CellBuffer, x, y, width int, bg cell.Co
 	}
 	for i, line := range detail {
 		buf.WriteString(x, y+len(question)+i, line, s.tokens.Color(role), bg, 0)
-	}
-	if c, ok := s.selectedChange(); ok && s.diffTitleY > 0 {
-		buf.WriteString(x, y+s.diffTitleY, truncate("Changes in "+baseName(c.Path), width), s.tokens.Color(ui.ColorMuted), bg, 0)
 	}
 }
 

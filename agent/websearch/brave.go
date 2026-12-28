@@ -15,7 +15,7 @@ import (
 )
 
 func braveResults(ctx context.Context, origin, query string, limit int) ([]SearchResult, error) {
-	client := network.NewClient(15 * time.Second)
+	client := network.RouteOf(ctx).Client(15 * time.Second)
 	defer client.CloseIdleConnections()
 	// Only the search origin receives requests. Never visit a destination to
 	// obtain its URL, even if a link confirmation changes into an HTTP redirect.

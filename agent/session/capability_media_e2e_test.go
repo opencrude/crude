@@ -49,7 +49,7 @@ func mcpMediaFixture(t *testing.T) (*capability.Service, captypes.Settings, stri
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	root := t.TempDir()
-	runtime, err := capability.New(root, t.TempDir(), db)
+	runtime, err := capability.New(root, t.TempDir(), db, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

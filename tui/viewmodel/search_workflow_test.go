@@ -219,7 +219,7 @@ func TestRemoteProjectReplacementReviewAndPeerConflict(t *testing.T) {
 	request := findinfiles.ReplaceMsg{Screen: s, Generation: s.Generation(), All: true, Query: s.Query(), Replacement: s.Replacement(), Options: s.Options()}
 	runAppCommand(t, one.app, one.app.applyProjectReplace(request))
 	p := one.app.find.replaceReview
-	if p == nil || !strings.Contains(p.area.Value(), "4 exact replacements") {
+	if p == nil || !strings.Contains(p.review.Text().Value(), "4 replacements in 2 files") {
 		t.Fatal("exact immutable review missing")
 	}
 	one.app.forceFrame()
@@ -231,7 +231,7 @@ func TestRemoteProjectReplacementReviewAndPeerConflict(t *testing.T) {
 	if data, _ := os.ReadFile(aPath); string(data) != "alpha alpha" {
 		t.Fatal("planning wrote disk")
 	}
-	frame.Focus(p.area.ID())
+	frame.Focus(p.review.FocusID())
 	_, escape := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	runAppCommand(t, one.app, escape)
 	if one.app.find.replaceReview != nil {
@@ -258,8 +258,8 @@ func TestRemoteProjectReplacementReviewAndPeerConflict(t *testing.T) {
 	b.InsertRune('X')
 	runAppCommand(t, two.app, two.app.drainLiveEditorCommands())
 	runAppCommand(t, one.app, one.app.handleProjectReplaceAction(projectReplaceActionMsg{p, "apply"}))
-	if one.app.find.replaceReview == nil || !strings.Contains(p.area.Value(), "Crude could not finish replacing text") ||
-		!strings.Contains(p.area.Value(), "Check the files and Local History") {
+	if one.app.find.replaceReview == nil || !strings.Contains(p.review.Text().Value(), "Crude could not finish replacing text") ||
+		!strings.Contains(p.review.Text().Value(), "Check the files and Local History") {
 		t.Fatal("peer conflict not shown")
 	}
 	for _, path := range []string{aPath, bPath} {

@@ -31,8 +31,8 @@ func (v *WorkspaceView) ReadClientFile(ctx context.Context, path string) ([]byte
 func (v *WorkspaceView) fileOperation(ctx context.Context, method string, in coreprotocol.Value) fileops.ResultMsg {
 	var out coreprotocol.FileOperationResult
 	err := v.Client.Call(ctx, v.ID, method, in, &out)
-	if err == nil && out.Error != "" {
-		err = errors.New(out.Error)
+	if err == nil && out.Error != nil {
+		err = out.Error
 	}
 	return fileops.ResultMsg{Op: out.Op, Path: out.Path, OldPath: out.OldPath, NewPath: out.NewPath, IsDir: out.IsDir, Err: err, Detail: out.Detail}
 }

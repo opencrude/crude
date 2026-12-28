@@ -21,6 +21,7 @@ import (
 
 	"crude/agent/hostshell"
 	"crude/internal/elevation"
+	"crude/internal/network"
 	"crude/types/setting"
 
 	"crude/workspace/fileio"
@@ -200,6 +201,7 @@ type Manager struct {
 	// terminals. Nil means no same-host shell has supplied one. Never expose it
 	// through Settings, Host, inventory, persistence or diagnostics.
 	shellEnvironment *terminalShellEnvironment
+	route            *network.Route
 	shellInventory   hostshell.Inventory
 	nextNumber       int
 }
@@ -507,6 +509,13 @@ func terminalEnviron(base []string, overrides map[string]string, root string) []
 	return env
 }
 
+// SetRoute gives new terminals the proxy of route.
+func (m *Manager) SetRoute(route *network.Route) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.route = route
+}
+
 // Create starts a new PTY session. Command empty means the user shell.
 func (m *Manager) Create(opts CreateOptions) (Info, error) {
 	return m.CreatePrepared(opts, nil)
@@ -557,7 +566,7 @@ func (m *Manager) createPrepared(ctx context.Context, opts CreateOptions, prepar
 	}
 	m.mu.Lock()
 	settings := setting.CloneTerminal(m.settings)
-	attached := m.shellEnvironment
+	attached, route := m.shellEnvironment, m.route
 	m.mu.Unlock()
 	var base []string
 	if attached == nil {
@@ -582,7 +591,7 @@ func (m *Manager) createPrepared(ctx context.Context, opts CreateOptions, prepar
 			return Info{}, err
 		}
 	}
-	env := terminalEnviron(base, settings.Environment, m.root)
+	env := terminalEnviron(route.Proxy().Environ(base), settings.Environment, m.root)
 	if interactive && settings.Shell == setting.TerminalShellCustom && filepath.Base(command) == command {
 		// Both exec.Command and CreateProcess otherwise search the parent's
 		// PATH for a name before applying an explicit child environment.

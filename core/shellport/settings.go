@@ -5,6 +5,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/session"
+	"crude/internal/network"
 	"crude/types/accounting"
 	"crude/types/setting"
 	"crude/workspace"
@@ -58,6 +59,13 @@ type Settings interface {
 	// PrepareOpenRouterDirectory reads providers or exact model endpoints
 	// without saving or activating the draft.
 	PrepareOpenRouterDirectory(account provider.Account, model string) func(context.Context) (provider.OpenRouterDirectory, error)
+	// RedeemChatGPTCode finishes a browser sign-in where the workspace's
+	// connections start.
+	RedeemChatGPTCode(ctx context.Context, code provider.ChatGPTCode) (*provider.OAuthCredentials, error)
+	// PrepareProxyCheck captures the connection of the main agent. The
+	// returned operation reaches its server with a proxy choice that need not
+	// be saved; nil tries the application's.
+	PrepareProxyCheck(scope setting.Scope, proxy *network.Proxy) func(context.Context) (network.CheckResult, error)
 	// PreparePlanUsage captures a saved subscription account; only the
 	// returned operation reads its usage. Only Settings needs reset offers.
 	PreparePlanUsage(accountID string, read accounting.PlanRead) func(context.Context) (accounting.PlanUsage, error)

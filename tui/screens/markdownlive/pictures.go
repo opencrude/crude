@@ -2,6 +2,7 @@ package markdownlive
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"sync"
@@ -112,11 +113,18 @@ type pictureResult struct {
 	text    []string
 	err     string
 	pending bool
+	// late marks a drawing that is still pending after drawPatience. Its
+	// text shows until it is done.
+	late    bool
 	waitKey string // the actual cache key, including any narrower refit
 	// stale marks the last drawing of the same place, shown while the
 	// changed source draws. It is never a loading animation.
 	stale bool
 }
+
+// waiting reports a drawing whose loading block shows. A late one shows its
+// text instead.
+func (r pictureResult) waiting() bool { return r.pending && !r.late }
 
 // Pictures draws the pictures of a document. Its methods run on worker
 // goroutines, never on the UI goroutine, and may take as long as they need.
@@ -148,6 +156,8 @@ type PictureMsg struct {
 	// skipped is a job that a newer request at its place replaced before
 	// it started.
 	skipped bool
+	// late is a job that takes longer than drawPatience.
+	late bool
 }
 
 // Context retires delivery with the drawing generation that produced it.
@@ -202,6 +212,7 @@ type pictureEntry struct {
 	seen             bool
 	bytes            int64
 	queue            *pictureQueue
+	patience         *time.Timer
 }
 
 // A single paragraph or list can be larger than the reuse cache. Keep
@@ -285,7 +296,7 @@ func (p *pictureCache) entry(key string) *pictureEntry {
 
 func (p *pictureCache) measure(r pictureRequest, progress *pictureProgress) pictureResult {
 	// Without native graphics, math reads better as Unicode text than as
-	// a cell preview. Images and diagrams still draw as cell previews.
+	// a cell preview.
 	if r.kind == kindMath && !p.graphics() {
 		return p.text(r)
 	}
@@ -326,6 +337,13 @@ func (p *pictureCache) measure(r pictureRequest, progress *pictureProgress) pict
 		// drawing. A cache hit needs neither a copy nor an allocation.
 		req := r
 		p.start(q, limit, pictureJob{gen: p.gen, key: key, req: &req, places: places})
+		if ctx, deliver, gen := p.ctx, p.deliver, p.gen; deliver != nil {
+			e.patience = time.AfterFunc(drawPatience, func() {
+				if ctx.Err() == nil {
+					deliver(PictureMsg{owner: p, ctx: ctx, gen: gen, key: key, late: true})
+				}
+			})
+		}
 	} else if e.res.pending {
 		p.want(places, key)
 	}
@@ -376,7 +394,7 @@ func (p *pictureCache) standIn(r pictureRequest, places [2]picturePlace, pending
 			continue
 		}
 		e.lastUse = p.use
-		return pictureResult{picture: e.res.picture, reverse: e.res.reverse, baseline: e.res.baseline, stale: true, waitKey: pending.waitKey}
+		return pictureResult{picture: e.res.picture, reverse: e.res.reverse, baseline: e.res.baseline, stale: true, late: pending.late, waitKey: pending.waitKey}
 	}
 	return pending
 }
@@ -390,6 +408,13 @@ func (p *pictureCache) superseded(job pictureJob) bool {
 		}
 	}
 	return false
+}
+
+// written reports a drawing that stays its source without native graphics.
+// It is mostly text, and half-block cells cannot show its letters. Crude
+// still compiles it, to show an error. A photo shows in cells.
+func (r pictureRequest) written(native bool) bool {
+	return !native && (r.kind == kindMermaid || r.kind == kindTypst)
 }
 
 // text writes math as Unicode text.
@@ -510,6 +535,14 @@ func (p *pictureCache) start(q *pictureQueue, limit int, job pictureJob) {
 	}()
 }
 
+// drawPatience is how long a loading block holds the place of a drawing. A
+// slower one shows its text, and its picture replaces the text when it comes.
+const drawPatience = 3 * time.Second
+
+// drawLimit ends a drawing that never answers, such as an image on a lost
+// network drive. Its text shows then.
+const drawLimit = time.Minute
+
 // draw makes one picture on a worker.
 func draw(ctx context.Context, source Pictures, r pictureRequest) (res pictureResult) {
 	defer func() {
@@ -518,6 +551,8 @@ func draw(ctx context.Context, source Pictures, r pictureRequest) (res pictureRe
 			res = pictureResult{err: "The picture could not be drawn."}
 		}
 	}()
+	ctx, cancel := context.WithTimeout(ctx, drawLimit)
+	defer cancel()
 	var (
 		pic *ui.Picture
 		err error
@@ -548,9 +583,11 @@ func draw(ctx context.Context, source Pictures, r pictureRequest) (res pictureRe
 		res.baseline = base
 	}
 	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return pictureResult{err: "The drawing took too long."}
 	case err != nil:
 		return pictureResult{err: firstLine(err.Error())}
-	case pic == nil:
+	case pic == nil || r.written(nativeGraphics(source)):
 		return pictureResult{}
 	}
 	res.picture = pic
@@ -577,7 +614,18 @@ func (p *pictureCache) apply(msg PictureMsg) bool {
 	if e == nil || !e.res.pending {
 		return false
 	}
+	if msg.late {
+		if e.res.late {
+			return false
+		}
+		e.res.late = true
+		p.version++
+		return true
+	}
 	e.queue.pending--
+	if e.patience != nil {
+		e.patience.Stop()
+	}
 	if msg.skipped {
 		// Lay out again: a part that still wants this key starts it anew
 		// from its current place. A replaced key is not asked for again.

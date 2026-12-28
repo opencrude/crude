@@ -16,17 +16,22 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/turnloop"
+	"crude/internal/network"
 )
 
 // launch says which agent program an account needs and how it starts.
 type launch struct {
 	address provider.AgentAddress
 	setup   provider.AgentSetup
+	// route is how the workspace reaches the network, and proxy its choice
+	// when the program was asked for.
+	route *network.Route
+	proxy network.Proxy
 	// toolsIn is the folder for the private folders of programs that read their
 	// tool servers from a file.
 	toolsIn string
 	// key names the running program: accounts with the same key share it. An
-	// account whose key or model changes gets a new program.
+	// account whose key, model or proxy changes gets a new program.
 	key string
 }
 
@@ -52,7 +57,7 @@ func (p *Pool) launchOf(account *provider.Provider, model string) (launch, error
 	if err != nil {
 		return launch{}, err
 	}
-	want := launch{address: address, setup: setup, toolsIn: p.Installer.accountsDir(), key: address.String()}
+	want := launch{address: address, setup: setup, toolsIn: p.Installer.accountsDir(), key: address.String()}.via(account.Route())
 	if address.Account != "" {
 		digest := sha256.New()
 		for _, part := range slices.Concat(setup.Args, setup.Env, []string{setup.Dir}) {
@@ -61,6 +66,19 @@ func (p *Pool) launchOf(account *provider.Provider, model string) (launch, error
 		want.key += "#" + hex.EncodeToString(digest.Sum(nil)[:12])
 	}
 	return want, nil
+}
+
+// via starts the program for a workspace. The program uses an account, so it
+// follows the proxy also when other programs do not. Workspaces with different
+// proxies never share a running program.
+func (l launch) via(route *network.Route) launch {
+	l.route, l.proxy = route, route.Proxy()
+	l.proxy.DirectPrograms = false
+	if l.proxy.Mode != network.ProxyModeEnvironment {
+		digest := sha256.Sum256([]byte(strings.Join(l.proxy.Environ(nil), "\n")))
+		l.key += "#proxy-" + hex.EncodeToString(digest[:12])
+	}
+	return l
 }
 
 // forSession gives a program that reads its tool servers from a file to one
@@ -84,7 +102,7 @@ func (p *Pool) launchOwn(account *provider.Provider) (launch, error) {
 	if err != nil {
 		return launch{}, err
 	}
-	return launch{address: address, setup: setup, key: address.String()}, nil
+	return launch{address: address, setup: setup, key: address.String()}.via(account.Route()), nil
 }
 
 // sessionHolders knows which running program holds each agent session. An
@@ -127,6 +145,7 @@ func (h *sessionHolders) take(ctx context.Context, agent string, id acp.SessionI
 func (l launch) prepare(command *Command) error {
 	command.Args = append(command.Args, l.setup.Args...)
 	command.Env = append(command.Env, l.setup.Env...)
+	command.Proxy = l.proxy
 	command.Unset, command.OwnReads, command.NoPictures = l.setup.Unset, l.setup.OwnReads, l.setup.NoPictures
 	if file := l.setup.ToolFile; file != nil && l.toolsIn != "" {
 		if err := os.MkdirAll(l.toolsIn, 0o700); err != nil {

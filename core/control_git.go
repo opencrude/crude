@@ -147,7 +147,7 @@ func (a *actor) prepareControlGit(in control.Request, owner coreprotocol.Owner) 
 	return wrapControlOperation(in, func(ctx context.Context) coreprotocol.Response {
 		service, input, err := a.controlGit(ctx, in)
 		if err != nil {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}
 		var value any
 		if in.CommandID == controlGitCommit {
@@ -159,7 +159,7 @@ func (a *actor) prepareControlGit(in control.Request, owner coreprotocol.Owner) 
 			}
 		}
 		if err != nil {
-			return rpccall.Fault(request, "operation_failed", err.Error())
+			return rpccall.FaultOf(request, "operation_failed", err)
 		}
 		// A semantic-control value, not a separate typed RPC.
 		return coreprotocol.Response{ID: request.ID, Value: value}

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // Expanding a folder through the real core link is instant: the directory
@@ -29,16 +31,37 @@ func TestConnectedTreeFolderExpandIsInstant(t *testing.T) {
 	runAppCommand(t, shell.app, shell.app.beginClientFileTreeLoad())
 	model := shell.app.Tree.Model
 	remoteJourneyUntil(t, shells, func() bool { return model.NodeByPath(filepath.Join(root, "pkg0")) != nil })
+	// Time what the person waits for. A background read that the shell only
+	// schedules for later, such as after a file change, is not part of it.
+	results := make(chan tea.Msg, 256)
+	run := func(cmd tea.Cmd) {
+		if cmd != nil {
+			go func() { results <- cmd() }()
+		}
+	}
+	deadline := time.After(30 * time.Second)
 	var worst time.Duration
 	for i := range 6 {
 		dir := filepath.Join(root, fmt.Sprintf("pkg%d", i))
 		start := time.Now()
-		cmd := model.ToggleExpand(dir)
-		runAppCommand(t, shell.app, cmd)
-		remoteJourneyUntil(t, shells, func() bool {
-			node := model.NodeByPath(dir)
-			return node != nil && node.Children != nil && !node.Loading
-		})
+		run(model.ToggleExpand(dir))
+		for node := model.NodeByPath(dir); node == nil || node.Children == nil || node.Loading; node = model.NodeByPath(dir) {
+			var msg tea.Msg
+			select {
+			case msg = <-results:
+			case msg = <-shell.fifo:
+			case <-deadline:
+				t.Fatal("the folder did not open")
+			}
+			if batch, ok := msg.(tea.BatchMsg); ok {
+				for _, cmd := range batch {
+					run(cmd)
+				}
+			} else if msg != nil {
+				_, next := shell.app.Update(msg)
+				run(next)
+			}
+		}
 		worst = max(worst, time.Since(start))
 	}
 	t.Logf("worst folder expand: %s", worst)

@@ -7,7 +7,6 @@ import (
 	"crude/text/textdiff"
 	"crude/tui/editor"
 	"crude/tui/screens/editorchanges"
-	"crude/tui/screens/shelleditor"
 	"crude/tui/ui"
 	"crude/tui/wm"
 )
@@ -39,17 +38,17 @@ func (m *App) inspectEditorChange(ed *editor.Editor, line int) {
 func (m *App) openEditorChanges(ed *editor.Editor, hunks []textdiff.Hunk, index int, baseline string) {
 	hunk := hunks[index]
 	m.overlayHost.Close(editorChangesOverlay)
-	screen := editorchanges.New(m.Theme, hunk, baseline)
+	screen := editorchanges.New(ui.NewTokenSet(m.Theme), filepath.Base(ed.FilePath()), hunk)
 	m.editor.changes = &editorChangesView{source: ed, revision: ed.Revision(), index: index, screen: screen, hunks: append([]textdiff.Hunk(nil), hunks...)}
-	w, h := fitFloatingSize(m.width, m.height, 100, min(24, max(9, len(hunk.OldLines)+len(hunk.NewLines)+5)), 40, 9)
+	w, h := fitFloatingSize(m.width, m.height, 100, min(24, max(9, len(hunk.OldLines)+len(hunk.NewLines)+6)), 40, 9)
 	title := fmt.Sprintf("Changes vs %s: %s", baseline, filepath.Base(ed.FilePath()))
 	frame := ui.NewWindowFrameWidget(m.Theme, "editor-changes/frame", m.windowRole(), title, screen, nil, true, w, h)
-	frame.Focus(shelleditor.ScreenID)
+	frame.Focus(editorchanges.DocumentID)
 	win := wm.NewFloatingWindow(string(editorChangesOverlay), title, frame, w, h,
 		wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithClosable(true), wm.WithFocusable(true),
 		wm.WithClickOutside(wm.ClickOutsideKeepRoute))
 	wm.CenterOnScreen(win, m.width, m.height)
-	m.overlayHost.Open(editorChangesOverlay, win, ui.DefaultOverlayPolicy(), func() { screen.Close(); m.editor.changes = nil })
+	m.overlayHost.Open(editorChangesOverlay, win, ui.DefaultOverlayPolicy(), func() { m.editor.changes = nil })
 }
 
 func (m *App) navigateEditorChanges(msg editorchanges.NavigateMsg) {

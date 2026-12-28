@@ -130,7 +130,7 @@ func TestSettingsMixedScopesExplicitChoicesRestartAndRepair(t *testing.T) {
 	saveWorkspace(edit([]string{"agents", "Enabled"}, "false"), edit([]string{"editor", "tab_size"}, "8"), edit([]string{"terminal", "scrollback_lines"}, "4000"))
 	proxyURL := strings.Replace(proxy.URL, "http://", "http://fixture:private-proxy@", 1)
 	call(coreprotocol.ApplicationPreferencesSave, &coreprotocol.ApplicationPreferencesRequest{Edits: []setting.Edit{edit([]string{"network", "proxy_mode"}, `"custom"`)}, ProxyURL: coreprotocol.SecretString{Value: &proxyURL}}, &coreprotocol.ApplicationPreferencesResult{})
-	response, err := network.NewClient(time.Second).Get("http://settings.invalid/proof")
+	response, err := network.Application.Client(time.Second).Get("http://settings.invalid/proof")
 	if err != nil {
 		t.Fatal(err)
 	}

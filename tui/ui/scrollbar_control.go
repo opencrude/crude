@@ -10,6 +10,10 @@ import (
 
 const scrollbarMinPointerTarget = 3
 
+// minThumbAcross is the least width of a horizontal thumb. One cell is half as
+// wide as it is high, too little to see and to grab beside a very long line.
+const minThumbAcross = 4
+
 // ScrollbarControl paints a padded vertical or horizontal scrollbar from a ScrollModel.
 // This is the single scrollbar paint path for ui collections.
 type ScrollbarControl struct {
@@ -129,8 +133,9 @@ func (s *ScrollbarControl) Layout(ctx LayoutContext, r Rect) {
 	s.SetBounds(r)
 	s.phone, s.bleed = ctx.Phone() && s.direction == Vertical, ctx.DockInset
 	s.viewer = s.phone && ctx.Viewer
-	_ = s.scroll
-	_ = r.H // viewport height is owned by the list; track uses Layout bounds
+	if s.direction == Horizontal && s.scroll != nil {
+		s.scroll.minThumb = minThumbAcross
+	}
 }
 
 // LayoutRight fits a vertical scrollbar against the right edge of a panel
@@ -232,7 +237,7 @@ func (s *ScrollbarControl) Paint(buf *surface.CellBuffer, originX, originY int, 
 			ch := '▁'
 			fg := trackFG
 			if pos >= top && pos < top+th {
-				ch = '▁'
+				ch = '▂'
 				fg = thumbFG
 				if emphasized {
 					ch = '▄'
@@ -347,6 +352,9 @@ func (s *ScrollbarControl) Handle(ctx EventContext, evt Event) EventResult {
 		}
 		old := s.scroll.Offset()
 		delta := evt.WheelDelta()
+		if across := evt.WheelAcross(); s.direction == Horizontal && across != 0 {
+			delta = across
+		}
 		if delta == 0 {
 			return EventResult{}
 		}

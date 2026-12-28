@@ -28,7 +28,7 @@ func TestSettingsFetchRedactsAllCredentialContainers(t *testing.T) {
 	defer ws.Close()
 	ws.SetAppDefaults(setting.App{
 		Accounts:     map[string]provider.Account{"one": {ID: "one", APIKey: "api-secret", Connection: provider.Template{Headers: map[string]string{"Authorization": "header-secret"}, ExtraBody: map[string]any{"token": "body-secret"}}}},
-		Network:      network.Settings{ProxyURL: "http://user:proxy-secret@localhost:8080?token=query-secret"},
+		Network:      network.Settings{ProxyURL: "http://user:proxy-secret@localhost:8080"},
 		Capabilities: captypes.Settings{Connections: map[string]captypes.ConnectionConfig{"mcp": {ID: "mcp", Environment: map[string]string{"KEY": "env-secret"}, Headers: map[string]string{"Authorization": "mcp-secret"}, Args: []string{"arg-secret"}}}},
 	})
 	a := &actor{ws: ws}

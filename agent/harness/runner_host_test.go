@@ -13,6 +13,7 @@ import (
 
 	"crude/agent/safety"
 	"crude/agent/turnloop"
+	"crude/internal/network"
 )
 
 // logValues returns the values that the fake agent logged for method.
@@ -270,7 +271,7 @@ func TestTerminalStartRacingSessionReleaseIsStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(t.TempDir(), "ran")
-	terms := newTerminals()
+	terms := newTerminals(network.Proxy{})
 	request := acp.CreateTerminalRequest{SessionId: "s1", Command: self, Env: []acp.EnvVariable{{Name: fakeEchoEnv, Value: "x"}}}
 	if _, err := terms.create(request, t.TempDir(), func() bool { return false }); err == nil {
 		t.Fatal("a terminal of a released session was kept")
@@ -298,7 +299,7 @@ func TestTerminalKeepsAllOutputWithoutALimit(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses sh")
 	}
-	terms := newTerminals()
+	terms := newTerminals(network.Proxy{})
 	t.Cleanup(terms.closeAll)
 	script := `head -c 3145728 /dev/zero | tr '\0' x; printf END`
 	run := func(limit *uint64) (string, bool) {

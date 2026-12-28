@@ -10,6 +10,8 @@ import (
 	"maps"
 	"reflect"
 	"sync"
+
+	"crude/internal/network"
 )
 
 // Account is an application-global connection and credential identity. It owns
@@ -47,15 +49,38 @@ type accountSlot struct {
 // callback must durably store the supplied rotated account (and must not call
 // back into this manager); an unsuccessful write never exposes the new token.
 type AccountManager struct {
+	*accountStore
+	route *network.Route
+}
+
+// accountStore is the state that every view of the accounts shares.
+type accountStore struct {
 	mu       sync.RWMutex
 	accounts map[string]*accountSlot
 	persist  func(Account) error
 }
 
 func NewAccountManager(accounts map[string]Account, persist func(Account) error) *AccountManager {
-	m := &AccountManager{persist: persist}
+	m := &AccountManager{accountStore: &accountStore{persist: persist}}
 	m.Replace(accounts)
 	return m
+}
+
+// Via returns the same accounts for work that reaches the network by route.
+// Every provider bound through the result uses that route.
+func (m *AccountManager) Via(route *network.Route) *AccountManager {
+	if m == nil {
+		return nil
+	}
+	return &AccountManager{accountStore: m.accountStore, route: route}
+}
+
+// Route returns the route of providers bound here. Nil is the application's.
+func (m *AccountManager) Route() *network.Route {
+	if m == nil {
+		return nil
+	}
+	return m.route
 }
 
 // Snapshot returns detached copies: modifying a credential in the result never
@@ -267,6 +292,7 @@ func (m *AccountManager) Bind(p *Provider, accountID string) error {
 	p.oauth = nil
 	p.APIKey = ""
 	p.AccountID = accountID
+	p.route = m.route
 	p.compactionCredential = compactionCredential(slot.account)
 	p.authMu.Unlock()
 	m.mu.RUnlock()
@@ -282,6 +308,7 @@ func (b *accountBinding) snapshot() (Account, error) {
 }
 
 func (b *accountBinding) auth(ctx context.Context) (AuthContext, error) {
+	ctx = b.manager.route.Context(ctx)
 	b.slot.refreshMu.Lock()
 	defer b.slot.refreshMu.Unlock()
 	account, err := b.snapshot()

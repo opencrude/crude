@@ -30,7 +30,7 @@ func TestMCPFormThroughToolQuestionLane(t *testing.T) {
 	})
 	endpoint := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true}))
 	t.Cleanup(endpoint.Close)
-	manager := mcpclient.New(t.TempDir())
+	manager := mcpclient.New(t.TempDir(), nil)
 	t.Cleanup(manager.Close)
 	manager.Configure(map[string]captypes.ConnectionConfig{"peer": {Name: "Form peer", Transport: "http", URL: endpoint.URL}})
 	if err := manager.Connect(t.Context(), "peer"); err != nil {
@@ -155,7 +155,7 @@ func TestMCPFormCompletesLargeHumanApprovedWorkflow(t *testing.T) {
 	})
 	endpoint := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true}))
 	t.Cleanup(endpoint.Close)
-	m := mcpclient.New(t.TempDir())
+	m := mcpclient.New(t.TempDir(), nil)
 	t.Cleanup(m.Close)
 	m.Configure(map[string]captypes.ConnectionConfig{"peer": {Name: "Peer", Transport: "http", URL: endpoint.URL}})
 	if err := m.Connect(t.Context(), "peer"); err != nil {

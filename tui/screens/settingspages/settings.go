@@ -232,6 +232,7 @@ type Model struct {
 	sent            *sentSave
 	saveError       string // the page notice: a failed save or a value to correct
 	saveFailed      string // the last failed save, kept until a save succeeds
+	refusedChange   uint64 // ChangeSequence of the save that failed
 	saveProgress    string // what a running save waits for, from the core
 	changeSequence  uint64
 	authGeneration  map[string]uint64
@@ -240,6 +241,7 @@ type Model struct {
 	fetchGeneration map[string]uint64
 	accountEditor   *accountEdit
 	planUsage       planUsageState
+	redeemSignIn    func(context.Context, provider.ChatGPTCode) (*provider.OAuthCredentials, error) // SetSignIn
 	runOn           termstream.RunOn
 	chooseRunOn     func(choice string) // tells the browser that views the shell (SetRunOn)
 	accountBusy     bool
@@ -261,6 +263,7 @@ type Model struct {
 	// voiceShown is the voice settings the Voice page was built from: the
 	// rows of an account the person then left are dropped on collect.
 	voiceShown   setting.Voice
+	proxy        proxyDraft
 	remoteAccess remoteAccessState
 	codeTools    codeToolsSettingsState
 	// lspHealth is the shell's latest language-server runtime snapshot. The
@@ -299,6 +302,9 @@ type Model struct {
 type accountEdit struct {
 	clone      bool
 	disconnect bool
+	// signInOnly marks a save of the sign-in alone. The editor stays open for
+	// the other changes.
+	signInOnly bool
 	// requested marks an editor that opened because an agent asked.
 	requested bool
 	// connecting is the first wizard step of a new account: the user picks
@@ -433,6 +439,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 	if len(accountIDs) > 0 {
 		m.accountID = accountIDs[0]
 	}
+	m.loadProxy(current.Network)
 	m.categories = []Category{
 		{Name: "Accounts", Group: "AI", Description: "Connect a plan, API key or local server.", Form: m.buildAccountsForm()},
 		{Name: "Main Agent", Group: "AI", Description: "Workspace defaults for planning and delegation.", Form: m.buildAgentForm(current.Agents.Categories["default"], true)},
@@ -441,7 +448,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		{Name: "Errand", Group: "AI", Description: "Workspace defaults for mechanical tasks.", Form: m.buildAgentForm(current.Agents.Categories["errand"], false)},
 		{Name: "Memory", Group: "AI", Description: "Choose what agents remember and recall.", Form: m.buildMemoryForm(current.Memory)},
 		{Name: "Connection", Group: "Network", Description: "Set time limits for network requests.", Form: m.buildNetworkConnectionForm(current.Network)},
-		{Name: "Proxy", Group: "Network", Description: "Choose how Crude reaches the network.", Form: m.buildNetworkProxyForm(current.Network)},
+		{Name: "Proxy", Group: "Network", Description: "Choose how Crude reaches the network.", Form: m.buildProxyForm()},
 		{Name: "Certificates", Group: "Network", Description: "Choose which certificates to trust.", Form: m.buildNetworkCertificatesForm(current.Network)},
 		{Name: "Remote access", Group: "Network", Description: "Connect a device.", Form: m.buildRemoteAccessForm(current.Network)},
 		{Name: "Command Safety", Group: "Security", Description: "Choose which commands need approval.", Form: m.buildSafetyForm(current.Safety)},
@@ -991,6 +998,11 @@ func (m *Model) accountSelectionChange(action string) (setting.AccountChange, er
 
 func (m *Model) applyAccountChange(result AccountChangeResultMsg) {
 	m.accountBusy = false
+	edit := m.accountEditor
+	signInOnly := edit != nil && edit.signInOnly && edit.draft.ID == result.Change.ID
+	if edit != nil {
+		edit.signInOnly = false
+	}
 	if result.Err != nil {
 		m.accountRemovals, m.accountsRemoved = nil, 0
 		m.accountError = result.Err.Error()
@@ -998,9 +1010,14 @@ func (m *Model) applyAccountChange(result AccountChangeResultMsg) {
 		return
 	}
 	m.accountError = ""
-	m.stopSignIn()
-	m.CancelOpenRouter()
-	m.accountEditor = nil
+	if signInOnly {
+		saved := provider.CloneAccount(result.Settings.Accounts[result.Change.ID])
+		edit.original, edit.draft.OAuth = &saved, provider.CloneAccount(saved).OAuth
+	} else {
+		m.stopSignIn()
+		m.CancelOpenRouter()
+		m.accountEditor = nil
+	}
 	m.resetPlanUsage()
 	if result.Change.Before != nil {
 		key := accountModelKey(result.Change.ProviderID, result.Change.ID)
@@ -1095,6 +1112,12 @@ func (m *Model) refreshAgentConnectionFields() {
 }
 
 var nextAccountRequest atomic.Uint64
+
+// SetSignIn says how the page finishes a browser sign-in: in the core, over
+// the workspace's network route.
+func (m *Model) SetSignIn(redeem func(context.Context, provider.ChatGPTCode) (*provider.OAuthCredentials, error)) {
+	m.redeemSignIn = redeem
+}
 
 func (m *Model) SignInRequest() (string, uint64) {
 	id := m.accountID
@@ -1449,6 +1472,9 @@ func (m *Model) chatgptAuthFields(account provider.Account) []*ui.FieldState {
 		hint = "Choose Update account to keep this sign-in."
 		if m.accountEditor.isNew {
 			hint = "Choose Add account to keep this sign-in."
+		}
+		if m.accountBusy {
+			hint = "Crude saves this sign-in."
 		}
 	}
 	statusField := ui.TextFieldState("chatgpt-status", "ChatGPT", status, hint)
@@ -2041,6 +2067,10 @@ func (m *Model) handleFieldChanged(category int, fieldID string) {
 		m.changeRemoteListen(fieldID)
 		return
 	}
+	if category == catNetworkProxy {
+		m.changeProxy(fieldID)
+		return
+	}
 	if category == catLSP && fieldID == fieldAnalysisTrust {
 		m.syncAnalysisChoice()
 		return
@@ -2314,6 +2344,8 @@ func (m *Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 	case PlanUsageResultMsg:
 		return *m, m.applyPlanUsage(msg)
+	case ProxyCheckResultMsg:
+		m.applyProxyCheck(msg)
 	case PlanResetResultMsg:
 		return *m, m.applyPlanReset(msg)
 	case ChatGPTSignOutMsg:
@@ -2490,6 +2522,7 @@ func (m *Model) SetScope(scope setting.Scope) {
 	}
 	if len(m.categories) > catNetworkCertificates {
 		m.rebuildNetworkForms()
+		m.collectNetwork(&m.collectedBase.Network)
 	}
 	m.syncAnalysisScope()
 	m.syncPredictionScope()
@@ -2519,6 +2552,12 @@ func (m *Model) Edits() []setting.Edit {
 		leaf := edit.Path[len(edit.Path)-1]
 		if edit.Path[0] == "agents" && (leaf == "Provider" || leaf == "ProviderURL" || leaf == "APIStandard" || leaf == "ModelInputPrice" || leaf == "ModelOutputPrice" || leaf == "ModelCachePrice" || leaf == "ModelSupportsTools") {
 			continue
+		}
+		if m.Scope() == setting.ScopeWorkspace && setting.ValidateWorkspaceNetworkEdits([]setting.Edit{edit}) != nil {
+			continue // the application's network settings changed below this page
+		}
+		if m.Scope() == setting.ScopeWorkspace && slices.Equal(edit.Path, []string{"network", "proxy_mode"}) && string(edit.After) == `""` {
+			edit.After = nil // the application's choice, also when it changes later
 		}
 		filtered = append(filtered, edit)
 	}
@@ -2600,9 +2639,14 @@ func (m *Model) rebased(application, effective setting.App, overrides setting.Wo
 	next.collectedBase, next.layerBase, next.preferencesBase = baseline.collectedBase, baseline.layerBase, baseline.preferencesBase
 	next.lspLanguagesBase = baseline.lspLanguagesBase
 	m.retainInvalidWrapColumn(next, keep)
+	if slices.ContainsFunc(pending, func(e setting.Edit) bool { return e.Path[0] == "network" }) || m.proxyNeedsAddress() && keep(setting.Edit{Path: []string{"network"}}) {
+		next.proxy = m.proxy
+		next.rebuildProxyForm()
+	}
 	next.selected = m.selected
 	next.capabilitySnapshot = m.capabilitySnapshot
 	next.SetRunOn(m.runOn, m.chooseRunOn)
+	next.redeemSignIn = m.redeemSignIn
 	return next
 }
 
@@ -2674,6 +2718,8 @@ func (m *Model) workspaceOverridesPage(index int) bool {
 		return m.storedOverrides.CategoryOverridden("local_history")
 	case catTerminal:
 		return m.storedOverrides.CategoryOverridden("terminal")
+	case catNetworkProxy:
+		return m.storedOverrides.CategoryOverridden("network")
 	case catSkills, catMCP, catSources, catAcquisition:
 		var groups map[string]json.RawMessage
 		_ = json.Unmarshal(m.storedOverrides.Capabilities, &groups)

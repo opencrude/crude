@@ -754,7 +754,7 @@ func (s *WorkspaceSettingsSurface) pageHint() string {
 		case edit.connecting:
 			return "Step 1 of 2. Choose how to connect."
 		case edit.isNew && !edit.clone && edit.draft.Connection.AuthType == provider.AuthChatGPT:
-			return "Step 2 of 2. Sign in, then choose Add account."
+			return "Step 2 of 2. Sign in. Crude then adds the account."
 		case edit.isNew && !edit.clone && edit.draft.ProviderID == "custom":
 			return "Step 2 of 2. Enter the server address, then choose Add account."
 		case edit.isNew && !edit.clone:
@@ -1666,6 +1666,8 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 			s.focusAccountStart()
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
+	case actionProxyCheck:
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint, Cmd: s.model.checkProxy()}
 	case "settings.account.check":
 		if !s.accountsOpen() {
 			return ui.EventResult{Handled: true}
@@ -1805,7 +1807,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 		s.refreshForm()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint, Cmd: func() tea.Msg {
 			defer cancel()
-			creds, err := provider.SignInWithChatGPT(ctx)
+			creds, err := provider.SignInWithChatGPT(ctx, target.redeemSignIn)
 			return ChatGPTSignInResultMsg{Target: target, AccountID: accountID, Generation: generation, Creds: creds, Err: err}
 		}}
 	case "settings.chatgpt.signout":
@@ -2002,6 +2004,31 @@ func (s *WorkspaceSettingsSurface) focusAccountStart() {
 		s.form.FocusFirst()
 	}
 	s.FocusForm()
+}
+
+// FinishSignIn saves the account after a successful browser sign-in, so the
+// person has nothing left to press. A saved account gets only its sign-in:
+// other changes in the open editor stay there and wait for Update account.
+func (s *WorkspaceSettingsSurface) FinishSignIn(msg ChatGPTSignInResultMsg) tea.Cmd {
+	if s.model == nil || msg.Target != s.model || msg.Err != nil || msg.Creds == nil {
+		return nil
+	}
+	edit := s.model.accountEditor
+	if edit == nil || edit.draft.ID != msg.AccountID || edit.draft.OAuth == nil || edit.draft.OAuth.AccessToken != msg.Creds.AccessToken {
+		return nil // stopped, or an older request
+	}
+	if edit.isNew || edit.original == nil {
+		return s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.commit"}).Cmd
+	}
+	if s.model.accountBusy || edit.original.Connection.AuthType != provider.AuthChatGPT {
+		return nil // the sign-in belongs to a connection that is not saved yet
+	}
+	after := provider.CloneAccount(*edit.original)
+	after.OAuth = new(*msg.Creds)
+	change := setting.AccountChange{ID: after.ID, ProviderID: after.ProviderID, Before: edit.original, After: &after}
+	full, err := s.model.accountEditChange()
+	edit.signInOnly = err != nil || !reflect.DeepEqual(*full.After, after) || full.ForgetCompaction
+	return s.submitAccountChange(change).Cmd
 }
 
 func (s *WorkspaceSettingsSurface) submitAccountChange(change setting.AccountChange) ui.EventResult {

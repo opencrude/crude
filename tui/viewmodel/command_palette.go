@@ -67,7 +67,7 @@ var paletteOrder = append(slices.Clone(paletteEditorCommands),
 	// Git
 	"view.activity.git", "git.review", "git.history", "git.lfs.install", "git.lfs.pull",
 	// App
-	"settings.open", "settings.workspace", "settings.skills", "settings.mcp", "app.toggleTheme", "settings.languageServers", "lsp.restart", "remote.connect", "remote.switch",
+	"settings.open", "settings.workspace", "settings.skills", "settings.mcp", "app.toggleTheme", "settings.proxy", "settings.languageServers", "lsp.restart", "remote.connect", "remote.switch",
 	"remote.add", "remote.pair", "remote.health", "update.check", "update.restart", "app.reportBug", "diagnostics.report", "app.quit",
 )
 
@@ -847,6 +847,12 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 		m.toggleWorkspacePanel(termdock.PanelWorkspace)
 	case "lsp.restart":
 		m.refreshLSP()
+	case "settings.proxy":
+		scope := setting.ScopeApplication
+		if m.workspaceFolderOpen() {
+			scope = setting.ScopeWorkspace
+		}
+		m.openSettingsAt(scope, settingsui.PageProxy, "")
 	case "settings.languageServers":
 		m.openSettingsAt(setting.ScopeWorkspace, settingsui.PageLanguageTools, "")
 	case "lsp.problems":

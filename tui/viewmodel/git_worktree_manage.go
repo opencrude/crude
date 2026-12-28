@@ -80,11 +80,7 @@ func (m *App) readGitWorktreeManageReview(msg gitWorktreeManageReviewMsg) {
 }
 
 func (m *App) applyGitWorktreeManageReview(msg gitWorktreeManageReviewMsg) {
-	if !m.gitRefTargetCurrent(msg.target) || m.overlayHost == nil || m.overlayHost.Top() != nil {
-		return
-	}
-	if msg.err != nil {
-		m.reportGitRefError(msg.err)
+	if !m.gitAnswer(m.gitRefTargetCurrent(msg.target), "Could not check the worktree", msg.err) {
 		return
 	}
 	if msg.review.Token == "" {
@@ -113,7 +109,7 @@ func (m *App) applyGitWorktreeManageReview(msg gitWorktreeManageReviewMsg) {
 				return msg.port.ApplyGitWorktreeAction(ctx, msg.target.root, msg.selection, msg.review.Token)
 			})
 			if err != nil {
-				m.reportGitRefError(err)
+				m.gitRefused("Could not change the worktree", err)
 			}
 		}
 		return nil

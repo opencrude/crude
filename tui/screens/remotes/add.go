@@ -42,7 +42,6 @@ const (
 const (
 	fieldLink     = "link"
 	fieldFallback = "fallback"
-	fieldHost     = "host"
 )
 
 // AddMsg is a decision in the Add a connection body.
@@ -67,10 +66,8 @@ type AddConnection struct {
 	target   remoteconn.Connection
 	status   string
 	failed   bool
-	host     string
 	code     ui.MatchCode
 	large    bool // SetLargeText
-	open     bool // Details is open
 	// Layout, in body coordinates.
 	titleRect, codeRect, formRect, textRect, barRect ui.Rect
 }
@@ -130,7 +127,7 @@ func (a *AddConnection) Target() remoteconn.Connection { return a.target }
 // Reset empties the body for the next connection.
 func (a *AddConnection) Reset() {
 	a.phase, a.link, a.fallback, a.offer, a.target = AddIdle, "", false, false, remoteconn.Connection{}
-	a.status, a.failed, a.host, a.code, a.open = "", false, "", ui.MatchCode{}, false
+	a.status, a.failed, a.code = "", false, ui.MatchCode{}
 	a.rebuild()
 }
 
@@ -149,7 +146,7 @@ func (a *AddConnection) SetPhase(phase AddPhase, status string, failed bool) {
 	a.capture()
 	a.phase, a.status, a.failed = phase, status, failed
 	if phase != AddComparing && phase != AddWaiting {
-		a.host, a.code = "", ui.MatchCode{}
+		a.code = ui.MatchCode{}
 	}
 	a.rebuild()
 }
@@ -164,13 +161,13 @@ func (a *AddConnection) OfferFileFallback() {
 
 // ShowComparison shows the emoji that the other computer shows too. ask lets
 // the person answer here as well as there.
-func (a *AddConnection) ShowComparison(fingerprint string, emoji, names []string, ask bool) {
+func (a *AddConnection) ShowComparison(emoji, names []string, ask bool) {
 	a.capture()
 	a.phase, a.status, a.failed = AddWaiting, "", false
 	if ask {
 		a.phase = AddComparing
 	}
-	a.host, a.code = remoteconn.DisplayFingerprint(fingerprint), ui.MatchCode{Symbols: emoji, Names: names}
+	a.code = ui.MatchCode{Symbols: emoji, Names: names}
 	a.rebuild()
 }
 
@@ -203,9 +200,6 @@ func (a *AddConnection) capture() {
 	if f := a.model.Field(fieldFallback); f != nil {
 		a.fallback = ui.BoolFieldValue(f)
 	}
-	if f := a.model.Field(fieldDetails); f != nil {
-		a.open = f.Expanded
-	}
 }
 
 // rebuild projects the phase onto the form and the buttons.
@@ -222,12 +216,6 @@ func (a *AddConnection) rebuild() {
 			file := ui.BoolFieldState(fieldFallback, "Use a private file", a.fallback, "")
 			file.Disabled = busy
 			fields = append(fields, file)
-		}
-	case AddComparing, AddWaiting:
-		if a.host != "" {
-			details := ui.SectionFieldState(fieldDetails, "Details", "")
-			details.Expanded = a.open
-			fields = append(fields, details, ui.ReadOnlyFieldState(fieldHost, "That computer", a.host, ""))
 		}
 	}
 	focused := ""
@@ -291,10 +279,7 @@ func (a *AddConnection) blocks(w int) []bodyBlock {
 	form := bodyBlock{rect: &a.formRect, h: formHeight(a.form, a.model, w), form: true}
 	guide := bodyBlock{rect: &a.textRect, h: len(wrapped(text, w))}
 	bar := bodyBlock{rect: &a.barRect, h: a.actions.PreferredHeightAtWidth(w)}
-	if a.code.Empty() {
-		return []bodyBlock{title, code, form, guide, bar}
-	}
-	return []bodyBlock{title, code, guide, bar, form} // Details is last
+	return []bodyBlock{title, code, form, guide, bar}
 }
 
 func (a *AddConnection) picture() ui.MatchCode {
@@ -374,34 +359,19 @@ func (a *AddConnection) Handle(_ ui.EventContext, e ui.Event) ui.EventResult {
 // and sends a pairing step to the shell as an AddMsg.
 func (a *AddConnection) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 	form := len(a.model.Fields()) > 0 && a.phase != AddConnecting
-	below := form && !a.code.Empty() // the form is Details, after the buttons
 	switch action.ID {
-	case ui.ActionToggleSection:
-		a.form.ToggleSection(fieldDetails)
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateLayout}
 	case "form.exit.forward":
-		if below {
-			return a.leave(true)
-		}
 		a.actions.FocusFirst()
 		return focusTarget(a.actions.ID())
 	case "form.exit.backward":
-		if below {
-			a.actions.FocusLast()
-			return focusTarget(a.actions.ID())
-		}
 		return a.leave(false)
 	case "form.cancel":
 		// Esc in the form is back: to the section header, keeping the link.
 		return a.leave(false)
 	case "actionbar.exit.forward":
-		if below {
-			a.form.FocusFirst()
-			return focusTarget(a.form.ID())
-		}
 		return a.leave(true)
 	case "actionbar.exit.backward":
-		if form && !below {
+		if form {
 			a.form.FocusLast()
 			return focusTarget(a.form.ID())
 		}

@@ -33,7 +33,7 @@ func (c *Connection) serveBulk(ctx context.Context, s corewire.Stream, reader *c
 		if (open.Method == coreprotocol.FilesRead || open.Method == coreprotocol.ClientFilesReadExternal) && errors.Is(err, os.ErrNotExist) {
 			code = coreprotocol.FaultFileNotFound
 		}
-		if send(s, &coreprotocol.BulkReady{Fault: &coreprotocol.Fault{Code: code, Message: err.Error()}}) == nil {
+		if send(s, &coreprotocol.BulkReady{Fault: coreprotocol.NewFault(code, err)}) == nil {
 			awaitBulkAck(reader, 0)
 		}
 		_ = s.CloseWrite()
@@ -146,7 +146,7 @@ func (c *Connection) serveBulk(ctx context.Context, s corewire.Stream, reader *c
 			break
 		}
 		var data []byte
-		data, err = readTypstPackage(ctx, in.Spec)
+		data, err = readTypstPackage(a.ws.Route().Context(ctx), in.Spec)
 		if err == nil {
 			source = io.NopCloser(bytes.NewReader(data))
 			size, metadata = int64(len(data)), &in
@@ -249,7 +249,7 @@ func (c *Connection) serveBulk(ctx context.Context, s corewire.Stream, reader *c
 	}
 	final := coreprotocol.BulkHeader{Seq: seq + 1, Offset: offset, Final: true, Digest: hex.EncodeToString(hash.Sum(nil))}
 	if err != nil {
-		final.Fault = &coreprotocol.Fault{Code: "bulk_failed", Message: err.Error()}
+		final.Fault = coreprotocol.NewFault("bulk_failed", err)
 	}
 	_ = source.Close()
 	endOperation()
@@ -409,7 +409,7 @@ func (c *Connection) receiveBulkUpload(ctx context.Context, s corewire.Stream, r
 	m := c.runtime.uploads
 	readySent := false
 	fail := func(err error) {
-		fault := &coreprotocol.Fault{Code: "upload_failed", Message: err.Error()}
+		fault := coreprotocol.NewFault("upload_failed", err)
 		var value coreprotocol.Value = &coreprotocol.BulkReady{Fault: fault}
 		if readySent {
 			value = &coreprotocol.BulkHeader{Final: true, Fault: fault}

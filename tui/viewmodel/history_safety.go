@@ -202,7 +202,7 @@ func (m *App) applyHistorySafetyRead(msg historySafetyReadMsg) tea.Cmd {
 			m.closeHistorySafetyView()
 			m.history.screen.Begin(historyscreen.PreviewRequest{SnapshotID: msg.plan.TargetSnapshotID, Heading: "Restore the files to this kept copy?"})
 			m.mountHistoryBody(m.history.screen)
-			m.deliverRestoreState(historyscreen.PlanMsg{Plan: msg.plan, Generation: m.history.screen.Request().Generation}, false)
+			m.deliverRestoreState(historyscreen.PlanReady(msg.plan, m.history.screen.Request().Generation), false)
 		}
 		if knownCleanup && m.ws.Logger() != nil {
 			m.ws.Logger().Warn("HISTORY", "safety_read_cleanup", "error", msg.err)

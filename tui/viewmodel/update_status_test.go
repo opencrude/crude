@@ -139,6 +139,8 @@ func TestUpdateStatusInPopoverAndFooter(t *testing.T) {
 		{"waiting restart with its list", coreprotocol.UpdateStatus{State: coreprotocol.UpdateReady, Latest: "v1.1.0", Restart: coreprotocol.UpdateRestartWaiting, Waiting: "Waiting for 2 items of running work.",
 			Blockers: []coreprotocol.UpdateBlocker{{Kind: coreprotocol.UpdateBlockAgent, Name: "Amber"}, {Kind: coreprotocol.UpdateBlockTerminal, Name: "Build"}}},
 			"Updates: v1.1.0 is installed. Waiting for 2 items of running work.", "Show running work", "Update waits for 2 items: show", false},
+		{"up to date", coreprotocol.UpdateStatus{Current: "v1.0.0", CheckedAt: checked},
+			"Updates: Crude v1.0.0 is up to date.", "Check for updates", "", false},
 		{"off", coreprotocol.UpdateStatus{Mode: "off", Current: "v1.0.0"},
 			"Updates: Automatic updates are off.", "Check for updates", "", false},
 		{"failed", coreprotocol.UpdateStatus{State: coreprotocol.UpdateFailed, Latest: "v1.1.0", Message: "Crude could not install v1.1.0: disk full"},
@@ -147,6 +149,9 @@ func TestUpdateStatusInPopoverAndFooter(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			app, _ := newUpdateApp(t, c.status)
 			p := app.connectionProjection()
+			if strings.Contains(p.Detail, " ago") {
+				t.Fatalf("the popover tells when Crude looked for updates: %q", p.Detail)
+			}
 			if !strings.Contains(p.Detail, c.row) || p.UpdateLabel != c.button || p.UpdateEnabled == c.buttonDisabled {
 				t.Fatalf("popover: detail %q, button %q enabled %v", p.Detail, p.UpdateLabel, p.UpdateEnabled)
 			}
@@ -396,7 +401,7 @@ func TestUpdatePopoverRestartDoesNotBlockOnItsOwnWindow(t *testing.T) {
 
 func TestDevelopmentBuildHasNoUpdateNagOrAction(t *testing.T) {
 	app, w := newUpdateApp(t, coreprotocol.UpdateStatus{State: coreprotocol.UpdateDevelopment, Current: "dev"})
-	view := describeUpdate(w.update, time.Now())
+	view := describeUpdate(w.update)
 	if view.Footer != "" || view.Button != "" || view.Action != "" {
 		t.Fatalf("development update controls: %+v", view)
 	}

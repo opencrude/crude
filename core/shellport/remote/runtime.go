@@ -122,8 +122,8 @@ func (w *Workspace) AddStartupIssues(issues []statuscenter.OperationIssue) {
 	}
 }
 func (w *Workspace) LastRegistryError() error {
-	if w.startup.RegistryError != "" {
-		return errors.New(w.startup.RegistryError)
+	if w.startup.RegistryError != nil {
+		return w.startup.RegistryError
 	}
 	return nil
 }

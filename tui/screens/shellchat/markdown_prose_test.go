@@ -71,7 +71,7 @@ func TestMarkdownProseUsesDocumentHeadingAndIsolatesListMarker(t *testing.T) {
 		s := New(th)
 		buffer := paintMarkdownHost(r, s, ui.NewHost(th, s), th, 66)
 		for _, tt := range []struct{ word, want string }{
-			{"Header", "Header םולש"},
+			{"Header", "Header םולש ##"},
 			// A decimal marker at the RTL inline-start has its own RTL
 			// isolate: the digits stay 12 and the neutral suffix is left.
 			{"List", "List םולש .12"},
@@ -84,7 +84,7 @@ func TestMarkdownProseUsesDocumentHeadingAndIsolatesListMarker(t *testing.T) {
 		}
 		y, badge := findMarkdownHostLine(t, buffer, "Badge")
 		first := rendering.VisibleWidth(badge[:strings.Index(badge, "Badge")])
-		if !buffer.Get(first, y).Attr.Has(cell.AttrBold) || strings.Contains(badge, "#") || buffer.Get(first, y+1).Char != '━' {
+		if !buffer.Get(first, y).Attr.Has(cell.AttrBold) || !strings.HasSuffix(strings.TrimSpace(badge), "#") || buffer.Get(first, y+1).Char != '━' {
 			t.Errorf("missing rendered document heading: %q", badge)
 		}
 	}

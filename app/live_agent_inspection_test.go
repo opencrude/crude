@@ -138,7 +138,7 @@ func TestLiveAgentInspectionIsPassiveAndSelfExplanatory(t *testing.T) {
 	if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.SubmitInput, &coreprotocol.InputRequest{AgentID: created.OrchID, Text: goal, DraftRevision: 1}, &admission); err != nil {
 		t.Fatal(err)
 	}
-	if admission.Status != session.InputAdmissionAccepted || admission.Error != "" {
+	if admission.Status != session.InputAdmissionAccepted || admission.Error != nil {
 		t.Fatalf("inspection input was not admitted: %s %s", admission.Status, admission.Error)
 	}
 	for finished := false; !finished; {

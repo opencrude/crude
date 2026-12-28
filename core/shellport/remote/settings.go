@@ -17,6 +17,7 @@ import (
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
+	"crude/internal/network"
 	"crude/types/accounting"
 	"crude/types/setting"
 	"crude/workspace"
@@ -411,6 +412,29 @@ func (w *Workspace) PrepareOpenRouterDirectory(account provider.Account, model s
 			return provider.OpenRouterDirectory{}, errors.New("missing provider directory")
 		}
 		return *result.Directory, nil
+	}
+}
+
+// RedeemChatGPTCode finishes a browser sign-in in the core.
+func (w *Workspace) RedeemChatGPTCode(ctx context.Context, code provider.ChatGPTCode) (*provider.OAuthCredentials, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*callTimeout)
+	defer cancel()
+	creds, err := w.rpc().RedeemChatGPTCode(ctx, code)
+	if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok && fault.Code == coreprotocol.FaultSignIn {
+		return nil, &provider.ChatGPTSignInError{Msg: fault.Message}
+	}
+	return creds, err
+}
+
+// PrepareProxyCheck returns a function that tries a proxy choice in the core,
+// where the workspace's connections start.
+func (w *Workspace) PrepareProxyCheck(scope setting.Scope, proxy *network.Proxy) func(context.Context) (network.CheckResult, error) {
+	rpc := w.rpc()
+	return func(ctx context.Context) (network.CheckResult, error) {
+		ctx, cancel := context.WithTimeout(ctx, 2*callTimeout)
+		defer cancel()
+		result, err := rpc.QueryProxyCheck(ctx, coreprotocol.ProxyCheckRequest{Scope: scope, Proxy: proxy})
+		return network.CheckResult{Host: result.Host, Proxy: result.Proxy, Took: time.Duration(result.Milliseconds) * time.Millisecond}, err
 	}
 }
 

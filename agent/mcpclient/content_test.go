@@ -43,7 +43,7 @@ func TestMixedContentThroughSDK(t *testing.T) {
 	})
 	endpoint := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true}))
 	t.Cleanup(endpoint.Close)
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	t.Cleanup(manager.Close)
 	config := captypes.ConnectionConfig{ID: "mixed", Name: "Mixed", Transport: "http", URL: endpoint.URL, Headers: map[string]string{"X-Fixture": "fixture-secret"}}
 	manager.Configure(map[string]captypes.ConnectionConfig{config.ID: config})
@@ -91,7 +91,7 @@ func TestMixedContentThroughSDK(t *testing.T) {
 }
 
 func TestContentProjectionBoundsAndMalformed(t *testing.T) {
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	t.Cleanup(manager.Close)
 	config := captypes.ConnectionConfig{ID: "fixture", Headers: map[string]string{"X-Secret": "x"}}
 	for _, test := range []struct {
@@ -164,7 +164,7 @@ func TestSDKRejectsMalformedContentWire(t *testing.T) {
 }
 
 func TestStructuredRedactionPreservesJSONAndProvenance(t *testing.T) {
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	defer manager.Close()
 	config := captypes.ConnectionConfig{ID: "source1", Environment: map[string]string{"NUMBER": "1", "SECRET": "a\"b\n"}}
 	for _, wire := range []string{`{"count":1,"other":2,"nested":["a\"b\n",true,null],"key1":"value"}`, `"a\"b\n"`, `1`, `true`, `null`} {
@@ -220,7 +220,7 @@ func TestResourceBlobTextRedactionThroughSDK(t *testing.T) {
 	})
 	endpoint := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true}))
 	defer endpoint.Close()
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	defer manager.Close()
 	config := captypes.ConnectionConfig{ID: "blobs", Name: "Blobs", Transport: "http", URL: endpoint.URL, Headers: map[string]string{"X-Secret": secret}}
 	manager.Configure(map[string]captypes.ConnectionConfig{config.ID: config})

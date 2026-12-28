@@ -208,6 +208,7 @@ func encodedLen(text string) int {
 // fetchPage reads one document directly, falling back to a configured reader
 // when the site refuses automated requests or yields no readable text.
 func (client *Client) fetchPage(ctx context.Context, rawURL string) (WebPage, error) {
+	ctx = client.Route.Context(ctx)
 	keyExa, keyJina := client.lookup("EXA_API_KEY"), client.lookup("JINA_API_KEY")
 	direct := ctx
 	stop := func() {}
@@ -292,7 +293,7 @@ func jinaRead(ctx context.Context, base, key, rawURL string) (WebPage, error) {
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Accept", "text/plain")
-	httpClient := network.NewClient(60 * time.Second)
+	httpClient := network.RouteOf(ctx).Client(60 * time.Second)
 	defer httpClient.CloseIdleConnections()
 	resp, err := httpClient.Do(req)
 	if err != nil {
@@ -345,7 +346,7 @@ func fetchWebContent(ctx context.Context, fetchURL string) (*WebPage, error) {
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.5")
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 
-	client := network.NewClient(30 * time.Second)
+	client := network.RouteOf(ctx).Client(30 * time.Second)
 	defer client.CloseIdleConnections()
 
 	resp, err := client.Do(req)

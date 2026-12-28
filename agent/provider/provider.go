@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"crude/internal/logger"
+	"crude/internal/network"
 )
 
 // Register the built-in wire protocols.
@@ -59,6 +60,7 @@ type Provider struct {
 	Model                string `json:"model"`
 	StandardName         string `json:"standard,omitempty"` // protocol ID; JSON key kept for stored configs
 
+	route            *network.Route // set by AccountManager.Bind
 	dial             DialSettings
 	extraBody        map[string]any
 	openRouter       *OpenRouterRouting
@@ -260,7 +262,7 @@ func (p *Provider) Client(opts ...ClientOption) (*Client, error) {
 		WithMediaReplayRecovery(p.MediaReplayRecoveryEnabled()),
 		WithHeaderSource(p.headerSource(proto, "")),
 	}, opts...)
-	return NewClient(proto, p.BaseURL, "", p.dial.resolve(), all...)
+	return newClient(p.route, proto, p.BaseURL, "", p.dial.resolve(), all...)
 }
 
 // ForConversation keeps a thread's routing stable across transport rebuilds.

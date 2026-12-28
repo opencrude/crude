@@ -287,6 +287,7 @@ func testRequestPrefixReopen(t *testing.T, standard, mode string) {
 	if mode == "settings-and-guidance" {
 		write(guidance, "nested guidance changed while the core was down")
 	}
+	proveSessionChain(reopened)
 	if mode == "tool-restriction" {
 		settings := reopened.SettingsSnapshot()
 		settings.SessionOverrides = map[string]setting.Category{CategoryDefault: {DeniedTools: []string{"read_file"}}}

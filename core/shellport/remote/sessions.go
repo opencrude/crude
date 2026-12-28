@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"crude/agent/sessionimport"
+	"crude/types/usertext"
 	"errors"
 	"slices"
 
@@ -51,14 +52,14 @@ func (w *Workspace) lifecycle(method string, payload coreprotocol.Value) *worksp
 	var result workspace.NewSessionResult
 	if err := w.call(ctx, method, payload, &result); err != nil {
 		if fault, ok := errors.AsType[*coreprotocol.Fault](err); ok {
-			result.Error = fault.Message
+			result.Error, result.Reason = fault.Message, fault.UserText()
 			result.Missing = fault.Code == "session_missing"
 			result.Damaged = fault.Code == coreprotocol.FaultSessionDamaged
 			result.NeedsAccount = fault.Code == "account_required"
 			result.NeedsModel = fault.Code == "model_required"
 			result.Busy = fault.Code == "busy" || fault.Code == "restore_busy"
 		} else {
-			result.Error = err.Error()
+			result.Error, result.Reason = err.Error(), usertext.Reason(err)
 		}
 		return &result
 	}
@@ -120,7 +121,7 @@ func (w *Workspace) BackendSession(string) *session.Session { return nil }
 
 func (w *Workspace) SessionConnectionIssue(sessionID string) error {
 	if issue := w.view.SessionConnectionIssue(sessionID); issue != "" {
-		return errors.New(issue)
+		return usertext.InputError(issue)
 	}
 	return nil
 }

@@ -94,7 +94,7 @@ func Prepare(request coreprotocol.Request, git *gitrepo.Service, root string, ca
 			for i, item := range value {
 				items[i] = coreprotocol.GitChangeComparison{Change: item.Change, Comparison: item.Comparison}
 				if item.Err != nil {
-					items[i].Error = &coreprotocol.Fault{Code: "git_compare_failed", Message: item.Err.Error()}
+					items[i].Error = coreprotocol.NewFault("git_compare_failed", item.Err)
 				}
 			}
 			return coreprotocol.GitCompareChangesResult{Comparisons: items}, err

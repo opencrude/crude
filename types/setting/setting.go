@@ -1148,13 +1148,14 @@ func (s UI) ShowGitStatusOrDefault() bool { return s.ShowGitStatus == nil || *s.
 // ShowDiagnosticsOrDefault shows file-tree problem markers unless explicitly turned off.
 func (s UI) ShowDiagnosticsOrDefault() bool { return s.ShowDiagnostics == nil || *s.ShowDiagnostics }
 
-// AttachmentOpenOrDefault returns a supported attachment destination.
+// AttachmentOpenOrDefault returns a supported attachment destination: Crude
+// itself, unless the person chose another one.
 func (s UI) AttachmentOpenOrDefault() string {
 	switch s.AttachmentOpen {
 	case AttachmentOpenSystem, AttachmentOpenFileManager, AttachmentOpenCrude:
 		return s.AttachmentOpen
 	default:
-		return AttachmentOpenSystem
+		return AttachmentOpenCrude
 	}
 }
 

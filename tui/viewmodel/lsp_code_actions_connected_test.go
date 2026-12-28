@@ -141,7 +141,7 @@ func actionConnectedPreview(t *testing.T, f renameConnectedFixture) livedoc.Revi
 	remoteJourneyUntil(t, f.shells, func() bool { return one.app.lsp.popup.EditPreview != nil })
 	p := one.app.lsp.popup.EditPreview
 	if paint := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(paint, "Review code action") ||
-		!strings.Contains(paint, "Apply changes") || !strings.Contains(paint, "- var old = 1") ||
+		!strings.Contains(paint, "Apply changes") || !strings.Contains(paint, "− var old = 1") ||
 		!strings.Contains(paint, "+ var new = 1") {
 		t.Fatalf("action did not enter the shared literal review:\n%s", paint)
 	} else {
@@ -152,7 +152,7 @@ func actionConnectedPreview(t *testing.T, f renameConnectedFixture) livedoc.Revi
 		}
 	}
 	renameConnectedKey(t, one, tea.KeyPressMsg{Code: tea.KeyEnd, Mod: tea.ModCtrl})
-	if paint := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(paint, "- var old = 1") || !strings.Contains(paint, "+ var new = 1") {
+	if paint := ansi.Strip(one.app.View().RenderContent()); !strings.Contains(paint, "− var old = 1") || !strings.Contains(paint, "+ var new = 1") {
 		t.Fatalf("complete changed spans are not reachable through the native reader:\n%s", paint)
 	}
 	return p.request.preview

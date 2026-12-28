@@ -98,14 +98,14 @@ type FileEditsRequest struct {
 }
 
 // FileOperationResult carries the outcome of a core file mutation.
-// Errors are strings on the wire, converted to errors by the client.
+// Error is the failure of the mutation; the call itself succeeded.
 type FileOperationResult struct {
 	Op      fileops.Operation `json:"op"`
 	Path    string            `json:"path"`
 	OldPath string            `json:"old_path"`
 	NewPath string            `json:"new_path"`
 	IsDir   bool              `json:"is_dir"`
-	Error   string            `json:"error,omitempty"`
+	Error   *Fault            `json:"error,omitempty"`
 	Detail  string            `json:"detail"`
 }
 type FileSearchRequest struct {

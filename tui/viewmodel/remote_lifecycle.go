@@ -127,7 +127,7 @@ func (m *App) sessionCommand(msg remoteSessionReadyMsg) tea.Cmd {
 		}
 		if local := shellport.LocalSessionOwner(msg.owner); local != nil && !msg.newAgent.incognito {
 			if err := local.EnsureSessionResources(ctx); err != nil {
-				msg.result = &workspace.NewSessionResult{Error: err.Error()}
+				msg.result = &workspace.NewSessionResult{Error: err.Error(), Reason: usertext.Reason(err)}
 				return msg
 			}
 			return localSessionPreparedMsg{msg, id}
@@ -320,14 +320,14 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 			return nil
 		}
 		if msg.forked || msg.imported != "" {
-			detail := "Core returned no session result."
+			detail, reason := "Core returned no session result.", ""
 			if msg.result != nil {
-				detail = msg.result.Error
+				detail, reason = msg.result.Error, msg.result.Reason
 			}
 			if msg.imported != "" {
-				m.Feedback.NotifyErrorDetail("Could not import the session from "+msg.imported, detail)
+				m.Feedback.NotifyErrorDetail(usertext.Join("Could not import the session from "+msg.imported, reason), detail)
 			} else {
-				m.Feedback.NotifyErrorDetail("Could not fork the session", detail)
+				m.Feedback.NotifyErrorDetail(usertext.Join("Could not fork the session", reason), detail)
 			}
 			return nil
 		}
@@ -343,15 +343,17 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 			m.showAccountRecovery(msg.sessionID, msg.result.Error)
 			return nil
 		}
-		if msg.sessionID == "" && msg.result != nil && shellport.LocalSessionOwner(msg.owner) != nil {
-			m.showOperationFailure("Session could not be created", msg.result.Error)
-			return nil
+		issue, evidence := statuscenter.OperationIssue{Title: "Session could not be opened"}, ""
+		if msg.sessionID == "" {
+			issue.Title = "Session could not be created"
 		}
-		issue := statuscenter.OperationIssue{Title: "Session could not be opened"}
 		if msg.result != nil {
-			issue.Detail = msg.result.Error
+			issue.Summary, issue.Detail = msg.result.Reason, msg.result.Error
+			if issue.Summary != "" {
+				issue.Detail, evidence = "", issue.Detail
+			}
 		}
-		m.presentOperationIssue(issue)
+		m.presentOperationIssueWithEvidence(issue, evidence)
 		return nil
 	}
 	msg.newAgent.draft.deliver(msg.result.OrchID)

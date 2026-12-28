@@ -14,11 +14,11 @@ import (
 
 func TestJupyterServerBoundaries(t *testing.T) {
 	for _, input := range []string{"http://example.org?token=private", "http://localhost.evil.invalid", "https://host?token=private&token=2", "https://host?token=private%0a", "https://host?key=private", "https://user:private@host?token=private", "bad%private"} {
-		if _, err := parseServer(input); err == nil || strings.Contains(err.Error(), "private") {
+		if _, err := parseServer(nil, input); err == nil || strings.Contains(err.Error(), "private") {
 			t.Fatal("invalid URL accepted or disclosed")
 		}
 	}
-	basic, err := parseServer("https://user:private@host/user/me/tree")
+	basic, err := parseServer(nil, "https://user:private@host/user/me/tree")
 	if err != nil || basic.base != "https://host/user/me/api/" || !strings.HasPrefix(basic.auth, "Basic ") {
 		t.Fatal("incorrect basic auth or Hub prefix")
 	}

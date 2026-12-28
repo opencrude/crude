@@ -325,7 +325,7 @@ func (c *layoutCtx) htmlPicture(t htmlTag, start, end, room int) (*ui.Picture, b
 	switch {
 	case got.picture != nil:
 		return got.picture, false
-	case !got.pending:
+	case !got.waiting():
 		return nil, false
 	case sized:
 		// The author gave the size: reserve it, so the text below does

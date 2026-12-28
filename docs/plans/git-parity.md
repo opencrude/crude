@@ -86,7 +86,7 @@ row; **Missing** is not in Crude.
 |---|---|---|
 | Log with graph, filters (text, branch, user, date, path), go to hash | History draws colored parent lanes in text or Kitty/Sixel, with local, incoming and shared commits relative to the fetched upstream. Both tips are pinned per walk. Fuzzy search includes commit hashes. The Filters dialog combines filters, and browsing to the end continues the same query. | Implemented; painted merge, paging and filter tests |
 | Commit actions: cherry-pick, revert, reset (soft, mixed, hard, keep), new branch or tag here, undo commit, patch, compare versions | Cherry-pick, revert, amend, interactive rebase, branch or tag here, checkout and **Undo last commit**. **Compare with revision…** compares the selected commit with a branch, tag or commit without switching. Undo keeps the index and working bytes, creates a recovery branch, and refuses commits present on a fetched remote branch. | Partial: arbitrary resets and exporting a commit as a patch |
-| Rewrite: edit message, fixup, squash, drop, extract or drop selected changes | Fix up keeps the previous message; squash preserves both messages. Reorder and drop are also available. | Partial: reword older commits and extract or drop selected changes |
+| Rewrite: edit message, fixup, squash, drop, extract or drop selected changes | **Edit message…** in the row menu changes the message of any commit on the branch without touching files. Fix up keeps the previous message; squash preserves both messages. Reorder and drop are also available. | Partial: extract or drop selected changes |
 | File history, history for selection, annotate options, show repository at revision | Line history; blame | Partial |
 
 ### Stash, shelf, patches, tags and worktrees

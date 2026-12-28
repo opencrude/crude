@@ -3,6 +3,8 @@ package viewmodel
 import (
 	tea "charm.land/bubbletea/v2"
 	"crude/tui/screens/diffview"
+	"crude/tui/screens/gitdiff"
+	"crude/tui/ui"
 )
 
 type comparisonGeometryMsg struct {
@@ -25,13 +27,8 @@ func (m *App) drainComparisonGeometry() tea.Cmd {
 	m.comparison.geometryGen++
 	msg := comparisonGeometryMsg{workspace: m.workspaces.switchGen.Load(), generation: m.comparison.geometryGen}
 	var commands []tea.Cmd
-	if m.git.panel != nil {
-		for _, doc := range m.git.panel.ComparisonDocuments() {
-			doc.BeginGeometryReflow()
-		}
-	}
-	for _, view := range m.git.reviews {
-		view.screen.Document().BeginGeometryReflow()
+	for _, doc := range m.diffDocuments() {
+		doc.BeginGeometryReflow()
 	}
 	for _, view := range m.comparison.localDiffs {
 		view.screen.ComparisonReader().BeginGeometryReflow()
@@ -67,13 +64,8 @@ func (m *App) applyComparisonGeometry(msg comparisonGeometryMsg) {
 			m.Feedback.NotifyFailure("Could not show the comparison", err)
 		}
 	}
-	if m.git.panel != nil {
-		for _, doc := range m.git.panel.ComparisonDocuments() {
-			doc.InvalidateWidthProfile()
-		}
-	}
-	for _, view := range m.git.reviews {
-		view.screen.InvalidateWidthProfile()
+	for _, doc := range m.diffDocuments() {
+		doc.InvalidateWidthProfile()
 	}
 	for _, view := range m.comparison.localDiffs {
 		view.screen.InvalidateWidthProfile()
@@ -82,6 +74,40 @@ func (m *App) applyComparisonGeometry(msg comparisonGeometryMsg) {
 		m.rootHost.MarkLayout()
 	}
 	m.forceFrame()
+}
+
+// diffDocuments lists every retained diff, shown or not: Git, the reviews,
+// Local History and the windows that ask about a change.
+func (m *App) diffDocuments() []*gitdiff.Document {
+	var documents []*gitdiff.Document
+	if m.git.panel != nil {
+		documents = append(documents, m.git.panel.ComparisonDocuments()...)
+	}
+	for _, view := range m.git.reviews {
+		documents = append(documents, view.screen.Document())
+	}
+	if m.history.panel != nil {
+		documents = append(documents, m.history.panel.PreviewDocument())
+	}
+	return append(documents, m.windowDiffDocuments()...)
+}
+
+// windowDiffDocuments lists the diffs in open windows.
+func (m *App) windowDiffDocuments() []*gitdiff.Document {
+	if m.windowManager == nil {
+		return nil
+	}
+	var documents []*gitdiff.Document
+	for _, fw := range m.windowManager.Windows() {
+		if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok {
+			if body, ok := frame.Body().(interface {
+				ComparisonDocuments() []*gitdiff.Document
+			}); ok {
+				documents = append(documents, body.ComparisonDocuments()...)
+			}
+		}
+	}
+	return documents
 }
 
 func (c *comparisonFeature) cancelGeometry() {
@@ -104,12 +130,9 @@ func (m *App) comparisonGeometrySources() map[diffview.SourceLines]bool {
 		for _, file := range m.git.panel.PreparedList() {
 			add(file.SourceGeometry())
 		}
-		for _, doc := range m.git.panel.ComparisonDocuments() {
-			add(doc.SourceGeometry())
-		}
 	}
-	for _, view := range m.git.reviews {
-		add(view.screen.Document().SourceGeometry())
+	for _, doc := range m.diffDocuments() {
+		add(doc.SourceGeometry())
 	}
 	for _, view := range m.comparison.localDiffs {
 		add(view.screen.ComparisonReader().SourceGeometry())

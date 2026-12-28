@@ -85,6 +85,21 @@ func liveText(app *App, md *markdownview.Screen) string {
 
 func screenText(app *App, r ui.Rect) string { return paneJourneyText(app, r) }
 
+// drawNatively gives the app a terminal that draws pictures.
+func drawNatively(app *App) {
+	app.terminals.images = terminalImageState{started: true, sixel: true, cellWidth: 10, cellHeight: 20}
+	app.refreshPaneImageGraphics()
+}
+
+// drawnCells is how many cells of the frame hold pictures.
+func drawnCells(app *App) int {
+	cells := 0
+	for _, image := range app.View().Images {
+		cells += image.Columns * image.Rows
+	}
+	return cells
+}
+
 func markdownFixture(sections int) string {
 	var b strings.Builder
 	b.WriteString("# Guide\n\nIntro paragraph with **bold** text.\n\n")
@@ -97,16 +112,16 @@ func markdownFixture(sections int) string {
 func TestMarkdownEscapeEndsLiveEdit(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 100, 26)
-	md, _ := openMarkdownFile(t, app, ws.RootPath, "escape.md", "start\n\n## Heading\n")
+	md, _ := openMarkdownFile(t, app, ws.RootPath, "escape.md", "start\n\n## **Heading**\n")
 	paneJourneyKey(app, tea.KeyDown, 0)
 	paneJourneyKey(app, tea.KeyDown, 0)
 	paneJourneyKey(app, tea.KeyEsc, 0)
 	_ = app.View()
-	if app.activeMarkdown() != md || strings.Contains(liveText(app, md), "##") {
+	if app.activeMarkdown() != md || strings.Contains(liveText(app, md), "**") {
 		t.Fatal("Esc should leave the rendered tab open")
 	}
 	paneJourneyKey(app, tea.KeyRight, 0)
-	if !strings.Contains(liveText(app, md), "## Heading") {
+	if !strings.Contains(liveText(app, md), "## **Heading**") {
 		t.Fatal("movement did not resume marker editing")
 	}
 }
@@ -123,7 +138,7 @@ func TestMarkdownFileOpensLiveAndEditable(t *testing.T) {
 		t.Fatalf("a Markdown file opened in %q, want the live preview", md.Mode())
 	}
 	text := liveText(app, md)
-	if !strings.Contains(text, "Section 1") || strings.Contains(text, "## Section 1") || strings.Contains(text, "**bold**") {
+	if !strings.Contains(text, "## Section 1") || strings.Contains(text, "**bold**") {
 		t.Fatalf("the live view shows raw Markdown away from the caret:\n%s", text)
 	}
 	for i, label := range []string{"Live preview", "Side by side", "Source"} {
@@ -218,10 +233,11 @@ After the example.`,
 		t.Run(name, func(t *testing.T) {
 			app, ws := newRealShellApp(t)
 			paneJourneySize(app, 130, 42)
+			drawNatively(app)
 			md, sink := openMarkdownFile(t, app, ws.RootPath, name, source)
 			pumpMarkdown(t, app, sink, func() bool { return !md.Live().PicturesPending() })
 			text := liveText(app, md)
-			if !strings.ContainsAny(text, "▀▄") || strings.Contains(text, "#ieee(") || strings.Contains(text, "#show:") || strings.Contains(text, "access denied") || strings.Contains(text, "unknown variable") || !strings.Contains(text, "After the example.") {
+			if drawnCells(app) == 0 || strings.Contains(text, "#ieee(") || strings.Contains(text, "#show:") || strings.Contains(text, "access denied") || strings.Contains(text, "unknown variable") || !strings.Contains(text, "After the example.") {
 				t.Fatalf("the package did not render in %s:\n%s", name, text)
 			}
 			if ed := app.EditorState.Editor; ed.Modified() || ed.Value() != source {
@@ -253,6 +269,7 @@ func TestTypstConnectedImportTrustAndFileChanges(t *testing.T) {
 	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, ""), root)
 	app := shell.app
 	app.Update(TickMsg{})
+	drawNatively(app)
 	host := app.ws.(*remote.Workspace)
 	checkPolicy := func(trusted bool) {
 		t.Helper()
@@ -278,7 +295,6 @@ func TestTypstConnectedImportTrustAndFileChanges(t *testing.T) {
 		})
 		return text
 	}
-	ink := func(text string) int { return strings.Count(text, "▀") + strings.Count(text, "▄") }
 	denied := func(text string) bool {
 		return strings.Contains(text, "cannot read") && strings.Contains(text, "#badge")
 	}
@@ -287,11 +303,15 @@ func TestTypstConnectedImportTrustAndFileChanges(t *testing.T) {
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
 	checkPolicy(true)
-	first := render(func(text string) bool { return ink(text) > 0 && !strings.Contains(text, "#badge") })
+	first := 0
+	render(func(text string) bool {
+		first = drawnCells(app)
+		return first > 0 && !strings.Contains(text, "#badge")
+	})
 	change("60pt")
 	_, cmd = app.Update(shellport.ClientFilesChangedMsg{Owner: app.ws, Changes: []coreprotocol.FileChange{{Path: module}}})
 	runAppCommand(t, app, cmd)
-	render(func(text string) bool { return ink(text) > ink(first) })
+	render(func(string) bool { return drawnCells(app) > first })
 	for _, isolated := range []bool{false, true} {
 		path := file
 		if !isolated {
@@ -306,7 +326,7 @@ func TestTypstConnectedImportTrustAndFileChanges(t *testing.T) {
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
 	checkPolicy(false)
-	if text := render(denied); ink(text) != 0 || ed.Modified() || ed.Value() != source {
+	if text := render(denied); drawnCells(app) != 0 || ed.Modified() || ed.Value() != source {
 		t.Fatalf("revoking trust kept a drawing or changed the source:\n%s", text)
 	}
 }
@@ -333,6 +353,7 @@ func TestTypstFigureShowsProjectPicture(t *testing.T) {
 	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, ""), root)
 	app := shell.app
 	app.Update(TickMsg{})
+	drawNatively(app)
 	ed := liveTestOpen(t, app, file)
 	md := app.activeMarkdown()
 	if md == nil || md.Live() == nil {
@@ -357,7 +378,7 @@ func TestTypstFigureShowsProjectPicture(t *testing.T) {
 	_, cmd = app.Update(shellport.ClientFilesChangedMsg{Owner: app.ws, Changes: []coreprotocol.FileChange{{Path: picture}}})
 	runAppCommand(t, app, cmd)
 	render(func(text string) bool {
-		return strings.ContainsAny(text, "▀▄█") && !strings.Contains(text, "#figure(") && !strings.Contains(text, "cannot")
+		return drawnCells(app) > 0 && !strings.Contains(text, "#figure(") && !strings.Contains(text, "cannot")
 	})
 	if ed.Modified() || ed.Value() != source {
 		t.Fatal("the preview changed the source")
@@ -423,7 +444,7 @@ func TestMarkdownSplitSourceDoesNotRevealMarkup(t *testing.T) {
 	for _, at := range []int{0, strings.Index(ed.Value(), "**"), strings.Index(ed.Value(), "---")} {
 		ed.PlaceCaret(at, false)
 		text := liveText(app, md)
-		if app.activeLive() != nil || !strings.Contains(text, "A1") || !strings.Contains(text, "Check:") || strings.Contains(text, "##") || strings.Contains(text, "**") || strings.Contains(text, "---") {
+		if app.activeLive() != nil || !strings.Contains(text, "## A1") || !strings.Contains(text, "Check:") || strings.Contains(text, "**") || strings.Contains(text, "---") {
 			t.Fatalf("source caret at %d leaked syntax into preview:\n%s", at, text)
 		}
 	}
@@ -670,7 +691,7 @@ func TestMarkdownFloatingStripAndEscape(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	paneJourneySize(app, 130, 38)
 	openEditorTabs(t, app, "left.go")
-	md, _ := openMarkdownFile(t, app, ws.RootPath, "right.md", "## Heading\n\nNext")
+	md, _ := openMarkdownFile(t, app, ws.RootPath, "right.md", "## **Heading**\n\nNext")
 	id := app.Win.ActiveTab().ID
 	app.openTabInWindow(id)
 	_ = app.View()
@@ -693,12 +714,12 @@ func TestMarkdownFloatingStripAndEscape(t *testing.T) {
 	}
 	paneJourneyKey(app, tea.KeyRight, 0)
 	_ = app.View()
-	if !strings.Contains(paneWindowText(t, app, g), "## Heading") {
+	if !strings.Contains(paneWindowText(t, app, g), "## **Heading**") {
 		t.Fatal("window did not start editing")
 	}
 	paneJourneyKey(app, tea.KeyEsc, 0)
 	_ = app.View()
-	if !app.Win.IsFloating(g) || app.activeMarkdown() != md || strings.Contains(paneWindowText(t, app, g), "## Heading") {
+	if !app.Win.IsFloating(g) || app.activeMarkdown() != md || strings.Contains(paneWindowText(t, app, g), "## **Heading**") {
 		t.Fatal("Escape closed the window or left markup visible")
 	}
 }

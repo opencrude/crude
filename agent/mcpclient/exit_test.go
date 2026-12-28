@@ -33,7 +33,7 @@ func TestExitedServerLeadsWithItsOwnReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CRUDE_MCP_EXIT_HELPER", "exit-helper-enabled")
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	defer manager.Close()
 	manager.Configure(map[string]captypes.ConnectionConfig{"bare": {ID: "bare", Name: "Bare runner", Transport: "stdio",
 		Command: executable, Args: []string{"-test.run=^TestExitingServerHelper$"}, LaunchApproved: true}})

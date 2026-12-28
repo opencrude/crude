@@ -98,7 +98,7 @@ func (m *App) promptGitShelf(changes []gitrepo.Change) {
 	paths := make([]string, 0, len(changes))
 	for _, change := range changes {
 		if change.Area != gitrepo.AreaWorking || change.Code != "M" {
-			m.reportGitRefError(errors.New("select only modified tracked files from Working changes"))
+			m.gitRefused("Could not shelve the files", errors.New("select only modified tracked files from Working changes"))
 			return
 		}
 		paths = append(paths, change.Path)
@@ -135,11 +135,7 @@ func (m *App) openGitShelves() {
 }
 
 func (m *App) applyGitShelf(msg gitShelfMsg) {
-	if !m.gitRefTargetCurrent(msg.target) || m.overlayHost == nil || m.overlayHost.Top() != nil {
-		return
-	}
-	if msg.err != nil {
-		m.reportGitRefError(msg.err)
+	if !m.gitAnswer(m.gitRefTargetCurrent(msg.target), "Could not open the shelf", msg.err) {
 		return
 	}
 	if msg.preview.Digest == "" {
@@ -181,7 +177,7 @@ func (m *App) confirmGitShelf(msg gitShelfMsg) {
 			return nil
 		}
 		if m.git.panel.Writing() || m.git.panel.RemoteBusy() != "" || m.git.readsInFlight != 0 {
-			m.reportGitRefError(errors.New("finish the current Git action and try again"))
+			m.gitRefused("Could not shelve the files", errors.New("finish the current Git action and try again"))
 			return nil
 		}
 		return m.sourceControlMutation(notice, nil, func(ctx context.Context, _ shellport.GitService) error {

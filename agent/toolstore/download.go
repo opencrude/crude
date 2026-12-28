@@ -43,7 +43,7 @@ func (s *Store) download(parent context.Context, rawURL string, limit int64, dst
 		return "", 0, err
 	}
 	request.Header.Set("Accept", "application/octet-stream, */*")
-	client := network.NewClient(0)
+	client := network.RouteOf(ctx).Client(0)
 	defer client.CloseIdleConnections()
 	client.CheckRedirect = func(next *http.Request, previous []*http.Request) error {
 		if len(previous) >= maxRedirects {

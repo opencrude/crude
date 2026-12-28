@@ -62,7 +62,11 @@ func TestAutomaticRetryEscapesBlackholedHTTP2Connection(t *testing.T) {
 			settings.ProxyMode = network.ProxyModeDirect
 			settings.TrustedCertificateHost = "127.0.0.1"
 			settings.TrustedCertificateSHA256 = fmt.Sprintf("%x", sha256.Sum256(server.Certificate().Raw))
-			transport, err := network.NewTransport(settings, 0)
+			preserveNetworkDefaults(t)
+			if err := network.ConfigureDefault(settings); err != nil {
+				t.Fatal(err)
+			}
+			transport, err := network.Application.Transport(0, 0)
 			if err != nil {
 				t.Fatal(err)
 			}

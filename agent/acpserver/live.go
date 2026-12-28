@@ -453,11 +453,11 @@ func (l *live) submit(ctx context.Context, input promptInput) (*turn, error) {
 		l.echo[text]--
 		return nil, err
 	}
-	if result.Error != "" || result.Status == "rejected" {
+	if result.Error != nil || result.Status == "rejected" {
 		l.echo[text]--
-		message := result.Error
-		if message == "" {
-			message = "Crude did not accept the prompt."
+		message := "Crude did not accept the prompt."
+		if result.Error != nil {
+			message = result.Error.Error()
 		}
 		return nil, acp.NewInternalError(map[string]string{"error": message})
 	}

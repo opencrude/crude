@@ -42,7 +42,7 @@ func (m *Manager) startUntracked(shell *command.Shell, command, cwd string, time
 	}
 	m.startWg.Add(1)
 	grant := m.grant
-	tempDir, resolve, observe := m.tempDir, m.shell, m.settleObserver
+	tempDir, resolve, observe, route := m.tempDir, m.shell, m.settleObserver, m.route
 	m.mu.Unlock()
 	defer m.startWg.Done()
 	if shell != nil || opts != nil && (opts.Prepare != nil || len(opts.DirectArgv) > 0) {
@@ -54,7 +54,7 @@ func (m *Manager) startUntracked(shell *command.Shell, command, cwd string, time
 		resolved := resolveShell(resolve)
 		shell = &resolved
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(route.Context(context.Background()))
 	if timeoutSeconds > 0 {
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(timeoutSeconds)*time.Second)
 	}

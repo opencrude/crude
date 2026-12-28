@@ -117,7 +117,7 @@ func TestStartupInvalidNetworkKeepsShellAndPolicyUntilValidSave(t *testing.T) {
 	if len(application.startupIssues) != 1 || application.startupIssues[0].Target != statuscenter.RepairNetwork {
 		t.Fatal("missing actionable certificate startup issue")
 	}
-	if _, err := network.NewTransport(network.Current(), 0); err == nil {
+	if _, err := network.Application.Transport(0, 0); err == nil {
 		t.Fatal("invalid certificate silently bypassed")
 	}
 }
@@ -138,7 +138,7 @@ func TestStartupConfigRepairBlocksOutboundWithoutOverwritingBytes(t *testing.T) 
 	if err != nil || application == nil {
 		t.Fatal("malformed config locked user out")
 	}
-	if _, err := network.NewTransport(network.Current(), 0); err == nil {
+	if _, err := network.Application.Transport(0, 0); err == nil {
 		t.Fatal("malformed policy silently substituted normal outbound defaults")
 	}
 	after, err := os.ReadFile(ConfigPath())

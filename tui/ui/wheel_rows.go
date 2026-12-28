@@ -31,6 +31,31 @@ func (e Event) WheelDelta() int {
 	return 0
 }
 
+// WheelColumns is the least one notch scrolls sideways, in columns.
+const WheelColumns = 4
+
+// WheelAcross is the signed sideways scroll of a wheel event in columns: right
+// is positive. A touchpad or a tilting wheel sends it directly. A plain wheel
+// needs Shift, or Alt where the terminal keeps Shift+wheel for itself, as
+// Windows Terminal does. It is 0 for a vertical scroll.
+func (e Event) WheelAcross() int {
+	if e.Kind != EventMouseWheel {
+		return 0
+	}
+	columns := max(WheelColumns, e.WheelRows())
+	if e.Finger {
+		columns = 1
+	}
+	held := e.MouseWheel.Mod.Contains(tea.ModShift) || e.MouseWheel.Mod.Contains(tea.ModAlt)
+	switch button := e.MouseWheel.Button; {
+	case button == tea.MouseWheelLeft, button == tea.MouseWheelUp && held:
+		return -columns
+	case button == tea.MouseWheelRight, button == tea.MouseWheelDown && held:
+		return columns
+	}
+	return 0
+}
+
 // WheelRest converts finger rows into larger steps, such as items taller than
 // one row, and keeps the rows left over for the next event.
 type WheelRest struct{ rows int }

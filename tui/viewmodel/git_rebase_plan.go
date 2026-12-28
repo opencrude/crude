@@ -36,7 +36,7 @@ func (m *App) openGitRebasePlan(commit gitrepo.CommitSummary) tea.Cmd {
 	}
 	snapshot := m.git.panel.Snapshot()
 	if commit.Hash == snapshot.Head {
-		m.reportGitRefError(errors.New("select an earlier commit. The plan includes only the commits after it"))
+		m.gitRefused("Could not rebase", errors.New("select an earlier commit. The plan includes only the commits after it"))
 		return nil
 	}
 	m.git.rebasePlanSeq++
@@ -70,11 +70,11 @@ func (m *App) gitRebasePlanCurrent(msg gitRebasePlanMsg) bool {
 
 func (m *App) gitRebasePlanReady(msg gitRebasePlanMsg) bool {
 	if !m.gitRebasePlanCurrent(msg) {
-		m.reportGitRefError(gitrepo.ErrRebasePlanStale)
+		m.gitRefused("Could not rebase", gitrepo.ErrRebasePlanStale)
 		return false
 	}
 	if m.git.panel.Writing() || m.git.panel.RemoteBusy() != "" || m.git.readsInFlight != 0 {
-		m.reportGitRefError(errors.New("finish the current Git action and try again"))
+		m.gitRefused("Could not rebase", errors.New("finish the current Git action and try again"))
 		return false
 	}
 	return true
@@ -113,15 +113,15 @@ func (m *App) applyGitRebasePlanMsg(msg gitRebasePlanMsg) tea.Cmd {
 		return nil
 	}
 	if msg.err != nil {
-		m.reportGitRefError(msg.err)
+		m.gitRefused("Could not rebase", msg.err)
 		return nil
 	}
 	if msg.plan.RepositoryRoot != msg.target.root || msg.plan.Selection != msg.selection || msg.plan.Token == "" {
-		m.reportGitRefError(gitrepo.ErrRebasePlanStale)
+		m.gitRefused("Could not rebase", gitrepo.ErrRebasePlanStale)
 		return nil
 	}
 	if msg.review && !msg.plan.Changed {
-		m.reportGitRefError(errors.New("change at least one step before starting the rebase"))
+		m.gitRefused("Could not rebase", errors.New("change at least one step before starting the rebase"))
 		msg.review = false
 	}
 	return m.showGitRebasePlan(msg, 0)

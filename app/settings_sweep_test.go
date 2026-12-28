@@ -166,8 +166,11 @@ func sweepFields(m *settingspages.Model) []sweepField {
 // sweepValues are other valid values for a field: every choice of a list, or
 // text the field accepts.
 func sweepValues(m *settingspages.Model, f sweepField) []ui.FieldValue {
+	original := f.state(m).Value
+	if f.id == "network-proxy-password" { // it needs a user name first
+		m.Categories()[f.page].Form.SetValue("network-proxy-user", ui.StringValue("sample"))
+	}
 	field := f.state(m)
-	original := field.Value
 	var out []ui.FieldValue
 	try := func(v ui.FieldValue) bool {
 		if v.Equal(original) {
@@ -216,6 +219,7 @@ func sweepValues(m *settingspages.Model, f sweepField) []ui.FieldValue {
 var sweepText = map[string][]string{
 	"context-retention-tokens":           {"9000"},
 	"safety-command-rules":               {"sample command: destructive"},
+	"network-proxy-address":              {"127.0.0.1:19"},
 	"network-trusted-certificate-sha256": {sweepFingerprint},
 	"network-trusted-certificate-host":   {"sample.example"},
 	"network-client-certificate-host":    {"sample.example"},
@@ -225,7 +229,8 @@ var sweepFingerprint = strings.Repeat("ab", 32)
 
 // sweepTogether are values that a page accepts only with others beside them.
 var sweepTogether = map[string]map[string]string{
-	"network-proxy-mode=custom":          {"network-proxy-url": "http://127.0.0.1:9"},
+	"network-proxy-mode=custom":          {"network-proxy-address": "127.0.0.1:9"},
+	"network-proxy-password":             {"network-proxy-user": "sample"},
 	"network-trusted-certificate-host":   {"network-trusted-certificate-sha256": sweepFingerprint},
 	"network-trusted-certificate-sha256": {"network-trusted-certificate-host": "sample.example"},
 }
@@ -235,15 +240,16 @@ var sweepTogether = map[string]map[string]string{
 var sweepFollows = map[string]string{"Main Agent/connection": "Main Agent/model", "Errand/connection": "Errand/model"}
 
 func sweepSet(m *settingspages.Model, f sweepField, value ui.FieldValue) []string {
-	form := m.Categories()[f.page].Form
-	form.SetValue(f.id, value)
+	// A choice can replace the form, to show the rows that it needs.
+	put := func(id string, value ui.FieldValue) { m.Categories()[f.page].Form.SetValue(id, value) }
+	put(f.id, value)
 	together := sweepTogether[f.id+"="+value.String()]
 	if together == nil {
 		together = sweepTogether[f.id]
 	}
 	var set []string
 	for id, text := range together {
-		form.SetValue(id, ui.StringValue(text))
+		put(id, ui.StringValue(text))
 		set = append(set, f.name+"/"+id)
 	}
 	return set
@@ -348,7 +354,7 @@ func settingsGoBack(t *testing.T, scope setting.Scope) {
 		start := s.open(scope)
 		reached[f.String()] = true
 		before := sweepSnapshot(start)
-		values := sweepValues(start, f)
+		values := sweepValues(s.open(scope), f)
 		if len(values) == 0 {
 			t.Errorf("%s%s was not tried: add a value that it accepts to sweepText", path, f)
 		}
@@ -363,7 +369,11 @@ func settingsGoBack(t *testing.T, scope setting.Scope) {
 			}
 			again := s.open(scope)
 			after := sweepSnapshot(again)
-			if got, ok := after[f.String()]; !ok || got != value.String() {
+			want := value.String()
+			if f.id == "network-proxy-password" {
+				want = setting.StoredSecret // a page never gets the password back
+			}
+			if got, ok := after[f.String()]; !ok || got != want {
 				t.Errorf("%s: the page shows %q when it opens again", step, got)
 				continue
 			}

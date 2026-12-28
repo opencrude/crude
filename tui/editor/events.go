@@ -251,7 +251,7 @@ func (e *Editor) handleMouseWheel(msg tea.MouseWheelMsg) {
 		scrollLines = e.wheelRows
 	}
 	bodyH := e.bodyHeight()
-	horizontal := msg.Button == tea.MouseWheelLeft || msg.Button == tea.MouseWheelRight || msg.Mod.Contains(tea.ModShift)
+	horizontal := msg.Button == tea.MouseWheelLeft || msg.Button == tea.MouseWheelRight || msg.Mod.Contains(tea.ModShift) || msg.Mod.Contains(tea.ModAlt)
 	if horizontal {
 		if e.wrapsRows() {
 			return

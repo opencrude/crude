@@ -123,7 +123,7 @@ type AgentGoalRequest struct {
 // AgentGoalResult is the goal after the action; Goal is nil once cleared.
 type AgentGoalResult struct {
 	Goal  *conversation.Goal `json:"goal,omitempty"`
-	Error string             `json:"error,omitempty"`
+	Error *Fault             `json:"error,omitempty"`
 }
 
 // AgentLoopRequest applies an explicit user action to an exact session loop.
@@ -173,13 +173,13 @@ type AgentIDRequest struct {
 // BoolResult reports whether the exact target accepted the operation.
 type BoolResult struct {
 	OK    bool   `json:"ok"`
-	Error string `json:"error,omitempty"`
+	Error *Fault `json:"error,omitempty"`
 }
 
 // StartupResult transfers pending startup diagnostics exactly once.
 type StartupResult struct {
 	Issues        []statuscenter.OperationIssue `json:"issues,omitempty"`
-	RegistryError string                        `json:"registry_error,omitempty"`
+	RegistryError *Fault                        `json:"registry_error,omitempty"`
 }
 
 type OverridesResult struct {

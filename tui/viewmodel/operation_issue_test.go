@@ -47,7 +47,7 @@ func TestOperationFailurePromptExplainsReasonWithoutLauncherAnnotation(t *testin
 		app.registerOverlayHandlers()
 		runAppCommand(t, app, app.launcherNewSession()) // no configured backend
 		painted := paintedOperationIssue(t, app)
-		for _, want := range []string{"Session could not be created", "Session configuration is unavailable", "Close"} {
+		for _, want := range []string{"Session could not be created", "Crude could not load its settings", "Close"} {
 			if !strings.Contains(painted, want) {
 				t.Fatalf("missing %q in recovery:\n%s", want, painted)
 			}
@@ -64,7 +64,7 @@ func TestOperationFailurePromptExplainsReasonWithoutLauncherAnnotation(t *testin
 			}
 		}
 		notices := app.ws.Status().Notifications(false)
-		if len(notices) != 1 || !strings.Contains(notices[0].Detail, "Session configuration is unavailable") {
+		if len(notices) != 1 || !strings.Contains(notices[0].Detail, "Crude could not load its settings") {
 			t.Fatal("recovery did not independently register its notice")
 		}
 		if !app.handlePopupClickOutside(tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft}) {

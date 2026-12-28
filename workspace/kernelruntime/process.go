@@ -119,7 +119,7 @@ func (k *kernel) launch(ctx context.Context, gen uint64) (*process, error) {
 		return nil, err
 	}
 	argv := substituteArgv(k.spec.Argv, map[string]string{"connection_file": p.connFile, "resource_dir": k.spec.ResourceDir})
-	base := newEnvironment(s.environ, runtime.GOOS)
+	base := newEnvironment(s.opts.Route.Proxy().Environ(s.environ), runtime.GOOS)
 	if k.location != nil && k.location.dir != "" {
 		bin := filepath.Dir(argv[0])
 		base = newEnvironment(base.merge(map[string]string{"PATH": bin + string(filepath.ListSeparator) + "$PATH"}), runtime.GOOS)

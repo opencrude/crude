@@ -49,7 +49,7 @@ func (m *App) startCommitMessageWriter(request gitpanel.GenerateRequest) tea.Cmd
 		writer, err = m.ws.PrepareCommitMessageWriter()
 	}
 	if err != nil {
-		m.git.panel.SetError(err)
+		m.git.panel.SetErrorText(gitReason(err))
 		return nil
 	}
 	m.git.commitWriteSequence++

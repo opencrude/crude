@@ -196,7 +196,7 @@ func (manager *Manager) companyIdentity(lifetime context.Context, epoch uint64, 
 // grantHandler signs in without the browser, or with one sign-in at the
 // company's server first.
 func (manager *Manager) grantHandler(ctx context.Context, config captypes.ConnectionConfig, lifetime context.Context, epoch uint64, interactive bool, proofs *tokenProofs) (auth.OAuthHandler, func(), error) {
-	client := oauthHTTPClient("", "", proofs)
+	client := manager.oauthHTTPClient("", "", proofs)
 	context.AfterFunc(lifetime, client.CloseIdleConnections)
 	access := &grantAccess{manager: manager, config: config, lifetime: lifetime, client: client, proofs: proofs,
 		remember: func(token *oauth2.Token) {
@@ -211,7 +211,7 @@ func (manager *Manager) grantHandler(ctx context.Context, config captypes.Connec
 		access.identity = func(context.Context) (string, error) { return manager.identityToken(config.IdentityToken) }
 	case config.Auth == captypes.AuthCompany:
 		// The company's server gets no proof: it knows nothing of this key.
-		company := oauthHTTPClient("", "", &tokenProofs{})
+		company := manager.oauthHTTPClient("", "", &tokenProofs{})
 		context.AfterFunc(lifetime, company.CloseIdleConnections)
 		if interactive {
 			browser, err := manager.openBrowserFlow(ctx, config, lifetime, epoch)

@@ -92,7 +92,7 @@ func (m *App) askGit(q gitQuestion) {
 			return nil
 		}
 		if q.current != nil && !q.current() {
-			m.reportGitRefError(gitrepo.ErrReviewStale)
+			m.gitRefused("Git did not start", gitrepo.ErrReviewStale)
 			return nil
 		}
 		return q.answers[index].run()

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -127,7 +128,7 @@ func collectTranscriptHistory(ctx context.Context, journal *collaboration.Store,
 	q.AgentID = agent.ID
 	db, closeDB, err := session.OpenAgentTranscript(ctx, journal, directory, agent)
 	if err != nil {
-		return inspect.Observation{}, errors.New("the agent transcript is unavailable: " + err.Error())
+		return inspect.Observation{}, fmt.Errorf("the agent transcript is unavailable: %w", err)
 	}
 	defer closeDB()
 	read := sessiondb.TranscriptQuery{Query: q.Query, Before: q.Before, Limit: 8, MaxBytes: 2048}

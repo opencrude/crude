@@ -234,7 +234,7 @@ func TestAccountWizardJourney(t *testing.T) {
 	m.Update(ChatGPTSignInResultMsg{AccountID: id, Generation: gen, Creds: &provider.OAuthCredentials{AccessToken: "fixture-only"}})
 	s.refreshForm()
 	if !s.accountEditorBar.ActionEnabled("settings.account.commit") || m.accounts[id].ID != "" {
-		t.Fatal("sign-in did not wait for explicit add")
+		t.Fatal("sign-in did not fill the new account")
 	}
 	if !s.form.FocusField("advanced") {
 		t.Fatal("missing connection section")

@@ -178,12 +178,12 @@ func (m *App) applySourceControlResult(msg sourceControlResultMsg) tea.Cmd {
 			msg.ask()
 			return refresh
 		}
-		m.finishGitOperation(msg.gen, statuscenter.OperationFailed, msg.err.Error())
-		m.ws.Status().SetIssue(statuscenter.IssueSnapshot{ID: "git", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()}, Severity: statuscenter.SeverityError, Summary: "Git could not finish the operation", Detail: msg.err.Error()})
-		m.git.panel.SetError(msg.err)
+		m.finishGitOperation(msg.gen, statuscenter.OperationFailed, gitErrorText(msg.err))
+		m.ws.Status().SetIssue(statuscenter.IssueSnapshot{ID: "git", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()}, Severity: statuscenter.SeverityError, Summary: gitReason(msg.err), Detail: gitErrorText(msg.err)})
+		m.git.panel.SetErrorText(gitReason(msg.err))
 		m.git.setChangesError(msg.err)
 		if m.Feedback != nil {
-			m.Feedback.NotifyErrorDetail(usertext.ReasonOr(msg.err, "Git could not finish the operation"), usertext.Detail(msg.err))
+			m.Feedback.NotifyErrorDetail(gitReason(msg.err), gitErrorText(msg.err))
 		}
 		return refresh
 	}
@@ -750,7 +750,7 @@ func (m *App) applyGitEvidence(msg gitEvidenceMsg) {
 		}
 		delete(m.git.evidenceCancel, msg.tab)
 		if msg.err != nil {
-			view.screen.SetError(msg.err)
+			view.screen.SetError(errors.New(gitReason(msg.err)))
 			return
 		}
 		if view.revisions != nil {

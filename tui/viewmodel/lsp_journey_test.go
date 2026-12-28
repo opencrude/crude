@@ -116,12 +116,12 @@ func TestLSPRenamePreviewCancelAndApplyAreExplicit(t *testing.T) {
 		t.Run(fmt.Sprint(apply), func(t *testing.T) {
 			app, path, ed := lspJourneyEditor(t, "old\n")
 			port := &renamePreviewPort{result: livedoc.ReviewedEditResult{ID: "review-test", Digest: "exact-digest", State: "committed", SafetySnapshotID: "safety-123", SafetyReference: "review-test"}}
-			request := lspRenameResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaces.switchGen.Load(), filePath: path, newName: "new", port: port, preview: livedoc.ReviewedEditPreview{ID: "review-test", Digest: "exact-digest", Files: []livedoc.ReviewedEditFile{{Path: path}}, Text: "- old\n+ new\n"}}
+			request := lspRenameResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaces.switchGen.Load(), filePath: path, newName: "new", port: port, preview: livedoc.ReviewedEditPreview{ID: "review-test", Digest: "exact-digest", Files: []livedoc.ReviewedEditFile{{Path: path}}, Text: "--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-old\n+new\n"}}
 			app.showRenameReview(request)
 			app.View()
 			p := app.lsp.popup.EditPreview
-			if p == nil || !strings.Contains(p.area.Value(), "Crude saves a Local History copy") ||
-				!strings.Contains(p.area.Value(), "- old\n+ new\n") {
+			if p == nil || !strings.Contains(p.review.Text().Value(), "Crude saves a Local History copy") ||
+				len(p.review.Changes().Files()) != 1 || p.review.Changes().Files()[0].Added != 1 || p.review.Changes().Files()[0].Removed != 1 {
 				t.Fatal("missing exact review and recovery notice")
 			}
 			action := "cancel"
@@ -160,12 +160,12 @@ func TestLSPRenamePreviewCancelAndApplyAreExplicit(t *testing.T) {
 func TestLSPRenameRefusesStaleSourceAndNeverReportsEmptySafetySuccess(t *testing.T) {
 	app, path, ed := lspJourneyEditor(t, "old\n")
 	port := &renamePreviewPort{result: livedoc.ReviewedEditResult{ID: "review-test", Digest: "exact-digest", State: "committed"}}
-	request := lspRenameResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaces.switchGen.Load(), filePath: path, port: port, preview: livedoc.ReviewedEditPreview{ID: "review-test", Digest: "exact-digest", Text: "- old\n+ new\n"}}
+	request := lspRenameResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaces.switchGen.Load(), filePath: path, port: port, preview: livedoc.ReviewedEditPreview{ID: "review-test", Digest: "exact-digest", Text: "--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-old\n+new\n"}}
 	app.showRenameReview(request)
 	p := app.lsp.popup.EditPreview
 	cmd := app.handleReviewedEditAction(reviewedEditActionMsg{p, "apply"})
 	app.handleReviewedEditApplied(cmd().(reviewedEditAppliedMsg))
-	if app.lsp.popup.EditPreview != p || !strings.Contains(p.area.Value(), "could not confirm the change") {
+	if app.lsp.popup.EditPreview != p || !strings.Contains(p.review.Text().Value(), "could not confirm the change") {
 		t.Fatal("empty safety became a success")
 	}
 	if cmd := app.handleReviewedEditAction(reviewedEditActionMsg{p, "apply"}); cmd != nil || port.calls != 1 {
@@ -183,7 +183,7 @@ func TestLSPRenameDialogFitsConstrainedSurface(t *testing.T) {
 	app, path, ed := lspJourneyEditor(t, "old")
 	for _, size := range [][2]int{{160, 40}, {64, 24}} {
 		_, _ = app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		msg := lspRenameResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaces.switchGen.Load(), filePath: path, newName: "new", preview: livedoc.ReviewedEditPreview{ID: "review-grid", Files: []livedoc.ReviewedEditFile{{Path: path}}, Text: strings.Repeat("review full evidence\n", 100)}}
+		msg := lspRenameResultMsg{owner: ed, revision: ed.Revision(), generation: app.workspaces.switchGen.Load(), filePath: path, newName: "new", preview: livedoc.ReviewedEditPreview{ID: "review-grid", Files: []livedoc.ReviewedEditFile{{Path: path}}, Text: "--- a/a.go\n+++ b/a.go\n@@ -0,0 +1,100 @@\n" + strings.Repeat("+review full evidence\n", 100)}}
 		app.showRenameReview(msg)
 		_ = app.View()
 		fw := app.overlayHost.Window(reviewedEditOverlay)
@@ -194,7 +194,7 @@ func TestLSPRenameDialogFitsConstrainedSurface(t *testing.T) {
 		if w > size[0] || h > size[1] {
 			t.Fatal("dialog escaped grid")
 		}
-		if p := app.lsp.popup.EditPreview; p.area.Bounds().H <= 0 || p.bar.Bounds().Y >= h {
+		if p := app.lsp.popup.EditPreview; p.review.Bounds().H <= 0 || p.bar.Bounds().Y >= h {
 			t.Fatal("review/action inaccessible")
 		}
 		app.overlayHost.Close(reviewedEditOverlay)

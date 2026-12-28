@@ -31,6 +31,18 @@ func (e InputError) Error() string { return string(e) }
 // UserText returns the instruction to correct the input.
 func (e InputError) UserText() string { return string(e) }
 
+// Explain gives cause the words that a person reads. The log keeps both.
+func Explain(reason string, cause error) error { return &explained{reason, cause} }
+
+type explained struct {
+	reason string
+	cause  error
+}
+
+func (e *explained) Error() string    { return e.reason + " " + e.cause.Error() }
+func (e *explained) Unwrap() error    { return e.cause }
+func (e *explained) UserText() string { return e.reason }
+
 // DiskFull is the recovery instruction shared by local and connected saves.
 const DiskFull = "The disk is full. Free some space."
 

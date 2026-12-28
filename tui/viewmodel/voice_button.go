@@ -43,7 +43,7 @@ func (m *App) voiceConversation(agentID string) bool {
 
 // voicePrimary is the composer's button for an empty draft of agent id.
 func (m *App) voicePrimary(id string) (shellfooter.Segment, bool) {
-	s := shellfooter.Segment{FillRole: ui.ColorAccent, Pill: true, Attention: true, Priority: -1, TargetID: m.voiceTarget()}
+	s := shellfooter.Segment{FillRole: ui.ColorAccent, Pill: true, Primary: true, Attention: true, Priority: -1, TargetID: m.voiceTarget()}
 	switch {
 	case len(m.composer.input.SnapshotReferenceIDs()) > 0:
 		return s, false // the attached files wait for a message

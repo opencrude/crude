@@ -101,7 +101,7 @@ func TestLiveShowsRenderedBlocks(t *testing.T) {
 	ed.PlaceCaret(len(src), false)
 	got := screen(v)
 	t.Logf("\n%s", strings.Join(got, "\n"))
-	want := []string{"Title", "━━━━", "Some bold and it text.", "• one", "[ ] task", "[x] done", "▎ quoted",
+	want := []string{"# Title", "━━━━", "Some bold and it text.", "• one", "[ ] task", "[x] done", "▎ quoted",
 		" go ─", "func main() {}", "┌───┬────┐", "│ a │ bb │", "│ 1 │  2 │", "└───┴────┘", "────────", "end"}
 	text := strings.Join(got, "\n")
 	for _, w := range want {
@@ -109,7 +109,7 @@ func TestLiveShowsRenderedBlocks(t *testing.T) {
 			t.Errorf("missing %q", w)
 		}
 	}
-	if strings.Contains(text, "**") || strings.Contains(text, "```") || strings.Contains(text, "# Title") {
+	if strings.Contains(text, "**") || strings.Contains(text, "```") {
 		t.Errorf("markup away from the caret must hide:\n%s", text)
 	}
 }

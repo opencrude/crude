@@ -166,6 +166,7 @@ func NewPanel(tokens *ui.TokenSet) *Panel {
 	p.receipts.SetActivateAction(actionOpenPreview)
 	p.receipts.SetDefaultRowBackground(ui.ColorBg)
 	p.receipts.SetFlushRows(true)
+	p.receipts.SetRowPainter(paintReceipt)
 	p.receiptsBox = &selectList{owner: p, list: p.receipts, onMove: func() *ui.Action { return &ui.Action{ID: actionReceiptMoved} }}
 	p.receiptsBar = ui.NewScrollbarControl(ui.NewID(ReceiptsID, "scrollbar"), p.receipts.Scroll(), tokens)
 	p.receiptsBar.SetSurfaceBackground(ui.ColorBg)
@@ -840,7 +841,8 @@ func (p *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	if (p.wide || p.previewOnly) && right.W > 2 && right.H > 2 {
 		// The preview heading: the selected row's title with its actions,
 		// then when it happened and More files for a long change.
-		p.headerRow = ui.Rect{X: right.X, Y: right.Y, W: right.W, H: 2}
+		// It starts and ends on the columns of the diff's file headers.
+		p.headerRow = ui.Rect{X: right.X + 1, Y: right.Y, W: right.W - 1 - ui.ScrollbarWidth - 1, H: 2}
 		titleRow, metaRow := p.headerRow, p.headerRow
 		titleRow.H, metaRow.Y, metaRow.H = 1, p.headerRow.Y+1, 1
 		buttons := p.rowButtons()
@@ -891,10 +893,44 @@ func (p *Panel) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintC
 	}
 	if row := p.headerRow; row.W > 0 {
 		meta, title := p.headerMeta(), p.headerTitle()
+		if p.mode == ModeAgent {
+			title = rendering.TruncateMiddleVisual(title, p.titleW, "…") // a path: keep the file name
+		}
 		buf.WriteString(x+row.X, y+row.Y, rendering.TruncateVisual(title, p.titleW, "…"), p.tokens.Color(ui.ColorFg), bg, cell.AttrBold)
 		buf.WriteString(x+row.X, y+row.Y+1, rendering.TruncateVisual(meta, p.metaW, "…"), p.tokens.Color(ui.ColorMuted), bg, 0)
 	}
 }
+
+// paintReceipt draws one recorded edit: the file as Git Changes shows it, then
+// what happened and when at the end.
+func paintReceipt(buf *surface.CellBuffer, x, y, width int, item ui.ListItem, state ui.ControlState, _ ui.PaintContext, tokens *ui.TokenSet) {
+	ink, fill := tokens.ListRowColors(state)
+	if state == ui.StateDefault || state == ui.StateDisabled {
+		fill = tokens.Color(ui.ColorBg)
+	}
+	ink, muted := tokens.MenuInk(state, ink)
+	attr, iconInk := cell.Attrs(0), cell.NoColor
+	switch state {
+	case ui.StateFocused:
+		attr, iconInk = cell.AttrBold, ink
+	case ui.StateSelected:
+		attr = cell.AttrBold
+	}
+	end := x + width
+	if detail := rendering.VisibleWidth(item.Detail); detail > 0 && detail+receiptNameCols <= width {
+		end -= detail
+		buf.WriteString(end, y, item.Detail, muted, fill, 0)
+		end -= 2
+	}
+	if item.FilePath == "" { // Show more changes
+		buf.WriteString(x, y, rendering.TruncateVisual(item.Label, end-x, "…"), ink, fill, attr)
+		return
+	}
+	gitdiff.PaintPath(buf, x, y, end, tokens, item.FilePath, ink, iconInk, muted, fill, attr)
+}
+
+// receiptNameCols is the least room of a file name beside its detail.
+const receiptNameCols = 20
 
 // headerTitle names what the preview shows.
 func (p *Panel) headerTitle() string {

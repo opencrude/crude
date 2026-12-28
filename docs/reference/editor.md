@@ -396,7 +396,7 @@ Preview, Markdown Side by Side and Markdown Source commands change one tab.
   typing before it shows. See [first drawing](rich-content.md#pictures).
 - **Settings → Editor → Markdown headings** chooses how to size the six
   levels. Automatic tries sized text (OSC 66), then Kitty or Sixel graphics,
-  then standard text. Both halves of a scaled line map to the same graphemes.
+  then standard text with the Markdown marks. Both halves of a scaled line map to the same graphemes.
   The caret, selection and links use those positions, not image pixels.
   Graphics use bundled fonts. A character they lack is left to the terminal.
 - The left strip starts below the tab. Click its triangle to hide or show
@@ -911,7 +911,8 @@ refresh after success without dropping the query/replacement draft.
   when the former widest line shrinks.
 - Handle native `MouseWheelLeft`/`MouseWheelRight`; Shift+vertical-wheel is the
   compatibility fallback for terminals that encode horizontal trackpad motion
-  that way. Horizontal gestures must not change vertical offset.
+  that way. Alt+vertical-wheel does the same, because Windows Terminal keeps
+  Shift+wheel for itself. Horizontal gestures must not change vertical offset.
 
 ## Dirty state, gutter and save authority
 
@@ -1221,8 +1222,10 @@ Tea's update goroutine (the tab-close hang).
 - `LSPIntegration.WithServerEnv` supplies explicit launch choices over one
   positive OS/toolchain inheritance policy in `lsp/lspclient/lsp_environment.go`.
   Arbitrary ambient variables, including unknown provider credentials, agent
-  sockets, proxy credentials, loader options and tool-execution flags, are not
-  inherited. Ambient PATH keeps only absolute directories outside the lexical
+  sockets, loader options and tool-execution flags, are not
+  inherited. The manager adds the workspace's
+  [proxy](network.md#one-route-for-each-workspace) as an explicit choice; the
+  person's own values for a server win. Ambient PATH keeps only absolute directories outside the lexical
   workspace, with stable deduplication; symlink identity is not inferred.
   Explicit PATH must pass strict native validation. Environment maps and
   command arguments detach during preparation. Invalid environment data fails

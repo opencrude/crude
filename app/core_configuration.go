@@ -200,9 +200,19 @@ func (a *App) commitCorePreferences(edits []setting.Edit) (setting.App, error) {
 					return err
 				}
 				if a.remote != nil && remoteChanged {
-					listeners, err = a.remote.Prepare(actual.Network)
+					asked := actual.Network.RemoteListenAddress
+					listeners, err = a.remote.prepareFreePort(&actual.Network)
 					if err != nil {
 						return err
+					}
+					if used := actual.Network.RemoteListenAddress; used != asked {
+						value, err := json.Marshal(used)
+						if err != nil {
+							return err
+						}
+						path := []string{"network", "remote_listen_address"}
+						edits = slices.DeleteFunc(slices.Clone(edits), func(e setting.Edit) bool { return slices.Equal(e.Path, path) })
+						edits = append(edits, setting.Edit{Path: path, After: value})
 					}
 				}
 			}

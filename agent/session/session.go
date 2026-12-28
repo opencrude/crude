@@ -535,6 +535,7 @@ func NewWithSessionDir(id string, cfg *Config, homeDir, sessionDir string) (*Ses
 		sessionOverrides:    make(map[string]sessiondb.AgentSettingOverride),
 	}
 	asyncMgr.SetShell(sess.agentShell)
+	asyncMgr.SetRoute(sess.route())
 
 	if err := sess.loadQueuedInputs(); err != nil {
 		return nil, err

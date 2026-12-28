@@ -70,7 +70,7 @@ func TestHTMLBlocksShowWhatGitHubShows(t *testing.T) {
 	width := textWidth(rows)
 	centered(t, rows, "Bold words", width)
 	centered(t, rows, "Next & line", width)
-	centered(t, rows, "Crude", width)
+	centered(t, rows, "# Crude", width)
 	for _, want := range []string{"Press Ctrl+K", "then List<T> stays.", "Latest release", "▾ More", "Hidden text", "Water is H₂O and x².", "E = mc²"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("the document does not show %q:\n%s", want, all)
@@ -148,7 +148,7 @@ func TestHTMLInRepliesReadsLikeTheDocument(t *testing.T) {
 		lines = append(lines, strings.TrimRight(b.String(), " "))
 	}
 	all := strings.Join(lines, "\n")
-	centered(t, lines, "Crude", 60)
+	centered(t, lines, "# Crude", 60)
 	for _, want := range []string{"Bold words", "Next & line", "Press Ctrl+K", "Latest release", "Hidden text"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("a reply does not show %q:\n%s", want, all)

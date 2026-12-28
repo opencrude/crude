@@ -143,9 +143,9 @@ Pairing takes one tap on the device and one answer on the computer.
 4. The core saves the device and the page saves its identity. The window
    admits one device and then closes.
 
-The name of the device, the host identity and the certificate are in
-**Details**, closed, on both screens. They are for a person who wants to check
-more. The host's own four emoji help to recognize it and do not authenticate it.
+The phone page shows the host identity under **Details**. On the computer, the
+host identity and the certificate are in Settings › Remote access, not on the
+pairing screen. The host's own four emoji help to recognize it and do not authenticate it.
 
 A device opened with a pairing link pins that fingerprint: the handshake checks
 the core's identity and signature against it before the pictures show, and stops

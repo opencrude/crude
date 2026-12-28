@@ -30,7 +30,7 @@ func (c *Connection) serveTerminalTopic(ctx context.Context, s corewire.Stream, 
 	stop := context.AfterFunc(ctx, func() { _ = s.Close() })
 	defer stop()
 	fail := func(err error) {
-		_ = send(s, &coreprotocol.TopicHeader{Reset: true}, &coreprotocol.TerminalFrame{Fault: &coreprotocol.Fault{Code: "terminal_failed", Message: err.Error()}})
+		_ = send(s, &coreprotocol.TopicHeader{Reset: true}, &coreprotocol.TerminalFrame{Fault: coreprotocol.NewFault("terminal_failed", err)})
 	}
 	service := c.terminalStreamService(open)
 	if service == nil {
@@ -318,7 +318,7 @@ func (c *Connection) serveTerminalInput(ctx context.Context, s corewire.Stream, 
 		ack := coreprotocol.TerminalInputAck{}
 		for i, input := range batch.Inputs {
 			if input.Lease.Owner != owner || input.Lease.TerminalID != open.Key {
-				ack.Fault = &coreprotocol.Fault{Code: coreprotocol.FaultTerminalControl, Message: terminalruntime.ErrControl.Error()}
+				ack.Fault = coreprotocol.NewFault(coreprotocol.FaultTerminalControl, terminalruntime.ErrControl)
 				break
 			}
 			seq := batch.First + uint64(i)
@@ -327,7 +327,7 @@ func (c *Connection) serveTerminalInput(ctx context.Context, s corewire.Stream, 
 			}
 			if err := service.ApplyInput(open.ID, seq, batch.Ack, input); err != nil {
 				if errors.Is(err, terminalruntime.ErrInputSequence) || errors.Is(err, terminalruntime.ErrControl) {
-					ack.Fault = &coreprotocol.Fault{Code: "terminal_input", Message: err.Error()}
+					ack.Fault = coreprotocol.NewFault("terminal_input", err)
 					if errors.Is(err, terminalruntime.ErrControl) {
 						ack.Fault.Code = coreprotocol.FaultTerminalControl
 					}

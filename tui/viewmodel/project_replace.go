@@ -14,15 +14,16 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
-	"crude/text/textdiff"
 	"crude/text/textencoding"
 	"crude/tui/screens/findinfiles"
+	"crude/tui/screens/gitdiff"
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/tui/wm"
 	"crude/types/usertext"
 	"crude/workspace/fileio"
 	"crude/workspace/fileops"
+	"crude/workspace/gitrepo"
 	"crude/workspace/localhistory"
 )
 
@@ -30,7 +31,7 @@ const projectReplaceOverlay ui.OverlayID = "project-replace-review"
 
 type projectReplaceReview struct {
 	ui.Base
-	area       *ui.TextArea
+	review     *gitdiff.Review
 	bar        *ui.ActionBar
 	owner      shellport.Workspace
 	screen     *findinfiles.Screen
@@ -55,7 +56,8 @@ type clientProjectReplaceMsg struct {
 	edits      []fileio.ProjectFileReplacement
 	skipped    int
 	err        error
-	preview    string
+	summary    string
+	files      []gitdiff.File
 }
 type projectReplaceAppliedMsg struct {
 	review *projectReplaceReview
@@ -63,26 +65,42 @@ type projectReplaceAppliedMsg struct {
 	safety string
 }
 
-func (p *projectReplaceReview) Children() []ui.Component { return []ui.Component{p.area, p.bar} }
+func (p *projectReplaceReview) Children() []ui.Component { return []ui.Component{p.review, p.bar} }
 func (p *projectReplaceReview) Measure(_ ui.LayoutContext, c ui.Constraints) ui.Size {
 	return c.ClampSize(ui.Size{W: c.MaxW, H: c.MaxH})
 }
 func (p *projectReplaceReview) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	p.SetBounds(r)
-	p.area.Layout(ctx, ui.Rect{W: r.W, H: max(0, r.H-2)})
+	p.review.Layout(ctx, ui.Rect{W: r.W, H: max(0, r.H-2)})
 	p.bar.Layout(ctx, ui.Rect{Y: max(0, r.H-1), W: r.W, H: min(1, r.H)})
 }
 func (p *projectReplaceReview) Paint(*surface.CellBuffer, int, int, ui.PaintContext) {}
-func (p *projectReplaceReview) SetTokens(t *ui.TokenSet)                             { p.area.SetTokens(t); p.bar.SetTokens(t) }
+func (p *projectReplaceReview) SetTokens(t *ui.TokenSet)                             { p.review.SetTokens(t); p.bar.SetTokens(t) }
 func (p *projectReplaceReview) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 	if e.IsKey() && e.Key.Code == tea.KeyEsc {
 		return p.HandleAction(ctx, ui.Action{ID: "cancel"})
 	}
+	if e.IsKey() {
+		switch e.Key.Code {
+		case tea.KeyPgUp, tea.KeyPgDown, tea.KeyUp, tea.KeyDown, tea.KeyHome, tea.KeyEnd:
+			return p.review.Scroll(ctx, e)
+		case tea.KeyTab:
+			return reviewFocus(p.bar.ID()) // the change gives the focus back
+		}
+	}
 	return ui.EventResult{}
+}
+
+// ComparisonDocuments is the change that the dialog asks about.
+func (p *projectReplaceReview) ComparisonDocuments() []*gitdiff.Document {
+	return []*gitdiff.Document{p.review.Changes()}
 }
 func (p *projectReplaceReview) HandleAction(_ ui.EventContext, a ui.Action) ui.EventResult {
 	if p.busy {
 		return ui.EventResult{Handled: true}
+	}
+	if a.ID == "actionbar.exit.forward" || a.ID == "actionbar.exit.backward" {
+		return reviewFocus(p.review.FocusID())
 	}
 	if a.ID != "apply" && a.ID != "cancel" {
 		return ui.EventResult{}
@@ -135,11 +153,11 @@ func (m *App) applyProjectReplace(request findinfiles.ReplaceMsg) tea.Cmd {
 				return readProjectReplaceLocalFile(path)
 			})
 		}
-		preview := ""
+		var files []gitdiff.File
 		if err == nil {
-			preview, err = projectReplacementPreview(edits, skipped)
+			files, err = projectReplacementFiles(ctx, edits)
 		}
-		return clientProjectReplaceMsg{generation: generation, screen: s, port: owner, request: request, edits: edits, skipped: skipped, err: err, preview: preview}
+		return clientProjectReplaceMsg{generation: generation, screen: s, port: owner, request: request, edits: edits, skipped: skipped, err: err, summary: projectReplacementSummary(edits, skipped), files: files}
 	}
 }
 
@@ -199,10 +217,8 @@ func (m *App) applyClientProjectReplace(msg clientProjectReplaceMsg) tea.Cmd {
 	}
 	p := &projectReplaceReview{Base: ui.NewBase("project-replace/body"), owner: msg.port, screen: s, generation: msg.generation, request: msg.request, edits: msg.edits, skipped: msg.skipped}
 	tokens := ui.NewTokenSet(m.Theme)
-	p.area = ui.NewTextArea("project-replace/detail", tokens, true)
-	p.area.SetReadOnly(true)
-	p.area.SetValue(msg.preview)
-	p.area.SetCursorFlat(0)
+	p.review = gitdiff.NewReview("project-replace/detail", tokens)
+	p.review.Set(msg.summary, msg.files)
 	p.bar = ui.NewActionBar("project-replace/actions", tokens, ui.ActionBarButton{Label: "Apply replacements", Action: "apply", Enabled: true, Variant: ui.VariantPrimary}, ui.ActionBarButton{Label: "Cancel", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
 	p.bar.SetCancelAction("cancel")
 	p.bar.FocusLast()
@@ -223,38 +239,26 @@ func (m *App) applyClientProjectReplace(msg clientProjectReplaceMsg) tea.Cmd {
 	return nil
 }
 
-func projectReplacementPreview(edits []fileio.ProjectFileReplacement, skipped int) (string, error) {
-	var detail strings.Builder
+func projectReplacementSummary(edits []fileio.ProjectFileReplacement, skipped int) string {
 	count := 0
 	for _, edit := range edits {
 		count += edit.Count
-		fmt.Fprintf(&detail, "%s · %d replacements\n", edit.RelativePath, edit.Count)
-		before, _, err := textencoding.DecodeText([]byte(edit.OldContent))
-		if err != nil {
-			return "", err
-		}
-		after, _, err := textencoding.DecodeText([]byte(edit.NewContent))
-		if err != nil {
-			return "", err
-		}
-		for _, h := range textdiff.Hunks(string(before), string(after)) {
-			fmt.Fprintf(&detail, "@@ line %d @@\n", h.OldStart+1)
-			for _, line := range h.OldLines {
-				detail.WriteString("- ")
-				detail.WriteString(strings.TrimSuffix(line, "\n"))
-				detail.WriteString("\n")
-			}
-			for _, line := range h.NewLines {
-				detail.WriteString("+ ")
-				detail.WriteString(strings.TrimSuffix(line, "\n"))
-				detail.WriteString("\n")
-			}
-		}
-		if detail.Len() > 1<<20 {
-			return "", fmt.Errorf("replacement review exceeds 1 MiB; narrow the search")
-		}
 	}
-	return fmt.Sprintf("%d exact replacements in %d files; %d discovery hits skipped.\nApply creates a Local History safety snapshot and writes the reviewed files.\nDirty/shared conflicts abort the whole transaction; save or reconcile first.\nRecover through Local History. Cancel changes nothing.\n\n", count, len(edits), skipped) + detail.String(), nil
+	text := fmt.Sprintf("%s in %s.", gitCountNoun(count, "replacement"), gitCountNoun(len(edits), "file"))
+	if skipped > 0 {
+		text += fmt.Sprintf(" %s changed after the search and will not change.", gitCountNoun(skipped, "match"))
+	}
+	return text + "\nCrude saves a Local History copy before it changes files."
+}
+
+// projectReplacementFiles prepares the changes for the review off Update.
+func projectReplacementFiles(ctx context.Context, edits []fileio.ProjectFileReplacement) ([]gitdiff.File, error) {
+	comparisons := make([]gitrepo.Comparison, 0, len(edits))
+	for _, edit := range edits {
+		comparisons = append(comparisons, gitrepo.Comparison{Path: filepath.ToSlash(edit.RelativePath), AbsolutePath: edit.Path,
+			Before: []byte(edit.OldContent), After: []byte(edit.NewContent), BeforePresent: true, AfterPresent: true, Historical: true})
+	}
+	return gitdiff.PrepareComparisonsContext(ctx, comparisons)
 }
 
 func (m *App) validateProjectReplacement(edits []fileio.ProjectFileReplacement) error {
@@ -290,7 +294,7 @@ func (m *App) handleProjectReplaceAction(msg projectReplaceActionMsg) tea.Cmd {
 		return nil
 	}
 	if err := m.validateProjectReplacement(p.edits); err != nil {
-		p.area.SetValue("No files changed.\n" + usertext.Reason(err))
+		p.review.Set("No files changed.\n"+usertext.Reason(err), nil)
 		m.forceFrame()
 		return nil
 	}
@@ -362,7 +366,7 @@ func (m *App) handleProjectReplaceApplied(msg projectReplaceAppliedMsg) tea.Cmd 
 	}
 	p.busy = false
 	if msg.result.Err != nil {
-		p.area.SetValue("Crude could not finish replacing text. Check the files and Local History before you try again.")
+		p.review.Set("Crude could not finish replacing text. Check the files and Local History before you try again.", nil)
 		m.Feedback.NotifyErrorDetail("Could not finish replacing text", msg.result.Err.Error()+"\nLocal History: "+msg.safety)
 		p.bar.SetButtons(ui.ActionBarButton{Label: "Close", Action: "cancel", Enabled: true, Variant: ui.VariantSecondary})
 		if fw := m.overlayHost.Window(projectReplaceOverlay); fw != nil {

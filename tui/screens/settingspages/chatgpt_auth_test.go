@@ -1,8 +1,11 @@
 package settingspages
 
 import (
+	"errors"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
 	"crude/tui/theme"
@@ -188,5 +191,73 @@ func TestChatGPTDisconnectWaitsForUpdate(t *testing.T) {
 	m.cancelAccountEdit()
 	if m.accounts["cg"].OAuth == nil {
 		t.Fatal("cancelling removed the sign-in")
+	}
+}
+
+// The browser step is the last one: Crude saves the account by itself. Other
+// edits of a saved account are neither saved nor lost.
+func TestSignInSavesTheAccount(t *testing.T) {
+	signIn := func(m *Model, s *WorkspaceSettingsSurface) tea.Cmd {
+		id, generation := m.SignInRequest()
+		result := ChatGPTSignInResultMsg{Target: m, AccountID: id, Generation: generation, Creds: &provider.OAuthCredentials{AccessToken: "AT", RefreshToken: "RT", Email: "u@example.com"}}
+		m.Update(result)
+		s.SetModel(m)
+		return s.FinishSignIn(result)
+	}
+	newAccount := func() (*Model, *WorkspaceSettingsSurface) {
+		m := newTestModel(t, setting.App{})
+		m.SelectPage(PageAccounts)
+		s := NewSurface(theme.DefaultDark(), m)
+		s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.begin-add"})
+		if !m.chooseAccountConnection("chatgpt") {
+			t.Fatal("ChatGPT is not offered")
+		}
+		return m, s
+	}
+	m, s := newAccount()
+	cmd := signIn(m, s)
+	if cmd == nil {
+		t.Fatalf("the new account still waits for Add account: %s", m.accountError)
+	}
+	change, ok := cmd().(AccountChangeMsg)
+	if !ok || change.Change.After == nil || change.Change.After.OAuth == nil || change.Change.After.OAuth.AccessToken != "AT" {
+		t.Fatalf("change = %#v", change)
+	}
+
+	saved := *change.Change.After
+	saved.OAuth = nil
+	for name, edit := range map[string]bool{"reconnect": false, "with another edit": true} {
+		m := newTestModel(t, setting.App{Accounts: map[string]provider.Account{saved.ID: saved}})
+		m.SelectPage(PageAccounts)
+		s := NewSurface(theme.DefaultDark(), m)
+		m.selectAccount(saved.ID)
+		s.HandleAction(ui.EventContext{}, ui.Action{ID: "settings.account.edit"})
+		if edit {
+			m.SetValueForTest(catAccounts, fieldAccountLabel, "Not finished")
+		}
+		save := signIn(m, s)
+		if save == nil {
+			t.Fatalf("%s: the sign-in still waits: %s", name, m.accountError)
+		}
+		change := save().(AccountChangeMsg).Change
+		if change.Before == nil || change.After.OAuth.AccessToken != "AT" || change.After.Label != saved.Label {
+			t.Fatalf("%s: change = %+v", name, change)
+		}
+		m.Update(AccountChangeResultMsg{Target: m, Change: change, Settings: setting.App{Accounts: map[string]provider.Account{saved.ID: *change.After}}})
+		if open := m.accountEditor != nil; open != edit {
+			t.Fatalf("%s: editor open = %v", name, open)
+		}
+		if edit {
+			rest, err := m.accountEditChange()
+			if err != nil || rest.After.Label != "Not finished" || rest.Before.OAuth == nil {
+				t.Fatalf("the other edit was lost: %+v %v", rest, err)
+			}
+		}
+	}
+
+	m, s = newAccount()
+	id, generation := m.SignInRequest()
+	if s.FinishSignIn(ChatGPTSignInResultMsg{Target: m, AccountID: id, Generation: generation, Err: errors.New("stopped")}) != nil {
+		t.Fatal("a failed sign-in saved an account")
 	}
 }

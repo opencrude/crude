@@ -84,13 +84,13 @@ func restoreHistoryChoices(ctx context.Context, root string, store *localhistory
 func (a *actor) prepareHistoryApply(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response) error, func()) {
 	refuse := func(err error) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response) error, func()) {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "ownership_blocked", err.Error())
+			return rpccall.FaultOf(request, "ownership_blocked", err)
 		}, nil, nil
 	}
 	var input coreprotocol.HistoryApplyRequest
 	if err := rpccall.DecodeRequest(request, &input); err != nil {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, nil, nil
 	}
 	if a.historyBusy || a.lifecycle {
@@ -112,7 +112,7 @@ func (a *actor) prepareHistoryApply(request coreprotocol.Request) (func(context.
 		var err error
 		restored, committed, err = restoreHistoryChoices(ctx, root, store, history, documents, input, nil)
 		if err != nil && !committed {
-			return rpccall.Fault(request, "history_failed", err.Error())
+			return rpccall.FaultOf(request, "history_failed", err)
 		}
 		publicationErr = err
 		return rpccall.Respond(request, restored)

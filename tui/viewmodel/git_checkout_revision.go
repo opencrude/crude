@@ -63,11 +63,7 @@ func (m *App) readRevisionCheckout(target gitRefTarget, ref string) tea.Cmd {
 }
 
 func (m *App) applyRevisionCheckout(msg gitRevisionCheckoutMsg) {
-	if !m.gitRefTargetCurrent(msg.target) || m.overlayHost.Top() != nil {
-		return
-	}
-	if msg.err != nil {
-		m.reportGitRefError(msg.err)
+	if !m.gitAnswer(m.gitRefTargetCurrent(msg.target), "Could not check out the commit", msg.err) {
 		return
 	}
 	label := gitRefCommitDetail(msg.plan.Tip)
@@ -82,13 +78,13 @@ func (m *App) applyRevisionCheckout(msg gitRevisionCheckoutMsg) {
 			return nil
 		}
 		if !m.gitRefTargetCurrent(msg.target) {
-			m.reportGitRefError(gitrepo.ErrReviewStale)
+			m.gitRefused("Could not check out the commit", gitrepo.ErrReviewStale)
 			return nil
 		}
 		if m.EditorState != nil {
 			for _, tab := range m.EditorState.Tabs {
 				if tab != nil && tab.Editor != nil && tab.Editor.Modified() {
-					m.reportGitRefError(errors.New("save open files before checking out a revision"))
+					m.gitRefused("Could not check out the commit", errors.New("save open files before checking out a revision"))
 					return nil
 				}
 			}

@@ -208,7 +208,7 @@ func TestCodeActionLiteralImmutableReviewRecoverableCanonicalApply(t *testing.T)
 	f.client.list[0] = '!'
 	f.client.actionMu.Unlock()
 	preview := f.prepare(t, set)
-	want := "main.go  +2  -2\nLine 1\n- var old = 1\\r\n- old\\r\n+ var new = 1\\r\n+ new\\r\n\n"
+	want := "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1,2 +1,2 @@\n-var old = 1\\r\n-old\\r\n+var new = 1\\r\n+new\\r\n"
 	if preview.Text != want || len(preview.Files) != 1 || preview.Boundary.Source != f.source ||
 		strings.Contains(preview.Evidence, "FORGED") || !reflect.DeepEqual(preview.Boundary.Context.UnknownInputs, unknownInputs) ||
 		!strings.Contains(preview.Evidence, "Original action SHA-256: "+codeActionHash(raw)) ||
@@ -311,7 +311,7 @@ func TestCodeActionVersionedLiteralRequiresExactWireAndRetainsSafety(t *testing.
 				t.Fatal("exact versioned ordinary text edit was refused", set)
 			}
 			p := f.prepare(t, set)
-			if !strings.Contains(p.Text, "- var old = 1") || !strings.Contains(p.Text, "+ var new = 1") {
+			if !strings.Contains(p.Text, "-var old = 1") || !strings.Contains(p.Text, "+var new = 1") {
 				t.Fatal("versioned action lost literal changed-span review")
 			}
 			out := f.docs.ApplyReviewedEdit(t.Context(), f.owner, p.ID, p.Digest,
@@ -677,7 +677,7 @@ func TestCodeActionLazyResolvePreservesOriginalBytesAndCurrentWire(t *testing.T)
 	f.client.actionMu.Unlock()
 	if len(inputs) != 1 || string(inputs[0]) != original || len(wires) != 1 || wires[0] != wire ||
 		!strings.Contains(preview.Evidence, "Original action SHA-256: "+codeActionHash(original)) ||
-		!strings.Contains(preview.Text, "- var old = 1") || !strings.Contains(preview.Text, "+ var new = 1") {
+		!strings.Contains(preview.Text, "-var old = 1") || !strings.Contains(preview.Text, "+var new = 1") {
 		t.Fatalf("resolve rewrote original bytes or lost synchronized wire: inputs=%q wires=%v review=%q", inputs, wires, preview.Text)
 	}
 	f.assertUnchanged(t)

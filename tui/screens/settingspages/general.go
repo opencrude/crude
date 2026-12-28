@@ -31,9 +31,9 @@ func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates)
 		m.applicationToggle("clear-keep-board", "Keep its Board messages", uiSettings.SessionClear.KeepBoard, "What it and its sub-agents wrote on the Board."),
 		ui.SeparatorFieldState("attachments", "Attachments"),
 		ui.SegmentedFieldState("attachment-open", "Open attachments in", []ui.FormOption{
+			{ID: setting.AttachmentOpenCrude, Label: "Crude"},
 			{ID: setting.AttachmentOpenSystem, Label: "System app"},
 			{ID: setting.AttachmentOpenFileManager, Label: "File manager"},
-			{ID: setting.AttachmentOpenCrude, Label: "Crude"},
 		}, uiSettings.AttachmentOpenOrDefault(), "Without pictures in your terminal, Crude shows a low-resolution preview."),
 	)
 }

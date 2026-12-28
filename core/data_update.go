@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crude/types/usertext"
 	"errors"
 	"io"
 	"net"
@@ -178,7 +179,7 @@ func (s *DataUpdateServer) serveCarrier(ctx context.Context, conn corewire.Conn)
 	}
 	if hello.DataUpdate == nil {
 		status, _ := s.snapshot()
-		welcome.Fault = &coreprotocol.Fault{Code: coreprotocol.FaultCoreUpdating, Message: "Crude is updating its saved data. Wait for the update to finish."}
+		welcome.Fault = coreprotocol.NewFault(coreprotocol.FaultCoreUpdating, usertext.InputError("Crude is updating its saved data. Wait for the update to finish."))
 		welcome.DataUpdate = &status
 		_ = send(control, &welcome)
 		finish()

@@ -56,43 +56,56 @@ func TestSOCKSProtocolsDNSAndAuthentication(t *testing.T) {
 	tests := []struct {
 		name         string
 		scheme       string
+		local        bool
 		user         *url.Userinfo
 		wantVersion  int
-		wantRemote   bool
 		wantUsername string
 		wantPassword string
 	}{
 		{
-			name:         "SOCKS4 local DNS and user ID",
+			name:         "SOCKS4 and user ID",
 			scheme:       "socks4",
 			user:         url.User("alice"),
 			wantVersion:  4,
-			wantRemote:   false,
 			wantUsername: "alice",
 		},
 		{
-			name:         "SOCKS4a remote DNS and user ID",
+			name:         "SOCKS4 with accepted local lookup",
 			scheme:       "socks4a",
+			local:        true,
 			user:         url.User("alice"),
 			wantVersion:  4,
-			wantRemote:   true,
 			wantUsername: "alice",
 		},
 		{
-			name:         "SOCKS5 local DNS and username password",
-			scheme:       "socks5",
+			name:         "SOCKS5 with accepted local lookup",
+			scheme:       "socks5h",
+			local:        true,
 			user:         url.UserPassword("alice", "secret"),
 			wantVersion:  5,
-			wantRemote:   false,
 			wantUsername: "alice",
 			wantPassword: "secret",
 		},
 		{
-			name:         "SOCKS5h remote DNS and username password",
+			name:         "SOCKS4a and user ID",
+			scheme:       "socks4a",
+			user:         url.User("alice"),
+			wantVersion:  4,
+			wantUsername: "alice",
+		},
+		{
+			name:         "SOCKS5 and username password",
+			scheme:       "socks5",
+			user:         url.UserPassword("alice", "secret"),
+			wantVersion:  5,
+			wantUsername: "alice",
+			wantPassword: "secret",
+		},
+		{
+			name:         "SOCKS5h and username password",
 			scheme:       "socks5h",
 			user:         url.UserPassword("alice", "secret"),
 			wantVersion:  5,
-			wantRemote:   true,
 			wantUsername: "alice",
 			wantPassword: "secret",
 		},
@@ -106,6 +119,7 @@ func TestSOCKSProtocolsDNSAndAuthentication(t *testing.T) {
 			settings := DefaultSettings()
 			settings.ProxyMode = ProxyModeCustom
 			settings.ProxyURL = formatProxyURL(test.scheme, test.user, proxy.listener.Addr().String())
+			settings.LocalDNS = test.local
 			client := clientForSettings(t, settings)
 
 			response, err := client.Get(requestURL)
@@ -135,16 +149,13 @@ func TestSOCKSProtocolsDNSAndAuthentication(t *testing.T) {
 				t.Fatalf("credentials = %q/%q, want %q/%q",
 					observation.username, observation.password, test.wantUsername, test.wantPassword)
 			}
-			remote := observation.addressType == 0x03
-			if remote != test.wantRemote {
-				t.Fatalf("remote DNS = %v (ATYP %#x, host %q), want %v",
-					remote, observation.addressType, observation.host, test.wantRemote)
-			}
-			if test.wantRemote && observation.host != "localhost" {
-				t.Fatalf("remote target host = %q, want localhost", observation.host)
-			}
-			if !test.wantRemote && net.ParseIP(observation.host) == nil {
-				t.Fatalf("local DNS target = %q, want an IP literal", observation.host)
+			// Only an accepted local lookup may resolve the name here.
+			if test.local {
+				if net.ParseIP(observation.host) == nil {
+					t.Fatalf("the proxy got host %q, want an IP address", observation.host)
+				}
+			} else if observation.addressType != 0x03 || observation.host != "localhost" {
+				t.Fatalf("the proxy got ATYP %#x host %q, want the name", observation.addressType, observation.host)
 			}
 		})
 	}
@@ -172,7 +183,7 @@ func TestSOCKSHandshakeCancellationIsPrompt(t *testing.T) {
 	settings := DefaultSettings()
 	settings.ProxyMode = ProxyModeCustom
 	settings.ProxyURL = "socks5h://" + listener.Addr().String()
-	roundTripper, err := NewTransport(settings, 5*time.Second)
+	roundTripper, err := newTransport(settings, 5*time.Second, Normalize(settings).Proxy)
 	if err != nil {
 		t.Fatal(err)
 	}

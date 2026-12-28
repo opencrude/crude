@@ -15,12 +15,19 @@ type ResponseReference struct {
 	Scope      string `json:"scope"`
 	InputHash  string `json:"input_hash"`
 	OutputHash string `json:"output_hash"`
+	// InputTokens is the input that the service reported for this response,
+	// and ToolTokens the estimated part of it that describes the tools.
+	InputTokens int `json:"input_tokens,omitempty"`
+	ToolTokens  int `json:"tool_tokens,omitempty"`
 }
 
 type ResponseContinuationPlan struct {
 	PreviousResponseID string
 	Start              int
 	Reason             string
+	// Floor is set on the delta that proves whether the service keeps the
+	// conversation: a reply that reports less input lost it.
+	Floor int
 }
 
 func (p *Provider) ResponseContinuationScope(model string) string {
@@ -49,6 +56,11 @@ func BindResponseReference(message *ChatMessage, reference *ResponseReference) {
 	copy := *reference
 	copy.OutputHash = MessagePrefixHash([]ChatMessage{*message})
 	message.ResponseReference = &copy
+}
+
+// Reported adds what the service read to produce the referenced response.
+func (r *ResponseReference) Reported(req *ChatRequest, input int) {
+	r.InputTokens, r.ToolTokens = input, toolTokens(req)
 }
 
 func PlanResponseContinuation(req *ChatRequest) ResponseContinuationPlan {
@@ -97,7 +109,19 @@ func planResponseContinuation(req *ChatRequest, applyLearnedLimitations bool) Re
 		responsePrefixHasInlineImage(req.Messages[:last]) {
 		return ResponseContinuationPlan{Reason: "media_replay_limitation_learned"}
 	}
-	return ResponseContinuationPlan{PreviousResponseID: ref.ID, Start: last + 1, Reason: "delta"}
+	plan := ResponseContinuationPlan{PreviousResponseID: ref.ID, Start: last + 1, Reason: "delta"}
+	if !applyLearnedLimitations {
+		return plan
+	}
+	if LearnedResponseMediaReplayLimitation(droppedChain(req.ResponseContinuationScope)) {
+		return ResponseContinuationPlan{Reason: "chain_dropped"}
+	}
+	if !LearnedResponseMediaReplayLimitation(keptChain(req.ResponseContinuationScope)) {
+		if plan.Floor = chainFloor(req, last); plan.Floor == 0 {
+			return ResponseContinuationPlan{Reason: "chain_unproven"}
+		}
+	}
+	return plan
 }
 
 func responsePrefixHasInlineImage(messages []ChatMessage) bool {

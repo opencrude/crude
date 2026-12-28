@@ -114,12 +114,15 @@ type Document struct {
 	divider      *ui.SplitDivider
 	oldPane      ui.Rect
 	newPane      ui.Rect
-	hscroll      int
-	maxWidth     int
+	across       *ui.ScrollModel // columns that the shown lines are panned by
+	acrossBar    *ui.ScrollbarControl
+	maxWidth     int // the widest line on show (openWidth)
 	preferred    Presentation
 	presented    Presentation
 	readOnly     bool
-	fileFolds    map[string]bool // explicit choices; absent uses the document default
+	reviewOnly   bool             // no file actions at all (SetReviewOnly)
+	surface      ui.SemanticColor // what the document sits on
+	fileFolds    map[string]bool  // explicit choices; absent uses the document default
 	expanded     map[string]bool
 	empty        string
 	numberW      int
@@ -143,12 +146,18 @@ type Document struct {
 func New(id ui.ComponentID, tokens *ui.TokenSet) *Document {
 	document := &Document{
 		Base: ui.NewBase(id), tokens: tokens, scroll: ui.NewScrollModel(),
-		preferred: Unified, presented: Unified,
+		preferred: Unified, presented: Unified, surface: ui.ColorBg,
 		fileFolds: make(map[string]bool), expanded: make(map[string]bool),
 		empty: "No changes", hoverRow: -1, lastClickRow: -1, fileCursor: -1,
 	}
 	document.scrollbar = ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), document.scroll, tokens)
 	document.scrollbar.SetSurfaceBackground(ui.ColorBg)
+	document.scrollbar.SetPointerTargetSize(ui.ScrollbarWidth) // the lines and buttons beside it take their own presses
+	document.across = ui.NewScrollModel()
+	document.acrossBar = ui.NewScrollbarControl(ui.NewID(id, "scrollbar-across"), document.across, tokens)
+	document.acrossBar.SetDirection(ui.Horizontal)
+	document.acrossBar.SetSurfaceBackground(ui.ColorBg)
+	document.acrossBar.SetPointerTargetSize(ui.ScrollbarWidth)
 	document.folds = ui.NewActionBar(ui.NewID(id, "folds"), tokens,
 		ui.ActionBarButton{Label: "Expand all", Action: actionExpandAll, Variant: ui.VariantSecondary, Enabled: true},
 		ui.ActionBarButton{Label: "Collapse all", Action: actionCollapseAll, Variant: ui.VariantSecondary, Enabled: true})
@@ -167,12 +176,23 @@ func New(id ui.ComponentID, tokens *ui.TokenSet) *Document {
 func (document *Document) SetTokens(tokens *ui.TokenSet) {
 	document.tokens = tokens
 	document.scrollbar.SetTokens(tokens)
+	document.acrossBar.SetTokens(tokens)
 	document.folds.SetTokens(tokens)
 	document.divider.SetTokens(tokens)
 }
 
 // SetReadOnly hides stage/unstage/discard (history and commit evidence).
 func (document *Document) SetReadOnly(readOnly bool) { document.readOnly = readOnly }
+
+// SetReviewOnly shows changes that a dialog asks about, on the surface of that
+// dialog: they have no action of their own, not even Open.
+func (document *Document) SetReviewOnly(surface ui.SemanticColor) {
+	document.readOnly, document.reviewOnly, document.surface = true, true, surface
+	document.scrollbar.SetSurfaceBackground(surface)
+	document.acrossBar.SetSurfaceBackground(surface)
+	document.folds.SetSurfaceBackground(surface)
+	document.divider.SetSurfaceBackground(surface)
+}
 
 // SetEmptyText is shown when there are no files.
 func (document *Document) SetEmptyText(text string) { document.empty = text }
@@ -187,10 +207,7 @@ func (document *Document) SetFiles(files []File) {
 		// A re-read that found identical comparisons keeps the reading
 		// position, selection and find state untouched.
 		document.files = files
-		state, width := document.sourceGeometryStatus(), 0
-		for _, file := range files {
-			width = max(width, file.beforeSource.Width(), file.afterSource.Width())
-		}
+		state, width := document.sourceGeometryStatus(), document.openWidth()
 		if width != document.maxWidth || state != document.geometryState {
 			document.geometryState, document.maxWidth = state, width
 			document.rebuildMatches()
@@ -219,10 +236,9 @@ func (document *Document) SetFiles(files []File) {
 	document.files = files
 	document.fileCursor = -1
 	document.geometryState = document.sourceGeometryStatus()
-	document.maxWidth, document.numberW = 0, 3
+	document.numberW = 3
 	for index := range files {
-		document.maxWidth = max(document.maxWidth, files[index].beforeSource.Width(), files[index].afterSource.Width())
-		document.numberW = max(document.numberW, len(fmt.Sprint(max(len(files[index].before), len(files[index].after)))))
+		document.numberW = max(document.numberW, len(fmt.Sprint(files[index].lastNumber())))
 	}
 	document.rebuild()
 	if anchorKey != "" {
@@ -249,11 +265,71 @@ func (document *Document) SourceGeometry() []diffview.SourceLines {
 
 func (document *Document) InvalidateWidthProfile() {
 	document.geometryState = document.sourceGeometryStatus()
-	document.maxWidth = 0
-	for _, file := range document.files {
-		document.maxWidth = max(document.maxWidth, file.beforeSource.Width(), file.afterSource.Width())
-	}
+	document.maxWidth = document.openWidth()
 	document.rebuildMatches()
+}
+
+// openWidth is the width of the widest line on show. A long line inside a
+// folded file or gap does not count: panning to it would show empty rows.
+// It reads measured widths only, and skips a file that cannot widen the range.
+func (document *Document) openWidth() int {
+	width := 0
+	for index := range document.files {
+		file := &document.files[index]
+		if file.Note != "" || document.fileCollapsed(index) || max(file.beforeSource.Width(), file.afterSource.Width()) <= width {
+			continue
+		}
+		widen := func(source diffview.SourceLines, from, to int) {
+			for number := from + 1; number <= to; number++ {
+				width = max(width, source.LineWidth(number))
+			}
+		}
+		shown := 0 // the end of the block before the gap
+		for gap := range len(file.blocks) + 1 {
+			next := len(file.after)
+			if gap < len(file.blocks) {
+				b := &file.blocks[gap]
+				next = b.newStart
+				widen(file.beforeSource, b.oldStart, b.oldEnd)
+				widen(file.afterSource, b.newStart, b.newEnd)
+			}
+			if len(document.expanded) > 0 && document.expanded[document.gapKey(index, gap)] {
+				widen(file.afterSource, shown, next)
+			}
+			if gap < len(file.blocks) {
+				shown = file.blocks[gap].newEnd
+			}
+		}
+	}
+	return width
+}
+
+// OpenRows is the height of the document with every file open.
+func (document *Document) OpenRows() int {
+	rows := 0
+	if len(document.files) > 1 {
+		rows = 1 + len(document.files) - 1 // the fold buttons and the blank rows
+	}
+	for index := range document.files {
+		file := &document.files[index]
+		rows++
+		if file.Note != "" {
+			rows++
+			continue
+		}
+		end := 0
+		for _, b := range file.blocks {
+			if b.oldStart > end {
+				rows++ // the gap
+			}
+			rows += 1 + len(b.lines)
+			end = b.oldEnd
+		}
+		if len(file.before) > end {
+			rows++
+		}
+	}
+	return rows
 }
 
 func (document *Document) BeginGeometryReflow() {
@@ -498,6 +574,7 @@ func (document *Document) rebuild() {
 	document.wrapW = document.wrapWidth()
 	document.rows.reset()
 	document.headerRows = document.headerRows[:0]
+	document.maxWidth = document.openWidth()
 	split := document.presented == Split
 	for fileIndex := range document.files {
 		file := &document.files[fileIndex]
@@ -599,7 +676,7 @@ func (document *Document) wrap(span rowSpan, source func(int) (diffview.SourceLi
 // cells: from the first up to, but not with, the second.
 func (document *Document) columnsOf(r row, width int) (from, to int) {
 	if document.wrapW <= 0 {
-		return document.hscroll, document.hscroll + width
+		return document.across.Offset(), document.across.Offset() + width
 	}
 	if r.to > 0 {
 		return r.from, min(r.to, r.from+width)
@@ -617,6 +694,9 @@ func (document *Document) Children() []ui.Component {
 	}
 	if !document.scrollbar.Bounds().Empty() {
 		children = append(children, document.scrollbar)
+	}
+	if !document.acrossBar.Bounds().Empty() {
+		children = append(children, document.acrossBar)
 	}
 	return children
 }
@@ -641,11 +721,25 @@ func (document *Document) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	top := 0
 	folds := ui.Rect{}
 	if len(document.files) > 1 && bounds.H >= 2 && bounds.W >= 12 && document.geometryState == "" && !document.phone {
-		top = min(bounds.H-1, document.folds.PreferredHeightAtWidth(bounds.W-1))
-		folds = ui.Rect{W: bounds.W - 1, H: top}
+		top = min(bounds.H-1, document.folds.PreferredHeightAtWidth(document.actionEnd()))
+		folds = ui.Rect{W: document.actionEnd(), H: top}
 	}
 	document.folds.Layout(ctx, folds)
 	height := bounds.H - top
+	// Long lines pan under a bar on the last row, on the columns of the text.
+	// The width leaves out the column of a vertical bar, needed or not, so
+	// that one bar never brings and removes the other.
+	if document.presented == Split {
+		minimum := document.splitGutter() + 16
+		document.divider.Model().SetMinSizes(minimum, minimum)
+		document.oldPane, _, document.newPane = document.divider.Model().ResolveRects(ui.Rect{W: max(0, bounds.W-ui.ScrollbarWidth), H: height})
+	}
+	acrossH, gutter := 0, document.unifiedGutterOrSplit()
+	if height >= minAcrossRows && document.wrapWidth() == 0 && document.maxWidth > document.textWidth(bounds.W-ui.ScrollbarWidth) {
+		acrossH = 1
+	}
+	document.acrossBar.Layout(ctx, ui.Rect{X: gutter, Y: bounds.H - acrossH, W: max(0, bounds.W-ui.ScrollbarWidth-gutter), H: acrossH})
+	height -= acrossH
 	document.scroll.SetViewport(height)
 	document.scroll.SetContent(document.rows.Len())
 	barW := 0
@@ -658,13 +752,29 @@ func (document *Document) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	}
 	document.scrollbar.Layout(ctx, ui.Rect{X: bounds.W - barW, Y: top, W: barW, H: height})
 	if document.presented == Split {
-		minimum := document.splitGutter() + 16
-		document.divider.Model().SetMinSizes(minimum, minimum)
 		document.oldPane, document.newPane = document.divider.LayoutSplit(ctx, document.body)
 	} else {
 		document.divider.Layout(ctx, ui.Rect{})
 	}
-	document.scrollHorizontal(0)
+	document.syncAcross()
+}
+
+// minAcrossRows is the least height that still gives a row to the bar.
+const minAcrossRows = 4
+
+// textWidth is the room for the text of a line in a body of width columns: the
+// narrower side of a split comparison.
+func (document *Document) textWidth(width int) int {
+	if document.presented == Split {
+		return min(document.sourceRect(sideOld).W, document.sourceRect(sideNew).W)
+	}
+	return max(0, width-document.unifiedGutter())
+}
+
+// actionEnd is the column where the buttons of a row end. A blank column
+// keeps them clear of the scrollbar, and they stay there without one.
+func (document *Document) actionEnd() int {
+	return max(0, document.Bounds().W-ui.ScrollbarWidth-1)
 }
 
 // rebuildInPlace rebuilds the rows for another shape of the document and keeps
@@ -759,6 +869,9 @@ func (document *Document) rowAt(localY int) (index int, sticky bool) {
 }
 
 func (document *Document) actionsFor(file *File) []headerAction {
+	if document.reviewOnly {
+		return nil
+	}
 	var actions []headerAction
 	add := func(op Op, label string) { actions = append(actions, headerAction{op: op, label: label}) }
 	if !document.readOnly && !file.Historical {
@@ -766,7 +879,7 @@ func (document *Document) actionsFor(file *File) []headerAction {
 		case gitrepo.AreaStaged:
 			add(OpUnstage, "Unstage")
 		case gitrepo.AreaConflict:
-			add(OpStage, "Mark Resolved")
+			add(OpStage, "Mark resolved")
 		case gitrepo.AreaUntracked:
 			add(OpStage, "Stage")
 		default:
@@ -785,7 +898,10 @@ func (document *Document) actionsFor(file *File) []headerAction {
 // headerLayout places the trailing stats and actions for one header row.
 func (document *Document) headerLayout(file *File, width int) ([]headerAction, int) {
 	actions, start := layoutTrailingActions(document.actionsFor(file), width, min(20, width/2))
-	return actions, start - rendering.VisibleWidth(document.statsText(file)) - 1
+	if len(actions) > 0 {
+		start-- // a second blank before the buttons
+	}
+	return actions, start - rendering.VisibleWidth(document.statsText(file))
 }
 
 // Keep the first actions (stage or unstage before discard/open) when the
@@ -827,7 +943,7 @@ func ChangedLines(added, removed int) (plus, minus string) {
 func (document *Document) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.PaintContext) {
 	bounds := document.Bounds()
 	tokens := document.tokens
-	bg := tokens.Color(ui.ColorBg)
+	bg := tokens.Color(document.surface)
 	ui.FillRect(buf, originX, originY, bounds, cell.BlankCell(bg))
 	x, y := originX+bounds.X, originY+bounds.Y
 	if status := document.geometryState; status != "" {
@@ -863,7 +979,7 @@ func (document *Document) Paint(buf *surface.CellBuffer, originX, originY int, c
 func (document *Document) paintRow(buf *surface.CellBuffer, x, y, index int) {
 	r := document.rows.At(index)
 	tokens := document.tokens
-	bg := tokens.Color(ui.ColorBg)
+	bg := tokens.Color(document.surface)
 	width := document.body.W
 	if document.phone && (r.kind == rowHeader || r.kind == rowHunk || r.kind == rowGap) {
 		document.paintPhoneRow(buf, x, y, index)
@@ -920,9 +1036,13 @@ func (document *Document) paintHeader(buf *surface.CellBuffer, x, y, fileIndex, 
 	code := file.Code()
 	buf.WriteString(x+col, y, code, tokens.Color(CodeRole(code, file.Change.Area)), fill, cell.AttrBold)
 	col += rendering.VisibleWidth(code) + 1
-	actions, statsX := document.headerLayout(file, width)
-	limit := max(col, statsX-1)
+	actions, statsX := document.headerLayout(file, document.actionEnd())
+	limit, stats := max(col, statsX-1), document.statsText(file)
 	name, dir := SplitPath(file.Path())
+	if stats != "" && col+tokens.FileIconWidth(name)+rendering.VisibleWidth(name) > limit {
+		// The name of the file comes before the counts of its lines.
+		limit, stats = max(col, statsX+rendering.VisibleWidth(stats)), ""
+	}
 	col += tokens.PaintFileIcon(buf, x+col, y, limit-col, name, cell.NoColor, fill)
 	nameText := rendering.TruncateVisual(name, max(0, limit-col), "…")
 	buf.WriteString(x+col, y, nameText, tokens.Color(ui.ColorFg), fill, cell.AttrBold)
@@ -935,9 +1055,9 @@ func (document *Document) paintHeader(buf *surface.CellBuffer, x, y, fileIndex, 
 		detail = strings.TrimSpace(detail + "  · " + area)
 	}
 	if col < limit && detail != "" {
-		buf.WriteString(x+col, y, rendering.TruncateVisual(detail, limit-col, "…"), tokens.Color(ui.ColorMuted), fill, 0)
+		buf.WriteString(x+col, y, rendering.TruncateMiddleVisual(detail, limit-col, "…"), tokens.Color(ui.ColorMuted), fill, 0)
 	}
-	if stats := document.statsText(file); stats != "" && statsX > col-2 {
+	if stats != "" && statsX > col-2 {
 		added, removed, _ := strings.Cut(stats, " ")
 		buf.WriteString(x+statsX, y, added, tokens.Color(ui.ColorDiffAddition), fill, 0)
 		buf.WriteString(x+statsX+rendering.VisibleWidth(added)+1, y, removed, tokens.Color(ui.ColorDiffDeletion), fill, 0)
@@ -984,7 +1104,7 @@ func (document *Document) lineColors(kind lineKind) (cell.Color, ui.SemanticColo
 	case lineDeleted:
 		return tokens.Color(ui.ColorDiffDeletionBg), ui.ColorDiffDeletion, "−"
 	}
-	return tokens.Color(ui.ColorBg), ui.ColorMuted, " "
+	return tokens.Color(document.surface), ui.ColorMuted, " "
 }
 
 func (document *Document) paintUnifiedLine(buf *surface.CellBuffer, x, y, index int) {
@@ -993,11 +1113,12 @@ func (document *Document) paintUnifiedLine(buf *surface.CellBuffer, x, y, index 
 	fill, markRole, mark := document.lineColors(r.lk)
 	buf.FillRect(surface.Rect{X: x, Y: y, W: document.body.W, H: 1}, cell.BlankCell(fill))
 	old, next := "", ""
+	oldNumber, newNumber := file.numbers(r)
 	if r.old > 0 && r.lk != lineAdded && r.sub == 0 {
-		old = fmt.Sprint(r.old)
+		old = fmt.Sprint(oldNumber)
 	}
 	if r.new > 0 && r.lk != lineDeleted && r.sub == 0 {
-		next = fmt.Sprint(r.new)
+		next = fmt.Sprint(newNumber)
 	}
 	muted := document.tokens.Color(ui.ColorMuted)
 	if document.touch {
@@ -1018,13 +1139,29 @@ func (document *Document) paintUnifiedLine(buf *surface.CellBuffer, x, y, index 
 	body := document.sourceRect(sideUnified)
 	from, to := document.columnsOf(r, body.W)
 	document.paintSource(buf, x+body.X, y, text, source, spans, number, fill, index-r.sub, sideUnified, from, to)
+	if r.lk != lineContext {
+		document.paintNoNewline(buf, x+body.X, y, text, source, number, fill, from, to)
+	}
+}
+
+// paintNoNewline explains a changed line that looks like its partner: the text
+// ends there without a newline.
+func (document *Document) paintNoNewline(buf *surface.CellBuffer, x, y int, lines []string, source diffview.SourceLines, number int, fill cell.Color, from, to int) {
+	const note = "no newline at the end"
+	if number <= 0 || number != len(lines) || strings.HasSuffix(lines[number-1], "\n") {
+		return
+	}
+	if at := source.LineWidth(number) + 2; at >= from && at+rendering.VisibleWidth(note) <= to {
+		buf.WriteString(x+at-from, y, note, document.tokens.Color(ui.ColorMuted), fill, cell.AttrItalic)
+	}
 }
 
 func (document *Document) paintSplitLine(buf *surface.CellBuffer, x, y, index int) {
 	r := document.rows.At(index)
 	file := &document.files[r.file]
 	muted := document.tokens.Color(ui.ColorMuted)
-	side := func(pane ui.Rect, number int, lines []string, source diffview.SourceLines, spans [][]diffview.SyntaxSpan, kind lineKind, which int) {
+	oldNumber, newNumber := file.numbers(r)
+	side := func(pane ui.Rect, number, shown int, lines []string, source diffview.SourceLines, spans [][]diffview.SyntaxSpan, kind lineKind, which int) {
 		left := x + pane.X
 		fill, markRole, mark := document.lineColors(kind)
 		if number == 0 {
@@ -1035,17 +1172,20 @@ func (document *Document) paintSplitLine(buf *surface.CellBuffer, x, y, index in
 		if number == 0 {
 			return
 		}
-		buf.WriteString(left, y, fmt.Sprintf("%*d ", document.numberW, number), muted, fill, 0)
+		buf.WriteString(left, y, fmt.Sprintf("%*d ", document.numberW, shown), muted, fill, 0)
 		buf.WriteString(left+document.numberW+1, y, mark, document.tokens.Color(markRole), fill, cell.AttrBold)
 		body := document.sourceRect(which)
-		document.paintSource(buf, x+body.X, y, lines, source, spans, number, fill, index, which, document.hscroll, document.hscroll+body.W)
+		document.paintSource(buf, x+body.X, y, lines, source, spans, number, fill, index, which, document.across.Offset(), document.across.Offset()+body.W)
+		if kind != lineContext {
+			document.paintNoNewline(buf, x+body.X, y, lines, source, number, fill, document.across.Offset(), document.across.Offset()+body.W)
+		}
 	}
 	oldKind, newKind := lineContext, lineContext
 	if r.lk != lineContext {
 		oldKind, newKind = lineDeleted, lineAdded
 	}
-	side(document.oldPane, r.old, file.before, file.beforeSource, file.spans(true), oldKind, sideOld)
-	side(document.newPane, r.new, file.after, file.afterSource, file.spans(false), newKind, sideNew)
+	side(document.oldPane, r.old, oldNumber, file.before, file.beforeSource, file.spans(true), oldKind, sideOld)
+	side(document.newPane, r.new, newNumber, file.after, file.afterSource, file.spans(false), newKind, sideNew)
 }
 
 func (document *Document) paintSource(buf *surface.CellBuffer, x, y int, lines []string, source diffview.SourceLines, syntax [][]diffview.SyntaxSpan, number int, fill cell.Color, rowIndex, side, from, to int) {
@@ -1101,9 +1241,9 @@ func (document *Document) actionAt(rowIndex, localX int) Op {
 	row := document.rows.At(rowIndex)
 	switch row.kind {
 	case rowHeader:
-		actions, _ = document.headerLayout(&document.files[row.file], document.body.W)
+		actions, _ = document.headerLayout(&document.files[row.file], document.actionEnd())
 	case rowHunk:
-		actions = document.hunkLayout(row.file, document.body.W)
+		actions = document.hunkLayout(row.file, document.actionEnd())
 	default:
 		return ""
 	}
@@ -1130,7 +1270,7 @@ func (document *Document) hunkIntent(op Op, fileIndex, blockIndex int) *ui.Actio
 
 func (document *Document) intent(op Op, fileIndex, line int) *ui.Action {
 	file := &document.files[fileIndex]
-	if op == OpOpen && file.Comparison.Deleted {
+	if document.reviewOnly || op == OpOpen && file.Comparison.Deleted {
 		return nil
 	}
 	if op != OpOpen && (document.readOnly || file.Historical) {
@@ -1180,23 +1320,10 @@ func (document *Document) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResu
 		return ui.EventResult{Handled: true}
 	case ui.EventMouseWheel:
 		document.fileCursor = -1
-		switch evt.MouseWheel.Button {
-		case tea.MouseWheelLeft:
-			document.scrollHorizontal(-4)
-		case tea.MouseWheelRight:
-			document.scrollHorizontal(4)
-		case tea.MouseWheelUp:
-			if evt.MouseWheel.Mod.Contains(tea.ModShift) {
-				document.scrollHorizontal(-4)
-			} else {
-				document.scroll.ScrollBy(evt.WheelDelta())
-			}
-		case tea.MouseWheelDown:
-			if evt.MouseWheel.Mod.Contains(tea.ModShift) {
-				document.scrollHorizontal(4)
-			} else {
-				document.scroll.ScrollBy(evt.WheelDelta())
-			}
+		if across := evt.WheelAcross(); across != 0 {
+			document.across.ScrollBy(across)
+		} else {
+			document.scroll.ScrollBy(evt.WheelDelta())
 		}
 		return paint
 	case ui.EventMouseClick:
@@ -1265,16 +1392,14 @@ func (document *Document) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResu
 	return ui.EventResult{}
 }
 
-func (document *Document) scrollHorizontal(delta int) {
-	width := document.sourceRect(sideUnified).W
-	if document.presented == Split {
-		width = min(document.sourceRect(sideOld).W, document.sourceRect(sideNew).W)
-	}
+// syncAcross fits the sideways scroll to the text and its room.
+func (document *Document) syncAcross() {
+	document.across.SetViewport(max(1, document.textWidth(document.body.W)))
 	if document.wrapW > 0 {
-		document.hscroll = 0 // a wrapped line has nothing to the right
+		document.across.SetContent(0) // a wrapped line has nothing to the right
 		return
 	}
-	document.hscroll = max(0, min(document.hscroll+delta, document.maxWidth-max(1, width)))
+	document.across.SetContent(document.maxWidth)
 }
 
 func (document *Document) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui.EventResult {
@@ -1356,9 +1481,9 @@ func (document *Document) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui
 		document.fileCursor = -1
 		document.scroll.ScrollTo(document.scroll.MaxOffset())
 	case "left", "h":
-		document.scrollHorizontal(-4)
+		document.across.ScrollBy(-ui.WheelColumns)
 	case "right", "l":
-		document.scrollHorizontal(4)
+		document.across.ScrollBy(ui.WheelColumns)
 	case "n", "alt+down":
 		document.NavigateHunk(1)
 	case "p", "alt+up":

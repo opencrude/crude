@@ -34,7 +34,7 @@ func TestDeclaredOutputSchemaAcknowledgedEvidence(t *testing.T) {
 			})
 			endpoint := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true}))
 			defer endpoint.Close()
-			manager := New(t.TempDir())
+			manager := New(t.TempDir(), nil)
 			defer manager.Close()
 			config := captypes.ConnectionConfig{ID: "schema", Name: "Schema", Transport: "http", URL: endpoint.URL}
 			manager.Configure(map[string]captypes.ConnectionConfig{config.ID: config})
@@ -79,7 +79,7 @@ func TestOutputOnlyChangeRevokesGrant(t *testing.T) {
 	add("object")
 	endpoint := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true}))
 	defer endpoint.Close()
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	defer manager.Close()
 	config := captypes.ConnectionConfig{ID: "schema", Name: "Schema", Transport: "http", URL: endpoint.URL}
 	manager.Configure(map[string]captypes.ConnectionConfig{config.ID: config})

@@ -35,6 +35,7 @@ func (panel *Panel) selectionLayout(ctx ui.LayoutContext, width int) ([]selectio
 	if total+staged == 0 {
 		return nil, 0
 	}
+	panel.stageSelected.SetVariant(ui.VariantSecondary)
 	var controls []ui.Component
 	if total > 0 {
 		panel.selectAll.SetLabel("Select all")
@@ -48,7 +49,7 @@ func (panel *Panel) selectionLayout(ctx ui.LayoutContext, width int) ([]selectio
 		panel.stageSelected.SetLabel(panel.stageLabel())
 		// Without checks, Review all keeps its place in a narrow row.
 		used := panel.selectAll.Measure(ctx, ui.Loose(width, 1)).W + 1 + panel.stageSelected.Measure(ctx, ui.Loose(width, 1)).W + 1
-		if checked > 0 || used+review < width {
+		if checked > 0 || used+review <= width {
 			controls = append(controls, panel.stageSelected)
 		}
 	}
@@ -67,10 +68,18 @@ func (panel *Panel) selectionLayout(ctx ui.LayoutContext, width int) ([]selectio
 		x += w + 1
 	}
 	// Review reads the open repository only.
-	if review > 0 && x+review < width {
-		positions = append(positions, selectionPlacement{panel.reviewAll, ui.Rect{X: width - review - 1, W: review, H: 1}})
+	if review > 0 && x+review <= width {
+		positions = append(positions, selectionPlacement{panel.reviewAll, ui.Rect{X: width - review, W: review, H: 1}})
 	}
 	return positions, 1
+}
+
+// allStaged reports that every change of the open repository is staged and none
+// is checked: the toolbar then has nothing to choose.
+func (panel *Panel) allStaged() bool {
+	groups := &panel.list.groups
+	return !panel.allChanges && !panel.list.anyChecked() && len(groups[sectionStaged]) > 0 &&
+		len(groups[sectionChanges])+len(groups[sectionUntracked])+len(groups[sectionConflicts]) == 0
 }
 
 // phoneSelectionLayout places the selection actions for a finger. They
@@ -83,6 +92,7 @@ func (panel *Panel) phoneSelectionLayout(width, total, staged int) ([]selectionP
 	}
 	panel.selectAll.SetLabel("Select all")
 	panel.stageSelected.SetLabel(panel.stageLabel())
+	panel.stageSelected.SetVariant(ui.VariantPrimary)
 	unstage := "Unstage"
 	if n := len(panel.list.checked[sectionStaged]); n > 0 {
 		unstage = fmt.Sprintf("Unstage %d", n)

@@ -98,7 +98,7 @@ func (m *Manager) Start(handle, command, cwd string, timeoutSeconds int, options
 	m.reserved[handle] = true
 	m.startWg.Add(1)
 	grant := m.grant
-	tempDir, resolve, observe := m.tempDir, m.shell, m.settleObserver
+	tempDir, resolve, observe, route := m.tempDir, m.shell, m.settleObserver, m.route
 	m.mu.Unlock()
 	defer m.startWg.Done()
 	shell := resolveShell(resolve)
@@ -108,7 +108,7 @@ func (m *Manager) Start(handle, command, cwd string, timeoutSeconds int, options
 		m.mu.Unlock()
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(route.Context(context.Background()))
 	if timeoutSeconds > 0 {
 		ctx, cancel = context.WithTimeout(ctx, time.Duration(timeoutSeconds)*time.Second)
 	}

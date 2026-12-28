@@ -194,6 +194,10 @@ func WithProgressTimeouts(startup, floor, ceiling time.Duration) ClientOption {
 // NewClient builds a Client for a protocol at a base URL. headers may be nil
 // to use only the protocol's static headers plus a bearer token from apiKey.
 func NewClient(proto Protocol, baseURL, apiKey string, dial DialConfig, opts ...ClientOption) (*Client, error) {
+	return newClient(network.Application, proto, baseURL, apiKey, dial, opts...)
+}
+
+func newClient(route *network.Route, proto Protocol, baseURL, apiKey string, dial DialConfig, opts ...ClientOption) (*Client, error) {
 	if proto == nil {
 		return nil, fmt.Errorf("provider: protocol is nil")
 	}
@@ -212,7 +216,7 @@ func NewClient(proto Protocol, baseURL, apiKey string, dial DialConfig, opts ...
 	if err := stall.validate(); err != nil {
 		return nil, fmt.Errorf("provider: %w", err)
 	}
-	hc, err := newHTTPClient(dial)
+	hc, err := newHTTPClient(route, dial)
 	if err != nil {
 		return nil, fmt.Errorf("provider network configuration: %w", err)
 	}
@@ -307,12 +311,8 @@ func staticHeaderSource(proto Protocol, apiKey string) func(context.Context) (ht
 // newHTTPClient builds the transport used for all API traffic. No overall
 // client timeout is set: streaming turns may legitimately run for minutes,
 // so deadlines are enforced per request via context instead.
-func newHTTPClient(dial DialConfig) (*http.Client, error) {
-	settings := network.Current()
-	if dial.TLSHandshakeTimeout > 0 {
-		settings.TLSHandshakeTimeoutSeconds = max(1, int(dial.TLSHandshakeTimeout/time.Second))
-	}
-	transport, err := network.NewTransport(settings, dial.ConnectTimeout)
+func newHTTPClient(route *network.Route, dial DialConfig) (*http.Client, error) {
+	transport, err := route.Transport(dial.ConnectTimeout, dial.TLSHandshakeTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -334,6 +334,7 @@ func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse,
 	if err != nil {
 		return nil, err
 	}
+	floor, watch := PlanResponseContinuation(req).Floor, watchChain(req)
 	var lastErr error
 	reencodes := 0
 	for attempt := 1; attempt <= c.dial.MaxAttempts; attempt++ {
@@ -369,7 +370,7 @@ func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse,
 				return nil, recoveryErr
 			}
 			if recovered {
-				req, body = full, replacement
+				req, body, floor, watch = full, replacement, 0, 0
 				attempt--
 				continue
 			}
@@ -415,6 +416,21 @@ func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse,
 			}
 			return nil, err
 		}
+		if decoded.Usage != nil && decoded.Usage.PromptTokens < watch {
+			ProveChain(scope, false)
+		}
+		if floor > 0 {
+			kept := decoded.Usage != nil && decoded.Usage.PromptTokens >= floor
+			ProveChain(scope, kept)
+			floor = 0
+			if !kept {
+				if req, body, err = c.wholeConversation(req); err != nil {
+					return nil, err
+				}
+				attempt--
+				continue
+			}
+		}
 		if decoded.ContinuationID != "" && scope != "" && len(decoded.Choices) > 0 {
 			msg := &decoded.Choices[0].Message
 			hash := MessagePrefixHash(req.Messages)
@@ -425,7 +441,11 @@ func (c *Client) Complete(ctx context.Context, req *ChatRequest) (*ChatResponse,
 				msg.ReplayAccount, msg.ReplaySourceModel = c.connection.AccountID, req.Model
 				msg.ProviderItems = StampProviderItems(msg.ProviderItems, c.connection, req.Model, hash)
 			}
-			BindResponseReference(msg, &ResponseReference{ID: decoded.ContinuationID, Scope: scope, InputHash: hash})
+			reference := &ResponseReference{ID: decoded.ContinuationID, Scope: scope, InputHash: hash}
+			if decoded.Usage != nil {
+				reference.Reported(req, decoded.Usage.PromptTokens)
+			}
+			BindResponseReference(msg, reference)
 		}
 		return decoded, nil
 	}
@@ -453,6 +473,8 @@ func (c *Client) Stream(ctx context.Context, req *ChatRequest) (*ChatStream, err
 		cancel:               cancel,
 		body:                 body,
 		request:              req,
+		floor:                PlanResponseContinuation(req).Floor,
+		watch:                watchChain(req),
 		reasoningContentKind: req.ReasoningContentKind,
 		started:              time.Now(),
 	}, nil
@@ -460,7 +482,12 @@ func (c *Client) Stream(ctx context.Context, req *ChatRequest) (*ChatStream, err
 
 // ChatStream is a decoded, ordered view of one streaming response.
 type ChatStream struct {
-	request              *ChatRequest
+	request *ChatRequest
+	// floor holds the updates of a delta that has to prove its conversation:
+	// a reply without it must never reach the reader or start a tool.
+	floor                int
+	held                 []StreamUpdate
+	watch                int // the same floor for a delta that is not held
 	client               *Client
 	reasoningContentKind reasoning.Kind
 	ctx                  context.Context
@@ -518,17 +545,23 @@ func (s *ChatStream) Next() (_ StreamUpdate, err error) {
 			err = brokenTransport(err)
 		}
 	}()
+	if s.floor == 0 && len(s.held) > 0 {
+		update := s.held[0]
+		s.held = s.held[1:]
+		return update, nil
+	}
 	if s.closed {
 		return StreamUpdate{}, io.EOF
 	}
 	defer func() {
-		if s.closed {
+		if s.closed && len(s.held) == 0 {
 			s.finish(false)
 			s.cancel()
 		}
 	}()
 	for {
 		if s.resp == nil {
+			s.held = nil
 			if err := s.establish(); err != nil {
 				s.closed = true
 				return StreamUpdate{}, err
@@ -551,6 +584,11 @@ func (s *ChatStream) Next() (_ StreamUpdate, err error) {
 						Kind:     StreamInterruptionMissingTerminal,
 						Cause:    fmt.Errorf("%w: provider stream ended without terminal event", io.ErrUnexpectedEOF),
 					}
+				} else if s.floor > 0 {
+					if update, ok, err := s.settleChain(); ok || err != nil {
+						return update, err
+					}
+					continue
 				} else {
 					s.done()
 					return StreamUpdate{}, io.EOF
@@ -609,7 +647,7 @@ func (s *ChatStream) Next() (_ StreamUpdate, err error) {
 					return StreamUpdate{}, recoveryErr
 				}
 				if recovered {
-					s.request, s.body = full, body
+					s.request, s.body, s.floor, s.watch = full, body, 0, 0
 					s.attempt--
 					continue
 				}
@@ -631,9 +669,22 @@ func (s *ChatStream) Next() (_ StreamUpdate, err error) {
 		if isEmptyUpdate(update) && !update.Done {
 			continue // framing-only event (comments, keep-alives)
 		}
+		if s.floor > 0 {
+			s.held = append(s.held, update)
+			if !update.Done {
+				continue
+			}
+			if update, ok, err := s.settleChain(); ok || err != nil {
+				return update, err
+			}
+			continue
+		}
 		if isEmptyUpdate(update) && update.Done {
 			s.done()
 			return StreamUpdate{}, io.EOF
+		}
+		if update.Usage != nil && update.Usage.PromptTokens < s.watch {
+			ProveChain(s.request.ResponseContinuationScope, false)
 		}
 		// Accounting/framing alone does not commit model output. Once content,
 		// reasoning, tools or opaque state is accepted, replay is never safe.
@@ -670,6 +721,38 @@ func (s *ChatStream) canRetryStream(err error) bool {
 		return false
 	}
 	return !s.yielded && s.ctx.Err() == nil
+}
+
+// settleChain ends the reply to a delta that had to prove its conversation. A
+// reply that kept it is released to the reader. One that lost it is discarded
+// and the whole conversation is sent in its place.
+func (s *ChatStream) settleChain() (StreamUpdate, bool, error) {
+	input := 0
+	for _, update := range s.held {
+		if update.Usage != nil {
+			input = update.Usage.PromptTokens
+		}
+	}
+	kept := input >= s.floor
+	ProveChain(s.request.ResponseContinuationScope, kept)
+	s.floor = 0
+	if kept {
+		s.yielded = true
+		s.done()
+		update := s.held[0]
+		s.held = s.held[1:]
+		return update, true, nil
+	}
+	s.closeResp()
+	s.held, s.sawDone, s.sawEvent = nil, false, false
+	full, body, err := s.client.wholeConversation(s.request)
+	if err != nil {
+		s.closed = true
+		return StreamUpdate{}, false, err
+	}
+	s.request, s.body, s.watch = full, body, 0
+	s.attempt--
+	return StreamUpdate{}, false, nil
 }
 
 // done marks the stream finished and releases the response body.
@@ -738,7 +821,7 @@ func (s *ChatStream) establish() error {
 				return recoveryErr
 			}
 			if recovered {
-				s.request, s.body = full, body
+				s.request, s.body, s.floor, s.watch = full, body, 0, 0
 				s.attempt--
 				continue
 			}
@@ -929,6 +1012,8 @@ func (c *Client) withContinuationPolicy(req *ChatRequest) *ChatRequest {
 			allowed = false
 		}
 	}
+	// A boundary request cannot send its work a second time.
+	allowed = allowed && (!c.boundary || PlanResponseContinuation(req).Floor == 0)
 	if allowed && req.MediaReplayRecovery == c.mediaReplayRecovery {
 		return req
 	}
@@ -956,9 +1041,7 @@ func (c *Client) rebaseContinuation(req *ChatRequest, cause error) (*ChatRequest
 	if !rejectedReference && !rejectedMediaReplay {
 		return nil, nil, false, nil
 	}
-	full := *req
-	full.ResponseContinuationScope = ""
-	body, err := c.encodeChatRequest(&full)
+	full, body, err := c.wholeConversation(req)
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -982,7 +1065,15 @@ func (c *Client) rebaseContinuation(req *ChatRequest, cause error) (*ChatRequest
 	if c.onRetry != nil {
 		c.onRetry(1, 0, cause)
 	}
-	return &full, body, true, nil
+	return full, body, true, nil
+}
+
+// wholeConversation encodes req without its stored prefix.
+func (c *Client) wholeConversation(req *ChatRequest) (*ChatRequest, []byte, error) {
+	full := *req
+	full.ResponseContinuationScope = ""
+	body, err := c.encodeChatRequest(&full)
+	return &full, body, err
 }
 
 // decodeJSONObject decodes an encoded request body for merging. Numbers stay

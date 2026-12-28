@@ -79,8 +79,25 @@ func (m *App) presentOperationIssuePrompt(prompt operationIssuePrompt, evidence 
 	m.showNextOperationIssue()
 }
 
+// dialogOpen reports a dialog, a menu or a field that a new dialog must not
+// cover. A floating pane or terminal is a place to work, and a tooltip or a
+// hover card goes away by itself: none of them holds a dialog back.
+func (m *App) dialogOpen() bool {
+	for _, entry := range m.overlayHost.All() {
+		if _, pane := paneGroupFromOverlay(entry.ID); pane || ui.IsTerminalOverlay(entry.ID) {
+			continue
+		}
+		switch entry.ID {
+		case ui.OverlayTooltip, ui.OverlaySnackbar, ui.OverlayPickBar, ui.OverlayPlanHover, ui.OverlaySymbolHover, ui.OverlayDiagHover:
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 func (m *App) showNextOperationIssue() {
-	if m.width <= 0 || m.height <= 0 || m.overlayHost == nil || len(m.issues.pending) == 0 || len(m.overlayHost.All()) != 0 {
+	if m.width <= 0 || m.height <= 0 || m.overlayHost == nil || len(m.issues.pending) == 0 || m.dialogOpen() {
 		return
 	}
 	prompt := m.issues.pending[0]

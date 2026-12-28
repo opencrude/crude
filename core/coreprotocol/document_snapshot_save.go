@@ -24,7 +24,7 @@ type DocumentSnapshotSaveResult struct {
 	Unchanged bool              `json:"unchanged"`
 	Committed bool              `json:"committed"`
 	Conflict  bool              `json:"conflict"`
-	Error     string            `json:"error,omitempty"`
+	Error     *Fault            `json:"error,omitempty"`
 }
 
 // NewDocumentSnapshotSaveResult encodes a disk commit outcome for the shell.
@@ -32,7 +32,7 @@ func NewDocumentSnapshotSaveResult(result docsave.Result) DocumentSnapshotSaveRe
 	out := DocumentSnapshotSaveResult{Request: result.Request, DiskHash: result.DiskHash,
 		Unchanged: result.Unchanged, Committed: result.Committed, Conflict: errors.Is(result.Err, docsave.ErrConflict)}
 	if result.Err != nil {
-		out.Error = result.Err.Error()
+		out.Error = NewFault("", result.Err)
 	}
 	return out
 }
@@ -42,9 +42,9 @@ func (result DocumentSnapshotSaveResult) DocumentResult() docsave.Result {
 	out := docsave.Result{Request: result.Request, DiskHash: result.DiskHash,
 		Unchanged: result.Unchanged, Committed: result.Committed}
 	if result.Conflict {
-		out.Err = fmt.Errorf("%s: %w", result.Error, docsave.ErrConflict)
-	} else if result.Error != "" {
-		out.Err = errors.New(result.Error)
+		out.Err = fmt.Errorf("%w: %w", result.Error, docsave.ErrConflict)
+	} else if result.Error != nil {
+		out.Err = result.Error
 	}
 	return out
 }

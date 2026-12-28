@@ -213,7 +213,7 @@ func (a *actor) queueState(topic string) {
 }
 
 func stateFailure(code string, err error) coreprotocol.WorkspaceState {
-	return coreprotocol.WorkspaceState{Fault: &coreprotocol.Fault{Code: code, Message: err.Error()}}
+	return coreprotocol.WorkspaceState{Fault: coreprotocol.NewFault(code, err)}
 }
 
 func (c *Connection) serveStateTopic(ctx context.Context, s corewire.Stream, reader *corewire.Reader, open coreprotocol.Open) {

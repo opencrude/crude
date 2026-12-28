@@ -3,6 +3,7 @@ package session
 import (
 	"crude/agent/hostshell"
 	"crude/agent/safety"
+	"crude/internal/network"
 	"crude/types/command"
 )
 
@@ -19,6 +20,16 @@ func (s *Session) agentShell() command.Shell {
 		s.mu.Unlock()
 	}
 	return hostshell.ResolveAgent(choice)
+}
+
+// route is how the session's workspace reaches the network.
+func (s *Session) route() *network.Route {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg == nil {
+		return nil
+	}
+	return s.cfg.AccountManager.Route()
 }
 
 // commandPolicy is the configured command review policy for the syntax of

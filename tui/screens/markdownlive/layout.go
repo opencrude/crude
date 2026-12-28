@@ -44,7 +44,7 @@ type layoutCtx struct {
 	// pics finds a picture. pending is set when one is still being drawn.
 	pics    func(pictureRequest) pictureResult
 	pending bool
-	waiting []string // unfinished keys in this live block only
+	waiting []waitingFor // unfinished keys in this live block only
 	// typst marks a Typst document, whose equations and code draw with
 	// the Typst compiler after the rules in preamble.
 	typst    bool
@@ -100,7 +100,7 @@ func (c *layoutCtx) picture(r pictureRequest) pictureResult {
 	if got.pending || got.stale {
 		c.pending = true
 		if c.reader == nil {
-			c.waiting = append(c.waiting, got.waitKey)
+			c.waiting = append(c.waiting, waitingFor{got.waitKey, got.late})
 		}
 	}
 	return got
@@ -349,7 +349,7 @@ func (c *layoutCtx) heading(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 		}
 	}
 	spec := wrapSpec{width: c.width, first: first, cont: cont, end: int32(c.rel(end)), dir: c.direction(n.Lines, n.Start, n.End)}
-	*out = append(*out, c.headingRows(in.items, spec, n.Level, st.fg, "")...)
+	*out = append(*out, c.headingRows(in.items, spec, n.Level, st.fg, "", shown)...)
 	in.release()
 	if n.Level <= 2 && (!n.Setext || !shown) {
 		glyph, color := pal.glyphs.h1, pal.accent

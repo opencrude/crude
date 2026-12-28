@@ -300,7 +300,7 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 		}
 		if payload.Path != "" {
 			// A result keeps its own label whole; the path gives way first.
-			room := available - tokens.fileIconWidth(item.FilePath) - rendering.VisibleWidth(item.Label) - TableMinGap - rendering.VisibleWidth(detail) - rendering.VisibleWidth(contextMenuPathSeparator)
+			room := available - tokens.FileIconWidth(item.FilePath) - rendering.VisibleWidth(item.Label) - TableMinGap - rendering.VisibleWidth(detail) - rendering.VisibleWidth(contextMenuPathSeparator)
 			if room > 1 {
 				prefix := rendering.TruncateVisual(payload.Path, room, "…") + contextMenuPathSeparator
 				written := rendering.VisibleWidth(prefix)

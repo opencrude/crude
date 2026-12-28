@@ -338,7 +338,7 @@ func (m *App) historyPreviewCmd(request historyscreen.PreviewRequest) tea.Cmd {
 			if err != nil {
 				return historyscreen.PlanMsg{Error: err.Error(), Generation: request.Generation}
 			}
-			return historyscreen.PlanMsg{Plan: plan, Generation: request.Generation}
+			return historyscreen.PlanReady(plan, request.Generation)
 		}
 		var plan localhistory.RestorePlan
 		var err error
@@ -350,7 +350,7 @@ func (m *App) historyPreviewCmd(request historyscreen.PreviewRequest) tea.Cmd {
 		if err != nil {
 			return historyscreen.PlanMsg{Error: err.Error(), Generation: request.Generation}
 		}
-		return historyscreen.PlanMsg{Plan: plan, Generation: request.Generation}
+		return historyscreen.PlanReady(plan, request.Generation)
 	}
 }
 

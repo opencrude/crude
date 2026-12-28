@@ -203,14 +203,14 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 		// may have changed its path since actor preparation.
 		_, currentPaths, err := a.controlDomainPaths(request, root)
 		if err != nil {
-			return rpccall.Fault(request, "ownership_blocked", err.Error())
+			return rpccall.FaultOf(request, "ownership_blocked", err)
 		}
 		if len(currentPaths) != 0 {
 			paths = currentPaths
 		}
 		release, err := a.controlDomainClaims(ctx, in, paths)
 		if err != nil {
-			return rpccall.Fault(request, "ownership_blocked", err.Error())
+			return rpccall.FaultOf(request, "ownership_blocked", err)
 		}
 		defer release()
 		return operation(ctx)
@@ -243,8 +243,8 @@ func wrapControlOperation(in control.Request, run func(context.Context) coreprot
 			// semantic control result must not mistake that domain failure for a
 			// committed effect, while ordinary RPC consumers keep their contract.
 			if strings.HasPrefix(in.CommandID, "files.") && receipt.Error == nil {
-				if operation, ok := resultValue[coreprotocol.FileOperationResult](receipt); ok && operation.Error != "" {
-					receipt.Error = &coreprotocol.Fault{Code: "operation_failed", Message: operation.Error}
+				if operation, ok := resultValue[coreprotocol.FileOperationResult](receipt); ok && operation.Error != nil {
+					receipt.Error = coreprotocol.NewFault("operation_failed", operation.Error)
 				}
 			}
 		})
@@ -255,7 +255,7 @@ func wrapControlOperation(in control.Request, run func(context.Context) coreprot
 			if err := json.Unmarshal(in.Input, &request); err == nil {
 				page, err := projectTerminalText(rows, request.TextOffset, request.Styles)
 				if err != nil {
-					receipt.Error = &coreprotocol.Fault{Code: "invalid_request", Message: err.Error()}
+					receipt.Error = coreprotocol.NewFault("invalid_request", err)
 				} else {
 					value = page
 				}

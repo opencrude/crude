@@ -278,7 +278,7 @@ func (s *ContextMenuState) contentWidth(tokens *TokenSet) (maxLabel, maxDetail, 
 	var checkedWidth int
 	for _, sec := range s.Sections {
 		for _, item := range sec.Items {
-			label := rendering.VisibleWidth(item.Label) + tokens.fileIconWidth(item.FilePath)
+			label := rendering.VisibleWidth(item.Label) + tokens.FileIconWidth(item.FilePath)
 			detail := rendering.VisibleWidth(item.Detail)
 			maxLabel, maxDetail = max(maxLabel, label), max(maxDetail, detail)
 			if s.CheckRight && item.Checked {

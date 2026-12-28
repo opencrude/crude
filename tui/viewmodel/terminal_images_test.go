@@ -368,6 +368,38 @@ func TestSixelRectangleCopyRequiresDirectWindowsTerminal(t *testing.T) {
 	probe(false, 61, 4, 28)
 }
 
+// tmux 3.4 advertises Sixel for every terminal behind it. It then replaced the
+// pictures of large headings with text and erased that at the next text on the
+// row: a reply in tmux had gaps where its headings belong.
+func TestTmuxAnswerDoesNotProveSixel(t *testing.T) {
+	for _, tc := range []struct {
+		name, tmux string
+		attributes uv.PrimaryDeviceAttributesEvent
+	}{
+		{"inside tmux", "/tmp/tmux-1000/default,1,0", uv.PrimaryDeviceAttributesEvent{1, 2, 4}},
+		{"over SSH from tmux", "", uv.PrimaryDeviceAttributesEvent{1, 2, 4}},
+		{"another answer from tmux", "/tmp/tmux-1000/default,1,0", uv.PrimaryDeviceAttributesEvent{62, 4}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("TMUX", tc.tmux)
+			app := newTranscriptAttachmentApp(t)
+			app.probeTerminalImages()
+			app.Update(tc.attributes)
+			app.Update(uv.CellSizeEvent{Width: 3, Height: 9})
+			if got := app.terminalGraphics().Protocol; got != tea.ImageNone {
+				t.Fatalf("Crude draws pictures with protocol %d", got)
+			}
+			// A Kitty answer crossed tmux to the real terminal and back.
+			id := app.terminals.images.probeID
+			app.handleTerminalImageMessage(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id + 1), VirtualPlacement: true}, Payload: []byte("OK")})
+			app.handleTerminalImageMessage(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id)}, Payload: []byte("OK")})
+			if got := app.terminalGraphics().Protocol; got != tea.ImageKitty {
+				t.Fatalf("the terminal's own answer gave protocol %d", got)
+			}
+		})
+	}
+}
+
 func TestSixelNegotiationTimeoutRejectionAndKittyPreference(t *testing.T) {
 	app := newTranscriptAttachmentApp(t)
 	app.handleTerminalImageMessage(uv.PrimaryDeviceAttributesEvent{65, 4})

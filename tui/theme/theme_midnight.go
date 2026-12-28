@@ -1,92 +1,18 @@
 package theme
 
-import "charm.land/lipgloss/v2"
-
-// DefaultMidnight returns a cool, deep "midnight" dark reference theme.
-// Near-black indigo backgrounds with cyan/violet accents contrast the
-// warmer dark and warm presets while sharing the same factory path.
+// DefaultMidnight returns the deep blue dark theme. Violet marks only what is
+// active; selections are blue and links are ice.
 func DefaultMidnight() *Theme {
-	c := Colors{
-		StatusGit:          lipgloss.Color("#f0a8d7"),
-		Bg:                 lipgloss.Color("#0b1021"),
-		Fg:                 lipgloss.Color("#e5e9f8"),
-		Muted:              lipgloss.Color("#a5acc8"),
-		Accent:             lipgloss.Color("#bca9ff"),
-		Accent2:            lipgloss.Color("#7fdce8"),
-		Success:            lipgloss.Color("#7fe0a8"),
-		Error:              lipgloss.Color("#ff91a9"),
-		Warning:            lipgloss.Color("#ffcb84"),
-		Border:             lipgloss.Color("#313b57"),
-		Selection:          lipgloss.Color("#353663"),
-		TextSelection:      lipgloss.Color("#3d4974"),
-		TextSelectionFg:    lipgloss.Color("#ffffff"),
-		ReviewCommentRange: lipgloss.Color("#1d354a"),
-		Hover:              lipgloss.Color("#222c49"),
-		Shadow:             lipgloss.Color("#050814"),
-		SubPaneBg:          lipgloss.Color("#141d35"),
-		Gutter:             lipgloss.Color("#10172c"),
-		IncompleteBg:       lipgloss.Color("#421f36"),
-		PopupBg:            lipgloss.Color("#141d35"),
-		PopupBorder:        lipgloss.Color("#495b81"),
-		PopupBorderFocused: lipgloss.Color("#bca9ff"),
-		PopupTitle:         lipgloss.Color("#a5acc8"),
-		PopupTitleFocused:  lipgloss.Color("#bca9ff"),
-		PopupDivider:       lipgloss.Color("#313b57"),
-		PopupSubtleBg:      lipgloss.Color("#353663"),
-		PopupButtonBg:      lipgloss.Color("#7fdce8"),
-		PopupButtonFg:      lipgloss.Color("#0b1021"),
-		Code: CodeColors{
-			Keyword:  lipgloss.Color("#ff91a9"),
-			String:   lipgloss.Color("#9ee6bf"),
-			Number:   lipgloss.Color("#9adbfb"),
-			Comment:  lipgloss.Color("#8795ba"),
-			Function: lipgloss.Color("#ddc2ff"),
-			Type:     lipgloss.Color("#bca9ff"),
-			Operator: lipgloss.Color("#ff91a9"),
-			Bg:       lipgloss.Color("#141d35"),
-			Border:   lipgloss.Color("#313b57"),
-			Property: lipgloss.Color("#9adbfb"),
-		},
-		Spinner: SpinnerColors{
-			Grounding: lipgloss.Color("#bca9ff"),
-			Planning:  lipgloss.Color("#7fdce8"),
-			Executing: lipgloss.Color("#7fe0a8"),
-			Default:   lipgloss.Color("#a5acc8"),
-			Done:      lipgloss.Color("#7fe0a8"),
-			Error:     lipgloss.Color("#ff91a9"),
-		},
-		Diff: DiffColors{
-			File:     lipgloss.Color("#a5acc8"),
-			Hunk:     lipgloss.Color("#8795ba"),
-			Context:  lipgloss.Color("#a5acc8"),
-			Add:      lipgloss.Color("#7fe0a8"),
-			Delete:   lipgloss.Color("#ff91a9"),
-			AddBg:    lipgloss.Color("#17352e"),
-			DeleteBg: lipgloss.Color("#352033"),
-		},
-		Tree: TreeColors{
-			DirFg:         lipgloss.Color("#bca9ff"),
-			FileFg:        lipgloss.Color("#e5e9f8"),
-			SymlinkFg:     lipgloss.Color("#a5acc8"),
-			SelectedBg:    lipgloss.Color("#353663"),
-			SelectedFg:    lipgloss.Color("#e5e9f8"),
-			CursorBg:      lipgloss.Color("#3e4d7a"),
-			CursorFg:      lipgloss.Color("#e5e9f8"),
-			Hover:         lipgloss.Color("#222c49"),
-			IndentLine:    lipgloss.Color("#313b57"),
-			GitModified:   lipgloss.Color("#ffcb84"),
-			GitAdded:      lipgloss.Color("#7fe0a8"),
-			GitDeleted:    lipgloss.Color("#ff91a9"),
-			GitUntracked:  lipgloss.Color("#8795ba"),
-			GitConflicted: lipgloss.Color("#ff91a9"),
-			IconDir:       lipgloss.Color("#7fdce8"),
-			IconFile:      lipgloss.Color("#a5acc8"),
-			IconSymlink:   lipgloss.Color("#bca9ff"),
-			BorderFg:      lipgloss.Color("#313b57"),
-			DiagError:     lipgloss.Color("#ff91a9"),
-			DiagWarning:   lipgloss.Color("#ffcb84"),
-			DiagInfo:      lipgloss.Color("#bca9ff"),
-		},
-	}
-	return named("midnight", newTheme(c))
+	return named("midnight", newTheme(palette{
+		bg: "#0b0e1a", fg: "#e1e6f5", muted: "#9aa4c3", quiet: "#8c96b6",
+		accent: "#b6a0ff", accent2: "#74d0ea", git: "#f3a0d2",
+		success: "#77dca0", failure: "#ff8296", warning: "#f3bd6d",
+		border: "#272e47", popupBorder: "#38425f", shadow: "#04060d",
+		raised: "#12172a", pane: "#161c31", gutter: "#0f1322", fill: "#1a2340", hover: "#1a2036",
+		selection: "#1b2b4b", cursor: "#24395f", textSelection: "#3a4672", textSelectionFg: "#ffffff",
+		buttonBg: "#74d0ea", buttonFg: "#0b0e1a",
+		errorBg: "#3d1a2b", noteBg: "#2c2540", addBg: "#10291f", deleteBg: "#331825",
+		keyword: "#c5a8ff", text: "#8fe0b4", number: "#ffb88a", comment: "#8c96b6",
+		function: "#84c1ff", typeName: "#74d0ea", operator: "#a7b4da", property: "#a9c6ff", folder: "#84c1ff",
+	}.colors()))
 }

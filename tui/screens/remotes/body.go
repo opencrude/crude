@@ -19,10 +19,7 @@ type bodyBlock struct {
 	h    int
 	// The form supplies its own label indent.
 	form bool
-	// section is a form that is only the closed Details: its title starts
-	// where the text does.
-	section bool
-	gap     bool
+	gap  bool
 }
 
 // Leave a gap between blocks, never between a title and its first field.
@@ -82,9 +79,7 @@ func placeBlocks(blocks []bodyBlock, width, height int) {
 		x, bw, h := bodyInset, w, b.h
 		if b.form {
 			h = min(h, left)
-			if !b.section {
-				x, bw = bodyInset-1, w+1
-			}
+			x, bw = bodyInset-1, w+1
 		}
 		*b.rect = ui.Rect{X: x, Y: min(y, height), W: min(bw, max(0, width-x)), H: h}
 		if h > 0 {
@@ -92,9 +87,6 @@ func placeBlocks(blocks []bodyBlock, width, height int) {
 		}
 	}
 }
-
-// fieldDetails is the closed section with what only an expert compares.
-const fieldDetails = "details"
 
 func paintLines(buf *surface.CellBuffer, x, y int, r ui.Rect, lines []string, fg, bg cell.Color) {
 	for i, line := range lines {

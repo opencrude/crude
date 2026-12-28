@@ -100,23 +100,14 @@ func (navigator *fileNavigator) Paint(buf *surface.CellBuffer, originX, originY 
 		}
 		statsW := rendering.VisibleWidth(stats)
 		limit := bounds.W - statsW - 2
-		name, dir := gitdiff.SplitPath(file.Path())
-		col := 3
-		iconInk := cell.NoColor
+		iconInk, attr := cell.NoColor, cell.Attrs(0)
 		if index == current && ctx.Focused {
 			iconInk = ink
 		}
-		col += tokens.PaintFileIcon(buf, x+col, y+local, limit-col, name, iconInk, fill)
-		nameText := rendering.TruncateVisual(name, max(0, limit-col), "…")
-		attr := cell.Attrs(0)
 		if index == current {
 			attr = cell.AttrBold
 		}
-		buf.WriteString(x+col, y+local, nameText, ink, fill, attr)
-		col += rendering.VisibleWidth(nameText) + 1
-		if dir != "" && col < limit {
-			buf.WriteString(x+col, y+local, rendering.TruncateVisual(dir, limit-col, "…"), muted, fill, 0)
-		}
+		gitdiff.PaintPath(buf, x+3, y+local, x+limit, tokens, file.Path(), ink, iconInk, muted, fill, attr)
 		if stats != "" && limit > 3 {
 			buf.WriteString(x+bounds.W-statsW-1, y+local, stats, muted, fill, 0)
 		}

@@ -90,7 +90,7 @@ func FuzzCoreInputAdmissionReceipts(f *testing.F) {
 		first := coreprotocol.InputRequest{AgentID: created.OrchID, Text: "Hold this first input", DraftRevision: 1}
 		var admitted coreprotocol.InputResult
 		firstResponse := featureCall(t, peers[0], ws, "first", coreprotocol.SubmitInput, first, &admitted)
-		if admitted.Status != workspace.InputAdmissionAccepted || admitted.Error != "" || admitted.Receipt.SessionID != created.SessionID || admitted.Receipt.AgentID != created.OrchID || admitted.Receipt.InputID != "client-input-author-first" || admitted.Receipt.EventID != "" || admitted.Receipt.RunID != "" || admitted.Receipt.DraftRevision != 1 || admitted.Receipt.OwnerEpoch == 0 || admitted.Receipt.TurnGeneration == 0 || admitted.Receipt.ContextRevision == 0 || admitted.Receipt.AcceptedAt.IsZero() {
+		if admitted.Status != workspace.InputAdmissionAccepted || admitted.Error != nil || admitted.Receipt.SessionID != created.SessionID || admitted.Receipt.AgentID != created.OrchID || admitted.Receipt.InputID != "client-input-author-first" || admitted.Receipt.EventID != "" || admitted.Receipt.RunID != "" || admitted.Receipt.DraftRevision != 1 || admitted.Receipt.OwnerEpoch == 0 || admitted.Receipt.TurnGeneration == 0 || admitted.Receipt.ContextRevision == 0 || admitted.Receipt.AcceptedAt.IsZero() {
 			t.Fatalf("fresh input lost exact admission: %+v", admitted)
 		}
 		providerWait, cancelProviderWait := context.WithTimeout(t.Context(), 5*time.Second)
@@ -152,7 +152,7 @@ func FuzzCoreInputAdmissionReceipts(f *testing.F) {
 				var result coreprotocol.InputResult
 				out := featureCall(t, peers[peer], ws, id, coreprotocol.SubmitInput, note, &result)
 				receipt := result.Receipt
-				if result.Status != workspace.InputAdmissionSteered || result.Error != "" || receipt.SessionID != created.SessionID || receipt.AgentID != created.OrchID || receipt.InputID != "client-"+peers[peer].owner.ClientID+"-"+id || receipt.EventID == "" || receipt.RunID != participant.CurrentRunID || receipt.OwnerEpoch != participant.RuntimeEpoch || receipt.DraftRevision != note.DraftRevision || receipt.ContextRevision != 0 || receipt.TurnGeneration != admitted.Receipt.TurnGeneration || receipt.AcceptedAt.IsZero() {
+				if result.Status != workspace.InputAdmissionSteered || result.Error != nil || receipt.SessionID != created.SessionID || receipt.AgentID != created.OrchID || receipt.InputID != "client-"+peers[peer].owner.ClientID+"-"+id || receipt.EventID == "" || receipt.RunID != participant.CurrentRunID || receipt.OwnerEpoch != participant.RuntimeEpoch || receipt.DraftRevision != note.DraftRevision || receipt.ContextRevision != 0 || receipt.TurnGeneration != admitted.Receipt.TurnGeneration || receipt.AcceptedAt.IsZero() {
 					t.Fatalf("steering lost exact run/draft receipt: %+v", result)
 				}
 				if _, duplicate := wantEvents[receipt.EventID]; duplicate {

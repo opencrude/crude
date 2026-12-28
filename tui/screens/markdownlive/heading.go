@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	imagedraw "image/draw"
+	"slices"
 	"strings"
 	"sync"
 
@@ -74,9 +75,22 @@ func headingMode(choice string, sized bool) string {
 
 // headingRows lays out a heading. align ("center" or "right") places each
 // row before its glyphs are drawn, so a large heading moves as one picture.
-func (c *layoutCtx) headingRows(items []item, spec wrapSpec, level int, ink cell.Color, align string) []row {
+// source tells that the row shows the heading's own marks.
+func (c *layoutCtx) headingRows(items []item, spec wrapSpec, level int, ink cell.Color, align string, source bool) []row {
+	if c.typst || level < 1 || level > 6 || len(items) == 0 {
+		return wrap(items, spec)
+	}
 	sized := c.headings == setting.MarkdownHeadingsTerminal
-	if c.typst || c.headings == setting.MarkdownHeadingsText || !sized && (!c.graphics || ink.Type != cell.ColorTrueColor) || level < 1 || level > 6 || len(items) == 0 || c.height < 2 {
+	if c.headings == setting.MarkdownHeadingsText || !sized && (!c.graphics || ink.Type != cell.ColorTrueColor) {
+		// Every heading has the size of the text here, so its Markdown marks
+		// show the level.
+		if mark := strings.Repeat("#", level) + " "; !source && cellsWidth(spec.first)+len(mark) < spec.width/2 {
+			spec.first = decor(slices.Clone(spec.first), mark, style{fg: c.pal.muted})
+			spec.cont = pad(slices.Clone(spec.cont), len(mark), cellsBg(spec.cont))
+		}
+		return wrap(items, spec)
+	}
+	if c.height < 2 {
 		return wrap(items, spec)
 	}
 	for _, it := range items {

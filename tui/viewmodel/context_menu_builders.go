@@ -1112,26 +1112,53 @@ func (c *composerFeature) replaceRefSpans(spans []input.RefRange, newLabel strin
 	c.input.ReplaceReferenceSpans(spans, newLabel)
 }
 
+// readAloudAt reads the reply under the pointer. It is nil where there is none.
+func (m *App) readAloudAt(mouse tea.Mouse) func() {
+	n := m.AgentView.ActiveNode()
+	if n == nil || !m.chat.speechAvailable || m.chat.screen == nil || m.voice.activity != "" {
+		return nil
+	}
+	rect, ok := m.screenRectOf(m.chat.screen.VirtualList().ID())
+	if !ok {
+		return nil
+	}
+	row, ok := m.chat.screen.MessageAtLocalY(mouse.Y - rect.Y)
+	if !ok {
+		return nil
+	}
+	reply, ok := m.chatCanonicalMessage(n.State, row.ID)
+	if !ok || reply.Role != conversation.RoleAssistant || reply.Content == "" {
+		return nil
+	}
+	return func() {
+		if m.AgentView.ActiveNode() == n && m.voice.activity == "" {
+			m.runDetachedAsyncCmd(m.readAloud(reply.Content))
+		}
+	}
+}
+
 // buildChatContextMenu creates the menu for right-click in the
 // message list. (For now: clipboard + a copy-all option.)
 func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	st := &ui.ContextMenuState{Title: "Chat", CheckRight: true}
 	agentID := m.AgentView.ActiveID()
-	if m.chat.speechAvailable && m.chat.screen != nil && m.voice.activity == "" {
-		if rect, ok := m.screenRectOf(m.chat.screen.VirtualList().ID()); ok {
-			if row, ok := m.chat.screen.MessageAtLocalY(mouse.Y - rect.Y); ok {
-				if n := m.AgentView.ActiveNode(); n != nil {
-					if reply, ok := m.chatCanonicalMessage(n.State, row.ID); ok && reply.Role == conversation.RoleAssistant && reply.Content != "" {
-						st.Sections = append(st.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: "Read aloud", Action: func() {
-							if m.AgentView.ActiveNode() == n && m.voice.activity == "" {
-								m.runDetachedAsyncCmd(m.readAloud(reply.Content))
-							}
-						}}}})
-					}
-				}
-			}
-		}
+	// Copy is first: a hand goes there without reading.
+	if m.chat.screen != nil && m.chat.screen.HasActiveSelection() {
+		pick := textPick{text: m.chat.screen.SelectedText(), name: m.agentName(m.AgentView.ActiveNode())}
+		st.Sections = append(st.Sections, ui.ContextMenuSection{Items: append([]ui.ContextMenuItem{m.transcriptSelectionItem(m.chat.screen)}, m.askTextItems(pick)...)})
 	}
+	last := []ui.ContextMenuItem{
+		{Label: "Copy last response", Action: func() {
+			m.runDetachedAsyncCmd(m.copyLastChatText(false))
+		}},
+		{Label: "Copy last code block", Action: func() {
+			m.runDetachedAsyncCmd(m.copyLastChatText(true))
+		}},
+	}
+	if read := m.readAloudAt(mouse); read != nil {
+		last = append(last, ui.ContextMenuItem{Label: "Read aloud", Action: read})
+	}
+	st.Sections = append(st.Sections, ui.ContextMenuSection{Items: last})
 	if m.canRetryAgentRecovery(agentID) {
 		status := m.ws.AgentMgr().Node(agentID).State.RecoveryStatus()
 		st.Sections = append(st.Sections, ui.ContextMenuSection{
@@ -1143,20 +1170,7 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			},
 		})
 	}
-	if m.chat.screen != nil && m.chat.screen.HasActiveSelection() {
-		pick := textPick{text: m.chat.screen.SelectedText(), name: m.agentName(m.AgentView.ActiveNode())}
-		st.Sections = append(st.Sections, ui.ContextMenuSection{Items: append([]ui.ContextMenuItem{m.transcriptSelectionItem(m.chat.screen)}, m.askTextItems(pick)...)})
-	}
-	st.Sections = append(st.Sections, ui.ContextMenuSection{
-		Items: []ui.ContextMenuItem{
-			{Label: "Copy last response", Action: func() {
-				m.runDetachedAsyncCmd(m.copyLastChatText(false))
-			}},
-			{Label: "Copy last code block", Action: func() {
-				m.runDetachedAsyncCmd(m.copyLastChatText(true))
-			}},
-		},
-	}, m.chatReadingSection(false))
+	st.Sections = append(st.Sections, m.chatReadingSection(false))
 	if m.chat.screen != nil && m.rootHost != nil && m.ActiveSession != nil && m.ws.HistoryService() != nil {
 		if rect, ok := m.screenRectOf(m.chat.screen.VirtualList().ID()); ok {
 			if row, ok := m.chat.screen.MessageAtLocalY(mouse.Y - rect.Y); ok {

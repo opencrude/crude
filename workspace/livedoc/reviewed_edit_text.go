@@ -2,68 +2,60 @@ package livedoc
 
 import (
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"unicode"
 
+	"github.com/bluekeyes/go-gitdiff/gitdiff"
+
 	"crude/text/textdiff"
 )
 
-// appendReviewedDiff uses the shared exact-byte line diff. CR and other control
+// appendReviewedDiff writes the change of one file as a Git patch without
+// context, from the shared exact-byte line diff. CR and other control
 // characters stay visible, including mixed line-ending changes; presentation
 // never normalizes bytes that the immutable plan will change.
-func appendReviewedDiff(path, before, after string, appendText func(string) error) error {
+func appendReviewedDiff(path, before, after string, created bool, appendText func(string) error) error {
 	hunks := textdiff.Hunks(before, after)
-	if len(hunks) == 0 {
+	if len(hunks) == 0 && !created {
 		return errors.New("the change has no reviewable lines")
 	}
-	label := path
-	if strings.TrimSpace(path) != path || strings.ContainsFunc(path, reviewControl) {
-		label = strconv.Quote(path)
-	}
-	added, removed := 0, 0
-	for _, hunk := range hunks {
-		added += len(hunk.NewLines)
-		removed += len(hunk.OldLines)
-	}
-	if added > 0 {
-		label += fmt.Sprintf("  +%d", added)
-	}
-	if removed > 0 {
-		label += fmt.Sprintf("  -%d", removed)
-	}
-	if err := appendText(label + "\n"); err != nil {
-		return err
+	file := gitdiff.File{OldName: path, NewName: path}
+	if created {
+		file = gitdiff.File{NewName: path, IsNew: true, NewMode: 0o100644}
 	}
 	for _, hunk := range hunks {
-		line := hunk.OldStart + 1
-		if len(hunk.OldLines) == 0 {
-			line = hunk.NewStart + 1
-		}
-		if err := appendText(fmt.Sprintf("Line %d\n", line)); err != nil {
-			return err
+		fragment := &gitdiff.TextFragment{
+			OldPosition: reviewPosition(hunk.OldStart, hunk.OldLines), OldLines: int64(len(hunk.OldLines)), LinesDeleted: int64(len(hunk.OldLines)),
+			NewPosition: reviewPosition(hunk.NewStart, hunk.NewLines), NewLines: int64(len(hunk.NewLines)), LinesAdded: int64(len(hunk.NewLines)),
 		}
 		for _, side := range []struct {
-			prefix string
-			lines  []string
-		}{{"- ", hunk.OldLines}, {"+ ", hunk.NewLines}} {
+			op    gitdiff.LineOp
+			lines []string
+		}{{gitdiff.OpDelete, hunk.OldLines}, {gitdiff.OpAdd, hunk.NewLines}} {
 			for _, line := range side.lines {
 				if len(line) > reviewedEditTextBytes {
 					return errors.New("this change is too large to review here; make the change in smaller steps")
 				}
-				if err := appendText(side.prefix + reviewLine(strings.TrimSuffix(line, "\n")) + "\n"); err != nil {
-					return err
+				text, ended := strings.CutSuffix(line, "\n")
+				if text = reviewLine(text); ended {
+					text += "\n"
 				}
-				if !strings.HasSuffix(line, "\n") {
-					if err := appendText("  (no final newline)\n"); err != nil {
-						return err
-					}
-				}
+				fragment.Lines = append(fragment.Lines, gitdiff.Line{Op: side.op, Line: text})
 			}
 		}
+		file.TextFragments = append(file.TextFragments, fragment)
 	}
-	return appendText("\n")
+	return appendText(file.String())
+}
+
+// reviewPosition is the one-based first line of one side of a hunk. A side with
+// no lines names the line before it.
+func reviewPosition(start int, lines []string) int64 {
+	if len(lines) > 0 {
+		start++
+	}
+	return int64(start)
 }
 
 func reviewControl(r rune) bool {

@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"crude/internal/buildinfo"
+	"crude/internal/network"
 )
 
 const (
@@ -43,6 +44,8 @@ const (
 
 // Options configures a Service.
 type Options struct {
+	// Route is how notebook servers are reached; kernels get its proxy.
+	Route *network.Route
 	// RuntimeDir is the private folder for connection files. It is created
 	// with mode 0700. It defaults to a folder in the Crude data root.
 	RuntimeDir string

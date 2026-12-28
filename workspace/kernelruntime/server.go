@@ -30,7 +30,7 @@ const (
 	errServerConnect = usertext.InputError("Cannot reach Jupyter. Check the server and network settings.")
 )
 
-func parseServer(raw string) (*server, error) {
+func parseServer(route *network.Route, raw string) (*server, error) {
 	if len(raw) > 8192 {
 		return nil, errServerURL
 	}
@@ -69,7 +69,7 @@ func parseServer(raw string) (*server, error) {
 		}
 	}
 	u.Path, u.RawPath = "", ""
-	client := network.NewClient(0)
+	client := route.Client(0)
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &server{base: u.String() + path + "/api/", host: u.Host, auth: auth, client: client}, nil
 }

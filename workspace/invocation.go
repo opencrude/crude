@@ -57,7 +57,7 @@ func (s InvocationSelection) connectionEmpty() bool {
 
 func invocationConfig(base *session.Config, s InvocationSelection) (*session.Config, error) {
 	if base == nil {
-		return nil, errors.New("session configuration is unavailable")
+		return nil, errSessionSettings
 	}
 	if len(s.Instructions) > 64*1024 || len(s.APIKey) > 64*1024 || len(s.AccountID) > 256 || len(s.Model) > 1024 || len(s.ProviderID) > 256 || len(s.MainAgent) > 256 {
 		return nil, errors.New("invocation selection exceeds its input bounds")
@@ -127,7 +127,7 @@ func invocationConfig(base *session.Config, s InvocationSelection) (*session.Con
 			cfg.Accounts = make(map[string]provider.Account)
 		}
 		cfg.Accounts[a.ID] = a
-		cfg.AccountManager = provider.NewAccountManager(cfg.Accounts, nil)
+		cfg.AccountManager = provider.NewAccountManager(cfg.Accounts, nil).Via(base.AccountManager.Route())
 	}
 	if a.Connection.AuthType != provider.AuthNone && a.APIKey == "" && (a.OAuth == nil || a.OAuth.AccessToken == "" && a.OAuth.RefreshToken == "") {
 		return nil, errors.New("selected invocation account has no credentials; configure Accounts or pass --key with --account")

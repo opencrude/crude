@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"crude/insight/facts"
+	"crude/internal/network"
 	"crude/lsp/lspclient"
 	"crude/types/insight"
 	"crude/types/setting"
@@ -122,6 +124,7 @@ type Manager struct {
 	// Assembly (lsp_assembly.go): the published plan, the cached project
 	// listing, and the tool locations the plan resolved.
 	toolStore                   *toolstore.Store
+	route                       *network.Route
 	assemblyActive              bool
 	assembly                    insight.AssemblyPlan
 	assemblyRequested           uint64
@@ -810,4 +813,23 @@ func (m *Manager) OpenDocuments() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.documents)
+}
+
+// SetRoute gives language servers that start later the proxy of route. It must
+// be called before the first server starts.
+func (m *Manager) SetRoute(route *network.Route) { m.route = route }
+
+// withProxy adds the workspace's proxy to the environment of a server. The
+// person's own values for the server win.
+func (m *Manager) withProxy(spec setting.LSPServerSpec) setting.LSPServerSpec {
+	variables := m.route.Proxy().Variables()
+	if len(variables) == 0 {
+		return spec
+	}
+	for name, value := range spec.Environment {
+		maps.DeleteFunc(variables, func(proxy, _ string) bool { return strings.EqualFold(proxy, name) })
+		variables[name] = value
+	}
+	spec.Environment = variables
+	return spec
 }

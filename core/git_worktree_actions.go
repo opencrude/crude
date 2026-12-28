@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crude/types/usertext"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -27,7 +28,7 @@ const gitPatchFileLimit = 16 << 20
 func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.Workspace, git *gitrepo.Service, canSelect bool) (func(context.Context) coreprotocol.Response, bool) {
 	if !canSelect {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "ownership_blocked", "Use the Git repositories menu for worktree and patch actions.")
+			return rpccall.FaultOf(request, "ownership_blocked", usertext.InputError("Use the Git repositories menu for worktree and patch actions."))
 		}, true
 	}
 	root, store, documents := ws.RootPath, ws.LocalHistory, ws.LiveDocuments

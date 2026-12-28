@@ -93,6 +93,8 @@ type WorkspaceOverrides struct {
 	LocalHistory         json.RawMessage `json:"local_history,omitempty"`
 	Capabilities         json.RawMessage `json:"capabilities,omitempty"`
 	Terminal             json.RawMessage `json:"terminal,omitempty"`
+	// Network holds only the workspace's own proxy choice (WorkspaceProxy).
+	Network json.RawMessage `json:"network,omitempty"`
 }
 
 // ExcludedRepositories are the repositories that this workspace leaves out.
@@ -105,7 +107,7 @@ func (o WorkspaceOverrides) ExcludedRepositories() map[string]bool {
 // IsEmpty reports that the workspace inherits everything.
 func (o WorkspaceOverrides) IsEmpty() bool {
 	return len(o.Git) == 0 && len(o.Theme) == 0 && len(o.Editor) == 0 && len(o.LSP) == 0 &&
-		len(o.Analysis) == 0 && len(o.Prediction) == 0 && len(o.UI) == 0 && len(o.Agents) == 0 && len(o.Memory) == 0 && len(o.Safety) == 0 && len(o.LocalHistory) == 0 && len(o.Capabilities) == 0 && len(o.Terminal) == 0
+		len(o.Analysis) == 0 && len(o.Prediction) == 0 && len(o.UI) == 0 && len(o.Agents) == 0 && len(o.Memory) == 0 && len(o.Safety) == 0 && len(o.LocalHistory) == 0 && len(o.Capabilities) == 0 && len(o.Terminal) == 0 && len(o.Network) == 0
 }
 
 // DefaultLSPSettings is the application-level language-intelligence baseline.
@@ -399,6 +401,9 @@ func MergeAppWorkspace(app App, ws WorkspaceOverrides) App {
 	applySparse(&out.LocalHistory, ws.LocalHistory)
 	applySparse(&out.Terminal, ws.Terminal)
 	out.Terminal = NormalizeTerminal(out.Terminal)
+	if own := WorkspaceProxy(ws); own != nil {
+		out.Network.SetProxy(*own)
+	}
 	out.Capabilities = mergeCapabilities(out.Capabilities, ws.Capabilities)
 	return out
 }
@@ -421,6 +426,9 @@ func OverridesFromDiff(app, working App) WorkspaceOverrides {
 	out.Safety = sparseDiff(app.Safety, working.Safety)
 	out.LocalHistory = sparseDiff(app.LocalHistory, working.LocalHistory)
 	out.Terminal = sparseDiff(app.Terminal, working.Terminal)
+	if working.Network.Proxy() != app.Network.Proxy() {
+		out.Network, _ = json.Marshal(working.Network.Proxy())
+	}
 	out.Capabilities = capabilityDiff(app.Capabilities, working.Capabilities)
 	return out
 }
@@ -706,6 +714,8 @@ func (o WorkspaceOverrides) CategoryOverridden(name string) bool {
 		return len(o.LocalHistory) > 0
 	case "terminal":
 		return len(o.Terminal) > 0
+	case "network":
+		return WorkspaceProxy(o) != nil
 	}
 	return false
 }
@@ -744,6 +754,8 @@ func (o *WorkspaceOverrides) ClearCategory(name string) {
 		o.LocalHistory = nil
 	case "terminal":
 		o.Terminal = nil
+	case "network":
+		o.Network = nil
 	}
 }
 

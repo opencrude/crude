@@ -55,7 +55,7 @@ func TestFilesDeleteReportsJoinedProgress(t *testing.T) {
 			release.Do(func() { close(firstObserved) })
 		}
 	})
-	if err != nil || result.Error != "" {
+	if err != nil || result.Error != nil {
 		t.Fatalf("delete: %+v %v", result, err)
 	}
 	if len(phases) < 2 || phases[len(phases)-1] != "Deleting" {
@@ -176,7 +176,7 @@ func TestFilesBridgeMutationsAndCapturedOwner(t *testing.T) {
 	if err := coreprotocol.Decode(got.Payload, &failed); err != nil {
 		t.Fatal(err)
 	}
-	if failed.Error == "" {
+	if failed.Error == nil {
 		t.Fatal("preimage mismatch accepted")
 	}
 	data, err := os.ReadFile(filepath.Join(root, "dir/file"))

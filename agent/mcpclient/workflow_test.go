@@ -210,7 +210,7 @@ func TestManagedWorkflowStdioApprovalIsolationAndContext(test *testing.T) {
 	test.Setenv("CRUDE_MCP_WORKFLOW_UNSCOPED_SECRET", "unapproved-parent-secret")
 	test.Setenv("AWS_SECRET_ACCESS_KEY", "unapproved-cloud-secret")
 	test.Setenv("HOME", filepath.Join(directory, "unapproved-home"))
-	manager := New(directory)
+	manager := New(directory, nil)
 	test.Cleanup(manager.Close)
 	config := captypes.ConnectionConfig{
 		ID: "stdio_workflow", Name: "Approved helper", Transport: "stdio", Command: executable,
@@ -390,7 +390,7 @@ func TestManagedWorkflowHTTPDisconnectIsUnknownWithoutReplay(test *testing.T) {
 	})
 	endpoint := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, PropagateRequestCancellation: true}))
 	test.Cleanup(endpoint.Close)
-	manager := New(test.TempDir())
+	manager := New(test.TempDir(), nil)
 	test.Cleanup(manager.Close)
 	config := captypes.ConnectionConfig{ID: "remote_workflow", Name: "Pending remote write", Transport: "http", URL: endpoint.URL, TimeoutSeconds: 5}
 	manager.Configure(map[string]captypes.ConnectionConfig{config.ID: config})
@@ -551,7 +551,7 @@ func workflowOAuthServer(test *testing.T) *workflowOAuthFixture {
 
 func workflowOAuthManager(test *testing.T, vault string, config captypes.ConnectionConfig) *Manager {
 	test.Helper()
-	manager := New(test.TempDir())
+	manager := New(test.TempDir(), nil)
 	manager.SetCredentialDirectory(vault)
 	manager.Configure(map[string]captypes.ConnectionConfig{config.ID: config})
 	test.Cleanup(manager.Close)

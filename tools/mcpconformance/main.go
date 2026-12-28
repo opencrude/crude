@@ -65,7 +65,7 @@ func run(ctx context.Context, name, endpoint string, extra scenarioContext) erro
 		return err
 	}
 	defer os.RemoveAll(root)
-	manager := mcpclient.New(root)
+	manager := mcpclient.New(root, network.Application)
 	defer manager.Close()
 	manager.SetCredentialDirectory(root)
 	config := captypes.ConnectionConfig{ID: id, Name: "Official MCP referee", Transport: "http", URL: endpoint, TimeoutSeconds: 12}
@@ -243,7 +243,7 @@ func syntheticIssuer(ctx context.Context, endpoint string) (string, error) {
 		return "", errors.New("invalid synthetic MCP resource")
 	}
 	resource.Path = "/.well-known/oauth-protected-resource" + resource.Path
-	client := network.NewClient(5 * time.Second)
+	client := network.Application.Client(5 * time.Second)
 	defer client.CloseIdleConnections()
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	metadata, err := oauthex.GetProtectedResourceMetadata(ctx, resource.String(), endpoint, client)
@@ -267,7 +267,7 @@ func signIn(parent context.Context, m *mcpclient.Manager) error {
 		cancel()
 		<-done // Join on early return without replacing the original error.
 	}()
-	client := network.NewClient(5 * time.Second)
+	client := network.Application.Client(5 * time.Second)
 	defer client.CloseIdleConnections()
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	ticks := time.NewTicker(15 * time.Millisecond)

@@ -185,7 +185,7 @@ func (m *App) applyGitRemoteResult(msg sourceControlResultMsg) tea.Cmd {
 // first and Git's output after a blank line; an error without that shape
 // still names the operation that failed.
 func gitRemoteFailureText(label string, err error) (summary, detail string) {
-	detail = strings.TrimSpace(err.Error())
+	detail = gitErrorText(err)
 	summary, _, _ = strings.Cut(detail, "\n\n")
 	summary = strings.Join(strings.Fields(summary), " ")
 	if !strings.HasPrefix(summary, label+" failed") {
@@ -409,7 +409,7 @@ func (m *App) applyGitMessageEditor(msg gitMessageEditorMsg) tea.Cmd {
 	}
 	request, err := m.gitCommitRequest()
 	if err != nil {
-		m.reportGitRefError(err)
+		m.gitRefused("Could not commit", err)
 		return nil
 	}
 	m.git.panel.SetBusy("Committing")

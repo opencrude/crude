@@ -94,6 +94,7 @@ func checkResponsesThresholdMixedReopen(t *testing.T, store bool) {
 		waitTurnDone(t, events, o.ID, 12*time.Second)
 	}
 	run(root, sender, "threshold-earlier", firstInput)
+	proveSessionChain(s)
 	run(root, sender, "threshold-current", nextInput)
 
 	journal := server.Requests()

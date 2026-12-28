@@ -100,6 +100,12 @@ workspaces** and “Crude could not save a draft. Copy the draft before you
 close this Crude window.” Offer **Copy draft text** only if it can copy the affected
 draft. Do not state where the text is visible, or imply that it is saved.
 Keep the diagnostic reason in Notices without including the draft text.
+A failure crosses from the core to a window as `coreprotocol.Fault`. Build it
+from the error with `rpccall.FaultOf` or `coreprotocol.NewFault`. They carry
+the user text of the error in `Reason` and its diagnostic text in `Message`.
+Only `Reason` goes in a headline. A message made from `err.Error()` loses the
+reason; a test in `core/internal/rpccall` refuses it.
+
 Error dialogs keep diagnostic text behind **Details**. Show the failed action
 and any safe recovery step before the user opens Details. If the diagnostic
 is the only explanation, direct the user to **Details** instead of showing

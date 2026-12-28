@@ -24,7 +24,7 @@ func (source *recoveryTokenSource) Token() (*oauth2.Token, error) {
 }
 
 func TestTransientOAuthRefreshDoesNotPoisonTheConnection(t *testing.T) {
-	manager := New(t.TempDir())
+	manager := New(t.TempDir(), nil)
 	manager.SetCredentialDirectory(t.TempDir())
 	upstream := &recoveryTokenSource{err: &net.OpError{Op: "read", Net: "tcp", Err: syscall.ECONNRESET}}
 	source := &durableTokenSource{source: upstream, manager: manager, credential: credential{ID: "server", Endpoint: "https://mcp.example"}}

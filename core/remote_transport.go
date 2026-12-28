@@ -169,7 +169,7 @@ func (c *Connection) dispatchRemote(ctx context.Context, request coreprotocol.Re
 		value = &coreprotocol.Empty{}
 	}
 	if err != nil {
-		return rpccall.Fault(request, "remote_failed", err.Error()), true
+		return rpccall.FaultOf(request, "remote_failed", err), true
 	}
 	// Read only for the authenticated host, outside the admission lock.
 	if view, ok := value.(*coreprotocol.RemoteAccessView); ok {

@@ -16,6 +16,7 @@ import (
 	"crude/text/fileindex"
 	"crude/text/textencoding"
 	"crude/tui/textsource"
+	"crude/types/usertext"
 	"crude/workspace/document"
 )
 
@@ -119,7 +120,7 @@ func CheckFirstPage(first coreprotocol.FileRange) error {
 		return ErrChanged
 	}
 	unsupported := func(reason string) error {
-		return &coreprotocol.Fault{Code: coreprotocol.FaultFileNotEditable, Message: reason}
+		return coreprotocol.NewFault(coreprotocol.FaultFileNotEditable, usertext.InputError(reason))
 	}
 	data := first.Data
 	if enc, _ := textencoding.DetectBOM(data); enc != textencoding.UTF8 && enc != textencoding.UTF8BOM {

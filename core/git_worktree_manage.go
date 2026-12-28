@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crude/types/usertext"
 	"errors"
 
 	"crude/workspace/gitrepo"
@@ -15,7 +16,7 @@ import (
 func gitWorktreeManageServiceReply(request coreprotocol.Request, ws *workspace.Workspace, git *gitrepo.Service, canSelect bool) (func(context.Context) coreprotocol.Response, bool) {
 	if !canSelect {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "ownership_blocked", "Use the Git repositories menu to manage linked worktrees.")
+			return rpccall.FaultOf(request, "ownership_blocked", usertext.InputError("Use the Git repositories menu to manage linked worktrees."))
 		}, true
 	}
 	resolve := func(ctx context.Context, selected string) (*gitrepo.Service, error) {

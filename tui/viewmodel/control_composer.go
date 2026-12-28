@@ -133,8 +133,8 @@ func (m *App) submitControlComposer(r control.Request) tea.Cmd {
 		if err != nil {
 			result.Status = workspace.InputAdmissionRejected
 		}
-		if out.Error != "" {
-			result.Err = errors.New(out.Error)
+		if out.Error != nil {
+			result.Err = out.Error
 		}
 		intent.InputID, intent.OwnerEpoch, intent.TurnGeneration = out.Receipt.InputID, out.Receipt.OwnerEpoch, out.Receipt.TurnGeneration
 		return inputAdmissionMsg{workspace: owner, workspaceGen: generation, session: frontend, intent: intent,

@@ -24,7 +24,7 @@ func TestAttachmentOpenGeneralFieldChoicesAndSearch(t *testing.T) {
 			if field == nil || field.Label != "Open attachments in" || field.Style != ui.StyleSegmented {
 				t.Fatalf("missing native destination segments: %+v", field)
 			}
-			want := []ui.FormOption{{ID: "system", Label: "System app"}, {ID: "file-manager", Label: "File manager"}, {ID: "crude", Label: "Crude"}}
+			want := []ui.FormOption{{ID: "crude", Label: "Crude"}, {ID: "system", Label: "System app"}, {ID: "file-manager", Label: "File manager"}}
 			if !reflect.DeepEqual(field.Options, want) {
 				t.Fatalf("destination options = %+v", field.Options)
 			}
@@ -33,7 +33,7 @@ func TestAttachmentOpenGeneralFieldChoicesAndSearch(t *testing.T) {
 			}
 			expected := choice
 			if expected == "" || expected == "unknown" {
-				expected = "system"
+				expected = "crude"
 			}
 			if field.Value.String() != expected || m.AppSettings().UI.AttachmentOpen != expected || len(m.Edits()) != 0 {
 				t.Fatalf("untouched preference did not round-trip cleanly: %+v", field)
@@ -161,7 +161,7 @@ func TestAttachmentOpenNativeControlAndPaint(t *testing.T) {
 				t.Fatal("attachment destination cannot receive focus")
 			}
 			native := s.form.Field("attachment-open")
-			result, err := native.HandleControl(ui.EventContext{}, ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"crude"`)})
+			result, err := native.HandleControl(ui.EventContext{}, ui.ControlOperation{Verb: "set_value", Value: json.RawMessage(`"system"`)})
 			if err != nil || !result.Handled {
 				t.Fatalf("native destination edit failed: %v", err)
 			}
@@ -170,12 +170,12 @@ func TestAttachmentOpenNativeControlAndPaint(t *testing.T) {
 			buf := surface.NewCellBuffer(size[0], size[1])
 			host.Paint(buf)
 			painted := bufferPlain(buf)
-			for _, text := range []string{"Attachments", "Open attachments in", "Crude"} {
+			for _, text := range []string{"Attachments", "Open attachments in", "System app"} {
 				if !strings.Contains(painted, text) {
 					t.Fatalf("destination UI missing %q:\n%s", text, painted)
 				}
 			}
-			if m.AppSettings().UI.AttachmentOpen != "crude" || len(m.Edits()) != 1 {
+			if m.AppSettings().UI.AttachmentOpen != "system" || len(m.Edits()) != 1 {
 				t.Fatal("native interaction did not update the preference draft")
 			}
 		})

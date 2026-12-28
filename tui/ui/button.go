@@ -323,6 +323,12 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 		text = rendering.TruncateVisual(face, r.W, "")
 	}
 	buf.WriteString(originX+r.X, originY+r.Y, text, fg, bg, attr)
+	if (st == StateDefault || st == StateHovered) && r.W >= 3 {
+		// The words lead and their brackets step back.
+		quiet := bg.Blend(fg, 0.5)
+		buf.WriteString(originX+r.X, originY+r.Y, "[", quiet, bg, 0)
+		buf.WriteString(originX+r.X+rendering.VisibleWidth(text)-1, originY+r.Y, "]", quiet, bg, 0)
+	}
 }
 
 // RowButton is a button placed inside a virtual row. It uses the same width,

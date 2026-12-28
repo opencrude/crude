@@ -19,7 +19,7 @@ import (
 // a local/remote flag, agent identity or approval supplied to semantic control.
 func (a *actor) prepareShellAccess(r coreprotocol.Request) func(context.Context) coreprotocol.Response {
 	fail := func(err error) func(context.Context) coreprotocol.Response {
-		return func(context.Context) coreprotocol.Response { return rpccall.Fault(r, "access_denied", err.Error()) }
+		return func(context.Context) coreprotocol.Response { return rpccall.FaultOf(r, "access_denied", err) }
 	}
 	var in coreprotocol.ShellAccessRequest
 	if err := rpccall.DecodeRequest(r, &in); err != nil {
@@ -65,7 +65,7 @@ func (a *actor) prepareShellAccess(r coreprotocol.Request) func(context.Context)
 			err = usertext.InputError("Choose a shell access action.")
 		}
 		if err != nil {
-			return rpccall.Fault(r, "access_denied", err.Error())
+			return rpccall.FaultOf(r, "access_denied", err)
 		}
 		return rpccall.Respond(r, info)
 	}

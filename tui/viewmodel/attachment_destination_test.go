@@ -20,6 +20,7 @@ import (
 
 	"crude/agent/prompthistory"
 	"crude/agent/sessiondb"
+	"crude/tui/rendering"
 	"crude/tui/ui"
 	"crude/types/attachment"
 	"crude/types/conversation"
@@ -137,7 +138,7 @@ func TestAttachmentDestinationAllEntryPoints(t *testing.T) {
 					app.renderPromptHistory()
 					runAppCommand(t, app, app.openHistoricalAttachment(app.composer.history.Entries()[0].ID+":0"))
 				}
-				if destination == "crude" {
+				if destination == "crude" || destination == "" {
 					if currentAttachmentWindow(app) == nil || !strings.Contains(app.View().RenderContent(), "▀") {
 						t.Fatal("Crude preference did not open native image preview")
 					}
@@ -172,7 +173,7 @@ func TestSystemAttachmentTextAndSelectedFile(t *testing.T) {
 		t.Run(string(kind), func(t *testing.T) {
 			app := newTranscriptAttachmentApp(t)
 			calls := recordDesktopLauncher(t, app)
-			setAttachmentDestination(t, app, "")
+			setAttachmentDestination(t, app, "system")
 			const content = "EXACT complete attachment\nEnd of full original text"
 			req := sessiondb.CreateRequest{Kind: kind, Content: content}
 			if kind == sessiondb.KindSelectedFile {
@@ -198,6 +199,42 @@ func TestSystemAttachmentTextAndSelectedFile(t *testing.T) {
 			}
 			if (path == ref.FilePath) != (kind == sessiondb.KindSelectedFile) {
 				t.Fatal("selected local source/captured copy ownership is wrong")
+			}
+		})
+	}
+}
+
+// Without a choice, a click opens the attachment in Crude. A file that Crude
+// cannot show gets an error with the next step: the click starts no other app.
+func TestAttachmentOpensInCrudeByDefault(t *testing.T) {
+	for name, content := range map[string]string{
+		"notes.txt":   "plain text",
+		"report.docx": "PK\x03\x04\x00\x00\x00\xff\xfe\x00binary",
+		"tool.exe":    "MZ\x00\x00\x00\xff\xfe\x00binary",
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := newTranscriptAttachmentApp(t)
+			setAttachmentDestination(t, app, "")
+			calls := recordDesktopLauncher(t, app)
+			path := filepath.Join(t.TempDir(), name)
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ref, err := app.RefStore().CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindSelectedFile, FilePath: path, SourcePath: path})
+			if err != nil {
+				t.Fatal(err)
+			}
+			runAppCommand(t, app, app.openAttachment(ref.ID, false))
+			requireNoDesktopLaunch(t, calls)
+			tab := app.Win.ActiveTab()
+			opened := tab != nil && filepath.Base(tab.Resource.ID) == name
+			if shown := name == "notes.txt"; opened != shown {
+				t.Fatalf("opened in Crude = %v, want %v: %+v", opened, shown, tab)
+			} else if shown {
+				return
+			}
+			if screen := rendering.StripAnsi(app.View().RenderContent()); !strings.Contains(screen, "Could not open the file") {
+				t.Fatalf("the failed open is silent:\n%s", screen)
 			}
 		})
 	}

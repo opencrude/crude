@@ -532,6 +532,17 @@ and all-ref searches keep their own scope.
 Amend reviews the exact branch, commit and effective index delta. It does not
 walk working files or submodules to prepare that review. The write rechecks
 the reviewed index before it replaces the commit.
+`CommitReword` replaces the message of any commit on the branch. It writes that
+commit and its descendants again with the same trees, authors, dates and merge
+parents, then moves the branch with one `update-ref` that names the old head.
+It needs no clean worktree and never touches the index. The preview reports how
+many commits get a new ID, how many lose a signature, and a remote branch that
+already has them. The old commits stay in the reflog.
+
+The Git service writes its errors for people. `gitReason` is the one place that
+turns an error into that text; `gitRefused` opens the window for an action that
+did not run. An apply handler opens its result through `gitAnswer`, so a result
+never disappears because a pane or a terminal floats above the panel.
 
 `GitRepositories` discovers worktrees on the host that owns the workspace.
 `ResolveGitRepository` binds a shell's operations to an exact worktree without

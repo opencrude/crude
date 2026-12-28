@@ -27,11 +27,15 @@ type Segment struct {
 	Compact, Detail string
 	// Role is the ink for plain text. Pills choose contrasting ink for their fill.
 	Role ui.SemanticColor
-	// Pill paints a padded control with a vivid, theme-derived background.
-	// FillRole supplies its hue; active controls keep that hue with added emphasis.
-	FillRole  ui.SemanticColor
-	Pill      bool
-	Active    bool
+	// Pill paints a padded control on a theme-derived background. FillRole
+	// supplies its hue: a quiet tint until the panel is open.
+	FillRole ui.SemanticColor
+	Pill     bool
+	// Active is the open panel: the one control with a full fill.
+	Active bool
+	// Primary is the one action to press next, such as Send. It has a full
+	// fill too.
+	Primary   bool
 	Attention bool
 	Action    string
 	TargetID  string
@@ -380,7 +384,7 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 			s.guides = append(s.guides, guideRun{x + pad, label, segment.Role})
 		} else {
 			style := ui.SpanStyle{Ink: segment.Role, Surface: s.surface, Fill: segment.FillRole,
-				Pill: segment.Pill, Active: segment.Active, Attention: segment.Attention, PadLeft: pad}
+				Pill: segment.Pill, Active: segment.Active || segment.Primary, Attention: segment.Attention, PadLeft: pad}
 			if segment.Indicator != "" {
 				style.Tooltip = segment.Text
 			}

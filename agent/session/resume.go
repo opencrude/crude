@@ -274,6 +274,7 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		contextReason:        contextReason,
 	}
 	asyncMgr.SetShell(sess.agentShell)
+	asyncMgr.SetRoute(sess.route())
 	for _, checkpoint := range history.Recoveries {
 		if checkpoint.ContextOwnerID == meta.ID {
 			checkpoint.Archive = reconcileInterruptedTools(checkpoint.Archive, checkpoint.InFlightTools...)

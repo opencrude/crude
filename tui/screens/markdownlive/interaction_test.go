@@ -358,7 +358,7 @@ func TestLiveStyledPointerStaysOnGlyph(t *testing.T) {
 					t.Errorf("click on %s landed on %q at row %d, offset=%d: %q", word, glyph.Char, row, c, screen(v))
 				}
 				text := strings.Join(screen(v), "\n")
-				if strings.Contains(text, "###") != (word == "Observation") || strings.Contains(text, "**") != (word != "Observation") {
+				if !strings.Contains(text, "### Observation") || strings.Contains(text, "**") != (word != "Observation") {
 					t.Errorf("expected markers only on the line being edited: %q", text)
 				}
 				if !v.EndEdit() || strings.Join(screen(v), "\n") != strings.Join(rows, "\n") || ed.Value() != src {

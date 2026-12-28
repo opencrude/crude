@@ -58,7 +58,7 @@ func respond(request coreprotocol.Request, value coreprotocol.Value, retained an
 	}
 	data, err := coreprotocol.Marshal(value)
 	if err != nil {
-		return Fault(request, "encode_failed", err.Error())
+		return FaultOf(request, "encode_failed", err)
 	}
 	if len(data) > MaxResultBytes {
 		return Fault(request, "payload_limit", "result exceeds the message size limit")
@@ -66,9 +66,15 @@ func respond(request coreprotocol.Request, value coreprotocol.Value, retained an
 	return coreprotocol.Response{ID: request.ID, Payload: data, Value: retained}
 }
 
-// Fault builds a failed response for the given request.
+// Fault builds a failed response for a protocol problem that has no error value.
 func Fault(request coreprotocol.Request, code, message string) coreprotocol.Response {
 	return coreprotocol.Response{ID: request.ID, Error: &coreprotocol.Fault{Code: code, Message: message}}
+}
+
+// FaultOf builds the failed response for err. Use it whenever there is an error:
+// it keeps the reason that the person can read, which text alone loses.
+func FaultOf(request coreprotocol.Request, code string, err error) coreprotocol.Response {
+	return coreprotocol.Response{ID: request.ID, Error: coreprotocol.NewFault(code, err)}
 }
 
 // Bind validates input on the actor and returns the operation for its worker.
@@ -82,7 +88,7 @@ func Bind[I, O any, PI interface {
 }](request coreprotocol.Request, run func(context.Context, I) (O, error), classify func(error) string) (func(context.Context) coreprotocol.Response, bool) {
 	var input I
 	if err := DecodeRequest(request, PI(&input)); err != nil {
-		return func(context.Context) coreprotocol.Response { return Fault(request, "invalid_request", err.Error()) }, true
+		return func(context.Context) coreprotocol.Response { return FaultOf(request, "invalid_request", err) }, true
 	}
 	return func(ctx context.Context) coreprotocol.Response {
 		out, err := run(ctx, input)
@@ -94,7 +100,7 @@ func Bind[I, O any, PI interface {
 					code = classified
 				}
 			}
-			result.Error = &coreprotocol.Fault{Code: code, Message: err.Error()}
+			result.Error = coreprotocol.NewFault(code, err)
 		}
 		return result
 	}, true

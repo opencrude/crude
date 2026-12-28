@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crude/types/usertext"
 
 	"crude/agent/sessiondb"
 	"crude/core/coreprotocol"
@@ -14,18 +15,18 @@ func (a *actor) prepareChatHistory(request coreprotocol.Request) (func(context.C
 	var input coreprotocol.ChatHistoryRequest
 	if err := rpccall.DecodeRequest(request, &input); err != nil {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", err.Error())
+			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
 	if input.Limit < 1 || input.Limit > 256 {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "invalid_request", "Choose a history page of 1 to 256 messages.")
+			return rpccall.FaultOf(request, "invalid_request", usertext.InputError("Choose a history page of 1 to 256 messages."))
 		}, true
 	}
 	owner := a.ws.SessionsByAgent[input.AgentID]
 	if owner == nil || owner.AgentID != input.AgentID || owner.DB == nil {
 		return func(context.Context) coreprotocol.Response {
-			return rpccall.Fault(request, "session_missing", "Open the session before reading its history.")
+			return rpccall.FaultOf(request, "session_missing", usertext.InputError("Open the session before reading its history."))
 		}, true
 	}
 	path, pathErr := projectstore.SessionDBPath(a.ws.RootPath, owner.SessionID)
