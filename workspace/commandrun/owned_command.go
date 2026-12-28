@@ -90,10 +90,21 @@ func finishOwnedOutput(reader *os.File, done <-chan error) error {
 // tree. The protocol transport owns its pipes. It must call wait exactly once,
 // after closing its input, and can stop the tree concurrently with wait.
 func StartPipeCommand(cmd *exec.Cmd) (stop, wait func() error, err error) {
+	return startPipeCommand(cmd, func(*exec.Cmd) {})
+}
+
+// StartAgentPipeCommand is StartPipeCommand for the program of an agent and for
+// the commands that it asks for. They give Crude the CPU first.
+func StartAgentPipeCommand(cmd *exec.Cmd) (stop, wait func() error, err error) {
+	return startPipeCommand(cmd, yieldCPU)
+}
+
+func startPipeCommand(cmd *exec.Cmd, started func(*exec.Cmd)) (stop, wait func() error, err error) {
 	setTreeAttrs(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, nil, err
 	}
+	started(cmd)
 	tree, err := ownProcessTree(cmd)
 	if err != nil {
 		return nil, nil, errors.Join(err, uncertainTreeStop(cancelProcess(cmd)), cmd.Wait())

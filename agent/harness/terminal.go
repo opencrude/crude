@@ -88,7 +88,7 @@ func (t *terminals) create(request acp.CreateTerminalRequest, dir string, live f
 		return "", err
 	}
 	cmd.Stdout, cmd.Stderr = write, write
-	stop, wait, err := commandrun.StartPipeCommand(cmd)
+	stop, wait, err := commandrun.StartAgentPipeCommand(cmd)
 	_ = write.Close()
 	if err != nil {
 		_ = read.Close()

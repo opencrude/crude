@@ -18,6 +18,8 @@ func cancelProcess(*exec.Cmd) error { return nil }
 
 func ownProcessTree(*exec.Cmd) (*ownedCommandTree, error) { return nil, errors.ErrUnsupported }
 
+func yieldCPU(*exec.Cmd) {}
+
 func resumeOwnedProcess(*exec.Cmd) error { return errors.ErrUnsupported }
 
 func startInteractiveProcess(*exec.Cmd, bool, io.Writer) (io.WriteCloser, <-chan struct{}, error) {

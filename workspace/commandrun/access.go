@@ -77,6 +77,7 @@ func startOwned(cmd *exec.Cmd, interactive, tty bool, out io.Writer) (*ownedComm
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	yieldCPU(cmd)
 	tree, err := ownProcessTree(cmd)
 	if err == nil {
 		err = resumeOwnedProcess(cmd)

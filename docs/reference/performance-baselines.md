@@ -2334,9 +2334,27 @@ a ring-slot update and, past the series' stall threshold, one bounded event (abo
 allocation, no I/O). Dashboard snapshots are taken off `Update` and only while the surface
 is visible; explicit semantic diagnostic reads collect on demand without opening
 it. The footer's Performance pill is always available, including without
-a session, and moves into **More** on narrow terminals. Recent UI stalls
-(`ui.update`, `ui.command.wait`, `ui.view`, `ui.blocking`) or slow input change its severity. It is
-not a session slash command. Third-party Bubble Tea
+a session, and moves into **More** on narrow terminals. It is
+not a session slash command. The events of the last minute set its color with
+the rules of the dashboard (`perfdata.Attention`, `internal/perfdata/pauses.go`):
+
+- **Red** is any pause of Crude itself past the limit of its series (33 ms for a
+  frame), also when it happens one time. The steps of one slow turn (Update,
+  handoff, paint) count as one pause. Never raise these limits.
+- **"Your computer is busy"** is a warning, never red. It replaces the pause of
+  Crude when the computer used 85% or more of its CPU and Crude less than one
+  core. A pause of one second or more, or one without a CPU reading, stays a
+  pause of Crude.
+- A critical latency, busy share or request also becomes a warning when more
+  than half of its slow observations happened on such a full computer.
+
+In 36 hours of saved use, the computer used 85% or more of its CPU in 76% of
+1,036 UI stalls. A frame loop on the same computer (Windows, 12 logical cores)
+beside two programs that used every core had 240 of 277 frames over 33 ms and
+a worst frame of 2.1 s. With the lower priority of agent commands it had 0 of
+576 over 33 ms and a worst frame of 24 ms.
+Commands of agents also [give way to Crude](background-commands.md#lifetime-and-termination).
+Third-party Bubble Tea
 hands frames, resizes and control sequences to the renderer under `viewMu`
 only and writes the terminal under `flushMu`, so a slow console never blocks
 the next `Update` (`third_party/bubbletea/observer_test.go`).

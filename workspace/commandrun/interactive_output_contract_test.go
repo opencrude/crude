@@ -50,6 +50,9 @@ func TestInteractiveContractHelperProcess(t *testing.T) {
 		os.Exit(0)
 	case "running-empty":
 		time.Sleep(30 * time.Second)
+	case "priority":
+		fmt.Printf("priority=%d;", ownPriority())
+		os.Exit(0)
 	case "partial-block":
 		fmt.Fprint(os.Stdout, "partial stdout before cancellation\n")
 		fmt.Fprint(os.Stderr, "partial stderr before cancellation\n")

@@ -85,6 +85,9 @@ func Diagnose(d Data) []Finding {
 			add(Finding{Severity: SeverityUnknown, Title: p.Label() + " latency not observed", Detail: "no observations in this window; absence of work is not a responsiveness measurement", Section: section})
 		}
 	}
+	for _, p := range d.Processes() {
+		add(busyComputerFinding(d, p))
+	}
 	add(blockingFinding(d))
 	add(freezeFinding(d))
 	add(inputFinding(d))
@@ -171,29 +174,19 @@ func blockingFinding(d Data) Finding {
 }
 
 func freezeFinding(d Data) Finding {
-	worst := int64(0)
-	label := ""
-	count := 0
-	for _, event := range d.Shell.Events {
-		if event.Series != "ui.update" && event.Series != "ui.view" && event.Series != "ui.command.wait" {
-			continue
-		}
-		count++
-		if event.Micros > worst {
-			worst, label = event.Micros, event.Label
-			switch event.Series {
-			case "ui.view":
-				label = "frame paint after " + label
-			case "ui.command.wait":
-				label = "command handoff after " + label
-			}
-		}
-	}
-	if count == 0 {
+	pauses := summarizePauses(d.Shell.Events, uiPause)
+	if pauses.count == 0 {
 		return Finding{}
 	}
+	label := pauses.worst.Label
+	switch pauses.worst.Series {
+	case "ui.view":
+		label = "frame paint after " + label
+	case "ui.command.wait":
+		label = "command handoff after " + label
+	}
 	return Finding{Severity: SeverityCrit, Section: SectionUI,
-		Title:  fmt.Sprintf("UI froze %d× (worst %s)", count, FormatMicros(worst)),
+		Title:  fmt.Sprintf("UI froze %d× (worst %s)", pauses.count, FormatMicros(pauses.worst.Micros)),
 		Detail: "longest in " + ShortKey(label)}
 }
 
@@ -202,7 +195,7 @@ func inputFinding(d Data) Finding {
 	if !ok || input.Window.Count == 0 {
 		return Finding{}
 	}
-	sev := PercentileSeverity(input.Window.P95, input.Meta)
+	sev := d.loadLimits(PercentileSeverity(input.Window.P95, input.Meta), ProcessShell, "", "ui.input")
 	if sev == SeverityOK {
 		return Finding{}
 	}
@@ -224,7 +217,7 @@ func busyFinding(d Data) Finding {
 		return Finding{}
 	}
 	peak := busy.Peak
-	sev := BusySeverity(peak)
+	sev := d.loadLimits(BusySeverity(peak), ProcessShell, "", "ui.update", "ui.view")
 	if sev == SeverityOK {
 		return Finding{}
 	}
@@ -237,23 +230,12 @@ func busyFinding(d Data) Finding {
 }
 
 func actorFinding(d Data) Finding {
-	worst := int64(0)
-	label := ""
-	count := 0
 	if d.Core != nil {
-		for _, event := range d.Core.Events {
-			if event.Series == "core.actor" {
-				count++
-				if event.Micros > worst {
-					worst, label = event.Micros, event.Label
-				}
-			}
+		if pauses := summarizePauses(d.Core.Events, actorPause); pauses.count > 0 {
+			return Finding{Severity: SeverityCrit, Section: SectionCore,
+				Title:  fmt.Sprintf("Workspace actor stalled %d× (worst %s)", pauses.count, FormatMicros(pauses.worst.Micros)),
+				Detail: "agent events and requests waited behind " + pauses.worst.Label}
 		}
-	}
-	if count > 0 {
-		return Finding{Severity: SeverityCrit, Section: SectionCore,
-			Title:  fmt.Sprintf("Workspace actor stalled %d× (worst %s)", count, FormatMicros(worst)),
-			Detail: "agent events and requests waited behind " + label}
 	}
 	return latencyFinding(d, ProcessCore, "core.actor", SectionCore, "Workspace actor is slow",
 		"agent events and requests wait while each step runs")
@@ -280,7 +262,7 @@ func latencyFinding(d Data, p Process, name, section, title, detail string) Find
 	if !ok || series.Window.Count == 0 {
 		return Finding{}
 	}
-	sev := PercentileSeverity(series.Window.P95, series.Meta)
+	sev := d.loadLimits(PercentileSeverity(series.Window.P95, series.Meta), p, "", name)
 	if sev == SeverityOK {
 		return Finding{}
 	}
@@ -325,7 +307,7 @@ func tableFinding(d Data, p Process, name, section, title string) Finding {
 			limits = gitLimits
 		}
 		mean := row.Sum / int64(row.Count)
-		rowSev := max(SeverityOf(mean, limits), min(SeverityOf(row.Max, limits), SeverityWarn))
+		rowSev := max(d.loadLimits(SeverityOf(mean, limits), p, row.Key, name), min(SeverityOf(row.Max, limits), SeverityWarn))
 		if rowSev > sev || rowSev == sev && rowSev > SeverityOK && row.Max > worst.Max {
 			sev, worst = rowSev, row
 		}

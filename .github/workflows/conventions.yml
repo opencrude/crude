@@ -86,6 +86,8 @@ jobs:
         if: runner.os == 'Windows'
       - name: Native directory identity
         run: go test -count=1 -timeout=90s -run '^TestDirectoryIdentity' ./workspace/fileio
+      - name: Commands give way to Crude
+        run: go test -count=1 -timeout=90s -run '^TestCommandsYieldTheCPU' ./workspace/commandrun
       - name: Windows console input and checked saves
         if: runner.os == 'Windows'
         shell: pwsh

@@ -98,7 +98,7 @@ func startProcess(ctx context.Context, key string, command Command, parent strin
 		return nil, err
 	}
 	cmd.Stderr = stderrWrite
-	stop, wait, err := commandrun.StartPipeCommand(cmd)
+	stop, wait, err := commandrun.StartAgentPipeCommand(cmd)
 	_ = stderrWrite.Close()
 	if err != nil {
 		_ = stdout.Close()

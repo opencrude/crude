@@ -38,6 +38,16 @@ files and does not launch agent commands.
   cleans its process group while the leader still pins the identity, then reaps;
   Windows terminates its retained Job Object, never `taskkill /PID`. Completion,
   explicit stop and session shutdown cannot signal a settled/recycled identity.
+- **Commands give way to Crude.** When builds fill every core, the window and the
+  core get the CPU first (`yieldCPU`). It covers background and interactive
+  commands, administrator commands, agent programs and their terminals, with
+  every process that they start. Windows uses the *below normal* priority class,
+  set while the command is still suspended. Linux and macOS add 10 to the nice
+  value of the process group. Linux can also share the CPU between sessions, so a
+  command with a terminal lowers its own session too. On a free computer a
+  command is as fast as before. The person's own terminals, tool servers, notebooks
+  and Git keep the normal priority. On Linux a command also stops before Crude
+  when memory runs out (`yieldMemory`).
 - A process that leaves the command's session (an AppImage FUSE daemon, a
   daemonizing server) is outside the owned tree and is never signalled, but it
   may inherit the output pipe. Waiting on that pipe is bounded by

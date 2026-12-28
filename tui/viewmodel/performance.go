@@ -188,15 +188,7 @@ func (m *App) syncPerfAttention(now time.Time) {
 		return
 	}
 	m.perf.attentionSeq = seq
-	m.perf.attention = perfdash.SeverityOK
-	for _, event := range metrics.EventsSince(now.Add(-time.Minute)) {
-		switch event.Series {
-		case "ui.update", "ui.command.wait", "ui.view", "ui.blocking":
-			m.perf.attention = perfdash.SeverityCrit
-		case "ui.input.wait", "render.flush":
-			m.perf.attention = max(m.perf.attention, perfdash.SeverityWarn)
-		}
-	}
+	m.perf.attention = perfdata.Attention(metrics.EventsSince(now.Add(-time.Minute)))
 }
 
 func (m *App) syncPerfAttentionFrom(findings []perfdata.Finding) {
