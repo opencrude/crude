@@ -13,6 +13,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"crude/internal/audio"
@@ -33,6 +34,10 @@ import (
 // opusRate is the RTP clock and encoder rate of Opus.
 const opusRate = 48000
 
+// pathLimit bounds the wait for the media path. A path that works needs one or
+// two seconds. After that a new call opens sooner than this one.
+const pathLimit = 5 * time.Second
+
 type rtcCall struct {
 	*realtime
 	direct  func() error // fails once a proxy applies
@@ -43,6 +48,8 @@ type rtcCall struct {
 	mu      sync.Mutex
 	pending []int16 // 48 kHz samples waiting for a whole 20 ms frame
 	packet  []byte
+	voiced  atomic.Bool
+	ready   atomic.Pointer[realtime] // nil until the call is open
 }
 
 func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Conversation, error) {
@@ -67,6 +74,9 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	// A person waits about ten seconds, not thirty, before the call opens
 	// again on the network that works.
 	settings.SetICETimeouts(4*time.Second, 6*time.Second, time.Second)
+	// A handshake packet that a bad network loses goes out again soon. The
+	// default waits one second, then two, then four.
+	settings.SetDTLSRetransmissionInterval(400 * time.Millisecond)
 	if c.mediaIP != nil {
 		settings.SetIPFilter(c.mediaIP)
 		settings.SetIncludeLoopbackCandidate(true)
@@ -118,6 +128,29 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	if err != nil {
 		return fail(err)
 	}
+	// The media path and the socket open at the same time: on a slow network
+	// each of them takes seconds.
+	path := make(chan struct{})
+	settled := sync.OnceFunc(func() { close(path) })
+	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+		switch state {
+		case webrtc.PeerConnectionStateFailed:
+			if r := call.ready.Load(); r != nil {
+				r.lose(errNoPath)
+			}
+			settled()
+		case webrtc.PeerConnectionStateConnected, webrtc.PeerConnectionStateClosed:
+			settled()
+		}
+	})
+	// Nothing goes to the service directly before it is told where to answer.
+	if err := call.direct(); err != nil {
+		return fail(err)
+	}
+	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
+		return fail(fmt.Errorf("the voice service sent a call answer Crude cannot use: %w", err))
+	}
+	deadline := time.After(pathLimit)
 	sideband, err := c.sidebandEndpoint()
 	if err != nil {
 		return fail(err)
@@ -135,45 +168,26 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 		_ = pc.Close()
 		return err
 	}
-	// Nothing goes to the service directly before it is told where to answer.
-	if err := call.direct(); err != nil {
-		_ = r.Close()
-		return nil, err
-	}
-	go call.watch()
-
 	// Pion accepts writes before the media path exists, but sends no
 	// packet. Do not start the microphone or announce reconnection yet.
-	pathChanged := make(chan struct{})
-	wake := sync.OnceFunc(func() { close(pathChanged) })
-	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
-		switch state {
-		case webrtc.PeerConnectionStateFailed:
-			r.lose(errNoPath)
-			wake()
-		case webrtc.PeerConnectionStateConnected, webrtc.PeerConnectionStateClosed:
-			wake()
-		}
-	})
-	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
-		_ = r.Close()
-		return nil, fmt.Errorf("the voice service sent a call answer Crude cannot use: %w", err)
-	}
 	select {
-	case <-pathChanged:
-		err = call.direct()
-		if err == nil && pc.ConnectionState() != webrtc.PeerConnectionStateConnected {
-			err = errNoPath
-		}
+	case <-path:
 	case <-ctx.Done():
-		err = ctx.Err()
-	case <-time.After(10 * time.Second):
+	case <-deadline:
+	}
+	call.ready.Store(r)
+	err = ctx.Err()
+	if err == nil {
+		err = call.direct()
+	}
+	if err == nil && pc.ConnectionState() != webrtc.PeerConnectionStateConnected {
 		err = errNoPath
 	}
 	if err != nil {
 		_ = r.Close()
 		return nil, err
 	}
+	go call.watch()
 	go r.read(conn)
 	return call, nil
 }
@@ -196,6 +210,7 @@ func (c *Client) directMedia(endpoint *url.URL) error {
 // watch ends the call soon after a proxy starts to apply. A call sends packets
 // also when nobody speaks.
 func (call *rtcCall) watch() {
+	var waiting time.Time
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -207,6 +222,19 @@ func (call *rtcCall) watch() {
 				_ = call.pc.Close() // first: the reader of the events can be slow
 				call.emit(Event{Kind: EventError, Err: err})
 				_ = call.Close()
+				return
+			}
+			// A live track sends silence too. A late ping proves nothing,
+			// but neither media nor messages returned since the person
+			// spoke. Never infer loss from a quiet or not-yet-started call.
+			if !waiting.IsZero() && min(call.socket.silent(), call.media.silent()) < time.Since(waiting) {
+				waiting = time.Time{}
+			}
+			if call.voiced.Swap(false) && waiting.IsZero() && call.media.at.Load() != 0 {
+				waiting = time.Now()
+			}
+			if !waiting.IsZero() && time.Since(waiting) >= 2*time.Second {
+				call.lose(errNoPath)
 				return
 			}
 		}
@@ -276,6 +304,9 @@ func (call *rtcCall) Append(samples []int16) error {
 	}
 	call.mu.Lock()
 	defer call.mu.Unlock()
+	if audio.Level(samples) > audio.SpeechFloor {
+		call.voiced.Store(true)
+	}
 	call.pending = append(call.pending, call.up.Process(samples)...)
 	const frame = opusRate / 50
 	for len(call.pending) >= frame {
@@ -314,6 +345,10 @@ func (call *rtcCall) receive(remote *webrtc.TrackRemote) {
 		if err != nil {
 			return
 		}
+		if call.ready.Load() == nil {
+			continue // nobody listens yet
+		}
+		call.media.sign()
 		for _, p := range order.push(packet.SequenceNumber, packet.Payload) {
 			n := last
 			switch {
@@ -331,9 +366,7 @@ func (call *rtcCall) receive(remote *webrtc.TrackRemote) {
 				}
 				last = n
 			}
-			if call.realtime != nil {
-				call.emit(Event{Kind: EventAudio, Audio: append([]int16(nil), pcm[:n]...)})
-			}
+			call.emit(Event{Kind: EventAudio, Audio: append([]int16(nil), pcm[:n]...)})
 		}
 	}
 }

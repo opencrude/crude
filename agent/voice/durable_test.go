@@ -106,7 +106,7 @@ func TestDurableConversationOutlivesItsConnection(t *testing.T) {
 		close(lost.Saved)
 		await(t, conv, EventBack)
 		synctest.Wait()
-		if want := []string{"note:tests run", "tell:" + prompt.VoiceReconnected, "tell:The test passes."}; !slices.Equal(second.log(), want) {
+		if want := []string{"note:tests run", "tell:The test passes."}; !slices.Equal(second.log(), want) {
 			t.Fatalf("the next connection got %q", second.log())
 		}
 		if want := []string{"note:tests run"}; !slices.Equal(first.log(), want) {
@@ -121,7 +121,7 @@ func TestDurableConversationOutlivesItsConnection(t *testing.T) {
 		_ = conv.Answer(call.CallID, "Old result.")
 		_ = conv.Answer(again.CallID, "New result.")
 		_ = conv.Settle(again.CallID, prompt.VoiceSuperseded)
-		if got := second.log()[3:]; !slices.Equal(got, []string{"tell:Old result.", "answer item-1:New result."}) {
+		if got := second.log()[2:]; !slices.Equal(got, []string{"tell:Old result.", "answer item-1:New result."}) {
 			t.Fatalf("results went to %q", got)
 		}
 		second.events <- Event{Kind: EventHeard, Text: "go on", Final: true}
@@ -291,14 +291,71 @@ func TestDurableStopsAFlappingConnection(t *testing.T) {
 	})
 }
 
+// A call that cannot open at first is not over: about every third media path
+// failed on a real slow network, and the next one worked.
+func TestOpenDurableTriesAgain(t *testing.T) {
+	refused := &StatusError{Status: http.StatusUnauthorized}
+	for name, c := range map[string]struct {
+		fails int
+		cause error
+		want  error
+	}{
+		"the second path works":  {1, errNoPath, nil},
+		"the third path works":   {2, errNoPath, nil},
+		"the network stays down": {1 << 20, errNoPath, errNoPath},
+		"the account is refused": {1 << 20, refused, refused},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start, tries := time.Now(), 0
+				call, err := OpenDurable(t.Context(), func(context.Context) (Conversation, error) {
+					if tries++; tries <= c.fails {
+						if c.cause == errNoPath {
+							time.Sleep(pathLimit)
+						}
+						return nil, c.cause
+					}
+					return newWireConv(), nil
+				})
+				if !errors.Is(err, c.want) {
+					t.Fatalf("opened with %v after %d tries", err, tries)
+				}
+				took := time.Since(start)
+				switch {
+				case err == nil:
+					if tries != c.fails+1 {
+						t.Fatalf("%d tries", tries)
+					}
+					_ = call.Close()
+				case c.cause == refused && (tries != 1 || took != 0):
+					t.Fatalf("asked a service that refused %d times", tries)
+				case took > openLimit+pathLimit+reopenMax:
+					t.Fatalf("the person waited %v for the bad news", took)
+				}
+			})
+		})
+	}
+}
+
 type pinger struct {
-	answers int // how many pings get an answer
+	answers int           // how many pings get an answer
+	takes   time.Duration // each one after the first
+	pinged  bool
 	closed  bool
 }
 
 func (p *pinger) Ping(ctx context.Context) error {
 	if p.answers--; p.answers >= 0 {
-		return nil
+		if !p.pinged {
+			p.pinged = true
+			return nil
+		}
+		select {
+		case <-time.After(p.takes):
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	<-ctx.Done()
 	return ctx.Err()
@@ -308,17 +365,75 @@ func (p *pinger) CloseNow() error { p.closed = true; return nil }
 func TestHeartbeatFindsASilentLoss(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start, p := time.Now(), &pinger{answers: 2}
-		beat(p, nil)
-		if took := time.Since(start); !p.closed || took > 3*beatEvery+beatLimit {
+		beat(p, nil, &life{}, &life{})
+		if took := time.Since(start); !p.closed || took > 3*beatEvery+beatLimit+time.Second {
 			t.Fatalf("closed %v after %v", p.closed, took)
 		}
 		if p := (&pinger{}); true {
-			beat(p, nil)
+			beat(p, nil, &life{}, &life{})
 			if p.closed {
 				t.Fatal("a service that ignores pings lost its call")
 			}
 		}
 	})
+}
+
+// On a slow network the answer to a ping took 22 seconds while the sound of
+// the call went on. Such a call must live.
+func TestHeartbeatKeepsASlowCall(t *testing.T) {
+	for name, arrives := range map[string]struct{ sound, messages time.Duration }{
+		"sound goes on":      {time.Hour, 0},
+		"messages go on":     {0, time.Hour},
+		"sound stops":        {20 * time.Second, 0},
+		"only sound arrives": {time.Hour, 5 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				done := make(chan struct{})
+				defer close(done)
+				var socket, media life
+				start := time.Now()
+				go func() {
+					for tick := time.NewTicker(200 * time.Millisecond); ; {
+						select {
+						case <-done:
+							tick.Stop()
+							return
+						case <-tick.C:
+							if time.Since(start) < arrives.sound {
+								media.sign()
+							}
+							if time.Since(start) < arrives.messages {
+								socket.sign()
+							}
+						}
+					}
+				}()
+				p, ended := &pinger{answers: 1 << 20, takes: 22 * time.Second}, make(chan struct{})
+				if name == "only sound arrives" {
+					p.answers = 1 // then the socket is dead
+				}
+				go func() { beat(p, done, &socket, &media); close(ended) }()
+				switch name {
+				case "sound stops":
+					<-ended
+					if took := time.Since(start) - arrives.sound; !p.closed || took > beatLimit+beatEvery+time.Second {
+						t.Fatalf("closed %v, %v after the last sound", p.closed, took)
+					}
+				case "only sound arrives":
+					<-ended
+					if took := time.Since(start); !p.closed || took > 2*beatEvery+beatLast+time.Second {
+						t.Fatalf("closed %v after %v", p.closed, took)
+					}
+				default:
+					time.Sleep(10 * time.Minute)
+					if p.closed {
+						t.Fatal("a slow answer to a ping ended a call that works")
+					}
+				}
+			})
+		})
+	}
 }
 
 // The core joins its voice activity before acknowledging shell detach.

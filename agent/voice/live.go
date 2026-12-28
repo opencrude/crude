@@ -33,6 +33,7 @@ type live struct {
 	said          strings.Builder
 	outRes        *audio.Resampler
 	outRate       int
+	socket        life
 	done          chan struct{}
 	closeOnce     sync.Once
 	closed        bool
@@ -100,7 +101,7 @@ func (c *Client) dialLive(ctx context.Context, config ConversationConfig) (Conve
 		}
 	}
 	go l.read(conn)
-	go beat(conn, l.done)
+	go beat(conn, l.done, &l.socket, &l.socket)
 	return l, nil
 }
 
@@ -267,6 +268,7 @@ func (l *live) read(conn *websocket.Conn) {
 			}
 			return
 		}
+		l.socket.sign()
 		var m liveMessage
 		if json.Unmarshal(data, &m) != nil {
 			continue

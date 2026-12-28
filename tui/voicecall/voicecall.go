@@ -46,6 +46,8 @@ type Spoken struct {
 	CallID string
 	// Voice is the recording for an agent that can hear, or empty.
 	Voice string
+	// Ago is the age of words that waited for a new connection.
+	Ago time.Duration
 }
 
 // Status is what the person sees of a call.
@@ -287,6 +289,9 @@ func (c *Call) handle(m voicelink.Down) error {
 	if m.State != "" {
 		c.status.State = m.State
 	}
+	if m.State == voicelink.StateReconnecting {
+		c.heardDone, c.saidDone = true, true // the next connection starts new captions
+	}
 	if m.Notice != "" {
 		c.status.Notice = m.Notice
 	}
@@ -311,7 +316,7 @@ func (c *Call) handle(m voicelink.Down) error {
 		c.status.Said, c.saidDone = merge(c.status.Said, c.saidDone, *m.Said)
 	}
 	if m.Call != nil {
-		spoken = Spoken{Text: m.Call.Request, CallID: m.Call.CallID, History: m.Call.History, Voice: m.Call.Voice}
+		spoken = Spoken{Text: m.Call.Request, CallID: m.Call.CallID, History: m.Call.History, Voice: m.Call.Voice, Ago: m.Call.Ago}
 	}
 	if c.manual() && !c.status.Turn {
 		realtime := c.status.Ready.Engine == voicelink.EngineRealtime

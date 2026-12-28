@@ -4,7 +4,11 @@
 // audio.LinkRate in both directions.
 package voicelink
 
-import "crude/types/setting"
+import (
+	"time"
+
+	"crude/types/setting"
+)
 
 // The activities a voice stream runs.
 const (
@@ -166,8 +170,10 @@ type Text struct {
 // Call is a completed spoken request. CallID correlates live replies; a
 // relay streams reply text instead and leaves it empty.
 type Call struct {
-	CallID  string `json:"call_id"`
-	Request string `json:"request"`
+	// Ago is the age of speech restored after a connection loss. Live speech has zero age.
+	Ago     time.Duration `json:"ago,omitempty"`
+	CallID  string        `json:"call_id"`
+	Request string        `json:"request"`
 	// History contains the conversation before Request, not model instructions.
 	History []Line `json:"history,omitempty"`
 	// Voice is a session reference to the caller's audio, never the reply.

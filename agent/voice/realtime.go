@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"crude/agent/prompt"
@@ -54,6 +55,8 @@ type realtime struct {
 	closed    bool
 	done      chan struct{}
 	closeOnce sync.Once
+	// socket and media tell when a message and a WebRTC packet arrived.
+	socket, media life
 	// emitMu orders event delivery from several goroutines (the socket
 	// reader and a WebRTC media track) against closing the channel.
 	emitMu sync.RWMutex
@@ -145,39 +148,67 @@ func (c *Client) newRealtime(conn *websocket.Conn) *realtime {
 	// that may no longer be able to acknowledge a WebSocket close.
 	r.closer = conn.CloseNow
 	r.abort = conn.CloseNow
-	go beat(conn, r.done)
+	go beat(conn, r.done, &r.socket, &r.media)
 	return r
 }
 
 // The heartbeat of a live connection. A network that breaks without a word
 // otherwise shows only when a write blocks, while the person speaks to nobody.
+// A slow network answers a ping after 20 seconds and more, while the sound of
+// the call goes on, so a late answer alone is no loss.
 const (
 	beatEvery = 4 * time.Second
-	beatLimit = 6 * time.Second
+	beatLimit = 6 * time.Second  // nothing arrives at all
+	beatLast  = 30 * time.Second // only the socket is silent
 )
+
+// life is the last moment at which something arrived.
+type life struct{ at atomic.Int64 }
+
+func (l *life) sign() { l.at.Store(time.Now().UnixNano()) }
+
+func (l *life) silent() time.Duration { return time.Since(time.Unix(0, l.at.Load())) }
 
 // beat drops a connection that stops answering. It trusts only a service that
 // answered before: some gateways ignore pings.
 func beat(conn interface {
 	Ping(context.Context) error
 	CloseNow() error
-}, done <-chan struct{}) {
-	ticker := time.NewTicker(beatEvery)
-	defer ticker.Stop()
+}, done <-chan struct{}, socket, media *life) {
+	next, check := time.NewTicker(beatEvery), time.NewTicker(time.Second)
+	defer next.Stop()
+	defer check.Stop()
 	for answered := false; ; answered = true {
 		select {
 		case <-done:
 			return
-		case <-ticker.C:
+		case <-next.C:
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), beatLimit)
-		err := conn.Ping(ctx)
-		cancel()
-		if err != nil {
+		if !ping(conn, done, check.C, socket, media) {
 			if answered {
 				_ = conn.CloseNow()
 			}
 			return
+		}
+	}
+}
+
+// ping reports whether the connection lives.
+func ping(conn interface{ Ping(context.Context) error }, done <-chan struct{}, check <-chan time.Time, socket, media *life) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), beatLast)
+	defer cancel()
+	sent, pong := time.Now(), make(chan error, 1)
+	go func() { pong <- conn.Ping(ctx) }()
+	for {
+		select {
+		case <-done:
+			return true
+		case err := <-pong:
+			return err == nil || socket.silent() < beatLast
+		case <-check:
+			if time.Since(sent) >= beatLimit && min(socket.silent(), media.silent()) >= beatLimit {
+				return false
+			}
 		}
 	}
 }
@@ -467,6 +498,7 @@ func (r *realtime) read(conn *websocket.Conn) {
 			}
 			return
 		}
+		r.socket.sign()
 		r.handle(data)
 	}
 }

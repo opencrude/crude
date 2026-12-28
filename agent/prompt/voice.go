@@ -123,8 +123,9 @@ const VoiceEarlierHistory = "This is a partial view of our chat. Some earlier me
 // VoiceRecheck asks for repair when a service neither answered nor delegated.
 const VoiceRecheck = "Review the last spoken turn. If it was complete, answer it or use client delegation now. If the person was cut off, ask only for the missing part. Never repeat an action."
 
-// VoiceReconnected opens a conversation again after the network broke.
-const VoiceReconnected = "The connection broke for a moment and is back. Tell the person briefly, in your own words, that you did not hear anything meanwhile, and that you listen again. They possibly said nothing, so do not claim that they spoke. Do not infer or repeat a request from the earlier conversation."
+// VoiceWordsLost follows a break that was too long to keep all of the words.
+// After every other break the person repeats nothing, so nothing is said.
+const VoiceWordsLost = "The connection broke while the person spoke, and a part of their words is lost. Say so briefly, in your own words, and ask them to say that part again. Do not guess it."
 
 // VoiceAgentReport supplies the single agent's answer for speech.
 func VoiceAgentReport(reply string) string {

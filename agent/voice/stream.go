@@ -83,7 +83,8 @@ type TranscriptionOptions struct {
 	// without creating an input admission or starting work.
 	Record func(context.Context, []voicelink.Line, string) error
 	// speech tells when the microphone last heard speech. RunRealtime sets it.
-	speech *speechClock
+	speech  *speechClock
+	pending *pendingSpeech
 }
 
 // speechClock is the time of the last speech on the microphone. Captions come
@@ -295,6 +296,7 @@ func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up,
 			capture.segment = audio.NewSegmenter(audio.LinkRate, audio.Turns{Shortest: 60 * time.Millisecond})
 		}
 	}
+	options.pending = &pendingSpeech{wake: make(chan struct{}, 1), manual: options.PushToTalk}
 	control := make(chan voicelink.Up)
 	broken := make(chan error, 1)
 	options.speech = &speechClock{start: time.Now()}
@@ -305,14 +307,13 @@ func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up,
 		var detector audio.Detector
 		var active bool
 		defer cancel()
-		for m := range inputs(ctx, up) {
+		for m, samples := range options.pending.inputs(ctx, up) {
 			var err error
 			switch {
-			case len(m.Audio) > 0:
-				samples := audio.Samples(m.Audio)
+			case len(samples) > 0:
 				if err = conv.Append(samples); err != nil {
 					if errors.Is(err, errOffline) {
-						err = nil // nobody hears it, so no request contains it
+						err = nil // retained until the next media path is ready
 					}
 					break
 				}

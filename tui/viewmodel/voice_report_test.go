@@ -24,6 +24,7 @@ import (
 	"crude/internal/providersim"
 	"crude/tui/hostterm"
 	"crude/tui/screens/confirmation"
+	"crude/tui/voicecall"
 	"crude/types/setting"
 	"crude/workspace"
 )
@@ -262,6 +263,59 @@ func TestVoiceApprovesAndDeniesPermission(t *testing.T) {
 			}
 			if lost := service.with("could not"); len(lost) != 0 {
 				t.Errorf("a false problem was spoken: %q", lost)
+			}
+		})
+	}
+}
+
+// Words that waited for a new connection reach the agent. They answer a request
+// for permission only when the person said them after it.
+func TestVoiceAnswersOnlyLaterRequests(t *testing.T) {
+	for _, before := range []bool{true, false} {
+		t.Run(strconv.FormatBool(before), func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "check.sh"), []byte("echo ran >> count.txt\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			const words = "Yes, that one is right."
+			var calls, read, heard atomic.Int32
+			shell, _, service, say := liveCall(t, root, func(r providersim.Request) providersim.Turn {
+				if asksForStop(r) {
+					return simulatedAnswer(`{"stop":false}`)
+				}
+				if turn, ok := readsAnswer(r, "allow"); ok {
+					read.Add(1)
+					return turn
+				}
+				if calls.Add(1) == 1 {
+					return simulatedCalls(providersim.ToolCall{ID: "check", Name: "execute_command", Arguments: `{"command":"bash check.sh"}`})
+				}
+				for _, message := range r.Messages {
+					if strings.Contains(simulatedText(message.Parts), words) {
+						heard.Store(1)
+					}
+				}
+				return simulatedAnswer("The check ended.")
+			})
+			m := shell.app
+			until := func(fn func() bool) { t.Helper(); remoteJourneyUntil(t, []remoteJourneyShell{shell}, fn) }
+			say("Run the check.")
+			until(func() bool { return len(m.agents.prompts) == 1 && len(service.with("I need your approval.")) == 1 })
+			ago := time.Since(m.voice.askedAt)
+			if before {
+				ago += time.Minute
+			}
+			runAppCommand(t, m, m.applyVoiceSpoke(voiceSpokeMsg{seq: m.voice.seq, spoken: voicecall.Spoken{Text: words, Ago: ago}}))
+			if before {
+				if read.Load() != 0 || len(m.agents.prompts) != 1 {
+					t.Fatal("words from before the request answered it")
+				}
+				m.resolvePromptConfirmation(m.agents.prompts[0].confirmation, confirmation.ChoiceAllow)
+			}
+			until(func() bool { return len(m.agents.prompts) == 0 && heard.Load() == 1 })
+			if want := int32(1); !before && read.Load() != want {
+				t.Fatalf("read %d answers", read.Load())
 			}
 		})
 	}

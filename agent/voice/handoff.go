@@ -236,12 +236,12 @@ func (h *playbackHold) keep(e Event) bool {
 // A single writer publishes in order without blocking audio. A new connection
 // takes its history only after that writer has drained the previous one.
 func runDialogue(ctx context.Context, conv Conversation, down Down, control <-chan voicelink.Up, activity <-chan struct{}, capture *callerAudio, options TranscriptionOptions) error {
-	var d dialogue
+	d := dialogue{pending: options.pending}
 	var reply spokenReply
 	var held playbackHold
 	var grace, boundary, tail, repair, resume, caption <-chan time.Time
 	var committed, due, rechecked, offline bool
-	var paused, lastOnset time.Time
+	var paused, lastOnset, offeredAt time.Time
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	ctx, stop := context.WithCancel(ctx)
@@ -357,6 +357,13 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 					continue
 				}
 				committed = true
+				// Some services finish a manual caption before Send.
+				if d.ready() {
+					first, _ := d.span()
+					if at := options.pending.acknowledge(); !at.IsZero() {
+						d.turns[first].recovered = at
+					}
+				}
 				grace = time.After(transcriptGrace)
 				if d.ready() {
 					boundary = time.After(joinSpeech)
@@ -413,6 +420,10 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 		case c := <-saved:
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			if !offeredAt.IsZero() {
+				c.Ago = time.Since(offeredAt)
+				offeredAt = time.Time{}
 			}
 			if err := down(voicelink.Down{Call: c, State: voicelink.StateThinking}); err != nil {
 				return err
@@ -520,6 +531,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			}
 			switch e.Kind {
 			case EventLost:
+				options.pending.pause()
 				held = playbackHold{}
 				offline = true
 				grace, boundary, tail, repair, resume, caption = nil, nil, nil, nil, nil, nil
@@ -537,7 +549,21 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				offline = false
 				reply.cut, reply.interrupted = false, ""
 				reply.speaking = true
-				reply.deadline = time.After(liveStart)
+				waiting, lost := options.pending.resume()
+				if waiting {
+					options.speech.heard()
+				}
+				if waiting && options.PushToTalk {
+					if err := down(voicelink.Down{State: voicelink.StateTranscribing}); err != nil {
+						return err
+					}
+					continue
+				}
+				if lost {
+					if err := conv.Tell(prompt.VoiceWordsLost); err != nil {
+						return err
+					}
+				}
 			case EventCall:
 				if e.Name != prompt.VoiceDelegateTool {
 					if err := conv.Answer(e.CallID, "Unknown voice tool."); err != nil {
@@ -682,6 +708,11 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 		first, end := d.span()
 		d.capture(capture)
 		clip := d.clip(first, end)
+		for _, t := range d.turns[first:end] {
+			if !t.recovered.IsZero() {
+				offeredAt = t.recovered
+			}
+		}
 		c := d.reserve()
 		if reply.address != "" {
 			if err := conv.Settle(reply.address, prompt.VoiceSuperseded); err != nil {

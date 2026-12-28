@@ -284,23 +284,41 @@ sound before it, up to 100 ms. Without a gap no packet waits.
 
 A WebRTC call opens, and a lost one is back, only when its media path is
 connected. Before that the library accepts sound and sends nothing, so the first
-words of the person were lost. A path that does not connect in ten seconds is a
-network failure.
+words of the person were lost. The path and the socket open at the same time. A
+path that does not connect in five seconds is a network failure. On a real slow
+network every third path stayed closed, and the next attempt worked. So the
+first connection tries again too (`voice.OpenDurable`), for about 12 seconds.
 
 ### When the network breaks
 
-A live conversation outlives its connection (`voice.Durable`). A heartbeat on
-the socket and short ICE limits help detect a silent network loss.
+A live conversation outlives its connection (`voice.Durable`). Three signs tell
+of a loss without a word from the network:
+
+- A WebRTC call sends sound all the time, also silence. When the person speaks
+  and nothing at all arrives for two seconds, the call is gone. The longest gap
+  in healthy calls was 0.25 seconds.
+- A ping has no answer and nothing arrived for six seconds. A late answer alone
+  is no loss: on a slow network it took up to 22 seconds while the sound of the
+  call went on. A socket that is silent for 30 seconds is gone in any case.
+- The ICE limits, for a call in which nobody speaks.
+
 The conversation then opens a new connection by itself, with the shared retry
-rules, for at most two minutes. The microphone stays open, the shell shows
-**Connection lost. Connecting again…**, and the voice says when it is back.
+rules, for at most two minutes. The microphone stays open, and the shell shows
+**Connection lost. Connecting again…**. The voice does not talk about it.
 
 - The connection waits up to five seconds for final words (`Event.Saved`).
   It then reads the project instructions and the current chat again.
 - The dialogue and its hand-offs stay the same. The agent goes on with its
   work. A result that arrives during the gap is told on the next connection.
-- What the person says during the gap reaches no service, no chat and no
-  recording. The voice says so.
+- The person does not repeat anything. `pendingSpeech` keeps up to 30 seconds
+  of the sound that the service did not confirm with a final transcript or a
+  hand-off, also from the seconds before the loss was known. The next connection
+  gets it in order and at normal speed: a faster upload lost words on a real
+  call. A request that was handed over does not go out again.
+- `Call.Ago` tells how old such words are. Words from before a permission
+  request do not answer it. Words after it do, as always.
+- If more than 30 seconds are lost, the voice asks for that part again
+  (`prompt.VoiceWordsLost`).
 - `voice.Lost` decides. The proof is on permanence: a refused account, a
   policy or a proxy ends the conversation at once with the reason.
 

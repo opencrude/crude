@@ -92,10 +92,12 @@ type voiceFeature struct {
 	told     string
 	answered bool // the agent said something since the last spoken prompt
 	toldTurn uint64
-	// asked is the request on the screen that the voice told the person about.
+	// asked is the request on the screen that the voice told the person about
+	// at askedAt.
 	// unread is what they said since, while its meaning is not known, and
 	// readings counts how often Crude asked for that meaning.
 	asked    string
+	askedAt  time.Time
 	unread   voiceWords
 	readings uint64
 	stopping *voiceStopMsg // words that wait until the run they stopped has ended
@@ -540,7 +542,8 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 	m.voice.notes = nil
 	var answer tea.Cmd
 	var request string
-	if state := m.voicePrompt(); state != nil && state.request.blockID == m.voice.asked {
+	// Words that waited for a new connection can be older than the request.
+	if state := m.voicePrompt(); state != nil && state.request.blockID == m.voice.asked && msg.spoken.Ago <= time.Since(m.voice.askedAt) {
 		// Their words can hold more than the answer, or no answer at all, so
 		// the agent gets them too.
 		asker := m.askerName(state.request.agentID)
@@ -731,7 +734,9 @@ func (m *App) sayAgentPrompt(first string) {
 	if state == nil || first == "" && v.asked == state.request.blockID {
 		return
 	}
-	v.asked = state.request.blockID
+	if v.asked != state.request.blockID {
+		v.asked, v.askedAt = state.request.blockID, time.Now()
+	}
 	text := first + state.request.spoken(m.askerName(state.request.agentID))
 	v.post(func(c *voicecall.Call) { c.Report(text) })
 }

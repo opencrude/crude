@@ -94,8 +94,9 @@ func (z *Answer) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Call) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 4
-	o = append(o, 0x94)
+	// array header, size 5
+	o = append(o, 0x95)
+	o = msgp.AppendDuration(o, z.Ago)
 	o = msgp.AppendString(o, z.CallID)
 	o = msgp.AppendString(o, z.Request)
 	if z.History == nil { // allownil: if nil
@@ -125,8 +126,13 @@ func (z *Call) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 4 {
-		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
+	if zb0001 != 5 {
+		err = msgp.ArrayError{Wanted: 5, Got: zb0001}
+		return
+	}
+	z.Ago, bts, err = msgp.ReadDurationBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Ago")
 		return
 	}
 	z.CallID, bts, err = msgp.ReadStringBytes(bts)
@@ -196,7 +202,7 @@ func (z *Call) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Call) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.CallID) + msgp.StringPrefixSize + len(z.Request) + msgp.ArrayHeaderSize
+	s = 1 + msgp.DurationSize + msgp.StringPrefixSize + len(z.CallID) + msgp.StringPrefixSize + len(z.Request) + msgp.ArrayHeaderSize
 	for za0001 := range z.History {
 		s += 1 + msgp.BoolSize + msgp.StringPrefixSize + len(z.History[za0001].Text)
 	}

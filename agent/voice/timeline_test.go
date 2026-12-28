@@ -843,18 +843,16 @@ func TestTalkCrossedTurns(t *testing.T) {
 			s.t.Fatal("sent report to a closed connection")
 		}
 		s.event(Event{Kind: EventBack})
-		s.output("I am back.")
-		s.event(Event{Kind: EventReplyDone})
 		advance(time.Second)
-		if len(s.sent()) != 1 || len(*saved) != 2 || (*saved)[1].Text != "I am back." {
-			s.t.Fatal("missing report or reconnect announcement", *saved, s.sent())
+		if len(s.sent()) != 1 || len(*saved) != 1 || !strings.Contains(strings.Join(spokenTo(s), ""), "Version three.") {
+			s.t.Fatal("missing report or invented speech after reconnect", *saved, s.sent())
 		}
 		s.output("Version three.")
 		s.event(Event{Kind: EventReplyDone})
 		s.request("1", "What changed?")
 		advance(time.Second)
 		s.expect("Check the version.", "What changed?")
-		if s.calls[1].CallID == id || len(s.calls[1].History) != 0 || s.frames != 2 {
+		if s.calls[1].CallID == id || len(s.calls[1].History) != 0 || s.frames != 1 {
 			s.t.Fatal("old generation leaked into new call")
 		}
 	})
@@ -866,12 +864,10 @@ func TestTalkCrossedTurns(t *testing.T) {
 		other.delegate("stale")
 		other.event(Event{Kind: EventLost})
 		other.event(Event{Kind: EventBack})
-		other.output("Reconnected.")
-		other.event(Event{Kind: EventReplyDone})
 		other.request("a", "What is in this folder?")
 		advance(time.Second)
 		other.expect("What is in this folder?")
-		if len(other.calls[0].History) != 2 || other.calls[0].History[0].Text != "I have not finished." {
+		if len(other.calls[0].History) != 1 || other.calls[0].History[0].Text != "I have not finished." {
 			s.t.Fatal("lost background while reconnecting", other.calls[0].History)
 		}
 	})

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -471,4 +472,70 @@ func TestLiveStartupHistory(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A pause in either direction is normal. After the stream starts,
+// prolonged silence on both channels while sending speech is not.
+func TestVoiceMediaOutage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gone := make(chan struct{})
+		r := &realtime{events: make(chan Event, 8), done: make(chan struct{}), mediaAudio: true, abort: func() error { close(gone); return nil }}
+		enc, err := opus.NewEncoder(opus.WithSampleRate(opusRate), opus.WithChannels(1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: opusRate, Channels: 2}, "audio", "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		call := &rtcCall{realtime: r, direct: func() error { return nil }, track: track, encoder: enc, packet: make([]byte, 1500), up: audio.NewResampler(audio.LinkRate, opusRate)}
+		go call.watch()
+		defer close(r.done)
+		send := func() {
+			t.Helper()
+			if err := call.Append(sine(480)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check := func() {
+			t.Helper()
+			select {
+			case <-gone:
+				t.Fatal("a healthy pause ended the call")
+			default:
+			}
+		}
+		send()
+		advance(4 * time.Second)
+		check()
+		r.media.sign()
+		advance(6 * time.Second)
+		check()
+		for _, gap := range []time.Duration{time.Second, 1500 * time.Millisecond} {
+			send()
+			advance(gap)
+			check()
+			r.media.sign()
+			advance(200 * time.Millisecond)
+		}
+		send()
+		advance(1500 * time.Millisecond)
+		r.socket.sign()
+		advance(2 * time.Second)
+		check()
+		start := time.Now()
+		for range 40 {
+			send()
+			advance(100 * time.Millisecond)
+			select {
+			case <-gone:
+				if took := time.Since(start); took < 2*time.Second || took > 2200*time.Millisecond {
+					t.Errorf("stalled for %s", took)
+				}
+				return
+			default:
+			}
+		}
+		t.Fatal("speech sent into a stalled call for 4s")
+	})
 }

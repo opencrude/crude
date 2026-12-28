@@ -104,8 +104,8 @@ const (
 	// EventLost means that the connection of a Durable conversation broke.
 	// Nothing more comes for the items before it.
 	EventLost
-	// EventBack means that the next connection is open. The model then says
-	// so without a request from the person.
+	// EventBack means that the next connection is open. The microphone can now
+	// send the unconfirmed speech in order.
 	EventBack
 )
 

@@ -23,11 +23,13 @@ type utterance struct {
 	settled    bool   // ready for the chat writer, not for input admission
 	address    string // bound to this caller group, not to the next pause
 	recording  *audio.Clip
+	recovered  time.Time // last speech restored for this item, not the next one
 }
 
 type dialogue struct {
-	turns []utterance
-	bytes int
+	pending *pendingSpeech
+	turns   []utterance
+	bytes   int
 	// Only one snapshot may be awaiting a prompt receipt. Speech keeps flowing.
 	offered  string
 	cut      int
@@ -106,6 +108,9 @@ func (d *dialogue) add(e Event) error {
 	}
 	t.final = e.Final
 	if t.final {
+		if !assistant && strings.TrimSpace(t.Text) != "" {
+			t.recovered = d.pending.acknowledge()
+		}
 		t.active = false
 	} else if !assistant && e.ItemID == "" && t.Text != "" {
 		// A continuous transcript has no independent end-of-speech
@@ -174,6 +179,7 @@ func (d *dialogue) take() bool {
 		if t := &d.turns[i]; !t.final {
 			t.final, t.active = true, false
 			d.taken += t.Text
+			t.recovered = d.pending.acknowledge()
 		}
 	}
 	return d.ready()

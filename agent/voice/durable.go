@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"crude/agent/prompt"
 	"crude/internal/retry"
 )
 
@@ -19,6 +18,7 @@ const (
 	reopenMax    = 5 * time.Second
 	reopenLimit  = 2 * time.Minute
 	reopenStable = 30 * time.Second
+	openLimit    = 12 * time.Second // no new attempt after it
 	// saveLimit bounds the wait for the words before the loss.
 	saveLimit = 5 * time.Second
 )
@@ -26,6 +26,24 @@ const (
 // errOffline reports sound that no service hears, because the connection is
 // lost. The conversation goes on.
 var errOffline = errors.New("the voice connection is lost")
+
+// OpenDurable opens a Durable conversation. The first connection gets the same
+// patience as a later one, but for less time: nothing is lost yet, and the
+// person waits to hear that the network does not work.
+func OpenDurable(ctx context.Context, open func(context.Context) (Conversation, error)) (Conversation, error) {
+	for since, attempt := time.Now(), 1; ; attempt++ {
+		first, err := open(ctx)
+		if err == nil {
+			return Durable(ctx, first, open), nil
+		}
+		if !Lost(err) || ctx.Err() != nil || time.Since(since) >= openLimit {
+			return nil, err
+		}
+		if err := retry.Wait(ctx, retry.Jitter(attempt, reopenBase, reopenMax)); err != nil {
+			return nil, err
+		}
+	}
+}
 
 // Durable is one conversation over any number of connections. When a
 // connection breaks for a cause that can pass, it opens the next one and the
@@ -173,7 +191,6 @@ func (d *durable) reopen(attempts *int, since time.Time, cause error) error {
 			if note != "" {
 				_ = d.do(func(l *line) error { return l.Note(note) })
 			}
-			_ = d.Tell(prompt.VoiceReconnected)
 			for _, report := range reports {
 				_ = d.Tell(report)
 			}

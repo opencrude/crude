@@ -294,11 +294,10 @@ func (p VoicePlan) openRealtime(ctx context.Context) (VoiceActivity, error) {
 			History:      history,
 		})
 	}
-	first, err := connect(ctx)
+	conv, err := voice.OpenDurable(ctx, connect)
 	if err != nil {
 		return VoiceActivity{}, err
 	}
-	conv := voice.Durable(ctx, first, connect)
 	ready := readyFor(choice)
 	ready.Engine, ready.Speaks = voicelink.EngineRealtime, true
 	return VoiceActivity{
