@@ -1048,6 +1048,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		}
 	}
 	ag.ContextArchive = archiveCopy
+	ag.RefreshConversation = s.conversationReader()
 	if s.archive.tailOnly {
 		ag.ReviewArchive = func(requests, callRows int) ([]provider.ChatMessage, error) {
 			return sessiondb.ArchiveReviewMessages(s.db, s.sessionID, requests, callRows)

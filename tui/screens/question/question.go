@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -15,6 +16,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/types/voicelink"
 )
 
 const (
@@ -263,6 +265,28 @@ func (s *Screen) Dismiss() {
 }
 
 func (s *Screen) Count() int { return len(s.items) }
+
+// Spoken returns the questions for a person who answers by voice.
+func (s *Screen) Spoken() []voicelink.Item {
+	items := make([]voicelink.Item, len(s.items))
+	for i, item := range s.items {
+		items[i] = voicelink.Item{Question: item.Question, Options: item.Options, Multiple: item.Multiple}
+	}
+	return items
+}
+
+// SpokenResult is the result of answers that the person spoke, in order.
+func (s *Screen) SpokenResult(answers []string) Result {
+	result := Result{Answers: make(map[string]string), Questions: make(map[string]string)}
+	for i, item := range s.items {
+		key := strconv.Itoa(i + 1)
+		result.Questions[key], result.Answers[key] = item.Question, ""
+		if i < len(answers) {
+			result.Answers[key] = strings.TrimSpace(answers[i])
+		}
+	}
+	return result
+}
 
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens

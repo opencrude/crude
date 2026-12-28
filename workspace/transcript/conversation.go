@@ -277,6 +277,12 @@ func (c *Conversation) lastNonPending() *conversation.Message {
 	return nil
 }
 
+// A completed reply or an answer from outside this turn is immutable,
+// even when it happens to be the last assistant row during streaming.
+func (c *Conversation) openAssistant(m *conversation.Message) bool {
+	return m != nil && m.Role == conversation.RoleAssistant && m.TurnGeneration == c.turnIdentity.Generation && !m.TextComplete && !strings.HasPrefix(m.InternalID, replyPrefix)
+}
+
 // AcceptsStreamText reports whether streamed text for a message of role may
 // enter the conversation. Text always continues the open message of its role;
 // starting a new message needs a visible character. Providers stream
@@ -294,6 +300,9 @@ func (c *Conversation) AcceptsStreamText(role, text string) bool {
 
 		if message.WaitingAtTail() || message.Role == conversation.RoleStatus && message.LifecycleOperationID == "" {
 			continue // queued steering and transient turn status are not content
+		}
+		if role == conversation.RoleAssistant {
+			return c.openAssistant(message)
 		}
 		return message.Role == role && (role != conversation.RoleThinking || message.ThinkingActive)
 	}
@@ -442,10 +451,7 @@ func (c *Conversation) AppendToken(token string) {
 		return
 	}
 	last := c.lastNonPending()
-	if last == nil {
-		return
-	}
-	if last.Role != conversation.RoleAssistant {
+	if !c.openAssistant(last) {
 		return
 	}
 	offset := len(last.Content)
@@ -535,7 +541,7 @@ func (c *Conversation) EnsureAssistant() {
 		return
 	}
 	c.ClearTurnStatus()
-	if last := c.lastNonPending(); last != nil && last.Role == conversation.RoleAssistant && !strings.HasPrefix(last.InternalID, replyPrefix) {
+	if c.openAssistant(c.lastNonPending()) {
 		return
 	}
 	c.AppendMessage(conversation.Message{
@@ -597,7 +603,7 @@ func (c *Conversation) MarkError(reason string) {
 	c.ClearTurnStatus()
 	if len(c.messages) > 0 {
 		message := c.messages[len(c.messages)-1]
-		if message.Role == conversation.RoleAssistant && message.Content != "" && !message.TextComplete {
+		if c.openAssistant(message) && message.Content != "" {
 			message.Incomplete = true
 			message.IncompleteReason = reason
 			c.commitChange(message)
@@ -655,7 +661,7 @@ func (c *Conversation) Finish(content, reason, boundaryID string) {
 		if message.Role == conversation.RoleUser {
 			break
 		}
-		if message.Role == conversation.RoleAssistant || message.Role == conversation.RoleThinking {
+		if c.openAssistant(message) || message.Role == conversation.RoleThinking {
 			message.Incomplete = true
 			message.IncompleteReason = label
 			c.commitChange(message)
@@ -754,4 +760,32 @@ func (c *Conversation) AssistantText(generation uint64) (all, last string) {
 	}
 	slices.Reverse(parts)
 	return strings.Join(parts, "\n\n"), parts[len(parts)-1]
+}
+
+// Reply is one message of the assistant in a turn.
+type Reply struct {
+	ID, Text string
+	Turn     uint64
+	// Whole means that the text cannot grow. A cut reply is Incomplete.
+	Whole, Incomplete bool
+}
+
+// RepliesAfter returns the assistant's messages after message id, in order.
+// It reads from the end and never goes back before turn generation.
+func (c *Conversation) RepliesAfter(generation uint64, id string) []Reply {
+	if c == nil {
+		return nil
+	}
+	var replies []Reply
+	for _, message := range slices.Backward(c.messages) {
+		if message.InternalID == id || message.TurnGeneration != 0 && message.TurnGeneration < generation {
+			break
+		}
+		if message.TurnGeneration == 0 || message.Role != conversation.RoleAssistant || message.Content == "" {
+			continue
+		}
+		replies = append(replies, Reply{ID: message.InternalID, Text: message.Content, Turn: message.TurnGeneration, Whole: c.TextComplete(message.InternalID), Incomplete: message.Incomplete})
+	}
+	slices.Reverse(replies)
+	return replies
 }

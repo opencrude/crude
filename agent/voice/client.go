@@ -14,6 +14,8 @@ import (
 
 	"crude/agent/provider"
 	"crude/internal/audio"
+
+	"github.com/coder/websocket"
 )
 
 // Client runs one voice service on one account. The account's provider
@@ -258,6 +260,21 @@ func shorten(s string, n int) string {
 
 var errMediaProxy = errors.New("the call needs a direct media path")
 
+// errNoPath ends a call whose packets no longer arrive.
+var errNoPath = errors.New("the voice call lost its network path")
+
+// Lost reports a failure that can pass. The proof is on permanence, as for
+// every other provider failure: networks keep inventing new ways to break.
+func Lost(err error) bool {
+	if _, plain := errors.AsType[PlainError](err); plain || err == nil || errors.Is(err, context.Canceled) || errors.Is(err, errMediaProxy) {
+		return false
+	}
+	if status, ok := errors.AsType[*StatusError](err); ok {
+		return status.Status == http.StatusRequestTimeout || status.Status >= 500
+	}
+	return !provider.Permanent(err) && websocket.CloseStatus(err) != websocket.StatusPolicyViolation
+}
+
 // PlainError is a problem that is not the voice service's, in words for the
 // person.
 type PlainError string
@@ -271,7 +288,7 @@ func PublicError(err error) string {
 		return string(plain)
 	}
 	if errors.Is(err, errMediaProxy) {
-		return "ChatGPT voice cannot use a proxy, and without one it shows your real address. Choose another live account or the agent's own model in Settings > Voice."
+		return "ChatGPT voice cannot use a proxy, and without one it shows your real address. Choose another live account or Separate services in Settings > Voice."
 	}
 	if status, ok := errors.AsType[*StatusError](err); ok {
 		return (&StatusError{Status: status.Status}).Error()
@@ -281,6 +298,9 @@ func PublicError(err error) string {
 	}
 	if errors.Is(err, context.Canceled) {
 		return "Voice stopped."
+	}
+	if _, network := errors.AsType[net.Error](err); Lost(err) && (network || errors.Is(err, errNoPath) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed)) {
+		return "The connection to the voice service was lost. Check the network."
 	}
 	return "The voice service could not complete the request. Check the account and model in Settings > Voice."
 }

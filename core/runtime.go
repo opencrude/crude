@@ -64,6 +64,7 @@ type Factory func(root string) (*workspace.Workspace, error)
 
 type Runtime struct {
 	pendingDataUpdate atomic.Pointer[coreprotocol.DataUpdate]
+	voiceFloor        voiceFloor
 	mu                sync.Mutex
 	workspaces        map[string]*actor
 	clients           map[string]*Connection

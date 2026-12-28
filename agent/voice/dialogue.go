@@ -1,0 +1,451 @@
+package voice
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"crude/internal/audio"
+	"crude/types/voicelink"
+)
+
+// Talk is the selected agent’s ears and mouth. The caller owns the turn.
+// Transcripts run independently of both speakers and the tool channel. Keep
+// their order of onset, even if the speakers finish in the opposite order.
+type utterance struct {
+	voicelink.Line
+	id         string
+	final      bool
+	background bool   // context only, never a new command
+	active     bool   // explicit service onset without its stop or final
+	settled    bool   // ready for the chat writer, not for input admission
+	address    string // bound to this caller group, not to the next pause
+	recording  *audio.Clip
+}
+
+type dialogue struct {
+	turns []utterance
+	bytes int
+	// Only one snapshot may be awaiting a prompt receipt. Speech keeps flowing.
+	offered  string
+	cut      int
+	skip     int    // preserve earlier context on a successful chat-only write
+	waiting  string // delegation arrived before the first caption
+	answered bool   // no unclaimed words since the last reply
+	serial   uint64
+	seen     map[string]bool
+	recent   []string
+	oldest   int
+}
+
+const (
+	// Stay inside the steering journal's 64 KiB body and 1 MiB context bounds.
+	maxDialogue = 60 << 10
+	// Duplicate transport events can arrive after their transcript is saved.
+	// Bound the replay window, not the length of the conversation.
+	recentIDs = 16384
+	// A live call may ask before its final transcript (or never send a final).
+	// Wait only on an unfinished item; the microphone and speaker never wait.
+	transcriptGrace = 4 * time.Second
+)
+
+func (d *dialogue) add(e Event) error {
+	assistant := e.Kind == EventSaid
+	if len(e.ItemID) > 512 {
+		return errDialogueFull
+	}
+	if e.ItemID != "" && d.seen["item:"+e.ItemID] {
+		return nil
+	}
+	i := slices.IndexFunc(d.turns, func(t utterance) bool { return !t.final && t.Assistant == assistant && t.id == e.ItemID })
+	if i < 0 {
+		if e.Text == "" && e.Kind != EventSpeechStarted && e.ItemID == "" {
+			return nil
+		}
+		if len(d.turns) >= 2048 {
+			return errDialogueFull
+		}
+		// A different item after an answer identifies a speaker change.
+		// A continuation of the open item takes the update path instead.
+		if !assistant && len(d.turns) > d.cut && d.turns[len(d.turns)-1].Assistant {
+			d.answer(true)
+		}
+		i = len(d.turns)
+		d.turns = append(d.turns, utterance{Assistant: assistant, id: e.ItemID})
+	}
+	t := &d.turns[i]
+	if !assistant {
+		if d.waiting != "" {
+			t.address, d.waiting = d.waiting, ""
+		}
+		if !t.settled {
+			d.answered = false
+		}
+	}
+	d.bytes -= len(t.Text)
+	switch {
+	case e.Kind == EventSpeechStarted:
+		t.active = true
+	case e.Final && e.Text == "": // a final marker alone does not erase the deltas
+	case e.Replace:
+		// With no item IDs, a late final can cover only a prefix of the
+		// already received text. Retain the continuation, not a shorter echo.
+		if !e.Final || e.ItemID != "" || !strings.HasPrefix(strings.TrimSpace(t.Text), strings.TrimSpace(e.Text)) {
+			t.Text = e.Text
+		}
+	default:
+		t.Text += e.Text
+	}
+	t.final = e.Final
+	if t.final {
+		t.active = false
+	} else if !assistant && e.ItemID == "" && t.Text != "" {
+		// A continuous transcript has no independent end-of-speech
+		// indication. A quiet interval cannot prove its final was lost.
+		t.active = true
+	}
+	if t.final && e.ItemID != "" {
+		d.remember("item:" + e.ItemID)
+	}
+	// Noise can produce a long run of empty VAD items. Only an outstanding
+	// call still needs its empty slot to return an incomplete answer.
+	if t.final && t.address == "" && strings.TrimSpace(t.Text) == "" {
+		d.turns = slices.Delete(d.turns, i, i+1)
+		return nil
+	}
+	d.bytes += len(t.Text)
+	if d.bytes > maxDialogue {
+		return errDialogueFull
+	}
+	return nil
+}
+
+const errDialogueFull = PlainError("Crude could not collect the whole request. Send it in shorter parts.")
+
+func (d *dialogue) remember(key string) {
+	if d.seen == nil {
+		d.seen = make(map[string]bool)
+	}
+	if d.seen[key] {
+		return
+	}
+	if len(d.recent) < recentIDs {
+		d.recent = append(d.recent, key)
+	} else {
+		delete(d.seen, d.recent[d.oldest])
+		d.recent[d.oldest] = key
+		d.oldest = (d.oldest + 1) % recentIDs
+	}
+	d.seen[key] = true
+}
+
+// span selects the oldest unresolved group, never the interruption after
+// an answer. A delegation belongs to the group it observed even if more
+// captions arrive while the final transcript or a receipt is outstanding.
+func (d *dialogue) span() (first, end int) {
+	first = d.cut
+	for first < len(d.turns) && !d.turns[first].input() {
+		first++
+	}
+	end = first
+	for end < len(d.turns) && d.turns[end].input() {
+		end++
+	}
+	return first, end
+}
+
+func (t utterance) input() bool { return !t.Assistant && !t.background && !t.settled }
+
+func (d *dialogue) address() string {
+	first, end := d.span()
+	if first == end {
+		return d.waiting
+	}
+	return d.turns[first].address
+}
+
+// latest returns the last open group. Speech from the live model can
+// interrupt a single human sentence without ending it.
+func (d *dialogue) latest() (first, end int) {
+	end = len(d.turns)
+	for end > d.cut && d.turns[end-1].Assistant {
+		end--
+	}
+	first = end
+	for first > d.cut && d.turns[first-1].input() {
+		first--
+	}
+	return first, end
+}
+
+func (d *dialogue) bind(address string) bool {
+	first, end := d.latest()
+	if first < end {
+		if d.turns[first].address != "" {
+			return false
+		}
+		d.turns[first].address = address
+		return true
+	}
+	// Only the very first signal can precede all transcript evidence.
+	// Do not let a late function call arm an unrelated future turn.
+	if d.answered || d.waiting != "" || d.offered != "" || d.serial != 0 || len(d.turns) != 0 {
+		return false
+	}
+	d.waiting = address
+	return true
+}
+
+// A listening sound does not answer an unfinished request. A later
+// distinct caller item can close the preceding exchange, but the writer
+// still has to wait for every caller final before it may save the lines.
+func (d *dialogue) answer(nextItem bool) {
+	first, end := d.latest()
+	if first == end || d.turns[first].address != "" {
+		return
+	}
+	if !nextItem && slices.ContainsFunc(d.turns[first:end], func(t utterance) bool { return !t.final }) {
+		return
+	}
+	for i := first; i < end; i++ {
+		d.turns[i].settled = true
+	}
+	d.answered = true
+}
+
+func (d *dialogue) ready() bool {
+	first, end := d.span()
+	for _, earlier := range d.turns[d.cut:first] {
+		if !earlier.Assistant && !earlier.final {
+			return false
+		}
+	}
+	found := false
+	for _, t := range d.turns[first:end] {
+		if !t.final {
+			return false
+		}
+		found = found || strings.TrimSpace(t.Text) != ""
+	}
+	return found
+}
+
+// Only the person's words can become a prompt. Failed saves and rejected
+// requests are context, not permission to repeat an action.
+func (d *dialogue) reserve() *voicelink.Call {
+	if d.offered != "" || !d.ready() {
+		return nil
+	}
+	first, end := d.span()
+	var text []string
+	for _, t := range d.turns[first:end] {
+		if line := strings.TrimSpace(t.Text); line != "" {
+			text = append(text, line)
+		}
+	}
+	d.serial++
+	c := &voicelink.Call{CallID: strconv.FormatUint(d.serial, 10), Request: strings.Join(text, "\n")}
+	for _, t := range d.turns[:first] {
+		if strings.TrimSpace(t.Text) != "" {
+			c.History = append(c.History, t.Line)
+		}
+	}
+	d.cut, d.offered = end, c.CallID
+	d.answered = true
+	return c
+}
+
+func (d *dialogue) settle(id string, accepted bool) {
+	if id == "" || d.offered != id {
+		return
+	}
+	if accepted {
+		for _, t := range d.turns[d.skip:d.cut] {
+			d.bytes -= len(t.Text)
+		}
+		d.turns = slices.Delete(d.turns, d.skip, d.cut)
+	} else {
+		for i := d.skip; i < d.cut; i++ {
+			d.turns[i].background = true
+			d.turns[i].recording = nil
+		}
+	}
+	d.offered, d.cut, d.skip = "", 0, 0
+}
+
+func (d *dialogue) hasInput() bool {
+	return slices.ContainsFunc(d.turns[d.cut:], func(t utterance) bool { return t.input() && (!t.final || strings.TrimSpace(t.Text) != "") })
+}
+
+func (d *dialogue) active() bool {
+	return slices.ContainsFunc(d.turns[d.cut:], func(t utterance) bool { return t.active })
+}
+
+// Never expire an open microphone just because the service has asked for
+// work. Once paused, a missing partial invalidates the request but not the
+// surrounding history. A sound without words is not a request.
+func (d *dialogue) expire() (lost bool) {
+	for _, t := range d.turns[d.cut:] {
+		if !t.Assistant && !t.final && strings.TrimSpace(t.Text) != "" {
+			lost = true
+			break
+		}
+	}
+	d.turns = append(d.turns[:d.cut], slices.DeleteFunc(d.turns[d.cut:], func(t utterance) bool {
+		if t.Assistant || t.background || t.final && strings.TrimSpace(t.Text) != "" {
+			return false
+		}
+		d.bytes -= len(t.Text)
+		if t.id != "" {
+			d.remember("item:" + t.id)
+		}
+		return true
+	})...)
+	if lost {
+		for i := d.cut; i < len(d.turns); i++ {
+			if !d.turns[i].Assistant {
+				d.turns[i].settled = true
+			}
+		}
+	}
+	return lost
+}
+
+// finishReply closes exactly the spoken prefix. Caller finals can still
+// replace their own deltas. Never promote the following interruption to work.
+func (d *dialogue) finishReply(r *spokenReply, interrupted bool, keep bool) {
+	end := len(d.turns)
+	start := end
+	for start > d.cut && d.turns[start-1].Assistant && !d.turns[start-1].settled && !d.turns[start-1].background {
+		start--
+		t := &d.turns[start]
+		if !t.final {
+			if t.id != "" {
+				d.remember("item:" + t.id)
+			} else if interrupted {
+				r.interrupted = strings.TrimSpace(t.Text)
+			}
+			if interrupted && !r.audible && keep {
+				d.bytes -= len(t.Text)
+				t.Text = ""
+			}
+			t.final = true
+		}
+		t.settled = true
+	}
+	if start == end && !r.audible {
+		return
+	}
+	d.answer(false)
+}
+
+// Detach a recording at the speaker change, not when a slow database or
+// prompt receipt finally releases the preceding group.
+func (d *dialogue) capture(a *callerAudio) {
+	if a == nil {
+		return
+	}
+	i, end := d.latest()
+	if i < end && d.turns[i].recording == nil && !slices.ContainsFunc(d.turns[i:end], func(t utterance) bool { return !t.final }) {
+		clip := a.take()
+		d.turns[i].recording = &clip
+	}
+}
+
+func (d *dialogue) clip(first, end int) audio.Clip {
+	for i := first; i < end; i++ {
+		if c := d.turns[i].recording; c != nil {
+			d.turns[i].recording = nil
+			return *c
+		}
+	}
+	return audio.Clip{}
+}
+
+// A chat write owns a contiguous settled prefix, not every buffered line.
+// Its receipt must not remove failed context or a newer caller's words.
+func (d *dialogue) exchange() ([]voicelink.Line, audio.Clip) {
+	if d.offered != "" {
+		return nil, audio.Clip{}
+	}
+	start := 0
+	for start < len(d.turns) && d.turns[start].background {
+		start++
+	}
+	var lines []voicelink.Line
+	end := start
+	for end < len(d.turns) {
+		t := d.turns[end]
+		if !t.final || !t.settled || t.recording != nil && len(lines) > 0 {
+			break
+		}
+		if strings.TrimSpace(t.Text) != "" {
+			lines = append(lines, t.Line)
+		}
+		end++
+	}
+	if end == start {
+		return nil, audio.Clip{}
+	}
+	d.skip, d.cut, d.offered = start, end, "conversation"
+	return lines, d.clip(start, end)
+}
+
+func (o TranscriptionOptions) record(ctx context.Context, lines []voicelink.Line, clip audio.Clip) error {
+	if len(lines) == 0 {
+		return nil
+	}
+	// Hangup stops listening, not a save that already owns final words.
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), transcriptGrace)
+	defer cancel()
+	var ref string
+	if len(clip.Samples) > 0 {
+		ref = o.Keep(saveCtx, clip)
+	}
+	return o.Record(saveCtx, lines, ref)
+}
+
+// No more captions can arrive for this connection. Leave any outstanding
+// prompt to its exact receipt. A transport loss must never replay it.
+func (d *dialogue) disconnect(ctx context.Context, o TranscriptionOptions, a *callerAudio) error {
+	if a != nil && !o.PushToTalk && !d.active() {
+		d.capture(a)
+	}
+	if a != nil {
+		a.take()
+	}
+	var lines []voicelink.Line
+	var clip audio.Clip
+	for i := d.cut; i < len(d.turns); i++ {
+		t := &d.turns[i]
+		if !t.final || t.background && o.Record != nil || strings.TrimSpace(t.Text) == "" || o.PushToTalk && !t.settled {
+			continue
+		}
+		lines = append(lines, t.Line)
+		if t.recording != nil {
+			clip.Samples = append(clip.Samples, t.recording.Samples...)
+			clip.Rate = t.recording.Rate
+		}
+	}
+	d.waiting, d.answered, d.seen = "", false, nil
+	d.recent, d.oldest = nil, 0
+	if o.Record != nil {
+		if err := o.record(ctx, lines, clip); err != nil {
+			return err
+		}
+	}
+	for _, t := range d.turns[d.cut:] {
+		d.bytes -= len(t.Text)
+	}
+	d.turns = slices.Delete(d.turns, d.cut, len(d.turns))
+	if o.Record == nil {
+		// No durable writer: retain only the completed lines as quoted context.
+		for _, line := range lines {
+			d.turns = append(d.turns, utterance{Line: line, final: true, background: true})
+			d.bytes += len(line.Text)
+		}
+	}
+	return nil
+}

@@ -288,6 +288,14 @@ must not append the final response or its continuation suffix a second time. See
   24-hour hint must never cause an hours-long local retry sleep. Request/job
   attempt budgets and successful maintenance cadence remain separate.
 
+A direct voice exchange is an independently committed conversation fact.
+A running native request does not yet include it. Before the next request,
+`Session.conversationReader` merges missing dialogue by stable identity and
+committed order. It does not append older dialogue to a new steering event:
+that can reorder an immutable message relative to a tool result. The same
+prefix, byte and recovery checks still apply. The archive keeps its own
+chronology. See `TestVoiceSteeringAcrossToolCheckpoint`.
+
 For an indexed root (`root_archive_heads`, `root_archive_entries`,
 `root_archive_cuts`), a context publication advances the accepted archive cut
 and visible transcript cut in the same transaction. An unresolved incident

@@ -238,3 +238,56 @@ func TestVoiceStreamDeliversItsLastWords(t *testing.T) {
 		t.Errorf("heard %q", heard)
 	}
 }
+
+// A person has one voice. A conversation in a second window takes it over, and
+// the first one ends with a reason. Reading aloud elsewhere does not touch it.
+func TestVoiceConversationMovesToTheNewestWindow(t *testing.T) {
+	server := voiceServer(t)
+	client, id := voiceRuntimeClient(t, server.URL)
+	open := func(activity string) *coreclient.VoiceStream {
+		t.Helper()
+		stream, err := client.OpenVoice(t.Context(), id, voicelink.Start{Activity: activity, Engine: setting.VoiceEngineRelay})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = stream.Close() })
+		if m, err := stream.Recv(); err != nil || m.Ready == nil {
+			t.Fatalf("first message %+v, %v", m, err)
+		}
+		return stream
+	}
+	fault := func(stream *coreclient.VoiceStream) <-chan string {
+		ended := make(chan string, 1)
+		go func() {
+			for {
+				m, err := stream.Recv()
+				if err != nil || m.Fault != "" {
+					ended <- m.Fault
+					return
+				}
+			}
+		}()
+		return ended
+	}
+	first := fault(open(voicelink.ActivityConverse))
+	open(voicelink.ActivitySpeak)
+	select {
+	case reason := <-first:
+		t.Fatalf("reading aloud ended the conversation: %q", reason)
+	case <-time.After(100 * time.Millisecond):
+	}
+	second := fault(open(voicelink.ActivityConverse))
+	select {
+	case reason := <-first:
+		if !strings.Contains(reason, "another window") {
+			t.Fatalf("the first conversation ended with %q", reason)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("two conversations listen to one person")
+	}
+	select {
+	case reason := <-second:
+		t.Fatalf("the new conversation ended: %q", reason)
+	case <-time.After(100 * time.Millisecond):
+	}
+}

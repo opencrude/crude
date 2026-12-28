@@ -182,6 +182,9 @@ type Agent struct {
 	// inputs require another model step.
 	SealRuntimeMessages   func(context.Context) error
 	ResumeRuntimeMessages func()
+	// RefreshConversation incorporates independently committed dialogue at
+	// the request boundary. It must not change an accepted request prefix.
+	RefreshConversation func([]provider.ChatMessage) ([]provider.ChatMessage, error)
 	// Runtime notices are admitted at model-request boundaries. Preparation
 	// borrows the active context, without the system message, for deduplication.
 	// Human steering uses the separately fenced runtime-message lane.

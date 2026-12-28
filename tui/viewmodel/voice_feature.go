@@ -2,6 +2,9 @@ package viewmodel
 
 import (
 	"context"
+	"encoding/json"
+	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -9,12 +12,14 @@ import (
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/core/shellport"
 	"crude/internal/audiodevice"
 	"crude/tui/rendering"
+	"crude/tui/screens/confirmation"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/shellfooter"
 	"crude/tui/ui"
@@ -25,6 +30,7 @@ import (
 	"crude/types/statuscenter"
 	"crude/types/voicelink"
 	"crude/workspace"
+	"crude/workspace/transcript"
 )
 
 // voiceFeature is the shell state of the one voice activity that can run:
@@ -79,15 +85,66 @@ type voiceFeature struct {
 	sent int
 	// waiting is true from a spoken prompt until the agent's reply ends.
 	waiting bool
-	// progress and progressAt are the last agent status told to a live
-	// speech model, which hears a new one at most every voiceProgressEvery.
-	progress   string
-	progressAt time.Time
+	// follows is true from the first spoken prompt to the end of the call. The
+	// agent then says each of its messages, told and toldTurn being the last.
+	follows  bool
+	told     string
+	answered bool // the agent said something since the last spoken prompt
+	toldTurn uint64
+	// asked is the request on the screen that the voice told the person about.
+	// unread is what they said since, while its meaning is not known, and
+	// readings counts how often Crude asked for that meaning.
+	asked    string
+	unread   voiceWords
+	readings uint64
+	notes    []string // from other agents, for the agent with the next words
+	// work is the state of the agent's work that the live speech model knows,
+	// told at workAt and checked at workSeen.
+	work             prompt.VoiceWork
+	workAt, workSeen time.Time
 }
 
-// voiceProgressEvery spaces the agent statuses a live speech model hears,
-// so it can answer "how is it going" without being flooded.
-const voiceProgressEvery = 15 * time.Second
+// A live speech model hears each start, stop and wait of the work at once,
+// and other changes at most every voiceWorkEvery. It must never guess when
+// the person asks what the agent does.
+const (
+	voiceWorkCheck = time.Second
+	voiceWorkEvery = 6 * time.Second
+)
+
+// tellVoiceWork gives the live speech model the true state of the work.
+func (m *App) tellVoiceWork(now time.Time) {
+	v := &m.voice
+	if v.activity != voicelink.ActivityConverse || v.call == nil || v.status.Ready.Engine != voicelink.EngineRealtime || now.Sub(v.workSeen) < voiceWorkCheck {
+		return
+	}
+	v.workSeen = now
+	view := m.ws.AgentActivity(v.agentID)
+	work := prompt.VoiceWork{Active: view.Active, Doing: view.Status.Detail}
+	switch view.Status.Phase {
+	case statuscenter.AgentApproval:
+		work.Waits = "their yes or no to your request for approval"
+	case statuscenter.AgentQuestion:
+		work.Waits = "their answer to your question"
+	case statuscenter.AgentNeedsAttention:
+		work.Waits = "a decision on the screen after a problem"
+	}
+	if plan := view.Plan; plan != nil {
+		work.Done, work.Skipped, work.Cancelled, work.Total = plan.Completed, plan.Skipped, plan.Cancelled, plan.Total
+		if len(plan.Current) > 0 {
+			work.Step = plan.Current[0].Text
+		} else if plan.Next != nil {
+			work.Step = plan.Next.Text
+		}
+	}
+	first := v.workAt.IsZero()
+	turned := work.Active != v.work.Active || work.Waits != v.work.Waits
+	if !first && (work == v.work || !turned && now.Sub(v.workAt) < voiceWorkEvery) {
+		return
+	}
+	v.work, v.workAt = work, now
+	v.post(func(c *voicecall.Call) { c.Progress(work.String()) })
+}
 
 // voiceStatusMsg and voiceSpokeMsg come from the call's goroutine.
 type voiceStatusMsg struct {
@@ -103,7 +160,7 @@ func (v *voiceFeature) running() bool { return v.activity != "" || v.reading != 
 // idle is the state without a call. It keeps what outlives one.
 func (v *voiceFeature) idle() voiceFeature {
 	return voiceFeature{seq: v.seq, submission: v.submission, autoAgent: v.autoAgent, autoTurn: v.autoTurn,
-		jobs: v.jobs, queue: v.queue, lastJob: v.lastJob, replies: v.replies, resume: v.resume, resumeAgent: v.resumeAgent}
+		unread: v.unread, readings: v.readings, jobs: v.jobs, queue: v.queue, lastJob: v.lastJob, replies: v.replies, resume: v.resume, resumeAgent: v.resumeAgent}
 }
 
 type voiceSpokeMsg struct {
@@ -404,7 +461,9 @@ func (m *App) applyVoiceStatus(msg voiceStatusMsg) tea.Cmd {
 	m.voice.status = msg.status
 	var answer tea.Cmd
 	if opened {
+		m.tellVoiceWork(time.Now())
 		m.resumeVoiceReply()
+		m.sayAgentPrompt("")
 		answer = m.voiceOpened()
 	}
 	if msg.status.Ended {
@@ -460,21 +519,9 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 		m.stopVoice()
 		return nil
 	}
-	// Do not let a delayed worker use a replacement hand-off ID. A new
-	// request can steer the same turn while its predecessor still waits.
-	if previous := m.voice.handoff; previous != "" && m.voice.waiting {
-		m.voice.post(func(c *voicecall.Call) {
-			c.Replied(previous, "A newer spoken request arrived. The agent is still working.")
-		})
-	}
+	// The core retires the previous voice return address on a new turn.
 	m.voice.handoff = msg.spoken.CallID
 	m.voice.saidBefore = m.voice.status.Said
-	m.voice.before = node.State.TurnIdentity.Generation
-	m.voice.prefix, _ = node.State.Messages.AssistantText(m.voice.before)
-	m.voice.pending = true
-	m.voice.promptID = ""
-	m.voice.turn, m.voice.sent, m.voice.waiting = 0, 0, true
-	m.voice.progress, m.voice.progressAt = "", time.Time{}
 	input := provider.UserInput{Text: text, Origin: provider.OriginHuman, ContextParts: []string{prompt.VoiceInputNote}}
 	if len(msg.spoken.History) != 0 {
 		var dialogue prompt.VoiceDialogue
@@ -487,7 +534,178 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 		input.ReferenceIDs = []string{msg.spoken.Voice}
 		input.ContextParts = append(input.ContextParts, prompt.VoiceHeardNote)
 	}
-	cmd := m.submitPreparedInput(m.voice.agentID, input, 0)
+	input.ContextParts = append(input.ContextParts, m.voice.notes...)
+	m.voice.notes = nil
+	state := m.voicePrompt()
+	if state == nil || state.request.blockID != m.voice.asked {
+		return m.sendSpeech(input)
+	}
+	// Their words can hold more than the answer, or no answer at all, so the
+	// agent gets them too.
+	input.ContextParts = append(input.ContextParts, prompt.VoiceDuringRequest(m.askerName(state.request.agentID)))
+	return tea.Batch(m.sendSpeech(input), m.readVoiceAnswer(state, text))
+}
+
+// voiceWords are the words that can answer the request blockID.
+type voiceWords struct {
+	blockID string
+	said    []string
+}
+
+// voiceAnswerMsg is what the person's words mean for the request blockID.
+type voiceAnswerMsg struct {
+	blockID string
+	reading uint64
+	answer  voicelink.Answer
+	err     error
+}
+
+// voicePrompt is the open request that the person on the call can answer: of
+// the agent they talk with, or else of another agent.
+func (m *App) voicePrompt() (state *agentPromptState) {
+	for _, candidate := range m.agents.prompts {
+		if m.askerName(candidate.request.agentID) == "" {
+			return candidate
+		}
+		if state == nil {
+			state = candidate
+		}
+	}
+	return state
+}
+
+// askerName is the name of an agent that is not on the call, or empty.
+func (m *App) askerName(id string) string {
+	if id == m.voice.agentID || m.ws.SessionForAgent(id) == m.ws.SessionForAgent(m.voice.agentID) {
+		return ""
+	}
+	if node := m.ws.AgentMgr().Node(id); node != nil && node.Label != "" {
+		return node.Label
+	}
+	return "Another agent"
+}
+
+// readVoiceAnswer finds out if said answers the request. A person can correct
+// themselves faster than the first answer is read, so a later reading takes all
+// the words that are not read yet, and only the last one counts.
+func (m *App) readVoiceAnswer(state *agentPromptState, said string) tea.Cmd {
+	host, ok := m.ws.(shellport.VoiceHost)
+	if !ok {
+		return nil
+	}
+	v, blockID := &m.voice, state.request.blockID
+	if v.unread.blockID != blockID {
+		v.unread = voiceWords{blockID: blockID}
+	}
+	v.unread.said = append(v.unread.said, said)
+	v.readings++
+	reading := v.readings
+	q := voicelink.Question{Text: state.request.spoken(m.askerName(state.request.agentID)), Heard: v.status.Said, Said: strings.Join(v.unread.said, "\n")}
+	if state.question != nil {
+		q.Items = state.question.Spoken()
+	} else {
+		for _, c := range state.confirmation.Details().Choices() {
+			if c.ID != confirmation.ChoiceAutoReview {
+				q.Choices = append(q.Choices, voicelink.Choice{ID: c.ID, Means: c.Label})
+			}
+		}
+	}
+	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+		answer, err := host.ReadVoiceAnswer(ctx, q)
+		return voiceAnswerMsg{blockID: blockID, reading: reading, answer: answer, err: err}
+	})
+}
+
+// applyVoiceAnswer answers the request as the screen does, also when the call
+// ended meanwhile.
+func (m *App) applyVoiceAnswer(msg voiceAnswerMsg) {
+	if msg.reading != m.voice.readings {
+		return // they said more since
+	}
+	m.voice.unread = voiceWords{}
+	i := slices.IndexFunc(m.agents.prompts, func(s *agentPromptState) bool { return s.request.blockID == msg.blockID })
+	if i < 0 {
+		return // answered on the screen meanwhile
+	}
+	state := m.agents.prompts[i]
+	switch {
+	case msg.answer.Choice != "":
+		m.resolvePromptConfirmation(state.confirmation, msg.answer.Choice)
+	case len(msg.answer.Items) != 0:
+		m.resolveAgentQuestion(state.question, state.question.SpokenResult(msg.answer.Items), false)
+	case m.askerName(state.request.agentID) != "":
+		// They went on with their own agent. The request stays on the screen.
+	case msg.err != nil:
+		m.sayAgentPrompt("I could not understand your answer. ")
+	default:
+		m.sayAgentPrompt("I heard you and I will get to it after your answer. ")
+	}
+}
+
+// sayAgentPrompt asks the person on a call for the answer that the agent waits
+// for: once by itself, and again after words that do not answer it.
+func (m *App) sayAgentPrompt(first string) {
+	v := &m.voice
+	if v.call == nil || v.activity != voicelink.ActivityConverse || v.status.Ready.Engine == "" {
+		return
+	}
+	state := m.voicePrompt()
+	if state == nil || first == "" && v.asked == state.request.blockID {
+		return
+	}
+	v.asked = state.request.blockID
+	text := first + state.request.spoken(m.askerName(state.request.agentID))
+	v.post(func(c *voicecall.Call) { c.Report(text) })
+}
+
+// passOn lets the voice on the call tell the person what another agent says.
+func (m *App) passOn(id, text string) {
+	name := m.askerName(id)
+	m.voice.notes = append(m.voice.notes, prompt.VoicePassedOn(name, id, text))
+	m.voice.post(func(c *voicecall.Call) { c.Report(name + " asks me to tell you: " + text) })
+}
+
+// spoken is the request as the voice asks it, for the agent called name or
+// for the agent of the voice itself.
+func (r agentPromptRequest) spoken(name string) string {
+	needs, has := "I need", "I have"
+	if name != "" {
+		needs, has = name+" needs", name+" has"
+	}
+	if r.kind == agentPromptQuestions {
+		var items []voicelink.Item
+		_ = json.Unmarshal([]byte(r.questionsJSON), &items)
+		var b strings.Builder
+		b.WriteString(has + " a question for you.")
+		for _, item := range items {
+			b.WriteString(" " + item.Question)
+			if len(item.Options) > 0 {
+				b.WriteString(" The options are: " + strings.Join(item.Options, "; ") + ".")
+			}
+		}
+		return b.String()
+	}
+	text := needs + " your approval. " + r.question
+	if r.target != "" && !strings.Contains(r.question, r.target) {
+		text += " " + ansi.Truncate(r.target, 300, "…")
+	}
+	return text
+}
+
+// sendSpeech submits what the person said as their prompt.
+func (m *App) sendSpeech(input provider.UserInput) tea.Cmd {
+	node := m.ws.AgentMgr().Node(m.voice.agentID)
+	m.voice.before = node.State.TurnIdentity.Generation
+	m.voice.prefix, _ = node.State.Messages.AssistantText(m.voice.before)
+	m.voice.pending = true
+	m.voice.promptID = ""
+	m.voice.turn, m.voice.sent, m.voice.waiting = 0, 0, true
+	if !m.voice.follows || m.voice.status.Ready.Engine == voicelink.EngineRelay {
+		m.voice.follows, m.voice.toldTurn = true, m.voice.before
+		m.voice.unspoken(node.State.Messages, math.MaxUint64) // written before the person spoke
+	}
+	m.voice.answered = false
+	cmd := m.admitInput(m.voice.agentID, input, 0)
 	if cmd == nil {
 		m.voiceSubmissionFailed()
 		return nil
@@ -504,7 +722,9 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 func (m *App) voiceSubmissionFailed() {
 	m.voice.waiting, m.voice.pending = false, false
 	id := m.voice.handoff
-	m.voice.post(func(c *voicecall.Call) { c.Replied(id, "The message did not reach the agent. Check the chat.") })
+	m.voice.post(func(c *voicecall.Call) {
+		c.Replied(id, "I could not confirm delivery. Check the chat before you try again.")
+	})
 }
 
 // Admissions and replica publications travel independently. Only the exact
@@ -512,6 +732,9 @@ func (m *App) voiceSubmissionFailed() {
 // person can switch how they take turns in between, so the submission and not
 // the call identifies the prompt.
 func (m *App) voiceAdmission(msg inputAdmissionMsg) {
+	if msg.voiceSubmission == 0 {
+		m.tellTypedPrompt(msg)
+	}
 	if msg.voiceSubmission == 0 || !m.voice.pending || msg.voiceSubmission != m.voice.submission || m.voice.agentID != msg.agentID {
 		return
 	}
@@ -536,6 +759,21 @@ func (m *App) voiceAdmission(msg inputAdmissionMsg) {
 	default:
 		m.voiceSubmissionFailed()
 	}
+}
+
+// tellTypedPrompt lets the live speech model know what the person typed during
+// the call. The work state goes after it, because a new connection gets the
+// last note again.
+func (m *App) tellTypedPrompt(msg inputAdmissionMsg) {
+	v := &m.voice
+	if v.call == nil || v.activity != voicelink.ActivityConverse || v.status.Ready.Engine != voicelink.EngineRealtime || v.agentID != msg.agentID ||
+		msg.result.Status == workspace.InputAdmissionRejected || msg.input.EffectiveOrigin() != provider.OriginHuman || strings.TrimSpace(msg.input.Text) == "" {
+		return
+	}
+	text := msg.input.Text
+	v.post(func(c *voicecall.Call) { c.Typed(text) })
+	v.workAt, v.workSeen = time.Time{}, time.Time{}
+	m.tellVoiceWork(time.Now())
 }
 
 // followVoiceReply streams only the new part of the addressed reply. It
@@ -565,26 +803,41 @@ func (m *App) followVoiceReply(agentID string, done bool) tea.Cmd {
 		}
 		return nil
 	}
-	if m.voice.call == nil || !m.voice.waiting || m.voice.pending || agentID != m.voice.agentID {
+	// Send transitions before speaking about them, even on a connected
+	// shell with no animation ticks. Do not query full activity per token.
+	if agentID == m.voice.agentID && m.voice.call != nil && (done || node.IsActive() != m.voice.work.Active || node.State.PendingBlockID != "" || node.State.Recovery.ID != "") {
+		m.voice.workSeen = time.Time{}
+		m.tellVoiceWork(time.Now())
+	}
+	if m.voice.call == nil || agentID != m.voice.agentID {
 		return nil
 	}
-	if m.voice.promptID != "" {
-		row, ok := node.State.Messages.Message(m.voice.promptID)
-		if !ok || row.PendingSteering {
-			return nil
+	answers := m.voiceAnswers(node.State.Messages, generation)
+	ended := answers && (done || generation != m.voice.turn)
+	// A live speech model takes whole messages, so the person hears each one
+	// while the work goes on. A relay speaks an answer as it streams.
+	if m.voice.follows && (m.voice.status.Ready.Engine == voicelink.EngineRealtime && m.voice.sent == 0 || !m.voice.waiting) {
+		running := generation
+		if done {
+			running = math.MaxUint64
 		}
-		if row.LifecyclePhase == conversation.InputCancelled {
-			m.voiceSubmissionFailed()
-			return nil
-		}
-		if m.voice.turn == 0 {
-			m.voice.turn = row.TurnGeneration
-			if m.voice.turn == 0 && node.State.Messages.LastPromptID() == m.voice.promptID && generation > m.voice.before {
-				m.voice.turn = generation
+		text := m.voice.unspoken(node.State.Messages, running)
+		switch {
+		case ended:
+			if text == "" && !m.voice.answered {
+				text = "I have no reply to read. Check the chat."
 			}
+			m.voice.waiting = false
+			m.voice.autoAgent, m.voice.autoTurn = agentID, m.voice.turn
+			id := m.voice.handoff
+			m.voice.post(func(c *voicecall.Call) { c.Replied(id, text) })
+		case text != "":
+			m.voice.answered = true
+			m.voice.post(func(c *voicecall.Call) { c.Report(text) })
 		}
+		return nil
 	}
-	if m.voice.turn == 0 || generation < m.voice.turn {
+	if !answers {
 		return nil
 	}
 	all, last := node.State.Messages.AssistantText(m.voice.turn)
@@ -599,18 +852,14 @@ func (m *App) followVoiceReply(agentID string, done bool) tea.Cmd {
 		m.voice.post(func(c *voicecall.Call) { c.Speak(part) })
 		m.voice.sent = len(all)
 	}
-	if !done && generation == m.voice.turn {
-		status := node.State.Status
-		if m.voice.status.Ready.Engine == voicelink.EngineRealtime && status != "" && status != m.voice.progress && time.Since(m.voice.progressAt) >= voiceProgressEvery {
-			m.voice.progress, m.voice.progressAt = status, time.Now()
-			m.voice.post(func(c *voicecall.Call) { c.Progress(status) })
-		}
+	if !ended {
 		return nil
 	}
 	m.voice.waiting = false
+	m.voice.unspoken(node.State.Messages, math.MaxUint64) // this answer covers them
 	m.voice.autoAgent, m.voice.autoTurn = agentID, m.voice.turn
 	if last == "" {
-		last = "The agent finished without a reply."
+		last = "I have no reply to read. Check the chat."
 	}
 	if m.voice.status.Ready.Engine == voicelink.EngineRealtime && m.voice.sent > 0 && m.voice.sent < len(all) {
 		last = all[m.voice.sent:] // an earlier call said the start
@@ -618,6 +867,48 @@ func (m *App) followVoiceReply(agentID string, done bool) tea.Cmd {
 	id := m.voice.handoff
 	m.voice.post(func(c *voicecall.Call) { c.Replied(id, last) })
 	return nil
+}
+
+// voiceAnswers reports whether the agent works on the last spoken prompt, and
+// finds the turn that answers it.
+func (m *App) voiceAnswers(messages *transcript.Conversation, generation uint64) bool {
+	v := &m.voice
+	if !v.waiting || v.pending {
+		return false
+	}
+	if v.promptID != "" {
+		row, ok := messages.Message(v.promptID)
+		if !ok || row.PendingSteering {
+			return false
+		}
+		if row.LifecyclePhase == conversation.InputCancelled {
+			m.voiceSubmissionFailed()
+			return false
+		}
+		if v.turn == 0 {
+			v.turn = row.TurnGeneration
+			if v.turn == 0 && messages.LastPromptID() == v.promptID && generation > v.before {
+				v.turn = generation
+			}
+		}
+	}
+	return v.turn != 0 && generation >= v.turn
+}
+
+// unspoken takes the agent's messages that the person did not hear. Text of
+// the running turn that can still grow waits. Cut text is never spoken.
+func (v *voiceFeature) unspoken(messages *transcript.Conversation, running uint64) string {
+	var words []string
+	for _, r := range messages.RepliesAfter(v.toldTurn, v.told) {
+		if over := r.Turn < running; !over && !r.Whole {
+			break
+		}
+		v.told, v.toldTurn = r.ID, r.Turn
+		if !r.Incomplete {
+			words = append(words, r.Text)
+		}
+	}
+	return strings.Join(words, "\n\n")
 }
 
 // voiceFooterSegment shows the running activity in the footer; a click
@@ -633,6 +924,7 @@ func (m *App) voiceFooterSegment() (shellfooter.Segment, bool) {
 		voicelink.StateTranscribing: "Writing down",
 		voicelink.StateThinking:     "Working",
 		voicelink.StateSpeaking:     "Speaking",
+		voicelink.StateReconnecting: "Connection lost, connecting again",
 	}[s.State]
 	switch {
 	case m.voice.job != nil:

@@ -3,6 +3,13 @@
 > Status: Current reference for spoken conversations, dictation, reading
 > aloud, the agent voice tools, the voice catalog and the voice stream.
 
+**Talk is the agent’s ears and mouth.** It is not a second assistant. The
+person speaks directly to the agent in the active tab. The live voice can
+answer ordinary conversation from shared context without a coding run.
+Work, changes of plan, uncertain facts and tool use belong to the same
+agent's normal execution path, with its permissions and receipts. Both
+speak as one person. There is no additional send step in hands-free mode.
+
 Crude listens and speaks with the accounts the person already connected. A
 person who adds a ChatGPT sign-in, an OpenAI, Gemini, Mistral, OpenRouter,
 xAI, Groq, Alibaba, MiniMax, DeepSeek, Xiaomi, Z.AI or Ollama account, or any
@@ -51,18 +58,27 @@ runs without the panel, the footer shows a pill with its state and the last
 words heard or said. A click on the pill stops it.
 
 A push-to-talk turn ends after 10 minutes: it is sent, or the conversation stops
-when nobody spoke. The shell sends sound and the end of the turn in one order,
-so no last word is lost, and it drops the rest of a reply that the person
-interrupted, however late it arrives. A new push-to-talk turn waits for
+when nobody spoke. Send records the device sample position. It waits for the echo filter to
+reach that position before it sends the end marker. Later samples are not
+part of this turn. This protects the last word already captured. It cannot
+guarantee the speech service recognizes it. A new push-to-talk turn waits for
 queued speech, not trailing silence. The shell checks when audio was captured,
 not when the echo filter returned it. Samples from the reply cannot enter the
 new turn. If the agent speaks before **Send**, Crude pauses recording and
 keeps the words already recorded. Residual sound below the speech floor
 alone cannot send a turn.
 
-Speech can be interrupted: in a hands-free conversation the person talks
-over a reply and it stops at once. For models that support it, Crude
-reports how much of the reply the person heard.
+In a hands-free call the microphone can pause the speaker before captions
+arrive. Crude holds up to two seconds while it checks for speech. Room
+noise alone does not discard the answer. A confirmed interruption stops
+playback. The shell reports how much of this reply reached the device,
+not the opening cue or the reply before it.
+
+Work reports wait for 700 ms of quiet. After a false interruption, replay
+a report cut in its first two seconds. Later, use completed spoken sentences
+to find where to resume. New words and **Hush** take precedence. These
+choices adapt [Jarvis §3.3.1](https://arxiv.org/abs/2610.07506) for one
+caller. They do not classify short words as listening sounds by spelling.
 
 ## Engines
 
@@ -71,13 +87,11 @@ A conversation runs one of two ways (Settings → Voice → Conversation):
 A ChatGPT sign-in alone covers every job: live conversation, speech and
 listening. Automatic uses it with no other choice.
 
-- **Live speech model** (`realtime`): a streaming speech model hears and
-  answers the person. Work that needs the project goes to the agent through
-  the hand-off tool `ask_agent` (`agent/prompt/voice.go`). Crude builds the request from the caller’s transcript, not the tool argument.
-  The shell submits it to the agent, sends quiet progress if the
-  protocol accepts it, and answers the hand-off with the agent's
-  last reply. The model then speaks the answer.
-- **Agent's own model** (`relay`): Crude detects each turn of the person
+- **Live audio** (`realtime`): one full-duplex connection carries speech in
+  both directions. The live service can respond immediately. A delegation
+  signals work and supplies a return address, not the person's words. Crude
+  builds the request from caller transcripts, never from tool arguments.
+- **Separate services** (`relay`): Crude detects each turn of the person
   (`internal/audio` voice activity detection), transcribes it, submits it to
   the agent with a note that it is speech (`prompt.VoiceInputNote`), and reads
   the agent's reply aloud sentence by sentence as it streams. The agent works
@@ -95,22 +109,60 @@ starts and stops) or **push to talk** (the person ends each turn).
 
 ### What reaches the agent
 
-In live speech, the voice service signals **when** it needs the agent. It does
-not write the person's request. Crude tracks input and output separately, in
-order of onset, even when they overlap. It waits for the caller's final words
-without pausing the audio. The current spoken request appears in chat. Earlier
-exchanges since the last accepted request are quoted by speaker in private turn
-context, not replayed as separate requests. An assistant's spoken suggestion is
-not a user instruction. A correction can steer an agent that is still working.
-The shell acknowledges the exact hand-off at prompt admission, not playback.
-Stopping the call discards unsent speech. It does not start work.
+A live call to a root agent starts from the session's project instructions
+and visible conversation, not just the messages currently on the screen.
+The selected live service receives this text even if its account differs
+from the coding model's. Private reasoning, tool payloads, and attachment
+bytes are not included in that history. A service can impose its own limit
+or shorten history. Separate services do not receive this project context.
+
+The session retains the full conversation. ChatGPT sign-in has a smaller
+startup view. Crude sends up to 128 items and 26 KiB of text. If only the
+item count overflows, it quotes older lines by speaker in one earlier chat
+item. For a larger history it keeps the newest messages and some opening
+context, in order. With delegation, it tells the service to check missing
+facts in the session. It does not put chat or private recovery snapshots in
+the system prompt. Other services do not inherit this limit.
+
+This is a tested configuration, not a tokenizer guarantee. The [public Live
+API](https://developers.openai.com/api/docs/guides/live-conversations)
+documents 128 messages and 8,192 tokens. The separate sign-in API recalled
+both ends of 128 short rows, refused a 130-row offer and lost facts in two
+larger inputs. In a 400-line test, a speaker-tagged history item plus recent
+turns (about 25 KiB) recovered both facts. Instructions alone did not.
+
+A final caption ends recognition for one item. It does not start work.
+The service can ask for work before the caller finishes. Crude binds that
+signal to the open group of caller items. It does not use generated tool
+arguments as speech. A new onset can extend an unfinished request, but a
+reply separates the request from the caller's next interruption. An explicit
+push-to-talk Send uses the recorded turn. If the service neither answers nor
+asks for work, Crude prompts it once and offers recovery. A timer never turns
+a partial caption into a request. The speech clock protects unfinished words;
+steady room noise cannot hold a finished request indefinitely.
+
+`Session.RecordVoiceDialogue` saves direct exchanges on idle and working
+roots. Chat rows and the model context commit in one transaction, by speaker,
+without starting a run. A completed exchange need not wait for a later
+utterance to finish. A disconnected call can keep final words without a
+reply. An unanswered partial is not a final. While a native run works, the
+next request reads newly committed lines in their original positions. A
+steering event does not carry its own copy of this history.
+
+Work uses normal input admission. The shell acknowledges the exact request
+at admission, not playback. A failed save leaves the words available as
+quoted context in the call. A rejected request is not resubmitted. A result
+that arrives during someone else's speech waits for a pause. A new work
+request supersedes the older return address. Playback does not duplicate
+an existing answer in chat. Stop closes the microphone without starting
+work. Children and services with no history channel do not have the same
+context as a connected root.
 
 **Send your voice** applies to live and relay calls. With it on, a model and
 protocol that accept WAV get a recording of the caller's speech as well. The
 recording is a session attachment, not a second transcription request. There
 is no recording for Incognito, a text-only model or when the setting is off.
-The text remains usable if the recording cannot be sent. To bypass the live
-model's decision to hand off a request, choose **Agent's own model**. Use
+The text remains usable if the recording cannot be sent. Use
 **Push to talk** to set the exact end of a long request yourself.
 
 Design references: [GPT-Live client delegation](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=client),
@@ -120,6 +172,43 @@ and [Pipecat turn detection](https://docs.pipecat.ai/pipecat/learn/speech-input)
 The ChatGPT sign-in wire below is distinct from the public Live API. In a
 scripted WebRTC call a hand-off preceded the final input transcript by 654 ms;
 the first output words arrived between those events.
+
+### What the interaction tests measure
+
+[Talk acceptance](../guides/validation.md#talk-timing-recognition-and-intent)
+separates the audio, timing and work checks. These are design references,
+not head-to-head scores:
+
+- [Orca capture](https://github.com/stablyai/orca/blob/2bad40e9abb97a9fe02395b2da613b1dbb8acd08/mobile/src/dictation/recording/mobile-dictation-finish.ts)
+  drains capture before finishing. Crude uses a sample boundary rather than
+  adding a fixed recording tail. Orca dictation is different from its
+  [community voice add-on](https://github.com/skyshab/orca-voice-mode/blob/bd6479dedd2aaf6cfc21885693beb04dd4605462/helper/src/voiced.py).
+- [LiveKit](https://github.com/livekit/agents/blob/a1e3c415fa81fb5f2dee61e68ea5eca2fa58fe61/livekit-agents/livekit/agents/voice/agent_activity.py)
+  ties interrupted speech to its owner.
+  [Pipecat](https://github.com/pipecat-ai/pipecat/blob/7d96b511273d93a84ba1a1c762a89ea3a70477e1/src/pipecat/pipeline/llm_with_backend/connector.py)
+  separates recording a result from speaking it. An interruption can end
+  playback without cancelling the task or erasing its result.
+- [Hermes](https://github.com/NousResearch/hermes-agent/blob/6035f83cb961440f22166164a3ca879b63b5fd16/speech/voice/live_delegation.py)
+  tracks running requests and steering. Crude uses prompt admission receipts,
+  not text similarity, to identify work.
+- [Full-Duplex-Bench](https://arxiv.org/abs/2604.04847) and the
+  [voice evaluation guide](https://developers.openai.com/cookbook/examples/audio/voice_agent_evaluation)
+  distinguish completion, interruption and latency. Test a new turn while
+  the previous result is still in flight, not just alternating lines.
+- Developers describe [triage in short spoken reports](https://news.ycombinator.com/item?id=51035303)
+  and [explaining a project at length](https://news.ycombinator.com/item?id=49353488).
+  Keep answers easy to interrupt, but preserve long input. Conversation
+  research on [timing](https://pmc.ncbi.nlm.nih.gov/articles/PMC2705608/),
+  [repair](https://doi.org/10.1371/journal.pone.0136100) and
+  [responsive listening](https://doi.org/10.1038/s44271-025-00342-2)
+  motivates asking about the missing part, not guessing. It does not
+  establish a single correct pause length or prove user satisfaction.
+- Incident shapes: [undelivered speech](https://github.com/openai/codex/issues/59635),
+  [late answers](https://github.com/openai/codex/issues/67764),
+  [cut-off endings](https://github.com/anthropics/claude-code/issues/103080),
+  [lost beginnings](https://github.com/anthropics/claude-code/issues/43240),
+  [false interruptions](https://github.com/livekit/agents/issues/7063) and
+  [phantom partials](https://github.com/livekit/agents/issues/8936).
 
 ## Settings
 
@@ -180,6 +269,66 @@ A bad network loses, repeats and reorders the packets of a WebRTC call.
 60 ms, only while one is missing. The Opus decoder then fills the gap from the
 sound before it, up to 100 ms. Without a gap no packet waits.
 
+### When the network breaks
+
+A live conversation outlives its connection (`voice.Durable`). A heartbeat on
+the socket and short ICE limits help detect a silent network loss.
+The conversation then opens a new connection by itself, with the shared retry
+rules, for at most two minutes. The microphone stays open, the shell shows
+**Connection lost. Connecting again…**, and the voice says when it is back.
+
+- The connection waits up to five seconds for final words (`Event.Saved`).
+  It then reads the project instructions and the current chat again.
+- The dialogue and its hand-offs stay the same. The agent goes on with its
+  work. A result that arrives during the gap is told on the next connection.
+- What the person says during the gap reaches no service, no chat and no
+  recording. The voice says so.
+- `voice.Lost` decides. The proof is on permanence: a refused account, a
+  policy or a proxy ends the conversation at once with the reason.
+
+### What the voice knows about the work
+
+The shell supplies the work state, what it waits for and the open plan step
+(`App.tellVoiceWork`, `prompt.VoiceWork`). It sends the opening state and
+checks for changes on turn transitions and once a second during a live
+call. Other changes go at most once every six seconds. This is context,
+not a spoken report. A cancelled step does not count as completed work.
+
+From the first spoken request to the end of the call, the voice also says
+each message that the agent writes (`voiceFeature.unspoken`):
+
+- A message is spoken when its text is whole, while the work goes on. It goes
+  as `Up.Interim`, so the return address of the request stays open for the
+  result. Each message is spoken once. A cut message is not spoken.
+- The same is true for a later turn, for example after a background command
+  or a typed message.
+- What the person types during the call goes to the live model as a silent
+  note (`Up.Typed`). The agent answers it.
+- An approval or a question blocks the agent. The voice asks it at once, and
+  the person answers by voice or on the screen. `prompt.VoiceAnswerSystem`
+  lets the Errand model read the words, in any wording and language
+  (`Workspace.PrepareVoiceAnswer`). The shell then gives that answer as a
+  click does, for each kind of request. The answer belongs to the request
+  that was open when the person spoke. If the words do not answer it, the
+  voice asks again.
+- The agent gets what the person says meanwhile at once, as a note to the
+  running work, and reads it after the answer. If they say more before Crude
+  read the first words, one reading takes all of them. So a correction wins.
+
+### One voice for several agents
+
+A person talks with one voice at a time:
+
+- `core.voiceFloor`: a new conversation, in any window or on any device,
+  takes the floor. The one before ends and says that it moved.
+- When another agent needs an approval or has a question during a call, the
+  voice on the call tells the person, with the name of that agent. A spoken
+  answer decides it. If the words are not an answer, the request stays on the
+  screen and the voice does not ask again.
+- `voice.say` and `voice.ask` of another agent go through the voice on the
+  call (`App.passOn`). The agent on the call sends an answer back with
+  `agent_send`. No second voice speaks and no second microphone opens.
+
 OpenAI's REST speech models retire on 2027-01-06, so OpenAI speech uses an
 out-of-band response of a realtime session. Long text is split at sentence
 ends to fit `max_text`; long recordings are split at their quietest moment to
@@ -225,8 +374,8 @@ remains GPT Realtime 2.1 mini.
 
 A model can override the dialect of its service. The `duplex` dialect sends
 one setup with low reasoning effort, then microphone sound and hand-off
-results only. It accepts no prior text turns, progress messages or other
-unsolicited text. It transcribes the caller and owns replies and interruptions.
+results only. It does not accept separate prior-turn messages, so Crude quotes the
+conversation by role in its setup. It takes no unsolicited progress text. It transcribes the caller and owns replies and interruptions.
 The shell drops queued speech when the person interrupts. It does not ask
 the service to cancel or truncate. With push to talk, Automatic prefers a
 relay; an explicit live call needs hands-free or another model.

@@ -48,9 +48,12 @@ type realtime struct {
 	// mediaAudio means reply audio arrives on a WebRTC track, so audio
 	// events on the sideband are ignored.
 	mediaAudio bool
-	closed     bool
-	done       chan struct{}
-	closeOnce  sync.Once
+	// abort drops the connection without a farewell, and reason is why.
+	abort     func() error
+	reason    error
+	closed    bool
+	done      chan struct{}
+	closeOnce sync.Once
 	// emitMu orders event delivery from several goroutines (the socket
 	// reader and a WebRTC media track) against closing the channel.
 	emitMu sync.RWMutex
@@ -64,7 +67,16 @@ func (c Client) dialRealtime(ctx context.Context, config ConversationConfig) (Co
 		if config.Manual {
 			return nil, PlainError("This model needs hands-free voice. Choose hands-free or another model in Settings > Voice.")
 		}
-		config.History = nil // message items are not supported
+		// This dialect has no conversation.item.create for prior messages.
+		// Quote the two roles in its one setup instead of dropping the chat.
+		var history prompt.VoiceDialogue
+		for _, line := range config.History {
+			history.Add(line.Assistant, line.Text)
+		}
+		if text := history.String(); text != "" {
+			config.Instructions += "\n\n" + text
+		}
+		config.History = nil
 	}
 	conn, err := c.realtimeSocket(ctx, config.Model)
 	if err != nil {
@@ -130,7 +142,50 @@ func (c *Client) newRealtime(conn *websocket.Conn) *realtime {
 		return nil
 	}
 	r.closer = func() error { return conn.Close(websocket.StatusNormalClosure, "") }
+	r.abort = conn.CloseNow
+	go beat(conn, r.done)
 	return r
+}
+
+// The heartbeat of a live connection. A network that breaks without a word
+// otherwise shows only when a write blocks, while the person speaks to nobody.
+const (
+	beatEvery = 4 * time.Second
+	beatLimit = 6 * time.Second
+)
+
+// beat drops a connection that stops answering. It trusts only a service that
+// answered before: some gateways ignore pings.
+func beat(conn interface {
+	Ping(context.Context) error
+	CloseNow() error
+}, done <-chan struct{}) {
+	ticker := time.NewTicker(beatEvery)
+	defer ticker.Stop()
+	for answered := false; ; answered = true {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), beatLimit)
+		err := conn.Ping(ctx)
+		cancel()
+		if err != nil {
+			if answered {
+				_ = conn.CloseNow()
+			}
+			return
+		}
+	}
+}
+
+// lose ends a conversation whose connection failed. The reader reports err.
+func (r *realtime) lose(err error) {
+	r.mu.Lock()
+	r.reason = err
+	r.mu.Unlock()
+	_ = r.abort()
 }
 
 // realtimeSession is the session.update body for the service's dialect.
@@ -313,6 +368,9 @@ func (r *realtime) Tell(text string) error {
 	return r.respond()
 }
 
+// answersOnly means that the service takes no message by itself.
+func (r *realtime) answersOnly() bool { return r.dialect == dialectDuplex }
+
 func (r *realtime) Note(text string) error {
 	if r.dialect == dialectDuplex {
 		return nil
@@ -379,6 +437,9 @@ func (r *realtime) read(conn *websocket.Conn) {
 	defer func() {
 		r.mu.Lock()
 		closed := r.closed
+		if r.reason != nil {
+			reason = r.reason
+		}
 		r.mu.Unlock()
 		if closed {
 			reason = nil

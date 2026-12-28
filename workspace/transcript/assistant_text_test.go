@@ -21,3 +21,21 @@ func TestAssistantTextReadsOneTurn(t *testing.T) {
 		t.Fatalf("AssistantText(3) = %q, %q", all, last)
 	}
 }
+
+func TestStreamCannotAlterAnotherSpeakersAnswer(t *testing.T) {
+	c := New()
+	c.BeginTurn(conversation.TurnIdentity{Generation: 7, ModelID: "main"})
+	c.BeginResponse("r1")
+	c.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: "What color?"})
+	c.AppendMessage(conversation.Message{Role: conversation.RoleAssistant, Content: "Cobalt.", TextComplete: true})
+	if c.AcceptsStreamText(conversation.RoleAssistant, "\n") {
+		t.Error("a completed answer consumed a stream separator")
+	}
+	c.EnsureAssistant()
+	c.AppendToken("The build passed.")
+	c.Finish("The build passed.", "completed", "")
+	rows := c.Messages()
+	if len(rows) != 3 || rows[1].Content != "Cobalt." || rows[2].Content != "The build passed." || rows[2].TurnGeneration != 7 {
+		t.Fatalf("mixed or duplicate answers: %d rows: %q", len(rows), rows[1].Content)
+	}
+}

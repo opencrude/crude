@@ -1057,6 +1057,33 @@ plain window at both sides of the compact breakpoint. See the [Windows resize
 capture](windows-visual-capture.md#resize-one-running-window) for live checks.
 These fixtures never need the user's microphone or accounts.
 
+#### Talk: timing, recognition and intent
+
+```bash
+go test -short -count=1 ./agent/voice ./agent/session ./tui/voicecall ./tui/viewmodel -run 'Talk|Voice|Durable|LiveStartupHistory|TentativeSpeech|ManualTurn|SendDuringCaptureBacklog'
+go test ./agent/voice -run '^$' -bench '^BenchmarkTalk' -benchmem -benchtime=100x
+```
+
+Keep the scripts and holdout in `agent/voice/testdata/` fixed. The timeline
+uses a virtual clock. `CRUDE_TALK_EVAL=1` measures a deliberately silent
+service, not live routing. Set `CRUDE_TALK_NOISE_DIR` to local [ESC-50](https://github.com/karolpiczak/ESC-50)
+WAVs for cough, keyboard, rain, breathing, engine, washer and vacuum.
+Count pauses separately from lost speech. For **billable** recognition,
+set `CRUDE_VOICE_CONFIG` and `CRUDE_VOICE_ACCOUNT` and run in PowerShell 7:
+
+```powershell
+$env:CRUDE_TALK_WAV_DIR = Join-Path $env:TEMP (New-Guid).ToString()
+pwsh -NoProfile -File scripts/talk_samples.ps1 -OutDir $env:CRUDE_TALK_WAV_DIR
+$env:CRUDE_TALK_LANGUAGE = 'en'
+go test ./agent/voice -run '^TestLiveRecordedTalk$' -count=1 -v -timeout=8m
+```
+
+For live acceptance, use an isolated profile, a scripted audio device and
+the actual models. Measure end of input to first sound, handoff, receipt and
+spoken result. Verify the recording, not just captions. Check both ends of a
+400-line chat, speaker order across steering and tools, recovery without
+replay, and recording counts with sharing on, off, text-only and Incognito.
+
 ### Streaming separator and thinking pane acceptance
 
 `TestFollowupVisualAcceptance` uses `CRUDE_VISUAL_FOLLOWUP=questions`,

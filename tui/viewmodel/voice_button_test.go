@@ -4,6 +4,7 @@ import (
 	"maps"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -357,5 +358,39 @@ func TestPhoneConversationKeepsWordsAndControls(t *testing.T) {
 	m.voice.status.Open = false
 	if line := m.voiceLine("owner"); !strings.Contains(line.State, "microphone") {
 		t.Errorf("before the microphone is open the panel says %q", line.State)
+	}
+}
+
+// "What are you doing?" gets the true answer only when the live model knows
+// the state of the work: from the start, and at once when it starts or ends.
+func TestLiveVoiceKnowsWhetherWorkRuns(t *testing.T) {
+	m := voiceButtonApp(t)
+	call, err := voicecall.Start(t.Context(), silentHost{}, voicecall.Options{Start: voicelink.Start{Activity: voicelink.ActivityConverse}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer call.Stop()
+	commands := &voiceCommands{wake: make(chan struct{}, 1)}
+	m.voice = voiceFeature{seq: 4, activity: voicelink.ActivityConverse, agentID: "owner", call: call, commands: commands,
+		status: voicecall.Status{Ready: voicelink.Ready{Engine: voicelink.EngineRealtime, Account: "Yek", Speaks: true}, Open: true}}
+	state := m.ws.AgentMgr().Node("owner").State
+	now := time.Now()
+	for i, step := range []struct {
+		running bool
+		after   time.Duration
+		told    int
+		want    string
+	}{
+		{false, 0, 1, "No work runs now."},
+		{false, 10 * time.Second, 1, "No work runs now."},
+		{true, 2 * time.Second, 2, "Work runs now."},
+		{false, 2 * time.Second, 3, "No work runs now."},
+	} {
+		state.Running = step.running
+		now = now.Add(step.after)
+		m.tellVoiceWork(now)
+		if got := m.voice.work.String(); len(commands.pending) != step.told || !strings.HasPrefix(got, step.want) {
+			t.Fatalf("step %d: told %d times, last %q; want %d and %q", i, len(commands.pending), got, step.told, step.want)
+		}
 	}
 }

@@ -101,6 +101,8 @@
     "realtime": {
       "wire": "openai-webrtc",
       "path": "realtime/calls",
+      "history_items": 128,
+      "history_bytes": 26624,
       "own_turns": true,
       "dialect": "live",
       "headers": {"openai-alpha": "quicksilver=v2"},

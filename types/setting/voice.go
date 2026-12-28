@@ -12,9 +12,8 @@ type Voice struct {
 	Speech VoiceRoute `json:"speech,omitzero"`
 	// Transcription turns the person's speech into prompts and dictation.
 	Transcription VoiceRoute `json:"transcription,omitzero"`
-	// Engine is how a conversation runs: VoiceEngineRealtime (a live speech
-	// model that hands work to the agent), VoiceEngineRelay (transcription
-	// and speech around the agent's own model), or empty for Automatic.
+	// Engine selects live audio or separate listening and speech services
+	// for the same agent. An empty value selects Automatic.
 	Engine string `json:"engine,omitempty"`
 	// Turns is how the person takes turns: VoiceTurnsHandsFree (Crude hears
 	// when they start and stop, and they can interrupt), VoiceTurnsPushToTalk,

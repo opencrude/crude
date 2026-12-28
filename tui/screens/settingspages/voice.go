@@ -49,9 +49,9 @@ func (m *Model) buildVoiceForm(current setting.Voice) *ui.FormModel {
 	fields := []*ui.FieldState{
 		ui.SelectFieldState(fieldVoiceEngine, "Conversation", current.Engine, []ui.FormOption{
 			{ID: "", Label: voiceAutomatic},
-			{ID: setting.VoiceEngineRealtime, Label: "Live speech model"},
-			{ID: setting.VoiceEngineRelay, Label: "Agent's own model"},
-		}, "Automatic prefers live speech. Choose Agent's own model to combine separate listening and speech services."),
+			{ID: setting.VoiceEngineRealtime, Label: "Live audio"},
+			{ID: setting.VoiceEngineRelay, Label: "Separate services"},
+		}, "Live audio answers at once, in both directions. Separate services listen first, then read the reply of the agent."),
 		ui.SegmentedFieldState(fieldVoiceTurns, "Turns", []ui.FormOption{
 			{ID: "", Label: "Hands-free"},
 			{ID: setting.VoiceTurnsPushToTalk, Label: "Push to talk"},

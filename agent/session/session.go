@@ -106,6 +106,7 @@ type Session struct {
 	promptEpoch               rootPromptEpoch // guarded by msgsMu
 	activeContext             []provider.ChatMessage
 	contextRevision           uint64
+	dialogueRevision          uint64 // last direct conversation publication; guarded by msgsMu
 	contextGeneration         uint64
 	contextReason             string
 	recoveredSubAgentMessages map[string][]sessiondb.MessageWithMeta

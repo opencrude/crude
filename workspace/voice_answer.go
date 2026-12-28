@@ -1,0 +1,68 @@
+package workspace
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"crude/agent/prompt"
+	"crude/agent/session"
+	"crude/types/voicelink"
+)
+
+// voiceAnswerTime bounds one reading. The person waits for it on a call.
+const voiceAnswerTime = 20 * time.Second
+
+// VoiceAnswerReader understands what the person said to a request that waits
+// for them. PrepareVoiceAnswer runs on the workspace's goroutine; Read only
+// makes the model request.
+type VoiceAnswerReader struct{ completer session.TextCompleter }
+
+// PrepareVoiceAnswer selects the model that reads a spoken answer.
+func (w *Workspace) PrepareVoiceAnswer() (VoiceAnswerReader, error) {
+	if w == nil || w.sessionCfg == nil {
+		return VoiceAnswerReader{}, errors.New("no model is configured for this workspace")
+	}
+	completer, err := w.sessionCfg.QuickCompleter()
+	return VoiceAnswerReader{completer: completer}, err
+}
+
+// Read returns what the words mean. An empty answer means that they do not
+// answer the request.
+func (r VoiceAnswerReader) Read(ctx context.Context, q voicelink.Question) (voicelink.Answer, error) {
+	ctx, cancel := context.WithTimeout(ctx, voiceAnswerTime)
+	defer cancel()
+	text, err := r.completer.Complete(ctx, prompt.VoiceAnswerSystem, prompt.VoiceAnswerRequest(q), nil)
+	if err != nil {
+		return voicelink.Answer{}, err
+	}
+	return parseVoiceAnswer(q, text)
+}
+
+// parseVoiceAnswer accepts one JSON object, also between other words, and only
+// an answer that the request offers.
+func parseVoiceAnswer(q voicelink.Question, text string) (voicelink.Answer, error) {
+	from, to := strings.IndexByte(text, '{'), strings.LastIndexByte(text, '}')
+	var a voicelink.Answer
+	if from < 0 || to < from || json.Unmarshal([]byte(text[from:to+1]), &a) != nil {
+		return voicelink.Answer{}, errors.New("the model gave no readable answer")
+	}
+	if len(q.Items) == 0 {
+		a.Items = nil
+		if a.Choice != "" && !slices.ContainsFunc(q.Choices, func(c voicelink.Choice) bool { return c.ID == a.Choice }) {
+			return voicelink.Answer{}, errors.New("the model chose an answer that the request does not offer")
+		}
+		return a, nil
+	}
+	a.Choice = ""
+	if !slices.ContainsFunc(a.Items, func(s string) bool { return strings.TrimSpace(s) != "" }) {
+		a.Items = nil
+	}
+	if len(a.Items) > len(q.Items) {
+		return voicelink.Answer{}, errors.New("the model gave more answers than questions")
+	}
+	return a, nil
+}

@@ -452,6 +452,18 @@ steps:
 			a.emitError(emit, err)
 			return returnMessages()
 		}
+		if a.RefreshConversation != nil {
+			current, refreshErr := a.RefreshConversation(msgs[1:])
+			if refreshErr != nil {
+				a.setRunFailure(refreshErr, rootprompt.RecoveryInterrupted, RecoveryFailureStorage)
+				a.emitError(emit, fmt.Errorf("read committed conversation: %w", refreshErr))
+				return returnMessages()
+			}
+			if len(current) != len(msgs)-1 {
+				msgs = append(msgs[:1], current...)
+				a.lastActiveContext = append([]provider.ChatMessage(nil), current...)
+			}
+		}
 		if recall == nil && a.RecallMemories != nil {
 			recall = a.RecallMemories(ctx, msgs[1:])
 		}

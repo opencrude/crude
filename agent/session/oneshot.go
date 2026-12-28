@@ -34,6 +34,24 @@ func (c *Config) ErrandCompleter() (TextCompleter, error) {
 	return TextCompleter{Model: category.Model, provider: p, maxOutput: category.ModelMaxOutput}, nil
 }
 
+// QuickCompleter answers a small question that a person waits for: the Errand
+// model with little thinking, or the agent's own model when Errand is off.
+func (c *Config) QuickCompleter() (TextCompleter, error) {
+	if c == nil {
+		return TextCompleter{}, fmt.Errorf("model configuration is unavailable")
+	}
+	category := c.CategoryConfig(CategoryErrand)
+	if category.Enabled != nil && !*category.Enabled {
+		category = c.ActiveDefaultCategory()
+	}
+	category.ThinkingEffort = "low"
+	p, err := c.providerForCategory(category)
+	if err != nil {
+		return TextCompleter{}, err
+	}
+	return TextCompleter{Model: category.Model, provider: p, maxOutput: category.ModelMaxOutput}, nil
+}
+
 // Complete streams one completion; emit receives each token as it arrives.
 func (t TextCompleter) Complete(ctx context.Context, system, user string, emit func(string)) (string, error) {
 	if t.provider == nil {

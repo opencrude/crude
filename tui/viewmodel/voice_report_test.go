@@ -1,0 +1,426 @@
+package viewmodel
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/coder/websocket"
+
+	"crude/agent/provider"
+	"crude/agent/session"
+	"crude/core/shellport"
+	"crude/internal/audiodevice"
+	"crude/internal/providersim"
+	"crude/tui/hostterm"
+	"crude/tui/screens/confirmation"
+	"crude/types/setting"
+	"crude/workspace"
+)
+
+// voiceService is a live speech service that says all it is told.
+type voiceService struct {
+	mu    sync.Mutex
+	told  []string
+	ready chan *websocket.Conn
+}
+
+func (s *voiceService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	c, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer func() { _ = c.CloseNow() }()
+	if _, _, err = c.Read(r.Context()); err != nil {
+		return
+	}
+	s.ready <- c
+	for {
+		_, raw, err := c.Read(r.Context())
+		if err != nil {
+			return
+		}
+		if text := string(raw); strings.Contains(text, `"conversation.item.create"`) {
+			s.mu.Lock()
+			s.told = append(s.told, text)
+			s.mu.Unlock()
+		} else if strings.Contains(text, `"response.create"`) {
+			for _, reply := range []string{`{"type":"response.output_audio_transcript.done","item_id":"","transcript":"I say it."}`, `{"type":"response.done"}`} {
+				if c.Write(r.Context(), websocket.MessageText, []byte(reply)) != nil {
+					return
+				}
+			}
+		}
+	}
+}
+
+// with returns the messages that the service got with these words.
+func (s *voiceService) with(words string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(s.told), func(m string) bool { return !strings.Contains(m, words) })
+}
+
+// liveCall opens a conversation with a new agent whose model answers with
+// respond. say speaks one request that the speech model hands to the agent.
+func liveCall(t *testing.T, root string, respond func(providersim.Request) providersim.Turn) (shell remoteJourneyShell, id string, service *voiceService, say func(string)) {
+	t.Helper()
+	return liveCallAfter(t, root, respond, func(remoteJourneyShell) {})
+}
+
+// liveCallAfter does the same, after the work of another agent began.
+func liveCallAfter(t *testing.T, root string, respond func(providersim.Request) providersim.Turn, before func(remoteJourneyShell)) (shell remoteJourneyShell, id string, service *voiceService, say func(string)) {
+	t.Helper()
+	service = &voiceService{ready: make(chan *websocket.Conn, 1)}
+	live := httptest.NewServer(service)
+	t.Cleanup(live.Close)
+	server := providersim.New(t)
+	server.Respond(respond)
+	a := provider.Account{ID: "live", ProviderID: "custom", Label: "Live", APIKey: "private-test-marker", Connection: provider.Template{Name: "Live", ProviderURL: live.URL + "/v1", APIStandard: "openai", AuthType: provider.AuthBearer}}
+	cfg := setting.Voice{Engine: setting.VoiceEngineRealtime, Conversation: setting.VoiceRoute{AccountID: a.ID, Model: "private-live"}}
+	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(providersim.Chat), func(c *session.Config) { c.Accounts[a.ID] = a; c.Voice = cfg }, func(ws *workspace.Workspace) {
+		app := ws.AppDefaults()
+		app.Voice = cfg
+		app.Accounts = map[string]provider.Account{a.ID: a}
+		ws.SetAppDefaults(app)
+	})
+	shell = newRemoteJourneyShell(t, runtime, root)
+	m := shell.app
+	before(shell)
+	id = remoteJourneyCreate(t, shell)
+	device := &voiceTestDevice{closed: make(chan struct{})}
+	m.ConfigureHostedTerminal(&hostterm.Terminal{Context: t.Context(), Sound: func(audiodevice.Mode) (audiodevice.Backend, error) { return device, nil }})
+	m.setFocusInput()
+	_, talk := m.Update(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl | tea.ModAlt})
+	if talk == nil {
+		t.Fatal("Ctrl+Alt+V did not start a conversation")
+	}
+	go func() {
+		if msg := talk(); msg != nil {
+			shell.fifo <- msg
+		}
+	}()
+	t.Cleanup(m.stopVoice)
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return m.voice.call != nil && len(service.ready) > 0 })
+	c, turn := <-service.ready, 0
+	return shell, id, service, func(words string) {
+		t.Helper()
+		turn++
+		for _, frame := range []string{
+			fmt.Sprintf(`{"type":"conversation.item.input_audio_transcription.completed","item_id":"said-%d","transcript":%q}`, turn, words),
+			fmt.Sprintf(`{"type":"response.function_call_arguments.done","call_id":"call-%d","name":"ask_agent","arguments":"{}"}`, turn),
+		} {
+			if err := c.Write(t.Context(), websocket.MessageText, []byte(frame)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func typeToAgent(t *testing.T, m *App, words string) {
+	t.Helper()
+	m.setFocusInput()
+	m.composer.input.SetInput(words)
+	_, send := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, m, send)
+}
+
+// The person asks and the agent works on for a long time. Each whole message
+// is spoken at once, and once, also in a turn that starts after the answer.
+func TestVoiceSaysWhatTheAgentWritesWhileItWorks(t *testing.T) {
+	work := providersim.NewGate()
+	defer work.Release()
+	var calls atomic.Int32
+	shell, id, service, say := liveCall(t, t.TempDir(), func(providersim.Request) providersim.Turn {
+		switch calls.Add(1) {
+		case 1:
+			return simulatedTool("observe", "list_directory", map[string]string{"path": "."}).WithText("Yes, I found the cause.")
+		case 2:
+			return simulatedAnswer("The fix is ready.").WithGate(work)
+		default:
+			return simulatedAnswer("All tests pass now.")
+		}
+	})
+	m := shell.app
+	until := func(fn func() bool) { t.Helper(); remoteJourneyUntil(t, []remoteJourneyShell{shell}, fn) }
+	say("Why does it fail? Fix it.")
+	until(func() bool { return len(service.with("Yes, I found the cause.")) > 0 })
+	if !m.ws.AgentMgr().Node(id).IsActive() || !m.voice.waiting {
+		t.Fatal("the work ended before the person heard about it")
+	}
+	if strings.Contains(service.with("Yes, I found the cause.")[0], "function_call_output") {
+		t.Error("a message of running work closed the request")
+	}
+	work.Release()
+	until(func() bool { return len(service.with("The fix is ready.")) > 0 && !m.voice.waiting })
+	if last := service.with("The fix is ready.")[0]; !strings.Contains(last, `"call_id":"call-1"`) {
+		t.Errorf("the result did not answer the request: %s", last)
+	}
+	until(func() bool { return !m.ws.AgentMgr().Node(id).IsActive() })
+	typeToAgent(t, m, "And the tests?")
+	until(func() bool { return len(service.with("All tests pass now.")) > 0 })
+	for _, words := range []string{"Yes, I found the cause.", "The fix is ready.", "And the tests?", "All tests pass now."} {
+		if got := service.with(words); len(got) != 1 {
+			t.Errorf("%q was given to the voice %d times", words, len(got))
+		}
+	}
+}
+
+// readsAnswer replies to a request that asks what the person's words mean.
+func readsAnswer(r providersim.Request, choice string) (providersim.Turn, bool) {
+	var all strings.Builder
+	for _, message := range r.Messages {
+		all.WriteString(simulatedText(message.Parts))
+	}
+	if !strings.Contains(all.String(), `"choices":[{"id":"allow"`) {
+		return providersim.Turn{}, false
+	}
+	return simulatedAnswer(fmt.Sprintf(`{"choice":%q}`, choice)), true
+}
+
+// The voice asks for the approval, and the person's spoken yes or no decides
+// it. All their words reach the agent once, also when the call ends first.
+func TestVoiceApprovesAndDeniesPermission(t *testing.T) {
+	for _, c := range []struct {
+		name, choice string
+		hangUp       bool
+		runs         string
+	}{
+		{name: "yes", choice: "allow", runs: "ran"},
+		{name: "no", choice: "deny"},
+		{name: "unclear, then the screen", choice: "", runs: "ran"},
+		{name: "unclear, then the call ends", choice: "", hangUp: true, runs: "ran"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "check.sh"), []byte("echo ran >> count.txt\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ran := func() string {
+				data, _ := os.ReadFile(filepath.Join(root, "count.txt"))
+				return strings.TrimSpace(string(data))
+			}
+			const words = "Hmm. Fine, and then look at the heading."
+			var calls, heard atomic.Int32
+			shell, id, service, say := liveCall(t, root, func(r providersim.Request) providersim.Turn {
+				if turn, ok := readsAnswer(r, c.choice); ok {
+					return turn
+				}
+				if calls.Add(1) == 1 {
+					return simulatedCalls(providersim.ToolCall{ID: "check", Name: "execute_command", Arguments: `{"command":"bash check.sh"}`})
+				}
+				var all strings.Builder
+				for _, message := range r.Messages {
+					all.WriteString(simulatedText(message.Parts))
+				}
+				if n := strings.Count(all.String(), words); n > 0 {
+					heard.Store(int32(n))
+					return simulatedAnswer("I looked at the heading.")
+				}
+				return simulatedAnswer("The check ended.")
+			})
+			m := shell.app
+			until := func(fn func() bool) { t.Helper(); remoteJourneyUntil(t, []remoteJourneyShell{shell}, fn) }
+			say("Run the check.")
+			until(func() bool { return len(m.agents.prompts) == 1 && len(service.with("I need your approval.")) == 1 })
+			if asked := service.with("I need your approval.")[0]; !strings.Contains(asked, "bash check.sh") {
+				t.Errorf("the voice did not say what it wants to do: %s", asked)
+			}
+			say(words)
+			if c.choice == "" {
+				until(func() bool { return len(service.with("after your answer")) == 1 })
+				if len(m.agents.prompts) != 1 || ran() != "" {
+					t.Fatal("words that are no answer decided the request")
+				}
+				if c.hangUp {
+					m.stopVoice()
+				}
+				m.resolvePromptConfirmation(m.agents.prompts[0].confirmation, confirmation.ChoiceAllow)
+			}
+			until(func() bool {
+				return heard.Load() > 0 && len(m.agents.prompts) == 0 && !m.ws.AgentMgr().Node(id).IsActive()
+			})
+			if heard.Load() != 1 || ran() != c.runs {
+				t.Errorf("the agent got the words %d times and the command result is %q", heard.Load(), ran())
+			}
+			if !c.hangUp {
+				until(func() bool { return len(service.with("I looked at the heading.")) == 1 && !m.voice.waiting })
+			}
+			if lost := service.with("could not"); len(lost) != 0 {
+				t.Errorf("a false problem was spoken: %q", lost)
+			}
+		})
+	}
+}
+
+// The agent asks a question with options and the person answers in their own
+// words.
+func TestVoiceAnswersTheQuestionOfTheAgent(t *testing.T) {
+	var calls atomic.Int32
+	var result atomic.Value
+	shell, id, service, say := liveCall(t, t.TempDir(), func(r providersim.Request) providersim.Turn {
+		var all strings.Builder
+		for _, message := range r.Messages {
+			all.WriteString(simulatedText(message.Parts))
+		}
+		if strings.Contains(all.String(), `"items":[{"question":"Which name?"`) {
+			return simulatedAnswer(`{"items":["Do not disturb"]}`)
+		}
+		if calls.Add(1) == 1 {
+			return simulatedCalls(providersim.ToolCall{ID: "ask", Name: "question", Arguments: `{"questions":[{"question":"Which name?","header":"Name","options":["Quiet hours","Do not disturb"]}]}`})
+		}
+		result.Store(all.String())
+		return simulatedAnswer("I use that name.")
+	})
+	m := shell.app
+	until := func(fn func() bool) { t.Helper(); remoteJourneyUntil(t, []remoteJourneyShell{shell}, fn) }
+	say("Add the setting.")
+	until(func() bool { return len(m.agents.prompts) == 1 && len(service.with("Which name?")) == 1 })
+	if asked := service.with("Which name?")[0]; !strings.Contains(asked, "Quiet hours; Do not disturb") {
+		t.Errorf("the voice did not say the options: %s", asked)
+	}
+	say("Uh, the second one.")
+	until(func() bool {
+		return len(m.agents.prompts) == 0 && len(service.with("I use that name.")) == 1 && !m.ws.AgentMgr().Node(id).IsActive()
+	})
+	if text, _ := result.Load().(string); !strings.Contains(text, "Which name?") || !strings.Contains(text, "Do not disturb") {
+		t.Errorf("the agent did not get the answer: %q", text)
+	}
+}
+
+// allText is every text of a request.
+func allText(r providersim.Request) string {
+	var all strings.Builder
+	for _, message := range r.Messages {
+		all.WriteString(simulatedText(message.Parts))
+	}
+	return all.String()
+}
+
+// The person says yes and corrects it before the first word is read. Only the
+// correction decides, whichever reading ends first, and the agent gets both.
+func TestVoiceTakesTheCorrectionOfAnAnswer(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "check.sh"), []byte("echo ran >> count.txt\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const yes, no = "Yes, do it.", "Oh wait, leave that one."
+	first, second := providersim.NewGate(), providersim.NewGate()
+	defer first.Release()
+	defer second.Release()
+	var calls atomic.Int32
+	var last atomic.Value
+	shell, id, service, say := liveCall(t, root, func(r providersim.Request) providersim.Turn {
+		all := allText(r)
+		if strings.Contains(all, `"choices":[{"id":"allow"`) {
+			if !strings.Contains(all, no) {
+				return simulatedAnswer(`{"choice":"allow"}`).WithGate(first)
+			}
+			if !strings.Contains(all, yes) {
+				t.Error("the correction was read without the words before it")
+			}
+			return simulatedAnswer(`{"choice":"deny"}`).WithGate(second)
+		}
+		if calls.Add(1) == 1 {
+			return simulatedTool("check", "execute_command", map[string]string{"command": "bash check.sh"})
+		}
+		last.Store(all)
+		return simulatedAnswer("I left it.")
+	})
+	m := shell.app
+	// Both readings stay open, so the commands must not hold the pump.
+	lab := &voiceAgentLab{t: t, shell: shell, app: m, id: id}
+	say("Run the check.")
+	lab.until("the request", func() bool { return len(m.agents.prompts) == 1 && len(service.with("I need your approval.")) == 1 })
+	say(yes)
+	lab.until("the first reading", func() bool { return m.voice.readings == 1 })
+	say(no)
+	lab.until("the second reading", func() bool { return m.voice.readings == 2 })
+	first.Release()
+	for settled := time.Now().Add(300 * time.Millisecond); time.Now().Before(settled); {
+		lab.until("a quiet moment", func() bool { return len(shell.fifo) == 0 })
+		if len(m.agents.prompts) != 1 {
+			t.Fatal("the first word decided, and the person had corrected it")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	second.Release()
+	lab.until("the refusal", func() bool { return len(m.agents.prompts) == 0 && !m.ws.AgentMgr().Node(id).IsActive() })
+	if _, err := os.Stat(filepath.Join(root, "count.txt")); err == nil {
+		t.Error("the refused command ran")
+	}
+	text, _ := last.Load().(string)
+	if strings.Count(text, yes) != 1 || strings.Count(text, no) != 1 {
+		t.Errorf("the agent did not get both sentences once: %q", text)
+	}
+}
+
+// Another agent works while the person talks with theirs. The one voice on the
+// call tells its request with its name, the spoken yes decides it, and what that
+// agent wants to say reaches the person through the same voice.
+func TestOneVoiceSpeaksForAnotherAgent(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	const words, answer = "Yes, it can do that.", "Tell it the blue one."
+	start := providersim.NewGate()
+	defer start.Release()
+	var other string
+	var steps atomic.Int32
+	var toldAgent, result atomic.Value
+	shell, id, service, say := liveCallAfter(t, t.TempDir(), func(r providersim.Request) providersim.Turn {
+		all := allText(r)
+		switch {
+		case strings.Contains(all, `"choices":[{"id":"allow"`):
+			return simulatedAnswer(`{"choice":"allow"}`)
+		case strings.Contains(all, "Paint the button."):
+			if steps.Add(1) == 1 {
+				return simulatedTool("say", "crude_control", map[string]any{"command": "voice.say", "arguments": map[string]string{"text": "Which color do you want?"}}).WithGate(start)
+			}
+			result.Store(all)
+			return simulatedAnswer("I wait for the color.")
+		default:
+			toldAgent.Store(all)
+			return simulatedAnswer("Okay.")
+		}
+	}, func(shell remoteJourneyShell) {
+		other = remoteJourneyCreate(t, shell)
+		shell.app.ws.(shellport.ShellControl).StartShellControl()
+		typeToAgent(t, shell.app, "Paint the button.")
+		remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return shell.app.ws.AgentMgr().Node(other).IsActive() })
+	})
+	m := shell.app
+	until := func(fn func() bool) { t.Helper(); remoteJourneyUntil(t, []remoteJourneyShell{shell}, fn) }
+	name := m.ws.AgentMgr().Node(other).Label
+	if name == "" || other == id {
+		t.Fatalf("no second agent: %q", name)
+	}
+	start.Release()
+	until(func() bool { return len(service.with(name+" needs your approval.")) == 1 })
+	say(words)
+	until(func() bool {
+		return len(service.with(name+" asks me to tell you: Which color do you want?")) == 1 && result.Load() != nil
+	})
+	if text := result.Load().(string); !strings.Contains(text, "in_conversation") {
+		t.Errorf("the other agent does not know that the voice told it: %q", text)
+	}
+	until(func() bool { return !m.voice.waiting && !m.ws.AgentMgr().Node(id).IsActive() })
+	say(answer)
+	until(func() bool { text, _ := toldAgent.Load().(string); return strings.Contains(text, answer) })
+	text := toldAgent.Load().(string)
+	if strings.Count(text, words) != 1 || strings.Count(text, answer) != 1 || strings.Count(text, "Which color do you want?") != 1 || !strings.Contains(text, other) {
+		t.Errorf("the agent on the call cannot send the answer back: %q", text)
+	}
+	if m.voice.call == nil || m.voice.agentID != id {
+		t.Error("the call moved to the other agent")
+	}
+}

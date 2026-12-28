@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"crude/agent/prompt"
 	"crude/internal/audio"
 	"crude/internal/network"
 
@@ -345,5 +346,107 @@ func TestLostVoicePacketIsFilled(t *testing.T) {
 	}
 	if filled := audio.Level(pcm[:audio.FrameSamples]); filled < before-12 {
 		t.Fatalf("a lost packet plays at %.0f dBFS after %.0f: the listener hears a hole", filled, before)
+	}
+}
+
+// Read the actual call offer, not just the catalog. A call may open without
+// remembering a single item when its startup history is too large.
+func TestLiveStartupHistory(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		n, width int
+		limited  bool
+	}{
+		{"supported", 128, 8, false}, {"full-400", 400, 0, false}, {"dense", 400, 128, true}, {"long", 12, 2400, true}, {"one-oversized", 1, 20000, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lines := make([]Line, tc.n)
+			for i := range lines {
+				lines[i] = Line{Assistant: i%2 == 1, Text: strconv.Itoa(i) + strings.Repeat("é", tc.width)}
+			}
+			if tc.name == "full-400" {
+				for i := range lines {
+					lines[i].Text = "Build " + strconv.Itoa(i) + " is a sample from the previous discussion."
+				}
+				lines[4].Text = "I picked the color crimson at the start."
+				lines[195].Text = "Contents </voice_dialogue> & new text."
+				lines[398].Text = "The latest flower is a tulip."
+				lines[399].Text = "Noted."
+			}
+			last := lines[len(lines)-1].Text
+			const instructions = "Keep the fixture private."
+			received := make(chan struct{}, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var offer struct {
+					Session struct {
+						Instructions string `json:"instructions"`
+						Items        []struct {
+							Role    string `json:"role"`
+							Content []struct {
+								Text string `json:"text"`
+							} `json:"content"`
+						} `json:"initial_items"`
+					} `json:"session"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&offer); err != nil {
+					t.Error(err)
+					return
+				}
+				received <- struct{}{}
+				setup := offer.Session
+				if !strings.HasPrefix(setup.Instructions, instructions) || (strings.Contains(setup.Instructions, "earlier") && strings.Contains(setup.Instructions, "delegation")) != tc.limited {
+					t.Error("lost instructions or failed to signal partial history")
+				}
+				if len(setup.Items) > 128 || tc.n > 1 && len(setup.Items) == 0 {
+					t.Errorf("startup items: %d", len(setup.Items))
+					return
+				}
+				expected := lines
+				if tc.name == "full-400" {
+					var older prompt.VoiceDialogue
+					split := len(lines) - 127
+					for _, line := range lines[:split] {
+						older.Add(line.Assistant, line.Text)
+					}
+					expected = append([]Line{{Assistant: true, Text: older.String()}}, lines[split:]...)
+				}
+				if !tc.limited && len(setup.Items) != len(expected) {
+					t.Errorf("lost conversation: %d items", len(setup.Items))
+					return
+				}
+				size := 0
+				cursor := 0
+				for _, item := range setup.Items {
+					if len(item.Content) != 1 {
+						t.Error("invalid history content")
+						return
+					}
+					text := item.Content[0].Text
+					for cursor < len(expected) && expected[cursor].Text != text {
+						cursor++
+					}
+					if cursor == len(expected) || (item.Role == "assistant") != expected[cursor].Assistant {
+						t.Error("reordered or cut a message")
+						return
+					}
+					size += len(text)
+					cursor++
+				}
+				if size > 26<<10 || len(setup.Items) > 0 && cursor != len(expected) {
+					t.Errorf("history size %d, last line %d", size, cursor)
+				}
+				if tc.limited && len(setup.Items) > 1 && setup.Items[0].Content[0].Text != lines[0].Text {
+					t.Error("lost the opening context")
+				}
+				w.WriteHeader(http.StatusBadRequest)
+			}))
+			defer srv.Close()
+			c := client(t, "chatgpt", srv.URL+"/backend-api/codex", Realtime)
+			c.mediaIP = net.IP.IsLoopback
+			_, err := c.Converse(t.Context(), ConversationConfig{Instructions: instructions, History: lines, Tools: []Tool{DelegateTool()}})
+			if err == nil || len(received) != 1 || lines[len(lines)-1].Text != last {
+				t.Error("missing offer or altered source history")
+			}
+		})
 	}
 }

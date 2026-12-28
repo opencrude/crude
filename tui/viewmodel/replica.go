@@ -106,7 +106,7 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 	if voiceOwner != "" && !applied.Initial {
 		if n := m.ws.AgentMgr().Node(voiceOwner); n != nil && n.State != nil {
 			done := !n.IsActive() && (n.IsCompleted() || m.ws.AgentActivity(voiceOwner).Status.Phase == statuscenter.AgentCompleted)
-			if m.voice.waiting || m.voice.activity == "" && m.voice.reading != "" || done && (wasActive || n.State.TurnIdentity.Generation > previous) {
+			if m.voice.waiting || m.voice.follows || m.voice.activity == "" && m.voice.reading != "" || done && (wasActive || n.State.TurnIdentity.Generation > previous) {
 				commands = append(commands, m.followVoiceReply(voiceOwner, done))
 			}
 		} else if m.voice.agentID == voiceOwner {

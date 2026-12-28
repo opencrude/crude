@@ -87,7 +87,7 @@ func TestRelayConversation(t *testing.T) {
 	}
 	link.down <- voicelink.Down{Ready: &voicelink.Ready{Engine: voicelink.EngineRelay, Speaks: true}}
 	link.down <- voicelink.Down{Heard: &voicelink.Text{Text: "open the", ItemID: "turn-1"}}
-	link.down <- voicelink.Down{Heard: &voicelink.Text{Text: "open the readme", Replace: true, Final: true, ItemID: "turn-1"}}
+	link.down <- voicelink.Down{Heard: &voicelink.Text{Text: "open the readme", Replace: true, Final: true, ItemID: "turn-1"}, Call: &voicelink.Call{Request: "open the readme"}}
 	if got := <-spoke; got != "open the readme" {
 		t.Fatalf("spoke %q", got)
 	}
@@ -266,7 +266,7 @@ func TestPushToTalkTakesTurns(t *testing.T) {
 	call.EndTurn()
 	until("the sent turn", func(s Status) bool { return !s.Turn && s.State == voicelink.StateTranscribing })
 	before := sent()
-	link.down <- voicelink.Down{Heard: &voicelink.Text{Text: "run the tests", Replace: true, Final: true}, State: voicelink.StateListening}
+	link.down <- voicelink.Down{Heard: &voicelink.Text{Text: "run the tests", Replace: true, Final: true}, Call: &voicelink.Call{Request: "run the tests"}, State: voicelink.StateListening}
 	link.down <- voicelink.Down{Audio: make([]byte, 9600), State: voicelink.StateSpeaking}
 	until("the reply", func(s Status) bool { return s.State == voicelink.StateSpeaking })
 	time.Sleep(60 * time.Millisecond)
@@ -627,6 +627,84 @@ func TestManualTurnPausesForUnsolicitedSpeech(t *testing.T) {
 		}
 		if !bytes.Equal(got, audio.Bytes(append(first, last...))) {
 			t.Fatalf("received %d samples, want both parts of the person's turn and no reply", len(got)/2)
+		}
+	})
+}
+
+// A device callback can finish while the echo cleaner is still delivering
+// the previous frame. Pressing Send must include both, but not a later frame.
+func TestSendDuringCaptureBacklog(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		link := newSlowLink(0)
+		c, device := manualCall(t, link, voicelink.EngineRelay)
+		defer close(link.down)
+		started, hold := make(chan struct{}), make(chan struct{})
+		synctest.Wait()
+		c.options.Update = func(s Status) {
+			if s.Open && s.Turn {
+				select {
+				case <-started:
+				default:
+					close(started)
+					<-hold
+				}
+			}
+		}
+		device.process(make([]int16, len(yourTurn)), tone(audio.FrameSamples))
+		<-started
+		device.process(nil, tone(audio.FrameSamples+17))
+		c.EndTurn()
+		device.process(nil, tone(audio.FrameSamples))
+		close(hold)
+		synctest.Wait()
+		n, commits := 0, 0
+		for _, m := range link.sent() {
+			if commits > 0 {
+				t.Fatal("audio sent after commit")
+			}
+			n += len(m.Audio) / 2
+			if m.Commit {
+				commits++
+			}
+		}
+		if n != 2*audio.FrameSamples+17 || commits != 1 {
+			t.Fatalf("Send delivered %d samples and %d commits", n, commits)
+		}
+	})
+}
+
+func TestTentativeSpeechHoldsButDoesNotEraseSound(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		link := &fakeLink{down: make(chan voicelink.Down, 8)}
+		device := &step{}
+		call, err := Start(t.Context(), host{link}, Options{Start: voicelink.Start{Activity: voicelink.ActivityConverse}, Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { return device, nil }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer call.Stop()
+		defer close(link.down)
+		send := func(m voicelink.Down) { link.down <- m; synctest.Wait() }
+		send(voicelink.Down{Ready: &voicelink.Ready{Engine: voicelink.EngineRealtime, Account: "Fixture", Speaks: true}})
+		device.process(make([]int16, len(yourTurn)), nil) // consume only the opening cue
+		frame := tone(audio.FrameSamples)
+		read := func() []int16 { out := make([]int16, len(frame)); device.process(out, nil); return out }
+		for _, confirmed := range []bool{false, true} {
+			send(voicelink.Down{State: voicelink.StateListening})
+			send(voicelink.Down{Audio: audio.Bytes(frame), State: voicelink.StateSpeaking})
+			send(voicelink.Down{State: voicelink.StateHearing})
+			if audio.Level(read()) > audio.AudibleLevel {
+				t.Fatal("kept speaking over the microphone")
+			}
+			if confirmed {
+				send(voicelink.Down{Interrupted: true, State: voicelink.StateHearing})
+			}
+			send(voicelink.Down{State: voicelink.StateSpeaking})
+			if got := read(); confirmed && audio.Level(got) > audio.AudibleLevel || !confirmed && !bytes.Equal(audio.Bytes(got), audio.Bytes(frame)) {
+				t.Fatal("played stale audio or lost held syllables", confirmed)
+			}
+		}
+		if sent := link.sent(); len(sent) != 1 || !sent[0].Cancel || sent[0].PlayedMS != 0 {
+			t.Fatalf("an earlier sound counted toward a reply that never played: %+v", sent)
 		}
 	})
 }

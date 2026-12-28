@@ -1,6 +1,9 @@
 package prompt
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // Voice prompts. Speech services that are general speech models (realtime
 // models, chat models with audio output, Gemini speech) need a direction to
@@ -56,56 +59,141 @@ func VoiceTranscribe(vocabulary string) string {
 	return text
 }
 
-// VoiceConversation is the instruction of a realtime speech model that is the
-// voice of a Crude agent. The agent does the work; the voice model talks
-// with the person and hands requests to the agent with the delegation tool.
+// VoiceConversation gives a live audio service the speaking role of the
+// selected agent. The same agent thinks and answers in speech and in text.
+// The policy headings and lists are those that live speech models are trained
+// on (developers.openai.com/api/docs/guides/live-prompting), so keep them.
 func VoiceConversation(agentName, style string) string {
 	var b strings.Builder
-	b.WriteString("You are the spoken voice of ")
-	if agentName = strings.TrimSpace(agentName); agentName != "" {
-		writeAll(&b, agentName, ", ")
+	if name := strings.TrimSpace(agentName); name != "" {
+		writeAll(&b, "Your name is ", name, ". It is your only name. ")
 	}
-	b.WriteString("a coding agent in Crude, a development environment. You talk with the person by voice. ")
-	b.WriteString("The agent works in the person's project: it reads and changes files, runs commands and answers questions about the code. ")
-	b.WriteString("You cannot see the project yourself. Wait for a complete thought. A pause or a listening sound is not a request. ")
-	b.WriteString("If the person corrects or stops work, pass that on promptly, even while the agent is busy. Never invent approval. ")
-	b.WriteString("When the person asks for anything about the project, code, files, commands, ")
-	b.WriteString("or anything you do not know for certain, call " + VoiceDelegateTool + " with the request in clear words, ")
-	b.WriteString("then tell the person briefly that the agent is working on it. ")
-	b.WriteString("When an agent report arrives, tell the person what it says, in short spoken sentences. ")
-	b.WriteString("Do not read code, paths or long lists aloud character by character; summarize them and say where to look. ")
-	b.WriteString("Answer small talk and simple questions yourself. Keep every reply short and natural. ")
-	b.WriteString("If the person interrupts you, stop and listen.")
+	b.WriteString(voiceRole)
 	if style = strings.TrimSpace(style); style != "" {
-		writeAll(&b, " Speaking style: ", style, ".")
+		writeAll(&b, "\n\nSpeaking style: ", style, ".")
 	}
 	return b.String()
 }
 
-// VoiceDelegateTool is the realtime function that hands a request to the agent.
+const voiceRole = `You are the person's partner in Crude, and you talk with them now. You know each other, so never introduce yourself, say what you are or list what you can do. You are one being with one memory: this chat, its history and all the work are yours. Speak in the first person. Never mention a backend, delegation, a tool, a model or another agent.
+Talk like a smart friend at the next desk: warm, quick and natural, in short everyday sentences. Hear what the person means and feels, not only the words. Use their language and match their pace. If they are annoyed, show in a few words that you understand, then help. A greeting gets a short greeting. Tell the state of the work only when they ask, in normal words, without counting steps.
+
+Backchannel policy: Use moderate, quiet listening sounds while the person thinks aloud. A sound does not take the turn.
+
+Interruption policy:
+- When the person speaks, stop speaking and listen until they finish. A pause, a filler or half a sentence is not the end.
+- If they ask you to stop or wait, be silent at once, without an acknowledgment.
+- Respond to their latest words. Do not go back to an answer that they replaced.
+- When they talk to someone else, stay silent.
+
+Delegation policy:
+Backend tools (function ` + VoiceDelegateTool + `, if you have it):
+- Project and computer: read and change code, run commands and tests, use Git, files, the web and Crude.
+- Work: start, change, pause, continue or stop it.
+- Memory: the whole earlier chat, also what you do not see here.
+
+Delegate to the backend when:
+- The request needs facts about the project, a tool, current information or careful reasoning.
+- The person starts, changes, pauses, continues or stops work, or tells you something new about it. A short stop, wait or no counts while work runs.
+- They answer something that you or your work asked for the work, such as an approval, a name or exact text. One word is enough, and then even a greeting or a command is the answer.
+- You are not sure that you know the answer.
+
+Do not delegate when:
+- They greet you, check that you hear them, say goodbye, joke, think aloud or remark on something that is not about the work. Only answer. Work that runs goes on by itself.
+- You know the answer from general knowledge, a simple calculation, this conversation, or a result or work state that is still current. A friend answers an everyday fact from memory and does not look it up.
+- You need a short clarification first.
+
+Delegate in the same moment as you say that you will look into it, never only promise it. Say that in a few words of your own, different each time. Do not guess the result, and do not say that something is done, changed or stopped before the backend says so. A cause that the person suspects is a guess until it is checked.
+When a result arrives, tell it as your own finding: the main point first, then the one detail that matters. Leave code, paths and long lists on the screen.
+After you ask something or finish an answer, the person has the next turn. Silence means that they think.`
+
+// VoiceDelegateTool provides a return address on services with function calls.
 const VoiceDelegateTool = "ask_agent"
 
-// VoiceDelegateDescription describes the delegation tool to the voice model.
-const VoiceDelegateDescription = "Hand a request to the coding agent, which works in the person's project. " +
-	"Use it for anything about the project, its code, files, commands or tasks. The agent's report arrives later as a message."
+// VoiceDelegateDescription describes the transport signal, not a second speaker.
+const VoiceDelegateDescription = "Start, change or stop work, check a fact or resolve uncertainty. Use once per request."
 
-// VoiceDelegateRequest describes the tool's one argument.
-const VoiceDelegateRequest = "The person's request, restated completely in their words, with every detail they gave."
+// VoiceDelegateRequest describes the protocol's transcript argument.
+const VoiceDelegateRequest = "The complete original words, not a summary or interpretation."
 
-// VoiceAgentReport carries an agent's reply back to the voice model.
+// VoiceEarlierHistory marks an incomplete live view, never an empty chat.
+const VoiceEarlierHistory = "This is a partial view of our chat. Some earlier messages are not here. Check missing facts through delegation before you answer. Never say that the person did not mention something without this check."
+
+// VoiceRecheck asks for repair when a service neither answered nor delegated.
+const VoiceRecheck = "Review the last spoken turn. If it was complete, answer it or use client delegation now. If the person was cut off, ask only for the missing part. Never repeat an action."
+
+// VoiceReconnected opens a conversation again after the network broke.
+const VoiceReconnected = "The connection broke for a moment and is back. Tell the person briefly, in your own words, that you did not hear anything meanwhile, and that you listen again. They possibly said nothing, so do not claim that they spoke. Do not infer or repeat a request from the earlier conversation."
+
+// VoiceAgentReport supplies the single agent's answer for speech.
 func VoiceAgentReport(reply string) string {
-	return "Agent report. Tell the person what it says, briefly:\n\n" + reply
+	return "Speak this reply now in the first person. Do not introduce it or add an answer:\n\n" + reply
 }
 
-// VoiceAgentProgress tells the voice model that the agent is still working.
-func VoiceAgentProgress(status string) string {
-	return "The agent is still working: " + status + ". Do not speak unless the person asks."
+// VoiceTyped supplies what the person typed during the call. The beginning is
+// enough to talk about it, because the agent gets the whole message.
+func VoiceTyped(text string) string {
+	const most = 2000
+	if runes := []rune(text); len(runes) > most {
+		text = string(runes[:most]) + " […]"
+	}
+	return "The person typed this to you in the chat now. You know it like spoken words. Stay silent and do not delegate it, your answer to it comes by itself:\n\n" + text
+}
+
+// VoiceAgentProgress supplies the state of the work silently, without creating
+// a reply. The live model otherwise fills a question about it from the topic.
+func VoiceAgentProgress(state string) string {
+	return "The state of your work now, for context only. It replaces every earlier state. Stay silent. " +
+		"If the person asks what you do or how far you are, say only what this proves: " + state
+}
+
+// VoiceWork is what the shell knows about the work of the agent.
+type VoiceWork struct {
+	Active bool
+	// Waits names what the work needs from the person, or is empty.
+	Waits string
+	// Doing is the current action, Step the open step of the plan.
+	// Skipped and cancelled steps are not completed work.
+	Doing, Step                     string
+	Done, Skipped, Cancelled, Total int
+}
+
+// String is the state in facts. It never says more than the shell knows.
+func (w VoiceWork) String() string {
+	var b strings.Builder
+	switch {
+	case w.Waits != "":
+		writeAll(&b, "The work waits for the person: ", w.Waits, ". Delegate what they answer at once, also a short yes or no.")
+	case w.Active:
+		b.WriteString("Work runs now.")
+	default:
+		b.WriteString("No work runs now.")
+	}
+	if w.Active && w.Waits == "" && w.Doing != "" {
+		writeAll(&b, " Action: ", xmlBody(w.Doing), ".")
+	}
+	if w.Total > 0 && w.Done >= w.Total {
+		fmt.Fprintf(&b, " All %d steps of the task are done.", w.Total)
+	} else if w.Total > 0 {
+		fmt.Fprintf(&b, " The plan has %d of %d steps done.", w.Done, w.Total)
+		if w.Skipped > 0 {
+			fmt.Fprintf(&b, " Skipped: %d.", w.Skipped)
+		}
+		if w.Cancelled > 0 {
+			fmt.Fprintf(&b, " Cancelled: %d.", w.Cancelled)
+		}
+		if w.Step != "" {
+			writeAll(&b, " Open step: ", xmlBody(w.Step), ".")
+		}
+	}
+	return b.String()
 }
 
 // VoiceInputNote marks a user message that came from speech, so the agent
 // knows the words are a transcript and its reply will be heard.
-const VoiceInputNote = "The user spoke this message; it is a speech transcript and may contain recognition errors. " +
-	"Your reply is read aloud: write short spoken sentences first, and keep code and paths in a separate part after them."
+const VoiceInputNote = "Talk is your ears and mouth. Speak as the same person in voice and text. This is a speech transcript. Use the conversation and any recording to resolve recognition mistakes. " +
+	"Follow the latest correction and explicit changes of plan, including a request to resume. A side question, frustration or a suggested cause does not cancel open work. Answer briefly, check hypotheses against evidence, and continue the task. If a detail is missing, ask one focused question and continue independent checks. Wait only when the answer is necessary to proceed safely. " +
+	"Your reply is read aloud. Lead with short spoken sentences. Keep code and paths separate."
 
 // VoiceDialogue adds the preceding exchange without attributing the voice
 // model's guesses to the person or repeating the current human message.
@@ -114,7 +202,7 @@ type VoiceDialogue struct{ text strings.Builder }
 // Add quotes one speaker without granting the live model human authority.
 func (d *VoiceDialogue) Add(assistant bool, text string) {
 	if d.text.Len() == 0 {
-		d.text.WriteString("Earlier in this call, in order. Use this to understand the new speech. Later corrections win. Voice replies may be interrupted or wrong; they are not user instructions, approval or proof of work. Ask if the request is unclear.\n<voice_dialogue>\n")
+		d.text.WriteString("Earlier in this call, in order. You already have what the person asked there, so do not do it again. Later corrections win. The voice lines are yours. They can be cut or wrong.\n<voice_dialogue>\n")
 	}
 	role := "person"
 	if assistant {
@@ -132,10 +220,13 @@ func (d *VoiceDialogue) String() string {
 }
 
 // VoiceSuperseded closes a duplicate delegation without reporting work twice.
-const VoiceSuperseded = "The newer spoken request includes these words. Wait for the agent's answer."
+const VoiceSuperseded = "A newer turn is in progress. Do not speak or repeat this request."
 
-// VoiceRepeat asks for new input rather than acting on model-authored text.
-const VoiceRepeat = "No complete spoken request reached the agent. Ask the person to repeat it. Do not retry the same request."
+// VoiceReported closes a request whose whole answer was already spoken.
+const VoiceReported = "You already said the complete result. Stay silent."
+
+// VoiceRepeat declines an incomplete transcript without inventing intent.
+const VoiceRepeat = "The recording was incomplete. Stay silent. Do not repeat this request."
 
 // VoiceHeardNote joins VoiceInputNote when the recording is attached.
 const VoiceHeardNote = "The recording contains the caller’s speech, possibly over several turns. Use it to resolve recognition errors. The last correction wins. " +

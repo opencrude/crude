@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"crude/agent/voice"
@@ -17,6 +18,38 @@ import (
 // voiceUpBacklog bounds the device messages waiting for a voice activity:
 // about two seconds of 20 ms microphone frames.
 const voiceUpBacklog = 100
+
+var errVoiceMoved = errors.New("the conversation moved to another window")
+
+// voiceFloor lets one spoken conversation run at a time. A person has one
+// voice and one pair of ears, in whichever window or on whichever device they
+// talk now, so a new conversation takes the floor from the one before.
+type voiceFloor struct {
+	mu   sync.Mutex
+	stop context.CancelCauseFunc
+	turn uint64
+}
+
+func (f *voiceFloor) take(ctx context.Context) (context.Context, func()) {
+	ctx, stop := context.WithCancelCause(ctx)
+	f.mu.Lock()
+	previous := f.stop
+	f.turn++
+	turn := f.turn
+	f.stop = stop
+	f.mu.Unlock()
+	if previous != nil {
+		previous(errVoiceMoved)
+	}
+	return ctx, func() {
+		stop(nil)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.turn == turn {
+			f.stop = nil
+		}
+	}
+}
 
 // voiceFarewell bounds the wait for a device that read the last message.
 const voiceFarewell = 5 * time.Second
@@ -111,7 +144,18 @@ func (c *Connection) serveVoice(ctx context.Context, s corewire.Stream, reader *
 		cancel()
 		return
 	}
-	if err := activity.Run(ctx, up, down); err != nil && ctx.Err() == nil {
+	running := ctx
+	if start.Activity == voicelink.ActivityConverse {
+		var leave func()
+		running, leave = c.runtime.voiceFloor.take(ctx)
+		defer leave()
+	}
+	err = activity.Run(running, up, down)
+	if ctx.Err() == nil && context.Cause(running) == errVoiceMoved {
+		fail(errVoiceMoved)
+		return
+	}
+	if err != nil && ctx.Err() == nil {
 		fail(errors.New(voice.PublicError(err)))
 		return
 	}

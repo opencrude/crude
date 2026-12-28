@@ -14,8 +14,8 @@ const (
 	// ActivityTranscribe turns the person's speech into text: dictation.
 	ActivityTranscribe = "transcribe"
 	// ActivityConverse holds a spoken conversation with an agent. The core
-	// runs it with a live speech model or by relaying transcription and
-	// speech around the agent's own model; Ready says which.
+	// runs a live audio connection or separate listening and speech
+	// services for the same agent. Ready says which.
 	ActivityConverse = "converse"
 	// ActivityListen hears the microphone for an agent: it writes down what
 	// is said, saves the sound, or both. Up.Flush ends it.
@@ -37,6 +37,7 @@ const (
 	StateTranscribing = "transcribing" // turning a finished turn into text
 	StateThinking     = "thinking"     // the agent or model is working
 	StateSpeaking     = "speaking"     // reply audio is arriving
+	StateReconnecting = "reconnecting" // the connection broke and opens again
 )
 
 // Start is the first message a shell sends on a voice stream.
@@ -75,7 +76,8 @@ type Line struct {
 type Up struct {
 	// Audio is microphone audio.
 	Audio []byte `json:"audio,omitempty"`
-	// Text is more text to speak (speak, and a relay conversation's reply).
+	// Text is new speech, including a live opening or a question. Unlike
+	// Output, it is not playback of an answer already in chat.
 	Text string `json:"text,omitempty"`
 	// Flush ends the text to speak, or ends the person's turn now
 	// (transcribe).
@@ -91,6 +93,12 @@ type Up struct {
 	// without CallID is the reply to a request from before this call.
 	CallID string `json:"call_id,omitempty"`
 	Output string `json:"output,omitempty"`
+	// Interim is a whole message that the agent wrote while its work goes on.
+	// It answers no Down.Call, so the return address stays open.
+	Interim string `json:"interim,omitempty"`
+	// Typed is what the person wrote in the chat during the call. The live
+	// speech model must know it, but the agent answers it.
+	Typed string `json:"typed,omitempty"`
 	// Admitted acknowledges the exact hand-off once its prompt has a receipt.
 	Admitted string `json:"admitted,omitempty"`
 	// Tell gives the live speech model a message to speak about (agent
@@ -153,12 +161,10 @@ type Text struct {
 	Final   bool   `json:"final,omitempty"`
 	Replace bool   `json:"replace,omitempty"`
 	ItemID  string `json:"item_id,omitempty"`
-	// Voice is the recording of a final turn, a reference of the agent's
-	// session, when the agent's model can hear.
-	Voice string `json:"voice,omitempty"`
 }
 
-// Call is a request the live speech model hands to the agent.
+// Call is a completed spoken request. CallID correlates live replies; a
+// relay streams reply text instead and leaves it empty.
 type Call struct {
 	CallID  string `json:"call_id"`
 	Request string `json:"request"`

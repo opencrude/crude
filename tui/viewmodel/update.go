@@ -1208,6 +1208,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	}
 	m.composer.input.SetSpinFrame(spinFrame)
 	m.sampleVoiceLevels(now)
+	m.tellVoiceWork(now)
 	m.refreshSessionBackgroundJobs(now)
 	m.drainLSPDiagnostics()
 	m.syncWorkspacePanels()
@@ -1959,6 +1960,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		cmds = append(cmds, m.voiceJobTick(msg))
 	case voiceSpokeMsg:
 		cmds = append(cmds, m.applyVoiceSpoke(msg))
+	case voiceAnswerMsg:
+		m.applyVoiceAnswer(msg)
 	case gitCommitWrittenMsg:
 		cmds = append(cmds, m.applyCommitMessageWritten(msg))
 	case gitDiscardPreviewMsg:

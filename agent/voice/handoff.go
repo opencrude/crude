@@ -12,143 +12,6 @@ import (
 	"crude/types/voicelink"
 )
 
-// A delegation is a request for the floor, not a quotation of the caller.
-// Transcripts run independently of both speakers and the tool channel. Keep
-// their order of onset, even if the speakers finish in the opposite order.
-type utterance struct {
-	voicelink.Line
-	id    string
-	final bool
-}
-
-type dialogue struct {
-	turns []utterance
-	bytes int
-	// Only one snapshot may be awaiting a prompt receipt. Speech keeps flowing.
-	offered string
-	cut     int
-	pending string
-	seen    map[string]bool
-}
-
-const (
-	// Stay inside the steering journal's 64 KiB body and 1 MiB context bounds.
-	maxDialogue = 60 << 10
-	// A live call may ask before its final transcript (or never send a final).
-	// Wait only on an unfinished item; the microphone and speaker never wait.
-	transcriptGrace = 1500 * time.Millisecond
-)
-
-func (d *dialogue) add(e Event) error {
-	assistant := e.Kind == EventSaid
-	if len(e.ItemID) > 512 || len(d.seen) > 16384 {
-		return errDialogueFull
-	}
-	if e.ItemID != "" && d.seen["item:"+e.ItemID] {
-		return nil
-	}
-	i := slices.IndexFunc(d.turns, func(t utterance) bool { return !t.final && t.Assistant == assistant && t.id == e.ItemID })
-	if i < 0 {
-		if e.Text == "" && e.Kind != EventSpeechStarted && e.ItemID == "" {
-			return nil
-		}
-		if len(d.turns) >= 2048 {
-			return errDialogueFull
-		}
-		i = len(d.turns)
-		d.turns = append(d.turns, utterance{Assistant: assistant, id: e.ItemID})
-	}
-	t := &d.turns[i]
-	d.bytes -= len(t.Text)
-	switch {
-	case e.Kind == EventSpeechStarted:
-	case e.Final && e.Text == "": // a final marker alone does not erase the deltas
-	case e.Replace:
-		// With no item IDs, a late final can cover only a prefix of the
-		// already received text. Retain the continuation, not a shorter echo.
-		if !e.Final || e.ItemID != "" || !strings.HasPrefix(strings.TrimSpace(t.Text), strings.TrimSpace(e.Text)) {
-			t.Text = e.Text
-		}
-	default:
-		t.Text += e.Text
-	}
-	t.final = e.Final
-	if t.final && e.ItemID != "" {
-		d.remember("item:" + e.ItemID)
-	}
-	d.bytes += len(t.Text)
-	if d.bytes > maxDialogue {
-		return errDialogueFull
-	}
-	return nil
-}
-
-const errDialogueFull = PlainError("This voice conversation is too long. Start a new call or type your request.")
-
-func (d *dialogue) remember(key string) {
-	if d.seen == nil {
-		d.seen = make(map[string]bool)
-	}
-	d.seen[key] = true
-}
-
-// ready needs one completed user turn and no earlier user turn still in flight.
-func (d *dialogue) ready() bool {
-	found := false
-	for _, t := range d.turns[d.cut:] {
-		if !t.Assistant {
-			if !t.final {
-				return false
-			}
-			found = strings.TrimSpace(t.Text) != ""
-		}
-	}
-	return found
-}
-
-// reserve exposes only the person's words as a prompt. Keep earlier exchanges
-// separately attributed. Anything arriving after the request stays for next time.
-func (d *dialogue) reserve() *voicelink.Call {
-	last := -1
-	for i, t := range d.turns {
-		if !t.Assistant && strings.TrimSpace(t.Text) != "" {
-			last = i
-		}
-	}
-	first := last
-	for first > 0 && !d.turns[first-1].Assistant {
-		first--
-	}
-	c := &voicelink.Call{CallID: d.pending}
-	for _, t := range d.turns[:first] {
-		if strings.TrimSpace(t.Text) != "" {
-			c.History = append(c.History, t.Line)
-		}
-	}
-	var text []string
-	for _, t := range d.turns[first : last+1] {
-		if line := strings.TrimSpace(t.Text); line != "" {
-			text = append(text, line)
-		}
-	}
-	c.Request = strings.Join(text, "\n")
-	d.cut, d.offered, d.pending = last+1, d.pending, ""
-	return c
-}
-
-func (d *dialogue) settle(id string, accepted bool) {
-	if id == "" || d.offered != id {
-		return
-	}
-	if accepted {
-		for _, t := range d.turns[:d.cut] {
-			d.bytes -= len(t.Text)
-		}
-		d.turns = slices.Delete(d.turns, 0, d.cut)
-	}
-	d.offered, d.cut = "", 0
-}
-
 // callerAudio retains only near-end speech, not model playback or the time
 // spent waiting for work. Only enabled for an audio-capable agent with consent.
 // The capture goroutine owns Push; snapshot detaches the samples before I/O.
@@ -177,6 +40,10 @@ func (a *callerAudio) push(samples []int16) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.segment == nil { // Explicit push-to-talk boundaries include even a very quiet first word.
+		a.save(audio.Segment{Ended: true, Audio: samples})
+		return
+	}
 	for frame := range slices.Chunk(samples, audio.FrameSamples) {
 		a.save(a.segment.Push(frame))
 	}
@@ -185,31 +52,350 @@ func (a *callerAudio) push(samples []int16) {
 func (a *callerAudio) take() audio.Clip {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.save(a.segment.End())
+	if a.segment != nil {
+		a.save(a.segment.End())
+	}
 	clip := audio.Clip{Samples: a.samples, Rate: audio.LinkRate}
 	a.samples, a.tooLong = nil, false
 	return clip
 }
 
-// runDelegations serializes model events and receipts. Only saving a detached
-// recording runs on a worker; no audio or transcript waits on the filesystem.
-func runDelegations(ctx context.Context, conv Conversation, down Down, receipts <-chan voicelink.Up, capture *callerAudio, keep func(context.Context, audio.Clip) string) error {
+// A provider may supply a return address before or after the final words.
+// A result waiting for the microphone is not the reply already playing.
+type spokenReply struct {
+	turn, address                      string
+	pending                            *voicelink.Up
+	speaking, started, audible, report bool
+	cut                                bool // wait for a new final or work signal before playing after a cut
+	deadline                           <-chan time.Time
+	interrupted                        string   // interrupted ID-less transcript awaiting its final
+	interim                            []string // completed chat messages, not new requests
+	playing                            reportProgress
+	cutReport                          reportProgress // awaits the device's actual playback position
+	recoverText                        string
+}
+
+func (r *spokenReply) addReport(words string) {
+	if words != "" && (len(r.interim) == 0 || r.interim[len(r.interim)-1] != words) {
+		r.interim = append(r.interim, words)
+	}
+}
+
+func (r *spokenReply) queue(m voicelink.Up) {
+	if m.CallID != "" && r.turn != m.CallID {
+		return
+	}
+	if r.pending == nil || m.CallID != "" {
+		r.pending = &m
+	}
+}
+
+func (r *spokenReply) waitingForFloor(d *dialogue) bool {
+	if r.started || r.deadline != nil || r.pending == nil && len(r.interim) == 0 && r.recoverText == "" {
+		return false
+	}
+	return !d.hasInput() || r.pending != nil && r.pending.CallID == "" && d.ready()
+}
+
+// A running task can answer several questions before the final report.
+// A service with only function outputs receives those answers together.
+func (r *spokenReply) next(onlyAnswers bool) *voicelink.Up {
+	if rest := r.recoverText; rest != "" {
+		if (len(r.interim) == 0 || r.interim[0] != rest) && (r.pending == nil || r.pending.Output != rest) {
+			r.interim = append([]string{rest}, r.interim...)
+		}
+		r.recoverText = ""
+	}
+	if r.pending != nil {
+		return r.pending
+	}
+	if len(r.interim) > 0 && !onlyAnswers {
+		return &voicelink.Up{Interim: strings.Join(r.interim, "\n\n")}
+	}
+	return nil
+}
+
+func (r *spokenReply) speak(conv Conversation, m *voicelink.Up) error {
+	r.pending = nil
+	words := m.Text
+	if words == "" {
+		if m.Interim != "" {
+			words = m.Interim
+		} else {
+			r.addReport(m.Output)
+			words = strings.TrimSpace(strings.Join(r.interim, "\n\n"))
+		}
+		r.interim = nil
+		if words == "" {
+			id := r.address
+			r.turn, r.address = "", ""
+			if id == "" {
+				return nil
+			}
+			return conv.Answer(id, prompt.VoiceReported)
+		}
+		r.playing = reportProgress{text: words}
+	}
+	text := prompt.VoiceAgentReport(words)
+	r.speaking, r.started, r.audible, r.report = true, false, false, m.Text == ""
+	r.deadline = time.After(liveStart)
+	if m.CallID != "" {
+		id := r.address
+		r.turn, r.address = "", ""
+		if id != "" {
+			return conv.Answer(id, text)
+		}
+	}
+	return conv.Tell(text)
+}
+
+func (r *spokenReply) stop() {
+	r.speaking, r.started, r.audible, r.report = false, false, false, false
+	r.deadline = nil
+	r.playing = reportProgress{}
+}
+
+// An interrupted ID-less stream may send its replacement transcript after
+// the next input. It can finish the old item, not start a new one.
+func (r *spokenReply) play(e Event) bool {
+	switch e.Kind {
+	case EventSpeechStarted:
+		r.stop()
+	case EventHeard:
+		if e.Final {
+			r.cut = false
+		}
+		r.speaking = e.Final || !r.cut && r.pending == nil && e.Text != ""
+	case EventSaid, EventAudio:
+		if e.Kind == EventSaid && r.interrupted != "" {
+			old := r.interrupted
+			r.interrupted = ""
+			if e.ItemID == "" && e.Final && e.Replace && !r.started && strings.HasPrefix(strings.TrimSpace(e.Text), old) {
+				return false
+			}
+		}
+		if !r.speaking {
+			return false
+		}
+		if e.Text != "" {
+			r.started = true
+		}
+		if len(e.Audio) > 0 && audio.Level(e.Audio) > audio.AudibleLevel {
+			r.started, r.audible, r.deadline = true, true, nil
+		}
+	case EventReplyDone:
+		r.cut = false
+		if !r.started {
+			return false
+		}
+		r.stop()
+	}
+	return true
+}
+
+// A final item is not necessarily a whole utterance. Allow short adjacent
+// items to join. A new onset cancels the boundary; no timer promotes a delta.
+const joinSpeech = 300 * time.Millisecond
+
+// A sound can be the start of a correction, or just room noise. Pause
+// immediately but keep a bounded piece of playback until the speech service
+// confirms the interruption. Never let continuous noise extend the window.
+type playbackHold struct {
+	until          <-chan time.Time
+	events         []Event
+	samples, bytes int
+}
+
+// The longest observed delay from a local onset to the first live caption
+// was about 1.9 seconds. Providers can send audio faster than real time.
+const onsetWindow = 2 * time.Second
+
+func (h *playbackHold) keep(e Event) bool {
+	h.samples += len(e.Audio)
+	h.bytes += len(e.Text)
+	if h.samples > audio.SamplesIn(playAhead, audio.LinkRate) || h.bytes > maxDialogue || len(h.events) >= 512 {
+		return false
+	}
+	h.events = append(h.events, e)
+	return true
+}
+
+// runDialogue serializes transcript events, prompt receipts and agent replies.
+// A single writer publishes in order without blocking audio. A new connection
+// takes its history only after that writer has drained the previous one.
+func runDialogue(ctx context.Context, conv Conversation, down Down, control <-chan voicelink.Up, activity <-chan struct{}, capture *callerAudio, options TranscriptionOptions) error {
 	var d dialogue
-	var grace <-chan time.Time
-	var saving sync.WaitGroup
-	defer saving.Wait()
+	var reply spokenReply
+	var held playbackHold
+	var grace, boundary, tail, repair, resume <-chan time.Time
+	var committed, due, rechecked, offline bool
+	var paused, lastOnset time.Time
+	var workers sync.WaitGroup
+	defer workers.Wait()
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	saved := make(chan *voicelink.Call, 1)
+	recorded := make(chan error, 1)
+	persist := options.Record != nil
+	finish := func() error {
+		if d.offered == "conversation" {
+			d.settle("conversation", <-recorded == nil)
+		}
+		if reply.started {
+			d.finishReply(&reply, true, persist)
+		}
+		reply.stop()
+		return d.disconnect(ctx, options, capture)
+	}
+	defer func() {
+		if !offline {
+			_ = finish()
+		}
+	}()
+	output := func(e Event) error {
+		if e.Kind == EventReplyDone && reply.started {
+			d.finishReply(&reply, false, persist)
+			if d.ready() && d.address() != "" {
+				due = true
+				boundary = nil
+			}
+		}
+		if !reply.play(e) {
+			return nil
+		}
+		if reply.report {
+			reply.playing.observe(e)
+		}
+		// The coding reply already has a canonical row. Its playback
+		// must not become a second answer or another human prompt.
+		if e.Kind == EventSaid && (!persist || !reply.report) {
+			if persist {
+				d.capture(capture)
+			}
+			if err := d.add(e); err != nil {
+				return err
+			}
+		}
+		return relayEvent(e, down)
+	}
+	release := func() error {
+		events := held.events
+		held = playbackHold{}
+		if err := down(voicelink.Down{State: voicelink.StateSpeaking}); err != nil {
+			return err
+		}
+		for _, e := range events {
+			if err := output(e); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	interrupt := func() {
+		if reply.started {
+			d.finishReply(&reply, true, persist)
+			reply.cut = !slices.ContainsFunc(held.events, func(e Event) bool { return e.Kind == EventReplyDone })
+			if reply.report {
+				reply.cutReport = reply.playing
+			}
+		} else if reply.report {
+			// No audio reached the shell, so it need not send a playback
+			// position. Keep the report until the interruption is known.
+			reply.recoverText = reply.playing.text
+		}
+		held = playbackHold{}
+		reply.stop()
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case m := <-receipts:
-			if m.Admitted != "" {
+		case <-activity:
+			if offline {
+				continue
+			}
+			lastOnset = time.Now()
+			if reply.started && held.until == nil {
+				held.until = time.After(onsetWindow)
+				if err := down(voicelink.Down{State: voicelink.StateHearing}); err != nil {
+					return err
+				}
+			}
+		case <-held.until:
+			if err := release(); err != nil {
+				return err
+			}
+		case m := <-control:
+			switch {
+			case m.Cancel:
+				if reply.cutReport.text != "" {
+					reply.recoverText = reply.cutReport.remaining(time.Duration(m.PlayedMS) * time.Millisecond)
+					reply.cutReport = reportProgress{}
+				} else {
+					// A direct Hush is not evidence of room noise.
+					reply.recoverText = ""
+					if reply.report {
+						held = playbackHold{}
+						reply.stop()
+					}
+				}
+			case m.Commit:
+				if offline {
+					continue
+				}
+				committed = true
+				grace = time.After(transcriptGrace)
+				if d.ready() {
+					boundary = time.After(joinSpeech)
+				}
+			case m.Admitted != "":
 				d.settle(m.Admitted, true)
-			} else {
+			case m.Interim != "":
+				reply.addReport(m.Interim)
+			case m.CallID != "" || m.Output != "" || m.Text != "":
 				d.settle(m.CallID, false)
+				reply.queue(m)
+				if reply.pending != nil && !reply.started && d.hasInput() && !d.ready() {
+					reply.speaking = false
+				}
+			}
+		case err := <-recorded:
+			d.settle("conversation", err == nil)
+			if err != nil {
+				if report := down(voicelink.Down{Notice: "Crude could not save this exchange. Keep the call open or copy the words you need."}); report != nil {
+					return report
+				}
+			}
+		case <-repair:
+			repair = nil
+			if !d.ready() || d.address() != "" || reply.started {
+				continue
+			}
+			_, end := d.span()
+			if end < len(d.turns) && d.turns[end].Assistant && d.turns[end].settled {
+				// The caller final trailed a completed answer, and no work
+				// signal or continuation followed during the repair window.
+				d.answer(false)
+				break
+			}
+			if !rechecked {
+				rechecked = true
+				if err := conv.Tell(prompt.VoiceRecheck); err != nil {
+					return err
+				}
+				repair = time.After(transcriptGrace)
+			} else {
+				if persist {
+					d.capture(capture)
+					first, end := d.span()
+					for i := first; i < end; i++ {
+						d.turns[i].settled = true
+					}
+					d.answered = true
+				}
+				if err := down(voicelink.Down{State: voicelink.StateListening, Notice: "No voice reply. Continue speaking or use push to talk."}); err != nil {
+					return err
+				}
 			}
 		case c := <-saved:
 			if ctx.Err() != nil {
@@ -218,13 +404,111 @@ func runDelegations(ctx context.Context, conv Conversation, down Down, receipts 
 			if err := down(voicelink.Down{Call: c, State: voicelink.StateThinking}); err != nil {
 				return err
 			}
+		case <-boundary:
+			boundary = nil
+			due = true
+		case <-resume:
+			resume = nil
+		case <-reply.deadline:
+			reply.stop()
+			if err := down(voicelink.Down{State: voicelink.StateListening, Notice: "Crude could not play the reply. Read it in chat."}); err != nil {
+				return err
+			}
+		case <-tail:
+			tail = nil
+			due = true
+			lastOnset = time.Time{}
 		case <-grace:
 			grace = nil
+			if d.ready() || d.active() && !committed {
+				continue
+			}
+			// Services without explicit speech boundaries can hold the
+			// final caption until the end of a long utterance. This clock
+			// protects unfinished words, never delays a completed request.
+			if quiet := options.speech.quietFor(); !committed && d.hasInput() && quiet < transcriptGrace {
+				grace = time.After(transcriptGrace - quiet)
+				continue
+			}
+			address := d.address()
+			lost := d.expire()
+			if d.ready() {
+				first, _ := d.span()
+				d.turns[first].address = address
+				due = true
+				break
+			}
+			if capture != nil {
+				capture.take()
+			}
+			m := voicelink.Down{State: voicelink.StateListening}
+			if lost || committed || address != "" {
+				m.Notice = "Crude missed part of your speech. Repeat the request."
+			}
+			if address != "" {
+				if err := conv.Answer(address, prompt.VoiceRepeat); err != nil {
+					return err
+				}
+			}
+			d.waiting, committed, due, boundary = "", false, false, nil
+			paused = time.Time{}
+			if err := down(m); err != nil {
+				return err
+			}
 		case e, ok := <-conv.Events():
 			if !ok {
 				return nil
 			}
+			if e.ItemID != "" && d.seen["item:"+e.ItemID] && (e.Kind == EventSpeechStarted || e.Kind == EventSpeechStopped || e.Kind == EventHeard || e.Kind == EventSaid) {
+				continue
+			}
+			if e.Kind == EventAudio || e.Kind == EventSaid || e.Kind == EventReplyDone {
+				if held.until != nil {
+					if held.keep(e) {
+						continue
+					}
+					if err := release(); err != nil {
+						return err
+					}
+				}
+				if err := output(e); err != nil {
+					return err
+				}
+				break
+			}
+			// A delayed final for the original caller is not an interruption.
+			continuation := e.Kind == EventHeard && reply.started && (held.until == nil || e.Final) && slices.ContainsFunc(d.turns[d.cut:], func(t utterance) bool { return !t.Assistant && !t.final && t.id == e.ItemID })
+			if e.Kind == EventSpeechStarted || e.Kind == EventHeard && !continuation && e.Text != "" {
+				if e.Kind == EventHeard && reply.started {
+					if err := down(voicelink.Down{Interrupted: true, State: voicelink.StateHearing}); err != nil {
+						return err
+					}
+				}
+				interrupt()
+			}
+			if !continuation && !reply.play(e) {
+				continue
+			}
 			switch e.Kind {
+			case EventLost:
+				held = playbackHold{}
+				offline = true
+				grace, boundary, tail, repair, resume = nil, nil, nil, nil, nil
+				reply.cutReport, reply.recoverText = reportProgress{}, ""
+				committed, due, rechecked = false, false, false
+				paused, lastOnset = time.Time{}, time.Time{}
+				err := finish()
+				if e.Saved != nil {
+					close(e.Saved)
+				}
+				if err != nil {
+					return PlainError("Crude could not save the last words. Check the chat before you continue.")
+				}
+			case EventBack:
+				offline = false
+				reply.cut, reply.interrupted = false, ""
+				reply.speaking = true
+				reply.deadline = time.After(liveStart)
 			case EventCall:
 				if e.Name != prompt.VoiceDelegateTool {
 					if err := conv.Answer(e.CallID, "Unknown voice tool."); err != nil {
@@ -235,22 +519,89 @@ func runDelegations(ctx context.Context, conv Conversation, down Down, receipts 
 				if e.CallID == "" || d.seen["call:"+e.CallID] {
 					continue
 				}
-				if len(d.seen) > 16384 || len(e.CallID) > 512 {
+				if len(e.CallID) > 512 {
 					return errDialogueFull
 				}
 				d.remember("call:" + e.CallID)
-				if d.pending != "" {
-					if err := conv.Answer(d.pending, prompt.VoiceSuperseded); err != nil {
+				if !d.hasInput() && reply.turn != "" && reply.address == "" {
+					reply.address = e.CallID
+					continue
+				}
+				if !d.bind(e.CallID) {
+					if err := conv.Answer(e.CallID, prompt.VoiceSuperseded); err != nil {
 						return err
 					}
+					continue
 				}
-				d.pending = e.CallID
-				grace = time.After(transcriptGrace)
-			case EventSpeechStarted, EventHeard, EventSaid:
+				if d.hasInput() {
+					reply.speaking = true
+				}
+				if boundary == nil && d.ready() {
+					due = true
+				}
+				repair = nil
+				if !options.PushToTalk || committed {
+					grace = time.After(transcriptGrace)
+				}
+			case EventSpeechStopped:
+				for i := d.cut; i < len(d.turns); i++ {
+					if e.ItemID == "" || d.turns[i].id == e.ItemID {
+						d.turns[i].active = false
+					}
+				}
+				if !options.PushToTalk || committed {
+					paused = time.Now()
+					grace = time.After(transcriptGrace)
+				}
+			case EventSpeechStarted, EventHeard:
+				// A service may signal before a delayed transcript, but an
+				// explicit *new* onset cannot be its source.
+				if e.Kind == EventSpeechStarted && d.waiting != "" {
+					if err := conv.Answer(d.waiting, prompt.VoiceSuperseded); err != nil {
+						return err
+					}
+					d.waiting = ""
+				}
 				if err := d.add(e); err != nil {
 					return err
 				}
-				if e.Kind != EventSaid && d.pending != "" {
+				if persist && e.Final && len(d.turns) > d.cut && d.turns[len(d.turns)-1].Assistant {
+					d.capture(capture)
+				}
+				boundary, due = nil, false
+				repair, rechecked = nil, false
+				tail = nil
+				if e.Kind == EventHeard && e.Text != "" {
+					// A genuine new utterance owns the floor. Never repeat a
+					// report over an instruction to stop or a correction.
+					reply.cutReport, reply.recoverText = reportProgress{}, ""
+				}
+				if e.Kind == EventSpeechStarted {
+					paused, grace = time.Time{}, nil
+					if reply.cutReport.text != "" || reply.recoverText != "" {
+						lastOnset = time.Now()
+					}
+				}
+				if options.PushToTalk && !committed {
+					break
+				}
+				if d.ready() {
+					grace = nil
+					remaining := joinSpeech
+					// Recognition and the join pause run concurrently. When
+					// there is no provider stop, count only the measured
+					// quiet since speech in this group, not a prior turn.
+					if !paused.IsZero() {
+						remaining -= time.Since(paused)
+					} else if !lastOnset.IsZero() && options.speech.quietFor() >= joinSpeech {
+						remaining = 0
+					}
+					if remaining <= 0 {
+						due = true
+					} else {
+						boundary = time.After(remaining)
+					}
+				} else if e.Kind == EventHeard {
 					grace = time.After(transcriptGrace)
 				}
 			}
@@ -260,48 +611,61 @@ func runDelegations(ctx context.Context, conv Conversation, down Down, receipts 
 				}
 			}
 		}
-		if d.pending == "" || d.offered != "" {
+		if offline {
 			continue
 		}
-		// A timeout is not a final. An incomplete item must not become an
-		// instruction or hold every later hand-off open indefinitely.
-		if !d.ready() {
-			if grace != nil {
-				continue
+		if persist && d.offered == "" {
+			if lines, clip := d.exchange(); d.offered == "conversation" {
+				workers.Go(func() { recorded <- options.record(ctx, lines, clip) })
 			}
-			id := d.pending
-			d.pending = ""
-			d.turns = slices.DeleteFunc(d.turns, func(t utterance) bool {
-				if !t.Assistant && (!t.final || strings.TrimSpace(t.Text) == "") {
-					d.bytes -= len(t.Text)
-					if t.id != "" {
-						d.remember("item:" + t.id)
-					}
-					return true
+		}
+		if resume == nil && reply.waitingForFloor(&d) {
+			if wait := reportPause - min(options.speech.quietFor(), time.Since(lastOnset)); wait > 0 {
+				resume = time.After(wait)
+			} else if m := reply.next(answersOnly(conv)); m != nil {
+				if err := reply.speak(conv, m); err != nil {
+					return err
 				}
-				return false
-			})
-			if capture != nil {
-				capture.take()
 			}
-			if err := conv.Answer(id, prompt.VoiceRepeat); err != nil {
-				return err
-			}
-			if err := down(voicelink.Down{Notice: "Crude did not get a complete transcript. Repeat the request or use push to talk."}); err != nil {
-				return err
+		}
+		if !due || options.PushToTalk && !committed || d.offered != "" || !d.ready() || tail != nil {
+			continue
+		}
+		if time.Since(lastOnset) < joinSpeech {
+			due = false
+			paused = time.Time{}
+			tail = time.After(onsetWindow - joinSpeech)
+			continue
+		}
+		address := d.address()
+		if address == "" && !committed {
+			due = false
+			if repair == nil && !rechecked {
+				repair = time.After(transcriptGrace)
 			}
 			continue
 		}
-		grace = nil
+		repair = nil
+		first, end := d.span()
+		d.capture(capture)
+		clip := d.clip(first, end)
 		c := d.reserve()
+		if reply.address != "" {
+			if err := conv.Answer(reply.address, prompt.VoiceSuperseded); err != nil {
+				return err
+			}
+		}
+		reply.pending = nil
+		reply.turn, reply.address = c.CallID, address
+		committed, due, grace = false, false, nil
+		paused, lastOnset = time.Time{}, time.Time{}
 		if capture == nil {
 			saved <- c
 			continue
 		}
-		clip := capture.take()
-		saving.Go(func() {
+		workers.Go(func() {
 			if len(clip.Samples) > 0 {
-				c.Voice = keep(ctx, clip)
+				c.Voice = options.Keep(ctx, clip)
 			}
 			select {
 			case saved <- c:

@@ -426,24 +426,27 @@ func (s *Session) HasMessages() bool {
 }
 
 func (s *Session) MessagesWithMeta() []sessiondb.MessageWithMeta {
+	messages, err := s.messagesWithMeta()
+	if err != nil && s.logger != nil {
+		s.logger.Warn("SESSION", "read_transcript_failed", "error", err.Error())
+	}
+	return messages
+}
+
+// Callers that need a complete history must distinguish a read failure
+// from an empty conversation.
+func (s *Session) messagesWithMeta() ([]sessiondb.MessageWithMeta, error) {
 	s.msgsMu.Lock()
 	defer s.msgsMu.Unlock()
 	if s.archive.tailOnly {
 		rows, err := sessiondb.LoadTranscript(s.db, s.sessionID, sessiondb.TranscriptMessages)
-		if err == nil {
-			messages, hydrateErr := sessiondb.HydrateTranscript(rows)
-			if hydrateErr == nil {
-				return messages
-			}
-			err = hydrateErr
+		if err != nil {
+			return nil, err
 		}
-		if s.logger != nil {
-			s.logger.Warn("SESSION", "read_transcript_failed", "error", err.Error())
-		}
-		return nil
+		return sessiondb.HydrateTranscript(rows)
 	}
 	if len(s.msgs) == 0 {
-		return nil
+		return nil, nil
 	}
 	out := make([]sessiondb.MessageWithMeta, len(s.msgs))
 	for i, m := range s.msgs {
@@ -462,7 +465,7 @@ func (s *Session) MessagesWithMeta() []sessiondb.MessageWithMeta {
 			out[i].CreatedAt = s.createdAts[i]
 		}
 	}
-	return out
+	return out, nil
 }
 
 func sanitizeMessages(msgs []provider.ChatMessage) []provider.ChatMessage {

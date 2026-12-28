@@ -15,6 +15,18 @@ It is a shared library, not another application layer or execution engine.
 Callers import it directly; do not recreate forwarding APIs in `agent/`,
 `agent/session/`, or `agent/memory/`.
 
+[Talk](voice.md) is the same agent’s ears and mouth. `VoiceConversation`
+adds the speaking role to the root's instructions. It can respond directly
+from shared chat. When work or uncertainty requires deeper reasoning the
+service signals a request; it never authors the prompt for the human.
+`VoiceInputNote` keeps the reply in first person. Voice acknowledgments are
+not proof of work. Conversation history does not authorize actions or retry
+earlier requests. Only normal admission can start or steer work. A spoken
+aside does not cancel the assignment. `VoiceAgentProgress` gives the last
+known state without a request to speak. `VoiceEarlierHistory` distinguishes
+a limited service view from a new chat. Missing facts need a check, not an
+assumption that the person never said them.
+
 The shared engineering contract favors outcome-based regressions, one state
 authority and established primitives. Abstractions and restrictions need a
 concrete reason; text-level checks remain appropriate when text is the contract.

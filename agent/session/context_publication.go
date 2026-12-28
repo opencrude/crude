@@ -80,8 +80,8 @@ func retainsContextSource(snapshot, source []provider.ChatMessage) bool {
 	return i == len(source)
 }
 
-// Children and roots obey the same rule: journal-admitted controls and human
-// steering may arrive outside the execution snapshot. Merge those exact facts;
+// Controls, human steering and completed live voice exchanges can be
+// committed outside the execution snapshot. Merge those exact facts;
 // never acknowledge a stale snapshot by merely assigning it a newer revision.
 func independentlyAdmittedContext(messages []provider.ChatMessage) (required, admitted []provider.ChatMessage) {
 	steering := make(map[string]bool)
@@ -92,7 +92,8 @@ func independentlyAdmittedContext(messages []provider.ChatMessage) (required, ad
 		}
 	}
 	for _, message := range messages {
-		independent := message.Collaboration != nil && message.Collaboration.Kind == string(collaboration.EventLifecycleControl) || steering[message.InternalID]
+		independent := message.Collaboration != nil && message.Collaboration.Kind == string(collaboration.EventLifecycleControl) || steering[message.InternalID] ||
+			voiceMessage(message)
 		if !independent && message.EffectiveOrigin() == provider.OriginRuntimeContext && message.EffectiveVisibility() == provider.VisibilityContextOnly {
 			for _, suffix := range []string{provider.InputReferencesSuffix, "-context"} {
 				if strings.HasSuffix(message.InternalID, suffix) && steering[strings.TrimSuffix(message.InternalID, suffix)] {

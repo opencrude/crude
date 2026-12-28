@@ -69,6 +69,12 @@ func (m *App) handleVoiceControl(msg shellport.ControlRequestMsg) tea.Cmd {
 		n := cmp.Or(in.Seconds, standard)
 		return time.Duration(n) * time.Second, n >= 1 && n <= most
 	}
+	if v := &m.voice; v.call != nil && v.activity == voicelink.ActivityConverse && m.askerName(id) != "" && strings.TrimSpace(in.Text) != "" &&
+		(r.CommandID == "voice.say" || r.CommandID == "voice.ask") {
+		m.passOn(id, in.Text)
+		return reply(map[string]any{"call_id": m.voiceTarget(), "in_conversation": true,
+			"next_step": "The person talks with another agent now. That voice tells them at the next pause. An answer arrives as a message from that agent."})
+	}
 	switch r.CommandID {
 	case "voice.inspect":
 		return reply(m.inspectVoice(id))
@@ -198,7 +204,9 @@ func (m *App) sayInConversation(msg shellport.ControlRequestMsg, text string) te
 
 func (m *App) speakUp(text string) {
 	if m.voice.status.Ready.Engine == voicelink.EngineRealtime {
-		m.voice.post(func(c *voicecall.Call) { c.Replied("", text) })
+		// An opening or question does not yet have a chat row. Do not mark
+		// it as playback of an existing answer.
+		m.voice.post(func(c *voicecall.Call) { c.Speak(text) })
 		return
 	}
 	m.voice.post(func(c *voicecall.Call) { c.Speak(text); c.Replied("", "") })

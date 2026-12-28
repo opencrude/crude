@@ -4,6 +4,7 @@ import (
 	"crude/types/conversation"
 	"crude/types/setting"
 	"crude/types/statuscenter"
+	"crude/types/voicelink"
 	"crude/workspace/commandrun"
 	"crude/workspace/localhistory"
 )
@@ -42,6 +43,7 @@ const (
 	GitStagePaths         = "git.stage_paths"
 	GitUnstagePaths       = "git.unstage_paths"
 	GitCommitMessage      = "git.commit_message"
+	VoiceAnswer           = "voice.answer"
 	GitCommitModel        = "git.commit_model"
 	// CancelRequest cancels the requester's own in-flight job.
 	CancelRequest = "request.cancel"
@@ -209,6 +211,16 @@ type CommitMessageRequest struct {
 
 type CommitMessageResult struct {
 	Message string `json:"message"`
+}
+
+// VoiceAnswerRequest asks what the person's spoken words mean for a request
+// that waits for them.
+type VoiceAnswerRequest struct {
+	Question voicelink.Question `json:"question"`
+}
+
+type VoiceAnswerResult struct {
+	Answer voicelink.Answer `json:"answer"`
 }
 
 type CommitModelResult struct {

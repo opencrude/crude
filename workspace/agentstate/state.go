@@ -138,6 +138,14 @@ func (a *State) ApplySessionFact(evt Event) bool {
 	case "loops":
 		// The session remains authoritative; this event invalidates the
 		// detached agent snapshot for all connected shells.
+	case "voice_dialogue":
+		rows, ok := evt.Data.([]conversation.Message)
+		if !ok || a.Messages == nil {
+			return false
+		}
+		for _, row := range rows {
+			a.Messages.AppendMessageIfAbsent(row)
+		}
 	case "status_row":
 		if row, ok := evt.Data.(sessiondb.StatusRow); ok && a.Messages != nil {
 			a.Messages.AppendMessageIfAbsent(StatusRow(row))

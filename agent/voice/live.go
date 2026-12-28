@@ -100,6 +100,7 @@ func (c *Client) dialLive(ctx context.Context, config ConversationConfig) (Conve
 		}
 	}
 	go l.read(conn)
+	go beat(conn, l.done)
 	return l, nil
 }
 

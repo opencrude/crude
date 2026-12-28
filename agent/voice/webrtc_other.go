@@ -64,6 +64,9 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	// default logger writes to standard error, which a terminal UI owns.
 	settings := webrtc.SettingEngine{LoggerFactory: &logging.DefaultLoggerFactory{Writer: io.Discard, DefaultLogLevel: logging.LogLevelDisabled}}
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
+	// A person waits about ten seconds, not thirty, before the call opens
+	// again on the network that works.
+	settings.SetICETimeouts(4*time.Second, 6*time.Second, time.Second)
 	if c.mediaIP != nil {
 		settings.SetIPFilter(c.mediaIP)
 		settings.SetIncludeLoopbackCandidate(true)
@@ -144,8 +147,7 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	}
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		if state == webrtc.PeerConnectionStateFailed {
-			r.emit(Event{Kind: EventError, Err: errors.New("the voice call lost its network path")})
-			_ = r.Close()
+			r.lose(errNoPath)
 		}
 	})
 	go r.read(conn)

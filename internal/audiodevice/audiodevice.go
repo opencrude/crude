@@ -61,6 +61,7 @@ type Duplex struct {
 
 	mu       sync.Mutex
 	queue    []int16
+	held     bool  // tentative interruption; keep queued sound and capture the microphone
 	captured int64 // microphone samples admitted to the cleaner
 	audible  int   // queued samples through the last audible frame
 	played   int   // samples of the current reply that reached the speakers
@@ -115,7 +116,10 @@ func New(open Opener, mode Mode, capture func([]int16, int64)) (*Duplex, error) 
 // process runs on the device thread: it must not block or allocate much.
 func (d *Duplex) process(out, in []int16) {
 	d.mu.Lock()
-	n := copy(out, d.queue)
+	n := 0
+	if !d.held {
+		n = copy(out, d.queue)
+	}
 	d.queue = d.queue[n:]
 	if len(d.queue) == 0 {
 		d.queue = nil
@@ -194,12 +198,28 @@ func (d *Duplex) Pending() time.Duration {
 	return audio.Duration(len(d.queue), audio.LinkRate)
 }
 
+// BeginReply places the playback counter at the next sample to enqueue.
+// A cue, silence or the tail of an earlier answer does not count toward it.
+func (d *Duplex) BeginReply() {
+	d.mu.Lock()
+	d.played = -len(d.queue)
+	d.mu.Unlock()
+}
+
+// Hold pauses or resumes only the speaker. A confirmed interruption uses
+// Stop instead, which also clears the hold for the next reply.
+func (d *Duplex) Hold(held bool) {
+	d.mu.Lock()
+	d.held = held
+	d.mu.Unlock()
+}
+
 // Stop drops the queued speech and returns how much of the current reply
 // reached the speakers. The next reply counts from zero.
 func (d *Duplex) Stop() time.Duration {
 	d.mu.Lock()
-	played := audio.Duration(d.played, audio.LinkRate)
-	d.queue, d.played, d.audible = nil, 0, 0
+	played := audio.Duration(max(0, d.played), audio.LinkRate)
+	d.queue, d.played, d.audible, d.held = nil, 0, 0, false
 	d.mu.Unlock()
 	if f, ok := d.backend.(Flusher); ok {
 		f.Flush() // can wait for a remote viewer

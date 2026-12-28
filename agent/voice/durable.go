@@ -1,0 +1,311 @@
+package voice
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"sync"
+	"time"
+
+	"crude/agent/prompt"
+	"crude/internal/retry"
+)
+
+// A lost connection opens again quickly at first. The person waits on the
+// line, so the call gives up after reopenLimit. A connection that lived for
+// reopenStable starts a new count.
+const (
+	reopenBase   = 300 * time.Millisecond
+	reopenMax    = 5 * time.Second
+	reopenLimit  = 2 * time.Minute
+	reopenStable = 30 * time.Second
+	// saveLimit bounds the wait for the words before the loss.
+	saveLimit = 5 * time.Second
+)
+
+// errOffline reports sound that no service hears, because the connection is
+// lost. The conversation goes on.
+var errOffline = errors.New("the voice connection is lost")
+
+// Durable is one conversation over any number of connections. When a
+// connection breaks for a cause that can pass, it opens the next one and the
+// conversation goes on: EventLost, then EventBack. open must supply the
+// conversation as it is at that moment. The caller's side stays the same, so
+// work in progress keeps its place.
+func Durable(ctx context.Context, first Conversation, open func(context.Context) (Conversation, error)) Conversation {
+	ctx, cancel := context.WithCancel(ctx)
+	d := &durable{ctx: ctx, cancel: cancel, open: open, silent: answersOnly(first), events: make(chan Event, 64), done: make(chan struct{})}
+	d.install(first)
+	go d.run()
+	return d
+}
+
+type durable struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	open   func(context.Context) (Conversation, error)
+	events chan Event
+	done   chan struct{} // every connection has closed
+	silent bool          // the service takes only answers
+
+	mu         sync.Mutex
+	generation int
+	line       *line // nil while the connection is lost
+	// reports wait for the next connection, and note is the last quiet
+	// message, which a new connection does not know.
+	reports []string
+	note    string
+}
+
+// line is one connection. Its item and call IDs carry prefix, because a
+// service can use the same IDs again on the next one. calls are the hand-offs
+// that it can still answer.
+type line struct {
+	Conversation
+	prefix string
+	broken chan error
+	calls  map[string]string
+}
+
+// install makes conv the current connection and takes what waited for it, in
+// one step, so a report is either in the result or goes to conv itself.
+func (d *durable) install(conv Conversation) (reports []string, note string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.generation++
+	d.line = &line{Conversation: conv, prefix: strconv.Itoa(d.generation) + "/", broken: make(chan error, 1), calls: make(map[string]string)}
+	reports, d.reports = d.reports, nil
+	return reports, d.note
+}
+
+func (d *durable) current() *line {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.line
+}
+
+func (d *durable) run() {
+	defer close(d.done)
+	defer close(d.events)
+	var closing sync.WaitGroup
+	defer closing.Wait()
+	defer d.cancel()
+	var attempts int
+	var since time.Time
+	for {
+		l := d.current()
+		opened := time.Now()
+		err := d.relay(l)
+		if d.ctx.Err() != nil {
+			err = nil // the owner closed it
+		}
+		if !Lost(err) {
+			d.emit(Event{Kind: EventClosed, Err: err})
+			_ = l.Close()
+			return
+		}
+		d.mu.Lock()
+		d.line = nil
+		d.mu.Unlock()
+		// A farewell can wait for a peer that is gone. The next connection
+		// does not wait for it.
+		closing.Go(func() { _ = l.Close() })
+		saved := make(chan struct{})
+		d.emit(Event{Kind: EventLost, Err: err, Saved: saved})
+		select {
+		case <-saved:
+		case <-time.After(saveLimit):
+		case <-d.ctx.Done():
+		}
+		if since.IsZero() || time.Since(opened) >= reopenStable {
+			attempts, since = 0, time.Now()
+		}
+		if err = d.reopen(&attempts, since, err); err != nil {
+			if d.ctx.Err() != nil {
+				err = nil
+			}
+			d.emit(Event{Kind: EventClosed, Err: err})
+			return
+		}
+	}
+}
+
+// relay delivers the events of one connection until it ends.
+func (d *durable) relay(l *line) error {
+	for {
+		select {
+		case <-d.ctx.Done():
+			return d.ctx.Err()
+		case err := <-l.broken:
+			return err
+		case e, ok := <-l.Events():
+			if !ok {
+				return nil
+			}
+			if e.Kind == EventClosed {
+				return e.Err
+			}
+			if e.ItemID != "" {
+				e.ItemID = l.prefix + e.ItemID
+			}
+			if e.Kind == EventCall && e.CallID != "" {
+				id := l.prefix + e.CallID
+				d.mu.Lock()
+				l.calls[id] = e.CallID
+				d.mu.Unlock()
+				e.CallID = id
+			}
+			d.emit(e)
+		}
+	}
+}
+
+func (d *durable) reopen(attempts *int, since time.Time, cause error) error {
+	for time.Since(since) < reopenLimit {
+		*attempts++
+		if err := retry.Wait(d.ctx, retry.Jitter(*attempts, reopenBase, reopenMax)); err != nil {
+			return err
+		}
+		conv, err := d.open(d.ctx)
+		if err == nil {
+			reports, note := d.install(conv)
+			d.emit(Event{Kind: EventBack})
+			if note != "" {
+				_ = d.do(func(l *line) error { return l.Note(note) })
+			}
+			_ = d.Tell(prompt.VoiceReconnected)
+			for _, report := range reports {
+				_ = d.Tell(report)
+			}
+			return nil
+		}
+		if !Lost(err) {
+			return err
+		}
+		cause = err
+	}
+	return cause
+}
+
+func (d *durable) emit(e Event) {
+	select {
+	case d.events <- e:
+	case <-d.ctx.Done():
+	}
+}
+
+// check keeps the conversation when only the connection failed. lost means
+// that l did not take the message.
+func (l *line) check(err error) (lost bool, _ error) {
+	if err == nil || !Lost(err) {
+		return false, err
+	}
+	select {
+	case l.broken <- err:
+	default:
+	}
+	return true, nil
+}
+
+// do sends what only the current connection needs.
+func (d *durable) do(send func(*line) error) error {
+	l := d.current()
+	if l == nil {
+		return errOffline
+	}
+	lost, err := l.check(send(l))
+	if lost {
+		return errOffline
+	}
+	return err
+}
+
+// Append returns errOffline for sound that nobody hears.
+func (d *durable) Append(samples []int16) error {
+	return d.do(func(l *line) error { return l.Append(samples) })
+}
+
+func (d *durable) Commit() error {
+	return online(d.do(func(l *line) error { return l.Commit() }))
+}
+
+func (d *durable) Interrupt(played time.Duration) error {
+	return online(d.do(func(l *line) error { return l.Interrupt(played) }))
+}
+
+func (d *durable) Note(text string) error {
+	d.mu.Lock()
+	d.note = text
+	d.mu.Unlock()
+	return online(d.do(func(l *line) error { return l.Note(text) }))
+}
+
+// online drops a message that means nothing on the next connection.
+func online(err error) error {
+	if errors.Is(err, errOffline) {
+		return nil
+	}
+	return err
+}
+
+// Tell reaches the current connection or, exactly once, a later one.
+func (d *durable) Tell(text string) error {
+	for {
+		l := d.current()
+		if l != nil {
+			lost, err := l.check(l.Tell(text))
+			if !lost {
+				return err
+			}
+		}
+		if d.wait(l, text) {
+			return nil
+		}
+	}
+}
+
+// wait keeps text for the next connection. It reports false when that one
+// opened since the caller saw l.
+func (d *durable) wait(l *line, text string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.line != nil && d.line != l {
+		return false
+	}
+	d.reports = append(d.reports, text)
+	return true
+}
+
+// Answer returns a result on the connection that asked for it. A hand-off of
+// an earlier one has no address any more, so its result becomes a report.
+func (d *durable) Answer(callID, output string) error {
+	d.mu.Lock()
+	l := d.line
+	var id string
+	var known bool
+	if l != nil {
+		id, known = l.calls[callID]
+		delete(l.calls, callID)
+	}
+	d.mu.Unlock()
+	if known {
+		if lost, err := l.check(l.Answer(id, output)); !lost {
+			return err
+		}
+	}
+	if output == prompt.VoiceSuperseded || output == prompt.VoiceRepeat || output == prompt.VoiceReported {
+		return nil // these only close an address
+	}
+	return d.Tell(output)
+}
+
+func (d *durable) answersOnly() bool { return d.silent }
+
+func (d *durable) Events() <-chan Event { return d.events }
+
+// Close ends the conversation and waits until every connection has closed.
+func (d *durable) Close() error {
+	d.cancel()
+	<-d.done
+	return nil
+}

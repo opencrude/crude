@@ -1,0 +1,34 @@
+package workspace
+
+import (
+	"slices"
+	"testing"
+
+	"crude/types/voicelink"
+)
+
+func TestVoiceAnswerAcceptsOnlyWhatTheRequestOffers(t *testing.T) {
+	permission := voicelink.Question{Choices: []voicelink.Choice{{ID: "allow"}, {ID: "deny"}}}
+	questions := voicelink.Question{Items: []voicelink.Item{{Question: "Which one?"}, {Question: "Why?"}}}
+	for _, c := range []struct {
+		q       voicelink.Question
+		text    string
+		choice  string
+		items   []string
+		refused bool
+	}{
+		{q: permission, text: `{"choice":"allow"}`, choice: "allow"},
+		{q: permission, text: "```json\n{\"choice\":\"deny\"}\n```", choice: "deny"},
+		{q: permission, text: `{"choice":""}`},
+		{q: permission, text: `{"choice":"always"}`, refused: true},
+		{q: permission, text: `I think so`, refused: true},
+		{q: questions, text: `{"items":["The left one",""]}`, items: []string{"The left one", ""}},
+		{q: questions, text: `{"items":["",""]}`},
+		{q: questions, text: `{"items":["a","b","c"]}`, refused: true},
+	} {
+		got, err := parseVoiceAnswer(c.q, c.text)
+		if (err != nil) != c.refused || got.Choice != c.choice || !slices.Equal(got.Items, c.items) {
+			t.Errorf("%s = %+v, %v", c.text, got, err)
+		}
+	}
+}

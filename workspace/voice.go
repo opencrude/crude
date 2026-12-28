@@ -26,6 +26,7 @@ type VoicePlan struct {
 	start     voicelink.Start
 	language  string
 	agentName string
+	dialogue  *session.Session
 	// Exactly one of realtime, speech (alone) and transcription (alone or
 	// with speech, for a relay conversation) is set.
 	realtime      *voice.Choice
@@ -80,7 +81,7 @@ func (w *Workspace) PlanVoice(start voicelink.Start) (VoicePlan, error) {
 	case voicelink.ActivityConverse:
 		if start.Engine != "" {
 			if start.Engine != setting.VoiceEngineRealtime && start.Engine != setting.VoiceEngineRelay {
-				return VoicePlan{}, errors.New("choose live speech or the agent model")
+				return VoicePlan{}, errors.New("choose live audio or separate services")
 			}
 			settings.Engine = start.Engine
 		}
@@ -95,8 +96,14 @@ func (w *Workspace) PlanVoice(start voicelink.Start) (VoicePlan, error) {
 		}
 		plan.realtime, plan.transcription, plan.speech = choices.Realtime, choices.Transcription, choices.Speech
 		plan.agentName = w.AgentNameFor(start.AgentID)
-		if owner := w.SessionForAgent(start.AgentID); owner != nil && !owner.Incognito && settings.SendsVoice() {
-			plan.keep = keepVoice(w.BackendSession(owner.SessionID), owner.RefStore, start.AgentID)
+		if owner := w.SessionForAgent(start.AgentID); owner != nil {
+			backend := w.BackendSession(owner.SessionID)
+			if owner.AgentID == start.AgentID {
+				plan.dialogue = backend
+			}
+			if !owner.Incognito && settings.SendsVoice() {
+				plan.keep = keepVoice(backend, owner.RefStore, start.AgentID)
+			}
 		}
 	case voicelink.ActivityListen, voicelink.ActivityPlay:
 		if start.Transcribe {
@@ -253,29 +260,51 @@ func (p VoicePlan) openRealtime(ctx context.Context) (VoiceActivity, error) {
 	if err != nil {
 		return VoiceActivity{}, err
 	}
-	history := make([]voice.Line, 0, len(p.start.History))
-	for _, line := range p.start.History {
-		history = append(history, voice.Line{Assistant: line.Assistant, Text: line.Text})
+	options := voice.TranscriptionOptions{Keep: p.keep, PushToTalk: p.start.PushToTalk}
+	if p.dialogue != nil {
+		options.Record = func(ctx context.Context, lines []voicelink.Line, ref string) error {
+			return p.dialogue.RecordVoiceDialogue(ctx, p.start.AgentID, lines, ref)
+		}
 	}
-	conv, err := client.Converse(ctx, voice.ConversationConfig{
-		Model:        choice.Model,
-		Voice:        choice.Voice,
-		Speed:        choice.Speed,
-		Instructions: prompt.VoiceConversation(p.agentName, choice.Style),
-		Language:     p.language,
-		Tools:        []voice.Tool{voice.DelegateTool()},
-		Manual:       p.start.PushToTalk,
-		History:      history,
-	})
+	// Each connection starts from the conversation as it is then, so one that
+	// replaces a lost connection knows everything that was said and done.
+	connect := func(ctx context.Context) (voice.Conversation, error) {
+		lines := p.start.History
+		instructions := prompt.VoiceConversation(p.agentName, choice.Style)
+		if p.dialogue != nil {
+			system, dialogue, err := p.dialogue.VoiceContext(ctx, p.start.AgentID)
+			if err != nil {
+				return nil, voice.PlainError("Crude could not open this conversation. Check the chat and try again.")
+			}
+			lines = dialogue
+			instructions = system + "\n\n" + instructions
+		}
+		history := make([]voice.Line, 0, len(lines))
+		for _, line := range lines {
+			history = append(history, voice.Line{Assistant: line.Assistant, Text: line.Text})
+		}
+		return client.Converse(ctx, voice.ConversationConfig{
+			Model:        choice.Model,
+			Voice:        choice.Voice,
+			Speed:        choice.Speed,
+			Instructions: instructions,
+			Language:     p.language,
+			Tools:        []voice.Tool{voice.DelegateTool()},
+			Manual:       p.start.PushToTalk,
+			History:      history,
+		})
+	}
+	first, err := connect(ctx)
 	if err != nil {
 		return VoiceActivity{}, err
 	}
+	conv := voice.Durable(ctx, first, connect)
 	ready := readyFor(choice)
 	ready.Engine, ready.Speaks = voicelink.EngineRealtime, true
 	return VoiceActivity{
 		Ready: ready, close: conv.Close,
 		Run: func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error {
-			return voice.RunRealtime(ctx, conv, up, down, p.keep)
+			return voice.RunRealtime(ctx, conv, up, down, options)
 		},
 	}, nil
 }

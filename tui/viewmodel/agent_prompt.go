@@ -120,6 +120,7 @@ func (m *App) enqueueAgentPrompt(req agentPromptRequest) {
 	}
 	m.agents.prompts = append(m.agents.prompts, state)
 	m.openNextAgentPrompt()
+	m.sayAgentPrompt("")
 }
 
 // refreshConfirmationChoices rebuilds a confirmation when the choice that
@@ -592,6 +593,7 @@ func (m *App) removeAgentPrompt(state *agentPromptState) {
 			break
 		}
 	}
+	m.sayAgentPrompt("") // the next one
 }
 
 func (m *App) dismissAgentPromptFor(agentID string) {

@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"crude/agent/prompt"
@@ -76,6 +79,29 @@ type TranscriptionOptions struct {
 	Keep func(context.Context, audio.Clip) string
 	// Turns tunes turn detection; zero is the services' usual timing.
 	Turns audio.Turns
+	// Record commits a conversational exchange to the addressed session
+	// without creating an input admission or starting work.
+	Record func(context.Context, []voicelink.Line, string) error
+	// speech tells when the microphone last heard speech. RunRealtime sets it.
+	speech *speechClock
+}
+
+// speechClock is the time of the last speech on the microphone. Captions come
+// late, so they do not tell whether the person still speaks.
+type speechClock struct {
+	start time.Time
+	last  atomic.Int64
+}
+
+func (c *speechClock) heard() { c.last.Store(int64(max(1, time.Since(c.start)))) }
+
+// quietFor is the time since the last speech. It is very long when there was
+// none, and without a microphone.
+func (c *speechClock) quietFor() time.Duration {
+	if c == nil || c.last.Load() == 0 {
+		return math.MaxInt64
+	}
+	return time.Since(c.start) - time.Duration(c.last.Load())
 }
 
 // RunTranscription turns the person's speech into text until up closes.
@@ -192,9 +218,9 @@ func RunPlay(ctx context.Context, clip audio.Clip, up <-chan voicelink.Up, down 
 	return down(voicelink.Down{Spoken: true, State: voicelink.StateListening})
 }
 
-// RunRelay holds a conversation with an agent's own model: Crude transcribes
-// each turn of the person (Down.Heard, which the device hands to the agent)
-// and speaks the agent's reply as the device streams it back (Up.Text). The
+// RunRelay uses separate listening and speech services. Both routes use
+// Down.Heard for captions and Down.Call for actual agent input. A relay
+// speaks the reply as the device streams it back (Up.Text). The
 // person can interrupt the reply by speaking. u may be nil when no account
 // can speak; replies are then only shown.
 func RunRelay(ctx context.Context, c *Client, u Utterances, options TranscriptionOptions, up <-chan voicelink.Up, down Down) error {
@@ -213,6 +239,16 @@ func RunRelay(ctx context.Context, c *Client, u Utterances, options Transcriptio
 		}
 	}
 	l := newListener(ctx, c, options, down, interrupt)
+	l.conversation = func(heard *voicelink.Text, clip audio.Clip) error {
+		m := voicelink.Down{Heard: heard, State: voicelink.StateListening}
+		if text := strings.TrimSpace(heard.Text); text != "" {
+			m.Call = &voicelink.Call{Request: text}
+			if options.Keep != nil {
+				m.Call.Voice = options.Keep(ctx, clip)
+			}
+		}
+		return down(m)
+	}
 	go func() {
 		defer cancel()
 		for m := range inputs(ctx, up) {
@@ -246,56 +282,92 @@ func RunRelay(ctx context.Context, c *Client, u Utterances, options Transcriptio
 	return err
 }
 
-// RunRealtime holds a conversation with a live speech model until up
-// closes or the conversation ends. The model hands requests to the agent
-// with the delegation tool; the device answers them (Up.CallID).
-func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up, down Down, keep func(context.Context, audio.Clip) string) error {
+// RunRealtime connects the microphone and speakers to the same agent as chat.
+// A provider tool call is only a return address; it never creates human input.
+func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up, down Down, options TranscriptionOptions) error {
 	down = serialized(down)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var capture *callerAudio
-	if keep != nil {
-		capture = &callerAudio{segment: audio.NewSegmenter(audio.LinkRate, audio.Turns{Shortest: 60 * time.Millisecond})}
+	if options.Keep != nil {
+		capture = &callerAudio{}
+		if !options.PushToTalk {
+			capture.segment = audio.NewSegmenter(audio.LinkRate, audio.Turns{Shortest: 60 * time.Millisecond})
+		}
 	}
-	receipts := make(chan voicelink.Up)
-
+	control := make(chan voicelink.Up)
+	broken := make(chan error, 1)
+	options.speech = &speechClock{start: time.Now()}
+	// Captions can trail the microphone by seconds. Signal only a new
+	// onset: steady background sound must not interrupt every answer.
+	activity := make(chan struct{}, 1)
 	go func() {
+		var detector audio.Detector
+		var active bool
 		defer cancel()
 		for m := range inputs(ctx, up) {
 			var err error
 			switch {
 			case len(m.Audio) > 0:
 				samples := audio.Samples(m.Audio)
+				if err = conv.Append(samples); err != nil {
+					if errors.Is(err, errOffline) {
+						err = nil // nobody hears it, so no request contains it
+					}
+					break
+				}
 				capture.push(samples)
-				err = conv.Append(samples)
-			case m.Commit:
-				err = conv.Commit()
-			case m.Cancel:
-				err = conv.Interrupt(time.Duration(m.PlayedMS) * time.Millisecond)
-			case m.Admitted != "" || m.CallID != "":
+				if !options.PushToTalk {
+					for frame := range slices.Chunk(samples, audio.FrameSamples) {
+						speaking, quiet := detector.Speech(frame, audio.LinkRate)
+						if speaking && quiet == 0 {
+							options.speech.heard()
+						}
+						if quiet >= joinSpeech {
+							detector.Reset()
+							active = false
+						}
+						if !active && speaking && quiet == 0 {
+							active = true
+							select {
+							case activity <- struct{}{}:
+							default:
+							}
+						}
+					}
+				}
+			case m.Typed != "":
+				err = conv.Note(prompt.VoiceTyped(m.Typed))
+			case m.Tell != "":
+				err = conv.Note(prompt.VoiceAgentProgress(m.Tell))
+			default:
 				select {
-				case receipts <- m:
+				case control <- m:
 				case <-ctx.Done():
 					return
 				}
-				if m.Admitted != "" {
-					continue
+				if m.Cancel {
+					err = conv.Interrupt(time.Duration(m.PlayedMS) * time.Millisecond)
+				} else if m.Commit {
+					err = conv.Commit()
 				}
-				err = conv.Answer(m.CallID, prompt.VoiceAgentReport(m.Output))
-			case m.Output != "":
-				// The reply to a request from before this call.
-				err = conv.Tell(prompt.VoiceAgentReport(m.Output))
-			case m.Tell != "":
-				err = conv.Note(prompt.VoiceAgentProgress(m.Tell))
 			}
 			if err != nil {
-				_ = down(voicelink.Down{Notice: PublicError(err)})
+				broken <- err
 				return
 			}
 		}
 	}()
-	_ = down(voicelink.Down{State: voicelink.StateListening})
-	return runDelegations(ctx, conv, down, receipts, capture, keep)
+	if err := down(voicelink.Down{State: voicelink.StateListening}); err != nil {
+		return err
+	}
+	err := runDialogue(ctx, conv, down, control, activity, capture, options)
+	select {
+	case cause := <-broken: // the end of the dialogue only follows from it
+		return cause
+	default:
+		return err
+	}
 }
 
 func relayEvent(e Event, down Down) error {
@@ -319,6 +391,10 @@ func relayEvent(e Event, down Down) error {
 		return down(voicelink.Down{State: voicelink.StateListening})
 	case EventError:
 		return down(voicelink.Down{Notice: PublicError(e.Err)})
+	case EventLost:
+		return down(voicelink.Down{Interrupted: true, State: voicelink.StateReconnecting})
+	case EventBack:
+		return down(voicelink.Down{State: voicelink.StateListening})
 	case EventClosed:
 		if e.Err != nil {
 			return e.Err
@@ -466,11 +542,12 @@ func (s *speaker) run(ctx context.Context) error {
 // listener cuts the person's audio into turns (or takes push-to-talk turns)
 // and transcribes each turn in order.
 type listener struct {
-	ctx     context.Context
-	client  *Client
-	options TranscriptionOptions
-	down    Down
-	onStart func()
+	ctx          context.Context
+	client       *Client
+	options      TranscriptionOptions
+	down         Down
+	onStart      func()
+	conversation func(*voicelink.Text, audio.Clip) error
 
 	mu      sync.Mutex
 	segment *audio.Segmenter
@@ -596,8 +673,11 @@ func (l *listener) run(ctx context.Context) error {
 				continue
 			}
 			heard := &voicelink.Text{Text: t.Text, Final: true, Replace: true, ItemID: item}
-			if l.options.Keep != nil && strings.TrimSpace(t.Text) != "" {
-				heard.Voice = l.options.Keep(ctx, req.Audio)
+			if l.conversation != nil {
+				if err := l.conversation(heard, req.Audio); err != nil {
+					return err
+				}
+				continue
 			}
 			if err := l.down(voicelink.Down{Heard: heard, State: voicelink.StateListening}); err != nil {
 				return err

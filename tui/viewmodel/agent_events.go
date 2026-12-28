@@ -66,15 +66,21 @@ type inputAdmissionMsg struct {
 }
 
 func (m *App) submitPreparedInput(sessionID string, input provider.UserInput, draftRevision uint64) tea.Cmd {
+	if input.EffectiveOrigin() == provider.OriginHuman && m.ws != nil && m.agentInputWaitsForPrompt(sessionID) {
+		return nil
+	}
+	return m.admitInput(sessionID, input, draftRevision)
+}
+
+// admitInput gives input to the agent, also while a request of it is open. The
+// agent then reads it after the answer to that request.
+func (m *App) admitInput(sessionID string, input provider.UserInput, draftRevision uint64) tea.Cmd {
 	owner := m.ws
 	if owner == nil || m.agents.privacyPending == sessionID && sessionID != "" {
 		return nil
 	}
 	n := owner.AgentMgr().Node(sessionID)
 	if n == nil || n.State == nil {
-		return nil
-	}
-	if input.EffectiveOrigin() == provider.OriginHuman && m.agentInputWaitsForPrompt(sessionID) {
 		return nil
 	}
 	if m.chat.commandExampleContext != "" && input.EffectiveOrigin() == provider.OriginHuman {

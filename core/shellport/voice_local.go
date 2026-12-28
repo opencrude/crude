@@ -47,6 +47,15 @@ func (l *local) OpenVoice(ctx context.Context, start voicelink.Start) (voicelink
 	return link, nil
 }
 
+// ReadVoiceAnswer reads a spoken answer in process.
+func (l *local) ReadVoiceAnswer(ctx context.Context, q voicelink.Question) (voicelink.Answer, error) {
+	reader, err := l.ws.PrepareVoiceAnswer()
+	if err != nil {
+		return voicelink.Answer{}, err
+	}
+	return reader.Read(ctx, q)
+}
+
 type localVoice struct {
 	ctx    context.Context
 	mu     sync.Mutex

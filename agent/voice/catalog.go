@@ -102,6 +102,10 @@ type Service struct {
 	SidebandOrigin string `json:"sideband_origin,omitempty"`
 	// TextRole is the chat role that carries text to speak (chat-audio).
 	TextRole string `json:"text_role,omitempty"`
+	// HistoryItems and HistoryBytes bound startup chat independently of
+	// instructions and the ongoing audio context. Zero means no known cap.
+	HistoryItems int `json:"history_items,omitempty"`
+	HistoryBytes int `json:"history_bytes,omitempty"`
 	// OwnTurns marks a live model that decides by itself when the person
 	// finished. It answers at a pause, so it cannot wait for push to talk.
 	OwnTurns bool `json:"own_turns,omitempty"`
@@ -236,6 +240,9 @@ func validateCatalog(offers []Offer) error {
 			s := offer.Service(kind)
 			if s == nil {
 				continue
+			}
+			if s.HistoryItems < 0 || s.HistoryBytes < 0 || kind != Realtime && (s.HistoryItems > 0 || s.HistoryBytes > 0) {
+				return fmt.Errorf("voice: %s %s has invalid startup history limits", offer.ID, kind)
 			}
 			if !slices.Contains(wires[kind], s.Wire) {
 				return fmt.Errorf("voice: %s %s uses wire %q", offer.ID, kind, s.Wire)

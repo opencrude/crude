@@ -146,6 +146,7 @@ func (m *App) switchVoiceTurns() tea.Cmd {
 	if m.voice.seq == old.seq {
 		return open
 	}
+	m.voice.follows, m.voice.toldTurn, m.voice.told, m.voice.answered = old.follows, old.toldTurn, old.told, old.answered
 	speaking := old.status.Ready.Engine == voicelink.EngineRelay && old.status.State == voicelink.StateSpeaking && old.turn != 0
 	if old.waiting || speaking {
 		v := &m.voice
@@ -253,6 +254,8 @@ func (m *App) voiceLine(id string) shellinput.VoiceLine {
 		line.State, line.Wait = "Connecting…", true
 	case !v.status.Open:
 		line.State, line.Hint, line.Words, line.Wait = "Opening the microphone…", "Allow it if asked.", "", true
+	case v.status.State == voicelink.StateReconnecting:
+		line.State, line.Hint, line.Words, line.Wait = "Connection lost. Connecting again…", "Wait before you speak.", "", true
 	case v.status.State == voicelink.StateSpeaking:
 		line.State, line.Reply = name+" is speaking", true
 		if line.Hint = "Speak to interrupt."; v.manual {

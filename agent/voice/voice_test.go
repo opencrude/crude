@@ -579,6 +579,9 @@ func TestRealtimeDuplexOwnsTurns(t *testing.T) {
 	}
 	defer conv.Close()
 	session := next(t, received, "session.update")["session"].(map[string]any)
+	if !strings.Contains(session["instructions"].(string), "<person>previous turn</person>") {
+		t.Fatal("duplex lost the earlier conversation")
+	}
 	sound := session["audio"].(map[string]any)
 	input := sound["input"].(map[string]any)
 	if len(input) != 1 || input["format"].(map[string]any)["rate"] != float64(audio.LinkRate) ||
@@ -619,5 +622,22 @@ func TestRealtimeDuplexOwnsTurns(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("missing %s", want)
 		}
+	}
+}
+
+func TestStartupHistoryNeverInventsAccess(t *testing.T) {
+	history := []Line{{Text: "Read this in the chat."}, {Assistant: true, Text: "I heard you."}}
+	original := ConversationConfig{Instructions: "original", History: history}
+	if got := (Service{HistoryItems: 1}).startupHistory(original); len(got.History) != 1 || got.Instructions != original.Instructions {
+		t.Fatal("claimed access to older chat without a way to ask for it")
+	}
+	got := (Service{}).startupHistory(original)
+	if len(got.History) != 2 || got.Instructions != original.Instructions {
+		t.Fatal("assumed a custom service has the sign-in service's limit")
+	}
+	original.Tools = []Tool{DelegateTool()}
+	got = (Service{HistoryItems: 1}).startupHistory(original)
+	if len(got.History) != 1 || got.History[0] != history[1] || strings.Contains(got.Instructions, history[0].Text) {
+		t.Fatal("moved caller text into instructions or lost role")
 	}
 }

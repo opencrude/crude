@@ -11,4 +11,7 @@ import (
 // owns the microphone and speakers and exchanges audio over the link.
 type VoiceHost interface {
 	OpenVoice(ctx context.Context, start voicelink.Start) (voicelink.Link, error)
+	// ReadVoiceAnswer returns what the person's words mean for a request that
+	// waits for them. It makes a model request and runs off the UI goroutine.
+	ReadVoiceAnswer(ctx context.Context, q voicelink.Question) (voicelink.Answer, error)
 }

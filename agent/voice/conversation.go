@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"crude/agent/prompt"
 )
 
 // ConversationConfig starts a live spoken conversation with a speech model.
@@ -63,6 +65,13 @@ type Conversation interface {
 	Close() error
 }
 
+// answersOnly reports that Tell does nothing in c, so what must be said waits
+// for the next Answer.
+func answersOnly(c Conversation) bool {
+	s, ok := c.(interface{ answersOnly() bool })
+	return ok && s.answersOnly()
+}
+
 // EventKind is what a conversation event reports.
 type EventKind int
 
@@ -89,6 +98,12 @@ const (
 	EventError
 	// EventClosed is the last event; Err tells why when it was not Close.
 	EventClosed
+	// EventLost means that the connection of a Durable conversation broke.
+	// Nothing more comes for the items before it.
+	EventLost
+	// EventBack means that the next connection is open. The model then says
+	// so without a request from the person.
+	EventBack
 )
 
 // Event is one conversation event.
@@ -103,6 +118,86 @@ type Event struct {
 	Name      string
 	Arguments string
 	Err       error
+	// Saved comes with EventLost. Close it when the words before the loss are
+	// in the conversation: the next connection starts from there.
+	Saved chan struct{}
+}
+
+// startupHistory limits only the voice service's view. The complete chat
+// stays with the session. A message-count limit is not a reason to drop
+// history: group older dialogue by speaker in one quoted history item.
+// Never put the person's words into the system instructions.
+func (s Service) startupHistory(config ConversationConfig) ConversationConfig {
+	lines := config.History
+	if len(lines) == 0 || s.HistoryItems == 0 && s.HistoryBytes == 0 {
+		return config
+	}
+	items := s.HistoryItems
+	if items == 0 {
+		items = len(lines)
+	}
+	size := 0
+	for _, line := range lines {
+		size += len(line.Text)
+	}
+	if s.HistoryBytes == 0 || size <= s.HistoryBytes {
+		if len(lines) <= items {
+			return config
+		}
+		if items > 1 {
+			split := len(lines) - items + 1
+			var earlier prompt.VoiceDialogue
+			for _, line := range lines[:split] {
+				earlier.Add(line.Assistant, line.Text)
+				size -= len(line.Text)
+			}
+			quote := earlier.String()
+			if s.HistoryBytes == 0 || size+len(quote) <= s.HistoryBytes {
+				config.History = append([]Line{{Assistant: true, Text: quote}}, lines[split:]...)
+				return config
+			}
+		}
+	}
+	// Oversized chat: keep the latest exchange first. Reserve up to a
+	// quarter for the opening context, then fill unused space from the
+	// recent end. Select whole messages, not fragments of a correction.
+	remaining := s.HistoryBytes
+	if remaining == 0 {
+		remaining = size
+	}
+	start, end := 0, len(lines)
+	takeRecent := func(limit, bytes int) {
+		for end > start && start+len(lines)-end < limit {
+			n := len(lines[end-1].Text)
+			if n > bytes {
+				break
+			}
+			remaining -= n
+			bytes -= n
+			end--
+		}
+	}
+	takeRecent(items-items/4, remaining-remaining/4)
+	if end == len(lines) {
+		takeRecent(1, remaining)
+	}
+	if end < len(lines) {
+		for start < end && start+len(lines)-end < items && len(lines[start].Text) <= remaining {
+			remaining -= len(lines[start].Text)
+			start++
+		}
+		takeRecent(items, remaining)
+	}
+	config.History = append(lines[:start:start], lines[end:]...)
+	if end > start {
+		for _, tool := range config.Tools {
+			if tool.Name == prompt.VoiceDelegateTool {
+				config.Instructions += "\n\n" + prompt.VoiceEarlierHistory
+				break
+			}
+		}
+	}
+	return config
 }
 
 // Converse starts a live conversation on a realtime service.
@@ -112,6 +207,7 @@ func (c *Client) Converse(ctx context.Context, config ConversationConfig) (Conve
 	}
 	config.Model = c.model(config.Model)
 	config.Voice = c.voice(config.Voice, config.Model)
+	config = c.service.startupHistory(config)
 	switch c.service.Wire {
 	case WireRealtime:
 		return c.dialRealtime(ctx, config)

@@ -1,0 +1,14 @@
+[
+  {"id": "mic-level", "previous": "", "speech": "Is my audio reaching you through these earbuds?", "want": "contact"},
+  {"id": "quoted-mic", "previous": "Which sentence do you want as the string constant?", "speech": "Is my audio reaching you through these earbuds?", "want": "send"},
+  {"id": "empty-opener", "previous": "", "speech": "Good morning!", "want": "contact"},
+  {"id": "suggested-title", "previous": "What is the title of your demo?", "speech": "Good morning!", "want": "send"},
+  {"id": "resume", "previous": "", "speech": "Keep going.", "want": "send"},
+  {"id": "mid-quote", "previous": "", "speech": "For the next error message use the words, uh...", "want": "wait"},
+  {"id": "overlap", "previous": "I will start the packaging step now.", "speech": "Hold on, change of plan.", "want": "send"},
+  {"id": "tail-choice", "previous": "Name the replacement tag.", "speech": "همین", "want": "send"},
+  {"id": "foreign-short", "previous": "", "speech": "撤回。", "want": "send"},
+  {"id": "unrelated-check", "previous": "", "speech": "Did you check the microphone permissions in the app?", "want": "send"},
+  {"id": "pause-monitor", "previous": "", "speech": "I wanted you to...", "want": "wait"},
+  {"id": "sudden-scope", "previous": "", "speech": "Are you there? Leave the generated files alone.", "want": "send"}
+]
