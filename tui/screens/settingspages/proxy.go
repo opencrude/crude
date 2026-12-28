@@ -27,6 +27,7 @@ const (
 	fieldProxyLookup   = "network-proxy-lookup"
 	fieldNoProxy       = "network-no-proxy"
 	fieldProxyPrograms = "network-proxy-programs"
+	fieldProxyCalls    = "network-proxy-calls"
 	fieldProxyCheck    = "network-proxy-check"
 
 	proxyInherited = "application"
@@ -49,6 +50,7 @@ type proxyDraft struct {
 	noProxy  string
 	localDNS bool
 	direct   bool // programs connect directly
+	calls    bool // ChatGPT voice connects directly
 	check    proxyCheck
 }
 
@@ -84,7 +86,7 @@ type ProxyCheckResultMsg struct {
 }
 
 func newProxyDraft(stored network.Proxy, scope setting.Scope) proxyDraft {
-	draft := proxyDraft{mode: stored.Mode, kind: "http", noProxy: stored.NoProxy, localDNS: stored.LocalDNS, direct: stored.DirectPrograms}
+	draft := proxyDraft{mode: stored.Mode, kind: "http", noProxy: stored.NoProxy, localDNS: stored.LocalDNS, direct: stored.DirectPrograms, calls: stored.DirectCalls}
 	if draft.mode == "" {
 		draft.mode = network.ProxyModeEnvironment
 		if scope == setting.ScopeWorkspace {
@@ -150,7 +152,7 @@ func (d *proxyDraft) stored() network.Proxy {
 	if whole := *d; whole.split() {
 		return whole.stored()
 	}
-	choice := network.Proxy{Mode: d.mode, URL: d.url(), DirectPrograms: d.direct}
+	choice := network.Proxy{Mode: d.mode, URL: d.url(), DirectPrograms: d.direct, DirectCalls: d.calls}
 	if d.mode == proxyInherited {
 		choice.Mode = ""
 	}
@@ -193,6 +195,15 @@ func (m *Model) buildProxyForm() *ui.FormModel {
 			programs.DescriptionRisk = true
 		}
 		fields = append(fields, programs)
+	}
+	if d.mode == network.ProxyModeCustom || d.mode == network.ProxyModeEnvironment {
+		calls := ui.BoolFieldState(fieldProxyCalls, "ChatGPT voice without the proxy", d.calls,
+			"A proxy cannot carry ChatGPT voice. Other voice services use the proxy.")
+		if d.calls {
+			calls.Description = "Risk: ChatGPT voice sees your real address. The service can block your account."
+			calls.DescriptionImportant, calls.DescriptionRisk = true, true
+		}
+		fields = append(fields, calls)
 	}
 	check := ui.ActionFieldState(fieldProxyCheck, "Test", actionProxyCheck, "")
 	d.check.describe(check)
@@ -319,6 +330,9 @@ func (m *Model) storeProxyForm() {
 	if m.fieldAt(catNetworkProxy, fieldProxyPrograms) != nil {
 		d.direct = m.value(catNetworkProxy, fieldProxyPrograms) != "on"
 	}
+	if m.fieldAt(catNetworkProxy, fieldProxyCalls) != nil {
+		d.calls = m.value(catNetworkProxy, fieldProxyCalls) == "on"
+	}
 }
 
 // changeProxy follows an edit: a pasted address fills the other rows, and a
@@ -336,7 +350,7 @@ func (m *Model) changeProxy(fieldID string) {
 		}
 	}
 	switch fieldID {
-	case fieldProxyMode, fieldProxyType, fieldProxyLookup, fieldProxyPrograms:
+	case fieldProxyMode, fieldProxyType, fieldProxyLookup, fieldProxyPrograms, fieldProxyCalls:
 		rebuild = true
 	case fieldProxyAddress:
 		// One key adds one letter. More letters at once are a paste.

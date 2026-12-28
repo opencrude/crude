@@ -10,7 +10,7 @@ the AI, Security, and IDE groups:
 | Page | Controls |
 |---|---|
 | Connection | TCP connect timeout, TLS handshake timeout, TCP keep-alive idle/interval/probes, idle-pool lifetime, idle connections per host, HTTP/2 compatibility and health checks |
-| Proxy | My proxy / No proxy / From the system; type, address, user name, password, name lookup, direct servers, programs, **Test** |
+| Proxy | My proxy / No proxy / From the system; type, address, user name, password, name lookup, direct servers, programs, ChatGPT voice, **Test** |
 | Certificates | Minimum TLS version, additive custom CA file, exact leaf-certificate exception, exact-host mTLS identity |
 | Remote access | Host-local opt-in, web listen address, public address, optional certificate, retained-session grace, core fingerprint, pairing window and device revocation |
 
@@ -94,10 +94,13 @@ different places.
 - A SOCKS proxy that cannot look up names gives a clear error
   (`ErrProxyNames`). **Name lookup: On this computer** accepts the risk. The
   warning stays on the page. Crude never selects it.
-- WebRTC media uses UDP and shows local addresses. Crude refuses such a call when
-  a proxy applies, before it gathers addresses, and closes a running call within
-  about 100 ms after a proxy starts to apply, also when nobody speaks. It never asks a SOCKS server for UDP. HTTPS and WebSocket
-  voice services use the proxy.
+- WebRTC media uses UDP and shows local addresses. When a proxy applies, Crude
+  refuses such a call before it gathers addresses, and closes a running call
+  within about 100 ms after a proxy starts to apply. The message names the
+  choices. **ChatGPT voice without the proxy** (`Proxy.DirectCalls`) accepts the
+  risk, with a warning that stays on the page. Only the sound goes directly.
+  Crude never asks a SOCKS server for UDP. HTTPS and WebSocket voice services
+  use the proxy.
 
 ## Notebook servers
 

@@ -219,6 +219,8 @@ type VoiceAnswerRequest struct {
 	Question voicelink.Question `json:"question"`
 }
 
+// VoiceAnswerResult is what the words mean. It is empty when they do not
+// answer the request.
 type VoiceAnswerResult struct {
 	Answer voicelink.Answer `json:"answer"`
 }

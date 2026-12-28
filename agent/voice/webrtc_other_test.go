@@ -277,6 +277,15 @@ func TestVoiceMediaRespectsProxyPolicy(t *testing.T) {
 	if _, err := c.dialWebRTC(t.Context(), ConversationConfig{}); err != errMediaProxy {
 		t.Fatalf("direct media was not refused before setup: %v", err)
 	}
+	// The person accepts the direct path, also when another proxy applies.
+	endpoint, err := c.endpoint(c.service.Path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	route.UseProxy(&network.Proxy{Mode: network.ProxyModeCustom, URL: "http://127.0.0.1:1", DirectCalls: true})
+	if err := c.directMedia(endpoint); err != nil {
+		t.Fatalf("the accepted direct path was refused: %v", err)
+	}
 }
 
 // A bad network loses, repeats and reorders packets. Speech must keep its

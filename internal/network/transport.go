@@ -105,6 +105,13 @@ func (t *Transport) UsesProxy(endpoint *url.URL) (bool, error) {
 	return proxy != nil, err
 }
 
+// DirectMedia reports whether the sound of a call to endpoint can go directly:
+// no proxy applies, or the person accepted it.
+func (t *Transport) DirectMedia(endpoint *url.URL) (bool, error) {
+	proxied, err := t.UsesProxy(endpoint)
+	return err == nil && (!proxied || t.proxy().DirectCalls), err
+}
+
 // proxyFor returns the proxy for one request, or nil for a direct connection.
 func (t *Transport) proxyFor(endpoint *url.URL) (*url.URL, error) {
 	policy, err := newProxyPolicy(t.proxy())

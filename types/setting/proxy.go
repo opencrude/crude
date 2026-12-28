@@ -9,7 +9,7 @@ import (
 )
 
 // workspaceNetworkFields are the network fields that a workspace can store.
-var workspaceNetworkFields = []string{"proxy_mode", "proxy_url", "no_proxy", "proxy_local_dns", "proxy_direct_programs"}
+var workspaceNetworkFields = []string{"proxy_mode", "proxy_url", "no_proxy", "proxy_local_dns", "proxy_direct_programs", "proxy_direct_calls"}
 
 // WorkspaceProxy returns the workspace's own proxy choice, or nil when it uses
 // the application's. The choice is complete: nothing in it comes from the

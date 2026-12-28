@@ -270,7 +270,7 @@ func (p VoicePlan) openRealtime(ctx context.Context) (VoiceActivity, error) {
 	// replaces a lost connection knows everything that was said and done.
 	connect := func(ctx context.Context) (voice.Conversation, error) {
 		lines := p.start.History
-		instructions := prompt.VoiceConversation(p.agentName, choice.Style)
+		instructions := prompt.VoiceConversation(p.agentName, choice.Style, time.Now())
 		if p.dialogue != nil {
 			system, dialogue, err := p.dialogue.VoiceContext(ctx, p.start.AgentID)
 			if err != nil {

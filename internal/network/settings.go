@@ -50,6 +50,8 @@ type Settings struct {
 	LocalDNS bool `json:"proxy_local_dns,omitempty"`
 	// DirectPrograms is Proxy.DirectPrograms.
 	DirectPrograms bool `json:"proxy_direct_programs,omitempty"`
+	// DirectCalls is Proxy.DirectCalls.
+	DirectCalls bool `json:"proxy_direct_calls,omitempty"`
 
 	ConnectTimeoutSeconds      int `json:"connect_timeout_seconds,omitempty"`
 	TLSHandshakeTimeoutSeconds int `json:"tls_handshake_timeout_seconds,omitempty"`

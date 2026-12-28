@@ -702,3 +702,26 @@ func TestEmptyCaptionsCannotEndLongCall(t *testing.T) {
 		t.Fatal("lost the first words after silence", err)
 	}
 }
+
+// A call of an agent without a chat of its own keeps what was said as context.
+// Hours of small talk must not end it, and the next request still has the last
+// lines before it.
+func TestLongTalkWithoutAChatDoesNotEnd(t *testing.T) {
+	var d dialogue
+	line := strings.Repeat("We only talk for a while. ", 4)
+	for i := range 3000 {
+		id := strconv.Itoa(i)
+		for _, e := range []Event{{Kind: EventHeard, Text: line, ItemID: "h" + id, Final: true}, {Kind: EventSaid, Text: line, ItemID: "s" + id, Final: true}} {
+			if err := d.add(e); err != nil {
+				t.Fatalf("exchange %d ended the call: %v", i, err)
+			}
+		}
+		d.finishReply(&spokenReply{}, false, false)
+	}
+	if err := d.add(Event{Kind: EventHeard, Text: "Open the file.", ItemID: "work", Final: true}); err != nil || !d.ready() {
+		t.Fatal("lost the request after a long talk", err)
+	}
+	if c := d.reserve(); c == nil || c.Request != "Open the file." || len(c.History) < 100 || c.History[len(c.History)-1].Text != line {
+		t.Fatalf("the request lost its context: %+v", c)
+	}
+}

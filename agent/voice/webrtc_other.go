@@ -154,15 +154,16 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	return call, nil
 }
 
-// directMedia fails when a proxy applies to endpoint. Media uses UDP, which
-// proxies seldom carry, and ICE shows this computer's addresses.
+// directMedia fails when a proxy applies to endpoint and the person did not
+// accept a direct path. Media uses UDP, which proxies seldom carry, and ICE
+// shows this computer's addresses.
 func (c *Client) directMedia(endpoint *url.URL) error {
 	transport, ok := c.http.Transport.(*network.Transport)
 	if !ok {
 		return nil
 	}
-	proxied, err := transport.UsesProxy(endpoint)
-	if err == nil && proxied {
+	direct, err := transport.DirectMedia(endpoint)
+	if err == nil && !direct {
 		err = errMediaProxy
 	}
 	return err

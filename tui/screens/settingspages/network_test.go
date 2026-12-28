@@ -55,6 +55,7 @@ func TestNetworkSettingsRoundTripAndValidation(t *testing.T) {
 		ProxyURL:                   "socks5://user:password@proxy.example:1080",
 		LocalDNS:                   true,
 		DirectPrograms:             true,
+		DirectCalls:                true,
 		NoProxy:                    "localhost,.internal.example,10.0.0.0/8",
 		ConnectTimeoutSeconds:      45,
 		TLSHandshakeTimeoutSeconds: 12,
@@ -190,6 +191,11 @@ func TestProxyPageUnderstandsWhatPeoplePaste(t *testing.T) {
 	lookup := model.fieldAt(catNetworkProxy, fieldProxyLookup)
 	if !lookup.DescriptionImportant || !lookup.DescriptionRisk || !strings.Contains(lookup.Description, "Risk") || !model.AppSettings().Network.LocalDNS {
 		t.Fatalf("local name lookup has no warning: %+v", lookup)
+	}
+	model.SetValueForTest(catNetworkProxy, fieldProxyCalls, "on")
+	calls := model.fieldAt(catNetworkProxy, fieldProxyCalls)
+	if !calls.DescriptionImportant || !calls.DescriptionRisk || !strings.Contains(calls.Description, "Risk") || !model.AppSettings().Network.DirectCalls {
+		t.Fatalf("direct voice has no warning: %+v", calls)
 	}
 	// An HTTP proxy always looks up names itself.
 	model.SetValueForTest(catNetworkProxy, fieldProxyType, "http")

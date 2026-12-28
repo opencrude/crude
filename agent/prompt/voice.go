@@ -3,6 +3,7 @@ package prompt
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Voice prompts. Speech services that are general speech models (realtime
@@ -63,12 +64,14 @@ func VoiceTranscribe(vocabulary string) string {
 // selected agent. The same agent thinks and answers in speech and in text.
 // The policy headings and lists are those that live speech models are trained
 // on (developers.openai.com/api/docs/guides/live-prompting), so keep them.
-func VoiceConversation(agentName, style string) string {
+// now lets it answer everyday questions about a date or a time by itself.
+func VoiceConversation(agentName, style string, now time.Time) string {
 	var b strings.Builder
 	if name := strings.TrimSpace(agentName); name != "" {
 		writeAll(&b, "Your name is ", name, ". It is your only name. ")
 	}
 	b.WriteString(voiceRole)
+	writeAll(&b, "\n\nThis call started on ", now.Format("Monday, 2 January 2006, at 15:04 (UTC-07:00)"), ".")
 	if style = strings.TrimSpace(style); style != "" {
 		writeAll(&b, "\n\nSpeaking style: ", style, ".")
 	}
@@ -99,8 +102,8 @@ Delegate to the backend when:
 - You are not sure that you know the answer.
 
 Do not delegate when:
-- They greet you, check that you hear them, say goodbye, joke, think aloud or remark on something that is not about the work. Only answer. Work that runs goes on by itself.
-- You know the answer from general knowledge, a simple calculation, this conversation, or a result or work state that is still current. A friend answers an everyday fact from memory and does not look it up.
+- They greet you, check that you hear them, say goodbye, joke, think aloud or remark on something that is not about the work. Answer that and stop. The work goes on by itself, so do not lead the talk back to it.
+- You know the answer from general knowledge, a simple calculation, this conversation, or a result or work state that is still current.
 - You need a short clarification first.
 
 Delegate in the same moment as you say that you will look into it, never only promise it. Say that in a few words of your own, different each time. Do not guess the result, and do not say that something is done, changed or stopped before the backend says so. A cause that the person suspects is a guess until it is checked.

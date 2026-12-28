@@ -27,6 +27,9 @@ type Proxy struct {
 	// MCP servers ignore the choice. Agent programs always follow it, because
 	// they use an account.
 	DirectPrograms bool `json:"proxy_direct_programs,omitempty"`
+	// DirectCalls lets the sound of a WebRTC call go around the proxy, which
+	// cannot carry it. The person accepts that the service sees their address.
+	DirectCalls bool `json:"proxy_direct_calls,omitempty"`
 }
 
 // DefaultNoProxy keeps requests to this computer away from a new proxy.
@@ -34,12 +37,13 @@ const DefaultNoProxy = "localhost, 127.0.0.1, ::1"
 
 // Proxy returns the proxy part of the settings.
 func (s Settings) Proxy() Proxy {
-	return Proxy{Mode: s.ProxyMode, URL: s.ProxyURL, NoProxy: s.NoProxy, LocalDNS: s.LocalDNS, DirectPrograms: s.DirectPrograms}
+	return Proxy{Mode: s.ProxyMode, URL: s.ProxyURL, NoProxy: s.NoProxy, LocalDNS: s.LocalDNS, DirectPrograms: s.DirectPrograms, DirectCalls: s.DirectCalls}
 }
 
 // SetProxy replaces the proxy part of the settings.
 func (s *Settings) SetProxy(p Proxy) {
-	s.ProxyMode, s.ProxyURL, s.NoProxy, s.LocalDNS, s.DirectPrograms = p.Mode, p.URL, p.NoProxy, p.LocalDNS, p.DirectPrograms
+	s.ProxyMode, s.ProxyURL, s.NoProxy = p.Mode, p.URL, p.NoProxy
+	s.LocalDNS, s.DirectPrograms, s.DirectCalls = p.LocalDNS, p.DirectPrograms, p.DirectCalls
 }
 
 // Validate checks the choice without external I/O.

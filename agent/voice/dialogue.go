@@ -64,6 +64,7 @@ func (d *dialogue) add(e Event) error {
 		if e.Text == "" && e.Kind != EventSpeechStarted && e.ItemID == "" {
 			return nil
 		}
+		d.forget(func() bool { return len(d.turns) >= 2048 })
 		if len(d.turns) >= 2048 {
 			return errDialogueFull
 		}
@@ -116,10 +117,20 @@ func (d *dialogue) add(e Event) error {
 		return nil
 	}
 	d.bytes += len(t.Text)
+	d.forget(func() bool { return d.bytes > maxDialogue })
 	if d.bytes > maxDialogue {
 		return errDialogueFull
 	}
 	return nil
+}
+
+// forget drops the oldest finished lines while full. Lines that no chat takes
+// stay here as context only, and a long call must not end because of them.
+func (d *dialogue) forget(full func() bool) {
+	for d.offered == "" && full() && len(d.turns) > 1 && (d.turns[0].settled || d.turns[0].background) {
+		d.bytes -= len(d.turns[0].Text)
+		d.turns = d.turns[1:]
+	}
 }
 
 const errDialogueFull = PlainError("Crude could not collect the whole request. Send it in shorter parts.")

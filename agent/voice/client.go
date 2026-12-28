@@ -288,7 +288,7 @@ func PublicError(err error) string {
 		return string(plain)
 	}
 	if errors.Is(err, errMediaProxy) {
-		return "ChatGPT voice cannot use a proxy, and without one it shows your real address. Choose another live account or Separate services in Settings > Voice."
+		return "ChatGPT voice cannot use your proxy. Choose another live account or Separate services in Settings › Voice. Or let it connect directly in Settings › Proxy: it then sees your real address."
 	}
 	if status, ok := errors.AsType[*StatusError](err); ok {
 		return (&StatusError{Status: status.Status}).Error()

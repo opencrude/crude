@@ -9,13 +9,14 @@ import (
 // MarshalMsg implements msgp.Marshaler
 func (z *Proxy) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 5
-	o = append(o, 0x95)
+	// array header, size 6
+	o = append(o, 0x96)
 	o = msgp.AppendString(o, z.Mode)
 	o = msgp.AppendString(o, z.URL)
 	o = msgp.AppendString(o, z.NoProxy)
 	o = msgp.AppendBool(o, z.LocalDNS)
 	o = msgp.AppendBool(o, z.DirectPrograms)
+	o = msgp.AppendBool(o, z.DirectCalls)
 	return
 }
 
@@ -31,8 +32,8 @@ func (z *Proxy) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 5 {
-		err = msgp.ArrayError{Wanted: 5, Got: zb0001}
+	if zb0001 != 6 {
+		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
 		return
 	}
 	z.Mode, bts, err = msgp.ReadStringBytes(bts)
@@ -60,13 +61,18 @@ func (z *Proxy) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "DirectPrograms")
 		return
 	}
+	z.DirectCalls, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "DirectCalls")
+		return
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Proxy) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Mode) + msgp.StringPrefixSize + len(z.URL) + msgp.StringPrefixSize + len(z.NoProxy) + msgp.BoolSize + msgp.BoolSize
+	s = 1 + msgp.StringPrefixSize + len(z.Mode) + msgp.StringPrefixSize + len(z.URL) + msgp.StringPrefixSize + len(z.NoProxy) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize
 	return
 }
 
@@ -131,8 +137,8 @@ func (z *RemoteInterface) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Settings) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 29
-	o = append(o, 0xdc, 0x0, 0x1d)
+	// array header, size 30
+	o = append(o, 0xdc, 0x0, 0x1e)
 	o = msgp.AppendBool(o, z.RemoteAccessEnabled)
 	o = msgp.AppendString(o, z.RemoteListenAddress)
 	o = msgp.AppendString(o, z.RemotePublicURL)
@@ -145,6 +151,7 @@ func (z *Settings) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.NoProxy)
 	o = msgp.AppendBool(o, z.LocalDNS)
 	o = msgp.AppendBool(o, z.DirectPrograms)
+	o = msgp.AppendBool(o, z.DirectCalls)
 	o = msgp.AppendInt(o, z.ConnectTimeoutSeconds)
 	o = msgp.AppendInt(o, z.TLSHandshakeTimeoutSeconds)
 	o = msgp.AppendInt(o, z.KeepAliveSeconds)
@@ -177,8 +184,8 @@ func (z *Settings) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 29 {
-		err = msgp.ArrayError{Wanted: 29, Got: zb0001}
+	if zb0001 != 30 {
+		err = msgp.ArrayError{Wanted: 30, Got: zb0001}
 		return
 	}
 	z.RemoteAccessEnabled, bts, err = msgp.ReadBoolBytes(bts)
@@ -239,6 +246,11 @@ func (z *Settings) UnmarshalMsg(bts []byte) (o []byte, err error) {
 	z.DirectPrograms, bts, err = msgp.ReadBoolBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "DirectPrograms")
+		return
+	}
+	z.DirectCalls, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "DirectCalls")
 		return
 	}
 	z.ConnectTimeoutSeconds, bts, err = msgp.ReadIntBytes(bts)
@@ -332,6 +344,6 @@ func (z *Settings) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Settings) Msgsize() (s int) {
-	s = 3 + msgp.BoolSize + msgp.StringPrefixSize + len(z.RemoteListenAddress) + msgp.StringPrefixSize + len(z.RemotePublicURL) + msgp.StringPrefixSize + len(z.RemoteCertificateID) + msgp.StringPrefixSize + len(z.RemoteCertificateFile) + msgp.StringPrefixSize + len(z.RemoteKeyFile) + msgp.IntSize + msgp.StringPrefixSize + len(z.ProxyMode) + msgp.StringPrefixSize + len(z.ProxyURL) + msgp.StringPrefixSize + len(z.NoProxy) + msgp.BoolSize + msgp.BoolSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.BoolSize + msgp.IntSize + msgp.IntSize + msgp.StringPrefixSize + len(z.TLSMinimumVersion) + msgp.StringPrefixSize + len(z.CAFile) + msgp.StringPrefixSize + len(z.ClientCertificateFile) + msgp.StringPrefixSize + len(z.ClientKeyFile) + msgp.StringPrefixSize + len(z.ClientCertificateHost) + msgp.StringPrefixSize + len(z.TrustedCertificateHost) + msgp.StringPrefixSize + len(z.TrustedCertificateSHA256)
+	s = 3 + msgp.BoolSize + msgp.StringPrefixSize + len(z.RemoteListenAddress) + msgp.StringPrefixSize + len(z.RemotePublicURL) + msgp.StringPrefixSize + len(z.RemoteCertificateID) + msgp.StringPrefixSize + len(z.RemoteCertificateFile) + msgp.StringPrefixSize + len(z.RemoteKeyFile) + msgp.IntSize + msgp.StringPrefixSize + len(z.ProxyMode) + msgp.StringPrefixSize + len(z.ProxyURL) + msgp.StringPrefixSize + len(z.NoProxy) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.IntSize + msgp.BoolSize + msgp.IntSize + msgp.IntSize + msgp.StringPrefixSize + len(z.TLSMinimumVersion) + msgp.StringPrefixSize + len(z.CAFile) + msgp.StringPrefixSize + len(z.ClientCertificateFile) + msgp.StringPrefixSize + len(z.ClientKeyFile) + msgp.StringPrefixSize + len(z.ClientCertificateHost) + msgp.StringPrefixSize + len(z.TrustedCertificateHost) + msgp.StringPrefixSize + len(z.TrustedCertificateSHA256)
 	return
 }
