@@ -50,7 +50,6 @@ func loopbackCandidates(t *testing.T, side, sdp string) {
 func TestChatGPTCallOverWebRTC(t *testing.T) {
 	sideband := make(chan map[string]any, 32)
 	heardAudio := make(chan int, 64)
-	var serverPC *webrtc.PeerConnection
 	mux := http.NewServeMux()
 	mux.HandleFunc("/backend-api/codex/realtime/calls", func(w http.ResponseWriter, r *http.Request) {
 		if q := r.URL.Query(); q.Get("intent") != "quicksilver" || q.Get("architecture") != "avas" {
@@ -82,7 +81,7 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		serverPC = pc
+		t.Cleanup(func() { _ = pc.Close() })
 		track, _ := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}, "audio", "model")
 		_, _ = pc.AddTrack(track)
 		pc.OnTrack(func(remote *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
@@ -93,7 +92,7 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 				if err != nil {
 					return
 				}
-				if n, err := decoder.DecodeToInt16(packet.Payload, pcm); err == nil {
+				if n, err := decoder.DecodeToInt16(packet.Payload, pcm); err == nil && audio.Level(pcm[:n]) > audio.AudibleLevel {
 					heardAudio <- n
 				}
 			}
@@ -159,22 +158,37 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	defer func() {
-		if serverPC != nil {
-			_ = serverPC.Close()
-		}
-	}()
 
 	c := client(t, "chatgpt", srv.URL+"/backend-api/codex", Realtime)
 	c.service.Sideband = strings.Replace(srv.URL, "http", "ws", 1) + "/v1/live"
 	c.mediaIP = net.IP.IsLoopback
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	conv, err := c.Converse(ctx, ConversationConfig{Instructions: "voice", Voice: "juniper", History: []Line{{Text: "Hello."}, {Assistant: true, Text: "Hi."}}})
+	open := func(ctx context.Context) (Conversation, error) {
+		return c.Converse(ctx, ConversationConfig{Instructions: "voice", Voice: "juniper", History: []Line{{Text: "Hello."}, {Assistant: true, Text: "Hi."}}})
+	}
+	// Two input frames give the resampler exactly one Opus packet.
+	// Send it before the device has received anything from the service.
+	firstWord := func(call Conversation) {
+		t.Helper()
+		if err := call.Append(sine(2 * audio.FrameSamples)); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case n := <-heardAudio:
+			if n != 960 {
+				t.Fatalf("server decoded %d samples in the first packet, want 960", n)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the first microphone packet did not reach the peer")
+		}
+	}
+	conv, err := open(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conv.Close()
+	firstWord(conv)
 	call := nextEvent(t, conv, EventCall)
 	if call.CallID != "d1" || call.Name != "ask_agent" || !strings.Contains(call.Arguments, "Deploy it") {
 		t.Fatalf("hand-off %+v", call)
@@ -199,20 +213,19 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 	if e := nextEvent(t, conv, EventAudio); len(e.Audio) == 0 {
 		t.Fatal("no model audio over the media track")
 	}
-	for range 10 {
-		if err := conv.Append(sine(480)); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(20 * time.Millisecond)
+
+	// Drop the first connection. The next one must carry speech as soon
+	// as the shell hears it is back, but not speech from the gap.
+	live := Durable(ctx, conv, open)
+	defer live.Close()
+	conv.(*rtcCall).lose(errNoPath)
+	lost := nextEvent(t, live, EventLost)
+	if err := live.Append(sine(2 * audio.FrameSamples)); err != errOffline {
+		t.Fatalf("offline audio: %v", err)
 	}
-	select {
-	case n := <-heardAudio:
-		if n != 960 {
-			t.Fatalf("server decoded %d samples per packet, want 960", n)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the person's audio did not reach the peer")
-	}
+	close(lost.Saved)
+	nextEvent(t, live, EventBack)
+	firstWord(live)
 }
 
 func TestVoiceCustomGatewayKeepsItsOwnSideband(t *testing.T) {

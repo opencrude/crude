@@ -141,15 +141,39 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 		return nil, err
 	}
 	go call.watch()
+
+	// Pion accepts writes before the media path exists, but sends no
+	// packet. Do not start the microphone or announce reconnection yet.
+	pathChanged := make(chan struct{})
+	wake := sync.OnceFunc(func() { close(pathChanged) })
+	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+		switch state {
+		case webrtc.PeerConnectionStateFailed:
+			r.lose(errNoPath)
+			wake()
+		case webrtc.PeerConnectionStateConnected, webrtc.PeerConnectionStateClosed:
+			wake()
+		}
+	})
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
 		_ = r.Close()
 		return nil, fmt.Errorf("the voice service sent a call answer Crude cannot use: %w", err)
 	}
-	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
-		if state == webrtc.PeerConnectionStateFailed {
-			r.lose(errNoPath)
+	select {
+	case <-pathChanged:
+		err = call.direct()
+		if err == nil && pc.ConnectionState() != webrtc.PeerConnectionStateConnected {
+			err = errNoPath
 		}
-	})
+	case <-ctx.Done():
+		err = ctx.Err()
+	case <-time.After(10 * time.Second):
+		err = errNoPath
+	}
+	if err != nil {
+		_ = r.Close()
+		return nil, err
+	}
 	go r.read(conn)
 	return call, nil
 }

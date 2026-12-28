@@ -282,6 +282,11 @@ A bad network loses, repeats and reorders the packets of a WebRTC call.
 60 ms, only while one is missing. The Opus decoder then fills the gap from the
 sound before it, up to 100 ms. Without a gap no packet waits.
 
+A WebRTC call opens, and a lost one is back, only when its media path is
+connected. Before that the library accepts sound and sends nothing, so the first
+words of the person were lost. A path that does not connect in ten seconds is a
+network failure.
+
 ### When the network breaks
 
 A live conversation outlives its connection (`voice.Durable`). A heartbeat on
