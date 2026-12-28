@@ -38,7 +38,7 @@ func appearanceForm(appearance setting.Theme, uiSettings setting.UI, usageRing *
 		themeField(appearance.Preset),
 		ui.SeparatorFieldState("workspace-tree", "File tree"),
 		ui.BoolFieldState("show-icons", "File icons", uiSettings.ShowIconsOrDefault(), "Show file-type icons beside names."),
-		ui.BoolFieldState("nerd-font", "Nerd Font icons", fileicons.NerdFont(uiSettings.UseNerdFont), "Turn on only if your terminal font is a Nerd Font. If not, you see boxes."),
+		ui.BoolFieldState("nerd-font", "Nerd Font icons", fileicons.NerdFont(uiSettings.UseNerdFont), "Use icons from your terminal or font. Turn this off if you see boxes."),
 		ui.BoolFieldState("show-hidden", "Hidden files", uiSettings.ShowHiddenFilesOrDefault(), "Files whose name starts with a dot."),
 		ui.BoolFieldState("git-status", "Git changes", uiSettings.ShowGitStatusOrDefault(), "Mark the files that changed."),
 		ui.BoolFieldState("diagnostics", "Problems", uiSettings.ShowDiagnosticsOrDefault(), "Mark the files that have errors or warnings."),

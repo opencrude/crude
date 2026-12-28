@@ -10,21 +10,27 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// ghosttyFamilies returns the primary family and then its fallbacks. Ghostty
-// loads the legacy file before config.ghostty. Repeated families are
-// fallbacks, and an empty assignment resets the list. Never treat Crude RTL
-// or an installed but unselected font as the primary face.
-func ghosttyFamilies(paths ...string) []string {
-	var families []string
+// ghosttyProfile returns the selected families and whether the profile
+// allows the built-in fallback. Ghostty loads config before config.ghostty.
+// Repeated families are fallbacks, and an empty assignment resets the list.
+func ghosttyProfile(paths ...string) (families []string, bundledSymbols bool) {
+	bundledSymbols = true
 	for _, path := range paths {
-		for line := range strings.Lines(profileText(path)) {
+		text, ok := profileText(path)
+		if !ok {
+			return nil, false
+		}
+		for line := range strings.Lines(text) {
 			key, value, ok := strings.Cut(line, "=")
 			if !ok {
 				continue
 			}
 			switch strings.TrimSpace(key) {
 			case "config-file":
-				return nil // the effective profile depends on a separate file
+				return nil, false // the effective profile depends on a separate file
+			case "font-codepoint-map":
+				// A forced mapping takes priority over Ghostty's fallback.
+				bundledSymbols = strings.TrimSpace(value) == ""
 			case "font-family":
 				value = strings.Trim(strings.TrimSpace(value), `"`)
 				if value == "" {
@@ -35,12 +41,13 @@ func ghosttyFamilies(paths ...string) []string {
 			}
 		}
 	}
-	return families
+	return families, bundledSymbols
 }
 
 func kittyFamily(path string) string {
 	var family string
-	for line := range strings.Lines(profileText(path)) {
+	text, _ := profileText(path)
+	for line := range strings.Lines(text) {
 		fields := strings.Fields(line)
 		if len(fields) < 2 {
 			continue
@@ -61,7 +68,7 @@ func alacrittyFamily(config, home string) string {
 		filepath.Join(home, ".config", "alacritty", "alacritty.toml"), filepath.Join(home, ".alacritty.toml"),
 		"/etc/alacritty/alacritty.toml",
 	} {
-		if text := profileText(path); text != "" {
+		if text, _ := profileText(path); text != "" {
 			var profile struct {
 				Font struct{ Normal struct{ Family string } }
 			}
@@ -74,11 +81,19 @@ func alacrittyFamily(config, home string) string {
 	return ""
 }
 
-func profileText(path string) string {
+// A missing file leaves the defaults in effect. An unreadable file does not
+// prove that the terminal uses its defaults.
+func profileText(path string) (string, bool) {
 	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 4<<20 {
-		return ""
+	if err != nil {
+		return "", os.IsNotExist(err)
 	}
-	data, _ := os.ReadFile(path)
-	return string(data)
+	if !info.Mode().IsRegular() || info.Size() > 4<<20 {
+		return "", false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	return string(data), true
 }

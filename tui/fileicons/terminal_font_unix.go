@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/mod/semver"
 )
 
 // terminalFonts reads the profile of the terminal this shell runs in, once
@@ -35,24 +37,25 @@ func terminalFonts() fontSupport {
 		data = filepath.Join(home, ".local", "share")
 	}
 	var families []string
+	var bundledSymbols bool
 	program := strings.ToLower(os.Getenv("TERM_PROGRAM"))
 	ghostty := program == "ghostty" || os.Getenv("CRUDE_LAUNCHER") == "window"
 	switch {
 	case ghostty:
+		var files []string
 		if os.Getenv("CRUDE_LAUNCHER") == "window" {
 			// crude-window passes --config-default-files=false.
-			families = ghosttyFamilies(filepath.Join(data, "crude", "window", "ghostty.conf"))
+			files = []string{filepath.Join(data, "crude", "window", "ghostty.conf")}
 		} else {
 			dirs := []string{filepath.Join(config, "ghostty")}
 			if runtime.GOOS == "darwin" {
 				dirs = append(dirs, filepath.Join(home, "Library", "Application Support", "com.mitchellh.ghostty"))
 			}
-			var files []string
 			for _, dir := range dirs {
 				files = append(files, filepath.Join(dir, "config"), filepath.Join(dir, "config.ghostty"))
 			}
-			families = ghosttyFamilies(files...)
 		}
+		families, bundledSymbols = ghosttyProfile(files...)
 	case program == "alacritty":
 		families = []string{alacrittyFamily(config, home)}
 	default:
@@ -83,6 +86,13 @@ func terminalFonts() fontSupport {
 			}
 			return nil
 		}, false)
+	}
+	// Ghostty 1.2 added a built-in Nerd Fonts 3 symbols face, independent
+	// of the primary font. Do not infer metrics or Crude RTL from it.
+	if bundledSymbols && program == "ghostty" && os.Getenv("TERM") == "xterm-ghostty" &&
+		os.Getenv("SSH_CONNECTION") == "" && os.Getenv("STY") == "" && os.Getenv("ZELLIJ") == "" &&
+		semver.Compare("v"+os.Getenv("TERM_PROGRAM_VERSION"), "v1.2.0") >= 0 {
+		fonts.nerd = true
 	}
 	// On Linux and BSD a terminal draws a glyph that its font lacks from the
 	// font that Fontconfig selects for it. On macOS only Ghostty, with Crude

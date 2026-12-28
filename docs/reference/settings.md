@@ -81,7 +81,7 @@ without changing the Git or Problems panels.
 **File icons** controls the file glyphs in the tree and file lists. If
 **Nerd Font icons** is unset, Crude uses terminal detection. Set it explicitly
 to control extended glyphs in the tree, file tabs, Git and Local History
-reviews, and Problems. Turn it on only if the terminal uses a Nerd Font.
+reviews, and Problems. Turn it off if the terminal shows boxes instead of icons.
 
 Each shell resolves its local font before it starts the UI (`fileicons.Warm`),
 including shells connected to remote and paired cores. Explicit settings take
@@ -96,10 +96,15 @@ depth and the terminal program name do not establish glyph support.
 - Linux and macOS: Crude checks the private Ghostty window configuration or a
   directly configured Ghostty, kitty or Alacritty family. It uses Fontconfig on
   Linux and looks in user and machine font folders on macOS.
-- The font file must name the selected family and Nerd Fonts version 3, the
+- In a direct `xterm-ghostty` session, Ghostty 1.2 or later provides a
+  built-in Nerd Fonts 3 fallback even with no configured font. Crude checks
+  `TERM_PROGRAM` and `TERM_PROGRAM_VERSION` as well as `TERM`. It does not
+  infer this fallback through SSH or multiplexers, or with an unreadable
+  profile, included configuration or custom font codepoint map.
+- For installed fonts the file must name the selected family and Nerd Fonts version 3, the
   layout used by Crude's glyphs. `JetBrainsMono NF` is the primary family in
   the installed profile. `Crude RTL` is a fallback, not an icon font. An
-  unknown terminal, a missing file or an unverified profile uses plain labels.
+  unknown terminal without verified font support uses plain labels.
   Use the explicit switch for terminals that cannot report their font.
 - The same probe reads whether the terminal draws Crude's own symbols, such
   as the [Errand usage ring](surface-catalog.md) on terminals without native
