@@ -98,6 +98,12 @@ Native Windows and macOS jobs also check directory identity without list access
 on every push and pull request. Windows checks that a parent listing lock does
 not mask a deletion. The macOS job also builds the bundled Tree-sitter binding
 against the runner's SDK without extra compiler flags.
+
+On macOS, after `make libghostty` and `go mod download`, run `go run . --version`
+from the repository root. Expect one version line on stdout and empty stderr.
+This exercises the development link without opening a core or profile. Check
+Intel as well as Apple silicon: Go's runtime links `-lpthread` on Intel only.
+
 On Windows, the remote access test that listens on the network needs
 `CRUDE_TEST_NETWORK=1`: Windows Firewall asks about each new test program.
 To test a second disk, set `CRUDE_TEST_PROJECT_VOLUME` to a writable absolute

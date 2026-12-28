@@ -5,7 +5,8 @@ package terminalvt
 /*
 #cgo CFLAGS: -I${SRCDIR}/../../third_party/libghostty-vt/include -DGHOSTTY_STATIC
 #cgo linux LDFLAGS: ${SRCDIR}/../../third_party/libghostty-vt/lib/libghostty-vt.a -lm -lpthread -ldl
-#cgo darwin LDFLAGS: ${SRCDIR}/../../third_party/libghostty-vt/lib/libghostty-vt.a -lm -lpthread
+// Darwin's libSystem provides pthreads. On Intel, runtime/cgo already adds -lpthread.
+#cgo darwin LDFLAGS: ${SRCDIR}/../../third_party/libghostty-vt/lib/libghostty-vt.a -lm
 #cgo windows LDFLAGS: -L${SRCDIR}/../../third_party/libghostty-vt/lib -lghostty-vt-static -lntdll -lkernel32 -lws2_32 -ladvapi32 -lgcc
 #include "ghostty_bridge.h"
 */
