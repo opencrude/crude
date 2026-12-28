@@ -440,7 +440,8 @@ runtime locks, and does not stop another process's agents.
 There is one current collaboration schema and no compatibility board, legacy
 tool facade, session membership gate, or report-path delivery fallback.
 
-An accepted human note can carry the prepared context of an exact
+An accepted human note can carry a [voice conversation](voice.md) even
+without an audio attachment, as well as the prepared context of an exact
 [capability mention](capabilities.md#composer-mentions). The journal stores
 that context with the delivery in the same transaction. It is not part of
 the public Board event. The receiving run uses the accepted bytes instead of

@@ -249,10 +249,15 @@ func RunRelay(ctx context.Context, c *Client, u Utterances, options Transcriptio
 // RunRealtime holds a conversation with a live speech model until up
 // closes or the conversation ends. The model hands requests to the agent
 // with the delegation tool; the device answers them (Up.CallID).
-func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up, down Down) error {
+func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up, down Down, keep func(context.Context, audio.Clip) string) error {
 	down = serialized(down)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	var capture *callerAudio
+	if keep != nil {
+		capture = &callerAudio{segment: audio.NewSegmenter(audio.LinkRate, audio.Turns{Shortest: 60 * time.Millisecond})}
+	}
+	receipts := make(chan voicelink.Up)
 
 	go func() {
 		defer cancel()
@@ -260,18 +265,28 @@ func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up,
 			var err error
 			switch {
 			case len(m.Audio) > 0:
-				err = conv.Append(audio.Samples(m.Audio))
+				samples := audio.Samples(m.Audio)
+				capture.push(samples)
+				err = conv.Append(samples)
 			case m.Commit:
 				err = conv.Commit()
 			case m.Cancel:
 				err = conv.Interrupt(time.Duration(m.PlayedMS) * time.Millisecond)
-			case m.CallID != "":
+			case m.Admitted != "" || m.CallID != "":
+				select {
+				case receipts <- m:
+				case <-ctx.Done():
+					return
+				}
+				if m.Admitted != "" {
+					continue
+				}
 				err = conv.Answer(m.CallID, prompt.VoiceAgentReport(m.Output))
 			case m.Output != "":
 				// The reply to a request from before this call.
 				err = conv.Tell(prompt.VoiceAgentReport(m.Output))
 			case m.Tell != "":
-				err = conv.Tell(prompt.VoiceAgentProgress(m.Tell))
+				err = conv.Note(prompt.VoiceAgentProgress(m.Tell))
 			}
 			if err != nil {
 				_ = down(voicelink.Down{Notice: PublicError(err)})
@@ -280,22 +295,10 @@ func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up,
 		}
 	}()
 	_ = down(voicelink.Down{State: voicelink.StateListening})
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case e, ok := <-conv.Events():
-			if !ok {
-				return nil
-			}
-			if err := relayEvent(conv, e, down); err != nil {
-				return err
-			}
-		}
-	}
+	return runDelegations(ctx, conv, down, receipts, capture, keep)
 }
 
-func relayEvent(conv Conversation, e Event, down Down) error {
+func relayEvent(e Event, down Down) error {
 	switch e.Kind {
 	case EventAudio:
 		m := voicelink.Down{Audio: audio.Bytes(e.Audio)}
@@ -312,18 +315,6 @@ func relayEvent(conv Conversation, e Event, down Down) error {
 		return down(voicelink.Down{Heard: &voicelink.Text{Text: e.Text, Final: e.Final, Replace: e.Replace, ItemID: e.ItemID}})
 	case EventSaid:
 		return down(voicelink.Down{Said: &voicelink.Text{Text: e.Text, Final: e.Final, Replace: e.Replace, ItemID: e.ItemID}})
-	case EventCall:
-		if e.Name != prompt.VoiceDelegateTool {
-			return conv.Answer(e.CallID, "There is no tool named "+e.Name+".")
-		}
-		var args struct {
-			Request string `json:"request"`
-		}
-		_ = json.Unmarshal([]byte(e.Arguments), &args)
-		if strings.TrimSpace(args.Request) == "" {
-			return conv.Answer(e.CallID, "The request was empty. Ask the person what they want the agent to do.")
-		}
-		return down(voicelink.Down{Call: &voicelink.Call{CallID: e.CallID, Request: args.Request}, State: voicelink.StateThinking})
 	case EventReplyDone:
 		return down(voicelink.Down{State: voicelink.StateListening})
 	case EventError:

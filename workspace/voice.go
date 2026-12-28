@@ -95,7 +95,7 @@ func (w *Workspace) PlanVoice(start voicelink.Start) (VoicePlan, error) {
 		}
 		plan.realtime, plan.transcription, plan.speech = choices.Realtime, choices.Transcription, choices.Speech
 		plan.agentName = w.AgentNameFor(start.AgentID)
-		if owner := w.SessionForAgent(start.AgentID); owner != nil && plan.realtime == nil && settings.SendsVoice() {
+		if owner := w.SessionForAgent(start.AgentID); owner != nil && !owner.Incognito && settings.SendsVoice() {
 			plan.keep = keepVoice(w.BackendSession(owner.SessionID), owner.RefStore, start.AgentID)
 		}
 	case voicelink.ActivityListen, voicelink.ActivityPlay:
@@ -191,10 +191,10 @@ func (p VoicePlan) open(ctx context.Context) (VoiceActivity, error) {
 // the agent's prompt carries it as any attached recording. A problem costs only
 // the recording: the transcript still goes.
 func keepVoice(backend *session.Session, references promptrefs.SessionStore, agentID string) func(context.Context, audio.Clip) string {
-	if backend == nil || references == nil {
+	if backend == nil || references == nil || backend.VoiceLimit(agentID) == 0 {
 		return nil
 	}
-	return func(_ context.Context, clip audio.Clip) string {
+	return func(ctx context.Context, clip audio.Clip) string {
 		data, ok := backend.VoiceForAgent(agentID, clip)
 		if !ok {
 			return ""
@@ -203,8 +203,15 @@ func keepVoice(backend *session.Session, references promptrefs.SessionStore, age
 		if os.MkdirAll(folder, 0o700) != nil {
 			return ""
 		}
-		path := filepath.Join(folder, time.Now().UTC().Format("20060102-150405.000")+".wav")
-		if os.WriteFile(path, data, 0o600) != nil {
+		// Two devices can finish a turn in the same millisecond.
+		file, err := os.CreateTemp(folder, "speech-*.wav")
+		if err != nil {
+			return ""
+		}
+		path := file.Name()
+		_, writeErr := file.Write(data)
+		if err := file.Close(); err != nil || writeErr != nil || ctx.Err() != nil {
+			_ = os.Remove(path)
 			return ""
 		}
 		reference, err := references.CreateReference(sessiondb.CreateRequest{Kind: sessiondb.KindSelectedFile, Label: "[Voice]", FilePath: path})
@@ -268,7 +275,7 @@ func (p VoicePlan) openRealtime(ctx context.Context) (VoiceActivity, error) {
 	return VoiceActivity{
 		Ready: ready, close: conv.Close,
 		Run: func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error {
-			return voice.RunRealtime(ctx, conv, up, down)
+			return voice.RunRealtime(ctx, conv, up, down, p.keep)
 		},
 	}, nil
 }

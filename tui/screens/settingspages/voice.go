@@ -57,7 +57,7 @@ func (m *Model) buildVoiceForm(current setting.Voice) *ui.FormModel {
 			{ID: setting.VoiceTurnsPushToTalk, Label: "Push to talk"},
 		}, current.Turns, "Hands-free lets you interrupt a reply. With push to talk, select End turn or press Ctrl+Alt+V to send."),
 		ui.BoolFieldState(fieldVoiceRead, "Read replies aloud", current.ReadsReplies(), "Read new replies in the active chat when you are not talking."),
-		ui.BoolFieldState(fieldVoiceHear, "Send your voice", current.SendsVoice(), "An agent whose model can hear gets your recorded words with the text, when its own model runs the conversation. It hears tone and names better."),
+		ui.BoolFieldState(fieldVoiceHear, "Send your voice", current.SendsVoice(), "If the agent can hear audio, Crude saves your spoken request with the text. Turn this off to send text only."),
 		voiceLanguageField(current.Language),
 		ui.SegmentedFieldState(fieldVoiceAgents, "Agents can", []ui.FormOption{
 			{ID: "", Label: "Speak and listen"},

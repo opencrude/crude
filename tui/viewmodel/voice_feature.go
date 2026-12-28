@@ -476,6 +476,13 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 	m.voice.turn, m.voice.sent, m.voice.waiting = 0, 0, true
 	m.voice.progress, m.voice.progressAt = "", time.Time{}
 	input := provider.UserInput{Text: text, Origin: provider.OriginHuman, ContextParts: []string{prompt.VoiceInputNote}}
+	if len(msg.spoken.History) != 0 {
+		var dialogue prompt.VoiceDialogue
+		for _, line := range msg.spoken.History {
+			dialogue.Add(line.Assistant, line.Text)
+		}
+		input.ContextParts = append(input.ContextParts, dialogue.String())
+	}
 	if msg.spoken.Voice != "" {
 		input.ReferenceIDs = []string{msg.spoken.Voice}
 		input.ContextParts = append(input.ContextParts, prompt.VoiceHeardNote)
@@ -511,6 +518,9 @@ func (m *App) voiceAdmission(msg inputAdmissionMsg) {
 	v := &m.voice
 	switch msg.result.Status {
 	case workspace.InputAdmissionAccepted, workspace.InputAdmissionSteered, workspace.InputAdmissionQueued:
+		if id := v.handoff; id != "" {
+			v.post(func(c *voicecall.Call) { c.Admitted(id) })
+		}
 		v.promptID = msg.result.Receipt.InputID
 		v.turn = msg.result.Receipt.TurnGeneration
 		if msg.result.Status == workspace.InputAdmissionQueued {

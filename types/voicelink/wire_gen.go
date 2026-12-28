@@ -7,12 +7,24 @@ import (
 )
 
 // MarshalMsg implements msgp.Marshaler
-func (z Call) MarshalMsg(b []byte) (o []byte, err error) {
+func (z *Call) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 2
-	o = append(o, 0x92)
+	// array header, size 4
+	o = append(o, 0x94)
 	o = msgp.AppendString(o, z.CallID)
 	o = msgp.AppendString(o, z.Request)
+	if z.History == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.History)))
+		for za0001 := range z.History {
+			// array header, size 2
+			o = append(o, 0x92)
+			o = msgp.AppendBool(o, z.History[za0001].Assistant)
+			o = msgp.AppendString(o, z.History[za0001].Text)
+		}
+	}
+	o = msgp.AppendString(o, z.Voice)
 	return
 }
 
@@ -28,8 +40,8 @@ func (z *Call) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 2 {
-		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+	if zb0001 != 4 {
+		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
 		return
 	}
 	z.CallID, bts, err = msgp.ReadStringBytes(bts)
@@ -42,13 +54,68 @@ func (z *Call) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Request")
 		return
 	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.History = nil
+	} else {
+		var zb0002 uint32
+		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "History")
+			return
+		}
+		if uint64(zb0002)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.History != nil && cap(z.History) >= int(zb0002) {
+			z.History = (z.History)[:zb0002]
+		} else {
+			z.History = make([]Line, zb0002)
+		}
+		for za0001 := range z.History {
+			var zb0003 uint32
+			zb0003, bts, err = msgp.ReadArrayHeaderBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "History", za0001)
+				return
+			}
+			if uint64(zb0003)*1 > uint64(len(bts)) {
+				err = msgp.ErrShortBytes
+				return
+			}
+			if zb0003 != 2 {
+				err = msgp.ArrayError{Wanted: 2, Got: zb0003}
+				return
+			}
+			z.History[za0001].Assistant, bts, err = msgp.ReadBoolBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "History", za0001, "Assistant")
+				return
+			}
+			z.History[za0001].Text, bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "History", za0001, "Text")
+				return
+			}
+		}
+	}
+	z.Voice, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Voice")
+		return
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
-func (z Call) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.CallID) + msgp.StringPrefixSize + len(z.Request)
+func (z *Call) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.CallID) + msgp.StringPrefixSize + len(z.Request) + msgp.ArrayHeaderSize
+	for za0001 := range z.History {
+		s += 1 + msgp.BoolSize + msgp.StringPrefixSize + len(z.History[za0001].Text)
+	}
+	s += msgp.StringPrefixSize + len(z.Voice)
 	return
 }
 
@@ -93,10 +160,11 @@ func (z *Down) MarshalMsg(b []byte) (o []byte, err error) {
 	if z.Call == nil {
 		o = msgp.AppendNil(o)
 	} else {
-		// array header, size 2
-		o = append(o, 0x92)
-		o = msgp.AppendString(o, z.Call.CallID)
-		o = msgp.AppendString(o, z.Call.Request)
+		o, err = z.Call.MarshalMsg(o)
+		if err != nil {
+			err = msgp.WrapError(err, "Call")
+			return
+		}
 	}
 	if z.Saved == nil {
 		o = msgp.AppendNil(o)
@@ -206,28 +274,9 @@ func (z *Down) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		if z.Call == nil {
 			z.Call = new(Call)
 		}
-		var zb0002 uint32
-		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		bts, err = z.Call.UnmarshalMsg(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Call")
-			return
-		}
-		if uint64(zb0002)*1 > uint64(len(bts)) {
-			err = msgp.ErrShortBytes
-			return
-		}
-		if zb0002 != 2 {
-			err = msgp.ArrayError{Wanted: 2, Got: zb0002}
-			return
-		}
-		z.Call.CallID, bts, err = msgp.ReadStringBytes(bts)
-		if err != nil {
-			err = msgp.WrapError(err, "Call", "CallID")
-			return
-		}
-		z.Call.Request, bts, err = msgp.ReadStringBytes(bts)
-		if err != nil {
-			err = msgp.WrapError(err, "Call", "Request")
 			return
 		}
 	}
@@ -293,7 +342,7 @@ func (z *Down) Msgsize() (s int) {
 	if z.Call == nil {
 		s += msgp.NilSize
 	} else {
-		s += 1 + msgp.StringPrefixSize + len(z.Call.CallID) + msgp.StringPrefixSize + len(z.Call.Request)
+		s += z.Call.Msgsize()
 	}
 	if z.Saved == nil {
 		s += msgp.NilSize
@@ -697,8 +746,8 @@ func (z *Text) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Up) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 9
-	o = append(o, 0x99)
+	// array header, size 10
+	o = append(o, 0x9a)
 	if z.Audio == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
 	} else {
@@ -711,6 +760,7 @@ func (z *Up) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendBool(o, z.Commit)
 	o = msgp.AppendString(o, z.CallID)
 	o = msgp.AppendString(o, z.Output)
+	o = msgp.AppendString(o, z.Admitted)
 	o = msgp.AppendString(o, z.Tell)
 	return
 }
@@ -727,8 +777,8 @@ func (z *Up) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 9 {
-		err = msgp.ArrayError{Wanted: 9, Got: zb0001}
+	if zb0001 != 10 {
+		err = msgp.ArrayError{Wanted: 10, Got: zb0001}
 		return
 	}
 	if msgp.IsNil(bts) {
@@ -779,6 +829,11 @@ func (z *Up) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Output")
 		return
 	}
+	z.Admitted, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Admitted")
+		return
+	}
 	z.Tell, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Tell")
@@ -790,6 +845,6 @@ func (z *Up) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Up) Msgsize() (s int) {
-	s = 1 + msgp.BytesPrefixSize + len(z.Audio) + msgp.StringPrefixSize + len(z.Text) + msgp.BoolSize + msgp.BoolSize + msgp.Int64Size + msgp.BoolSize + msgp.StringPrefixSize + len(z.CallID) + msgp.StringPrefixSize + len(z.Output) + msgp.StringPrefixSize + len(z.Tell)
+	s = 1 + msgp.BytesPrefixSize + len(z.Audio) + msgp.StringPrefixSize + len(z.Text) + msgp.BoolSize + msgp.BoolSize + msgp.Int64Size + msgp.BoolSize + msgp.StringPrefixSize + len(z.CallID) + msgp.StringPrefixSize + len(z.Output) + msgp.StringPrefixSize + len(z.Admitted) + msgp.StringPrefixSize + len(z.Tell)
 	return
 }

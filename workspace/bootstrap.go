@@ -701,6 +701,7 @@ func (w *Workspace) AdmitAgentSteering(agentID string, input provider.UserInput)
 		RequestID:       participant.CurrentRequestID,
 		RunID:           participant.CurrentRunID,
 		References:      references,
+		InputContext:    input.ContextParts,
 		AttachmentSpans: input.AttachmentSpans,
 	})
 	if err != nil {

@@ -463,6 +463,12 @@ func (r *realtime) handle(data []byte) {
 		r.emit(Event{Kind: EventHeard, Text: e.Transcript, Replace: true, ItemID: e.ItemID})
 	case "conversation.item.input_audio_transcription.completed":
 		r.emit(Event{Kind: EventHeard, Text: e.Transcript, Final: true, Replace: true, ItemID: e.ItemID})
+	case "input_audio_buffer.committed":
+		// Manual turns get no speech_started. Reserve this position before
+		// asynchronous captions for adjacent items finish out of order.
+		if e.ItemID != "" {
+			r.emit(Event{Kind: EventHeard, ItemID: e.ItemID})
+		}
 	case "input_audio_buffer.speech_started":
 		r.emit(Event{Kind: EventSpeechStarted, ItemID: e.ItemID})
 	case "input_audio_buffer.speech_stopped":

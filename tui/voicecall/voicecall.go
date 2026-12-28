@@ -40,7 +40,8 @@ type Options struct {
 
 // Spoken is one finished thing the person said.
 type Spoken struct {
-	Text string
+	Text    string
+	History []voicelink.Line
 	// CallID is the hand-off of a live speech model that asks for an answer.
 	CallID string
 	// Voice is the recording for an agent that can hear, or empty.
@@ -277,13 +278,13 @@ func (c *Call) handle(m voicelink.Down) error {
 	if m.Saved != nil {
 		c.status.Saved = m.Saved
 	}
-	var spoke, callID, recording string
+	var spoken Spoken
 	if m.Heard != nil {
 		c.status.Heard, c.heardDone = merge(c.status.Heard, c.heardDone, *m.Heard)
 		// A transcribed turn goes to the agent or the composer; a live
 		// speech model hands requests over with Call instead.
 		if m.Heard.Final && c.status.Ready.Engine != voicelink.EngineRealtime {
-			spoke, recording = strings.TrimSpace(c.status.Heard), m.Heard.Voice
+			spoken.Text, spoken.Voice = strings.TrimSpace(c.status.Heard), m.Heard.Voice
 			c.muted = false
 		}
 	}
@@ -291,12 +292,11 @@ func (c *Call) handle(m voicelink.Down) error {
 		c.status.Said, c.saidDone = merge(c.status.Said, c.saidDone, *m.Said)
 	}
 	if m.Call != nil {
-		callID = m.Call.CallID
-		spoke = m.Call.Request
+		spoken = Spoken{Text: m.Call.Request, CallID: m.Call.CallID, History: m.Call.History, Voice: m.Call.Voice}
 	}
 	if c.manual() && !c.status.Turn {
 		realtime := c.status.Ready.Engine == voicelink.EngineRealtime
-		nothing := m.Heard != nil && m.Heard.Final && spoke == ""
+		nothing := m.Heard != nil && m.Heard.Final && spoken.Text == ""
 		// A relay reports each spoken reply; a live model goes back to
 		// listening. A turn without words or with a problem has no reply.
 		c.status.Missed = c.status.Missed || nothing && !realtime
@@ -306,8 +306,8 @@ func (c *Call) handle(m voicelink.Down) error {
 	}
 	status := c.status
 	c.mu.Unlock()
-	if spoke != "" && c.options.Spoke != nil {
-		c.options.Spoke(Spoken{Text: spoke, CallID: callID, Voice: recording})
+	if spoken.Text != "" && c.options.Spoke != nil {
+		c.options.Spoke(spoken)
 	}
 	// Do not wake the shell for each PCM frame.
 	if previous != status {
@@ -436,6 +436,9 @@ func (c *Call) Speak(text string) {
 		c.send(voicelink.Up{Text: text})
 	}
 }
+
+// Admitted confirms that the agent accepted the transcript, not merely that the shell saw it.
+func (c *Call) Admitted(id string) { c.send(voicelink.Up{Admitted: id}) }
 
 // Replied ends the agent's reply. A live speech model gets the whole reply
 // as the answer to its request; a relay conversation speaks what is left.

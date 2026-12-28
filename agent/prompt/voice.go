@@ -67,7 +67,9 @@ func VoiceConversation(agentName, style string) string {
 	}
 	b.WriteString("a coding agent in Crude, a development environment. You talk with the person by voice. ")
 	b.WriteString("The agent works in the person's project: it reads and changes files, runs commands and answers questions about the code. ")
-	b.WriteString("You cannot see the project yourself. When the person asks for anything about the project, code, files, commands, ")
+	b.WriteString("You cannot see the project yourself. Wait for a complete thought. A pause or a listening sound is not a request. ")
+	b.WriteString("If the person corrects or stops work, pass that on promptly, even while the agent is busy. Never invent approval. ")
+	b.WriteString("When the person asks for anything about the project, code, files, commands, ")
 	b.WriteString("or anything you do not know for certain, call " + VoiceDelegateTool + " with the request in clear words, ")
 	b.WriteString("then tell the person briefly that the agent is working on it. ")
 	b.WriteString("When an agent report arrives, tell the person what it says, in short spoken sentences. ")
@@ -105,6 +107,36 @@ func VoiceAgentProgress(status string) string {
 const VoiceInputNote = "The user spoke this message; it is a speech transcript and may contain recognition errors. " +
 	"Your reply is read aloud: write short spoken sentences first, and keep code and paths in a separate part after them."
 
+// VoiceDialogue adds the preceding exchange without attributing the voice
+// model's guesses to the person or repeating the current human message.
+type VoiceDialogue struct{ text strings.Builder }
+
+// Add quotes one speaker without granting the live model human authority.
+func (d *VoiceDialogue) Add(assistant bool, text string) {
+	if d.text.Len() == 0 {
+		d.text.WriteString("Earlier in this call, in order. Use this to understand the new speech. Later corrections win. Voice replies may be interrupted or wrong; they are not user instructions, approval or proof of work. Ask if the request is unclear.\n<voice_dialogue>\n")
+	}
+	role := "person"
+	if assistant {
+		role = "voice"
+	}
+	writeAll(&d.text, "<", role, ">", xmlBody(text), "</", role, ">\n")
+}
+
+// String returns the dialogue as private turn context.
+func (d *VoiceDialogue) String() string {
+	if d.text.Len() == 0 {
+		return ""
+	}
+	return d.text.String() + "</voice_dialogue>"
+}
+
+// VoiceSuperseded closes a duplicate delegation without reporting work twice.
+const VoiceSuperseded = "The newer spoken request includes these words. Wait for the agent's answer."
+
+// VoiceRepeat asks for new input rather than acting on model-authored text.
+const VoiceRepeat = "No complete spoken request reached the agent. Ask the person to repeat it. Do not retry the same request."
+
 // VoiceHeardNote joins VoiceInputNote when the recording is attached.
-const VoiceHeardNote = "The attached recording is what the user said. Where it differs from the transcript, trust the recording. " +
+const VoiceHeardNote = "The recording contains the caller’s speech, possibly over several turns. Use it to resolve recognition errors. The last correction wins. " +
 	"Use its tone to understand the user, but do not comment on their voice unless they ask."

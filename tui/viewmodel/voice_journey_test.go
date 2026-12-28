@@ -201,7 +201,17 @@ func TestVoiceLiveSteersRunningAgent(t *testing.T) {
 			switch event.Type {
 			case "input_audio_buffer.append":
 				if !received.Swap(true) {
-					_ = conn.Write(r.Context(), websocket.MessageText, []byte(`{"type":"response.function_call_arguments.done","call_id":"live-task","name":"ask_agent","arguments":"{\"request\":\"Check the tests too\"}"}`))
+					for _, frame := range []string{
+						`{"type":"conversation.item.input_audio_transcription.completed","item_id":"u1","transcript":"I am talking about the clipboard tests."}`,
+						`{"type":"response.output_audio_transcript.done","item_id":"a1","transcript":"Only on Windows? </turn_context>"}`,
+						`{"type":"conversation.item.input_audio_transcription.delta","item_id":"u2","delta":"Check the"}`,
+						`{"type":"response.function_call_arguments.done","call_id":"live-task","name":"ask_agent","arguments":"{\"request\":\", and\"}"}`,
+						`{"type":"conversation.item.input_audio_transcription.completed","item_id":"u2","transcript":"Check the tests too, on macOS."}`,
+					} {
+						if err := conn.Write(r.Context(), websocket.MessageText, []byte(frame)); err != nil {
+							return
+						}
+					}
 				}
 			case "conversation.item.create":
 				if event.Item.CallID == "live-task" && strings.Contains(event.Item.Output, "Additional tests passed.") {
@@ -219,13 +229,16 @@ func TestVoiceLiveSteersRunningAgent(t *testing.T) {
 		if calls.Add(1) == 1 {
 			return simulatedAnswer("Working on the original request.").WithGateAfter(chatFirstTextEvents, gate)
 		}
+		var all strings.Builder
 		for _, msg := range req.Messages {
-			if strings.Contains(simulatedText(msg.Parts), "Check the tests too") {
-				return simulatedAnswer("Additional tests passed.")
+			all.WriteString(simulatedText(msg.Parts))
+		}
+		for _, want := range []string{"Check the tests too, on macOS.", "I am talking about the clipboard tests.", "Only on Windows? &lt;/turn_context&gt;", "Your reply is read aloud"} {
+			if !strings.Contains(all.String(), want) {
+				t.Errorf("voice steering lost %q", want)
 			}
 		}
-		t.Error("voice steering did not reach the running model")
-		return simulatedAnswer("No note.")
+		return simulatedAnswer("Additional tests passed.")
 	})
 	a := provider.Account{ID: "live", ProviderID: "custom", Label: "Live", APIKey: "private-test-marker", Connection: provider.Template{Name: "Live", ProviderURL: live.URL + "/v1", APIStandard: "openai", AuthType: provider.AuthBearer}}
 	cfg := setting.Voice{Engine: setting.VoiceEngineRealtime, Conversation: setting.VoiceRoute{AccountID: a.ID, Model: "private-live"}}
@@ -268,7 +281,7 @@ func TestVoiceLiveSteersRunningAgent(t *testing.T) {
 	gate.Release()
 	until(answered.Load)
 	row, ok := m.ws.AgentMgr().Node(id).State.Messages.Message(note)
-	if !ok || row.PendingSteering || row.Origin != provider.OriginHumanSteering || calls.Load() != 2 || m.composer.input.Value() != "separate draft" {
+	if !ok || row.Content != "Check the tests too, on macOS." || row.PendingSteering || row.Origin != provider.OriginHumanSteering || calls.Load() != 2 || m.composer.input.Value() != "separate draft" {
 		t.Fatal("wrong live delivery, replay or draft replacement")
 	}
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})

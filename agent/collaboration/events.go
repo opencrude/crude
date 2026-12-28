@@ -764,8 +764,8 @@ func validatePublishRequest(request PublishRequest) error {
 		return err
 	}
 	if len(request.InputContext) != 0 && (request.Origin != OriginHuman || request.Kind != EventHumanSteering ||
-		len(request.RecipientIDs) != 1 || len(request.AttachmentSpans) == 0) {
-		return fmt.Errorf("%w: context requires exact human steering with selected attachments", ErrInvalid)
+		len(request.RecipientIDs) != 1 || request.Broadcast) {
+		return fmt.Errorf("%w: context requires exact human steering", ErrInvalid)
 	}
 	if len(request.AttachmentSpans) != 0 {
 		if request.Origin != OriginHuman || request.Kind != EventHumanSteering || len(request.AttachmentSpans) > MaxBodyBytes/2 {

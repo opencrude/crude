@@ -73,8 +73,8 @@ listening. Automatic uses it with no other choice.
 
 - **Live speech model** (`realtime`): a streaming speech model hears and
   answers the person. Work that needs the project goes to the agent through
-  the hand-off tool `ask_agent` (`agent/prompt/voice.go`). The shell submits
-  the request to the agent as the person's prompt, sends progress if the
+  the hand-off tool `ask_agent` (`agent/prompt/voice.go`). Crude builds the request from the caller’s transcript, not the tool argument.
+  The shell submits it to the agent, sends quiet progress if the
   protocol accepts it, and answers the hand-off with the agent's
   last reply. The model then speaks the answer.
 - **Agent's own model** (`relay`): Crude detects each turn of the person
@@ -92,6 +92,34 @@ transcribes; with no account that speaks, replies are shown and not spoken.
 
 Turns are **hands-free** (the speech model or Crude hears when the person
 starts and stops) or **push to talk** (the person ends each turn).
+
+### What reaches the agent
+
+In live speech, the voice service signals **when** it needs the agent. It does
+not write the person's request. Crude tracks input and output separately, in
+order of onset, even when they overlap. It waits for the caller's final words
+without pausing the audio. The current spoken request appears in chat. Earlier
+exchanges since the last accepted request are quoted by speaker in private turn
+context, not replayed as separate requests. An assistant's spoken suggestion is
+not a user instruction. A correction can steer an agent that is still working.
+The shell acknowledges the exact hand-off at prompt admission, not playback.
+Stopping the call discards unsent speech. It does not start work.
+
+**Send your voice** applies to live and relay calls. With it on, a model and
+protocol that accept WAV get a recording of the caller's speech as well. The
+recording is a session attachment, not a second transcription request. There
+is no recording for Incognito, a text-only model or when the setting is off.
+The text remains usable if the recording cannot be sent. To bypass the live
+model's decision to hand off a request, choose **Agent's own model**. Use
+**Push to talk** to set the exact end of a long request yourself.
+
+Design references: [GPT-Live client delegation](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=client),
+[Codex's handoff history](https://github.com/openai/codex/blob/main/codex-rs/core/src/realtime_history/handoff.rs),
+[Gemini Live events](https://ai.google.dev/api/live), [LiveKit chat context](https://docs.livekit.io/agents/logic/chat-context/)
+and [Pipecat turn detection](https://docs.pipecat.ai/pipecat/learn/speech-input).
+The ChatGPT sign-in wire below is distinct from the public Live API. In a
+scripted WebRTC call a hand-off preceded the final input transcript by 654 ms;
+the first output words arrived between those events.
 
 ## Settings
 

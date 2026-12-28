@@ -21,20 +21,21 @@ import (
 // interrupts its own reply when the person speaks, unless turns are manual.
 
 type live struct {
-	send      func(ctx context.Context, message map[string]any) error
-	closer    func() error
-	events    chan Event
-	manual    bool
-	inTurn    bool
-	mu        sync.Mutex
-	names     map[string]string // function call ID → name
-	heard     strings.Builder
-	said      strings.Builder
-	outRes    *audio.Resampler
-	outRate   int
-	done      chan struct{}
-	closeOnce sync.Once
-	closed    bool
+	explicitFinal bool // input transcription carries its own completion marker
+	send          func(ctx context.Context, message map[string]any) error
+	closer        func() error
+	events        chan Event
+	manual        bool
+	inTurn        bool
+	mu            sync.Mutex
+	names         map[string]string // function call ID → name
+	heard         strings.Builder
+	said          strings.Builder
+	outRes        *audio.Resampler
+	outRate       int
+	done          chan struct{}
+	closeOnce     sync.Once
+	closed        bool
 }
 
 func (c *Client) dialLive(ctx context.Context, config ConversationConfig) (Conversation, error) {
@@ -219,9 +220,12 @@ type liveMessage struct {
 				} `json:"inlineData"`
 			} `json:"parts"`
 		} `json:"modelTurn"`
-		TurnComplete        bool                   `json:"turnComplete"`
-		Interrupted         bool                   `json:"interrupted"`
-		InputTranscription  *struct{ Text string } `json:"inputTranscription"`
+		TurnComplete       bool `json:"turnComplete"`
+		Interrupted        bool `json:"interrupted"`
+		InputTranscription *struct {
+			Text     string
+			Finished *bool
+		} `json:"inputTranscription"`
 		OutputTranscription *struct{ Text string } `json:"outputTranscription"`
 	} `json:"serverContent"`
 	ToolCall *struct {
@@ -276,8 +280,28 @@ func (l *live) finishHeard() {
 }
 
 func (l *live) handle(m liveMessage) {
-	if m.ToolCall != nil {
+	if m.GoAway != nil {
+		l.emit(Event{Kind: EventError, Err: fmt.Errorf("the Gemini Live service ends this session in %s", m.GoAway.TimeLeft)})
+	}
+	sc := m.ServerContent
+	if sc != nil && sc.Interrupted {
+		l.said.Reset()
+		l.emit(Event{Kind: EventSpeechStarted})
+	}
+	if sc != nil && sc.InputTranscription != nil && sc.InputTranscription.Text != "" {
+		l.heard.WriteString(sc.InputTranscription.Text)
+		l.emit(Event{Kind: EventHeard, Text: sc.InputTranscription.Text})
+	}
+	if sc != nil && sc.InputTranscription != nil && sc.InputTranscription.Finished != nil {
+		l.explicitFinal = true
+		if *sc.InputTranscription.Finished {
+			l.finishHeard()
+		}
+	}
+	if !l.explicitFinal && (m.ToolCall != nil || sc != nil && (sc.ModelTurn != nil || sc.TurnComplete)) {
 		l.finishHeard()
+	}
+	if m.ToolCall != nil {
 		for _, call := range m.ToolCall.FunctionCalls {
 			l.mu.Lock()
 			l.names[call.ID] = call.Name
@@ -285,23 +309,10 @@ func (l *live) handle(m liveMessage) {
 			l.emit(Event{Kind: EventCall, CallID: call.ID, Name: call.Name, Arguments: string(call.Args)})
 		}
 	}
-	if m.GoAway != nil {
-		l.emit(Event{Kind: EventError, Err: fmt.Errorf("the Gemini Live service ends this session in %s", m.GoAway.TimeLeft)})
-	}
-	sc := m.ServerContent
 	if sc == nil {
 		return
 	}
-	if sc.Interrupted {
-		l.said.Reset()
-		l.emit(Event{Kind: EventSpeechStarted})
-	}
-	if sc.InputTranscription != nil && sc.InputTranscription.Text != "" {
-		l.heard.WriteString(sc.InputTranscription.Text)
-		l.emit(Event{Kind: EventHeard, Text: sc.InputTranscription.Text})
-	}
 	if sc.ModelTurn != nil {
-		l.finishHeard()
 		for _, part := range sc.ModelTurn.Parts {
 			if part.InlineData == nil || part.InlineData.Data == "" {
 				continue
@@ -328,7 +339,6 @@ func (l *live) handle(m liveMessage) {
 		l.emit(Event{Kind: EventSaid, Text: sc.OutputTranscription.Text})
 	}
 	if sc.TurnComplete {
-		l.finishHeard()
 		if l.said.Len() > 0 {
 			l.emit(Event{Kind: EventSaid, Text: strings.TrimSpace(l.said.String()), Final: true, Replace: true})
 			l.said.Reset()

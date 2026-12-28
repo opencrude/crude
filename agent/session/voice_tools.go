@@ -335,28 +335,41 @@ func readAudio(ctx context.Context, path string) (audio.Clip, error) {
 	return clip, nil
 }
 
-// VoiceForAgent is a spoken turn as the agent's model takes it, or false when
-// the model or its connection carries no recordings, or none of this length.
-func (s *Session) VoiceForAgent(agentID string, clip audio.Clip) ([]byte, bool) {
-	const rate = 16000 // what speech models hear
+// VoiceLimit returns the largest recording the active agent can hear, or zero.
+func (s *Session) VoiceLimit(agentID string) int64 {
 	s.mu.Lock()
+	if s.incognito || s.cfg == nil || !s.cfg.Voice.SendsVoice() {
+		s.mu.Unlock()
+		return 0
+	}
 	cfg := copyConfig(s.cfg)
 	s.mu.Unlock()
 	if s.runtimeProfile != nil {
 		cfg = s.runtimeProfile.EffectiveConfig(agentID)
 	}
 	if cfg == nil {
-		return nil, false
+		return 0
 	}
 	category := cfg.ActiveDefaultCategory()
 	connection, err := cfg.providerForCategory(category)
 	if err != nil {
-		return nil, false
+		return 0
 	}
 	policy := &tools.MediaReadPolicy{Model: category.Model, Standard: connection.ProtocolID(), Modalities: category.ModelModalities}
 	if policy.Admits(provider.ModalityAudio, "audio/wav") != nil {
+		return 0
+	}
+	return provider.MaxImageFileSizeFor(category.Model)
+}
+
+// VoiceForAgent is a spoken turn as the agent's model takes it, or false when
+// the model or its connection carries no recordings, or none of this length.
+func (s *Session) VoiceForAgent(agentID string, clip audio.Clip) ([]byte, bool) {
+	const rate = 16000 // what speech models hear
+	limit := s.VoiceLimit(agentID)
+	if limit == 0 {
 		return nil, false
 	}
 	data := audio.WAV(clip.At(rate).Samples, rate)
-	return data, int64(len(data)) <= provider.MaxImageFileSizeFor(category.Model)
+	return data, int64(len(data)) <= limit
 }

@@ -120,7 +120,7 @@ func (s *Session) publishHumanSteering(ctx context.Context, agentID string, requ
 	if err != nil {
 		return collaboration.PublishResult{}, err
 	}
-	request.InputContext = parts
+	request.InputContext = slices.Concat(request.InputContext, parts)
 	s.orchMu.Lock()
 	orchestrator := s.orchestrators[agentID]
 	s.orchMu.Unlock()
@@ -355,14 +355,13 @@ func (s *Session) humanSteeringMessage(ctx context.Context, delivery collaborati
 	input.InternalID = collaborationHistoryMessageID(event)
 	input.Origin = provider.OriginHumanSteering
 	input.Collaboration = event.Attribution()
-	if len(input.ReferenceIDs) > 0 {
-		if store := s.CollaborationStore(); store != nil {
-			parts, err := store.ReadInputContext(ctx, delivery.Delivery.ID, event.ID, delivery.Delivery.RecipientID)
-			if err != nil {
-				return preparedInput{}, err
-			}
-			input.ContextParts = parts
+	// Voice context belongs to the exact delivery even without an audio file.
+	if store := s.CollaborationStore(); store != nil {
+		parts, err := store.ReadInputContext(ctx, delivery.Delivery.ID, event.ID, delivery.Delivery.RecipientID)
+		if err != nil {
+			return preparedInput{}, err
 		}
+		input.ContextParts = parts
 	}
 	prepared, prepareErr := s.prepareInput(ctx, input, cfg, nil, retained...)
 	steeringText := rootprompt.HumanSteeringPrefix() + rootprompt.CollaborationEvent(rootprompt.CollaborationEventData{

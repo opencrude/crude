@@ -45,6 +45,16 @@ func TestSteeringContextIsPrivateAndFollowsDelivery(t *testing.T) {
 	if err != nil || !duplicate.Duplicate || duplicate.Deliveries[0].ID != delivery.ID {
 		t.Fatal("retry created another delivery instead of retaining the accepted one")
 	}
+	request.IdempotencyKey = "voice-context"
+	request.References, request.AttachmentSpans = nil, nil
+	voice, err := store.Publish(ctx, request)
+	if err != nil || len(voice.Deliveries) != 1 {
+		t.Fatalf("voice steering: %v", err)
+	}
+	parts, err = store.ReadInputContext(ctx, voice.Deliveries[0].ID, voice.Event.ID, recipient.ID)
+	if err != nil || len(parts) != 1 || parts[0] != private {
+		t.Fatalf("voice context without a recording: %v %v", parts, err)
+	}
 	request.Origin, request.Kind, request.SenderID = OriginPeer, EventPeerNote, other.ID
 	if _, err := store.Publish(ctx, request); err == nil {
 		t.Fatal("peer input attached private human context")

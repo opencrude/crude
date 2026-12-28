@@ -91,6 +91,8 @@ type Up struct {
 	// without CallID is the reply to a request from before this call.
 	CallID string `json:"call_id,omitempty"`
 	Output string `json:"output,omitempty"`
+	// Admitted acknowledges the exact hand-off once its prompt has a receipt.
+	Admitted string `json:"admitted,omitempty"`
 	// Tell gives the live speech model a message to speak about (agent
 	// progress or a question the agent asks).
 	Tell string `json:"tell,omitempty"`
@@ -160,6 +162,10 @@ type Text struct {
 type Call struct {
 	CallID  string `json:"call_id"`
 	Request string `json:"request"`
+	// History contains the conversation before Request, not model instructions.
+	History []Line `json:"history,omitempty"`
+	// Voice is a session reference to the caller's audio, never the reply.
+	Voice string `json:"voice,omitempty"`
 }
 
 // Link is the shell's end of a voice stream. Send and Recv may run on

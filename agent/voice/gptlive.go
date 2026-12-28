@@ -101,6 +101,9 @@ func (r *realtime) handleLive(data []byte) {
 	case "output_transcript.added":
 		r.emit(Event{Kind: EventSaid, Text: e.Item.Text})
 	case "turn.done":
+		if e.Turn.Role != "user" && e.Turn.Role != "assistant" {
+			return
+		}
 		done := Event{Kind: EventHeard, Text: strings.TrimSpace(e.Turn.Transcript), Final: true, Replace: true}
 		if e.Turn.Role == "assistant" {
 			done.Kind = EventSaid
