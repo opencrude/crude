@@ -38,11 +38,25 @@ EMBEDDED_NOTICES = {
     "EDITOR-PAIR-LICENSE": "insight/catalog/LICENSE-VSCode",
     "EDITOR-TAG-LICENSE": "insight/syntax/LICENSE-TagRules",
 }
-GOJA_MODULE = "github.com/dop251/goja"
-GOJA_VERSION = "v0.0.0-20261209232028-59046cd90c27"
-GOJA_FTOA_NOTICES = {
-    "ftoa/LICENSE_LUCENE": "eb4df27f95a096a23d88e567331a4bee5590d22185942a1b0456197e29d03e59",
-    "ftoa/internal/fast/LICENSE_V8": "a1ecb1a1e1d57c90ccb2455259db836c68942d83a885091bd4375a52e74bec9d",
+# Notices that go-licenses cannot classify. A person read each one. The exact
+# version and hashes stop packaging when a dependency or its notice changes.
+REVIEWED_NOTICES = {
+    # The Lucent notice of one subtree. The rest of Goja keeps its own check.
+    "github.com/dop251/goja": {
+        "version": "v0.0.0-20261209232028-59046cd90c27",
+        "ignore": "github.com/dop251/goja/ftoa",
+        "files": {
+            "ftoa/LICENSE_LUCENE": "eb4df27f95a096a23d88e567331a4bee5590d22185942a1b0456197e29d03e59",
+            "ftoa/internal/fast/LICENSE_V8": "a1ecb1a1e1d57c90ccb2455259db836c68942d83a885091bd4375a52e74bec9d",
+        },
+    },
+    # One file with three permissive notices: BSD-3-Clause of goaec3 and of
+    # WebRTC, and the notice of Ooura's FFT.
+    "github.com/GetStream/goaec3": {
+        "version": "v0.1.1",
+        "ignore": "github.com/GetStream/goaec3",
+        "files": {"LICENSE": "1e0106bb9745ce4618a71c93e90cabb421a07b21294547272e85839f3ba24e20"},
+    },
 }
 
 
@@ -76,29 +90,34 @@ def copy_embedded_notices(stage):
 
 
 def save_go_notices(stage):
-    """Keep automatic checks, with explicit notices for one reviewed subtree."""
-    module = json.loads(run("go", "list", "-m", "-json", GOJA_MODULE))
-    if module.get("Version") != GOJA_VERSION or module.get("Replace") or not module.get("Dir"):
-        raise ValueError("review the Goja ftoa notices for the resolved dependency before packaging")
+    """Keep automatic checks, with explicit notices for reviewed packages."""
     notices = {}
-    for name, digest in GOJA_FTOA_NOTICES.items():
-        path = Path(module["Dir"]) / name
-        if not path.is_file():
-            raise ValueError(f"Goja notice is missing: {name}")
-        data = path.read_bytes()
-        if hashlib.sha256(data).hexdigest() != digest:
-            raise ValueError(f"Goja notice changed: {name}; review it before packaging")
-        notices[name] = data
+    for name, reviewed in REVIEWED_NOTICES.items():
+        module = json.loads(run("go", "list", "-m", "-json", name))
+        if module.get("Version") != reviewed["version"] or module.get("Replace") or not module.get("Dir"):
+            raise ValueError(f"review the notices of {name} for the resolved dependency before packaging")
+        for file, digest in reviewed["files"].items():
+            path = Path(module["Dir"]) / file
+            if not path.is_file():
+                raise ValueError(f"notice is missing: {name}/{file}")
+            data = path.read_bytes()
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError(f"notice changed: {name}/{file}; review it before packaging")
+            notices[f"{name}/{file}"] = data
 
-    # go-licenses cannot classify the Lucent notice. Replace its check only
-    # for the audited ftoa subtree, not the rest of Goja or its dependencies.
     destination = stage / "licenses/go"
-    subprocess.run(["go-licenses", "save", ".", "--ignore=crude",
-                    f"--ignore={GOJA_MODULE}/ftoa", f"--save_path={destination}"], cwd=ROOT, check=True)
+    ignored = [f"--ignore={reviewed['ignore']}" for reviewed in REVIEWED_NOTICES.values()]
+    subprocess.run(["go-licenses", "save", ".", "--ignore=crude", *ignored,
+                    f"--save_path={destination}"], cwd=ROOT, check=True)
     for name, data in notices.items():
-        path = destination / GOJA_MODULE / name
+        path = destination / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+
+
+def check_notices(_args):
+    with tempfile.TemporaryDirectory(prefix="crude-notices-") as temporary:
+        save_go_notices(Path(temporary))
 
 
 WINDOWS_SETUP = "crude-setup.exe"
@@ -286,6 +305,7 @@ def main():
     manifest.add_argument("--version", required=True)
     manifest.add_argument("--directory", default="dist")
     manifest.set_defaults(function=combine)
+    commands.add_parser("notices", help="check the licenses of every Go dependency").set_defaults(function=check_notices)
     args = parser.parse_args()
     try:
         args.function(args)

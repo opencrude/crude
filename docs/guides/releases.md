@@ -21,10 +21,14 @@ requires a clean committed tree, checks protocol-source freshness without
 regeneration, requires a baseline-CPU stamped native Ghostty library and cgo, injects
 the tag/full commit/UTC commit date, executes `--version`, collects Go dependency
 notices with go-licenses v2.0.1, then packages the executable, README and licenses.
-The collector cannot classify Goja's Lucent notice. For the reviewed `ftoa`
-subtree only, packaging checks the exact Goja version and the Lucent and V8
-notice hashes, and includes both files at their original paths in `licenses/go`.
+The collector cannot classify two notices: the Lucent notice of Goja's `ftoa`
+subtree, and the `goaec3` license, one file with the BSD-3-Clause texts of goaec3
+and WebRTC and the notice of Ooura's FFT. For these only, `REVIEWED_NOTICES` in
+`scripts/release.py` checks the exact module version and the hash of each notice,
+and packaging includes the files at their original paths in `licenses/go`.
 A dependency update, replacement, or changed notice stops packaging for review.
+After you add a dependency, run `python scripts/release.py notices` with
+go-licenses v2.0.1 on PATH. `verify.yml` runs the same check.
 Ghostty, its native dependencies, Go, the embedded SVG/KaTeX, Mermaid, Typst and PDFium codecs, vendored Pathwalk and Codex notices are
 included explicitly. Offline Typst packages ship with `TYPST-PACKAGE-NOTICES`
 and `CETZ-SOURCES.tar.gz` in `licenses/`, generated with the pinned archives
