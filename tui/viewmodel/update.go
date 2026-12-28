@@ -184,6 +184,10 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	command = tea.Batch(priorInput, command, m.menus.command, m.drawer.nextFrame())
 	m.menus.command = nil
 	command = tea.Batch(command, m.readEarlierChatOnScroll(msg))
+	// A resize can reveal History without a tab action or a new snapshot.
+	if m.git.panel != nil && !m.git.log.started && !m.git.log.waiting && m.git.panel.HistoryVisible() && m.gitPanelOpen() {
+		command = tea.Batch(command, m.syncGitLog())
+	}
 	if m.git.panel != nil && m.git.panel.TakeHistoryPageRequest() {
 		command = tea.Batch(command, m.readGitLog(true))
 	}
@@ -1412,7 +1416,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	case gitRefListMsg:
 		m.applyGitRefList(msg)
 	case gitLogResultMsg:
-		cmds = append(cmds, m.applyGitLogResult(msg))
+		m.applyGitLogResult(msg)
 	case gitCommitActionPreviewMsg:
 		cmds = append(cmds, m.applyGitCommitActionPreview(msg))
 	case gitCommitWorkflowMsg:

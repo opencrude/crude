@@ -358,7 +358,6 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 		m.git.panel.SetRemoteError("")
 	}
 	m.git.cancelChangesPreparation()
-	m.git.cancelLogPreview()
 	m.git.repository, m.git.repositoryService = msg.root, msg.service
 	if msg.manual {
 		m.git.repositoryCatalog.manualRoot = msg.root

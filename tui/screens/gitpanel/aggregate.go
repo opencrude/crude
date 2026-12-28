@@ -2,7 +2,6 @@ package gitpanel
 
 import (
 	"fmt"
-	"time"
 
 	"crude/workspace/gitrepo"
 
@@ -162,12 +161,10 @@ type allChangesList struct {
 	hover                                           int
 	hoverX                                          int
 	hovered                                         bool
-	lastRow                                         int
-	lastAt                                          time.Time
 }
 
 func newAllChangesList(owner *Panel) *allChangesList {
-	list := &allChangesList{Base: ui.NewBase(AllChangesID), owner: owner, folded: map[string]bool{}, checked: map[string]map[string]bool{}, scroll: ui.NewScrollModel(), hover: -1, lastRow: -1}
+	list := &allChangesList{Base: ui.NewBase(AllChangesID), owner: owner, folded: map[string]bool{}, checked: map[string]map[string]bool{}, scroll: ui.NewScrollModel(), hover: -1}
 	list.bar = ui.NewScrollbarControl(ui.NewID(AllChangesID, "scrollbar"), list.scroll, owner.tokens)
 	list.bar.SetSurfaceBackground(ui.ColorBg)
 	list.bar.SetPointerTargetSize(ui.ScrollbarWidth)
@@ -185,7 +182,7 @@ func (list *allChangesList) setGroups(groups []RepositoryChanges) {
 	list.checked = make(map[string]map[string]bool, len(old))
 	list.files, list.stagedFiles, list.stagedRoots, list.stageableFiles = 0, 0, 0, 0
 	list.checkedWorking, list.checkedIndex = 0, 0
-	list.lastRow, list.hover = -1, -1
+	list.hover = -1
 	if len(groups) == 0 {
 		clear(list.folded)
 	}
@@ -362,7 +359,7 @@ func (list *allChangesList) toggleCheck(index int) ui.EventResult {
 	} else if item.change.Area != gitrepo.AreaConflict {
 		list.check(group.Root, item.key, item.change.Area, !list.checked[group.Root][item.key])
 	}
-	list.selected, list.lastRow = index, -1
+	list.selected = index
 	list.owner.syncSelection()
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus | ui.InvalidateLayout}
 }
@@ -372,7 +369,6 @@ func (list *allChangesList) toggleGroup(index int) ui.EventResult {
 	list.folded[group.Root] = !list.folded[group.Root]
 	list.rebuild(group.Root, "", true, index)
 	list.scroll.EnsureVisible(list.selected)
-	list.lastRow = -1
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 }
 
@@ -590,8 +586,11 @@ func (list *allChangesList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventRe
 		}
 		if list.actionsShown(index) {
 			for _, action := range list.rowActions(index) {
-				if id := action.ActionAt(ctx.LocalX, 0); id != "" {
-					paint.Action = list.intent(id, index)
+				if action.Contains(ctx.LocalX, 0) {
+					// A disabled button still owns its cells. Do not open the row.
+					if !action.Disabled {
+						paint.Action = list.intent(action.Action, index)
+					}
 					return paint
 				}
 			}
@@ -600,13 +599,8 @@ func (list *allChangesList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventRe
 			list.selected = index
 			return list.toggleGroup(index)
 		}
-		now := time.Now()
-		double := index == list.lastRow && now.Sub(list.lastAt) <= 400*time.Millisecond
-		list.lastRow, list.lastAt = index, now
 		list.selected = index
-		if double {
-			paint.Action = list.intent(ActionOpenRepositoryChange, index)
-		}
+		paint.Action = list.intent(ActionOpenRepositoryChange, index)
 		return paint
 	}
 	return ui.EventResult{}

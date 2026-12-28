@@ -94,7 +94,7 @@ func TestDiscardIconTargetsWorkingFile(t *testing.T) {
 	t.Fatalf("no undo arrow on the working file:\n%s", text)
 }
 
-func TestPanelGroupsChangesAndPreviewsSelection(t *testing.T) {
+func TestPanelGroupsChangesBesideHistory(t *testing.T) {
 	panel := New(theme.DefaultDark())
 	panel.SetSnapshot(snapshot(staged("README.md"), working("src/main.go"), working("src/util.go")))
 	panel.SetPrepared(gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{
@@ -102,12 +102,12 @@ func TestPanelGroupsChangesAndPreviewsSelection(t *testing.T) {
 		Comparison: gitrepo.Comparison{Path: "README.md", Area: gitrepo.AreaStaged, Before: []byte("old\n"), After: []byte("new title\n"), BeforePresent: true, AfterPresent: true},
 	}}))
 	_, text := mount(t, panel, 140, 20)
-	for _, want := range []string{"Changes 3", "History", "Branches", "main", "Staged  1", "Changes  2", "[ ] Select all", "Stage 2", "Review all", "main.go", "src", "Commit 1 staged file", "new title"} {
+	for _, want := range []string{"Changes 3", "History", "Branches", "main", "Staged  1", "Changes  2", "[ ] Select all", "Stage 2", "Review all", "main.go", "src", "Commit 1 staged file", "Search commits"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
 		}
 	}
-	for _, idle := range []string{"[ Stage 0 ]", "Stage selected", "Unstage selected"} {
+	for _, idle := range []string{"new title", "[ Stage 0 ]", "Stage selected", "Unstage selected"} {
 		if strings.Contains(text, idle) {
 			t.Fatalf("%q shows while nothing is checked:\n%s", idle, text)
 		}
@@ -283,7 +283,7 @@ func TestPanelCleanTreeAndNarrowLayout(t *testing.T) {
 	}
 	panel.SetSnapshot(snapshot(working("a.go")))
 	host, _ := mount(t, panel, 60, 16)
-	if host.Component(PreviewID) != nil && !host.Component(PreviewID).Bounds().Empty() {
+	if !panel.history.Bounds().Empty() || panel.list.Bounds().W != 60 {
 		t.Fatal("narrow panel must give the list the full width")
 	}
 	host.Focus(ListID)
@@ -292,7 +292,7 @@ func TestPanelCleanTreeAndNarrowLayout(t *testing.T) {
 	}
 }
 
-func TestPanelPreviewResizeKeepsChangesAndActionsInPlace(t *testing.T) {
+func TestPanelResizeKeepsChangesAndActionsInPlace(t *testing.T) {
 	panel := New(nil)
 	state := snapshot(working("version.txt"))
 	state.Remotes, state.Upstream = []string{"origin"}, "origin/main"
@@ -304,7 +304,7 @@ func TestPanelPreviewResizeKeepsChangesAndActionsInPlace(t *testing.T) {
 	}}))
 	host, _ := mount(t, panel, 140, 18)
 	host.Focus(ListID)
-	sawPreview, sawListOnly := false, false
+	sawHistory, sawListOnly := false, false
 	var lastWidth, lastAction int
 	for width := 126; width >= 37; width-- {
 		host.Resize(width, 18)
@@ -312,15 +312,15 @@ func TestPanelPreviewResizeKeepsChangesAndActionsInPlace(t *testing.T) {
 		if !strings.Contains(text, "version.txt") || !strings.Contains(text, "Commit message") || !strings.Contains(text, "Select all") {
 			t.Fatalf("width %d lost the changes or draft:\n%s", width, text)
 		}
-		if width == 117 && (!strings.Contains(text, "[ Stage ]") || !strings.Contains(text, "[ Stage hunk ]")) {
-			t.Fatalf("desktop dock lost the inline preview stage actions:\n%s", text)
+		if width == 117 && (!strings.Contains(text, "[ Stage ]") || strings.Contains(text, "[ Stage hunk ]")) {
+			t.Fatalf("desktop dock must stage files, not hunks:\n%s", text)
 		}
 		list := panel.list.Bounds()
-		preview := !panel.preview.Bounds().Empty()
-		if preview && lastWidth != 0 && (list.W > lastWidth || lastWidth-list.W > 1) {
+		history := !panel.history.Bounds().Empty()
+		if history && lastWidth != 0 && (list.W > lastWidth || lastWidth-list.W > 1) {
 			t.Fatalf("at width %d the file list jumped from %d to %d columns", width, lastWidth, list.W)
 		}
-		if !preview && list.W != width {
+		if !history && list.W != width {
 			t.Fatalf("at width %d the file list has %d columns and nothing beside it", width, list.W)
 		}
 		line := strings.Split(text, "\n")[list.Y+1]
@@ -333,11 +333,11 @@ func TestPanelPreviewResizeKeepsChangesAndActionsInPlace(t *testing.T) {
 			t.Fatalf("at width %d the checkbox jumped from %d to %d", width, lastAction, action)
 		}
 		lastWidth, lastAction = list.W, action
-		sawPreview = sawPreview || !panel.preview.Bounds().Empty()
-		sawListOnly = sawListOnly || panel.preview.Bounds().Empty()
+		sawHistory = sawHistory || !panel.history.Bounds().Empty()
+		sawListOnly = sawListOnly || panel.history.Bounds().Empty()
 	}
-	if !sawPreview || !sawListOnly {
-		t.Fatal("resize did not cross the inline preview boundary")
+	if !sawHistory || !sawListOnly {
+		t.Fatal("resize did not cross the combined layout boundary")
 	}
 	if result := host.Handle(key(tea.KeyEnter, "")); result.Action == nil || result.Action.ID != ActionReview {
 		t.Fatalf("narrow list no longer opens full review: %+v", result.Action)
@@ -398,7 +398,7 @@ func TestPanelStreamsGeneratedMessageAndRestoresDraftOnFailure(t *testing.T) {
 	}
 }
 
-func TestPanelDividerDragsBetweenListAndPreview(t *testing.T) {
+func TestPanelDividerDragsBetweenChangesAndHistory(t *testing.T) {
 	panel := New(theme.DefaultDark())
 	panel.SetSnapshot(snapshot(working("a.go")))
 	host, _ := mount(t, panel, 140, 20)
@@ -460,20 +460,20 @@ func TestSplitSidesCollapseAndRestore(t *testing.T) {
 		layout()
 	}
 	layout()
-	if panel.list.Bounds().Empty() || panel.preview.Bounds().Empty() {
+	if panel.list.Bounds().Empty() || panel.history.Bounds().Empty() {
 		t.Fatal("split view not showing both sides")
 	}
 	key("[")
-	if !panel.list.Bounds().Empty() || panel.preview.Bounds().W < 130 {
-		t.Fatalf("list not hidden: list=%v preview=%v", panel.list.Bounds(), panel.preview.Bounds())
+	if !panel.list.Bounds().Empty() || panel.history.Bounds().W < 130 {
+		t.Fatalf("list not hidden: list=%v history=%v", panel.list.Bounds(), panel.history.Bounds())
 	}
 	key("[")
 	key("]")
-	if !panel.preview.Bounds().Empty() || panel.list.Bounds().W < 130 {
-		t.Fatalf("preview not hidden: list=%v preview=%v", panel.list.Bounds(), panel.preview.Bounds())
+	if !panel.history.Bounds().Empty() || panel.list.Bounds().W < 130 {
+		t.Fatalf("history not hidden: list=%v history=%v", panel.list.Bounds(), panel.history.Bounds())
 	}
 	key("]")
-	if panel.list.Bounds().Empty() || panel.preview.Bounds().Empty() {
+	if panel.list.Bounds().Empty() || panel.history.Bounds().Empty() {
 		t.Fatal("split view not restored")
 	}
 }
@@ -497,10 +497,10 @@ func TestPreparationAndHistoryFailureNeverLeaveLoadingText(t *testing.T) {
 	state := snapshot()
 	state.RecentCommits = []gitrepo.CommitSummary{{Hash: "commit", ShortHash: "abc", Subject: "a commit"}}
 	panel.SetSnapshot(state)
-	panel.RequestEvidence("commit")
-	panel.SetEvidenceError()
+	panel.SetLog(nil, HistoryGraph{}, "Current branch", false)
+	panel.SetLogStatus(false, false, fmt.Errorf("Could not load history"))
 	_, text = mount(t, panel, 140, 20)
-	if panel.evidenceLoading != "" || strings.Contains(text, "loading…") || !strings.Contains(text, "Could not read the changes") {
+	if strings.Contains(text, "Loading history") || !strings.Contains(text, "Could not load history") {
 		t.Fatalf("history failure:\n%s", text)
 	}
 }
@@ -535,7 +535,7 @@ func TestHistoryGraphJoinsLoadedParentsWithoutMovingSelection(t *testing.T) {
 	}
 }
 
-func TestNonRepositoryPreviewDoesNotClaimCleanOrPending(t *testing.T) {
+func TestNonRepositoryPanelDoesNotClaimCleanOrPending(t *testing.T) {
 	panel := New(nil)
 	panel.SetSnapshot(gitrepo.Snapshot{})
 	panel.SetPrepared(nil)
@@ -931,15 +931,14 @@ func TestChangesButtonsShareOneRightEdge(t *testing.T) {
 	}
 }
 
-// With files listed, the preview never says that the working tree is clean.
-func TestPreviewOfASectionAsksForAFile(t *testing.T) {
+func TestFoldingChangesKeepsHistoryAndTheCommitDraft(t *testing.T) {
 	p := New(theme.DefaultDark())
 	p.SetSnapshot(snapshot(staged("a.go"), working("b.go")))
+	p.SetMessage("keep draft")
 	h, _ := mount(t, p, 140, 24)
 	p.list.toggleSection(0)
-	p.syncPreview()
-	if text := repaint(h, 140, 24); strings.Contains(text, "Working tree clean") || !strings.Contains(text, "Select a file to see its changes.") {
-		t.Fatalf("preview beside a section title:\n%s", text)
+	if text := repaint(h, 140, 24); strings.Contains(text, "Working tree clean") || !strings.Contains(text, "keep draft") || !strings.Contains(text, "Search commits") {
+		t.Fatalf("folded section:\n%s", text)
 	}
 }
 

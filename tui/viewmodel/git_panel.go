@@ -682,14 +682,6 @@ func (m *App) openFileAtLine(path string, line int) {
 	}
 }
 
-// inspectGitCommit loads a commit for the panel's History preview.
-func (m *App) inspectGitCommit(commit gitrepo.CommitSummary) tea.Cmd {
-	m.git.evidenceSequence++
-	m.git.previewSequence = m.git.evidenceSequence
-	m.git.panel.RequestEvidence(commit.Hash)
-	return m.loadGitEvidence(commit.Hash, 0, m.git.evidenceSequence)
-}
-
 // inspectGitCommitInto loads a commit for one review tab.
 func (m *App) inspectGitCommitInto(commit gitrepo.CommitSummary, view *gitReviewView) tea.Cmd {
 	m.git.evidenceSequence++
@@ -743,36 +735,20 @@ func (m *App) applyGitEvidence(msg gitEvidenceMsg) {
 	if msg.workspace != m.workspaces.switchGen.Load() {
 		return
 	}
-	if msg.tab != 0 {
-		view := m.git.reviews[msg.tab]
-		if view == nil || view.evidenceSequence != msg.sequence {
-			return
-		}
-		delete(m.git.evidenceCancel, msg.tab)
-		if msg.err != nil {
-			view.screen.SetError(errors.New(gitReason(msg.err)))
-			return
-		}
-		if view.revisions != nil {
-			view.screen.ShowRevisionFile(view.revisionLabel(), msg.files)
-		} else {
-			view.screen.ShowCommit(msg.evidence, msg.files)
-		}
-		if msg.widthGen != m.comparison.widthGen {
-			m.comparison.reflow = true
-		}
+	view := m.git.reviews[msg.tab]
+	if view == nil || view.evidenceSequence != msg.sequence {
 		return
 	}
-	if msg.sequence != m.git.previewSequence || m.git.panel == nil {
-		return
-	}
-	delete(m.git.evidenceCancel, 0)
+	delete(m.git.evidenceCancel, msg.tab)
 	if msg.err != nil {
-		m.git.panel.SetEvidenceError()
-		m.Feedback.NotifyFailure("Could not read the commit changes", msg.err)
+		view.screen.SetError(errors.New(gitReason(msg.err)))
 		return
 	}
-	m.git.panel.SetCommitEvidence(msg.evidence, msg.files)
+	if view.revisions != nil {
+		view.screen.ShowRevisionFile(view.revisionLabel(), msg.files)
+	} else {
+		view.screen.ShowCommit(msg.evidence, msg.files)
+	}
 	if msg.widthGen != m.comparison.widthGen {
 		m.comparison.reflow = true
 	}
@@ -832,7 +808,7 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 		if m.showingGitAllChanges() {
 			m.git.queueAllChanges(true)
 			m.projectGitAllChanges(false)
-			return tea.Batch(m.refreshSourceControl(), m.tickGitRepositoryCatalog(time.Now()), m.tickGitRepositoryStates(time.Now())), true
+			return tea.Batch(m.refreshSourceControl(), m.refreshGitLog(), m.tickGitRepositoryCatalog(time.Now()), m.tickGitRepositoryStates(time.Now())), true
 		}
 		return tea.Batch(m.refreshGitComparisons(), m.refreshGitLog()), true
 	case gitpanel.ActionStage:
@@ -874,11 +850,6 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 		return m.startCommitMessageWriter(request), true
 	case gitpanel.ActionStopGenerate:
 		m.git.stopCommitMessageWriter()
-		return nil, true
-	case gitpanel.ActionInspect:
-		if commit, ok := action.Payload.(gitrepo.CommitSummary); ok {
-			return m.inspectGitCommit(commit), true
-		}
 		return nil, true
 	case gitpanel.ActionCommitMenu:
 		if row, ok := action.Payload.(ui.ListItem); ok {

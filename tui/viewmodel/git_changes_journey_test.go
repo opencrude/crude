@@ -41,6 +41,60 @@ func openGitChangesJourney(t *testing.T) (string, *App) {
 	return root, app
 }
 
+// A single click on either side opens a main tab. Merely moving the cursor
+// must not load a patch or replace the active tab.
+func TestConnectedGitOverviewOpensIndependentReviews(t *testing.T) {
+	root, app := openGitChangesJourney(t)
+	app.Update(tea.WindowSizeMsg{Width: 164, Height: 48})
+	app.setTermDockHeight(17)
+	_ = app.View()
+	runAppCommand(t, app, app.syncGitLog())
+	_ = app.View()
+	rect := func(id ui.ComponentID) ui.Rect {
+		t.Helper()
+		r, ok := app.screenRectOf(id)
+		if !ok || r.Empty() {
+			t.Fatalf("missing %s:\n%s", id, bufferPlain(app.mainSurf.Buffer()))
+		}
+		return r
+	}
+	click := func(x, y int) {
+		t.Helper()
+		for _, msg := range []tea.Msg{tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft}} {
+			_, cmd := app.Update(msg)
+			runAppCommand(t, app, cmd)
+		}
+		_ = app.View()
+	}
+	left, right := rect(gitpanel.ListID), rect(gitpanel.HistoryID)
+	if left.X+left.W >= right.X || len(app.git.reviews) != 0 {
+		t.Fatal("wrong layout or a review opened on its own")
+	}
+	item, ok := app.git.panel.CommitAt(0)
+	if !ok {
+		t.Fatalf("no tip in history:\n%s", bufferPlain(app.mainSurf.Buffer()))
+	}
+	click(left.X+10, left.Y+1)
+	file := app.activeGitReview()
+	if file == nil || file.scope != "staged.txt" || file.root != root {
+		t.Fatalf("wrong file review: %+v", file)
+	}
+	right = rect(gitpanel.HistoryID)
+	click(right.X+8, right.Y)
+	commit := app.activeGitReview()
+	if commit == nil || commit == file || commit.screen.Commit().Hash != item.Hash || len(app.git.reviews) != 2 {
+		t.Fatalf("wrong commit review: %+v", commit)
+	}
+	left = rect(gitpanel.ListID)
+	click(left.X+10, left.Y+1)
+	if app.activeGitReview() != file || len(app.git.reviews) != 2 {
+		t.Fatal("repeat click duplicated the file tab")
+	}
+	if got := visualGitRead(t, root, "diff", "--cached", "--name-only"); got != "staged.txt" {
+		t.Fatalf("opening a review changed the index: %q", got)
+	}
+}
+
 func TestConnectedGitChangesCheckboxJourney(t *testing.T) {
 	root, app := openGitChangesJourney(t)
 	app.Update(tea.WindowSizeMsg{Width: 76, Height: 26})

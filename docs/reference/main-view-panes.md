@@ -1352,8 +1352,9 @@ workspace database, so its cost grows with the number of saved workspaces.
   switching stays below Agents and remains available without leaving a nested
   workflow. Skills and MCP management stay in Settings. Terminals and Git have no
   rail identity. Git is the `gitpanel` bottom-dock destination (footer pill,
-  `Ctrl+Alt+G`); its multi-file `gitreview` main tab and the panel preview
-  share one `gitdiff.Document` and one prepared change set
+  `Ctrl+Alt+G`); Changes and History share a tab when both lists fit. A click
+  or Enter opens the chosen file or commit in a `gitreview` main tab.
+  Working reviews share one prepared change set
   (`prepareGitChanges`, re-derived only while a Git view is visible). Each
   review is its own main tab (`gitReviews`, keyed by tab, per-instance
   component IDs); never return to a single replaced review screen. Commit
@@ -1382,13 +1383,12 @@ workspace database, so its cost grows with the number of saved workspaces.
   Reviews get their own copy, at once for files in view and at most every
   500 ms for background batches of lists above 2,000 files.
   Syntax colours are lexed only for files in view, after the diff shows
-  (`gitdiff.SyntaxJob`), for every Git diff document: panel preview, commit
-  preview, reviews and Local History.
-  Failures settle the dock preview and every working review with a retry hint
+  (`gitdiff.SyntaxJob`), for every Git diff document in reviews and Local History.
+  Failures settle the dock status and every working review with a retry hint
   on the files still loading, and retry after two seconds or at the next status
   read that changes a revision. Explicit Refresh retries immediately even
   with unchanged files; empty results settle as clean, never as an outstanding calculation.
-  History previews and commit tabs fence their own requests independently.
+  Moving in History never loads a patch. Each commit tab fences its own requests.
   Shutdown cancels and joins owned comparison and search work; workspace
   switches invalidate it. Working-tree reads and writes share a cancellable
   repository lane; an explicit action cancels the running batch and batches

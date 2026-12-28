@@ -293,21 +293,17 @@ func TestGitPreparationWorkspaceBoundaryRejectsLateWork(t *testing.T) {
 	}
 }
 
-func TestGitHistoryPreviewDoesNotShareCommitTabSequence(t *testing.T) {
+func TestGitCommitTabsKeepSeparateEvidence(t *testing.T) {
 	app := newFullTestApp(t)
-	commit := gitrepo.CommitSummary{Hash: strings.Repeat("a", 40), ShortHash: "aaaaaaa"}
-	app.inspectGitCommit(commit)
-	preview := app.git.previewSequence
+	app.openGitCommitReview(gitrepo.CommitSummary{Hash: strings.Repeat("a", 40), ShortHash: "aaaaaaa"})
+	first := app.activeGitReview()
 	app.openGitCommitReview(gitrepo.CommitSummary{Hash: strings.Repeat("b", 40), ShortHash: "bbbbbbb"})
-	app.applyGitEvidence(gitEvidenceMsg{workspace: app.workspaces.switchGen.Load(), sequence: preview, err: errors.New("preview failure marker")})
-	if app.git.previewSequence == app.git.evidenceSequence {
-		t.Fatal("commit tab reused preview sequence")
+	second := app.activeGitReview()
+	if first == second || first.evidenceSequence == second.evidenceSequence {
+		t.Fatal("two commits shared one tab or request")
 	}
-	app.git.panel.SetMode(gitpanel.ModeHistory)
-	app.toggleWorkspacePanel(termdock.PanelGit)
-	// Completing the preview must settle its exact pending state even while a
-	// different commit tab owns the newest request sequence.
-	if app.git.evidenceCancel[0] != nil {
-		t.Fatal("preview completion lost behind commit-tab request")
+	app.applyGitEvidence(gitEvidenceMsg{workspace: app.workspaces.switchGen.Load(), tab: first.tab, sequence: first.evidenceSequence, err: errors.New("read failed")})
+	if app.git.evidenceCancel[first.tab] != nil || app.git.evidenceCancel[second.tab] == nil || app.activeGitReview() != second {
+		t.Fatal("a background result changed the active tab")
 	}
 }

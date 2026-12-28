@@ -61,12 +61,9 @@ func (panel *Panel) SetRepositories(rows []RepositoryRow, state string) {
 	tab.rows = slices.Clone(rows)
 	tab.measure()
 	tab.setItems(true)
-	mode := panel.mode
 	panel.preferAllRepositories()
-	if countChanged || mode != panel.mode {
+	if countChanged {
 		panel.sync()
-	} else if panel.snapshot.RepositoryRoot == "" {
-		panel.syncPreview()
 	}
 }
 

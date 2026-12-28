@@ -410,24 +410,23 @@ Every action that is a button is painted as `[ Label ]` (or `[+]` for a
 one-glyph row action) so it reads as clickable.
 
 Git is a bottom-dock destination (footer **Git** pill, `Ctrl+Alt+G`, palette
-"Git"), not a sidebar. Its **Changes** tab is a two-pane workbench: on the left a
-branch/tracking line, a commit message box with `[ Commit ]` and
-`[ Generate ]` (Errand streams a message drafted from exactly what Commit would
-record, with an animated progress rule; `[ Stop ]` restores your draft),
-and the change list grouped Merge Conflicts / Staged / Changes; on the right a
-live hunk preview of the selected file, separated by a draggable divider. Rows show the status letter, name and
-muted folder; hover or selection reveals inline `+` stage, `−` unstage, `↶`
-discard and `✓` mark-resolved. Section headers carry **Stage all** /
-**Unstage all**. Keys: arrows move, Space stages/unstages, Enter opens the full
-review, `o` opens the file at its first change, `d` discards, `a`/`-` stage or
-unstage everything, `c` focuses the message, Tab walks the regions, Ctrl+R
-refreshes. Staging moves the cursor to the next change, never back to the top.
-**History** lists recent commits with a read-only diff of the selected commit;
-Enter opens it in the main area. **Branches** lists local/remote branches and
-switches only after a confirmation that re-checks HEAD.
+"Git"), not a sidebar. **Changes & History** shows working changes on the
+left and the open repository's searchable commit graph on the right. Drag
+the divider or hide a side with `[` and `]`. At narrow sizes the same two
+lists have separate tabs. Use `1` for Changes and `2` for History.
 
-`[ Review all ]` opens the all-changes review tab; Enter or a double-click on
-a file opens that file's own tab; History Enter opens a commit tab. Each is a
+The left side has the branch and tracking status, commit message, `[ Commit ]`
+and `[ Generate ]`. Errand drafts from exactly what Commit would record.
+`[ Stop ]` restores your draft. Merge Conflicts, Staged, Changes and Untracked
+are collapsible groups. A row shows its status, name and folder. Arrows move;
+Space checks a row without staging. Stage or Unstage acts on the indicated
+file, section or checked set. Use `o` to open a file, `d` to review a discard,
+`c` to focus the message, Tab to move between controls and Ctrl+R to refresh.
+**Branches** lists local and remote branches and switches only after a
+confirmation that checks HEAD again.
+
+`[ Review all ]` opens the all-changes review. Click a file or commit or press
+Enter to open its own review. Each is a
 separate main tab, so several can be open and split side by side. A review is
 one scrolling document of its files with sticky file headers, hunks
 with three context lines, folded unchanged runs (click to expand), per-file

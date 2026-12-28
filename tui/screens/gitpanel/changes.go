@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"crude/workspace/gitrepo"
 
@@ -37,7 +36,7 @@ type entry struct {
 	change  gitrepo.Change
 }
 
-// changeList keeps the preview cursor separate from the checked file sets.
+// changeList keeps the navigation cursor separate from the checked file sets.
 type changeList struct {
 	ui.Base
 	wheel    ui.WheelRest
@@ -52,15 +51,13 @@ type changeList struct {
 	hover    int
 	hoverX   int
 	hovered  bool
-	lastRow  int
-	lastAt   time.Time
 	// phone lays the list out for a finger (Layout): every entry is one
 	// touch target, PhoneTargetRows high.
 	phone bool
 }
 
 func newChangeList(owner *Panel) *changeList {
-	list := &changeList{Base: ui.NewBase(ListID), owner: owner, scroll: ui.NewScrollModel(), hover: -1, lastRow: -1}
+	list := &changeList{Base: ui.NewBase(ListID), owner: owner, scroll: ui.NewScrollModel(), hover: -1}
 	list.bar = ui.NewScrollbarControl(ui.NewID(ListID, "scrollbar"), list.scroll, owner.tokens)
 	list.bar.SetSurfaceBackground(ui.ColorBg)
 	list.bar.SetPointerTargetSize(ui.ScrollbarWidth) // the actions beside it end at actionEnd
@@ -247,10 +244,10 @@ func (list *changeList) toggleCheck(index int) ui.EventResult {
 		}
 		list.checked[sec][item.change.Path] = true
 	}
-	list.selected, list.lastRow = index, -1
+	list.selected = index
 	list.owner.syncCommit()
 	// A phone shows the selection actions only while files are checked.
-	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus | ui.InvalidateLayout, Action: &ui.Action{ID: actionSelect}}
+	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus | ui.InvalidateLayout}
 }
 
 func (list *changeList) Children() []ui.Component {
@@ -503,7 +500,7 @@ func (list *changeList) tap(index int) ui.EventResult {
 	if list.anyChecked() && item.section != sectionConflicts {
 		return list.toggleCheck(index)
 	}
-	list.selected, list.lastRow = index, -1
+	list.selected = index
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus,
 		Action: &ui.Action{ID: ActionReview, Payload: list.selectedKey()}}
 }
@@ -629,8 +626,11 @@ func (list *changeList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 		}
 		if list.actionsShown(index) {
 			for _, action := range list.rowActions(index) {
-				if id := action.ActionAt(ctx.LocalX, 0); id != "" {
-					paint.Action = list.intent(id, index)
+				if action.Contains(ctx.LocalX, 0) {
+					// A disabled button still owns its cells. Do not open the row.
+					if !action.Disabled {
+						paint.Action = list.intent(action.Action, index)
+					}
 					return paint
 				}
 			}
@@ -638,14 +638,8 @@ func (list *changeList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 		if list.entries[index].header {
 			return list.toggleSection(index)
 		}
-		now := time.Now()
-		double := index == list.lastRow && now.Sub(list.lastAt) <= 400*time.Millisecond
-		list.lastRow, list.lastAt = index, now
 		list.selected = index
-		paint.Action = &ui.Action{ID: actionSelect}
-		if double {
-			paint.Action = &ui.Action{ID: ActionReview, Payload: list.selectedKey()}
-		}
+		paint.Action = &ui.Action{ID: ActionReview, Payload: list.selectedKey()}
 		return paint
 	}
 	return ui.EventResult{}
@@ -681,8 +675,7 @@ func (list *changeList) toggleSection(index int) ui.EventResult {
 	list.folded[target] = !list.folded[target]
 	list.rebuild("", target, index)
 	list.scroll.EnsureVisible(list.selected)
-	list.lastRow = -1
-	return ui.EventResult{Handled: true, Action: &ui.Action{ID: actionSelect}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
+	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 }
 
 func (list *changeList) handleKey(key tea.KeyPressMsg) ui.EventResult {
@@ -692,7 +685,6 @@ func (list *changeList) handleKey(key tea.KeyPressMsg) ui.EventResult {
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateLayout}
 	}
 	paint := ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
-	selectAction := &ui.Action{ID: actionSelect}
 	if list.selected >= 0 && list.selected < len(list.entries) {
 		item := list.entries[list.selected]
 		switch key.String() {
@@ -717,21 +709,15 @@ func (list *changeList) handleKey(key tea.KeyPressMsg) ui.EventResult {
 	}
 	switch key.String() {
 	case "up", "k":
-		if list.move(-1) {
-			paint.Action = selectAction
-		}
+		list.move(-1)
 	case "down", "j":
-		if list.move(1) {
-			paint.Action = selectAction
-		}
+		list.move(1)
 	case "home":
 		list.selected = list.next(-1, 1)
 		list.scroll.ScrollTo(0)
-		paint.Action = selectAction
 	case "end":
 		list.selected = list.next(len(list.entries), -1)
 		list.scroll.EnsureVisible(list.selected)
-		paint.Action = selectAction
 	case "pgup", "pgdown":
 		direction := 1
 		if key.String() == "pgup" {
@@ -742,7 +728,6 @@ func (list *changeList) handleKey(key tea.KeyPressMsg) ui.EventResult {
 				break
 			}
 		}
-		paint.Action = selectAction
 	case "enter":
 		if _, ok := list.selectedChange(); ok {
 			paint.Action = &ui.Action{ID: ActionReview, Payload: list.selectedKey()}

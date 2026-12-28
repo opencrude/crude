@@ -10,7 +10,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/gitdiff"
-	"crude/tui/screens/gitpanel"
 	"crude/types/usertext"
 	"crude/workspace/gitrepo"
 )
@@ -160,7 +159,7 @@ func (l *gitChangesLoader) wanted(batch *gitChangesBatch) bool {
 }
 
 // pick chooses the next batch: the selected file alone when it is missing,
-// so the preview appears first; then missing or outdated files in view; then
+// so it can open first; then missing or outdated files in view; then
 // background files in display order while the budget allows. inView lists the
 // selection first when there is one.
 func (l *gitChangesLoader) pick(inView []string, selected bool) ([]gitrepo.Change, bool) {
@@ -268,13 +267,13 @@ func (l *gitChangesLoader) evict() {
 	l.cursor = len(l.order)
 }
 
-// gitChangesShown reports whether any surface shows the panel's comparisons:
-// the Changes preview or a review that follows the panel.
+// gitChangesShown identifies consumers of working comparisons. The list
+// prepares file tabs and the first changed line for Open.
 func (m *App) gitChangesShown() bool {
 	if m.git.panel == nil {
 		return false
 	}
-	if m.gitPanelOpen() && m.git.panel.Mode() == gitpanel.ModeChanges && !m.git.panel.AllRepositoryChanges() {
+	if m.gitPanelOpen() && m.git.panel.ChangesVisible() && !m.git.panel.AllRepositoryChanges() {
 		return true
 	}
 	return m.gitChangeReviewOpen()
@@ -286,7 +285,7 @@ func (m *App) gitChangesShown() bool {
 func (m *App) gitChangesInView() (keys []string, selected bool) {
 	keys = m.git.changes.view[:0]
 	defer func() { m.git.changes.view = keys[:0] }()
-	panel := m.gitPanelOpen() && m.git.panel.Mode() == gitpanel.ModeChanges && !m.git.panel.AllRepositoryChanges()
+	panel := m.gitPanelOpen() && m.git.panel.ChangesVisible() && !m.git.panel.AllRepositoryChanges()
 	if panel {
 		if change, ok := m.git.panel.SelectedChange(); ok {
 			keys, selected = append(keys, gitdiff.ChangeKey(change)), true
@@ -464,9 +463,6 @@ func (m *App) applyGitSyntax(msg gitSyntaxMsg) {
 // the focused ones first.
 func (m *App) gitComparisonDocuments() []*gitdiff.Document {
 	var documents []*gitdiff.Document
-	if m.gitPanelOpen() {
-		documents = append(documents, m.git.panel.ComparisonDocuments()...)
-	}
 	for _, view := range m.git.reviews {
 		if m.Win != nil && m.Win.IndexOf(view.tab) >= 0 {
 			documents = append(documents, view.screen.Document())

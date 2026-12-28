@@ -86,16 +86,11 @@ func TestGitLogFilterOpensCommitEvidence(t *testing.T) {
 	if filtered.err != nil || len(filtered.page.Entries) != 1 {
 		t.Fatalf("expected one case-insensitive, path-scoped match: %+v", filtered)
 	}
-	preview := app.applyGitLogResult(filtered)
+	app.applyGitLogResult(filtered)
 	commit, ok := app.git.panel.SelectedCommit()
-	if !ok || commit.Subject != "initial" || preview == nil {
-		t.Fatalf("filtered row was not selected for preview: %+v", commit)
+	if !ok || commit.Subject != "initial" || len(app.git.evidenceCancel) != 0 {
+		t.Fatalf("selecting a filtered row must not load a diff: %+v", commit)
 	}
-	msg := preview().(gitEvidenceMsg)
-	if msg.err != nil || msg.evidence.Commit.Hash != commit.Hash || len(msg.files) == 0 {
-		t.Fatalf("History preview did not use commit evidence: %+v", msg)
-	}
-	app.applyGitEvidence(msg)
 	cmd, handled := app.handleGitPanelAction(ui.Action{ID: gitpanel.ActionOpenCommit, Payload: commit})
 	if !handled || cmd == nil {
 		t.Fatal("filtered commit could not open in the review tab")

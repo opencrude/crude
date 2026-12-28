@@ -182,22 +182,19 @@ func (box *messageBox) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleTextInput, Label: "Commit message", Value: box.area.Value(), Description: ui.FormatShortcut(ui.CommitChord) + " commits"}
 }
 
-// selectList wraps a ui.List so keyboard movement can request a preview.
+// selectList keeps paging and branch selection with the shared list.
 type selectList struct {
-	list     *ui.List
-	onMove   func() *ui.Action
-	onBrowse func()
-	phone    bool // one tap opens a row: a phone shows no preview beside it
+	list        *ui.List
+	onMove      func() *ui.Action
+	onBrowse    func()
+	singleClick bool // activate on a single click even with a mouse
 }
 
 func (box *selectList) ID() ui.ComponentID  { return box.list.ID() }
 func (box *selectList) Bounds() ui.Rect     { return box.list.Bounds() }
 func (box *selectList) SetBounds(r ui.Rect) { box.list.SetBounds(r) }
 func (box *selectList) Layout(ctx ui.LayoutContext, r ui.Rect) {
-	if phone := ctx.Phone(); phone != box.phone {
-		box.phone = phone
-		box.list.SetActivateOnClick(phone)
-	}
+	box.list.SetActivateOnClick(box.singleClick || ctx.Phone())
 	box.list.Layout(ctx, r)
 }
 func (box *selectList) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
@@ -215,21 +212,8 @@ func (box *selectList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 		evt.IsKey() && (evt.Key.Code == tea.KeyDown || evt.Key.Code == tea.KeyPgDown || evt.Key.Code == tea.KeyEnd)) {
 		box.onBrowse()
 	}
-	if box.phone && evt.Kind == ui.EventMouseClick {
-		return result
-	}
-	if box.onMove != nil && box.list.SelectedIndex() != before {
-		if action := box.onMove(); action != nil {
-			if evt.IsKey() && evt.Key.Code == tea.KeyEnter {
-				return result
-			}
-			if evt.Kind == ui.EventMouseClick {
-				// A click both selects (preview) and activates on a second click.
-				result.Action = action
-				return result
-			}
-			result.Action = action
-		}
+	if box.onMove != nil && result.Action == nil && box.list.SelectedIndex() != before {
+		result.Action = box.onMove()
 	}
 	return result
 }

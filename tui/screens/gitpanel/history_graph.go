@@ -149,7 +149,7 @@ func (panel *Panel) SetGraphPictures(source GraphPictures) { panel.graphPaint.pi
 
 // AppendImagePlacements publishes the same visible graph tiles as the list.
 func (panel *Panel) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlacement {
-	if panel.mode != ModeHistory || panel.historyBox.Bounds().Empty() {
+	if !panel.HistoryVisible() || panel.historyBox.Bounds().Empty() {
 		return out
 	}
 	return append(out, panel.graphPaint.placements...)
@@ -159,7 +159,7 @@ func (panel *Panel) beginGraphPaint() {
 	paint := &panel.graphPaint
 	paint.placements = paint.placements[:0]
 	paint.columns = 0
-	if panel.mode != ModeHistory {
+	if !panel.HistoryVisible() {
 		return
 	}
 	// Reserve only lanes in this viewport. A distant octopus merge must not

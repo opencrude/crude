@@ -7,7 +7,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/tui/screens/gitpanel"
 	"crude/tui/window"
 )
 
@@ -226,8 +225,7 @@ func (m *App) focusedDiffDocument() bool {
 		return false
 	}
 	focused := m.rootHost.Focused()
-	return focused == gitpanel.PreviewID || focused == gitpanel.CommitDocID ||
-		m.isGitReviewActive() && strings.HasSuffix(string(focused), "/document")
+	return m.isGitReviewActive() && strings.HasSuffix(string(focused), "/document")
 }
 
 // handleNavigationMouse runs Go Back / Go Forward for the mouse's back and

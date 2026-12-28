@@ -187,17 +187,26 @@ func TestGitChangesRetireOldBytesBeforeRefresh(t *testing.T) {
 	app, _ := loaderApp(t, 2)
 	pumpGitChanges(t, app)
 	snapshot := app.git.panel.Snapshot()
+	// The file tab, not the dock, owns the reviewed bytes. Open it on
+	// the old revision and hold the refresh so the new bytes cannot arrive.
+	app.openGitFileReview(snapshot.Changes[0])
+	app.paintShellFrame()
+	if !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "file000.go r1") {
+		t.Fatal("the tab did not show the old revision before refresh")
+	}
 	snapshot.Changes = slices.Clone(snapshot.Changes)
 	snapshot.Changes[0].Revision = "new"
 	snapshot.Sequence++
 	app.git.panel.SetSnapshot(snapshot)
-	app.git.readsInFlight = 1 // The new comparison must wait for the status read.
+	if app.git.readsInFlight != 1 {
+		t.Fatal("expected the review status read to be in flight")
+	}
 	app.drainGitChanges()
 	app.paintShellFrame()
 	files := app.git.panel.PreparedList()
 	if !files[0].Pending() || files[0].Change != snapshot.Changes[0] || len(files[0].Comparison.After) != 0 ||
-		files[1].Pending() || !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Loading changes") {
-		t.Fatal("the pending preview still offers the old revision or lost an unchanged file")
+		files[1].Pending() || !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Loading changes") || strings.Contains(bufferPlain(app.mainSurf.Buffer()), "file000.go r1") {
+		t.Fatal("the review still offers the old revision or lost an unchanged file")
 	}
 }
 

@@ -80,9 +80,6 @@ func (m *App) applyComparisonGeometry(msg comparisonGeometryMsg) {
 // Local History and the windows that ask about a change.
 func (m *App) diffDocuments() []*gitdiff.Document {
 	var documents []*gitdiff.Document
-	if m.git.panel != nil {
-		documents = append(documents, m.git.panel.ComparisonDocuments()...)
-	}
 	for _, view := range m.git.reviews {
 		documents = append(documents, view.screen.Document())
 	}

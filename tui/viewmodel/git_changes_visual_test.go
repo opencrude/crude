@@ -17,7 +17,7 @@ import (
 
 // TestGitChangesVisualAcceptance opens Changes on a real repository with
 // hundreds of changed files through the real core, Git and native input. The
-// selected file's diff must appear before the rest of the list has loaded,
+// selected file's diff must be ready before the rest of the list has loaded,
 // and every file must load without blocking the panel.
 func TestGitChangesVisualAcceptance(t *testing.T) {
 	if os.Getenv("CRUDE_GIT_CHANGES_VISUAL") != "load" {
@@ -72,22 +72,22 @@ func TestGitChangesVisualAcceptance(t *testing.T) {
 	if model.err != nil {
 		t.Fatal(model.err)
 	}
-	if model.previewAt == 0 || model.allAt == 0 || model.previewAt >= model.allAt {
-		t.Fatalf("preview %v, all files %v: the selected file must show before the list finishes", model.previewAt, model.allAt)
+	if model.selectedAt == 0 || model.allAt == 0 || model.selectedAt >= model.allAt {
+		t.Fatalf("selected %v, all files %v: the selected file must be ready before the list finishes", model.selectedAt, model.allAt)
 	}
-	if model.previewAt > 2*time.Second {
-		t.Fatalf("the selected file took %v", model.previewAt)
+	if model.selectedAt > 2*time.Second {
+		t.Fatalf("the selected file took %v", model.selectedAt)
 	}
 }
 
 type gitChangesLoadVisual struct {
 	captureShell
-	evidence         string
-	written          strings.Builder
-	open             tea.Cmd
-	opened           time.Time
-	previewAt, allAt time.Duration
-	err              error
+	evidence          string
+	written           strings.Builder
+	open              tea.Cmd
+	opened            time.Time
+	selectedAt, allAt time.Duration
+	err               error
 }
 
 func (m *gitChangesLoadVisual) Init() tea.Cmd {
@@ -101,10 +101,10 @@ func (m *gitChangesLoadVisual) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	_, cmd := m.App.Update(message)
 	panel := m.App.git.panel
-	if change, ok := panel.SelectedChange(); ok && m.previewAt == 0 {
+	if change, ok := panel.SelectedChange(); ok && m.selectedAt == 0 {
 		if file, ok := panel.PreparedFile(gitdiff.ChangeKey(change)); ok && !file.Pending() {
-			m.previewAt = time.Since(m.opened)
-			m.write(fmt.Sprintf("preview-ready\n%d ms\n", m.previewAt.Milliseconds()))
+			m.selectedAt = time.Since(m.opened)
+			m.write(fmt.Sprintf("preview-ready\n%d ms\n", m.selectedAt.Milliseconds()))
 		}
 	}
 	if m.allAt == 0 && len(panel.PreparedList()) > 0 && !anyPendingFile(panel.PreparedList()) {

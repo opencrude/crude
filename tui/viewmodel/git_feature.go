@@ -27,7 +27,6 @@ type gitFeature struct {
 	syntaxBusy             bool
 	evidenceCancel         map[window.TabID]context.CancelFunc
 	evidenceSequence       uint64
-	previewSequence        uint64
 	commitWriteSequence    uint64
 	commitActionPreviewSeq uint64
 	commitWriteCancel      context.CancelFunc

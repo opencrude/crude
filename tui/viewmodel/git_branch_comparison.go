@@ -123,7 +123,6 @@ func (m *App) gitLogRangeItem(label string, owner, seq uint64, root, include, ex
 			return
 		}
 		m.git.cancelLog()
-		m.git.cancelLogPreview()
 		m.git.panel.SetMode(gitpanel.ModeHistory)
 		m.git.panel.TakePendingFocus()
 		m.focusGitPanelControl(m.git.panel.PreferredFocus())

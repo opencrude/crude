@@ -17,7 +17,7 @@ import (
 // gitChangeMenuAt is the menu of the changed file under the pointer in the
 // Changes list: a right-click, or a long press on a phone.
 func (m *App) gitChangeMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
-	if !m.gitPanelOpen() || m.git.panel.Mode() != gitpanel.ModeChanges {
+	if !m.gitPanelOpen() || !m.git.panel.ChangesVisible() {
 		return nil
 	}
 	rect, ok := m.screenRectOf(m.git.panel.ChangeListID())

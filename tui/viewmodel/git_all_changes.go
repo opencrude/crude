@@ -22,7 +22,7 @@ import (
 const gitAllChangesSweep = 3 * time.Minute
 
 func (m *App) showingGitAllChanges() bool {
-	return m.gitPanelOpen() && m.git.panel.Mode() == gitpanel.ModeChanges && m.git.panel.AllRepositoryChanges()
+	return m.gitPanelOpen() && m.git.panel.ChangesVisible() && m.git.panel.AllRepositoryChanges()
 }
 
 // The strings describe paths on the core host, not necessarily this shell.
@@ -101,7 +101,7 @@ func (m *App) projectGitAllChanges(rowsChanged bool) {
 }
 
 func (m *App) toggleGitChangesScope() tea.Cmd {
-	if !m.gitPanelOpen() || m.git.panel.Mode() != gitpanel.ModeChanges {
+	if !m.gitPanelOpen() || !m.git.panel.ChangesVisible() {
 		return nil
 	}
 	all := !m.git.panel.AllRepositoryChanges()
@@ -141,8 +141,13 @@ func (m *App) revealGitRepositoryChange(key string) tea.Cmd {
 	m.showGitPanelMode(gitpanel.ModeChanges)
 	if !m.git.panel.SelectChange(key) {
 		m.Feedback.NotifyError("This change is no longer listed. Refresh Changes and try again.")
+		return nil
 	}
-	return nil
+	change, ok := m.git.panel.SelectedChange()
+	if !ok {
+		return nil
+	}
+	return m.openGitFileReview(change)
 }
 
 // gitRepositoryListed reports whether root is the open repository or an exact

@@ -55,7 +55,7 @@ func TestGitHistoryGraphNativeAndCellFallback(t *testing.T) {
 	if text := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(text, "○") || !strings.Contains(text, "Local") {
 		t.Fatalf("missing fallback: %s", text)
 	}
-	app.git.panel.SetMode(gitpanel.ModeChanges)
+	app.git.panel.SetMode(gitpanel.ModeBranches)
 	app.forceFrame()
 	if len(app.git.panel.AppendImagePlacements(nil)) != 0 {
 		t.Fatal("hidden graph still has placements")
