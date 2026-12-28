@@ -538,17 +538,19 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 	}
 	input.ContextParts = append(input.ContextParts, m.voice.notes...)
 	m.voice.notes = nil
-	state := m.voicePrompt()
-	if state == nil || state.request.blockID != m.voice.asked {
-		if node.IsActive() {
-			return m.readVoiceStop(input, text)
-		}
-		return m.sendSpeech(input)
+	var answer tea.Cmd
+	var request string
+	if state := m.voicePrompt(); state != nil && state.request.blockID == m.voice.asked {
+		// Their words can hold more than the answer, or no answer at all, so
+		// the agent gets them too.
+		asker := m.askerName(state.request.agentID)
+		input.ContextParts = append(input.ContextParts, prompt.VoiceDuringRequest(asker))
+		request, answer = state.request.spoken(asker), m.readVoiceAnswer(state, text)
 	}
-	// Their words can hold more than the answer, or no answer at all, so the
-	// agent gets them too.
-	input.ContextParts = append(input.ContextParts, prompt.VoiceDuringRequest(m.askerName(state.request.agentID)))
-	return tea.Batch(m.sendSpeech(input), m.readVoiceAnswer(state, text))
+	if node.IsActive() {
+		return tea.Batch(answer, m.readVoiceStop(input, text, request))
+	}
+	return tea.Batch(m.sendSpeech(input), answer)
 }
 
 // voiceStopTime bounds the wait of spoken words for the check below. The agent
@@ -564,14 +566,15 @@ type voiceStopMsg struct {
 }
 
 // readVoiceStop finds out if the words stop the work. A step of the agent can
-// take a minute and edit files, and a person who says stop means now.
-func (m *App) readVoiceStop(input provider.UserInput, said string) tea.Cmd {
+// take a minute and edit files, and a person who says stop means now. request
+// is what waits for their answer: a no to it is not a stop.
+func (m *App) readVoiceStop(input provider.UserInput, said, request string) tea.Cmd {
 	host, ok := m.ws.(shellport.VoiceHost)
 	if !ok {
 		return m.sendSpeech(input)
 	}
 	msg := voiceStopMsg{target: m.currentStopTarget(m.voice.agentID), agent: m.voice.agentID, input: input}
-	q := voicelink.Question{Work: cmp.Or(m.voice.work.Doing, "Work"), Heard: m.voice.status.Said, Said: said}
+	q := voicelink.Question{Text: request, Work: cmp.Or(m.voice.work.Doing, "Work"), Heard: m.voice.status.Said, Said: said}
 	if m.voice.work.Step != "" {
 		q.Work += ". Open step: " + m.voice.work.Step
 	}
@@ -587,7 +590,9 @@ func (m *App) readVoiceStop(input provider.UserInput, said string) tea.Cmd {
 // applyVoiceStop sends the words. If they stop the work, it does that first,
 // and the words start a new turn when the run has ended.
 func (m *App) applyVoiceStop(msg voiceStopMsg) tea.Cmd {
-	if msg.stop && m.stopAgentRun(msg.target) {
+	// Their answer to a request can come first, and the turn goes on after it.
+	target := m.currentStopTarget(msg.agent)
+	if msg.stop && target.workspace == msg.target.workspace && target.turn == msg.target.turn && m.stopAgentRun(target) {
 		msg.input.ContextParts = append(msg.input.ContextParts, prompt.VoiceStopped)
 		m.voice.stopping = &msg
 		return nil

@@ -8,8 +8,8 @@ type Question struct {
 	// them. Items are the questions of an agent, in order.
 	Choices []Choice `json:"choices,omitempty"`
 	Items   []Item   `json:"items,omitempty"`
-	// Work is what the agent does now, when nothing waits for the person. The
-	// words can only stop it.
+	// Work is what the agent does now, to find out if the words stop it. Text
+	// is then the request that waits meanwhile, or empty.
 	Work string `json:"work,omitempty"`
 	// Heard is what the voice said last, and Said the person's words.
 	Heard string `json:"heard,omitempty"`

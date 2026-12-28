@@ -214,6 +214,9 @@ func TestVoiceApprovesAndDeniesPermission(t *testing.T) {
 			const words = "Hmm. Fine, and then look at the heading."
 			var calls, heard atomic.Int32
 			shell, id, service, say := liveCall(t, root, func(r providersim.Request) providersim.Turn {
+				if asksForStop(r) {
+					return simulatedAnswer(`{"stop":false}`)
+				}
 				if turn, ok := readsAnswer(r, c.choice); ok {
 					return turn
 				}
@@ -264,6 +267,70 @@ func TestVoiceApprovesAndDeniesPermission(t *testing.T) {
 	}
 }
 
+// A spoken stop also ends work that waits for an approval, whichever of the two
+// readings of the words ends first. The command does not run, and the agent
+// gets the words once, in a new turn.
+func TestVoiceStopsWorkThatWaitsForApproval(t *testing.T) {
+	for _, refusedFirst := range []bool{true, false} {
+		t.Run(strconv.FormatBool(refusedFirst), func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "check.sh"), []byte("echo ran >> count.txt\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			const words = "Whoa, hands off everything for a moment."
+			answer, stop, work := providersim.NewGate(), providersim.NewGate(), providersim.NewGate()
+			defer answer.Release()
+			defer stop.Release()
+			defer work.Release()
+			var calls atomic.Int32
+			var last atomic.Value
+			shell, id, service, say := liveCall(t, root, func(r providersim.Request) providersim.Turn {
+				if asksForStop(r) {
+					if !strings.Contains(allText(r), "bash check.sh") {
+						t.Error("the reading does not know the request that waits")
+					}
+					return simulatedAnswer(`{"stop":true}`).WithGate(stop)
+				}
+				if turn, ok := readsAnswer(r, "deny"); ok {
+					return turn.WithGate(answer)
+				}
+				if all := allText(r); strings.Contains(all, words) {
+					last.Store(all)
+					return simulatedAnswer("I changed nothing.")
+				}
+				if calls.Add(1) == 1 {
+					return simulatedTool("check", "execute_command", map[string]string{"command": "bash check.sh"})
+				}
+				return simulatedAnswer("I try another way.").WithGate(work)
+			})
+			m := shell.app
+			lab := &voiceAgentLab{t: t, shell: shell, app: m, id: id}
+			say("Run the check.")
+			lab.until("the request", func() bool { return len(m.agents.prompts) == 1 && len(service.with("I need your approval.")) == 1 })
+			say(words)
+			if refusedFirst {
+				answer.Release()
+				lab.until("the work after the refusal", func() bool { return calls.Load() == 2 })
+			}
+			stop.Release()
+			lab.until("the answer", func() bool {
+				return len(service.with("I changed nothing.")) == 1 && len(m.agents.prompts) == 0 && !m.ws.AgentMgr().Node(id).IsActive() && !m.voice.waiting
+			})
+			answer.Release()
+			if _, err := os.Stat(filepath.Join(root, "count.txt")); err == nil {
+				t.Error("the command ran after the stop")
+			}
+			if text, _ := last.Load().(string); strings.Count(text, words) != 1 || !strings.Contains(text, "stopped your work") {
+				t.Errorf("the agent got %q", text)
+			}
+			if wrong := service.with("I try another way."); len(wrong) != 0 {
+				t.Errorf("stopped work was spoken: %q", wrong)
+			}
+		})
+	}
+}
+
 // The agent asks a question with options and the person answers in their own
 // words.
 func TestVoiceAnswersTheQuestionOfTheAgent(t *testing.T) {
@@ -273,6 +340,9 @@ func TestVoiceAnswersTheQuestionOfTheAgent(t *testing.T) {
 		var all strings.Builder
 		for _, message := range r.Messages {
 			all.WriteString(simulatedText(message.Parts))
+		}
+		if asksForStop(r) {
+			return simulatedAnswer(`{"stop":false}`)
 		}
 		if strings.Contains(all.String(), `"items":[{"question":"Which name?"`) {
 			return simulatedAnswer(`{"items":["Do not disturb"]}`)
@@ -324,6 +394,9 @@ func TestVoiceTakesTheCorrectionOfAnAnswer(t *testing.T) {
 	var last atomic.Value
 	shell, id, service, say := liveCall(t, root, func(r providersim.Request) providersim.Turn {
 		all := allText(r)
+		if asksForStop(r) {
+			return simulatedAnswer(`{"stop":false}`)
+		}
 		if strings.Contains(all, `"choices":[{"id":"allow"`) {
 			if !strings.Contains(all, no) {
 				return simulatedAnswer(`{"choice":"allow"}`).WithGate(first)

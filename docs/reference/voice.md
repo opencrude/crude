@@ -335,8 +335,10 @@ take a minute and edit files. So while the agent works, the Errand model first
 reads the words (`prompt.VoiceStopSystem`, at most eight seconds). If they stop
 or hold the work, Crude stops the run at once as the Stop button does. The
 words then start a new turn, in which the agent says what is changed and what
-is half done, and waits. All other words go to the running work. See
-`TestVoiceStopsTheWork`.
+is half done, and waits. All other words go to the running work. The same check
+runs while an approval or a question waits: a no refuses only that request, and
+a stop ends the run. See `TestVoiceStopsTheWork` and
+`TestVoiceStopsWorkThatWaitsForApproval`.
 
 ### One voice for several agents
 
