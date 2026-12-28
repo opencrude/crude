@@ -25,7 +25,7 @@ func ownProcessTree(cmd *exec.Cmd) (*ownedCommandTree, error) {
 			return err
 		}
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if err == nil || errors.Is(err, syscall.ESRCH) {
+		if err == nil || errors.Is(err, syscall.ESRCH) || errors.Is(err, syscall.EPERM) && groupEnded(cmd.Process.Pid) {
 			stopped = true
 			return nil
 		}
