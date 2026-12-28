@@ -100,6 +100,12 @@ sufficient.
   fallback adapters. For saved data, ship frozen, tested steps in the startup
   updater. Back up the committed preimage before changing a file; refuse newer
   and unknown layouts. Verify content, identity, provenance, history and resume.
+- **Publish verified checkpoints.** For work authorized for publication on
+  this repository, commit and push to `origin/master` at coherent, tested
+  milestones. Do not accumulate independent changes until the end of a long
+  session. Review the exact paths, exclude unrelated or user-staged work,
+  sync incoming commits and run the push gates. Never force-push. A checkpoint
+  is not permission to tag or release.
 - **No destructive Git rollbacks.** Never use `git checkout --`, `git reset`,
   `git restore`, `git clean` or equivalents to undo work. Reverse only your own
   edits by hand and preserve everything else.
