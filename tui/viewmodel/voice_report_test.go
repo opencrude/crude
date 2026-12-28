@@ -82,6 +82,11 @@ func liveCall(t *testing.T, root string, respond func(providersim.Request) provi
 // liveCallAfter does the same, after the work of another agent began.
 func liveCallAfter(t *testing.T, root string, respond func(providersim.Request) providersim.Turn, before func(remoteJourneyShell)) (shell remoteJourneyShell, id string, service *voiceService, say func(string)) {
 	t.Helper()
+	return liveCallOn(t, root, providersim.Chat, "openai", respond, before)
+}
+
+func liveCallOn(t *testing.T, root string, wire providersim.Wire, standard string, respond func(providersim.Request) providersim.Turn, before func(remoteJourneyShell)) (shell remoteJourneyShell, id string, service *voiceService, say func(string)) {
+	t.Helper()
 	service = &voiceService{ready: make(chan *websocket.Conn, 1)}
 	live := httptest.NewServer(service)
 	t.Cleanup(live.Close)
@@ -89,7 +94,11 @@ func liveCallAfter(t *testing.T, root string, respond func(providersim.Request) 
 	server.Respond(respond)
 	a := provider.Account{ID: "live", ProviderID: "custom", Label: "Live", APIKey: "private-test-marker", Connection: provider.Template{Name: "Live", ProviderURL: live.URL + "/v1", APIStandard: "openai", AuthType: provider.AuthBearer}}
 	cfg := setting.Voice{Engine: setting.VoiceEngineRealtime, Conversation: setting.VoiceRoute{AccountID: a.ID, Model: "private-live"}}
-	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(providersim.Chat), func(c *session.Config) { c.Accounts[a.ID] = a; c.Voice = cfg }, func(ws *workspace.Workspace) {
+	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(wire), func(c *session.Config) {
+		agent := c.Accounts["test"]
+		agent.Connection.APIStandard = standard
+		c.Accounts["test"], c.Accounts[a.ID], c.Voice = agent, a, cfg
+	}, func(ws *workspace.Workspace) {
 		app := ws.AppDefaults()
 		app.Voice = cfg
 		app.Accounts = map[string]provider.Account{a.ID: a}
@@ -174,6 +183,44 @@ func TestVoiceSaysWhatTheAgentWritesWhileItWorks(t *testing.T) {
 		if got := service.with(words); len(got) != 1 {
 			t.Errorf("%q was given to the voice %d times", words, len(got))
 		}
+	}
+}
+
+// A model can prepare its next step for a long time after a message. The person
+// hears the message at once, also what the model still adds to it.
+func TestVoiceDoesNotWaitForTheNextStep(t *testing.T) {
+	step, end := providersim.NewGate(), providersim.NewGate()
+	defer step.Release()
+	defer end.Release()
+	var calls atomic.Int32
+	shell, id, service, say := liveCallOn(t, t.TempDir(), providersim.Responses, "openai-responses", func(providersim.Request) providersim.Turn {
+		if calls.Add(1) == 1 {
+			// The text item ends with the eighth event. The tool call follows.
+			return simulatedTool("observe", "list_directory", map[string]string{"path": "."}).WithText("Yes, I found the cause.").WithGateAfter(8, step)
+		}
+		return simulatedAnswer("The fix is ready.").WithGateAfter(8, end)
+	}, func(remoteJourneyShell) {})
+	m := shell.app
+	until := func(fn func() bool) { t.Helper(); remoteJourneyUntil(t, []remoteJourneyShell{shell}, fn) }
+	say("Why does it fail? Fix it.")
+	until(func() bool { return len(service.with("Yes, I found the cause.")) == 1 })
+	if calls.Load() != 1 {
+		t.Fatal("the person waited for the next step")
+	}
+	step.Release()
+	until(func() bool { return len(service.with("The fix is ready.")) == 1 })
+	if !m.ws.AgentMgr().Node(id).IsActive() {
+		t.Fatal("the person waited for the end of the work")
+	}
+	end.Release()
+	until(func() bool { return !m.ws.AgentMgr().Node(id).IsActive() && !m.voice.waiting })
+	for _, words := range []string{"Yes, I found the cause.", "The fix is ready."} {
+		if got := service.with(words); len(got) != 1 {
+			t.Errorf("%q was given to the voice %d times", words, len(got))
+		}
+	}
+	if lost := service.with("no reply to read"); len(lost) != 0 {
+		t.Errorf("a false problem was spoken: %q", lost)
 	}
 }
 

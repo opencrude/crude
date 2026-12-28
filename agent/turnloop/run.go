@@ -704,7 +704,8 @@ steps:
 						"request_id": requestID, "turn_generation": a.TurnGeneration,
 					}})
 				},
-				completionRequestOptions{boundary: boundary, inputTokens: requestProjection, retryInterrupt: a.compactionWake(boundary), retryRouteChanged: routeWake, conversationID: sessionID, codexVideo: videoApp},
+				completionRequestOptions{boundary: boundary, inputTokens: requestProjection, retryInterrupt: a.compactionWake(boundary), retryRouteChanged: routeWake, conversationID: sessionID, codexVideo: videoApp,
+					textEnded: func() { emit(AgentEvent{Type: "stream_text_end"}) }},
 			)
 			if watchRuntime {
 				close(watchStop)

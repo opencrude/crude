@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"crude/agent/prompt"
+	"crude/internal/audio"
 	"crude/types/voicelink"
 )
 
@@ -188,4 +189,44 @@ func TestInterruptedWordsAreNotSavedAgain(t *testing.T) {
 			t.Fatalf("saved %q", saved)
 		}
 	})
+}
+
+// The person silences the voice while a result waits for a quiet moment. An
+// interruption by the person's own words is no such order.
+func TestHushDropsWhatStillWaits(t *testing.T) {
+	const one, two = "The build passed.", "The next check failed."
+	for name, c := range map[string]struct {
+		last []voicelink.Up
+		said string
+	}{
+		"hush":                {[]voicelink.Up{{Cancel: true, Hush: true}}, ""},
+		"hush, then new work": {[]voicelink.Up{{Cancel: true, Hush: true}, {Interim: two}}, two},
+		"barge-in":            {[]voicelink.Up{{Cancel: true}}, one},
+		"a second message":    {[]voicelink.Up{{Interim: two}}, one + "\n\n" + two},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := startTrace(t, TranscriptionOptions{})
+				defer s.stop()
+				s.request("task", "Run the build.")
+				advance(time.Second)
+				id := s.accepted()
+				s.command(voicelink.Up{Audio: audio.Bytes(make([]int16, audio.LinkRate/2))})
+				for range 10 {
+					s.command(voicelink.Up{Audio: audio.Bytes(sine(480))})
+					advance(audio.FrameDuration)
+				}
+				s.command(voicelink.Up{Interim: one})
+				s.command(voicelink.Up{CallID: id})
+				for _, m := range c.last {
+					s.command(m)
+				}
+				advance(2 * time.Second)
+				told := strings.Join(spokenTo(s), " ")
+				if c.said == "" && told != "" || !strings.Contains(told, c.said) || strings.Count(told, one) > 1 {
+					t.Fatalf("the voice was told %q, want %q", told, c.said)
+				}
+			})
+		})
+	}
 }

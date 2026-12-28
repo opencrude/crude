@@ -26,17 +26,17 @@ type talkTrace struct {
 	calls                         []*voicelink.Call
 	submitted                     time.Time
 	notices, spoken               []string
-	sendMu                        sync.Mutex
+	mu                            sync.Mutex
 	outgoing                      []map[string]any
 	frames, interruptions, pauses int
 	done                          chan error
 	stop                          context.CancelFunc
 }
 
-// A virtual clock orders timers, not reads of the service's send log.
+// Virtual time orders timers, not access to the request and response logs.
 func (s *talkTrace) sent() []map[string]any {
-	s.sendMu.Lock()
-	defer s.sendMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return slices.Clone(s.outgoing)
 }
 
@@ -44,13 +44,15 @@ func startTrace(t *testing.T, opts TranscriptionOptions) *talkTrace {
 	ctx, stop := context.WithCancel(t.Context())
 	s := &talkTrace{t: t, r: &realtime{dialect: dialectLive, events: make(chan Event, 32), done: make(chan struct{})}, up: make(chan voicelink.Up, 16), done: make(chan error, 1), stop: stop}
 	s.r.send = func(_ context.Context, m map[string]any) error {
-		s.sendMu.Lock()
+		s.mu.Lock()
 		s.outgoing = append(s.outgoing, m)
-		s.sendMu.Unlock()
+		s.mu.Unlock()
 		return nil
 	}
 	go func() {
 		s.done <- RunRealtime(ctx, s.r, s.up, func(m voicelink.Down) error {
+			s.mu.Lock()
+			defer s.mu.Unlock()
 			if m.Call != nil {
 				s.calls = append(s.calls, m.Call)
 				s.submitted = time.Now()
@@ -98,6 +100,8 @@ func (s *talkTrace) output(text string) {
 func (s *talkTrace) expect(want ...string) {
 	s.t.Helper()
 	synctest.Wait()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	var got []string
 	for _, c := range s.calls {
 		got = append(got, c.Request)
@@ -108,13 +112,17 @@ func (s *talkTrace) expect(want ...string) {
 }
 func (s *talkTrace) quiet() {
 	s.t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if len(s.spoken) != 0 || s.frames != 0 {
 		s.t.Fatalf("unexpected speech %q (%d frames)", s.spoken, s.frames)
 	}
 }
 func (s *talkTrace) accepted() string {
 	s.t.Helper()
+	s.mu.Lock()
 	id := s.calls[len(s.calls)-1].CallID
+	s.mu.Unlock()
 	s.command(voicelink.Up{Admitted: id})
 	return id
 }

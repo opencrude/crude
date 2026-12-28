@@ -16,10 +16,11 @@ import (
 // spent waiting for work. Only enabled for an audio-capable agent with consent.
 // The capture goroutine owns Push; snapshot detaches the samples before I/O.
 type callerAudio struct {
-	mu      sync.Mutex
-	segment *audio.Segmenter
-	samples []int16
-	tooLong bool
+	mu       sync.Mutex
+	segment  *audio.Segmenter
+	samples  []int16
+	tooLong  bool
+	boundary int // completed speech before an overlapping phrase
 }
 
 func (a *callerAudio) save(s audio.Segment) {
@@ -29,6 +30,7 @@ func (a *callerAudio) save(s audio.Segment) {
 	if len(a.samples)+len(s.Audio) > audio.SamplesIn(10*time.Minute, audio.LinkRate) {
 		a.tooLong = true
 		a.samples = nil
+		a.boundary = 0
 		return
 	}
 	a.samples = append(a.samples, s.Audio...)
@@ -49,9 +51,24 @@ func (a *callerAudio) push(samples []int16) {
 	}
 }
 
+// Leave the open phrase for the following transcript and recording.
+func (a *callerAudio) split() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.segment != nil && a.segment.Active() && len(a.samples) != 0 {
+		a.boundary = len(a.samples)
+	}
+}
+
 func (a *callerAudio) take() audio.Clip {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.boundary > 0 {
+		end := a.boundary
+		clip := audio.Clip{Samples: a.samples[:end:end], Rate: audio.LinkRate}
+		a.samples, a.boundary = a.samples[end:], 0
+		return clip
+	}
 	if a.segment != nil {
 		a.save(a.segment.End())
 	}
@@ -339,6 +356,12 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				return err
 			}
 		case m := <-control:
+			if m.Hush {
+				reply.interim, reply.recoverText = nil, ""
+				if reply.pending != nil {
+					reply.pending = &voicelink.Up{CallID: reply.pending.CallID} // closes the request
+				}
+			}
 			switch {
 			case m.Cancel:
 				if reply.cutReport.text != "" {

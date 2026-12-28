@@ -944,6 +944,9 @@ func (d *openAIResponsesStreamDecoder) decodeOutputItem(index int, raw json.RawM
 			return StreamUpdate{}, nil
 		}
 		return update, nil
+	case "message":
+		update.ContentDone = done
+		return update, nil
 	default:
 		return update, nil
 	}

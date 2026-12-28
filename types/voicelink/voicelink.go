@@ -91,6 +91,9 @@ type Up struct {
 	// reply the person heard.
 	Cancel   bool  `json:"cancel,omitempty"`
 	PlayedMS int64 `json:"played_ms,omitempty"`
+	// Hush comes with Cancel when the person asked for silence. What still
+	// waits to be said then stays in the chat.
+	Hush bool `json:"hush,omitempty"`
 	// Commit ends the person's turn with push to talk.
 	Commit bool `json:"commit,omitempty"`
 	// CallID and Output answer a Down.Call with the agent's reply. Output

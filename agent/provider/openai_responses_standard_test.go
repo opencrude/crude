@@ -396,3 +396,40 @@ func TestOpenAIResponsesRejectsUnsupportedImage(t *testing.T) {
 		t.Fatal("expected unsupported image error")
 	}
 }
+
+// A reader of the text must not wait for the tool call that follows it.
+func TestStreamTellsWhenTheTextEnded(t *testing.T) {
+	for name, c := range map[string]struct {
+		decoder StreamDecoder
+		events  []string
+	}{
+		"responses": {(&OpenAIResponsesStandard{}).NewStreamDecoder(), []string{
+			`{"type":"response.output_item.added","output_index":0,"item":{"id":"m","type":"message","role":"assistant","content":[]}}`,
+			`{"type":"response.output_text.delta","output_index":0,"delta":"I found it."}`,
+			`{"type":"response.output_item.done","output_index":0,"item":{"id":"m","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"I found it."}]}}`,
+			`{"type":"response.output_item.added","output_index":1,"item":{"id":"f","type":"function_call","call_id":"c","name":"read_file","arguments":""}}`,
+		}},
+		"messages": {(&AnthropicStandard{}).NewStreamDecoder(), []string{
+			`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"I found it."}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"c","name":"read_file","input":{}}}`,
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var ended []int
+			for i, data := range c.events {
+				update, err := c.decoder.Decode(StreamEvent{Data: []byte(data)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if update.ContentDone {
+					ended = append(ended, i)
+				}
+			}
+			if len(ended) != 1 || ended[0] != 2 {
+				t.Fatalf("the text ended at events %v, want 2", ended)
+			}
+		})
+	}
+}

@@ -92,6 +92,7 @@ type voiceFeature struct {
 	told     string
 	answered bool // the agent said something since the last spoken prompt
 	toldTurn uint64
+	toldText int // how much of told they heard
 	// asked is the request on the screen that the voice told the person about
 	// at askedAt.
 	// unread is what they said since, while its meaning is not known, and
@@ -982,11 +983,19 @@ func (m *App) voiceAnswers(messages *transcript.Conversation, generation uint64)
 // the running turn that can still grow waits. Cut text is never spoken.
 func (v *voiceFeature) unspoken(messages *transcript.Conversation, running uint64) string {
 	var words []string
+	// The model can go on in a message whose text had ended.
+	if more, whole := messages.MoreOfReply(v.told, v.toldText); strings.TrimSpace(more) != "" {
+		if !whole && v.toldTurn >= running {
+			return ""
+		}
+		v.toldText += len(more)
+		words = append(words, strings.TrimSpace(more))
+	}
 	for _, r := range messages.RepliesAfter(v.toldTurn, v.told) {
 		if over := r.Turn < running; !over && !r.Whole {
 			break
 		}
-		v.told, v.toldTurn = r.ID, r.Turn
+		v.told, v.toldTurn, v.toldText = r.ID, r.Turn, len(r.Text)
 		if !r.Incomplete {
 			words = append(words, r.Text)
 		}

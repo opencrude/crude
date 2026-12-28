@@ -93,3 +93,39 @@ func TestTextCompleteWhenNothingCanGrowIt(t *testing.T) {
 		}
 	}
 }
+
+// The service closes a text long before the next content shows that it ended,
+// also in another window. More text can still join the same message.
+func TestTextEndsBeforeTheNextContent(t *testing.T) {
+	source, replica := New(), New()
+	source.BeginTurn(conversation.TurnIdentity{Generation: 1, ModelID: "claude-opus-5-6"})
+	check := func(step string, whole bool, text, more string) {
+		t.Helper()
+		if err := replica.InstallDelta(source.ChangesSince(replica.Version())); err != nil {
+			t.Fatal(err)
+		}
+		for name, c := range map[string]*Conversation{"owner": source, "remote window": replica} {
+			replies := c.RepliesAfter(1, "")
+			if len(replies) != 1 || replies[0].Text != text || replies[0].Whole != whole {
+				t.Fatalf("%s, %s: %+v", step, name, replies)
+			}
+			if got, ended := c.MoreOfReply(replies[0].ID, len("I found it.")); got != more || more != "" && ended != whole {
+				t.Fatalf("%s, %s: more %q, ended %v", step, name, got, ended)
+			}
+			if c.TextComplete(replies[0].ID) {
+				t.Fatalf("%s, %s: a message that can grow is complete", step, name)
+			}
+		}
+	}
+	source.EnsureAssistant()
+	source.AppendToken("I found it.")
+	check("text arrives", false, "I found it.", "")
+	source.EndText()
+	check("the text ended", true, "I found it.", "")
+	source.EnsureAssistant()
+	source.AppendToken(" I fix it now")
+	check("the model goes on", false, "I found it. I fix it now", " I fix it now")
+	source.AppendToken(".")
+	source.EndText()
+	check("it ended again", true, "I found it. I fix it now.", " I fix it now.")
+}

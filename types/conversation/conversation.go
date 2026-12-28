@@ -76,6 +76,7 @@ type Message struct {
 	Incomplete             bool              `json:"incomplete,omitempty"`
 	IncompleteReason       string            `json:"incomplete_reason,omitempty"`
 	TextComplete           bool              `json:"text_complete,omitempty"` // a whole reply: its text does not grow
+	TextEnd                int               `json:"text_end,omitempty"`      // length of the text when the service last closed it
 	SubPaneID              string            `json:"sub_pane_id,omitempty"`
 	PermTag                string            `json:"perm_tag,omitempty"`
 	PendingSteering        bool              `json:"pending_steering,omitempty"`

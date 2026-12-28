@@ -1072,7 +1072,9 @@ func (d *anthropicStreamDecoder) stopBlock(index int) (StreamUpdate, error) {
 		if err != nil {
 			return StreamUpdate{}, fmt.Errorf("encode Anthropic text block: %w", err)
 		}
-		return anthropicProviderItemUpdate(state.Type, raw), nil
+		update := anthropicProviderItemUpdate(state.Type, raw)
+		update.ContentDone = true
+		return update, nil
 	case "thinking":
 		raw, err := json.Marshal(map[string]any{
 			"type":      "thinking",

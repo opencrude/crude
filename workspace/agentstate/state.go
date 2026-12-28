@@ -420,6 +420,9 @@ func (a *State) ApplyEvent(evt Event) Effects {
 			a.LastTokenTime = time.Now()
 		}
 
+	case "stream_text_end":
+		target.EndText()
+
 	case "tool_call_streaming":
 		a.Running = true
 		a.Thinking = true

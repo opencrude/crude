@@ -293,10 +293,10 @@ func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up,
 	if options.Keep != nil {
 		capture = &callerAudio{}
 		if !options.PushToTalk {
-			capture.segment = audio.NewSegmenter(audio.LinkRate, audio.Turns{Shortest: 60 * time.Millisecond})
+			capture.segment = audio.NewSegmenter(audio.LinkRate, audio.Turns{Shortest: 60 * time.Millisecond, Silence: joinSpeech})
 		}
 	}
-	options.pending = &pendingSpeech{wake: make(chan struct{}, 1), manual: options.PushToTalk}
+	options.pending = &pendingSpeech{capture: capture, wake: make(chan struct{}, 1), manual: options.PushToTalk}
 	control := make(chan voicelink.Up)
 	broken := make(chan error, 1)
 	options.speech = &speechClock{start: time.Now()}

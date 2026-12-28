@@ -18,8 +18,9 @@ const (
 )
 
 type micFrame struct {
-	pcm []int16
-	at  time.Time // zero for silence and for the end of a push-to-talk turn
+	pcm      []int16
+	restored bool
+	at       time.Time // zero for silence and for the end of a push-to-talk turn
 }
 
 // The input worker owns the detector and timer. Only the conversation
@@ -34,7 +35,7 @@ type pendingSpeech struct {
 	manual, dropping           bool
 	ended, commitSent          bool
 	detector                   audio.Detector
-	recovered                  time.Time
+	capture                    *callerAudio
 }
 
 // pause is called before the lost connection is released for replacement.
@@ -42,7 +43,6 @@ func (b *pendingSpeech) pause() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.offline, b.playing, b.sent = true, false, 0
-	b.recovered = time.Time{}
 	b.commitSent = false
 }
 
@@ -79,14 +79,51 @@ func (b *pendingSpeech) acknowledge() time.Time {
 		return time.Time{}
 	}
 	b.commitSent = false
-	clear(b.frames[:b.sent])
-	b.frames = b.frames[b.sent:]
-	b.sent = 0
+	end := b.confirmed()
+	var at time.Time
+	for _, frame := range b.frames[:end] {
+		if frame.restored && !frame.at.IsZero() {
+			at = frame.at
+		}
+	}
+	if end < b.sent && b.capture != nil {
+		b.capture.split()
+	}
+	clear(b.frames[:end])
+	b.frames = b.frames[end:]
+	b.sent -= end
 	b.quiet = min(b.quiet, len(b.frames))
 	b.overflow = false
-	at := b.recovered
-	b.recovered = time.Time{}
 	return at
+}
+
+// A final can arrive in the middle of the next phrase. A service clock
+// is not a microphone position. Keep the open phrase with its lead-in,
+// but never rewind a completed request or an explicit push-to-talk turn.
+func (b *pendingSpeech) confirmed() int {
+	if b.manual {
+		return b.sent
+	}
+	const pause = int(joinSpeech / audio.FrameDuration)
+	start := b.sent
+	for start > 0 && b.frames[start-1].at.IsZero() {
+		start--
+	}
+	if start == 0 || b.sent-start >= pause {
+		return b.sent
+	}
+	quiet := 0
+	for i := start - 1; i >= 0; i-- {
+		if b.frames[i].at.IsZero() {
+			quiet++
+			continue
+		}
+		if quiet >= pause {
+			return i + 1
+		}
+		quiet = 0
+	}
+	return b.sent
 }
 
 // keep returns true if the packet must wait for the replacement path.
@@ -155,7 +192,7 @@ func (b *pendingSpeech) keep(samples []int16) bool {
 	}
 	if len(b.frames) >= retryFrames {
 		b.overflow = true
-		if !b.playing || b.sent == 0 {
+		if b.sent == 0 {
 			return wait
 		}
 		b.frames[0] = micFrame{}
@@ -181,11 +218,9 @@ func (b *pendingSpeech) next() (micFrame, bool) {
 		b.playing = false
 		return micFrame{}, false
 	}
+	b.frames[b.sent].restored = true
 	frame := b.frames[b.sent]
 	b.sent++
-	if !frame.at.IsZero() {
-		b.recovered = frame.at
-	}
 	if len(frame.pcm) == 0 {
 		b.commitSent = true
 	}

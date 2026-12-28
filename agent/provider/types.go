@@ -632,14 +632,17 @@ type StreamUpdate struct {
 	ReplaceProviderItems bool
 	CheckpointUsage      *TokenUsage
 	ContentDelta         string
-	Reasoning            []reasoning.Delta
-	ToolCalls            []ToolCallDelta
-	FinishReason         string
-	Usage                *TokenUsage
-	ProviderItems        []Item
-	ContinuationID       string
-	ContinuationReason   string
-	Done                 bool
+	// ContentDone means that the service closed the text it wrote. More work
+	// of the same response, such as a tool call, can take long after it.
+	ContentDone        bool
+	Reasoning          []reasoning.Delta
+	ToolCalls          []ToolCallDelta
+	FinishReason       string
+	Usage              *TokenUsage
+	ProviderItems      []Item
+	ContinuationID     string
+	ContinuationReason string
+	Done               bool
 }
 
 func (u StreamUpdate) ReasoningText() string {

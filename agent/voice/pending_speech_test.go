@@ -28,7 +28,7 @@ func (l *listeningLine) Append(samples []int16) error {
 func (l *listeningLine) Commit() error { l.commits++; return nil }
 
 func TestTalkCrossesLoss(t *testing.T) {
-	for _, name := range []string{"still-talking", "manual-send-offline", "silent", "too-long", "second-loss", "empty-final", "manual-early-final"} {
+	for _, name := range []string{"still-talking", "manual-send-offline", "silent", "too-long", "second-loss", "empty-final", "manual-early-final", "late-final", "late-in-pause", "same-request"} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				first := newWireConv()
@@ -95,6 +95,21 @@ func TestTalkCrossesLoss(t *testing.T) {
 				if manual {
 					command(voicelink.Up{Commit: true})
 				}
+				late := strings.HasPrefix(name, "late-")
+				if name == "same-request" {
+					speak(0, 30)
+					speak(14000, 20)
+					speak(0, 30)
+				}
+				if late {
+					first.events <- Event{Kind: EventHeard, Text: "First task."}
+					synctest.Wait()
+					speak(0, 30)
+					speak(7000, 20) // B has begun before A's final arrives.
+					if name == "late-in-pause" {
+						speak(0, 8)
+					}
+				}
 				if name == "empty-final" {
 					first.events <- Event{Kind: EventHeard, ItemID: "a", Text: "First task."}
 					first.events <- Event{Kind: EventSpeechStopped, ItemID: "a"}
@@ -108,8 +123,10 @@ func TestTalkCrossesLoss(t *testing.T) {
 					t.Fatal("first task did not start")
 				}
 				command(voicelink.Up{Admitted: requests[0].CallID})
-				speak(0, 25)
-				if name != "silent" {
+				if !late {
+					speak(0, 25)
+				}
+				if name != "silent" && !late {
 					speak(7000, 20)
 					first.events <- Event{Kind: EventHeard, Text: "This", Final: name == "manual-early-final"}
 					synctest.Wait()
@@ -170,7 +187,7 @@ func TestTalkCrossesLoss(t *testing.T) {
 				if len(requests) != 2 || requests[0].Ago != 0 || requests[1].Ago < 2*time.Second || requests[1].Request != "This is the next task." || requests[1].Voice != "recording" {
 					t.Fatalf("lost or repeated request: %+v", requests)
 				}
-				if len(clips) != 2 || !slices.Contains(clips[1], int16(7000)) || !slices.Contains(clips[1], int16(8000)) || slices.Contains(clips[1], int16(15000)) {
+				if len(clips) != 2 || slices.Contains(clips[0], int16(7000)) || !slices.Contains(clips[0], int16(15000)) || !slices.Contains(clips[1], int16(7000)) || !slices.Contains(clips[1], int16(8000)) || slices.Contains(clips[1], int16(15000)) {
 					t.Fatalf("lost or repeated request/recording: %d requests, %d recordings", len(requests), len(clips))
 				}
 				if len(notices) != 0 || len(second.log()) != 0 {

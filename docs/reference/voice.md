@@ -76,7 +76,8 @@ not the opening cue or the reply before it.
 
 Work reports wait for 700 ms of quiet. After a false interruption, replay
 a report cut in its first two seconds. Later, use completed spoken sentences
-to find where to resume. New words and **Hush** take precedence. These
+to find where to resume. New words and **Hush** take precedence. After
+**Hush** (`Up.Hush`), a report that still waits stays in the chat only. These
 choices adapt [Jarvis §3.3.1](https://arxiv.org/abs/2610.07506) for one
 caller. They do not classify short words as listening sounds by spelling.
 
@@ -333,9 +334,11 @@ not a spoken report. A cancelled step does not count as completed work.
 From the first spoken request to the end of the call, the voice also says
 each message that the agent writes (`voiceFeature.unspoken`):
 
-- A message is spoken when its text is whole, while the work goes on. It goes
-  as `Up.Interim`, so the return address of the request stays open for the
-  result. Each message is spoken once. A cut message is not spoken.
+- A message is spoken when the service closes its text, while the work goes on
+  (`stream_text_end`, `Conversation.EndText`). The next tool call can take ten
+  seconds more. Text that the model still adds to the message is spoken after
+  it. It goes as `Up.Interim`, so the return address of the request stays open
+  for the result. Each message is spoken once. A cut message is not spoken.
 - The same is true for a later turn, for example after a background command
   or a typed message.
 - What the person types during the call goes to the live model as a silent

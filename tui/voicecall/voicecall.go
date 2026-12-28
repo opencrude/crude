@@ -715,7 +715,7 @@ func (c *Call) Hush() {
 	status := c.status
 	c.mu.Unlock()
 	played := device.Stop()
-	c.send(voicelink.Up{Cancel: true, PlayedMS: played.Milliseconds()})
+	c.send(voicelink.Up{Cancel: true, Hush: true, PlayedMS: played.Milliseconds()})
 	c.update(status)
 }
 

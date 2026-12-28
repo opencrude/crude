@@ -460,6 +460,18 @@ func (c *Conversation) AppendToken(token string) {
 	c.commitText(last, offset)
 }
 
+// EndText marks the streamed text so far as whole. The model can work on for
+// seconds before the next content shows it, and it can still write more.
+func (c *Conversation) EndText() {
+	if c == nil {
+		return
+	}
+	if last := c.lastNonPending(); c.openAssistant(last) && last.TextEnd != len(last.Content) {
+		last.TextEnd = len(last.Content)
+		c.commitChange(last)
+	}
+}
+
 // BeginResponse fences later tokens to a new provider response.
 func (c *Conversation) BeginResponse(id string) {
 	if c != nil && (id == "" || id != c.responseID) {
@@ -766,8 +778,20 @@ func (c *Conversation) AssistantText(generation uint64) (all, last string) {
 type Reply struct {
 	ID, Text string
 	Turn     uint64
-	// Whole means that the text cannot grow. A cut reply is Incomplete.
+	// Whole means that the text ended. A cut reply is Incomplete.
 	Whole, Incomplete bool
+}
+
+// MoreOfReply returns what message id got after offset, and if that text ended.
+func (c *Conversation) MoreOfReply(id string, offset int) (string, bool) {
+	if c == nil || c.byID[id] == nil || len(c.byID[id].Content) <= offset {
+		return "", true
+	}
+	return c.byID[id].Content[offset:], c.textEnded(c.byID[id])
+}
+
+func (c *Conversation) textEnded(m *conversation.Message) bool {
+	return m.TextEnd == len(m.Content) || c.TextComplete(m.InternalID)
 }
 
 // RepliesAfter returns the assistant's messages after message id, in order.
@@ -784,7 +808,7 @@ func (c *Conversation) RepliesAfter(generation uint64, id string) []Reply {
 		if message.TurnGeneration == 0 || message.Role != conversation.RoleAssistant || message.Content == "" {
 			continue
 		}
-		replies = append(replies, Reply{ID: message.InternalID, Text: message.Content, Turn: message.TurnGeneration, Whole: c.TextComplete(message.InternalID), Incomplete: message.Incomplete})
+		replies = append(replies, Reply{ID: message.InternalID, Text: message.Content, Turn: message.TurnGeneration, Whole: c.textEnded(message), Incomplete: message.Incomplete})
 	}
 	slices.Reverse(replies)
 	return replies

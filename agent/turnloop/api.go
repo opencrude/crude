@@ -167,6 +167,7 @@ type completionRequestOptions struct {
 	// flight); the request then returns provider.ErrRetryWaitInterrupted.
 	retryInterrupt    <-chan struct{}
 	retryRouteChanged <-chan struct{}
+	textEnded         func() // the text so far is whole; tool calls can follow
 }
 
 func (a *Agent) completeStreamWithOptions(
@@ -269,7 +270,7 @@ func (a *Agent) completeStreamWithOptions(
 
 	result, consumeErr := a.consumeStream(
 		ctx, client, &req, &prefixHash, streamStart,
-		emit, emitThinking, onToolCallStart, onToolCallDelta,
+		emit, emitThinking, onToolCallStart, onToolCallDelta, requestOptions.textEnded,
 	)
 	if requestOptions.boundary == nil && consumeErr != nil && !result.hasOutput() && ctx.Err() == nil {
 		if portable, ok := a.Provider.RecoverNativeReplay(msgs, consumeErr); ok {
@@ -385,6 +386,7 @@ func (a *Agent) consumeStream(
 	emitThinking func(reasoning.Delta),
 	onToolCallStart func(string, string, string),
 	onToolCallDelta func(string, string, string, string),
+	textEnded func(),
 ) (result completionResult, err error) {
 	var content strings.Builder
 	var trace string
@@ -522,6 +524,9 @@ func (a *Agent) consumeStream(
 			if emit != nil {
 				emit(update.ContentDelta)
 			}
+		}
+		if update.ContentDone && content.Len() > 0 && textEnded != nil {
+			textEnded()
 		}
 		for _, delta := range update.ToolCalls {
 			if !reasoningStarted.IsZero() && reasoningEnded.IsZero() {
