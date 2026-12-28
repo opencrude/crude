@@ -19,6 +19,19 @@ If the request has "items", return {"items":["..."]} with one text for each ques
 
 Return only the JSON object.`
 
+// VoiceStopSystem lets a small model hear a stop while the agent works. The
+// agent itself reads new words only between two steps, and a step can edit.
+const VoiceStopSystem = `A person talks with a coding agent by voice while the agent works. Decide if their words tell it to stop or hold the work that runs now.
+"said" is a speech transcript. It can have recognition mistakes, fillers and corrections. The last correction counts. "heard" is what the agent said aloud just before. "work" is what the agent does now.
+
+Return {"stop":true} when they want that work to end, pause or wait now, also for a moment, or when they want nothing changed until they say so.
+Return {"stop":false} for everything else: a question, a remark, a new or changed task, another order of the tasks, a task to leave out that does not run now, words that only stop the speech, words to somebody else, or a request to go on.
+
+Return only the JSON object.`
+
+// VoiceStopped goes with spoken words that stopped the work.
+const VoiceStopped = "With these words they stopped your work, and Crude ended the run. Do not go on with it until they ask. First tell them in one or two sentences what you had changed and what is only half done. Read the project state if you do not know it, but change nothing. Then answer what else they said."
+
 // VoiceAnswerRequest writes the request and the words for VoiceAnswerSystem.
 func VoiceAnswerRequest(question any) string {
 	raw, err := json.Marshal(question)

@@ -1,12 +1,15 @@
 package voice
 
 import (
+	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"crude/agent/prompt"
 	"crude/types/voicelink"
 )
 
@@ -70,6 +73,119 @@ func TestEmptyResultClosesTheRequestSilently(t *testing.T) {
 		advance(30 * time.Second)
 		if slices.ContainsFunc(s.notices, func(n string) bool { return n != "" }) {
 			t.Errorf("false problem: %q", s.notices)
+		}
+	})
+}
+
+// A live model acts on speakable text. When Crude closed a hand-off with it,
+// the model made the same hand-off again, every two seconds. A close is only a
+// note, so one question stays one hand-off.
+func TestClosedCallDoesNotStartTheNext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := startTrace(t, TranscriptionOptions{})
+		defer s.stop()
+		repeats := 0
+		send := s.r.send
+		s.r.send = func(ctx context.Context, m map[string]any) error {
+			if m["channel"] == channelSpeak && m["delegation_item_id"] != nil && repeats < 20 {
+				repeats++
+				id := "again-" + strconv.Itoa(repeats)
+				go s.r.emit(Event{Kind: EventCall, Name: prompt.VoiceDelegateTool, CallID: id})
+			}
+			return send(ctx, m)
+		}
+		s.request("a", "Why does it fail?")
+		advance(time.Second)
+		s.accepted()
+		s.request("b", "Is it the cache?")
+		advance(time.Second)
+		s.accepted()
+		s.delegate("twice")
+		advance(10 * time.Second)
+		s.expect("Why does it fail?", "Is it the cache?")
+		if repeats != 0 {
+			t.Fatalf("a closed hand-off came back %d times", repeats)
+		}
+		closed := map[any]bool{}
+		for _, m := range s.sent() {
+			closed[m["delegation_item_id"]] = true
+		}
+		if !closed["work-a"] || !closed["twice"] || closed["work-b"] {
+			t.Fatalf("closed hand-offs: %v", closed)
+		}
+	})
+}
+
+// Other realtime services speak only after response.create. A close must not
+// ask for a reply.
+func TestClosedCallAsksForNoReply(t *testing.T) {
+	var sent []string
+	r := &realtime{send: func(_ context.Context, m map[string]any) error { sent = append(sent, m["type"].(string)); return nil }}
+	if err := r.Settle("one", prompt.VoiceSuperseded); err != nil || !slices.Equal(sent, []string{"conversation.item.create"}) {
+		t.Fatalf("sent %q, %v", sent, err)
+	}
+}
+
+// The person speaks while the last step of the work ends. Its result uses the
+// return address of the new request. The reply to that request must still be
+// heard, and a reply to an older one must not.
+func TestReplyAfterTheResultOfEarlierWorkIsSpoken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := startTrace(t, TranscriptionOptions{})
+		defer s.stop()
+		say := func(id, words string) {
+			s.command(voicelink.Up{CallID: id, Output: words})
+			advance(time.Second)
+			s.event(Event{Kind: EventSaid, Text: words, Final: true})
+			s.event(Event{Kind: EventAudio, Audio: sine(480)})
+			s.event(Event{Kind: EventReplyDone})
+			advance(time.Second)
+		}
+		s.request("a", "Fix the cache.")
+		advance(time.Second)
+		first := s.accepted()
+		s.request("b", "And the title?")
+		advance(time.Second)
+		second := s.accepted()
+		say(second, "The cache is fixed.")
+		say(second, "The title is fine.")
+		say(first, "An old reply.")
+		all := strings.Join(spokenTo(s), "\n")
+		if !strings.Contains(all, "The cache is fixed.") || !strings.Contains(all, "The title is fine.") || strings.Contains(all, "An old reply.") {
+			t.Fatalf("spoken: %q", all)
+		}
+	})
+}
+
+// The voice begins, the person goes on, and the voice says something else. The
+// service then sends one caption with both parts. The chat keeps each once.
+func TestInterruptedWordsAreNotSavedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var saved []string
+		s := startTrace(t, TranscriptionOptions{Record: func(_ context.Context, lines []voicelink.Line, _ string) error {
+			for _, line := range lines {
+				saved = append(saved, strings.TrimSpace(line.Text))
+			}
+			return nil
+		}})
+		defer s.stop()
+		s.partial("", "Give me the short version")
+		s.event(Event{Kind: EventSaid, Text: "I\u2019m"})
+		s.event(Event{Kind: EventAudio, Audio: sine(480)})
+		s.partial("", ". What works again?")
+		s.delegate("work")
+		s.event(Event{Kind: EventSaid, Text: "Let me"})
+		s.final("", "Give me the short version. What works again?")
+		s.event(Event{Kind: EventAudio, Audio: sine(480)})
+		s.event(Event{Kind: EventSaid, Text: " check."})
+		s.event(Event{Kind: EventSaid, Text: "I\u2019mLet me check.", Final: true, Replace: true})
+		s.event(Event{Kind: EventReplyDone})
+		advance(time.Second)
+		s.accepted()
+		advance(time.Second)
+		all := strings.Join(saved, "|")
+		if strings.Count(all, "I\u2019m") != 1 || strings.Count(all, "Let me check.") != 1 {
+			t.Fatalf("saved %q", saved)
 		}
 	})
 }

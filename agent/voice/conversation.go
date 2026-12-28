@@ -58,6 +58,9 @@ type Conversation interface {
 	Note(text string) error
 	// Answer returns a function call's result and asks the model to go on.
 	Answer(callID, output string) error
+	// Settle closes a call that needs no spoken result. The model only knows
+	// note. Spoken, it would answer the note and make the same call again.
+	Settle(callID, note string) error
 	// Events delivers what happens in the conversation. It closes after
 	// EventClosed.
 	Events() <-chan Event

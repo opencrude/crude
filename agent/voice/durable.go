@@ -279,24 +279,36 @@ func (d *durable) wait(l *line, text string) bool {
 // Answer returns a result on the connection that asked for it. A hand-off of
 // an earlier one has no address any more, so its result becomes a report.
 func (d *durable) Answer(callID, output string) error {
-	d.mu.Lock()
-	l := d.line
-	var id string
-	var known bool
-	if l != nil {
-		id, known = l.calls[callID]
-		delete(l.calls, callID)
-	}
-	d.mu.Unlock()
-	if known {
+	if l, id := d.take(callID); l != nil {
 		if lost, err := l.check(l.Answer(id, output)); !lost {
 			return err
 		}
 	}
-	if output == prompt.VoiceSuperseded || output == prompt.VoiceRepeat || output == prompt.VoiceReported {
-		return nil // these only close an address
-	}
 	return d.Tell(output)
+}
+
+func (d *durable) Settle(callID, note string) error {
+	l, id := d.take(callID)
+	if l == nil {
+		return nil // the connection that asked is gone
+	}
+	_, err := l.check(l.Settle(id, note))
+	return err
+}
+
+// take returns the open connection that made the call and its own ID of it.
+func (d *durable) take(callID string) (*line, string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.line == nil {
+		return nil, ""
+	}
+	id, known := d.line.calls[callID]
+	if !known {
+		return nil, ""
+	}
+	delete(d.line.calls, callID)
+	return d.line, id
 }
 
 func (d *durable) answersOnly() bool { return d.silent }

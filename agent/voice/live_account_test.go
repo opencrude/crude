@@ -181,7 +181,7 @@ func TestLiveConversation(t *testing.T) {
 			}
 			conv, err := client.Converse(ctx, ConversationConfig{
 				Model:        model,
-				Instructions: prompt.VoiceConversation("Afolabi", "", time.Now()), Tools: []Tool{DelegateTool()}, Manual: manual,
+				Instructions: prompt.VoiceConversation("Afolabi", ""), Tools: []Tool{DelegateTool()}, Manual: manual,
 				History: []Line{{Text: "Run the tests."}, {Assistant: true, Text: "The tests are running."}},
 			})
 			if err != nil {

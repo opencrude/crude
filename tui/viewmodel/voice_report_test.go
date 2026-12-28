@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -422,5 +423,72 @@ func TestOneVoiceSpeaksForAnotherAgent(t *testing.T) {
 	}
 	if m.voice.call == nil || m.voice.agentID != id {
 		t.Error("the call moved to the other agent")
+	}
+}
+
+// asksForStop is the question if spoken words stop the running work.
+func asksForStop(r providersim.Request) bool { return strings.Contains(allText(r), `"work":`) }
+
+// The agent is in the middle of a long step. A spoken stop ends that step, so
+// its command does not run, and the agent then answers the words. Other words
+// reach the running work and do not end it.
+func TestVoiceStopsTheWork(t *testing.T) {
+	for _, stop := range []bool{true, false} {
+		t.Run(strconv.FormatBool(stop), func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "check.sh"), []byte("echo ran >> count.txt\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			words := "Also look at the title."
+			if stop {
+				words = "Whoa, hands off for a moment."
+			}
+			step := providersim.NewGate()
+			defer step.Release()
+			var calls atomic.Int32
+			var last atomic.Value
+			shell, id, service, say := liveCall(t, root, func(r providersim.Request) providersim.Turn {
+				all := allText(r)
+				switch {
+				case asksForStop(r):
+					return simulatedAnswer(fmt.Sprintf(`{"stop":%t}`, stop))
+				case calls.Add(1) == 1:
+					return simulatedTool("check", "execute_command", map[string]string{"command": "bash check.sh"}).WithGate(step)
+				}
+				last.Store(all)
+				return simulatedAnswer("This is my answer.")
+			})
+			m := shell.app
+			m.ws.SetYoloForAgent(id, true)
+			lab := &voiceAgentLab{t: t, shell: shell, app: m, id: id}
+			say("Run the check.")
+			lab.until("the long step", func() bool { return calls.Load() == 1 && m.ws.AgentMgr().Node(id).IsActive() && !m.voice.pending })
+			generation := m.ws.AgentMgr().Node(id).State.TurnIdentity.Generation
+			say(words)
+			if stop {
+				lab.until("the new turn", func() bool { return calls.Load() == 2 })
+			} else {
+				lab.until("the receipt", func() bool { return !m.voice.pending && m.voice.submission == 2 })
+				if calls.Load() != 1 || m.ws.AgentMgr().Node(id).State.TurnIdentity.Generation != generation {
+					t.Fatal("other words ended the work")
+				}
+			}
+			step.Release()
+			lab.until("the answer", func() bool {
+				return len(service.with("This is my answer.")) == 1 && !m.ws.AgentMgr().Node(id).IsActive() && !m.voice.waiting
+			})
+			_, err := os.Stat(filepath.Join(root, "count.txt"))
+			if ran := err == nil; ran == stop {
+				t.Errorf("the command of the step ran: %v", ran)
+			}
+			text, _ := last.Load().(string)
+			if strings.Count(text, words) != 1 || strings.Contains(text, "stopped your work") != stop {
+				t.Errorf("the agent got %q", text)
+			}
+			if wrong := append(service.with("no reply"), service.with("could not")...); len(wrong) != 0 {
+				t.Errorf("a false problem was spoken: %q", wrong)
+			}
+		})
 	}
 }

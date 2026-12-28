@@ -339,7 +339,7 @@ func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up,
 			case m.Typed != "":
 				err = conv.Note(prompt.VoiceTyped(m.Typed))
 			case m.Tell != "":
-				err = conv.Note(prompt.VoiceAgentProgress(m.Tell))
+				err = conv.Note(prompt.VoiceAgentProgress(m.Tell, options.speech.start, time.Now()))
 			default:
 				select {
 				case control <- m:

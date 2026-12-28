@@ -234,6 +234,9 @@ func TestVoiceLiveSteersRunningAgent(t *testing.T) {
 	var calls atomic.Int32
 	server := providersim.New(t)
 	server.Respond(func(req providersim.Request) providersim.Turn {
+		if asksForStop(req) {
+			return simulatedAnswer(`{"stop":false}`)
+		}
 		if calls.Add(1) == 1 {
 			return simulatedAnswer("Working on the original request.").WithGateAfter(chatFirstTextEvents, gate)
 		}
@@ -623,6 +626,9 @@ func TestVoiceSteeringAcrossToolCheckpoint(t *testing.T) {
 	var calls atomic.Int32
 	server := providersim.New(t)
 	server.Respond(func(req providersim.Request) providersim.Turn {
+		if asksForStop(req) {
+			return simulatedAnswer(`{"stop":false}`)
+		}
 		step := calls.Add(1)
 		var all strings.Builder
 		for _, m := range req.Messages {

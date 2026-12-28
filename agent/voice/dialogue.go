@@ -38,6 +38,9 @@ type dialogue struct {
 	seen     map[string]bool
 	recent   []string
 	oldest   int
+	// taken are the words of the open service turn that were handed over
+	// before its final caption, see take.
+	taken string
 }
 
 const (
@@ -49,6 +52,8 @@ const (
 	// A live call may ask before its final transcript (or never send a final).
 	// Wait only on an unfinished item; the microphone and speaker never wait.
 	transcriptGrace = 4 * time.Second
+	// The last captions of an utterance come up to half a second after it.
+	captionPause = 700 * time.Millisecond
 )
 
 func (d *dialogue) add(e Event) error {
@@ -58,6 +63,12 @@ func (d *dialogue) add(e Event) error {
 	}
 	if e.ItemID != "" && d.seen["item:"+e.ItemID] {
 		return nil
+	}
+	if !assistant && e.ItemID == "" && e.Final && d.taken != "" {
+		// This caption repeats the words that were already handed over. If it
+		// has other words for them, the captions since then are the rest.
+		e.Text, _ = cutSpoken(e.Text, d.taken)
+		d.taken = ""
 	}
 	i := slices.IndexFunc(d.turns, func(t utterance) bool { return !t.final && t.Assistant == assistant && t.id == e.ItemID })
 	if i < 0 {
@@ -150,6 +161,42 @@ func (d *dialogue) remember(key string) {
 		d.oldest = (d.oldest + 1) % recentIDs
 	}
 	d.seen[key] = true
+}
+
+// take ends a request whose final caption is still missing. A live service
+// sends that caption when its own turn starts. After "stop" it stays silent,
+// so its call for work, a quiet microphone and no more captions must be enough.
+func (d *dialogue) take() bool {
+	first, end := d.span()
+	if first == end || d.turns[first].address == "" {
+		return false
+	}
+	for _, t := range d.turns[first:end] {
+		if !t.final && t.id != "" {
+			return false // captions with an ID have their own final
+		}
+	}
+	for i := first; i < end; i++ {
+		if t := &d.turns[i]; !t.final {
+			t.final, t.active = true, false
+			d.taken += t.Text
+		}
+	}
+	return d.ready()
+}
+
+// cutSpoken returns the text after the words of prefix, whatever the space
+// between them.
+func cutSpoken(text, prefix string) (string, bool) {
+	rest := text
+	for word := range strings.FieldsSeq(prefix) {
+		after, ok := strings.CutPrefix(strings.TrimSpace(rest), word)
+		if !ok {
+			return "", false
+		}
+		rest = after
+	}
+	return strings.TrimSpace(rest), true
 }
 
 // span selects the oldest unresolved group, never the interruption after
@@ -440,7 +487,7 @@ func (d *dialogue) disconnect(ctx context.Context, o TranscriptionOptions, a *ca
 			clip.Rate = t.recording.Rate
 		}
 	}
-	d.waiting, d.answered, d.seen = "", false, nil
+	d.waiting, d.answered, d.seen, d.taken = "", false, nil, ""
 	d.recent, d.oldest = nil, 0
 	if o.Record != nil {
 		if err := o.record(ctx, lines, clip); err != nil {

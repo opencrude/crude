@@ -64,6 +64,8 @@ func (a *callerAudio) take() audio.Clip {
 // A result waiting for the microphone is not the reply already playing.
 type spokenReply struct {
 	turn, address                      string
+	latest                             string // the last request, also after its answer
+	result                             string // the last answer to it
 	pending                            *voicelink.Up
 	speaking, started, audible, report bool
 	cut                                bool // wait for a new final or work signal before playing after a cut
@@ -82,7 +84,9 @@ func (r *spokenReply) addReport(words string) {
 }
 
 func (r *spokenReply) queue(m voicelink.Up) {
-	if m.CallID != "" && r.turn != m.CallID {
+	// The run before can end first and answer the latest request, which then
+	// still gets its own reply. Only a reply to an older request is stale.
+	if m.CallID != "" && (r.latest != m.CallID || r.turn == "" && r.result == m.Output) {
 		return
 	}
 	if r.pending == nil || m.CallID != "" {
@@ -132,7 +136,7 @@ func (r *spokenReply) speak(conv Conversation, m *voicelink.Up) error {
 			if id == "" {
 				return nil
 			}
-			return conv.Answer(id, prompt.VoiceReported)
+			return conv.Settle(id, prompt.VoiceReported)
 		}
 		r.playing = reportProgress{text: words}
 	}
@@ -140,6 +144,7 @@ func (r *spokenReply) speak(conv Conversation, m *voicelink.Up) error {
 	r.speaking, r.started, r.audible, r.report = true, false, false, m.Text == ""
 	r.deadline = time.After(liveStart)
 	if m.CallID != "" {
+		r.result = m.Output
 		id := r.address
 		r.turn, r.address = "", ""
 		if id != "" {
@@ -155,8 +160,22 @@ func (r *spokenReply) stop() {
 	r.playing = reportProgress{}
 }
 
-// An interrupted ID-less stream may send its replacement transcript after
-// the next input. It can finish the old item, not start a new one.
+// afterCut returns a final caption without the words from before an
+// interruption, which are saved already. A service without item IDs sends them
+// again, alone or with what it said next. It is false when nothing new is left.
+func (r *spokenReply) afterCut(e Event) (Event, bool) {
+	if e.Kind != EventSaid || !e.Final || !e.Replace || e.ItemID != "" || r.interrupted == "" {
+		return e, true
+	}
+	rest, repeated := cutSpoken(e.Text, r.interrupted)
+	r.interrupted = ""
+	if !repeated {
+		return e, true
+	}
+	e.Text = rest
+	return e, r.started && rest != ""
+}
+
 func (r *spokenReply) play(e Event) bool {
 	switch e.Kind {
 	case EventSpeechStarted:
@@ -167,13 +186,6 @@ func (r *spokenReply) play(e Event) bool {
 		}
 		r.speaking = e.Final || !r.cut && r.pending == nil && e.Text != ""
 	case EventSaid, EventAudio:
-		if e.Kind == EventSaid && r.interrupted != "" {
-			old := r.interrupted
-			r.interrupted = ""
-			if e.ItemID == "" && e.Final && e.Replace && !r.started && strings.HasPrefix(strings.TrimSpace(e.Text), old) {
-				return false
-			}
-		}
 		if !r.speaking {
 			return false
 		}
@@ -227,7 +239,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 	var d dialogue
 	var reply spokenReply
 	var held playbackHold
-	var grace, boundary, tail, repair, resume <-chan time.Time
+	var grace, boundary, tail, repair, resume, caption <-chan time.Time
 	var committed, due, rechecked, offline bool
 	var paused, lastOnset time.Time
 	var workers sync.WaitGroup
@@ -260,7 +272,8 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				boundary = nil
 			}
 		}
-		if !reply.play(e) {
+		e, ok := reply.afterCut(e)
+		if !ok || !reply.play(e) {
 			return nil
 		}
 		if reply.report {
@@ -414,6 +427,16 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			if err := down(voicelink.Down{State: voicelink.StateListening, Notice: "Crude could not play the reply. Read it in chat."}); err != nil {
 				return err
 			}
+		case <-caption:
+			caption = nil
+			if quiet := options.speech.quietFor(); !committed && quiet < captionPause {
+				caption = time.After(captionPause - quiet)
+				continue
+			}
+			if d.take() {
+				grace = nil
+				due = true
+			}
 		case <-tail:
 			tail = nil
 			due = true
@@ -493,7 +516,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			case EventLost:
 				held = playbackHold{}
 				offline = true
-				grace, boundary, tail, repair, resume = nil, nil, nil, nil, nil
+				grace, boundary, tail, repair, resume, caption = nil, nil, nil, nil, nil, nil
 				reply.cutReport, reply.recoverText = reportProgress{}, ""
 				committed, due, rechecked = false, false, false
 				paused, lastOnset = time.Time{}, time.Time{}
@@ -528,7 +551,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 					continue
 				}
 				if !d.bind(e.CallID) {
-					if err := conv.Answer(e.CallID, prompt.VoiceSuperseded); err != nil {
+					if err := conv.Settle(e.CallID, prompt.VoiceSuperseded); err != nil {
 						return err
 					}
 					continue
@@ -542,6 +565,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				repair = nil
 				if !options.PushToTalk || committed {
 					grace = time.After(transcriptGrace)
+					caption = time.After(captionPause)
 				}
 			case EventSpeechStopped:
 				for i := d.cut; i < len(d.turns); i++ {
@@ -557,7 +581,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				// A service may signal before a delayed transcript, but an
 				// explicit *new* onset cannot be its source.
 				if e.Kind == EventSpeechStarted && d.waiting != "" {
-					if err := conv.Answer(d.waiting, prompt.VoiceSuperseded); err != nil {
+					if err := conv.Settle(d.waiting, prompt.VoiceSuperseded); err != nil {
 						return err
 					}
 					d.waiting = ""
@@ -569,6 +593,9 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 					d.capture(capture)
 				}
 				boundary, due = nil, false
+				if caption != nil {
+					caption = time.After(captionPause)
+				}
 				repair, rechecked = nil, false
 				tail = nil
 				if e.Kind == EventHeard && e.Text != "" {
@@ -651,12 +678,12 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 		clip := d.clip(first, end)
 		c := d.reserve()
 		if reply.address != "" {
-			if err := conv.Answer(reply.address, prompt.VoiceSuperseded); err != nil {
+			if err := conv.Settle(reply.address, prompt.VoiceSuperseded); err != nil {
 				return err
 			}
 		}
 		reply.pending = nil
-		reply.turn, reply.address = c.CallID, address
+		reply.turn, reply.address, reply.latest = c.CallID, address, c.CallID
 		committed, due, grace = false, false, nil
 		paused, lastOnset = time.Time{}, time.Time{}
 		if capture == nil {

@@ -492,13 +492,63 @@ func TestTalkLongPauseWithoutAnEndSignal(t *testing.T) {
 			t.Error("a pause was called a transcription failure", s.notices)
 		}
 		s.partial("", " Check the second pane instead.")
-		s.delegate("live")
-		advance(7 * time.Second)
 		s.expect()
-		s.final("", "")
+		s.delegate("live")
+		s.expect()
+		advance(captionPause)
+		s.expect("Hold on a moment. Check the second pane instead.")
+		s.final("", "Hold on a moment. Check the second pane instead.")
 		advance(time.Second)
 		s.expect("Hold on a moment. Check the second pane instead.")
 	})
+}
+
+// A live service sends the final caption with its own next words. After "stop"
+// it says nothing, so the caption came twelve seconds late, joined with the
+// next question. The agent worked on until then.
+func TestTalkStopDoesNotWaitForTheServiceToSpeak(t *testing.T) {
+	for name, last := range map[string]string{
+		"same words":  "Whoa, whoa, stop . Hands off for a moment  Did you touch anything yet",
+		"other words": "Woah, stop. Hands off for a moment. Did you touch anything yet",
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := startTrace(t, TranscriptionOptions{})
+				defer s.stop()
+				speak := func(words ...string) {
+					for _, word := range words {
+						for range 10 {
+							s.command(voicelink.Up{Audio: audio.Bytes(sine(audio.FrameSamples))})
+							advance(audio.FrameDuration)
+						}
+						s.partial("", word)
+					}
+				}
+				silent := func(d time.Duration) {
+					for range d / audio.FrameDuration {
+						s.command(voicelink.Up{Audio: audio.Bytes(make([]int16, audio.FrameSamples))})
+						advance(audio.FrameDuration)
+					}
+				}
+				silent(time.Second)
+				speak(" Whoa", ", whoa", ", stop", " ", ". Hands")
+				s.delegate("early") // it can ask before the person ends
+				speak(" off", " for", " a moment")
+				s.expect()
+				silent(time.Second)
+				s.expect("Whoa, whoa, stop . Hands off for a moment")
+				s.accepted()
+				silent(8 * time.Second)
+				speak(" Did", " you", " touch", " anything", " yet ")
+				s.delegate("next")
+				s.final("", last)
+				silent(time.Second)
+				if len(s.calls) != 2 || !strings.HasPrefix(s.calls[1].Request, "Did you touch anything yet") {
+					t.Fatalf("the next words became %+v", s.calls[1:])
+				}
+			})
+		})
+	}
 }
 
 func TestTalkAudioOnlyBackchannel(t *testing.T) {

@@ -385,13 +385,24 @@ func (r *realtime) Answer(callID, output string) error {
 	if r.dialect == dialectLive {
 		return r.appendContext(context.Background(), callID, channelSpeak, output)
 	}
-	if err := r.send(context.Background(), map[string]any{
-		"type": "conversation.item.create",
-		"item": map[string]any{"type": "function_call_output", "call_id": callID, "output": output},
-	}); err != nil {
+	if err := r.sendOutput(callID, output); err != nil {
 		return err
 	}
 	return r.respond()
+}
+
+func (r *realtime) sendOutput(callID, output string) error {
+	return r.send(context.Background(), map[string]any{
+		"type": "conversation.item.create",
+		"item": map[string]any{"type": "function_call_output", "call_id": callID, "output": output},
+	})
+}
+
+func (r *realtime) Settle(callID, note string) error {
+	if r.dialect == dialectLive {
+		return r.appendContext(context.Background(), callID, channelNote, note)
+	}
+	return r.sendOutput(callID, note)
 }
 
 func (r *realtime) Events() <-chan Event { return r.events }

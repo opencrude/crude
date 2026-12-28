@@ -137,9 +137,20 @@ signal to the open group of caller items. It does not use generated tool
 arguments as speech. A new onset can extend an unfinished request, but a
 reply separates the request from the caller's next interruption. An explicit
 push-to-talk Send uses the recorded turn. If the service neither answers nor
-asks for work, Crude prompts it once and offers recovery. A timer never turns
-a partial caption into a request. The speech clock protects unfinished words;
-steady room noise cannot hold a finished request indefinitely.
+asks for work, Crude prompts it once and offers recovery. The speech clock
+protects unfinished words; steady room noise cannot hold a finished request
+indefinitely.
+
+The ChatGPT service sends the final caption of the person together with its
+own next words. After "stop" it stays silent, so that caption can come many
+seconds late. A request is therefore also complete when the service asked for
+work, the microphone was quiet for 700 ms and no more captions came
+(`dialogue.take`). The late caption adds only the words after them. Without
+the service's request a partial caption never starts work.
+
+Crude closes a hand-off that needs no spoken result with
+`Conversation.Settle`. The model only knows that text. As speakable text it
+made the model ask for the same work again every two seconds.
 
 `Session.RecordVoiceDialogue` saves direct exchanges on idle and working
 roots. Chat rows and the model context commit in one transaction, by speaker,
@@ -314,6 +325,16 @@ each message that the agent writes (`voiceFeature.unspoken`):
 - The agent gets what the person says meanwhile at once, as a note to the
   running work, and reads it after the answer. If they say more before Crude
   read the first words, one reading takes all of them. So a correction wins.
+
+### Stop by voice
+
+A running agent takes new words only between two of its steps. One step can
+take a minute and edit files. So while the agent works, the Errand model first
+reads the words (`prompt.VoiceStopSystem`, at most eight seconds). If they stop
+or hold the work, Crude stops the run at once as the Stop button does. The
+words then start a new turn, in which the agent says what is changed and what
+is half done, and waits. All other words go to the running work. See
+`TestVoiceStopsTheWork`.
 
 ### One voice for several agents
 

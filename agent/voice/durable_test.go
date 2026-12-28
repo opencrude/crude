@@ -54,6 +54,7 @@ func (c *wireConv) Interrupt(time.Duration) error { return c.send("interrupt", "
 func (c *wireConv) Tell(text string) error        { return c.send("tell", text) }
 func (c *wireConv) Note(text string) error        { return c.send("note", text) }
 func (c *wireConv) Answer(id, out string) error   { return c.send("answer "+id, out) }
+func (c *wireConv) Settle(id, note string) error  { return c.send("settle "+id, note) }
 func (c *wireConv) Events() <-chan Event          { return c.events }
 func (c *wireConv) Close() error                  { c.once.Do(func() { close(c.events) }); return nil }
 
@@ -94,10 +95,10 @@ func TestDurableConversationOutlivesItsConnection(t *testing.T) {
 		if err := conv.Answer(call.CallID, "The test passes."); err != nil {
 			t.Fatal(err)
 		}
-		if err := conv.Answer(call.CallID, prompt.VoiceSuperseded); err != nil {
+		if err := conv.Settle(call.CallID, prompt.VoiceSuperseded); err != nil {
 			t.Fatal(err)
 		}
-		if err := conv.Answer(call.CallID, prompt.VoiceReported); err != nil {
+		if err := conv.Settle(call.CallID, prompt.VoiceReported); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(time.Second)
@@ -119,7 +120,7 @@ func TestDurableConversationOutlivesItsConnection(t *testing.T) {
 		}
 		_ = conv.Answer(call.CallID, "Old result.")
 		_ = conv.Answer(again.CallID, "New result.")
-		_ = conv.Answer(again.CallID, prompt.VoiceSuperseded)
+		_ = conv.Settle(again.CallID, prompt.VoiceSuperseded)
 		if got := second.log()[3:]; !slices.Equal(got, []string{"tell:Old result.", "answer item-1:New result."}) {
 			t.Fatalf("results went to %q", got)
 		}

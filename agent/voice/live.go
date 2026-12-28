@@ -179,6 +179,9 @@ func (l *live) Tell(text string) error { return l.content(text, true) }
 
 func (l *live) Note(text string) error { return l.content(text, false) }
 
+// Settle answers the call too: this service waits for each function result.
+func (l *live) Settle(callID, note string) error { return l.Answer(callID, note) }
+
 func (l *live) Answer(callID, output string) error {
 	l.mu.Lock()
 	name := l.names[callID]

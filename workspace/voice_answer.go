@@ -17,7 +17,7 @@ import (
 const voiceAnswerTime = 20 * time.Second
 
 // VoiceAnswerReader understands what the person said to a request that waits
-// for them. PrepareVoiceAnswer runs on the workspace's goroutine; Read only
+// for them, or to the work that runs. PrepareVoiceAnswer runs on the workspace's goroutine; Read only
 // makes the model request.
 type VoiceAnswerReader struct{ completer session.TextCompleter }
 
@@ -35,7 +35,11 @@ func (w *Workspace) PrepareVoiceAnswer() (VoiceAnswerReader, error) {
 func (r VoiceAnswerReader) Read(ctx context.Context, q voicelink.Question) (voicelink.Answer, error) {
 	ctx, cancel := context.WithTimeout(ctx, voiceAnswerTime)
 	defer cancel()
-	text, err := r.completer.Complete(ctx, prompt.VoiceAnswerSystem, prompt.VoiceAnswerRequest(q), nil)
+	system := prompt.VoiceAnswerSystem
+	if q.Work != "" {
+		system = prompt.VoiceStopSystem
+	}
+	text, err := r.completer.Complete(ctx, system, prompt.VoiceAnswerRequest(q), nil)
 	if err != nil {
 		return voicelink.Answer{}, err
 	}
@@ -50,6 +54,10 @@ func parseVoiceAnswer(q voicelink.Question, text string) (voicelink.Answer, erro
 	if from < 0 || to < from || json.Unmarshal([]byte(text[from:to+1]), &a) != nil {
 		return voicelink.Answer{}, errors.New("the model gave no readable answer")
 	}
+	if q.Work != "" {
+		return voicelink.Answer{Stop: a.Stop}, nil
+	}
+	a.Stop = false
 	if len(q.Items) == 0 {
 		a.Items = nil
 		if a.Choice != "" && !slices.ContainsFunc(q.Choices, func(c voicelink.Choice) bool { return c.ID == a.Choice }) {
