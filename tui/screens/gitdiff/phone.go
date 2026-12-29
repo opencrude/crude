@@ -41,12 +41,8 @@ func (document *Document) fileMore(fileIndex int) *More {
 	file := &document.files[fileIndex]
 	name, _ := SplitPath(file.Path())
 	more := &More{Title: name}
-	for _, action := range document.actionsFor(file) {
-		label := opLabels[action.op]
-		if action.op == OpStage && file.Change.Area == gitrepo.AreaConflict {
-			label = action.label // Mark resolved
-		}
-		more.add(label, action.op, document.intent(action.op, fileIndex, 0))
+	for _, action := range document.actionsFor(fileIndex) {
+		more.add(action, document.intent(action.op, fileIndex, 0))
 	}
 	return more.orNil()
 }
@@ -54,18 +50,22 @@ func (document *Document) fileMore(fileIndex int) *More {
 func (document *Document) hunkMore(fileIndex, block int) *More {
 	b := document.files[fileIndex].blocks[block]
 	more := &More{Title: hunkLines(b)}
-	for _, action := range document.hunkActions(fileIndex) {
-		more.add(opLabels[action.op], action.op, document.hunkIntent(action.op, fileIndex, block))
+	for _, action := range document.hunkActions(fileIndex, block) {
+		more.add(action, document.hunkIntent(action.op, fileIndex, block))
 	}
 	return more.orNil()
 }
 
-func (more *More) add(label string, op Op, action *ui.Action) {
+func (more *More) add(header headerAction, action *ui.Action) {
 	if action == nil {
 		return
 	}
 	if intent, ok := action.Payload.(FileIntent); ok {
-		more.Items = append(more.Items, MoreItem{Label: label, Op: op, Intent: intent})
+		label := opLabels[header.op]
+		if header.op == opSelectedLines || header.op == OpStage && intent.Change.Area == gitrepo.AreaConflict {
+			label = header.label
+		}
+		more.Items = append(more.Items, MoreItem{Label: label, Op: intent.Op, Intent: intent})
 	}
 }
 
@@ -113,7 +113,7 @@ func (document *Document) paintPhoneRow(buf *surface.CellBuffer, x, y, index int
 	switch r.kind {
 	case rowHeader:
 		file := &document.files[r.file]
-		more(document.fileMore(r.file) != nil)
+		more(len(document.actionsFor(r.file)) != 0)
 		// The chevron ends the row after the counts, as on a section title.
 		chevron := ui.AccordionChevron(tokens, !document.fileCollapsed(r.file))
 		end -= rendering.VisibleWidth(chevron)
@@ -137,7 +137,7 @@ func (document *Document) paintPhoneRow(buf *surface.CellBuffer, x, y, index int
 			buf.WriteString(x+at+2, y, rendering.TruncateVisual(dir, end-at-2, "…"), muted, fill, 0)
 		}
 	case rowHunk:
-		more(document.hunkMore(r.file, r.block) != nil)
+		more(len(document.hunkActions(r.file, r.block)) != 0)
 		buf.WriteString(x+col, y, rendering.TruncateVisual(hunkLines(document.files[r.file].blocks[r.block]), max(0, end-col), "…"), tokens.Color(ui.ColorDiffHunk), fill, 0)
 	case rowGap:
 		noun := "lines"

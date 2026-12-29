@@ -263,7 +263,7 @@ func TestHeaderActionsMatchAreaAndReadOnly(t *testing.T) {
 	if !strings.Contains(text, "Stage") || !strings.Contains(text, "Discard") || !strings.Contains(text, "Open") {
 		t.Fatalf("working header actions:\n%s", text)
 	}
-	actions, _ := document.headerLayout(&document.files[0], 100)
+	actions, _ := document.headerLayout(0, 100)
 	stage := actions[0]
 	result := document.Handle(ui.EventContext{LocalX: stage.x + 1, LocalY: 0}, ui.Event{Kind: ui.EventMouseClick, MouseClick: tea.MouseClickMsg{Button: tea.MouseLeft}})
 	if intent, ok := result.Action.Payload.(FileIntent); !ok || intent.Op != OpStage || intent.Comparison.Fingerprint != "fp:w.txt" {
@@ -503,8 +503,91 @@ func TestSelectedDiffLinesStayInsideOneHunk(t *testing.T) {
 		t.Fatalf("stage selection intent = %+v", intent)
 	}
 	doc.selection.end = point{row: rowOf(t, doc, "forty"), column: 5}
-	if result := doc.Handle(ui.EventContext{}, key); result.Action != nil {
-		t.Fatal("a selection across two hunks staged changes")
+
+	checkHint := func(result ui.EventResult) {
+		t.Helper()
+		if result.Action == nil || result.Action.ID != ActionFile || result.Action.Payload.(FileIntent).Op != OpSelectionHint || !doc.HasActiveSelection() {
+			t.Fatalf("a selection across two hunks must only explain how to select: %+v", result.Action)
+		}
+	}
+	checkHint(doc.Handle(ui.EventContext{}, key))
+	actions, _ := doc.headerLayout(0, doc.actionEnd())
+	checkHint(click(doc, actions[0].x, 0))
+	hunk := doc.hunkLayout(0, 0, doc.actionEnd())
+	checkHint(click(doc, hunk[0].x, rowWith(t, strings.Split(paint(doc, 80, 40), "\n"), "@@")))
+}
+
+// A drag to column zero of the third added line selects only the first two.
+// Use the painted hit target, not a keyboard command after the click.
+func TestDragStagesOnlyLinesTouchedByTheSelection(t *testing.T) {
+	for _, tc := range []struct {
+		area  gitrepo.ChangeArea
+		label string
+		op    Op
+	}{{gitrepo.AreaWorking, "Stage lines", OpStageHunk}, {gitrepo.AreaStaged, "Unstage lines", OpUnstageHunk}} {
+		for _, reverse := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/reverse=%t", tc.label, reverse), func(t *testing.T) {
+				doc := lineSelectionDocument(tc.area)
+				paint(doc, 80, 12)
+				start, end := rowOf(t, doc, "one"), rowOf(t, doc, "three")
+				if reverse {
+					start, end = end, start
+				}
+				x := doc.sourceRect(sideUnified).X
+				click(doc, x, start)
+				doc.Handle(ui.EventContext{LocalX: x, LocalY: end}, ui.MouseReleaseEvent(tea.MouseReleaseMsg{Button: tea.MouseLeft}))
+				if got := doc.SelectedText(); got != "one\ntwo\n" {
+					t.Fatalf("drag selected %q", got)
+				}
+				header, _, _ := strings.Cut(paint(doc, 80, 12), "\n")
+				if !strings.Contains(header, tc.label) {
+					t.Errorf("expected %q in %q", tc.label, header)
+				}
+				actions, _ := doc.headerLayout(0, doc.actionEnd())
+				result := click(doc, actions[0].x+1, 0)
+				if result.Action == nil || result.Action.ID != ActionFile {
+					t.Fatalf("header did not act: %+v", result.Action)
+				}
+				checkLineSelection(t, result.Action.Payload.(FileIntent), tc.op)
+				hunk := doc.hunkLayout(0, 0, doc.actionEnd())
+				checkLineSelection(t, click(doc, hunk[0].x+1, 1).Action.Payload.(FileIntent), tc.op)
+				keys := "+s"
+				if tc.op == OpUnstageHunk {
+					keys += "-u"
+				}
+				for _, k := range keys {
+					result := doc.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: k, Text: string(k)}))
+					checkLineSelection(t, result.Action.Payload.(FileIntent), tc.op)
+				}
+				doc.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: tea.KeyEsc}))
+				if strings.Contains(paint(doc, 80, 12), tc.label) {
+					t.Fatal("Esc kept a line action")
+				}
+				actions, _ = doc.headerLayout(0, doc.actionEnd())
+				whole := click(doc, actions[0].x, 0).Action.Payload.(FileIntent)
+				wantFile := OpStage
+				if tc.op == OpUnstageHunk {
+					wantFile = OpUnstage
+				}
+				if whole.SelectedLines || whole.Op != wantFile {
+					t.Fatalf("Esc did not restore the file action: %s", whole.Op)
+				}
+			})
+		}
+	}
+}
+
+func lineSelectionDocument(area gitrepo.ChangeArea) *Document {
+	doc := New("doc", ui.NewTokenSet(theme.DefaultDark()))
+	doc.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{comparisonItem("a.txt", "keep\n", "keep\none\ntwo\nthree\n", area)}))
+	return doc
+}
+
+func checkLineSelection(t *testing.T, intent FileIntent, op Op) {
+	t.Helper()
+	want := gitrepo.HunkRange{OldStart: 1, OldEnd: 1, NewStart: 1, NewEnd: 3}
+	if intent.Op != op || !intent.SelectedLines || intent.Hunk != want || intent.Comparison.Fingerprint != "fp:a.txt" {
+		t.Fatalf("got %s, selected=%t, range=%+v; want %s %+v", intent.Op, intent.SelectedLines, intent.Hunk, op, want)
 	}
 }
 

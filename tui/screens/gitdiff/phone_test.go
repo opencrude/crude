@@ -151,6 +151,58 @@ func TestPhoneDiffControlsAreTouchTargets(t *testing.T) {
 	}
 }
 
+// The menu must retain the exact range even after its selection goes away.
+func TestPhoneStageLinesKeepsTheSelectedRange(t *testing.T) {
+	for _, tc := range []struct {
+		area  gitrepo.ChangeArea
+		label string
+		op    Op
+	}{{gitrepo.AreaWorking, "Stage lines", OpStageHunk}, {gitrepo.AreaStaged, "Unstage lines", OpUnstageHunk}} {
+		t.Run(tc.label, func(t *testing.T) {
+			doc := lineSelectionDocument(tc.area)
+			rows := paintPhone(doc, 45, 16)
+			x := doc.sourceRect(sideUnified).X
+			if !doc.PickText(x, rowWith(t, rows, "one")) {
+				t.Fatal("long press did not select a word")
+			}
+			doc.MovePicked(x+1, rowWith(t, rows, "two"), true, true)
+			if got := doc.SelectedText(); got != "one\ntwo" {
+				t.Fatalf("picked %q", got)
+			}
+			result := click(doc, 42, rowWith(t, rows, "a.txt"))
+			if result.Action == nil || result.Action.ID != ActionMore {
+				t.Fatal("no menu after the long press")
+			}
+			doc.ClearPicked()
+			item := result.Action.Payload.(More).Items[0]
+			if item.Label != tc.label || item.Op != tc.op {
+				t.Errorf("menu offers %q (%s), want %q", item.Label, item.Op, tc.label)
+			}
+			checkLineSelection(t, item.Intent, tc.op)
+		})
+	}
+}
+
+func TestPhoneDoesNotStageAcrossHunks(t *testing.T) {
+	doc := twoHunkDocument(t, gitrepo.AreaWorking)
+	rows := paintPhone(doc, 45, 46)
+	x := doc.sourceRect(sideUnified).X
+	if !doc.PickText(x, rowWith(t, rows, "ten")) {
+		t.Fatal("long press did not select a word")
+	}
+	doc.MovePicked(x+1, rowWith(t, rows, "forty"), true, true)
+	for _, y := range []int{rowWith(t, rows, "a.txt"), rowWith(t, rows, "Lines ")} {
+		result := click(doc, 42, y)
+		if result.Action == nil || result.Action.ID != ActionMore {
+			t.Fatal("no menu for selection across hunks")
+		}
+		item := result.Action.Payload.(More).Items[0]
+		if item.Label != "Stage lines" || item.Op != OpSelectionHint || item.Intent.Op != OpSelectionHint {
+			t.Fatalf("cross-hunk menu offered %q (%s)", item.Label, item.Op)
+		}
+	}
+}
+
 // Turning the phone wraps the lines anew and keeps the line at the top.
 func TestPhoneTurnKeepsTheTopLine(t *testing.T) {
 	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))

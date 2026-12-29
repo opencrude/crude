@@ -578,6 +578,9 @@ func (m *App) handleGitFileIntent(intent gitdiff.FileIntent) tea.Cmd {
 		return nil
 	}
 	switch intent.Op {
+	case gitdiff.OpSelectionHint:
+		m.Feedback.NotifyInfo("Select changed lines in one unified hunk.")
+		return nil
 	case gitdiff.OpOpen:
 		path := intent.Comparison.AbsolutePath
 		if path == "" {

@@ -25,8 +25,7 @@ const (
 
 type point struct{ row, column int }
 
-// selection is a character range over line rows on one side. Dragging copies
-// on release and drops the highlight, like every other text surface.
+// selection is a half-open character range over source lines on one side.
 type selection struct {
 	anchor, end point
 	side        int
@@ -36,23 +35,56 @@ type selection struct {
 
 // ---- hunks ----------------------------------------------------------------
 
-// selectedHunkIntent uses the immutable diff rows as line coordinates. A
-// selection must stay within one hunk; it never falls back to the whole hunk.
-func (document *Document) selectedHunkIntent() *ui.Action {
-	if !document.selection.active || document.selection.side != sideUnified {
-		return nil
+// selectedRows maps a half-open text selection to inclusive display rows.
+// A drag to column zero takes the preceding newline, not the next line.
+func (document *Document) selectedRows() (int, int, bool) {
+	if !document.HasActiveSelection() {
+		return 0, 0, false
 	}
 	start, end := document.ordered()
-	if start.row < 0 || end.row >= document.rows.Len() || start == end {
-		return nil
+	if start.row < 0 || end.row >= document.rows.Len() {
+		return 0, 0, false
 	}
 	if end.row > start.row && end.column == 0 {
 		end.row--
 	}
-	first := document.rows.At(start.row)
-	if first.kind != rowLine || first.inGap {
+	return start.row, end.row, true
+}
+
+// scopeAction changes only the headers touched by the selection. Check the
+// endpoints during layout; resolve the actual line range only on activation.
+func (document *Document) scopeAction(action headerAction, file, block int) headerAction {
+	switch action.op {
+	case OpStage, OpUnstage, OpStageHunk, OpUnstageHunk:
+	default:
+		return action
+	}
+	start, end, ok := document.selectedRows()
+	if !ok || document.files[file].Change.Area == gitrepo.AreaConflict {
+		return action
+	}
+	first, last := document.rows.At(start), document.rows.At(end)
+	if file < first.file || file > last.file {
+		return action
+	}
+	if block >= 0 && (file == first.file && block < first.block || file == last.file && block > last.block) {
+		return action
+	}
+	label := "Stage lines"
+	if document.files[file].Change.Area == gitrepo.AreaStaged {
+		label = "Unstage lines"
+	}
+	return headerAction{op: opSelectedLines, label: label}
+}
+
+// selectedHunkIntent uses the immutable diff rows as line coordinates. A
+// selection must stay within one hunk; it never falls back to the whole hunk.
+func (document *Document) selectedHunkIntent() *ui.Action {
+	start, end, ok := document.selectedRows()
+	if !ok {
 		return nil
 	}
+	first := document.rows.At(start)
 	file := &document.files[first.file]
 	op := OpStageHunk
 	if file.Change.Area == gitrepo.AreaStaged {
@@ -61,9 +93,12 @@ func (document *Document) selectedHunkIntent() *ui.Action {
 	if !document.hunkAllowed(first.file, op) {
 		return nil
 	}
+	if document.selection.side != sideUnified || first.kind != rowLine || first.inGap {
+		return document.intent(OpSelectionHint, first.file, 0)
+	}
 	block := file.blocks[first.block]
 	old, next := block.oldStart, block.newStart
-	for i := start.row - 1; i >= 0; i-- {
+	for i := start - 1; i >= 0; i-- {
 		r := document.rows.At(i)
 		if r.kind != rowLine || r.file != first.file || r.block != first.block || r.inGap {
 			break
@@ -72,16 +107,16 @@ func (document *Document) selectedHunkIntent() *ui.Action {
 	}
 	selected := gitrepo.HunkRange{OldStart: old, OldEnd: old, NewStart: next, NewEnd: next}
 	changed := false
-	for i := start.row; i <= end.row; i++ {
+	for i := start; i <= end; i++ {
 		r := document.rows.At(i)
 		if r.kind != rowLine || r.file != first.file || r.block != first.block || r.inGap {
-			return nil
+			return document.intent(OpSelectionHint, first.file, 0)
 		}
 		selected.OldEnd, selected.NewEnd = max(selected.OldEnd, r.old), max(selected.NewEnd, r.new)
 		changed = changed || r.lk != lineContext
 	}
 	if !changed {
-		return nil
+		return document.intent(OpSelectionHint, first.file, 0)
 	}
 	action := document.intent(op, first.file, 0)
 	if action != nil {
@@ -108,17 +143,17 @@ func (document *Document) hunkAllowed(fileIndex int, op Op) bool {
 	return false
 }
 
-func (document *Document) hunkLayout(fileIndex, width int) []headerAction {
-	actions, _ := layoutTrailingActions(document.hunkActions(fileIndex), width, min(16, width/2))
+func (document *Document) hunkLayout(fileIndex, blockIndex, width int) []headerAction {
+	actions, _ := layoutTrailingActions(document.hunkActions(fileIndex, blockIndex), width, min(16, width/2))
 	return actions
 }
 
 // hunkActions are the actions that each hunk of a file allows.
-func (document *Document) hunkActions(fileIndex int) []headerAction {
+func (document *Document) hunkActions(fileIndex, blockIndex int) []headerAction {
 	var actions []headerAction
 	for _, candidate := range []headerAction{{op: OpStageHunk, label: "Stage hunk"}, {op: OpUnstageHunk, label: "Unstage hunk"}, {op: OpDiscardHunk, label: "Discard hunk"}} {
 		if document.hunkAllowed(fileIndex, candidate.op) {
-			actions = append(actions, candidate)
+			actions = append(actions, document.scopeAction(candidate, fileIndex, blockIndex))
 		}
 	}
 	return actions
@@ -131,7 +166,7 @@ func (document *Document) paintHunk(buf *surface.CellBuffer, x, y, index int) {
 	bg := tokens.Color(document.surface)
 	hovered := document.hovered && document.hoverRow == index
 	text := fmt.Sprintf("@@ −%d,%d +%d,%d @@", b.oldBase+b.oldStart+1, b.oldEnd-b.oldStart, b.newBase+b.newStart+1, b.newEnd-b.newStart)
-	actions := document.hunkLayout(r.file, document.actionEnd())
+	actions := document.hunkLayout(r.file, r.block, document.actionEnd())
 	end := document.body.W
 	if len(actions) > 0 {
 		end = actions[0].x

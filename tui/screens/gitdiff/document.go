@@ -38,6 +38,11 @@ const (
 	OpStageHunk   Op = "stage-hunk"
 	OpUnstageHunk Op = "unstage-hunk"
 	OpDiscardHunk Op = "discard-hunk"
+
+	// OpSelectionHint asks the shell to explain the required selection.
+	OpSelectionHint Op = "selection-hint"
+	// opSelectedLines is resolved to the reviewed range before leaving the document.
+	opSelectedLines Op = "selected-lines"
 )
 
 // FileIntent identifies the exact prepared comparison an intent targets, so
@@ -868,12 +873,15 @@ func (document *Document) rowAt(localY int) (index int, sticky bool) {
 	return index, false
 }
 
-func (document *Document) actionsFor(file *File) []headerAction {
+func (document *Document) actionsFor(fileIndex int) []headerAction {
+	file := &document.files[fileIndex]
 	if document.reviewOnly {
 		return nil
 	}
 	var actions []headerAction
-	add := func(op Op, label string) { actions = append(actions, headerAction{op: op, label: label}) }
+	add := func(op Op, label string) {
+		actions = append(actions, document.scopeAction(headerAction{op: op, label: label}, fileIndex, -1))
+	}
 	if !document.readOnly && !file.Historical {
 		switch file.Change.Area {
 		case gitrepo.AreaStaged:
@@ -896,12 +904,12 @@ func (document *Document) actionsFor(file *File) []headerAction {
 }
 
 // headerLayout places the trailing stats and actions for one header row.
-func (document *Document) headerLayout(file *File, width int) ([]headerAction, int) {
-	actions, start := layoutTrailingActions(document.actionsFor(file), width, min(20, width/2))
+func (document *Document) headerLayout(fileIndex, width int) ([]headerAction, int) {
+	actions, start := layoutTrailingActions(document.actionsFor(fileIndex), width, min(20, width/2))
 	if len(actions) > 0 {
 		start-- // a second blank before the buttons
 	}
-	return actions, start - rendering.VisibleWidth(document.statsText(file))
+	return actions, start - rendering.VisibleWidth(document.statsText(&document.files[fileIndex]))
 }
 
 // Keep the first actions (stage or unstage before discard/open) when the
@@ -1036,7 +1044,7 @@ func (document *Document) paintHeader(buf *surface.CellBuffer, x, y, fileIndex, 
 	code := file.Code()
 	buf.WriteString(x+col, y, code, tokens.Color(CodeRole(code, file.Change.Area)), fill, cell.AttrBold)
 	col += rendering.VisibleWidth(code) + 1
-	actions, statsX := document.headerLayout(file, document.actionEnd())
+	actions, statsX := document.headerLayout(fileIndex, document.actionEnd())
 	limit, stats := max(col, statsX-1), document.statsText(file)
 	name, dir := SplitPath(file.Path())
 	if stats != "" && col+tokens.FileIconWidth(name)+rendering.VisibleWidth(name) > limit {
@@ -1241,9 +1249,9 @@ func (document *Document) actionAt(rowIndex, localX int) Op {
 	row := document.rows.At(rowIndex)
 	switch row.kind {
 	case rowHeader:
-		actions, _ = document.headerLayout(&document.files[row.file], document.actionEnd())
+		actions, _ = document.headerLayout(row.file, document.actionEnd())
 	case rowHunk:
-		actions = document.hunkLayout(row.file, document.actionEnd())
+		actions = document.hunkLayout(row.file, row.block, document.actionEnd())
 	default:
 		return ""
 	}
@@ -1257,6 +1265,9 @@ func (document *Document) actionAt(rowIndex, localX int) Op {
 
 // hunkIntent targets one displayed hunk of a file.
 func (document *Document) hunkIntent(op Op, fileIndex, blockIndex int) *ui.Action {
+	if op == opSelectedLines {
+		return document.selectedHunkIntent()
+	}
 	action := document.intent(op, fileIndex, 0)
 	if action == nil || blockIndex < 0 || blockIndex >= len(document.files[fileIndex].blocks) {
 		return nil
@@ -1269,6 +1280,9 @@ func (document *Document) hunkIntent(op Op, fileIndex, blockIndex int) *ui.Actio
 }
 
 func (document *Document) intent(op Op, fileIndex, line int) *ui.Action {
+	if op == opSelectedLines {
+		return document.selectedHunkIntent()
+	}
 	file := &document.files[fileIndex]
 	if document.reviewOnly || op == OpOpen && file.Comparison.Deleted {
 		return nil
@@ -1338,7 +1352,11 @@ func (document *Document) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResu
 		double := index == document.lastClickRow && now.Sub(document.lastClickAt) <= 400*time.Millisecond
 		document.lastClickRow, document.lastClickAt = index, now
 		r := document.rows.At(index)
-		document.clearSelection()
+		// Header hit testing and the phone menu need the same selection that
+		// was painted. Keep it until the comparison changes or the user clears it.
+		if r.kind != rowHeader && r.kind != rowHunk {
+			document.clearSelection()
+		}
 		switch r.kind {
 		case rowHunk:
 			if document.phone {
@@ -1412,9 +1430,10 @@ func (document *Document) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui
 		paint.Cmd = ctx.CopyText(document.SelectedText())
 		return paint
 	}
-	switch key.String() {
+	name := key.String()
+	switch name {
 	case "shift+up", "shift+down":
-		document.extendSelection(map[bool]int{true: -1, false: 1}[key.String() == "shift+up"])
+		document.extendSelection(map[bool]int{true: -1, false: 1}[name == "shift+up"])
 		return paint
 	case "ctrl+a":
 		document.selectCurrentFile()
@@ -1431,30 +1450,34 @@ func (document *Document) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui
 	case "shift+f3":
 		document.NextMatch(true)
 		return paint
-	case "+", "=":
-		if document.selection.active {
+	case "+", "=", "s", "-", "u":
+		unstage := name == "-" || name == "u"
+		fileKey := name == "s" || name == "u"
+		if document.HasActiveSelection() || (!fileKey && document.selection.active) {
 			paint.Action = document.selectedHunkIntent()
+			if unstage && paint.Action != nil && paint.Action.Payload.(FileIntent).Op == OpStageHunk {
+				paint.Action = nil
+			}
+			return paint
+		}
+		if fileKey {
+			if current >= 0 {
+				op := OpStage
+				if unstage || document.files[current].Change.Area == gitrepo.AreaStaged {
+					op = OpUnstage
+				}
+				paint.Action = document.intent(op, current, 0)
+			}
 			return paint
 		}
 		if fileIndex, blockIndex, ok := document.currentHunk(); ok {
 			op := OpStageHunk
-			if document.files[fileIndex].Change.Area == gitrepo.AreaStaged {
+			if unstage || document.files[fileIndex].Change.Area == gitrepo.AreaStaged {
 				op = OpUnstageHunk
 			}
 			if document.hunkAllowed(fileIndex, op) {
 				paint.Action = document.hunkIntent(op, fileIndex, blockIndex)
 			}
-		}
-		return paint
-	case "-":
-		if document.selection.active {
-			if action := document.selectedHunkIntent(); action != nil && action.Payload.(FileIntent).Op == OpUnstageHunk {
-				paint.Action = action
-			}
-			return paint
-		}
-		if fileIndex, blockIndex, ok := document.currentHunk(); ok && document.hunkAllowed(fileIndex, OpUnstageHunk) {
-			paint.Action = document.hunkIntent(OpUnstageHunk, fileIndex, blockIndex)
 		}
 		return paint
 	case "x":
@@ -1503,18 +1526,6 @@ func (document *Document) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui
 	case "enter", "o":
 		if current >= 0 {
 			paint.Action = document.intent(OpOpen, current, document.files[current].FirstChangedLine())
-		}
-	case "s":
-		if current >= 0 {
-			op := OpStage
-			if document.files[current].Change.Area == gitrepo.AreaStaged {
-				op = OpUnstage
-			}
-			paint.Action = document.intent(op, current, 0)
-		}
-	case "u":
-		if current >= 0 {
-			paint.Action = document.intent(OpUnstage, current, 0)
 		}
 	case "d":
 		if current >= 0 {

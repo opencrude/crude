@@ -116,8 +116,8 @@ func TestHeaderButtonsShareOneEdgeClearOfTheScrollbar(t *testing.T) {
 	for _, height := range []int{acrossH, 80} {
 		host.Resize(acrossW, height)
 		host.Layout()
-		header, _ := document.headerLayout(&document.files[0], document.actionEnd())
-		hunk := document.hunkLayout(0, document.actionEnd())
+		header, _ := document.headerLayout(0, document.actionEnd())
+		hunk := document.hunkLayout(0, 0, document.actionEnd())
 		if len(header) == 0 || len(hunk) == 0 {
 			t.Fatal("fixture has no buttons")
 		}
