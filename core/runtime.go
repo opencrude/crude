@@ -877,7 +877,8 @@ func newActor(id string, ws *workspace.Workspace, receipts *receipts.Journal) *a
 		}
 	}
 	feed := filewatch.Feed{Publish: func(change coreprotocol.FileChange) { a.Send(change) }, Listings: a.listings, Notify: a.notifyProjectFiles,
-		Observe: ws.LSPMgr.ObserveProjectFileChange, Coverage: coverage}
+		Documents: ws.LiveDocuments.WatchProject,
+		Observe:   ws.LSPMgr.ObserveProjectFileChange, Coverage: coverage}
 	var promotion *filewatch.Promotion
 	if onDemand {
 		promotion = &filewatch.Promotion{Analysis: ws.AnalysisDemand(), Demand: index.Demand()}

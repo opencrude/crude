@@ -14,8 +14,8 @@ import (
 )
 
 // directoryScope observes only the folders that a shell shows (Listings),
-// including collapsed rows, until the shell detaches. No read or handle is
-// needed for any other subtree. Open documents have their own disk watcher.
+// including collapsed rows, until the shell detaches. On Windows the root
+// already covers the tree; select listed folders without opening descendants.
 type directoryScope struct {
 	root     watchRoot
 	listings *Listings
@@ -24,10 +24,6 @@ type directoryScope struct {
 	promoted chan struct{}
 	done     <-chan struct{}
 }
-
-// folderWatchBuffer is the memory that Windows needs for each watched folder. A
-// burst can overflow it; Listings finds what was lost.
-const folderWatchBuffer = 16 << 10
 
 type directoryInterest struct {
 	path  string
@@ -61,7 +57,7 @@ func (s *directoryScope) observe(ctx context.Context, path string) error {
 // its watches on every readable directory. Resync once at the handoff.
 func (f Feed) startScope(pin watchRoot, promotion Promotion) (*Watch, error) {
 	root, publish := pin.path, f.Publish
-	native, err := fsnotify.NewWatcher()
+	native, err := f.newNativeWatcher(pin)
 	if err != nil {
 		return nil, err
 	}
@@ -80,15 +76,15 @@ func (f Feed) startScope(pin watchRoot, promotion Promotion) (*Watch, error) {
 	w.scope = s
 	go func() {
 		defer close(w.done)
+		var whole *Watch
 		defer func() {
-			if native != nil {
+			if native != nil && (!nativeSubtree || whole == nil) {
 				_ = native.Close()
 			}
 		}()
 		close(w.ready)
-		paths := map[string]bool{root: true}
+		paths := map[string]bool{PathKey(root): true}
 		analysis, query := promotion.Analysis, promotion.Demand
-		var whole *Watch
 		defer func() { cancel(); whole.Close() }()
 		// Coverage reports are synchronous with the walk. The worker cannot
 		// send ordinary changes before the scope has finished the handoff.
@@ -127,8 +123,13 @@ func (f Feed) startScope(pin watchRoot, promotion Promotion) (*Watch, error) {
 					lost()
 					return
 				}
-				if c.Usable && native != nil {
-					_ = native.Close()
+				// The recursive worker waits for this acknowledgement before
+				// reading reports. A native subtree transfers even on a gap:
+				// its new owner is responsible for repairing the same source.
+				if native != nil && (c.Usable || nativeSubtree) {
+					if !nativeSubtree {
+						_ = native.Close()
+					}
 					if err := pin.check(); err != nil {
 						lost()
 						return
@@ -156,15 +157,15 @@ func (f Feed) startScope(pin watchRoot, promotion Promotion) (*Watch, error) {
 				}
 				// A folder can have a watch of an earlier folder with the same
 				// name. Adding again is free when it is the same folder.
-				if err := native.AddWith(req.path, fsnotify.WithBufferSize(folderWatchBuffer)); err != nil {
+				if err := native.Add(req.path); err != nil {
 					req.reply <- err
 					continue
 				}
-				paths[req.path] = true
+				paths[PathKey(req.path)] = true
 				req.reply <- nil
 			case <-prune:
 				for path := range paths {
-					if path != root && !s.listings.Wanted(path) {
+					if path != PathKey(root) && !s.listings.Wanted(path) {
 						_ = native.Remove(path)
 						delete(paths, path)
 					}
@@ -174,13 +175,16 @@ func (f Feed) startScope(pin watchRoot, promotion Promotion) (*Watch, error) {
 					return
 				}
 				path := filepath.Clean(evt.Name)
+				if nativeSubtree && !paths[PathKey(filepath.Dir(path))] && !paths[PathKey(path)] {
+					continue
+				}
 				removed := evt.Has(fsnotify.Remove) || evt.Has(fsnotify.Rename)
 				if removed {
 					if PathKey(path) == PathKey(root) {
 						lost()
 						return
 					}
-					delete(paths, path)
+					delete(paths, PathKey(path))
 					_ = native.Remove(path) // a folder that takes the name gets its own watch
 				}
 				if skipPath(root, path) {
@@ -216,7 +220,11 @@ func (f Feed) startScope(pin watchRoot, promotion Promotion) (*Watch, error) {
 			if whole != nil || retryAt != nil {
 				continue
 			}
-			whole, err = candidate.startRecursive(pin)
+			var source *nativeWatcher
+			if nativeSubtree {
+				source = native // transfer close ownership; keep reading until the report
+			}
+			whole, err = candidate.startRecursive(pin, source)
 			if err != nil {
 				if os.IsNotExist(err) || errors.Is(err, errWatchRootChanged) {
 					lost()

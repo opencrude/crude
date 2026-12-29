@@ -28,7 +28,7 @@ func TestCoreFileWatchWindowsAtomicReplacementSequence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w, err := newNativeWatcher(testWatchRoot(t, root))
+	w, err := (Feed{}).newNativeWatcher(testWatchRoot(t, root))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestCoreFileWatchWindowsSiblingDescendantsStayOutsideKernelScope(t *testing
 			t.Fatal(err)
 		}
 	}
-	w, err := newNativeWatcher(testWatchRoot(t, root))
+	w, err := (Feed{}).newNativeWatcher(testWatchRoot(t, root))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestCoreFileWatchWindowsSiblingDescendantsStayOutsideKernelScope(t *testing
 
 func TestCoreFileWatchWindowsRootKernelOverflowIsReportedAndCloseJoins(t *testing.T) {
 	root := t.TempDir()
-	w, err := newNativeWatcher(testWatchRoot(t, root))
+	w, err := (Feed{}).newNativeWatcher(testWatchRoot(t, root))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestCoreWatchWindowsRejectsDifferentNativeRoot(t *testing.T) {
 	if err := os.Mkdir(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	w, err := newNativeWatcher(pinned)
+	w, err := (Feed{}).newNativeWatcher(pinned)
 	if w != nil {
 		_ = w.Close()
 	}

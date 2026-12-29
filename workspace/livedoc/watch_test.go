@@ -45,14 +45,14 @@ func TestDocumentWatchTruncateThenRewriteIsOneEdit(t *testing.T) {
 	if err := os.Truncate(snap.Path, 0); err != nil {
 		t.Fatal(err)
 	}
-	s.reconcilePath(snap.Path, pending)
+	s.reconcilePath(snap.Path, fsnotify.Write, pending)
 	if current := documentText(t, s, snap.ID, string(snap.Text)); current.Revision != snap.Revision {
 		t.Fatal("an intermediate truncate reached the document journal")
 	}
 	if err := os.WriteFile(snap.Path, []byte("alpha\nBETA\ngamma\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s.reconcilePath(snap.Path, pending)
+	s.reconcilePath(snap.Path, fsnotify.Write, pending)
 	got, err := s.Sync(owner, snap.ID, snap.Revision)
 	if err != nil || len(pending) != 0 || len(got.Changes) != 1 || !slices.Equal(got.Changes[0].Edits, []document.Edit{{Start: 6, End: 10, Text: "BETA"}}) {
 		t.Fatalf("rewrite lost its minimal edit: %+v %v", got, err)
@@ -276,5 +276,89 @@ func TestDocumentWatchInboxStaysSmall(t *testing.T) {
 	<-done
 	if !w.lost || len(w.inbox) != 0 {
 		t.Errorf("a storm of %d files waits as %d reports, lost %v", 3*maxWatchReports, len(w.inbox), w.lost)
+	}
+}
+
+// An unrelated build must not evict real edits from the bounded inbox.
+func TestProjectNoiseDoesNotFloodTheOpenDocumentInbox(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "project", "active")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "screen.txt")
+	if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := New(root, nil, nil)
+	defer s.Close()
+	report := s.WatchProject(root)
+	if _, err := s.Open(document.Owner{ClientID: "editor", Epoch: 1}, path); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range 5000 {
+		report(fsnotify.Event{Name: filepath.Join(root, "build", strconv.Itoa(i)), Op: fsnotify.Create})
+	}
+	s.watch.inboxMu.Lock()
+	defer s.watch.inboxMu.Unlock()
+	if s.watch.lost || len(s.watch.inbox) != 0 {
+		t.Fatal("unrelated project edits consumed open document capacity")
+	}
+}
+
+func TestProjectWatchGapAndShutdown(t *testing.T) {
+	s, snap, owner, _ := documentFixture(t, "before")
+	if s.WatchProject(filepath.Join(s.root, "different")) != nil {
+		t.Fatal("attached another project")
+	}
+	report := s.WatchProject(s.root)
+	wake, release, err := s.SubscribeDocument(owner, snap.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if err := os.WriteFile(snap.Path, []byte("after"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	report(fsnotify.Event{})
+	select {
+	case <-wake:
+	case <-time.After(time.Second):
+		t.Fatal("a gap did not reconcile the open file")
+	}
+	documentText(t, s, snap.ID, "after")
+	s.Close()
+	report(fsnotify.Event{Name: snap.Path, Op: fsnotify.Write})
+	if len(s.watch.inbox) != 0 || s.watch.lost {
+		t.Fatal("a late event reached the closed service")
+	}
+}
+
+func TestDocumentWatchFolderWriteDoesNotReadChildren(t *testing.T) {
+	s, snap, owner, _ := documentFixture(t, "before")
+	s.watch.close()
+	wake, release, err := s.SubscribeDocument(owner, snap.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	pending := make(map[string]pendingTruncation)
+	s.reconcilePath(filepath.Dir(snap.Path), fsnotify.Write, pending)
+	if len(wake) != 0 {
+		t.Fatal("a folder timestamp change woke an unchanged document")
+	}
+	if err := os.WriteFile(snap.Path, []byte("after"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.reconcilePath(snap.Path, fsnotify.Write, pending)
+	documentText(t, s, snap.ID, "after")
+	if err := os.Remove(snap.Path); err != nil {
+		t.Fatal(err)
+	}
+	s.reconcilePath(filepath.Dir(snap.Path), fsnotify.Write|fsnotify.Rename, pending)
+	if d := documentText(t, s, snap.ID, "after"); !d.Removed || !d.Conflict {
+		t.Fatal(d)
 	}
 }

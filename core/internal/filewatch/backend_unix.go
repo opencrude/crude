@@ -8,7 +8,11 @@ import (
 	"github.com/fsnotify/fsnotify"
 )
 
-func newNativeWatcher(_ watchRoot) (*fsnotify.Watcher, error) {
+const nativeSubtree = false
+
+type nativeWatcher = fsnotify.Watcher
+
+func (Feed) newNativeWatcher(_ watchRoot) (*fsnotify.Watcher, error) {
 	return fsnotify.NewWatcher()
 }
 

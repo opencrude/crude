@@ -1102,8 +1102,10 @@ These limits are not evidence of VS Code or JetBrains parity.
    with unsaved work still stop deletion and the error names the file to open.
    Local History can restore a deleted saved file despite its removal conflict;
    unsaved text and active disk intents remain protected.
-  Directory watches include their ancestors up to the workspace root because
-  Windows reports a directory's rename to its parent, not to the watched contents.
+  Windows reports a directory rename to its parent. The core shares its
+  recursive root watch with open documents, so it observes ancestors without
+  holding subfolders open. External files retain directory watches. See
+  [files on disk](file-sync.md).
 
 ## Format selection
 

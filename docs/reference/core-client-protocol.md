@@ -130,14 +130,16 @@ See [workspace settings](settings.md#workspace-entry-defaults).
 A top-level actor first watches the root and each directory for which a shell
 loads a listing. This includes cached collapsed rows; detach releases that
 shell's directory interests. On reconnect the shell refreshes every loaded
-listing, including collapsed ones, without reading unopened subtrees. Open
-documents keep their own outside-edit watch. `filewatch.Listings` owns these
+listing, including collapsed ones, without reading unopened subtrees. On
+Windows one recursive root handle supplies the listed folders and open
+project documents. It needs no traversal or descendant handles. The tree
+receives only changes in its scope. `filewatch.Listings` owns these
 interests and compares each listed folder with the disk, so a lost notification
 delays a row and never hides it; see [files on disk](file-sync.md).
 Find in Files and Go to File scan on explicit requests, not at attach. No
-project-wide language discovery, recursive watch setup or text-index build
-runs by default. An explicit request for indexed content or enabling language
-servers starts recursive observation; only a content query starts the text
+project-wide language discovery, directory walk or text-index build runs by
+default. An explicit request for indexed content or enabling language
+servers starts project-wide observation; only a content query starts the text
 index in a top-level folder. The scoped watch serves listings through takeover.
 A pinned directory handle prevents a replacement from inheriting coverage.
 Pinning and checking for a Windows deletion do not require access to list
@@ -984,8 +986,9 @@ stay encoded. `GitComparison.Before` and `.After` are byte fields so both binary
 and JSON control transports preserve every byte.
 Durable batch intents fence rename, preserve dirty
 unsaved text and protect conflicted deletes. Core owns one project watcher and
-lazy document-directory watching; connected shells do not watch/read project
-source files. File browse/catalog/read and replace-plan RPCs use core paths.
+lazy document-directory watching where the native root watch does not cover
+the document. Connected shells do not watch or read project source files.
+File browse/catalog/read and replace-plan RPCs use core paths.
 The core includes personal places from `workspace/folderkind` in startup
 and external directory listings. `client_files.resolve` returns the resolved
 file or folder for an explicitly submitted absolute path. Browsing, search

@@ -13,17 +13,20 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+const nativeSubtree = true
+
 // Windows cannot rename a directory while a descendant has an open directory
 // handle. Watch only the root recursively, without descendant handles, and its
 // parent non-recursively for root loss. Sibling descendant activity must never
 // consume this project's native queue.
-type windowsWatcher struct {
-	Events     chan fsnotify.Event
-	Errors     chan error
-	scopes     []*windowsWatchScope
-	mu         sync.Mutex
-	closed     bool
-	stop, done chan struct{}
+type nativeWatcher struct {
+	Events            chan fsnotify.Event
+	Errors            chan error
+	scopes            []*windowsWatchScope
+	mu                sync.Mutex
+	closed            bool
+	documents         func(fsnotify.Event)
+	bound, stop, done chan struct{}
 }
 
 type windowsWatchScope struct {
@@ -53,8 +56,11 @@ func openWindowsWatchScope(path string, recursive bool, rootName string) (*windo
 	return &windowsWatchScope{handle: h, path: path, recursive: recursive, rootName: rootName, ready: make(chan error, 1)}, nil
 }
 
-func newNativeWatcher(pin watchRoot) (*windowsWatcher, error) {
-	w := &windowsWatcher{Events: make(chan fsnotify.Event), Errors: make(chan error), stop: make(chan struct{}), done: make(chan struct{})}
+func (f Feed) newNativeWatcher(pin watchRoot) (*nativeWatcher, error) {
+	// Let the native reader reach documents during a project scan without
+	// retaining a second project-sized queue. The kernel reports overflow.
+	const nativeBurst = 256
+	w := &nativeWatcher{Events: make(chan fsnotify.Event, nativeBurst), Errors: make(chan error), bound: make(chan struct{}), stop: make(chan struct{}), done: make(chan struct{})}
 	root := pin.path
 	if parentDir := filepath.Dir(root); parentDir != root {
 		parent, err := openWindowsWatchScope(parentDir, false, filepath.Base(root))
@@ -99,17 +105,25 @@ func newNativeWatcher(pin watchRoot) (*windowsWatcher, error) {
 			return nil, err
 		}
 	}
+	// Both reads are armed. Hand over restored documents before letting
+	// either reader deliver its first batch, so no change can fall between.
+	if f.Documents != nil {
+		w.documents = f.Documents(root)
+	}
+	close(w.bound)
 	return w, nil
 }
 
-func addNativeParent(_ *windowsWatcher, _ string) bool {
+func addNativeParent(_ *nativeWatcher, _ string) bool {
 	// newNativeWatcher already opened the parent, unless the root has none.
 	return true
 }
 
-func (*windowsWatcher) Add(string) error { return nil }
+// Directory interests never need additional handles under the root.
+func (*nativeWatcher) Add(string) error    { return nil }
+func (*nativeWatcher) Remove(string) error { return nil }
 
-func (w *windowsWatcher) Close() error {
+func (w *nativeWatcher) Close() error {
 	w.mu.Lock()
 	if !w.closed {
 		w.closed = true
@@ -131,7 +145,7 @@ func (w *windowsWatcher) Close() error {
 	return nil
 }
 
-func (w *windowsWatcher) read(scope *windowsWatchScope) {
+func (w *nativeWatcher) read(scope *windowsWatchScope) {
 	event, err := windows.CreateEvent(nil, 1, 0, nil)
 	if err != nil {
 		scope.ready <- err
@@ -169,6 +183,11 @@ func (w *windowsWatcher) read(scope *windowsWatchScope) {
 				return
 			}
 			scope.ready <- nil
+			// Always join the outstanding read below, even on startup failure.
+			select {
+			case <-w.bound:
+			case <-w.stop:
+			}
 			first = false
 		}
 		if err != nil && err != windows.ERROR_IO_PENDING {
@@ -225,8 +244,12 @@ func (w *windowsWatcher) read(scope *windowsWatchScope) {
 			}
 			decoded := string(utf16.Decode(name))
 			if op != 0 && (scope.rootName == "" || strings.EqualFold(decoded, scope.rootName)) {
+				event := fsnotify.Event{Name: filepath.Join(scope.path, decoded), Op: op}
+				if w.documents != nil {
+					w.documents(event)
+				}
 				select {
-				case w.Events <- fsnotify.Event{Name: filepath.Join(scope.path, decoded), Op: op}:
+				case w.Events <- event:
 				case <-w.stop:
 					return
 				}
@@ -243,7 +266,10 @@ func (w *windowsWatcher) read(scope *windowsWatchScope) {
 	}
 }
 
-func (w *windowsWatcher) sendError(err error) bool {
+func (w *nativeWatcher) sendError(err error) bool {
+	if w.documents != nil {
+		w.documents(fsnotify.Event{})
+	}
 	select {
 	case w.Errors <- err:
 		return true

@@ -19,7 +19,7 @@ depend on one.
 | Rows of one tree | `tui/filetree.Model`, filled only by `viewmodel.treeReads` | Reads a folder again when the core names it. A failed read is tried again |
 | Names for the tree search, Attach Files and folder pickers | `refreshTreeSearch` in `tui/viewmodel/tree_path_search.go` | A new or removed name drops the kept list. An open search reads the names again and keeps the person's place |
 | Go to File, Find in Files | None. Each request reads the disk | |
-| Text of open files | `workspace/livedoc` | Its own watcher, and a cheap look at size and time on a clock |
+| Text of open files | `workspace/livedoc` | Project events on Windows, directory watches elsewhere, and a cheap look at size and time every two seconds or more |
 | Text index, language servers | The project watcher in `core/internal/filewatch` | Ordered reports. A lost report is a gap: the index and the servers read the project again |
 | Local History | `workspace/historyruntime` | Gets the same reports as the shells. It has no watcher of its own. A periodic capture closes gaps |
 | Git status | `state.git` in the core; `tui/viewmodel/git_snapshot.go` for each shell | Every report arms one read. The clock of `Listings` also compares the size and time of the files that `git` changes (`gitState`). A slow read covers the rest |
@@ -58,9 +58,18 @@ it has no line break, or that two names that look the same are the same.
 - Rename and delete act on a link, never on what it names. The folder of the
   entry can hold no link.
 - A rename that changes only the case of a name works on disks that ignore case.
-- Windows does not rename a folder while a watch holds a folder in it. Before a
-  rename, `livedoc` drops its watches in that folder. After it, also after a
-  refusal, it watches the folders of the open files again.
+- Windows can refuse to rename a folder while a program holds a handle to
+  another folder inside it. The core watches the project from the root, even
+  before a project scan. Opening a document or listing a folder does not hold
+  its subfolders open. The same native watch stays in use during the scan.
+- `livedoc` receives Windows events before the tree filters them. It drops
+  restored project watches when the root watch starts. Files outside the
+  project keep their own directory watches. Either source wakes the same
+  bounded inbox. If another program moves a folder, the old path is missing:
+  keep the text and savepoint for recovery. Never guess the destination.
+- Only files in an open document's folder and changes to its ancestors need
+  the document inbox. A folder timestamp change is not a write to each file:
+  reading them can prevent another program from replacing a file on Windows.
 
 ## Lost notifications
 
@@ -91,7 +100,7 @@ Work and memory do not grow with the number of changes.
 | Text index | A file that waits is read once whatever happened to it. Reads and builds take a fifth of one processor at most |
 | Comparison of project files for the language servers | One, with a rest of four times the last one, at most five seconds |
 | Local History captures | One, with a rest of ten times the last one |
-| Buffer of a watched folder on Windows | 16 KiB. The project itself has one recursive watch |
+| Buffer of a watched folder on Windows | 16 KiB for external documents. The project has one 64 KiB subtree watch and a 64 KiB parent watch for the root name |
 
 ## Proof
 
@@ -108,3 +117,5 @@ fixed ones and random mixes, and compares the tree, its search and Git with the
 disk. It then makes, renames, copies and deletes such names through the core and
 checks that each answer is true.
 `core/internal/filewatch/listings_test.go` covers the owner itself.
+`core/internal/filewatch/documents_windows_test.go` uses another process to
+rename a folder above an open file and checks the retained unsaved edit.

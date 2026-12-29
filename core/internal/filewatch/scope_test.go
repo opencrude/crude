@@ -14,7 +14,7 @@ import (
 
 func TestVolumeRootWatchHasNoMissingParent(t *testing.T) {
 	root := filepath.VolumeName(t.TempDir()) + string(filepath.Separator)
-	w, err := newNativeWatcher(testWatchRoot(t, root))
+	w, err := (Feed{}).newNativeWatcher(testWatchRoot(t, root))
 	if err != nil {
 		t.Fatal(err)
 	}

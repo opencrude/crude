@@ -65,6 +65,9 @@ type Feed struct {
 	// recovery when the system lost one. It names the folders that a shell
 	// shows. Nil leaves both out.
 	Listings *Listings
+	// Documents attaches to a native subtree watch before project filtering.
+	// Its sink only queues reports; the zero event signals a native gap.
+	Documents func(root string) func(fsnotify.Event)
 	// Notify receives every event already queued for one watch generation
 	// at once, in order. Nothing waits for more events: a burst arrives in
 	// a few large batches because the queue fills while Notify works. Notify
@@ -105,7 +108,7 @@ func (f Feed) Start(path string, promotion *Promotion) (*Watch, error) {
 	if promotion != nil {
 		w, err = f.startScope(root, *promotion)
 	} else {
-		w, err = f.startRecursive(root)
+		w, err = f.startRecursive(root, nil)
 	}
 	if err != nil {
 		_ = root.handle.Close()
@@ -117,14 +120,17 @@ func (f Feed) Start(path string, promotion *Promotion) (*Watch, error) {
 
 // The scope and its replacement share the same pinned root. Coverage is
 // reported before the worker accepts ordinary native events.
-func (f Feed) startRecursive(pin watchRoot) (*Watch, error) {
+func (f Feed) startRecursive(pin watchRoot, watcher *nativeWatcher) (*Watch, error) {
 	root, publish, notify := pin.path, f.Publish, f.Notify
 	if err := pin.check(); err != nil {
 		return nil, err
 	}
-	watcher, err := newNativeWatcher(pin)
-	if err != nil {
-		return nil, err
+	var err error
+	if watcher == nil {
+		watcher, err = f.newNativeWatcher(pin)
+		if err != nil {
+			return nil, err
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &Watch{cancel: cancel, done: make(chan struct{}), ready: make(chan struct{}), notifyDone: make(chan struct{})}
@@ -406,7 +412,7 @@ func (f Feed) startRecursive(pin watchRoot) (*Watch, error) {
 					}
 					watcher = nil
 				}
-				watcher, err = newNativeWatcher(pin)
+				watcher, err = f.newNativeWatcher(pin)
 				if err != nil {
 					scheduleRecovery()
 					continue
