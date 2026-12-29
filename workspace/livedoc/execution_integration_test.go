@@ -5,39 +5,90 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
-
-	"crude/workspace/docsave"
+	"testing/fstest"
 
 	"crude/agent/worktree"
+	"crude/internal/testgit"
+	"crude/workspace/docsave"
 	"crude/workspace/document"
 	"crude/workspace/localhistory"
 )
 
+// Keep only the immutable bytes of the seed commit. Every fixture gets a
+// private working directory, index, object database and worktree registry.
+var executionSeed struct {
+	once  sync.Once
+	files fstest.MapFS
+}
+
+func executionRepository(t *testing.T) string {
+	t.Helper()
+	executionSeed.once.Do(func() {
+		base := t.TempDir()
+		testgit.Must(t, base, "init", "-q", "--template=")
+		for path, text := range map[string]string{"live.txt": "one\ntwo\nthree\n", "disk.txt": "original\n", "delete.txt": "delete\n"} {
+			testgit.Write(t, filepath.Join(base, path), text)
+		}
+		testgit.Must(t, base, "add", ".")
+		testgit.Must(t, base, "commit", "-qm", "base")
+		tree := os.DirFS(base)
+		files := fstest.MapFS{}
+		err := fs.WalkDir(tree, ".", func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			data, err := fs.ReadFile(tree, path)
+			if err != nil {
+				return err
+			}
+			files[path] = &fstest.MapFile{Data: data}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		executionSeed.files = files
+	})
+	if executionSeed.files == nil {
+		t.Fatal("could not prepare the test repository")
+	}
+	root := t.TempDir()
+	if err := os.CopyFS(root, executionSeed.files); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestExecutionRepositoryIsolation(t *testing.T) {
+	t.Run("writers", func(t *testing.T) {
+		for _, name := range []string{"left", "right"} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				root := executionRepository(t)
+				path := filepath.Join(root, "disk.txt")
+				testgit.AssertFile(t, path, "original\n")
+				testgit.Write(t, path, name+"\n")
+				testgit.Must(t, root, "commit", "-qm", name, "--", "disk.txt")
+				testgit.AssertFile(t, path, name+"\n")
+			})
+		}
+	})
+	// Neither writer may change the next fixture's files, index or HEAD.
+	root := executionRepository(t)
+	testgit.AssertFile(t, filepath.Join(root, "disk.txt"), "original\n")
+	testgit.Must(t, root, "diff", "--quiet", "HEAD", "--")
+	testgit.Must(t, root, "diff", "--cached", "--quiet", "HEAD", "--")
+}
+
 func executionFixture(t *testing.T) (*ExecutionService, *sql.DB, string) {
 	t.Helper()
-	root := t.TempDir()
-	run := func(args ...string) {
-		t.Helper()
-		c := exec.Command("git", append([]string{"-C", root}, args...)...)
-		if b, e := c.CombinedOutput(); e != nil {
-			t.Fatalf("git: %v %s", e, b)
-		}
-	}
-	run("init", "-q")
-	run("config", "user.email", "test@example.invalid")
-	run("config", "user.name", "test")
-	for p, text := range map[string]string{"live.txt": "one\ntwo\nthree\n", "disk.txt": "original\n", "delete.txt": "delete\n"} {
-		if e := os.WriteFile(filepath.Join(root, p), []byte(text), 0644); e != nil {
-			t.Fatal(e)
-		}
-	}
-	run("add", ".")
-	run("commit", "-qm", "base")
+	root := executionRepository(t)
 	db, e := sql.Open("sqlite", filepath.Join(t.TempDir(), "state.db"))
 	if e != nil {
 		t.Fatal(e)
@@ -291,6 +342,7 @@ func TestExecutionRecoveryRefusesThirdStateAndUndoOverlap(t *testing.T) {
 	diskText(t, root, "disk.txt", "human\n")
 }
 func TestExecutionCleanupArchivesActualResultAndRetainsPins(t *testing.T) {
+	t.Parallel()
 	s, _, root := executionFixture(t)
 	ctx := context.Background()
 	executionPut(t, root, "disk.txt", "inherited human\n")

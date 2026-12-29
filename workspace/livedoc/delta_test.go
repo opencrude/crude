@@ -126,13 +126,26 @@ const documentRequestLimit = 16384
 
 func TestDocumentReceiptsBeyondOldLimitRestartAndDuplicate(t *testing.T) {
 	s, db, snap, owner := durableDeltaFixture(t)
+	if _, err := db.DB.Exec(`PRAGMA synchronous=FULL`); err != nil {
+		t.Fatal(err)
+	}
 	first := document.Change{Owner: owner, DocumentID: snap.ID, RequestID: "first", BaseRevision: 1, Edits: []document.Edit{{End: 1, Text: "z"}}}
 	receipt, err := s.Apply(first)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Rejections are durable commands too, without expensive text mutation.
+	// Exercise every rejection and its transaction. This is a restart test,
+	// not a power-loss test: let the test WAL flush in batches during setup.
+	// The accepted edit above and the limit crossing below use full sync.
+	if _, err := db.DB.Exec(`PRAGMA synchronous=NORMAL`); err != nil {
+		t.Fatal(err)
+	}
 	for i := range documentRequestLimit + 1 {
+		if i == documentRequestLimit-1 {
+			if _, err := db.DB.Exec(`PRAGMA synchronous=FULL`); err != nil {
+				t.Fatal(err)
+			}
+		}
 		_, err = s.Apply(document.Change{Owner: owner, DocumentID: snap.ID, RequestID: fmt.Sprint(i), BaseRevision: 1, Edits: []document.Edit{{End: 1, Text: "q"}}})
 		if !errors.Is(err, document.ErrRevision) {
 			t.Fatal(i, err)
@@ -142,7 +155,22 @@ func TestDocumentReceiptsBeyondOldLimitRestartAndDuplicate(t *testing.T) {
 		t.Fatal("unbounded receipt cache")
 	}
 	s.Close()
-	s = New(s.root, nil, nil, db.DB)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := openStateDB(db.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	var count int
+	if err := reopened.DB.QueryRow(`SELECT count(*) FROM workspace_document_receipts`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if want := documentRequestLimit + 2; count != want {
+		t.Fatalf("after restart: got %d durable receipts, want %d", count, want)
+	}
+	s = New(s.root, nil, nil, reopened.DB)
 	t.Cleanup(s.Close)
 	if _, err = s.Open(owner, snap.Path); err != nil {
 		t.Fatal(err)

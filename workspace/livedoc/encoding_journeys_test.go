@@ -20,6 +20,7 @@ func encodedFixture(t *testing.T, text string, encoding textencoding.Encoding) [
 }
 
 func TestEncodedExecutionBaselineIntegrationAndUndo(t *testing.T) {
+	t.Parallel()
 	for _, encodingOnly := range []bool{false, true} {
 		name := "text"
 		if encodingOnly {

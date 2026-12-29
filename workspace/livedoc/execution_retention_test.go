@@ -10,6 +10,7 @@ import (
 )
 
 func TestExecutionRetentionPreservesUndoAndCleanup(t *testing.T) {
+	t.Parallel()
 	for _, undo := range []bool{false, true} {
 		name := "committed"
 		if undo {
@@ -82,6 +83,7 @@ func TestExecutionRetentionPreservesUndoAndCleanup(t *testing.T) {
 }
 
 func TestExecutionRetentionMissingOrCorruptSafetyStillBlocksCleanup(t *testing.T) {
+	t.Parallel()
 	for _, damage := range []string{"missing", "corrupt"} {
 		t.Run(damage, func(t *testing.T) {
 			s, _, root := executionFixture(t)
