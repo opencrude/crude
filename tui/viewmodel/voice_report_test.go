@@ -36,6 +36,7 @@ type voiceService struct {
 	told  []string
 	ready chan *websocket.Conn
 	conn  *websocket.Conn
+	reads atomic.Pointer[providersim.Gate] // holds the reading of answered words
 }
 
 // hears sends the caption of a person who still speaks.
@@ -50,12 +51,29 @@ func (s *voiceService) hears(t *testing.T, id, words string) {
 // answers sends words of the person that the speech model answers by itself.
 func (s *voiceService) answers(t *testing.T, id, words, reply string) {
 	t.Helper()
-	for _, frame := range []string{
-		fmt.Sprintf(`{"type":"conversation.item.input_audio_transcription.completed","item_id":%q,"transcript":%q}`, id, words),
-		`{"type":"response.created"}`,
-		fmt.Sprintf(`{"type":"response.output_audio_transcript.done","item_id":"","transcript":%q}`, reply),
-		`{"type":"response.done"}`,
-	} {
+	s.begins(t, id, words, "")
+	s.ends(t, reply)
+}
+
+// begins sends words of the person and the first words of the answer.
+func (s *voiceService) begins(t *testing.T, id, words, first string) {
+	t.Helper()
+	s.sends(t, fmt.Sprintf(`{"type":"conversation.item.input_audio_transcription.completed","item_id":%q,"transcript":%q}`, id, words),
+		`{"type":"response.created"}`)
+	if first != "" {
+		s.sends(t, fmt.Sprintf(`{"type":"response.output_audio_transcript.delta","item_id":"","delta":%q}`, first))
+	}
+}
+
+// ends sends the whole answer and its end.
+func (s *voiceService) ends(t *testing.T, reply string) {
+	t.Helper()
+	s.sends(t, fmt.Sprintf(`{"type":"response.output_audio_transcript.done","item_id":"","transcript":%q}`, reply), `{"type":"response.done"}`)
+}
+
+func (s *voiceService) sends(t *testing.T, frames ...string) {
+	t.Helper()
+	for _, frame := range frames {
 		if err := s.conn.Write(t.Context(), websocket.MessageText, []byte(frame)); err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +137,11 @@ func liveCallOn(t *testing.T, root string, wire providersim.Wire, standard strin
 	server := providersim.New(t)
 	server.Respond(func(r providersim.Request) providersim.Turn {
 		if asksForMissedWork(r) {
-			return simulatedAnswer(fmt.Sprintf(`{"agent":%t,"reply":"I look into the paste."}`, strings.Contains(allText(r), `"said":"`+missedWork)))
+			turn := simulatedAnswer(fmt.Sprintf(`{"agent":%t,"reply":"I look into the paste."}`, strings.Contains(allText(r), `"said":"`+missedWork)))
+			if gate := service.reads.Load(); gate != nil {
+				turn = turn.WithGate(gate)
+			}
+			return turn
 		}
 		return respond(r)
 	})
@@ -886,10 +908,13 @@ func TestAgentGetsTheWorkThatTheVoiceMissed(t *testing.T) {
 	for _, c := range []struct {
 		name, words      string
 		works, handsOver bool
+		speaks, newer    bool
 	}{
 		{name: "idle", words: missedWork},
 		{name: "during work", words: missedWork, works: true},
 		{name: "handed over later", words: missedWork, handsOver: true},
+		{name: "while the voice still answers", words: missedWork, speaks: true},
+		{name: "after a newer request", words: missedWork, newer: true},
 		{name: "small talk", words: "My cat walks over the keyboard."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -915,7 +940,30 @@ func TestAgentGetsTheWorkThatTheVoiceMissed(t *testing.T) {
 				say("Fix the title.")
 				lab.until("the running work", func() bool { return m.ws.AgentMgr().Node(id).IsActive() && !m.voice.pending })
 			}
-			service.answers(t, "aside", c.words, "One of them replaced the other.")
+			const answer = "One of them replaced the other."
+			switch {
+			case c.speaks:
+				service.begins(t, "aside", c.words, "One of them")
+				lab.until("the reading of the words", func() bool { return m.voice.check != nil && m.voice.check.missed })
+				early := time.Now().Add(400 * time.Millisecond)
+				lab.until("the rest of the answer", func() bool { return time.Now().After(early) })
+				if m.ws.AgentMgr().Node(id).IsActive() || got.Load() != 0 {
+					t.Error("the work began before the chat had the words and the answer")
+				}
+				service.ends(t, answer)
+			case c.newer:
+				reading := providersim.NewGate()
+				defer reading.Release()
+				service.reads.Store(reading)
+				service.answers(t, "aside", c.words, answer)
+				lab.until("the check of the words", func() bool { return m.voice.check != nil && m.voice.check.aside })
+				say("Make the title bold.")
+				lab.until("the newer work", func() bool { return m.ws.AgentMgr().Node(id).IsActive() && !m.voice.pending })
+				reading.Release()
+				lab.until("the note about the words", func() bool { return strings.Contains(chatText(m, id), "The agent looks into this now.") })
+			default:
+				service.answers(t, "aside", c.words, answer)
+			}
 			if c.name == "small talk" {
 				lab.until("the check of the words", func() bool { return m.voice.check != nil && lab.open.Load() == 0 })
 				settled := time.Now().Add(300 * time.Millisecond)
@@ -925,7 +973,9 @@ func TestAgentGetsTheWorkThatTheVoiceMissed(t *testing.T) {
 				}
 				return
 			}
-			lab.until("the promise", func() bool { return len(service.with("I look into the paste.")) == 1 })
+			if !c.newer { // else the person heard already that the agent works
+				lab.until("the promise", func() bool { return len(service.with("I look into the paste.")) == 1 })
+			}
 			if c.handsOver {
 				if err := service.conn.Write(t.Context(), websocket.MessageText, []byte(`{"type":"response.function_call_arguments.done","call_id":"call-late","name":"ask_agent","arguments":"{}"}`)); err != nil {
 					t.Fatal(err)
@@ -950,8 +1000,21 @@ func TestAgentGetsTheWorkThatTheVoiceMissed(t *testing.T) {
 			if rows != 1 {
 				t.Errorf("the chat has the words %d times", rows)
 			}
+			chat := chatText(m, id)
+			if said, note := strings.Index(chat, answer), strings.Index(chat, "The agent looks into this now."); said < 0 || note >= 0 && note < said {
+				t.Errorf("the chat shows the work before the words and their answer:\n%s", chat)
+			}
 		})
 	}
+}
+
+// chatText is what the chat of an agent shows, in order.
+func chatText(m *App, id string) string {
+	var b strings.Builder
+	for _, message := range m.ws.AgentMgr().Node(id).State.Messages.Messages() {
+		fmt.Fprintln(&b, message.Content)
+	}
+	return b.String()
 }
 
 // The agent is in the middle of a long step. A spoken stop ends that step, so

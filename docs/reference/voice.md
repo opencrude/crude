@@ -452,9 +452,14 @@ talk starts nothing. In 184 readings of 92 sentences there was no wrong one, in
 about three seconds each. Half of them had no word of the voice yet, because the
 check starts when the voice does.
 
-- The words are in the chat already, so the note does not show them again.
+- The note does not show the words again. The chat gets them with the end of the
+  answer, so the note waits for that, at most 20 seconds (`App.chatHas`). Then
+  the order is right, and the agent knows what its voice said.
 - If the live model hands the same words over later, the agent does not get them
-  twice. A newer request to the agent has them as its history.
+  twice.
+- A newer request can reach the agent first. The agent still gets the note, which
+  says that the newer words win and that finished work needs no word. Without it
+  the work would be lost: the agent takes an answered question as settled.
 - Words that stop the work, or that answer an open request, are not read again.
 
 See `TestAgentGetsTheWorkThatTheVoiceMissed`.

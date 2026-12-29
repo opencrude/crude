@@ -45,7 +45,7 @@ Return {"agent":true,"reply":"..."} when one of these is true:
 - The voice promised to do or to check something for them.
 "reply" is one short spoken sentence in their language that tells them, as the agent, that you look into it now. It is "" when "heard" tells them that already.
 
-Return {"agent":false} for everything else: small talk, a story, a joke, thanks, a greeting or a goodbye, words to somebody else, a sentence that is not finished, a thing outside of this computer, general knowledge, how the voice should speak, a request only to repeat or sum up, and a question about the talk or about the state of the work. The voice knows the talk, the plan and what runs now.
+Return {"agent":false} for everything else: small talk, a story, a joke, thanks, a greeting or a goodbye, words to somebody else, a sentence that is not finished, a thing outside of this computer, general knowledge, how the voice should speak, a request only to repeat or sum up, and a question about the talk or about the state of the work. The voice knows the talk, the plan and what runs now. When they said before to use no tools or to do nothing, that holds until they ask for work again.
 
 Return only the JSON object.`
 
@@ -62,10 +62,13 @@ func VoiceSaid(text string) string {
 }
 
 // VoiceMissed gives the agent words that its live voice answered alone. The
-// chat has them already.
-func VoiceMissed(text string) string {
-	return "The person said this in your call now: " + XMLText(text) + "\nYour voice answered it at once and did not check anything, but it needs you. " +
-		"Do what they ask, or find out why it happens and repair it if they want that. Then tell them the result. If your voice said something wrong, correct it."
+// chat has them already. With later, the agent got newer words before these.
+func VoiceMissed(text string, later bool) string {
+	note := "The person said this in your call now: " + XMLText(text) + "\nYour voice answered it at once and did not check anything, but it needs you. "
+	if later {
+		note = "The person said this in your call before their last request: " + XMLText(text) + "\nYour voice answered it and did not check anything, but it needs you too. Their later words win. If you did it already, say nothing about it. "
+	}
+	return note + "Do what they ask, or find out why it happens and repair it if they want that. Then tell them the result. If your voice said something wrong, correct it."
 }
 
 // VoiceAnswerRequest writes the request and the words for VoiceAnswerSystem.

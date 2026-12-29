@@ -107,6 +107,7 @@ type voiceFeature struct {
 	readings uint64
 	check    *voiceCheck // of the last words
 	stopping *voiceCheck // its words wait until the run they stopped has ended
+	missed   *voiceCheck // its words wait until the chat has them and the answer
 	stopped  uint64      // the last turn that the person stopped, by voice or on the screen
 	notes    []string    // from other agents, for the agent with the next words
 	// work is the state of the agent's work that the live speech model knows,
@@ -595,7 +596,12 @@ func (m *App) applyVoiceAside(spoken voicecall.Spoken, text string) tea.Cmd {
 	return tea.Batch(cmd, m.readMissedWork(check))
 }
 
-// voiceMissedMsg is what a reading of words that the live model answered found.
+// voiceSaveTime bounds the wait for the end of an answer, so that the chat has
+// it before the work that it needs.
+const voiceSaveTime = 20 * time.Second
+
+// voiceMissedMsg is what a reading of words that the live model answered
+// found. Without an answer it ends the wait for the chat.
 type voiceMissedMsg struct {
 	check  *voiceCheck
 	answer voicelink.Answer
@@ -629,19 +635,38 @@ func (m *App) readMissedWork(c *voiceCheck) tea.Cmd {
 
 // applyMissedWork gives the words to the agent, and the voice says so. Words
 // that the live model handed over meanwhile, or that stopped the work, stay as
-// they are. A later request has them as its history.
+// they are.
 func (m *App) applyMissedWork(msg voiceMissedMsg) tea.Cmd {
-	c, newest := msg.check, m.voice.check
-	if c.sent || c.stopped || c.input != nil || newest != nil && (newest.sent || newest.input != nil) {
+	c := msg.check
+	if !msg.answer.Agent {
+		c.saved = true
+		return m.sendCheckedSpeech(c)
+	}
+	if c.sent || c.stopped || c.input != nil {
 		return nil
 	}
-	input := provider.RuntimeInput(provider.OriginRuntimeContext, prompt.VoiceMissed(c.said))
+	newest := m.voice.check
+	c.later = newest != nil && newest != c && newest.agent == c.agent && (newest.sent || newest.input != nil)
+	input := provider.RuntimeInput(provider.OriginRuntimeContext, prompt.VoiceMissed(c.said, c.later))
 	input.DisplayText = "The agent looks into this now." // the words are in the chat already
 	c.input, c.missed = &input, true
-	if text := msg.answer.Reply; text != "" && m.voice.call != nil {
+	if text := msg.answer.Reply; text != "" && !c.later && m.voice.call != nil {
 		m.voice.post(func(c *voicecall.Call) { c.Report(text, false) })
 	}
-	return m.sendCheckedSpeech(c)
+	return tea.Batch(m.sendCheckedSpeech(c), tea.Tick(voiceSaveTime, func(time.Time) tea.Msg { return voiceMissedMsg{check: c} }))
+}
+
+// chatHas reports if the chat shows the words of c. A live exchange gets there
+// when its answer ends.
+func (m *App) chatHas(c *voiceCheck) bool {
+	node := m.ws.AgentMgr().Node(c.agent)
+	if node == nil || node.State == nil {
+		return true
+	}
+	words := c.said[strings.LastIndexByte(c.said, '\n')+1:]
+	return slices.ContainsFunc(node.State.Messages.RecentDialogue(6), func(row conversation.Message) bool {
+		return row.Role == conversation.RoleUser && strings.Contains(row.Content, words)
+	})
 }
 
 // voiceStopTime bounds the wait of spoken words for the check below. The agent
@@ -674,6 +699,8 @@ type voiceCheck struct {
 	sent    bool               // the agent has the words
 	aside   bool               // the live model answered the words, so the chat has them already
 	missed  bool               // the live model answered them, but they need the agent
+	saved   bool               // the chat has them, or the wait for it is over
+	later   bool               // the agent got newer words before these
 	last    *voiceCheck        // of the words before these
 	asked   voicelink.Question // the newest question to the small model
 	merged  bool               // the check of the next words decides about these too
@@ -861,18 +888,30 @@ func (m *App) applyVoiceStop(msg voiceStopMsg) tea.Cmd {
 	return m.checkSentence()
 }
 
-// speechAfterStop sends the words that stopped a run, once it has ended.
-func (m *App) speechAfterStop() tea.Cmd {
-	if m.voice.stopping == nil {
-		return nil
+// sendHeldSpeech sends the words that stopped a run, once it has ended, and
+// the words that the live model answered alone, once the chat has them.
+func (m *App) sendHeldSpeech() tea.Cmd {
+	var stopping, missed tea.Cmd
+	if c := m.voice.stopping; c != nil {
+		stopping = m.sendCheckedSpeech(c)
 	}
-	return m.sendCheckedSpeech(m.voice.stopping)
+	if c := m.voice.missed; c != nil {
+		missed = m.sendCheckedSpeech(c)
+	}
+	return tea.Batch(stopping, missed)
 }
 
 // sendCheckedSpeech gives the words to the agent when they are checked. Words
 // that stopped a run start a new turn when it has ended.
 func (m *App) sendCheckedSpeech(c *voiceCheck) tea.Cmd {
 	if c.input == nil || c.reading > 0 && (!c.stopped || c.more) {
+		return nil
+	}
+	if m.voice.missed == c {
+		m.voice.missed = nil
+	}
+	if c.missed && !c.saved && !m.chatHas(c) {
+		m.voice.missed = c
 		return nil
 	}
 	m.voice.stopping = nil
@@ -898,7 +937,7 @@ func (m *App) sendCheckedSpeech(c *voiceCheck) tea.Cmd {
 		input.ContextParts = append(input.ContextParts, note)
 	}
 	c.input, c.sent = nil, true
-	if c.missed {
+	if c.missed && (!c.later || !m.voice.waiting) {
 		m.voice.handoff = "" // the live model waits for no answer
 	}
 	input.ContextParts = append(input.ContextParts, c.context...)

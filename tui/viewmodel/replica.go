@@ -114,7 +114,7 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 			m.stopVoice()
 		}
 	}
-	commands = append(commands, m.speechAfterStop())
+	commands = append(commands, m.sendHeldSpeech())
 	m.endOrphanedVoiceJob()
 	for _, follow := range applied.Follow {
 		switch change := follow.(type) {
