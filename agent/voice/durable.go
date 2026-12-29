@@ -24,7 +24,41 @@ const (
 	secondCall = 3 * time.Second
 	// saveLimit bounds the wait for the words before the loss.
 	saveLimit = 5 * time.Second
+	// A caption normally comes 0.6 to 2.7 seconds after its sound. In one real
+	// call the service heard at a third of the normal speed from the start, and
+	// a stop came through after a minute; the next connection was as fast as
+	// usual. In 17 calls one turn of 20 came five seconds late or more. If all
+	// connections are slow, a new one each time does not help.
+	behindLimit = 6 * time.Second
+	behindFor   = 2 * time.Second
+	behindAgain = time.Minute
 )
+
+// errBehind ends a connection whose service hears the person much too late.
+var errBehind = errors.New("the voice service fell behind the person")
+
+// serviceClock compares the clock of the service, which tells how much of the
+// call it has heard, with real time. That clock also runs while the microphone
+// sends nothing.
+type serviceClock struct {
+	zero   time.Time // when the clock started
+	behind time.Time // since when captions come too late, zero when they do not
+}
+
+// see takes the end of a caption on the service clock.
+func (c *serviceClock) see(endMS int) {
+	switch now := time.Now(); {
+	case endMS <= 0:
+	case now.Sub(c.zero)-time.Duration(endMS)*time.Millisecond < behindLimit:
+		c.behind = time.Time{}
+	case c.behind.IsZero():
+		c.behind = now
+	}
+}
+
+func (c *serviceClock) late() bool {
+	return !c.behind.IsZero() && time.Since(c.behind) >= behindFor
+}
 
 // errOffline reports sound that no service hears, because the connection is
 // lost. The conversation goes on.
@@ -128,6 +162,7 @@ type durable struct {
 	// message, which a new connection does not know.
 	reports []string
 	note    string
+	slow    time.Time // when a connection was closed because it fell behind
 }
 
 // line is one connection. Its item and call IDs carry prefix, because a
@@ -205,6 +240,7 @@ func (d *durable) run() {
 
 // relay delivers the events of one connection until it ends.
 func (d *durable) relay(l *line) error {
+	clock := serviceClock{zero: time.Now()}
 	for {
 		select {
 		case <-d.ctx.Done():
@@ -229,6 +265,14 @@ func (d *durable) relay(l *line) error {
 				e.CallID = id
 			}
 			d.emit(e)
+			clock.see(e.endMS)
+			if e.Kind == EventSaid || e.Kind == EventAudio {
+				continue // let the reply end first
+			}
+			if clock.late() && (d.slow.IsZero() || time.Since(d.slow) >= behindAgain) {
+				d.slow = time.Now()
+				return errBehind
+			}
 		}
 	}
 }

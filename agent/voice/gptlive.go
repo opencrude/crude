@@ -99,7 +99,7 @@ func (r *realtime) handleLive(data []byte) {
 	}
 	switch e.Type {
 	case "input_transcript.added":
-		r.emit(Event{Kind: EventHeard, Text: e.Item.Text})
+		r.emit(Event{Kind: EventHeard, Text: e.Item.Text, startMS: e.StartMS, endMS: e.EndMS})
 	case "output_transcript.added":
 		r.emit(Event{Kind: EventSaid, Text: e.Item.Text, startMS: e.StartMS, endMS: e.EndMS})
 	case "turn.done":

@@ -337,6 +337,14 @@ of a loss without a word from the network:
   call went on. A socket that is silent for 30 seconds is gone in any case.
 - The ICE limits, for a call in which nobody speaks.
 
+A connection can also live and still be useless. In one real call the service
+heard the person at a third of the normal speed, and a "stop" came through after a
+minute. Each caption names its place on the clock of the service, and that clock
+also runs while the microphone sends nothing (`serviceClock`). Captions normally
+come 0.6 to 2.7 seconds after the sound. When they stay more than six seconds
+behind for two seconds, Crude opens the next connection and sends the open words
+again, at most once a minute. A reply that plays ends first.
+
 On a bad network some media paths never work, and the next one does. If a call is
 not open after three seconds, Crude starts a second one beside it, and the first
 that works stays (`voice.dial`). This is true for the first call and for each new

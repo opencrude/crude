@@ -237,6 +237,102 @@ func TestDurableCloseJoinsEveryConnection(t *testing.T) {
 	})
 }
 
+// A late reply is heard to its end. Then the next connection takes over.
+func TestDurableDoesNotCutALateReply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		first, second := newWireConv(), newWireConv()
+		dials := 0
+		conv := Durable(t.Context(), first, func(context.Context) (Conversation, error) { dials++; return second, nil })
+		defer conv.Close()
+		time.Sleep(10 * time.Second)
+		for i := range 5 {
+			first.events <- Event{Kind: EventSaid, Text: "word", endMS: 1000 + i*1000}
+			await(t, conv, EventSaid)
+			first.events <- Event{Kind: EventAudio, Audio: sine(480)}
+			await(t, conv, EventAudio)
+			time.Sleep(time.Second)
+		}
+		if synctest.Wait(); dials != 0 {
+			t.Fatal("the reply was cut")
+		}
+		first.events <- Event{Kind: EventReplyDone}
+		await(t, conv, EventReplyDone)
+		close(await(t, conv, EventLost).Saved)
+		await(t, conv, EventBack)
+	})
+}
+
+// One real session of the service heard the person at a third of the normal
+// speed. "Wait, do not touch anything" came through after a minute.
+func TestDurableReplacesAServiceThatFallsBehind(t *testing.T) {
+	for name, test := range map[string]struct {
+		speed   float64 // of the service
+		stall   time.Duration
+		restart bool
+	}{
+		"normal":                  {speed: 1},
+		"slow from the start":     {speed: 1. / 3, restart: true},
+		"a stall that it regains": {speed: 1, stall: 7 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				lines := []*wireConv{newWireConv(), newWireConv(), newWireConv()}
+				dials := 0
+				conv := Durable(t.Context(), lines[0], func(context.Context) (Conversation, error) {
+					dials++
+					return lines[min(dials, 2)], nil
+				})
+				defer conv.Close()
+				var words []string
+				go func() {
+					for e := range conv.Events() {
+						switch e.Kind {
+						case EventLost:
+							close(e.Saved)
+						case EventHeard:
+							words = append(words, e.Text)
+						}
+					}
+				}()
+				speak := func(l *wireConv, seconds int) {
+					start, delay := time.Now(), time.Second
+					for second := 1; second <= seconds; second++ {
+						at := start.Add(time.Duration(float64(second)/test.speed*float64(time.Second)) + delay)
+						if test.stall > 0 && second == 5 {
+							at = at.Add(test.stall) // the captions after it come in one burst
+						}
+						if wait := time.Until(at); wait > 0 {
+							time.Sleep(wait)
+						}
+						synctest.Wait()
+						if dials > 0 && l == lines[0] {
+							return
+						}
+						l.events <- Event{Kind: EventHeard, Text: "word", endMS: second * 1000}
+					}
+					synctest.Wait()
+				}
+				speak(lines[0], 20)
+				if got := dials > 0; got != test.restart {
+					t.Fatalf("a new connection: %t after %d words", got, len(words))
+				}
+				if !test.restart {
+					return
+				}
+				if len(words) > 5 {
+					t.Errorf("%d words went by before the new connection", len(words))
+				}
+				time.Sleep(5 * time.Second)
+				// The next one is slow too, soon after: nothing gets better.
+				speak(lines[1], 10)
+				if dials != 1 {
+					t.Errorf("%d new connections in a minute, want 1", dials)
+				}
+			})
+		})
+	}
+}
+
 func TestDurableGivesUp(t *testing.T) {
 	for _, test := range []struct {
 		name   string

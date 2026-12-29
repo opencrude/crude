@@ -132,7 +132,7 @@ type Event struct {
 	// in the conversation: the next connection starts from there.
 	Saved chan struct{}
 
-	startMS, endMS int // optional service clock for one output caption fragment
+	startMS, endMS int // optional service clock for one caption fragment
 }
 
 // startupHistory limits only the voice service's view. The complete chat
