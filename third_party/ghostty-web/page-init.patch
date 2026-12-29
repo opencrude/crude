@@ -1,0 +1,26 @@
+--- a/src/terminal/PageList.zig
++++ b/src/terminal/PageList.zig
+@@ -6,2 +6,3 @@
+ const std = @import("std");
++const builtin = @import("builtin");
+ const build_options = @import("terminal_options");
+@@ -340,6 +341,6 @@
+
+-        // In runtime safety modes we have to memset because the Zig allocator
+-        // interface will always memset to 0xAA for undefined. In non-safe modes
+-        // we use a page allocator and the OS guarantees zeroed memory.
+-        if (comptime std.debug.runtime_safety) @memset(page_buf, 0);
++        // Runtime safety fills allocations with 0xAA. On freestanding WASM,
++        // only fresh memory.grow pages are zeroed, not reused slots.
++        if (comptime std.debug.runtime_safety or builtin.os.tag == .freestanding)
++            @memset(page_buf, 0);
+
+@@ -2675,5 +2676,5 @@
+
+-    // Required only with runtime safety because allocators initialize
+-    // to undefined, 0xAA.
+-    if (comptime std.debug.runtime_safety) @memset(page_buf, 0);
++    // As in initPages, a reused WASM page needs explicit initialization.
++    if (comptime std.debug.runtime_safety or builtin.os.tag == .freestanding)
++        @memset(page_buf, 0);
+

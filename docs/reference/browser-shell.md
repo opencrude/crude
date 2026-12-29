@@ -258,9 +258,12 @@ frame. A browser without `DecompressionStream` always uses the computer.
 **The last screen.** A touch page keeps the PNG bytes and media type in IndexedDB
 for seven days. It does not store a Blob, which private WebKit can refuse.
 The picture shows while Crude opens. It takes no input and goes when the
-shell has drawn. Forgetting the pairing deletes it. The shell opens the chat
-again that was on the screen (`tui.WithReturnToChat`); a terminal window never
-does that.
+shell has drawn. Only Crude's alternate screen is saved, never the primary
+terminal grid returned at shutdown. A dropped connection or a discarded tab
+keeps the picture. Quit and Forget remove it and invalidate any capture still
+encoding. Quit also clears the tab's resume flag. On resume the shell opens
+the chat that was on the screen (`tui.WithReturnToChat`); a terminal window
+never does that.
 
 ## Hosted shell
 

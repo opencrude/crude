@@ -125,6 +125,7 @@ const store = {
     await this.run('readwrite', (s) => s.put(record, 'this'));
   },
   async forget() {
+    lastScreen.invalidate();
     await this.run('readwrite', (s) => { s.delete('this'); s.delete('screen'); });
   },
 };
@@ -135,9 +136,24 @@ const store = {
 const lastScreen = {
   MAX_AGE: 7 * 24 * 3600 * 1000,
   strips: ['--strip-top', '--strip-bottom'],
+  generation: 0,
+  // An old PNG can finish encoding after Quit or Forget.
+  invalidate() {
+    this.changed = false;
+    this.generation++;
+  },
+  quit() {
+    this.invalidate();
+    store.run('readwrite', s => s.delete('screen'))
+      .catch(error => console.warn('crude: could not remove the last screen', error));
+  },
   // keep takes the picture when it changed since the last one.
   async keep(view) {
     if (!this.changed || !touch.matches || this.busy || view.scroller.active || view.plane.active) return;
+    // Crude lives on the alternate screen. The primary grid is visible
+    // between startup and the first frame, and again while the shell exits.
+    if (!view.term.wasmTerm.isAlternateScreen()) return;
+    const generation = this.generation;
     this.changed = false;
     this.busy = true;
     try {
@@ -157,7 +173,9 @@ const lastScreen = {
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
       if (!blob) return;
       const picture = new Uint8Array(await blob.arrayBuffer());
-      await store.run('readwrite', (s) => s.put({ ...frame, picture, type: blob.type }, 'screen'));
+      await store.run('readwrite', s => {
+        if (generation === this.generation) s.put({ ...frame, picture, type: blob.type, alternate: true }, 'screen');
+      });
     } catch (error) {
       console.warn('crude: the last screen is not kept', error);
     } finally {
@@ -170,7 +188,7 @@ const lastScreen = {
     if (!touch.matches || location.hash) return false;
     const kept = await store.run('readonly', (s) => s.get('screen')).catch(() => null);
     const rect = $('screen').getBoundingClientRect();
-    if (!(kept?.picture instanceof Uint8Array) || kept.type !== 'image/png' ||
+    if (kept?.alternate !== true || !(kept.picture instanceof Uint8Array) || kept.type !== 'image/png' ||
         ![kept.at, kept.width, kept.height, kept.top].every(Number.isFinite) ||
         !Array.isArray(kept.strips) || !this.strips.every((_, i) => typeof kept.strips[i] === 'string') ||
         Date.now() - kept.at > this.MAX_AGE || Math.abs(kept.width - rect.width) > 24 || kept.height > rect.height + 24) return false;
@@ -2031,6 +2049,8 @@ class App {
         break;
       case 'exited':
         this.resume = false; // the person closed it: the next one starts with the choice
+        sessionStorage.removeItem('crude.open');
+        lastScreen.quit();
         panel.show({ title: 'Crude closed', text: end.message || 'The shell on the computer ended.', actions: [again] });
         break;
       case 'replaced':

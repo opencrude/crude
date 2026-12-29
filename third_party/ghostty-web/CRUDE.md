@@ -86,11 +86,55 @@ The bundle has no Kitty graphics support; the browser client draws
 Kitty images over the terminal itself
 ([browser shell](../../docs/reference/browser-shell.md)).
 
+## Rebuilding the embedded VT
+
+The 0.4.0 WASM parser expects OS-zeroed pages. On WebAssembly only a new
+page is zeroed, not a reused allocation. After a resize that can put text
+on an empty terminal, including the primary screen behind Crude. The
+[page initialization backport](page-init.patch) follows `initPages` and
+`createPageExt` in Ghostty's `src/terminal/PageList.zig` at the native pin
+`d2c70a8c7b9b6893c13640c02d7b6f9a1624f3f0`. It initializes new page buffers,
+not the visible screen or the scrollback. No change to the terminal protocol,
+width calibration or JS renderer is needed.
+
+To reproduce, use Zig 0.15.2 and LF sources in a disposable directory:
+
+1. Take Ghostty `5714ed07a1012573261b7b7e3ed2add9c1504496` (the submodule of
+   `coder/ghostty-web` `9e4e126d89ac3537d2b2ebec075849851566de9f`). Apply that
+   release's `patches/ghostty-wasm-api.patch` (SHA-256
+   `ae5b1b034143885e130e5b795209c5bb52ce5987a62240bab1ac5ff4f99f430a`).
+2. For a VT-only build without desktop shader dependencies, keep `build.zig`
+   through `const config = try buildpkg.Config.init(b, appVersion);` and
+   replace the rest with the same upstream VT build steps:
+
+   ```zig
+       const deps = try buildpkg.SharedDeps.init(b, &config);
+       const mod = try buildpkg.GhosttyZig.init(b, &config, &deps);
+       const vt = try buildpkg.GhosttyLibVt.initWasm(b, &mod);
+       vt.install(b.step("lib-vt", "Build libghostty-vt"));
+   }
+   ```
+
+3. For Windows only, the two build-time generators in `src/unicode/`,
+   `props_uucode.zig` and `symbols_uucode.zig`, write to a pipe. Replace
+   `try stdout.end();` with `try stdout.interface.flush();` in each. The
+   pipe cannot be truncated. This does not change the lookup tables.
+4. Run `zig build lib-vt -Dtarget=wasm32-freestanding -Doptimize=ReleaseSmall
+   -Demit-themes=false` before and after `git apply` of `page-init.patch`.
+   Verify `zig-out/bin/ghostty-vt.wasm` with SHA-256. Replace only the base64
+   payload of the single `data:application/wasm;base64,` URL with the fixed
+   bytes. Do not copy upstream's JS over Crude's changes.
+
+- Original VT: `d6f0326f1874ad2ce9f289e3a4a0c5f3507d4cb38d8747e4b287def470a0c60a`.
+- With the backport: `466b669ea4539dff14988db36d1f7ac59b24ac817d63e364cf308b90934a851a`.
+
 ## Update
 
 1. `npm pack ghostty-web@<version>` in an empty folder and unpack it.
 2. Copy `package/dist/ghostty-web.js`, the `__vite-browser-external-*.js`
    stub it imports and `package/LICENSE` here. If the stub name changed,
    update `tools/webbuild`.
-3. Record the version and the new SHA-256 above, then run `make build` and
+3. Check that the new VT initializes reused pages on WASM. Keep the
+   backport until the upstream VT covers both allocation sites.
+4. Record the version and the new SHA-256 above, then run `make build` and
    `make test-browser`, which runs the browser client with this bundle.

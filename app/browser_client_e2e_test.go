@@ -509,23 +509,81 @@ try {
 
   // Private WebKit can store typed bytes but refuses a Blob in IndexedDB.
   // Hide the page, then reopen it without a live shell to draw a new frame.
-  const saved = await page.evaluate(() => new Promise(resolve => {
-    const put = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function(value, key) {
-      if (key === 'screen') {
-        if (value.picture instanceof Blob) {
-          resolve('Blob');
-          throw new DOMException('Cannot store a Blob');
+  const save = async () => {
+    await page.evaluate(() => {
+      sendToPage('output', new TextEncoder().encode('\x1b[?1049h\x1b[2J\x1b[Hready'));
+      return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    const saved = await page.evaluate(() => new Promise(resolve => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function(value, key) {
+        if (key === 'screen') {
+          IDBObjectStore.prototype.put = put;
+          if (value.picture instanceof Blob) {
+            resolve('Blob');
+            throw new DOMException('Cannot store a Blob');
+          }
+          this.transaction.addEventListener('complete', () => resolve(value.type));
         }
-        this.transaction.addEventListener('complete', () => resolve(value.type));
-      }
+        return put.call(this, value, key);
+      };
+      sendToPage('output', new TextEncoder().encode('!'));
+      queueMicrotask(() => document.dispatchEvent(new Event('visibilitychange')));
+    }));
+    assert.equal(saved, 'image/png');
+  };
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', {value: true}); });
+  await save();
+  // The host can leave the alternate screen before the exit event arrives.
+  // A visibility change in that gap must not capture the primary screen.
+  assert.equal(await page.evaluate(async () => {
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    let captures = 0;
+    HTMLCanvasElement.prototype.toBlob = function(...args) { captures++; toBlob.apply(this, args); };
+    sendToPage('output', new TextEncoder().encode('\x1b[?1049l'));
+    await Promise.resolve();
+    document.dispatchEvent(new Event('visibilitychange'));
+    HTMLCanvasElement.prototype.toBlob = toBlob;
+    sendToPage('output', new TextEncoder().encode('\x1b[?1049h'));
+    return captures;
+  }), 0, 'saved the terminal after it left Crude');
+  // A capture already encoding the previous frame must not undo Quit.
+  await page.evaluate(async () => {
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    const pending = new Promise(resolve => {
+      HTMLCanvasElement.prototype.toBlob = function(cb, ...args) {
+        HTMLCanvasElement.prototype.toBlob = toBlob;
+        toBlob.call(this, blob => resolve(() => cb(blob)), ...args);
+      };
+    });
+    sendToPage('output', new TextEncoder().encode(' delayed'));
+    await Promise.resolve();
+    document.dispatchEvent(new Event('visibilitychange'));
+    globalThis.finishCapture = await pending;
+    sendToPage('output', new TextEncoder().encode('\x1b[?1049l'));
+    sendToPage('closed', {reason:'exited'});
+  });
+  await page.waitForFunction(() => document.querySelector('#card-title').innerText === 'Crude closed');
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('crude.open')), null);
+  await page.waitForFunction(async () => {
+    const db = await new Promise(resolve => { const r = indexedDB.open('crude'); r.onsuccess = () => resolve(r.result); });
+    const r = db.transaction('device').objectStore('device').get('screen');
+    db.close();
+    return new Promise(resolve => { r.onsuccess = () => resolve(!r.result); });
+  });
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    globalThis.latePictures = 0;
+    IDBObjectStore.prototype.put = function(value, key) {
+      if (key === 'screen') latePictures++;
       return put.call(this, value, key);
     };
-    sendToPage('output', new TextEncoder().encode('ready'));
-    Object.defineProperty(document, 'hidden', {value: true});
-    document.dispatchEvent(new Event('visibilitychange'));
-  }));
-  assert.equal(saved, 'image/png');
+    finishCapture();
+  });
+  await page.click('#card-actions button');
+  await page.waitForSelector('#overlay', {hidden: true});
+  assert.equal(await page.evaluate(() => latePictures), 0, 'a late capture undid Quit');
+  await save();
   await page.evaluateOnNewDocument(() => {
     const observer = new MutationObserver(() => {
       const image = document.getElementById('last-screen');
@@ -1600,6 +1658,50 @@ assert.ok(renderer.frame.rows.has(17) && !renderer.frame.rows.has(1), 'image lay
 page.free();
 next.free();
 term.free();
+
+// A reconnect replaces a terminal in the same WASM instance. On rotation
+// even an empty screen can get a different page. Neither path may print
+// anything before a write, or add characters around the next partial line.
+const sizes = [[80, 24], [45, 41], [94, 15], [45, 41], [151, 45], [80, 24]];
+const rowText = cells => cells.map(c => String.fromCodePoint(c.codepoint || 32)).join('').trimEnd();
+const lines = t => {
+  const history = Array.from({length: t.getScrollbackLength()}, (_, i) => rowText(t.getScrollbackLine(i)));
+  const screen = Array.from({length: t.rows}, (_, i) => rowText(t.getLine(i)));
+  return [...history, ...screen];
+};
+for (let cycle = 0; cycle < 4; cycle++) {
+  const fresh = ghostty.createTerminal(80, 24, {scrollbackLimit: 5000});
+  for (const [w, h] of sizes) {
+    fresh.resize(w, h);
+    renderer.resize(w, h);
+    calls = [];
+    renderer.render(fresh, true);
+    assert.equal(painted().trim().length, 0, 'a blank ' + w + ' by ' + h + ' screen painted text');
+    assert.ok(lines(fresh).every(line => line === ''), 'a blank screen contained text');
+  }
+  // The shell occupies the alternate screen. Quit must return to the
+  // original empty grid even when the device rotated in the meantime.
+  fresh.write('\x1b[?1049h\x1b[2J\x1b[Hactive');
+  for (const [w, h] of sizes) {
+    fresh.resize(w, h);
+    assert.deepEqual(lines(fresh).filter(Boolean), ['active']);
+  }
+  fresh.write('\x1b[?1049l');
+  assert.ok(lines(fresh).every(line => line === ''), 'Quit exposed text on the primary grid');
+  fresh.write('Field-Notes');
+  for (const [w, h] of sizes) {
+    fresh.resize(w, h);
+    assert.deepEqual(lines(fresh).filter(Boolean), ['Field-Notes'], 'a resize changed the first line');
+  }
+  const log = Array.from({length: 72}, (_, i) => 'change ' + i);
+  fresh.write('\r\n' + log.join('\r\n'));
+  for (const [w, h] of sizes) {
+    fresh.resize(w, h);
+    assert.equal(fresh.getScrollbackLength(), log.length + 1 - h);
+    assert.deepEqual(lines(fresh), ['Field-Notes', ...log], 'a resize changed the scrollback or the visible rows');
+  }
+  fresh.free();
+}
 `
 	if out, err := exec.Command(node, "--input-type=module", "-e", script, module).CombinedOutput(); err != nil {
 		t.Fatalf("terminal frames: %v\n%s", err, out)
