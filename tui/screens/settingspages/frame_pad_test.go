@@ -28,6 +28,27 @@ func TestAppearanceFramePadFieldsPresent(t *testing.T) {
 	}
 }
 
+// A phone draws the icons with its own font. The switch said Off there, although
+// all icons were on the screen.
+func TestNerdFontSwitchShowsWhatTheWindowDraws(t *testing.T) {
+	phone := theme.DefaultDark()
+	phone.Tree.Config.UseNerdFont = new(true)
+	m := New(phone, setting.App{}, nil)
+	if got := m.ValueForTest(catAppearance, "nerd-font"); got != "on" {
+		t.Fatalf("the switch is %q", got)
+	}
+	if got := m.AppSettings().UI.UseNerdFont; got != nil {
+		t.Fatalf("opening the page chose %t", *got)
+	}
+	m.SetValueForTest(catAppearance, "nerd-font", "off")
+	if got := m.AppSettings().UI.UseNerdFont; got == nil || *got {
+		t.Fatal("the choice of the person is not stored")
+	}
+	if got := New(phone, setting.App{UI: setting.UI{UseNerdFont: new(false)}}, nil).ValueForTest(catAppearance, "nerd-font"); got != "off" {
+		t.Fatalf("the stored choice shows as %q", got)
+	}
+}
+
 // TestAppearanceFramePadCollectRoundTrip types values into the rows and
 // verifies AppSettings carries them as pointers.
 func TestAppearanceFramePadCollectRoundTrip(t *testing.T) {

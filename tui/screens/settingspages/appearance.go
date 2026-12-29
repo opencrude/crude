@@ -3,7 +3,7 @@ package settingspages
 import (
 	"strings"
 
-	"crude/tui/fileicons"
+	"crude/tui/screens/panelchrome"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/types/setting"
@@ -29,7 +29,7 @@ func themeField(current string) *ui.FieldState {
 	return field
 }
 
-func appearanceForm(appearance setting.Theme, uiSettings setting.UI, usageRing *ui.FieldState) *ui.FormModel {
+func appearanceForm(appearance setting.Theme, uiSettings setting.UI, nerdFont bool, usageRing *ui.FieldState) *ui.FormModel {
 	placement := "off"
 	if uiSettings.SettingsWindow != nil && *uiSettings.SettingsWindow {
 		placement = "on"
@@ -38,7 +38,7 @@ func appearanceForm(appearance setting.Theme, uiSettings setting.UI, usageRing *
 		themeField(appearance.Preset),
 		ui.SeparatorFieldState("workspace-tree", "File tree"),
 		ui.BoolFieldState("show-icons", "File icons", uiSettings.ShowIconsOrDefault(), "Show file-type icons beside names."),
-		ui.BoolFieldState("nerd-font", "Nerd Font icons", fileicons.NerdFont(uiSettings.UseNerdFont), "Use icons from your terminal or font. Turn this off if you see boxes."),
+		ui.BoolFieldState("nerd-font", "Nerd Font icons", nerdFont, "Use icons from your terminal or font. Turn this off if you see boxes."),
 		ui.BoolFieldState("show-hidden", "Hidden files", uiSettings.ShowHiddenFilesOrDefault(), "Files whose name starts with a dot."),
 		ui.BoolFieldState("git-status", "Git changes", uiSettings.ShowGitStatusOrDefault(), "Mark the files that changed."),
 		ui.BoolFieldState("diagnostics", "Problems", uiSettings.ShowDiagnosticsOrDefault(), "Mark the files that have errors or warnings."),
@@ -76,9 +76,18 @@ func appearanceForm(appearance setting.Theme, uiSettings setting.UI, usageRing *
 func (m *Model) collectFileTree(cfg *setting.UI) {
 	cfg.ShowHiddenFiles = m.appearanceChoice("show-hidden", cfg.ShowHiddenFiles, cfg.ShowHiddenFilesOrDefault())
 	cfg.ShowIcons = m.appearanceChoice("show-icons", cfg.ShowIcons, cfg.ShowIconsOrDefault())
-	cfg.UseNerdFont = m.appearanceChoice("nerd-font", cfg.UseNerdFont, fileicons.NerdFont(cfg.UseNerdFont))
+	cfg.UseNerdFont = m.appearanceChoice("nerd-font", cfg.UseNerdFont, m.nerdFont(cfg.UseNerdFont))
 	cfg.ShowGitStatus = m.appearanceChoice("git-status", cfg.ShowGitStatus, cfg.ShowGitStatusOrDefault())
 	cfg.ShowDiagnostics = m.appearanceChoice("diagnostics", cfg.ShowDiagnostics, cfg.ShowDiagnosticsOrDefault())
+}
+
+// nerdFont is what the switch shows without a choice: the icons that this window
+// has. A phone draws them with its own font, whatever the terminal check says.
+func (m *Model) nerdFont(choice *bool) bool {
+	if choice == nil {
+		return panelchrome.NerdFont(m.th)
+	}
+	return *choice
 }
 
 func (m *Model) appearanceChoice(field string, stored *bool, initial bool) *bool {
