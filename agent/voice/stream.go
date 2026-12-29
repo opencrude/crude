@@ -82,6 +82,9 @@ type TranscriptionOptions struct {
 	// Record commits a conversational exchange to the addressed session
 	// without creating an input admission or starting work.
 	Record func(context.Context, []voicelink.Line, string) error
+	// Reread turns the recording of a turn into text, when the live service
+	// heard only a part of it. nil keeps what the service heard.
+	Reread func(context.Context, audio.Clip) (string, error)
 	// speech tells when the microphone last heard speech. RunRealtime sets it.
 	speech  *speechClock
 	pending *pendingSpeech
@@ -293,7 +296,7 @@ func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up,
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var capture *callerAudio
-	if options.Keep != nil {
+	if options.Keep != nil || options.Reread != nil {
 		capture = &callerAudio{}
 		if !options.PushToTalk {
 			capture.segment = audio.NewSegmenter(audio.LinkRate, audio.Turns{Shortest: 60 * time.Millisecond, Silence: joinSpeech})

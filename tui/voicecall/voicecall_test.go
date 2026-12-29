@@ -116,6 +116,34 @@ func TestRelayConversation(t *testing.T) {
 	}
 }
 
+// The turns before the current words tell who they are for.
+func TestStatusKeepsTheTurnsBefore(t *testing.T) {
+	link := &fakeLink{down: make(chan voicelink.Down, 16)}
+	var mu sync.Mutex
+	var last Status
+	call, err := Start(t.Context(), host{link}, Options{
+		Start:   voicelink.Start{Activity: voicelink.ActivityConverse},
+		Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { return &quiet{}, nil },
+		Update:  func(s Status) { mu.Lock(); last = s; mu.Unlock() },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer call.Stop()
+	link.down <- voicelink.Down{Ready: &voicelink.Ready{Engine: voicelink.EngineRealtime, Speaks: true}}
+	for _, text := range []voicelink.Text{
+		{Text: "One", Final: true}, {Text: " Hel"}, {Text: "lo"}, {Text: "Hello", Final: true, Replace: true},
+		{Text: "", Final: true}, {Text: "Yes, this\nis him", Final: true}, {Text: "Bye", Final: true}, {Text: "So,"}, {Text: " next"},
+	} {
+		link.down <- voicelink.Down{Heard: &text}
+	}
+	until(t, "the turns", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return last.Heard == "So, next" && last.Earlier == "Hello\nYes, this is him\nBye"
+	})
+}
+
 func TestRealtimeAnswersTheCall(t *testing.T) {
 	link := &fakeLink{down: make(chan voicelink.Down, 16)}
 	spoke := make(chan string, 4)

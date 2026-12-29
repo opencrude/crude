@@ -29,7 +29,9 @@ type VoicePlan struct {
 	dialogue  *session.Session
 	// Exactly one of realtime, speech (alone) and transcription (alone or
 	// with speech, for a relay conversation) is set.
-	realtime      *voice.Choice
+	realtime *voice.Choice
+	// reread has the recording of a turn that the live service lost in part.
+	reread        *voice.Choice
 	speech        *voice.Choice
 	transcription *voice.Choice
 	connector     voiceConnector
@@ -95,6 +97,14 @@ func (w *Workspace) PlanVoice(start voicelink.Start) (VoicePlan, error) {
 			return VoicePlan{}, err
 		}
 		plan.realtime, plan.transcription, plan.speech = choices.Realtime, choices.Transcription, choices.Speech
+		if live := plan.realtime; live != nil {
+			// The speech goes to the service that has it already, or to the one
+			// that the person chose.
+			choice, err := voice.Choose(voice.Transcription, settings.Transcription, accounts, live.AccountID, now)
+			if err == nil && (choice.AccountID == live.AccountID || settings.Transcription.AccountID != "") {
+				plan.reread = &choice
+			}
+		}
 		plan.agentName = w.AgentNameFor(start.AgentID)
 		if owner := w.SessionForAgent(start.AgentID); owner != nil {
 			backend := w.BackendSession(owner.SessionID)
@@ -264,6 +274,14 @@ func (p VoicePlan) openRealtime(ctx context.Context) (VoiceActivity, error) {
 	if p.dialogue != nil {
 		options.Record = func(ctx context.Context, lines []voicelink.Line, ref string) error {
 			return p.dialogue.RecordVoiceDialogue(ctx, p.start.AgentID, lines, ref)
+		}
+	}
+	if p.reread != nil {
+		if hearing, err := p.connector.client(*p.reread); err == nil {
+			options.Reread = func(ctx context.Context, clip audio.Clip) (string, error) {
+				text, err := hearing.Transcribe(ctx, voice.TranscriptionRequest{Audio: clip, Model: p.reread.Model, Language: p.language}, nil)
+				return text.Text, err
+			}
 		}
 	}
 	// Each connection starts from the conversation as it is then, so one that

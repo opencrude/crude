@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
+	"time"
 )
 
 // Clip is decoded mono 16-bit PCM at Rate.
@@ -15,6 +17,18 @@ type Clip struct {
 
 // Duration is the clip's playing time.
 func (c Clip) Duration() float64 { return float64(len(c.Samples)) / float64(max(1, c.Rate)) }
+
+// Voiced is the time of the clip in which somebody speaks.
+func (c Clip) Voiced() time.Duration {
+	var detector Detector
+	var voiced time.Duration
+	for frame := range slices.Chunk(c.Samples, max(1, SamplesIn(20*time.Millisecond, c.Rate))) {
+		if speech, quiet := detector.Speech(frame, c.Rate); speech && quiet == 0 {
+			voiced += Duration(len(frame), c.Rate)
+		}
+	}
+	return voiced
+}
 
 // At returns the clip converted to rate.
 func (c Clip) At(rate int) Clip {

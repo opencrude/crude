@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -392,9 +393,13 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 	defer stop()
 	saved := make(chan *voicelink.Call, 1)
 	recorded := make(chan error, 1)
+	reread := make(chan string, 1) // words that the service lost, now in the chat
+	var newer atomic.Uint64        // captions of the person
+	stopReread := func() {}
 	persist := options.Record != nil
 	finish := func() error {
 		if d.offered == "conversation" {
+			stopReread()
 			d.settle("conversation", <-recorded == nil)
 		}
 		if reply.started {
@@ -576,6 +581,10 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 					reply.speaking = false
 				}
 			}
+		case words := <-reread:
+			if err := down(voicelink.Down{Aside: words}); err != nil {
+				return err
+			}
 		case err := <-recorded:
 			d.settle("conversation", err == nil)
 			if err != nil {
@@ -742,8 +751,11 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				return !t.Assistant && !t.final && t.id == e.ItemID
 			})
 			words := e.Kind == EventHeard && strings.TrimSpace(e.Text) != ""
-			if words && !e.Final {
-				lastWords = time.Now()
+			if words {
+				newer.Add(1)
+				if !e.Final {
+					lastWords = time.Now()
+				}
 			}
 			if continuation && unheard && words {
 				held.continued = time.Now()
@@ -912,7 +924,27 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 		aside := d.answering()
 		if persist && d.offered == "" {
 			if lines, clip := d.exchange(); d.offered == "conversation" {
-				workers.Go(func() { recorded <- options.record(ctx, lines, clip) })
+				// Words that the service sends after these are the next turn.
+				seen, goesOn := newer.Load(), d.hasInput()
+				reading, stop := context.WithCancel(ctx)
+				stopReread = stop
+				workers.Go(func() {
+					defer stop()
+					var words string
+					if !goesOn {
+						if full, all := options.reread(reading, lines, clip); newer.Load() == seen {
+							lines, words = full, all
+						}
+					}
+					err := options.record(ctx, lines, clip)
+					if err == nil && words != "" {
+						select {
+						case reread <- words:
+						default:
+						}
+					}
+					recorded <- err
+				})
 				aside = cmp.Or(aside, d.asides(d.skip, d.cut))
 			}
 		}
@@ -979,7 +1011,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			continue
 		}
 		workers.Go(func() {
-			if len(clip.Samples) > 0 {
+			if len(clip.Samples) > 0 && options.Keep != nil {
 				c.Voice = options.Keep(ctx, clip)
 			}
 			select {

@@ -20,6 +20,7 @@ import (
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/core/shellport"
+	"crude/internal/audio"
 	"crude/internal/audiodevice"
 	"crude/internal/providersim"
 	"crude/tui/hostterm"
@@ -37,6 +38,34 @@ type voiceService struct {
 	ready chan *websocket.Conn
 	conn  *websocket.Conn
 	reads atomic.Pointer[providersim.Gate] // holds the reading of answered words
+	// microphone takes the sound of the person. A recording that comes back for
+	// its text has all of missedWork.
+	microphone *voiceTestDevice
+	sounds     atomic.Int32 // pieces of sound that arrived
+}
+
+// speaks sends the sound of speech for d. The service has it when arrived is true.
+func (s *voiceService) speaks(d time.Duration) (arrived func() bool) {
+	frame, silence := make([]int16, audio.FrameSamples), make([]int16, audio.FrameSamples)
+	for i := range frame {
+		frame[i] = int16(7000 * (1 - 2*(i/40%2)))
+	}
+	for range 15 {
+		s.microphone.process(silence, slices.Clone(silence))
+	}
+	for range audio.SamplesIn(d, audio.LinkRate) / audio.FrameSamples {
+		s.microphone.process(silence, slices.Clone(frame))
+	}
+	for range 25 {
+		s.microphone.process(silence, slices.Clone(silence))
+	}
+	last, since := s.sounds.Load(), time.Now()
+	return func() bool {
+		if now := s.sounds.Load(); now != last {
+			last, since = now, time.Now()
+		}
+		return last > 0 && time.Since(since) > 200*time.Millisecond
+	}
 }
 
 // hears sends the caption of a person who still speaks.
@@ -81,6 +110,10 @@ func (s *voiceService) sends(t *testing.T, frames ...string) {
 }
 
 func (s *voiceService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		_, _ = fmt.Fprintf(w, `{"text":%q}`, missedWork)
+		return
+	}
 	c, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -99,6 +132,8 @@ func (s *voiceService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.mu.Lock()
 			s.told = append(s.told, text)
 			s.mu.Unlock()
+		} else if strings.Contains(text, `"input_audio_buffer.append"`) {
+			s.sounds.Add(1)
 		} else if strings.Contains(text, `"response.create"`) {
 			for _, reply := range []string{`{"type":"response.output_audio_transcript.done","item_id":"","transcript":"I say it."}`, `{"type":"response.done"}`} {
 				if c.Write(r.Context(), websocket.MessageText, []byte(reply)) != nil {
@@ -146,7 +181,7 @@ func liveCallOn(t *testing.T, root string, wire providersim.Wire, standard strin
 		return respond(r)
 	})
 	a := provider.Account{ID: "live", ProviderID: "custom", Label: "Live", APIKey: "private-test-marker", Connection: provider.Template{Name: "Live", ProviderURL: live.URL + "/v1", APIStandard: "openai", AuthType: provider.AuthBearer}}
-	cfg := setting.Voice{Engine: setting.VoiceEngineRealtime, Conversation: setting.VoiceRoute{AccountID: a.ID, Model: "private-live"}}
+	cfg := setting.Voice{Engine: setting.VoiceEngineRealtime, Conversation: setting.VoiceRoute{AccountID: a.ID, Model: "private-live"}, Transcription: setting.VoiceRoute{AccountID: a.ID, Model: "private-ears"}}
 	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(wire), func(c *session.Config) {
 		agent := c.Accounts["test"]
 		agent.Connection.APIStandard = standard
@@ -162,6 +197,7 @@ func liveCallOn(t *testing.T, root string, wire providersim.Wire, standard strin
 	before(shell)
 	id = remoteJourneyCreate(t, shell)
 	device := &voiceTestDevice{closed: make(chan struct{})}
+	service.microphone = device
 	m.ConfigureHostedTerminal(&hostterm.Terminal{Context: t.Context(), Sound: func(audiodevice.Mode) (audiodevice.Backend, error) { return device, nil }})
 	m.setFocusInput()
 	_, talk := m.Update(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl | tea.ModAlt})
@@ -915,6 +951,7 @@ func TestAgentGetsTheWorkThatTheVoiceMissed(t *testing.T) {
 		{name: "handed over later", words: missedWork, handsOver: true},
 		{name: "while the voice still answers", words: missedWork, speaks: true},
 		{name: "after a newer request", words: missedWork, newer: true},
+		{name: "in a gap of the network", words: "I paste"}, // the recording has the rest
 		{name: "small talk", words: "My cat walks over the keyboard."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -961,6 +998,7 @@ func TestAgentGetsTheWorkThatTheVoiceMissed(t *testing.T) {
 				reading.Release()
 				lab.until("the note about the words", func() bool { return strings.Contains(chatText(m, id), "The agent looks into this now.") })
 			default:
+				lab.until("the sound", service.speaks(2*time.Second))
 				service.answers(t, "aside", c.words, answer)
 			}
 			if c.name == "small talk" {
@@ -1106,6 +1144,45 @@ func TestVoiceStopsTheWork(t *testing.T) {
 				t.Errorf("a false problem was spoken: %q", wrong)
 			}
 		})
+	}
+}
+
+// "No, not today, thank you" is for the phone. Only the words before it say so,
+// and the service ends a turn at each breath.
+func TestAPhoneTalkDoesNotStopTheWork(t *testing.T) {
+	step := providersim.NewGate()
+	defer step.Release()
+	var calls atomic.Int32
+	read := make(chan string, 8)
+	shell, id, service, say := liveCall(t, t.TempDir(), func(r providersim.Request) providersim.Turn {
+		if text := allText(r); asksForStop(r) {
+			if strings.Contains(text, "not today") {
+				read <- text
+			}
+			return simulatedAnswer(fmt.Sprintf(`{"stop":%t}`, strings.Contains(text, "not today") && !strings.Contains(text, "this is him")))
+		}
+		if calls.Add(1) == 1 {
+			return simulatedAnswer("The fix is ready.").WithGate(step)
+		}
+		return simulatedAnswer("I work on it.")
+	})
+	m := shell.app
+	lab := &voiceAgentLab{t: t, shell: shell, app: m, id: id}
+	say("Fix the title.")
+	lab.until("the long step", func() bool {
+		return calls.Load() == 1 && m.ws.AgentMgr().Node(id).IsActive() && !m.voice.pending
+	})
+	for i, words := range []string{"Hello", "Yes, this is him"} {
+		service.sends(t, fmt.Sprintf(`{"type":"conversation.item.input_audio_transcription.completed","item_id":"phone-%d","transcript":%q}`, i, words))
+		lab.until(words, func() bool { return m.voice.status.Heard == words && m.voice.status.HeardDone })
+	}
+	service.hears(t, "phone-3", ". No, not today. Thank you.")
+	lab.until("the reading", func() bool { return len(read) == 1 && m.voice.check.reading == 0 })
+	if question := <-read; !strings.Contains(question, `"before":"Fix the title.\nHello\nYes, this is him"`) {
+		t.Errorf("the reader got %s", question)
+	}
+	if !m.ws.AgentMgr().Node(id).IsActive() {
+		t.Error("words for the phone stopped the work")
 	}
 }
 

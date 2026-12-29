@@ -299,6 +299,9 @@ func PublicError(err error) string {
 	if errors.Is(err, context.Canceled) {
 		return "Voice stopped."
 	}
+	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "dial" {
+		return "Crude cannot connect to the voice service. Check the network, the VPN and Settings › Proxy."
+	}
 	if _, network := errors.AsType[net.Error](err); Lost(err) && (network || errors.Is(err, errNoPath) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed)) {
 		return "The connection to the voice service was lost. Check the network."
 	}

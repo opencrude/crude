@@ -438,8 +438,14 @@ refuses only that request, and a stop ends the run.
   for the check. So `Question.Before` holds what the person said just before. If
   they say more while a check still runs, the next check reads both parts and
   only its answer counts (`voiceCheck.merged`).
+- `Question.Before` also tells who the words are for. "No, not today, thank you"
+  after "Hello? Yes, this is him" is for the phone. The service ends a turn at
+  each breath, so the call keeps the last three turns (`Status.Earlier`). With only
+  "Hello" before them these words stopped the work in a test call. With all of
+  them, 56 of 56 readings of such talk were right.
 
 See `TestVoiceStopsTheWork`, `TestPauseStopsTheWorkUntilTheNextWords`,
+`TestAPhoneTalkDoesNotStopTheWork`,
 `TestLaterWordsExplainTheEarlierOnes`,
 `TestWordsThatTheVoiceAnswersStillCount` and
 `TestVoiceStopsWorkThatWaitsForApproval`.
@@ -480,6 +486,25 @@ check starts when the voice does.
 - Words that stop the work, or that answer an open request, are not read again.
 
 See `TestAgentGetsTheWorkThatTheVoiceMissed`.
+
+### Words that the service lost
+
+On a bad network the live service can get only a part of a sentence. "Okay. Go
+ahead, then" arrived as "Okay", and the voice said that it waits for the go-ahead.
+The recording has all the words. If a caption that the voice answered alone has
+fewer than five letters for each second of speech, Crude turns the recording into
+text (`TranscriptionOptions.Reread`). The chat then shows all of the words, and the
+two checks above read them. In 38 real turns only that one was so short, and its
+text came back in 0.7 seconds.
+
+- The recording goes only to the account of the call, or to the transcription
+  account that the person chose. Without one of them nothing changes.
+- The new text must hold the words of the caption, because noise can become
+  invented words. If the person speaks on, the next turn has the words, and the
+  new text is not used.
+- The chat waits at most four seconds for it, and not at all when the call ends.
+
+See `TestWordsThatTheServiceLostComeFromTheRecording`.
 
 ### One voice for several agents
 

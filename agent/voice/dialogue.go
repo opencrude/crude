@@ -525,7 +525,7 @@ func (o TranscriptionOptions) record(ctx context.Context, lines []voicelink.Line
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), transcriptGrace)
 	defer cancel()
 	var ref string
-	if len(clip.Samples) > 0 {
+	if len(clip.Samples) > 0 && o.Keep != nil {
 		ref = o.Keep(saveCtx, clip)
 	}
 	return o.Record(saveCtx, lines, ref)

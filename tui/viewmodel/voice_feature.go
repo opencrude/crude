@@ -630,9 +630,7 @@ func (m *App) readMissedWork(c *voiceCheck) tea.Cmd {
 	if m.voice.work.Active {
 		q.Work = m.voice.work.Now()
 	}
-	if c.last != nil {
-		q.Before = c.last.said
-	}
+	q.Before = m.voice.heardBefore(c, c.said)
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, voiceStopTime)
 		defer cancel()
@@ -755,7 +753,7 @@ func (m *App) checkHeard(open bool) tea.Cmd {
 	if said = strings.TrimSpace(said); open {
 		said = finishedSentences(said)
 	}
-	if said == "" || c != nil && !c.whole && strings.HasPrefix(said, c.said) && (c.reading > 0 || c.stopped || said == c.said && (open || c.paused)) {
+	if onlyWords(said) == "" || c != nil && !c.whole && strings.HasPrefix(said, c.said) && (c.reading > 0 || c.stopped || said == c.said && (open || c.paused)) {
 		return nil
 	}
 	if open && c != nil && !c.whole && strings.HasPrefix(c.said, said) {
@@ -773,6 +771,34 @@ func (m *App) checkHeard(open bool) tea.Cmd {
 		q.Text = state.request.spoken(m.askerName(state.request.agentID))
 	}
 	return m.readVoiceStop(c, q)
+}
+
+// heardBefore is what the person said just before said, one turn on each line. The
+// words "yes, this is him" tell that "no, not today, thank you" is for the
+// phone.
+func (v *voiceFeature) heardBefore(c *voiceCheck, said string) string {
+	turns := strings.Split(v.status.Earlier, "\n")
+	if last := c.last; last != nil {
+		turns = append(turns, cmp.Or(last.asked.Said, last.said)) // the start of a long turn
+	}
+	var before []string
+	for _, turn := range turns {
+		if words := onlyWords(turn); !strings.Contains(onlyWords(said), words) && !strings.Contains(onlyWords(strings.Join(before, "")), words) {
+			before = append(before, turn)
+		}
+	}
+	return strings.Join(before, "\n")
+}
+
+// onlyWords returns the letters and numbers of text, to compare two captions
+// of the same words.
+func onlyWords(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, text)
 }
 
 // newVoiceCheck begins the check of the next words on the call.
@@ -854,14 +880,12 @@ func (m *App) readVoiceStop(c *voiceCheck, q voicelink.Question) tea.Cmd {
 	c.reading++
 	c.target = m.currentStopTarget(c.agent)
 	q.Heard, q.Said, q.Work = m.voice.status.Said, c.said, m.voice.work.Now()
-	if last := c.last; last != nil {
-		q.Before = cmp.Or(last.asked.Said, last.said)
-		if c.whole && last.reading > 0 {
-			// "No changes." can sound like a stop until the next words come.
-			last.merged = true
-			q.Before, q.Said = last.asked.Before, last.asked.Said+"\n"+c.said
-		}
+	if last := c.last; last != nil && c.whole && last.reading > 0 {
+		// "No changes." can sound like a stop until the next words come.
+		last.merged = true
+		q.Said = last.asked.Said + "\n" + c.said
 	}
+	q.Before = m.voice.heardBefore(c, q.Said)
 	c.asked = q
 	whole, more := c.whole, c.more
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {

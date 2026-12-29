@@ -63,8 +63,11 @@ type Status struct {
 	// come for Heard.
 	Heard     string
 	HeardDone bool
-	Said      string
-	Notice    string
+	// Earlier is what the person said in the turns just before Heard, one
+	// turn on each line.
+	Earlier string
+	Said    string
+	Notice  string
 	// Turn is true while the microphone sends what the person says. With push
 	// to talk it is false from End turn until the reply ends.
 	Turn bool
@@ -309,6 +312,9 @@ func (c *Call) handle(m voicelink.Down) error {
 	}
 	var spoken Spoken
 	if m.Heard != nil {
+		if c.status.HeardDone {
+			c.status.Earlier = lastTurns(c.status.Earlier, c.status.Heard)
+		}
 		c.status.Heard, c.status.HeardDone = merge(c.status.Heard, c.status.HeardDone, *m.Heard)
 		// A caption is not a request. Only dictation and listen jobs
 		// consume it directly; both conversation engines use Down.Call.
@@ -354,6 +360,15 @@ func (c *Call) handle(m voicelink.Down) error {
 		c.update(status)
 	}
 	return nil
+}
+
+// lastTurns adds a finished turn to the few before it.
+func lastTurns(earlier, turn string) string {
+	if turn = strings.Join(strings.Fields(turn), " "); turn == "" {
+		return earlier
+	}
+	lines := append(strings.Split(earlier, "\n"), turn)
+	return strings.TrimSpace(strings.Join(lines[max(0, len(lines)-3):], "\n"))
 }
 
 // merge applies a transcript piece to what came before. A piece after a
