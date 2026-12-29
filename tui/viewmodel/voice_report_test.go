@@ -358,14 +358,18 @@ func TestNewCallTellsTheResultOfTheRunningWork(t *testing.T) {
 // What the agent wrote before it had the person's last words can be out of
 // date. The voice must not take those words as an answer to it.
 func TestVoiceKnowsWhatWasWrittenBeforeTheLastWords(t *testing.T) {
-	step := providersim.NewGate()
+	step, answer := providersim.NewGate(), providersim.NewGate()
 	defer step.Release()
+	defer answer.Release()
 	var calls atomic.Int32
-	shell, id, service, say := liveCall(t, t.TempDir(), func(providersim.Request) providersim.Turn {
+	shell, id, service, say := liveCall(t, t.TempDir(), func(r providersim.Request) providersim.Turn {
+		if asksForStop(r) {
+			return simulatedAnswer(`{"stop":false}`)
+		}
 		if calls.Add(1) == 1 {
 			return simulatedTool("observe", "list_directory", map[string]string{"path": "."}).WithText("I look at the search first.").WithGateAfter(chatFirstTextEvents, step)
 		}
-		return simulatedAnswer("I fix the rename now.")
+		return simulatedAnswer("I fix the rename now.").WithGate(answer)
 	})
 	until := func(fn func() bool) { t.Helper(); remoteJourneyUntil(t, []remoteJourneyShell{shell}, fn) }
 	say("The search is wrong.")
@@ -373,8 +377,11 @@ func TestVoiceKnowsWhatWasWrittenBeforeTheLastWords(t *testing.T) {
 	say("The rename is worse. Take that one first.")
 	until(func() bool { return shell.app.voice.submission == 2 && shell.app.voice.older != "" })
 	step.Release()
+	// A fast answer goes to the voice together with the old words.
+	until(func() bool { return len(service.with("I look at the search first.")) == 1 })
+	answer.Release()
 	until(func() bool {
-		return len(service.with("I look at the search first.")) == 1 && len(service.with("I fix the rename now.")) == 1 && !shell.app.ws.AgentMgr().Node(id).IsActive()
+		return len(service.with("I fix the rename now.")) == 1 && !shell.app.ws.AgentMgr().Node(id).IsActive()
 	})
 	if got := service.with("I look at the search first.")[0]; !strings.Contains(got, "before you heard") {
 		t.Errorf("the voice did not know that these words are old: %s", got)
