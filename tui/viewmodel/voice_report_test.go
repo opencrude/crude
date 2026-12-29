@@ -1191,7 +1191,7 @@ func TestAPhoneTalkDoesNotStopTheWork(t *testing.T) {
 // also when the live model answers them by itself.
 func TestPauseStopsTheWorkUntilTheNextWords(t *testing.T) {
 	const first = "Hold on a second"
-	for name, words := range map[string]string{"go on": first + "  Okay, my phone. Go on.", "go on, handed over": first + "  Okay, my phone. Go on.", "wait": first + "  I must read this."} {
+	for name, words := range map[string]string{"go on": first + "  Okay, my phone. Go on.", "go on, handed over": first + "  Okay, my phone. Go on.", "wait": first + "  I must read this.", "no network": first + "  Okay, my phone. Go on.", "no network, handed over": first + "  Okay, my phone. Go on."} {
 		t.Run(name, func(t *testing.T) {
 			step := providersim.NewGate()
 			defer step.Release()
@@ -1203,6 +1203,9 @@ func TestPauseStopsTheWorkUntilTheNextWords(t *testing.T) {
 					all := strings.Contains(text, words)
 					if all {
 						whole.Add(1)
+						if strings.Contains(name, "no network") {
+							return simulatedAnswer("no JSON at all")
+						}
 					}
 					return simulatedAnswer(fmt.Sprintf(`{"stop":%t}`, !strings.Contains(text, `"open":true`) && strings.Contains(text, first) && (!all || name == "wait")))
 				}
@@ -1240,7 +1243,11 @@ func TestPauseStopsTheWorkUntilTheNextWords(t *testing.T) {
 				return
 			}
 			lab.until("the work", func() bool { return len(service.with("I work on it again.")) == 1 })
-			if text, _ := last.Load().(string); !strings.Contains(text, words) || !strings.Contains(text, "Go on with the work now") || strings.Contains(text, "stopped your work") {
+			note := "Go on with the work now"
+			if strings.Contains(name, "no network") {
+				note = "could not check all of them" // the agent decides
+			}
+			if text, _ := last.Load().(string); !strings.Contains(text, words) || !strings.Contains(text, note) || strings.Contains(text, "stopped your work") {
 				t.Errorf("the agent got %q", text)
 			}
 			rows := 0

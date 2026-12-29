@@ -428,7 +428,9 @@ refuses only that request, and a stop ends the run.
 - When they speak on after such an early stop, all the words are read again. If
   together they do not want a stop ("okay, go on", or "wait, which one was
   that?"), the agent goes on with the work at once (`prompt.VoiceGoesOn`), also
-  when the live model answered the words by itself.
+  when the live model answered the words by itself. If no answer comes, for
+  example in a gap of the network, the agent reads all the words itself and
+  decides (`prompt.VoiceStopUnread`).
 - The live model answers some words by itself, and those never become a
   request. The core sends them as `Down.Aside` when that answer begins. They get
   the same check, and they can answer an open request. A remark changes nothing,

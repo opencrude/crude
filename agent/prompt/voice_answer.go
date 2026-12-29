@@ -49,6 +49,10 @@ Return {"agent":false} for everything else: small talk, a story, a joke, thanks,
 
 Return only the JSON object.`
 
+// VoiceStopUnread goes with words whose start stopped the work, when Crude had
+// no network to read all of them. The agent reads them itself.
+const VoiceStopUnread = "The first of these words sounded like a stop, so Crude ended your run. Crude could not check all of them. If together they want the work to go on, go on with it now, from where it was. If not, change nothing and wait. Do not speak about the stop. Answer what else they said."
+
 // VoiceStopped goes with spoken words that stopped the work.
 const VoiceStopped = "With these words they stopped your work, and Crude ended the run. They heard already that you stopped. Do not go on with it until they ask. First tell them in one or two sentences what you had changed and what is only half done. Read the project state if you do not know it, but change nothing. Then answer what else they said."
 

@@ -710,6 +710,7 @@ type voiceCheck struct {
 	first   string             // the words that stopped the work
 	more    bool               // they spoke on after first
 	goesOn  bool               // all the words together want the work to go on
+	unread  bool               // no answer told if they do, so the agent decides
 	sent    bool               // the agent has the words
 	aside   bool               // the live model answered the words, so the chat has them already
 	missed  bool               // the live model answered them, but they need the agent
@@ -727,6 +728,9 @@ type voiceStopMsg struct {
 	said  string
 	whole bool
 	stop  bool
+	// unread says that no answer came, and that the words before them stopped
+	// the work already.
+	unread bool
 }
 
 // checkSentence looks for a stop in the finished sentences of a person who
@@ -892,11 +896,7 @@ func (m *App) readVoiceStop(c *voiceCheck, q voicelink.Question) tea.Cmd {
 		ctx, cancel := context.WithTimeout(ctx, voiceStopTime)
 		defer cancel()
 		answer, err := host.ReadVoiceAnswer(ctx, q)
-		stop := err == nil && answer.Stop
-		if err != nil && more {
-			stop = true // they asked for the stop, and nothing says that they took it back
-		}
-		return voiceStopMsg{check: c, said: q.Said, whole: whole, stop: stop}
+		return voiceStopMsg{check: c, said: q.Said, whole: whole, stop: err == nil && answer.Stop, unread: err != nil && more}
 	})
 }
 
@@ -919,10 +919,13 @@ func (m *App) applyVoiceStop(msg voiceStopMsg) tea.Cmd {
 		}
 	}
 	if msg.whole && !msg.stop && c.more {
-		c.goesOn = true
+		c.goesOn, c.unread = true, msg.unread
 		if c.aside && c.input == nil && !c.sent {
 			input := provider.RuntimeInput(provider.OriginRuntimeContext, prompt.VoiceSaid(c.said))
 			input.DisplayText = "The work goes on." // the words are in the chat already
+			if c.unread {
+				input.DisplayText = "The agent reads these words."
+			}
 			c.input = &input
 		}
 	}
@@ -975,7 +978,9 @@ func (m *App) sendCheckedSpeech(c *voiceCheck) tea.Cmd {
 			return nil
 		}
 		note := prompt.VoiceStopped
-		if c.goesOn {
+		if c.unread {
+			note = prompt.VoiceStopUnread
+		} else if c.goesOn {
 			note = prompt.VoiceGoesOn
 		}
 		input.ContextParts = append(input.ContextParts, note)
