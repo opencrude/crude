@@ -585,7 +585,10 @@ type voiceCheck struct {
 	input   *provider.UserInput // for the agent, nil while the live model answers
 	reading int                 // answers of the model that are still open
 	stopped bool
-	silent  bool // the live model said nothing to the words
+	silent  bool               // the live model said nothing to the words
+	last    *voiceCheck        // of the words before these
+	asked   voicelink.Question // the newest question to the small model
+	merged  bool               // the check of the next words decides about these too
 }
 
 // voiceStopMsg is what a reading of the words found.
@@ -612,8 +615,7 @@ func (m *App) checkSentence() tea.Cmd {
 		return nil
 	}
 	if c == nil || c.whole || !strings.HasPrefix(said, c.said) {
-		c = &voiceCheck{agent: m.voice.agentID}
-		m.voice.check = c
+		c = m.newVoiceCheck()
 	}
 	c.said = said
 	q := voicelink.Question{Open: true}
@@ -621,6 +623,17 @@ func (m *App) checkSentence() tea.Cmd {
 		q.Text = state.request.spoken(m.askerName(state.request.agentID))
 	}
 	return m.readVoiceStop(c, q)
+}
+
+// newVoiceCheck begins the check of the next words on the call.
+func (m *App) newVoiceCheck() *voiceCheck {
+	c := &voiceCheck{agent: m.voice.agentID}
+	if last := m.voice.check; last != nil && last.agent == c.agent {
+		last.last = nil
+		c.last = last
+	}
+	m.voice.check = c
+	return c
 }
 
 // finishedSentences returns text up to the end of its last finished sentence.
@@ -653,8 +666,7 @@ func (m *App) checkSpeech(spoken voicecall.Spoken, said string) (*voiceCheck, te
 		c = nil
 	}
 	if c == nil {
-		c = &voiceCheck{agent: m.voice.agentID}
-		m.voice.check = c
+		c = m.newVoiceCheck()
 	}
 	c.said, c.whole, c.heard, c.silent = said, true, m.voice.status.Heard, !spoken.Aside
 	var answer tea.Cmd
@@ -685,6 +697,15 @@ func (m *App) readVoiceStop(c *voiceCheck, q voicelink.Question) tea.Cmd {
 	if m.voice.work.Step != "" {
 		q.Work += ". Open step: " + m.voice.work.Step
 	}
+	if last := c.last; last != nil {
+		q.Before = cmp.Or(last.asked.Said, last.said)
+		if c.whole && last.reading > 0 {
+			// "No changes." can sound like a stop until the next words come.
+			last.merged = true
+			q.Before, q.Said = last.asked.Before, last.asked.Said+"\n"+c.said
+		}
+	}
+	c.asked = q
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, voiceStopTime)
 		defer cancel()
@@ -700,8 +721,11 @@ func (m *App) applyVoiceStop(msg voiceStopMsg) tea.Cmd {
 	c.reading--
 	// Their answer to a request can come first, and the turn goes on after it.
 	target := m.currentStopTarget(c.agent)
-	if msg.stop && !c.stopped && target.workspace == c.target.workspace && target.turn == c.target.turn {
+	if msg.stop && !c.stopped && !c.merged && target.workspace == c.target.workspace && target.turn == c.target.turn {
 		c.stopped = m.stopAgentRun(target)
+		if c.stopped && c.last != nil && c.last.input != nil {
+			c.last.stopped = true // a request that still waits here must not start new work
+		}
 	}
 	if c.whole {
 		return m.sendCheckedSpeech(c)

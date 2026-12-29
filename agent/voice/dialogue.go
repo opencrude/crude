@@ -340,6 +340,22 @@ func (d *dialogue) hasInput() bool {
 	return slices.ContainsFunc(d.turns[d.cut:], func(t utterance) bool { return t.input() && (!t.final || strings.TrimSpace(t.Text) != "") })
 }
 
+// unended reports words of the person that only the service can end. A live
+// service does that when it speaks itself, and it can stay silent after them.
+func (d *dialogue) unended() bool {
+	open := false
+	for _, t := range d.turns[d.cut:] {
+		if !t.input() {
+			continue
+		}
+		if t.address != "" || !t.final && t.id != "" {
+			return false
+		}
+		open = open || !t.final
+	}
+	return open && d.waiting == ""
+}
+
 func (d *dialogue) active() bool {
 	return slices.ContainsFunc(d.turns[d.cut:], func(t utterance) bool { return t.active })
 }

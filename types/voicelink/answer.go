@@ -11,9 +11,11 @@ type Question struct {
 	// Work is what the agent does now, to find out if the words stop it. Text
 	// is then the request that waits meanwhile, or empty.
 	Work string `json:"work,omitempty"`
-	// Heard is what the voice said last, and Said the person's words.
-	Heard string `json:"heard,omitempty"`
-	Said  string `json:"said"`
+	// Before is what the person said earlier, Heard what the voice said last,
+	// and Said the person's words.
+	Before string `json:"before,omitempty"`
+	Heard  string `json:"heard,omitempty"`
+	Said   string `json:"said"`
 	// Open means that the person still speaks. More words follow Said.
 	Open bool `json:"open,omitempty"`
 }

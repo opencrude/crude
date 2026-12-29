@@ -22,7 +22,7 @@ Return only the JSON object.`
 // VoiceStopSystem lets a small model hear a stop while the agent works. The
 // agent itself reads new words only between two steps, and a step can edit.
 const VoiceStopSystem = `A person talks with a coding agent by voice while the agent works. Decide if their words tell it to stop or hold the work that runs now.
-"said" is a speech transcript. It can have recognition mistakes, fillers and corrections. The last correction counts. "heard" is what the agent said aloud just before. "work" is what the agent does now. "text", if it is not empty, is a request that already waits for their answer: a yes or a no to that request alone, or time to think about it, does not stop the work.
+"said" is a speech transcript. It can have recognition mistakes, fillers and corrections. The last correction counts. "before" is what they said before that. It is decided already and only helps to understand "said": "no changes" after "check it" is a rule for that check, and the check goes on. "heard" is what the agent said aloud just before. "work" is what the agent does now. "text", if it is not empty, is a request that already waits for their answer: a yes or a no to that request alone, or time to think about it, does not stop the work.
 
 Return {"stop":true} when they want that work to end, pause or wait now, also for a moment, or when they want nothing changed until they say so.
 Return {"stop":false} for everything else: a question, a remark, a new or changed task, another order of the tasks, a task to leave out that does not run now, words that only stop the speech, words to somebody else, or a request to go on.

@@ -33,23 +33,28 @@ func TestMessagesOfRunningWorkAreSpokenOnceInOrder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := startTrace(t, TranscriptionOptions{})
 		defer s.stop()
+		speaks := func() {
+			advance(time.Second)
+			s.event(Event{Kind: EventAudio, Audio: sine(480)})
+			s.event(Event{Kind: EventReplyDone})
+		}
 		s.request("a", "Why does it fail?")
 		advance(time.Second)
 		first := s.accepted()
 		s.command(voicelink.Up{Interim: "I found the cause."})
 		s.command(voicelink.Up{Interim: "It is the cache."})
-		advance(time.Second)
-		s.event(Event{Kind: EventReplyDone})
+		speaks()
+		speaks()
 		s.request("b", "Fix it.")
 		s.command(voicelink.Up{Interim: "I changed the cache."})
 		advance(time.Second)
 		second := s.accepted()
+		speaks()
 		if first == "" || second == "" || first == second {
 			t.Fatalf("hand-offs %q, %q", first, second)
 		}
 		s.command(voicelink.Up{CallID: second, Output: "All tests pass."})
-		advance(8 * time.Second)
-		s.event(Event{Kind: EventReplyDone})
+		speaks()
 		advance(8 * time.Second)
 		all := strings.Join(spokenTo(s), "\n")
 		at := -1
@@ -225,6 +230,112 @@ func TestHushDropsWhatStillWaits(t *testing.T) {
 				told := strings.Join(spokenTo(s), " ")
 				if c.said == "" && told != "" || !strings.Contains(told, c.said) || strings.Count(told, one) > 1 {
 					t.Fatalf("the voice was told %q, want %q", told, c.said)
+				}
+			})
+		})
+	}
+}
+
+// A live service can send a caption without words, or keep the last words of
+// the person open until it speaks itself. Neither may hold back the result.
+func TestOpenCaptionDoesNotHoldBackTheResult(t *testing.T) {
+	for name, caption := range map[string]string{"no words": " ", "words without an end": " Okay, thanks."} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := startTrace(t, TranscriptionOptions{})
+				defer s.stop()
+				s.request("", "Read the color file.")
+				advance(time.Second)
+				id := s.accepted()
+				s.event(Event{Kind: EventSaid, Text: "Let me look."})
+				s.event(Event{Kind: EventAudio, Audio: sine(480)})
+				s.event(Event{Kind: EventReplyDone})
+				s.partial("", caption)
+				advance(5 * time.Second)
+				s.command(voicelink.Up{CallID: id, Output: "Marigold."})
+				advance(3 * time.Second)
+				if told := strings.Join(spokenTo(s), " "); strings.Count(told, "Marigold.") != 1 {
+					t.Fatalf("the voice was told %q", told)
+				}
+				// The service ends the words of the person when it speaks.
+				if name != "no words" {
+					s.final("", strings.TrimSpace(caption))
+				}
+				s.event(Event{Kind: EventSaid, Text: "Marigold."})
+				s.event(Event{Kind: EventAudio, Audio: sine(480)})
+				s.event(Event{Kind: EventReplyDone})
+				advance(10 * time.Second)
+				if told := strings.Join(spokenTo(s), " "); strings.Count(told, "Marigold.") != 1 || s.spoken[len(s.spoken)-1] != "Marigold." {
+					t.Fatalf("told %q, played %q", told, s.spoken)
+				}
+				s.expect("Read the color file.")
+			})
+		})
+	}
+}
+
+// The live model can start to speak by itself. Nobody hears that, and its end
+// is not the end of the report that comes meanwhile.
+func TestReportOutlivesAReplyNobodyAskedFor(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := startTrace(t, TranscriptionOptions{})
+		defer s.stop()
+		s.request("", "Fix it.")
+		advance(time.Second)
+		s.accepted()
+		s.event(Event{Kind: EventSaid, Text: "On it."})
+		s.event(Event{Kind: EventReplyDone})
+		advance(10 * time.Second)
+		s.delegate("alone")
+		s.event(Event{Kind: EventSaid, Text: "I am"})
+		s.event(Event{Kind: EventAudio, Audio: sine(480)})
+		advance(time.Second)
+		s.command(voicelink.Up{Interim: "The button works."})
+		advance(500 * time.Millisecond)
+		s.event(Event{Kind: EventSaid, Text: " wrapping it up."})
+		s.event(Event{Kind: EventSaid, Text: "I am wrapping it up.", Final: true, Replace: true})
+		if told := spokenTo(s); len(told) != 0 {
+			t.Fatalf("the report did not wait for the end: %q", told)
+		}
+		s.event(Event{Kind: EventReplyDone})
+		if told := strings.Join(spokenTo(s), " "); strings.Count(told, "The button works.") != 1 {
+			t.Fatalf("the voice was told %q", told)
+		}
+		advance(time.Second)
+		s.event(Event{Kind: EventSaid, Text: "The button works."})
+		s.event(Event{Kind: EventAudio, Audio: sine(480)})
+		s.event(Event{Kind: EventReplyDone})
+		advance(10 * time.Second)
+		if !slices.Equal(s.spoken, []string{"On it.", "The button works."}) {
+			t.Errorf("the person heard %q", s.spoken)
+		}
+		s.expect("Fix it.")
+	})
+}
+
+// The service can ignore a report. Crude asks once more, and then says where
+// the words are.
+func TestReportIsAskedForOnceMore(t *testing.T) {
+	for name, plays := range map[string]bool{"then it speaks": true, "silent again": false} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := startTrace(t, TranscriptionOptions{})
+				defer s.stop()
+				s.request("", "Read the color file.")
+				advance(time.Second)
+				s.command(voicelink.Up{CallID: s.accepted(), Output: "Marigold."})
+				advance(liveStart + time.Second)
+				if plays {
+					s.event(Event{Kind: EventSaid, Text: "Marigold."})
+					s.event(Event{Kind: EventAudio, Audio: sine(480)})
+					s.event(Event{Kind: EventReplyDone})
+				}
+				advance(4 * liveStart)
+				if told := strings.Join(spokenTo(s), " "); strings.Count(told, "Marigold.") != 2 {
+					t.Errorf("the voice was told %q", told)
+				}
+				if plays == slices.ContainsFunc(s.notices, func(n string) bool { return strings.Contains(n, "Read it in chat") }) {
+					t.Errorf("notices %q", s.notices)
 				}
 			})
 		})

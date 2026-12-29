@@ -90,6 +90,18 @@ to find where to resume. New words and **Hush** take precedence. After
 choices adapt [Jarvis §3.3.1](https://arxiv.org/abs/2610.07506) for one
 caller. They do not classify short words as listening sounds by spelling.
 
+Three more rules make sure that a report is heard:
+
+- The ChatGPT service can leave the last words of the person open until it
+  speaks itself. After two seconds of quiet the report comes anyway, and the
+  service then ends those words (`dialogue.unended`). A caption with only a
+  space opens nothing.
+- The live model can start to speak by itself. Nobody hears that, and a report
+  waits until it ends (`spokenReply.unasked`). Otherwise its end would count as
+  the end of the report.
+- If the service does not start to speak within eight seconds, Crude sends the
+  report once more. After that it says that the reply is in the chat.
+
 ## Engines
 
 A conversation runs one of two ways (Settings → Voice → Conversation):
@@ -391,8 +403,13 @@ refuses only that request, and a stop ends the run.
   the same check, and they can answer an open request. A remark changes nothing,
   and the voice does not ask again. If the live model then hands the words over,
   `Call.Aside` is true and they are not checked twice.
+- "No changes" alone can sound like a stop. After "check the count" it is a rule
+  for the check. So `Question.Before` holds what the person said just before. If
+  they say more while a check still runs, the next check reads both parts and
+  only its answer counts (`voiceCheck.merged`).
 
-See `TestVoiceStopsTheWork`, `TestWordsThatTheVoiceAnswersStillCount` and
+See `TestVoiceStopsTheWork`, `TestLaterWordsExplainTheEarlierOnes`,
+`TestWordsThatTheVoiceAnswersStillCount` and
 `TestVoiceStopsWorkThatWaitsForApproval`.
 
 ### One voice for several agents

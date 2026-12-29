@@ -86,17 +86,19 @@ type spokenReply struct {
 	result                             string // the last answer to it
 	pending                            *voicelink.Up
 	speaking, started, audible, report bool
-	cut, ended                         bool // interrupted; the service then ended that reply
-	continued                          bool // more caller words after a discrete reply ended
-	quiet                              int  // consecutive silent samples after the cut
-	endMS                              int  // last output caption on the service clock
-	clipped                            bool // the final would put unheard words back in chat
+	cut, ended                         bool      // interrupted; the service then ended that reply
+	continued                          bool      // more caller words after a discrete reply ended
+	unasked                            time.Time // last sign of a reply that nobody asked for or hears
+	quiet                              int       // consecutive silent samples after the cut
+	endMS                              int       // last output caption on the service clock
+	clipped                            bool      // the final would put unheard words back in chat
 	deadline                           <-chan time.Time
 	interrupted                        string   // interrupted ID-less transcript awaiting its final
 	interim                            []string // completed chat messages, not new requests
 	playing                            reportProgress
 	cutReport                          reportProgress // awaits the device's actual playback position
 	recoverText                        string
+	repeated                           string // the last report that the service did not take
 }
 
 func (r *spokenReply) addReport(words string) {
@@ -120,7 +122,22 @@ func (r *spokenReply) waitingForFloor(d *dialogue) bool {
 	if r.started || r.deadline != nil || r.pending == nil && len(r.interim) == 0 && r.recoverText == "" {
 		return false
 	}
-	return !d.hasInput() || r.pending != nil && r.pending.CallID == "" && d.ready()
+	return !d.hasInput() || r.pending != nil && r.pending.CallID == "" && d.ready() || d.unended()
+}
+
+// floorWait returns how long the floor must still be free before a report.
+// quiet is the time since the person's last sound or word.
+func (r *spokenReply) floorWait(d *dialogue, quiet time.Duration) time.Duration {
+	pause := reportPause
+	if d.unended() {
+		pause = onsetWindow
+	}
+	wait := pause - quiet
+	if !r.unasked.IsZero() {
+		// The end of that reply must not look like the end of the report.
+		wait = max(wait, onsetWindow-time.Since(r.unasked))
+	}
+	return wait
 }
 
 // A running task can answer several questions before the final report.
@@ -257,6 +274,9 @@ func (r *spokenReply) play(e Event) bool {
 		r.speaking = e.Final || !r.cut && r.pending == nil && e.Text != ""
 	case EventSaid, EventAudio:
 		if !r.speaking {
+			if !r.cut && !e.Final && (worded(e.Text) || audio.Level(e.Audio) > audio.AudibleLevel) {
+				r.unasked = time.Now()
+			}
 			return false
 		}
 		if e.Text != "" {
@@ -266,7 +286,7 @@ func (r *spokenReply) play(e Event) bool {
 			r.started, r.audible, r.deadline = true, true, nil
 		}
 	case EventReplyDone:
-		r.clipped = false
+		r.clipped, r.unasked = false, time.Time{}
 		if !r.started {
 			// Its last packet can still be on the way on another channel.
 			r.ended, r.continued = r.cut, false
@@ -327,7 +347,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 	var held playbackHold
 	var grace, boundary, tail, repair, resume, caption <-chan time.Time
 	var committed, due, rechecked, offline bool
-	var paused, lastOnset, offeredAt time.Time
+	var paused, lastOnset, lastWords, offeredAt time.Time
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	ctx, stop := context.WithCancel(ctx)
@@ -366,6 +386,9 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			if reply.cut && !reply.speaking && e.ItemID == "" && strings.TrimSpace(e.Text) != "" {
 				reply.clipped = true
 			}
+		}
+		if e.Kind == EventReplyDone {
+			resume = nil // the floor can be free earlier
 		}
 		e, ok := reply.afterCut(e)
 		if !ok || !reply.play(e) {
@@ -554,7 +577,13 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 		case <-resume:
 			resume = nil
 		case <-reply.deadline:
+			text := reply.playing.text
 			reply.stop()
+			if text != "" && text != reply.repeated {
+				// The service did not take the report. Ask once more.
+				reply.repeated, reply.recoverText = text, text
+				break
+			}
 			if err := down(voicelink.Down{State: voicelink.StateListening, Notice: "Crude could not play the reply. Read it in chat."}); err != nil {
 				return err
 			}
@@ -636,14 +665,24 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				e.Text, _ = cutSpoken(e.Text, d.taken)
 				d.taken = ""
 			}
+			// A caption without words opens no request: the answer of the agent
+			// would wait for the end of it.
+			if e.Kind == EventHeard && !e.Final && strings.TrimSpace(e.Text) == "" && !d.hasInput() {
+				continue
+			}
 			// A direct answer can arrive before the person's question ends.
 			// Until any of it plays, a continuation of that same question
 			// is not a barge-in. Still pause for an actual new onset.
 			unheard := held.until != nil && !reply.audible && !reply.report
-			continuation := e.Kind == EventHeard && reply.started && (held.until == nil || e.Final || unheard) && slices.ContainsFunc(d.turns[d.cut:], func(t utterance) bool {
+			// A report can make the service end the words that it left open.
+			ends := e.Final && reply.report && !reply.started
+			continuation := e.Kind == EventHeard && (ends || reply.started && (held.until == nil || e.Final || unheard)) && slices.ContainsFunc(d.turns[d.cut:], func(t utterance) bool {
 				return !t.Assistant && !t.final && t.id == e.ItemID
 			})
 			words := e.Kind == EventHeard && strings.TrimSpace(e.Text) != ""
+			if words && !e.Final {
+				lastWords = time.Now()
+			}
 			if continuation && unheard && words {
 				held.continued = time.Now()
 			}
@@ -817,7 +856,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			}
 		}
 		if resume == nil && reply.waitingForFloor(&d) {
-			if wait := reportPause - min(options.speech.quietFor(), time.Since(lastOnset)); wait > 0 {
+			if wait := reply.floorWait(&d, min(options.speech.quietFor(), time.Since(lastOnset), time.Since(lastWords))); wait > 0 {
 				resume = time.After(wait)
 			} else if m := reply.next(answersOnly(conv)); m != nil {
 				if err := reply.speak(conv, m); err != nil {

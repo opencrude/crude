@@ -334,6 +334,88 @@ func TestWordsThatTheVoiceAnswersStillCount(t *testing.T) {
 	}
 }
 
+// "No changes" alone can sound like a stop. The next words explain it, so the
+// late answer about the first words must not end the work.
+func TestLaterWordsExplainTheEarlierOnes(t *testing.T) {
+	const first, second = "Check the count.", "No changes."
+	late, work := providersim.NewGate(), providersim.NewGate()
+	defer late.Release()
+	defer work.Release()
+	var calls atomic.Int32
+	var asked sync.Map
+	shell, id, service, say := liveCall(t, t.TempDir(), func(r providersim.Request) providersim.Turn {
+		if !asksForStop(r) {
+			calls.Add(1)
+			return simulatedAnswer("Four files.").WithGate(work)
+		}
+		text := allText(r)
+		if strings.Contains(text, "Tell me the number.") {
+			asked.Store("later", text)
+			return simulatedAnswer(`{"stop":false}`)
+		}
+		asked.Store("early", text)
+		return simulatedAnswer(`{"stop":true}`).WithGate(late)
+	})
+	m := shell.app
+	stored := func(key string) string { text, _ := asked.Load(key); s, _ := text.(string); return s }
+	lab := &voiceAgentLab{t: t, shell: shell, app: m, id: id}
+	say(first)
+	lab.until("the work", func() bool { return calls.Load() == 1 && m.ws.AgentMgr().Node(id).IsActive() && !m.voice.pending })
+	service.answers(t, "aside", second, "Right.")
+	lab.until("the first question", func() bool { return stored("early") != "" })
+	service.answers(t, "aside-2", "Tell me the number.", "Sure.")
+	lab.until("the second question", func() bool { return stored("later") != "" && m.voice.check.reading == 0 })
+	late.Release()
+	settled := time.Now().Add(300 * time.Millisecond)
+	lab.until("the late answer", func() bool { return time.Now().After(settled) })
+	if !m.ws.AgentMgr().Node(id).IsActive() {
+		t.Error("the late answer about the first words ended the work")
+	}
+	if text := stored("early"); !strings.Contains(text, `"before":"`+first) {
+		t.Errorf("the words before were missing: %s", text)
+	}
+	if text := stored("later"); !strings.Contains(text, `"said":"`+second+`\nTell me the number."`) || !strings.Contains(text, `"before":"`+first+`"`) {
+		t.Errorf("the second question was %s", text)
+	}
+	work.Release()
+	lab.until("the answer", func() bool { return len(service.with("Four files.")) == 1 })
+}
+
+// A stop can come while the request before it is still checked. That request
+// then reaches the agent as stopped work, not as new work.
+func TestStopTakesTheRequestBeforeIt(t *testing.T) {
+	late, work := providersim.NewGate(), providersim.NewGate()
+	defer late.Release()
+	defer work.Release()
+	var calls, stops atomic.Int32
+	var last atomic.Value
+	shell, id, service, say := liveCall(t, t.TempDir(), func(r providersim.Request) providersim.Turn {
+		switch {
+		case !asksForStop(r) && calls.Add(1) == 1:
+			return simulatedAnswer("Four files.").WithGate(work)
+		case !asksForStop(r):
+			last.Store(allText(r))
+			return simulatedAnswer("Nothing changed.")
+		case stops.Add(1) == 1:
+			return simulatedAnswer(`{"stop":false}`).WithGate(late)
+		}
+		return simulatedAnswer(`{"stop":true}`)
+	})
+	m := shell.app
+	lab := &voiceAgentLab{t: t, shell: shell, app: m, id: id}
+	say("Check the count.")
+	lab.until("the work", func() bool { return calls.Load() == 1 && m.ws.AgentMgr().Node(id).IsActive() && !m.voice.pending })
+	say("Also rename the title.")
+	lab.until("the first question", func() bool { return stops.Load() == 1 })
+	service.answers(t, "aside", "No, stop all of it.", "Okay.")
+	lab.until("the stop", func() bool { return !m.ws.AgentMgr().Node(id).IsActive() })
+	late.Release()
+	lab.until("the answer", func() bool { return len(service.with("Nothing changed.")) == 1 })
+	if text, _ := last.Load().(string); strings.Count(text, "Also rename the title.") != 1 || !strings.Contains(text, "stopped your work") {
+		t.Errorf("the agent got %q", text)
+	}
+}
+
 // readsAnswer replies to a request that asks what the person's words mean.
 func readsAnswer(r providersim.Request, choice string) (providersim.Turn, bool) {
 	var all strings.Builder

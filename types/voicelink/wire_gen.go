@@ -637,8 +637,8 @@ func (z Line) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Question) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 7
-	o = append(o, 0x97)
+	// array header, size 8
+	o = append(o, 0x98)
 	o = msgp.AppendString(o, z.Text)
 	if z.Choices == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
@@ -664,6 +664,7 @@ func (z *Question) MarshalMsg(b []byte) (o []byte, err error) {
 		}
 	}
 	o = msgp.AppendString(o, z.Work)
+	o = msgp.AppendString(o, z.Before)
 	o = msgp.AppendString(o, z.Heard)
 	o = msgp.AppendString(o, z.Said)
 	o = msgp.AppendBool(o, z.Open)
@@ -682,8 +683,8 @@ func (z *Question) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 7 {
-		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
+	if zb0001 != 8 {
+		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
 		return
 	}
 	z.Text, bts, err = msgp.ReadStringBytes(bts)
@@ -769,6 +770,11 @@ func (z *Question) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Work")
 		return
 	}
+	z.Before, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Before")
+		return
+	}
 	z.Heard, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Heard")
@@ -798,7 +804,7 @@ func (z *Question) Msgsize() (s int) {
 	for za0002 := range z.Items {
 		s += z.Items[za0002].Msgsize()
 	}
-	s += msgp.StringPrefixSize + len(z.Work) + msgp.StringPrefixSize + len(z.Heard) + msgp.StringPrefixSize + len(z.Said) + msgp.BoolSize
+	s += msgp.StringPrefixSize + len(z.Work) + msgp.StringPrefixSize + len(z.Before) + msgp.StringPrefixSize + len(z.Heard) + msgp.StringPrefixSize + len(z.Said) + msgp.BoolSize
 	return
 }
 
