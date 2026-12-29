@@ -5,6 +5,7 @@ package voice
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -49,6 +50,10 @@ func loopbackCandidates(t *testing.T, side, sdp string) {
 // peer: the call offer, the Opus media track both ways, and the sideband's
 // hand-off events.
 func TestChatGPTCallOverWebRTC(t *testing.T) {
+	testChatGPTCall(t, nil)
+}
+
+func testChatGPTCall(t *testing.T, proxy *callProxy) {
 	sideband := make(chan map[string]any, 32)
 	heardAudio := make(chan int, 64)
 	mux := http.NewServeMux()
@@ -71,7 +76,11 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 		if want := `{"audio":{"output":{"voice":"juniper"}},"delegation":{"type":"client"},"initial_items":[{"content":[{"text":"Hello.","type":"input_text"}],"role":"user","type":"message"},{"content":[{"text":"Hi.","type":"output_text"}],"role":"assistant","type":"message"}],"instructions":"voice"}`; string(session) != want {
 			t.Errorf("session %s\n   want %s", session, want)
 		}
-		loopbackCandidates(t, "Crude", offer.SDP)
+		if proxy == nil || !r.URL.IsAbs() {
+			loopbackCandidates(t, "Crude", offer.SDP)
+		} else {
+			proxy.checkOffer(offer.SDP)
+		}
 		settings := webrtc.SettingEngine{}
 		settings.SetIncludeLoopbackCandidate(true)
 		settings.SetIPFilter(net.IP.IsLoopback)
@@ -127,7 +136,11 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 		w.Header().Set("Location", "/v1/realtime/calls/live_test")
 		w.Header().Set("Content-Type", "application/sdp")
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(pc.LocalDescription().SDP))
+		reply := pc.LocalDescription().SDP
+		if proxy != nil && r.URL.IsAbs() {
+			reply = proxy.candidates(reply)
+		}
+		_, _ = w.Write([]byte(reply))
 	})
 	mux.HandleFunc("/v1/live/live_test", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("OpenAI-Alpha") != "quicksilver=v2" || r.Header.Get("Authorization") != "Bearer test-key" {
@@ -163,6 +176,12 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 	c := client(t, "chatgpt", srv.URL+"/backend-api/codex", Realtime)
 	c.service.Sideband = strings.Replace(srv.URL, "http", "ws", 1) + "/v1/live"
 	c.mediaIP = net.IP.IsLoopback
+	if proxy != nil {
+		first := proxy.listen(srv.Listener.Addr().String())
+		proxy.route.UseProxy(&first)
+		c.http = proxy.route.Client(0)
+		defer c.http.CloseIdleConnections()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	open := func(ctx context.Context) (Conversation, error) {
@@ -185,6 +204,12 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 		}
 	}
 	conv, err := open(ctx)
+	if proxy != nil && !proxy.udp && !proxy.tcp {
+		if err == nil || Lost(err) != proxy.temporary || PublicError(err) != PublicError(errMediaProxy) || conv != nil || proxy.offers.Load() != 1 || proxy.associations.Load() != 1 || proxy.connects.Load() != 1 {
+			t.Fatalf("refusal: %v; offers=%d UDP=%d TCP=%d", err, proxy.offers.Load(), proxy.associations.Load(), proxy.connects.Load())
+		}
+		return
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +244,11 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 	// as the shell hears it is back, but not speech from the gap.
 	live := Durable(ctx, conv, open)
 	defer live.Close()
-	conv.(*rtcCall).lose(errNoPath)
+	if proxy == nil {
+		conv.(*rtcCall).lose(errNoPath)
+	} else {
+		proxy.checkAndDrop(t)
+	}
 	lost := nextEvent(t, live, EventLost)
 	if err := live.Append(sine(2 * audio.FrameSamples)); err != errOffline {
 		t.Fatalf("offline audio: %v", err)
@@ -227,6 +256,51 @@ func TestChatGPTCallOverWebRTC(t *testing.T) {
 	close(lost.Saved)
 	nextEvent(t, live, EventBack)
 	firstWord(live)
+	if proxy == nil {
+		return
+	}
+	proxy.check(t)
+	if !proxy.switching {
+		return
+	}
+	// The saved live note must reach every new connection. No more
+	// microphone samples are required to discover a changed route.
+	const words = "First change the label, not the command."
+	receive := func() {
+		t.Helper()
+		select {
+		case msg := <-sideband:
+			if msg["type"] != "session.context.append" || msg["content"].([]any)[0].(map[string]any)["text"] != words {
+				t.Fatalf("missing words: %v", msg)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("missing prior words")
+		}
+	}
+	if e := live.Note(words); e != nil {
+		t.Fatal(e)
+	}
+	receive()
+	a := proxy.route.Proxy()
+	b := proxy.listen(srv.Listener.Addr().String())
+	for _, next := range []network.Proxy{b, {Mode: network.ProxyModeDirect}, a} {
+		old := live.(*durable).current().Conversation.(*rtcCall)
+		proxy.route.UseProxy(&next)
+		if err := old.Append(sine(2 * audio.FrameSamples)); !Lost(err) {
+			t.Fatalf("old path accepted sound: %v", err)
+		}
+		lost := nextEvent(t, live, EventLost)
+		close(lost.Saved)
+		nextEvent(t, live, EventBack)
+		receive()
+		if old.pc.ConnectionState() != webrtc.PeerConnectionStateClosed {
+			t.Fatal("old peer stayed open")
+		}
+		firstWord(live)
+		if next.Mode != network.ProxyModeDirect {
+			proxy.check(t)
+		}
+	}
 }
 
 func TestVoiceCustomGatewayKeepsItsOwnSideband(t *testing.T) {
@@ -242,41 +316,9 @@ func TestVoiceCustomGatewayKeepsItsOwnSideband(t *testing.T) {
 	}
 }
 
-// A proxy that is turned on during a call ends it: the media connection would
-// go on showing the real address.
+// A route change closes the old media path, not the conversation.
 func TestRunningCallStopsWhenAProxyApplies(t *testing.T) {
-	c := client(t, "chatgpt", "https://voice.invalid/v1", Realtime)
-	var route network.Route
-	route.UseProxy(&network.Proxy{Mode: network.ProxyModeDirect})
-	c.http = route.Client(time.Second)
-	endpoint, err := c.endpoint(c.service.Path, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := &realtime{events: make(chan Event), done: make(chan struct{}), closer: func() error { return nil }}
-	call := &rtcCall{realtime: r, pc: pc, direct: func() error { return c.directMedia(endpoint) }}
-	go call.watch()
-	if err := call.direct(); err != nil {
-		t.Fatalf("a direct call was refused: %v", err)
-	}
-	route.UseProxy(&network.Proxy{Mode: network.ProxyModeCustom, URL: "http://127.0.0.1:1"})
-	if err := call.Append(make([]int16, 480)); err != errMediaProxy {
-		t.Fatalf("the call went on: %v", err)
-	}
-	// Nobody speaks: the call ends all the same, before its owner reads why.
-	for deadline := time.Now().Add(5 * time.Second); pc.ConnectionState() != webrtc.PeerConnectionStateClosed; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("a silent call kept its direct connection")
-		}
-	}
-	if event := <-r.events; event.Err != errMediaProxy {
-		t.Fatalf("event = %+v", event)
-	}
-	<-r.done
+	testChatGPTCall(t, &callProxy{t: t, udp: true, switching: true, active: make(map[net.Conn]bool), released: make(chan struct{}, 1)})
 }
 
 func TestVoiceMediaRespectsProxyPolicy(t *testing.T) {
@@ -288,14 +330,18 @@ func TestVoiceMediaRespectsProxyPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.http.Transport = transport
-	if _, err := c.dialWebRTC(t.Context(), ConversationConfig{}); err != errMediaProxy {
-		t.Fatalf("direct media was not refused before setup: %v", err)
-	}
-	// The person accepts the direct path, also when another proxy applies.
+	// The offer goes only to the proxy. Its failure must not start a direct call.
 	endpoint, err := c.endpoint(c.service.Path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := c.directMedia(endpoint); !Lost(err) {
+		t.Fatalf("direct media was not refused before setup: %v", err)
+	}
+	if _, err := c.dialWebRTC(t.Context(), ConversationConfig{}); !errors.Is(err, network.ErrProxyUnreachable) {
+		t.Fatalf("did not follow the signaling proxy: %v", err)
+	}
+	// The person accepts the direct path, also when another proxy applies.
 	route.UseProxy(&network.Proxy{Mode: network.ProxyModeCustom, URL: "http://127.0.0.1:1", DirectCalls: true})
 	if err := c.directMedia(endpoint); err != nil {
 		t.Fatalf("the accepted direct path was refused: %v", err)
@@ -488,7 +534,7 @@ func TestVoiceMediaOutage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		call := &rtcCall{realtime: r, direct: func() error { return nil }, track: track, encoder: enc, packet: make([]byte, 1500), up: audio.NewResampler(audio.LinkRate, opusRate)}
+		call := &rtcCall{realtime: r, checkRoute: func() error { return nil }, track: track, encoder: enc, packet: make([]byte, 1500), up: audio.NewResampler(audio.LinkRate, opusRate)}
 		go call.watch()
 		defer close(r.done)
 		send := func() {

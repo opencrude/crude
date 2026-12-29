@@ -192,6 +192,9 @@ func TestProxyPageUnderstandsWhatPeoplePaste(t *testing.T) {
 	if !lookup.DescriptionImportant || !lookup.DescriptionRisk || !strings.Contains(lookup.Description, "Risk") || !model.AppSettings().Network.LocalDNS {
 		t.Fatalf("local name lookup has no warning: %+v", lookup)
 	}
+	if help := model.fieldAt(catNetworkProxy, fieldProxyCalls).Description; !strings.Contains(help, "only if your proxy cannot carry the call") {
+		t.Errorf("direct voice help: %s", help)
+	}
 	model.SetValueForTest(catNetworkProxy, fieldProxyCalls, "on")
 	calls := model.fieldAt(catNetworkProxy, fieldProxyCalls)
 	if !calls.DescriptionImportant || !calls.DescriptionRisk || !strings.Contains(calls.Description, "Risk") || !model.AppSettings().Network.DirectCalls {

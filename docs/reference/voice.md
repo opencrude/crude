@@ -591,6 +591,19 @@ call takes its instructions, voice and history with the offer. The sideband at
 turns and delegations. The model hears turns by itself, so **End turn** sends a
 second of silence.
 
+When a [proxy](network.md#addresses-that-must-not-leak) carries media,
+`proxyMux` gives Pion only the proxy sockets. The built-in active TCP dialer
+would go directly to the peer. Disable it, interface gathering and mDNS.
+Send the original offer before gathering, not the local description. Parse
+numeric media endpoints from the answer and give ICE virtual datagram
+addresses for this call only. ICE checks both paths. UDP has higher priority;
+the stream path uses RFC 4571 framing for ICE, DTLS and media. Close the other
+path once connected. A broken stream or lost SOCKS association wakes the
+reader and lets the existing conversation reopen. A route change blocks
+writes on the old path and reopens the call on the new route. Failed ICE
+checks, timeouts and temporary proxy errors use the same reconnect budget.
+Never treat an outage as permission to connect directly.
+
 There is no speech endpoint. `agent/voice/livespeech.go` reads text aloud over
 a call: the model decides when to speak, so each text is a direct request to
 read it (`prompt.VoiceReadNow`). A text ends when its last words were said and a

@@ -22,6 +22,7 @@ import (
 	"github.com/pion/ice/v4"
 	"github.com/pion/logging"
 	"github.com/pion/opus"
+	"github.com/pion/transport/v5/stdnet"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 )
@@ -40,16 +41,17 @@ const pathLimit = 5 * time.Second
 
 type rtcCall struct {
 	*realtime
-	direct  func() error // fails once a proxy applies
-	pc      *webrtc.PeerConnection
-	track   *webrtc.TrackLocalStaticSample
-	encoder *opus.Encoder
-	up      *audio.Resampler
-	mu      sync.Mutex
-	pending []int16 // 48 kHz samples waiting for a whole 20 ms frame
-	packet  []byte
-	voiced  atomic.Bool
-	ready   atomic.Pointer[realtime] // nil until the call is open
+	checkRoute func() error
+	mediaLost  <-chan struct{}
+	pc         *webrtc.PeerConnection
+	track      *webrtc.TrackLocalStaticSample
+	encoder    *opus.Encoder
+	up         *audio.Resampler
+	mu         sync.Mutex
+	pending    []int16 // 48 kHz samples waiting for a whole 20 ms frame
+	packet     []byte
+	voiced     atomic.Bool
+	ready      atomic.Pointer[realtime] // nil until the call is open
 }
 
 func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Conversation, error) {
@@ -59,9 +61,12 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	if err != nil {
 		return nil, err
 	}
-	if err := c.directMedia(endpoint); err != nil {
+	proxy, err := c.mediaProxy(endpoint)
+	if err != nil {
 		return nil, err
 	}
+	checkRoute := func() error { return c.directMedia(endpoint) }
+	noPath := errNoPath
 	engine := &webrtc.MediaEngine{}
 	codec := webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: opusRate, Channels: 2, SDPFmtpLine: "minptime=10;useinbandfec=1"}
 	if err := engine.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: codec, PayloadType: 111}, webrtc.RTPCodecTypeAudio); err != nil {
@@ -77,30 +82,49 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	// A handshake packet that a bad network loses goes out again soon. The
 	// default waits one second, then two, then four.
 	settings.SetDTLSRetransmissionInterval(400 * time.Millisecond)
-	if c.mediaIP != nil {
-		settings.SetIPFilter(c.mediaIP)
-		settings.SetIncludeLoopbackCandidate(true)
+	var mux proxyMux
+	if proxy != nil {
+		mux.configure(&settings)
+		noPath = errMediaLost
+		checkRoute = func() error {
+			if !proxy.Current() {
+				return errMediaLost
+			}
+			return nil
+		}
+	} else {
+		sockets, err := stdnet.NewNet()
+		if err != nil {
+			return nil, err
+		}
+		settings.SetNet(&directNet{sockets, checkRoute})
+		if c.mediaIP != nil {
+			settings.SetIPFilter(c.mediaIP)
+			settings.SetIncludeLoopbackCandidate(true)
+		}
 	}
 	pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(engine), webrtc.WithSettingEngine(settings)).NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		return nil, fmt.Errorf("could not start the voice call: %w", err)
 	}
+	closePeer := func() { _ = mux.Close(); _ = pc.Close() }
 	fail := func(err error) (Conversation, error) {
-		_ = pc.Close()
+		closePeer()
 		return nil, err
 	}
 	track, err := webrtc.NewTrackLocalStaticSample(codec, "audio", "crude")
 	if err != nil {
 		return fail(err)
 	}
-	if _, err := pc.AddTrack(track); err != nil {
+	sender, err := pc.AddTrack(track)
+	if err != nil {
 		return fail(err)
 	}
 	encoder, err := opus.NewEncoder(opus.WithSampleRate(opusRate), opus.WithChannels(1), opus.WithBitrate(32000), opus.WithApplication(opus.ApplicationVoIP))
 	if err != nil {
 		return fail(err)
 	}
-	call := &rtcCall{direct: func() error { return c.directMedia(endpoint) }, pc: pc, track: track, encoder: encoder, up: audio.NewResampler(audio.LinkRate, opusRate), packet: make([]byte, 1500)}
+	call := &rtcCall{checkRoute: checkRoute, pc: pc, track: track, encoder: encoder, up: audio.NewResampler(audio.LinkRate, opusRate), packet: make([]byte, 1500)}
 	pc.OnTrack(func(remote *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
 		go call.receive(remote)
 	})
@@ -108,25 +132,44 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	if err != nil {
 		return fail(err)
 	}
-	gathered := webrtc.GatheringCompletePromise(pc)
-	if err := pc.SetLocalDescription(offer); err != nil {
+	// A direct call posts its gathered addresses. A proxy call posts the
+	// original, candidate-free offer and gathers only the resulting tunnels.
+	gather := func() error {
+		done := webrtc.GatheringCompletePromise(pc)
+		if err := pc.SetLocalDescription(offer); err != nil {
+			return err
+		}
+		select {
+		case <-done:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Second):
+			return errors.New("could not find a network path for the voice call")
+		}
+	}
+	local := offer.SDP
+	if proxy == nil {
+		if err := gather(); err != nil {
+			return fail(err)
+		}
+		local = pc.LocalDescription().SDP
+	}
+	if err := checkRoute(); err != nil {
 		return fail(err)
 	}
-	select {
-	case <-gathered:
-	case <-ctx.Done():
-		return fail(ctx.Err())
-	case <-time.After(10 * time.Second):
-		return fail(errors.New("could not find a network path for the voice call"))
-	}
-	// The offer names this computer's addresses.
-	if err := call.direct(); err != nil {
-		return fail(err)
-	}
-	session := c.realtimeSession(config)
-	answer, callID, err := c.createCall(ctx, pc.LocalDescription().SDP, session)
+	answer, callID, err := c.createCall(ctx, local, c.realtimeSession(config))
 	if err != nil {
 		return fail(err)
+	}
+	if proxy != nil {
+		answer, err = mux.prepare(ctx, proxy, answer)
+		if err != nil {
+			return fail(err)
+		}
+		if err := gather(); err != nil {
+			return fail(err)
+		}
 	}
 	// The media path and the socket open at the same time: on a slow network
 	// each of them takes seconds.
@@ -136,7 +179,7 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 		switch state {
 		case webrtc.PeerConnectionStateFailed:
 			if r := call.ready.Load(); r != nil {
-				r.lose(errNoPath)
+				r.lose(noPath)
 			}
 			settled()
 		case webrtc.PeerConnectionStateConnected, webrtc.PeerConnectionStateClosed:
@@ -144,7 +187,7 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 		}
 	})
 	// Nothing goes to the service directly before it is told where to answer.
-	if err := call.direct(); err != nil {
+	if err := call.checkRoute(); err != nil {
 		return fail(err)
 	}
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
@@ -165,7 +208,7 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	closeSocket := r.closer
 	r.closer = func() error {
 		err := closeSocket()
-		_ = pc.Close()
+		closePeer()
 		return err
 	}
 	// Pion accepts writes before the media path exists, but sends no
@@ -178,10 +221,13 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	call.ready.Store(r)
 	err = ctx.Err()
 	if err == nil {
-		err = call.direct()
+		err = call.checkRoute()
 	}
 	if err == nil && pc.ConnectionState() != webrtc.PeerConnectionStateConnected {
-		err = errNoPath
+		err = noPath
+	}
+	if err == nil && proxy != nil {
+		call.mediaLost, err = mux.selectPath(sender)
 	}
 	if err != nil {
 		_ = r.Close()
@@ -192,23 +238,22 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	return call, nil
 }
 
-// directMedia fails when a proxy applies to endpoint and the person did not
-// accept a direct path. Media uses UDP, which proxies seldom carry, and ICE
-// shows this computer's addresses.
-func (c *Client) directMedia(endpoint *url.URL) error {
-	transport, ok := c.http.Transport.(*network.Transport)
-	if !ok {
-		return nil
+func (c *Client) mediaProxy(endpoint *url.URL) (*network.MediaProxy, error) {
+	if transport, ok := c.http.Transport.(*network.Transport); ok {
+		return transport.MediaProxy(endpoint)
 	}
-	direct, err := transport.DirectMedia(endpoint)
-	if err == nil && !direct {
-		err = errMediaProxy
+	return nil, nil
+}
+
+func (c *Client) directMedia(endpoint *url.URL) error {
+	proxy, err := c.mediaProxy(endpoint)
+	if proxy != nil {
+		return errNoPath
 	}
 	return err
 }
 
-// watch ends the call soon after a proxy starts to apply. A call sends packets
-// also when nobody speaks.
+// watch drops the old path even in silence. Durable opens the next one.
 func (call *rtcCall) watch() {
 	var waiting time.Time
 	ticker := time.NewTicker(100 * time.Millisecond)
@@ -217,11 +262,13 @@ func (call *rtcCall) watch() {
 		select {
 		case <-call.done:
 			return
+		case <-call.mediaLost:
+			call.lose(errMediaLost)
+			return
 		case <-ticker.C:
-			if err := call.direct(); err != nil {
+			if err := call.checkRoute(); err != nil {
 				_ = call.pc.Close() // first: the reader of the events can be slow
-				call.emit(Event{Kind: EventError, Err: err})
-				_ = call.Close()
+				call.lose(err)
 				return
 			}
 			// A live track sends silence too. A late ping proves nothing,
@@ -299,7 +346,7 @@ func (c *Client) createCall(ctx context.Context, sdp string, session map[string]
 
 // Append encodes the person's audio as 20 ms Opus packets on the track.
 func (call *rtcCall) Append(samples []int16) error {
-	if err := call.direct(); err != nil {
+	if err := call.checkRoute(); err != nil {
 		return err
 	}
 	call.mu.Lock()

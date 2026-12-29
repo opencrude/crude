@@ -94,13 +94,21 @@ different places.
 - A SOCKS proxy that cannot look up names gives a clear error
   (`ErrProxyNames`). **Name lookup: On this computer** accepts the risk. The
   warning stays on the page. Crude never selects it.
-- WebRTC media uses UDP and shows local addresses. When a proxy applies, Crude
-  refuses such a call before it gathers addresses, and closes a running call
-  within about 100 ms after a proxy starts to apply. The message names the
-  choices. **ChatGPT voice without the proxy** (`Proxy.DirectCalls`) accepts the
-  risk, with a warning that stays on the page. Only the sound goes directly.
-  Crude never asks a SOCKS server for UDP. HTTPS and WebSocket voice services
-  use the proxy.
+- ChatGPT voice uses the workspace proxy for the offer, sideband and media.
+  The offer contains no local candidates. `Transport.MediaProxy` checks the
+  endpoint, not each address from the answer. It opens the available paths
+  together: SOCKS5 UDP ASSOCIATE and a TCP tunnel to a passive port 443
+  candidate. The proxy address and authentication stay the same. A mixed
+  HTTP/SOCKS port can provide both. An HTTPS proxy uses TLS and CONNECT only.
+  Both handshakes get the normal connection timeout. Once one succeeds,
+  the other has at most two more seconds. Only an explicit refusal of every
+  attempted path ends retries. A failure never selects a direct connection.
+- **ChatGPT voice without the proxy** (`Proxy.DirectCalls`) is only for a proxy
+  that cannot carry the call. It sends the sound directly and exposes the
+  person's address. The warning stays on the page. Signaling still uses the
+  proxy. Check the route on each media write and every 100 ms in silence.
+  A change closes the old path and the conversation opens a new one on the
+  current route. See [voice](voice.md#chatgpt-sign-in).
 
 ## Notebook servers
 

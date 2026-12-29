@@ -198,7 +198,7 @@ func (m *Model) buildProxyForm() *ui.FormModel {
 	}
 	if d.mode == network.ProxyModeCustom || d.mode == network.ProxyModeEnvironment {
 		calls := ui.BoolFieldState(fieldProxyCalls, "ChatGPT voice without the proxy", d.calls,
-			"A proxy cannot carry ChatGPT voice. Other voice services use the proxy.")
+			"Turn this on only if your proxy cannot carry the call.")
 		if d.calls {
 			calls.Description = "Risk: ChatGPT voice sees your real address. The service can block your account."
 			calls.DescriptionImportant, calls.DescriptionRisk = true, true

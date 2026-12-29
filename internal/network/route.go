@@ -27,8 +27,8 @@ type Proxy struct {
 	// MCP servers ignore the choice. Agent programs always follow it, because
 	// they use an account.
 	DirectPrograms bool `json:"proxy_direct_programs,omitempty"`
-	// DirectCalls lets the sound of a WebRTC call go around the proxy, which
-	// cannot carry it. The person accepts that the service sees their address.
+	// DirectCalls lets WebRTC media bypass the proxy. The person accepts
+	// that the service sees their address.
 	DirectCalls bool `json:"proxy_direct_calls,omitempty"`
 }
 

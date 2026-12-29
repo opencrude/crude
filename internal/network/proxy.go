@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -433,6 +434,10 @@ func (t *Transport) dialProxy(ctx context.Context, proxyURL *url.URL) (net.Conn,
 	return conn, nil
 }
 
+type connectStatus int
+
+func (s connectStatus) Error() string { return fmt.Sprintf("proxy CONNECT returned HTTP %d", s) }
+
 func (t *Transport) dialHTTPConnect(ctx context.Context, address string, proxyURL *url.URL) (net.Conn, error) {
 	conn, err := t.dialProxy(ctx, proxyURL)
 	if err != nil {
@@ -480,7 +485,7 @@ func (t *Transport) dialHTTPConnect(ctx context.Context, address string, proxyUR
 			return ErrProxySignIn
 		}
 		if statusCode < 200 || statusCode > 299 {
-			return fmt.Errorf("proxy CONNECT returned HTTP %d", statusCode)
+			return connectStatus(statusCode)
 		}
 		return nil
 	})
@@ -596,7 +601,7 @@ func (t *Transport) dialSOCKS5(ctx context.Context, address string, proxyURL *ur
 
 	var lastErr error
 	for _, target := range targets {
-		conn, dialErr := t.dialSOCKS5Target(ctx, target, targetPort, proxyURL)
+		conn, _, dialErr := t.socks5Command(ctx, target, targetPort, proxyURL, 1)
 		if dialErr == nil {
 			return conn, nil
 		}
@@ -611,15 +616,17 @@ func (t *Transport) dialSOCKS5(ctx context.Context, address string, proxyURL *ur
 	return nil, fmt.Errorf("SOCKS5 proxy could not connect to any locally resolved address: %w", lastErr)
 }
 
-func (t *Transport) dialSOCKS5Target(
+func (t *Transport) socks5Command(
 	ctx context.Context,
 	targetHost string,
 	targetPort int,
 	proxyURL *url.URL,
-) (net.Conn, error) {
+	command byte,
+) (net.Conn, netip.AddrPort, error) {
+	var bound netip.AddrPort
 	conn, err := t.dialProxy(ctx, proxyURL)
 	if err != nil {
-		return nil, err
+		return nil, bound, err
 	}
 	keep := false
 	defer func() {
@@ -641,12 +648,20 @@ func (t *Transport) dialSOCKS5Target(
 		if _, err := io.ReadFull(conn, methodReply); err != nil {
 			return err
 		}
-		if methodReply[0] != 0x05 || methodReply[1] != method {
+		if methodReply[0] != 5 {
+			return errors.New("invalid SOCKS5 greeting")
+		}
+		if methodReply[1] != method {
 			return ErrProxySignIn
 		}
 		if hasCredentials {
 			username := proxyURL.User.Username()
 			password, _ := proxyURL.User.Password()
+			// A mixed HTTP/SOCKS port can have HTTP credentials longer
+			// than the one-byte lengths in RFC 1929.
+			if len(username) == 0 || len(username) > 255 || len(password) > 255 {
+				return ErrProxySignIn
+			}
 			authRequest := []byte{0x01, byte(len(username))}
 			authRequest = append(authRequest, username...)
 			authRequest = append(authRequest, byte(len(password)))
@@ -658,33 +673,37 @@ func (t *Transport) dialSOCKS5Target(
 			if _, err := io.ReadFull(conn, authReply); err != nil {
 				return err
 			}
-			if authReply[0] != 0x01 || authReply[1] != 0x00 {
+			if authReply[0] != 1 {
+				return errors.New("invalid SOCKS5 authentication reply")
+			}
+			if authReply[1] != 0x00 {
 				return ErrProxySignIn
 			}
 		}
 
-		connectRequest := []byte{0x05, 0x01, 0x00}
+		request := []byte{0x05, command, 0x00}
 		ip := net.ParseIP(targetHost)
 		switch {
 		case ip != nil && ip.To4() != nil:
-			connectRequest = append(connectRequest, 0x01)
-			connectRequest = append(connectRequest, ip.To4()...)
+			request = append(request, 0x01)
+			request = append(request, ip.To4()...)
 		case ip != nil && ip.To16() != nil:
-			connectRequest = append(connectRequest, 0x04)
-			connectRequest = append(connectRequest, ip.To16()...)
+			request = append(request, 0x04)
+			request = append(request, ip.To16()...)
 		default:
 			host, err := canonicalHost(targetHost)
 			if err != nil || len(host) > 255 {
 				return errors.New("SOCKS5 target hostname is invalid")
 			}
-			connectRequest = append(connectRequest, 0x03, byte(len(host)))
-			connectRequest = append(connectRequest, host...)
+			request = append(request, 0x03, byte(len(host)))
+			request = append(request, host...)
 		}
-		connectRequest = append(connectRequest, byte(targetPort>>8), byte(targetPort))
-		if err := writeAll(conn, connectRequest); err != nil {
+		request = append(request, byte(targetPort>>8), byte(targetPort))
+		if err := writeAll(conn, request); err != nil {
 			return err
 		}
-		if err := readSOCKS5Reply(conn); err != nil {
+		bound, err = readSOCKS5Reply(conn)
+		if err != nil {
 			if refused, ok := errors.AsType[socks5Refusal](err); ok && ip == nil {
 				if refused == socks5NoSuchAddressType {
 					return ErrProxyNames
@@ -696,10 +715,10 @@ func (t *Transport) dialSOCKS5Target(
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, bound, err
 	}
 	keep = true
-	return conn, nil
+	return conn, bound, nil
 }
 
 func splitTargetAddress(address string) (string, int, error) {
@@ -765,16 +784,16 @@ func (code socks5Refusal) Error() string {
 	return fmt.Sprintf("SOCKS5 proxy rejected connection with code %d", byte(code))
 }
 
-func readSOCKS5Reply(reader io.Reader) error {
+func readSOCKS5Reply(reader io.Reader) (netip.AddrPort, error) {
 	header := make([]byte, 4)
 	if _, err := io.ReadFull(reader, header); err != nil {
-		return err
+		return netip.AddrPort{}, err
 	}
 	if header[0] != 0x05 {
-		return errors.New("SOCKS5 proxy returned an invalid protocol version")
+		return netip.AddrPort{}, errors.New("SOCKS5 proxy returned an invalid protocol version")
 	}
 	if header[1] != 0x00 {
-		return socks5Refusal(header[1])
+		return netip.AddrPort{}, socks5Refusal(header[1])
 	}
 	var addressBytes int
 	switch header[3] {
@@ -785,15 +804,23 @@ func readSOCKS5Reply(reader io.Reader) error {
 	case 0x03:
 		length := make([]byte, 1)
 		if _, err := io.ReadFull(reader, length); err != nil {
-			return err
+			return netip.AddrPort{}, err
 		}
 		addressBytes = int(length[0])
 	default:
-		return errors.New("SOCKS5 proxy returned an invalid address type")
+		return netip.AddrPort{}, errors.New("SOCKS5 proxy returned an invalid address type")
 	}
-	discard := make([]byte, addressBytes+2)
-	_, err := io.ReadFull(reader, discard)
-	return err
+	tail := make([]byte, addressBytes+2)
+	if _, err := io.ReadFull(reader, tail); err != nil {
+		return netip.AddrPort{}, err
+	}
+	// CONNECT ignores BND.ADDR. A UDP association needs a numeric relay;
+	// never resolve a name from a reply on this computer.
+	if header[3] == 3 {
+		return netip.AddrPort{}, nil
+	}
+	ip, _ := netip.AddrFromSlice(tail[:addressBytes])
+	return netip.AddrPortFrom(ip.Unmap(), binary.BigEndian.Uint16(tail[addressBytes:])), nil
 }
 
 func runConnHandshake(ctx context.Context, conn net.Conn, handshake func() error) error {

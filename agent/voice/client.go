@@ -258,7 +258,8 @@ func shorten(s string, n int) string {
 	return s[:cut] + "…"
 }
 
-var errMediaProxy = errors.New("the call needs a direct media path")
+var errMediaProxy = errors.New("the proxy refused voice media")
+var errMediaLost = errors.New("the proxy media path is unavailable")
 
 // errNoPath ends a call whose packets no longer arrive.
 var errNoPath = errors.New("the voice call lost its network path")
@@ -287,7 +288,7 @@ func PublicError(err error) string {
 	if plain, ok := errors.AsType[PlainError](err); ok {
 		return string(plain)
 	}
-	if errors.Is(err, errMediaProxy) {
+	if errors.Is(err, errMediaProxy) || errors.Is(err, errMediaLost) {
 		return "ChatGPT voice cannot use your proxy. Choose another live account or Separate services in Settings › Voice. Or let it connect directly in Settings › Proxy: it then sees your real address."
 	}
 	if status, ok := errors.AsType[*StatusError](err); ok {
