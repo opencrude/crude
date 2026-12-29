@@ -265,6 +265,15 @@ func TestTreePasteOfOneNameFromTwoFolders(t *testing.T) {
 	treeKey(t, app, tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
 	requireFile(t, filepath.Join(root, "target", "notes.txt"), "notes")
 	requireFile(t, filepath.Join(root, "target", "notes copy.txt"), "manual")
+
+	// Into the folder that they come from, they get new names too.
+	app.treeGroupAction(shelltree.ActionCopy, []string{filepath.Join(root, "notes.txt"), filepath.Join(root, "manual")})
+	runAppCommand(t, app, app.pasteTreeEntry(root))
+	requireFile(t, filepath.Join(root, "notes copy.txt"), "notes")
+	requireFile(t, filepath.Join(root, "manual copy", "guide.txt"), "guide")
+	if app.pasteTreeEntry(filepath.Join(root, "manual")) != nil {
+		t.Error("a folder was copied into itself")
+	}
 }
 
 // Every file action is in the tree context menu with its key.

@@ -241,7 +241,8 @@ func (m *App) pasteTreeEntry(dir string) tea.Cmd {
 		var cmds []tea.Cmd
 		given := make(map[string]bool, len(clip.paths))
 		for _, p := range clip.paths {
-			if !shelltree.ValidMoveTarget(p, dir) {
+			// Its own folder is right: the copy gets a new name there.
+			if dir != filepath.Dir(p) && !shelltree.ValidMoveTarget(p, dir) {
 				m.Feedback.NotifyError("Cannot copy a folder into itself.")
 				return nil
 			}
