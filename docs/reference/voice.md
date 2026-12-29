@@ -101,6 +101,8 @@ Four more rules make sure that a report is heard:
   the end of the report.
 - If the service does not start to speak within eight seconds, Crude sends the
   report once more. After that it says that the reply is in the chat.
+- A bad network can lose all the sound of an answer, while its words arrive on
+  the other connection. Crude then asks the service once to say it again.
 - The service can end its turn between two words and say the rest in a new one.
   If a reply stops in the middle of a sentence, its rest is still heard for two
   seconds, and the next report waits (`spokenReply.goesOn`).

@@ -2,6 +2,7 @@ package voice
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -576,6 +577,50 @@ func BenchmarkTalkMicrophone(b *testing.B) {
 	for b.Loop() {
 		a.push(frame)
 	}
+}
+
+// "I'll ask before the commit." The network lost all the sound of this answer in
+// one of 400, and its words came through. The voice says it once more.
+func TestAnswerWithoutSoundIsSaidAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := startTrace(t, TranscriptionOptions{Record: func(context.Context, []voicelink.Line, string) error { return nil }})
+		defer s.stop()
+		again := func(words string) (n int) {
+			for _, m := range s.sent() {
+				if data, _ := json.Marshal(m); strings.Contains(string(data), words) {
+					n++
+				}
+			}
+			return n
+		}
+		answer := func(question, words string, sound bool) {
+			s.partial("", question)
+			s.final("", question)
+			s.event(Event{Kind: EventSaid, Text: words})
+			if sound {
+				s.event(Event{Kind: EventAudio, Audio: sine(4800)})
+			}
+			s.event(Event{Kind: EventSaid, Final: true, Replace: true, Text: words})
+			s.event(Event{Kind: EventReplyDone})
+			advance(5 * time.Second)
+		}
+		answer("Hello?", "Hi there.", true)
+		if again("Hi there.") != 0 {
+			t.Error("an answer that the person heard is said again")
+		}
+		answer("Ask me first.", "Before the commit, sure.", false)
+		if n := again("Before the commit, sure."); n != 1 {
+			t.Fatalf("the silent answer is asked for %d times, want 1", n)
+		}
+		// The sound is away for longer: the second try is silent too.
+		s.event(Event{Kind: EventSaid, Text: "Before the commit, sure."})
+		s.event(Event{Kind: EventSaid, Final: true, Replace: true, Text: "Before the commit, sure."})
+		s.event(Event{Kind: EventReplyDone})
+		advance(20 * time.Second)
+		if n := again("Before the commit, sure."); n != 1 {
+			t.Errorf("the silent answer is asked for %d times, want 1", n)
+		}
+	})
 }
 
 // Use a local corpus of environmental recordings, not a live microphone.

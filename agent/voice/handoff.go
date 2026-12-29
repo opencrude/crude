@@ -102,7 +102,8 @@ type spokenReply struct {
 	playing                            reportProgress
 	cutReport                          reportProgress // awaits the device's actual playback position
 	recoverText                        string
-	repeated                           string    // the last report that the service did not take
+	repeated                           string    // the last words that the service was asked to say again
+	sounded                            bool      // an earlier reply on this call had sound
 	midway                             bool      // the last words end in the middle of a sentence
 	split                              time.Time // when a reply ended in the middle of a sentence
 	splitReport                        bool
@@ -317,7 +318,7 @@ func (r *spokenReply) play(e Event) bool {
 			}
 		}
 		if len(e.Audio) > 0 && audio.Level(e.Audio) > audio.AudibleLevel {
-			r.started, r.audible, r.deadline = true, true, nil
+			r.started, r.audible, r.sounded, r.deadline = true, true, true, nil
 		}
 	case EventReplyDone:
 		r.clipped, r.unasked = false, time.Time{}
@@ -415,6 +416,11 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 	}()
 	output := func(e Event) error {
 		if e.Kind == EventReplyDone && reply.started {
+			// A bad network can lose all the sound of a reply, but not its words.
+			// The person waits for an answer, so ask for it once more.
+			if words := d.saying(&reply); reply.sounded && !reply.audible && words != "" && words != reply.repeated {
+				reply.repeated, reply.recoverText = words, words
+			}
 			d.finishReply(&reply, false, persist)
 			if d.ready() && d.address() != "" {
 				due = true

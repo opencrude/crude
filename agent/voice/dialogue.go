@@ -408,6 +408,22 @@ func (d *dialogue) expire() (lost bool) {
 	return lost
 }
 
+// saying returns the words of the reply that plays now.
+func (d *dialogue) saying(r *spokenReply) string {
+	if r.report {
+		return r.playing.text
+	}
+	start := len(d.turns)
+	for start > d.cut && d.turns[start-1].Assistant && !d.turns[start-1].settled && !d.turns[start-1].background {
+		start--
+	}
+	var words strings.Builder
+	for _, t := range d.turns[start:] {
+		words.WriteString(t.Text)
+	}
+	return strings.TrimSpace(words.String())
+}
+
 // finishReply closes exactly the spoken prefix. Caller finals can still
 // replace their own deltas. Never promote the following interruption to work.
 func (d *dialogue) finishReply(r *spokenReply, interrupted bool, keep bool) {
