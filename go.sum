@@ -353,8 +353,8 @@ github.com/tree-sitter-grammars/tree-sitter-lua v0.5.0 h1:4YHMdo2TzpbhHe3nfdI4qr
 github.com/tree-sitter-grammars/tree-sitter-lua v0.5.0/go.mod h1:hIOfn+lxpU4SRrtejLVrU2+8SAoRwNC01m3XaR/Cw0A=
 github.com/tree-sitter-grammars/tree-sitter-make v1.1.1 h1:JlFg2Gl++ldl0xzrZWMk9jilHKknc7jz2JNPd3uDBKk=
 github.com/tree-sitter-grammars/tree-sitter-make v1.1.1/go.mod h1:oS081OksouSnuE097RcJUtYVPJasQ24VvokDgwyFlfY=
-github.com/tree-sitter-grammars/tree-sitter-objc v1.2.1-0.20250131075517-181a81b8f23a h1:nUAwJerIz8+ndhTYW1i2tpIwFcKX8Y65EkVHq5T+WyM=
-github.com/tree-sitter-grammars/tree-sitter-objc v1.2.1-0.20250131075517-181a81b8f23a/go.mod h1:3WHVwcdAgzNBRoNnFqo5NFFpX9Im21tMlnwA9mIiDK8=
+github.com/tree-sitter-grammars/tree-sitter-objc v1.2.1-0.20261228132614-5d70a4c66f22 h1:ntxzPC871UuCV02frITxNrSk0b5BQR//21/S0Y0sk0A=
+github.com/tree-sitter-grammars/tree-sitter-objc v1.2.1-0.20261228132614-5d70a4c66f22/go.mod h1:b2LQ7pMFvJAcT+EKQY2VcHzM9rgjckA5fyrxaJ3yYgU=
 github.com/tree-sitter-grammars/tree-sitter-toml v0.7.0 h1:VQOyz+wSHzNZJ7gUMHAWVEP4Xt/YBZkeL7iurBv/9xc=
 github.com/tree-sitter-grammars/tree-sitter-toml v0.7.0/go.mod h1:hagl3VSOuQdsaDpGY13oGMz2cLK2tUDAf4mNNW2pDBQ=
 github.com/tree-sitter-grammars/tree-sitter-xml v0.7.0 h1:UwM6+GtRWjNEsSsgVAhZA/39HS+F9LQb1j6jkXwYdds=

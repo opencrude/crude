@@ -50,7 +50,7 @@ var grammars = map[syntaxdata.LanguageID]grammarSpec{
 	"lua":        {module: "github.com/tree-sitter-grammars/tree-sitter-lua", version: "v0.5.0", queries: []string{"lua"}},
 	"make":       {module: "github.com/tree-sitter-grammars/tree-sitter-make", version: "v1.1.1", queries: []string{"make"}},
 	"nix":        {module: "github.com/numtide/tree-sitter-nix", version: "v0.5.0", queries: []string{"nix"}},
-	"objc":       {module: "github.com/tree-sitter-grammars/tree-sitter-objc", version: "v1.2.1-0.20250131075517-181a81b8f23a", queries: []string{"c", "objc"}, track: "master"},
+	"objc":       {module: "github.com/tree-sitter-grammars/tree-sitter-objc", version: "v1.2.1-0.20261228132614-5d70a4c66f22", queries: []string{"c", "objc"}, track: "master"},
 	"php":        {module: "github.com/tree-sitter/tree-sitter-php", version: "v0.26.0", queries: []string{"php"}},
 	"powershell": {module: "github.com/wharflab/tree-sitter-powershell", version: "v0.38.1", queries: []string{"powershell"}},
 	"r":          {module: "github.com/r-lib/tree-sitter-r", version: "v1.3.0", queries: []string{"r"}},
