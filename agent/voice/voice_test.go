@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -335,6 +336,9 @@ func fakeRealtime(t *testing.T, script func(ctx context.Context, conn *websocket
 				}
 				var m map[string]any
 				_ = json.Unmarshal(data, &m)
+				if m["type"] == "session.update" {
+					serverSend(ctx, conn, map[string]any{"type": "session.updated"})
+				}
 				received <- m
 			}
 		}()
@@ -639,5 +643,42 @@ func TestStartupHistoryNeverInventsAccess(t *testing.T) {
 	got = (Service{HistoryItems: 1}).startupHistory(original)
 	if len(got.History) != 1 || got.History[0] != history[1] || strings.Contains(got.Instructions, history[0].Text) {
 		t.Fatal("moved caller text into instructions or lost role")
+	}
+}
+
+// The model list of an account has other models too. Each job shows only its
+// own, with the name and the voices that the provider gives.
+func TestModelsOfTheAccount(t *testing.T) {
+	for _, tc := range []struct {
+		offer, path string
+		kind        Kind
+		answer      string
+		want        []ListedModel
+	}{
+		{"openrouter", "/api/alpha/realtime/models", Realtime, `{"data":[
+			{"id":"google/gemini-4-live","name":"Gemini 4 Live","input_modalities":[{"type":"audio"},{"type":"text"}],"output_modalities":[{"type":"audio"}],"endpoints":[{"event_schema":"openai_realtime"}]},
+			{"id":"openai/gpt-live-1.2","name":"GPT-Live","input_modalities":[{"type":"audio"}],"output_modalities":[{"type":"audio"}],"endpoints":[{"event_schema":"gpt_live"}]},
+			{"id":"some/captions","input_modalities":[{"type":"audio"}],"output_modalities":[{"type":"transcription"}],"endpoints":[{"event_schema":"openai_realtime"}]}]}`,
+			[]ListedModel{{ID: "google/gemini-4-live", Name: "Gemini 4 Live"}}},
+		{"openrouter", "/api/v1/models?output_modalities=speech", Speech, `{"data":[{"id":"a/tts","name":"A","supported_voices":["Ann","Bob"]}]}`,
+			[]ListedModel{{ID: "a/tts", Name: "A", Voices: []string{"Ann", "Bob"}}}},
+		{"openai", "/api/v1/models", Transcription, `{"data":[{"id":"gpt-6"},{"id":"gpt-transcribe"},{"id":"gpt-realtime-whisper"},{"id":"gpt-transcribe"}]}`,
+			[]ListedModel{{ID: "gpt-transcribe"}}},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.RequestURI() != tc.path || r.Header.Get("Authorization") != "Bearer test-key" {
+				t.Errorf("%s %s asks %s %s", tc.offer, tc.kind, r.Method, r.URL.RequestURI())
+			}
+			_, _ = io.WriteString(w, tc.answer)
+		}))
+		got, err := client(t, tc.offer, srv.URL+"/api/v1", tc.kind).Models(t.Context())
+		srv.Close()
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s %s: %+v, %v", tc.offer, tc.kind, got, err)
+		}
+	}
+	// A provider without a list still has the models of the catalog.
+	if got, err := client(t, "chatgpt", "http://127.0.0.1:1", Realtime).Models(t.Context()); got != nil || err != nil {
+		t.Errorf("ChatGPT: %+v, %v", got, err)
 	}
 }

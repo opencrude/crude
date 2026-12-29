@@ -1236,7 +1236,7 @@ func (m *App) finishShellControl(done shellControlDoneMsg) tea.Cmd {
 			return m.failShellControl(msg, control.Stale, "settings owner changed")
 		}
 		_, follow = m.Update(completion)
-	case settingsui.FetchModelsMsg, settingsui.FetchOpenRouterMsg:
+	case settingsui.FetchModelsMsg, settingsui.FetchOpenRouterMsg, settingsui.FetchVoiceModelsMsg:
 		if !valid {
 			return m.failShellControl(msg, control.Stale, "settings model selector owner changed")
 		}

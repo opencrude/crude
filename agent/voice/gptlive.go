@@ -26,21 +26,31 @@ const (
 // contextLimit is the largest piece of context that the service takes at once.
 const contextLimit = 500
 
+// liveSession puts the instructions into the first messages. This service takes
+// the "instructions" of a session without an error and ignores them: the model
+// then says that its name is ChatGPT. It also ignores all first messages when
+// they are over its limit, so startup keeps them below that.
 func liveSession(config ConversationConfig) map[string]any {
-	session := map[string]any{
-		"instructions": config.Instructions,
-		"delegation":   map[string]any{"type": "client"},
-	}
+	session := map[string]any{"delegation": map[string]any{"type": "client"}}
 	if config.Voice != "" {
 		session["audio"] = map[string]any{"output": map[string]any{"voice": config.Voice}}
 	}
-	items := make([]any, 0, len(config.History))
-	for _, line := range config.History {
-		role, kind := "user", "input_text"
-		if line.Assistant {
-			role, kind = "assistant", "output_text"
+	items := make([]any, 0, len(config.Background)+1+len(config.History))
+	add := func(role, kind, text string) {
+		if text != "" {
+			items = append(items, map[string]any{"type": "message", "role": role, "content": []any{map[string]any{"type": kind, "text": text}}})
 		}
-		items = append(items, map[string]any{"type": "message", "role": role, "content": []any{map[string]any{"type": kind, "text": line.Text}}})
+	}
+	for _, part := range config.Background {
+		add("developer", "input_text", part)
+	}
+	add("developer", "input_text", config.Instructions)
+	for _, line := range config.History {
+		if line.Assistant {
+			add("assistant", "output_text", line.Text)
+		} else {
+			add("user", "input_text", line.Text)
+		}
 	}
 	if len(items) > 0 {
 		session["initial_items"] = items

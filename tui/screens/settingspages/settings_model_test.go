@@ -3,6 +3,7 @@ package settingspages
 import (
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -14,6 +15,7 @@ import (
 	"crude/tui/ui"
 	"crude/tui/wm"
 	"crude/types/setting"
+	"crude/types/voicelink"
 )
 
 func TestSettingsCategoriesKeepCapabilitiesInOneAIGroup(t *testing.T) {
@@ -337,5 +339,69 @@ func TestVoiceSettingsAllowTheWholeSpeedRange(t *testing.T) {
 	m.collectVoice(&saved)
 	if saved.Speech.Speed != 0.42 || saved.Speech.Model != "my-model" || saved.Speech.Voice != "my-voice" {
 		t.Fatalf("dropped custom values: %+v", saved.Speech)
+	}
+}
+
+// A person with one OpenRouter account had to type a model ID, and with an
+// Automatic account there was not even a row for it. The list of the account
+// must open in place, and a model of the list keeps its account.
+func TestVoiceSettingsOfferTheModelsOfTheAccount(t *testing.T) {
+	router := map[string]provider.Account{"router": {ID: "router", Label: "Router", ProviderID: "openrouter", APIKey: "x"}}
+	m := New(theme.DefaultDark(), setting.App{Accounts: router}, nil)
+	m.SelectCategory(catVoice)
+	const model, speaker = "voice-speech-model", "voice-speech-voice"
+	row := m.fieldAt(catVoice, model)
+	if row == nil || row.Type != ui.FieldSelect || !row.AllowCustomValue || !strings.HasPrefix(row.Options[0].Label, "Automatic: ") {
+		t.Fatalf("no model row with an Automatic account: %+v", row)
+	}
+	open := m.OpenSelect(model)
+	if open == nil || !row.Loading {
+		t.Fatal("opening the row loads nothing")
+	}
+	request := open().(FetchVoiceModelsMsg)
+	if request.Target != m || request.AccountID != "router" || request.Kind != "speech" {
+		t.Fatalf("request %+v", request)
+	}
+	if m.OpenSelect(model) != nil {
+		t.Error("a second open asks again")
+	}
+	before := len(row.Options)
+	answer := VoiceModelsMsg{Target: m, AccountID: "router", Kind: "speech", Generation: request.Generation, Models: []voicelink.Model{
+		{ID: "google/gemini-3.8-flash-tts", Name: "known already"}, {ID: "new/speaker", Name: "New Speaker", Voices: []string{"Ann", "Bob"}},
+	}}
+	stale := answer
+	stale.Generation++
+	for _, msg := range []VoiceModelsMsg{stale, answer} {
+		updated, _ := m.Update(msg)
+		*m = updated
+	}
+	row = m.fieldAt(catVoice, model)
+	if last := row.Options[len(row.Options)-1]; row.Loading || len(row.Options) != before+1 || last.ID != "new/speaker" || last.Label != "New Speaker" {
+		t.Fatalf("options %+v", row.Options)
+	}
+	form := m.categories[catVoice].Form
+	form.SetValue(model, ui.StringValue("new/speaker"))
+	m.syncVoiceForm(model)
+	if got := m.value(catVoice, "voice-speech-account"); got != "router" {
+		t.Errorf("the model lost its account: %q", got)
+	}
+	if voices := m.fieldAt(catVoice, speaker); voices == nil || len(voices.Options) != 3 || voices.Options[2].ID != "Bob" {
+		t.Errorf("voices of the listed model: %+v", voices)
+	}
+	var saved setting.Voice
+	m.collectVoice(&saved)
+	if saved.Speech.Model != "new/speaker" || saved.Speech.AccountID != "router" || saved.Conversation.AccountID != "" {
+		t.Errorf("saved %+v", saved)
+	}
+	// A failed request says why, and the row still takes a typed ID.
+	open = m.OpenSelect("voice-conversation-model")
+	request = open().(FetchVoiceModelsMsg)
+	updated, _ := m.Update(VoiceModelsMsg{Target: m, AccountID: "router", Kind: "realtime", Generation: request.Generation, Problem: "The account refused."})
+	*m = updated
+	if row = m.fieldAt(catVoice, "voice-conversation-model"); row.Loading || len(row.Errors) != 1 || len(row.Options) < 2 {
+		t.Errorf("failed list: %+v", row)
+	}
+	if m.OpenSelect("voice-conversation-model") == nil {
+		t.Error("a failed list never loads again")
 	}
 }

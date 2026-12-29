@@ -821,6 +821,25 @@ func TestTalkCrossedTurns(t *testing.T) {
 		}
 		s.expect()
 	})
+	run("goodbye-without-its-final-caption", func(s *talkTrace, saved *[]voicelink.Line) {
+		// The service sends the final caption only with its next words, and
+		// after a goodbye there are none.
+		s.final("", "Open the log.")
+		s.output("It is open.")
+		s.event(Event{Kind: EventReplyDone})
+		s.partial("", "Okay,")
+		s.partial("", " bye.")
+		s.event(Event{Kind: EventSaid, Text: "Bye!"})
+		s.event(Event{Kind: EventAudio, Audio: sine(480)})
+		s.stop()
+		if err := <-s.done; err != nil && !errors.Is(err, context.Canceled) {
+			s.t.Fatal(err)
+		}
+		want := []voicelink.Line{{Text: "Open the log."}, {Assistant: true, Text: "It is open."}, {Text: "Okay, bye."}, {Assistant: true, Text: "Bye!"}}
+		if !slices.Equal(*saved, want) {
+			s.t.Fatalf("the chat lost the end of the call: %+v", *saved)
+		}
+	})
 	run("late-final-of-interrupted-answer", func(s *talkTrace, saved *[]voicelink.Line) {
 		s.final("", "List them.")
 		s.event(Event{Kind: EventSaid, Text: "One, two"})
@@ -864,6 +883,100 @@ func TestTalkCrossedTurns(t *testing.T) {
 		advance(time.Second)
 		if s.frames != 2 || len(*saved) != 4 || (*saved)[3].Text != "Five dollars." {
 			s.t.Fatalf("clipped the new answer: %d frames, %+v", s.frames, *saved)
+		}
+	})
+	// "Thank you, and good night!" The service took "Thank you" for the end of the
+	// turn. The chat had "welcome—goodnight." without the first word.
+	for _, start := range []string{"caption", "sound", "burst", "talks-on"} {
+		run("answer-in-the-last-words-is-whole-"+start, func(s *talkTrace, saved *[]voicelink.Line) {
+			mic := func(d time.Duration, samples []int16) {
+				for range d / audio.FrameDuration {
+					s.command(voicelink.Up{Audio: audio.Bytes(samples)})
+					advance(audio.FrameDuration)
+				}
+			}
+			talk := func(d time.Duration) { mic(d, sine(480)) }
+			still := func(d time.Duration) { mic(d, make([]int16, 480)) }
+			sound := func(n int) {
+				for range n {
+					s.event(Event{Kind: EventAudio, Audio: sine(480)})
+					still(audio.FrameDuration)
+				}
+			}
+			s.command(voicelink.Up{Audio: audio.Bytes(make([]int16, audio.LinkRate/2))})
+			s.final("", "What is left?")
+			s.event(Event{Kind: EventSaid, Text: "Nothing is left.", startMS: 1000, endMS: 1200})
+			s.event(Event{Kind: EventAudio, Audio: sine(480)})
+			s.partial("", "Brilliant.")
+			for range 20 {
+				s.event(Event{Kind: EventAudio, Audio: make([]int16, 480)})
+				still(audio.FrameDuration)
+			}
+			talk(600 * time.Millisecond)
+			s.partial("", " Thank you")
+			before, wantFrames := s.frames, 30
+			switch start {
+			case "caption": // a second before its sound
+				s.event(Event{Kind: EventSaid, Text: " You’re", startMS: 3000, endMS: 3200})
+				talk(600 * time.Millisecond)
+				still(400 * time.Millisecond)
+				sound(10)
+				s.event(Event{Kind: EventSaid, Text: " welcome.", startMS: 3200, endMS: 3400})
+				sound(20)
+			case "sound": // Crude still counts the quiet
+				still(100 * time.Millisecond)
+				s.event(Event{Kind: EventSaid, Text: " You’re", startMS: 3000, endMS: 3200})
+				sound(20)
+				s.event(Event{Kind: EventSaid, Text: " welcome.", startMS: 3200, endMS: 3400})
+				sound(10)
+			case "burst": // faster than the clock, and nothing follows
+				still(100 * time.Millisecond)
+				s.event(Event{Kind: EventSaid, Text: " You’re", startMS: 3000, endMS: 3200})
+				for range 30 {
+					s.event(Event{Kind: EventAudio, Audio: sine(480)})
+				}
+				s.event(Event{Kind: EventSaid, Text: " welcome.", startMS: 3200, endMS: 3400})
+			case "talks-on": // it answers half a sentence
+				wantFrames = 0
+				s.event(Event{Kind: EventSaid, Text: " You’re", startMS: 3000, endMS: 3200})
+				for range 30 {
+					s.event(Event{Kind: EventAudio, Audio: sine(480)})
+					talk(audio.FrameDuration)
+				}
+				still(time.Second)
+			}
+			s.partial("", ", and good night.")
+			if start != "talks-on" {
+				s.event(Event{Kind: EventSaid, Text: "Nothing is left. You’re welcome.", Final: true, Replace: true})
+				s.event(Event{Kind: EventReplyDone})
+			}
+			s.final("", "Brilliant. Thank you, and good night.")
+			still(5 * time.Second)
+			if got := s.frames - before; got != wantFrames {
+				s.t.Errorf("played %d of %d frames", got, wantFrames)
+			}
+			heard := slices.ContainsFunc(*saved, func(l voicelink.Line) bool { return l.Assistant && l.Text == "You’re welcome." })
+			if heard != (wantFrames > 0) {
+				s.t.Errorf("saved %+v, captions %q, notices %q", *saved, s.spoken, s.notices)
+			}
+		})
+	}
+	// In a real call the final caption was ", it's Tuesday." after "Yes, it's Tuesday."
+	run("final-without-the-first-word", func(s *talkTrace, saved *[]voicelink.Line) {
+		s.partial("", " Listen to that rain. Is it Tuesday")
+		s.partial("", " today")
+		s.event(Event{Kind: EventSaid, Text: " Yes"})
+		s.partial("", "?")
+		s.event(Event{Kind: EventSaid, Text: ","})
+		s.event(Event{Kind: EventSaid, Text: " it’s Tuesday"})
+		s.event(Event{Kind: EventSaid, Text: "."})
+		s.final("", "Listen to that rain . Is it Tuesday today ?")
+		s.event(Event{Kind: EventAudio, Audio: sine(480)})
+		s.event(Event{Kind: EventSaid, Text: ", it’s Tuesday.", Final: true, Replace: true})
+		s.event(Event{Kind: EventReplyDone})
+		advance(time.Second)
+		if len(*saved) != 2 || (*saved)[1].Text != "Yes, it’s Tuesday." || strings.TrimSpace(s.spoken[len(s.spoken)-1]) != "Yes, it’s Tuesday." {
+			s.t.Errorf("saved %+v, caption %q", *saved, s.spoken)
 		}
 	})
 	run("words-it-answers-go-out-when-the-reply-begins", func(s *talkTrace, saved *[]voicelink.Line) {

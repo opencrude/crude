@@ -170,7 +170,11 @@ func (c *Client) headers(ctx context.Context) (http.Header, error) {
 // post sends one HTTP request and returns a successful response. A failed
 // response is closed and becomes a statusError.
 func (c *Client) post(ctx context.Context, u *url.URL, contentType string, body io.Reader, extra map[string]string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), body)
+	return c.do(ctx, http.MethodPost, u, contentType, body, extra)
+}
+
+func (c *Client) do(ctx context.Context, method string, u *url.URL, contentType string, body io.Reader, extra map[string]string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +183,9 @@ func (c *Client) post(ctx context.Context, u *url.URL, contentType string, body 
 		return nil, err
 	}
 	req.Header = h
-	req.Header.Set("Content-Type", contentType)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
 	for key, value := range c.service.Headers {
 		req.Header.Set(key, value)
 	}
@@ -258,6 +264,14 @@ func shorten(s string, n int) string {
 	return s[:cut] + "…"
 }
 
+// RefusedError is a live call that opened, but whose service does not take the
+// settings that Crude needs. It would talk without them, as somebody else.
+type RefusedError struct{ Message string }
+
+func (e *RefusedError) Error() string {
+	return "The voice service does not support this call: " + e.Message + " Choose another model in Settings > Voice."
+}
+
 var errMediaProxy = errors.New("the proxy refused voice media")
 var errMediaLost = errors.New("the proxy media path is unavailable")
 
@@ -270,10 +284,21 @@ func Lost(err error) bool {
 	if _, plain := errors.AsType[PlainError](err); plain || err == nil || errors.Is(err, context.Canceled) || errors.Is(err, errMediaProxy) {
 		return false
 	}
+	if _, refused := errors.AsType[*RefusedError](err); refused {
+		return false
+	}
 	if status, ok := errors.AsType[*StatusError](err); ok {
 		return status.Status == http.StatusRequestTimeout || status.Status >= 500
 	}
 	return !provider.Permanent(err) && websocket.CloseStatus(err) != websocket.StatusPolicyViolation
+}
+
+// Refused reports that the service, or the way to it, does not allow this kind
+// of voice. Another way to talk can still work with the same account.
+func Refused(err error) bool {
+	_, status := errors.AsType[*StatusError](err)
+	_, refused := errors.AsType[*RefusedError](err)
+	return status || refused || errors.Is(err, errMediaProxy) || errors.Is(err, errMediaLost)
 }
 
 // PlainError is a problem that is not the voice service's, in words for the
@@ -293,6 +318,9 @@ func PublicError(err error) string {
 	}
 	if status, ok := errors.AsType[*StatusError](err); ok {
 		return (&StatusError{Status: status.Status}).Error()
+	}
+	if _, refused := errors.AsType[*RefusedError](err); refused {
+		return "This model does not support a call with Crude on your account. Choose another model in Settings › Voice."
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "The voice service did not respond. Check the connection."

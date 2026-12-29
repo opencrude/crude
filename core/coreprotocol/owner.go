@@ -44,6 +44,7 @@ const (
 	GitUnstagePaths       = "git.unstage_paths"
 	GitCommitMessage      = "git.commit_message"
 	VoiceAnswer           = "voice.answer"
+	VoiceModels           = "voice.models"
 	GitCommitModel        = "git.commit_model"
 	// CancelRequest cancels the requester's own in-flight job.
 	CancelRequest = "request.cancel"
@@ -223,6 +224,18 @@ type VoiceAnswerRequest struct {
 // answer the request.
 type VoiceAnswerResult struct {
 	Answer voicelink.Answer `json:"answer"`
+}
+
+// VoiceModelsRequest asks an account for its models of one voice job
+// ("realtime", "speech" or "transcription").
+type VoiceModelsRequest struct {
+	AccountID string `json:"account_id"`
+	Kind      string `json:"kind"`
+}
+
+// VoiceModelsResult is the list of an account, in its order.
+type VoiceModelsResult struct {
+	Models []voicelink.Model `json:"models"`
 }
 
 type CommitModelResult struct {

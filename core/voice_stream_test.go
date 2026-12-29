@@ -54,22 +54,30 @@ func voiceServer(t *testing.T) *httptest.Server {
 	return server
 }
 
-func voiceRuntimeClient(t *testing.T, url string) (*coreclient.Client, string) {
-	t.Helper()
-	setCoreTestHome(t, t.TempDir())
-	root := t.TempDir()
+func voiceFactory(t *testing.T, url string) Factory {
 	account := provider.Account{ID: "local", ProviderID: "custom", Label: "Local speech", APIKey: "key",
 		Connection: provider.Template{Name: "Local speech", ProviderURL: url + "/v1", APIStandard: "openai", AuthType: provider.AuthBearer}}
 	accounts := map[string]provider.Account{"local": account}
-	r, err := New(func(root string) (*workspace.Workspace, error) {
-		ws := workspace.NewWorkspace(root, "", "voice-test", setting.Settings{}, coreTestLogger{})
+	return func(root string) (*workspace.Workspace, error) {
+		ws := workspace.NewWorkspace(root, "live-test", "voice-test", setting.Settings{}, coreTestLogger{})
 		ws.SetAppDefaults(setting.App{Accounts: accounts, Voice: setting.Voice{
 			Speech:        setting.VoiceRoute{AccountID: "local", Model: "tts-1"},
 			Transcription: setting.VoiceRoute{AccountID: "local", Model: "whisper-1"},
 		}})
-		ws.SetBackendConfig(&session.Config{Accounts: accounts}, t.TempDir())
+		agents := session.DefaultAgentsConfig()
+		profile := agents.Profiles["default"]
+		profile.Categories["default"] = session.CategoryConfig{AccountID: "local", Model: "live-test"}
+		agents.Profiles["default"] = profile
+		ws.SetBackendConfig(&session.Config{Agents: agents, Accounts: accounts}, t.TempDir())
 		return ws, nil
-	}, filepath.Join(t.TempDir(), "receipts.db"))
+	}
+}
+
+func voiceRuntimeClient(t *testing.T, url string) (*coreclient.Client, string) {
+	t.Helper()
+	setCoreTestHome(t, t.TempDir())
+	root := t.TempDir()
+	r, err := New(voiceFactory(t, url), filepath.Join(t.TempDir(), "receipts.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +260,7 @@ func TestVoiceHangupDoesNotBlockSessionClose(t *testing.T) {
 			return
 		}
 		defer func() { _ = c.CloseNow() }()
-		if _, _, err = c.Read(r.Context()); err != nil {
+		if _, _, err = c.Read(r.Context()); err != nil || c.Write(r.Context(), websocket.MessageText, []byte(`{"type":"session.updated"}`)) != nil {
 			return
 		}
 		close(ready)

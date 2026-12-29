@@ -381,6 +381,22 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 			}
 			return rpccall.Respond(request, coreprotocol.VoiceAnswerResult{Answer: answer})
 		}, true
+	case coreprotocol.VoiceModels:
+		var in coreprotocol.VoiceModelsRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad(err)
+		}
+		list, err := ws.PrepareVoiceModels(in.AccountID, in.Kind)
+		if err != nil {
+			return func(context.Context) coreprotocol.Response { return rpccall.FaultOf(request, "unavailable", err) }, true
+		}
+		return func(ctx context.Context) coreprotocol.Response {
+			models, err := list(ctx)
+			if err != nil {
+				return rpccall.FaultOf(request, "models_failed", err)
+			}
+			return rpccall.Respond(request, coreprotocol.VoiceModelsResult{Models: models})
+		}, true
 	}
 	return nil, false
 }
@@ -408,7 +424,7 @@ func ownerOperation(method string) bool {
 	case coreprotocol.WorkspaceOpenFolder, coreprotocol.AgentRecover, coreprotocol.AgentRecoverCancel, coreprotocol.AgentStopCommand, coreprotocol.AgentCompact, coreprotocol.AgentReview, coreprotocol.ChildConnection, coreprotocol.ShellAccess, coreprotocol.AgentPlanMode, coreprotocol.AgentGoal, coreprotocol.AgentLoop,
 		coreprotocol.AgentPlanReviewOpen, coreprotocol.AgentPlanComment, coreprotocol.AgentPlanSettle,
 		coreprotocol.HistoryUndoScopes, coreprotocol.CommandViewOpen, coreprotocol.AgentPlanEvidence, coreprotocol.AgentCommands,
-		coreprotocol.GitStagePaths, coreprotocol.GitUnstagePaths, coreprotocol.GitCommitModel, coreprotocol.GitCommitMessage, coreprotocol.VoiceAnswer:
+		coreprotocol.GitStagePaths, coreprotocol.GitUnstagePaths, coreprotocol.GitCommitModel, coreprotocol.GitCommitMessage, coreprotocol.VoiceAnswer, coreprotocol.VoiceModels:
 		return true
 	}
 	return false

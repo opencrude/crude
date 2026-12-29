@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -180,15 +181,16 @@ func TestRealtimeAnswersTheCall(t *testing.T) {
 
 func TestVoiceStopRejectsLateReady(t *testing.T) {
 	link := &fakeLink{down: make(chan voicelink.Down)}
-	opened := false
-	c, err := Start(t.Context(), host{link}, Options{Start: voicelink.Start{Activity: voicelink.ActivityTranscribe}, Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { opened = true; return &quiet{}, nil }})
+	var opened atomic.Int32
+	c, err := Start(t.Context(), host{link}, Options{Start: voicelink.Start{Activity: voicelink.ActivityTranscribe}, Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { opened.Add(1); return &quiet{}, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.Stop()
+	was := opened.Load()
 	close(link.down)
 	_ = c.handle(voicelink.Down{Ready: &voicelink.Ready{}})
-	if opened {
+	if opened.Load() != was {
 		_ = c.device.Close()
 		t.Fatal("a late Ready opened a stopped microphone")
 	}
@@ -775,4 +777,98 @@ func TestTentativeSpeechHoldsButDoesNotEraseSound(t *testing.T) {
 			t.Fatalf("an earlier sound counted toward a reply that never played: %+v", sent)
 		}
 	})
+}
+
+// The person said goodbye. The microphone closes at once, the voice ends its
+// own goodbye, and no silent call stays open.
+func TestLeaveEndsAfterTheFarewell(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		before   int // frames of the farewell that arrived before
+		after    int // frames that arrive 300 ms later
+		from, to time.Duration
+	}{
+		{"silent voice", 0, 0, farewellStart, farewellStart + 200*time.Millisecond},
+		{"farewell is over", 5, 0, 0, farewellPause + 300*time.Millisecond},
+		{"farewell comes", 0, 40, 1500 * time.Millisecond, 1900 * time.Millisecond},
+		{"voice never stops", 0, 1000, farewellMost, farewellMost + 200*time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				link := &fakeLink{down: make(chan voicelink.Down, 2048)}
+				device := &step{}
+				var ended atomic.Bool
+				call, err := Start(t.Context(), host{link}, Options{
+					Start:   voicelink.Start{Activity: voicelink.ActivityConverse},
+					Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { return device, nil },
+					Update:  func(s Status) { ended.Store(s.Ended) },
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer close(link.down)
+				link.down <- voicelink.Down{Ready: &voicelink.Ready{Engine: voicelink.EngineRealtime, Account: "Fixture", Speaks: true}}
+				synctest.Wait()
+				frame := tone(audio.FrameSamples)
+				play := func(n int) {
+					for range n {
+						link.down <- voicelink.Down{Audio: audio.Bytes(frame), State: voicelink.StateSpeaking}
+					}
+					synctest.Wait()
+				}
+				play(tc.before)
+				device.process(make([]int16, 20*audio.FrameSamples), nil) // the speaker plays it
+				time.Sleep(100 * time.Millisecond)
+				call.Leave(tc.before > 0)
+				at := time.Now()
+				device.process(make([]int16, len(frame)), frame)
+				synctest.Wait()
+				if s := state(call); s.State != voicelink.StateLeaving || s.Turn {
+					t.Fatalf("the microphone stays open: %+v", s)
+				}
+				if slices.ContainsFunc(link.sent(), func(m voicelink.Up) bool { return len(m.Audio) > 0 }) {
+					t.Fatal("the call still sends the microphone")
+				}
+				for !ended.Load() && time.Since(at) < 5*time.Second {
+					if tc.after > 0 && time.Since(at) == 300*time.Millisecond {
+						play(tc.after)
+					}
+					device.process(make([]int16, audio.FrameSamples/2), nil)
+					time.Sleep(10 * time.Millisecond)
+					synctest.Wait()
+				}
+				if took := time.Since(at); took < tc.from || took > tc.to {
+					t.Errorf("the call ended after %v, want %v to %v", took, tc.from, tc.to)
+				}
+				if s := state(call); s.Err != nil || !s.Ended {
+					t.Errorf("status %+v", s)
+				}
+			})
+		})
+	}
+}
+
+// Gemini ends a reply without its final text. The screen then showed all the
+// replies of the call as one.
+func TestEachReplyStartsItsOwnText(t *testing.T) {
+	link := &fakeLink{down: make(chan voicelink.Down, 16)}
+	defer close(link.down)
+	var said atomic.Value
+	call, err := Start(t.Context(), host{link}, Options{
+		Start:   voicelink.Start{Activity: voicelink.ActivityConverse},
+		Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { return &step{}, nil },
+		Update:  func(s Status) { said.Store(s.Said) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer call.Stop()
+	link.down <- voicelink.Down{Ready: &voicelink.Ready{Engine: voicelink.EngineRealtime, Account: "Fixture", Speaks: true}}
+	for _, m := range []voicelink.Down{
+		{Said: &voicelink.Text{Text: "Tokyo"}}, {Said: &voicelink.Text{Text: "."}}, {State: voicelink.StateListening},
+		{Heard: &voicelink.Text{Text: "And the seasons?", Final: true}}, {Said: &voicelink.Text{Text: "Four"}}, {Said: &voicelink.Text{Text: "."}},
+	} {
+		link.down <- m
+	}
+	until(t, "the second reply alone", func() bool { text, _ := said.Load().(string); return text == "Four." })
 }

@@ -1,15 +1,21 @@
 package settingspages
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/agent/voice"
 	"crude/tui/ui"
 	"crude/types/setting"
+	"crude/types/usertext"
+	"crude/types/voicelink"
 )
 
 // The Voice page edits setting.Voice: the accounts, models, voices and
@@ -91,26 +97,161 @@ func voiceLanguageField(value string) *ui.FieldState {
 	return field
 }
 
+// voiceModelList is what an account said about its models of one voice job.
+type voiceModelList struct {
+	generation uint64 // of the open request, zero when none runs
+	loaded     bool
+	models     []voicelink.Model
+}
+
+func voiceListKey(kind voice.Kind, accountID string) string { return string(kind) + "/" + accountID }
+
+// FetchVoiceModelsMsg asks the workspace layer for the voice models of an
+// account.
+type FetchVoiceModelsMsg struct {
+	Target          *Model
+	AccountID, Kind string
+	Generation      uint64
+}
+
+// VoiceModelsMsg brings the models of an account, or the problem.
+type VoiceModelsMsg struct {
+	Target          *Model
+	AccountID, Kind string
+	Generation      uint64
+	Models          []voicelink.Model
+	Problem         string
+}
+
+// openVoiceModels loads the models of the account when their list opens.
+func (m *Model) openVoiceModels(fieldID string) tea.Cmd {
+	for _, r := range voiceRoutes {
+		if fieldID != voiceField(r.key, "model") {
+			continue
+		}
+		choice := m.voiceRouteChoice(r.kind, m.value(catVoice, voiceField(r.key, "account")))
+		if choice == nil || choice.Service.List == nil {
+			return nil
+		}
+		key := voiceListKey(r.kind, choice.AccountID)
+		if list := m.voiceModels[key]; list.loaded || list.generation != 0 {
+			return nil
+		}
+		generation := nextAccountRequest.Add(1)
+		m.voiceModels[key] = voiceModelList{generation: generation}
+		field := m.fieldAt(catVoice, fieldID)
+		field.Loading, field.LoadMessage, field.Errors = true, "Fetching models…", nil
+		request := FetchVoiceModelsMsg{Target: m, AccountID: choice.AccountID, Kind: string(r.kind), Generation: generation}
+		return func() tea.Msg { return request }
+	}
+	return nil
+}
+
+func (m *Model) applyVoiceModels(msg VoiceModelsMsg) {
+	key := voiceListKey(voice.Kind(msg.Kind), msg.AccountID)
+	if m.voiceModels[key].generation != msg.Generation {
+		return
+	}
+	m.voiceModels[key] = voiceModelList{loaded: msg.Problem == "", models: msg.Models}
+	for _, r := range voiceRoutes {
+		field := m.fieldAt(catVoice, voiceField(r.key, "model"))
+		choice := m.voiceRouteChoice(r.kind, m.value(catVoice, voiceField(r.key, "account")))
+		if field == nil || string(r.kind) != msg.Kind || choice == nil || choice.AccountID != msg.AccountID {
+			continue
+		}
+		field.Loading, field.LoadMessage, field.Errors = false, "", nil
+		if msg.Problem != "" {
+			field.Errors = []string{usertext.Sentence(msg.Problem)}
+			continue
+		}
+		field.Options = m.voiceModelOptions(*choice, m.value(catVoice, field.ID))
+		if row := m.fieldAt(catVoice, voiceField(r.key, "voice")); row != nil && row.Type == ui.FieldSelect {
+			row.Options = m.voiceOptions(*choice, cmp.Or(m.value(catVoice, field.ID), choice.Model))
+		}
+	}
+}
+
+// voiceRouteChoice is the account that the rows of a voice job belong to: the
+// chosen one, or the one that Automatic uses first.
+func (m *Model) voiceRouteChoice(kind voice.Kind, accountID string) *voice.Choice {
+	now := time.Now()
+	choices := voice.Offering(kind, m.accounts, now)
+	if accountID == "" {
+		choices = voice.Candidates(kind, m.accounts, now)
+	}
+	for i := range choices {
+		if accountID == "" || choices[i].AccountID == accountID {
+			return &choices[i]
+		}
+	}
+	return nil
+}
+
+// voiceModelOptions are the models that Crude knows and then the others that
+// the account serves.
+func (m *Model) voiceModelOptions(choice voice.Choice, chosen string) []ui.FormOption {
+	service, now := choice.Service, time.Now()
+	models := []ui.FormOption{{ID: "", Label: voiceAutomatic}}
+	if best := service.AutomaticModel(now); best != "" {
+		models[0].Label += ": " + service.ModelName(best)
+	}
+	for _, model := range service.Models {
+		if !model.Retired(now) || model.ID == chosen {
+			models = append(models, ui.FormOption{ID: model.ID, Label: cmp.Or(model.Name, model.ID)})
+		}
+	}
+	for _, model := range m.voiceModels[voiceListKey(choice.Kind, choice.AccountID)].models {
+		if !slices.ContainsFunc(models, func(o ui.FormOption) bool { return o.ID == model.ID }) {
+			models = append(models, ui.FormOption{ID: model.ID, Label: cmp.Or(model.Name, model.ID)})
+		}
+	}
+	return models
+}
+
+// voiceOptions are the voices of a model, or empty when nobody says which ones
+// it has.
+func (m *Model) voiceOptions(choice voice.Choice, model string) []ui.FormOption {
+	var voices []voice.Voice
+	known := slices.ContainsFunc(choice.Service.Models, func(known voice.Model) bool { return known.ID == model })
+	if known || choice.Service.DefaultVoiceFor(model) != "" {
+		voices = choice.Service.VoicesFor(model)
+	} else {
+		for _, listed := range m.voiceModels[voiceListKey(choice.Kind, choice.AccountID)].models {
+			if listed.ID == model {
+				for _, id := range listed.Voices {
+					voices = append(voices, voice.Voice{ID: id})
+				}
+			}
+		}
+	}
+	if len(voices) == 0 {
+		return nil
+	}
+	options := []ui.FormOption{{ID: "", Label: voiceAutomatic}}
+	for _, v := range voices {
+		options = append(options, ui.FormOption{ID: v.ID, Label: v.Label()})
+	}
+	return options
+}
+
 // voiceRouteFields are the account, model, voice, style and speed of one
-// voice job. The model, voice and style rows follow the chosen account.
+// voice job. The rows after the account show what Automatic uses until the
+// person chooses.
 func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.VoiceRoute) []*ui.FieldState {
 	now := time.Now()
 	offers := voice.Offering(kind, m.accounts, now)
 	candidates := voice.Candidates(kind, m.accounts, now)
 	accounts := []ui.FormOption{{ID: "", Label: automaticAccount(offers, candidates)}}
-	var chosen *voice.Choice
 	for i := range offers {
 		accounts = append(accounts, ui.FormOption{ID: offers[i].AccountID, Label: offers[i].Account})
-		if offers[i].AccountID == route.AccountID {
-			chosen = &offers[i]
-		}
 	}
+	chosen := m.voiceRouteChoice(kind, route.AccountID)
 	if route.AccountID != "" && chosen == nil {
 		accounts = append(accounts, ui.FormOption{ID: route.AccountID, Label: "Removed account"})
 	}
-	description := "Choose an account to set the model, voice and style yourself."
-	if len(candidates) > 0 && candidates[0].Model != "" {
-		description = "Automatic uses " + candidates[0].Service.ModelName(candidates[0].Model) + ", the best model for this now. " + description
+	description := "Choose the account that does this."
+	if len(candidates) > 1 {
+		description = "Automatic uses the account of the agent if it can do this. When you choose a model or a voice, its account is chosen too."
 	}
 	if chosen != nil && chosen.Service.Probe {
 		description = "Check that this server supports the selected voice model."
@@ -123,18 +264,13 @@ func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.Voic
 		return fields
 	}
 	service := chosen.Service
-	models := []ui.FormOption{{ID: "", Label: voiceAutomatic}}
-	if best := service.AutomaticModel(now); best != "" {
-		models[0].Label += ": " + service.ModelName(best)
-	}
-	for _, model := range service.Models {
-		if model.Retired(now) && model.ID != route.Model {
-			continue
+	if len(service.Models) > 0 || service.List != nil {
+		models := m.voiceModelOptions(*chosen, route.Model)
+		hint := "Automatic uses the best current model for this job, and changes when a better one replaces it. Your own choice stays."
+		if service.AutomaticModel(now) == "" {
+			hint = "Open this to load the models of the account, or enter a model ID."
 		}
-		models = append(models, ui.FormOption{ID: model.ID, Label: defaultString(model.Name, model.ID)})
-	}
-	if len(service.Models) > 0 {
-		fields = append(fields, ui.ModelFieldState(voiceField(key, "model"), "Model", route.Model, models, "Automatic uses the best current model for this job, and changes when a better one replaces it. Your own choice stays."))
+		fields = append(fields, ui.ModelFieldState(voiceField(key, "model"), "Model", route.Model, models, hint))
 	} else {
 		fields = append(fields, ui.TextFieldState(voiceField(key, "model"), "Model", route.Model, "The model ID that this account serves."))
 	}
@@ -142,16 +278,14 @@ func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.Voic
 		return fields
 	}
 	model := defaultString(route.Model, service.AutomaticModel(now))
-	if voices := service.VoicesFor(model); len(voices) > 0 {
-		options := []ui.FormOption{{ID: "", Label: voiceAutomatic}}
-		for _, v := range voices {
-			options = append(options, ui.FormOption{ID: v.ID, Label: v.Label()})
-		}
-		field := ui.SelectFieldState(voiceField(key, "voice"), "Voice", route.Voice, options, "Automatic uses "+service.DefaultVoiceFor(model)+". You can also enter the ID of a voice you made with the provider.")
+	if options := m.voiceOptions(*chosen, model); len(options) > 0 {
+		field := ui.SelectFieldState(voiceField(key, "voice"), "Voice", route.Voice, options, "Automatic uses a voice that fits the name of the agent. You can also enter the ID of a voice you made with the provider.")
 		field.AllowCustomValue, field.Placeholder = true, "Choose or enter a voice ID"
 		fields = append(fields, field)
 	} else {
-		fields = append(fields, ui.TextFieldState(voiceField(key, "voice"), "Voice", route.Voice, "The voice ID from the provider's voice list."))
+		field := ui.TextFieldState(voiceField(key, "voice"), "Voice", route.Voice, "Leave this empty for the standard voice, or enter an ID from the voice list of the provider.")
+		field.Placeholder = voiceAutomatic
+		fields = append(fields, field)
 	}
 	if styles := service.Styles; service.StyleFor(model) == "choice" && len(styles) > 0 {
 		options := []ui.FormOption{{ID: "", Label: voiceAutomatic}}
@@ -160,7 +294,9 @@ func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.Voic
 		}
 		fields = append(fields, ui.SelectFieldState(voiceField(key, "style"), "Style", route.Style, options, "How the voice sounds."))
 	} else if service.StyleFor(model) != "" || kind == voice.Realtime {
-		fields = append(fields, ui.TextFieldState(voiceField(key, "style"), "Style", route.Style, "How to speak, in your words: calm and slow, cheerful, a news reader."))
+		field := ui.TextFieldState(voiceField(key, "style"), "Style", route.Style, "How to speak, in your words: calm and slow, cheerful, a news reader.")
+		field.Placeholder = voiceAutomatic
+		fields = append(fields, field)
 	}
 	if speeds := service.SpeedFor(model); len(speeds) == 2 || service.Probe && service.Wire == voice.WireREST {
 		options := []ui.FormOption{{ID: "", Label: voiceAutomatic}}
@@ -216,7 +352,7 @@ func speedValue(speed float64) string {
 // changes, so the voices on offer are the chosen service's.
 func (m *Model) syncVoiceForm(fieldID string) {
 	for _, r := range voiceRoutes {
-		if fieldID == voiceField(r.key, "account") || fieldID == voiceField(r.key, "model") {
+		if fieldID == voiceField(r.key, "account") || fieldID == voiceField(r.key, "model") || fieldID == voiceField(r.key, "voice") {
 			m.rebuildVoiceForm()
 			return
 		}
@@ -257,7 +393,7 @@ func (m *Model) collectVoice(cfg *setting.Voice) {
 		read := true
 		cfg.ReadReplies = &read
 	}
-	route := func(key string, previous setting.VoiceRoute) setting.VoiceRoute {
+	route := func(key string, kind voice.Kind, previous setting.VoiceRoute) setting.VoiceRoute {
 		out := setting.VoiceRoute{AccountID: m.value(catVoice, voiceField(key, "account"))}
 		if out.AccountID != previous.AccountID {
 			return out // the rows of the old account no longer apply
@@ -269,10 +405,16 @@ func (m *Model) collectVoice(cfg *setting.Voice) {
 		out.Voice = strings.TrimSpace(m.value(catVoice, voiceField(key, "voice")))
 		out.Style = strings.TrimSpace(m.value(catVoice, voiceField(key, "style")))
 		out.Speed, _ = strconv.ParseFloat(m.value(catVoice, voiceField(key, "speed")), 64)
+		if out.AccountID == "" && (out.Model != "" || out.Voice != "") {
+			// They belong to one account. Automatic could give them to another.
+			if choice := m.voiceRouteChoice(kind, ""); choice != nil {
+				out.AccountID = choice.AccountID
+			}
+		}
 		return out
 	}
 	base := m.voiceShown
-	cfg.Conversation = route("conversation", base.Conversation)
-	cfg.Speech = route("speech", base.Speech)
-	cfg.Transcription = route("transcription", base.Transcription)
+	cfg.Conversation = route("conversation", voice.Realtime, base.Conversation)
+	cfg.Speech = route("speech", voice.Speech, base.Speech)
+	cfg.Transcription = route("transcription", voice.Transcription, base.Transcription)
 }

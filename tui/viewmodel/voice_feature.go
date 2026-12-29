@@ -111,6 +111,7 @@ type voiceFeature struct {
 	stopped  uint64      // the last turn that the person stopped, by voice or on the screen
 	declined string      // the last words that the live model had to answer itself
 	notes    []string    // from other agents, for the agent with the next words
+	goodbye  voiceGoodbye
 	// work is the state of the agent's work that the live speech model knows,
 	// told at workAt and checked at workSeen.
 	work             prompt.VoiceWork
@@ -177,7 +178,7 @@ func (v *voiceFeature) running() bool { return v.activity != "" || v.reading != 
 // idle is the state without a call. It keeps what outlives one.
 func (v *voiceFeature) idle() voiceFeature {
 	return voiceFeature{seq: v.seq, submission: v.submission, autoAgent: v.autoAgent, autoTurn: v.autoTurn,
-		unread: v.unread, readings: v.readings, stopping: v.stopping, jobs: v.jobs, queue: v.queue, lastJob: v.lastJob, replies: v.replies, resume: v.resume, resumeAgent: v.resumeAgent}
+		unread: v.unread, readings: v.readings, stopping: v.stopping, missed: v.missed, jobs: v.jobs, queue: v.queue, lastJob: v.lastJob, replies: v.replies, resume: v.resume, resumeAgent: v.resumeAgent}
 }
 
 type voiceSpokeMsg struct {
@@ -478,11 +479,14 @@ func (m *App) applyVoiceStatus(msg voiceStatusMsg) tea.Cmd {
 	if msg.status.Notice != "" && msg.status.Notice != m.voice.status.Notice {
 		m.Feedback.NotifyError(msg.status.Notice)
 	}
+	// The final caption often comes after the first words of the answer, and
+	// only adds a full stop.
+	spoke := onlyWords(msg.status.Heard) != onlyWords(m.voice.status.Heard)
 	answers := false // the live model begins to answer, so the person's turn is over
 	if msg.status.Said != m.voice.status.Said {
 		answers = !m.voice.replied
 		m.voice.replied, m.voice.worded = true, time.Now()
-	} else if msg.status.Heard != m.voice.status.Heard {
+	} else if spoke {
 		m.voice.replied, m.voice.worded = false, time.Now()
 	}
 	opened := m.voice.status.Ready.Account == "" && msg.status.Ready.Account != ""
@@ -492,6 +496,9 @@ func (m *App) applyVoiceStatus(msg voiceStatusMsg) tea.Cmd {
 	}
 	m.voice.status = msg.status
 	var answer tea.Cmd
+	if spoke {
+		m.voice.goodbye.heardAt = time.Now()
+	}
 	if words {
 		answer = m.checkSentence()
 	}
@@ -507,9 +514,12 @@ func (m *App) applyVoiceStatus(msg voiceStatusMsg) tea.Cmd {
 		answer = tea.Batch(answer, m.voiceOpened())
 	}
 	if msg.status.Ended {
-		agentID, reading := m.voice.agentID, m.voice.reading
+		agentID, reading, leaving := m.voice.agentID, m.voice.reading, m.voice.goodbye.leaving
+		answer = tea.Batch(answer, m.goodbyeWork())
 		m.stopVoice()
-		if msg.status.Err != nil {
+		if leaving {
+			m.Feedback.NotifyInfo("The call ended because you said goodbye.")
+		} else if msg.status.Err != nil {
 			m.Feedback.NotifyFailure("Voice stopped", msg.status.Err)
 		} else if reading != "" {
 			return m.readNextReply(agentID, reading)
@@ -557,6 +567,12 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 	if node == nil || node.State == nil {
 		m.Feedback.NotifyError("The agent of this conversation is gone.")
 		m.stopVoice()
+		return nil
+	}
+	if g := m.voice.goodbye; g.leaving && !g.work {
+		if id := msg.spoken.CallID; id != "" {
+			m.voice.post(func(c *voicecall.Call) { c.Declined(id) })
+		}
 		return nil
 	}
 	if msg.spoken.Aside && msg.spoken.CallID == "" {
@@ -1310,6 +1326,7 @@ func (m *App) voiceAdmission(msg inputAdmissionMsg) {
 		if id := v.handoff; id != "" {
 			v.post(func(c *voicecall.Call) { c.Admitted(id) })
 		}
+		m.leaveCall()
 		v.promptID = msg.result.Receipt.InputID
 		v.turn = msg.result.Receipt.TurnGeneration
 		if msg.result.Status == workspace.InputAdmissionQueued {
@@ -1511,6 +1528,7 @@ func (m *App) voiceFooterSegment() (shellfooter.Segment, bool) {
 		voicelink.StateThinking:     "Working",
 		voicelink.StateSpeaking:     "Speaking",
 		voicelink.StateReconnecting: "Connection lost, connecting again",
+		voicelink.StateLeaving:      "Ending the call",
 	}[s.State]
 	switch {
 	case m.voice.job != nil:

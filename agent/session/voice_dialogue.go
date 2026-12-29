@@ -16,18 +16,19 @@ import (
 )
 
 // VoiceContext builds a detached projection for the selected root, off the
-// workspace actor. It never exports tool results, private reasoning, account
+// workspace actor: the agent's system prompt, then the project guidance, and
+// the conversation. It never exports tool results, private reasoning, account
 // configuration or attachment bodies. Take the conversation from its owner,
 // not the subset of history a particular shell has loaded.
-func (s *Session) VoiceContext(ctx context.Context, agentID string) (string, []voicelink.Line, error) {
+func (s *Session) VoiceContext(ctx context.Context, agentID string) ([]string, []voicelink.Line, error) {
 	release, ok := s.beginIdleWork()
 	if !ok {
-		return "", nil, errors.New("session is closing")
+		return nil, nil, errors.New("session is closing")
 	}
 	defer release()
 	owner := s.liveOrchestrator()
 	if owner == nil || owner.ID != agentID {
-		return "", nil, errors.New("the conversation is no longer open")
+		return nil, nil, errors.New("the conversation is no longer open")
 	}
 	s.mu.Lock()
 	cfg := copyConfig(s.cfg)
@@ -36,21 +37,21 @@ func (s *Session) VoiceContext(ctx context.Context, agentID string) (string, []v
 		cfg = s.runtimeProfile.EffectiveConfig(agentID)
 	}
 	if cfg == nil {
-		return "", nil, errors.New("the agent has no configuration")
+		return nil, nil, errors.New("the agent has no configuration")
 	}
 	main := cfg.ActiveDefaultCategory()
 	conn, err := cfg.providerForCategory(main)
 	if err != nil {
-		return "", nil, err
+		return nil, nil, err
 	}
 	root := s.WorkDir()
-	system := prompt.BuildRoot(s.rootOptions(cfg, cfg.IsMultiAgentEnabled(), s.PlanMode(), conn, main.Model, root))
+	background := []string{prompt.BuildRoot(s.rootOptions(cfg, cfg.IsMultiAgentEnabled(), s.PlanMode(), conn, main.Model, root))}
 	s.msgsMu.Lock()
 	generation := max(1, s.contextGeneration)
 	s.msgsMu.Unlock()
 	prefix, err := loadRequestPrefix(ctx, s.db, generation)
 	if err != nil {
-		return "", nil, err
+		return nil, nil, err
 	}
 	var scopes []string
 	if prefix.Guidance != nil && prefix.Guidance.Root == root {
@@ -58,23 +59,23 @@ func (s *Session) VoiceContext(ctx context.Context, agentID string) (string, []v
 	}
 	set, err := prompt.ReadGuidanceScopes(ctx, root, s.TempDir(), nil, scopes)
 	if err != nil {
-		return "", nil, err
+		return nil, nil, err
 	}
 	if set.TotalBytes() != 0 {
 		guidance := set.Verbatim()
 		if g := prefix.Guidance; g != nil && g.Root == root && g.Digest == set.Digest() && g.Rendered != "" {
 			guidance = g.Rendered
 		}
-		system += "\n\n" + guidance
+		background = append(background, guidance)
 	}
 	messages, err := s.messagesWithMeta()
 	if err != nil {
-		return "", nil, err
+		return nil, nil, err
 	}
 	var history []voicelink.Line
 	for _, item := range messages {
 		if err := ctx.Err(); err != nil {
-			return "", nil, err
+			return nil, nil, err
 		}
 		// Use provider provenance as well as display roles. A rendered
 		// machine event must not become the person on another account.
@@ -101,7 +102,7 @@ func (s *Session) VoiceContext(ctx context.Context, agentID string) (string, []v
 		history = append(history, h.lines...)
 	}
 	s.heldSpeechMu.Unlock()
-	return system, history, nil
+	return background, history, nil
 }
 
 // A spoken exchange has its own durable publication, independent of any

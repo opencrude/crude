@@ -41,6 +41,13 @@ func Open(ctx context.Context, in io.Reader, out io.Writer, env []string) (*Host
 	if err != nil {
 		return nil, err
 	}
+	// A freshly started shell has no conversation to restore. Reply from
+	// the shell, not from under the core's viewer lock.
+	if first.Kind == termstream.KindRejoin {
+		if err := h.out.Write(termstream.KindSound, []byte{termstream.SoundClose}); err != nil {
+			return nil, err
+		}
+	}
 	input := hostterm.NewInput()
 	// The page draws with the font it ships, which has the Nerd Font icons.
 	h.Terminal = &hostterm.Terminal{Input: input, Output: h.out.OutputWriter(), Env: env, Cols: size.Cols, Rows: size.Rows, Context: ctx, NerdFont: true}
@@ -78,7 +85,7 @@ func firstSize(first termstream.Frame) (termstream.Size, error) {
 	switch first.Kind {
 	case termstream.KindAttach:
 		size, err = termstream.DecodeSize(first.Data)
-	case termstream.KindHello:
+	case termstream.KindHello, termstream.KindRejoin:
 		var hello termstream.Hello
 		hello, err = termstream.DecodeHello(first.Data)
 		size = hello.Size
@@ -132,6 +139,14 @@ func (h *Host) pump() error {
 		switch frame.Kind {
 		case termstream.KindInput:
 			_, _ = terminal.Input.Write(frame.Data)
+		case termstream.KindRejoin:
+			hello, err := termstream.DecodeHello(frame.Data)
+			if err != nil || !hello.Size.Valid() || hello.Call == "" {
+				return errors.New("web shell: invalid conversation attachment")
+			}
+			h.sound.rejoin(hello.Call)
+			terminal.Redraw()
+			terminal.Resize(hello.Size.Cols, hello.Size.Rows, hello.Size.Width, hello.Size.Height)
 		case termstream.KindResize, termstream.KindAttach:
 			size, err := termstream.DecodeSize(frame.Data)
 			if err != nil || !size.Valid() {
@@ -139,7 +154,7 @@ func (h *Host) pump() error {
 			}
 			if frame.Kind == termstream.KindAttach {
 				terminal.Redraw()
-				h.sound.viewerChanged()
+				h.sound.rejoin("")
 			}
 			terminal.Resize(size.Cols, size.Rows, size.Width, size.Height)
 		case termstream.KindAudio:

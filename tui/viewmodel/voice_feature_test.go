@@ -2,15 +2,18 @@ package viewmodel
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+
+	"crude/internal/audiodevice"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/voicecall"
 	"crude/types/voicelink"
-	"unicode"
 )
 
 // silentLink is a voice stream that never answers.
@@ -36,12 +39,23 @@ func (silentHost) OpenVoice(context.Context, voicelink.Start) (voicelink.Link, e
 	return &silentLink{closed: make(chan struct{})}, nil
 }
 
-func TestDictationWritesIntoTheComposerAndThePillStopsIt(t *testing.T) {
-	m := newTestApp(t)
-	call, err := voicecall.Start(t.Context(), silentHost{}, voicecall.Options{Start: voicelink.Start{Activity: voicelink.ActivityTranscribe}})
+// silentCall is a call that never gets an answer and has no sound devices. A
+// test must not open the microphone of the computer that runs it.
+func silentCall(t *testing.T, activity string) *voicecall.Call {
+	t.Helper()
+	call, err := voicecall.Start(t.Context(), silentHost{}, voicecall.Options{
+		Start:   voicelink.Start{Activity: activity},
+		Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { return nil, errors.New("no sound devices") },
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return call
+}
+
+func TestDictationWritesIntoTheComposerAndThePillStopsIt(t *testing.T) {
+	m := newTestApp(t)
+	call := silentCall(t, voicelink.ActivityTranscribe)
 	m.voice = voiceFeature{seq: 3, activity: voicelink.ActivityTranscribe}
 	m.applyVoiceStatus(voiceStatusMsg{seq: 3, call: call, status: voicecall.Status{Activity: voicelink.ActivityTranscribe, State: voicelink.StateHearing, Heard: "open the"}})
 	segment, ok := m.voiceFooterSegment()
@@ -91,10 +105,7 @@ func TestVoiceStopAlwaysMounted(t *testing.T) {
 
 func TestVoiceDictationAtCaret(t *testing.T) {
 	m := newTestApp(t)
-	call, err := voicecall.Start(t.Context(), silentHost{}, voicecall.Options{Start: voicelink.Start{Activity: voicelink.ActivityTranscribe}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	call := silentCall(t, voicelink.ActivityTranscribe)
 	defer call.Stop()
 	m.voice = voiceFeature{seq: 5, call: call, activity: voicelink.ActivityTranscribe}
 	m.composer.input.SetInput("Hello world")
@@ -118,12 +129,9 @@ func TestVoiceDesktopResizePlainTerminal(t *testing.T) {
 		t.Fatal("not a plain desktop")
 	}
 	m.composer.input.SetInput("Keep the draft")
-	call, err := voicecall.Start(t.Context(), silentHost{}, voicecall.Options{Start: voicelink.Start{Activity: voicelink.ActivityConverse}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	call := silentCall(t, voicelink.ActivityConverse)
 	defer call.Stop()
-	m.voice = voiceFeature{activity: voicelink.ActivityConverse, agentID: "owner", seq: 7, call: call, manual: true, status: voicecall.Status{Turn: true, State: voicelink.StateHearing, Heard: "Show the changes"}}
+	m.voice = voiceFeature{activity: voicelink.ActivityConverse, agentID: "owner", seq: 7, call: call, manual: true, status: voicecall.Status{Turn: true, State: voicelink.StateHearing, Heard: "Show the changes", Ready: voicelink.Ready{Account: "Live"}}}
 	for _, w := range []int{132, 86, 62, 61, 60, 59, 48, 40, 36, 32, 28, 32, 40, 60, 61, 86, 132} {
 		h := max(10, w/4)
 		m.Update(tea.WindowSizeMsg{Width: w, Height: h})

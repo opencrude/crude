@@ -44,10 +44,11 @@ func TestVoiceDialogueSurvivesWithoutStartingWork(t *testing.T) {
 	if o.TurnActive() || len(o.inputCh) != 0 {
 		t.Fatal("a conversation started a coding run")
 	}
-	system, history, err := s.VoiceContext(t.Context(), o.ID)
+	background, history, err := s.VoiceContext(t.Context(), o.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	system := strings.Join(background, "\n")
 	if !strings.Contains(system, "Fixture: keep branch names intact.") || strings.Contains(system, "test-key") || len(history) != len(turns) || history[0].Text != turns[0].Text || !history[1].Assistant {
 		t.Fatalf("bad context: %d bytes, %d lines", len(system), len(history))
 	}

@@ -169,6 +169,7 @@ func connectFromPage(options js.Value, run Runner) js.Value {
 	config := browsersession.Config{
 		Pair: options.Get("pair").Truthy(),
 		Size: sizeFromJS(options), Resume: options.Get("resume").Truthy(),
+		Call: string(bytesFromJS(options.Get("call"))),
 	}
 	if seed := options.Get("seed"); seed.Truthy() {
 		config.Seed = bytesFromJS(seed)

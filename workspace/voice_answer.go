@@ -22,6 +22,10 @@ const voiceAnswerTime = 20 * time.Second
 // longer than a person who says stop can wait.
 const voiceAnswerAgain, voiceAnswerMost = 4 * time.Second, 3
 
+// voiceLeaveAgain is that time for a goodbye. The person waits for nothing
+// else then.
+const voiceLeaveAgain = 1500 * time.Millisecond
+
 // VoiceAnswerReader understands what the person said to a request that waits
 // for them, or to the work that runs. PrepareVoiceAnswer runs on the workspace's goroutine; Read only
 // makes the model request.
@@ -41,8 +45,10 @@ func (w *Workspace) PrepareVoiceAnswer() (VoiceAnswerReader, error) {
 func (r VoiceAnswerReader) Read(ctx context.Context, q voicelink.Question) (voicelink.Answer, error) {
 	ctx, cancel := context.WithTimeout(ctx, voiceAnswerTime)
 	defer cancel()
-	system := prompt.VoiceAnswerSystem
+	system, again := prompt.VoiceAnswerSystem, voiceAnswerAgain
 	switch {
+	case q.Leaving:
+		system, again = prompt.VoiceLeavingSystem, voiceLeaveAgain
 	case q.Missed:
 		system = prompt.VoiceMissedSystem
 	case q.Handed:
@@ -50,7 +56,7 @@ func (r VoiceAnswerReader) Read(ctx context.Context, q voicelink.Question) (voic
 	case q.Work != "":
 		system = prompt.VoiceStopSystem
 	}
-	return retry.Race(ctx, voiceAnswerAgain, voiceAnswerMost, func(ctx context.Context) (voicelink.Answer, error) {
+	return retry.Race(ctx, again, voiceAnswerMost, func(ctx context.Context) (voicelink.Answer, error) {
 		text, err := r.completer.Complete(ctx, system, prompt.VoiceAnswerRequest(q), nil)
 		if err != nil {
 			return voicelink.Answer{}, err
@@ -72,6 +78,8 @@ func parseVoiceAnswer(q voicelink.Question, text string) (voicelink.Answer, erro
 	}
 	a.Reply = strings.TrimSpace(a.Reply)
 	switch {
+	case q.Leaving:
+		return voicelink.Answer{Leave: a.Leave, Agent: a.Leave && a.Agent}, nil
 	case q.Missed && a.Agent:
 		return voicelink.Answer{Agent: true, Reply: a.Reply}, nil
 	case q.Missed:

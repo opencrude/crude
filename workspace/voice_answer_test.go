@@ -17,6 +17,7 @@ func TestVoiceAnswerAcceptsOnlyWhatTheRequestOffers(t *testing.T) {
 		items   []string
 		refused bool
 		agent   bool
+		leave   bool
 	}{
 		{q: permission, text: `{"choice":"allow"}`, choice: "allow"},
 		{q: permission, text: "```json\n{\"choice\":\"deny\"}\n```", choice: "deny"},
@@ -30,9 +31,13 @@ func TestVoiceAnswerAcceptsOnlyWhatTheRequestOffers(t *testing.T) {
 		{q: voicelink.Question{Handed: true, Work: "Edit"}, text: `{"agent":true}`, agent: true},
 		{q: voicelink.Question{Handed: true}, text: `{}`, refused: true},
 		{q: voicelink.Question{Handed: true}, text: `{"stop":false}`, refused: true},
+		{q: voicelink.Question{Leaving: true, Work: "Edit"}, text: `{"leave":true}`, leave: true},
+		{q: voicelink.Question{Leaving: true}, text: `{"leave":true,"agent":true}`, leave: true, agent: true},
+		{q: voicelink.Question{Leaving: true}, text: `{"leave":false,"agent":true}`},
+		{q: voicelink.Question{Leaving: true}, text: `Goodbye!`, refused: true},
 	} {
 		got, err := parseVoiceAnswer(c.q, c.text)
-		if (err != nil) != c.refused || got.Choice != c.choice || got.Agent != c.agent || !slices.Equal(got.Items, c.items) {
+		if (err != nil) != c.refused || got.Choice != c.choice || got.Agent != c.agent || got.Leave != c.leave || !slices.Equal(got.Items, c.items) {
 			t.Errorf("%s = %+v, %v", c.text, got, err)
 		}
 	}

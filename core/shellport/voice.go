@@ -14,4 +14,7 @@ type VoiceHost interface {
 	// ReadVoiceAnswer returns what the person's words mean for a request that
 	// waits for them. It makes a model request and runs off the UI goroutine.
 	ReadVoiceAnswer(ctx context.Context, q voicelink.Question) (voicelink.Answer, error)
+	// VoiceModels asks an account for its models of one voice job. It makes a
+	// network request and runs off the UI goroutine.
+	VoiceModels(ctx context.Context, accountID, kind string) ([]voicelink.Model, error)
 }

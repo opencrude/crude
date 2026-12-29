@@ -147,6 +147,7 @@ cat > "$LAUNCH" <<EOF
 #!/usr/bin/env bash
 $CRUDE_ENV
 unset NO_COLOR CLICOLOR NO_COLOUR
+export CRUDE_TUISHOT=1
 export COLORTERM=truecolor
 export TERM=${TERM_NAME:-alacritty}
 cd "$CRUDE_CWD" || exit 1

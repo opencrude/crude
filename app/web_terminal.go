@@ -216,14 +216,18 @@ func (t *webTerminals) attachOnce(device string, viewer *webViewer, hello termst
 	if err := t.access.CheckDevice(t.ctx, device); err != nil {
 		return nil, nil, nil, err
 	}
+	// The shell, not the paired device, owns the active conversation.
+	kind, data := termstream.KindAttach, termstream.EncodeSize(hello.Size, nil)
+	if hello.Call != "" {
+		kind, data = termstream.KindRejoin, termstream.EncodeHello(hello)
+	}
 	if running := t.shells[device]; running != nil {
 		running.mu.Lock()
 		defer running.mu.Unlock()
 		if running.ending != nil {
 			return nil, nil, running.stopped, nil
 		}
-		// The shell redraws everything for the new viewer.
-		if err := running.in.Write(termstream.KindAttach, termstream.EncodeSize(hello.Size, nil)); err != nil {
+		if err := running.in.Write(kind, data); err != nil {
 			return nil, nil, running.stopped, nil // its input is gone: it is exiting
 		}
 		previous = running.viewer
@@ -240,7 +244,7 @@ func (t *webTerminals) attachOnce(device string, viewer *webViewer, hello termst
 	}
 	ctx, cancel := context.WithCancel(t.ctx)
 	shell = &hostedShell{device: device, process: process, in: termstream.NewWriter(process.Stdin()), cancel: cancel, viewer: viewer, stopped: make(chan struct{})}
-	if err := shell.in.Write(termstream.KindAttach, termstream.EncodeSize(hello.Size, nil)); err != nil {
+	if err := shell.in.Write(kind, data); err != nil {
 		process.Kill()
 		_ = process.Wait()
 		cancel()

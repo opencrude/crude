@@ -10,6 +10,7 @@ import (
 	"crude/agent/voice"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
+	"crude/internal/callstream"
 	"crude/types/usertext"
 	"crude/types/voicelink"
 	"crude/workspace"
@@ -54,15 +55,28 @@ func (f *voiceFloor) take(ctx context.Context) (context.Context, func()) {
 // voiceFarewell bounds the wait for a device that read the last message.
 const voiceFarewell = 5 * time.Second
 
-func (c *Connection) serveLive(ctx context.Context, s corewire.Stream, reader *corewire.Reader, open coreprotocol.Open, rest []byte) {
+func (c *Connection) serveLive(ctx context.Context, carrier corewire.Conn, s corewire.Stream, reader *corewire.Reader, open coreprotocol.Open, rest []byte) {
 	if open.Topic != coreprotocol.TopicVoice || !validID(open.ID) {
+		return
+	}
+	if open.Key == callstream.Return || open.Key == callstream.End {
+		if len(rest) == 0 && carrier.Carrier() == corewire.CarrierWeb {
+			c.serveBrowserTalk(ctx, carrier, s, reader, open, voicelink.Start{})
+		}
 		return
 	}
 	var start voicelink.Start
 	if coreprotocol.Decode(rest, &start) != nil {
 		return
 	}
-	c.serveVoice(ctx, s, reader, open, start)
+	switch open.Key {
+	case callstream.Start:
+		if carrier.Carrier() == corewire.CarrierWeb && start.Activity == voicelink.ActivityConverse && open.Since == 0 {
+			c.serveBrowserTalk(ctx, carrier, s, reader, open, start)
+		}
+	case "":
+		c.serveVoice(ctx, s, reader, open, start)
+	}
 }
 
 // serveVoice holds one voice activity. A new stream with the same ID
@@ -76,10 +90,6 @@ func (c *Connection) serveVoice(ctx context.Context, s corewire.Stream, reader *
 	stop := context.AfterFunc(ctx, func() { _ = s.Close() })
 	defer stop()
 	down := func(m voicelink.Down) error { return send(s, &m) }
-	fail := func(err error) {
-		_ = down(voicelink.Down{Fault: cmp.Or(usertext.Reason(err), err.Error())})
-		_ = s.CloseWrite()
-	}
 	// Observe a departing shell even during a slow provider handshake.
 	up := make(chan voicelink.Up, voiceUpBacklog)
 	go func() {
@@ -121,28 +131,44 @@ func (c *Connection) serveVoice(ctx context.Context, s corewire.Stream, reader *
 			}
 		}
 	}()
+	if err := c.runVoice(ctx, nil, open.WorkspaceID, start, up, down); err != nil && ctx.Err() == nil {
+		_ = down(voiceFault(err))
+	}
+	_ = s.CloseWrite()
+}
+
+func voiceFault(err error) voicelink.Down {
+	return voicelink.Down{Fault: cmp.Or(usertext.Reason(err), err.Error())}
+}
+
+// runVoice owns the plan, service connection, microphone queue and floor
+// for the entire activity, independently of how the shell reaches it.
+func (c *Connection) runVoice(ctx context.Context, retained *browserTalk, id string, start voicelink.Start, up <-chan voicelink.Up, down voice.Down) error {
 	c.mu.Lock()
-	a := c.attached[open.WorkspaceID]
+	a := c.attached[id]
 	c.mu.Unlock()
 	if a == nil {
-		fail(errors.New("the project is not open"))
-		return
+		return errors.New("the project is not open")
 	}
-	plan, err := a.planVoice(ctx, start)
+	plan, private, err := a.planVoice(ctx, start)
 	if err != nil {
-		fail(err)
-		return
+		return err
 	}
+	// The Ready signal publishes this policy before any return is possible.
+	if retained != nil {
+		retained.private = private
+	}
+	begun := time.Now()
 	activity, err := plan.Open(ctx)
 	if err != nil {
-		fail(err)
-		return
+		return err
 	}
 	defer activity.Close()
 	ready := activity.Ready
-	if ctx.Err() != nil || down(voicelink.Down{Ready: &ready}) != nil {
-		cancel()
-		return
+	c.runtime.logVoice("opened", "activity", start.Activity, "engine", ready.Engine, "model", ready.Model, "voice", ready.Voice, "elapsed", time.Since(begun).String())
+	begun = time.Now()
+	if err := down(voicelink.Down{Ready: &ready}); err != nil {
+		return err
 	}
 	running := ctx
 	if start.Activity == voicelink.ActivityConverse {
@@ -151,42 +177,54 @@ func (c *Connection) serveVoice(ctx context.Context, s corewire.Stream, reader *
 		defer leave()
 	}
 	err = activity.Run(running, up, down)
+	cause := "the shell left"
+	if ctx.Err() == nil && err != nil {
+		cause = err.Error()
+	}
+	c.runtime.logVoice("ended", "activity", start.Activity, "lasted", time.Since(begun).String(), "cause", cause)
 	if ctx.Err() == nil && context.Cause(running) == errVoiceMoved {
-		fail(errVoiceMoved)
-		return
+		return errVoiceMoved
 	}
 	if err != nil && ctx.Err() == nil {
-		fail(errors.New(voice.PublicError(err)))
-		return
+		return errors.New(voice.PublicError(err))
 	}
-	_ = s.CloseWrite()
+	return nil
+}
+
+// logVoice records when a call opened and why it ended, never what was said.
+func (r *Runtime) logVoice(msg string, pairs ...any) {
+	if log := r.logger(); log != nil {
+		log.Info("VOICE", msg, pairs...)
+	}
 }
 
 // planVoice resolves a voice plan on the actor goroutine, which owns the
 // workspace's settings, accounts and agents.
-func (a *actor) planVoice(ctx context.Context, start voicelink.Start) (workspace.VoicePlan, error) {
+func (a *actor) planVoice(ctx context.Context, start voicelink.Start) (workspace.VoicePlan, bool, error) {
 	type result struct {
-		plan workspace.VoicePlan
-		err  error
+		plan    workspace.VoicePlan
+		private bool
+		err     error
 	}
 	ready := make(chan result, 1)
 	command := actorCommand{inspect: func() {
 		plan, err := a.ws.PlanVoice(start)
-		ready <- result{plan, err}
+		owner := a.ws.SessionForAgent(start.AgentID)
+		ready <- result{plan, owner != nil && owner.Incognito, err}
 	}}
 	select {
 	case a.commands <- command:
 	case <-ctx.Done():
-		return workspace.VoicePlan{}, ctx.Err()
+		return workspace.VoicePlan{}, false, ctx.Err()
 	case <-a.done:
-		return workspace.VoicePlan{}, errors.New("the project closed")
+		return workspace.VoicePlan{}, false, errors.New("the project closed")
 	}
 	select {
 	case r := <-ready:
-		return r.plan, r.err
+		return r.plan, r.private, r.err
 	case <-ctx.Done():
-		return workspace.VoicePlan{}, ctx.Err()
+		return workspace.VoicePlan{}, false, ctx.Err()
 	case <-a.done:
-		return workspace.VoicePlan{}, errors.New("the project closed")
+		return workspace.VoicePlan{}, false, errors.New("the project closed")
 	}
 }

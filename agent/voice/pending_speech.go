@@ -23,11 +23,13 @@ const (
 	gapCaptions = 500 * time.Millisecond
 	gapLimit    = 4 * time.Second
 	// The microphone brings a frame each 20 ms, also in silence. A longer wait
-	// is a gap between the device and the core. micLimit ends a call that
-	// lost its device.
+	// is a gap between the device and the core.
 	micStill  = 300 * time.Millisecond
-	micLimit  = 2 * time.Minute
-	micSteady = 100
+	micSteady = 50
+	// pauseFrames is the silence that ends the words before a gap.
+	pauseFrames = int(captionPause / audio.FrameDuration)
+	// restFrames is more than the end of a word that the detector still holds.
+	restFrames = 5
 )
 
 type micFrame struct {
@@ -51,12 +53,16 @@ type pendingSpeech struct {
 	capture                    *callerAudio
 	// The last gap in the sound of the service, zero when captions followed.
 	gapFrom, gapTo time.Time
-	// The last frame of the microphone, the last one with speech, and the
-	// first one after a gap until captions follow. Only after micSteady frames
-	// in their rhythm does a gap mean something: some devices send their sound
-	// in large pieces.
-	micAt, spokeAt, micBack time.Time
-	micFrames               int
+	// The last frame of the microphone, how many came in their rhythm, and the
+	// silent ones since the last speech. Some devices send their sound in large
+	// pieces, so a gap means something only after micSteady frames.
+	micAt              time.Time
+	micFrames, micMute int
+	// A gap cut a sentence. rest counts the frames of speech after it, and
+	// restFrom and restTo tell when the service got them.
+	halved           bool
+	rest             int
+	restFrom, restTo time.Time
 }
 
 // cutOff reports that the device cannot tell now if the person speaks. Speech
@@ -68,11 +74,47 @@ func (b *pendingSpeech) cutOff() bool {
 	if b.manual || b.micFrames < micSteady {
 		return false
 	}
-	if still := time.Since(b.micAt); b.playing || still >= micStill {
-		return still < micLimit
+	if time.Since(b.micAt) >= micStill {
+		return b.halved || b.micMute < pauseFrames
 	}
-	// The rest of the sentence comes now, and its captions later.
-	return time.Since(b.micBack) < micStill || !b.micBack.IsZero() && b.spokeAt.After(b.micBack) && time.Since(b.spokeAt) < gapLimit
+	// The captions of the rest come later than its sound.
+	return b.halved && (b.rest < restFrames || b.playing || time.Since(b.restTo) < gapLimit)
+}
+
+// listen follows the microphone, also while its sound waits for the service.
+func (b *pendingSpeech) listen(speech bool) {
+	now := time.Now()
+	if wait := now.Sub(b.micAt); wait >= micStill && b.micFrames >= micSteady {
+		if !b.halved {
+			b.halved = b.micMute < pauseFrames
+			b.rest, b.restFrom, b.restTo = 0, time.Time{}, time.Time{}
+		}
+	} else if wait >= audio.FrameDuration/2 {
+		b.micFrames++
+	}
+	b.micAt = now
+	if speech {
+		b.micMute = 0
+		b.rest++
+	} else if b.micMute++; b.micMute >= pauseFrames && b.rest < restFrames {
+		b.halved = false // the sentence was whole
+	}
+}
+
+// served notes speech that goes to the service now.
+func (b *pendingSpeech) served() {
+	b.restTo = time.Now()
+	if b.restFrom.IsZero() {
+		b.restFrom = b.restTo
+	}
+}
+
+// forget drops the sentence that a gap cut. The person says it again.
+func (b *pendingSpeech) forget() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.halved = false
+	b.frames, b.sent, b.quiet, b.overflow = nil, 0, 0, false
 }
 
 // stoodStill notes a gap that ends now.
@@ -93,7 +135,10 @@ func (b *pendingSpeech) captioned() {
 	if time.Since(b.gapTo) >= gapCaptions {
 		b.gapTo = time.Time{}
 	}
-	b.micBack = time.Time{}
+	// The captions of the first half can come after the gap too.
+	if !b.restFrom.IsZero() && time.Since(b.restFrom) >= gapCaptions {
+		b.halved = false
+	}
 }
 
 // repeat plays speech again that fell into a gap and got no caption. In one
@@ -183,7 +228,7 @@ func (b *pendingSpeech) acknowledge() time.Time {
 	end := b.confirmed()
 	var at time.Time
 	for _, frame := range b.frames[:end] {
-		if frame.restored && !frame.at.IsZero() {
+		if frame.restored && !frame.at.IsZero() && (at.IsZero() || frame.at.Before(at)) {
 			at = frame.at
 		}
 	}
@@ -228,18 +273,18 @@ func (b *pendingSpeech) confirmed() int {
 }
 
 // keep returns true if the packet must wait for the replacement path.
-func (b *pendingSpeech) keep(samples []int16) bool {
+func (b *pendingSpeech) keep(samples []int16, age time.Duration) bool {
 	commit := len(samples) == 0
-	f := micFrame{pcm: samples}
+	f := micFrame{pcm: samples, restored: age > 0}
 	if !commit {
 		if b.manual {
 			if audio.Level(samples) > audio.SpeechFloor {
-				f.at = time.Now()
+				f.at = time.Now().Add(-age)
 			}
 		} else {
 			speaking, pause := b.detector.Speech(samples, audio.LinkRate)
 			if speaking && pause == 0 {
-				f.at = time.Now()
+				f.at = time.Now().Add(-age)
 			}
 			if pause >= joinSpeech {
 				b.detector.Reset()
@@ -251,18 +296,19 @@ func (b *pendingSpeech) keep(samples []int16) bool {
 	if b.playing && b.sent == len(b.frames) {
 		b.playing = false
 	}
-	if now := time.Now(); !commit {
-		if wait := now.Sub(b.micAt); wait >= micStill {
-			b.micBack = now
-		} else if wait >= audio.FrameDuration/2 {
-			b.micFrames++
-		}
-		b.micAt = now
-		if !f.at.IsZero() {
-			b.spokeAt = now
-		}
+	if !commit {
+		b.listen(!f.at.IsZero())
 	}
 	b.repeat()
+	// A page can deliver more than one saved frame per tick. The same
+	// clock as provider recovery paces them, without replaying sent audio.
+	if f.restored && !b.offline && !b.playing {
+		b.playing = true
+		select {
+		case b.wake <- struct{}{}:
+		default:
+		}
+	}
 	wait := b.offline || b.playing
 	if commit || !b.manual && f.at.IsZero() && b.quiet+1 >= quietFrames {
 		b.ended = true
@@ -320,6 +366,9 @@ func (b *pendingSpeech) keep(samples []int16) bool {
 	b.frames = append(b.frames, f)
 	if !wait {
 		b.sent++
+		if !f.at.IsZero() {
+			b.served()
+		}
 	}
 	return wait
 }
@@ -334,6 +383,9 @@ func (b *pendingSpeech) next() (micFrame, bool) {
 	b.frames[b.sent].restored = true
 	frame := b.frames[b.sent]
 	b.sent++
+	if !frame.at.IsZero() {
+		b.served()
+	}
 	if len(frame.pcm) == 0 {
 		b.commitSent = true
 	}
@@ -373,13 +425,15 @@ func (b *pendingSpeech) inputs(ctx context.Context, up <-chan voicelink.Up) func
 					return
 				}
 				if len(m.Audio) > 0 {
+					age := min(max(m.Age, 0), 2*time.Minute)
 					for pcm := range slices.Chunk(m.Audio, 2*audio.FrameSamples) {
 						samples := audio.Samples(pcm)
-						if len(samples) > 0 && !b.keep(samples) && !yield(voicelink.Up{}, samples) {
+						if len(samples) > 0 && !b.keep(samples, age) && !yield(voicelink.Up{}, samples) {
 							return
 						}
+						age = max(0, age-audio.FrameDuration)
 					}
-				} else if (!m.Commit || !b.keep(nil)) && !yield(m, nil) {
+				} else if (!m.Commit || !b.keep(nil, 0)) && !yield(m, nil) {
 					return
 				}
 			}

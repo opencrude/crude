@@ -15,12 +15,12 @@ import (
 
 // A call shares the upload with everything else on the network. With a packet
 // each 20 ms, also in silence, the upload of one real connection could not
-// keep up, and words waited in its queue for up to 80 seconds. So a packet
-// holds more sound, and a quiet microphone sends nothing.
+// keep up, and words waited in its queue for up to 80 seconds. So a quiet
+// microphone sends nothing. Never put more frames into one packet: with three,
+// the live service understood loud English and lost a quiet voice and Persian.
 const (
 	uplinkBitrate = 24000
 	uplinkFrame   = opusRate / 50 // samples of one Opus frame, 20 ms
-	packetFrames  = 3
 	// quietAfter is the silence that still goes out after the last sound: the
 	// service hears the end of a turn in it.
 	quietAfter = int(time.Second / audio.FrameDuration)
@@ -42,7 +42,7 @@ type uplink struct {
 	pending  []int16   // samples of a frame that is not complete
 	lead     [][]int16 // the newest frames of a silence that does not go out
 	now      uint32    // RTP time of the next frame
-	packet   rtp.Packet
+	gap      bool      // the next packet follows a silence that did not go out
 	encoded  []byte
 }
 
@@ -50,8 +50,7 @@ func newUplink(send func(*rtp.Packet) error) (*uplink, error) {
 	encoder, err := opus.NewEncoder(opus.WithSampleRate(opusRate), opus.WithChannels(1), opus.WithBitrate(uplinkBitrate), opus.WithApplication(opus.ApplicationVoIP))
 	return &uplink{
 		send: send, encoder: encoder, resample: audio.NewResampler(audio.LinkRate, opusRate),
-		sequence: rtp.NewRandomSequencer(), quiet: quietAfter - learning, encoded: make([]byte, 1500),
-		packet: rtp.Packet{Header: rtp.Header{Version: 2, Marker: true}},
+		sequence: rtp.NewRandomSequencer(), quiet: quietAfter - learning, encoded: make([]byte, 1500), gap: true,
 	}, err
 }
 
@@ -81,9 +80,8 @@ func (u *uplink) frame(pcm []int16) error {
 			u.lead = slices.Delete(u.lead, 0, 1)
 		}
 		u.lead = append(u.lead, slices.Clone(pcm))
-		err := u.flush()
-		u.packet.Marker = true // the next packet follows a gap
-		return err
+		u.gap = true
+		return nil
 	}
 	for i, frame := range u.lead {
 		if err := u.add(frame, at-uint32(len(u.lead)-i)*uplinkFrame); err != nil {
@@ -94,38 +92,14 @@ func (u *uplink) frame(pcm []int16) error {
 	return u.add(pcm, at)
 }
 
-// add puts one frame into the open packet. The frames of one packet have the
-// same size and settings (RFC 6716 section 3.2.5, constant bitrate).
+// add sends one frame of sound that starts at the RTP time at.
 func (u *uplink) add(pcm []int16, at uint32) error {
 	n, err := u.encoder.Encode(audio.Bytes(pcm), u.encoded)
 	if err != nil {
 		return fmt.Errorf("could not encode the voice call audio: %w", err)
 	}
-	settings, frame := u.encoded[0]|3, u.encoded[1:n]
-	if data := u.packet.Payload; len(data) > 0 && (data[0] != settings || (len(data)-2) != int(data[1])*len(frame)) {
-		if err := u.flush(); err != nil {
-			return err
-		}
-	}
-	if len(u.packet.Payload) == 0 {
-		u.packet.Timestamp = at
-		u.packet.Payload = append(make([]byte, 0, 2+packetFrames*len(frame)), settings, 0)
-	}
-	u.packet.Payload = append(u.packet.Payload, frame...)
-	if u.packet.Payload[1]++; u.packet.Payload[1] < packetFrames {
-		return nil
-	}
-	return u.flush()
-}
-
-// flush sends the open packet.
-func (u *uplink) flush() error {
-	if len(u.packet.Payload) == 0 {
-		return nil
-	}
-	packet := u.packet
-	packet.SequenceNumber = u.sequence.NextSequenceNumber()
-	u.packet.Marker, u.packet.Payload = false, nil
+	packet := rtp.Packet{Version: 2, Marker: u.gap, SequenceNumber: u.sequence.NextSequenceNumber(), Timestamp: at, Payload: slices.Clone(u.encoded[:n])}
+	u.gap = false
 	if err := u.send(&packet); err != nil {
 		return fmt.Errorf("the voice call stopped: %w", err)
 	}

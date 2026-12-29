@@ -74,7 +74,7 @@ func testChatGPTCall(t *testing.T, proxy *callProxy) {
 			t.Errorf("offer: %v", err)
 		}
 		session, _ := json.Marshal(offer.Session)
-		if want := `{"audio":{"output":{"voice":"juniper"}},"delegation":{"type":"client"},"initial_items":[{"content":[{"text":"Hello.","type":"input_text"}],"role":"user","type":"message"},{"content":[{"text":"Hi.","type":"output_text"}],"role":"assistant","type":"message"}],"instructions":"voice"}`; string(session) != want {
+		if want := `{"audio":{"output":{"voice":"juniper"}},"delegation":{"type":"client"},"initial_items":[{"content":[{"text":"voice","type":"input_text"}],"role":"developer","type":"message"},{"content":[{"text":"Hello.","type":"input_text"}],"role":"user","type":"message"},{"content":[{"text":"Hi.","type":"output_text"}],"role":"assistant","type":"message"}]}`; string(session) != want {
 			t.Errorf("session %s\n   want %s", session, want)
 		}
 		if proxy == nil || !r.URL.IsAbs() {
@@ -188,17 +188,17 @@ func testChatGPTCall(t *testing.T, proxy *callProxy) {
 	open := func(ctx context.Context) (Conversation, error) {
 		return c.Converse(ctx, ConversationConfig{Instructions: "voice", Voice: "juniper", History: []Line{{Text: "Hello."}, {Assistant: true, Text: "Hi."}}})
 	}
-	// The resampler holds back a little of the fourth frame: one packet.
+	// The resampler holds back a little of the second frame: one packet.
 	// Send it before the device has received anything from the service.
 	firstWord := func(call Conversation) {
 		t.Helper()
-		if err := call.Append(sine(4 * audio.FrameSamples)); err != nil {
+		if err := call.Append(sine(2 * audio.FrameSamples)); err != nil {
 			t.Fatal(err)
 		}
 		select {
 		case n := <-heardAudio:
-			if n != packetFrames*uplinkFrame {
-				t.Fatalf("server decoded %d samples in the first packet, want %d", n, packetFrames*uplinkFrame)
+			if n != uplinkFrame {
+				t.Fatalf("server decoded %d samples in the first packet, want %d", n, uplinkFrame)
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("the first microphone packet did not reach the peer")
@@ -427,7 +427,7 @@ func TestLiveStartupHistory(t *testing.T) {
 		n, width int
 		limited  bool
 	}{
-		{"supported", 128, 8, false}, {"full-400", 400, 0, false}, {"dense", 400, 128, true}, {"long", 12, 2400, true}, {"one-oversized", 1, 20000, true},
+		{"supported", 126, 8, false}, {"full-400", 400, 0, false}, {"dense", 400, 128, true}, {"long", 12, 2400, true}, {"one-oversized", 1, 20000, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lines := make([]Line, tc.n)
@@ -445,12 +445,15 @@ func TestLiveStartupHistory(t *testing.T) {
 			}
 			last := lines[len(lines)-1].Text
 			const instructions = "Keep the fixture private."
+			background := "The project is written in Go."
+			if tc.n > 1 && tc.width > 100 {
+				background = strings.Repeat("A long guide of the project. ", 900)
+			}
 			received := make(chan struct{}, 1)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var offer struct {
 					Session struct {
-						Instructions string `json:"instructions"`
-						Items        []struct {
+						Items []struct {
 							Role    string `json:"role"`
 							Content []struct {
 								Text string `json:"text"`
@@ -464,17 +467,32 @@ func TestLiveStartupHistory(t *testing.T) {
 				}
 				received <- struct{}{}
 				setup := offer.Session
-				if !strings.HasPrefix(setup.Instructions, instructions) || (strings.Contains(setup.Instructions, "earlier") && strings.Contains(setup.Instructions, "delegation")) != tc.limited {
-					t.Error("lost instructions or failed to signal partial history")
+				// The first messages are the only instructions that the
+				// service follows, and they share the limit of the chat.
+				size := 0
+				for i, known := 0, len(background) <= 100; i < 2; i++ {
+					if i == 0 && !known {
+						continue // no room for all of it
+					}
+					if len(setup.Items) == 0 || setup.Items[0].Role != "developer" || len(setup.Items[0].Content) != 1 {
+						t.Error("lost the instructions")
+						return
+					}
+					text := setup.Items[0].Content[0].Text
+					if i == 0 && text != prompt.VoiceBackground(background) || i == 1 && (!strings.HasPrefix(text, instructions) || (strings.Contains(text, "earlier") && strings.Contains(text, "delegation")) != tc.limited) {
+						t.Errorf("message %d has other instructions or does not signal partial history: %.200s", i, text)
+					}
+					size += len(text)
+					setup.Items = setup.Items[1:]
 				}
-				if len(setup.Items) > 128 || tc.n > 1 && len(setup.Items) == 0 {
+				if len(setup.Items) > 126 || tc.n > 1 && len(setup.Items) == 0 {
 					t.Errorf("startup items: %d", len(setup.Items))
 					return
 				}
 				expected := lines
 				if tc.name == "full-400" {
 					var older prompt.VoiceDialogue
-					split := len(lines) - 127
+					split := len(lines) - 125
 					for _, line := range lines[:split] {
 						older.Add(line.Assistant, line.Text)
 					}
@@ -484,7 +502,6 @@ func TestLiveStartupHistory(t *testing.T) {
 					t.Errorf("lost conversation: %d items", len(setup.Items))
 					return
 				}
-				size := 0
 				cursor := 0
 				for _, item := range setup.Items {
 					if len(item.Content) != 1 {
@@ -513,7 +530,7 @@ func TestLiveStartupHistory(t *testing.T) {
 			defer srv.Close()
 			c := client(t, "chatgpt", srv.URL+"/backend-api/codex", Realtime)
 			c.mediaIP = net.IP.IsLoopback
-			_, err := c.Converse(t.Context(), ConversationConfig{Instructions: instructions, History: lines, Tools: []Tool{DelegateTool()}})
+			_, err := c.Converse(t.Context(), ConversationConfig{Instructions: instructions, Background: []string{background}, History: lines, Tools: []Tool{DelegateTool()}})
 			if err == nil || len(received) != 1 || lines[len(lines)-1].Text != last {
 				t.Error("missing offer or altered source history")
 			}

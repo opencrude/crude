@@ -22,7 +22,7 @@ import (
 
 // Version is the stream version a viewer sends in its Hello. A shell refuses
 // any other version with a Close frame.
-const Version = 3
+const Version = 4
 
 // MaxPayload bounds one frame's payload. Output is split to fit.
 const MaxPayload = 32 << 10
@@ -44,6 +44,8 @@ const (
 	KindAttach Kind = 5
 	// KindAudio carries the viewer's sound device to the shell (AudioIn).
 	KindAudio Kind = 6
+	// KindRejoin carries the Hello of a page returning to its own call.
+	KindRejoin Kind = 7
 
 	// KindOutput carries terminal output bytes to the viewer.
 	KindOutput Kind = 16
@@ -264,6 +266,8 @@ type Hello struct {
 	Size    Size
 	// Resume opens the workspace that was used last: the viewer comes back.
 	Resume bool
+	// Call is empty unless this very page still has its conversation open.
+	Call string
 }
 
 // Event is something the viewer saw happen.
@@ -683,14 +687,17 @@ func EncodeHello(h Hello) []byte {
 	if h.Resume {
 		resume = 1
 	}
-	return binary.AppendUvarint(EncodeSize(h.Size, binary.AppendUvarint(nil, uint64(h.Version))), resume)
+	return appendString(binary.AppendUvarint(EncodeSize(h.Size, binary.AppendUvarint(nil, uint64(h.Version))), resume), h.Call)
 }
 
 // DecodeHello decodes a Hello payload.
 func DecodeHello(p []byte) (Hello, error) {
 	d := decoder{p: p}
 	h := Hello{Version: d.int()}
-	h.Size, h.Resume = d.size(), d.int() != 0
+	h.Size, h.Resume, h.Call = d.size(), d.int() != 0, d.string()
+	if h.Call != "" && len(h.Call) != CallTagSize {
+		return Hello{}, ErrFrame
+	}
 	return h, d.finish()
 }
 

@@ -440,3 +440,30 @@ func agentNameAt(index *big.Int) string {
 	tier, offset, _ := agentNameTier(index)
 	return composeAgentName(tier, offset)
 }
+
+// A voice must not contradict the name, and must not guess for a name that
+// people of any gender have or that a person gave.
+func TestNameSounds(t *testing.T) {
+	for name, want := range map[string]string{
+		"Maryam": "female", "Maryam Stone": "female", " maryam ": "female", "Afolabi": "male", "Zain": "male",
+		"Sam": "", "Alex": "", "Yuki": "", "Builder": "", "": "",
+	} {
+		if got := NameSounds(name); got != want {
+			t.Errorf("%q sounds %q, want %q", name, got, want)
+		}
+	}
+	known := make(map[string]bool, len(agentFirstNames))
+	for _, name := range agentFirstNames {
+		known[strings.ToLower(name)] = true
+	}
+	for _, names := range []map[string]bool{femaleNames, maleNames} {
+		for name := range names {
+			if !known[name] {
+				t.Errorf("%q is not in the catalog of names", name)
+			}
+			if femaleNames[name] && maleNames[name] {
+				t.Errorf("%q is in both lists", name)
+			}
+		}
+	}
+}

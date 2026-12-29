@@ -35,6 +35,10 @@ type sessionState struct {
 	grace         *time.Timer
 	graceDeadline time.Time // recorded by the carrier owner, never inferred from a timer
 
+	// One browser conversation, owned by this session, not its carrier.
+	// Protected by Connection.mu with the workspace attachment.
+	talk *browserTalk
+
 	commandMu    sync.Mutex
 	commands     map[string]*command
 	commandBytes int

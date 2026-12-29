@@ -83,6 +83,13 @@ does not count as a pause. The final caption of the service can span both
 answers. Then the chat keeps only the words that were played. A space in a
 caption is no speech and interrupts nothing.
 
+The new answer can also start in the last words of the person, and a caption
+comes up to a second before its sound. The start then waits for 300 ms of quiet
+(`earlyAnswer`). Without that a real call showed "welcome—goodnight." If the
+person speaks on after the first sound, nobody hears that answer. A final
+caption can miss the first word of its own captions. Then the captions stay
+(`partOf`).
+
 Work reports wait for 700 ms of quiet. After a false interruption, replay
 a report cut in its first two seconds. Later, use completed spoken sentences
 to find where to resume. New words and **Hush** take precedence. After
@@ -93,7 +100,8 @@ caller. They do not classify short words as listening sounds by spelling.
 A remark such as "I stopped" or "I look into it" has a meaning only at once
 (`Up.Passing`, `Call.Remark`). When the person speaks on before they hear it,
 nobody says it. In a real call the voice said after a stop what they had already
-corrected.
+corrected. Crude speaks a remark first and alone, and then its words become a
+chat row, because no message of the agent has them.
 
 Four more rules make sure that a report is heard:
 
@@ -149,19 +157,35 @@ bytes are not included in that history. A service can impose its own limit
 or shorten history. Separate services do not receive this project context.
 
 The session retains the full conversation. ChatGPT sign-in has a smaller
-startup view. Crude sends up to 128 items and 26 KiB of text. If only the
-item count overflows, it quotes older lines by speaker in one earlier chat
-item. For a larger history it keeps the newest messages and some opening
-context, in order. With delegation, it tells the service to check missing
-facts in the session. It does not put chat or private recovery snapshots in
-the system prompt. Other services do not inherit this limit.
+startup view, `Service.startup`:
 
-This is a tested configuration, not a tokenizer guarantee. The [public Live
-API](https://developers.openai.com/api/docs/guides/live-conversations)
-documents 128 messages and 8,192 tokens. The separate sign-in API recalled
-both ends of 128 short rows, refused a 130-row offer and lost facts in two
-larger inputs. In a 400-line test, a speaker-tagged history item plus recent
-turns (about 25 KiB) recovered both facts. Instructions alone did not.
+- **It ignores `instructions`.** The service takes that field of the call, also
+  as the Codex client sends it, reports no error, and does not follow it. The
+  voice then said "I'm ChatGPT" and knew no rule of this file. A `session.update`
+  is refused ("Instructions cannot be updated after initialization"). The first
+  messages with the role `developer` work. So the role
+  (`prompt.VoiceConversation`) is the first message, before the chat.
+- **One limit holds for all first messages.** Crude sends up to 128 items and
+  26 KiB. Over about 35 KB of English the service drops *all* of them, again
+  without an error. The [public Live
+  API](https://developers.openai.com/api/docs/guides/live-conversations)
+  documents 128 messages and 8,192 tokens.
+- The role goes first, then the chat. If only the item count overflows, Crude
+  quotes older lines by speaker in one item. From a larger chat it keeps the
+  newest messages and some opening context, in order, and tells the voice to
+  check missing facts through a hand-off.
+- The system prompt of the agent and the project guidance follow only when each
+  still fits as a whole. They need the frame of `prompt.VoiceBackground`: without
+  it the voice took their rules for its own and handed over 7 of 63 test
+  sentences for nothing, with it 2, and without this background 1.
+- Do not add a large context after the start. The model takes it in real time
+  with the sound: 46 KB made it deaf for 20 seconds. A note of up to 4 KB while
+  the person speaks loses no word.
+
+To check that a service follows its instructions, hide a fact in them and ask
+for it. "The person's cat is called Copper" is enough. Other services take all
+of it as instructions. OpenRouter refuses an earlier answer as a message, so the
+chat goes there as quoted text (`quotes_history`).
 
 A final caption ends recognition for one item. It does not start work.
 The service can ask for work before the caller finishes. Crude binds that
@@ -205,11 +229,11 @@ after its request, never above it. It comes at once when the run stops, when the
 person takes the words back, or when the session closes. An exchange that starts
 with the person does not wait.
 
-The rows read like written text (`write`, `tidy` in `agent/voice/dialogue.go`):
+The rows read like written text (`write` in `agent/voice/dialogue.go` and `voicelink.Tidy`):
 
 - What one speaker says in a row is one line, also when the service cut it in
   pieces.
-- Captions have odd spaces ("a walk .That's a typo , so"). `tidy` repairs the
+- Captions have odd spaces ("a walk .That's a typo , so"). `voicelink.Tidy` repairs the
   spaces and keeps the words. The agent gets the same text.
 - A reply that the person cut ends with "…".
 - The service writes notes about sounds, such as "[laugh]". Nobody said them, so
@@ -288,6 +312,17 @@ project. The workspace edit path refuses `voice`, and the Voice page shows
 an empty field is Automatic and follows the connected accounts live. The page
 names the account and the model that Automatic uses.
 
+The Model row opens a list, also with an Automatic account: the models of the
+catalog, then the others that the account serves (`voice.models`,
+`Client.Models`, `list` in the catalog). A typed ID works too. A model and a voice
+belong to one account, so a choice of them also sets the account.
+
+Automatic also chooses a voice that fits the name of the agent
+(`session.NameSounds`, `Service.VoiceFor`): Maryam gets a female voice. Many names
+do not tell, such as Sam or Yuki, or a name that the person gave. They get the
+standard voice. `sounds` in the catalog says how listeners hear a voice, once for
+each voice ID. A chosen voice always stays.
+
 | Field | Meaning |
 |---|---|
 | `conversation`, `speech`, `transcription` | A `VoiceRoute` each: `account_id`, `model`, `voice`, `style`, `speed` |
@@ -317,7 +352,7 @@ Automatic never does). Each offer lists up to three services:
 | `realtime` | A full-duplex conversation |
 
 A service names its wire family, path, request templates, response shape,
-audio format, limits (`max_text`, `max_seconds`), models (with retirement
+the list of the account's models (`list`), audio format, limits (`max_text`, `max_seconds`), models (with retirement
 dates; a retired model is never chosen automatically), voices and how it
 takes a speaking style (`instructions`, `prompt` or a named `choice`).
 
@@ -349,8 +384,12 @@ A call shares the upload with everything else on the network. Crude sent a
 packet each 20 ms, also in silence. On one real network speech then waited up to
 80 seconds in the upload, and no packet was lost. `uplink` now sends much less:
 
-- One packet holds 60 ms of sound at 24 kbit/s. Each packet has a fixed cost,
-  and a proxy adds to it.
+- One packet holds one Opus frame of 20 ms, at 24 kbit/s. **Never put more
+  frames into one packet.** RTP and Opus allow it, and it saves upload, but the
+  ChatGPT service then hears badly: of a person's two short sentences it
+  understood 0 of 4, and it took Persian for Hebrew and Turkish. With one frame it
+  understood all of them, also 48 dB below full scale. The bit rate changes
+  nothing between 24 and 64 kbit/s.
 - A quiet microphone sends nothing. The time in the packets goes on, and the
   clock of the service too, so the service still hears a pause. Do not send a
   frame now and then to keep the call alive. When packets come late once, the
@@ -416,11 +455,48 @@ rules, for at most two minutes. The microphone stays open, and the shell shows
   call. A request that was handed over does not go out again.
 - `Call.Ago` tells how old such words are. Words from before a permission
   request do not answer it. Words after it do, as always. The core measures the
-  age, so the time in the queue of the microphone is not in it.
+  age and includes any delay the page reports for buffered sound.
 - If more than 30 seconds are lost, the voice asks for that part again
   (`prompt.VoiceWordsLost`).
 - `voice.Lost` decides. The proof is on permanence: a refused account, a
   policy or a proxy ends the conversation at once with the reason.
+
+A lost browser link is different from a lost service connection. In a hosted
+shell the call continues on the computer. Only the original document has the
+open microphone and its random call label. In a device shell the core owns
+the conversation on the retained client session. A return names that exact
+workspace and call, with no new Start, plan or provider connection. Incognito
+still ends with its owning carrier. A closed or replaced session cannot return.
+
+Both links number microphone periods and speaker output. The device link
+numbers the whole conversation, including turn boundaries, hand-offs and
+their answers. A cumulative receipt confirms admission, not a socket write.
+`internal/callstream.Window` keeps only outstanding messages in memory and
+resends the unconfirmed suffix in order. Duplicate numbers have no effect;
+a missing number stops the call instead of submitting a partial instruction.
+The limit per direction is 30 seconds of sound, 2,048 messages or 4 MiB.
+A gap can last longer than that. Then the speaker direction drops silence and
+the oldest sound, never a caption or another message, and the call goes on.
+No sound, label or receipt goes to browser storage. The page keeps only a
+flag in session storage so it can say that the call ended on a reload.
+
+In the gap the service hears silence and takes half a sentence for a whole one.
+In one real call "How many minutes are" started work. The microphone brings a
+frame each 20 ms, so `pendingSpeech.cutOff` knows of the gap at once. If the
+last words before it had no pause after them, their request waits for the rest.
+Both halves are then one request. Without the rest nothing starts. The answer of
+the service to the half waits too (`playbackHold.half`). The rest removes it.
+Without the rest the person hears it after the return.
+
+The page shows **Connection lost. Connecting again…** with **End call**.
+The original microphone can hold 30 seconds. A short cue or the waiting answer signals the return.
+The page drains up to two periods per tick. `pendingSpeech` paces live
+service input at 1×. Elapsed times travel with the sound and spoken requests,
+so words from before a permission question cannot answer it. A longer gap
+asks for a repeat. End, leaving the page or a two-minute timeout discards the
+buffer. An offline hangup ends only the original call when the link returns.
+A hangup has its own stream, so it also ends a call whose sound stream is dead.
+Dictation, recording and read-aloud sessions do not opt into this recovery.
 
 ### What the voice knows about the work
 
@@ -519,11 +595,44 @@ See `TestVoiceStopsTheWork`, `TestPauseStopsTheWorkUntilTheNextWords`,
 `TestWordsThatTheVoiceAnswersStillCount` and
 `TestVoiceStopsWorkThatWaitsForApproval`.
 
+### Goodbye
+
+A person said "wrap it up" and "bye" four times before a call ended: a live
+speech model only says goodbye back. So Crude reads the last words for a goodbye
+(`App.checkGoodbye`, `Question.Leaving`, `prompt.VoiceLeavingSystem`), in any
+wording and language, 250 ms after the caption stands still. In 71 sentences in 11
+languages there was no wrong answer. It takes about two seconds, the time in which
+the voice says its own goodbye.
+
+- The microphone closes at once (`voicecall.Leave`). The call ends when the
+  goodbye of the voice has played, or after 0.9 seconds when it says nothing, and
+  never later than after three seconds. The screen says why the call ended.
+- More words make the answer void, so "bye" at the start of "by the way" ends
+  nothing.
+- With running work, "wrap it up" can mean that work. The call then goes on. A
+  goodbye does not stop the work.
+- The agent does not get the goodbye, also when the voice hands it over. When the
+  same words hold work ("commit it, and bye"), the agent gets them first, so that
+  the chat shows them before the goodbye of the voice. The call waits at most one
+  second for that. The agent gets them also after the end of the call
+  (`App.goodbyeWork`).
+- The chat keeps the last words, although their final caption never comes
+  (`dialogue.hangUp`).
+
+The log of the core has one `VOICE` line when a call opens (account service,
+model, voice, time to open) and one when it ends (duration, cause). It never has
+the words.
+
+See `TestGoodbyeEndsTheCall`, `TestWordsAfterAGoodbyeKeepTheCall`,
+`TestGoodbyeKeepsTheWork` and `TestLeaveEndsAfterTheFarewell`.
+
 ### Small talk that the voice hands over
 
 The live model hands about one in ten sums, jokes and goodbyes to the agent. In a
-real call it said good night, and 18 seconds later the agent did too. Better
-instructions for the live model did not change that. So a small model reads each
+real call it said good night, and 18 seconds later the agent did too. (ChatGPT
+ignored its instructions in these tests, see
+[What reaches the agent](#what-reaches-the-agent). With them it hands over 1 or 2
+of 60.) So a small model reads each
 short hand-off of a live call (`App.readNeedlessWork`, `Question.Handed`,
 `prompt.VoiceHandedSystem`) while the live model speaks.
 
@@ -541,8 +650,7 @@ See `TestSmallTalkThatTheVoiceHandsOverStartsNoWork`.
 
 A live speech model likes to explain. In a new chat a person said "I paste two
 files and only one arrives", and in 11 of 15 such calls it told what usually
-causes that and handed nothing over. Better instructions for the live model
-helped only in every second call. It can also promise to look and not do it.
+causes that and handed nothing over. It can also promise to look and not do it.
 
 So the Errand model reads each answer that the voice gives alone, also when no
 work runs (`App.readMissedWork`, `Question.Missed`, `prompt.VoiceMissedSystem`).
@@ -614,6 +722,9 @@ fit `max_seconds`, and the transcripts are joined.
 
 ### Keep the models current
 
+Crude cannot choose the model of a ChatGPT sign-in. The service accepts any name,
+also an invented one, and does not say which model answers.
+
 Automatic promises the best current model of each job. For each service the
 catalog lists the best model first in quality, names it `default_model`, and
 gives each model's end (`retires`); a retired model is never picked. A choice of
@@ -644,11 +755,20 @@ the first sound after 1.0 to 1.7 s.
 
 ### OpenRouter full duplex
 
-In **Settings → Voice**, choose **Hands-free**, the OpenRouter conversation
-account and **Gemini Live Duplex 1**. The account must have access to
+An OpenRouter account talks without a choice: Automatic uses **Gemini 4 Live**.
+Its key needs access to live audio. When a service refuses a call, or opens it and
+refuses the settings, Automatic goes on with the next account that has live audio,
+and then with separate services (`voice.ConversationPlans`,
+`VoicePlan.openConversation`). It says so on the screen. OpenRouter serves the
+OpenAI models through Azure for many keys, and Azure does not write down what the
+person says. Such a call ends with an error at its start
+(`RefusedError`, `realtime.accepted`); before, it went on without instructions and
+tools.
+
+For full duplex, open **Settings → Voice**, choose **Hands-free**, the OpenRouter
+conversation account and **Gemini Live Duplex 1**. The account must have access to
 [OpenRouter Realtime](https://openrouter.ai/docs/guides/overview/multimodal/realtime#google-gemini-live-duplex-1).
-OpenRouter bills this model for connected time as well as tokens. The default
-remains GPT Realtime 2.1 mini.
+OpenRouter bills this model for connected time as well as tokens.
 
 A model can override the dialect of its service. The `duplex` dialect sends
 one setup with low reasoning effort, then microphone sound and hand-off
@@ -665,7 +785,8 @@ To check a specific realtime model with `TestLiveConversation`, set
 
 The protocol is the one that the Codex client speaks (`openai-alpha:
 quicksilver=v2`, `agent/voice/gptlive.go`). ChatGPT refuses other versions. The
-call takes its instructions, voice and history with the offer. The sideband at
+call takes its voice, role and history with the offer
+([What reaches the agent](#what-reaches-the-agent)). The sideband at
 `/v1/live/{call}` then adds context (`session.context.append`,
 `delegation.context.append`, at most 500 bytes each) and reports transcripts,
 turns and delegations. The model hears turns by itself, so **End turn** sends a
@@ -708,14 +829,22 @@ these files run the live checks with a real account (`CRUDE_VOICE_CONFIG`,
 The core owns the accounts and runs the voice services; the shell owns the
 microphone and speakers. They talk over one live stream (`StreamLive`, topic
 `voice`, `core/voice_stream.go`) in the input class: ahead of other traffic
-and uncompressed. The shell does not receive provider error bodies or transport URLs. Nothing on it is retained or resumed: a lost carrier ends
-the activity.
+and uncompressed. The shell does not receive provider error bodies or transport
+URLs. Only an open device conversation can attach a replacement
+stream to the same activity after carrier loss.
+A normal hangup or provider refusal ends the activity.
 
 1. The shell sends `Open` and a `voicelink.Start` (activity, agent, route
    overrides, push to talk, vocabulary, recent conversation).
 2. The workspace actor resolves the plan (`Workspace.PlanVoice`): settings,
    accounts and agent are read on the actor. The services connect off it
    (`VoicePlan.Open`), so a slow handshake never blocks the workspace.
+   A person speaks as soon as they start a call, and the services need up to six
+   seconds. So the shell opens the microphone at once for a conversation or a
+   dictation (`voicecall.openEarly`). Nothing leaves the shell before `Ready`: the
+   words wait there, without the silence before them. Then the core gets them
+   with their age and sends them at normal speed. The screen shows
+   **Connecting… You can speak now.** See `TestWordsBeforeTheConnection`.
 3. The core sends `Down.Ready` (engine, account, model, voice), then audio,
    states, transcripts (`Heard`, `Said`), hand-off requests (`Call`),
    `Interrupted` and notices. A `Fault` ends the stream.

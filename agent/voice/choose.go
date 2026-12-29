@@ -22,8 +22,10 @@ type Choice struct {
 	Service   Service
 	Model     string
 	Voice     string
-	Style     string
-	Speed     float64
+	// OwnVoice is true when the person or the request named the voice.
+	OwnVoice bool
+	Style    string
+	Speed    float64
 	// Automatic is true when Crude chose the account rather than the person.
 	Automatic bool
 }
@@ -63,10 +65,18 @@ func Choose(kind Kind, route setting.VoiceRoute, accounts map[string]provider.Ac
 		choice.Voice = choice.Service.DefaultVoiceFor(route.Model)
 	}
 	if route.Voice != "" {
-		choice.Voice = route.Voice
+		choice.Voice, choice.OwnVoice = route.Voice, true
 	}
 	choice.Style, choice.Speed = route.Style, route.Speed
 	return choice, nil
+}
+
+// Fit gives a speaker who sounds "female" or "male" a voice like that. A voice
+// that somebody chose stays.
+func (c *Choice) Fit(sounds string) {
+	if c != nil && !c.OwnVoice {
+		c.Voice = c.Service.VoiceFor(c.Model, sounds)
+	}
 }
 
 // Candidates lists the accounts that Automatic could use for kind, in the
@@ -118,7 +128,7 @@ func resolved(kind Kind, route setting.VoiceRoute, account provider.Account, off
 	}
 	return Choice{
 		Kind: kind, AccountID: account.ID, Account: setting.SavedAccountName(account.Label, true),
-		Offer: offer, Service: service, Model: model, Voice: voice, Style: route.Style, Speed: route.Speed,
+		Offer: offer, Service: service, Model: model, Voice: voice, OwnVoice: route.Voice != "", Style: route.Style, Speed: route.Speed,
 	}
 }
 
@@ -166,8 +176,7 @@ func ChooseConversation(v setting.Voice, accounts map[string]provider.Account, p
 	plan := Plan{}
 	if v.Engine != setting.VoiceEngineRelay {
 		realtime, err := Choose(Realtime, v.Conversation, accounts, preferred, now)
-		if err == nil && v.Engine == "" && v.PushToTalk() &&
-			(realtime.Service.OwnTurns || realtime.Service.dialectFor(realtime.Model) == dialectDuplex) {
+		if err == nil && v.Engine == "" && v.PushToTalk() && realtime.ownsTurns() {
 			relay := v
 			relay.Engine = setting.VoiceEngineRelay
 			if turns, relayErr := ChooseConversation(relay, accounts, preferred, now); relayErr == nil && turns.Speech != nil {
@@ -199,6 +208,40 @@ func ChooseConversation(v setting.Voice, accounts map[string]provider.Account, p
 		return plan, err
 	}
 	return plan, nil
+}
+
+// ConversationPlans lists the ways to hold the conversation, the first choice
+// first. A service can refuse live speech that the catalog offers: OpenRouter
+// allows it only for some keys. Automatic then goes on with the next plan. A
+// person who chose Live audio or Separate services gets that way only.
+func ConversationPlans(v setting.Voice, accounts map[string]provider.Account, preferred string, now time.Time) ([]Plan, error) {
+	first, err := ChooseConversation(v, accounts, preferred, now)
+	if err != nil {
+		return nil, err
+	}
+	plans := []Plan{first}
+	if v.Engine != "" || first.Realtime == nil {
+		return plans, nil
+	}
+	if v.Conversation.AccountID == "" {
+		for _, c := range Candidates(Realtime, accounts, now) {
+			if c.AccountID == first.Realtime.AccountID || v.PushToTalk() && c.ownsTurns() {
+				continue
+			}
+			c.Style, c.Speed = v.Conversation.Style, v.Conversation.Speed
+			plans = append(plans, Plan{Realtime: &c})
+		}
+	}
+	v.Engine = setting.VoiceEngineRelay
+	if relay, err := ChooseConversation(v, accounts, preferred, now); err == nil {
+		plans = append(plans, relay)
+	}
+	return plans, nil
+}
+
+// ownsTurns reports a live model that decides by itself when the person ended.
+func (c Choice) ownsTurns() bool {
+	return c.Service.OwnTurns || c.Service.dialectFor(c.Model) == dialectDuplex
 }
 
 // Overlay applies a request's explicit route fields over a saved route.

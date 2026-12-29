@@ -447,3 +447,33 @@ func TestReportThatTheServiceSplitsIsHeardWhole(t *testing.T) {
 		}
 	})
 }
+
+// The person asks about the open approval, and a small model answers. No other
+// row of the chat has that answer.
+func TestRemarkIsInTheChat(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var stored []string
+		s := startTrace(t, TranscriptionOptions{Record: func(_ context.Context, lines []voicelink.Line, _ string) error {
+			for _, line := range lines {
+				stored = append(stored, line.Text)
+			}
+			return nil
+		}})
+		defer s.stop()
+		s.command(voicelink.Up{Text: "Hello."}) // holds the floor
+		s.command(voicelink.Up{Interim: "All tests passed."})
+		s.command(voicelink.Up{Interim: "It says: fix the title.", Passing: true})
+		for _, words := range []string{"Hello.", "It says: fix the title.", "All tests passed."} {
+			advance(3 * time.Second)
+			s.output(words)
+			s.event(Event{Kind: EventReplyDone})
+		}
+		advance(3 * time.Second)
+		if want := []string{"Hello.", "It says: fix the title."}; !slices.Equal(stored, want) {
+			t.Errorf("the chat got %q, want %q", stored, want)
+		}
+		if told := spokenTo(s); len(told) != 3 || !strings.Contains(told[1], "fix the title") {
+			t.Errorf("the voice got %q", told)
+		}
+	})
+}

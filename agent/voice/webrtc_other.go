@@ -358,12 +358,7 @@ const turnEnd = time.Second
 
 // Commit ends the person's turn.
 func (call *rtcCall) Commit() error {
-	if err := call.Append(make([]int16, audio.SamplesIn(turnEnd, audio.LinkRate))); err != nil {
-		return err
-	}
-	call.mu.Lock()
-	defer call.mu.Unlock()
-	return call.up.flush()
+	return call.Append(make([]int16, audio.SamplesIn(turnEnd, audio.LinkRate)))
 }
 
 // receive decodes the model's Opus audio from the remote track.

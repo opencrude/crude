@@ -41,13 +41,19 @@ func (m *App) voiceConversation(agentID string) bool {
 	return agentID != "" && m.voice.activity == voicelink.ActivityConverse && m.voice.agentID == agentID
 }
 
+// takesTurns reports a call that is open and does not end now. Only then the
+// person can send a turn or change how turns work.
+func (v *voiceFeature) takesTurns() bool {
+	return v.call != nil && v.status.Ready.Account != "" && !v.goodbye.leaving
+}
+
 // voicePrimary is the composer's button for an empty draft of agent id.
 func (m *App) voicePrimary(id string) (shellfooter.Segment, bool) {
 	s := shellfooter.Segment{FillRole: ui.ColorAccent, Pill: true, Primary: true, Attention: true, Priority: -1, TargetID: m.voiceTarget()}
 	switch {
 	case len(m.composer.input.SnapshotReferenceIDs()) > 0:
 		return s, false // the attached files wait for a message
-	case m.voiceConversation(id) && m.voice.manual && m.voice.call != nil && (m.voice.status.Open || !m.voice.status.Turn):
+	case m.voiceConversation(id) && m.voice.manual && m.voice.takesTurns() && (m.voice.status.Open || !m.voice.status.Turn):
 		s.Text, s.Action = "Talk", voiceTalkAction
 		if m.voice.status.Turn {
 			s.Text, s.Action = "Send", voiceTurnAction
@@ -97,7 +103,7 @@ func (m *App) voiceEnter(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 // does not show: how turns work, or the turn itself where the composer's
 // button is busy with a draft.
 func (m *App) voiceControls(shown shellinput.VoiceControls) []shellfooter.Segment {
-	if m.voice.activity != voicelink.ActivityConverse || m.voice.call == nil {
+	if m.voice.activity != voicelink.ActivityConverse || !m.voice.takesTurns() {
 		return nil
 	}
 	s := shellfooter.Segment{TargetID: m.voiceTarget(), Pill: true, FillRole: ui.ColorDiffHunk, Active: true}
@@ -243,7 +249,7 @@ func (m *App) voiceLine(id string) shellinput.VoiceLine {
 	if v.replied {
 		line.Speaker, line.Theirs, line.Words = name, true, voicelink.Tidy(v.status.Said)
 	}
-	if v.call != nil {
+	if v.takesTurns() {
 		line.Switch = "Use push to talk"
 		if v.manual {
 			line.Switch = "Use hands-free"
@@ -252,8 +258,13 @@ func (m *App) voiceLine(id string) shellinput.VoiceLine {
 	switch {
 	case v.call == nil || v.status.Ready.Account == "":
 		line.State, line.Wait = "Connecting…", true
+		if v.status.Open {
+			line.Hint = "You can speak now."
+		}
 	case !v.status.Open:
 		line.State, line.Hint, line.Words, line.Wait = "Opening the microphone…", "Allow it if asked.", "", true
+	case v.goodbye.leaving:
+		line.State, line.Wait = "Ending the call…", true
 	case v.status.State == voicelink.StateReconnecting:
 		line.State, line.Hint, line.Words, line.Wait = "Connection lost. Connecting again…", "Wait before you speak.", "", true
 	case v.status.State == voicelink.StateSpeaking:

@@ -109,7 +109,7 @@ func ServeCarrier(ctx context.Context, runtime *Runtime, conn corewire.Conn, aut
 		if err != nil {
 			return err
 		}
-		streams.Go(func() { ; c.serveStream(ctx, s) })
+		streams.Go(func() { c.serveStream(ctx, conn, s) })
 	}
 }
 
@@ -266,7 +266,7 @@ func send(s corewire.Stream, values ...coreprotocol.Value) error {
 	return m.Send(s)
 }
 
-func (c *Connection) serveStream(ctx context.Context, s corewire.Stream) {
+func (c *Connection) serveStream(ctx context.Context, carrier corewire.Conn, s corewire.Stream) {
 	defer s.Close()
 	reader := corewire.NewReader(s, corewire.MaxMessage)
 	body, err := reader.Next()
@@ -286,7 +286,7 @@ func (c *Connection) serveStream(ctx context.Context, s corewire.Stream) {
 	case coreprotocol.StreamInput:
 		c.serveInput(ctx, s, reader, open)
 	case coreprotocol.StreamLive:
-		c.serveLive(ctx, s, reader, open, rest)
+		c.serveLive(ctx, carrier, s, reader, open, rest)
 	case coreprotocol.StreamBulk:
 		if len(rest) == 0 && s.Class() == corewire.ClassBulk {
 			reader.SetLimit(coreprotocol.BulkMessageBytes)

@@ -3,6 +3,8 @@ package voice
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 	"time"
 
 	"crude/agent/prompt"
@@ -13,6 +15,9 @@ type ConversationConfig struct {
 	Model        string
 	Voice        string
 	Instructions string
+	// Background is what the agent knows apart from the conversation: its
+	// system prompt and then the project guidance.
+	Background []string
 	// Speed is the speaking rate, 1 for normal; zero leaves it to the model.
 	Speed float64
 	// Language is an ISO 639-1 hint for transcribing the person.
@@ -141,6 +146,36 @@ type Event struct {
 	startMS, endMS int // place of a caption or clock event on the clock of the service
 }
 
+// startup fits what the model knows from the start into the service. The
+// ChatGPT service has one limit for instructions and chat. There the role and
+// the chat go first, and then each part of Background that still fits as a
+// whole. The agent behind the voice always has all of it.
+func (s Service) startup(config ConversationConfig) ConversationConfig {
+	if s.dialectFor(config.Model) != dialectLive {
+		config.Instructions = strings.Join(append(slices.Clone(config.Background), config.Instructions), "\n\n")
+		config.Background = nil
+		return s.startupHistory(config)
+	}
+	background := config.Background
+	config.Background = nil
+	if s.HistoryBytes == 0 {
+		return s.startupHistory(config)
+	}
+	s.HistoryItems -= 1 + len(background)
+	s.HistoryBytes -= len(config.Instructions) + len(prompt.VoiceEarlierHistory)
+	config = s.startupHistory(config)
+	for _, line := range config.History {
+		s.HistoryBytes -= len(line.Text)
+	}
+	for _, part := range background {
+		if part = prompt.VoiceBackground(part); len(part) <= s.HistoryBytes {
+			s.HistoryBytes -= len(part)
+			config.Background = append(config.Background, part)
+		}
+	}
+	return config
+}
+
 // startupHistory limits only the voice service's view. The complete chat
 // stays with the session. A message-count limit is not a reason to drop
 // history: group older dialogue by speaker in one quoted history item.
@@ -225,7 +260,7 @@ func (c *Client) Converse(ctx context.Context, config ConversationConfig) (Conve
 	}
 	config.Model = c.model(config.Model)
 	config.Voice = c.voice(config.Voice, config.Model)
-	config = c.service.startupHistory(config)
+	config = c.service.startup(config)
 	switch c.service.Wire {
 	case WireRealtime:
 		return c.dialRealtime(ctx, config)

@@ -1,6 +1,9 @@
 package viewmodel
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 
@@ -8,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/agent/provider"
+	"crude/agent/session"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/voicecall"
 	"crude/types/conversation"
@@ -26,7 +30,20 @@ func TestVoiceVisualAcceptance(t *testing.T) {
 	app.AddOrchestrator("voice-visual")
 	app.registerOverlayHandlers()
 	settings := app.ws.AppDefaults()
-	settings.UI.ShowIcons, settings.UI.UseNerdFont = new(false), new(false)
+	settings.Theme.Preset = "midnight"
+	router := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		const sound = `"input_modalities":[{"type":"audio"}],"output_modalities":[{"type":"audio"}],"endpoints":[{"event_schema":"openai_realtime"}]`
+		_, _ = fmt.Fprintf(w, `{"data":[{"id":"example/new-live-1","name":"Example: New Live 1",%s},{"id":"example/new-live-1-mini","name":"Example: New Live 1 Mini",%s}]}`, sound, sound)
+	}))
+	defer router.Close()
+	settings.Accounts = map[string]provider.Account{"router": {
+		ID: "router", Label: "OpenRouter", ProviderID: "openrouter", APIKey: "x",
+		Connection: provider.Template{Name: "OpenRouter", ProviderURL: router.URL + "/api/v1", APIStandard: "openai", AuthType: provider.AuthBearer},
+	}}
+	if os.Getenv("CRUDE_VISUAL_VOICE") == "plain" {
+		settings.UI.ShowIcons, settings.UI.UseNerdFont = new(false), new(false)
+	}
+	wsOf(app).SetBackendConfig(&session.Config{Accounts: settings.Accounts, AccountManager: provider.NewAccountManager(settings.Accounts, nil)}, root)
 	wsOf(app).SetAppDefaults(settings)
 	app.ApplyThemePreset(themePresetFromSettings(settings))
 	app.voice = voiceFeature{seq: 1, activity: voicelink.ActivityConverse, agentID: "voice-visual", status: voicecall.Status{State: voicelink.StateHearing, Heard: "Show the latest changes"}}
@@ -63,11 +80,20 @@ func (v *voiceVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.forceFrame()
 			return v, nil
 		case tea.KeyF2:
+			v.App.voice.call = nil
 			v.App.stopVoice()
 			v.App.openSettingsAt(setting.ScopeApplication, settingsui.PageVoice, "")
 			return v, nil
 		case tea.KeyF3:
 			return v, v.App.chooseVoiceAgent()
+		case tea.KeyF6:
+			call := &v.App.voice
+			call.call, call.replied, call.goodbye.leaving = &voicecall.Call{}, true, true
+			call.status.State, call.status.Said, call.status.Open, call.status.Ready.Account = voicelink.StateLeaving, "Bye, Alex.", true, "OpenRouter"
+			return v, nil
+		case tea.KeyF7:
+			v.App.voice.status.Heard, v.App.voice.status.Open = "", true
+			return v, nil
 		case tea.KeyF9:
 			return v, tea.Quit
 		}

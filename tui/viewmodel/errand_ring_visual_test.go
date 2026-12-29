@@ -3,7 +3,6 @@ package viewmodel
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -22,23 +21,6 @@ func TestErrandRingVisualAcceptance(t *testing.T) {
 	if os.Getenv("CRUDE_VISUAL_ERRAND_RING") != "1" {
 		t.Skip("dedicated sequential native capture")
 	}
-	// testhome isolates Windows Terminal settings. Mirror only the face
-	// selected for this capture in a disposable profile, never the user's.
-	if face := os.Getenv("CRUDE_VISUAL_WT_FACE"); face != "" {
-		profile := t.TempDir()
-		t.Setenv("USERPROFILE", profile)
-		local := filepath.Join(profile, "AppData", "Local")
-		t.Setenv("LOCALAPPDATA", local)
-		dir := filepath.Join(local, "Microsoft", "Windows Terminal")
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		settings := fmt.Sprintf(`{"profiles":[{"guid":%q,"font":{"face":%q}}]}`, os.Getenv("WT_PROFILE_ID"), face)
-		if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(settings), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fileicons.Warm()
 	app, _ := newRealShellApp(t)
 	model := &errandRingVisual{captureShell: captureShell{app}, percent: 72, t: t}
 	model.keepReading()

@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -17,15 +19,28 @@ import (
 // them. Only a final or a handoff, not a successful write, retires the sound.
 type listeningLine struct {
 	*wireConv
-	heard   []int16
-	commits int
+	recordMu sync.Mutex
+	heard    []int16
+	commits  int
 }
 
 func (l *listeningLine) Append(samples []int16) error {
+	l.recordMu.Lock()
+	defer l.recordMu.Unlock()
 	l.heard = append(l.heard, samples...)
 	return nil
 }
-func (l *listeningLine) Commit() error { l.commits++; return nil }
+func (l *listeningLine) Commit() error {
+	l.recordMu.Lock()
+	defer l.recordMu.Unlock()
+	l.commits++
+	return nil
+}
+func (l *listeningLine) received() ([]int16, int) {
+	l.recordMu.Lock()
+	defer l.recordMu.Unlock()
+	return slices.Clone(l.heard), l.commits
+}
 
 func TestTalkCrossesLoss(t *testing.T) {
 	for _, name := range []string{"still-talking", "manual-send-offline", "silent", "too-long", "second-loss", "empty-final", "manual-early-final", "late-final", "late-in-pause", "same-request"} {
@@ -33,7 +48,7 @@ func TestTalkCrossesLoss(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				first := newWireConv()
 				third := &listeningLine{wireConv: newWireConv()}
-				attempts := 0
+				var attempts atomic.Int32
 				second := &listeningLine{wireConv: newWireConv()}
 				online := make(chan struct{})
 				ctx, cancel := context.WithCancel(t.Context())
@@ -44,11 +59,16 @@ func TestTalkCrossesLoss(t *testing.T) {
 					case <-ctx.Done():
 						return nil, ctx.Err()
 					}
-					attempts++
-					if attempts == 1 {
+					if attempts.Add(1) == 1 {
 						return second, nil
 					}
-					return third, nil
+					if name == "second-loss" {
+						return third, nil
+					}
+					// A second dial can also wake when the long outage ends. Only
+					// the first successful connection owns this simulated microphone.
+					<-ctx.Done()
+					return nil, ctx.Err()
 				})
 				defer live.Close()
 				manual := strings.HasPrefix(name, "manual-")
@@ -88,7 +108,14 @@ func TestTalkCrossesLoss(t *testing.T) {
 				finish := func(c *wireConv, words string) {
 					c.events <- Event{Kind: EventHeard, Final: true, Replace: true, Text: words}
 					c.events <- Event{Kind: EventCall, Name: prompt.VoiceDelegateTool, CallID: "work"}
-					advance(time.Second)
+					switch { // an open microphone always sends
+					case c == first && strings.HasPrefix(name, "late-"):
+						speak(7000, 50)
+					case manual:
+						advance(time.Second)
+					default:
+						speak(0, 50)
+					}
 				}
 				speak(0, 20)
 				speak(15000, 12)
@@ -157,8 +184,9 @@ func TestTalkCrossesLoss(t *testing.T) {
 					speak(0, 35)
 				}
 				advance(3 * time.Second)
+				heard, commits := second.received()
 				if name == "silent" || name == "too-long" {
-					if slices.ContainsFunc(second.heard, func(x int16) bool { return x != 0 }) || len(requests) > 1 || len(clips) > 1 {
+					if slices.ContainsFunc(heard, func(x int16) bool { return x != 0 }) || len(requests) > 1 || len(clips) > 1 {
 						t.Fatal("repeated speech or a truncated command")
 					}
 					said := strings.Join(second.log(), " ")
@@ -168,23 +196,26 @@ func TestTalkCrossesLoss(t *testing.T) {
 					return
 				}
 				var got []int16
-				for i := 0; i < len(second.heard); i += audio.FrameSamples {
-					if second.heard[i] != 0 {
-						got = append(got, second.heard[i])
+				for i := 0; i < len(heard); i += audio.FrameSamples {
+					if heard[i] != 0 {
+						got = append(got, heard[i])
 					}
 				}
-				want := append(slices.Repeat([]int16{7000}, 20), slices.Repeat([]int16{8000}, 25)...)
+				begun := 20
+				if late {
+					begun += 50
+				}
+				want := append(slices.Repeat([]int16{7000}, begun), slices.Repeat([]int16{8000}, 25)...)
 				if name == "still-talking" {
 					want = append(want, slices.Repeat([]int16{9000}, 10)...)
 				}
 				if !slices.Equal(got, want) {
 					t.Fatalf("restored %d/%d frames, or out of order: %v", len(got), len(want), got)
 				}
-				if manual && second.commits != 1 {
-					t.Errorf("sent %d turn ends", second.commits)
+				if manual && commits != 1 {
+					t.Errorf("sent %d turn ends", commits)
 				}
 				finish(second.wireConv, "This is the next task.")
-				speak(0, 50)
 				if len(requests) != 2 || requests[0].Ago != 0 || requests[1].Ago < 2*time.Second || requests[1].Request != "This is the next task." || requests[1].Voice != "recording" {
 					t.Fatalf("lost or repeated request: %+v", requests)
 				}
@@ -263,8 +294,9 @@ func TestSpeechInAGapGoesOutAgain(t *testing.T) {
 				}
 				speak(0, 600)
 				var got int
-				for i := 0; i < len(line.heard); i += audio.FrameSamples {
-					if line.heard[i] == 7000 {
+				heard, _ := line.received()
+				for i := 0; i < len(heard); i += audio.FrameSamples {
+					if heard[i] == 7000 {
 						got++
 					}
 				}
@@ -298,7 +330,7 @@ func TestSpeechInAGapGoesOutAgain(t *testing.T) {
 // sentence. The service hears silence and takes the first half for a request.
 func TestHalfASentenceStartsNoWork(t *testing.T) {
 	const half, rest = "How many minutes are", "in three and a half hours?"
-	for name, want := range map[string]string{"goes on": half + "\n" + rest, "was whole": half, "device gone": half} {
+	for name, want := range map[string][]string{"goes on": {half + "\n" + rest}, "was whole": {half}, "a pause before": {half}, "device gone": nil} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				s := startTrace(t, TranscriptionOptions{})
@@ -315,10 +347,17 @@ func TestHalfASentenceStartsNoWork(t *testing.T) {
 				}
 				microphone(false, 150)
 				microphone(true, 60)
+				if name == "a pause before" {
+					microphone(false, 50)
+				}
 				advance(time.Second)
 				s.event(Event{Kind: EventHeard, Text: half, Final: true})
 				s.delegate("early")
 				advance(7 * time.Second)
+				if name == "a pause before" {
+					s.expect(want...)
+					return
+				}
 				s.expect()
 				switch name {
 				case "goes on":
@@ -328,9 +367,253 @@ func TestHalfASentenceStartsNoWork(t *testing.T) {
 				case "was whole":
 					microphone(false, 200)
 				default:
-					advance(micLimit)
+					advance(3 * time.Minute)
 				}
-				s.expect(want)
+				s.expect(want...)
+			})
+		})
+	}
+}
+
+// A page catches up two packets at a time. Never burst into the provider
+// or use arrival time to answer a newer question with older words.
+func TestTalkRestoresBrowserAudioAtCaptureTime(t *testing.T) {
+	for _, before := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			line := &listeningLine{wireConv: newWireConv()}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			up := make(chan voicelink.Up, 32)
+			var request *voicelink.Call
+			go func() {
+				_ = RunRealtime(ctx, line, up, func(m voicelink.Down) error {
+					if m.Call != nil {
+						request = m.Call
+					}
+					return nil
+				}, TranscriptionOptions{PushToTalk: true})
+			}()
+			asked := time.Now().Add(-3 * time.Second)
+			age := time.Second
+			if before {
+				age = 5 * time.Second
+			}
+			for i := range 16 {
+				up <- voicelink.Up{Audio: audio.Bytes(slices.Repeat([]int16{int16(7000 + i)}, audio.FrameSamples)), Age: age - time.Duration(i)*audio.FrameDuration}
+			}
+			up <- voicelink.Up{Commit: true}
+			synctest.Wait()
+			if heard, _ := line.received(); len(heard) != 0 {
+				t.Fatal("recovery burst into the provider")
+			}
+			for i := range 16 {
+				advance(audio.FrameDuration)
+				if heard, _ := line.received(); len(heard) != (i+1)*audio.FrameSamples || heard[i*audio.FrameSamples] != int16(7000+i) {
+					t.Fatalf("frame %d: %d samples", i, len(heard))
+				}
+			}
+			advance(audio.FrameDuration)
+			if _, commits := line.received(); commits != 1 {
+				t.Fatalf("commits %d", commits)
+			}
+			line.events <- Event{Kind: EventHeard, Final: true, Replace: true, Text: "Please use the second choice."}
+			line.events <- Event{Kind: EventCall, Name: prompt.VoiceDelegateTool, CallID: "answer"}
+			advance(time.Second)
+			if request == nil || request.Ago <= 0 || (request.Ago > time.Since(asked)) != before {
+				t.Fatalf("before %v: wrong age at the permission boundary: %+v", before, request)
+			}
+		})
+	}
+}
+
+func TestRestoredAsideCannotAnswerANewerQuestion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		before := time.Now()
+		advance(time.Second)
+		asked := time.Now()
+		advance(time.Second)
+		after := time.Now()
+		advance(time.Second)
+		d := dialogue{turns: []utterance{
+			{Text: "Earlier words", final: true, recovered: before},
+			{Text: "New words", final: true, recovered: after},
+		}}
+		aside := d.asides(0, 2)
+		advance(time.Second)
+		m := aside.message()
+		if m.Aside != "Earlier words\nNew words" || m.AsideAgo <= time.Since(asked) {
+			t.Fatalf("a mixed answer postdates its oldest words: %+v", m)
+		}
+		d.turns[1].aside = false
+		m = d.asides(0, 2).message()
+		if m.Aside != "New words" || m.AsideAgo <= 0 || m.AsideAgo >= time.Since(asked) {
+			t.Fatalf("a newer answer inherited old speech: %+v", m)
+		}
+	})
+}
+
+// A phone sends the sound of a gap with its age, two frames in each period.
+func TestAgedPhoneDelivery(t *testing.T) {
+	for _, scenario := range []string{"cut", "new call", "late-prefix", "complete", "overflow", "dual-gap"} {
+		t.Run(scenario, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				tr := startTrace(t, TranscriptionOptions{})
+				defer tr.stop()
+				prefix, tail := "Change the route to", "the old bridge, not the new crossing."
+				if scenario == "complete" {
+					prefix = "Use the old bridge."
+				}
+				feed := func(voice bool, age time.Duration) {
+					frame := make([]int16, audio.FrameSamples)
+					if voice {
+						frame = sine(audio.FrameSamples)
+					}
+					tr.command(voicelink.Up{Audio: audio.Bytes(frame), Age: age})
+				}
+				quiet := 150
+				if scenario == "new call" {
+					quiet = 15
+				}
+				for range quiet {
+					feed(false, 0)
+					advance(audio.FrameDuration)
+				}
+				for range 45 {
+					feed(true, 0)
+					advance(audio.FrameDuration)
+				}
+				if scenario != "late-prefix" {
+					advance(time.Second)
+					tr.request("prefix", prefix)
+					advance(7 * time.Second)
+				} else {
+					advance(8 * time.Second)
+				}
+				tr.expect()
+				if scenario == "overflow" {
+					advance(24 * time.Second) // the page can no longer keep this turn
+					tr.command(voicelink.Up{WordsLost: true})
+					for range 350 {
+						feed(false, 0)
+						advance(audio.FrameDuration)
+					}
+					tr.expect()
+					return
+				}
+				for i := range 1050 {
+					if i == 4 && scenario == "late-prefix" {
+						tr.request("prefix", prefix)
+					}
+					if i == 100 && scenario == "dual-gap" {
+						advance(2 * time.Second)
+					}
+					age := 8*time.Second - time.Duration(i)*audio.FrameDuration/2
+					if scenario == "dual-gap" && i >= 100 {
+						age += 2 * time.Second
+					}
+					age = max(0, age)
+					feed(scenario != "complete" && i < 65, age)
+					if i == 200 && scenario != "complete" {
+						tr.expect()
+						tr.final("tail", tail)
+					}
+					if i%2 == 1 {
+						advance(audio.FrameDuration)
+					}
+				}
+				for range 300 {
+					feed(false, 0)
+					advance(audio.FrameDuration)
+				}
+				if scenario == "complete" {
+					tr.expect(prefix)
+				} else {
+					tr.expect(prefix + "\n" + tail)
+				}
+			})
+		})
+	}
+}
+
+// A phone lost its connection in "How many minutes are | in three and a half
+// hours?". The service asked "Minutes in what span of time?", and the person
+// heard that after they had said it.
+func TestAnswerToHalfASentenceWaits(t *testing.T) {
+	const half, rest, stale, answer = "How many minutes are", "in three and a half hours?", "Minutes in what span of time?", "Two hundred ten."
+	for _, name := range []string{"goes on", "goes on early", "was whole", "rest is lost"} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var saved []voicelink.Line
+				s := startTrace(t, TranscriptionOptions{Record: func(_ context.Context, lines []voicelink.Line, _ string) error {
+					saved = append(saved, lines...)
+					return nil
+				}})
+				defer s.stop()
+				// The service sends silence too while nobody speaks.
+				run := func(n int, mic, service []int16) {
+					for range n {
+						if mic != nil {
+							s.command(voicelink.Up{Audio: audio.Bytes(mic)})
+						}
+						s.event(Event{Kind: EventAudio, Audio: service})
+						advance(audio.FrameDuration)
+					}
+				}
+				say := func(words string, mic []int16) {
+					s.event(Event{Kind: EventSaid, Text: words})
+					run(75, mic, sine(480))
+					s.event(Event{Kind: EventSaid, Text: words, Final: true, Replace: true})
+					s.event(Event{Kind: EventReplyDone})
+				}
+				silence := make([]int16, 480)
+				run(150, silence, silence)
+				run(60, sine(480), silence)
+				run(40, nil, silence)
+				s.final("", half)
+				before := s.frames
+				if name == "goes on early" { // in the middle of the answer
+					s.event(Event{Kind: EventSaid, Text: stale})
+					run(20, nil, sine(480))
+				} else {
+					say(stale, nil)
+					run(300, nil, silence)
+				}
+				if s.frames != before || len(s.spoken) != 0 {
+					t.Fatalf("played %d frames and %q while the device was gone", s.frames-before, s.spoken)
+				}
+				if name == "was whole" {
+					run(75, silence, silence)
+					run(100, silence, silence)
+					if len(saved) != 2 || saved[1].Text != stale || !slices.Contains(s.spoken, stale) {
+						t.Fatalf("saved %+v, captions %q", saved, s.spoken)
+					}
+					return
+				}
+				if name == "rest is lost" {
+					s.command(voicelink.Up{WordsLost: true})
+					run(75, silence, silence)
+					before = s.frames
+					say("Please say that again.", silence)
+					run(100, silence, silence)
+					if slices.Contains(s.spoken, stale) || !slices.Contains(s.spoken, "Please say that again.") || s.frames-before < 75 {
+						t.Fatalf("captions %q, %d frames", s.spoken, s.frames-before)
+					}
+					return
+				}
+				if name == "goes on early" {
+					run(20, sine(480), sine(480))
+				}
+				run(40, sine(480), silence)
+				s.partial("", rest)
+				run(40, silence, silence)
+				s.final("", rest)
+				before = s.frames
+				say(answer, silence)
+				run(100, silence, silence)
+				want := []voicelink.Line{{Text: half + " " + rest}, {Assistant: true, Text: answer}}
+				if !slices.Equal(saved, want) || slices.Contains(s.spoken, stale) || s.frames-before < 75 {
+					t.Fatalf("saved %+v, captions %q, %d frames", saved, s.spoken, s.frames-before)
+				}
 			})
 		})
 	}

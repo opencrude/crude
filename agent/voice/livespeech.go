@@ -34,6 +34,8 @@ const (
 	liveAsks = 3
 	// liveTail is the silence that stays after a text, as between sentences.
 	liveTail = 200 * time.Millisecond
+	// liveSound is the sound that begins a text without a word of it.
+	liveSound = 500 * time.Millisecond
 	// liveFloor is the level below which a frame is silence, in dBFS.
 	liveFloor = -60
 )
@@ -176,6 +178,9 @@ func (u *liveUtterances) read(ctx context.Context, text string, sink Sink) (rest
 	want := letters(text)
 	var said strings.Builder
 	var held []int16 // silence that belongs to the text if more words follow
+	// A breath after the last text can come now. In one real call it counted as
+	// this text, and then the next one began with these words.
+	var early []int16
 	started := false
 	start := time.NewTimer(liveStart)
 	defer start.Stop()
@@ -211,12 +216,30 @@ func (u *liveUtterances) read(ctx context.Context, text string, sink Sink) (rest
 					return unread(text, said.String()), sinkTail(sink, held)
 				}
 			case EventAudio:
-				if audio.Level(e.Audio) < liveFloor {
+				silent := audio.Level(e.Audio) < liveFloor
+				if !started && (len(early) > 0 || !silent) {
+					if early = append(early, e.Audio...); silent {
+						held = append(held, e.Audio...)
+					} else {
+						held = nil
+					}
+					if audio.Duration(len(held), audio.LinkRate) >= liveQuiet {
+						early, held = nil, nil
+					}
+					if started = len(early) > 0 && (len(letters(said.String())) > 0 || audio.Duration(len(early), audio.LinkRate) >= liveSound); started {
+						if err := sink(early, audio.LinkRate); err != nil {
+							return "", err
+						}
+						held = nil
+					}
+					continue
+				}
+				if silent {
 					if !started {
 						continue
 					}
 					held = append(held, e.Audio...)
-					quiet := time.Duration(len(held)) * time.Second / audio.LinkRate
+					quiet := audio.Duration(len(held), audio.LinkRate)
 					if quiet >= livePause || quiet >= liveQuiet && len(letters(said.String())) >= len(want) {
 						rest := unread(text, said.String())
 						if rest == "" {
@@ -229,7 +252,6 @@ func (u *liveUtterances) read(ctx context.Context, text string, sink Sink) (rest
 					}
 					continue
 				}
-				started = true
 				if err := sink(append(held, e.Audio...), audio.LinkRate); err != nil {
 					return "", err
 				}

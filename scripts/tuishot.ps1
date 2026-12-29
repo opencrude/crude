@@ -936,6 +936,7 @@ try {
 set "NO_COLOR="
 set "NO_COLOUR="
 set "CLICOLOR="
+set "CRUDE_TUISHOT=1"
 set "COLORTERM=truecolor"
 set "TERM=xterm-256color"
 cd /d "$CrudeCwd" || exit /b 1

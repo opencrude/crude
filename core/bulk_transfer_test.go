@@ -161,7 +161,7 @@ func TestBulkUploadRejectsReplayAndDigestWithoutPublication(t *testing.T) {
 			defer close(done)
 			stream, err := server.AcceptStream(ctx)
 			if err == nil {
-				connection.serveStream(ctx, stream)
+				connection.serveStream(ctx, server, stream)
 			}
 		}()
 		in := coreprotocol.ReferenceUploadCommand{SessionID: "bulk-session", Purpose: coreprotocol.ReferenceUploadCreate, Size: 3, Digest: contentDigest([]byte("yes")), Create: &coreprotocol.ReferenceCreateRequest{Kind: sessiondb.KindPastedTextFile}}
@@ -227,7 +227,7 @@ func TestBulkStalledReaderDoesNotBlockInput(t *testing.T) {
 			if err != nil {
 				return
 			}
-			go connection.serveStream(ctx, s)
+			go connection.serveStream(ctx, server, s)
 		}
 	}()
 	bulk, err := peer.OpenStream(ctx, corewire.ClassBulk)

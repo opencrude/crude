@@ -1209,7 +1209,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	m.composer.input.SetSpinFrame(spinFrame)
 	m.sampleVoiceLevels(now)
 	m.tellVoiceWork(now)
-	pauseCmd := m.checkPause(now)
+	pauseCmd := tea.Batch(m.checkPause(now), m.checkGoodbye(now))
 	m.refreshSessionBackgroundJobs(now)
 	m.drainLSPDiagnostics()
 	m.syncWorkspacePanels()
@@ -1965,6 +1965,12 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyVoiceAnswer(msg)
 	case voiceStopMsg:
 		cmds = append(cmds, m.applyVoiceStop(msg))
+	case voiceGoodbyeMsg:
+		cmds = append(cmds, m.applyGoodbye(msg))
+	case voiceLeaveMsg:
+		if msg.seq == m.voice.seq {
+			m.leaveCall()
+		}
 	case voiceNeedlessMsg:
 		cmds = append(cmds, m.applyNeedlessWork(msg))
 	case voiceMissedMsg:
@@ -2198,6 +2204,22 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 			return settingsui.OpenRouterDirectoryMsg{Target: msg.Target, Generation: msg.Generation, Directory: directory, Failed: err != nil}
 		}))
 	case settingsui.OpenRouterDirectoryMsg:
+		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
+	case settingsui.FetchVoiceModelsMsg:
+		host, ok := m.ws.(shellport.VoiceHost)
+		if m.settingsOwner(msg.Target) == nil || !ok {
+			break
+		}
+		request := msg
+		cmds = append(cmds, m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+			models, err := host.VoiceModels(ctx, request.AccountID, request.Kind)
+			answer := settingsui.VoiceModelsMsg{Target: request.Target, AccountID: request.AccountID, Kind: request.Kind, Generation: request.Generation, Models: models}
+			if err != nil {
+				answer.Problem = modelListProblem(err)
+			}
+			return answer
+		}))
+	case settingsui.VoiceModelsMsg:
 		cmds = append(cmds, m.applyRemoteSettingsMessage(msg.Target, msg))
 	case settingsui.FetchModelsMsg:
 		if m.settingsOwner(msg.Target) == nil {

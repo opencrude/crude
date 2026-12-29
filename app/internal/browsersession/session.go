@@ -23,6 +23,8 @@ type Config struct {
 	Size            termstream.Size
 	// Resume opens the workspace that was used last instead of the choice.
 	Resume bool
+	// Call is the conversation still open on this page, if any.
+	Call string
 }
 
 // Events receives what a session learns. Calls come from the
@@ -55,7 +57,8 @@ type Events interface {
 }
 
 // maxQueuedAudio is how much device audio may wait for the link (about a
-// second). Audio is live: a period that cannot go soon is dropped.
+// second). Only one-shot devices can drop stale sound. Talk has its own
+// bounded window and cannot skip a numbered period.
 const maxQueuedAudio = 48 << 10
 
 // maxQueuedInput bounds input that the link has not yet taken. A paste
@@ -183,7 +186,7 @@ func (s *Session) serve(parent, ctx context.Context, conn io.ReadWriteCloser) (t
 	s.mu.Lock()
 	size := s.size
 	s.mu.Unlock()
-	if err := stream.Write(termstream.KindHello, termstream.EncodeHello(termstream.Hello{Version: termstream.Version, Size: size, Resume: s.config.Resume})); err != nil {
+	if err := stream.Write(termstream.KindHello, termstream.EncodeHello(termstream.Hello{Version: termstream.Version, Size: size, Resume: s.config.Resume, Call: s.config.Call})); err != nil {
 		return termstream.Close{}, err
 	}
 	s.events.Connected()
@@ -401,15 +404,16 @@ func (s *Session) Event(e termstream.Event) {
 }
 
 // Audio sends one period of the page's sound devices (a KindAudio
-// payload). A period that would wait behind a busy link is dropped.
+// payload). Talk controls and numbered periods must arrive in order.
 func (s *Session) Audio(p []byte) {
-	if _, err := termstream.DecodeAudio(p); err != nil {
+	in, err := termstream.DecodeAudio(p)
+	if err != nil {
 		return
 	}
 	s.mu.Lock()
 	busy := s.queued+len(p) > maxQueuedAudio
 	s.mu.Unlock()
-	if !busy {
+	if !busy || in.Kind == termstream.AudioPeriod || in.Kind == termstream.AudioBack || in.Kind == termstream.AudioFailed {
 		s.enqueue(termstream.KindAudio, append([]byte(nil), p...))
 	}
 }

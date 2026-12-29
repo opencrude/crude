@@ -100,6 +100,35 @@ func TestLiveSpeechEndsWithTheWordsNotTheTurn(t *testing.T) {
 	})
 }
 
+// A breath at the end of a text can come after the text counts as read. It is
+// not the next text: that one was then lost, and came before the one after it.
+func TestLiveSpeechIgnoresTheBreathOfTheLastText(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var asked []string
+		u, _ := narrators(func(n *narrator, text string) {
+			asked = append(asked, text)
+			if len(asked) == 2 {
+				n.sound(60*time.Millisecond, 3000)
+				n.events <- Event{Kind: EventSaid, Text: asked[0], Final: true}
+				n.events <- Event{Kind: EventReplyDone}
+				n.sound(2*time.Second, 0)
+			}
+			n.speak(text)
+			n.sound(400*time.Millisecond, 0)
+		})
+		defer u.Close()
+		for _, text := range []string{"First text.", "Second text.", "Third text."} {
+			if sound, want := say(t, u, text), time.Second+liveTail; sound != want {
+				t.Errorf("%q has %v of sound, want %v", text, sound, want)
+			}
+		}
+		if len(asked) != 3 {
+			t.Errorf("asked %q", asked)
+		}
+		time.Sleep(5 * time.Second)
+	})
+}
+
 // The model said only "So," for "So, how is it going?", and the short file
 // counted as complete.
 func TestLiveSpeechAsksForTheEndOfAText(t *testing.T) {

@@ -202,7 +202,7 @@ func TestVoiceLiveSteersRunningAgent(t *testing.T) {
 			}
 			switch event.Type {
 			case "session.update":
-				for _, f := range []string{`{"type":"conversation.item.input_audio_transcription.completed","item_id":"greeting","transcript":"My example color is violet."}`, `{"type":"response.output_audio_transcript.done","item_id":"response","transcript":"Violet it is."}`, `{"type":"response.done"}`} {
+				for _, f := range []string{`{"type":"session.updated"}`, `{"type":"conversation.item.input_audio_transcription.completed","item_id":"greeting","transcript":"My example color is violet."}`, `{"type":"response.output_audio_transcript.done","item_id":"response","transcript":"Violet it is."}`, `{"type":"response.done"}`} {
 					if conn.Write(r.Context(), websocket.MessageText, []byte(f)) != nil {
 						return
 					}
@@ -484,7 +484,7 @@ func checkDirectVoice(t *testing.T, mode string) {
 		}
 		defer func() { _ = c.CloseNow() }()
 		write := func(event string) bool { return c.Write(r.Context(), websocket.MessageText, []byte(event)) == nil }
-		if _, _, err = c.Read(r.Context()); err != nil {
+		if _, _, err = c.Read(r.Context()); err != nil || c.Write(r.Context(), websocket.MessageText, []byte(`{"type":"session.updated"}`)) != nil {
 			return
 		}
 		// Do not return a transcript until *that* recording has reached
@@ -613,7 +613,7 @@ func TestVoiceSteeringAcrossToolCheckpoint(t *testing.T) {
 			return
 		}
 		defer func() { _ = c.CloseNow() }()
-		if _, _, err = c.Read(r.Context()); err != nil {
+		if _, _, err = c.Read(r.Context()); err != nil || c.Write(r.Context(), websocket.MessageText, []byte(`{"type":"session.updated"}`)) != nil {
 			return
 		}
 		ready <- c

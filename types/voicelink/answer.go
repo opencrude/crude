@@ -26,6 +26,8 @@ type Question struct {
 	// Handed asks if the words need the agent, although the voice handed them
 	// over.
 	Handed bool `json:"handed,omitempty"`
+	// Leaving asks if the words end the call.
+	Leaving bool `json:"leaving,omitempty"`
 }
 
 // Choice is one answer to a permission request.
@@ -53,4 +55,7 @@ type Answer struct {
 	// Agent means that the words need the agent. Reply then tells the person
 	// that the agent looks into it.
 	Agent bool `json:"agent,omitempty"`
+	// Leave means that the call must end now. With Agent the words also hold
+	// work.
+	Leave bool `json:"leave,omitempty"`
 }

@@ -41,7 +41,7 @@ func (l *loopback) Close() error {
 func TestDuplexPlaysAndStops(t *testing.T) {
 	var mu sync.Mutex
 	heard := 0
-	d, err := New(func(Mode) (Backend, error) { return &loopback{}, nil }, Both, func(s []int16, _ int64) {
+	d, err := New(func(Mode) (Backend, error) { return &loopback{}, nil }, Both, func(s []int16, _ int64, _ time.Time) {
 		mu.Lock()
 		heard += len(s)
 		mu.Unlock()
@@ -74,7 +74,7 @@ func TestDuplexPlaysAndStops(t *testing.T) {
 }
 
 func TestPlaybackOpensNoMicrophone(t *testing.T) {
-	d, err := New(func(Mode) (Backend, error) { return &loopback{}, nil }, Playback, func([]int16, int64) { t.Error("capture called for Playback") })
+	d, err := New(func(Mode) (Backend, error) { return &loopback{}, nil }, Playback, func([]int16, int64, time.Time) { t.Error("capture called for Playback") })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func (*clocked) Close() error { return nil }
 func TestConversationHearsInterruptionNotPlayback(t *testing.T) {
 	b := &clocked{}
 	frames := make(chan []int16, 1)
-	d, err := New(func(Mode) (Backend, error) { return b, nil }, Both, func(s []int16, _ int64) { frames <- append([]int16(nil), s...) })
+	d, err := New(func(Mode) (Backend, error) { return b, nil }, Both, func(s []int16, _ int64, _ time.Time) { frames <- append([]int16(nil), s...) })
 	if err != nil {
 		t.Fatal(err)
 	}

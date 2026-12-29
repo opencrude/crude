@@ -1,11 +1,13 @@
 package voice
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -59,8 +61,10 @@ type realtime struct {
 	socket, media life
 	// emitMu orders event delivery from several goroutines (the socket
 	// reader and a WebRTC media track) against closing the channel.
-	emitMu sync.RWMutex
-	sealed bool
+	emitMu     sync.RWMutex
+	sealed     bool
+	settled    chan error // the answer to the settings of a new call
+	settleOnce sync.Once
 	// heardTags and saidTags keep notes about sounds out of the captions.
 	heardTags, saidTags soundTags
 }
@@ -68,12 +72,12 @@ type realtime struct {
 func (c Client) dialRealtime(ctx context.Context, config ConversationConfig) (Conversation, error) {
 	// Override only this call. A gateway can also serve ordinary GA models.
 	c.service.Dialect = c.service.dialectFor(config.Model)
-	if c.service.Dialect == dialectDuplex {
-		if config.Manual {
-			return nil, PlainError("This model needs hands-free voice. Choose hands-free or another model in Settings > Voice.")
-		}
-		// This dialect has no conversation.item.create for prior messages.
-		// Quote the two roles in its one setup instead of dropping the chat.
+	if c.service.Dialect == dialectDuplex && config.Manual {
+		return nil, PlainError("This model needs hands-free voice. Choose hands-free or another model in Settings > Voice.")
+	}
+	if c.service.Dialect == dialectDuplex || c.service.QuotesHistory {
+		// The duplex dialect has no conversation.item.create for prior
+		// messages. Quote both roles in the setup instead of dropping the chat.
 		var history prompt.VoiceDialogue
 		for _, line := range config.History {
 			history.Add(line.Assistant, line.Text)
@@ -98,8 +102,46 @@ func (c Client) dialRealtime(ctx context.Context, config ConversationConfig) (Co
 			return nil, err
 		}
 	}
+	r.settled = make(chan error, 1)
 	go r.read(conn)
+	if err := r.accepted(ctx); err != nil {
+		_ = r.Close()
+		return nil, err
+	}
 	return r, nil
+}
+
+// settleLimit is how long the settings of a call can take. Real services answer
+// in less than half a second, and some gateways never do. It must be shorter
+// than secondCall.
+const settleLimit = 2 * time.Second
+
+// accepted waits until the service took the settings of the call. OpenRouter
+// opens a call, refuses the settings for one part of them, and then goes on
+// without instructions and tools.
+func (r *realtime) accepted(ctx context.Context) error {
+	select {
+	case err := <-r.settled:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(settleLimit):
+		r.settle(nil)
+		return nil
+	}
+}
+
+// settle keeps the first answer to the settings and is false for later ones.
+func (r *realtime) settle(err error) bool {
+	if r.settled == nil {
+		return false
+	}
+	first := false
+	r.settleOnce.Do(func() {
+		first = true
+		r.settled <- err
+	})
+	return first
 }
 
 // realtimeSocket opens the protocol's WebSocket with the account's
@@ -281,7 +323,10 @@ func (c *Client) realtimeSession(config ConversationConfig) map[string]any {
 	if transcription != nil {
 		input["transcription"] = transcription
 	}
-	output := map[string]any{"format": map[string]any{"type": "audio/pcm", "rate": realtimeRate}, "voice": config.Voice}
+	output := map[string]any{"format": map[string]any{"type": "audio/pcm", "rate": realtimeRate}}
+	if config.Voice != "" {
+		output["voice"] = config.Voice
+	}
 	if config.Speed != 0 {
 		output["speed"] = config.Speed
 	}
@@ -493,6 +538,7 @@ func (r *realtime) read(conn *websocket.Conn) {
 		if closed {
 			reason = nil
 		}
+		r.settle(cmp.Or(reason, io.ErrUnexpectedEOF))
 		r.seal(Event{Kind: EventClosed, Err: reason})
 	}()
 	for {
@@ -530,6 +576,8 @@ func (r *realtime) handle(data []byte) {
 		return
 	}
 	switch e.Type {
+	case "session.updated":
+		r.settle(nil)
 	case "response.created":
 		r.mu.Lock()
 		r.active = true
@@ -587,7 +635,7 @@ func (r *realtime) handle(data []byte) {
 	case "response.function_call_arguments.done":
 		r.emit(Event{Kind: EventCall, CallID: e.CallID, Name: e.Name, Arguments: e.Arguments, ItemID: e.ItemID})
 	case "error":
-		if code, msg := realtimeError(e.Error); code != "response_cancel_not_active" {
+		if code, msg := realtimeError(e.Error); code != "response_cancel_not_active" && !r.settle(&RefusedError{Message: msg}) {
 			r.emit(Event{Kind: EventError, Err: errors.New("the voice model reported: " + msg)})
 		}
 	}

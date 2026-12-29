@@ -33,11 +33,12 @@ import (
 
 // voiceService is a live speech service that says all it is told.
 type voiceService struct {
-	mu    sync.Mutex
-	told  []string
-	ready chan *websocket.Conn
-	conn  *websocket.Conn
-	reads atomic.Pointer[providersim.Gate] // holds the reading of answered words
+	mu     sync.Mutex
+	told   []string
+	ready  chan *websocket.Conn
+	conn   *websocket.Conn
+	reads  atomic.Pointer[providersim.Gate] // holds the reading of answered words
+	leaves atomic.Pointer[providersim.Gate] // holds the reading of a goodbye
 	// microphone takes the sound of the person. A recording that comes back for
 	// its text has all of missedWork.
 	microphone *voiceTestDevice
@@ -50,15 +51,15 @@ func (s *voiceService) speaks(d time.Duration) (arrived func() bool) {
 	for i := range frame {
 		frame[i] = int16(7000 * (1 - 2*(i/40%2)))
 	}
-	for range 15 {
-		s.microphone.process(silence, slices.Clone(silence))
+	hear := func(count int, sound []int16) {
+		for range count {
+			s.microphone.process(silence, slices.Clone(sound))
+			time.Sleep(time.Millisecond) // the device drops sound that comes in one piece
+		}
 	}
-	for range audio.SamplesIn(d, audio.LinkRate) / audio.FrameSamples {
-		s.microphone.process(silence, slices.Clone(frame))
-	}
-	for range 25 {
-		s.microphone.process(silence, slices.Clone(silence))
-	}
+	hear(15, silence)
+	hear(audio.SamplesIn(d, audio.LinkRate)/audio.FrameSamples, frame)
+	hear(25, silence)
 	last, since := s.sounds.Load(), time.Now()
 	return func() bool {
 		if now := s.sounds.Load(); now != last {
@@ -119,7 +120,7 @@ func (s *voiceService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = c.CloseNow() }()
-	if _, _, err = c.Read(r.Context()); err != nil {
+	if _, _, err = c.Read(r.Context()); err != nil || c.Write(r.Context(), websocket.MessageText, []byte(`{"type":"session.updated"}`)) != nil {
 		return
 	}
 	s.ready <- c
@@ -171,6 +172,14 @@ func liveCallOn(t *testing.T, root string, wire providersim.Wire, standard strin
 	t.Cleanup(live.Close)
 	server := providersim.New(t)
 	server.Respond(func(r providersim.Request) providersim.Turn {
+		if asksForGoodbye(r) {
+			_, said, _ := strings.Cut(allText(r), `"said":`)
+			turn := simulatedAnswer(fmt.Sprintf(`{"leave":%t,"agent":%t}`, strings.Contains(said, `goodbye"`) || strings.Contains(said, `goodbye."`), strings.Contains(said, "Commit it")))
+			if gate := service.leaves.Load(); gate != nil {
+				turn = turn.WithGate(gate)
+			}
+			return turn
+		}
 		if asksForNeedlessWork(r) {
 			return simulatedAnswer(fmt.Sprintf(`{"agent":%t}`, !strings.Contains(allText(r), `"said":"`+smallTalk)))
 		}
@@ -937,6 +946,11 @@ func TestOneVoiceSpeaksForAnotherAgent(t *testing.T) {
 
 // asksForStop is the question if spoken words stop the running work.
 func asksForStop(r providersim.Request) bool { return strings.Contains(allText(r), `"work":`) }
+
+// asksForGoodbye tells the reading that finds the end of a call.
+func asksForGoodbye(r providersim.Request) bool {
+	return strings.Contains(allText(r), `"leaving":true`)
+}
 
 // asksForNeedlessWork is the question if words that the live model handed over
 // need the agent.

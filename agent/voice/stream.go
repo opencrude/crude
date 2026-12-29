@@ -121,7 +121,7 @@ func RunTranscription(ctx context.Context, c *Client, options TranscriptionOptio
 		defer cancel()
 		for m := range inputs(ctx, up) {
 			if len(m.Audio) > 0 {
-				l.hear(audio.Samples(m.Audio))
+				l.hear(audio.Samples(m.Audio), m.Age)
 			}
 			if m.Flush || m.Commit {
 				l.end()
@@ -158,7 +158,7 @@ func RunListen(ctx context.Context, c *Client, options TranscriptionOptions, sav
 				clip.Samples = append(clip.Samples, samples...)
 			}
 			if l != nil {
-				l.hear(samples)
+				l.hear(samples, 0)
 			}
 		}
 		if m.Flush {
@@ -246,10 +246,13 @@ func RunRelay(ctx context.Context, c *Client, u Utterances, options Transcriptio
 		}
 	}
 	l := newListener(ctx, c, options, down, interrupt)
-	l.conversation = func(heard *voicelink.Text, clip audio.Clip) error {
+	l.conversation = func(heard *voicelink.Text, clip audio.Clip, restored time.Time) error {
 		m := voicelink.Down{Heard: heard, State: voicelink.StateListening}
 		if text := strings.TrimSpace(heard.Text); text != "" {
 			m.Call = &voicelink.Call{Request: text}
+			if !restored.IsZero() {
+				m.Call.Ago = time.Since(restored)
+			}
 			if options.Keep != nil {
 				m.Call.Voice = options.Keep(ctx, clip)
 			}
@@ -259,8 +262,12 @@ func RunRelay(ctx context.Context, c *Client, u Utterances, options Transcriptio
 	go func() {
 		defer cancel()
 		for m := range inputs(ctx, up) {
+			if m.WordsLost {
+				l.drop()
+				_ = down(voicelink.Down{Notice: "The connection was lost. Please repeat what you said."})
+			}
 			if len(m.Audio) > 0 {
-				l.hear(audio.Samples(m.Audio))
+				l.hear(audio.Samples(m.Audio), m.Age)
 			}
 			if m.Commit {
 				l.end()
@@ -347,6 +354,9 @@ func RunRealtime(ctx context.Context, conv Conversation, up <-chan voicelink.Up,
 				err = conv.Note(prompt.VoiceTyped(m.Typed))
 			case m.Tell != "":
 				err = conv.Note(prompt.VoiceAgentProgress(m.Tell, options.speech.start, time.Now()))
+			case m.WordsLost:
+				options.pending.forget() // before the sound that follows
+				fallthrough
 			default:
 				select {
 				case control <- m:
@@ -554,29 +564,38 @@ type listener struct {
 	options      TranscriptionOptions
 	down         Down
 	onStart      func()
-	conversation func(*voicelink.Text, audio.Clip) error
+	conversation func(*voicelink.Text, audio.Clip, time.Time) error
 
-	mu      sync.Mutex
-	segment *audio.Segmenter
-	closed  bool    // no more turns follow
-	held    []int16 // push-to-talk audio of the current turn
-	turns   chan []int16
-	count   int
+	mu       sync.Mutex
+	segment  *audio.Segmenter
+	closed   bool    // no more turns follow
+	held     []int16 // push-to-talk audio of the current turn
+	restored time.Time
+	turns    chan listenerTurn
+	count    int
 }
 
 func newListener(ctx context.Context, c *Client, options TranscriptionOptions, down Down, onStart func()) *listener {
 	return &listener{
 		ctx: ctx, client: c, options: options, down: down, onStart: onStart,
 		segment: audio.NewSegmenter(audio.LinkRate, options.Turns),
-		turns:   make(chan []int16, 16),
+		turns:   make(chan listenerTurn, 16),
 	}
 }
 
-func (l *listener) hear(samples []int16) {
+type listenerTurn struct {
+	samples  []int16
+	restored time.Time
+}
+
+func (l *listener) hear(samples []int16, age time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.closed {
 		return
+	}
+	if age > 0 && l.restored.IsZero() && audio.Level(samples) > audio.SpeechFloor {
+		l.restored = time.Now().Add(-min(age, 2*time.Minute))
 	}
 	if l.options.PushToTalk {
 		if len(l.held) == 0 {
@@ -597,6 +616,7 @@ func (l *listener) hear(samples []int16) {
 		}
 		if segment.Ended {
 			if segment.Dropped {
+				l.restored = time.Time{}
 				_ = l.down(voicelink.Down{State: voicelink.StateListening})
 			} else {
 				l.queue(segment.Audio)
@@ -637,6 +657,7 @@ func (l *listener) drop() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.held = nil
+	l.restored = time.Time{}
 	l.segment.Cancel()
 	_ = l.down(voicelink.Down{State: voicelink.StateListening})
 }
@@ -646,7 +667,8 @@ func (l *listener) drop() {
 // waiting, since dropping speech would lose what they said.
 func (l *listener) queue(turn []int16) {
 	select {
-	case l.turns <- turn:
+	case l.turns <- listenerTurn{samples: turn, restored: l.restored}:
+		l.restored = time.Time{}
 	case <-l.ctx.Done():
 	}
 }
@@ -666,7 +688,7 @@ func (l *listener) run(ctx context.Context) error {
 				return err
 			}
 			req := l.options.Request
-			req.Audio = audio.Clip{Samples: turn, Rate: audio.LinkRate}
+			req.Audio = audio.Clip{Samples: turn.samples, Rate: audio.LinkRate}
 			t, err := l.client.Transcribe(ctx, req, func(text string) {
 				_ = l.down(voicelink.Down{Heard: &voicelink.Text{Text: text, Replace: true, ItemID: item}})
 			})
@@ -681,7 +703,7 @@ func (l *listener) run(ctx context.Context) error {
 			}
 			heard := &voicelink.Text{Text: t.Text, Final: true, Replace: true, ItemID: item}
 			if l.conversation != nil {
-				if err := l.conversation(heard, req.Audio); err != nil {
+				if err := l.conversation(heard, req.Audio, turn.restored); err != nil {
 					return err
 				}
 				continue

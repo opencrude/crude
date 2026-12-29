@@ -101,9 +101,9 @@ func (d *dialogue) add(e Event) error {
 		t.active = true
 	case e.Final && e.Text == "": // a final marker alone does not erase the deltas
 	case e.Replace:
-		// With no item IDs, a late final can cover only a prefix of the
-		// already received text. Retain the continuation, not a shorter echo.
-		if !e.Final || e.ItemID != "" || !strings.HasPrefix(strings.TrimSpace(t.Text), strings.TrimSpace(e.Text)) {
+		// With no item IDs, a final can cover only a part of the already
+		// received text. Retain the rest, not a shorter echo.
+		if !e.Final || e.ItemID != "" || !partOf(e.Text, t.Text) {
 			t.Text = e.Text
 		}
 	default:
@@ -405,6 +405,25 @@ func (d *dialogue) unended() bool {
 	return open && d.waiting == ""
 }
 
+// discard makes no request of the words that wait for an answer, also not of a
+// late final of them. They stay in the chat. It returns the call of the model
+// for them, or nothing.
+func (d *dialogue) discard() (address string) {
+	if address = d.address(); address == ownRequest {
+		address = ""
+	}
+	first, end := d.span()
+	for i := first; i < end; i++ {
+		t := &d.turns[i]
+		if !t.final && t.id != "" {
+			d.remember("item:" + t.id)
+		}
+		t.final, t.active, t.settled, t.aside, t.address, t.recording = true, false, true, true, "", nil
+	}
+	d.waiting, d.answered = "", true
+	return address
+}
+
 func (d *dialogue) active() bool {
 	return slices.ContainsFunc(d.turns[d.cut:], func(t utterance) bool { return t.active })
 }
@@ -535,27 +554,46 @@ func (d *dialogue) exchange() ([]voicelink.Line, audio.Clip) {
 	return lines, d.clip(start, end)
 }
 
+// A spokenAside keeps the original time of the oldest restored turn.
+// A direct reply can reach the shell before a hand-off of the same words.
+type spokenAside struct {
+	words string
+	at    time.Time
+}
+
+func (a spokenAside) message() voicelink.Down {
+	m := voicelink.Down{Aside: a.words}
+	if !a.at.IsZero() {
+		m.AsideAgo = time.Since(a.at)
+	}
+	return m
+}
+
 // answering returns the finished words that the live model answers by itself.
 // It is empty until its reply begins, and then again after the first time.
-func (d *dialogue) answering() string {
+func (d *dialogue) answering() spokenAside {
 	first, end := d.latest()
 	if first == end || end == len(d.turns) || d.turns[first].address != "" ||
 		slices.ContainsFunc(d.turns[first:end], func(t utterance) bool { return !t.final }) {
-		return ""
+		return spokenAside{}
 	}
 	return d.asides(first, end)
 }
 
 // asides returns, once, what the person said in the turns from first to end.
-func (d *dialogue) asides(first, end int) string {
+func (d *dialogue) asides(first, end int) spokenAside {
 	var words []string
+	var at time.Time
 	for i := first; i < end; i++ {
 		if t := &d.turns[i]; !t.Assistant && !t.aside && worded(t.Text) {
 			t.aside = true
 			words = append(words, voicelink.Tidy(t.Text))
+			if !t.recovered.IsZero() && (at.IsZero() || t.recovered.Before(at)) {
+				at = t.recovered
+			}
 		}
 	}
-	return strings.Join(words, "\n")
+	return spokenAside{words: strings.Join(words, "\n"), at: at}
 }
 
 // worded reports if a line has words. A live model that stops at once can leave
@@ -576,6 +614,16 @@ func (o TranscriptionOptions) record(ctx context.Context, lines []voicelink.Line
 		ref = o.Keep(saveCtx, clip)
 	}
 	return o.Record(saveCtx, lines, ref)
+}
+
+// hangUp ends all captions when the person ends the call. The chat gets what was
+// heard so far: the last word of a call is often a goodbye.
+func (d *dialogue) hangUp() {
+	for i := d.cut; i < len(d.turns); i++ {
+		if t := &d.turns[i]; !t.Assistant && strings.TrimSpace(t.Text) != "" {
+			t.final, t.active = true, false
+		}
+	}
 }
 
 // No more captions can arrive for this connection. Leave any outstanding

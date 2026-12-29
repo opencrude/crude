@@ -1,11 +1,14 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"crude/agent/prompt"
@@ -27,11 +30,9 @@ type VoicePlan struct {
 	language  string
 	agentName string
 	dialogue  *session.Session
-	// Exactly one of realtime, speech (alone) and transcription (alone or
-	// with speech, for a relay conversation) is set.
-	realtime *voice.Choice
-	// reread has the recording of a turn that the live service lost in part.
-	reread        *voice.Choice
+	// ways to hold a conversation, the first choice first.
+	ways []conversationWay
+	// speech or transcription is set for the other activities.
 	speech        *voice.Choice
 	transcription *voice.Choice
 	connector     voiceConnector
@@ -39,6 +40,12 @@ type VoicePlan struct {
 	// keep stores a spoken turn for an agent that can hear. It runs off the
 	// owner goroutine.
 	keep func(context.Context, audio.Clip) string
+}
+
+type conversationWay struct {
+	voice.Plan
+	// reread has the recording of a turn that the live service lost in part.
+	reread *voice.Choice
 }
 
 // VoiceActivity is an opened voice activity: what the device is told runs
@@ -73,6 +80,7 @@ func (w *Workspace) PlanVoice(start voicelink.Start) (VoicePlan, error) {
 		if err != nil {
 			return VoicePlan{}, err
 		}
+		choice.Fit(session.NameSounds(w.AgentNameFor(start.AgentID)))
 		plan.speech = &choice
 	case voicelink.ActivityTranscribe:
 		choice, err := voice.Choose(voice.Transcription, voice.Overlay(settings.Transcription, start.Route), accounts, preferred, now)
@@ -92,20 +100,26 @@ func (w *Workspace) PlanVoice(start voicelink.Start) (VoicePlan, error) {
 			settings.Turns = setting.VoiceTurnsPushToTalk
 		}
 		settings.Conversation = voice.Overlay(settings.Conversation, start.Route)
-		choices, err := voice.ChooseConversation(settings, accounts, preferred, now)
+		choices, err := voice.ConversationPlans(settings, accounts, preferred, now)
 		if err != nil {
 			return VoicePlan{}, err
 		}
-		plan.realtime, plan.transcription, plan.speech = choices.Realtime, choices.Transcription, choices.Speech
-		if live := plan.realtime; live != nil {
-			// The speech goes to the service that has it already, or to the one
-			// that the person chose.
-			choice, err := voice.Choose(voice.Transcription, settings.Transcription, accounts, live.AccountID, now)
-			if err == nil && (choice.AccountID == live.AccountID || settings.Transcription.AccountID != "") {
-				plan.reread = &choice
-			}
-		}
 		plan.agentName = w.AgentNameFor(start.AgentID)
+		sounds := session.NameSounds(plan.agentName)
+		for _, choice := range choices {
+			choice.Realtime.Fit(sounds)
+			choice.Speech.Fit(sounds)
+			way := conversationWay{Plan: choice}
+			if live := choice.Realtime; live != nil {
+				// The speech goes to the service that has it already, or to the one
+				// that the person chose.
+				hearing, err := voice.Choose(voice.Transcription, settings.Transcription, accounts, live.AccountID, now)
+				if err == nil && (hearing.AccountID == live.AccountID || settings.Transcription.AccountID != "") {
+					way.reread = &hearing
+				}
+			}
+			plan.ways = append(plan.ways, way)
+		}
 		if owner := w.SessionForAgent(start.AgentID); owner != nil {
 			backend := w.BackendSession(owner.SessionID)
 			if owner.AgentID == start.AgentID {
@@ -171,24 +185,20 @@ func (p VoicePlan) open(ctx context.Context) (VoiceActivity, error) {
 		}, nil
 	}
 	switch {
-	case p.realtime != nil:
-		return p.openRealtime(ctx)
+	case len(p.ways) > 0:
+		return p.openConversation(ctx, transcription)
 	case p.transcription != nil:
 		client, err := p.connector.client(*p.transcription)
 		if err != nil {
 			return VoiceActivity{}, err
 		}
 		transcription.Request.Model = p.transcription.Model
-		if p.start.Activity == voicelink.ActivityTranscribe {
-			return VoiceActivity{
-				Ready: readyFor(*p.transcription),
-				Run: func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error {
-					return voice.RunTranscription(ctx, client, transcription, up, down)
-				},
-			}, nil
-		}
-		transcription.Keep = p.keep
-		return p.openRelay(ctx, client, transcription)
+		return VoiceActivity{
+			Ready: readyFor(*p.transcription),
+			Run: func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error {
+				return voice.RunTranscription(ctx, client, transcription, up, down)
+			},
+		}, nil
 	case p.speech != nil:
 		utterances, err := p.connector.utterances(ctx, *p.speech)
 		if err != nil {
@@ -264,8 +274,48 @@ func (p VoicePlan) openListen(options voice.TranscriptionOptions) (VoiceActivity
 	}}, nil
 }
 
-func (p VoicePlan) openRealtime(ctx context.Context) (VoiceActivity, error) {
-	choice := *p.realtime
+// openConversation opens the first way that works. A service that refuses live
+// audio must not end the call when another way is there.
+func (p VoicePlan) openConversation(ctx context.Context, transcription voice.TranscriptionOptions) (VoiceActivity, error) {
+	var refusal error
+	for i, way := range p.ways {
+		open := func() (VoiceActivity, error) { return p.openRelay(ctx, way, transcription) }
+		if way.Realtime != nil {
+			open = func() (VoiceActivity, error) { return p.openRealtime(ctx, way) }
+		}
+		activity, err := open()
+		if err != nil {
+			refusal = cmp.Or(refusal, err)
+			if voice.Refused(err) {
+				continue
+			}
+			return VoiceActivity{}, refusal
+		}
+		if i == 0 {
+			return activity, nil
+		}
+		notice := fmt.Sprintf("%s refused live audio. Crude talks through %s.", p.ways[0].Realtime.Account, activity.Ready.Account)
+		if way.Realtime == nil {
+			notice = fmt.Sprintf("%s refused live audio. Crude listens first, then reads the reply.", p.ways[0].Realtime.Account)
+		}
+		run := activity.Run
+		activity.Run = func(ctx context.Context, up <-chan voicelink.Up, down voice.Down) error {
+			if err := down(voicelink.Down{Notice: notice}); err != nil {
+				return err
+			}
+			return run(ctx, up, down)
+		}
+		return activity, nil
+	}
+	if status, ok := errors.AsType[*voice.StatusError](refusal); ok && p.ways[0].Realtime != nil && (status.Status == http.StatusForbidden || status.Status == http.StatusNotFound) {
+		live := p.ways[0].Realtime
+		return VoiceActivity{}, voice.PlainError(fmt.Sprintf("%s does not allow live audio with %s (HTTP %d). Choose Separate services in Settings › Voice.", live.Account, live.Service.ModelName(live.Model), status.Status))
+	}
+	return VoiceActivity{}, refusal
+}
+
+func (p VoicePlan) openRealtime(ctx context.Context, way conversationWay) (VoiceActivity, error) {
+	choice := *way.Realtime
 	client, err := p.connector.client(choice)
 	if err != nil {
 		return VoiceActivity{}, err
@@ -276,10 +326,10 @@ func (p VoicePlan) openRealtime(ctx context.Context) (VoiceActivity, error) {
 			return p.dialogue.RecordVoiceDialogue(ctx, p.start.AgentID, lines, ref)
 		}
 	}
-	if p.reread != nil {
-		if hearing, err := p.connector.client(*p.reread); err == nil {
+	if way.reread != nil {
+		if hearing, err := p.connector.client(*way.reread); err == nil {
 			options.Reread = func(ctx context.Context, clip audio.Clip) (string, error) {
-				text, err := hearing.Transcribe(ctx, voice.TranscriptionRequest{Audio: clip, Model: p.reread.Model, Language: p.language}, nil)
+				text, err := hearing.Transcribe(ctx, voice.TranscriptionRequest{Audio: clip, Model: way.reread.Model, Language: p.language}, nil)
 				return text.Text, err
 			}
 		}
@@ -288,14 +338,13 @@ func (p VoicePlan) openRealtime(ctx context.Context) (VoiceActivity, error) {
 	// replaces a lost connection knows everything that was said and done.
 	connect := func(ctx context.Context) (voice.Conversation, error) {
 		lines := p.start.History
-		instructions := prompt.VoiceConversation(p.agentName, choice.Style)
+		var background []string
 		if p.dialogue != nil {
-			system, dialogue, err := p.dialogue.VoiceContext(ctx, p.start.AgentID)
+			known, dialogue, err := p.dialogue.VoiceContext(ctx, p.start.AgentID)
 			if err != nil {
 				return nil, voice.PlainError("Crude could not open this conversation. Check the chat and try again.")
 			}
-			lines = dialogue
-			instructions = system + "\n\n" + instructions
+			lines, background = dialogue, known
 		}
 		history := make([]voice.Line, 0, len(lines))
 		for _, line := range lines {
@@ -305,7 +354,8 @@ func (p VoicePlan) openRealtime(ctx context.Context) (VoiceActivity, error) {
 			Model:        choice.Model,
 			Voice:        choice.Voice,
 			Speed:        choice.Speed,
-			Instructions: instructions,
+			Instructions: prompt.VoiceConversation(p.agentName, choice.Style),
+			Background:   background,
 			Language:     p.language,
 			Tools:        []voice.Tool{voice.DelegateTool()},
 			Manual:       p.start.PushToTalk,
@@ -326,18 +376,22 @@ func (p VoicePlan) openRealtime(ctx context.Context) (VoiceActivity, error) {
 	}, nil
 }
 
-func (p VoicePlan) openRelay(ctx context.Context, client *voice.Client, transcription voice.TranscriptionOptions) (VoiceActivity, error) {
-	ready := voicelink.Ready{Engine: voicelink.EngineRelay, Listener: p.transcription.Account}
+func (p VoicePlan) openRelay(ctx context.Context, way conversationWay, transcription voice.TranscriptionOptions) (VoiceActivity, error) {
+	client, err := p.connector.client(*way.Transcription)
+	if err != nil {
+		return VoiceActivity{}, err
+	}
+	transcription.Request.Model, transcription.Keep = way.Transcription.Model, p.keep
+	ready := voicelink.Ready{Engine: voicelink.EngineRelay, Listener: way.Transcription.Account}
 	var utterances voice.Utterances
-	if p.speech != nil {
-		var err error
-		if utterances, err = p.connector.utterances(ctx, *p.speech); err != nil {
+	if way.Speech != nil {
+		if utterances, err = p.connector.utterances(ctx, *way.Speech); err != nil {
 			return VoiceActivity{}, err
 		}
-		speech := readyFor(*p.speech)
+		speech := readyFor(*way.Speech)
 		ready.Account, ready.Model, ready.Voice, ready.Speaks = speech.Account, speech.Model, speech.Voice, true
 	} else {
-		ready.Account, ready.Model = p.transcription.Account, p.transcription.Model
+		ready.Account, ready.Model = way.Transcription.Account, way.Transcription.Model
 	}
 	return VoiceActivity{
 		Ready: ready, close: func() error {
@@ -389,4 +443,30 @@ func (c voiceConnector) utterances(ctx context.Context, choice voice.Choice) (vo
 
 func readyFor(choice voice.Choice) voicelink.Ready {
 	return voicelink.Ready{Account: choice.Account, Model: choice.Model, Voice: choice.Voice}
+}
+
+// PrepareVoiceModels finds the service that kind uses on an account. The
+// returned function asks the account for its models.
+func (w *Workspace) PrepareVoiceModels(accountID, kind string) (func(context.Context) ([]voicelink.Model, error), error) {
+	accounts := w.AllAccounts()
+	offers := voice.Offering(voice.Kind(kind), accounts, time.Now())
+	i := slices.IndexFunc(offers, func(c voice.Choice) bool { return c.AccountID == accountID })
+	if i < 0 {
+		return nil, voice.PlainError("This account has no " + voice.Kind(kind).Noun() + ".")
+	}
+	client, err := w.voiceConnector(accounts).client(offers[i])
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) ([]voicelink.Model, error) {
+		listed, err := client.Models(ctx)
+		if err != nil {
+			return nil, voice.PlainError(voice.PublicError(err))
+		}
+		models := make([]voicelink.Model, len(listed))
+		for i, m := range listed {
+			models[i] = voicelink.Model{ID: m.ID, Name: m.Name, Voices: m.Voices}
+		}
+		return models, nil
+	}, nil
 }

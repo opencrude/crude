@@ -378,6 +378,32 @@ func TestLargeAheadRowsFitTheFrames(t *testing.T) {
 	}
 }
 
+func TestRejoiningConversationFrames(t *testing.T) {
+	h := Hello{Version: Version, Size: Size{Cols: 45, Rows: 41}, Resume: true, Call: strings.Repeat("a", CallTagSize)}
+	if got, err := DecodeHello(EncodeHello(h)); err != nil || got != h {
+		t.Fatalf("%+v %v", got, err)
+	}
+	h.Call = "short"
+	if _, err := DecodeHello(EncodeHello(h)); err == nil {
+		t.Fatal("accepted incomplete call label")
+	}
+	for _, p := range [][]byte{{AudioBack}, {AudioBack, 2}, {AudioPeriod}, {AudioPeriod, 0, 0, 0, 0, 1, 1}, {AudioPeriod, 255, 255, 255, 255, 1, 1}, {AudioPeriod, 1, 0, 0, 0, 1}} {
+		if _, err := DecodeAudio(p); err == nil {
+			t.Fatalf("accepted %v", p)
+		}
+	}
+	frame := make([]byte, 13+960)
+	frame[0], frame[1], frame[5], frame[9], frame[10], frame[13] = AudioPeriod, 13, 5, 128, 12, 7
+	if got, err := DecodeAudio(frame); err != nil || got.Delivery.Elapsed.Milliseconds() != 3200 || got.Delivery.Through != 5 || got.Delivery.Sequence != 13 || got.PCM[0] != 7 {
+		t.Fatalf("bad audio period: %+v %v", got.Delivery, err)
+	}
+	frame[1] = 0
+	if _, err := DecodeAudio(frame); err == nil {
+		t.Fatal("accepted unnumbered microphone period")
+	}
+
+}
+
 func TestAudioFramesAreChecked(t *testing.T) {
 	if _, err := DecodeAudio([]byte{AudioMicrophone, 1}); err == nil {
 		t.Fatal("an odd PCM length passed")

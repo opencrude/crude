@@ -185,6 +185,9 @@ func (r *spokenReply) next(onlyAnswers bool) *voicelink.Up {
 		return r.pending
 	}
 	if len(r.interim) > 0 && !onlyAnswers {
+		if r.passing != "" && slices.Contains(r.interim, r.passing) {
+			return &voicelink.Up{Interim: r.passing} // first and alone, see speak
+		}
 		return &voicelink.Up{Interim: strings.Join(r.interim, "\n\n")}
 	}
 	return nil
@@ -200,7 +203,7 @@ func (r *spokenReply) speak(conv Conversation, m *voicelink.Up) error {
 			r.addReport(m.Output)
 			words = strings.TrimSpace(strings.Join(r.interim, "\n\n"))
 		}
-		r.interim = nil
+		r.interim = slices.DeleteFunc(r.interim, func(said string) bool { return strings.Contains(words, said) })
 		if words == "" {
 			id := r.address
 			r.turn, r.address = "", ""
@@ -212,7 +215,10 @@ func (r *spokenReply) speak(conv Conversation, m *voicelink.Up) error {
 		r.playing = reportProgress{text: words}
 	}
 	text := prompt.VoiceAgentReport(words, m.Interim != "" && r.earlier)
-	r.speaking, r.started, r.audible, r.report = true, false, false, m.Text == ""
+	r.speaking, r.started, r.audible = true, false, false
+	// A report is in the chat already. A remark is not, so it gets there like an
+	// answer of the live model.
+	r.report = m.Text == "" && (m.Interim == "" || m.Interim != r.passing)
 	r.deadline = time.After(liveStart)
 	if m.CallID != "" {
 		r.result = m.Output
@@ -359,6 +365,7 @@ type playbackHold struct {
 	samples, bytes int
 	continued      time.Time // last caption that confirms the caller is still talking
 	quiet          int
+	half           bool // it answers half a sentence that a lost connection cut
 }
 
 // The longest observed delay from a local onset to the first live caption
@@ -393,6 +400,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 	d := dialogue{pending: options.pending}
 	var reply spokenReply
 	var held playbackHold
+	var opening earlyAnswer
 	var grace, boundary, tail, repair, resume, caption <-chan time.Time
 	var committed, due, rechecked, offline bool
 	var early string // a request of the model from before the first speech
@@ -403,8 +411,8 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 	defer stop()
 	saved := make(chan *voicelink.Call, 1)
 	recorded := make(chan error, 1)
-	reread := make(chan string, 1) // words that the service lost, now in the chat
-	var newer atomic.Uint64        // captions of the person
+	reread := make(chan spokenAside, 1) // words that the service lost, now in the chat
+	var newer atomic.Uint64             // captions of the person
 	stopReread := func() {}
 	persist := options.Record != nil
 	finish := func() error {
@@ -420,10 +428,24 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 	}
 	defer func() {
 		if !offline {
+			if ctx.Err() != nil {
+				d.hangUp() // the person left, not the service
+			}
 			_ = finish()
 		}
 	}()
-	output := func(e Event) error {
+	var output func(Event) error
+	begin := func() error {
+		events := opening.events
+		opening = earlyAnswer{}
+		for _, e := range events {
+			if err := output(e); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	output = func(e Event) error {
 		if e.Kind == EventReplyDone && reply.started {
 			// A bad network can lose all the sound of a reply, but not its words.
 			// The person waits for an answer, so ask for it once more.
@@ -436,8 +458,27 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				boundary = nil
 			}
 		}
-		if reply.cut && reply.newAnswer(e) && options.speech.quietFor() >= joinSpeech && d.hasInput() {
-			reply.cut, reply.speaking = false, true
+		if reply.cut {
+			quiet := options.speech.quietFor()
+			if opening.spokenOver(quiet) {
+				reply.skip(opening.events)
+				opening = earlyAnswer{}
+			}
+			if reply.newAnswer(e) && d.hasInput() || opening.includes(e) {
+				if quiet >= joinSpeech {
+					reply.cut, reply.speaking = false, true
+				} else if opening.keep(e, quiet) {
+					return nil
+				} else {
+					reply.skip(opening.events)
+					opening = earlyAnswer{}
+				}
+			}
+		}
+		if !reply.cut && len(opening.events) > 0 {
+			if err := begin(); err != nil {
+				return err
+			}
 		}
 		if e.Kind == EventSaid && !e.Final {
 			reply.endMS = max(reply.endMS, e.endMS)
@@ -467,6 +508,9 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			if err := d.add(e); err != nil {
 				return err
 			}
+			if n := len(d.turns) - 1; n >= 0 && e.Final && e.Replace && d.turns[n].Assistant && partOf(e.Text, d.turns[n].Text) {
+				e.Text = d.turns[n].Text
+			}
 		}
 		return relayEvent(e, down)
 	}
@@ -484,17 +528,13 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 		return nil
 	}
 	interrupt := func() {
+		cut := func() {
+			reply.cut, reply.quiet, reply.continued, reply.ended = true, 0, false, false
+			reply.skip(held.events)
+		}
 		if reply.started {
 			d.finishReply(&reply, true, persist)
-			reply.quiet, reply.continued = 0, false
-			for _, e := range held.events {
-				if e.Kind == EventSaid {
-					reply.endMS = max(reply.endMS, e.endMS)
-					reply.clipped = !e.Final && e.ItemID == ""
-				}
-			}
-			reply.cut = true
-			reply.ended = slices.ContainsFunc(held.events, func(e Event) bool { return e.Kind == EventReplyDone })
+			cut()
 			if reply.report {
 				reply.cutReport = reply.playing
 			}
@@ -502,6 +542,8 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			// No audio reached the shell, so it need not send a playback
 			// position. Keep the report until the interruption is known.
 			reply.recoverText = reply.playing.text
+		} else if n := len(held.events); n > 0 && held.events[n-1].Kind != EventReplyDone {
+			cut() // an answer to half a sentence, and its rest can still come
 		}
 		held = playbackHold{}
 		reply.stop()
@@ -521,7 +563,25 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 					return err
 				}
 			}
+		case <-opening.until:
+			quiet := options.speech.quietFor()
+			switch {
+			case reply.cut && opening.spokenOver(quiet):
+				reply.skip(opening.events)
+				opening = earlyAnswer{}
+			case reply.cut && quiet < joinSpeech:
+				opening.wait(quiet)
+			default:
+				reply.cut, reply.speaking = false, true
+				if err := begin(); err != nil {
+					return err
+				}
+			}
 		case <-held.until:
+			if held.half && options.pending.cutOff() {
+				held.continued, held.until = time.Now(), time.After(micStill)
+				continue
+			}
 			// Only recent caller words can extend the pause, never room noise.
 			if since := time.Since(held.continued); since < onsetWindow {
 				if wait := reportPause - min(since, options.speech.quietFor()); wait > 0 {
@@ -534,6 +594,8 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			}
 		case m := <-control:
 			if m.Hush {
+				reply.skip(opening.events)
+				opening = earlyAnswer{}
 				if held.until != nil {
 					interrupt()
 				}
@@ -572,6 +634,23 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				if d.ready() {
 					boundary = time.After(joinSpeech)
 				}
+			case m.WordsLost:
+				// The page could not keep the rest of a sentence. Its first half
+				// is no request.
+				if capture != nil {
+					capture.take()
+				}
+				if held.half {
+					held = playbackHold{} // nor has it an answer
+				}
+				if address := d.discard(); address == "" {
+					if err := conv.Tell(prompt.VoiceWordsLost); err != nil {
+						return err
+					}
+				} else if err := conv.Answer(address, prompt.VoiceRepeat); err != nil {
+					return err
+				}
+				due, tail, grace, caption, boundary = false, nil, nil, nil, nil
 			case m.Admitted != "":
 				d.settle(m.Admitted, true)
 			case m.Declined != "":
@@ -622,7 +701,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				}
 			}
 		case words := <-reread:
-			if err := down(voicelink.Down{Aside: words}); err != nil {
+			if err := down(words.message()); err != nil {
 				return err
 			}
 		case err := <-recorded:
@@ -761,6 +840,11 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				continue
 			}
 			if e.Kind == EventAudio || e.Kind == EventSaid || e.Kind == EventReplyDone {
+				// The connection of the device was lost in a sentence, and the
+				// service answers the half that it has. Wait for the rest.
+				if held.until == nil && reply.speaking && !reply.started && !reply.report && !reply.cut && audible(e) && options.pending.cutOff() {
+					held.half, held.continued, held.until = true, time.Now(), time.After(micStill)
+				}
 				if held.until != nil {
 					if held.keep(e) {
 						continue
@@ -820,7 +904,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			switch e.Kind {
 			case EventLost:
 				options.pending.pause()
-				held = playbackHold{}
+				held, opening = playbackHold{}, earlyAnswer{}
 				offline = true
 				grace, boundary, tail, repair, resume, caption = nil, nil, nil, nil, nil, nil
 				reply.cutReport, reply.recoverText = reportProgress{}, ""
@@ -971,6 +1055,17 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 		if persist && d.offered == "" {
 			if lines, clip := d.exchange(); d.offered == "conversation" {
 				// Words that the service sends after these are the next turn.
+				// Bind a reread to the end of the recorded turn, not to the
+				// later completion of transcription or the chat write.
+				ended := time.Now()
+				for i := d.cut - 1; i >= d.skip; i-- {
+					if t := d.turns[i]; !t.Assistant && worded(t.Text) {
+						if !t.recovered.IsZero() {
+							ended = t.recovered
+						}
+						break
+					}
+				}
 				seen, goesOn := newer.Load(), d.hasInput()
 				reading, stop := context.WithCancel(ctx)
 				stopReread = stop
@@ -985,7 +1080,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 					err := options.record(ctx, lines, clip)
 					if err == nil && words != "" {
 						select {
-						case reread <- words:
+						case reread <- spokenAside{words: words, at: ended}:
 						default:
 						}
 					}
@@ -994,8 +1089,8 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				aside = cmp.Or(aside, d.asides(d.skip, d.cut))
 			}
 		}
-		if aside != "" {
-			if err := down(voicelink.Down{Aside: aside}); err != nil {
+		if aside.words != "" {
+			if err := down(aside.message()); err != nil {
 				return err
 			}
 		}
@@ -1034,7 +1129,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 		d.capture(capture)
 		clip := d.clip(first, end)
 		for _, t := range d.turns[first:end] {
-			if !t.recovered.IsZero() {
+			if !t.recovered.IsZero() && (offeredAt.IsZero() || t.recovered.Before(offeredAt)) {
 				offeredAt = t.recovered
 			}
 		}

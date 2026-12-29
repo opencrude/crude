@@ -507,6 +507,62 @@ try {
   const final = await page.evaluate(() => sample('#images',true));
   assert.ok(transformed.marker > 0 && Math.abs(transformed.marker-final.marker) <= 1, 'handoff moved the picture');
 
+  // Cut the hosted link twice on the same page. One call must come back
+  // without another device request. Stop in the second gap must win.
+  await page.evaluate(() => {
+    globalThis.opens = globalThis.stops = 0;
+    globalThis.audioPackets = [];
+    const track = {stop: () => stops++, addEventListener() {}};
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {value: async () => {
+      opens++;
+      return {getTracks: () => [track], getAudioTracks: () => [track]};
+    }});
+    window.AudioContext = class {
+      audioWorklet = {addModule:async () => {}};
+      createMediaStreamSource() { return {connect() {}, disconnect() {}}; }
+      async resume() {}
+      async close() {}
+    };
+    window.AudioWorkletNode = class {
+      constructor() { window.mic = this; }
+      port = {postMessage() {}};
+      connect() {}
+      disconnect() {}
+    };
+    const original = crudeClient.connect;
+    crudeClient.connect = options => {
+      const {call, on} = options;
+      if (!call) return original(options);
+      globalThis.sendToPage = on;
+      on('connected');
+      on('sound', Uint8Array.of(6, ...call, 0, 0, 0, 0));
+      return {event() {}, resize() {}, input() {}, close() {}, audio(m) { audioPackets.push(m); }};
+    };
+    sendToPage('sound', Uint8Array.of(1, 2, ...new Uint8Array(16).fill(17)));
+  });
+  await page.waitForFunction(() => window.mic?.port.onmessage);
+  const lose = async () => {
+    await page.evaluate(() => sendToPage('closed', {reason:'network'}));
+    await page.waitForFunction(() => document.getElementById('card-title').innerText === 'Connection lost. Connecting again…');
+    assert.deepEqual(await buttons(), ['End call']);
+  };
+  await lose();
+  await page.evaluate(() => {
+    mic.port.onmessage({data:{mic:new Int16Array(480).fill(9)}});
+    window.dispatchEvent(new Event('online'));
+  });
+  await page.waitForSelector('#overlay', {hidden:true});
+  assert.deepEqual(await page.evaluate(() => {
+    mic.port.onmessage({data:{mic:new Int16Array(480).fill(10)}});
+    return [opens, stops, audioPackets[0][0], audioPackets[1][13], audioPackets[2][13]];
+  }), [1, 0, 5, 9, 10]);
+  await lose();
+  await page.click('#card-actions button');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForFunction(() => document.querySelector('#overlay').hidden && stops===1);
+  assert.equal(await page.evaluate(() => opens), 1, 'a stopped microphone came back');
+  assert.equal(await page.$eval('#toast', e => e.textContent), 'The call ended.');
+
   // Private WebKit can store typed bytes but refuses a Blob in IndexedDB.
   // Hide the page, then reopen it without a live shell to draw a new frame.
   const save = async () => {

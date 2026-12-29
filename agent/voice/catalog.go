@@ -104,11 +104,17 @@ type Service struct {
 	TextRole string `json:"text_role,omitempty"`
 	// HistoryItems and HistoryBytes bound startup chat independently of
 	// instructions and the ongoing audio context. Zero means no known cap.
-	HistoryItems int `json:"history_items,omitempty"`
-	HistoryBytes int `json:"history_bytes,omitempty"`
+	// QuotesHistory puts the startup chat into the instructions. OpenRouter
+	// refuses an earlier answer as a message, and Gemini then takes the
+	// earlier question for a new one.
+	QuotesHistory bool `json:"quotes_history,omitempty"`
+	HistoryItems  int  `json:"history_items,omitempty"`
+	HistoryBytes  int  `json:"history_bytes,omitempty"`
 	// OwnTurns marks a live model that decides by itself when the person
 	// finished. It answers at a pause, so it cannot wait for push to talk.
 	OwnTurns bool `json:"own_turns,omitempty"`
+	// List says how to ask the account for its models of this job.
+	List *ModelList `json:"list,omitempty"`
 	// Probe marks a service that the connection's API format suggests but
 	// the catalog cannot confirm. Automatic never picks it; a person may.
 	Probe bool `json:"probe,omitempty"`
@@ -155,6 +161,9 @@ type Voice struct {
 	ID          string `json:"id"`
 	Name        string `json:"name,omitempty"`
 	Description string `json:"description,omitempty"`
+	// Sounds is "female" or "male" when listeners hear it so. The catalog
+	// says it once for each ID, and VoicesFor adds it for the other services.
+	Sounds string `json:"sounds,omitempty"`
 }
 
 // Label is the voice's display name.
@@ -204,6 +213,24 @@ func (o Offer) Service(k Kind) *Service {
 var catalogFS embed.FS
 
 var catalog = loadCatalog()
+
+// voiceSounds is Voice.Sounds of each voice ID. Gateways offer the voices of
+// their providers.
+var voiceSounds = func() map[string]string {
+	sounds := make(map[string]string)
+	for _, offer := range catalog {
+		for _, kind := range Kinds {
+			if s := offer.Service(kind); s != nil {
+				for _, v := range s.Voices {
+					if v.Sounds != "" {
+						sounds[v.ID] = v.Sounds
+					}
+				}
+			}
+		}
+	}
+	return sounds
+}()
 
 func loadCatalog() []Offer {
 	data, err := catalogFS.ReadFile("services.json")
@@ -348,23 +375,43 @@ func (s Service) dialectFor(model string) string {
 
 // VoicesFor lists the voices a model can use.
 func (s Service) VoicesFor(model string) []Voice {
-	m := s.Model(model)
-	if len(m.Voices) == 0 {
-		return slices.Clone(s.Voices)
-	}
-	out := make([]Voice, 0, len(m.Voices))
-	for _, id := range m.Voices {
-		v := Voice{ID: id}
-		if i := slices.IndexFunc(s.Voices, func(v Voice) bool { return v.ID == id }); i >= 0 {
-			v = s.Voices[i]
+	out := slices.Clone(s.Voices)
+	if ids := s.Model(model).Voices; len(ids) > 0 {
+		out = make([]Voice, 0, len(ids))
+		for _, id := range ids {
+			v := Voice{ID: id}
+			if i := slices.IndexFunc(s.Voices, func(v Voice) bool { return v.ID == id }); i >= 0 {
+				v = s.Voices[i]
+			}
+			out = append(out, v)
 		}
-		out = append(out, v)
+	}
+	for i := range out {
+		out[i].Sounds = voiceSounds[out[i].ID]
 	}
 	return out
 }
 
-// DefaultVoiceFor is the voice Automatic uses with a model.
+// VoiceFor is the voice Automatic uses with a model for a speaker who sounds
+// "female" or "male". Each voice fits a speaker whose name does not tell.
+func (s Service) VoiceFor(model, sounds string) string {
+	standard, voices := s.DefaultVoiceFor(model), s.VoicesFor(model)
+	if sounds == "" || voiceSounds[standard] == sounds {
+		return standard
+	}
+	if i := slices.IndexFunc(voices, func(v Voice) bool { return v.Sounds == sounds }); i >= 0 {
+		return voices[i].ID
+	}
+	return standard
+}
+
+// DefaultVoiceFor is the voice Automatic uses with a model. It is empty for a
+// model that the catalog does not know, when each model of the service has its
+// own voices: the provider then uses its standard voice.
 func (s Service) DefaultVoiceFor(model string) string {
+	if model != "" && !slices.ContainsFunc(s.Models, func(m Model) bool { return m.ID == model }) && slices.ContainsFunc(s.Models, func(m Model) bool { return len(m.Voices) > 0 }) {
+		return ""
+	}
 	voices := s.VoicesFor(model)
 	if slices.ContainsFunc(voices, func(v Voice) bool { return v.ID == s.DefaultVoice }) {
 		return s.DefaultVoice

@@ -56,6 +56,15 @@ func (l *local) ReadVoiceAnswer(ctx context.Context, q voicelink.Question) (voic
 	return reader.Read(ctx, q)
 }
 
+// VoiceModels lists the voice models of an account in process.
+func (l *local) VoiceModels(ctx context.Context, accountID, kind string) ([]voicelink.Model, error) {
+	list, err := l.ws.PrepareVoiceModels(accountID, kind)
+	if err != nil {
+		return nil, err
+	}
+	return list(ctx)
+}
+
 type localVoice struct {
 	ctx    context.Context
 	mu     sync.Mutex

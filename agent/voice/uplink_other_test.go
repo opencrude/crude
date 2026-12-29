@@ -71,8 +71,8 @@ func TestUplinkSendsWordsAndNoSilence(t *testing.T) {
 				}
 				pcm := make([]int16, audio.LinkRate*120/1000)
 				n, err := decoder.DecodeToInt16(p.Payload, pcm)
-				if err != nil || n > packetFrames*audio.FrameSamples {
-					t.Fatalf("a packet of %d samples: %v", n, err)
+				if err != nil || n != audio.FrameSamples {
+					t.Fatalf("a packet of %d samples: %v. The live service understands only packets of one 20 ms frame", n, err)
 				}
 				at := int(p.Timestamp) * audio.LinkRate / opusRate
 				copy(heard[at:], pcm[:n])

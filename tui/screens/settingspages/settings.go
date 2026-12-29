@@ -239,6 +239,7 @@ type Model struct {
 	authErrors      map[string]string
 	authWaitingID   string
 	fetchGeneration map[string]uint64
+	voiceModels     map[string]voiceModelList // by voice job and account
 	accountEditor   *accountEdit
 	planUsage       planUsageState
 	redeemSignIn    func(context.Context, provider.ChatGPTCode) (*provider.OAuthCredentials, error) // SetSignIn
@@ -418,7 +419,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 	}
 	m := &Model{
 		th: th, presets: presets, selected: catUI,
-		accounts: cloneAccounts(current.Accounts), authGeneration: map[string]uint64{}, authErrors: map[string]string{}, fetchGeneration: map[string]uint64{},
+		accounts: cloneAccounts(current.Accounts), authGeneration: map[string]uint64{}, authErrors: map[string]string{}, fetchGeneration: map[string]uint64{}, voiceModels: map[string]voiceModelList{},
 		models: make(map[string][]setting.ModelEntry), scope: scope, appDefaults: appDefaults,
 		storedOverrides:     overrides,
 		layerBase:           setting.CloneApp(current),
@@ -2318,6 +2319,8 @@ func (m *Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 	case OpenRouterDirectoryMsg:
 		m.applyOpenRouterDirectory(msg)
+	case VoiceModelsMsg:
+		m.applyVoiceModels(msg)
 	case ModelsMsg:
 		m.settleAccountCheck(msg.ProviderID, msg.AccountID, msg.Generation, msg.Models, "")
 		if account, ok := m.accounts[msg.AccountID]; ok && account.ProviderID == msg.ProviderID && msg.Generation > 0 && m.fetchGeneration[accountModelKey(msg.ProviderID, msg.AccountID)] == msg.Generation {
@@ -2401,6 +2404,9 @@ func (m *Model) OpenSelect(fieldID string) tea.Cmd {
 	}
 	if m.selected == catAccounts && slices.Contains(providerFields[:], fieldID) {
 		return m.fetchOpenRouterDirectory()
+	}
+	if m.selected == catVoice {
+		return m.openVoiceModels(fieldID)
 	}
 	if fieldID != fieldModel || m.currentForm() == nil {
 		return nil

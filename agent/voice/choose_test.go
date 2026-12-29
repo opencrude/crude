@@ -2,6 +2,7 @@ package voice
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -93,5 +94,86 @@ func TestDuplexRouteUsesAutomaticRelayOnlyForPushToTalk(t *testing.T) {
 	_, err = c.Converse(t.Context(), ConversationConfig{Model: v.Conversation.Model, Manual: true})
 	if _, ok := errors.AsType[PlainError](err); !ok {
 		t.Fatalf("manual call: %v", err)
+	}
+}
+
+func TestConversationPlansGoFromLiveAudioToSeparateServices(t *testing.T) {
+	accounts := map[string]provider.Account{
+		"router": {ID: "router", ProviderID: "openrouter"},
+		"xai":    {ID: "xai", ProviderID: "xai"},
+	}
+	ways := func(v setting.Voice) (out []string) {
+		plans, err := ConversationPlans(v, accounts, "router", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range plans {
+			if p.Realtime != nil {
+				out = append(out, "live "+p.Realtime.AccountID)
+			} else {
+				out = append(out, "separate "+p.Transcription.AccountID)
+			}
+		}
+		return out
+	}
+	route := setting.VoiceRoute{AccountID: "router"}
+	for _, c := range []struct {
+		v    setting.Voice
+		want []string
+	}{
+		{setting.Voice{}, []string{"live router", "live xai", "separate router"}},
+		{setting.Voice{Conversation: route}, []string{"live router", "separate router"}},
+		{setting.Voice{Engine: setting.VoiceEngineRealtime}, []string{"live router"}},
+		{setting.Voice{Engine: setting.VoiceEngineRelay}, []string{"separate router"}},
+	} {
+		if got := ways(c.v); !slices.Equal(got, c.want) {
+			t.Errorf("%+v: %q, want %q", c.v, got, c.want)
+		}
+	}
+}
+
+// A person heard a male voice from Maryam. Automatic follows the name, and a
+// voice that the person chose stays.
+func TestChoiceFitsTheSpeaker(t *testing.T) {
+	now := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	accounts := map[string]provider.Account{
+		"yek":    {ID: "yek", ProviderID: "chatgpt", Label: "Yek"},
+		"openai": {ID: "openai", ProviderID: "openai", Label: "OpenAI"},
+	}
+	for _, c := range []struct{ account, chosen, sounds, want string }{
+		{"yek", "", "", "cove"},
+		{"yek", "", "male", "cove"},
+		{"yek", "", "female", "juniper"},
+		{"yek", "ember", "female", "ember"},
+		{"yek", "my-own-voice", "male", "my-own-voice"},
+		{"openai", "", "", "marin"},
+		{"openai", "", "male", "cedar"},
+	} {
+		choice, err := Choose(Realtime, setting.VoiceRoute{AccountID: c.account, Voice: c.chosen}, accounts, "", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if choice.Fit(c.sounds); choice.Voice != c.want {
+			t.Errorf("%s with %q for a %q speaker: %s, want %s", c.account, c.chosen, c.sounds, choice.Voice, c.want)
+		}
+	}
+	(*Choice)(nil).Fit("female") // a relay without speech has no voice
+}
+
+// Each service with voices for people of both kinds must offer them, or
+// Automatic gives an agent a voice that does not fit.
+func TestCatalogNamesHowVoicesSound(t *testing.T) {
+	for _, offer := range catalog {
+		for _, kind := range Kinds {
+			service := offer.Service(kind)
+			if service == nil {
+				continue
+			}
+			for _, v := range service.Voices {
+				if v.Sounds != "" && v.Sounds != "female" && v.Sounds != "male" {
+					t.Errorf("%s %s sounds %q", offer.ID, v.ID, v.Sounds)
+				}
+			}
+		}
 	}
 }

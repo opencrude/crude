@@ -84,9 +84,11 @@ for example a profile whose font list ends with `Crude RTL` for right-to-left
 acceptance. The script never edits profiles; add a test profile yourself and
 remove it afterwards.
 
-A test program that runs the shell must embed `captureShell` or call
-`fileicons.Warm()` before the app exists. Without the font check the window shows
-letters where Crude has icons, and the capture does not show the product.
+Both `tuishot` launchers set `CRUDE_TUISHOT=1` in the capture window.
+For a real terminal, `tui/viewmodel` calls `fileicons.Warm()` in `TestMain`
+before `testhome.Run` switches to a disposable home. Later, Windows may not
+find the terminal settings folder. A custom `Init` must not be the only
+place that detects icons. Ordinary tests still use their own fixtures.
 
 Capture tests must not call `t.Log`, `t.Error`, `t.Fatal`, `fmt.Print` or another
 raw terminal writer while the TUI runs. Keep findings in the visual model.
@@ -113,10 +115,12 @@ refusal rather than claiming that a larger window represents the target.
 
 For the Voice controls, use `CRUDE_VISUAL_VOICE=desktop`, a viewmodel test
 binary, `-test.run=^TestVoiceVisualAcceptance$`, and a fresh `CRUDE_VISUAL_PROOF`
-file. Start at 106×30. Press F4 to show a reply with **Read aloud**. Resize, press F2 for Settings, resize back, press F3 for
-the agent picker and `quit:F9`. Check for `VOICE_PASS`. The fixture does not
-open devices. It intentionally keeps desktop input and plain icons. Check the
-browser separately with its own fonts and touch reports.
+file. Start at 106×30. Press F7 for a call that connects and F6 for one that
+ends. Press F4 to show a reply with **Read aloud**. Resize, press F2 for
+Settings, resize back, press F3 for the agent picker and `quit:F9`. Check for `VOICE_PASS`. The fixture does not
+open devices. It uses desktop input and the terminal’s detected icons.
+Use `CRUDE_VISUAL_VOICE=plain` only to check the fallback. Check the browser
+separately with its own fonts and touch reports.
 
 ## Keyboard workflow
 
@@ -680,9 +684,7 @@ through the existing VT/Sixel parsers.
 Build the native viewmodel test binary. Run `TestErrandRingVisualAcceptance`
 with `CRUDE_VISUAL_ERRAND_RING=1`. For native images set
 `CRUDE_VISUAL_EXPECT_GRAPHICS=1`, `CRUDE_VISUAL_EXPECT_SIXEL=1` and
-`CRUDE_FONT=0`. Leave `NERD_FONT` unset. Set `CRUDE_VISUAL_WT_FACE` to
-the capture profile's actual face list. The fixture mirrors that list in
-its disposable home for the font probe. With the default JetBrainsMono NF
+`CRUDE_FONT=0`. Leave `NERD_FONT` unset. With the default JetBrainsMono NF
 profile, check for a 2.2 display aspect in the evidence, not the virtual
 Sixel aspect of 2. The fixture repeats the product probe through the real
 writer after the test shell's synthetic initial size. F9 checks all twelve
@@ -694,10 +696,8 @@ For the text fallback, unset both graphics expectations and install the
 working tree's Crude RTL first, as setup does: a content-named
 copy in `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and its per-user
 registration. Use a Windows Terminal profile whose face list names
-`Crude RTL`. Set `CRUDE_VISUAL_EXPECT_CRUDE_FONT=1`. Test binaries isolate the user profile
-(`internal/testhome`), so the font probe cannot read the terminal settings
-there; also set `CRUDE_FONT=1` and `NERD_FONT=1`. Check the probe itself
-with a normal build in the same profile. Use `await:ready` and `key:Escape`,
+`Crude RTL`. Set `CRUDE_VISUAL_EXPECT_CRUDE_FONT=1`. Leave `CRUDE_FONT`
+and `NERD_FONT` unset so the probe reads the actual profile. Use `await:ready` and `key:Escape`,
 then F2 to F6 for 72, 100, 15, 0 and 38 percent. Check that each state is
 one closed circle around the star, with no gap at the cell edges, a heavier
 arc for the remaining usage and warning ink at 15 and 0 percent. `quit:F9`

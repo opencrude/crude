@@ -284,18 +284,26 @@ never gains host administration. Each device has a private composer profile
 - A shell that cannot start sends one short line (`failed`); a page that
   speaks another stream version gets `version`.
 
+A Talk call stays with its page, not with the pairing. On a network loss the
+page retains its own microphone and the call label in memory. Only the same
+open call in the same shell can accept that label. A new page cannot supply
+it. A replacement shell cannot start a call from it. The device shell keeps
+its page connection while its core client reconnects. Both paths use the
+same [microphone recovery](voice.md#when-the-network-breaks).
+
 ### Terminal stream
 
 Each frame is a kind byte, a uvarint length and at most 32 KiB of payload.
 
 | Kind | Direction | Payload |
 |---|---|---|
-| Hello 1 | browser → core | stream version, size in cells and device pixels |
+| Hello 1 | browser → core | stream version, size, resume choice and optional open call label |
 | Input 2 | browser → shell | bytes from the keyboard, mouse, paste and terminal answers |
 | Resize 3 | browser → shell | new size |
 | Event 4 | browser → shell | `activated` (a notification click), notification permission state, `pointer` (`touch` or `mouse`, after each connect and on a change) and `gesture` (`swipe-right`, `swipe-left`) |
 | Attach 5 | core → shell | size of the viewer that attached |
-| Audio 6 | browser → shell | one 20 ms period of the page's sound devices: microphone PCM, a tick with speakers only, or a failure in words ([voice](voice.md#sound-devices)) |
+| Audio 6 | browser → shell | microphone PCM or a speaker tick, sound device failure, return acknowledgment, or numbered Talk PCM with capture time and speaker receipt ([voice](voice.md#sound-devices)) |
+| Rejoin 7 | core → shell | the returning page's Hello with the label of its open call |
 | Output 16 | shell → browser | terminal output |
 | Notify 17, Withdraw 18 | shell → browser | desktop notifications |
 | Close 19 | core → browser | reason and message |
@@ -304,7 +312,7 @@ Each frame is a kind byte, a uvarint length and at most 32 KiB of payload.
 | Ahead 24 | shell → browser | styled rows above and below the view of the surface that a finger scrolls, and its position ([scrolling](#scrolling-by-pixels)). An event larger than a frame arrives in parts |
 | RunOn 23 | shell → browser | where the person wants Crude to run |
 | PickFiles 21 | shell → browser | the zero-based cell of the composer that asked: open the device's file chooser and offer the chosen files there |
-| Sound 25 | shell → browser | open the speakers, the microphone or both (`audio.js`), speech to play, flush the speech, close |
+| Sound 25 | shell → browser | open the devices (`audio.js`), play or flush speech, report a lost connection, confirm the same conversation, deliver numbered speaker commands with microphone receipts, or close |
 
 The core relays every shell → browser kind above to the attached viewer
 (`relayOutput`); a kind it does not relay never reaches the page.

@@ -42,6 +42,7 @@ const (
 	StateThinking     = "thinking"     // the agent or model is working
 	StateSpeaking     = "speaking"     // reply audio is arriving
 	StateReconnecting = "reconnecting" // the connection broke and opens again
+	StateLeaving      = "leaving"      // the person said goodbye, and the call ends
 )
 
 // Start is the first message a shell sends on a voice stream.
@@ -76,10 +77,25 @@ type Line struct {
 	Text      string `json:"text"`
 }
 
+// Delivery labels an ordered message in a browser conversation. Sequence
+// zero carries a cumulative acknowledgment or the initial Ready message.
+type Delivery struct {
+	Sequence uint64 `json:"sequence,omitempty"`
+	Through  uint64 `json:"through,omitempty"`
+	// Elapsed is measured on the sender's clock from the start of this call.
+	Elapsed time.Duration `json:"elapsed,omitempty"`
+}
+
 // Up is a shell message after Start.
 type Up struct {
+	Delivery Delivery `json:"delivery,omitzero"`
 	// Audio is microphone audio.
 	Audio []byte `json:"audio,omitempty"`
+	// Age is how long the first microphone sample waited for the browser
+	// connection. Only restored audio has an age.
+	Age time.Duration `json:"age,omitempty"`
+	// WordsLost means the device lost part of a turn during a long gap.
+	WordsLost bool `json:"words_lost,omitempty"`
 	// Text is new speech, including a live opening or a question. Unlike
 	// Output, it is not playback of an answer already in chat.
 	Text string `json:"text,omitempty"`
@@ -128,6 +144,7 @@ type Up struct {
 
 // Down is a core message on a voice stream.
 type Down struct {
+	Delivery Delivery `json:"delivery,omitzero"`
 	// Ready is the first message: what runs the activity.
 	Ready *Ready `json:"ready,omitempty"`
 	// Audio is speech to play.
@@ -142,6 +159,8 @@ type Down struct {
 	// Aside is what the person said and the speech model starts to answer by
 	// itself. It asks for no work, but it can stop work. A Call can follow.
 	Aside string `json:"aside,omitempty"`
+	// AsideAgo carries the same capture age as Call.Ago for a direct reply.
+	AsideAgo time.Duration `json:"aside_ago,omitempty"`
 	// Saved is the file that listen wrote.
 	Saved *Saved `json:"saved,omitempty"`
 	// Spoken means all text up to the last Flush was spoken.
@@ -152,6 +171,13 @@ type Down struct {
 	Notice string `json:"notice,omitempty"`
 	// Fault ends the stream, in words for the person.
 	Fault string `json:"fault,omitempty"`
+}
+
+// Model is a voice model that an account serves, with the voices it can use.
+type Model struct {
+	ID     string   `json:"id"`
+	Name   string   `json:"name,omitempty"`
+	Voices []string `json:"voices,omitempty"`
 }
 
 // Ready names the engine, account, model and voice of an activity.

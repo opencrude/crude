@@ -87,7 +87,8 @@ type Status struct {
 // Call is a running voice activity.
 type Call struct {
 	options Options
-	link    voicelink.Link
+	link    voicelink.Link // the receive loop replaces it under mu
+	page    audiodevice.Conversation
 	cancel  context.CancelFunc
 	ctx     context.Context
 	done    chan struct{}
@@ -107,6 +108,10 @@ type Call struct {
 	out    []voicelink.Up
 	queued int // audio messages in out
 	wake   chan struct{}
+	ready  bool // the core runs the activity; before that, out waits
+
+	early audio.Detector // finds the first word before Ready
+	begun bool           // it did
 
 	muted   bool      // the person interrupted this reply: drop the rest of it
 	stale   time.Time // when a live model last sent sound of an interrupted reply
@@ -123,10 +128,14 @@ type Call struct {
 	// replying is true from the first sound of a live reply to its end. A
 	// hand-off in the middle of it does not start a new count of the sound.
 	replying bool
+	// loud is when the last sound of speech that arrived has played, and left
+	// when the person said goodbye.
+	loud, left time.Time
 }
 
-// Start opens the stream and, once the core says what runs the activity,
-// the sound devices.
+// Start opens the stream and the sound devices. A person who starts to talk
+// can speak at once. Other activities open the devices when the core says what
+// runs them.
 func Start(ctx context.Context, host Host, options Options) (*Call, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	link, err := host.OpenVoice(ctx, options.Start)
@@ -138,6 +147,9 @@ func Start(ctx context.Context, host Host, options Options) (*Call, error) {
 	context.AfterFunc(ctx, c.Stop)
 	go c.transmit()
 	go c.receive()
+	if a := options.Start.Activity; a == voicelink.ActivityConverse || a == voicelink.ActivityTranscribe {
+		go c.openEarly()
+	}
 	return c, nil
 }
 
@@ -163,14 +175,21 @@ func (c *Call) post(m voicelink.Up) {
 func (c *Call) transmit() {
 	for {
 		c.mu.Lock()
-		batch := c.out
-		c.out = nil
+		var batch []voicelink.Up
+		if c.ready {
+			batch, c.out = c.out, nil
+		}
 		c.mu.Unlock()
 		for _, m := range batch {
 			if c.ctx.Err() != nil {
 				return
 			}
-			if err := c.link.Send(m); err != nil {
+			// Both carriers use the call's one delivery queue. A send error
+			// means it could not retain the message, not a transient failure.
+			c.mu.Lock()
+			link := c.link
+			c.mu.Unlock()
+			if err := link.Send(m); err != nil {
 				c.end(err)
 				return
 			}
@@ -196,6 +215,11 @@ func (c *Call) receive() {
 	for {
 		m, err := c.link.Recv()
 		if err != nil {
+			if lost, ok := c.dropped(c.link); ok && m.Fault == "" {
+				if err = c.rejoin(lost); err == nil {
+					continue
+				}
+			}
 			if errors.Is(err, io.EOF) {
 				err = nil
 			}
@@ -243,9 +267,15 @@ func (c *Call) handle(m voicelink.Down) error {
 	previous := c.status
 	if m.Ready != nil {
 		c.status.Ready = *m.Ready
-		if err := c.openDevices(*m.Ready); err != nil {
+		if err := c.openDevices(m.Ready.Speaks); err != nil {
 			c.mu.Unlock()
 			return err
+		}
+		if !c.ready {
+			c.release()
+			if c.page != nil {
+				go c.watchDelivery(c.page)
+			}
 		}
 	}
 	device := c.device
@@ -288,6 +318,9 @@ func (c *Call) handle(m voicelink.Down) error {
 			c.replying = true
 		}
 		device.Play(audio.Samples(m.Audio))
+		if speaking {
+			c.loud = time.Now().Add(device.Pending())
+		}
 	}
 	if m.Interrupted && device != nil {
 		pending := device.Pending()
@@ -299,7 +332,7 @@ func (c *Call) handle(m voicelink.Down) error {
 			c.muted = true
 		}
 	}
-	if m.State != "" {
+	if m.State != "" && c.left.IsZero() {
 		c.status.State = m.State
 	}
 	if m.State == voicelink.StateReconnecting {
@@ -332,7 +365,8 @@ func (c *Call) handle(m voicelink.Down) error {
 	if m.Said != nil {
 		c.status.Said, c.saidDone = merge(c.status.Said, c.saidDone, *m.Said)
 	}
-	c.saidDone = c.saidDone || m.Interrupted // the next words are a new reply
+	// The next words are a new reply. Some services end one without its text.
+	c.saidDone = c.saidDone || m.Interrupted || m.State == voicelink.StateListening && len(m.Audio) == 0
 	if m.Interrupted || m.Said != nil && m.Said.Final || m.State == voicelink.StateListening || m.State == voicelink.StateReconnecting {
 		c.replying = false
 	}
@@ -340,7 +374,7 @@ func (c *Call) handle(m voicelink.Down) error {
 		spoken = Spoken{Text: m.Call.Request, CallID: m.Call.CallID, History: m.Call.History, Voice: m.Call.Voice, Ago: m.Call.Ago, Aside: m.Call.Aside}
 	}
 	if m.Aside != "" {
-		spoken = Spoken{Text: m.Aside, Aside: true}
+		spoken = Spoken{Text: m.Aside, Aside: true, Ago: m.AsideAgo}
 	}
 	if c.manual() && !c.status.Turn {
 		realtime := c.status.Ready.Engine == voicelink.EngineRealtime
@@ -387,7 +421,7 @@ func merge(before string, done bool, t voicelink.Text) (string, bool) {
 
 // openDevices opens what the activity needs. A conversation whose replies
 // are not spoken still listens.
-func (c *Call) openDevices(ready voicelink.Ready) error {
+func (c *Call) openDevices(speaks bool) error {
 	if c.device != nil {
 		return nil
 	}
@@ -395,13 +429,20 @@ func (c *Call) openDevices(ready voicelink.Ready) error {
 	switch {
 	case c.playsOnly():
 		mode = audiodevice.Playback
-	case c.options.Start.Activity == voicelink.ActivityTranscribe, c.options.Start.Activity == voicelink.ActivityListen, !ready.Speaks:
+	case c.options.Start.Activity == voicelink.ActivityTranscribe, c.options.Start.Activity == voicelink.ActivityListen, !speaks:
 		mode = audiodevice.Capture
 	}
 	open := c.options.Devices
 	var err error
 	if open != nil {
-		c.device, err = audiodevice.New(open, mode, c.capture)
+		c.device, err = audiodevice.New(func(mode audiodevice.Mode) (audiodevice.Backend, error) {
+			backend, err := open(mode)
+			if page, ok := backend.(audiodevice.Conversation); err == nil && ok && c.options.Start.Activity == voicelink.ActivityConverse {
+				c.page = page
+				page.OnReturn(c.returned)
+			}
+			return backend, err
+		}, mode, c.capture)
 	} else {
 		c.device, err = audiodevice.Open(mode, c.capture)
 	}
@@ -427,7 +468,7 @@ func (c *Call) openDevices(ready voicelink.Ready) error {
 }
 
 // capture sends the microphone in 20 ms frames.
-func (c *Call) capture(samples []int16, first int64) {
+func (c *Call) capture(samples []int16, first int64, capturedAt time.Time) {
 	c.mu.Lock()
 	if c.stopped || c.ctx.Err() != nil {
 		c.mu.Unlock()
@@ -469,7 +510,15 @@ func (c *Call) capture(samples []int16, first int64) {
 		if c.manual() && !c.spoke {
 			c.spoke, _ = c.speech.Speech(frame, audio.LinkRate)
 		}
-		c.post(voicelink.Up{Audio: audio.Bytes(frame)})
+		var age time.Duration
+		if !capturedAt.IsZero() {
+			age = max(time.Millisecond, time.Since(capturedAt))
+			capturedAt = capturedAt.Add(audio.FrameDuration)
+		}
+		if !c.ready {
+			c.waitsForWords(frame)
+		}
+		c.post(voicelink.Up{Audio: audio.Bytes(frame), Age: age})
 	}
 	if len(c.mic) == 0 {
 		c.mic = nil
@@ -591,6 +640,10 @@ func (c *Call) endTurn(notice string) {
 		return
 	}
 	c.mu.Lock()
+	if c.manual() && !c.ready {
+		c.mu.Unlock() // the person can speak, but nobody takes the turn yet
+		return
+	}
 	if c.manual() && c.device != nil && c.status.Turn && notice == "" {
 		if c.sendAt != 0 {
 			c.mu.Unlock()
@@ -711,7 +764,7 @@ func (c *Call) finishTurn() {
 }
 
 func (c *Call) cue(sound []int16) {
-	if c.device != nil && c.status.Ready.Speaks {
+	if c.device != nil && (c.status.Ready.Speaks || !c.ready && c.options.Start.Activity == voicelink.ActivityConverse) {
 		c.device.Play(sound)
 	}
 }
@@ -721,7 +774,7 @@ func (c *Call) cue(sound []int16) {
 func (c *Call) openTurn(turn uint64) {
 	for {
 		c.mu.Lock()
-		if c.stopped || c.device == nil || c.turn != turn || c.status.Turn || !c.manual() {
+		if c.stopped || c.device == nil || c.turn != turn || c.status.Turn || !c.manual() || !c.left.IsZero() {
 			c.mu.Unlock()
 			return
 		}
@@ -795,7 +848,7 @@ func (c *Call) end(err error) {
 		return
 	}
 	c.stopped = true
-	device := c.device
+	device, link := c.device, c.link
 	c.status.Ended, c.status.Err = true, err
 	status := c.status
 	c.mu.Unlock()
@@ -803,7 +856,7 @@ func (c *Call) end(err error) {
 	if device != nil {
 		_ = device.Close()
 	}
-	_ = c.link.Close()
+	_ = link.Close()
 	c.update(status)
 	close(c.done)
 }

@@ -40,10 +40,7 @@ func voiceButtonApp(t *testing.T) *App {
 // a draft always makes it Send.
 func TestComposerButtonRunsTheConversation(t *testing.T) {
 	m := voiceButtonApp(t)
-	call, err := voicecall.Start(t.Context(), silentHost{}, voicecall.Options{Start: voicelink.Start{Activity: voicelink.ActivityConverse}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	call := silentCall(t, voicelink.ActivityConverse)
 	defer call.Stop()
 	ready := voicelink.Ready{Engine: voicelink.EngineRelay, Account: "Yek", Speaks: true}
 	talking := func(manual, turn bool, state, said string) voiceFeature {
@@ -92,10 +89,7 @@ func TestComposerButtonRunsTheConversation(t *testing.T) {
 // close a microphone by accident.
 func TestEnterSendsTheSpokenTurn(t *testing.T) {
 	m := voiceButtonApp(t)
-	call, err := voicecall.Start(t.Context(), silentHost{}, voicecall.Options{Start: voicelink.Start{Activity: voicelink.ActivityConverse}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	call := silentCall(t, voicelink.ActivityConverse)
 	defer call.Stop()
 	m.setFocusInput()
 	enter := func(v voiceFeature) int {
@@ -104,7 +98,7 @@ func TestEnterSendsTheSpokenTurn(t *testing.T) {
 		m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		return len(v.commands.pending)
 	}
-	v := voiceFeature{seq: 4, activity: voicelink.ActivityConverse, agentID: "owner", call: call, manual: true, status: voicecall.Status{Turn: true, Open: true}}
+	v := voiceFeature{seq: 4, activity: voicelink.ActivityConverse, agentID: "owner", call: call, manual: true, status: voicecall.Status{Turn: true, Open: true, Ready: voicelink.Ready{Account: "Live"}}}
 	if enter(v) != 1 {
 		t.Error("Enter did not send the turn")
 	}
@@ -268,10 +262,7 @@ func TestReadAloudReadsAProgressMessageWhileTheAgentWorks(t *testing.T) {
 // without a turn.
 func TestVoiceControlsStayAtEverySize(t *testing.T) {
 	m := voiceButtonApp(t)
-	call, err := voicecall.Start(t.Context(), silentHost{}, voicecall.Options{Start: voicelink.Start{Activity: voicelink.ActivityConverse}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	call := silentCall(t, voicelink.ActivityConverse)
 	defer call.Stop()
 	for _, size := range [][2]int{{160, 40}, {120, 26}, {80, 24}, {60, 26}, {48, 26}, {38, 26}, {120, 9}} {
 		for _, manual := range []bool{false, true} {
@@ -324,10 +315,7 @@ func TestSwitchingTurnsKeepsThePromptAndTheRestOfTheReply(t *testing.T) {
 func TestPhoneConversationKeepsWordsAndControls(t *testing.T) {
 	m := voiceButtonApp(t)
 	useFinger(t, m, true)
-	call, err := voicecall.Start(t.Context(), silentHost{}, voicecall.Options{Start: voicelink.Start{Activity: voicelink.ActivityConverse}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	call := silentCall(t, voicelink.ActivityConverse)
 	defer call.Stop()
 	node := m.ws.AgentMgr().Node("owner")
 	node.State.Messages.AppendMessageIfAbsent(conversation.Message{InternalID: "a", Role: conversation.RoleAssistant, Content: "An old reply."})
@@ -366,10 +354,7 @@ func TestPhoneConversationKeepsWordsAndControls(t *testing.T) {
 // the state of the work: from the start, and at once when it starts or ends.
 func TestLiveVoiceKnowsWhetherWorkRuns(t *testing.T) {
 	m := voiceButtonApp(t)
-	call, err := voicecall.Start(t.Context(), silentHost{}, voicecall.Options{Start: voicelink.Start{Activity: voicelink.ActivityConverse}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	call := silentCall(t, voicelink.ActivityConverse)
 	defer call.Stop()
 	commands := &voiceCommands{wake: make(chan struct{}, 1)}
 	m.voice = voiceFeature{seq: 4, activity: voicelink.ActivityConverse, agentID: "owner", call: call, commands: commands,

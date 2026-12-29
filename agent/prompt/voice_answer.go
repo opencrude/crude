@@ -66,6 +66,17 @@ If you are not sure, return {"agent":true}. A request that nobody does is much w
 
 Return only the JSON object.`
 
+// VoiceLeavingSystem lets a small model hear the end of a call. A person who
+// says goodbye must not say it twice or look for a button.
+const VoiceLeavingSystem = `A person talks with a coding agent on a voice call. Decide if their last words end the call.
+"said" is a speech transcript in any language. It can have recognition mistakes. "before" is what they said just before, and "heard" what the agent said aloud just before. "work" is what the agent does now. It is empty when no work runs.
+
+Return {"leave":true} when they want this talk to be over now, in any wording: a goodbye or good night to the agent, "that was all, thanks", "talk to you later", "let us wrap it up", or a wish to end, close or hang up the call. Words before the goodbye do not change that.
+Return {"leave":false} for everything else: a greeting, thanks alone, a goodbye to somebody else or in a story, a question about a goodbye or about ending something, a short break such as "one moment", a wish that the agent stops to speak or stops the work, words that start or go on with a topic, and a sentence that is not finished. If "work" is not empty and "wrap it up" or "finish it" can mean that work, the call goes on.
+
+Add "agent":true when the same words also ask for new work, change the work or tell something new for it. That the work goes on is not new.
+Return only the JSON object.`
+
 // VoiceNoWork returns words to the live voice that it handed over for nothing.
 const VoiceNoWork = "These words need no work, so nothing started. If they were for you and you did not answer them yet, answer them now yourself in a few words. If they were for somebody else, stay silent. Do not delegate them again."
 

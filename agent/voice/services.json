@@ -8,6 +8,7 @@
     "speech": {
       "wire": "openai-realtime",
       "path": "realtime",
+      "list": {"path": "models", "match": ["realtime"], "skip": ["transcribe", "translate", "whisper"]},
       "dialect": "ga",
       "style": "instructions",
       "speed": [0.25, 1.5],
@@ -19,16 +20,17 @@
       ],
       "default_model": "gpt-realtime-2.1-mini",
       "voices": [
-        {"id": "marin", "name": "Marin"}, {"id": "cedar", "name": "Cedar"}, {"id": "alloy", "name": "Alloy"},
-        {"id": "ash", "name": "Ash"}, {"id": "ballad", "name": "Ballad"}, {"id": "coral", "name": "Coral"},
-        {"id": "echo", "name": "Echo"}, {"id": "sage", "name": "Sage"}, {"id": "shimmer", "name": "Shimmer"},
-        {"id": "verse", "name": "Verse"}
+        {"id": "marin", "name": "Marin", "sounds": "female"}, {"id": "cedar", "name": "Cedar", "sounds": "male"}, {"id": "alloy", "name": "Alloy"},
+        {"id": "ash", "name": "Ash", "sounds": "male"}, {"id": "ballad", "name": "Ballad", "sounds": "male"}, {"id": "coral", "name": "Coral", "sounds": "female"},
+        {"id": "echo", "name": "Echo", "sounds": "male"}, {"id": "sage", "name": "Sage", "sounds": "female"}, {"id": "shimmer", "name": "Shimmer", "sounds": "female"},
+        {"id": "verse", "name": "Verse", "sounds": "male"}
       ],
       "default_voice": "marin"
     },
     "transcription": {
       "wire": "multipart",
       "path": "audio/transcriptions",
+      "list": {"path": "models", "match": ["transcribe", "whisper"], "skip": ["realtime", "diarize"]},
       "fields": {"model": "{model}", "language": "{language}", "prompt": "{prompt}", "response_format": "json"},
       "response": "text:text",
       "stream": {"fields": {"stream": "true"}, "delta_event": "transcript.text.delta", "delta": "delta", "done_event": "transcript.text.done", "done": "text"},
@@ -45,6 +47,7 @@
     "realtime": {
       "wire": "openai-realtime",
       "path": "realtime",
+      "list": {"path": "models", "match": ["realtime"], "skip": ["transcribe", "translate", "whisper"]},
       "dialect": "ga",
       "style": "instructions",
       "speed": [0.25, 1.5],
@@ -92,9 +95,9 @@
       "models": [{"id": "chatgpt-voice", "name": "ChatGPT voice"}],
       "default_model": "chatgpt-voice",
       "voices": [
-        {"id": "cove", "name": "Cove"}, {"id": "juniper", "name": "Juniper"}, {"id": "maple", "name": "Maple"},
-        {"id": "spruce", "name": "Spruce"}, {"id": "ember", "name": "Ember"}, {"id": "vale", "name": "Vale"},
-        {"id": "breeze", "name": "Breeze"}, {"id": "arbor", "name": "Arbor"}, {"id": "sol", "name": "Sol"}
+        {"id": "cove", "name": "Cove", "sounds": "male"}, {"id": "juniper", "name": "Juniper", "sounds": "female"}, {"id": "maple", "name": "Maple", "sounds": "female"},
+        {"id": "spruce", "name": "Spruce", "sounds": "male"}, {"id": "ember", "name": "Ember", "sounds": "male"}, {"id": "vale", "name": "Vale", "sounds": "female"},
+        {"id": "breeze", "name": "Breeze", "sounds": "female"}, {"id": "arbor", "name": "Arbor", "sounds": "male"}, {"id": "sol", "name": "Sol", "sounds": "female"}
       ],
       "default_voice": "cove"
     },
@@ -128,6 +131,7 @@
     "speech": {
       "wire": "gemini",
       "path": "models",
+      "list": {"path": "models?pageSize=1000", "items": "models", "id": "name", "name": "displayName", "trim": "models/", "match": ["tts"]},
       "style": "prompt",
       "pcm": {"format": "pcm", "rate": 24000},
       "max_text": 8000,
@@ -139,21 +143,21 @@
       ],
       "default_model": "gemini-3.8-flash-tts",
       "voices": [
-        {"id": "Kore", "name": "Kore", "description": "Firm"}, {"id": "Puck", "name": "Puck", "description": "Upbeat"},
-        {"id": "Zephyr", "name": "Zephyr", "description": "Bright"}, {"id": "Charon", "name": "Charon", "description": "Informative"},
-        {"id": "Fenrir", "name": "Fenrir", "description": "Excitable"}, {"id": "Leda", "name": "Leda", "description": "Youthful"},
-        {"id": "Orus", "name": "Orus", "description": "Firm"}, {"id": "Aoede", "name": "Aoede", "description": "Breezy"},
-        {"id": "Callirrhoe", "name": "Callirrhoe", "description": "Easy-going"}, {"id": "Autonoe", "name": "Autonoe", "description": "Bright"},
-        {"id": "Enceladus", "name": "Enceladus", "description": "Breathy"}, {"id": "Iapetus", "name": "Iapetus", "description": "Clear"},
-        {"id": "Umbriel", "name": "Umbriel", "description": "Easy-going"}, {"id": "Algieba", "name": "Algieba", "description": "Smooth"},
-        {"id": "Despina", "name": "Despina", "description": "Smooth"}, {"id": "Erinome", "name": "Erinome", "description": "Clear"},
-        {"id": "Algenib", "name": "Algenib", "description": "Gravelly"}, {"id": "Rasalgethi", "name": "Rasalgethi", "description": "Informative"},
-        {"id": "Laomedeia", "name": "Laomedeia", "description": "Upbeat"}, {"id": "Achernar", "name": "Achernar", "description": "Soft"},
-        {"id": "Alnilam", "name": "Alnilam", "description": "Firm"}, {"id": "Schedar", "name": "Schedar", "description": "Even"},
-        {"id": "Gacrux", "name": "Gacrux", "description": "Mature"}, {"id": "Pulcherrima", "name": "Pulcherrima", "description": "Forward"},
-        {"id": "Achird", "name": "Achird", "description": "Friendly"}, {"id": "Zubenelgenubi", "name": "Zubenelgenubi", "description": "Casual"},
-        {"id": "Vindemiatrix", "name": "Vindemiatrix", "description": "Gentle"}, {"id": "Sadachbia", "name": "Sadachbia", "description": "Lively"},
-        {"id": "Sadaltager", "name": "Sadaltager", "description": "Knowledgeable"}, {"id": "Sulafat", "name": "Sulafat", "description": "Warm"}
+        {"id": "Kore", "name": "Kore", "description": "Firm", "sounds": "female"}, {"id": "Puck", "name": "Puck", "description": "Upbeat", "sounds": "male"},
+        {"id": "Zephyr", "name": "Zephyr", "description": "Bright", "sounds": "female"}, {"id": "Charon", "name": "Charon", "description": "Informative", "sounds": "male"},
+        {"id": "Fenrir", "name": "Fenrir", "description": "Excitable", "sounds": "male"}, {"id": "Leda", "name": "Leda", "description": "Youthful", "sounds": "female"},
+        {"id": "Orus", "name": "Orus", "description": "Firm", "sounds": "male"}, {"id": "Aoede", "name": "Aoede", "description": "Breezy", "sounds": "female"},
+        {"id": "Callirrhoe", "name": "Callirrhoe", "description": "Easy-going", "sounds": "female"}, {"id": "Autonoe", "name": "Autonoe", "description": "Bright", "sounds": "female"},
+        {"id": "Enceladus", "name": "Enceladus", "description": "Breathy", "sounds": "male"}, {"id": "Iapetus", "name": "Iapetus", "description": "Clear", "sounds": "male"},
+        {"id": "Umbriel", "name": "Umbriel", "description": "Easy-going", "sounds": "male"}, {"id": "Algieba", "name": "Algieba", "description": "Smooth", "sounds": "male"},
+        {"id": "Despina", "name": "Despina", "description": "Smooth", "sounds": "female"}, {"id": "Erinome", "name": "Erinome", "description": "Clear", "sounds": "female"},
+        {"id": "Algenib", "name": "Algenib", "description": "Gravelly", "sounds": "male"}, {"id": "Rasalgethi", "name": "Rasalgethi", "description": "Informative", "sounds": "male"},
+        {"id": "Laomedeia", "name": "Laomedeia", "description": "Upbeat", "sounds": "female"}, {"id": "Achernar", "name": "Achernar", "description": "Soft", "sounds": "female"},
+        {"id": "Alnilam", "name": "Alnilam", "description": "Firm", "sounds": "male"}, {"id": "Schedar", "name": "Schedar", "description": "Even", "sounds": "male"},
+        {"id": "Gacrux", "name": "Gacrux", "description": "Mature", "sounds": "female"}, {"id": "Pulcherrima", "name": "Pulcherrima", "description": "Forward", "sounds": "female"},
+        {"id": "Achird", "name": "Achird", "description": "Friendly", "sounds": "male"}, {"id": "Zubenelgenubi", "name": "Zubenelgenubi", "description": "Casual", "sounds": "male"},
+        {"id": "Vindemiatrix", "name": "Vindemiatrix", "description": "Gentle", "sounds": "female"}, {"id": "Sadachbia", "name": "Sadachbia", "description": "Lively", "sounds": "male"},
+        {"id": "Sadaltager", "name": "Sadaltager", "description": "Knowledgeable", "sounds": "male"}, {"id": "Sulafat", "name": "Sulafat", "description": "Warm", "sounds": "female"}
       ],
       "default_voice": "Kore"
     },
@@ -171,6 +175,7 @@
     "realtime": {
       "wire": "gemini-live",
       "path": "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
+      "list": {"path": "models?pageSize=1000", "items": "models", "id": "name", "name": "displayName", "trim": "models/", "where": {"supportedGenerationMethods": "bidiGenerateContent"}},
       "models": [
         {"id": "gemini-3.8-live", "name": "Gemini 3.8 Live"},
         {"id": "gemini-3.8-live-extended-thinking", "name": "Gemini 3.8 Live (extended thinking)"},
@@ -210,7 +215,7 @@
       "max_text": 1500,
       "models": [{"id": "voxtral-mini-tts-3", "name": "Voxtral Mini TTS"}],
       "default_model": "voxtral-mini-tts-3",
-      "voices": [{"id": "fr_marie_neutral", "name": "Marie (French)"}],
+      "voices": [{"id": "fr_marie_neutral", "name": "Marie (French)", "sounds": "female"}],
       "default_voice": "fr_marie_neutral"
     },
     "transcription": {
@@ -231,12 +236,13 @@
   {
     "id": "openrouter",
     "name": "OpenRouter",
-    "checked": "2026-12-27",
+    "checked": "2026-12-29",
     "templates": ["openrouter"],
     "hosts": ["openrouter.ai"],
     "speech": {
       "wire": "rest",
       "path": "audio/speech",
+      "list": {"path": "models?output_modalities=speech", "voices": "supported_voices"},
       "body": {"model": "{model}", "input": "{text}", "voice": "{voice}", "instructions": "{style}", "speed": "{speed}", "response_format": "{format}"},
       "response": "binary",
       "pcm": {"format": "pcm", "rate": 24000},
@@ -250,12 +256,13 @@
         {"id": "mistralai/voxtral-mini-tts-3-1", "name": "Voxtral Mini TTS 3.1", "voices": ["en_paul_neutral", "en_paul_happy", "en_paul_excited", "en_paul_confident", "en_paul_sad", "en_paul_angry", "gb_jane_neutral", "gb_jane_curious", "gb_jane_confident", "gb_jane_sad", "gb_oliver_neutral", "gb_oliver_excited", "gb_oliver_confident", "gb_oliver_sad", "fr_marie_neutral", "fr_marie_happy"]}
       ],
       "default_model": "google/gemini-3.8-flash-tts",
-      "voices": [{"id": "Zephyr"}, {"id": "Puck"}, {"id": "Charon"}, {"id": "Kore"}, {"id": "Fenrir"}, {"id": "Leda"}, {"id": "Orus"}, {"id": "Aoede"}, {"id": "Callirrhoe"}, {"id": "Autonoe"}, {"id": "Enceladus"}, {"id": "Iapetus"}, {"id": "Umbriel"}, {"id": "Algieba"}, {"id": "Despina"}, {"id": "Erinome"}, {"id": "Algenib"}, {"id": "Rasalgethi"}, {"id": "Laomedeia"}, {"id": "Achernar"}, {"id": "Alnilam"}, {"id": "Schedar"}, {"id": "Gacrux"}, {"id": "Pulcherrima"}, {"id": "Achird"}, {"id": "Zubenelgenubi"}, {"id": "Vindemiatrix"}, {"id": "Sadachbia"}, {"id": "Sadaltager"}, {"id": "Sulafat"}, {"id": "en_paul_neutral"}, {"id": "en_paul_happy"}, {"id": "en_paul_excited"}, {"id": "en_paul_confident"}, {"id": "en_paul_sad"}, {"id": "en_paul_angry"}, {"id": "gb_jane_neutral"}, {"id": "gb_jane_curious"}, {"id": "gb_jane_confident"}, {"id": "gb_jane_sad"}, {"id": "gb_oliver_neutral"}, {"id": "gb_oliver_excited"}, {"id": "gb_oliver_confident"}, {"id": "gb_oliver_sad"}, {"id": "fr_marie_neutral"}, {"id": "fr_marie_happy"}],
+      "voices": [{"id": "Zephyr"}, {"id": "Puck"}, {"id": "Charon"}, {"id": "Kore"}, {"id": "Fenrir"}, {"id": "Leda"}, {"id": "Orus"}, {"id": "Aoede"}, {"id": "Callirrhoe"}, {"id": "Autonoe"}, {"id": "Enceladus"}, {"id": "Iapetus"}, {"id": "Umbriel"}, {"id": "Algieba"}, {"id": "Despina"}, {"id": "Erinome"}, {"id": "Algenib"}, {"id": "Rasalgethi"}, {"id": "Laomedeia"}, {"id": "Achernar"}, {"id": "Alnilam"}, {"id": "Schedar"}, {"id": "Gacrux"}, {"id": "Pulcherrima"}, {"id": "Achird"}, {"id": "Zubenelgenubi"}, {"id": "Vindemiatrix"}, {"id": "Sadachbia"}, {"id": "Sadaltager"}, {"id": "Sulafat"}, {"id": "en_paul_neutral", "sounds": "male"}, {"id": "en_paul_happy", "sounds": "male"}, {"id": "en_paul_excited", "sounds": "male"}, {"id": "en_paul_confident", "sounds": "male"}, {"id": "en_paul_sad", "sounds": "male"}, {"id": "en_paul_angry", "sounds": "male"}, {"id": "gb_jane_neutral", "sounds": "female"}, {"id": "gb_jane_curious", "sounds": "female"}, {"id": "gb_jane_confident", "sounds": "female"}, {"id": "gb_jane_sad", "sounds": "female"}, {"id": "gb_oliver_neutral", "sounds": "male"}, {"id": "gb_oliver_excited", "sounds": "male"}, {"id": "gb_oliver_confident", "sounds": "male"}, {"id": "gb_oliver_sad", "sounds": "male"}, {"id": "fr_marie_neutral"}, {"id": "fr_marie_happy", "sounds": "female"}],
       "default_voice": "Kore"
     },
     "transcription": {
       "wire": "multipart",
       "path": "audio/transcriptions",
+      "list": {"path": "models?output_modalities=transcription"},
       "fields": {"model": "{model}", "language": "{language}", "response_format": "json"},
       "response": "text:text",
       "upload": 16000,
@@ -274,22 +281,30 @@
       "wire": "openai-realtime",
       "path": "../alpha/realtime",
       "dialect": "ga",
+      "quotes_history": true,
       "style": "instructions",
       "transcriber": "gpt-transcribe",
+      "list": {"path": "../alpha/realtime/models", "where": {"input_modalities.type": "audio", "output_modalities.type": "audio", "endpoints.event_schema": "openai_realtime"}},
       "models": [
-        {"id": "openai/gpt-realtime-2.1", "name": "OpenAI GPT Realtime 2.1"},
-        {"id": "openai/gpt-realtime-2.1-mini", "name": "OpenAI GPT Realtime 2.1 mini"},
-        {"id": "google/gemini-3.8-live", "name": "Gemini 3.8 Live"},
-        {"id": "google/gemini-live-duplex-1", "name": "Gemini Live Duplex 1 (hands-free)", "dialect": "duplex", "voices": ["Kore", "Puck", "Zephyr", "Charon", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat"]}
+        {"id": "google/gemini-4-live", "name": "Gemini 4 Live", "voices": ["Kore", "Puck", "Zephyr", "Charon", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat"]},
+        {"id": "google/gemini-3.8-live", "name": "Gemini 3.8 Live", "voices": ["Kore", "Puck", "Zephyr", "Charon", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat"]},
+        {"id": "google/gemini-live-duplex-1", "name": "Gemini Live Duplex 1 (hands-free)", "dialect": "duplex", "voices": ["Kore", "Puck", "Zephyr", "Charon", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat"]},
+        {"id": "openai/gpt-realtime-2.1", "name": "OpenAI GPT Realtime 2.1", "voices": ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"]},
+        {"id": "openai/gpt-realtime-2.1-mini", "name": "OpenAI GPT Realtime 2.1 mini", "voices": ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"]}
       ],
-      "default_model": "openai/gpt-realtime-2.1-mini",
+      "default_model": "google/gemini-4-live",
       "voices": [
+        {"id": "Kore"}, {"id": "Puck"}, {"id": "Zephyr"}, {"id": "Charon"}, {"id": "Fenrir"}, {"id": "Leda"},
+        {"id": "Orus"}, {"id": "Aoede"}, {"id": "Callirrhoe"}, {"id": "Autonoe"}, {"id": "Enceladus"}, {"id": "Iapetus"},
+        {"id": "Umbriel"}, {"id": "Algieba"}, {"id": "Despina"}, {"id": "Erinome"}, {"id": "Algenib"}, {"id": "Rasalgethi"},
+        {"id": "Laomedeia"}, {"id": "Achernar"}, {"id": "Alnilam"}, {"id": "Schedar"}, {"id": "Gacrux"}, {"id": "Pulcherrima"},
+        {"id": "Achird"}, {"id": "Zubenelgenubi"}, {"id": "Vindemiatrix"}, {"id": "Sadachbia"}, {"id": "Sadaltager"}, {"id": "Sulafat"},
         {"id": "marin", "name": "Marin"}, {"id": "cedar", "name": "Cedar"}, {"id": "alloy", "name": "Alloy"},
         {"id": "ash", "name": "Ash"}, {"id": "ballad", "name": "Ballad"}, {"id": "coral", "name": "Coral"},
         {"id": "echo", "name": "Echo"}, {"id": "sage", "name": "Sage"}, {"id": "shimmer", "name": "Shimmer"},
         {"id": "verse", "name": "Verse"}
       ],
-      "default_voice": "marin"
+      "default_voice": "Kore"
     }
   },
   {
@@ -310,8 +325,8 @@
       "models": [{"id": "grok-tts", "name": "Grok speech"}],
       "default_model": "grok-tts",
       "voices": [
-        {"id": "eve", "name": "Eve"}, {"id": "ara", "name": "Ara"}, {"id": "rex", "name": "Rex"},
-        {"id": "sal", "name": "Sal"}, {"id": "leo", "name": "Leo"}
+        {"id": "eve", "name": "Eve", "sounds": "female"}, {"id": "ara", "name": "Ara", "sounds": "female"}, {"id": "rex", "name": "Rex", "sounds": "male"},
+        {"id": "sal", "name": "Sal"}, {"id": "leo", "name": "Leo", "sounds": "male"}
       ],
       "default_voice": "eve"
     },
@@ -363,10 +378,10 @@
       ],
       "default_model": "canopylabs/orpheus-v1-english",
       "voices": [
-        {"id": "autumn", "name": "Autumn"}, {"id": "diana", "name": "Diana"}, {"id": "hannah", "name": "Hannah"},
-        {"id": "austin", "name": "Austin"}, {"id": "daniel", "name": "Daniel"}, {"id": "troy", "name": "Troy"},
-        {"id": "abdullah", "name": "Abdullah"}, {"id": "fahad", "name": "Fahad"}, {"id": "sultan", "name": "Sultan"},
-        {"id": "lulwa", "name": "Lulwa"}, {"id": "noura", "name": "Noura"}, {"id": "aisha", "name": "Aisha"}
+        {"id": "autumn", "name": "Autumn", "sounds": "female"}, {"id": "diana", "name": "Diana", "sounds": "female"}, {"id": "hannah", "name": "Hannah", "sounds": "female"},
+        {"id": "austin", "name": "Austin", "sounds": "male"}, {"id": "daniel", "name": "Daniel", "sounds": "male"}, {"id": "troy", "name": "Troy", "sounds": "male"},
+        {"id": "abdullah", "name": "Abdullah", "sounds": "male"}, {"id": "fahad", "name": "Fahad", "sounds": "male"}, {"id": "sultan", "name": "Sultan", "sounds": "male"},
+        {"id": "lulwa", "name": "Lulwa", "sounds": "female"}, {"id": "noura", "name": "Noura", "sounds": "female"}, {"id": "aisha", "name": "Aisha", "sounds": "female"}
       ],
       "default_voice": "autumn"
     },
@@ -401,8 +416,8 @@
       "models": [{"id": "qwen3-tts-flash", "name": "Qwen3 TTS Flash"}],
       "default_model": "qwen3-tts-flash",
       "voices": [
-        {"id": "Cherry", "name": "Cherry"}, {"id": "Ethan", "name": "Ethan"},
-        {"id": "Serena", "name": "Serena"}, {"id": "Chelsie", "name": "Chelsie"}
+        {"id": "Cherry", "name": "Cherry", "sounds": "female"}, {"id": "Ethan", "name": "Ethan", "sounds": "male"},
+        {"id": "Serena", "name": "Serena", "sounds": "female"}, {"id": "Chelsie", "name": "Chelsie", "sounds": "female"}
       ],
       "default_voice": "Cherry"
     },
@@ -426,7 +441,7 @@
         {"id": "qwen3.5-omni-flash-realtime", "name": "Qwen3.5 Omni Flash Realtime"}
       ],
       "default_model": "qwen3.8-omni-flash-realtime",
-      "voices": [{"id": "Tina", "name": "Tina"}, {"id": "Cherry", "name": "Cherry"}, {"id": "Ethan", "name": "Ethan"}],
+      "voices": [{"id": "Tina", "name": "Tina", "sounds": "female"}, {"id": "Cherry", "name": "Cherry"}, {"id": "Ethan", "name": "Ethan"}],
       "default_voice": "Tina"
     }
   },
@@ -455,8 +470,8 @@
       ],
       "default_model": "speech-2.8-turbo",
       "voices": [
-        {"id": "English_Graceful_Lady", "name": "Graceful Lady"}, {"id": "English_Persuasive_Man", "name": "Persuasive Man"},
-        {"id": "Japanese_Whisper_Belle", "name": "Whisper Belle (Japanese)"}
+        {"id": "English_Graceful_Lady", "name": "Graceful Lady", "sounds": "female"}, {"id": "English_Persuasive_Man", "name": "Persuasive Man", "sounds": "male"},
+        {"id": "Japanese_Whisper_Belle", "name": "Whisper Belle (Japanese)", "sounds": "female"}
       ],
       "default_voice": "English_Graceful_Lady"
     },
@@ -487,7 +502,7 @@
       "max_text": 4000,
       "models": [{"id": "deepseek-tts", "name": "DeepSeek speech"}],
       "default_model": "deepseek-tts",
-      "voices": [{"id": "stella", "name": "Stella"}, {"id": "tide", "name": "Tide"}],
+      "voices": [{"id": "stella", "name": "Stella", "sounds": "female"}, {"id": "tide", "name": "Tide"}],
       "default_voice": "stella"
     },
     "transcription": {
@@ -515,9 +530,9 @@
       "models": [{"id": "mimo-v2.5-tts", "name": "MiMo 2.5 TTS"}],
       "default_model": "mimo-v2.5-tts",
       "voices": [
-        {"id": "mimo_default", "name": "MiMo"}, {"id": "Mia", "name": "Mia"}, {"id": "Chloe", "name": "Chloe"},
-        {"id": "Milo", "name": "Milo"}, {"id": "Dean", "name": "Dean"}, {"id": "冰糖", "name": "冰糖"},
-        {"id": "茉莉", "name": "茉莉"}, {"id": "苏打", "name": "苏打"}, {"id": "白桦", "name": "白桦"}
+        {"id": "mimo_default", "name": "MiMo"}, {"id": "Mia", "name": "Mia", "sounds": "female"}, {"id": "Chloe", "name": "Chloe", "sounds": "female"},
+        {"id": "Milo", "name": "Milo", "sounds": "male"}, {"id": "Dean", "name": "Dean", "sounds": "male"}, {"id": "冰糖", "name": "冰糖", "sounds": "female"},
+        {"id": "茉莉", "name": "茉莉", "sounds": "female"}, {"id": "苏打", "name": "苏打", "sounds": "male"}, {"id": "白桦", "name": "白桦", "sounds": "male"}
       ],
       "default_voice": "mimo_default"
     },
@@ -578,6 +593,7 @@
     "realtime": {
       "wire": "openai-realtime",
       "path": "realtime",
+      "list": {"path": "models"},
       "dialect": "ga",
       "probe": true,
       "models": [],
@@ -586,6 +602,7 @@
     "speech": {
       "wire": "rest",
       "path": "audio/speech",
+      "list": {"path": "models"},
       "body": {"model": "{model}", "input": "{text}", "voice": "{voice}", "instructions": "{style}", "speed": "{speed}", "response_format": "{format}"},
       "response": "binary",
       "pcm": {"format": "pcm", "rate": 24000},
@@ -600,6 +617,7 @@
     "transcription": {
       "wire": "multipart",
       "path": "audio/transcriptions",
+      "list": {"path": "models"},
       "fields": {"model": "{model}", "language": "{language}", "prompt": "{prompt}", "response_format": "json"},
       "response": "text:text",
       "upload": 16000,

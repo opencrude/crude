@@ -34,6 +34,16 @@ type EchoFree interface{ CancelsEcho() bool }
 // buffer) and can drop it.
 type Flusher interface{ Flush() }
 
+// Conversation is an open page device that can wait for its own link.
+// OnReturn is installed before Start, only for Talk. A return reports
+// whether more sound was lost than the page could retain.
+type Conversation interface {
+	OnReturn(func(lost bool))
+	SetConnected(bool)
+	// CapturedAt is valid during process. Zero means live sound.
+	CapturedAt() time.Time
+}
+
 // Mode is what an activity needs from the devices.
 type Mode int
 
@@ -53,7 +63,7 @@ type Opener func(Mode) (Backend, error)
 type Duplex struct {
 	backend Backend
 	listen  bool
-	capture func([]int16, int64)
+	capture func([]int16, int64, time.Time)
 	frames  chan frame
 	done    chan struct{}
 	failed  chan error
@@ -75,17 +85,21 @@ type meter struct{ bits atomic.Uint64 }
 func (m *meter) set(level float64) { m.bits.Store(math.Float64bits(level)) }
 func (m *meter) get() float64      { return math.Float64frombits(m.bits.Load()) }
 
-type frame struct{ near, far []int16 }
+type frame struct {
+	near, far  []int16
+	capturedAt time.Time
+}
 
 // Open opens the devices for mode with the platform backend. capture
 // receives echo-free audio and its first sample position on a worker.
+// The last argument is the capture time of restored sound, zero for live input.
 // Filter priming precedes position zero. Playback does not call capture.
-func Open(mode Mode, capture func([]int16, int64)) (*Duplex, error) {
+func Open(mode Mode, capture func([]int16, int64, time.Time)) (*Duplex, error) {
 	return New(platform, mode, capture)
 }
 
 // New opens the devices with open; tests pass a simulated backend.
-func New(open Opener, mode Mode, capture func([]int16, int64)) (*Duplex, error) {
+func New(open Opener, mode Mode, capture func([]int16, int64, time.Time)) (*Duplex, error) {
 	backend, err := open(mode)
 	if err != nil {
 		return nil, err
@@ -131,10 +145,25 @@ func (d *Duplex) process(out, in []int16) {
 	// opened at this point must exclude the input paired with this output.
 	if in != nil && d.listen {
 		f := frame{near: append([]int16(nil), in...), far: append([]int16(nil), out...)}
+		if page, ok := d.backend.(Conversation); ok {
+			f.capturedAt = page.CapturedAt()
+		}
 		select {
 		case d.frames <- f:
 			d.captured += int64(len(in))
-		default: // the worker is behind; drop rather than stall the device
+		default:
+			// A native callback cannot wait. A numbered browser period, however,
+			// is about to be acknowledged. Its serial pump can yield to the cleaner.
+			if _, page := d.backend.(Conversation); page {
+				d.captured += int64(len(in))
+				d.mu.Unlock()
+				select {
+				case d.frames <- f:
+				case <-d.done:
+				}
+				d.spoken.set(audio.Level(out[:n]))
+				return
+			}
 		}
 	}
 	d.mu.Unlock()
@@ -159,7 +188,7 @@ func (d *Duplex) clean(echo bool) {
 			if len(samples) > 0 {
 				d.level.set(audio.Level(samples))
 				if d.capture != nil {
-					d.capture(samples, first)
+					d.capture(samples, first, f.capturedAt)
 					first += int64(len(samples))
 				}
 			}

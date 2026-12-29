@@ -298,6 +298,30 @@ func TestWebTerminalRevokeStopsShell(t *testing.T) {
 	}
 }
 
+func TestWebTerminalRejoinPreservesCallLabel(t *testing.T) {
+	h, _ := remoteHostFixture(t, remoteHostSettings(t, true))
+	starts := installFakeShells(h)
+	address := remoteHostAddress(h)
+	identity := remotePairDevice(t, h, address, "Phone")
+	hello := termstream.Hello{Version: termstream.Version, Size: phoneSize}
+	tab := openBrowser(t, h, address, identity, hello)
+	shell := nextShell(t, starts)
+	shell.expect(t, termstream.KindAttach)
+	defer shell.quitOnStop() // the frame assertions own the reader until then
+	_ = tab.link.Close()
+	hello.Call = strings.Repeat("q", termstream.CallTagSize)
+	back := openBrowser(t, h, address, identity, hello)
+	message, err := termstream.DecodeHello(shell.expect(t, termstream.KindRejoin))
+	if err != nil || message != hello {
+		t.Fatalf("call changed: %+v %v", message, err)
+	}
+	_ = shell.out.Write(termstream.KindSound, termstream.SoundReceipt(hello.Call, 31))
+	if got := back.expect(t, termstream.KindSound); string(got) != string(termstream.SoundReceipt(hello.Call, 31)) {
+		t.Fatal("wrong conversation")
+	}
+	_ = back.link.Close()
+}
+
 func TestWebTerminalGracePeriodKeepsShell(t *testing.T) {
 	s := remoteHostSettings(t, true)
 	s.SessionGraceSeconds = 1

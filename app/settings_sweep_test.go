@@ -236,8 +236,16 @@ var sweepTogether = map[string]map[string]string{
 }
 
 // sweepFollows are values that must change with another one: a model belongs
-// to its account.
-var sweepFollows = map[string]string{"Main Agent/connection": "Main Agent/model", "Errand/connection": "Errand/model"}
+// to its account, and so does a voice.
+var sweepFollows = map[string]string{
+	"Main Agent/connection":           "Main Agent/model",
+	"Errand/connection":               "Errand/model",
+	"Voice/voice-conversation-model":  "Voice/voice-conversation-account",
+	"Voice/voice-conversation-voice":  "Voice/voice-conversation-account",
+	"Voice/voice-speech-model":        "Voice/voice-speech-account",
+	"Voice/voice-speech-voice":        "Voice/voice-speech-account",
+	"Voice/voice-transcription-model": "Voice/voice-transcription-account",
+}
 
 func sweepSet(m *settingspages.Model, f sweepField, value ui.FieldValue) []string {
 	// A choice can replace the form, to show the rows that it needs.

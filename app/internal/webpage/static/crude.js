@@ -1560,6 +1560,7 @@ class App {
     });
     if (location.hash) this.pairCore = this.readPairingLink();
     this.resume = sessionStorage.getItem('crude.open') === 'yes';
+    this.callEnded = sessionStorage.getItem('crude.talking') === 'yes';
     if (!this.device) lastScreen.hide();
     if (lastScreen.shown) {
       this.resume = true; // the picture says that Crude goes on there
@@ -1664,7 +1665,7 @@ class App {
     $('download').hidden = false;
     ready.then(() => {
       this.reportRunOn();
-      if (this.local || !this.wantsDevice()) return;
+      if (this.local || this.sound?.call || !this.wantsDevice()) return;
       if (this.choice === 'device' || !this.used) this.move();
       else toast(`Crude can now run on this ${thisDevice()}.`, { label: 'Use it now', run: () => this.move() });
     }, (error) => {
@@ -1843,14 +1844,15 @@ class App {
       clearTimeout(this.slowTimer);
       this.slowTimer = setTimeout(() => { if (lastScreen.shown) status('Connecting to your computer…'); }, 5000);
     } else if (!this.connectedOnce) panel.show({ title: 'Connecting…', tone: 'wait', secure: true, runOn: true });
-    else status('Reconnecting…');
-    this.open({ seed: this.device.seed, core: this.device.core });
+    else if (!this.sound?.waiting) status('Reconnecting…');
+    const call = this.sound?.waiting ? this.sound.call : null;
+    this.open({ seed: this.device.seed, core: this.device.core, call });
   }
 
   open(options) {
-    this.stop();
+    this.stop(!!options.call);
     this.pairing = !!options.pair;
-    this.local = !options.pair && this.canRunHere();
+    this.local = !options.call && !options.pair && this.canRunHere();
     if (!this.local && !this.client) {
       this.needClient().then(() => { if (!this.handle) this.open(options); }, () => this.scheduleRetry());
       return;
@@ -1862,8 +1864,8 @@ class App {
     this.handle = handle;
   }
 
-  stop() {
-    this.sound?.close();
+  stop(keepingCall = false) {
+    if (!keepingCall) this.sound?.close();
     this.view.plane.reset();
     this.next?.close();
     this.next = null;
@@ -1918,7 +1920,7 @@ class App {
             panel.hide();
             if (!touch.matches) this.view.focusKeyboard();
           }, 1100);
-        } else if (!this.local) panel.hide();
+        } else if (!this.local && !this.sound?.waiting) panel.hide();
         this.newPairing = false;
         status('');
         this.view.plane.reset();
@@ -1940,6 +1942,11 @@ class App {
         }
         break;
       case 'output':
+        if (this.callEnded) {
+          this.callEnded = false;
+          sessionStorage.removeItem('crude.talking');
+          toast('The call ended. Start Talk again.');
+        }
         lastScreen.changed = true;
         if (lastScreen.shown) this.settle();
         // The shell of this device has nothing to show until it found the
@@ -1988,11 +1995,15 @@ class App {
       case 'withdraw':
         notifications.withdraw(data);
         break;
-      case 'sound':
+      case 'sound': {
         // Voice: the shell uses this device's microphone and speakers.
-        this.sound ??= new PageSound((bytes) => this.handle?.audio?.(bytes));
+        this.sound ??= new PageSound(bytes => this.handle?.audio?.(bytes), state => this.callState(state));
+        const previous = this.sound.call;
         this.sound.handle(data);
+        if (!previous && this.sound.call) sessionStorage.setItem('crude.talking', 'yes');
+        if (previous && !this.sound.call) sessionStorage.removeItem('crude.talking');
         break;
+      }
       case 'closed':
         this.closed(handle, data);
         break;
@@ -2030,8 +2041,27 @@ class App {
     }, Math.max(0, Math.min(160, this.settleBy - Date.now())));
   }
 
+  // A dropped link does not end a conversation. A closed document does:
+  // the next page can display a notice, but cannot open the old microphone.
+  callState(state) {
+    if (state === 'lost') {
+      panel.show({ title: 'Connection lost. Connecting again…', tone: 'wait',
+        actions: [{ label: 'End call', danger: true, run: () => this.sound?.end() }] });
+      return;
+    }
+    panel.hide();
+    if (state === 'ended' || state === 'stopped') {
+      sessionStorage.removeItem('crude.talking');
+      toast(state === 'stopped' ? 'The call ended.' : 'The call ended. Start Talk again.');
+      if (!this.connected) status('Connection lost. Reconnecting…');
+    }
+  }
+
   closed(handle, end) {
-    this.sound?.close();
+    // The device shell keeps its own link alive inside the worker. If that
+    // worker itself exits, there is no shell to reattach the microphone to.
+    const hold = !this.local && end.reason === 'network' && this.sound?.suspend();
+    if (!hold) this.sound?.close();
     this.view.plane.reset();
     console.info('crude: the shell ended', JSON.stringify(end));
     this.files.clear();
@@ -2108,8 +2138,10 @@ class App {
     const delay = Math.min(30000, 1000 * 2 ** Math.min(this.retry, 5));
     this.retry++;
     if (this.connectedOnce) {
-      status('Connection lost. Reconnecting…');
-      panel.hide();
+      if (!this.sound?.waiting) {
+        status('Connection lost. Reconnecting…');
+        panel.hide();
+      }
     } else {
       panel.show({ title: 'Cannot reach Crude', text: message || 'The computer that runs Crude did not answer.', tone: 'bad', runOn: true, actions: [{ label: 'Try now', primary: true, run: () => this.connect() }] });
     }
@@ -2244,7 +2276,14 @@ class App {
       if (document.visibilityState === 'visible') this.retryNow();
     });
     // A page kept in the back-forward cache comes back without its link.
-    window.addEventListener('pagehide', () => this.stop());
+    window.addEventListener('pagehide', () => {
+      if (this.sound?.call) {
+        this.callEnded = true;
+        this.sound.fail(new Error('The call ended when the page closed.'));
+        sessionStorage.setItem('crude.talking', 'yes');
+      }
+      this.stop();
+    });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.drawnOnce) lastScreen.keep(this.view); });
     setInterval(() => { if (!document.hidden && this.drawnOnce) lastScreen.keep(this.view); }, 5000);
     window.addEventListener('pageshow', (event) => {
