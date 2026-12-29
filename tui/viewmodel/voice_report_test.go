@@ -1438,6 +1438,7 @@ func TestAStopWithoutAnAnswerIsReadAgain(t *testing.T) {
 	lab.until("the words", func() bool { return strings.HasPrefix(m.voice.status.Heard, "Okay") })
 	for want := range int32(3) {
 		heard := m.voice.worded
+		time.Sleep(20 * time.Millisecond) // the clock of Windows moves in steps of 16 ms
 		runAppCommand(t, m, m.checkPause(heard.Add(voicePause)))
 		lab.until("a reading", func() bool { return reads.Load() == want+1 && m.voice.check.reading == 0 })
 		if want < 2 && m.checkPause(heard.Add(voicePause)) != nil {

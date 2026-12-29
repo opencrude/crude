@@ -408,12 +408,14 @@ func lastTurns(earlier, turn string) string {
 }
 
 // merge applies a transcript piece to what came before. A piece after a
-// final one starts a new turn.
+// final one starts a new turn. An empty final piece only ends the turn: the live
+// service of ChatGPT sends one at times, and the words left the screen.
 func merge(before string, done bool, t voicelink.Text) (string, bool) {
-	if t.Replace || done {
+	ends := t.Final && t.Text == ""
+	if done || t.Replace && !ends {
 		before = ""
 	}
-	if t.Final && t.Text == "" {
+	if ends {
 		return before, true
 	}
 	return before + t.Text, t.Final

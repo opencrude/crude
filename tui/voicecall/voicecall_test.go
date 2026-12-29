@@ -850,6 +850,18 @@ func TestLeaveEndsAfterTheFarewell(t *testing.T) {
 
 // Gemini ends a reply without its final text. The screen then showed all the
 // replies of the call as one.
+func TestAnEmptyFinalCaptionKeepsTheWords(t *testing.T) {
+	words, done := merge("", true, voicelink.Text{Text: "Run the"})
+	words, done = merge(words, done, voicelink.Text{Text: " script"})
+	words, done = merge(words, done, voicelink.Text{Final: true, Replace: true})
+	if words != "Run the script" || !done {
+		t.Fatalf("%q %t", words, done)
+	}
+	if words, _ = merge(words, done, voicelink.Text{Final: true, Replace: true}); words != "" {
+		t.Errorf("a turn without words shows the old ones: %q", words)
+	}
+}
+
 func TestEachReplyStartsItsOwnText(t *testing.T) {
 	link := &fakeLink{down: make(chan voicelink.Down, 16)}
 	defer close(link.down)
