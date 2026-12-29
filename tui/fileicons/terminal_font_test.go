@@ -56,6 +56,7 @@ func TestTerminalProgramDoesNotProveFontSupport(t *testing.T) {
 	}
 	t.Setenv("TERM_PROGRAM", "tmux")
 	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("WSL_DISTRO_NAME", "test") // the fonts of this computer do not count
 	if probeFonts().nerd {
 		t.Fatal("color or terminal name enabled icons without a font")
 	}

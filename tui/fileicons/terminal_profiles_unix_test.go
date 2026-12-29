@@ -14,6 +14,7 @@ func TestGhosttyBundledNerdFont(t *testing.T) {
 	for _, key := range []string{"SSH_TTY", "SSH_CONNECTION", "TMUX", "STY", "ZELLIJ", "CRUDE_LAUNCHER", "NERD_FONT", "NERD_ICONS", "NERDFONT", "CRUDE_FONT"} {
 		t.Setenv(key, "")
 	}
+	t.Setenv("WSL_DISTRO_NAME", "test") // the fonts of this computer do not count
 	t.Setenv("TERM_PROGRAM", "ghostty")
 	t.Setenv("TERM_PROGRAM_VERSION", "1.4.0")
 	t.Setenv("TERM", "xterm-ghostty")
@@ -92,7 +93,7 @@ func TestTerminalProfilesUseOnlyTheSelectedFamily(t *testing.T) {
 		t.Fatalf("kitty family = %q", got)
 	}
 	writeFile(t, filepath.Join(dir, "alacritty.toml"), "[font.normal]\nfamily = 'JetBrainsMono NF'\n")
-	if got := alacrittyFamily(dir, dir); got != "JetBrainsMono NF" {
+	if got := alacrittyFamily(filepath.Join(dir, "none.toml"), filepath.Join(dir, "alacritty.toml")); got != "JetBrainsMono NF" {
 		t.Fatalf("Alacritty family = %q", got)
 	}
 }

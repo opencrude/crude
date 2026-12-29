@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/mod/semver"
+	"golang.org/x/image/font/sfnt"
 )
 
 // terminalFonts reads the profile of the terminal this shell runs in, once
@@ -36,8 +36,30 @@ func terminalFonts() fontSupport {
 	if !filepath.IsAbs(data) {
 		data = filepath.Join(home, ".local", "share")
 	}
+	fontFiles := func(family string) []string {
+		if runtime.GOOS == "darwin" {
+			return macFontFiles(home, family)
+		}
+		// Fontconfig can return an unrelated fallback. Check the real family
+		// in the selected file, even when the lookup succeeds.
+		if file := fontconfigMatch(family); file != "" {
+			return []string{file}
+		}
+		if family == "JetBrainsMono NF" {
+			return []string{filepath.Join(data, "fonts", "JetBrainsMonoNerdFont", "JetBrainsMonoNerdFont-Regular.ttf")}
+		}
+		return nil
+	}
+	alacritty := func() []string {
+		return []string{alacrittyFamily(
+			filepath.Join(config, "alacritty", "alacritty.toml"), filepath.Join(config, "alacritty.toml"),
+			filepath.Join(home, ".config", "alacritty", "alacritty.toml"), filepath.Join(home, ".alacritty.toml"),
+			"/etc/alacritty/alacritty.toml",
+		)}
+	}
 	var families []string
 	var bundledSymbols bool
+	var fonts fontSupport
 	program := strings.ToLower(os.Getenv("TERM_PROGRAM"))
 	ghostty := program == "ghostty" || os.Getenv("CRUDE_LAUNCHER") == "window"
 	switch {
@@ -56,8 +78,16 @@ func terminalFonts() fontSupport {
 			}
 		}
 		families, bundledSymbols = ghosttyProfile(files...)
+		// Such a profile can map these glyphs to another font.
+		fonts.known = !bundledSymbols
 	case program == "alacritty":
-		families = []string{alacrittyFamily(config, home)}
+		families = alacritty()
+	case program == "vscode" && os.Getenv("SSH_CONNECTION") == "":
+		root := config
+		if runtime.GOOS == "darwin" {
+			root = filepath.Join(home, "Library", "Application Support")
+		}
+		fonts = firstNerdFont(vscodeFamilies(root), fontFiles)
 	default:
 		switch {
 		case os.Getenv("KITTY_PID") != "":
@@ -67,31 +97,19 @@ func terminalFonts() fontSupport {
 			}
 			families = []string{kittyFamily(filepath.Join(dir, "kitty.conf"))}
 		case os.Getenv("ALACRITTY_LOG") != "" || os.Getenv("TERM") == "alacritty":
-			families = []string{alacrittyFamily(config, home)}
+			families = alacritty()
 		}
 	}
-	var fonts fontSupport
 	if len(families) > 0 {
-		fonts = installedNerdFont(families[0], func(family string) []string {
-			if runtime.GOOS == "darwin" {
-				return macFontFiles(home, family)
-			}
-			// Fontconfig can return an unrelated fallback. Check the real family
-			// in the selected file, even when the lookup succeeds.
-			if file := fontconfigMatch(family); file != "" {
-				return []string{file}
-			}
-			if family == "JetBrainsMono NF" {
-				return []string{filepath.Join(data, "fonts", "JetBrainsMonoNerdFont", "JetBrainsMonoNerdFont-Regular.ttf")}
-			}
-			return nil
-		}, false)
+		known := fonts.known
+		fonts = installedNerdFont(families[0], fontFiles, false)
+		fonts.known = known
 	}
 	// Ghostty 1.2 added a built-in Nerd Fonts 3 symbols face, independent
 	// of the primary font. Do not infer metrics or Crude RTL from it.
-	if bundledSymbols && program == "ghostty" && os.Getenv("TERM") == "xterm-ghostty" &&
-		os.Getenv("SSH_CONNECTION") == "" && os.Getenv("STY") == "" && os.Getenv("ZELLIJ") == "" &&
-		semver.Compare("v"+os.Getenv("TERM_PROGRAM_VERSION"), "v1.2.0") >= 0 {
+	direct := os.Getenv("SSH_CONNECTION") == "" && os.Getenv("STY") == "" && os.Getenv("ZELLIJ") == ""
+	if direct && bundledSymbols && program == "ghostty" && os.Getenv("TERM") == "xterm-ghostty" &&
+		bundlesNerdFont("ghostty "+os.Getenv("TERM_PROGRAM_VERSION")) {
 		fonts.nerd = true
 	}
 	// On Linux and BSD a terminal draws a glyph that its font lacks from the
@@ -100,13 +118,20 @@ func terminalFonts() fontSupport {
 	if runtime.GOOS == "darwin" {
 		fonts.crude = ghostty && slices.ContainsFunc(families, func(family string) bool { return listsFamily(family, crudeFamily) }) &&
 			installedCrudeFont(func(family string) []string { return macFontFiles(home, family) })
-	} else {
+	} else if os.Getenv("TERM") != "linux" && os.Getenv("WSL_DISTRO_NAME") == "" {
+		// The console of the kernel and Windows draw with other fonts.
 		fonts.crude = installedCrudeFont(func(string) []string {
 			if file := fontconfigMatch(":charset=" + strconv.FormatInt(int64(CrudeRing), 16)); file != "" {
 				return []string{file}
 			}
 			return nil
 		})
+		if direct && !fonts.nerd && !fonts.known {
+			fonts.nerd = fontFileHas(fontconfigMatch(":charset=f07b ea9c f06a9"), "", func(face *sfnt.Font) bool {
+				version, _ := face.Name(nil, sfnt.NameIDVersion)
+				return hasNerdIcons(face, version)
+			})
+		}
 	}
 	return fonts
 }

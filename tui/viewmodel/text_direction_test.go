@@ -9,6 +9,7 @@ import (
 
 	"crude/core/shellport"
 	"crude/tui/bidi"
+	"crude/tui/fileicons"
 	"crude/tui/termview"
 	"crude/types/setting"
 )
@@ -146,5 +147,29 @@ func TestKonsoleKeepsItsOwnReorderingUnlessTheUserChoosesCrude(t *testing.T) {
 		if terminalAlwaysReorders(name) {
 			t.Fatalf("%s treated as a terminal that always reorders", name)
 		}
+	}
+}
+
+// kitty draws the icons with its own symbol font, whatever font the person
+// chose. Only the terminal itself can tell, also from the other end of SSH.
+func TestTerminalWithBuiltInIconsTurnsThemOn(t *testing.T) {
+	fileicons.KeepForTest(t)
+	t.Setenv("TERM_PROGRAM", "")
+	app := newTestApp(t)
+	defer installDetachedMessageSinkForTest(app, func(tea.Msg) {})()
+	icons := func() bool { return app.rootHost.Tokens().NerdFont() }
+	if app.Update(tea.TerminalVersionMsg{Name: "kitty(0.35.2)"}); icons() {
+		t.Fatal("a kitty without built-in symbols got icons")
+	}
+	if app.Update(tea.TerminalVersionMsg{Name: "kitty(0.36.1)"}); !icons() {
+		t.Fatal("the icons stayed off")
+	}
+	settings := app.ws.LoadAppSettings()
+	settings.UI.UseNerdFont = new(false)
+	if err := wsOf(app).SaveAppSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	if app.Update(shellport.SettingsChangedMsg{}); icons() {
+		t.Fatal("the choice of the person was ignored")
 	}
 }

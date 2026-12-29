@@ -88,6 +88,13 @@ including shells connected to remote and paired cores. Explicit settings take
 precedence, then `NERD_FONT`, `NERD_ICONS` or `NERDFONT` (`1` or `0`). Color
 depth and the terminal program name do not establish glyph support.
 
+- Windows: the window of the console tells which program draws it
+  (`readConsoleHost`), not the environment: Windows Terminal gives `WT_SESSION`
+  also to another terminal that starts from it. A new console that Windows opens
+  in the default terminal (a double-click on `crude.exe`, a shell from the Start
+  menu) has no `WT_SESSION`. Windows Terminal then uses the profile that starts
+  the same program, or else only `profiles.defaults`. The classic console names
+  its font itself; it draws all icons since Windows 11 24H2.
 - Windows Terminal: `WT_PROFILE_ID` selects the session's profile. The profile's
   own face precedes `profiles.defaults`, fragments that update the profile, the
   defining fragment and finally Cascadia Mono. Both the installed profile and a
@@ -95,16 +102,25 @@ depth and the terminal program name do not establish glyph support.
   against the user and system font registrations, including installer filenames.
 - Linux and macOS: Crude checks the private Ghostty window configuration or a
   directly configured Ghostty, kitty or Alacritty family. It uses Fontconfig on
-  Linux and looks in user and machine font folders on macOS.
-- In a direct `xterm-ghostty` session, Ghostty 1.2 or later provides a
-  built-in Nerd Fonts 3 fallback even with no configured font. Crude checks
-  `TERM_PROGRAM` and `TERM_PROGRAM_VERSION` as well as `TERM`. It does not
-  infer this fallback through SSH or multiplexers, or with an unreadable
-  profile, included configuration or custom font codepoint map.
-- For installed fonts the file must name the selected family and Nerd Fonts version 3, the
-  layout used by Crude's glyphs. `JetBrainsMono NF` is the primary family in
-  the installed profile. `Crude RTL` is a fallback, not an icon font. An
-  unknown terminal without verified font support uses plain labels.
+  Linux and looks in user and machine font folders on macOS. A terminal on a
+  Linux desktop draws the icons that its font lacks from the font that Fontconfig
+  selects, so an installed Nerd Font is enough there.
+- Visual Studio Code and the editors made from it, on all systems: the font list
+  of the integrated terminal, or else that of the editor. One Nerd Font in the
+  list is enough.
+- Ghostty 1.2, kitty 0.36 and WezTerm 20230712 or later have the icons built in.
+  Each terminal gives its own name and version (XTVERSION), also over SSH, and
+  `fileicons.UseTerminalVersion` then turns the icons on. This is the only check
+  that works when Crude runs on another computer than the terminal.
+- In a direct `xterm-ghostty` session Crude knows the icons of Ghostty before
+  the first frame, from `TERM_PROGRAM` and `TERM_PROGRAM_VERSION` as well as
+  `TERM`. An unreadable profile, an included configuration or a custom font
+  codepoint map can change these glyphs, so the icons then stay off.
+- For installed fonts the file must name the selected family and Nerd Fonts
+  version 3, the layout used by Crude's glyphs, or have the icons from its maker,
+  as Cascadia Code NF. `JetBrainsMono NF` is the primary family in the installed
+  profile. `Crude RTL` is a fallback, not an icon font. An unknown terminal
+  without verified font support uses plain labels.
   Use the explicit switch for terminals that cannot report their font.
 - The same probe reads whether the terminal draws Crude's own symbols, such
   as the [Errand usage ring](surface-catalog.md) on terminals without native

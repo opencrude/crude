@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"os"
 	"reflect"
 	"runtime"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"crude/workspace/terminalruntime"
 
 	tea "charm.land/bubbletea/v2"
+	"golang.org/x/term"
 
 	"crude/agent/provider"
 	"crude/agent/session"
@@ -26,6 +28,7 @@ import (
 	"crude/tui/cell"
 	"crude/tui/compositor"
 	"crude/tui/editor"
+	"crude/tui/fileicons"
 	"crude/tui/filetree"
 	"crude/tui/input"
 	"crude/tui/screens/activitybar"
@@ -626,7 +629,16 @@ func (m *App) tabBarLocalX(screenX int) int {
 // fixture. Each fixture supplies its own Update and uses App explicitly.
 type captureShell struct{ App *App }
 
-func (s captureShell) Init() tea.Cmd  { return s.App.Init() }
+// Init reads the font of a real terminal first, as the shell does. A capture
+// without the icons that the terminal has does not show the product.
+func (s captureShell) Init() tea.Cmd {
+	if term.IsTerminal(int(os.Stdout.Fd())) {
+		fileicons.Warm()
+		s.App.ApplyThemePreset(themePresetFromSettings(s.App.ws.LoadAppSettings()))
+	}
+	return s.App.Init()
+}
+
 func (s captureShell) View() tea.View { return s.App.View() }
 
 type quitOnF9 struct{ captureShell }

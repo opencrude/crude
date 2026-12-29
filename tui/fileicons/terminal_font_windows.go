@@ -1,10 +1,12 @@
 package fileicons
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/tailscale/hujson"
@@ -12,22 +14,41 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// terminalFonts reads the font of the Windows Terminal profile this shell
-// runs in. Never substitute the desktop's default profile for an unknown one.
+// terminalFonts reads the font of the program that draws this console. Its
+// window tells which program that is (consoleHost). The environment does not:
+// Windows Terminal gives WT_SESSION to all that starts in it, also to the
+// window of another terminal, and a console that Windows itself opens in
+// Windows Terminal has none.
+//
 // The first family must be a Nerd Font for icons. Crude's symbols need Crude
 // RTL anywhere in the face list, as in "JetBrainsMono NF, Crude RTL":
 // Windows Terminal draws a glyph that the first face lacks from the others.
 func terminalFonts() fontSupport {
-	if os.Getenv("WT_SESSION") == "" {
-		return fontSupport{}
-	}
+	host := findConsoleHost()
 	local, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
 	if err != nil {
 		return fontSupport{}
 	}
+	roaming, _ := windows.KnownFolderPath(windows.FOLDERID_RoamingAppData, 0)
 	machine, _ := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
-	face, ok := windowsTerminalFace(os.Getenv("WT_PROFILE_ID"), terminalSettingsFiles(local), terminalFragmentDirs(local, machine))
-	if !ok {
+	settings, fragments := terminalSettingsFiles(local), terminalFragmentDirs(local, machine)
+	var face string
+	switch {
+	case host == hostConsole:
+		return installedNerdFont(consoleFace(), registryFontFiles, false)
+	case host == hostHandover:
+		face = handoverFace(firstProgram(), terminalPackage(settings, defaultTerminal()), fragments)
+	case host == hostUnknown && strings.EqualFold(os.Getenv("TERM_PROGRAM"), "vscode"):
+		return firstNerdFont(vscodeFamilies(roaming), registryFontFiles)
+	case host == hostUnknown && (os.Getenv("ALACRITTY_WINDOW_ID") != "" || os.Getenv("ALACRITTY_LOG") != ""):
+		return installedNerdFont(alacrittyFamily(filepath.Join(roaming, "alacritty", "alacritty.toml")), registryFontFiles, false)
+	case os.Getenv("WT_SESSION") != "":
+		// Never substitute the default profile for an unknown one.
+		var ok bool
+		if face, ok = windowsTerminalFace(os.Getenv("WT_PROFILE_ID"), settings, fragments); !ok {
+			return fontSupport{}
+		}
+	default:
 		return fontSupport{}
 	}
 	// The graphics grid uses virtual pixels at every font size.
@@ -61,11 +82,22 @@ func terminalFragmentDirs(local, machine string) []string {
 	return dirs
 }
 
+// terminalPackage puts the settings of the package called name first. A person
+// can also have Windows Terminal without a package.
+func terminalPackage(files []string, name string) []string {
+	files = slices.Clone(files)
+	slices.SortStableFunc(files, func(a, b string) int {
+		return cmp.Compare(strings.Index(b, `\`+name+"_"), strings.Index(a, `\`+name+"_"))
+	})
+	return files
+}
+
 type terminalProfile struct {
-	GUID     string `json:"guid"`
-	Updates  string `json:"updates"`
-	FontFace string `json:"fontFace"`
-	Font     *struct {
+	GUID        string `json:"guid"`
+	Updates     string `json:"updates"`
+	Commandline string `json:"commandline"`
+	FontFace    string `json:"fontFace"`
+	Font        *struct {
 		Face string `json:"face"`
 	} `json:"font"`
 }
@@ -105,12 +137,8 @@ func windowsTerminalFace(id string, settingsFiles, fragmentDirs []string) (strin
 	}
 	var fallback string
 	for _, path := range settingsFiles {
-		data, err := readTerminalJSON(path)
-		if err != nil {
-			continue
-		}
-		var settings terminalSettings
-		if json.Unmarshal(data, &settings) != nil {
+		settings, ok := readTerminalSettings(path)
+		if !ok {
 			continue
 		}
 		defaults, list := settings.profiles()
@@ -141,6 +169,63 @@ func windowsTerminalFace(id string, settingsFiles, fragmentDirs []string) (strin
 	return layeredFace(updates, defines), true
 }
 
+func readTerminalSettings(path string) (settings terminalSettings, ok bool) {
+	data, err := readTerminalJSON(path)
+	return settings, err == nil && json.Unmarshal(data, &settings) == nil
+}
+
+// shellProfiles are the profiles of Windows Terminal itself. The settings of the
+// person can name them without a command line.
+var shellProfiles = map[string]string{
+	"cmd.exe":        "{0caa0dad-35be-5f56-a8ff-afceeeaa6101}",
+	"powershell.exe": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
+	"pwsh.exe":       "{574e775e-4f2a-5b96-ac1e-a2962a402336}",
+}
+
+// handoverFace is the face for a console that Windows opened in Windows
+// Terminal as the default terminal. CascadiaSettings::GetProfileForArgs takes
+// the profile whose command line starts the same program, and otherwise only
+// the values of profiles.defaults, not the default profile.
+func handoverFace(program string, settingsFiles, fragmentDirs []string) string {
+	for _, path := range settingsFiles {
+		settings, ok := readTerminalSettings(path)
+		if !ok {
+			continue
+		}
+		defaults, list := settings.profiles()
+		id := shellProfiles[strings.ToLower(filepath.Base(program))]
+		for _, p := range append(list, allFragmentProfiles(fragmentDirs)...) {
+			if p.GUID != "" && startsProgram(p.Commandline, program) {
+				id = p.GUID
+				break
+			}
+		}
+		if face, ok := windowsTerminalFace(id, []string{path}, fragmentDirs); ok {
+			return face
+		}
+		return cmp.Or(defaults.face(), defaultTerminalFace)
+	}
+	return defaultTerminalFace
+}
+
+// startsProgram reports whether a command line of a profile starts program.
+func startsProgram(line, program string) bool {
+	line, err := registry.ExpandString(strings.TrimSpace(line))
+	if err != nil || line == "" {
+		return false
+	}
+	name, _, _ := strings.Cut(line, " ")
+	if quoted, ok := strings.CutPrefix(line, `"`); ok {
+		name, _, _ = strings.Cut(quoted, `"`)
+	} else if end := strings.Index(strings.ToLower(line), ".exe"); end >= 0 {
+		name = line[:end+len(".exe")] // a path can have spaces without quotes
+	}
+	if filepath.IsAbs(name) {
+		return strings.EqualFold(filepath.Clean(name), program)
+	}
+	return strings.EqualFold(strings.TrimSuffix(strings.ToLower(name), ".exe")+".exe", filepath.Base(program))
+}
+
 func layeredFace(updates, defines []terminalProfile) string {
 	for _, p := range append(updates, defines...) {
 		if face := p.face(); face != "" {
@@ -152,6 +237,18 @@ func layeredFace(updates, defines []terminalProfile) string {
 
 // fragmentProfiles returns the fragment profiles that update or define id.
 func fragmentProfiles(dirs []string, id string) (updates, defines []terminalProfile) {
+	for _, p := range allFragmentProfiles(dirs) {
+		switch {
+		case strings.EqualFold(p.Updates, id):
+			updates = append(updates, p)
+		case strings.EqualFold(p.GUID, id):
+			defines = append(defines, p)
+		}
+	}
+	return updates, defines
+}
+
+func allFragmentProfiles(dirs []string) (profiles []terminalProfile) {
 	for _, dir := range dirs {
 		apps, err := os.ReadDir(dir)
 		if err != nil {
@@ -176,25 +273,14 @@ func fragmentProfiles(dirs []string, id string) (updates, defines []terminalProf
 				var fragment struct {
 					Profiles []terminalProfile `json:"profiles"`
 				}
-				if json.Unmarshal(data, &fragment) != nil {
-					continue
-				}
-				for _, p := range fragment.Profiles {
-					switch {
-					case strings.EqualFold(p.Updates, id):
-						updates = append(updates, p)
-					case strings.EqualFold(p.GUID, id):
-						defines = append(defines, p)
-					}
+				if json.Unmarshal(data, &fragment) == nil {
+					profiles = append(profiles, fragment.Profiles...)
 				}
 			}
 		}
 	}
-	return updates, defines
+	return profiles
 }
-
-// terminalJSONLimit bounds a settings or fragment read.
-const terminalJSONLimit = 4 << 20
 
 // readTerminalJSON reads Windows Terminal's JSON, which allows comments and
 // trailing commas, as standard JSON.
@@ -203,7 +289,7 @@ func readTerminalJSON(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > terminalJSONLimit {
+	if !info.Mode().IsRegular() || info.Size() > terminalProfileLimit {
 		return nil, errors.New("not a settings file")
 	}
 	data, err := os.ReadFile(path)

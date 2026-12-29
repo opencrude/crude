@@ -84,6 +84,10 @@ for example a profile whose font list ends with `Crude RTL` for right-to-left
 acceptance. The script never edits profiles; add a test profile yourself and
 remove it afterwards.
 
+A test program that runs the shell must embed `captureShell` or call
+`fileicons.Warm()` before the app exists. Without the font check the window shows
+letters where Crude has icons, and the capture does not show the product.
+
 Capture tests must not call `t.Log`, `t.Error`, `t.Fatal`, `fmt.Print` or another
 raw terminal writer while the TUI runs. Keep findings in the visual model.
 Report them only after `Program.Run` returns and the UI's asynchronous work

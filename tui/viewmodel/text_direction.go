@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/tui/bidi"
+	"crude/tui/fileicons"
 	"crude/tui/termview"
 	"crude/types/setting"
 )
@@ -93,11 +94,15 @@ func (m *App) handleHostBidiReport(msg tea.ModeReportMsg) bool {
 	return true
 }
 
-// handleTerminalVersion applies the terminal's XTVERSION answer. Konsole
+// handleTerminalVersion applies the terminal's XTVERSION answer. Some
+// terminals have the Nerd Font icons built in, whatever their font is. Konsole
 // reorders every row with its own BiDi rendering (on by default) and has no
 // control sequence to stop it, so arranged cells would be reversed again.
 func (m *App) handleTerminalVersion(msg tea.TerminalVersionMsg) {
 	m.setHostArranges(m.hostBidi.permanent, terminalAlwaysReorders(msg.Name))
+	if fileicons.UseTerminalVersion(msg.Name) && m.ws != nil {
+		m.applyThemePreset(themePresetFromSettings(m.ws.LoadAppSettings()))
+	}
 }
 
 // terminalAlwaysReorders reports whether an XTVERSION name belongs to a

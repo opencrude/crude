@@ -116,6 +116,7 @@ func Warm() { warm() }
 // Crude's own symbols from Crude RTL.
 type fontSupport struct {
 	nerd, crude bool
+	known       bool // nerd comes from the font of this terminal or from the person
 	sixelAspect float64
 	railCenter  float64
 }
@@ -131,7 +132,7 @@ func probeFonts() fontSupport {
 		found = terminalFonts()
 	}
 	if nerdSet {
-		found.nerd = nerd
+		found.nerd, found.known = nerd, true
 	}
 	if crudeSet {
 		found.crude = crude

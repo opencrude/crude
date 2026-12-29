@@ -5,6 +5,9 @@ import (
 	"testing"
 )
 
+// The tests can run in a Windows Terminal with a Nerd Font.
+func init() { findConsoleHost = func() consoleHost { return hostUnknown } }
+
 const crudeProfile = "{9f2b6c53-6a1e-4c31-9f0a-2b7d5c8e4a11}"
 
 // Windows Terminal layers a profile's font as SettingsLoader::FinalizeLayering
@@ -95,5 +98,54 @@ func TestWindowsFontRegistrationNames(t *testing.T) {
 	}
 	if got := firstFamily(` "JetBrainsMono NF" , Crude RTL`); got != "JetBrainsMono NF" {
 		t.Errorf("firstFamily = %q", got)
+	}
+}
+
+// Windows opens a new console in the default terminal: a double-click on
+// crude.exe, or a shell from the Start menu. Such a session has no WT_PROFILE_ID.
+func TestHandoverTakesTheProfileOfTheProgram(t *testing.T) {
+	dir := t.TempDir()
+	settings := filepath.Join(dir, "settings.json")
+	fragments := filepath.Join(dir, "Fragments")
+	t.Setenv("CRUDE_TEST_BIN", `C:\Tools`)
+	writeFile(t, filepath.Join(fragments, "Crude", "crude.json"), `{"profiles": [{"guid": "`+crudeProfile+`", "commandline": "%CRUDE_TEST_BIN%\\crude.exe", "font": {"face": "JetBrainsMono NF, Crude RTL"}}]}`)
+	write := func(defaults string) {
+		writeFile(t, settings, `{
+    "defaultProfile": "{574e775e-4f2a-5b96-ac1e-a2962a402336}",
+    "profiles": {
+        "defaults": {`+defaults+`},
+        "list": [
+            {"guid": "{574e775e-4f2a-5b96-ac1e-a2962a402336}", "source": "Windows.Terminal.PowershellCore", "font": {"face": "Hack Nerd Font"}},
+            {"guid": "{2ece5bfe-50ed-5f3a-ab87-5cd4baafed2b}", "commandline": "\"C:\\Program Files\\Git\\bin\\bash.exe\" -i -l", "font": {"face": "Iosevka NF"}},
+            {"guid": "{11111111-50ed-5f3a-ab87-5cd4baafed2b}", "commandline": "nu", "font": {"face": "FiraCode NF"}},
+            {"guid": "`+crudeProfile+`", "source": "Crude"}
+        ]
+    }
+}`)
+	}
+	write(``)
+	for program, want := range map[string]string{
+		`C:\Tools\crude.exe`:                     "JetBrainsMono NF, Crude RTL",
+		`C:\Program Files\PowerShell\7\pwsh.exe`: "Hack Nerd Font",
+		`C:\Program Files\Git\bin\bash.exe`:      "Iosevka NF",
+		`D:\nu\nu.exe`:                           "FiraCode NF",
+		`C:\Windows\System32\cmd.exe`:            defaultTerminalFace, // not the default profile
+		`C:\Other\crude.exe`:                     defaultTerminalFace,
+		"":                                       defaultTerminalFace,
+	} {
+		if got := handoverFace(program, []string{filepath.Join(dir, "none.json"), settings}, []string{fragments}); got != want {
+			t.Errorf("%s: %q, want %q", program, got, want)
+		}
+	}
+	write(`"font": {"face": "Consolas"}`)
+	if got := handoverFace(`C:\Other\crude.exe`, []string{settings}, []string{fragments}); got != "Consolas" {
+		t.Errorf("profiles.defaults: %q", got)
+	}
+	files := terminalSettingsFiles(`C:\Local`)
+	if got := terminalPackage(files, "Microsoft.WindowsTerminalPreview"); got[0] != files[1] || len(got) != len(files) || got[1] != files[0] {
+		t.Errorf("settings of the default terminal: %q", got)
+	}
+	if got := terminalPackage(files, "Microsoft.WindowsTerminal"); got[0] != files[0] {
+		t.Errorf("settings of the stable terminal: %q", got)
 	}
 }

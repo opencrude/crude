@@ -53,9 +53,36 @@ func installedNerdFont(family string, files func(string) []string, virtualPixels
 			}
 		}
 		version, _ := face.Name(nil, sfnt.NameIDVersion)
-		return nerdFontsVersion(version) == 3
+		return hasNerdIcons(face, version)
 	})
 	return found
+}
+
+// hasNerdIcons reports whether face draws the icons of Nerd Fonts 3. The patcher
+// writes its version into the font. A font that has the icons from its maker,
+// as Cascadia Code NF, names no version, so look for one icon of each set.
+func hasNerdIcons(face *sfnt.Font, version string) bool {
+	if major := nerdFontsVersion(version); major != 0 {
+		return major == 3
+	}
+	var buf sfnt.Buffer
+	for _, r := range Folder + "\uea9c\U000f06a9" {
+		if index, err := face.GlyphIndex(&buf, r); err != nil || index == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// firstNerdFont is the support of the first family that draws the icons. The
+// terminal takes a glyph that one family lacks from the next.
+func firstNerdFont(families []string, files func(string) []string) fontSupport {
+	for _, family := range families {
+		if found := installedNerdFont(family, files, false); found.nerd {
+			return found
+		}
+	}
+	return fontSupport{}
 }
 
 // installedCrudeFont reports whether an installed Crude RTL face carries
@@ -86,6 +113,8 @@ func installedFont(family string, files func(string) []string, has func(*sfnt.Fo
 	return false
 }
 
+// fontFileHas checks the faces of family in a font file, or all of them when
+// family is empty.
 func fontFileHas(path, family string, has func(*sfnt.Font) bool) bool {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
@@ -107,7 +136,7 @@ func fontFileHas(path, family string, has func(*sfnt.Font) bool) bool {
 		}
 		name, _ := font.Name(nil, sfnt.NameIDFamily)
 		typographic, _ := font.Name(nil, sfnt.NameIDTypographicFamily)
-		if !strings.EqualFold(name, family) && !strings.EqualFold(typographic, family) {
+		if family != "" && !strings.EqualFold(name, family) && !strings.EqualFold(typographic, family) {
 			continue
 		}
 		if has(font) {
