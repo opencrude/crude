@@ -200,7 +200,10 @@ context as a connected root.
 protocol that accept WAV get a recording of the caller's speech as well. The
 recording is a session attachment, not a second transcription request. There
 is no recording for Incognito, a text-only model or when the setting is off.
-The text remains usable if the recording cannot be sent. Use
+Where the protocol takes Ogg, the recording is Ogg Opus (`audio.OggOpus`), a
+seventh of the size of the WAVE file: a request can carry every recording of a
+call, and on a slow network 2.6 MB of WAVE held each new sentence up for 40
+seconds. The text remains usable if the recording cannot be sent. Use
 **Push to talk** to set the exact end of a long request yourself.
 
 Design references: [GPT-Live client delegation](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=client),
@@ -365,14 +368,19 @@ every six seconds, and the plan only when it changes. A new connection gets all
 of it again. This is context, not a
 spoken report. A step that is left out does not count as completed work.
 
-From the first spoken request to the end of the call, the voice also says
-each message that the agent writes (`voiceFeature.unspoken`):
+During the whole call, the voice also says each message that the agent writes
+(`voiceFeature.unspoken`). A person who hangs up and calls again, or who opens
+the first call while the agent works, hears the results without a new question:
 
 - A message is spoken when the service closes its text, while the work goes on
   (`stream_text_end`, `Conversation.EndText`). The next tool call can take ten
   seconds more. Text that the model still adds to the message is spoken after
   it. It goes as `Up.Interim`, so the return address of the request stays open
   for the result. Each message is spoken once. A cut message is not spoken.
+- A message can be from before the agent had the person's last words, and its
+  plans are then out of date. It goes with `Up.Earlier`, and the voice says only
+  what is still right. Without this, the voice took "do that one first" as an
+  answer to a sentence that the person never heard.
 - The same is true for a later turn, for example after a background command
   or a typed message.
 - What the person types during the call goes to the live model as a silent
@@ -428,6 +436,27 @@ See `TestVoiceStopsTheWork`, `TestPauseStopsTheWorkUntilTheNextWords`,
 `TestLaterWordsExplainTheEarlierOnes`,
 `TestWordsThatTheVoiceAnswersStillCount` and
 `TestVoiceStopsWorkThatWaitsForApproval`.
+
+### Work that the voice missed
+
+A live speech model likes to explain. In a new chat a person said "I paste two
+files and only one arrives", and in 11 of 15 such calls it told what usually
+causes that and handed nothing over. Better instructions for the live model
+helped only in every second call. It can also promise to look and not do it.
+
+So the Errand model reads each answer that the voice gives alone, also when no
+work runs (`App.readMissedWork`, `Question.Missed`, `prompt.VoiceMissedSystem`).
+If the words need the agent, it gets them as a note (`prompt.VoiceMissed`), and
+the voice says that it looks into them, in the words of the small model. Small
+talk starts nothing. In 168 readings of 84 sentences there was no wrong one, in
+about three seconds each.
+
+- The words are in the chat already, so the note does not show them again.
+- If the live model hands the same words over later, the agent does not get them
+  twice. A newer request to the agent has them as its history.
+- Words that stop the work, or that answer an open request, are not read again.
+
+See `TestAgentGetsTheWorkThatTheVoiceMissed`.
 
 ### One voice for several agents
 

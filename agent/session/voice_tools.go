@@ -337,10 +337,16 @@ func readAudio(ctx context.Context, path string) (audio.Clip, error) {
 
 // VoiceLimit returns the largest recording the active agent can hear, or zero.
 func (s *Session) VoiceLimit(agentID string) int64 {
+	limit, _ := s.voiceInput(agentID)
+	return limit
+}
+
+// voiceInput returns that limit, and if the agent's connection carries Ogg.
+func (s *Session) voiceInput(agentID string) (limit int64, ogg bool) {
 	s.mu.Lock()
 	if s.incognito || s.cfg == nil || !s.cfg.Voice.SendsVoice() {
 		s.mu.Unlock()
-		return 0
+		return 0, false
 	}
 	cfg := copyConfig(s.cfg)
 	s.mu.Unlock()
@@ -348,28 +354,36 @@ func (s *Session) VoiceLimit(agentID string) int64 {
 		cfg = s.runtimeProfile.EffectiveConfig(agentID)
 	}
 	if cfg == nil {
-		return 0
+		return 0, false
 	}
 	category := cfg.ActiveDefaultCategory()
 	connection, err := cfg.providerForCategory(category)
 	if err != nil {
-		return 0
+		return 0, false
 	}
 	policy := &tools.MediaReadPolicy{Model: category.Model, Standard: connection.ProtocolID(), Modalities: category.ModelModalities}
 	if policy.Admits(provider.ModalityAudio, "audio/wav") != nil {
-		return 0
+		return 0, false
 	}
-	return provider.MaxImageFileSizeFor(category.Model)
+	return provider.MaxImageFileSizeFor(category.Model), policy.Admits(provider.ModalityAudio, "audio/ogg") == nil
 }
 
-// VoiceForAgent is a spoken turn as the agent's model takes it, or false when
-// the model or its connection carries no recordings, or none of this length.
-func (s *Session) VoiceForAgent(agentID string, clip audio.Clip) ([]byte, bool) {
+// VoiceForAgent is a spoken turn as the agent's model takes it, with the
+// extension of its file. It is empty when the model or its connection carries
+// no recordings, or none of this length. A request can carry every recording
+// of a call, and on a slow network the work waits for them, so each is small.
+func (s *Session) VoiceForAgent(agentID string, clip audio.Clip) (data []byte, extension string) {
 	const rate = 16000 // what speech models hear
-	limit := s.VoiceLimit(agentID)
-	if limit == 0 {
-		return nil, false
+	limit, ogg := s.voiceInput(agentID)
+	if ogg {
+		data, _ = audio.OggOpus(clip.At(rate))
+		extension = ".ogg"
 	}
-	data := audio.WAV(clip.At(rate).Samples, rate)
-	return data, int64(len(data)) <= limit
+	if len(data) == 0 {
+		data, extension = audio.WAV(clip.At(rate).Samples, rate), ".wav"
+	}
+	if int64(len(data)) > limit {
+		return nil, ""
+	}
+	return data, extension
 }

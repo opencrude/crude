@@ -36,7 +36,10 @@ func (r VoiceAnswerReader) Read(ctx context.Context, q voicelink.Question) (voic
 	ctx, cancel := context.WithTimeout(ctx, voiceAnswerTime)
 	defer cancel()
 	system := prompt.VoiceAnswerSystem
-	if q.Work != "" {
+	switch {
+	case q.Missed:
+		system = prompt.VoiceMissedSystem
+	case q.Work != "":
 		system = prompt.VoiceStopSystem
 	}
 	text, err := r.completer.Complete(ctx, system, prompt.VoiceAnswerRequest(q), nil)
@@ -54,10 +57,16 @@ func parseVoiceAnswer(q voicelink.Question, text string) (voicelink.Answer, erro
 	if from < 0 || to < from || json.Unmarshal([]byte(text[from:to+1]), &a) != nil {
 		return voicelink.Answer{}, errors.New("the model gave no readable answer")
 	}
-	if q.Work != "" {
+	a.Reply = strings.TrimSpace(a.Reply)
+	switch {
+	case q.Missed && a.Agent:
+		return voicelink.Answer{Agent: true, Reply: a.Reply}, nil
+	case q.Missed:
+		return voicelink.Answer{}, nil
+	case q.Work != "":
 		return voicelink.Answer{Stop: a.Stop}, nil
 	}
-	a.Stop, a.Reply = false, strings.TrimSpace(a.Reply)
+	a.Stop, a.Agent = false, false
 	if len(q.Items) == 0 {
 		a.Items = nil
 		if a.Choice != "" && !slices.ContainsFunc(q.Choices, func(c voicelink.Choice) bool { return c.ID == a.Choice }) {

@@ -524,12 +524,13 @@ func (c *Call) Replied(callID, reply string) {
 }
 
 // Report speaks a whole message that the agent wrote while its work goes on.
-func (c *Call) Report(text string) {
+// earlier marks one from before it had the person's last words.
+func (c *Call) Report(text string, earlier bool) {
 	c.mu.Lock()
 	c.stale = time.Time{} // the model speaks about this now
 	live := c.status.Ready.Engine == voicelink.EngineRealtime
 	if live {
-		c.post(voicelink.Up{Interim: text})
+		c.post(voicelink.Up{Interim: text, Earlier: earlier})
 	}
 	c.mu.Unlock()
 	if !live {

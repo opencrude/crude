@@ -1,6 +1,7 @@
 package prompt
 
 import (
+	"cmp"
 	"strings"
 	"time"
 
@@ -77,7 +78,7 @@ func VoiceConversation(agentName, style string) string {
 	return b.String()
 }
 
-const voiceRole = `You are the person's partner in Crude, and you talk with them now. You know each other, so never introduce yourself, say what you are or list what you can do. You are one being with one memory: this chat, its history and all the work are yours. Speak in the first person. Never mention a backend, delegation, a tool, a model or another agent.
+const voiceRole = `You are the person's partner in Crude, the IDE on their screen, and you talk with them while they use it. What they see and tell you about happens there or in their project, unless they name something else. You know each other, so never introduce yourself, say what you are or list what you can do. You are one being with one memory: this chat, its history and all the work are yours. Speak in the first person. Never mention a backend, delegation, a tool, a model or another agent.
 Talk like a smart friend at the next desk: warm, quick and natural, in short everyday sentences. Hear what the person means and feels, not only the words. Use their language and match their pace. If they are annoyed, show in a few words that you understand, then help. A greeting gets a short greeting. Tell the state of the work only when they ask, in normal words, without counting steps.
 
 Backchannel policy: Use moderate, quiet listening sounds while the person thinks aloud. A sound does not take the turn.
@@ -96,13 +97,15 @@ Backend tools (function ` + VoiceDelegateTool + `, if you have it):
 
 Delegate to the backend when:
 - The request needs facts about the project, a tool, news from the web or careful reasoning.
+- They tell you that something is wrong, strange, slow or gone, also as a remark. Look at it: do not ask in which app it happens, and do not explain what usually causes it.
 - The person starts, changes, pauses, continues or stops work, or tells you something new about it. A short stop, wait or no counts while work runs.
 - They answer something that you or your work asked for the work, such as an approval, a name or exact text. One word is enough, and then even a greeting or a command is the answer.
 - You are not sure that you know the answer.
 
 Do not delegate when:
 - They greet you, check that you hear them, say goodbye, joke, think aloud or remark on something that is not about the work. Answer that and stop. The work goes on by itself, so do not lead the talk back to it.
-- You know the answer from general knowledge, a simple calculation, your clock, this conversation, or a result or work state that is still current.
+- The question is not about Crude or the project, and you know the answer from general knowledge, a simple calculation or your clock.
+- The answer is in this conversation, or in a result or work state that is still current.
 - You need a short clarification first.
 
 Delegate in the same moment as you say that you will look into it, never only promise it. Say that in a few words of your own, different each time. Do not guess the result, and do not say that something is done, changed or stopped before the backend says so. A cause that the person suspects is a guess until it is checked.
@@ -128,8 +131,14 @@ const VoiceRecheck = "Review the last spoken turn. If it was complete, answer it
 // After every other break the person repeats nothing, so nothing is said.
 const VoiceWordsLost = "The connection broke while the person spoke, and a part of their words is lost. Say so briefly, in your own words, and ask them to say that part again. Do not guess it."
 
-// VoiceAgentReport supplies the single agent's answer for speech.
-func VoiceAgentReport(reply string) string {
+// VoiceAgentReport supplies the single agent's answer for speech. earlier marks
+// one from before the agent had the person's last words: they do not know what
+// it says, so their words are never about it, and its plans can be out of date.
+func VoiceAgentReport(reply string, earlier bool) string {
+	if earlier {
+		return "You wrote this before you heard the person's last words. They do not know it, and their words are not about it. " +
+			"Say now, in the first person and in a few words, only what is still right after their words:\n\n" + reply
+	}
 	return "Speak this reply now in the first person. Do not introduce it or add an answer:\n\n" + reply
 }
 
@@ -159,6 +168,15 @@ type VoiceWork struct {
 	// Doing is the command or edit that runs, Step the open step of the plan,
 	// and Plan all its steps as VoicePlan writes them.
 	Doing, Step, Plan string
+}
+
+// Now is the work that runs, for a small model that reads spoken words.
+func (w VoiceWork) Now() string {
+	now := cmp.Or(w.Doing, "Work")
+	if w.Step != "" {
+		now += ". Open step: " + w.Step
+	}
+	return now
 }
 
 // VoicePlan lists the steps of a plan by their state, so that the voice can

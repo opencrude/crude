@@ -146,7 +146,7 @@ func (m *App) switchVoiceTurns() tea.Cmd {
 	if m.voice.seq == old.seq {
 		return open
 	}
-	m.voice.follows, m.voice.toldTurn, m.voice.told, m.voice.toldText, m.voice.answered = old.follows, old.toldTurn, old.told, old.toldText, old.answered
+	m.voice.toldTurn, m.voice.told, m.voice.toldText, m.voice.answered = old.toldTurn, old.told, old.toldText, old.answered
 	speaking := old.status.Ready.Engine == voicelink.EngineRelay && old.status.State == voicelink.StateSpeaking && old.turn != 0
 	if old.waiting || speaking {
 		v := &m.voice
@@ -187,7 +187,7 @@ func (m *App) voiceHeard(old voiceFeature) int {
 // resumeVoiceReply speaks a reply that finished while the call opened.
 func (m *App) resumeVoiceReply() {
 	id := m.voice.agentID
-	if n := m.ws.AgentMgr().Node(id); n != nil && m.voice.waiting && !m.voice.pending {
+	if n := m.ws.AgentMgr().Node(id); n != nil && !m.voice.pending {
 		m.followVoiceReply(id, !n.IsActive() && (n.IsCompleted() || m.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted))
 	}
 }

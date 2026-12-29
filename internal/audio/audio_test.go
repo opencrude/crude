@@ -145,3 +145,36 @@ func abs(v int) int {
 	}
 	return v
 }
+
+// A recording of a spoken turn travels in Ogg Opus: far smaller, and still the
+// same sound at the same time.
+func TestOggOpusKeepsTheSoundAndSavesTheSize(t *testing.T) {
+	const rate = 16000
+	in := append(tone(400, rate, time.Second, 0.3), make([]int16, rate/2)...)
+	in = append(in, tone(900, rate, 1500*time.Millisecond, 0.3)...)
+	data, err := OggOpus(Clip{Samples: in, Rate: rate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if limit := len(in) * 2 / 5; len(data) > limit {
+		t.Errorf("%d bytes for %d bytes of sound, want at most %d", len(data), len(in)*2, limit)
+	}
+	out, err := Decode(t.Context(), data, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(out.Duration()-3) > 0.05 {
+		t.Errorf("%.2f seconds, want 3", out.Duration())
+	}
+	part := func(from, to float64) []int16 {
+		return out.Samples[int(from*float64(out.Rate)):int(to*float64(out.Rate))]
+	}
+	for _, c := range []struct{ from, to, right, wrong float64 }{{0.1, 0.9, 400, 900}, {1.7, 2.8, 900, 400}} {
+		if body := part(c.from, c.to); math.Abs(Level(body)-Level(tone(c.right, rate, time.Second, 0.3))) > 1.5 || goertzel(body, c.right, out.Rate) < 100*goertzel(body, c.wrong, out.Rate) {
+			t.Errorf("from %.1f to %.1f seconds: the sound of %.0f Hz changed", c.from, c.to, c.right)
+		}
+	}
+	if level := Level(part(1.1, 1.4)); level > -50 {
+		t.Errorf("the pause has a level of %.0f dB", level)
+	}
+}

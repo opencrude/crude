@@ -103,6 +103,9 @@ type Up struct {
 	// Interim is a whole message that the agent wrote while its work goes on.
 	// It answers no Down.Call, so the return address stays open.
 	Interim string `json:"interim,omitempty"`
+	// Earlier marks an Interim from before the agent had the person's last
+	// words. Its plans can be out of date.
+	Earlier bool `json:"earlier,omitempty"`
 	// Typed is what the person wrote in the chat during the call. The live
 	// speech model must know it, but the agent answers it.
 	Typed string `json:"typed,omitempty"`

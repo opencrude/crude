@@ -1965,6 +1965,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyVoiceAnswer(msg)
 	case voiceStopMsg:
 		cmds = append(cmds, m.applyVoiceStop(msg))
+	case voiceMissedMsg:
+		cmds = append(cmds, m.applyMissedWork(msg))
 	case gitCommitWrittenMsg:
 		cmds = append(cmds, m.applyCommitMessageWritten(msg))
 	case gitDiscardPreviewMsg:

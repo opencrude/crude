@@ -163,6 +163,35 @@ func TestReplyAfterTheResultOfEarlierWorkIsSpoken(t *testing.T) {
 	})
 }
 
+// The result waits for a free moment, and just then the person asks for more.
+// They still hear the result, and before the answer to the new request.
+func TestNewRequestDoesNotLoseTheResultThatWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := startTrace(t, TranscriptionOptions{})
+		defer s.stop()
+		s.request("a", "Fix the cache.")
+		advance(time.Second)
+		first := s.accepted()
+		s.event(Event{Kind: EventHeard, ItemID: "b", Text: "And the"})
+		s.command(voicelink.Up{CallID: first, Output: "The cache is fixed."})
+		s.request("b", "And the title?")
+		advance(time.Second)
+		second := s.accepted()
+		if second == "" || second == first {
+			t.Fatalf("hand-offs %q, %q", first, second)
+		}
+		advance(3 * time.Second)
+		s.event(Event{Kind: EventAudio, Audio: sine(480)})
+		s.event(Event{Kind: EventReplyDone})
+		s.command(voicelink.Up{CallID: second, Output: "The title is fine."})
+		advance(3 * time.Second)
+		all := strings.Join(spokenTo(s), "\n")
+		if strings.Count(all, "The cache is fixed.") != 1 || strings.Count(all, "The title is fine.") != 1 || strings.Index(all, "The cache") > strings.Index(all, "The title") {
+			t.Errorf("spoken: %q", all)
+		}
+	})
+}
+
 // The voice begins, the person goes on, and the voice says something else. The
 // service then sends one caption with both parts. The chat keeps each once.
 func TestInterruptedWordsAreNotSavedAgain(t *testing.T) {

@@ -202,8 +202,8 @@ func keepVoice(backend *session.Session, references promptrefs.SessionStore, age
 		return nil
 	}
 	return func(ctx context.Context, clip audio.Clip) string {
-		data, ok := backend.VoiceForAgent(agentID, clip)
-		if !ok {
+		data, extension := backend.VoiceForAgent(agentID, clip)
+		if len(data) == 0 {
 			return ""
 		}
 		folder := filepath.Join(backend.SessionDir(), "voice")
@@ -211,7 +211,7 @@ func keepVoice(backend *session.Session, references promptrefs.SessionStore, age
 			return ""
 		}
 		// Two devices can finish a turn in the same millisecond.
-		file, err := os.CreateTemp(folder, "speech-*.wav")
+		file, err := os.CreateTemp(folder, "speech-*"+extension)
 		if err != nil {
 			return ""
 		}

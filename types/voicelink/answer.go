@@ -20,6 +20,9 @@ type Question struct {
 	Details string `json:"details,omitempty"`
 	// Open means that the person still speaks. More words follow Said.
 	Open bool `json:"open,omitempty"`
+	// Missed asks if the words need the agent, although the voice answered them
+	// alone.
+	Missed bool `json:"missed,omitempty"`
 }
 
 // Choice is one answer to a permission request.
@@ -44,4 +47,7 @@ type Answer struct {
 	Reply string `json:"reply,omitempty"`
 	// Stop means that the work must end or wait now.
 	Stop bool `json:"stop,omitempty"`
+	// Agent means that the words need the agent. Reply then tells the person
+	// that the agent looks into it.
+	Agent bool `json:"agent,omitempty"`
 }

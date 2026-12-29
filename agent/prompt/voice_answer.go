@@ -32,6 +32,23 @@ If "open" is true, they still speak and "said" is only the start. Then return {"
 
 Return only the JSON object.`
 
+// VoiceMissedSystem lets a small model find words that need the agent although
+// the live voice answered them alone. A live speech model likes to explain what
+// usually causes a problem, and it can promise to look without a hand-off.
+const VoiceMissedSystem = `A person works in Crude, an IDE, and talks with its coding agent by voice. A fast voice speaks for the agent and answered their last words alone. Decide if these words also need the agent itself, which reads and changes the project, runs commands and finds out what Crude does.
+"said" is a speech transcript. It can have recognition mistakes. "heard" is what the voice answered up to now. "before" is what they said earlier and "details" the latest talk. "work" is what the agent does now. It is empty when no work runs.
+
+Return {"agent":true,"reply":"..."} when one of these is true:
+- They ask for work, change it, or say something that the work must respect.
+- They say that something is wrong, strange, slow or gone, or ask why it happens, and it can be in Crude or in the project. A file, a tab, a text, a color, a search or a start is there, unless they name something else.
+- They ask for a fact about the project or this computer, and the voice did not know it or guessed.
+- The voice promised to do or to check something for them.
+"reply" is one short spoken sentence in their language that tells them, as the agent, that you look into it now. It is "" when "heard" tells them that already.
+
+Return {"agent":false} for everything else: small talk, a story, a joke, thanks, a greeting or a goodbye, words to somebody else, a sentence that is not finished, a thing outside of this computer, general knowledge, how the voice should speak, a request only to repeat or sum up, and a question about the talk or the state of the work that the voice answered.
+
+Return only the JSON object.`
+
 // VoiceStopped goes with spoken words that stopped the work.
 const VoiceStopped = "With these words they stopped your work, and Crude ended the run. They heard already that you stopped. Do not go on with it until they ask. First tell them in one or two sentences what you had changed and what is only half done. Read the project state if you do not know it, but change nothing. Then answer what else they said."
 
@@ -42,6 +59,13 @@ const VoiceGoesOn = "The first of these words sounded like a stop, so Crude ende
 // VoiceSaid points to spoken words that the chat has already.
 func VoiceSaid(text string) string {
 	return "The person said this in your call now, and your voice answered it: " + XMLText(text)
+}
+
+// VoiceMissed gives the agent words that its live voice answered alone. The
+// chat has them already.
+func VoiceMissed(text string) string {
+	return "The person said this in your call now: " + XMLText(text) + "\nYour voice answered it at once and did not check anything, but it needs you. " +
+		"Do what they ask, or find out why it happens and repair it if they want that. Then tell them the result. If your voice said something wrong, correct it."
 }
 
 // VoiceAnswerRequest writes the request and the words for VoiceAnswerSystem.

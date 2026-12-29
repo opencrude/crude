@@ -97,6 +97,7 @@ type spokenReply struct {
 	deadline                           <-chan time.Time
 	interrupted                        string   // interrupted ID-less transcript awaiting its final
 	interim                            []string // completed chat messages, not new requests
+	earlier                            bool     // the last of them is from before the person's last words
 	playing                            reportProgress
 	cutReport                          reportProgress // awaits the device's actual playback position
 	recoverText                        string
@@ -199,7 +200,7 @@ func (r *spokenReply) speak(conv Conversation, m *voicelink.Up) error {
 		}
 		r.playing = reportProgress{text: words}
 	}
-	text := prompt.VoiceAgentReport(words)
+	text := prompt.VoiceAgentReport(words, m.Interim != "" && r.earlier)
 	r.speaking, r.started, r.audible, r.report = true, false, false, m.Text == ""
 	r.deadline = time.After(liveStart)
 	if m.CallID != "" {
@@ -554,6 +555,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				d.settle(m.Admitted, true)
 			case m.Interim != "":
 				reply.addReport(m.Interim)
+				reply.earlier = m.Earlier
 			case m.CallID != "" || m.Output != "" || m.Text != "":
 				d.settle(m.CallID, false)
 				reply.queue(m)
@@ -934,6 +936,11 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			if err := conv.Settle(reply.address, prompt.VoiceSuperseded); err != nil {
 				return err
 			}
+		}
+		if p := reply.pending; p != nil && p.Text == "" && p.Output != "" {
+			// They spoke again before they heard this result. Say it later.
+			reply.addReport(p.Output)
+			reply.earlier = true
 		}
 		reply.pending = nil
 		reply.turn, reply.address, reply.latest = c.CallID, address, c.CallID

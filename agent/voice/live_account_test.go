@@ -223,7 +223,7 @@ func TestLiveConversation(t *testing.T) {
 					case e.Kind == EventCall:
 						t.Logf("asks the agent: %s", e.Arguments)
 						asked = true
-						if err := conv.Answer(e.CallID, prompt.VoiceAgentReport("Three tests failed, all in the settings package.")); err != nil {
+						if err := conv.Answer(e.CallID, prompt.VoiceAgentReport("Three tests failed, all in the settings package.", false)); err != nil {
 							t.Fatal(err)
 						}
 					case e.Kind == EventSaid && e.Final:

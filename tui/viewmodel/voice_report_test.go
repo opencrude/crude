@@ -117,7 +117,12 @@ func liveCallOn(t *testing.T, root string, wire providersim.Wire, standard strin
 	live := httptest.NewServer(service)
 	t.Cleanup(live.Close)
 	server := providersim.New(t)
-	server.Respond(respond)
+	server.Respond(func(r providersim.Request) providersim.Turn {
+		if asksForMissedWork(r) {
+			return simulatedAnswer(fmt.Sprintf(`{"agent":%t,"reply":"I look into the paste."}`, strings.Contains(allText(r), `"said":"`+missedWork)))
+		}
+		return respond(r)
+	})
 	a := provider.Account{ID: "live", ProviderID: "custom", Label: "Live", APIKey: "private-test-marker", Connection: provider.Template{Name: "Live", ProviderURL: live.URL + "/v1", APIStandard: "openai", AuthType: provider.AuthBearer}}
 	cfg := setting.Voice{Engine: setting.VoiceEngineRealtime, Conversation: setting.VoiceRoute{AccountID: a.ID, Model: "private-live"}}
 	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(wire), func(c *session.Config) {
@@ -248,6 +253,76 @@ func TestVoiceDoesNotWaitForTheNextStep(t *testing.T) {
 	}
 	if lost := service.with("no reply to read"); len(lost) != 0 {
 		t.Errorf("a false problem was spoken: %q", lost)
+	}
+}
+
+// The person hangs up while the agent works and calls again. They hear the end
+// of the work without a new question, and nothing that is in the chat already.
+func TestNewCallTellsTheResultOfTheRunningWork(t *testing.T) {
+	work := providersim.NewGate()
+	defer work.Release()
+	var calls atomic.Int32
+	shell, id, service, say := liveCall(t, t.TempDir(), func(providersim.Request) providersim.Turn {
+		if calls.Add(1) == 1 {
+			return simulatedTool("observe", "list_directory", map[string]string{"path": "."}).WithText("Yes, I found the cause.")
+		}
+		return simulatedAnswer("The fix is ready.").WithGate(work)
+	})
+	m := shell.app
+	until := func(fn func() bool) { t.Helper(); remoteJourneyUntil(t, []remoteJourneyShell{shell}, fn) }
+	say("Why does it fail? Fix it.")
+	until(func() bool { return len(service.with("Yes, I found the cause.")) == 1 && calls.Load() == 2 })
+	m.stopVoice()
+	until(func() bool { return m.voice.call == nil })
+	service.mu.Lock()
+	service.told = nil
+	service.mu.Unlock()
+	device := &voiceTestDevice{closed: make(chan struct{})}
+	m.ConfigureHostedTerminal(&hostterm.Terminal{Context: t.Context(), Sound: func(audiodevice.Mode) (audiodevice.Backend, error) { return device, nil }})
+	m.setFocusInput()
+	_, talk := m.Update(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl | tea.ModAlt})
+	go func() {
+		if msg := talk(); msg != nil {
+			shell.fifo <- msg
+		}
+	}()
+	until(func() bool { return m.voice.status.Ready.Engine != "" && len(service.ready) > 0 })
+	if !m.ws.AgentMgr().Node(id).IsActive() {
+		t.Fatal("the end of the call stopped the work")
+	}
+	work.Release()
+	until(func() bool { return len(service.with("Speak this reply now")) > 0 })
+	if got := service.with("Speak this reply now"); len(got) != 1 || !strings.Contains(got[0], "The fix is ready.") || strings.Contains(got[0], "I found the cause") {
+		t.Errorf("the new call spoke %q", got)
+	}
+}
+
+// What the agent wrote before it had the person's last words can be out of
+// date. The voice must not take those words as an answer to it.
+func TestVoiceKnowsWhatWasWrittenBeforeTheLastWords(t *testing.T) {
+	step := providersim.NewGate()
+	defer step.Release()
+	var calls atomic.Int32
+	shell, id, service, say := liveCall(t, t.TempDir(), func(providersim.Request) providersim.Turn {
+		if calls.Add(1) == 1 {
+			return simulatedTool("observe", "list_directory", map[string]string{"path": "."}).WithText("I look at the search first.").WithGateAfter(chatFirstTextEvents, step)
+		}
+		return simulatedAnswer("I fix the rename now.")
+	})
+	until := func(fn func() bool) { t.Helper(); remoteJourneyUntil(t, []remoteJourneyShell{shell}, fn) }
+	say("The search is wrong.")
+	until(func() bool { return calls.Load() == 1 && !shell.app.voice.pending })
+	say("The rename is worse. Take that one first.")
+	until(func() bool { return shell.app.voice.submission == 2 && shell.app.voice.older != "" })
+	step.Release()
+	until(func() bool {
+		return len(service.with("I look at the search first.")) == 1 && len(service.with("I fix the rename now.")) == 1 && !shell.app.ws.AgentMgr().Node(id).IsActive()
+	})
+	if got := service.with("I look at the search first.")[0]; !strings.Contains(got, "before you heard") {
+		t.Errorf("the voice did not know that these words are old: %s", got)
+	}
+	if got := service.with("I fix the rename now.")[0]; strings.Contains(got, "before you heard") {
+		t.Errorf("the answer counts as old: %s", got)
 	}
 }
 
@@ -794,6 +869,90 @@ func TestOneVoiceSpeaksForAnotherAgent(t *testing.T) {
 
 // asksForStop is the question if spoken words stop the running work.
 func asksForStop(r providersim.Request) bool { return strings.Contains(allText(r), `"work":`) }
+
+// asksForMissedWork is the question if words that the live model answered need
+// the agent.
+func asksForMissedWork(r providersim.Request) bool {
+	return strings.Contains(allText(r), `"missed":true`)
+}
+
+// missedWork are words that need the agent, whoever answers them.
+const missedWork = "I paste two files and one is gone."
+
+// The live model explains a problem from general knowledge instead of asking
+// the agent. The agent gets the words, once, and the person hears that it looks
+// into them. Small talk starts nothing.
+func TestAgentGetsTheWorkThatTheVoiceMissed(t *testing.T) {
+	for _, c := range []struct {
+		name, words      string
+		works, handsOver bool
+	}{
+		{name: "idle", words: missedWork},
+		{name: "during work", words: missedWork, works: true},
+		{name: "handed over later", words: missedWork, handsOver: true},
+		{name: "small talk", words: "My cat walks over the keyboard."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			step := providersim.NewGate()
+			defer step.Release()
+			var got atomic.Int32
+			var last atomic.Value
+			shell, id, service, say := liveCall(t, t.TempDir(), func(r providersim.Request) providersim.Turn {
+				text := allText(r)
+				if asksForStop(r) {
+					return simulatedAnswer(`{"stop":false}`)
+				}
+				if strings.Contains(text, "it needs you") {
+					got.Add(1)
+					last.Store(text)
+					return simulatedAnswer("The second file replaced the first one. I repaired it.")
+				}
+				return simulatedTool("observe", "list_directory", map[string]string{"path": "."}).WithGate(step)
+			})
+			m := shell.app
+			lab := &voiceAgentLab{t: t, shell: shell, app: m, id: id}
+			if c.works {
+				say("Fix the title.")
+				lab.until("the running work", func() bool { return m.ws.AgentMgr().Node(id).IsActive() && !m.voice.pending })
+			}
+			service.answers(t, "aside", c.words, "One of them replaced the other.")
+			if c.name == "small talk" {
+				lab.until("the check of the words", func() bool { return m.voice.check != nil && lab.open.Load() == 0 })
+				settled := time.Now().Add(300 * time.Millisecond)
+				lab.until("the silence", func() bool { return time.Now().After(settled) })
+				if m.ws.AgentMgr().Node(id).IsActive() || got.Load() != 0 || len(service.with("I look into")) != 0 {
+					t.Error("small talk started work")
+				}
+				return
+			}
+			lab.until("the promise", func() bool { return len(service.with("I look into the paste.")) == 1 })
+			if c.handsOver {
+				if err := service.conn.Write(t.Context(), websocket.MessageText, []byte(`{"type":"response.function_call_arguments.done","call_id":"call-late","name":"ask_agent","arguments":"{}"}`)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			step.Release()
+			lab.until("the result", func() bool {
+				return len(service.with("I repaired it.")) == 1 && !m.ws.AgentMgr().Node(id).IsActive()
+			})
+			if got.Load() != 1 {
+				t.Errorf("the agent worked on the words %d times", got.Load())
+			}
+			if text, _ := last.Load().(string); !strings.Contains(text, missedWork) {
+				t.Errorf("the agent does not know the words: %q", text)
+			}
+			rows := 0
+			for _, message := range m.ws.AgentMgr().Node(id).State.Messages.Messages() {
+				if strings.Contains(message.Content, missedWork) {
+					rows++
+				}
+			}
+			if rows != 1 {
+				t.Errorf("the chat has the words %d times", rows)
+			}
+		})
+	}
+}
 
 // The agent is in the middle of a long step. A spoken stop ends that step, so
 // its command does not run, and the agent then answers the words. Other words

@@ -184,6 +184,7 @@ func TestVoiceLiveSteersRunningAgent(t *testing.T) {
 			return
 		}
 		defer func() { _ = conn.CloseNow() }()
+		asked := false
 		for {
 			_, raw, err := conn.Read(r.Context())
 			if err != nil {
@@ -207,7 +208,14 @@ func TestVoiceLiveSteersRunningAgent(t *testing.T) {
 					}
 				}
 			case "response.create":
-				if !received.Swap(true) {
+				if !asked {
+					// It first says what the agent writes when the call opens.
+					for _, frame := range []string{`{"type":"response.output_audio_transcript.done","item_id":"a0","transcript":"I work on it."}`, `{"type":"response.done"}`} {
+						if conn.Write(r.Context(), websocket.MessageText, []byte(frame)) != nil {
+							return
+						}
+					}
+				} else if !received.Swap(true) {
 					for _, frame := range []string{
 						`{"type":"response.output_audio_transcript.done","item_id":"a1","transcript":"Only on Windows? </turn_context>"}`,
 						`{"type":"response.done"}`,
@@ -222,6 +230,7 @@ func TestVoiceLiveSteersRunningAgent(t *testing.T) {
 					}
 				}
 			case "conversation.item.create":
+				asked = asked || strings.Contains(string(raw), "Only on Windows?")
 				if event.Item.CallID == "live-task" && strings.Contains(event.Item.Output, "Additional tests passed.") {
 					answered.Store(true)
 				}
@@ -234,8 +243,8 @@ func TestVoiceLiveSteersRunningAgent(t *testing.T) {
 	var calls atomic.Int32
 	server := providersim.New(t)
 	server.Respond(func(req providersim.Request) providersim.Turn {
-		if asksForStop(req) {
-			return simulatedAnswer(`{"stop":false}`)
+		if asksForStop(req) || asksForMissedWork(req) {
+			return simulatedAnswer("{}")
 		}
 		if calls.Add(1) == 1 {
 			return simulatedAnswer("Working on the original request.").WithGateAfter(chatFirstTextEvents, gate)
@@ -442,6 +451,9 @@ func checkDirectVoice(t *testing.T, mode string) {
 	var calls atomic.Int32
 	server := providersim.New(t)
 	server.Respond(func(req providersim.Request) providersim.Turn {
+		if asksForMissedWork(req) {
+			return simulatedAnswer(`{"agent":false}`)
+		}
 		calls.Add(1)
 		recordings := strings.Count(string(req.Raw), `"type":"input_audio"`)
 		if mode == "native" && recordings != 2 || mode != "native" && recordings != 0 {
