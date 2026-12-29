@@ -180,9 +180,10 @@ func TestLandscapeGitOneTouchRow(t *testing.T) {
 			h.Resize(82, 5)
 			seen := map[ui.ComponentID]bool{}
 			ids := []ui.ComponentID{MessageID, CommitID}
-			if mode == ModeHistory {
+			switch mode {
+			case ModeHistory:
 				ids = []ui.ComponentID{HistorySearchID, HistoryID}
-			} else if mode == ModeRepositories {
+			case ModeRepositories:
 				ids = []ui.ComponentID{RepositoryFilterID, RepositoryListID}
 			}
 			for i := range 5 {
