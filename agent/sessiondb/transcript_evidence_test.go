@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"crude/agent/provider"
+	"crude/types/recovery"
 )
 
 // An agent reads its own exact earlier calls and results after a checkpoint
@@ -76,5 +77,83 @@ func TestTranscriptReadsExactEarlierWorkNewestFirst(t *testing.T) {
 	}
 	if _, _, err := InspectTranscript(t.Context(), db, "orch-1", "session-1", TranscriptQuery{MessageID: 9999, Limit: 1, MaxBytes: 64}); err == nil {
 		t.Fatal("a message outside the transcript was read")
+	}
+}
+
+// A run of many hours replaces its messages in context again and again, and the
+// messages table gets them only at its end. The agent finds them before that.
+func TestTranscriptHasTheRunThatHasNotEnded(t *testing.T) {
+	db, err := OpenAndMigrate(filepath.Join(t.TempDir(), "session.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := CreateSessionRow(db, "session-1"); err != nil {
+		t.Fatal(err)
+	}
+	message := func(id, role, text string, calls ...provider.ToolCall) provider.ChatMessage {
+		m := provider.NewTextMessage(role, text)
+		m.InternalID, m.ToolCalls = id, calls
+		return m
+	}
+	ask := message("ask-1", "user", "Prepare the copy.")
+	done := message("done-1", "assistant", "The copy is ready.")
+	again := message("ask-2", "user", "Prepare the next copy.")
+	call := message("call-2", "assistant", "", provider.ToolCall{ID: "c2", Type: "function", Function: provider.FunctionCall{Name: "async_execute_command", Arguments: `{"command":"cp -r a b","handle":"prep12"}`}})
+	call.ReasoningContent = "PRIVATE_REASONING about prep12"
+	archive := []provider.ChatMessage{ask, done, again, call}
+	for i := range 5 {
+		archive = append(archive, message("step-"+string(rune('a'+i)), "assistant", "copy step "+string(rune('a'+i))))
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stored := range []persistedMessage{{Message: ask, Turn: 1}, {Message: done, Turn: 1}, {Message: again, Turn: 2}} {
+		stored.CreatedAt, stored.AgentID = time.Now().UnixNano(), "orch-1"
+		if err := appendPersistedMessageTx(tx, "session-1", stored); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	run := RecoveryCheckpoint{Status: recovery.Status{ID: "incident", AgentID: "orch-1", Generation: 2, State: recovery.Recovering}, PendingInput: provider.PlainInput("continue"), InputAdmitted: true, Archive: archive}
+	if err := SaveRecoveryCheckpoint(db, "session-1", run); err != nil {
+		t.Fatal(err)
+	}
+	read := func(q TranscriptQuery) ([]TranscriptEntry, int64) {
+		t.Helper()
+		q.MaxBytes = 256
+		entries, next, err := InspectTranscript(t.Context(), db, "orch-1", "session-1", q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return entries, next
+	}
+
+	found, next := read(TranscriptQuery{Query: `"handle":"prep12"`, Limit: 4})
+	if len(found) != 1 || next != 0 || found[0].Turn != 2 || !strings.Contains(found[0].Text, `"handle":"prep12"`) || strings.Contains(found[0].Text, "PRIVATE_REASONING") {
+		t.Fatalf("the call of the open run = %+v next=%d", found, next)
+	}
+	if exact, _ := read(TranscriptQuery{MessageID: found[0].ID, Limit: 1}); len(exact) != 1 || !strings.HasPrefix(exact[0].Text, `tool_call name="async_execute_command"`) {
+		t.Fatalf("the exact message = %+v", exact)
+	}
+	var texts []string
+	for before := int64(0); ; {
+		entries, older := read(TranscriptQuery{Query: "copy", Before: before, Limit: 2})
+		for _, e := range entries {
+			texts = append(texts, e.Text)
+		}
+		if older == 0 {
+			break
+		}
+		before = older
+	}
+	if want := "copy step e|copy step d|copy step c|copy step b|copy step a|Prepare the next copy.|The copy is ready.|Prepare the copy."; strings.Join(texts, "|") != want {
+		t.Errorf("all pages = %q, want %q", strings.Join(texts, "|"), want)
+	}
+	if other, _, err := InspectTranscript(t.Context(), db, "orch-2", "orch-2", TranscriptQuery{Query: "copy", Limit: 4, MaxBytes: 64}); err != nil || len(other) != 0 {
+		t.Errorf("another agent reads %+v %v", other, err)
 	}
 }

@@ -836,3 +836,8 @@ Send `message_id` with
 of a workspace work for the same user, so only an Incognito chat is private to its
 own agent; `history.prompts` and `diagnostics.sqlite` keep the same rule.
 Callers that are not agents give `agent_id`. Reasoning is never returned.
+
+A run that has not ended is included. The `messages` table gets a run at its
+end, so before that the messages come from the archive of its open recovery
+record. Their `message_id` starts at 2^40, they have no `created_at`, and they
+get other IDs when the run ends.
