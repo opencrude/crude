@@ -2,6 +2,7 @@ package voice
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -58,7 +59,9 @@ func TestWordsThatTheServiceLostComeFromTheRecording(t *testing.T) {
 				if test.hangUp {
 					began := time.Now()
 					s.stop()
-					<-s.done
+					if err := <-s.done; !errors.Is(err, context.Canceled) {
+						t.Errorf("the call ended with %v", err)
+					}
 					if waited := time.Since(began); waited != 0 {
 						t.Errorf("the end of the call waited %v", waited)
 					}

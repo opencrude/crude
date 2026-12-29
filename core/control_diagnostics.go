@@ -201,7 +201,7 @@ func (a *actor) resolveIndependentDiagnostic(ctx context.Context, in *control.Re
 		}
 		if a.runtime.coreDiagnostic(*in) {
 			if in.CommandID == "performance.shell" {
-				return d, owner, errors.New("No live window; use performance.archive.shell for saved data.")
+				return d, owner, errors.New("no window is open now; use performance.archive.shell for saved data")
 			}
 			d.Scope = control.Domain
 		}

@@ -46,14 +46,14 @@ func TestCancelMediaProxy(t *testing.T) {
 			}()
 			var conns []net.Conn
 			for len(conns) < 2 {
-				l.(*net.TCPListener).SetDeadline(time.Now().Add(time.Second))
+				_ = l.(*net.TCPListener).SetDeadline(time.Now().Add(time.Second))
 				c, err := l.Accept()
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer c.Close()
 				conns = append(conns, c)
-				c.SetReadDeadline(time.Now().Add(time.Second))
+				_ = c.SetReadDeadline(time.Now().Add(time.Second))
 				var b [1]byte
 				if _, err := io.ReadFull(c, b[:]); err != nil {
 					t.Fatal(err)
@@ -93,8 +93,8 @@ func TestMediaUDPEnvelope(t *testing.T) {
 	local, remote := net.Pipe()
 	defer local.Close()
 	defer remote.Close()
-	local.SetDeadline(time.Now().Add(2 * time.Second))
-	remote.SetDeadline(time.Now().Add(2 * time.Second))
+	_ = local.SetDeadline(time.Now().Add(2 * time.Second))
+	_ = remote.SetDeadline(time.Now().Add(2 * time.Second))
 	a := association{Conn: local}
 	for _, address := range []string{"192.0.2.77:3478", "[2001:db8::7]:3478"} {
 		target := netip.MustParseAddrPort(address)
@@ -139,8 +139,8 @@ func TestMediaStreamRecords(t *testing.T) {
 	local, remote := net.Pipe()
 	defer local.Close()
 	defer remote.Close()
-	local.SetDeadline(time.Now().Add(2 * time.Second))
-	remote.SetDeadline(time.Now().Add(2 * time.Second))
+	_ = local.SetDeadline(time.Now().Add(2 * time.Second))
+	_ = remote.SetDeadline(time.Now().Add(2 * time.Second))
 	peer := net.UDPAddrFromAddrPort(netip.MustParseAddrPort("192.0.2.77:443"))
 	stream := framedMedia{Conn: local, peer: peer}
 	var dst [4]byte
@@ -186,7 +186,7 @@ func TestMediaSlowHandshake(t *testing.T) {
 					}
 					wg.Go(func() {
 						defer c.Close()
-						c.SetDeadline(time.Now().Add(8 * time.Second))
+						_ = c.SetDeadline(time.Now().Add(8 * time.Second))
 						r := bufio.NewReader(c)
 						b, e := r.Peek(1)
 						if e != nil {
