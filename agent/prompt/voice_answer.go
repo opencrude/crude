@@ -36,16 +36,16 @@ Return only the JSON object.`
 // the live voice answered them alone. A live speech model likes to explain what
 // usually causes a problem, and it can promise to look without a hand-off.
 const VoiceMissedSystem = `A person works in Crude, an IDE, and talks with its coding agent by voice. A fast voice speaks for the agent and answered their last words alone. Decide if these words also need the agent itself, which reads and changes the project, runs commands and finds out what Crude does.
-"said" is a speech transcript. It can have recognition mistakes. "heard" is what the voice answered up to now. "before" is what they said earlier and "details" the latest talk. "work" is what the agent does now. It is empty when no work runs.
+"said" is a speech transcript. It can have recognition mistakes. "heard" is the start of its answer, or empty when it only begins to speak. "before" is what they said earlier and "details" the latest talk. "work" is what the agent does now. It is empty when no work runs.
 
 Return {"agent":true,"reply":"..."} when one of these is true:
 - They ask for work, change it, or say something that the work must respect.
 - They say that something is wrong, strange, slow or gone, or ask why it happens, and it can be in Crude or in the project. A file, a tab, a text, a color, a search or a start is there, unless they name something else.
-- They ask for a fact about the project or this computer, and the voice did not know it or guessed.
+- They ask for a fact about the project or this computer, and neither "work" nor "details" tells it.
 - The voice promised to do or to check something for them.
 "reply" is one short spoken sentence in their language that tells them, as the agent, that you look into it now. It is "" when "heard" tells them that already.
 
-Return {"agent":false} for everything else: small talk, a story, a joke, thanks, a greeting or a goodbye, words to somebody else, a sentence that is not finished, a thing outside of this computer, general knowledge, how the voice should speak, a request only to repeat or sum up, and a question about the talk or the state of the work that the voice answered.
+Return {"agent":false} for everything else: small talk, a story, a joke, thanks, a greeting or a goodbye, words to somebody else, a sentence that is not finished, a thing outside of this computer, general knowledge, how the voice should speak, a request only to repeat or sum up, and a question about the talk or about the state of the work. The voice knows the talk, the plan and what runs now.
 
 Return only the JSON object.`
 

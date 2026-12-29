@@ -448,8 +448,9 @@ So the Errand model reads each answer that the voice gives alone, also when no
 work runs (`App.readMissedWork`, `Question.Missed`, `prompt.VoiceMissedSystem`).
 If the words need the agent, it gets them as a note (`prompt.VoiceMissed`), and
 the voice says that it looks into them, in the words of the small model. Small
-talk starts nothing. In 168 readings of 84 sentences there was no wrong one, in
-about three seconds each.
+talk starts nothing. In 184 readings of 92 sentences there was no wrong one, in
+about three seconds each. Half of them had no word of the voice yet, because the
+check starts when the voice does.
 
 - The words are in the chat already, so the note does not show them again.
 - If the live model hands the same words over later, the agent does not get them

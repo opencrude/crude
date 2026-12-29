@@ -96,6 +96,9 @@ type speechClock struct {
 
 func (c *speechClock) heard() { c.last.Store(int64(max(1, time.Since(c.start)))) }
 
+// unused reports that the microphone brought no speech since the call began.
+func (c *speechClock) unused() bool { return c != nil && c.last.Load() == 0 }
+
 // quietFor is the time since the last speech. It is very long when there was
 // none, and without a microphone.
 func (c *speechClock) quietFor() time.Duration {

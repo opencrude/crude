@@ -29,8 +29,10 @@ func OggOpus(clip Clip) ([]byte, error) {
 		return nil, err
 	}
 	// A player skips the first 80 ms of the file, in which the decoder settles.
+	// The encoder holds back a few milliseconds, so one frame more brings the
+	// end of a word that was cut off.
 	const skip, frame = 80 * opusRate / 1000, 20 * opusRate / 1000
-	samples := append(make([]int16, skip), clip.At(opusRate).Samples...)
+	samples := append(append(make([]int16, skip), clip.At(opusRate).Samples...), make([]int16, frame)...)
 	packet, next := make([]byte, 1500), make([]int16, frame)
 	for i := 0; i < len(samples); i += frame {
 		clear(next[copy(next, samples[i:]):])

@@ -666,6 +666,14 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				capture.take()
 			}
 			m := voicelink.Down{State: voicelink.StateListening}
+			if address != "" && !lost && !committed && options.speech.unused() {
+				// The model read the history of a new call as a request. The
+				// person did not speak, so nothing is missing.
+				if err := conv.Settle(address, prompt.VoiceSuperseded); err != nil {
+					return err
+				}
+				address = ""
+			}
 			if lost || committed || address != "" {
 				m.Notice = "Crude missed part of your speech. Repeat the request."
 			}

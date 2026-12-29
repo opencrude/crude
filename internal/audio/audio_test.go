@@ -178,3 +178,20 @@ func TestOggOpusKeepsTheSoundAndSavesTheSize(t *testing.T) {
 		t.Errorf("the pause has a level of %.0f dB", level)
 	}
 }
+
+// The encoder looks ahead. A word that ends with the recording keeps its end.
+func TestOggOpusKeepsTheLastSound(t *testing.T) {
+	const rate = 16000
+	last := tone(1000, rate, 2*time.Millisecond, 0.5)
+	data, err := OggOpus(Clip{Samples: append(make([]int16, rate-len(last)), last...), Rate: rate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Decode(t.Context(), data, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if level := Level(out.Samples[len(out.Samples)-out.Rate/20:]); level < -35 {
+		t.Errorf("the last sound has a level of %.0f dB", level)
+	}
+}

@@ -162,6 +162,38 @@ func TestNoTranscriptCannotTurnModelTextIntoAnInstruction(t *testing.T) {
 	})
 }
 
+// A model can take the history of a new call as a request and ask for work
+// before the person speaks. Nothing is missing then, and their first words
+// still count.
+func TestNewCallMissesNoWordsBeforeThePersonSpeaks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := startTrace(t, TranscriptionOptions{})
+		defer s.stop()
+		s.delegate("early")
+		advance(transcriptGrace + time.Second)
+		if len(s.notices) != 0 || len(s.calls) != 0 {
+			t.Errorf("a silent person heard %q, and the agent got %d requests", s.notices, len(s.calls))
+		}
+		settled := false
+		for _, m := range s.sent() {
+			settled = settled || m["delegation_item_id"] == "early"
+			for _, part := range func() []any { parts, _ := m["content"].([]any); return parts }() {
+				if text, _ := part.(map[string]any)["text"].(string); strings.Contains(text, "say that again") {
+					t.Errorf("the voice asks for words that nobody said: %q", text)
+				}
+			}
+		}
+		if !settled {
+			t.Error("the request of the model still waits")
+		}
+		s.request("a", "Anything new?")
+		advance(time.Second)
+		if len(s.calls) != 1 || s.calls[0].Request != "Anything new?" {
+			t.Fatalf("the first words did not reach the agent: %+v", s.calls)
+		}
+	})
+}
+
 // Direct answers belong to chat, not a second run. The next tool request
 // must not replay the earlier call or substitute generated arguments.
 func TestTalkSharesDirectAnswersWithWork(t *testing.T) {

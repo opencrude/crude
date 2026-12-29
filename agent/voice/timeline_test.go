@@ -372,6 +372,9 @@ func TestTalkTimeline(t *testing.T) {
 		s.expect("Why is it flaky?")
 	})
 	run("tool-without-a-caller", false, func(s *talkTrace) {
+		// The person spoke, but the service sent no caption.
+		s.command(voicelink.Up{Audio: audio.Bytes(make([]int16, audio.LinkRate/2))})
+		s.command(voicelink.Up{Audio: audio.Bytes(sine(audio.LinkRate / 2))})
 		s.delegate("fake")
 		s.output("I published it.")
 		advance(8 * gap)
