@@ -171,6 +171,9 @@ func liveCallOn(t *testing.T, root string, wire providersim.Wire, standard strin
 	t.Cleanup(live.Close)
 	server := providersim.New(t)
 	server.Respond(func(r providersim.Request) providersim.Turn {
+		if asksForNeedlessWork(r) {
+			return simulatedAnswer(fmt.Sprintf(`{"agent":%t}`, !strings.Contains(allText(r), `"said":"`+smallTalk)))
+		}
 		if asksForMissedWork(r) {
 			turn := simulatedAnswer(fmt.Sprintf(`{"agent":%t,"reply":"I look into the paste."}`, strings.Contains(allText(r), `"said":"`+missedWork)))
 			if gate := service.reads.Load(); gate != nil {
@@ -935,10 +938,65 @@ func TestOneVoiceSpeaksForAnotherAgent(t *testing.T) {
 // asksForStop is the question if spoken words stop the running work.
 func asksForStop(r providersim.Request) bool { return strings.Contains(allText(r), `"work":`) }
 
+// asksForNeedlessWork is the question if words that the live model handed over
+// need the agent.
+func asksForNeedlessWork(r providersim.Request) bool {
+	return strings.Contains(allText(r), `"handed":true`)
+}
+
 // asksForMissedWork is the question if words that the live model answered need
 // the agent.
 func asksForMissedWork(r providersim.Request) bool {
 	return strings.Contains(allText(r), `"missed":true`)
+}
+
+// smallTalk are words that the live model must answer itself.
+const smallTalk = "What is nine times seventeen?"
+
+// The live model hands a sum or a goodbye to the agent. That starts no work and
+// does not disturb work that runs. Words that it insists on reach the agent.
+func TestSmallTalkThatTheVoiceHandsOverStartsNoWork(t *testing.T) {
+	for _, works := range []bool{false, true} {
+		t.Run(fmt.Sprintf("works=%t", works), func(t *testing.T) {
+			step := providersim.NewGate()
+			defer step.Release()
+			var got atomic.Int32
+			shell, id, service, say := liveCall(t, t.TempDir(), func(r providersim.Request) providersim.Turn {
+				if asksForStop(r) {
+					return simulatedAnswer(`{"stop":false}`)
+				}
+				if strings.Contains(allText(r), smallTalk) {
+					got.Add(1)
+				}
+				if strings.Contains(allText(r), "Fix the title.") && got.Load() == 0 {
+					return simulatedAnswer("The title is right now.").WithGate(step)
+				}
+				return simulatedAnswer("It is one hundred fifty-three.")
+			})
+			m := shell.app
+			lab := &voiceAgentLab{t: t, shell: shell, app: m, id: id}
+			if works {
+				say("Fix the title.")
+				lab.until("the running work", func() bool { return m.ws.AgentMgr().Node(id).IsActive() && !m.voice.pending })
+			}
+			say(smallTalk)
+			lab.until("the words back at the voice", func() bool { return len(service.with("These words need no work")) == 1 })
+			lab.until("the exchange in the chat", func() bool { return strings.Contains(chatText(m, id), smallTalk) })
+			if active := m.ws.AgentMgr().Node(id).IsActive(); active != works || got.Load() != 0 {
+				t.Errorf("active=%t, the agent got the words %d times", active, got.Load())
+			}
+			step.Release()
+			if works {
+				lab.until("the result of the work", func() bool { return len(service.with("The title is right now.")) == 1 })
+			}
+			lab.until("the end of the work", func() bool { return !m.ws.AgentMgr().Node(id).IsActive() })
+			say(smallTalk)
+			lab.until("the agent's answer", func() bool { return got.Load() > 0 && len(service.with("one hundred fifty-three")) == 1 })
+			if n := len(service.with("These words need no work")); n != 1 {
+				t.Errorf("the voice got the words back %d times", n)
+			}
+		})
+	}
 }
 
 // missedWork are words that need the agent, whoever answers them.
@@ -952,12 +1010,14 @@ func TestAgentGetsTheWorkThatTheVoiceMissed(t *testing.T) {
 		name, words      string
 		works, handsOver bool
 		speaks, newer    bool
+		speaksOn         bool
 	}{
 		{name: "idle", words: missedWork},
 		{name: "during work", words: missedWork, works: true},
 		{name: "handed over later", words: missedWork, handsOver: true},
 		{name: "while the voice still answers", words: missedWork, speaks: true},
 		{name: "after a newer request", words: missedWork, newer: true},
+		{name: "while they speak on", words: missedWork, speaksOn: true},
 		{name: "in a gap of the network", words: "I paste"}, // the recording has the rest
 		{name: "small talk", words: "My cat walks over the keyboard."},
 	} {
@@ -1004,6 +1064,15 @@ func TestAgentGetsTheWorkThatTheVoiceMissed(t *testing.T) {
 				lab.until("the newer work", func() bool { return m.ws.AgentMgr().Node(id).IsActive() && !m.voice.pending })
 				reading.Release()
 				lab.until("the note about the words", func() bool { return strings.Contains(chatText(m, id), "The agent looks into this now.") })
+			case c.speaksOn:
+				reading := providersim.NewGate()
+				defer reading.Release()
+				service.reads.Store(reading)
+				service.answers(t, "aside", c.words, answer)
+				lab.until("the answer in the chat", func() bool { return strings.Contains(chatText(m, id), answer) })
+				service.hears(t, "more", "No, wait")
+				lab.until("the newer words", func() bool { return m.voice.status.Heard == "No, wait" })
+				reading.Release()
 			default:
 				lab.until("the sound", service.speaks(2*time.Second))
 				service.answers(t, "aside", c.words, answer)
@@ -1017,7 +1086,7 @@ func TestAgentGetsTheWorkThatTheVoiceMissed(t *testing.T) {
 				}
 				return
 			}
-			if !c.newer { // else the person heard already that the agent works
+			if !c.newer && !c.speaksOn { // else the person heard already that the agent works, or says more
 				lab.until("the promise", func() bool { return len(service.with("I look into the paste.")) == 1 })
 			}
 			if c.handsOver {
@@ -1025,12 +1094,19 @@ func TestAgentGetsTheWorkThatTheVoiceMissed(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if c.speaksOn {
+				lab.until("the work", func() bool { return got.Load() == 1 })
+				service.answers(t, "more", "No, wait, it was one file.", "All right.")
+			}
 			step.Release()
 			lab.until("the result", func() bool {
 				return len(service.with("I repaired it.")) == 1 && !m.ws.AgentMgr().Node(id).IsActive()
 			})
 			if got.Load() != 1 {
 				t.Errorf("the agent worked on the words %d times", got.Load())
+			}
+			if c.speaksOn && len(service.with("I look into the paste.")) != 0 {
+				t.Error("the voice answers old words after newer ones")
 			}
 			if text, _ := last.Load().(string); !strings.Contains(text, missedWork) {
 				t.Errorf("the agent does not know the words: %q", text)
@@ -1069,7 +1145,7 @@ func chatText(m *App, id string) string {
 // its command does not run, and the agent then answers the words. Other words
 // reach the running work and do not end it.
 func TestVoiceStopsTheWork(t *testing.T) {
-	for name, stop := range map[string]bool{"stop": true, "stop while they still speak": true, "stop that the voice answers": true, "other words": false} {
+	for name, stop := range map[string]bool{"stop": true, "stop while they still speak": true, "stop that the voice answers": true, "stop that the voice confirms": true, "other words": false} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
 			root := t.TempDir()
@@ -1080,15 +1156,19 @@ func TestVoiceStopsTheWork(t *testing.T) {
 			if stop {
 				words = "Whoa, hands off for a moment. I must read this."
 			}
-			step := providersim.NewGate()
+			step, reading := providersim.NewGate(), providersim.NewGate()
 			defer step.Release()
+			defer reading.Release()
+			if !strings.Contains(name, "confirms") {
+				reading.Release()
+			}
 			var calls atomic.Int32
 			var last atomic.Value
 			shell, id, service, say := liveCall(t, root, func(r providersim.Request) providersim.Turn {
 				all := allText(r)
 				switch {
 				case asksForStop(r):
-					return simulatedAnswer(fmt.Sprintf(`{"stop":%t}`, stop))
+					return simulatedAnswer(fmt.Sprintf(`{"stop":%t}`, stop)).WithGate(reading)
 				case calls.Add(1) == 1:
 					return simulatedTool("check", "execute_command", map[string]string{"command": "bash check.sh"}).WithGate(step)
 				}
@@ -1123,6 +1203,15 @@ func TestVoiceStopsTheWork(t *testing.T) {
 				}
 			}
 			say(words)
+			if strings.Contains(name, "confirms") {
+				// It says so beside the hand-off, before Crude knows that it is a stop.
+				lab.until("the hand-off", func() bool { return m.voice.check != nil && m.voice.check.input != nil && m.voice.check.said == words })
+				service.sends(t, `{"type":"response.created"}`, `{"type":"response.output_audio_transcript.delta","item_id":"","delta":"Pausing now."}`)
+				lab.until("the word", func() bool { return strings.Contains(m.voice.status.Said, "Pausing") })
+				reading.Release()
+				lab.until("the stop", func() bool { return !m.ws.AgentMgr().Node(id).IsActive() })
+				service.ends(t, "Pausing now.")
+			}
 			if stop {
 				lab.until("the new turn", func() bool { return calls.Load() == 2 })
 			} else {
@@ -1140,7 +1229,7 @@ func TestVoiceStopsTheWork(t *testing.T) {
 				t.Errorf("the command of the step ran: %v", ran)
 			}
 			// The voice said "Okay" already in one of them.
-			if told := len(service.with("I stopped.")) == 1; told != (stop && !strings.Contains(name, "answers")) {
+			if told := len(service.with("I stopped.")) == 1; told != (stop && !strings.Contains(name, "answers") && !strings.Contains(name, "confirms")) {
 				t.Errorf("the voice said that the work stopped: %v", told)
 			}
 			text, _ := last.Load().(string)

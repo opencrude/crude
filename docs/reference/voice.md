@@ -90,6 +90,11 @@ to find where to resume. New words and **Hush** take precedence. After
 choices adapt [Jarvis §3.3.1](https://arxiv.org/abs/2610.07506) for one
 caller. They do not classify short words as listening sounds by spelling.
 
+A remark such as "I stopped" or "I look into it" has a meaning only at once
+(`Up.Passing`, `Call.Remark`). When the person speaks on before they hear it,
+nobody says it. In a real call the voice said after a stop what they had already
+corrected.
+
 Four more rules make sure that a report is heard:
 
 - The ChatGPT service can leave the last words of the person open until it
@@ -442,8 +447,9 @@ A running agent takes new words only between two of its steps. One step can
 take a minute and edit files. So while the agent works, the Errand model first
 reads the words (`prompt.VoiceStopSystem`, at most eight seconds). If they stop
 or hold the work, Crude stops the run at once as the Stop button does, and the
-voice says "I stopped". The words then start a new turn, in which the agent says
-what is changed and what is half done, and waits. All other words go to the
+voice says "I stopped", unless the live model said something to the words
+already. The words then start a new turn, in which the agent says what is changed
+and what is half done, and waits. All other words go to the
 running work. The same check runs while an approval or a question waits: a no
 refuses only that request, and a stop ends the run.
 
@@ -487,6 +493,24 @@ See `TestVoiceStopsTheWork`, `TestPauseStopsTheWorkUntilTheNextWords`,
 `TestLaterWordsExplainTheEarlierOnes`,
 `TestWordsThatTheVoiceAnswersStillCount` and
 `TestVoiceStopsWorkThatWaitsForApproval`.
+
+### Small talk that the voice hands over
+
+The live model hands about one in ten sums, jokes and goodbyes to the agent. In a
+real call it said good night, and 18 seconds later the agent did too. Better
+instructions for the live model did not change that. So a small model reads each
+short hand-off of a live call (`App.readNeedlessWork`, `Question.Handed`,
+`prompt.VoiceHandedSystem`) while the live model speaks.
+
+- If the words need no agent, Crude returns them (`Up.Declined`,
+  `dialogue.decline`). The chat gets the words and the answer of the voice. No work
+  starts, and work that runs does not get them.
+- A doubt, an error or no answer in four seconds means that the agent gets the
+  words. In 167 real hand-offs, read twice, no request was lost.
+- If the live model hands the same words over again, the agent gets them.
+- Long words, the answer to an open request and a stop are not checked.
+
+See `TestSmallTalkThatTheVoiceHandsOverStartsNoWork`.
 
 ### Work that the voice missed
 

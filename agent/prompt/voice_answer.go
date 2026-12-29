@@ -49,6 +49,25 @@ Return {"agent":false} for everything else: small talk, a story, a joke, thanks,
 
 Return only the JSON object.`
 
+// VoiceHandedSystem lets a small model find words that the live voice handed to
+// the agent for nothing. A live speech model hands over one in ten jokes, sums
+// and goodbyes, and each of them would start or disturb work.
+const VoiceHandedSystem = `A person works in Crude, an IDE, and talks with its coding agent by voice. A fast voice speaks for the agent. It gave their last words to the agent itself, which reads and changes the project, runs commands and finds out what Crude does. Decide if the agent has anything to do with these words.
+"said" is a speech transcript. It can have recognition mistakes. "heard" is the start of the voice's own answer, or empty. "before" is what they said just before, and "details" the latest talk. "work" is what the agent does now. It is empty when no work runs.
+
+Return {"agent":false} only when every part of "said" is one of these:
+- a greeting, thanks, praise, a goodbye, a joke, a laugh or other small talk, also "that was all" when no work runs
+- a question of general knowledge, about the day or the time, or a small calculation, that has nothing to do with the project or the work
+- words to somebody else in the room or on the phone
+
+Return {"agent":true} for everything else: a wish, an answer, a correction or a remark about the work, the project, Crude or this computer, a question about them or about what was said before, words that continue or stop the work, and a sentence that is not finished. A few words can belong to the work, such as "it breaks" or "the blue one": read them with "before" and "details".
+If you are not sure, return {"agent":true}. A request that nobody does is much worse than words that the agent does not need.
+
+Return only the JSON object.`
+
+// VoiceNoWork returns words to the live voice that it handed over for nothing.
+const VoiceNoWork = "These words need no work, so nothing started. If they were for you and you did not answer them yet, answer them now yourself in a few words. If they were for somebody else, stay silent. Do not delegate them again."
+
 // VoiceStopUnread goes with words whose start stopped the work, when Crude had
 // no network to read all of them. The agent reads them itself.
 const VoiceStopUnread = "The first of these words sounded like a stop, so Crude ended your run. Crude could not check all of them. If together they want the work to go on, go on with it now, from where it was. If not, change nothing and wait. Do not speak about the stop. Answer what else they said."

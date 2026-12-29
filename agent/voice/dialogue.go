@@ -354,6 +354,21 @@ func (d *dialogue) settle(id string, accepted bool) {
 	d.offered, d.cut, d.skip = "", 0, 0
 }
 
+// decline takes a hand-off back. The chat gets the words, and the live model
+// answers them itself or stays silent.
+func (d *dialogue) decline(id string) bool {
+	if id == "" || d.offered != id {
+		return false
+	}
+	for i := d.skip; i < d.cut; i++ {
+		if t := &d.turns[i]; t.input() {
+			t.address, t.settled = "", true
+		}
+	}
+	d.offered, d.cut, d.skip = "", 0, 0
+	return true
+}
+
 func (d *dialogue) hasInput() bool {
 	return slices.ContainsFunc(d.turns[d.cut:], func(t utterance) bool { return t.input() && (!t.final || strings.TrimSpace(t.Text) != "") })
 }

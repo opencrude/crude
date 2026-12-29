@@ -68,6 +68,36 @@ func TestMessagesOfRunningWorkAreSpokenOnceInOrder(t *testing.T) {
 	})
 }
 
+// "I do the first one last" is wrong after "no, first", and nobody wants to hear
+// it then. In a real call it came after a stop. What the agent did stays true.
+func TestRemarkIsNotSaidAfterNewerWords(t *testing.T) {
+	for name, speaksOn := range map[string]bool{"they wait": false, "they speak on": true} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := startTrace(t, TranscriptionOptions{})
+				defer s.stop()
+				s.request("a", "Do the drag last.")
+				advance(time.Second)
+				_ = s.accepted()
+				if speaksOn {
+					s.event(Event{Kind: EventHeard, Text: "Hm"})
+				}
+				s.command(voicelink.Up{Interim: "I found the cause."})
+				s.command(voicelink.Up{Interim: "I do the drag last.", Passing: true})
+				if speaksOn {
+					s.event(Event{Kind: EventHeard, Text: ", no. First."})
+					s.request("b", "Hm, no. First.")
+				}
+				advance(20 * time.Second)
+				all := strings.Join(spokenTo(s), "\n")
+				if !strings.Contains(all, "I found the cause.") || strings.Contains(all, "I do the drag last.") == speaksOn {
+					t.Errorf("the voice says %q", all)
+				}
+			})
+		})
+	}
+}
+
 // An empty result means that everything was said: no sound and no problem.
 func TestEmptyResultClosesTheRequestSilently(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

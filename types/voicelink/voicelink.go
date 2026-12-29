@@ -106,6 +106,9 @@ type Up struct {
 	// Earlier marks an Interim from before the agent had the person's last
 	// words. Its plans can be out of date.
 	Earlier bool `json:"earlier,omitempty"`
+	// Passing marks an Interim that means something only now. When the person
+	// speaks on before they hear it, nobody says it.
+	Passing bool `json:"passing,omitempty"`
 	// Agent are words that the live model answers by itself, although they need
 	// the agent. They become a Down.Call, as if the model had handed them over.
 	// Interim then says that the agent looks into them.
@@ -115,6 +118,9 @@ type Up struct {
 	Typed string `json:"typed,omitempty"`
 	// Admitted acknowledges the exact hand-off once its prompt has a receipt.
 	Admitted string `json:"admitted,omitempty"`
+	// Declined returns the exact hand-off: the agent has nothing to do with the
+	// words, and the voice answers them itself.
+	Declined string `json:"declined,omitempty"`
 	// Tell gives the live speech model a message to speak about (agent
 	// progress or a question the agent asks).
 	Tell string `json:"tell,omitempty"`

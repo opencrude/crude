@@ -23,6 +23,9 @@ type Question struct {
 	// Missed asks if the words need the agent, although the voice answered them
 	// alone.
 	Missed bool `json:"missed,omitempty"`
+	// Handed asks if the words need the agent, although the voice handed them
+	// over.
+	Handed bool `json:"handed,omitempty"`
 }
 
 // Choice is one answer to a permission request.

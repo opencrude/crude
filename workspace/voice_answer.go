@@ -45,6 +45,8 @@ func (r VoiceAnswerReader) Read(ctx context.Context, q voicelink.Question) (voic
 	switch {
 	case q.Missed:
 		system = prompt.VoiceMissedSystem
+	case q.Handed:
+		system = prompt.VoiceHandedSystem
 	case q.Work != "":
 		system = prompt.VoiceStopSystem
 	}
@@ -65,12 +67,17 @@ func parseVoiceAnswer(q voicelink.Question, text string) (voicelink.Answer, erro
 	if from < 0 || to < from || json.Unmarshal([]byte(text[from:to+1]), &a) != nil {
 		return voicelink.Answer{}, errors.New("the model gave no readable answer")
 	}
+	if q.Handed && !strings.Contains(text, `"agent"`) {
+		return voicelink.Answer{}, errors.New("the model did not say if the words need the agent") // a request must not get lost
+	}
 	a.Reply = strings.TrimSpace(a.Reply)
 	switch {
 	case q.Missed && a.Agent:
 		return voicelink.Answer{Agent: true, Reply: a.Reply}, nil
 	case q.Missed:
 		return voicelink.Answer{}, nil
+	case q.Handed:
+		return voicelink.Answer{Agent: a.Agent}, nil
 	case q.Work != "":
 		return voicelink.Answer{Stop: a.Stop}, nil
 	}

@@ -98,6 +98,7 @@ type spokenReply struct {
 	deadline                           <-chan time.Time
 	interrupted                        string   // interrupted ID-less transcript awaiting its final
 	interim                            []string // completed chat messages, not new requests
+	passing                            string   // the one of them that new words make useless
 	earlier                            bool     // the last of them is from before the person's last words
 	playing                            reportProgress
 	cutReport                          reportProgress // awaits the device's actual playback position
@@ -112,6 +113,14 @@ type spokenReply struct {
 func (r *spokenReply) addReport(words string) {
 	if words != "" && (len(r.interim) == 0 || r.interim[len(r.interim)-1] != words) {
 		r.interim = append(r.interim, words)
+	}
+}
+
+// spokeOn drops the remark that new words of the person make useless.
+func (r *spokenReply) spokeOn() {
+	if r.passing != "" {
+		r.interim = slices.DeleteFunc(r.interim, func(words string) bool { return words == r.passing })
+		r.passing = ""
 	}
 }
 
@@ -565,6 +574,27 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				}
 			case m.Admitted != "":
 				d.settle(m.Admitted, true)
+			case m.Declined != "":
+				if !d.decline(m.Declined) {
+					continue
+				}
+				if reply.turn == m.Declined {
+					if id := reply.address; id != "" && !offline {
+						back := conv.Answer // a model that waits for the result of its call
+						if hearsNotes(conv) {
+							back = conv.Settle
+						}
+						if err := back(id, prompt.VoiceNoWork); err != nil {
+							return err
+						}
+					}
+					reply.turn, reply.address = "", ""
+				}
+				if !reply.started {
+					if err := down(voicelink.Down{State: voicelink.StateListening}); err != nil {
+						return err
+					}
+				}
 			case m.Agent != "":
 				if offline || !d.handOver(m.Agent) {
 					continue
@@ -576,10 +606,14 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 					}
 				} else {
 					reply.addReport(m.Interim)
+					reply.passing = m.Interim
 				}
 			case m.Interim != "":
 				reply.addReport(m.Interim)
 				reply.earlier = m.Earlier
+				if m.Passing {
+					reply.passing = m.Interim
+				}
 			case m.CallID != "" || m.Output != "" || m.Text != "":
 				d.settle(m.CallID, false)
 				reply.queue(m)
@@ -761,6 +795,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				newer.Add(1)
 				if !e.Final {
 					lastWords = time.Now()
+					reply.spokeOn()
 				}
 			}
 			if continuation && unheard && words {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -275,6 +276,73 @@ func TestCrudeHandsOverWordsThatTheModelAnswers(t *testing.T) {
 		advance(time.Second)
 		s.expect("Two files, and one is gone.", "Repair it, please.")
 	})
+}
+
+// The live model hands a goodbye or a sum to the agent, and the shell returns
+// it. The chat still gets the words and the answer once, a voice that stays
+// silent is not pushed to speak, and a request that comes meanwhile is not lost.
+func TestReturnedHandOffIsAnExchangeWithoutTheAgent(t *testing.T) {
+	const words = "What is fifteen percent of eighty-four?"
+	for name, c := range map[string]struct {
+		answer string
+		next   bool
+		late   bool // the answer begins after the hand-off came back
+	}{
+		"the voice answers":            {answer: "Twelve point six."},
+		"the voice answers afterwards": {answer: "Twelve point six.", late: true},
+		"words to somebody else":       {},
+		"a request follows at once":    {next: true},
+		"a request follows the answer": {answer: "Twelve point six.", next: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var stored []string
+				s := startTrace(t, TranscriptionOptions{Record: func(_ context.Context, lines []voicelink.Line, _ string) error {
+					for _, line := range lines {
+						stored = append(stored, strings.TrimSpace(line.Text))
+					}
+					return nil
+				}})
+				defer s.stop()
+				speak := func() {
+					if c.answer != "" {
+						s.output(c.answer)
+						s.event(Event{Kind: EventReplyDone})
+					}
+				}
+				s.request("a", words)
+				if !c.late {
+					speak()
+				}
+				advance(time.Second)
+				s.expect(words)
+				if c.next {
+					s.request("b", "Fix the title.")
+					advance(time.Second)
+				}
+				s.command(voicelink.Up{Declined: s.calls[0].CallID})
+				if c.late {
+					speak()
+				}
+				advance(20 * time.Second)
+				want, chat := []string{words}, []string{words}
+				if c.answer != "" {
+					chat = append(chat, c.answer)
+				}
+				if c.next {
+					want = append(want, "Fix the title.")
+				}
+				s.expect(want...)
+				if !slices.Equal(stored, chat) {
+					t.Errorf("the chat got %q, want %q", stored, chat)
+				}
+				raw, _ := json.Marshal(s.sent())
+				if strings.Count(string(raw), "These words need no work") != 1 || strings.Contains(string(raw), "Review the last spoken turn") || len(s.notices) != 0 {
+					t.Errorf("the voice got %s, the person %q", raw, s.notices)
+				}
+			})
+		})
+	}
 }
 
 // Direct answers belong to chat, not a second run. The next tool request

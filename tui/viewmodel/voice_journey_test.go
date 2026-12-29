@@ -451,6 +451,9 @@ func checkDirectVoice(t *testing.T, mode string) {
 	var calls atomic.Int32
 	server := providersim.New(t)
 	server.Respond(func(req providersim.Request) providersim.Turn {
+		if asksForNeedlessWork(req) {
+			return simulatedAnswer(`{"agent":true}`)
+		}
 		if asksForMissedWork(req) {
 			return simulatedAnswer(`{"agent":false}`)
 		}

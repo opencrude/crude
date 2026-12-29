@@ -109,6 +109,7 @@ type voiceFeature struct {
 	stopping *voiceCheck // its words wait until the run they stopped has ended
 	missed   *voiceCheck // its words wait until the chat has them and the answer
 	stopped  uint64      // the last turn that the person stopped, by voice or on the screen
+	declined string      // the last words that the live model had to answer itself
 	notes    []string    // from other agents, for the agent with the next words
 	// work is the state of the agent's work that the live speech model knows,
 	// told at workAt and checked at workSeen.
@@ -577,7 +578,45 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 		check.missed, m.voice.missed = false, nil
 		check.input.ContextParts = append(check.input.ContextParts, prompt.VoiceAnswersToo)
 	}
-	return tea.Batch(answer, m.sendCheckedSpeech(check))
+	return tea.Batch(answer, m.readNeedlessWork(check), m.sendCheckedSpeech(check))
+}
+
+// voiceShort is the length up to which words can need no agent. The first
+// request of a call often starts with a greeting, and must not wait.
+const voiceShort = 120
+
+// voiceNeedlessTime bounds the wait for that answer. The person hears the live
+// model meanwhile, and without an answer the agent gets the words.
+const voiceNeedlessTime = 4 * time.Second
+
+// voiceNeedlessMsg tells if the agent has nothing to do with the words.
+type voiceNeedlessMsg struct {
+	check    *voiceCheck
+	needless bool
+}
+
+// readNeedlessWork asks a small model if the words need the agent at all. The
+// live model hands over one in ten jokes, sums and goodbyes. When it hands the
+// same words over again, the agent gets them.
+func (m *App) readNeedlessWork(c *voiceCheck) tea.Cmd {
+	host, ok := m.ws.(shellport.VoiceHost)
+	if !ok || c.request != "" || c.stopped || m.voice.status.Ready.Engine != voicelink.EngineRealtime || c.said == m.voice.declined || utf8.RuneCountInString(c.said) > voiceShort {
+		return nil
+	}
+	c.call, c.doubt = m.voice.handoff, true
+	q := m.missedQuestion(c)
+	q.Missed, q.Handed = false, true
+	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, voiceNeedlessTime)
+		defer cancel()
+		answer, err := host.ReadVoiceAnswer(ctx, q)
+		return voiceNeedlessMsg{check: c, needless: err == nil && !answer.Agent}
+	})
+}
+
+func (m *App) applyNeedlessWork(msg voiceNeedlessMsg) tea.Cmd {
+	msg.check.doubt, msg.check.needless = false, msg.needless
+	return m.sendCheckedSpeech(msg.check)
 }
 
 // spokenInput is what the agent gets of spoken words.
@@ -626,11 +665,7 @@ func (m *App) readMissedWork(c *voiceCheck) tea.Cmd {
 	if !ok || c.request != "" {
 		return nil // the answer to a request has its own reading
 	}
-	q := voicelink.Question{Missed: true, Heard: m.voice.status.Said, Said: c.said, Details: m.requestDetails(agentPromptRequest{agentID: c.agent})}
-	if m.voice.work.Active {
-		q.Work = m.voice.work.Now()
-	}
-	q.Before = m.voice.heardBefore(c, c.said)
+	q := m.missedQuestion(c)
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, voiceStopTime)
 		defer cancel()
@@ -640,6 +675,15 @@ func (m *App) readMissedWork(c *voiceCheck) tea.Cmd {
 		}
 		return voiceMissedMsg{check: c, answer: answer}
 	})
+}
+
+// missedQuestion asks if the words of c need the agent.
+func (m *App) missedQuestion(c *voiceCheck) voicelink.Question {
+	q := voicelink.Question{Missed: true, Heard: m.voice.status.Said, Said: c.said, Before: m.voice.heardBefore(c, c.said), Details: m.requestDetails(agentPromptRequest{agentID: c.agent})}
+	if m.voice.work.Active {
+		q.Work = m.voice.work.Now()
+	}
+	return q
 }
 
 // applyMissedWork gives the words to the agent, and the voice says so. Words
@@ -695,31 +739,34 @@ const voicePause = 1500 * time.Millisecond
 // the agent can take a minute and edit files, and a person who says stop means
 // now. It starts with their first finished sentence, while they still speak.
 type voiceCheck struct {
-	said    string
-	whole   bool   // said is all they said
-	heard   string // the caption at that time
-	target  stopTarget
-	agent   string
-	request string              // the block that they can answer
-	context []string            // what the agent must know about the words
-	input   *provider.UserInput // for the agent, nil while the live model answers
-	reading int                 // answers of the model that are still open
-	stopped bool
-	silent  bool               // the live model said nothing to the words
-	paused  bool               // said was read after a pause, not only at the end of a sentence
-	first   string             // the words that stopped the work
-	more    bool               // they spoke on after first
-	goesOn  bool               // all the words together want the work to go on
-	unread  bool               // no answer told if they do, so the agent decides
-	sent    bool               // the agent has the words
-	aside   bool               // the live model answered the words, so the chat has them already
-	missed  bool               // the live model answered them, but they need the agent
-	reply   string             // tells the person that the agent looks into them
-	saved   bool               // the chat has them, or the wait for it is over
-	later   bool               // the agent got newer words before these
-	last    *voiceCheck        // of the words before these
-	asked   voicelink.Question // the newest question to the small model
-	merged  bool               // the check of the next words decides about these too
+	said     string
+	whole    bool   // said is all they said
+	heard    string // the caption at that time
+	target   stopTarget
+	agent    string
+	request  string              // the block that they can answer
+	context  []string            // what the agent must know about the words
+	input    *provider.UserInput // for the agent, nil while the live model answers
+	reading  int                 // answers of the model that are still open
+	stopped  bool
+	silent   bool               // the live model said nothing to the words
+	paused   bool               // said was read after a pause, not only at the end of a sentence
+	first    string             // the words that stopped the work
+	more     bool               // they spoke on after first
+	goesOn   bool               // all the words together want the work to go on
+	unread   bool               // no answer told if they do, so the agent decides
+	sent     bool               // the agent has the words
+	aside    bool               // the live model answered the words, so the chat has them already
+	missed   bool               // the live model answered them, but they need the agent
+	call     string             // the hand-off that asked if they need the agent
+	doubt    bool               // that answer is still open
+	needless bool               // they do not
+	reply    string             // tells the person that the agent looks into them
+	saved    bool               // the chat has them, or the wait for it is over
+	later    bool               // the agent got newer words before these
+	last     *voiceCheck        // of the words before these
+	asked    voicelink.Question // the newest question to the small model
+	merged   bool               // the check of the next words decides about these too
 }
 
 // voiceStopMsg is what a reading of the words found.
@@ -955,7 +1002,13 @@ func (m *App) sendHeldSpeech() tea.Cmd {
 // sendCheckedSpeech gives the words to the agent when they are checked. Words
 // that stopped a run start a new turn when it has ended.
 func (m *App) sendCheckedSpeech(c *voiceCheck) tea.Cmd {
-	if c.input == nil || c.reading > 0 && (!c.stopped || c.more) {
+	if c.input == nil || c.doubt || c.reading > 0 && (!c.stopped || c.more) {
+		return nil
+	}
+	if c.needless && !c.stopped && m.voice.call != nil && m.voice.handoff == c.call {
+		c.needless, c.input = false, nil
+		m.voice.handoff, m.voice.declined = "", c.said
+		m.voice.post(func(call *voicecall.Call) { call.Declined(c.call) })
 		return nil
 	}
 	if m.voice.missed == c {
@@ -968,10 +1021,10 @@ func (m *App) sendCheckedSpeech(c *voiceCheck) tea.Cmd {
 	m.voice.stopping = nil
 	input := *c.input
 	if c.stopped {
-		if c.silent && !c.goesOn {
+		if c.silent && !c.goesOn && !m.voice.replied {
 			// The agent needs some seconds to say what is half done.
 			c.silent = false
-			m.voice.post(func(c *voicecall.Call) { c.Report("I stopped.", false) })
+			m.voice.post(func(c *voicecall.Call) { c.Remark("I stopped.") })
 		}
 		node := m.ws.AgentMgr().Node(c.agent)
 		if node == nil || c.target.workspace != m.workspaces.switchGen.Load() {
@@ -993,14 +1046,20 @@ func (m *App) sendCheckedSpeech(c *voiceCheck) tea.Cmd {
 	if c.missed && (!c.later || !m.voice.waiting) {
 		m.voice.handoff = "" // the live model waits for no answer
 	}
-	if text := c.reply; c.missed && text != "" && m.voice.call != nil {
-		m.voice.post(func(c *voicecall.Call) { c.Report(text, false) })
+	if text := c.reply; c.missed && text != "" && m.voice.call != nil && !m.voice.spokeOn(c) {
+		m.voice.post(func(c *voicecall.Call) { c.Remark(text) })
 	}
 	input.ContextParts = append(input.ContextParts, c.context...)
 	if m.voice.call != nil && m.voice.agentID == c.agent {
 		return m.sendSpeech(input)
 	}
 	return m.admitInput(c.agent, input, 0) // the call ended meanwhile
+}
+
+// spokeOn reports that the person says more than the words of c.
+func (v *voiceFeature) spokeOn(c *voiceCheck) bool {
+	now := onlyWords(v.status.Heard)
+	return now != "" && !strings.Contains(onlyWords(c.said), now)
 }
 
 // voiceWords are the words that can answer the request blockID.
@@ -1136,7 +1195,7 @@ func (m *App) applyVoiceAnswer(msg voiceAnswerMsg) {
 	case msg.answer.Reply != "":
 		m.voice.notes = append(m.voice.notes, prompt.VoiceAnswered(msg.answer.Reply))
 		text := msg.answer.Reply + " I still need your answer."
-		m.voice.post(func(c *voicecall.Call) { c.Report(text, false) })
+		m.voice.post(func(c *voicecall.Call) { c.Remark(text) })
 	case msg.err != nil:
 		m.sayAgentPrompt("I could not understand your answer. ")
 	default:

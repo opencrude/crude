@@ -512,6 +512,9 @@ func (c *Call) Speak(text string) {
 // Admitted confirms that the agent accepted the transcript, not merely that the shell saw it.
 func (c *Call) Admitted(id string) { c.send(voicelink.Up{Admitted: id}) }
 
+// Declined returns words that the agent does not need to the live speech model.
+func (c *Call) Declined(id string) { c.send(voicelink.Up{Declined: id}) }
+
 // Replied ends the agent's reply. A live speech model gets the whole reply
 // as the answer to its request; a relay conversation speaks what is left.
 func (c *Call) Replied(callID, reply string) {
@@ -541,15 +544,22 @@ func (c *Call) Replied(callID, reply string) {
 // Report speaks a whole message that the agent wrote while its work goes on.
 // earlier marks one from before it had the person's last words.
 func (c *Call) Report(text string, earlier bool) {
+	c.report(voicelink.Up{Interim: text, Earlier: earlier})
+}
+
+// Remark says text now, or never if the person speaks on first.
+func (c *Call) Remark(text string) { c.report(voicelink.Up{Interim: text, Passing: true}) }
+
+func (c *Call) report(m voicelink.Up) {
 	c.mu.Lock()
 	c.stale = time.Time{} // the model speaks about this now
 	live := c.status.Ready.Engine == voicelink.EngineRealtime
 	if live {
-		c.post(voicelink.Up{Interim: text, Earlier: earlier})
+		c.post(m)
 	}
 	c.mu.Unlock()
 	if !live {
-		c.Speak(text)
+		c.Speak(m.Interim)
 		c.Replied("", "")
 	}
 }
