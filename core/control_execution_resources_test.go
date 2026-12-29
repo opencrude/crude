@@ -370,6 +370,12 @@ func TestControlDomainRootMayUseExternallyCreatedPinnedExecution(t *testing.T) {
 	if err != nil || len(claims) != 1 || claims[0].Path != filepath.Join(c.Root, "root-created.txt") || claims[0].RequestID != in.ID {
 		t.Fatal("missing native claim", claims, err)
 	}
+	// An agent with a worktree of its own still works in the project too.
+	in.ID, in.CommandID, in.Target, in.Input = "root-read", "files.read", control.Target{}, json.RawMessage(`{"path":"live.txt"}`)
+	work, _, _ = a.prepareControlDomain(in, coreprotocol.Owner{ClientID: "agent-root", Epoch: 1})
+	if out := work(ctx); out.Fault != nil {
+		t.Fatal("a worktree took the project away from its agent: ", out.Fault)
+	}
 }
 
 func controlDelete(t *testing.T, a *actor, executionID, name string) control.Result {

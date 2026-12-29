@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -38,10 +39,13 @@ func (a *actor) controlDomainRoot(ctx context.Context, in control.Request) (stri
 		if err != nil || run.AgentID != participant.ID || run.State.Terminal() {
 			return "", collaboration.ErrStale
 		}
-		if in.Target.ExecutionID == "" && a.ws.Executions != nil {
+		if in.Target.ExecutionID == "" && participant.ParentID != "" && a.ws.Executions != nil {
+			// The runtime names the worktree of a child in each call. Never let
+			// a call without it reach the project. A root agent can have
+			// worktrees and still works in the project.
 			for _, c := range a.ws.Executions.List() {
 				if c.Investigation == nil && slices.Contains(c.Pins, worktree.Owner{AgentID: participant.ID, RunID: run.ID}) {
-					return "", errors.New("caller cannot clear its pinned execution binding")
+					return "", fmt.Errorf("you work in the worktree %s. Set target.execution_id to it", c.ID)
 				}
 			}
 		}
