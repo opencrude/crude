@@ -72,7 +72,7 @@ func TestResourcesMergeShellAndCore(t *testing.T) {
 
 func TestLowDiskIsAFinding(t *testing.T) {
 	findings := perfdata.ResourceFindings(perfdata.Data(resourceData()))
-	if len(findings) != 1 || findings[0].Severity != SeverityCrit || findings[0].Section != SectionResources || !strings.Contains(findings[0].Detail, "30.0 GiB free of 1000.0 GiB") {
+	if len(findings) != 1 || findings[0].Severity != SeverityWarn || findings[0].Section != SectionResources || !strings.Contains(findings[0].Detail, "30.0 GiB free of 1000.0 GiB") {
 		t.Fatalf("findings = %+v", findings)
 	}
 }
@@ -240,7 +240,7 @@ func TestResourceOwnershipInDashboardAndReport(t *testing.T) {
 				}
 				coreValue := "730 MiB"
 				if sample == "incomplete tree" {
-					coreValue += " known (partial)"
+					coreValue = "at least " + coreValue
 				}
 				for _, tree := range []struct{ owner, value string }{{"Crude", "810 MiB"}, {"Shell", "200 MiB"}, {"Core", coreValue}} {
 					want := (tree.owner == "Crude") == (sample == "same boot")
@@ -304,7 +304,7 @@ func TestUnknownCoverageIsNotPaintedAsHealthy(t *testing.T) {
 	buf := surface.NewCellBuffer(100, 30)
 	host.Paint(buf)
 	text := paintedText(buf)
-	if !strings.Contains(text, "? Unknown") || strings.Contains(text, "Responsive") {
+	if !strings.Contains(text, "Waiting for input to measure") || strings.ContainsAny(text, "?") || strings.Contains(text, "No problems found") {
 		t.Fatalf("unknown evidence shown healthy:\n%s", text)
 	}
 }

@@ -172,16 +172,22 @@ func DisplayProcessName(name string) string {
 	return name
 }
 func MemorySeverity(s metrics.SystemUsage) Severity {
-	if s.MemoryTotal <= 0 || s.Error != "" {
+	if s.MemoryTotal <= 0 || s.MemoryAvailable < 0 {
 		return SeverityUnknown
 	}
 	return spaceSeverity(s.MemoryAvailable, s.MemoryTotal)
 }
 func DiskSeverity(d *metrics.DiskUsage) Severity {
-	if d == nil || d.DeviceTotal <= 0 || d.Err != "" || d.MeasuredAt.IsZero() {
+	if d == nil || d.DeviceTotal <= 0 || d.DeviceFree < 0 {
 		return SeverityUnknown
 	}
-	return spaceSeverity(d.DeviceFree, d.DeviceTotal)
+	switch level := spaceSeverity(d.DeviceFree, d.DeviceTotal); {
+	case d.DeviceFree < 10<<30 && level == SeverityCrit:
+		return SeverityCrit
+	case d.DeviceFree < 40<<30 && level >= SeverityWarn:
+		return SeverityWarn
+	}
+	return SeverityOK
 }
 func spaceSeverity(free, total int64) Severity {
 	switch share := float64(free) / float64(total); {
@@ -200,18 +206,20 @@ func ResourceFindings(d Data) []Finding {
 			if sev == SeverityCrit {
 				title = "Disk almost full"
 			}
-			out = append(out, Finding{Severity: sev, Title: title, Section: SectionResources, Detail: fmt.Sprintf("%s: %s free of %s on the disk holding Crude's data; saving sessions and history fails when it fills", v.Label, FormatBytes(float64(v.Disk.DeviceFree)), FormatBytes(float64(v.Disk.DeviceTotal)))})
+			out = append(out, Finding{Kind: "disk", Free: v.Disk.DeviceFree, Severity: sev, Title: title, Section: SectionResources, Detail: fmt.Sprintf("%s: %s free of %s. Free space so Crude can save your work.", v.Label, FormatBytes(float64(v.Disk.DeviceFree)), FormatBytes(float64(v.Disk.DeviceTotal)))})
 		}
 		if sev := MemorySeverity(v.System); sev >= SeverityWarn {
-			out = append(out, Finding{Severity: sev, Title: "Memory is running out", Section: SectionResources, Detail: fmt.Sprintf("%s: %s of %s available; the system swaps and every process slows", v.Label, FormatBytes(float64(v.System.MemoryAvailable)), FormatBytes(float64(v.System.MemoryTotal)))})
+			out = append(out, Finding{Kind: "memory", Free: v.System.MemoryAvailable, Severity: sev, Title: "Memory is running out", Section: SectionResources, Detail: fmt.Sprintf("%s: %s of %s available; the system swaps and every process slows", v.Label, FormatBytes(float64(v.System.MemoryAvailable)), FormatBytes(float64(v.System.MemoryTotal)))})
 		}
-		if !v.MemoryComplete || !v.CPUComplete || MemorySeverity(v.System) == SeverityUnknown || v.System.CPU < 0 || (v.diskExpected && DiskSeverity(v.Disk) == SeverityUnknown) {
-			out = append(out, Finding{Severity: SeverityUnknown, Title: v.Label + " resource coverage incomplete", Section: SectionResources, Detail: "unavailable, warming-up or incomplete memory, CPU or disk samples are unknown, not zero or healthy"})
+		if v.diskExpected && v.Disk != nil && v.Disk.DeviceTotal <= 0 && v.Disk.Err != "" {
+			out = append(out, Finding{Severity: SeverityUnknown, Title: "Crude cannot read the disk space", Detail: v.Disk.Err, Section: SectionResources})
+		} else if MemorySeverity(v.System) == SeverityUnknown || v.System.CPU < 0 || (v.diskExpected && DiskSeverity(v.Disk) == SeverityUnknown) {
+			out = append(out, Finding{Severity: SeverityUnknown, Title: "Measuring memory, CPU and disk", Detail: v.Label, Section: SectionResources})
 		}
 	}
 	for _, p := range d.Processes() {
 		if d.Snapshot(p).Resources == nil {
-			out = append(out, Finding{Severity: SeverityUnknown, Title: p.Label() + " resources unavailable", Section: SectionResources, Detail: "this snapshot contains no OS resource sample"})
+			out = append(out, Finding{Severity: SeverityUnknown, Title: "Measuring memory, CPU and disk", Section: SectionResources, Detail: p.Label()})
 		}
 	}
 	return out

@@ -37,6 +37,8 @@ type Segment struct {
 	// fill too.
 	Primary   bool
 	Attention bool
+	Blink     bool
+	Extra     string // optional detail dropped before the pill name
 	Action    string
 	TargetID  string
 	Priority  int
@@ -384,7 +386,10 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 			s.guides = append(s.guides, guideRun{x + pad, label, segment.Role})
 		} else {
 			style := ui.SpanStyle{Ink: segment.Role, Surface: s.surface, Fill: segment.FillRole,
-				Pill: segment.Pill, Active: segment.Active || segment.Primary, Attention: segment.Attention, PadLeft: pad}
+				Pill: segment.Pill, Active: segment.Active || segment.Primary, Attention: segment.Attention, Blink: segment.Blink, PadLeft: pad}
+			if segment.Pill {
+				style.Tooltip = segment.Detail
+			}
 			if segment.Indicator != "" {
 				style.Tooltip = segment.Text
 			}
@@ -479,6 +484,12 @@ func (f *segmentFit) fit(segments []Segment, width int, separator string) []Segm
 	}
 	for index, segment := range segments {
 		if f.kept[index] {
+			if segment.Extra != "" { // Spend only the room left after all destinations fit.
+				if n := rendering.VisibleWidth(segment.Extra) + 1; used+n <= width {
+					segment.Text += " " + segment.Extra
+					used += n
+				}
+			}
 			f.segments = append(f.segments, segment)
 		}
 	}

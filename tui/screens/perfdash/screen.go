@@ -3,6 +3,7 @@ package perfdash
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -26,6 +27,8 @@ const (
 
 // Actions. ActionRefresh and ActionSave bubble to the viewmodel.
 const (
+	// ActionMute prefixes the stable kind of the finding to mute or unmute.
+	ActionMute    = "perfdash.mute/"
 	ActionSection = "perfdash.section"
 	ActionWindow  = "perfdash.window"
 	ActionPause   = "perfdash.pause"
@@ -57,6 +60,8 @@ type Screen struct {
 	findings        []perfdata.Finding
 	dockHeaderInset int
 	buttonsOnStrip  bool
+	mutedUntil      func(string) time.Time
+	focused         func() ui.ComponentID
 }
 
 func New(th *theme.Theme) *Screen {
@@ -99,7 +104,11 @@ func (s *Screen) syncTabs() {
 			case SeverityCrit:
 				label = ui.ErrorIcon.ForFont(s.tokens.NerdFont()) + " " + label
 			case SeverityUnknown:
-				label = "? " + label
+				if s.tokens.NerdFont() {
+					label = ui.PerformanceIcon.Nerd + " " + label
+				} else {
+					label += " · measuring"
+				}
 			default:
 				label = ui.WarningIcon.ForFont(s.tokens.NerdFont()) + " " + label
 			}
@@ -167,6 +176,13 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
 	s.tabs.SetTokens(tokens)
 	s.scrollbar.SetTokens(tokens)
+	s.syncTabs()
+	for i := range s.body.blocks {
+		if btn := s.body.blocks[i].button; btn != nil {
+			btn.SetTokens(tokens)
+			btn.SetSurfaceBackground(tokens.Color(ui.ColorBg))
+		}
+	}
 	for _, button := range []*ui.Button{s.window, s.pause, s.save} {
 		button.SetTokens(tokens)
 		button.SetSurfaceBackground(tokens.Color(ui.ColorBg))
@@ -243,6 +259,23 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.body.Layout(ctx, s.scrollbar.LayoutRight(ctx, area, 0))
 }
 
+// SetAlertState connects the shell's temporary mutes and the current focus owner.
+func (s *Screen) SetAlertState(until func(string) time.Time, focused func() ui.ComponentID) {
+	s.mutedUntil, s.focused = until, focused
+}
+
+// RefreshAlerts updates the controls without changing measurements or pause state.
+func (s *Screen) RefreshAlerts() { s.body.rebuild() }
+
+func (s *Screen) alertLabel(kind string) (string, time.Time) {
+	if s.mutedUntil != nil {
+		if until := s.mutedUntil(kind); !until.IsZero() {
+			return "Unmute", until
+		}
+	}
+	return "Mute for 1 hour", time.Time{}
+}
+
 // PhoneMenu implements ui.PhoneMenu.
 func (s *Screen) PhoneMenu() []ui.ActionBarButton {
 	next := windows[(s.windowIndex+1)%len(windows)] / 60
@@ -250,11 +283,17 @@ func (s *Screen) PhoneMenu() []ui.ActionBarButton {
 	if next == 1 {
 		span = "Show the last minute"
 	}
-	return []ui.ActionBarButton{
+	commands := []ui.ActionBarButton{
 		{Label: span, Action: ActionWindow, Enabled: true},
 		{Label: s.pause.Label(), Action: ActionPause, Enabled: true},
 		{Label: saveLabel, Action: ActionSave, Enabled: true},
 	}
+	for _, f := range s.findings {
+		if label, until := s.alertLabel(f.Kind); f.Kind != "" && (f.Severity == SeverityCrit || !until.IsZero()) {
+			commands = append(commands, ui.ActionBarButton{Label: label + ": " + f.Title, Action: ActionMute + f.Kind, Enabled: true})
+		}
+	}
+	return commands
 }
 
 // layoutPhone gives the page the rows below the tabs. The dashboard's
@@ -281,7 +320,28 @@ func (s *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 	}
 	switch {
 	case evt.Key.Code == tea.KeyTab:
-		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: BodyID}}
+		id := ui.ComponentID(BodyID)
+		if s.focused != nil {
+			current := s.focused()
+			next := current == BodyID
+			for i := range s.body.blocks {
+				if evt.Key.Mod.Contains(tea.ModShift) {
+					i = len(s.body.blocks) - i - 1
+				}
+				blk := &s.body.blocks[i]
+				if blk.button == nil {
+					continue
+				}
+				if next {
+					s.body.scroll.EnsureVisible(blk.y)
+					s.body.scroll.EnsureVisible(blk.y + blk.h - 1)
+					id = blk.button.ID()
+					break
+				}
+				next = blk.button.ID() == current
+			}
+		}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout, Action: &ui.Action{ID: "ui.focus", Payload: id}}
 	case evt.Key.Text == "p":
 		return s.HandleAction(ui.EventContext{}, ui.Action{ID: ActionPause})
 	case evt.Key.Text == "w":

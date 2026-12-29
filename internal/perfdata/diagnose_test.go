@@ -59,7 +59,7 @@ func TestUnobservedAndMissingEvidenceIsUnknown(t *testing.T) {
 	for _, d := range []Data{{}, {CoreErr: "offline"}, {Shell: metrics.Snapshot{Taken: time.Now()}}, {Core: &metrics.Snapshot{Taken: time.Now(), Latencies: []metrics.LatencySeries{latency("core.actor", 0, 0)}}}} {
 		findings := Diagnose(d)
 		sev, verdict := Verdict(findings)
-		if sev != SeverityUnknown || !strings.Contains(verdict, "Unknown") {
+		if sev != SeverityUnknown || len(findings) == 0 || verdict == "" || verdict != findings[0].Title || strings.Contains(verdict, "No problems found") {
 			t.Fatalf("missing evidence claimed health: %+v => %v %q", d, sev, verdict)
 		}
 	}

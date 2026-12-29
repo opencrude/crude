@@ -468,3 +468,41 @@ func TestPhoneTabBadgeSitsOnTheIcon(t *testing.T) {
 		t.Fatalf("a count shows as loose digits: %q", rowText(buf, 0)+rowText(buf, 1))
 	}
 }
+
+func TestPillBlinksWithoutChangingTheHitTarget(t *testing.T) {
+	th := theme.DefaultMidnight()
+	seg := Segment{Text: "Performance", Pill: true, FillRole: ui.ColorError, Attention: true, Blink: true, Action: "performance"}
+	s, h, buf := paintFooterBuffer(th, Projection{Right: []Segment{seg}}, 72)
+	at, ok := s.SegmentBounds("performance")
+	if !ok {
+		t.Fatal("missing performance target")
+	}
+	for _, frame := range []int{0, ui.ActivityBlinkPhaseMillis, ui.ActivityBlinkCycleMillis} {
+		h.SetFrame(frame)
+		h.MarkComponentPaint(s.ID())
+		h.Paint(buf)
+		_, want := ui.NewTokenSet(th).StatusStripColors(ui.ColorError, false, ui.BlinkOn(frame))
+		if actual, _ := s.SegmentBounds("performance"); actual != at || !buf.Get(at.X, at.Y).BG.Equal(want) {
+			t.Fatalf("phase %d: changed target or wrong fill: %+v %+v", frame, actual, buf.Get(at.X, at.Y))
+		}
+	}
+}
+func TestOptionalPillCountsYieldBeforeTheName(t *testing.T) {
+	const description = "Git, 5 changed files, 2 commits to push"
+	projection := Projection{Right: []Segment{{Text: "Git", Extra: "* 5 ↑2", Pill: true, Action: "git", Detail: description}}}
+	for _, w := range []int{48, 12} {
+		s, h, b := paintFooterBuffer(theme.DefaultMidnight(), projection, w)
+		r, ok := s.SegmentBounds("git")
+		row := rowText(b, 1)
+		if !ok || !strings.Contains(row, "Git") || strings.Contains(row, "↑2") != (w == 48) {
+			t.Fatalf("width %d: %s", w, row)
+		}
+		child := h.Component(h.HitTest(r.X, r.Y))
+		if child == nil || child.Semantics().Label != description {
+			t.Fatalf("missing accessible name: %v", child)
+		}
+		if tooltip, _, ok := child.(ui.TooltipSource).Tooltip(); !ok || tooltip != description {
+			t.Fatalf("tooltip %q", tooltip)
+		}
+	}
+}

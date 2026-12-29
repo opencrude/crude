@@ -21,7 +21,7 @@ import (
 
 // The header keeps the branch and the working-tree counts as separate
 // clickable segments: the branch opens the branch picker, the counts open Git
-// in a window. The footer keeps editor hints only.
+// in a window. The footer shows the same counts on its Git button.
 func TestHeaderGitSegmentsSplitBranchFromChanges(t *testing.T) {
 	app := newFullTestApp(t)
 	app.Theme.Tree.Config.UseNerdFont = new(false)
@@ -59,8 +59,8 @@ func TestHeaderGitSegmentsSplitBranchFromChanges(t *testing.T) {
 	if !strings.Contains(header, "↑1 ↓2") {
 		t.Fatalf("header missing tracking: %q", header)
 	}
-	if strings.Contains(footer, "↑1 ↓2") {
-		t.Fatalf("footer retained tracking: %q", footer)
+	if !strings.Contains(footer, "Git "+changes.Text) {
+		t.Fatalf("Git pill disagrees with header: %q", footer)
 	}
 }
 
@@ -474,4 +474,41 @@ func runBranchSwitcherCmd(t *testing.T, cmd tea.Cmd) []tea.Msg {
 		return []tea.Msg{msg}
 	}
 	return nil
+}
+
+func TestGitPillUsesHeaderNumbersAndWords(t *testing.T) {
+	m := newFullTestApp(t)
+	for _, nerd := range []bool{false, true} {
+		m.Theme.Tree.Config.UseNerdFont = new(nerd)
+		for _, n := range []int{5, 1, 0} {
+			snap := gitrepo.Snapshot{Branch: "main", Ahead: 2, Behind: 1}
+			for i := range n {
+				snap.Changes = append(snap.Changes, gitrepo.Change{Path: fmt.Sprintf("file-%d", i)})
+			}
+			if n == 0 {
+				snap.Ahead, snap.Behind = 0, 0
+			}
+			m.git.panel.SetSnapshot(snap)
+			var found bool
+			for _, seg := range m.footerStatusSegments() {
+				if seg.Action != "git" {
+					continue
+				}
+				found = true
+				if n == 0 {
+					if seg.Extra != "" || seg.Detail != "Git" {
+						t.Fatal(seg)
+					}
+					continue
+				}
+				head := segmentWithAction(m.statusHeaderLeftSegments(), "git-changes")
+				if head == nil || seg.Extra != head.Text || seg.Detail != "Git, "+gitCountNoun(n, "changed file")+", 2 commits to push, 1 commit to pull" {
+					t.Fatalf("nerd=%t, header=%+v footer=%+v", nerd, head, seg)
+				}
+			}
+			if !found {
+				t.Fatal("Git missing")
+			}
+		}
+	}
 }

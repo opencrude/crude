@@ -75,7 +75,7 @@ func OverviewHeadlines(d Data) []Headline {
 			return
 		}
 		if series.Recent.Count == 0 {
-			out = append(out, Headline{Label: label, Value: "idle (no recent observations)", Severity: SeverityUnknown})
+			out = append(out, Headline{Label: label, Value: "idle", Severity: SeverityUnknown})
 			return
 		}
 		out = append(out, Headline{label, FormatMicros(series.Recent.P95), PercentileSeverity(series.Recent.P95, series.Meta)})
@@ -90,8 +90,8 @@ func OverviewHeadlines(d Data) []Headline {
 	addLatency("Core actor", ProcessCore, "core.actor")
 	for _, p := range d.Processes() {
 		if res := d.Snapshot(p).Resources; res != nil {
-			memory := Headline{p.Label() + " memory", "unknown", SeverityUnknown}
-			cpu := Headline{p.Label() + " CPU", "unknown / warming up", SeverityUnknown}
+			memory := Headline{p.Label() + " memory", "measuring…", SeverityUnknown}
+			cpu := Headline{p.Label() + " CPU", "measuring…", SeverityUnknown}
 			if len(res.Processes) > 0 {
 				self := res.Processes[0] // The sampler always lists its own process first.
 				if self.Memory >= 0 {
@@ -114,27 +114,27 @@ func ResourceHeadlines(v ResourceView) []Headline {
 	memory := FormatBytes(float64(v.Memory))
 	memorySev := SeverityOK
 	if !v.MemoryComplete {
-		memory += " known (partial)"
+		memory = "at least " + memory
 		memorySev = SeverityUnknown
 		if v.MemoryKnown == 0 {
-			memory = "unknown"
+			memory = "measuring…"
 		}
 	}
-	cpu := "unknown / warming up"
+	cpu := "measuring…"
 	cpuSev := SeverityUnknown
 	if v.CPU >= 0 {
 		cpu = FormatValue(v.CPU, "%")
 		cpuSev = SeverityOK
 		if !v.CPUComplete {
-			cpu += " known (partial)"
+			cpu = "at least " + cpu
 			cpuSev = SeverityUnknown
 		}
 	}
 	out := []Headline{{v.Label + " tree memory", memory, memorySev}, {v.Label + " tree CPU", cpu, cpuSev}}
-	if s := v.System; s.MemoryTotal > 0 && s.Error == "" {
+	if s := v.System; MemorySeverity(s) != SeverityUnknown {
 		out = append(out, Headline{v.Label + " host memory", fmt.Sprintf("%s of %s", FormatBytes(float64(s.MemoryTotal-s.MemoryAvailable)), FormatBytes(float64(s.MemoryTotal))), MemorySeverity(s)})
 	}
-	if v.System.CPU >= 0 && v.System.Error == "" {
+	if v.System.CPU >= 0 {
 		out = append(out, Headline{Label: v.Label + " host CPU", Value: fmt.Sprintf("%s of %d cores", FormatValue(v.System.CPU, "%"), v.System.CPUs)})
 	}
 	if disk := v.Disk; disk != nil {

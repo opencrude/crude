@@ -18,7 +18,7 @@ import (
 // UsageSampler measures how much disk Crude's data folder takes, per part and
 // per saved workspace. Measuring walks every saved file, so it runs in the
 // background, at most once per interval and only when someone asks (the
-// Performance surface while it is visible); Usage always returns at once.
+// Performance surface while it is visible).
 type UsageSampler struct {
 	dir      string
 	interval time.Duration
@@ -40,17 +40,24 @@ func NewUsageSampler(dataDir string) *UsageSampler {
 	return &UsageSampler{dir: dataDir, interval: time.Minute, latest: metrics.DiskUsage{Path: dataDir}, projects: map[string]string{}}
 }
 
-// Usage returns the latest measurement and starts the next one when the
-// latest is older than the interval.
-func (u *UsageSampler) Usage() *metrics.DiskUsage {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if !u.running && (u.latest.MeasuredAt.IsZero() || time.Since(u.latest.MeasuredAt) >= u.interval) {
-		u.running = true
-		go u.measure()
+// Usage reads free space now. Only a full request starts a folder scan.
+func (u *UsageSampler) Usage(healthOnly bool) *metrics.DiskUsage {
+	out := metrics.DiskUsage{Path: u.dir}
+	if !healthOnly {
+		u.mu.Lock()
+		if !u.running && (u.latest.MeasuredAt.IsZero() || time.Since(u.latest.MeasuredAt) >= u.interval) {
+			u.running = true
+			go u.measure()
+		}
+		out = u.latest
+		out.Measuring = u.running
+		u.mu.Unlock()
 	}
-	out := u.latest
-	out.Measuring = u.running
+	if usage, err := disk.Usage(u.dir); err == nil {
+		out.DeviceTotal, out.DeviceFree = int64(usage.Total), int64(usage.Free)
+	} else {
+		out.Err = err.Error()
+	}
 	return &out
 }
 
@@ -72,9 +79,6 @@ var partNames = map[string]string{
 
 func (u *UsageSampler) scan() metrics.DiskUsage {
 	result := metrics.DiskUsage{Path: u.dir, MeasuredAt: time.Now()}
-	if usage, err := disk.Usage(u.dir); err == nil {
-		result.DeviceTotal, result.DeviceFree = int64(usage.Total), int64(usage.Free)
-	}
 	entries, err := os.ReadDir(u.dir)
 	if err != nil {
 		result.Err = err.Error()

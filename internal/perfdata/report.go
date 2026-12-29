@@ -666,7 +666,7 @@ func severityMark(s Severity) string {
 	case SeverityWarn:
 		return "⚠"
 	case SeverityUnknown:
-		return "?"
+		return "Measuring"
 	}
 	return "✓"
 }

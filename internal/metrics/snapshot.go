@@ -11,8 +11,9 @@ import (
 // Query selects a snapshot window: the last Seconds seconds folded into at
 // most Points points (Step = ceil(Seconds/Points) seconds each).
 type Query struct {
-	Seconds int `json:"seconds"`
-	Points  int `json:"points"`
+	HealthOnly bool `json:"health_only,omitempty"` // sample the host, not files or the process tree
+	Seconds    int  `json:"seconds"`
+	Points     int  `json:"points"`
 }
 
 func (q Query) normalized() (seconds, step, points int) {
@@ -387,7 +388,7 @@ func takeContext(ctx context.Context, q Query, options snapshotOptions) (Snapsho
 	snapshot.EventsOverwritten = events.dropped
 	events.mu.Unlock()
 	if options.resources {
-		snapshot.Resources = takeResourcesContext(ctx, options.all)
+		snapshot.Resources = takeResourcesContext(ctx, options.all, q.HealthOnly)
 	}
 	if err := ctx.Err(); err != nil {
 		return Snapshot{}, err

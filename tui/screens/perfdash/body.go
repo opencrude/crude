@@ -1,6 +1,7 @@
 package perfdash
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -32,7 +33,8 @@ type blockKind uint8
 const (
 	blockVerdict blockKind = iota
 	blockTiles
-	blockFindings
+	blockFinding
+	blockAction
 	blockHeading
 	blockCards
 	blockTable
@@ -56,7 +58,8 @@ type block struct {
 	status   string   // stands at the end of the verdict's first line
 	sev      perfdata.Severity
 	tiles    []tile
-	findings []perfdata.Finding
+	finding  perfdata.Finding
+	button   *ui.Button
 	cards    []card
 	cardW    int
 	table    tableBlockData
@@ -73,6 +76,7 @@ type block struct {
 // active section and paints only the rows in view.
 type body struct {
 	ui.Base
+	touch  bool
 	owner  *Screen
 	blocks []block
 	scroll *ui.ScrollModel
@@ -89,13 +93,34 @@ func (b *body) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: cs.MaxH})
 }
 
-func (b *body) Layout(_ ui.LayoutContext, r ui.Rect) {
+func (b *body) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	b.SetBounds(r)
-	if r.W != b.width {
-		b.width = r.W
+	if r.W != b.width || b.touch != ctx.Touch {
+		b.width, b.touch = r.W, ctx.Touch
 		b.rebuild()
 	}
 	b.scroll.SetViewport(r.H)
+	for i := range b.blocks {
+		blk := &b.blocks[i]
+		if btn := blk.button; btn != nil {
+			pos := ui.Rect{}
+			if y := blk.y - b.scroll.Offset(); y >= 0 && y+blk.h <= r.H {
+				pos = ui.Rect{Y: y, W: btn.Measure(ctx, ui.Loose(r.W, blk.h)).W, H: blk.h}
+			}
+			btn.Layout(ctx, pos)
+		}
+	}
+}
+
+func (b *body) Children() []ui.Component {
+	var visible []ui.Component
+	for i := range b.blocks {
+		blk := &b.blocks[i]
+		if blk.button != nil && !blk.button.Bounds().Empty() {
+			visible = append(visible, blk.button)
+		}
+	}
+	return visible
 }
 
 // rebuild lays the active section out for the current width.
@@ -111,7 +136,7 @@ func (b *body) rebuild() {
 	}
 	gap := func() { y += blockGap }
 	if !s.hasData {
-		push(block{kind: blockText, h: 1, text: "Collecting measurements…"})
+		push(block{kind: blockText, h: 1, text: "Measuring memory, CPU and disk"})
 		b.install(blocks, y)
 		return
 	}
@@ -127,7 +152,26 @@ func (b *body) rebuild() {
 		push(block{kind: blockTiles, h: tileRows(tiles, width), tiles: tiles})
 		if len(s.findings) > 0 {
 			gap()
-			push(findingsBlock(s.findings, width))
+			for i, f := range s.findings {
+				if i >= 8 && f.Severity != SeverityCrit {
+					break
+				}
+				label, until := s.alertLabel(f.Kind)
+				if !until.IsZero() {
+					f.Detail += " · Muted until " + until.Format("15:04")
+				}
+				detail := findingDetail(f, width)
+				push(block{kind: blockFinding, finding: f, h: 1 + len(detail), lines: detail, target: f.Section})
+				if (f.Severity == SeverityCrit || !until.IsZero()) && f.Kind != "" {
+					button := s.newButton(ui.NewID(BodyID, fmt.Sprintf("mute-%s-%d", f.Kind, i)), label, ActionMute+f.Kind)
+					button.SetWheelTarget(BodyID)
+					h := 1
+					if b.touch {
+						h = ui.PhoneTargetRows
+					}
+					push(block{kind: blockAction, button: button, h: h})
+				}
+			}
 		}
 		gap()
 		y = b.pushCards(&blocks, y, d, overviewRefs, true)
@@ -262,15 +306,6 @@ func tileWidth(t tile) int {
 
 const tileSeparator = "  │  "
 
-// findingsBlock lists the first findings, worst first.
-func findingsBlock(findings []perfdata.Finding, width int) block {
-	blk := block{kind: blockFindings, findings: findings[:min(len(findings), 8)]}
-	for _, f := range blk.findings {
-		blk.h += 1 + len(findingDetail(f, width))
-	}
-	return blk
-}
-
 // findingDetail is the explanation of a finding when it does not fit after the
 // title: its lines stand below it, for the advice must not be cut.
 func findingDetail(f perfdata.Finding, width int) []string {
@@ -278,16 +313,6 @@ func findingDetail(f perfdata.Finding, width int) []string {
 		return nil
 	}
 	return rendering.WordWrap(f.Detail, max(1, width-findingIndent))
-}
-
-// findingAt is the finding at a content row of its block.
-func (blk *block) findingAt(row, width int) int {
-	for i, f := range blk.findings {
-		if row -= 1 + len(findingDetail(f, width)); row < 0 {
-			return i
-		}
-	}
-	return -1
 }
 
 // verdictBlock puts the diagnosis on one line with the window at its end. A
@@ -359,7 +384,7 @@ func (b *body) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	switch evt.Kind {
 	case ui.EventMouseWheel:
 		b.scroll.ScrollBy(evt.WheelDelta())
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout}
 	case ui.EventMouseMotion:
 		x, y := ctx.LocalX, ctx.LocalY+b.scroll.Offset()
 		if ctx.LocalX < 0 || ctx.LocalY < 0 || ctx.LocalY >= b.Bounds().H {
@@ -395,7 +420,7 @@ func (b *body) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		default:
 			return ui.EventResult{}
 		}
-		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout}
 	}
 	return ui.EventResult{}
 }
@@ -416,10 +441,8 @@ func (b *body) targetAt(x, y int) string {
 			continue
 		}
 		switch blk.kind {
-		case blockFindings:
-			if i := blk.findingAt(y-blk.y, b.width); i >= 0 {
-				return blk.findings[i].Section
-			}
+		case blockFinding:
+			return blk.target
 		case blockHeading:
 			return blk.target
 		case blockCards:
@@ -502,7 +525,10 @@ func (p *painter) sevGlyph(sev perfdata.Severity) string {
 	case SeverityCrit:
 		return ui.ErrorIcon.ForFont(p.tokens.NerdFont())
 	case SeverityUnknown:
-		return "?"
+		if p.tokens.NerdFont() {
+			return ui.PerformanceIcon.Nerd
+		}
+		return ""
 	case SeverityWarn:
 		return ui.WarningIcon.ForFont(p.tokens.NerdFont())
 	}
@@ -586,29 +612,20 @@ func (b *body) paintBlock(p *painter, blk *block, x, y, w int) {
 			cx = p.text(cx, cy, w-(cx-x), t.label+" ", muted, 0)
 			cx = p.text(cx, cy, w-(cx-x), t.value, valueInk(t), cell.AttrBold)
 		}
-	case blockFindings:
-		hover := -1
-		if b.hoverY >= blk.y && b.hoverY < blk.y+blk.h {
-			hover = blk.findingAt(b.hoverY-blk.y, w)
+	case blockFinding:
+		f := blk.finding
+		hovered := b.hoverY >= blk.y && b.hoverY < blk.y+blk.h
+		end := p.text(x, y, w, p.sevGlyph(f.Severity)+" ", p.sevColor(f.Severity), 0)
+		if f.Section != "" {
+			end = p.link(end, y, w-(end-x), f.Title, hovered)
+		} else {
+			end = p.text(end, y, w-(end-x), f.Title, fg, cell.AttrBold)
 		}
-		row := y
-		for i, f := range blk.findings {
-			hovered := i == hover
-			end := p.text(x, row, w, p.sevGlyph(f.Severity)+" ", p.sevColor(f.Severity), 0)
-			if f.Section != "" {
-				end = p.link(end, row, w-(end-x), f.Title, hovered)
-			} else {
-				end = p.text(end, row, w-(end-x), f.Title, fg, cell.AttrBold)
-			}
-			detail := findingDetail(f, w)
-			if f.Detail != "" && detail == nil {
-				p.text(end, row, w-(end-x), " — "+f.Detail, muted, 0)
-			}
-			row++
-			for _, line := range detail {
-				p.text(x+findingIndent, row, w-findingIndent, line, muted, 0)
-				row++
-			}
+		if f.Detail != "" && blk.lines == nil {
+			p.text(end, y, w-(end-x), " — "+f.Detail, muted, 0)
+		}
+		for i, line := range blk.lines {
+			p.text(x+findingIndent, y+1+i, w-findingIndent, line, muted, 0)
 		}
 	case blockHeading:
 		titleW := w

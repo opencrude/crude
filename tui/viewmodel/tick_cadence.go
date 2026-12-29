@@ -82,7 +82,7 @@ func (m *App) nextTickDelay(now time.Time) time.Duration {
 	if m.voice.activity == voicelink.ActivityConverse {
 		delay = voiceFrame // the wave
 	}
-	if m.headerScreen != nil && m.headerScreen.NeedsAnimation() ||
+	if m.perf.blink || m.headerScreen != nil && m.headerScreen.NeedsAnimation() ||
 		!m.compactShell() && m.activity.bar != nil && m.activity.bar.NeedsAnimation() {
 		phase := time.Duration(ui.ActivityBlinkPhaseMillis) * time.Millisecond
 		delay = min(delay, phase-time.Duration(now.UnixMilli()%ui.ActivityBlinkPhaseMillis)*time.Millisecond)
@@ -96,6 +96,9 @@ func (m *App) nextTickDelay(now time.Time) time.Duration {
 // retain the conservative containing-region invalidation contract.
 func (m *App) invalidateClockContent(now time.Time) {
 	m.tickRemoteHost(now)
+	if m.perf.blink && m.footerScreen != nil {
+		m.rootHost.MarkComponentPaint(m.footerScreen.ID())
+	}
 	if m.workspacePageShown(workspacehub.TabJobs) && m.sessions.projections.jobs.RunningCount() > 0 {
 		// Pane windows repaint in syncPaneWindows. The dock and main
 		// tabs use the root Host's retained surface.

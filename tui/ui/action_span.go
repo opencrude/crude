@@ -18,6 +18,7 @@ type SpanStyle struct {
 	Ink, Surface            SemanticColor
 	Fill                    SemanticColor
 	Pill, Active, Attention bool
+	Blink                   bool // alternate attention and quiet on the shared clock
 	Bold, Disabled          bool
 	PadLeft                 int
 	IconAbove               string // a centred icon over the label in a tall strip
@@ -59,6 +60,7 @@ type actionSpan struct {
 	previousPill   *actionSpan
 	pillTokens     *TokenSet
 	pillVersion    uint64
+	pillPhase      bool
 	pillFG, pillBG cell.Color
 	ringPicture    *Picture
 	ringGraphics   ImageGraphics
@@ -208,7 +210,11 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		bg = t.Color(style.Surface)
 	}
 	if style.Pill {
-		fg, bg = c.pillColors(t)
+		phase := BlinkOn(ctx.Frame)
+		fg, bg = c.pillColors(t, phase)
+		if style.Blink && !phase {
+			style.Attention = false
+		}
 	}
 	var attr cell.Attrs
 	if style.Bold || style.Active {
@@ -280,16 +286,18 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 }
 
 // Resolve colors against the current theme without recalculating hit geometry.
-func (c *actionSpan) pillColors(tokens *TokenSet) (fg, bg cell.Color) {
-	if c.pillTokens == tokens && c.pillVersion == tokens.ColorVersion {
+func (c *actionSpan) pillColors(tokens *TokenSet, phase bool) (fg, bg cell.Color) {
+	if c.pillTokens == tokens && c.pillVersion == tokens.ColorVersion && c.pillPhase == phase {
 		return c.pillFG, c.pillBG
 	}
 	previous := cell.NoColor
 	if c.previousPill != nil {
-		_, previous = c.previousPill.pillColors(tokens)
+		_, previous = c.previousPill.pillColors(tokens, phase)
 	}
-	bg = tokens.StatusStripFillBeside(c.style.Fill, c.style.Active, c.style.Attention, previous)
-	fg, _ = tokens.StatusStripColors(c.style.Fill, c.style.Active, c.style.Attention)
+	c.pillPhase = phase
+	attention := c.style.Attention && (!c.style.Blink || phase)
+	bg = tokens.StatusStripFillBeside(c.style.Fill, c.style.Active, attention, previous)
+	fg, _ = tokens.StatusStripColors(c.style.Fill, c.style.Active, attention)
 	if cell.ContrastRatio(fg, bg) < 4.5 {
 		fg = cell.ContrastInk(bg)
 	}

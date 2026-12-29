@@ -182,10 +182,11 @@ func (m *App) compactFooter(panels []shellfooter.Segment) (dock, right []shellfo
 	more := pill("More", "footer-more")
 	more.Priority = -1
 	for _, p := range panels {
-		if p.Attention {
-			more.Attention = true
-			more.FillRole = p.FillRole
-			break
+		if p.Blink || p.Attention && (!more.Attention || p.FillRole == ui.ColorError) {
+			more.Attention, more.Blink, more.FillRole = true, p.Blink, p.FillRole
+			if p.Blink {
+				break
+			}
 		}
 	}
 	right = make([]shellfooter.Segment, 0, 8)
@@ -493,7 +494,7 @@ func (m *App) phoneWorkspaceDestinations() []navDestination {
 		}
 		action, target := p.Action, p.TargetID
 		list = append(list, navDestination{id: "footer:" + action, label: label, icon: icon, badge: p.Indicator, group: navWork,
-			active: p.Active, alert: p.Action == "problems" && m.problems.errors > 0,
+			active: p.Active, alert: p.Action == "problems" && m.problems.errors > 0 || p.Action == "performance" && m.performanceDrawerAlert(),
 			run: func() tea.Cmd {
 				return func() tea.Msg { return shellfooter.ActionMsg{Action: action, TargetID: target} }
 			}})

@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"os"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -17,16 +18,21 @@ import (
 	"crude/tui/ui"
 )
 
-// perfState owns the Performance surface's refresh lifecycle. Snapshots are
-// taken off the UI goroutine and only while the surface is visible; a hidden
-// dashboard costs nothing.
+// The shell owns acknowledgments and temporary mutes. Neither is saved.
+type perfAlert struct {
+	until          time.Time
+	free           int64
+	seen, critical bool
+}
+
 type perfState struct {
-	screen      *perfdash.Screen
-	generation  uint64
-	inFlight    bool
-	requestedAt time.Time
-	// attention is the footer's recent-stall summary, refreshed once a
-	// second from the shell's own event ring.
+	screen          *perfdash.Screen
+	generation      uint64
+	inFlight        bool
+	requestedAt     time.Time
+	health, recent  []perfdata.Finding
+	alerts          map[string]perfAlert
+	blink, open     bool
 	attention       perfdata.Severity
 	attentionSecond int64
 	attentionSeq    uint64
@@ -37,6 +43,7 @@ type perfSnapshotMsg struct {
 	generation   uint64
 	workspaceGen uint64
 	data         perfdash.Data
+	healthOnly   bool
 }
 
 const perfRefreshInterval = time.Second
@@ -45,6 +52,12 @@ const perfRefreshInterval = time.Second
 func (m *App) perfDashboard() *perfdash.Screen {
 	if m.perf.screen == nil {
 		m.perf.screen = perfdash.New(m.Theme)
+		m.perf.screen.SetAlertState(func(kind string) time.Time { return m.perf.alerts[kind].until }, func() ui.ComponentID {
+			if host := m.hostOf(perfdash.ScreenID); host != nil {
+				return host.Focused()
+			}
+			return ui.RootID
+		})
 	}
 	if m.terminals.dock != nil && m.terminals.dock.Panel(termdock.PanelPerformance) != m.perf.screen {
 		m.terminals.dock.SetPanel(termdock.PanelPerformance, m.perf.screen)
@@ -62,21 +75,30 @@ func (m *App) togglePerformancePanel() tea.Cmd {
 	return m.requestPerfSnapshot(true)
 }
 
-// requestPerfSnapshot starts one refresh when the dashboard is visible and
-// the previous one finished. force skips the interval (open, window change).
+// Hidden panels need the host readings, not a file walk or a process tree.
 func (m *App) requestPerfSnapshot(force bool) tea.Cmd {
 	screen := m.perf.screen
-	if screen == nil || screen.Paused() || !m.panelShown(termdock.PanelPerformance) {
+	open := screen != nil && m.panelShown(termdock.PanelPerformance)
+	now := time.Now()
+	if open != m.perf.open {
+		m.perf.rate(now, open)
+	}
+	if open && screen.Paused() || !open && force {
 		return nil
 	}
-	now := time.Now()
-	if !force && (m.perf.inFlight || now.Sub(m.perf.requestedAt) < perfRefreshInterval) {
+	interval := perfRefreshInterval
+	query := metrics.Query{HealthOnly: true, Seconds: 60, Points: 1} // small, for a phone on a slow network
+	if open {
+		query = screen.Query()
+	} else {
+		interval = 30 * time.Second
+	}
+	if !force && (m.perf.inFlight || now.Sub(m.perf.requestedAt) < interval) {
 		return nil
 	}
 	m.perf.generation++
 	m.perf.inFlight, m.perf.requestedAt = true, now
 	owner, generation, workspaceGen := m.ws, m.perf.generation, m.workspaces.switchGen.Load()
-	query := screen.Query()
 	source, _ := owner.(shellport.MetricsSource)
 	return func() tea.Msg {
 		data := perfdash.Data{Shell: metrics.Take(query)}
@@ -91,7 +113,7 @@ func (m *App) requestPerfSnapshot(force bool) tea.Cmd {
 			}
 		}
 		data.Fetched = time.Now()
-		return perfSnapshotMsg{owner: owner, generation: generation, workspaceGen: workspaceGen, data: data}
+		return perfSnapshotMsg{owner: owner, generation: generation, workspaceGen: workspaceGen, data: data, healthOnly: query.HealthOnly}
 	}
 }
 
@@ -100,15 +122,29 @@ func (m *App) applyPerfSnapshot(msg perfSnapshotMsg) {
 		return
 	}
 	m.perf.inFlight = false
-	if msg.owner != m.ws || msg.workspaceGen != m.workspaces.switchGen.Load() || m.perf.screen == nil {
+	if msg.owner != m.ws || msg.workspaceGen != m.workspaces.switchGen.Load() {
+		m.perf.requestedAt = time.Time{}
 		return
 	}
-	m.perf.screen.SetData(msg.data)
-	m.syncPerfAttentionFrom(m.perf.screen.Findings())
+	var findings []perfdata.Finding
+	if !msg.healthOnly && m.perf.screen != nil {
+		m.perf.screen.SetData(msg.data)
+		findings = m.perf.screen.Findings()
+	} else {
+		findings = perfdash.Diagnose(msg.data)
+	}
+	if msg.data.CoreErr == "" {
+		m.perf.health = findings
+	}
+	m.perf.rate(time.Now(), m.panelShown(termdock.PanelPerformance))
 }
 
 // handlePerfAction routes dashboard actions that need the shell.
 func (m *App) handlePerfAction(action ui.Action) (tea.Cmd, bool) {
+	if kind, ok := strings.CutPrefix(action.ID, perfdash.ActionMute); ok && m.perf.screen != nil {
+		m.perf.toggleMute(kind, time.Now(), m.panelShown(termdock.PanelPerformance))
+		return nil, true
+	}
 	switch action.ID {
 	case perfdash.ActionRefresh:
 		return m.requestPerfSnapshot(true), true
@@ -171,31 +207,95 @@ func (m *App) applyPerfReportSaved(msg perfReportSavedMsg) tea.Cmd {
 	return tea.Batch(commands...)
 }
 
-// syncPerfAttention refreshes the footer pill's state at most once a second
-// from the shell's event ring; the dashboard's full diagnosis replaces it
-// while visible.
+// Check the shell event ring once per second, independently of the slower health read.
 func (m *App) syncPerfAttention(now time.Time) {
-	second := now.Unix()
-	if second == m.perf.attentionSecond {
+	p := &m.perf
+	if p.attentionSecond == now.Unix() {
 		return
 	}
-	m.perf.attentionSecond = second
-	if m.perf.screen != nil && m.panelShown(termdock.PanelPerformance) {
-		return
+	p.attentionSecond = now.Unix()
+	if seq := metrics.EventSequence(); seq != p.attentionSeq || len(p.recent) > 0 {
+		p.attentionSeq = seq
+		p.recent = perfdata.Attention(metrics.EventsSince(now.Add(-time.Minute)))
 	}
-	seq := metrics.EventSequence()
-	if seq == m.perf.attentionSeq && m.perf.attention == perfdash.SeverityOK {
-		return
-	}
-	m.perf.attentionSeq = seq
-	m.perf.attention = perfdata.Attention(metrics.EventsSince(now.Add(-time.Minute)))
+	p.rate(now, m.panelShown(termdock.PanelPerformance))
 }
 
-func (m *App) syncPerfAttentionFrom(findings []perfdata.Finding) {
-	m.perf.attention = perfdash.SeverityOK
-	if len(findings) > 0 {
-		m.perf.attention = findings[0].Severity
+func (p *perfState) toggleMute(kind string, now time.Time, open bool) {
+	if !p.alerts[kind].until.IsZero() {
+		p.alerts[kind] = perfAlert{} // unacknowledged, even if the panel is still open
+	} else {
+		for _, f := range p.screen.Findings() {
+			if f.Kind == kind && f.Severity == perfdata.SeverityCrit && kind != "" {
+				if p.alerts == nil {
+					p.alerts = make(map[string]perfAlert)
+				}
+				p.alerts[kind] = perfAlert{until: now.Add(time.Hour), free: f.Free}
+				break
+			}
+		}
 	}
+	p.rate(now, open)
+	p.screen.RefreshAlerts()
+}
+
+// rate keeps one episode per rule. Reading one alarm does not acknowledge
+// the next one, and closing an already read panel cannot restart its blink.
+func (p *perfState) rate(now time.Time, open bool) {
+	changed := false
+	for kind, a := range p.alerts {
+		a.critical = false
+		if !a.until.IsZero() && !now.Before(a.until) {
+			a, changed = perfAlert{}, true
+		}
+		p.alerts[kind] = a
+	}
+	p.attention, p.blink = perfdata.SeverityOK, false
+	for _, list := range [][]perfdata.Finding{p.health, p.recent} {
+		for _, f := range list {
+			level := f.Severity
+			if level < perfdata.SeverityWarn {
+				continue
+			}
+			switch f.Section {
+			case perfdata.SectionAgents, perfdata.SectionServices, perfdata.SectionRuntime:
+				level--
+			}
+			if level < perfdata.SeverityWarn {
+				continue
+			}
+			a, known := p.alerts[f.Kind]
+			if !a.until.IsZero() {
+				if a.free <= 0 || f.Free > a.free/2 {
+					continue
+				}
+				a, changed = perfAlert{}, true
+			}
+			p.attention = max(p.attention, level)
+			if level == perfdata.SeverityCrit {
+				a.critical = true
+				a.seen = a.seen || open && (!p.open || !known)
+				if p.alerts == nil {
+					p.alerts = make(map[string]perfAlert)
+				}
+				p.alerts[f.Kind] = a
+				p.blink = p.blink || !open && !a.seen
+			}
+		}
+	}
+	for kind, a := range p.alerts {
+		if !a.critical && a.until.IsZero() {
+			delete(p.alerts, kind)
+		}
+	}
+	if changed && p.screen != nil {
+		p.screen.RefreshAlerts()
+	}
+	p.open = open
+}
+
+func (m *App) performanceDrawerAlert() bool {
+	return m.perf.attention == perfdata.SeverityCrit && (!m.perf.blink || ui.BlinkOn(m.SpinFrame))
 }
 
 // performanceFooterSegment is the app dashboard's permanent footer control.
@@ -206,6 +306,7 @@ func (m *App) performanceFooterSegment(active string) shellfooter.Segment {
 	switch m.perf.attention {
 	case perfdash.SeverityCrit:
 		segment.FillRole, segment.Attention, segment.Priority = ui.ColorError, true, 1
+		segment.Blink = m.perf.blink && !segment.Active
 	case perfdash.SeverityWarn:
 		segment.FillRole, segment.Attention, segment.Priority = ui.ColorWarning, true, 1
 	}

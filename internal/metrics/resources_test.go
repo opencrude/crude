@@ -37,7 +37,7 @@ func resourceProcess(t *testing.T) *exec.Cmd {
 // snapshot on.
 func TestResourcesReportThisProcessItsChildrenAndTheMachine(t *testing.T) {
 	child := resourceProcess(t)
-	SetDiskSource(func() *DiskUsage { return &DiskUsage{Path: "data", Total: 42} })
+	SetDiskSource(func(bool) *DiskUsage { return &DiskUsage{Path: "data", Total: 42} })
 	t.Cleanup(func() { SetDiskSource(nil) })
 
 	sampler.mu.Lock()
@@ -98,7 +98,7 @@ func TestResourceWaitingCancellationAndUnknowns(t *testing.T) {
 	defer sampler.mu.Unlock()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan *Resources, 1)
-	go func() { done <- takeResourcesContext(ctx, true) }()
+	go func() { done <- takeResourcesContext(ctx, true, false) }()
 	cancel()
 	select {
 	case r := <-done:
@@ -114,11 +114,11 @@ func TestResourcesRetainEveryDescendantAndCountDiskSourceOmissions(t *testing.T)
 	for range processLimit + 3 {
 		resourceProcess(t)
 	}
-	SetDiskSource(func() *DiskUsage {
+	SetDiskSource(func(bool) *DiskUsage {
 		return &DiskUsage{Path: "fixture", Total: 42, MeasuredAt: time.Now(), WorkspaceCount: 50, Workspaces: []WorkspaceDisk{{ID: "one", Bytes: 42}}}
 	})
 	t.Cleanup(func() { SetDiskSource(nil) })
-	r := takeResourcesContext(t.Context(), true)
+	r := takeResourcesContext(t.Context(), true, false)
 	if r.ProcessCount < processLimit+4 || r.ProcessesListed != r.ProcessCount || r.ProcessesOmitted != 0 {
 		t.Fatalf("diagnostic process source truncated %+v", r)
 	}
@@ -135,10 +135,26 @@ func TestResourcesRetainEveryDescendantAndCountDiskSourceOmissions(t *testing.T)
 	if r.WorkspaceListed != 1 || r.WorkspaceOmitted != 49 || r.DiskStatus != "partial" || r.Complete {
 		t.Fatalf("disk source truncation hidden %+v", r)
 	}
-	dashboard := takeResourcesContext(t.Context(), false)
+	dashboard := takeResourcesContext(t.Context(), false, false)
 	if len(dashboard.Processes) != processLimit+1 || dashboard.ProcessesOmitted < 3 || dashboard.MemoryKnown < len(dashboard.Processes) {
 		t.Fatalf("dashboard totals lost omitted children %+v", dashboard)
 	}
 }
 
-func takeResources() *Resources { return takeResourcesContext(context.Background(), false) }
+func takeResources() *Resources { return takeResourcesContext(context.Background(), false, false) }
+
+func TestNewChildHasCPUFromItsCreation(t *testing.T) {
+	_ = takeResources()
+	time.Sleep(40 * time.Millisecond) // process start times can have tick precision
+	child := resourceProcess(t)
+	for _, p := range takeResources().Processes {
+		if p.PID != int32(child.Process.Pid) {
+			continue
+		}
+		if p.CPU < 0 || p.CreatedMS <= 0 || p.PreviousAt.UnixMilli() != p.CreatedMS {
+			t.Fatalf("new child has no CPU since creation: %+v", p)
+		}
+		return
+	}
+	t.Fatal("new child missing")
+}

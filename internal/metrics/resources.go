@@ -18,7 +18,7 @@ import (
 // memory and CPU of this process and every process it started (language
 // servers, terminals, commands), the machine's totals, and, from the process
 // that owns Crude's data, disk usage. It is demand sampled by Take or Inspect
-// off the UI goroutine; hidden presentation never starts a polling loop.
+// off the UI goroutine. Health-only requests sample just the host and disk space.
 type Resources struct {
 	// Complete covers required OS figures and returned source rows, including
 	// interval CPU. DiskStatus separately marks an absent or warming disk source.
@@ -121,12 +121,12 @@ type WorkspaceDisk struct {
 
 var (
 	diskMu     sync.Mutex
-	diskSource func() *DiskUsage
+	diskSource func(healthOnly bool) *DiskUsage
 )
 
 // SetDiskSource installs the reader of Crude's disk usage. The process that
 // owns the data installs it; it must return promptly with its latest result.
-func SetDiskSource(source func() *DiskUsage) {
+func SetDiskSource(source func(healthOnly bool) *DiskUsage) {
 	diskMu.Lock()
 	diskSource = source
 	diskMu.Unlock()
@@ -143,6 +143,7 @@ type cpuSample struct {
 
 type resourceSampler struct {
 	mu        contextMutex
+	lastTree  time.Time
 	processes map[int32]cpuSample
 	names     map[int32]string
 	system    struct {
@@ -175,7 +176,7 @@ func (m *contextMutex) LockContext(ctx context.Context) error {
 func (m *contextMutex) Lock()   { _ = m.LockContext(context.Background()) }
 func (m *contextMutex) Unlock() { m.token <- struct{}{} }
 
-func takeResourcesContext(parent context.Context, all bool) *Resources {
+func takeResourcesContext(parent context.Context, all, healthOnly bool) *Resources {
 	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 	out := &Resources{Started: time.Now(), Complete: true, DiskStatus: "unavailable",
@@ -199,11 +200,6 @@ func takeResourcesContext(parent context.Context, all bool) *Resources {
 		fail(err)
 		out.System.Error = err.Error()
 	}
-	self := int32(os.Getpid())
-	tree, err := descendantsContext(ctx, self)
-	out.TreeComplete = err == nil
-	fail(err)
-	out.ProcessCount = len(tree) + 1
 	if times, err := cpu.TimesWithContext(ctx, false); err == nil && len(times) == 1 {
 		busy, total := cpuTotals(times[0])
 		out.System.SampledAt = time.Now()
@@ -218,6 +214,45 @@ func takeResourcesContext(parent context.Context, all bool) *Resources {
 		fail(err)
 		out.System.Error = err.Error()
 	}
+	diskMu.Lock()
+	source := diskSource
+	diskMu.Unlock()
+	if source != nil && ctx.Err() == nil {
+		out.Disk = source(healthOnly)
+		if out.Disk != nil {
+			copy := *out.Disk
+			copy.Parts = slices.Clone(copy.Parts)
+			copy.Workspaces = slices.Clone(copy.Workspaces)
+			out.Disk = &copy
+			out.WorkspaceListed = len(copy.Workspaces)
+			out.WorkspaceOmitted = max(copy.WorkspaceCount-len(copy.Workspaces), 0)
+			switch {
+			case copy.Err != "":
+				out.DiskStatus = "error"
+				out.Complete = false
+			case !healthOnly && copy.MeasuredAt.IsZero():
+				out.DiskStatus = "warming_up"
+			case out.WorkspaceOmitted > 0:
+				out.DiskStatus = "partial"
+			default:
+				out.DiskStatus = "available"
+			}
+		}
+	}
+	if healthOnly {
+		fail(ctx.Err())
+		out.Complete = out.Complete && out.System.CPU >= 0
+		out.Status, out.Completed = "partial", time.Now()
+		if out.Complete {
+			out.Status = "available"
+		}
+		return out
+	}
+	self := int32(os.Getpid())
+	tree, err := descendantsContext(ctx, self)
+	out.TreeComplete = err == nil
+	fail(err)
+	out.ProcessCount = len(tree) + 1
 	seen := make(map[int32]bool, len(tree)+1)
 	read := func(pid, parent int32) ProcessUsage {
 		usage := ProcessUsage{PID: pid, Parent: parent, Memory: -1, CPU: -1, CPUStatus: "unavailable"}
@@ -241,7 +276,13 @@ func takeResourcesContext(parent context.Context, all bool) *Resources {
 		if times, err := p.TimesWithContext(ctx); err == nil {
 			sample := cpuSample{busy: times.User + times.System, at: time.Now(), created: created}
 			usage.SampledAt = sample.at
-			usage.CPU, usage.PreviousAt = processCPU(sampler.processes[pid], sample)
+			last := sampler.processes[pid]
+			// A child born since our last tree sample starts with zero CPU
+			// time, not the counters of a previous owner of the PID.
+			if born := time.UnixMilli(created); created > 0 && last.created == 0 && !sampler.lastTree.IsZero() && born.After(sampler.lastTree) {
+				last = cpuSample{created: created, at: born}
+			}
+			usage.CPU, usage.PreviousAt = processCPU(last, sample)
 			usage.CPUStatus = "warming_up"
 			if usage.CPU >= 0 {
 				usage.CPUStatus = "available"
@@ -312,37 +353,13 @@ func takeResourcesContext(parent context.Context, all bool) *Resources {
 	if len(out.Processes) > 0 {
 		out.Processes = append(out.Processes[:1], children...)
 	}
+	sampler.lastTree = out.Started
 	out.ProcessesListed = len(out.Processes)
 	out.ProcessesOmitted = out.ProcessCount - out.ProcessesListed
 	for pid := range sampler.processes {
 		if !seen[pid] {
 			delete(sampler.processes, pid)
 			delete(sampler.names, pid)
-		}
-	}
-	diskMu.Lock()
-	source := diskSource
-	diskMu.Unlock()
-	if source != nil && ctx.Err() == nil {
-		out.Disk = source() // owner contract: prompt, latest immutable value; no synchronous scan
-		if out.Disk != nil {
-			copy := *out.Disk
-			copy.Parts = slices.Clone(copy.Parts)
-			copy.Workspaces = slices.Clone(copy.Workspaces)
-			out.Disk = &copy
-			out.WorkspaceListed = len(copy.Workspaces)
-			out.WorkspaceOmitted = max(copy.WorkspaceCount-len(copy.Workspaces), 0)
-			switch {
-			case copy.Err != "":
-				out.DiskStatus = "error"
-				out.Complete = false
-			case copy.MeasuredAt.IsZero():
-				out.DiskStatus = "warming_up"
-			case out.WorkspaceOmitted > 0:
-				out.DiskStatus = "partial"
-			default:
-				out.DiskStatus = "available"
-			}
 		}
 	}
 	fail(ctx.Err())

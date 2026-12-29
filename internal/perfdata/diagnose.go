@@ -21,6 +21,8 @@ const (
 // Finding is one diagnosed condition in plain language: what is wrong, how
 // bad, and which owner to look at.
 type Finding struct {
+	Kind     string   `json:"kind,omitempty"` // stable rule, independent of the title or measured value
+	Free     int64    `json:"-"`              // bytes available for pressure alerts
 	Severity Severity `json:"severity"`
 	Title    string   `json:"title"`
 	Detail   string   `json:"detail"`
@@ -77,12 +79,12 @@ func Diagnose(d Data) []Finding {
 		add(Finding{Severity: SeverityUnknown, Title: "Measurements unavailable", Detail: "no process snapshot was supplied", Section: SectionRuntime})
 	}
 	for _, p := range d.Processes() {
-		name, section := "ui.input", SectionUI
+		name, section, waiting := "ui.input", SectionUI, "Waiting for input to measure"
 		if p == ProcessCore {
-			name, section = "core.actor", SectionCore
+			name, section, waiting = "core.actor", SectionCore, "Waiting for core work to measure"
 		}
 		if s, ok := d.Latency(p, name); !ok || s.Window.Count == 0 {
-			add(Finding{Severity: SeverityUnknown, Title: p.Label() + " latency not observed", Detail: "no observations in this window; absence of work is not a responsiveness measurement", Section: section})
+			add(Finding{Severity: SeverityUnknown, Title: waiting, Section: section})
 		}
 	}
 	for _, p := range d.Processes() {
@@ -128,7 +130,7 @@ func Diagnose(d Data) []Finding {
 // Verdict is the overall state and a one-line summary.
 func Verdict(findings []Finding) (Severity, string) {
 	if len(findings) == 0 {
-		return SeverityOK, "No issues observed in available measurements"
+		return SeverityOK, "No problems found"
 	}
 	worst := findings[0].Severity
 	title := findings[0].Title
@@ -146,7 +148,7 @@ func Verdict(findings []Finding) (Severity, string) {
 	}
 	label := "Degraded"
 	if worst == SeverityUnknown {
-		label = "Unknown"
+		return worst, title
 	}
 	if worst == SeverityCrit {
 		label = "Problems found"
@@ -168,7 +170,7 @@ func blockingFinding(d Data) Finding {
 			labels[event.Title+" "+event.Label]++
 		}
 	}
-	return Finding{Severity: SeverityCrit, Section: SectionUI,
+	return Finding{Kind: "blocking", Severity: SeverityCrit, Section: SectionUI,
 		Title:  fmt.Sprintf("%s blocking call(s) on the UI thread", FormatCount(float64(counter.Window))),
 		Detail: "input waits while they run: " + topLabels(labels, 3)}
 }
@@ -185,7 +187,7 @@ func freezeFinding(d Data) Finding {
 	case "ui.command.wait":
 		label = "command handoff after " + label
 	}
-	return Finding{Severity: SeverityCrit, Section: SectionUI,
+	return Finding{Kind: "freeze", Severity: SeverityCrit, Section: SectionUI,
 		Title:  fmt.Sprintf("UI froze %d× (worst %s)", pauses.count, FormatMicros(pauses.worst.Micros)),
 		Detail: "longest in " + ShortKey(label)}
 }
@@ -206,7 +208,7 @@ func inputFinding(d Data) Finding {
 	if owner := topTableKey(d, ProcessShell, "ui.messages"); owner != "" {
 		detail += "; top UI consumer " + owner
 	}
-	return Finding{Severity: sev, Section: SectionUI,
+	return Finding{Kind: "ui.input", Severity: sev, Section: SectionUI,
 		Title:  "Input latency " + FormatMicros(input.Window.P95) + " (p95)",
 		Detail: detail}
 }
@@ -225,14 +227,14 @@ func busyFinding(d Data) Finding {
 	if owner := topTableKey(d, ProcessShell, "ui.messages"); owner != "" {
 		detail = "most time in " + owner
 	}
-	return Finding{Severity: sev, Section: SectionUI,
+	return Finding{Kind: "ui.busy", Severity: sev, Section: SectionUI,
 		Title: fmt.Sprintf("UI thread busy %.0f%% at peak", peak), Detail: detail}
 }
 
 func actorFinding(d Data) Finding {
 	if d.Core != nil {
 		if pauses := summarizePauses(d.Core.Events, actorPause); pauses.count > 0 {
-			return Finding{Severity: SeverityCrit, Section: SectionCore,
+			return Finding{Kind: "core.actor", Severity: SeverityCrit, Section: SectionCore,
 				Title:  fmt.Sprintf("Workspace actor stalled %d× (worst %s)", pauses.count, FormatMicros(pauses.worst.Micros)),
 				Detail: "agent events and requests waited behind " + pauses.worst.Label}
 		}
@@ -252,7 +254,7 @@ func resyncFinding(d Data) Finding {
 	if total == 0 {
 		return Finding{}
 	}
-	return Finding{Severity: SeverityWarn, Section: SectionCore,
+	return Finding{Kind: "resync", Severity: SeverityWarn, Section: SectionCore,
 		Title:  fmt.Sprintf("Shell reloaded workspace snapshots %d×", total),
 		Detail: "the shell fell behind the core's change stream or reconnected; each reload is a burst of work"}
 }
@@ -266,7 +268,7 @@ func latencyFinding(d Data, p Process, name, section, title, detail string) Find
 	if sev == SeverityOK {
 		return Finding{}
 	}
-	return Finding{Severity: sev, Section: section,
+	return Finding{Kind: name, Severity: sev, Section: section,
 		Title:  fmt.Sprintf("%s: %s p95, %s max", title, FormatMicros(series.Window.P95), FormatMicros(series.Window.Max)),
 		Detail: detail}
 }
@@ -280,7 +282,7 @@ func gaugePeakFinding(d Data, p Process, name, section, title, detail string) Fi
 	if sev == SeverityOK {
 		return Finding{}
 	}
-	return Finding{Severity: sev, Section: section,
+	return Finding{Kind: name, Severity: sev, Section: section,
 		Title: fmt.Sprintf("%s peaked at %s", title, FormatValue(float64(series.Peak), series.Meta.Unit)), Detail: detail}
 }
 
@@ -315,7 +317,7 @@ func tableFinding(d Data, p Process, name, section, title string) Finding {
 	if sev == SeverityOK {
 		return Finding{}
 	}
-	return Finding{Severity: sev, Section: section,
+	return Finding{Kind: name, Severity: sev, Section: section,
 		Title: fmt.Sprintf("%s: %s", title, ShortKey(worst.Key)),
 		Detail: fmt.Sprintf("%s calls, %s average, %s worst", FormatCount(float64(worst.Count)),
 			FormatMicros(worst.Sum/int64(max(worst.Count, 1))), FormatMicros(worst.Max))}
@@ -343,14 +345,14 @@ func noteFinding(d Data, group, section string) Finding {
 	if sev == SeverityOK {
 		return Finding{}
 	}
-	return Finding{Severity: sev, Section: section, Title: title, Detail: topLabels(labels, 2)}
+	return Finding{Kind: group, Severity: sev, Section: section, Title: title, Detail: topLabels(labels, 2)}
 }
 
 func runtimeFinding(d Data, p Process) Finding {
 	if cpu, ok := d.Gauge(p, "runtime.cpu"); ok {
 		recent := LastSet(cpu)
 		if sev := SeverityOf(recent, cpu.Meta); sev > SeverityOK {
-			return Finding{Severity: sev, Section: SectionRuntime,
+			return Finding{Kind: "runtime.cpu", Severity: sev, Section: SectionRuntime,
 				Title:  fmt.Sprintf("%s CPU at %d%%", p.Label(), recent),
 				Detail: "see which series grew at the same time on the other tabs"}
 		}

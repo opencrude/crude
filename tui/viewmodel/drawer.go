@@ -296,7 +296,8 @@ func (m *App) syncDrawer() {
 		m.closeDrawerNow()
 		return
 	}
-	if !m.drawer.closing && !slices.Equal(m.drawer.tabs, m.openTabIDs()) {
+	alertChanged := m.phoneChrome() && m.drawer.destinations["footer:performance"].alert != m.performanceDrawerAlert()
+	if !m.drawer.closing && (alertChanged || !slices.Equal(m.drawer.tabs, m.openTabIDs())) {
 		m.refreshDrawer()
 	}
 	m.placeDrawer()

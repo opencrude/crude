@@ -96,7 +96,7 @@ func TestPartialResourceTotalsAndWarmupNeverClaimZero(t *testing.T) {
 		t.Fatalf("partial totals claimed complete: %+v", v)
 	}
 	h := ResourceHeadlines(v)
-	if h[0].Value != "unknown" || h[0].Severity != SeverityUnknown || !strings.Contains(h[1].Value, "warming up") {
+	if h[0].Value != "measuring…" || h[0].Severity != SeverityUnknown || h[1].Value != "measuring…" {
 		t.Fatalf("headlines=%+v", h)
 	}
 	// All-process totals from the sampler must not become top-row-only totals.
@@ -131,11 +131,36 @@ func TestPressureFindingsKeepBothHostOwners(t *testing.T) {
 func TestMissingDiskIsAttributedOnlyToItsOwner(t *testing.T) {
 	shell, core := resourceSnapshot("shell", 10, 100), resourceSnapshot("core", 20, 100)
 	findings := ResourceFindings(Data{Shell: shell, Core: &core})
-	if len(findings) != 1 || findings[0].Title != "Core resource coverage incomplete" {
+	if len(findings) != 1 || findings[0].Title != "Measuring memory, CPU and disk" || findings[0].Detail != "Core" {
 		t.Fatalf("only the core collects the data-folder disk sample: %+v", findings)
 	}
 	shell.Resources.System.CPU = -1
 	if len(ResourceFindings(Data{Shell: shell, Core: &core})) != 2 {
 		t.Fatal("missing shell CPU was hidden")
+	}
+}
+
+func TestDevicePressureDoesNotWaitForFolderWalk(t *testing.T) {
+	const gb = 1 << 30
+	for _, tt := range []struct {
+		free, total int64
+		want        Severity
+	}{{9 * gb, 952 * gb, SeverityCrit}, {10 * gb, 952 * gb, SeverityWarn}, {39 * gb, 952 * gb, SeverityWarn}, {40 * gb, 952 * gb, SeverityOK}, {4, 100, SeverityCrit}, {5, 100, SeverityWarn}, {10, 100, SeverityOK}, {0, 0, SeverityUnknown}} {
+		if got := DiskSeverity(&metrics.DiskUsage{DeviceFree: tt.free, DeviceTotal: tt.total}); got != tt.want {
+			t.Errorf("%d free of %d: %v, want %v", tt.free, tt.total, got, tt.want)
+		}
+	}
+}
+func TestChildWarmupDoesNotHideHostHealth(t *testing.T) {
+	core := resourceSnapshot("core", 20, 100)
+	core.Resources.Disk = &metrics.DiskUsage{DeviceFree: 60, DeviceTotal: 100, MeasuredAt: time.Now()}
+	core.Resources.Processes = append(core.Resources.Processes, metrics.ProcessUsage{PID: 45, Parent: 20, CPU: -1, Memory: 4096})
+	core.Resources.CPUComplete = false
+	if f := ResourceFindings(Data{Core: &core}); len(f) != 0 {
+		t.Fatalf("a new child raised an alarm: %+v", f)
+	}
+	core.Resources.Disk = &metrics.DiskUsage{Err: "drive disconnected"}
+	if f := ResourceFindings(Data{Core: &core}); len(f) != 1 || f[0].Title != "Crude cannot read the disk space" || f[0].Detail != "drive disconnected" {
+		t.Fatalf("missing disk evidence: %+v", f)
 	}
 }

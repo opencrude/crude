@@ -1080,8 +1080,9 @@ func (z *ProcessUsage) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z Query) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 2
-	o = append(o, 0x92)
+	// array header, size 3
+	o = append(o, 0x93)
+	o = msgp.AppendBool(o, z.HealthOnly)
 	o = msgp.AppendInt(o, z.Seconds)
 	o = msgp.AppendInt(o, z.Points)
 	return
@@ -1099,8 +1100,13 @@ func (z *Query) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 2 {
-		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+		return
+	}
+	z.HealthOnly, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "HealthOnly")
 		return
 	}
 	z.Seconds, bts, err = msgp.ReadIntBytes(bts)
@@ -1119,7 +1125,7 @@ func (z *Query) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z Query) Msgsize() (s int) {
-	s = 1 + msgp.IntSize + msgp.IntSize
+	s = 1 + msgp.BoolSize + msgp.IntSize + msgp.IntSize
 	return
 }
 

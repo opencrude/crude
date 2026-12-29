@@ -73,23 +73,28 @@ func summarizePauses(events []metrics.Event, match func(series string) bool) pau
 
 // Attention rates the recent events of a shell without a full snapshot. It
 // uses the rules of Diagnose, so the footer and the dashboard agree.
-func Attention(events []metrics.Event) Severity {
-	severity := SeverityOK
-	switch pauses := summarizePauses(events, uiPause); {
-	case pauses.count > 0:
-		return SeverityCrit
-	case pauses.waits > 0:
-		severity = SeverityWarn
+func Attention(events []metrics.Event) []Finding {
+	var out []Finding
+	pauses := summarizePauses(events, uiPause)
+	if pauses.count > 0 {
+		out = append(out, Finding{Kind: "freeze", Severity: SeverityCrit, Section: SectionUI})
 	}
+	wait, block := pauses.waits > 0, false
 	for _, event := range events {
 		switch event.Series {
 		case "ui.blocking":
-			return SeverityCrit
+			block = true
 		case "ui.input.wait", "render.flush":
-			severity = max(severity, SeverityWarn)
+			wait = true
 		}
 	}
-	return severity
+	if block {
+		out = append(out, Finding{Kind: "blocking", Severity: SeverityCrit, Section: SectionUI})
+	}
+	if wait {
+		out = append(out, Finding{Kind: "wait", Severity: SeverityWarn, Section: SectionUI})
+	}
+	return out
 }
 
 // busyComputerFinding says that Crude waited because the computer had no free

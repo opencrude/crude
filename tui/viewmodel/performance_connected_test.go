@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -155,6 +156,15 @@ func TestConnectedPerformanceSnapshotLifecycle(t *testing.T) {
 	paint("Performance")
 	if app.perf.screen != nil {
 		t.Fatal("idle footer eagerly sampled Performance")
+	}
+	app.perf.requestedAt = time.Time{}
+	hidden := snapshot(app.requestPerfSnapshot(false))
+	if hidden.data.CoreErr != "" || hidden.data.Core == nil || hidden.data.Core.Resources == nil || len(hidden.data.Core.Resources.Processes) != 0 || hidden.data.Core.Resources.System.MemoryTotal <= 0 {
+		t.Fatal("hidden health read must cross the actual wire without enumerating processes", hidden.data.CoreErr)
+	}
+	app.Update(hidden)
+	if app.perf.screen != nil {
+		t.Fatal("hidden reading mounted a dashboard")
 	}
 	first := snapshot(footer())
 	screen := app.perf.screen

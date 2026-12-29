@@ -16,7 +16,7 @@ func waitDataUsage(t *testing.T, u *projectstore.UsageSampler) *metrics.DiskUsag
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		got := u.Usage()
+		got := u.Usage(false)
 		if !got.Measuring && !got.MeasuredAt.IsZero() {
 			return got
 		}
@@ -68,7 +68,7 @@ func TestDataUsageMeasuresPartsWorkspacesAndDeletedProjects(t *testing.T) {
 	}
 
 	usage := projectstore.NewUsageSampler(dataDir)
-	if first := usage.Usage(); !first.Measuring || !first.MeasuredAt.IsZero() {
+	if first := usage.Usage(false); !first.Measuring || !first.MeasuredAt.IsZero() {
 		t.Fatalf("first read should start measuring without blocking: %+v", first)
 	}
 	got := waitDataUsage(t, usage)
@@ -89,7 +89,20 @@ func TestDataUsageMeasuresPartsWorkspacesAndDeletedProjects(t *testing.T) {
 	if parts != got.Total || got.DeviceTotal <= 0 {
 		t.Fatalf("parts %d != total %d, device %d", parts, got.Total, got.DeviceTotal)
 	}
-	if again := usage.Usage(); again.Measuring || !again.MeasuredAt.Equal(got.MeasuredAt) {
+	if again := usage.Usage(false); again.Measuring || !again.MeasuredAt.Equal(got.MeasuredAt) {
 		t.Fatalf("a fresh measurement was not reused: %+v", again)
 	}
+}
+
+func TestHealthReadsFreeSpaceWithoutWalking(t *testing.T) {
+	u := projectstore.NewUsageSampler(t.TempDir())
+	for range 2 {
+		if got := u.Usage(true); got.Measuring || !got.MeasuredAt.IsZero() || got.DeviceTotal <= 0 || got.Err != "" {
+			t.Fatalf("health started a scan or missed disk space: %+v", got)
+		}
+	}
+	if full := u.Usage(false); !full.Measuring || !full.MeasuredAt.IsZero() || full.DeviceTotal <= 0 {
+		t.Fatalf("full scan did not start separately: %+v", full)
+	}
+	waitDataUsage(t, u)
 }

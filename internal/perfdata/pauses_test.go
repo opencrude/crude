@@ -40,7 +40,7 @@ func TestOnlyAFullComputerExcusesAPause(t *testing.T) {
 		{"blocking work", []metrics.Event{pause("ui.blocking", 1, ms, 100, 8)}, SeverityCrit, false, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := Attention(test.events); got != test.want {
+			if got, _ := Verdict(Attention(test.events)); got != test.want {
 				t.Errorf("the footer shows %v, want %v", got, test.want)
 			}
 			shell := metrics.Snapshot{Taken: pauseStart, Events: test.events, Latencies: []metrics.LatencySeries{latency("ui.input", 1, 1)}}

@@ -80,7 +80,7 @@ func (m *App) statusHeaderLeftSegments() []shellheader.Segment {
 				}
 			}
 			segments = append(segments, shellheader.Segment{Text: full, Short: text, Role: ui.ColorMuted, Action: "git-branch", Priority: 2})
-			if changes := headerGitChanges(ui.EditIcon.ForFont(panelchrome.NerdFont(m.Theme)), snapshot); changes != "" {
+			if changes, _ := gitChanges(panelchrome.NerdFont(m.Theme), snapshot); changes != "" {
 				segments = append(segments, shellheader.Segment{Text: changes, Role: ui.ColorMuted, Action: "git-changes", Priority: 2})
 			}
 		}
@@ -88,23 +88,25 @@ func (m *App) statusHeaderLeftSegments() []shellheader.Segment {
 	return segments
 }
 
-// headerGitChanges renders the working-tree counts that used to share the
-// branch segment: changed files plus ahead/behind tracking. It is its own
-// header segment so clicking the counts opens Git while clicking the branch
-// keeps the branch picker. Like the Git panel, only non-zero counts paint.
-func headerGitChanges(changesIcon string, snapshot gitrepo.Snapshot) string {
+// gitChanges supplies both strips from the same Git snapshot. Neither
+// the accessible label nor the tooltip depends on how much text fits.
+func gitChanges(nerd bool, snapshot gitrepo.Snapshot) (string, string) {
 	var parts []string
+	label := "Git"
 	if count := len(snapshot.Changes); count > 0 {
-		// Ghostty scales the Nerd Font pencil down if a digit occupies the next cell.
-		parts = append(parts, fmt.Sprintf("%s %d", changesIcon, count))
+		// Leave room for Ghostty to draw the full pencil.
+		parts = append(parts, fmt.Sprintf("%s %d", ui.EditIcon.ForFont(nerd), count))
+		label += ", " + gitCountNoun(count, "changed file")
 	}
 	if snapshot.Ahead > 0 {
 		parts = append(parts, fmt.Sprintf("↑%d", snapshot.Ahead))
+		label += ", " + gitCountNoun(snapshot.Ahead, "commit") + " to push"
 	}
 	if snapshot.Behind > 0 {
 		parts = append(parts, fmt.Sprintf("↓%d", snapshot.Behind))
+		label += ", " + gitCountNoun(snapshot.Behind, "commit") + " to pull"
 	}
-	return strings.Join(parts, " ")
+	return strings.Join(parts, " "), label
 }
 
 // shortWorkspacePath renders the active workspace root for the header identity
@@ -638,10 +640,14 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 			size++
 		}
 	}
+	var counts, gitLabel string
+	if m.git.panel != nil {
+		counts, gitLabel = gitChanges(nerd, m.git.panel.Snapshot())
+	}
 	segments := append(make([]shellfooter.Segment, 0, size), []shellfooter.Segment{
 		{Text: problemText, Icon: problemIcon, FillRole: problemRole, Attention: problemAttention, Pill: true, Active: active == termdock.PanelProblems, Action: "problems", Priority: 1},
 		{Text: terminalText, Icon: terminalIcon, FillRole: mapBool(terminalCount > 0, ui.ColorSuccess, ui.ColorDiffHunk), Attention: terminalCount > 0, Pill: true, Active: active == termdock.PanelTerminal, Action: "terminals", Priority: 1},
-		{Text: "Git", Icon: gitIcon, FillRole: ui.ColorStatusGit, Pill: true, Active: active == termdock.PanelGit, Action: "git", Priority: 1},
+		{Text: "Git", Icon: gitIcon, Extra: counts, Detail: gitLabel, FillRole: ui.ColorStatusGit, Pill: true, Active: active == termdock.PanelGit, Action: "git", Priority: 1},
 	}...)
 	performance := m.performanceFooterSegment(active)
 	performance.Icon = performanceIcon

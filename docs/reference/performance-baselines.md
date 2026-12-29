@@ -2331,12 +2331,23 @@ the core each own a registry, and the app-level Performance surface (bottom-bar
 **Performance**, palette "Performance", `tui/screens/perfdash/`) reads both, the
 core's through `coreprotocol.CoreMetricsMethod`. An observation is a clock read,
 a ring-slot update and, past the series' stall threshold, one bounded event (about 80 ns, no
-allocation, no I/O). Dashboard snapshots are taken off `Update` and only while the surface
-is visible; explicit semantic diagnostic reads collect on demand without opening
-it. The footer's Performance pill is always available, including without
-a session, and moves into **More** on narrow terminals. It is
-not a session slash command. The events of the last minute set its color with
-the rules of the dashboard (`perfdata.Attention`, `internal/perfdata/pauses.go`):
+allocation, no I/O). Full snapshots run off `Update` once per second while the panel is open and
+not paused, or on explicit diagnostic requests. A closed panel requests a
+health reading on the first tick and every 30 seconds. `metrics.Query.HealthOnly`
+includes host CPU, memory and free disk space, not a process tree or a walk of
+saved files. Results belong to the requesting shell, workspace generation and
+request. A failed core request does not clear the last good rating.
+
+The Performance button is available without a session and moves to **More**
+on narrow terminals. It takes the worse of the last diagnosis and the last
+minute of shell events (checked once per second). UI, core and resource
+findings count in full. Services, agents and runtime count one level lower
+on the button, not in the panel. Critical alerts blink on the shared clock
+until the person opens Performance. The alert stays red until it clears.
+**Mute for 1 hour** applies to one rule in one shell, not to the evidence.
+The mute ends at **Unmute**, at expiry or when available memory or disk space
+falls to half its value at mute time. A still-critical alert can then blink
+again. The phone drawer shows the same critical state.
 
 - **Red** is any pause of Crude itself past the limit of its series (33 ms for a
   frame), also when it happens one time. The steps of one slow turn (Update,
@@ -2407,15 +2418,19 @@ stay under Runtime. `runtime.cpu` is the time that the operating system charged
 to the process. Never use the runtime's `/cpu/classes` for it: they change only
 when a garbage collection ends, so a shell that used 9% of a core and collected
 every 80 seconds showed 749% and kept the panel red.
-Low disk space (under 10% free, critical under 5%) and memory pressure are
-findings. Process and machine figures come from gopsutil. Demand snapshot
+Disk space is critical below the smaller of 5% and 10 GiB, and low below
+the smaller of 10% and 40 GiB. Free space comes from the device on every
+reading, independently of folder totals. Memory thresholds remain 5% and 10%.
+A new process uses CPU time since creation for its first interval when it
+started after the previous tree reading. A missing child reading makes the
+total partial, not the host unhealthy. Process and machine figures come from gopsutil. Demand snapshot
 collection (`internal/metrics/resources.go`) owns the process
 lists, memory, disks, and attributable tree CPU. The runtime worker's separate
 CPU-only stall sample does not start any resource-tree or disk scans when the
 surface is hidden; an explicit diagnostic read can request full resources. Each platform builds the process tree in one pass
 (`/proc`, one Toolhelp snapshot, or the OS process list). Disk usage walks
-every saved file, so the core's `workspace.DataUsage` measures in the
-background at most once a minute, only when a snapshot asks, and `Take`
+every saved file, so the core's `projectstore.UsageSampler` measures in the
+background at most once a minute, only on a full request, and `Take`
 returns the latest result; each workspace's project folder is read from its
 database once per core. On the user's 15 GB data folder (4,753 workspaces)
 the first measurement takes about 5 s in the background and later ones about
