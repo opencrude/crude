@@ -17,7 +17,7 @@ import (
 	"crude/workspace"
 )
 
-// Both entry points must transport only the token, while the existing
+// Both entry points must transport only the digest, while the existing
 // integration owner still commits the oversized full plan and safety evidence.
 func TestControlExecutionBootstrap(t *testing.T) {
 	for _, framed := range []bool{false, true} {
@@ -111,53 +111,45 @@ func TestControlExecutionBootstrap(t *testing.T) {
 			reviewed := call("execution.review", execution.ID, map[string]any{"id": execution.ID})
 			var review executionReview
 			decode(reviewed, &review)
-			token := review.Plan
-			if len(reviewed.Output) > 2048 || bytes.Contains(reviewed.Output, []byte(`"data"`)) || token.ContextID != execution.ID || token.Owner != execution.Owner || token.Digest != full.Digest || token.SourceDigest != full.SourceDigest || token.Digest == "" || token.SourceDigest == "" || len(token.Changes) != 0 {
-				t.Fatal("review did not return the exact compact token")
+			digest := review.Digest
+			if len(reviewed.Output) > 2048 || bytes.Contains(reviewed.Output, []byte(`"data"`)) || review.ID != execution.ID || digest != full.Digest || digest == "" || review.Discard {
+				t.Fatalf("review did not return its digest: %s", reviewed.Output)
 			}
 			if len(review.Changes) != 1 || review.Changes[0].Path != "disk.txt" || review.Changes[0].Change != "modified" || review.Changes[0].After.Size != len(large) || review.Summary != (executionReviewSummary{Changes: 1, Modified: 1, Bytes: int64(len(large))}) {
 				t.Fatalf("review did not describe the change: %+v", review)
 			}
 			t.Logf("full review=%d bytes; compact review=%d bytes", len(encoded), len(reviewed.Output))
-			apply := func(plan worktree.PlanDelta) control.Result {
-				return call("execution.apply", execution.ID, map[string]any{"plan": plan})
+			apply := func(digest string) control.Result {
+				return call("execution.apply", execution.ID, map[string]any{"id": execution.ID, "digest": digest})
 			}
-			for _, change := range []func(*worktree.PlanDelta){
-				func(p *worktree.PlanDelta) { p.Owner.RunID = "forged" },
-				func(p *worktree.PlanDelta) { p.SourceDigest = "" },
-				func(p *worktree.PlanDelta) { p.Changes = []worktree.Change{{Path: "disk.txt"}} },
-				func(p *worktree.PlanDelta) { p.DiscardDigest = "not-integration" },
+			for _, input := range []map[string]any{
+				{"id": execution.ID},
+				{"digest": digest},
+				{"id": execution.ID, "digest": digest, "owner": "forged"},
 			} {
-				bad := token
-				change(&bad)
-				if out := apply(bad); out.Fault == nil || out.Fault.Code != control.Invalid {
-					t.Fatalf("invalid token admitted: %+v", out)
+				if out := call("execution.apply", execution.ID, input); out.Fault == nil || out.Fault.Code != control.Invalid {
+					t.Fatalf("%v was admitted: %+v", input, out)
 				}
 			}
-			stale := func(plan worktree.PlanDelta) {
+			stale := func(digest string) {
 				t.Helper()
-				if out := apply(plan); out.State != control.Failed || out.Fault == nil || out.Fault.Code != control.Stale {
+				if out := apply(digest); out.State != control.Failed || out.Fault == nil || out.Fault.Code != control.Stale {
 					t.Fatalf("stale review admitted: %+v", out)
 				}
 			}
-			bad := token
-			bad.Digest = "changed"
-			stale(bad)
-			bad = token
-			bad.SourceDigest = "changed"
-			stale(bad)
+			stale("changed")
 			put(execution.Root, "newer child source\n")
-			stale(token)
+			stale(digest)
 			assertDisk("human dirty\n")
 			put(execution.Root, large)
 			put(a.ws.RootPath, "newer human destination\n")
-			stale(token)
+			stale(digest)
 			assertDisk("newer human destination\n")
 			put(a.ws.RootPath, "human dirty\n")
 			var receipt worktree.Receipt
-			applied := apply(token)
+			applied := apply(digest)
 			decode(applied, &receipt)
-			if receipt.PlanDigest != token.Digest || receipt.OperationID == "" || receipt.SafetySnapshotID == "" {
+			if receipt.PlanDigest != digest || receipt.OperationID == "" || receipt.SafetySnapshotID == "" {
 				t.Fatal("missing authoritative safety receipt", receipt)
 			}
 			assertDisk(large)
@@ -169,7 +161,7 @@ func TestControlExecutionBootstrap(t *testing.T) {
 			// must not overwrite subsequent intentional work or allocate a new op.
 			put(execution.Root, "later source\n")
 			put(a.ws.RootPath, "later destination\n")
-			duplicate := apply(token)
+			duplicate := apply(digest)
 			var recovered worktree.Receipt
 			decode(duplicate, &recovered)
 			if recovered != receipt || !bytes.Equal(duplicate.Output, applied.Output) {
@@ -185,7 +177,7 @@ func TestControlExecutionBootstrap(t *testing.T) {
 			if _, err := a.ws.WorkspaceDB.DB.ExecContext(ctx, `UPDATE workspace_integrations SET payload=json_set(payload,'$.state','prepared') WHERE id=?`, receipt.OperationID); err != nil {
 				t.Fatal(err)
 			}
-			uncertain := apply(token)
+			uncertain := apply(digest)
 			if uncertain.State != control.Uncertain || uncertain.Fault == nil || uncertain.Fault.Code != control.UnknownOutcome || !strings.Contains(uncertain.Fault.Message, "explicit recovery") {
 				t.Fatalf("uncertain effect was re-reviewed/replayed: %+v", uncertain)
 			}

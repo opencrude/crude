@@ -56,8 +56,8 @@ type Request struct {
 	// Independent selects isolation for Auto; caller owns task classification.
 	Independent bool
 	Documents   map[string]Document
-	// IncludeIgnored contains exact regular-file paths explicitly authorized by
-	// the caller. No directory globbing or setup scripts are performed.
+	// IncludeIgnored names files and folders that Git ignores and that the
+	// checkout needs too. No patterns and no setup scripts.
 	IncludeIgnored []string
 }
 

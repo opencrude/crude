@@ -55,17 +55,17 @@ func TestAgentFinishesItsOwnWorktreeInOneRun(t *testing.T) {
 		}
 		return c
 	}
-	review := func(id string, discard bool) worktree.PlanDelta {
+	review := func(id string, discard bool) string {
 		t.Helper()
 		var review executionReview
 		if fault := call(own, "execution.review", id, map[string]any{"id": id, "discard": discard}, &review); fault != nil {
 			t.Fatal(fault)
 		}
-		return review.Plan
+		return review.Digest
 	}
 
 	c := create()
-	plan := map[string]any{"plan": review(c.ID, false)}
+	plan := map[string]any{"id": c.ID, "digest": review(c.ID, false)}
 	if fault := call(other, "execution.apply", c.ID, plan, nil); fault == nil || fault.Code != control.Denied {
 		t.Fatalf("another agent took a worktree in use: %+v", fault)
 	}
@@ -91,7 +91,7 @@ func TestAgentFinishesItsOwnWorktreeInOneRun(t *testing.T) {
 	if kept, err := a.ws.Executions.Inspect(c.ID); err != nil || len(kept.Pins) != 1 || kept.Removed {
 		t.Fatalf("a refused removal released the worktree: %+v %v", kept.Pins, err)
 	}
-	if fault := call(own, "execution.cleanup", c.ID, map[string]any{"id": c.ID, "discard": true, "digest": review(c.ID, true).DiscardDigest}, nil); fault != nil {
+	if fault := call(own, "execution.cleanup", c.ID, map[string]any{"id": c.ID, "discard": true, "digest": review(c.ID, true)}, nil); fault != nil {
 		t.Fatal(fault)
 	}
 }

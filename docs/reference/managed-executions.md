@@ -129,26 +129,23 @@ Execution manifests have one current reader; never guess an unknown layout.
 Discover exact `execution.*` schemas via [control](control-contract.md). Current
 commands include selection/select, list/create/inspect/review/apply,
 reconcile/settle/keep/cleanup,
-integrations/undo/recover. Resource targets must match the exact context or operation;
-trusted gateway caller attribution supplies owner identity, not caller-authored
+integrations/undo/recover. Trusted gateway caller attribution supplies owner identity, not caller-authored
 owner fields. Review produces an immutable digest covering source delta and exact
 merged accepted-document/disk postimages. Independent nonoverlapping later work
 can be retained. A path that is the same on both sides is not a change. Review
 lists every conflicting path at once; `execution.review` accepts them in `replace`
 to take the worktree's version of exactly those files, and the replaced versions
-stay in Local History. Changed links appear in `plan.links`; apply does not change
+stay in Local History. Changed links appear in `links`; apply does not change
 them, because Local History cannot undo a link.
 
-The current integration bootstrap returns a compact `PlanDelta` token from an
-ordinary review: context, immutable owner, review/source digests and an empty
-`changes` array. Apply accepts that exact token, obtains the full authoritative
-plan server-side and rechecks it through the existing document/Local History
-owner. Full file bytes never need to pass through the 64 KiB control value boundary.
+A review returns `id`, one `digest`, counts and pages of changed paths. The digest
+covers everything above. The next step takes only `id` and `digest`:
+`execution.apply` after an ordinary review, `execution.cleanup` with
+`discard:true` after a review with `discard:true`. Apply reviews again on the core,
+with the same `replace`, and rechecks the plan through the existing document/Local
+History owner. File bytes never pass the 64 KiB control value boundary.
 A matching committed integration receipt is observed before current preimages;
 prepared or uncertain journals require explicit recovery, never a second apply.
-This is not yet the complete bounded/paged review interface: detailed review
-metadata/content reads and inventory pagination remain retained follow-up work.
-Source-only discard review is unchanged and still subject to control output bounds.
 
 Apply uses the shared document/mutation serialization boundary, persists a prepared
 integration journal and mandatory Local History safety snapshot, checks exact
@@ -195,7 +192,7 @@ age, silence and offline presence alone do not prove abandonment.
 - Ordinary `execution.cleanup` removes a settled clean or integrated result.
   Unintegrated newer work remains protected. For unwanted work use
   `execution.review {id, discard:true}`, then cleanup with `discard:true` and
-  `digest` set to its `plan.discard_digest`. This source-only review works even when the logical
+  the `digest` of that review. This source-only review works even when the logical
   destination has conflicting intentional human edits. It includes source HEAD
   and ignored bytes; changes since review refuse removal.
 - Cleanup first releases pins of runs that have ended, with the same proof as

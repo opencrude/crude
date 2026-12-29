@@ -69,6 +69,9 @@ func TestExecutionCleanupRefusalsAreDefiniteAndSayWhatToDo(t *testing.T) {
 		t.Fatal(made.Fault)
 	}
 
+	// Nothing was made, so the outcome is certain.
+	refused(ownerCall("execution.create", "", map[string]any{"mode": "worktree", "include_ignored": []string{"gone/lib"}}), control.OperationFailed, "gone/lib")
+
 	// The owner's run is live: its pin is intent and stays.
 	refused(call("execution.cleanup", created.ID, map[string]any{"id": created.ID}), control.Denied, "still works in it")
 
@@ -94,7 +97,7 @@ func TestExecutionCleanupRefusalsAreDefiniteAndSayWhatToDo(t *testing.T) {
 	refused(call("execution.cleanup", created.ID, map[string]any{"id": created.ID, "discard": true, "digest": "old"}), control.Stale, "execution.review {id, discard:true} again")
 
 	// The target names the field to fix.
-	refused(call("execution.cleanup", created.ID, map[string]any{}), control.Invalid, "input id")
+	refused(call("execution.cleanup", created.ID, map[string]any{}), control.Invalid, "execution.list")
 	refused(call("execution.cleanup", "other", map[string]any{"id": created.ID}), control.Invalid, "target.resource_id")
 
 	var review executionReview
@@ -102,7 +105,7 @@ func TestExecutionCleanupRefusalsAreDefiniteAndSayWhatToDo(t *testing.T) {
 	if reviewed.Fault != nil || json.Unmarshal(reviewed.Output, &review) != nil {
 		t.Fatal(reviewed.Fault)
 	}
-	if got := call("execution.cleanup", created.ID, map[string]any{"id": created.ID, "discard": true, "digest": review.Plan.DiscardDigest}); got.State != control.Committed {
+	if got := call("execution.cleanup", created.ID, map[string]any{"id": created.ID, "discard": true, "digest": review.Digest}); got.State != control.Committed {
 		t.Fatalf("the reviewed discard failed: %s %+v", got.State, got.Fault)
 	}
 	if _, err := os.Stat(created.Root); !os.IsNotExist(err) {

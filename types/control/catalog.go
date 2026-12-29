@@ -1,7 +1,6 @@
 package control
 
 import (
-	"crude/agent/worktree"
 	"encoding/json"
 	"reflect"
 	"slices"
@@ -224,63 +223,40 @@ var commandCatalog = sync.OnceValue(func() []Descriptor {
 	add("capabilities.save_search_method", Domain, Write, "Add or edit an account search method of the built-in web_search (Application settings). Every method that is on runs with each search; charges can apply. Omit id to add one. Omitted fields keep their stored values. capabilities.inspect lists methods and their last result; the account's protocol decides whether a model is needed.", `{"id":{"type":"string","description":"Existing method ID; omit to add a method"},"account":{"type":"string","description":"Account ID"},"model":{"type":"string","description":"Model ID; ignored for protocols that search without a model"},"enabled":{"type":"boolean"}}`)
 	add("capabilities.remove_search_method", Domain, Delete, "Remove one account search method of the built-in web_search. The account does not change.", `{"id":{"type":"string"}}`, "id")
 	add("capabilities.test_search_method", Domain, Execute, "Run one web search with a fixed query through a saved method (id) or a draft (account and model) and report the result. Saves nothing; charges can apply.", `{"id":{"type":"string"},"account":{"type":"string"},"model":{"type":"string"}}`)
-	add("execution.selection", Domain, Read, "Read the exact session's persisted next-input execution selection. Requires target.session_id; no resource target.", `{}`)
+	add("execution.selection", Domain, Read, "Read where the next message of a session runs: in the project folder or in a worktree. Needs target.session_id.", `{}`)
 	out[len(out)-1].Requires.Session = true
-	add("execution.select", Domain, Write, "Select execution for future input in target.session_id; never moves live runs or queued input. Resource target must equal id, including empty id for shared execution. expected_revision fences the persisted session selection.", `{"id":{"type":"string","description":"Exact ready execution ID, or empty for shared logical workspace."},"expected_revision":{"type":"integer","minimum":0}}`, "id", "expected_revision")
+	add("execution.select", Domain, Write, "Choose where the next messages of a session run. Running work does not move. Needs target.session_id. expected_revision is the revision from execution.selection.", `{"id":{"type":"string","description":"The worktree ID, or an empty string for the project folder."},"expected_revision":{"type":"integer","minimum":0}}`, "id", "expected_revision")
 	out[len(out)-1].Requires.Session = true
-	for _, id := range []string{"execution.list", "execution.integrations", "execution.create", "execution.inspect", "execution.review", "execution.apply", "execution.keep", "execution.cleanup", "execution.reconcile", "execution.settle", "execution.undo", "execution.recover"} {
-		effect := Read
-		props := `{}`
-		required := []string(nil)
-		const page = `"cursor":{"type":"string","description":"next_cursor of the previous page; omit for the first page."},"limit":{"type":"integer","minimum":1,"maximum":128,"description":"Most records in one page; each page also stays inside the 64 KiB result bound."}`
-		switch id {
-		case "execution.list", "execution.integrations":
-			props = `{` + page + `}`
-		case "execution.create":
-			effect = Execute
-			props = `{"mode":{"type":"string","enum":["auto","shared","worktree"]},"base_commit":{"type":"string"},"independent":{"type":"boolean"},"include_ignored":{"type":"array","items":{"type":"string"}}}`
-			required = []string{"mode"}
-		case "execution.apply":
-			raw, _ := json.Marshal(map[string]any{"plan": StructSchema(reflect.TypeFor[worktree.PlanDelta]())})
-			props, required, effect = string(raw), []string{"plan"}, Write
-		case "execution.undo", "execution.recover":
-			props, required, effect = `{"operation_id":{"type":"string"}}`, []string{"operation_id"}, Write
-		case "execution.inspect":
-			props, required = `{"id":{"type":"string"}}`, []string{"id"}
-		case "execution.reconcile":
-			props, required, effect = `{"id":{"type":"string"}}`, []string{"id"}, Write
-		case "execution.settle":
-			props, required, effect = `{"id":{"type":"string"},"session_id":{"type":"string"},"agent_id":{"type":"string"},"recovery_id":{"type":"string"},"recovery_generation":{"type":"integer","minimum":1}}`, []string{"id", "session_id", "agent_id", "recovery_id", "recovery_generation"}, Write
-		case "execution.review":
-			props, required = `{"id":{"type":"string"},"discard":{"type":"boolean","description":"Review only the source for discard, even if destination changes conflict. plan.discard_digest covers HEAD and ignored-file bytes."},"replace":{"type":"array","items":{"type":"string"},"description":"Paths whose worktree version is used although the project changed the same lines. First put the newer text of the project into them."},`+page+`}`, []string{"id"}
-		case "execution.keep":
-			props, required, effect = `{"id":{"type":"string"},"keep":{"type":"boolean","description":"True retains intentionally, false clears Keep so the parent can clean up."}}`, []string{"id", "keep"}, Write
-		case "execution.cleanup":
-			props, required, effect = `{"id":{"type":"string"},"discard":{"type":"boolean","description":"Archive and remove an unwanted result without integrating it. Active pins still block."},"digest":{"type":"string","description":"Required for discard: plan.discard_digest from execution.review with discard=true."}}`, []string{"id"}, Delete
-		}
-		description := "Managed execution through accepted documents and Local History. Any workspace agent may inspect/review and clean settled work; active work and recovery remain protected. Exact resource target matches id, plan.context_id or operation_id. Owner is gateway attribution."
-		switch id {
-		case "execution.create":
-			description = "Make your own worktree with mode worktree: a separate copy of the project with its uncommitted files. The result's root is its folder; use it as cwd and in absolute paths. Finish with execution.review, execution.apply and execution.cleanup, in this run or later, or give the id to another agent."
-		case "execution.review":
-			description = "Returns plan (pass it unchanged to execution.apply, or use plan.discard_digest for a discard cleanup), summary counts, and one page of changed paths with type, mode, hash and size. Follow next_cursor for more paths of the same review. File bytes are not returned; read them in the execution root. plan.links names changed symbolic links, which apply leaves out. " + description
-		case "execution.list":
-			description = "Lists compact identity, roots, readiness, pins and storage. Follow next_cursor for more. " + description
-		case "execution.integrations":
-			description = "Lists integration journal entries (state, receipt, plan token and change count) without file bytes. Follow next_cursor for more. " + description
-		case "execution.apply":
-			description = "Takes the plan from execution.review, unchanged. The owner reloads the full reviewed plan and rechecks source and destination before it writes. " + description
-		}
-		if id == "execution.reconcile" {
-			description = "Release only execution pins proven stale by exact terminal runs, no live local work and no recovery/queued/selected references. Returns released pins and retained reasons; never kills agents or deletes worktrees."
-		}
-		if id == "execution.settle" {
-			description = "Explicitly cancel one exact parked recovery retaining this execution, including another parent's abandoned task. Use only after deciding the work is unwanted. Open its owning root session with session.open first if cold. Refuses live/replaced/unrelated incidents. Preserves recovery history; never deletes a checkout. Then reconcile, review and cleanup."
-		}
-		add(id, Domain, effect, description, props, required...)
-		// Every command on one execution or operation names it as the exact
-		// resource target too; discovery shows that before the first call.
-		out[len(out)-1].Requires.Resource = id != "execution.list" && id != "execution.integrations" && id != "execution.create"
+	const (
+		page      = `"cursor":{"type":"string","description":"next_cursor of the page before. Omit it for the first page."},"limit":{"type":"integer","minimum":1,"maximum":128,"description":"Most records in one page."}`
+		execution = `"id":{"type":"string","description":"The worktree ID from execution.create or execution.list."}`
+		operation = `{"operation_id":{"type":"string","description":"The operation_id from execution.apply or execution.integrations."}}`
+	)
+	add("execution.list", Domain, Read, "List the worktrees of this project: ID, folder (root), state, size, and who still holds them (pins).", `{`+page+`}`)
+	add("execution.integrations", Domain, Read, "List the changes that were applied from worktrees. Each has the operation_id for execution.undo and execution.recover.", `{`+page+`}`)
+	add("execution.create", Domain, Execute, "Make a worktree: a separate copy of the project with its uncommitted files. Send {\"mode\":\"worktree\"}. The result has its id and its folder (root): use root as cwd and in absolute paths. Finish with execution.review, execution.apply and execution.cleanup, now or in a later run, or give the id to another agent.", `{"mode":{"type":"string","enum":["auto","shared","worktree"]},"base_commit":{"type":"string"},"independent":{"type":"boolean"},"include_ignored":{"type":"array","items":{"type":"string"},"description":"Files or folders that Git ignores and that the copy needs too, for example [\"third_party/lib\"]."}}`, "mode")
+	for _, d := range []struct {
+		id, description string
+		effect          Effect
+		props           string
+		required        []string
+	}{
+		{"execution.inspect", "Read one worktree: folder, owner, state and who holds it.", Read, `{` + execution + `}`, []string{"id"}},
+		{"execution.review", "Show what changed in a worktree, and get the digest for the next step. To keep the work, pass the digest to execution.apply. To throw it away, review with \"discard\":true and pass that digest to execution.cleanup. The files themselves are in the root folder. links are changed symbolic links, which apply leaves out.", Read,
+			`{` + execution + `,"discard":{"type":"boolean","description":"Review in order to throw the work away."},"replace":{"type":"array","items":{"type":"string"},"description":"Paths where the worktree's file is used although the project changed the same lines. Put the newer text of the project into them first."},` + page + `}`, []string{"id"}},
+		{"execution.apply", "Put the reviewed changes of a worktree into the project. Crude first checks that both sides are still as reviewed. The result has the operation_id for execution.undo.", Write,
+			`{` + execution + `,"digest":{"type":"string","description":"The digest from execution.review."},"replace":{"type":"array","items":{"type":"string"},"description":"Not needed: Crude knows the paths of that review."}}`, []string{"id", "digest"}},
+		{"execution.undo", "Take back changes that execution.apply made.", Write, operation, []string{"operation_id"}},
+		{"execution.recover", "Finish an apply that was interrupted.", Write, operation, []string{"operation_id"}},
+		{"execution.keep", "Protect a worktree from cleanup, or end that.", Write, `{` + execution + `,"keep":{"type":"boolean","description":"True protects it. False ends the protection."}}`, []string{"id", "keep"}},
+		{"execution.cleanup", "Remove a worktree when its changes are applied or when it has none: send only id. To throw its work away, add \"discard\":true and the digest from execution.review with \"discard\":true. Crude keeps an archive.", Delete,
+			`{` + execution + `,"discard":{"type":"boolean","description":"Throw the work away."},"digest":{"type":"string","description":"Only with discard: the digest from execution.review with discard."}}`, []string{"id"}},
+		{"execution.reconcile", "Release the holds of runs that have ended. Nothing stops and nothing is removed. execution.cleanup does this by itself.", Write, `{` + execution + `}`, []string{"id"}},
+		{"execution.settle", "Cancel one parked task that still holds a worktree, after you decide that its work is not wanted. agent_inspect shows its recovery_id and recovery_generation. If its session is closed, open it first with session.open.", Write,
+			`{` + execution + `,"session_id":{"type":"string"},"agent_id":{"type":"string"},"recovery_id":{"type":"string"},"recovery_generation":{"type":"integer","minimum":1}}`, []string{"id", "session_id", "agent_id", "recovery_id", "recovery_generation"}},
+	} {
+		add(d.id, Domain, d.effect, d.description, d.props, d.required...)
+		out[len(out)-1].Requires.Resource = true
 	}
 	for _, id := range []string{"settings.set", "settings.reset"} {
 		props := `{"scope":{"type":"string","enum":["application","workspace","session"]},"path":{"type":"string","description":"Exact dot-separated JSON field path. Reset removes only this field's override; application reset uses shipped defaults."}`

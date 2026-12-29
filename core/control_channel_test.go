@@ -76,6 +76,11 @@ func TestControlWireExactTargetAndImmutableOutcome(t *testing.T) {
 	if err := b.Call(ctx, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, nil); err != nil {
 		t.Fatal(err)
 	}
+	// Nothing shows the project yet, so a read keeps its origin.
+	gone := &control.ShellOwner{ClientID: "closed", Epoch: 1}
+	if got := r.readShell(ws, gone); got != gone {
+		t.Fatalf("read from %+v", got)
+	}
 	e := shellEnvelope("inspect-1", ws, a.Owner())
 	// Immutable mutation receipts must survive repeated observation/reply.
 	// Read-only inspection instead refreshes and releases its bounded evidence.
@@ -88,6 +93,15 @@ func TestControlWireExactTargetAndImmutableOutcome(t *testing.T) {
 		if err := c.RegisterControlShell(ctx, ws); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// The window of the run connected again. Another run's window is closed
+	// and two are open: Crude does not guess.
+	again := r.readShell(ws, &control.ShellOwner{ClientID: a.Owner().ClientID, Epoch: a.Owner().Epoch + 7})
+	if again == nil || again.ClientID != a.Owner().ClientID || again.Epoch != a.Owner().Epoch {
+		t.Fatalf("read from %+v", again)
+	}
+	if got := r.readShell(ws, gone); got != gone {
+		t.Fatalf("read from one of two windows: %+v", got)
 	}
 	resultCh := make(chan control.Result, 1)
 	errCh := make(chan error, 1)
@@ -150,6 +164,9 @@ func TestControlWireExactTargetAndImmutableOutcome(t *testing.T) {
 	}
 	if err := a.Call(ctx, ws, coreprotocol.Detach, &coreprotocol.Empty{}, nil); err != nil {
 		t.Fatal(err)
+	}
+	if got := r.readShell(ws, gone); got == nil || got.ClientID != b.Owner().ClientID {
+		t.Fatalf("the only open window was not read: %+v", got)
 	}
 	e = shellEnvelope("after-switch", ws, a.Owner())
 	if _, err := r.RequestShellControl(ctx, ws, *e.Request.Target.Shell, e); err == nil {

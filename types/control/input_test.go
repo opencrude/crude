@@ -6,6 +6,25 @@ import (
 	"testing"
 )
 
+// An agent names a worktree or an operation once.
+func TestNameResourceTakesItFromEitherPlace(t *testing.T) {
+	for _, test := range []struct{ command, input, target, want, resource string }{
+		{"execution.review", `{"id":"a"}`, "", `{"id":"a"}`, "a"},
+		{"execution.review", `{}`, "a", `{"id":"a"}`, "a"},
+		{"execution.undo", `{"operation_id":"op"}`, "", `{"operation_id":"op"}`, "op"},
+		{"execution.review", `{"id":"a"}`, "b", `{"id":"a"}`, "b"}, // the command refuses this
+		{"execution.list", `{}`, "", `{}`, ""},
+	} {
+		got, resource := NameResource(test.command, json.RawMessage(test.input), test.target)
+		if string(got) != test.want || resource != test.resource {
+			t.Errorf("%s %s to %q = %s to %q", test.command, test.input, test.target, got, resource)
+		}
+		if d, _ := Lookup(test.command); d.NeedsTarget() {
+			t.Errorf("%s asks for a target although the arguments name it", test.command)
+		}
+	}
+}
+
 // Each input is one that an agent sent and that Crude refused.
 func TestArrangeInputUnderstandsWhatAgentsSend(t *testing.T) {
 	for _, test := range []struct{ command, input, want string }{
@@ -15,6 +34,9 @@ func TestArrangeInputUnderstandsWhatAgentsSend(t *testing.T) {
 		{"performance.archive.core", `{"document":{}}`, `{}`},
 		{"diagnostics.sqlite", `{"path":"a.db","filter":"memory","page":{"limit":6}}`, `{"page":{"filter":"memory","limit":6},"path":"a.db"}`},
 		{"diagnostics.sqlite", `{"path":"a.db","limit":3,"page":{"limit":6}}`, `{"page":{"limit":6},"path":"a.db"}`},
+		{"execution.inspect", `{"execution_id":"ab12"}`, `{"id":"ab12"}`},
+		{"execution.review", `{"context_id":"ab12","discard":true}`, `{"discard":true,"id":"ab12"}`},
+		{"performance.core", `{"page":{"points":20,"limit":5}}`, `{"page":{"limit":5},"points":20}`},
 		{"history.prompts", `{ "mode": "recent" }`, `{ "mode": "recent" }`},
 	} {
 		got, err := ArrangeInput(test.command, json.RawMessage(test.input))

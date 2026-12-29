@@ -245,7 +245,7 @@ Discover the exact `execution.list`,
 and `execution.keep` schemas with `crude_commands`, and use `crude_control` for
 the exact resource. Integrate useful changes through the document/Local History
 owner, or explicitly discard unwanted work through reviewed cleanup, then clean
-finished or failed worktrees. Explicit discard uses the review's `discard_digest`,
+finished or failed worktrees. Explicit discard uses the `digest` of a review with `discard:true`,
 not its integration digest, so ignored files and HEAD changes are reviewed too.
 Respect intentional human work and reasoned Keep; active users and recovery must
 settle before destructive cleanup. Completion never automatically merges or

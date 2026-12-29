@@ -49,7 +49,7 @@ func (r *Runtime) RequestShellControl(ctx context.Context, workspaceID string, t
 	available := !r.closed && !r.draining && c != nil && c.Owner.Epoch == target.Epoch
 	r.mu.Unlock()
 	if !available {
-		return control.Result{}, errors.New("exact control shell is unavailable or stale")
+		return control.Result{}, errors.New("the Crude window of this request is closed; use a command that needs no window, or ask the person to open Crude")
 	}
 	b, err := json.Marshal(envelope)
 	if err != nil {
@@ -61,12 +61,12 @@ func (r *Runtime) RequestShellControl(ctx context.Context, workspaceID string, t
 	select {
 	case <-c.done:
 		c.mu.Unlock()
-		return control.Result{}, errors.New("control shell disconnected")
+		return control.Result{}, errors.New("the Crude window of this request closed; use a command that needs no window, or ask the person to open Crude")
 	default:
 	}
 	if c.attached[workspaceID] == nil || !c.controlRegistered[workspaceID] {
 		c.mu.Unlock()
-		return control.Result{}, errors.New("control shell is not registered for this attachment")
+		return control.Result{}, errors.New("the Crude window of this request does not show this project now; try again when it does")
 	}
 	p := c.controlReceipts[id]
 	if p != nil {

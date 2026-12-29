@@ -16,11 +16,11 @@ import (
 
 // Execution control outputs stay inside control.MaxValueBytes however large an
 // execution, its inventory or its integration history grows. A review returns
-// the compact plan token, counts and one page of change metadata; inventories
+// a digest, counts and one page of change metadata; inventories
 // page by identity. File bytes never pass the control boundary: apply and
 // cleanup reload the exact reviewed plan from its owner and recheck it.
 
-// executionPageReserve leaves room for the page envelope (plan token, summary,
+// executionPageReserve leaves room for the page envelope (digest, summary,
 // cursor) beside its records.
 const executionPageReserve = 4 << 10
 
@@ -40,14 +40,14 @@ func (a *actor) reviewExecution(ctx context.Context, service *livedoc.ExecutionS
 			return executionReview{}, err
 		}
 		offset = at
-		if record, ok := a.executionReviews.load(key); ok && record.identity == identity {
+		if record, ok := a.executionReviews.load(key); ok && record.Digest == identity {
 			return record.page(offset, page)
 		}
 		record, err := reviewExecutionRecord(ctx, service, id, discard, replace)
 		if err != nil {
 			return executionReview{}, err
 		}
-		if record.identity != identity {
+		if record.Digest != identity {
 			return executionReview{}, errExecutionReviewChanged
 		}
 		a.executionReviews.store(key, record)
@@ -174,10 +174,10 @@ func executionInventoryPage(entries []worktree.Context, page executionPage) (exe
 // executionIntegration is one integration journal entry without its file
 // bytes. Exact recovery and undo read the full journal from its owner.
 type executionIntegration struct {
-	State   string             `json:"state"`
-	Receipt worktree.Receipt   `json:"receipt"`
-	Plan    worktree.PlanDelta `json:"plan"`
-	Changes int                `json:"changes"`
+	State   string           `json:"state"`
+	Receipt worktree.Receipt `json:"receipt"`
+	ID      string           `json:"id"` // the execution
+	Changes int              `json:"changes"`
 }
 
 type executionIntegrations struct {
@@ -189,7 +189,7 @@ func executionIntegrationsPage(statuses []livedoc.IntegrationStatus, page execut
 	records := make([]executionIntegration, 0, len(statuses))
 	longest := ""
 	for _, status := range statuses {
-		records = append(records, executionIntegration{State: status.State, Receipt: status.Receipt, Plan: executionReviewToken(status.Plan), Changes: len(status.Plan.Changes)})
+		records = append(records, executionIntegration{State: status.State, Receipt: status.Receipt, ID: status.Plan.ContextID, Changes: len(status.Plan.Changes)})
 		if len(status.Receipt.OperationID) > len(longest) {
 			longest = status.Receipt.OperationID
 		}
@@ -226,12 +226,18 @@ type executionReviewSummary struct {
 	Bytes int64 `json:"bytes"`
 }
 
-// executionReview is the bounded review result. Plan is the exact token that
-// execution.apply takes (integration review) or whose discard_digest
-// execution.cleanup takes (discard review). NextCursor continues the change
-// list of this same review.
+// executionReview is the bounded review result. Digest names exactly what was
+// reviewed: execution.apply takes it, and execution.cleanup takes that of a
+// review with Discard. NextCursor continues the change list of this same review.
 type executionReview struct {
-	Plan       worktree.PlanDelta      `json:"plan"`
+	ID      string `json:"id"`
+	Digest  string `json:"digest"`
+	Discard bool   `json:"discard,omitempty"`
+	// HeadCommit is the commit of a worktree that is reviewed for a discard.
+	HeadCommit string   `json:"head_commit,omitempty"`
+	Replace    []string `json:"replace,omitempty"`
+	// Links are changed symbolic links, which apply leaves out.
+	Links      []string                `json:"links,omitempty"`
 	Summary    executionReviewSummary  `json:"summary"`
 	Changes    []executionReviewChange `json:"changes"`
 	NextCursor string                  `json:"next_cursor,omitempty"`
@@ -240,10 +246,8 @@ type executionReview struct {
 // executionReviewRecord is one immutable review, kept so its later pages come
 // from the reviewed state, not from a checkout that changed since.
 type executionReviewRecord struct {
-	identity string // the digest a cursor binds
-	plan     worktree.PlanDelta
-	summary  executionReviewSummary
-	changes  []executionReviewChange
+	executionReview // without a page; a cursor binds its Digest
+	changes         []executionReviewChange
 }
 
 func reviewFile(f *worktree.File) *executionReviewFile {
@@ -254,35 +258,36 @@ func reviewFile(f *worktree.File) *executionReviewFile {
 }
 
 func newExecutionReviewRecord(plan worktree.PlanDelta, discard bool) executionReviewRecord {
-	record := executionReviewRecord{identity: plan.Digest, plan: executionReviewToken(plan), changes: make([]executionReviewChange, 0, len(plan.Changes)+len(plan.IgnoredPaths))}
+	record := executionReviewRecord{
+		ID: plan.ContextID, Digest: plan.Digest, Replace: plan.Replace, Links: plan.Links, Changes: []executionReviewChange{},
+		changes: make([]executionReviewChange, 0, len(plan.Changes)+len(plan.IgnoredPaths)),
+	}
 	if discard {
-		record.identity = plan.DiscardDigest
-		record.plan.SourceDigest = ""
-		record.plan.DiscardDigest, record.plan.HeadCommit = plan.DiscardDigest, plan.HeadCommit
+		record.Digest, record.Discard, record.HeadCommit = plan.DiscardDigest, true, plan.HeadCommit
 	}
 	for _, change := range plan.Changes {
 		entry := executionReviewChange{Path: change.Path, Before: reviewFile(change.Before), After: reviewFile(change.After)}
 		switch {
 		case change.Before == nil:
 			entry.Change = "added"
-			record.summary.Added++
+			record.Summary.Added++
 		case change.After == nil:
 			entry.Change = "removed"
-			record.summary.Removed++
+			record.Summary.Removed++
 		default:
 			entry.Change = "modified"
-			record.summary.Modified++
+			record.Summary.Modified++
 		}
 		if change.After != nil {
-			record.summary.Bytes += int64(len(change.After.Data))
+			record.Summary.Bytes += int64(len(change.After.Data))
 		}
 		record.changes = append(record.changes, entry)
 	}
 	for _, path := range plan.IgnoredPaths {
 		record.changes = append(record.changes, executionReviewChange{Path: path, Change: "ignored"})
-		record.summary.Ignored++
+		record.Summary.Ignored++
 	}
-	record.summary.Changes = len(plan.Changes)
+	record.Summary.Changes = len(plan.Changes)
 	return record
 }
 
@@ -294,8 +299,9 @@ func (r executionReviewRecord) page(offset int, page executionPage) (executionRe
 	if offset < 0 || offset > len(r.changes) {
 		return executionReview{}, errExecutionCursor
 	}
-	out := executionReview{Plan: r.plan, Summary: r.summary, Changes: []executionReviewChange{}}
-	budget, err := pageBudget(executionReview{Plan: r.plan, Summary: r.summary, Changes: []executionReviewChange{}, NextCursor: reviewCursor(r.identity, len(r.changes))})
+	out := r.executionReview
+	out.NextCursor = reviewCursor(r.Digest, len(r.changes))
+	budget, err := pageBudget(out)
 	if err != nil {
 		return executionReview{}, err
 	}
@@ -303,9 +309,9 @@ func (r executionReviewRecord) page(offset int, page executionPage) (executionRe
 	if err != nil {
 		return executionReview{}, err
 	}
-	out.Changes = r.changes[offset : offset+n]
+	out.Changes, out.NextCursor = r.changes[offset:offset+n], ""
 	if offset+n < len(r.changes) {
-		out.NextCursor = reviewCursor(r.identity, offset+n)
+		out.NextCursor = reviewCursor(r.Digest, offset+n)
 	}
 	return out, nil
 }
@@ -351,6 +357,18 @@ func (c *executionReviewCache) store(key string, record executionReviewRecord) {
 		c.records = make(map[string]executionReviewRecord)
 	}
 	c.records[key] = record
+}
+
+// replaced returns the paths that the review with digest replaces.
+func (c *executionReviewCache) replaced(id, digest string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, record := range c.records {
+		if record.ID == id && record.Digest == digest {
+			return record.Replace
+		}
+	}
+	return nil
 }
 
 // forget drops every review of an execution whose result was applied or removed.

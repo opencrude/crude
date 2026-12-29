@@ -545,6 +545,11 @@ func (s *Service) Create(ctx context.Context, req Request) (Context, error) {
 	if mode == Shared {
 		return shared(reason)
 	}
+	include, err := s.ignoredFiles(ctx, sourceRoot, req.IncludeIgnored)
+	if err != nil {
+		return Context{}, err
+	}
+	req.IncludeIgnored = include
 	if source != nil {
 		full, err := s.loaded(*source)
 		if err != nil {
@@ -711,6 +716,32 @@ func (s *Service) Create(ctx context.Context, req Request) (Context, error) {
 		return compactContext(ready), nil
 	}
 	return ready, nil
+}
+
+// ignoredFiles returns paths with each folder replaced by the files in it that
+// Git ignores. The baseline has the other files already.
+func (s *Service) ignoredFiles(ctx context.Context, root string, paths []string) ([]string, error) {
+	var files []string
+	for _, path := range paths {
+		path = strings.TrimSuffix(filepath.ToSlash(path), "/")
+		if err := safeRelative(path); err != nil {
+			return nil, err
+		}
+		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path)))
+		if err != nil {
+			return nil, fmt.Errorf("include_ignored: %s: %w", path, err)
+		}
+		if !info.IsDir() {
+			files = append(files, path)
+			continue
+		}
+		listed, err := s.git(ctx, root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", ":(literal)"+path)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, nulPaths(listed)...)
+	}
+	return files, nil
 }
 
 func investigationBaselineDigest(c Context) string {

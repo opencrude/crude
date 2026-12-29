@@ -19,8 +19,11 @@ func id(field, value string, required bool) *Fault {
 	if value == "" && !required {
 		return nil
 	}
-	if strings.TrimSpace(value) == "" || len(value) > MaxIDBytes || !utf8.ValidString(value) || strings.IndexFunc(value, unicode.IsControl) >= 0 {
-		return invalid(field, "identity must be nonblank, valid UTF-8, bounded and free of control characters")
+	if strings.TrimSpace(value) == "" {
+		return invalid(field, "the ID is missing")
+	}
+	if len(value) > MaxIDBytes || !utf8.ValidString(value) || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+		return invalid(field, "this is not a valid ID")
 	}
 	return nil
 }

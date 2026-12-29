@@ -143,6 +143,22 @@ func (r *Runtime) controlShellAvailable(workspace string, owner control.ShellOwn
 	return false
 }
 
+// readShell returns the window where an agent reads something: the one of its
+// run, also after that window connected again, or else the only open window.
+// An effect always stays with the exact window of the request.
+func (r *Runtime) readShell(workspace string, origin *control.ShellOwner) *control.ShellOwner {
+	shells := r.controlShells(workspace)
+	for i := range shells {
+		if origin != nil && shells[i].Owner.ClientID == origin.ClientID {
+			return &shells[i].Owner
+		}
+	}
+	if len(shells) == 1 {
+		return &shells[0].Owner
+	}
+	return origin
+}
+
 func (r *Runtime) controlShells(workspace string) []coreprotocol.ControlShellInfo {
 	r.mu.Lock()
 	clients := make([]*Connection, 0, len(r.clients))

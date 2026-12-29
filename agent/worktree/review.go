@@ -545,7 +545,7 @@ func (s *Service) Cleanup(ctx context.Context, id string, owner Owner, options .
 		return nil
 	}
 	if c.Investigation != nil && (option.Check == nil || !option.Discard) {
-		return &Refusal{Reason: "This is a Plan investigation", Next: "Review it with execution.review {id, discard:true}, then use execution.cleanup {id, discard:true, digest: plan.discard_digest}"}
+		return &Refusal{Reason: "This is a Plan investigation", Next: "Discard it: " + nextDiscardSteps}
 	}
 	if option.InvestigationAutomatic && (c.Investigation == nil || c.InvestigationDiscardBlocked || c.InvestigationDiscardDigest == "" || c.InvestigationDiscardDigest != option.Digest) {
 		return &Refusal{Reason: "Automatic discard is no longer allowed", Next: "Review the checkout before cleanup", Stale: true}
@@ -569,7 +569,7 @@ func (s *Service) Cleanup(ctx context.Context, id string, owner Owner, options .
 	}
 	if !c.Ready {
 		if !option.Discard {
-			return &Refusal{Reason: "Preparation of the execution did not finish", Next: "Review it with execution.review {id, discard:true}, then use execution.cleanup {id, discard:true, digest: plan.discard_digest}"}
+			return &Refusal{Reason: "Preparation of the execution did not finish", Next: "Discard it: " + nextDiscardSteps}
 		}
 		plan, err := s.reviewDiscard(ctx, id)
 		if err != nil {

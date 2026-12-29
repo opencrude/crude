@@ -246,6 +246,20 @@ func TestModeResolutionAndIgnoredOptIn(t *testing.T) {
 	if err != nil || string(b) != "explicit inclusion" {
 		t.Fatal("opt-in ignored file missing")
 	}
+	// A folder stands for the ignored files in it. A name that is not there is
+	// a mistake, and no worktree is made for it.
+	put(t, root, "lib/.gitignore", []byte("*.a\n"))
+	put(t, root, "lib/deep/x.a", []byte("library"))
+	folder, err := s.Create(ctx, Request{Owner: testOwner, Mode: Isolated, IncludeIgnored: []string{"lib/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(folder.Root, "lib", "deep", "x.a")); err != nil || string(b) != "library" {
+		t.Fatalf("the ignored file of the folder is missing: %v", err)
+	}
+	if none, err := s.Create(ctx, Request{Owner: testOwner, Mode: Isolated, IncludeIgnored: []string{"gone"}}); err == nil || none.ID != "" {
+		t.Fatalf("a missing path made %q: %v", none.ID, err)
+	}
 	c, err = s.Create(ctx, Request{Owner: testOwner, Mode: Auto})
 	if err != nil || c.Mode != Shared || c.Root != root {
 		t.Fatalf("coupled auto: %+v %v", c, err)

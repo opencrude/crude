@@ -237,7 +237,7 @@ func TestControlExecutionConnectedSelectionAndChildIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		var receipt worktree.Receipt
-		if err := json.Unmarshal(parentCall("execution.apply", child.ID, map[string]any{"plan": review.Plan}).Output, &receipt); err != nil {
+		if err := json.Unmarshal(parentCall("execution.apply", child.ID, map[string]any{"id": child.ID, "digest": review.Digest}).Output, &receipt); err != nil {
 			t.Fatal(err)
 		}
 		accepted, err := ws.LiveDocuments.Snapshot(snap.ID)

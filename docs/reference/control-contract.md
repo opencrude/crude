@@ -520,12 +520,15 @@ and its real OS/vendor permissions.
 | Actions per node/resource IDs per result | At most 128 |
 | Retained shell mutation receipts | 256; read inspections do not accumulate here |
 
-Ordinary `execution.review` currently returns a compact token in the existing
-`PlanDelta` envelope, with an empty `changes` array. `execution.apply` accepts only
-that exact token and reloads the full reviewed plan from its owner before checking
-source/destination preimages and applying it. This bootstrap does not raise value
-bounds, accept full-plan fallback input or prove that detailed review/content and
-inventory pagination are available; those remain separate follow-up work.
+`execution.review` returns one `digest` that names exactly what was reviewed,
+counts and pages of changed paths. `execution.apply` takes `{id, digest}`,
+reviews again on the core and refuses a digest that no longer matches. File bytes
+never pass the control boundary.
+
+An agent names a worktree or an operation once, in the arguments. The gateway
+takes `target.resource_id` from there. `ArrangeInput` also understands
+`execution_id` or `context_id` for `id`, and an argument inside `page` that the
+command has beside it.
 
 Execution admission captures service/session owners without reading artifact
 contents or waiting on the artifact lock. The existing joined control worker
@@ -559,7 +562,7 @@ same native control gateway.
 | Command | Existing owner and coverage |
 |---|---|
 | `performance.core` | Core process registry, OS resources and canonical Performance findings. Works headless. |
-| `performance.shell` | Exact originating shell registry/resources; never substitutes a focused peer or the core. |
+| `performance.shell` | Registry and resources of the window of the run, also after that window connected again, or else of the only open window (`Runtime.readShell`). Never one of several other windows, and never the core. |
 | `diagnostics.crude` | Core build, official repository, source base, code map and issue tracker. No network request. A release commit pins the source. `HEAD` is a comparison, not proof of the installed code. |
 | `diagnostics.sqlite` | Built-in read-only SQLite for every database that the agent's own shell could read. No shell or sqlite3 executable required. |
 | `diagnostics.core` | Retained runtime counts, clients/carriers/grace, workspace capacities, topic publication/applied ACK metadata and own transport request pressure. |

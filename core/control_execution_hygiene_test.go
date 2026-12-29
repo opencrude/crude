@@ -147,10 +147,10 @@ func TestWorkspaceJanitorReconcilesTerminalPinsAndCleansAnotherParentsWork(t *te
 		t.Fatal(reviewed.Fault)
 	}
 	var review executionReview
-	if err := json.Unmarshal(reviewed.Output, &review); err != nil || review.Plan.DiscardDigest == "" {
+	if err := json.Unmarshal(reviewed.Output, &review); err != nil || review.Digest == "" {
 		t.Fatal("missing discard review", err)
 	}
-	if got := call("execution.cleanup", map[string]any{"id": c.ID, "discard": true, "digest": review.Plan.DiscardDigest}); got.Fault != nil {
+	if got := call("execution.cleanup", map[string]any{"id": c.ID, "discard": true, "digest": review.Digest}); got.Fault != nil {
 		t.Fatal(got.Fault)
 	}
 	if _, err := os.Stat(c.Root); !os.IsNotExist(err) {

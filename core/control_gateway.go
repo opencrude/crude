@@ -454,6 +454,9 @@ func (a *actor) admitControl(command *actorControlCommand) {
 		return
 	}
 	if err == nil {
+		if descriptor.Scope == control.Shell && descriptor.Effect == control.Read && request.Caller.Kind == control.AgentCaller {
+			request.Target.Shell = a.runtime.readShell(a.id, request.Target.Shell)
+		}
 		if fault := request.Validate(descriptor); fault != nil {
 			err = fault
 		}

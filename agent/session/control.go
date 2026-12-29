@@ -185,14 +185,7 @@ func (s *Session) bindAgentControl(ctx context.Context, live *turnloop.Agent, ta
 				return tools.ToolResult{}, err
 			}
 		}
-		if d, _ := control.Lookup(input.Command); d.Requires.Resource && bound.ResourceID == "" {
-			// The arguments name the resource already.
-			var named struct {
-				ID string `json:"id"`
-			}
-			_ = json.Unmarshal(input.Arguments, &named)
-			bound.ResourceID = named.ID
-		}
+		input.Arguments, bound.ResourceID = control.NameResource(input.Command, input.Arguments, bound.ResourceID)
 		identity, _ := callCtx.Value(tools.ExecutionIdentityKey{}).(tools.ExecutionIdentity)
 		if identity.ToolCallID == "" || identity.RunID != caller.RunID {
 			return tools.ToolResult{}, errors.New("crude operation requires originating tool-call identity")
@@ -324,6 +317,7 @@ func discoveryJSON(descriptors []control.Descriptor, query string, offset int) (
 	out := make([]entry, 0, end-offset)
 	for _, d := range descriptors[offset:end] {
 		e := entry{ID: d.ID, Scope: d.Scope, Effect: d.Effect, Requires: d.Requires}
+		e.Requires.Resource = d.NeedsTarget()
 		e.Availability = d.Availability
 		e.Input = d.Input.Document
 		if query == d.ID {

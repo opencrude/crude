@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -36,8 +35,7 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 		self = worktree.Owner{AgentID: in.Caller.AgentID, RunID: in.Caller.RunID}
 	}
 	retention := a.executionRetentionCheck(self)
-	var id string
-	var plan worktree.PlanDelta
+	var id, digest string
 	var cleanup worktree.CleanupOptions
 	var settle struct {
 		ID         string `json:"id"`
@@ -73,15 +71,17 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 		}
 	case "execution.apply":
 		var input struct {
-			Plan worktree.PlanDelta `json:"plan"`
+			ID      string   `json:"id"`
+			Digest  string   `json:"digest"`
+			Replace []string `json:"replace,omitempty"`
 		}
 		if err := controlDecode(in.Input, &input); err != nil {
 			return controlFailure(in, control.Invalid, err.Error())
 		}
-		plan, id = input.Plan, input.Plan.ContextID
-		if plan.Digest == "" || plan.SourceDigest == "" || plan.BaselineDigest != "" || len(plan.Changes) != 0 || plan.DiscardDigest != "" || len(plan.IgnoredPaths) != 0 || plan.HeadCommit != "" {
-			return controlFailure(in, control.Invalid, "compact integration review token required")
+		if input.Digest == "" {
+			return controlFailure(in, control.Invalid, "digest is missing. Run execution.review {id} and pass its digest")
 		}
+		id, digest, replace = input.ID, input.Digest, input.Replace
 	case "execution.undo", "execution.recover":
 		var input struct {
 			OperationID string `json:"operation_id"`
@@ -151,7 +151,7 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 	case discovery && in.Target.ResourceID != "":
 		return controlFailure(in, control.Invalid, in.CommandID+" takes no target; remove target.resource_id")
 	case !discovery && id == "":
-		return controlFailure(in, control.Invalid, "Give the execution ID as input id and as target.resource_id")
+		return controlFailure(in, control.Invalid, "The ID is missing. execution.list shows the IDs")
 	case !discovery && in.Target.ResourceID != id:
 		return controlFailure(in, control.Invalid, fmt.Sprintf("target.resource_id %q differs from input id %q; set both to the same execution ID", in.Target.ResourceID, id))
 	}
@@ -199,9 +199,6 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 		}
 		if err := a.controlExecutionOwner(ctx, in, actual); err != nil {
 			return &control.Fault{Code: control.Denied, Message: err.Error()}
-		}
-		if in.CommandID == "execution.apply" && plan.Owner != actual {
-			return &control.Fault{Code: control.Invalid, Message: "plan owner differs from authoritative execution owner"}
 		}
 		trusted = actual // external callers manage the inspected owner under gateway approval.
 		return nil
@@ -267,6 +264,10 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 				output = compactExecution(c)
 				if c.ID != "" {
 					result.ResourceIDs = []string{c.ID}
+				} else if err != nil {
+					// Nothing was made, so the outcome is certain.
+					result.State, result.Fault = control.Failed, &control.Fault{Code: control.OperationFailed, Message: err.Error()}
+					return
 				}
 			case "execution.review":
 				var review executionReview
@@ -286,7 +287,7 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 					break
 				}
 				for _, status := range statuses {
-					if !reflect.DeepEqual(executionReviewToken(status.Plan), executionReviewToken(plan)) {
+					if status.Plan.ContextID != id || status.Plan.Digest != digest {
 						continue
 					}
 					if status.State == "committed" {
@@ -300,10 +301,16 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 					break
 				}
 				var current worktree.PlanDelta
-				current, err = service.ReviewReplacing(ctx, id, plan.Replace)
-				if err != nil || !reflect.DeepEqual(executionReviewToken(current), executionReviewToken(plan)) {
+				if replace == nil {
+					replace = a.executionReviews.replaced(id, digest)
+				}
+				current, err = service.ReviewReplacing(ctx, id, replace)
+				if err == nil && current.Digest != digest {
+					err = errors.New("the worktree or the project changed after the review")
+				}
+				if err != nil {
 					result.State = control.Failed
-					result.Fault = &control.Fault{Code: control.Stale, Message: "reviewed source/destination changed; review again"}
+					result.Fault = &control.Fault{Code: control.Stale, Message: err.Error() + ". Run execution.review again and pass its new digest"}
 					return
 				}
 				output, err = service.Apply(ctx, current)
@@ -374,12 +381,6 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 func compactExecution(c worktree.Context) worktree.Context {
 	c.Baseline, c.ArchivedResult, c.DocumentRevisions = nil, nil, nil
 	return c
-}
-
-// executionReviewToken is the compact identity of a reviewed plan. Full plans
-// stay with the document/Local History owner; apply reloads and rechecks them.
-func executionReviewToken(p worktree.PlanDelta) worktree.PlanDelta {
-	return worktree.PlanDelta{ContextID: p.ContextID, Owner: p.Owner, Digest: p.Digest, SourceDigest: p.SourceDigest, Replace: p.Replace, Links: p.Links, Changes: []worktree.Change{}}
 }
 
 // The artifact owner never changes during integration. Authority to manage a

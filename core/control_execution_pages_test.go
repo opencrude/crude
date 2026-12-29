@@ -104,7 +104,7 @@ func readExecutionReview(t *testing.T, call func(command, id string, input any) 
 		}
 		if pages == 0 {
 			first = page
-		} else if page.Plan.Digest != first.Plan.Digest || page.Plan.DiscardDigest != first.Plan.DiscardDigest || page.Summary != first.Summary {
+		} else if page.Digest != first.Digest || page.Summary != first.Summary {
 			t.Fatalf("page %d belongs to another review", pages+1)
 		}
 		if len(page.Changes) == 0 {
@@ -171,8 +171,8 @@ func TestControlExecutionPagesStayInsideTheResultBound(t *testing.T) {
 	if pages < 2 {
 		t.Fatalf("the fixture fits one page (%d records); it does not test paging", len(changes))
 	}
-	if review.Plan.DiscardDigest == "" || review.Plan.ContextID != unwanted.ID || len(review.Plan.Changes) != 0 {
-		t.Fatalf("discard review has no compact plan: %+v", review.Plan)
+	if review.Digest != full.DiscardDigest || review.Digest == "" || review.ID != unwanted.ID || !review.Discard || review.HeadCommit == "" {
+		t.Fatalf("discard review has no digest: %+v", review)
 	}
 	if review.Summary.Added != len(added) || review.Summary.Changes != len(added) || review.Summary.Ignored != len(ignored) || review.Summary.Bytes != int64(600*1024+len("build/\n")) {
 		t.Fatalf("summary %+v", review.Summary)
@@ -194,13 +194,13 @@ func TestControlExecutionPagesStayInsideTheResultBound(t *testing.T) {
 	for _, input := range []map[string]any{
 		{"id": unwanted.ID, "limit": control.MaxPageLimit + 1},
 		{"id": unwanted.ID, "cursor": "not-a-cursor"},
-		{"id": unwanted.ID, "digest": review.Plan.DiscardDigest},
+		{"id": unwanted.ID, "digest": review.Digest},
 	} {
 		if refused := call("execution.review", unwanted.ID, input); refused.Fault == nil || refused.Fault.Code != control.Invalid {
 			t.Fatalf("review admitted %v: %+v", input, refused)
 		}
 	}
-	removed := call("execution.cleanup", unwanted.ID, map[string]any{"id": unwanted.ID, "discard": true, "digest": review.Plan.DiscardDigest})
+	removed := call("execution.cleanup", unwanted.ID, map[string]any{"id": unwanted.ID, "discard": true, "digest": review.Digest})
 	if removed.Fault != nil {
 		t.Fatalf("cleanup: %+v", removed.Fault)
 	}
@@ -212,13 +212,13 @@ func TestControlExecutionPagesStayInsideTheResultBound(t *testing.T) {
 	changed := writeExecutionFiles(t, wanted.Root, "feature", "module", 400, 256)
 	sort.Strings(changed)
 	review, changes, pages = readExecutionReview(t, call, wanted.ID, false)
-	if pages < 2 || review.Plan.Digest == "" || review.Plan.SourceDigest == "" || review.Plan.DiscardDigest != "" {
-		t.Fatalf("integration review: pages=%d plan=%+v", pages, review.Plan)
+	if pages < 2 || review.Digest == "" || review.Discard {
+		t.Fatalf("integration review: pages=%d digest=%q", pages, review.Digest)
 	}
 	if got := reviewedPaths(changes, "added"); strings.Join(got, "\n") != strings.Join(changed, "\n") {
 		t.Fatalf("reviewed %d paths, want %d", len(got), len(changed))
 	}
-	applied := call("execution.apply", wanted.ID, map[string]any{"plan": review.Plan})
+	applied := call("execution.apply", wanted.ID, map[string]any{"id": wanted.ID, "digest": review.Digest})
 	var receipt worktree.Receipt
 	if applied.Fault != nil || json.Unmarshal(applied.Output, &receipt) != nil || receipt.OperationID == "" {
 		t.Fatalf("apply: %+v", applied)
@@ -291,7 +291,7 @@ func TestControlExecutionReviewCursorRefusesAChangedExecution(t *testing.T) {
 	}
 	writeExecutionFiles(t, c.Root, "src", "later", 1, 16)
 	var second executionReview
-	if result := call(c.ID, map[string]any{"id": c.ID, "cursor": first.NextCursor, "limit": 1}); result.Fault != nil || json.Unmarshal(result.Output, &second) != nil || second.Plan.Digest != first.Plan.Digest || second.Summary.Added != 4 {
+	if result := call(c.ID, map[string]any{"id": c.ID, "cursor": first.NextCursor, "limit": 1}); result.Fault != nil || json.Unmarshal(result.Output, &second) != nil || second.Digest != first.Digest || second.Summary.Added != 4 {
 		t.Fatalf("a retained review did not serve its own next page: %+v", result)
 	}
 	a.executionReviews.forget(c.ID)

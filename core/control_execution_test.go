@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"crude/agent/provider"
@@ -104,8 +105,8 @@ func TestControlExecutionRealDocumentIntegration(t *testing.T) {
 	if err = json.Unmarshal(reviewed.Output, &review); err != nil {
 		t.Fatal(err)
 	}
-	plan := review.Plan
-	raw, _ := json.Marshal(map[string]any{"plan": plan})
+	apply := map[string]any{"id": c.ID, "digest": review.Digest}
+	raw, _ := json.Marshal(apply)
 	run, _, _ := a.prepareControlDomain(control.Request{ID: "apply", CommandID: "execution.apply", Target: control.Target{ResourceID: c.ID}, Input: raw}, owner)
 	applied := run(ctx)
 	if applied.Fault != nil {
@@ -114,7 +115,7 @@ func TestControlExecutionRealDocumentIntegration(t *testing.T) {
 	if string(run(ctx).Output) != string(applied.Output) {
 		t.Fatal("lost receipt replayed")
 	}
-	recovered := call("execution.apply", c.ID, map[string]any{"plan": plan})
+	recovered := call("execution.apply", c.ID, apply)
 	if recovered.Fault != nil || string(recovered.Output) != string(applied.Output) {
 		t.Fatal("fresh lost-reply lookup did not return exact receipt", recovered)
 	}
@@ -157,7 +158,7 @@ func TestControlExecutionRealDocumentIntegration(t *testing.T) {
 		t.Fatalf("integration journal page is not compact: %s %v", integrations.Output, err)
 	}
 	for _, entry := range journal.Integrations {
-		if entry.Receipt.OperationID == "" || entry.Plan.Digest == "" || len(entry.Plan.Changes) != 0 || entry.Changes == 0 {
+		if entry.Receipt.OperationID == "" || entry.ID != c.ID || entry.Changes == 0 {
 			t.Fatalf("incomplete journal entry: %+v", entry)
 		}
 	}
@@ -260,9 +261,8 @@ func TestControlExecutionStaleReviewDoesNotApply(t *testing.T) {
 	if err := json.Unmarshal(reviewed.Output, &review); err != nil {
 		t.Fatal(err)
 	}
-	plan := review.Plan
 	put("one\nDIFFERENT\nthree\n")
-	failed := call("execution.apply", c.ID, map[string]any{"plan": plan})
+	failed := call("execution.apply", c.ID, map[string]any{"id": c.ID, "digest": review.Digest})
 	if failed.Fault == nil || failed.Fault.Code != control.Stale || failed.State != control.Failed {
 		t.Fatal("stale source accepted", failed)
 	}
@@ -274,5 +274,42 @@ func TestControlExecutionStaleReviewDoesNotApply(t *testing.T) {
 	run, _, _ := a.prepareControlDomain(control.Request{CommandID: "execution.keep", Caller: control.Caller{Kind: control.AgentCaller, AgentID: "foreign", RunID: "foreign-run"}, Target: control.Target{ResourceID: c.ID}, Input: raw}, owner)
 	if result := run(context.Background()); result.Fault == nil || result.Fault.Code != control.Denied {
 		t.Fatal("foreign run authority accepted", result)
+	}
+}
+
+// Both sides changed the same line. The person merges in the worktree and
+// reviews with replace. Apply needs only the digest of that review.
+func TestApplyKnowsWhatTheReviewReplaced(t *testing.T) {
+	a := controlExecutionFixture(t)
+	call := func(command, resource string, input any) control.Result {
+		t.Helper()
+		raw, _ := json.Marshal(input)
+		run, _, _ := a.prepareControlExecution(control.Request{ID: command, CommandID: command, Target: control.Target{ResourceID: resource}, Input: raw}, coreprotocol.Owner{ClientID: "trusted", Epoch: 1})
+		return run(t.Context())
+	}
+	var c worktree.Context
+	if err := json.Unmarshal(call("execution.create", "", map[string]any{"mode": "worktree"}).Output, &c); err != nil {
+		t.Fatal(err)
+	}
+	write := func(root, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, "disk.txt"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(c.Root, "both\n")
+	write(a.ws.RootPath, "project\n")
+	if got := call("execution.review", c.ID, map[string]any{"id": c.ID}); got.Fault == nil || !strings.Contains(got.Fault.Message, "disk.txt") {
+		t.Fatalf("the conflict was not named: %+v", got)
+	}
+	var review executionReview
+	if got := call("execution.review", c.ID, map[string]any{"id": c.ID, "replace": []string{"disk.txt"}}); got.Fault != nil || json.Unmarshal(got.Output, &review) != nil {
+		t.Fatal(got.Fault)
+	}
+	if got := call("execution.apply", c.ID, map[string]any{"id": c.ID, "digest": review.Digest}); got.Fault != nil {
+		t.Fatal(got.Fault)
+	}
+	if text, err := os.ReadFile(filepath.Join(a.ws.RootPath, "disk.txt")); err != nil || string(text) != "both\n" {
+		t.Fatalf("applied %q, %v", text, err)
 	}
 }
