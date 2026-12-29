@@ -258,6 +258,24 @@ func (d *dialogue) bind(address string) bool {
 	return true
 }
 
+// ownRequest is the address of words that Crude handed over, not the service.
+const ownRequest = "crude"
+
+// handOver makes a request of the last words of the person, which the live
+// model answers by itself. It is false when these are not the words said, or
+// when the answer has ended.
+func (d *dialogue) handOver(said string) bool {
+	first, end := d.latest()
+	if first == end || d.turns[first].address != "" || slices.ContainsFunc(d.turns[first:end], func(t utterance) bool { return !t.final }) {
+		return false
+	}
+	if last := strings.TrimSpace(d.turns[end-1].Text); last == "" || !strings.HasSuffix(said, last) {
+		return false
+	}
+	d.turns[first].address = ownRequest
+	return true
+}
+
 // A listening sound does not answer an unfinished request. A later
 // distinct caller item can close the preceding exchange, but the writer
 // still has to wait for every caller final before it may save the lines.

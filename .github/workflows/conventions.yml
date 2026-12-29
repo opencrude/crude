@@ -68,7 +68,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, macos-15]
+        # GitHub often has no free arm64 Mac, and then cancels the job. These
+        # checks do not depend on the processor, so they use an Intel Mac.
+        os: [windows-2022, macos-15-intel]
     runs-on: ${{ matrix.os }}
     # Every test command has its own -timeout. This limit covers compilation:
     # warm Windows jobs took 17-24 minutes, and compiling tui/viewmodel without

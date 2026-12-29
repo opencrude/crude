@@ -927,7 +927,7 @@ func TestAgentGetsTheWorkThatTheVoiceMissed(t *testing.T) {
 				if asksForStop(r) {
 					return simulatedAnswer(`{"stop":false}`)
 				}
-				if strings.Contains(text, "it needs you") {
+				if strings.Contains(text, "did not check anything") {
 					got.Add(1)
 					last.Store(text)
 					return simulatedAnswer("The second file replaced the first one. I repaired it.")
@@ -943,12 +943,11 @@ func TestAgentGetsTheWorkThatTheVoiceMissed(t *testing.T) {
 			const answer = "One of them replaced the other."
 			switch {
 			case c.speaks:
+				// The work begins at once, not after a long answer.
 				service.begins(t, "aside", c.words, "One of them")
-				lab.until("the reading of the words", func() bool { return m.voice.check != nil && m.voice.check.missed })
-				early := time.Now().Add(400 * time.Millisecond)
-				lab.until("the rest of the answer", func() bool { return time.Now().After(early) })
-				if m.ws.AgentMgr().Node(id).IsActive() || got.Load() != 0 {
-					t.Error("the work began before the chat had the words and the answer")
+				lab.until("the work beside the answer", func() bool { return got.Load() == 1 })
+				if strings.Contains(chatText(m, id), answer) {
+					t.Error("the work waited for the end of the answer")
 				}
 				service.ends(t, answer)
 			case c.newer:
@@ -1001,8 +1000,12 @@ func TestAgentGetsTheWorkThatTheVoiceMissed(t *testing.T) {
 				t.Errorf("the chat has the words %d times", rows)
 			}
 			chat := chatText(m, id)
-			if said, note := strings.Index(chat, answer), strings.Index(chat, "The agent looks into this now."); said < 0 || note >= 0 && note < said {
-				t.Errorf("the chat shows the work before the words and their answer:\n%s", chat)
+			said, note := strings.Index(chat, missedWork), strings.Index(chat, "The agent looks into this now.")
+			if !strings.Contains(chat, answer) || note >= 0 && note < strings.Index(chat, answer) || said > strings.Index(chat, "I repaired it.") {
+				t.Errorf("the chat is not in order:\n%s", chat)
+			}
+			if c.speaks && note >= 0 {
+				t.Errorf("the chat has a note although it has the words as a request:\n%s", chat)
 			}
 		})
 	}
@@ -1021,7 +1024,7 @@ func chatText(m *App, id string) string {
 // its command does not run, and the agent then answers the words. Other words
 // reach the running work and do not end it.
 func TestVoiceStopsTheWork(t *testing.T) {
-	for name, stop := range map[string]bool{"stop": true, "stop while they still speak": true, "other words": false} {
+	for name, stop := range map[string]bool{"stop": true, "stop while they still speak": true, "stop that the voice answers": true, "other words": false} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
 			root := t.TempDir()
@@ -1058,6 +1061,15 @@ func TestVoiceStopsTheWork(t *testing.T) {
 				generation = node.State.TurnIdentity.Generation
 				return calls.Load() == 1 && node.IsActive() && generation != 0 && !m.voice.pending
 			})
+			if strings.Contains(name, "answers") {
+				// The service keeps the final caption for the next turn, and says
+				// "Okay" before the person was silent for long.
+				service.hears(t, "said-2", "Whoa, hands off for a moment")
+				lab.until("the words", func() bool { return strings.Contains(m.voice.status.Heard, "hands off") })
+				service.sends(t, `{"type":"response.created"}`, `{"type":"response.output_audio_transcript.delta","item_id":"","delta":"Okay."}`)
+				lab.until("the stop", func() bool { return !m.ws.AgentMgr().Node(id).IsActive() })
+				service.ends(t, "Okay.")
+			}
 			if strings.Contains(name, "speak") {
 				service.hears(t, "said-2", "Whoa, hands off for a moment. I must")
 				lab.until("the stop", func() bool { return !m.ws.AgentMgr().Node(id).IsActive() })
@@ -1082,7 +1094,8 @@ func TestVoiceStopsTheWork(t *testing.T) {
 			if ran := err == nil; ran == stop {
 				t.Errorf("the command of the step ran: %v", ran)
 			}
-			if told := len(service.with("I stopped.")) == 1; told != stop {
+			// The voice said "Okay" already in one of them.
+			if told := len(service.with("I stopped.")) == 1; told != (stop && !strings.Contains(name, "answers")) {
 				t.Errorf("the voice said that the work stopped: %v", told)
 			}
 			text, _ := last.Load().(string)

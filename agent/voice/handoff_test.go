@@ -224,6 +224,45 @@ func TestEarlyRequestDoesNotTakeTheFirstWords(t *testing.T) {
 	}
 }
 
+// The live model answers words by itself, and Crude finds that they need the
+// agent. They become a request while the answer still sounds. The chat gets the
+// answer alone, because the words are the request.
+func TestCrudeHandsOverWordsThatTheModelAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var stored []voicelink.Line
+		s := startTrace(t, TranscriptionOptions{Record: func(_ context.Context, lines []voicelink.Line, _ string) error {
+			stored = append(stored, lines...)
+			return nil
+		}})
+		defer s.stop()
+		s.final("a", "Two files, and one is gone.")
+		speak := func(text string) {
+			s.event(Event{Kind: EventSaid, Text: text})
+			s.event(Event{Kind: EventAudio, Audio: sine(480)})
+		}
+		speak("Perhaps they")
+		advance(time.Second)
+		s.command(voicelink.Up{Agent: "Some other words."})
+		advance(time.Second)
+		s.expect()
+		s.command(voicelink.Up{Agent: "Two files, and one is gone."})
+		advance(time.Second)
+		s.expect("Two files, and one is gone.")
+		s.accepted()
+		s.command(voicelink.Up{Agent: "Two files, and one is gone."})
+		speak(" had the same name.")
+		s.event(Event{Kind: EventReplyDone})
+		advance(2 * time.Second)
+		s.expect("Two files, and one is gone.")
+		if len(stored) != 1 || !stored[0].Assistant || stored[0].Text != "Perhaps they had the same name." {
+			t.Errorf("the chat got %+v, want only the answer", stored)
+		}
+		s.request("b", "Repair it, please.")
+		advance(time.Second)
+		s.expect("Two files, and one is gone.", "Repair it, please.")
+	})
+}
+
 // Direct answers belong to chat, not a second run. The next tool request
 // must not replay the earlier call or substitute generated arguments.
 func TestTalkSharesDirectAnswersWithWork(t *testing.T) {

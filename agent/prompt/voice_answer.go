@@ -36,11 +36,11 @@ Return only the JSON object.`
 // the live voice answered them alone. A live speech model likes to explain what
 // usually causes a problem, and it can promise to look without a hand-off.
 const VoiceMissedSystem = `A person works in Crude, an IDE, and talks with its coding agent by voice. A fast voice speaks for the agent and answered their last words alone. Decide if these words also need the agent itself, which reads and changes the project, runs commands and finds out what Crude does.
-"said" is a speech transcript. It can have recognition mistakes. "heard" is the start of its answer, or empty when it only begins to speak. "before" is what they said earlier and "details" the latest talk. "work" is what the agent does now. It is empty when no work runs.
+"said" is a speech transcript. It can have recognition mistakes. "heard" is the start of its answer, or empty when it only begins to speak. "before" is what they said just before, and "details" the latest talk. A pause can cut one sentence in two: then "said" is only the end of "before", so read both as one. "work" is what the agent does now. It is empty when no work runs.
 
 Return {"agent":true,"reply":"..."} when one of these is true:
 - They ask for work, change it, or say something that the work must respect.
-- They say that something is wrong, strange, slow or gone, or ask why it happens, and it can be in Crude or in the project. A file, a tab, a text, a color, a search or a start is there, unless they name something else.
+- They say that something is wrong, strange, slow or gone, or ask why it happens, and it can be in Crude or in the project. A file, a tab, a text, a selection, a color, a search or a start is there, unless they name something else. Crude runs on phones too, so a gesture on their phone is there.
 - They ask for a fact about the project or this computer, and neither "work" nor "details" tells it.
 - The voice promised to do or to check something for them.
 "reply" is one short spoken sentence in their language that tells them, as the agent, that you look into it now. It is "" when "heard" tells them that already.
@@ -60,6 +60,10 @@ const VoiceGoesOn = "The first of these words sounded like a stop, so Crude ende
 func VoiceSaid(text string) string {
 	return "The person said this in your call now, and your voice answered it: " + XMLText(text)
 }
+
+// VoiceAnswersToo goes with words that the live voice answers at the same time
+// as the agent gets them.
+const VoiceAnswersToo = "Your voice answers these words now, from general knowledge. It did not check anything. If it says something wrong, correct it."
 
 // VoiceMissed gives the agent words that its live voice answered alone. The
 // chat has them already. With later, the agent got newer words before these.

@@ -477,7 +477,9 @@ func (m *App) applyVoiceStatus(msg voiceStatusMsg) tea.Cmd {
 	if msg.status.Notice != "" && msg.status.Notice != m.voice.status.Notice {
 		m.Feedback.NotifyError(msg.status.Notice)
 	}
+	answers := false // the live model begins to answer, so the person's turn is over
 	if msg.status.Said != m.voice.status.Said {
+		answers = !m.voice.replied
 		m.voice.replied, m.voice.worded = true, time.Now()
 	} else if msg.status.Heard != m.voice.status.Heard {
 		m.voice.replied, m.voice.worded = false, time.Now()
@@ -491,6 +493,11 @@ func (m *App) applyVoiceStatus(msg voiceStatusMsg) tea.Cmd {
 	var answer tea.Cmd
 	if words {
 		answer = m.checkSentence()
+	}
+	if answers {
+		// The service can keep the final caption until the next turn. A stop
+		// must not wait for that.
+		answer = tea.Batch(answer, m.checkHeard(false))
 	}
 	if opened {
 		m.tellVoiceWork(time.Now())
@@ -566,6 +573,10 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 		return answer // the agent has these words
 	}
 	check.input = m.spokenInput(msg.spoken, text)
+	if check.missed {
+		check.missed, m.voice.missed = false, nil
+		check.input.ContextParts = append(check.input.ContextParts, prompt.VoiceAnswersToo)
+	}
 	return tea.Batch(answer, m.sendCheckedSpeech(check))
 }
 
@@ -652,6 +663,11 @@ func (m *App) applyMissedWork(msg voiceMissedMsg) tea.Cmd {
 	c.input, c.missed = &input, true
 	if text := msg.answer.Reply; text != "" && !c.later && m.voice.call != nil {
 		m.voice.post(func(c *voicecall.Call) { c.Report(text, false) })
+	}
+	if !m.chatHas(c) && m.voice.call != nil {
+		// The voice still answers. Its call hands the words over now, and the
+		// note below is only for an answer that ends at the same moment.
+		m.voice.post(func(call *voicecall.Call) { call.HandOver(c.said) })
 	}
 	return tea.Batch(m.sendCheckedSpeech(c), tea.Tick(voiceSaveTime, func(time.Time) tea.Msg { return voiceMissedMsg{check: c} }))
 }

@@ -422,7 +422,9 @@ refuses only that request, and a stop ends the run.
   never starts work.
 - "Hold on a second", and then silence: the speech service can wait ten seconds
   for more words. After 1.5 seconds the words count as complete
-  (`App.checkPause`).
+  (`App.checkPause`), or at once when the voice begins to answer them. "Okay" from
+  the voice is no stop: in a test call the work ran on for 14 seconds after it,
+  until the next words brought the final caption.
 - When they speak on after such an early stop, all the words are read again. If
   together they do not want a stop ("okay, go on", or "wait, which one was
   that?"), the agent goes on with the work at once (`prompt.VoiceGoesOn`), also
@@ -457,9 +459,13 @@ talk starts nothing. In 184 readings of 92 sentences there was no wrong one, in
 about three seconds each. Half of them had no word of the voice yet, because the
 check starts when the voice does.
 
-- The note does not show the words again. The chat gets them with the end of the
-  answer, so the note waits for that, at most 20 seconds (`App.chatHas`). Then
-  the order is right, and the agent knows what its voice said.
+- The voice can go on for 15 seconds, so the agent does not wait for its end.
+  `voicelink.Up.Agent` makes the words a request at once, as a hand-off of the
+  model does (`dialogue.handOver`). The chat shows them before the work, and the
+  agent also gets the recording. A later hand-off of the model joins this request.
+- When the answer has ended, the chat has the words already. Then the agent gets
+  a note, which does not show them again. It waits until the chat has them, at
+  most 20 seconds (`App.chatHas`), so the order is right.
 - If the live model hands the same words over later, the agent does not get them
   twice.
 - A newer request can reach the agent first. The agent still gets the note, which

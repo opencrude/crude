@@ -554,6 +554,10 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				}
 			case m.Admitted != "":
 				d.settle(m.Admitted, true)
+			case m.Agent != "":
+				if !offline && d.handOver(m.Agent) {
+					due, repair = true, nil
+				}
 			case m.Interim != "":
 				reply.addReport(m.Interim)
 				reply.earlier = m.Earlier
@@ -956,6 +960,9 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			reply.earlier = true
 		}
 		reply.pending = nil
+		if address == ownRequest {
+			address = "" // the result is a message, or answers a later call of the model
+		}
 		reply.turn, reply.address, reply.latest = c.CallID, address, c.CallID
 		committed, due, grace = false, false, nil
 		paused, lastOnset = time.Time{}, time.Time{}
