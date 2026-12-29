@@ -135,7 +135,10 @@ merged accepted-document/disk postimages. Independent nonoverlapping later work
 can be retained. A path that is the same on both sides is not a change. Review
 lists every conflicting path at once; `execution.review` accepts them in `replace`
 to take the worktree's version of exactly those files, and the replaced versions
-stay in Local History. Changed links appear in `links`; apply does not change
+stay in Local History. A generated file (its start says `Code generated`,
+`DO NOT EDIT`) that changed on both sides is no conflict: the worktree's version is
+taken and the path appears in `regenerate`, because only its generator can make
+the right one. Changed links appear in `links`; apply does not change
 them, because Local History cannot undo a link.
 
 A review returns `id`, one `digest`, counts and pages of changed paths. The digest

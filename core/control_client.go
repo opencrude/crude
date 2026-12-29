@@ -51,7 +51,7 @@ func (c *Connection) controlClientMethod(ctx context.Context, request coreprotoc
 				return ready
 			}
 			if !c.runtime.controlShellAvailable(request.WorkspaceID, *grant.Shell) {
-				complete(nil, errors.New("exact control shell is not registered"))
+				complete(nil, ErrShellNotReady)
 				return ready
 			}
 		}

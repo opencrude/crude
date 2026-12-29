@@ -16,6 +16,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"crude/agent/prompthistory"
 	"crude/app/shellstart"
+	"crude/core"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport/remote"
@@ -115,7 +116,7 @@ func startLiveDiagnosticShell(t *testing.T, ctx context.Context, home, project, 
 			if err == nil {
 				break
 			}
-			if !strings.Contains(err.Error(), "exact control shell is not registered") {
+			if !strings.Contains(err.Error(), core.ErrShellNotReady.Error()) {
 				t.Fatal("composer observer admission", err)
 			}
 			liveDiagnosticPause(t, deadline, 100*time.Millisecond)

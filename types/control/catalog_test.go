@@ -47,9 +47,24 @@ func TestCatalogExactDetachedDescriptors(t *testing.T) {
 }
 
 func TestCatalogRelevantQuery(t *testing.T) {
-	got := Catalog("explicit single-field settings")
-	if len(got) != 2 || got[0].ID != "settings.set" || got[1].ID != "settings.reset" {
-		t.Fatalf("irrelevant catalog: %#v", got)
+	// An agent asks in its own words, not in ours.
+	for query, want := range map[string]string{
+		"change one setting": "settings.set", "reset a setting": "settings.reset", "add account": "settings.account",
+		"make a worktree": "execution.create", "remove worktree": "execution.cleanup", "worktree changes": "execution.review",
+		"rename file": "files.rename", "delete a folder": "files.delete", "read file": "files.read",
+		"commit files": "git.commit", "stage change": "git.stage_reviewed", "discard change": "git.discard_reviewed",
+		"open terminal": "terminal.open", "read terminal screen": "terminal.rows", "type into terminal": "terminal.input",
+		"close tab": "tab.close", "split pane": "pane.split", "restart language server": "lsp.restart",
+		"undo document change": "document.undo", "format document": "document.format", "restore saved version": "history.apply",
+		"stop background command": "job.stop", "send my draft": "composer.send", "say something to the person": "voice.say",
+	} {
+		var found []string
+		for _, match := range Catalog(query) {
+			found = append(found, match.ID)
+		}
+		if !slices.Contains(found[:min(len(found), 3)], want) {
+			t.Errorf("%q finds %v, not %s first", query, found[:min(len(found), 6)], want)
+		}
 	}
 	if len(Catalog("definitely-not-a-command")) != 0 {
 		t.Fatal("unknown query returned commands")

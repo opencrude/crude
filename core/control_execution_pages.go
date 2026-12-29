@@ -237,6 +237,7 @@ type executionReview struct {
 	HeadCommit string   `json:"head_commit,omitempty"`
 	Replace    []string `json:"replace,omitempty"`
 	// Links are changed symbolic links, which apply leaves out.
+	Regenerate []string                `json:"regenerate,omitempty"`
 	Links      []string                `json:"links,omitempty"`
 	Summary    executionReviewSummary  `json:"summary"`
 	Changes    []executionReviewChange `json:"changes"`
@@ -259,7 +260,7 @@ func reviewFile(f *worktree.File) *executionReviewFile {
 
 func newExecutionReviewRecord(plan worktree.PlanDelta, discard bool) executionReviewRecord {
 	record := executionReviewRecord{
-		ID: plan.ContextID, Digest: plan.Digest, Replace: plan.Replace, Links: plan.Links, Changes: []executionReviewChange{},
+		ID: plan.ContextID, Digest: plan.Digest, Replace: plan.Replace, Regenerate: plan.Regenerate, Links: plan.Links, Changes: []executionReviewChange{},
 		changes: make([]executionReviewChange, 0, len(plan.Changes)+len(plan.IgnoredPaths)),
 	}
 	if discard {

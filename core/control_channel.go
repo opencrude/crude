@@ -16,6 +16,10 @@ import (
 // effect replayable. Exhaustion requires a new connection, not implicit replay.
 const controlReceiptLimit = 256
 
+// ErrShellNotReady means that the window is open but takes no requests for this
+// project, for example in the first moment after it opened.
+var ErrShellNotReady = errors.New("the Crude window of this request does not show this project now; try again when it does")
+
 type controlReceipt struct {
 	workspace   string
 	request     control.Request
@@ -66,7 +70,7 @@ func (r *Runtime) RequestShellControl(ctx context.Context, workspaceID string, t
 	}
 	if c.attached[workspaceID] == nil || !c.controlRegistered[workspaceID] {
 		c.mu.Unlock()
-		return control.Result{}, errors.New("the Crude window of this request does not show this project now; try again when it does")
+		return control.Result{}, ErrShellNotReady
 	}
 	p := c.controlReceipts[id]
 	if p != nil {

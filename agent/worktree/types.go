@@ -127,9 +127,12 @@ type PlanDelta struct {
 	IgnoredPaths   []string `json:"ignored_paths,omitempty"`
 	HeadCommit     string   `json:"head_commit,omitempty"`
 	// Replace has the paths whose worktree version wins over a newer project
-	// file. Links has changed symbolic links, which are never applied.
-	Replace []string `json:"replace,omitempty"`
-	Links   []string `json:"links,omitempty"`
+	// file. Regenerate has generated files that changed on both sides: the
+	// worktree's version is taken, and only their generator can make the right
+	// one. Links has changed symbolic links, which are never applied.
+	Replace    []string `json:"replace,omitempty"`
+	Regenerate []string `json:"regenerate,omitempty"`
+	Links      []string `json:"links,omitempty"`
 }
 
 // Receipt is evidence supplied by the existing integration owner, not a claim

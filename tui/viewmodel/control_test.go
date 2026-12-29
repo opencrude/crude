@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -52,7 +53,7 @@ func requestShellForTest(t *testing.T, runtime *core.Runtime, shells []remoteJou
 	go func() {
 		for {
 			result, err := runtime.RequestShellControl(ctx, e.Request.Target.WorkspaceID, *e.Request.Target.Shell, e)
-			if err != nil && strings.Contains(err.Error(), "not registered") {
+			if errors.Is(err, core.ErrShellNotReady) {
 				select {
 				case <-ctx.Done():
 					done <- outcome{result, err}
