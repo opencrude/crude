@@ -152,6 +152,13 @@ func (box *messageBox) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 	box.area.Paint(buf, originX+box.Bounds().X, originY+box.Bounds().Y, ctx)
 }
 
+func (box *messageBox) WheelTarget() ui.ComponentID {
+	if box.owner.formScroll.MaxOffset() > 0 {
+		return box.owner.ID()
+	}
+	return box.ID()
+}
+
 func (box *messageBox) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if evt.IsKey() {
 		switch evt.Key.String() {
@@ -222,6 +229,8 @@ type historySearch struct {
 	*ui.SearchField
 	panel *Panel
 }
+
+func (*historySearch) WheelTarget() ui.ComponentID { return ScreenID }
 
 func (s *historySearch) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	before := s.Value()

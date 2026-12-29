@@ -316,7 +316,8 @@ open**. Uploading to a draft stores a private attachment, not a workspace file.
   existing `TextArea` wraps inside the outline, leaving a separate Send or
   Stop target. Taps in the text never expand into that target. The shell
   checks the draft revision or exact run again before acting. A short grid
-  gives the last text row priority over the bottom border.
+  gives the last text row priority over the bottom border. The desktop
+  line count needs a separate header. It never covers a phone draft.
 - Elsewhere an empty, unfocused main composer shows a short hint for the recipient,
   the current send or steer action and how to attach files (the Attach File
   shortcut, and right-click when there is room). Words drop at narrow widths;

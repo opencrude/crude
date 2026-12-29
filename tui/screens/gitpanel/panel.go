@@ -198,6 +198,10 @@ type Panel struct {
 	statusStale      bool
 	dockHeaderInset  int
 	wide             bool
+	sideWidth        int            // space for the branch and form on a sideways phone
+	formScroll       ui.ScrollModel // whole controls, when the keyboard leaves only one or two
+	formBar          *ui.ScrollbarControl
+	formWheel        ui.WheelRest
 	statusRow        ui.Rect
 	historyScope     ui.Rect // the open repository, when Changes covers several
 	selectionRow     ui.Rect
@@ -220,6 +224,9 @@ func New(th *theme.Theme) *Panel {
 	panel.message.SetSubmitAction(ActionCommit)
 	panel.messageBox = &messageBox{Base: ui.NewBase(MessageID), area: panel.message, owner: panel}
 	panel.commit = ui.NewButton(CommitID, "Commit", ActionCommit)
+	panel.commit.SetWheelTarget(ScreenID)
+	panel.formScroll.SetStep(ui.PhoneTargetRows)
+	panel.formBar = ui.NewScrollbarControl(ui.NewID(MessageID, "scrollbar"), &panel.formScroll, tokens)
 	panel.commit.SetVariant(ui.VariantPrimary)
 	panel.selectAll = ui.NewToggleButton(SelectAllID, "Select all", actionToggleChecks, tokens)
 	panel.selectAll.SetCheckboxChrome(true)
@@ -332,6 +339,7 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 	panel.commit.SetSurfaceBackground(tokens.Color(ui.ColorBg))
 	panel.selectAll.SetTokens(tokens)
 	for _, button := range panel.secondaryButtons() {
+		button.SetWheelTarget(ScreenID)
 		button.SetTokens(tokens)
 		button.SetSurfaceBackground(tokens.Color(ui.ColorBg))
 	}
@@ -341,6 +349,7 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 	panel.logSearch.SetTokens(tokens)
 	panel.logSearch.SetPrompt(ui.SearchGlyphEnd(tokens))
 	panel.historyBar.SetTokens(tokens)
+	panel.formBar.SetTokens(tokens)
 	panel.branches.SetTokens(tokens)
 	panel.syncCommit()
 }
@@ -455,6 +464,7 @@ func (panel *Panel) HistoryFocused() bool {
 func (panel *Panel) SetMode(mode Mode) {
 	if slices.Contains(modes, mode) {
 		panel.mode = mode
+		panel.formScroll.ScrollTo(0)
 		hidden := panel.split.Collapsed()
 		if mode == ModeChanges && hidden == ui.SplitFirst || mode == ModeHistory && hidden == ui.SplitSecond {
 			panel.split.ToggleCollapsed(hidden)
@@ -691,7 +701,7 @@ func (panel *Panel) CommitAt(row int) (gitrepo.CommitSummary, bool) {
 
 // SelectedCommitRow returns the selected commit's viewport row.
 func (panel *Panel) SelectedCommitRow() int {
-	return panel.history.SelectedIndex() - panel.history.Scroll().Offset()
+	return (panel.history.SelectedIndex() - panel.history.Scroll().Offset()) * panel.history.Scroll().Step()
 }
 
 func (panel *Panel) stagedCount() int { return len(panel.snapshot.StagedPaths()) }
@@ -1206,6 +1216,7 @@ func (panel *Panel) Children() []ui.Component {
 			}
 		}
 	}
+	add(panel.formBar)
 	for _, button := range panel.statusButtons() {
 		add(button)
 	}
@@ -1215,6 +1226,9 @@ func (panel *Panel) Children() []ui.Component {
 	case ModeBranches:
 		add(panel.branchesBox)
 	case ModeRepositories:
+		if panel.sideWidth > 0 {
+			add(panel.repos.filter)
+		}
 		add(panel.repos)
 	}
 	return children
@@ -1230,9 +1244,21 @@ func (panel *Panel) Measure(_ ui.LayoutContext, constraints ui.Constraints) ui.S
 // already puts the panel on the phone margins. It returns the row after the
 // form.
 func (panel *Panel) layoutPhoneCommit(ctx ui.LayoutContext, x, y, w int) int {
-	textH := panel.message.Measure(ctx, ui.Loose(w-2*phoneFieldPadX, 4)).H
-	panel.messageBox.Layout(ctx, ui.Rect{X: x, Y: y + 1, W: w, H: textH + 2*phoneFieldPadY})
-	y += 1 + textH + 2*phoneFieldPadY + 1
+	gap, limit := 1, 4
+	if panel.sideWidth > 0 {
+		// Scroll whole targets on short screens. An extra draft line must
+		// never move the primary action out of the last scroll position.
+		gap = 0
+		limit = min(limit, max(1, panel.Bounds().H-y-ui.PhoneTargetRows-2*phoneFieldPadY))
+		y -= panel.formScroll.Offset() * ui.PhoneTargetRows
+	}
+	textH := panel.message.Measure(ctx, ui.Loose(w-2*phoneFieldPadX, limit)).H
+	field := ui.Rect{X: x, Y: y + gap, W: w, H: textH + 2*phoneFieldPadY}
+	y = field.Y + field.H + gap
+	if panel.sideWidth > 0 && (panel.formScroll.Offset() > 1 || y > panel.Bounds().H) {
+		field = ui.Rect{}
+	}
+	panel.messageBox.Layout(ctx, field)
 	buttons := []*ui.Button{panel.commit}
 	if !panel.allChanges {
 		buttons = append(buttons, panel.generate, panel.edit)
@@ -1243,9 +1269,12 @@ func (panel *Panel) layoutPhoneCommit(ctx ui.LayoutContext, x, y, w int) int {
 		labels[i] = button.Label()
 	}
 	// Commit leads on its own row; the helpers share the row below it.
+	if panel.sideWidth > 0 && y+ui.PhoneTargetRows > panel.Bounds().H {
+		return y
+	}
 	panel.commit.Layout(ctx, ui.Rect{X: x, Y: y, W: w, H: ui.PhoneTargetRows})
-	y += ui.PhoneTargetRows + 1
-	if len(buttons) > 1 {
+	y += ui.PhoneTargetRows + gap
+	if len(buttons) > 1 && (panel.sideWidth == 0 || y+ui.TouchButtonsHeight(w, labels[1:]) <= panel.Bounds().H) {
 		for i, r := range ui.TouchButtonRects(w, labels[1:]) {
 			buttons[i+1].Layout(ctx, ui.Rect{X: x + r.X, Y: y + r.Y, W: r.W, H: r.H})
 		}
@@ -1257,6 +1286,16 @@ func (panel *Panel) layoutPhoneCommit(ctx ui.LayoutContext, x, y, w int) int {
 // PhoneMenu implements ui.PhoneMenu: the commands of the shown tab that are
 // not part of its content.
 func (panel *Panel) PhoneMenu() []ui.ActionBarButton {
+	if panel.sideWidth > 0 && panel.ChangesVisible() && !panel.allChanges && panel.generate.Bounds().Empty() {
+		action := ActionGenerate
+		if panel.writing {
+			action = ActionStopGenerate
+		}
+		return []ui.ActionBarButton{
+			{Label: panel.generate.Label(), Action: action, Enabled: !panel.generate.Disabled()},
+			{Label: panel.edit.Label(), Action: ActionEditMessage, Enabled: !panel.edit.Disabled()},
+		}
+	}
 	if panel.mode != ModeRepositories {
 		return nil
 	}
@@ -1320,16 +1359,26 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	}
 	contentX := 0
 	leftW := width
-	formX := 0 // the commit form's first column on a phone
-	if ctx.Phone() {
-		leftW = width
-		if panel.ChangesVisible() && !ui.CompactWidth(width) {
-			// On its side a phone has few rows: the form stands beside the
-			// changed files, not above them.
-			formX = width - min(phoneFormCols, width/2)
-			leftW = formX - 2*ui.PhoneMargin
+	panel.sideWidth = 0
+	if ctx.Phone() && !ui.CompactWidth(width) && panel.mode != ModeBranches {
+		panel.sideWidth = min(phoneFormCols, width/2)
+	}
+	side := panel.sideWidth > 0
+	splitPhone := side && (panel.ChangesVisible() || bodyH < 2*ui.PhoneTargetRows)
+	controls := 0
+	if splitPhone {
+		controls = 2 // branch and search when only one target fits
+		if panel.ChangesVisible() {
+			controls = 3 // branch, message and Commit
 		}
 	}
+	slots := max(1, bodyH/ui.PhoneTargetRows)
+	offset := panel.formScroll.Offset()
+	if slots == 1 && panel.formScroll.Viewport() > 1 && panel.focusedIndex([]ui.ComponentID{MessageID, HistorySearchID, RepositoryFilterID}) >= 0 {
+		offset = 1 // keep the field that opened the keyboard on screen
+	}
+	ui.SyncScrollModel(&panel.formScroll, controls, slots, offset)
+	panel.formBar.LayoutRightIf(ctx, ui.Rect{Y: top, W: panel.sideWidth, H: bodyH}, 0, panel.formScroll.MaxOffset() > 0)
 	right := ui.Rect{}
 	if panel.wide && panel.overview() {
 		var left ui.Rect
@@ -1341,9 +1390,9 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	}
 	// Row one of the body is the repository status line in every mode.
 	panel.statusRow = ui.Rect{X: contentX + 1, Y: top, W: max(0, actionEnd(leftW)-1), H: min(1, bodyH)}
-	formTop := top
+	formTop := top - panel.formScroll.Offset()*ui.PhoneTargetRows
 	buttonsY, buttonH, statusRows := top, 1, panel.statusRow.H
-	if ctx.Phone() {
+	if ctx.Phone() && !side {
 		// A phone starts the status a blank row below the tabs, on the
 		// margin the dock gives the panel. Its buttons are as high as a
 		// finger needs, with the branch on their middle row.
@@ -1354,6 +1403,13 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			row += ui.PhoneTargetRows / 2
 		}
 		panel.statusRow = ui.Rect{Y: min(row, height), W: leftW, H: min(1, max(0, bodyH-1))}
+	}
+	if side {
+		buttonsY, buttonH, statusRows = formTop, ui.PhoneTargetRows, min(bodyH, ui.PhoneTargetRows)
+		panel.statusRow = ui.Rect{Y: formTop + 1, W: panel.sideWidth, H: 1}
+		if formTop < top || bodyH < ui.PhoneTargetRows {
+			panel.statusRow = ui.Rect{}
+		}
 	}
 	panel.selectionRow = ui.Rect{}
 	if !panel.ChangesVisible() || !panel.HistoryVisible() {
@@ -1399,6 +1455,20 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		panel.statusRow.W = max(0, end-panel.statusRow.X)
 	}
 	y := top + statusRows
+	var search ui.Rect
+	if side {
+		x := panel.sideWidth + 2*ui.PhoneMargin
+		if splitPhone {
+			contentX, leftW, y = x, width-x, top
+			if panel.ChangesVisible() {
+				panel.layoutPhoneCommit(ctx, 0, top+ui.PhoneTargetRows, panel.sideWidth)
+			} else if formTop < top && bodyH >= ui.PhoneTargetRows {
+				search = ui.Rect{Y: top, W: panel.sideWidth, H: ui.PhoneTargetRows}
+			}
+		} else {
+			search = ui.Rect{X: x, Y: top, W: width - x, H: ui.PhoneTargetRows}
+		}
+	}
 	switch {
 	case panel.ChangesVisible():
 		// Every repository uses the same message, buttons and selection
@@ -1420,14 +1490,9 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		if panel.allChanges {
 			minimum = 4 + selectionRows // status, message, commit and one change
 		}
-		if phone := ctx.Phone(); phone && bodyH >= minimum+6 && width > 12 {
-			if formX > 0 {
-				panel.layoutPhoneCommit(ctx, formX, formTop, width-formX)
-				y++ // a blank row between the branch and the files
-			} else {
-				y = panel.layoutPhoneCommit(ctx, 0, y, width)
-			}
-		} else if bodyH >= minimum && inner.W > 0 {
+		if !side && ctx.Phone() && bodyH >= minimum+6 && width > 12 {
+			y = panel.layoutPhoneCommit(ctx, 0, y, width)
+		} else if !side && bodyH >= minimum && inner.W > 0 {
 			// Leave room for the status, actions and at least three list
 			// rows. Grow the editor for actual text, not for unused space.
 			room := max(1, bodyH-5-selectionRows)
@@ -1465,7 +1530,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			if !ctx.Phone() && spare >= 3 {
 				y++
 			}
-		} else {
+		} else if !side {
 			hide(panel.messageBox)
 		}
 		if height-y > selectionRows {
@@ -1491,10 +1556,13 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	case panel.mode == ModeBranches:
 		panel.branchesBox.Layout(ctx, ui.Rect{X: contentX, Y: y, W: width, H: max(0, height-y)})
 	case panel.mode == ModeRepositories:
-		panel.repos.Layout(ctx, ui.Rect{X: contentX, Y: y, W: width, H: max(0, height-y)})
+		panel.repos.Layout(ctx, ui.Rect{X: contentX, Y: y, W: leftW, H: max(0, height-y)})
+		if side {
+			panel.repos.filter.Layout(ctx, search)
+		}
 	}
 	if panel.HistoryVisible() {
-		area := ui.Rect{X: contentX, Y: top + statusRows, W: leftW, H: max(0, height-top-statusRows)}
+		area := ui.Rect{X: contentX, Y: y, W: leftW, H: max(0, height-y)}
 		if panel.ChangesVisible() {
 			area = right
 			// Grouped Changes covers every repository. The log still belongs
@@ -1505,15 +1573,17 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 				area.H--
 			}
 		}
-		panel.layoutHistory(ctx, area)
+		panel.layoutHistory(ctx, area, search)
 	}
 }
 
 // layoutHistory is the same log and filter at either width.
-func (panel *Panel) layoutHistory(ctx ui.LayoutContext, area ui.Rect) {
+func (panel *Panel) layoutHistory(ctx ui.LayoutContext, area, search ui.Rect) {
 	contentX, y, leftW, height := area.X, area.Y, area.W, area.Y+area.H
 	listW := max(0, leftW-ui.ScrollbarWidth)
-	if ctx.Phone() {
+	if panel.sideWidth > 0 {
+		ui.LayoutSearchRow(ctx, search, panel.logSearch, panel.logFilters)
+	} else if ctx.Phone() {
 		ui.LayoutSearchRow(ctx, ui.Rect{Y: y + 1, W: leftW, H: ui.PhoneTargetRows}, panel.logSearch, panel.logFilters)
 		y += 1 + ui.PhoneTargetRows
 	} else if height-y >= 2 && listW >= 8 {
@@ -1541,7 +1611,11 @@ func (panel *Panel) layoutHistory(ctx ui.LayoutContext, area ui.Rect) {
 	if ctx.Phone() {
 		boxW = leftW // the scroll position stands on the margin
 	}
+	panel.history.SetInlineTouchDetail(panel.sideWidth > 0)
 	panel.historyBox.Layout(ctx, ui.Rect{X: contentX, Y: y, W: boxW, H: listH})
+	if panel.sideWidth > 0 && panel.history.Scroll().MaxOffset() > 0 {
+		barW = ui.ScrollbarWidth
+	}
 	panel.historyBar.Layout(ctx, ui.Rect{X: contentX + leftW - barW, Y: y, W: barW, H: listH})
 }
 
@@ -1747,6 +1821,10 @@ func (panel *Panel) selectionHeader() ui.SelectionHeader {
 
 // Handle owns the panel's keyboard shortcuts and selection clicks; children handle the rest.
 func (panel *Panel) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	if evt.WheelDelta() != 0 && panel.formScroll.MaxOffset() > 0 && ctx.LocalX < panel.sideWidth {
+		panel.formScroll.ScrollBy(panel.formWheel.Items(evt, ui.PhoneTargetRows))
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout}
+	}
 	if evt.Kind == ui.EventMouseClick {
 		return panel.selectionHeader().Handle(ctx, evt, panel.selectionRow)
 	}

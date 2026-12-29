@@ -81,16 +81,11 @@ func (panel *Panel) SelectedRepository() (string, bool) {
 
 // RepositoryAt returns the exact worktree at a list-local viewport row.
 func (panel *Panel) RepositoryAt(row int) string {
-	list := panel.repos.list
-	if row < 0 || row >= list.Bounds().H {
+	item, ok := panel.repos.list.ItemAtRow(row)
+	if !ok || item.Disabled {
 		return ""
 	}
-	index := list.Scroll().Offset() + row
-	items := list.Items()
-	if index < 0 || index >= len(items) || items[index].Disabled {
-		return ""
-	}
-	return items[index].ID
+	return item.ID
 }
 
 // repositoryTab is the Repositories tab: a filter and two actions on one
@@ -166,7 +161,7 @@ func (panel *Panel) VisibleRepositories() []string {
 	}
 	items := list.Items()
 	start := min(len(items), max(0, list.Scroll().Offset()))
-	end := min(len(items), start+list.Bounds().H)
+	end := min(len(items), start+list.Scroll().Viewport())
 	roots := make([]string, 0, end-start)
 	for _, item := range items[start:end] {
 		if !item.Disabled && item.ID != "" {
@@ -363,6 +358,9 @@ func (tab *repositoryTab) hasRows() bool { return tab.shown > 0 }
 func (tab *repositoryTab) Children() []ui.Component {
 	children := make([]ui.Component, 0, 5)
 	for _, child := range []ui.Component{tab.filter, tab.open, tab.actions, tab.list, tab.bar} {
+		if child == tab.filter && tab.owner.sideWidth > 0 {
+			continue // Panel puts the filter beside the branch.
+		}
 		if !child.Bounds().Empty() {
 			children = append(children, child)
 		}
@@ -389,6 +387,7 @@ func (tab *repositoryTab) Measure(_ ui.LayoutContext, constraints ui.Constraints
 // it), then Open path.
 func (tab *repositoryTab) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	tab.SetBounds(bounds)
+	tab.list.SetInlineTouchDetail(tab.owner.sideWidth > 0)
 	for _, child := range []ui.Component{tab.filter, tab.open, tab.actions} {
 		child.Layout(ctx, ui.Rect{})
 	}
@@ -450,8 +449,11 @@ func (tab *repositoryTab) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 // repositories as touch rows without column titles. The two actions are in
 // the app bar's menu (Panel.PhoneMenu).
 func (tab *repositoryTab) layoutPhone(ctx ui.LayoutContext, bounds ui.Rect) {
-	tab.filter.Layout(ctx, ui.Rect{Y: 1, W: bounds.W, H: ui.PhoneTargetRows})
-	y := 1 + ui.PhoneTargetRows
+	y := 0
+	if tab.owner.sideWidth == 0 {
+		tab.filter.Layout(ctx, ui.Rect{Y: 1, W: bounds.W, H: ui.PhoneTargetRows})
+		y = 1 + ui.PhoneTargetRows
+	}
 	list := ui.Rect{Y: y, W: bounds.W, H: max(0, bounds.H-y)}
 	tab.list.Layout(ctx, list)
 	tab.bar.Layout(ctx, ui.Rect{X: list.W - 1, Y: y, W: 1, H: list.H})
@@ -630,6 +632,8 @@ type repositoryFilter struct {
 	*ui.FilterField
 	list *ui.List
 }
+
+func (*repositoryFilter) WheelTarget() ui.ComponentID { return ScreenID }
 
 func (filter *repositoryFilter) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if evt.IsKey() {

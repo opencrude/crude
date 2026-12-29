@@ -144,6 +144,28 @@ func TestShellInputSlashPopupIncreasesHeight(t *testing.T) {
 	}
 }
 
+func TestBareComposerKeepsVisibleDraftPrefix(t *testing.T) {
+	th := theme.DefaultMidnight()
+	model := input.NewModel(th)
+	model.SetBare(true)
+	model.SetInlineSend(true)
+	model.SetInput("First line\nFinish with a table")
+	screen := New(th)
+	screen.Bind(&model)
+	screen.SetComposerAction(false, "phone.send", "sender")
+	host := ui.NewHost(th, screen)
+	host.SetCoarsePointer(true)
+	host.SetPhoneScreen(true)
+	host.Resize(80, 1)
+	host.Layout()
+	buf := surface.NewCellBuffer(80, 1)
+	host.Paint(buf)
+	row := PlainRow(buf, 0, 80)
+	if !strings.HasPrefix(strings.TrimSpace(row), "Finish with a table") || strings.Contains(row, "↑↓") || !strings.Contains(row, "Send") {
+		t.Fatalf("one-row composer covered the draft or action: %q", row)
+	}
+}
+
 func TestShellInputClippedDraftShowsScrollRangeWithoutCapabilityControl(t *testing.T) {
 	model := input.NewModel(theme.DefaultDark())
 	model.SetInput(strings.Repeat("draft line\n", 24) + "LAST-LINE")

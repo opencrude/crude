@@ -96,6 +96,7 @@ type List struct {
 	touch            bool
 	touchFlush       bool // the list already stands on the phone margins
 	withDetail       bool
+	inlineDetail     bool
 	tokens           *TokenSet
 	activate         string // action ID on Enter/click
 	hoverIdx         int
@@ -345,6 +346,10 @@ func (l *List) SetFlatRows(flat bool) { l.flatRows = flat }
 // SetRegularWeight uses the row background alone to indicate selection.
 func (l *List) SetRegularWeight(regular bool) { l.regularWeight = regular }
 
+// SetInlineTouchDetail keeps a wide, short list at one touch target per
+// item. Its secondary text shares the label row instead of a line below it.
+func (l *List) SetInlineTouchDetail(on bool) { l.inlineDetail = on }
+
 // SetFlushRows aligns item labels with the list edge instead of indenting
 // them below a form section title.
 func (l *List) SetFlushRows(flush bool) {
@@ -381,7 +386,7 @@ func (l *List) stride() int {
 	switch {
 	case l.rowStride > 0:
 		return l.rowStride
-	case l.touchRows() && l.withDetail:
+	case l.touchRows() && l.withDetail && !l.inlineDetail:
 		return PhoneNotedRows
 	case l.touchRows():
 		return PhoneTargetRows
@@ -813,6 +818,12 @@ func (l *List) paintTouchLine(buf *surface.CellBuffer, x, y, w, line int, item L
 		if badges, badgeW := item.Trailing.Fit(available - 5 - TableMinGap); badgeW > 0 {
 			buf.WriteString(textX+textW-badgeW, y, badges, muted, bg, 0)
 			available -= badgeW + TableMinGap
+		}
+		if l.inlineDetail && item.Detail != "" && available > 2*TableMinGap {
+			detail := rendering.TruncateVisual(item.Detail, available/2, "…")
+			available -= rendering.VisibleWidth(detail)
+			buf.WriteString(textX+prefixW+available, y, detail, muted, bg, 0)
+			available -= TableMinGap
 		}
 		attr := cell.Attrs(0)
 		if item.Detail != "" {

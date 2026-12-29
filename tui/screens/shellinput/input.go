@@ -35,6 +35,7 @@ type Screen struct {
 	actions        ui.ActionSpans
 	action, target string
 	phone          bool
+	rangeHeader    bool // a desktop rule above the text
 	attach         bool // the viewer can offer files from its device
 	voice          VoiceLine
 	panel          bool          // the conversation has its whole panel
@@ -224,6 +225,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.actions.Begin(s.ID(), s.tokens)
 	if s.model != nil {
 		s.model.LayoutShell(r.W, r.H)
+		// The keyboard can reduce a phone to a plain strip. It uses the
+		// desktop action, but the first row belongs to the draft, not a count.
+		s.rangeHeader = !ctx.Phone() && !s.phone && s.model.TextBounds().Y > 0
 		if s.phone {
 			s.panel = false
 			s.layoutPhoneControls(ctx, r)
@@ -335,9 +339,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 			}
 		}
 	}
-	// A phone field scrolls its draft like a native text field, without a
-	// line count.
-	if first, last, total := s.model.ComposerViewport(); !s.phone && first > 0 && last-first+1 < total {
+	if first, last, total := s.model.ComposerViewport(); s.rangeHeader && first > 0 && last-first+1 < total {
 		hint := fmt.Sprintf("↑↓ %d–%d/%d", first, last, total)
 		pad, available := ui.ContentInset(b.W, s.tokens.PadLR())
 		if rendering.VisibleWidth(hint) <= available {
