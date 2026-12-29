@@ -359,8 +359,10 @@ The shell supplies the work state, what it waits for and the steps of the
 plan with their state (`App.tellVoiceWork`, `prompt.VoiceWork`). So the voice
 itself can answer "what is still open?". It sends the opening state and
 checks for changes on turn transitions and once a second during a live
-call. A new action goes at most once every six seconds, and the plan only when
-it changes. A new connection gets all of it again. This is context, not a
+call. The state always names the open step and the command or edit that runs. How
+a request to the model goes is not part of it. A new action goes at most once
+every six seconds, and the plan only when it changes. A new connection gets all
+of it again. This is context, not a
 spoken report. A step that is left out does not count as completed work.
 
 From the first spoken request to the end of the call, the voice also says
@@ -382,6 +384,10 @@ each message that the agent writes (`voiceFeature.unspoken`):
   click does, for each kind of request. The answer belongs to the request
   that was open when the person spoke. If the words do not answer it, the
   voice asks again.
+- The person can ask what a request is for. The agent waits and cannot speak, so
+  the same reading answers from the latest talk and the plan
+  (`App.requestDetails`, `Answer.Reply`). The agent hears what its voice said
+  and does not answer again.
 - The agent gets what the person says meanwhile at once, as a note to the
   running work, and reads it after the answer. If they say more before Crude
   read the first words, one reading takes all of them. So a correction wins.
@@ -401,6 +407,13 @@ refuses only that request, and a stop ends the run.
   speaks (`App.checkSentence`). `Question.Open` then tells the model that more
   words follow: "stop" stops, and a lone "wait" does not. An unfinished turn
   never starts work.
+- "Hold on a second", and then silence: the speech service can wait ten seconds
+  for more words. After 1.5 seconds the words count as complete
+  (`App.checkPause`).
+- When they speak on after such an early stop, all the words are read again. If
+  together they do not want a stop ("okay, go on", or "wait, which one was
+  that?"), the agent goes on with the work at once (`prompt.VoiceGoesOn`), also
+  when the live model answered the words by itself.
 - The live model answers some words by itself, and those never become a
   request. The core sends them as `Down.Aside` when that answer begins. They get
   the same check, and they can answer an open request. A remark changes nothing,
@@ -411,7 +424,8 @@ refuses only that request, and a stop ends the run.
   they say more while a check still runs, the next check reads both parts and
   only its answer counts (`voiceCheck.merged`).
 
-See `TestVoiceStopsTheWork`, `TestLaterWordsExplainTheEarlierOnes`,
+See `TestVoiceStopsTheWork`, `TestPauseStopsTheWorkUntilTheNextWords`,
+`TestLaterWordsExplainTheEarlierOnes`,
 `TestWordsThatTheVoiceAnswersStillCount` and
 `TestVoiceStopsWorkThatWaitsForApproval`.
 

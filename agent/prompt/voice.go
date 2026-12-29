@@ -156,8 +156,8 @@ type VoiceWork struct {
 	Active bool
 	// Waits names what the work needs from the person, or is empty.
 	Waits string
-	// Doing is the current action, Step the open step of the plan, and Plan
-	// all its steps as VoicePlan writes them.
+	// Doing is the command or edit that runs, Step the open step of the plan,
+	// and Plan all its steps as VoicePlan writes them.
 	Doing, Step, Plan string
 }
 
@@ -195,8 +195,13 @@ func (w VoiceWork) Since(last VoiceWork) string {
 	default:
 		b.WriteString("No work runs now.")
 	}
-	if w.Active && w.Waits == "" && w.Doing != "" {
-		writeAll(&b, " Action: ", xmlBody(w.Doing), ".")
+	if w.Active && w.Waits == "" {
+		if w.Step != "" {
+			writeAll(&b, " You are at: ", xmlBody(w.Step), ".")
+		}
+		if w.Doing != "" {
+			writeAll(&b, " Action: ", xmlBody(w.Doing), ".")
+		}
 	}
 	switch w.Plan {
 	case last.Plan:

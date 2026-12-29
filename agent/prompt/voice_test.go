@@ -17,15 +17,15 @@ func TestVoiceWorkTellsThePlanWhenItChanges(t *testing.T) {
 		{Text: "Test <both> searches", Status: "pending"},
 		{Text: "Change the icons", Status: "cancelled"},
 	}
-	work := VoiceWork{Active: true, Doing: "Run the tests", Plan: VoicePlan(steps)}
-	const want = "Work runs now. Action: Run the tests. Your plan now. Done: Fix the whole-word search. Now: Fix the checkbox. " +
+	work := VoiceWork{Active: true, Doing: "Run the tests", Step: "Fix the checkbox", Plan: VoicePlan(steps)}
+	const want = "Work runs now. You are at: Fix the checkbox. Action: Run the tests. Your plan now. Done: Fix the whole-word search. Now: Fix the checkbox. " +
 		"Not started: Fix group twelve; Test &lt;both&gt; searches. Left out: Change the icons."
 	if got := work.Since(VoiceWork{}); got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 	next := work
 	next.Doing = "Edit a file"
-	if got := next.Since(work); got != "Work runs now. Action: Edit a file." {
+	if got := next.Since(work); got != "Work runs now. You are at: Fix the checkbox. Action: Edit a file." {
 		t.Errorf("the same plan came again: %q", got)
 	}
 	if got := (VoiceWork{}).Since(work); !strings.HasSuffix(got, "The plan is closed.") {

@@ -1209,6 +1209,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	m.composer.input.SetSpinFrame(spinFrame)
 	m.sampleVoiceLevels(now)
 	m.tellVoiceWork(now)
+	pauseCmd := m.checkPause(now)
 	m.refreshSessionBackgroundJobs(now)
 	m.drainLSPDiagnostics()
 	m.syncWorkspacePanels()
@@ -1291,7 +1292,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	}
 
 	perf.SentinelTick()
-	return m, tea.Batch(diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, m.tickGitRepositoryCatalog(now), m.tickGitRepositoryStates(now), launcherCmd, perfCmd, errandCmd, activityCmd, m.headerUsageTick(now), m.readChatAhead(), clockTickCmd(m.nextTickDelay(time.Now())))
+	return m, tea.Batch(diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, m.tickGitRepositoryCatalog(now), m.tickGitRepositoryStates(now), launcherCmd, perfCmd, errandCmd, activityCmd, pauseCmd, m.headerUsageTick(now), m.readChatAhead(), clockTickCmd(m.nextTickDelay(time.Now())))
 }
 
 // wantsFastTick reports whether the 16 ms streaming tick is justified right

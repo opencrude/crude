@@ -16,6 +16,8 @@ type Question struct {
 	Before string `json:"before,omitempty"`
 	Heard  string `json:"heard,omitempty"`
 	Said   string `json:"said"`
+	// Details is what the agent said and does, for a question about the request.
+	Details string `json:"details,omitempty"`
 	// Open means that the person still speaks. More words follow Said.
 	Open bool `json:"open,omitempty"`
 }
@@ -38,6 +40,8 @@ type Item struct {
 type Answer struct {
 	Choice string   `json:"choice,omitempty"`
 	Items  []string `json:"items,omitempty"`
+	// Reply answers a question of the person about the request.
+	Reply string `json:"reply,omitempty"`
 	// Stop means that the work must end or wait now.
 	Stop bool `json:"stop,omitempty"`
 }

@@ -873,3 +873,127 @@ func TestVoiceStopsTheWork(t *testing.T) {
 		})
 	}
 }
+
+// "Hold on a second", and then silence: the service still waits for more, but
+// the work waits at once. The next words decide together with the first ones,
+// also when the live model answers them by itself.
+func TestPauseStopsTheWorkUntilTheNextWords(t *testing.T) {
+	const first = "Hold on a second"
+	for name, words := range map[string]string{"go on": first + "  Okay, my phone. Go on.", "go on, handed over": first + "  Okay, my phone. Go on.", "wait": first + "  I must read this."} {
+		t.Run(name, func(t *testing.T) {
+			step := providersim.NewGate()
+			defer step.Release()
+			var calls, whole atomic.Int32
+			var last atomic.Value
+			shell, id, service, say := liveCall(t, t.TempDir(), func(r providersim.Request) providersim.Turn {
+				text := allText(r)
+				if asksForStop(r) {
+					all := strings.Contains(text, words)
+					if all {
+						whole.Add(1)
+					}
+					return simulatedAnswer(fmt.Sprintf(`{"stop":%t}`, !strings.Contains(text, `"open":true`) && strings.Contains(text, first) && (!all || name == "wait")))
+				}
+				if calls.Add(1) == 1 {
+					return simulatedAnswer("The fix is ready.").WithGate(step)
+				}
+				last.Store(text)
+				return simulatedAnswer("I work on it again.")
+			})
+			m := shell.app
+			lab := &voiceAgentLab{t: t, shell: shell, app: m, id: id}
+			say("Fix the title.")
+			lab.until("the long step", func() bool {
+				return calls.Load() == 1 && m.ws.AgentMgr().Node(id).IsActive() && !m.voice.pending
+			})
+			service.hears(t, "said-2", first)
+			lab.until("the first words", func() bool { return m.voice.status.Heard == first })
+			if m.checkPause(m.voice.worded.Add(voicePause/2)) != nil {
+				t.Error("the words were read before the person was silent")
+			}
+			runAppCommand(t, m, m.checkPause(m.voice.worded.Add(voicePause)))
+			lab.until("the stop", func() bool { return !m.ws.AgentMgr().Node(id).IsActive() })
+			if strings.Contains(name, "handed over") {
+				say(words)
+			} else {
+				service.answers(t, "said-2", words, "Sure.")
+			}
+			lab.until("the reading of all words", func() bool { return whole.Load() == 1 && m.voice.check.reading == 0 })
+			if name == "wait" {
+				settled := time.Now().Add(300 * time.Millisecond)
+				lab.until("the silence", func() bool { return time.Now().After(settled) })
+				if calls.Load() != 1 {
+					t.Error("the work went on without a word for it")
+				}
+				return
+			}
+			lab.until("the work", func() bool { return len(service.with("I work on it again.")) == 1 })
+			if text, _ := last.Load().(string); !strings.Contains(text, words) || !strings.Contains(text, "Go on with the work now") || strings.Contains(text, "stopped your work") {
+				t.Errorf("the agent got %q", text)
+			}
+			rows := 0
+			for _, message := range m.ws.AgentMgr().Node(id).State.Messages.Messages() {
+				if strings.Contains(message.Content, words) {
+					rows++
+				}
+			}
+			if rows != 1 {
+				t.Errorf("the chat has the words %d times", rows)
+			}
+			if told := service.with("I stopped."); len(told) != 0 {
+				t.Error("the voice said that the work stopped")
+			}
+		})
+	}
+}
+
+// The agent waits for a yes and cannot speak. The person asks what it is for
+// and hears an answer, not the same question again. The agent does not answer
+// it a second time.
+func TestVoiceExplainsWhatItAsksFor(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "check.sh"), []byte("echo ran >> count.txt\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const question = "What is that one for?"
+	var calls atomic.Int32
+	var asked, last atomic.Value
+	shell, id, service, say := liveCall(t, root, func(r providersim.Request) providersim.Turn {
+		text := allText(r)
+		switch {
+		case asksForStop(r):
+			return simulatedAnswer(`{"stop":false}`)
+		case strings.Contains(text, `"choices":[{"id":"allow"`):
+			if strings.Contains(text, "Sure, do it.") {
+				return simulatedAnswer(`{"choice":"allow"}`)
+			}
+			asked.Store(text)
+			return simulatedAnswer(`{"choice":"","reply":"It proves that the title is right."}`)
+		case calls.Add(1) == 1:
+			return simulatedTool("check", "execute_command", map[string]string{"command": "bash check.sh"}).WithText("Now I prove the title with a check.")
+		}
+		last.Store(text)
+		return simulatedAnswer("The check ended.")
+	})
+	m := shell.app
+	lab := &voiceAgentLab{t: t, shell: shell, app: m, id: id}
+	say("Fix the title.")
+	lab.until("the request", func() bool { return len(m.agents.prompts) == 1 && len(service.with("I need your approval.")) == 1 })
+	say(question)
+	lab.until("the explanation", func() bool { return len(service.with("It proves that the title is right.")) == 1 })
+	if text, _ := asked.Load().(string); !strings.Contains(text, "Now I prove the title with a check.") {
+		t.Errorf("the small model does not know the work: %s", text)
+	}
+	if len(m.agents.prompts) != 1 || len(service.with("I heard you")) != 0 {
+		t.Error("the question answered the request or was put off")
+	}
+	say("Sure, do it.")
+	lab.until("the end", func() bool { return len(service.with("The check ended.")) == 1 && !m.ws.AgentMgr().Node(id).IsActive() })
+	if text, _ := last.Load().(string); strings.Count(text, question) != 1 || !strings.Contains(text, "your voice said: It proves that the title is right.") {
+		t.Errorf("the agent got %q", text)
+	}
+	if data, _ := os.ReadFile(filepath.Join(root, "count.txt")); strings.TrimSpace(string(data)) != "ran" {
+		t.Errorf("the check ran %q", data)
+	}
+}

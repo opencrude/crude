@@ -57,7 +57,7 @@ func parseVoiceAnswer(q voicelink.Question, text string) (voicelink.Answer, erro
 	if q.Work != "" {
 		return voicelink.Answer{Stop: a.Stop}, nil
 	}
-	a.Stop = false
+	a.Stop, a.Reply = false, strings.TrimSpace(a.Reply)
 	if len(q.Items) == 0 {
 		a.Items = nil
 		if a.Choice != "" && !slices.ContainsFunc(q.Choices, func(c voicelink.Choice) bool { return c.ID == a.Choice }) {

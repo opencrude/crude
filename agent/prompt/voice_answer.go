@@ -17,6 +17,8 @@ If the request has "items", return {"items":["..."]} with one text for each ques
 - Use the exact text of an option when their words select it, else their own words. Separate several options with ", ".
 - Use "" for a question that they did not answer. If they answered none, return {"items":[]}.
 
+If they ask about the request, such as what it is for or what it changes, add "reply": your answer to that in one or two short spoken sentences, as the agent, in the first person and in their language. Take it only from the request and from "details", which is your latest talk and work. If these do not tell it, say that you do not know more. Name no code and no paths.
+
 Return only the JSON object.`
 
 // VoiceStopSystem lets a small model hear a stop while the agent works. The
@@ -32,6 +34,15 @@ Return only the JSON object.`
 
 // VoiceStopped goes with spoken words that stopped the work.
 const VoiceStopped = "With these words they stopped your work, and Crude ended the run. They heard already that you stopped. Do not go on with it until they ask. First tell them in one or two sentences what you had changed and what is only half done. Read the project state if you do not know it, but change nothing. Then answer what else they said."
+
+// VoiceGoesOn goes with words that sounded like a stop at their start, but not
+// as a whole.
+const VoiceGoesOn = "The first of these words sounded like a stop, so Crude ended your run. All of them together do not ask for that. Go on with the work now, from where it was. Do not speak about the stop. Answer what else they said."
+
+// VoiceSaid points to spoken words that the chat has already.
+func VoiceSaid(text string) string {
+	return "The person said this in your call now, and your voice answered it: " + XMLText(text)
+}
 
 // VoiceAnswerRequest writes the request and the words for VoiceAnswerSystem.
 func VoiceAnswerRequest(question any) string {
@@ -51,6 +62,12 @@ func VoiceDuringRequest(asker string) string {
 		whose = XMLText(asker) + ", another agent,"
 	}
 	return "While " + whose + " waited for their approval or answer, they said this. Crude reads that answer from these words and applies it. Do only what they ask in addition."
+}
+
+// VoiceAnswered tells the agent what its voice said to a question that came
+// while a request waited.
+func VoiceAnswered(reply string) string {
+	return "While you waited for their answer, they asked about it, and your voice said: " + XMLText(reply) + " Do not answer that question again."
 }
 
 // VoicePassedOn keeps what another agent said to the person through this
