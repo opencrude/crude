@@ -333,8 +333,12 @@ packet each 20 ms, also in silence. On one real network speech then waited up to
 - A quiet microphone sends nothing. The time in the packets goes on, and the
   clock of the service too, so the service still hears a pause.
 - One second of silence follows the last sound, because the service hears the end
-  of a turn in it. The 300 ms before a sound go out with it, so no first
-  syllable is lost. The first three seconds of a call always go out.
+  of a turn in it. The 300 ms before a sound go out with it. The first three
+  seconds of a call always go out.
+- `audio.Gate` finds the silence, not `audio.Detector`. The detector must be sure
+  of speech and misses a soft voice in a noisy room. The gate must be sure of
+  silence: all that is 3 dB above the noise goes out. Noise that changes goes
+  out too, which costs only upload.
 
 On the same slow network the upload was then empty soon after each sentence, and
 the answer came after 1.5 to 4.3 seconds instead of 5.7 to 18.5. A fast network

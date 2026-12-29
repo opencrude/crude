@@ -27,7 +27,7 @@ const (
 	// leadIn goes out before the next sound, so that a soft first syllable is
 	// not lost.
 	leadIn = int(300 * time.Millisecond / audio.FrameDuration)
-	// learning is the start of a call. The detector does not know the room yet.
+	// learning is the start of a call. The gate does not know the room yet.
 	learning = int(3 * time.Second / audio.FrameDuration)
 )
 
@@ -37,7 +37,7 @@ type uplink struct {
 	resample *audio.Resampler
 	encoder  *opus.Encoder
 	sequence rtp.Sequencer
-	detector audio.Detector
+	gate     audio.Gate
 	quiet    int       // frames since the last sound
 	pending  []int16   // samples of a frame that is not complete
 	lead     [][]int16 // the newest frames of a silence that does not go out
@@ -71,15 +71,12 @@ func (u *uplink) push(samples []int16) error {
 func (u *uplink) frame(pcm []int16) error {
 	at := u.now
 	u.now += uplinkFrame
-	if speech, silence := u.detector.Speech(pcm, opusRate); speech && silence == 0 {
+	if u.gate.Sound(pcm, opusRate) {
 		u.quiet = 0
 	} else {
 		u.quiet++
 	}
 	if u.quiet >= quietAfter {
-		if u.quiet == quietAfter {
-			u.detector.Reset()
-		}
 		if len(u.lead) == leadIn {
 			u.lead = slices.Delete(u.lead, 0, 1)
 		}

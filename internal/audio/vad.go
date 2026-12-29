@@ -109,6 +109,43 @@ func (d *Detector) Reset() {
 	d.speaking, d.onset, d.quiet = false, 0, 0
 }
 
+// Gate finds the frames that hold only the noise of a room. A Detector must be
+// sure of speech; a Gate must be sure of silence, so a doubt counts as sound.
+// Use it where a lost word costs more than some noise.
+type Gate struct {
+	floor     float64 // noise floor, dBFS
+	primed    bool
+	highpass  highpass
+	frameRate int
+}
+
+const (
+	gateMargin = 3.0   // dB above the floor that can be sound
+	gateFloor  = -80.0 // dBFS; nobody can understand less than this
+	gateRiseDB = 0.02  // per frame: about 1 dB a second, also during speech
+)
+
+// Sound reports whether frame (mono samples at rate, about 10–30 ms) can hold
+// more than the noise of the room, given the frames before it.
+func (g *Gate) Sound(frame []int16, rate int) bool {
+	if g.frameRate != rate {
+		g.highpass, g.frameRate = newHighpass(rate, 100), rate
+	}
+	level := g.highpass.level(frame)
+	if level <= Silence {
+		return false // not a measurement of the room, see Detector.Speech
+	}
+	switch {
+	case !g.primed:
+		g.floor, g.primed = level, true
+	case level < g.floor:
+		g.floor += (level - g.floor) * floorFallMix
+	default:
+		g.floor = min(g.floor+gateRiseDB, level)
+	}
+	return level > g.floor+gateMargin && level > gateFloor
+}
+
 // highpass is a one-pole DC and rumble filter, so desk thumps and
 // microphone offset do not read as speech energy.
 type highpass struct {

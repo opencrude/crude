@@ -26,9 +26,9 @@ type wireConv struct {
 	events chan Event
 	fail   error // every send fails with it
 
-	mu   sync.Mutex
-	sent []string
-	once sync.Once
+	mu     sync.Mutex
+	sent   []string
+	closed bool
 }
 
 func newWireConv() *wireConv { return &wireConv{events: make(chan Event, 16)} }
@@ -57,7 +57,24 @@ func (c *wireConv) Note(text string) error        { return c.send("note", text) 
 func (c *wireConv) Answer(id, out string) error   { return c.send("answer "+id, out) }
 func (c *wireConv) Settle(id, note string) error  { return c.send("settle "+id, note) }
 func (c *wireConv) Events() <-chan Event          { return c.events }
-func (c *wireConv) Close() error                  { c.once.Do(func() { close(c.events) }); return nil }
+func (c *wireConv) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.closed {
+		c.closed = true
+		close(c.events)
+	}
+	return nil
+}
+
+// tell sends e like a service that does not know yet that Crude hung up.
+func (c *wireConv) tell(e Event) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.closed {
+		c.events <- e
+	}
+}
 
 var errWire = &net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset")}
 
@@ -269,12 +286,11 @@ func TestDurableReplacesAServiceThatFallsBehind(t *testing.T) {
 				play := func() *wireConv {
 					c := newWireConv()
 					go func() {
-						defer func() { _ = recover() }() // Crude closed the connection
 						opened := time.Now()
 						for _, e := range test.events {
 							select {
 							case <-time.After(e.at - time.Since(opened)):
-								c.events <- Event{Kind: e.kind, Text: "word", endMS: int(e.clock.Milliseconds())}
+								c.tell(Event{Kind: e.kind, Text: "word", endMS: int(e.clock.Milliseconds())})
 							case <-t.Context().Done():
 								return
 							}

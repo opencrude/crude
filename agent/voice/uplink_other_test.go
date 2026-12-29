@@ -25,11 +25,11 @@ func room(length time.Duration, dBFS float64) []int16 {
 	return pcm
 }
 
-func talk(length time.Duration, dBFS float64) []int16 {
+func talk(length time.Duration, dBFS, loud float64) []int16 {
 	pcm := room(length, dBFS)
 	for i := range pcm {
 		at := float64(i) / audio.LinkRate
-		pcm[i] += int16(4000 * math.Abs(math.Sin(4*math.Pi*at)) * math.Sin(2*math.Pi*180*at))
+		pcm[i] += int16(loud * math.Abs(math.Sin(4*math.Pi*at)) * math.Sin(2*math.Pi*180*at))
 	}
 	return pcm
 }
@@ -37,7 +37,11 @@ func talk(length time.Duration, dBFS float64) []int16 {
 // The upload of a slow network has no room for silence, and the service must
 // still hear every word at its time.
 func TestUplinkSendsWordsAndNoSilence(t *testing.T) {
-	for name, noise := range map[string]float64{"a muted room": -200, "a quiet room": -65, "a room with a fan": -48} {
+	for name, c := range map[string]struct{ noise, loud float64 }{
+		"a muted room": {-200, 4000}, "a quiet room": {-65, 4000}, "a room with a fan": {-48, 4000},
+		// The voice is 5 to 9 dB above the noise, or below the level of a spoken turn.
+		"a soft voice beside a fan": {-55, 200}, "a voice far away": {-75, 60},
+	} {
 		t.Run(name, func(t *testing.T) {
 			const second = time.Second
 			parts := []struct {
@@ -51,9 +55,9 @@ func TestUplinkSendsWordsAndNoSilence(t *testing.T) {
 			var original []int16
 			for _, p := range parts {
 				if p.spoken {
-					original = append(original, talk(p.length, noise)...)
+					original = append(original, talk(p.length, c.noise, c.loud)...)
 				} else {
-					original = append(original, room(p.length, noise)...)
+					original = append(original, room(p.length, c.noise)...)
 				}
 			}
 			heard, sent := make([]int16, len(original)+audio.LinkRate), make([]bool, len(original)+audio.LinkRate)
