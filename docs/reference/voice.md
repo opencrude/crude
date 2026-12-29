@@ -425,6 +425,11 @@ refuses only that request, and a stop ends the run.
   (`App.checkPause`), or at once when the voice begins to answer them. "Okay" from
   the voice is no stop: in a test call the work ran on for 14 seconds after it,
   until the next words brought the final caption.
+- The Errand model answers in about three seconds, but one answer in twenty takes
+  more than eight, and a gap of the network gives none. After four seconds Crude
+  asks again and takes the first answer (`retry.Race`, at most three requests;
+  also for approvals and questions). When early words still have no answer, the
+  next pause reads them again, until the turn ends.
 - When they speak on after such an early stop, all the words are read again. If
   together they do not want a stop ("okay, go on", or "wait, which one was
   that?"), the agent goes on with the work at once (`prompt.VoiceGoesOn`), also

@@ -1299,6 +1299,42 @@ func TestWordsWithoutAnEndAreReadOnce(t *testing.T) {
 	}
 }
 
+// "Okay, stop, stop, my soup is boiling over." The network is away at that
+// moment: the small model gives no answer, and the speech service does not end
+// the turn. The words are read again until there is an answer.
+func TestAStopWithoutAnAnswerIsReadAgain(t *testing.T) {
+	step := providersim.NewGate()
+	defer step.Release()
+	var calls, reads atomic.Int32
+	shell, id, service, say := liveCall(t, t.TempDir(), func(r providersim.Request) providersim.Turn {
+		if asksForStop(r) {
+			if reads.Add(1) < 3 {
+				return simulatedAnswer("no JSON at all")
+			}
+			return simulatedAnswer(`{"stop":true}`)
+		}
+		calls.Add(1)
+		return simulatedAnswer("The fix is ready.").WithGate(step)
+	})
+	m := shell.app
+	lab := &voiceAgentLab{t: t, shell: shell, app: m, id: id}
+	say("Fix the title.")
+	lab.until("the long step", func() bool {
+		return calls.Load() == 1 && m.ws.AgentMgr().Node(id).IsActive() && !m.voice.pending
+	})
+	service.hears(t, "said-2", "Okay, stop, stop, my soup is boiling over")
+	lab.until("the words", func() bool { return strings.HasPrefix(m.voice.status.Heard, "Okay") })
+	for want := range int32(3) {
+		heard := m.voice.worded
+		runAppCommand(t, m, m.checkPause(heard.Add(voicePause)))
+		lab.until("a reading", func() bool { return reads.Load() == want+1 && m.voice.check.reading == 0 })
+		if want < 2 && m.checkPause(heard.Add(voicePause)) != nil {
+			t.Error("the words are read again without a pause")
+		}
+	}
+	lab.until("the stop", func() bool { return !m.ws.AgentMgr().Node(id).IsActive() })
+}
+
 // The agent waits for a yes and cannot speak. The person asks what it is for
 // and hears an answer, not the same question again. The agent does not answer
 // it a second time.
@@ -1323,7 +1359,7 @@ func TestVoiceExplainsWhatItAsksFor(t *testing.T) {
 			asked.Store(text)
 			return simulatedAnswer(`{"choice":"","reply":"It proves that the title is right."}`)
 		case calls.Add(1) == 1:
-			return simulatedTool("check", "execute_command", map[string]string{"command": "bash check.sh"}).WithText("Now I prove the title with a check.")
+			return simulatedTool("check", "execute_command", map[string]string{"command": "bash check.sh # " + strings.Repeat("a long command, ", 20) + "title.txt"}).WithText("Now I prove the title with a check.")
 		}
 		last.Store(text)
 		return simulatedAnswer("The check ended.")
@@ -1334,8 +1370,8 @@ func TestVoiceExplainsWhatItAsksFor(t *testing.T) {
 	lab.until("the request", func() bool { return len(m.agents.prompts) == 1 && len(service.with("I need your approval.")) == 1 })
 	say(question)
 	lab.until("the explanation", func() bool { return len(service.with("It proves that the title is right.")) == 1 })
-	if text, _ := asked.Load().(string); !strings.Contains(text, "Now I prove the title with a check.") {
-		t.Errorf("the small model does not know the work: %s", text)
+	if text, _ := asked.Load().(string); !strings.Contains(text, "Now I prove the title with a check.") || !strings.Contains(text, "title.txt") {
+		t.Errorf("the small model does not know the work or the whole command: %s", text)
 	}
 	if len(m.agents.prompts) != 1 || len(service.with("I heard you")) != 0 {
 		t.Error("the question answered the request or was put off")

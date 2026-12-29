@@ -724,13 +724,11 @@ type voiceCheck struct {
 
 // voiceStopMsg is what a reading of the words found.
 type voiceStopMsg struct {
-	check *voiceCheck
-	said  string
-	whole bool
-	stop  bool
-	// unread says that no answer came, and that the words before them stopped
-	// the work already.
-	unread bool
+	check  *voiceCheck
+	said   string
+	whole  bool
+	stop   bool
+	unread bool // no answer came
 }
 
 // checkSentence looks for a stop in the finished sentences of a person who
@@ -891,12 +889,12 @@ func (m *App) readVoiceStop(c *voiceCheck, q voicelink.Question) tea.Cmd {
 	}
 	q.Before = m.voice.heardBefore(c, q.Said)
 	c.asked = q
-	whole, more := c.whole, c.more
+	whole := c.whole
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, voiceStopTime)
 		defer cancel()
 		answer, err := host.ReadVoiceAnswer(ctx, q)
-		return voiceStopMsg{check: c, said: q.Said, whole: whole, stop: err == nil && answer.Stop, unread: err != nil && more}
+		return voiceStopMsg{check: c, said: q.Said, whole: whole, stop: err == nil && answer.Stop, unread: err != nil}
 	})
 }
 
@@ -929,8 +927,14 @@ func (m *App) applyVoiceStop(msg voiceStopMsg) tea.Cmd {
 			c.input = &input
 		}
 	}
-	if c.whole {
+	switch {
+	case c.whole:
 		return m.sendCheckedSpeech(c)
+	case msg.unread && c.said == msg.said:
+		// The network is away, and the speech service can be silent too. The
+		// words can be a stop, so the next pause reads them again.
+		c.said, m.voice.worded = "", time.Now()
+		return nil
 	}
 	return m.checkSentence()
 }
@@ -1072,10 +1076,14 @@ func (m *App) readVoiceAnswer(state *agentPromptState, said string, aside bool) 
 	})
 }
 
+// The voice reads out the start of a long command. The small model gets more of
+// it, for a person who asks which files it changes.
+const spokenTarget, detailTarget = 300, 1500
+
 // requestDetails is what the person can ask about a request: why the agent
 // makes it, from its latest talk and its plan.
 func (m *App) requestDetails(r agentPromptRequest) string {
-	const most = 2500
+	const most = 2500 + detailTarget
 	node := m.ws.AgentMgr().Node(r.agentID)
 	if node == nil || node.State == nil {
 		return ""
@@ -1091,7 +1099,11 @@ func (m *App) requestDetails(r agentPromptRequest) string {
 	if plan := m.ws.AgentActivity(r.agentID).Plan; plan != nil {
 		fmt.Fprintln(&b, "Plan:"+prompt.VoicePlan(plan.Steps))
 	}
-	for _, line := range []string{r.reason, r.risk} {
+	command := ""
+	if len(r.target) > spokenTarget {
+		command = "All of the request: " + ansi.Truncate(r.target, detailTarget, "…")
+	}
+	for _, line := range []string{command, r.reason, r.risk} {
 		if line != "" {
 			fmt.Fprintln(&b, line)
 		}
@@ -1183,7 +1195,7 @@ func (r agentPromptRequest) spoken(name string) string {
 	}
 	text := needs + " your approval. " + r.question
 	if r.target != "" && !strings.Contains(r.question, r.target) {
-		text += " " + ansi.Truncate(r.target, 300, "…")
+		text += " " + ansi.Truncate(r.target, spokenTarget, "…")
 	}
 	return text
 }

@@ -103,6 +103,45 @@ func Wait(ctx context.Context, delay time.Duration) error {
 	return WaitInterruptible(ctx, delay, nil, nil)
 }
 
+// Race makes a request again each time that every passes without an answer, at
+// most most times, and returns the first good answer. A request on a connection
+// that the network lost can stay silent for a minute, and a new one has the
+// answer in seconds. An error counts when no other request is open. Only for
+// requests that change nothing.
+func Race[T any](ctx context.Context, every time.Duration, most int, request func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type answer struct {
+		value T
+		err   error
+	}
+	answers := make(chan answer, max(most, 1))
+	start := func() {
+		value, err := request(ctx)
+		answers <- answer{value, err}
+	}
+	go start()
+	again := time.NewTicker(Clamp(every))
+	defer again.Stop()
+	for made, open := 1, 1; ; {
+		select {
+		case got := <-answers:
+			if open--; got.err == nil || open == 0 {
+				return got.value, got.err
+			}
+		case <-again.C:
+			if made < most {
+				made++
+				open++
+				go start()
+			}
+		case <-ctx.Done():
+			var none T
+			return none, ctx.Err()
+		}
+	}
+}
+
 // ErrInterrupted means the owner ended a cooldown without cancelling its work.
 var ErrInterrupted = errors.New("retry wait interrupted")
 

@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -81,5 +82,55 @@ func TestInterruptOutranksCooldownExpiryButNotCancellation(t *testing.T) {
 	cancel()
 	if err := WaitInterruptible(ctx, 0, wake, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("wake overrode Stop: %v", err)
+	}
+}
+
+func TestRaceAsksAgainWhileARequestIsSilent(t *testing.T) {
+	refused := errors.New("refused")
+	for _, c := range []struct {
+		name  string
+		takes []time.Duration // of each request, 0 for one that gets no answer
+		bad   int             // the requests before this one end in an error
+		most  int
+		after time.Duration
+		value int
+		err   error
+	}{
+		{name: "a fast answer needs one request", takes: []time.Duration{time.Second}, most: 3, after: time.Second, value: 1},
+		{name: "the second request is faster", takes: []time.Duration{0, time.Second}, most: 3, after: 5 * time.Second, value: 2},
+		{name: "a slow first answer still counts", takes: []time.Duration{5 * time.Second, 9 * time.Second}, most: 3, after: 5 * time.Second, value: 1},
+		{name: "an error ends it at once", takes: []time.Duration{time.Second}, bad: 1, most: 3, after: time.Second, err: refused},
+		{name: "an error leaves the open request", takes: []time.Duration{6 * time.Second, 3 * time.Second}, bad: 1, most: 2, after: 7 * time.Second, value: 2},
+		{name: "no answer at all", takes: []time.Duration{0, 0, 0}, most: 3, after: 20 * time.Second, err: context.DeadlineExceeded},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+				defer cancel()
+				start, made := time.Now(), 0
+				value, err := Race(ctx, 4*time.Second, c.most, func(ctx context.Context) (int, error) {
+					made++
+					number := made
+					if number > len(c.takes) {
+						t.Errorf("request %d was not expected", number)
+						return 0, refused
+					}
+					if c.takes[number-1] == 0 {
+						<-ctx.Done()
+						return 0, ctx.Err()
+					}
+					if err := Wait(ctx, c.takes[number-1]); err != nil {
+						return 0, err
+					}
+					if number <= c.bad {
+						return 0, refused
+					}
+					return number, nil
+				})
+				if took := time.Since(start); value != c.value || !errors.Is(err, c.err) || took != c.after {
+					t.Errorf("got %d, %v after %s", value, err, took)
+				}
+			})
+		})
 	}
 }

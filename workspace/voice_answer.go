@@ -10,11 +10,17 @@ import (
 
 	"crude/agent/prompt"
 	"crude/agent/session"
+	"crude/internal/retry"
 	"crude/types/voicelink"
 )
 
 // voiceAnswerTime bounds one reading. The person waits for it on a call.
 const voiceAnswerTime = 20 * time.Second
+
+// voiceAnswerAgain is the time after which a second request races a slow one,
+// and then a third. Most answers come in three seconds, but one in twenty takes
+// longer than a person who says stop can wait.
+const voiceAnswerAgain, voiceAnswerMost = 4 * time.Second, 3
 
 // VoiceAnswerReader understands what the person said to a request that waits
 // for them, or to the work that runs. PrepareVoiceAnswer runs on the workspace's goroutine; Read only
@@ -42,11 +48,13 @@ func (r VoiceAnswerReader) Read(ctx context.Context, q voicelink.Question) (voic
 	case q.Work != "":
 		system = prompt.VoiceStopSystem
 	}
-	text, err := r.completer.Complete(ctx, system, prompt.VoiceAnswerRequest(q), nil)
-	if err != nil {
-		return voicelink.Answer{}, err
-	}
-	return parseVoiceAnswer(q, text)
+	return retry.Race(ctx, voiceAnswerAgain, voiceAnswerMost, func(ctx context.Context) (voicelink.Answer, error) {
+		text, err := r.completer.Complete(ctx, system, prompt.VoiceAnswerRequest(q), nil)
+		if err != nil {
+			return voicelink.Answer{}, err
+		}
+		return parseVoiceAnswer(q, text)
+	})
 }
 
 // parseVoiceAnswer accepts one JSON object, also between other words, and only
