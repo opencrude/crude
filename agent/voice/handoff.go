@@ -384,6 +384,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 	var held playbackHold
 	var grace, boundary, tail, repair, resume, caption <-chan time.Time
 	var committed, due, rechecked, offline bool
+	var early string // a request of the model from before the first speech
 	var paused, lastOnset, lastWords, offeredAt time.Time
 	var workers sync.WaitGroup
 	defer workers.Wait()
@@ -666,9 +667,9 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				capture.take()
 			}
 			m := voicelink.Down{State: voicelink.StateListening}
-			if address != "" && !lost && !committed && options.speech.unused() {
+			if address != "" && address == early && !lost && !committed {
 				// The model read the history of a new call as a request. The
-				// person did not speak, so nothing is missing.
+				// person had not spoken yet, so nothing is missing.
 				if err := conv.Settle(address, prompt.VoiceSuperseded); err != nil {
 					return err
 				}
@@ -806,6 +807,9 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 					}
 					continue
 				}
+				if d.waiting == e.CallID && options.speech.unused() {
+					early = e.CallID
+				}
 				if d.hasInput() {
 					reply.speaking = true
 				}
@@ -830,7 +834,8 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			case EventSpeechStarted, EventHeard:
 				// A service may signal before a delayed transcript, but an
 				// explicit *new* onset cannot be its source.
-				if e.Kind == EventSpeechStarted && d.waiting != "" {
+				// Neither can speech that the microphone heard only after it.
+				if d.waiting != "" && (e.Kind == EventSpeechStarted || d.waiting == early && !options.speech.unused()) {
 					if err := conv.Settle(d.waiting, prompt.VoiceSuperseded); err != nil {
 						return err
 					}

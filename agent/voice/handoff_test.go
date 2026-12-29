@@ -194,6 +194,36 @@ func TestNewCallMissesNoWordsBeforeThePersonSpeaks(t *testing.T) {
 	})
 }
 
+// The person can begin to speak while that early request still waits for
+// captions. Their words are not missing, and it does not hand them over.
+func TestEarlyRequestDoesNotTakeTheFirstWords(t *testing.T) {
+	for name, captions := range map[string]time.Duration{"captions in time": 500 * time.Millisecond, "late captions": 2 * time.Second} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := startTrace(t, TranscriptionOptions{})
+				defer s.stop()
+				s.command(voicelink.Up{Audio: audio.Bytes(make([]int16, audio.LinkRate/2))})
+				s.delegate("early")
+				advance(transcriptGrace - time.Second)
+				s.command(voicelink.Up{Audio: audio.Bytes(sine(audio.LinkRate))})
+				advance(captions)
+				s.final("a", "It rains here.")
+				s.output("Take an umbrella.")
+				s.event(Event{Kind: EventReplyDone})
+				advance(transcriptGrace)
+				if len(s.notices) != 0 || len(s.calls) != 0 {
+					t.Errorf("small talk gave the notices %q and %d requests to the agent", s.notices, len(s.calls))
+				}
+				s.request("b", "So, where are we?")
+				advance(time.Second)
+				if len(s.calls) != 1 || s.calls[0].Request != "So, where are we?" {
+					t.Fatalf("the first request did not reach the agent: %+v", s.calls)
+				}
+			})
+		})
+	}
+}
+
 // Direct answers belong to chat, not a second run. The next tool request
 // must not replay the earlier call or substitute generated arguments.
 func TestTalkSharesDirectAnswersWithWork(t *testing.T) {

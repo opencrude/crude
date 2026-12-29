@@ -175,6 +175,11 @@ words it already sent. A late copy cannot cut off the answer. A correction
 can interrupt it and only the new words go to the agent. Without the
 service's request a partial caption never starts work.
 
+In a new call the live model can take the history as a request and ask for work
+before the person speaks. That request is not for their next words, also when
+they begin to speak before its captions could come (`early` in
+`agent/voice/handoff.go`). Crude settles it without a notice.
+
 Crude closes a hand-off that needs no spoken result with
 `Conversation.Settle`. The model only knows that text. As speakable text it
 made the model ask for the same work again every two seconds.
