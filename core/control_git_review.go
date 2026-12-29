@@ -85,7 +85,7 @@ func gitChangeOf(ctx context.Context, git *gitrepo.Service, path string, staged 
 	case other:
 		return gitrepo.Change{}, errors.New("this change is staged already. Set staged to see it")
 	}
-	return gitrepo.Change{}, errors.New("Git shows no change of this file. git.snapshot lists the changed files")
+	return gitrepo.Change{}, errors.New("this file has no change in Git; git.snapshot lists the changed files")
 }
 
 // errGitChanged refuses a change that is not the reviewed one any more.
