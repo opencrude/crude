@@ -14,6 +14,8 @@ type Question struct {
 	// Heard is what the voice said last, and Said the person's words.
 	Heard string `json:"heard,omitempty"`
 	Said  string `json:"said"`
+	// Open means that the person still speaks. More words follow Said.
+	Open bool `json:"open,omitempty"`
 }
 
 // Choice is one answer to a permission request.

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"crude/internal/audio"
 	"crude/types/voicelink"
@@ -21,6 +22,7 @@ type utterance struct {
 	background bool   // context only, never a new command
 	active     bool   // explicit service onset without its stop or final
 	settled    bool   // ready for the chat writer, not for input admission
+	aside      bool   // the shell knows that the live model answers it
 	address    string // bound to this caller group, not to the next pause
 	recording  *audio.Clip
 	recovered  time.Time // last speech restored for this item, not the next one
@@ -298,15 +300,16 @@ func (d *dialogue) reserve() *voicelink.Call {
 	}
 	first, end := d.span()
 	var text []string
+	aside := true
 	for _, t := range d.turns[first:end] {
 		if line := strings.TrimSpace(t.Text); line != "" {
-			text = append(text, line)
+			text, aside = append(text, line), aside && t.aside
 		}
 	}
 	d.serial++
-	c := &voicelink.Call{CallID: strconv.FormatUint(d.serial, 10), Request: strings.Join(text, "\n")}
+	c := &voicelink.Call{CallID: strconv.FormatUint(d.serial, 10), Request: strings.Join(text, "\n"), Aside: aside}
 	for _, t := range d.turns[:first] {
-		if strings.TrimSpace(t.Text) != "" {
+		if worded(t.Text) {
 			c.History = append(c.History, t.Line)
 		}
 	}
@@ -439,7 +442,7 @@ func (d *dialogue) exchange() ([]voicelink.Line, audio.Clip) {
 		if !t.final || !t.settled || t.recording != nil && len(lines) > 0 {
 			break
 		}
-		if strings.TrimSpace(t.Text) != "" {
+		if worded(t.Text) {
 			lines = append(lines, t.Line)
 		}
 		end++
@@ -449,6 +452,35 @@ func (d *dialogue) exchange() ([]voicelink.Line, audio.Clip) {
 	}
 	d.skip, d.cut, d.offered = start, end, "conversation"
 	return lines, d.clip(start, end)
+}
+
+// answering returns the finished words that the live model answers by itself.
+// It is empty until its reply begins, and then again after the first time.
+func (d *dialogue) answering() string {
+	first, end := d.latest()
+	if first == end || end == len(d.turns) || d.turns[first].address != "" ||
+		slices.ContainsFunc(d.turns[first:end], func(t utterance) bool { return !t.final }) {
+		return ""
+	}
+	return d.asides(first, end)
+}
+
+// asides returns, once, what the person said in the turns from first to end.
+func (d *dialogue) asides(first, end int) string {
+	var words []string
+	for i := first; i < end; i++ {
+		if t := &d.turns[i]; !t.Assistant && !t.aside && worded(t.Text) {
+			t.aside = true
+			words = append(words, strings.TrimSpace(t.Text))
+		}
+	}
+	return strings.Join(words, "\n")
+}
+
+// worded reports if a line has words. A live model that stops at once can leave
+// a lone dash, which is no row for the chat.
+func worded(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) })
 }
 
 func (o TranscriptionOptions) record(ctx context.Context, lines []voicelink.Line, clip audio.Clip) error {

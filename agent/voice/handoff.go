@@ -1,6 +1,7 @@
 package voice
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -85,7 +86,11 @@ type spokenReply struct {
 	result                             string // the last answer to it
 	pending                            *voicelink.Up
 	speaking, started, audible, report bool
-	cut                                bool // wait for a new final or work signal before playing after a cut
+	cut, ended                         bool // interrupted; the service then ended that reply
+	continued                          bool // more caller words after a discrete reply ended
+	quiet                              int  // consecutive silent samples after the cut
+	endMS                              int  // last output caption on the service clock
+	clipped                            bool // the final would put unheard words back in chat
 	deadline                           <-chan time.Time
 	interrupted                        string   // interrupted ID-less transcript awaiting its final
 	interim                            []string // completed chat messages, not new requests
@@ -181,7 +186,17 @@ func (r *spokenReply) stop() {
 // interruption, which are saved already. A service without item IDs sends them
 // again, alone or with what it said next. It is false when nothing new is left.
 func (r *spokenReply) afterCut(e Event) (Event, bool) {
-	if e.Kind != EventSaid || !e.Final || !e.Replace || e.ItemID != "" || r.interrupted == "" {
+	if e.Kind != EventSaid || !e.Final || !e.Replace || e.ItemID != "" {
+		return e, true
+	}
+	if r.clipped {
+		// The replacement can span both sides of the cut. Finish the deltas
+		// we actually played, even when the new answer repeats the old words.
+		r.clipped, r.interrupted = false, ""
+		e.Text, e.Replace = "", false
+		return e, r.started
+	}
+	if r.interrupted == "" {
 		return e, true
 	}
 	rest, repeated := cutSpoken(e.Text, r.interrupted)
@@ -193,13 +208,51 @@ func (r *spokenReply) afterCut(e Event) (Event, bool) {
 	return e, r.started && rest != ""
 }
 
+// A new answer can precede the caller's final. In live calls adjacent
+// fragments of one phrase were up to 600 ms apart on the service clock.
+// A longer break or decoded silence can separate the next phrase. A
+// network delay alone cannot.
+func (r *spokenReply) newAnswer(e Event) bool {
+	switch e.Kind {
+	case EventSaid:
+		if e.Final || e.Replace || strings.TrimSpace(e.Text) == "" {
+			return false
+		}
+		if r.quiet >= audio.SamplesIn(joinSpeech, audio.LinkRate) {
+			return true
+		}
+		if r.endMS > 0 && e.startMS > 0 && e.endMS > e.startMS {
+			const phraseGapMS = 800
+			return e.startMS-r.endMS > phraseGapMS
+		}
+		// Discrete replies have no continuous track between them. Once
+		// another packet crosses the end marker it is not a clean boundary.
+		return r.ended && r.continued && r.endMS == 0
+	case EventAudio:
+		r.ended = false
+		if audio.Level(e.Audio) <= audio.AudibleLevel {
+			r.quiet = min(r.quiet+len(e.Audio), audio.SamplesIn(joinSpeech, audio.LinkRate))
+			return false
+		}
+		fresh := r.quiet >= audio.SamplesIn(joinSpeech, audio.LinkRate)
+		r.quiet = 0
+		return fresh
+	}
+	return false
+}
+
 func (r *spokenReply) play(e Event) bool {
 	switch e.Kind {
 	case EventSpeechStarted:
 		r.stop()
 	case EventHeard:
+		if !e.Final && strings.TrimSpace(e.Text) == "" {
+			return true
+		}
 		if e.Final {
 			r.cut = false
+		} else if r.cut && r.ended {
+			r.continued = true
 		}
 		r.speaking = e.Final || !r.cut && r.pending == nil && e.Text != ""
 	case EventSaid, EventAudio:
@@ -213,10 +266,13 @@ func (r *spokenReply) play(e Event) bool {
 			r.started, r.audible, r.deadline = true, true, nil
 		}
 	case EventReplyDone:
-		r.cut = false
+		r.clipped = false
 		if !r.started {
+			// Its last packet can still be on the way on another channel.
+			r.ended, r.continued = r.cut, false
 			return false
 		}
+		r.cut = false
 		r.stop()
 	}
 	return true
@@ -233,6 +289,8 @@ type playbackHold struct {
 	until          <-chan time.Time
 	events         []Event
 	samples, bytes int
+	continued      time.Time // last caption that confirms the caller is still talking
+	quiet          int
 }
 
 // The longest observed delay from a local onset to the first live caption
@@ -240,6 +298,17 @@ type playbackHold struct {
 const onsetWindow = 2 * time.Second
 
 func (h *playbackHold) keep(e Event) bool {
+	// Do not queue seconds of silence while waiting for the caller.
+	if !h.continued.IsZero() && e.Kind == EventAudio {
+		if audio.Level(e.Audio) > audio.AudibleLevel {
+			h.quiet = 0
+		} else {
+			if h.quiet >= audio.SamplesIn(joinSpeech, audio.LinkRate) {
+				return true
+			}
+			h.quiet += len(e.Audio)
+		}
+	}
 	h.samples += len(e.Audio)
 	h.bytes += len(e.Text)
 	if h.samples > audio.SamplesIn(playAhead, audio.LinkRate) || h.bytes > maxDialogue || len(h.events) >= 512 {
@@ -289,6 +358,15 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				boundary = nil
 			}
 		}
+		if reply.cut && reply.newAnswer(e) && options.speech.quietFor() >= joinSpeech && d.hasInput() {
+			reply.cut, reply.speaking = false, true
+		}
+		if e.Kind == EventSaid && !e.Final {
+			reply.endMS = max(reply.endMS, e.endMS)
+			if reply.cut && !reply.speaking && e.ItemID == "" && strings.TrimSpace(e.Text) != "" {
+				reply.clipped = true
+			}
+		}
 		e, ok := reply.afterCut(e)
 		if !ok || !reply.play(e) {
 			return nil
@@ -324,7 +402,15 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 	interrupt := func() {
 		if reply.started {
 			d.finishReply(&reply, true, persist)
-			reply.cut = !slices.ContainsFunc(held.events, func(e Event) bool { return e.Kind == EventReplyDone })
+			reply.quiet, reply.continued = 0, false
+			for _, e := range held.events {
+				if e.Kind == EventSaid {
+					reply.endMS = max(reply.endMS, e.endMS)
+					reply.clipped = !e.Final && e.ItemID == ""
+				}
+			}
+			reply.cut = true
+			reply.ended = slices.ContainsFunc(held.events, func(e Event) bool { return e.Kind == EventReplyDone })
 			if reply.report {
 				reply.cutReport = reply.playing
 			}
@@ -352,11 +438,22 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				}
 			}
 		case <-held.until:
+			// Only recent caller words can extend the pause, never room noise.
+			if since := time.Since(held.continued); since < onsetWindow {
+				if wait := reportPause - min(since, options.speech.quietFor()); wait > 0 {
+					held.until = time.After(wait)
+					continue
+				}
+			}
 			if err := release(); err != nil {
 				return err
 			}
 		case m := <-control:
 			if m.Hush {
+				if held.until != nil {
+					interrupt()
+				}
+				reply.cutReport = reportProgress{}
 				reply.interim, reply.recoverText = nil, ""
 				if reply.pending != nil {
 					reply.pending = &voicelink.Up{CallID: reply.pending.CallID} // closes the request
@@ -539,9 +636,18 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 				e.Text, _ = cutSpoken(e.Text, d.taken)
 				d.taken = ""
 			}
-			// A delayed final for the original caller is not an interruption.
-			continuation := e.Kind == EventHeard && reply.started && (held.until == nil || e.Final) && slices.ContainsFunc(d.turns[d.cut:], func(t utterance) bool { return !t.Assistant && !t.final && t.id == e.ItemID })
-			if e.Kind == EventSpeechStarted || e.Kind == EventHeard && !continuation && e.Text != "" {
+			// A direct answer can arrive before the person's question ends.
+			// Until any of it plays, a continuation of that same question
+			// is not a barge-in. Still pause for an actual new onset.
+			unheard := held.until != nil && !reply.audible && !reply.report
+			continuation := e.Kind == EventHeard && reply.started && (held.until == nil || e.Final || unheard) && slices.ContainsFunc(d.turns[d.cut:], func(t utterance) bool {
+				return !t.Assistant && !t.final && t.id == e.ItemID
+			})
+			words := e.Kind == EventHeard && strings.TrimSpace(e.Text) != ""
+			if continuation && unheard && words {
+				held.continued = time.Now()
+			}
+			if e.Kind == EventSpeechStarted || words && !continuation {
 				if e.Kind == EventHeard && reply.started {
 					if err := down(voicelink.Down{Interrupted: true, State: voicelink.StateHearing}); err != nil {
 						return err
@@ -571,6 +677,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			case EventBack:
 				offline = false
 				reply.cut, reply.interrupted = false, ""
+				reply.clipped, reply.endMS = false, 0
 				reply.speaking = true
 				waiting, lost := options.pending.resume()
 				if waiting {
@@ -696,9 +803,17 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 		if offline {
 			continue
 		}
+		// Tell the shell when the reply begins: a stop must not wait for its end.
+		aside := d.answering()
 		if persist && d.offered == "" {
 			if lines, clip := d.exchange(); d.offered == "conversation" {
 				workers.Go(func() { recorded <- options.record(ctx, lines, clip) })
+				aside = cmp.Or(aside, d.asides(d.skip, d.cut))
+			}
+		}
+		if aside != "" {
+			if err := down(voicelink.Down{Aside: aside}); err != nil {
+				return err
 			}
 		}
 		if resume == nil && reply.waitingForFloor(&d) {

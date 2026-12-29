@@ -3,6 +3,7 @@ package voice
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -815,5 +816,253 @@ func TestLongTalkWithoutAChatDoesNotEnd(t *testing.T) {
 	}
 	if c := d.reserve(); c == nil || c.Request != "Open the file." || len(c.History) < 100 || c.History[len(c.History)-1].Text != line {
 		t.Fatalf("the request lost its context: %+v", c)
+	}
+}
+
+// The last packet of an interrupted acknowledgment crossed its end event.
+// Most of the next answer preceded the final caller caption.
+func TestTalkReplyAfterInterruptedTail(t *testing.T) {
+	for name, audioFirst := range map[string]bool{"audio first": true, "caption first": false} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := startTrace(t, TranscriptionOptions{})
+				defer s.stop()
+				s.request("a", "Check the file.")
+				advance(time.Second)
+				s.accepted()
+				say := func() {
+					s.event(Event{Kind: EventAudio, Audio: sine(audio.FrameSamples)})
+					advance(audio.FrameDuration)
+				}
+				s.event(Event{Kind: EventSaid, Text: "I will check."})
+				say()
+				s.partial("", "Wait")
+				s.event(Event{Kind: EventSaid, Final: true, Replace: true, Text: "I will check."})
+				s.event(Event{Kind: EventReplyDone})
+				s.partial("", ", ")
+				say() // old audio still on the media track
+				if s.frames != 1 {
+					t.Errorf("tail played after its own caption ended: %d frames", s.frames)
+				}
+				s.command(voicelink.Up{Audio: audio.Bytes(make([]int16, audio.LinkRate/2))})
+				for range 8 {
+					s.command(voicelink.Up{Audio: audio.Bytes(sine(480))})
+					advance(audio.FrameDuration)
+				}
+				s.partial("", "stop. ")
+				before := s.frames
+				// Neither the old audio nor a continuation of its caption
+				// while the person speaks is evidence of a new answer.
+				s.event(Event{Kind: EventSaid, Text: " the folder"})
+				say()
+				if s.frames != before {
+					t.Fatal("played over the interruption")
+				}
+				// A network delay is not silence in the audio. A late tail is still old.
+				advance(time.Second)
+				say()
+				if s.frames != before {
+					t.Fatal("played the late tail of the interrupted answer")
+				}
+				for range 50 {
+					s.event(Event{Kind: EventAudio, Audio: make([]int16, audio.FrameSamples)})
+					advance(audio.FrameDuration)
+				}
+				s.partial("", "Just say a color.")
+				before = s.frames
+				if audioFirst {
+					for range 11 {
+						say()
+					}
+				}
+				s.event(Event{Kind: EventSaid, Text: "Indigo."})
+				count := 24
+				if audioFirst {
+					count -= 11
+				}
+				for range count {
+					say()
+				}
+				s.final("", "Wait, stop. Just say a color.")
+				for range 4 {
+					say()
+				}
+				s.event(Event{Kind: EventSaid, Text: "Indigo.", Final: true, Replace: true})
+				s.event(Event{Kind: EventReplyDone})
+				if got := s.frames - before; got != 28 {
+					t.Fatalf("played %d/28 frames of the new answer, captions %q", got, s.spoken)
+				}
+			})
+		})
+	}
+}
+
+// A direct reply began during the same person's still-open sentence.
+// A space and a continuation must not erase the held answer.
+func TestTalkUnheardReplyDuringSameQuestion(t *testing.T) {
+	for _, next := range []string{"same", "different", "hush"} {
+		t.Run(next, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := startTrace(t, TranscriptionOptions{})
+				defer s.stop()
+				s.command(voicelink.Up{Audio: audio.Bytes(make([]int16, audio.LinkRate/2))})
+				s.partial("", "Can you hear this?")
+				s.event(Event{Kind: EventSaid, Text: "Yes,"})
+				frame := func() { s.command(voicelink.Up{Audio: audio.Bytes(sine(480))}); advance(audio.FrameDuration) }
+				for range 5 {
+					frame()
+				}
+				for range 2 {
+					s.event(Event{Kind: EventAudio, Audio: sine(480)})
+				}
+				s.partial("", " ")
+				s.event(Event{Kind: EventSaid, Text: " I can."})
+				switch next {
+				case "different":
+					s.start("other")
+				case "hush":
+					s.command(voicelink.Up{Cancel: true, Hush: true})
+				}
+				for i := range 38 {
+					frame()
+					s.event(Event{Kind: EventAudio, Audio: sine(480)})
+					if i == 32 && next == "same" {
+						s.partial("", "Also check the folder.")
+					}
+				}
+				if next == "same" {
+					for i := range 132 {
+						frame()
+						s.event(Event{Kind: EventAudio, Audio: make([]int16, 480)})
+						if i%18 == 0 {
+							s.partial("", " an additional detail")
+						}
+					}
+				}
+				if s.frames != 0 {
+					t.Fatal("played over the next words")
+				}
+				if next == "same" {
+					s.final("", "Can you hear this? Also check the folder.")
+				}
+				advance(3 * time.Second)
+				want := 0
+				if next == "same" {
+					want = 40
+				}
+				if (want == 0 && s.frames != 0) || s.frames < want || want > 0 && s.interruptions != 0 {
+					t.Fatalf("heard %d frames, want %d; interrupted %d times", s.frames, want, s.interruptions)
+				}
+			})
+		})
+	}
+}
+
+// A space separates words. It cannot stop audible speech. A real new
+// question cuts it, and no part of the cut survives a lost connection.
+func TestTalkSpaceAndReconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := startTrace(t, TranscriptionOptions{})
+		defer s.stop()
+		s.final("", "Check the result.")
+		s.output("The value is")
+		s.partial("", " ")
+		if s.interruptions != 0 {
+			t.Fatal("a space cut the answer")
+		}
+		s.start("next")
+		s.event(Event{Kind: EventAudio, Audio: sine(480)})
+		if s.frames != 1 {
+			t.Fatal("old sound continued after a new onset")
+		}
+		s.event(Event{Kind: EventLost})
+		s.event(Event{Kind: EventBack})
+		for range 4 {
+			s.event(Event{Kind: EventAudio, Audio: sine(480)})
+		}
+		if s.frames != 5 {
+			t.Fatalf("after reconnect: got %d/4 frames", s.frames-1)
+		}
+	})
+}
+
+// After a cut, the service put the end of one phrase and the next answer
+// in one final caption. Its input final was between the two phrases.
+func TestTalkLateWordsAfterCut(t *testing.T) {
+	for _, mode := range []string{"combined", "ended", "repeat", "untimed"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var saved []voicelink.Line
+				s := startTrace(t, TranscriptionOptions{Record: func(_ context.Context, lines []voicelink.Line, _ string) error {
+					saved = append(saved, lines...)
+					return nil
+				}})
+				defer s.stop()
+				say := func(ms int, text string) {
+					end := ms + 200
+					if mode == "untimed" {
+						ms, end = 0, 0
+					}
+					s.r.handleLive([]byte(fmt.Sprintf(`{"type":"output_transcript.added","item":{"id":"fragment-%d","text":%q},"start_ms":%d,"end_ms":%d}`, ms, text, ms, end)))
+					synctest.Wait()
+				}
+				const first = "It doesn't look Windows-specific."
+				const ask = "Did you get my message?"
+				const rest = "digits out of words."
+				answer := "Yes. I'll add a test for each issue."
+				if mode == "repeat" {
+					answer = rest
+				}
+				s.final("", "What have you found?")
+				say(2000, first)
+				s.event(Event{Kind: EventAudio, Audio: sine(480)})
+				advance(2390 * time.Millisecond)
+				s.command(voicelink.Up{Audio: audio.Bytes(make([]int16, audio.LinkRate/2))})
+				s.partial("", ask)
+				if mode != "combined" {
+					s.event(Event{Kind: EventSaid, Text: first, Final: true, Replace: true})
+					s.event(Event{Kind: EventReplyDone})
+				}
+				// The person's sound ended 510 ms after the interruption. The old
+				// words kept arriving over both channels for another 950 ms.
+				for i := range 73 {
+					if i < 26 {
+						s.command(voicelink.Up{Audio: audio.Bytes(sine(480))})
+					}
+					switch i {
+					case 32:
+						say(2600, " digits")
+					case 44:
+						say(2800, " out")
+					case 57:
+						say(3200, " of words")
+					case 72:
+						say(3400, ".")
+					}
+					s.event(Event{Kind: EventAudio, Audio: sine(480)})
+					advance(audio.FrameDuration)
+				}
+				if s.frames != 1 || len(s.spoken) != 1 {
+					t.Errorf("tail reached speaker: %d frames, captions %q", s.frames, s.spoken)
+				}
+				advance(350 * time.Millisecond)
+				if mode != "repeat" {
+					s.final("", ask)
+				}
+				advance(1650 * time.Millisecond)
+				say(5400, answer)
+				s.event(Event{Kind: EventAudio, Audio: sine(480)})
+				if mode == "repeat" {
+					s.final("", ask)
+				}
+				s.event(Event{Kind: EventSaid, Text: rest + " " + answer, Final: true, Replace: true})
+				s.event(Event{Kind: EventReplyDone})
+				advance(time.Second)
+				if len(saved) != 4 || saved[1].Text != first || saved[2].Text != ask ||
+					saved[3].Text != answer || !saved[3].Assistant || s.frames != 2 || strings.Join(s.spoken, "") != first+answer {
+					t.Fatalf("got %d frames, captions %q, chat %+v", s.frames, s.spoken, saved)
+				}
+			})
+		})
 	}
 }

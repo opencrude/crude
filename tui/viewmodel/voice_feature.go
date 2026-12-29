@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -101,8 +102,9 @@ type voiceFeature struct {
 	askedAt  time.Time
 	unread   voiceWords
 	readings uint64
-	stopping *voiceStopMsg // words that wait until the run they stopped has ended
-	notes    []string      // from other agents, for the agent with the next words
+	check    *voiceCheck // of the last words
+	stopping *voiceCheck // its words wait until the run they stopped has ended
+	notes    []string    // from other agents, for the agent with the next words
 	// work is the state of the agent's work that the live speech model knows,
 	// told at workAt and checked at workSeen.
 	work             prompt.VoiceWork
@@ -135,7 +137,7 @@ func (m *App) tellVoiceWork(now time.Time) {
 		work.Waits = "a decision on the screen after a problem"
 	}
 	if plan := view.Plan; plan != nil {
-		work.Done, work.Skipped, work.Cancelled, work.Total = plan.Completed, plan.Skipped, plan.Cancelled, plan.Total
+		work.Plan = prompt.VoicePlan(plan.Steps)
 		if len(plan.Current) > 0 {
 			work.Step = plan.Current[0].Text
 		} else if plan.Next != nil {
@@ -143,12 +145,13 @@ func (m *App) tellVoiceWork(now time.Time) {
 		}
 	}
 	first := v.workAt.IsZero()
-	turned := work.Active != v.work.Active || work.Waits != v.work.Waits
+	turned := work.Active != v.work.Active || work.Waits != v.work.Waits || work.Plan != v.work.Plan
 	if !first && (work == v.work || !turned && now.Sub(v.workAt) < voiceWorkEvery) {
 		return
 	}
+	state := work.Since(v.work)
 	v.work, v.workAt = work, now
-	v.post(func(c *voicecall.Call) { c.Progress(work.String()) })
+	v.post(func(c *voicecall.Call) { c.Progress(state) })
 }
 
 // voiceStatusMsg and voiceSpokeMsg come from the call's goroutine.
@@ -463,13 +466,20 @@ func (m *App) applyVoiceStatus(msg voiceStatusMsg) tea.Cmd {
 		m.voice.replied, m.voice.worded = false, time.Now()
 	}
 	opened := m.voice.status.Ready.Account == "" && msg.status.Ready.Account != ""
+	words := msg.status.Heard != m.voice.status.Heard
+	if m.voice.status.State == voicelink.StateReconnecting && msg.status.State != voicelink.StateReconnecting {
+		m.voice.work, m.voice.workAt, m.voice.workSeen = prompt.VoiceWork{}, time.Time{}, time.Time{} // a new connection knows nothing
+	}
 	m.voice.status = msg.status
 	var answer tea.Cmd
+	if words {
+		answer = m.checkSentence()
+	}
 	if opened {
 		m.tellVoiceWork(time.Now())
 		m.resumeVoiceReply()
 		m.sayAgentPrompt("")
-		answer = m.voiceOpened()
+		answer = tea.Batch(answer, m.voiceOpened())
 	}
 	if msg.status.Ended {
 		agentID, reading := m.voice.agentID, m.voice.reading
@@ -524,6 +534,9 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 		m.stopVoice()
 		return nil
 	}
+	if msg.spoken.Aside && msg.spoken.CallID == "" {
+		return m.applyVoiceAside(msg.spoken, text)
+	}
 	// The core retires the previous voice return address on a new turn.
 	m.voice.handoff = msg.spoken.CallID
 	m.voice.saidBefore = m.voice.status.Said
@@ -541,44 +554,133 @@ func (m *App) applyVoiceSpoke(msg voiceSpokeMsg) tea.Cmd {
 	}
 	input.ContextParts = append(input.ContextParts, m.voice.notes...)
 	m.voice.notes = nil
-	var answer tea.Cmd
-	var request string
-	// Words that waited for a new connection can be older than the request.
-	if state := m.voicePrompt(); state != nil && state.request.blockID == m.voice.asked && msg.spoken.Ago <= time.Since(m.voice.askedAt) {
-		// Their words can hold more than the answer, or no answer at all, so
-		// the agent gets them too.
-		asker := m.askerName(state.request.agentID)
-		input.ContextParts = append(input.ContextParts, prompt.VoiceDuringRequest(asker))
-		request, answer = state.request.spoken(asker), m.readVoiceAnswer(state, text)
-	}
-	if node.IsActive() {
-		return tea.Batch(answer, m.readVoiceStop(input, text, request))
-	}
-	return tea.Batch(m.sendSpeech(input), answer)
+	check, answer := m.checkSpeech(msg.spoken, text)
+	check.input = &input
+	return tea.Batch(answer, m.sendCheckedSpeech(check))
+}
+
+// applyVoiceAside checks words that the live model answers by itself. The chat
+// gets them, but they can hold a stop or the answer to a request.
+func (m *App) applyVoiceAside(spoken voicecall.Spoken, text string) tea.Cmd {
+	_, cmd := m.checkSpeech(spoken, text)
+	return cmd
 }
 
 // voiceStopTime bounds the wait of spoken words for the check below. The agent
 // takes them only between two of its steps, so this short time costs nothing.
 const voiceStopTime = 8 * time.Second
 
-// voiceStopMsg is spoken input for a working agent, and if it stops the work.
-type voiceStopMsg struct {
-	target stopTarget
-	agent  string
-	input  provider.UserInput
-	stop   bool
+// voiceCheck finds out if words stop the work of a running agent. A step of
+// the agent can take a minute and edit files, and a person who says stop means
+// now. It starts with their first finished sentence, while they still speak.
+type voiceCheck struct {
+	said    string
+	whole   bool   // said is all they said
+	heard   string // the caption at that time
+	target  stopTarget
+	agent   string
+	request string              // the block that they can answer
+	context []string            // what the agent must know about the words
+	input   *provider.UserInput // for the agent, nil while the live model answers
+	reading int                 // answers of the model that are still open
+	stopped bool
+	silent  bool // the live model said nothing to the words
 }
 
-// readVoiceStop finds out if the words stop the work. A step of the agent can
-// take a minute and edit files, and a person who says stop means now. request
-// is what waits for their answer: a no to it is not a stop.
-func (m *App) readVoiceStop(input provider.UserInput, said, request string) tea.Cmd {
+// voiceStopMsg is what a reading of the words found.
+type voiceStopMsg struct {
+	check *voiceCheck
+	stop  bool
+}
+
+// checkSentence looks for a stop in what a person said so far.
+func (m *App) checkSentence() tea.Cmd {
+	c, said := m.voice.check, m.voice.status.Heard
+	if m.voice.status.HeardDone || m.voice.activity != voicelink.ActivityConverse {
+		return nil
+	}
+	if c != nil && c.whole {
+		// The agent has the first words of a long turn already.
+		said = strings.TrimPrefix(said, c.heard)
+	}
+	said = finishedSentences(said)
+	if said == "" || c != nil && !c.whole && strings.HasPrefix(said, c.said) && (c.reading > 0 || c.stopped || said == c.said) {
+		return nil
+	}
+	if node := m.ws.AgentMgr().Node(m.voice.agentID); node == nil || !node.IsActive() {
+		return nil
+	}
+	if c == nil || c.whole || !strings.HasPrefix(said, c.said) {
+		c = &voiceCheck{agent: m.voice.agentID}
+		m.voice.check = c
+	}
+	c.said = said
+	q := voicelink.Question{Open: true}
+	if state := m.voicePrompt(); state != nil {
+		q.Text = state.request.spoken(m.askerName(state.request.agentID))
+	}
+	return m.readVoiceStop(c, q)
+}
+
+// finishedSentences returns text up to the end of its last finished sentence.
+func finishedSentences(text string) string {
+	end := 0
+	for i, r := range text {
+		next := i + utf8.RuneLen(r)
+		wide := strings.ContainsRune("。！？", r)
+		if wide || strings.ContainsRune(".!?…؟।", r) && (next >= len(text) || unicode.IsSpace(rune(text[next]))) {
+			end = next
+		}
+	}
+	return strings.TrimSpace(text[:end])
+}
+
+// checkSpeech looks for a stop and for the answer to the open request in all
+// that the person said. The live model can begin to answer the words and then
+// hand them over: they are not checked twice.
+func (m *App) checkSpeech(spoken voicecall.Spoken, said string) (*voiceCheck, tea.Cmd) {
+	state, c := m.voicePrompt(), m.voice.check
+	switch {
+	case c == nil || c.agent != m.voice.agentID:
+		c = nil
+	case c.whole && spoken.CallID != "" && spoken.Aside && c.said == said:
+		if state != nil && state.request.blockID == c.request {
+			return c, m.readVoiceAnswer(state, said, false) // now an unclear answer needs a word
+		}
+		return c, nil
+	case c.whole || !strings.Contains(said, c.said):
+		c = nil
+	}
+	if c == nil {
+		c = &voiceCheck{agent: m.voice.agentID}
+		m.voice.check = c
+	}
+	c.said, c.whole, c.heard, c.silent = said, true, m.voice.status.Heard, !spoken.Aside
+	var answer tea.Cmd
+	var q voicelink.Question
+	// Words that waited for a new connection can be older than the request.
+	if state != nil && state.request.blockID == m.voice.asked && spoken.Ago <= time.Since(m.voice.askedAt) {
+		// Their words can hold more than the answer, or no answer at all, so
+		// the agent gets them too. A no to the request is not a stop.
+		asker := m.askerName(state.request.agentID)
+		c.request, c.context = state.request.blockID, []string{prompt.VoiceDuringRequest(asker)}
+		q.Text, answer = state.request.spoken(asker), m.readVoiceAnswer(state, said, spoken.Aside && spoken.CallID == "")
+	}
+	if node := m.ws.AgentMgr().Node(c.agent); c.stopped || node == nil || !node.IsActive() {
+		return c, answer
+	}
+	return c, tea.Batch(answer, m.readVoiceStop(c, q))
+}
+
+// readVoiceStop asks a small model if the words of c stop the work.
+func (m *App) readVoiceStop(c *voiceCheck, q voicelink.Question) tea.Cmd {
 	host, ok := m.ws.(shellport.VoiceHost)
 	if !ok {
-		return m.sendSpeech(input)
+		return nil
 	}
-	msg := voiceStopMsg{target: m.currentStopTarget(m.voice.agentID), agent: m.voice.agentID, input: input}
-	q := voicelink.Question{Text: request, Work: cmp.Or(m.voice.work.Doing, "Work"), Heard: m.voice.status.Said, Said: said}
+	c.reading++
+	c.target = m.currentStopTarget(c.agent)
+	q.Heard, q.Said, q.Work = m.voice.status.Said, c.said, cmp.Or(m.voice.work.Doing, "Work")
 	if m.voice.work.Step != "" {
 		q.Work += ". Open step: " + m.voice.work.Step
 	}
@@ -586,46 +688,64 @@ func (m *App) readVoiceStop(input provider.UserInput, said, request string) tea.
 		ctx, cancel := context.WithTimeout(ctx, voiceStopTime)
 		defer cancel()
 		answer, err := host.ReadVoiceAnswer(ctx, q)
-		msg.stop = err == nil && answer.Stop
-		return msg
+		return voiceStopMsg{check: c, stop: err == nil && answer.Stop}
 	})
 }
 
-// applyVoiceStop sends the words. If they stop the work, it does that first,
-// and the words start a new turn when the run has ended.
+// applyVoiceStop stops the work if the words mean that, and sends them if they
+// are for the agent.
 func (m *App) applyVoiceStop(msg voiceStopMsg) tea.Cmd {
+	c := msg.check
+	c.reading--
 	// Their answer to a request can come first, and the turn goes on after it.
-	target := m.currentStopTarget(msg.agent)
-	if msg.stop && target.workspace == msg.target.workspace && target.turn == msg.target.turn && m.stopAgentRun(target) {
-		msg.input.ContextParts = append(msg.input.ContextParts, prompt.VoiceStopped)
-		m.voice.stopping = &msg
-		return nil
+	target := m.currentStopTarget(c.agent)
+	if msg.stop && !c.stopped && target.workspace == c.target.workspace && target.turn == c.target.turn {
+		c.stopped = m.stopAgentRun(target)
 	}
-	return m.sendCheckedSpeech(msg)
+	if c.whole {
+		return m.sendCheckedSpeech(c)
+	}
+	return m.checkSentence()
 }
 
 // speechAfterStop sends the words that stopped a run, once it has ended.
 func (m *App) speechAfterStop() tea.Cmd {
-	msg := m.voice.stopping
-	if msg == nil {
+	if m.voice.stopping == nil {
 		return nil
 	}
-	node := m.ws.AgentMgr().Node(msg.agent)
-	if node != nil && node.State != nil && (node.IsActive() || node.State.Cancelling) {
+	return m.sendCheckedSpeech(m.voice.stopping)
+}
+
+// sendCheckedSpeech gives the words to the agent when they are checked. Words
+// that stopped a run start a new turn when it has ended.
+func (m *App) sendCheckedSpeech(c *voiceCheck) tea.Cmd {
+	if c.input == nil || c.reading > 0 && !c.stopped {
 		return nil
 	}
 	m.voice.stopping = nil
-	if node == nil || msg.target.workspace != m.workspaces.switchGen.Load() {
-		return nil // the agent of these words is gone
+	input := *c.input
+	if c.stopped {
+		if c.silent {
+			// The agent needs some seconds to say what is half done.
+			c.silent = false
+			m.voice.post(func(c *voicecall.Call) { c.Report("I stopped.") })
+		}
+		node := m.ws.AgentMgr().Node(c.agent)
+		if node == nil || c.target.workspace != m.workspaces.switchGen.Load() {
+			return nil // the agent of these words is gone
+		}
+		if node.State != nil && (node.IsActive() || node.State.Cancelling) {
+			m.voice.stopping = c
+			return nil
+		}
+		input.ContextParts = append(input.ContextParts, prompt.VoiceStopped)
 	}
-	return m.sendCheckedSpeech(*msg)
-}
-
-func (m *App) sendCheckedSpeech(msg voiceStopMsg) tea.Cmd {
-	if m.voice.call != nil && m.voice.agentID == msg.agent {
-		return m.sendSpeech(msg.input)
+	c.input = nil
+	input.ContextParts = append(input.ContextParts, c.context...)
+	if m.voice.call != nil && m.voice.agentID == c.agent {
+		return m.sendSpeech(input)
 	}
-	return m.admitInput(msg.agent, msg.input, 0) // the call ended meanwhile
+	return m.admitInput(c.agent, input, 0) // the call ended meanwhile
 }
 
 // voiceWords are the words that can answer the request blockID.
@@ -639,6 +759,7 @@ type voiceAnswerMsg struct {
 	blockID string
 	reading uint64
 	answer  voicelink.Answer
+	aside   bool // answered by the live model, so no answer is no reason to ask again
 	err     error
 }
 
@@ -670,7 +791,7 @@ func (m *App) askerName(id string) string {
 // readVoiceAnswer finds out if said answers the request. A person can correct
 // themselves faster than the first answer is read, so a later reading takes all
 // the words that are not read yet, and only the last one counts.
-func (m *App) readVoiceAnswer(state *agentPromptState, said string) tea.Cmd {
+func (m *App) readVoiceAnswer(state *agentPromptState, said string, aside bool) tea.Cmd {
 	host, ok := m.ws.(shellport.VoiceHost)
 	if !ok {
 		return nil
@@ -679,7 +800,9 @@ func (m *App) readVoiceAnswer(state *agentPromptState, said string) tea.Cmd {
 	if v.unread.blockID != blockID {
 		v.unread = voiceWords{blockID: blockID}
 	}
-	v.unread.said = append(v.unread.said, said)
+	if n := len(v.unread.said); n == 0 || v.unread.said[n-1] != said {
+		v.unread.said = append(v.unread.said, said)
+	}
 	v.readings++
 	reading := v.readings
 	q := voicelink.Question{Text: state.request.spoken(m.askerName(state.request.agentID)), Heard: v.status.Said, Said: strings.Join(v.unread.said, "\n")}
@@ -694,7 +817,7 @@ func (m *App) readVoiceAnswer(state *agentPromptState, said string) tea.Cmd {
 	}
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		answer, err := host.ReadVoiceAnswer(ctx, q)
-		return voiceAnswerMsg{blockID: blockID, reading: reading, answer: answer, err: err}
+		return voiceAnswerMsg{blockID: blockID, reading: reading, answer: answer, aside: aside, err: err}
 	})
 }
 
@@ -717,6 +840,8 @@ func (m *App) applyVoiceAnswer(msg voiceAnswerMsg) {
 		m.resolveAgentQuestion(state.question, state.question.SpokenResult(msg.answer.Items), false)
 	case m.askerName(state.request.agentID) != "":
 		// They went on with their own agent. The request stays on the screen.
+	case msg.aside:
+		// The live model answered them, for example a remark. Do not ask again.
 	case msg.err != nil:
 		m.sayAgentPrompt("I could not understand your answer. ")
 	default:
@@ -760,11 +885,15 @@ func (r agentPromptRequest) spoken(name string) string {
 		var items []voicelink.Item
 		_ = json.Unmarshal([]byte(r.questionsJSON), &items)
 		var b strings.Builder
-		b.WriteString(has + " a question for you.")
+		b.WriteString(has)
+		b.WriteString(" a question for you.")
 		for _, item := range items {
-			b.WriteString(" " + item.Question)
+			b.WriteString(" ")
+			b.WriteString(item.Question)
 			if len(item.Options) > 0 {
-				b.WriteString(" The options are: " + strings.Join(item.Options, "; ") + ".")
+				b.WriteString(" The options are: ")
+				b.WriteString(strings.Join(item.Options, "; "))
+				b.WriteString(".")
 			}
 		}
 		return b.String()

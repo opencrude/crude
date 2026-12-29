@@ -100,6 +100,59 @@ func TestLiveSpeechEndsWithTheWordsNotTheTurn(t *testing.T) {
 	})
 }
 
+// The model said only "So," for "So, how is it going?", and the short file
+// counted as complete.
+func TestLiveSpeechAsksForTheEndOfAText(t *testing.T) {
+	const text = "So, how is it going in **room 5**?"
+	for _, c := range []struct {
+		name  string
+		stall bool // the turn stays open after the first word
+		words bool // the model says one word each time
+	}{{name: "the turn ends"}, {name: "the turn stalls", stall: true}, {name: "the end never comes", words: true}} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var asked []string
+				script := func(n *narrator, text string) {
+					asked = append(asked, text)
+					switch {
+					case len(asked) == 1 || c.words:
+						n.speak(strings.Fields(text)[0])
+					default:
+						n.speak(text)
+					}
+					if c.stall {
+						n.sound(5*time.Second, 0)
+						return
+					}
+					n.sound(100*time.Millisecond, 0)
+					if len(asked) == 2 && !c.words {
+						// Its captions can lack a word, but not the transcript.
+						n.events <- Event{Kind: EventSaid, Text: text, Final: true, Replace: true}
+					}
+					n.events <- Event{Kind: EventReplyDone}
+				}
+				u, _ := narrators(script, script)
+				defer u.Close()
+				var sound int
+				err := u.Say(t.Context(), text, func(s []int16, _ int) error { sound += len(s); return nil })
+				if c.words {
+					if !errors.Is(err, errVoiceEnd) {
+						t.Fatalf("a text without its end counts as read: %v", err)
+					}
+					return
+				}
+				if err != nil || len(asked) != 2 || asked[1] != "how is it going in **room 5**?" {
+					t.Fatalf("asked %q: %v", asked, err)
+				}
+				if got := time.Duration(sound) * time.Second / audio.LinkRate; got < 2*time.Second || got > 3*time.Second {
+					t.Errorf("%v of sound, want both parts", got)
+				}
+				time.Sleep(6 * time.Second)
+			})
+		})
+	}
+}
+
 func TestLiveSpeechKeepsAPauseInsideTheText(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		u, _ := narrators(func(n *narrator, text string) {

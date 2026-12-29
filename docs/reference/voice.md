@@ -74,6 +74,15 @@ noise alone does not discard the answer. A confirmed interruption stops
 playback. The shell reports how much of this reply reached the device,
 not the opening cue or the reply before it.
 
+After an interruption, the rest of the cut answer can still arrive. It stays
+silent and does not go into the chat. The next answer often starts before the
+last caption of the person, so a caption alone does not decide
+(`spokenReply.newAnswer`). A pause of 300 ms in the received sound, or a gap of
+more than 800 ms on the clock of the service, separates the two. A slow network
+does not count as a pause. The final caption of the service can span both
+answers. Then the chat keeps only the words that were played. A space in a
+caption is no speech and interrupts nothing.
+
 Work reports wait for 700 ms of quiet. After a false interruption, replay
 a report cut in its first two seconds. Later, use completed spoken sentences
 to find where to resume. New words and **Hush** take precedence. After
@@ -317,7 +326,8 @@ rules, for at most two minutes. The microphone stays open, and the shell shows
   gets it in order and at normal speed: a faster upload lost words on a real
   call. A request that was handed over does not go out again.
 - `Call.Ago` tells how old such words are. Words from before a permission
-  request do not answer it. Words after it do, as always.
+  request do not answer it. Words after it do, as always. The core measures the
+  age, so the time in the queue of the microphone is not in it.
 - If more than 30 seconds are lost, the voice asks for that part again
   (`prompt.VoiceWordsLost`).
 - `voice.Lost` decides. The proof is on permanence: a refused account, a
@@ -325,11 +335,13 @@ rules, for at most two minutes. The microphone stays open, and the shell shows
 
 ### What the voice knows about the work
 
-The shell supplies the work state, what it waits for and the open plan step
-(`App.tellVoiceWork`, `prompt.VoiceWork`). It sends the opening state and
+The shell supplies the work state, what it waits for and the steps of the
+plan with their state (`App.tellVoiceWork`, `prompt.VoiceWork`). So the voice
+itself can answer "what is still open?". It sends the opening state and
 checks for changes on turn transitions and once a second during a live
-call. Other changes go at most once every six seconds. This is context,
-not a spoken report. A cancelled step does not count as completed work.
+call. A new action goes at most once every six seconds, and the plan only when
+it changes. A new connection gets all of it again. This is context, not a
+spoken report. A step that is left out does not count as completed work.
 
 From the first spoken request to the end of the call, the voice also says
 each message that the agent writes (`voiceFeature.unspoken`):
@@ -359,11 +371,23 @@ each message that the agent writes (`voiceFeature.unspoken`):
 A running agent takes new words only between two of its steps. One step can
 take a minute and edit files. So while the agent works, the Errand model first
 reads the words (`prompt.VoiceStopSystem`, at most eight seconds). If they stop
-or hold the work, Crude stops the run at once as the Stop button does. The
-words then start a new turn, in which the agent says what is changed and what
-is half done, and waits. All other words go to the running work. The same check
-runs while an approval or a question waits: a no refuses only that request, and
-a stop ends the run. See `TestVoiceStopsTheWork` and
+or hold the work, Crude stops the run at once as the Stop button does, and the
+voice says "I stopped". The words then start a new turn, in which the agent says
+what is changed and what is half done, and waits. All other words go to the
+running work. The same check runs while an approval or a question waits: a no
+refuses only that request, and a stop ends the run.
+
+- The check starts with the first finished sentence of a person who still
+  speaks (`App.checkSentence`). `Question.Open` then tells the model that more
+  words follow: "stop" stops, and a lone "wait" does not. An unfinished turn
+  never starts work.
+- The live model answers some words by itself, and those never become a
+  request. The core sends them as `Down.Aside` when that answer begins. They get
+  the same check, and they can answer an open request. A remark changes nothing,
+  and the voice does not ask again. If the live model then hands the words over,
+  `Call.Aside` is true and they are not checked twice.
+
+See `TestVoiceStopsTheWork`, `TestWordsThatTheVoiceAnswersStillCount` and
 `TestVoiceStopsWorkThatWaitsForApproval`.
 
 ### One voice for several agents
@@ -448,8 +472,10 @@ There is no speech endpoint. `agent/voice/livespeech.go` reads text aloud over
 a call: the model decides when to speak, so each text is a direct request to
 read it (`prompt.VoiceReadNow`). A text ends when its last words were said and a
 short silence follows, not with the end of the turn about two seconds later.
-A text that stays silent is asked once more on a new call. An interruption
-closes the call, or the model would go on with the old words.
+A text that stays silent is asked once more on a new call. If the model leaves
+out the end, Crude asks for the rest, and after three requests it reports the
+problem: a short file never counts as complete. An interruption closes the call,
+or the model would go on with the old words.
 
 Dictation posts one file to `/backend-api/transcribe`. It has no model choice.
 

@@ -124,6 +124,8 @@ type Event struct {
 	// Saved comes with EventLost. Close it when the words before the loss are
 	// in the conversation: the next connection starts from there.
 	Saved chan struct{}
+
+	startMS, endMS int // optional service clock for one output caption fragment
 }
 
 // startupHistory limits only the voice service's view. The complete chat

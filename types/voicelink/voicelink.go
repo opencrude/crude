@@ -126,6 +126,9 @@ type Down struct {
 	// Call asks the shell to hand a request to the agent and answer with
 	// Up.CallID and Up.Output.
 	Call *Call `json:"call,omitempty"`
+	// Aside is what the person said and the speech model starts to answer by
+	// itself. It asks for no work, but it can stop work. A Call can follow.
+	Aside string `json:"aside,omitempty"`
 	// Saved is the file that listen wrote.
 	Saved *Saved `json:"saved,omitempty"`
 	// Spoken means all text up to the last Flush was spoken.
@@ -181,6 +184,8 @@ type Call struct {
 	History []Line `json:"history,omitempty"`
 	// Voice is a session reference to the caller's audio, never the reply.
 	Voice string `json:"voice,omitempty"`
+	// Aside means that Down.Aside brought the words of Request before.
+	Aside bool `json:"aside,omitempty"`
 }
 
 // Link is the shell's end of a voice stream. Send and Recv may run on

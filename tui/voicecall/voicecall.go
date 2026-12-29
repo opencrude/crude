@@ -48,6 +48,9 @@ type Spoken struct {
 	Voice string
 	// Ago is the age of words that waited for a new connection.
 	Ago time.Duration
+	// Aside means that the live model answers them by itself. With a CallID
+	// they came as an aside before.
+	Aside bool
 }
 
 // Status is what the person sees of a call.
@@ -56,10 +59,12 @@ type Status struct {
 	Ready    voicelink.Ready
 	State    string
 	// Heard is the person's words of the current turn; Said the speech
-	// model's words of its current reply.
-	Heard  string
-	Said   string
-	Notice string
+	// model's words of its current reply. HeardDone means that no more words
+	// come for Heard.
+	Heard     string
+	HeardDone bool
+	Said      string
+	Notice    string
 	// Turn is true while the microphone sends what the person says. With push
 	// to talk it is false from End turn until the reply ends.
 	Turn bool
@@ -108,9 +113,9 @@ type Call struct {
 	spoke   bool   // the person's turn has speech
 	length  int    // samples of the person's turn
 	turn    uint64 // counts turn changes, so a late reply opens no old one
-	// heardDone and saidDone mark a finished turn: its words stay shown
-	// until the next turn starts.
-	heardDone, saidDone bool
+	// saidDone marks a finished reply: its words stay shown until the next
+	// one starts.
+	saidDone bool
 }
 
 // Start opens the stream and, once the core says what runs the activity,
@@ -290,7 +295,7 @@ func (c *Call) handle(m voicelink.Down) error {
 		c.status.State = m.State
 	}
 	if m.State == voicelink.StateReconnecting {
-		c.heardDone, c.saidDone = true, true // the next connection starts new captions
+		c.status.HeardDone, c.saidDone = true, true // the next connection starts new captions
 	}
 	if m.Notice != "" {
 		c.status.Notice = m.Notice
@@ -300,7 +305,7 @@ func (c *Call) handle(m voicelink.Down) error {
 	}
 	var spoken Spoken
 	if m.Heard != nil {
-		c.status.Heard, c.heardDone = merge(c.status.Heard, c.heardDone, *m.Heard)
+		c.status.Heard, c.status.HeardDone = merge(c.status.Heard, c.status.HeardDone, *m.Heard)
 		// A caption is not a request. Only dictation and listen jobs
 		// consume it directly; both conversation engines use Down.Call.
 		if m.Heard.Final {
@@ -316,7 +321,10 @@ func (c *Call) handle(m voicelink.Down) error {
 		c.status.Said, c.saidDone = merge(c.status.Said, c.saidDone, *m.Said)
 	}
 	if m.Call != nil {
-		spoken = Spoken{Text: m.Call.Request, CallID: m.Call.CallID, History: m.Call.History, Voice: m.Call.Voice, Ago: m.Call.Ago}
+		spoken = Spoken{Text: m.Call.Request, CallID: m.Call.CallID, History: m.Call.History, Voice: m.Call.Voice, Ago: m.Call.Ago, Aside: m.Call.Aside}
+	}
+	if m.Aside != "" {
+		spoken = Spoken{Text: m.Aside, Aside: true}
 	}
 	if c.manual() && !c.status.Turn {
 		realtime := c.status.Ready.Engine == voicelink.EngineRealtime

@@ -3,6 +3,7 @@ package voice
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,13 +28,20 @@ const (
 	// said and a short silence follows, or after a long silence.
 	liveQuiet = 300 * time.Millisecond
 	livePause = 1500 * time.Millisecond
+	// liveStall is that silence when words of the text are still missing.
+	liveStall = 4 * time.Second
+	// liveAsks is how often the model is asked for the end of one text.
+	liveAsks = 3
 	// liveTail is the silence that stays after a text, as between sentences.
 	liveTail = 200 * time.Millisecond
 	// liveFloor is the level below which a frame is silence, in dBFS.
 	liveFloor = -60
 )
 
-var errVoiceSilent = errors.New("the voice did not read the text")
+var (
+	errVoiceSilent = errors.New("the voice did not read the text")
+	errVoiceEnd    = errors.New("the voice did not read the end of the text")
+)
 
 type liveUtterances struct {
 	converse func(context.Context, ConversationConfig) (Conversation, error)
@@ -105,16 +113,40 @@ func (u *liveUtterances) Say(ctx context.Context, text string, sink Sink) error 
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	for _, part := range liveParts(text) {
-		err := u.read(ctx, part, sink)
-		if errors.Is(err, errVoiceSilent) {
-			// Nothing was heard, so asking again cannot repeat words.
-			err = u.read(ctx, part, sink)
-		}
-		if err != nil {
-			return err
+		silent := false
+		for asks := 0; part != ""; asks++ {
+			if asks == liveAsks {
+				return errVoiceEnd
+			}
+			rest, err := u.read(ctx, part, sink)
+			if errors.Is(err, errVoiceSilent) && !silent {
+				// Nothing was heard, so asking again cannot repeat words.
+				silent = true
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			part = rest
 		}
 	}
 	return nil
+}
+
+// unread returns the end of text that the model did not say. It is empty when
+// the words differ from the text, for example a number that is read as words.
+func unread(text, said string) string {
+	heard := letters(said)
+	if want := letters(text); len(heard) == 0 || len(heard) >= len(want) || !slices.Equal(want[:len(heard)], heard) {
+		return ""
+	}
+	n := len(heard)
+	return strings.TrimSpace(strings.TrimLeftFunc(text, func(r rune) bool {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			n--
+		}
+		return n >= 0
+	}))
 }
 
 func liveParts(text string) []string {
@@ -125,9 +157,9 @@ func liveParts(text string) []string {
 	return SplitText(text, limit)
 }
 
-// read speaks one part. A call that did not finish it is closed: the model
-// would go on with the old words.
-func (u *liveUtterances) read(ctx context.Context, text string, sink Sink) (err error) {
+// read speaks one part and returns the end that the model left out. A call
+// that did not finish is closed: the model would go on with the old words.
+func (u *liveUtterances) read(ctx context.Context, text string, sink Sink) (rest string, err error) {
 	defer func() {
 		if err != nil {
 			_ = u.hangUp()
@@ -135,11 +167,11 @@ func (u *liveUtterances) read(ctx context.Context, text string, sink Sink) (err 
 	}()
 	if u.conv == nil {
 		if err := u.open(ctx); err != nil {
-			return err
+			return "", err
 		}
 	}
 	if err := u.conv.Tell(prompt.VoiceReadNow(text)); err != nil {
-		return errVoiceSilent // the call ended since the last text
+		return "", errVoiceSilent // the call ended since the last text
 	}
 	want := letters(text)
 	var said strings.Builder
@@ -150,30 +182,33 @@ func (u *liveUtterances) read(ctx context.Context, text string, sink Sink) (err 
 	for {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return "", ctx.Err()
 		case <-start.C:
 			if !started {
-				return errVoiceSilent
+				return "", errVoiceSilent
 			}
 		case e, ok := <-u.conv.Events():
 			if !ok || e.Kind == EventClosed {
 				if !started {
-					return errVoiceSilent
+					return "", errVoiceSilent
 				}
-				return errors.New("the voice call closed")
+				return "", errors.New("the voice call closed")
 			}
 			switch e.Kind {
 			case EventError:
-				return e.Err
+				return "", e.Err
 			case EventSaid:
-				if !e.Final {
+				if e.Final && u.owed == 0 {
+					said.Reset() // the whole transcript of this text
+				}
+				if !e.Final || u.owed == 0 {
 					said.WriteString(e.Text)
 				}
 			case EventReplyDone:
 				if u.owed > 0 {
 					u.owed-- // the turn of an earlier text
 				} else if started {
-					return sinkTail(sink, held)
+					return unread(text, said.String()), sinkTail(sink, held)
 				}
 			case EventAudio:
 				if audio.Level(e.Audio) < liveFloor {
@@ -183,14 +218,20 @@ func (u *liveUtterances) read(ctx context.Context, text string, sink Sink) (err 
 					held = append(held, e.Audio...)
 					quiet := time.Duration(len(held)) * time.Second / audio.LinkRate
 					if quiet >= livePause || quiet >= liveQuiet && len(letters(said.String())) >= len(want) {
-						u.owed++
-						return sinkTail(sink, held)
+						rest := unread(text, said.String())
+						if rest == "" {
+							u.owed++
+							return "", sinkTail(sink, held)
+						}
+						if quiet >= liveStall {
+							return rest, errors.Join(sinkTail(sink, held), u.hangUp())
+						}
 					}
 					continue
 				}
 				started = true
 				if err := sink(append(held, e.Audio...), audio.LinkRate); err != nil {
-					return err
+					return "", err
 				}
 				held = nil
 			}

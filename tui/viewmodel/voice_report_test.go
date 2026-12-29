@@ -27,6 +27,7 @@ import (
 	"crude/tui/voicecall"
 	"crude/types/setting"
 	"crude/workspace"
+	"crude/workspace/agentstate"
 )
 
 // voiceService is a live speech service that says all it is told.
@@ -34,6 +35,31 @@ type voiceService struct {
 	mu    sync.Mutex
 	told  []string
 	ready chan *websocket.Conn
+	conn  *websocket.Conn
+}
+
+// hears sends the caption of a person who still speaks.
+func (s *voiceService) hears(t *testing.T, id, words string) {
+	t.Helper()
+	frame := fmt.Sprintf(`{"type":"conversation.item.input_audio_transcription.delta","item_id":%q,"delta":%q}`, id, words)
+	if err := s.conn.Write(t.Context(), websocket.MessageText, []byte(frame)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// answers sends words of the person that the speech model answers by itself.
+func (s *voiceService) answers(t *testing.T, id, words, reply string) {
+	t.Helper()
+	for _, frame := range []string{
+		fmt.Sprintf(`{"type":"conversation.item.input_audio_transcription.completed","item_id":%q,"transcript":%q}`, id, words),
+		`{"type":"response.created"}`,
+		fmt.Sprintf(`{"type":"response.output_audio_transcript.done","item_id":"","transcript":%q}`, reply),
+		`{"type":"response.done"}`,
+	} {
+		if err := s.conn.Write(t.Context(), websocket.MessageText, []byte(frame)); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func (s *voiceService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -123,6 +149,7 @@ func liveCallOn(t *testing.T, root string, wire providersim.Wire, standard strin
 	t.Cleanup(m.stopVoice)
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return m.voice.call != nil && len(service.ready) > 0 })
 	c, turn := <-service.ready, 0
+	service.conn = c
 	return shell, id, service, func(words string) {
 		t.Helper()
 		turn++
@@ -221,6 +248,84 @@ func TestVoiceDoesNotWaitForTheNextStep(t *testing.T) {
 	}
 	if lost := service.with("no reply to read"); len(lost) != 0 {
 		t.Errorf("a false problem was spoken: %q", lost)
+	}
+}
+
+// The live model answers some words by itself. A stop or an approval in them
+// still counts. A remark changes nothing, and the voice does not ask again.
+func TestWordsThatTheVoiceAnswersStillCount(t *testing.T) {
+	for _, c := range []struct {
+		name, words string
+		approval    bool
+		stop        bool
+		choice      string
+		runs        string
+	}{
+		{name: "stop", words: "Wait, read nothing else. Only say cobalt.", stop: true},
+		{name: "remark", words: "My cat walks over the keyboard."},
+		{name: "yes", words: "Sure, that is fine.", approval: true, choice: "allow", runs: "ran"},
+		{name: "remark while it asks", words: "My cat walks over the keyboard.", approval: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "check.sh"), []byte("echo ran >> count.txt\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			work := providersim.NewGate()
+			defer work.Release()
+			var calls, stops, answers atomic.Int32
+			shell, id, service, say := liveCall(t, root, func(r providersim.Request) providersim.Turn {
+				if asksForStop(r) {
+					stops.Add(1)
+					return simulatedAnswer(fmt.Sprintf(`{"stop":%v}`, c.stop))
+				}
+				if turn, ok := readsAnswer(r, c.choice); ok {
+					answers.Add(1)
+					return turn
+				}
+				if c.approval && calls.Add(1) == 1 {
+					return simulatedCalls(providersim.ToolCall{ID: "check", Name: "execute_command", Arguments: `{"command":"bash check.sh"}`})
+				}
+				if c.approval {
+					return simulatedAnswer("The check ended.")
+				}
+				calls.Add(1)
+				return simulatedAnswer("The fix is ready.").WithGate(work)
+			})
+			m := shell.app
+			node := func() *agentstate.Node { return m.ws.AgentMgr().Node(id) }
+			until := func(fn func() bool) { t.Helper(); remoteJourneyUntil(t, []remoteJourneyShell{shell}, fn) }
+			say("Do the work.")
+			until(func() bool { return node().IsActive() && calls.Load() == 1 })
+			if c.approval {
+				until(func() bool { return len(m.agents.prompts) == 1 && len(service.with("I need your approval.")) == 1 })
+			}
+			service.answers(t, "aside", c.words, "Cobalt.")
+			until(func() bool { return stops.Load() == 1 && (!c.approval || answers.Load() == 1) })
+			switch {
+			case c.stop:
+				until(func() bool { return !node().IsActive() })
+			case c.choice != "":
+				until(func() bool { return len(m.agents.prompts) == 0 && !node().IsActive() })
+			case c.approval:
+				settled := time.Now().Add(500 * time.Millisecond)
+				until(func() bool { return time.Now().After(settled) })
+				if len(m.agents.prompts) != 1 || len(service.with("your approval")) != 1 {
+					t.Error("a remark answered the request or made the voice ask again")
+				}
+			default:
+				work.Release()
+				until(func() bool { return len(service.with("The fix is ready.")) == 1 })
+			}
+			if want := int32(1); !c.approval && calls.Load() != want {
+				t.Errorf("the words started %d turns", calls.Load())
+			}
+			data, _ := os.ReadFile(filepath.Join(root, "count.txt"))
+			if got := strings.TrimSpace(string(data)); got != c.runs {
+				t.Errorf("the command result is %q, want %q", got, c.runs)
+			}
+		})
 	}
 }
 
@@ -607,8 +712,8 @@ func asksForStop(r providersim.Request) bool { return strings.Contains(allText(r
 // its command does not run, and the agent then answers the words. Other words
 // reach the running work and do not end it.
 func TestVoiceStopsTheWork(t *testing.T) {
-	for _, stop := range []bool{true, false} {
-		t.Run(strconv.FormatBool(stop), func(t *testing.T) {
+	for name, stop := range map[string]bool{"stop": true, "stop while they still speak": true, "other words": false} {
+		t.Run(name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
 			root := t.TempDir()
 			if err := os.WriteFile(filepath.Join(root, "check.sh"), []byte("echo ran >> count.txt\n"), 0o600); err != nil {
@@ -616,7 +721,7 @@ func TestVoiceStopsTheWork(t *testing.T) {
 			}
 			words := "Also look at the title."
 			if stop {
-				words = "Whoa, hands off for a moment."
+				words = "Whoa, hands off for a moment. I must read this."
 			}
 			step := providersim.NewGate()
 			defer step.Release()
@@ -637,15 +742,27 @@ func TestVoiceStopsTheWork(t *testing.T) {
 			m.ws.SetYoloForAgent(id, true)
 			lab := &voiceAgentLab{t: t, shell: shell, app: m, id: id}
 			say("Run the check.")
-			lab.until("the long step", func() bool { return calls.Load() == 1 && m.ws.AgentMgr().Node(id).IsActive() && !m.voice.pending })
-			generation := m.ws.AgentMgr().Node(id).State.TurnIdentity.Generation
+			// The model can get the request before the shell hears of the turn.
+			var generation uint64
+			lab.until("the long step", func() bool {
+				node := m.ws.AgentMgr().Node(id)
+				generation = node.State.TurnIdentity.Generation
+				return calls.Load() == 1 && node.IsActive() && generation != 0 && !m.voice.pending
+			})
+			if strings.Contains(name, "speak") {
+				service.hears(t, "said-2", "Whoa, hands off for a moment. I must")
+				lab.until("the stop", func() bool { return !m.ws.AgentMgr().Node(id).IsActive() })
+				if calls.Load() != 1 {
+					t.Fatal("an unfinished sentence started work")
+				}
+			}
 			say(words)
 			if stop {
 				lab.until("the new turn", func() bool { return calls.Load() == 2 })
 			} else {
 				lab.until("the receipt", func() bool { return !m.voice.pending && m.voice.submission == 2 })
-				if calls.Load() != 1 || m.ws.AgentMgr().Node(id).State.TurnIdentity.Generation != generation {
-					t.Fatal("other words ended the work")
+				if now := m.ws.AgentMgr().Node(id).State.TurnIdentity.Generation; calls.Load() != 1 || now != generation {
+					t.Fatalf("other words ended the work: %d requests, turn %d was %d", calls.Load(), now, generation)
 				}
 			}
 			step.Release()
@@ -655,6 +772,9 @@ func TestVoiceStopsTheWork(t *testing.T) {
 			_, err := os.Stat(filepath.Join(root, "count.txt"))
 			if ran := err == nil; ran == stop {
 				t.Errorf("the command of the step ran: %v", ran)
+			}
+			if told := len(service.with("I stopped.")) == 1; told != stop {
+				t.Errorf("the voice said that the work stopped: %v", told)
 			}
 			text, _ := last.Load().(string)
 			if strings.Count(text, words) != 1 || strings.Contains(text, "stopped your work") != stop {

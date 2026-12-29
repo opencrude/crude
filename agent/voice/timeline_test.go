@@ -25,7 +25,7 @@ type talkTrace struct {
 	up                            chan voicelink.Up
 	calls                         []*voicelink.Call
 	submitted                     time.Time
-	notices, spoken               []string
+	notices, spoken, asides       []string
 	mu                            sync.Mutex
 	outgoing                      []map[string]any
 	frames, interruptions, pauses int
@@ -59,6 +59,9 @@ func startTrace(t *testing.T, opts TranscriptionOptions) *talkTrace {
 			}
 			if m.Notice != "" {
 				s.notices = append(s.notices, m.Notice)
+			}
+			if m.Aside != "" {
+				s.asides = append(s.asides, m.Aside)
 			}
 			if m.Said != nil {
 				s.spoken = append(s.spoken, m.Said.Text)
@@ -813,6 +816,46 @@ func TestTalkCrossedTurns(t *testing.T) {
 		advance(time.Second)
 		if s.frames != 2 || len(*saved) != 4 || (*saved)[3].Text != "Five dollars." {
 			s.t.Fatalf("clipped the new answer: %d frames, %+v", s.frames, *saved)
+		}
+	})
+	run("words-it-answers-go-out-when-the-reply-begins", func(s *talkTrace, saved *[]voicelink.Line) {
+		s.final("", "Stop. Do not touch anything.")
+		advance(time.Second)
+		if len(s.asides) != 0 {
+			s.t.Fatalf("sent %q before the voice answers", s.asides)
+		}
+		s.output("Okay, I stopped.")
+		if want := []string{"Stop. Do not touch anything."}; !slices.Equal(s.asides, want) || len(*saved) != 0 {
+			s.t.Fatalf("sent %q during the reply, saved %+v", s.asides, *saved)
+		}
+		s.event(Event{Kind: EventReplyDone})
+		advance(time.Second)
+		if len(s.asides) != 1 || len(s.calls) != 0 || len(*saved) != 2 {
+			s.t.Fatalf("sent %q, calls %d, saved %+v", s.asides, len(s.calls), *saved)
+		}
+	})
+	run("words-with-an-acknowledgment-are-marked-in-the-call", func(s *talkTrace, _ *[]voicelink.Line) {
+		s.final("one", "Run the tests.")
+		s.output("Let me check.")
+		s.delegate("work-one")
+		advance(time.Second)
+		if len(s.asides) != 1 || len(s.calls) != 1 || !s.calls[0].Aside {
+			s.t.Fatalf("sent %q and calls %+v", s.asides, s.calls)
+		}
+		s.accepted()
+		s.request("two", "Also the lint.")
+		advance(time.Second)
+		if len(s.asides) != 1 || len(s.calls) != 2 || s.calls[1].Aside {
+			s.t.Fatalf("sent %q and calls %+v", s.asides, s.calls)
+		}
+	})
+	run("a-lone-dash-is-no-reply", func(s *talkTrace, saved *[]voicelink.Line) {
+		s.final("", "I use twelve groups in the search.")
+		s.event(Event{Kind: EventSaid, Text: "—", Final: true, Replace: true})
+		s.event(Event{Kind: EventReplyDone})
+		advance(time.Second)
+		if want := []voicelink.Line{{Text: "I use twelve groups in the search."}}; !slices.Equal(*saved, want) {
+			s.t.Fatalf("the chat got %+v", *saved)
 		}
 	})
 	run("previous-final-arrives-after-followup", func(s *talkTrace, saved *[]voicelink.Line) {

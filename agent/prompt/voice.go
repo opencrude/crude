@@ -1,9 +1,10 @@
 package prompt
 
 import (
-	"fmt"
 	"strings"
 	"time"
+
+	"crude/types/activity"
 )
 
 // Voice prompts. Speech services that are general speech models (realtime
@@ -146,7 +147,7 @@ func VoiceTyped(text string) string {
 // a reply. The live model otherwise fills a question about it from the topic.
 // It has no clock either, and asks the agent for the day.
 func VoiceAgentProgress(state string, started, now time.Time) string {
-	return "Your clock shows " + now.Format("Monday, 2 January 2006, 15:04") + ". This call started at " + started.Format("15:04") + ". The state of your work now, for context only. It replaces every earlier state. Stay silent. " +
+	return "Your clock shows " + now.Format("Monday, 2 January 2006, 15:04") + ". This call started at " + started.Format("15:04") + ". The state of your work now, for context only. It replaces every earlier state. A plan stays true until a new one comes. Stay silent. " +
 		"If the person asks what you do or how far you are, say only what this proves: " + state
 }
 
@@ -155,14 +156,36 @@ type VoiceWork struct {
 	Active bool
 	// Waits names what the work needs from the person, or is empty.
 	Waits string
-	// Doing is the current action, Step the open step of the plan.
-	// Skipped and cancelled steps are not completed work.
-	Doing, Step                     string
-	Done, Skipped, Cancelled, Total int
+	// Doing is the current action, Step the open step of the plan, and Plan
+	// all its steps as VoicePlan writes them.
+	Doing, Step, Plan string
 }
 
-// String is the state in facts. It never says more than the shell knows.
-func (w VoiceWork) String() string {
+// VoicePlan lists the steps of a plan by their state, so that the voice can
+// say what is done and what is open without asking the agent.
+func VoicePlan(steps []activity.Step) string {
+	groups := []struct{ name, states string }{
+		{"Done", "completed"}, {"Now", "in_progress"}, {"Not started", "pending"}, {"Blocked", "blocked failed"}, {"Left out", "skipped cancelled"},
+	}
+	var b strings.Builder
+	for _, group := range groups {
+		var names []string
+		for _, step := range steps {
+			if strings.Contains(group.states, step.Status) {
+				name := []rune(step.Text)
+				names = append(names, string(name[:min(len(name), 120)]))
+			}
+		}
+		if len(names) != 0 {
+			writeAll(&b, " ", group.name, ": ", xmlBody(strings.Join(names, "; ")), ".")
+		}
+	}
+	return b.String()
+}
+
+// Since is the state in facts, with the plan if last did not have the same.
+// It never says more than the shell knows.
+func (w VoiceWork) Since(last VoiceWork) string {
 	var b strings.Builder
 	switch {
 	case w.Waits != "":
@@ -175,19 +198,12 @@ func (w VoiceWork) String() string {
 	if w.Active && w.Waits == "" && w.Doing != "" {
 		writeAll(&b, " Action: ", xmlBody(w.Doing), ".")
 	}
-	if w.Total > 0 && w.Done >= w.Total {
-		fmt.Fprintf(&b, " All %d steps of the task are done.", w.Total)
-	} else if w.Total > 0 {
-		fmt.Fprintf(&b, " The plan has %d of %d steps done.", w.Done, w.Total)
-		if w.Skipped > 0 {
-			fmt.Fprintf(&b, " Skipped: %d.", w.Skipped)
-		}
-		if w.Cancelled > 0 {
-			fmt.Fprintf(&b, " Cancelled: %d.", w.Cancelled)
-		}
-		if w.Step != "" {
-			writeAll(&b, " Open step: ", xmlBody(w.Step), ".")
-		}
+	switch w.Plan {
+	case last.Plan:
+	case "":
+		b.WriteString(" The plan is closed.")
+	default:
+		writeAll(&b, " Your plan now.", w.Plan)
 	}
 	return b.String()
 }

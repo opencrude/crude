@@ -26,11 +26,12 @@ const VoiceStopSystem = `A person talks with a coding agent by voice while the a
 
 Return {"stop":true} when they want that work to end, pause or wait now, also for a moment, or when they want nothing changed until they say so.
 Return {"stop":false} for everything else: a question, a remark, a new or changed task, another order of the tasks, a task to leave out that does not run now, words that only stop the speech, words to somebody else, or a request to go on.
+If "open" is true, they still speak and "said" is only the start. Then return {"stop":true} only if these words end or pause the work whatever comes next. A lone "wait", "no" or "hold on" can be the start of a question or a remark.
 
 Return only the JSON object.`
 
 // VoiceStopped goes with spoken words that stopped the work.
-const VoiceStopped = "With these words they stopped your work, and Crude ended the run. Do not go on with it until they ask. First tell them in one or two sentences what you had changed and what is only half done. Read the project state if you do not know it, but change nothing. Then answer what else they said."
+const VoiceStopped = "With these words they stopped your work, and Crude ended the run. They heard already that you stopped. Do not go on with it until they ask. First tell them in one or two sentences what you had changed and what is only half done. Read the project state if you do not know it, but change nothing. Then answer what else they said."
 
 // VoiceAnswerRequest writes the request and the words for VoiceAnswerSystem.
 func VoiceAnswerRequest(question any) string {

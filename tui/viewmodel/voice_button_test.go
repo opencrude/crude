@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/internal/audiodevice"
@@ -389,8 +390,17 @@ func TestLiveVoiceKnowsWhetherWorkRuns(t *testing.T) {
 		state.Running = step.running
 		now = now.Add(step.after)
 		m.tellVoiceWork(now)
-		if got := m.voice.work.String(); len(commands.pending) != step.told || !strings.HasPrefix(got, step.want) {
+		if got := m.voice.work.Since(prompt.VoiceWork{}); len(commands.pending) != step.told || !strings.HasPrefix(got, step.want) {
 			t.Fatalf("step %d: told %d times, last %q; want %d and %q", i, len(commands.pending), got, step.told, step.want)
 		}
+	}
+	// A new connection knows nothing, so it gets the state again.
+	status := m.voice.status
+	for _, state := range []string{voicelink.StateReconnecting, voicelink.StateListening} {
+		status.State = state
+		m.applyVoiceStatus(voiceStatusMsg{seq: 4, call: call, status: status})
+	}
+	if m.tellVoiceWork(now); len(commands.pending) != 4 {
+		t.Fatalf("told %d times after a reconnect, want 4", len(commands.pending))
 	}
 }

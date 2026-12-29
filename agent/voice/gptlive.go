@@ -72,8 +72,10 @@ func (r *realtime) appendContext(ctx context.Context, id, channel, text string) 
 }
 
 type liveEvent struct {
-	Type string `json:"type"`
-	Item struct {
+	StartMS int    `json:"start_ms"`
+	EndMS   int    `json:"end_ms"`
+	Type    string `json:"type"`
+	Item    struct {
 		ID      string `json:"id"`
 		Type    string `json:"type"`
 		Target  string `json:"target"`
@@ -99,7 +101,7 @@ func (r *realtime) handleLive(data []byte) {
 	case "input_transcript.added":
 		r.emit(Event{Kind: EventHeard, Text: e.Item.Text})
 	case "output_transcript.added":
-		r.emit(Event{Kind: EventSaid, Text: e.Item.Text})
+		r.emit(Event{Kind: EventSaid, Text: e.Item.Text, startMS: e.StartMS, endMS: e.EndMS})
 	case "turn.done":
 		if e.Turn.Role != "user" && e.Turn.Role != "assistant" {
 			return
