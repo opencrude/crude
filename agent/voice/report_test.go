@@ -341,3 +341,50 @@ func TestReportIsAskedForOnceMore(t *testing.T) {
 		})
 	}
 }
+
+// A live service ended its turn between two words of a report and said the
+// rest in a new one. The person hears all of it, and the chat has the report
+// already.
+func TestReportThatTheServiceSplitsIsHeardWhole(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var saved []string
+		s := startTrace(t, TranscriptionOptions{Record: func(_ context.Context, lines []voicelink.Line, _ string) error {
+			for _, line := range lines {
+				saved = append(saved, strings.TrimSpace(line.Text))
+			}
+			return nil
+		}})
+		defer s.stop()
+		s.request("", "Why?")
+		advance(time.Second)
+		s.accepted()
+		s.command(voicelink.Up{Interim: "It takes more than one byte."})
+		advance(time.Second)
+		s.event(Event{Kind: EventSaid, Text: "It takes more than"})
+		s.event(Event{Kind: EventAudio, Audio: sine(480)})
+		s.event(Event{Kind: EventSaid, Text: "It takes more than", Final: true, Replace: true})
+		s.event(Event{Kind: EventReplyDone})
+		s.command(voicelink.Up{Interim: "I fix it now."})
+		advance(200 * time.Millisecond)
+		s.event(Event{Kind: EventAudio, Audio: sine(480)}) // before its caption
+		s.event(Event{Kind: EventSaid, Text: " one"})
+		s.final("", "")
+		s.event(Event{Kind: EventSaid, Text: " byte."})
+		s.event(Event{Kind: EventAudio, Audio: sine(480)})
+		if told := strings.Join(spokenTo(s), " "); strings.Contains(told, "I fix it now.") {
+			t.Fatal("the next report cut the sentence")
+		}
+		s.event(Event{Kind: EventSaid, Text: "one byte.", Final: true, Replace: true})
+		s.event(Event{Kind: EventReplyDone})
+		advance(time.Second)
+		if s.frames != 3 || !strings.Contains(strings.Join(s.spoken, "|"), " one| byte.") {
+			t.Errorf("the person heard %d of 3 sounds and %q", s.frames, s.spoken)
+		}
+		if told := strings.Join(spokenTo(s), " "); strings.Count(told, "I fix it now.") != 1 {
+			t.Errorf("the voice was told %q", told)
+		}
+		if strings.Contains(strings.Join(saved, "|"), "byte") {
+			t.Errorf("the chat got a piece of the report: %q", saved)
+		}
+	})
+}

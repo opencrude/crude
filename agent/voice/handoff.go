@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"crude/agent/prompt"
 	"crude/internal/audio"
@@ -98,7 +100,10 @@ type spokenReply struct {
 	playing                            reportProgress
 	cutReport                          reportProgress // awaits the device's actual playback position
 	recoverText                        string
-	repeated                           string // the last report that the service did not take
+	repeated                           string    // the last report that the service did not take
+	midway                             bool      // the last words end in the middle of a sentence
+	split                              time.Time // when a reply ended in the middle of a sentence
+	splitReport                        bool
 }
 
 func (r *spokenReply) addReport(words string) {
@@ -137,7 +142,22 @@ func (r *spokenReply) floorWait(d *dialogue, quiet time.Duration) time.Duration 
 		// The end of that reply must not look like the end of the report.
 		wait = max(wait, onsetWindow-time.Since(r.unasked))
 	}
+	if r.goesOn() {
+		wait = max(wait, onsetWindow-time.Since(r.split))
+	}
 	return wait
+}
+
+// goesOn reports that the rest of the last sentence can still come. A live
+// service can end its turn between two words and say the rest in a new one.
+func (r *spokenReply) goesOn() bool {
+	return !r.split.IsZero() && time.Since(r.split) < onsetWindow
+}
+
+// midSentence reports words that stop without the end of a sentence.
+func midSentence(words string) bool {
+	last, _ := utf8.DecodeLastRuneInString(strings.TrimSpace(words))
+	return last == ',' || unicode.IsLetter(last) || unicode.IsNumber(last)
 }
 
 // A running task can answer several questions before the final report.
@@ -197,6 +217,7 @@ func (r *spokenReply) stop() {
 	r.speaking, r.started, r.audible, r.report = false, false, false, false
 	r.deadline = nil
 	r.playing = reportProgress{}
+	r.midway, r.split = false, time.Time{}
 }
 
 // afterCut returns a final caption without the words from before an
@@ -263,7 +284,7 @@ func (r *spokenReply) play(e Event) bool {
 	case EventSpeechStarted:
 		r.stop()
 	case EventHeard:
-		if !e.Final && strings.TrimSpace(e.Text) == "" {
+		if strings.TrimSpace(e.Text) == "" && (!e.Final || r.goesOn()) {
 			return true
 		}
 		if e.Final {
@@ -273,6 +294,14 @@ func (r *spokenReply) play(e Event) bool {
 		}
 		r.speaking = e.Final || !r.cut && r.pending == nil && e.Text != ""
 	case EventSaid, EventAudio:
+		if r.goesOn() && !e.Final {
+			if e.Kind == EventAudio {
+				return true // the sound can come before its caption, or end late
+			}
+			if worded(e.Text) {
+				r.speaking, r.report, r.split = true, r.splitReport, time.Time{}
+			}
+		}
 		if !r.speaking {
 			if !r.cut && !e.Final && (worded(e.Text) || audio.Level(e.Audio) > audio.AudibleLevel) {
 				r.unasked = time.Now()
@@ -281,6 +310,9 @@ func (r *spokenReply) play(e Event) bool {
 		}
 		if e.Text != "" {
 			r.started = true
+			if strings.TrimSpace(e.Text) != "" {
+				r.midway = midSentence(e.Text)
+			}
 		}
 		if len(e.Audio) > 0 && audio.Level(e.Audio) > audio.AudibleLevel {
 			r.started, r.audible, r.deadline = true, true, nil
@@ -293,7 +325,11 @@ func (r *spokenReply) play(e Event) bool {
 			return false
 		}
 		r.cut = false
+		report, split := r.report, r.midway
 		r.stop()
+		if split {
+			r.split, r.splitReport = time.Now(), report
+		}
 	}
 	return true
 }
@@ -393,6 +429,9 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 		e, ok := reply.afterCut(e)
 		if !ok || !reply.play(e) {
 			return nil
+		}
+		if e.Kind == EventAudio && !reply.speaking {
+			return down(voicelink.Down{Audio: audio.Bytes(e.Audio)}) // no new reply until its words come
 		}
 		if reply.report {
 			reply.playing.observe(e)

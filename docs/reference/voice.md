@@ -90,7 +90,7 @@ to find where to resume. New words and **Hush** take precedence. After
 choices adapt [Jarvis §3.3.1](https://arxiv.org/abs/2610.07506) for one
 caller. They do not classify short words as listening sounds by spelling.
 
-Three more rules make sure that a report is heard:
+Four more rules make sure that a report is heard:
 
 - The ChatGPT service can leave the last words of the person open until it
   speaks itself. After two seconds of quiet the report comes anyway, and the
@@ -101,6 +101,9 @@ Three more rules make sure that a report is heard:
   the end of the report.
 - If the service does not start to speak within eight seconds, Crude sends the
   report once more. After that it says that the reply is in the chat.
+- The service can end its turn between two words and say the rest in a new one.
+  If a reply stops in the middle of a sentence, its rest is still heard for two
+  seconds, and the next report waits (`spokenReply.goesOn`).
 
 ## Engines
 
