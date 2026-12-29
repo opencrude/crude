@@ -237,7 +237,7 @@ func (s *Store) Read(ctx context.Context, owner string, request Request, collect
 		return Page{}, fmt.Errorf("offset %d exceeds %d records; valid offsets are 0–%d for snapshot_id %s", r.Offset, len(value.observation.Records), len(value.observation.Records), id)
 	}
 	p := Page{SnapshotID: id, View: value.request.View, Source: value.observation.Source, CollectedAt: value.at, ExpiresAt: value.at.Add(retention), Offset: r.Offset, Total: len(value.observation.Records), Records: []Record{}, Notes: append(notes, value.observation.Notes...),
-		Guidance: "Echo next as arguments.page to continue this immutable observation; omit snapshot_id for a new observation. Complete covers this record set, not all source retention or OS permissions; check source and notes for partial/warmup/omission. An expired snapshot_id is collected again and the notes say so."}
+		Guidance: "For more, send next as arguments.page. For new data, leave out snapshot_id. complete is true when these records have no more pages. source and notes say what is missing."}
 	setNext := func() {
 		p.Returned = len(p.Records)
 		p.Complete = p.Offset+p.Returned == p.Total

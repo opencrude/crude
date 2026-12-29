@@ -1035,7 +1035,7 @@ func TestTalkLateWordsAfterCut(t *testing.T) {
 					if mode == "untimed" {
 						ms, end = 0, 0
 					}
-					s.r.handleLive([]byte(fmt.Sprintf(`{"type":"output_transcript.added","item":{"id":"fragment-%d","text":%q},"start_ms":%d,"end_ms":%d}`, ms, text, ms, end)))
+					s.r.handleLive(fmt.Appendf(nil, `{"type":"output_transcript.added","item":{"id":"fragment-%d","text":%q},"start_ms":%d,"end_ms":%d}`, ms, text, ms, end))
 					synctest.Wait()
 				}
 				const first = "It doesn't look Windows-specific."

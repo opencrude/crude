@@ -306,7 +306,7 @@ func (r *Runtime) collectDiagnostics(ctx context.Context, caller *Connection, wo
 			appendRecord("client", c.Owner.ClientID, c.diagnosticClient(workspaceID))
 		}
 	case "workspaces":
-		result.Notes = append(result.Notes, "Workspace records describe actor capacity and lifecycle, not canonical issue, notification, agent, language-server or capability health. Read diagnostics.workspace for those owners; empty queues alone do not establish workspace health.")
+		result.Notes = append(result.Notes, "This shows how busy each workspace is. For problems, notifications, agents, language servers and capabilities use diagnostics.workspace.")
 		// A fixed worker pool prevents one stalled actor consuming every other
 		// owner's deadline or spawning an unbounded diagnostic goroutine fanout.
 		values := make([]workspaceDiagnostic, len(actors))
@@ -380,7 +380,7 @@ func (r *Runtime) collectDiagnostics(ctx context.Context, caller *Connection, wo
 		}
 	case "requests":
 		if caller == nil {
-			result.Notes = append(result.Notes, "Retained request metadata is unavailable without an exact transport caller; other clients are counts only in clients view.")
+			result.Notes = append(result.Notes, "The requests of other clients are not shown. The clients view counts them.")
 			break
 		}
 		caller.commandMu.Lock()
@@ -414,7 +414,7 @@ func (r *Runtime) collectDiagnostics(ctx context.Context, caller *Connection, wo
 		return a.ID < b.ID
 	})
 	if source.Partial {
-		result.Notes = append(result.Notes, "Partial owner observation: unavailable actors or bounded inventory omitted; missing values are not zero.")
+		result.Notes = append(result.Notes, "Some workspaces did not answer or are left out. A missing value is not zero.")
 	}
 	result.Source, _ = json.Marshal(source)
 	return result

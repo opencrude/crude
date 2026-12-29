@@ -161,7 +161,7 @@ func tenths(percent float64) float64 { return math.Round(percent*10) / 10 }
 // usageRecords adds the open agents' rollups, then the saved sessions'
 // totals: the workspace, each model, each day and each session.
 func usageRecords(ctx context.Context, usage *usageInspection, out *inspect.Observation, add func(kind, id string, value any, labels ...string)) {
-	out.Notes = append(out.Notes, "Token counts and costs come from the provider's usage reports and Crude's price table. A missing field was not reported; it is not zero. cache_hit_percent is cache-read input divided by all input for the scope; it is absent when a count is partial, and cache_hit_estimated marks a rate from estimated counts. Scopes: agent is one agent's own requests, subtree adds its subagents, session is the whole conversation.")
+	out.Notes = append(out.Notes, "The provider reports the tokens; the costs come from the price table of Crude. A missing field was not reported: it is not zero. cache_hit_percent is the part of all input that came from the cache. cache_hit_estimated marks an estimate. agent is one agent alone, subtree adds its subagents, session is the whole conversation.")
 	if usage == nil {
 		return
 	}
