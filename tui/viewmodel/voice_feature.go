@@ -758,6 +758,9 @@ func (m *App) checkHeard(open bool) tea.Cmd {
 	if said == "" || c != nil && !c.whole && strings.HasPrefix(said, c.said) && (c.reading > 0 || c.stopped || said == c.said && (open || c.paused)) {
 		return nil
 	}
+	if open && c != nil && !c.whole && strings.HasPrefix(c.said, said) {
+		return nil // a pause had these words read already, with more after them
+	}
 	if node := m.ws.AgentMgr().Node(m.voice.agentID); node == nil || !node.IsActive() {
 		return nil
 	}

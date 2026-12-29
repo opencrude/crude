@@ -1182,6 +1182,39 @@ func TestPauseStopsTheWorkUntilTheNextWords(t *testing.T) {
 	}
 }
 
+// "Bruno, down. Down. Good boy": the last words have no full stop, and the
+// service waits for more. The small model reads each part once, not the
+// finished sentences and all the words in turn until the person speaks again.
+func TestWordsWithoutAnEndAreReadOnce(t *testing.T) {
+	step := providersim.NewGate()
+	defer step.Release()
+	var calls, reads atomic.Int32
+	shell, id, service, say := liveCall(t, t.TempDir(), func(r providersim.Request) providersim.Turn {
+		if asksForStop(r) {
+			reads.Add(1)
+			return simulatedAnswer(`{"stop":false}`)
+		}
+		calls.Add(1)
+		return simulatedAnswer("The fix is ready.").WithGate(step)
+	})
+	m := shell.app
+	lab := &voiceAgentLab{t: t, shell: shell, app: m, id: id}
+	say("Fix the title.")
+	lab.until("the long step", func() bool {
+		return calls.Load() == 1 && m.ws.AgentMgr().Node(id).IsActive() && !m.voice.pending
+	})
+	service.hears(t, "said-2", "Bruno, down. Down. Good boy")
+	lab.until("the reading of the sentences", func() bool { return reads.Load() == 1 && m.voice.check.reading == 0 })
+	for range 4 {
+		runAppCommand(t, m, m.checkPause(m.voice.worded.Add(voicePause)))
+		settled := time.Now().Add(100 * time.Millisecond)
+		lab.until("the reading of all words", func() bool { return m.voice.check.reading == 0 && time.Now().After(settled) })
+	}
+	if n := reads.Load(); n != 2 {
+		t.Errorf("the small model read the words %d times, want the sentences and then all of them", n)
+	}
+}
+
 // The agent waits for a yes and cannot speak. The person asks what it is for
 // and hears an answer, not the same question again. The agent does not answer
 // it a second time.
