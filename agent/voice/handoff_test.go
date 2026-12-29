@@ -672,7 +672,7 @@ func TestTalkListeningSoundCannotConsumeWork(t *testing.T) {
 					s.final("", "A separate thought")
 					advance(time.Second)
 					s.expect(full)
-					if len(saved) != 2 || saved[0].Text != "Mm." || saved[1].Text != "I will check." || !saved[0].Assistant || !saved[1].Assistant {
+					if len(saved) != 1 || saved[0].Text != "Mm. I will check." || !saved[0].Assistant {
 						t.Fatal("wrong speaker history", saved)
 					}
 				})
@@ -762,7 +762,7 @@ func TestTalkStopDoesNotWaitForTheServiceToSpeak(t *testing.T) {
 				speak(" off", " for", " a moment")
 				s.expect()
 				silent(time.Second)
-				s.expect("Whoa, whoa, stop . Hands off for a moment")
+				s.expect("Whoa, whoa, stop. Hands off for a moment")
 				s.accepted()
 				silent(8 * time.Second)
 				speak(" Did", " you", " touch", " anything", " yet ")
@@ -1167,6 +1167,34 @@ func TestTalkSpaceAndReconnect(t *testing.T) {
 			t.Fatalf("after reconnect: got %d/4 frames", s.frames-1)
 		}
 	})
+}
+
+// A real call wrote ". [scatting" and "[laugh]" in the chat.
+func TestCaptionsHaveNoNotesAboutSounds(t *testing.T) {
+	for _, c := range []struct {
+		pieces []string
+		final  string
+		want   []string // the pieces and the final
+	}{
+		{[]string{" [laugh", "] An", " earworm"}, "[laugh] An earworm", []string{" ", " An", " earworm", "An earworm"}},
+		{[]string{" Da da. [", "scatting"}, "Da da. [scatting", []string{" Da da. ", "", "Da da."}},
+		{[]string{"[laugh ]Sorry, my dog"}, "[laugh ]Sorry, my dog", []string{"Sorry, my dog", "Sorry, my dog"}},
+		{[]string{" Read [", "3] and", " [x+1]"}, "Read [3] and [x+1]", []string{" Read ", "[3] and", " [x+1]", "Read [3] and [x+1]"}},
+	} {
+		r := &realtime{events: make(chan Event, 16)}
+		for _, piece := range c.pieces {
+			r.handleLive(fmt.Appendf(nil, `{"type":"input_transcript.added","item":{"text":%q}}`, piece))
+		}
+		r.handleLive(fmt.Appendf(nil, `{"type":"turn.done","turn":{"role":"user","transcript":%q}}`, c.final))
+		close(r.events)
+		var got []string
+		for e := range r.events {
+			got = append(got, e.Text)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%q: got %q, want %q", c.pieces, got, c.want)
+		}
+	}
 }
 
 // After a cut, the service put the end of one phrase and the next answer

@@ -705,7 +705,7 @@ func TestTalkCrossedTurns(t *testing.T) {
 		s.start("b")
 		s.partial("b", "On my")
 		advance(time.Second)
-		want := []voicelink.Line{{Text: "It only fails on the second restart."}, {Assistant: true, Text: "Which platform"}}
+		want := []voicelink.Line{{Text: "It only fails on the second restart."}, {Assistant: true, Text: "Which platform…"}}
 		if !slices.Equal(*saved, want) {
 			s.t.Errorf("lost an answered prefix while the caller continued: %+v", *saved)
 		}
@@ -832,7 +832,7 @@ func TestTalkCrossedTurns(t *testing.T) {
 		s.output("It is missing.")
 		s.event(Event{Kind: EventReplyDone})
 		advance(time.Second)
-		if len(*saved) != 4 || (*saved)[1].Text != "One, two" || (*saved)[3].Text != "It is missing." || s.frames != 2 {
+		if len(*saved) != 4 || (*saved)[1].Text != "One, two…" || (*saved)[3].Text != "It is missing." || s.frames != 2 {
 			s.t.Fatalf("a cancelled final displaced the next reply: %+v, %d frames", *saved, s.frames)
 		}
 	})

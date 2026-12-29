@@ -1293,10 +1293,12 @@ func TestPauseStopsTheWorkUntilTheNextWords(t *testing.T) {
 			defer step.Release()
 			var calls, whole atomic.Int32
 			var last atomic.Value
+			// The agent and the chat get the words without the double spaces.
+			one := func(text string) string { return strings.Join(strings.Fields(text), " ") }
 			shell, id, service, say := liveCall(t, t.TempDir(), func(r providersim.Request) providersim.Turn {
-				text := allText(r)
+				text := one(allText(r))
 				if asksForStop(r) {
-					all := strings.Contains(text, words)
+					all := strings.Contains(text, one(words))
 					if all {
 						whole.Add(1)
 						if strings.Contains(name, "no network") {
@@ -1343,12 +1345,12 @@ func TestPauseStopsTheWorkUntilTheNextWords(t *testing.T) {
 			if strings.Contains(name, "no network") {
 				note = "could not check all of them" // the agent decides
 			}
-			if text, _ := last.Load().(string); !strings.Contains(text, words) || !strings.Contains(text, note) || strings.Contains(text, "stopped your work") {
+			if text, _ := last.Load().(string); !strings.Contains(text, one(words)) || !strings.Contains(text, note) || strings.Contains(text, "stopped your work") {
 				t.Errorf("the agent got %q", text)
 			}
 			rows := 0
 			for _, message := range m.ws.AgentMgr().Node(id).State.Messages.Messages() {
-				if strings.Contains(message.Content, words) {
+				if strings.Contains(message.Content, one(words)) {
 					rows++
 				}
 			}

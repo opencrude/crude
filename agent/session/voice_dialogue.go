@@ -3,9 +3,11 @@ package session
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
+	"crude/agent/collaboration"
 	"crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
@@ -94,6 +96,11 @@ func (s *Session) VoiceContext(ctx context.Context, agentID string) (string, []v
 			}
 		}
 	}
+	s.heldSpeechMu.Lock()
+	for _, h := range s.heldSpeech {
+		history = append(history, h.lines...)
+	}
+	s.heldSpeechMu.Unlock()
 	return system, history, nil
 }
 
@@ -126,12 +133,71 @@ func (s *Session) RecordVoiceDialogue(ctx context.Context, agentID string, lines
 	if err := s.ValidateHistoryAdmission(); err != nil {
 		return err
 	}
+	if s.holdSpeech(ctx, agentID, lines, recording) {
+		return nil
+	}
 	// Share the gate with running work. A compaction or restore still has
 	// exclusive ownership. A receipt is not a request to interrupt the run.
 	if err := s.turnGate.weighted().Acquire(ctx, 1); err != nil {
 		return err
 	}
 	defer s.turnGate.RUnlock()
+	return s.publishSpeech(ctx, agentID, lines, recording)
+}
+
+// heldSpeech is what the voice said about words that the run did not take
+// yet. The run takes them after its current step, which can last minutes. The
+// chat shows the request first and then this answer.
+type heldSpeech struct {
+	input, agentID string // input is the event of the words before it
+	lines          []voicelink.Line
+	recording      string
+}
+
+// holdSpeech keeps an answer until its request is in the chat. An exchange
+// that starts with the person does not belong to that request.
+func (s *Session) holdSpeech(ctx context.Context, agentID string, lines []voicelink.Line, recording string) bool {
+	store := s.CollaborationStore()
+	if store == nil {
+		return false
+	}
+	// The run admits the words first and releases the answer then. The lock
+	// covers the look at the inbox, so the answer cannot miss that moment.
+	s.heldSpeechMu.Lock()
+	page, err := store.Page(ctx, collaboration.PageQuery{RecipientID: agentID, Unadmitted: true, Kind: collaboration.EventHumanSteering, Limit: 100})
+	hold := err == nil && len(page.Events) != 0 && lines[0].Assistant
+	if hold {
+		s.heldSpeech = append(s.heldSpeech, heldSpeech{input: page.Events[len(page.Events)-1].ID, agentID: agentID, lines: lines, recording: recording})
+	}
+	s.heldSpeechMu.Unlock()
+	if err == nil {
+		// Words that the person took back never reach the run.
+		s.releaseSpeech(ctx, func(h heldSpeech) bool {
+			return h.agentID == agentID && !slices.ContainsFunc(page.Events, func(e collaboration.Event) bool { return e.ID == h.input })
+		})
+	}
+	return hold
+}
+
+// releaseSpeech writes the held answers up to the last one that is ready.
+func (s *Session) releaseSpeech(ctx context.Context, ready func(heldSpeech) bool) {
+	s.heldSpeechMu.Lock()
+	defer s.heldSpeechMu.Unlock()
+	n := 0
+	for i, h := range s.heldSpeech {
+		if ready(h) {
+			n = i + 1
+		}
+	}
+	for _, h := range s.heldSpeech[:n] {
+		if err := s.publishSpeech(ctx, h.agentID, h.lines, h.recording); err != nil && s.logger != nil {
+			s.logger.Error("SESSION", "voice_answer_lost", "agent_id", h.agentID, "error", err.Error())
+		}
+	}
+	s.heldSpeech = slices.Delete(s.heldSpeech, 0, n)
+}
+
+func (s *Session) publishSpeech(ctx context.Context, agentID string, lines []voicelink.Line, recording string) error {
 	var deltas []sessiondb.ContextMessageDelta
 	var rows []conversation.Message
 	model := s.ModelName()
@@ -183,8 +249,8 @@ func (s *Session) RecordVoiceDialogue(ctx context.Context, agentID string, lines
 		}
 	}
 	s.msgsMu.Unlock()
-	if err == nil && owner.sender != nil {
-		owner.sender.SendAgentEventWithID("voice_dialogue", rows, agentID)
+	if sender := s.orchestratorSender(agentID); err == nil && sender != nil {
+		sender.SendAgentEventWithID("voice_dialogue", rows, agentID)
 	}
 	return err
 }

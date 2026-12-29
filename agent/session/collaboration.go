@@ -577,6 +577,8 @@ func (s *Session) newHumanSteeringRuntimeMessage(store *collaboration.Store, db 
 		return result
 	}
 	notify := func(typ, reason string) {
+		// The voice can have answered these words already.
+		defer s.releaseSpeech(context.Background(), func(h heldSpeech) bool { return h.input == delivery.Event.ID })
 		if sender == nil {
 			return
 		}

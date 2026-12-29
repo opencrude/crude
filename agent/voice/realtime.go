@@ -61,6 +61,8 @@ type realtime struct {
 	// reader and a WebRTC media track) against closing the channel.
 	emitMu sync.RWMutex
 	sealed bool
+	// heardTags and saidTags keep notes about sounds out of the captions.
+	heardTags, saidTags soundTags
 }
 
 func (c Client) dialRealtime(ctx context.Context, config ConversationConfig) (Conversation, error) {

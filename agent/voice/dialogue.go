@@ -22,6 +22,7 @@ type utterance struct {
 	background bool   // context only, never a new command
 	active     bool   // explicit service onset without its stop or final
 	settled    bool   // ready for the chat writer, not for input admission
+	cut        bool   // the person spoke before the end of this reply
 	aside      bool   // the shell knows that the live model answers it
 	address    string // bound to this caller group, not to the next pause
 	recording  *audio.Clip
@@ -216,6 +217,21 @@ func (d *dialogue) span() (first, end int) {
 	return first, end
 }
 
+// write adds t to the lines of an exchange. The words that one speaker says in
+// a row are one line, also when the service or a pause cut them in pieces. A
+// reply that the person cut ends with "…".
+func write(lines []voicelink.Line, t utterance) []voicelink.Line {
+	t.Text = voicelink.Tidy(t.Text)
+	if text := strings.TrimRight(t.Text, " ,—–-"); t.cut && worded(text) && !strings.ContainsAny(text[len(text)-1:], ".?!:;") {
+		t.Text = text + "…"
+	}
+	if n := len(lines) - 1; n >= 0 && lines[n].Assistant == t.Assistant {
+		lines[n].Text = strings.TrimSuffix(lines[n].Text, "…") + " " + t.Text
+		return lines
+	}
+	return append(lines, t.Line)
+}
+
 func (t utterance) input() bool { return !t.Assistant && !t.background && !t.settled }
 
 func (d *dialogue) address() string {
@@ -269,7 +285,7 @@ func (d *dialogue) handOver(said string) bool {
 	if first == end || d.turns[first].address != "" || slices.ContainsFunc(d.turns[first:end], func(t utterance) bool { return !t.final }) {
 		return false
 	}
-	if last := strings.TrimSpace(d.turns[end-1].Text); last == "" || !strings.HasSuffix(said, last) {
+	if last := voicelink.Tidy(d.turns[end-1].Text); last == "" || !strings.HasSuffix(said, last) {
 		return false
 	}
 	d.turns[first].address = ownRequest
@@ -320,7 +336,7 @@ func (d *dialogue) reserve() *voicelink.Call {
 	var text []string
 	aside := true
 	for _, t := range d.turns[first:end] {
-		if line := strings.TrimSpace(t.Text); line != "" {
+		if line := voicelink.Tidy(t.Text); line != "" {
 			text, aside = append(text, line), aside && t.aside
 		}
 	}
@@ -457,7 +473,7 @@ func (d *dialogue) finishReply(r *spokenReply, interrupted bool, keep bool) {
 				d.bytes -= len(t.Text)
 				t.Text = ""
 			}
-			t.final = true
+			t.final, t.cut = true, interrupted
 		}
 		t.settled = true
 	}
@@ -508,7 +524,7 @@ func (d *dialogue) exchange() ([]voicelink.Line, audio.Clip) {
 			break
 		}
 		if worded(t.Text) {
-			lines = append(lines, t.Line)
+			lines = write(lines, t)
 		}
 		end++
 	}
@@ -536,7 +552,7 @@ func (d *dialogue) asides(first, end int) string {
 	for i := first; i < end; i++ {
 		if t := &d.turns[i]; !t.Assistant && !t.aside && worded(t.Text) {
 			t.aside = true
-			words = append(words, strings.TrimSpace(t.Text))
+			words = append(words, voicelink.Tidy(t.Text))
 		}
 	}
 	return strings.Join(words, "\n")
@@ -578,7 +594,7 @@ func (d *dialogue) disconnect(ctx context.Context, o TranscriptionOptions, a *ca
 		if !t.final || t.background && o.Record != nil || strings.TrimSpace(t.Text) == "" || o.PushToTalk && !t.settled {
 			continue
 		}
-		lines = append(lines, t.Line)
+		lines = write(lines, *t)
 		if t.recording != nil {
 			clip.Samples = append(clip.Samples, t.recording.Samples...)
 			clip.Rate = t.recording.Rate

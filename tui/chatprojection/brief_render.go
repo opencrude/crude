@@ -22,6 +22,7 @@ const (
 	workRead
 	workSearch
 	workWeb
+	workSpeech
 	workAgent
 	workMessage
 	workOther
@@ -38,6 +39,7 @@ var workIcons = [workKinds]ui.ActionIcon{
 	workRead:    {Text: "●", Nerd: "\uf15c"},
 	workSearch:  {Text: "●", Nerd: "\uf002"},
 	workWeb:     {Text: "●", Nerd: "\uf0ac"},
+	workSpeech:  {Text: "●", Nerd: "\uf028"},
 	workAgent:   {Text: "●", Nerd: "\U000f06a9"},
 	workMessage: {Text: "●", Nerd: "\uf075"},
 	workOther:   {Text: "●", Nerd: "\uf0ad"},
@@ -70,6 +72,8 @@ func workKindOf(msg *conversation.ChatMessage) workKind {
 		return workSearch
 	case "web_search", "web_fetch", "arxiv_search":
 		return workWeb
+	case "generate_speech":
+		return workSpeech
 	case "agent_start", "agent_control", "agent_configure", "agent_update_claims":
 		return workAgent
 	case "agent_send", "agent_respond", "publish_report":
@@ -232,6 +236,9 @@ func (r *Renderer) workPhrase(kind workKind, c *workCount) (full, short string) 
 		return "Searched" + times(n), countOf(n, "search", "searches")
 	case workWeb:
 		return "Searched the web" + times(n), countOf(n, "web search", "web searches")
+	case workSpeech:
+		short = countOf(n, "voice clip", "voice clips")
+		return "Made " + short, short
 	case workAgent:
 		return "Directed agents" + times(n), countOf(n, "agent step", "agent steps")
 	case workMessage:

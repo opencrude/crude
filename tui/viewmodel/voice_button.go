@@ -238,10 +238,10 @@ func (m *App) voiceLine(id string) shellinput.VoiceLine {
 	if n := m.ws.AgentMgr().Node(id); n != nil {
 		name = m.agentName(n)
 	}
-	line := shellinput.VoiceLine{Active: true, Level: v.level, Phase: v.phase, Target: m.voiceTarget(), Speaker: "You", Words: strings.TrimSpace(v.status.Heard)}
+	line := shellinput.VoiceLine{Active: true, Level: v.level, Phase: v.phase, Target: m.voiceTarget(), Speaker: "You", Words: v.status.Heard}
 	line.Live = time.Since(v.worded) < voiceWordsGlow
 	if v.replied {
-		line.Speaker, line.Theirs, line.Words = name, true, strings.TrimSpace(v.status.Said)
+		line.Speaker, line.Theirs, line.Words = name, true, voicelink.Tidy(v.status.Said)
 	}
 	if v.call != nil {
 		line.Switch = "Use push to talk"

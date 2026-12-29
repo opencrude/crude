@@ -6,6 +6,9 @@ The canonical conversation is the audit log. The chat renderer projects it into 
 
 External MCP calls, including consecutive desktop actions and screenshots, use
 the same live branches, disclosure and recent-round window as other tools.
+So do voice clips, transcriptions, language server queries and memory calls. An
+edit, a plan, a question, and a message to the person or to another agent stay
+rows of their own, because their content is for the reader.
 Failures, partial calls, explicit permission decisions and pending activation
 jobs stay visible. A group summary describes calls, not successful effects on
 the external application.

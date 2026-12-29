@@ -59,6 +59,7 @@ Return {"agent":false} only when every part of "said" is one of these:
 - a greeting, thanks, praise, a goodbye, a joke, a laugh or other small talk, also "that was all" when no work runs
 - a question of general knowledge, about the day or the time, or a small calculation, that has nothing to do with the project or the work
 - words to somebody else in the room or on the phone
+- a question that they take back in the same words, such as "anything left? no, forget it, bye"
 
 Return {"agent":true} for everything else: a wish, an answer, a correction or a remark about the work, the project, Crude or this computer, a question about them or about what was said before, words that continue or stop the work, and a sentence that is not finished. A few words can belong to the work, such as "it breaks" or "the blue one": read them with "before" and "details".
 If you are not sure, return {"agent":true}. A request that nobody does is much worse than words that the agent does not need.

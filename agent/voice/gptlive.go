@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -71,6 +72,32 @@ func (r *realtime) appendContext(ctx context.Context, id, channel, text string) 
 	return nil
 }
 
+// The service writes notes about sounds between the words, for example
+// "[laugh]". Nobody said them, so they are not part of a caption.
+var (
+	soundTag     = regexp.MustCompile(`\[[\pL ,'-]{1,40}\]`)
+	openSoundTag = regexp.MustCompile(`\[[\pL ,'-]{0,40}$`)
+)
+
+// soundTags holds the start of a note whose end comes with a later piece.
+type soundTags struct{ open string }
+
+// strip returns text without notes. The last piece of a turn ends an open one.
+func (s *soundTags) strip(text string, last bool) string {
+	if !last {
+		text = s.open + text
+	}
+	s.open = ""
+	text = soundTag.ReplaceAllString(text, "")
+	if at := openSoundTag.FindStringIndex(text); at != nil {
+		if !last {
+			s.open = text[at[0]:]
+		}
+		text = text[:at[0]]
+	}
+	return text
+}
+
 type liveEvent struct {
 	StartMS int    `json:"start_ms"`
 	EndMS   int    `json:"end_ms"`
@@ -102,16 +129,20 @@ func (r *realtime) handleLive(data []byte) {
 	}
 	switch e.Type {
 	case "input_transcript.added":
-		r.emit(Event{Kind: EventHeard, Text: e.Item.Text, startMS: e.StartMS, endMS: e.EndMS})
+		r.emit(Event{Kind: EventHeard, Text: r.heardTags.strip(e.Item.Text, false), startMS: e.StartMS, endMS: e.EndMS})
 	case "output_transcript.added":
-		r.emit(Event{Kind: EventSaid, Text: e.Item.Text, startMS: e.StartMS, endMS: e.EndMS})
+		r.emit(Event{Kind: EventSaid, Text: r.saidTags.strip(e.Item.Text, false), startMS: e.StartMS, endMS: e.EndMS})
 	case "session.usage.updated":
 		r.emit(Event{Kind: EventClock, endMS: e.Usage.AudioMS})
 	case "turn.done":
 		if e.Turn.Role != "user" && e.Turn.Role != "assistant" {
 			return
 		}
-		done := Event{Kind: EventHeard, Text: strings.TrimSpace(e.Turn.Transcript), Final: true, Replace: true}
+		tags := &r.heardTags
+		if e.Turn.Role == "assistant" {
+			tags = &r.saidTags
+		}
+		done := Event{Kind: EventHeard, Text: strings.TrimSpace(tags.strip(e.Turn.Transcript, true)), Final: true, Replace: true}
 		if e.Turn.Role == "assistant" {
 			done.Kind = EventSaid
 			r.emit(done)

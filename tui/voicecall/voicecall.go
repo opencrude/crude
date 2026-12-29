@@ -116,6 +116,7 @@ type Call struct {
 	spoke   bool   // the person's turn has speech
 	length  int    // samples of the person's turn
 	turn    uint64 // counts turn changes, so a late reply opens no old one
+	heard   string // the captions of status.Heard as they came
 	// saidDone marks a finished reply: its words stay shown until the next
 	// one starts.
 	saidDone bool
@@ -315,12 +316,13 @@ func (c *Call) handle(m voicelink.Down) error {
 		if c.status.HeardDone {
 			c.status.Earlier = lastTurns(c.status.Earlier, c.status.Heard)
 		}
-		c.status.Heard, c.status.HeardDone = merge(c.status.Heard, c.status.HeardDone, *m.Heard)
+		c.heard, c.status.HeardDone = merge(c.heard, c.status.HeardDone, *m.Heard)
+		c.status.Heard = voicelink.Tidy(c.heard) // like the request and the chat
 		// A caption is not a request. Only dictation and listen jobs
 		// consume it directly; both conversation engines use Down.Call.
 		if m.Heard.Final {
 			if c.options.Start.Activity != voicelink.ActivityConverse {
-				spoken.Text = strings.TrimSpace(c.status.Heard)
+				spoken.Text = strings.TrimSpace(c.heard)
 			}
 			if c.status.Ready.Engine == voicelink.EngineRelay {
 				c.muted = false
@@ -342,7 +344,7 @@ func (c *Call) handle(m voicelink.Down) error {
 	}
 	if c.manual() && !c.status.Turn {
 		realtime := c.status.Ready.Engine == voicelink.EngineRealtime
-		nothing := m.Heard != nil && m.Heard.Final && strings.TrimSpace(c.status.Heard) == ""
+		nothing := m.Heard != nil && m.Heard.Final && c.status.Heard == ""
 		// A relay reports each spoken reply; a live model goes back to
 		// listening. A turn without words or with a problem has no reply.
 		c.status.Missed = c.status.Missed || nothing && !realtime

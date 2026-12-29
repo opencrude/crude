@@ -128,10 +128,12 @@ func activityEligible(msg *conversation.ChatMessage) bool {
 		descriptor, ok := control.Lookup(id)
 		return ok && !descriptor.HumanOnly && descriptor.Effect == control.Read &&
 			(msg.ToolStatus != conversation.ToolStatusSuccess || tools.ControlReceiptSucceeded(msg.Content))
-	case "exec_command", "write_stdin", "execute_command", "async_execute_command", "check_async_command", "read_async_output",
-		"read_file", "list_directory", "glob_files", "grep_files", "web_search", "web_fetch",
+	case "exec_command", "write_stdin", "execute_command", "async_execute_command", "check_async_command", "read_async_output", "kill_async_command",
+		"read_file", "list_directory", "glob_files", "grep_files", "lsp", "web_search", "web_fetch",
 		"arxiv_search", "recall_memory", "search_history", "crude_commands", "wait",
-		"agent_list", "agent_inspect", "agent_wait", "board_read", "artifact_read":
+		"generate_speech", "transcribe_audio", "remember", "update_memory", "forget_memory", "memory_feedback", "get_goal",
+		"agent_list", "agent_inspect", "agent_wait", "board_read", "artifact_read",
+		"agent_configure", "agent_update_claims", "agent_narrow_claims":
 		return true
 	}
 	return tools.IsMCPTool(msg.ToolName)
@@ -338,6 +340,28 @@ func activityLabel(name string, count int) string {
 		return "Fetched " + plural("page", "pages")
 	case "arxiv_search":
 		return "Searched papers " + plural("time", "times")
+	case "lsp":
+		return "Asked the language server " + plural("time", "times")
+	case "generate_speech":
+		return "Made " + plural("voice clip", "voice clips")
+	case "transcribe_audio":
+		return "Transcribed " + plural("recording", "recordings")
+	case "remember":
+		return "Saved " + plural("memory", "memories")
+	case "update_memory":
+		return "Corrected " + plural("memory", "memories")
+	case "forget_memory":
+		return "Retired " + plural("memory", "memories")
+	case "memory_feedback":
+		return "Rated memories " + plural("time", "times")
+	case "get_goal":
+		return "Read the goal " + plural("time", "times")
+	case "kill_async_command":
+		return "Stopped " + plural("background command", "background commands")
+	case "agent_configure":
+		return "Changed agent models " + plural("time", "times")
+	case "agent_update_claims", "agent_narrow_claims":
+		return "Changed file scopes " + plural("time", "times")
 	case "recall_memory":
 		return "Recalled memory " + plural("time", "times")
 	case "search_history":

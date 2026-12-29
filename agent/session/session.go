@@ -107,6 +107,8 @@ type Session struct {
 	activeContext             []provider.ChatMessage
 	contextRevision           uint64
 	dialogueRevision          uint64 // last direct conversation publication; guarded by msgsMu
+	heldSpeechMu              sync.Mutex
+	heldSpeech                []heldSpeech
 	contextGeneration         uint64
 	contextReason             string
 	recoveredSubAgentMessages map[string][]sessiondb.MessageWithMeta
@@ -690,6 +692,7 @@ func (s *Session) finishClose() {
 		s.subAgentSup.Wait()
 	}
 	s.historyWg.Wait()
+	s.releaseSpeech(context.Background(), func(heldSpeech) bool { return true })
 	finishPhase("join_work")
 
 	// Join memory workers before their workspace DB is closed. Optional

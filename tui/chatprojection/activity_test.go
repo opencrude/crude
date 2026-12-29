@@ -68,6 +68,38 @@ func TestActivityProjectionSettledExpandAndBoundaries(t *testing.T) {
 	}
 }
 
+// Ten voice clips filled the chat with ten rows and split the work around them.
+// The message to another agent keeps its text in view.
+func TestSpeechAndLookupsJoinTheActivity(t *testing.T) {
+	r := newActivityRenderer()
+	call := func(id, tool, args, content string) conversation.ChatMessage {
+		return conversation.ChatMessage{InternalID: id, Role: conversation.RoleTool, ToolName: tool, ToolArgs: args, Content: content, ToolStatus: "success", ToolPreviewPhase: "done"}
+	}
+	r.SyncMessages([]conversation.ChatMessage{
+		call("read", "read_file", "main.go", "contents"),
+		call("one", "generate_speech", "one.wav", "Saved one.wav"),
+		call("two", "generate_speech", "two.wav", "Saved two.wav"),
+		call("listen", "transcribe_audio", "one.wav", "Hello."),
+		call("check", "lsp", "diagnostics main.go", "main.go: no problems"),
+		call("note", "remember", "title= Voice", `{"title":"Voice"}`),
+		call("send", "agent_send", "", `{"event":{"id":"e","kind":"peer_note","body":"The call ended.","recipients":[{"id":"a","name":"Nova"}]}}`),
+	}, 1, 0)
+	rows, _, _ := r.ExportMessageRows(200)
+	if len(rows) != 2 || rows[0].ID != "activity:read" || !strings.Contains(strings.Join(rows[1].Lines, "\n"), "The call ended.") {
+		t.Fatalf("speech and lookups do not join: %+v", rows)
+	}
+	for _, want := range []string{"Read 1 file", "Made 2 voice clips", "Transcribed 1 recording", "Asked the language server 1 time", "Saved 1 memory"} {
+		if text := strings.Join(rows[0].Lines, "\n"); !strings.Contains(text, want) {
+			t.Errorf("the summary has no %q: %s", want, text)
+		}
+	}
+	r.SetBrief(true)
+	rows, _, _ = r.ExportMessageRows(200)
+	if text := strings.Join(rows[0].Lines, "\n"); !strings.Contains(text, "Made 2 voice clips") {
+		t.Errorf("the compact view does not name the clips: %s", text)
+	}
+}
+
 func TestActivityProjectionParallelRunningTreeClosesAtCorrectBranch(t *testing.T) {
 	r := newActivityRenderer()
 	messages := []conversation.ChatMessage{

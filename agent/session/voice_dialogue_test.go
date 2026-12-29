@@ -1,12 +1,14 @@
 package session
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"crude/agent/collaboration"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/types/voicelink"
@@ -104,5 +106,83 @@ func TestVoiceHistoryNeverReopensPrivateContext(t *testing.T) {
 	_, history, err := s.VoiceContext(t.Context(), o.ID)
 	if err != nil || len(history) != 1 || history[0].Text != visible.ContentString() {
 		t.Fatalf("incorrect projection: %d lines, %v", len(history), err)
+	}
+}
+
+// On a phone, "I'll include the thermos note" stood above the words that asked
+// for the thermos. The voice answers at once, and the run takes the words later.
+func TestVoiceAnswerStaysBelowItsRequest(t *testing.T) {
+	for _, end := range []string{"admitted", "stopped", "closed"} {
+		t.Run(end, func(t *testing.T) {
+			s, store, agent, _ := collaborationContractFixture(t)
+			s.cfg = testConfig()
+			s.runtimeProfile = NewRuntimeProfile(s.cfg)
+			s.turnNumber = 1
+			root := NewOrchestrator(agent.ID, s)
+			root.RuntimeEpoch = agent.RuntimeEpoch
+			sender := newMockEventSender()
+			root.sender = sender
+			s.orchestrators = map[string]*Orchestrator{agent.ID: root}
+			run, err := store.StartRun(t.Context(), collaboration.StartRunRequest{AgentID: agent.ID, RuntimeEpoch: agent.RuntimeEpoch, Origin: collaboration.OriginHuman})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ask := func(text string) {
+				t.Helper()
+				if _, err := store.Publish(t.Context(), collaboration.PublishRequest{SenderID: "human", Origin: collaboration.OriginHuman, Kind: collaboration.EventHumanSteering, RecipientIDs: []string{agent.ID}, RunID: run.ID, Body: text, IdempotencyKey: text, References: []collaboration.Reference{{Kind: "history_message", ID: text}}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			say := func(lines ...voicelink.Line) {
+				t.Helper()
+				if err := s.RecordVoiceDialogue(t.Context(), agent.ID, lines, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			chat := func() string {
+				var rows []string
+				for _, meta := range s.displayMetas {
+					if !meta.ContextOnly {
+						rows = append(rows, meta.Snapshots[0].Content)
+					}
+				}
+				return strings.Join(rows, " | ")
+			}
+			say(voicelink.Line{Text: "Hello."}, voicelink.Line{Assistant: true, Text: "Hi."})
+			ask("Bring a thermos.")
+			say(voicelink.Line{Assistant: true, Text: "I'll add the thermos."})
+			ask("And a map.")
+			say(voicelink.Line{Assistant: true, Text: "The map too."})
+			say(voicelink.Line{Text: "How far is the moon?"}, voicelink.Line{Assistant: true, Text: "Far."})
+			if got := chat(); got != "Hello. | Hi. | How far is the moon? | Far." {
+				t.Fatalf("while the run is busy: %s", got)
+			}
+			if _, history, err := s.VoiceContext(t.Context(), agent.ID); err != nil || len(history) != 6 || history[4].Text != "I'll add the thermos." {
+				t.Fatalf("a new connection forgets its own words: %+v, %v", history, err)
+			}
+			want := "Hello. | Hi. | How far is the moon? | Far. | Bring a thermos. | I'll add the thermos. | And a map. | The map too."
+			if end == "closed" {
+				s.releaseSpeech(t.Context(), func(heldSpeech) bool { return true })
+				want = "Hello. | Hi. | How far is the moon? | Far. | I'll add the thermos. | The map too."
+			} else {
+				ctx, stop := context.WithCancel(t.Context())
+				defer stop()
+				messages, _, flush := s.humanSteeringMessages(ctx, s.db, s.sessionID, agent.ID, run.ID, agent.RuntimeEpoch, "test-model", sender)
+				if err := flush(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				for range 2 {
+					words := <-messages
+					if end == "stopped" {
+						words.Release("The person stopped the run.")
+					} else if err := words.Admit([]provider.ChatMessage{words.Message}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if got := chat(); got != want {
+				t.Errorf("got  %s\nwant %s", got, want)
+			}
+		})
 	}
 }

@@ -199,6 +199,22 @@ reply. An unanswered partial is not a final. While a native run works, the
 next request reads newly committed lines in their original positions. A
 steering event does not carry its own copy of this history.
 
+The voice often answers words that a running agent takes only after its current
+step. Such an answer waits (`Session.holdSpeech`) and comes into the chat right
+after its request, never above it. It comes at once when the run stops, when the
+person takes the words back, or when the session closes. An exchange that starts
+with the person does not wait.
+
+The rows read like written text (`write`, `tidy` in `agent/voice/dialogue.go`):
+
+- What one speaker says in a row is one line, also when the service cut it in
+  pieces.
+- Captions have odd spaces ("a walk .That's a typo , so"). `tidy` repairs the
+  spaces and keeps the words. The agent gets the same text.
+- A reply that the person cut ends with "…".
+- The service writes notes about sounds, such as "[laugh]". Nobody said them, so
+  they are not in a caption (`soundTags`).
+
 Work uses normal input admission. The shell acknowledges the exact request
 at admission, not playback. A failed save leaves the words available as
 quoted context in the call. A rejected request is not resubmitted. A result
@@ -336,7 +352,11 @@ packet each 20 ms, also in silence. On one real network speech then waited up to
 - One packet holds 60 ms of sound at 24 kbit/s. Each packet has a fixed cost,
   and a proxy adds to it.
 - A quiet microphone sends nothing. The time in the packets goes on, and the
-  clock of the service too, so the service still hears a pause.
+  clock of the service too, so the service still hears a pause. Do not send a
+  frame now and then to keep the call alive. When packets come late once, the
+  service plays them late, and it gets back to real time only in a silence
+  without packets. With a frame each 400 ms, and also with sound all the time,
+  one stall of three seconds made each later answer 2.5 seconds slower.
 - One second of silence follows the last sound, because the service hears the end
   of a turn in it. The 300 ms before a sound go out with it. The first three
   seconds of a call always go out.
