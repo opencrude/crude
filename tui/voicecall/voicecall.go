@@ -116,6 +116,9 @@ type Call struct {
 	// saidDone marks a finished reply: its words stay shown until the next
 	// one starts.
 	saidDone bool
+	// replying is true from the first sound of a live reply to its end. A
+	// hand-off in the middle of it does not start a new count of the sound.
+	replying bool
 }
 
 // Start opens the stream and, once the core says what runs the activity,
@@ -276,8 +279,9 @@ func (c *Call) handle(m voicelink.Down) error {
 			// turn. Keep any partial frame and the matching speech state.
 			c.setTurn(false)
 		}
-		if speaking && previous.State != voicelink.StateSpeaking && c.status.Ready.Engine == voicelink.EngineRealtime {
+		if speaking && !c.replying && c.status.Ready.Engine == voicelink.EngineRealtime {
 			device.BeginReply()
+			c.replying = true
 		}
 		device.Play(audio.Samples(m.Audio))
 	}
@@ -319,6 +323,10 @@ func (c *Call) handle(m voicelink.Down) error {
 	}
 	if m.Said != nil {
 		c.status.Said, c.saidDone = merge(c.status.Said, c.saidDone, *m.Said)
+	}
+	c.saidDone = c.saidDone || m.Interrupted // the next words are a new reply
+	if m.Interrupted || m.Said != nil && m.Said.Final || m.State == voicelink.StateListening || m.State == voicelink.StateReconnecting {
+		c.replying = false
 	}
 	if m.Call != nil {
 		spoken = Spoken{Text: m.Call.Request, CallID: m.Call.CallID, History: m.Call.History, Voice: m.Call.Voice, Ago: m.Call.Ago, Aside: m.Call.Aside}
@@ -720,6 +728,7 @@ func (c *Call) Hush() {
 	if c.status.State == voicelink.StateSpeaking {
 		c.status.State = voicelink.StateListening
 	}
+	c.saidDone, c.replying = true, false
 	status := c.status
 	c.mu.Unlock()
 	played := device.Stop()

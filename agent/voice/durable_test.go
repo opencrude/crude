@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -296,7 +297,7 @@ func TestDurableStopsAFlappingConnection(t *testing.T) {
 func TestOpenDurableTriesAgain(t *testing.T) {
 	refused := &StatusError{Status: http.StatusUnauthorized}
 	for name, c := range map[string]struct {
-		fails int
+		fails int32
 		cause error
 		want  error
 	}{
@@ -307,9 +308,10 @@ func TestOpenDurableTriesAgain(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				start, tries := time.Now(), 0
+				var tries atomic.Int32
+				start := time.Now()
 				call, err := OpenDurable(t.Context(), func(context.Context) (Conversation, error) {
-					if tries++; tries <= c.fails {
+					if tries.Add(1) <= c.fails {
 						if c.cause == errNoPath {
 							time.Sleep(pathLimit)
 						}
@@ -318,19 +320,70 @@ func TestOpenDurableTriesAgain(t *testing.T) {
 					return newWireConv(), nil
 				})
 				if !errors.Is(err, c.want) {
-					t.Fatalf("opened with %v after %d tries", err, tries)
+					t.Fatalf("opened with %v after %d tries", err, tries.Load())
 				}
 				took := time.Since(start)
+				defer time.Sleep(pathLimit) // the calls that lost end too
 				switch {
 				case err == nil:
-					if tries != c.fails+1 {
-						t.Fatalf("%d tries", tries)
+					if tries.Load() != c.fails+1 {
+						t.Fatalf("%d tries", tries.Load())
 					}
 					_ = call.Close()
-				case c.cause == refused && (tries != 1 || took != 0):
-					t.Fatalf("asked a service that refused %d times", tries)
+				case c.cause == refused && (tries.Load() != 1 || took != 0):
+					t.Fatalf("asked a service that refused %d times", tries.Load())
 				case took > openLimit+pathLimit+reopenMax:
 					t.Fatalf("the person waited %v for the bad news", took)
+				}
+			})
+		})
+	}
+}
+
+// A call that hangs does not hold up the person, and only one call stays.
+func TestDialDoesNotWaitForABadPath(t *testing.T) {
+	refused := &StatusError{Status: http.StatusUnauthorized}
+	for name, c := range map[string]struct {
+		first, second time.Duration // how long each takes
+		firstErr      error
+		want          time.Duration
+		wantErr       error
+		calls         int32
+	}{
+		"the first is fast":              {time.Second, time.Second, nil, time.Second, nil, 1},
+		"the first hangs":                {time.Hour, time.Second, nil, secondCall + time.Second, nil, 2},
+		"the first is slow and wins":     {secondCall + time.Second, 5 * time.Second, nil, secondCall + time.Second, nil, 2},
+		"the first path fails":           {pathLimit, 4 * time.Second, errNoPath, secondCall + 4*time.Second, nil, 2},
+		"the account is refused in time": {secondCall + time.Second, time.Hour, refused, secondCall + time.Second, refused, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				live := make(chan *wireConv, 2)
+				var open atomic.Int32
+				start := time.Now()
+				conv, err := dial(t.Context(), func(ctx context.Context) (Conversation, error) {
+					took, fail := c.first, c.firstErr
+					if open.Add(1) == 2 {
+						took, fail = c.second, nil
+					}
+					select {
+					case <-time.After(took):
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+					if fail != nil {
+						return nil, fail
+					}
+					call := newWireConv()
+					live <- call
+					return call, nil
+				})
+				if took := time.Since(start); !errors.Is(err, c.wantErr) || took != c.want || open.Load() != c.calls {
+					t.Fatalf("%v after %v with %d calls", err, took, open.Load())
+				}
+				time.Sleep(time.Minute)
+				if err == nil && (len(live) != 1 || conv != <-live) {
+					t.Fatal("another call stayed open")
 				}
 			})
 		})

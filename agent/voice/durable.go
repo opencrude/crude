@@ -18,7 +18,10 @@ const (
 	reopenMax    = 5 * time.Second
 	reopenLimit  = 2 * time.Minute
 	reopenStable = 30 * time.Second
-	openLimit    = 12 * time.Second // no new attempt after it
+	openLimit    = 20 * time.Second // no new attempt after it
+	// secondCall is when another call starts beside one that does not open.
+	// On a real slow network 23 of 25 calls were open by then.
+	secondCall = 3 * time.Second
 	// saveLimit bounds the wait for the words before the loss.
 	saveLimit = 5 * time.Second
 )
@@ -32,7 +35,7 @@ var errOffline = errors.New("the voice connection is lost")
 // person waits to hear that the network does not work.
 func OpenDurable(ctx context.Context, open func(context.Context) (Conversation, error)) (Conversation, error) {
 	for since, attempt := time.Now(), 1; ; attempt++ {
-		first, err := open(ctx)
+		first, err := dial(ctx, open)
 		if err == nil {
 			return Durable(ctx, first, open), nil
 		}
@@ -41,6 +44,56 @@ func OpenDurable(ctx context.Context, open func(context.Context) (Conversation, 
 		}
 		if err := retry.Wait(ctx, retry.Jitter(attempt, reopenBase, reopenMax)); err != nil {
 			return nil, err
+		}
+	}
+}
+
+// dial opens one connection. On a bad network some media paths never work and
+// the next one does, so it does not wait for the end of a slow one: the first
+// of two calls that works wins.
+func dial(ctx context.Context, open func(context.Context) (Conversation, error)) (Conversation, error) {
+	type result struct {
+		call int
+		conv Conversation
+		err  error
+	}
+	results := make(chan result, 2)
+	var cancels []context.CancelFunc
+	start := func() {
+		call := len(cancels)
+		attempt, cancel := context.WithCancel(ctx)
+		cancels = append(cancels, cancel)
+		go func() {
+			conv, err := open(attempt)
+			results <- result{call, conv, err}
+		}()
+	}
+	start()
+	second := time.NewTimer(secondCall)
+	defer second.Stop()
+	for open := 1; ; {
+		select {
+		case <-second.C:
+			start()
+			open++
+		case r := <-results:
+			open--
+			if r.err != nil && open > 0 && Lost(r.err) {
+				continue // the other call can still work
+			}
+			for call, cancel := range cancels {
+				if r.err != nil || call != r.call {
+					cancel()
+				}
+			}
+			if open > 0 {
+				go func() {
+					if late := <-results; late.err == nil {
+						_ = late.conv.Close()
+					}
+				}()
+			}
+			return r.conv, r.err
 		}
 	}
 }
@@ -184,7 +237,7 @@ func (d *durable) reopen(attempts *int, since time.Time, cause error) error {
 		if err := retry.Wait(d.ctx, retry.Jitter(*attempts, reopenBase, reopenMax)); err != nil {
 			return err
 		}
-		conv, err := d.open(d.ctx)
+		conv, err := dial(d.ctx, d.open)
 		if err == nil {
 			reports, note := d.install(conv)
 			d.emit(Event{Kind: EventBack})

@@ -297,7 +297,7 @@ connected. Before that the library accepts sound and sends nothing, so the first
 words of the person were lost. The path and the socket open at the same time. A
 path that does not connect in five seconds is a network failure. On a real slow
 network every third path stayed closed, and the next attempt worked. So the
-first connection tries again too (`voice.OpenDurable`), for about 12 seconds.
+first connection tries again too (`voice.OpenDurable`), for about 20 seconds.
 
 ### When the network breaks
 
@@ -311,6 +311,11 @@ of a loss without a word from the network:
   is no loss: on a slow network it took up to 22 seconds while the sound of the
   call went on. A socket that is silent for 30 seconds is gone in any case.
 - The ICE limits, for a call in which nobody speaks.
+
+On a bad network some media paths never work, and the next one does. If a call is
+not open after three seconds, Crude starts a second one beside it, and the first
+that works stays (`voice.dial`). This is true for the first call and for each new
+connection.
 
 The conversation then opens a new connection by itself, with the shared retry
 rules, for at most two minutes. The microphone stays open, and the shell shows

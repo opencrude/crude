@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -455,6 +456,45 @@ func TestLateSoundOfAnInterruptedReply(t *testing.T) {
 	call.Replied("", "The tests pass.")
 	link.down <- speech
 	until(t, "the next reply speaks", func() bool { return state(call).State == voicelink.StateSpeaking })
+}
+
+// The voice says "I check that" and hands the request over at the same time.
+// It is one reply: its played sound counts from the first word, and the words
+// of the next reply do not join it.
+func TestAHandoffDoesNotSplitTheReply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		link := &fakeLink{down: make(chan voicelink.Down, 8)}
+		device := &step{}
+		call, err := Start(t.Context(), host{link}, Options{Start: voicelink.Start{Activity: voicelink.ActivityConverse}, Spoke: func(Spoken) {}, Devices: func(audiodevice.Mode) (audiodevice.Backend, error) { return device, nil }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer call.Stop()
+		defer close(link.down)
+		send := func(m voicelink.Down) { link.down <- m; synctest.Wait() }
+		send(voicelink.Down{Ready: &voicelink.Ready{Engine: voicelink.EngineRealtime, Account: "Fixture", Speaks: true}})
+		device.process(make([]int16, len(yourTurn)), nil) // consume only the opening cue
+		play := func() {
+			send(voicelink.Down{Audio: audio.Bytes(tone(audio.FrameSamples)), State: voicelink.StateSpeaking})
+			device.process(make([]int16, audio.FrameSamples), nil)
+		}
+		for range 2 { // the second reply counts from zero again
+			send(voicelink.Down{Said: &voicelink.Text{Text: "I check"}})
+			play()
+			play()
+			send(voicelink.Down{Call: &voicelink.Call{CallID: "1", Request: "Check it."}, State: voicelink.StateThinking})
+			play()
+			send(voicelink.Down{Interrupted: true, State: voicelink.StateHearing})
+			if said := state(call).Said; said != "I check" {
+				t.Errorf("the caption is %q", said)
+			}
+		}
+		sent := slices.DeleteFunc(link.sent(), func(m voicelink.Up) bool { return !m.Cancel })
+		want := (3 * audio.FrameDuration).Milliseconds()
+		if len(sent) != 2 || sent[0].PlayedMS != want || sent[1].PlayedMS != want {
+			t.Fatalf("the service hears %+v, want %d ms each time", sent, want)
+		}
+	})
 }
 
 // An open microphone has an end: the turn is sent, or, when nobody spoke, the
