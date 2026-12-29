@@ -360,6 +360,11 @@ packet each 20 ms, also in silence. On one real network speech then waited up to
 - One second of silence follows the last sound, because the service hears the end
   of a turn in it. The 300 ms before a sound go out with it. The first three
   seconds of a call always go out.
+- A gap of the network can swallow a sentence while the call stays open. The
+  sound of the service has a packet each 20 ms, also in silence, so
+  `EventGap` tells of half a second without one. If the person spoke in the gap
+  and no caption follows in four seconds, `pendingSpeech.repeat` sends that
+  sentence once more. No reply plays in a gap, so the sentence is not an echo.
 - `audio.Gate` finds the silence, not `audio.Detector`. The detector must be sure
   of speech and misses a soft voice in a noisy room. The gate must be sure of
   silence: all that is 3 dB above the noise goes out. Noise that changes goes

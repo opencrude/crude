@@ -995,7 +995,10 @@ func TestTalkCrossedTurns(t *testing.T) {
 			s.t.Error("timed out over the speaker", s.notices)
 		}
 		s.final("", "One more clue. Check the first message.")
-		advance(time.Second)
+		for range 50 {
+			s.command(voicelink.Up{Audio: audio.Bytes(make([]int16, audio.FrameSamples))})
+			advance(audio.FrameDuration)
+		}
 		s.expect("One more clue. Check the first message.")
 	})
 

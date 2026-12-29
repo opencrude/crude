@@ -753,6 +753,10 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			if !ok {
 				return nil
 			}
+			if e.Kind == EventGap {
+				options.pending.stoodStill(e.Gap)
+				continue
+			}
 			if e.ItemID != "" && d.seen["item:"+e.ItemID] && (e.Kind == EventSpeechStarted || e.Kind == EventSpeechStopped || e.Kind == EventHeard || e.Kind == EventSaid) {
 				continue
 			}
@@ -793,6 +797,7 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			words := e.Kind == EventHeard && strings.TrimSpace(e.Text) != ""
 			if words {
 				newer.Add(1)
+				options.pending.captioned()
 				if !e.Final {
 					lastWords = time.Now()
 					reply.spokeOn()
@@ -1004,6 +1009,10 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			}
 		}
 		if !due || options.PushToTalk && !committed || d.offered != "" || !d.ready() || tail != nil {
+			continue
+		}
+		if options.pending.cutOff() {
+			tail = time.After(micStill) // these words can be half a sentence
 			continue
 		}
 		if time.Since(lastOnset) < joinSpeech {

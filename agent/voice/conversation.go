@@ -116,6 +116,9 @@ const (
 	// EventBack means that the next connection is open. The microphone can now
 	// send the unconfirmed speech in order.
 	EventBack
+	// EventGap means that the sound of the service stood still for Gap and
+	// goes on now. What the person said in that time can be lost too.
+	EventGap
 )
 
 // Event is one conversation event.
@@ -130,6 +133,7 @@ type Event struct {
 	Name      string
 	Arguments string
 	Err       error
+	Gap       time.Duration
 	// Saved comes with EventLost. Close it when the words before the loss are
 	// in the conversation: the next connection starts from there.
 	Saved chan struct{}

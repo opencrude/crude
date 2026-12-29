@@ -15,6 +15,19 @@ import (
 const (
 	retryFrames = int(30 * time.Second / audio.FrameDuration)
 	quietFrames = int(500 * time.Millisecond / audio.FrameDuration)
+	// gapFrames is the least speech in a gap that goes out again. "Stop" is
+	// longer.
+	gapFrames = int(200 * time.Millisecond / audio.FrameDuration)
+	// After a gap, captions of words before it come at once, and captions of
+	// the words in it came within three seconds.
+	gapCaptions = 500 * time.Millisecond
+	gapLimit    = 4 * time.Second
+	// The microphone brings a frame each 20 ms, also in silence. A longer wait
+	// is a gap between the device and the core. micLimit ends a call that
+	// lost its device.
+	micStill  = 300 * time.Millisecond
+	micLimit  = 2 * time.Minute
+	micSteady = 100
 )
 
 type micFrame struct {
@@ -36,6 +49,94 @@ type pendingSpeech struct {
 	ended, commitSent          bool
 	detector                   audio.Detector
 	capture                    *callerAudio
+	// The last gap in the sound of the service, zero when captions followed.
+	gapFrom, gapTo time.Time
+	// The last frame of the microphone, the last one with speech, and the
+	// first one after a gap until captions follow. Only after micSteady frames
+	// in their rhythm does a gap mean something: some devices send their sound
+	// in large pieces.
+	micAt, spokeAt, micBack time.Time
+	micFrames               int
+}
+
+// cutOff reports that the device cannot tell now if the person speaks. Speech
+// stops for the service then, and it takes half a sentence for a whole one: in
+// one real call "How many minutes are" started work.
+func (b *pendingSpeech) cutOff() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.manual || b.micFrames < micSteady {
+		return false
+	}
+	if still := time.Since(b.micAt); b.playing || still >= micStill {
+		return still < micLimit
+	}
+	// The rest of the sentence comes now, and its captions later.
+	return time.Since(b.micBack) < micStill || !b.micBack.IsZero() && b.spokeAt.After(b.micBack) && time.Since(b.spokeAt) < gapLimit
+}
+
+// stoodStill notes a gap that ends now.
+func (b *pendingSpeech) stoodStill(gap time.Duration) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	now := time.Now()
+	if b.gapTo.IsZero() {
+		b.gapFrom = now.Add(-gap)
+	}
+	b.gapTo = now
+}
+
+// captioned notes that the service hears the person.
+func (b *pendingSpeech) captioned() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if time.Since(b.gapTo) >= gapCaptions {
+		b.gapTo = time.Time{}
+	}
+	b.micBack = time.Time{}
+}
+
+// repeat plays speech again that fell into a gap and got no caption. In one
+// real call, "Wait, what exactly does that do?" went into a gap of two seconds
+// and never reached the service. During a gap no reply plays, so this speech is
+// not an echo. It goes out again only once.
+func (b *pendingSpeech) repeat() {
+	if b.gapTo.IsZero() || b.manual || b.offline || b.playing {
+		return
+	}
+	last, first, count := b.gapTo, 0, 0
+	for i, f := range b.frames[:b.sent] {
+		if f.at.IsZero() {
+			continue
+		}
+		if last = f.at; f.restored || f.at.Before(b.gapFrom) || f.at.After(b.gapTo) {
+			continue
+		}
+		if count++; count == 1 {
+			first = i
+		}
+	}
+	if time.Since(last) < gapLimit || time.Since(b.gapTo) < gapLimit {
+		return
+	}
+	b.gapTo = time.Time{}
+	if count < gapFrames {
+		return
+	}
+	// The sentence can start before the gap. Keep the pause before it.
+	for quiet := 0; first > 0 && quiet < int(joinSpeech/audio.FrameDuration); first-- {
+		if quiet++; !b.frames[first-1].at.IsZero() {
+			quiet = 0
+		}
+	}
+	b.sent, b.playing = first, true
+	if b.capture != nil {
+		b.capture.take() // the recording has these words only once
+	}
+	select {
+	case b.wake <- struct{}{}:
+	default:
+	}
 }
 
 // pause is called before the lost connection is released for replacement.
@@ -150,6 +251,18 @@ func (b *pendingSpeech) keep(samples []int16) bool {
 	if b.playing && b.sent == len(b.frames) {
 		b.playing = false
 	}
+	if now := time.Now(); !commit {
+		if wait := now.Sub(b.micAt); wait >= micStill {
+			b.micBack = now
+		} else if wait >= audio.FrameDuration/2 {
+			b.micFrames++
+		}
+		b.micAt = now
+		if !f.at.IsZero() {
+			b.spokeAt = now
+		}
+	}
+	b.repeat()
 	wait := b.offline || b.playing
 	if commit || !b.manual && f.at.IsZero() && b.quiet+1 >= quietFrames {
 		b.ended = true

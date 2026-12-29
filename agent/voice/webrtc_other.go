@@ -383,6 +383,9 @@ func (call *rtcCall) receive(remote *webrtc.TrackRemote) {
 		if call.ready.Load() == nil {
 			continue // nobody listens yet
 		}
+		if gap := call.media.silent(); gap >= mediaGap && call.media.at.Load() != 0 {
+			call.emit(Event{Kind: EventGap, Gap: gap})
+		}
 		call.media.sign()
 		for _, p := range order.push(packet.SequenceNumber, packet.Payload) {
 			n := last
@@ -405,6 +408,10 @@ func (call *rtcCall) receive(remote *webrtc.TrackRemote) {
 		}
 	}
 }
+
+// mediaGap is a time without a packet that is no usual delay. The track of a
+// live service also carries silence, with a packet each 20 ms.
+const mediaGap = 500 * time.Millisecond
 
 const (
 	// heldPackets is how many later packets wait for a missing one, about
