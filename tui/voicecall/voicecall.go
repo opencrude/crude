@@ -539,9 +539,10 @@ func (c *Call) Report(text string, earlier bool) {
 	}
 }
 
-// HandOver makes a request of words that the live model answers by itself. They
-// come back as Spoken, or not at all when the answer has ended meanwhile.
-func (c *Call) HandOver(said string) { c.send(voicelink.Up{Agent: said}) }
+// HandOver makes a request of words that the live model answers by itself, and
+// the voice says that it looks into them. The words come back as Spoken, or not
+// at all when the answer has ended meanwhile.
+func (c *Call) HandOver(said, reply string) { c.send(voicelink.Up{Agent: said, Interim: reply}) }
 
 // Typed tells a live speech model what the person wrote in the chat.
 func (c *Call) Typed(text string) { c.send(voicelink.Up{Typed: text}) }

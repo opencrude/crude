@@ -2,6 +2,7 @@ package voice
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -245,11 +246,24 @@ func TestCrudeHandsOverWordsThatTheModelAnswers(t *testing.T) {
 		s.command(voicelink.Up{Agent: "Some other words."})
 		advance(time.Second)
 		s.expect()
-		s.command(voicelink.Up{Agent: "Two files, and one is gone."})
+		s.command(voicelink.Up{Agent: "Two files, and one is gone.", Interim: "I check the files."})
 		advance(time.Second)
 		s.expect("Two files, and one is gone.")
+		told := func() (notes int) {
+			for _, m := range s.sent() {
+				raw, _ := json.Marshal(m)
+				notes += strings.Count(string(raw), "only a guess")
+				if strings.Contains(string(raw), "I check the files.") {
+					t.Error("the voice says twice that it checks")
+				}
+			}
+			return notes
+		}
+		if told() != 1 {
+			t.Errorf("the voice got %d notes that its words are a guess", told())
+		}
 		s.accepted()
-		s.command(voicelink.Up{Agent: "Two files, and one is gone."})
+		s.command(voicelink.Up{Agent: "Two files, and one is gone.", Interim: "I check the files."})
 		speak(" had the same name.")
 		s.event(Event{Kind: EventReplyDone})
 		advance(2 * time.Second)

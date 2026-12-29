@@ -404,6 +404,9 @@ func (r *realtime) Tell(text string) error {
 // answersOnly means that the service takes no message by itself.
 func (r *realtime) answersOnly() bool { return r.dialect == dialectDuplex }
 
+// hearsNotes means that the model listens while it speaks.
+func (r *realtime) hearsNotes() bool { return r.dialect == dialectLive }
+
 func (r *realtime) Note(text string) error {
 	if r.dialect == dialectDuplex {
 		return nil

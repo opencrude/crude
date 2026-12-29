@@ -68,6 +68,13 @@ type Conversation interface {
 	Close() error
 }
 
+// hearsNotes reports that the model of c takes a note while it speaks, and can
+// end its sentence accordingly.
+func hearsNotes(c Conversation) bool {
+	s, ok := c.(interface{ hearsNotes() bool })
+	return ok && s.hearsNotes()
+}
+
 // answersOnly reports that Tell does nothing in c, so what must be said waits
 // for the next Answer.
 func answersOnly(c Conversation) bool {

@@ -661,13 +661,13 @@ func (m *App) applyMissedWork(msg voiceMissedMsg) tea.Cmd {
 	input := provider.RuntimeInput(provider.OriginRuntimeContext, prompt.VoiceMissed(c.said, c.later))
 	input.DisplayText = "The agent looks into this now." // the words are in the chat already
 	c.input, c.missed = &input, true
-	if text := msg.answer.Reply; text != "" && !c.later && m.voice.call != nil {
-		m.voice.post(func(c *voicecall.Call) { c.Report(text, false) })
+	if !c.later {
+		c.reply = msg.answer.Reply
 	}
 	if !m.chatHas(c) && m.voice.call != nil {
 		// The voice still answers. Its call hands the words over now, and the
-		// note below is only for an answer that ends at the same moment.
-		m.voice.post(func(call *voicecall.Call) { call.HandOver(c.said) })
+		// note above is only for an answer that ends at the same moment.
+		m.voice.post(func(call *voicecall.Call) { call.HandOver(c.said, c.reply) })
 	}
 	return tea.Batch(m.sendCheckedSpeech(c), tea.Tick(voiceSaveTime, func(time.Time) tea.Msg { return voiceMissedMsg{check: c} }))
 }
@@ -715,6 +715,7 @@ type voiceCheck struct {
 	sent    bool               // the agent has the words
 	aside   bool               // the live model answered the words, so the chat has them already
 	missed  bool               // the live model answered them, but they need the agent
+	reply   string             // tells the person that the agent looks into them
 	saved   bool               // the chat has them, or the wait for it is over
 	later   bool               // the agent got newer words before these
 	last    *voiceCheck        // of the words before these
@@ -955,6 +956,9 @@ func (m *App) sendCheckedSpeech(c *voiceCheck) tea.Cmd {
 	c.input, c.sent = nil, true
 	if c.missed && (!c.later || !m.voice.waiting) {
 		m.voice.handoff = "" // the live model waits for no answer
+	}
+	if text := c.reply; c.missed && text != "" && m.voice.call != nil {
+		m.voice.post(func(c *voicecall.Call) { c.Report(text, false) })
 	}
 	input.ContextParts = append(input.ContextParts, c.context...)
 	if m.voice.call != nil && m.voice.agentID == c.agent {

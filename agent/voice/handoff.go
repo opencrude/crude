@@ -555,8 +555,16 @@ func runDialogue(ctx context.Context, conv Conversation, down Down, control <-ch
 			case m.Admitted != "":
 				d.settle(m.Admitted, true)
 			case m.Agent != "":
-				if !offline && d.handOver(m.Agent) {
-					due, repair = true, nil
+				if offline || !d.handOver(m.Agent) {
+					continue
+				}
+				due, repair = true, nil
+				if hearsNotes(conv) {
+					if err := conv.Note(prompt.VoiceTakenOver); err != nil {
+						return err
+					}
+				} else {
+					reply.addReport(m.Interim)
 				}
 			case m.Interim != "":
 				reply.addReport(m.Interim)

@@ -463,6 +463,12 @@ check starts when the voice does.
   `voicelink.Up.Agent` makes the words a request at once, as a hand-off of the
   model does (`dialogue.handOver`). The chat shows them before the work, and the
   agent also gets the recording. A later hand-off of the model joins this request.
+- The voice gets a note at the same time, like a speaker who reads a teleprompter
+  (`prompt.VoiceTakenOver`): what it says is a guess, and the agent checks it. A
+  live model hears that while it speaks. In 11 of 11 answers with this note it
+  ended its guess and said "I'll check that" in its own words. The long guesses
+  ended about 12 seconds after the question and not 19. A model that hears no
+  notes while it speaks says the sentence of the small model after its answer.
 - When the answer has ended, the chat has the words already. Then the agent gets
   a note, which does not show them again. It waits until the chat has them, at
   most 20 seconds (`App.chatHas`), so the order is right.

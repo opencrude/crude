@@ -108,6 +108,7 @@ type Up struct {
 	Earlier bool `json:"earlier,omitempty"`
 	// Agent are words that the live model answers by itself, although they need
 	// the agent. They become a Down.Call, as if the model had handed them over.
+	// Interim then says that the agent looks into them.
 	Agent string `json:"agent,omitempty"`
 	// Typed is what the person wrote in the chat during the call. The live
 	// speech model must know it, but the agent answers it.

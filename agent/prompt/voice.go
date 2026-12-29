@@ -124,6 +124,10 @@ const VoiceDelegateRequest = "The complete original words, not a summary or inte
 // VoiceEarlierHistory marks an incomplete live view, never an empty chat.
 const VoiceEarlierHistory = "This is a partial view of our chat. Some earlier messages are not here. Check missing facts through delegation before you answer. Never say that the person did not mention something without this check."
 
+// VoiceTakenOver reaches a live voice while it explains something from general
+// knowledge that the agent must find out. It then ends its guess and says so.
+const VoiceTakenOver = "The agent looks into this now. What you say is only a guess. End it with a few words, and say that you check it."
+
 // VoiceRecheck asks for repair when a service neither answered nor delegated.
 const VoiceRecheck = "Review the last spoken turn. If it was complete, answer it or use client delegation now. If the person was cut off, ask only for the missing part. Never repeat an action."
 

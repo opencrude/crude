@@ -105,7 +105,7 @@ func dial(ctx context.Context, open func(context.Context) (Conversation, error))
 // work in progress keeps its place.
 func Durable(ctx context.Context, first Conversation, open func(context.Context) (Conversation, error)) Conversation {
 	ctx, cancel := context.WithCancel(ctx)
-	d := &durable{ctx: ctx, cancel: cancel, open: open, silent: answersOnly(first), events: make(chan Event, 64), done: make(chan struct{})}
+	d := &durable{ctx: ctx, cancel: cancel, open: open, silent: answersOnly(first), prompter: hearsNotes(first), events: make(chan Event, 64), done: make(chan struct{})}
 	d.install(first)
 	go d.run()
 	return d
@@ -118,6 +118,8 @@ type durable struct {
 	events chan Event
 	done   chan struct{} // every connection has closed
 	silent bool          // the service takes only answers
+	// prompter means that the model takes notes while it speaks.
+	prompter bool
 
 	mu         sync.Mutex
 	generation int
@@ -382,6 +384,8 @@ func (d *durable) take(callID string) (*line, string) {
 }
 
 func (d *durable) answersOnly() bool { return d.silent }
+
+func (d *durable) hearsNotes() bool { return d.prompter }
 
 func (d *durable) Events() <-chan Event { return d.events }
 
