@@ -248,10 +248,20 @@ func (s *Service) renameDocumentsLocked(paths []string, run func() fileops.Resul
 			return fail(fmt.Errorf("relocation preimage changed; reconciliation required"))
 		}
 	}
+	if s.watch != nil {
+		// Windows does not rename a folder while a watch holds a folder in it.
+		s.watch.forget(source)
+	}
 	result := run()
 	if err := s.recoverRelocationsLocked(); err != nil {
 		result.Err = fmt.Errorf("shared relocation result uncertain; do not replay; reconciliation required: %w", err)
 		result.Detail = "durable relocation retained"
+	}
+	if s.watch != nil {
+		for _, trial := range staged {
+			// The regular check of open files covers a watch that does not start.
+			_ = s.watch.add(filepath.Dir(s.docs[trial.snapshot.ID].snapshot.Path))
+		}
 	}
 	return result
 }

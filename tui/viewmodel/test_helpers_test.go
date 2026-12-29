@@ -128,6 +128,13 @@ func runAppCommand(t *testing.T, app *App, command tea.Cmd, observers ...func(te
 		if message == nil {
 			continue
 		}
+		// tea.Sequence has no exported message type.
+		if steps := reflect.ValueOf(message); steps.Kind() == reflect.Slice && steps.Type().Elem() == reflect.TypeFor[tea.Cmd]() {
+			for i := range steps.Len() {
+				runAppCommand(t, app, steps.Index(i).Interface().(tea.Cmd), observers...)
+			}
+			continue
+		}
 		for _, observe := range observers {
 			observe(message)
 		}

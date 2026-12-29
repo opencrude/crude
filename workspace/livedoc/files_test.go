@@ -2,9 +2,11 @@ package livedoc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"crude/workspace/docsave"
@@ -235,6 +237,54 @@ func TestDocumentRenameDirtyDirectoryDurableUndoAndPathIndex(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
+}
+
+// Files that are open from folders inside a renamed folder keep their place in
+// it, and changes on disk still reach them, also after a rename that failed.
+func TestDocumentRenameOfFolderWithNestedOpenFiles(t *testing.T) {
+	root := t.TempDir()
+	s := New(root, nil, nil)
+	defer s.Close()
+	owner := document.Owner{ClientID: "author", Epoch: 1}
+	ids := map[string]string{}
+	for _, name := range []string{"top", "v1/users/list", "v2/users/list"} {
+		path := filepath.Join(root, "api", filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("disk"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		snap, err := s.Open(owner, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = snap.ID
+	}
+	from, to := filepath.Join(root, "api"), filepath.Join(root, "service")
+	at := func(folder string) {
+		t.Helper()
+		for name, id := range ids {
+			want := filepath.Join(folder, filepath.FromSlash(name))
+			if snap, err := s.Snapshot(id); err != nil || snap.Path != want || snap.Conflict || !snap.DiskExists {
+				t.Fatalf("%s is at %q, want %q: %v", name, snap.Path, want, err)
+			}
+			if watched := s.watch.watcher.WatchList(); !slices.Contains(watched, filepath.Dir(want)) {
+				t.Fatalf("%s is not watched: %v", filepath.Dir(want), watched)
+			}
+		}
+	}
+	refused := errors.New("refused")
+	result := s.MutateFiles(context.Background(), fileops.OpRename, []string{from, to}, nil, func() fileops.ResultMsg { return fileops.ResultMsg{Err: refused} })
+	if !errors.Is(result.Err, refused) {
+		t.Fatal(result.Err)
+	}
+	at(from)
+	ops := fileops.New(root, nil)
+	if result := s.MutateFiles(context.Background(), fileops.OpRename, []string{from, to}, nil, func() fileops.ResultMsg { return ops.RenamePath(from, to) }); result.Err != nil {
+		t.Fatal(result.Err)
+	}
+	at(to)
 }
 
 func TestDocumentRenameStorageFailureBeforeAndAfterDisk(t *testing.T) {

@@ -253,6 +253,20 @@ func TestTreeClipboardCopyCutPasteAndDuplicate(t *testing.T) {
 	requireFile(t, filepath.Join(root, "target", "src", "main.go"), "package main\n")
 }
 
+// Two files with one name can come from different folders. Both arrive.
+func TestTreePasteOfOneNameFromTwoFolders(t *testing.T) {
+	app, root := treeActionsApp(t)
+	other := filepath.Join(root, "manual", "notes.txt")
+	if err := os.WriteFile(other, []byte("manual"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.treeGroupAction(shelltree.ActionCopy, []string{filepath.Join(root, "notes.txt"), other})
+	treeSelect(t, app, "target")
+	treeKey(t, app, tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
+	requireFile(t, filepath.Join(root, "target", "notes.txt"), "notes")
+	requireFile(t, filepath.Join(root, "target", "notes copy.txt"), "manual")
+}
+
 // Every file action is in the tree context menu with its key.
 func TestTreeContextMenuOffersFileActions(t *testing.T) {
 	app, _ := treeActionsApp(t)

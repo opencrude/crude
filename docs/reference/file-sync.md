@@ -58,6 +58,9 @@ it has no line break, or that two names that look the same are the same.
 - Rename and delete act on a link, never on what it names. The folder of the
   entry can hold no link.
 - A rename that changes only the case of a name works on disks that ignore case.
+- Windows does not rename a folder while a watch holds a folder in it. Before a
+  rename, `livedoc` drops its watches in that folder. After it, also after a
+  refusal, it watches the folders of the open files again.
 
 ## Lost notifications
 

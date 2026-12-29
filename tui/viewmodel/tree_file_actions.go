@@ -93,7 +93,7 @@ func (m *App) handleTreeAction(a *ui.Action) (tea.Cmd, bool) {
 	case shelltree.ActionPaste:
 		return m.pasteTreeEntry(m.treeTargetDir(path)), true
 	case shelltree.ActionDuplicate:
-		return m.copyTreeEntry(path, filepath.Dir(path), "Duplicated"), true
+		return m.copyTreeEntry(path, filepath.Dir(path), "Duplicated", nil), true
 	case shelltree.ActionUndo:
 		return m.undoTreeMove(), true
 	default:
@@ -239,12 +239,13 @@ func (m *App) pasteTreeEntry(dir string) tea.Cmd {
 	clip := *m.tree.clip
 	if len(clip.paths) > 0 {
 		var cmds []tea.Cmd
+		given := make(map[string]bool, len(clip.paths))
 		for _, p := range clip.paths {
 			if !shelltree.ValidMoveTarget(p, dir) {
 				m.Feedback.NotifyError("Cannot copy a folder into itself.")
 				return nil
 			}
-			cmds = append(cmds, m.copyTreeEntry(p, dir, "Pasted"))
+			cmds = append(cmds, m.copyTreeEntry(p, dir, "Pasted", given))
 		}
 		return tea.Sequence(cmds...)
 	}
@@ -258,15 +259,19 @@ func (m *App) pasteTreeEntry(dir string) tea.Cmd {
 		}
 		return m.moveTreeEntry(clip.path, dir)
 	}
-	return m.copyTreeEntry(clip.path, dir, "Pasted")
+	return m.copyTreeEntry(clip.path, dir, "Pasted", nil)
 }
 
 // copyTreeEntry copies off the update goroutine: a folder copy can be large.
-func (m *App) copyTreeEntry(source, dir, verb string) tea.Cmd {
+// given holds the names that other copies of the same action take.
+func (m *App) copyTreeEntry(source, dir, verb string, given map[string]bool) tea.Cmd {
 	if source == "" {
 		return nil
 	}
-	target := m.freeTreeName(dir, filepath.Base(source))
+	target := m.freeTreeName(dir, filepath.Base(source), given)
+	if given != nil {
+		given[target] = true
+	}
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	return func() tea.Msg {
 		return treeCopyResultMsg{owner: owner, generation: generation, result: owner.CopyPath(source, target), verb: verb}
@@ -289,11 +294,12 @@ func (m *App) applyTreeCopyResult(msg treeCopyResultMsg) tea.Cmd {
 }
 
 // freeTreeName picks the first unused "name copy", "name copy 2" … in dir,
-// from the tree's own inventory. The workspace refuses a name that is taken
-// on disk anyway, so this never overwrites.
-func (m *App) freeTreeName(dir, name string) string {
+// from the tree's own inventory and given. The workspace refuses a name that is
+// taken on disk anyway, so this never overwrites.
+func (m *App) freeTreeName(dir, name string, given map[string]bool) string {
+	free := func(path string) bool { return !given[path] && m.Tree.Model.NodeByPath(path) == nil }
 	candidate := filepath.Join(dir, name)
-	if m.Tree.Model.NodeByPath(candidate) == nil {
+	if free(candidate) {
 		return candidate
 	}
 	ext := filepath.Ext(name)
@@ -307,7 +313,7 @@ func (m *App) freeTreeName(dir, name string) string {
 			suffix = fmt.Sprintf(" copy %d", index)
 		}
 		candidate = filepath.Join(dir, stem+suffix+ext)
-		if m.Tree.Model.NodeByPath(candidate) == nil {
+		if free(candidate) {
 			return candidate
 		}
 	}
@@ -362,8 +368,9 @@ func (m *App) treeGroupAction(id string, paths []string) tea.Cmd {
 		m.Feedback.NotifyInfo(fmt.Sprintf("Copied %d items. Select a folder and press Ctrl+V.", len(roots)))
 	case shelltree.ActionDuplicate:
 		var cmds []tea.Cmd
+		given := make(map[string]bool, len(roots))
 		for _, path := range roots {
-			cmds = append(cmds, m.copyTreeEntry(path, filepath.Dir(path), "Duplicated"))
+			cmds = append(cmds, m.copyTreeEntry(path, filepath.Dir(path), "Duplicated", given))
 		}
 		return tea.Sequence(cmds...)
 	case shelltree.ActionDelete:
