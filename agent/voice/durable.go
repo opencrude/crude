@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"crude/internal/audio"
 	"crude/internal/retry"
 )
 
@@ -24,14 +25,16 @@ const (
 	secondCall = 3 * time.Second
 	// saveLimit bounds the wait for the words before the loss.
 	saveLimit = 5 * time.Second
-	// A caption normally comes 0.6 to 2.7 seconds after its sound. In one real
-	// call the service heard at a third of the normal speed from the start, and
-	// a stop came through after a minute; the next connection was as fast as
-	// usual. In 17 calls one turn of 20 came five seconds late or more. If all
-	// connections are slow, a new one each time does not help.
+	// The live service hears the person 0.6 to 2.7 seconds late. When the
+	// upload is too slow, the sound waits in it: in one real call a stop came
+	// through after a minute. The next connection starts with an empty queue
+	// and had the same words in eight seconds. If all connections are slow, a
+	// new one each time does not help.
 	behindLimit = 6 * time.Second
 	behindFor   = 2 * time.Second
 	behindAgain = time.Minute
+	// clockEvery is how often the service tells its clock, also in silence.
+	clockEvery = 15 * time.Second
 )
 
 // errBehind ends a connection whose service hears the person much too late.
@@ -41,23 +44,38 @@ var errBehind = errors.New("the voice service fell behind the person")
 // call it has heard, with real time. That clock also runs while the microphone
 // sends nothing.
 type serviceClock struct {
-	zero   time.Time // when the clock started
-	behind time.Time // since when captions come too late, zero when they do not
+	zero   time.Time     // when the clock started
+	last   time.Duration // the newest time on it
+	told   bool          // the service tells the clock by itself
+	behind time.Time     // since when it is late, zero when it is not
+	spoke  time.Time     // last sign of a reply that plays
 }
 
-// see takes the end of a caption on the service clock.
-func (c *serviceClock) see(endMS int) {
-	switch now := time.Now(); {
-	case endMS <= 0:
-	case now.Sub(c.zero)-time.Duration(endMS)*time.Millisecond < behindLimit:
-		c.behind = time.Time{}
-	case c.behind.IsZero():
-		c.behind = now
+func (c *serviceClock) see(e Event) {
+	if e.Kind == EventSaid || e.Kind == EventAudio && audio.Level(e.Audio) > audio.AudibleLevel {
+		c.spoke = time.Now()
+	}
+	if e.endMS > 0 {
+		c.last = time.Duration(e.endMS) * time.Millisecond
+		c.told = c.told || e.Kind == EventClock
+		c.note(behindLimit)
 	}
 }
 
+func (c *serviceClock) note(limit time.Duration) {
+	if time.Since(c.zero)-c.last < limit {
+		c.behind = time.Time{}
+	} else if c.behind.IsZero() {
+		c.behind = time.Now()
+	}
+}
+
+// late reports that the service stays behind. A reply that plays ends first.
 func (c *serviceClock) late() bool {
-	return !c.behind.IsZero() && time.Since(c.behind) >= behindFor
+	if c.behind.IsZero() && c.told {
+		c.note(clockEvery + behindLimit) // the service does not even tell the time
+	}
+	return !c.behind.IsZero() && time.Since(c.behind) >= behindFor && time.Since(c.spoke) >= behindFor
 }
 
 // errOffline reports sound that no service hears, because the connection is
@@ -241,8 +259,15 @@ func (d *durable) run() {
 // relay delivers the events of one connection until it ends.
 func (d *durable) relay(l *line) error {
 	clock := serviceClock{zero: time.Now()}
+	check := time.NewTicker(time.Second)
+	defer check.Stop()
 	for {
 		select {
+		case <-check.C:
+			if clock.late() && (d.slow.IsZero() || time.Since(d.slow) >= behindAgain) {
+				d.slow = time.Now()
+				return errBehind
+			}
 		case <-d.ctx.Done():
 			return d.ctx.Err()
 		case err := <-l.broken:
@@ -264,14 +289,8 @@ func (d *durable) relay(l *line) error {
 				d.mu.Unlock()
 				e.CallID = id
 			}
-			d.emit(e)
-			clock.see(e.endMS)
-			if e.Kind == EventSaid || e.Kind == EventAudio {
-				continue // let the reply end first
-			}
-			if clock.late() && (d.slow.IsZero() || time.Since(d.slow) >= behindAgain) {
-				d.slow = time.Now()
-				return errBehind
+			if clock.see(e); e.Kind != EventClock {
+				d.emit(e)
 			}
 		}
 	}

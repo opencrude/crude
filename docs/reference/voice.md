@@ -324,12 +324,28 @@ path that does not connect in five seconds is a network failure. On a real slow
 network every third path stayed closed, and the next attempt worked. So the
 first connection tries again too (`voice.OpenDurable`), for about 20 seconds.
 
+A call shares the upload with everything else on the network. Crude sent a
+packet each 20 ms, also in silence. On one real network speech then waited up to
+80 seconds in the upload, and no packet was lost. `uplink` now sends much less:
+
+- One packet holds 60 ms of sound at 24 kbit/s. Each packet has a fixed cost,
+  and a proxy adds to it.
+- A quiet microphone sends nothing. The time in the packets goes on, and the
+  clock of the service too, so the service still hears a pause.
+- One second of silence follows the last sound, because the service hears the end
+  of a turn in it. The 300 ms before a sound go out with it, so no first
+  syllable is lost. The first three seconds of a call always go out.
+
+On the same slow network the upload was then empty soon after each sentence, and
+the answer came after 1.5 to 4.3 seconds instead of 5.7 to 18.5. A fast network
+answers as before.
+
 ### When the network breaks
 
 A live conversation outlives its connection (`voice.Durable`). Three signs tell
 of a loss without a word from the network:
 
-- A WebRTC call sends sound all the time, also silence. When the person speaks
+- The service sends sound all the time, also silence. When the person speaks
   and nothing at all arrives for two seconds, the call is gone. The longest gap
   in healthy calls was 0.25 seconds.
 - A ping has no answer and nothing arrived for six seconds. A late answer alone
@@ -337,13 +353,14 @@ of a loss without a word from the network:
   call went on. A socket that is silent for 30 seconds is gone in any case.
 - The ICE limits, for a call in which nobody speaks.
 
-A connection can also live and still be useless. In one real call the service
-heard the person at a third of the normal speed, and a "stop" came through after a
-minute. Each caption names its place on the clock of the service, and that clock
-also runs while the microphone sends nothing (`serviceClock`). Captions normally
-come 0.6 to 2.7 seconds after the sound. When they stay more than six seconds
-behind for two seconds, Crude opens the next connection and sends the open words
-again, at most once a minute. A reply that plays ends first.
+A connection can also live and still be useless. When the upload is too slow, the
+sound waits in it. In one real call a "stop" came through after a minute, and the
+next connection had the same words in eight seconds. The service tells its clock
+with each caption and about every 15 seconds, also in silence (`serviceClock`).
+Captions normally come 0.6 to 2.7 seconds after the sound. When the clock stays
+more than six seconds behind for two seconds, or does not come at all, Crude opens
+the next connection and sends the open words again, at most once a minute. A
+reply that plays ends first.
 
 On a bad network some media paths never work, and the next one does. If a call is
 not open after three seconds, Crude starts a second one beside it, and the first

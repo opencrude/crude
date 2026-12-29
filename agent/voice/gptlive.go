@@ -89,6 +89,9 @@ type liveEvent struct {
 		Role       string `json:"role"`
 		Transcript string `json:"transcript"`
 	} `json:"turn"`
+	Usage struct {
+		AudioMS int `json:"audio_duration_ms"`
+	} `json:"usage"`
 	Error json.RawMessage `json:"error"`
 }
 
@@ -102,6 +105,8 @@ func (r *realtime) handleLive(data []byte) {
 		r.emit(Event{Kind: EventHeard, Text: e.Item.Text, startMS: e.StartMS, endMS: e.EndMS})
 	case "output_transcript.added":
 		r.emit(Event{Kind: EventSaid, Text: e.Item.Text, startMS: e.StartMS, endMS: e.EndMS})
+	case "session.usage.updated":
+		r.emit(Event{Kind: EventClock, endMS: e.Usage.AudioMS})
 	case "turn.done":
 		if e.Turn.Role != "user" && e.Turn.Role != "assistant" {
 			return

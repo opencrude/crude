@@ -23,6 +23,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/pion/ice/v4"
 	"github.com/pion/opus"
+	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 )
@@ -187,17 +188,17 @@ func testChatGPTCall(t *testing.T, proxy *callProxy) {
 	open := func(ctx context.Context) (Conversation, error) {
 		return c.Converse(ctx, ConversationConfig{Instructions: "voice", Voice: "juniper", History: []Line{{Text: "Hello."}, {Assistant: true, Text: "Hi."}}})
 	}
-	// Two input frames give the resampler exactly one Opus packet.
+	// The resampler holds back a little of the fourth frame: one packet.
 	// Send it before the device has received anything from the service.
 	firstWord := func(call Conversation) {
 		t.Helper()
-		if err := call.Append(sine(2 * audio.FrameSamples)); err != nil {
+		if err := call.Append(sine(4 * audio.FrameSamples)); err != nil {
 			t.Fatal(err)
 		}
 		select {
 		case n := <-heardAudio:
-			if n != 960 {
-				t.Fatalf("server decoded %d samples in the first packet, want 960", n)
+			if n != packetFrames*uplinkFrame {
+				t.Fatalf("server decoded %d samples in the first packet, want %d", n, packetFrames*uplinkFrame)
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("the first microphone packet did not reach the peer")
@@ -526,15 +527,11 @@ func TestVoiceMediaOutage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		gone := make(chan struct{})
 		r := &realtime{events: make(chan Event, 8), done: make(chan struct{}), mediaAudio: true, abort: func() error { close(gone); return nil }}
-		enc, err := opus.NewEncoder(opus.WithSampleRate(opusRate), opus.WithChannels(1))
+		up, err := newUplink(func(*rtp.Packet) error { return nil })
 		if err != nil {
 			t.Fatal(err)
 		}
-		track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: opusRate, Channels: 2}, "audio", "test")
-		if err != nil {
-			t.Fatal(err)
-		}
-		call := &rtcCall{realtime: r, checkRoute: func() error { return nil }, track: track, encoder: enc, packet: make([]byte, 1500), up: audio.NewResampler(audio.LinkRate, opusRate)}
+		call := &rtcCall{realtime: r, checkRoute: func() error { return nil }, up: up}
 		go call.watch()
 		defer close(r.done)
 		send := func() {

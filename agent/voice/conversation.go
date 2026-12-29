@@ -106,6 +106,8 @@ const (
 	EventReplyDone
 	// EventError is a problem the conversation survives.
 	EventError
+	// EventClock tells only the clock of the service.
+	EventClock
 	// EventClosed is the last event; Err tells why when it was not Close.
 	EventClosed
 	// EventLost means that the connection of a Durable conversation broke.
@@ -132,7 +134,7 @@ type Event struct {
 	// in the conversation: the next connection starts from there.
 	Saved chan struct{}
 
-	startMS, endMS int // optional service clock for one caption fragment
+	startMS, endMS int // place of a caption or clock event on the clock of the service
 }
 
 // startupHistory limits only the voice service's view. The complete chat

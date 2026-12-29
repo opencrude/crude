@@ -24,7 +24,6 @@ import (
 	"github.com/pion/opus"
 	"github.com/pion/transport/v5/stdnet"
 	"github.com/pion/webrtc/v4"
-	"github.com/pion/webrtc/v4/pkg/media"
 )
 
 // A ChatGPT sign-in reaches realtime voice only over WebRTC: Crude offers a
@@ -44,12 +43,8 @@ type rtcCall struct {
 	checkRoute func() error
 	mediaLost  <-chan struct{}
 	pc         *webrtc.PeerConnection
-	track      *webrtc.TrackLocalStaticSample
-	encoder    *opus.Encoder
-	up         *audio.Resampler
 	mu         sync.Mutex
-	pending    []int16 // 48 kHz samples waiting for a whole 20 ms frame
-	packet     []byte
+	up         *uplink
 	voiced     atomic.Bool
 	ready      atomic.Pointer[realtime] // nil until the call is open
 }
@@ -112,7 +107,7 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 		closePeer()
 		return nil, err
 	}
-	track, err := webrtc.NewTrackLocalStaticSample(codec, "audio", "crude")
+	track, err := webrtc.NewTrackLocalStaticRTP(codec, "audio", "crude")
 	if err != nil {
 		return fail(err)
 	}
@@ -120,11 +115,11 @@ func (c *Client) dialWebRTC(ctx context.Context, config ConversationConfig) (Con
 	if err != nil {
 		return fail(err)
 	}
-	encoder, err := opus.NewEncoder(opus.WithSampleRate(opusRate), opus.WithChannels(1), opus.WithBitrate(32000), opus.WithApplication(opus.ApplicationVoIP))
+	up, err := newUplink(track.WriteRTP)
 	if err != nil {
 		return fail(err)
 	}
-	call := &rtcCall{checkRoute: checkRoute, pc: pc, track: track, encoder: encoder, up: audio.NewResampler(audio.LinkRate, opusRate), packet: make([]byte, 1500)}
+	call := &rtcCall{checkRoute: checkRoute, pc: pc, up: up}
 	pc.OnTrack(func(remote *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
 		go call.receive(remote)
 	})
@@ -344,7 +339,7 @@ func (c *Client) createCall(ctx context.Context, sdp string, session map[string]
 	return answer, callID, nil
 }
 
-// Append encodes the person's audio as 20 ms Opus packets on the track.
+// Append sends the person's audio.
 func (call *rtcCall) Append(samples []int16) error {
 	if err := call.checkRoute(); err != nil {
 		return err
@@ -354,19 +349,7 @@ func (call *rtcCall) Append(samples []int16) error {
 	if audio.Level(samples) > audio.SpeechFloor {
 		call.voiced.Store(true)
 	}
-	call.pending = append(call.pending, call.up.Process(samples)...)
-	const frame = opusRate / 50
-	for len(call.pending) >= frame {
-		n, err := call.encoder.Encode(audio.Bytes(call.pending[:frame]), call.packet)
-		if err != nil {
-			return fmt.Errorf("could not encode the voice call audio: %w", err)
-		}
-		call.pending = call.pending[frame:]
-		if err := call.track.WriteSample(media.Sample{Data: append([]byte(nil), call.packet[:n]...), Duration: audio.FrameDuration}); err != nil {
-			return fmt.Errorf("the voice call stopped: %w", err)
-		}
-	}
-	return nil
+	return call.up.push(samples)
 }
 
 // turnEnd is the silence that ends a push-to-talk turn: the model hears the
@@ -375,7 +358,12 @@ const turnEnd = time.Second
 
 // Commit ends the person's turn.
 func (call *rtcCall) Commit() error {
-	return call.Append(make([]int16, audio.SamplesIn(turnEnd, audio.LinkRate)))
+	if err := call.Append(make([]int16, audio.SamplesIn(turnEnd, audio.LinkRate))); err != nil {
+		return err
+	}
+	call.mu.Lock()
+	defer call.mu.Unlock()
+	return call.up.flush()
 }
 
 // receive decodes the model's Opus audio from the remote track.
