@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,8 +29,14 @@ type investigationJourneyCall struct {
 func investigationJourneyProvider(t *testing.T, calls []investigationJourneyCall, proposal string) *providersim.Server {
 	t.Helper()
 	sim := providersim.New(t)
+	var waits atomic.Int32
 	sim.Respond(func(r providersim.Request) providersim.Turn {
-		index := r.Index - 1
+		// On a busy computer a command can take so long that it goes on in the
+		// background. A model waits for its result before it changes the files.
+		if text := allText(r); strings.Count(text, "promoted to async command") > strings.Count(text, " settled.") {
+			return simulatedTool(fmt.Sprintf("wait-%d", waits.Add(1)), "wait", map[string]any{"seconds": 5})
+		}
+		index := r.Index - 1 - int(waits.Load())
 		if index < len(calls) {
 			c := calls[index]
 			found := false
