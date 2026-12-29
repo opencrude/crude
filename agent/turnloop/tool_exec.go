@@ -225,18 +225,20 @@ func (a *Agent) executeToolCalls(ctx context.Context, toolCalls []provider.ToolC
 
 	if len(blocking) > 0 {
 		go func() {
-			var uncertain error
+			crashed := ""
 			for _, indexed := range blocking {
-				if uncertain != nil {
+				if crashed != "" {
 					skipped := execResult{index: indexed.index, toolError: true,
-						result: tools.ToolResult{Content: "Not executed: an earlier tool failed with uncertain effects.",
-							Outcome: toolresult.Outcome{State: toolresult.NotRun, Summary: "An earlier tool has unknown effects."}, AgentHint: prompt.HintUncertain}}
+						result: tools.ToolResult{Content: "Not run: " + crashed + " crashed before this call, and its effects are not known. Check them, then send this call again.",
+							Outcome: toolresult.Outcome{State: toolresult.NotRun, Summary: "Not run. " + crashed + " crashed first."}}}
 					send(a.publishToolResult(indexed.call, skipped, emit))
 					continue
 				}
 				result := a.executeOneToolCall(ctx, indexed.call, emit, blockResolveCh)
 				result.index = indexed.index
-				uncertain = result.failure
+				if result.failure != nil {
+					crashed = indexed.call.Function.Name
+				}
 				send(result)
 			}
 		}()

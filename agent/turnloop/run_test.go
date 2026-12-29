@@ -851,28 +851,38 @@ func TestRunBalancesToolCallsWhenCancelledDuringExecution(t *testing.T) {
 // continues and the model inspects state, never a parked run awaiting a human.
 func TestRunContainsToolPanicAndContinuesTheLoop(t *testing.T) {
 	server := providersim.New(t)
-	server.Script(providersim.CallTools(providersim.ToolCall{ID: "call_1", Name: "panic_tool", Arguments: `{}`}), providersim.Text("recovered"))
+	server.Script(providersim.CallTools(providersim.ToolCall{ID: "call_1", Name: "async_execute_command", Arguments: `{"command":"true","handle":"a"}`},
+		providersim.ToolCall{ID: "call_2", Name: "crude_control", Arguments: `{"command":"terminal.rows","arguments":{}}`}), providersim.Text("recovered"))
 
 	p := provider.FromPreset("openai-chat", "key", server.BaseURL(providersim.Chat))
 	p.Model = "test-model"
 	agent := newTestAgent(t, p, p.Model)
-	agent.ToolFn = func(context.Context, string, map[string]any) (tools.ToolResult, error) {
+	agent.ToolFn = func(_ context.Context, name string, _ map[string]any) (tools.ToolResult, error) {
+		if name != "async_execute_command" {
+			t.Error("a call ran after a crash with unknown effects")
+		}
 		panic("boom")
 	}
 	messages := agent.Run(context.Background(), nil, "system", func(AgentEvent) {}, nil, "", nil)
 	if len(server.Requests()) != 2 || agent.RunFailure() != nil {
 		t.Fatalf("requests = %d, failure=%v; want the loop to continue after the panic", len(server.Requests()), agent.RunFailure())
 	}
-	var panicResult *provider.ChatMessage
+	var panicResult, skipped *provider.ChatMessage
 	for i := range messages {
-		if messages[i].Role == "tool" {
+		switch messages[i].ToolCallID {
+		case "call_1":
 			panicResult = &messages[i]
-			break
+		case "call_2":
+			skipped = &messages[i]
 		}
 	}
 	if panicResult == nil || !panicResult.ToolError || panicResult.ToolOutcome == nil ||
 		panicResult.ToolOutcome.State != toolresult.Uncertain || !strings.Contains(panicResult.ContentString(), "panicked") || !strings.Contains(panicResult.ContentString(), "Do not replay an operation that may have committed") {
 		t.Fatalf("panic tool result = %+v", panicResult)
+	}
+	if skipped == nil || skipped.ToolOutcome == nil || skipped.ToolOutcome.State != toolresult.NotRun ||
+		!strings.Contains(skipped.ContentString(), "async_execute_command crashed") || !strings.Contains(skipped.ContentString(), "send this call again") {
+		t.Fatalf("the next call does not say what to do: %+v", skipped)
 	}
 }
 

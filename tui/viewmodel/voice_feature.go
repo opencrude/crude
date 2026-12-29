@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -994,14 +995,14 @@ func (m *App) requestDetails(r agentPromptRequest) string {
 		if message.Role == conversation.RoleAssistant {
 			who = "Agent: "
 		}
-		b.WriteString(who + strings.TrimSpace(message.Content) + "\n")
+		fmt.Fprintln(&b, who+strings.TrimSpace(message.Content))
 	}
 	if plan := m.ws.AgentActivity(r.agentID).Plan; plan != nil {
-		b.WriteString("Plan:" + prompt.VoicePlan(plan.Steps) + "\n")
+		fmt.Fprintln(&b, "Plan:"+prompt.VoicePlan(plan.Steps))
 	}
 	for _, line := range []string{r.reason, r.risk} {
 		if line != "" {
-			b.WriteString(line + "\n")
+			fmt.Fprintln(&b, line)
 		}
 	}
 	text := []rune(b.String())
