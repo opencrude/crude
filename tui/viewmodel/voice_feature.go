@@ -104,6 +104,7 @@ type voiceFeature struct {
 	readings uint64
 	check    *voiceCheck // of the last words
 	stopping *voiceCheck // its words wait until the run they stopped has ended
+	stopped  uint64      // the last turn that the person stopped, by voice or on the screen
 	notes    []string    // from other agents, for the agent with the next words
 	// work is the state of the agent's work that the live speech model knows,
 	// told at workAt and checked at workSeen.
@@ -1037,7 +1038,7 @@ func (m *App) followVoiceReply(agentID string, done bool) tea.Cmd {
 		text := m.voice.unspoken(node.State.Messages, running)
 		switch {
 		case ended:
-			if text == "" && !m.voice.answered {
+			if text == "" && !m.voice.answered && m.voice.stopped != m.voice.turn {
 				text = "I have no reply to read. Check the chat."
 			}
 			m.voice.waiting = false

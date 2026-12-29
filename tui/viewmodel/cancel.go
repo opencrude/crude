@@ -200,6 +200,9 @@ func (m *App) stopAgentRun(target stopTarget) bool {
 		return false
 	}
 	m.dismissAgentPromptFor(target.agent)
+	if target.agent == m.voice.agentID {
+		m.voice.stopped = target.turn
+	}
 	return true
 }
 

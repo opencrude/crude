@@ -306,6 +306,11 @@ func TestWordsThatTheVoiceAnswersStillCount(t *testing.T) {
 			switch {
 			case c.stop:
 				until(func() bool { return !node().IsActive() })
+				settled := time.Now().Add(500 * time.Millisecond)
+				until(func() bool { return time.Now().After(settled) && !m.voice.waiting })
+				if wrong := service.with("no reply"); len(wrong) != 0 {
+					t.Errorf("the voice misses a reply that the person stopped: %q", wrong)
+				}
 			case c.choice != "":
 				until(func() bool { return len(m.agents.prompts) == 0 && !node().IsActive() })
 			case c.approval:
