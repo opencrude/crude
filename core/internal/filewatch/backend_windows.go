@@ -146,6 +146,11 @@ func (w *nativeWatcher) Close() error {
 }
 
 func (w *nativeWatcher) read(scope *windowsWatchScope) {
+	// Windows cancels a read on the thread that started it. That thread must
+	// not do other work: while it waits in a read of a silent child's pipe,
+	// CancelIoEx never returns and the workspace cannot close.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	event, err := windows.CreateEvent(nil, 1, 0, nil)
 	if err != nil {
 		scope.ready <- err

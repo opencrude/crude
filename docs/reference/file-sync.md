@@ -89,7 +89,7 @@ Work and memory do not grow with the number of changes.
 
 | Place | Limit |
 |---|---|
-| Looks at shown folders | One each second, and at most 1% of the time. After Crude's own change at most 10% |
+| Looks at shown folders | One each second, and at most 1% of the time. After Crude's own change at most 10%. The faster of the last two looks counts, so that one slow moment of the computer does not stop the looks |
 | One look | 256 changes, then one request to read the open folders |
 | One publication to shells | 256 files, each named once, then one request to read the open folders |
 | Reads of one shell | 8 at once; one for each folder at a time, and one more after it whatever happened meanwhile. A busy folder rests ten times its last read, at most two seconds |

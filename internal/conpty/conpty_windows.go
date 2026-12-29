@@ -21,12 +21,13 @@ type Console struct {
 
 // Open creates a pseudoconsole and its non-inheritable host pipes.
 func Open(cols, rows int) (*Console, error) {
-	var inReader, inWriter, outReader, outWriter windows.Handle
-	if err := windows.CreatePipe(&inReader, &inWriter, nil, 0); err != nil {
+	inWriter, inReader, err := hostPipe(true)
+	if err != nil {
 		return nil, fmt.Errorf("create ConPTY input pipe: %w", err)
 	}
 	defer func() { _ = windows.CloseHandle(inReader) }()
-	if err := windows.CreatePipe(&outReader, &outWriter, nil, 0); err != nil {
+	outReader, outWriter, err := hostPipe(false)
+	if err != nil {
 		_ = windows.CloseHandle(inWriter)
 		return nil, fmt.Errorf("create ConPTY output pipe: %w", err)
 	}
@@ -43,6 +44,56 @@ func Open(cols, rows int) (*Console, error) {
 		handle: h,
 	}, nil
 }
+
+// hostPipe returns the asynchronous host end of a new one-way pipe, which
+// reads or writes, and the synchronous end for ConPTY. A synchronous host end would
+// hold one thread for each silent terminal. Windows cancels a request on the
+// thread that started it, so such a thread can also stop an unrelated close
+// for as long as the terminal is silent. As in Windows Terminal, the pipe has
+// no name: no other process can find or open it.
+func hostPipe(writes bool) (host, console windows.Handle, err error) {
+	const quota = 4096 // The size that CreatePipe gives.
+	hostAccess, consoleAccess := uint32(windows.GENERIC_READ|windows.FILE_WRITE_ATTRIBUTES), uint32(windows.GENERIC_WRITE|windows.FILE_READ_ATTRIBUTES)
+	hostShare, consoleShare := uint32(windows.FILE_SHARE_WRITE), uint32(windows.FILE_SHARE_READ)
+	if writes {
+		hostAccess, consoleAccess = windows.GENERIC_WRITE|windows.FILE_READ_ATTRIBUTES, windows.GENERIC_READ|windows.FILE_WRITE_ATTRIBUTES
+		hostShare, consoleShare = consoleShare, hostShare
+	}
+	pipes, err := pipeDevice()
+	if err != nil {
+		return 0, 0, err
+	}
+	var status windows.IO_STATUS_BLOCK
+	attributes := windows.OBJECT_ATTRIBUTES{RootDirectory: pipes, ObjectName: &windows.NTUnicodeString{}, Attributes: windows.OBJ_CASE_INSENSITIVE}
+	attributes.Length = uint32(unsafe.Sizeof(attributes))
+	timeout := int64(-10_000_000) // One second. No client ever waits for this pipe.
+	if err := windows.NtCreateNamedPipeFile(&host, windows.SYNCHRONIZE|hostAccess, &attributes, &status, hostShare,
+		windows.FILE_CREATE, 0, windows.FILE_PIPE_BYTE_STREAM_TYPE, windows.FILE_PIPE_BYTE_STREAM_MODE,
+		windows.FILE_PIPE_QUEUE_OPERATION, 1, quota, quota, &timeout); err != nil {
+		return 0, 0, err
+	}
+	attributes.RootDirectory = host
+	if err := windows.NtCreateFile(&console, windows.SYNCHRONIZE|consoleAccess, &attributes, &status, nil, 0, consoleShare,
+		windows.FILE_OPEN, windows.FILE_NON_DIRECTORY_FILE|windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0); err != nil {
+		_ = windows.CloseHandle(host)
+		return 0, 0, err
+	}
+	return host, console, nil
+}
+
+// pipeDevice keeps one handle to the pipe driver for the process.
+var pipeDevice = sync.OnceValues(func() (device windows.Handle, err error) {
+	name, err := windows.NewNTUnicodeString(`\Device\NamedPipe\`)
+	if err != nil {
+		return 0, err
+	}
+	var status windows.IO_STATUS_BLOCK
+	attributes := windows.OBJECT_ATTRIBUTES{ObjectName: name}
+	attributes.Length = uint32(unsafe.Sizeof(attributes))
+	err = windows.NtCreateFile(&device, windows.SYNCHRONIZE|windows.GENERIC_READ, &attributes, &status, nil, 0,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, windows.FILE_OPEN, windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0)
+	return device, err
+})
 
 // Process describes an exact Windows launch. The caller quotes CommandLine
 // for its executable. A nil Environment inherits; an empty one does not.

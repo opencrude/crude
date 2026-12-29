@@ -105,6 +105,12 @@ interactive command tools, and the demo recorder use this launcher. The command
 tool passes the same environment in pipe and ConPTY modes. See the
 [Windows Terminal discussion](https://github.com/microsoft/terminal/discussions/15814)
 and [Vim's same-path correction](https://github.com/vim/vim/pull/19589).
+The host ends of the ConPTY pipes are asynchronous, as in Windows Terminal, and
+the pipes have no name. A synchronous end holds one thread for each silent
+terminal. Windows cancels a request on the thread that started it: when that
+thread waits in such a read, `CancelIoEx` does not return, and an unrelated close
+hangs until the terminal writes ([explanation](https://www.ntkernel.com/a-rare-cancelioex-hang-in-go-on-windows/),
+[Go issue](https://github.com/golang/go/issues/64482)).
 ConPTY's process waiter closes the pseudoconsole exactly once on natural exit
 while the reader drains final output. Only after EOF and parsing does the
 manager publish exited state. Natural completion and interruption therefore do

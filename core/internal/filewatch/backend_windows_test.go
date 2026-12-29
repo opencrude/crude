@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unsafe"
@@ -207,6 +208,50 @@ func TestCoreFileWatchWindowsRootKernelOverflowIsReportedAndCloseJoins(t *testin
 
 // Keep a real directory in the Windows delete-pending state. Win32 can
 // still return access denied here; a genuine denial must not be hidden.
+// An idle terminal or language server keeps a thread in a pipe read. That must
+// not keep a closing workspace: Windows ends a directory read on its own thread.
+func TestCoreFileWatchWindowsClosesWhileProgramsAreSilent(t *testing.T) {
+	watches := make([]*nativeWatcher, 16)
+	for i := range watches {
+		w, err := (Feed{}).newNativeWatcher(testWatchRoot(t, t.TempDir()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		watches[i] = w
+	}
+	var silent []*os.File
+	var reads sync.WaitGroup
+	for range 64 {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		silent = append(silent, w)
+		reads.Go(func() {
+			defer r.Close()
+			_, _ = r.Read(make([]byte, 1))
+		})
+	}
+	time.Sleep(200 * time.Millisecond) // Let every read reach the kernel.
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		for _, w := range watches {
+			_ = w.Close()
+		}
+	}()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Error("closing the file watch waits for programs that write nothing")
+	}
+	for _, w := range silent {
+		_ = w.Close()
+	}
+	<-closed
+	reads.Wait()
+}
+
 func TestCoreWatchDeletePendingIsNotDeniedCoverage(t *testing.T) {
 	parent := t.TempDir()
 	dir := filepath.Join(parent, "building")

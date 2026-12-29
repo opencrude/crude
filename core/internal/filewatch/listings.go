@@ -360,6 +360,7 @@ func (l *Listings) run() {
 	timer.Stop()
 	defer timer.Stop()
 	var rest time.Duration // after a look, before a wake may ask for the next
+	var last time.Duration // of the look before
 	misses := 0
 	var quietUntil time.Time
 	for {
@@ -386,13 +387,17 @@ func (l *Listings) run() {
 		if shown {
 			l.lookGit()
 		}
+		// A slow disk is slow each time. One slow look is a busy computer, and
+		// must not stop the clock for a hundred times as long.
 		took := time.Since(began)
-		rest = min(took*wakeShare, lookLongest)
+		cost := min(took, last)
+		last = took
+		rest = min(cost*wakeShare, lookLongest)
 		if !shown {
 			timer.Stop()
 			continue
 		}
-		timer.Reset(min(max(lookInterval, took*lookShare), lookLongest))
+		timer.Reset(min(max(lookInterval, cost*lookShare), lookLongest))
 		if now := time.Now(); l.lost(now) && now.After(quietUntil) {
 			misses++
 			quietUntil = now.Add(retry.Exponential(misses, 30*time.Second, 10*time.Minute))

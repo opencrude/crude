@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -138,6 +139,31 @@ func TestListingsFollowAFolderThatComesBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// One slow read says that the computer was busy, not that the disk is slow.
+func TestListingsStayQuickAfterOneSlowRead(t *testing.T) {
+	root := t.TempDir()
+	l, shell := newTestListings(t, root)
+	shell.browse(t, root)
+	looked := make(chan struct{}, 1)
+	var reads atomic.Int32
+	l.mu.Lock()
+	l.shown[PathKey(root)].mu.Lock()
+	l.read = func(path string) ([]coreprotocol.ClientDirectoryEntry, error) {
+		if reads.Add(1) == 1 {
+			defer func() { looked <- struct{}{} }()
+			time.Sleep(200 * time.Millisecond)
+		}
+		return readTestFolder(path)
+	}
+	l.shown[PathKey(root)].mu.Unlock()
+	l.mu.Unlock()
+	<-looked
+	if err := os.WriteFile(filepath.Join(root, "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	watchAwait(t, "the file after a slow read", shell.shows(root, "file"))
 }
 
 // Wake makes Crude's own change show at once, without the clock.

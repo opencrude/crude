@@ -39,6 +39,31 @@ func TestConPTYCloseDrainsWithoutAParser(t *testing.T) {
 	}
 }
 
+// A silent terminal must not keep a thread in the kernel. Only an asynchronous
+// pipe accepts a deadline and ends a read that waits.
+func TestSilentConsoleReadCanEnd(t *testing.T) {
+	console, err := Open(80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = console.Input.Close()
+		CloseAndDrain(console.Output, console.Close)
+	}()
+	if err := console.Output.SetReadDeadline(time.Now().Add(500 * time.Millisecond)); err != nil {
+		t.Fatal("the output pipe is synchronous:", err)
+	}
+	for buf := make([]byte, 4096); err == nil; {
+		_, err = console.Output.Read(buf) // The console sets its modes first.
+	}
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal("read of a silent console:", err)
+	}
+	if err := console.Output.SetReadDeadline(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBuildWindowsEnvBlockIsDoubleNullTerminated(t *testing.T) {
 	block, err := EnvironmentBlock([]string{"A=1", "B=2"})
 	if err != nil {
