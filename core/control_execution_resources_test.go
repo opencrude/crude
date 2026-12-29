@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"crude/workspace/gitrepo"
-
 	"crude/agent/collaboration"
 	"crude/agent/turnloop"
 	"crude/agent/worktree"
@@ -291,19 +289,41 @@ func TestControlDomainExactCheckoutAndNativeClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Reviewed stage owns the isolated index, never the logical checkout index.
-	review := call("git.review", c.ID, coreprotocol.GitCompareRequest{Change: gitrepo.Change{Path: "live.txt", Area: gitrepo.AreaWorking}})
-	if review.Fault != nil {
-		t.Fatal(review.Fault)
+	review := func(file gitFile) (shown gitReview) {
+		t.Helper()
+		out := call("git.review", c.ID, file)
+		if out.Fault != nil {
+			t.Fatal(out.Fault)
+		}
+		if err := json.Unmarshal(out.Output, &shown); err != nil {
+			t.Fatal(err)
+		}
+		return shown
 	}
-	var compared coreprotocol.GitCompareResult
-	if err := json.Unmarshal(review.Output, &compared); err != nil {
+	old := review(gitFile{Path: "live.txt"})
+	if old.Fingerprint == "" || !strings.Contains(old.Diff, "\n+") || strings.Contains(string(git.Output), old.Fingerprint) {
+		t.Fatalf("the review does not show the change: %+v", old)
+	}
+	// The reviewed change is not on disk any more.
+	path := filepath.Join(c.Root, "live.txt")
+	onDisk, err := os.ReadFile(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if compared.Comparison.RepositoryRoot != c.Root {
-		t.Fatal("Git review used logical root", compared)
+	if err := os.WriteFile(path, append(onDisk, "later\n"...), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if out := call("git.stage_reviewed", c.ID, coreprotocol.GitStageReviewedRequest{Comparison: compared.Comparison}); out.Fault != nil {
+	if out := call("git.stage_reviewed", c.ID, gitFile{Path: "live.txt", Fingerprint: old.Fingerprint}); out.Fault == nil || out.Fault.Code != control.Stale {
+		t.Fatal("staged a change that nobody reviewed", out)
+	}
+	if out := call("git.review", c.ID, gitFile{Path: "live.txt", Staged: true}); out.Fault == nil || !strings.Contains(out.Fault.Message, "no staged change") {
+		t.Fatal("showed a staged change that is not there", out)
+	}
+	if out := call("git.stage_reviewed", c.ID, gitFile{Path: "live.txt", Fingerprint: review(gitFile{Path: path}).Fingerprint}); out.Fault != nil {
 		t.Fatal(out.Fault)
+	}
+	if staged := review(gitFile{Path: "live.txt", Staged: true}); !strings.Contains(staged.Diff, "+later") {
+		t.Fatalf("the reviewed change is not staged: %+v", staged)
 	}
 	logicalGit, err := a.ws.Git.Snapshot(ctx)
 	if err != nil {

@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"crude/workspace/gitrepo"
-
 	"crude/workspace/terminalruntime"
 
 	"crude/agent/collaboration"
@@ -241,48 +239,6 @@ func (a *actor) controlDomainPaths(request coreprotocol.Request, root string) (c
 		}
 		if err := encode(payload(request, in)); err != nil {
 			return request, nil, err
-		}
-	case coreprotocol.GitCompare, coreprotocol.PreviewGitDiscard:
-		var in coreprotocol.GitCompareRequest
-		if err := rpccall.DecodeRequest(request, &in); err != nil {
-			return request, nil, err
-		}
-		path := in.Change.Path
-		if in.Change.AbsolutePath != "" {
-			path = in.Change.AbsolutePath
-		}
-		if _, err := check(path, true); err != nil {
-			return request, nil, err
-		}
-	case coreprotocol.GitStageReviewed, coreprotocol.DiscardGitReviewed:
-		var comparison gitrepo.Comparison
-		if request.Method == coreprotocol.GitStageReviewed {
-			var in coreprotocol.GitStageReviewedRequest
-			if err := rpccall.DecodeRequest(request, &in); err != nil {
-				return request, nil, err
-			}
-			comparison = in.Comparison
-		} else {
-			var in coreprotocol.DiscardGitReviewedRequest
-			if err := rpccall.DecodeRequest(request, &in); err != nil {
-				return request, nil, err
-			}
-			comparison = in.Preview.Comparison
-		}
-		if comparison.RepositoryRoot != root {
-			return request, nil, errors.New("git review belongs to another checkout")
-		}
-		path, err := check(comparison.AbsolutePath, true)
-		if err != nil {
-			return request, nil, err
-		}
-		paths = []string{path}
-		if comparison.OriginalPath != "" {
-			old, err := check(comparison.OriginalPath, true)
-			if err != nil {
-				return request, nil, err
-			}
-			paths = append(paths, old)
 		}
 	}
 	return request, paths, nil

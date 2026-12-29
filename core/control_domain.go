@@ -160,6 +160,9 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 			}
 		}
 	}
+	if in.CommandID == "git.review" || in.CommandID == "git.stage_reviewed" {
+		return a.prepareControlGitReview(in, request, root)
+	}
 	request, paths, err := a.controlDomainPaths(request, root)
 	if err != nil {
 		if errors.Is(err, document.ErrNotFound) {

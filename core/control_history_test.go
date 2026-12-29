@@ -74,12 +74,12 @@ func TestControlHistoryLinkedDiscardInverse(t *testing.T) {
 		}
 		return out
 	}
-	previewResult := call("preview", "git.discard_preview", coreprotocol.GitCompareRequest{Change: gitrepo.Change{Path: "disk.txt", Area: gitrepo.AreaWorking}})
-	var preview gitrepo.DiscardPreview
-	if err := json.Unmarshal(previewResult.Output, &preview); err != nil {
-		t.Fatal(err)
+	previewResult := call("preview", "git.discard_preview", gitFile{Path: "disk.txt"})
+	var shown gitReview
+	if err := json.Unmarshal(previewResult.Output, &shown); err != nil || !strings.Contains(shown.Diff, "+reviewed dirty bytes") {
+		t.Fatal("the preview does not show what is lost", string(previewResult.Output), err)
 	}
-	out := call("discard", "git.discard_reviewed", coreprotocol.DiscardGitReviewedRequest{Preview: preview})
+	out := call("discard", "git.discard_reviewed", gitFile{Path: "disk.txt", Fingerprint: shown.Fingerprint})
 	var discarded coreprotocol.DiscardGitReviewedResult
 	if err := json.Unmarshal(out.Output, &discarded); err != nil || discarded.SafetyID == "" {
 		t.Fatal(out, err)
@@ -112,6 +112,10 @@ func TestControlHistoryLinkedDiscardInverse(t *testing.T) {
 	}
 	if !bytes.Equal(beforeIndex, index()) {
 		t.Fatal("index changed")
+	}
+	preview, err := gitrepo.PreviewDiscard(ctx, gitrepo.New(c.Root), store, gitrepo.Change{Path: "disk.txt", Area: gitrepo.AreaWorking})
+	if err != nil {
+		t.Fatal(err)
 	}
 	// A reviewed preimage cannot overwrite newer bytes, nor follow a symlink.
 	if err := os.WriteFile(path, []byte("newer than preview\n"), 0644); err != nil {

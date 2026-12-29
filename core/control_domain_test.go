@@ -20,7 +20,7 @@ import (
 )
 
 func TestControlCatalogNestedDTOProperties(t *testing.T) {
-	for id, dto := range map[string]any{"terminal.create": terminalruntime.CreateOptions{}, "terminal.input": coreprotocol.TerminalInputRequest{}, "files.search": coreprotocol.FileSearchRequest{}, "git.review": coreprotocol.GitCompareRequest{}, "git.stage_reviewed": coreprotocol.GitStageReviewedRequest{}, "git.discard_reviewed": coreprotocol.DiscardGitReviewedRequest{}, "history.plan": coreprotocol.HistoryPlanRequest{}, "history.apply": coreprotocol.HistoryApplyRequest{}} {
+	for id, dto := range map[string]any{"terminal.create": terminalruntime.CreateOptions{}, "terminal.input": coreprotocol.TerminalInputRequest{}, "files.search": coreprotocol.FileSearchRequest{}, "history.plan": coreprotocol.HistoryPlanRequest{}, "history.apply": coreprotocol.HistoryApplyRequest{}} {
 		d, ok := control.Lookup(id)
 		if !ok {
 			t.Fatal(id)
@@ -30,12 +30,6 @@ func TestControlCatalogNestedDTOProperties(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := control.StructSchema(reflect.TypeOf(dto))
-		switch id {
-		case "git.review", "git.stage_reviewed", "git.discard_reviewed":
-			// These commands bind the checkout through the control target. Only
-			// the connected shell RPC accepts a repository in the request body.
-			delete(want["properties"].(map[string]any), "repository")
-		}
 		var check func(map[string]any, map[string]any)
 		check = func(g, w map[string]any) {
 			t.Helper()

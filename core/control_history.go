@@ -118,42 +118,25 @@ func (a *actor) prepareControlHistory(in control.Request, owner coreprotocol.Own
 			}
 			return rpccall.Respond(request, out)
 		case "git.discard_preview":
-			var p coreprotocol.GitCompareRequest
-			if err := rpccall.DecodeJSON(in.Input, &p); err != nil {
-				return fail(err)
-			}
-			path := p.Change.Path
-			if p.Change.AbsolutePath != "" {
-				path = p.Change.AbsolutePath
-			}
-			checked, err := controlCheckedPath(root, path, false)
+			_, out, err := discardPreview(ctx, root, store, in)
 			if err != nil {
 				return fail(err)
 			}
-			p.Change.AbsolutePath = checked
-			out, err := gitrepo.PreviewDiscard(ctx, gitrepo.New(root), store, p.Change)
-			if err != nil {
-				return fail(err)
-			}
-			return rpccall.Respond(request, out)
+			return reviewResponse(request, out.Comparison)
 		case "git.discard_reviewed":
-			var p coreprotocol.DiscardGitReviewedRequest
-			if err := rpccall.DecodeJSON(in.Input, &p); err != nil {
-				return fail(err)
-			}
-			if p.Preview.Comparison.RepositoryRoot != root {
-				return fail(errors.New("discard belongs to another checkout"))
-			}
-			path, err := controlCheckedPath(root, p.Preview.Comparison.AbsolutePath, false)
+			file, preview, err := discardPreview(ctx, root, store, in)
 			if err != nil {
 				return fail(err)
 			}
-			unlock, err := a.controlDomainClaims(ctx, in, []string{path})
+			if preview.Comparison.Fingerprint != file.Fingerprint {
+				return fail(errGitChanged)
+			}
+			unlock, err := a.controlDomainClaims(ctx, in, []string{preview.Comparison.AbsolutePath})
 			if err != nil {
 				return fail(err)
 			}
 			defer unlock()
-			id, err := gitrepo.DiscardReviewed(ctx, gitrepo.New(root), store, documents.HistoryMutationGuard(), p.Preview)
+			id, err := gitrepo.DiscardReviewed(ctx, gitrepo.New(root), store, documents.HistoryMutationGuard(), preview)
 			if err != nil {
 				if id == "" {
 					return fail(err)
