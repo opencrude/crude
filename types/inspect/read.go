@@ -107,6 +107,15 @@ type Store struct {
 	collecting chan struct{}
 }
 
+// Retains lets a reader route a continuation to its original store after a
+// window connects. Read still checks the owner, expiry and selectors.
+func (s *Store) Retains(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.items[id]
+	return ok
+}
+
 func (s *Store) Read(ctx context.Context, owner string, request Request, collect func(context.Context) (Observation, error)) (Page, error) {
 	r, err := request.Normalize()
 	if err != nil {

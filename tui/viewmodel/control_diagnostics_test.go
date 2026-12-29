@@ -234,6 +234,9 @@ func TestDiagnosticNativeRootDiscoveryPagingRunFenceAndExternalReadScope(t *test
 			name, params = "crude_commands", map[string]any{"query": "diagnostics.problems"}
 		case 15:
 			params = map[string]any{"command": "diagnostics.problems", "arguments": map[string]any{}}
+		case 16:
+			series["page"] = map[string]any{"view": "series", "filter": filter, "limit": 3, "max_bytes": 4096, "points": 120}
+			params = map[string]any{"command": "performance.shell", "arguments": series}
 		default:
 			return simulatedAnswer("Diagnostic observations complete.")
 		}
@@ -356,7 +359,7 @@ func TestDiagnosticNativeRootDiscoveryPagingRunFenceAndExternalReadScope(t *test
 	if fresh.SnapshotID == oldCore.SnapshotID {
 		t.Fatal("fresh run reused prior observation")
 	}
-	submit("Read the Problems panel without opening it.", 16)
+	submit("Read Problems and the performance history without opening the panels.", 17)
 	<-requests // input and discovery request
 	discovered := <-requests
 	readBack := <-requests
@@ -377,6 +380,26 @@ func TestDiagnosticNativeRootDiscoveryPagingRunFenceAndExternalReadScope(t *test
 	if !commandFound || json.Unmarshal(page.Source, &panel) != nil || panel.Shell == nil ||
 		*panel.Shell != *bound.Shell || panel.Visible || one.app.panelShown(termdock.PanelProblems) {
 		t.Fatalf("the agent could not read Problems from its original shell without opening it: %s", page.Source)
+	}
+
+	// The model sees the actual upper bound as well as a usable first page.
+	limited := <-requests
+	points := diagnosticPage(t, diagnosticModelResult(t, limited, "diagnostic-16"), 4096)
+	if !strings.Contains(string(points.Source), `"requested_points":60`) || points.Next == nil {
+		t.Fatalf("history was not collected at the cap: %s", points.Source)
+	}
+	var limitResult struct {
+		Limits map[string]int `json:"limits_applied"`
+	}
+	for _, message := range limited.Messages {
+		if message.Role == "tool" && simulatedToolResult(message).CallID == "diagnostic-16" {
+			if err := json.Unmarshal([]byte(simulatedText(message.Parts)), &limitResult); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if limitResult.Limits["points"] != 60 {
+		t.Fatalf("the model did not see the applied point limit: %v", limitResult.Limits)
 	}
 
 	// External admission uses the same gateway but cannot widen its launch shell.

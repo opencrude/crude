@@ -39,19 +39,55 @@ func TestArrangeInputUnderstandsWhatAgentsSend(t *testing.T) {
 		{"performance.core", `{"page":{"points":20,"limit":5}}`, `{"page":{"limit":5},"points":20}`},
 		{"history.prompts", `{ "mode": "recent" }`, `{ "mode": "recent" }`},
 	} {
-		got, err := ArrangeInput(test.command, json.RawMessage(test.input))
+		got, _, err := ArrangeInput(test.command, json.RawMessage(test.input))
 		if err != nil || string(got) != test.want {
 			t.Errorf("%s %s = %s, %v", test.command, test.input, got, err)
 		}
 	}
-	_, err := ArrangeInput("diagnostics.workspace", json.RawMessage(`{"open_epoch":1,"page":{"view":"problems"}}`))
+	_, _, err := ArrangeInput("diagnostics.workspace", json.RawMessage(`{"open_epoch":1,"page":{"view":"problems"}}`))
 	if err == nil || !strings.Contains(err.Error(), `no argument "open_epoch"`) || !strings.Contains(err.Error(), "It takes page") {
 		t.Errorf("an unknown argument: %v", err)
 	}
 	// A command that has a document argument keeps it.
 	for _, d := range commandCatalog() {
-		if _, err := ArrangeInput(d.ID, json.RawMessage(`{}`)); err != nil {
+		if _, _, err := ArrangeInput(d.ID, json.RawMessage(`{}`)); err != nil {
 			t.Errorf("%s: %v", d.ID, err)
+		}
+	}
+}
+
+func TestArrangeReadLimits(t *testing.T) {
+	for _, tc := range []struct{ id, raw, want string }{
+		{"performance.shell", `{"page":{"points":120,"limit":1000,"max_bytes":100000},"seconds":600}`, `{"page":{"limit":64,"max_bytes":49152},"points":60,"seconds":300}`},
+		{"performance.archive.shell", `{"hours":9999}`, `{"hours":2160}`},
+		{"terminal.rows", `{"count":400,"start":-1}`, `{"count":128,"start":-1}`},
+		{"execution.list", `{"limit":200}`, `{"limit":128}`},
+		{"execution.list", `{"limit":9999999999999999999999}`, `{"limit":128}`},
+		{"terminal.wait", `{"timeout_ms":99999}`, `{"timeout_ms":60000}`},
+		{"settings.fields", `{"limit":1000}`, `{"limit":128}`},
+		{"code_tools.inventory", `{"limit":1500,"offset":1234}`, `{"limit":1000,"offset":1234}`},
+		{"history.timeline", `{"limit":3000}`, `{"limit":1000}`},
+		{"diagnostics.workspace", `{"limit":256}`, `{"page":{"limit":64}}`},
+		{"performance.core", `{"points":60}`, `{"points":60}`},
+		{"execution.list", `{"limit":null}`, `{"limit":null}`},
+		{"performance.core", `{"points":null,"page":{"limit":null}}`, `{"points":null,"page":{"limit":null}}`},
+		{"diagnostics.sqlite", `{"params":[{"limit":200}]}`, `{"params":[{"limit":200}]}`},
+		{"pane.resize", `{"delta":2000}`, `{"delta":2000}`},
+	} {
+		got, limits, err := ArrangeInput(tc.id, json.RawMessage(tc.raw))
+		if (tc.raw != tc.want) != (len(limits) != 0) {
+			t.Errorf("%s applied limits %v", tc.id, limits)
+		}
+		if tc.id == "performance.shell" && (limits["points"] != 60 || limits["seconds"] != 300 || limits["page.limit"] != 64 || limits["page.max_bytes"] != 49152) {
+			t.Errorf("wrong limits %v", limits)
+		}
+		if err != nil || string(got) != tc.want {
+			t.Errorf("%s got %s (%v), want %s", tc.id, got, err, tc.want)
+		}
+	}
+	for _, value := range []string{`-1`, `false`, `1.5`, `"120"`} {
+		if _, _, err := ArrangeInput("performance.core", json.RawMessage(`{"page":{"points":`+value+`}}`)); err == nil {
+			t.Errorf("accepted points %s", value)
 		}
 	}
 }

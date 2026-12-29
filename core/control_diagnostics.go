@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -81,7 +82,7 @@ func (c *Connection) dispatchDiagnostics(ctx context.Context, request coreprotoc
 }
 
 func (a *actor) prepareControlDiagnostics(in control.Request, owner coreprotocol.Owner) (func(context.Context) control.Result, func(control.Result) control.Result, bool) {
-	if in.CommandID != "diagnostics.workspace" && in.CommandID != "diagnostics.crude" {
+	if in.CommandID != "diagnostics.workspace" && in.CommandID != "diagnostics.problems" && in.CommandID != "diagnostics.crude" {
 		return nil, nil, false
 	}
 	if in.Target.ResourceID != "" || in.Preconditions.Revision != nil || in.Preconditions.OpenEpoch != nil {
@@ -110,8 +111,19 @@ func (a *actor) prepareControlDiagnostics(in control.Request, owner coreprotocol
 		return controlFailure(in, control.Invalid, err.Error())
 	}
 	key := semanticInspectionOwner(owner, in)
+	problems := in.CommandID == "diagnostics.problems"
+	if problems {
+		switch query.Page.View {
+		case "", "problems", "summary", "analysis":
+		default:
+			return controlFailure(in, control.Invalid, "Use problems, summary or analysis for diagnostics.problems.")
+		}
+	}
 	if query.Page.SnapshotID == "" && query.Page.View == "" {
 		query.Page.View = "summary"
+		if problems {
+			query.Page.View = "problems"
+		}
 	}
 	// Capture service identities on their existing actor; workers read only the
 	// documented concurrent snapshot APIs, never actor-owned maps.
@@ -124,7 +136,15 @@ func (a *actor) prepareControlDiagnostics(in control.Request, owner coreprotocol
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		page, err := a.runtime.inspections.Read(ctx, key, query.Page, func(ctx context.Context) (inspect.Observation, error) {
-			return workspaceInspection(ctx, a.id, status, lsp, ws, usage, query.Page)
+			read := query.Page
+			if problems {
+				read.View = "problems"
+			}
+			out, err := workspaceInspection(ctx, a.id, status, lsp, ws, usage, read)
+			if problems && query.Page.View == "analysis" {
+				out.Records = slices.DeleteFunc(out.Records, func(record inspect.Record) bool { return record.Kind != "project_check" })
+			}
+			return out, err
 		})
 		if err != nil {
 			return failedControl(in, control.Invalid, err.Error())
@@ -154,7 +174,19 @@ func diagnosticIndependent(command string) bool {
 	return false
 }
 
-func (a *actor) resolveIndependentDiagnostic(ctx context.Context, in control.Request) (control.Descriptor, coreprotocol.Owner, error) {
+// A window can connect between pages. Route a retained observation to the
+// original store; it checks the exact caller and selectors before reading.
+func (r *Runtime) coreDiagnostic(in control.Request) bool {
+	if in.Target.Shell == nil || !r.controlShellAvailable(in.Target.WorkspaceID, *in.Target.Shell) {
+		return true
+	}
+	var q struct {
+		Page inspect.Request `json:"page"`
+	}
+	return in.CommandID != "performance.shell" && json.Unmarshal(in.Input, &q) == nil && q.Page.SnapshotID != "" && r.inspections.Retains(q.Page.SnapshotID)
+}
+
+func (a *actor) resolveIndependentDiagnostic(ctx context.Context, in *control.Request) (control.Descriptor, coreprotocol.Owner, error) {
 	d, ok := control.Lookup(in.CommandID)
 	if !ok || !diagnosticIndependent(in.CommandID) || d.Effect != control.Read {
 		return d, coreprotocol.Owner{}, fmt.Errorf("command is not an independent diagnostic read")
@@ -162,6 +194,17 @@ func (a *actor) resolveIndependentDiagnostic(ctx context.Context, in control.Req
 	owner, err := a.controlCallerContext(ctx, in.Caller, in.Target)
 	if err != nil {
 		return d, owner, err
+	}
+	if in.CommandID == "performance.shell" || in.CommandID == "performance.archive.shell" {
+		if in.Caller.Kind == control.AgentCaller {
+			in.Target.Shell = a.runtime.readShell(a.id, in.Target.Shell)
+		}
+		if a.runtime.coreDiagnostic(*in) {
+			if in.CommandID == "performance.shell" {
+				return d, owner, errors.New("No live window; use performance.archive.shell for saved data.")
+			}
+			d.Scope = control.Domain
+		}
 	}
 	if f := in.Validate(d); f != nil {
 		return d, owner, f
@@ -199,7 +242,7 @@ func (a *actor) executeIndependentDiagnostic(parent context.Context, in control.
 	defer cancel()
 	stop := context.AfterFunc(a.ctx, cancel)
 	defer stop()
-	d, owner, err := a.resolveIndependentDiagnostic(ctx, in)
+	d, owner, err := a.resolveIndependentDiagnostic(ctx, &in)
 	if err != nil {
 		result := failedControl(in, control.Denied, err.Error())
 		return result, result.Fault
@@ -212,11 +255,13 @@ func (a *actor) executeIndependentDiagnostic(parent context.Context, in control.
 	} else {
 		var page inspect.Page
 		switch in.CommandID {
-		case "performance.archive.core":
+		case "performance.archive.core", "performance.archive.shell":
 			var query perfdata.ArchiveQuery
 			err = controlDecode(in.Input, &query)
 			if err == nil {
-				page, err = perfdata.InspectArchive(ctx, &a.runtime.inspections, semanticInspectionOwner(owner, in), a.runtime.performanceArchive, "core", query)
+				role := strings.TrimPrefix(in.CommandID, "performance.archive.")
+				query.ArchiveHost = "core"
+				page, err = perfdata.InspectArchive(ctx, &a.runtime.inspections, semanticInspectionOwner(owner, in), a.runtime.performanceArchive, role, query)
 			}
 		case "performance.core":
 			var query coreprotocol.PerformanceInspectRequest
@@ -310,7 +355,7 @@ func workspaceInspection(ctx context.Context, id string, status *workstatus.Cent
 	if status != nil {
 		version = status.Version()
 	}
-	out.Source = controlJSON(map[string]any{"workspace_id": id, "status_version": version, "status_available": status != nil, "lsp_available": lsp != nil, "taken": time.Now(), "consistency": "per-owner snapshot; not a global transaction"})
+	out.Source = controlJSON(map[string]any{"origin": "workspace", "workspace_id": id, "status_version": version, "status_available": status != nil, "lsp_available": lsp != nil, "taken": time.Now(), "consistency": "per-owner snapshot; not a global transaction"})
 	add := func(kind, id string, value any, labels ...string) {
 		if inspectionMatch(query.Filter, append([]string{kind, id}, labels...)...) {
 			out.Records = append(out.Records, inspectionRecord(kind, id, value))

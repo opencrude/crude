@@ -92,7 +92,7 @@ func (r *actorControlRuntime) Resolve(ctx context.Context, request control.Reque
 		defer release()
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
-		descriptor, _, err := r.actor.resolveIndependentDiagnostic(ctx, request)
+		descriptor, _, err := r.actor.resolveIndependentDiagnostic(ctx, &request)
 		return descriptor, err
 	}
 	ready := make(chan controlResolveResult, 1)
@@ -456,6 +456,9 @@ func (a *actor) admitControl(command *actorControlCommand) {
 	if err == nil {
 		if descriptor.Scope == control.Shell && descriptor.Effect == control.Read && request.Caller.Kind == control.AgentCaller {
 			request.Target.Shell = a.runtime.readShell(a.id, request.Target.Shell)
+		}
+		if request.CommandID == "diagnostics.problems" && a.runtime.coreDiagnostic(request) {
+			descriptor.Scope = control.Domain
 		}
 		if fault := request.Validate(descriptor); fault != nil {
 			err = fault

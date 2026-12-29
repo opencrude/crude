@@ -562,12 +562,13 @@ same native control gateway.
 | Command | Existing owner and coverage |
 |---|---|
 | `performance.core` | Core process registry, OS resources and canonical Performance findings. Works headless. |
-| `performance.shell` | Registry and resources of the window of the run, also after that window connected again, or else of the only open window (`Runtime.readShell`). Never one of several other windows, and never the core. |
+| `performance.shell` | Registry and resources of the window of the run, also after that window connected again, or else of the only open window (`Runtime.readShell`). Never one of several other windows, and never the core. Without a window, use `performance.archive.shell` for saved data. |
+| `performance.archive.shell` | Read saved shell measurements on the window host. Without a window, read shell records on the core host. `source.archive_host` identifies the store. |
 | `diagnostics.crude` | Core build, official repository, source base, code map and issue tracker. No network request. A release commit pins the source. `HEAD` is a comparison, not proof of the installed code. |
 | `diagnostics.sqlite` | Built-in read-only SQLite for every database that the agent's own shell could read. No shell or sqlite3 executable required. |
 | `diagnostics.core` | Retained runtime counts, clients/carriers/grace, workspace capacities, topic publication/applied ACK metadata and own transport request pressure. |
 | `diagnostics.workspace` | Status Center issues/operations/notices/agents, model usage, LSP health and capability runtime state. No service launch, notice read-marker change or panel opening. |
-| `diagnostics.problems` | The originating shell's retained Problems rows, filter, visibility, and check status. No panel opening, typing, file read, or request to a language server. |
+| `diagnostics.problems` | Read the panel when available. Otherwise, `source.origin=workspace` identifies the workspace report. Neither read opens a panel or starts a check. |
 | `connection.inspect` | Small exact-shell identity/time, current carrier/RTT/state and safe notice. Not replica freshness or provider health. |
 
 For `diagnostics.sqlite`, start with `{}` for the agent's own session or
@@ -634,8 +635,13 @@ saved sessions these were refused:
 - **`page.filter` for `history.prompts` and `history.transcript`.** It searches
   the text, as `query` does.
 - **A search beside the `page` of an earlier one.** It is a new search.
-- **Page sizes out of range.** They are taken to the nearest allowed value. A
-  record larger than the page comes alone, and only one larger than 48 KiB is cut.
+- **Read limits.** For `crude_control` reads, the catalog's integer maximum
+  applies even when the agent asks for more. `limits_applied` in the tool
+  result lists only adjusted fields, for example `{"points":60,"page.limit":64}`.
+  A `null` limit keeps the command's default. A negative limit or a wrong
+  type is still an error. Writes, selections, permissions and arbitrary data
+  such as SQL parameters are unchanged.
+  A record larger than the page comes alone. Only records over 48 KiB are cut.
 - **An execution named only in the arguments.** Its `id` is also the target. A
   target that names another one is still an error.
 
@@ -684,7 +690,12 @@ narrows a read without changing the user filter. Continue with the exact `next`
 page from the same observation. `model_at` is when the shell installed its model,
 not when a server checked the file. Hidden panels can retain older results. Use
 `diagnostics.workspace` with its `problems` view for unfiltered coverage and
-unchecked files, including without a shell. This read does not replace the
+unchecked files, including without a shell. When no window can serve
+`diagnostics.problems`, it uses those same workspace facts. The default and
+`summary` views report files, project checks and unchecked files; `analysis`
+returns just project checks. The read keeps `page.filter`, not an unavailable
+window's filter or visibility. A saved workspace page stays with its original
+store if a window connects before the next page. This read does not replace the
 agent's direct `lsp` diagnostics call for specific files.
 
 Performance arguments default to `{}`: a compact summary, 120-second window and

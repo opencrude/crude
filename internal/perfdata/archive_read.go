@@ -17,20 +17,24 @@ import (
 )
 
 type ArchiveQuery struct {
-	Page    inspect.Request `json:"page"`
-	Build   string          `json:"build_id,omitempty"`
-	Against string          `json:"against_build_id,omitempty"`
-	Hours   int             `json:"hours,omitempty"`
+	// ArchiveHost is set only by the owner reading the local store. A remote
+	// shell and its core need not have the same performance history.
+	ArchiveHost string          `json:"-"`
+	Page        inspect.Request `json:"page"`
+	Build       string          `json:"build_id,omitempty"`
+	Against     string          `json:"against_build_id,omitempty"`
+	Hours       int             `json:"hours,omitempty"`
 }
 
 type archiveReadSource struct {
-	Role      string `json:"role"`
-	Build     string `json:"build_id,omitempty"`
-	Against   string `json:"against_build_id,omitempty"`
-	Hours     int    `json:"hours"`
-	FromHour  int64  `json:"from_unix_hour"`
-	Available bool   `json:"available"`
-	Omitted   bool   `json:"older_matching_rows_omitted"`
+	ArchiveHost string `json:"archive_host"`
+	Role        string `json:"role"`
+	Build       string `json:"build_id,omitempty"`
+	Against     string `json:"against_build_id,omitempty"`
+	Hours       int    `json:"hours"`
+	FromHour    int64  `json:"from_unix_hour"`
+	Available   bool   `json:"available"`
+	Omitted     bool   `json:"older_matching_rows_omitted"`
 }
 
 type archiveHour struct {
@@ -90,7 +94,11 @@ func InspectArchive(ctx context.Context, store *inspect.Store, owner, path, role
 			}
 		}
 		from := time.Now().UTC().Truncate(time.Hour).Add(-time.Duration(hours-1) * time.Hour).Unix()
-		src := archiveReadSource{Role: role, Build: in.Build, Against: in.Against, Hours: hours, FromHour: from}
+		host := in.ArchiveHost
+		if host == "" {
+			host = role
+		}
+		src := archiveReadSource{ArchiveHost: host, Role: role, Build: in.Build, Against: in.Against, Hours: hours, FromHour: from}
 		out := inspect.Observation{Notes: []string{"Local observed use, not a controlled benchmark. Coverage counts captured process seconds, which can overlap across processes. A gap or absent series does not mean zero stalls.", "Latency counts are observations. Gauge counts are seconds with a reading. Counter sums count events; their maximum is a one-second peak."}}
 		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 			out.Source, _ = json.Marshal(src)

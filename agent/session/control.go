@@ -177,7 +177,8 @@ func (s *Session) bindAgentControl(ctx context.Context, live *turnloop.Agent, ta
 				bound.ExecutionID = input.Target.ExecutionID
 			}
 		}
-		if input.Arguments, err = control.ArrangeInput(input.Command, input.Arguments); err != nil {
+		var limits map[string]uint64
+		if input.Arguments, limits, err = control.ArrangeInput(input.Command, input.Arguments); err != nil {
 			return tools.ToolResult{}, err
 		}
 		if strings.HasPrefix(input.Command, "voice.") {
@@ -205,7 +206,10 @@ func (s *Session) bindAgentControl(ctx context.Context, live *turnloop.Agent, ta
 		if result.RequestID == "" && err != nil {
 			return tools.ToolResult{}, err
 		}
-		encoded, encodeErr := json.Marshal(result)
+		encoded, encodeErr := json.Marshal(struct {
+			control.Result
+			Limits map[string]uint64 `json:"limits_applied,omitempty"`
+		}{result, limits})
 		out := tools.ToolResult{Content: string(encoded)}
 		if len(result.Attachments) > 0 && result.Fault == nil {
 			// The shell stored the picture in this session. Send it like an

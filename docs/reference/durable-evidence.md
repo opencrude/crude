@@ -79,8 +79,10 @@ used. The scan covers registered participants in this workspace.
 
 `performance.core` and `performance.shell` still read the live rings.
 `performance.archive.core` and `performance.archive.shell` read the saved
-evidence on their respective hosts. A remote core and a local shell do not
-silently share a clock or a store. Start with `builds`, then select `hours`,
+evidence on their respective hosts. Without a usable window,
+`performance.archive.shell` reads only the shell records saved on the core host.
+Check `source.archive_host` (`core` or `shell`) and `source.role`. A remote core
+cannot read a disconnected computer’s local archive. Start with `builds`, then select `hours`,
 `stalls`, or `compare`. Set `build_id`, `against_build_id` and the exact metric in
 `page.filter` for `compare`. An example metric is `core.actor` or `ui.update`.
 For `stalls`, `page.filter` matches the metric, an exact saved method label, or

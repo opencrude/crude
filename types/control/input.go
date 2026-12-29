@@ -5,26 +5,31 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 // pageArguments are the fields of a page (inspect.Request).
 var pageArguments = []string{"view", "filter", "snapshot_id", "offset", "limit", "max_bytes"}
 
+type argumentSchema struct {
+	Properties           map[string]*argumentSchema `json:"properties"`
+	Maximum              *uint64                    `json:"maximum"`
+	AdditionalProperties any                        `json:"additionalProperties"`
+}
+
 // ArrangeInput puts the arguments that an agent sent where the command reads
 // them. A model often sends limit beside page instead of in it, or wraps the
 // arguments in the name of their schema. What it means is certain, and a refusal
 // only makes it send the same again. An argument that the command does not have
 // is an error that names those it has.
-func ArrangeInput(command string, raw json.RawMessage) (json.RawMessage, error) {
+// For reads, the second result names the limits reduced to their catalog maxima.
+func ArrangeInput(command string, raw json.RawMessage) (json.RawMessage, map[string]uint64, error) {
 	d, known := Lookup(command)
-	var schema struct {
-		Properties           map[string]json.RawMessage `json:"properties"`
-		AdditionalProperties any                        `json:"additionalProperties"`
-	}
+	var schema argumentSchema
 	var input map[string]json.RawMessage
 	if !known || json.Unmarshal(d.Input.Document, &schema) != nil || json.Unmarshal(raw, &input) != nil {
-		return raw, nil
+		return raw, nil, nil
 	}
 	arranged := false
 	if inner, wrapped := input["document"]; wrapped && len(input) == 1 && schema.Properties["document"] == nil {
@@ -82,15 +87,66 @@ func ArrangeInput(command string, raw json.RawMessage) (json.RawMessage, error) 
 				continue
 			}
 			if len(schema.Properties) == 0 {
-				return nil, fmt.Errorf("%s takes no arguments; it does not have %q", command, name)
+				return nil, nil, fmt.Errorf("%s takes no arguments; it does not have %q", command, name)
 			}
-			return nil, fmt.Errorf("%s has no argument %q. It takes %s", command, name, strings.Join(slices.Sorted(maps.Keys(schema.Properties)), ", "))
+			return nil, nil, fmt.Errorf("%s has no argument %q. It takes %s", command, name, strings.Join(slices.Sorted(maps.Keys(schema.Properties)), ", "))
 		}
 	}
-	if !arranged {
-		return raw, nil
+	var limits map[string]uint64
+	if d.Effect == Read {
+		var err error
+		limits, err = schema.limitRead(input, "", nil)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", command, err)
+		}
 	}
-	return json.Marshal(input)
+	if !arranged && len(limits) == 0 {
+		return raw, nil, nil
+	}
+	out, err := json.Marshal(input)
+	return out, limits, err
+}
+
+// Only the schema defines limits. In particular, never inspect arbitrary
+// values such as SQL parameters or change a write before authorization.
+func (s *argumentSchema) limitRead(input map[string]json.RawMessage, prefix string, limits map[string]uint64) (map[string]uint64, error) {
+	for name, raw := range input {
+		field := s.Properties[name]
+		if field == nil || string(raw) == "null" {
+			continue // The command treats a null limit like an omitted one.
+		}
+		if field.Maximum != nil {
+			// These are valid JSON values. Compare decimal digits before parsing
+			// into a machine integer, so even a very large request fits.
+			value := string(raw)
+			if value == "" || strings.Trim(value, "0123456789") != "" {
+				return nil, fmt.Errorf("use a nonnegative integer for %s%s", prefix, name)
+			}
+			maximum := strconv.FormatUint(*field.Maximum, 10)
+			if len(value) > len(maximum) || len(value) == len(maximum) && value > maximum {
+				if limits == nil {
+					limits = make(map[string]uint64)
+				}
+				limits[prefix+name] = *field.Maximum
+				input[name] = json.RawMessage(maximum)
+			}
+		} else if len(field.Properties) > 0 {
+			var child map[string]json.RawMessage
+			if json.Unmarshal(raw, &child) != nil {
+				continue // The command reports a malformed object.
+			}
+			before := len(limits)
+			var err error
+			limits, err = field.limitRead(child, prefix+name+".", limits)
+			if err != nil {
+				return nil, err
+			}
+			if len(limits) != before {
+				input[name], _ = json.Marshal(child)
+			}
+		}
+	}
+	return limits, nil
 }
 
 // NameResource completes a resource that an agent named only once: in the
