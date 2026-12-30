@@ -574,10 +574,16 @@ instead of leaving the panel loading indefinitely
 - **`ui.ColorHover`** (theme `Hover`) is the one hover background token; never
   hard-code a hover color in a component.
 - **Priority: focused (keyboard) > selected > hovered > nothing.**
-- **Activity rail entries are whole bands.** `activitybar.RowStride` is odd
-  so the glyph sits on the band's exact middle row (`iconRow`), and every
-  hover fill spans the whole band. The open rail button alone uses an inset
-  accent edge. Collapse the panel to hide it. Rows in the drawer and in
+- **The activity rail has one shape.** `ui.RailButton` is five columns by three
+  rows with the icon in the middle cell, and `activitybar.Width` adds only the
+  border. The open and the hovered entry have a tile (`ui.PaintTile`): quarter
+  and half blocks leave half a cell of space around it, so it reads as one
+  square. Its middle follows the measured middle of the icon font
+  (`fileicons.RailIconCenter`). Without the icon font the whole button has the
+  fill. The open entry has accent ink. There is no edge mark, and a closed
+  panel has no tile. A count stands in the top corner, never in the row of the
+  icon. The Errand star uses the same tile (`SpanStyle.Tile`). Do not add
+  another width, mark or place for a count. Rows in the drawer and in
   workspace, repository and branch pickers use the icon or label instead.
   Keyboard focus, hover and checked rows are separate from that identity.
   A pointer click on a disclosure never leaves keyboard accent ink behind.

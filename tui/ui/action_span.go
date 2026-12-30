@@ -32,6 +32,8 @@ type SpanStyle struct {
 	// the color around it.
 	Rounded bool
 	Behind  SemanticColor
+	// Tile gives a hovered or focused rail tool the tile of a RailButton.
+	Tile bool
 	// Tab paints a phone tab bar destination: IconAbove alone at column
 	// TabIcon of the span, on the middle row, with a rounded pill behind
 	// it while Active. The label names the control for assistive tools.
@@ -245,6 +247,8 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	if style.Rounded && style.Surface != 0 {
 		bg = t.Color(style.Surface)
 		PaintRoundedRect(buf, ox, oy, r, bg, t.Color(style.Behind))
+	} else if style.Tile && (ctx.Focused || ctx.Hovered) {
+		PaintTile(buf, ox, oy, r, bg, t.Color(ColorBg), t.NerdFont())
 	} else if style.Pill || ctx.Focused || ctx.Hovered {
 		// Include padding in both the paint and the native bounds.
 		FillRect(buf, ox, oy, r, cell.NewCell(' ', fg, bg, attr))
@@ -269,6 +273,10 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		width := min(r.W-style.PadLeft, rendering.VisibleWidth(text))
 		c.ringGraphics = ctx.Images
 		c.ringPicture = style.Ring.paint(buf, x, y, width, Size{W: r.W - style.PadLeft, H: r.H}, t, fg, bg, attr, outline, ctx)
+		if style.Tile && c.ringPicture != nil && (ctx.Focused || ctx.Hovered) {
+			// The cells of a picture have one color each, so the tile is square.
+			FillRect(buf, ox, oy, Rect{X: r.X, Y: r.Y, W: style.PadLeft, H: r.H}, cell.BlankCell(bg))
+		}
 	}
 	if style.AccentSuffix != "" && !ctx.Focused && !ctx.Hovered {
 		if prefix, ok := strings.CutSuffix(text, style.AccentSuffix); ok {

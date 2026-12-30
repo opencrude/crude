@@ -12,36 +12,26 @@ import (
 	"crude/tui/ui"
 )
 
-// Width is the fixed activity rail width in cells:
+// Width is the fixed activity rail width in cells: one button and the toolbar
+// border, which is not a pane resize handle.
 //
-//	col 0  outer shell gutter
-//	col 1  hover inset
-//	col 2  gap
-//	col 3  view icon
-//	col 4  icon breathing room / wide-icon continuation
-//	col 5  count on the band's top/bottom row (moves right for a wider icon)
-//	col 6  trailing padding
-//	col 7  toolbar border (not a pane resize handle)
-const Width = 8
+//	col 0-4  the button: a tile with half a cell of space around it, the icon
+//	         in the middle and the count in the top corner
+//	col 5    border
+const Width = ui.RailColumns + 1
 
 const (
-	outerGutterCol = 0
-	bandStart      = 1
-	iconCol        = ui.RailIconColumn
-	badgeCol       = 5
-	panelPadCol    = 5
-	afterIconCol   = 6
-	ruleCol        = Width - 1
+	iconCol = ui.RailIconColumn
+	ruleCol = Width - 1
 )
 
 // RowStride is the height of one rail entry. Entries start at the rail's
 // first row so the rail reads as a column that begins at the top, and the
 // whole band is clickable (a one-row target is too small for a mouse).
 //
-// The band is odd-height so the glyph sits on its exact middle row: every
-// hover highlight covers the whole band, so a
-// band always reads as a balanced block around its icon rather than a box
-// hanging below a top-aligned glyph.
+// The band is odd-height so the glyph sits on its exact middle row. The tile
+// behind the open or hovered entry fills that row and half of the two others:
+// it is as high as it is wide, with space to the next entry.
 const RowStride = 3
 
 const ScreenID ui.ComponentID = "activitybar"
@@ -246,7 +236,7 @@ func (s *Screen) ViewAt(localY int) (View, bool) {
 }
 
 // SetPanelOpen reports whether the sidebar panel for the active view is
-// currently mounted. A collapsed panel drops the active edge so the rail
+// currently mounted. A collapsed panel drops the tile, so the rail
 // shows the toggle state instead of claiming a panel is open.
 func (s *Screen) SetPanelOpen(open bool) { s.panelOpen = open }
 
@@ -340,11 +330,11 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		if s.showErrand(r.H) {
 			style := s.errand
 			text := " " + s.tokens.Glyphs().Errand + " "
-			style.PadLeft = iconCol - bandStart - 1
+			style.PadLeft, style.Tile = iconCol-1, true
 			if rendering.VisibleWidth(style.ActivityText) != rendering.VisibleWidth(text) {
 				style.ActivityText = ""
 			}
-			band := ui.Rect{X: bandStart, Y: y - RowStride, W: min(ruleCol, r.W) - bandStart, H: RowStride}
+			band := ui.Rect{Y: y - RowStride, W: min(ruleCol, r.W), H: RowStride}
 			s.tools.Place(ctx, band, text, ActionErrand, "", style)
 			s.children = append(s.children, s.tools.Children()...)
 		}
