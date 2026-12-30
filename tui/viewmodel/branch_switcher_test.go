@@ -393,7 +393,7 @@ func TestHeaderGitPencilHasRoomBeforeCount(t *testing.T) {
 	app.width, app.height = 81, 24
 	app.git.panel.SetSnapshot(gitrepo.Snapshot{Branch: "master", Changes: make([]gitrepo.Change, 71)})
 	app.paintShellFrame()
-	if header := rowText(app, 0); !strings.Contains(header, "\uf040 71") {
+	if header := rowText(app, 0); !strings.Contains(header, "\uf040  71") {
 		t.Fatalf("the Git pencil needs a blank cell before the count: %q", header)
 	}
 }
@@ -545,7 +545,7 @@ func TestCompactGitCountsFollowTheOpenRepository(t *testing.T) {
 						t.Fatalf("missing %q in the drawer:\n%s", want, text)
 					}
 				}
-				check(ui.EditIcon.ForFont(icons) + " 1 ↑2 ↓3")
+				check(ui.IconText(ui.EditIcon.ForFont(icons), "1") + " ↑2 ↓3")
 				if touch {
 					if !slices.ContainsFunc(app.footerScreen.Children(), func(child ui.Component) bool {
 						return child.Semantics().Label == "Changes, 1 changed file, 2 commits to push, 3 commits to pull"

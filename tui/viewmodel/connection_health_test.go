@@ -138,7 +138,7 @@ func TestConnectionHealthHoverLiveDetailsAndFocus(t *testing.T) {
 	if app.windowManager.Focused() != nil || app.rootHost.Focused() != focus || app.AgentView.ActiveID() != agent || app.Win.ActiveGroup() != group {
 		t.Fatal("hover stole focus or changed the active view")
 	}
-	for _, label := range []string{"Connection to core", "State        Connected", "Development", "Encrypted web link", "Round trip   [Normal] 38 ms", "Connections", "Report a bug"} {
+	for _, label := range []string{"Connection to core", "State        Connected", "Development", "Encrypted web link", "Reply time   38 ms · Normal", "Connections", "Report a bug"} {
 		if text := connectionPopoverText(app); !strings.Contains(text, label) {
 			t.Fatalf("detail omitted %q: %s", label, text)
 		}
@@ -154,12 +154,12 @@ func TestConnectionHealthHoverLiveDetailsAndFocus(t *testing.T) {
 	}
 	w.status.RTT = 520 * time.Millisecond
 	app.syncConnectionHover()
-	if text := connectionPopoverText(app); !strings.Contains(text, "State        Slow") || !strings.Contains(text, "Round trip   [Degraded] 520 ms") || strings.Contains(text, "[Normal]") {
+	if text := connectionPopoverText(app); !strings.Contains(text, "State        Slow") || !strings.Contains(text, "Reply time   520 ms · Slow") || strings.Contains(text, "Normal") {
 		t.Fatalf("open details did not follow slow link: %s", text)
 	}
 	w.status.State = "reconnecting"
 	app.syncConnectionHover()
-	if text := connectionPopoverText(app); !strings.Contains(text, "State        Reconnecting") || !strings.Contains(text, "[Reconnecting] 520 ms · last sample") {
+	if text := connectionPopoverText(app); !strings.Contains(text, "State        Reconnecting") || !strings.Contains(text, "Reply time   520 ms · last sample ") {
 		t.Fatalf("reconnecting details dishonest: %s", text)
 	}
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'x', Text: "x"})
@@ -174,8 +174,8 @@ func TestConnectionDetailsShowDistinctNativeBuilds(t *testing.T) {
 	w.status.CoreVersion, w.status.CoreBuildID = "v0.8.0-rc.1", "fedcba9876543210"
 	app.openConnectionHover(shellheader.ConnectionAction)
 	for _, want := range []string{
-		"TUI build    " + buildinfo.Version + " / 0123456789abcdef",
-		"Core build   v0.8.0-rc.1 / fedcba9876543210",
+		"This window  " + buildinfo.Version + " / 0123456789abcdef",
+		"Core         v0.8.0-rc.1 / fedcba9876543210",
 	} {
 		if text := connectionPopoverText(app); !strings.Contains(text, want) {
 			t.Fatalf("connection details lost %q:\n%s", want, text)
@@ -183,12 +183,12 @@ func TestConnectionDetailsShowDistinctNativeBuilds(t *testing.T) {
 	}
 	w.status.State = "reconnecting"
 	app.syncConnectionHover()
-	if detail := app.connectionProjection().Detail; !strings.Contains(detail, "Core build   v0.8.0-rc.1 / fedcba9876543210 · last connection") {
+	if detail := app.connectionProjection().Detail; !strings.Contains(detail, "Core         v0.8.0-rc.1 / fedcba9876543210 · last connection") {
 		t.Fatalf("the last core build was not labelled as such:\n%s", detail)
 	}
 	w.status.CoreVersion, w.status.CoreBuildID = "", ""
 	app.syncConnectionHover()
-	if text := connectionPopoverText(app); !strings.Contains(text, "Core build   Not observed") || strings.Contains(text, "v0.8.0-rc.1") || strings.Contains(text, "fedcba9876543210") {
+	if text := connectionPopoverText(app); !strings.Contains(text, "Core         Not known yet") || strings.Contains(text, "v0.8.0-rc.1") || strings.Contains(text, "fedcba9876543210") {
 		t.Fatalf("missing core build was fabricated or kept from a different connection:\n%s", text)
 	}
 }
@@ -204,8 +204,8 @@ func TestConnectedConnectionDetailsUsesServerImage(t *testing.T) {
 		t.Fatalf("shell did not identify its native image: %q", shell.app.tuiBuildID)
 	}
 	for _, want := range []string{
-		"TUI build    " + buildinfo.Version + " / " + shell.app.tuiBuildID,
-		"Core build   " + buildinfo.Version + " / c0dec0dec0dec0de",
+		"This window  " + buildinfo.Version + " / " + shell.app.tuiBuildID,
+		"Core         " + buildinfo.Version + " / c0dec0dec0dec0de",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("connected popover omitted %q:\n%s", want, text)
@@ -295,15 +295,15 @@ func TestConnectionHealthRoundTripIsMeasuredNotInvented(t *testing.T) {
 		rtt  time.Duration
 		want string
 	}{
-		{0, "[No sample]"},
-		{200 * time.Microsecond, "[Normal] <1 ms"},
-		{38 * time.Millisecond, "[Normal] 38 ms"},
-		{80 * time.Millisecond, "[Elevated] 80 ms"},
-		{250 * time.Millisecond, "[Degraded] 250 ms"},
+		{0, "Not measured yet"},
+		{200 * time.Microsecond, "<1 ms · Normal"},
+		{38 * time.Millisecond, "38 ms · Normal"},
+		{80 * time.Millisecond, "80 ms · A little slow"},
+		{250 * time.Millisecond, "250 ms · Slow"},
 	} {
 		w.status.RTT = tc.rtt
 		p := app.connectionProjection()
-		if !strings.Contains(p.Detail, "Round trip   "+tc.want+"\n") || strings.Contains(p.Detail, " 0 ms") {
+		if !strings.Contains(p.Detail, "Reply time   "+tc.want+"\n") || strings.Contains(p.Detail, " 0 ms ") {
 			t.Fatalf("RTT %s misrepresented: %s", tc.rtt, p.Detail)
 		}
 	}
@@ -364,17 +364,17 @@ func TestConnectionDetailsShowTUIAndCoreUptime(t *testing.T) {
 		status: shellport.RemoteStatus{State: "connected", Carrier: "local", CoreBuildID: "core", CoreStartedAt: now.Add(-51 * time.Hour)},
 	}
 	detail := h.projection().Detail
-	for _, want := range []string{"TUI uptime   1h 5m", "Core uptime  2d 3h"} {
+	for _, want := range []string{"Open for     1h 5m", "Running for  2d 3h"} {
 		if !strings.Contains(detail, want) {
 			t.Fatalf("connection details lack %q:\n%s", want, detail)
 		}
 	}
 	h.status = shellport.RemoteStatus{State: "reconnecting", CoreStartedAt: now.Add(-90 * time.Second)}
-	if detail := h.projection().Detail; !strings.Contains(detail, "Core uptime  1m 30s · last connection") {
+	if detail := h.projection().Detail; !strings.Contains(detail, "Running for  1m 30s · last connection") {
 		t.Fatalf("a lost link must label core uptime as last observed:\n%s", detail)
 	}
 	h.status = shellport.RemoteStatus{State: "connected"}
-	if detail := h.projection().Detail; !strings.Contains(detail, "Core uptime  Not observed") {
+	if detail := h.projection().Detail; !strings.Contains(detail, "Running for  Not known yet") {
 		t.Fatalf("unknown core start must not invent an uptime:\n%s", detail)
 	}
 }

@@ -7,8 +7,8 @@ import (
 
 	"crude/tui/cell"
 	"crude/tui/chatprojection"
-	"crude/tui/ui"
 	"crude/tui/theme"
+	"crude/tui/ui"
 	"crude/types/conversation"
 )
 

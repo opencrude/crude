@@ -120,6 +120,7 @@ func (s *Screen) Show(spec Spec) {
 		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "remember"), Label: spec.RememberLabel, Action: "decision.remember", Variant: variant, Enabled: true})
 	}
 	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, buttons...)
+	s.actions.SetAlignEnd(true)
 	s.actions.SetCancelAction("decision.cancel")
 	s.actions.SetSpaced(true)
 	s.form.SetSpaced(true)

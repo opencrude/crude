@@ -118,7 +118,7 @@ func (h connectionHealth) projection() connectionpopover.Projection {
 	if h.status.RTT <= 0 {
 		tag = "Not measured yet"
 	} else if h.status.RTT >= fastCoreRoundTrip {
-		tag = "Elevated"
+		tag = "A little slow"
 	}
 	switch h.brand {
 	case shellheader.ConnectionConnecting:
@@ -131,7 +131,7 @@ func (h connectionHealth) projection() connectionpopover.Projection {
 		guidance = "State can be out of date. Core work continues."
 	case shellheader.ConnectionSlow:
 		p.State, p.StateRole = "Slow", ui.ColorWarning
-		tag = "Degraded"
+		tag = "Slow"
 	case shellheader.ConnectionOffline:
 		p.State, p.StateRole = "Unavailable", ui.ColorError
 		tag = "Offline"
@@ -173,7 +173,14 @@ func (h connectionHealth) projection() connectionpopover.Projection {
 		tuiUptime = formatUptime(h.now.Sub(h.tuiStarted))
 	}
 	tuiBuild := firstNonempty(formatConnectionBuild(h.tuiVersion, h.tuiBuildID), "Not available")
-	p.Detail = fmt.Sprintf("Reached by   %s\nReply time   %s\nThis window  %s\n  open for   %s\nCore         %s\n  open for   %s", carrier, strings.TrimSpace(rtt+"  "+tag), tuiBuild, tuiUptime, coreBuild, coreUptime)
+	reply := tag
+	if rtt != "" {
+		reply = strings.TrimSpace(rtt)
+		if h.status.State == "connected" {
+			reply += " · " + tag
+		}
+	}
+	p.Detail = fmt.Sprintf("Reached by   %s\nReply time   %s\nThis window  %s\nOpen for     %s\nCore         %s\nRunning for  %s", carrier, reply, tuiBuild, tuiUptime, coreBuild, coreUptime)
 	if guidance != "" {
 		p.Detail += "\n\n" + guidance
 	}

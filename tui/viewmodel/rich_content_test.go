@@ -521,7 +521,7 @@ func TestSVGFileOpensWithItsDrawing(t *testing.T) {
 	if _, width := ui.ContentInset(md.PreviewRect().W, app.Theme.Spacing.PadLR); md.Document().Width != width {
 		t.Fatalf("the first SVG render used %d of %d columns", md.Document().Width, width)
 	}
-	if text := screenText(app, ui.Rect{W: app.width, H: app.height}); !strings.Contains(text, "640 × 320 pixels") || strings.Contains(text, "does not show") {
+	if text := screenText(app, ui.Rect{W: app.width, H: app.height}); !strings.Contains(text, "640 × 320") || strings.Contains(text, "does not show") {
 		t.Fatalf("the preview lost its size or part of the drawing:\n%s", text)
 	}
 	before := contentImages(app.View())[0]

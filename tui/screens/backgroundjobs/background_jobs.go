@@ -463,6 +463,8 @@ const (
 	barWidth, barMinWidth = 18, 6
 	// jobFloor keeps a recognizable job name when space is short.
 	jobFloor = 16
+	// jobRoom is the job name that is whole before the handle takes room.
+	jobRoom = 24
 	// jobShort is the job name that a tight row keeps beside its time.
 	jobShort = 8
 	// detailFloor is the error or phase detail a status earns before the
@@ -566,7 +568,7 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 		c.durationX, c.durationW = reserve(timeW)
 		flex -= timeW + gap
 	}
-	if flex-(handleW+gap) >= jobMin+statusFloor {
+	if flex-(handleW+gap) >= min(jobNat, jobRoom)+statusFloor {
 		c.handleX, c.handleW = reserve(handleW)
 		flex -= handleW + gap
 	}

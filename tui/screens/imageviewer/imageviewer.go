@@ -56,6 +56,7 @@ type Screen struct {
 	placeholderRect       ui.Rect
 	placeholderVirtual    ui.Rect
 	emptyStatus           string
+	natural               image.Point // the size of a drawing behind the pixels
 	status                string
 	buttons               [3]*imageButton
 	children              []panelchrome.ViewerTool
@@ -109,8 +110,16 @@ func (s *Screen) SetImageResidency(img image.Image, resource *tea.TerminalImage,
 		img, resource = nil, nil
 		s.sixelPreview = false
 	}
-	s.img, s.resource, s.emptyStatus = img, resource, status
+	s.img, s.resource, s.emptyStatus, s.natural = img, resource, status, image.Point{}
 	s.CancelPointerCapture()
+	s.refresh()
+}
+
+// SetDrawing shows the pixels made from a drawing of the size natural. The
+// status and the zoom are those of the drawing, not of the pixels.
+func (s *Screen) SetDrawing(pixels image.Image, resource *tea.TerminalImage, natural image.Point) {
+	s.SetImageResidency(pixels, resource, "")
+	s.natural = natural
 	s.refresh()
 }
 
@@ -364,10 +373,15 @@ func (s *Screen) refresh() {
 		}
 	} else {
 		src := s.img.Bounds()
-		s.status = fmt.Sprintf("%d × %d", src.Dx(), src.Dy())
+		size, scale := src.Size(), s.scale
+		if s.natural.X > 0 {
+			scale *= float64(size.X) / float64(s.natural.X)
+			size = s.natural
+		}
+		s.status = fmt.Sprintf("%d × %d", size.X, size.Y)
 		if s.scale > 0 {
 			if s.cellWidth > 0 && s.cellHeight > 0 {
-				s.status += fmt.Sprintf(" · %.0f%%", s.scale*100)
+				s.status += fmt.Sprintf(" · %.0f%%", scale*100)
 			} else {
 				// Without measured cell pixels a source-pixel percentage would
 				// be invented. State the known fit-relative zoom instead.

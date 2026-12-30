@@ -574,7 +574,7 @@ func (s *Screen) Apply(msg RenderedMsg) bool {
 			if previous != nil && previous.Refining && previous.Drawing != nil && s.appliedSeq == msg.seq {
 				resource = resource.Refines(previous.Drawing.Resource)
 			}
-			s.viewer.SetImageResidency(p.Pixels, resource, "")
+			s.viewer.SetDrawing(p.Pixels, resource, s.doc.Size)
 		} else {
 			s.viewer.SetImage(nil, nil)
 		}

@@ -2555,6 +2555,9 @@ func (s *settingsAccountTable) syncRows() {
 			cells = []ui.TableCell{{Text: "Account row unavailable"}, {Text: "Reopen settings"}, {}, {}}
 		}
 		cells = cells[:s.columns]
+		if len(cells) > 0 {
+			cells[0].Icon = s.tokens.AgentLogo(AccountAgent(s.owner.model.accounts[row.ID]))
+		}
 		rows = append(rows, ui.TableRow{ID: row.ID, Cells: cells, Payload: row.Payload})
 	}
 	old := s.table.Rows()
@@ -2566,7 +2569,7 @@ func (s *settingsAccountTable) syncRows() {
 				break
 			}
 			for j := range rows[i].Cells {
-				if old[i].Cells[j].Text != rows[i].Cells[j].Text {
+				if old[i].Cells[j].Text != rows[i].Cells[j].Text || old[i].Cells[j].Icon != rows[i].Cells[j].Icon {
 					changed = true
 					break
 				}

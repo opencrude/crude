@@ -755,6 +755,17 @@ func AccountOrder(accounts map[string]provider.Account) []string {
 	return ids
 }
 
+// AccountAgent names the service or the agent program of an account, as
+// ui.TokenSet.AgentLogo knows it.
+func AccountAgent(account provider.Account) string {
+	if account.Connection.APIStandard == provider.AgentProtocolID {
+		if address, err := provider.ParseAgentAddress(account.Connection.ProviderURL); err == nil && address.Registry != "" {
+			return address.Registry
+		}
+	}
+	return account.ProviderID
+}
+
 // accountRows lists the saved accounts by name, each with its connection,
 // the agents that run on it and its credentials. Cells: account, connection,
 // used by, credentials (see settingsAccountTable).

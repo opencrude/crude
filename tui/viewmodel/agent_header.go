@@ -373,7 +373,7 @@ func (c *agentHeaderMenu) accounts(m *App) *ui.ContextMenuState {
 	items := make([]ui.ContextMenuItem, 0, len(accounts))
 	for id, a := range accounts {
 		name := setting.AccountName(accounts, id)
-		items = append(items, ui.ContextMenuItem{ID: id, Label: name, Detail: a.ProviderID, SearchText: a.ProviderID, Checked: id == c.identity.AccountID, Action: c.follow(m, shellheader.ModelAction, id)})
+		items = append(items, ui.ContextMenuItem{ID: id, Label: name, Mark: m.rootHost.Tokens().AgentLogo(settingsui.AccountAgent(a)), Detail: a.ProviderID, SearchText: a.ProviderID, Checked: id == c.identity.AccountID, Action: c.follow(m, shellheader.ModelAction, id)})
 	}
 	slices.SortFunc(items, func(a, b ui.ContextMenuItem) int {
 		if order := cmp.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label)); order != 0 {

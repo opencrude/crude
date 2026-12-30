@@ -65,13 +65,10 @@ func (m *App) signedInAgents(defaults setting.App) []agentrail.Agent {
 		if account.Connection.APIStandard == provider.DrivenProtocolID {
 			continue // it drives agents, and has no model
 		}
-		agent := agentrail.Agent{ID: id, Provider: account.ProviderID, Name: rendering.SanitizeForTerminal(setting.AccountName(defaults.Accounts, id)), Note: m.planNote(id)}
+		agent := agentrail.Agent{ID: id, Provider: settingsui.AccountAgent(account), Name: rendering.SanitizeForTerminal(setting.AccountName(defaults.Accounts, id)), Note: m.planNote(id)}
 		if account.Connection.APIStandard != provider.AgentProtocolID {
 			others = append(others, agent)
 			continue
-		}
-		if address, err := provider.ParseAgentAddress(account.Connection.ProviderURL); err == nil && address.Registry != "" {
-			agent.Provider = address.Registry
 		}
 		programs = append(programs, agent)
 	}

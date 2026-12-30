@@ -8,15 +8,18 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
 	"crude/tui/fileicons"
+	"crude/tui/screens/gitpanel"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/tui/wm"
+	"crude/types/conversation"
 )
 
 // The sweep opens what a person can open from the command palette and in
@@ -86,6 +89,12 @@ func sweepShell(t *testing.T, preset string, width, height int, folder string) [
 			t.Fatal(err)
 		}
 	}
+	runGitFixture(t, app.ws.RootPath(), "init", "-b", "main")
+	runGitFixture(t, app.ws.RootPath(), "add", ".")
+	runGitFixture(t, app.ws.RootPath(), "commit", "-m", "Add the first files")
+	if err := os.WriteFile(filepath.Join(app.ws.RootPath(), "notes.txt"), []byte("one\nchanged\nthree\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	settings := wsOf(app).LoadAppSettings()
 	settings.UI.ShowIcons, settings.UI.UseNerdFont, settings.Theme.Preset = new(true), new(true), preset
 	if err := wsOf(app).SaveAppSettings(settings); err != nil {
@@ -128,9 +137,39 @@ func sweepShell(t *testing.T, preset string, width, height int, folder string) [
 			app.windowManager.RemoveWindow(id)
 		}
 	}
+	// probe opens the menu of what is on the screen, all over the screen. A menu
+	// belongs to the place that the person pressed.
+	probe := func(where string) {
+		for y := 1; y < height; y += 4 {
+			for x := 2; x < width; x += 9 {
+				for _, msg := range []tea.Msg{tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight}, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseRight}} {
+					_, command := app.Update(msg)
+					runAppCommand(t, app, command)
+				}
+				if !open() {
+					continue
+				}
+				_ = app.View()
+				place := fmt.Sprintf("%s, menu at %d,%d", where, x, y)
+				look(place)
+				if windows := shownWindows(app); len(windows) > 0 {
+					fw := windows[len(windows)-1]
+					fx, fy := fw.Position()
+					fw2, fh := fw.Size()
+					if dx, dy := max(fx-x, x-fx-fw2, 0), max(fy-y, y-fy-fh, 0); dx > 4 || dy > 2 {
+						out = append(out, sweepFind{fmt.Sprintf("%s (%s %dx%d)", place, preset, width, height), "a menu far from its place", fmt.Sprintf("%s: %d columns, %d rows", fw.ID, dx, dy)})
+					}
+				}
+				closeAll(place)
+			}
+		}
+	}
 	look("start")
+	probe("start")
 	openEditorTabs(t, app, "main.go", "README.md")
+	readGitSnapshotNow(t, app)
 	look("editor")
+	probe("editor")
 	for _, action := range app.actionRegistry.All() {
 		id := string(action.ID)
 		if slices.Contains(sweepSkip, id) || action.DisplayOnly || action.Contextual {
@@ -143,7 +182,26 @@ func sweepShell(t *testing.T, preset string, width, height int, folder string) [
 		look(id)
 		closeAll(id)
 	}
+	runAppCommand(t, app, app.openGitPanel(gitpanel.ModeChanges))
+	readGitSnapshotNow(t, app)
+	look("git changes")
+	probe("git changes")
+	runAppCommand(t, app, app.openGitPanel(gitpanel.ModeHistory))
+	look("git history")
+	probe("git history")
+	runAppCommand(t, app, app.openGitPanel(gitpanel.ModeBranches))
+	look("git branches")
 	app.terminals.dock.ClosePanel()
+	runAppCommand(t, app, app.executePaletteCommand("agent.newSession"))
+	for i, text := range []string{"Please **check** the parser.", "It reads `main.go`:\n\n```go\npackage main\n```\n\n| File | State |\n|---|---|\n| main.go | Ready |\n\n- one\n- two\n\n1. first\n2. second"} {
+		role := conversation.RoleUser
+		if i == 1 {
+			role = conversation.RoleAssistant
+		}
+		app.appendActiveMessage(conversation.ChatMessage{Role: role, Content: text, Time: time.Unix(100+int64(i), 0)})
+	}
+	look("chat")
+	probe("chat")
 	for _, page := range settingsui.AllPages() {
 		app.openSettingsPage(page, "")
 		app.Update(tea.WindowSizeMsg{Width: width, Height: height})
@@ -159,13 +217,13 @@ func sweepCells(app *App, where string, report bool) []sweepFind {
 	var out []sweepFind
 	add := func(rule, text string) { out = append(out, sweepFind{where, rule, strings.TrimSpace(text)}) }
 	at := func(x, y int) cell.Cell { return buf.Get(x, y) }
-	blank := func(c cell.Cell) bool { return c.Char == 0 || c.Char == ' ' }
+	blank := func(c cell.Cell) bool { return c.Char == 0 || c.Char == ' ' || c.Char == '\u00a0' }
 	icon := func(c cell.Cell) bool {
 		return ui.IsIcon(string(c.Char)) && (c.Char < 0xe0a0 || c.Char > 0xe0d7) // no round ends
 	}
 	around := func(x, y int) string {
 		var b strings.Builder
-		for i := max(0, x-6); i < min(buf.Width(), x+22); i++ {
+		for i := x; i < min(buf.Width(), x+16); i++ {
 			if c := at(i, y); c.Width > 0 {
 				b.WriteString(contentOf(c))
 			}
@@ -181,7 +239,7 @@ func sweepCells(app *App, where string, report bool) []sweepFind {
 			}
 			if icon(c) && x+2 < buf.Width() {
 				switch next := at(x+1, y); {
-				case !blank(next) && !icon(next) && (next.Char < 0xe0a0 || next.Char > 0xe0d7):
+				case !blank(next) && !icon(next) && isWordStart(next.Char):
 					add("an icon touches its word", around(x, y))
 				case blank(next) && fileicons.IsWide(string(c.Char)) && !blank(at(x+2, y)) && !icon(at(x+2, y)) && isWordStart(at(x+2, y).Char):
 					add("a wide icon has one column", around(x, y))

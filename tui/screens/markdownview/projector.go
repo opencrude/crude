@@ -2,7 +2,7 @@ package markdownview
 
 import (
 	"context"
-	"fmt"
+	"image"
 	"strings"
 	"sync"
 	"time"
@@ -169,8 +169,8 @@ var drawingTime = metrics.NewLatency(metrics.Meta{Name: "render.svg.preview", Gr
 	Title: "SVG preview", Help: "Time to draw an SVG preview on a worker.", Warn: 150_000, Crit: 750_000})
 
 // renderDrawing draws an SVG document as one picture that fits the preview,
-// centered, under a line that states its size. While the source has an error
-// the line states it, above the last drawing that worked.
+// centered. While the source has an error a line states it, above the last
+// drawing that worked. The header has the size.
 func (p *Projector) renderDrawing(r Request, width int) *Document {
 	var drawn Drawing
 	var err error
@@ -183,6 +183,7 @@ func (p *Projector) renderDrawing(r Request, width int) *Document {
 func (p *Projector) drawingDocument(r Request, width int, drawn Drawing, err error, refining bool) *Document {
 	var status []chatprojection.PaintLine
 	var picture *ui.Picture
+	var size image.Point
 	if strings.TrimSpace(r.Text) == "" {
 		p.last = lastDrawing{}
 	} else if r.Pictures == nil {
@@ -198,11 +199,9 @@ func (p *Projector) drawingDocument(r Request, width int, drawn Drawing, err err
 		default:
 			p.last = lastDrawing{Drawing: drawn, width: width, height: r.Height, pictures: r.Pictures}
 			picture = drawn.Picture
-			size := fmt.Sprintf("%d × %d pixels", drawn.Width, drawn.Height)
+			size = image.Pt(drawn.Width, drawn.Height)
 			if len(drawn.Missing) > 0 {
-				status = statusRows(size+". This preview does not show "+strings.Join(drawn.Missing, ", ")+".", width, ui.ColorWarning)
-			} else {
-				status = statusRows(size, width, ui.ColorMuted)
+				status = statusRows("This preview does not show "+strings.Join(drawn.Missing, ", ")+".", width, ui.ColorWarning)
 			}
 		}
 	}
@@ -213,7 +212,7 @@ func (p *Projector) drawingDocument(r Request, width int, drawn Drawing, err err
 	}
 	p.version++
 	return &Document{Rows: []chatprojection.MessageRow{{ID: "drawing", ToggleLine: -1, Version: p.version, Lines: plain, Native: lines}},
-		Drawing: picture, Refining: refining, Height: len(lines), Revision: r.Revision, Width: width}
+		Drawing: picture, Size: size, Refining: refining, Height: len(lines), Revision: r.Revision, Width: width}
 }
 
 // statusRows is one line about the drawing, in role.

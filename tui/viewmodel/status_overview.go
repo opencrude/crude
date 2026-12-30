@@ -95,7 +95,7 @@ func gitChanges(nerd bool, snapshot gitrepo.Snapshot) (string, string) {
 	label := "Git"
 	if count := len(snapshot.Changes); count > 0 {
 		// Leave room for Ghostty to draw the full pencil.
-		parts = append(parts, fmt.Sprintf("%s %d", ui.EditIcon.ForFont(nerd), count))
+		parts = append(parts, ui.IconText(ui.EditIcon.ForFont(nerd), strconv.Itoa(count)))
 		label += ", " + gitCountNoun(count, "changed file")
 	}
 	if snapshot.Ahead > 0 {
@@ -521,6 +521,11 @@ func (m *App) activeViewer() documentViewer {
 	}
 	if v := m.activeImageView(); v != nil {
 		return v
+	}
+	if doc := m.activeMarkdown(); doc != nil && doc.PreviewOwnsKeys() {
+		if v := doc.Viewer(); v != nil {
+			return v
+		}
 	}
 	return nil
 }

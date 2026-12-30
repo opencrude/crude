@@ -762,6 +762,7 @@ func (s *Screen) openCurrent() {
 func (s *Screen) newActions(buttons ...ui.ActionBarButton) *ui.ActionBar {
 	actions := ui.NewDockedActionBar(ActionsID, s.tokens, buttons...)
 	actions.SetSurfaceBackground(s.surface)
+	actions.SetAlignEnd(true)
 	actions.SetWrap(true)
 	actions.SetSpaced(true)
 	actions.SetBoundedArrows(true)

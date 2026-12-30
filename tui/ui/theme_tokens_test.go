@@ -52,3 +52,17 @@ func TestTokenSetExposesGlyphSpacingTypography(t *testing.T) {
 		t.Fatal("expected title bold typography token")
 	}
 }
+
+// A page in a window has the fill of the window, and its fields still stand out.
+func TestWindowTokensLiftThePageToItsWindow(t *testing.T) {
+	for _, name := range theme.AllPresetNames {
+		page := NewTokenSet(ThemeFromPreset(name))
+		window := WindowTokens(page)
+		if !window.Color(ColorBg).Equal(page.Color(ColorPopupBg)) {
+			t.Errorf("%s: the page in a window has the fill %v", name, window.Color(ColorBg))
+		}
+		if window.Color(ColorPopupSubtleBg).Equal(window.Color(ColorBg)) || window.Color(ColorHover).Equal(window.Color(ColorPopupSubtleBg)) {
+			t.Errorf("%s: a field has the fill of its page", name)
+		}
+	}
+}

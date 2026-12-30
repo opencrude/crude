@@ -13,6 +13,7 @@ import (
 	"crude/agent/sessiondb"
 	"crude/tui/editor"
 	"crude/tui/perf"
+	"crude/tui/rendering"
 	"crude/tui/screens/confirmation"
 	filepickerscreen "crude/tui/screens/filepicker"
 	"crude/tui/ui"
@@ -197,7 +198,12 @@ func TestMainPaneOwnershipVisibleBackgroundPermissionKeepsEditor(t *testing.T) {
 	if !ok || actions.Empty() {
 		t.Fatal("exact background decision is not mounted")
 	}
-	x, y := app.sessions.deckRect.X+actions.X+2, app.sessions.deckRect.Y+actions.Y+actions.H-1
+	y := app.sessions.deckRect.Y + actions.Y + actions.H - 1
+	before, _, found := strings.Cut(rowText(app, y), "Allow")
+	if !found {
+		t.Fatalf("no Allow on the row of the decision: %q", rowText(app, y))
+	}
+	x := rendering.VisibleWidth(before)
 	_, cmd = app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	runAppCommand(t, app, cmd)
 	select {

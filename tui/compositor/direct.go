@@ -81,7 +81,7 @@ func (s cellSurface) Draw(dst uv.Screen, area uv.Rectangle) {
 			continue
 		}
 		for x := clip.Min.X; x < clip.Max.X && x-area.Min.X < len(row); x++ {
-			c := row[x-area.Min.X]
+			c := inkedCell(row, x-area.Min.X)
 			if c.Width == 0 {
 				continue
 			}
@@ -139,12 +139,7 @@ func (d *directConverter) style(c cell.Cell) uv.Style {
 // row converts one complete, well-formed source row into out.
 func (d *directConverter) row(out []uv.Cell, row []cell.Cell) {
 	for x := 0; x < len(row); {
-		c := row[x]
-		if x > 0 && c.Content == "" && (c.Char == ' ' || c.Char == 0) && isIconRune(row[x-1].Char) {
-			// The font draws most icons into the next cell, and a terminal
-			// paints that part in the color of the next cell.
-			c.FG = row[x-1].FG
-		}
+		c := inkedCell(row, x)
 		out[x] = uv.Cell{Content: terminalText(&c), Width: int(c.Width), Style: d.style(c), Link: directLink(c.Link)}
 		if c.Width == 1 {
 			// Filled backgrounds often occupy most of a row. Convert the
@@ -165,6 +160,17 @@ func (d *directConverter) row(out []uv.Cell, row []cell.Cell) {
 			out[x] = uv.Cell{}
 		}
 	}
+}
+
+// inkedCell is the cell at x with the ink a terminal needs for it. The font
+// draws most icons into the blank cell after them, and a terminal paints that
+// part in the color of the blank cell.
+func inkedCell(row []cell.Cell, x int) cell.Cell {
+	c := row[x]
+	if x > 0 && c.Content == "" && (c.Char == ' ' || c.Char == 0) && isIconRune(row[x-1].Char) {
+		c.FG = row[x-1].FG
+	}
+	return c
 }
 
 // isIconRune reports a glyph of the private areas, where the icon fonts are.

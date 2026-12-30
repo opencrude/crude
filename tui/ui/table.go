@@ -31,6 +31,7 @@ type TableCell struct {
 	Text string
 	Role SemanticColor // default ColorFg when zero
 	Attr cell.Attrs
+	Icon string // stands before the text; the column keeps its place in every row
 }
 
 // TableRow is one row of cells.
@@ -61,6 +62,7 @@ type Table struct {
 	widths     []int
 	colX       []int
 	natural    []int
+	icons      []int // the room of the icons before the text of a column
 	headings   []int
 	widthGen   uint64
 	hoverIdx   int
@@ -216,6 +218,7 @@ func (t *Table) measureColumns() {
 	t.widthGen = generation
 	t.natural = make([]int, len(t.cols))
 	t.headings = make([]int, len(t.cols))
+	t.icons = make([]int, len(t.cols))
 	for i, col := range t.cols {
 		if col.Width > 0 {
 			t.natural[i], t.headings[i] = col.Width, col.Width
@@ -226,11 +229,17 @@ func (t *Table) measureColumns() {
 			heading = max(heading, rendering.VisibleWidth(col.Label))
 		}
 		t.headings[i], t.natural[i] = heading, heading
+		text := 0
 		for _, row := range t.rows {
-			if i < len(row.Cells) {
-				t.natural[i] = max(t.natural[i], rendering.VisibleWidth(row.Cells[i].Text))
+			if i >= len(row.Cells) {
+				continue
+			}
+			text = max(text, rendering.VisibleWidth(row.Cells[i].Text))
+			if icon := row.Cells[i].Icon; icon != "" {
+				t.icons[i] = max(t.icons[i], rendering.VisibleWidth(icon)+2)
 			}
 		}
+		t.natural[i] = max(t.natural[i], t.icons[i]+text)
 	}
 }
 
@@ -416,7 +425,14 @@ func (t *Table) paintRowCells(buf *surface.CellBuffer, x, y int, fg, bg cell.Col
 		if role != ColorFg && t.tokens != nil && !strong {
 			cf = t.tokens.Color(role)
 		}
-		t.paintCell(buf, x+t.colX[c], y, w, text, t.cols[c].Align, cf, bg, cattr)
+		left := t.colX[c]
+		if icon := t.icons[c]; icon > 0 && icon < w {
+			if c < len(row.Cells) {
+				buf.WriteString(x+left, y, row.Cells[c].Icon, cf, bg, 0)
+			}
+			left, w = left+icon, w-icon
+		}
+		t.paintCell(buf, x+left, y, w, text, t.cols[c].Align, cf, bg, cattr)
 	}
 }
 

@@ -426,7 +426,7 @@ func (screen *Screen) paintTitle(buf *surface.CellBuffer, col, y, end int) {
 		write(minus, ui.ColorDiffDeletion, 0)
 	}
 	if screen.source == SourceChanges && screen.branch != "" {
-		optional("  "+gitdiff.BranchIcon(tokens.NerdFont())+" "+screen.branch, ui.ColorMuted)
+		optional("  "+ui.IconText(gitdiff.BranchIcon(tokens.NerdFont()), screen.branch), ui.ColorMuted)
 	}
 }
 

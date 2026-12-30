@@ -59,6 +59,14 @@ func (panel *Panel) selectionLayout(ctx ui.LayoutContext, width int) ([]selectio
 		controls = append(controls, panel.unstageSelected)
 	}
 	positions := make([]selectionPlacement, 0, len(controls)+1)
+	// The gap of every row of buttons, while it pushes nothing out of the row.
+	gap, needed := panel.tokens.ButtonGap(), review
+	for _, control := range controls {
+		needed += control.Measure(ctx, ui.Loose(width, 1)).W + gap
+	}
+	if needed > width {
+		gap = 1
+	}
 	x := 0
 	for _, control := range controls {
 		w := control.Measure(ctx, ui.Loose(width, 1)).W
@@ -66,7 +74,7 @@ func (panel *Panel) selectionLayout(ctx ui.LayoutContext, width int) ([]selectio
 			break
 		}
 		positions = append(positions, selectionPlacement{control, ui.Rect{X: x, W: w, H: 1}})
-		x += w + 1
+		x += w + gap
 	}
 	// Review reads the open repository only.
 	if review > 0 && x+review <= width {

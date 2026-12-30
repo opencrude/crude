@@ -182,3 +182,46 @@ func TestInvocationColdResumeValidatesRetainedProvider(t *testing.T) {
 		result.owner.backend.Close()
 	}
 }
+
+// A person starts an agent on an account from the bar at the right edge. The
+// model must belong to that account.
+func TestNewAccountSessionTakesAModelOfTheAccount(t *testing.T) {
+	setTestHome(t)
+	w := NewWorkspace(t.TempDir(), "history-model", "tester", setting.Settings{}, nopLogger{})
+	t.Cleanup(w.Close)
+	w.SetAppDefaults(setting.App{LocalHistory: setting.LocalHistory{Enabled: "off"}})
+	cfg := historyE2EConfig("http://127.0.0.1:1")
+	add := func(id, service, standard string) {
+		account := cfg.Accounts["test-account"]
+		account.ID, account.ProviderID, account.Connection.APIStandard = id, service, standard
+		cfg.Accounts[id] = account
+	}
+	add("sibling", "openai", "openai")
+	add("router", "openrouter", "openai")
+	add("claude", "acp", provider.AgentProtocolID)
+	w.SetBackendConfig(cfg, t.TempDir())
+	w.SetEventSender(&historyE2ESender{events: make(chan historyE2EEvent, 1024)})
+	for account, want := range map[string]struct {
+		model string
+		known bool
+	}{
+		"test-account": {"", true}, "sibling": {"", true}, "claude": {session.AgentDefaultModel, true}, "router": {"", false},
+	} {
+		if model, known := w.accountModel(account); model != want.model || known != want.known {
+			t.Errorf("model of %s = %q, %v; want %q, %v", account, model, known, want.model, want.known)
+		}
+	}
+	if got := w.NewAccountSession("router"); !got.NeedsModel || got.SessionID != "" {
+		t.Fatalf("an account without a known model started: %+v", got)
+	}
+	op, err := w.PrepareInvocationSession("", InvocationSelection{AccountID: "router", Model: "vendor/one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created := w.ApplyAgentSession(op.Run(t.Context())); created.Error != "" {
+		t.Fatal(created.Error)
+	}
+	if model, known := w.accountModel("router"); model != "vendor/one" || !known {
+		t.Fatalf("the last model of the account is %q, %v", model, known)
+	}
+}

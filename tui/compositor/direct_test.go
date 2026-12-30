@@ -380,3 +380,25 @@ func BenchmarkDirectAnimationFrame(b *testing.B) {
 		})
 	}
 }
+
+// The font draws a wide icon into the blank cell after it. A terminal takes the
+// ink of that half from the blank cell, so both halves must have one ink.
+func TestDirectSurfaceGivesTheCellAfterAnIconItsInk(t *testing.T) {
+	c := NewCompositor(4, 1)
+	c.BeginFrame()
+	ink, other := cell.NewTrueColor(200, 100, 50), cell.NewTrueColor(1, 2, 3)
+	row := c.Root().Buffer()
+	row.Set(0, 0, cell.Cell{Char: '\uf07b', Width: 1, FG: ink})
+	row.Set(1, 0, cell.Cell{Char: ' ', Width: 1, FG: other})
+	row.Set(2, 0, cell.Cell{Char: 'a', Width: 1, FG: other})
+	row.Set(3, 0, cell.Cell{Char: ' ', Width: 1, FG: other})
+	c.Composite()
+	buf := uv.NewScreenBuffer(4, 1)
+	c.PresentSurface().Draw(buf, buf.Bounds())
+	if icon, blank := buf.CellAt(0, 0), buf.CellAt(1, 0); blank.Style.Fg != icon.Style.Fg {
+		t.Fatalf("the halves of an icon have the inks %v and %v", icon.Style.Fg, blank.Style.Fg)
+	}
+	if text, blank := buf.CellAt(2, 0), buf.CellAt(3, 0); blank.Style.Fg != text.Style.Fg {
+		t.Fatalf("a blank after a letter changed: %v", blank.Style.Fg)
+	}
+}

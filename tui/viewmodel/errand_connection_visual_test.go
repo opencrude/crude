@@ -84,8 +84,8 @@ func (m *errandPanelVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case tea.KeyF6:
 			text := connectionPopoverText(m.App)
-			m.builds = len(m.App.tuiBuildID) == 16 && strings.Contains(text, "TUI build") && strings.Contains(text, m.App.tuiBuildID) &&
-				strings.Contains(text, "Core build") && strings.Contains(text, "c0dec0dec0dec0de")
+			m.builds = len(m.App.tuiBuildID) == 16 && strings.Contains(text, "This window") && strings.Contains(text, m.App.tuiBuildID) &&
+				strings.Contains(text, "Core  ") && strings.Contains(text, "c0dec0dec0dec0de")
 			return m, nil
 		case tea.KeyF9:
 			return m, tea.Quit

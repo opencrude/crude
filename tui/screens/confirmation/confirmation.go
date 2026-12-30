@@ -262,6 +262,7 @@ func (s *Screen) Reset(details Details) {
 		}
 	}
 	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, s.actionButtons()...)
+	s.actions.SetAlignEnd(true)
 	s.actions.SetCancelAction("confirmation.cancel")
 	s.actions.SetWrap(true)
 	s.actions.SetSpaced(true)

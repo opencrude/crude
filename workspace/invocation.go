@@ -167,7 +167,7 @@ func (w *Workspace) PrepareInvocationSession(id string, selection InvocationSele
 		return nil, errors.New("session event transport is unavailable")
 	}
 	if id == "" && selection.AccountID != "" && selection.Model == "" {
-		selection.Model = w.accountModel(selection.AccountID)
+		selection.Model, _ = w.accountModel(selection.AccountID)
 	}
 	preparedSelection := selection
 	if id != "" && selection.AccountID == "" {
@@ -186,28 +186,32 @@ func (w *Workspace) PrepareInvocationSession(id string, selection InvocationSele
 	return &InvocationLifecycleOperation{op: op, selection: selection}, nil
 }
 
-// accountModel is the model of a new session on an account that is not the one
-// of the main agent, whose model belongs to another service: an agent program
-// keeps its own model, and any other account takes the model that a person used
-// with it last. It is empty when the model of the main agent stays.
-func (w *Workspace) accountModel(accountID string) string {
-	if w.sessionCfg == nil || w.sessionCfg.ActiveDefaultCategory().AccountID == accountID {
-		return ""
+// accountModel is the model of a new session on an account: an agent program
+// keeps its own model, and another account takes the model that a person used
+// with it last. It is empty when the model of the main agent stays, and not
+// known when that model belongs to another service.
+func (w *Workspace) accountModel(accountID string) (model string, known bool) {
+	if w.sessionCfg == nil {
+		return "", false
+	}
+	main := w.sessionCfg.ActiveDefaultCategory()
+	if main.AccountID == accountID {
+		return "", true
 	}
 	accounts := w.sessionCfg.Accounts
 	if manager := w.sessionCfg.AccountManager; manager != nil {
 		accounts = manager.Snapshot()
 	}
 	if accounts[accountID].Connection.APIStandard == provider.AgentProtocolID {
-		return session.AgentDefaultModel
+		return session.AgentDefaultModel, true
 	}
-	model, used := "", int64(0)
+	used := int64(0)
 	for _, meta := range w.ListSessions() {
 		if meta.AccountID == accountID && meta.Model != "" && meta.LastUsedAt >= used {
 			model, used = meta.Model, meta.LastUsedAt
 		}
 	}
-	return model
+	return model, model != "" || main.Model != "" && accounts[accountID].ProviderID == accounts[main.AccountID].ProviderID
 }
 
 // PrepareInvocationImport makes a new session from a session that an agent
