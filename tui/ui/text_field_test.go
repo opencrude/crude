@@ -221,7 +221,11 @@ func TestSearchClearPromptPaintClickAndUndo(t *testing.T) {
 		host.Handle(tea.PasteMsg{Content: "long search pattern"})
 		buf := surface.NewCellBuffer(18, 1)
 		host.Paint(buf)
-		if got := buf.Get(16, 0).Char; got != '×' {
+		cross := '×'
+		if nerd {
+			cross = '\uea76' // as on a tab
+		}
+		if got := buf.Get(16, 0).Char; got != cross {
 			t.Fatalf("Nerd Font %v: missing clear control in %q", nerd, rowText(buf, 0))
 		}
 		host.Handle(tea.MouseClickMsg{X: 16, Button: tea.MouseRight})
@@ -230,7 +234,7 @@ func TestSearchClearPromptPaintClickAndUndo(t *testing.T) {
 		}
 		host.Handle(tea.MouseClickMsg{X: 16, Button: tea.MouseLeft})
 		host.Paint(buf)
-		if f.Value() != "" || len(changes) != 2 || changes[1] != "" || buf.Get(16, 0).Char == '×' || host.Focused() != f.ID() {
+		if f.Value() != "" || len(changes) != 2 || changes[1] != "" || buf.Get(16, 0).Char == cross || host.Focused() != f.ID() {
 			t.Fatalf("clear did not notify once and restore the empty field: %q, %q", changes, rowText(buf, 0))
 		}
 		host.Handle(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})

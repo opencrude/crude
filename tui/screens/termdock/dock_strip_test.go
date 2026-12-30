@@ -43,8 +43,8 @@ func TestDockUsesNumberedTerminalTabsAndFullWidthBody(t *testing.T) {
 	if MinRenderableHeight != dividerH+ui.StripHeight+terminalruntime.MinRows {
 		t.Fatalf("MinRenderableHeight=%d want divider+strip+PTY rows", MinRenderableHeight)
 	}
-	if second.Bounds().W != 80 {
-		t.Fatalf("terminal body width=%d want full dock width", second.Bounds().W)
+	if r := second.Bounds(); r.X != 1 || r.W != 78 {
+		t.Fatalf("terminal body=%v, want the column of the tab names", r)
 	}
 	painted := readCellsRange(buf, dividerH, 0, 80)
 	for _, want := range []string{"Terminal 1", "Terminal 2", "=", "+", "T", "W", "X", "_"} {

@@ -904,7 +904,11 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	s.phoneMenu = s.phoneMenu[:0]
 	s.form.Prepare(ctx)
-	formX, formW := workspaceSettingsInset, max(1, r.W-workspaceSettingsInset*2)
+	formX := workspaceSettingsInset
+	if s.windowed && !s.windowNavigation {
+		formX = ui.WindowInset - 1 // alone in its window, below the title
+	}
+	formW := max(1, r.W-2*formX)
 	// Reconcile the capability page before choosing form-help versus collection
 	// geometry. A detail -> different catalog transition must not borrow the
 	// previous page's help reservations for its first retained layout.

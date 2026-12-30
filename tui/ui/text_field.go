@@ -250,10 +250,15 @@ func (t *TextField) visiblePrompt() string {
 		return t.prompt
 	case t.touchClear && t.tokens.NerdFont():
 		return " " + clearIcon + LargeIconMark
-	case t.atEnd():
-		return " × "
 	}
-	return "× "
+	cross := "× "
+	if t.tokens.NerdFont() {
+		cross = t.tokens.Glyphs().Close + " " // the cross of a tab
+	}
+	if t.atEnd() {
+		return " " + cross
+	}
+	return cross
 }
 
 // clearIcon empties a query in a phone's search bar. Its disc tells it from

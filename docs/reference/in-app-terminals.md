@@ -672,8 +672,8 @@ and the outstanding native/performance acceptance gates.
   the workspace manager and do not change when another terminal moves or closes.
   **Rename terminal** opens the native modal; the chosen name belongs to the
   retained PTY and reaches every shell, independently of child OSC titles.
-  The baseline and PTY body
-  span the full dock width. The divider plus
+  The baseline spans the full dock width. The PTY body starts below the first
+  tab name and has the same margin at the right. The divider plus
   two-row tab strip still reserve at least two PTY body rows.
   Closing the last docked terminal closes Terminal mode without affecting the
   other workspace panel views. A shell that a person ends removes its instance,

@@ -487,7 +487,8 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		// + has one place, beside the other buttons and away from the × of a tab.
 		s.newButton.Layout(ctx, ui.Rect{X: pad + tabW, Y: bodyY, W: buttonW, H: 1})
 		if child := s.Active(); child != nil {
-			child.Layout(ctx, ui.Rect{Y: bodyY + ui.StripHeight, W: r.W, H: max(0, bodyH-ui.StripHeight)})
+			// The text of a program starts below the name of its tab.
+			child.Layout(ctx, ui.Rect{X: pad, Y: bodyY + ui.StripHeight, W: inner, H: max(0, bodyH-ui.StripHeight)})
 		}
 		return
 	}
