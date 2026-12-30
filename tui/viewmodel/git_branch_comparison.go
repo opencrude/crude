@@ -52,12 +52,18 @@ func (m *App) readGitComparison(snapshot gitrepo.Snapshot, query gitrepo.BranchC
 	if !ok || query.Base == "" {
 		return nil
 	}
+	return m.readGitVersions(snapshot, first, second, func(ctx context.Context) (gitrepo.BranchComparison, error) {
+		return service.CompareBranches(ctx, query)
+	})
+}
+
+func (m *App) readGitVersions(snapshot gitrepo.Snapshot, first, second string, compare func(context.Context) (gitrepo.BranchComparison, error)) tea.Cmd {
 	base := gitBranchComparisonMsg{owner: m.workspaces.switchGen.Load(), selection: m.git.repositoryGen, root: snapshot.RepositoryRoot, head: snapshot.Head, baseName: first, targetName: second}
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
 		defer cancel()
 		msg := base
-		msg.comparison, msg.err = service.CompareBranches(ctx, query)
+		msg.comparison, msg.err = compare(ctx)
 		return msg
 	})
 }
@@ -74,6 +80,8 @@ func (m *App) applyGitBranchComparison(msg gitBranchComparisonMsg) {
 		msg.targetName = gitRefCommitDetail(comparison.TargetHash)
 	}
 	versions := gitRefStashSubject(msg.baseName + " → " + msg.targetName)
+	menu := &ui.ContextMenuState{Title: "Compare revisions: " + gitRefStashSubject(filepath.Base(msg.root)), SearchPlaceholder: "Find a changed file"}
+	disk := comparison.TargetHash == ""
 	history := []ui.ContextMenuItem{m.gitLogRangeItem("Only on "+msg.baseName, msg.owner, msg.selection, msg.root, comparison.BaseHash, comparison.TargetHash), m.gitLogRangeItem("Only on "+msg.targetName, msg.owner, msg.selection, msg.root, comparison.TargetHash, comparison.BaseHash)}
 	history[0].Disabled = comparison.Behind == 0
 	history[1].Disabled = comparison.Ahead == 0
@@ -86,7 +94,7 @@ func (m *App) applyGitBranchComparison(msg gitBranchComparisonMsg) {
 		if change.OriginalPath != "" {
 			detail += " · " + gitRefStashSubject(change.OriginalPath)
 		}
-		file := gitrepo.RevisionFile{Base: comparison.BaseHash, Target: comparison.TargetHash, Change: change}
+		file := gitrepo.RevisionFile{Base: comparison.BaseHash, Target: comparison.TargetHash, WorkingTree: disk, Change: change}
 		items = append(items, ui.ContextMenuItem{Label: label, FilePath: change.Path, Detail: detail, Action: func() {
 			if !m.gitPushCurrent(msg.owner, msg.root) || msg.selection != m.git.repositoryGen {
 				return
@@ -97,7 +105,11 @@ func (m *App) applyGitBranchComparison(msg gitBranchComparisonMsg) {
 	if len(items) == 0 {
 		items = append(items, ui.ContextMenuItem{Label: "No file differences", Disabled: true})
 	}
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-26), Y: m.shellTopRow()}, &ui.ContextMenuState{Title: "Compare revisions: " + gitRefStashSubject(filepath.Base(msg.root)), SearchPlaceholder: "Find a changed file", Sections: []ui.ContextMenuSection{{SectionLabel: gitRefStashSubject(filepath.Base(msg.root)) + " · " + versions, Searchable: true, Items: items}, {SectionLabel: "Commit history", Items: history}}})
+	menu.Sections = []ui.ContextMenuSection{{SectionLabel: gitRefStashSubject(filepath.Base(msg.root)) + " · " + versions, Searchable: true, Items: items}}
+	if !disk {
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "Commit history", Items: history})
+	}
+	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-26), Y: m.shellTopRow()}, menu)
 }
 
 func (m *App) openGitRevisionFile(root, versions string, file gitrepo.RevisionFile) tea.Cmd {

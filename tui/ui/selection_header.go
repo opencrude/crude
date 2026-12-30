@@ -16,30 +16,39 @@ type SelectionHeader struct {
 	Marks     *RowMarks
 	Total     int
 	SelectAll func()
+	Tokens    *TokenSet
 }
 
-func (h SelectionHeader) label(width int) string {
-	if h.Total == 0 || h.Marks.Count() == 0 || width < CheckboxWidth {
-		return ""
+// label is the check box with the space after it, and the count that fits
+// beside it.
+func (h SelectionHeader) label(width int) (box, count string) {
+	if h.Total == 0 || h.Marks.Count() == 0 || width < CheckboxWidth(h.Tokens) {
+		return "", ""
 	}
 	n := h.Marks.Count()
-	mark := "[-]"
-	if n == h.Total {
-		mark = "[+]"
+	box = checkboxLead(h.Tokens, true, n < h.Total)
+	if n == h.Total && !h.Tokens.NerdFont() {
+		box = "[+] "
 	}
-	count := " " + strconv.Itoa(n)
-	if rendering.VisibleWidth(mark+count+" selected") <= width {
-		return mark + count + " selected"
+	count = strconv.Itoa(n)
+	if rendering.VisibleWidth(box+count+" selected") <= width {
+		return box, count + " selected"
 	}
-	if rendering.VisibleWidth(mark+count) <= width {
-		return mark + count
+	if rendering.VisibleWidth(box+count) <= width {
+		return box, count
 	}
-	return mark
+	return box[:len(box)-1], ""
+}
+
+// width is the room that the header takes in a row of width columns.
+func (h SelectionHeader) width(width int) int {
+	box, count := h.label(width)
+	return rendering.VisibleWidth(box + count)
 }
 
 // Split leaves a gap before the other controls on a shared header line.
 func (h SelectionHeader) Split(row Rect, keep int) (Rect, Rect) {
-	w := rendering.VisibleWidth(h.label(row.W - keep - 1))
+	w := h.width(row.W - keep - 1)
 	if w == 0 || row.Empty() {
 		return Rect{}, row
 	}
@@ -54,19 +63,15 @@ func (h SelectionHeader) Paint(buf *surface.CellBuffer, ox, oy int, r Rect, toke
 	if r.Empty() || tokens == nil {
 		return
 	}
-	label := h.label(r.W)
-	if label == "" {
-		return
-	}
-	// Both checkbox forms are ASCII.
-	x := buf.WriteString(ox+r.X, oy+r.Y, label[:CheckboxWidth], tokens.Color(ColorAccent), cell.NoColor, 0)
-	buf.WriteString(x, oy+r.Y, label[CheckboxWidth:], tokens.Color(ColorMuted), cell.NoColor, 0)
+	box, count := h.label(r.W)
+	x := buf.WriteString(ox+r.X, oy+r.Y, box, tokens.Color(ColorAccent), cell.NoColor, 0)
+	buf.WriteString(x, oy+r.Y, count, tokens.Color(ColorMuted), cell.NoColor, 0)
 }
 
 // Handle toggles the entire filtered group from the checkbox or its label.
 func (h SelectionHeader) Handle(ctx EventContext, e Event, r Rect) EventResult {
 	if e.Kind != EventMouseClick || e.MouseClick.Button != tea.MouseLeft || !r.Contains(ctx.LocalX, ctx.LocalY) ||
-		ctx.LocalX-r.X >= rendering.VisibleWidth(h.label(r.W)) {
+		ctx.LocalX-r.X >= h.width(r.W) {
 		return EventResult{}
 	}
 	if h.Marks.Count() == h.Total {
@@ -85,7 +90,7 @@ func (l *List) SelectionHeader() SelectionHeader {
 	if l.markable < 0 {
 		l.markable = markableCount(len(l.items), l.rowID)
 	}
-	return SelectionHeader{&l.marks, l.markable, l.MarkAll}
+	return SelectionHeader{&l.marks, l.markable, l.MarkAll, l.tokens}
 }
 
 // SelectionHeader counts items, not the lines they occupy.
@@ -96,7 +101,7 @@ func (v *VirtualList) SelectionHeader() SelectionHeader {
 	if v.markable < 0 {
 		v.markable = markableCount(len(v.items), v.rowID)
 	}
-	return SelectionHeader{&v.marks, v.markable, v.MarkAll}
+	return SelectionHeader{&v.marks, v.markable, v.MarkAll, v.tokens}
 }
 
 func markableCount(n int, key func(int) string) int {

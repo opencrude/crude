@@ -2694,7 +2694,7 @@ func (m *Model) CategoryItems() []ui.ListItem {
 }
 
 // railWorkspaceMarker tags a page whose values this workspace changes.
-var railWorkspaceMarker = ui.ActionIcon{Text: "W", Nerd: "\uea73"} // cod-edit
+var railWorkspaceMarker = ui.ActionIcon{Text: "W", Nerd: "\uf040"} // cod-edit
 
 func (m *Model) workspaceOverridesPage(index int) bool {
 	switch index {

@@ -951,7 +951,7 @@ func TestSidebarColumnsStayFixedAcrossRowActions(t *testing.T) {
 			a, z := rowText(b, listTop+1), rowText(b, listTop+2)
 			nameX := 3
 			if marked {
-				nameX += ui.CheckboxWidth
+				nameX += ui.CheckboxWidth(nil)
 				if !strings.HasPrefix(a, "[x]") || !strings.HasPrefix(z, "[ ]") || !strings.Contains(rowText(b, 1), "[-] 1 selected") {
 					t.Fatalf("missing row checks or selection count: %s", strings.Join(paintedRows(b), "\n"))
 				}

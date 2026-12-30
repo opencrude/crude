@@ -44,7 +44,7 @@ var (
 	agentSubagentsIcon  = ui.ActionIcon{Text: ">", Nerd: "\uf0e8"}  // nf-fa-sitemap
 	agentStoppingIcon   = ui.ActionIcon{Text: "#", Nerd: "\uf04d"}  // nf-fa-stop
 	agentPausedIcon     = ui.ActionIcon{Text: "||", Nerd: "\uf04c"} // nf-fa-pause
-	agentSubagentNerd   = "\ueb08"                                  // cod-hubot
+	agentSubagentNerd   = "\U000f06a9"                              // md-robot
 	agentFinishedTone   = ui.ColorSuccess
 	agentNeedsYouTone   = ui.ColorWarning
 	agentProgressTone   = ui.ColorAccent

@@ -176,6 +176,7 @@ func (m *App) openGitRefTags(target gitRefTarget, tags []gitrepo.Tag) {
 			m.openGitMenu("Tag: "+tag.Name, []ui.ContextMenuItem{
 				{Label: "Check out tag…", Action: func() { m.runDetachedAsyncCmd(m.readRevisionCheckout(target, tag.Hash)) }},
 				{Label: "Push tag…", Action: func() { m.runDetachedAsyncCmd(m.readGitTagRemotes(target, tag)) }},
+				{Label: "Delete on a remote…", Danger: true, Action: func() { m.runDetachedAsyncCmd(m.deleteGitRemoteTag(target, tag)) }},
 				{Label: "Delete tag…", Danger: true, Action: func() { m.deleteGitLocalTag(target, tag) }},
 			})
 		}})

@@ -393,7 +393,7 @@ func TestHeaderGitPencilHasRoomBeforeCount(t *testing.T) {
 	app.width, app.height = 81, 24
 	app.git.panel.SetSnapshot(gitrepo.Snapshot{Branch: "master", Changes: make([]gitrepo.Change, 71)})
 	app.paintShellFrame()
-	if header := rowText(app, 0); !strings.Contains(header, "\uea73 71") {
+	if header := rowText(app, 0); !strings.Contains(header, "\uf040 71") {
 		t.Fatalf("the Git pencil needs a blank cell before the count: %q", header)
 	}
 }

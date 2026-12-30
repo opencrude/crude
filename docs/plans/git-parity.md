@@ -28,11 +28,13 @@ look, its shared controls and its Git owners in `workspace/`. Do not copy code.
 | Date | Decision | From |
 |---|---|---|
 | 2026-12-02 | OpenIDEA's Git guide is the acceptance reference for Git features. | User |
-| 2026-12-02 | Repositories is a separate Git tab: one full-width row per repository (name, branch, location), a filter and **Open path…**. No permanent repository sidebar in the dock. Controls are text, never icon-only. | User |
+| 2026-12-02 | Repositories is a separate Git tab: one full-width row per repository (name, branch, location), a filter and **Open path…**. No permanent repository sidebar in the dock. | User |
 | 2026-12-02 | Choosing a repository scopes only the Git panel (Changes, History, Branches, commit, fetch, pull, push). Files, terminals, sessions and agents keep the workspace root. **Open as workspace** moves everything, as an explicit action. | Agent, user asked |
 | 2026-12-02 | Discovery reads `.git` and `HEAD` files, follows `.gitmodules` at any depth and does not walk inside other repositories. Measured: 2001 repositories in 0.5 s (was 20 s). | Agent |
 | 2026-12-12 | A workspace with several repositories opens Changes on every repository, not the Repositories tab. Stage, Unstage, Discard and Commit work in the grouped list without opening a repository first. **Current repository** stays one keystroke away. | User |
-| 2026-12-30 | Changes and History are separate tabs. In Changes the files are on the left, and the commit message, Commit and the push controls are on the right. One click opens a file or commit in a review tab, never a preview in the panel. Replaces the shared tab of 2026-12-28. | User |
+| 2026-12-30 | Changes and History are separate tabs. In Changes the files are on the left, and the commit message, Commit and the push controls are on the right. A file opens in a review tab, never as a preview in the panel. Replaces the shared tab of 2026-12-28. | User |
+| 2026-12-30 | A selected commit shows its folder tree and its message in the right half of History; a file there opens the same clean diff. The commit page starts with the files: its message is closed. Each change has a check box, and its color crosses the middle of the diff. | User |
+| 2026-12-30 | With a Nerd Font, check boxes and frequent commands are filled icons with tooltips, and a button that is only an icon has no brackets. Without one they are words. Replaces the text-only rule of 2026-12-02. | User |
 | 2026-12-30 | The diff has few header rows, side by side by default, icons when a Nerd Font is there and a short tab title. The look stays Crude's own. | User |
 | 2026-12-30 | The editor menu always has a Git group, and blame is a column. The column stays slim: a short name and an age, never a full date. | User |
 
@@ -80,14 +82,14 @@ row; **Missing** is not in Crude.
 | Update Project (merge or rebase, stash and restore) | Group Update defaults to clean fast-forwards. **Update method…** also offers merge, rebase and native autostash of tracked edits. Conflicts stop the group and remain available in the resolver. | Done for selected branches; detached submodules are separate |
 | Pull and Merge options (`--rebase`, `--ff-only`, `--no-ff`, `--squash`, `--no-commit`) | Selected Pull and Merge offer fast-forward only, a merge commit, squash into the index or stop before committing. Pull also offers rebase. | Implemented; native outcome tests in `TestGitMergeAndPullOptionsHonorReviewedCommitMode` |
 | Push: outgoing commits, target branch, force with lease, protected branches, push tags | Review a branch push or an individual tag push. A same-name topic branch can use an explicit remote-object lease after typed confirmation; group Push never forces. The default branch, main/master/trunk and `crude.protectedBranch` patterns are protected. | Branch and individual tag flows implemented |
-| Conflicts dialog and three-way merge editor | Resolve opens the three-way editor for operation and working-tree conflicts, including a conflicted stash apply. Choose ours, theirs or both per conflict. | Partial: no bulk resolution of simple conflicts |
+| Conflicts dialog and three-way merge editor | Resolve opens the three-way editor for operation and working-tree conflicts, including a conflicted stash apply. Choose ours, theirs or both per conflict. **Resolve simple conflicts…** writes the conflicts in which both edits can stay, after a review. | Done |
 | Rebase dialog (`--onto`, `--rebase-merges`), interactive rebase | Review a linear plan from History. Keep, reorder, drop, fix up or squash commits. | Partial: no `--onto` or `--rebase-merges` |
 
 ### History
 
 | OpenIDEA | Crude | Status |
 |---|---|---|
-| Log with graph, filters (text, branch, user, date, path), go to hash | History has its own tab and opens a main review tab on click or Enter. It draws colored parent lanes in text or Kitty/Sixel, with local, incoming and shared commits relative to the fetched upstream. Both tips are pinned per walk. Fuzzy search includes commit hashes. The Filters dialog combines filters, and browsing to the end continues the same query. | Implemented; painted merge, paging and filter tests |
+| Log with graph, filters (text, branch, user, date, path), go to hash | History has its own tab. A selected commit shows its files and message beside the log, and opens in a main review tab. It draws colored parent lanes in text or Kitty/Sixel, with local, incoming and shared commits relative to the fetched upstream. Both tips are pinned per walk. Fuzzy search includes commit hashes. The Filters dialog combines filters, and browsing to the end continues the same query. | Implemented; painted merge, paging and filter tests |
 | Commit actions: cherry-pick, revert, reset (soft, mixed, hard, keep), new branch or tag here, undo commit, patch, compare versions | Cherry-pick, revert, amend, interactive rebase, branch or tag here, checkout and **Undo last commit**. **Compare with revision…** compares the selected commit with a branch, tag or commit without switching. Undo keeps the index and working bytes, creates a recovery branch, and refuses commits present on a fetched remote branch. | Partial: arbitrary resets and exporting a commit as a patch |
 | Rewrite: edit message, fixup, squash, drop, extract or drop selected changes | **Edit message…** in the row menu changes the message of any commit on the branch without touching files. Fix up keeps the previous message; squash preserves both messages. Reorder and drop are also available. | Partial: extract or drop selected changes |
 | File history, history for selection, annotate options, show repository at revision | **Git** in the editor menu: File history, line history, blame column, comparison with a revision, branch or tag | Partial: no annotate options, no repository at a revision |
@@ -98,7 +100,7 @@ row; **Missing** is not in Crude.
 |---|---|---|
 | Stash with message, keep index, untracked; unstash as branch; stash selected files | Manage stashes supports each choice. Selected-file stash refuses unselected staged content that native Git would also save. Restore on new branch starts at the stash's original base and keeps the backup. | Done for supported file selections |
 | Shelf: shelve, unshelve with three-way merge, silent shelve | Shelves with Local History | Partial |
-| Create Patch, Apply Patch, Apply from Clipboard | Export staged or working changes. Apply a patch from a file or the clipboard after checking the affected files. Local History keeps their original bytes; the index stays unchanged. | Done for edits to existing regular files |
+| Create Patch, Apply Patch, Apply from Clipboard | Export staged or working changes, or copy and save the checked files as one patch. Apply a patch from a file or the clipboard after checking the affected files. Local History keeps their original bytes; the index stays unchanged. | Done for edits to existing regular files |
 | Tags: annotated, push to remote, delete on remote, restore | Manage local tags and review a push of an exact tag object to a selected remote | Partial: no remote delete or restore |
 | Worktrees: create, open, lock, move, remove, prune, `.worktreeinclude` | List, create, move, lock, unlock, remove, prune | Partial: no `.worktreeinclude` or setup script |
 
@@ -148,7 +150,7 @@ staging, stale review refusal, and the independent child file list.
 3. **Local branches verified.** `TestGitGroupCheckoutRestoresEarlierBranchOnFailure` and `TestGitGroupSmartCheckoutPreservesIndexAndLocalEdits` cover rollback, stale preimages and staged versus unstaged content.
 4. **Clone and Init verified** from the Repository actions menu. `TestGitRepositorySetupFromEmptyWorkspace` checks that the new repository opens and existing files survive.
 5. Commit options and staged warnings implemented. Blank message editors read the Git template. Automatic checks and persistent signing settings still need work.
-6. History supports a two-tip tracking graph, incoming/outgoing ranges, pinned file comparisons, ref creation, detached checkout, a recoverable undo and linear fixup/squash. Arbitrary resets, commit patch export and repository-at-revision browsing remain open.
+6. History supports a two-tip tracking graph, incoming/outgoing ranges, pinned file comparisons, ref creation, detached checkout, a recoverable undo and linear fixup/squash. Repository-at-revision browsing remains open.
 7. Daily task switching and team recovery include selected-file stashes, restore on a new branch, autostash updates and push with lease. `TestGitReplacingARemoteBranchAsksTwice` checks that the remote ref changes only after the second question, which names the commits that it removes.
 8. Repository actions check pasted patches without creating an intermediate file. File and clipboard patches use the same keyboard confirmation and safety snapshot.
 

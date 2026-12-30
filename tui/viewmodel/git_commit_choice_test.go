@@ -306,15 +306,15 @@ func TestChangeMenuTakesTheCheckedFiles(t *testing.T) {
 		}
 		return strings.Join(out, ", ")
 	}
-	if got := labels(menuOf("a.txt")); got != "Review changes, Open file, Stage, Copy path, Select, Select all, Discard changes" {
+	if got := labels(menuOf("a.txt")); got != "Review changes, Open file, Stage, Copy path, Copy as patch, Save as patch…, Select, Select all, Discard changes" {
 		t.Errorf("one file: %s", got)
 	}
 	checkGitChange(t, app, "a.txt")
 	checkGitChange(t, app, "new.txt")
-	if got := labels(menuOf("a.txt")); got != "Review a.txt, Open a.txt, Stage 2 files, Copy 2 paths, Deselect, Select all, Clear selection, Discard changes in a.txt" {
+	if got := labels(menuOf("a.txt")); got != "Review a.txt, Open a.txt, Stage 2 files, Copy 2 paths, Copy as patch, Save as patch…, Deselect, Select all, Clear selection, Discard changes in a.txt" {
 		t.Errorf("two checked files: %s", got)
 	}
-	if got := labels(menuOf("b.txt")); !strings.Contains(got, "Stage, Copy path, Select,") {
+	if got := labels(menuOf("b.txt")); !strings.Contains(got, "Stage, Copy path, Copy as patch, Save as patch…, Select,") {
 		t.Errorf("a file beside the checked ones: %s", got)
 	}
 	app.rootHost.Focus(gitpanel.ListID)

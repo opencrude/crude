@@ -56,7 +56,7 @@ func TestDockHeaderActionsEmitPanelCommands(t *testing.T) {
 	buf := surface.NewCellBuffer(80, 12)
 	host.Paint(buf)
 	header := dock.header.Bounds()
-	for i, want := range []rune{'\uf014', '\ueb94', '\U000f04e9', '\U000f03cc', '\ueab4'} {
+	for i, want := range []rune{'\uf1f8', '\uf0c9', '\uf2d0', '\uf2d2', '\ueab4'} {
 		if got := buf.Get(header.X+dock.actions[i].rect.X+1, header.Y).Char; got != want {
 			t.Errorf("%s: got %U, want %U", dock.actions[i].id, got, want)
 		}

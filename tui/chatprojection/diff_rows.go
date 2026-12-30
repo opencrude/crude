@@ -1001,7 +1001,7 @@ func planStepMarker(status string, nerd bool) (string, ui.SemanticColor) {
 	case "skipped":
 		return ui.ActionIcon{Text: "-", Nerd: "\ueacc"}.ForFont(nerd), ui.ColorMuted // cod-dash
 	case "cancelled":
-		return ui.ActionIcon{Text: "/", Nerd: "\ueabd"}.ForFont(nerd), ui.ColorError // cod-circle_slash
+		return ui.ActionIcon{Text: "/", Nerd: "\uf05e"}.ForFont(nerd), ui.ColorError // fa-ban
 	default:
 		return ui.ActionIcon{Text: ".", Nerd: "\ueabc"}.ForFont(nerd), ui.ColorMuted
 	}

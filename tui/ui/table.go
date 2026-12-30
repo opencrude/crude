@@ -330,7 +330,7 @@ func (t *Table) selectionHeader() SelectionHeader {
 	if t.context == "" {
 		return SelectionHeader{}
 	}
-	return SelectionHeader{&t.marks, len(t.rows), t.MarkAll}
+	return SelectionHeader{&t.marks, len(t.rows), t.MarkAll, t.tokens}
 }
 
 // Keep the data columns at their natural widths. Use spare header space
@@ -343,7 +343,7 @@ func (t *Table) selectionRect() Rect {
 	if len(t.cols) == 0 {
 		return row
 	}
-	w := rendering.VisibleWidth(t.selectionHeader().label(row.W))
+	w := t.selectionHeader().width(row.W)
 	first := t.colX[0] + t.widths[0]
 	if len(t.cols) == 1 {
 		first = row.W
@@ -356,7 +356,7 @@ func (t *Table) selectionRect() Rect {
 	if end := t.colX[last] + t.widths[last]; row.W-end > w {
 		return Rect{X: row.W - w, W: w, H: 1}
 	}
-	row.W = min(row.W, max(CheckboxWidth, first-label-1))
+	row.W = min(row.W, max(CheckboxWidth(t.tokens), first-label-1))
 	return row
 }
 
@@ -369,7 +369,7 @@ func (t *Table) paintHeader(buf *surface.CellBuffer, x, y int, bg cell.Color) {
 	head := t.selectionRect()
 	if t.markStyle == RowChecks && t.gutters().Left > 0 {
 		n := t.marks.Count()
-		box := RowCheckbox{W: CheckboxWidth, H: 1, Checked: n == len(t.rows), Mixed: n > 0 && n < len(t.rows)}
+		box := RowCheckbox{W: CheckboxWidth(t.tokens), H: 1, Checked: n == len(t.rows), Mixed: n > 0 && n < len(t.rows)}
 		ink := ColorMuted
 		if n > 0 {
 			ink = ColorAccent
@@ -382,7 +382,7 @@ func (t *Table) paintHeader(buf *surface.CellBuffer, x, y int, bg cell.Color) {
 		col := t.cols[c]
 		left, w := t.colX[c], t.widths[c]
 		if c == 0 && !head.Empty() && head.X == 0 {
-			left = rendering.VisibleWidth(header.label(head.W)) + 1
+			left = header.width(head.W) + 1
 			w = t.colX[c] + t.widths[c] - left
 			if len(t.cols) == 1 {
 				w = t.Bounds().W - left

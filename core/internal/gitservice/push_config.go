@@ -30,6 +30,23 @@ func preparePushConfig(request coreprotocol.Request, git *gitrepo.Service, canSe
 			}
 			return coreprotocol.Empty{}, service.SetPushURLReviewed(ctx, in.Preview)
 		})
+	case coreprotocol.GitPreviewRemoteTagDelete:
+		return Bind(request, func(ctx context.Context, in coreprotocol.GitPreviewTagPushRequest) (coreprotocol.GitRemoteTagDeleteResult, error) {
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return coreprotocol.GitRemoteTagDeleteResult{}, err
+			}
+			preview, err := service.PreviewRemoteTagDelete(ctx, in.Remote, in.Tag)
+			return coreprotocol.GitRemoteTagDeleteResult{Preview: preview}, err
+		})
+	case coreprotocol.GitDeleteRemoteTag:
+		return Bind(request, func(ctx context.Context, in coreprotocol.GitDeleteRemoteTagRequest) (coreprotocol.Empty, error) {
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return coreprotocol.Empty{}, err
+			}
+			return coreprotocol.Empty{}, service.DeleteRemoteTag(ctx, in.Preview)
+		})
 	case coreprotocol.GitPreviewTagPush:
 		return Bind(request, func(ctx context.Context, in coreprotocol.GitPreviewTagPushRequest) (coreprotocol.GitPreviewTagPushResult, error) {
 			service, err := resolve(ctx, in.RepositoryRoot)

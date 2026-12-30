@@ -70,7 +70,7 @@ func (m *App) gitLineHistoryItem(ed *editor.Editor) (ui.ContextMenuItem, bool) {
 	}
 	target := gitLineHistoryTarget{workspace: m.workspaces.switchGen.Load(), editor: ed, token: ed.ActionToken(),
 		query: gitrepo.LineHistoryQuery{Path: ed.FilePath(), First: first + 1, Last: last + 1}}
-	item.Action = func() { m.runDetachedAsyncCmd(m.readGitLineHistory(target, "")) }
+	item.Action = m.editorSourceMenu(ed, target.token, "git.lineHistory", func() { m.runDetachedAsyncCmd(m.readGitLineHistory(target, "")) })
 	return item, true
 }
 

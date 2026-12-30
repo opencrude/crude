@@ -510,7 +510,7 @@ func (s *Screen) rowPainter() ui.TreeRowPainter {
 
 func (s *Screen) treeGutters(width int) ui.RowGutters {
 	// A finger long-presses a file for its menu; no menu column.
-	g := ui.ResourceGutters(width, true, &s.marks, s.compact && !s.phone)
+	g := ui.ResourceGutters(s.tokens, width, true, &s.marks, s.compact && !s.phone)
 	g.Right = min(1, g.Right)
 	return g
 }
@@ -868,7 +868,7 @@ func (s *Screen) selectionHeader() ui.SelectionHeader {
 		return ui.SelectionHeader{}
 	}
 	// The file tree projection omits the workspace root.
-	return ui.SelectionHeader{Marks: &s.marks, Total: model.VisibleNodeCount(), SelectAll: func() {
+	return ui.SelectionHeader{Marks: &s.marks, Tokens: s.tokens, Total: model.VisibleNodeCount(), SelectAll: func() {
 		group := s.rowGroup(model)
 		s.marks.SelectAll(len(group.Rows), group.Key)
 	}}

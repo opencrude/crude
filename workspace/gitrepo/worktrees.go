@@ -256,6 +256,12 @@ func rejectGitNativeFilters(ctx context.Context, root, source string, paths []by
 // New native operations must not inherit Git controls that retarget the repo or
 // enable a network helper, external program, fsmonitor or checkout hook.
 func gitNative(ctx context.Context, root string, input []byte, config []string, args ...string) ([]byte, error) {
+	return gitNativeWithEnv(ctx, root, input, config, nil, args...)
+}
+
+// gitNativeWithEnv adds only caller-owned scratch paths after removing the
+// inherited Git controls. Never accept environment values from a request.
+func gitNativeWithEnv(ctx context.Context, root string, input []byte, config, env []string, args ...string) ([]byte, error) {
 	defer observeGit(args, time.Now())
 	argv := append(gitplatform.Args(), "--no-pager", "--no-optional-locks", "-C", root,
 		"-c", "core.hooksPath="+os.DevNull, "-c", "core.fsmonitor=false", "-c", "submodule.recurse=false",
@@ -277,6 +283,7 @@ func gitNative(ctx context.Context, root string, input []byte, config []string, 
 		}
 	}
 	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
+	cmd.Env = append(cmd.Env, env...)
 	cmd.WaitDelay = time.Second
 	cmd.Stdin = bytes.NewReader(input)
 	stdout := gitBoundedOutput{limit: int(gitComparisonLimit)}
@@ -289,7 +296,11 @@ func gitNative(ctx context.Context, root string, input []byte, config []string, 
 		if errors.Is(err, exec.ErrNotFound) {
 			return nil, ErrNotInstalled
 		}
-		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		// merge-file reports the number of conflicting regions (capped at 127)
+		// as its exit status. Only a complete stdout stream is usable.
+		if exit, ok := errors.AsType[*exec.ExitError](err); !ok || args[0] != "merge-file" || exit.ExitCode() < 1 || exit.ExitCode() > 127 || stderr.Len() != 0 {
+			return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		}
 	}
 	if stdout.overflow {
 		return nil, errors.New("native Git output exceeds the 64 MiB limit")

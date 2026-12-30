@@ -112,7 +112,7 @@ func New(th *theme.Theme, id ui.ComponentID, files Files, first coreprotocol.Fil
 	for _, spec := range [][5]string{
 		{"find", "Find", "Ctrl+F", "\uf002", "/"},
 		{"goto", "Go to line", "Ctrl+G", "\uf0cb", "#"},
-		{"compare", "Compare this section with disk", "Ctrl+Shift+D", "\uf440", "D"},
+		{"compare", "Compare this section with disk", "Ctrl+Shift+D", "\ueafd", "D"},
 	} {
 		s.tools = append(s.tools, panelchrome.NewViewerButton(ui.NewID(id, spec[0]), s.ID(), "largeview."+spec[0], spec[1], spec[2], spec[3], spec[4]))
 	}

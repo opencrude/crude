@@ -60,7 +60,7 @@ func RemoteBound(method string) bool {
 		// The watch waits for a new revision or cancellation. Reads and
 		// pairing actions are immediate requests and keep their thresholds.
 		return true
-	case AgentCompact, GitCommitMessage, VoiceAnswer, VoiceModels, GitFetch, GitPull, GitPush, GitLFS, GitFetchRemote, GitPullRemote, GitPushReviewed, GitPushTagReviewed:
+	case AgentCompact, GitCommitMessage, VoiceAnswer, VoiceModels, GitFetch, GitPull, GitPush, GitLFS, GitFetchRemote, GitPullRemote, GitPushReviewed, GitPushTagReviewed, GitPreviewRemoteTagDelete, GitDeleteRemoteTag:
 		return true
 	}
 	return false

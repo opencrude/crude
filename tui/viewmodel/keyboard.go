@@ -40,8 +40,14 @@ func (m *App) dispatchHostTabKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	result := m.mainHost().Handle(msg)
-	if !result.Handled && m.findKey(msg) {
-		return nil
+	if !result.Handled {
+		if m.findKey(msg) {
+			return nil
+		}
+		// The reader has first refusal (for example Ctrl+G opens a PDF page).
+		if (m.activeImageView() != nil || m.activeSceneView() != nil || m.activePDFView() != nil) && m.editorSourceKey(msg) != "" {
+			m.Feedback.NotifyInfo("This file has no source view.")
+		}
 	}
 	return tea.Batch(result.Cmd, m.handleHostAction(result.Action))
 }
@@ -528,12 +534,54 @@ func (m *App) treeFilterBlocksEscPop() bool {
 	return m.Tree.Model.FilterActive() || m.Tree.Model.Filter() != ""
 }
 
+// editorSourceKey resolves the registry first. A few language commands
+// still have editor-local keys rather than configurable bindings.
+func (m *App) editorSourceKey(msg tea.KeyPressMsg) ui.ActionID {
+	if m.actionRegistry != nil {
+		if match := m.actionRegistry.MatchContext("editor", msg); match != nil {
+			if needsEditorSource(match.ID) {
+				return match.ID
+			}
+			return ""
+		}
+	}
+	return localLanguageKey(msg)
+}
+
+func localLanguageKey(msg tea.KeyPressMsg) ui.ActionID {
+	switch msg.String() {
+	case "alt+o":
+		return "lsp.outline"
+	case "f2":
+		return "lsp.rename"
+	case "ctrl+space":
+		return "lsp.completion"
+	case "alt+k":
+		return "lsp.hover"
+	case "f8":
+		return "lsp.nextError"
+	case "shift+f8":
+		return "lsp.previousError"
+	}
+	return ""
+}
+
 func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.clearDiagHoverPopup()
-	if nb := m.activeNotebook(); nb != nil {
-		return m.dispatchNotebookKey(nb, msg)
-	}
-	if m.markdownPreviewOwnsKeys() {
+	nb := m.activeNotebook()
+	if nb != nil || m.markdownPreviewOwnsKeys() {
+		if id := m.editorSourceKey(msg); id != "" {
+			// An open cell is itself a source editor. Leave its native editing
+			// keys (including split cell) there, not in the file's JSON.
+			_, native := ui.FindEditorAction(id)
+			if nb == nil || nb.Editor() == nil || !native {
+				cmd, _ := m.runEditorContextAction(id)
+				return m, cmd
+			}
+		}
+		if nb != nil {
+			return m.dispatchNotebookKey(nb, msg)
+		}
 		return m.dispatchMarkdownPreviewKey(m.activeMarkdown(), msg)
 	}
 	msg = ui.EditorClipboardKey(msg)
@@ -632,28 +680,10 @@ func (m *App) dispatchEditorKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.lsp.completion != nil && !editorTypingKey(msg) {
 		m.closeCompletionPopup()
 	}
-	// LSP keybinds (only when a file is open and the LSP is up).
 	if m.EditorState.Editor.IsOpen() && m.ws.LSPMgr() != nil {
-		switch msg.String() {
-		case "alt+o": // outline: refresh document symbols and toggle the outline panel
-			return m, m.requestDocumentSymbolsCmd()
-		case "f2": // rename
-			return m, m.startRenameCmd()
-		case "ctrl+space": // LSP completion
-			return m, m.requestCompletionCmd()
-		case "alt+k":
-			return m, m.requestLSPHoverCmd()
-		case "f8": // next error (or first error in project on first press)
-			if m.EditorState.Editor.CursorLine() == 0 && m.EditorState.Editor.CursorCol() == 0 && m.EditorState.Editor.FirstError() != nil {
-				// Cursor at the very top: jump to first project error.
-				m.gotoFirstDiagnostic()
-			} else {
-				m.jumpToNextError()
-			}
-			return m, nil
-		case "shift+f8": // previous error
-			m.jumpToPrevError()
-			return m, nil
+		if id := localLanguageKey(msg); id != "" {
+			cmd, _ := m.runEditorContextAction(id)
+			return m, cmd
 		}
 	}
 	if m.findKey(msg) {

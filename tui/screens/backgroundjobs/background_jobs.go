@@ -1175,11 +1175,11 @@ func jobKey(job Job) string {
 	return fmt.Sprintf("%q/%q/%q/%q/%d/%d", job.SessionID, job.OwnerID, job.TaskID, job.Handle, job.PID, job.StartedAt.UnixNano())
 }
 func (s *Screen) jobGutters(width int) ui.RowGutters {
-	return ui.ResourceGutters(width, true, &s.marks, false)
+	return ui.ResourceGutters(s.tokens, width, true, &s.marks, false)
 }
 
 func (s *Screen) selectionHeader() ui.SelectionHeader {
-	return ui.SelectionHeader{Marks: &s.marks, Total: len(s.rows), SelectAll: s.markAll}
+	return ui.SelectionHeader{Marks: &s.marks, Total: len(s.rows), SelectAll: s.markAll, Tokens: s.tokens}
 }
 
 func (s *Screen) markAll() {

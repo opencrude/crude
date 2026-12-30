@@ -63,6 +63,9 @@ func TestConnectedHistoryFilterFields(t *testing.T) {
 	choose(gitpanel.HistoryDateID, "Today", 1)
 	choose(gitpanel.HistoryBranchID, "old", 0)
 	text := paint()
+	if app.git.panel.CommitOnShow().Hash != "" || !strings.Contains(text, "Select a commit") {
+		t.Fatalf("an empty list shows a commit beside it:\n%s", text)
+	}
 	if !strings.Contains(text, "Branch: old") || !strings.Contains(text, "Date: Today") || !strings.Contains(text, "Filters (3)") || !strings.Contains(text, "Clear the filters") {
 		t.Fatalf("an empty list does not show why, or no way out:\n%s", text)
 	}
@@ -91,7 +94,7 @@ func TestConnectedHistoryFilterFields(t *testing.T) {
 }
 
 // A row of fields that does not fit leaves the last ones out before it takes
-// the search, and the button of all filters is always there.
+// the search, and the button of all filters before them is always there.
 func TestHistoryFilterFieldsFitTheWidth(t *testing.T) {
 	root := newGitRepoFixture(t)
 	app := gitSyncApp(t, root)
@@ -106,13 +109,16 @@ func TestHistoryFilterFieldsFitTheWidth(t *testing.T) {
 		if !ok || !both || search.W < 12 || filters.Empty() {
 			t.Fatalf("%d columns: the search has %d, the filters %+v", width, search.W, filters)
 		}
-		shown, x := 0, search.X+search.W
+		if filters.X < search.X+search.W {
+			t.Fatalf("%d columns: the button of all filters is at %+v, on the search", width, filters)
+		}
+		shown, x := 0, filters.X+filters.W
 		for i, id := range fields {
 			r, ok := app.screenRectOf(id)
 			if !ok || r.Empty() {
 				continue
 			}
-			if shown != i || r.X < x || r.X+r.W > filters.X {
+			if shown != i || r.X < x || r.X+r.W > width {
 				t.Fatalf("%d columns: field %d is at %+v after column %d", width, i, r, x)
 			}
 			shown, x = shown+1, r.X+r.W

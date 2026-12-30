@@ -11,6 +11,8 @@ import (
 
 // RevisionFile pins both commits of a tree comparison. For an editor
 // comparison, WorkingTree replaces Target and Change supplies only Path.
+// A working tree review supplies the complete BranchChange instead, so
+// additions, deletions and moves keep the paths Git compared.
 type RevisionFile struct {
 	Base, Target string
 	Change       BranchChange
@@ -24,7 +26,7 @@ func (s *Service) CompareRevisionFile(ctx context.Context, in RevisionFile) (Com
 	if !complete(in.Base) || (!in.WorkingTree && !complete(in.Target)) {
 		return Comparison{}, errors.New("select a complete commit ID")
 	}
-	if in.WorkingTree && (in.Target != "" || in.Change.OriginalPath != "" || in.Change.Code != "") {
+	if in.WorkingTree && (in.Target != "" || (in.Change.OriginalPath != "") != (in.Change.Code == "R" || in.Change.Code == "C")) {
 		return Comparison{}, errors.New("select one working file and one commit")
 	}
 	if err := s.lock(ctx); err != nil {
@@ -54,11 +56,18 @@ func (s *Service) CompareRevisionFile(ctx context.Context, in RevisionFile) (Com
 		area, target = AreaWorking, "Working tree (disk)"
 		var tree *object.Tree
 		tree, err = state.revisionTree(in.Base)
-		if err == nil {
+		if err != nil {
+			return Comparison{}, err
+		}
+		switch in.Change.Code {
+		case "":
 			old, err = revisionName(ctx, root, tree, in.Base, name)
+		case "M", "T", "R", "C", "A", "D":
+		default:
+			return Comparison{}, errors.New("select a changed file in the working tree")
 		}
 		if err == nil {
-			before, after, err = state.revisionAndDisk(ctx, tree, old, name)
+			before, after, err = state.revisionAndDisk(ctx, tree, old, name, in.Change.Code)
 		}
 	} else {
 		switch in.Change.Code {
@@ -124,8 +133,22 @@ func revisionName(ctx context.Context, root string, tree *object.Tree, base, nam
 	return followRevisionPath(ctx, root, base, headName)
 }
 
-func (state *gitReviewState) revisionAndDisk(ctx context.Context, tree *object.Tree, old, name string) (before, after gitReviewFile, err error) {
+func (state *gitReviewState) revisionAndDisk(ctx context.Context, tree *object.Tree, old, name, code string) (before, after gitReviewFile, err error) {
 	entry, err := tree.FindEntry(old)
+	if code == "A" {
+		if !errors.Is(err, object.ErrEntryNotFound) && !errors.Is(err, object.ErrDirectoryNotFound) {
+			return before, after, ErrReviewStale
+		}
+		attrs, err := gitLFSPaths(ctx, state.root, []string{name})
+		if err != nil {
+			return before, after, err
+		}
+		after, err = gitReviewDiskFileMode(ctx, state.root, name, attrs[name], false)
+		if err == nil && !after.present {
+			err = ErrReviewStale
+		}
+		return before, after, err
+	}
 	if errors.Is(err, object.ErrEntryNotFound) || errors.Is(err, object.ErrDirectoryNotFound) {
 		err = errors.New("this file does not exist in that revision")
 	}
@@ -146,7 +169,10 @@ func (state *gitReviewState) revisionAndDisk(ctx context.Context, tree *object.T
 		return before, after, err
 	}
 	after, err = gitReviewDiskFileMode(ctx, state.root, name, before.lfs, entry.Mode == filemode.Submodule)
-	if err == nil && !after.present {
+	if err == nil && code == "D" && after.present {
+		err = ErrReviewStale
+	}
+	if err == nil && !after.present && code != "D" {
 		err = errors.New("the file is no longer on disk")
 	}
 	return before, after, err

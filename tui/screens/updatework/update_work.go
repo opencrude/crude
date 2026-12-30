@@ -84,12 +84,12 @@ type ActionMsg struct {
 }
 
 var (
-	iconAgent     = ui.ActionIcon{Text: "@", Nerd: "\ueb08"} // cod-hubot
-	iconTerminal  = ui.ActionIcon{Text: "$", Nerd: "\uf489"} // oct-terminal
-	iconWorkspace = ui.ActionIcon{Text: "#", Nerd: "\uf07c"} // fa-folder_open
-	iconWindow    = ui.ActionIcon{Text: "~", Nerd: "\ueb7f"} // cod-window
-	iconUpdate    = ui.ActionIcon{Text: "v", Nerd: "\uf019"} // fa-download
-	iconThis      = ui.ActionIcon{Text: "!", Nerd: "\uf071"} // fa-warning
+	iconAgent     = ui.ActionIcon{Text: "@", Nerd: "\U000f06a9"} // md-robot
+	iconTerminal  = ui.ActionIcon{Text: "$", Nerd: "\uf120"}     // fa-terminal
+	iconWorkspace = ui.ActionIcon{Text: "#", Nerd: "\uf07c"}     // fa-folder_open
+	iconWindow    = ui.ActionIcon{Text: "~", Nerd: "\uf2d0"}     // fa-window_maximize
+	iconUpdate    = ui.ActionIcon{Text: "v", Nerd: "\uf019"}     // fa-download
+	iconThis      = ui.ActionIcon{Text: "!", Nerd: "\uf071"}     // fa-warning
 )
 
 // Screen is the dialog body.

@@ -472,7 +472,7 @@ func (v *VirtualList) RowGutters() RowGutters {
 	if v.context == "" {
 		return RowGutters{}
 	}
-	return ResourceGutters(v.Bounds().W, true, &v.marks, v.compact)
+	return ResourceGutters(v.tokens, v.Bounds().W, true, &v.marks, v.compact)
 }
 
 // SetRowActions enables group operations for stable, variable-height resources.

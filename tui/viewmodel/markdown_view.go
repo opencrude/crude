@@ -338,8 +338,8 @@ func (m *App) handleMarkdownCommand(id string) bool {
 }
 
 // dispatchMarkdownPreviewKey handles a key while the rendered document is the
-// only view of its file. Save, find, Go to Line and the view commands keep
-// working; keys that would edit the hidden buffer do nothing.
+// only view of its file. After source commands, save, find and the view
+// commands keep working. Typing does not edit a hidden buffer.
 func (m *App) dispatchMarkdownPreviewKey(md *markdownview.Screen, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	preview := md.Preview()
 	if ui.IsCopyChord(ui.EditorClipboardKey(msg)) {
@@ -360,9 +360,6 @@ func (m *App) dispatchMarkdownPreviewKey(md *markdownview.Screen, msg tea.KeyPre
 			switch match.ID {
 			case "file.save":
 				return m, m.requestActiveEditorSave(docsave.Manual)
-			case "edit.gotoLine":
-				m.openGoToLine()
-				return m, nil
 			case "markdown.cycle":
 				m.handleMarkdownCommand(string(match.ID))
 				return m, nil

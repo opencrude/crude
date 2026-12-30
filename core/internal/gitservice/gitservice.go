@@ -16,7 +16,7 @@ func Prepare(request coreprotocol.Request, git *gitrepo.Service, root string, ca
 	switch request.Method {
 	case coreprotocol.GitPreviewCommitAction, coreprotocol.GitApplyCommitAction:
 		return prepareCommitActions(request, git, canSelectGit)
-	case coreprotocol.GitPreviewPushURL, coreprotocol.GitSetPushURLReviewed, coreprotocol.GitPreviewTagPush, coreprotocol.GitPushTagReviewed:
+	case coreprotocol.GitPreviewPushURL, coreprotocol.GitSetPushURLReviewed, coreprotocol.GitPreviewTagPush, coreprotocol.GitPushTagReviewed, coreprotocol.GitPreviewRemoteTagDelete, coreprotocol.GitDeleteRemoteTag:
 		return preparePushConfig(request, git, canSelectGit)
 	case coreprotocol.GitPreviewRebasePlan, coreprotocol.GitApplyRebasePlan:
 		return prepareRebasePlan(request, git, canSelectGit)
@@ -29,7 +29,7 @@ func Prepare(request coreprotocol.Request, git *gitrepo.Service, root string, ca
 	case coreprotocol.GitRemotes, coreprotocol.GitAddRemote, coreprotocol.GitEditRemote, coreprotocol.GitRemoveRemote,
 		coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPreviewPush, coreprotocol.GitPushReviewed,
 		coreprotocol.GitLog, coreprotocol.GitCompareBranches, coreprotocol.GitCompareRevisionFile,
-		coreprotocol.GitLogAuthors, coreprotocol.GitCommitRefs, coreprotocol.GitCommitPatch:
+		coreprotocol.GitLogAuthors, coreprotocol.GitCommitRefs, coreprotocol.GitCommitOverview, coreprotocol.GitCommitPatch, coreprotocol.GitSelectedPatch, coreprotocol.GitCompareWorkingTree:
 		return prepareExtended(request, git, canSelectGit)
 	case coreprotocol.GitPreviewIgnore:
 		return Bind(request, func(ctx context.Context, in coreprotocol.GitNamedRefRequest) (coreprotocol.GitIgnoreRequest, error) {
@@ -289,7 +289,7 @@ func Bind[I, O any, PI interface {
 		}
 		switch request.Method {
 		case coreprotocol.GitFetch, coreprotocol.GitPull, coreprotocol.GitPush, coreprotocol.GitMerge,
-			coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPushReviewed, coreprotocol.GitPushTagReviewed,
+			coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPushReviewed, coreprotocol.GitPushTagReviewed, coreprotocol.GitPreviewRemoteTagDelete, coreprotocol.GitDeleteRemoteTag,
 			coreprotocol.GitApplyCommitAction, coreprotocol.GitApplyRebasePlan:
 			if errors.Is(err, context.Canceled) {
 				return "cancelled"

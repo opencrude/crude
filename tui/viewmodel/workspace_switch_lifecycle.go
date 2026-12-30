@@ -78,6 +78,7 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 	m.git.lineHistory.cancelRead()
 	m.git.resetRepositoryCatalog()
 	m.git.cancelLog()
+	m.git.cancelCommitDetails()
 	m.comparison.cancelGeometry()
 	m.cancelComparisonSearch()
 	m.overlayHost.Close(ui.OverlayCapabilityPicker)

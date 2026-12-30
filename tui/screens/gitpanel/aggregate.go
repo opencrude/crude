@@ -359,6 +359,14 @@ func (list *allChangesList) toggleGroup(index int) ui.EventResult {
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 }
 
+// Tooltip names an action of the row under the pointer.
+func (list *allChangesList) Tooltip() (string, ui.Rect, bool) {
+	if list.hover < 0 || list.hover >= len(list.entries) {
+		return "", ui.Rect{}, false
+	}
+	return list.actionTooltip(list.rowActions(list.hover))
+}
+
 // rowActions are the actions of a change, on the same cells as in the
 // single-repository list so the two scopes keep their controls in place.
 func (list *allChangesList) rowActions(index int) []ui.RowButton {
@@ -366,10 +374,10 @@ func (list *allChangesList) rowActions(index int) []ui.RowButton {
 	if item.header || item.change.Area == gitrepo.AreaConflict || list.groups[item.group].Stale {
 		return nil
 	}
-	stage := ui.RowButton{Action: ActionStageRepositories, Label: "Stage", Variant: ui.VariantSecondary}
+	stage := ui.RowButton{Action: ActionStageRepositories, Label: "Stage", Icon: ui.StageIcon, Variant: ui.VariantSecondary}
 	switch item.change.Area {
 	case gitrepo.AreaStaged:
-		stage.Action, stage.Label = ActionUnstageRepositories, "Unstage"
+		stage.Action, stage.Label, stage.Icon = ActionUnstageRepositories, "Unstage", ui.UnstageIcon
 	case gitrepo.AreaWorking:
 		return list.owner.placeRowActions(list.Bounds().W, stage, list.owner.discardButton(ActionDiscardRepositoryChange))
 	}
@@ -377,10 +385,10 @@ func (list *allChangesList) rowActions(index int) []ui.RowButton {
 }
 
 func (list *allChangesList) checkbox(item allEntry) ui.RowCheckbox {
-	if list.groups[item.group].Stale || list.rowWidth() < changeTextX || !item.header && item.change.Area == gitrepo.AreaConflict {
+	if list.groups[item.group].Stale || list.rowWidth() < list.textX() || !item.header && item.change.Area == gitrepo.AreaConflict {
 		return ui.RowCheckbox{}
 	}
-	box := ui.RowCheckbox{X: changeCheckX, W: ui.CheckboxWidth, H: 1}
+	box := ui.RowCheckbox{X: changeCheckX, W: ui.CheckboxWidth(list.owner.tokens), H: 1}
 	group := list.groups[item.group]
 	if item.header {
 		box.Checked, box.Mixed = list.groupState(group)
@@ -469,14 +477,14 @@ func (list *allChangesList) paintRow(buf *surface.CellBuffer, x, y, width, index
 	}
 	box.Paint(buf, x, y, tokens, fill, role, ui.ResolveControlState(false, index == list.selected && focused, false, false, hovered && box.Contains(list.hoverX, 0)))
 	if item.header {
-		mark := ui.DisclosureMark{X: changeCodeX, W: min(ui.DisclosureMarkWidth, max(0, width-changeCodeX)), H: 1, Expanded: !list.folded[group.Root]}
+		mark := ui.DisclosureMark{X: list.codeX(), W: min(ui.DisclosureMarkWidth, max(0, width-list.codeX())), H: 1, Expanded: !list.folded[group.Root]}
 		mark.Paint(buf, x, y, tokens, muted, fill, ui.StateDefault)
 		text := fmt.Sprintf("%s  %d", group.Label, len(group.Changes))
 		if group.Stale {
 			text, ink = "! "+text, tokens.Color(ui.ColorWarning)
 		}
-		col := x + changeTextX
-		written := rendering.TruncateVisual(text, max(0, limit-changeTextX), "…")
+		col := x + list.textX()
+		written := rendering.TruncateVisual(text, max(0, limit-list.textX()), "…")
 		buf.WriteString(col, y, written, ink, fill, cell.AttrBold)
 		col += rendering.VisibleWidth(written)
 		if note := "  Could not read. Press Ctrl+R."; group.Stale && col+rendering.VisibleWidth(note) <= x+limit {
@@ -485,10 +493,10 @@ func (list *allChangesList) paintRow(buf *surface.CellBuffer, x, y, width, index
 		return
 	}
 	code := item.change.Code
-	buf.WriteString(x+changeCodeX, y, rendering.TruncateVisual(code, min(2, max(0, width-changeCodeX)), ""), tokens.Color(gitdiff.CodeRole(code, item.change.Area)), fill, cell.AttrBold)
+	buf.WriteString(x+list.codeX(), y, rendering.TruncateVisual(code, min(2, max(0, width-list.codeX())), ""), tokens.Color(gitdiff.CodeRole(code, item.change.Area)), fill, cell.AttrBold)
 	if item.change.Area == gitrepo.AreaStaged && len(actions) == 0 {
 		// The word ends where the actions of the other rows do.
-		if at := actionEnd(list.Bounds().W) - rendering.VisibleWidth("Staged"); at >= changeTextX+12 {
+		if at := actionEnd(list.Bounds().W) - rendering.VisibleWidth("Staged"); at >= list.textX()+12 {
 			buf.WriteString(x+at, y, "Staged", muted, fill, 0)
 			limit = at - 1
 		}
@@ -500,7 +508,7 @@ func (list *allChangesList) paintRow(buf *surface.CellBuffer, x, y, width, index
 	if index == list.selected {
 		attr = cell.AttrBold
 	}
-	gitdiff.PaintPath(buf, x+changeTextX, y, x+limit, tokens, item.change.Path, ink, iconInk, muted, fill, attr)
+	gitdiff.PaintPath(buf, x+list.textX(), y, x+limit, tokens, item.change.Path, ink, iconInk, muted, fill, attr)
 	for _, action := range actions {
 		action.Paint(buf, x, y, tokens, fill, ui.ResolveControlState(false, false, false, false, hovered && action.ActionAt(list.hoverX, 0) != ""))
 	}

@@ -75,13 +75,17 @@ func (b *Button) Choice() string { return b.value }
 // iconOnly reports whether the icon stands in for the label.
 func (b *Button) iconOnly() bool { return b.icon != "" && b.tokenSet().NerdFont() }
 
+// unframed reports a button without brackets: words of a dense document, and
+// every button that is only an icon.
+func (b *Button) unframed() bool { return b.bare || b.iconOnly() }
+
 // Tooltip names an icon under the pointer (TooltipSource).
 func (b *Button) Tooltip() (string, Rect, bool) {
 	r := b.Bounds()
 	return b.label, Rect{W: r.W, H: r.H}, b.iconOnly() && !r.Empty()
 }
 
-// face is the text between the brackets of a mouse button.
+// face is the text of a mouse button.
 func (b *Button) face() string {
 	switch {
 	case b.choice && b.value != "":
@@ -170,7 +174,7 @@ func (b *Button) Measure(ctx LayoutContext, cs Constraints) Size {
 	if ctx.Touch && !b.stripIcon {
 		return cs.ClampSize(Size{W: TouchButtonWidth(b.label), H: PhoneTargetRows})
 	}
-	if b.bare {
+	if b.unframed() {
 		return cs.ClampSize(Size{W: BareButtonWidth(b.face()), H: 1})
 	}
 	return cs.ClampSize(Size{W: ButtonWidth(b.face()), H: 1})
@@ -340,14 +344,17 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 		}
 		return
 	}
-	if b.count > 0 && b.iconOnly() && st == StateDefault {
-		fg = tokens.Color(ColorAccent)
-	}
-	if b.bare {
+	if b.unframed() {
 		if st == StateDefault {
 			fg = tokens.Color(ColorMuted)
-			if b.current {
+			if b.icon != "" && b.variantSet && b.variant == VariantPrimary {
+				fg = tokens.Color(ColorAccent)
+			}
+			switch {
+			case b.current:
 				fg = tokens.Color(ColorFg)
+			case b.count > 0 && b.iconOnly():
+				fg = tokens.Color(ColorAccent)
 			}
 		}
 		x, y, text := originX+r.X+1, originY+r.Y, rendering.TruncateVisual(b.face(), max(0, r.W-2), "…")
@@ -392,8 +399,21 @@ type RowButton struct {
 	// Bare paints muted words without brackets, which take the color of the
 	// variant under the pointer. It is for actions that many rows repeat.
 	Bare bool
+	// Icon stands in for the label where the font has it, without brackets.
+	// The owner shows the label as the tooltip.
+	Icon ActionIcon
 	// Current gives the bare words of the row that the keys act on full ink.
 	Current bool
+}
+
+func (b RowButton) button(tokens *TokenSet) Button {
+	return Button{label: b.Label, icon: b.Icon.Nerd, tokens: tokens, variant: b.Variant, variantSet: true, bare: b.Bare, current: b.Current}
+}
+
+// Width is the room of the button in a row for a mouse.
+func (b RowButton) Width(tokens *TokenSet) int {
+	button := b.button(tokens)
+	return button.Measure(LayoutContext{}, Loose(rendering.VisibleWidth(b.Label)+8, 1)).W
 }
 
 // Paint draws the button using the containing row's surface.
@@ -401,7 +421,8 @@ func (b RowButton) Paint(buf *surface.CellBuffer, x, y int, tokens *TokenSet, bg
 	if b.Disabled {
 		state = StateDisabled
 	}
-	button := Button{label: b.Label, tokens: tokens, variant: b.Variant, variantSet: true, surface: bg, surfaceSet: true, bare: b.Bare, current: b.Current}
+	button := b.button(tokens)
+	button.surface, button.surfaceSet = bg, true
 	if b.Touch {
 		button.paintTouch(buf, x, y, b.Rect, state)
 		return

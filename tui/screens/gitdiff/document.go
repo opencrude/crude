@@ -89,6 +89,7 @@ type row struct {
 	lk       lineKind
 	count    int
 	inGap    bool // an expanded unchanged line between hunks
+	lone     bool // a change with lines on one side only
 	// sub is the screen row inside this row: the part of a wrapped line, or
 	// the line of a touch target.
 	sub int
@@ -113,8 +114,9 @@ type Document struct {
 	headerRows   []int // file index → row of its header
 	hunkRows     []int // the first row of every hunk on show
 	ownTitle     bool  // the owner shows the name and the actions of a lone file
-	ownFolds     bool  // the owner shows Expand all and Collapse all
-	fileCursor   int   // explicitly selected file while the viewport stays put
+	titleNote    string
+	ownFolds     bool // the owner shows Expand all and Collapse all
+	fileCursor   int  // explicitly selected file while the viewport stays put
 	cursorOffset int
 	scroll       *ui.ScrollModel
 	scrollbar    *ui.ScrollbarControl
@@ -177,6 +179,7 @@ func New(id ui.ComponentID, tokens *ui.TokenSet) *Document {
 	document.divider = ui.NewSplitDivider(ui.NewID(id, "divider"), split)
 	document.divider.SetTokens(tokens)
 	document.divider.SetVisibleAt(document.splitLineAt)
+	document.divider.SetPaintedAt(document.splitLinePaints)
 	document.divider.SetWheelTarget(id)
 	return document
 }
@@ -796,11 +799,11 @@ func (document *Document) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	// The width leaves out the column of a vertical bar, needed or not, so
 	// that one bar never brings and removes the other.
 	if document.presented == Split {
-		minimum := document.splitGutter() + 16
+		minimum := splitTextLead + document.splitGutter() + 16
 		document.divider.Model().SetMinSizes(minimum, minimum)
 		document.oldPane, _, document.newPane = document.divider.Model().ResolveRects(ui.Rect{W: max(0, bounds.W-ui.ScrollbarWidth), H: height})
 	}
-	acrossH, gutter := 0, document.unifiedGutterOrSplit()
+	acrossH, gutter := 0, document.textLead()
 	if height >= minAcrossRows && document.wrapWidth() == 0 && document.maxWidth > document.textWidth(bounds.W-ui.ScrollbarWidth) {
 		acrossH = 1
 	}
@@ -875,7 +878,10 @@ func (document *Document) sourceRect(side int) ui.Rect {
 	pane, gutter := document.body, document.unifiedGutter()
 	switch side {
 	case sideOld:
-		pane, gutter = document.oldPane, document.splitGutter()
+		pane = document.oldPane
+		pane.X += splitTextLead
+		pane.W = max(0, pane.W-splitTextLead-document.splitGutter())
+		return pane
 	case sideNew:
 		pane, gutter = document.newPane, document.splitGutter()
 	}
@@ -889,7 +895,16 @@ func (document *Document) splitLineAt(y int) bool {
 		return false
 	}
 	row, sticky := document.rowAt(document.body.Y + y)
-	return !sticky && row >= 0 && document.rows.At(row).kind == rowLine
+	if sticky || row < 0 || document.rows.At(row).kind != rowLine {
+		return false
+	}
+	_, box := document.changeBox(row)
+	return !box // a press on a check box is for the document
+}
+
+// splitLinePaints leaves a changed row to the fill that runs through it.
+func (document *Document) splitLinePaints(y int) bool {
+	return document.splitLineAt(y) && document.rows.At(document.scroll.Offset()+y).lk == lineContext
 }
 
 // unifiedGutter is the line-number gutter of a unified diff: the old and new
@@ -899,8 +914,18 @@ func (document *Document) unifiedGutter() int {
 	if document.touch {
 		return document.numberW + 3
 	}
-	return 2*document.numberW + 5
+	return 2*document.numberW + 5 + document.boxLead()
 }
+
+// boxLead is the room of the check boxes before the numbers of a unified diff.
+func (document *Document) boxLead() int {
+	if document.checks() {
+		return ui.CheckboxWidth(document.tokens)
+	}
+	return 0
+}
+
+// splitGutter is a number and its mark, with a blank column around each.
 func (document *Document) splitGutter() int { return document.numberW + 4 }
 
 // stickyFile is the file whose header pins to the first row, or -1.
@@ -1100,9 +1125,10 @@ func (document *Document) paintRow(buf *surface.CellBuffer, x, y, index int) {
 	}
 }
 
-func (document *Document) unifiedGutterOrSplit() int {
+// textLead is the column where the text of the first side starts.
+func (document *Document) textLead() int {
 	if document.presented == Split {
-		return document.splitGutter()
+		return splitTextLead
 	}
 	return document.unifiedGutter()
 }
@@ -1123,8 +1149,11 @@ func (document *Document) paintBreak(buf *surface.CellBuffer, x, y, width int, t
 		fill, ink = tokens.Color(ui.ColorHover), tokens.Color(ui.ColorFg)
 	}
 	buf.FillRect(surface.Rect{X: x, Y: y, W: document.body.W, H: 1}, cell.BlankCell(fill))
-	gutter := document.unifiedGutterOrSplit()
-	if hides && gutter >= 2 {
+	gutter := document.textLead()
+	if hides {
+		if gutter < 2 {
+			gutter += 2
+		}
 		buf.WriteString(x+gutter-2, y, "⋯", ink, fill, 0)
 	}
 	buf.WriteString(x+gutter, y, rendering.TruncateVisual(text, max(0, width-gutter), "…"), ink, fill, 0)
@@ -1204,8 +1233,12 @@ func (document *Document) paintTitle(buf *surface.CellBuffer, x, y, col, limit i
 	if file.Comparison.OriginalPath != "" {
 		detail = strings.TrimSpace(dir + "  ← " + file.Comparison.OriginalPath)
 	}
-	if area := areaLabel(file); area != "" {
-		detail = strings.TrimSpace(detail + "  · " + area)
+	note := areaLabel(file)
+	if file.Historical {
+		note = document.titleNote
+	}
+	if note != "" {
+		detail = strings.TrimSpace(detail + "  · " + note)
 	}
 	if col < limit && detail != "" {
 		detail = rendering.TruncateMiddleVisual(detail, limit-col, "…")
@@ -1242,6 +1275,9 @@ func (document *Document) RunFileAction(op Op) *ui.Action {
 	}
 	return document.intent(op, 0, 0)
 }
+
+// SetTitleNote says which commit the title of a lone file is about.
+func (document *Document) SetTitleNote(text string) { document.titleNote = text }
 
 func areaLabel(file *File) string {
 	if file.Historical {
@@ -1306,7 +1342,7 @@ func (document *Document) paintUnifiedLine(buf *surface.CellBuffer, x, y, index 
 		}
 		buf.WriteString(x, y, fmt.Sprintf("%*s ", document.numberW, number), muted, fill, 0)
 	} else {
-		buf.WriteString(x+1, y, fmt.Sprintf("%*s %*s ", document.numberW, old, document.numberW, next), muted, fill, 0)
+		buf.WriteString(x+1+document.boxLead(), y, fmt.Sprintf("%*s %*s ", document.numberW, old, document.numberW, next), muted, fill, 0)
 	}
 	buf.WriteString(x+document.unifiedGutter()-2, y, mark, document.tokens.Color(markRole), fill, cell.AttrBold)
 	text, spans, source := file.after, file.spans(false), file.afterSource
@@ -1320,6 +1356,9 @@ func (document *Document) paintUnifiedLine(buf *surface.CellBuffer, x, y, index 
 	if r.lk != lineContext {
 		document.paintNoNewline(buf, x+body.X, y, text, source, number, fill, from, to)
 	}
+	if box, ok := document.changeBox(index); ok {
+		document.paintChangeBox(buf, x, y, index, box)
+	}
 }
 
 // paintNoNewline explains a changed line that looks like its partner: the text
@@ -1332,36 +1371,6 @@ func (document *Document) paintNoNewline(buf *surface.CellBuffer, x, y int, line
 	if at := source.LineWidth(number) + 2; at >= from && at+rendering.VisibleWidth(note) <= to {
 		buf.WriteString(x+at-from, y, note, document.tokens.Color(ui.ColorMuted), fill, cell.AttrItalic)
 	}
-}
-
-func (document *Document) paintSplitLine(buf *surface.CellBuffer, x, y, index int) {
-	r := document.rows.At(index)
-	file := &document.files[r.file]
-	oldNumber, newNumber := file.numbers(r)
-	side := func(pane ui.Rect, number, shown int, lines []string, source diffview.SourceLines, spans [][]diffview.SyntaxSpan, kind lineKind, which int) {
-		left := x + pane.X
-		fill, markRole, mark := document.lineColors(kind)
-		if number == 0 {
-			fill = document.tokens.Color(document.surface)
-		}
-		buf.FillRect(surface.Rect{X: left, Y: y, W: pane.W, H: 1}, cell.BlankCell(fill))
-		if number == 0 {
-			return
-		}
-		buf.WriteString(left+1, y, fmt.Sprintf("%*d ", document.numberW, shown), document.numberInk(fill, markRole, kind), fill, 0)
-		buf.WriteString(left+document.numberW+2, y, mark, document.tokens.Color(markRole), fill, cell.AttrBold)
-		body := document.sourceRect(which)
-		document.paintSource(buf, x+body.X, y, lines, source, spans, file.changedWords(r, which == sideOld), number, fill, document.wordFill(fill, markRole), index, which, document.across.Offset(), document.across.Offset()+body.W)
-		if kind != lineContext {
-			document.paintNoNewline(buf, x+body.X, y, lines, source, number, fill, document.across.Offset(), document.across.Offset()+body.W)
-		}
-	}
-	oldKind, newKind := lineContext, lineContext
-	if r.lk != lineContext {
-		oldKind, newKind = lineDeleted, lineAdded
-	}
-	side(document.oldPane, r.old, oldNumber, file.before, file.beforeSource, file.spans(true), oldKind, sideOld)
-	side(document.newPane, r.new, newNumber, file.after, file.afterSource, file.spans(false), newKind, sideNew)
 }
 
 // numberInk ties the number of a changed line to its color.
@@ -1601,6 +1610,10 @@ func (document *Document) handle(ctx ui.EventContext, evt ui.Event) ui.EventResu
 			document.expandGap(r)
 			paint.Invalidate |= ui.InvalidateLayout
 		case rowLine:
+			if document.boxAt(index, ctx.LocalX) {
+				paint.Action = document.changeIntent(index)
+				return paint
+			}
 			if !double {
 				document.beginDrag(ctx, index)
 			}

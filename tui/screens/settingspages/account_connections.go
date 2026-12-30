@@ -199,6 +199,9 @@ func (m *Model) buildAccountEditorForm() *ui.FormModel {
 	}
 	if connection.AuthType != provider.AuthChatGPT {
 		fields = append(fields, m.accountCheckField())
+		if !edit.isNew {
+			fields = append(fields, m.planUsageFields(time.Now())...)
+		}
 	}
 	if edit.routingAvailable() {
 		fields = append(fields, &ui.FieldState{
@@ -682,6 +685,9 @@ func (m *Model) agentAccountForm(account provider.Account, connection provider.T
 		return nil
 	}
 	fields := []*ui.FieldState{label, address, m.agentModelsField(account, models), m.accountCheckField()}
+	if !m.accountEditor.isNew {
+		fields = append(fields, m.planUsageFields(time.Now())...)
+	}
 	if m.accountError != "" {
 		fields = append(fields, &ui.FieldState{ID: "account-error", Label: "Status", Type: ui.FieldText, Value: ui.StringValue(m.accountError), ReadOnly: true, Errors: []string{m.accountError}})
 	}

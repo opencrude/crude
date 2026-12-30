@@ -152,8 +152,8 @@ func TestSeverityCountsKeepGlyphsAfterDigits(t *testing.T) {
 	th.Tree.Config.UseNerdFont = new(true)
 	host.SetTheme(th)
 	lines := paint(host, 140, 8)
-	if !strings.Contains(lines[0], "\uf00d 3 errors") || !strings.Contains(lines[0], "\uea6c 2 warnings") ||
-		!strings.Contains(lines[listTop], "2\uf00d") || !strings.Contains(lines[listTop], "1\uea6c") {
+	if !strings.Contains(lines[0], "\uf00d 3 errors") || !strings.Contains(lines[0], "\uf071 2 warnings") ||
+		!strings.Contains(lines[listTop], "2\uf00d") || !strings.Contains(lines[listTop], "1\uf071") {
 		t.Fatalf("severity and number must stay together:\n%s", strings.Join(lines, "\n"))
 	}
 }

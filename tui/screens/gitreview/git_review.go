@@ -71,6 +71,7 @@ type Screen struct {
 	statusY   int          // the summary row of a phone
 	touch     bool         // laid out for a finger (Layout)
 	phone     bool         // laid out for a phone (layoutPhone)
+	titleX    int          // the columns that the hash of a commit takes from the title
 	titleEnd  int          // the column where the commands of the first row start
 	bodyTop   int
 }
@@ -146,6 +147,10 @@ func (screen *Screen) Scope() string { return screen.scope }
 
 // Title names the main tab. Its icon says that it shows changes.
 func (screen *Screen) Title() string {
+	if screen.source == SourceRevisions && screen.titled() {
+		file := screen.document.Files()[0]
+		return ScopeTitle(file.Path())
+	}
 	if screen.source == SourceRevisions {
 		return "Revision comparison"
 	}
@@ -193,11 +198,20 @@ func (screen *Screen) ShowCommit(evidence gitrepo.CommitEvidence, files []gitdif
 func (screen *Screen) ShowRevisionFile(label string, files []gitdiff.File) {
 	screen.source, screen.branch, screen.scope = SourceRevisions, label, ""
 	screen.commit = gitrepo.CommitSummary{}
+	screen.document.SetTitleNote("")
 	screen.all = files
 	screen.loading, screen.errText = false, ""
 	screen.document.SetReadOnly(true)
 	screen.document.SetFiles(nil)
 	screen.apply()
+}
+
+// ShowCommitFile installs one file of a commit, read-only. The first row has
+// the name of the file, as for one of the changes.
+func (screen *Screen) ShowCommitFile(commit gitrepo.CommitSummary, files []gitdiff.File) {
+	screen.ShowRevisionFile("", files)
+	screen.commit = commit
+	screen.document.SetTitleNote(commit.ShortHash)
 }
 
 // SetScope narrows working changes to a file or folder prefix. A tab keeps
@@ -225,7 +239,8 @@ func (screen *Screen) apply() {
 
 // titled reports a review of one changed file: the first row is its title.
 func (screen *Screen) titled() bool {
-	return screen.source == SourceChanges && len(screen.document.Files()) == 1
+	lone := screen.source == SourceChanges || screen.source == SourceRevisions && screen.commit.Hash != ""
+	return lone && len(screen.document.Files()) == 1
 }
 
 func (screen *Screen) updateEmptyText() {
@@ -283,7 +298,7 @@ func (screen *Screen) Children() []ui.Component {
 			children = append(children, button)
 		}
 	}
-	for _, child := range []ui.Component{screen.message.reader, screen.message.more, screen.navigator, screen.divider, screen.document} {
+	for _, child := range []ui.Component{screen.message.toggle, screen.message.note.Reader(), screen.navigator, screen.divider, screen.document} {
 		if !child.Bounds().Empty() {
 			children = append(children, child)
 		}
@@ -298,8 +313,9 @@ func (screen *Screen) Measure(_ ui.LayoutContext, constraints ui.Constraints) ui
 func (screen *Screen) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	screen.SetBounds(bounds)
 	screen.touch, screen.phone = ctx.Touch, ctx.Phone()
-	screen.document.SetOwnerChrome(screen.source == SourceChanges && !screen.phone, !screen.phone)
+	screen.document.SetOwnerChrome(screen.titled() && !screen.phone, !screen.phone)
 	screen.message.hide(ctx)
+	screen.titleX = 0
 	if screen.phone {
 		screen.layoutPhone(ctx, bounds)
 		return
@@ -310,11 +326,16 @@ func (screen *Screen) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	screen.statusY = bounds.H
 	top := min(1, bounds.H)
 	if screen.source == SourceCommit {
+		if text, _ := screen.status(); text == "" {
+			screen.titleX = screen.message.layoutToggle(ctx, screen.tokens, pad, 0, screen.titleEnd-pad)
+			screen.message.note.SetSubject(rendering.VisibleWidth(screen.commit.Subject) > screen.titleEnd-pad-screen.titleX-1)
+		}
 		top += screen.message.layout(ctx, ui.Rect{X: pad, Y: top, W: bounds.W - pad - max(pad, ui.ScrollbarWidth+1), H: bounds.H - top})
 	}
 	screen.bodyTop = top
 	body := ui.Rect{Y: top, W: bounds.W, H: max(0, bounds.H-top)}
-	if bounds.W >= navigatorMinWidth && len(screen.navigator.files) > 1 {
+	// While every file is closed, the document is the list of the files.
+	if bounds.W >= navigatorMinWidth && len(screen.navigator.files) > 1 && !screen.document.AllCollapsed() {
 		var nav ui.Rect
 		nav, body = screen.divider.LayoutSplit(ctx, body)
 		screen.navigator.Layout(ctx, nav)
@@ -338,8 +359,8 @@ func (screen *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.
 		screen.paintPhone(buf, x, y)
 		return
 	}
-	screen.paintTitle(buf, x+screen.pad(bounds.W), y, x+screen.titleEnd)
-	screen.message.paint(buf, x, y, tokens)
+	screen.paintTitle(buf, x+screen.pad(bounds.W)+screen.titleX, y, x+screen.titleEnd)
+	screen.message.note.Paint(buf, x, y)
 }
 
 // paintTitle says what the review shows, or why it cannot show it.
@@ -377,7 +398,11 @@ func (screen *Screen) paintTitle(buf *surface.CellBuffer, col, y, end int) {
 	case SourceRevisions:
 		write(screen.branch, ui.ColorFg, cell.AttrBold)
 	case SourceCommit:
-		write(screen.commit.ShortHash+"  ", ui.ColorAccent, 0)
+		if screen.titleX == 0 {
+			write(screen.commit.ShortHash+"  ", ui.ColorAccent, 0)
+		} else {
+			col++
+		}
 		write(screen.commit.Subject, ui.ColorFg, cell.AttrBold)
 		optional("  "+screen.commit.Author+"  "+ui.RelativeAge(screen.commit.When, time.Now()), ui.ColorMuted)
 	case SourceChanges:
@@ -444,7 +469,7 @@ func (screen *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 	case "v":
 		return screen.HandleAction(ui.EventContext{}, ui.Action{ID: actionPresentation})
 	case "m":
-		if !screen.message.more.Bounds().Empty() {
+		if !screen.message.toggle.Bounds().Empty() {
 			return screen.HandleAction(ui.EventContext{}, ui.Action{ID: actionMessage})
 		}
 	case "tab", "shift+tab":
@@ -501,7 +526,7 @@ func (screen *Screen) cycleFocus(backward bool) {
 		order = append(order, screen.NavigatorID())
 	}
 	order = append(order, screen.DocumentID())
-	if more := screen.message.more; !more.Bounds().Empty() {
+	if more := screen.message.toggle; !more.Bounds().Empty() {
 		order = append(order, more.ID())
 	}
 	for _, button := range screen.bar.buttons() {

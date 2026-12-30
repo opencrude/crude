@@ -506,11 +506,7 @@ func (s *Screen) rebuildPlan() {
 	}
 	items := make([]ui.ListItem, 0, len(s.plan.Changes))
 	for _, c := range s.plan.Changes {
-		mark := "[ ]"
-		if s.selected[c.Path] {
-			mark = "[x]"
-		}
-		row := ui.ListItem{ID: c.Path, Label: mark + " " + c.Path, FilePath: c.Path, Detail: s.changeDetail(c), Disabled: c.UnsafeReason != "", Payload: c}
+		row := ui.ListItem{ID: c.Path, Label: ui.ChoiceMark(s.tokens, true, s.selected[c.Path]) + " " + c.Path, FilePath: c.Path, Detail: s.changeDetail(c), Disabled: c.UnsafeReason != "", Payload: c}
 		if s.phone {
 			row = s.phoneRow(row, c)
 		}

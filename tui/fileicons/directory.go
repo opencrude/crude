@@ -39,7 +39,7 @@ func Directory(name string, expanded bool) string {
 	case "build", "dist", "out", "target":
 		return "\uf085"
 	case "trash", "$recycle.bin", ".trash":
-		return "\uf014"
+		return "\uf1f8"
 	}
 	if expanded {
 		return OpenFolder

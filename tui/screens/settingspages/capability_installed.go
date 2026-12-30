@@ -174,7 +174,7 @@ func (c *capabilityCatalog) installedCells(entry captypes.Entry) []ui.TableCell 
 func (c *capabilityCatalog) fitColumns(columns []ui.TableColumn, rows []ui.TableRow, width int) []ui.TableColumn {
 	const longName = 32 // a longer name does not cost the others their columns
 	widths := make([]int, len(columns))
-	total := ui.CheckboxWidth + 1 + tableGap*(len(columns)-1)
+	total := ui.CheckboxWidth(c.tokens) + 1 + tableGap*(len(columns)-1)
 	for i, column := range columns {
 		widths[i] = rendering.VisibleWidth(column.Label)
 		for _, row := range rows {

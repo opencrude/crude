@@ -615,6 +615,8 @@ func (m *App) applyGitMergeDecision(msg gitMergeDecisionMsg) tea.Cmd {
 		m.openFileAtLine(filepath.Join(root, filepath.FromSlash(decision.Path)), decision.Line)
 	case gitmerge.DecideAbort:
 		m.confirmAbortGitOperation()
+	case gitmerge.DecideSimple:
+		return m.gitSimpleConflicts(dialog, nil)
 	case gitmerge.DecideComplete:
 		return m.continueGitOperation()
 	case gitmerge.DecideSave:

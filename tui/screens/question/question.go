@@ -491,7 +491,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	// mark, and typing chooses it. A pane too narrow for the mark omits it.
 	prompt := ""
 	if item, ok := s.currentItem(); ok && len(item.Options) > 0 && !s.reviewing && s.paneW >= 6 {
-		prompt = ui.ChoiceText(item.Multiple, containsCustom(s.choices[s.index]))
+		prompt = ui.ChoiceMark(s.tokens, item.Multiple, containsCustom(s.choices[s.index]))
 	}
 	if composer := s.currentComposer(); composer != nil {
 		composer.SetPrompt(prompt)
@@ -858,7 +858,7 @@ func (s *Screen) syncOptions() {
 	} else {
 		title, detail := s.currentTitleDetail()
 		items = []ui.ListItem{{ID: "title", Label: title, Header: true}, {ID: "question", Label: detail, Disabled: true}, {ID: "question-rule", Separator: true}}
-		items = append(items, optionItems(item, s.choices[s.index])...)
+		items = append(items, optionItems(s.tokens, item, s.choices[s.index])...)
 	}
 	s.options.SetItems(items)
 	wants := make([]string, 0, 2)

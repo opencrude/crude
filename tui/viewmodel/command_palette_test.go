@@ -641,7 +641,7 @@ func TestPaletteIconsUseOneCompleteSetPerFontMode(t *testing.T) {
 				t.Fatalf("nerd=%t: %q has icon %q, want one character", nerd, e.ID, e.Icon)
 			}
 			r := runes[0]
-			if nerd && (r < 0xe000 || r > 0xf8ff) {
+			if (r < 0xe000 || r > 0xf8ff) && (r < 0xf0000 || r > 0xf1fff) {
 				t.Errorf("%q uses %U, not a Nerd Font glyph", e.ID, r)
 			}
 

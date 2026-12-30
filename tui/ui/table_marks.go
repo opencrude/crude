@@ -125,8 +125,8 @@ const (
 	RowChecksBesideText
 )
 
-func (style RowMarkStyle) gutters(width int, marks *RowMarks, compact bool) RowGutters {
-	g := ResourceGutters(width, style != RowChecks, marks, compact)
+func (style RowMarkStyle) gutters(tokens *TokenSet, width int, marks *RowMarks, compact bool) RowGutters {
+	g := ResourceGutters(tokens, width, style != RowChecks, marks, compact)
 	if style == RowChecksBesideText && g.Left > 0 && width >= 40 {
 		g.Left++
 	}
@@ -139,13 +139,13 @@ type RowGutters struct{ Left, Right int }
 
 // ResourceGutters reserves checkboxes for selection tasks, and a menu
 // target only in compact presentation. A narrow desktop pane is not a phone.
-func ResourceGutters(width int, dense bool, marks *RowMarks, compact bool) RowGutters {
+func ResourceGutters(tokens *TokenSet, width int, dense bool, marks *RowMarks, compact bool) RowGutters {
 	var g RowGutters
 	if width < 8 {
 		return g
 	}
 	if !dense || marks.Count() > 0 {
-		g.Left = CheckboxWidth
+		g.Left = CheckboxWidth(tokens)
 	}
 	if !dense && width >= 40 {
 		g.Left++
@@ -176,7 +176,7 @@ func (t *Table) gutters() RowGutters {
 		return RowGutters{}
 	}
 	if t.markStyle != RowChecks {
-		return t.markStyle.gutters(t.Bounds().W, &t.marks, t.compact)
+		return t.markStyle.gutters(t.tokens, t.Bounds().W, &t.marks, t.compact)
 	}
 	g := RowGutters{Left: 4}
 	if t.compact {
@@ -191,7 +191,7 @@ func (l *List) RowGutters(width int) RowGutters {
 	if l.context == "" {
 		return RowGutters{}
 	}
-	return l.markStyle.gutters(width, &l.marks, l.compact)
+	return l.markStyle.gutters(l.tokens, width, &l.marks, l.compact)
 }
 
 // Paint uses the same gutters as the collection hit test.
@@ -199,7 +199,7 @@ func (g RowGutters) Paint(buf *surface.CellBuffer, tokens *TokenSet, x, y, width
 	if tokens == nil || g.Right == 0 && g.Left == 0 {
 		return
 	}
-	box := RowCheckbox{W: CheckboxWidth, H: 1, Checked: checked}
+	box := RowCheckbox{W: CheckboxWidth(tokens), H: 1, Checked: checked}
 	role, menu := ColorMuted, ColorMuted
 	if box.Checked {
 		role = ColorAccent
@@ -217,7 +217,7 @@ func (g RowGutters) Paint(buf *surface.CellBuffer, tokens *TokenSet, x, y, width
 }
 func (t *Table) groupEvent(ctx EventContext, evt Event) (EventResult, bool) {
 	if t.showHeader && !t.phone && evt.Kind == EventMouseClick && ctx.LocalY == 0 {
-		if t.markStyle == RowChecks && t.gutters().Left > 0 && evt.MouseClick.Button == tea.MouseLeft && ctx.LocalX >= 0 && ctx.LocalX < CheckboxWidth {
+		if t.markStyle == RowChecks && t.gutters().Left > 0 && evt.MouseClick.Button == tea.MouseLeft && ctx.LocalX >= 0 && ctx.LocalX < CheckboxWidth(t.tokens) {
 			if t.marks.Count() == len(t.rows) {
 				t.marks.Clear()
 			} else {
@@ -335,7 +335,7 @@ func (g RowGroup[T]) Handle(ctx EventContext, evt Event) (EventResult, bool) {
 		if evt.MouseClick.Button != tea.MouseLeft {
 			return EventResult{}, false
 		}
-		hit := g.Gutters.Left > 0 && ctx.LocalX >= 0 && ctx.LocalX < CheckboxWidth
+		hit := g.Gutters.Left > 0 && ctx.LocalX >= 0 && ctx.LocalX < min(3, g.Gutters.Left)
 		more := g.Gutters.Right > 0 && ctx.LocalX >= g.Width-min(3, g.Gutters.Right) && ctx.LocalX < g.Width
 		i := g.At(ctx.LocalY)
 		if i < 0 || i >= len(rows) || key(i) == "" {

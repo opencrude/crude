@@ -34,12 +34,14 @@ const (
 	DecideSelect   = "select"   // Path
 	DecideSave     = "save"     // Path, Fingerprint, Choices
 	DecideOpen     = "open"     // Path, Line (1-based)
+	DecideSimple   = "simple"   // resolve what needs no decision
 	DecideAbort    = "abort"    //
 	DecideComplete = "complete" //
 	DecideClose    = "close"    //
 
 	actionSave     = "git-merge.save"
 	actionOpen     = "git-merge.open"
+	actionSimple   = "git-merge.simple"
 	actionAbort    = "git-merge.abort"
 	actionComplete = "git-merge.complete"
 	actionClose    = "git-merge.close"
@@ -276,6 +278,7 @@ func (r *Resolver) syncActions() {
 	idle := r.busy == "" && r.loading == ""
 	r.viewer.SetCommit("Resolve file", "Ctrl+S", actionSave, idle && r.file != nil)
 	buttons := []ui.ActionBarButton{{ID: "git-merge/open", Label: "Open in editor", Shortcut: "E", Action: actionOpen, Enabled: idle && r.file != nil, Variant: ui.VariantSecondary}}
+	buttons = append(buttons, ui.ActionBarButton{ID: "git-merge/simple", Label: "Resolve simple conflicts…", Shortcut: "R", Action: actionSimple, Enabled: idle && len(r.conflicts) > 0, Variant: ui.VariantSecondary})
 	if r.operation != "" {
 		buttons = append(buttons, ui.ActionBarButton{ID: "git-merge/complete", Label: finish, Action: actionComplete, Enabled: idle && len(r.conflicts) == 0, Variant: ui.VariantPrimary}, ui.ActionBarButton{ID: "git-merge/abort", Label: "Abort…", Action: actionAbort, Enabled: idle, Variant: ui.VariantDanger})
 	}
@@ -388,6 +391,11 @@ func (r *Resolver) act(action string) ui.EventResult {
 			line = conflicts[current].StartLine + 1
 		}
 		return r.emit(Decision{Kind: DecideOpen, Path: r.file.Path, Line: line})
+	case actionSimple:
+		if len(r.conflicts) == 0 || r.busy != "" {
+			return ui.EventResult{Handled: true}
+		}
+		return r.emit(Decision{Kind: DecideSimple})
 	case actionAbort:
 		if r.operation == "" {
 			return ui.EventResult{Handled: true}
@@ -420,6 +428,8 @@ func (r *Resolver) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	switch evt.Key.String() {
 	case "e":
 		return r.act(actionOpen)
+	case "r":
+		return r.act(actionSimple)
 	case "ctrl+s":
 		return r.act(actionSave)
 	case "esc":

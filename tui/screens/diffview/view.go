@@ -427,13 +427,14 @@ func (p *pane) gutter() int {
 // boxWidth is the gutter space of the choice boxes: one box in each split
 // pane, the left and right boxes side by side in the unified pane.
 func (p *pane) boxWidth() int {
+	box := ui.CheckboxWidth(p.owner.tokens)
 	switch {
 	case !p.owner.resolve.enabled:
 		return 0
 	case p.unified:
-		return 2*boxWidth - 1 // "[x][ ] "
+		return 2*box + 1
 	}
-	return boxWidth
+	return box + 1
 }
 
 // choiceBoxes shares clipped bounds between painting and input. A narrow
@@ -443,14 +444,14 @@ func (p *pane) choiceBoxes(y, change int) (boxes [2]ui.RowCheckbox, count int) {
 	if p.unified {
 		count = 2
 	}
+	box := ui.CheckboxWidth(p.owner.tokens)
 	for i := range count {
-		x := i * ui.CheckboxWidth
-		w := ui.CheckboxWidth
+		x, w := i*box, box
 		if i == count-1 {
 			w++
 		}
 		w = min(w, p.Bounds().W-x)
-		if w < ui.CheckboxWidth {
+		if w < box {
 			return boxes, i
 		}
 		boxes[i] = ui.RowCheckbox{X: x, Y: y, W: w, H: 1, Checked: p.owner.kept(change, p.choiceSide(i)) && p.owner.resolve.choices[change] != ChoiceNone}

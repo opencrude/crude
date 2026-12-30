@@ -287,6 +287,9 @@ func (e *Editor) VisibleLines() (first, last int) {
 // ScrollToLine puts a source line, which may be fractional, at the top of
 // the view without moving the caret, as TopLine reads it back.
 func (e *Editor) ScrollToLine(line float64) {
+	// This explicit viewport request supersedes a caret reveal queued while
+	// the source editor was hidden, even before its first paint.
+	e.pendingReveal = false
 	whole := min(max(0, int(line)), max(0, e.LineCount()-1))
 	row := whole
 	if e.usesRows() {

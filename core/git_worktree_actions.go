@@ -76,6 +76,9 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 				if in.Commit != "" {
 					return service.CommitPatch(ctx, in.Commit)
 				}
+				if len(in.Changes) > 0 {
+					return service.SelectedPatch(ctx, in.Changes)
+				}
 				return service.ExportPatch(ctx, in.Area)
 			})
 		})

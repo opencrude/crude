@@ -29,6 +29,7 @@ type GitHistory interface {
 type GitCommitDetails interface {
 	LogAuthors(ctx context.Context) ([]gitrepo.LogAuthor, error)
 	CommitRefs(ctx context.Context, commit string) ([]string, error)
+	CommitOverview(ctx context.Context, commit string) (gitrepo.CommitOverview, error)
 	CommitPatch(ctx context.Context, commit string) ([]byte, error)
 }
 

@@ -108,7 +108,7 @@ const (
 // look weak beside the filled ones. So every large icon comes from one family
 // (Material Design), as every icon of a native app does.
 var largeGlyphs = map[rune]string{
-	'\ueb94': "\U000f035c", // menu
+	'\uf0c9': "\U000f035c", // menu
 	'\uf142': "\U000f01d9", // more, upright
 	'\ueb10': "\U000f01d9",
 	'\uf141': "\U000f01d8", // more, flat
@@ -142,6 +142,20 @@ var largeGlyphs = map[rune]string{
 	'\uea6b': "\U000f017a", // comment
 	'\uea73': "\U000f03eb", // edit
 	'\uea82': "\U000f02da", // history
+	'\uf040': "\U000f03eb", // pencil
+	'\uf075': "\U000f017a", // comment
+	'\uf021': "\U000f0450", // refresh
+	'\uf0e2': "\U000f054c", // undo
+	'\uf06e': "\U000f0208", // eye
+	'\uf15b': "\U000f0214", // file
+	'\uf007': "\U000f0004", // person
+	'\uf0ac': "\U000f059f", // web
+	'\uf188': "\U000f00e4", // bug
+	'\uf093': "\U000f0552", // upload
+	'\uf019': "\U000f01da", // download
+	'\uf0ed': "\U000f0162", // fetch
+	'\uf187': "\U000f003c", // archive
+	'\uf01c': "\U000f0687", // inbox
 	'\uf1da': "\U000f02da",
 	'\ueaa2': "\U000f009a", // bell
 	'\uf0f3': "\U000f009a",
@@ -427,7 +441,7 @@ func PaintFAB(buf *surface.CellBuffer, ox, oy int, r Rect, icon, label string, q
 // ChoiceMark is the radio button of a choice, or its check box when the
 // person can choose more than one.
 func ChoiceMark(tokens *TokenSet, multiple, chosen bool) string {
-	icon := ActionIcon{Text: ChoiceText(multiple, chosen)}
+	icon := ActionIcon{Text: choiceText(multiple, chosen)}
 	switch {
 	case multiple && chosen:
 		icon.Nerd = "\U000F0132"
@@ -438,11 +452,11 @@ func ChoiceMark(tokens *TokenSet, multiple, chosen bool) string {
 	default:
 		icon.Nerd = "\U000F043D"
 	}
-	return icon.ForFont(tokens != nil && tokens.NerdFont())
+	return icon.ForFont(tokens.NerdFont())
 }
 
-// ChoiceText is the mark of a choice in plain characters.
-func ChoiceText(multiple, chosen bool) string {
+// choiceText is the mark of a choice in plain characters.
+func choiceText(multiple, chosen bool) string {
 	switch {
 	case multiple && chosen:
 		return "[x]"

@@ -106,9 +106,11 @@ func TestConnectedGitTabsOpenIndependentReviews(t *testing.T) {
 		t.Fatalf("no tip in History:\n%s", j.text())
 	}
 	log := j.rect(gitpanel.HistoryID)
-	if _, shown := app.screenRectOf(gitpanel.ListID); shown || log.W < message.X+message.W-list.X-2 {
+	if _, shown := app.screenRectOf(gitpanel.ListID); shown || log.X != list.X || !app.git.panel.CommitDetailsShown() && log.W < message.X+message.W-list.X-2 {
 		t.Fatalf("the log does not have the whole panel: %+v", log)
 	}
+	// The first click shows the commit beside the log, the second one opens it.
+	j.click(log.X+8, log.Y)
 	j.click(log.X+8, log.Y)
 	commit := app.activeGitReview()
 	if commit == nil || commit == file || commit.screen.Commit().Hash != item.Hash || len(app.git.reviews) != 2 {

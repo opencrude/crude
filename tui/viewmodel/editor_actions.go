@@ -1,9 +1,12 @@
 package viewmodel
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/editor"
+	"crude/tui/screens/markdownview"
 	"crude/tui/ui"
 	"crude/types/insight"
 	"crude/workspace/docsave"
@@ -14,6 +17,78 @@ func (m *App) runEditorAction(ed *editor.Editor, token string, id ui.ActionID) t
 		m.Feedback.NotifyInfo("The editor changed. Select the command again.")
 		return nil
 	}
+	cmd, _ := m.runEditorContextAction(id)
+	return cmd
+}
+
+// A rendered view can edit ordinary text. Only operations on source syntax,
+// source positions or the editor gutter require the code view.
+func needsEditorSource(id ui.ActionID) bool {
+	switch id {
+	case "edit.blame", "edit.gotoLine", "edit.format", "edit.formatSelection", "edit.toggleComment",
+		"edit.insertSnippet", "edit.expandAbbreviation", "edit.wrapAbbreviation", "ai.suggest",
+		"lsp.definition", "lsp.typeDefinition", "lsp.implementation", "lsp.references", "lsp.signature",
+		"lsp.codeActions", "lsp.inlayInspect", "lsp.inlayShow", "lsp.inlayRefresh", "lsp.rename",
+		"lsp.outline", "lsp.hover", "lsp.completion", "lsp.nextError", "lsp.previousError",
+		"git.lineHistory", "git.lineChanges", "git.rollback", "editor.diagnostics",
+		"move.matchingBracket", "select.matchingBracket", "select.expand", "select.shrink",
+		"select.nextOccurrence", "select.allOccurrences", "select.caretAbove", "select.caretBelow",
+		"select.caretsAtLineEnds", "select.singleCaret", "select.cursorUndo", "select.cursorRedo",
+		"view.indentation", "view.indentationDetect", "view.indentationInherit", "edit.indentToSpaces", "edit.indentToTabs":
+		return true
+	}
+	return strings.HasPrefix(string(id), "view.fold") || strings.HasPrefix(string(id), "view.unfold")
+}
+
+// Switch the active tab in place, never reopen the file or move a sibling's
+// caret. A split with focus on the source already shows the command target.
+func (m *App) prepareEditorAction(id ui.ActionID) {
+	if !needsEditorSource(id) {
+		return
+	}
+	if m.activeNotebook() != nil {
+		m.toggleNotebookSource()
+		return
+	}
+	md := m.activeMarkdown()
+	if md == nil || md.Mode() == markdownview.Source || md.Mode() == markdownview.Split && m.mainHost().Focused() != md.PreviewFocus() {
+		return
+	}
+	ed := m.EditorState.Editor
+	// Blame annotates the viewport, not just the caret. Preserve a reader's
+	// scroll position even when the caret was left on an earlier page.
+	top := -1
+	if live := md.Live(); live != nil && id == "edit.blame" {
+		first, last := live.VisibleOffsets()
+		_, caret := ed.CaretOffsets()
+		if last > first && (caret < first || caret > last) {
+			top = ed.OffsetLine(first)
+		}
+	}
+	m.setMarkdownMode(markdownview.Source)
+	if top >= 0 {
+		ed.ScrollToLine(float64(top))
+	}
+}
+
+// editorMenuCommand binds a menu to the view and selection that opened it.
+func (m *App) editorMenuCommand(ed *editor.Editor, token string, id ui.ActionID) func() {
+	return func() { m.runDetachedAsyncCmd(m.runEditorAction(ed, token, id)) }
+}
+
+// editorSourceMenu retains the exact target of a menu command with a
+// payload (a hunk, line or diagnostic) until the person chooses it.
+func (m *App) editorSourceMenu(ed *editor.Editor, token string, id ui.ActionID, run func()) func() {
+	return func() {
+		if m.EditorState.Editor != ed || !ed.IsOpen() || ed.ActionToken() != token {
+			return
+		}
+		m.prepareEditorAction(id)
+		run()
+	}
+}
+
+func (m *App) runNativeEditorAction(ed *editor.Editor, id ui.ActionID) tea.Cmd {
 	m.closeCompletionPopup()
 	m.closeSignatureHelp()
 	if id == "edit.insertSnippet" {
@@ -59,11 +134,10 @@ func (m *App) openEditorActions() tea.Cmd {
 // runEditorContextAction runs an editor action of the registry on the active
 // editor. Its key and the command palette share this one owner.
 func (m *App) runEditorContextAction(id ui.ActionID) (tea.Cmd, bool) {
+	m.prepareEditorAction(id)
 	m.closeEditorGhost()
 	if _, native := ui.FindEditorAction(id); native {
-		m.closeCompletionPopup()
-		m.closeSignatureHelp()
-		return m.EditorState.Editor.HandleEvent(editor.ActionMsg{ID: id}), true
+		return m.runNativeEditorAction(m.EditorState.Editor, id), true
 	}
 	if m.handleMarkdownCommand(string(id)) {
 		return nil, true
@@ -91,6 +165,28 @@ func (m *App) runEditorContextAction(id ui.ActionID) (tea.Cmd, bool) {
 	case "edit.gotoLine":
 		m.openGoToLine()
 		return nil, true
+	case "lsp.rename":
+		return m.startRenameCmd(), true
+	case "lsp.outline":
+		return m.requestDocumentSymbolsCmd(), true
+	case "lsp.hover":
+		return m.requestLSPHoverCmd(), true
+	case "lsp.completion":
+		return m.requestCompletionCmd(), true
+	case "lsp.nextError":
+		ed := m.EditorState.Editor
+		if ed.CursorLine() == 0 && ed.CursorCol() == 0 && ed.FirstError() != nil {
+			m.gotoFirstDiagnostic()
+		} else {
+			m.jumpToNextError()
+		}
+		return nil, true
+	case "lsp.previousError":
+		m.jumpToPrevError()
+		return nil, true
+	case "lsp.inlayShow", "lsp.inlayRefresh":
+		m.setInlayViewHidden(false)
+		return m.syncInlayHints(), true
 	case "lsp.definition":
 		return m.requestNavigationCmd(insight.LSPNavigationDefinition), true
 	case "lsp.typeDefinition":

@@ -60,10 +60,11 @@ func (panel *Panel) SetHistoryChoices(values HistoryChoices) {
 // historyFilterRow is the search and its filters, in focus order.
 func (panel *Panel) historyFilterRow() []ui.Component {
 	row := []ui.Component{panel.logSearch}
+	row = append(row, panel.logFilters)
 	for _, choice := range panel.logChoices {
 		row = append(row, choice)
 	}
-	return append(row, panel.logFilters)
+	return row
 }
 
 // historyFiltersWidth is what the search and all its filters need in one row.
@@ -77,11 +78,11 @@ func (panel *Panel) historyFiltersWidth(ctx ui.LayoutContext) int {
 
 // allFiltersWidth leaves room for the count without moving the fields.
 func (panel *Panel) allFiltersWidth(ctx ui.LayoutContext) int {
-	return max(ui.ButtonWidth("Y 8"), panel.logFilters.Measure(ctx, ui.Loose(historyChoiceWidth, 1)).W)
+	return max(ui.BareButtonWidth("Y 8"), panel.logFilters.Measure(ctx, ui.Loose(historyChoiceWidth, 1)).W)
 }
 
-// layoutHistoryFilters places the search, the filters that fit and the button
-// of all filters in row. It returns the columns that they use. The search
+// layoutHistoryFilters places the search, the button of all filters and the
+// filters that fit in row. The funnel stands before them, as their sign. It returns the columns that they use. The search
 // takes the columns that are left, up to widest.
 func (panel *Panel) layoutHistoryFilters(ctx ui.LayoutContext, row ui.Rect, widest int) int {
 	if row.Empty() {
@@ -109,15 +110,13 @@ func (panel *Panel) layoutHistoryFilters(ctx ui.LayoutContext, row ui.Rect, wide
 	search = min(search, widest)
 	panel.logSearch.Layout(ctx, ui.Rect{X: row.X, Y: row.Y, W: search, H: 1})
 	x := row.X + search + 1
+	panel.logFilters.Layout(ctx, ui.Rect{X: x, Y: row.Y, W: own, H: 1})
+	x += all
 	for i, w := range widths {
 		panel.logChoices[i].Layout(ctx, ui.Rect{X: x, Y: row.Y, W: w, H: 1})
 		x += w
 	}
-	if len(widths) > 0 {
-		x++
-	}
-	panel.logFilters.Layout(ctx, ui.Rect{X: x, Y: row.Y, W: own, H: 1})
-	return x + all - row.X
+	return x - row.X
 }
 
 // NewHistoryFilters builds the form dialog body for editing several History

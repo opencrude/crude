@@ -386,7 +386,7 @@ func TestRemoteHeaderShowsSignalAndTintOnlyOnRemote(t *testing.T) {
 		mark := "Remote"
 		glyphs := []string{"...", "|..", "||.", "|||"}
 		if nerd {
-			mark, glyphs = "\ueb3a", []string{"\U000f08bf", "\U000f08bc", "\U000f08bd", "\U000f08be"}
+			mark, glyphs = "\uf233", []string{"\U000f08bf", "\U000f08bc", "\U000f08bd", "\U000f08be"}
 		}
 		w.status.Carrier = "web"
 		for level, rtt := range []time.Duration{0, 310 * time.Millisecond, 125 * time.Millisecond, 35 * time.Millisecond} {

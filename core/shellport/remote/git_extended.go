@@ -117,6 +117,12 @@ func (g gitService) LogAuthors(ctx context.Context) ([]gitrepo.LogAuthor, error)
 	return out.Authors, err
 }
 
+func (g gitService) CommitOverview(ctx context.Context, commit string) (gitrepo.CommitOverview, error) {
+	var out coreprotocol.GitCommitOverviewResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitCommitOverview, &coreprotocol.GitCommitRequest{RepositoryRoot: g.root, Commit: commit}, &out)
+	return out.Overview, err
+}
+
 func (g gitService) CommitRefs(ctx context.Context, commit string) ([]string, error) {
 	var out coreprotocol.GitCommitRefsResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitCommitRefs, &coreprotocol.GitCommitRequest{RepositoryRoot: g.root, Commit: commit}, &out)

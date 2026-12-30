@@ -1513,11 +1513,7 @@ func (ff *FormField) paintChoice(buf *surface.CellBuffer, x, y, width int, fg, m
 	case FieldCycle:
 		text = ff.cycleDisplay()
 	case FieldToggle, FieldCheckbox:
-		if ff.field.Value.Bool() {
-			text = "[x]"
-		} else {
-			text = "[ ]"
-		}
+		text = checkboxMark(ff.tokens, ff.field.Value.Bool(), false)
 	case FieldNav:
 		text = ff.field.Label
 		if ff.field.Description != "" {
@@ -2492,10 +2488,7 @@ func (ff *FormField) selectIcon(id string) string {
 	if ff.field.Type != FieldMultiSelect {
 		return ""
 	}
-	if slices.Contains(ff.field.Value.Strings(), id) {
-		return "[x]"
-	}
-	return "[ ]"
+	return checkboxMark(ff.tokens, slices.Contains(ff.field.Value.Strings(), id), false)
 }
 
 // choiceMarks lets a refresh compare the visible marks without creating

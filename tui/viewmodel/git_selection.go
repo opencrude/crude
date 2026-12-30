@@ -45,11 +45,12 @@ func (m *App) openGitSelection(spec gitSelection) {
 		return fmt.Sprintf("%d %s", n, spec.many)
 	}
 	everything := func() bool { return len(selected) == len(spec.rows) }
+	tokens := m.rootHost.Tokens()
 	sync := func() {
 		for i, row := range spec.rows {
-			items[i].Mark, items[i].MarkTone = "[ ]", ui.ColorFg
+			items[i].Mark, items[i].MarkTone = ui.ChoiceMark(tokens, true, selected[row.id]), ui.ColorFg
 			if selected[row.id] {
-				items[i].Mark, items[i].MarkTone = "[x]", ui.ColorAccent
+				items[i].MarkTone = ui.ColorAccent
 			}
 		}
 		next := &controls[len(controls)-1]

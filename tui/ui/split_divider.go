@@ -25,6 +25,7 @@ type SplitDivider struct {
 	currentFirst int // first-pane size from layout or the latest active drag
 	mainTotal    int // positive when placed by LayoutSplit
 	visibleAt    func(offset int) bool
+	paintedAt    func(offset int) bool
 	wheelTarget  ComponentID
 }
 
@@ -121,6 +122,10 @@ func (d *SplitDivider) Nudge(delta int) EventResult {
 // along the handle. Use it when full-width rows interrupt a split document.
 func (d *SplitDivider) SetVisibleAt(visible func(offset int) bool) { d.visibleAt = visible }
 
+// SetPaintedAt leaves the offsets that it refuses to what lies below. They stay
+// part of the handle: a fill that crosses a split must not end the drag.
+func (d *SplitDivider) SetPaintedAt(painted func(offset int) bool) { d.paintedAt = painted }
+
 // PointerHitAt restricts input to the painted parts of a resizable divider.
 func (d *SplitDivider) PointerHitAt(x, y int) bool {
 	return (!d.fixed || d.firstOnly && d.crossAxis(x, y) == 0) && (d.visibleAt == nil || d.visibleAt(d.crossAxis(x, y)))
@@ -176,7 +181,7 @@ func (d *SplitDivider) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 		start, end = 0, main
 	}
 	for offset := 0; offset < cross; offset++ {
-		if d.visibleAt != nil && !d.visibleAt(offset) {
+		if d.visibleAt != nil && !d.visibleAt(offset) || d.paintedAt != nil && !d.paintedAt(offset) {
 			continue
 		}
 		for i := start; i < end; i++ {

@@ -24,7 +24,6 @@ import (
 	"crude/tui/wm"
 	captypes "crude/types/capability"
 	"crude/types/conversation"
-	"crude/types/insight"
 	"crude/types/setting"
 	"crude/types/voicelink"
 	"crude/workspace"
@@ -957,21 +956,11 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 			}
 		}
 
-	case "lsp.outline":
-		return m.requestDocumentSymbolsCmd()
-	case "lsp.definition":
-		return m.requestNavigationCmd(insight.LSPNavigationDefinition)
-	case "lsp.typeDefinition":
-		return m.requestNavigationCmd(insight.LSPNavigationTypeDefinition)
-	case "lsp.implementation":
-		return m.requestNavigationCmd(insight.LSPNavigationImplementation)
-	case "lsp.references":
-		return m.requestNavigationCmd(insight.LSPNavigationReferences)
-	case "lsp.inlayInspect":
-		return m.openInlayInspectorCmd()
-	case "lsp.inlayShow", "lsp.inlayRefresh":
-		m.setInlayViewHidden(false)
-		return m.syncInlayHints()
+	case "lsp.outline", "lsp.inlayInspect", "lsp.inlayShow", "lsp.inlayRefresh":
+		if m.paletteEditor() != nil {
+			cmd, _ := m.runEditorContextAction(ui.ActionID(cmdID))
+			return cmd
+		}
 	case "lsp.inlayHide":
 		m.setInlayViewHidden(true)
 

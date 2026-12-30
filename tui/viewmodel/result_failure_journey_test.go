@@ -200,12 +200,13 @@ func TestRealFileFailuresKeepHintsPrivateAndMatchAfterResume(t *testing.T) {
 					}
 					lrows, _, _ := left.ExportMessageRows(width)
 					rrows, _, _ := right.ExportMessageRows(width)
-					wantRows := 2
+					// The failures are part of one run of work, which counts them.
+					failures := "2 failed"
 					if repeat {
-						wantRows *= 2
+						failures = "4 failed"
 					}
-					if len(lrows) != wantRows || len(rrows) != wantRows {
-						t.Fatalf("each failed operation needs one row: live=%+v resumed=%+v", lrows, rrows)
+					if len(lrows) != 1 || len(rrows) != 1 {
+						t.Fatalf("the failures are not one run: live=%+v resumed=%+v", lrows, rrows)
 					}
 					for i, row := range lrows {
 						assertSameRows(t, fmt.Sprintf("%d/%v", width, expanded), row, rrows[i])
@@ -215,7 +216,7 @@ func TestRealFileFailuresKeepHintsPrivateAndMatchAfterResume(t *testing.T) {
 								t.Fatalf("agent guidance entered display/copy text: %s", text)
 							}
 						}
-						if !strings.Contains(text, "failed") {
+						if !strings.Contains(text, failures) {
 							t.Fatalf("failure was presented as success: %s", text)
 						}
 					}

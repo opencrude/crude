@@ -9,6 +9,20 @@ import (
 
 var _ ui.TextPicker = (*View)(nil)
 
+// SourceOffsetAt maps a context click through the same painted row and
+// grapheme stops as a caret press, without activating a link or a task.
+func (v *View) SourceOffsetAt(x, y int) (int, bool) {
+	if !v.ready() || y < 0 || y >= v.height || x < v.pad || x >= v.pad+v.width {
+		return 0, false
+	}
+	v.prepare()
+	p, ok := v.rowAt(y)
+	if !ok {
+		return 0, false
+	}
+	return v.offsetAt(p, x-v.pad), true
+}
+
 // PickText implements ui.TextPicker. A picture, a drawing and a task box are
 // no words.
 func (v *View) PickText(x, y int) bool {

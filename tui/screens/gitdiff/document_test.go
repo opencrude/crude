@@ -402,7 +402,7 @@ func TestSplitDocumentDividerMovesPaintAndHitTestingTogether(t *testing.T) {
 	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))
 	document.SetReadOnly(true)
 	document.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{
-		comparisonItem("a.txt", "old line\n", "new line\n", gitrepo.AreaWorking),
+		comparisonItem("a.txt", "same\nold line\n", "same\nnew line\n", gitrepo.AreaWorking),
 	}))
 	document.SetPresentation(Split)
 	host := ui.NewHost(theme.DefaultDark(), document)

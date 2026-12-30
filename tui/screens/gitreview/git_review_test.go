@@ -1,8 +1,10 @@
 package gitreview
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"crude/workspace/gitrepo"
 
@@ -83,7 +85,7 @@ func TestReviewStacksEveryFileWithNavigatorAndControls(t *testing.T) {
 	screen := New(th)
 	screen.ShowChanges(reviewFiles(), "main")
 	host, text := render(t, screen, 160, 60)
-	for _, want := range []string{"3 files  +3 −3", "main", expandIcon.Nerd, collapseIcon.Nerd, unifiedIcon.Nerd, refreshIcon.Nerd, "\ue627 util.go", "\ue627 main.go", "readme.md", "Unstage", "Stage", "Discard"} {
+	for _, want := range []string{"3 files  +3 −3", "main", ui.UnfoldIcon.Nerd, ui.FoldIcon.Nerd, unifiedIcon.Nerd, refreshIcon.Nerd, "\ue627 util.go", "\ue627 main.go", "readme.md", "Unstage", "Stage", "Discard"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in review:\n%s", want, text)
 		}
@@ -164,6 +166,12 @@ func TestReviewNavigatorDividerDrags(t *testing.T) {
 	screen := New(theme.DefaultDark())
 	screen.ShowChanges(reviewFiles(), "main")
 	host, _ := render(t, screen, 160, 40)
+	if screen.navigator.Bounds().W != 0 {
+		t.Fatal("closed files are listed twice")
+	}
+	screen.document.SetAllCollapsed(false)
+	host.MarkLayout()
+	host.Layout()
 	before := screen.navigator.Bounds().W
 	divider := screen.divider.Bounds()
 	host.Handle(tea.MouseClickMsg{X: divider.X, Y: divider.Y + 3, Button: tea.MouseLeft})
@@ -201,6 +209,36 @@ func TestReviewCommitIsReadOnly(t *testing.T) {
 	host.Focus(screen.DocumentID())
 	if result := host.Handle(tea.KeyPressMsg{Code: 's', Text: "s"}); result.Action != nil {
 		t.Fatalf("read-only commit emitted %+v", result.Action)
+	}
+}
+
+// The message of a commit takes no row until the person asks for it.
+func TestCommitMessageOpensOnRequest(t *testing.T) {
+	screen := New(theme.DefaultDark())
+	files := gitdiff.PrepareComparisons([]gitrepo.Comparison{{Path: "a.go", Before: []byte("x\n"), After: []byte("y\n"), BeforePresent: true, AfterPresent: true, Historical: true}})
+	message := "Fix it\n\n" + strings.Repeat("Why it was broken.\n\n", 30)
+	screen.ShowCommit(gitrepo.CommitEvidence{Commit: gitrepo.CommitSummary{Hash: "abc1234", ShortHash: "abc1234", Subject: "Fix it", Author: "Ada", When: time.Now()}, Message: message}, files)
+	host, text := render(t, screen, 140, 30)
+	file := func(text string) int {
+		return slices.IndexFunc(strings.Split(text, "\n"), func(row string) bool { return strings.Contains(row, "a.go") })
+	}
+	if strings.Contains(text, "Why it was broken.") || file(text) != 1 {
+		t.Fatalf("the message is open, or the file is on row %d:\n%s", file(text), text)
+	}
+	host.Focus(screen.DocumentID())
+	press := func() string {
+		host.Handle(tea.KeyPressMsg{Code: 'm', Text: "m"})
+		host.MarkLayout()
+		buf := surface.NewCellBuffer(140, 30)
+		host.Paint(buf)
+		return bufferText(buf)
+	}
+	text = press()
+	if !strings.Contains(text, "Why it was broken.") || !strings.Contains(text, "Ada") || strings.Count(text, "Fix it") != 1 || file(text) > 17 {
+		t.Fatalf("the open message, with the file on row %d:\n%s", file(text), text)
+	}
+	if text = press(); strings.Contains(text, "Why it was broken.") || file(text) != 1 {
+		t.Fatalf("the message stayed open:\n%s", text)
 	}
 }
 

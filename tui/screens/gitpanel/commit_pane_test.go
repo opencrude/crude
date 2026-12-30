@@ -47,12 +47,18 @@ func TestChangesAndHistoryAreSeparateTabs(t *testing.T) {
 			t.Fatalf("width %d: History shows the changes:\n%s", width, text)
 		}
 		log := p.history.Bounds()
-		if log.X != 0 || log.W < width-ui.ScrollbarWidth {
+		if log.X != 0 || !p.CommitDetailsShown() && log.W < width-ui.ScrollbarWidth {
 			t.Fatalf("width %d: the log has %+v", width, log)
 		}
 		h.Focus(HistoryID)
 		if r := h.Handle(tea.KeyPressMsg{Code: tea.KeyDown}); r.Action != nil {
 			t.Fatalf("width %d: moving loaded a commit: %+v", width, r.Action)
+		}
+		if p.CommitDetailsShown() {
+			// The commit is on show beside the log; the first click selects it.
+			if r := changeClick(h, log.X+8, log.Y); r.Action != nil && r.Action.ID == ActionOpenCommit {
+				t.Fatalf("width %d: the first click opened %+v", width, r.Action)
+			}
 		}
 		if r := changeClick(h, log.X+8, log.Y); r.Action == nil || r.Action.ID != ActionOpenCommit || r.Action.Payload.(gitrepo.CommitSummary).Hash != "aaa111" {
 			t.Fatalf("width %d: a click did not open the first commit: %+v", width, r.Action)
@@ -263,8 +269,8 @@ func TestAmendShowsOnlyWhereItCanRun(t *testing.T) {
 	}
 }
 
-// A wide log is a table: subject, author, hash and age start on fixed columns,
-// and the search shares the row of the branch.
+// A wide log is a table: subject, author and age start on fixed columns, and
+// the search shares the row of the branch. The commit beside it has the hash.
 func TestWideHistoryIsATable(t *testing.T) {
 	p := New(theme.DefaultDark())
 	state := twoCommits()
@@ -290,7 +296,7 @@ func TestWideHistoryIsATable(t *testing.T) {
 		return rendering.VisibleWidth(before)
 	}
 	first, second := lines[search.Y+1], lines[search.Y+2]
-	if column(first, "Ada Cole") != column(second, "Oluwaseun") || column(first, "aaa111") != column(second, "bbb222") {
+	if column(first, "Ada Cole") != column(second, "Oluwaseun") {
 		t.Fatalf("the columns are not aligned:\n%s\n%s", first, second)
 	}
 	if end := func(row, age string) int { return column(row, age) + len(age) }; end(first, "2h") != end(second, "20d") {

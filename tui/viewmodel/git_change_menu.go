@@ -61,9 +61,9 @@ func (m *App) gitChangeMenu(row gitpanel.ChangeRow) *ui.ContextMenuState {
 		one = gitpanel.RepositoryChangeSet{Root: row.Root, Changes: []gitrepo.Change{change}}
 		taken = row.Sets
 	}
-	items := []ui.ContextMenuItem{{Label: "Review" + cmp.Or(name, " changes"), Action: run(review, reviewed)}}
+	items := []ui.ContextMenuItem{m.withMenuIcon(ui.CompareIcon, ui.ContextMenuItem{Label: "Review" + cmp.Or(name, " changes"), Action: run(review, reviewed)})}
 	if change.AbsolutePath != "" {
-		items = append(items, ui.ContextMenuItem{Label: "Open" + cmp.Or(name, " file"), Action: run(gitpanel.ActionOpenFile, change)})
+		items = append(items, ui.ContextMenuItem{Label: "Open" + cmp.Or(name, " file"), FilePath: change.Path, Action: run(gitpanel.ActionOpenFile, change)})
 	}
 	switch {
 	case row.Stale:
@@ -72,15 +72,16 @@ func (m *App) gitChangeMenu(row gitpanel.ChangeRow) *ui.ContextMenuState {
 			items = append(items, ui.ContextMenuItem{Label: "Mark resolved", Action: run(stage, taken)})
 		}
 	case change.Area == gitrepo.AreaStaged:
-		items = append(items, ui.ContextMenuItem{Label: "Unstage" + count, Action: run(unstage, taken)})
+		items = append(items, m.withMenuIcon(ui.UnstageIcon, ui.ContextMenuItem{Label: "Unstage" + count, Action: run(unstage, taken)}))
 	default:
-		items = append(items, ui.ContextMenuItem{Label: "Stage" + count, Action: run(stage, taken)})
+		items = append(items, m.withMenuIcon(ui.StageIcon, ui.ContextMenuItem{Label: "Stage" + count, Action: run(stage, taken)}))
 	}
 	copyLabel := "Copy path"
 	if len(paths) > 1 {
 		copyLabel = "Copy " + gitCountNoun(len(paths), "path")
 	}
-	items = append(items, ui.ContextMenuItem{Label: copyLabel, Action: func() { m.copyToClipboard(strings.Join(paths, "\n")) }})
+	items = append(items, m.withMenuIcon(ui.CopyIcon, ui.ContextMenuItem{Label: copyLabel, Action: func() { m.copyToClipboard(strings.Join(paths, "\n")) }}))
+	items = append(items, m.gitPatchItems(row)...)
 	menu := ui.QuickMenu(change.Path, items...)
 	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: m.gitCheckItems(row)})
 	if change.Area == gitrepo.AreaWorking && !row.Stale {

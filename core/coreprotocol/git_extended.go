@@ -31,6 +31,8 @@ const (
 	GitLogAuthors = "git.log_authors"
 	// GitCommitRefs names the branches and tags that have a commit.
 	GitCommitRefs = "git.commit_refs"
+	// GitCommitOverview reads the message and the changed files of a commit.
+	GitCommitOverview = "git.commit_overview"
 	// GitCommitPatch returns one commit as patch text.
 	GitCommitPatch = "git.commit_patch"
 )
@@ -54,6 +56,11 @@ type GitCommitRequest struct {
 // GitCommitRefsResult names the branches and tags, the local branches first.
 type GitCommitRefsResult struct {
 	Names []string `json:"names"`
+}
+
+// GitCommitOverviewResult has no file text.
+type GitCommitOverviewResult struct {
+	Overview gitrepo.CommitOverview `json:"overview"`
 }
 
 // GitCommitPatchResult contains a mail patch.

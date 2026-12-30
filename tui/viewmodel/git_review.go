@@ -28,7 +28,8 @@ type gitReviewView struct {
 	commit        string // full hash for commit tabs; "" for working changes
 	revisions     *gitrepo.RevisionFile
 	revisionNames string
-	reveal        string // change key to reveal once its diff is prepared
+	commitFile    gitrepo.CommitSummary // of a tab with one file of a commit
+	reveal        string                // change key to reveal once its diff is prepared
 	root, scope   string
 	service       shellport.GitService
 	// evidenceSequence identifies this tab's latest independent read.

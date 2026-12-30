@@ -54,6 +54,10 @@ func (screen *Screen) layoutPhone(ctx ui.LayoutContext, bounds ui.Rect) {
 		screen.statusY, top = ui.PhoneTargetRows/2, ui.PhoneTargetRows
 	}
 	if screen.source == SourceCommit {
+		if text, _ := screen.status(); text == "" && screen.statusY < bounds.H {
+			screen.titleX = screen.message.layoutToggle(ctx, screen.tokens, ui.PhoneMargin, screen.statusY, bounds.W-2*ui.PhoneMargin)
+			screen.message.note.SetSubject(true)
+		}
 		top += screen.message.layout(ctx, ui.Rect{X: ui.PhoneMargin, Y: top, W: bounds.W - 2*ui.PhoneMargin, H: bounds.H - top})
 	}
 	screen.bodyTop = top
@@ -64,7 +68,7 @@ func (screen *Screen) layoutPhone(ctx ui.LayoutContext, bounds ui.Rect) {
 // changed lines on the right one.
 func (screen *Screen) paintPhone(buf *surface.CellBuffer, x, y int) {
 	bounds, tokens := screen.Bounds(), screen.tokens
-	screen.message.paint(buf, x, y, tokens)
+	screen.message.note.Paint(buf, x, y)
 	if screen.statusY >= bounds.H {
 		return
 	}
@@ -83,7 +87,7 @@ func (screen *Screen) paintPhone(buf *surface.CellBuffer, x, y int) {
 		buf.WriteString(x+end+rendering.VisibleWidth(plus)+1, y, minus, tokens.Color(ui.ColorDiffDeletion), bg, 0)
 		end -= 2
 	}
-	col := ui.PhoneMargin
+	col := ui.PhoneMargin + screen.titleX
 	write := func(text string, role ui.SemanticColor, attr cell.Attrs) {
 		text = rendering.TruncateVisual(text, max(0, end-col), "…")
 		buf.WriteString(x+col, y, text, tokens.Color(role), bg, attr)

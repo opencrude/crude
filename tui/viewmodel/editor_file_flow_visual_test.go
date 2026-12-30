@@ -348,9 +348,9 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 					return fmt.Errorf("the comparison repeats editor chrome")
 				}
 				if v.App.width >= 120 {
-					return require("Keep on disk", "Keep your text", "Keep both", "Previous", "Next", "Save", "[x]", "[ ]")
+					return require("Keep on disk", "Keep your text", "Keep both", "Previous", "Next", "Save", "\U000f0132", "\U000f0131")
 				}
-				return require("On disk", "Your text", "Both", "Save", "[x]", "[ ]")
+				return require("On disk", "Your text", "Both", "Save", "\U000f0132", "\U000f0131")
 			case 4:
 				want := strings.NewReplacer("one", "one!", "omega", "DISK OMEGA").Replace(fileFlowSource)
 				if m.ed.Modified() || m.ed.Value() != want || m.ed.DocumentState().InFlight {

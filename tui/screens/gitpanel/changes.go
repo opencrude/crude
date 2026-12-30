@@ -319,8 +319,30 @@ func (list *changeRows) rowWidth() int {
 }
 
 func (panel *Panel) discardButton(action string) ui.RowButton {
-	label := ui.ActionIcon{Text: "D", Nerd: "\uf0e2"}.ForFont(panel.tokens.NerdFont())
-	return ui.RowButton{Action: action, Label: label, Variant: ui.VariantDanger}
+	return ui.RowButton{Action: action, Label: "Discard", Icon: ui.DiscardIcon, Variant: ui.VariantDanger}
+}
+
+// actionTooltip names the icon under the pointer in a row (ui.TooltipSource).
+func (list *changeRows) actionTooltip(actions []ui.RowButton) (string, ui.Rect, bool) {
+	if !list.hovered || list.phone || !list.owner.tokens.NerdFont() {
+		return "", ui.Rect{}, false
+	}
+	for _, action := range actions {
+		if action.Icon != (ui.ActionIcon{}) && action.Contains(list.hoverX, 0) {
+			at := action.Rect
+			at.Y = (list.hover - list.scroll.Offset()) * list.pitch()
+			return action.Label, at, true
+		}
+	}
+	return "", ui.Rect{}, false
+}
+
+// Tooltip names an action of the row under the pointer.
+func (list *changeList) Tooltip() (string, ui.Rect, bool) {
+	if list.hover < 0 || list.hover >= len(list.entries) {
+		return "", ui.Rect{}, false
+	}
+	return list.actionTooltip(list.rowActions(list.hover))
 }
 
 // rowActions are what one row offers under the pointer or the cursor: a
@@ -328,16 +350,16 @@ func (panel *Panel) discardButton(action string) ui.RowButton {
 // its files, and an edit can be undone.
 func (list *changeList) rowActions(index int) []ui.RowButton {
 	item := list.entries[index]
-	stage := ui.RowButton{Action: ActionStage, Label: "Stage", Variant: ui.VariantSecondary}
+	stage := ui.RowButton{Action: ActionStage, Label: "Stage", Icon: ui.StageIcon, Variant: ui.VariantSecondary}
 	if item.section == sectionStaged {
-		stage.Action, stage.Label = ActionUnstage, "Unstage"
+		stage.Action, stage.Label, stage.Icon = ActionUnstage, "Unstage", ui.UnstageIcon
 	}
 	var actions []ui.RowButton
 	switch {
 	case item.section == sectionConflicts && item.header:
 		return nil
 	case item.section == sectionConflicts:
-		stage.Label = "Mark resolved"
+		stage.Label, stage.Icon = "Mark resolved", ui.ActionIcon{}
 		actions = []ui.RowButton{stage}
 	case item.header:
 		stage.Label += " all"
@@ -361,8 +383,8 @@ func actionEnd(width int) int { return width - ui.ScrollbarWidth - 1 }
 func (panel *Panel) placeRowActions(width int, actions ...ui.RowButton) []ui.RowButton {
 	end := actionEnd(width)
 	for i := len(actions) - 1; i >= 0; i-- {
-		w := ui.ButtonWidth(actions[i].Label)
-		if end-w < changeTextX+minNameCols {
+		w := actions[i].Width(panel.tokens)
+		if end-w < panel.list.textX()+minNameCols {
 			return actions[i+1:] // a narrow row keeps its name
 		}
 		end -= w
@@ -381,17 +403,20 @@ func (list *changeRows) actionsShown(index int) bool {
 	return index == list.selected || list.hovered && index == list.hover
 }
 
-const (
-	changeCheckX = 1
-	changeCodeX  = changeCheckX + ui.CheckboxWidth + 1
-	changeTextX  = changeCodeX + 3
-)
+// changeCheckX is the column of the check box in a row of changes.
+const changeCheckX = 1
+
+// codeX is the column of the status letter, after the check box.
+func (list *changeRows) codeX() int { return changeCheckX + ui.CheckboxWidth(list.owner.tokens) + 1 }
+
+// textX is the column of the file icon and its name.
+func (list *changeRows) textX() int { return list.codeX() + 3 }
 
 func (list *changeList) checkbox(item entry) ui.RowCheckbox {
-	if item.section == sectionConflicts || list.rowWidth() < changeTextX {
+	if item.section == sectionConflicts || list.rowWidth() < list.textX() {
 		return ui.RowCheckbox{}
 	}
-	box := ui.RowCheckbox{X: changeCheckX, W: ui.CheckboxWidth, H: 1}
+	box := ui.RowCheckbox{X: changeCheckX, W: ui.CheckboxWidth(list.owner.tokens), H: 1}
 	checked := list.checked[item.section]
 	if item.header {
 		box.Checked = len(checked) == item.count
@@ -582,13 +607,13 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 	box.Paint(buf, x, y, tokens, fill, role, ui.ResolveControlState(false, index == list.selected && focused, false, false, atCheck))
 	if item.header {
 		label := sectionTitles[item.section]
-		mark := ui.DisclosureMark{X: changeCodeX, W: min(ui.DisclosureMarkWidth, max(0, width-changeCodeX)), H: 1, Expanded: !list.folded[item.section]}
+		mark := ui.DisclosureMark{X: list.codeX(), W: min(ui.DisclosureMarkWidth, max(0, width-list.codeX())), H: 1, Expanded: !list.folded[item.section]}
 		mark.Paint(buf, x, y, tokens, muted, fill, ui.StateDefault)
 		text := fmt.Sprintf("%s  %d", label, item.count)
-		buf.WriteString(x+changeTextX, y, rendering.TruncateVisual(text, max(0, limit-changeTextX), "…"), muted, fill, cell.AttrBold)
+		buf.WriteString(x+list.textX(), y, rendering.TruncateVisual(text, max(0, limit-list.textX()), "…"), muted, fill, cell.AttrBold)
 	} else {
 		code := item.change.Code
-		buf.WriteString(x+changeCodeX, y, rendering.TruncateVisual(code, min(2, max(0, width-changeCodeX)), ""), tokens.Color(gitdiff.CodeRole(code, item.change.Area)), fill, cell.AttrBold)
+		buf.WriteString(x+list.codeX(), y, rendering.TruncateVisual(code, min(2, max(0, width-list.codeX())), ""), tokens.Color(gitdiff.CodeRole(code, item.change.Area)), fill, cell.AttrBold)
 		iconInk, attr := cell.NoColor, cell.Attrs(0)
 		if state == ui.StateFocused {
 			iconInk = ink
@@ -596,7 +621,7 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 		if index == list.selected {
 			attr = cell.AttrBold
 		}
-		gitdiff.PaintPath(buf, x+changeTextX, y, x+limit, tokens, item.change.Path, ink, iconInk, muted, fill, attr)
+		gitdiff.PaintPath(buf, x+list.textX(), y, x+limit, tokens, item.change.Path, ink, iconInk, muted, fill, attr)
 	}
 	for _, action := range actions {
 		hoveredAction := hovered && action.ActionAt(list.hoverX, 0) != ""

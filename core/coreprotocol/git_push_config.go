@@ -5,6 +5,10 @@ import (
 )
 
 const (
+	// GitPreviewRemoteTagDelete reads one tag at the configured push destination.
+	GitPreviewRemoteTagDelete = "git.preview_remote_tag_delete"
+	// GitDeleteRemoteTag applies a reviewed remote tag lease.
+	GitDeleteRemoteTag = "git.delete_remote_tag"
 	// GitPreviewPushURL previews an independent push URL change.
 	GitPreviewPushURL = "git.preview_push_url"
 	// GitSetPushURLReviewed saves the reviewed independent push URL.
@@ -33,7 +37,7 @@ type GitSetPushURLReviewedRequest struct {
 	Preview        gitrepo.PushURLPreview `json:"preview"`
 }
 
-// GitPreviewTagPushRequest selects one named remote and local tag.
+// GitPreviewTagPushRequest selects one named remote and tag.
 type GitPreviewTagPushRequest struct {
 	RepositoryRoot string `json:"repository_root,omitempty"`
 	Remote         string `json:"remote"`
@@ -49,4 +53,15 @@ type GitPreviewTagPushResult struct {
 type GitPushTagReviewedRequest struct {
 	RepositoryRoot string                 `json:"repository_root,omitempty"`
 	Preview        gitrepo.TagPushPreview `json:"preview"`
+}
+
+// GitRemoteTagDeleteResult carries the exact object at the remote destination.
+type GitRemoteTagDeleteResult struct {
+	Preview gitrepo.RemoteTagDeletion `json:"preview"`
+}
+
+// GitDeleteRemoteTagRequest names the reviewed worktree and remote object.
+type GitDeleteRemoteTagRequest struct {
+	RepositoryRoot string                    `json:"repository_root,omitempty"`
+	Preview        gitrepo.RemoteTagDeletion `json:"preview"`
 }

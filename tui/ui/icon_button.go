@@ -143,7 +143,7 @@ var (
 	BroomIcon = ActionIcon{Text: "~", Nerd: "\U000f00e2"}
 	// MenuIcon opens the navigation; MoreIcon opens the other commands of
 	// what it stands beside.
-	MenuIcon = ActionIcon{Text: "☰", Nerd: "\ueb94"}
+	MenuIcon = ActionIcon{Text: "☰", Nerd: "\uf0c9"}
 	MoreIcon = ActionIcon{Text: "⋮", Nerd: "\uf142"}
 	// AddIcon adds a resource to a collection.
 	AddIcon = ActionIcon{Text: "+", Nerd: "\uf067"}
@@ -164,15 +164,15 @@ var (
 	// PinnedIcon identifies an explicit pin and offers to release it (nf-md-pin).
 	PinnedIcon = ActionIcon{Text: "Unpin", Nerd: "\U000f0403"}
 	// EditIcon identifies changes or an editable revision.
-	EditIcon = ActionIcon{Text: "*", Nerd: "\uea73"}
+	EditIcon = ActionIcon{Text: "*", Nerd: "\uf040"}
 	// InfoIcon marks information without a surrounding circle (nf-fa-info).
 	InfoIcon = ActionIcon{Nerd: "\uf129"}
 	// WarningIcon marks a warning that needs attention.
-	WarningIcon = ActionIcon{Text: "!", Nerd: "\uea6c"}
+	WarningIcon = ActionIcon{Text: "!", Nerd: "\uf071"}
 	// ErrorIcon marks a failed operation.
 	ErrorIcon = ActionIcon{Text: "x", Nerd: "\uf00d"}
-	// BugIcon marks Report a bug (codicon bug); plain text needs no mark.
-	BugIcon = ActionIcon{Nerd: "\ueaaf"}
+	// BugIcon marks Report a bug (nf-fa-bug); plain text needs no mark.
+	BugIcon = ActionIcon{Nerd: "\uf188"}
 )
 
 // Menu icons. A menu gives them to the rows that people look for most; the
@@ -189,28 +189,44 @@ var (
 	LightbulbIcon = ActionIcon{Nerd: "\uea61"}
 	// AskIcon asks Crude about something (nf-fa-comment).
 	AskIcon = ActionIcon{Nerd: "\uf075"}
-	// HistoryIcon opens earlier versions (nf-cod-history).
-	HistoryIcon = ActionIcon{Nerd: "\uea82"}
+	// HistoryIcon opens earlier versions (nf-fa-history).
+	HistoryIcon = ActionIcon{Nerd: "\uf1da"}
 	// CommitIcon is one commit, CompareIcon two versions side by side
 	// (nf-cod-git_commit, nf-cod-git_compare).
 	CommitIcon  = ActionIcon{Nerd: "\ueafc"}
 	CompareIcon = ActionIcon{Nerd: "\ueafd"}
-	// DiscardIcon puts the committed text back (nf-cod-discard).
-	DiscardIcon = ActionIcon{Nerd: "\ueae2"}
-	// PushIcon, PullIcon and FetchIcon move commits (nf-cod-repo_push,
-	// nf-cod-repo_pull, nf-cod-cloud_download).
-	PushIcon  = ActionIcon{Nerd: "\ueb41"}
-	PullIcon  = ActionIcon{Nerd: "\ueb40"}
-	FetchIcon = ActionIcon{Nerd: "\ueac2"}
+	// DiscardIcon puts the committed text back (nf-fa-undo).
+	DiscardIcon = ActionIcon{Nerd: "\uf0e2"}
+	// PushIcon, PullIcon and FetchIcon move commits (nf-fa-upload,
+	// nf-fa-download, nf-fa-cloud_arrow_down).
+	PushIcon  = ActionIcon{Nerd: "\uf093"}
+	PullIcon  = ActionIcon{Nerd: "\uf019"}
+	FetchIcon = ActionIcon{Nerd: "\uf0ed"}
 	// BranchIcon is the branch of every Git view (nf-oct-git_branch).
 	BranchIcon = ActionIcon{Nerd: "\uf418"}
-	// StashIcon puts changes away (nf-cod-archive).
-	StashIcon = ActionIcon{Nerd: "\uea98"}
+	// StashIcon puts changes away (nf-fa-box_archive).
+	StashIcon = ActionIcon{Nerd: "\uf187"}
 	// StarIcon marks a favorite (nf-cod-star_full), MergeIcon a merge
-	// (nf-cod-git_merge), and WebIcon a page of a server (nf-cod-globe).
+	// (nf-cod-git_merge), and WebIcon a page of a server (nf-fa-globe).
 	StarIcon  = ActionIcon{Text: "*", Nerd: "\ueb59"}
 	MergeIcon = ActionIcon{Nerd: "\ueafe"}
-	WebIcon   = ActionIcon{Nerd: "\ueb01"}
-	// PersonIcon shows who wrote something (nf-cod-account).
-	PersonIcon = ActionIcon{Nerd: "\ueb99"}
+	WebIcon   = ActionIcon{Nerd: "\uf0ac"}
+	// UnfoldIcon opens every folder or file of a list, and FoldIcon closes
+	// them (nf-md-unfold_more_horizontal, nf-md-unfold_less_horizontal).
+	UnfoldIcon = ActionIcon{Text: "Expand all", Nerd: "\U000f054f"}
+	FoldIcon   = ActionIcon{Text: "Collapse all", Nerd: "\U000f054e"}
+	// StageIcon puts a change in the next commit and UnstageIcon takes it out
+	// (nf-fa-plus, nf-fa-minus).
+	StageIcon   = ActionIcon{Nerd: "\uf067"}
+	UnstageIcon = ActionIcon{Nerd: "\uf068"}
+	// WriteIcon asks a model to write a text (nf-md-creation).
+	WriteIcon = ActionIcon{Nerd: "\U000f0674"}
+	// StopIcon ends what runs (nf-fa-stop).
+	StopIcon = ActionIcon{Nerd: "\uf04d"}
+	// TagIcon is a tag, and CloudIcon something on a server (nf-fa-tag,
+	// nf-fa-cloud).
+	TagIcon   = ActionIcon{Nerd: "\uf02b"}
+	CloudIcon = ActionIcon{Nerd: "\uf0c2"}
+	// PersonIcon shows who wrote something (nf-fa-user).
+	PersonIcon = ActionIcon{Nerd: "\uf007"}
 )

@@ -38,7 +38,7 @@ func TestGroupedChangesKeepExactChecksAcrossFoldAndRefresh(t *testing.T) {
 		t.Fatal("grouped list is not visible")
 	}
 	changeClick(host, r.X+changeCheckX+1, r.Y)
-	changeClick(host, r.X+changeTextX, r.Y)
+	changeClick(host, r.X+panel.allList.textX(), r.Y)
 	panel.SetAllChanges([]RepositoryChanges{groups[1], groups[0]}, "All changes", true)
 	host.MarkLayout()
 	if text := repaint(host, 52, 16); strings.Count(text, "same.txt") != 1 || !strings.Contains(text, "site-0000") {

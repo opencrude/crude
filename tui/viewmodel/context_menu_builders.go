@@ -9,7 +9,6 @@ import (
 	"crude/agent/sessiondb"
 	"crude/tui/screens/panelchrome"
 	"crude/types/conversation"
-	"crude/types/insight"
 	"crude/types/setting"
 
 	tea "charm.land/bubbletea/v2"
@@ -56,6 +55,15 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	ed := m.EditorState.Editor
 	diagnosticPosition := editor.Position{Line: ed.CursorLine(), Col: ed.CursorCol()}
 	if m.rootHost != nil {
+		if md := m.activeMarkdown(); md != nil && md.Live() != nil {
+			live := md.Live()
+			if rect, ok := m.screenRectOf(live.ID()); ok && rect.Contains(mouse.X, mouse.Y) && !ed.HasSelection() {
+				if off, valid := live.SourceOffsetAt(mouse.X-rect.X, mouse.Y-rect.Y); valid {
+					ed.PlaceCaret(off, false)
+					diagnosticPosition = editor.Position{Line: ed.CursorLine(), Col: ed.CursorCol()}
+				}
+			}
+		}
 		if rect, ok := m.screenRectOf(m.editor.screen.ID()); ok && rect.Contains(mouse.X, mouse.Y) {
 			x, y := mouse.X-rect.X-ed.PadL, mouse.Y-rect.Y
 			if hit, ok := ed.BlameAtPoint(x, y); ok {
@@ -71,6 +79,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	}
 	st := &ui.ContextMenuState{Title: "Editor"}
 	token := ed.ActionToken()
+	command := func(id ui.ActionID) func() { return m.editorMenuCommand(ed, token, id) }
 
 	ask := ui.ContextMenuItem{Label: "Ask Crude", Detail: ui.FormatShortcut(ui.AskCrudeKey), Action: func() { m.runAskCrude(askAttach, false, "") }}
 	crude := []ui.ContextMenuItem{
@@ -130,12 +139,8 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			m.runDetachedAsyncCmd(m.discardEditorChanges(ed))
 		}},
 	}
-	change = append(change, ui.ContextMenuItem{Label: "Format document", Detail: "Shift+Alt+F", Disabled: ed.ReadOnly(), Action: func() {
-		m.runDetachedAsyncCmd(m.requestActiveEditorFormat())
-	}})
-	selectionFormat := ui.ContextMenuItem{Label: "Format selection", Detail: m.menuShortcut("edit.formatSelection"), Disabled: ed.ReadOnly() || !ed.HasSelection(), Action: func() {
-		m.runDetachedAsyncCmd(m.runEditorAction(ed, token, "edit.formatSelection"))
-	}}
+	change = append(change, ui.ContextMenuItem{Label: "Format document", Detail: "Shift+Alt+F", Disabled: ed.ReadOnly(), Action: command("edit.format")})
+	selectionFormat := ui.ContextMenuItem{Label: "Format selection", Detail: m.menuShortcut("edit.formatSelection"), Disabled: ed.ReadOnly() || !ed.HasSelection(), Action: command("edit.formatSelection")}
 	if !selectionFormat.Disabled {
 		change = append(change, selectionFormat)
 	}
@@ -147,7 +152,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		if m.actionRegistry != nil {
 			item.Detail = ui.FormatShortcut(m.actionRegistry.HintFor(id))
 		}
-		item.Action = func() { m.runDetachedAsyncCmd(m.runEditorAction(ed, token, id)) }
+		item.Action = command(id)
 		if id == "edit.toggleComment" {
 			change = append(change, item)
 		} else {
@@ -170,45 +175,29 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	var code []ui.ContextMenuItem
 	if canRequest {
 		goTo = append(goTo, ui.ContextMenuItem{
-			Label: "Go to definition", Detail: "Alt+.", Action: func() {
-				m.runDetachedAsyncCmd(m.requestNavigationCmd(insight.LSPNavigationDefinition))
-			},
+			Label: "Go to definition", Detail: "Alt+.", Action: command("lsp.definition"),
 		})
 		code = append(code, ui.ContextMenuItem{
-			Label: "Find references", Detail: "Alt+;", Action: func() {
-				m.runDetachedAsyncCmd(m.requestNavigationCmd(insight.LSPNavigationReferences))
-			},
+			Label: "Find references", Detail: "Alt+;", Action: command("lsp.references"),
 		})
 		code = append(code, ui.ContextMenuItem{
-			Label: "Go to type definition", Detail: "Alt+T", Action: func() {
-				m.runDetachedAsyncCmd(m.requestNavigationCmd(insight.LSPNavigationTypeDefinition))
-			},
+			Label: "Go to type definition", Detail: "Alt+T", Action: command("lsp.typeDefinition"),
 		}, ui.ContextMenuItem{
-			Label: "Go to implementation", Detail: "Alt+M", Action: func() {
-				m.runDetachedAsyncCmd(m.requestNavigationCmd(insight.LSPNavigationImplementation))
-			},
+			Label: "Go to implementation", Detail: "Alt+M", Action: command("lsp.implementation"),
 		})
 		if hasLSP {
-			change = append([]ui.ContextMenuItem{{Label: "Rename symbol", Detail: "F2", Action: func() {
-				m.startRename()
-			}}}, change...)
+			change = append([]ui.ContextMenuItem{{Label: "Rename symbol", Detail: "F2", Action: command("lsp.rename")}}, change...)
 		}
 		code = append(code, ui.ContextMenuItem{
-			Label: "Parameter information", Detail: "Alt+I", Disabled: !hasLSP, Action: func() {
-				m.runDetachedAsyncCmd(m.requestSignatureHelpCmd())
-			},
+			Label: "Parameter information", Detail: "Alt+I", Disabled: !hasLSP, Action: command("lsp.signature"),
 		})
 		fix = append(fix, ui.ContextMenuItem{
-			Label: "Code actions", Mark: ui.LightbulbIcon.ForFont(nerd), Detail: ui.FormatShortcut(ui.CodeActionsChord), Action: func() {
-				m.runDetachedAsyncCmd(m.requestCodeActionsCmd())
-			},
+			Label: "Code actions", Mark: ui.LightbulbIcon.ForFont(nerd), Detail: ui.FormatShortcut(ui.CodeActionsChord), Action: command("lsp.codeActions"),
 		})
 	}
 	if len(diags) > 0 {
 		fix = append(fix, ui.ContextMenuItem{
-			Label: "Show diagnostics", Action: func() {
-				m.showDiagnosticAt(ed, factID, pos.Line, pos.Col)
-			},
+			Label: "Show diagnostics", Action: m.editorSourceMenu(ed, token, "editor.diagnostics", func() { m.showDiagnosticAt(ed, factID, pos.Line, pos.Col) }),
 		})
 	}
 	document = append(document, m.fileLanguageItem(ed))
@@ -226,22 +215,13 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		{Label: "Find and replace", Detail: "Ctrl+H", Action: func() {
 			m.openFindReplace(true)
 		}},
-		{Label: "Go to line", Detail: "Ctrl+G", Action: func() {
-			m.openGoToLine()
-		}},
+		{Label: "Go to line", Detail: "Ctrl+G", Action: command("edit.gotoLine")},
 	}
 	if hasLSP {
-		code = append(code, ui.ContextMenuItem{Label: "Show document outline", Detail: "Alt+O", Action: func() {
-			m.runDetachedAsyncCmd(m.requestDocumentSymbolsCmd())
-		}}, ui.ContextMenuItem{Label: "Show inlay hints", Detail: "Alt+J", Action: func() {
-			m.runDetachedAsyncCmd(m.openInlayInspectorCmd())
-		}})
+		code = append(code, ui.ContextMenuItem{Label: "Show document outline", Detail: "Alt+O", Action: command("lsp.outline")}, ui.ContextMenuItem{Label: "Show inlay hints", Detail: "Alt+J", Action: command("lsp.inlayInspect")})
 	}
 	if view := m.lsp.inlays[ed]; view != nil && view.hidden {
-		code = append(code, ui.ContextMenuItem{Label: "Enable inlay hints", Action: func() {
-			m.setInlayViewHidden(false)
-			m.runDetachedAsyncCmd(m.syncInlayHints())
-		}})
+		code = append(code, ui.ContextMenuItem{Label: "Enable inlay hints", Action: command("lsp.inlayShow")})
 	} else if view != nil {
 		code = append(code, ui.ContextMenuItem{Label: "Hide inlay hints", Action: func() {
 			m.setInlayViewHidden(true)

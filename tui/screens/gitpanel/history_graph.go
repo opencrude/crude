@@ -1,6 +1,8 @@
 package gitpanel
 
 import (
+	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -16,8 +18,85 @@ import (
 type graphSpan struct{ start, end int }
 type graphNode struct {
 	row, lane, left, right int
-	tracking, ref          string
-	sharedBoundary         bool
+	tracking               string
+	refs                   []refChip
+	// leads is the first commit of its state: the words are there, and the
+	// commits under it have the sign alone.
+	leads bool
+}
+
+// refChip is a name on a commit.
+type refChip struct {
+	name string
+	kind refKind
+	both bool // a branch that its server has at the same commit
+}
+
+type refKind uint8
+
+const (
+	refHead refKind = iota
+	refRemote
+	refTag
+)
+
+// refChips puts the branches first, then the branches of a server and the
+// tags. A branch and its copy on a server share one chip.
+func refChips(refs []string) []refChip {
+	var chips [3][]refChip
+	for _, ref := range refs {
+		if name, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+			chips[refHead] = append(chips[refHead], refChip{name: repositoryLabel(name), kind: refHead})
+		} else if name, ok := strings.CutPrefix(ref, "refs/tags/"); ok {
+			chips[refTag] = append(chips[refTag], refChip{name: repositoryLabel(name), kind: refTag})
+		}
+	}
+	for _, ref := range refs {
+		name, ok := strings.CutPrefix(ref, "refs/remotes/")
+		if !ok || strings.HasSuffix(name, "/HEAD") {
+			continue
+		}
+		_, branch, _ := strings.Cut(name, "/")
+		if i := slices.IndexFunc(chips[refHead], func(c refChip) bool { return c.name == repositoryLabel(branch) }); i >= 0 {
+			chips[refHead][i].both = true
+			continue
+		}
+		chips[refRemote] = append(chips[refRemote], refChip{name: repositoryLabel(name), kind: refRemote})
+	}
+	return slices.Concat(chips[refHead], chips[refRemote], chips[refTag])
+}
+
+// orderedRefs puts the open branch first and the branch that it follows next:
+// they show how far the server is, and the others give way to them.
+func (panel *Panel) orderedRefs(chips []refChip) []refChip {
+	if len(chips) < 2 {
+		return chips
+	}
+	rank := func(c refChip) int {
+		switch {
+		case c.kind == refHead && c.name == panel.snapshot.Branch:
+			return 0
+		case c.kind == refRemote && c.name == panel.snapshot.Upstream:
+			return 1
+		}
+		return 2
+	}
+	out := slices.Clone(chips)
+	slices.SortStableFunc(out, func(a, b refChip) int { return rank(a) - rank(b) })
+	return out
+}
+
+// text is the chip with its icon. Plain text tells the kinds apart by color.
+func (c refChip) text(nerd bool) string {
+	text := [...]ui.ActionIcon{refHead: ui.BranchIcon, refRemote: ui.CloudIcon, refTag: ui.TagIcon}[c.kind].Prefix(nerd, c.name)
+	if c.both && nerd {
+		text += " " + ui.CloudIcon.Nerd
+	}
+	return text
+}
+
+func (c refChip) role() ui.SemanticColor {
+	return [...]ui.SemanticColor{refHead: ui.ColorAccent2, refRemote: ui.ColorMuted, refTag: ui.ColorWarning}[c.kind]
 }
 
 // HistoryGraph keeps one interval per loaded parent edge, not a row-by-lane bitmap.
@@ -46,7 +125,7 @@ func PrepareHistoryGraph(entries []gitrepo.LogEntry) HistoryGraph {
 		g.lanes = append(g.lanes, nil)
 		return len(g.lanes) - 1
 	}
-	sharedSeen := false
+	seen := map[string]bool{}
 	for row, e := range entries {
 		incoming := active[e.Hash]
 		delete(active, e.Hash)
@@ -55,20 +134,8 @@ func PrepareHistoryGraph(entries []gitrepo.LogEntry) HistoryGraph {
 		}
 		sort.Ints(incoming)
 		lane := incoming[0]
-		n := graphNode{row: row, lane: lane, left: lane, right: incoming[len(incoming)-1], tracking: e.Tracking}
-		if e.Tracking == "shared" && !sharedSeen {
-			n.sharedBoundary = true
-			sharedSeen = true
-		}
-		for _, ref := range e.Refs {
-			if label, ok := strings.CutPrefix(ref, "refs/tags/"); ok {
-				n.ref = repositoryLabel(label)
-				break
-			}
-			if label, ok := strings.CutPrefix(ref, "refs/heads/"); ok && n.ref == "" {
-				n.ref = repositoryLabel(label)
-			}
-		}
+		n := graphNode{row: row, lane: lane, left: lane, right: incoming[len(incoming)-1], tracking: e.Tracking, refs: refChips(e.Refs), leads: !seen[e.Tracking]}
+		seen[e.Tracking] = true
 		continued := false
 		for _, parent := range e.Parents {
 			end, visible := position[parent]
@@ -181,6 +248,10 @@ func (panel *Panel) beginGraphPaint() {
 const (
 	historyAgeWidth    = len("Jan 2006")
 	historyAuthorWidth = 18
+	// minHistoryColumns is the least width with a column for the author.
+	minHistoryColumns = 72
+	// minSubjectCols is what the names on a commit leave to its subject.
+	minSubjectCols = 24
 )
 
 func (panel *Panel) paintHistoryRow(buf *surface.CellBuffer, x, y, width int, item ui.ListItem, state ui.ControlState, ctx ui.PaintContext, t *ui.TokenSet) {
@@ -204,16 +275,21 @@ func (panel *Panel) paintHistoryRow(buf *surface.CellBuffer, x, y, width int, it
 	label, short := "", ""
 	switch n.tracking {
 	case "local":
-		label, short, tile.Dot = "↑ Local", "↑", t.Color(ui.ColorSuccess)
+		label, short, tile.Dot = "Local ↑", "↑", t.Color(ui.ColorSuccess)
 	case "incoming":
-		label, short, tile.Dot = "↓ Incoming", "↓", t.Color(ui.ColorWarning)
+		label, short, tile.Dot = "Incoming ↓", "↓", t.Color(ui.ColorWarning)
 		tile.Hollow = true
 	case "shared":
-		if n.sharedBoundary || tile.Head || item.ID == panel.trackingTip {
+		// The name of the branch on the server says the same.
+		served := slices.ContainsFunc(n.refs, func(c refChip) bool { return c.both || c.kind == refRemote })
+		if !served && (n.leads || tile.Head || item.ID == panel.trackingTip) {
 			label, short = "Shared", ui.CheckIcon.ForFont(t.NerdFont())
 		}
 	}
-	if tile.Head && label == "" {
+	if !n.leads && short != "" && !tile.Head {
+		label = short
+	}
+	if tile.Head && label == "" && len(n.refs) == 0 {
 		label, short = "HEAD", ui.ActionIcon{Nerd: "\ue725", Text: "@"}.ForFont(t.NerdFont())
 	}
 	var picture *ui.Picture
@@ -230,13 +306,17 @@ func (panel *Panel) paintHistoryRow(buf *surface.CellBuffer, x, y, width int, it
 	// Keep subjects on one baseline. Fold the age, then the tracking label,
 	// before losing a readable subject. Only the graph uses the left gutter.
 	detail, gap := item.Detail, repositoryColumnGap
-	if commit, ok := item.Payload.(gitrepo.CommitSummary); ok && width >= minWideHistory {
-		// Room for columns: the author, the hash and the age line up.
+	columns := width >= minWideHistory || panel.details.shown && width >= minHistoryColumns
+	if commit, ok := item.Payload.(gitrepo.CommitSummary); ok && columns {
+		// Room for columns: the author and the age line up. The hash is with
+		// the details of the selected commit, or here when there are none.
 		age := strings.TrimSpace(strings.TrimPrefix(detail, commit.ShortHash))
 		end -= historyAgeWidth
 		buf.WriteString(end+historyAgeWidth-rendering.VisibleWidth(age), y, age, muted, fill, 0)
-		end -= gap + rendering.VisibleWidth(commit.ShortHash)
-		buf.WriteString(end, y, commit.ShortHash, muted, fill, 0)
+		if !panel.details.shown {
+			end -= gap + rendering.VisibleWidth(commit.ShortHash)
+			buf.WriteString(end, y, commit.ShortHash, muted, fill, 0)
+		}
 		end -= gap + historyAuthorWidth
 		buf.WriteString(end, y, rendering.TruncateVisual(repositoryLabel(commit.Author), historyAuthorWidth, "…"), muted, fill, 0)
 		end -= gap
@@ -263,7 +343,19 @@ func (panel *Panel) paintHistoryRow(buf *surface.CellBuffer, x, y, width int, it
 	}
 	suffix(detail, muted, 0, 8+rendering.VisibleWidth(label))
 	suffix(label, tile.Dot, cell.AttrBold, 3)
-	suffix(n.ref, t.Color(ui.ColorAccent2), cell.AttrBold, 22)
+	refs := panel.orderedRefs(n.refs)
+	for i, chip := range refs {
+		text := chip.text(t.NerdFont())
+		if room := end - col - minSubjectCols; rendering.VisibleWidth(text)+gap > room {
+			suffix(fmt.Sprintf("+%d", len(refs)-i), muted, 0, minSubjectCols)
+			break
+		}
+		role := t.Color(chip.role())
+		if state == ui.StateFocused {
+			role = ink
+		}
+		suffix(text, role, 0, minSubjectCols)
+	}
 	if col < end {
 		buf.WriteString(col, y, rendering.TruncateVisual(item.Label, end-col, "…"), ink, fill, 0)
 	}

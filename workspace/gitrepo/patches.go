@@ -47,9 +47,7 @@ func (s *Service) ExportPatch(ctx context.Context, area ChangeArea) ([]byte, err
 	} else if len(out) != 0 {
 		return nil, errors.New("resolve Git conflicts before exporting a patch")
 	}
-	args := []string{"diff", "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
-		"--src-prefix=a/", "--dst-prefix=b/", "--submodule=short", "--ignore-submodules=dirty", "--unified=3",
-		"--output-indicator-new=+", "--output-indicator-old=-", "--output-indicator-context= "}
+	args := patchDiffArgs()
 	var config []string
 	if area == AreaStaged {
 		args = append(args, "--cached")
@@ -70,6 +68,12 @@ func (s *Service) ExportPatch(ctx context.Context, area ChangeArea) ([]byte, err
 		config = disableGitNativeFilters(filters)
 	}
 	return gitNative(ctx, root, nil, config, append(args, "--")...)
+}
+
+func patchDiffArgs() []string {
+	return []string{"diff", "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
+		"--src-prefix=a/", "--dst-prefix=b/", "--submodule=short", "--ignore-submodules=dirty", "--unified=3",
+		"--output-indicator-new=+", "--output-indicator-old=-", "--output-indicator-context= "}
 }
 
 // CheckPatch verifies whether the selected working tree accepts a patch without

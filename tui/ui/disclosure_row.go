@@ -24,18 +24,23 @@ func (d DisclosureMark) Paint(buf *surface.CellBuffer, ox, oy int, tokens *Token
 	if d.W < DisclosureMarkWidth || d.H < 1 {
 		return
 	}
-	g := DefaultGlyphsFromTokens(tokens)
-	glyph := FirstRune(g.TreeCollapsed, '▸')
-	if d.Expanded {
-		glyph = FirstRune(g.TreeExpanded, '▾')
-	}
+	glyph := DisclosureGlyph(tokens, d.Expanded)
 	if d.Loading {
-		glyph = '…'
+		glyph = "…"
 	}
 	if state == StateHovered {
 		fg, bg = tokens.Color(ColorAccent), tokens.Color(ColorHover)
 	}
-	buf.WriteString(ox+d.X, oy+d.Y, string(glyph)+" ", fg, bg, 0)
+	buf.WriteString(ox+d.X, oy+d.Y, glyph+" ", fg, bg, 0)
+}
+
+// DisclosureGlyph is the tree mark of something open or closed.
+func DisclosureGlyph(tokens *TokenSet, open bool) string {
+	g := DefaultGlyphsFromTokens(tokens)
+	if open {
+		return string(FirstRune(g.TreeExpanded, '▾'))
+	}
+	return string(FirstRune(g.TreeCollapsed, '▸'))
 }
 
 // AccordionChevron is the mark that ends an accordion header or an

@@ -17,20 +17,18 @@ const (
 	actionFilePrefix = "gitreview.file." // and the gitdiff.Op
 )
 
-// The icons of the commands (codicons), and their words without a Nerd Font.
+// The icons of the commands, and their words without a Nerd Font.
 var (
-	previousIcon = ui.ActionIcon{Text: "↑", Nerd: "\ueaa1"}
-	nextIcon     = ui.ActionIcon{Text: "↓", Nerd: "\uea9a"}
-	splitIcon    = ui.ActionIcon{Text: "Split", Nerd: "\ueb56"}
-	unifiedIcon  = ui.ActionIcon{Text: "Unified", Nerd: "\ueb84"}
-	expandIcon   = ui.ActionIcon{Text: "Expand all", Nerd: "\ueb95"}
-	collapseIcon = ui.ActionIcon{Text: "Collapse all", Nerd: "\ueac5"}
-	refreshIcon  = ui.ActionIcon{Text: "Refresh", Nerd: "\ueb37"}
-	allIcon      = ui.ActionIcon{Text: "All changes", Nerd: "\ueb86"}
+	previousIcon = ui.ActionIcon{Text: "↑", Nerd: "\uf062"}
+	nextIcon     = ui.ActionIcon{Text: "↓", Nerd: "\uf063"}
+	splitIcon    = ui.ActionIcon{Text: "Split", Nerd: "\uf0db"}
+	unifiedIcon  = ui.ActionIcon{Text: "Unified", Nerd: "\uf036"}
+	refreshIcon  = ui.ActionIcon{Text: "Refresh", Nerd: "\uf021"}
+	allIcon      = ui.ActionIcon{Text: "All changes", Nerd: "\U000f0645"}
 
 	fileIcons = map[gitdiff.Op]ui.ActionIcon{
-		gitdiff.OpStage: {Nerd: "\uea60"}, gitdiff.OpUnstage: {Nerd: "\ueb3b"},
-		gitdiff.OpDiscard: {Nerd: "\ueae2"}, gitdiff.OpOpen: {Nerd: "\uea94"},
+		gitdiff.OpStage: ui.StageIcon, gitdiff.OpUnstage: ui.UnstageIcon,
+		gitdiff.OpDiscard: {Nerd: "\uf0e2"}, gitdiff.OpOpen: {Nerd: "\uf15c"},
 	}
 )
 
@@ -115,8 +113,8 @@ func (screen *Screen) commands() []command {
 	bar.next.SetGlyph(nextIcon.ForFont(nerd))
 	out = append(out, command{bar.previous, 4, true}, command{bar.next, 4, false})
 	if len(screen.document.Files()) > 1 {
-		bar.expand.SetGlyph(expandIcon.ForFont(nerd))
-		bar.collapse.SetGlyph(collapseIcon.ForFont(nerd))
+		bar.expand.SetGlyph(ui.UnfoldIcon.ForFont(nerd))
+		bar.collapse.SetGlyph(ui.FoldIcon.ForFont(nerd))
 		out = append(out, command{bar.expand, 6, true}, command{bar.collapse, 6, false})
 	}
 	icon, name := unifiedIcon, "Show one column (V)"

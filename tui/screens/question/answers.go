@@ -141,7 +141,7 @@ var _ ui.Component = (*focusGate)(nil)
 // directly below them is the last choice. Choice state rides the icon column
 // (single ○/●, multiple [ ]/[x]) while the shared list row colors carry the
 // highlight.
-func optionItems(item Item, choices []string) []ui.ListItem {
+func optionItems(tokens *ui.TokenSet, item Item, choices []string) []ui.ListItem {
 	if len(item.Options) == 0 {
 		return nil
 	}
@@ -155,7 +155,7 @@ func optionItems(item Item, choices []string) []ui.ListItem {
 		items = append(items, ui.ListItem{
 			ID:      id,
 			Label:   option,
-			Icon:    ui.ChoiceText(item.Multiple, chosen[id]),
+			Icon:    ui.ChoiceMark(tokens, item.Multiple, chosen[id]),
 			Active:  chosen[id],
 			Payload: id,
 		})

@@ -54,7 +54,7 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 		git = gitrepo.New(root)
 		// Discard's recovery owner is currently logical-root scoped. Do not
 		// substitute raw Git discard and lose its mandatory safety receipt.
-		if request.Method == coreprotocol.PreviewGitDiscard || request.Method == coreprotocol.DiscardGitReviewed || request.Method == coreprotocol.DiscardGitHunk || request.Method == coreprotocol.ResolveGitConflict {
+		if request.Method == coreprotocol.PreviewGitDiscard || request.Method == coreprotocol.DiscardGitReviewed || request.Method == coreprotocol.DiscardGitHunk || request.Method == coreprotocol.ResolveGitConflict || request.Method == coreprotocol.GitApplySimpleConflicts {
 			return func(context.Context) coreprotocol.Response {
 				return rpccall.Fault(request, "unavailable", "isolated Git discard requires an execution-root Local History adapter")
 			}, true
@@ -153,6 +153,21 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 			}
 			value, err := ws.DiscardGitHunkFor(ctx, git, in.Comparison, in.Hunk)
 			return coreprotocol.DiscardGitHunkResult{SafetyID: value}, err
+		})
+	case coreprotocol.GitPreviewSimpleConflicts, coreprotocol.GitApplySimpleConflicts:
+		history, docs := ws.LocalHistory, ws.LiveDocuments
+		return gitservice.Bind(request, func(ctx context.Context, in coreprotocol.GitSimpleConflictsRequest) (coreprotocol.GitSimpleConflictsResult, error) {
+			service, err := gitservice.ResolveRepository(ctx, git, in.RepositoryRoot, canSelectGit)
+			if err != nil {
+				return coreprotocol.GitSimpleConflictsResult{}, err
+			}
+			var result coreprotocol.GitSimpleConflictsResult
+			if request.Method == coreprotocol.GitPreviewSimpleConflicts {
+				result.View, err = service.PreviewSimpleConflicts(ctx)
+			} else {
+				result.View, err = service.ApplySimpleConflicts(ctx, history, docs.HistoryMutationGuard(), in.Reviewed)
+			}
+			return result, err
 		})
 	case coreprotocol.ResolveGitConflict:
 		return gitservice.Bind(request, func(ctx context.Context, in coreprotocol.ResolveGitConflictRequest) (coreprotocol.ResolveGitConflictResult, error) {
@@ -305,9 +320,9 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 
 func serviceMutation(method string) bool {
 	switch method {
-	case coreprotocol.GitApplyIgnore, coreprotocol.GitCreateShelf, coreprotocol.GitRestoreShelf, coreprotocol.GitRestoreSwitchChanges, coreprotocol.GitCreateRepository:
+	case coreprotocol.GitApplySimpleConflicts, coreprotocol.GitApplyIgnore, coreprotocol.GitCreateShelf, coreprotocol.GitRestoreShelf, coreprotocol.GitRestoreSwitchChanges, coreprotocol.GitCreateRepository:
 		return true
-	case coreprotocol.GitCommitReviewed, coreprotocol.GitApplyCommitAction, coreprotocol.GitSetPushURLReviewed, coreprotocol.GitPushTagReviewed:
+	case coreprotocol.GitCommitReviewed, coreprotocol.GitApplyCommitAction, coreprotocol.GitSetPushURLReviewed, coreprotocol.GitPushTagReviewed, coreprotocol.GitDeleteRemoteTag:
 		return true
 	case coreprotocol.GitCreateWorktree, coreprotocol.GitApplyWorktreeAction, coreprotocol.GitApplyRebasePlan, coreprotocol.GitExportPatch, coreprotocol.GitApplyPatch:
 		return true

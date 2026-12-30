@@ -671,15 +671,7 @@ func (s *Service) mutateReviewed(ctx context.Context, comparison Comparison, sta
 	if err := verify(); err != nil {
 		return err
 	}
-	// The state's index may be the shared cached value: change a copy.
-	copied := *state.idx
-	idx := &copied
-	entries := make([]*index.Entry, 0, len(idx.Entries)+1)
-	for _, entry := range idx.Entries {
-		if entry.Name != comparison.Path {
-			entries = append(entries, entry)
-		}
-	}
+	var replacement *index.Entry
 	text, mode, present, err := target()
 	if err != nil {
 		return err
@@ -705,7 +697,28 @@ func (s *Service) mutateReviewed(ctx context.Context, comparison Comparison, sta
 		// No stat data, exactly like `git reset`/read-tree entries: Git then
 		// compares content through its clean filter instead of trusting a
 		// size that describes the blob, not the checked-out file.
-		entries = append(entries, &index.Entry{Name: comparison.Path, Hash: hash, Mode: mode})
+		replacement = &index.Entry{Name: comparison.Path, Hash: hash, Mode: mode}
+	}
+	if err := prepareIndexEntry(lock, state.idx, comparison.Path, replacement); err != nil {
+		return err
+	}
+	return fileio.CommitAtomicFileChecked(lock.Name(), indexPath, verify)
+}
+
+// prepareIndexEntry writes the reviewed replacement to the held lock file.
+// All unmerged stages for this path leave the index together.
+func prepareIndexEntry(lock *os.File, source *index.Index, name string, replacement *index.Entry) error {
+	// The state's index may be the shared cached value: change a copy.
+	copied := *source
+	idx := &copied
+	entries := make([]*index.Entry, 0, len(idx.Entries)+1)
+	for _, entry := range idx.Entries {
+		if entry.Name != name {
+			entries = append(entries, entry)
+		}
+	}
+	if replacement != nil {
+		entries = append(entries, replacement)
 	}
 	idx.Entries, idx.Cache, idx.ResolveUndo, idx.EndOfIndexEntry = entries, nil, nil, nil
 	if err := index.NewEncoder(lock).Encode(idx); err != nil {
@@ -714,10 +727,7 @@ func (s *Service) mutateReviewed(ctx context.Context, comparison Comparison, sta
 	if err := lock.Sync(); err != nil {
 		return err
 	}
-	if err := lock.Close(); err != nil {
-		return err
-	}
-	return fileio.CommitAtomicFileChecked(lock.Name(), indexPath, verify)
+	return lock.Close()
 }
 
 func gitReviewIndexLock(repo *git.Repository) (*os.File, string, error) {

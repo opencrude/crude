@@ -208,7 +208,7 @@ func (m *App) editorGitMenu(ed *editor.Editor, token string, line int) *ui.Conte
 		}}),
 		m.editorGitItem(ed, token, "Compare with revision…", m.chooseGitFileRevision),
 		m.editorGitItem(ed, token, "Compare with branch or tag…", m.chooseGitFileRef),
-		m.withMenuIcon(ui.PersonIcon, ui.ContextMenuItem{Label: "Annotate with blame", Checked: ed.BlameShown(), Action: func() { m.toggleEditorBlame(ed) }}),
+		m.withMenuIcon(ui.PersonIcon, ui.ContextMenuItem{Label: "Annotate with blame", Checked: ed.BlameShown(), Action: m.editorMenuCommand(ed, token, "edit.blame")}),
 		m.withMenuIcon(ui.HistoryIcon, m.editorGitItem(ed, token, "File history", m.editorFileHistory)),
 	}
 	if hasSelection {
@@ -221,9 +221,9 @@ func (m *App) editorGitMenu(ed *editor.Editor, token string, line int) *ui.Conte
 		_, _, hasHunk := ed.GitHunkAtLine(line)
 		withHunks := len(ed.GitHunks()) > 0
 		file = append(file, ui.MenuGroup("Line changes",
-			ui.ContextMenuItem{Label: "Inspect change", Disabled: !hasHunk, Action: func() { m.inspectEditorChange(ed, line) }},
-			ui.ContextMenuItem{Label: "Next change", Disabled: !withHunks, Action: func() { m.jumpEditorChange(1) }},
-			ui.ContextMenuItem{Label: "Previous change", Disabled: !withHunks, Action: func() { m.jumpEditorChange(-1) }},
+			ui.ContextMenuItem{Label: "Inspect change", Disabled: !hasHunk, Action: m.editorSourceMenu(ed, token, "git.lineChanges", func() { m.inspectEditorChange(ed, line) })},
+			ui.ContextMenuItem{Label: "Next change", Disabled: !withHunks, Action: m.editorSourceMenu(ed, token, "git.lineChanges", func() { m.jumpEditorChange(1) })},
+			ui.ContextMenuItem{Label: "Previous change", Disabled: !withHunks, Action: m.editorSourceMenu(ed, token, "git.lineChanges", func() { m.jumpEditorChange(-1) })},
 		))
 	}
 	rollback := m.editorGitItem(ed, token, "Roll back changes…", func(target gitRefTarget, scope string) tea.Cmd {
@@ -239,13 +239,10 @@ func (m *App) editorGitMenu(ed *editor.Editor, token string, line int) *ui.Conte
 		m.Feedback.NotifyInfo("There are no unstaged changes to roll back.")
 		return nil
 	})
+	rollback.Action = m.editorSourceMenu(ed, token, "git.rollback", rollback.Action)
 	rollback.Disabled, rollback.Danger = !saved || !canDiscard, true
 	if hunk, _, ok := ed.GitHunkAtLine(ed.CursorLine()); ok && !ed.ReadOnly() {
-		file = append(file, m.withMenuIcon(ui.DiscardIcon, ui.ContextMenuItem{Label: "Roll back this change", Action: func() {
-			if ed.IsOpen() && ed.ActionToken() == token {
-				m.revertEditorHunk(ed, hunk)
-			}
-		}}))
+		file = append(file, m.withMenuIcon(ui.DiscardIcon, ui.ContextMenuItem{Label: "Roll back this change", Action: m.editorSourceMenu(ed, token, "git.rollback", func() { m.revertEditorHunk(ed, hunk) })}))
 	}
 	add(append(file, m.withMenuIcon(ui.DiscardIcon, rollback))...)
 	syncItem := func(icon ui.ActionIcon, op string) ui.ContextMenuItem {

@@ -357,6 +357,13 @@ leaves. Hover over an icon for its name. The
 Preview is the default. The toolbar, Alt+V (next view) and the palette's Markdown
 Preview, Markdown Side by Side and Markdown Source commands change one tab.
 
+- A command that needs the source opens it in the same tab before it runs.
+  This includes Go to Line, Git Blame, line changes and line history, code
+  navigation, rename, code actions, formatting and folding. A notebook shows
+  its JSON source. Other tabs, even another view of the same file, keep their
+  mode. Find, copy, zoom and the reader's own navigation stay in the reader.
+  A reader without a source view keeps its own shortcuts, such as Ctrl+G
+  for a page in a PDF.
 - Text that is still being written stays on screen. An SVG file that does not
   exist yet (`crude new.svg`) and an SVG tab that just gained a preview (its
   first Save, or a rename from another type) open Side by side when the setting

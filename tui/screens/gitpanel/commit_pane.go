@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"crude/tui/fileicons"
 	"crude/tui/ui"
 )
 
@@ -38,12 +39,6 @@ const (
 	ActionAmend = "gitpanel.amend"
 )
 
-// The icons of the two menus (nf-cod-history, nf-cod-settings_gear).
-var (
-	recentIcon  = ui.ActionIcon{Nerd: "\uea82"}
-	optionsIcon = ui.ActionIcon{Nerd: "\ueb51"}
-)
-
 func (panel *Panel) newCommitActions() {
 	panel.amend = ui.NewToggleButton(AmendID, "Amend", ActionAmend, panel.tokens)
 	panel.amend.SetCheckboxChrome(true)
@@ -51,9 +46,9 @@ func (panel *Panel) newCommitActions() {
 	panel.amend.SetSurfaceBackground(ui.ColorBg)
 	panel.commitPush = ui.NewButton(CommitPushID, "Commit and push…", ActionCommitPush)
 	panel.recent = ui.NewButton(CommitRecentID, "Recent", ActionCommitRecent)
-	panel.recent.SetIcon(recentIcon, 0)
+	panel.recent.SetIcon(ui.HistoryIcon, 0)
 	panel.options = ui.NewButton(CommitOptionsID, "Options", ActionCommitOptions)
-	panel.options.SetIcon(optionsIcon, 0)
+	panel.options.SetIcon(ui.ActionIcon{Nerd: fileicons.SettingsGear}, 0)
 	for _, button := range []*ui.Button{panel.commitPush, panel.recent, panel.options} {
 		button.SetVariant(ui.VariantSecondary)
 	}

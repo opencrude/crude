@@ -93,6 +93,14 @@ func TestGitWorktreeAndPatchService(t *testing.T) {
 	}
 	call(coreprotocol.GitExportPatch, export, nil, "does not exist")
 	assert(patchPath, string(payload))
+	chosen := filepath.Join(root, "chosen.patch")
+	call(coreprotocol.GitExportPatch, coreprotocol.GitExportPatchRequest{RepositoryRoot: root, Path: "chosen.patch", Changes: []gitrepo.Change{{Path: "file.txt", Area: gitrepo.AreaWorking}}}, nil, "")
+	if data, err := os.ReadFile(chosen); err != nil || !strings.Contains(string(data), "+after\n") {
+		t.Fatalf("patch of one file = %q, %v", data, err)
+	}
+	if err := os.Remove(chosen); err != nil {
+		t.Fatal(err)
+	}
 
 	write(file, "before\n")
 	var checked coreprotocol.GitCheckPatchResult

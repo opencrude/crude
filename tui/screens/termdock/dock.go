@@ -55,10 +55,10 @@ const (
 
 // Placement icons are shared by the dock and floating window title bars.
 var (
-	MoveToWindow = ui.ActionIcon{Text: "W", Nerd: "\U000f03cc"} // md-open_in_new
-	MoveToTab    = ui.ActionIcon{Text: "T", Nerd: "\U000f04e9"} // md-tab
+	MoveToWindow = ui.ActionIcon{Text: "W", Nerd: "\uf2d2"}     // fa-window_restore
+	MoveToTab    = ui.ActionIcon{Text: "T", Nerd: "\uf2d0"}     // fa-window_maximize
 	DockWindow   = ui.ActionIcon{Text: "D", Nerd: "\U000f10a9"} // md-dock_bottom
-	KillTerminal = ui.ActionIcon{Text: "X", Nerd: "\uf014"}     // fa-trash_can
+	KillTerminal = ui.ActionIcon{Text: "X", Nerd: "\uf1f8"}     // fa-trash
 )
 
 type headerAction struct {
@@ -475,7 +475,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if s.TerminalActive() {
 		// First what acts on this terminal, then the list of all terminals,
 		// then what moves or hides the panel, as in other editors.
-		glyphs := []headerAction{{id: shellterm.ActionClose, glyph: KillTerminal.ForFont(nerd)}, {id: "terminal.picker", glyph: ui.ActionIcon{Text: "=", Nerd: "\ueb94"}.ForFont(nerd)}, {id: ActionOpenAsTab, glyph: iconTab}, {id: shellterm.ActionPromote, glyph: iconFloat}, {id: ActionHide, glyph: iconHide}}
+		glyphs := []headerAction{{id: shellterm.ActionClose, glyph: KillTerminal.ForFont(nerd)}, {id: "terminal.picker", glyph: ui.ActionIcon{Text: "=", Nerd: ui.MenuIcon.Nerd}.ForFont(nerd)}, {id: ActionOpenAsTab, glyph: iconTab}, {id: shellterm.ActionPromote, glyph: iconFloat}, {id: ActionHide, glyph: iconHide}}
 		s.layoutHeader(ctx, r.W-pad, bodyY, glyphs)
 		s.tabs.SetRuleBleed(pad, r.W)
 		available := max(0, inner-s.header.Bounds().W-1)

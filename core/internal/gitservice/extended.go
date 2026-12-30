@@ -90,6 +90,24 @@ func prepareExtended(request coreprotocol.Request, git *gitrepo.Service, canSele
 			page, err := service.Log(ctx, in.Query)
 			return coreprotocol.GitLogResult{Page: page}, err
 		})
+	case coreprotocol.GitCompareWorkingTree:
+		return Bind(request, func(ctx context.Context, in coreprotocol.GitCommitRequest) (coreprotocol.GitCompareBranchesResult, error) {
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return coreprotocol.GitCompareBranchesResult{}, err
+			}
+			v, err := service.CompareWorkingTree(ctx, in.Commit)
+			return coreprotocol.GitCompareBranchesResult{Comparison: v}, err
+		})
+	case coreprotocol.GitSelectedPatch:
+		return Bind(request, func(ctx context.Context, in coreprotocol.GitSelectedPatchRequest) (coreprotocol.GitSelectedPatchResult, error) {
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return coreprotocol.GitSelectedPatchResult{}, err
+			}
+			patch, err := service.SelectedPatch(ctx, in.Changes)
+			return coreprotocol.GitSelectedPatchResult{Patch: patch}, err
+		})
 	case coreprotocol.GitCompareBranches:
 		return Bind(request, func(ctx context.Context, in coreprotocol.GitCompareBranchesRequest) (coreprotocol.GitCompareBranchesResult, error) {
 			service, err := resolve(ctx, in.RepositoryRoot)
@@ -125,6 +143,15 @@ func prepareExtended(request coreprotocol.Request, git *gitrepo.Service, canSele
 			}
 			names, err := service.CommitRefs(ctx, in.Commit)
 			return coreprotocol.GitCommitRefsResult{Names: names}, err
+		})
+	case coreprotocol.GitCommitOverview:
+		return Bind(request, func(ctx context.Context, in coreprotocol.GitCommitRequest) (coreprotocol.GitCommitOverviewResult, error) {
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return coreprotocol.GitCommitOverviewResult{}, err
+			}
+			view, err := service.CommitOverview(ctx, in.Commit)
+			return coreprotocol.GitCommitOverviewResult{Overview: view}, err
 		})
 	case coreprotocol.GitCommitPatch:
 		return Bind(request, func(ctx context.Context, in coreprotocol.GitCommitRequest) (coreprotocol.GitCommitPatchResult, error) {

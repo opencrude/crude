@@ -46,6 +46,7 @@ type Screen struct {
 	detail    *detailReader
 	intro     *ui.Label
 	actions   *ui.ActionBar
+	tokens    *ui.TokenSet
 }
 
 // New builds the tool setup screen for a reviewed project tool list.
@@ -54,7 +55,7 @@ func New(th *theme.Theme, review insight.ProjectToolReview) *Screen {
 		th = theme.DefaultDark()
 	}
 	tokens := ui.NewTokenSet(th)
-	s := &Screen{Base: ui.NewBase(ScreenID), byID: make(map[string]int), selected: make(map[string]bool)}
+	s := &Screen{Base: ui.NewBase(ScreenID), tokens: tokens, byID: make(map[string]int), selected: make(map[string]bool)}
 	for i, item := range review.Items {
 		s.items = append(s.items, insight.CloneProjectToolCandidate(item))
 		if _, duplicate := s.byID[item.ID]; duplicate || item.ID == "" {
@@ -102,10 +103,7 @@ func (s *Screen) rebuildRows() {
 	rows := make([]ui.ListItem, len(s.items))
 	for i, item := range s.items {
 		name := strings.Join(strings.Fields(valueOr(item.Package, item.Command)), " ")
-		prefix := "[ ]  "
-		if s.selected[item.ID] {
-			prefix = "[x]  "
-		}
+		prefix := ui.ChoiceMark(s.tokens, true, s.selected[item.ID]) + "  "
 		rows[i] = ui.ListItem{ID: item.ID, Label: prefix + name, Detail: strings.Join(item.Languages, ", "), Disabled: !s.selectable(item)}
 	}
 	s.list.SetItemsStable(rows)
@@ -187,6 +185,7 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	if tokens == nil {
 		return
 	}
+	s.tokens = tokens
 	s.intro.SetTokens(tokens)
 	s.list.SetTokens(tokens)
 	s.scrollbar.SetTokens(tokens)

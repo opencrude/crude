@@ -70,7 +70,7 @@ var pageIcons = map[Page]string{
 	PageSources:         "\uf126",     // branch
 	PageAcquisition:     "\uf019",     // download
 	"safety":            "\uf132",     // shield
-	"auto-review":       "\uf046",     // check in square
+	"auto-review":       "\uf14a",     // check in square
 	PageConnection:      "\uf0ac",     // globe
 	PageProxy:           "\uf0ec",     // exchange
 	"certificates":      "\uf0a3",     // certificate

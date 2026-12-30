@@ -574,7 +574,7 @@ func (m *App) configureHeaderScreen() {
 		nerdFont := panelchrome.NerdFont(m.Theme)
 		icon := "Remote"
 		if nerdFont {
-			icon = "\ueb3a"
+			icon = "\uf233"
 		}
 		left[0].Text = icon + " " + left[0].Text
 		right = append(right, health.signal(nerdFont))

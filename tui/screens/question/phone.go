@@ -156,7 +156,7 @@ func (s *Screen) phoneItems(item Item) []ui.ListItem {
 		items = append(items, ui.ListItem{ID: "title", Label: heading, Header: true})
 	}
 	items = append(items, ui.ListItem{ID: "question", Label: item.Question, Disabled: true})
-	options := optionItems(item, s.choices[s.index])
+	options := optionItems(s.tokens, item, s.choices[s.index])
 	for index := range options {
 		options[index].Icon = ui.ChoiceMark(s.tokens, item.Multiple, options[index].Active)
 	}

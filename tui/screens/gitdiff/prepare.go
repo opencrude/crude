@@ -39,6 +39,8 @@ type line struct {
 type pair struct {
 	old, new int
 	changed  bool
+	// lone is a change that has lines on one side only.
+	lone bool
 }
 
 // block is one display hunk: changes plus surrounding context.
@@ -438,7 +440,11 @@ func buildBlocks(hunks []textdiff.Hunk, beforeN, afterN int) []block {
 			for index := range hunk.NewLines {
 				b.lines = append(b.lines, line{kind: lineAdded, new: hunk.NewStart + index + 1})
 			}
+			first := len(b.pairs)
 			b.pairHunk(hunk)
+			for i := range b.pairs[first:] {
+				b.pairs[first+i].lone = len(hunk.OldLines) == 0 || len(hunk.NewLines) == 0
+			}
 			oldCursor += len(hunk.OldLines)
 			newCursor += len(hunk.NewLines)
 		}

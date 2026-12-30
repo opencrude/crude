@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
@@ -127,7 +129,7 @@ func (b *ToggleButton) Measure(ctx LayoutContext, cs Constraints) Size {
 		w += 2
 	}
 	if b.checkbox {
-		w += 4 // [ ] plus a separating space
+		w += CheckboxWidth(b.tokens) + 1
 	}
 	return cs.ClampSize(Size{W: w, H: 1})
 }
@@ -208,13 +210,20 @@ func (b *ToggleButton) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 	}
 	label := b.label
 	if b.checkbox {
-		label = checkboxMark(b.checked, b.mixed) + " " + label
+		label = checkboxLead(b.tokens, b.checked, b.mixed) + label
 	}
 	buf.WriteString(originX+r.X, originY+r.Y, rendering.TruncateVisual(label, r.W, ""), fg, bg, attr)
 }
 
-// CheckboxWidth is the width of one compact checkbox, without its label.
-const CheckboxWidth = 3
+// CheckboxWidth is the width of one compact checkbox, without its label: the
+// brackets of plain text, or an icon with a cell for the ink that a font draws
+// past its own.
+func CheckboxWidth(tokens *TokenSet) int {
+	if tokens.NerdFont() {
+		return 2
+	}
+	return 3
+}
 
 // paintTouch draws the toggle as a touch control in the touch button
 // dialect: the quiet raised fill while off, recessed while disabled, and
@@ -240,14 +249,19 @@ func (b *ToggleButton) paintTouch(buf *surface.CellBuffer, originX, originY int,
 	PaintTouchControl(buf, originX, originY, r, b.label, fill, ink, behind, attr)
 }
 
-func checkboxMark(checked, mixed bool) string {
+// checkboxMark is a check box: an empty frame, or a filled box with a check or
+// a dash for a partial selection.
+func checkboxMark(tokens *TokenSet, checked, mixed bool) string {
 	if mixed {
-		return "[-]"
+		return ActionIcon{Text: "[-]", Nerd: "\U000f0375"}.ForFont(tokens.NerdFont())
 	}
-	if checked {
-		return "[x]"
-	}
-	return "[ ]"
+	return ChoiceMark(tokens, true, checked)
+}
+
+// checkboxLead is a check box with the space before its label.
+func checkboxLead(tokens *TokenSet, checked, mixed bool) string {
+	mark := checkboxMark(tokens, checked, mixed)
+	return mark + strings.Repeat(" ", CheckboxWidth(tokens)+1-rendering.VisibleWidth(mark))
 }
 
 // RowCheckbox is an inline checkbox in a virtual row. Rect covers the
@@ -260,7 +274,7 @@ type RowCheckbox struct {
 
 // Paint draws the marker and its interaction state within the row's bounds.
 func (b RowCheckbox) Paint(buf *surface.CellBuffer, x, y int, tokens *TokenSet, bg cell.Color, role SemanticColor, state ControlState) {
-	if b.W < CheckboxWidth || b.H < 1 {
+	if b.W < CheckboxWidth(tokens) || b.H < 1 {
 		return
 	}
 	var attrs cell.Attrs
@@ -271,7 +285,7 @@ func (b RowCheckbox) Paint(buf *surface.CellBuffer, x, y int, tokens *TokenSet, 
 		bg = tokens.Color(ColorHover)
 	}
 	FillRect(buf, x, y, b.Rect, cell.BlankCell(bg))
-	buf.WriteString(x+b.X, y+b.Y, checkboxMark(b.Checked, b.Mixed), tokens.Color(role), bg, attrs)
+	buf.WriteString(x+b.X, y+b.Y, checkboxMark(tokens, b.Checked, b.Mixed), tokens.Color(role), bg, attrs)
 }
 
 func (b *ToggleButton) paintTrack(buf *surface.CellBuffer, x, y int, r Rect, state ControlState) {

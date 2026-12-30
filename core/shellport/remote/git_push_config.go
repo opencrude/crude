@@ -38,3 +38,15 @@ func (g gitService) PushTagReviewed(ctx context.Context, preview gitrepo.TagPush
 		RepositoryRoot: g.root, Preview: preview,
 	}, &coreprotocol.Empty{})
 }
+
+var _ shellport.GitRemoteTags = gitService{}
+
+func (g gitService) PreviewRemoteTagDelete(ctx context.Context, remote, tag string) (gitrepo.RemoteTagDeletion, error) {
+	var out coreprotocol.GitRemoteTagDeleteResult
+	err := g.callRemoteTransfer(ctx, coreprotocol.GitPreviewRemoteTagDelete, &coreprotocol.GitPreviewTagPushRequest{RepositoryRoot: g.root, Remote: remote, Tag: tag}, &out)
+	return out.Preview, err
+}
+
+func (g gitService) DeleteRemoteTag(ctx context.Context, reviewed gitrepo.RemoteTagDeletion) error {
+	return g.callRemoteTransfer(ctx, coreprotocol.GitDeleteRemoteTag, &coreprotocol.GitDeleteRemoteTagRequest{RepositoryRoot: g.root, Preview: reviewed}, &coreprotocol.Empty{})
+}

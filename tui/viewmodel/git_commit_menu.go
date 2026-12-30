@@ -51,6 +51,7 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 	}
 	look = append(look,
 		m.withMenuIcon(ui.CompareIcon, ui.ContextMenuItem{Label: "Compare with revision…", Action: run(func() { m.promptGitCommitComparison(target, snapshot, commit.Hash) })}),
+		ui.ContextMenuItem{Label: "Compare with files on disk", Action: run(func() { m.runDetachedAsyncCmd(m.compareGitCommitWithDisk(snapshot, commit)) })},
 		m.withMenuIcon(ui.WebIcon, ui.ContextMenuItem{Label: "Open on the web…", Action: run(func() { m.runDetachedAsyncCmd(m.openGitCommitOnWeb(target, snapshot, commit)) })}),
 	)
 	add(look...)
@@ -248,8 +249,10 @@ func gitPatchFileName(commit gitrepo.CommitSummary) string {
 	if name == "" {
 		name = gitRefCommitDetail(commit.Hash)
 	}
-	return name + ".patch"
+	return gitPatchFile(name)
 }
+
+func gitPatchFile(name string) string { return name + ".patch" }
 
 // ---- push up to a commit ----------------------------------------------------
 

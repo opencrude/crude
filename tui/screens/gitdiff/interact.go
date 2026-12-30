@@ -150,9 +150,15 @@ func (document *Document) hunkLayout(fileIndex, blockIndex, width int) []headerA
 func (document *Document) hunkActions(fileIndex, blockIndex int) []headerAction {
 	var actions []headerAction
 	for _, candidate := range []headerAction{{op: OpStageHunk, label: "Stage hunk"}, {op: OpUnstageHunk, label: "Unstage hunk"}, {op: OpDiscardHunk, label: "Discard hunk"}} {
-		if document.hunkAllowed(fileIndex, candidate.op) {
-			actions = append(actions, document.scopeAction(candidate, fileIndex, blockIndex))
+		if !document.hunkAllowed(fileIndex, candidate.op) {
+			continue
 		}
+		action := document.scopeAction(candidate, fileIndex, blockIndex)
+		// The check boxes of the changes say it; the selected lines have none.
+		if document.checks() && (action.op == OpStageHunk || action.op == OpUnstageHunk) {
+			continue
+		}
+		actions = append(actions, action)
 	}
 	return actions
 }

@@ -191,6 +191,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.git.panel != nil && m.git.panel.TakeHistoryPageRequest() {
 		command = tea.Batch(command, m.readGitLog(true))
 	}
+	command = tea.Batch(command, m.drainGitCommitDetails())
 	if m.tree.reveal != nil && !m.treeRevealCurrent(m.tree.reveal) {
 		m.cancelTreeReveal()
 	}
@@ -837,7 +838,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if ed := m.EditorState.Editor; ed != nil && msg.TargetID == "editor:"+m.EditorState.ActiveView {
 				switch msg.Action {
 				case "editor-position":
-					m.openGoToLine()
+					cmd, _ := m.runEditorContextAction("edit.gotoLine")
+					return m, cmd
 				case "editor-problems":
 					m.toggleWorkspacePanel(termdock.PanelProblems)
 				case "editor-blame":
@@ -1429,8 +1431,14 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyGitLogResult(msg)
 	case gitLogAuthorsMsg:
 		m.applyGitLogAuthors(msg)
+	case gitCommitDetailsMsg:
+		cmds = append(cmds, m.applyGitCommitDetails(msg))
 	case gitCommitRefsMsg:
 		m.applyGitCommitRefs(msg)
+	case gitPatchReadMsg:
+		m.applyGitPatchRead(msg)
+	case gitSimpleConflictsMsg:
+		cmds = append(cmds, m.applyGitSimpleConflicts(msg))
 	case gitReadMsg:
 		cmds = append(cmds, m.applyGitRead(msg))
 	case gitCommitActionPreviewMsg:

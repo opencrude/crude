@@ -129,7 +129,7 @@ func newGlyphs(nerd bool) glyphs {
 		corners: [9]string{"┌", "┬", "┐", "├", "┼", "┤", "└", "┴", "┘"},
 	}
 	if nerd {
-		g.taskOpen, g.taskDone = "", ""
+		g.taskOpen, g.taskDone = "\U000f0131", "\U000f0132" // the check boxes of ui
 		g.image = ""
 		g.alertIcons = true
 		g.link = ""

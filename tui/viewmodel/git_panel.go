@@ -753,7 +753,9 @@ func (m *App) applyGitEvidence(msg gitEvidenceMsg) {
 		view.screen.SetError(errors.New(gitReason(msg.err)))
 		return
 	}
-	if view.revisions != nil {
+	if view.commitFile.Hash != "" {
+		view.screen.ShowCommitFile(view.commitFile, msg.files)
+	} else if view.revisions != nil {
 		view.screen.ShowRevisionFile(view.revisionLabel(), msg.files)
 	} else {
 		view.screen.ShowCommit(msg.evidence, msg.files)
@@ -915,6 +917,21 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 	case gitpanel.ActionOpenCommit:
 		if commit, ok := action.Payload.(gitrepo.CommitSummary); ok {
 			return m.openGitCommitReview(commit), true
+		}
+		return nil, true
+	case gitpanel.ActionCommitFile:
+		if intent, ok := action.Payload.(gitpanel.CommitFileIntent); ok {
+			return m.openGitCommitFile(intent, false), true
+		}
+		return nil, true
+	case gitpanel.ActionCommitDetailsMenu:
+		if commit, ok := action.Payload.(gitrepo.CommitSummary); ok && commit.Hash != "" {
+			return m.openGitControlMenu(gitpanel.CommitMoreID, m.gitCommitMenu(commit)), true
+		}
+		return nil, true
+	case gitpanel.ActionCommitFileMenu:
+		if row, ok := action.Payload.(ui.ListItem); ok {
+			return m.openListRowMenu(m.git.panel.CommitFileRows(), row.ID, m.gitCommitFileMenu(row)), true
 		}
 		return nil, true
 	case gitpanel.ActionCheckout:

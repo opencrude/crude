@@ -8,11 +8,6 @@ import (
 	"crude/workspace"
 )
 
-// startRename arms rename mode in the LSP popup state.
-func (m *App) startRename() {
-	_, _ = m.startRenameCmd(), 0
-}
-
 func renameReviewRequest(msg lspRenameResultMsg) reviewedEditDialogRequest {
 	return reviewedEditDialogRequest{
 		owner: msg.owner, revision: msg.revision, generation: msg.generation,

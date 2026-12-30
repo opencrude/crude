@@ -32,7 +32,7 @@ var modelIcons = [...]ActionIcon{
 	{Text: "Video", Nerd: "\uf03d"},    // nf-fa-video_camera
 	{Text: "Audio", Nerd: "\uf001"},    // nf-fa-music
 	{Text: "Tools", Nerd: "\uf0ad"},    // nf-fa-wrench
-	{Text: "Decision", Nerd: "\ueab3"}, // nf-cod-checklist
+	{Text: "Decision", Nerd: "\uf0ae"}, // nf-fa-tasks
 }
 
 var compactModelLabels = [...]string{"Img", "PDF", "Vid", "Aud", "Tool", "Dec"}

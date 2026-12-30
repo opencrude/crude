@@ -204,8 +204,8 @@ func (m *App) toggleNotebookSource() bool {
 }
 
 // dispatchNotebookKey handles a key while a notebook tab shows its cells.
-// Save and the view switch keep their editor bindings; every other key goes
-// to the notebook, which runs Jupyter's command and edit modes.
+// After file commands, the notebook owns its command and edit modes.
+// Save and the view switch keep their editor bindings.
 func (m *App) dispatchNotebookKey(nb *notebookview.Screen, msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.findKey(msg) {
 		return m, nil

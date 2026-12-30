@@ -64,7 +64,7 @@ func (r *rowIndex) At(index int) row {
 		out.old, out.new, out.lk = l.old, l.new, l.kind
 	case s.pairs != nil:
 		p := s.pairs[offset]
-		out.old, out.new, out.lk = p.old, p.new, lineContext
+		out.old, out.new, out.lk, out.lone = p.old, p.new, lineContext, p.lone
 		if p.changed {
 			out.lk = lineAdded
 		}

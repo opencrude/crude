@@ -44,8 +44,14 @@ fill. The shared `ui.FormField` painter owns this rule for every consumer.
 | Text command links | `ui.ActionLink` keeps enabled labels underlined at rest, on hover and on focus. Panel links use `VariantSecondary` (`ColorAccent2`), matching Problems. Focus adds the shared selection fill and bold ink; disabled links stay muted and do not activate. New command links use this control, not a local underline or bracket wrapper. |
 
 A text button is `[ label ]` with every font. The brackets are quieter than the
-label. Do not replace them with filled or rounded shapes on the desktop, and do
-not draw a checkbox as an icon there.
+label. Do not replace them with filled or rounded shapes on the desktop. A
+button that is only an icon has no brackets: its hover fill and its tooltip say
+that it is a button.
+
+A check box is an icon where the font has it, and `[ ]`, `[x]` or `[-]` where it
+does not. `ui.CheckboxWidth` is its room; never assume three columns. Choose
+filled icons. An outline is only for the empty state of a filled icon, such as a
+check box without its check.
 
 Use the shared `ui.ActionSpans` for fitted header and footer actions, `ui.RailButton`
 for the multi-row rail, `ui.Breadcrumbs` for navigable form titles, and
@@ -121,7 +127,7 @@ on the first row and look like a second selected row.
 | Command palette list | sectioned VirtualList |
 | File tree | `ui.Tree` via `shelltree` |
 | Activity lists (Workspaces / Agents / Remotes) | `ui.VirtualList` via `activitylist`. Resources may supply a secondary line; workspace paths sit under their names in theme-muted ink, with no blank separators. Keep the leading padding clear. The open destination uses an accent icon; other destination icons are muted. A plain or status-only row uses `TokenSet.ResourceLabel` instead. Keyboard focus uses bold type, not a stripe, underline or permanent fill. Command rows keep a theme-derived `ColorSubPaneBg` idle fill and share the sidebar focus/hover palette. The launcher's `ui.ProgressRule` sits beneath search, with loading motion on the Host clock and no loading-text row. Agents is an accordion of titled sections in the same list control: a header row (bold title, quiet rule, count, end chevron) above a body that scrolls on its own with its own `ScrollbarControl`. Rows and inline bodies start at the title's column; no column is reserved for a chevron. A row that folds a family ends its count badge with the same chevron, and the badge and chevron are one touch target before the detail column. Trees with nested levels (Files, Problems, Find in Files, Git changes, diff files) keep their leading tree disclosure, which marks the depth. The last open body takes the spare height, including inline forms. Collapsed headers stay above or below open bodies in order. Terminals and Git live in the workspace dock, never in the activity rail. |
-| Git change list | `gitpanel` grouped list with shared `RowCheckbox` controls for files and tri-state section headers. A shared checkbox `ToggleButton` selects all files eligible for staging; Stage N / Unstage N buttons act on the checked sets; without checks Stage all N takes every unstaged file, and Unstage does not show. Row buttons stage, unstage or discard the row under the pointer or the cursor. Every button at the right of a pane ends on one column (`actionEnd`): the status row, the message, the list toolbar and the rows, and the file and hunk headers of the diff. A blank column keeps them clear of the scrollbar, and they stay there without one. **Commit** is the only primary action. `gitdiff.PaintPath` shows a file as icon, name and quiet folder in every list of changes. The files and the commit half share a `SplitDivider` when both fit. Click or Enter opens a main-area `gitdiff.Document` review (sticky headers, folded gaps, unified/split). |
+| Git change list | `gitpanel` grouped list with shared `RowCheckbox` controls for files and tri-state section headers. A shared checkbox `ToggleButton` selects all files eligible for staging; Stage N / Unstage N buttons act on the checked sets; without checks Stage all N takes every unstaged file, and Unstage does not show. Row buttons (plus, minus and an arrow back, or words without a Nerd Font) stage, unstage or discard the row under the pointer or the cursor. Every button at the right of a pane ends on one column (`actionEnd`): the status row, the message, the list toolbar and the rows, and the file and hunk headers of the diff. A blank column keeps them clear of the scrollbar, and they stay there without one. **Commit** is the only primary action. `gitdiff.PaintPath` shows a file as icon, name and quiet folder in every list of changes. The files and the commit half share a `SplitDivider` when both fit. Click or Enter opens a main-area `gitdiff.Document` review (sticky headers, folded gaps, unified/split). In the review each run of changed lines has a `RowCheckbox` that says whether it is staged. The line numbers of a split stand beside the middle, and the fill of a change crosses it (`flow.go`). |
 | Git repositories | `gitpanel` uses a native `VirtualList` with a scrollbar. The exact worktree root identifies a row. The displayed repository is independent of browsing focus. The visible list refreshes from the workspace Git catalog without taking focus or selecting a repository. |
 | Message list | ✅ `chatprojection.Renderer` export; `shellchat` paints message-level `ui.VirtualList`; all rows native `PaintLine` (markdown/thinking bridged at render time via `BridgeAnsiLine`); main `ScrollbarControl` |
 | Context menu | `ui.ContextMenuState` in a WindowFrame with the shared List and ScrollbarControl. See [context menu hierarchy](#context-menu-hierarchy). |
@@ -341,7 +347,8 @@ or when they would crowd out the name.
 Words in a dense document, such as the hunk actions of a diff, use
 `RowButton.Bare`: no brackets, muted ink, and the color of the action under the
 pointer. `RowButton.Current` gives the words at the reading position full ink.
-Every other button keeps its brackets.
+`RowButton.Icon` shows an icon in place of the label; the owner of the row shows
+the label as the tooltip. Every other button keeps its brackets.
 
 Compact header actions use `ui.IconButton`: native Button activation and
 focus, one hover fill (`ColorHover`), and the accessible label as the tooltip.

@@ -212,11 +212,18 @@ func (m *App) promptGitHostPath(target gitRefTarget, title, prompt, initial stri
 		if !m.gitRefTargetCurrent(target) {
 			return errors.New("the repository changed. Open Git repositories and try again")
 		}
-		if strings.TrimSpace(value) == "" || strings.IndexFunc(value, unicode.IsControl) >= 0 {
-			return errors.New("enter a path relative to the workspace")
+		if err := checkGitHostPath(value); err != nil {
+			return err
 		}
 		return submit(value)
 	})
+}
+
+func checkGitHostPath(value string) error {
+	if strings.TrimSpace(value) == "" || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+		return errors.New("enter a path relative to the workspace")
+	}
+	return nil
 }
 
 func (m *App) confirmGitPatchApply(msg gitWorktreeActionMsg) {

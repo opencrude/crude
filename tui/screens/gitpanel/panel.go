@@ -191,6 +191,7 @@ type Panel struct {
 	history          *ui.List
 	historyBox       *selectList
 	historyBar       *ui.ScrollbarControl
+	details          *commitDetails // of the selected commit, beside a wide log
 	branches         *ui.List
 	branchesBox      *selectList
 	focus            func(ui.ComponentID) bool
@@ -215,6 +216,7 @@ type Panel struct {
 	remoteErr        string
 	statusStale      bool
 	dockHeaderInset  int
+	finger           bool           // laid out for touch (Layout)
 	wide             bool           // the commit half fits beside the files
 	sideWidth        int            // space for the branch and form on a sideways phone
 	formScroll       ui.ScrollModel // whole controls, when the keyboard leaves only one or two
@@ -307,6 +309,7 @@ func New(th *theme.Theme) *Panel {
 			panel.requestHistoryPage()
 		}
 	})
+	panel.details = newCommitDetails(panel)
 	panel.branches = ui.NewList(BranchesID, tokens)
 	panel.branches.SetActivateAction(ActionBranchMenu)
 	panel.branches.SetMarkStyle(ui.RowChecksOnSelection)
@@ -369,6 +372,7 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 	panel.logSearch.SetTokens(tokens)
 	panel.logSearch.SetPrompt(ui.SearchGlyphEnd(tokens))
 	panel.historyBar.SetTokens(tokens)
+	panel.details.setTokens(tokens)
 	panel.formBar.SetTokens(tokens)
 	panel.branches.SetTokens(tokens)
 	panel.syncCommit()
@@ -781,6 +785,9 @@ func (panel *Panel) SetLog(entries []gitrepo.LogEntry, graph HistoryGraph, label
 	panel.logEntries, panel.graph, panel.logLabel = entries, graph, label
 	if !appendRows {
 		panel.syncHistory()
+		if len(entries) == 0 {
+			panel.ResetCommitDetails() // no row is the commit beside the log
+		}
 		return
 	}
 	now := time.Now()
@@ -859,7 +866,7 @@ func (panel *Panel) syncHistory() {
 		}
 		rows = append(rows, ui.ListItem{ID: "empty", Label: label, Disabled: true})
 		if panel.logFiltersOn > 0 && panel.logLabel != "" && !panel.logLoading && panel.logError == nil {
-			rows = append(rows, ui.ListItem{ID: clearFiltersRow, Label: "Clear the filters"})
+			rows = append(rows, ui.ListItem{ID: clearFiltersRow, Label: "Clear the filters", Command: true})
 		}
 	}
 	if query := panel.logSearch.Value(); query != panel.historyQuery {
@@ -1075,6 +1082,7 @@ func (panel *Panel) syncStatusButtons() {
 		push = fmt.Sprintf("Push ↑%d", snapshot.Ahead)
 	}
 	panel.push.SetLabel(push)
+	panel.iconActions()
 	panel.push.SetDisabled(blocked || snapshot.Operation != "" || (snapshot.Upstream != "" && snapshot.Ahead == 0))
 	panel.fetch.SetDisabled(blocked)
 	conflicts := len(snapshot.ConflictedPaths())
@@ -1085,6 +1093,28 @@ func (panel *Panel) syncStatusButtons() {
 	panel.complete.SetLabel(strings.Fields(operationVerb(snapshot.Operation, true))[0])
 	panel.complete.SetDisabled(blocked || conflicts > 0)
 	panel.abort.SetDisabled(blocked)
+}
+
+// iconActions shows what moves commits, and what writes a message, as icons
+// for a mouse. A finger has no tooltip and keeps the words, and so does a
+// branch that its server does not have yet.
+func (panel *Panel) iconActions() {
+	s := &panel.snapshot
+	pull, push := ui.PullIcon, ui.PushIcon
+	if s.Upstream == "" {
+		push = ui.ActionIcon{}
+	}
+	fetch, write := ui.FetchIcon, ui.WriteIcon
+	if panel.writing {
+		write = ui.StopIcon
+	}
+	if panel.finger {
+		fetch, pull, push, write = ui.ActionIcon{}, ui.ActionIcon{}, ui.ActionIcon{}, ui.ActionIcon{}
+	}
+	panel.fetch.SetIcon(fetch, 0)
+	panel.pull.SetIcon(pull, s.Behind)
+	panel.push.SetIcon(push, s.Ahead)
+	panel.generate.SetIcon(write, 0)
 }
 
 // operationVerb names the operation for its status (Merging) or its
@@ -1262,6 +1292,7 @@ func (panel *Panel) Children() []ui.Component {
 	case ModeHistory:
 		add(panel.historyFilterRow()...)
 		add(panel.historyBox, panel.historyBar)
+		add(panel.details.children()...)
 	case ModeBranches:
 		add(panel.branchesBox)
 	case ModeRepositories:
@@ -1373,6 +1404,10 @@ const phoneFormCols = 38
 func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	panel.SetBounds(bounds)
 	width, height := bounds.W, bounds.H
+	if panel.finger != ctx.Touch {
+		panel.finger = ctx.Touch
+		panel.iconActions()
+	}
 	hide := func(components ...ui.Component) {
 		for _, component := range components {
 			component.Layout(ctx, ui.Rect{})
@@ -1395,6 +1430,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	}
 	if !panel.HistoryVisible() {
 		hide(panel.historyBox, panel.historyBar)
+		panel.details.hide(ctx)
 	}
 	if panel.mode != ModeRepositories {
 		hide(panel.repos)
@@ -1666,6 +1702,11 @@ func (panel *Panel) layoutHistory(ctx ui.LayoutContext, area, search ui.Rect, fi
 		y++
 	}
 	listH := max(0, height-y)
+	log := panel.details.layout(ctx, ui.Rect{X: contentX, Y: y, W: leftW, H: listH})
+	leftW = log.W
+	// Beside its files a commit only has to be selected. Enter, or a click on
+	// the selected one, opens all of them.
+	panel.historyBox.singleClick = !panel.details.shown
 	barW := 0
 	if panel.historyBar.NeededForViewport(listH) {
 		barW = ui.ScrollbarWidth
@@ -1703,6 +1744,7 @@ func (panel *Panel) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.
 		buf.WriteString(x+row.X, y+row.Y, rendering.TruncateVisual("All files are staged", row.W, "…"), tokens.Color(ui.ColorMuted), bg, 0)
 	}
 	panel.selectionHeader().Paint(buf, x, y, panel.selectionRow, tokens)
+	panel.details.paint(buf, x, y)
 	panel.paintStatus(buf, x, y)
 }
 
@@ -1965,7 +2007,7 @@ func (panel *Panel) cycleFocus(direction int) {
 		add(files...)
 	case ModeHistory:
 		add(panel.historyFilterRow()...)
-		add(panel.historyBox)
+		add(panel.historyBox, panel.details.box, panel.details.note.Reader().TextArea())
 	case ModeRepositories:
 		order = panel.repos.appendFocusOrder(order)
 	default:
@@ -2091,7 +2133,7 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 		}
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: action.ID, Payload: root}}
 	case ui.ActionSplitResize:
-		if resize, ok := action.Payload.(ui.SplitResize); ok && resize.ID == DividerID {
+		if resize, ok := action.Payload.(ui.SplitResize); ok && (resize.ID == DividerID || resize.ID == CommitDividerID || resize.ID == commitRuleID) {
 			return result
 		}
 		return ui.EventResult{Action: &action}
@@ -2137,6 +2179,14 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 	case ActionReview:
 		key, _ := action.Payload.(string)
 		result.Action = &ui.Action{ID: ActionReview, Payload: key}
+		return result
+	}
+	if action.ID == ActionCommitDetailsMenu {
+		result.Action = &ui.Action{ID: action.ID, Payload: panel.details.commit}
+		return result
+	}
+	if next, handled := panel.details.handle(action); handled {
+		result.Action = next
 		return result
 	}
 	if action.ID == ActionOpenCommit {

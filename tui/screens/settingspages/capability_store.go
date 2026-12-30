@@ -420,7 +420,7 @@ func wrapFacts(text string, width int) []string {
 }
 
 func (c *capabilityCatalog) measureCards(ctx ui.LayoutContext, width int) {
-	g := ui.ResourceGutters(width, true, c.store.Marks(), ctx.Compact && !ctx.Touch)
+	g := ui.ResourceGutters(c.tokens, width, true, c.store.Marks(), ctx.Compact && !ctx.Touch)
 	width = max(1, width-g.Left-g.Right)
 	if c.cardW == width && c.touchRows == c.owner.finger {
 		return

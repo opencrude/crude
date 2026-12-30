@@ -227,7 +227,7 @@ func TestErrandUsageMenuAlignsPinAndAccountColumns(t *testing.T) {
 				return -1
 			}
 			left := column("Open workspace Errand")
-			if column("OAuth usage") != left || column("Home") != left || column("Work") != left ||
+			if column("Account usage") != left || column("Home") != left || column("Work") != left ||
 				column("96% left")+1 != column("7% left") {
 				t.Fatalf("misaligned usage menu at %v:\n%s", size, text)
 			}

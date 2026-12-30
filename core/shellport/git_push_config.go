@@ -15,3 +15,11 @@ type GitPushConfig interface {
 }
 
 var _ GitPushConfig = (*gitrepo.Service)(nil)
+
+// GitRemoteTags reviews and deletes a single remote tag, not its local copy.
+type GitRemoteTags interface {
+	PreviewRemoteTagDelete(ctx context.Context, remote, tag string) (gitrepo.RemoteTagDeletion, error)
+	DeleteRemoteTag(ctx context.Context, reviewed gitrepo.RemoteTagDeletion) error
+}
+
+var _ GitRemoteTags = (*gitrepo.Service)(nil)

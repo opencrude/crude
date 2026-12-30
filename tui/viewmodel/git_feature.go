@@ -38,6 +38,7 @@ type gitFeature struct {
 	repositoryGen          uint64
 	repositoryCatalog      gitRepositoryCatalog
 	log                    gitLogState
+	details                gitCommitDetailsState
 	groupGen               uint64
 	rebasePlanSeq          uint64
 	branchFavorites        gitBranchFavorites
