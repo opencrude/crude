@@ -235,8 +235,8 @@ func (m *Model) voiceOptions(choice voice.Choice, model string) []ui.FormOption 
 }
 
 // voiceRouteFields are the account, model, voice, style and speed of one
-// voice job. The rows after the account show what Automatic uses until the
-// person chooses.
+// voice job. An Automatic job is one row: the others appear when the person
+// chooses an account, or when the settings already hold a choice.
 func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.VoiceRoute) []*ui.FieldState {
 	now := time.Now()
 	offers := voice.Offering(kind, m.accounts, now)
@@ -250,8 +250,16 @@ func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.Voic
 		accounts = append(accounts, ui.FormOption{ID: route.AccountID, Label: "Removed account"})
 	}
 	description := "Choose the account that does this."
-	if len(candidates) > 1 {
-		description = "Automatic uses the account of the agent if it can do this. When you choose a model or a voice, its account is chosen too."
+	if route.AccountID == "" && len(candidates) > 0 {
+		description = "Choose an account to set the model, voice and style yourself."
+		if kind == voice.Transcription {
+			description = "Choose an account to set the model yourself."
+		}
+		if len(candidates) > 1 {
+			description = "Automatic uses the account of the agent if it can do this. " + description
+		} else if model := candidates[0].Model; model != "" {
+			description = "Automatic uses " + candidates[0].Service.ModelName(model) + ", the best model for this now. " + description
+		}
 	}
 	if chosen != nil && chosen.Service.Probe {
 		description = "Check that this server supports the selected voice model."
@@ -260,7 +268,7 @@ func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.Voic
 		description = "No connected account offers this yet. Add an account in Accounts."
 	}
 	fields := []*ui.FieldState{ui.SelectFieldState(voiceField(key, "account"), "Account", route.AccountID, accounts, description)}
-	if chosen == nil {
+	if chosen == nil || route == (setting.VoiceRoute{}) {
 		return fields
 	}
 	service := chosen.Service

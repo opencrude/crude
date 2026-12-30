@@ -312,10 +312,15 @@ project. The workspace edit path refuses `voice`, and the Voice page shows
 an empty field is Automatic and follows the connected accounts live. The page
 names the account and the model that Automatic uses.
 
-The Model row opens a list, also with an Automatic account: the models of the
-catalog, then the others that the account serves (`voice.models`,
-`Client.Models`, `list` in the catalog). A typed ID works too. A model and a voice
-belong to one account, so a choice of them also sets the account.
+A job that is Automatic shows only its Account row. Choose an account to see the
+Model, Voice, Style and Speed rows; choose Automatic again to remove these choices.
+A job that has a saved choice without an account also shows the rows, so the person
+can find and remove it.
+
+The Model row opens a list: the models of the catalog, then the others that the
+account serves (`voice.models`, `Client.Models`, `list` in the catalog). A typed ID
+works too. A model and a voice belong to one account, so a choice of them without
+an account also sets the account.
 
 Automatic also chooses a voice that fits the name of the agent
 (`session.NameSounds`, `Service.VoiceFor`): Maryam gets a female voice. Many names

@@ -96,11 +96,14 @@ func normalizePromptHistory(q *promptHistoryQuery) error {
 		q.Mode = "recent" // one agent and nothing else: its latest prompts
 	}
 	if q.Mode == "recent" {
-		if q.AgentID == "" || q.Before < 0 || q.Model != "" || q.Category != "" || q.AfterAgentID != "" || q.PromptID != "" || q.TextOffset != 0 {
-			return errors.New("recent requires one agent_id and an optional before cursor")
+		if q.AgentID == "" {
+			return errors.New("mode=recent reads one agent. Give its agent_id (agent_list shows the IDs), or leave out mode to search the prompts of all agents")
+		}
+		if q.Before < 0 || q.Model != "" || q.Category != "" || q.AfterAgentID != "" || q.PromptID != "" || q.TextOffset != 0 {
+			return errors.New("mode=recent takes only agent_id, query and before. Remove the other fields, or leave out mode")
 		}
 	} else if q.Before != 0 {
-		return errors.New("use before only with recent")
+		return errors.New("before works only with mode=recent and an agent_id. Remove it, or add them")
 	}
 	for _, value := range []string{q.AgentID, q.Category, q.Model, q.Mode, q.AfterAgentID, q.PromptID, q.Query} {
 		if len(value) > 256 || strings.ContainsAny(value, "\x00\n\r") {

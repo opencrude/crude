@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
+	"crude/agent/voice"
 	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -342,17 +343,71 @@ func TestVoiceSettingsAllowTheWholeSpeedRange(t *testing.T) {
 	}
 }
 
-// A person with one OpenRouter account had to type a model ID, and with an
-// Automatic account there was not even a row for it. The list of the account
-// must open in place, and a model of the list keeps its account.
+// An Automatic voice job showed the model, voice, style and speed that nobody
+// chose. They belong to a chosen account. A choice that is already saved must
+// stay visible, or nobody could find and remove it.
+func TestVoiceSettingsShowTheDetailsOfAChosenAccountOnly(t *testing.T) {
+	router := map[string]provider.Account{"router": {ID: "router", Label: "Router", ProviderID: "openrouter", APIKey: "x"}}
+	rows := func(m *Model, route string) (out []string) {
+		for _, part := range []string{"account", "model", "voice", "style", "speed"} {
+			if m.fieldAt(catVoice, voiceField(route, part)) != nil {
+				out = append(out, part)
+			}
+		}
+		return out
+	}
+	m := New(theme.DefaultDark(), setting.App{Accounts: router}, nil)
+	for _, r := range voiceRoutes {
+		if got := rows(m, r.key); !slices.Equal(got, []string{"account"}) {
+			t.Errorf("Automatic %s shows %q", r.key, got)
+		}
+		account := voiceField(r.key, "account")
+		if help := m.fieldAt(catVoice, account).Description; !strings.HasPrefix(help, "Automatic uses ") || !strings.Contains(help, "Choose an account") {
+			t.Errorf("Automatic %s does not say what it uses and how to change it: %q", r.key, help)
+		}
+		choose := func(id string) {
+			m.categories[catVoice].Form.SetValue(account, ui.StringValue(id))
+			m.syncVoiceForm(account)
+		}
+		choose("router")
+		if got := rows(m, r.key); !slices.Contains(got, "model") || r.kind != voice.Transcription && !slices.Contains(got, "voice") {
+			t.Errorf("a chosen account for %s shows only %q", r.key, got)
+		}
+		m.categories[catVoice].Form.SetValue(voiceField(r.key, "model"), ui.StringValue("typed/model"))
+		m.syncVoiceForm(voiceField(r.key, "model"))
+		choose("")
+		if got := rows(m, r.key); !slices.Equal(got, []string{"account"}) {
+			t.Errorf("%s is Automatic again and shows %q", r.key, got)
+		}
+	}
+	var saved setting.Voice
+	if m.collectVoice(&saved); saved != (setting.Voice{}) {
+		t.Errorf("Automatic keeps the old choices: %+v", saved)
+	}
+	m = New(theme.DefaultDark(), setting.App{Accounts: router, Voice: setting.Voice{Speech: setting.VoiceRoute{Style: "calm"}}}, nil)
+	if got := rows(m, "speech"); !slices.Contains(got, "style") {
+		t.Errorf("a saved style is not visible: %q", got)
+	}
+	if got := rows(m, "conversation"); !slices.Equal(got, []string{"account"}) {
+		t.Errorf("the style of one job opens another: %q", got)
+	}
+}
+
+// A person with one OpenRouter account had to type a model ID. The list of the
+// account must open in place, and a model of the list keeps its account.
 func TestVoiceSettingsOfferTheModelsOfTheAccount(t *testing.T) {
 	router := map[string]provider.Account{"router": {ID: "router", Label: "Router", ProviderID: "openrouter", APIKey: "x"}}
 	m := New(theme.DefaultDark(), setting.App{Accounts: router}, nil)
 	m.SelectCategory(catVoice)
 	const model, speaker = "voice-speech-model", "voice-speech-voice"
+	choose := func(account string) {
+		m.categories[catVoice].Form.SetValue(account, ui.StringValue("router"))
+		m.syncVoiceForm(account)
+	}
+	choose("voice-speech-account")
 	row := m.fieldAt(catVoice, model)
 	if row == nil || row.Type != ui.FieldSelect || !row.AllowCustomValue || !strings.HasPrefix(row.Options[0].Label, "Automatic: ") {
-		t.Fatalf("no model row with an Automatic account: %+v", row)
+		t.Fatalf("no model list for the account: %+v", row)
 	}
 	open := m.OpenSelect(model)
 	if open == nil || !row.Loading {
@@ -394,6 +449,7 @@ func TestVoiceSettingsOfferTheModelsOfTheAccount(t *testing.T) {
 		t.Errorf("saved %+v", saved)
 	}
 	// A failed request says why, and the row still takes a typed ID.
+	choose("voice-conversation-account")
 	open = m.OpenSelect("voice-conversation-model")
 	request = open().(FetchVoiceModelsMsg)
 	updated, _ := m.Update(VoiceModelsMsg{Target: m, AccountID: "router", Kind: "realtime", Generation: request.Generation, Problem: "The account refused."})

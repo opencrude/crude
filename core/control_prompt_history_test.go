@@ -23,6 +23,34 @@ import (
 	"crude/workspace"
 )
 
+// An agent searched all prompts with mode=recent. The refusal said only that
+// recent requires an agent, not how to search without one.
+func TestPromptHistoryRefusalsGiveTheNextStep(t *testing.T) {
+	for _, c := range []struct {
+		query promptHistoryQuery
+		says  []string
+	}{
+		{promptHistoryQuery{Mode: "recent", Query: "automatic"}, []string{"agent_id", "agent_list", "leave out mode"}},
+		{promptHistoryQuery{Mode: "recent", AgentID: "a", Model: "opus"}, []string{"only agent_id, query and before", "Remove"}},
+		{promptHistoryQuery{AgentID: "a", Mode: "first", Before: 4}, []string{"mode=recent", "Remove"}},
+	} {
+		err := normalizePromptHistory(&c.query)
+		if err == nil {
+			t.Errorf("%+v is accepted", c.query)
+			continue
+		}
+		for _, text := range c.says {
+			if !strings.Contains(err.Error(), text) {
+				t.Errorf("%q does not say %q", err, text)
+			}
+		}
+	}
+	all := promptHistoryQuery{Query: "automatic"}
+	if err := normalizePromptHistory(&all); err != nil || all.Mode != "first" {
+		t.Errorf("the search of all agents that the refusal offers: %+v %v", all, err)
+	}
+}
+
 func TestPromptHistoryGatewayFindsModelAndReadsOriginalHumanText(t *testing.T) {
 	const original = "My first prompt to the reviewer."
 	long := strings.Repeat("a", 4095) + "🌱\x00" + strings.Repeat("تعليق\n", 100)
