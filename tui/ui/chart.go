@@ -6,23 +6,27 @@ import "math"
 // filled from the bottom. Column charts draw each column's cells with them.
 var VerticalEighths = [9]rune{' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'}
 
-// horizontalEighths fill a cell from the left, one eighth to a full cell.
-var horizontalEighths = [8]rune{'▏', '▎', '▍', '▌', '▋', '▊', '▉', '█'}
+// ShareTrack is an empty cell of a share bar. The caller paints it in the
+// color of a border.
+const ShareTrack = '━'
 
 // ShareBar returns the glyphs of a horizontal bar width cells long, filled to
-// share (0 to 1) in eighths of a cell. A zero rune is an empty track cell that
-// the caller paints in its own track style. Any share above zero shows at
-// least one eighth, so a small part never looks absent.
+// share (0 to 1) in half cells. It is a line, not a block: the bars of rows
+// below each other stay apart. A zero rune is an empty cell (ShareTrack). Any
+// share above zero shows at least one half, so a small part never looks absent.
 func ShareBar(width int, share float64) []rune {
 	out := make([]rune, max(0, width))
 	share = math.Min(math.Max(share, 0), 1)
-	fill := int(math.Round(share * float64(len(out)*8)))
+	fill := int(math.Round(share * float64(len(out)*2)))
 	if share > 0 && fill == 0 {
 		fill = 1
 	}
 	for i := range out {
-		if n := min(max(fill-i*8, 0), 8); n > 0 {
-			out[i] = horizontalEighths[n-1]
+		switch n := fill - i*2; {
+		case n >= 2:
+			out[i] = '━'
+		case n == 1:
+			out[i] = '╸'
 		}
 	}
 	return out

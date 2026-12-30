@@ -6,7 +6,6 @@ import (
 
 	"crude/workspace/projectstore"
 
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -81,51 +80,6 @@ func WorkspaceTooltip(path string, summary projectstore.Activity) string {
 	return strings.Join(lines[:n], "\n")
 }
 
-type sectionHeader struct {
-	ui.Base
-	owner *Screen
-}
-
-func (header *sectionHeader) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
-	r, s := header.Bounds(), header.owner
-	if r.Empty() {
-		return
-	}
-	head, rest := s.list.list.SelectionHeader().Split(r, 12)
-	s.list.list.SelectionHeader().Paint(buf, ox, oy, head, s.tokens)
-	r = rest
-	title := "Recent workspaces"
-	meta := fmt.Sprintf("%d", len(s.filtered))
-	if s.Query() != "" {
-		meta = fmt.Sprintf("%d of %d", len(s.filtered), len(s.infos))
-	}
-	if s.loading {
-		meta = "Loading…"
-	}
-	if s.loadError != "" {
-		meta = "Couldn’t refresh"
-	}
-	title = rendering.TruncateVisual(title, r.W, "…")
-	tx := ox + r.X
-	ty := oy + r.Y
-	buf.WriteString(tx, ty, title, s.tokens.Color(ui.ColorFg), cell.NoColor, cell.AttrBold)
-	left := rendering.VisibleWidth(title) + 2
-	if left < r.W {
-		buf.WriteString(tx+left, ty, rendering.TruncateVisual(meta, r.W-left, "…"), s.tokens.Color(ui.ColorMuted), cell.NoColor, 0)
-	}
-}
-func (header *sectionHeader) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
-	if event.Kind == ui.EventMouseWheel {
-		return header.owner.search.forwardWheel(event)
-	}
-	selection := header.owner.list.list.SelectionHeader()
-	head, _ := selection.Split(ui.Rect{W: header.Bounds().W, H: 1}, 12)
-	return selection.Handle(ctx, event, head)
-}
-func (header *sectionHeader) Semantics() ui.Semantics {
-	return ui.Semantics{Role: ui.RoleLabel, Label: "Recent workspaces"}
-}
-
 type workspaceEmpty struct {
 	ui.Base
 	owner *Screen
@@ -138,19 +92,18 @@ func (e *workspaceEmpty) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintCo
 	}
 	title, detail, role := s.emptyText()
 	buf.WriteString(ox+r.X, oy+r.Y, rendering.TruncateVisual(title, r.W, "…"), s.tokens.Color(role), cell.NoColor, 0)
-	if r.H > 1 {
-		buf.WriteString(ox+r.X, oy+r.Y+1, rendering.TruncateVisual(detail, r.W, "…"), s.tokens.Color(ui.ColorMuted), cell.NoColor, 0)
+	lines := rendering.WrapText(detail, r.W)
+	for i, line := range lines[:min(len(lines), r.H-1)] {
+		buf.WriteString(ox+r.X, oy+r.Y+1+i, line, s.tokens.Color(ui.ColorMuted), cell.NoColor, 0)
 	}
 }
 func (e *workspaceEmpty) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleLabel, Label: "Workspace results", Value: e.owner.loadError}
 }
 
-// emptyText says why the list has no rows, in the words of the page that
-// shows it. The phone page lists the other workspaces; a search without a
-// match says so in a row of the list.
+// emptyText says why the list has no rows.
 func (s *Screen) emptyText() (title, detail string, role ui.SemanticColor) {
-	if s.phone {
+	if s.phone || s.Query() == "" {
 		switch {
 		case s.loading:
 			return "Loading workspaces…", "You can start a session now.", ui.ColorMuted
@@ -159,15 +112,7 @@ func (s *Screen) emptyText() (title, detail string, role ui.SemanticColor) {
 		}
 		return "No other workspaces", "Open another project folder to add one.", ui.ColorMuted
 	}
-	switch {
-	case s.loading:
-		return "Loading recent workspaces…", "You can start a session while we look.", ui.ColorMuted
-	case s.loadError != "":
-		return "Couldn’t load recent workspaces", s.loadError, ui.ColorError
-	case s.Query() != "":
-		return "No matching workspaces", "Try another name or path, or clear the search.", ui.ColorMuted
-	}
-	return "No recent workspaces", "Open a workspace to get started.", ui.ColorMuted
+	return "No matching workspaces", "Try another name or path, or clear the search.", ui.ColorMuted
 }
 
 // LoadErrorText is the user-facing reason a workspace catalog read failed. The

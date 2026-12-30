@@ -1,19 +1,21 @@
 package theme
 
-// DefaultHighContrast returns the theme for the strongest text: white on black
-// and light signal colors. Lines stay weaker than text, so they do not compete
-// with it.
+// DefaultHighContrast returns the theme for the strongest text, after the
+// JetBrains High contrast theme: white on almost black and light signal colors.
+// Lines stay weaker than text, so they do not compete with it.
 func DefaultHighContrast() *Theme {
-	return named("high-contrast", newTheme(palette{
-		bg: "#000000", fg: "#ffffff", muted: "#c6d0da", quiet: "#a9b6c3",
-		accent: "#ffa04d", accent2: "#8fcaff", git: "#e0b8ff",
-		success: "#5cf08a", failure: "#ff8f8a", warning: "#ffdd55",
-		border: "#66747f", popupBorder: "#8595a5", shadow: "#000000",
-		raised: "#0b0f14", pane: "#0f141a", gutter: "#0b0f14", fill: "#1b2530", hover: "#18202a",
-		selection: "#17365c", cursor: "#1f4677", textSelection: "#25659e", textSelectionFg: "#ffffff",
-		buttonBg: "#8fcaff", buttonFg: "#000000",
-		errorBg: "#4a1418", noteBg: "#3a2a10", addBg: "#0c3a1f", deleteBg: "#4a1418",
-		keyword: "#ff9d98", text: "#b5dcff", number: "#8fcaff", comment: "#b9c4cf",
-		function: "#e0b8ff", typeName: "#8fcaff", operator: "#ff9d98", property: "#8fcaff", folder: "#8fcaff",
-	}.colors()))
+	th := newTheme(palette{
+		bg: "#131314", fg: "#ffffff", muted: "#d2d6dc", quiet: "#b8bec7",
+		accent: "#ffa04d", accent2: "#5ce1ff", git: "#ed94ff",
+		success: "#62cc47", failure: "#ff8f8a", warning: "#ffcf40",
+		border: "#6a6173", popupBorder: "#9a96a3", shadow: "#000000",
+		frame: "#000000", raised: "#26262b", pane: "#1c1c1f", gutter: "#131314", fill: "#2c2c33", hover: "#34343c",
+		selection: "#1c3a78", cursor: "#274ca3", textSelection: "#8fd3ff", textSelectionFg: "#000000",
+		buttonBg: "#5ce1ff", buttonFg: "#000000",
+		errorBg: "#5a1414", noteBg: "#4d3208", addBg: "#0c3f16", deleteBg: "#5a1414",
+		keyword: "#ef9058", text: "#68bc54", number: "#33ccff", comment: "#7ec3e6",
+		function: "#ffcf40", typeName: "#ffffff", operator: "#ffffff", property: "#ed94ff", folder: "#9fd0ff",
+	}.colors())
+	th.Lines = true
+	return named("high-contrast", th)
 }

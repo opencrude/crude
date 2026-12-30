@@ -28,7 +28,7 @@ while IFS= read -r line; do
   [[ -n "$line" ]] || continue
   [[ "$line" =~ :[0-9]+:[[:space:]]*// ]] && continue
   case "${line//\\//}" in
-    tui/screens/launcher/action_card.go:*'frames := [...]string{'*) ;;
+    tui/screens/launcher/home.go:*'frames := [...]string{'*) ;;
     # Unicode fallback for Errand's filled and outlined Nerd Font stars.
     tui/theme/tokens.go:*'Errand:'*'"✦",'|tui/theme/tokens.go:*'ErrandWorking:'*'"✧",') ;;
     # These are symbols in TeX math, not controls.
@@ -50,7 +50,6 @@ while IFS= read -r line; do
   [[ -n "$line" ]] || continue
   case "${line//\\//}" in
     tui/screens/capabilitypicker/cards.go:*glyphs.BorderV*|\
-    tui/screens/launcher/action_card.go:*FirstRune*g.BorderV*|\
     tui/viewmodel/main_pane_actions.go:*"cell.NewCell('│', edge, bg, 0)"*) ;;
     *) echo "FAIL: use ui.SplitDivider for pane rules: $line"; fail=1 ;;
   esac

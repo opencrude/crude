@@ -50,7 +50,7 @@ func (m *App) openGitSelection(spec gitSelection) {
 		for i, row := range spec.rows {
 			items[i].Mark, items[i].MarkTone = ui.ChoiceMark(tokens, true, selected[row.id]), ui.ColorFg
 			if selected[row.id] {
-				items[i].MarkTone = ui.ColorAccent
+				items[i].MarkTone = ui.ColorAccent2
 			}
 		}
 		next := &controls[len(controls)-1]
@@ -116,7 +116,7 @@ func (m *App) openGitSelection(spec gitSelection) {
 		controls = nil
 	}
 	menu.Sections = []ui.ContextMenuSection{{SectionLabel: spec.title, Searchable: true, Items: items}, {Items: controls}}
-	m.openContextMenuState(m.gitMenuAnchor(), menu)
+	m.openMenuFor(ui.Rect{}, menu)
 }
 
 func (m *App) refreshGitSelection(menu *ui.ContextMenuState) {

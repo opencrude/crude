@@ -513,7 +513,7 @@ func (list *changeRows) paintFile(buf *surface.CellBuffer, x, y, width int, chan
 	if checked {
 		check := ui.CheckIcon.ForFont(tokens.NerdFont())
 		end -= rendering.VisibleWidth(check) + 1
-		buf.WriteString(end, mid, check, tokens.Color(ui.ColorAccent), bg, cell.AttrBold)
+		buf.WriteString(end, mid, check, tokens.Color(ui.ColorAccent2), bg, cell.AttrBold)
 	}
 	limit := end - 2
 	if limit <= col {

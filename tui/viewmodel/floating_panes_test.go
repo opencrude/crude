@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
+	"crude/tui/screens/launcher"
 	"crude/tui/screens/termdock"
 	"crude/tui/surface"
 	"crude/tui/ui"
@@ -99,9 +100,10 @@ func TestPaneWindowEditorJourney(t *testing.T) {
 	// The title-bar Dock button returns the tab to the main area.
 	fw := app.panes.layout.windows[group].fw
 	fx, fy := fw.Position()
-	fwW, _ := fw.Size()
-	_, _ = app.Update(tea.MouseClickMsg{X: fx + fwW - 5, Y: fy, Button: tea.MouseLeft})
-	_, _ = app.Update(tea.MouseReleaseMsg{X: fx + fwW - 5, Y: fy, Button: tea.MouseLeft})
+	title := app.panes.layout.windows[group].frame.Frame().TitleChrome()
+	fx, fy = fx+title.ActionX+title.ActionW-2, fy+title.Row
+	_, _ = app.Update(tea.MouseClickMsg{X: fx, Y: fy, Button: tea.MouseLeft})
+	_, _ = app.Update(tea.MouseReleaseMsg{X: fx, Y: fy, Button: tea.MouseLeft})
 	_ = app.View()
 	if app.Win.HasGroup(group) || app.overlayHost.IsOpen(paneWindowID(group)) || app.Win.IsFloating(app.Win.GroupOf(right)) {
 		t.Fatal("Dock left the window open")
@@ -208,7 +210,7 @@ func TestAgentTabStatusFollowsSplitAndWindow(t *testing.T) {
 	app.focusMainGroup(right)
 	app.paintShellFrame()
 	g := app.panes.layout.groups[right]
-	head := activityAgents.Icon(true) + " "
+	head := ui.IconText(activityAgents.Icon(true), "")
 	if text := paneJourneyText(app, g.screen(g.tabs.Bounds())); !strings.Contains(text, head+"Lee") {
 		t.Fatalf("split strip: %q", text)
 	}
@@ -421,7 +423,7 @@ func TestLastTabInWindowLeavesTheLauncher(t *testing.T) {
 	paneJourneyKey(app, 'Z', 0)
 
 	screen := bufferPlain(capturePaintedShell(t, app))
-	if !strings.Contains(screen, "New Session") {
+	if app.rootHost.Component(launcher.NewSessionID) == nil {
 		t.Fatalf("main area does not show the launcher:\n%s", screen)
 	}
 	if strings.Contains(screen, "Open File") {
@@ -447,7 +449,7 @@ func TestLastTabInWindowLeavesTheLauncher(t *testing.T) {
 	// still empty the next frame brings it back.
 	app.launcher.screen = nil
 	_ = app.View()
-	if screen := bufferPlain(capturePaintedShell(t, app)); !strings.Contains(screen, "New Session") {
+	if screen := bufferPlain(capturePaintedShell(t, app)); app.rootHost.Component(launcher.NewSessionID) == nil {
 		t.Fatalf("launcher not restored for the empty main area:\n%s", screen)
 	}
 
@@ -495,11 +497,13 @@ func TestPaneWindowPlusOpensAnotherTabInTheWindow(t *testing.T) {
 	}
 
 	text := paneWindowText(t, app, group)
-	if first, _, _ := strings.Cut(text, "\n"); !strings.Contains(first, "+") || !strings.Contains(first, termdock.DockWindow.ForFont(app.rootHost.Tokens().NerdFont())) {
+	title := pw.frame.Frame().TitleChrome()
+	if first := strings.Split(text, "\n")[title.Row]; !strings.Contains(first, "+") || !strings.Contains(first, termdock.DockWindow.ForFont(app.rootHost.Tokens().NerdFont())) {
 		t.Fatalf("title bar lacks New tab and Dock: %q", first)
 	}
 	x, y := pw.fw.Position()
-	plusX := x + w - 3 - 2*ui.TitleActionWidth + 1
+	plusX := x + title.ActionX + 1
+	y += title.Row
 	_, _ = app.Update(tea.MouseClickMsg{X: plusX, Y: y, Button: tea.MouseLeft})
 	_, _ = app.Update(tea.MouseReleaseMsg{X: plusX, Y: y, Button: tea.MouseLeft})
 	_ = app.View()

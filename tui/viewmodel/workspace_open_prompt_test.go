@@ -36,7 +36,7 @@ func TestWorkspaceNavigationConsentAndLauncherJourney(t *testing.T) {
 	if app.settings.preferencePrompt == nil || app.settings.preferencePrompt.root != target || app.workspaces.attachPending || app.ws != old {
 		t.Fatal("single click did not request the exact destination safely")
 	}
-	if paint := app.View().RenderContent(); !strings.Contains(paint, "Switch workspace") || !strings.Contains(paint, "Open workspace") {
+	if paint := app.View().RenderContent(); !strings.Contains(paint, "Switch to ") || !strings.Contains(paint, "Open workspace") {
 		t.Fatal("confirmation not painted")
 	}
 	// Pointer outside, global shortcuts, paste and wheel cannot bypass consent.

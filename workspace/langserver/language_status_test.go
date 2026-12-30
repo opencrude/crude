@@ -92,7 +92,7 @@ func TestLanguageStatusOwnerStates(t *testing.T) {
 			m.activeFilePath = "large-source"
 			m.settings.MaxDocumentBytes = 4
 			m.documents[m.activeFilePath] = &lspDocument{text: "12345"}
-		}, insight.LanguageFailed, "Language server failed", insight.LanguageActionOpenSettings},
+		}, insight.LanguageOff, "File too large to check", insight.LanguageActionOpenSettings},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _, root := lifecycleManager(t)

@@ -356,7 +356,7 @@ func buildBandedDiffContentRows(r tools.DiffRow, lexer chroma.Lexer, syntaxCache
 		// Copy the shared syntax once into this row, including room for
 		// the four gutter spans and the trailing band.
 		spans := make([]RowSpan, 4, 5+len(content))
-		spans[0] = RowSpan{Text: "│ ", Role: ui.ColorMuted}
+		spans[0] = RowSpan{Text: "│ ", Role: ui.ColorBorder}
 		spans[1] = RowSpan{Text: blankNum, Role: ui.ColorMuted}
 		spans[2] = RowSpan{Text: " ", Role: ui.ColorMuted}
 		spans[3] = RowSpan{Text: sign + " ", Role: indicatorRole}
@@ -502,7 +502,7 @@ func bandPaintLine(pl PaintLine, band ui.SemanticColor, totalWidth int) PaintLin
 
 // buildDiffGutterBlank returns the inter-file blank row.
 func buildDiffGutterBlank() PaintLine {
-	return PaintLine{Spans: []RowSpan{{Text: "│ ", Role: ui.ColorMuted}}}
+	return PaintLine{Spans: []RowSpan{{Text: "│ ", Role: ui.ColorBorder}}}
 }
 
 // diffFileHeadings changes only the label. The lexer and the link retain
@@ -546,7 +546,7 @@ func diffFileHeadings(path string, width int, labels ui.FileLabels) []PaintLine 
 func buildDiffEllipsisRow(maxNumWidth int) PaintLine {
 	prefix := strings.Repeat(" ", maxNumWidth) + "   ···"
 	return PaintLine{Spans: []RowSpan{
-		{Text: "│ ", Role: ui.ColorMuted},
+		{Text: "│ ", Role: ui.ColorBorder},
 		{Text: prefix, Role: ui.ColorMuted},
 	}}
 }
@@ -554,7 +554,7 @@ func buildDiffEllipsisRow(maxNumWidth int) PaintLine {
 func buildDiffTruncationRow(maxNumWidth, remaining int) PaintLine {
 	msg := fmt.Sprintf("%s   +%d more changes not shown", strings.Repeat(" ", maxNumWidth), remaining)
 	return PaintLine{Spans: []RowSpan{
-		{Text: "│ ", Role: ui.ColorMuted},
+		{Text: "│ ", Role: ui.ColorBorder},
 		{Text: msg, Role: ui.ColorMuted},
 	}}
 }
@@ -602,7 +602,7 @@ func buildDiffContentRows(r tools.DiffRow, maxNumWidth, contentWidth int) []Pain
 			// Continuation: blank line number, blank indicator, content only.
 			blankNum := strings.Repeat(" ", maxNumWidth)
 			rows = append(rows, PaintLine{Spans: []RowSpan{
-				{Text: "│ ", Role: ui.ColorMuted},
+				{Text: "│ ", Role: ui.ColorBorder},
 				{Text: blankNum, Role: ui.ColorMuted},
 				{Text: " │ ", Role: ui.ColorMuted},
 				{Text: "  ", Role: ui.ColorMuted},
@@ -615,7 +615,7 @@ func buildDiffContentRows(r tools.DiffRow, maxNumWidth, contentWidth int) []Pain
 
 func buildOneDiffRow(paddedNum, indicator, content string, contentRole, indicatorRole ui.SemanticColor) PaintLine {
 	return PaintLine{Spans: []RowSpan{
-		{Text: "│ ", Role: ui.ColorMuted},
+		{Text: "│ ", Role: ui.ColorBorder},
 		{Text: paddedNum, Role: ui.ColorMuted},
 		{Text: " │ ", Role: ui.ColorMuted},
 		{Text: indicator + " ", Role: indicatorRole},
@@ -677,7 +677,7 @@ func buildPlanViewBody(view *PlanViewData, contentWidth int, collapsed, nerd boo
 	if view.Explanation != "" {
 		for _, line := range rendering.WrapText(view.Explanation, max(1, contentWidth-4)) {
 			out = append(out, PaintLine{Spans: []RowSpan{
-				{Text: "│   ", Role: ui.ColorMuted},
+				{Text: "│   ", Role: ui.ColorBorder},
 				{Text: line, Role: ui.ColorMuted, Attr: cell.AttrItalic},
 			}})
 		}
@@ -786,7 +786,7 @@ func planWindowSummaryLine(n int, position string) PaintLine {
 		noun = "step"
 	}
 	return PaintLine{Spans: []RowSpan{
-		{Text: "│   ", Role: ui.ColorMuted},
+		{Text: "│   ", Role: ui.ColorBorder},
 		{Text: fmt.Sprintf("⋯ %d %s %s", n, position, noun), Role: ui.ColorMuted, Attr: cell.AttrItalic},
 	}}
 }
@@ -914,7 +914,7 @@ func buildPlanViewStep(step PlanStepView, contentWidth int, collapsed, nerd bool
 	if collapsed {
 		return []PaintLine{{
 			Spans: []RowSpan{
-				{Text: "│   ", Role: ui.ColorMuted},
+				{Text: "│   ", Role: ui.ColorBorder},
 				{Text: marker + " ", Role: role},
 				{Text: rendering.TruncateLine(text, avail), Role: textRole, Attr: textAttr},
 			},
@@ -929,7 +929,7 @@ func buildPlanViewStep(step PlanStepView, contentWidth int, collapsed, nerd bool
 			lead, leadRole = indent, ui.ColorMuted
 		}
 		rows = append(rows, PaintLine{Spans: []RowSpan{
-			{Text: "│   ", Role: ui.ColorMuted},
+			{Text: "│   ", Role: ui.ColorBorder},
 			{Text: lead, Role: leadRole},
 			{Text: chunk, Role: textRole, Attr: textAttr},
 		}})

@@ -42,7 +42,7 @@ func TestApplicationWorkspaceMarkerIsQuietAndDoesNotChangeValue(t *testing.T) {
 			h.Layout()
 			buf := surface.NewCellBuffer(size[0], size[1])
 			h.Paint(buf)
-			if !strings.Contains(bufferPlain(buf), "\uf040 This workspace") {
+			if !strings.Contains(bufferPlain(buf), ui.EditIcon.Prefix(true, "This workspace")) {
 				t.Fatal(bufferPlain(buf))
 			}
 			if m.AppSettings().Editor.TabSize != 4 || len(m.Edits()) != 0 {

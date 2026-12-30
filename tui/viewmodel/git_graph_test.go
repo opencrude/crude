@@ -34,7 +34,7 @@ func TestGitHistoryGraphNativeAndCellFallback(t *testing.T) {
 		pumpMarkdown(t, app, sink, func() bool {
 			v := app.View()
 			count := 0
-			for _, p := range v.Images {
+			for _, p := range contentImages(v) {
 				if p.Rows == 1 && p.Protocol == protocol && p.Image.Supports(protocol) {
 					count++
 				}

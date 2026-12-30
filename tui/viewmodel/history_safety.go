@@ -291,7 +291,7 @@ func (m *App) confirmHistorySafety(release bool) {
 	fw := wm.NewFloatingWindow(string(historySafetyConfirmOverlay), "", frame, w, h,
 		wm.WithMovable(true), wm.WithResizable(false), wm.WithClosable(false), wm.WithModal(true),
 		wm.WithFocusable(true), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	m.overlayHost.RegisterContentHandler(historySafetyConfirmOverlay, func(_ *ui.OverlayHost, win *wm.FloatingWindow, x, y int, _ tea.Msg) tea.Cmd {
 		if choice := confirmFrameButtonAt(win, x, y); choice >= 0 {
 			return m.resolveHistorySafetyConsent(choice == 0)

@@ -393,6 +393,9 @@ func (fw *FloatingWindow) Surface() *surface.Surface {
 	return fw.surf
 }
 
+// ContentSurface returns the painted content, or nil before the first render.
+func (fw *FloatingWindow) ContentSurface() *surface.Surface { return fw.contentSurf }
+
 // Focus marks this window as having keyboard focus.
 func (fw *FloatingWindow) Focus() {
 	fw.focused = true
@@ -500,41 +503,46 @@ func (fw *FloatingWindow) ResizeStartSize() (int, int) {
 	return fw.resizeStartW, fw.resizeStartH
 }
 
-// IsOnTitleBar reports whether a screen coordinate is on WindowFrame's title
-// border. Corner cells remain resize targets; the close region is checked first.
-// Undecorated windows on the WindowFrame path paint their own chrome (the
-// frame's row 0 IS the title bar), so they remain title-draggable. The last
-// three columns of row 0 are the frame's own close chrome when the window is
-// closable, so they are excluded from the drag region.
-func (fw *FloatingWindow) IsOnTitleBar(screenX, screenY int) bool {
-	lx := screenX - fw.x
-	ly := screenY - fw.y
-	if ly != 0 {
-		return false
+// titleChrome is the title row of the content. Content that does not say so,
+// and content that is not yet laid out, has it in the top row.
+func (fw *FloatingWindow) titleChrome() TitleChrome {
+	if content, ok := fw.Content.(titleChromer); ok {
+		if chrome := content.TitleChrome(); chrome.Width == fw.w {
+			return chrome
+		}
 	}
-	end := fw.w - 1
+	chrome := TitleChrome{Width: fw.w}
+	end := fw.w
 	if fw.closable {
-		end -= 3 // frame close chrome: [w-3, w)
+		chrome.CloseX, chrome.CloseW = fw.w-3, 3
+		end -= 3
 	}
-	return lx > 0 && lx < end
+	if fw.decorated {
+		chrome.ActionX, chrome.ActionW = end-fw.titleActionW, fw.titleActionW
+	}
+	return chrome
 }
 
-// IsOnCloseButton reports whether a screen coordinate hits the close button
-// area in the title bar.
-//
-// WindowFrame reserves the final three cells of the top border for close.
-// The frame paints this chrome itself whether or not the window is WM-
-// decorated, so the hit target tracks fw.closable alone.
+// IsOnTitleBar reports whether a screen coordinate is on the row of the title,
+// which moves the window. The rows above it belong to it too. The top edge of a
+// window with a title below it resizes the window.
+func (fw *FloatingWindow) IsOnTitleBar(screenX, screenY int) bool {
+	lx, ly := screenX-fw.x, screenY-fw.y
+	chrome := fw.titleChrome()
+	if ly < 0 || ly > chrome.Row || lx <= 0 || lx >= fw.w-1 {
+		return false
+	}
+	if ly < chrome.Row {
+		return !fw.decorated || !fw.Resizable()
+	}
+	return !fw.IsOnCloseButton(screenX, screenY)
+}
+
+// IsOnCloseButton reports whether a screen coordinate hits the close button in
+// the row of the title.
 func (fw *FloatingWindow) IsOnCloseButton(screenX, screenY int) bool {
-	if !fw.closable {
-		return false
-	}
-	lx := screenX - fw.x
-	ly := screenY - fw.y
-	if ly != 0 {
-		return false
-	}
-	return lx >= fw.w-3 && lx < fw.w
+	lx, chrome := screenX-fw.x, fw.titleChrome()
+	return fw.closable && screenY-fw.y == chrome.Row && lx >= chrome.CloseX && lx < chrome.CloseX+chrome.CloseW
 }
 
 // SetTitleActionWidth reserves w cells left of the close button for a
@@ -550,19 +558,8 @@ func (fw *FloatingWindow) SetTitleActionWidth(w int) {
 // IsOnTitleAction reports whether a screen coordinate hits the reserved
 // title-action cells.
 func (fw *FloatingWindow) IsOnTitleAction(screenX, screenY int) bool {
-	if fw.titleActionW <= 0 || !fw.decorated {
-		return false
-	}
-	lx := screenX - fw.x
-	ly := screenY - fw.y
-	if ly != 0 {
-		return false
-	}
-	end := fw.w
-	if fw.closable {
-		end = fw.w - 3
-	}
-	return lx >= end-fw.titleActionW && lx < end
+	lx, chrome := screenX-fw.x, fw.titleChrome()
+	return fw.decorated && screenY-fw.y == chrome.Row && lx >= chrome.ActionX && lx < chrome.ActionX+chrome.ActionW
 }
 
 // MarkContentDirty flags the window's content as needing re-rendering.

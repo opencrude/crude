@@ -108,6 +108,7 @@ func (m *App) openPlanHover(owner *shellchat.Screen, anchor ui.Rect) {
 	}
 	body := planpopover.New(m.Theme, p)
 	size := body.PreferredSize(min(m.width-2, anchor.W), min(anchor.Y, max(4, m.height*2/3)))
+	size.H = min(anchor.Y, ui.PopoverHeight(size.H-2, m.rootHost.Tokens())) // the title has a row of its own
 	if size.W < 10 || size.H < 3 {
 		return
 	}

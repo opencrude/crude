@@ -138,7 +138,6 @@ func NewNavigator(th *theme.Theme, id ui.ComponentID) *Screen {
 	s.filter.SetPrompt(ui.SearchGlyphEnd(tokens))
 	s.filter.SetPromptPlacement(ui.PromptEnd)
 	s.filter.SetPlaceholder("Search agents")
-	s.filter.SetPromptColor(tokens.Color(ui.ColorAccent))
 	s.filter.OnChanged(func(string) {
 		// Live publications keep their anchor. A different query has no
 		// previous row, offset, hover or double-click target.
@@ -176,11 +175,10 @@ func (f *activityFilterField) SetPrompt(value string) { f.field.SetPrompt(value)
 func (f *activityFilterField) SetPromptPlacement(value ui.PromptPlacement) {
 	f.field.SetPromptPlacement(value)
 }
-func (f *activityFilterField) SetPlaceholder(value string)     { f.field.SetPlaceholder(value) }
-func (f *activityFilterField) SetPromptColor(value cell.Color) { f.field.SetPromptColor(value) }
-func (f *activityFilterField) OnChanged(fn func(string))       { f.field.OnChanged(fn) }
-func (f *activityFilterField) Value() string                   { return f.field.Value() }
-func (f *activityFilterField) SetTokens(tokens *ui.TokenSet)   { f.field.SetTokens(tokens) }
+func (f *activityFilterField) SetPlaceholder(value string)   { f.field.SetPlaceholder(value) }
+func (f *activityFilterField) OnChanged(fn func(string))     { f.field.OnChanged(fn) }
+func (f *activityFilterField) Value() string                 { return f.field.Value() }
+func (f *activityFilterField) SetTokens(tokens *ui.TokenSet) { f.field.SetTokens(tokens) }
 func (f *activityFilterField) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return f.field.Measure(ctx, cs)
 }
@@ -580,7 +578,6 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 		s.filter.SetTokens(tokens)
 		s.filter.SetPrompt(ui.SearchGlyphEnd(tokens))
 		s.filter.SetPromptPlacement(ui.PromptEnd)
-		s.filter.SetPromptColor(tokens.Color(ui.ColorAccent))
 	}
 	if s.list != nil {
 		s.list.SetTokens(tokens)
@@ -775,7 +772,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	s.progress.Layout(ctx, rule)
 	if s.toolbar != nil {
-		width := max(0, listW-panelchrome.PadLeft)
+		width := max(0, listW-2*panelchrome.PadLeft)
 		bar := ui.Rect{X: panelchrome.PadLeft, Y: listTop, W: width, H: min(1, max(0, r.H-listTop))}
 		if s.phone {
 			// A phone puts the toolbar below its search bar, one touch

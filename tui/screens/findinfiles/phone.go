@@ -34,13 +34,25 @@ func (s *Screen) setPhone(on bool) {
 		return
 	}
 	s.phone = on
-	for _, toggle := range s.toggles() {
-		toggle.SetSurfaceBackground(ui.ColorPopupBg)
+	s.fillReplace()
+	s.list.list.SetInset(ui.WindowInset)
+	if on {
+		s.list.list.SetInset(0) // the sheet has the margins
 	}
 	s.status.SetWrap(on, phoneMessageRows)
 	s.rebuildReplaceActions()
 	s.rowsGeneration++
 	s.sync()
+}
+
+// fillReplace gives the replacement text the fill of what it stands on: the
+// window, or the rounded field of a phone.
+func (s *Screen) fillReplace() {
+	fill := s.tokens.Color(ui.ColorPopupBg)
+	if s.phone {
+		fill = ui.FilterSurface(s.tokens)
+	}
+	s.replaceField.field.SetBackgroundColor(fill)
 }
 
 func (s *Screen) rowHeight() int {
@@ -51,9 +63,10 @@ func (s *Screen) rowHeight() int {
 }
 
 func (s *Screen) layoutPhone(ctx ui.LayoutContext, r ui.Rect) {
-	s.selectionRow, s.queryBox, s.previewHead, s.emptyRect = ui.Rect{}, ui.Rect{}, ui.Rect{}, ui.Rect{}
+	s.selectionRow, s.previewHead, s.emptyRect = ui.Rect{}, ui.Rect{}, ui.Rect{}
 	s.preview.Layout(ctx, ui.Rect{})
 	s.divider.Layout(ctx, ui.Rect{})
+	s.scopeSplit.Layout(ctx, ui.Rect{})
 	s.actions.Layout(ctx, ui.Rect{})
 	s.queryField.Layout(ctx, ui.Rect{W: r.W, H: min(phoneRowH, r.H)})
 	y, bottom := phoneRowH, r.H
@@ -66,12 +79,23 @@ func (s *Screen) layoutPhone(ctx ui.LayoutContext, r ui.Rect) {
 		s.replaceActions.Layout(ctx, ui.Rect{Y: r.H - h, W: r.W, H: h})
 		bottom -= h + 1
 	}
-	chips := r.W - 3*phoneChipCols
-	for i, toggle := range s.toggles() {
+	toggles := s.toggles()
+	if s.hasScope() {
+		toggles = append(toggles, s.scopeToggle)
+	}
+	chips := r.W - len(toggles)*phoneChipCols
+	for i, toggle := range toggles {
 		toggle.Layout(ctx, ui.Rect{X: chips + i*phoneChipCols, Y: y, W: phoneChipCols, H: phoneRowH})
 	}
 	s.status.Layout(ctx, ui.Rect{Y: y + 1, W: max(0, chips-1), H: 1})
 	y += phoneRowH
+	if s.scopeOpen() {
+		for _, field := range []*scopeField{s.folderField, s.filesField} {
+			field.Layout(ctx, ui.Rect{Y: y, W: r.W, H: phoneRowH})
+			y += phoneRowH
+		}
+		y++
+	}
 	if text := s.status.Text(); rendering.VisibleWidth(text) >= chips {
 		// A message that needs more room than a count has rows of its own.
 		h := min(len(rendering.WordWrap(text, max(1, r.W))), phoneMessageRows, max(0, bottom-y))

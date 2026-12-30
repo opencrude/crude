@@ -147,8 +147,12 @@ func (m *App) handleTooltipDue(msg tooltipDueMsg) {
 	}
 }
 
+// tooltipWidth is the widest tooltip. Longer text wraps, so that the tooltip
+// covers little of what the pointer is on.
+const tooltipWidth = 72
+
 func (m *App) openTooltip(target *tooltipTarget) {
-	w := ui.TooltipFrameWidth(target.text, max(1, m.width-2))
+	w := ui.TooltipFrameWidth(target.text, min(tooltipWidth, max(1, m.width-2)))
 	tokens := ui.NewTokenSet(m.Theme)
 	area := ui.NewTextArea(ui.NewID(ui.ComponentID(ui.OverlayTooltip), "text"), tokens, true)
 	area.SetReadOnly(true)

@@ -34,6 +34,10 @@ const (
 	ActionsID        ui.ComponentID = "find-in-files/actions"
 	ReplaceActionsID ui.ComponentID = "find-in-files/replace-actions"
 	DividerID        ui.ComponentID = "find-in-files/divider"
+	ScopeSplitID     ui.ComponentID = "find-in-files/scope-split"
+	FolderID         ui.ComponentID = "find-in-files/folder"
+	FilesID          ui.ComponentID = "find-in-files/files"
+	ScopeID          ui.ComponentID = "find-in-files/scope"
 )
 
 // Mode selects Find in Files vs its Replace in Files sibling.
@@ -100,6 +104,10 @@ type Screen struct {
 	mode           Mode
 	queryField     *findQuery
 	replaceField   *replaceQuery
+	folderField    *scopeField
+	filesField     *scopeField
+	scopeToggle    *ui.ToggleButton // the fields of a phone
+	scopeShown     bool
 	caseToggle     *ui.ToggleButton
 	wordToggle     *ui.ToggleButton
 	regexToggle    *ui.ToggleButton
@@ -141,15 +149,15 @@ type Screen struct {
 	previewSurf            *surface.Surface
 	rowsGeneration         uint64
 	listGeneration         uint64
-	phone                  bool // setPhone
-	// queryBox and replaceBox are the surfaces around the two texts. A phone's
-	// search bar has its own.
-	queryBox, replaceBox ui.Rect
-	previewHead          ui.Rect                     // the name of the file above its preview
-	emptyRect            ui.Rect                     // the place of emptyState, or empty
-	recent               []fileio.ProjectSearchMatch // SetRecent
-	relayout             func()                      // SetLayoutHandler
-	laidFor              arrangement
+	phone                  bool                        // setPhone
+	replaceBox             ui.Rect                     // the surface around the text of a phone
+	rules                  []int                       // the hairlines of the desktop
+	scopeSplit             *ui.SplitDivider            // the line between the folder and the names
+	previewHead            ui.Rect                     // the name of the file above its preview
+	emptyRect              ui.Rect                     // the place of emptyState, or empty
+	recent                 []fileio.ProjectSearchMatch // SetRecent
+	relayout               func()                      // SetLayoutHandler
+	laidFor                arrangement
 }
 
 // arrangement is what the places of the controls depend on besides the size.
@@ -177,16 +185,24 @@ func New(th *theme.Theme) *Screen {
 	s.icons.ApplyTheme(th)
 
 	field := ui.NewSearchField(QueryID, tokens)
-	field.SetPrompt(ui.SearchIcon(tokens))
+	field.SetPrompt(ui.SearchGlyphEnd(tokens))
 	field.SetPromptPlacement(ui.PromptEnd)
 	field.SetPlaceholder("Search file names and contents")
 	field.SetSubmitAction("")
+	field.SetFlat()
 	s.queryField = &findQuery{Base: ui.NewBase(QueryID), field: field, owner: s}
 
 	replace := ui.NewTextField(ReplaceID, tokens)
 	replace.SetPlaceholder("Replace with")
 	replace.SetSubmitAction("find.replace.one")
 	s.replaceField = &replaceQuery{Base: ui.NewBase(ReplaceID), field: replace, owner: s}
+
+	s.folderField = s.newScopeField(FolderID, folderIcon, "In all folders")
+	s.filesField = s.newScopeField(FilesID, filesIcon, "All files")
+	s.scopeToggle = ui.NewToggleButton(ScopeID, "", "find.toggle-scope", tokens)
+	s.scopeToggle.SetChip(true)
+	s.scopeToggle.SetCancelAction("find.close")
+	s.syncScope()
 
 	s.caseToggle = ui.NewToggleButton(CaseID, "Aa", "find.toggle-case", tokens)
 	s.wordToggle = ui.NewToggleButton(WordID, "ab", "find.toggle-word", tokens)
@@ -195,6 +211,10 @@ func New(th *theme.Theme) *Screen {
 		toggle.SetChip(true)
 		toggle.SetCancelAction("find.close")
 	}
+	for _, toggle := range append(s.toggles(), s.scopeToggle) {
+		toggle.SetSurfaceBackground(ui.ColorPopupBg)
+	}
+	s.fillReplace()
 
 	s.status = ui.NewLabel(StatusID, "", th)
 	s.status.SetColorRole(ui.ColorMuted)
@@ -203,6 +223,7 @@ func New(th *theme.Theme) *Screen {
 	list.SetActivateAction("find.open")
 	list.SetRowActions("find.row-menu")
 	list.SetRowPainter(s.paintResultRow)
+	list.SetInset(ui.WindowInset)
 	s.list = &findList{Base: ui.NewBase(ListID), list: list, owner: s, lastClick: -1}
 	s.scrollbar = ui.NewScrollbarControl(ScrollbarID, list.Scroll(), tokens)
 	s.scrollbar.SetSurfaceBackground(ui.ColorPopupBg)
@@ -213,7 +234,12 @@ func New(th *theme.Theme) *Screen {
 	s.divider = ui.NewSplitDivider(DividerID, split)
 	s.divider.SetTokens(tokens)
 	s.divider.SetColorRole(ui.ColorPopupDivider)
-	s.divider.SetTransparent(true)
+	s.divider.SetSurfaceBackground(ui.ColorPopupBg)
+	s.scopeSplit = ui.NewSplitDivider(ScopeSplitID, nil)
+	s.scopeSplit.SetResizable(false)
+	s.scopeSplit.SetTokens(tokens)
+	s.scopeSplit.SetColorRole(ui.ColorPopupDivider)
+	s.scopeSplit.SetSurfaceBackground(ui.ColorPopupBg)
 	s.rebuildActions()
 	s.rebuildReplaceActions()
 	return s
@@ -376,6 +402,7 @@ func (s *Screen) open(root string, mode Mode) {
 	s.queryField.field.Cancel()
 	s.queryField.field.SetValue("")
 	s.SetReplacement("")
+	s.SetScope("", "")
 	s.caseSensitive = false
 	s.wholeWord = false
 	s.regex = false
@@ -460,8 +487,11 @@ func (s *Screen) SetNotice(text string) {
 }
 
 func (s *Screen) searchOptions() fileio.ProjectSearchOptions {
+	folder, files := s.scope()
 	// Go to File keeps the same filters; they apply to file paths only.
 	return fileio.ProjectSearchOptions{
+		Folder:        folder,
+		Files:         files,
 		CaseSensitive: s.caseSensitive,
 		WholeWord:     s.wholeWord,
 		Regex:         s.regex,
@@ -552,8 +582,8 @@ func (s *Screen) sync() {
 	s.syncStatus()
 	s.syncActionEnabled()
 	want := arrangement{mode: s.mode, empty: len(s.rows) == 0}
-	if w := rendering.VisibleWidth(s.status.Text()); w > countCols {
-		want.messageW = w
+	if s.statusNeedsRow() {
+		want.messageW = rendering.VisibleWidth(s.status.Text())
 	}
 	if want != s.laidFor {
 		s.laidFor = want
@@ -831,6 +861,12 @@ func (s *Screen) Children() []ui.Component {
 	if s.mode == ModeReplace {
 		kids = append([]ui.Component{s.replaceField, s.replaceActions}, kids...)
 	}
+	if s.hasScope() && s.phone {
+		kids = append(kids, s.scopeToggle)
+	}
+	if s.scopeOpen() {
+		kids = append(kids, s.folderField, s.filesField, s.scopeSplit)
+	}
 	return kids
 }
 
@@ -846,7 +882,12 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.queryField.SetTokens(tokens)
 	if s.replaceField != nil {
 		s.replaceField.SetTokens(tokens)
+		s.fillReplace()
 	}
+	s.folderField.SetTokens(tokens)
+	s.filesField.SetTokens(tokens)
+	s.scopeToggle.SetTokens(tokens)
+	s.syncScope()
 	s.caseToggle.SetTokens(tokens)
 	s.wordToggle.SetTokens(tokens)
 	s.regexToggle.SetTokens(tokens)
@@ -861,10 +902,10 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	}
 	if s.divider != nil {
 		s.divider.SetTokens(tokens)
-		s.divider.SetColorRole(ui.ColorPopupDivider)
+		s.scopeSplit.SetTokens(tokens)
 	}
 	if s.queryField != nil && s.queryField.field != nil {
-		s.queryField.field.SetPrompt(ui.SearchIcon(tokens))
+		s.queryField.field.SetPrompt(ui.SearchGlyphEnd(tokens))
 	}
 }
 
@@ -944,6 +985,10 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		s.wholeWord = !s.wholeWord
 		s.wordToggle.SetChecked(s.wholeWord)
 		return ui.EventResult{Handled: true, Cmd: s.ScheduleSearch(), Invalidate: ui.InvalidatePaint}
+	case "find.toggle-scope":
+		s.scopeShown = !s.scopeShown
+		s.syncScope()
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 	case "find.replace.one":
 		return ui.EventResult{Handled: true, Cmd: s.replaceSelected(), Invalidate: ui.InvalidatePaint}
 	case "find.replace.all":
@@ -951,6 +996,8 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 	case "actionbar.exit.backward":
 		if len(s.results) > 0 {
 			s.focusID(ListID)
+		} else if s.scopeOpen() {
+			s.focusID(FilesID)
 		} else if s.mode == ModeReplace {
 			s.focusID(ReplaceID)
 		} else {
@@ -964,7 +1011,9 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		s.focusID(QueryID)
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "find.focus.list":
-		if len(s.results) > 0 {
+		if s.scopeOpen() {
+			s.focusID(FolderID)
+		} else if len(s.results) > 0 {
 			s.focusID(ListID)
 		} else {
 			s.focusID(ActionsID)
@@ -1056,6 +1105,10 @@ func (q *findQuery) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			}
 			if q.owner.mode == ModeReplace {
 				q.owner.focusID(ReplaceID)
+				return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+			}
+			if q.owner.scopeOpen() {
+				q.owner.focusID(FolderID)
 				return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 			}
 			if len(q.owner.results) > 0 {
@@ -1189,7 +1242,9 @@ func (l *findList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			return l.owner.expandAtSelection()
 		case tea.KeyTab:
 			if key.Mod.Contains(tea.ModShift) {
-				if l.owner.mode == ModeReplace {
+				if l.owner.scopeOpen() {
+					l.owner.focusID(FilesID)
+				} else if l.owner.mode == ModeReplace {
 					l.owner.focusID(ReplaceID)
 				} else {
 					l.owner.focusID(QueryID)

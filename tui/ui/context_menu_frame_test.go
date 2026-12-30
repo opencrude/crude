@@ -523,7 +523,11 @@ func TestAgentChoicesKeepLeftEdgeAndCheckOnlyTheRight(t *testing.T) {
 		paint := func() { frame.Render(surf, &wm.RenderContext{Theme: th, Focused: true}) }
 		paint()
 		check := CheckIcon.ForFont(nerd)
-		first, second, third := plainRow(surf, 1), plainRow(surf, 2), plainRow(surf, 3)
+		// The selected row has round ends from the icon font; count columns.
+		row := func(y int) string {
+			return strings.NewReplacer(string(roundLeft), " ", string(roundRight), " ").Replace(plainRow(surf, y))
+		}
+		first, second, third := row(1), row(2), row(3)
 		left := strings.Index(first, "first")
 		if left < 0 || left != strings.Index(second, "second") || left != strings.Index(third, "third") ||
 			strings.Contains(first+third, check) || !strings.Contains(second, "64k") || strings.Index(second, check) < strings.Index(second, "64k")+3 {

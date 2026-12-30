@@ -94,7 +94,7 @@ func (m *App) openFileLanguageMenu(ed *editor.Editor) tea.Cmd {
 	if ed == nil || !ed.IsOpen() {
 		return nil
 	}
-	return m.openHeaderPopup(m.fileLanguageMenu(ed))
+	return m.openMenuFor(m.headerActionRect("editor-language"), m.fileLanguageMenu(ed))
 }
 
 // setFileLanguage chooses the highlighting of the editor's document: a

@@ -55,7 +55,7 @@ func (m *App) planEvidenceMenu(agentID string, revisions []conversation.PlanRevi
 		m.Feedback.NotifyInfo("This plan has no recorded investigation results.")
 		return nil
 	}
-	return m.openHeaderPopup(menu)
+	return m.openMenuFor(ui.Rect{}, menu)
 }
 
 type planEvidenceReadMsg struct {

@@ -343,7 +343,7 @@ func TestChatRepliesShowEmbeddedImagesAsPictures(t *testing.T) {
 	}
 	app.terminals.images = terminalImageState{supported: true, cellWidth: 9, cellHeight: 20}
 	app.refreshPaneImageGraphics()
-	pumpMarkdown(t, app, sink, func() bool { app.paintShellFrame(); return len(app.View().Images) == 1 })
+	pumpMarkdown(t, app, sink, func() bool { app.paintShellFrame(); return len(contentImages(app.View())) == 1 })
 }
 
 func TestChatRenderedPictureOpensWithoutExposingData(t *testing.T) {
@@ -512,7 +512,7 @@ func TestSVGFileOpensWithItsDrawing(t *testing.T) {
 	if md.Kind() != markdownview.SVG {
 		t.Fatal("the SVG file did not open its drawing")
 	}
-	pumpMarkdown(t, app, sink, func() bool { return !md.Document().Refining && len(app.View().Images) == 1 })
+	pumpMarkdown(t, app, sink, func() bool { return !md.Document().Refining && len(contentImages(app.View())) == 1 })
 	mode, ok := app.screenRectOf(ui.NewID(ui.NewID(md.ID(), "toolbar"), string(markdownview.Preview)))
 	zoom, found := app.screenRectOf(ui.NewID(md.Viewer().ID(), "zoom-in"))
 	if !ok || !found || mode.Empty() || zoom.Empty() || mode.X != zoom.X || mode.Y+mode.H > zoom.Y {
@@ -524,16 +524,16 @@ func TestSVGFileOpensWithItsDrawing(t *testing.T) {
 	if text := screenText(app, ui.Rect{W: app.width, H: app.height}); !strings.Contains(text, "640 × 320 pixels") || strings.Contains(text, "does not show") {
 		t.Fatalf("the preview lost its size or part of the drawing:\n%s", text)
 	}
-	before := app.View().Images[0]
+	before := contentImages(app.View())[0]
 	gesture := func(msg tea.Msg) tea.ImagePlacement {
 		_, cmd := app.Update(msg)
 		runAppCommand(t, app, cmd)
 		app.presentImmediateFrame()
 		view := app.View()
-		if len(view.Images) != 1 || view.Images[0].Image != before.Image {
+		if len(contentImages(view)) != 1 || contentImages(view)[0].Image != before.Image {
 			t.Fatal("lost or re-encoded SVG during navigation")
 		}
-		return view.Images[0]
+		return contentImages(view)[0]
 	}
 	zoomed := gesture(tea.KeyPressMsg{Code: '+', Text: "+"})
 	if zoomed.Columns <= before.Columns {
@@ -558,7 +558,7 @@ func TestSVGFileOpensWithItsDrawing(t *testing.T) {
 		t.Fatal("the SVG tab has no Source view")
 	}
 	app.View()
-	if len(app.View().Images) != 0 {
+	if len(contentImages(app.View())) != 0 {
 		t.Fatal("SVG image remained over the source")
 	}
 	if text := screenText(app, ui.Rect{W: app.width, H: app.height}); !strings.Contains(text, "<rect") {

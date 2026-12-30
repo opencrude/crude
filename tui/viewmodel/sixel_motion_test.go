@@ -31,10 +31,10 @@ func TestSixelFileWheelZoomsNativeImageAndDragPreviews(t *testing.T) {
 	app.terminals.images = terminalImageState{sixel: true, cellWidth: 8, cellHeight: 20}
 	openImageFromTree(t, app, writeSizedImageFixture(t, ws.RootPath, "wheel-sixel.png", 800, 400))
 	before := app.View()
-	if len(before.Images) != 1 {
+	if len(contentImages(before)) != 1 {
 		t.Fatal("fixture did not start with native Sixel")
 	}
-	original := before.Images[0]
+	original := contentImages(before)[0]
 	rect, ok := app.screenRectOf(app.activeImageView().ID())
 	if !ok {
 		t.Fatal("file image was not mounted")
@@ -48,14 +48,14 @@ func TestSixelFileWheelZoomsNativeImageAndDragPreviews(t *testing.T) {
 		}
 		view := app.View()
 		content := view.RenderContent()
-		if len(view.Images) != 1 || view.Images[0].Image != original.Image || strings.ContainsRune(content, '▀') ||
+		if len(contentImages(view)) != 1 || contentImages(view)[0].Image != original.Image || strings.ContainsRune(content, '▀') ||
 			!strings.ContainsRune(content, kitty.Placeholder) {
 			t.Fatal("wheel zoom replaced the native image with the cell preview")
 		}
-		if view.Images[0].Columns <= columns {
+		if contentImages(view)[0].Columns <= columns {
 			t.Fatal("wheel input did not change the displayed image geometry")
 		}
-		columns = view.Images[0].Columns
+		columns = contentImages(view)[0].Columns
 	}
 	settled := app.View()
 	grid := uv.NewScreenBuffer(rect.X+rect.W, rect.Y+rect.H)
@@ -65,10 +65,10 @@ func TestSixelFileWheelZoomsNativeImageAndDragPreviews(t *testing.T) {
 		t.Fatal("fixture did not place a native marker at the pan anchor")
 	}
 	column := 0
-	for column < settled.Images[0].Columns && kitty.Diacritic(column) != anchor[2] {
+	for column < contentImages(settled)[0].Columns && kitty.Diacritic(column) != anchor[2] {
 		column++
 	}
-	if column < 12 || column == settled.Images[0].Columns {
+	if column < 12 || column == contentImages(settled)[0].Columns {
 		t.Fatal("fixture cannot test an unclamped pan at this anchor")
 	}
 	app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
@@ -80,7 +80,7 @@ func TestSixelFileWheelZoomsNativeImageAndDragPreviews(t *testing.T) {
 		app.presentImmediateFrame()
 		frame := app.View()
 		text := frame.RenderContent()
-		if len(frame.Images) != 0 || !strings.ContainsRune(text, '▀') || text == last {
+		if len(contentImages(frame)) != 0 || !strings.ContainsRune(text, '▀') || text == last {
 			t.Fatal("captured pan did not paint the latest image as cells")
 		}
 		last = text
@@ -88,20 +88,20 @@ func TestSixelFileWheelZoomsNativeImageAndDragPreviews(t *testing.T) {
 	// A pause with the button down keeps the preview while the real image
 	// pane still owns pointer capture.
 	app.presentImmediateFrame()
-	if held := app.View(); len(held.Images) != 0 || !strings.ContainsRune(held.RenderContent(), '▀') {
+	if held := app.View(); len(contentImages(held)) != 0 || !strings.ContainsRune(held.RenderContent(), '▀') {
 		t.Fatal("a pause during capture replaced the live preview with a native raster")
 	}
 	app.Update(tea.MouseReleaseMsg{X: x + 12, Y: y + 1, Button: tea.MouseLeft})
 	panned := app.View()
 	panned.Surface.Draw(grid, panned.Surface.Bounds())
 	anchor = []rune(grid.CellAt(x, y).Content)
-	if len(panned.Images) != 1 || panned.Images[0] != settled.Images[0] ||
+	if len(contentImages(panned)) != 1 || contentImages(panned)[0] != contentImages(settled)[0] ||
 		len(anchor) != 4 || anchor[0] != kitty.Placeholder || anchor[2] != kitty.Diacritic(column-12) {
 		t.Fatal("release did not restore the original resource at the last captured pan")
 	}
 	_, close := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	runAppCommand(t, app, close)
-	if len(app.View().Images) != 0 || strings.ContainsRune(app.View().RenderContent(), kitty.Placeholder) {
+	if len(contentImages(app.View())) != 0 || contentPlaceholders(app) {
 		t.Fatal("closed image left a native placement")
 	}
 }
@@ -113,7 +113,7 @@ func TestSixelFileSmallPanePansNatively(t *testing.T) {
 	paneJourneySize(app, 100, 30)
 	app.terminals.images = terminalImageState{sixel: true, cellWidth: 6, cellHeight: 12}
 	openImageFromTree(t, app, writeImageFixture(t, ws.RootPath, "pan-sixel.png"))
-	if len(app.View().Images) != 1 {
+	if len(contentImages(app.View())) != 1 {
 		t.Fatal("fixture did not start with native Sixel")
 	}
 	rect, ok := app.screenRectOf(app.activeImageView().ID())
@@ -128,7 +128,7 @@ func TestSixelFileSmallPanePansNatively(t *testing.T) {
 		}
 	}
 	zoomed := app.View()
-	if len(zoomed.Images) != 1 {
+	if len(contentImages(zoomed)) != 1 {
 		t.Fatal("zoomed image is not native")
 	}
 	app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
@@ -138,14 +138,14 @@ func TestSixelFileSmallPanePansNatively(t *testing.T) {
 		app.presentImmediateFrame()
 		frame := app.View()
 		text := frame.RenderContent()
-		if len(frame.Images) != 1 || frame.Images[0].Image != zoomed.Images[0].Image ||
+		if len(contentImages(frame)) != 1 || contentImages(frame)[0].Image != contentImages(zoomed)[0].Image ||
 			strings.ContainsRune(text, '▀') || text == last {
 			t.Fatal("a small pane's pan did not stay native at the new crop")
 		}
 		last = text
 	}
 	app.Update(tea.MouseReleaseMsg{X: x + 9, Y: y + 1, Button: tea.MouseLeft})
-	if released := app.View(); len(released.Images) != 1 || released.RenderContent() != last {
+	if released := app.View(); len(contentImages(released)) != 1 || released.RenderContent() != last {
 		t.Fatal("release changed the natively panned image")
 	}
 }
@@ -158,7 +158,7 @@ func TestSixelFileHighZoomStaysNative(t *testing.T) {
 	paneJourneySize(app, 132, 40)
 	app.terminals.images = terminalImageState{sixel: true, cellWidth: 8, cellHeight: 20}
 	openImageFromTree(t, app, writeSizedImageFixture(t, ws.RootPath, "zoom-sixel.png", 800, 400))
-	if len(app.View().Images) != 1 {
+	if len(contentImages(app.View())) != 1 {
 		t.Fatal("fixture did not start with native Sixel")
 	}
 	rect, _ := app.screenRectOf(app.activeImageView().ID())
@@ -170,10 +170,10 @@ func TestSixelFileHighZoomStaysNative(t *testing.T) {
 			runAppCommand(t, app, cmd)
 		}
 		view := app.View()
-		if len(view.Images) != 1 || strings.Contains(view.RenderContent(), "Reduced detail") {
-			t.Fatalf("zoom fell back to the cell preview: %+v", view.Images)
+		if len(contentImages(view)) != 1 || strings.Contains(view.RenderContent(), "Reduced detail") {
+			t.Fatalf("zoom fell back to the cell preview: %+v", contentImages(view))
 		}
-		if placement = view.Images[0]; placement.VirtualColumns > 297 {
+		if placement = contentImages(view)[0]; placement.VirtualColumns > 297 {
 			break
 		}
 	}
@@ -185,8 +185,8 @@ func TestSixelFileHighZoomStaysNative(t *testing.T) {
 	app.Update(tea.MouseMotionMsg{X: x + 3, Y: y, Button: tea.MouseLeft})
 	app.Update(tea.MouseReleaseMsg{X: x + 3, Y: y, Button: tea.MouseLeft})
 	panned := app.View()
-	if len(panned.Images) != 1 || panned.Images[0] != placement || panned.RenderContent() == before {
-		t.Fatalf("a small pan did not move inside the same window: %+v, was %+v", panned.Images, placement)
+	if len(contentImages(panned)) != 1 || contentImages(panned)[0] != placement || panned.RenderContent() == before {
+		t.Fatalf("a small pan did not move inside the same window: %+v, was %+v", contentImages(panned), placement)
 	}
 }
 
@@ -204,8 +204,8 @@ func TestSixelSplitterPreservesAnUnchangedImage(t *testing.T) {
 	runAppCommand(t, app, app.drainLiveEditorCommands())
 	app.presentImmediateFrame()
 	before := app.View()
-	if len(before.Images) != 3 {
-		t.Fatalf("fixture did not mount three native placements: %d", len(before.Images))
+	if len(contentImages(before)) != 3 {
+		t.Fatalf("fixture did not mount three native placements: %d", len(contentImages(before)))
 	}
 	stable := app.panes.imageView(app.Win.GroupActiveTab(left).ID).ImagePlacement()
 	node := app.Win.PaneRoot().Second
@@ -220,13 +220,13 @@ func TestSixelSplitterPreservesAnUnchangedImage(t *testing.T) {
 		app.presentImmediateFrame()
 		view := app.View()
 		actual, _ := app.rootHost.ScreenRect(app.panes.layout.dividers[node.ID].ID())
-		if actual.Y != y+dy || len(view.Images) != 1 || view.Images[0] != stable ||
+		if actual.Y != y+dy || len(contentImages(view)) != 1 || contentImages(view)[0] != stable ||
 			!strings.ContainsRune(view.RenderContent(), '▀') {
-			t.Fatalf("split did not follow the pointer with only affected previews: divider=%+v images=%d", actual, len(view.Images))
+			t.Fatalf("split did not follow the pointer with only affected previews: divider=%+v images=%d", actual, len(contentImages(view)))
 		}
 	}
 	app.Update(tea.MouseReleaseMsg{X: x, Y: y + 3, Button: tea.MouseLeft})
-	if view := app.View(); len(view.Images) != 3 || strings.ContainsRune(view.RenderContent(), '▀') {
+	if view := app.View(); len(contentImages(view)) != 3 || strings.ContainsRune(view.RenderContent(), '▀') {
 		t.Fatal("release did not restore both native split images")
 	}
 }
@@ -245,7 +245,7 @@ func openSixelMotionAttachment(t *testing.T, data []byte, mime string) (*App, *w
 	fw.SetPosition(9, 6)
 	fw.SetSize(112, 34)
 	app.presentImmediateFrame()
-	if v := app.View(); len(v.Images) != 1 || v.Images[0].Protocol != tea.ImageSixel {
+	if v := app.View(); len(contentImages(v)) != 1 || contentImages(v)[0].Protocol != tea.ImageSixel {
 		t.Fatal("fixture did not mount native Sixel attachment")
 	}
 	return app, fw
@@ -253,7 +253,7 @@ func openSixelMotionAttachment(t *testing.T, data []byte, mime string) (*App, *w
 
 func TestSixelAttachmentResizeAndCloseDuringMotion(t *testing.T) {
 	app, fw := openSixelMotionAttachment(t, attachmentImageBytes(t), "image/png")
-	before := app.View().Images[0]
+	before := contentImages(app.View())[0]
 	x, y := fw.Position()
 	w, h := fw.Size()
 	x, y = x+w-1, y+h-1
@@ -265,13 +265,13 @@ func TestSixelAttachmentResizeAndCloseDuringMotion(t *testing.T) {
 		app.presentImmediateFrame()
 		view := app.View()
 		if actualW, actualH := fw.Size(); actualW != w-d || actualH != h-d ||
-			len(view.Images) != 0 || !strings.ContainsRune(view.RenderContent(), '▀') {
+			len(contentImages(view)) != 0 || !strings.ContainsRune(view.RenderContent(), '▀') {
 			t.Fatalf("resize did not present the new frame and image preview: %dx%d", actualW, actualH)
 		}
 	}
 	app.Update(tea.MouseReleaseMsg{X: x - 14, Y: y - 14, Button: tea.MouseLeft})
 	after := app.View()
-	if len(after.Images) != 1 || after.Images[0].Image != before.Image || after.Images[0].Rows >= before.Rows {
+	if len(contentImages(after)) != 1 || contentImages(after)[0].Image != before.Image || contentImages(after)[0].Rows >= before.Rows {
 		t.Fatal("released attachment did not return to its original native pixels at the final size")
 	}
 	// Moving the smaller window reuses its prepared raster, so it stays native.
@@ -280,13 +280,13 @@ func TestSixelAttachmentResizeAndCloseDuringMotion(t *testing.T) {
 	_, move := app.Update(tea.MouseMotionMsg{X: x + 10, Y: y + 1, Button: tea.MouseLeft})
 	app.presentImmediateFrame()
 	moved := app.View()
-	if movedX, _ := fw.Position(); movedX == x || len(moved.Images) != 1 || moved.Images[0] != after.Images[0] ||
+	if movedX, _ := fw.Position(); movedX == x || len(contentImages(moved)) != 1 || contentImages(moved)[0] != contentImages(after)[0] ||
 		strings.ContainsRune(moved.RenderContent(), '▀') {
 		t.Fatal("moving a small image window dropped its native pixels")
 	}
 	closeAttachmentWindowForTest(t, app)
 	runAppCommand(t, app, tea.Batch(wake, move))
-	if currentAttachmentWindow(app) != nil || len(app.View().Images) != 0 ||
+	if currentAttachmentWindow(app) != nil || len(contentImages(app.View())) != 0 ||
 		app.composer.input.Value() != "KEEP MY COMPOSER DRAFT" {
 		t.Fatal("a pending motion wake resurrected the closed attachment or consumed the draft")
 	}
@@ -424,7 +424,8 @@ func TestSixelAttachmentPacedDragThroughTerminalWriter(t *testing.T) {
 			}
 		}
 	}
-	native := func(w pacedSixelWrite) bool { return bytes.Contains(w.data, dcs) }
+	// The image, not the round corners of the panels: those are one cell each.
+	native := func(w pacedSixelWrite) bool { return len(w.data) > 10_000 && bytes.Contains(w.data, dcs) }
 	open := await(native)
 	t.Logf("stable native: %d writer bytes", len(open.data))
 	program.Send(tea.MouseClickMsg{X: x + 6, Y: y, Button: tea.MouseLeft})
@@ -514,10 +515,10 @@ func TestSixelFileWheelBurstSettlesAtLastZoom(t *testing.T) {
 	app.terminals.images = terminalImageState{sixel: true, cellWidth: 9, cellHeight: 20}
 	openImageFromTree(t, app, writeSizedImageFixture(t, ws.RootPath, "burst.png", 1920, 1056))
 	view := app.View()
-	if len(view.Images) != 1 {
+	if len(contentImages(view)) != 1 {
 		t.Fatal("fixture is not using native Sixel")
 	}
-	original := view.Images[0].Image
+	original := contentImages(view)[0].Image
 	pane := app.activeImageView()
 	r, ok := app.screenRectOf(pane.ID())
 	if !ok {
@@ -535,14 +536,14 @@ func TestSixelFileWheelBurstSettlesAtLastZoom(t *testing.T) {
 		if after.W <= before.W {
 			t.Fatalf("wheel step %d did not change zoom", i+1)
 		}
-		if i >= 2 && (len(view.Images) != 0 || !strings.ContainsRune(view.RenderContent(), '▀')) {
+		if i >= 2 && (len(contentImages(view)) != 0 || !strings.ContainsRune(view.RenderContent(), '▀')) {
 			t.Fatalf("burst step %d did not show the live preview", i+1)
 		}
 	}
 	geometry, _ := pane.SixelMotionGeometry()
 	runAppCommand(t, app, tea.Batch(cmds...))
 	view = app.View()
-	if after, _ := pane.SixelMotionGeometry(); len(view.Images) != 1 || view.Images[0].Image != original || after != geometry {
+	if after, _ := pane.SixelMotionGeometry(); len(contentImages(view)) != 1 || contentImages(view)[0].Image != original || after != geometry {
 		t.Fatal("after motion the native image did not settle at the last geometry")
 	}
 }

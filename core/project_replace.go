@@ -3,10 +3,12 @@ package core
 import (
 	"context"
 	"errors"
+	"path/filepath"
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
 	"crude/text/textencoding"
+	"crude/types/usertext"
 	"crude/workspace/fileio"
 )
 
@@ -34,6 +36,17 @@ func (a *actor) prepareProjectReplace(request coreprotocol.Request) (func(contex
 			if err != nil {
 				return rpccall.FaultOf(request, "files_failed", err)
 			}
+			// Do not trust a display name to establish scope. Use the same
+			// validated host path for mask checks and the content read.
+			rel, err := filepath.Rel(root, p)
+			if err != nil {
+				return rpccall.FaultOf(request, "files_failed", err)
+			}
+			rel = filepath.ToSlash(rel)
+			if label := matches[i].RelativePath; label != "" && filepath.ToSlash(label) != rel {
+				return rpccall.FaultOf(request, "files_failed", usertext.InputError("A file path changed. Find the files again."))
+			}
+			matches[i].RelativePath = rel
 			matches[i].Path = p
 		}
 		edits, skipped, err := fileio.PlanProjectReplaceWithin(matches, input.Query, input.Replacement, input.Options, func(path string) ([]byte, error) {

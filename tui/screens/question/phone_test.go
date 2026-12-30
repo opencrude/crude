@@ -178,7 +178,7 @@ func TestPhoneQuestionsEndWithTheReview(t *testing.T) {
 		{"question":"What do you eat?","options":["Bread","Cake"],"multiple":true}
 	]`)
 	card.tap("Tea")
-	if card.screen.Current() != 1 || card.row("Question 2 of 2") < 0 {
+	if card.screen.Current() != 1 || card.row("2 of 2") < 0 {
 		t.Fatalf("the choice did not open question 2: at %d", card.screen.Current())
 	}
 	card.tap("Bread")

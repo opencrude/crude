@@ -50,7 +50,7 @@ func TestCommittedWorkspacePreferencesClearFooterWhenRefreshFails(t *testing.T) 
 	w, h := app.width, app.height
 	buf := surface.NewCellBuffer(w, h)
 	frame.Paint(buf)
-	if strings.Contains(bufferPlain(buf), "Unsaved changes") {
+	if strings.Contains(bufferPlain(buf), "Save the changes") {
 		t.Fatal("the Settings footer still presents the committed preference as unsaved")
 	}
 }

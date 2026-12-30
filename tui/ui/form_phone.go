@@ -439,6 +439,7 @@ func (ff *FormField) layoutPhoneCard(ctx LayoutContext, top, bottom int) {
 	}
 	ff.selectFilter.Layout(ctx, filter)
 	previous := ff.selectList.Scroll().Viewport()
+	ff.selectList.SetInset(0)
 	ff.selectList.Layout(ctx, Rect{X: 1, Y: ff.overlay.Y + head, W: innerW, H: rows})
 	if previous != ff.selectList.Scroll().Viewport() {
 		ff.selectList.ensureVisible(ff.selectList.SelectedIndex())

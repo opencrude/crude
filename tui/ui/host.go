@@ -52,6 +52,7 @@ type Host struct {
 	touchSurfaces           []TouchSurface
 	scrollTracks            []scrollTrack
 	aheadPainters           []AheadPainter
+	dividers                []*SplitDivider
 	componentPaint          map[ComponentID]uint64
 	paintBuffer             *surface.CellBuffer
 	paintBackground         cell.Cell
@@ -526,6 +527,8 @@ func (h *Host) Layout() {
 	h.scrollTracks = h.scrollTracks[:0]
 	clear(h.aheadPainters)
 	h.aheadPainters = h.aheadPainters[:0]
+	clear(h.dividers)
+	h.dividers = h.dividers[:0]
 	h.registry[h.root.ID()] = h.root
 	h.collectScreen(h.root, RootID, 0, 0, 0)
 	// Geometry and mounted identity, not the fact that Layout ran, invalidate
@@ -611,6 +614,9 @@ func (h *Host) collectScreen(c Component, parent ComponentID, ox, oy, depth int)
 	if painter, ok := c.(AheadPainter); ok && !b.Empty() {
 		h.aheadPainters = append(h.aheadPainters, painter)
 	}
+	if divider, ok := c.(*SplitDivider); ok && !b.Empty() {
+		h.dividers = append(h.dividers, divider)
+	}
 	if parent != RootID {
 		h.parent[c.ID()] = parent
 	}
@@ -644,6 +650,7 @@ func (h *Host) Paint(buf *surface.CellBuffer) {
 		Frame:   h.frame,
 	}
 	h.paintNode(h.root, buf, 0, 0, pctx)
+	h.joinLines(buf)
 	h.paintTextSelection(buf)
 	if h.pointerText {
 		h.textBuffer = buf
@@ -842,6 +849,7 @@ func (h *Host) PaintRegions(buf *surface.CellBuffer, background cell.Cell) {
 		}
 		paintDamage(h.root)
 	}
+	h.joinLines(buf)
 	if textRepainted {
 		h.paintTextSelection(buf)
 	}

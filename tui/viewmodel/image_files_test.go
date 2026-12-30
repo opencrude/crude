@@ -81,8 +81,8 @@ func TestImageFileTreeJourneyUsesReadOnlyPaneAndZoom(t *testing.T) {
 		t.Fatalf("image focus displayed unrelated expanded hints: %+v", hints)
 	}
 	view := app.View()
-	if len(view.Images) != 1 || !strings.ContainsRune(view.RenderContent(), kitty.Placeholder) {
-		t.Fatalf("the image pane did not paint Kitty graphics: placements=%d", len(view.Images))
+	if len(contentImages(view)) != 1 || !strings.ContainsRune(view.RenderContent(), kitty.Placeholder) {
+		t.Fatalf("the image pane did not paint Kitty graphics: placements=%d", len(contentImages(view)))
 	}
 	status, _, target := app.activeHeaderContext()
 	if !strings.Contains(status, "80 × 40") || target != "viewer:"+tab.Title {
@@ -95,24 +95,24 @@ func TestImageFileTreeJourneyUsesReadOnlyPaneAndZoom(t *testing.T) {
 	if text := paneJourneyText(app, body); strings.Contains(text, "80 × 40") || strings.Contains(text, "Wheel") || strings.Contains(text, "pan") {
 		t.Fatal("image pane duplicated shell status or hints")
 	}
-	before := view.Images[0]
+	before := contentImages(view)[0]
 	_, command := app.Update(tea.KeyPressMsg{Code: '+', Text: "+"})
 	runAppCommand(t, app, command)
 	app.presentImmediateFrame()
 	zoomed := app.View()
-	if len(zoomed.Images) != 1 || zoomed.Images[0].Image != before.Image || zoomed.Images[0].Columns <= before.Columns {
-		t.Fatalf("zoom did not enlarge the original image: before=%+v after=%+v", before, zoomed.Images)
+	if len(contentImages(zoomed)) != 1 || contentImages(zoomed)[0].Image != before.Image || contentImages(zoomed)[0].Columns <= before.Columns {
+		t.Fatalf("zoom did not enlarge the original image: before=%+v after=%+v", before, contentImages(zoomed))
 	}
 	_, command = app.Update(tea.KeyPressMsg{Code: '0', Text: "0"})
 	runAppCommand(t, app, command)
 	app.presentImmediateFrame()
-	if got := app.View().Images; len(got) != 1 || got[0].Columns != before.Columns {
+	if got := contentImages(app.View()); len(got) != 1 || got[0].Columns != before.Columns {
 		t.Fatalf("fit did not restore the image geometry: %+v", got)
 	}
 	_, command = app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	runAppCommand(t, app, command)
 	app.presentImmediateFrame()
-	if app.Win.TabByTitle(imageTabTitle(path)) != nil || len(app.View().Images) != 0 || app.composer.input.Value() != "keep this draft" {
+	if app.Win.TabByTitle(imageTabTitle(path)) != nil || len(contentImages(app.View())) != 0 || app.composer.input.Value() != "keep this draft" {
 		t.Fatal("closing the image left graphics or changed the composer")
 	}
 }
@@ -174,8 +174,8 @@ func TestImageFileSplitHasIndependentPlacementsAndFallback(t *testing.T) {
 	runAppCommand(t, app, app.drainLiveEditorCommands())
 	app.presentImmediateFrame()
 	view := app.View()
-	if len(view.Images) != 2 || view.Images[0].Image == view.Images[1].Image {
-		t.Fatalf("split images need independent virtual placements: %+v", view.Images)
+	if len(contentImages(view)) != 2 || contentImages(view)[0].Image == contentImages(view)[1].Image {
+		t.Fatalf("split images need independent virtual placements: %+v", contentImages(view))
 	}
 	if app.panes.imageView(first) == nil || app.activeImageView() == nil {
 		t.Fatal("split lost a pane's image view")
@@ -187,7 +187,7 @@ func TestImageFileSplitHasIndependentPlacementsAndFallback(t *testing.T) {
 	app.refreshPaneImageGraphics()
 	app.presentImmediateFrame()
 	view = app.View()
-	if len(view.Images) != 0 || !strings.ContainsRune(view.RenderContent(), '▀') {
+	if len(contentImages(view)) != 0 || !strings.ContainsRune(view.RenderContent(), '▀') {
 		t.Fatal("unsupported terminal did not render the image fallback")
 	}
 }
@@ -201,13 +201,13 @@ func TestImageFileWindowPublishesAndReleasesItsPlacement(t *testing.T) {
 	app.presentImmediateFrame()
 	view := app.View()
 	tab := app.Win.ActiveTab()
-	if !isImageTab(tab) || !app.Win.IsFloating(tab.Group) || len(view.Images) != 1 {
+	if !isImageTab(tab) || !app.Win.IsFloating(tab.Group) || len(contentImages(view)) != 1 {
 		t.Fatal("image did not open with a placement in its own window")
 	}
 	id, group := tab.ID, tab.Group
 	runAppCommand(t, app, app.closePopupWindowByID(string(paneWindowID(group))))
 	app.presentImmediateFrame()
-	if app.Win.TabByID(id) != nil || len(app.View().Images) != 0 {
+	if app.Win.TabByID(id) != nil || len(contentImages(app.View())) != 0 {
 		t.Fatal("closing the image window retained its tab or terminal placement")
 	}
 }
@@ -224,7 +224,7 @@ func TestImageFileWheelZoomThroughShell(t *testing.T) {
 			app.openTabInWindow(tab)
 		}
 		app.presentImmediateFrame()
-		before := app.View().Images[0]
+		before := contentImages(app.View())[0]
 		screen := app.panes.imageView(tab)
 		bounds, ok := app.screenRectOf(screen.ID())
 		if !ok {
@@ -234,14 +234,14 @@ func TestImageFileWheelZoomThroughShell(t *testing.T) {
 		_, cmd := app.Update(tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelUp})
 		runAppCommand(t, app, cmd)
 		app.presentImmediateFrame()
-		after := app.View().Images
+		after := contentImages(app.View())
 		if len(after) != 1 || after[0].Columns <= before.Columns {
 			t.Fatalf("floating=%v: wheel did not zoom at %d,%d (hit=%q, before=%+v after=%+v)", floating, x, y, app.mainHost().HitTest(x, y), before, after)
 		}
 		_, cmd = app.Update(tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown})
 		runAppCommand(t, app, cmd)
 		app.presentImmediateFrame()
-		if after := app.View().Images; len(after) != 1 || after[0].Columns != before.Columns {
+		if after := contentImages(app.View()); len(after) != 1 || after[0].Columns != before.Columns {
 			t.Fatalf("floating=%v: wheel down did not restore the scale", floating)
 		}
 	}
@@ -262,13 +262,13 @@ func TestImagePlacementPublicationIsStableAndAllocationFree(t *testing.T) {
 	app.presentImmediateFrame()
 	app.View()
 	app.captureTerminalImages()
-	if len(app.images.placements) != 2 {
-		t.Fatalf("split published %d images, want 2", len(app.images.placements))
+	if len(contentPlacements(app.images.placements)) != 2 {
+		t.Fatalf("split published %d images, want 2", len(contentPlacements(app.images.placements)))
 	}
-	first, second := app.images.placements[0], app.images.placements[1]
+	first, second := contentPlacements(app.images.placements)[0], contentPlacements(app.images.placements)[1]
 	for range 100 {
 		app.captureTerminalImages()
-		if len(app.images.placements) != 2 || app.images.placements[0] != first || app.images.placements[1] != second {
+		if len(contentPlacements(app.images.placements)) != 2 || contentPlacements(app.images.placements)[0] != first || contentPlacements(app.images.placements)[1] != second {
 			t.Fatal("unchanged split images changed publication order")
 		}
 	}
@@ -335,7 +335,7 @@ func TestImageFileConnectedCoreReadsProjectBytes(t *testing.T) {
 	openImageFromTree(t, app, path)
 	app.presentImmediateFrame()
 	view := app.View()
-	if !isImageTab(app.Win.ActiveTab()) || len(view.Images) != 1 || !strings.ContainsRune(view.RenderContent(), kitty.Placeholder) {
+	if !isImageTab(app.Win.ActiveTab()) || len(contentImages(view)) != 1 || !strings.ContainsRune(view.RenderContent(), kitty.Placeholder) {
 		t.Fatal("connected file tree did not render the image")
 	}
 	if app.EditorState.Tabs[path] != nil || app.editor.buffers.Get(path) != nil {
@@ -595,7 +595,7 @@ func (m *imageFileVisualModel) Init() tea.Cmd {
 }
 
 func (m *imageFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	for _, placement := range m.App.images.placements {
+	for _, placement := range contentPlacements(m.App.images.placements) {
 		if placement.Protocol == tea.ImageSixel {
 			m.sawSixel = true
 			m.sawSettled = m.sawSettled || m.sawMotion && len(m.App.images.motion.active) == 0
@@ -643,7 +643,7 @@ func (m *imageFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.errors = append(m.errors, "the attachment has the wrong frame state or lost the composer draft")
 				}
 			}
-			if os.Getenv("CRUDE_VISUAL_EXPECT_GRAPHICS") == "1" && len(m.App.images.placements) == 0 {
+			if os.Getenv("CRUDE_VISUAL_EXPECT_GRAPHICS") == "1" && len(contentPlacements(m.App.images.placements)) == 0 {
 				m.errors = append(m.errors, "native image graphics were not negotiated")
 			}
 			if os.Getenv("CRUDE_VISUAL_EXPECT_SIXEL") == "1" && !m.sawSixel {

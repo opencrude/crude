@@ -126,7 +126,7 @@ func TestConnectedPostedAttachmentsSurviveViewerReattach(t *testing.T) {
 	second.app.probeTerminalImages()
 	second.app.Update(uv.CellSizeEvent{Width: 9, Height: 24})
 	second.app.Update(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(second.app.terminals.images.probeID)}, Payload: []byte("OK")})
-	if view := second.app.View(); len(view.Images) != 1 || !strings.ContainsRune(view.RenderContent(), kitty.Placeholder) || strings.ContainsRune(view.RenderContent(), '▀') {
+	if view := second.app.View(); len(contentImages(view)) != 1 || !strings.ContainsRune(view.RenderContent(), kitty.Placeholder) || strings.ContainsRune(view.RenderContent(), '▀') {
 		t.Fatal("reattached connected media did not use native terminal graphics")
 	}
 	closeAttachmentWindowForTest(t, second.app)

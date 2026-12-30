@@ -32,8 +32,12 @@ type SpanStyle struct {
 	// the color around it.
 	Rounded bool
 	Behind  SemanticColor
-	// Tile gives a hovered or focused rail tool the tile of a RailButton.
-	Tile bool
+	// Rail gives a tool of the rail the look of a RailButton: the pointer
+	// brightens its icon and fills nothing.
+	Rail bool
+	// Halo gives the fill of the pointer or the keys a round end on the blank
+	// column at each side, so that it does not cut the words.
+	Halo bool
 	// Tab paints a phone tab bar destination: IconAbove alone at column
 	// TabIcon of the span, on the middle row, with a rounded pill behind
 	// it while Active. The label names the control for assistive tools.
@@ -231,6 +235,8 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	case StateHovered:
 		if style.Pill {
 			fg, bg = t.StatusStripHoverColors(style.Fill, style.Active, style.Attention)
+		} else if style.Rail {
+			fg = t.Color(ColorFg)
 		} else {
 			bg = t.Color(ColorHover)
 		}
@@ -247,12 +253,11 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	if style.Rounded && style.Surface != 0 {
 		bg = t.Color(style.Surface)
 		PaintRoundedRect(buf, ox, oy, r, bg, t.Color(style.Behind))
-	} else if style.Tile && (ctx.Focused || ctx.Hovered) {
-		PaintTile(buf, ox, oy, r, bg, t.Color(ColorBg), t.NerdFont())
-	} else if style.Pill || ctx.Focused || ctx.Hovered {
+	} else if style.Pill || ctx.Focused || ctx.Hovered && !style.Rail {
 		// Include padding in both the paint and the native bounds.
 		FillRect(buf, ox, oy, r, cell.NewCell(' ', fg, bg, attr))
 	}
+	round := style.Pill && t.NerdFont() && style.PadLeft > 0 && r.W > style.PadLeft+rendering.VisibleWidth(text)
 	if icon := style.IconAbove; icon != "" && r.H >= 2 {
 		// The tall dock uses the top of the tap area for its selection mark.
 		if r.H >= 3 && style.Active && r.W >= 3 {
@@ -266,17 +271,31 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	} else {
 		y += (r.H - 1) / 2
 	}
+	if style.Halo && t.Chips() && (ctx.Focused || ctx.Hovered) && !bg.IsDefault() {
+		attr &^= cell.AttrUnderline
+		for _, end := range [2]struct {
+			x    int
+			char rune
+		}{{ox + r.X - 1, roundLeft}, {ox + r.X + r.W, roundRight}} {
+			if c := buf.Get(end.x, y); end.x >= 0 && end.x < buf.Width() && (c.Char == ' ' || c.Char == 0) {
+				buf.Set(end.x, y, cell.NewCell(end.char, bg, c.BG, 0))
+			}
+		}
+	}
 	x += min(r.W, style.PadLeft)
 	buf.WriteString(x, y, text, fg, bg, attr)
+	if round {
+		// Half circles take the blank cells at the ends, so the control is a
+		// chip and keeps its columns.
+		behind := t.Color(style.Surface)
+		buf.Set(ox+r.X, y, cell.NewCell(roundLeft, bg, behind, 0))
+		buf.Set(ox+r.X+r.W-1, y, cell.NewCell(roundRight, bg, behind, 0))
+	}
 	if style.Ring.Known && strings.HasPrefix(text, " ") && strings.HasSuffix(text, " ") {
 		outline := text == style.ActivityText
 		width := min(r.W-style.PadLeft, rendering.VisibleWidth(text))
 		c.ringGraphics = ctx.Images
 		c.ringPicture = style.Ring.paint(buf, x, y, width, Size{W: r.W - style.PadLeft, H: r.H}, t, fg, bg, attr, outline, ctx)
-		if style.Tile && c.ringPicture != nil && (ctx.Focused || ctx.Hovered) {
-			// The cells of a picture have one color each, so the tile is square.
-			FillRect(buf, ox, oy, Rect{X: r.X, Y: r.Y, W: style.PadLeft, H: r.H}, cell.BlankCell(bg))
-		}
 	}
 	if style.AccentSuffix != "" && !ctx.Focused && !ctx.Hovered {
 		if prefix, ok := strings.CutSuffix(text, style.AccentSuffix); ok {
@@ -299,7 +318,8 @@ func (c *actionSpan) pillColors(tokens *TokenSet, phase bool) (fg, bg cell.Color
 		return c.pillFG, c.pillBG
 	}
 	previous := cell.NoColor
-	if c.previousPill != nil {
+	// Round ends part two controls. Without them their fills must differ.
+	if c.previousPill != nil && !tokens.NerdFont() {
 		_, previous = c.previousPill.pillColors(tokens, phase)
 	}
 	c.pillPhase = phase

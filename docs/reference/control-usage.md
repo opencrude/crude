@@ -15,9 +15,9 @@ fill. The shared `ui.FormField` painter owns this rule for every consumer.
 | Category | Current implementations | Target |
 |----------|------------------------|--------|
 | Full input engine | Chat via `shellinput` + `ui.TextArea` (shell `ColorBg`, or a framed `ColorPopupBg` field on a touch phone, no leading `❯`); composer + text overlay via `ui.TextArea` screens; find/replace via `ui.TextEdit` + `ui.TextField` (`BuildFindReplaceFrame`) | `ui.TextField` / `ui.TextArea` |
-| Project search query | native `ui.SearchField` in `tui/screens/findinfiles` (SearchGlyph + PromptStart; Aa/ab/.* case, whole-word and regex toggles on the right) | same |
+| Project search query | native `ui.SearchField` in `tui/screens/findinfiles` (SearchGlyphEnd, `SetFlat`; Aa/ab/.* case, whole-word and regex toggles on the right) | same |
 | Project replace field | native `ui.TextField` on the Find in Files sibling (Replace in Files) | same |
-| Form field editor | native `ui.Form` / `FormField` / `TextField` (workspace/session/question/background); `FieldSelect` paints a bordered overlay dropdown (`PaintOverlay`) so opening it does not grow form height or push later fields; `Form.Paint` clips to the viewport so scrolled fields cannot leak into chrome; docked forms use `SetArrowExitsForm(true)` so Up/Down cycle onto the ActionBar; Settings forms cycle between the page controls and its actions; Esc emits `form.cancel`; Tab/Shift+Tab still leave the form; spacious settings forms paint one row per field with a breathing row between fields, never fill a row, align every control box on one value column and show the hovered (else focused) field's help in the shared bottom-left guidance area (see [Settings design language](settings-design.md)); `FieldCycle` styles are switch (a compact `‹ On ›` box; compact rows read `‹ On ›` too), segmented pill (click selects a segment) and the fixed-width `‹ value ›` stepper whose halves step back/forward and whose ends hold; unit and `Numeric` fields are short boxes with a muted unit; compact `FieldNav`/`FieldCycle` share `planCompactTable`: leftover width follows the last value and precedes any trailing control (never filler periods), `·` is a separator only, labels/values use `ColorFg`, inherited/meta use `ColorMuted`, focused row uses `ColorHover` + accent label. Lists/menus use the same `TableMinGap` + `MenuInk`. Only available drill-ins use a trailing `TreeCollapsed` (`▸`), without an input fill. Commands use `ActionFieldState` with the shared `RowButton`. Facts use `ReadOnlyFieldState`. Settings uses one **Advanced** `SectionFieldState` with plain topic separators inside it. The shared `DisclosureRow` starts its bold title at the content inset, the column of the content it opens, and ends with `ui.AccordionChevron`: down while closed, up while open (codicon chevrons with a Nerd Font, `▾`/`▴` otherwise). Focus and hover change only ink. Section notes start under the title. Never `❯`. `FieldKeyValues` (`ui.KeyValueGrid`) edits a keyed list as a Name/value table below the label — captions from the field's two `Columns` (default `Name`/`Value`), an append row named by its `Placeholder` (default `Add header`), row removal with the shared `Close` glyph; pointer input uses grid-local coordinates; Tab/Shift+Tab visit every cell and the add row before `Form` moves focus, Up/Down leave at the table's ends, `Form` lets an open cell take Esc first, and `Form.focusIndex` blurs the open cell editor on every focus change. The containing field owns the box fill (`SetFill`); the focused row takes `ColorSelection` and the focused cell the accent `FocusEdge`. `StoredValue` masks write-only values. A read-only text field with `Progress` paints the shared `ui.ProgressBar` at the start of its value box and its text after it (plan usage windows); never draw a bar with text glyphs. | `ui.Form` / `FormField` over shared TextEdit engine |
+| Form field editor | native `ui.Form` / `FormField` / `TextField` (workspace/session/question/background); `FieldSelect` paints a bordered overlay dropdown (`PaintOverlay`) so opening it does not grow form height or push later fields; `Form.Paint` clips to the viewport so scrolled fields cannot leak into chrome; docked forms use `SetArrowExitsForm(true)` so Up/Down cycle onto the ActionBar; Settings forms cycle between the page controls and its actions; Esc emits `form.cancel`; Tab/Shift+Tab still leave the form; spacious settings forms paint one row per field with a breathing row between fields, never fill a row, align every control box on one value column and show the hovered (else focused) field's help in the shared bottom-left guidance area (see [Settings design language](settings-design.md)); one control stands for each kind of choice ([controls](settings-design.md#controls)): a check box with its label beside it, a track of two or three choices, a list for more; compact docked rows keep the `‹ value ›` stepper whose halves step back/forward and whose ends hold; unit and `Numeric` fields are short boxes with a muted unit; compact `FieldNav`/`FieldCycle` share `planCompactTable`: leftover width follows the last value and precedes any trailing control (never filler periods), `·` is a separator only, labels/values use `ColorFg`, inherited/meta use `ColorMuted`, focused row uses `ColorHover` + accent label. Lists/menus use the same `TableMinGap` + `MenuInk`. Only available drill-ins use a trailing `TreeCollapsed` (`▸`), without an input fill. Commands use `ActionFieldState` with the shared `RowButton`. Facts use `ReadOnlyFieldState`. Settings uses one **Advanced** `SectionFieldState` with plain topic separators inside it. The shared `DisclosureRow` starts its bold title at the content inset, the column of the content it opens, and ends with `ui.AccordionChevron`: down while closed, up while open (codicon chevrons with a Nerd Font, `▾`/`▴` otherwise). Focus and hover change only ink. Section notes start under the title. Never `❯`. `FieldKeyValues` (`ui.KeyValueGrid`) edits a keyed list as a Name/value table below the label — captions from the field's two `Columns` (default `Name`/`Value`), an append row named by its `Placeholder` (default `Add header`), row removal with the shared `Close` glyph; pointer input uses grid-local coordinates; Tab/Shift+Tab visit every cell and the add row before `Form` moves focus, Up/Down leave at the table's ends, `Form` lets an open cell take Esc first, and `Form.focusIndex` blurs the open cell editor on every focus change. The containing field owns the box fill (`SetFill`); the focused row takes `ColorSelection` and the focused cell the accent `FocusEdge`. `StoredValue` masks write-only values. A read-only text field with `Progress` paints the shared `ui.ProgressBar` at the start of its value box and its text after it (plan usage windows); never draw a bar with text glyphs. | `ui.Form` / `FormField` over shared TextEdit engine |
 | Hand-built prompt | `tui/ui/text_prompt.go` (product: TextEdit + WindowFrame) | `PromptField` |
 | Append/backspace filter | palette, launcher, settings, session model/provider pickers | `FilterField` / `SearchField` with `SearchGlyphEnd` + `PromptEnd` (magnifier at the trailing edge) and `FilterSurface` (`ColorPopupSubtleBg`) so the input never shares the list/dock fill. Text of the field and of the rows below it starts on one column; for rows with an inset use `FilterField.SetInset` |
 | File/workspace picker filter | Native `ui.TextField` beside **Sort** and, in folder pickers, **New Folder**. The path and item count share the row above. Keep the word **Sort** when the current order does not fit. | same |
@@ -29,7 +29,7 @@ fill. The shared `ui.FormField` painter owns this rule for every consumer.
 
 | Current | Target |
 |---------|--------|
-| Confirm / dirty / tree-delete ActionBar | `ui.ActionBar` / `ui.Button` via `BuildConfirmFrame` and friends. Floating bars right-align (`alignEnd`); `NewDockedActionBar` packs from the left with a top rule. Constrained rows first omit displayed shortcut hints, then reduce button gaps, then shrink the widest buttons within the supplied width; no trailing decision may escape the parent's paint/hit bounds. Button labels elide inside their brackets; widening restores hints and shortcuts remain active throughout. Idle buttons use variant-colored `[ Label ]` on the surface. Hover uses the shared hover fill. Keyboard focus uses the variant fill with contrasting text. Up/Down leave the bar (`actionbar.exit.*`) so forms and buttons cycle together; Left/Right wrap among buttons. `SetHint` puts muted guidance on the button row itself, at the end opposite the decisions; a row too narrow for both keeps every button and drops the hint whole, never a fragment. |
+| Confirm / dirty / tree-delete ActionBar | `ui.ActionBar` / `ui.Button` via `BuildConfirmFrame` and friends. Floating bars right-align (`alignEnd`); `NewDockedActionBar` packs from the left with a top rule. Constrained rows first omit displayed shortcut hints, then reduce button gaps, then shrink the widest buttons within the supplied width; no trailing decision may escape the parent's paint/hit bounds. Button labels elide inside their chips; widening restores hints and shortcuts remain active throughout. Buttons are the [chips of a dialog](dialog-design-language.md#buttons). Up/Down leave the bar (`actionbar.exit.*`) so forms and buttons cycle together; Left/Right wrap among buttons. `SetHint` puts muted guidance on the button row itself, at the end opposite the decisions; a row too narrow for both keeps every button and drops the hint whole, never a fragment. |
 | Find in Files / Replace in Files | native `ui.ActionBar` (Open/Close; Replace/All on the replace row), right-aligned |
 | State above content | `ui.NoticeBar`: use a banner for a persistent, nonblocking decision about this view, not for general news or a successful action. The editor disk banner uses the shared warning icon and a short message. Plan review and command output use the same component as a contextual heading with their own mark. The shared `ActionBar` renders trailing command links, moving to a second row when needed and available. Activation carries the view owner's payload. The banner disappears when the state ends. |
 | Attachment viewer/editor | Crude is the default destination (General → Attachments configures it). Retained `ui.ActionBar` with `SetShowRule(true)` and popup surface fill inside the existing `WindowFrame`. The screen reserves the bar's measured height (rule + decisions) before laying out its body; the rule spans the full frame content width. Editable composer text attachments show `[ Save (Ctrl+S) ] [ Cancel ]`; text/image previews, loading and read errors show only `[ Close ]`. `textoverlay.Screen.OpenImage` replaces only the body with an aspect-fitted image: capability-probed original-pixel Kitty placeholders, or alpha-composited half-block fallback over popup fill. Both share the same frame, dismissal, epoch and footer lifecycle. The caller decodes/prepares immutable pixels off-UI and validates ownership before delivery; the single terminal writer owns resource upload/deletion. Short frames shrink the body to zero before constraining the bar; no fabricated body row may overlap the footer or frame border. |
@@ -43,10 +43,11 @@ fill. The shared `ui.FormField` painter owns this rule for every consumer.
 | Footer panel controls | Contiguous theme-derived `ui.ActionSpans` in order: `Problems`, `Terminals`, `Git`, `Performance`, `Workspace`. Each destination shows a text label. With Nerd Fonts enabled, add its matching icon, except when severity counts already identify Problems. Icons share the label's hit target and width budget. The Git pill carries no count; the changed-file count stays in the header Git identity. Only the open panel has a full fill; it stays inside its own row. A closed panel is a quiet tint of its hue, a stronger one when it has news. The pointer adds a little of the same hue (`StatusStripHoverColors`), never the general hover fill. `Segment.Primary` gives a full fill to one action such as **Send**. Workspace groups counts for unread notices, running jobs and connected MCP servers (`@1`) on the same fill. Each count opens the matching page. Keep all three counts available in compact mode; Performance is an app utility with no session slash command. All remain available without an active agent. The selected destination, actionable attention and Workspace take priority when space is constrained; a reserved `More` target exposes every destination without clipped pills. Ranked guidance and completion feedback retain up to half the row before navigation overflows, except that the selected destination, actionable attention and `More` always keep their room when the row can hold them. The Workspace pill opens Notices by default. Previous agents are searchable on Agents. Local History actions open Local History. |
 | Text command links | `ui.ActionLink` keeps enabled labels underlined at rest, on hover and on focus. Panel links use `VariantSecondary` (`ColorAccent2`), matching Problems. Focus adds the shared selection fill and bold ink; disabled links stay muted and do not activate. New command links use this control, not a local underline or bracket wrapper. |
 
-A text button is `[ label ]` with every font. The brackets are quieter than the
-label. Do not replace them with filled or rounded shapes on the desktop. A
-button that is only an icon has no brackets: its hover fill and its tooltip say
-that it is a button.
+A text button is a [chip](dialog-design-language.md#buttons): a quiet fill with
+round ends, everywhere in Crude. Without the icon font or with few colors it is
+`[ label ]` in the same columns, with brackets quieter than the label. A button
+that is only an icon has neither: its hover fill and its tooltip say that it is a
+button.
 
 A check box is an icon where the font has it, and `[ ]`, `[x]` or `[-]` where it
 does not. `ui.CheckboxWidth` is its room; never assume three columns. Choose
@@ -209,7 +210,7 @@ the same identity. Esc/outside release cancels. The native New session **+**
 is content-adjacent when labels fit, pinned at the trailing edge on overflow;
 the strip's parent-published baseline includes its action columns. Ctrl+T then
 N/+ and Ctrl+Alt+N expose the same action without pointer input.
-The action uses a bold accent + and a five-column, one-label-row native hit band;
+The action uses a bold muted + and a five-column, one-label-row native hit band;
 hover and focus fill that band only. The separator is neither highlighted nor
 actionable and remains owned entirely by `ui.Tabs`.
 
@@ -345,10 +346,10 @@ out of the hit identity, search key and copied text. Omit both when disabled
 or when they would crowd out the name.
 
 Words in a dense document, such as the hunk actions of a diff, use
-`RowButton.Bare`: no brackets, muted ink, and the color of the action under the
+`RowButton.Bare`: no chip, muted ink, and the color of the action under the
 pointer. `RowButton.Current` gives the words at the reading position full ink.
 `RowButton.Icon` shows an icon in place of the label; the owner of the row shows
-the label as the tooltip. Every other button keeps its brackets.
+the label as the tooltip. Every other button is a chip.
 
 Compact header actions use `ui.IconButton`: native Button activation and
 focus, one hover fill (`ColorHover`), and the accessible label as the tooltip.
@@ -374,10 +375,10 @@ File viewers use `panelchrome.ViewerStrip` beside the content under the tab.
 It owns the shared `ui.SplitDivider` with one disclosure triangle at the
 start. The fixed four-column strip never collapses the document side. Image,
 3D, notebook, PDF, live Markdown, Typst and SVG viewers mount their own actions
-in the same strip in docked and floating panes. The active mode has an accent
-on its left. `panelchrome.ViewerButton` uses `ui.Button` with an unbracketed,
-centered icon and room for Nerd Font ink. Keep two or three rows per tool.
-The whole band accepts clicks; the highlight stays on the icon row. Short panes
+in the same strip in docked and floating panes. The active mode has accent ink.
+`panelchrome.ViewerButton` uses `ui.Button` with an unbracketed,
+centered icon and room for Nerd Font ink. Each tool has two rows
+(`ui.RailStride`), and the whole band accepts clicks. Short panes
 reserve **More tools** for a menu of the remaining actions with their names,
 shortcuts, disabled states and checks. The host mounts only the visible actions,
 More and the handle. Tab follows that order in readers. A choice returns to
@@ -503,7 +504,7 @@ API: `HasPointerCapture()`, `CancelPointerCapture()` on each product Host;
 | Shell status hints | `tui/screens/shellfooter/footer_test.go`, `tui/viewmodel/status_keyboard_contract_test.go` | **Display-only** Screen; chords via ActionRegistry |
 | Status hint chords (save/undo) | `tui/viewmodel/status_keyboard_contract_test.go` | `dispatchEditorKey` + `Text: "ctrl+…"` form |
 | Shell tabs / input | `tui/screens/shelltabs/tabs_contract_test.go`, `shellinput/input_contract_test.go` | Prior pass |
-| Welcome launcher | `tui/screens/launcher/composition_test.go`, `tui/screens/launcher/interaction_test.go`, `tui/screens/launcher/capabilities_test.go`, `tui/screens/launcher/phone_test.go`, `tui/viewmodel/launcher_lifecycle_test.go` | Wide full-width New Session with New workspace back in the left pane above an equal-height Skills/MCP split; cramped stacked actions with hidden capabilities and full-width Recent workspaces; bottom-pinned guide, dedicated search, quiet separators, filter/paste/Esc, independent scrolling, owner-safe async loading/error/retry, named live capabilities, context delete/undo |
+| Workspace home | `tui/screens/launcher/home_test.go`, `tui/screens/launcher/phone_test.go`, `tui/viewmodel/launcher_lifecycle_test.go`, `tui/viewmodel/launcher_keyboard_contract_test.go` | The prompt has the keyboard and keeps its text; Tab order, lists, search, chips and capabilities; what a low or narrow page drops; loading, failure and empty lists; starting feedback; context delete and undo |
 | Session PanelDeck (docked) | `tui/viewmodel/panel_deck_contract_test.go`, `tui/viewmodel/session_deck_test.go`, screen `*_test.go` | Blocking capture, settings Esc/Tab, confirmation `y`/Esc, question cancel, YOLO Esc, passive background jobs, session isolation |
 | Agent chat list | `tui/screens/shellchat/scroll_contract_test.go`, `host_test.go`, `tui/viewmodel/chat_keyboard_contract_test.go`, `host_capture_test.go`, `mouse_capture_test.go` | PgUp/PgDown/Home/End, wheel disarm/re-arm, scrollbar drag, selection copy once, capture teardown, input-empty routing |
 | Text selection & clipboard chords | `tui/ui/text_area_clipboard_test.go`, `tui/ui/text_field_clipboard_test.go`, `tui/input/clipboard_test.go`, `tui/viewmodel/text_clipboard_menu_test.go` | Ctrl+C / Ctrl+Shift+C copy, Ctrl+X cut (selection → whole value), Esc selection-first ladder, editable and read-only drags keep their selection; masked fields accept Paste but refuse Copy and Cut, whole-text Copy/Cut menus (composer + popup forms) |
@@ -574,16 +575,16 @@ instead of leaving the panel loading indefinitely
 - **`ui.ColorHover`** (theme `Hover`) is the one hover background token; never
   hard-code a hover color in a component.
 - **Priority: focused (keyboard) > selected > hovered > nothing.**
-- **The activity rail has one shape.** `ui.RailButton` is five columns by three
-  rows with the icon in the middle cell, and `activitybar.Width` adds only the
-  border. The open and the hovered entry have a tile (`ui.PaintTile`): quarter
-  and half blocks leave half a cell of space around it, so it reads as one
-  square. Its middle follows the measured middle of the icon font
-  (`fileicons.RailIconCenter`). Without the icon font the whole button has the
-  fill. The open entry has accent ink. There is no edge mark, and a closed
-  panel has no tile. A count stands in the top corner, never in the row of the
-  icon. The Errand star uses the same tile (`SpanStyle.Tile`). Do not add
-  another width, mark or place for a count. Rows in the drawer and in
+- **Icon rails have one shape.** The navigation rail (`ui.RailButton`) and the
+  tools beside a document (`panelchrome.ViewerStrip`) have an icon on every
+  second row (`ui.RailStride`), from the first row of the page. The first icon
+  stands on the row of the search field and the tabs, and **Settings** stands
+  on the last row. Icons are muted, the pointer makes one brighter, and accent
+  ink marks the open view or mode, as in `ui.Tabs`. A rail has no tile, no fill
+  and no edge mark, and a closed panel has no accent. Only keyboard focus has a
+  fill. A count stands below its icon, never in the row of the icon. The
+  Errand star follows the same rule (`SpanStyle.Rail`). Do not add another
+  width, distance, mark or place for a count. Rows in the drawer and in
   workspace, repository and branch pickers use the icon or label instead.
   Keyboard focus, hover and checked rows are separate from that identity.
   A pointer click on a disclosure never leaves keyboard accent ink behind.
@@ -719,3 +720,19 @@ theme and middle truncation at the pane width, without extra separator rows.
   accordion sections, and `SetSelectionBar` for joined group actions. Its
   rows, folds, menus and group operations are the sidebar's owners
   (`agentTreeItems`, `savedAgentRows`, `resourceRowMenu`, `resourceGroupOps`).
+
+## Icons, bars and rows
+
+- `ui.IconText` puts an icon before a word. The font draws many icons into the
+  next cell; these get a second space, so a person sees one gap everywhere. A row
+  with an icon column gives every icon the same columns: three from the icon to
+  the name in a tree and a tab.
+- `ui.ShareBar` is a thin line, filled in half cells over a `ShareTrack` in the
+  color of a border. The bars of rows below each other stay apart.
+- A mark that a person set, in a list, a tree or a question, has `ColorAccent2`,
+  the color of a check box. The accent marks the open view and the main button.
+- A filled row of a list or a tree has round ends in its blank first and last
+  cell. Give the row that margin (`PaintConfig.Inset`, `List.SetInset`); never
+  move its text for the fill.
+- `ui.ShortPath` writes a path for a person: the home folder is `~`. Use it for
+  each folder outside the project, and `FileLabels` for files.

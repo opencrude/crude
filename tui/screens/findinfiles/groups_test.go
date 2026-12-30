@@ -65,10 +65,10 @@ func TestGroupedResultsBuildHeadersWithCounts(t *testing.T) {
 	if !strings.Contains(aRow, "2") {
 		t.Fatalf("a.go header should show match count 2: %q", aRow)
 	}
-	if !strings.Contains(painted, "4  needle first") {
+	if !strings.Contains(painted, "4 needle first") {
 		t.Fatalf("match rows should show line numbers and text:\n%s", painted)
 	}
-	if !strings.Contains(painted, "9  needle second") {
+	if !strings.Contains(painted, "9 needle second") {
 		t.Fatalf("indented match text should be trimmed:\n%s", painted)
 	}
 }
@@ -370,7 +370,7 @@ func TestGroupListsExactMatchesBeforeFuzzySuggestions(t *testing.T) {
 	buf := surface.NewCellBuffer(80, 24)
 	host.Paint(buf)
 	painted := bufferText(buf)
-	exact, fuzzy := strings.Index(painted, "3  // console"), strings.Index(painted, "2  ≈")
+	exact, fuzzy := strings.Index(painted, "3 // console"), strings.Index(painted, "2 ≈")
 	if exact < 0 || fuzzy < 0 || exact > fuzzy {
 		t.Fatalf("exact match must be listed before the fuzzy suggestion:\n%s", painted)
 	}

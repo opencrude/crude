@@ -1293,11 +1293,10 @@ above messages that are older than itself.
 
 ## Find in chat
 
-Ctrl+F opens the find window over the focused chat's transcript
+Ctrl+F opens the Find strip above the focused chat's transcript
 (`shellchat.Screen`; a tab and a window of one agent share it). It is the same
-window the editor uses — same frame, same `Aa ab .*` filters, same `N of M`
-counter and `↑ ↓` buttons (`ui.BuildFindReplaceFrame`), anchored at the top
-right of the transcript and titled with the agent it searches. A chat is
+[strip](interaction-matrix.md#find-in-a-document) as in every other document,
+with the same filters, counter and steps (`ui.BuildFindReplaceFrame`). A chat is
 another search domain, not another kind of find bar.
 
 - Find reads earlier pages of an indexed chat on demand. The pages do not

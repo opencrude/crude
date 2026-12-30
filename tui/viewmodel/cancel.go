@@ -153,7 +153,7 @@ func (m *App) requestStopAgent(agentID string) {
 	frame.Host().Focus(screen.InitialFocus())
 	fw := wm.NewFloatingWindow(string(stopAgentOverlay), "Stop agent", frame, w, h,
 		wm.WithDecoration(true), wm.WithMovable(true), wm.WithClosable(false), wm.WithModal(true), wm.WithFocusable(true), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	m.overlayHost.RegisterContentHandler(stopAgentOverlay, func(_ *ui.OverlayHost, window *wm.FloatingWindow, _, _ int, msg tea.Msg) tea.Cmd {
 		return m.forwardEventToWindowContent(window, msg)
 	})

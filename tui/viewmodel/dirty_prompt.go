@@ -34,7 +34,7 @@ func (m *App) showDirtyClosePrompt(path string) {
 		// Switching keeps this workspace running, so unsaved text can stay
 		// in it: the middle choice keeps it instead of discarding it.
 		frame = ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
-			Title: "Switch workspace", Question: "Save the changes to " + filename + "?",
+			Title: "Switch workspace", Question: "Save the changes to " + filename + " before you switch?",
 			Detail:   "Keep unsaved leaves the changes in this workspace. They are there when you come back.",
 			Severity: ui.ConfirmPromptWarning, Width: 66, FocusedIndex: m.editor.dirtyPromptChoice,
 			Buttons: []ui.ConfirmButtonSpec{{Label: "Save", ActionID: ui.ConfirmActionSave}, {Label: "Keep unsaved", ActionID: ui.ConfirmActionNo}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
@@ -51,7 +51,7 @@ func (m *App) showDirtyClosePrompt(path string) {
 		wm.WithFocusable(true),
 		wm.WithClickOutside(wm.ClickOutsideIgnore),
 	)
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	m.overlayHost.Open(ui.OverlayDirtyClose, fw, ui.ModalDialogPolicy(), func() {
 		m.editor.dirtyPromptPath = ""
 	})

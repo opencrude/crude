@@ -11,7 +11,6 @@ import (
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
-	"crude/tui/wm"
 	"crude/types/usertext"
 )
 
@@ -50,16 +49,10 @@ func (m *App) openGitLogFiltersAt(field string) tea.Cmd {
 		FormDialog: gitpanel.NewHistoryFilters(m.Theme, model, gitLogFilterCount(query) != 0),
 		model:      model, owner: m.git.log.owner, query: query,
 	}
-	w, h := min(66, max(1, m.width-4)), min(13, max(1, m.height-4))
-	frame := ui.NewWindowFrameWidget(m.Theme, "git-history-filters/frame", ui.FrameDialog, "History filters", body, nil, false, w, h)
-	body.SetFocusHandler(frame.Host().Focus)
-	frame.Host().Focus(gitpanel.HistoryFilterFormID)
+	m.openFormWindow(gitLogFiltersOverlay, "History filters", 66, body.FormDialog, gitpanel.HistoryFilterFormID, body, nil)
 	if field != "" {
 		body.FocusField(field)
 	}
-	window := wm.NewFloatingWindow(string(gitLogFiltersOverlay), "", frame, w, h, wm.WithDecoration(false), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(false), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(window, m.width, m.height)
-	m.overlayHost.Open(gitLogFiltersOverlay, window, ui.ModalDialogPolicy(), nil)
 	return nil
 }
 

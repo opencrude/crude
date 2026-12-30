@@ -276,12 +276,9 @@ func (o *Overview) paintTiles(p pen, row, width int) int {
 	for index, t := range o.tiles() {
 		col := (index % columns) * (tileW + gap)
 		top := row + (index/columns)*4
-		for line := range 3 {
-			p.glyph(col, top+line, '▎', ui.ColorAccent)
-		}
-		p.text(col+2, top, tileW-2, t.label, ui.ColorMuted, 0)
-		p.text(col+2, top+1, tileW-2, t.value, ui.ColorFg, cell.AttrBold)
-		p.text(col+2, top+2, tileW-2, fitting(t.details, tileW-2), ui.ColorMuted, 0)
+		p.text(col, top, tileW, t.label, ui.ColorMuted, 0)
+		p.text(col, top+1, tileW, t.value, ui.ColorFg, cell.AttrBold)
+		p.text(col, top+2, tileW, fitting(t.details, tileW), ui.ColorMuted, 0)
 	}
 	return row + (4/columns)*4 + 1
 }

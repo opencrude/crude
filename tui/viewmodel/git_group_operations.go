@@ -101,7 +101,7 @@ func (m *App) gitGroupCurrent(target gitGroupTarget) bool {
 
 func (m *App) openGitGroupMenu(title string, sections []ui.ContextMenuSection, cursor int) *ui.ContextMenuState {
 	menu := &ui.ContextMenuState{Title: title, Sections: sections, Cursor: cursor}
-	m.openContextMenuState(m.gitMenuAnchor(), menu)
+	m.openMenuFor(ui.Rect{}, menu)
 	return menu
 }
 
@@ -279,8 +279,11 @@ func gitGroupCommitReview(ctx context.Context, service shellport.GitService, sna
 }
 
 func gitGroupClean(snapshot gitrepo.Snapshot) error {
-	if snapshot.Operation != "" || len(snapshot.Changes) != 0 {
-		return errors.New("finish Git operations. Then commit or stash changes")
+	switch {
+	case snapshot.Operation != "":
+		return errors.New("finish or stop the Git operation that is open, then try again")
+	case len(snapshot.Changes) != 0:
+		return errors.New("commit or stash your changes, then try again")
 	}
 	return nil
 }
@@ -398,7 +401,7 @@ func (m *App) openGitGroupCheckoutBranches(target gitGroupTarget, rows []gitGrou
 			m.openGitGroupCheckoutBranches(target, next, index+1, nil)
 		}})
 	}
-	m.openContextMenuState(m.gitMenuAnchor(), &ui.ContextMenuState{Title: "Choose branch", SearchPlaceholder: "Find a branch", Sections: []ui.ContextMenuSection{{SectionLabel: label, Searchable: true, Items: items}}})
+	m.openMenuFor(ui.Rect{}, &ui.ContextMenuState{Title: "Choose branch", SearchPlaceholder: "Find a branch", Sections: []ui.ContextMenuSection{{SectionLabel: label, Searchable: true, Items: items}}})
 }
 
 func (m *App) openGitGroupPushRemote(target gitGroupTarget, rows []gitGroupRow, index int) {

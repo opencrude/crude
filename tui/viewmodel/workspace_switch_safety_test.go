@@ -120,7 +120,7 @@ func TestConnectedWorkspaceSwitchRailDirtyDecisionsRetainCoreAndComposer(t *test
 		t.Fatalf("first dirty decision/default lost: %q/%d", app.editor.dirtyPromptPath, app.editor.dirtyPromptChoice)
 	}
 	paint := ansi.Strip(app.View().RenderContent())
-	if !strings.Contains(paint, "Switch workspace") || !strings.Contains(paint, "Keep unsaved") {
+	if !strings.Contains(paint, "before you switch?") || !strings.Contains(paint, "Keep unsaved") {
 		t.Fatalf("switch decision is not user-visible: %s", paint)
 	}
 	old := app.ws

@@ -430,3 +430,8 @@ func PaintTree(c Component, buf *surface.CellBuffer, originX, originY int, ctx P
 		PaintTree(ch, buf, originX+b.X, originY+b.Y, ctx)
 	}
 }
+
+// Intersects reports that the rectangles share a cell.
+func (r Rect) Intersects(o Rect) bool {
+	return r.X < o.X+o.W && o.X < r.X+r.W && r.Y < o.Y+o.H && o.Y < r.Y+r.H
+}

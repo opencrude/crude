@@ -54,6 +54,22 @@ func TestEventResultMerge(t *testing.T) {
 	}
 }
 
+// A line break is one, also when the whole text would fit in one line.
+func TestWrappingLabelKeepsLineBreaks(t *testing.T) {
+	l := NewLabel("lbl", "One.\nTwo.", theme.DefaultDark())
+	l.SetWrap(true, 0)
+	size := l.Measure(LayoutContext{}, Loose(40, 10))
+	if size.H != 2 {
+		t.Fatalf("two lines measure %+v", size)
+	}
+	l.Layout(LayoutContext{}, Rect{W: 40, H: size.H})
+	buf := surface.NewCellBuffer(40, 2)
+	l.Paint(buf, 0, 0, PaintContext{})
+	if buf.Get(0, 0).Char != 'O' || buf.Get(4, 0).Char == 'T' || buf.Get(0, 1).Char != 'T' {
+		t.Fatal("the lines ran together")
+	}
+}
+
 func TestLabel_MeasurePaint(t *testing.T) {
 	th := theme.DefaultDark()
 	l := NewLabel("lbl", "hello", th)

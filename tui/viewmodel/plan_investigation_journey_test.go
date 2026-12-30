@@ -138,7 +138,7 @@ func TestPlanInvestigationThroughConnectedShell(t *testing.T) {
 		t.Fatalf("wrong prompt: %+v", consent.request)
 	}
 	paint := frameText(app)
-	for _, want := range []string{"outside a sandbox", "Command: go test", "Allow for this plan (y)", "Do not run (n)"} {
+	for _, want := range []string{"a sandbox", "Command: go test", "Allow for this plan (y)", "Do not run (n)"} {
 		if !strings.Contains(paint, want) {
 			t.Fatalf("at 80×24, consent did not show %q:\n%s", want, paint)
 		}

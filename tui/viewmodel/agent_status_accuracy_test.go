@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
@@ -57,7 +58,7 @@ func TestAgentTabInkTracksStatusWithoutMovingTheCloseTarget(t *testing.T) {
 			text := paintedTabStrip(t, app, 81)
 			want := "Alpha"
 			if nerd {
-				want = tc.icon + " " + want
+				want = tc.icon + "  " + want
 			}
 			if !strings.HasPrefix(strings.TrimSpace(text), want) {
 				t.Fatalf("nerd %v %s: %q, want %q", nerd, tc.phase, text, want)
@@ -108,8 +109,8 @@ func TestWideAgentHeadKeepsNameAndCloseTargetInPlace(t *testing.T) {
 		if closeX < 0 {
 			closeX = tabs.CloseLocalX(0)
 		}
-		if !strings.HasPrefix(string([]rune(text)[tabs.LabelInset()+2:]), "Alpha") || tabs.CloseLocalX(0) != closeX {
-			t.Fatalf("%s moved the name or close button: %q", phase, text)
+		if !strings.HasPrefix(strings.TrimLeft(string([]rune(text)[tabs.LabelInset()+2:]), " "), "Alpha") || tabs.CloseLocalX(0) != closeX {
+			t.Fatalf("%s moved the name or close button (%d, was %d): %q", phase, tabs.CloseLocalX(0), closeX, text+"|"+strings.Repeat("w", rendering.VisibleWidth(head)))
 		}
 	}
 }

@@ -276,9 +276,6 @@ func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item 
 		fg := tokens.Color(ui.ColorBorder)
 		bg := tokens.Color(ui.ColorBg)
 		rule := ui.FirstRune(ui.DefaultGlyphsFromTokens(tokens).BorderH, '─')
-		for edge := x; edge < lineX && edge < x+width; edge++ {
-			buf.Set(edge, y, cell.NewCell(rule, fg, bg, 0))
-		}
 		for edge := lineX + layout.ContentMax; edge < x+width; edge++ {
 			buf.Set(edge, y, cell.NewCell(rule, fg, bg, 0))
 		}

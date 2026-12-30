@@ -71,20 +71,14 @@ func (p *palette) tokenColor(kind chroma.TokenType) cell.Color {
 	return ink
 }
 
-// headingColor is the color of a heading of a level.
+// headingColor is the color of a heading. Its size, or its marks, and its weight
+// say the level; a color for each level would make a page of text a rainbow.
+// The last levels are as small as the text and step back.
 func (p *palette) headingColor(level int) cell.Color {
-	switch level {
-	case 1:
-		return p.accent
-	case 2:
-		return p.accent2
-	case 3:
-		return p.accent
-	case 4:
-		return p.accent2
-	default:
-		return p.fg
+	if level >= 5 {
+		return p.muted
 	}
+	return p.fg
 }
 
 // alert is a GitHub alert: a block quote that starts with [!NOTE] or another

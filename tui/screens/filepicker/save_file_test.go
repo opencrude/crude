@@ -157,7 +157,7 @@ func TestSaveFileEncodingDropdownOpensOverBrowser(t *testing.T) {
 		if strings.Contains(opened[y], "UTF-16 BE") {
 			optionY = y
 		}
-		if panelTop < 0 && strings.Contains(opened[y], "╭") {
+		if panelTop < 0 && strings.Contains(opened[y], "▔") {
 			panelTop = y
 		}
 	}

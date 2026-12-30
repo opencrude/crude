@@ -168,7 +168,7 @@ func ApplyAppDefaults(s *App) {
 		s.Editor.TabSize = 4
 	}
 	if s.Editor.SyntaxTheme == "" {
-		s.Editor.SyntaxTheme = "catppuccin"
+		s.Editor.SyntaxTheme = SyntaxThemeAuto
 	}
 	if s.Editor.RenderWhitespace == "" {
 		s.Editor.RenderWhitespace = "none"
@@ -275,11 +275,14 @@ func lspUnset(s LSP) bool {
 		!s.Hover && !s.Definition && !s.InlayHints && s.MinSeverity == "" && len(s.Languages) == 0
 }
 
+// SyntaxThemeAuto gives source code the colors of the theme of the window.
+const SyntaxThemeAuto = "theme"
+
 // DefaultEditorSettings is the application editor layer before any stored
 // choice. Stored leaves decode onto it, so a preference that is on by default
 // (Line numbers, Indent guides) stays on until the user explicitly turns it off.
 func DefaultEditor() Editor {
-	return NormalizeEditor(Editor{TabSize: 4, LineNumbers: true, IndentGuides: true, SyntaxTheme: "catppuccin", RenderWhitespace: "none", AutoSave: AutoSaveOff})
+	return NormalizeEditor(Editor{TabSize: 4, LineNumbers: true, IndentGuides: true, SyntaxTheme: SyntaxThemeAuto, RenderWhitespace: "none", AutoSave: AutoSaveOff})
 }
 
 // NormalizeEditor replaces invalid editor values with valid defaults.

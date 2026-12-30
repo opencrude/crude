@@ -332,3 +332,17 @@ func hueOf(c color.Color) float64 {
 	}
 	return 60*(r-g)/(high-low) + 240
 }
+
+// Every window has one fill in a theme, and it differs from the page and from
+// the frame of the shell, so it needs no border.
+func TestWindowsAndFrameStandApartFromThePage(t *testing.T) {
+	for _, th := range AllPresets() {
+		c := th.Colors
+		if sameRGB(c.PopupBg, c.Bg) || sameRGB(c.FrameBg, c.Bg) || !sameRGB(th.Styles.DialogBg.GetBackground(), c.PopupBg) {
+			t.Errorf("%s: page %v, window %v, frame %v", th.Name, c.Bg, c.PopupBg, c.FrameBg)
+		}
+		if sameRGB(c.Hover, c.PopupBg) || sameRGB(c.Hover, c.Bg) || sameRGB(c.Hover, c.Selection) {
+			t.Errorf("%s: the pointer leaves no mark: %v", th.Name, c.Hover)
+		}
+	}
+}

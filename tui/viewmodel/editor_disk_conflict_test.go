@@ -55,7 +55,7 @@ func TestDiskConflictDialogOverwriteDiscardAndCompare(t *testing.T) {
 				t.Fatal("Save must ask which version to keep")
 			}
 			paint := ansi.Strip(app.View().RenderContent())
-			for _, want := range []string{"File changed on disk", "Overwrite", "Discard", "Compare", "Cancel"} {
+			for _, want := range []string{"changed on disk. Keep your changes?", "Overwrite", "Discard", "Compare", "Cancel"} {
 				if !strings.Contains(paint, want) {
 					t.Fatalf("dialog misses %q:\n%s", want, paint)
 				}

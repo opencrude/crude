@@ -27,7 +27,8 @@ func cellsOn(buf *surface.CellBuffer, tokens *ui.TokenSet, role ui.SemanticColor
 // popup fill, like the frame around it. In a session deck it sits on the
 // chat surface. No part keeps the other place's fill.
 func TestRequestFollowsTheFillOfItsPlace(t *testing.T) {
-	tokens := ui.NewTokenSet(theme.DefaultDark())
+	th := theme.DefaultDark()
+	tokens := ui.NewTokenSet(th)
 	if tokens.Color(ui.ColorBg) == tokens.Color(ui.ColorPopupBg) {
 		t.Fatal("setup: the theme must tell the shell and popup fills apart")
 	}
@@ -35,7 +36,7 @@ func TestRequestFollowsTheFillOfItsPlace(t *testing.T) {
 		{Header: "Opening", Question: "What should the demo open with?", Options: []string{"A live coding task", "A quick tour"}},
 		{Header: "Takeaway", Question: "What should viewers remember?"},
 	}
-	screen, host := questionHost(t, items, 96, 18)
+	screen, host := themedQuestionHost(t, th, items, 96, 18)
 
 	screen.SetFloating(true)
 	host.MarkLayout()
@@ -79,7 +80,7 @@ func TestOutsideWriteInChangeKeepsQuestionText(t *testing.T) {
 			// No relayout: the change is painted as it arrives.
 			buf := paintQuestion(host, 96, 18)
 			text := bufferText(buf)
-			for _, want := range []string{"Question 1 of 2: Features", "Which features would you like to see?", "Agents", "Editor"} {
+			for _, want := range []string{"1 of 2 · Features", "Which features would you like to see?", "Agents", "Editor"} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("%q is missing after the write-in changed:\n%s", want, text)
 				}

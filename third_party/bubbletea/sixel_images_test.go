@@ -189,6 +189,35 @@ func TestSixelRendererPreservesSubcellPixelsAndNonzeroSource(t *testing.T) {
 	}
 }
 
+// A raster is painted in bands of six pixels. In the last row of the screen a
+// band that is only partly used would end below the screen, and the terminal
+// would scroll everything to make room for it.
+func TestSixelNeverEndsBelowTheLastRow(t *testing.T) {
+	p, _ := sixelFixture(t)
+	for _, top := range []int{4, 5} {
+		source := &generationSurface{Buffer: uv.NewBuffer(12, 8), generation: 1}
+		setSixelCells(source.Buffer, p, 2, top)
+		var wire bytes.Buffer
+		r := newSixelTestRenderer(t, &wire, 12, 8)
+		r.show(t, sixelView(p, source))
+		images := sixelPayloads(t, wire.String())
+		if len(images) != 1 {
+			t.Fatalf("row %d: %d rasters", top, len(images))
+		}
+		rows := min(p.Rows, 8-top)
+		height, room := images[0].Bounds().Dy(), rows*p.CellHeight
+		if top+p.Rows < 8 {
+			if height != room {
+				t.Fatalf("row %d: the raster lost pixels: %d of %d", top, height, room)
+			}
+			continue
+		}
+		if height%6 != 0 || height > room || room-height >= 6 {
+			t.Fatalf("row %d: a raster of %d pixels in %d ends inside a band", top, height, room)
+		}
+	}
+}
+
 func TestSixelRestoresAdjacentTextAfterRaster(t *testing.T) {
 	p, source := sixelFixture(t)
 	source.SetCell(6, 2, &uv.Cell{Content: "界", Width: 2})

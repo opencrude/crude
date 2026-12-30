@@ -219,7 +219,7 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 		group("Remote settings", remotes)
 		items = append(items, m.gitRepositoryLocationItems(root, valid)...)
 	}
-	sections := []ui.ContextMenuSection{{SectionLabel: root, Items: items}}
+	sections := []ui.ContextMenuSection{{SectionLabel: ui.ShortPath(root), Items: items}}
 	if len(groups) > 0 {
 		sections = append(sections, ui.ContextMenuSection{Items: groups})
 	}

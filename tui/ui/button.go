@@ -69,6 +69,9 @@ func (b *Button) SetIcon(icon ActionIcon, count int) {
 // field. The owner opens the menu below the button (Host.ScreenRect).
 func (b *Button) SetChoice(value string) { b.choice, b.bare, b.value = true, true, value }
 
+// SetBare paints quiet words without brackets or a fill.
+func (b *Button) SetBare() { b.bare = true }
+
 // Choice reports the value that SetChoice shows.
 func (b *Button) Choice() string { return b.value }
 
@@ -95,7 +98,7 @@ func (b *Button) face() string {
 	case !b.iconOnly():
 		return b.label
 	case b.count > 0:
-		return b.icon + " " + strconv.Itoa(b.count)
+		return IconText(b.icon, strconv.Itoa(b.count))
 	}
 	return b.icon
 }
@@ -303,6 +306,12 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 			fg = tokens.Color(ColorAccent)
 		}
 	}
+	// In a rail beside a document the icon looks as in the navigation rail:
+	// quiet, brighter under the pointer, and accent ink for the current mode.
+	rail := b.stripIcon && r.H > 1 && !b.large
+	if rail && st == StateDefault {
+		fg = tokens.Color(ColorMuted)
+	}
 	attr := cell.Attrs(0)
 	switch st {
 	case StateDisabled:
@@ -311,15 +320,20 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 		// Hover language: subtle tinted fill, never the accent/variant fill
 		// (reserved for keyboard focus, as in ButtonColors()).
 		bg = tokens.Color(ColorHover)
+		if rail {
+			fg, bg = tokens.Color(ColorFg), surfaceColor
+		}
 	case StateSelected:
 		bg, attr = tokens.Color(ColorSelection), cell.AttrBold
+		if rail {
+			bg = surfaceColor
+		}
 	case StateFocused, StatePressed:
 		bg = b.variantFill(tokens)
 		fg = cell.ContrastColor(bg)
 		attr = cell.AttrBold
 	}
-	// Keep adjacent selected modes visually separate. The whole band
-	// remains clickable, but the highlight is centered on its icon.
+	// The whole band of an icon is clickable. Only its row has the focus.
 	if b.stripIcon && r.H > 1 {
 		FillRect(buf, originX, originY, r, cell.BlankCell(surfaceColor))
 		r.Y += (r.H - 1) / 2
@@ -337,11 +351,6 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 		text := rendering.TruncateVisual(b.label, r.W, "")
 		x := originX + r.X + (r.W-rendering.VisibleWidth(text))/2
 		buf.WriteString(x, originY+r.Y+(r.H-1)/2, text, fg, bg, attr)
-		if b.selected && !b.disabled && x > originX+r.X && r.W >= 4 {
-			for y := range r.H {
-				buf.Set(originX+r.X, originY+r.Y+y, cell.NewCell('▎', tokens.Color(ColorAccent), bg, 0))
-			}
-		}
 		return
 	}
 	if b.unframed() {
@@ -358,17 +367,31 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 			}
 		}
 		x, y, text := originX+r.X+1, originY+r.Y, rendering.TruncateVisual(b.face(), max(0, r.W-2), "…")
+		if tokens.Chips() && r.W >= 5 && (st == StateFocused || st == StatePressed) && (!b.variantSet || b.variant != VariantDanger) {
+			// Quiet words stay quiet: the keys show where they are with the
+			// fill of a selected row, not with the strong one of an answer.
+			fg, bg, attr = tokens.Color(ColorFg), tokens.TreeCursorBg(), 0
+		}
 		buf.WriteString(x, y, text, fg, bg, attr)
+		if tokens.Chips() && r.W >= 5 && !bg.Equal(surfaceColor) {
+			buf.Set(x-1, y, cell.NewCell(roundLeft, bg, surfaceColor, 0))
+			buf.Set(x+r.W-2, y, cell.NewCell(roundRight, bg, surfaceColor, 0))
+		}
 		if b.choice && b.value != "" && st == StateDefault {
 			// The value is what differs from the other fields.
 			lead := rendering.VisibleWidth(b.label + ": ")
 			value := rendering.TruncateVisual(b.value, max(0, r.W-2-lead-rendering.VisibleWidth(b.choiceMark())), "…")
-			buf.WriteString(x+lead, y, value, tokens.Color(ColorAccent), bg, 0)
+			buf.WriteString(x+lead, y, value, tokens.Color(ColorFg), bg, 0)
 		}
 		return
 	}
+	face := b.face()
+	if tokens.Chips() && r.W >= 5 {
+		b.paintChip(buf, originX+r.X, originY+r.Y, r.W, face, st, surfaceColor)
+		return
+	}
 	// Keep a usable label even when a split leaves only a few columns.
-	text, face := "", b.face()
+	text := ""
 	switch {
 	case r.W >= 5:
 		text = "[ " + rendering.TruncateVisual(face, r.W-4, "…") + " ]"
@@ -384,6 +407,47 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 		buf.WriteString(originX+r.X, originY+r.Y, "[", quiet, bg, 0)
 		buf.WriteString(originX+r.X+rendering.VisibleWidth(text)-1, originY+r.Y, "]", quiet, bg, 0)
 	}
+}
+
+// paintChip draws a text button as a filled chip with round ends, in the
+// columns that brackets take in a terminal without the icon font. One chip of a
+// row is strong: the one that Enter runs. The others are a step above their
+// surface, so a row of answers stays calm.
+func (b *Button) paintChip(buf *surface.CellBuffer, x, y, w int, face string, st ControlState, behind cell.Color) {
+	tokens := b.tokenSet()
+	fg, attr := tokens.Color(ColorFg), cell.Attrs(0)
+	leads := b.variantSet && b.variant == VariantPrimary && !b.quiet
+	step, tint := float32(.09), fg
+	if leads {
+		step, tint = .32, tokens.Color(ColorPopupButtonBg)
+	}
+	fill := behind.Blend(tint, step)
+	danger := b.variantSet && b.variant == VariantDanger
+	switch st {
+	case StateDisabled:
+		fill, fg = behind.Blend(tokens.Color(ColorFg), .04), tokens.Color(ColorMuted)
+	case StateHovered:
+		fill = behind.Blend(tint, step+.1)
+	case StateSelected:
+		fill, attr = tokens.Color(ColorSelection), cell.AttrBold
+	case StateFocused, StatePressed:
+		fill = tokens.Color(ColorPopupButtonBg)
+		if danger {
+			fill = tokens.Color(ColorError)
+		}
+		fg, attr = cell.ContrastColor(fill), cell.AttrBold
+	}
+	if danger && st != StateFocused && st != StatePressed && st != StateDisabled {
+		fg = legible(tokens.Color(ColorError), fill)
+	}
+	if b.regularWeight {
+		attr = 0
+	}
+	buf.Set(x, y, cell.NewCell(roundLeft, fill, behind, 0))
+	FillRect(buf, 0, 0, Rect{X: x + 1, Y: y, W: w - 2, H: 1}, cell.BlankCell(fill))
+	buf.Set(x+w-1, y, cell.NewCell(roundRight, fill, behind, 0))
+	text := rendering.TruncateVisual(face, w-4, "…")
+	buf.WriteString(x+(w-rendering.VisibleWidth(text))/2, y, text, fg, fill, attr)
 }
 
 // RowButton is a button placed inside a virtual row. It uses the same width,
@@ -440,7 +504,7 @@ func (b RowButton) ActionAt(x, y int) string {
 
 func (b *Button) idleForeground(tokens *TokenSet) cell.Color {
 	if !b.variantSet {
-		return tokens.Color(ColorPopupButtonFg)
+		return tokens.Color(ColorFg) // the ink of ColorPopupButtonFg belongs on that fill
 	}
 	switch b.variant {
 	case VariantPrimary, VariantGhost:

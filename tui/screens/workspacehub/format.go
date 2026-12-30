@@ -148,7 +148,7 @@ func (p pen) glyph(col, row int, glyph rune, role ui.SemanticColor) {
 func (p pen) bar(col, row, width int, share float64, role ui.SemanticColor) {
 	for i, glyph := range ui.ShareBar(width, share) {
 		if glyph == 0 {
-			p.glyph(col+i, row, '·', ui.ColorBorder)
+			p.glyph(col+i, row, ui.ShareTrack, ui.ColorBorder)
 			continue
 		}
 		p.glyph(col+i, row, glyph, role)

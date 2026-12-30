@@ -15,6 +15,8 @@ import (
 )
 
 type terminalImageState struct {
+	// fewColors: 16 colors or none, so fills cannot separate panels.
+	fewColors             bool
 	probeID               uint32
 	lateProbeID           uint32 // a probe without an answer in time
 	started               bool
@@ -133,6 +135,10 @@ func (m *App) handleTerminalImageMessage(msg tea.Msg) (tea.Cmd, bool) {
 		// Foreground RGB encodes image identity, not a visual theme color.
 		// Downsampling (including NO_COLOR) must not turn it into another ID.
 		state.profileKnown, state.trueColor = true, msg.Profile == colorprofile.TrueColor
+		if few := msg.Profile < colorprofile.ANSI256; few != state.fewColors {
+			state.fewColors = few
+			m.applyLines()
+		}
 		refresh = true
 	case tea.ResumeMsg:
 		return m.probeTerminalImages(), true

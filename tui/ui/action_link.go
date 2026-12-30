@@ -53,7 +53,11 @@ func (b *Button) paintActionLink(buf *surface.CellBuffer, ox, oy int, ctx PaintC
 		bg = b.surface
 	}
 	state := ResolveControlState(b.disabled, ctx.Focused, false, false, ctx.Hovered)
-	paintLink(buf, ox, oy, r, b.label, pad, tokens, b.idleForeground(tokens), bg, state)
+	ink := tokens.Color(ColorAccent2)
+	if b.variantSet && b.variant == VariantDanger {
+		ink = tokens.Color(ColorError)
+	}
+	paintLink(buf, ox, oy, r, b.label, pad, tokens, ink, bg, state)
 }
 
 // RowLink is an inline command link in a virtual row.
@@ -72,7 +76,15 @@ func paintLink(buf *surface.CellBuffer, ox, oy int, r Rect, label string, pad in
 	if r.Empty() {
 		return
 	}
-	fg, bg, attr := LinkStateColors(tokens, fg, bg, cell.AttrUnderline, state)
+	// The color says that it is a link. The line comes with the pointer, and
+	// stays in a terminal that has no colors to say it with.
+	attr := cell.Attrs(0)
+	if state == StateHovered && tokens.Chips() {
+		attr, state = cell.AttrUnderline, StateDefault
+	} else if tokens.Lines() || !tokens.Chips() {
+		attr = cell.AttrUnderline
+	}
+	fg, bg, attr = LinkStateColors(tokens, fg, bg, attr, state)
 	FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	buf.WriteString(ox+r.X+pad, oy+r.Y, rendering.TruncateVisual(label, max(0, r.W-2*pad), "…"), fg, bg, attr)
 }

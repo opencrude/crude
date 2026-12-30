@@ -143,7 +143,7 @@ func (s turnErrorStyle) header(ctx renderContext, title, meta string, metaRole u
 	}
 	line := PaintLine{}
 	if prefix != "" {
-		line.Spans = []RowSpan{{Text: "│ ", Role: ui.ColorMuted}, {Text: s.marker + " ", Role: s.role, Attr: cell.AttrBold}}
+		line.Spans = []RowSpan{{Text: "│ ", Role: ui.ColorBorder}, {Text: s.marker + " ", Role: s.role, Attr: cell.AttrBold}}
 	}
 	heading := rendering.TruncateVisual(title, space, "…")
 	line.Spans = append(line.Spans, RowSpan{Text: heading, Role: s.role, Attr: cell.AttrBold})
@@ -164,7 +164,7 @@ func (s turnErrorStyle) header(ctx renderContext, title, meta string, metaRole u
 // Very narrow grids keep only the text, so no evidence is cut.
 func (s turnErrorStyle) appendBody(rows *messageLines, ctx renderContext, summary, guidance, diagnostic string) {
 	edge := ctx.tokens.Glyphs().FocusEdge
-	lead := []RowSpan{{Text: "│ ", Role: ui.ColorMuted}, {Text: edge + " ", Role: s.role}}
+	lead := []RowSpan{{Text: "│ ", Role: ui.ColorBorder}, {Text: edge + " ", Role: s.role}}
 	leadW := 3 + rendering.VisibleWidth(edge)
 	if ctx.innerW < leadW+8 {
 		lead, leadW = nil, 0

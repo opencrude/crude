@@ -286,7 +286,7 @@ func (m *reviewSafetyVisualModel) observeSafety(phase int) error {
 			if !ok || ui.ConfirmButtonIndexFromID(widget.Host().Focused()) != 1 || !detail.Retained {
 				return fmt.Errorf("native confirmation did not default to Cancel")
 			}
-			return featureVisualPaint(v, "Release safety protection", "Cancel")
+			return featureVisualPaint(v, "Release protection?", "Cancel")
 		case 5:
 			if detail.Retained || !detail.CanReprotect || detail.Revision != 1 || detail.LastEvent == nil || detail.LastEvent.Action != "release" || v.App.history.safetyOperation != nil {
 				return fmt.Errorf("explicit release and its immutable event not settled")

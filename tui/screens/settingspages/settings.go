@@ -461,7 +461,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 			ui.BoolFieldState("word-wrap", "Word wrap", editor.WordWrap, "Wrap long lines inside the editor instead of scrolling sideways."),
 			wrapColumnField(editor.WordWrapColumn),
 			ui.BoolFieldState("line-numbers", "Line numbers", editor.LineNumbers, "Show the number of each line."),
-			ui.SegmentedFieldState("syntax-theme", "Syntax colors", []ui.FormOption{{ID: "catppuccin", Label: "Catppuccin"}, {ID: "dracula", Label: "Dracula"}, {ID: "github", Label: "GitHub"}, {ID: "monokai", Label: "Monokai"}, {ID: "solarized", Label: "Solarized"}}, editor.SyntaxTheme, "The colors of source code."),
+			ui.SegmentedFieldState("syntax-theme", "Syntax colors", []ui.FormOption{{ID: setting.SyntaxThemeAuto, Label: "Theme"}, {ID: "catppuccin", Label: "Catppuccin"}, {ID: "dracula", Label: "Dracula"}, {ID: "github", Label: "GitHub"}, {ID: "monokai", Label: "Monokai"}, {ID: "solarized", Label: "Solarized"}}, editor.SyntaxTheme, "The colors of source code. Theme uses those of the window."),
 			ui.SegmentedFieldState("render-whitespace", "Show whitespace", []ui.FormOption{{ID: "none", Label: "Never"}, {ID: "boundary", Label: "At edges"}, {ID: "all", Label: "Always"}}, editor.RenderWhitespace, "Show spaces and tabs as small marks. At edges marks the start and the end of a line."),
 			ui.BoolFieldState("indent-guides", "Indent guides", editor.IndentGuides, "Show lines at each indentation step."),
 			ui.BoolFieldState("minimap", "Minimap", editor.Minimap, "A small map of the file beside the text."),

@@ -80,14 +80,14 @@ type Screen struct {
 	cards   map[string]*card
 	visible []*card
 
-	// label names the owning session in the heading.
+	// label names the owning session beside the window title.
 	label      string
 	failure    string
 	generation uint64
 	focus      func(ui.ComponentID)
 
 	list      ui.Rect
-	heading   ui.Rect
+	rules     [2]int // below the search and above the actions
 	cardWidth int
 	phone     bool // the sheet of a phone (phone.go)
 	wheel     ui.WheelRest
@@ -102,6 +102,7 @@ func New(th *theme.Theme, snapshot captypes.Snapshot) *Screen {
 		disabled: map[string]bool{}, pending: map[string]bool{}, expanded: map[string]bool{}, cards: map[string]*card{}}
 	s.filter = ui.NewFilterField("capability-picker/filter", tokens)
 	s.filter.SetSubmitAction("capability-picker.focus-list")
+	s.filter.SetFlat()
 	s.filter.OnChanged(func(string) { s.generation++; s.model.ScrollTo(0); s.rebuild() })
 	s.model = ui.NewScrollModel()
 	s.scroll = ui.NewScrollbarControl("capability-picker/scroll", s.model, tokens)
@@ -138,14 +139,6 @@ func (s *Screen) SetCategory(kind captypes.Kind) {
 
 func (s *Screen) Category() captypes.Kind { return s.category }
 
-// noun is the view's heading: Skills and MCP servers are separate views.
-func (s *Screen) noun() string {
-	if s.category == captypes.KindMCP {
-		return "MCP servers"
-	}
-	return "Skills"
-}
-
 // lowerNoun is the noun inside sentences; acronyms keep their case.
 func (s *Screen) lowerNoun() string {
 	if s.category == captypes.KindMCP {
@@ -154,7 +147,7 @@ func (s *Screen) lowerNoun() string {
 	return "skills"
 }
 
-// SetSessionLabel names the owning session in the heading.
+// SetSessionLabel names the owning session beside the window title.
 func (s *Screen) SetSessionLabel(label string) { s.label = strings.TrimSpace(label) }
 
 // SetQuery starts a new search at the top of the results.
@@ -485,23 +478,21 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		return
 	}
 	s.status.SetWrap(false, 0)
-	// Everything keeps the shared side padding and one breathing row off the
-	// window border: heading, search, then the cards.
-	pad := min(s.tokens.PadLR(), max(0, r.W/10))
-	x, w := pad, max(0, r.W-2*pad)
-	s.heading = ui.Rect{X: x + 1, Y: min(1, r.H), W: max(0, w-1), H: min(1, max(0, r.H-1))}
-	filterY := min(3, r.H)
-	s.filter.Layout(ctx, ui.Rect{X: x, Y: filterY, W: w, H: min(1, max(0, r.H-filterY))})
+	// The search, the cards and the actions, with a line between them.
+	const inset = ui.WindowInset
+	x, w := inset, max(0, r.W-2*inset)
+	s.filter.Layout(ctx, ui.WindowFieldRect(r.W, 0))
 	bottom := max(0, r.H-1)
 	s.manage.Layout(ctx, ui.Rect{X: x, Y: bottom, W: w, H: min(1, r.H)})
+	bottom = max(0, bottom-1)
+	s.rules = [2]int{1, bottom}
 	if text, _ := s.statusText(); text != "" && bottom > 0 {
 		bottom--
 		s.status.Layout(ctx, ui.Rect{X: x, Y: bottom, W: w, H: 1})
 	} else {
 		s.status.Layout(ctx, ui.Rect{})
 	}
-	bottom = max(0, bottom-1)
-	top := min(filterY+2, bottom)
+	top := min(3, bottom) // a blank row above the first card
 	s.layoutList(ctx, ui.Rect{X: x, Y: top, W: w, H: max(0, bottom-top)})
 }
 
@@ -605,15 +596,22 @@ func (s *Screen) expand(id string, open bool) ui.EventResult {
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 }
 
-// Paint draws the heading and the empty-collection message; children paint
+// WindowNote puts the owning session beside the title (ui.WindowNoter).
+func (s *Screen) WindowNote() (string, ui.SemanticColor) { return s.label, ui.ColorMuted }
+
+// WindowRules implements ui.WindowRuler.
+func (s *Screen) WindowRules() []int {
+	if s.phone {
+		return nil
+	}
+	return s.rules[:]
+}
+
+// Paint draws the lines and the empty-collection message; children paint
 // everything else.
 func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintContext) {
-	if !s.heading.Empty() {
-		x, y := originX+s.heading.X, originY+s.heading.Y
-		end := buf.WriteString(x, y, s.noun(), s.tokens.Color(ui.ColorFg), cell.NoColor, cell.AttrBold)
-		if s.label != "" {
-			buf.WriteString(end, y, rendering.TruncateVisual(" · "+s.label, max(0, x+s.heading.W-end), "…"), s.tokens.Color(ui.ColorMuted), cell.NoColor, 0)
-		}
+	for _, y := range s.WindowRules() {
+		ui.PaintWindowRule(buf, originX, originY, ui.Rect{Y: y, W: s.Bounds().W, H: 1}, s.tokens)
 	}
 	if len(s.visible) > 0 || s.list.Empty() {
 		return
@@ -661,8 +659,7 @@ func (s *Screen) emptyGuide() (title, intro string, steps []emptyStep) {
 		}
 }
 
-// paintEmpty draws the guide as a quiet framed panel centred in the list
-// area: a bold title, a short explanation and where to start. Step
+// paintEmpty draws the guide in the middle of the list area: a bold title, a short explanation and where to start. Step
 // details wrap under their own column rather than being cut off.
 func (s *Screen) paintEmpty(buf *surface.CellBuffer, x, y, width, height int) {
 	tokens := s.tokens
@@ -681,16 +678,15 @@ func (s *Screen) paintEmpty(buf *surface.CellBuffer, x, y, width, height int) {
 		details[index] = rendering.WordWrap(step.detail, detailWidth)
 		stepRows += max(1, len(details[index]))
 	}
-	// Frame, padding row, title, gap, intro, gap, steps, padding row, frame.
-	boxH := min(height, 2+1+1+1+len(introLines)+1+stepRows+1)
+	// A title, a gap, the introduction, a gap and the steps.
+	boxH := min(height, 3+len(introLines)+stepRows)
 	if boxW < 24 || boxH < 5 {
 		buf.WriteString(x, y, rendering.TruncateVisual(title, width, "…"), tokens.Color(ui.ColorFg), cell.NoColor, cell.AttrBold)
 		return
 	}
 	left := x + (width-boxW)/2
 	y += max(0, (height-boxH)/2)
-	paintBox(buf, tokens, left, y, boxW, boxH, tokens.Color(ui.ColorBorder))
-	row, last := y+2, y+boxH-2
+	row, last := y, y+boxH-1
 	write := func(column int, text string, color cell.Color, attrs cell.Attrs) int {
 		if row > last {
 			return column
@@ -709,7 +705,7 @@ func (s *Screen) paintEmpty(buf *surface.CellBuffer, x, y, width, height int) {
 		color, attrs := tokens.Color(ui.ColorFg), cell.Attrs(0)
 		if step.action == "Install & manage" {
 			// Matches the button below, which is where this step happens.
-			color, attrs = tokens.Color(ui.ColorAccent), cell.AttrBold
+			attrs = cell.AttrBold
 		}
 		write(end, step.action, color, attrs)
 		detailX := end + actionWidth + 2

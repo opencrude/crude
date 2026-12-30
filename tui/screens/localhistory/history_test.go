@@ -326,11 +326,11 @@ func TestTimelineFoldsFilesAndKeepsChoicesOnlyForTheCurrentPoint(t *testing.T) {
 			strings.Contains(text, "firstChange") || strings.Contains(text, "secondChange") {
 			t.Fatalf("width %d: want file-type labels without hunks:\n%s", width, text)
 		}
-		click("[ Expand all ]")
+		click(" Expand all ")
 		if text := picture(); !strings.Contains(text, "firstChange") || !strings.Contains(text, "secondChange") {
 			t.Fatalf("width %d: expand should reveal both files:\n%s", width, text)
 		}
-		click("[ Collapse all ]")
+		click(" Collapse all ")
 		if text := picture(); strings.Contains(text, "firstChange") || strings.Contains(text, "secondChange") {
 			t.Fatalf("width %d: collapse left a hunk visible:\n%s", width, text)
 		}

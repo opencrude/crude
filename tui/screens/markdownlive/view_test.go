@@ -102,7 +102,7 @@ func TestLiveShowsRenderedBlocks(t *testing.T) {
 	got := screen(v)
 	t.Logf("\n%s", strings.Join(got, "\n"))
 	want := []string{"# Title", "━━━━", "Some bold and it text.", "• one", "[ ] task", "[x] done", "▎ quoted",
-		" go ─", "func main() {}", "┌───┬────┐", "│ a │ bb │", "│ 1 │  2 │", "└───┴────┘", "────────", "end"}
+		" go", "func main() {}", "┌───┬────┐", "│ a │ bb │", "│ 1 │  2 │", "└───┴────┘", "────────", "end"}
 	text := strings.Join(got, "\n")
 	for _, w := range want {
 		if !strings.Contains(text, w) {

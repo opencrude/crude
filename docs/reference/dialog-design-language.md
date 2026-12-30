@@ -31,6 +31,39 @@ and the choice shortcuts work. A click on a choice works directly. Typing in
 the reader does not choose Allow, Always allow, or Deny. If the prompt has a
 **Do not ask again** check box, Tab reaches it before the choice buttons.
 
+## One fill, one thin edge
+
+Every window, dialog, menu, dropdown, hover box and phone sheet has the one fill
+`ColorPopupBg`. It is a little lighter than the page, as in the JetBrains IDEs,
+and a thin line on its rim (`PaintEdge`) shows
+where it ends in every theme. No part of a window paints another fill below its
+rows, because a different gray reads as a different program. A preview of a file
+is the exception: it has the page fill of an editor.
+
+Small surfaces without a border on top of a page have the same fill: a notice
+bar, a drag label, the note about what a guest reads, and a text box or the pen
+bar on a PDF page. Fields, hovered rows and the selected row have their own quiet
+fills. They mark a control or a state, not a window.
+
+- **Edge.** The line takes the color of a quiet border, or of the focus while the
+  window has the keyboard. It stands on the outer cells, so it costs no rows.
+- **Title row.** A window with a title has it, its buttons and × in the first row
+  below the edge (`WindowFrame.TitleChrome`). They start and end on the columns
+  of the content below them, and the row has no fill of its own. A window lower
+  than seven rows has the title on its edge. `PopoverHeight` and `HeightFor` give
+  the height that shows all rows; never add two to a number of rows.
+- **Corners.** `App.roundWindows` takes them off the painted window. A terminal
+  that shows pictures gets a curve, another one with the icon font a step, and
+  every other one a square corner. The corner cell keeps the color below it.
+- **Rows.** `roundRows` gives the filled rows of a window's list round ends in
+  the blank cells of its inset.
+- **Lines.** `theme.Theme.Lines` draws the old rounded border instead. High
+  contrast sets it, and `App.applyLines` sets it in a terminal with 16 colors or
+  none, where two close fills look the same. Never test for a terminal's name.
+
+The shell around the panels follows the same idea; see
+[frame and islands](../architecture/shell-host.md#frame-and-islands).
+
 ## Questions, forms and menus
 
 - **A menu offers things to do. It never asks.** A decision is a dialog that
@@ -60,18 +93,19 @@ Git owns the reference: `askGit`, `openGitForm` and `openGitMenu` in
 - Every dialog is a `ui.WindowFrame` on the `FrameDialog` role, hosted in a
   `wm.FloatingWindow` via `ui.ComponentWidget`. No hand-drawn borders, no
   bespoke chrome, no popup-chrome escape hatch.
-- **At most one icon per dialog**: the severity glyph lives in the title bar
-  (`frame.SetIcon`). Content text never repeats it. Use Nerd Font severity glyphs or
+- **At most one icon per dialog**: the sign of the severity stands before the
+  question (`dialogBody`), and in the title row on a phone. Content text never repeats it. Use Nerd Font severity glyphs or
   `x` for danger and `!` for warning. Use the severity enum,
   never inline literals in product code.
-- Severity tints the border accent (`SetBorderAccent`): danger → `ColorError`,
-  warning → `ColorWarning`, otherwise default popup chrome. The accent is a
+- Severity (`SetBorderAccent`): danger → `ColorError`, warning → `ColorWarning`,
+  otherwise the second accent. It tints the sign, and the border in a theme
+  with lines. The accent is a
   role, and dialog text rows set only an ink role over the frame's fill
   (`dialogLabel`), so a theme switch recolors an open dialog
   (`TestConfirmFrameFollowsThemeSwitch`). Never bake a resolved color or a
   background into dialog content.
 - Dialogs are **movable by the frame title row** (`wm.WithMovable(true)`).
-  Row 0 of the frame is the title bar whether or not WM decoration is on.
+  `TitleChrome.Row` is that row whether or not WM decoration is on.
 - Terminal resize constrains modal windows to the available screen, retires
   their old drag/resize gesture and relayouts the same content. Decisions and
   keyboard focus stay reachable; non-modal floating views keep their geometry.
@@ -82,14 +116,66 @@ Git owns the reference: `askGit`, `openGitForm` and `openGitMenu` in
 
 ## Content
 
-- Question: one line, bold `ColorFg` on `ColorPopupBg`. No icon prefix.
+- **The question is the title.** It is the first line, in bold `ColorFg`, and it
+  names the thing and the action. The row above it stays blank and moves
+  the window. `ConfirmFrameSpec.Title` names the window for accessibility and on
+  the sheet of a phone, so a question must be clear without it.
 - Detail (path, filename): muted, wrapped to dialog width — word wrap, and
   `/`-boundary breaking for path-like tokens (`splitLongToken`). Optional
   `DetailMaxLines` cap collapses overflow to `…`.
-- Spacing comes from a single spacer row above the action row; the frame
-  chrome supplies the rest.
+- The sign has a column of its own (`dialogIconColumns`). The question, the
+  detail and a text field start beside it on one column. A dialog narrower than
+  48 columns and a phone have no such column.
+- One blank row parts the text from the answers, and one row stays blank below
+  them. A dialog has no hairlines and no line of key hints: Enter runs the strong
+  button and Esc cancels in every dialog. Esc never first clears a selection.
+- A text prompt (`BuildTextPromptFrame`) is the same dialog with a filled field.
+  It has buttons only when its state has a `SubmitLabel`. Show the folder of a
+  file from the workspace, never as an absolute path.
+- A question in a session deck has the same rows: `Form.SetSpaced` and
+  `ActionBar.SetSpaced` leave the rows of their lines blank.
 - Dirty-state markers (`●`) never enter dialog text: use `editor.BaseTitle()`
   when the tab title carries the modified marker.
+
+## Where a window opens
+
+A person looks at the control that they use, so a menu, a prompt or a small
+dialog opens there. `tui/viewmodel/window_placement.go` is the one place that
+decides it. A caller uses `placeWindow`, `openMenuFor` or `openFormWindow` and
+never chooses a position.
+
+- `noteOrigin` remembers the control of the last press or key. A window opens
+  below it, or above it when there is no room. When it would pass the right side
+  of the frame, the right edges align.
+- A window that no control on the screen asked for, such as one from a shortcut
+  or the palette, stands in the middle, a little above the center.
+- A window larger than 82 by 20 cells takes the middle too.
+- An answer to a small dialog or a row of a menu keeps the origin of that dialog
+  or menu. So the next question opens where the first one was.
+- Hover cards and completion belong to a place in the text
+  (`editorPopoverAnchor`). A phone shows every dialog as a sheet.
+
+## Windows that search or choose
+
+Find in Files, Replace in Files, Go to File, the command palette, the file
+picker, menus and text prompts share one layout (`tui/ui/window_layout.go`). The
+[Find strip](interaction-matrix.md#find-in-a-document) of a document uses the
+same rows without a border.
+
+- The window is one surface. A field has no fill of its own (`SetFlat`), and a
+  quiet icon stands at its end. × replaces the icon while the field has text.
+- Rows of fields follow each other with a hairline between them, never a blank
+  row. A hairline goes from edge to edge, and the frame joins it to the border
+  (`WindowRuler`). Content with hairlines gets the whole width inside the frame.
+- All text starts on the column of the title: `WindowInset` columns after the
+  border. Icons take that column, and their labels start three columns later.
+- A selected row fills the width between the borders (`List.SetInset`). A
+  scrollbar stands in the inset.
+- The count of the results stands beside the title (`WindowNoter`), so that no
+  control moves when it changes. A narrow window shortens the title first.
+- A filter that is on has the selection fill and the accent. Everything that is
+  off is muted.
+- A phone keeps its sheet: margins, a rounded search bar and touch rows.
 
 ## Mode strips
 
@@ -104,14 +190,21 @@ strip's rule, with no blank row between them. Full contract:
 
 ## Buttons
 
-- Sized to their labels, packed left with gap 2 (`Stack` with expand-last
-  **off** — the default). Confirm frames and action bars use `packActionRows`:
+- **A text button is a chip:** a fill with round ends, in the four columns that
+  brackets take. `TokenSet.Chips` decides it. Without the icon font, with few
+  colors and in a theme with lines the same button has brackets, so no layout
+  changes.
+- **One chip of a row is strong:** the one that Enter runs. The main action has a
+  trace of the button color, a destructive one has red ink, and the others are
+  one step above their surface.
+- Sized to their labels with gap 2, at the end of the row (`SetAlignEnd`) in a
+  dialog and at the start in a deck. Confirm frames and action bars use `packActionRows`:
   wrap complete actions in focus order, not one row per button. Confirm
   frames reduce the gap to one cell if this saves a row. A full-width
   accent slab in a dialog is a bug.
 - **Variant by action semantics** (`actionVariant`), not dialog severity alone:
-  - Save / Allow / affirmative → `VariantPrimary` (accent fill on focus)
-  - Discard / Deny / Delete / destructive → `VariantDanger` (error fill)
+  - Save / Allow / affirmative → `VariantPrimary`
+  - Discard / Deny / Delete / destructive → `VariantDanger` (error fill on focus)
   - Cancel / No / neutral → `VariantSecondary`
   - Generic `Yes` follows dialog severity (yes on a danger dialog is danger).
 - Order: affirmative, destructive, neutral alternatives (Compare), then Cancel
@@ -145,7 +238,12 @@ short detail line.
 Precedence: disabled > focused > selected > pressed > hovered. Colors resolve
 only through `TokenSet` semantic roles — never raw theme hex.
 
-- **Keyboard focus** = variant accent fill + contrast fg + bold.
+- **Keyboard focus of a button** = the button fill (`ColorPopupButtonBg`, or
+  `ColorError` for a destructive one) + contrast ink + bold.
+- **The row that the keys act on** = the fill of the cursor row in the file tree
+  (`TokenSet.TreeCursorBg`) in every list, table and menu, also while a query
+  above the list has the focus. The selected row of a list without the focus has
+  `ColorSelection`. No row has the accent fill.
 - **Mouse hover** = subtle `ColorHover`/`ColorPopupButtonBg` tint — never the
   accent/variant fill. Hover and focus must be distinguishable at a glance:
   pointer hover must never fake keyboard focus, and hovering must not steal
@@ -156,19 +254,11 @@ only through `TokenSet` semantic roles — never raw theme hex.
   `ComponentWidget.SetMarkContentDirty`, wired automatically by
   `wm.NewFloatingWindow`): Host paint flags alone never reach the compositor.
 
-## Hints
-
-- Standard hint row, muted italic: `←→ switch · enter confirm · esc cancel`.
-  Below 48 columns, use `←→ move · Enter OK · Esc back`.
-- Text prompts: `enter <verb> · esc cancel` with the kind-specific verb
-  (create/rename/submit).
-
 ## Interaction defaults
 
 - Arrows/Tab (Shift+Tab reverse) move focus; Enter activates the focused
   button; Esc triggers the safe action (cancel).
-- Direct letter shortcuts per dialog are optional (S/D/C, Y/N) and must be
-  mirrored in the hint row when present.
+- Direct letter shortcuts per dialog are optional (S/D/C, Y/N).
 - **Safe default focus**: destructive dialogs land on the non-destructive
   choice (Cancel / No) so accidental Enter cannot destroy work.
 - Stop agent uses the session decision form in the visible session’s deck

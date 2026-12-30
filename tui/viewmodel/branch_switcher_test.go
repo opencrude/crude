@@ -139,17 +139,17 @@ func TestHeaderGitClickOpensBranchDropdown(t *testing.T) {
 			}
 		}
 	}
-	// Popup anchors under the two-row header chrome.
+	// The popup opens directly under its button.
 	x, y := fw.Position()
 	headerRect, ok := app.rootHost.ScreenRect(shellheader.ScreenID)
 	if !ok || headerRect.Empty() {
 		t.Fatal("header must be mounted with geometry")
 	}
-	if y != headerRect.Y+headerRect.H {
-		t.Fatalf("dropdown y=%d want just below the header (%d)", y, headerRect.Y+headerRect.H)
+	if y != headerRect.Y+1 {
+		t.Fatalf("dropdown y=%d want just below its button (%d)", y, headerRect.Y+1)
 	}
-	if x != headerRect.X {
-		t.Fatalf("dropdown x=%d want header left %d", x, headerRect.X)
+	if button := app.headerActionRect("git-branch"); x < headerRect.X || !button.Empty() && (x > button.X || x+4 < button.X) {
+		t.Fatalf("dropdown x=%d is not at its button %+v", x, button)
 	}
 	app.overlayHost.Close(ui.OverlayContextMenu)
 }
@@ -304,7 +304,7 @@ func TestHeaderWorkspaceSwitcherSearchAndScroll(t *testing.T) {
 		!strings.Contains(paint, "New workspace") || !strings.Contains(paint, "Refresh recent workspaces") {
 		t.Fatalf("menu obscures the bottom of the shell or its commands: bounds y=%d height=%d\n%s", y, initialHeight, paint)
 	}
-	if y != header.Y+header.H {
+	if y != header.Y+1 {
 		t.Fatalf("context menu is not anchored under the header: y=%d, header=%+v", y, header)
 	}
 	_, cmd := app.Update(tea.MouseWheelMsg{X: x + bar.X - 2, Y: y + bar.Y + 1, Button: tea.MouseWheelDown})

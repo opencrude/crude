@@ -29,10 +29,10 @@ const (
 // Commit returns the text to the panel draft.
 type MessageEditor struct {
 	ui.Base
-	tokens  *ui.TokenSet
-	area    *ui.TextArea
-	actions *ui.ActionBar
-	canSave bool
+	tokens    *ui.TokenSet
+	area      *ui.TextArea
+	actions   *ui.ActionBar
+	canCommit bool
 	// decide turns Save, Commit or Cancel (with the edited text) into the
 	// owner's command.
 	decide func(action, text string) tea.Cmd
@@ -42,13 +42,13 @@ func NewMessageEditor(tokens *ui.TokenSet, text string, canCommit bool, decide f
 	editor := &MessageEditor{Base: ui.NewBase(MessageEditorID), tokens: tokens, decide: decide}
 	editor.area = ui.NewTextArea(MessageEditorID, tokens, true)
 	editor.area.SetMultiLine(true)
-	editor.area.SetPlaceholder("Subject in the imperative mood\n\nWhy the change was needed and what it does.")
+	editor.area.SetPlaceholder("Write what changed and why")
 	editor.area.SetBackgroundColor(tokens.Color(ui.ColorPopupSubtleBg))
 	editor.area.SetValue(text)
 	editor.area.SetCursorFlat(len([]rune(text)))
 	editor.actions = ui.NewActionBar("git-message-editor/actions", tokens)
 	editor.actions.SetCancelAction(ActionMessageCancel)
-	editor.canSave = canCommit
+	editor.canCommit = canCommit
 	editor.syncButtons()
 	return editor
 }
@@ -57,11 +57,12 @@ func (e *MessageEditor) Value() string { return e.area.Value() }
 
 func (e *MessageEditor) syncButtons() {
 	empty := strings.TrimSpace(e.area.Value()) == ""
-	e.actions.SetButtons(
-		ui.ActionBarButton{ID: "git-message-editor/save", Label: "Save", Shortcut: "Ctrl+S", Action: ActionMessageSave, Enabled: true, Variant: ui.VariantPrimary},
-		ui.ActionBarButton{ID: "git-message-editor/commit", Label: "Commit", Shortcut: ui.CommitChord, Action: ActionMessageCommit, Enabled: e.canSave && !empty, Variant: ui.VariantSecondary},
-		ui.ActionBarButton{ID: "git-message-editor/cancel", Label: "Cancel", Action: ActionMessageCancel, Enabled: true, Variant: ui.VariantSecondary},
-	)
+	buttons := []ui.ActionBarButton{{ID: "git-message-editor/save", Label: "Save", Shortcut: "Ctrl+S", Action: ActionMessageSave, Enabled: true, Variant: ui.VariantPrimary}}
+	if e.canCommit { // the message of an old commit has only Save
+		buttons = append(buttons, ui.ActionBarButton{ID: "git-message-editor/commit", Label: "Commit", Shortcut: ui.CommitChord, Action: ActionMessageCommit, Enabled: !empty, Variant: ui.VariantSecondary})
+	}
+	buttons = append(buttons, ui.ActionBarButton{ID: "git-message-editor/cancel", Label: "Cancel", Action: ActionMessageCancel, Enabled: true, Variant: ui.VariantSecondary})
+	e.actions.SetButtons(buttons...)
 }
 
 // Children excludes the text area: the editor owns focus and delegates to it,
@@ -79,7 +80,8 @@ func (e *MessageEditor) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		barH = min(r.H, e.actions.TouchHeightBeside(r.W, 3, r.H))
 	}
 	areaH := max(0, r.H-barH-2)
-	e.area.Layout(ctx, ui.Rect{W: r.W, H: areaH})
+	// The text has the margin that the text of a form field has.
+	e.area.Layout(ctx, ui.Rect{X: 1, W: max(0, r.W-2), H: areaH})
 	e.actions.Layout(ctx, ui.Rect{Y: r.H - barH, W: r.W, H: barH})
 }
 
@@ -122,15 +124,17 @@ func (e *MessageEditor) Paint(buf *surface.CellBuffer, originX, originY int, ctx
 	if e.actions.Bounds().Y < 2 {
 		return
 	}
+	box := ui.Rect{X: originX + r.X, Y: originY + r.Y, W: r.W, H: e.area.Bounds().H}
+	ui.PaintTextBox(buf, box, e.tokens.Color(ui.ColorPopupSubtleBg), e.tokens)
 	e.area.Paint(buf, originX+r.X, originY+r.Y, ctx)
 	text, role := e.conventionLine()
 	y := originY + r.Y + e.area.Bounds().H
 	bg := e.tokens.Color(ui.ColorPopupBg)
-	buf.WriteString(originX+r.X, y, rendering.TruncateVisual(text, r.W, "…"), e.tokens.Color(role), bg, cell.Attrs(0))
+	buf.WriteString(originX+r.X+1, y, rendering.TruncateVisual(text, max(0, r.W-2), "…"), e.tokens.Color(role), bg, cell.Attrs(0))
 }
 
 func (e *MessageEditor) finish(action string) ui.EventResult {
-	if action == ActionMessageCommit && (!e.canSave || strings.TrimSpace(e.area.Value()) == "") {
+	if action == ActionMessageCommit && (!e.canCommit || strings.TrimSpace(e.area.Value()) == "") {
 		return ui.EventResult{Handled: true}
 	}
 	var cmd tea.Cmd
@@ -151,7 +155,7 @@ func (e *MessageEditor) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 			return e.finish(ActionMessageCancel)
 		}
 	}
-	result := e.area.Handle(ctx, evt)
+	result := e.area.Handle(ui.ChildEventContext(ctx, e.area.Bounds()), evt)
 	e.syncButtons()
 	result.Invalidate |= ui.InvalidatePaint
 	return result
@@ -163,6 +167,14 @@ func (e *MessageEditor) HandleAction(_ ui.EventContext, action ui.Action) ui.Eve
 		return e.finish(action.ID)
 	}
 	return ui.EventResult{Action: &action}
+}
+
+// RoundBoxes implements ui.RoundBoxer: the message stands in a round box.
+func (e *MessageEditor) RoundBoxes() []ui.Rect {
+	if h := e.area.Bounds().H; h > 1 && e.tokens.Chips() {
+		return []ui.Rect{{W: e.Bounds().W, H: h}}
+	}
+	return nil
 }
 
 func (e *MessageEditor) TextEditor() ui.TextClipboardTarget { return e.area }

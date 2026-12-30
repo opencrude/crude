@@ -20,7 +20,7 @@ func TestEmptyRailDoubleClickDoesNotChangeExistingTabActions(t *testing.T) {
 		h.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
 		return result
 	}
-	x := s.NewButtonBounds().X + s.NewButtonBounds().W + 2
+	x := s.NewButtonBounds().X - 3
 	if result := click(x, 0); result.Action != nil {
 		t.Fatalf("single empty click created a buffer: %+v", result.Action)
 	}

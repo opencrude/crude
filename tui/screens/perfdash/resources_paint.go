@@ -82,13 +82,13 @@ func paintResourceRow(p *painter, row resourceRow, x, y, w int, extra bool) {
 	}
 }
 
-// paintShareBar draws share of width cells in eighths.
+// paintShareBar draws share of width cells in half cells.
 func paintShareBar(p *painter, x, y, width int, share float64) {
-	accent := p.tokens.Color(ui.ColorAccent)
+	accent := p.tokens.Color(ui.ColorAccent2)
 	track := p.tokens.Color(ui.ColorBorder)
 	for i, glyph := range ui.ShareBar(width, share) {
 		if glyph == 0 {
-			p.set(x+i, y, '·', track, p.bg)
+			p.set(x+i, y, ui.ShareTrack, track, p.bg)
 			continue
 		}
 		p.set(x+i, y, glyph, accent, p.bg)

@@ -250,10 +250,10 @@ func TestVisualBaseline_WindowFrame_CloseGlyph(t *testing.T) {
 	buf := surface.NewCellBuffer(30, 10)
 	frame.Paint(buf, 0, 0, PaintContext{Theme: th})
 
-	// Look for x glyph in the first row (title bar).
+	// Look for x glyph in the row of the title.
 	found := false
 	for x := range 30 {
-		c := buf.Get(x, 0)
+		c := buf.Get(x, frame.CloseBounds().Y)
 		if c.Char == 'x' {
 			found = true
 			break
@@ -268,6 +268,7 @@ func TestVisualBaseline_WindowFrame_CloseGlyph(t *testing.T) {
 // renders border cells with the correct box-drawing characters.
 func TestVisualBaseline_WindowFrame_BorderCells(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Lines = true // the border belongs to the themes with lines
 	tokens := NewTokenSet(th)
 	frame := NewWindowFrame(NewID(RootID, "test-border"), FrameDialog, tokens)
 	frame.SetTitle("T")

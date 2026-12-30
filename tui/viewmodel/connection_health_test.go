@@ -393,7 +393,7 @@ func TestRemoteHeaderShowsSignalAndTintOnlyOnRemote(t *testing.T) {
 			w.status.RTT = rtt
 			app.paintShellFrame()
 			line := shellBufferRow(app, app.frameTopRow())
-			if !strings.Contains(line, mark+" Crude") || !strings.HasSuffix(strings.TrimSpace(line), glyphs[level]) {
+			if !strings.Contains(line, ui.IconText(mark, "Crude")) && !strings.Contains(line, mark+" Crude") || !strings.HasSuffix(strings.TrimSpace(line), glyphs[level]) {
 				t.Fatalf("RTT %s: remote marker or rightmost signal missing from %q", rtt, line)
 			}
 		}

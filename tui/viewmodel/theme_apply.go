@@ -116,6 +116,23 @@ func (m *App) ApplyThemePreset(preset string) {
 	m.setWheelHost(nil)
 	th := ui.ThemeFromPreset(preset)
 	m.applyThemeFrame(th)
+	th.Lines = th.Lines || m.terminals.images.fewColors
+	m.applyTheme(th)
+}
+
+// applyLines draws the panels and windows with lines in a terminal whose colors
+// cannot tell their fills apart, and without them in every other.
+func (m *App) applyLines() {
+	if m.Theme == nil {
+		return
+	}
+	th := *m.Theme
+	if th.Lines = m.terminals.images.fewColors || theme.FromPreset(th.Name).Lines; th.Lines != m.Theme.Lines {
+		m.applyTheme(&th)
+	}
+}
+
+func (m *App) applyTheme(th *theme.Theme) {
 	for _, c := range m.themeConsumers() {
 		if c.apply != nil {
 			c.apply(th)

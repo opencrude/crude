@@ -144,7 +144,7 @@ func TestDrivesNavigateAndCancelKeepsFilteredParent(t *testing.T) {
 	buf := surface.NewCellBuffer(38, 12)
 	h.Paint(buf)
 	places := s.drives.Bounds()
-	if places.Empty() || places.X+places.W >= s.tree.Bounds().X || places.Y != s.tree.Bounds().Y || strings.Contains(pickerBufferText(buf), "[ C: ]") {
+	if places.Empty() || places.X+places.W >= s.tree.Bounds().X || places.Y != s.breadcrumb.Bounds().Y || s.tree.Bounds().Y != places.Y+1 || strings.Contains(pickerBufferText(buf), "[ C: ]") {
 		t.Fatalf("locations must be beside the folders:\n%s", pickerBufferText(buf))
 	}
 	row := -1
@@ -192,7 +192,7 @@ func TestWorkspacePickerLocationsAndDraftSurviveResize(t *testing.T) {
 	for _, width := range []int{90, 38, 30} {
 		h.Resize(width, 10)
 		h.Layout()
-		if s.tree.Bounds().H < 4 || s.drives.Bounds().H != s.tree.Bounds().H {
+		if s.tree.Bounds().H < 4 || s.drives.Bounds().H != s.tree.Bounds().H+1 {
 			t.Fatalf("drives displaced the folders at %d: %v", width, s.tree.Bounds())
 		}
 	}

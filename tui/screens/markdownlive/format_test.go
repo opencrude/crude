@@ -21,7 +21,7 @@ func TestLiveFormatUndoAndSelection(t *testing.T) {
 		{"bullet", "> word", "> - word", "• word"},
 		{"number", "word", "1. word", "1. word"},
 		{"task", "> - word", "> - [ ] word", "[ ] word"},
-		{"block", "> - word", "> - ```\n>   word\n>   ```", "│word"},
+		{"block", "> - word", "> - ```\n>   word\n>   ```", "  word"},
 		{"table", "word", "word\n\n| Column | Value |\n| --- | --- |\n|   |   |", "│ Column │ Value │"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {

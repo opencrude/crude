@@ -142,10 +142,6 @@ func newSurface(th *theme.Theme, items []Item, docked bool) *Surface {
 	s.search.field.SetPromptPlacement(ui.PromptEnd)
 	s.search.field.SetPlaceholder("Search notices")
 	s.search.field.SetSubmitAction("")
-	// Search inputs use the shared filter fill everywhere, docked or not:
-	// a field painted in the panel colour reads as plain text.
-	s.search.field.SetBackgroundColor(ui.FilterSurface(tokens))
-	s.search.field.SetPromptColor(tokens.Color(ui.ColorAccent))
 	s.list = &listControl{Base: ui.NewBase(ListID), owner: s, list: ui.NewList(ListID, tokens)}
 	if docked {
 		s.list.list.SetDefaultRowBackground(ui.ColorBg)
@@ -187,10 +183,6 @@ func (s *Surface) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
 	s.search.field.SetTokens(tokens)
 	s.search.field.SetPrompt(ui.SearchGlyphEnd(tokens))
-	// Search inputs use the shared filter fill everywhere, docked or not:
-	// a field painted in the panel colour reads as plain text.
-	s.search.field.SetBackgroundColor(ui.FilterSurface(tokens))
-	s.search.field.SetPromptColor(tokens.Color(ui.ColorAccent))
 	s.list.list.SetTokens(tokens)
 	s.listScroll.SetTokens(tokens)
 	if s.utilityActions != nil {

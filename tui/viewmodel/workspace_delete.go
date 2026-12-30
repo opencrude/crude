@@ -146,7 +146,7 @@ func (m *App) openWorkspaceDelete(entry launcher.WorkspaceEntry, remaining ...la
 	frame.Frame().SetBorderAccent(ui.ColorError)
 	frame.Host().Focus(p.actions.ID())
 	fw := wm.NewFloatingWindow(string(ui.OverlayWorkspaceDelete), "", frame, w, h, wm.WithDecoration(true), wm.WithMovable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(false), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	policy := ui.ModalDialogPolicy()
 	policy.Decorated = true
 	policy.Movable = true

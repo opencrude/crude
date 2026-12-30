@@ -396,7 +396,7 @@ func (m *App) openFooterMenu() {
 		m.openMenuFor(anchor, menu)
 		return
 	}
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width-20), Y: max(0, m.height-m.chromeBottomRows()-len(items)-2)}, menu)
+	m.openMenuFor(ui.Rect{}, menu)
 }
 
 // footerSegmentRect is the screen rect of the footer item for action.

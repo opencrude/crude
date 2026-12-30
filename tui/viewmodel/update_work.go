@@ -167,7 +167,7 @@ func (m *App) openUpdateWork(status coreprotocol.UpdateStatus) {
 	window := wm.NewFloatingWindow(string(updateWorkOverlay), "", frame, w, h,
 		wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true),
 		wm.WithClosable(false), wm.WithMinSize(min(w, 36), min(h, 12)), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(window, m.width, m.height)
+	m.placeWindow(window)
 	policy := ui.ModalDialogPolicy()
 	policy.Decorated, policy.Movable, policy.Resizable = true, true, true
 	m.overlayHost.Open(updateWorkOverlay, window, policy, func() {

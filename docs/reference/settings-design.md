@@ -85,37 +85,36 @@ and waits until the value is correct or the page is closed.
 
 ## Controls
 
-Every editable value control is a box that starts on the form's value column; text inside a box
-starts one cell in. Rows are never filled: focus uses an accent bold label and,
-only in two-column forms, an accent `▎` edge. Hover and focus light only the control's own box. Inputs,
-dropdowns, steppers, tables and text areas share a normal width of 60 columns.
-Let long values, navigation summaries and data tables use spare columns before
-clipping. Respect an explicit field width. Do not grow a password box with
-its contents. Numbers are short boxes that reserve
-space for their complete unit caption before shrinking the input; switches and
-segments are content-sized. Multi-line editors start on their label's row.
+A form has one control for each kind of choice, so a person knows what a control
+does from its shape:
 
-| Value | Control | Example |
-|-------|---------|---------|
-| On/off | `BoolFieldState` / `ToggleFieldState` | `‹ On ›` / `‹ Off ›` — a compact box in the stepper's language, sized to its widest state. Never `●`/`○`. Clicking anywhere on the row flips it |
-| 2–6 short choices | `SegmentedFieldState` | ` Errors  Warnings  Info ` — one pill; the selected segment is accent-filled with contrast ink; a click selects that segment |
-| Many choices | `SelectFieldState` dropdown, or a `‹ value ›` stepper when previewing live (theme) or stepping an ordered scale | `‹      30s (default)      ›` — value centered, arrows on fixed columns |
-| Number | `NumberFieldState` (unit) or `Numeric` | `[ 300      ]  ms` — short box, muted unit |
-| Text | `TextFieldState` | shared wide box |
-| Name → value list | `KeyValuesFieldState` with `Placeholder` (append row) and two `Columns` (captions) | captions on the table's own fill, `+ Add variable`; the table is one control box (idle, hover and focus fills like every box), the focused row takes the selection fill and the focused cell the accent `▎` edge, never an accent slab |
-| Drill-in | `FieldNav` | Plain summary and trailing `▸` only for an available destination. |
-| Command | `ActionFieldState` | A content-sized `RowButton`, e.g. `[ Refuse device ]`. Click the button or use Enter/Space. Right never runs a command. |
-| Fact or link | `ReadOnlyFieldState` | Plain selectable text. Wrap long values without an input fill or arrow. |
-| QR code | `QRFieldState` | Center a fixed grid. Use the darker theme color for the marks and the lighter color for the paper and four-module quiet zone. Offer **Dark QR** on dark surfaces. Keep the link available if the code cannot fit. |
+| Value | Control | Look |
+|-------|---------|------|
+| On/off | `BoolFieldState` / `ToggleFieldState` | A check box with its label beside it. Check boxes that follow each other are a group without blank rows. A click on the box or the label changes it |
+| 2 or 3 short choices | `SegmentedFieldState`, `CycleFieldState` | One track that holds every choice. The selected one lies on it |
+| More choices | `SelectFieldState`; a longer `CycleFieldState` becomes one | A list that opens, as wide as its longest choice. Left and Right change a closed list that was a cycle, and a theme shows its preview at once (`Preview`) |
+| Number | `NumberFieldState` (unit) or `Numeric` | A short box with a muted unit |
+| Text | `TextFieldState` | A box of the shared width |
+| Name → value list | `KeyValuesFieldState` with `Placeholder` (append row) and two `Columns` (captions) | One box with captions and a row to add a value. An empty table shows only that row |
+| Drill-in | `FieldNav` | A plain summary and a trailing `▸`, only for an available destination |
+| Command | `ActionFieldState` | A content-sized `RowButton`. Click it or use Enter or Space. Right never runs a command |
+| Fact or link | `ReadOnlyFieldState` | Plain selectable text. Wrap long values without an input fill or arrow |
+| QR code | `QRFieldState` | Center a fixed grid. Use the darker theme color for the marks and the lighter color for the paper and four-module quiet zone. Offer **Dark QR** on dark surfaces. Keep the link available if the code cannot fit |
 
 Rules:
 
-- Steppers are ordered scales: the left half steps back, the right half forward,
-  and the ends **hold** (the spent arrow dims) — Left/Right keys too. Ladders are
-  built in natural order with the default at its own value and Unlimited last
-  (`dialFieldOptions`), so `‹` always means less.
-- Clicking beside a stepper or segments (the label column) only focuses the row.
-- Segments fall back to the stepper automatically when they do not fit.
+- Every box starts on the value column of the form and has round ends. Text
+  starts one cell in. Rows are never filled: focus makes the label bold, and hover
+  and focus light only the control's own box.
+- Text fields, tables and text areas share a normal width of 60 columns. Let long
+  values, navigation summaries and data tables use spare columns before clipping.
+  Respect an explicit field width. Do not grow a password box with its contents.
+- A track that has no room for its choices is a list there, and a track again
+  when the form is wide enough (`Form.fitTracks`).
+- An ordered scale is in its natural order, with the default at its own value and
+  Unlimited last (`dialFieldOptions`). Its ends hold.
+- A click beside a control only focuses the row.
+- Docked session forms are compact tables and keep the `‹ value ›` stepper.
 - Workspace Trust uses segments for **Ask when the folder opens**,
   **Restricted**, and **Trusted**; application scope shows **Workspace only**.
 - Workspace prediction consent uses these same segments and exact numeric

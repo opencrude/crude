@@ -87,9 +87,9 @@ func (m *App) checkInitialWorkspaceTrust() {
 }
 
 func (m *App) workspaceTrustFrame(prompt *workspaceTrustPrompt) *ui.ComponentWidget {
-	var detail []string
+	detail := []string{"Trust lets project tools run code."}
 	if path := prompt.owner.RootPath(); path != "" {
-		detail = append(detail, path)
+		detail = append(detail, ui.ShortPath(path))
 	}
 	detail = append(detail, "Restricted mode allows editing, but not project tools.", "Change this in Workspace settings.")
 	if prompt.busy {
@@ -98,7 +98,7 @@ func (m *App) workspaceTrustFrame(prompt *workspaceTrustPrompt) *ui.ComponentWid
 		detail = append(detail, prompt.err)
 	}
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
-		Title: "Trust this folder?", Question: "Trust lets project tools run code.", Detail: strings.Join(detail, "\n"),
+		Title: "Trust this folder?", Question: "Trust this folder?", Detail: strings.Join(detail, "\n"),
 		Severity: ui.ConfirmPromptQuestion, Width: min(70, max(36, m.width-4)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: "Trust folder", ActionID: ui.ConfirmActionYes}, {Label: "Open in restricted mode", ActionID: ui.ConfirmActionNo}},
 	})

@@ -174,7 +174,11 @@ func (s *ScrollbarControl) Paint(buf *surface.CellBuffer, originX, originY int, 
 	if s.tokens != nil {
 		bg = s.tokens.Color(s.surfaceRole)
 		trackFG = s.tokens.Color(ColorBorder)
-		thumbFG = s.tokens.Color(ColorMuted)
+		// Quiet until the pointer or a drag needs it.
+		thumbFG = bg.Blend(s.tokens.Color(ColorMuted), .55)
+		if s.tokens.Lines() {
+			thumbFG = s.tokens.Color(ColorMuted)
+		}
 		activeFG = s.tokens.Color(ColorFg)
 		hoverBG = s.tokens.Color(ColorHover)
 	} else {
@@ -254,7 +258,7 @@ func (s *ScrollbarControl) Paint(buf *surface.CellBuffer, originX, originY int, 
 			ch = '┃'
 			fg = thumbFG
 			if emphasized {
-				ch = '█'
+				ch, fg = '█', activeFG
 				cellBG = hoverBG
 			}
 		}

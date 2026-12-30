@@ -67,10 +67,10 @@ var pageIcons = map[Page]string{
 	"memory":            "\uf02d",     // book
 	PageSkills:          "\uf0d0",     // wand
 	PageMCP:             "\uf1e6",     // plug
-	PageSources:         "\uf126",     // branch
+	PageSources:         "\uf1c0",     // database
 	PageAcquisition:     "\uf019",     // download
 	"safety":            "\uf132",     // shield
-	"auto-review":       "\uf14a",     // check in square
+	"auto-review":       "\uf0e3",     // gavel
 	PageConnection:      "\uf0ac",     // globe
 	PageProxy:           "\uf0ec",     // exchange
 	"certificates":      "\uf0a3",     // certificate

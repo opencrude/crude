@@ -17,7 +17,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-func TestLauncherShellPreservesSharedPaintedEdges(t *testing.T) {
+// The page keeps its parts inside its pane, centred, with and without the
+// sidebar beside it, and the shell paints them where they get their clicks.
+func TestLauncherStaysInItsPane(t *testing.T) {
 	for _, width := range []int{90, 160, 220} {
 		for _, sidebar := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%d-sidebar-%v", width, sidebar), func(t *testing.T) {
@@ -31,32 +33,24 @@ func TestLauncherShellPreservesSharedPaintedEdges(t *testing.T) {
 				app.launcher.screen.SetData("/projects/current", []projectstore.Info{{ProjectName: "alpha", ProjectDir: "/projects/alpha"}})
 				app.launcher.screen.SetCapabilities(captypes.Snapshot{})
 				app.paintShellFrame()
-				rect := func(id ui.ComponentID) ui.Rect {
-					t.Helper()
+				page, _ := app.rootHost.ScreenRect(launcher.ScreenID)
+				for _, id := range []ui.ComponentID{launcher.NewSessionID, launcher.LeadID, launcher.NewWorkspaceID, launcher.WorkspaceListID, launcher.SkillsID, launcher.MCPID} {
 					r, ok := app.rootHost.ScreenRect(id)
-					if !ok || r.Empty() {
-						t.Fatalf("missing visible control %s: %+v", id, r)
+					if !ok || r.Empty() || r.X < page.X || r.X+r.W > page.X+page.W || r.Y+r.H > page.Y+page.H {
+						t.Fatalf("%s is at %+v of the page %+v", id, r, page)
 					}
-					return r
 				}
-				newSession, openWorkspace := rect(launcher.NewSessionID), rect(launcher.NewWorkspaceID)
-				search := rect(launcher.SearchID)
-				contentWidth := app.computeLayout().ContentW
-				var skills, mcp ui.Rect
-				if contentWidth >= 72 {
-					skills, mcp = rect(launcher.SkillsID), rect(launcher.MCPID)
-					if newSession.X != openWorkspace.X || openWorkspace.X != skills.X || skills.X != mcp.X || openWorkspace.W != skills.W || skills.W != mcp.W || search.X <= skills.X+skills.W || newSession.X+newSession.W != search.X+search.W {
-						t.Fatalf("shell broke wide launcher geometry: new=%+v workspace=%+v skills=%+v mcp=%+v search=%+v", newSession, openWorkspace, skills, mcp, search)
-					}
-				} else if newSession.X != openWorkspace.X || newSession.W != openWorkspace.W || search.X != newSession.X || search.W != newSession.W {
-					t.Fatalf("shell broke cramped full-width geometry: new=%+v workspace=%+v search=%+v", newSession, openWorkspace, search)
+				prompt, _ := app.rootHost.ScreenRect(launcher.NewSessionID)
+				if left, right := prompt.X-page.X, page.X+page.W-prompt.X-prompt.W; left-right > 1 || right-left > 1 {
+					t.Fatalf("the prompt is not in the middle: %d and %d columns", left, right)
 				}
-				buf := app.mainSurf.Buffer()
-				if buf.Get(newSession.X, newSession.Y+1).Char != '│' || buf.Get(openWorkspace.X, openWorkspace.Y+1).Char != '│' || buf.Get(newSession.X+newSession.W-1, newSession.Y+1).Char != '│' {
-					t.Fatal("shell paint did not match published edge geometry")
+				list, _ := app.rootHost.ScreenRect(launcher.WorkspaceListID)
+				row := make([]rune, list.W)
+				for x := range row {
+					row[x] = app.mainSurf.Buffer().Get(list.X+x, list.Y).Char
 				}
-				if contentWidth >= 72 && (buf.Get(skills.X, skills.Y).Char != 'S' || buf.Get(mcp.X, mcp.Y).Char != 'M') {
-					t.Fatal("wide launcher capability headings did not match published geometry")
+				if !strings.Contains(string(row), "alpha") {
+					t.Fatalf("the row of the workspace reads %q", string(row))
 				}
 			})
 		}
@@ -73,7 +67,7 @@ func TestLauncherLoadingOwnsAnimationAndRejectsStaleCompletion(t *testing.T) {
 	if !screen.Loading() || !app.wantsFastTick() {
 		t.Fatal("initial load missing animated lifecycle")
 	}
-	if text := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(text, "Loading recent workspaces") || strings.Contains(text, "No recent workspaces") {
+	if text := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(text, "Loading workspaces") || strings.Contains(text, "No other workspaces") {
 		t.Fatal(text)
 	}
 	app.Update(launcherWorkspacesMsg{Screen: screen, Gen: gen - 1, Err: errors.New("old failure")})
@@ -85,7 +79,7 @@ func TestLauncherLoadingOwnsAnimationAndRejectsStaleCompletion(t *testing.T) {
 	if screen.Loading() || app.wantsFastTick() {
 		t.Fatal("settled load kept fast ticks")
 	}
-	if text := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(text, "Retry") {
+	if text := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(text, "Try again") {
 		t.Fatal(text)
 	}
 	retry, _ := app.rootHost.ScreenRect(launcher.RetryID)
@@ -112,20 +106,20 @@ func TestLauncherCapabilityResultsDoNotCrossOwnerOrWorkspace(t *testing.T) {
 	app.applyLauncherCapabilities(msg)
 	app.paintShellFrame()
 	text := bufferPlain(app.mainSurf.Buffer())
-	if !strings.Contains(text, "Review skill") || !strings.Contains(text, "GitHub") || strings.Contains(text, "loaded") {
-		t.Fatal("capabilities were missing or historical binding claimed to be live: " + text)
+	if !strings.Contains(text, "1 skill") || !strings.Contains(text, "1 MCP server") {
+		t.Fatal("the capabilities are missing: " + text)
 	}
 	app.launcher.screen = launcher.New(app.Theme)
 	app.applyLauncherCapabilities(msg)
 	app.paintShellFrame()
-	if strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Review skill") {
+	if strings.Contains(bufferPlain(app.mainSurf.Buffer()), "1 skill") {
 		t.Fatal("old owner result attached to replacement launcher")
 	}
 	msg.screen = app.launcher.screen
 	msg.workspace++
 	app.applyLauncherCapabilities(msg)
 	app.paintShellFrame()
-	if strings.Contains(bufferPlain(app.mainSurf.Buffer()), "GitHub") {
+	if strings.Contains(bufferPlain(app.mainSurf.Buffer()), "1 MCP server") {
 		t.Fatal("foreign workspace result applied")
 	}
 	command := app.launcherCapabilitiesCmd(time.Now())

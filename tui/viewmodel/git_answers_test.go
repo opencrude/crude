@@ -83,7 +83,7 @@ func TestConnectedGitHistoryEditsAnOldMessage(t *testing.T) {
 	openHistoryMenu(t, shell, 1, "typo in a message")
 	clickGitHistoryMenuItem(t, app, "Edit message…")
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.overlayHost.IsOpen(gitAmendEditorOverlay) })
-	if text := paintedDialog(t, app, gitAmendEditorOverlay); !strings.Contains(text, "typo in a message") || !strings.Contains(text, "Edit message") {
+	if text := paintedDialog(t, app, gitAmendEditorOverlay); !strings.Contains(text, "typo in a message") || !strings.Contains(text, "Edit commit message") {
 		t.Fatalf("the editor does not hold the old message:\n%s", text)
 	}
 	head := app.git.panel.Snapshot().Head

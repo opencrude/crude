@@ -352,9 +352,9 @@ func (c *layoutCtx) heading(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 	*out = append(*out, c.headingRows(in.items, spec, n.Level, st.fg, "", shown)...)
 	in.release()
 	if n.Level <= 2 && (!n.Setext || !shown) {
-		glyph, color := pal.glyphs.h1, pal.accent
+		glyph, color := pal.glyphs.h1, pal.border
 		if n.Level == 2 {
-			glyph, color = pal.glyphs.h2, pal.border
+			glyph = pal.glyphs.h2
 		}
 		r := row{cells: append([]vcell(nil), cont...), end: -1}
 		r.cells = decor(r.cells, strings.Repeat(glyph, max(1, c.width-cellsWidth(cont))), style{fg: color})

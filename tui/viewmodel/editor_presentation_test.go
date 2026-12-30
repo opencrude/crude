@@ -80,7 +80,7 @@ func TestEditorPresentationSettingsReachOpenLinkedAndNewViews(t *testing.T) {
 				count int
 			}{
 				{"line-numbers", tea.KeyPressMsg{Code: ' ', Text: " "}, 1},
-				{"syntax-theme", tea.KeyPressMsg{Code: tea.KeyRight}, 1},
+				{"syntax-theme", tea.KeyPressMsg{Code: tea.KeyRight}, 2},
 				{"render-whitespace", tea.KeyPressMsg{Code: tea.KeyRight}, 2},
 			} {
 				if !form.FocusField(edit.id) {

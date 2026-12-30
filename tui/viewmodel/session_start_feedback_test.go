@@ -40,7 +40,7 @@ func notices(app *App) string {
 func TestLauncherShowsSessionStartUntilItSettles(t *testing.T) {
 	app := launcherApp(t)
 	text := bufferPlain(app.mainSurf.Buffer())
-	if !strings.Contains(text, "New Session") || strings.Contains(text, "Starting session") {
+	if !strings.Contains(text, "What do you want to do") || strings.Contains(text, "Starting the session") {
 		t.Fatalf("idle launcher:\n%s", text)
 	}
 	// A request is in flight: the core has not answered yet.
@@ -49,7 +49,7 @@ func TestLauncherShowsSessionStartUntilItSettles(t *testing.T) {
 	app.sessions.noteSessionRequested()
 	app.paintShellFrame()
 	text = bufferPlain(app.mainSurf.Buffer())
-	if !strings.Contains(text, "Starting session") || !strings.Contains(text, "Please wait") || strings.Contains(text, "New Session") {
+	if !strings.Contains(text, "Starting the session") || strings.Contains(text, "What do you want to do") {
 		t.Fatalf("pending launcher does not show progress:\n%s", text)
 	}
 	if cmd := app.remoteSessionCommand(""); cmd != nil {
@@ -62,7 +62,7 @@ func TestLauncherShowsSessionStartUntilItSettles(t *testing.T) {
 		result: &workspace.NewSessionResult{Error: "core unavailable"}})
 	app.paintShellFrame()
 	text = bufferPlain(app.mainSurf.Buffer())
-	if strings.Contains(text, "Starting session") || !strings.Contains(text, "New Session") {
+	if strings.Contains(text, "Starting the session") || !strings.Contains(text, "What do you want to do") {
 		t.Fatalf("settled launcher still shows progress:\n%s", text)
 	}
 }
@@ -73,14 +73,14 @@ func TestLauncherShowsSessionRequestQueuedBehindErrand(t *testing.T) {
 	app := launcherApp(t)
 	app.sessions.lifecyclePending, app.errand.ensureInFlight = true, true
 	app.paintShellFrame()
-	if text := bufferPlain(app.mainSurf.Buffer()); strings.Contains(text, "Starting session") {
+	if text := bufferPlain(app.mainSurf.Buffer()); strings.Contains(text, "Starting the session") {
 		t.Fatalf("the automatic Errand open alone shows user progress:\n%s", text)
 	}
 	if cmd := app.remoteSessionCommand(""); cmd != nil {
 		t.Fatal("request did not wait for the Errand open")
 	}
 	app.paintShellFrame()
-	if text := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(text, "Starting session") {
+	if text := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(text, "Starting the session") {
 		t.Fatalf("queued request shows no progress:\n%s", text)
 	}
 }

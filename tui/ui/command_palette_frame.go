@@ -58,13 +58,17 @@ func BuildCommandPaletteFrame(th *theme.Theme, spec CommandPaletteSpec) *Compone
 		list.SelectIndex(spec.Selected)
 	}
 
-	// Stack: search field (1 row) + gap (1 row divider) + list (remaining)
-	// The Stack lays out vertically; List takes remaining space.
-	field, gap, role := Component(search), 1, FramePopover
+	role := FramePopover
+	var content Component
 	if spec.Phone {
-		field, gap, role = newFindFieldBox(CPSearchBox, search, "", true, tokens), 0, FrameDialog
+		role = FrameDialog
+		content = NewStack(NewID(RootID, "command-palette/content"), Vertical, 0,
+			newFindFieldBox(CPSearchBox, search, "", true, tokens), list)
+	} else {
+		search.setFlat(ColorPopupBg)
+		list.SetFlushRows(true)
+		content = newQueryList(NewID(RootID, "command-palette/content"), search, list, tokens)
 	}
-	stack := NewStack(NewID(RootID, "command-palette/content"), Vertical, gap, field, list)
 
 	frame := NewWindowFrame(NewID(RootID, "command-palette"), role, tokens)
 	title := spec.Title
@@ -72,8 +76,9 @@ func BuildCommandPaletteFrame(th *theme.Theme, spec CommandPaletteSpec) *Compone
 		title = "Command Palette"
 	}
 	frame.SetTitle(title)
-	frame.SetClosable(true)
-	frame.SetContent(stack)
+	frame.SetClosable(spec.Phone)  // Esc and a press outside close it on a desktop
+	frame.quietTitle = !spec.Phone // the query says what it searches
+	frame.SetContent(content)
 
 	cw := NewComponentWidget(th, frame, w, h)
 	// Focus the search field so typing filters the list.

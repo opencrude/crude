@@ -27,10 +27,10 @@ func paintErrandRing(t *testing.T, crudeFont bool, percent, frame int) (*Screen,
 	host.SetFrame(frame)
 	buf := surface.NewCellBuffer(Width, 20)
 	host.Paint(buf)
-	if r := s.ErrandBounds(); r.Y+r.H != s.settings.Bounds().Y || r.H != RowStride {
+	if r := s.ErrandBounds(); r.Y+r.H != 19 || r.H != errandRows {
 		t.Fatalf("star is not immediately above Settings: %v", r)
 	}
-	r := ui.Rect{X: iconCol - 1, Y: s.ErrandBounds().Y + iconRow, W: 3, H: 1}
+	r := ui.Rect{X: iconCol - 1, Y: s.ErrandBounds().Y + 1, W: 3, H: 1}
 	var cells [3]rune
 	for i := range cells {
 		cells[i] = buf.Get(r.X+i, r.Y).Char

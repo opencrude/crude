@@ -470,6 +470,7 @@ func TestPhonePagesShareTheSearchBar(t *testing.T) {
 // details make it taller.
 func TestPhoneMessageSheetFitsItsText(t *testing.T) {
 	app := newEditorPaintApp(t, t.TempDir())
+	app.registerOverlayHandlers()
 	hostOnBrowser(t, app)
 	app.Update(tea.WindowSizeMsg{Width: phoneTestCols, Height: phoneTestRows})
 	useFinger(t, app, true)
@@ -479,7 +480,8 @@ func TestPhoneMessageSheetFitsItsText(t *testing.T) {
 	if window == nil {
 		t.Fatal("no message")
 	}
-	button := app.issues.owner.screen.Children()[1].Bounds()
+	parts := app.issues.owner.screen.Children()
+	button := parts[len(parts)-1].Bounds()
 	_, short := window.Size()
 	if short > 12 || button.H < ui.PhoneTargetRows {
 		t.Fatalf("a message of one line takes %d rows, its buttons %d", short, button.H)

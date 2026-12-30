@@ -60,7 +60,7 @@ func TestErrandRailFollowsLiveFont(t *testing.T) {
 				app.SpinFrame = ui.ActivityBlinkPhaseMillis
 				app.paintShellFrame()
 				r := app.errandRect()
-				if r.H != activitybar.RowStride || r.Y+r.H*2 != app.height-app.chromeBottomRows() || !app.headerActionRect(activitybar.ActionErrand).Empty() {
+				if r.Y+r.H != app.height-app.chromeBottomRows()-1 || !app.headerActionRect(activitybar.ActionErrand).Empty() {
 					t.Fatalf("Errand must be directly above Settings, not in the header: %+v", r)
 				}
 				want := tc.idle

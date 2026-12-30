@@ -121,7 +121,7 @@ func TestSyntaxCRLFAndUnicodeKeepSourceOffsets(t *testing.T) {
 	ed := loadEditorText(t, "unicode.py", "# 界🙂 comment\r\nname = \"é\"\r\nreturn_value = 42\r\n")
 	buf := paintEditor(ed, 80, 10)
 	x := ed.gutterWidth()
-	if got := buf.Get(x, 0); !got.FG.Equal(ed.cellColor(ed.th.Colors.Code.Comment)) {
+	if got := buf.Get(x+2, 0); !got.FG.Equal(ed.cellColor(ed.th.Colors.Code.Comment)) { // the caret stands on the first cell
 		t.Fatalf("comment=%+v", got)
 	}
 	if got := buf.Get(x+7, 1); got.Char != '"' || !got.FG.Equal(ed.cellColor(ed.th.Colors.Code.String)) {

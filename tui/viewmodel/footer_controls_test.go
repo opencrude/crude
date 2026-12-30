@@ -123,9 +123,11 @@ func TestFooterControlsHavePersistentFillsAndDistinctActiveState(t *testing.T) {
 			t.Fatalf("missing footer control %q in %q", segment.Text, row)
 		}
 		x = rendering.VisibleWidth(row[:x])
-		fg, bg := tokens.StatusStripColors(segment.FillRole, segment.Active, segment.Attention)
+		_, bg := tokens.StatusStripColors(segment.FillRole, segment.Active, segment.Attention)
 		painted := buf.Get(x, y)
-		if !painted.BG.Equal(bg) || !painted.FG.Equal(fg) {
+		// A chip beside one of the same fill is a step lighter.
+		beside := tokens.StatusStripFillBeside(segment.FillRole, segment.Active, segment.Attention, bg)
+		if !painted.BG.Equal(bg) && !painted.BG.Equal(beside) {
 			t.Fatalf("%s has incorrect fill/ink: %+v", segment.Text, painted)
 		}
 		if segment.Active && painted.Attr&cell.AttrBold == 0 {
@@ -148,15 +150,13 @@ func TestFooterColorsFollowAttentionInsteadOfPermanentAlarms(t *testing.T) {
 	workspace := len(idle) - 1
 	_, quiet := tokens.StatusStripColors(idle[workspace].FillRole, idle[workspace].Active, idle[workspace].Attention)
 	noticeID := app.ws.Status().Notify(statuscenter.NotificationRecord{Summary: "Build finished", Source: "test"})
+	// The notices have a chip of their own, so Workspace stays quiet.
 	unread := app.footerStatusSegments()[workspace]
-	_, alert := tokens.StatusStripColors(unread.FillRole, unread.Active, unread.Attention)
-	if !unread.Attention || quiet.Equal(alert) {
-		t.Fatal("unread notice did not strengthen its fill")
+	_, same := tokens.StatusStripColors(unread.FillRole, unread.Active, unread.Attention)
+	if unread.Attention || !quiet.Equal(same) {
+		t.Fatal("an unread notice changed the color of Workspace")
 	}
 	app.ws.Status().MarkRead(noticeID, true)
-	if app.footerStatusSegments()[workspace].Attention {
-		t.Fatal("read notice retained attention fill")
-	}
 	wsOf(app).Status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{ID: "background"}, Phase: statuscenter.AgentTool})
 	segments := app.footerStatusSegments()
 	working := segments[len(segments)-1]

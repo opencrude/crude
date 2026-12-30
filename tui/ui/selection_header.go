@@ -64,7 +64,7 @@ func (h SelectionHeader) Paint(buf *surface.CellBuffer, ox, oy int, r Rect, toke
 		return
 	}
 	box, count := h.label(r.W)
-	x := buf.WriteString(ox+r.X, oy+r.Y, box, tokens.Color(ColorAccent), cell.NoColor, 0)
+	x := buf.WriteString(ox+r.X, oy+r.Y, box, tokens.Color(ColorAccent2), cell.NoColor, 0)
 	buf.WriteString(x, oy+r.Y, count, tokens.Color(ColorMuted), cell.NoColor, 0)
 }
 

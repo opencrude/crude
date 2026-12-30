@@ -85,6 +85,7 @@ func assertRegionFrame(t *testing.T, app *App, view tea.View) {
 	host.SetHovered(app.rootHost.Hovered())
 	host.SetFrame(app.SpinFrame)
 	host.Paint(refSurf.Buffer())
+	app.paintFrame(refSurf.Buffer())
 	comp := compositor.NewCompositor(w, h)
 	comp.BeginFrame()
 	comp.Root().Buffer().Fill(bg)

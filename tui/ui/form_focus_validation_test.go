@@ -60,7 +60,7 @@ func TestFormFocusShowsSwitchWhenHelpExceedsViewport(t *testing.T) {
 			text.WriteRune(buf.Get(x, y).Char)
 		}
 	}
-	if !strings.Contains(text.String(), "Include run logs") || !strings.Contains(text.String(), "Off") {
+	if !strings.Contains(text.String(), "Include run logs") || !strings.Contains(text.String(), "[ ]") {
 		t.Fatalf("the help text displaced the focused switch: %q", text.String())
 	}
 }

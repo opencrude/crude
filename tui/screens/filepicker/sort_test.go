@@ -147,8 +147,8 @@ func TestSortControlFitsNarrowWindowsAndJoinsTabOrder(t *testing.T) {
 			switch {
 			case width >= 44 && sort.Empty():
 				t.Fatalf("mode %d width %d hides the sort control", mode, width)
-			case !sort.Empty() && (sort.Y != search.Y || search.X+search.W >= sort.X || sort.Y <= path.Y):
-				t.Fatalf("mode %d width %d: sort %v must follow search %v below path %v", mode, width, sort, search, path)
+			case !sort.Empty() && (sort.Y != search.Y || search.X+search.W >= sort.X || path.Y <= sort.Y):
+				t.Fatalf("mode %d width %d: sort %v must follow search %v above path %v", mode, width, sort, search, path)
 			}
 		}
 		host.Resize(100, 14)

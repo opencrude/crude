@@ -280,7 +280,7 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 				form.Field("prediction.mode").Bounds(), paint)
 		}
 	}
-	if strings.Contains(paint, "[ Save ]") || strings.Contains(paint, "Unsaved changes") {
+	if strings.Contains(paint, "[ Save ]") || strings.Contains(paint, "Save the changes") {
 		return false, fmt.Errorf("retired save chrome was painted")
 	}
 	if m.phase == 1 && !strings.Contains(paint, "Not saved. Correct") {

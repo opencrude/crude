@@ -283,6 +283,9 @@ func (w *WindowFrameWidget) Frame() *WindowFrame {
 	return w.frame
 }
 
+// TitleChrome is where the frame has its title and the buttons in that row.
+func (w *WindowFrameWidget) TitleChrome() wm.TitleChrome { return w.frame.TitleChrome() }
+
 // SetReveal publishes animated geometry through the frame's Host. Changing only
 // WindowFrame's scalar leaves a retained Host laid out at the previous height.
 func (w *WindowFrameWidget) SetReveal(progress float64) {

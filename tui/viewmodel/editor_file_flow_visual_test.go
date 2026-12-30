@@ -315,7 +315,7 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 		case "close":
 			switch m.phase {
 			case 0:
-				return require("Unsaved changes", "Save", "Discard", "Cancel")
+				return require("Save the changes to", "Save", "Discard", "Cancel")
 			case 1:
 				if v.App.editor.dirtyPromptPath != "" || !m.ed.Modified() || m.ed.Value() != "one!\n"+strings.TrimPrefix(fileFlowSource, "one\n") {
 					return fmt.Errorf("Cancel did not preserve the changed editor")
@@ -328,7 +328,7 @@ func (m *fileFlowVisualModel) observeFileFlow() error {
 		case "disk":
 			switch m.phase {
 			case 0:
-				return require("Changed on disk. Conflicts", "File changed on disk", "Overwrite", "Discard", "Compare", "Cancel")
+				return require("Changed on disk. Conflicts", "changed on disk. Keep", "Overwrite", "Discard", "Compare", "Cancel")
 			case 1:
 				if v.App.editor.diskConflict != nil || !m.ed.Modified() {
 					return fmt.Errorf("Cancel did not keep unsaved work")

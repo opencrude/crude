@@ -256,6 +256,9 @@ func (t *Tree) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext) {
 		contentY = 1
 	}
 
+	if t.Pitch() == 1 {
+		defer roundRows(buf, Rect{X: ox + r.X, Y: y0 + contentY, W: r.W, H: r.H - contentY}, nil, bg, t.tokens)
+	}
 	start := t.scroll.Offset()
 	pitch := t.Pitch()
 	visH := (r.H - contentY) / pitch
@@ -457,6 +460,16 @@ func (t *Tree) Handle(ctx EventContext, evt Event) EventResult {
 		return EventResult{Handled: true, Action: &Action{ID: t.activate, Payload: t.ActiveID()}, Invalidate: InvalidateFocus | InvalidatePaint}
 	}
 	return EventResult{}
+}
+
+// RowAnchor is the row of the selection.
+func (t *Tree) RowAnchor() (Rect, bool) {
+	for row := range t.Bounds().H {
+		if index := t.rowAt(row); index >= 0 && index == t.sel.Index() {
+			return Rect{X: 2, Y: row, W: 1, H: 1}, true
+		}
+	}
+	return Rect{}, false
 }
 
 func (t *Tree) rowAt(localY int) int {

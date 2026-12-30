@@ -3,6 +3,7 @@ package findinfiles
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -44,7 +45,10 @@ func TestPaintGoldenCellBufferContract(t *testing.T) {
 		t.Fatal("find in files paint produced no non-empty cells")
 	}
 	painted := bufferText(buf)
-	for _, label := range []string{"needle", "a.go", "b.go", "2 in 2 files", "[ Open ]"} {
+	if note, _ := screen.WindowNote(); note != "2 in 2 files" {
+		t.Fatalf("the title says %q", note)
+	}
+	for _, label := range []string{"needle", "a.go", "b.go", " Open "} {
 		if !strings.Contains(painted, label) {
 			t.Fatalf("missing FIF label %q:\n%s", label, painted)
 		}
@@ -55,8 +59,8 @@ func TestPaintGoldenCellBufferContract(t *testing.T) {
 
 	// The exact span is the only result highlight source. Both the selected
 	// and unselected rows must distinguish it from the surrounding text.
-	for _, y := range []int{3, 5} {
-		for x := 8; x < 14; x++ {
+	for _, y := range []int{5, 7} {
+		for x := 7; x < 13; x++ {
 			c := buf.Get(x, y)
 			if c.Attr&cell.AttrBold == 0 || c.FG == buf.Get(15, y).FG {
 				t.Fatalf("missing exact highlight at (%d,%d)", x, y)
@@ -290,6 +294,10 @@ func TestFindInFilesNavigationClampsAndOpens(t *testing.T) {
 	}
 	for _, code := range []rune{tea.KeyDown, tea.KeyUp, tea.KeyTab} {
 		host.Handle(tea.KeyPressMsg{Code: code})
+		if code == tea.KeyTab { // the folder and the file names come first
+			host.Handle(tea.KeyPressMsg{Code: code})
+			host.Handle(tea.KeyPressMsg{Code: code})
+		}
 		if host.Focused() != ListID || screen.SelectedRow() != 1 {
 			t.Fatalf("search handoff: focus=%s row=%d", host.Focused(), screen.SelectedRow())
 		}
@@ -516,7 +524,7 @@ func TestFindInFilesLayoutAllocatesListAndPreviewRectangles(t *testing.T) {
 	if list.Empty() || divider.Y != list.Y+list.H || screen.previewHead.Y != divider.Y+1 || preview.Y != divider.Y+2 || preview.Y+preview.H != 24 {
 		t.Fatalf("list %+v, divider %+v, head %+v, preview %+v", list, divider, screen.previewHead, preview)
 	}
-	if open := screen.actions.Bounds(); open.Y != screen.previewHead.Y || open.X+open.W != preview.X+preview.W {
+	if open := screen.actions.Bounds(); open.Y != screen.previewHead.Y || open.X+open.W != preview.X+preview.W-ui.WindowInset {
 		t.Fatalf("Open stands at %+v", open)
 	}
 	res := host.Handle(tea.MouseClickMsg{X: 10, Y: divider.Y, Button: tea.MouseLeft})
@@ -543,7 +551,8 @@ func TestGoToFileStartsWithRecentFiles(t *testing.T) {
 		host.Layout()
 		buf := surface.NewCellBuffer(80, 24)
 		host.Paint(buf)
-		return bufferText(buf)
+		note, _ := screen.WindowNote()
+		return note + "\n" + bufferText(buf)
 	}
 	if text := show(); !strings.Contains(text, "Recent files") || !strings.Contains(text, "server.go  api") || !strings.Contains(text, "main.go") {
 		t.Fatalf("the recent files:\n%s", text)
@@ -630,11 +639,14 @@ func TestReplaceInFilesLayoutShowsReplaceRowAndButtons(t *testing.T) {
 	if screen.replaceField.Bounds().Empty() || screen.replaceActions.Bounds().Empty() {
 		t.Fatal("replace row should be laid out")
 	}
-	// The replacement stands below the text it replaces, with its buttons below
-	// the filters.
-	if query, replace := screen.queryBox, screen.replaceBox; replace.X != query.X || replace.W != query.W || replace.Y != query.Y+2 ||
-		screen.replaceActions.Bounds().X != screen.caseToggle.Bounds().X {
-		t.Fatalf("query %+v, replacement %+v, buttons at %d", query, replace, screen.replaceActions.Bounds().X)
+	// The replacement stands below the text it replaces, with a line between
+	// them, and the ink of both rows ends on one column.
+	query, replace, filter, buttons := screen.queryField.Bounds(), screen.replaceField.Bounds(), screen.regexToggle.Bounds(), screen.replaceActions.Bounds()
+	if replace.X != query.X || replace.X != ui.WindowInset || replace.Y != query.Y+2 || !slices.Contains(screen.WindowRules(), query.Y+1) {
+		t.Fatalf("query %+v, replacement %+v, lines %v", query, replace, screen.WindowRules())
+	}
+	if filter.X+filter.W-1 != buttons.X+buttons.W || buttons.X+buttons.W != 80-ui.WindowInset {
+		t.Fatalf("filters %+v and buttons %+v end apart", filter, buttons)
 	}
 	buf := surface.NewCellBuffer(80, 24)
 	host.Paint(buf)

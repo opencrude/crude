@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -23,10 +24,9 @@ const (
 	FRToggleRegex   ComponentID = "find-replace/toggle-regex"
 	FRToggleReplace ComponentID = "find-replace/toggle-replace"
 
-	// FRStatus is the match counter ("3 of 10", "No results"). FRMessage is a
-	// longer text below the find row, such as why a pattern is wrong.
-	FRStatus  ComponentID = "find-replace/status"
-	FRMessage ComponentID = "find-replace/message"
+	// FRStatus is the match counter ("3 of 10", "No results"), or a longer
+	// text such as why a pattern is wrong.
+	FRStatus ComponentID = "find-replace/status"
 
 	// FRActions owns the previous, next, Close and Replace buttons.
 	FRActions ComponentID = "find-replace/actions"
@@ -74,20 +74,16 @@ type FindReplacer interface {
 	ReplaceFind(all bool) int
 }
 
-// FindReplaceFrameSpec configures a WindowFrame-backed find/replace popover.
+// FindReplaceFrameSpec is the state that the Find strip shows.
 type FindReplaceFrameSpec struct {
-	Title        string // per-tab title (editor BaseTitle); defaults to "Find"
+	Title        string // the document that the search covers
 	FindValue    string
 	ReplaceValue string
 	ReplaceMode  bool
 	FocusedField int // 0=find, 1=replace
 	Width        int
-	Height       int
-	// Phone builds the find bar of a phone (find_phone.go), not a window.
+	// Phone builds the find bar of a phone (find_phone.go).
 	Phone bool
-	// MaxWidth is the screen's width: the frame never grows past it, so a
-	// phone keeps every control on screen. Zero sets no limit.
-	MaxWidth int
 
 	// Filter toggles, mirrored from the editor's SearchState.
 	CaseSensitive bool
@@ -110,37 +106,32 @@ type FindReplaceFrameSpec struct {
 	StatusText string
 }
 
-// BuildFindReplaceFrame builds the Find window: the query field, the filters,
-// the count and the previous and next match on one row, then Replace. A
-// narrow pane puts the controls below the field, and a phone gets the bar of
-// find_phone.go. Both forms share one width, so that opening Replace never
-// moves the window.
+// BuildFindReplaceFrame builds the Find strip: a band over the whole width of
+// a document, below its tabs, in every kind of document. The query and its
+// filters come first, then the previous and next match with the count, and
+// Close at the end. Replace has a row of its own with the same columns. A
+// hairline below each row separates it from the next one and from the
+// document. A narrow document puts the controls below the query, and a phone
+// gets the bar of find_phone.go.
 func BuildFindReplaceFrame(th *theme.Theme, spec FindReplaceFrameSpec) *ComponentWidget {
 	if th == nil {
 		th = theme.DefaultDark()
 	}
 	tokens := NewTokenSet(th)
+	if spec.Title == "" {
+		spec.Title = "Find"
+	}
 	body := newFindBody(spec, tokens)
-	title := spec.Title
-	if title == "" {
-		title = "Find"
-	}
 	if spec.Phone {
-		return focusFindField(newPhoneFindFrame(th, tokens, body, title, spec.Width), spec)
+		return focusFindField(newPhoneFindFrame(th, tokens, body, spec.Title, spec.Width), spec)
 	}
-	w := max(spec.Width, findMinWidth)
-	if spec.MaxWidth > 0 {
-		w = min(w, spec.MaxWidth)
-	}
-	frame := NewWindowFrame(NewID(RootID, FRFrameID), FramePopover, tokens)
-	frame.SetTitle(title)
-	if tokens.NerdFont() {
-		frame.SetIcon(SearchIcon(tokens))
-	}
-	frame.SetClosable(true)
+	frame := NewWindowFrame(NewID(RootID, FRFrameID), FrameSheet, tokens)
+	frame.SetBare()
+	frame.SetFill(ColorBg)
+	frame.SetTitle(spec.Title)
 	frame.SetContent(body)
-	h := frame.Measure(LayoutContext{Theme: th}, Constraints{MinW: w, MaxW: w, MaxH: 24}).H
-	return focusFindField(NewComponentWidget(th, frame, w, max(h, spec.Height)), spec)
+	size := body.Measure(LayoutContext{Theme: th}, Loose(spec.Width, 1<<12))
+	return focusFindField(NewComponentWidget(th, frame, spec.Width, size.H), spec)
 }
 
 // focusFindField focuses the field that spec names, Find by default.
@@ -153,10 +144,7 @@ func focusFindField(cw *ComponentWidget, spec FindReplaceFrameSpec) *ComponentWi
 	return cw
 }
 
-// matchCountText renders the live match counter for the status label. The
-// counter shares the buttons row: it paints on the left, the buttons pack
-// the right, and the row never grows the box; long counters truncate from
-// the right edge of the label's slice only.
+// matchCountText is the live match counter.
 func matchCountText(matchCount, currentIdx int) string {
 	switch {
 	case matchCount <= 0:
@@ -169,55 +157,54 @@ func matchCountText(matchCount, currentIdx int) string {
 }
 
 const (
-	findFrameCols = 6  // borders and padding of the window
-	findMinWidth  = 36 // the least width of the window
+	findInset     = 1  // the text starts with the text of the tabs above
 	findChipCols  = 4  // a filter: its label with a column on each side
-	findIconCols  = 3
-	findCountCols = 12 // the counter
-	findFieldCols = 20 // the least width of a field beside its controls
-	findChips     = 4
+	findIconCols  = 3  // a bare icon with a column on each side
+	findFieldCols = 20 // the least width of the query beside its controls
+	findFieldMax  = 64 // its width in a wide document; a longer text gets more
+	// findSideCols is the room after the query: the line, then the steps with
+	// the count and Close, or the two Replace buttons.
+	findSideCols = 32
 )
-
-// findControlCols is the width of the filters, the counter and the previous
-// and next buttons on one row.
-const findControlCols = findChips*findChipCols + 1 + findCountCols + 1 + 2*findIconCols
-
-// FindWindowWidth is the width of the Find window for the longer of its texts,
-// at most limit.
-func FindWindowWidth(text, limit int) int {
-	const base = findFrameCols + findControlCols + 1 + 28
-	return max(min(max(base, findFrameCols+findControlCols+1+text+5), 96, limit), findMinWidth)
-}
 
 // findBody is Find and Replace for every size.
 type findBody struct {
 	Base
-	tokens          *TokenSet
-	phone           bool
-	find, replace   *findFieldBox // replace is nil in Find
-	status, message *Label
-	toggles         []*ToggleButton // case, whole word, regex, and Replace when the text can change
-	icons           [3]*Button      // previous, next, Close
-	replaceOne      *Button
-	replaceAll      *Button
+	tokens        *TokenSet
+	phone         bool
+	surface       SemanticColor
+	lines         []int         // the hairlines
+	split         Rect          // the line after the query
+	find, replace *findFieldBox // replace is nil in Find
+	status        *Label
+	toggles       []*ToggleButton // case, whole word, regex, and Replace when the text can change
+	icons         [3]*Button      // previous, next, Close
+	replaceOne    *Button
+	replaceAll    *Button
 }
 
 func newFindBody(spec FindReplaceFrameSpec, tokens *TokenSet) *findBody {
 	th := tokens.Theme()
 	find := NewSearchInput(FRFindField, tokens)
 	find.SetPlaceholder("Find")
+	if !spec.Phone {
+		find.SetPlaceholder("Find in " + spec.Title)
+	}
 	find.SetValue(spec.FindValue)
 	b := &findBody{Base: NewBase(FRActions), tokens: tokens, phone: spec.Phone,
-		find: newFindFieldBox(FRFindBox, find, "", spec.Phone, tokens), icons: newFindIcons(spec.Phone, tokens),
-		status: NewLabel(FRStatus, "", th), message: NewLabel(FRMessage, "", th)}
+		surface: ColorBg,
+		status:  NewLabel(FRStatus, "", th)}
+	if spec.Phone {
+		b.surface = ColorPopupBg
+	}
+	b.find = newFindFieldBox(FRFindBox, find, "", spec.Phone, tokens)
+	b.icons = newFindIcons(spec.Phone, b.surface, tokens)
 
 	toggle := func(id ComponentID, label, action string, on bool) {
 		t := NewToggleButton(id, label, action, tokens)
 		t.SetChecked(on)
 		t.SetChip(true)
-		if spec.Phone {
-			t.SetSurfaceBackground(ColorPopupBg)
-		}
+		t.SetSurfaceBackground(b.surface)
 		b.toggles = append(b.toggles, t)
 	}
 	toggle(FRToggleCase, "Aa", "find.toggle-case", spec.CaseSensitive)
@@ -241,15 +228,6 @@ func newFindBody(spec FindReplaceFrameSpec, tokens *TokenSet) *findBody {
 		b.status.SetText("Not a valid pattern: " + spec.Error)
 		b.status.SetColorRole(ColorError)
 	}
-	if !spec.Phone && rendering.VisibleWidth(b.status.Text()) > findCountCols {
-		b.message.SetText(b.status.Text())
-		b.message.SetColorRole(ColorMuted)
-		if spec.Error != "" {
-			b.message.SetColorRole(ColorError)
-		}
-		b.status.SetText("")
-	}
-
 	if spec.ReplaceMode {
 		field := NewTextField(FRReplaceField, tokens)
 		field.SetPlaceholder("Replace with")
@@ -261,7 +239,7 @@ func newFindBody(spec FindReplaceFrameSpec, tokens *TokenSet) *findBody {
 		b.replaceAll.SetVariant(VariantSecondary)
 		for _, button := range []*Button{b.replaceOne, b.replaceAll} {
 			button.SetTokens(tokens)
-			button.SetSurfaceBackground(tokens.Color(ColorPopupBg))
+			button.SetSurfaceBackground(tokens.Color(b.surface))
 		}
 	}
 	for _, button := range []*Button{b.icons[0], b.icons[1], b.replaceOne, b.replaceAll} {
@@ -297,7 +275,7 @@ func (b *findBody) button(action string) *Button {
 
 // Children implements Parent.
 func (b *findBody) Children() []Component {
-	children := []Component{b.find, b.icons[0], b.icons[1], b.icons[2], b.status, b.message}
+	children := []Component{b.find, b.icons[0], b.icons[1], b.icons[2], b.status}
 	for _, toggle := range b.toggles {
 		children = append(children, toggle)
 	}
@@ -307,81 +285,133 @@ func (b *findBody) Children() []Component {
 	return children
 }
 
-// narrow reports a window whose controls stand below their field.
-func (b *findBody) narrow(width int) bool { return width < findControlCols+1+findFieldCols }
+// findStrip is where the strip puts its parts in a document of width columns.
+type findStrip struct {
+	narrow      bool // the controls stand below the query
+	field, side int  // the end of the query and the start of what follows it
+	message     bool // the status needs a row of its own
+	rows        int
+}
 
-// Measure reports the rows of the window's content.
+func (b *findBody) strip(width int) findStrip {
+	chips := len(b.toggles) * findChipCols
+	s := findStrip{rows: 2}
+	s.narrow = width < findInset+findFieldCols+chips+findSideCols
+	statusW := rendering.VisibleWidth(b.status.Text())
+	if s.narrow {
+		s.rows++
+		s.field = max(0, width-findIconCols)
+		s.message = chips+2*findIconCols+1+statusW+findInset > width
+	} else {
+		text := b.find.field.Edit().Len()
+		if b.replace != nil {
+			text = max(text, b.replace.field.Edit().Len())
+		}
+		s.field = findInset + min(max(findFieldMax, text+5), width-findInset-chips-findSideCols)
+		s.side = s.field + chips + 1
+		s.message = s.side+1+2*findIconCols+1+statusW > width-findIconCols-1
+	}
+	if b.replace != nil {
+		s.rows += 2
+		if s.narrow {
+			s.rows++
+		}
+	}
+	if s.message {
+		s.rows++
+	}
+	return s
+}
+
+// Measure reports the rows of the strip.
 func (b *findBody) Measure(_ LayoutContext, cs Constraints) Size {
 	if b.phone {
 		return cs.ClampSize(Size{W: cs.MaxW, H: b.phoneRows()})
 	}
-	rows := 1
-	if b.replace != nil {
-		rows += 2 // a blank row between the fields
-	}
-	if b.narrow(cs.MaxW) {
-		rows *= 2
-		if b.replace != nil {
-			rows--
-		}
-	}
-	if b.message.Text() != "" {
-		rows++
-	}
-	return cs.ClampSize(Size{W: cs.MaxW, H: rows})
+	return cs.ClampSize(Size{W: cs.MaxW, H: b.strip(cs.MaxW).rows})
 }
 
-// Layout places the field with its controls at the end of the row, or below
-// the field in a narrow window, then Replace with the same columns.
+// Layout places the rows of the strip.
 func (b *findBody) Layout(ctx LayoutContext, r Rect) {
 	b.SetBounds(r)
+	b.lines, b.split = b.lines[:0], Rect{}
 	if b.phone {
 		b.layoutPhone(ctx, r)
 		return
 	}
-	narrow := b.narrow(r.W)
-	field, controls, y := r.W, 0, 0
-	if narrow {
-		y = 1
-	} else {
-		field = r.W - findControlCols - 1
-		controls = field + 1
+	s := b.strip(r.W)
+	b.find.Layout(ctx, Rect{X: findInset, W: max(0, s.field-findInset), H: 1})
+	b.icons[2].Layout(ctx, Rect{X: r.W - findIconCols, W: findIconCols, H: 1})
+	x, y := s.field, 0
+	if s.narrow {
+		x, y = 0, 1
 	}
-	b.find.Layout(ctx, Rect{W: field, H: 1})
-	x := controls
 	for _, toggle := range b.toggles {
 		toggle.Layout(ctx, Rect{X: x, Y: y, W: findChipCols, H: 1})
 		x += findChipCols
 	}
-	arrows := r.W - 2*findIconCols
-	b.icons[0].Layout(ctx, Rect{X: arrows, Y: y, W: findIconCols, H: 1})
-	b.icons[1].Layout(ctx, Rect{X: arrows + findIconCols, Y: y, W: findIconCols, H: 1})
-	b.icons[2].Layout(ctx, Rect{}) // the window has its own
-	count := min(rendering.VisibleWidth(b.status.Text()), max(0, arrows-1-x))
-	b.status.Layout(ctx, Rect{X: arrows - 1 - count, Y: y, W: count, H: 1})
-	y++
-	message := Rect{}
-	if b.message.Text() != "" {
-		message = Rect{X: findFieldPad, Y: y, W: max(0, r.W-findFieldPad), H: 1}
-		y++
+	if !s.narrow {
+		b.split = Rect{X: s.side, W: 1, H: 1}
+		x = s.side + 1
 	}
-	b.message.Layout(ctx, message)
+	for i := range 2 {
+		b.icons[i].Layout(ctx, Rect{X: x, Y: y, W: findIconCols, H: 1})
+		x += findIconCols
+	}
+	x++
+	y++
+	if s.message {
+		b.status.Layout(ctx, Rect{X: findInset, Y: y, W: max(0, r.W-2*findInset), H: 1})
+		y++
+	} else {
+		b.status.Layout(ctx, Rect{X: x, Y: y - 1, W: rendering.VisibleWidth(b.status.Text()), H: 1})
+	}
+	b.lines = append(b.lines, y)
+	y++
 	if b.replace == nil {
 		return
 	}
-	y++
-	b.replace.Layout(ctx, Rect{Y: y, W: field, H: 1})
-	if narrow {
+	field, at, buttons := Rect{X: findInset, Y: y, W: max(0, s.side-1-findInset), H: 1}, s.side+2, y
+	if s.narrow {
 		y++
+		field.W, at, buttons = max(0, r.W-2*findInset), findInset, y
+	} else {
+		b.split.H = 3
 	}
+	b.replace.Layout(ctx, field)
 	one, all := b.replaceOne.Measure(ctx, Loose(r.W, 1)).W, b.replaceAll.Measure(ctx, Loose(r.W, 1)).W
-	b.replaceOne.Layout(ctx, Rect{X: controls, Y: y, W: one, H: 1})
-	b.replaceAll.Layout(ctx, Rect{X: controls + one + 1, Y: y, W: min(all, max(0, r.W-controls-one-1)), H: 1})
+	b.replaceOne.Layout(ctx, Rect{X: at, Y: buttons, W: min(one, max(0, r.W-at)), H: 1})
+	b.replaceAll.Layout(ctx, Rect{X: at + one + 1, Y: buttons, W: min(all, max(0, r.W-at-one-1)), H: 1})
+	b.lines = append(b.lines, y+1)
 }
 
-// Paint is a no-op: the frame fills the window and the controls paint
+// Paint draws the lines. The frame fills the strip and the controls paint
 // themselves.
-func (b *findBody) Paint(*surface.CellBuffer, int, int, PaintContext) {}
+func (b *findBody) Paint(buf *surface.CellBuffer, ox, oy int, _ PaintContext) {
+	if b.phone {
+		return
+	}
+	r := b.Bounds()
+	ox, oy = ox+r.X, oy+r.Y
+	g := b.tokens.Glyphs()
+	ink, fill := b.tokens.Color(ColorBorder), b.tokens.Color(b.surface)
+	rule, bar := FirstRune(g.BorderH, '─'), FirstRune(g.BorderV, '│')
+	for y := range b.split.H {
+		buf.Set(ox+b.split.X, oy+b.split.Y+y, cell.NewCell(bar, ink, fill, 0))
+	}
+	for i, y := range b.lines {
+		for x := range r.W {
+			buf.Set(ox+x, oy+y, cell.NewCell(rule, ink, fill, 0))
+		}
+		if b.split.W > 0 && bar == '│' && rule == '─' {
+			joint := '┴'
+			if i < len(b.lines)-1 {
+				joint = '┼'
+			}
+			buf.Set(ox+b.split.X, oy+y, cell.NewCell(joint, ink, fill, 0))
+		}
+	}
+}
 
 // Handle takes nothing: the shell routes presses by the controls' bounds.
 func (b *findBody) Handle(EventContext, Event) EventResult { return EventResult{} }

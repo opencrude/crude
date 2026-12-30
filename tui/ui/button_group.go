@@ -69,11 +69,17 @@ type ButtonGroup struct {
 	gap     int
 	// reserve keeps columns clear at the end of a mouse row (SetReserve).
 	reserve int
+	// alignEnd places the rows of mouse buttons at the end (SetAlignEnd).
+	alignEnd bool
 }
 
 // SetReserve keeps n columns clear at the end of each row of mouse
 // buttons, so a row wraps before it reaches the content edge.
 func (g *ButtonGroup) SetReserve(n int) { g.reserve = max(0, n) }
+
+// SetAlignEnd places the buttons of a mouse at the end of the row, where a
+// dialog has its answers.
+func (g *ButtonGroup) SetAlignEnd(on bool) { g.alignEnd = on }
 
 // NewButtonGroup groups buttons with gap columns between buttons in a row.
 func NewButtonGroup(id ComponentID, gap int, buttons ...*Button) *ButtonGroup {
@@ -144,6 +150,9 @@ func (g *ButtonGroup) Layout(ctx LayoutContext, r Rect) {
 	rows, gap := g.rows(r.W)
 	for y, row := range rows {
 		x := 0
+		if g.alignEnd {
+			x = max(0, r.W-row.width)
+		}
 		for i := row.start; i < row.end; i++ {
 			w := min(ButtonWidth(g.buttons[i].label), max(0, r.W-x))
 			rect := Rect{X: x, Y: y, W: w, H: 1}

@@ -86,9 +86,32 @@ func (icon ActionIcon) Count(nerd bool, digits string) string {
 // Prefix adds an optional glyph to an already descriptive label.
 func (icon ActionIcon) Prefix(nerd bool, label string) string {
 	if nerd && icon.Nerd != "" {
-		return icon.Nerd + " " + label
+		return IconText(icon.Nerd, label)
 	}
 	return label
+}
+
+// IconText puts an icon before a word. The font draws many icons into the next
+// cell, so these get a second space: the gap that a person sees stays the same.
+func IconText(icon, label string) string {
+	if icon == "" {
+		return label
+	}
+	return icon + IconSpace(icon) + label
+}
+
+// IsIcon reports whether s is one glyph of the icon font.
+func IsIcon(s string) bool {
+	r, size := utf8.DecodeRuneInString(s)
+	return size > 0 && size == len(s) && (r >= 0xe000 && r < 0xf900 || r >= 0xf0000 && r < 0xf1b00)
+}
+
+// IconSpace is the space between an icon and the word after it.
+func IconSpace(icon string) string {
+	if fileicons.IsWide(icon) {
+		return "  "
+	}
+	return " "
 }
 
 // ForFont selects the Nerd Font glyph or the plain alternative. Leave Text
@@ -698,7 +721,7 @@ var defaultActions = []*ActionDef{
 	{ID: "markdown.preview", Label: "Markdown Preview", Icon: ActionIcon{Text: "m", Nerd: "\ueb2f"}, Description: "show the rendered Markdown, Typst or SVG", Category: "View"},
 	{ID: "markdown.split", Label: "Markdown Side by Side", Icon: ActionIcon{Text: "M", Nerd: "\uf0db"}, Description: "show the Markdown, Typst or SVG source beside its preview", Category: "View"},
 	{ID: "markdown.source", Label: "Markdown Source", Icon: ActionIcon{Text: "`", Nerd: "\U000f0354"}, Description: "show the Markdown, Typst or SVG source", Category: "View"},
-	{ID: "markdown.cycle", Label: "Next Markdown View", Description: "switch between preview, side by side and source", Category: "View",
+	{ID: "markdown.cycle", Label: "Next View", Description: "switch between preview, side by side and source", Category: "View",
 		FocusContext: "editor", Bindings: []KeyBinding{{Key: "alt+v"}, {Mod: tea.ModAlt, Code: 'v'}}, HintKey: "Alt+V"},
 	{ID: "chat.compact", Label: "Compact Chat View", Icon: ActionIcon{Text: "z", Nerd: "\ueaf5"}, Description: "fold the work of an agent into one line that opens", Category: "View"},
 	{ID: "chat.full", Label: "Full Chat View", Icon: ActionIcon{Text: "Z", Nerd: "\ueb73"}, Description: "show each call of an agent as it runs", Category: "View"},

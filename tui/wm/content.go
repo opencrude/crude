@@ -66,3 +66,14 @@ type WindowContent interface {
 	// The surface is pre-sized to the content's allocated space.
 	Render(surf *surface.Surface, ctx *RenderContext)
 }
+
+// TitleChrome is where the content of a window shows its title and the buttons
+// in the row of the title, in the columns and rows of the window.
+type TitleChrome struct {
+	Row, Width       int
+	CloseX, CloseW   int
+	ActionX, ActionW int
+}
+
+// titleChromer is window content that knows its title row.
+type titleChromer interface{ TitleChrome() TitleChrome }

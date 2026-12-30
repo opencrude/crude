@@ -517,7 +517,7 @@ func (p *painter) sevColor(sev perfdata.Severity) cell.Color {
 	case SeverityWarn:
 		return p.tokens.Color(ui.ColorWarning)
 	}
-	return p.tokens.Color(ui.ColorAccent)
+	return p.tokens.Color(ui.ColorAccent2)
 }
 
 func (p *painter) sevGlyph(sev perfdata.Severity) string {
@@ -703,7 +703,7 @@ func (b *body) paintCard(p *painter, c *card, x, y, w, hoverCol int, linked, lin
 		p.text(x, y, max(0, w-headW-1), c.title, fg, cell.AttrBold)
 	}
 	if headW < w {
-		p.text(x+w-headW, y, headW, headline, p.sevColor(c.headSev), cell.AttrBold)
+		p.text(x+w-headW, y, headW, headline, p.sevOrFg(c.headSev), cell.AttrBold)
 	}
 	// Chart rows.
 	scale := 0.0
@@ -778,7 +778,20 @@ func (b *body) paintCard(p *painter, c *card, x, y, w, hoverCol int, linked, lin
 			footer = c.readout(i)
 		}
 	}
-	p.text(x, y+chartRows+1, w, footer, muted, 0)
+	p.text(x, y+chartRows+1, w, fitParts(footer, w), muted, 0)
+}
+
+// fitParts drops whole facts from the end of a line until it fits.
+func fitParts(text string, width int) string {
+	const between = " · "
+	for rendering.VisibleWidth(text) > width {
+		cut := strings.LastIndex(text, between)
+		if cut < 0 {
+			break
+		}
+		text = text[:cut]
+	}
+	return text
 }
 
 func (b *body) paintTable(p *painter, blk *block, x, y, w int) {
@@ -832,10 +845,11 @@ func (b *body) paintTable(p *painter, blk *block, x, y, w int) {
 				}
 				barW := c.width - 5
 				for j, glyph := range ui.ShareBar(barW, share) {
+					ink := ui.ColorAccent2
 					if glyph == 0 {
-						glyph = ' '
+						glyph, ink = ui.ShareTrack, ui.ColorBorder
 					}
-					p.set(cx+j, ry, glyph, p.tokens.Color(ui.ColorAccent), p.bg)
+					p.set(cx+j, ry, glyph, p.tokens.Color(ink), p.bg)
 				}
 				p.text(cx+barW, ry, 5, padLeft(formatValue(share*100, "%"), 5), muted, 0)
 			case "time":

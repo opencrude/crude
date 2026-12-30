@@ -271,7 +271,7 @@ func (ml *messageLines) markWaiting(start, width, frame int) {
 			picture.x += shift
 			line.picture = &picture
 		}
-		prefix := []RowSpan{{Text: "│ ", Role: ui.ColorMuted}, {Text: dot, Role: ui.ColorToolTitle}}
+		prefix := []RowSpan{{Text: "│ ", Role: ui.ColorBorder}, {Text: dot, Role: ui.ColorToolTitle}}
 		line.Spans = append(prefix, line.Spans...)
 		dot = spaces
 	}
@@ -505,7 +505,7 @@ func renderThinkingMessage(msg conversation.ChatMessage, ctx renderContext) mess
 		label += " for " + rendering.FormatThinkingDuration(msg.ThinkingDuration)
 	}
 	header := PaintLine{Spans: []RowSpan{
-		{Text: "│ ", Role: ui.ColorMuted},
+		{Text: "│ ", Role: ui.ColorBorder},
 		{Text: "● ", Role: role},
 		{Text: label + " ▸", Role: ui.ColorMuted},
 	}}
@@ -684,9 +684,9 @@ func renderLifecycleMessage(msg conversation.ChatMessage, ctx renderContext) mes
 		width = rendering.VisibleWidth(label) + 4
 	}
 	for i, text := range rendering.WordWrap(label, max(1, width-4)) {
-		prefix := []RowSpan{{Text: "│   ", Role: ui.ColorMuted}}
+		prefix := []RowSpan{{Text: "│   ", Role: ui.ColorBorder}}
 		if i == 0 {
-			prefix = []RowSpan{{Text: "│ ", Role: ui.ColorMuted}, {Text: marker + " ", Role: role}}
+			prefix = []RowSpan{{Text: "│ ", Role: ui.ColorBorder}, {Text: marker + " ", Role: role}}
 		}
 		line := PaintLine{Spans: append(prefix, RowSpan{Text: text, Role: ui.ColorMuted})}
 		out.lines = append(out.lines, line.PlainText())

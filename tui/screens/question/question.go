@@ -315,7 +315,7 @@ func (s *Screen) syncRail() {
 	if s.railRows == nil {
 		return
 	}
-	items := make([]ui.ListItem, 0, max(0, s.Count()*2-1))
+	items := make([]ui.ListItem, 0, s.Count())
 	for i := range s.items {
 		icon := ui.ActionIcon{Text: "-", Nerd: "\uf10c"}.ForFont(s.tokens.NerdFont())
 		if i < len(s.answers) && strings.TrimSpace(s.answers[i]) != "" {
@@ -327,9 +327,6 @@ func (s *Screen) syncRail() {
 			Icon:    icon,
 			Payload: i,
 		})
-		if i < s.Count()-1 {
-			items = append(items, ui.ListItem{ID: fmt.Sprintf("rail/sep/%d", i), Separator: true})
-		}
 	}
 	s.railRows.SetItems(items)
 	selected := -1
@@ -467,7 +464,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	bodyH := max(0, r.H-chrome)
 	pane := ui.Rect{W: r.W, H: bodyH}
 	var rail ui.Rect
-	s.railVisible = r.W >= questionRailMinWidth && bodyH > 0
+	s.railVisible = r.W >= questionRailMinWidth && bodyH > 0 && s.Count() > 1 // one question needs no list
 	if s.railVisible {
 		rail, pane = s.divider.LayoutSplit(ctx, pane)
 	} else {
@@ -763,11 +760,10 @@ func (s *Screen) newActions(buttons ...ui.ActionBarButton) *ui.ActionBar {
 	actions := ui.NewDockedActionBar(ActionsID, s.tokens, buttons...)
 	actions.SetSurfaceBackground(s.surface)
 	actions.SetWrap(true)
+	actions.SetSpaced(true)
 	actions.SetBoundedArrows(true)
 	if s.phone {
 		actions.SetShowRule(false) // blank rows part the card
-	} else {
-		actions.SetHint(s.actionHint())
 	}
 	return actions
 }
@@ -807,7 +803,7 @@ func (s *Screen) actionButtons() []ui.ActionBarButton {
 	if s.floating {
 		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "inspect"), Label: "Inspect agent", Action: InspectAgentAction, Variant: ui.VariantSecondary, Enabled: true})
 	}
-	return append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "cancel"), Label: "Cancel", Action: "question.cancel", Variant: ui.VariantDanger, Enabled: true})
+	return append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "cancel"), Label: "Cancel", Action: "question.cancel", Variant: ui.VariantSecondary, Enabled: true})
 }
 
 // SetFloating tells the screen whether it is shown in the floating request
@@ -825,19 +821,18 @@ func (s *Screen) SetFloating(floating bool) {
 	s.SetSurfaceBackground(ui.PlacementSurface(floating))
 }
 
-// actionHint is the trailing guidance painted at the far end of the pinned
-// actions row. It names the keys of the current step.
-func (s *Screen) actionHint() string {
+// KeyHints names the keys of the current step for the footer.
+func (s *Screen) KeyHints() []ui.HintSegment {
 	item, ok := s.currentItem()
 	switch {
 	case s.reviewing || !ok:
-		return "Tab: actions"
+		return []ui.HintSegment{ui.ChordSeg("Tab", "answers and actions"), ui.ChordSeg("Enter", "choose")}
 	case len(item.Options) == 0:
-		return "Enter: next · " + ui.FormatShortcut(ui.NewlineChord) + ": new line · Ctrl+P: attach"
+		return []ui.HintSegment{ui.ChordSeg("Enter", "next"), ui.ChordSeg(ui.FormatShortcut(ui.NewlineChord), "new line"), ui.ChordSeg("Ctrl+P", "attach")}
 	case item.Multiple:
-		return "Space: select · Enter: next"
+		return []ui.HintSegment{ui.ChordSeg("Space", "select"), ui.ChordSeg("Enter", "next")}
 	}
-	return "Enter: choose"
+	return []ui.HintSegment{ui.ChordSeg("↑/↓", "move"), ui.ChordSeg("Enter", "choose")}
 }
 
 // syncOptions rebuilds the reading rows, carrying the cursor across toggles.
@@ -857,7 +852,11 @@ func (s *Screen) syncOptions() {
 		items = s.phoneItems(item)
 	} else {
 		title, detail := s.currentTitleDetail()
-		items = []ui.ListItem{{ID: "title", Label: title, Header: true}, {ID: "question", Label: detail, Disabled: true}, {ID: "question-rule", Separator: true}}
+		items = []ui.ListItem{{ID: "title", Label: title, Header: true}}
+		if detail != "" {
+			items = append(items, ui.ListItem{ID: "question", Label: detail, Disabled: true})
+		}
+		items = append(items, ui.ListItem{ID: "question-space", Label: " ", Disabled: true})
 		items = append(items, optionItems(s.tokens, item, s.choices[s.index])...)
 	}
 	s.options.SetItems(items)
@@ -1093,14 +1092,17 @@ func (s *Screen) currentTitleDetail() (string, string) {
 	return s.titleDetailFor(item)
 }
 
+// titleDetailFor makes the question the title. What it is about, and its place
+// among the others, is the quiet line below.
 func (s *Screen) titleDetailFor(item Item) (string, string) {
-	title := item.Header
-	if title == "" {
-		title = fmt.Sprintf("Question %d of %d", s.index+1, len(s.items))
-	} else {
-		title = fmt.Sprintf("Question %d of %d: %s", s.index+1, len(s.items), title)
+	if len(s.items) < 2 {
+		return item.Question, ""
 	}
-	return title, item.Question
+	detail := fmt.Sprintf("%d of %d", s.index+1, len(s.items))
+	if item.Header != "" {
+		detail += " · " + item.Header
+	}
+	return item.Question, detail
 }
 
 func optionIndex(id string) int {

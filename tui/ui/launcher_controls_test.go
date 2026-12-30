@@ -30,7 +30,7 @@ func TestActionLinkIdleInkIsVisibleOnShellSurface(t *testing.T) {
 	buf := surface.NewCellBuffer(20, 1)
 	link.Paint(buf, 0, 0, PaintContext{})
 	ink := buf.Get(1, 0)
-	if ink.Char != 'N' || ink.FG.Equal(ink.BG) || !ink.FG.Equal(tokens.Color(ColorAccent)) {
+	if ink.Char != 'N' || ink.FG.Equal(ink.BG) || !ink.FG.Equal(tokens.Color(ColorAccent2)) {
 		t.Fatalf("idle command link invisible or wrong ink: %#v", ink)
 	}
 }

@@ -9,6 +9,7 @@ import (
 
 	"crude/internal/metrics"
 	"crude/internal/perfdata"
+	"crude/tui/ui"
 )
 
 type resourceView = perfdata.ResourceView
@@ -72,7 +73,7 @@ func workspaceRows(disk *metrics.DiskUsage) []resourceRow {
 	rows := make([]resourceRow, 0, len(disk.Workspaces))
 	for _, ws := range disk.Workspaces {
 		row := resourceRow{label: filepath.Base(ws.Project), share: share(ws.Bytes, disk.WorkspaceBytes), value: formatBytes(float64(ws.Bytes))}
-		location := ws.Project
+		location := ui.ShortPath(ws.Project)
 		if ws.Project == "" {
 			row.label, location = "Unknown project", ws.ID
 		}
@@ -105,7 +106,7 @@ func share(part, total int64) float64 {
 
 // diskHeading names the data folder and when it was measured.
 func diskHeading(disk *metrics.DiskUsage, now time.Time) string {
-	heading := "Disk · " + disk.Path
+	heading := "Disk · " + ui.ShortPath(disk.Path)
 	switch {
 	case disk.Err != "":
 		return heading + " · " + disk.Err

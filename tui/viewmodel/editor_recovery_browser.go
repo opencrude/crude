@@ -119,7 +119,7 @@ func (m *App) OpenEditorRecoveryBrowser() tea.Cmd {
 	frame := ui.NewWindowFrameWidget(m.Theme, "editor-recovery/frame", ui.FrameDialog, "Recover Editor Drafts", p, nil, false, w, h)
 	frame.Host().Focus(p.actions.ID())
 	fw := wm.NewFloatingWindow(string(editorRecoveryBrowserOverlay), "", frame, w, h, wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(true), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	m.overlayHost.Open(editorRecoveryBrowserOverlay, fw, ui.ModalDialogPolicy(), cancel)
 	return func() tea.Msg {
 		msg := editorRecoveryBrowserMsg{p: p, sequence: 1, action: "listed"}

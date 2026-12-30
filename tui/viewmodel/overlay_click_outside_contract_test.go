@@ -389,17 +389,20 @@ func TestDispatchMouseClickOutsidePolicyGroups(t *testing.T) {
 	})
 
 	t.Run("keep_route_find_replace_routes_editor_once", func(t *testing.T) {
-		app, _, clickY := setupOverlayDispatchApp(t)
+		app, _, _ := setupOverlayDispatchApp(t)
 		app.openFindReplace(false)
+		_ = app.View()
 		fw := app.windowManager.Window(string(ui.OverlayFindReplace))
 		if fw == nil {
 			t.Fatal("find-replace should open via openFindReplace")
 		}
 
 		beforeLine, beforeCol := editorCursor(app)
-		outX, outY := editorClickOutsideOverlay(app, fw, clickY+5)
+		// The strip has the whole width above the document.
+		x, y := fw.Position()
+		_, h := fw.Size()
 		_, _ = app.dispatchMouseClick(tea.MouseClickMsg{
-			X: outX, Y: outY, Button: tea.MouseLeft,
+			X: x + 12, Y: y + h, Button: tea.MouseLeft,
 		})
 		if app.windowManager.Window(string(ui.OverlayFindReplace)) == nil {
 			t.Fatal("find-replace must stay open (KeepRoute)")

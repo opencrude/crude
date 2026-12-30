@@ -31,6 +31,8 @@ type FormField struct {
 	selectFilter    *FilterField
 	selectQuery     string
 	overlay         Rect
+	selectBefore    string // the value when the list opened
+	overlayTight    bool   // layoutOverlay left out the space around the choices
 	optionWidth     int
 	optionProfile   uint64
 	surfaceRole     SemanticColor
@@ -60,12 +62,18 @@ type FormField struct {
 const (
 	wideControlW  = 60
 	shortControlW = 12
+	leastListW    = 18
 	// fieldMeterW is the width of a read-only field's progress bar; the
 	// value text follows it after one blank cell.
 	fieldMeterW = 12
 )
 
-const selectOverlayChrome = 1
+// An open list of choices is a small menu: a blank row, the search, a line, the
+// choices and a blank row. Its text stands below the text of its control.
+const (
+	choiceHead = 3 // the blank row, the search and the line
+	choiceFoot = 1
+)
 
 func NewFormField(id ComponentID, f *FieldState, tokens *TokenSet) *FormField {
 	return NewBoundFormField(id, nil, f, tokens)
@@ -125,8 +133,8 @@ func (ff *FormField) newChoices() {
 	ff.selectList = NewList(NewID(ff.ID(), "options"), ff.tokens)
 	ff.selectList.SetActivateAction("form.select.commit")
 	ff.selectList.SetActivateOnClick(true)
-	// Raised card: sub-pane fill so the overlay reads apart from the form.
-	ff.selectList.SetDefaultRowBackground(ColorSubPaneBg)
+	ff.selectList.leads = true // the search above it has the keys
+	ff.selectList.SetDefaultRowBackground(ColorPopupBg)
 	ff.selectFilter = NewFilterField(NewID(ff.ID(), "filter"), ff.tokens)
 	ff.selectFilter.SetPrompt(SearchGlyphEnd(ff.tokens))
 	ff.selectFilter.SetPromptPlacement(PromptEnd)
@@ -288,7 +296,7 @@ func (ff *FormField) keyValuesHeight() int {
 	} else {
 		rows = min(rows, maxKeyValueRows)
 	}
-	height := 1 + rows
+	height := ff.grid.headerRows() + rows
 	if !ff.grid.ReadOnly() {
 		height++
 	}
@@ -372,7 +380,7 @@ func (ff *FormField) Measure(_ LayoutContext, cs Constraints) Size {
 }
 
 func (ff *FormField) canStack() bool {
-	return !ff.fitReader && ff.field.Label != "" && ff.field.Type != FieldSeparator && ff.field.Type != FieldSpacer && ff.field.Type != FieldAction && !ff.field.IsSection()
+	return !ff.fitReader && !ff.checkRow() && ff.field.Label != "" && ff.field.Type != FieldSeparator && ff.field.Type != FieldSpacer && ff.field.Type != FieldAction && !ff.field.IsSection()
 }
 
 func (ff *FormField) valueRow() int {
@@ -519,6 +527,9 @@ func (ff *FormField) heightAt(width int) int {
 		}
 		return h
 	}
+	if ff.checkRow() {
+		return 1 + ff.notes(max(1, width-ff.checkTextX()), nil)
+	}
 	h := 1
 	switch ff.field.Type {
 	case FieldKeyValues:
@@ -633,10 +644,13 @@ func (ff *FormField) boxWidth(width int) int {
 		// one content cell scrolls a single-digit value out of view.
 		return ff.unitInputWidth(available, max(shortControlW, digits+4), max(4, digits+3))
 	case ff.field.Type == FieldCycle && ff.field.Style == StyleSwitch:
-		// A switch is a compact ‹ On › box sized to its widest state.
-		return min(available, ff.maxOptionWidth()+6)
+		// A check box and its widest state, with a blank column at both ends.
+		if ff.plainSwitch() {
+			return min(available, CheckboxWidth(ff.tokens)+2)
+		}
+		return min(available, CheckboxWidth(ff.tokens)+ff.maxOptionWidth()+3)
 	case ff.field.Type == FieldToggle || ff.field.Type == FieldCheckbox:
-		return min(available, rendering.VisibleWidth("Off")+6)
+		return min(available, CheckboxWidth(ff.tokens)+2)
 	case ff.field.Type == FieldCycle && ff.cycleSegments(available) != nil:
 		segments := ff.cycleSegments(available)
 		last := segments[len(segments)-1]
@@ -645,6 +659,15 @@ func (ff *FormField) boxWidth(width int) int {
 		return available
 	case ff.field.Width > 0:
 		return min(available, ff.field.Width)
+	}
+	if ff.field.Type == FieldSelect && len(ff.field.Options) > 0 {
+		// A list is as wide as its longest choice, so that the mark at its end
+		// stands beside the words.
+		want := max(min(ff.maxOptionWidth(), wideControlW), rendering.VisibleWidth(ff.selectionText()))
+		return min(available, max(leastListW, want+5))
+	}
+	if ff.field.Type == FieldKeyValues && ff.keyValuesHeight() == 1 && !ff.grid.ReadOnly() {
+		return min(available, ff.grid.addWidth()) // nothing but its button
 	}
 	if available <= wideControlW {
 		return available
@@ -712,8 +735,10 @@ func (ff *FormField) selectPanel(width, content int) (int, int) {
 	if ff.field.Type == FieldMultiSelect {
 		content += rendering.VisibleWidth(ff.selectIcon("")) + 1
 	}
-	panel := min(width, max(box, content+ff.selectList.itemIndent()+2*selectOverlayChrome))
-	return min(x, width-panel), panel
+	// The panel starts one column before the control, so that the texts of both
+	// start in one column. Its own inset takes that column.
+	panel := min(width, max(box+2, content+ff.selectList.itemIndent()+2*WindowInset))
+	return max(0, min(x-1, width-panel)), panel
 }
 
 // layoutOverlay places an open dropdown inside the form-local row range
@@ -726,14 +751,22 @@ func (ff *FormField) layoutOverlay(ctx LayoutContext, top, bottom int) {
 		ff.layoutPhoneCard(ctx, top, bottom)
 		return
 	}
-	ff.selectList.SetDefaultRowBackground(ColorSubPaneBg)
+	ff.selectList.SetDefaultRowBackground(ColorPopupBg)
+	ff.selectList.SetInset(WindowInset - 1) // beside the border
+	ff.selectList.flushRows = true
 	r := ff.Bounds()
 	modelWidth := ModelPickerWidth(ff.field.Options, ff.tokens)
 	x, width := ff.selectPanel(r.W, modelWidth)
-	innerX, innerW := x+selectOverlayChrome, max(1, width-2*selectOverlayChrome)
-	const chrome = 2*selectOverlayChrome + 1 // Frame and filter.
+	// A short form gives the space around the search to the choices.
+	head, foot := choiceHead, choiceFoot
+	if ff.overlayTight = bottom-top < 14; ff.overlayTight {
+		head, foot = 1, 0
+	} else if ff.fewChoices() {
+		head = 1 // the blank row above them
+	}
+	chrome := head + foot
 	available := max(1, bottom-top-chrome)
-	stride, header := ff.selectList.ModelRowLayout(innerW, available, modelWidth > 0 && ctx.Touch)
+	stride, header := ff.selectList.ModelRowLayout(max(1, width-2*WindowInset), available, modelWidth > 0 && ctx.Touch)
 	fixed := chrome
 	if header {
 		fixed++
@@ -759,13 +792,23 @@ func (ff *FormField) layoutOverlay(ctx LayoutContext, top, bottom int) {
 		}
 	}
 	ff.overlay = Rect{X: x, Y: max(top, y) - r.Y, W: width, H: height}
-	filterY := ff.overlay.Y + selectOverlayChrome
-	ff.selectFilter.Layout(ctx, Rect{X: innerX, Y: filterY, W: innerW, H: 1})
+	filter := WindowFieldRect(width, ff.overlay.Y+min(1, head-1))
+	filter.X += x
+	if ff.fewChoices() && !ff.overlayTight {
+		filter = Rect{}
+	}
+	ff.selectFilter.Layout(ctx, filter)
 	previous := ff.selectList.Scroll().Viewport()
-	ff.selectList.Layout(ctx, Rect{X: innerX, Y: ff.overlay.Y + fixed - selectOverlayChrome, W: innerW, H: height - fixed})
+	ff.selectList.Layout(ctx, Rect{X: x + 1, Y: ff.overlay.Y + fixed - foot, W: width - 2, H: height - fixed})
 	if previous != ff.selectList.Scroll().Viewport() {
 		ff.selectList.ensureVisible(ff.selectList.SelectedIndex())
 	}
+}
+
+// fewChoices reports a list that a person reads at a glance. Its search comes
+// with the first letter that they type.
+func (ff *FormField) fewChoices() bool {
+	return len(ff.field.Options) > 0 && len(ff.field.Options) <= 8 && !ff.field.Loading && ff.selectFilter.Value() == ""
 }
 
 func (ff *FormField) labelIndent() int {
@@ -1064,24 +1107,27 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 }
 
 // paintSpacious renders one settings row. The row itself is never filled:
-// focus is an accent label and, in a two-column form, an edge, and each control is its own
-// box on the shared value column, so stacked rows never fuse into one slab
+// focus is a bold label and the fill of its control, and each control is its
+// own box on the shared value column, so stacked rows never fuse into one slab
 // and text stays aligned when a long value needs extra space.
 func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int, ctx PaintContext, focused, hovered bool, bg cell.Color) {
 	r := ff.Bounds()
 	x, y := originX+r.X, originY+r.Y
 	fg, muted, accent := ff.tokensColor(ColorFg, cell.NoColor), ff.tokensColor(ColorMuted, cell.NoColor), ff.tokensColor(ColorAccent, cell.NoColor)
 	inactive := ff.field.Disabled || ff.field.ReadOnly
+	if ff.checkRow() {
+		ff.paintCheckRow(buf, x, y, r, focused, hovered, fg, muted, bg)
+		return
+	}
 
 	indent := ff.labelIndent()
-	if focused && !ff.stacked && indent > 0 {
-		edge := DefaultGlyphsFromTokens(ff.tokens).FocusEdge
-		buf.WriteString(x+indent-1, y, edge, accent, bg, 0)
-	}
 	labelFG, labelAttr := fg, cell.Attrs(0)
 	switch {
 	case focused:
-		labelFG, labelAttr = accent, cell.AttrBold
+		labelAttr = cell.AttrBold
+		if ff.tokens.Lines() {
+			labelFG = accent // the fill of the control does not show with 16 colors
+		}
 	case inactive:
 		labelFG = muted
 	}
@@ -1119,7 +1165,7 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 		if ff.field.ReadOnly {
 			box = bg
 		}
-		FillRect(buf, 0, 0, Rect{X: vx, Y: y, W: boxW, H: 1}, cell.BlankCell(box))
+		ff.paintRound(buf, vx, y, boxW, box, bg)
 		if ff.control != nil {
 			ff.control.SetBackgroundColor(box)
 			ff.control.Paint(buf, x, fieldY, ctx)
@@ -1140,6 +1186,9 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 			ff.area.SetBackgroundColor(box)
 			ff.area.Paint(buf, x, fieldY, ctx)
 		}
+		if !ff.field.ReadOnly {
+			roundCorners(buf, Rect{X: vx, Y: y, W: boxW, H: rows}, box, ff.tokens)
+		}
 		if ff.meter != nil {
 			ff.meter.Paint(buf, x, fieldY, ctx)
 		}
@@ -1154,20 +1203,20 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 			}
 			ff.grid.SetFill(box)
 			ff.grid.Paint(buf, x, fieldY, ctx)
+			if rows == 1 {
+				ff.paintEnds(buf, vx, y, boxW, box, bg)
+			} else {
+				roundCorners(buf, Rect{X: vx, Y: y, W: boxW, H: rows}, box, ff.tokens)
+			}
 		}
 	case FieldSelect, FieldMultiSelect:
-		ff.paintSelectBox(buf, vx, y, boxW, focused, valueFG, muted, accent, box)
+		ff.paintSelectBox(buf, vx, y, boxW, valueFG, muted, box, bg)
 	case FieldCycle:
-		ff.paintSpaciousCycle(buf, vx, y, boxW, r.W, focused, hovered, valueFG, muted, accent, box)
+		ff.paintSpaciousCycle(buf, vx, y, boxW, r.W, focused, hovered, valueFG, muted, bg)
 	case FieldToggle, FieldCheckbox:
-		text := "Off"
-		if ff.field.Value.Bool() {
-			text = "On"
-		}
-		arrow := ff.arrowInk(focused, hovered, valueFG, accent, muted)
-		ff.paintArrowBox(buf, vx, y, boxW, text, arrow, arrow, valueFG, box)
+		ff.paintSwitch(buf, vx, y, boxW, focused, hovered, valueFG, muted, bg)
 	case FieldNav:
-		ff.paintNavigation(buf, vx, y, boxW, focused || hovered, muted, accent, bg)
+		ff.paintNavigation(buf, vx, y, boxW, focused || hovered, valueFG, muted, bg)
 	}
 
 	contentX, contentW := vx+1, max(1, r.W-ff.valueX(r.W)-1)
@@ -1181,19 +1230,151 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 // boxBG is the fill of a spacious control: raised while idle, the hover fill
 // while the pointer rests on it or it owns focus.
 func (ff *FormField) boxBG(focused, hovered bool, bg cell.Color) cell.Color {
-	if (focused || hovered) && !ff.field.Disabled {
-		return ff.tokensColor(ColorHover, bg)
+	switch {
+	case ff.field.Disabled:
+	case focused && ff.control == nil && ff.area == nil && ff.grid == nil:
+		return ff.tokensColor(ColorSelection, bg) // no caret shows where the keys go
 	}
-	return ff.tokensColor(ColorPopupSubtleBg, bg)
+	role := ColorPopupBg
+	if ff.surfaceSet {
+		role = ff.surfaceRole
+	}
+	return fieldFill(ff.tokens, role, (focused || hovered) && !ff.field.Disabled)
 }
 
-func (ff *FormField) paintSelectBox(buf *surface.CellBuffer, x, y, w int, focused bool, fg, muted, accent, box cell.Color) {
-	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(box))
+// fieldFill is the fill of a field that stands on surface, at rest or with the
+// pointer or the keys on it. A window is lighter than a page, and the fill of a
+// field on a page would hardly show there.
+func fieldFill(tokens *TokenSet, surface SemanticColor, active bool) cell.Color {
+	switch {
+	case surface == ColorPopupBg && active:
+		return tokens.Color(surface).Blend(tokens.Color(ColorFg), .13)
+	case surface == ColorPopupBg:
+		return tokens.Color(surface).Blend(tokens.Color(ColorFg), .07)
+	case active:
+		return tokens.Color(ColorHover)
+	}
+	return tokens.Color(ColorPopupSubtleBg)
+}
+
+// switchOn reports the state of a control that is on or off.
+func (ff *FormField) switchOn() bool {
+	if ff.field.Type == FieldCycle {
+		return ff.selectedIndex() == 0 // On and Yes come first (BoolFieldState)
+	}
+	return ff.field.Value.Bool()
+}
+
+// switchText is the state of a check box in words, when it says more than the
+// mark does.
+func (ff *FormField) switchText() string {
+	if ff.field.Type != FieldCycle || ff.plainSwitch() {
+		return ""
+	}
+	return ff.cycleLabel()
+}
+
+// plainSwitch reports a choice of on and off, which the check box says alone.
+func (ff *FormField) plainSwitch() bool {
+	first := ff.field.Options[0].Label
+	return first == "On" || first == "Yes"
+}
+
+// paintSwitch draws a check box. It is no box of its own: a fill comes with the
+// pointer or the keys.
+func (ff *FormField) paintSwitch(buf *surface.CellBuffer, x, y, w int, focused, hovered bool, fg, muted, bg cell.Color) {
+	fill := bg
+	if (focused || hovered) && !ff.field.Disabled {
+		fill = ff.boxBG(focused, hovered, bg)
+		ff.paintRound(buf, x, y, w, fill, bg)
+	}
+	text := ff.switchText()
+	ink := muted
+	if ff.switchOn() && !ff.field.Disabled {
+		ink = legible(ff.tokensColor(ColorPopupButtonBg, fg), fill)
+	}
+	lead := checkboxLead(ff.tokens, ff.switchOn(), false)
+	buf.WriteString(x+1, y, strings.TrimRight(lead, " "), ink, fill, 0)
+	at := x + 1 + rendering.VisibleWidth(lead)
+	buf.WriteString(at, y, rendering.TruncateVisual(text, max(0, x+w-at), ""), fg, fill, 0)
+}
+
+func (ff *FormField) paintRound(buf *surface.CellBuffer, x, y, w int, fill, behind cell.Color) {
+	paintRound(buf, x, y, w, fill, behind, ff.tokens)
+}
+
+// paintEnds rounds the ends of a row that is filled already.
+func (ff *FormField) paintEnds(buf *surface.CellBuffer, x, y, w int, fill, behind cell.Color) {
+	if ff.tokens.Chips() && w > 2 {
+		buf.Set(x, y, cell.NewCell(roundLeft, fill, behind, 0))
+		buf.Set(x+w-1, y, cell.NewCell(roundRight, fill, behind, 0))
+	}
+}
+
+// paintSegment writes one choice of a track that is w wide at x. The chosen one
+// lies on the track with a fill of its own.
+func paintSegment(buf *surface.CellBuffer, x, y, w int, segment cycleSegment, label string, selected bool, ink, chosen, box, bg cell.Color, tokens *TokenSet) {
+	fill, attr := box, cell.Attrs(0)
+	if selected {
+		fill, attr = chosen, cell.AttrBold
+		behind := box
+		if segment.x == 0 || segment.x+segment.w == w {
+			behind = bg
+		}
+		paintRound(buf, x+segment.x, y, segment.w, fill, behind, tokens)
+		if segment.x == 0 && tokens.Chips() {
+			buf.Set(x+segment.w-1, y, cell.NewCell(roundRight, fill, box, 0))
+		} else if behind == bg && tokens.Chips() {
+			buf.Set(x+segment.x, y, cell.NewCell(roundLeft, fill, box, 0))
+		}
+	}
+	text := rendering.TruncateVisual(label, max(0, segment.w-2), "…")
+	buf.WriteString(x+segment.x+(segment.w-rendering.VisibleWidth(text))/2, y, text, ink, fill, attr)
+}
+
+// PaintSegments draws a track of choices of the given widths, as a form does.
+// The focus of the keys makes the chosen one strong.
+func PaintSegments(buf *surface.CellBuffer, x, y int, labels []string, widths []int, selected int, focused bool, disabled func(int) bool, tokens *TokenSet, bg cell.Color) {
+	total := 0
+	for _, w := range widths {
+		total += w
+	}
+	fg, muted, box, chosen := tokens.Color(ColorFg), tokens.Color(ColorMuted), tokens.Color(ColorPopupSubtleBg), tokens.Color(ColorSelection)
+	if focused {
+		chosen = tokens.Color(ColorPopupButtonBg)
+	}
+	paintRound(buf, x, y, total, box, bg, tokens)
+	at := 0
+	for i, label := range labels {
+		ink := muted
+		switch {
+		case i == selected:
+			ink = legible(fg, chosen)
+		case disabled != nil && disabled(i):
+			ink = box.Blend(muted, .5)
+		}
+		paintSegment(buf, x, y, total, cycleSegment{x: at, w: widths[i], index: i}, label, i == selected, ink, chosen, box, bg, tokens)
+		at += widths[i]
+	}
+}
+
+// paintRound fills one row of a control that is pressed, not typed into. Its
+// ends are half circles, as those of a button (Button.paintChip).
+func paintRound(buf *surface.CellBuffer, x, y, w int, fill, behind cell.Color, tokens *TokenSet) {
+	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(fill))
+	if tokens.Chips() && w > 2 {
+		buf.Set(x, y, cell.NewCell(roundLeft, fill, behind, 0))
+		buf.Set(x+w-1, y, cell.NewCell(roundRight, fill, behind, 0))
+	}
+}
+
+func (ff *FormField) paintSelectBox(buf *surface.CellBuffer, x, y, w int, fg, muted, box, bg cell.Color) {
+	ff.paintRound(buf, x, y, w, box, bg)
 	// The same down/up mark as accordion headers: a codicon with a Nerd Font.
 	indicator := AccordionChevron(ff.tokens, ff.selectOpen)
 	text, ink, attr := ff.selectionText(), fg, cell.Attrs(0)
 	if text == "" {
-		text, ink, attr = ff.field.Placeholder, muted, cell.AttrItalic
+		text, ink, attr = ff.field.Placeholder, muted, 0
 		if text == "" {
 			text = "Not set"
 		}
@@ -1202,12 +1383,8 @@ func (ff *FormField) paintSelectBox(buf *surface.CellBuffer, x, y, w int, focuse
 		}
 	}
 	buf.WriteString(x+1, y, rendering.TruncateMiddleVisual(text, max(1, w-4), "…"), ink, box, attr)
-	arrow := muted
-	if focused || ff.selectOpen {
-		arrow = accent
-	}
-	if w >= 3 {
-		buf.WriteString(x+w-2, y, indicator, arrow, box, 0)
+	if w >= 4 {
+		buf.WriteString(x+w-3, y, indicator, muted, box, 0)
 	}
 }
 
@@ -1219,7 +1396,7 @@ func (ff *FormField) selectionText() string {
 		}
 		return strings.Join(labels, ", ")
 	}
-	if value := ff.field.Value.String(); value != "" {
+	if value := ff.field.Value.String(); value != "" || ff.field.stepped {
 		return ff.optionLabel(value)
 	}
 	return ""
@@ -1259,11 +1436,11 @@ func (ff *FormField) navigationSummary() string {
 }
 
 // Only a destination gets a chevron. Its summary is text, not an input.
-func (ff *FormField) paintNavigation(buf *surface.CellBuffer, x, y, w int, active bool, muted, accent, bg cell.Color) {
+func (ff *FormField) paintNavigation(buf *surface.CellBuffer, x, y, w int, active bool, fg, muted, bg cell.Color) {
 	summary := ff.navigationSummary()
 	arrow := muted
 	if active {
-		arrow = accent
+		arrow = fg
 	}
 	if w > 4 {
 		buf.WriteString(x+1, y, rendering.TruncateMiddleVisual(summary, w-4, "…"), muted, bg, 0)
@@ -1275,37 +1452,41 @@ func (ff *FormField) paintNavigation(buf *surface.CellBuffer, x, y, w int, activ
 
 // paintSpaciousCycle draws a switch, a segmented pill, or a fixed-width
 // ‹ value › stepper whose arrows hold their columns as values change.
-func (ff *FormField) paintSpaciousCycle(buf *surface.CellBuffer, x, y, w, rowW int, focused, hovered bool, fg, muted, accent, box cell.Color) {
-	if ff.field.Disabled {
-		accent = muted
-	}
+func (ff *FormField) paintSpaciousCycle(buf *surface.CellBuffer, x, y, w, rowW int, focused, hovered bool, fg, muted, bg cell.Color) {
+	box := ff.boxBG(focused, hovered, bg)
 	switch {
 	case ff.field.Style == StyleSwitch:
-		// Two states: both arrows always flip it, so neither dims.
-		arrow := ff.arrowInk(focused, hovered, fg, accent, muted)
-		ff.paintArrowBox(buf, x, y, w, ff.cycleLabel(), arrow, arrow, fg, box)
+		ff.paintSwitch(buf, x, y, w, focused, hovered, fg, muted, bg)
 		return
 	case !ff.isStepper(rowW):
+		// One track holds every choice, and the chosen one lies on it.
 		selected := ff.selectedIndex()
-		idle := muted
-		if focused || hovered {
+		idle, chosen := muted, ff.tokensColor(ColorSelection, box)
+		if hovered && !ff.field.Disabled {
 			idle = fg
 		}
+		box = ff.boxBG(false, hovered, bg)
+		if focused && !ff.field.Disabled {
+			chosen = ff.tokensColor(ColorPopupButtonBg, chosen)
+		}
+		paintRound(buf, x, y, w, box, bg, ff.tokens)
 		for _, segment := range ff.cycleSegments(max(1, rowW-ff.valueX(rowW))) {
 			option := ff.field.Options[segment.index]
-			ink, fill, attr := idle, box, cell.Attrs(0)
+			ink := idle
 			if segment.index == selected {
-				fill, attr = accent, cell.AttrBold
-				ink = cell.ContrastColor(accent)
+				ink = legible(fg, chosen)
 			}
 			if option.Disabled {
 				ink = muted
 			}
-			buf.WriteString(x+segment.x, y, " "+option.Label+" ", ink, fill, attr)
+			paintSegment(buf, x, y, w, segment, option.Label, segment.index == selected, ink, chosen, box, bg, ff.tokens)
 		}
 		return
 	}
-	arrow := ff.arrowInk(focused, hovered, fg, accent, muted)
+	arrow := fg
+	if ff.field.Disabled {
+		arrow = muted
+	}
 	// An arrow with nowhere left to go dims: the scale ends there.
 	index, last := ff.selectedIndex(), len(ff.field.Options)-1
 	leftInk, rightInk := arrow, arrow
@@ -1318,20 +1499,9 @@ func (ff *FormField) paintSpaciousCycle(buf *surface.CellBuffer, x, y, w, rowW i
 	ff.paintArrowBox(buf, x, y, w, ff.cycleLabel(), leftInk, rightInk, fg, box)
 }
 
-func (ff *FormField) arrowInk(focused, hovered bool, fg, accent, muted cell.Color) cell.Color {
-	switch {
-	case ff.field.Disabled:
-		return muted
-	case focused || hovered:
-		return accent
-	}
-	return fg
-}
-
-// paintArrowBox is the one ‹ value › box shared by steppers and switches:
-// arrows on fixed columns at both ends, the value centered between them.
+// paintArrowBox is the ‹ value › box of a stepper: arrows on fixed columns at both ends, the value centered between them.
 func (ff *FormField) paintArrowBox(buf *surface.CellBuffer, x, y, w int, value string, leftInk, rightInk, fg, box cell.Color) {
-	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(box))
+	ff.paintRound(buf, x, y, w, box, ff.surfaceBg())
 	g := DefaultGlyphsFromTokens(ff.tokens)
 	buf.WriteString(x+1, y, g.CycleLeft, leftInk, box, cell.AttrBold)
 	if w >= 4 {
@@ -1445,26 +1615,25 @@ func (ff *FormField) PaintOverlay(buf *surface.CellBuffer, originX, originY int,
 	}
 	r := ff.Bounds()
 	x, y := originX+r.X, originY+r.Y
-	panelBG := ff.tokensColor(ColorSubPaneBg, ff.tokensColor(ColorPopupBg, cell.NoColor))
-	filterBG := ff.tokensColor(ColorPopupSubtleBg, panelBG)
+	panelBG := ff.tokensColor(ColorPopupBg, cell.NoColor)
 	mutedFG := ff.tokensColor(ColorMuted, cell.NoColor)
-	borderFG := ff.tokensColor(ColorPopupBorder, cell.NoColor)
-	if ctx.Focused {
-		borderFG = ff.tokensColor(ColorPopupBorderFocused, borderFG)
-	}
 	panel := ff.overlay
 	panel.X, panel.Y = x+panel.X, y+panel.Y
-	contentX := panel.X + selectOverlayChrome
-	contentW := max(1, panel.W-2*selectOverlayChrome)
+	contentX, contentW := panel.X+WindowInset, max(1, panel.W-2*WindowInset)
 	FillRect(buf, 0, 0, panel, cell.BlankCell(panelBG))
-	PaintOutline(buf, panel, ff.tokens, borderFG, panelBG)
-	if ff.selectFilter != nil {
-		filterRow := Rect{X: contentX, Y: panel.Y + selectOverlayChrome, W: contentW, H: 1}
-		FillRect(buf, 0, 0, filterRow, cell.BlankCell(filterBG))
-		filterCtx := ctx
-		filterCtx.Focused = ctx.Focused
-		ff.selectFilter.SetBackgroundColor(filterBG)
-		ff.selectFilter.Paint(buf, originX+r.X, originY+r.Y, filterCtx)
+	head, few := 1, !ff.overlayTight && ff.fewChoices()
+	if !ff.overlayTight && !few {
+		head = choiceHead
+	}
+	rule := cell.NewCell(FirstRune(DefaultGlyphsFromTokens(ff.tokens).BorderH, '─'), ff.tokensColor(ColorPopupDivider, mutedFG), panelBG, 0)
+	if !ff.overlayTight && !few {
+		for i := range panel.W {
+			buf.Set(panel.X+i, panel.Y+head-1, rule)
+		}
+	}
+	if !few {
+		ff.selectFilter.SetBackgroundColor(panelBG)
+		ff.selectFilter.Paint(buf, originX+r.X, originY+r.Y, ctx)
 	}
 	if len(ff.field.Options) == 0 && len(ff.selectList.Items()) == 0 {
 		message := "No options available"
@@ -1474,11 +1643,19 @@ func (ff *FormField) PaintOverlay(buf *surface.CellBuffer, originX, originY int,
 				message = "Loading..."
 			}
 		}
-		buf.WriteString(contentX, panel.Y+selectOverlayChrome+1, rendering.TruncateVisual(message, contentW, "…"), mutedFG, panelBG, 0)
+		buf.WriteString(contentX, panel.Y+head, rendering.TruncateVisual(message, contentW, "…"), mutedFG, panelBG, 0)
 		return
 	}
-	ff.selectList.PaintModelHeader(buf, contentX, y+ff.selectList.Bounds().Y-1)
+	ff.selectList.PaintModelHeader(buf, panel.X, y+ff.selectList.Bounds().Y-1)
 	ff.selectList.Paint(buf, originX+r.X, originY+r.Y, ctx)
+	// The rim comes last, over the ends of the rows and the line.
+	if ff.overlayTight {
+		paintEdgeSides(buf, panel, ff.tokensColor(ColorPopupBorder, mutedFG))
+	} else if ff.tokens.Lines() {
+		PaintOutline(buf, panel, ff.tokens, ff.tokensColor(ColorPopupBorder, mutedFG), panelBG)
+	} else {
+		PaintEdge(buf, panel, ff.tokensColor(ColorPopupBorder, mutedFG), panelBG, false)
+	}
 	_ = form
 }
 
@@ -1657,7 +1834,7 @@ func (ff *FormField) Handle(ctx EventContext, evt Event) EventResult {
 	case FieldCycle:
 		return ff.handleCycle(ctx, evt)
 	case FieldToggle, FieldCheckbox:
-		return ff.handleToggle(evt)
+		return ff.handleToggle(ctx, evt)
 	case FieldAction:
 		if evt.IsKey() && (evt.Key.Code == tea.KeyEnter || evt.Key.Code == tea.KeySpace) ||
 			evt.Kind == EventMouseClick && evt.MouseClick.Button == tea.MouseLeft && ff.rowButton(ff.Bounds().W).ActionAt(ctx.LocalX, ctx.LocalY) != "" {
@@ -1958,7 +2135,7 @@ func (ff *FormField) cycleClickTarget(localX int) (int, bool) {
 	if !ff.compact {
 		// A switch's whole row is its label: any click flips it.
 		if ff.field.Style == StyleSwitch {
-			return next, true
+			return next, !ff.checkRow() || localX < ff.checkWidth(width)
 		}
 		x0, w := ff.valueX(width), ff.boxWidth(width)
 		if localX < x0 || localX >= x0+w {
@@ -2126,17 +2303,25 @@ func (ff *FormField) handleSelect(ctx EventContext, evt Event) EventResult {
 					return result
 				}
 			}
-			ff.closeSelect()
-			return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
+			return ff.cancelSelect()
+		}
+		if !ff.selectOpen && (ff.field.Preview || ff.field.stepped) && (key.Code == tea.KeyLeft || key.Code == tea.KeyRight) && len(ff.field.Options) > 0 {
+			index := min(len(ff.field.Options)-1, ff.selectedIndex()+1)
+			if key.Code == tea.KeyLeft {
+				index = max(0, ff.selectedIndex()-1)
+			}
+			return ff.applyPreview(ff.field.Options[index].ID)
 		}
 		if !ff.selectOpen && (key.Code == tea.KeyEnter || key.Code == tea.KeySpace) {
 			ff.selectOpen = true
+			ff.selectBefore = ff.field.Value.String()
 			ff.syncSelectItems(true)
 			return EventResult{Handled: true, Action: &Action{ID: "form.select.open", Payload: ff.field.ID}, Invalidate: InvalidateLayout | InvalidatePaint}
 		}
 	}
 	if evt.Kind == EventMouseClick && evt.MouseClick.Button == tea.MouseLeft && !ff.selectOpen {
 		ff.selectOpen = true
+		ff.selectBefore = ff.field.Value.String()
 		ff.syncSelectItems(true)
 		return EventResult{Handled: true, Action: &Action{ID: "form.select.open", Payload: ff.field.ID}, Invalidate: InvalidateLayout | InvalidatePaint}
 	}
@@ -2156,12 +2341,10 @@ func (ff *FormField) handleSelect(ctx EventContext, evt Event) EventResult {
 		case !ff.selectPanelContains(ctx.LocalX, ctx.LocalY):
 			// Outside the dropdown panel: cancel without committing and
 			// swallow the click so it cannot act on anything underneath.
-			ff.closeSelect()
-			return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
+			return ff.cancelSelect()
 		case ctx.LocalY == ff.valueRow() && !ff.overlay.Contains(ctx.LocalX, ctx.LocalY):
 			// Only the uncovered control row toggles the dropdown shut.
-			ff.closeSelect()
-			return EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
+			return ff.cancelSelect()
 		case ff.selectFilter != nil && ff.filterContains(ctx.LocalX, ctx.LocalY):
 			return ff.selectFilter.Handle(ff.filterContext(ctx), evt)
 		default:
@@ -2211,6 +2394,29 @@ func (ff *FormField) handleSelect(ctx EventContext, evt Event) EventResult {
 	result := ff.selectList.Handle(ff.selectContext(ctx), evt)
 	if result.Action != nil && result.Action.ID == "form.select.commit" {
 		return ff.commitSelect()
+	}
+	if selected, ok := ff.selectList.Selected(); ok && ff.field.Preview && evt.IsKey() {
+		if id, _ := selected.Payload.(string); id != "" && id != ff.field.Value.String() {
+			return ff.applyPreview(id)
+		}
+	}
+	return result
+}
+
+// applyPreview takes a choice while the person still looks for one.
+func (ff *FormField) applyPreview(id string) EventResult {
+	ff.setValue(StringValue(id))
+	return EventResult{Handled: true, Action: &Action{ID: "form.changed", Payload: ff.field.ID}, Invalidate: InvalidatePaint}
+}
+
+// cancelSelect closes the list without a choice. A live one takes back what the
+// keys tried.
+func (ff *FormField) cancelSelect() EventResult {
+	ff.closeSelect()
+	result := EventResult{Handled: true, Invalidate: InvalidateLayout | InvalidatePaint}
+	if ff.field.Preview && ff.field.Value.String() != ff.selectBefore {
+		result = ff.applyPreview(ff.selectBefore)
+		result.Invalidate |= InvalidateLayout
 	}
 	return result
 }
@@ -2366,8 +2572,11 @@ func (ff *FormField) clamps() bool {
 	return !ff.compact && ff.isStepper(ff.Bounds().W)
 }
 
-func (ff *FormField) handleToggle(evt Event) EventResult {
+func (ff *FormField) handleToggle(ctx EventContext, evt Event) EventResult {
 	if evt.Kind == EventMouseClick && evt.MouseClick.Button == tea.MouseLeft {
+		if ff.checkRow() && ctx.LocalX >= ff.checkWidth(ff.Bounds().W) {
+			return EventResult{Handled: true, Invalidate: InvalidatePaint} // the empty space only takes the focus
+		}
 		ff.setValue(BoolValue(!ff.field.Value.Bool()))
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	}

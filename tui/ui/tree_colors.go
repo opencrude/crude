@@ -10,6 +10,12 @@ import (
 func (ts *TokenSet) TreeDirFg() cell.Color {
 	return ts.treeColor(func(v treeColorView) cell.Color { return v.DirFg })
 }
+
+// TreeDirIcon is the ink of a folder icon. The name of a folder has the ink of
+// other names.
+func (ts *TokenSet) TreeDirIcon() cell.Color {
+	return ts.treeColor(func(v treeColorView) cell.Color { return v.IconDir })
+}
 func (ts *TokenSet) TreeFileFg() cell.Color {
 	return ts.treeColor(func(v treeColorView) cell.Color { return v.FileFg })
 }
@@ -60,7 +66,7 @@ func (ts *TokenSet) TreeBorderFg() cell.Color {
 }
 
 type treeColorView struct {
-	DirFg, FileFg, SymlinkFg          cell.Color
+	DirFg, IconDir, FileFg, SymlinkFg cell.Color
 	SelectedBg, SelectedFg            cell.Color
 	CursorBg, CursorFg                cell.Color
 	Hover, IndentLine                 cell.Color
@@ -82,7 +88,8 @@ func (ts *TokenSet) treeColors() treeColorView {
 	}
 	tc := ts.theme.Tree.Colors
 	return treeColorView{
-		DirFg:         fallback(rendering.ThemeColorToCell(tc.DirFg), ColorAccent2),
+		DirFg:         fallback(rendering.ThemeColorToCell(tc.DirFg), ColorFg),
+		IconDir:       fallback(rendering.ThemeColorToCell(tc.IconDir), ColorMuted),
 		FileFg:        fallback(rendering.ThemeColorToCell(tc.FileFg), ColorFg),
 		SymlinkFg:     fallback(rendering.ThemeColorToCell(tc.SymlinkFg), ColorMuted),
 		SelectedBg:    fallback(rendering.ThemeColorToCell(tc.SelectedBg), ColorSelection),

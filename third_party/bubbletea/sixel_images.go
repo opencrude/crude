@@ -335,11 +335,17 @@ func frameSixel(data []byte, tmux bool) string {
 	return sequence
 }
 
-// encodeSixelCrop frames the Sixel data for a rectangle of base cells.
-func encodeSixelCrop(ctx context.Context, base *sixelBase, grid image.Rectangle, tmux bool) (string, error) {
+// encodeSixelCrop frames the Sixel data for a rectangle of base cells. A raster
+// is painted in bands of six pixels. When the crop ends in the last row of the
+// screen (bottom), a band that is only partly used goes: it would end below the
+// screen, and the terminal would scroll everything it shows to make room.
+func encodeSixelCrop(ctx context.Context, base *sixelBase, grid image.Rectangle, bottom, tmux bool) (string, error) {
 	cw, ch := base.key.cellWidth, base.key.cellHeight
 	grid = grid.Sub(base.grid.Min)
 	pixels := image.Rect(grid.Min.X*cw, grid.Min.Y*ch, grid.Max.X*cw, grid.Max.Y*ch)
+	if bottom {
+		pixels.Max.Y -= pixels.Dy() % 6
+	}
 	data, err := base.raster.AppendEncode(ctx, nil, pixels)
 	if err != nil {
 		return "", err
@@ -368,7 +374,7 @@ func prepareSixelBase(ctx context.Context, want sixelWant, tmux bool) (*sixelBas
 	if base.raster, err = quantizeSixelBase(ctx, want); err != nil {
 		return nil, err
 	}
-	base.full, err = encodeSixelCrop(ctx, base, want.grid, tmux)
+	base.full, err = encodeSixelCrop(ctx, base, want.grid, false, tmux)
 	if err != nil {
 		return nil, err
 	}
@@ -803,11 +809,12 @@ func (s *cursedRenderer) paintSixels(tiles []sixelTile, canCopy bool) {
 		}
 		grid := dirty.Sub(tile.rect.Min).Add(image.Pt(tile.column, tile.row))
 		sequence := base.full
-		if sequence == "" || grid != base.grid {
+		bottom := dirty.Max.Y == s.cellbuf.Height()
+		if sequence == "" || bottom || grid != base.grid {
 			// Usually the cells under a closed menu: small, and quantized
 			// already, so encoding is cheap enough for the writer.
 			var err error
-			if sequence, err = encodeSixelCrop(context.Background(), base, grid, s.kittyTmux); err != nil {
+			if sequence, err = encodeSixelCrop(context.Background(), base, grid, bottom, s.kittyTmux); err != nil {
 				continue
 			}
 		}

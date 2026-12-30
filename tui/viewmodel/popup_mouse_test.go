@@ -522,7 +522,7 @@ func TestClickFindReplace_FocusesFindField(t *testing.T) {
 	// Real find/replace frame so the click resolves through the Host tree
 	// against the painted field geometry.
 	frame := ui.BuildFindReplaceFrame(app.Theme, ui.FindReplaceFrameSpec{
-		Width: 44, Height: 9, ReplaceMode: true, FocusedField: 1,
+		Width: 44, ReplaceMode: true, FocusedField: 1,
 	})
 	fw := wm.NewFloatingWindow("find-replace", "", frame, 44, 9,
 		wm.WithDecoration(false),
@@ -571,7 +571,7 @@ func TestClickFindReplace_TogglesCaseSensitive(t *testing.T) {
 	app.find.replace.SetQuery("x")
 
 	// Real find/replace frame; the Aa toggle resolves via component bounds.
-	frame := ui.BuildFindReplaceFrame(app.Theme, ui.FindReplaceFrameSpec{Width: 44, Height: 7})
+	frame := ui.BuildFindReplaceFrame(app.Theme, ui.FindReplaceFrameSpec{Width: 44})
 	fw := wm.NewFloatingWindow("find-replace", "", frame, 44, 7,
 		wm.WithDecoration(false),
 		wm.WithFocusable(true),

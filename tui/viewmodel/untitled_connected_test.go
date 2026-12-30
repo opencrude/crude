@@ -201,7 +201,7 @@ func TestConnectedUntitledOverwriteReviewCancelAndReplace(t *testing.T) {
 	submit()
 	first := app.editor.untitledSave.review.preview
 	paint := ansi.Strip(app.View().RenderContent())
-	for _, want := range []string{"Replace File", "Local History", "existing.txt", "Compare", "Cancel"} {
+	for _, want := range []string{"Replace existing.txt?", "Local History", "existing.txt", "Compare", "Cancel"} {
 		if !strings.Contains(paint, want) {
 			t.Fatalf("replacement review did not show %q:\n%s", want, paint)
 		}

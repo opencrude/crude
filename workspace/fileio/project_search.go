@@ -23,6 +23,10 @@ const maxProjectSearchFileSize = 4 << 20
 
 // ProjectSearchOptions controls recursive filename and content matching.
 type ProjectSearchOptions struct {
+	// Folder is relative to the workspace root. Empty searches the whole project.
+	Folder string `json:"Folder,omitempty"`
+	// Files is a comma-separated list of include and !exclude masks.
+	Files         string `json:"Files,omitempty"`
 	CaseSensitive bool
 	Regex         bool
 	WholeWord     bool
@@ -84,6 +88,10 @@ func SearchProject(ctx context.Context, root, query string, opts ProjectSearchOp
 // This counts only the minimum cost of distinct source lines and highlights;
 // the caller checks the final encoded size. Never return partial search hits.
 func SearchProjectWithin(ctx context.Context, root, query string, opts ProjectSearchOptions, maxBytes int) ([]ProjectSearchMatch, error) {
+	scope, err := compileProjectScope(opts)
+	if err != nil {
+		return nil, err
+	}
 	if query == "" {
 		return nil, nil
 	}
@@ -98,7 +106,11 @@ func SearchProjectWithin(ctx context.Context, root, query string, opts ProjectSe
 	search.remaining = maxBytes
 	// Visit one level at a time. Sorting after a depth-first walk is too
 	// late if an early subtree filled the content result limit.
-	pending := []string{absRoot}
+	start, err := scope.start(ctx, absRoot, opts.IncludeHidden)
+	if err != nil {
+		return nil, err
+	}
+	pending := []string{start}
 	for len(pending) != 0 && len(search.results) < MaxProjectSearchResults {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -108,6 +120,9 @@ func SearchProjectWithin(ctx context.Context, root, query string, opts ProjectSe
 		pending = pending[1:]
 		err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
+				if path == start && scope.folder != "" {
+					return usertext.InputError(fmt.Sprintf("Cannot read the search folder %q.", scope.folder))
+				}
 				return nil
 			}
 			if err := ctx.Err(); err != nil {
@@ -117,9 +132,16 @@ func SearchProjectWithin(ctx context.Context, root, query string, opts ProjectSe
 				if path == dir {
 					return nil
 				}
-				if !shouldSkipDir(entry.Name(), opts.IncludeHidden) {
-					pending = append(pending, path)
+				if shouldSkipDir(entry.Name(), opts.IncludeHidden) {
+					return fs.SkipDir
 				}
+				if scope.paths {
+					rel, err := filepath.Rel(absRoot, path)
+					if err != nil || !scope.mayDescend(filepath.ToSlash(rel)) {
+						return fs.SkipDir
+					}
+				}
+				pending = append(pending, path)
 				return fs.SkipDir
 			}
 			if !entry.Type().IsRegular() {
@@ -132,7 +154,11 @@ func SearchProjectWithin(ctx context.Context, root, query string, opts ProjectSe
 			if relErr != nil {
 				return nil
 			}
-			file := ProjectFile{Path: path, Rel: filepath.ToSlash(rel)}
+			rel = filepath.ToSlash(rel)
+			if _, matched := scope.matchFile(rel); !matched {
+				return nil
+			}
+			file := ProjectFile{Path: path, Rel: rel}
 			if opts.NamesOnly {
 				return search.file(ctx, file)
 			}
@@ -155,6 +181,10 @@ func SearchProjectWithin(ctx context.Context, root, query string, opts ProjectSe
 // enumerated and loaded in walk order, such as the workspace text index.
 // The results and their order are those of SearchProject on the same files.
 func SearchProjectFiles(ctx context.Context, files []ProjectFile, query string, opts ProjectSearchOptions) ([]ProjectSearchMatch, error) {
+	scope, err := compileProjectScope(opts)
+	if err != nil {
+		return nil, err
+	}
 	if query == "" {
 		return nil, nil
 	}
@@ -162,25 +192,41 @@ func SearchProjectFiles(ctx context.Context, files []ProjectFile, query string, 
 	if err != nil {
 		return nil, err
 	}
+	// The catalog knows which folders have entries but not whether an
+	// absent folder is empty. Check that as we filter, without a second scan.
+	folderSeen := scope.prefix == ""
+	accepts := func(rel string) bool {
+		inside, matched := scope.matchFile(rel)
+		folderSeen = folderSeen || inside
+		return matched
+	}
 	// Keep the caller's catalog immutable. Name-only discovery already ranks
 	// all candidates before cutting the list, so it needs no traversal index.
 	var order []int
 	if !opts.NamesOnly {
-		order = make([]int, len(files))
+		order = make([]int, 0, len(files))
 		for i := range files {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			order[i] = i
+			if accepts(files[i].Rel) {
+				order = append(order, i)
+			}
 		}
 		textsearch.SortTree(order, func(i int) int { return textsearch.PathDepth(files[order[i]].Rel) }, nil)
 	}
-	for i := range files {
+	count := len(files)
+	if order != nil {
+		count = len(order)
+	}
+	for i := range count {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		if order != nil {
 			i = order[i]
+		} else if !accepts(files[i].Rel) {
+			continue
 		}
 		file := files[i]
 		if file.Text == nil && !file.Large && !file.Binary && !file.Unreadable && !opts.NamesOnly {
@@ -192,6 +238,9 @@ func SearchProjectFiles(ctx context.Context, files []ProjectFile, query string, 
 			}
 			return nil, err
 		}
+	}
+	if !folderSeen {
+		return nil, usertext.InputError(fmt.Sprintf("No files are listed in folder %q.", scope.folder))
 	}
 	return search.finish()
 }

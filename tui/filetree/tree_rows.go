@@ -12,10 +12,15 @@ import (
 	"crude/types/insight"
 )
 
+// iconColumns are the columns from an icon to its name with an icon font: a
+// folder is wider than most file icons.
+const iconColumns = 3
+
 // PaintConfig holds tree paint options from the active theme.
 type PaintConfig struct {
 	RegularWeight   bool // the picker distinguishes folders and selection by ink and background
 	PlainRoot       bool // omit the branch to a hidden root in a folder picker
+	Inset           int  // blank cells of the row before its first line
 	IndentWidth     int
 	IndentBaseDepth int // offscreen common ancestry already named by the breadcrumb
 	ShowIcons       bool
@@ -79,7 +84,7 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 			return
 		}
 		y := oy + rowY
-		x := ox
+		x := ox + cfg.Inset
 		bg := cell.NoColor
 		if cfg.BackgroundSet {
 			bg = cfg.Background
@@ -168,7 +173,7 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 			if icons != nil && icons.UseNerdFont {
 				indicator = icons.ResolveIcon(node.Name, true, node.IsSymlink, expanded).Icon
 			}
-			x = buf.WriteString(x, y, indicator, tokens.TreeDirFg(), bg, 0)
+			x = buf.WriteString(x, y, indicator, tokens.TreeDirIcon(), bg, 0)
 			buf.Set(x, y, cell.NewCell(' ', cell.NoColor, bg, 0))
 			x++
 		}
@@ -187,9 +192,13 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 					ui.PaintIcon(buf, x, y, iconRes.Icon, iconFG, bg, true, false)
 					x += ui.PhoneLabelCol - ui.PhoneMargin
 				} else {
-					x = buf.WriteString(x, y, iconRes.Icon, iconFG, bg, 0)
-					buf.Set(x, y, cell.NewCell(' ', cell.NoColor, bg, 0))
-					x++
+					end := buf.WriteString(x, y, iconRes.Icon, iconFG, bg, 0) + 1
+					if icons.UseNerdFont {
+						end = x + iconColumns // the names of files and folders start together
+					}
+					for x = end - 1; x < end; x++ {
+						buf.Set(x, y, cell.NewCell(' ', cell.NoColor, bg, 0))
+					}
 				}
 			}
 		}
@@ -208,7 +217,7 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 		}
 		indicators := make([]indicatorSegment, 0, 5)
 		if node.Selected {
-			indicators = append(indicators, indicatorSegment{text: ui.CheckIcon.ForFont(tokens.NerdFont()), fg: tokens.Color(ui.ColorAccent)})
+			indicators = append(indicators, indicatorSegment{text: ui.CheckIcon.ForFont(tokens.NerdFont()), fg: tokens.Color(ui.ColorAccent2)})
 		}
 		if node.Loading {
 			indicators = append(indicators, indicatorSegment{text: "…", fg: tokens.Color(ui.ColorMuted)})
@@ -274,7 +283,6 @@ func NewTreeRowPainter(model *Model, icons *IconResolver, cfg PaintConfig) ui.Tr
 			// from a file, and a finger leaves no cursor.
 		case node.IsDir:
 			nameFG = tokens.TreeDirFg()
-			nameAttr = cell.AttrBold
 		case node.IsSymlink:
 			nameFG = tokens.TreeSymlinkFg()
 		}
@@ -376,23 +384,13 @@ type HeaderMark struct {
 	FG   cell.Color
 }
 
-// HeaderMarks returns the aggregated git letter and diagnostic counts that
-// used to paint on the workspace root row. The explorer search badge uses
-// the same glyphs and colors.
+// HeaderMarks returns the diagnostic counts of the workspace. The Git status of
+// the root is not one: a lone letter beside the search names no file.
 func HeaderMarks(root *TreeNode, cfg PaintConfig, tokens *ui.TokenSet) []HeaderMark {
 	if root == nil || tokens == nil {
 		return nil
 	}
 	var marks []HeaderMark
-	if cfg.ShowGitStatus {
-		git := root.GitStatus
-		if git == GitNone {
-			git = root.AggregateStatus
-		}
-		if s := StatusString(git); s != "" {
-			marks = append(marks, HeaderMark{Text: s, FG: gitColor(tokens, git)})
-		}
-	}
 	if cfg.ShowDiagnostics && root.DiagnosticCount > 0 {
 		if root.DiagErrors > 0 {
 			marks = append(marks, HeaderMark{Text: ui.DiagnosticCount(insight.DiagError, root.DiagErrors, tokens.NerdFont()), FG: tokens.TreeDiagError()})

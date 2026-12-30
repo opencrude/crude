@@ -332,7 +332,7 @@ func TestScreenRailShowsAnswerStateAndSelectsQuestions(t *testing.T) {
 		t.Fatalf("after option commit index=%d answer=%q", screen.Current(), screen.Answer(0))
 	}
 	railItems := screen.railRows.Items()
-	if len(railItems) != 3 || railItems[0].Icon != ui.CheckIcon.ForFont(screen.tokens.NerdFont()) || railItems[2].Icon != (ui.ActionIcon{Text: "-", Nerd: "\uf10c"}).ForFont(screen.tokens.NerdFont()) {
+	if len(railItems) != 2 || railItems[0].Icon != ui.CheckIcon.ForFont(screen.tokens.NerdFont()) || railItems[1].Icon != (ui.ActionIcon{Text: "-", Nerd: "\uf10c"}).ForFont(screen.tokens.NerdFont()) {
 		t.Fatalf("rail icons after answering: %+v", railItems)
 	}
 	// The rail indexes questions only; review is reached through the actions,
@@ -363,7 +363,7 @@ func TestScreenPaintsAcrossThemesAndSizes(t *testing.T) {
 			host.Resize(size.W, size.H)
 			buf := surface.NewCellBuffer(size.W, size.H)
 			host.Paint(buf)
-			if !bufferContains(buf, "Question") {
+			if !bufferContains(buf, "Choose a deployment") {
 				t.Fatalf("question did not paint at %#v", size)
 			}
 			if bufferContains(buf, "▾") || bufferContains(buf, "▴") {
@@ -375,7 +375,7 @@ func TestScreenPaintsAcrossThemesAndSizes(t *testing.T) {
 
 func TestScreenEscapeReturnsToRailAndRailEscapeCancels(t *testing.T) {
 	screen := New(theme.DefaultDark())
-	screen.Reset(`[{"question":"Continue?","options":["yes","no"]}]`)
+	screen.Reset(`[{"question":"Continue?","options":["yes","no"]},{"question":"Why?"}]`)
 	host := newTestHost(t, screen)
 	host.Focus(OptionsID)
 
@@ -400,7 +400,7 @@ func TestScreenEscapeReturnsToRailAndRailEscapeCancels(t *testing.T) {
 
 func TestScreenEscapeClimbsLadderFromWriteIn(t *testing.T) {
 	screen := New(theme.DefaultDark())
-	screen.Reset(`[{"question":"Pick or write","options":["alpha"],"multiple":true}]`)
+	screen.Reset(`[{"question":"Pick or write","options":["alpha"],"multiple":true},{"question":"Why?"}]`)
 	host := newTestHost(t, screen)
 	host.Focus(InputID)
 
@@ -441,7 +441,7 @@ func TestScreenEscapeClimbsLadderFromWriteIn(t *testing.T) {
 
 func TestScreenTextOnlyEscapeLandsOnRailDirectly(t *testing.T) {
 	screen := New(theme.DefaultDark())
-	screen.Reset(`[{"question":"Just type"}]`)
+	screen.Reset(`[{"question":"Just type"},{"question":"Why?"}]`)
 	host := newTestHost(t, screen)
 	host.Focus(InputID)
 

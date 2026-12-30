@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"strings"
+
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
@@ -27,6 +29,9 @@ type Label struct {
 	keyHint bool
 	lines   []string
 }
+
+// ColorRole is the ink of the label (SetColorRole).
+func (l *Label) ColorRole() SemanticColor { return l.colorRole }
 
 // NewLabel creates a label with theme foreground.
 func NewLabel(id ComponentID, text string, th *theme.Theme) *Label {
@@ -82,11 +87,8 @@ func (l *Label) Measure(ctx LayoutContext, cs Constraints) Size {
 	if l.keyHint && ctx.Touch {
 		return cs.ClampSize(Size{})
 	}
-	w := rendering.VisibleWidth(l.text)
-	if w < 1 {
-		w = 0
-	}
-	if l.wrap && cs.MaxW > 0 && w > cs.MaxW {
+	w := max(0, rendering.VisibleWidth(l.text))
+	if l.wrap && cs.MaxW > 0 && l.breaks(cs.MaxW) {
 		lines := wrapDetailLines(l.text, cs.MaxW, l.maxLines)
 		widest := 0
 		for _, line := range lines {
@@ -97,6 +99,11 @@ func (l *Label) Measure(ctx LayoutContext, cs Constraints) Size {
 	return cs.ClampSize(Size{W: w, H: 1})
 }
 
+// breaks reports that the text takes more than one line at width.
+func (l *Label) breaks(width int) bool {
+	return strings.Contains(l.text, "\n") || rendering.VisibleWidth(l.text) > width
+}
+
 // Layout stores bounds.
 func (l *Label) Layout(ctx LayoutContext, r Rect) {
 	if l.keyHint && ctx.Touch {
@@ -104,7 +111,7 @@ func (l *Label) Layout(ctx LayoutContext, r Rect) {
 	}
 	l.SetBounds(r)
 	l.lines = l.lines[:0]
-	if l.wrap && r.W > 0 && rendering.VisibleWidth(l.text) > r.W {
+	if l.wrap && r.W > 0 && l.breaks(r.W) {
 		l.lines = wrapDetailLines(l.text, r.W, l.maxLines)
 	}
 }

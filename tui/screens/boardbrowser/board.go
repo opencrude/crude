@@ -115,7 +115,6 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tabs.SetTokens(tokens)
 	s.filter.SetTokens(tokens)
 	s.filter.SetPrompt(ui.SearchGlyphEnd(tokens))
-	s.filter.SetPromptColor(tokens.Color(ui.ColorAccent))
 	s.table.SetTokens(tokens)
 	s.detail.SetTokens(tokens)
 	s.bar.SetTokens(tokens)

@@ -127,7 +127,7 @@ func (m *App) treeNamePrompt(kind ui.TextPromptKind, title, detail, initial, val
 // shows it in the tree and opens it.
 func (m *App) startNewFileInTree(dir string) {
 	target := func(name string) string { return filepath.Join(dir, name) }
-	m.treeNamePrompt(ui.TextPromptNewFile, "New file", "in "+dir, "", "", nil,
+	m.treeNamePrompt(ui.TextPromptNewFile, "New file", "In "+m.treeRel(dir), "", "", nil,
 		func(name string) []string { return []string{target(name)} },
 		func(owner shellport.Workspace, name string) fileops.ResultMsg { return owner.CreateFile(target(name)) },
 		func(name string) tea.Cmd {
@@ -145,7 +145,7 @@ func (m *App) startNewFileInTree(dir string) {
 // shows it in the tree.
 func (m *App) startNewFolderInTree(dir string) {
 	target := func(name string) string { return filepath.Join(dir, name) }
-	m.treeNamePrompt(ui.TextPromptNewFolder, "New folder", "in "+dir, "", "", nil,
+	m.treeNamePrompt(ui.TextPromptNewFolder, "New folder", "In "+m.treeRel(dir), "", "", nil,
 		func(name string) []string { return []string{target(name)} },
 		func(owner shellport.Workspace, name string) fileops.ResultMsg {
 			return owner.CreateFolder(target(name))
@@ -163,7 +163,7 @@ func (m *App) startRenameInTree(path string) {
 	}
 	base := filepath.Base(path)
 	target := func(name string) string { return filepath.Join(filepath.Dir(path), name) }
-	m.treeNamePrompt(ui.TextPromptRename, "Rename", path, base, "", func(name string) error {
+	m.treeNamePrompt(ui.TextPromptRename, "Rename", m.treeRel(path), base, "", func(name string) error {
 		if name == base {
 			return usertext.InputError("The name is the same.")
 		}
@@ -310,7 +310,7 @@ func (m *App) startDeleteInTree(path string) {
 		wm.WithFocusable(true),
 		wm.WithClickOutside(wm.ClickOutsideIgnore),
 	)
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	m.overlayHost.Open(ui.OverlayTreeDelete, fw, ui.ModalDialogPolicy(), func() {
 		m.tree.deletePending = ""
 	})
@@ -356,7 +356,7 @@ func (m *App) mountTextPrompt(st *ui.TextPromptState) {
 		wm.WithFocusable(true),
 		wm.WithClickOutside(wm.ClickOutsideIgnore),
 	)
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	m.overlayHost.Open(ui.OverlayTextPrompt, fw, ui.ModalDialogPolicy(), func() {
 		m.TextPrompt = nil
 	})
@@ -364,7 +364,8 @@ func (m *App) mountTextPrompt(st *ui.TextPromptState) {
 }
 
 // handleTextPromptInput routes a key or bracketed paste to the text prompt.
-// Enter submits and Esc cancels (after dropping a selection); everything else
+// Enter submits and Esc cancels at once, also when the prompt selected its first
+// value. Everything else
 // edits the name through the shared TextField contract, whose field is bound
 // to the prompt's TextEdit.
 func (m *App) handleTextPromptInput(input tea.Msg) tea.Cmd {
@@ -375,9 +376,6 @@ func (m *App) handleTextPromptInput(input tea.Msg) tea.Cmd {
 	if msg, ok := input.(tea.KeyPressMsg); ok {
 		switch msg.Code {
 		case tea.KeyEsc:
-			if st.Edit.HasSelection() {
-				break
-			}
 			if st.OnCancel != nil {
 				st.OnCancel()
 			}

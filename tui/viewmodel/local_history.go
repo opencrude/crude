@@ -211,7 +211,7 @@ func (m *App) restoreScreen() *historyscreen.Screen {
 	screen := historyscreen.New(m.Theme)
 	m.history.screen = screen
 	win := m.newRestoreWindow(screen)
-	wm.CenterOnScreen(win, m.width, m.height)
+	m.placeWindow(win)
 	m.overlayHost.Open(ui.OverlayLocalHistory, win, ui.ModalDialogPolicy(), func() {
 		m.closeHistorySafetyView()
 		m.history.screen = nil

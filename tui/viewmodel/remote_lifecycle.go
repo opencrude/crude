@@ -364,6 +364,12 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 		}
 	}
 	m.runDetachedAsyncCmd(m.placeCarriedDraft())
+	if text := msg.newAgent.first; text != "" {
+		if m.launcher.screen != nil && m.launcher.screen.Prompt() == text {
+			m.launcher.screen.SetPrompt("")
+		}
+		m.runDetachedAsyncCmd(m.submitFirstInput(msg.result.OrchID, provider.InputWithRefs(text, nil)))
+	}
 	if msg.newAgent.incognito {
 		m.reportIncognito()
 	}

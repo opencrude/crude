@@ -34,6 +34,9 @@ func (s *scopeStrip) add(id ui.ComponentID, label, action string) *scopeFilter {
 	filter.SetChip(true)
 	onPage(filter)
 	s.filters = append(s.filters, filter)
+	for i, part := range s.filters {
+		part.SetTrackPart(i == 0, i == len(s.filters)-1)
+	}
 	return filter
 }
 

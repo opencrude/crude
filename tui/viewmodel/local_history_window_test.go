@@ -20,6 +20,18 @@ import (
 	"crude/tui/wm"
 )
 
+// closePoint is a cell of the close mark of a laid out window.
+func closePoint(fw *wm.FloatingWindow) (int, int) {
+	content := fw.Content.(interface {
+		Host() *ui.Host
+		TitleChrome() wm.TitleChrome
+	})
+	content.Host().Resize(fw.Size())
+	content.Host().Layout()
+	x, y := fw.Position()
+	return x + content.TitleChrome().CloseX + 1, y + content.TitleChrome().Row
+}
+
 func TestLocalHistoryWindowUsesCanonicalFrameInteractions(t *testing.T) {
 	app := &App{Theme: theme.DefaultDark(), width: 120, height: 40}
 	fw := app.newRestoreWindow(historyscreen.New(app.Theme))
@@ -31,7 +43,7 @@ func TestLocalHistoryWindowUsesCanonicalFrameInteractions(t *testing.T) {
 	if edge := fw.HitTestEdge(10+w-1, 5+h-1); edge != wm.EdgeBottomRight {
 		t.Fatalf("bottom-right edge=%v", edge)
 	}
-	if !fw.IsOnCloseButton(10+w-2, 5) {
+	if !fw.IsOnCloseButton(closePoint(fw)) {
 		t.Fatal("close button has no WM hit region")
 	}
 }
@@ -55,8 +67,8 @@ func TestLocalHistoryWindowCloseAndResizeRouteThroughWindowManager(t *testing.T)
 	if grownW <= w || grownH <= h {
 		t.Fatalf("resize=%dx%d want larger than %dx%d", grownW, grownH, w, h)
 	}
-	x, y := fw.Position()
-	app.dispatchMouseClick(tea.MouseClickMsg{X: x + grownW - 2, Y: y, Button: tea.MouseLeft})
+	x, y := closePoint(fw)
+	app.dispatchMouseClick(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	if app.windowManager.Window(string(ui.OverlayLocalHistory)) != nil {
 		t.Fatal("close icon did not remove Local History overlay")
 	}

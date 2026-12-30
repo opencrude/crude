@@ -149,7 +149,7 @@ func MakeProjectMarkdown(width int, th *theme.Theme, label func(string) (string,
 	style.List.Margin = new(uint(0))
 	style.Table.Margin = new(uint(0))
 
-	return newMarkdownRenderer(ansi.Options{LinkLabel: label, WordWrap: max(1, width), Styles: style, BalanceTableColumns: true})
+	return newMarkdownRenderer(ansi.Options{ChromaFormatter: codeFormatter, LinkLabel: label, WordWrap: max(1, width), Styles: style, BalanceTableColumns: true})
 }
 
 // MarkdownImage is an image that a Markdown document names. Link is the

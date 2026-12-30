@@ -52,10 +52,10 @@ func (m *App) agentLabel(node *agentstate.Node) string {
 	label := m.agentName(node)
 	nerd := panelchrome.NerdFont(m.Theme)
 	if node != nil && m.drivenAgent(node.ID) {
-		label = ui.DrivenIcon.ForFont(nerd) + " " + label
+		label = ui.IconText(ui.DrivenIcon.ForFont(nerd), label)
 	}
 	if node != nil && m.incognitoAgent(node.ID) && label != "Errand" {
-		return ui.IncognitoIcon.ForFont(nerd) + " " + label
+		return ui.IconText(ui.IncognitoIcon.ForFont(nerd), label)
 	}
 	return label
 }

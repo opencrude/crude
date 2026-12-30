@@ -2,6 +2,7 @@ package theme
 
 import (
 	"crude/tui/cell"
+	"crude/types/setting"
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/styles"
 	"image/color"
@@ -11,7 +12,7 @@ import (
 // selection retain the application theme. Pinned Chroma data supplies the named
 // palettes; colors are adjusted toward readable ink on the actual editor fill.
 func SyntaxPalette(base *Theme, name string) *Theme {
-	if base == nil || name == "" {
+	if base == nil || name == "" || name == setting.SyntaxThemeAuto {
 		return base
 	}
 	bg := syntaxCellColor(base.Colors.Bg)

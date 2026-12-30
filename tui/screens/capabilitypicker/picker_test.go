@@ -82,8 +82,11 @@ func TestPickerPaintsCompactCardsWithSwitchesAndOneSettingsButton(t *testing.T) 
 	p := newHarness(t, pickerFixture(), 100, 30)
 	p.screen.SetSessionLabel("Jeff")
 	paint := p.paint()
-	if strings.Contains(paint, "MCPs") || !strings.Contains(strings.Split(paint, "\n")[1], "Skills · Jeff") || strings.TrimSpace(strings.Split(paint, "\n")[0]) != "" {
-		t.Fatalf("view needs its own padded heading and no tabs:\n%s", paint)
+	if note, _ := p.screen.WindowNote(); note != "Jeff" {
+		t.Fatalf("the window title names no session: %q", note)
+	}
+	if top, _, _ := strings.Cut(paint, "\n"); strings.Contains(paint, "MCPs") || !strings.Contains(top, "Search") {
+		t.Fatalf("the search is not the first row, or tabs are back:\n%s", paint)
 	}
 	for _, want := range []string{"Code review", "Project guide", "Reviews diffs for", "Off in Settings", "Automatic · All workspaces", "Install & manage", "╭", "╰"} {
 		if !strings.Contains(paint, want) {
@@ -245,7 +248,7 @@ func TestPickerFocusKeepsColorsAndCardsStayInBounds(t *testing.T) {
 			t.Fatal("focused card name is unreadable", x)
 		}
 	}
-	// Every cell outside cards, heading, search, scrollbar and footer stays blank.
+	// Every cell outside cards, rules, search, scrollbar and footer stays blank.
 	occupied := func(x, y int) bool {
 		for _, c := range p.screen.visible {
 			if b := c.Bounds(); !b.Empty() && b.Contains(x, y) {
@@ -335,20 +338,24 @@ func TestPickerEmptyStateGuidesWhereToStart(t *testing.T) {
 			t.Fatalf("MCP guide missing %q:\n%s", want, paint)
 		}
 	}
-	// The guide is a frame centred both ways within the list area.
+	// The guide has no frame of its own and is centred in the list area.
 	list := p.screen.list
 	rows := strings.Split(paint, "\n")
-	top, bottom, corner := -1, -1, -1
+	top, bottom := -1, -1
 	for y := list.Y; y < list.Y+list.H; y++ {
-		if index := strings.Index(rows[y], "╭"); index >= 0 && top < 0 {
-			top, corner = y, len([]rune(rows[y][:index]))
+		if strings.ContainsAny(rows[y], "╭╰│") {
+			t.Fatalf("the guide is a box inside the window:\n%s", paint)
 		}
-		if strings.Contains(rows[y], "╰") {
-			bottom = y
+		if strings.TrimSpace(rows[y]) == "" {
+			continue
 		}
+		if top < 0 {
+			top = y
+		}
+		bottom = y
 	}
 	above, below := top-list.Y, list.Y+list.H-1-bottom
-	if top < 0 || corner <= list.X || above-below > 1 || below-above > 1 {
+	if top < 0 || above-below > 1 || below-above > 1 {
 		t.Fatalf("guide is not centred (above %d, below %d):\n%s", above, below, paint)
 	}
 	p.screen.SetSnapshot(pickerFixture())

@@ -34,6 +34,7 @@ type RowPainter func(buf *surface.CellBuffer, x, y, width int, item VirtItem, lo
 type VirtualList struct {
 	Base
 	compact                bool
+	inset                  int // SetInset
 	items                  []VirtItem
 	marks                  RowMarks
 	context                string
@@ -49,9 +50,11 @@ type VirtualList struct {
 	bottomGravity          bool
 	pointerPolicy          PointerPolicy
 	noTextSelection        bool
-	selectionAnchorsScroll bool // when true, selection changes reveal rows (launcher/FIF)
-	revealSelection        bool // selection made before viewport geometry was available
-	opaqueRowFill          bool // ListRowColors pre-fill; chat turns this off
+	selectionAnchorsScroll bool          // when true, selection changes reveal rows (launcher/FIF)
+	revealSelection        bool          // selection made before viewport geometry was available
+	opaqueRowFill          bool          // ListRowColors pre-fill; chat turns this off
+	round                  SemanticColor // the surface around filled rows with round ends
+	roundSet               bool
 	// prefix[i] = starting row of item i; prefix[len] = total rows
 	prefix            []int
 	structureRevision uint64
@@ -70,6 +73,12 @@ func NewVirtualList(id ComponentID, tokens *TokenSet) *VirtualList {
 		opaqueRowFill:          true,
 	}
 }
+
+// SetInset keeps cols columns free on both sides of the rows' content. The fill
+// of a row still uses the whole width (List.SetInset).
+func (v *VirtualList) SetInset(cols int) { v.inset = cols }
+
+func (v *VirtualList) rowWidth() int { return max(0, v.Bounds().W-2*v.inset) }
 
 // SetTokens updates theme tokens.
 func (v *VirtualList) SetTokens(ts *TokenSet) { v.tokens = ts }
@@ -169,6 +178,10 @@ func (v *VirtualList) SetBottomGravity(gravity bool) { v.bottomGravity = gravity
 // Chat disables this so PadLR columns keep the shell background instead of
 // stacking PopupBg/Selection strips beside every message.
 func (v *VirtualList) SetOpaqueRowFill(fill bool) { v.opaqueRowFill = fill }
+
+// SetRoundRows gives the filled rows round ends on a surface, where their first
+// and last cells are blank.
+func (v *VirtualList) SetRoundRows(surface SemanticColor) { v.round, v.roundSet = surface, true }
 
 // BottomPadding returns trailing blank rows.
 func (v *VirtualList) BottomPadding() int { return v.bottomPadding }
@@ -288,6 +301,17 @@ func (v *VirtualList) ContentRowAt(row int) (int, bool) {
 	return abs, true
 }
 
+// RowAnchor is the first row of the selected item.
+func (v *VirtualList) RowAnchor() (Rect, bool) {
+	index := v.sel.Index()
+	for row := range v.Bounds().H {
+		if at, ok := v.ContentRowAt(row); ok && index >= 0 && v.itemAtRow(at) == index {
+			return Rect{X: v.inset + 1, Y: row, W: 1, H: 1}, true
+		}
+	}
+	return Rect{}, false
+}
+
 func (v *VirtualList) firstViewportRow() int {
 	offset := v.scroll.Offset()
 	if v.bottomGravity && offset == 0 {
@@ -388,6 +412,12 @@ func (v *VirtualList) paintRows(buf *surface.CellBuffer, originX, originY int, c
 	if r.Empty() || len(v.items) == 0 {
 		return
 	}
+	if v.roundSet {
+		defer roundRows(buf, Rect{X: originX + r.X, Y: originY + r.Y, W: r.W, H: r.H}, nil, v.tokens.Color(v.round), v.tokens)
+	}
+	if v.inset > 0 {
+		defer roundRows(buf, Rect{X: originX + r.X, Y: originY + r.Y, W: r.W, H: r.H}, v.scroll, v.tokens.Color(ColorPopupBg), v.tokens)
+	}
 	vh := v.scroll.Viewport()
 	first := v.firstViewportRow()
 	for row := range vh {
@@ -429,7 +459,9 @@ func (v *VirtualList) paintRows(buf *surface.CellBuffer, originX, originY int, c
 		if v.context != "" && v.rowID(idx) != "" {
 			g = v.RowGutters()
 		}
-		width := r.W - g.Left - g.Right
+		x += v.inset
+		rowW := v.rowWidth()
+		width := rowW - g.Left - g.Right
 		if v.rowPainter != nil {
 			v.rowPainter(buf, x+g.Left, y, width, item, localRow, st, ctx, v.tokens)
 		}
@@ -438,10 +470,10 @@ func (v *VirtualList) paintRows(buf *surface.CellBuffer, originX, originY int, c
 			if v.rowPainter != nil && !v.opaqueRowFill {
 				bg = buf.Get(x+g.Left, y).BG
 				FillRect(buf, x, y, Rect{W: g.Left, H: 1}, cell.BlankCell(bg))
-				FillRect(buf, x, y, Rect{X: r.W - g.Right, W: g.Right, H: 1}, cell.BlankCell(bg))
+				FillRect(buf, x, y, Rect{X: rowW - g.Right, W: g.Right, H: 1}, cell.BlankCell(bg))
 			}
 			if localRow == 0 {
-				g.Paint(buf, v.tokens, x, y, r.W, item.marked, idx == menuRow(ctx, v.sel.Index(), hover), bg)
+				g.Paint(buf, v.tokens, x, y, rowW, item.marked, idx == menuRow(ctx, v.sel.Index(), hover), bg)
 			}
 		}
 		if v.rowPainter != nil {
@@ -454,7 +486,7 @@ func (v *VirtualList) paintRows(buf *surface.CellBuffer, originX, originY int, c
 		}
 		prefix := ""
 		if item.Icon != "" {
-			prefix = item.Icon + " "
+			prefix = item.Icon + iconGap(v.tokens)
 		}
 		attr := cell.Attrs(0)
 		if idx == v.sel.Index() {
@@ -472,7 +504,7 @@ func (v *VirtualList) RowGutters() RowGutters {
 	if v.context == "" {
 		return RowGutters{}
 	}
-	return ResourceGutters(v.tokens, v.Bounds().W, true, &v.marks, v.compact)
+	return ResourceGutters(v.tokens, v.rowWidth(), true, &v.marks, v.compact)
 }
 
 // SetRowActions enables group operations for stable, variable-height resources.
@@ -516,7 +548,8 @@ func (v *VirtualList) HandleGroup(ctx EventContext, evt Event) (EventResult, boo
 		return v.itemAtRow(abs)
 	}
 	g := v.RowGutters()
-	return RowGroup[VirtItem]{Marks: &v.marks, Rows: v.items, Key: v.rowID, At: at, Select: v.SelectIndex, Index: v.sel.Index(), Action: v.context, Width: v.Bounds().W, Gutters: g}.Handle(ctx, evt)
+	ctx.LocalX -= v.inset
+	return RowGroup[VirtItem]{Marks: &v.marks, Rows: v.items, Key: v.rowID, At: at, Select: v.SelectIndex, Index: v.sel.Index(), Action: v.context, Width: v.rowWidth(), Gutters: g}.Handle(ctx, evt)
 }
 
 // ExtendGroup applies Shift navigation to the current resource cursor.

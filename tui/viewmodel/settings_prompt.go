@@ -135,7 +135,7 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 		wm.WithDecoration(false), wm.WithMovable(true), wm.WithResizable(false),
 		wm.WithClosable(false), wm.WithModal(true), wm.WithFocusable(true),
 		wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	if m.rootHost != nil {
 		m.rootHost.CancelPointerCapture()
 	}

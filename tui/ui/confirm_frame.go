@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	"crude/tui/cell"
+	"crude/tui/surface"
 	"crude/tui/theme"
 )
 
@@ -131,21 +132,21 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 	// Every color is a role: the frame fills the dialog and the host's
 	// tokens resolve the text, so a theme switch recolors an open dialog.
 	tokens := NewTokenSet(th)
-	accent := ColorPopupTitle
+	accent, sign := ColorPopupTitle, ColorAccent2
 	switch spec.Severity {
 	case ConfirmPromptDanger:
-		accent = ColorError
+		accent, sign = ColorError, ColorError
 	case ConfirmPromptWarning:
-		accent = ColorWarning
+		accent, sign = ColorWarning, ColorWarning
 	}
 
-	// Body rows: question, optional detail, buttons, keyboard hint. Text
-	// wraps at the dialog's width, so a phone sheet reflows it too.
+	// The question leads, with the sign of its severity before it. What it
+	// means stands below it on the same column, and the answers at the end.
+	// Text wraps at the dialog's width, so a phone sheet reflows it too.
 	question := dialogLabel(th, "confirm/question", spec.Question, ColorFg, cell.AttrBold)
 	question.SetWrap(true, 0)
 	bodyChildren := []Component{question}
 	if strings.TrimSpace(spec.Detail) != "" || spec.DetailRows != nil {
-		bodyChildren = append(bodyChildren, dialogLabel(th, "confirm/sp1", " ", ColorFg, 0))
 		if spec.DetailRows != nil {
 			// Literal rows, for example paths with repeated spaces.
 			for i, line := range spec.DetailRows {
@@ -180,24 +181,12 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 		btns[i] = btn
 	}
 	actions := NewButtonGroup(NewID(RootID, "confirm/actions"), 2, btns...)
-	actions.SetReserve(2) // the dialog's buttons wrap two columns before its edge
-	bodyChildren = append(bodyChildren, actions)
+	actions.SetAlignEnd(true)
 
-	// Standard hint: navigation is uniform across every dialog in the app.
-	hint := "←→ switch · enter confirm · esc cancel"
-	if spec.Option != nil {
-		hint = "Tab move · Space toggle · Enter confirm · Esc cancel"
-	} else if spec.Width < 48 {
-		hint = "←→ move · Enter OK · Esc back"
+	body := newDialogBody(NewID(RootID, "confirm/body"), spec.Severity.Icon(tokens.NerdFont()), sign, tokens, bodyChildren, actions)
+	if spec.Width >= 48 {
+		spec.Width += dialogIconColumns // the sign has its own column
 	}
-	if spec.Progress != nil && len(spec.Buttons) == 1 {
-		hint = "Esc · " + spec.Buttons[0].Label
-	}
-	hintLabel := dialogLabel(th, "confirm/hint", hint, ColorMuted, cell.AttrItalic)
-	hintLabel.SetKeyHint(true)
-	bodyChildren = append(bodyChildren, hintLabel)
-
-	body := NewStack(NewID(RootID, "confirm/body"), Vertical, 0, bodyChildren...)
 	// The frame is the body plus its title row and borders. The content is
 	// the dialog width less borders and padding.
 	contentH := body.Measure(LayoutContext{Theme: th}, Constraints{MaxW: max(1, spec.Width-6), MaxH: 1 << 12}).H
@@ -209,11 +198,139 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 	frame.SetBorderAccent(accent)
 	frame.SetClosable(false)
 	frame.SetContent(body)
+	frame.quietTitle = true
 
 	cw := NewComponentWidget(th, frame, spec.Width, h)
 	cw.Focus(ConfirmButtonID(spec.FocusedIndex))
 	return cw
 }
+
+// dialogIconColumns is the column of a dialog's sign, with the gap after it.
+const dialogIconColumns = 3
+
+// dialogBody is the content of a dialog: a sign in a column of its own, the
+// text beside it and the answers below, over the whole width. A phone and a
+// narrow dialog give the text the whole width, and the sheet of a phone shows
+// the sign in its title row.
+type dialogBody struct {
+	Base
+	icon    string
+	role    SemanticColor
+	tokens  *TokenSet
+	text    *Stack
+	actions *ButtonGroup
+	inset   int
+}
+
+func newDialogBody(id ComponentID, icon string, role SemanticColor, tokens *TokenSet, text []Component, actions *ButtonGroup) *dialogBody {
+	return &dialogBody{Base: NewBase(id), icon: icon, role: role, tokens: tokens, actions: actions,
+		text: NewStack(NewID(id, "text"), Vertical, 0, text...)}
+}
+
+func (b *dialogBody) Children() []Component {
+	if b.actions == nil {
+		return []Component{b.text}
+	}
+	return []Component{b.text, b.actions}
+}
+
+func (b *dialogBody) insetAt(ctx LayoutContext, width int) int {
+	if b.icon == "" || ctx.Touch || width < 48-6+dialogIconColumns {
+		return 0
+	}
+	return dialogIconColumns
+}
+
+func (b *dialogBody) Measure(ctx LayoutContext, cs Constraints) Size {
+	text := b.text.Measure(ctx, Constraints{MaxW: max(1, cs.MaxW-b.insetAt(ctx, cs.MaxW)), MaxH: cs.MaxH})
+	h := text.H
+	if b.actions != nil {
+		h += b.actions.Measure(ctx, Constraints{MaxW: cs.MaxW, MaxH: cs.MaxH}).H
+	}
+	return cs.ClampSize(Size{W: cs.MaxW, H: h})
+}
+
+func (b *dialogBody) Layout(ctx LayoutContext, r Rect) {
+	b.SetBounds(r)
+	b.inset = b.insetAt(ctx, r.W)
+	h := 0
+	if b.actions != nil {
+		h = min(r.H, b.actions.Measure(ctx, Constraints{MaxW: r.W, MaxH: r.H}).H)
+		b.actions.Layout(ctx, Rect{Y: r.H - h, W: r.W, H: h})
+	}
+	b.text.Layout(ctx, Rect{X: b.inset, W: max(0, r.W-b.inset), H: r.H - h})
+}
+
+func (b *dialogBody) Paint(buf *surface.CellBuffer, ox, oy int, _ PaintContext) {
+	if b.inset == 0 {
+		return
+	}
+	r := b.Bounds()
+	// The icon font draws over the next column, in the color of that cell.
+	buf.WriteString(ox+r.X, oy+r.Y, IconText(b.icon, ""), b.tokens.Color(b.role), b.tokens.Color(ColorPopupBg), cell.AttrBold)
+}
+
+func (b *dialogBody) SetTokens(tokens *TokenSet) { b.tokens = tokens }
+
+func (b *dialogBody) Handle(EventContext, Event) EventResult { return EventResult{} }
+
+func (b *dialogBody) Semantics() Semantics { return Semantics{Role: RoleGroup} }
+
+// DialogHead is the first line of a dialog: its sign, and what it is about in
+// strong text beside it. The text below it starts at Inset.
+type DialogHead struct {
+	Base
+	icon, title string
+	role        SemanticColor
+	tokens      *TokenSet
+}
+
+// NewDialogHead creates the head of a dialog.
+func NewDialogHead(id ComponentID, icon string, role SemanticColor, title string, tokens *TokenSet) *DialogHead {
+	return &DialogHead{Base: NewBase(id), icon: icon, role: role, title: title, tokens: tokens}
+}
+
+// Inset is the column where the text of a dialog of this width starts.
+func (h *DialogHead) Inset(ctx LayoutContext, width int) int {
+	if h.icon == "" || ctx.Touch || width < 48-6 {
+		return 0
+	}
+	return dialogIconColumns
+}
+
+// Measure is the rows of the title. The sheet of a phone has a title of its own.
+func (h *DialogHead) Measure(ctx LayoutContext, cs Constraints) Size {
+	if ctx.Touch {
+		return Size{}
+	}
+	return cs.ClampSize(Size{W: cs.MaxW, H: len(WrapText(h.title, cs.MaxW-h.Inset(ctx, cs.MaxW)))})
+}
+
+// Layout implements Component.
+func (h *DialogHead) Layout(_ LayoutContext, r Rect) { h.SetBounds(r) }
+
+// Paint writes the title beside the sign of the severity.
+func (h *DialogHead) Paint(buf *surface.CellBuffer, ox, oy int, _ PaintContext) {
+	r := h.Bounds()
+	if r.Empty() {
+		return
+	}
+	inset, bg := h.Inset(LayoutContext{}, r.W), h.tokens.Color(ColorPopupBg)
+	if inset > 0 {
+		buf.WriteString(ox+r.X, oy+r.Y, IconText(h.icon, ""), h.tokens.Color(h.role), bg, cell.AttrBold)
+	}
+	for i, line := range WrapText(h.title, r.W-inset) {
+		if i < r.H {
+			buf.WriteString(ox+r.X+inset, oy+r.Y+i, line, h.tokens.Color(ColorFg), bg, cell.AttrBold)
+		}
+	}
+}
+
+// Handle implements Component: a title takes no input.
+func (h *DialogHead) Handle(EventContext, Event) EventResult { return EventResult{} }
+
+// Semantics implements Component.
+func (h *DialogHead) Semantics() Semantics { return Semantics{Role: RoleLabel, Label: h.title} }
 
 // wrapDetailLines wraps detail text to width, preserving explicit newlines;
 // empty/blank detail yields nil. Path-like tokens without spaces break after

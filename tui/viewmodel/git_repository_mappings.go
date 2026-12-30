@@ -5,8 +5,6 @@ import (
 	"maps"
 	"slices"
 
-	tea "charm.land/bubbletea/v2"
-
 	"crude/tui/ui"
 	"crude/types/setting"
 )
@@ -46,7 +44,7 @@ func (m *App) gitRepositoryMappingItems(root string) []ui.ContextMenuItem {
 					choices = append(choices, ui.ContextMenuItem{Label: m.gitGroupRootLabel(key), Detail: key, Action: func() { save(key, false) }})
 				}
 			}
-			m.openContextMenuState(tea.Mouse{X: m.width / 2, Y: m.shellTopRow()}, &ui.ContextMenuState{Title: "Include repository", SearchPlaceholder: "Find an excluded repository", Sections: []ui.ContextMenuSection{{Searchable: true, Items: choices}, {Items: []ui.ContextMenuItem{{Label: "Cancel"}}}}})
+			m.openMenuFor(ui.Rect{}, &ui.ContextMenuState{Title: "Include repository", SearchPlaceholder: "Find an excluded repository", Sections: []ui.ContextMenuSection{{Searchable: true, Items: choices}}})
 		}})
 	}
 	return items

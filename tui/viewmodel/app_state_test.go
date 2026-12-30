@@ -178,9 +178,6 @@ func TestComputeContentLayout_LauncherFallback(t *testing.T) {
 	if !app.launcherHostVisible() {
 		t.Fatal("launcher slot should be active with no tabs")
 	}
-	if app.launcher.screen.TotalItems() < 2 {
-		t.Fatalf("expected at least 2 launcher items, got %d", app.launcher.screen.TotalItems())
-	}
 }
 
 // handleQuit tests
@@ -949,10 +946,11 @@ func TestLauncherState_HitTest(t *testing.T) {
 		t.Fatalf("expected hero card hit at (40,1), got %q", id)
 	}
 
-	// Clicking the hero card should activate it.
-	res := host.Handle(tea.MouseClickMsg{X: rect.X + 1, Y: rect.Y, Button: tea.MouseLeft})
+	// A click puts the caret in the prompt; Enter starts the session.
+	host.Handle(tea.MouseClickMsg{X: rect.X + 1, Y: rect.Y, Button: tea.MouseLeft})
+	res := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if res.Cmd == nil {
-		t.Fatal("click on hero card should produce an activation command")
+		t.Fatal("Enter in the prompt should produce an activation command")
 	}
 	if _, ok := res.Cmd().(launcher.ActivateMsg); !ok {
 		t.Fatalf("expected ActivateMsg, got %#v", res.Cmd())

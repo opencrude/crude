@@ -101,7 +101,7 @@ func newTheme(c Colors) *Theme {
 	}
 
 	treeStyles := TreeStyles{
-		DirStyle:          lipgloss.NewStyle().Foreground(c.Tree.DirFg).Bold(true),
+		DirStyle:          lipgloss.NewStyle().Foreground(c.Tree.DirFg),
 		FileStyle:         lipgloss.NewStyle().Foreground(c.Tree.FileFg),
 		SelectedStyle:     lipgloss.NewStyle().Foreground(c.Tree.SelectedFg).Background(c.Tree.SelectedBg),
 		CursorStyle:       lipgloss.NewStyle().Foreground(c.Tree.CursorFg).Background(c.Tree.CursorBg),

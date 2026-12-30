@@ -71,7 +71,7 @@ func (m *App) openGitControlMenu(id ui.ComponentID, menu *ui.ContextMenuState) t
 	if rect, ok := m.screenRectOf(id); ok && !rect.Empty() {
 		return m.openMenuFor(rect, menu)
 	}
-	return m.openContextMenuState(m.gitMenuAnchor(), menu)
+	return m.openMenuFor(ui.Rect{}, menu)
 }
 
 func (m *App) readGitCommitMessages(target gitRefTarget, hash string) tea.Cmd {

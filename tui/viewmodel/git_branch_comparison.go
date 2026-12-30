@@ -109,7 +109,7 @@ func (m *App) applyGitBranchComparison(msg gitBranchComparisonMsg) {
 	if !disk {
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "Commit history", Items: history})
 	}
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-26), Y: m.shellTopRow()}, menu)
+	m.openMenuFor(ui.Rect{}, menu)
 }
 
 func (m *App) openGitRevisionFile(root, versions string, file gitrepo.RevisionFile) tea.Cmd {

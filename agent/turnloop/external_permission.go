@@ -330,7 +330,7 @@ func (t *ExternalTurn) fileAction(action *externalAction, kind string, input jso
 	action.call.Function = provider.FunctionCall{Name: tool, Arguments: string(encoded)}
 	action.params, action.operation, action.target = params, operation, strings.Join(paths, ", ")
 	action.risk, action.reason = safety.RiskProjectWrite, t.agentName()+" changes files on disk"
-	action.question = fmt.Sprintf("Allow this %s operation on %s?", operation, action.target)
+	action.question = fileQuestion(t.agentName(), operation, action.target)
 	action.singleWrite = len(paths) == 1 && kind != "move"
 }
 
@@ -582,4 +582,16 @@ func (t *ExternalTurn) accountID() string {
 		return t.Agent.Provider.AccountID
 	}
 	return ""
+}
+
+// fileQuestion asks a person about one change of a file, in the words that a
+// person has for it.
+func fileQuestion(who, operation, target string) string {
+	verb, known := map[string]string{
+		"Create": "create", "Update": "change", "Delete": "delete", "Move": "move", "Rename": "rename",
+	}[operation]
+	if !known {
+		return fmt.Sprintf("Allow this %s operation on %s?", operation, target)
+	}
+	return fmt.Sprintf("Let %s %s %s?", who, verb, target)
 }

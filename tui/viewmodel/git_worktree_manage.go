@@ -22,7 +22,7 @@ type gitWorktreeManageReviewMsg struct {
 }
 
 func (m *App) gitWorktreeManageRow(target gitRefTarget, tree gitrepo.Worktree, label string) ui.ContextMenuItem {
-	row := ui.ContextMenuItem{Label: label, Detail: gitRefStashSubject(tree.Path), Disabled: true}
+	row := ui.ContextMenuItem{Label: label, Detail: gitRefStashSubject(ui.ShortPath(tree.Path)), Disabled: true}
 	port, ok := m.ws.(shellport.GitWorktreeManagement)
 	if !ok || tree.Bare || tree.Path == target.root || tree.Prunable && (tree.Locked || tree.Detached || tree.Branch == "") {
 		return row

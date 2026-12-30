@@ -27,7 +27,7 @@ var formats = [...]formatCommand{
 	{"bold", "Bold", "\uf032", "B", 'b', mdsyntax.Strong, "**"},
 	{"italic", "Italic", "\uf033", "I", 'e', mdsyntax.Emphasis, "*"},
 	{"strike", "Strikethrough", "\uf0cc", "S", 's', mdsyntax.Strikethrough, "~~"},
-	{"code", "Inline code", "\uf121", "`", 'c', mdsyntax.CodeSpan, "`"},
+	{"code", "Inline code", "\U000f0174", "`", 'c', mdsyntax.CodeSpan, "`"},
 	{"link", "Link", "\uf0c1", "@", 'k', mdsyntax.Link, "["},
 	{"quote", "Quote", "\uf10d", ">", 'q', mdsyntax.BlockQuote, "> "},
 	{"bullet", "Bullet list", "\uf0ca", "-", 'l', mdsyntax.ListItem, "- "},

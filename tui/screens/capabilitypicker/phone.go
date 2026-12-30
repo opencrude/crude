@@ -16,7 +16,6 @@ const phoneDescriptionLines = 2
 
 // layoutPhone places the picker in the margins that the sheet gives it.
 func (s *Screen) layoutPhone(ctx ui.LayoutContext, r ui.Rect) {
-	s.heading = ui.Rect{}
 	s.filter.Layout(ctx, ui.Rect{W: r.W, H: min(ui.PhoneTargetRows, r.H)})
 	s.manage.SetShowRule(false)
 	actions := min(s.manage.HeightAt(ctx, r.W, r.H), r.H)

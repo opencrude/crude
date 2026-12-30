@@ -76,30 +76,30 @@ func (b *IconButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	if b.inline {
 		fg = b.tokens.Color(ColorAccent)
 	} else if b.tabAction {
-		fg, attr = b.tokens.Color(ColorAccent), cell.AttrBold
+		attr = cell.AttrBold
 	}
 	switch ResolveControlState(b.disabled, ctx.Focused, b.selected, false, ctx.Hovered) {
 	case StateDisabled:
 		fg = b.tokens.Color(ColorMuted)
 	case StateFocused:
-		attr = cell.AttrUnderline
-		if b.inline {
-			attr = cell.AttrBold
+		fg, bg = b.tokens.Color(ColorFg), b.tokens.TreeCursorBg()
+		if !b.tokens.Chips() {
+			attr = cell.AttrUnderline
 		}
-		fallthrough
 	case StateSelected:
-		bg = b.tokens.Color(ColorAccent)
-		fg = cell.ContrastInk(bg)
+		fg, bg = b.tokens.Color(ColorFg), b.tokens.Color(ColorSelection)
 	case StateHovered:
 		bg = b.tokens.Color(ColorHover)
-		if !b.tabAction {
-			fg = b.tokens.Color(ColorFg)
-		}
+		fg = b.tokens.Color(ColorFg)
 		if b.variantSet && b.variant == VariantDanger {
 			fg = b.tokens.Color(ColorError)
 		}
 	}
+	page := b.tokens.Color(ColorBg)
 	FillRect(buf, ox, oy, r, cell.BlankCell(bg))
+	if b.tokens.Chips() && r.W > 2 && !b.inline && !bg.Equal(page) {
+		paintRound(buf, ox+r.X, oy+r.Y, r.W, bg, page, b.tokens)
+	}
 	if glyph := b.phoneGlyph(); b.large && r.W >= LargeIconCols && IsLargeIcon(glyph) {
 		PaintTextIcon(buf, ox+r.X+(r.W-LargeIconCols)/2, oy+r.Y, glyph, fg, bg)
 		return

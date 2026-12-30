@@ -51,6 +51,9 @@ func BuildListPopupFrame(th *theme.Theme, spec ListPopupSpec) *ComponentWidget {
 	frame := NewWindowFrame(frameID, FramePopover, tokens)
 	frame.SetTitle(spec.Title)
 	frame.SetClosable(spec.Closable)
+	list.SetInset(WindowInset)
+	list.SetFlushRows(true)
+	frame.SetFlush(true)
 	frame.SetContent(list)
 
 	cw := NewComponentWidget(th, frame, w, h)

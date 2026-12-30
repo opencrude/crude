@@ -29,9 +29,9 @@ func NewFilterField(id ComponentID, tokens *TokenSet) *FilterField {
 	f := &FilterField{
 		Base:  NewBase(id),
 		field: NewSearchInput(id, tokens),
-		bar:   searchBar{},
+		bar:   searchBar{surface: ColorBg},
 	}
-	f.field.SetBackgroundColor(FilterSurface(tokens))
+	f.bar.paintOn(f.field)
 	return f
 }
 
@@ -48,11 +48,14 @@ func (f *FilterField) OnChanged(fn func(string)) { f.onChange = fn }
 // SetTokens updates the theme token set.
 func (f *FilterField) SetTokens(tokens *TokenSet) {
 	f.field.SetTokens(tokens)
-	f.field.SetBackgroundColor(FilterSurface(tokens))
+	f.bar.paintOn(f.field)
 }
 
-// FilterSurface is the distinct fill for filter and search inputs so they
-// never sit on the same color as the surrounding list, dock, or popup.
+// SetFlat makes the field a row of a floating window instead of a panel.
+func (f *FilterField) SetFlat() { f.bar.setSurface(f.field, ColorPopupBg) }
+
+// FilterSurface is the fill of a phone's search bar, which is a raised field
+// (searchBar).
 func FilterSurface(tokens *TokenSet) cell.Color {
 	if tokens == nil {
 		return cell.NoColor
@@ -94,12 +97,6 @@ func (f *FilterField) SetBackgroundColor(c cell.Color) { f.field.SetBackgroundCo
 
 // ClearBackgroundColor removes the background fill override.
 func (f *FilterField) ClearBackgroundColor() { f.field.ClearBackgroundColor() }
-
-// SetPromptColor overrides the prompt foreground color.
-func (f *FilterField) SetPromptColor(c cell.Color) { f.field.SetPromptColor(c) }
-
-// ClearPromptColor restores the default prompt foreground.
-func (f *FilterField) ClearPromptColor() { f.field.ClearPromptColor() }
 
 // Measure: one row, full available width.
 func (f *FilterField) Measure(ctx LayoutContext, cs Constraints) Size {

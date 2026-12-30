@@ -152,10 +152,11 @@ func (s *ViewerStrip) Tab(current ui.ComponentID, backward bool) ui.EventResult 
 	return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: next}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 }
 
-// Layout keeps the document width stable. Give each tool two rows or more
-// and keep More at the foot of the strip, even in a one-row viewport. A
-// phone gives the document the whole width: its app bar opens every tool
-// as a sheet, with the same names, states and route (InAppBar).
+// Layout keeps the document width stable. The tools have the distance of the
+// navigation rail in every viewer, and More stays at the foot of the strip,
+// even in a one-row viewport. A phone gives the document the whole width: its
+// app bar opens every tool as a sheet, with the same names, states and route
+// (InAppBar).
 func (s *ViewerStrip) Layout(ctx ui.LayoutContext, owner ui.ComponentID, tokens *ui.TokenSet, area ui.Rect, actions []ViewerTool) ui.Rect {
 	s.visible = s.visible[:0]
 	s.hidden = s.hidden[:0]
@@ -186,7 +187,7 @@ func (s *ViewerStrip) Layout(ctx ui.LayoutContext, owner ui.ComponentID, tokens 
 	}
 	rail, body := s.divider.LayoutSplit(ctx, area)
 	s.visible = append(s.visible, s.divider)
-	step := min(3, max(2, rail.H/len(actions)))
+	const step = ui.RailStride
 	slots := rail.H / step
 	if slots < len(actions) {
 		slots = max(0, slots-1)

@@ -45,7 +45,8 @@ func TestShellStatusUsesSharedRailsAndOmitsZeroNoise(t *testing.T) {
 	if firstTextColumn(header) != left || firstTextColumn(footer) != left {
 		t.Fatalf("shell rails differ: header=%d footer=%d want=%d\nheader=%q\nfooter=%q", firstTextColumn(header), firstTextColumn(footer), left, header, footer)
 	}
-	if lastTextColumn(header) != right-1 || lastTextColumn(footer) != right-1 {
+	// The last chip ends on the rail and keeps a blank column after its label.
+	if lastTextColumn(header) != right-1 || lastTextColumn(footer) != right-2 {
 		t.Fatalf("shell right rails differ: header=%d footer=%d want=%d\nheader=%q\nfooter=%q", lastTextColumn(header), lastTextColumn(footer), right-1, header, footer)
 	}
 	for _, noise := range []string{"0 agent", "1 idle", "Main Agent", "glm-5.3"} {
@@ -164,7 +165,7 @@ func TestFooterLeadsWithGuidanceAndTrailsStatus(t *testing.T) {
 	if firstTextColumn(footer) != left {
 		t.Fatalf("footer guidance does not start on the left rail %d: %q", left, footer)
 	}
-	if lastTextColumn(footer) != right-1 {
+	if lastTextColumn(footer) != right-2 { // the chip ends on the rail
 		t.Fatalf("footer status does not end on the right rail %d: %q", right-1, footer)
 	}
 	if !strings.HasPrefix(footer[left:], ui.FormatShortcut(ui.NewlineChord)+" new line") {

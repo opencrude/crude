@@ -122,11 +122,11 @@ func (m *errandRingVisual) check() {
 	buf := m.App.mainSurf.Buffer()
 	if os.Getenv("CRUDE_VISUAL_EXPECT_GRAPHICS") == "1" {
 		g := m.App.terminalGraphics()
-		if len(m.App.images.placements) != 1 || os.Getenv("CRUDE_VISUAL_EXPECT_SIXEL") == "1" && g.Protocol != tea.ImageSixel {
-			m.failure = fmt.Sprintf("graphics %+v, %d placements", g, len(m.App.images.placements))
+		if len(contentPlacements(m.App.images.placements)) != 1 || os.Getenv("CRUDE_VISUAL_EXPECT_SIXEL") == "1" && g.Protocol != tea.ImageSixel {
+			m.failure = fmt.Sprintf("graphics %+v, %d placements", g, len(contentPlacements(m.App.images.placements)))
 			return
 		}
-		p := m.App.images.placements[0]
+		p := contentPlacements(m.App.images.placements)[0]
 		if p.Columns != 4 || p.Rows != 3 || p.Protocol != g.Protocol || !p.Image.Supports(g.Protocol) {
 			m.failure = fmt.Sprintf("wrong ring placement %+v", p)
 			return

@@ -21,6 +21,7 @@ func TestWindowFrameTitleTruncatesByGraphemeColumns(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			th := theme.DefaultDark()
+			th.Lines = true // the border belongs to the themes with lines
 			th.Tree.Config.UseNerdFont = new(false)
 			frame := NewWindowFrame("unicode-title", FrameWindow, NewTokenSet(th))
 			frame.SetTitle(tc.title)
@@ -61,6 +62,7 @@ func TestWindowFrameTitleTruncatesByGraphemeColumns(t *testing.T) {
 
 func TestWindowFrameTitlePreservesRightBorderWithoutControls(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Lines = true // the border belongs to the themes with lines
 	frame := NewWindowFrame("plain-title", FrameWindow, NewTokenSet(th))
 	frame.SetClosable(false)
 	frame.SetTitle("a title that must truncate")

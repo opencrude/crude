@@ -99,6 +99,7 @@ func newSection(id string, listID, scrollbarID ui.ComponentID, tokens *ui.TokenS
 	inner.SetSelectionAnchorsScroll(false)
 	inner.SetOpaqueRowFill(false)
 	inner.SetRowPainter(painter)
+	inner.SetRoundRows(ui.ColorBg)
 	bar := ui.NewScrollbarControl(scrollbarID, inner.Scroll(), tokens)
 	bar.SetPointerTargetSize(ui.ScrollbarWidth)
 	return &section{id: id, list: inner, scrollbar: bar, headerY: -1}
@@ -617,13 +618,9 @@ func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.Virt
 		return
 	}
 	if item.Header {
-		// A group title has the rule of a section title (ui.DisclosureRow).
+		// The blank row above it divides the groups. A line would only repeat it.
 		label := rendering.TruncateLine(item.Label, max(1, w-2))
-		end := buf.WriteString(x+l.inset, y, label, tokens.Color(ui.ColorMuted), cell.NoColor, cell.AttrBold)
-		if rule := x + w - 1 - (end + 1); rule >= 2 {
-			line := strings.Repeat(string(ui.FirstRune(tokens.Glyphs().BorderH, '─')), rule)
-			buf.WriteString(end+1, y, line, tokens.Color(ui.ColorBorder), cell.NoColor, 0)
-		}
+		buf.WriteString(x+l.inset, y, label, tokens.Color(ui.ColorMuted), cell.NoColor, 0)
 		return
 	}
 	state := ui.StateDefault
@@ -636,8 +633,11 @@ func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.Virt
 		state = ui.StateHovered
 	}
 	fg, bg, attr := panelchrome.RowColors(tokens, state)
-	if state == ui.StateFocused && !item.Command && !l.pickerFocus {
-		fg, bg, attr = tokens.Color(ui.ColorFg), tokens.Color(ui.ColorBg), cell.AttrBold
+	if tokens.Chips() {
+		attr = 0 // the fill says it
+	}
+	if item.Active && state == ui.StateDefault {
+		bg = tokens.Color(ui.ColorSelection)
 	}
 	if row.Marked() {
 		bg, attr = tokens.Color(ui.ColorSelection), cell.AttrBold
@@ -680,7 +680,9 @@ func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.Virt
 	// the open state; without one, put that emphasis on the label.
 	hasIcon := parts.iconX >= 0
 	if item.Active && (!hasIcon || strings.TrimSpace(item.Icon) == "" || item.IconTone != ui.ColorFg) && !item.Disabled {
-		fg, attr = tokens.ResourceLabel(fg, l.pickerFocus && state == ui.StateFocused)
+		if !tokens.Chips() {
+			fg, attr = tokens.ResourceLabel(fg, l.pickerFocus && state == ui.StateFocused)
+		}
 	}
 	if hasIcon {
 		role := item.IconTone
@@ -793,7 +795,10 @@ func (l *sidebarList) rowParts(item ui.ListItem, w int) rowParts {
 	parts := rowParts{iconX: -1}
 	iconW := rendering.VisibleWidth(item.Icon)
 	// The virtual list has already reserved the checkbox and compact menu.
-	pad, iconGap := 1, 1
+	pad, iconGap := 1, rendering.VisibleWidth(ui.IconSpace(item.Icon))
+	if ui.IsIcon(item.Icon) {
+		iconGap = 2 // one column of icons, so one place for every label
+	}
 	cx := l.inset
 	if l.phone {
 		// The phone grid: the icon on the margin and the label in the

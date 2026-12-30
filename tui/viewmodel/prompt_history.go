@@ -261,6 +261,6 @@ func (m *App) renderPromptHistory() {
 	frame.Focus(statusoverview.SearchID)
 	win := wm.NewFloatingWindow(string(ui.OverlayPromptHistory), "Prompt History", frame, w, h,
 		wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithClosable(true), wm.WithFocusable(true), wm.WithModal(true))
-	wm.CenterOnScreen(win, m.width, m.height)
+	m.placeWindow(win)
 	m.overlayHost.Open(ui.OverlayPromptHistory, win, ui.ModalDialogPolicy(), nil)
 }

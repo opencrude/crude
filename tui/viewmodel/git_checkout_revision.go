@@ -68,8 +68,8 @@ func (m *App) applyRevisionCheckout(msg gitRevisionCheckoutMsg) {
 	}
 	label := gitRefCommitDetail(msg.plan.Tip)
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
-		Title: "Check out commit", Question: "Check out " + label + " without a branch?",
-		Detail:   gitRefStashSubject(msg.subject) + "\nCreate a branch to keep new commits.",
+		Title: "Check out commit", Question: "Check out commit " + label + "?",
+		Detail:   gitRefStashSubject(msg.subject) + "\nYou will not be on a branch. Create a branch to keep new commits.",
 		Severity: ui.ConfirmPromptWarning, Width: min(72, max(36, m.width-4)), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{{Label: "Check out", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}},
 	})

@@ -273,7 +273,7 @@ func TestSpaciousLabelsStayOnSurfaceWhileControlBoxesTakeFocus(t *testing.T) {
 			if got := buf.Get(2, label.Y).BG; !got.Equal(tokens.Color(ColorPopupBg)) {
 				t.Fatalf("focused %s label background = %v, want the surface", tc.name, got)
 			}
-			if got := buf.Get(field.valueX(label.W), label.Y).BG; !got.Equal(tokens.Color(ColorHover)) {
+			if got := buf.Get(field.valueX(label.W), label.Y).BG; !got.Equal(fieldFill(tokens, ColorPopupBg, true)) {
 				t.Fatalf("focused %s control box = %v, want the focus fill", tc.name, got)
 			}
 		})
@@ -324,7 +324,7 @@ func TestFormSubsectionLabelsIndentFromSectionTitles(t *testing.T) {
 			if titleX < 0 && buf.Get(x, y).Char == 'F' && x+7 < buf.Width() && buf.Get(x+1, y).Char == 'e' {
 				titleX = x
 			}
-			if fieldX < 0 && buf.Get(x, y).Char == 'D' && x+10 < buf.Width() && buf.Get(x+1, y).Char == 'i' {
+			if fieldX < 0 && buf.Get(x, y).Char == '[' { // its check box
 				fieldX = x
 			}
 		}
@@ -909,18 +909,21 @@ func TestBreadcrumbIndexUsesColumnsAndSkipsSeparators(t *testing.T) {
 	}
 }
 
-func TestFilterFieldPaintsDistinctBackground(t *testing.T) {
+// A search is a row of what it stands on: a fill of its own would touch the line
+// below it.
+func TestFilterFieldHasTheFillOfItsSurface(t *testing.T) {
 	tokens := NewTokenSet(theme.DefaultDark())
 	field := NewFilterField("filter", tokens)
 	field.Layout(LayoutContext{}, Rect{W: 20, H: 1})
 	buf := surface.NewCellBuffer(20, 1)
 	field.Paint(buf, 0, 0, PaintContext{})
-	got := buf.Get(0, 0).BG
-	if got.Equal(tokens.Color(ColorBg)) || got.IsDefault() {
-		t.Fatalf("filter bg=%v must be distinct from ColorBg", got)
+	if got := buf.Get(0, 0).BG; !got.Equal(tokens.Color(ColorBg)) {
+		t.Fatalf("the search of a panel has fill %v, want %v", got, tokens.Color(ColorBg))
 	}
-	if !got.Equal(FilterSurface(tokens)) {
-		t.Fatalf("filter bg=%v want FilterSurface %v", got, FilterSurface(tokens))
+	field.SetFlat()
+	field.Paint(buf, 0, 0, PaintContext{})
+	if got := buf.Get(0, 0).BG; !got.Equal(tokens.Color(ColorPopupBg)) {
+		t.Fatalf("the search of a window has fill %v, want %v", got, tokens.Color(ColorPopupBg))
 	}
 }
 

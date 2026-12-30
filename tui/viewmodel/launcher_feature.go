@@ -15,5 +15,7 @@ type launcherFeature struct {
 	capabilitySequence uint64
 	capabilityAt       time.Time
 	screen             *launcher.Screen
-	loadGen            atomic.Uint64 // generation of the in-flight async launcher load
+	// role and lead are the agent that leads a session from the start page.
+	role, lead string
+	loadGen    atomic.Uint64 // generation of the in-flight async launcher load
 }

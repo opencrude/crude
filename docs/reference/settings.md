@@ -336,6 +336,10 @@ The header exposes the effective policy and its menu identifies the source.
 These choices do not rewrite existing indentation; Convert is a separate native
 transaction. See [file policy](editor.md#indentation-and-block-only-comments).
 
+**Syntax colors** starts with **Theme** (`theme`): source code then has
+the colors of the theme of the window. Another choice keeps its own colors in
+every theme. Only a value that a person chose is stored.
+
 Syntax palettes affect source ink only. Line numbers are on unless explicitly
 turned off; hiding them keeps diagnostic/change lanes. Whitespace markers never enter copied or saved text. See
 [editor presentation](editor.md#display-preferences) for projection contracts.

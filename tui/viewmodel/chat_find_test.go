@@ -112,7 +112,7 @@ func settleChatFind(t *testing.T, app *App) {
 	}
 }
 
-func TestChatFindUsesTheEditorFindWindow(t *testing.T) {
+func TestChatFindUsesTheEditorFindStrip(t *testing.T) {
 	app, screen := findChatApp(t)
 	pressKey(app, 'f', "", tea.ModCtrl)
 	if !screen.FindOpen() {
@@ -120,11 +120,11 @@ func TestChatFindUsesTheEditorFindWindow(t *testing.T) {
 	}
 	fw, cw := chatFindFrame(t, app)
 	if app.windowManager.Window("find-replace") != fw {
-		t.Fatal("the chat search must use the shared find window")
+		t.Fatal("the chat search must use the shared find strip")
 	}
 	for _, action := range []string{"find.prev", "find.next"} {
 		if _, ok := ui.FindReplaceActionBounds(cw, action); !ok {
-			t.Fatalf("the window has no %s", action)
+			t.Fatalf("the strip has no %s", action)
 		}
 	}
 	if _, ok := ui.FindReplaceActionBounds(cw, "find.toggle-replace"); ok {
@@ -136,14 +136,11 @@ func TestChatFindUsesTheEditorFindWindow(t *testing.T) {
 			t.Fatalf("filter pill %q is missing", want)
 		}
 	}
-	// Top-right of the transcript, the editor window's own anchor.
-	w, _ := fw.Size()
+	// Below the tabs, over the whole width: the transcript starts below it.
 	x, y := fw.Position()
-	if got := app.chat.rect.X + app.chat.rect.W - w - 2; x != got {
-		t.Fatalf("window x=%d, want %d (top-right of the chat)", x, got)
-	}
-	if y != app.chat.rect.Y+1 {
-		t.Fatalf("window y=%d, want %d", y, app.chat.rect.Y+1)
+	w, h := fw.Size()
+	if chat := app.chat.rect; x != chat.X || w != chat.W || y+h != chat.Y {
+		t.Fatalf("the strip at %d,%d with %dx%d stands apart from the chat at %+v", x, y, w, h, chat)
 	}
 	if title := ui.FindReplaceFrameTitle(cw); title != "Main Agent" {
 		t.Fatalf("title %q must name the searched surface, as a buffer name does", title)

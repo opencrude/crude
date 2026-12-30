@@ -32,6 +32,7 @@ type Form struct {
 	hideDescriptions bool
 	hideModified     bool
 	stackBelow       int
+	spaced           bool // SetSpaced
 	fillWidth        bool
 	surfaceRole      SemanticColor
 	surfaceSet       bool
@@ -44,6 +45,7 @@ type Form struct {
 	overlayAbove     int
 	overlayBelow     int
 	reading          *FormField
+	boxes            []Rect // RoundBoxes
 	// ctx is the host's last layout context: a layout that the form starts
 	// itself, after a scroll or an edit, keeps the same viewer.
 	ctx LayoutContext
@@ -87,7 +89,11 @@ func (f *Form) SetChordAction(chord, action string) {
 }
 
 func NewForm(id ComponentID, model *FormModel, title, detail string, tokens *TokenSet) *Form {
-	f := &Form{Base: NewBase(id), model: model, title: title, detail: detail, tokens: tokens, focused: -1, hovered: -1, pointerField: -1, scroll: NewScrollModel()}
+	return newForm(id, model, title, detail, tokens, false)
+}
+
+func newForm(id ComponentID, model *FormModel, title, detail string, tokens *TokenSet, compact bool) *Form {
+	f := &Form{Base: NewBase(id), model: model, title: title, detail: detail, tokens: tokens, compact: compact, focused: -1, hovered: -1, pointerField: -1, scroll: NewScrollModel()}
 	f.rebuild()
 	return f
 }
@@ -95,7 +101,7 @@ func NewForm(id ComponentID, model *FormModel, title, detail string, tokens *Tok
 // NewDockedForm builds a form that shares the chat/shell surface color.
 // Use this for PanelDeck content. Floating windows keep NewForm (popup fill).
 func NewDockedForm(id ComponentID, model *FormModel, title, detail string, tokens *TokenSet) *Form {
-	f := NewForm(id, model, title, detail, tokens)
+	f := newForm(id, model, title, detail, tokens, true)
 	f.SetSurfaceBackground(ColorBg)
 	f.SetCompact(true)
 	f.SetArrowExitsForm(true)
@@ -321,6 +327,9 @@ func (f *Form) rebuild() {
 		f.focused = -1
 		return
 	}
+	if !f.compact {
+		f.model.useLists()
+	}
 	for field, children := range f.model.visibleFields {
 		// A live status update can replace the rows around an open picker.
 		// Retain its filter and cursor only for the very same editable draft.
@@ -420,6 +429,10 @@ func (f *Form) Measure(ctx LayoutContext, cs Constraints) Size {
 // (default) for compact dialog panels; use 1 for settings forms.
 func (f *Form) SetFieldGap(gap int) { f.fieldGap = gap }
 
+// SetSpaced leaves the row below the title blank, for a question and the text
+// that belongs to it.
+func (f *Form) SetSpaced(on bool) { f.spaced = on }
+
 // SetStackBelow places labels above controls in spacious forms narrower than
 // width. It does not change the controls, focus order, or their values.
 func (f *Form) SetStackBelow(width int) { f.stackBelow = width }
@@ -495,6 +508,9 @@ func (f *Form) labelWidthAt(width int) int {
 		if st.Type == FieldSeparator || st.Type == FieldSpacer || st.Type == FieldAction || st.IsSection() {
 			continue
 		}
+		if check := (FormField{field: st, compact: f.compact, phone: f.phone(), tokens: f.tokens}); check.checkRow() {
+			continue // its label stands beside the box
+		}
 		labelW = max(labelW, rendering.VisibleWidth(st.Label))
 	}
 	if !f.compact {
@@ -511,6 +527,18 @@ func (f *Form) gap() int {
 		return 0
 	}
 	return f.fieldGap
+}
+
+// gapAfter is the space below field i. Check boxes that follow each other are
+// one group and stand close together.
+func (f *Form) gapAfter(i int) int {
+	switch {
+	case i >= len(f.fields)-1:
+		return 0
+	case f.fields[i].checkRow() && f.fields[i+1].checkRow():
+		return 0
+	}
+	return f.gap()
 }
 
 // A topic immediately below a disclosure already has the normal field gap.
@@ -531,9 +559,7 @@ func (f *Form) contentHeightAtWidth(width, viewport int) int {
 		measure.stacked = f.stackFields(width) && field.canStack()
 		measure.phone = f.phone()
 		height += measure.heightIn(width, viewport) + measure.valueRow()
-		if i < len(f.fields)-1 {
-			height += f.gap()
-		}
+		height += f.gapAfter(i)
 	}
 	return height
 }
@@ -545,6 +571,7 @@ func (f *Form) Layout(ctx LayoutContext, r Rect) {
 	if old := f.Bounds(); old.W > 0 && (f.stackFields(old.W) != f.stackFields(r.W) || r.H < old.H && f.AcceptsText()) {
 		f.focusReveal = true
 	}
+	f.fitTracks(r.W)
 	f.SetBounds(r)
 	if f.breadcrumbActive {
 		bg := ColorPopupBg
@@ -585,9 +612,7 @@ func (f *Form) Layout(ctx LayoutContext, r Rect) {
 		}
 		field.Layout(ctx, Rect{X: fieldX, Y: contentY - f.scroll.Offset(), W: fieldW, H: h})
 		contentY += h
-		if i < len(f.fields)-1 {
-			contentY += f.gap()
-		}
+		contentY += f.gapAfter(i)
 	}
 	if f.focusReveal && !r.Empty() {
 		f.focusReveal = false
@@ -632,6 +657,9 @@ func (f *Form) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			inner.WriteString(off, 1, rendering.TruncateVisual(f.detail, r.W, ""), muted, bg, 0)
 			ruleY = 2
 		}
+		if f.spaced {
+			ruleW = 0
+		}
 		inner.WriteString(ruleX+off, ruleY, strings.Repeat(string(FirstRune(f.tokens.Glyphs().BorderH, '─')), max(0, ruleW)), divider, bg, 0)
 		// No y advance: field bounds already carry the header offset from Layout.
 	}
@@ -657,6 +685,30 @@ func (f *Form) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 		f.paintOverlays(over, off, f.overlayAbove, ctx, r)
 		surface.Blit(buf, originX+r.X-off, originY+r.Y-f.overlayAbove, over, nil)
 	}
+}
+
+// RoundBoxes are the open list of choices, which has the edge of a window, and
+// the fields of several rows that show whole.
+func (f *Form) RoundBoxes() []Rect {
+	boxes := f.boxes[:0]
+	height := f.Bounds().H
+	var open Rect
+	for _, field := range f.fields {
+		r := field.Bounds()
+		if field.SelectOpen() && !field.phone && !field.overlayTight && !field.overlay.Empty() {
+			open = Rect{X: r.X + field.overlay.X, Y: r.Y + field.overlay.Y, W: field.overlay.W, H: field.overlay.H}
+		}
+		if box := field.roundBox(); !box.Empty() && r.Y+box.Y >= 0 && r.Y+box.Y+box.H <= height {
+			box.X, box.Y = box.X+r.X, box.Y+r.Y
+			boxes = append(boxes, box)
+		}
+	}
+	if !open.Empty() {
+		boxes = slices.DeleteFunc(boxes, func(b Rect) bool { return b.Intersects(open) })
+		boxes = append(boxes, open)
+	}
+	f.boxes = boxes
+	return boxes
 }
 
 func (f *Form) paintOverlays(buf *surface.CellBuffer, ox, oy int, ctx PaintContext, r Rect) {

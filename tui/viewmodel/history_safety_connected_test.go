@@ -132,7 +132,7 @@ func TestConnectedHistorySafetyRenderedNativeConsentAndExactOriginal(t *testing.
 				t.Fatal("rendered release action bypassed native confirmation")
 			}
 			paint = ansi.Strip(one.app.View().RenderContent())
-			if !strings.Contains(paint, "Release safety protection") || !strings.Contains(paint, "Cancel") {
+			if !strings.Contains(paint, "Release protection?") || !strings.Contains(paint, "Cancel") {
 				t.Fatal("native shared confirmation not painted", paint)
 			}
 			_, cmd := one.app.Update(tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft})

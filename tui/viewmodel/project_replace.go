@@ -226,7 +226,7 @@ func (m *App) applyClientProjectReplace(msg clientProjectReplaceMsg) tea.Cmd {
 	frame := ui.NewWindowFrameWidget(m.Theme, "project-replace/frame", ui.FrameDialog, "Review replacements", p, nil, false, w, h)
 	frame.Focus(p.bar.ID())
 	fw := wm.NewFloatingWindow(string(projectReplaceOverlay), "", frame, w, h, wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(false), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	m.find.replaceReview = p
 	m.overlayHost.Open(projectReplaceOverlay, fw, ui.ModalDialogPolicy(), func() {
 		if p.cancel != nil {

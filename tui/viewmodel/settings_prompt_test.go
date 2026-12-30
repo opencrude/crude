@@ -126,8 +126,6 @@ func TestSettingsPromptStacksAboveMovedParentAndKeepsSelection(t *testing.T) {
 	body.ShowAccounts()
 	body.Model().SelectAccountForTest("work")
 
-	px, py := 0, 0
-	pw, ph := app.width, app.height
 	msg := requestSettingsPrompt(t, app, body, "settings.account.remove")
 	if msg.Kind != settingsui.PromptRemoveAccount || app.overlayHost.Top().ID != ui.OverlaySettingsPrompt || len(app.overlayHost.All()) != 1 {
 		t.Fatal("account removal did not stack a separate settings prompt")
@@ -135,8 +133,8 @@ func TestSettingsPromptStacksAboveMovedParentAndKeepsSelection(t *testing.T) {
 	prompt := app.overlayHost.Window(ui.OverlaySettingsPrompt)
 	w, h := prompt.Size()
 	x, y := prompt.Position()
-	if x != px+(pw-w)/2 || y != py+(ph-h)/2 {
-		t.Fatalf("prompt at (%d,%d), not centered over moved settings (%d,%d,%d,%d)", x, y, px, py, pw, ph)
+	if wantX, wantY := app.windowPlace(ui.Rect{}, w, h); x != wantX || y != wantY {
+		t.Fatalf("prompt at (%d,%d), want (%d,%d): no control on the screen asked for it", x, y, wantX, wantY)
 	}
 	if app.activeSettingsPage() != parent || parent != body || body.Model() != msg.Target {
 		t.Fatal("prompt replaced the settings window or model")
@@ -153,22 +151,17 @@ func TestSettingsPromptStacksAboveMovedParentAndKeepsSelection(t *testing.T) {
 	if cw.Host().Focused() != ui.ConfirmButtonID(1) {
 		t.Fatal("destructive prompt does not default to Keep account")
 	}
-	_, _ = app.Update(tea.MouseClickMsg{X: px + 1, Y: py + 2, Button: tea.MouseLeft})
+	_, _ = app.Update(tea.MouseClickMsg{X: 1, Y: 2, Button: tea.MouseLeft})
 	if app.overlayHost.Top().ID != ui.OverlaySettingsPrompt || !body.PromptRelevant(msg) {
 		t.Fatal("outside click reached settings beneath modal prompt")
 	}
-	_, _ = app.Update(tea.MouseClickMsg{X: px + 1, Y: py + 2, Button: tea.MouseRight})
+	_, _ = app.Update(tea.MouseClickMsg{X: 1, Y: 2, Button: tea.MouseRight})
 	if app.overlayHost.Top().ID != ui.OverlaySettingsPrompt || app.overlayHost.IsOpen(ui.OverlayContextMenu) {
 		t.Fatal("outside right click escaped the modal prompt")
 	}
 	_, _ = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if app.overlayHost.IsOpen(ui.OverlaySettingsPrompt) || app.activeSettingsPage() != parent || !body.PromptRelevant(msg) {
 		t.Fatal("safe Enter did not keep the selected account and window")
-	}
-	nx, ny := 0, 0
-	nw, nh := app.width, app.height
-	if nx != px || ny != py || nw != pw || nh != ph {
-		t.Fatal("dismissal changed the settings window rect")
 	}
 }
 

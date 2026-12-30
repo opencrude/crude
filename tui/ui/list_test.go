@@ -235,8 +235,8 @@ func TestListRowColors_FocusDistinctFromSelected(t *testing.T) {
 	if focusBG.Equal(selBG) {
 		t.Fatal("focused and selected list rows must use different backgrounds")
 	}
-	if !focusBG.Equal(ts.Color(ColorAccent)) {
-		t.Fatal("focused list row should use Accent background")
+	if !focusBG.Equal(ts.TreeCursorBg()) {
+		t.Fatal("focused list row should use the cursor row background")
 	}
 	if !selBG.Equal(ts.Color(ColorSelection)) {
 		t.Fatal("selected (unfocused) list row should use Selection background")

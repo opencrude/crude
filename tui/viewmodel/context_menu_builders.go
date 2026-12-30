@@ -618,6 +618,9 @@ func (m *App) treeResourceMenu(node *filetree.TreeNode) *ui.ContextMenuState {
 	if path == "" || isDir {
 		add("Create", create...)
 	}
+	if isDir {
+		add("", ui.ContextMenuItem{Label: "Find in this folder…", Action: guard(func() { m.runDetachedAsyncCmd(m.findInFolder(path)) })})
+	}
 
 	// Each item runs the same tree action as its key, so menu, keyboard and
 	// drag and drop share one path.

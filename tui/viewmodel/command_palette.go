@@ -577,6 +577,10 @@ func (m *App) toggleCommandPalette() (tea.Model, tea.Cmd) {
 	return m.openCommandPicker(model, "Command Palette")
 }
 
+// paletteChromeRows are the rows of the palette that are not commands: its two
+// edges, the query, the line below it and a blank row before the lower edge.
+const paletteChromeRows = 5
+
 func (m *App) openCommandPicker(model *commandPaletteModel, title string) (tea.Model, tea.Cmd) {
 	// Labels and shortcuts are short; half the screen, clamped to [52, 72].
 	palW := min(min(max(m.width/2, 52), 72), m.width-4)
@@ -720,7 +724,12 @@ func (m *App) commandPaletteText(fw *wm.FloatingWindow, search *ui.TextField, li
 	changed, cmd := m.routeOverlayText(fw, search, msg, deliver)
 	if changed {
 		model.applyFilter()
-		list.SetItems(model.listItems())
+		items := model.listItems()
+		list.SetItems(items)
+		if !model.phone {
+			// The top stays; a short result has no empty window below it.
+			fw.SetSize(model.width, min(model.height, len(items)+paletteChromeRows))
+		}
 	}
 	return changed, cmd
 }

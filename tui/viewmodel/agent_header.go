@@ -182,9 +182,6 @@ func (m *App) openAgentSelector(msg shellheader.ActionMsg) tea.Cmd {
 	if c.anchor.Empty() {
 		c.anchor = m.headerActionRect(shellheader.AccessAction)
 	}
-	if c.anchor.Empty() {
-		c.anchor.X, c.anchor.Y = m.headerPopupAnchor()
-	}
 	return c.open(m, msg.Action, c.identity.AccountID)
 }
 

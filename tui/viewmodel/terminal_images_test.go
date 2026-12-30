@@ -45,7 +45,7 @@ func TestEmptyPaneIllustrationOnlyUsesNativeGraphics(t *testing.T) {
 	noImage := func() {
 		t.Helper()
 		view := app.View()
-		if len(view.Images) != 0 || strings.ContainsAny(paneJourneyText(app, g.body), "▀"+string(kitty.Placeholder)) {
+		if len(contentImages(view)) != 0 || strings.ContainsAny(paneJourneyText(app, g.body), "▀"+string(kitty.Placeholder)) {
 			t.Fatal("unexpected picture or cell fallback")
 		}
 	}
@@ -58,10 +58,10 @@ func TestEmptyPaneIllustrationOnlyUsesNativeGraphics(t *testing.T) {
 	await := func(protocol tea.ImageProtocol) *tea.TerminalImage {
 		t.Helper()
 		pumpMarkdown(t, app, sink, func() bool {
-			images := app.View().Images
+			images := contentImages(app.View())
 			return len(images) == 1 && images[0].Protocol == protocol
 		})
-		p := app.View().Images[0]
+		p := contentImages(app.View())[0]
 		text := paneJourneyText(app, g.body)
 		checkRows(text)
 		if p.Rows > 4 || p.Columns > 12 || !p.Image.Supports(protocol) || !strings.ContainsRune(text, kitty.Placeholder) ||
@@ -103,7 +103,7 @@ func TestTerminalImageAttachmentWindowSurvivesSwitchButPendingOpenDoesNot(t *tes
 		command := app.openAttachmentWindow(ref)
 		if !loading {
 			runAppCommand(t, app, command)
-			if len(app.View().Images) != 1 || currentAttachmentWindow(app) == nil {
+			if len(contentImages(app.View())) != 1 || currentAttachmentWindow(app) == nil {
 				t.Fatal("attachment image missing in its regular window")
 			}
 		}
@@ -113,7 +113,7 @@ func TestTerminalImageAttachmentWindowSurvivesSwitchButPendingOpenDoesNot(t *tes
 		}
 		if loading {
 			runAppCommand(t, app, command)
-			if app.Win.TabByTitle(imageTabTitle(attachmentWindowPath(ref))) != nil || len(app.View().Images) != 0 {
+			if app.Win.TabByTitle(imageTabTitle(attachmentWindowPath(ref))) != nil || len(contentImages(app.View())) != 0 {
 				t.Fatal("late image open crossed session ownership")
 			}
 		} else if app.Win.TabByTitle(imageTabTitle(attachmentWindowPath(ref))) == nil {
@@ -204,43 +204,43 @@ func TestTerminalImageRenderedAttachmentJourney(t *testing.T) {
 		Attachments: []attachment.Target{{Start: 0, End: len([]rune(ref.Label)), ReferenceID: ref.ID, Label: ref.Label}}})
 	clickTranscriptAttachment(t, app, ref.Label)
 	view := app.View()
-	if len(view.Images) != 0 || !strings.ContainsRune(view.RenderContent(), '▀') {
+	if len(contentImages(view)) != 0 || !strings.ContainsRune(view.RenderContent(), '▀') {
 		t.Fatal("unprobed terminal did not use the existing cell preview")
 	}
 	app.probeTerminalImages()
 	id := app.terminals.images.probeID
 	app.Update(uv.KittyGraphicsEvent{Options: kitty.Options{ID: int(id)}, Payload: []byte("OK")})
-	if len(app.View().Images) != 0 {
+	if len(contentImages(app.View())) != 0 {
 		t.Fatal("graphics used an invented font aspect before terminal measurement")
 	}
 	app.Update(uv.CellSizeEvent{Width: 9, Height: 24})
 	view = app.View()
-	if len(view.Images) != 1 || view.Images[0].Image == nil || !strings.ContainsRune(view.RenderContent(), kitty.Placeholder) || strings.ContainsRune(view.RenderContent(), '▀') {
+	if len(contentImages(view)) != 1 || contentImages(view)[0].Image == nil || !strings.ContainsRune(view.RenderContent(), kitty.Placeholder) || strings.ContainsRune(view.RenderContent(), '▀') {
 		t.Fatal("real transcript attachment did not switch to original-pixel graphics")
 	}
-	resource := view.Images[0].Image
-	originalColumns := view.Images[0].Columns
+	resource := contentImages(view)[0].Image
+	originalColumns := contentImages(view)[0].Columns
 	app.frameGate.deferred, app.frameGate.due = true, false
 	pixels := app.panes.layout.views[app.Win.ActiveTab().ID].imageState.decoded.Pixels
 	app.activeImageView().SetImage(pixels, nil)
-	if deferred := app.View(); len(deferred.Images) != 1 || deferred.Images[0].Image != resource || !strings.ContainsRune(deferred.RenderContent(), kitty.Placeholder) {
+	if deferred := app.View(); len(contentImages(deferred)) != 1 || contentImages(deferred)[0].Image != resource || !strings.ContainsRune(deferred.RenderContent(), kitty.Placeholder) {
 		t.Fatal("coalesced cells lost their paired terminal image resource")
 	}
 	app.activeImageView().SetImage(pixels, resource)
 	app.presentImmediateFrame()
 	app.Update(tea.ColorProfileMsg{Profile: colorprofile.ANSI256})
-	if len(app.View().Images) != 0 || !strings.ContainsRune(app.View().RenderContent(), '▀') {
+	if len(contentImages(app.View())) != 0 || !strings.ContainsRune(app.View().RenderContent(), '▀') {
 		t.Fatal("downsampled image identity did not fall back safely")
 	}
 	app.Update(tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
-	if got := app.View().Images; len(got) != 1 || got[0].Image != resource {
+	if got := contentImages(app.View()); len(got) != 1 || got[0].Image != resource {
 		t.Fatal("true-color negotiation lost the already prepared image")
 	}
 	window := currentAttachmentWindow(app)
 	window.SetPosition(3, 2)
 	window.MarkContentDirty()
 	moved := app.View()
-	if len(moved.Images) != 1 || moved.Images[0].Image != resource {
+	if len(contentImages(moved)) != 1 || contentImages(moved)[0].Image != resource {
 		t.Fatal("moving a window reconstructed its immutable image")
 	}
 	// Resizing the window must republish virtual geometry while retaining the
@@ -251,25 +251,25 @@ func TestTerminalImageRenderedAttachmentJourney(t *testing.T) {
 	app.Update(tea.MouseMotionMsg{X: x + w - 25, Y: y + h - 7, Button: tea.MouseLeft})
 	app.Update(tea.MouseReleaseMsg{X: x + w - 25, Y: y + h - 7, Button: tea.MouseLeft})
 	resized := app.View()
-	if len(resized.Images) != 1 || resized.Images[0].Image != resource || resized.Images[0].Columns >= originalColumns {
-		t.Fatalf("pointer resize did not refit the retained image: %+v", resized.Images)
+	if len(contentImages(resized)) != 1 || contentImages(resized)[0].Image != resource || contentImages(resized)[0].Columns >= originalColumns {
+		t.Fatalf("pointer resize did not refit the retained image: %+v", contentImages(resized))
 	}
 	// Shrinking the outer terminal clips the existing window through ordinary
 	// composition, without replacing or encoding its image resource.
 	app.Update(tea.WindowSizeMsg{Width: 54, Height: 20})
 	clipped := app.View()
-	if len(clipped.Images) != 1 || clipped.Images[0].Image != resource || clipped.Surface.Bounds().Dx() != 54 || clipped.Surface.Bounds().Dy() != 20 {
-		t.Fatalf("narrow terminal did not clip the retained image: %+v", clipped.Images)
+	if len(contentImages(clipped)) != 1 || contentImages(clipped)[0].Image != resource || clipped.Surface.Bounds().Dx() != 54 || clipped.Surface.Bounds().Dy() != 20 {
+		t.Fatalf("narrow terminal did not clip the retained image: %+v", contentImages(clipped))
 	}
 	closeAttachmentWindowForTest(t, app)
 	closed := app.View()
-	if len(closed.Images) != 0 || strings.ContainsRune(closed.RenderContent(), kitty.Placeholder) || app.composer.input.Value() != "KEEP MY COMPOSER DRAFT" {
+	if len(contentImages(closed)) != 0 || contentPlaceholders(app) || app.composer.input.Value() != "KEEP MY COMPOSER DRAFT" {
 		t.Fatal("closing image left image cells/resources or consumed the composer")
 	}
 	command := app.openAttachmentWindow(ref)
 	app.composer.cancelAttachmentOpen()
 	runAppCommand(t, app, command)
-	if len(app.View().Images) != 0 || currentAttachmentWindow(app) != nil {
+	if len(contentImages(app.View())) != 0 || currentAttachmentWindow(app) != nil {
 		t.Fatal("a cancelled open resurrected the attachment window")
 	}
 }
@@ -308,18 +308,18 @@ func TestSixelTerminalAttachmentUsesNativeImages(t *testing.T) {
 	runAppCommand(t, app, app.openAttachmentWindow(ref))
 	app.probeTerminalImages()
 	app.Update(uv.PrimaryDeviceAttributesEvent{65, 4, 6, 18, 22})
-	if len(app.View().Images) != 0 {
+	if len(contentImages(app.View())) != 0 {
 		t.Fatal("Sixel used invented cell geometry")
 	}
 	app.Update(uv.CellSizeEvent{Width: 9, Height: 20})
 	view := app.View()
-	if len(view.Images) != 1 || view.Images[0].Protocol != tea.ImageSixel ||
-		view.Images[0].CellWidth != 9 || view.Images[0].CellHeight != 20 || strings.ContainsRune(view.RenderContent(), '▀') {
+	if len(contentImages(view)) != 1 || contentImages(view)[0].Protocol != tea.ImageSixel ||
+		contentImages(view)[0].CellWidth != 9 || contentImages(view)[0].CellHeight != 20 || strings.ContainsRune(view.RenderContent(), '▀') {
 		t.Fatal("Sixel-capable terminal still received a block-character attachment preview")
 	}
 	// A failed Kitty probe must not disable an independently confirmed Sixel path.
 	app.Update(terminalImageProbeTimeoutMsg{id: app.terminals.images.probeID})
-	if len(app.View().Images) != 1 {
+	if len(contentImages(app.View())) != 1 {
 		t.Fatal("Kitty timeout disabled Sixel images")
 	}
 	if app.composer.input.Value() != "KEEP MY COMPOSER DRAFT" {
@@ -335,7 +335,7 @@ func TestSixelTerminalFileUsesNativeImages(t *testing.T) {
 	app.Update(uv.PrimaryDeviceAttributesEvent{65, 4, 6, 18, 22})
 	app.Update(uv.CellSizeEvent{Width: 9, Height: 20})
 	view := app.View()
-	if len(view.Images) != 1 || view.Images[0].Protocol != tea.ImageSixel || strings.ContainsRune(view.RenderContent(), '▀') {
+	if len(contentImages(view)) != 1 || contentImages(view)[0].Protocol != tea.ImageSixel || strings.ContainsRune(view.RenderContent(), '▀') {
 		t.Fatal("Sixel-capable terminal still received a block-character file preview")
 	}
 }
@@ -462,7 +462,7 @@ func TestSixelBeatsUnconfirmedKittyPlaceholders(t *testing.T) {
 			app.Update(attrs)
 		}
 		app.Update(uv.CellSizeEvent{Width: 8, Height: 18})
-		if images := app.View().Images; len(images) != 1 || images[0].Protocol != tea.ImageSixel {
+		if images := contentImages(app.View()); len(images) != 1 || images[0].Protocol != tea.ImageSixel {
 			t.Fatalf("late DA=%v: wanted Sixel, got %+v", lateDA, images)
 		}
 	}

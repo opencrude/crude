@@ -66,7 +66,7 @@ func (m *App) openIndentationMenu(ed *editor.Editor) tea.Cmd {
 	if r := m.editor.configRequests[ed.Primary()]; r != nil && r.err != nil {
 		menu.Sections[0].SectionLabel = "EditorConfig could not be read. Reload to retry."
 	}
-	return m.openHeaderPopup(menu)
+	return m.openMenuFor(m.headerActionRect("editor-indentation"), menu)
 }
 func (m *App) openIndentationWidth(ed *editor.Editor, tab bool) tea.Cmd {
 	token, generation := ed.ActionToken(), m.workspaces.switchGen.Load()

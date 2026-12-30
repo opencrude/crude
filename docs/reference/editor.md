@@ -561,8 +561,8 @@ its edits work the same on both.
   Ctrl+A, Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) work as in a Markdown Preview,
   and so do the structural keys. In source code, Enter keeps the line's
   indent. Wait for a jump or save to finish before editing. Copy and cut take at most 64 MiB.
-- **Find.** Ctrl+F shows a find row. Enter or F3 finds the next match and
-  Shift+Enter the one before; Esc closes the row. A query in lower case
+- **Find.** Ctrl+F shows the [Find strip](interaction-matrix.md#find-in-a-document).
+  Enter or F3 finds the next match and Shift+Enter the one before; Esc closes it. A query in lower case
   ignores case. Find wraps. For a clean file and a query up to 64 KiB,
   the file host searches overlapping ranges and sends only match offsets.
   A dirty file searches its edited pieces. Find, Next, Previous and Close
@@ -834,7 +834,7 @@ source revision, tab width and immutable selection identity.
   literal regex text. The query field is selected for immediate replacement.
   Query changes preserve the document selection/caret. Find/Replace transforms
   retain query/replacement edits, options and navigation; invalid regex is shown
-  in the actual popup status and cannot mutate text. Replace advances beyond
+  in the strip and cannot mutate text. Replace advances beyond
   the replaced source rather than matching its own output. Replace All is one
   exact-source undo group, including capture expansion and zero-width matches.
   Dense Find keeps a compact index of byte ranges and resolves captures only
@@ -865,6 +865,33 @@ separate, with source-byte ownership through planning and multiline end ranges.
 Hits in one source line share its text through transport and preview. **Copy
 matching lines** copies that line once, keeping equal text at distinct locations.
 Selection and replacement still operate on individual occurrences.
+
+Two fields limit the search: a folder and the names of files
+(`tui/screens/findinfiles/scope.go`). They share the row below the query. A
+phone opens them with its filter chip, which stays lit while
+they limit the search. **Find in this folder…** in the menu of a folder fills
+the first one, which also reads a pasted full path. Both stay with the draft.
+Go to File has no such fields: its query searches in folders itself.
+
+`fileio.ProjectSearchOptions` carries this scope through the search and
+replacement planning. An empty `Folder` means the workspace;
+otherwise it is a relative folder. The search checks each folder on the way
+in. A missing folder, a link or a path outside the workspace never starts a
+wider search. The normal hidden and dependency folder rules still apply.
+
+`Files` is a comma-separated list. Spaces around masks and empty items are
+ignored. A mask such as `*.go` or `Makefile` matches a name at any depth.
+A slash anchors the mask at the workspace root, even with `Folder` set, and
+`docs/` means everything in that folder.
+`src/**/*.go` includes files directly in `src` and below it. A leading `!`
+excludes matches: `*.go, !*_test.go` omits tests. With exclusions alone,
+start with all files. Backslashes in the controls also mean slashes. File
+name case follows the host, independent of the text case control.
+
+Validate the complete mask list before reading contents. Skip impossible
+branches and filter files before loading them. Replace plans use only the
+listed source spans, never a new search. The core checks scope against the
+real workspace-relative paths, not the labels returned by the shell.
 
 Project discovery additionally uses fzf V2 (bounded V1 path for large inputs)
 with fzf's extended-search term rule: whitespace separates terms, every term

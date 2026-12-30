@@ -612,8 +612,8 @@ func TestActiveResourceIsIndependentOfKeyboardCursorAndCommands(t *testing.T) {
 	host.Focus(FilterID)
 	buf = paintFrame(host, testW, testH)
 	for _, row := range []int{listTop + 1, listTop + 2} {
-		if buf.Get(2, row).BG != s.tokens.Color(ui.ColorBg) {
-			t.Fatal("active name/path acquired a permanent background")
+		if buf.Get(2, row).BG != s.tokens.Color(ui.ColorSelection) {
+			t.Fatal("the open resource lost its fill")
 		}
 	}
 	if buf.Get(2, listTop).BG != s.tokens.Color(ui.ColorSubPaneBg) {
@@ -627,7 +627,7 @@ func TestActiveResourceIsIndependentOfKeyboardCursorAndCommands(t *testing.T) {
 	// Refresh and ordering changes preserve identity, not a selected row index.
 	s.SetItems([]ui.ListItem{items[0], items[2], items[1]})
 	buf = paintFrame(host, testW, testH)
-	if selected, _ := s.SelectedItem(); selected.ID != "other" || buf.Get(2, listTop+3).BG != s.tokens.Color(ui.ColorBg) || buf.Get(0, listTop+3).Content == s.tokens.Glyphs().FocusEdge || buf.Get(1, listTop+3).FG != s.tokens.Color(ui.ColorAccent) || !buf.Get(1, listTop+3).Attr.Has(cell.AttrBold) {
+	if selected, _ := s.SelectedItem(); selected.ID != "other" || buf.Get(2, listTop+3).BG != s.tokens.Color(ui.ColorSelection) || buf.Get(0, listTop+3).Content == s.tokens.Glyphs().FocusEdge || buf.Get(1, listTop+3).FG != s.tokens.Color(ui.ColorAccent) || !buf.Get(1, listTop+3).Attr.Has(cell.AttrBold) {
 		t.Fatal("refresh changed browsing/current-resource identity")
 	}
 	// Hover is transient and never overwrites the committed resource flag.
@@ -661,14 +661,14 @@ func TestCommandBackgroundSurvivesBrowsingBlurRefreshAndThemeChange(t *testing.T
 		assertIdleFill := func() {
 			t.Helper()
 			buf := paintFrame(host, testW, testH)
-			for x := 0; x < s.list.Bounds().W; x++ {
+			for x := 1; x < s.list.Bounds().W-1; x++ { // its ends are round
 				if buf.Get(x, listTop).BG != s.tokens.Color(ui.ColorSubPaneBg) || buf.Get(x, listTop).BG == s.tokens.Color(ui.ColorBg) {
 					t.Fatal("New Workspace control background disappeared while browsing or unfocused")
 				}
 			}
 			for _, row := range []int{listTop + 1, listTop + 2} {
-				if buf.Get(2, row).BG != s.tokens.Color(ui.ColorBg) {
-					t.Fatal("current workspace must stay on the panel background")
+				if buf.Get(2, row).BG != s.tokens.Color(ui.ColorSelection) {
+					t.Fatal("the current workspace has no fill")
 				}
 			}
 		}

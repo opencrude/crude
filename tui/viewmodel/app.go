@@ -117,6 +117,8 @@ type App struct {
 	// images holds inline image placements and their residency.
 	images imagesFeature
 	menus  contextMenuFeature
+	// placement decides where windows open.
+	placement placementFeature
 	// palette owns the command palette and its recent commands.
 	palette paletteFeature
 	// control holds the shell's self-control revision and diagnostic reads.
@@ -623,7 +625,7 @@ func (m *App) openTextOverlayWindow() {
 		wm.WithMinSize(min(32, w), min(8, h)),
 		wm.WithClickOutside(wm.ClickOutsideKeepRoute),
 	)
-	wm.CenterOnScreen(win, m.width, m.height)
+	m.placeWindow(win)
 	m.overlayHost.Open(ui.OverlayTextOverlay, win, ui.DefaultOverlayPolicy(), func() {
 		p.textOverlay.Close()
 		m.setMode(ModeChat)
@@ -688,7 +690,7 @@ func (m *App) openFilePickerWindow() {
 		wm.WithMaxSize(maxInt(w, m.width-2), maxInt(h, m.height-2)),
 		wm.WithClickOutside(wm.ClickOutsideIgnore),
 	)
-	wm.CenterOnScreen(win, m.width, m.height)
+	m.placeWindow(win)
 	m.overlayHost.Open(ui.OverlayFilePicker, win, ui.ModalDialogPolicy(), func() {
 		if m.bugReport != nil {
 			m.bugReport.picking = false

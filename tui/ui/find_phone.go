@@ -1,9 +1,6 @@
 package ui
 
 import (
-	"strings"
-
-	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
 )
@@ -41,7 +38,7 @@ func phoneFindRects(width int) (field Rect, icons [3]Rect, count Rect) {
 }
 
 // newFindIcons creates the previous, next and Close icons.
-func newFindIcons(phone bool, tokens *TokenSet) [3]*Button {
+func newFindIcons(phone bool, surface SemanticColor, tokens *TokenSet) [3]*Button {
 	icons := [3]*Button{
 		NewButton(NewID(FRActions, "up"), "", "find.prev"),
 		NewButton(NewID(FRActions, "down"), "", "find.next"),
@@ -55,17 +52,13 @@ func newFindIcons(phone bool, tokens *TokenSet) [3]*Button {
 		icon.SetTokens(tokens)
 		icon.SetStripIcon(true)
 		icon.SetLabel(glyphs[i].ForFont(tokens.NerdFont()))
-		icon.SetSurfaceBackground(tokens.Color(ColorPopupBg))
+		icon.SetSurfaceBackground(tokens.Color(surface))
 	}
 	return icons
 }
 
-// findFieldPad is the room between the end of a field's surface and its text.
-const findFieldPad = 1
-
-// findFieldBox gives a text field its surface: one row with a column on each
-// side of the text, or on a phone a rounded touch field in the search bar's
-// shape (FilterField).
+// findFieldBox places a text field: a row of its window, or on a phone a
+// rounded touch field in the search bar's shape (FilterField).
 type findFieldBox struct {
 	Base
 	field  *TextField
@@ -74,7 +67,8 @@ type findFieldBox struct {
 	tokens *TokenSet
 }
 
-// newFindFieldBox boxes field. An empty icon is the search icon.
+// newFindFieldBox boxes field. A phone draws icon at the start of the box; an
+// empty icon is the search icon.
 func newFindFieldBox(id ComponentID, field *TextField, icon string, phone bool, tokens *TokenSet) *findFieldBox {
 	if icon == "" {
 		icon = SearchIcon(tokens)
@@ -82,11 +76,10 @@ func newFindFieldBox(id ComponentID, field *TextField, icon string, phone bool, 
 	if phone {
 		field.SetPrompt("") // the box has the icon
 		field.touchClear = true
+		field.SetBackgroundColor(FilterSurface(tokens))
 	} else {
-		field.SetPrompt(strings.TrimRight(trailingPrompt(icon, tokens.NerdFont()), " "))
-		field.SetPromptPlacement(PromptEnd)
+		field.setFlat(ColorBg)
 	}
-	field.SetBackgroundColor(FilterSurface(tokens))
 	return &findFieldBox{Base: NewBase(id), field: field, icon: icon, phone: phone, tokens: tokens}
 }
 
@@ -108,15 +101,13 @@ func (b *findFieldBox) Layout(ctx LayoutContext, r Rect) {
 		b.field.Layout(ctx, searchBarText(r))
 		return
 	}
-	b.field.Layout(ctx, Rect{X: findFieldPad, W: max(0, r.W-2*findFieldPad), H: 1})
+	b.field.Layout(ctx, Rect{W: r.W, H: 1})
 }
 
 func (b *findFieldBox) Paint(buf *surface.CellBuffer, originX, originY int, _ PaintContext) {
 	if b.phone {
 		paintSearchBar(buf, originX, originY, b.Bounds(), b.icon, FilterSurface(b.tokens), b.tokens.Color(ColorPopupBg), b.tokens)
-		return
 	}
-	FillRect(buf, originX, originY, b.Bounds(), cell.BlankCell(FilterSurface(b.tokens)))
 }
 
 func (b *findFieldBox) Handle(EventContext, Event) EventResult { return EventResult{} }
@@ -143,7 +134,6 @@ func (b *findBody) layoutPhone(ctx LayoutContext, r Rect) {
 	for i, icon := range b.icons {
 		icon.Layout(ctx, icons[i])
 	}
-	b.message.Layout(ctx, Rect{})
 	chips := count.X + count.W - len(b.toggles)*phoneFindChipCols
 	for i, toggle := range b.toggles {
 		toggle.Layout(ctx, Rect{X: chips + i*phoneFindChipCols, Y: count.Y, W: phoneFindChipCols, H: count.H})

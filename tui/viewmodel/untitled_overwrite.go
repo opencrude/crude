@@ -70,7 +70,7 @@ func (m *App) showUntitledOverwrite() {
 	win := wm.NewFloatingWindow(string(untitledOverwriteOverlay), "", frame, w, h,
 		wm.WithMovable(true), wm.WithModal(true), wm.WithFocusable(true),
 		wm.WithClosable(false), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(win, m.width, m.height)
+	m.placeWindow(win)
 	m.overlayHost.RegisterContentHandler(untitledOverwriteOverlay, func(_ *ui.OverlayHost, win *wm.FloatingWindow, x, y int, _ tea.Msg) tea.Cmd {
 		if index := confirmFrameButtonAt(win, x, y); index >= 0 {
 			return m.chooseUntitledOverwrite(p, index)

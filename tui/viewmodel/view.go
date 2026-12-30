@@ -87,6 +87,7 @@ func (m *App) View() tea.View {
 	m.positionSourcePopovers()
 
 	m.windowManager.Render(m.compositor.Root(), m.renderCtx)
+	m.roundWindows()
 	m.windowManager.ClearNeedsRender()
 
 	m.compositor.Composite()
@@ -122,6 +123,7 @@ func (m *App) captureTerminalImages() {
 	clear(m.images.placements)
 	placements := m.images.placements[:0]
 	placements = m.rootHost.AppendImagePlacements(placements)
+	placements = append(placements, m.images.frame...)
 	if m.windowManager != nil {
 		for _, fw := range m.windowManager.Windows() {
 			placements = windowContentHost(fw).AppendImagePlacements(placements)
@@ -149,6 +151,7 @@ func (m *App) newTerminalView(output string) tea.View {
 	v.KeyboardEnhancements = ui.KeyboardEnhancements()
 	v.WindowTitle = m.terminalIdentity()
 	v.IconName = v.WindowTitle
+	v.BackgroundColor = m.frameBackground()
 	return v
 }
 
@@ -326,6 +329,8 @@ func (m *App) paintShellSurface() {
 	}
 	bg := cell.BlankCell(rendering.ThemeColorToCell(m.Theme.Colors.Bg))
 	m.rootHost.PaintRegions(m.mainSurf.Buffer(), bg)
+	m.paintFrame(m.mainSurf.Buffer())
+	m.roundBoxes(m.rootHost, m.mainSurf.Buffer(), "", 0)
 }
 
 // syncRootFocus maps the viewmodel focus policy (focusTarget / FocusStack)
@@ -576,7 +581,7 @@ func (m *App) configureHeaderScreen() {
 		if nerdFont {
 			icon = "\uf233"
 		}
-		left[0].Text = icon + " " + left[0].Text
+		left[0].Text = ui.IconText(icon, left[0].Text)
 		right = append(right, health.signal(nerdFont))
 	}
 	nav := m.statusHeaderNavSegments()
@@ -812,9 +817,13 @@ func (m *App) configureLauncherScreen() {
 	}
 	m.launcher.screen.SetRegistry(m.actionRegistry)
 	starting := m.launcher.screen.SetSessionStarting(m.userSessionStarting())
-	// The phone page has a card for the last chat.
-	if m.touchViewer() && (m.launcher.screen.SetChats(m.homeChats()) || starting) {
+	changed := m.launcher.screen.SetChats(m.homeChats())
+	changed = m.launcher.screen.SetPlace(m.launcherPlace()) || changed
+	if changed || starting {
 		m.rootHost.MarkLayout()
+	}
+	if m.launcher.screen.BrandShown() && m.launcher.screen.SetBrand(m.brandPicture()) {
+		m.rootHost.MarkComponentPaint(m.launcher.screen.ID())
 	}
 	if m.launcher.screen.SetAnimation(m.SpinFrame, time.Since(m.LastInteractionTime).Seconds()) || starting {
 		// Visible clock-driven ink is a source mutation even when a terminal
@@ -880,6 +889,11 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 		return "", []ui.HintSegment{ui.TextSeg("next Tab"), ui.TextSeg("edit Enter")}
 	}
 	if m.sessionDeckFocused() {
+		if panel := m.activeSessionDeck().deck.Active(); panel != nil {
+			if screen, ok := panel.Content.(interface{ KeyHints() []ui.HintSegment }); ok {
+				return "", screen.KeyHints()
+			}
+		}
 		return "", []ui.HintSegment{
 			ui.ActionSeg("focus.tab.next"),
 			ui.ActionSeg("focus.tab.previous"),

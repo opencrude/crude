@@ -77,8 +77,14 @@ type WindowFrame struct {
 	// border. The shell asks for it (SetSheet) when it places the window
 	// at the bottom of a phone screen.
 	sheet bool
-	// edgeless drops the edge line of a FrameSheet for a finger.
-	edgeless bool
+	// edgeless drops the edge line of a FrameSheet: for a finger, or always
+	// for a bare one (SetBare).
+	edgeless, bare bool
+	// quietTitle keeps the title for accessibility and does not paint it: the
+	// content says at once what the window is.
+	quietTitle bool
+	// flush gives the content the whole width inside the border (SetFlush).
+	flush bool
 }
 
 // Bottom-sheet geometry: the grab handle row, then the title row, then one
@@ -175,6 +181,86 @@ func (f *WindowFrame) SetReveal(progress float64) {
 // Reveal returns the current content-reveal progress in [0,1].
 func (f *WindowFrame) Reveal() float64 { return f.reveal }
 
+// SetBare makes a FrameSheet a plain surface without an edge line, such as a
+// strip above a document.
+func (f *WindowFrame) SetBare() { f.bare, f.edgeless = true, true }
+
+// showsTitle reports that the first row of the frame is a title bar.
+func (f *WindowFrame) showsTitle() bool {
+	return !f.quietTitle && (f.title != "" || f.icon != "") || f.closable || len(f.titleActions) > 0
+}
+
+// titleRow is the row of the title and its buttons. It stands below the line on
+// the rim of the window, like the first line of a dialog. A window with drawn
+// borders, and one that needs its rows, has them in the top row itself.
+func (f *WindowFrame) titleRow(height int) int {
+	if f.showsTitle() && !f.sheet && f.role != FrameSheet && height >= 7 && f.tokens != nil && !f.tokens.Lines() {
+		return 1
+	}
+	return 0
+}
+
+// TitleChrome tells the window manager where the title and its buttons are.
+func (f *WindowFrame) TitleChrome() wm.TitleChrome {
+	return wm.TitleChrome{
+		Row: f.titleRow(f.Bounds().H), Width: f.Bounds().W,
+		CloseX: f.closeR.X, CloseW: f.closeR.W,
+		ActionX: f.titleActionR.X, ActionW: f.titleActionR.W,
+	}
+}
+
+// WindowTitleFill is the fill of a title bar on a window with fill role.
+func WindowTitleFill(tokens *TokenSet, role SemanticColor) cell.Color {
+	return tokens.Color(role).Blend(tokens.Color(ColorFg), .07)
+}
+
+// SetTitleInBody leaves the title out of the border: the first line of the
+// content says it. The frame keeps the title for accessibility and a phone.
+func (f *WindowFrame) SetTitleInBody() { f.quietTitle = true }
+
+// spacedTitle reports a blank row between the title and the content. A low
+// window needs its rows for the content.
+func (f *WindowFrame) spacedTitle(height int) bool {
+	return f.showsTitle() && (f.role == FrameDialog || f.role == FramePopover || f.ruled()) && height >= 18 && f.tokens != nil && !f.tokens.Lines()
+}
+
+// SetFlush gives the content of a dialog or popover the whole width inside the
+// border, so that its hairlines and selected rows reach from edge to edge. The
+// content keeps WindowInset columns beside its text.
+func (f *WindowFrame) SetFlush(on bool) { f.flush = on }
+
+// padX is the columns that the frame keeps between its border and the content.
+// Content with lines of its own (WindowRuler) always uses the whole width.
+func (f *WindowFrame) padX() int {
+	if !f.flush && !f.ruled() && (f.role == FrameDialog || f.role == FramePopover) {
+		return WindowInset
+	}
+	return 0
+}
+
+// ruled reports content with lines of its own from edge to edge.
+func (f *WindowFrame) ruled() bool {
+	_, ok := f.content.(WindowRuler)
+	return ok
+}
+
+// textInset is the first column of the text in the window. The body of a dialog
+// has its border and then WindowInset columns; another body counts from the edge.
+func (f *WindowFrame) textInset() int {
+	if f.role == FrameDialog || f.role == FramePopover || f.ruled() {
+		return 1 + WindowInset
+	}
+	return WindowInset
+}
+
+// note is the content's text for the title row.
+func (f *WindowFrame) note() (string, SemanticColor) {
+	if noter, ok := f.content.(WindowNoter); ok {
+		return noter.WindowNote()
+	}
+	return "", ColorMuted
+}
+
 // SetTokens updates theme tokens.
 func (f *WindowFrame) SetTokens(ts *TokenSet) { f.tokens = ts }
 
@@ -238,21 +324,26 @@ func (f *WindowFrame) TitleActionBounds() Rect { return f.titleActionR }
 
 func (f *WindowFrame) layoutTitleAction(r Rect) {
 	f.titleActionRs, f.titleActionR = f.titleActionRs[:0], Rect{}
-	end := r.W
-	if f.closable && r.W >= 3 {
+	end, titleRow := r.W, f.titleRow(r.H)
+	switch {
+	case !f.closeR.Empty():
+		end = f.closeR.X
+	case f.closable && r.W >= 3:
 		end = r.W - 3
+	case titleRow > 0:
+		end -= f.textInset() - 1
 	}
 	for range f.titleActions {
 		x := end - TitleActionWidth
 		if x < 3 {
 			break
 		}
-		f.titleActionRs = append(f.titleActionRs, Rect{X: x, Y: 0, W: TitleActionWidth, H: 1})
+		f.titleActionRs = append(f.titleActionRs, Rect{X: x, Y: titleRow, W: TitleActionWidth, H: 1})
 		end = x
 	}
 	if n := len(f.titleActionRs); n > 0 {
 		left := f.titleActionRs[n-1].X
-		f.titleActionR = Rect{X: left, Y: 0, W: f.titleActionRs[0].X + TitleActionWidth - left, H: 1}
+		f.titleActionR = Rect{X: left, Y: titleRow, W: f.titleActionRs[0].X + TitleActionWidth - left, H: 1}
 	}
 }
 
@@ -274,29 +365,46 @@ func (f *WindowFrame) Measure(ctx LayoutContext, cs Constraints) Size {
 		return cs.ClampSize(Size{W: cs.MaxW, H: inner.H + sheetTop + sheetBottom})
 	}
 	if f.role == FrameSheet {
-		inner := Size{W: max(1, cs.MaxW-1), H: cs.MaxH}
-		if f.content != nil {
-			inner = f.content.Measure(ctx, Constraints{MinW: max(0, cs.MinW-1), MaxW: inner.W, MinH: cs.MinH, MaxH: cs.MaxH})
+		edge := 1
+		if f.bare {
+			edge = 0
 		}
-		return cs.ClampSize(Size{W: inner.W + 1, H: inner.H})
+		inner := Size{W: max(1, cs.MaxW-edge), H: cs.MaxH}
+		if f.content != nil {
+			inner = f.content.Measure(ctx, Constraints{MinW: max(0, cs.MinW-edge), MaxW: inner.W, MinH: cs.MinH, MaxH: cs.MaxH})
+		}
+		return cs.ClampSize(Size{W: inner.W + edge, H: inner.H})
 	}
 	// Chrome: top border/title (1) + bottom border (1) + left/right borders (2)
-	// Content pad: 2 left + 2 right for dialog/popover
-	padX, padY := 0, 0
-	if f.role == FrameDialog || f.role == FramePopover {
-		padX, padY = 2, 0
-	}
+	padX := f.padX()
 	innerCS := Constraints{
 		MinW: max(0, cs.MinW-2-padX*2),
 		MaxW: max(1, cs.MaxW-2-padX*2),
-		MinH: max(0, cs.MinH-2-padY*2),
-		MaxH: max(1, cs.MaxH-2-padY*2),
+		MinH: max(0, cs.MinH-2),
+		MaxH: max(1, cs.MaxH-2),
 	}
 	inner := Size{W: innerCS.MaxW, H: innerCS.MaxH}
 	if f.content != nil {
 		inner = f.content.Measure(ctx, innerCS)
 	}
-	return cs.ClampSize(Size{W: inner.W + 2 + padX*2, H: inner.H + 2 + padY*2})
+	return cs.ClampSize(Size{W: inner.W + 2 + padX*2, H: f.HeightFor(inner.H)})
+}
+
+// HeightFor is the height of a window that shows rows of content whole.
+func (f *WindowFrame) HeightFor(rows int) int {
+	h := rows + 2
+	h += f.titleRow(h + 1)
+	if f.spacedTitle(h + 1) {
+		h++
+	}
+	return h
+}
+
+// PopoverHeight is the height of a popover with a title that shows rows whole.
+func PopoverHeight(rows int, tokens *TokenSet) int {
+	frame := NewWindowFrame("", FramePopover, tokens)
+	frame.SetTitle("title")
+	return frame.HeightFor(rows)
 }
 
 // Layout assigns chrome and content rectangles.
@@ -320,7 +428,7 @@ func (f *WindowFrame) Layout(ctx LayoutContext, r Rect) {
 	if f.role == FrameSheet {
 		// A finger's drawer has no edge line: the dimmed workspace beside
 		// it is the edge, as on a native phone.
-		f.edgeless = ctx.Touch
+		f.edgeless = ctx.Touch || f.bare
 		edge := 1
 		if f.edgeless {
 			edge = 0
@@ -333,20 +441,25 @@ func (f *WindowFrame) Layout(ctx LayoutContext, r Rect) {
 		}
 		return
 	}
-	padX := 0
-	if f.role == FrameDialog || f.role == FramePopover {
-		padX = 2
-	}
+	padX := f.padX()
 	// Title row is y=0 of the frame buffer; content starts at y=1.
 	// Borders occupy x=0 and x=w-1, y=h-1 bottom.
+	titleRow := f.titleRow(r.H)
 	f.contentR = Rect{
 		X: 1 + padX,
-		Y: 1,
+		Y: 1 + titleRow,
 		W: max(0, r.W-2-padX*2),
-		H: max(0, r.H-2),
+		H: max(0, r.H-2-titleRow),
+	}
+	if f.spacedTitle(r.H) {
+		f.contentR.Y++
+		f.contentR.H--
 	}
 	if f.closable && r.W >= 3 {
-		f.closeR = Rect{X: r.W - 3, Y: 0, W: 3, H: 1}
+		f.closeR = Rect{X: r.W - 3, Y: titleRow, W: 3, H: 1}
+		if titleRow > 0 {
+			f.closeR.X = max(0, f.closeR.X-f.textInset()+1) // the mark ends with the content below it
+		}
 	} else {
 		f.closeR = Rect{}
 	}
@@ -411,17 +524,42 @@ func (f *WindowFrame) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 		}
 		return
 	}
-	// Corners and edges (rounded)
+	// The rim of a window is a thin line on its outer cells (PaintEdge): the
+	// frame of the shell has the fill of a window too. A theme with lines, and a
+	// terminal with plain characters, draw the line through the middle of those
+	// cells. They keep the color below the window then: a fill there would show
+	// as a square edge outside the round border.
+	lines := f.tokens == nil || f.tokens.Lines() || FirstRune(g.BorderV, '│') != '│'
+	titleBG, titleRow := bg, f.titleRow(r.H)
+	strip := !lines && titleRow == 0 && f.showsTitle()
+	if lines {
+		bg, titleBG = cell.NoColor, cell.NoColor
+	} else if strip {
+		titleBG = WindowTitleFill(f.tokens, f.Fill())
+		FillRect(buf, 0, 0, Rect{X: ox, Y: oy, W: r.W, H: 1}, cell.BlankCell(titleBG))
+	}
 	// top-left, top-right, bottom-left, bottom-right
 	hoverFG := borderFG
 	if f.hoverEdge != wm.EdgeNone && f.tokens != nil {
 		hoverFG = f.tokens.Color(ColorAccent)
 	}
 	setRune := func(x, y int, ch rune) {
-		buf.Set(ox+x, oy+y, cell.NewCell(ch, borderFG, bg, 0))
+		if lines {
+			buf.Set(ox+x, oy+y, cell.NewCell(ch, borderFG, bg, 0))
+		}
 	}
 	setHover := func(x, y int, ch rune) {
+		if !lines {
+			c := buf.Get(ox+x, oy+y) // its own thin line, in the color of the pointer
+			if c.Char == ' ' {
+				c.Char = WindowEdgeTop // the title row has no line at rest
+			}
+			ch, bg = c.Char, c.BG
+		}
 		buf.Set(ox+x, oy+y, cell.NewCell(ch, hoverFG, bg, 0))
+	}
+	if !lines {
+		PaintEdge(buf, Rect{X: ox, Y: oy, W: r.W, H: r.H}, f.tokens.Color(ColorPopupBorder), bg, strip)
 	}
 	if r.W >= 2 && r.H >= 2 {
 		hBorder := FirstRune(g.BorderH, '─')
@@ -498,16 +636,22 @@ func (f *WindowFrame) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 		setCornerHover(0, r.H-1, FirstRune(g.CornerBL, '╰'), hoverBottom, hoverLeft)
 		setCornerHover(r.W-1, r.H-1, FirstRune(g.CornerBR, '╯'), hoverBottom, hoverRight)
 	}
+	f.paintJoints(buf, ox, oy, borderFG, bg, lines)
 	// Title in top border
 	title := f.title
-	if prefix := f.tabStatus.prefix(f.tokens); prefix != "" {
+	if f.quietTitle {
+		title = "" // the row still moves the window
+	} else if prefix := f.tabStatus.prefix(f.tokens); prefix != "" {
 		title = prefix + title
 	} else if f.icon != "" {
-		title = f.icon + " " + title
+		title = f.icon + iconGap(f.tokens) + title
 	}
 	if title != "" {
 		// "─ Title ─" style: start after corner + space
 		tx := 2
+		if f.tokens != nil && !f.tokens.Lines() {
+			tx = f.textInset() - 1 // the text starts with the text below it
+		}
 		// Protect the first title-bar control, or the right border when no
 		// control is mounted. The rendered label adds one space on each side,
 		// so only the columns strictly between those spaces belong to title.
@@ -522,19 +666,32 @@ func (f *WindowFrame) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 		if avail > 0 {
 			// Titles are measured and truncated in terminal columns, preserving
 			// complete CJK/emoji grapheme clusters and the close/action regions.
-			title = rendering.TruncateVisual(title, avail, "…")
-			buf.WriteString(ox+tx, oy, " "+title+" ", titleFG, bg, cell.AttrBold)
-			f.tabStatus.paint(buf, ox+tx+1, oy, title, bg, cell.AttrBold, f.tokens, ctx.Frame)
+			note, noteRole := f.note()
+			room := avail
+			if note != "" {
+				room = max(0, avail-rendering.VisibleWidth(note)-2)
+			}
+			title = rendering.TruncateVisual(title, room, "…")
+			end := buf.WriteString(ox+tx, oy+titleRow, " "+title+" ", titleFG, titleBG, cell.AttrBold)
+			if note != "" && f.tokens != nil {
+				note = rendering.TruncateVisual(note, avail-(end-ox-tx-2)-1, "…")
+				buf.WriteString(end, oy+titleRow, " "+note+" ", f.tokens.Color(noteRole), titleBG, 0)
+			}
+			if f.icon != "" && f.hasBorderAccent && !lines {
+				// The icon shows the severity that the border has with lines.
+				buf.WriteString(ox+tx+1, oy+titleRow, f.icon+" ", borderFG, titleBG, cell.AttrBold)
+			}
+			f.tabStatus.paint(buf, ox+tx+1, oy+titleRow, title, titleBG, cell.AttrBold, f.tokens, ctx.Frame)
 		}
 	}
 	// Close button
 	if f.closable && !f.closeR.Empty() {
 		cx := ox + f.closeR.X
-		buf.WriteString(cx, oy, " "+f.closeMark(g.Close)+" ", titleFG, bg, 0)
+		buf.WriteString(cx, oy+titleRow, " "+f.closeMark(g.Close)+" ", titleFG, titleBG, 0)
 	}
 	// Title-bar buttons (left of close).
 	for index, rect := range f.titleActionRs {
-		buf.WriteString(ox+rect.X, oy, " "+f.titleActions[index].Glyph+" ", titleFG, bg, 0)
+		buf.WriteString(ox+rect.X, oy+titleRow, " "+f.titleActions[index].Glyph+" ", titleFG, titleBG, 0)
 	}
 	// Content is painted by Host via Children(); frame only draws chrome.
 	// When used without Host, callers should PaintTree(frame) or use ComponentWidget.

@@ -278,8 +278,8 @@ func TestConnectionRowShowsTheAddressAndClosesItsTree(t *testing.T) {
 	for line := range strings.SplitSeq(frame, "\n") {
 		for _, label := range []string{"Open folder…", "Test connection", "Remove…"} {
 			if strings.Contains(line, label) {
-				_, after, _ := strings.Cut(line, "│")
-				tree = append(tree, strings.TrimSpace(strings.SplitN(after, label, 2)[0]))
+				branch := strings.Fields(strings.SplitN(line, label, 2)[0])
+				tree = append(tree, branch[len(branch)-1])
 			}
 		}
 	}

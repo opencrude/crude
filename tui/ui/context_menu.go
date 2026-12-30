@@ -290,11 +290,11 @@ func (s *ContextMenuState) contentWidth(tokens *TokenSet) (maxLabel, maxDetail, 
 			}
 		}
 	}
-	// Layout: 1 left pad + label + 2 gap + detail + 1 right pad.
+	// Layout: label + 2 gap + detail.
 	if maxLabel < 12 {
 		maxLabel = 12
 	}
-	contentW = 1 + max(maxLabel+maxDetail, checkedWidth) + 2 + 1
+	contentW = max(maxLabel+maxDetail, checkedWidth) + 2
 	columns := s.columns()
 	contentW += columns.markWidth
 	if columns.chevrons {
@@ -302,7 +302,7 @@ func (s *ContextMenuState) contentWidth(tokens *TokenSet) (maxLabel, maxDetail, 
 	}
 	for _, sec := range s.Sections {
 		if sec.SectionLabel != "" {
-			contentW = max(contentW, rendering.VisibleWidth(sec.SectionLabel)+2+columns.markWidth)
+			contentW = max(contentW, rendering.VisibleWidth(sec.SectionLabel)+columns.markWidth)
 		}
 	}
 	return
@@ -315,13 +315,13 @@ func contextMenuPopupWidth(st *ContextMenuState, tokens *TokenSet) int {
 			if item.model != nil {
 				// This is a table, not a command menu. The frame clamps
 				// its measured columns to the available shell width.
-				gutters := tokens.FormIndent() + ScrollbarWidth + 1 + st.modelCheckWidth(tokens)
-				return max(26, item.model.columns.preferredWidth(tokens.NerdFont())+gutters+6)
+				frame := 2 + 2*WindowInset + st.modelCheckWidth(tokens)
+				return max(26, item.model.columns.preferredWidth(tokens.NerdFont())+frame)
 			}
 		}
 	}
 	_, _, cw := st.contentWidth(tokens)
-	return min(max(cw+6, 26), ContextMenuMaxWidth)
+	return min(max(cw+2+2*WindowInset, 26), ContextMenuMaxWidth)
 }
 
 // ContextMenuPopupHeight returns the floating window total height.
@@ -342,15 +342,23 @@ func ContextMenuPopupHeight(st *ContextMenuState) int {
 }
 
 // searchHeight is the rows above the list for the search field: the field and
-// one blank row, which holds the captions of model columns.
+// the line below it, then the captions of model columns.
 func (s *ContextMenuState) searchHeight() int {
 	switch {
 	case s == nil || !s.Searchable():
 		return 0
 	case s.Sheet:
 		return PhoneTargetRows + 1
+	case s.hasModels():
+		return 3
 	}
 	return 2
+}
+
+func (s *ContextMenuState) hasModels() bool {
+	return slices.ContainsFunc(s.Sections, func(section ContextMenuSection) bool {
+		return slices.ContainsFunc(section.Items, func(item ContextMenuItem) bool { return item.model != nil })
+	})
 }
 
 // rowStride is how many lines each menu row takes.

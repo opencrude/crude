@@ -92,7 +92,7 @@ func (m *App) paneWindowTitle(group window.GroupID) string {
 		return "Window"
 	}
 	if m.isSettingsWindow(group) {
-		return "Settings · " + tab.Title
+		return "Settings" // the page has its own name inside
 	}
 	title := tab.DisplayTitle
 	if title == "" {
@@ -220,9 +220,12 @@ func (m *App) newPaneWindow(group window.GroupID) *paneWindow {
 	w := max(48, min(m.width*70/100, 150))
 	h := max(14, min(m.height*70/100, 48))
 	if m.isSettingsWindow(group) {
-		// Leave one row above and below the modal. Two on each side
-		// squeeze the group breaks out of a 38-row desktop's navigator.
-		w, h = max(1, min(m.width-4, 120)), max(1, min(m.height-2, 38))
+		// The window lies on the panels. The header and the status bar stay
+		// in sight, unless the screen is too short to give them their rows.
+		w, h = max(1, min(m.width-4, 124)), max(1, min(m.height-m.shellTopRow()-m.chromeBottomRows(), 42))
+		if m.height < 24 {
+			h = max(1, m.height-2)
+		}
 	} else {
 		w, h = min(w, max(24, m.width-4)), min(h, max(10, m.height-4))
 	}
@@ -243,7 +246,7 @@ func (m *App) newPaneWindow(group window.GroupID) *paneWindow {
 		wm.WithClosable(true), wm.WithFocusable(true), wm.WithMinSize(min(30, w), min(8, h)),
 		wm.WithViewportFit(true), wm.WithModal(policy.Modal),
 		wm.WithClickOutside(wm.ClickOutsideKeepRoute))
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	if count > 0 {
 		x, y := fw.Position()
 		step := 2 * (count % 6)

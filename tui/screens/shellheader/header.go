@@ -379,7 +379,7 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 			}
 			s.runs = append(s.runs, positionedRun{x, paintRun{text: segment.Text, fg: s.color(segment.Role), attr: attrs}})
 		} else {
-			style := ui.SpanStyle{Ink: segment.Role, Bold: bold, Tooltip: segment.Tooltip}
+			style := ui.SpanStyle{Ink: segment.Role, Bold: bold, Tooltip: segment.Tooltip, Halo: !s.proj.Phone}
 			h := 1
 			if s.proj.Phone {
 				style.Surface, h = ui.ColorPopupBg, s.Bounds().H

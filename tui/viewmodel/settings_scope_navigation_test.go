@@ -189,11 +189,11 @@ func TestSettingsScopeClickWaitsForWriteWithoutLosingLatestValue(t *testing.T) {
 	}
 }
 
-// A 38-row desktop has room for the same three group breaks as the sidebar,
+// A 42-row desktop has room for the same three group breaks as the sidebar,
 // without scrolling the last category out of view.
 func TestWindowedSettingsKeepsCategorySpacing(t *testing.T) {
 	app, _, _ := newSettingsPromptApp(t)
-	app.Update(tea.WindowSizeMsg{Width: 171, Height: 38})
+	app.Update(tea.WindowSizeMsg{Width: 171, Height: 42})
 	cfg := app.ws.AppDefaults()
 	cfg.UI.SettingsWindow = new(true)
 	wsOf(app).SetAppDefaults(cfg)
@@ -356,13 +356,12 @@ func TestWindowedSettingsMouseClose(t *testing.T) {
 	app.View()
 	group := app.Win.ActiveGroup()
 	frame := app.panes.layout.windows[group].fw
-	x, y := frame.Position()
-	w, _ := frame.Size()
+	x, y := closePoint(frame)
 	rowJourneyClick(t, app, 1, 1, tea.MouseLeft)
 	if !frame.Modal() || !app.settingsWindowActive() {
 		t.Fatal("outside click moved focus out of Settings")
 	}
-	rowJourneyClick(t, app, x+w-2, y, tea.MouseLeft)
+	rowJourneyClick(t, app, x, y, tea.MouseLeft)
 	if len(app.settings.pages) != 0 || app.Win.IsFloating(group) || app.overlayHost.IsOpen(paneWindowID(group)) {
 		t.Fatal("clicking the title-bar close button left Settings open")
 	}

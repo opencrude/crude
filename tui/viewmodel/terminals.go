@@ -403,7 +403,7 @@ func (m *App) openTerminalWindow(id string, screen *shellterm.Screen) {
 	if !screen.ReadOnly() {
 		fw.SetTitleActionWidth(3)
 	}
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	closedID := id
 	m.overlayHost.Open(oid, fw, ui.DefaultOverlayPolicy(), func() {
 		if m.terminals.suppressCloseID == closedID {

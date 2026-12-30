@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"crude/workspace/gitrepo"
@@ -369,7 +368,7 @@ func (m *App) startDiscardGitChangeAt(root string, change gitrepo.Change) {
 		wm.WithFocusable(true),
 		wm.WithClickOutside(wm.ClickOutsideIgnore),
 	)
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	m.overlayHost.Open(ui.OverlayTreeDelete, fw, ui.ModalDialogPolicy(), func() {
 		m.tree.deletePending = ""
 		m.git.discardPending = nil
@@ -379,22 +378,18 @@ func (m *App) startDiscardGitChangeAt(root string, change gitrepo.Change) {
 }
 
 func (m *App) buildGitDiscardFrame(change gitrepo.Change) *ui.ComponentWidget {
-	detail := "Preparing an exact disk/index preview. Discard stays disabled until reviewed."
+	detail := "Crude reads the file first."
 	if m.git.discardPreview != nil {
-		comparison := m.git.discardPreview.Comparison
-		detail = fmt.Sprintf("%s\n%s → %s\nReviewed fingerprint: %s\nA mandatory Local History safety snapshot preserves the removed bytes.\nRecover through Local History. Changed file/index/HEAD aborts.", change.Path, comparison.TargetLabel, comparison.BaseLabel, comparison.Fingerprint)
-		old, next, _, _, err := comparison.TextVersions()
-		if err == nil && !comparison.Binary {
-			before := strings.SplitN(next, "\n", 4)
-			after := strings.SplitN(old, "\n", 4)
-			detail += "\nDisk: " + strings.Join(before[:min(3, len(before))], " / ") + "\nIndex: " + strings.Join(after[:min(3, len(after))], " / ")
+		detail = "The file goes back to its last staged or committed version. Local History keeps a copy of your changes."
+		if name := filepath.ToSlash(change.Path); name != filepath.Base(change.Path) {
+			detail = name + "\n" + detail
 		}
 	}
 	return ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
 		Title:          "Discard Changes",
-		Question:       fmt.Sprintf("Discard working-tree changes in %q?", filepath.Base(change.Path)),
+		Question:       "Discard your changes in " + filepath.Base(change.Path) + "?",
 		Detail:         detail,
-		DetailMaxLines: 10,
+		DetailMaxLines: 6,
 		Severity:       ui.ConfirmPromptDanger,
 		Buttons: []ui.ConfirmButtonSpec{
 			{Label: "Discard", ActionID: ui.ConfirmActionDiscard},
@@ -946,7 +941,7 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 		return nil, true
 	case gitdiff.ActionMore:
 		if more, ok := action.Payload.(gitdiff.More); ok {
-			return m.openContextMenuState(tea.Mouse{}, m.gitMoreMenu(more, false)), true
+			return m.openMenuFor(ui.Rect{}, m.gitMoreMenu(more, false)), true
 		}
 		return nil, true
 	}

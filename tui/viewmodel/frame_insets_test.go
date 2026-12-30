@@ -28,8 +28,8 @@ func TestFrameInsetsShiftShellGeometry(t *testing.T) {
 	if got := lay.SidebarW; got < 4 {
 		t.Fatalf("SidebarW=%d must include the %d-column left frame", got, app.frameLeftCol())
 	}
-	if lay.ContentW != 100-lay.SidebarW-3 {
-		t.Fatalf("ContentW=%d, want width minus left rail and 3 right-frame columns", lay.ContentW)
+	if lay.ContentW != 100-lay.SidebarW-3-1 {
+		t.Fatalf("ContentW=%d, want width minus left rail, 3 right-frame columns and the gap beside the panels", lay.ContentW)
 	}
 	if lay.ChatAreaTop != app.chromeTopRow() {
 		t.Fatalf("ChatAreaTop=%d, want chromeTopRow=%d", lay.ChatAreaTop, app.chromeTopRow())

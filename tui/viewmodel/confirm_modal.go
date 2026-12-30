@@ -33,7 +33,7 @@ func (m *App) openConfirmModal(id ui.OverlayID, frame *ui.ComponentWidget, activ
 	window := wm.NewFloatingWindow(string(id), "", frame, w, h,
 		wm.WithDecoration(true), wm.WithMovable(true), wm.WithModal(true), wm.WithFocusable(true),
 		wm.WithClosable(false), wm.WithResizable(false), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(window, m.width, m.height)
+	m.placeWindow(window)
 	policy := ui.ModalDialogPolicy()
 	policy.Decorated, policy.Movable = true, true
 	m.overlayHost.RegisterContentHandler(id, func(_ *ui.OverlayHost, fw *wm.FloatingWindow, x, y int, _ tea.Msg) tea.Cmd {

@@ -175,7 +175,7 @@ func (m *App) showReviewedEditDialog(msg reviewedEditDialogRequest) {
 	w, h = size.W, size.H
 	frame.Host().Focus(p.bar.ID())
 	fw := wm.NewFloatingWindow(string(reviewedEditOverlay), "", frame, w, h, wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(false), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	m.overlayHost.Open(reviewedEditOverlay, fw, ui.ModalDialogPolicy(), func() {
 		if p.cancel != nil {
 			p.cancel()

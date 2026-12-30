@@ -58,9 +58,10 @@ func TestTabsActiveTabIsAccentUnderlined(t *testing.T) {
 	if after := buf.Get(active.end, 1); after.FG.Equal(accent) {
 		t.Fatalf("underline bleeds past the active tab end at x=%d", active.end)
 	}
-	// Ink on the label row is accent for the active tab and muted elsewhere.
-	if fg := buf.Get(active.start, 0).FG; !fg.Equal(accent) {
-		t.Fatalf("active label ink = %v want accent %v", fg, accent)
+	// The label row has full ink for the active tab and muted ink elsewhere:
+	// the line is the one accent mark.
+	if fg, want := buf.Get(active.start, 0).FG, tokens.Color(ColorFg); !fg.Equal(want) {
+		t.Fatalf("active label ink = %v want %v", fg, want)
 	}
 	muted := tokens.Color(ColorMuted)
 	if fg := buf.Get(tabs.ranges[1].start, 0).FG; !fg.Equal(muted) {
@@ -96,8 +97,8 @@ func TestTabsFocusIsDistinctFromHoverAndActive(t *testing.T) {
 	if strings.Trim(baseline, "━") != "" {
 		t.Fatalf("focused baseline must be the heavy accent rule, got %q", baseline)
 	}
-	if fg := buf.Get(tabs.ranges[0].start, 0).FG; !fg.Equal(accent) {
-		t.Fatal("focused strip lost the accent active label")
+	if fg := buf.Get(tabs.ranges[0].start, 0).FG; !fg.Equal(tokens.Color(ColorFg)) {
+		t.Fatal("focused strip lost the full ink of the active label")
 	}
 }
 
@@ -433,11 +434,11 @@ func TestPhoneTabsFadeWhereMoreFollow(t *testing.T) {
 		}
 		return first, last, line.String()
 	}
-	muted, accent := NewTokenSet(th).Color(ColorMuted), NewTokenSet(th).Color(ColorAccent)
-	if first, last, text := ink(28, "a"); !first.Equal(accent) || last.Equal(muted) {
+	muted, open := NewTokenSet(th).Color(ColorMuted), NewTokenSet(th).Color(ColorFg)
+	if first, last, text := ink(28, "a"); !first.Equal(open) || last.Equal(muted) {
 		t.Fatalf("the cut end does not fade, or the start does: %q", text)
 	}
-	if first, last, text := ink(28, "d"); first.Equal(muted) || !last.Equal(accent) {
+	if first, last, text := ink(28, "d"); first.Equal(muted) || !last.Equal(open) {
 		t.Fatalf("the hidden start does not fade, or the end does: %q", text)
 	}
 	if first, last, text := ink(60, "b"); !first.Equal(muted) || !last.Equal(muted) {

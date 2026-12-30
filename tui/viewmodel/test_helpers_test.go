@@ -650,3 +650,12 @@ func (v *quitOnF9) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	_, cmd := v.App.Update(msg)
 	return v, cmd
 }
+
+// mainScreenRect converts a rect in the focused group's coordinates to the
+// screen.
+func (m *App) mainScreenRect(r ui.Rect) ui.Rect {
+	if g := m.panes.layout.groups[m.Win.ActiveGroup()]; g != nil {
+		return g.screen(r)
+	}
+	return r
+}

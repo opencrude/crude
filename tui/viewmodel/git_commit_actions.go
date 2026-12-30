@@ -49,7 +49,7 @@ func (m *App) openGitCommitActions() tea.Cmd {
 	if !ok {
 		return nil
 	}
-	return m.openContextMenuState(tea.Mouse{X: rect.X + 1, Y: rect.Y + min(max(0, rect.H-1), max(0, m.git.panel.SelectedCommitRow()))}, m.gitCommitMenu(commit))
+	return m.openMenuFor(ui.Rect{X: rect.X + 1, Y: rect.Y + min(max(0, rect.H-1), max(0, m.git.panel.SelectedCommitRow())), W: 1, H: 1}, m.gitCommitMenu(commit))
 }
 
 func (m *App) gitCommitMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
@@ -216,9 +216,9 @@ func (m *App) applyGitCommitActionPreview(msg gitCommitActionPreviewMsg) tea.Cmd
 }
 
 func (m *App) editGitAmendMessage(msg gitCommitActionPreviewMsg) {
-	title := "Amend message: " + gitRefCommitDetail(msg.selection.Commit)
+	title := "Amend commit message"
 	if msg.selection.Action == gitrepo.CommitReword {
-		title = "Edit message: " + gitRefCommitDetail(msg.selection.Commit)
+		title = "Edit commit message"
 	}
 	// Save hands the draft on. A commit that other people can have, and any
 	// amend, still asks before it is replaced.
@@ -231,7 +231,7 @@ func (m *App) editGitAmendMessage(msg gitCommitActionPreviewMsg) {
 	frame := ui.NewWindowFrameWidget(m.Theme, "git-amend-message/frame", ui.FrameDialog, title, body, nil, false, w, h)
 	frame.Host().Focus(gitpanel.MessageEditorID)
 	fw := wm.NewFloatingWindow(string(gitAmendEditorOverlay), "", frame, w, h, wm.WithDecoration(false), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(false), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	m.overlayHost.Open(gitAmendEditorOverlay, fw, ui.ModalDialogPolicy(), nil)
 }
 

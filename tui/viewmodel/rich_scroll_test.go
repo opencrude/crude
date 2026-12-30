@@ -88,7 +88,7 @@ func TestChatDrawingsKeepTextAndThumbUnderTheWheel(t *testing.T) {
 				top = at
 			}
 			app.presentImmediateFrame()
-			if len(app.View().Images) == 0 {
+			if len(contentImages(app.View())) == 0 {
 				t.Fatalf("no native drawings after scrolling back; top: %q, content: %d -> %d", first(), content, scroll.Content())
 			}
 		})

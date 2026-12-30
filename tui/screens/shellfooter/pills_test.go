@@ -35,12 +35,15 @@ func TestVividStripFillsAndHitTargetsAcrossThemes(t *testing.T) {
 				if len(screen.Children()) != len(segments) {
 					t.Fatalf("got %d targets, want %d", len(screen.Children()), len(segments))
 				}
+				previous := cell.NoColor
 				for index, segment := range segments {
 					hit, ok := screen.SegmentBounds(segment.Action)
 					if !ok || hit.Empty() {
 						t.Fatalf("missing mounted target: %s", segment.Text)
 					}
-					fg, bg := tokens.StatusStripColors(segment.FillRole, segment.Active, segment.Attention)
+					fg, _ := tokens.StatusStripColors(segment.FillRole, segment.Active, segment.Attention)
+					bg := tokens.StatusStripFillBeside(segment.FillRole, segment.Active, segment.Attention, previous)
+					previous = bg
 					attr := cell.Attrs(0)
 					if segment.Active {
 						attr = cell.AttrBold
@@ -142,10 +145,12 @@ func TestThemeSwitchRecolorsMountedPillsWithoutMovingThem(t *testing.T) {
 	light := theme.DefaultLight()
 	host.SetTheme(light)
 	host.Paint(buf)
+	previous := cell.NoColor
 	for _, s := range segments {
 		b, ok := screen.SegmentBounds(s.Action)
 		got := buf.Get(b.X, 1).BG
-		_, want := ui.NewTokenSet(light).StatusStripColors(s.FillRole, false, false)
+		want := ui.NewTokenSet(light).StatusStripFillBeside(s.FillRole, false, false, previous)
+		previous = want
 		if !ok || b != bounds[s.Action] || got.Equal(before[s.Action]) || !got.Equal(want) {
 			t.Fatalf("%s did not adopt the new theme at the same bounds: %+v %+v", s.Action, b, got)
 		}

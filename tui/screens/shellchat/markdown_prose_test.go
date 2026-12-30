@@ -118,7 +118,7 @@ func TestMarkdownQuoteKeepsOneRailAcrossMixedContentAndResize(t *testing.T) {
 				t.Errorf("width %d: nested RTL quote did not keep its inset: %q", width, nested)
 			}
 			_, code := findMarkdownHostLine(t, buffer, `x := "םולש"`)
-			if markdownColumn(t, code, "x :=", false) != markdownColumn(t, english, "English", false) ||
+			if markdownColumn(t, code, "x :=", false) != markdownColumn(t, english, "English", false)+1 || // the inset of its band
 				markdownColumn(t, code, "▎", true) != right {
 				t.Errorf("width %d: fenced code lost its LTR grid or the enclosing RTL rail: %q", width, code)
 			}

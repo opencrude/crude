@@ -170,7 +170,12 @@ type FieldState struct {
 	ReadOnly        bool
 	// Loading marks a value being read: a select shows LoadMessage, and a
 	// read-only fitted value keeps its text behind the shared activity dot.
-	Loading          bool
+	Loading bool
+	// Preview applies a choice of a select while the keys move over it, so that
+	// the person sees what it does. Esc brings the first value back.
+	Preview bool
+	// stepped: Left and Right change a closed list, as they do a track.
+	stepped          bool
 	LoadMessage      string
 	Placeholder      string
 	SubmitAction     string

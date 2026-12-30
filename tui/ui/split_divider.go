@@ -236,7 +236,7 @@ func (d *SplitDivider) collapseControls() []struct {
 func (d *SplitDivider) paintCollapseControls(buf *surface.CellBuffer, ox, oy int, r Rect, bg cell.Color) {
 	fg := cell.NoColor
 	if d.tokens != nil {
-		fg = d.tokens.Color(ColorAccent)
+		fg = d.tokens.Color(ColorMuted)
 	}
 	for _, control := range d.collapseControls() {
 		x, y := r.W/2, control.offset

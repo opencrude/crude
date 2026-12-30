@@ -114,7 +114,7 @@ func TestNewSessionButtonPointerHoverStaysInsideItsHitTarget(t *testing.T) {
 		h.Focus(s.newButton.ID())
 		h.Paint(buf)
 		for x := r.X; x < r.X+r.W; x++ {
-			if buf.Get(x, 0).BG != tokens.Color(ui.ColorAccent) {
+			if buf.Get(x, 0).BG != tokens.TreeCursorBg() {
 				t.Fatalf("width %d: focus does not fill label band at %d", width, x)
 			}
 			if c := buf.Get(x, 1); c.BG != tokens.Color(ui.ColorBg) || c.Char != '─' {
@@ -164,8 +164,8 @@ func TestNewSessionButtonFitsFocusThemeAndKeyboard(t *testing.T) {
 	h.MarkLayout()
 	h.Layout()
 	r := s.NewButtonBounds()
-	if r.X >= 20 {
-		t.Fatal("fitting tabs must place plus after content, not far right")
+	if r.X+r.W != 80 {
+		t.Fatal("+ is not at the end of the bar")
 	}
 	h.Focus(TabsID)
 	if res := h.Handle(tea.KeyPressMsg{Code: 'n', Text: "n"}); res.Action != nil {
@@ -181,7 +181,7 @@ func TestNewSessionButtonFitsFocusThemeAndKeyboard(t *testing.T) {
 	h.Focus(s.newButton.ID())
 	buf := surface.NewCellBuffer(80, 2)
 	h.Paint(buf)
-	if !buf.Get(r.X, 0).BG.Equal(ui.NewTokenSet(theme.DefaultDark()).Color(ui.ColorAccent)) {
+	if !buf.Get(r.X, 0).BG.Equal(ui.NewTokenSet(theme.DefaultDark()).TreeCursorBg()) {
 		t.Fatal("native plus focus not painted")
 	}
 	s.SetTheme(theme.DefaultLight())
@@ -189,7 +189,7 @@ func TestNewSessionButtonFitsFocusThemeAndKeyboard(t *testing.T) {
 	h.Layout()
 	buf = surface.NewCellBuffer(80, 2)
 	h.Paint(buf)
-	if !buf.Get(r.X, 0).BG.Equal(ui.NewTokenSet(theme.DefaultLight()).Color(ui.ColorAccent)) {
+	if !buf.Get(r.X, 0).BG.Equal(ui.NewTokenSet(theme.DefaultLight()).TreeCursorBg()) {
 		t.Fatal("theme did not reach new button")
 	}
 	h.Focus(TabsID)
@@ -243,5 +243,31 @@ func TestShellTabsNativeHostDragAndManualOverflow(t *testing.T) {
 	res = h.Handle(tea.MouseReleaseMsg{X: 60, Y: 10, Button: tea.MouseLeft})
 	if res.Action == nil || res.Action.ID != "tabs.drop" || h.HasPointerCapture() {
 		t.Fatalf("shell did not forward outside drop: %+v", res)
+	}
+}
+
+// + stands at the end of the bar in every state, so a person who closes one tab
+// after another never meets it.
+func TestNewButtonKeepsItsPlace(t *testing.T) {
+	s := New(nil)
+	s.SetNewButton(true)
+	h := ui.NewHost(theme.DefaultDark(), s)
+	h.Resize(60, ui.StripHeight)
+	tabs := []ui.TabItem{{ID: "1", Label: "One", Closable: true}, {ID: "2", Label: "Two", Closable: true}}
+	for n := len(tabs); n >= 0; n-- {
+		s.SetProjection(tabs[:n], "1", -1, false)
+		h.MarkLayout()
+		h.Layout()
+		if r := s.NewButtonBounds(); r.X+r.W != 60 {
+			t.Fatalf("%d tabs: + is at %+v", n, r)
+		}
+		if n == 0 {
+			break
+		}
+		result := h.Handle(tea.MouseClickMsg{X: s.tabs.Bounds().X + s.tabs.CloseLocalX(n-1), Y: 0, Button: tea.MouseLeft})
+		if result.Action == nil || result.Action.ID != "tabs.close" {
+			t.Fatalf("× ran %+v", result.Action)
+		}
+		h.CancelPointerCapture()
 	}
 }

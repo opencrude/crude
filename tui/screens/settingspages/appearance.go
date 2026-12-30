@@ -21,11 +21,13 @@ func (m *Model) usageRingField(current setting.UI) *ui.FieldState {
 
 // themeField lists the themes by name: "high-contrast" reads High contrast.
 func themeField(current string) *ui.FieldState {
-	field := ui.CycleFieldState("preset", "Theme", append([]string(nil), theme.AllPresetNames...), current, "The colors of the whole window.")
-	for i := range field.Options {
-		name := strings.ReplaceAll(field.Options[i].ID, "-", " ")
-		field.Options[i].Label = strings.ToUpper(name[:1]) + name[1:]
+	options := make([]ui.FormOption, len(theme.AllPresetNames))
+	for i, id := range theme.AllPresetNames {
+		name := strings.ReplaceAll(id, "-", " ")
+		options[i] = ui.FormOption{ID: id, Label: strings.ToUpper(name[:1]) + name[1:]}
 	}
+	field := ui.SelectFieldState("preset", "Theme", current, options, "The colors of the whole window.")
+	field.Preview = true
 	return field
 }
 

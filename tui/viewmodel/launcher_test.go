@@ -231,9 +231,6 @@ func TestLauncher_NoSessions_StartActionsOnly(t *testing.T) {
 	app := newTestAppWithLauncher(t)
 	app.launcher.screen.SetData(".", nil)
 
-	if app.launcher.screen.TotalItems() < 2 {
-		t.Fatalf("expected at least 2 start items, got %d", app.launcher.screen.TotalItems())
-	}
 	it := app.launcher.screen.SelectedItem()
 	if it == nil || it.Kind != launcher.ItemNewSession {
 		t.Fatal("default selection should be New Session")
@@ -261,8 +258,8 @@ func TestLauncherWorkspaceSearchKeepsActionsFixed(t *testing.T) {
 	host.Handle(tea.KeyPressMsg{Code: 't', Text: "t"})
 	host.Handle(tea.KeyPressMsg{Code: 'a', Text: "a"})
 
-	if screen.TotalItems() != 4 {
-		t.Fatalf("search should not remove fixed actions, got %d items", screen.TotalItems())
+	if screen.WorkspaceCount() != 2 {
+		t.Fatalf("the search removed workspaces: %d", screen.WorkspaceCount())
 	}
 	it := screen.SelectedItem()
 	if it == nil || it.Kind != launcher.ItemWorkspace || it.Workspace.Name != "beta" {

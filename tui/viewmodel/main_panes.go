@@ -63,6 +63,7 @@ type mainPaneGroup struct {
 	body                      ui.Rect // screen coordinates, shared by drop preview and input policy
 	screenX, screenY          int     // screen origin of the group's bounds
 	chat, input, editor, deck ui.Rect
+	find                      ui.Rect // the rows of the Find strip, in screen coordinates
 	view                      *mainPaneView
 }
 
@@ -211,7 +212,7 @@ func (m *App) mainPaneBounds() ui.Rect {
 	}
 	top := m.shellTopRow() + m.phoneFindRows()
 	return ui.Rect{
-		X: left, Y: top, W: max(0, m.width-frame.Right-left),
+		X: left, Y: top, W: max(0, m.width-frame.Right-m.frameGap()-left),
 		H: max(0, m.height-m.chromeBottomRows()-m.termDockHeightClamped()-top),
 	}
 }
@@ -395,6 +396,13 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 		g.add(g.tabs, ui.Rect{W: r.W, H: tabH})
 	}
 	body := ui.Rect{Y: tabH, W: r.W, H: max(0, r.H-tabH)}
+	g.find = ui.Rect{}
+	if rows := m.findStripRows(id, body.W); rows > 0 {
+		g.find = g.screen(ui.Rect{Y: body.Y, W: body.W, H: rows})
+		if rows < body.H { // a very short pane shows the strip over its document
+			body.Y, body.H = body.Y+rows, body.H-rows
+		}
+	}
 	g.body = g.screen(body)
 	g.view = p.view(tab)
 	if tab != nil || m.mainAreaEmpty() {
@@ -930,7 +938,6 @@ func (e *emptyMainPane) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintC
 	}
 	centered(e.titleRect, "This pane is empty", e.tokens.Color(ui.ColorFg), cell.AttrBold)
 	centered(e.subtitleRect, "Open an agent or a file here.", e.tokens.Color(ui.ColorMuted), 0)
-	edge := string(ui.FirstRune(ui.DefaultGlyphsFromTokens(e.tokens).FocusEdge, '▌'))
 	for i, action := range e.actions {
 		ar := e.actionRects[i]
 		if ar.Empty() || ar.Y >= r.H {
@@ -940,15 +947,15 @@ func (e *emptyMainPane) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintC
 		hovered := ctx.Hovered && i == e.hover && !selected
 		rowBG := bg
 		if selected || hovered {
-			rowBG = e.tokens.Color(ui.ColorPopupSubtleBg)
+			rowBG = e.tokens.Color(ui.ColorHover)
+			if selected {
+				rowBG = e.tokens.Color(ui.ColorSelection)
+			}
 			ui.FillRect(buf, ox+r.X, oy+r.Y, ar, cell.BlankCell(rowBG))
 		}
 		labelColor, attr := e.tokens.Color(ui.ColorFg), cell.Attrs(0)
 		if selected {
-			labelColor, attr = e.tokens.Color(ui.ColorAccent), cell.AttrBold
-			for dy := range ar.H {
-				buf.WriteString(ox+r.X+ar.X, oy+r.Y+ar.Y+dy, edge, labelColor, rowBG, 0)
-			}
+			attr = cell.AttrBold
 		}
 		labelX := ox + r.X + ar.X + 1
 		avail := max(1, ar.W-2)

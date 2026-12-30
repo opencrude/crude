@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"crude/tui/cell"
@@ -20,16 +21,8 @@ func TestBuildTextPromptFrame_PaintFillsSurface(t *testing.T) {
 	surf := surface.NewSurface("prompt", w, h, cell.TransparentBlank())
 	ctx := &wm.RenderContext{Theme: th, Focused: true}
 	cw.Render(surf, ctx)
-	// Title bar should have non-blank cells
-	buf := surf.Buffer()
-	nonBlank := 0
-	for x := range w {
-		c := buf.Get(x, 0)
-		if c.Char != 0 && c.Char != ' ' {
-			nonBlank++
-		}
-	}
-	if nonBlank == 0 {
-		t.Fatal("expected title/border cells on row 0")
+	// The title is the first line of the dialog, below a blank row.
+	if text := rowText(surf.Buffer(), 0) + "|" + rowText(surf.Buffer(), 1); !strings.HasPrefix(strings.TrimLeft(text, windowEdges), "|") || !strings.Contains(text, st.Title) {
+		t.Fatalf("title row = %q", text)
 	}
 }

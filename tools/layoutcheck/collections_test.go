@@ -28,7 +28,6 @@ func TestCollectionRoles(t *testing.T) {
 		// Detail navigators: choose one immutable preview, then act on its evidence.
 		"screens/gitmerge/resolver.go": 1, "screens/localhistory/safety.go": 1, "viewmodel/editor_recovery_browser.go": 1,
 		"viewmodel/history_import_browser.go": 1, // one session to preview, then import or continue
-		"screens/launcher/capabilities.go":    1,
 		"viewmodel/workspace_hub.go":          1, // Tools opens one Settings destination; it has no group operations.
 		"screens/updatework/update_work.go":   1, // Inspect opens one blocker; Force and Cancel apply to the update.
 		// Reading surfaces, not independently actionable resources.

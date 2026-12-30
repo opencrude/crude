@@ -29,6 +29,9 @@ type newAgentRequest struct {
 	afterClear bool
 	// draft is the unsent prompt that the new agent takes over.
 	draft *carriedDraft
+	// first is the message that the new agent starts with, from the prompt of
+	// the start page.
+	first string
 }
 
 // startNewAgent creates a root agent; the focused pane shows it.
@@ -210,5 +213,5 @@ func (m *App) openAgentChoice(menu *ui.ContextMenuState) tea.Cmd {
 		m.Feedback.NotifyInfo("No agents to restore.")
 		return nil
 	}
-	return m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-26), Y: m.shellTopRow()}, menu)
+	return m.openMenuFor(ui.Rect{}, menu)
 }

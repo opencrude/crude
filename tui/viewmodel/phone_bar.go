@@ -426,11 +426,11 @@ func (m *App) openSettingsListMenu(msg settingsui.ListMenuMsg) tea.Cmd {
 			}
 		}})
 	}
-	at := tea.Mouse{X: m.width / 2, Y: m.height / 3}
+	var at ui.Rect
 	if rect, ok := m.screenRectOf(msg.Control); ok {
-		at.X, at.Y = rect.X+msg.At.X, rect.Y+msg.At.Y+1
+		at = ui.Rect{X: rect.X + msg.At.X, Y: rect.Y + msg.At.Y, W: 1, H: 1}
 	}
-	return m.openContextMenuState(at, &ui.ContextMenuState{Title: msg.Title, Sections: []ui.ContextMenuSection{{Items: items}}})
+	return m.openMenuFor(at, &ui.ContextMenuState{Title: msg.Title, Sections: []ui.ContextMenuSection{{Items: items}}})
 }
 
 // runGitReviewTool runs one command of the Tools sheet as its header button

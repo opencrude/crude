@@ -456,16 +456,16 @@ func TestSymbolDocumentationShowsEmbeddedImages(t *testing.T) {
 		}
 		view := app.View()
 		if native {
-			if placeholders == 0 || blocks != 0 || len(view.Images) != 1 || view.Images[0].Protocol != protocol {
-				t.Fatalf("protocol %v did not draw the icon natively: placeholders=%d blocks=%d placements=%d", protocol, placeholders, blocks, len(view.Images))
+			if placeholders == 0 || blocks != 0 || len(contentImages(view)) != 1 || contentImages(view)[0].Protocol != protocol {
+				t.Fatalf("protocol %v did not draw the icon natively: placeholders=%d blocks=%d placements=%d", protocol, placeholders, blocks, len(contentImages(view)))
 			}
 			app.closeSymbolHoverCard()
-			if view := app.View(); len(view.Images) != 0 {
+			if view := app.View(); len(contentImages(view)) != 0 {
 				t.Fatal("a closed card kept its image placement")
 			}
 			continue
 		}
-		if blocks == 0 || placeholders != 0 || len(view.Images) != 0 {
+		if blocks == 0 || placeholders != 0 || len(contentImages(view)) != 0 {
 			t.Fatalf("a terminal without graphics did not paint the icon in cells: blocks=%d placeholders=%d", blocks, placeholders)
 		}
 	}

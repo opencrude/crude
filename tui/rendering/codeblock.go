@@ -6,6 +6,10 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
+// codeFormatter keeps the exact colors of the theme. The writer of the terminal
+// reduces them where it must, like every other color.
+const codeFormatter = "terminal16m"
+
 // ExtractLastCodeBlock shares the renderer's Goldmark parser and code-node
 // extraction. Fences, nesting, lists and indented code have one authority.
 func ExtractLastCodeBlock(source string) (language, code string, ok bool) {

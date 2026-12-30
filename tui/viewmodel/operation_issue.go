@@ -124,14 +124,16 @@ func (m *App) showNextOperationIssue() {
 	owner := &operationIssueOwner{screen: screen, generation: m.workspaces.switchGen.Load(), action: prompt.action}
 	m.issues.owner = owner
 	w := min(78, max(1, m.width-4))
-	h := min(max(1, m.height-4), min(18, max(8, screen.PreferredHeight(max(1, w-6)))))
+	h := max(1, m.height-4)
 	frame := ui.NewWindowFrameWidget(m.Theme, "operation-issue/frame", ui.FrameDialog, issue.Title, screen, nil, false, w, h)
+	frame.Frame().SetTitleInBody()
+	h = min(18, frame.Frame().Measure(ui.LayoutContext{}, ui.Loose(w, h)).H)
 	frame.Frame().SetIcon(ui.ConfirmPromptWarning.Icon(m.rootHost.Tokens().NerdFont()))
 	frame.Frame().SetBorderAccent(ui.ColorWarning)
 	frame.Host().Focus(operationissue.ActionsID)
 	window := wm.NewFloatingWindow(string(ui.OverlayOperationIssue), "", frame, w, h,
 		wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(false), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(window, m.width, m.height)
+	m.placeWindow(window)
 	policy := ui.ModalDialogPolicy()
 	policy.Decorated, policy.Movable, policy.Resizable = true, true, true
 	m.overlayHost.Open(ui.OverlayOperationIssue, window, policy, func() {

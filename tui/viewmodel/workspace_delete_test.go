@@ -106,7 +106,7 @@ func TestWorkspaceDeleteMenuPreviewCancelDeleteAndUndo(t *testing.T) {
 	_, _ = app.dispatchFloatingWindowKey(tea.KeyPressMsg{Code: tea.KeyLeft})
 	_, deleteCmd := app.dispatchFloatingWindowKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	drainLauncherCommands(app, deleteCmd)
-	if prompt.deleted.RecoveryPath == "" || app.launcher.screen.TotalItems() != 2 {
+	if prompt.deleted.RecoveryPath == "" || app.launcher.screen.WorkspaceCount() != 0 {
 		t.Fatal("delete did not settle with recovery and remove row")
 	}
 	if _, err = os.Stat(saved); !os.IsNotExist(err) {

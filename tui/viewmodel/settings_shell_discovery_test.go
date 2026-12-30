@@ -77,7 +77,7 @@ func TestConnectedWorkspaceServerLimitSaveClearsTheFooter(t *testing.T) {
 	}
 	app.forceFrame()
 	if body.Model() != draft || len(body.Model().Edits()) != 0 ||
-		strings.Contains(ansi.Strip(app.View().RenderContent()), "Unsaved changes") {
+		strings.Contains(ansi.Strip(app.View().RenderContent()), "Save the changes") {
 		t.Fatal("committed workspace preference still shows unsaved changes")
 	}
 }

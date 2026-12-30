@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -196,8 +197,8 @@ func TestGeneralUpdateNativeInputPaintAndDirtyState(t *testing.T) {
 					}
 					y := bufferRow(buf, "Install updates")
 					x := bufferIndexOnRow(buf, y, "Install updates")
-					if x < 0 || y < 0 || !buf.Get(x, y).FG.Equal(ui.NewTokenSet(th).Color(ui.ColorAccent)) {
-						t.Fatal("the focused update row did not use the theme accent")
+					if x < 0 || y < 0 || !buf.Get(x, y).Attr.Has(cell.AttrBold) {
+						t.Fatal("the focused update row is not marked")
 					}
 					return bufferPlain(buf)
 				}

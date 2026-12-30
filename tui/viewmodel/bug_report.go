@@ -13,7 +13,6 @@ import (
 
 	"crude/internal/hostenv"
 	"crude/tui/ui"
-	"crude/tui/wm"
 	"crude/types/usertext"
 )
 
@@ -82,29 +81,21 @@ func (m *App) openBugReport(draft bugReportDraft) {
 	nerd := m.rootHost.Tokens().NerdFont()
 	dialog := ui.NewFormDialog(m.Theme, ui.FormDialogSpec{
 		ID: "bug-report/body", FormID: "bug-report/form", BarID: "bug-report/actions", ErrorID: "bug-report/error",
-		Model: model, Stacked: true, Commit: actionBugReportOpen, Cancel: actionBugReportCancel,
+		Title: "Report a bug", Model: model, Stacked: true, Commit: actionBugReportOpen, Cancel: actionBugReportCancel,
 		Buttons: []ui.ActionBarButton{
 			{ID: "bug-report/open", Label: "Open on GitHub", Action: actionBugReportOpen, Enabled: true, Variant: ui.VariantPrimary},
 			{ID: "bug-report/attach", Label: bugAttachLabel(m.rootHost.Tokens(), 0), Action: actionBugReportAttach, Enabled: true, Variant: ui.VariantSecondary, KeepWithNext: true},
 			{ID: "bug-report/cancel", Label: "Cancel", Action: actionBugReportCancel, Enabled: true, Variant: ui.VariantSecondary},
 		},
 	})
-	w, h := min(70, max(1, m.width-4)), max(1, m.height-2)
-	frame := ui.NewWindowFrameWidget(m.Theme, "bug-report/frame", ui.FrameDialog, "Report a bug", dialog, nil, false, w, h)
-	frame.Frame().SetIcon(ui.BugIcon.ForFont(nerd))
-	h = frame.Frame().Measure(ui.LayoutContext{}, ui.Loose(w, h)).H
-	dialog.SetFocusHandler(frame.Host().Focus)
-	frame.Host().Focus("bug-report/form")
-	window := wm.NewFloatingWindow(string(bugReportOverlay), "", frame, w, h, wm.WithDecoration(false), wm.WithMovable(true), wm.WithResizable(true),
-		wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(false), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(window, m.width, m.height)
 	state := &bugReportState{dialog: dialog, model: model}
 	m.bugReport = state
-	m.overlayHost.Open(bugReportOverlay, window, ui.ModalDialogPolicy(), func() {
+	frame := m.openFormWindow(bugReportOverlay, "Report a bug", 70, dialog, "bug-report/form", dialog, func() {
 		if m.bugReport == state {
 			m.bugReport = nil
 		}
 	})
+	frame.Frame().SetIcon(ui.BugIcon.ForFont(nerd))
 }
 
 func (s *bugReportState) draft() bugReportDraft {

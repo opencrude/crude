@@ -12,6 +12,10 @@ import (
 	"crude/tui/wm"
 )
 
+// windowEdges is what a row of a window shows beside its text: the thin lines of
+// its edge and blank space.
+const windowEdges = "▏▕▔▁ "
+
 func TestBuildDirtyCloseFrame_PaintsAndFocusesCancel(t *testing.T) {
 	th := theme.DefaultDark()
 	cw := BuildDirtyCloseFrame(th, "doc.go", 2)
@@ -22,15 +26,16 @@ func TestBuildDirtyCloseFrame_PaintsAndFocusesCancel(t *testing.T) {
 	surf := surface.NewSurface("dirty", w, h, cell.TransparentBlank())
 	cw.Render(surf, &wm.RenderContext{Theme: th, Focused: true})
 	buf := surf.Buffer()
-	nonBlank := 0
-	for x := range w {
-		c := buf.Get(x, 0)
-		if c.Char != 0 && c.Char != ' ' {
-			nonBlank++
-		}
+	// The question names the window, so its title row stays blank, and the
+	// answers end where the text can end.
+	if row := strings.Trim(rowText(buf, 0), windowEdges); row != "" {
+		t.Fatalf("the title row repeats the question: %q", row)
 	}
-	if nonBlank == 0 {
-		t.Fatal("expected title/border on row 0")
+	if last := strings.Trim(rowText(buf, h-1), windowEdges); last != "" {
+		t.Fatalf("no space below the answers: %q", last)
+	}
+	if r, ok := cw.Host().ScreenRect(ConfirmButtonID(2)); !ok || r.X+r.W != w-1-WindowInset || r.Y != h-2 {
+		t.Fatalf("Cancel is not at the end of the last row: %+v in %dx%d", r, w, h)
 	}
 	if cw.Host().Focused() != ConfirmButtonID(2) {
 		t.Fatalf("expected Cancel focused, got %q", cw.Host().Focused())
@@ -109,7 +114,7 @@ func TestConfirmTwoLongChoicesFitPhone(t *testing.T) {
 
 func TestConfirmActionsUseAvailableRowWidth(t *testing.T) {
 	labels := []string{"Paste text", "Attach", "Open", "Copy", "Place…", "Cancel"}
-	for width, want := range map[int]int{76: 1, 50: 2, 40: 3} {
+	for width, want := range map[int]int{76: 1, 50: 2, 40: 2} {
 		spec := ConfirmFrameSpec{Width: width, Question: "Choose a destination."}
 		for _, label := range labels {
 			spec.Buttons = append(spec.Buttons, ConfirmButtonSpec{Label: label})
@@ -162,9 +167,11 @@ func TestConfirmFourButtonRowFitsToolConfirmation(t *testing.T) {
 	}
 }
 
-// Danger dialogs get the error-colored border accent via the severity path.
+// Danger dialogs get the error-colored border accent via the severity path in
+// themes with lines. Without them the sign has the color, and the edge is quiet.
 func TestConfirmFrameSeverityAccent(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Lines = true
 	cw := BuildTreeDeleteFrame(th, `Delete "x"?`, "/tmp/x", 1)
 	frame, ok := cw.Root().(*WindowFrame)
 	if !ok {
@@ -186,6 +193,8 @@ func TestConfirmFrameSeverityAccent(t *testing.T) {
 // baked in. All of the dialog's colors are roles of the host's tokens.
 func TestConfirmFrameFollowsThemeSwitch(t *testing.T) {
 	dark, light := theme.DefaultDark(), theme.DefaultLight()
+	light.Lines = true // the border is one of the colors
+	light.Tree.Config.UseNerdFont = new(false)
 	cw := BuildTreeDeleteFrame(dark, `Delete "x"?`, "/tmp/x", 1)
 	cw.Host().SetTheme(light)
 	w, h := cw.Measure(80, 40)
@@ -212,7 +221,7 @@ func TestConfirmFrameFollowsThemeSwitch(t *testing.T) {
 		if c.BG != fill {
 			t.Fatalf("question row cell %d has background %v, want the light popup %v", x, c.BG, fill)
 		}
-		if unicode.IsLetter(c.Char) && c.FG != tokens.Color(ColorFg) {
+		if x >= 3+dialogIconColumns && unicode.IsLetter(c.Char) && c.FG != tokens.Color(ColorFg) {
 			t.Fatalf("question ink %v at %d, want the light foreground %v", c.FG, x, tokens.Color(ColorFg))
 		}
 	}
@@ -224,7 +233,7 @@ func TestConfirmFrameDetailWraps(t *testing.T) {
 	long := "/very/long/path/that/overflows/any/reasonable/dialog/width/deeply/nested/file.txt"
 	cw := BuildTreeDeleteFrame(th, `Delete "file.txt"?`, long, 1)
 	w, _ := cw.Measure(80, 40)
-	if w != 60 {
+	if w != 60+dialogIconColumns {
 		t.Fatalf("width=%d", w)
 	}
 	_, h := cw.Measure(80, 40)
@@ -233,7 +242,7 @@ func TestConfirmFrameDetailWraps(t *testing.T) {
 	var joined strings.Builder
 	rows := 0
 	for line := range strings.SplitSeq(testBufferText(surf.Buffer()), "\n") {
-		inner := strings.Trim(line, "│ ")
+		inner := strings.Trim(line, windowEdges+"│")
 		if strings.ContainsAny(inner, "/") && !strings.Contains(inner, "Delete") {
 			rows++
 			joined.WriteString(inner)
@@ -247,16 +256,51 @@ func TestConfirmFrameDetailWraps(t *testing.T) {
 	}
 }
 
-// Hint row is the standard dialog navigation idiom.
-func TestConfirmHintText(t *testing.T) {
+// The sign has a column of its own, and all text starts beside it.
+func TestConfirmTextStandsBesideItsSign(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	cw := BuildDirtyCloseFrame(th, "a.go", 2)
 	w, h := cw.Measure(80, 40)
-	surf := surface.NewSurface("hint", w, h, cell.TransparentBlank())
+	surf := surface.NewSurface("dialog", w, h, cell.TransparentBlank())
 	cw.Render(surf, &wm.RenderContext{Theme: th, Focused: true})
-	plain := testBufferText(surf.Buffer())
-	if !strings.Contains(plain, "←→ switch") || !strings.Contains(plain, "esc cancel") {
-		t.Fatalf("hint row missing standard navigation: %q", plain)
+	rows := strings.Split(strings.NewReplacer("▏", " ", "▕", " ").Replace(testBufferText(surf.Buffer())), "\n")
+	if strings.Index(rows[1], "!") != 3 || strings.Index(rows[1], "Save the changes") != 6 || strings.Index(rows[2], "If you discard") != 6 {
+		t.Fatalf("the text is not on one column beside the sign:\n%s", strings.Join(rows, "\n"))
+	}
+}
+
+// A text button is a chip with round ends in the columns of its brackets, and
+// one chip of a row is strong.
+func TestTextButtonsAreChips(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	cw := BuildDirtyCloseFrame(th, "a.go", 2)
+	w, h := cw.Measure(80, 40)
+	surf := surface.NewSurface("dialog", w, h, cell.TransparentBlank())
+	cw.Render(surf, &wm.RenderContext{Theme: th, Focused: true})
+	tokens, strong := NewTokenSet(th), 0
+	for i := range 3 {
+		r, _ := cw.Host().ScreenRect(ConfirmButtonID(i))
+		left, fill, right := surf.Buffer().Get(r.X, r.Y), surf.Buffer().Get(r.X+1, r.Y).BG, surf.Buffer().Get(r.X+r.W-1, r.Y)
+		if left.Char != roundLeft || right.Char != roundRight || left.FG != fill || right.FG != fill || left.BG != tokens.Color(ColorPopupBg) {
+			t.Errorf("button %d has no round ends: %+v %+v", i, left, right)
+		}
+		if fill == tokens.Color(ColorPopupButtonBg) {
+			strong++
+		}
+		if ratio := cell.ContrastRatio(surf.Buffer().Get(r.X+2, r.Y).FG, fill); ratio < 4.5 {
+			t.Errorf("button %d has contrast %.2f", i, ratio)
+		}
+	}
+	if strong != 1 {
+		t.Errorf("%d buttons are strong, want the one that Enter runs", strong)
+	}
+	th.Lines = true
+	plain := BuildDirtyCloseFrame(th, "a.go", 2)
+	plain.Render(surf, &wm.RenderContext{Theme: th, Focused: true})
+	if text := testBufferText(surf.Buffer()); !strings.Contains(text, "[ Save ]") {
+		t.Errorf("few colors need brackets:\n%s", text)
 	}
 }
 

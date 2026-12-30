@@ -2,6 +2,7 @@ package findinfiles
 
 import (
 	"path"
+	"slices"
 
 	"crude/tui/cell"
 	"crude/tui/rendering"
@@ -9,77 +10,110 @@ import (
 	"crude/tui/ui"
 )
 
-// On a desktop the search has the rows of the Find window (ui.findBody): the
-// text, the filters and the count on one row, then Replace with the same
-// columns. The results stand below a blank row. The preview has a header that
-// names the file and opens it. Without results a picture says what to do.
+// On a desktop the search is one surface, as the Find window: the text and its
+// filters, then Replace, then the folder and the names of the files, with a
+// hairline between them. The count stands beside the title. The results and the
+// preview use the whole width. The preview has a header that names the file and
+// opens it. Without results a picture says what to do.
 
 const (
 	chipCols     = 4  // one filter: its label with a column on each side
-	countCols    = 18 // the count at the end of the row
-	controlCols  = 3*chipCols + 1 + countCols
-	fieldMinCols = 24 // the least width of the text beside its controls
-	// desktopShortRows is a window too short for blank rows.
+	noteCols     = 40 // the longest text beside the title
+	fieldMinCols = 34 // the least width of the text beside its controls
+	// desktopShortRows is a window too short for lines between the fields.
 	desktopShortRows = 14
+
+	// The columns of a result: its chevron, its file icon and its text. A line
+	// number ends one column before the text.
+	resultIconCol = 2
+	resultTextCol = 5
+	fileNameCol   = 3 // the name after the icon where no chevron stands
 )
 
 func (s *Screen) layoutDesktop(ctx ui.LayoutContext, r ui.Rect) {
-	pad, inner := ui.ContentInset(r.W, 1)
-	gap := 1
-	if r.H <= desktopShortRows {
-		gap = 0
+	const inset = ui.WindowInset
+	s.rules = s.rules[:0]
+	rule := func(y int) int {
+		if r.H <= desktopShortRows {
+			return y
+		}
+		s.rules = append(s.rules, y)
+		return y + 1
 	}
-	field, controls, y := inner, pad, 0
-	narrow := inner < fieldMinCols+1+controlCols
-	if narrow {
-		y = 1
-	} else {
-		field = inner - controlCols - 1
-		controls = pad + field + 1
+	controls := r.W - inset + 1 - len(s.toggles())*chipCols
+	field, y := ui.Rect{X: inset, W: max(0, controls-inset), H: 1}, 0
+	if field.W < fieldMinCols {
+		field, y = ui.WindowFieldRect(r.W, 0), 1
 	}
-	s.queryBox = ui.Rect{X: pad, W: field, H: 1}
-	s.queryField.Layout(ctx, inField(s.queryBox))
+	s.queryField.Layout(ctx, field)
 	for i, toggle := range s.toggles() {
 		toggle.Layout(ctx, ui.Rect{X: controls + i*chipCols, Y: y, W: chipCols, H: 1})
 	}
-	text := s.status.Text()
-	message := rendering.VisibleWidth(text) > countCols
-	if w := rendering.VisibleWidth(text); !message {
-		s.status.Layout(ctx, ui.Rect{X: pad + inner - w, Y: y, W: w, H: 1})
-	}
 	y++
-	s.replaceBox = ui.Rect{}
 	if s.mode == ModeReplace {
-		y += gap
-		s.replaceBox = ui.Rect{X: pad, Y: y, W: field, H: 1}
-		s.replaceField.Layout(ctx, inField(s.replaceBox))
-		if narrow {
+		y = rule(y)
+		buttons := s.replaceActions.Measure(ctx, ui.Loose(r.W, 1)).W
+		x := max(inset, r.W-inset-buttons)
+		field := ui.Rect{X: inset, Y: y, W: max(0, x-1-inset), H: 1}
+		if field.W < fieldMinCols {
+			field.W = max(0, r.W-2*inset)
 			y++
 		}
-		s.replaceActions.Layout(ctx, ui.Rect{X: controls, Y: y, W: max(0, pad+inner-controls), H: 1})
+		s.replaceField.Layout(ctx, field)
+		s.replaceActions.Layout(ctx, ui.Rect{X: x, Y: y, W: max(0, r.W-inset-x), H: 1})
 		y++
 	}
-	y += gap
-	// The group's check stands above the checks of the rows; a message alone
-	// starts with the text of the fields.
-	above := ui.Rect{X: pad, Y: y, W: inner, H: 1}
+	s.scopeSplit.Layout(ctx, ui.Rect{})
+	if s.hasScope() {
+		y = rule(y)
+		folder, files := ui.WindowFieldRect(r.W, y), ui.WindowFieldRect(r.W, y)
+		folder.W = max(0, r.W*3/5-inset)
+		split := ui.Rect{X: folder.X + folder.W + 1, Y: y, W: 1, H: 1}
+		s.scopeSplit.Layout(ctx, split)
+		files.X = split.X + inset
+		files.W = max(0, r.W-inset+1-files.X)
+		s.folderField.Layout(ctx, folder)
+		s.filesField.Layout(ctx, files)
+		y++
+	}
+	s.rules = append(s.rules, y)
+	y++
+	// The group's check stands above the checks of the rows.
+	above := ui.Rect{X: inset, Y: y, W: max(0, r.W-2*inset), H: 1}
 	s.selectionRow, above = s.list.list.SelectionHeader().Split(above, 12)
+	message := s.statusNeedsRow()
 	if message {
-		if s.selectionRow.Empty() {
-			above.X, above.W = above.X+1, max(0, above.W-1)
-		}
 		s.status.Layout(ctx, above)
+	} else {
+		s.status.Layout(ctx, ui.Rect{}) // WindowNote
 	}
 	if message || !s.selectionRow.Empty() {
 		y++
 	}
 	s.listY0 = y
-	s.layoutResults(ctx, ui.Rect{X: pad, Y: y, W: inner, H: max(0, r.H-y)})
+	s.layoutResults(ctx, ui.Rect{Y: y, W: r.W, H: max(0, r.H-y)})
 }
 
-// inField is the place of the text in its field.
-func inField(box ui.Rect) ui.Rect {
-	return ui.Rect{X: box.X + 1, Y: box.Y, W: max(0, box.W-2), H: box.H}
+// statusNeedsRow reports a message that is too long for the title row.
+func (s *Screen) statusNeedsRow() bool { return rendering.VisibleWidth(s.status.Text()) > noteCols }
+
+// WindowNote puts the count beside the title (ui.WindowNoter).
+func (s *Screen) WindowNote() (string, ui.SemanticColor) {
+	if s.phone || s.statusNeedsRow() {
+		return "", ui.ColorMuted
+	}
+	return s.status.Text(), s.status.ColorRole()
+}
+
+// WindowRules joins the lines of the search to the border (ui.WindowRuler).
+func (s *Screen) WindowRules() []int {
+	if s.phone {
+		return nil
+	}
+	if d := s.divider.Bounds(); d.H == 1 && d.W > 1 {
+		return append(slices.Clone(s.rules), d.Y)
+	}
+	return s.rules
 }
 
 // layoutResults splits body between the results and the preview: side by side
@@ -104,25 +138,22 @@ func (s *Screen) layoutResults(ctx ui.LayoutContext, body ui.Rect) {
 	s.resultH = list.H
 	bar := 0
 	if s.scrollbar.NeededForViewport(list.H) {
-		bar = min(ui.ScrollbarWidth, list.W)
+		bar = min(ui.ScrollbarWidth, list.W) // it stands in the inset of the rows
 	}
-	list.W -= bar
 	s.list.Layout(ctx, list)
-	s.scrollbar.Layout(ctx, ui.Rect{X: list.X + list.W, Y: list.Y, W: bar, H: list.H})
-	open := min(s.actions.Measure(ctx, ui.Loose(preview.W, 1)).W, preview.W)
+	s.scrollbar.Layout(ctx, ui.Rect{X: list.X + list.W - bar, Y: list.Y, W: bar, H: list.H})
+	const inset = ui.WindowInset
+	open := min(s.actions.Measure(ctx, ui.Loose(preview.W, 1)).W, max(0, preview.W-2*inset))
 	head := min(1, preview.H)
-	s.actions.Layout(ctx, ui.Rect{X: preview.X + preview.W - open, Y: preview.Y, W: open, H: head})
-	s.previewHead = ui.Rect{X: preview.X + 1, Y: preview.Y, W: max(0, preview.W-open-2), H: head}
+	s.actions.Layout(ctx, ui.Rect{X: preview.X + preview.W - inset - open, Y: preview.Y, W: open, H: head})
+	s.previewHead = ui.Rect{X: preview.X + inset, Y: preview.Y, W: max(0, preview.W-open-2*inset-1), H: head}
 	preview.Y, preview.H = preview.Y+head, preview.H-head
 	s.preview.Layout(ctx, preview)
 }
 
 func (s *Screen) paintDesktop(buf *surface.CellBuffer, ox, oy int) {
-	field := ui.FilterSurface(s.tokens)
-	for _, box := range []ui.Rect{s.queryBox, s.replaceBox} {
-		if !box.Empty() {
-			ui.FillRect(buf, ox, oy, box, cell.BlankCell(field))
-		}
+	for _, y := range s.rules {
+		ui.PaintWindowRule(buf, ox, oy, ui.Rect{Y: y, W: s.Bounds().W, H: 1}, s.tokens)
 	}
 	s.list.list.SelectionHeader().Paint(buf, ox, oy, s.selectionRow, s.tokens)
 	if head := s.previewHead; !head.Empty() {
@@ -138,14 +169,14 @@ func (s *Screen) previewName() string {
 	return s.SelectedFilePath()
 }
 
-// paintFileName writes a file as every result does: its icon, its name, then
-// its folder in a quiet ink. positions are the matched runes of rel.
+// paintFileName writes a file as every result does: its icon, its name
+// fileNameCol columns later, then its folder in a quiet ink. positions are the
+// matched runes of rel.
 func (s *Screen) paintFileName(buf *surface.CellBuffer, x, xMax, y int, rel string, positions []int, fg, match, bg cell.Color, attr, matchAttr cell.Attrs) int {
 	name := baseName(rel)
-	if s.th.Tree.Config.ShowIcons {
-		if icon := s.icons.ResolveIcon(name, false, false, false).Icon; icon != "" {
-			x = writeClipped(buf, x, xMax, y, icon+" ", fg, bg, 0)
-		}
+	if icon := s.fileIcon(name); icon != "" {
+		writeClipped(buf, x, xMax, y, icon, fg, bg, 0)
+		x += fileNameCol
 	}
 	at := len([]rune(rel)) - len([]rune(name))
 	x = writeHighlightedClipped(buf, x, xMax, y, name, shift(positions, at), fg, match, bg, attr, attr|matchAttr)
@@ -153,6 +184,14 @@ func (s *Screen) paintFileName(buf *surface.CellBuffer, x, xMax, y int, rel stri
 		x = writeHighlightedClipped(buf, x+2, xMax, y, dir, before(positions, len([]rune(dir))), s.tokens.Color(ui.ColorMuted), match, bg, 0, matchAttr)
 	}
 	return x
+}
+
+// fileIcon is the icon of a file name, or empty in a plain terminal.
+func (s *Screen) fileIcon(name string) string {
+	if !s.th.Tree.Config.ShowIcons {
+		return ""
+	}
+	return s.icons.ResolveIcon(name, false, false, false).Icon
 }
 
 // shift moves the positions from at on to a text that starts there.
@@ -183,6 +222,8 @@ func (s *Screen) emptyState() (ui.EmptyState, bool) {
 	switch {
 	case s.loading || s.errText != "" || s.exactPath() != "":
 		return ui.EmptyState{}, false
+	case s.Query() != "" && s.scopeSet():
+		return ui.EmptyState{Icon: ui.NoMatches.Icon, Title: ui.NoMatches.Title, Hint: "Clear the folder and the file names to search everywhere."}, true
 	case s.Query() != "":
 		return ui.EmptyState{Icon: ui.NoMatches.Icon, Title: ui.NoMatches.Title, Hint: "Try a shorter or an exact word."}, true
 	case s.mode == ModeFiles:

@@ -19,7 +19,7 @@ func (m *App) openChatFind() {
 	if m.chat.screen == nil || m.chat.rect.Empty() {
 		return
 	}
-	m.openFind(transcriptTarget{app: m, screen: m.chat.screen}, m.chat.rect, false)
+	m.openFind(transcriptTarget{app: m, screen: m.chat.screen}, false)
 	m.runDetachedAsyncCmd(m.readEarlierChat(m.chat.screen, true))
 	m.refreshFindReplacePopup()
 }

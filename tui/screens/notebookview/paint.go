@@ -115,20 +115,11 @@ func (s *Screen) paintCell(buf *surface.CellBuffer, ox, oy int, vc visibleCell, 
 	bodyTop, bodyBottom := s.body.Y, s.body.Y+s.body.H
 	bg := s.tokens.Color(ui.ColorBg)
 	pad := s.contentX - s.gutter
-	selected := key == s.selected
-	// Selection bar.
-	if selected {
-		role := ui.ColorAccent
-		if s.mode == editMode {
-			role = ui.ColorSuccess
-		}
-		fg := s.tokens.Color(role)
-		for row := range len(cr.rows) {
-			y := bodyTop + vc.y + row
-			if y >= bodyTop && y < bodyBottom {
-				buf.Set(ox+pad, oy+y, cell.NewCell('▌', fg, bg, 0))
-			}
-		}
+	// The active cell lies on a soft fill from edge to edge.
+	if key == s.selected {
+		bg = s.tokens.Color(ui.ColorHover)
+		top, bottom := max(bodyTop, bodyTop+vc.y), min(bodyBottom, bodyTop+vc.y+len(cr.rows))
+		ui.FillRect(buf, ox, oy, ui.Rect{X: pad, Y: top, W: s.contentX - pad + s.contentW, H: max(0, bottom-top)}, cell.BlankCell(bg))
 	}
 	runState := s.cellRunState(key)
 	if y := bodyTop + vc.y; !s.phone && y >= bodyTop && y < bodyBottom {

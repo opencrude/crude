@@ -123,7 +123,7 @@ func (m *App) applyGitFileChoices(msg gitFileChoicesMsg) {
 		m.Feedback.NotifyInfo("There are no versions to compare.")
 		return
 	}
-	m.openContextMenuState(m.gitMenuAnchor(), menu)
+	m.openMenuFor(ui.Rect{}, menu)
 }
 
 type gitWorkingRevisionMsg struct {

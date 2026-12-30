@@ -35,6 +35,7 @@ type TextPromptState struct {
 	Prompt       string         // short instruction, e.g. "Create new file in <dir>:"
 	Kind         TextPromptKind // drives the icon and the hint row
 	InitialValue string         // pre-filled value (for rename)
+	Example      string         // shown in an empty field
 	// Edit is the shared text engine. Never nil after NewTextPromptState.
 	Edit *TextEdit
 	// Value and Cursor are kept for callers/tests that still read fields.
@@ -120,7 +121,10 @@ func TextPromptPopupWidth(st *TextPromptState) int {
 
 // TextPromptPopupHeight is the popup total height (chrome + body).
 func TextPromptPopupHeight(st *TextPromptState) int {
-	return 7 // chrome (2) + prompt (1) + input (1) + hint (1) + 2 breathing
+	if st != nil && st.SubmitLabel != "" {
+		return 8 // a blank row and the buttons
+	}
+	return 6 // the borders, the title, the instruction, a blank row and the text
 }
 
 func kindIcon(k TextPromptKind) string {

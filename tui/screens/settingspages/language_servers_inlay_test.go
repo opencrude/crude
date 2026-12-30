@@ -106,7 +106,7 @@ func TestInlayHintsNativeControlMetadataAndPaint(t *testing.T) {
 						break
 					}
 				}
-				if row == "" || !strings.Contains(row, strings.ToUpper(value[:1])+value[1:]) {
+				if row == "" || !strings.Contains(row, map[string]string{"on": "[x]", "off": "[ ]"}[value]) {
 					t.Fatalf("native preference not painted after %s:\n%s", value, painted)
 				}
 				if m.AppSettings().LSP.InlayHints != (value == "on") {

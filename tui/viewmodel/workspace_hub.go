@@ -885,7 +885,7 @@ func (m *App) handleHistoryPanelAction(action *ui.Action) (tea.Cmd, bool) {
 		}
 	case gitdiff.ActionMore:
 		if more, ok := action.Payload.(gitdiff.More); ok && panel.OwnsFocus(m.focusedHistoryControl()) {
-			return m.openContextMenuState(tea.Mouse{}, m.gitMoreMenu(more, true)), true
+			return m.openMenuFor(ui.Rect{}, m.gitMoreMenu(more, true)), true
 		}
 	}
 	return nil, false
@@ -1011,6 +1011,6 @@ func (m *App) openHistoryFilterMenu() tea.Cmd {
 	if anchor, ok := m.screenRectOf(historyscreen.FilterID); ok && !anchor.Empty() {
 		return m.openMenuFor(anchor, menu)
 	}
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width/2-20), Y: max(m.shellTopRow(), m.height/3)}, menu)
+	m.openMenuFor(ui.Rect{}, menu)
 	return nil
 }

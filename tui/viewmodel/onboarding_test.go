@@ -99,7 +99,7 @@ func TestOnboardingReminderAsksForErrandModelInFull(t *testing.T) {
 		painted := paintOnboarding(t, m)
 		var text []string
 		for line := range strings.SplitSeq(painted, "\n") {
-			text = append(text, strings.Fields(strings.Trim(line, " │╭╮╰╯─"))...)
+			text = append(text, strings.Fields(strings.Trim(line, " │╭╮╰╯─▏▕▔▁"))...)
 		}
 		flat := strings.Join(text, " ")
 		for _, want := range []string{

@@ -57,21 +57,15 @@ func (m *App) openCapabilityPickerTab(kind captypes.Kind, query string) tea.Cmd 
 	m.syncCapabilityPickerSession(owner)
 	m.capabilities.picker = owner
 	width, height := fitFloatingSize(m.width, m.height, 84, 34, 40, 14)
-	// The body paints its own heading ("Skills · <session>"); the border
-	// carries no title so it does not crowd the top edge.
 	owner.screen.SetSessionLabel(m.capabilityPickerSessionLabel(owner.session))
 	title := "Skills"
 	if kind == captypes.KindMCP {
 		title = "MCP servers"
 	}
-	border := ""
-	if m.phoneChrome() {
-		border = title // a sheet has its title in its own row
-	}
-	frame := ui.NewWindowFrameWidget(m.Theme, "capability-picker/frame", m.windowRole(), border, owner.screen, nil, true, width, height)
+	frame := ui.NewWindowFrameWidget(m.Theme, "capability-picker/frame", m.windowRole(), title, owner.screen, nil, true, width, height)
 	owner.screen.SetFocusHandler(frame.Focus)
 	window := wm.NewFloatingWindow(string(ui.OverlayCapabilityPicker), title, frame, width, height, wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithClosable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(window, m.width, m.height)
+	m.placeWindow(window)
 	m.overlayHost.Open(ui.OverlayCapabilityPicker, window, ui.ModalDialogPolicy(), func() {
 		if owner.cancel != nil {
 			owner.cancel()

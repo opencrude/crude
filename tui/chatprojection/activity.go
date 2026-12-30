@@ -1018,9 +1018,9 @@ func (r *Renderer) renderActivity(item *renderItem, group *activityGroup, width 
 	lines := []string{""}
 	native := []PaintLine{buildPlainBodyLine("")}
 	for i, text := range rendering.WordWrap(label+chevron, max(1, innerW-4)) {
-		prefix := []RowSpan{{Text: "│   ", Role: ui.ColorMuted}}
+		prefix := []RowSpan{{Text: "│   ", Role: ui.ColorBorder}}
 		if i == 0 {
-			prefix = []RowSpan{{Text: "│ ", Role: ui.ColorMuted}, {Text: marker, Role: ui.ColorAccent2}}
+			prefix = []RowSpan{{Text: "│ ", Role: ui.ColorBorder}, {Text: marker, Role: ui.ColorAccent2}}
 		}
 		pl := PaintLine{Spans: append(prefix, RowSpan{Text: text, Role: ui.ColorMuted}), PaneBackground: group.paneBackground}
 		lines = append(lines, pl.PlainText())

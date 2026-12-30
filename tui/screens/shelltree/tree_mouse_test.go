@@ -247,8 +247,8 @@ func TestTreeViewScreenRect_BelowFilterRow(t *testing.T) {
 	if treeRect.Y != 2 {
 		t.Fatalf("tree view screen rect Y=%d, want 2 (slot.Y=1 + treeY=1)", treeRect.Y)
 	}
-	if treeRect.X != 1 || treeRect.W != 28 {
-		t.Fatalf("tree view screen rect X/W=%d/%d, want 1/28 (left inset to divider, no scrollbar)", treeRect.X, treeRect.W)
+	if treeRect.X != 0 || treeRect.W != 29 {
+		t.Fatalf("tree view screen rect X/W=%d/%d, want 0/29 (a row has its own left margin, no scrollbar)", treeRect.X, treeRect.W)
 	}
 }
 

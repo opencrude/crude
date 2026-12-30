@@ -2,20 +2,15 @@ package activitybar
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
+	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
 )
-
-// iconRow is the band-local row that carries the icon: the middle of each
-// RowStride band, so a badge can sit on the row above or below it.
-const iconRow = RowStride / 2
 
 func mountRail(s *Screen, width, height int) *ui.Host {
 	host := ui.NewHost(s.th, s)
@@ -98,7 +93,7 @@ func TestConnectionsGlobeIsFourthAndStaysBesideWorkspaces(t *testing.T) {
 			host := mountRail(s, Width, height)
 			buf := surface.NewCellBuffer(Width, height)
 			host.Paint(buf)
-			if got := buf.Get(iconCol, 3*RowStride+iconRow).Char; got != []rune(ViewRemotes.Icon(s.nerdFont))[0] {
+			if got := buf.Get(iconCol, 3*RowStride).Char; got != []rune(ViewRemotes.Icon(s.nerdFont))[0] {
 				t.Fatalf("height=%d fourth icon=%q, want Connections", height, got)
 			}
 			for dy := range RowStride {
@@ -119,53 +114,53 @@ func TestConnectionsGlobeIsFourthAndStaysBesideWorkspaces(t *testing.T) {
 	}
 }
 
-// Every entry has the same block: the glyph in the exact middle, blank cells
-// around it, and a tile of the same shape behind the open and the hovered one.
+// The icons stand in one column at one distance from the first row of the rail
+// to its last row. Only the ink shows the open and the hovered entry.
 func TestEntriesHaveOneShape(t *testing.T) {
-	if RowStride%2 == 0 || ruleCol%2 == 0 {
-		t.Fatalf("a band of %d by %d cells has no middle cell", ruleCol, RowStride)
-	}
 	for _, nerd := range []bool{true, false} {
 		th := theme.DefaultDark()
 		th.Tree.Config.UseNerdFont = &nerd
 		s := New(th)
 		s.SetActive(ViewFiles)
-		height := (len(views)+1)*RowStride + 2
+		s.SetErrand(ui.SpanStyle{Tooltip: "Workspace Errand", Ink: ui.ColorAccent2})
+		const height = 21
 		host := mountRail(s, Width, height)
-		host.Handle(tea.MouseMotionMsg{X: 0, Y: 2*RowStride + RowStride - 1})
+		host.Handle(tea.MouseMotionMsg{X: 0, Y: 2*RowStride + 1})
 		buf := surface.NewCellBuffer(Width, height)
 		host.Paint(buf)
 		behind := s.tokens.Color(ui.ColorBg)
+		want := map[int]rune{height - 1: []rune(ViewSettings.Icon(nerd))[0], height - 1 - RowStride: []rune(s.tokens.Glyphs().Errand)[0]}
 		for i, v := range views {
-			var shape [RowStride]string
-			for dy := range RowStride {
-				for x := range ruleCol {
-					shape[dy] += string(buf.Get(x, i*RowStride+dy).Char)
+			want[i*RowStride] = []rune(v.Icon(nerd))[0]
+		}
+		for y := range height {
+			for x := range Width {
+				c, icon := buf.Get(x, y), want[y]
+				switch {
+				case !c.BG.Equal(behind):
+					t.Fatalf("nerd=%t: the rail has a fill at %d,%d", nerd, x, y)
+				case x == ruleCol:
+					if c.Char != '│' || host.HitTest(x, y) != ScreenID {
+						t.Fatalf("row %d: the border is not outside the buttons: %+v", y, c)
+					}
+				case x == iconCol && icon != 0:
+					if c.Char != icon {
+						t.Fatalf("nerd=%t row %d = %q, want %q", nerd, y, c.Char, icon)
+					}
+				case c.Char != ' ' && c.Char != 0:
+					t.Fatalf("nerd=%t: %q stands beside the icons at %d,%d", nerd, c.Char, x, y)
 				}
-				if got := buf.Get(ruleCol, i*RowStride+dy); got.Char != '│' || !got.BG.Equal(behind) || host.HitTest(ruleCol, i*RowStride+dy) != ScreenID {
-					t.Fatalf("row %d: the border is not outside the button: %+v", dy, got)
-				}
 			}
-			icon := string([]rune(v.Icon(nerd))[0])
-			want := [RowStride]string{"     ", "  " + icon + "  ", "     "}
-			filled := v == ViewFiles || v == ViewWorkspaces
-			if filled && nerd {
-				want = [RowStride]string{"▗▄▄▄▄", "▐ " + icon + "  ", "▝▀▀▀▀"}
-			}
-			if shape != want {
-				t.Fatalf("nerd=%t %s = %q, want %q", nerd, v.Label(), shape, want)
-			}
-			if got := !buf.Get(iconCol, i*RowStride+iconRow).BG.Equal(behind); got != filled {
-				t.Fatalf("nerd=%t %s: tile=%t", nerd, v.Label(), got)
-			}
-			if full := !buf.Get(0, i*RowStride).BG.Equal(behind); full != (filled && !nerd) {
-				t.Fatalf("nerd=%t %s: the whole band is filled=%t", nerd, v.Label(), full)
+		}
+		for i, role := range []ui.SemanticColor{ui.ColorAccent, ui.ColorMuted, ui.ColorFg, ui.ColorMuted} {
+			if got := buf.Get(iconCol, i*RowStride).FG; !got.Equal(s.tokens.Color(role)) {
+				t.Fatalf("nerd=%t %s has ink %v, want %v", nerd, views[i].Label(), got, s.tokens.Color(role))
 			}
 		}
 	}
 }
 
-func TestOpenTileTracksPanelVisibility(t *testing.T) {
+func TestAccentTracksPanelVisibility(t *testing.T) {
 	s := New(theme.DefaultDark())
 	s.SetActive(ViewFiles)
 	host := mountRail(s, Width, len(views)*RowStride)
@@ -174,9 +169,9 @@ func TestOpenTileTracksPanelVisibility(t *testing.T) {
 		host.MarkLayout()
 		buf := surface.NewCellBuffer(Width, len(views)*RowStride)
 		host.Paint(buf)
-		icon := buf.Get(iconCol, iconRow)
-		if tile := !icon.BG.Equal(s.tokens.Color(ui.ColorBg)); tile != open {
-			t.Fatalf("panel open=%t, tile=%t", open, tile)
+		icon := buf.Get(iconCol, 0)
+		if accent := icon.FG.Equal(s.tokens.Color(ui.ColorAccent)); accent != open {
+			t.Fatalf("panel open=%t, accent=%t", open, accent)
 		}
 		if icon.Char == ' ' || icon.FG.Equal(s.tokens.Color(ui.ColorMuted)) {
 			t.Fatal("the icon of the current view is not visible")
@@ -187,24 +182,20 @@ func TestOpenTileTracksPanelVisibility(t *testing.T) {
 func TestHoverPaintsOnlyWhileHostHoversRail(t *testing.T) {
 	s := New(theme.DefaultDark())
 	host := mountRail(s, Width, 20)
-	host.Handle(tea.MouseMotionMsg{X: iconCol, Y: 3})
+	host.Handle(tea.MouseMotionMsg{X: iconCol, Y: RowStride + 1})
 	if host.Hovered() != s.buttons[ViewAgents].ID() {
 		t.Fatal("Host did not hover the agent control")
 	}
-	filled := func(buf *surface.CellBuffer) bool {
-		return !buf.Get(iconCol, RowStride+iconRow).BG.Equal(s.tokens.Color(ui.ColorBg))
+	ink := func() cell.Color {
+		buf := surface.NewCellBuffer(Width, 20)
+		host.Paint(buf)
+		return buf.Get(iconCol, RowStride).FG
 	}
-
-	buf := surface.NewCellBuffer(Width, 20)
-	host.Paint(buf)
-	if !filled(buf) {
-		t.Fatal("hovered rail row should paint hover bg while host hovers the rail")
+	if !ink().Equal(s.tokens.Color(ui.ColorFg)) {
+		t.Fatal("the icon under the pointer is not brighter")
 	}
-
-	buf = surface.NewCellBuffer(Width, 20)
-	host.Handle(tea.MouseMotionMsg{X: ruleCol, Y: 3})
-	host.Paint(buf)
-	if filled(buf) {
+	host.Handle(tea.MouseMotionMsg{X: ruleCol, Y: RowStride + 1})
+	if !ink().Equal(s.tokens.Color(ui.ColorMuted)) {
 		t.Fatal("stale hover must not paint after the pointer left the rail")
 	}
 }
@@ -216,101 +207,25 @@ func TestAgentsIconIsRobotNotCogs(t *testing.T) {
 	}
 }
 
-func TestCountBadgesAreReadableAndRaised(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		view View
-		n    int
-		want string
-		y    int
-	}{
-		{"agents raised", ViewAgents, 2, "2", 3},
-		{"files raised", ViewFiles, 1, "1", 0},
-		{"workspaces raised", ViewWorkspaces, 4, "4", 6},
-		{"remotes raised", ViewRemotes, 3, "3", 9},
-		{"agents two digits", ViewAgents, 10, "10", 3},
-		{"agents largest two digits", ViewAgents, 99, "99", 3},
-		{"agents overflow", ViewAgents, 100, "99+", 3},
-		{"zero absent", ViewAgents, 0, "", 3},
-		{"negative absent", ViewAgents, -1, "", 3},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			s := New(theme.DefaultDark())
-			s.SetBadge(test.view, test.n)
-			host := mountRail(s, Width, 24)
-			buf := surface.NewCellBuffer(Width, 24)
-			host.Paint(buf)
-			if got := badgeLane(buf, test.y); got != test.want {
-				t.Fatalf("badge=%q want %q", got, test.want)
-			}
-			band := slices.Index(s.order, test.view) * RowStride
-			y := band + iconRow
-			if got := buf.Get(iconCol, y).Char; got != []rune(test.view.Icon(s.nerdFont))[0] {
-				t.Fatalf("badge replaced the %s icon: %q", test.view.Label(), got)
-			}
-			// No tiny script glyph or baseline duplicate may remain anywhere
-			// else in the badge lane. Placement, not font glyph size, sets
-			// its level.
-			for row := band; row < band+RowStride; row++ {
-				if row == test.y {
-					continue
-				}
-				if got := badgeLane(buf, row); got != "" {
-					t.Fatalf("badge lane on row %d=%q want empty", row, got)
-				}
-			}
-			res := host.Handle(tea.MouseClickMsg{X: ruleCol - 1, Y: test.y, Button: tea.MouseLeft})
-			if res.Action == nil || res.Action.ID != ActionSelect || res.Action.Payload != test.view {
-				t.Fatalf("badge click must select its own destination: %+v", res)
-			}
-			s.SetBadge(test.view, 0)
-			host.MarkLayout()
-			host.Paint(buf)
-			if got := badgeLane(buf, test.y); got != "" {
-				t.Fatalf("cleared count left stale badge %q", got)
-			}
-		})
-	}
-}
-
-// badgeLane returns the painted count cells on one row of an entry band.
-func badgeLane(buf *surface.CellBuffer, y int) string {
-	var lane []rune
-	for x := iconCol; x < ruleCol; x++ {
-		if y%RowStride == iconRow && x == iconCol {
-			continue // the icon, not a count
-		}
-		lane = append(lane, buf.Get(x, y).Char)
-	}
-	return strings.TrimSpace(string(lane))
-}
-
-func TestCountBadgeNeverOverwritesWideIconOrDivider(t *testing.T) {
-	ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{Exact: map[string]int{"\U000f06a9": 2}})
-	t.Cleanup(func() { ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{}) })
+// The rail shows icons and nothing beside them: a number has no room there. The
+// count stays with the entry for the drawer of a phone, which writes it out.
+func TestRailShowsNoCounts(t *testing.T) {
 	s := New(theme.DefaultDark())
-	s.nerdFont = true
-	for _, count := range []int{6, 42, 120} {
-		s.SetBadge(ViewAgents, count)
-		for _, width := range []int{3, 4, Width} {
-			host := mountRail(s, width, 24)
-			buf := surface.NewCellBuffer(width, 24)
-			host.Paint(buf)
-			column := min(iconCol, width/2)
-			if got := buf.Get(column, RowStride+iconRow); width > column+1 && (got.Char != '\U000f06a9' || got.Width != 2 || buf.Get(column+1, RowStride+iconRow).Width != 0) {
-				t.Fatalf("width=%d count=%d erased the wide icon: %+v", width, count, got)
-			}
-			if width == Width {
-				if got := badgeLane(buf, RowStride); got != badgeText(count) {
-					t.Fatalf("count %d reads %q", count, got)
-				}
-				for y := RowStride; y < 2*RowStride; y++ {
-					if got := buf.Get(ruleCol, y).Char; got != '│' {
-						t.Fatalf("the count crossed the border at row %d: %q", y, got)
-					}
-				}
+	host := mountRail(s, Width, 24)
+	quiet, counted := surface.NewCellBuffer(Width, 24), surface.NewCellBuffer(Width, 24)
+	host.Paint(quiet)
+	s.SetBadge(ViewAgents, 42)
+	host.MarkLayout()
+	host.Paint(counted)
+	for y := range 24 {
+		for x := range Width {
+			if quiet.Get(x, y) != counted.Get(x, y) {
+				t.Fatalf("the count painted %q at %d,%d", counted.Get(x, y).Char, x, y)
 			}
 		}
+	}
+	if s.BadgeCount(ViewAgents) != 42 {
+		t.Fatal("the rail lost the count")
 	}
 }
 
@@ -322,7 +237,7 @@ func TestSettingsGearPaintsAtBottom(t *testing.T) {
 	buf := surface.NewCellBuffer(Width, h)
 	host.Paint(buf)
 
-	y := settingsBandTop(h) + iconRow
+	y := h - 1
 	want := []rune(SettingsIcon(s.nerdFont))[0]
 	if got := buf.Get(iconCol, y).Char; got != want {
 		t.Fatalf("settings glyph at row %d = %q want %q", y, got, want)
@@ -331,7 +246,7 @@ func TestSettingsGearPaintsAtBottom(t *testing.T) {
 		t.Fatal("Settings has the tile of the open view")
 	}
 	// Destination icons stay at the top of the rail.
-	if got := buf.Get(iconCol, iconRow).Char; got == want {
+	if got := buf.Get(iconCol, 0).Char; got == want {
 		t.Fatal("settings gear must not replace the Files icon")
 	}
 }
@@ -340,24 +255,9 @@ func TestClickSettingsEmitsAction(t *testing.T) {
 	s := New(theme.DefaultDark())
 	h := len(views)*RowStride + RowStride + 4
 	host := mountRail(s, Width, h)
-	res := host.Handle(tea.MouseClickMsg{X: iconCol, Y: settingsBandTop(h) + iconRow, Button: tea.MouseLeft})
+	res := host.Handle(tea.MouseClickMsg{X: iconCol, Y: settingsBandTop(h), Button: tea.MouseLeft})
 	if !res.Handled || res.Action == nil || res.Action.ID != ActionSelect || res.Action.Payload != ViewSettings {
 		t.Fatalf("result=%+v", res)
-	}
-}
-
-func TestSettingsHoverHasTheTileOfAnEntry(t *testing.T) {
-	th := theme.DefaultDark()
-	th.Tree.Config.UseNerdFont = new(true)
-	s := New(th)
-	h := len(views)*RowStride + RowStride + 2
-	host := mountRail(s, Width, h)
-	top := settingsBandTop(h)
-	host.Handle(tea.MouseMotionMsg{X: iconCol, Y: top + RowStride - 1})
-	buf := surface.NewCellBuffer(Width, h)
-	host.Paint(buf)
-	if buf.Get(0, top).Char != '▗' || buf.Get(ruleCol-1, top+RowStride-1).Char != '▀' || buf.Get(iconCol, top+iconRow).BG.Equal(s.tokens.Color(ui.ColorBg)) {
-		t.Fatal("the hovered Settings has no tile")
 	}
 }
 
@@ -372,7 +272,7 @@ func TestShortRailKeepsSettingsAndOverflow(t *testing.T) {
 	if res.Action == nil || res.Action.ID != ActionSelect || res.Action.Payload != ViewSettings {
 		t.Fatal("bottom band must activate Settings")
 	}
-	res = host.Handle(tea.MouseClickMsg{X: iconCol, Y: s.visibleCount(h)*RowStride + iconRow, Button: tea.MouseLeft})
+	res = host.Handle(tea.MouseClickMsg{X: iconCol, Y: s.visibleCount(h) * RowStride, Button: tea.MouseLeft})
 	if res.Action == nil || res.Action.ID != ActionOverflow {
 		t.Fatal("hidden destinations must remain reachable through More")
 	}
@@ -394,9 +294,9 @@ func TestRailSwitchesWithTheHostFont(t *testing.T) {
 		buf := surface.NewCellBuffer(Width, 20)
 		h.Paint(buf)
 		for i, v := range Views() {
-			y := i*RowStride + iconRow
+			y := i * RowStride
 			if v == ViewSettings {
-				y = s.settings.Bounds().Y + iconRow
+				y = 19
 			}
 			want := rune("FAWRS"[i])
 			if nerd {

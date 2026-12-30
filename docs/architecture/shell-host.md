@@ -297,6 +297,29 @@ Rules:
 - `themeConsumers()` walks `rootHost` (SetTheme propagates tokens to all
   mounted screens via `applyTokenSet`).
 
+## Frame and islands
+
+On a desktop the shell is a frame with islands on it (`tui/viewmodel/shell_frame.go`).
+The header, the navigation rail and the footer share `ColorFrameBg`. The
+sidebar, the main panes and the bottom panel stand on it with a gap of the frame
+around them. A phone gives its whole screen to one page and has no frame.
+
+- `App.paintFrame` runs after the root host painted, on the same surface. It is
+  the only owner of the frame: no panel knows where it stands. It uses the slots
+  of `shellRoot`, gives plain cells of the frame their fill, turns the dividers
+  between islands into gaps, and turns the rules above and below them into half
+  rows of the page. It costs no rows; the right edge takes one column
+  (`App.frameGap`).
+- A divider that the pointer or the keyboard holds shows its line again. Work in
+  progress glows in the row below the panels, where its rule was.
+- Corners are pictures of one cell (`cornerImage`), prepared by the picture
+  workers. Until one is ready, and in a terminal without pictures, the corner is
+  a quarter block; without the icon font it is square.
+- With 16 colors or none (`framed` is false) nothing of this runs. The header and
+  footer rules, the dividers and `Host.joinLines`, which joins them, stay.
+- `View.BackgroundColor` gives the frame color to the space around the grid. A
+  terminal that does not know the request keeps its own.
+
 ## Floating versus docked overlay ownership
 
 - `FloatingWindow` is the actual positioned compositor window. It owns its

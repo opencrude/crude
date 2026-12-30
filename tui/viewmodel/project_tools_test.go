@@ -288,9 +288,8 @@ func TestProjectToolsCloseAndUnavailableReview(t *testing.T) {
 				// The mounted product path must handle the visible title X, not
 				// treat it as a window drag. Escape must also leave no decision.
 				if closeWithX {
-					x, y := window.Position()
-					w, _ := window.Size()
-					_, cmd := app.Update(tea.MouseClickMsg{X: x + w - 2, Y: y, Button: tea.MouseLeft})
+					x, y := closePoint(window)
+					_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 					runAppCommand(t, app, cmd)
 				} else {
 					_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
@@ -415,23 +414,24 @@ func TestProjectToolsOpenFromCombinedSettings(t *testing.T) {
 			setup.SetPosition(1, 1)
 			app.forceFrame()
 			app.View()
-			app.Update(tea.MouseClickMsg{X: 7, Y: 1, Button: tea.MouseLeft})
-			app.Update(tea.MouseMotionMsg{X: 9, Y: 3, Button: tea.MouseLeft})
-			app.Update(tea.MouseReleaseMsg{X: 9, Y: 3, Button: tea.MouseLeft})
+			_, title := closePoint(setup)
+			app.Update(tea.MouseClickMsg{X: 7, Y: title, Button: tea.MouseLeft})
+			app.Update(tea.MouseMotionMsg{X: 9, Y: title + 2, Button: tea.MouseLeft})
+			app.Update(tea.MouseReleaseMsg{X: 9, Y: title + 2, Button: tea.MouseLeft})
 			if x, y := setup.Position(); x != 3 || y != 3 {
 				t.Fatalf("setup did not drag above Settings: position (%d, %d)", x, y)
 			}
 			app.forceFrame()
 			paint := ansi.Strip(app.View().RenderContent())
-			line := strings.Split(paint, "\n")[3]
+			line := strings.Split(paint, "\n")[title+2]
 			at := strings.Index(line, app.rootHost.Tokens().Glyphs().Close)
 			if at < 0 {
 				t.Fatalf("setup has no close button: %q", line)
 			}
 			closeX := len([]rune(line[:at]))
-			_, cmd = app.Update(tea.MouseClickMsg{X: closeX, Y: 3, Button: tea.MouseLeft})
+			_, cmd = app.Update(tea.MouseClickMsg{X: closeX, Y: title + 2, Button: tea.MouseLeft})
 			runAppCommand(t, app, cmd)
-			app.Update(tea.MouseReleaseMsg{X: closeX, Y: 3, Button: tea.MouseLeft})
+			app.Update(tea.MouseReleaseMsg{X: closeX, Y: title + 2, Button: tea.MouseLeft})
 			if app.overlayHost.IsOpen(projectToolsOverlay) || app.activeSettingsPage() != settingsWindow || len(port.choices) != 0 || len(port.roles) != 0 {
 				t.Fatal("closing review consumed a choice or replaced Settings")
 			}

@@ -29,7 +29,7 @@ func TestSameNamedFileTabsShowParentsAndOpenExactFile(t *testing.T) {
 		}
 	}
 	paths := openEditorTabs(t, app, names[:2]...)
-	got := paintedTabStrip(t, app, 34)
+	got := paintedTabStrip(t, app, 48)
 	if !strings.Contains(got, " (cli") || !strings.Contains(got, " (ser") {
 		t.Fatalf("constrained strip lost distinguishing folder context: %q", got)
 	}

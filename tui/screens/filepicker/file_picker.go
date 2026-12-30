@@ -194,6 +194,8 @@ func (m CancelMsg) ValidFor(target *Screen) bool {
 }
 
 type Screen struct {
+	note  string // the count of the items, beside the title
+	rules []int  // the hairlines of the window
 	ui.Base
 	th         *theme.Theme
 	tokens     *ui.TokenSet
@@ -306,6 +308,7 @@ func New(th *theme.Theme) *Screen {
 	s.filter.field.SetPrompt(ui.SearchGlyphEnd(tokens))
 	s.filter.field.SetPromptPlacement(ui.PromptEnd)
 	s.filter.field.SetSubmitAction("")
+	s.filter.field.SetFlat()
 	s.filter.field.OnChanged(func(value string) {
 		if s.model != nil && !s.searchActive {
 			s.model.SetFilter(value)
@@ -316,6 +319,8 @@ func New(th *theme.Theme) *Screen {
 	s.drives.SetActivateAction("filepicker.place")
 	s.drives.SetActivateOnClick(true)
 	s.drives.SetPointerTextSelectable(false)
+	s.drives.SetFlushRows(true)
+	s.drives.SetInset(ui.WindowInset)
 	s.driveScroll = ui.NewScrollbarControl(ui.NewID(DrivesID, "scroll"), s.drives.Scroll(), tokens)
 	s.driveScroll.SetSurfaceBackground(ui.ColorPopupBg)
 	s.driveScroll.SetPointerTargetSize(ui.ScrollbarWidth)
@@ -330,6 +335,7 @@ func New(th *theme.Theme) *Screen {
 	s.sort = &sortButton{Button: ui.NewButton(SortID, "", actionSort), owner: s}
 	s.sort.SetTokens(tokens)
 	s.sort.SetVariant(ui.VariantSecondary)
+	s.sort.SetSurfaceBackground(tokens.Color(ui.ColorPopupBg))
 	s.syncSortEnabled()
 	s.folderName = ui.NewTextField(FolderNameID, tokens)
 	s.folderName.SetPlaceholder("Folder name")
@@ -761,6 +767,7 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.newFolder.SetLabel(ui.NewFolderIcon.Prefix(tokens.NerdFont(), "New Folder"))
 	s.newFolder.SetTokens(tokens)
 	s.sort.SetTokens(tokens)
+	s.sort.SetSurfaceBackground(tokens.Color(ui.ColorPopupBg))
 	s.syncSortEnabled()
 	s.filter.SetTokens(tokens)
 	s.folderName.SetTokens(tokens)
@@ -796,15 +803,16 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.layoutPhone(ctx, r)
 		return
 	}
-	s.actions.SetShowRule(s.mode == ModeSaveFile || s.mode == ModeFolder && !s.creating && r.H >= 7)
-	inset := 0
-	if s.mode == ModeFolder && r.W >= 32 {
-		inset = 1
-	}
+	const inset = ui.WindowInset
+	s.actions.SetShowRule(!s.creating && r.H >= 7)
 	actionW := max(0, r.W-2*inset)
-	s.actions.SetRuleFullBleed(inset > 0)
+	s.actions.SetRuleFullBleed(true)
 	s.actions.SetRuleBleed(inset, r.W)
 	actionH := min(r.H, s.actions.PreferredHeightAtWidth(actionW))
+	s.rules = s.rules[:0]
+	if !s.creating && r.H >= 7 {
+		s.rules = append(s.rules, r.H-actionH)
+	}
 	content := ui.Rect{W: r.W, H: max(0, r.H-actionH)}
 	s.folderName.Layout(ctx, ui.Rect{})
 	s.saveForm.Layout(ctx, ui.Rect{})
@@ -812,7 +820,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	reserved := 0
 	if s.creating && (s.createPending || s.errText != "") {
 		reserved = 1
-		s.saveStatus.Layout(ctx, pickerRect(content, 1, content.H-1, r.W-2, 1))
+		s.saveStatus.Layout(ctx, pickerRect(content, inset, content.H-1, r.W-2*inset, 1))
 	}
 	if s.mode == ModeSaveFile {
 		// Bottom up: rule and decisions, a status row, then the form, with
@@ -820,12 +828,12 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		statusY := content.H - 1
 		formY := statusY - saveFormRows
 		reserved = saveFormRows + 2
-		form := pickerRect(content, 1, formY, r.W-2, saveFormRows)
+		form := pickerRect(content, inset, formY, r.W-2*inset, saveFormRows)
 		// The encoding dropdown may open over the browser above the form;
 		// while open, any click in the window closes it first.
 		s.saveForm.SetOverlayRoom(form.Y, maxInt(0, r.H-form.Y-form.H))
 		s.saveForm.Layout(ctx, form)
-		s.saveStatus.Layout(ctx, pickerRect(content, 1, statusY, r.W-2, 1))
+		s.saveStatus.Layout(ctx, pickerRect(content, inset, statusY, r.W-2*inset, 1))
 	}
 	treeH := max(0, content.H-treeY-reserved)
 	if s.model != nil {
@@ -838,8 +846,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if !s.creating && s.scrollbar.NeededForViewport(treeH) {
 		barW = minInt(ui.ScrollbarWidth, maxInt(0, r.W-1))
 	}
-	treeX := s.layoutLocations(ctx, content, treeY, treeH)
-	s.tree.Layout(ctx, pickerRect(content, treeX, treeY, r.W-treeX-barW, treeH))
+	treeX := s.layoutLocations(ctx, content, treeY-1, treeH+1)
+	s.breadcrumb.Layout(ctx, pickerRect(content, treeX, treeY-1, r.W-treeX-inset, 1))
+	s.tree.Layout(ctx, pickerRect(content, treeX-1, treeY, r.W-treeX+1-max(barW, 1), treeH))
 	s.scrollbar.Layout(ctx, pickerRect(content, r.W-barW, treeY, barW, treeH))
 	s.actions.Layout(ctx, pickerRect(r, inset, r.H-actionH, actionW, actionH))
 	if s.creating && treeH > 0 {
@@ -913,6 +922,22 @@ func pickerRect(parent ui.Rect, x, y, w, h int) ui.Rect {
 	x = minInt(maxInt(0, x), maxInt(0, parent.W))
 	y = minInt(maxInt(0, y), maxInt(0, parent.H))
 	return ui.Rect{X: x, Y: y, W: minInt(maxInt(0, w), maxInt(0, parent.W-x)), H: minInt(maxInt(0, h), maxInt(0, parent.H-y))}
+}
+
+// WindowNote puts the count of the items beside the title (ui.WindowNoter).
+func (s *Screen) WindowNote() (string, ui.SemanticColor) {
+	if s.errText != "" {
+		return s.note, ui.ColorError
+	}
+	return s.note, ui.ColorMuted
+}
+
+// WindowRules joins the lines of the picker to the border (ui.WindowRuler).
+func (s *Screen) WindowRules() []int {
+	if s.phone {
+		return nil
+	}
+	return s.rules
 }
 
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
@@ -1182,6 +1207,10 @@ func (s *Screen) sync() {
 		if s.creating || s.mode == ModeSaveFile && s.errText != "" {
 			status = ""
 		}
+		s.note = status
+		if !s.phone {
+			status = "" // WindowNote
+		}
 		s.breadcrumb.SetStatus(status)
 	}
 	if s.actions != nil {
@@ -1291,6 +1320,9 @@ func (s *Screen) rebuildTree() {
 	cfg.Background = s.tokens.Color(ui.ColorPopupBg)
 	cfg.BackgroundSet = true
 	cfg.Phone = s.phone
+	if !s.phone {
+		cfg.Inset = 1 // for the round end of a filled row
+	}
 	var icons *filetree.IconResolver
 	if s.model != nil {
 		icons = s.model.IconResolver()
@@ -1301,7 +1333,7 @@ func (s *Screen) rebuildTree() {
 	if s.th != nil {
 		icons.ApplyTheme(s.th)
 	}
-	icons.SpecialFolders = true
+	icons.SpecialFolders = false // the same folder as in Files
 	s.tree.tree.SetTokens(s.tokens)
 	s.tree.tree.SetSurfaceBackground(ui.ColorPopupBg)
 	painter := filetree.NewTreeRowPainter(s.model, icons, cfg)
@@ -1597,7 +1629,9 @@ func (s *Screen) cancel() ui.EventResult {
 	if s.filter != nil && s.filter.field != nil && s.filter.field.Value() != "" {
 		return ui.EventResult{Handled: true, Cmd: s.requestSearch(""), Invalidate: ui.InvalidatePaint}
 	}
-	if _, ok := s.Selected(); ok {
+	// Without a highlighted row, a folder picker takes the folder it shows. A
+	// file picker highlights a row by itself, so Escape closes it at once.
+	if _, ok := s.Selected(); ok && s.mode == ModeFolder {
 		s.ClearSelection()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	}
@@ -2166,6 +2200,10 @@ func (b *pickerBreadcrumb) visibleParts(width int) []breadcrumbPart {
 	paths, labels := breadcrumbPathParts(b.path)
 	if len(paths) == 0 {
 		return nil
+	}
+	if i := slices.IndexFunc(paths, func(path string) bool { return ui.ShortPath(path) == "~" }); i > 0 {
+		paths, labels = paths[i:], labels[i:]
+		labels[0] = "~"
 	}
 	sep := " " + string(ui.FirstRune(b.tokens.Glyphs().BreadcrumbSep, '›')) + " "
 	statusW := rendering.VisibleWidth(b.status)

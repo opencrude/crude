@@ -79,12 +79,9 @@ func (m *App) openGitLogChoice(action string) tea.Cmd {
 
 // openGitLogMenu opens a menu under the field that it belongs to.
 func (m *App) openGitLogMenu(field ui.ComponentID, menu *ui.ContextMenuState) {
-	at := m.gitMenuAnchor()
-	if rect, ok := m.screenRectOf(field); ok && !rect.Empty() {
-		at = tea.Mouse{X: rect.X, Y: rect.Y + rect.H}
-	}
+	at, _ := m.screenRectOf(field)
 	menu.CheckRight = true
-	m.openContextMenuState(at, menu)
+	m.openMenuFor(at, menu)
 }
 
 func (m *App) readGitLogAuthors(owner gitLogOwner) tea.Cmd {

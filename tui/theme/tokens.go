@@ -90,7 +90,7 @@ func DefaultGlyphs() Glyphs {
 		AccordionClosed:  "▾",
 		AccordionOpen:    "▴",
 		WrapContinuation: "↩",
-		BreadcrumbSep:    "▸",
+		BreadcrumbSep:    "›",
 		SwitchOn:         "●",
 		SwitchOff:        "○",
 		CycleLeft:        "‹",

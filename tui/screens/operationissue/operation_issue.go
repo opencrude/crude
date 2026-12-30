@@ -29,6 +29,7 @@ type ActionMsg struct {
 type Screen struct {
 	ui.Base
 	issue       statuscenter.OperationIssue
+	head        *ui.DialogHead
 	reader      *ui.TextReader
 	actions     *ui.ActionBar
 	repairLabel string
@@ -40,10 +41,12 @@ type Screen struct {
 func New(th *theme.Theme, issue statuscenter.OperationIssue, repairLabel string, paths *rendering.ProjectPaths) *Screen {
 	tokens := ui.NewTokenSet(th)
 	s := &Screen{Base: ui.NewBase(ScreenID), issue: issue, repairLabel: repairLabel, paths: paths}
+	s.head = ui.NewDialogHead("operation-issue/title", ui.ConfirmPromptWarning.Icon(tokens.NerdFont()), ui.ColorWarning, issue.Title, tokens)
 	s.reader = ui.NewTextReader("operation-issue/detail", tokens)
 	s.actions = ui.NewActionBar(ActionsID, tokens)
 	s.actions.SetCancelAction("close")
 	s.actions.SetWrap(true)
+	s.actions.SetAlignEnd(true)
 	s.updateReader()
 	s.updateActions()
 	s.actions.FocusLast()
@@ -90,22 +93,12 @@ func (s *Screen) updateActions() {
 // Issue returns the operation issue that the screen shows.
 func (s *Screen) Issue() statuscenter.OperationIssue { return s.issue }
 
-// PreferredHeight keeps ordinary failures compact; long evidence remains
-// complete in the retained scrollable detail area on constrained terminals.
-func (s *Screen) PreferredHeight(contentWidth int) int {
-	chrome := 3 + s.actions.PreferredHeightAtWidth(contentWidth)
-	if s.reader.TextArea().Value() == "" {
-		return chrome
-	}
-	return chrome + s.reader.TextArea().VisualLineCount(max(1, contentWidth))
-}
-
 // Children leaves out an empty message body.
 func (s *Screen) Children() []ui.Component {
 	if s.reader.TextArea().Value() == "" && strings.TrimSpace(s.issue.Detail) == "" {
-		return []ui.Component{s.actions}
+		return []ui.Component{s.head, s.actions}
 	}
-	return []ui.Component{s.reader, s.actions}
+	return []ui.Component{s.head, s.reader, s.actions}
 }
 
 // actionRows gives a finger large buttons beside at least a few rows of text.
@@ -120,17 +113,19 @@ func (s *Screen) actionRows(ctx ui.LayoutContext, width, room int) int {
 // Measure fits the message and its actions, for a phone sheet that is as tall
 // as its content.
 func (s *Screen) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
-	h := s.actionRows(ctx, cs.MaxW, cs.MaxH)
+	h := s.head.Measure(ctx, cs).H + s.actionRows(ctx, cs.MaxW, cs.MaxH) + 1
 	if s.reader.TextArea().Value() != "" {
-		h += 1 + s.reader.TextArea().VisualLineCount(max(1, cs.MaxW))
+		h += s.reader.TextArea().VisualLineCount(max(1, cs.MaxW-s.head.Inset(ctx, cs.MaxW)))
 	}
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: h})
 }
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	actionsH := min(r.H, s.actionRows(ctx, r.W, r.H))
-	if s.reader.TextArea().Value() != "" {
-		s.reader.Layout(ctx, ui.Rect{W: r.W, H: max(0, r.H-actionsH-1)})
+	head := min(s.head.Measure(ctx, ui.Loose(r.W, max(0, r.H-actionsH))).H, r.H)
+	s.head.Layout(ctx, ui.Rect{W: r.W, H: head})
+	if inset := s.head.Inset(ctx, r.W); s.reader.TextArea().Value() != "" {
+		s.reader.Layout(ctx, ui.Rect{X: inset, Y: head, W: r.W - inset, H: max(0, r.H-head-actionsH-1)})
 	} else {
 		s.reader.Layout(ctx, ui.Rect{})
 	}

@@ -203,7 +203,7 @@ func TestEditorWrapAbbreviationUsesSelectionAndOneUndo(t *testing.T) {
 				key(tea.KeyPressMsg{Code: r, Text: string(r)})
 			}
 			key(tea.KeyPressMsg{Code: tea.KeyEnter})
-			if text := frameText(app); app.TextPrompt == nil || !strings.Contains(text, "Wrap with abbreviation") || !strings.Contains(text, "enter wrap") {
+			if text := frameText(app); app.TextPrompt == nil || !strings.Contains(text, "Wrap with abbreviation") || !strings.Contains(text, "Abbreviation") {
 				t.Fatalf("wrap did not open a visible editor prompt: %s", text)
 			}
 			key(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -254,7 +254,7 @@ func TestEditorLocalSnippetPickerInConnectedDocument(t *testing.T) {
 	key(tea.KeyPressMsg{Code: '/', Mod: tea.ModAlt})
 	typeText("insert snippet")
 	key(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if text := frameText(app); !strings.Contains(text, "Insert snippet") || !strings.Contains(text, "search snippets") {
+	if text := frameText(app); !strings.Contains(text, "search snippets") {
 		t.Fatalf("no visible snippet picker: %s", text)
 	}
 	// This pinned HTML template is distinct from the dynamic Emmet trigger.

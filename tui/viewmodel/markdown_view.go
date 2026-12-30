@@ -383,17 +383,3 @@ func (m *App) dispatchMarkdownPreviewKey(md *markdownview.Screen, msg tea.KeyPre
 	result := host.Handle(msg)
 	return m, tea.Batch(result.Cmd, m.handleHostAction(result.Action))
 }
-
-// openPreviewFind searches the rendered document with the same find window
-// the editor and the chat use.
-// mainScreenRect converts a rect in the focused group's coordinates to the
-// screen.
-func (m *App) mainScreenRect(r ui.Rect) ui.Rect {
-	if m.panes.layout == nil || m.Win == nil {
-		return r
-	}
-	if g := m.panes.layout.groups[m.Win.ActiveGroup()]; g != nil {
-		return g.screen(r)
-	}
-	return r
-}

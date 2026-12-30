@@ -143,6 +143,13 @@ func TestLauncherViewmodelKeyboardContractTable(t *testing.T) {
 			}
 		}
 		app, screen := setupLauncherRoutingApp(t, workspaces)
+		// Tab leaves the prompt, where End belongs to the text.
+		for range 10 {
+			if app.rootHost.Focused() == launcher.WorkspaceListID {
+				break
+			}
+			app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyTab})
+		}
 		app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEnd})
 		if screen.ListScrollOffset() == 0 {
 			t.Fatal("End should scroll workspace list through viewmodel dispatch")

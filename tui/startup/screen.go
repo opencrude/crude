@@ -520,21 +520,22 @@ func (b *pickerBody) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if s.more.Semantics().Disabled {
 		moreW = 0
 	}
-	fieldW := max(0, r.W-goW-moreW-2)
+	const inset = ui.WindowInset
+	fieldW := max(0, r.W-goW-moreW-2-2*inset)
 	if s.picker.CreatingFolder() {
 		s.path.Layout(ctx, ui.Rect{})
 		s.pathGo.Layout(ctx, ui.Rect{})
 		s.more.Layout(ctx, ui.Rect{})
 	} else {
-		s.path.Layout(ctx, ui.Rect{W: fieldW, H: 1})
-		s.pathGo.Layout(ctx, ui.Rect{X: fieldW + 1, W: goW, H: 1})
-		s.more.Layout(ctx, ui.Rect{X: fieldW + goW + 2, W: moreW, H: 1})
+		s.path.Layout(ctx, ui.Rect{X: inset, W: fieldW, H: 1})
+		s.pathGo.Layout(ctx, ui.Rect{X: inset + fieldW + 1, W: goW, H: 1})
+		s.more.Layout(ctx, ui.Rect{X: inset + fieldW + goW + 2, W: moreW, H: 1})
 	}
 	issueH := 0
 	if s.issues.Value() != "" {
 		issueH = min(6, max(0, r.H-7))
 		s.issues.SetBackgroundColor(s.tokens.Color(ui.ColorPopupBg))
-		s.issues.Layout(ctx, ui.Rect{Y: max(2, r.H-2-issueH), W: r.W, H: max(0, issueH-1)})
+		s.issues.Layout(ctx, ui.Rect{X: inset, Y: max(2, r.H-2-issueH), W: max(0, r.W-2*inset), H: max(0, issueH-1)})
 	}
 	bottom := issueH
 	if s.pickerNotice != "" || issueH > 0 {
@@ -572,15 +573,37 @@ func (b *pickerBody) layoutPhone(ctx ui.LayoutContext, r ui.Rect) {
 	s.picker.Layout(ctx, ui.Rect{Y: top, W: r.W, H: max(0, r.H-top-bottom)})
 }
 
+// WindowNote and WindowRules are those of the folder browser, which stands
+// below the path.
+func (b *pickerBody) WindowNote() (string, ui.SemanticColor) { return b.owner.picker.WindowNote() }
+
+func (b *pickerBody) WindowRules() []int {
+	at := b.owner.picker.Bounds().Y
+	var rows []int
+	for _, row := range b.owner.picker.WindowRules() {
+		rows = append(rows, at+row)
+	}
+	if !b.owner.path.Bounds().Empty() {
+		rows = append(rows, 1)
+	}
+	return rows
+}
+
 func (b *pickerBody) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	s := b.owner
 	r := b.Bounds()
 	bg := s.tokens.Color(ui.ColorPopupBg)
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
+	inset := ui.WindowInset
+	if s.path.Bounds().Empty() {
+		inset = 0
+	} else {
+		ui.PaintWindowRule(buf, ox+r.X, oy+r.Y, ui.Rect{Y: 1, W: r.W, H: 1}, s.tokens)
+	}
 	if s.issues.Value() != "" {
-		buf.WriteString(ox+r.X, oy+r.Y+max(0, s.issues.Bounds().Y-1), rendering.TruncateVisual("Startup issues · Tab to read · Arrow keys to scroll", r.W, "…"), s.tokens.Color(ui.ColorWarning), bg, cell.AttrBold)
+		buf.WriteString(ox+r.X+inset, oy+r.Y+max(0, s.issues.Bounds().Y-1), rendering.TruncateVisual("Startup issues · Tab to read · Arrow keys to scroll", r.W-2*inset, "…"), s.tokens.Color(ui.ColorWarning), bg, cell.AttrBold)
 	}
 	if s.pickerNotice != "" && r.H > 0 {
-		buf.WriteString(ox+r.X, oy+r.Y+r.H-1, rendering.TruncateVisual(s.pickerNotice, r.W, "…"), s.tokens.Color(ui.ColorMuted), bg, 0)
+		buf.WriteString(ox+r.X+inset, oy+r.Y+r.H-1, rendering.TruncateVisual(s.pickerNotice, r.W-2*inset, "…"), s.tokens.Color(ui.ColorMuted), bg, 0)
 	}
 }

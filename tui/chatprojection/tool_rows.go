@@ -52,7 +52,7 @@ func paintToolTitle(title tools.ToolTitle, status string, active, settled bool, 
 		dot = "○ "
 	}
 	spans := []RowSpan{
-		{Text: "│ ", Role: ui.ColorMuted},
+		{Text: "│ ", Role: ui.ColorBorder},
 		{Text: dot, Role: iconRole},
 		{Text: rendering.SanitizeForTerminal(title.Action), Role: titleRole},
 	}
@@ -100,7 +100,7 @@ func buildProjectToolTitleLines(msg conversation.ChatMessage, phase string, fram
 		}
 		if rendering.VisibleWidth(label)+2 <= width {
 			lines = append(lines, PaintLine{Spans: []RowSpan{
-				{Text: "│ ", Role: ui.ColorMuted},
+				{Text: "│ ", Role: ui.ColorBorder},
 				{Text: label, Role: ui.ColorAccent, Attr: cell.AttrUnderline, Action: &ui.Action{ID: ChatWebSearchMethodsActionID}},
 			}})
 		}
@@ -206,7 +206,7 @@ func buildToolTruncationLine(remaining, width int) PaintLine {
 	msg := fmt.Sprintf("+%s more lines", rendering.FormatCount(remaining))
 	msg = rendering.TruncateLine(msg, max(1, width-toolBodyGutterWidth))
 	return PaintLine{Spans: []RowSpan{
-		{Text: "│   ", Role: ui.ColorMuted},
+		{Text: "│   ", Role: ui.ColorBorder},
 		{Text: msg, Role: ui.ColorMuted},
 	}}
 }
@@ -557,7 +557,7 @@ func prefixHeader(prefix string) string {
 
 func buildPlainToolResultLine(text string) PaintLine {
 	return PaintLine{Spans: []RowSpan{
-		{Text: "│   ", Role: ui.ColorMuted},
+		{Text: "│   ", Role: ui.ColorBorder},
 		{Text: text, Role: ui.ColorMuted, Attr: cell.AttrItalic},
 	}}
 }

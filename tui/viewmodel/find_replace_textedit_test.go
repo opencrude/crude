@@ -126,8 +126,8 @@ func TestFindReplace_TransformKeepsWindowSmooth(t *testing.T) {
 	}
 	fx, fy := fw.Position()
 	_, fh0 := fw.Size()
-	if fh0 != 3 {
-		t.Fatalf("find form height = %d, want one row in its frame", fh0)
+	if fh0 != 2 {
+		t.Fatalf("Find has %d rows, want one and its line", fh0)
 	}
 
 	app.openFindReplace(true)
@@ -141,8 +141,8 @@ func TestFindReplace_TransformKeepsWindowSmooth(t *testing.T) {
 	if x, y := fw2.Position(); x != fx || y != fy {
 		t.Fatalf("transform moved the window: was (%d,%d), now (%d,%d)", fx, fy, x, y)
 	}
-	if _, fh1 := fw2.Size(); fh1 != 5 {
-		t.Fatalf("replace form height = %d, want two rows and a blank one in the frame", fh1)
+	if _, fh1 := fw2.Size(); fh1 != 4 {
+		t.Fatalf("Replace has %d rows, want two and their lines", fh1)
 	}
 
 	app.openFindReplace(false)

@@ -70,7 +70,7 @@ func (m *App) applyGitPushRemotes(msg gitPushRemotesMsg) {
 		if tracked, ok := strings.CutPrefix(msg.snapshot.Upstream, remote.Name+"/"); ok {
 			branch = tracked
 		}
-		items = append(items, ui.ContextMenuItem{Label: remote.Name + "/" + branch, Detail: remote.PushURL, Action: func() {
+		items = append(items, ui.ContextMenuItem{Label: remote.Name + "/" + branch, Detail: ui.ShortPath(remote.PushURL), Action: func() {
 			if m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) && m.git.panel.Snapshot().Branch == msg.snapshot.Branch {
 				m.runDetachedAsyncCmd(m.readGitPushPreview(remote.Name, branch, msg.snapshot.Upstream == ""))
 			}
@@ -110,7 +110,7 @@ func (m *App) openGitFetchRemotes(msg gitPushRemotesMsg) {
 	}
 	items := []ui.ContextMenuItem{{Label: "All remotes", Action: func() { fetch("") }}}
 	for _, remote := range msg.remotes {
-		items = append(items, ui.ContextMenuItem{Label: remote.Name, Detail: remote.FetchURL, Action: func() { fetch(remote.Name) }})
+		items = append(items, ui.ContextMenuItem{Label: remote.Name, Detail: ui.ShortPath(remote.FetchURL), Action: func() { fetch(remote.Name) }})
 	}
 	m.openGitMenu("Fetch from", items)
 }
@@ -158,7 +158,7 @@ func (m *App) openGitPullBranches(msg gitPushRemotesMsg) {
 		m.openGitMenu("Pull from", []ui.ContextMenuItem{{Label: "No remote branches found. Fetch and try again.", Disabled: true}})
 		return
 	}
-	m.openContextMenuState(m.gitMenuAnchor(), &ui.ContextMenuState{Title: "Pull from", Sections: sections})
+	m.openMenuFor(ui.Rect{}, &ui.ContextMenuState{Title: "Pull from", Sections: sections})
 }
 
 func (m *App) readGitPushPreview(remote, branch string, setUpstream bool) tea.Cmd {

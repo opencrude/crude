@@ -168,7 +168,8 @@ func TestScrollbarPaddedHoverAndHorizontalOrientation(t *testing.T) {
 // instead of painting a darker ColorBg strip. The shell default must remain
 // ColorBg, and track/thumb FG roles are unaffected.
 func TestScrollbarSurfaceBackgroundRole(t *testing.T) {
-	tokens := NewTokenSet(theme.DefaultDark())
+	th := theme.DefaultDark()
+	tokens := NewTokenSet(th)
 	scroll := NewScrollModel()
 	scroll.SetContent(100)
 	scroll.SetViewport(10)

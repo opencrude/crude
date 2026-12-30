@@ -27,6 +27,9 @@ const (
 	ColorHover
 	ColorShadow
 	ColorSubPaneBg
+	// ColorFrameBg is the fill of the shell around its panels: the header, the
+	// navigation rail, the footer and the gaps.
+	ColorFrameBg
 	ColorPopupBg
 	ColorPopupBorder
 	ColorPopupBorderFocused
@@ -168,6 +171,7 @@ func (ts *TokenSet) Rebuild(th *theme.Theme) {
 		ColorHover:              rendering.ThemeColorToCell(c.Hover),
 		ColorShadow:             rendering.ThemeColorToCell(c.Shadow),
 		ColorSubPaneBg:          rendering.ThemeColorToCell(c.SubPaneBg),
+		ColorFrameBg:            rendering.ThemeColorToCell(c.FrameBg),
 		ColorPopupBg:            rendering.ThemeColorToCell(c.PopupBg),
 		ColorPopupBorder:        rendering.ThemeColorToCell(c.PopupBorder),
 		ColorPopupBorderFocused: rendering.ThemeColorToCell(c.PopupBorderFocused),
@@ -353,6 +357,10 @@ func (ts *TokenSet) MetricsChangedSince(version uint64) bool {
 	return ts.MetricVersion != version
 }
 
+// Chips reports that text buttons are filled chips with round ends. The ends
+// come from the icon font, and few colors cannot show the quiet fills.
+func (ts *TokenSet) Chips() bool { return ts.NerdFont() && !ts.Lines() }
+
 // ButtonColors returns fg/bg for a button in the given interactive state.
 func (ts *TokenSet) ButtonColors(st ControlState) (fg, bg cell.Color) {
 	fg = ts.Color(ColorPopupButtonFg)
@@ -407,11 +415,10 @@ func (ts *TokenSet) ListRowColors(st ControlState) (fg, bg cell.Color) {
 	case StateDisabled:
 		fg = ts.Color(ColorMuted)
 	case StateFocused:
-		// Keyboard focus: accent fill + inverse fg (same language as focused buttons).
-		fg = ts.Color(ColorBg)
-		bg = ts.Color(ColorAccent)
+		// The row that the keys act on has the fill of the cursor row in the
+		// file tree. The accent is for the one thing that is open or on.
+		bg = ts.TreeCursorBg()
 	case StateSelected:
-		fg = ts.Color(ColorFg)
 		bg = ts.Color(ColorSelection)
 	case StateHovered:
 		bg = ts.Color(ColorHover)
@@ -524,3 +531,7 @@ func (ts *TokenSet) CountdownInk(seconds int) cell.Color {
 	}
 	return ts.Color(ColorAccent2)
 }
+
+// Lines reports that windows and panels are separated by lines, not by fills
+// (theme.Theme).
+func (ts *TokenSet) Lines() bool { return ts != nil && ts.theme != nil && ts.theme.Lines }

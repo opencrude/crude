@@ -212,7 +212,7 @@ func (m *editorActionsVisualModel) observeEditorActions(phase int) error {
 		lastInput = m.lastInput
 		frame = ansi.Strip(v.View().RenderContent())
 		if phase == 3 {
-			if v.App.palette.model == nil || !strings.Contains(frame, "Editor actions") || !strings.Contains(frame, "Join lines") {
+			if v.App.palette.model == nil || !strings.Contains(frame, "Join lines") {
 				return fmt.Errorf("searchable action picker absent: %s", frame)
 			}
 			model := v.App.palette.model

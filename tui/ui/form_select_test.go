@@ -332,8 +332,8 @@ func TestSelectOverlayPaintsOverLaterFields(t *testing.T) {
 	field := form.Field("model")
 	field.selectOpen = true
 	field.syncSelectItems(true)
-	form.Layout(LayoutContext{}, Rect{W: 40, H: 8})
-	buf = surface.NewCellBuffer(40, 8)
+	form.Layout(LayoutContext{}, Rect{W: 40, H: 16})
+	buf = surface.NewCellBuffer(40, 16)
 	form.Paint(buf, 0, 0, PaintContext{})
 	if !bufferHasRunes(buf, "Alpha") {
 		t.Fatal("open dropdown should paint its options over later fields")
@@ -341,8 +341,15 @@ func TestSelectOverlayPaintsOverLaterFields(t *testing.T) {
 	if bufferHasRunes(buf, "next") {
 		t.Fatal("open dropdown must overlay later fields instead of pushing them down")
 	}
-	if !bufferHasRunes(buf, "╭") || !bufferHasRunes(buf, "╰") {
-		t.Fatal("open dropdown should paint rounded box chrome")
+	// The list has the edge of a window, and its text starts below the text of
+	// its control.
+	overlay := field.overlay
+	top := field.Bounds().Y + overlay.Y
+	if buf.Get(overlay.X, top).Char != edgeLeft || buf.Get(overlay.X+3, top).Char != WindowEdgeTop || buf.Get(overlay.X+3, top+overlay.H-1).Char != edgeBottom {
+		t.Fatal("the open list has no edge")
+	}
+	if at := field.valueX(40) + 1; buf.Get(at, top+1).Char != 'A' {
+		t.Fatalf("the choices do not start in column %d:\n%s", at, formBufferPlain(buf))
 	}
 }
 

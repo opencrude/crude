@@ -11,7 +11,6 @@ import (
 
 	"crude/core/shellport"
 	"crude/tui/ui"
-	"crude/tui/wm"
 	"crude/types/usertext"
 )
 
@@ -118,21 +117,13 @@ func (m *App) openGitForm(spec gitFormSpec) {
 	}
 	body := &gitForm{spec: spec, FormDialog: ui.NewFormDialog(m.Theme, ui.FormDialogSpec{
 		ID: "git-form/body", FormID: gitFormID, BarID: "git-form/actions", ErrorID: "git-form/error",
-		Model: spec.model, Commit: actionGitFormSubmit, Cancel: actionGitFormCancel, HideDescriptions: true,
+		Title: spec.title, Model: spec.model, Commit: actionGitFormSubmit, Cancel: actionGitFormCancel, HideDescriptions: true,
 		Buttons: []ui.ActionBarButton{
 			{ID: "git-form/submit", Label: spec.submit, Action: actionGitFormSubmit, Enabled: true, Variant: ui.VariantPrimary},
 			{ID: "git-form/cancel", Label: "Cancel", Action: actionGitFormCancel, Enabled: true, Variant: ui.VariantSecondary},
 		},
 	})}
-	w, h := min(74, max(1, m.width-4)), max(1, m.height-2)
-	frame := ui.NewWindowFrameWidget(m.Theme, "git-form/frame", ui.FrameDialog, spec.title, body, nil, false, w, h)
-	h = frame.Frame().Measure(ui.LayoutContext{}, ui.Loose(w, h)).H
-	body.SetFocusHandler(frame.Host().Focus)
-	frame.Host().Focus(gitFormID)
-	window := wm.NewFloatingWindow(string(gitFormOverlay), "", frame, w, h, wm.WithDecoration(false), wm.WithMovable(true), wm.WithResizable(true),
-		wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(false), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(window, m.width, m.height)
-	m.overlayHost.Open(gitFormOverlay, window, ui.ModalDialogPolicy(), nil)
+	m.openFormWindow(gitFormOverlay, spec.title, 74, body.FormDialog, gitFormID, body, nil)
 }
 
 func (m *App) handleGitForm(action string) tea.Cmd {
@@ -159,13 +150,7 @@ func (m *App) handleGitForm(action string) tea.Cmd {
 // openGitMenu offers things to do or to choose from. Esc and a click outside
 // close it, so it has no row for that.
 func (m *App) openGitMenu(title string, items []ui.ContextMenuItem) {
-	m.openContextMenuState(m.gitMenuAnchor(), &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{SectionLabel: title, Items: items}}})
-}
-
-// gitMenuAnchor is the place of a menu that no control on the screen owns: the
-// top middle, where the command palette opens too.
-func (m *App) gitMenuAnchor() tea.Mouse {
-	return tea.Mouse{X: max(0, m.width/2-24), Y: m.shellTopRow()}
+	m.openMenuFor(ui.Rect{}, &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{SectionLabel: title, Items: items}}})
 }
 
 // startGitCheckout switches the branch. The person already chose it, and Git

@@ -147,7 +147,7 @@ func (s *Screen) layoutAccess(ctx ui.LayoutContext, width int) int {
 	if s.accessTarget == "" || width < 3 {
 		return width
 	}
-	label := ui.WarningIcon.ForFont(s.tokens.NerdFont()) + " " + s.accessLabel
+	label := ui.IconText(ui.WarningIcon.ForFont(s.tokens.NerdFont()), s.accessLabel)
 	if rendering.VisibleWidth(label)+2 > width {
 		label = ui.WarningIcon.ForFont(s.tokens.NerdFont())
 	}

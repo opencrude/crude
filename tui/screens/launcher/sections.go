@@ -105,11 +105,10 @@ func (c columns) paint(buf *surface.CellBuffer, x, y, width int, item ui.ListIte
 	}
 }
 
-// sectionTitle names the workspaces of the phone page, with a note on their
-// state at its end.
+// sectionTitle names a list of the page, with a note on its state at its end.
 type sectionTitle struct {
 	ui.Base
-	owner      *phonePage
+	owner      *Screen
 	text, note string
 }
 

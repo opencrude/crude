@@ -281,10 +281,11 @@ func TestSearchKeepsMagnifierInsideFieldBeforeFileMarks(t *testing.T) {
 			buf.Get(end-1, 0).BG != buf.Get(field.X, 0).BG {
 			t.Errorf("width %d: magnifier needs a blank cell inside %v: %q", w, field, PlainRow(buf, 0, w))
 		}
-		for _, y := range []int{0, findRowContaining(t, buf, "main.go")} {
-			if row := PlainRow(buf, y, w); !strings.Contains(row, "M 22\uf129") {
-				t.Errorf("width %d: missing Git and information count: %q", w, row)
-			}
+		if row := PlainRow(buf, 0, w); !strings.Contains(row, "22\uf129") || strings.Contains(row, "M 22") {
+			t.Errorf("width %d: the header has only the count: %q", w, row)
+		}
+		if row := PlainRow(buf, findRowContaining(t, buf, "main.go"), w); !strings.Contains(row, "M 22\uf129") {
+			t.Errorf("width %d: missing Git and information count: %q", w, row)
 		}
 	}
 }

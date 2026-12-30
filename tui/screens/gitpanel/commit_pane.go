@@ -75,6 +75,9 @@ func (panel *Panel) layoutCommitPane(ctx ui.LayoutContext, r ui.Rect) {
 	if inner.H >= 4 {
 		panel.layoutMessageTools(ctx, ui.Rect{X: inner.X, Y: inner.Y, W: inner.W, H: 1})
 		inner.Y++
+		if inner.H >= 10 {
+			inner.Y++ // the box does not touch the row that works on it
+		}
 	}
 	box := ui.Rect{X: inner.X, Y: inner.Y, W: inner.W, H: actions - gap - inner.Y}
 	if panel.writing && box.H > 1 {

@@ -42,17 +42,20 @@ func NewSearchField(id ComponentID, tokens *TokenSet) *SearchField {
 		Base:     NewBase(id),
 		field:    NewSearchInput(id, tokens),
 		debounce: 120 * time.Millisecond,
-		bar:      searchBar{},
+		bar:      searchBar{surface: ColorBg},
 	}
-	s.field.SetBackgroundColor(FilterSurface(tokens))
+	s.bar.paintOn(s.field)
 	return s
 }
 
 // SetTokens updates the theme token set.
 func (s *SearchField) SetTokens(tokens *TokenSet) {
 	s.field.SetTokens(tokens)
-	s.field.SetBackgroundColor(FilterSurface(tokens))
+	s.bar.paintOn(s.field)
 }
+
+// SetFlat makes the field a row of a floating window instead of a panel.
+func (s *SearchField) SetFlat() { s.bar.setSurface(s.field, ColorPopupBg) }
 
 // SetPrompt configures the visual prompt.
 func (s *SearchField) SetPrompt(prompt string) { s.bar.setPrompt(s.field, prompt) }
@@ -83,12 +86,6 @@ func (s *SearchField) SetBackgroundColor(c cell.Color) { s.field.SetBackgroundCo
 
 // ClearBackgroundColor removes the background fill override.
 func (s *SearchField) ClearBackgroundColor() { s.field.ClearBackgroundColor() }
-
-// SetPromptColor overrides the prompt foreground color.
-func (s *SearchField) SetPromptColor(c cell.Color) { s.field.SetPromptColor(c) }
-
-// ClearPromptColor restores the default prompt foreground.
-func (s *SearchField) ClearPromptColor() { s.field.ClearPromptColor() }
 
 // SetDebounce changes the delay before SearchDebouncedMsg is emitted.
 func (s *SearchField) SetDebounce(delay time.Duration) { s.debounce = maxDuration(0, delay) }

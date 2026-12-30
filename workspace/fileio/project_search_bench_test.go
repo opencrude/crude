@@ -66,3 +66,37 @@ func BenchmarkSearchProjectRepository(b *testing.B) {
 		})
 	}
 }
+
+// Same target in all cases. A path mask can skip whole branches; a name
+// mask still walks them but must not load their contents.
+func BenchmarkProjectSearchScope(b *testing.B) {
+	root := b.TempDir()
+	body := []byte(strings.Repeat("ordinary source text\n", 512))
+	for i := range 2048 {
+		dir := filepath.Join(root, fmt.Sprintf("group%03d", i/32), "sub")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			b.Fatal(err)
+		}
+		name := fmt.Sprintf("source%04d.txt", i)
+		data := body
+		if i == 2047 {
+			name = "target.go"
+			data = []byte("uniqueNeedle\n")
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ name, folder, masks string }{{"all", "", ""}, {"name", "", "*.go"}, {"path", "", "group063/**/*.go"}, {"folder", "group063", "*.go"}} {
+		b.Run(tc.name, func(b *testing.B) {
+			opts := ProjectSearchOptions{Folder: tc.folder, Files: tc.masks, CaseSensitive: true, WholeWord: true}
+			b.ReportAllocs()
+			for b.Loop() {
+				hits, err := SearchProject(b.Context(), root, "uniqueNeedle", opts)
+				if err != nil || len(hits) != 1 || hits[0].RelativePath != "group063/sub/target.go" {
+					b.Fatalf("%v: %v", hits, err)
+				}
+			}
+		})
+	}
+}

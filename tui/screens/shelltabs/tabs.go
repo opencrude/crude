@@ -8,7 +8,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"crude/tui/cell"
-	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -27,6 +26,11 @@ const (
 // the dock, deck, and mode strips sit inside their own chrome and would read as
 // misaligned with it.
 const RailInset = 1
+
+// newWidth is the target of +, which stands at the end of the bar in line with
+// the buttons of the other panels. There it never moves and is never beside the
+// × of a tab.
+const newWidth = 5
 
 // Screen hosts the main tab strip. The strip owns its own baseline row and
 // fills the whole content column handed to it, so the first label, the active
@@ -214,7 +218,7 @@ func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
 	s.tabs.SetLabelInset(RailInset)
 	buttonW := 0
 	if s.newEnabled {
-		buttonW = min(s.width, rendering.VisibleWidth("  +  "))
+		buttonW = min(s.width, newWidth)
 	}
 	tabW := s.width - buttonW
 	s.tabs.SetRuleFullBleed(s.newEnabled)
@@ -225,18 +229,15 @@ func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
 		W: tabW,
 		H: min(ui.StripHeight, max(0, r.H)),
 	})
-	// Content-sized tabs leave their action immediately after the last tab;
-	// overflowing tabs consume tabW, pinning the action to the trailing edge.
-	x := min(tabW, s.tabs.LabelRowEnd())
 	if s.newEnabled {
-		// Do not leave a tab hit target underneath a content-adjacent button.
+		// The empty bar after the last tab takes a double-click of its own.
 		bounds := s.tabs.Bounds()
-		bounds.W = x
+		bounds.W = min(tabW, s.tabs.LabelRowEnd())
 		s.tabs.Layout(ui.LayoutContext{}, bounds)
 	}
 	// Match the tabs' label band. The second row belongs exclusively to the
 	// strip baseline; filling it makes the action hang below the other tabs.
-	s.newButton.Layout(ui.LayoutContext{}, ui.Rect{X: x, W: buttonW, H: min(1, max(0, r.H))})
+	s.newButton.Layout(ui.LayoutContext{}, ui.Rect{X: tabW, W: buttonW, H: min(1, max(0, r.H))})
 }
 
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
@@ -244,7 +245,7 @@ func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "tabs.new"}}
 	}
 	if s.newEnabled && evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft &&
-		ctx.LocalY == 0 && ctx.LocalX >= s.newButton.Bounds().X+s.newButton.Bounds().W {
+		ctx.LocalY == 0 && ctx.LocalX >= s.tabs.Bounds().W && ctx.LocalX < s.newButton.Bounds().X {
 		now := time.Now()
 		double := !s.emptyClick.IsZero() && ctx.LocalX == s.emptyX && now.Sub(s.emptyClick) <= 500*time.Millisecond
 		s.emptyClick, s.emptyX = now, ctx.LocalX

@@ -31,7 +31,7 @@ func (d DisclosureMark) Paint(buf *surface.CellBuffer, ox, oy int, tokens *Token
 	if state == StateHovered {
 		fg, bg = tokens.Color(ColorAccent), tokens.Color(ColorHover)
 	}
-	buf.WriteString(ox+d.X, oy+d.Y, glyph+" ", fg, bg, 0)
+	buf.WriteString(ox+d.X, oy+d.Y, IconText(glyph, ""), fg, bg, 0)
 }
 
 // DisclosureGlyph is the tree mark of something open or closed.

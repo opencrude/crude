@@ -98,7 +98,7 @@ func (m *App) workspaceSidebarItems() []ui.ListItem {
 		}
 		item := ui.ListItem{ID: sidebarItemWorkspacePrefix + info.ProjectDir,
 			Icon: icon.ForFont(nerd), Label: facts.Label, Detail: opened, Subtitle: info.ShortPath(), Active: current,
-			SearchText: info.ProjectDir, Trailing: launcher.WorkspaceBadges(info.Activity, nerd), Tooltip: launcher.WorkspaceTooltip(info.ProjectDir, info.Activity)}
+			SearchText: info.ProjectDir, Trailing: launcher.WorkspaceBadges(info.Activity, nerd), Tooltip: launcher.WorkspaceTooltip(info.ShortPath(), info.Activity)}
 		if phone {
 			// A finger has no tooltip: words say what the badges mean.
 			item.Subtitle, item.Trailing = strings.TrimPrefix(there+" · "+facts.Detail, " · "), ui.RowBadges{}
@@ -151,7 +151,7 @@ func (m *App) openWorkspacePathSwitcher() tea.Cmd {
 		{SectionLabel: "Recent", Searchable: true, Items: m.workspaceSwitcherItems()},
 		m.workspaceNavigationActions(),
 	}}
-	cmd := m.openHeaderPopup(st)
+	cmd := m.openMenuFor(m.headerActionRect("workspace-path"), st)
 	m.workspaces.activity.switcher = st
 	m.fitWorkspaceSwitcher()
 	return cmd
@@ -218,14 +218,15 @@ func (m *App) fitWorkspaceSwitcher() {
 	if m.placeMenuSheet(m.workspaces.activity.switcher, fw, frame) {
 		return
 	}
-	x, y := m.headerPopupAnchor()
+	anchor := m.headerActionRect("workspace-path")
 	preferredWidth, _ := frame.Measure(m.width, m.height)
+	y := max(m.shellTopRow()-1, anchor.Y+anchor.H)
 	available := m.height - m.chromeBottomRows() - y
 	w, h := m.contextMenuSize(preferredWidth, ui.SearchableContextMenuHeight(frame, available))
 	if oldW, oldH := fw.Size(); w != oldW || h != oldH {
 		fw.SetSize(w, h)
 	}
-	fw.SetPosition(m.clampShellPopupPosition(x, y, w, h))
+	fw.SetPosition(m.windowPlace(anchor, w, h))
 }
 
 func (m *App) buildWorkspaceSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {

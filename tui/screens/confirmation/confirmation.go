@@ -108,6 +108,22 @@ func (d Details) Choices() []Choice {
 	})
 }
 
+// questionSays reports a fact that the question about a file has already.
+func (d Details) questionSays(fact string) bool {
+	if d.Target == "" || !strings.HasPrefix(d.Question, "Let ") || !strings.HasSuffix(d.Question, d.Target+"?") {
+		return false
+	}
+	switch fact {
+	case "risk":
+		return riskLabel(d.Risk) == riskLabel("write")
+	case "operation", "target":
+		return true
+	case "reason":
+		return strings.HasSuffix(d.Reason, " files on disk")
+	}
+	return false
+}
+
 func (d Details) operationLabel() string {
 	switch d.Operation {
 	case conversation.PlanInvestigationHostOperation, operationCommit, operationPush:
@@ -207,31 +223,22 @@ func (s *Screen) Reset(details Details) {
 	hostConsent := details.Operation == conversation.PlanInvestigationHostOperation
 	modelSwitch := details.Operation == conversation.ModelSwitchOperation
 	// The question is the title. How to answer it is a hint below.
-	title, hint := details.Question, ""
+	title := details.Question
 	if modelSwitch {
 		title = "Switch to " + details.Target + "?"
-	}
-	if details.ReviewFirst {
-		hint = ui.DecisionKeyHint
 	}
 	if title == "" {
 		title = "Confirmation required"
 	}
-	reading := func(text string) string {
-		if hint == "" {
-			return text
-		}
-		return hint + "\n" + text
-	}
 	s.remember, s.decisionPending = nil, false
 	if modelSwitch {
-		s.form = ui.NewDockedReadingForm(FormID, title, reading(modelSwitchNote), s.tokens)
+		s.form = ui.NewDockedReadingForm(FormID, title, modelSwitchNote, s.tokens)
 		s.remember = ui.NewRememberChoiceToggle(RememberID, "confirmation.remember", s.tokens)
 		s.remember.SetCancelAction("confirmation.cancel")
 	} else if details.ShellAccess {
 		s.form = ui.NewDockedReadingForm(FormID, title, details.Reason+"\n"+details.Target+"\n"+details.Suggestion, s.tokens)
 	} else if hostConsent {
-		s.form = ui.NewDockedReadingForm(FormID, title, reading(details.HostDetails()), s.tokens)
+		s.form = ui.NewDockedReadingForm(FormID, title, details.HostDetails(), s.tokens)
 	} else {
 		model := ui.NewFormModel()
 		for _, field := range []struct{ id, label, value string }{
@@ -240,14 +247,14 @@ func (s *Screen) Reset(details Details) {
 			{"folder", "Folder", details.Directory}, {"reason", details.reasonLabel(), details.Reason}, {"suggestion", "Suggestion", details.Suggestion},
 			{"auto-review", "Auto Review", details.AutoReview},
 		} {
-			if field.value == "" {
+			if field.value == "" || details.questionSays(field.id) {
 				continue
 			}
 			// The person decides about these values, so they wrap and are
 			// never cut.
 			model.AddField(ui.ReadOnlyFieldState(field.id, field.label, field.value, ""))
 		}
-		s.form = ui.NewDockedForm(FormID, model, title, hint, s.tokens)
+		s.form = ui.NewDockedForm(FormID, model, title, "", s.tokens)
 	}
 	if hostConsent && !details.ReviewFirst {
 		for _, choice := range details.Choices() {
@@ -257,6 +264,8 @@ func (s *Screen) Reset(details Details) {
 	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, s.actionButtons()...)
 	s.actions.SetCancelAction("confirmation.cancel")
 	s.actions.SetWrap(true)
+	s.actions.SetSpaced(true)
+	s.form.SetSpaced(true)
 	s.SetSurfaceBackground(s.surface)
 	for index, choice := range details.Choices() {
 		if choice.ID == ChoiceDeny || choice.ID == conversation.ModelSwitchCancel {
@@ -266,6 +275,9 @@ func (s *Screen) Reset(details Details) {
 	}
 	s.buildPhone()
 }
+
+// KeyHints names the keys of the answers for the footer.
+func (s *Screen) KeyHints() []ui.HintSegment { return s.actions.KeyHints(s.details.ReviewFirst) }
 
 // InitialFocus keeps keys on the request details until the user moves to the
 // actions. Clicking a button is deliberate and needs no extra keyboard step.

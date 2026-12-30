@@ -238,7 +238,7 @@ func TestPhoneSlidesAPDF(t *testing.T) {
 	ready := func() bool {
 		for range 8 { // the clock goes on while the pictures are drawn
 			shown := f.app.View()
-			for _, placement := range shown.Images {
+			for _, placement := range contentImages(shown) {
 				uploaded[placement.Image.ID()] = true
 			}
 			if shown.Written != nil {

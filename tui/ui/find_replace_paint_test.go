@@ -55,7 +55,7 @@ func TestFindReplaceFramePaintsValueViaNativeTextField(t *testing.T) {
 	}
 }
 
-// findRows paints the window at width and returns its rows.
+// findRows paints the strip at width and returns its rows.
 func findRows(spec FindReplaceFrameSpec, width int) (*ComponentWidget, []string) {
 	th := theme.DefaultDark()
 	th.Tree.Config.UseNerdFont = new(false)
@@ -67,53 +67,60 @@ func findRows(spec FindReplaceFrameSpec, width int) (*ComponentWidget, []string)
 	return cw, strings.Split(strings.TrimRight(plainAll(surf), "\n"), "\n")
 }
 
-// Find has one row: the text, the filters, the count and the steps. Replace
-// adds a row with the same columns, so that the window grows down and nothing
-// in it moves. A narrow pane puts the controls below their field.
-func TestFindWindowRows(t *testing.T) {
-	spec := FindReplaceFrameSpec{FindValue: "trimmed", ReplaceValue: "other", CanReplace: true, MatchCount: 7, CurrentIdx: 1}
+// Find has one row and Replace adds one with the same columns: the line after
+// the query runs through both, and nothing in the first row moves. A line below
+// each row separates it from the next one and from the document. A narrow
+// document has the controls below the query, and Close stays where it is.
+func TestFindStripRows(t *testing.T) {
+	spec := FindReplaceFrameSpec{Title: "main.go", FindValue: "trimmed", ReplaceValue: "other", CanReplace: true, MatchCount: 7, CurrentIdx: 1}
 	find, rows := findRows(spec, 90)
-	if len(rows) != 3 || !inOrder(rows[1], "trimmed", "Aa", "ab", ".*", "->", "2 of 7", "↑", "↓") {
+	if len(rows) != 2 || !inOrder(rows[0], "trimmed", "×", "Aa", "ab", ".*", "->", "│", "↑", "↓", "2 of 7", "×") || !strings.Contains(rows[1], "─┴─") {
 		t.Fatalf("Find:\n%s", strings.Join(rows, "\n"))
 	}
 	spec.ReplaceMode = true
 	replace, both := findRows(spec, 90)
-	if len(both) != 5 || both[1] != rows[1] || !inOrder(both[3], "other", "[ Replace ]", "[ Replace all ]") {
+	if len(both) != 4 || both[0] != rows[0] || !strings.Contains(both[1], "─┼─") || !inOrder(both[2], "other", "│", "[ Replace ]", "[ Replace all ]") {
 		t.Fatalf("Replace:\n%s", strings.Join(both, "\n"))
 	}
-	if a, _ := FindReplaceActionBounds(find, "find.next"); a.Empty() {
-		t.Fatal("no Next")
-	} else if b, _ := FindReplaceActionBounds(replace, "find.next"); a != b {
-		t.Fatalf("Next moved from %+v to %+v", a, b)
+	for _, action := range []string{"find.next", "find.close", "find.toggle-replace"} {
+		if a, _ := FindReplaceActionBounds(find, action); a.Empty() {
+			t.Fatalf("no %s", action)
+		} else if b, _ := FindReplaceActionBounds(replace, action); a != b {
+			t.Fatalf("%s moved from %+v to %+v", action, a, b)
+		}
 	}
 
-	_, narrow := findRows(spec, 50)
-	if len(narrow) != 7 || !strings.Contains(narrow[1], "trimmed") || !inOrder(narrow[2], "Aa", "ab", ".*", "2 of 7", "↑", "↓") ||
-		!strings.Contains(narrow[4], "other") || !inOrder(narrow[5], "[ Replace ]", "[ Replace all ]") {
+	small, narrow := findRows(spec, 50)
+	if len(narrow) != 6 || !inOrder(narrow[0], "trimmed", "×") || !inOrder(narrow[1], "Aa", "ab", ".*", "↑", "↓", "2 of 7") ||
+		!strings.Contains(narrow[3], "other") || !inOrder(narrow[4], "[ Replace ]", "[ Replace all ]") {
 		t.Fatalf("narrow:\n%s", strings.Join(narrow, "\n"))
 	}
-	for name, form := range map[string][]string{"find": rows, "replace": both, "narrow": narrow} {
-		if !strings.HasPrefix(form[len(form)-1], "╰") {
-			t.Fatalf("the last row of %s is not its border", name)
-		}
+	if r, _ := FindReplaceActionBounds(small, "find.close"); r.Y != 0 || r.X+r.W != 50 {
+		t.Fatalf("Close of a narrow strip is at %+v", r)
+	}
+
+	// A wide document keeps the query readable instead of stretching it.
+	_, wide := findRows(spec, 200)
+	if at := len([]rune(wide[0][:strings.Index(wide[0], "│")])); at > 90 {
+		t.Fatalf("the query of a wide document has %d columns", at)
 	}
 }
 
 // A document that cannot change offers no Replace. A long message has a row of
 // its own, and the steps wait for a match.
-func TestFindWindowStates(t *testing.T) {
-	cw, rows := findRows(FindReplaceFrameSpec{FindValue: "(", Error: "missing closing )", CurrentIdx: -1}, 90)
-	if len(rows) != 4 || strings.Contains(rows[1], "->") || !strings.Contains(rows[2], "Not a valid pattern: missing closing )") {
+func TestFindStripStates(t *testing.T) {
+	cw, rows := findRows(FindReplaceFrameSpec{Title: "main.go", FindValue: "(", Error: "missing closing )", CurrentIdx: -1}, 90)
+	if len(rows) != 3 || strings.Contains(rows[0], "->") || !strings.Contains(rows[1], "Not a valid pattern: missing closing )") {
 		t.Fatalf("a bad pattern:\n%s", strings.Join(rows, "\n"))
 	}
 	if FindReplaceButtonEnabled(cw, "find.next") {
 		t.Fatal("Next works without a match")
 	}
-	if _, rows := findRows(FindReplaceFrameSpec{FindValue: "x", CurrentIdx: -1}, 90); !strings.Contains(rows[1], "No results") {
-		t.Fatalf("no match:\n%s", rows[1])
+	if _, rows := findRows(FindReplaceFrameSpec{FindValue: "x", CurrentIdx: -1}, 90); !strings.Contains(rows[0], "No results") {
+		t.Fatalf("no match:\n%s", rows[0])
 	}
-	if _, rows := findRows(FindReplaceFrameSpec{CurrentIdx: -1}, 90); strings.Contains(rows[1], "No results") {
-		t.Fatalf("an empty search has a result:\n%s", rows[1])
+	if _, rows := findRows(FindReplaceFrameSpec{Title: "main.go", CurrentIdx: -1}, 90); strings.Contains(rows[0], "No results") || !strings.Contains(rows[0], "Find in main.go") {
+		t.Fatalf("an empty search:\n%s", rows[0])
 	}
 }
 

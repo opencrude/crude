@@ -62,7 +62,7 @@ func TestExpandedRecoveryKeepsDiagnosticsReadableAndHydrationIdentical(t *testin
 					}
 					if index > 0 {
 						for _, span := range line.Spans {
-							if span.Role != ui.ColorFg && span.Role != ui.ColorMuted && strings.TrimSpace(span.Text) != "▎" {
+							if span.Role != ui.ColorFg && span.Role != ui.ColorMuted && span.Role != ui.ColorBorder && strings.TrimSpace(span.Text) != "▎" {
 								t.Fatalf("whole diagnostic was severity-tinted: %+v", span)
 							}
 						}

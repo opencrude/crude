@@ -53,7 +53,7 @@ func TestRemoteNewSessionWhileErrandAwaitsUpstream(t *testing.T) {
 		t.Fatal("New Session is not visible during background work")
 	}
 	mouse := tea.Mouse{X: card.X + card.W/2, Y: card.Y + 1, Button: tea.MouseLeft}
-	for _, event := range []tea.Msg{tea.MouseClickMsg(mouse), tea.MouseReleaseMsg(mouse)} {
+	for _, event := range []tea.Msg{tea.MouseClickMsg(mouse), tea.MouseReleaseMsg(mouse), tea.KeyPressMsg{Code: tea.KeyEnter}} {
 		_, cmd := app.Update(event)
 		runAppCommand(t, app, cmd)
 	}
@@ -105,6 +105,8 @@ func TestRemoteNewSessionClickWaitsForAutomaticErrandOpen(t *testing.T) {
 	runAppCommand(t, app, press)
 	_, release := app.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
 	runAppCommand(t, app, release)
+	_, enter := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, enter)
 	if app.sessions.lifecycleSequence != sequence || !app.errand.ensureInFlight {
 		t.Fatal("the click started a second session request beside the Errand open")
 	}

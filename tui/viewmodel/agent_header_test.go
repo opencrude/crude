@@ -135,7 +135,7 @@ func TestAgentHeaderAccessScopedAndConfirmed(t *testing.T) {
 	}
 	app.forceFrame()
 	warning := ui.ConfirmPromptWarning.Icon(app.rootHost.Tokens().NerdFont())
-	if frame := ansi.Strip(app.View().RenderContent()); !strings.Contains(frame, warning+" Session access") {
+	if frame := ansi.Strip(app.View().RenderContent()); !strings.Contains(frame, warning+"  Enable Full Access for this session?") {
 		t.Fatalf("Full Access should show a warning, not an error:\n%s", frame)
 	}
 	rowJourneyKey(t, app, tea.KeyEsc)

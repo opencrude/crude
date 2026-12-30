@@ -31,23 +31,33 @@ func clickField(form *Form, id string, x int) {
 	field.Handle(EventContext{LocalX: x, LocalY: 0}, Event{Kind: EventMouseClick, MouseClick: tea.MouseClickMsg{Button: tea.MouseLeft}})
 }
 
-// The stepper's ‹ must step to the previous value. It used to advance on
-// every click, so "previous" went forward.
-func TestCycleStepperClickPreviousGoesBack(t *testing.T) {
-	cycle := CycleFieldState("preset", "Theme", []string{"one", "two", "three"}, "two", "")
-	form, model, buf := paintedForm(t, cycle)
-	left := formColOf(buf, 0, "‹")
-	right := formColOf(buf, 0, "›")
-	if left < 0 || right < 0 {
-		t.Fatalf("stepper not painted:\n%s", formBufferPlain(buf))
+// Two or three choices lie beside each other. More of them are a list, which
+// Left and Right change without opening it.
+func TestNumberOfChoicesDecidesTheControl(t *testing.T) {
+	few := CycleFieldState("few", "Theme", []string{"one", "two", "three"}, "two", "")
+	many := CycleFieldState("many", "Speed", []string{"a", "b", "c", "d"}, "b", "")
+	form, model, buf := paintedForm(t, few, many)
+	text := formBufferPlain(buf)
+	if !strings.Contains(text, "one  two  three") || strings.Contains(text, "a  b") || strings.ContainsAny(text, "‹›") {
+		t.Fatalf("the controls do not follow their choices:\n%s", text)
 	}
-	clickField(form, "preset", left)
-	if got := model.Field("preset").Value.String(); got != "one" {
-		t.Fatalf("‹ selected %q, want previous one", got)
+	clickField(form, "few", formColOf(buf, 0, "three"))
+	if got := model.Field("few").Value.String(); got != "three" {
+		t.Fatalf("a press on three chose %q", got)
 	}
-	clickField(form, "preset", right)
-	if got := model.Field("preset").Value.String(); got != "two" {
-		t.Fatalf("› selected %q, want next two", got)
+	list := form.Field("many")
+	for _, step := range []struct {
+		key  rune
+		want string
+	}{{tea.KeyRight, "c"}, {tea.KeyRight, "d"}, {tea.KeyLeft, "c"}} {
+		list.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: step.key}))
+		if got := model.Field("many").Value.String(); got != step.want || list.SelectOpen() {
+			t.Fatalf("got %q, want %q in the closed list", got, step.want)
+		}
+	}
+	list.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	if !list.SelectOpen() {
+		t.Fatal("Enter does not open the list")
 	}
 }
 
@@ -64,29 +74,26 @@ func TestSegmentedClickSelectsThatSegment(t *testing.T) {
 	}
 }
 
-// Spacious switches are a compact ‹ On › box in the stepper's language,
-// sized to the widest state so both rows' arrows line up. Never circles.
-func TestSwitchIsACompactArrowBox(t *testing.T) {
+// A check box has its label beside it, and check boxes that follow each other
+// stand close together. A press on the box or the label changes it. A press on
+// the empty space after the label does not.
+func TestCheckBoxesStandBesideTheirLabels(t *testing.T) {
 	form, model, buf := paintedForm(t, BoolFieldState("on", "Enabled", true, ""), BoolFieldState("off", "Hidden", false, ""))
-	plain := formBufferPlain(buf)
-	if strings.ContainsAny(plain, "●○") {
-		t.Fatalf("switches must not paint circle markers:\n%s", plain)
+	form.SetFieldGap(1)
+	form.Layout(LayoutContext{}, form.Bounds())
+	form.Paint(buf, 0, 0, PaintContext{})
+	if a, b := formRowText(buf, 0), formRowText(buf, 1); !strings.HasPrefix(a, " [x] Enabled") || !strings.HasPrefix(b, " [ ] Hidden") {
+		t.Fatalf("rows %q and %q", a, b)
 	}
-	on, off := form.Field("on"), form.Field("off")
-	onRow, offRow := formRowText(buf, on.Bounds().Y), formRowText(buf, off.Bounds().Y)
-	if !strings.Contains(onRow, "On") || !strings.Contains(offRow, "Off") {
-		t.Fatalf("switch states not painted:\n%s", plain)
+	clickField(form, "off", 40)
+	if got := model.Field("off").Value.String(); got != "off" {
+		t.Fatal("a press on the empty space changed the check box")
 	}
-	if strings.Index(onRow, "‹") != strings.Index(offRow, "‹") || strings.Index(onRow, "›") != strings.Index(offRow, "›") {
-		t.Fatalf("switch arrows do not line up:\n%s", plain)
-	}
-	if w := off.boxWidth(off.Bounds().W); w > 12 {
-		t.Fatalf("switch box width %d, want compact", w)
-	}
-	// Any click on the row flips it, including the label.
-	clickField(form, "off", 1)
-	if got := model.Field("off").Value.String(); got != "on" {
-		t.Fatalf("label click left the switch %q", got)
+	for i, x := range []int{2, 7} {
+		clickField(form, "off", x)
+		if got := model.Field("off").Value.String(); got != []string{"on", "off"}[i] {
+			t.Fatalf("a press in column %d left it %q", x, got)
+		}
 	}
 }
 
@@ -99,48 +106,6 @@ func TestUnitFieldIsContentSized(t *testing.T) {
 	}
 	if w := form.Field("delay").Control().Bounds().W; w > 20 {
 		t.Fatalf("number input width %d, want a short box", w)
-	}
-}
-
-// A stepper is an ordered scale: ‹ at the first value and › at the last hold
-// still (and their arrows dim) instead of wrapping to the other end, for
-// clicks and keys alike. Clicking the label column never steps.
-func TestStepperHoldsAtItsEnds(t *testing.T) {
-	cycle := CycleFieldState("tries", "Attempts", []string{"1", "2", "3"}, "1", "")
-	form, model, buf := paintedForm(t, cycle)
-	left, right := formColOf(buf, 0, "‹"), formColOf(buf, 0, "›")
-	if left < 0 || right < 0 {
-		t.Fatalf("stepper not painted:\n%s", formBufferPlain(buf))
-	}
-	tokens := NewTokenSet(theme.DefaultDark())
-	if got := buf.Get(left, 0).FG; !got.Equal(tokens.Color(ColorMuted)) {
-		t.Fatalf("‹ at the first value should dim, got %v", got)
-	}
-	clickField(form, "tries", left)
-	if got := model.Field("tries").Value.String(); got != "1" {
-		t.Fatalf("‹ at the first value wrapped to %q", got)
-	}
-	clickField(form, "tries", 1)
-	if got := model.Field("tries").Value.String(); got != "1" {
-		t.Fatalf("label click stepped to %q", got)
-	}
-	field := form.Field("tries")
-	key := func(code rune) {
-		field.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: code}))
-	}
-	key(tea.KeyLeft)
-	if got := model.Field("tries").Value.String(); got != "1" {
-		t.Fatalf("Left at the first value wrapped to %q", got)
-	}
-	key(tea.KeyRight)
-	key(tea.KeyRight)
-	key(tea.KeyRight)
-	if got := model.Field("tries").Value.String(); got != "3" {
-		t.Fatalf("Right past the last value = %q, want it held at 3", got)
-	}
-	clickField(form, "tries", right)
-	if got := model.Field("tries").Value.String(); got != "3" {
-		t.Fatalf("› at the last value wrapped to %q", got)
 	}
 }
 

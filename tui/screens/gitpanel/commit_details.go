@@ -421,7 +421,7 @@ func (d *commitDetails) paintRow(buf *surface.CellBuffer, x, y, width int, item 
 		mark.Paint(buf, 0, 0, tokens, muted, fill, ui.StateDefault)
 		if tokens.NerdFont() && col+3 < end {
 			icon := folderIcon(!d.folded[node.path])
-			role := tokens.TreeDirFg()
+			role := tokens.TreeDirIcon()
 			if filled || !d.ready {
 				role = muted
 			}

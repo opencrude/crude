@@ -54,7 +54,7 @@ func TestImageWorkingSetManyTabs(t *testing.T) {
 		tab := app.Win.ActiveTab()
 		app.presentImmediateFrame()
 		frame := app.View()
-		if !isImageTab(tab) || len(frame.Images) != 1 {
+		if !isImageTab(tab) || len(contentImages(frame)) != 1 {
 			t.Fatalf("opening %s did not show one image pane", path)
 		}
 		tabs = append(tabs, tab.ID)
@@ -101,13 +101,13 @@ func TestImageWorkingSetManyTabs(t *testing.T) {
 	writeImageFixture(t, ws.RootPath, filepath.Base(paths[0])) // Replace the project image with an 80×40 image.
 	_, cmd := app.Update(tea.KeyPressMsg{Code: ']', Mod: tea.ModCtrl})
 	app.presentImmediateFrame()
-	if frame := app.View(); !strings.Contains(frame.RenderContent(), "Loading image…") || len(frame.Images) != 0 {
+	if frame := app.View(); !strings.Contains(frame.RenderContent(), "Loading image…") || len(contentImages(frame)) != 0 {
 		t.Fatal("a cold tab must show loading without the old pane's placement")
 	}
 	runAppCommand(t, app, cmd)
 	app.presentImmediateFrame()
 	frame := app.View()
-	if app.Win.ActiveTab().ID != tabs[0] || app.activeImageView() != first.image || len(frame.Images) != 1 ||
+	if app.Win.ActiveTab().ID != tabs[0] || app.activeImageView() != first.image || len(contentImages(frame)) != 1 ||
 		app.activeImageView().Semantics().Value != zoomStatus || imageWorkingSetViewOrigin(t, app) != panOrigin {
 		t.Fatalf("cold tab did not restore its original image and viewport: %s", app.activeImageView().Semantics().Value)
 	}
@@ -173,7 +173,7 @@ func TestImageWorkingSetBatchDefersDormantPixelErrors(t *testing.T) {
 	app.presentImmediateFrame()
 	frame := app.View()
 	if app.Win.ActiveTab().Resource.ID != first || !strings.Contains(frame.RenderContent(), "Could not load image. Reopen it.") ||
-		len(frame.Images) != 0 || app.editor.buffers.Get(first) != nil {
+		len(contentImages(frame)) != 0 || app.editor.buffers.Get(first) != nil {
 		t.Fatal("the selected tab did not report the error in the original snapshot")
 	}
 }

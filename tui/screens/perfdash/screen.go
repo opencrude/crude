@@ -102,15 +102,15 @@ func (s *Screen) syncTabs() {
 			sev, _ := Verdict(s.findings)
 			switch sev {
 			case SeverityCrit:
-				label = ui.ErrorIcon.ForFont(s.tokens.NerdFont()) + " " + label
+				label = ui.IconText(ui.ErrorIcon.ForFont(s.tokens.NerdFont()), label)
 			case SeverityUnknown:
 				if s.tokens.NerdFont() {
-					label = ui.PerformanceIcon.Nerd + " " + label
+					label = ui.IconText(ui.PerformanceIcon.Nerd, label)
 				} else {
 					label += " · measuring"
 				}
 			default:
-				label = ui.WarningIcon.ForFont(s.tokens.NerdFont()) + " " + label
+				label = ui.IconText(ui.WarningIcon.ForFont(s.tokens.NerdFont()), label)
 			}
 		}
 		if section.id == SectionEvents && s.hasData {
@@ -236,8 +236,8 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		bx, by = 0, top
 		if height-top < 4 || buttonsW > width {
 			bx = -1 // too small: the keyboard shortcuts remain
-		} else {
-			top++
+		} else if top++; height-top >= 10 {
+			top++ // a blank row before the values
 		}
 	}
 	for _, button := range buttons {

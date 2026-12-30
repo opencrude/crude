@@ -30,8 +30,8 @@ const (
 const (
 	tabMaxLabelW   = 28
 	tabMaxContextW = 40
-	tabMinW        = 8  // shrink floor; never a padding width
-	tabMinContextW = 14 // leave room for a short filename and parent
+	tabMinW        = 16 // shrink floor: an icon, a name that says something and ×
+	tabMinContextW = 18 // leave room for a short filename and parent
 	tabGap         = 2
 	// A file title shared by several open files names its distinguishing
 	// folder in parentheses with a trailing slash: "main.go (cmd/)".
@@ -53,6 +53,15 @@ func tabDetailText(folder string) string {
 	return tabDetailOpen + strings.TrimSuffix(folder, "/") + tabDetailClose
 }
 
+// tabIconGap gives every tab of a strip the same distance from icon to name.
+func tabIconGap(icon string) string {
+	if IsIcon(icon) {
+		// Some terminals give an icon two cells, others one.
+		return strings.Repeat(" ", max(1, 3-rendering.VisibleWidth(icon)))
+	}
+	return " "
+}
+
 // TabStatus decorates a name without changing its identity or hit area.
 // A Nerd glyph takes the status ink; otherwise the name does.
 type TabStatus struct {
@@ -68,14 +77,13 @@ func (s TabStatus) icon(tokens *TokenSet) string {
 	return ""
 }
 
-// Keep the name at the same column when a terminal measures the agent
-// head as two cells but a check or question mark as one.
+// prefix keeps the name at one column when a terminal measures the agent head
+// as two cells but a check or question mark as one (tabIconGap).
 func (s TabStatus) prefix(tokens *TokenSet) string {
-	icon := s.icon(tokens)
-	if icon != "" && rendering.VisibleWidth(icon) == 1 {
-		return icon + " "
+	if icon := s.icon(tokens); icon != "" {
+		return icon + tabIconGap(icon)
 	}
-	return icon
+	return ""
 }
 
 // Change only ink, never the glyph, label width, or selection underline.
@@ -474,7 +482,7 @@ func (t *Tabs) fitLabel(i, width int) (label, detail string) {
 	if status := item.Status.prefix(t.tokens); status != "" {
 		prefix = status
 	} else if item.Icon != "" {
-		prefix = item.Icon + " " + prefix
+		prefix = item.Icon + tabIconGap(item.Icon) + prefix
 	}
 	if item.Detail == "" {
 		return rendering.TruncateVisual(prefix+label, min(tabMaxLabelW, width), "…"), ""
@@ -756,7 +764,9 @@ func (t *Tabs) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			// Lifted: hover fill marks the tab that moves with the pointer.
 			itemFG, itemBG, attr = accent, hover, cell.AttrBold
 		case i == t.active:
-			itemFG, attr = accent, cell.AttrBold
+			// The line below the label has the accent; the label only gets
+			// full ink, so the strip has one mark for the open tab.
+			itemFG, attr = t.color(ColorFg), cell.AttrBold
 		case i == t.hover && !t.dragging:
 			itemBG = hover
 		}

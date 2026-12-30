@@ -279,7 +279,7 @@ func (l *List) PaintModelHeader(buf *surface.CellBuffer, x, y int) {
 		return
 	}
 	ink := l.tokens.Color(ColorMuted)
-	l.modelLayout.paintColumns(buf, x+l.itemIndent()+l.modelLayout.inset, y, nil, l.modelLayout.heading, ink, ink, l.rowBg(), cell.AttrBold, true)
+	l.modelLayout.paintColumns(buf, x+l.inset+l.itemIndent()+l.modelLayout.inset, y, nil, l.modelLayout.heading, ink, ink, l.rowBg(), cell.AttrBold, true)
 }
 
 type modelCapabilities struct {

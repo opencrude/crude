@@ -656,7 +656,7 @@ editor/chat facts. Workspace status remains workspace-owned.
 | Previous / next group | Alt+[ / Alt+] |
 | Previous / next tab in focused group | Ctrl+[ / Ctrl+] |
 | Grow / shrink focused group's containing split | Ctrl+Alt+= / Ctrl+Alt+- |
-| New session in focused group | Ctrl+Alt+N; group **+**; Ctrl+T then N or + |
+| New session in focused group | Ctrl+Alt+N; group **+** at the right end of the tab bar; Ctrl+T then N or + |
 | New unnamed buffer | Double-click the empty part of the main tab rail |
 | Empty pane actions | N new agent, O open file, R restore agent, C close pane; Tab/Shift+Tab or arrow keys chooses a row, Enter/Space activates |
 | Close an empty group | **Close pane** action, Ctrl+W, or palette **Close Empty Pane**; never closes a populated group or workspace home |

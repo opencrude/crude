@@ -222,7 +222,6 @@ func (s *Screen) SetTokens(ts *ui.TokenSet) {
 	s.tokens = ts
 	s.filter.SetTokens(ts)
 	s.filter.SetPrompt(ui.SearchGlyphEnd(ts))
-	s.filter.SetPromptColor(ts.Color(ui.ColorAccent))
 	s.scrollbar.SetTokens(ts)
 	for _, link := range s.statusControls() {
 		link.SetTokens(ts)

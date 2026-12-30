@@ -50,6 +50,7 @@ func (t *testFrameEventTarget) HandleEvent(msg tea.Msg) tea.Cmd {
 
 func TestWindowFrameWidgetPaintsOnlyUnifiedChrome(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Lines = true // the border belongs to the themes with lines
 	th.Tree.Config.UseNerdFont = new(false)
 	body := &testFrameBody{Base: NewBase("body")}
 	framed := NewWindowFrameWidget(
@@ -137,6 +138,7 @@ func TestWindowFrameWidgetHoverEdgeHighlightsBorder(t *testing.T) {
 // corners adjacent to a hovered border lift to the accent.
 func TestWindowFrameCornerHoverKeepsCurveGlyphs(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Lines = true // the border belongs to the themes with lines
 	body := &testFrameBody{Base: NewBase("body")}
 	framed := NewWindowFrameWidget(
 		th,
@@ -238,9 +240,9 @@ func TestWindowFrameWidgetTranslatesLegacyPointerToContent(t *testing.T) {
 	if !ok {
 		t.Fatalf("event target received %T", target.last)
 	}
-	// FrameDialog content begins at (3,1): border + two-cell horizontal pad.
-	if click.X != 2 || click.Y != 2 {
-		t.Fatalf("translated click=(%d,%d), want (2,2)", click.X, click.Y)
+	// The body of a dialog starts at (3,2): the edge, the title, two blank columns.
+	if click.X != 2 || click.Y != 1 {
+		t.Fatalf("translated click=(%d,%d), want (2,1)", click.X, click.Y)
 	}
 }
 
@@ -251,13 +253,13 @@ func TestWindowFrameRevealCollapsesContentHeight(t *testing.T) {
 	frame.SetReveal(0)
 	frame.Layout(LayoutContext{}, Rect{X: 0, Y: 0, W: 20, H: 10})
 
-	// Full content height = H - top border - bottom border = 10-2 = 8.
+	// Full content height = H - top border - title - bottom border = 10-3 = 7.
 	// At reveal 0 the body must collapse to zero height (chrome stays).
 	if got := body.Bounds().H; got != 0 {
 		t.Fatalf("reveal=0 body height=%d, want 0", got)
 	}
-	if got := frame.contentR.H; got != 8 {
-		t.Fatalf("content rect H=%d, want 8 (chrome unaffected)", got)
+	if got := frame.contentR.H; got != 7 {
+		t.Fatalf("content rect H=%d, want 7 (chrome unaffected)", got)
 	}
 }
 
@@ -269,7 +271,7 @@ func TestWindowFrameWidgetRevealRelayoutsRetainedPaintAndHitGeometry(t *testing.
 	for _, step := range []struct {
 		progress float64
 		height   int
-	}{{0, 0}, {0.5, 4}, {1, 8}, {0, 0}, {1, 8}} {
+	}{{0, 0}, {0.5, 3}, {1, 7}, {0, 0}, {1, 7}} {
 		widget.SetReveal(step.progress)
 		widget.Render(surf, &wm.RenderContext{Theme: th})
 		if body.Bounds().H != step.height {
@@ -278,7 +280,7 @@ func TestWindowFrameWidgetRevealRelayoutsRetainedPaintAndHitGeometry(t *testing.
 		for y := 1; y < 9; y++ {
 			painted := surf.Buffer().Get(5, y).Char == 'X'
 			hit := widget.Host().HitTest(5, y) == body.ID()
-			want := y <= step.height
+			want := y > 1 && y <= step.height+1
 			if painted != want || hit != want {
 				t.Fatalf("reveal=%v row=%d painted=%v hit=%v want=%v", step.progress, y, painted, hit, want)
 			}
@@ -293,8 +295,8 @@ func TestWindowFrameRevealScalesContentHeight(t *testing.T) {
 	frame.SetReveal(0.5)
 	frame.Layout(LayoutContext{}, Rect{X: 0, Y: 0, W: 20, H: 10})
 
-	if got := body.Bounds().H; got != 4 {
-		t.Fatalf("reveal=0.5 body height=%d, want 4 (8*0.5)", got)
+	if got := body.Bounds().H; got != 3 {
+		t.Fatalf("reveal=0.5 body height=%d, want 3 (7*0.5)", got)
 	}
 }
 
@@ -305,11 +307,11 @@ func TestWindowFrameRevealFullShowsAllContent(t *testing.T) {
 	frame.SetReveal(1)
 	frame.Layout(LayoutContext{}, Rect{X: 0, Y: 0, W: 20, H: 10})
 
-	if got := body.Bounds().H; got != 8 {
-		t.Fatalf("reveal=1 body height=%d, want 8 (full)", got)
+	if got := body.Bounds().H; got != 7 {
+		t.Fatalf("reveal=1 body height=%d, want 7 (full)", got)
 	}
-	if got := body.Bounds().Y; got != 1 {
-		t.Fatalf("reveal=1 body Y=%d, want 1 (below title row)", got)
+	if got := body.Bounds().Y; got != 2 {
+		t.Fatalf("reveal=1 body Y=%d, want 2 (below title row)", got)
 	}
 }
 
@@ -358,15 +360,16 @@ func TestWindowFrameTitleActionAfterLayoutEmitsAction(t *testing.T) {
 	if r.Empty() {
 		t.Fatal("title action bounds empty after SetTitleAction")
 	}
-	if want := (Rect{X: 40 - 6, Y: 0, W: 3, H: 1}); r != want {
+	closeBox := w.Frame().CloseBounds()
+	if want := (Rect{X: closeBox.X - 3, Y: closeBox.Y, W: 3, H: 1}); r != want || closeBox.Y != 1 {
 		t.Fatalf("title action rect=%+v want %+v (left of close)", r, want)
 	}
-	res := w.Frame().Handle(EventContext{LocalX: r.X + 1, LocalY: 0},
+	res := w.Frame().Handle(EventContext{LocalX: r.X + 1, LocalY: r.Y},
 		MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft, X: r.X + 1, Y: 0}))
 	if res.Action == nil || res.Action.ID != "window.titleaction" {
 		t.Fatalf("title action click result=%+v want window.titleaction", res)
 	}
-	close := w.Frame().Handle(EventContext{LocalX: 40 - 2, LocalY: 0},
+	close := w.Frame().Handle(EventContext{LocalX: closeBox.X + 1, LocalY: closeBox.Y},
 		MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft, X: 40 - 2, Y: 0}))
 	if close.Action == nil || close.Action.ID != "window.close" {
 		t.Fatalf("close click result=%+v want window.close (unchanged)", close)

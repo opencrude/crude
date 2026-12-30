@@ -594,7 +594,7 @@ func (t *TextArea) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pain
 			phFG = t.tokens.Color(ColorMuted)
 		}
 		ph := rendering.TruncateLine(t.placeholder, textW)
-		buf.WriteString(textX, oy, ph, phFG, bg, cell.AttrItalic)
+		buf.WriteString(textX, oy, ph, phFG, bg, 0)
 		if cursorVisible {
 			PaintBlockCursor(buf, textX, oy, cursorFG, bg)
 		}

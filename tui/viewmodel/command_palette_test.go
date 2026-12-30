@@ -104,7 +104,7 @@ func TestPaintGoldenCellBufferContract(t *testing.T) {
 		t.Fatal("command palette paint produced no non-empty cells")
 	}
 	painted := bufferPlain(buf)
-	for _, label := range []string{"Command Palette", "Search commands", "New Agent"} {
+	for _, label := range []string{"Search commands", "New Agent"} {
 		if !strings.Contains(painted, label) {
 			t.Fatalf("missing palette label %q:\n%s", label, painted)
 		}

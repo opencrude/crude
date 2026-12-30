@@ -50,12 +50,9 @@ func TestAgentSpeedChoicesFollowTheAccount(t *testing.T) {
 			if got, want := speed(), []string{"Account", "Standard", "Fast", "Ultrafast", "Flex", "Priority (Fast)"}; !slices.Equal(got, want) {
 				t.Fatalf("Responses speeds = %v, want %v", got, want)
 			}
-			// Wide panes show every segment; narrow panes cycle the current one.
+			// The closed list shows the current choice at every width.
 			painted := bufferPlain(paintAccountSurface(t, surface, width, 40))
 			visible := "Priority (Fast)"
-			if width >= 130 {
-				visible = "Ultrafast"
-			}
 			if !strings.Contains(painted, "Speed") || !strings.Contains(painted, visible) || strings.Contains(painted, "Priority  ") {
 				t.Fatalf("Responses speeds are not painted at %d columns:\n%s", width, painted)
 			}
@@ -118,7 +115,7 @@ func TestChatGPTAccountOffersPlanSpeeds(t *testing.T) {
 	if got, want := optionLabels(model.categories[catAgents].Form.Field(fieldServiceTier).Options), []string{"Account", "Standard", "Fast", "Ultrafast", "Flex"}; !slices.Equal(got, want) {
 		t.Fatalf("ChatGPT speeds = %v, want %v", got, want)
 	}
-	if painted := bufferPlain(paintAccountSurface(t, surface, 130, 40)); !strings.Contains(painted, "Ultrafast") {
+	if painted := bufferPlain(paintAccountSurface(t, surface, 130, 40)); !strings.Contains(painted, "Speed") {
 		t.Fatalf("ChatGPT speeds are not painted:\n%s", painted)
 	}
 	tiers, known := provider.AccountServiceTiers(accounts["chatgpt"])

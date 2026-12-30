@@ -589,7 +589,7 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 	// Files and external tools share one permission decision on the actual call.
 	needsPermission := fileCheck
 	operation, target, reason := fileOp, fileTarget, fmt.Sprintf("The %s tool modifies files on disk", tc.Function.Name)
-	question := fmt.Sprintf("Allow this %s operation on %s?", operation, target)
+	question := fileQuestion("the agent", operation, target)
 	risk, riskLabel := safety.RiskProjectWrite, "write"
 	var approvalKeys []string
 	if metadata.Dynamic && metadata.Effect != captypes.EffectRead {

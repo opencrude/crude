@@ -185,8 +185,8 @@ func TestTable_StateDistinction(t *testing.T) {
 	if focusBG.Equal(selBG) || selBG.Equal(hoverBG) || focusBG.Equal(hoverBG) {
 		t.Fatalf("states not distinct: focus=%v sel=%v hover=%v", focusBG, selBG, hoverBG)
 	}
-	if !focusBG.Equal(ts.Color(ColorAccent)) {
-		t.Fatal("focused row should use Accent bg")
+	if !focusBG.Equal(ts.TreeCursorBg()) {
+		t.Fatal("focused row should use the cursor row bg")
 	}
 	if !selBG.Equal(ts.Color(ColorSelection)) {
 		t.Fatal("selected (unfocused) row should use Selection bg")

@@ -1,18 +1,18 @@
 package theme
 
-// DefaultWarm returns the warm dark theme: charcoal, paper-colored text,
-// terracotta and sage. Its surfaces are almost neutral; the warmth is in the ink.
+// DefaultWarm returns the warm dark theme, after the classic dark theme of the
+// JetBrains IDEs: neutral charcoal with an amber accent and earthy code colors.
 func DefaultWarm() *Theme {
 	return named("warm", newTheme(palette{
-		bg: "#1b1917", fg: "#ece3d6", muted: "#b0a698", quiet: "#a59b8d",
-		accent: "#ec9168", accent2: "#9ccbbd", git: "#d3a9cf",
-		success: "#a9c474", failure: "#f27f8c", warning: "#e3bf62",
-		border: "#3a3631", popupBorder: "#4b453f", shadow: "#0e0c0b",
-		raised: "#24211e", pane: "#282521", gutter: "#1f1d1a", fill: "#2f2b27", hover: "#2a2723",
-		selection: "#2c3532", cursor: "#38443f", textSelection: "#4d4a45", textSelectionFg: "#ffffff",
-		buttonBg: "#9ccbbd", buttonFg: "#1b1917",
-		errorBg: "#42211f", noteBg: "#3a2c1f", addBg: "#232b1b", deleteBg: "#371f1d",
-		keyword: "#f27f8c", text: "#a9c474", number: "#d3a9cf", comment: "#a59b8d",
-		function: "#e8c27a", typeName: "#9ccbbd", operator: "#d9a988", property: "#9fbfd4", folder: "#9ccbbd",
+		bg: "#2b2b2b", fg: "#d5d3cd", muted: "#afada6", quiet: "#a09e97",
+		accent: "#ee9b5c", accent2: "#8fb8e6", git: "#c9a0dc",
+		success: "#93c078", failure: "#ff8f80", warning: "#e0bf5f",
+		border: "#45474a", popupBorder: "#5a5d60", shadow: "#161616",
+		frame: "#3c3f41", raised: "#333538", pane: "#2f3032", gutter: "#2b2b2b", fill: "#36383b", hover: "#383a3d",
+		selection: "#2c3a4b", cursor: "#365069", textSelection: "#264c94", textSelectionFg: "#ffffff",
+		buttonBg: "#8fb8e6", buttonFg: "#2b2b2b",
+		errorBg: "#4b302e", noteBg: "#473a2c", addBg: "#30392b", deleteBg: "#432d2b",
+		keyword: "#dd9760", text: "#8faf78", number: "#7fb0d8", comment: "#a5a5a5",
+		function: "#ffc66d", typeName: "#a9b7c6", operator: "#a9b7c6", property: "#bb97cb", folder: "#9fb0bd",
 	}.colors()))
 }

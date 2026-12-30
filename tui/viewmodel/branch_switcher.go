@@ -10,7 +10,6 @@ import (
 
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
-	"crude/tui/screens/shellheader"
 	"crude/tui/ui"
 )
 
@@ -66,7 +65,7 @@ func (m *App) openBranchSwitcher() tea.Cmd {
 		ui.ContextMenuItem{Label: "Review all changes", Action: func() { m.startSourceControlMutation(m.openGitReview("", "")) }},
 		ui.ContextMenuItem{Label: "Open Git panel", Detail: "Ctrl+Alt+G", Action: func() { m.startSourceControlMutation(m.openGitPanel(gitpanel.ModeChanges)) }},
 	))
-	return m.openHeaderPopup(st)
+	return m.openMenuFor(m.headerActionRect("git-branch"), st)
 }
 
 // gitDailyItems bring in the work of others, record your own and hand it on.
@@ -224,23 +223,4 @@ func (m *App) branchSwitchRow(snapshot gitrepo.Snapshot, branch gitrepo.BranchSu
 		row.Active, row.Action = true, nil
 	}
 	return row
-}
-
-// openHeaderPopup anchors a header identity dropdown under the header: the
-// header slot spans the full content width at the frame top, so the menu opens
-// at (frameLeft, frameTop+2), directly below the two-row header chrome.
-// openContextMenuState clamps the popup inside the shell frame.
-func (m *App) openHeaderPopup(st *ui.ContextMenuState) tea.Cmd {
-	x, y := m.headerPopupAnchor()
-	return m.openContextMenuState(tea.Mouse{X: x, Y: y}, st)
-}
-
-func (m *App) headerPopupAnchor() (x, y int) {
-	y = 2
-	if m.rootHost != nil {
-		if rect, ok := m.rootHost.ScreenRect(shellheader.ScreenID); ok && !rect.Empty() {
-			x, y = rect.X, rect.Y+rect.H
-		}
-	}
-	return x, y
 }

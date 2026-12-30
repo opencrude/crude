@@ -34,7 +34,7 @@ func TestLauncherPhoneTouchUsesThePhoneGrid(t *testing.T) {
 	}
 	h.MarkLayout()
 	h.Layout()
-	first, second, header, search, list, more := rect(NewSessionID), rect(ContinueID), rect(s.phonePage.placeTitle.ID()), rect(SearchID), rect(WorkspaceListID), rect(NewWorkspaceID)
+	first, second, header, search, list, more := rect(NewSessionID), rect(ContinueID), rect(s.placeTitle.ID()), rect(SearchID), rect(WorkspaceListID), rect(NewWorkspaceID)
 	for _, r := range []ui.Rect{first, second, search, more} {
 		if r.X != ui.PhoneMargin || r.W != 44-2*ui.PhoneMargin || r.H < ui.PhoneTargetRows {
 			t.Fatalf("a control is not a touch target on the phone margins: %+v", r)
@@ -43,7 +43,7 @@ func TestLauncherPhoneTouchUsesThePhoneGrid(t *testing.T) {
 	if second.Y != first.Y+first.H+1 || header.Y <= second.Y+second.H || search.Y <= header.Y || list.Y <= search.Y+search.H {
 		t.Fatalf("the parts are out of order: %+v %+v header %+v search %+v list %+v", first, second, header, search, list)
 	}
-	for _, id := range []ui.ComponentID{SkillsID, MCPID, HintsID, WorkspacesHeaderID} {
+	for _, id := range []ui.ComponentID{SkillsID, MCPID, ChatListID, TerminalID} {
 		if !rect(id).Empty() {
 			t.Fatalf("a phone shows %s of the desktop page", id)
 		}
@@ -72,7 +72,7 @@ func TestLauncherPhoneTouchUsesThePhoneGrid(t *testing.T) {
 
 func TestPhoneCardsOpenTheNextStep(t *testing.T) {
 	s, h, buf := phoneScreen(t, 44, 46, nil)
-	page := s.phonePage
+	page := s
 	if !page.resume.Bounds().Empty() {
 		t.Fatal("a card for a chat that is not there")
 	}
@@ -100,7 +100,7 @@ func TestPhoneSearch(t *testing.T) {
 	entries[0].ProjectName, entries[1].ProjectName = "Agent", "agent"
 	entries[2].ProjectDir = "/work/agent/tool"
 	s, h, buf := phoneScreen(t, 44, 46, entries)
-	page := s.phonePage
+	page := s
 	press(h, '/')
 	h.Handle(tea.PasteMsg{Content: "agent"})
 	if h.Focused() != SearchID || len(page.filtered) != 3 || page.filtered[0] != 1 || page.filtered[1] != 0 || page.filtered[2] != 2 {
@@ -126,8 +126,8 @@ func TestPhoneSearch(t *testing.T) {
 	}
 }
 
-// The desktop ranks exact case across all fields. Touch prioritizes names.
-// Changing the layout must keep Enter on the same path, not the same index.
+// A name counts more than a folder, and then the typed case. Another pointer
+// keeps the order, the query and the workspace that Enter opens.
 func TestLauncherSearchAcrossPointerChanges(t *testing.T) {
 	entries := []projectstore.Info{
 		{ID: "a", ProjectName: "Agent", ProjectDir: "/work/Agent"},
@@ -151,23 +151,22 @@ func TestLauncherSearchAcrossPointerChanges(t *testing.T) {
 			t.Fatalf("touch=%v: Enter opened %+v, want %q", s.phone, msg, selected)
 		}
 	}
-	check("/work/agent/tool", "/work/agent/tool")
+	check("/other/agent", "/other/agent")
+	press(h, tea.KeyDown)
 	h.SetCoarsePointer(true)
 	h.SetPhoneScreen(true)
-	check("/other/agent", "/work/agent/tool")
-	press(h, tea.KeyUp)
+	check("/other/agent", "/work/Agent")
 	h.SetCoarsePointer(false)
 	h.SetPhoneScreen(false)
-	check("/work/agent/tool", "/work/Agent")
-	press(h, tea.KeyUp)
-	s.RemoveWorkspace("b")
-	check("/other/agent", "/other/agent")
+	check("/other/agent", "/work/Agent")
+	s.RemoveWorkspace("c")
+	check("/work/Agent", "/work/Agent")
 }
 
 // A finger scrolls the list, and the next frames leave it there.
 func TestPhoneListKeepsItsScroll(t *testing.T) {
 	s, h, buf := phoneScreen(t, 44, 46, manyWorkspaces(30))
-	r := s.phonePage.list.Bounds()
+	r := s.list.Bounds()
 	for range 8 {
 		h.Handle(tea.MouseWheelMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseWheelDown})
 	}

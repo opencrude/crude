@@ -310,7 +310,7 @@ func TestNotebookGraphicsAfterFirstPaint(t *testing.T) {
 	app.refreshPaneImageGraphics()
 	pumpScene(t, app, sink, func() bool {
 		v := app.View()
-		return len(v.Images) == 1 && v.Images[0].Protocol == tea.ImageSixel
+		return len(contentImages(v)) == 1 && contentImages(v)[0].Protocol == tea.ImageSixel
 	})
 }
 
@@ -418,7 +418,7 @@ func TestNotebookPlotlyFigureTurnsInTheTerminal(t *testing.T) {
 				t.Fatal("the tree did not open the notebook view")
 			}
 			pumpScene(t, app, sink, func() bool {
-				images := app.View().Images
+				images := contentImages(app.View())
 				return len(images) == 1 && images[0].Protocol == tc.protocol
 			})
 			if text := activeNotebookText(t, app); text != plotlyNotebook {

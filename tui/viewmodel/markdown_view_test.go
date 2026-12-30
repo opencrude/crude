@@ -94,7 +94,7 @@ func drawNatively(app *App) {
 // drawnCells is how many cells of the frame hold pictures.
 func drawnCells(app *App) int {
 	cells := 0
-	for _, image := range app.View().Images {
+	for _, image := range contentImages(app.View()) {
 		cells += image.Columns * image.Rows
 	}
 	return cells
@@ -611,12 +611,11 @@ func TestMarkdownSelectedIconStaysLitAfterPointerLeaves(t *testing.T) {
 				_ = app.View()
 				for _, candidate := range modes {
 					box, _ := app.rootHost.ScreenRect(button(candidate))
-					// Highlight the icon row, not the gap between adjacent actions.
-					box.Y += (box.H - 1) / 2
-					selection := app.rootHost.Tokens().Color(ui.ColorSelection)
-					buf := app.mainSurf.Buffer()
-					lit := buf.Get(box.X, box.Y).BG == selection && buf.Get(box.X+box.W-1, box.Y).BG == selection &&
-						buf.Get(box.X, box.Y).Char == '▎'
+					accent, lit := app.rootHost.Tokens().Color(ui.ColorAccent), false
+					for x := range box.W {
+						c := app.mainSurf.Buffer().Get(box.X+x, box.Y+(box.H-1)/2)
+						lit = lit || c.Char > ' ' && c.FG == accent
+					}
 					if lit != (candidate == mode) || md.Mode() != mode {
 						t.Fatalf("clicked %s, %s highlight=%v, current=%s", mode, candidate, lit, md.Mode())
 					}
@@ -799,7 +798,7 @@ func TestMarkdownTabSwitchKeepsPreparedDrawing(t *testing.T) {
 	images := func() []tea.ImagePlacement {
 		app.presentImmediateFrame()
 		var out []tea.ImagePlacement
-		for _, p := range app.View().Images {
+		for _, p := range contentImages(app.View()) {
 			if p.KeepUpload {
 				out = append(out, p)
 			}
@@ -847,7 +846,7 @@ func TestFirstChatReturnKeepsSettledTypst(t *testing.T) {
 	pictures := func() []*tea.TerminalImage {
 		app.presentImmediateFrame()
 		var out []*tea.TerminalImage
-		for _, p := range app.View().Images {
+		for _, p := range contentImages(app.View()) {
 			if p.KeepUpload {
 				out = append(out, p.Image)
 			}

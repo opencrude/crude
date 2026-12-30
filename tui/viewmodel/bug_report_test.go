@@ -116,7 +116,7 @@ func TestBugReportShowsConsentAndActionsAtPhoneWidth(t *testing.T) {
 	app.Update(tea.WindowSizeMsg{Width: 50, Height: 22})
 	app.openBugReport(bugReportDraft{})
 	text := app.View().RenderContent()
-	for _, label := range []string{"Title", "What happened", "Steps to reproduce", "Include run logs", "Off", "private data", "Open on GitHub", "Attach", "Cancel"} {
+	for _, label := range []string{"Title", "What happened", "Steps to reproduce", "Include run logs", "private data", "Open on GitHub", "Attach", "Cancel"} {
 		if !strings.Contains(text, label) {
 			t.Fatalf("the initial report does not show %q:\n%s", label, text)
 		}

@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	"crude/tui/cell"
+	"crude/tui/surface"
 	"crude/tui/theme"
 )
 
@@ -29,6 +30,7 @@ func BuildTextPromptFrame(th *theme.Theme, st *TextPromptState) *ComponentWidget
 	}
 	frame.SetClosable(false)
 	frame.SetContent(body)
+	frame.quietTitle = true
 	cw := NewComponentWidget(th, frame, w, h)
 	cw.Focus(ComponentID(TextPromptFieldID))
 	return cw
@@ -39,8 +41,8 @@ func BuildTextPromptFrame(th *theme.Theme, st *TextPromptState) *ComponentWidget
 func TextPromptBody(th *theme.Theme, st *TextPromptState) Component {
 	st.SyncFromEdit()
 	tokens := NewTokenSet(th)
-	// Body: prompt label, input field, spacer, hint; colors via semantic
-	// tokens (same pipeline as every other dialog). A rejected value states
+	// Body: prompt label and input field. Colors are semantic tokens, as in
+	// every other dialog. A rejected value states
 	// why in the guidance row, where the accepted input normally stands, so
 	// the dialog itself says what to do next.
 	guidance, guidanceColor := st.Prompt, ColorMuted
@@ -49,7 +51,7 @@ func TextPromptBody(th *theme.Theme, st *TextPromptState) Component {
 	}
 	promptLabel := dialogLabel(th, "text-prompt/prompt", guidance, guidanceColor, 0)
 
-	placeholder := "name"
+	placeholder := st.Example
 	switch st.Kind {
 	case TextPromptNewFile:
 		placeholder = "filename"
@@ -79,36 +81,63 @@ func TextPromptBody(th *theme.Theme, st *TextPromptState) Component {
 	// The field edits the prompt's TextEdit itself (value, caret, selection).
 	field.BindEdit(st.Edit)
 
-	hintText := "enter submit · esc cancel"
-	switch st.Kind {
-	case TextPromptNewFile, TextPromptNewFolder:
-		hintText = "enter create · esc cancel"
-	case TextPromptRename:
-		hintText = "enter rename · esc cancel"
-	case TextPromptGoToLine:
-		hintText = "enter jump · esc cancel"
-	case TextPromptComment:
-		hintText = "enter save · esc cancel"
-	case TextPromptAbbreviation:
-		hintText = "enter wrap · esc cancel"
-	}
-	hint := dialogLabel(th, "text-prompt/hint", hintText, ColorMuted, cell.AttrItalic)
-
-	// Blank row between the field and hint becomes Inset bottom padding on the
-	// field, preserving the exact 4-row body layout.
-	fieldPad := NewInset(NewID(RootID, "text-prompt/field-pad"),
-		theme.Insets{Top: 0, Right: 0, Bottom: 1, Left: 0}, field)
-
-	var footer Component = hint
+	title := dialogLabel(th, "text-prompt/title", st.Title, ColorFg, cell.AttrBold)
+	rows := []Component{title, promptLabel, dialogLabel(th, "text-prompt/gap", " ", ColorFg, 0),
+		&fieldBox{Base: NewBase(NewID(RootID, "text-prompt/box")), field: field, tokens: tokens}}
 	if st.SubmitLabel != "" {
-		footer = NewActionBar("text-prompt/actions", tokens,
-			ActionBarButton{Label: st.SubmitLabel, Action: ConfirmActionYes, Enabled: true},
-			ActionBarButton{Label: "Cancel", Action: ConfirmActionCancel, Enabled: true})
+		bar := NewActionBar("text-prompt/actions", tokens,
+			ActionBarButton{Label: st.SubmitLabel, Action: ConfirmActionYes, Variant: VariantPrimary, Enabled: true},
+			ActionBarButton{Label: "Cancel", Action: ConfirmActionCancel, Variant: VariantSecondary, Enabled: true})
+		bar.SetAlignEnd(true)
+		rows = append(rows, NewInset(NewID(RootID, "text-prompt/actions-pad"), theme.Insets{Top: 1}, bar))
 	}
-	return NewStack(NewID(RootID, "text-prompt/body"), Vertical, 0,
-		promptLabel, fieldPad, footer,
-	)
+	icon := ""
+	if tokens.NerdFont() {
+		icon = kindIcon(st.Kind)
+	}
+	return newDialogBody(NewID(RootID, "text-prompt/body"), icon, ColorMuted, tokens, rows, nil)
 }
+
+// fieldBox gives the text field of a dialog the box of a form field, with a
+// blank column inside both ends.
+type fieldBox struct {
+	Base
+	field  *TextField
+	tokens *TokenSet
+	inset  int
+}
+
+func (b *fieldBox) Children() []Component { return []Component{b.field} }
+
+func (b *fieldBox) SetTokens(tokens *TokenSet) { b.tokens = tokens }
+
+func (b *fieldBox) Measure(ctx LayoutContext, cs Constraints) Size {
+	return cs.ClampSize(Size{W: cs.MaxW, H: b.field.Measure(ctx, cs).H})
+}
+
+func (b *fieldBox) Layout(ctx LayoutContext, r Rect) {
+	b.SetBounds(r)
+	b.inset = 0
+	if !ctx.Touch && r.W > 8 {
+		b.inset = 1
+	}
+	b.field.Layout(ctx, Rect{X: b.inset, W: r.W - 2*b.inset, H: r.H})
+}
+
+func (b *fieldBox) Paint(buf *surface.CellBuffer, ox, oy int, _ PaintContext) {
+	r := b.Bounds()
+	if b.inset == 0 || r.Empty() || b.tokens == nil {
+		b.field.ClearBackgroundColor()
+		return
+	}
+	fill := fieldFill(b.tokens, ColorPopupBg, true)
+	b.field.SetBackgroundColor(fill)
+	FillRect(buf, ox, oy, r, cell.BlankCell(fill))
+}
+
+func (b *fieldBox) Handle(EventContext, Event) EventResult { return EventResult{} }
+
+func (b *fieldBox) Semantics() Semantics { return Semantics{Role: RoleGroup} }
 
 // sentenceStart renders a rejection message as dialog copy: the guidance row
 // reads as a sentence, while the message itself stays a conventional lowercase

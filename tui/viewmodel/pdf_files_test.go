@@ -85,7 +85,7 @@ func TestPDFFileTreeJourneyOpensReadOnlyPageTab(t *testing.T) {
 	// for a tile the view paints.
 	pumpPDF(t, app, sink, func() bool {
 		v := app.View()
-		return len(view.Info().Pages) == 12 && len(v.Images) > 0 && strings.ContainsRune(v.RenderContent(), kitty.Placeholder)
+		return len(view.Info().Pages) == 12 && len(contentImages(v)) > 0 && strings.ContainsRune(v.RenderContent(), kitty.Placeholder)
 	})
 	if got := app.tabTooltip(tab.ID); strings.Contains(got, ws.RootPath) || !strings.HasSuffix(got, "book.pdf") {
 		t.Fatalf("tooltip = %q", got)
@@ -99,8 +99,8 @@ func TestPDFFileTreeJourneyOpensReadOnlyPageTab(t *testing.T) {
 		t.Fatalf("PDF focus displayed unrelated hints: %+v", hints)
 	}
 	images := app.View()
-	if images.Images[0].Protocol != tea.ImageKitty || !strings.ContainsRune(images.RenderContent(), kitty.Placeholder) {
-		t.Fatalf("the PDF pane did not paint Kitty graphics: %+v", images.Images[0])
+	if contentImages(images)[0].Protocol != tea.ImageKitty || !strings.ContainsRune(images.RenderContent(), kitty.Placeholder) {
+		t.Fatalf("the PDF pane did not paint Kitty graphics: %+v", contentImages(images)[0])
 	}
 
 	// Keys reach the view, not the composer.
@@ -120,7 +120,7 @@ func TestPDFFileTreeJourneyOpensReadOnlyPageTab(t *testing.T) {
 	pdfKey(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
 	pdfKey(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})
 	app.presentImmediateFrame()
-	if app.Win.TabByTitle(pdfTabTitle(path)) != nil || len(app.View().Images) != 0 || app.composer.input.Value() != "keep this draft" {
+	if app.Win.TabByTitle(pdfTabTitle(path)) != nil || len(contentImages(app.View())) != 0 || app.composer.input.Value() != "keep this draft" {
 		t.Fatal("closing the PDF left graphics or changed the composer")
 	}
 	if app.panes.layout.views[tab.ID] != nil {
@@ -175,13 +175,13 @@ func TestPDFFileGraphicsFollowTheTerminal(t *testing.T) {
 				pumpPDF(t, app, sink, func() bool {
 					return len(view.Info().Pages) == 3 && strings.ContainsAny(paneJourneyText(app, body), "▀▄")
 				})
-				if got := app.View().Images; len(got) != 0 {
+				if got := contentImages(app.View()); len(got) != 0 {
 					t.Fatalf("no-graphics terminal got placements: %+v", got)
 				}
 				return
 			}
-			pumpPDF(t, app, sink, func() bool { return len(app.View().Images) > 0 })
-			for _, got := range app.View().Images {
+			pumpPDF(t, app, sink, func() bool { return len(contentImages(app.View())) > 0 })
+			for _, got := range contentImages(app.View()) {
 				if got.Protocol != tc.protocol || got.CellWidth != 9 || got.CellHeight != 20 {
 					t.Fatalf("placement = %+v, want %v", got, tc.protocol)
 				}
@@ -190,7 +190,7 @@ func TestPDFFileGraphicsFollowTheTerminal(t *testing.T) {
 			app.terminals.images = terminalImageState{}
 			app.refreshPaneImageGraphics()
 			pumpPDF(t, app, sink, func() bool {
-				return len(app.View().Images) == 0 && strings.Contains(paneJourneyText(app, body), "the quick brown fox")
+				return len(contentImages(app.View())) == 0 && strings.Contains(paneJourneyText(app, body), "the quick brown fox")
 			})
 		})
 	}

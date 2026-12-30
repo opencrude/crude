@@ -29,11 +29,8 @@ type WorkspaceRows struct {
 	// phoneWidth is the width that the text of phone rows is cut to; 0 for
 	// other rows.
 	phoneWidth int
-	// cursor keeps the row of the keys marked while a search field has the
-	// focus.
-	cursor bool
-	query  string // of the rows it shows
-	cols   columns
+	query      string // of the rows it shows
+	cols       columns
 }
 
 // NewWorkspaceRows creates the list. A click on a row sends action with the
@@ -43,6 +40,7 @@ func NewWorkspaceRows(id ui.ComponentID, tokens *ui.TokenSet, action string) *Wo
 	rows.SetActivateAction(action)
 	rows.SetActivateOnClick(true)
 	rows.SetDefaultRowBackground(ui.ColorBg)
+	rows.SetIdleCursor(ui.StateDefault)
 	rows.SetMarkStyle(ui.RowChecksOnSelection)
 	rows.SetRowPainter(rows.paint)
 	return rows
@@ -57,8 +55,7 @@ func (rows *WorkspaceRows) SetPhoneWidth(width int) bool {
 }
 
 // rankWorkspaces returns the indexes of the workspaces that query finds, or of
-// all of them. Desktop home ranks typed case across the whole row. Startup
-// and touch home group name hits before path hits, then prefer typed case.
+// all of them. Name hits come before path hits, and then the typed case.
 func rankWorkspaces(infos []projectstore.Info, query string, namesFirst bool) []int {
 	search := textsearch.CompileListQuery(query)
 	if search.Empty() {
@@ -136,13 +133,6 @@ const RowInset = 2
 
 // paint paints a row for a mouse and keys.
 func (rows *WorkspaceRows) paint(buf *surface.CellBuffer, x, y, width int, item ui.ListItem, state ui.ControlState, _ ui.PaintContext, tokens *ui.TokenSet) {
-	if state == ui.StateSelected && !rows.Marks().Has(item.ID) {
-		// Without the focus, the row the keys left is a row like the others.
-		state = ui.StateDefault
-		if rows.cursor {
-			state = ui.StateFocused
-		}
-	}
 	rows.cols.paint(buf, x, y, width, item, state, tokens)
 }
 

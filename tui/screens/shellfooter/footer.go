@@ -131,7 +131,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	old := s.Bounds()
 	s.SetBounds(r)
-	s.row, s.surface = 1, ui.ColorBg
+	s.row, s.surface = 1, ui.ColorFrameBg
 	if r.H == 1 || s.projection.Phone || len(s.projection.Dock) > 0 {
 		s.row, s.surface = 0, ui.ColorPopupBg
 	}
@@ -244,7 +244,7 @@ func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 			right = append(right, more)
 		}
 	}
-	rightW := paintedGroupWidth(right, rightSeparator)
+	rightW := segmentsWidth(right, rightSeparator)
 	left := s.leftFit.fit(s.projection.Left, max(0, innerW-rightW-2), leftSeparator)
 	s.layoutGroup(ctx, leftRail, left, leftSeparator)
 	// The left budget already reserves separation when hints fit. Do not reserve
@@ -347,17 +347,6 @@ func dockIcon(segment Segment) string {
 	return segment.Text
 }
 
-// paintedGroupWidth measures the columns layoutGroup uses for a group. A pill
-// strip drops its trailing pad on the last pill so the strip's label and its
-// fill both end exactly on the shared rail instead of a column short of it.
-func paintedGroupWidth(segments []Segment, separator string) int {
-	width := segmentsWidth(segments, separator)
-	if len(segments) > 0 && segments[len(segments)-1].Pill && width > 0 {
-		width--
-	}
-	return width
-}
-
 // groupSeparator keeps the pill strip contiguous: color changes are the only
 // boundaries. Plain guidance segments keep their dotted separator.
 func groupSeparator(segments []Segment) string {
@@ -378,10 +367,7 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 		pad := 0
 		if segment.Pill {
 			pad = 1
-			w++
-			if i != len(segments)-1 {
-				w++
-			}
+			w += 2
 		}
 		if segment.Action == "" {
 			s.guides = append(s.guides, guideRun{x + pad, label, segment.Role})
@@ -456,8 +442,6 @@ func (f *segmentFit) fit(segments []Segment, width int, separator string) []Segm
 	for _, index := range f.indices {
 		needed := segmentWidth(segments[index])
 		if segments[index].Pill {
-			// Conservative: a strip's last pill drops its trailing pad, so a kept
-			// set paints up to one column narrower than measured here.
 			needed += 2
 		}
 		if count > 0 {
@@ -557,7 +541,7 @@ func segmentWidth(segment Segment) int {
 	icon, label := segment.inlineParts()
 	width := rendering.VisibleWidth(label)
 	if icon != "" {
-		width += rendering.VisibleWidth(icon) + 1
+		width += rendering.VisibleWidth(ui.IconText(icon, ""))
 	}
 	return width
 }
@@ -567,5 +551,5 @@ func segmentLabel(segment Segment) string {
 	if icon == "" {
 		return label
 	}
-	return icon + " " + label
+	return ui.IconText(icon, label)
 }

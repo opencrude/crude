@@ -233,6 +233,7 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	}
 	s.privacy = &privacyButton{ToggleButton: ui.NewToggleButton(ui.NewID(id, "incognito"), "Incognito", IncognitoAction, tokens), screen: s}
 	s.privacy.SetChip(true)
+	s.privacy.SetInline()
 	s.jumpLatest = &latestButton{Button: ui.NewButton(ui.NewID(id, "latest"), "↓ Latest", "shellchat.latest"), screen: s}
 	s.jumpLatest.SetVariant(ui.VariantSecondary)
 	s.jumpLatest.SetTokens(tokens)
@@ -540,15 +541,22 @@ const (
 	emptyCardRows = ui.PhoneTargetRows + 1
 )
 
-// layoutEmpty places the empty state of a new chat on a phone, centred in
-// the chat area: the agent's picture and name, what to do first and, while
-// it can still change, the Incognito switch as a card the thumb can reach.
+// layoutEmpty places the empty state of a new chat, centred in the chat area:
+// the agent's picture and name, and what to do first. A phone also has the
+// Incognito switch here, while it can still change, as a card that the thumb
+// can reach.
 func (s *Screen) layoutEmpty(ctx ui.LayoutContext, area ui.Rect) {
 	s.emptyY = -1
-	if !ctx.Touch || len(s.rows) != 0 || s.emptyTitle == "" {
+	if len(s.rows) != 0 || s.emptyTitle == "" {
 		return
 	}
 	state := s.emptyState()
+	if !ctx.Touch {
+		if rows := state.Rows(area.W-2*s.layout.padLR, false); area.H >= rows+2 && area.W >= 24 {
+			s.emptyY = area.Y + state.Top(area.H, rows)
+		}
+		return
+	}
 	rows := state.Rows(area.W-2*ui.PhoneMargin, true)
 	h := rows
 	if s.showPrivacy {
@@ -585,9 +593,13 @@ func (s *Screen) emptyState() ui.EmptyState {
 // paintEmpty paints the picture and words of layoutEmpty.
 func (s *Screen) paintEmpty(buf *surface.CellBuffer, ox, oy int) {
 	r, state := s.Bounds(), s.emptyState()
-	w := max(1, r.W-2*ui.PhoneMargin)
-	at := ui.Rect{X: r.X + ui.PhoneMargin, Y: r.Y + s.emptyY, W: w, H: state.Rows(w, true)}
-	state.Paint(buf, ox, oy, at, s.tokens, s.tokens.Color(ui.ColorBg), true)
+	margin := s.layout.padLR
+	if s.touch {
+		margin = ui.PhoneMargin
+	}
+	w := max(1, r.W-2*margin)
+	at := ui.Rect{X: r.X + margin, Y: r.Y + s.emptyY, W: w, H: state.Rows(w, s.touch)}
+	state.Paint(buf, ox, oy, at, s.tokens, s.tokens.Color(ui.ColorBg), s.touch)
 }
 
 func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {

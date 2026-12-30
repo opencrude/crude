@@ -2,6 +2,8 @@ package viewmodel
 
 import (
 	"context"
+	"crude/assets"
+	"crude/tui/screens/launcher"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -77,7 +79,9 @@ type pictureState struct {
 	ringReady   func()
 	ringSpec    ui.RingImage
 	ringKey     string
+	cornerKeys  map[cornerImage]string
 	emptyKey    string
+	brandKey    string
 	emptyReady  func()
 }
 
@@ -190,7 +194,7 @@ func (m *App) refreshPictures() {
 			}
 		}
 	}
-	p.emptyKey = ""
+	p.emptyKey, p.brandKey = "", ""
 	p.emptyReady = notice(picturesReadyMsg{emptyPane: true})
 	p.graphKeys = nil
 	if m.git.panel != nil {
@@ -225,6 +229,9 @@ func (m *App) applyPicturesReady(msg picturesReadyMsg) {
 		return
 	}
 	if msg.emptyPane {
+		if m.launcher.screen != nil {
+			m.rootHost.MarkComponentPaint(m.launcher.screen.ID())
+		}
 		if layout := m.panes.layout; layout != nil {
 			for _, g := range layout.groups {
 				m.rootHost.MarkComponentPaint(g.empty.ID())
@@ -269,23 +276,37 @@ const emptyPictureRows = 4
 // The illustration is decoration, never a cell preview. Prepare it only for
 // a visible split with spare room and a confirmed native graphics protocol.
 func (m *App) emptyPanePicture(body ui.Rect) *ui.Picture {
-	p := &m.images.pictures
-	graphics := p.drawn.graphics
-	if p.cache == nil || graphics.Protocol == tea.ImageNone || body.W < 12 || body.H < 2*emptyPictureRows+6 {
+	if body.W < 12 || body.H < 2*emptyPictureRows+6 {
 		return nil
 	}
-	if p.emptyKey != "" {
-		if entry, ok, _ := p.cache.Lookup(p.emptyKey); ok {
+	return m.artPicture(&m.images.pictures.emptyKey, "empty-pane", puzzledAgentSVG, emptyPictureRows)
+}
+
+// brandPicture is the application icon beside its name on the start page.
+func (m *App) brandPicture() *ui.Picture {
+	return m.artPicture(&m.images.pictures.brandKey, "brand", assets.IconSVG, launcher.BrandRows)
+}
+
+// artPicture is a drawing of Crude itself in the height of rows, or nil while a
+// worker draws it and in a terminal that shows no pictures. key keeps the name
+// of the drawing for the current theme and terminal.
+func (m *App) artPicture(key *string, name string, svg []byte, rows int) *ui.Picture {
+	p := &m.images.pictures
+	if p.cache == nil || p.drawn.graphics.Protocol == tea.ImageNone {
+		return nil
+	}
+	if *key != "" {
+		if entry, ok, _ := p.cache.Lookup(*key); ok {
 			return entry.Picture
 		}
 	}
-	options := m.pictureOptions(emptyPictureRows)
-	options.MaxCols, options.Fill = 12, true
-	// The bundled drawing is already in the theme's accent.
+	options := m.pictureOptions(rows)
+	options.MaxCols, options.Fill = 3*rows, true
+	// The bundled drawing has the colors of the theme or its own.
 	options.Ink, options.Page = m.Theme.Colors.Accent, recolor.Theme{}
-	p.emptyKey = "empty-pane:" + options.Key()
-	p.cache.Start(p.emptyKey, func(ctx context.Context) (cachedPicture, error) {
-		return fitPicture(ctx, puzzledAgentSVG, options)
+	*key = name + ":" + options.Key()
+	p.cache.Start(*key, func(ctx context.Context) (cachedPicture, error) {
+		return fitPicture(ctx, svg, options)
 	}, p.emptyReady)
 	return nil
 }
@@ -347,6 +368,34 @@ func (p *pictureState) RingPicture(spec ui.RingImage) *ui.Picture {
 		resource, encoded := imagepreview.TerminalResource(canvas, spec.Graphics.Protocol)
 		drawing := markdownview.Drawing{Picture: ui.NewPicture(ui.RingColumns, ui.RingRows, canvas, resource)}
 		return cachedPicture{Drawing: drawing, bytes: int64(cap(canvas.Pix) + encoded + ui.RingColumns*ui.RingRows*64)}, nil
+	}, p.ringReady)
+	return nil
+}
+
+// CornerPicture returns one round corner of the shell's panels, or nil while
+// it is not ready and in a terminal without pictures.
+func (p *pictureState) CornerPicture(spec cornerImage) *ui.Picture {
+	if p.cache == nil || spec.graphics.Protocol == tea.ImageNone {
+		return nil
+	}
+	key := p.cornerKeys[spec]
+	if key == "" {
+		if p.cornerKeys == nil || len(p.cornerKeys) >= 64 {
+			p.cornerKeys = make(map[cornerImage]string)
+		}
+		key = fmt.Sprintf("corner:%v", spec)
+		p.cornerKeys[spec] = key
+	}
+	if entry, ok, _ := p.cache.Lookup(key); ok {
+		return entry.Picture
+	}
+	p.cache.Start(key, func(context.Context) (cachedPicture, error) {
+		canvas, err := spec.draw()
+		if err != nil {
+			return cachedPicture{}, err
+		}
+		resource, encoded := imagepreview.TerminalResource(canvas, spec.graphics.Protocol)
+		return cachedPicture{Picture: ui.NewPicture(1, 1, canvas, resource), bytes: int64(cap(canvas.Pix) + encoded + 64)}, nil
 	}, p.ringReady)
 	return nil
 }

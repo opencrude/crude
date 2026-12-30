@@ -71,7 +71,7 @@ func TestSettingsFooterSpacingAcrossPlacements(t *testing.T) {
 					form = screenRect(page.form)
 					buttons := screenRect(page.accountEditorBar)
 					buttonEnd := pageEnd - 1
-					if placement == "settings window" || size == (ui.Size{W: 38, H: 15}) {
+					if placement == "settings window" || bounds.W <= 60 && bounds.H <= shortPageRows {
 						buttonEnd = pageEnd
 					}
 					if buttons.Y+buttons.H != buttonEnd {

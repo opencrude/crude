@@ -3,7 +3,6 @@ package viewmodel
 import (
 	"cmp"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -74,7 +73,7 @@ func (m *App) statusHeaderLeftSegments() []shellheader.Segment {
 			// A repository inside the workspace is named before its branch, so
 			// the branch is not read as the workspace folder's. A short header
 			// keeps the branch alone. The popup switches both.
-			text := gitdiff.BranchIcon(panelchrome.NerdFont(m.Theme)) + " " + branch
+			text := ui.IconText(gitdiff.BranchIcon(panelchrome.NerdFont(m.Theme)), branch)
 			full := text
 			if root := snapshot.RepositoryRoot; root != "" {
 				if rel, err := filepath.Rel(root, m.ws.RootPath()); err != nil || !filepath.IsLocal(rel) {
@@ -130,22 +129,7 @@ func shortWorkspacePath(root string) string {
 	if cleaned == "." || cleaned == string(filepath.Separator) {
 		return ""
 	}
-	if !filepath.IsAbs(cleaned) {
-		return cleaned
-	}
-	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
-		return cleaned
-	}
-	home = filepath.Clean(home)
-	if cleaned == home {
-		return "~"
-	}
-	relative, err := filepath.Rel(home, cleaned)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return cleaned
-	}
-	return "~" + string(filepath.Separator) + relative
+	return ui.ShortPath(cleaned)
 }
 
 // configureFooterScreen fits the shared guidance on the left and panel
@@ -581,9 +565,9 @@ func (m *App) terminalHeaderContext(id string) (context, metrics, target string)
 	}
 	context = terminal.DisplayName()
 	if terminal.Alive {
-		metrics = "PTY running"
+		metrics = "Running"
 	} else if terminal.ExitErr != "" {
-		metrics = "PTY failed"
+		metrics = "Failed"
 	} else {
 		metrics = fmt.Sprintf("Exited %d", terminal.ExitCode)
 	}
@@ -616,6 +600,9 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 	terminalText := "Terminals"
 	if terminalCount > 0 {
 		terminalText = fmt.Sprintf("%d Terminals", terminalCount)
+		if terminalCount == 1 {
+			terminalText = "1 Terminal"
+		}
 	}
 	active := ""
 	if m.terminals.dock != nil && m.terminals.dock.IsOpen() {
@@ -662,9 +649,9 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 	performance.Icon = performanceIcon
 	segments = append(segments, performance)
 	workspace := shellfooter.Segment{Text: "Workspace", Icon: workspaceIcon, FillRole: workspaceHue,
-		Attention: unread > 0 || running > 0 || needsInput > 0 || working > 0, Pill: true, Active: active == termdock.PanelWorkspace, Action: "workspace"}
+		Attention: needsInput > 0 || working > 0, Pill: true, Active: active == termdock.PanelWorkspace, Action: "workspace"}
 	segments = append(segments, workspace)
-	// The counts share Workspace's fill but each opens its own page. Keep
+	// Notices and jobs have their own chips, and each opens its own page. Keep
 	// the full labels for accessibility, plain terminals and the More menu.
 	indicator := func(count int, label, icon, action string, priority int) {
 		if count == 0 {
@@ -830,7 +817,7 @@ func (m *App) compactContextHelpSegments() []ui.HintSegment {
 			switch window.ID {
 			case string(ui.OverlayFindReplace):
 				if m.find.replace != nil && m.find.replace.ReplaceMode {
-					return []ui.HintSegment{ui.ActionSeg("replace.hint.replace"), ui.ActionSeg("find.hint.navigate")}
+					return []ui.HintSegment{ui.ActionSeg("replace.hint.replace"), ui.ActionSeg("replace.hint.replace-all")}
 				}
 				return []ui.HintSegment{ui.ActionSeg("find.hint.navigate")}
 			case findInFilesWindowID, replaceInFilesWindowID:

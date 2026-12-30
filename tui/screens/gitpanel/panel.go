@@ -1844,7 +1844,7 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 	case panel.HistoryVisible() && panel.logLoading && len(panel.logEntries) > 0:
 		write("  · Loading older commits…", ui.ColorAccent, 0)
 	case panel.snapshot.Operation != "":
-		label := "  " + ui.WarningIcon.ForFont(panel.tokens.NerdFont()) + " " + operationVerb(panel.snapshot.Operation, false)
+		label := "  " + ui.IconText(ui.WarningIcon.ForFont(panel.tokens.NerdFont()), operationVerb(panel.snapshot.Operation, false))
 		if detail := panel.snapshot.OperationDetail; detail != "" {
 			label += " · " + detail
 		}
@@ -1856,7 +1856,7 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 		// The full description, else just the operation, else nothing: the
 		// buttons beside it already say what to do.
 		if !optional(label, ui.ColorWarning) {
-			optional("  "+ui.WarningIcon.ForFont(panel.tokens.NerdFont())+" "+operationVerb(panel.snapshot.Operation, false), ui.ColorWarning)
+			optional("  "+ui.IconText(ui.WarningIcon.ForFont(panel.tokens.NerdFont()), operationVerb(panel.snapshot.Operation, false)), ui.ColorWarning)
 		}
 	case panel.writing:
 		write("  · Errand is writing…", ui.ColorAccent, 0)
@@ -1875,7 +1875,7 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 // statusProblem is what needs the person before the branch does. It takes the
 // room of the buttons beside it.
 func (panel *Panel) statusProblem() (string, ui.SemanticColor) {
-	failed := ui.ErrorIcon.ForFont(panel.tokens.NerdFont()) + " "
+	failed := ui.IconText(ui.ErrorIcon.ForFont(panel.tokens.NerdFont()), "")
 	switch changes := panel.ChangesVisible(); {
 	case panel.errText != "":
 		return failed + panel.errText, ui.ColorError

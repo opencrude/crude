@@ -12,9 +12,13 @@ import (
 	"crude/agent/sessiondb"
 	"crude/core/shellport"
 	filepickerscreen "crude/tui/screens/filepicker"
+	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/launcher"
+	"crude/tui/screens/panelchrome"
+	"crude/tui/screens/sessionsettings"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
+	"crude/types/setting"
 )
 
 // launcherHelpSegments is rendered in the bottom-right status region while the
@@ -32,8 +36,8 @@ func (m *App) launcherHelpSegments() []ui.HintSegment {
 		}
 	}
 	segs := []ui.HintSegment{
+		ui.ChordSeg("Enter", "start"),
 		ui.ActionSeg("list.navigate"),
-		ui.ActionSeg("list.open"),
 		ui.ActionSeg("launcher.filter"),
 		ui.ActionSeg("view.focus.sidebar"),
 	}
@@ -58,8 +62,8 @@ func (m *App) handleLauncherActivate(msg launcher.ActivateMsg) tea.Cmd {
 		m.openFolderPicker()
 		return nil
 	case launcher.ItemNewSession:
-		return m.launcherNewSession()
-	case launcher.ItemContinue: // the card of a phone
+		return m.startNewAgent(newAgentRequest{role: msg.Role, first: msg.Prompt})
+	case launcher.ItemContinue:
 		return m.activateAgentRow(msg.Chat, m.openPreviousAgent)
 	case launcher.ItemWorkspace:
 		return m.launcherOpenFolder(msg.WorkspacePath)
@@ -80,6 +84,13 @@ func (m *App) handleLauncherCommand(msg launcher.CommandMsg) tea.Cmd {
 			entry := msg.Screen.WorkspaceItemAt(0, y)
 			return entry != nil && entry.Path == msg.TargetID
 		}, m.launcherWorkspaceMenu(msg.TargetID))
+	case launcher.LeadAction:
+		rect, _ := m.screenRectOf(launcher.LeadID)
+		return m.openMenuFor(rect, m.launcherLeadMenu())
+	case launcher.TerminalAction:
+		return m.openNewTerminal()
+	case launcher.GitAction:
+		return m.openGitPanel(gitpanel.ModeChanges)
 	case "launcher.retry":
 		m.refreshLauncherAsync(m.ws.RootPath())
 	case "skills.manage":
@@ -88,6 +99,43 @@ func (m *App) handleLauncherCommand(msg launcher.CommandMsg) tea.Cmd {
 		return m.openCapabilityManager(captypes.KindMCP, "", msg.TargetID)
 	}
 	return nil
+}
+
+// launcherLeadMenu lists the agents that can lead a session from the start page.
+func (m *App) launcherLeadMenu() *ui.ContextMenuState {
+	screen := m.launcher.screen
+	return &ui.ContextMenuState{Title: "Who leads", CheckRight: true, Prepare: func(menu *ui.ContextMenuState) {
+		agents := m.ws.LoadAppSettings().Agents
+		var items []ui.ContextMenuItem
+		for _, option := range sessionsettings.MainAgentOptions(agents, "") {
+			if option.ID == setting.ErrandRoleID {
+				continue // the workspace has exactly one Errand
+			}
+			role := option.ID
+			if role == "default" {
+				role = ""
+			}
+			items = append(items, ui.ContextMenuItem{ID: "lead/" + option.ID, Label: option.Label, Detail: roleModel(agents, option.ID),
+				SearchText: option.Detail, Disabled: option.Disabled, Checked: role == m.launcher.role, Action: func() {
+					if m.launcher.screen == screen {
+						m.launcher.role, m.launcher.lead = role, option.Label
+						m.rootHost.MarkLayout()
+					}
+				}})
+		}
+		menu.Sections = []ui.ContextMenuSection{{Items: items}}
+	}}
+}
+
+// launcherPlace is what the prompt of the start page says about the workspace.
+func (m *App) launcherPlace() launcher.Place {
+	place := launcher.Place{Role: m.launcher.role, Lead: m.launcher.lead}
+	if m.git.panel != nil {
+		snapshot := m.git.panel.Snapshot()
+		place.Branch = snapshot.Branch
+		place.Changes, _ = gitChanges(panelchrome.NerdFont(m.Theme), snapshot)
+	}
+	return place
 }
 
 // launcherNewSession creates a new session from the launcher.

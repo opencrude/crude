@@ -13,6 +13,7 @@ import (
 	"crude/agent/provider"
 	"crude/agent/sessionimport"
 	"crude/core/shellport"
+	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/tui/wm"
 	"crude/workspace"
@@ -35,6 +36,7 @@ type historyImportBrowser struct {
 	list       *ui.List
 	detail     *ui.TextArea
 	actions    *ui.ActionBar
+	rules      [3]int // below the search, the list and the text
 	busy       bool
 	allFolders bool
 	entries    []sessionimport.Entry
@@ -64,11 +66,24 @@ func (p *historyImportBrowser) Children() []ui.Component {
 
 func (p *historyImportBrowser) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	p.SetBounds(r)
-	p.search.Layout(ctx, ui.Rect{W: r.W, H: min(1, r.H)})
-	lh := min(8, max(0, (r.H-3)/2))
-	p.list.Layout(ctx, ui.Rect{Y: 1, W: r.W, H: lh})
-	p.detail.Layout(ctx, ui.Rect{Y: 1 + lh, W: r.W, H: max(0, r.H-lh-3)})
-	p.actions.Layout(ctx, ui.Rect{Y: max(0, r.H-1), W: r.W, H: min(1, r.H)})
+	const inset = ui.WindowInset
+	p.search.Layout(ctx, ui.WindowFieldRect(r.W, 0))
+	lh := min(8, max(0, (r.H-5)/2))
+	bottom := max(0, r.H-1)
+	p.list.Layout(ctx, ui.Rect{Y: 2, W: r.W, H: lh})
+	p.detail.Layout(ctx, ui.Rect{X: inset, Y: 3 + lh, W: max(0, r.W-2*inset), H: max(0, bottom-lh-4)})
+	p.actions.Layout(ctx, ui.Rect{X: inset, Y: bottom, W: max(0, r.W-2*inset), H: min(1, r.H)})
+	p.rules = [3]int{1, 2 + lh, bottom - 1}
+}
+
+// WindowRules implements ui.WindowRuler.
+func (p *historyImportBrowser) WindowRules() []int { return p.rules[:] }
+
+func (p *historyImportBrowser) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
+	r := p.Bounds()
+	for _, y := range p.rules {
+		ui.PaintWindowRule(buf, ox+r.X, oy+r.Y, ui.Rect{Y: y, W: r.W, H: 1}, p.search.Tokens())
+	}
 }
 
 func (p *historyImportBrowser) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
@@ -156,7 +171,12 @@ func (m *App) OpenHistoryImportBrowser() tea.Cmd {
 	p.search = ui.NewFilterField("history-import/search", ts)
 	p.search.SetPlaceholder("Search titles, folders and agents, then press Enter")
 	p.search.SetSubmitAction("search")
+	p.search.SetPrompt(ui.SearchGlyphEnd(ts))
+	p.search.SetPromptPlacement(ui.PromptEnd)
+	p.search.SetFlat()
 	p.list = ui.NewList("history-import/list", ts)
+	p.list.SetInset(ui.WindowInset)
+	p.list.SetFlushRows(true)
 	p.detail = ui.NewTextArea("history-import/detail", ts, true)
 	p.detail.SetReadOnly(true)
 	p.detail.SetValue("Reading the sessions of other agents on this computer…")
@@ -167,7 +187,7 @@ func (m *App) OpenHistoryImportBrowser() tea.Cmd {
 	frame := ui.NewWindowFrameWidget(m.Theme, "history-import/frame", ui.FrameDialog, "Import Agent Sessions", p, nil, false, w, h)
 	frame.Host().Focus(p.search.ID())
 	fw := wm.NewFloatingWindow(string(historyImportOverlay), "", frame, w, h, wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(true), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	m.overlayHost.Open(historyImportOverlay, fw, ui.ModalDialogPolicy(), cancel)
 	return p.page(m.ws.RootPath(), "", false)
 }

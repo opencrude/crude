@@ -215,7 +215,7 @@ func TestScreenAlignsGitAndDiagnosticsAsTrailingBlock(t *testing.T) {
 	}
 }
 
-func TestSearchBadgeShowsWorkspaceGitAndDiagnostics(t *testing.T) {
+func TestSearchBadgeShowsWorkspaceDiagnostics(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "main.go")
 	if err := os.WriteFile(path, []byte("package main\n"), 0o600); err != nil {
@@ -235,11 +235,11 @@ func TestSearchBadgeShowsWorkspaceGitAndDiagnostics(t *testing.T) {
 	if !strings.Contains(header, "Search in") {
 		t.Fatalf("header %q missing search field", header)
 	}
-	if !strings.Contains(header, "M 2E 1W") {
-		t.Fatalf("header %q want trailing workspace git/diag chips", header)
+	if !strings.Contains(header, " 2E 1W") || strings.Contains(header, "M 2E") {
+		t.Fatalf("header %q want the counts of the problems, without a Git letter", header)
 	}
-	if strings.Index(header, "Search") > strings.Index(header, "M 2E") {
-		t.Fatalf("git/diag chips must trail the search field like the Agents count: %q", header)
+	if strings.Index(header, "Search") > strings.Index(header, "2E") {
+		t.Fatalf("the counts must trail the search field like the Agents count: %q", header)
 	}
 }
 

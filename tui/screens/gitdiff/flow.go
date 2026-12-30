@@ -132,11 +132,11 @@ func (document *Document) changeBox(index int) (ui.RowCheckbox, bool) {
 func (document *Document) paintChangeBox(buf *surface.CellBuffer, x, y, index int, box ui.RowCheckbox) {
 	role := ui.ColorMuted
 	if box.Checked {
-		role = ui.ColorAccent
+		role = ui.ColorAccent2
 	}
 	state := ui.StateDefault
 	if document.hovered && document.hoverRow == index && box.Contains(document.hoverX, 0) {
-		state, role = ui.StateHovered, ui.ColorAccent
+		state, role = ui.StateHovered, ui.ColorAccent2
 	}
 	box.Paint(buf, x, y, document.tokens, buf.Get(x+box.X, y).BG, role, state)
 }

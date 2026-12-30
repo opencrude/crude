@@ -34,7 +34,7 @@ const (
 	WorkspaceSettingsAccountMoreID   ui.ComponentID = "workspace-settings/account-more-actions"
 	WorkspaceSettingsAccountFilterID ui.ComponentID = "workspace-settings/account-filter"
 	workspaceSettingsInset                          = 2
-	settingsStackBelow                              = 44
+	settingsStackBelow                              = 48
 )
 
 // pageSurface is the fill of every Settings page and its controls: the shell's
@@ -1163,7 +1163,7 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		}
 	}
 	s.breadcrumb.SetTrail(parts, sep, "settings.breadcrumb.back", parents)
-	s.breadcrumb.SetAppearance(s.tokens, pageSurface, ui.ColorAccent, true)
+	s.breadcrumb.SetAppearance(s.tokens, pageSurface, ui.ColorFg, true)
 	title := ui.Rect{}
 	if len(parts) > 0 {
 		title = ui.Rect{X: titleX, Y: topPad, W: titleW, H: min(1, max(0, r.H-topPad))}
@@ -2648,8 +2648,12 @@ func (s *settingsAccountTable) agentHoverRect() ui.Rect {
 		inner = max(inner, rendering.VisibleWidth(name))
 	}
 	w := min(max(12, inner+ui.TooltipChrome+ui.ScrollbarWidth), b.W)
-	visible := min(len(h.names), max(3, b.H-4))
-	hgt := visible + 2
+	frame := s.agentHoverFrame()
+	visible := len(h.names)
+	for visible > 3 && frame.HeightFor(visible) > b.H-2 {
+		visible--
+	}
+	hgt := frame.HeightFor(visible)
 	y := h.cell.Y + 1
 	if y+hgt > b.H {
 		y = h.cell.Y - hgt
@@ -2660,6 +2664,15 @@ func (s *settingsAccountTable) agentHoverRect() ui.Rect {
 	return ui.Rect{X: x, Y: y, W: w, H: hgt}
 }
 
+// agentHoverFrame is the window of the open list. It closes by leaving it, not
+// with a close control.
+func (s *settingsAccountTable) agentHoverFrame() *ui.WindowFrame {
+	frame := ui.NewWindowFrame(ui.NewID(s.ID(), "agents"), ui.FramePopover, s.tokens)
+	frame.SetTitle("Agents")
+	frame.SetClosable(false)
+	return frame
+}
+
 // paintAgentHover draws the open list over the rows: the shared popover frame,
 // one agent name per row, and a scrollbar when the names do not fit.
 func (s *settingsAccountTable) paintAgentHover(buf *surface.CellBuffer, ox, oy int) {
@@ -2667,11 +2680,7 @@ func (s *settingsAccountTable) paintAgentHover(buf *surface.CellBuffer, ox, oy i
 	if h == nil || s.tokens == nil || r.W < 8 || r.H < 3 {
 		return
 	}
-	frame := ui.NewWindowFrame(ui.NewID(s.ID(), "agents"), ui.FramePopover, s.tokens)
-	frame.SetTitle("Agents")
-	// The list is a reading surface: it closes by leaving it, not with a
-	// close control.
-	frame.SetClosable(false)
+	frame := s.agentHoverFrame()
 	frame.Layout(ui.LayoutContext{}, r)
 	frame.Paint(buf, ox, oy, ui.PaintContext{})
 	inner := frame.ContentBounds()

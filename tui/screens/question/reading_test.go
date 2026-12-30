@@ -17,7 +17,12 @@ import (
 
 func questionHost(t *testing.T, items []Item, width, height int) (*Screen, *ui.Host) {
 	t.Helper()
-	screen := New(theme.DefaultDark())
+	return themedQuestionHost(t, theme.DefaultDark(), items, width, height)
+}
+
+func themedQuestionHost(t *testing.T, th *theme.Theme, items []Item, width, height int) (*Screen, *ui.Host) {
+	t.Helper()
+	screen := New(th)
 	raw, err := json.Marshal(items)
 	if err != nil {
 		t.Fatal(err)
@@ -25,7 +30,7 @@ func questionHost(t *testing.T, items []Item, width, height int) (*Screen, *ui.H
 	if _, err := screen.ResetWithError(string(raw)); err != nil {
 		t.Fatal(err)
 	}
-	host := ui.NewHost(theme.DefaultDark(), screen)
+	host := ui.NewHost(th, screen)
 	host.Resize(width, height)
 	host.Layout()
 	host.Focus(screen.InitialFocus())
@@ -203,7 +208,7 @@ func TestQuestionArrowPathAfterPointer(t *testing.T) {
 		key(tea.KeyEnter, OptionsID)
 		key(tea.KeyEnter, OptionsID) // edit the answer
 		r, _ := h.ScreenRect(OptionsID)
-		y := r.Y + s.options.ItemStartRow(3)
+		y := r.Y + s.options.ItemStartRow(2)
 		h.Handle(tea.MouseMotionMsg{X: r.X + 2, Y: y})
 		key(tea.KeyDown, OptionsID)
 		key(tea.KeyDown, InputID)
@@ -217,7 +222,7 @@ func TestQuestionArrowPathAfterPointer(t *testing.T) {
 		key(tea.KeyDown, ActionsID)
 		key(tea.KeyUp, InputID)
 		key(tea.KeyUp, OptionsID)
-		if s.options.SelectedIndex() != 4 || s.Answer(0) != "Yes" {
+		if s.options.SelectedIndex() != 3 || s.Answer(0) != "Yes" {
 			t.Fatal("arrows changed the answer or skipped a choice")
 		}
 	}
@@ -349,8 +354,8 @@ func TestQuestionReaderUnicodeResizeScrollAndNativeGutter(t *testing.T) {
 	}
 	host.Resize(100, 18)
 	host.Layout()
-	if !screen.railVisible || screen.options.Scroll().Offset() > screen.options.Scroll().MaxOffset() {
-		t.Fatal("enlarging did not restore rail and bounded scroll")
+	if screen.railVisible || screen.options.Scroll().Offset() > screen.options.Scroll().MaxOffset() {
+		t.Fatal("one question got a list of questions, or its scroll left the bounds")
 	}
 }
 
@@ -401,7 +406,7 @@ func TestQuestionKeyboardMultiSelectCanVisitEveryOptionOnce(t *testing.T) {
 			host.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 		}
 		host.Handle(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
-		if s.options.SelectedIndex() != index+3 {
+		if s.options.SelectedIndex() != index+2 {
 			t.Fatal("toggling an option reset keyboard selection to the first answer")
 		}
 	}

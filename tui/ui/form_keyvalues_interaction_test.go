@@ -225,22 +225,22 @@ func TestKeyValuesTableEscapeArrowsAndEmptyRows(t *testing.T) {
 	}
 }
 
-// The table lights like every other control box, marks the focused cell with
-// the form's accent edge, and turns the remove glyph red under the pointer.
+// The table lights like every other control box, fills the focused cell and no
+// other one, and turns the remove glyph red under the pointer.
 func TestKeyValuesTableStyleFollowsTheFormBox(t *testing.T) {
 	h := newKeyValuesFormHarness(t, "X-Tenant: acme\nX-Trace: enabled")
 	tokens := NewTokenSet(theme.DefaultDark())
 	bx, by := h.at("Header")
-	if got := h.paintBuffer().Get(bx, by).BG; got != tokens.Color(ColorPopupSubtleBg) {
-		t.Fatalf("idle table box=%v want %v", got, tokens.Color(ColorPopupSubtleBg))
+	if got := h.paintBuffer().Get(bx, by).BG; got != fieldFill(tokens, ColorPopupBg, false) {
+		t.Fatalf("idle table box=%v want %v", got, fieldFill(tokens, ColorPopupBg, false))
 	}
 	// Hovering the table lights its box and the hovered row's remove glyph.
 	_, ty := h.at("X-Trace")
 	right := h.form.Field("headers").Bounds().X + h.grid.Bounds().X + h.grid.Bounds().W - 2
 	h.host.Handle(tea.MouseMotionMsg{X: right, Y: ty})
 	buf := h.paintBuffer()
-	if got := buf.Get(bx, by).BG; got != tokens.Color(ColorHover) {
-		t.Fatalf("hovered table box=%v want %v", got, tokens.Color(ColorHover))
+	if got := buf.Get(bx, by).BG; got != fieldFill(tokens, ColorPopupBg, true) {
+		t.Fatalf("hovered table box=%v want %v", got, fieldFill(tokens, ColorPopupBg, true))
 	}
 	if got := buf.Get(right, ty).FG; got != tokens.Color(ColorError) {
 		t.Fatalf("hovered remove glyph=%v want %v", got, tokens.Color(ColorError))
@@ -249,10 +249,10 @@ func TestKeyValuesTableStyleFollowsTheFormBox(t *testing.T) {
 	h.click(x, y)
 	buf = h.paintBuffer()
 	if got := buf.Get(x, y).BG; got != tokens.Color(ColorSelection) {
-		t.Fatalf("focused row fill=%v want the selection fill", got)
+		t.Fatalf("focused cell fill=%v want the selection fill", got)
 	}
-	if edge := buf.Get(x-1, y); edge.FG != tokens.Color(ColorAccent) || string(edge.Char) != DefaultGlyphsFromTokens(tokens).FocusEdge {
-		t.Fatalf("focused cell has no accent edge: %q %v", string(edge.Char), edge.FG)
+	if other := buf.Get(bx, y); other.BG == tokens.Color(ColorSelection) {
+		t.Fatal("the other cell of the row looks focused")
 	}
 }
 

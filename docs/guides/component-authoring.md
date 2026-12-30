@@ -288,7 +288,8 @@ Screens must implement `SetTokens` / `SetTheme` and forward to children.
 | `ColorAccent`, `ColorAccent2` | Active markers, chips, tab separator when focused, compact-form focused labels |
 | `ColorHover`, `ColorSelection` | Mouse/keyboard highlight. Compact form focus uses `ColorHover`; lists keep accent-fill focus via `ListRowColors` |
 | `ColorBorder` | Separators, tree gutter |
-| `ColorPopupBg`, `ColorPopupBorder` | WindowFrame chrome |
+| `ColorPopupBg`, `ColorPopupBorder` | The one fill of windows, and their border in a theme with lines |
+| `ColorFrameBg` | The shell around the panels: header, rail, footer and gaps ([frame and islands](../architecture/shell-host.md#frame-and-islands)) |
 | `ColorError` | Diagnostics, chip close marks |
 | `ColorStatusGit` | Git pill hue, independent of neutral Performance ink |
 
@@ -296,10 +297,15 @@ Screens must implement `SetTokens` / `SetTheme` and forward to children.
 
 - Gallery: `TestDemoGalleryRuntimeThemeSwitchPreservesState` in `tui/ui/demo_test.go`.
 - Product screens: call `SetTheme` then re-paint; assert accent FG still present.
-- Built-in presets keep distinct color families: Light uses white paper,
-  graphite and burnt orange; Warm uses charcoal, terracotta and sage; Midnight
-  uses deep blue, violet and ice; High Contrast uses black, white and light
-  signal colors.
+- Built-in presets follow the JetBrains themes: Dark is Rider's Islands Dark,
+  Light is Islands Light, Warm is Darcula and High Contrast is High contrast.
+  Midnight has no counterpart there and takes the same steps in deep blue. The
+  accent is Crude's own orange, or violet in Midnight. Change a color toward
+  the source theme first, and then only until its ink reads on every surface.
+- One color marks one thing. The accent is for the open tab or view, the current
+  mode and the main button. Folder, search and title icons are muted, names have
+  the ink of text, and hints are upright. Only state has another color: changes,
+  errors, warnings.
 - A preset is one short `palette` (`tui/theme/palette.go`). Surfaces stay almost
   neutral, lines stay quieter than text, and the accent marks only what is
   active. `TestAllPresetsKeepTheDesignOfTheDefault` checks every ink on every

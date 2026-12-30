@@ -198,6 +198,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	s.SetBounds(r)
 	s.viewport = s.strip.Layout(ctx, s.ID(), s.tokens, ui.Rect{W: r.W, H: r.H}, s.children)
+	if s.viewport.W > 8 {
+		s.viewport.X, s.viewport.W = s.viewport.X+1, s.viewport.W-2
+	}
 	s.refresh()
 }
 

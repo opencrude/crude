@@ -1,8 +1,6 @@
 package settingspages
 
 import (
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/rendering"
@@ -24,11 +22,13 @@ type ScopeSwitch struct {
 	workspace          *scopeChoice
 	workspaceAvailable bool
 	focused            bool // painted state; the parent paints before its children
+	track              bool // one row: the switch paints both choices
+	tokens             *ui.TokenSet
 }
 
 // NewScopeSwitch builds the switch. Sync sets its state.
 func NewScopeSwitch(id ui.ComponentID, tokens *ui.TokenSet) *ScopeSwitch {
-	s := &ScopeSwitch{Base: ui.NewBase(id)}
+	s := &ScopeSwitch{Base: ui.NewBase(id), tokens: tokens}
 	s.application = newScopeChoice(s, ui.NewID(id, "application"), "Application", setting.ScopeApplication, tokens)
 	s.workspace = newScopeChoice(s, ui.NewID(id, "workspace"), "Workspace", setting.ScopeWorkspace, tokens)
 	return s
@@ -54,6 +54,7 @@ func (s *ScopeSwitch) Scope() setting.Scope {
 
 // SetTokens follows the shell theme.
 func (s *ScopeSwitch) SetTokens(tokens *ui.TokenSet) {
+	s.tokens = tokens
 	s.application.SetTokens(tokens)
 	s.workspace.SetTokens(tokens)
 }
@@ -72,6 +73,7 @@ func (s *ScopeSwitch) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.workspace.Layout(ctx, ui.Rect{})
 		return
 	}
+	s.track = !ctx.Touch || r.H < ui.PhoneTargetRows
 	app, workspace := "Application", "Workspace"
 	if ctx.Touch && r.H >= ui.PhoneTargetRows {
 		// A finger gets two touch controls a column apart.
@@ -85,31 +87,34 @@ func (s *ScopeSwitch) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.workspace.Layout(ctx, ui.Rect{X: left + 1, W: max(0, r.W-left-1), H: r.H})
 		return
 	}
-	s.application.SetSurfaceBackground(ui.ColorSubPaneBg)
-	s.workspace.SetSurfaceBackground(ui.ColorSubPaneBg)
+	// Equal halves, or the longer name takes what it needs of the shorter one.
 	left := r.W / 2
-	if left < rendering.VisibleWidth(app) {
+	if need := rendering.VisibleWidth(app) + 2; left < need && r.W-need >= rendering.VisibleWidth(workspace)+2 {
+		left = need
+	} else if left < need {
 		app = "App"
-		left = max(min(3, r.W), min(left, r.W-rendering.VisibleWidth(workspace)))
+		left = max(min(5, r.W), min(left, r.W-rendering.VisibleWidth(workspace)-2))
 	}
-	s.application.SetLabel(centered(app, left))
-	s.workspace.SetLabel(centered(workspace, r.W-left))
+	s.application.SetLabel(app)
+	s.workspace.SetLabel(workspace)
 	s.application.Layout(ctx, ui.Rect{W: left, H: 1})
 	s.workspace.Layout(ctx, ui.Rect{X: left, W: r.W - left, H: 1})
 }
 
-// centered pads label to width so the toggle fill spans its half.
-func centered(label string, width int) string {
-	if width <= rendering.VisibleWidth(label) {
-		return rendering.TruncateVisual(label, max(0, width), "…")
-	}
-	pad := width - rendering.VisibleWidth(label)
-	return strings.Repeat(" ", pad/2) + label + strings.Repeat(" ", pad-pad/2)
-}
-
-// Paint records focus for the choices, which paint the switch.
-func (s *ScopeSwitch) Paint(_ *surface.CellBuffer, _, _ int, ctx ui.PaintContext) {
+// Paint draws both choices as one track, as a form draws a few choices. Large
+// controls for a finger paint themselves.
+func (s *ScopeSwitch) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	s.focused = ctx.Focused
+	r := s.Bounds()
+	if !s.track || r.Empty() {
+		return
+	}
+	selected := 0
+	if s.workspace.Checked() {
+		selected = 1
+	}
+	ui.PaintSegments(buf, ox+r.X, oy+r.Y, []string{s.application.Label(), s.workspace.Label()}, []int{s.application.Bounds().W, s.workspace.Bounds().W}, selected, ctx.Focused,
+		func(i int) bool { return i == 1 && !s.workspaceAvailable }, s.tokens, s.tokens.Color(ui.ColorBg))
 }
 
 // Children are the two choices.
@@ -168,6 +173,9 @@ func newScopeChoice(owner *ScopeSwitch, id ui.ComponentID, label string, scope s
 func (c *scopeChoice) PointerFocusTarget() ui.ComponentID { return c.owner.ID() }
 
 func (c *scopeChoice) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
+	if c.owner.track {
+		return
+	}
 	ctx.Focused = c.owner.focused && c.Checked()
 	c.ToggleButton.Paint(buf, ox, oy, ctx)
 }

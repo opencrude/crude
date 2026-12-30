@@ -480,7 +480,7 @@ func TestCapabilityObservationFailureKeepsUsableLauncherResources(t *testing.T) 
 	snapshot := capabilityVisibilitySnapshot(1, "local:kept", "Kept skill", captypes.ScopeWorkspace)
 	snapshot.Error = "Temporary observation failure"
 	app.applyObservedCapabilitySnapshot(snapshot, nil, true)
-	if paint := ansi.Strip(app.View().RenderContent()); !strings.Contains(paint, "Kept skill") {
+	if paint := ansi.Strip(app.View().RenderContent()); !strings.Contains(paint, "1 skill") {
 		t.Fatalf("observation failure removed the usable last listing:\n%s", paint)
 	}
 }

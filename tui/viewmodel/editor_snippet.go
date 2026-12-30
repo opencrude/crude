@@ -136,7 +136,7 @@ func (m *App) openSnippetChoices() bool {
 	}
 	p.list.SetItems(items)
 	p.list.SelectIndex(0)
-	w, h := min(64, max(1, m.width-4)), min(len(items)+2, max(1, m.height-4))
+	w, h := min(64, max(1, m.width-4)), min(ui.PopoverHeight(len(items), tokens), max(1, m.height-4))
 	bounds, visible := m.editorHelpBounds(s.editor, w, h)
 	if !visible {
 		return false

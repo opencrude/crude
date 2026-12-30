@@ -22,7 +22,7 @@ func TestTreeRowIndicatorCombinations(t *testing.T) {
 		fg     cell.Color
 		enable func(*TreeNode)
 	}{
-		{"selected", "*", tokens.Color(ui.ColorAccent), func(n *TreeNode) { n.Selected = true }},
+		{"selected", "*", tokens.Color(ui.ColorAccent2), func(n *TreeNode) { n.Selected = true }},
 		{"loading", "…", tokens.Color(ui.ColorMuted), func(n *TreeNode) { n.Loading = true }},
 		{"git", "M", tokens.TreeGitModified(), func(n *TreeNode) { n.GitStatus = GitModified }},
 		{"errors", "12E", tokens.TreeDiagError(), func(n *TreeNode) { n.DiagErrors = 12 }},

@@ -14,14 +14,11 @@ import (
 func rowStyle(tokens *ui.TokenSet, state ui.ControlState) (fill, ink, muted cell.Color) {
 	fill, ink, muted = tokens.Color(ui.ColorBg), tokens.Color(ui.ColorFg), tokens.Color(ui.ColorMuted)
 	switch state {
-	case ui.StateFocused:
-		fill = tokens.Color(ui.ColorSelection)
-		ink = cell.ContrastColor(fill)
-		muted = ink
-	case ui.StateSelected:
-		fill = tokens.Color(ui.ColorSubPaneBg)
-	case ui.StateHovered:
-		fill = tokens.Color(ui.ColorHover)
+	case ui.StateFocused, ui.StateSelected, ui.StateHovered:
+		ink, fill = tokens.ListRowColors(state)
+		if state == ui.StateFocused {
+			muted = ink
+		}
 	case ui.StateDisabled:
 		ink = muted
 	}

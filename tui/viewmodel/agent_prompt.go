@@ -416,7 +416,7 @@ func (m *App) openAgentPromptFrame(state *agentPromptState, screen ui.Component,
 	frame.Host().Focus(focus)
 	fw := wm.NewFloatingWindow(string(ui.OverlayAgentPrompt), title, frame, w, h,
 		wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithClosable(false), wm.WithModal(true), wm.WithFocusable(true), wm.WithMinSize(minInt(48, w), minInt(12, h)), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	m.overlayHost.Open(ui.OverlayAgentPrompt, fw, ui.ModalDialogPolicy(), func() {})
 }
 

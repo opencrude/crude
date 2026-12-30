@@ -27,7 +27,7 @@ func TestErrandRingNativeThemeAndFallback(t *testing.T) {
 	app.probeTerminalImages()
 	id := app.terminals.images.probeID
 	app.handleTerminalImageMessage(uv.PrimaryDeviceAttributesEvent{62, 4})
-	if len(app.View().Images) != 0 {
+	if len(contentImages(app.View())) != 0 {
 		t.Fatal("published a ring before measuring cell pixels")
 	}
 	r := app.errandGlyphRect()
@@ -37,9 +37,9 @@ func TestErrandRingNativeThemeAndFallback(t *testing.T) {
 	await := func(protocol tea.ImageProtocol, w, h int, ink ui.SemanticColor) *tea.TerminalImage {
 		t.Helper()
 		pumpMarkdown(t, app, sink, func() bool {
-			return len(app.View().Images) == 1
+			return len(contentImages(app.View())) == 1
 		})
-		p := app.View().Images[0]
+		p := contentImages(app.View())[0]
 		if p.Protocol != protocol || p.Columns != 4 || p.Rows != 3 || p.CellWidth != w || p.CellHeight != h ||
 			!p.Image.Supports(protocol) || app.errandGlyphRect() != r {
 			t.Fatalf("wrong native geometry or moved the star: %+v", p)
@@ -57,7 +57,7 @@ func TestErrandRingNativeThemeAndFallback(t *testing.T) {
 			t.Fatalf("stale color or reading: %+v", state.ringSpec)
 		}
 		app.forceFrame()
-		if again := app.View().Images; len(again) != 1 || again[0] != p {
+		if again := contentImages(app.View()); len(again) != 1 || again[0] != p {
 			t.Fatal("ordinary repaint replaced the image")
 		}
 		return p.Image
@@ -65,7 +65,7 @@ func TestErrandRingNativeThemeAndFallback(t *testing.T) {
 	app.handleTerminalImageMessage(uv.CellSizeEvent{Width: 10, Height: 20})
 	dark := await(tea.ImageSixel, 10, 20, ui.ColorAccent2)
 	app.ApplyThemePreset("light")
-	if placements := app.View().Images; len(placements) != 0 && placements[0].Image == dark {
+	if placements := contentImages(app.View()); len(placements) != 0 && placements[0].Image == dark {
 		t.Fatal("previous palette remained on the first light frame")
 	}
 	light := await(tea.ImageSixel, 10, 20, ui.ColorAccent2)
@@ -81,12 +81,12 @@ func TestErrandRingNativeThemeAndFallback(t *testing.T) {
 	await(tea.ImageKitty, 9, 19, ui.ColorWarning)
 	app.probeTerminalImages()
 	app.forceFrame()
-	if len(app.View().Images) != 0 || app.mainSurf.Buffer().Get(r.X, r.Y).Char == kitty.Placeholder {
+	if len(contentImages(app.View())) != 0 || app.mainSurf.Buffer().Get(r.X, r.Y).Char == kitty.Placeholder {
 		t.Fatal("reprobe left a stale image on the rail")
 	}
 	account.remaining = -1
 	app.forceFrame()
-	if len(app.View().Images) != 0 || app.mainSurf.Buffer().Get(r.X, r.Y).Char != ' ' {
+	if len(contentImages(app.View())) != 0 || app.mainSurf.Buffer().Get(r.X, r.Y).Char != ' ' {
 		t.Fatal("unknown usage left a ring")
 	}
 }

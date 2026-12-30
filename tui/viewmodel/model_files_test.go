@@ -137,7 +137,7 @@ func nextSceneFrame(t *testing.T, sink sceneSink) sceneview.FrameMsg {
 // shownImage is the one terminal image the shell places, or nil. The view's
 // placement slice is reused by the next frame, so callers keep the image.
 func shownImage(app *App) *tea.TerminalImage {
-	if images := app.View().Images; len(images) == 1 {
+	if images := contentImages(app.View()); len(images) == 1 {
 		return images[0].Image
 	}
 	return nil
@@ -189,10 +189,10 @@ func TestModelFileTreeJourneyOpensInteractiveSceneTab(t *testing.T) {
 		t.Fatalf("model header = %q %q", status, target)
 	}
 
-	pumpScene(t, app, sink, func() bool { return len(app.View().Images) == 1 })
+	pumpScene(t, app, sink, func() bool { return len(contentImages(app.View())) == 1 })
 	view := app.View()
-	if view.Images[0].Protocol != tea.ImageKitty || !strings.ContainsRune(view.RenderContent(), kitty.Placeholder) {
-		t.Fatalf("the model pane did not paint Kitty graphics: %+v", view.Images[0])
+	if contentImages(view)[0].Protocol != tea.ImageKitty || !strings.ContainsRune(view.RenderContent(), kitty.Placeholder) {
+		t.Fatalf("the model pane did not paint Kitty graphics: %+v", contentImages(view)[0])
 	}
 
 	// Keys reach the scene, not the composer.
@@ -218,7 +218,7 @@ func TestModelFileTreeJourneyOpensInteractiveSceneTab(t *testing.T) {
 	_, command = app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	runAppCommand(t, app, command)
 	app.presentImmediateFrame()
-	if app.Win.TabByTitle(modelTabTitle(path)) != nil || len(app.View().Images) != 0 || app.composer.input.Value() != "keep this draft" {
+	if app.Win.TabByTitle(modelTabTitle(path)) != nil || len(contentImages(app.View())) != 0 || app.composer.input.Value() != "keep this draft" {
 		t.Fatal("closing the model left graphics or changed the composer")
 	}
 	if app.panes.layout.views[tab.ID] != nil {
@@ -314,7 +314,7 @@ func TestModelFileFramesReachOnlyTheirOwnOpenTab(t *testing.T) {
 	sink := openModelFromTree(t, app, first)
 	firstTab := app.Win.ActiveTab().ID
 	firstScene := app.activeSceneView()
-	pumpScene(t, app, sink, func() bool { return len(app.View().Images) == 1 })
+	pumpScene(t, app, sink, func() bool { return len(contentImages(app.View())) == 1 })
 	shown := shownImage(app)
 
 	// An older frame after a newer one is dropped.
@@ -390,7 +390,7 @@ func TestModelFileGraphicsFollowTheTerminal(t *testing.T) {
 			if tc.protocol == tea.ImageNone {
 				// The cell preview paints the model in text cells.
 				pumpScene(t, app, sink, func() bool { return !strings.Contains(paneJourneyText(app, body), "Drawing the scene") })
-				if got := app.View().Images; len(got) != 0 {
+				if got := contentImages(app.View()); len(got) != 0 {
 					t.Fatalf("no-graphics terminal got placements: %+v", got)
 				}
 				if text := paneJourneyText(app, body); !strings.ContainsAny(text, "▀▄█") {
@@ -398,15 +398,15 @@ func TestModelFileGraphicsFollowTheTerminal(t *testing.T) {
 				}
 				return
 			}
-			pumpScene(t, app, sink, func() bool { return len(app.View().Images) == 1 })
-			if got := app.View().Images[0]; got.Protocol != tc.protocol || got.CellWidth != 9 || got.CellHeight != 20 {
+			pumpScene(t, app, sink, func() bool { return len(contentImages(app.View())) == 1 })
+			if got := contentImages(app.View())[0]; got.Protocol != tc.protocol || got.CellWidth != 9 || got.CellHeight != 20 {
 				t.Fatalf("placement = %+v, want %v", got, tc.protocol)
 			}
 			// Losing graphics returns the scene to its cell preview.
 			app.terminals.images = terminalImageState{}
 			app.refreshPaneImageGraphics()
 			pumpScene(t, app, sink, func() bool {
-				return len(app.View().Images) == 0 && strings.ContainsAny(paneJourneyText(app, body), "▀▄█")
+				return len(contentImages(app.View())) == 0 && strings.ContainsAny(paneJourneyText(app, body), "▀▄█")
 			})
 		})
 	}
@@ -623,7 +623,7 @@ func (m *modelFileVisualModel) Init() tea.Cmd {
 }
 
 func (m *modelFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	for _, placement := range m.App.images.placements {
+	for _, placement := range contentPlacements(m.App.images.placements) {
 		m.sawSixel = m.sawSixel || placement.Protocol == tea.ImageSixel
 	}
 	if key, ok := msg.(tea.KeyPressMsg); ok {
@@ -642,7 +642,7 @@ func (m *modelFileVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.App.focusedPopup() != nil {
 				m.errors = append(m.errors, "a modal still covers the 3D model view")
 			}
-			if os.Getenv("CRUDE_VISUAL_EXPECT_GRAPHICS") == "1" && len(m.App.images.placements) == 0 {
+			if os.Getenv("CRUDE_VISUAL_EXPECT_GRAPHICS") == "1" && len(contentPlacements(m.App.images.placements)) == 0 {
 				m.errors = append(m.errors, "native image graphics were not negotiated")
 			}
 			if os.Getenv("CRUDE_VISUAL_EXPECT_SIXEL") == "1" && !m.sawSixel {

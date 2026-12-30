@@ -6,7 +6,7 @@ import (
 	"crude/tui/ui"
 )
 
-// Ctrl+F has one window (ui.BuildFindReplaceFrame). A document that it can
+// Ctrl+F has one strip (ui.BuildFindReplaceFrame). A document that it can
 // search is a ui.FindTarget: a PDF, a Git review, a comparison and a notebook
 // are their own; the two adapters here stand for a text buffer and for rows of
 // rendered text.
@@ -116,41 +116,34 @@ func (t transcriptTarget) CloseFind() {
 	t.screen.CloseFind()
 }
 
-// activeFindTarget is the document that has the focus and its place on the
-// screen, or nil when it has no text to search.
-func (m *App) activeFindTarget() (ui.FindTarget, ui.Rect) {
-	at := func(id ui.ComponentID) ui.Rect {
-		if r, ok := m.screenRectOf(id); ok {
-			return r
-		}
-		return m.mainPaneBounds()
-	}
+// activeFindTarget is the document that has the focus, or nil when it has no
+// text to search.
+func (m *App) activeFindTarget() ui.FindTarget {
 	if v := m.activePDFView(); v != nil {
-		return v, at(v.ID())
+		return v
 	}
 	if v := m.activeGitReview(); v != nil {
-		return v.screen, at(v.screen.ID())
+		return v.screen
 	}
 	if v := m.activeLocalDiff(); v != nil {
-		return v.screen, at(v.screen.ID())
+		return v.screen
 	}
 	if v := m.activeNotebook(); v != nil {
-		return v, at(v.ID())
+		return v
 	}
 	if v := m.activeLargeView(); v != nil {
-		return v, at(v.ID())
+		return v
 	}
 	if m.markdownPreviewOwnsKeys() {
-		md := m.activeMarkdown()
-		return transcriptTarget{m, md.Preview(), m.EditorState.Editor.BaseTitle()}, m.mainScreenRect(md.PreviewRect())
+		return transcriptTarget{m, m.activeMarkdown().Preview(), m.EditorState.Editor.BaseTitle()}
 	}
 	if ed := m.EditorState.Editor; ed != nil && ed.IsOpen() {
-		return bufferTarget{ed}, at(m.editor.screen.ID())
+		return bufferTarget{ed}
 	}
-	return nil, ui.Rect{}
+	return nil
 }
 
-// findTargetGone reports that the open Find window has lost its document: the
+// findTargetGone reports that the open Find strip has lost its document: the
 // person went to another tab or another view of the same file. A buffer and a
 // chat close it where their view changes (closeFindReplaceForTab).
 func (m *App) findTargetGone() bool {
@@ -162,11 +155,10 @@ func (m *App) findTargetGone() bool {
 			return false
 		}
 	}
-	active, _ := m.activeFindTarget()
-	return active != m.find.target
+	return m.activeFindTarget() != m.find.target
 }
 
-// transcript is the chat or preview that the open Find window searches.
+// transcript is the chat or preview that the open Find strip searches.
 func (f *findFeature) transcript() *shellchat.Screen {
 	if t, ok := f.target.(transcriptTarget); ok {
 		return t.screen

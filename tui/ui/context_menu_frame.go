@@ -71,8 +71,11 @@ func BuildContextMenuFrame(th *theme.Theme, st *ContextMenuState) *ComponentWidg
 	list.SetWrap(true)
 	list.SetActivateAction(ContextMenuActivate)
 	list.SetFollowPointer(true)
-	// A phone sheet puts its rows on the sheet's margin, under its title.
-	list.flushRows = st.Sheet
+	// Every row starts on the text column of the window or of the sheet.
+	list.flushRows = true
+	if !st.Sheet {
+		list.SetInset(WindowInset)
+	}
 	list.centredRows = st.Sheet
 	setContextMenuColumns(list, st.columns())
 	list.pinnedBottomRows = pinned
@@ -236,7 +239,8 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 		}
 		fg, muted := tokens.MenuInk(st, fg)
 		attr := cell.Attrs(0)
-		if st == StateFocused || st == StateSelected {
+		current := st == StateSelected || st == StateFocused
+		if current {
 			attr = cell.AttrBold
 		}
 		left := max(0, tokens.FormIndent())
@@ -251,9 +255,9 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 		// the accent marks the current one.
 		currentModel := menuItem.Checked && item.model != nil && payload.Menu != nil && payload.Menu.Sheet
 		if item.Active || currentModel {
-			fg, attr = tokens.ResourceLabel(fg, st == StateFocused)
+			fg, attr = tokens.ResourceLabel(fg, false)
 		}
-		calm := st != StateFocused && st != StateSelected && st != StateDisabled
+		calm := !current && st != StateDisabled
 		if menuItem.Danger && calm {
 			fg = tokens.Color(ColorError)
 		}
@@ -273,7 +277,7 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 		if menuItem.Checked && !currentModel {
 			check := CheckIcon.ForFont(tokens.NerdFont())
 			ink := tokens.Color(ColorAccent)
-			if st == StateFocused || st == StateSelected {
+			if current {
 				ink = fg
 			}
 			if payload.Menu.CheckRight {
@@ -327,7 +331,7 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 		}
 		if item.FilePath != "" {
 			ink := cell.NoColor
-			if st == StateFocused || st == StateSelected || st == StateDisabled {
+			if current || st == StateDisabled {
 				ink = fg
 			}
 			advance := tokens.PaintFileIcon(buf, x+left, y, available, item.FilePath, ink, bg)
@@ -371,6 +375,7 @@ func newContextMenuBody(st *ContextMenuState, tokens *TokenSet, list *List) *con
 		body.filter.SetPlaceholder(st.SearchPlaceholder)
 		body.filter.SetPrompt(SearchGlyphEnd(tokens))
 		body.filter.SetPromptPlacement(PromptEnd)
+		body.filter.SetFlat()
 		body.filter.OnChanged(func(string) { body.refresh(false) })
 	}
 	body.scrollbar = NewScrollbarControl(ContextMenuScrollbarID, list.Scroll(), tokens)
@@ -400,27 +405,27 @@ func (m *contextMenuBody) Layout(ctx LayoutContext, r Rect) {
 		if m.state.Sheet && r.H >= m.state.searchHeight()+2*PhoneTargetRows {
 			filterH = PhoneTargetRows // a search bar
 		}
-		// Give up the gap only if a whole result would no longer fit.
+		// Give up the line only if a whole result would no longer fit.
 		// At short heights the list already unpins its command rows.
 		listY = max(filterH, min(filterH+1, r.H-m.list.stride()))
-		if filterH > 1 && m.list.ModelRows() {
-			listY++ // the captions of the columns, below the gap
+		if m.list.ModelRows() && listY > filterH && r.H > listY+m.list.stride() {
+			listY++ // the captions of the columns, below the line
 		}
-		m.filter.Layout(ctx, Rect{W: r.W, H: filterH})
+		field := Rect{W: r.W, H: filterH}
+		if !m.state.Sheet {
+			field = WindowFieldRect(r.W, 0)
+			field.H = filterH
+		}
+		m.filter.Layout(ctx, field)
 	}
 	listW := r.W
 	modelRows := m.list.ModelRows()
 	if modelRows {
-		// The check and the scrollbar each have their own fixed column. On a
-		// sheet the scrollbar stands in the margin.
-		if !m.state.Sheet {
-			listW = max(0, r.W-ScrollbarWidth-1)
-		}
 		available := max(1, r.H-listY)
-		if m.filter != nil && listY > 1 {
-			available++ // The existing gap can hold the column captions.
+		if m.filter != nil && listY > m.filter.Bounds().H+1 {
+			available++ // the row above the list can hold the captions
 		}
-		m.list.layoutModelRows(listW, available, m.state.Touch, m.state.modelCheckWidth(m.list.tokens))
+		m.list.layoutModelRows(listW-2*m.list.inset, available, m.state.Touch, m.state.modelCheckWidth(m.list.tokens))
 	} else {
 		m.list.modelLayout = modelLayout{}
 		m.list.SetRowStride(m.state.rowStride())
@@ -430,9 +435,6 @@ func (m *contextMenuBody) Layout(ctx LayoutContext, r Rect) {
 	gutter := 0
 	if r.W > 1 && viewport > 0 && len(m.list.Items())*m.list.stride() > listH {
 		gutter = m.scrollbar.Measure(ctx, Constraints{MaxW: r.W - 1, MaxH: viewport}).W
-	}
-	if !modelRows && !m.state.Sheet {
-		listW -= gutter
 	}
 	previous := m.list.Scroll().Viewport()
 	m.list.Layout(ctx, Rect{Y: listY, W: listW, H: listH})
@@ -449,9 +451,28 @@ func (s *ContextMenuState) modelCheckWidth(tokens *TokenSet) int {
 	return 0
 }
 
+// WindowRules implements WindowRuler: the line below the search field and the
+// lines between the sections.
+func (m *contextMenuBody) WindowRules() []int {
+	if m.state.Sheet {
+		return nil
+	}
+	var rows []int
+	if y := m.list.Bounds().Y; m.filter != nil && y >= 2 {
+		rows = append(rows, 1)
+	}
+	for _, row := range m.list.separatorRows() {
+		rows = append(rows, m.list.Bounds().Y+row)
+	}
+	return rows
+}
+
 func (m *contextMenuBody) Paint(buf *surface.CellBuffer, x, y int, _ PaintContext) {
 	list := m.list.Bounds()
-	if list.Y >= 2 {
+	if m.filter != nil && !m.state.Sheet && list.Y >= 2 {
+		PaintWindowRule(buf, x+m.Bounds().X, y+m.Bounds().Y, Rect{Y: 1, W: m.Bounds().W, H: 1}, m.list.tokens)
+	}
+	if list.Y > 2 {
 		m.list.PaintModelHeader(buf, x+m.Bounds().X+list.X, y+m.Bounds().Y+list.Y-1)
 	}
 }
@@ -493,7 +514,11 @@ func SearchableContextMenuHeight(cw *ComponentWidget, available int) int {
 	if list == nil || available <= 0 {
 		return 0
 	}
-	popoverHeight := func(rows int) int { return max(1, rows) + 2 + 2 } // the frame, the field and its gap
+	head := 2 // the field and its line
+	if list.modelColumns() != nil {
+		head++ // the captions of the columns
+	}
+	popoverHeight := func(rows int) int { return max(1, rows) + head + 2 }
 	stride := list.stride()
 	if columns := list.modelColumns(); columns != nil {
 		// Before the frame is placed, use its preferred width to estimate
@@ -609,6 +634,10 @@ func contextMenuRowIndex(cw *ComponentWidget, x, y int) (*List, int, int, bool) 
 	}
 	r, ok := cw.Host().ScreenRect(list.ID())
 	if !ok || x < 0 || x >= r.X+r.W || y < r.Y || y >= r.Y+r.H {
+		return nil, 0, 0, false
+	}
+	// The scrollbar stands in the inset of the rows.
+	if bar, ok := cw.Host().ScreenRect(ContextMenuScrollbarID); ok && bar.Contains(x, y) {
 		return nil, 0, 0, false
 	}
 	index := list.indexAtRow(y - r.Y)

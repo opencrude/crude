@@ -31,11 +31,10 @@ func TestFindInFilesPaintUsesParentLocalOriginInLightTheme(t *testing.T) {
 			screen.Paint(buf, originX, originY, ui.PaintContext{Theme: th})
 
 			tokens := ui.NewTokenSet(th)
-			wantBar := ui.FilterSurface(tokens)
 			wantBody := tokens.Color(ui.ColorPopupBg)
 			x0, y0 := originX+bounds.X, originY+bounds.Y
-			if got := buf.Get(originX+bounds.X+screen.queryBox.X, y0).BG; !got.Equal(wantBar) {
-				t.Fatalf("the field has BG=%+v, want %+v", got, wantBar)
+			if got := buf.Get(originX+bounds.X+screen.queryField.Bounds().X, y0).BG; !got.Equal(wantBody) {
+				t.Fatalf("the field has BG=%+v, want %+v", got, wantBody)
 			}
 			toolbarH := 1 // the filters below the field of a narrow window
 			if got := buf.Get(x0+bounds.W-1, y0+toolbarH).BG; !got.Equal(wantBody) {

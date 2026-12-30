@@ -9,6 +9,7 @@ import (
 	"crude/text/mdsyntax"
 	"crude/tui/cell"
 	"crude/tui/rendering"
+	"crude/tui/ui"
 )
 
 // maxHighlight is the largest code block that gets syntax colors.
@@ -55,10 +56,12 @@ func (c *layoutCtx) code(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 	lexer := lexerFor(lang)
 	band := style{fg: pal.fg, bg: pal.codeBg}
 	markup := style{fg: pal.muted, bg: pal.codeBg}
-	inset := decor(nil, "│", style{fg: pal.codeBorder, bg: pal.codeBg})
-	if c.reader != nil {
-		inset = nil
+	// The fill is the block. Only a terminal without colors needs its lines.
+	side := " "
+	if pal.tokens.Lines() {
+		side = "│"
 	}
+	inset := decor(nil, side, style{fg: pal.codeBorder, bg: pal.codeBg})
 	f := append(append([]vcell(nil), first...), inset...)
 	k := append(append([]vcell(nil), cont...), inset...)
 	var rows []row
@@ -117,7 +120,7 @@ func (c *layoutCtx) code(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 		} else if len(rows) > 0 {
 			// Keep the same height when editing the closing fence.
 			r := row{cells: append([]vcell(nil), k...), end: -1, hit: int32(c.rel(n.Closer.Start)) + 1}
-			r.cells = decor(r.cells, strings.Repeat("─", max(0, c.width-cellsWidth(k))), style{fg: pal.codeBorder, bg: pal.codeBg})
+			r.cells = decor(r.cells, strings.Repeat(pal.codeRule(), max(0, c.width-cellsWidth(k))), style{fg: pal.codeBorder, bg: pal.codeBg})
 			finishRow(&r)
 			r.stops = false
 			add([]row{r})
@@ -131,6 +134,14 @@ func (c *layoutCtx) code(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 	if drawn && active {
 		c.drawing(n, lang, cont, cont, out)
 	}
+}
+
+// codeRule is what fills the first and the last row of a block.
+func (p *palette) codeRule() string {
+	if p.tokens.Lines() {
+		return "─"
+	}
+	return " "
 }
 
 // codeHeader uses the syntax lexer's filename pattern for the same icon
@@ -150,14 +161,16 @@ func (p *palette) codeHeader(cells []vcell, width int, lang string, lexer chroma
 		}
 		label := lang
 		if icon, _ := p.tokens.FileIcon(name); icon != "" && rendering.VisibleWidth(icon)+rendering.VisibleWidth(lang)+4 <= room {
-			label = icon + " " + lang
+			label = ui.IconText(icon, lang)
 		}
 		label = rendering.TruncateVisual(label, room-3, "…")
-		cells = decor(cells, "─ ", rule)
-		cells = decor(cells, label+" ", style{fg: p.accent2, bg: p.codeBg, attr: cell.AttrBold})
+		if p.tokens.Lines() {
+			cells = decor(cells, "─ ", rule)
+		}
+		cells = decor(cells, label+" ", style{fg: p.muted, bg: p.codeBg})
 		room = max(0, width-cellsWidth(cells))
 	}
-	return decor(cells, strings.Repeat("─", room), rule)
+	return decor(cells, strings.Repeat(p.codeRule(), room), rule)
 }
 
 // lineStart returns the start of the line that holds offset.

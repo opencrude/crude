@@ -3,8 +3,6 @@ package viewmodel
 import (
 	"time"
 
-	tea "charm.land/bubbletea/v2"
-
 	"crude/workspace/terminalruntime"
 
 	"crude/tui/screens/problems"
@@ -163,5 +161,5 @@ func (m *App) openTerminalPicker() {
 		m.openMenuFor(anchor, menu)
 		return
 	}
-	m.openContextMenuState(tea.Mouse{X: max(0, m.width-30), Y: max(m.shellTopRow(), m.height-m.chromeBottomRows()-len(items)-3)}, menu)
+	m.openMenuFor(ui.Rect{}, menu)
 }

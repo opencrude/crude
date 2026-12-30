@@ -11,8 +11,9 @@ import (
 	"crude/tui/surface"
 )
 
-// DecisionKeyHint tells the user how to focus a guarded decision's buttons.
-const DecisionKeyHint = "Press Tab to choose."
+// DecisionKeyHint tells the user how to focus a guarded decision's buttons. The
+// footer shows it (KeyHints).
+const DecisionKeyHint = "Tab"
 
 // ButtonVariant controls the visual style of a button in an ActionBar.
 type ButtonVariant int
@@ -61,6 +62,7 @@ type ActionBar struct {
 	bubbleTab     bool
 	boundedArrows bool
 	showRule      bool
+	spaced        bool // SetSpaced
 	hint          string
 	hintWidth     int
 	buttonsStart  int
@@ -224,6 +226,10 @@ func (ab *ActionBar) SetAlignEnd(v bool) { ab.alignEnd = v }
 // right-aligned row. Both groups still share the bar's focus, width budget
 // and hit testing. A narrow row reduces the gap and labels, not its actions.
 func (ab *ActionBar) SetLeadingCount(count int) { ab.leadingCount = max(0, count) }
+
+// SetSpaced leaves the row of the rule blank. The answers of a question stand
+// below its text and need no line.
+func (ab *ActionBar) SetSpaced(on bool) { ab.spaced = on }
 
 // SetShowRule paints a divider on the first row and places buttons below it.
 func (ab *ActionBar) SetShowRule(v bool) { ab.showRule = v }
@@ -515,11 +521,28 @@ func (ab *ActionBar) setFinger(on bool) {
 	ab.syncShortcutLabels()
 }
 
+// labelFor adds the shortcut to a label between brackets. A chip has only its
+// words: the footer names the keys of the focused controls (KeyHints).
 func (ab *ActionBar) labelFor(title, shortcut string) string {
-	if ab.finger {
+	if ab.finger || ab.tokens != nil && ab.tokens.Chips() {
 		return title
 	}
 	return actionBarLabel(title, shortcut)
+}
+
+// KeyHints names the keys of the bar for the footer. A guarded decision wants
+// its buttons focused first, so that typed text never answers it.
+func (ab *ActionBar) KeyHints(guarded bool) []HintSegment {
+	if guarded {
+		return []HintSegment{ChordSeg(DecisionKeyHint, "choose an answer")}
+	}
+	var hints []HintSegment
+	for _, button := range ab.buttons {
+		if button.shortcut != "" && button.enabled {
+			hints = append(hints, ChordSeg(button.shortcut, strings.ToLower(strings.TrimSuffix(button.title, "…"))))
+		}
+	}
+	return append(hints, ChordSeg("Enter", "choose"))
 }
 
 // syncShortcutLabels re-resolves shortcut captions after a keyboard profile
@@ -558,7 +581,9 @@ func (ab *ActionBar) Measure(ctx LayoutContext, cs Constraints) Size {
 // chooseLead gives the accent fill of a touch bar to its first primary
 // action; the others stay quiet.
 func (ab *ActionBar) chooseLead() {
-	lead := slices.IndexFunc(ab.buttons, func(b actionBarBtn) bool { return b.variant == VariantPrimary })
+	lead := slices.IndexFunc(ab.buttons, func(b actionBarBtn) bool {
+		return b.variant == VariantPrimary && b.title != "Cancel" && (b.action == "" || b.action != ab.cancelAction)
+	})
 	for i := range ab.buttons {
 		ab.buttons[i].button.quiet = i != lead || ab.quiet
 	}
@@ -721,17 +746,23 @@ func (ab *ActionBar) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 			ruleX, ruleW = -ab.ruleBleedX, ab.ruleBleedW
 		}
 		FillRect(buf, 0, 0, Rect{X: ox, Y: oy, W: r.W, H: r.H}, cell.BlankCell(bg))
-		buf.WriteString(ox+ruleX, oy, strings.Repeat(string(FirstRune(ab.tokens.Glyphs().BorderH, '─')), max(0, ruleW)), divider, bg, 0)
+		if !ab.spaced {
+			buf.WriteString(ox+ruleX, oy, strings.Repeat(string(FirstRune(ab.tokens.Glyphs().BorderH, '─')), max(0, ruleW)), divider, bg, 0)
+		}
 	}
 	for i := range ab.buttons {
 		buttonCtx := ctx
 		buttonCtx.Focused = ctx.Focused && i == ab.focused
 		buttonCtx.Hovered = ctx.Hovered && i == ab.hovered
+		// One button of a row is strong: the one that Enter runs.
+		quiet := ab.buttons[i].button.quiet
+		ab.buttons[i].button.quiet = quiet || ctx.Focused && i != ab.focused
 		if ab.links {
 			ab.buttons[i].button.paintActionLink(buf, originX+r.X, originY+r.Y, buttonCtx, false)
 		} else {
 			ab.buttons[i].button.Paint(buf, originX+r.X, originY+r.Y, buttonCtx)
 		}
+		ab.buttons[i].button.quiet = quiet
 	}
 	ab.paintHint(buf, originX+r.X, originY+r.Y, r)
 }

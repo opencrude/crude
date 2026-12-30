@@ -347,7 +347,7 @@ func (r *Resolver) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pai
 	role := ui.ColorFg
 	switch {
 	case r.errText != "":
-		summary, role = ui.ErrorIcon.ForFont(r.tokens.NerdFont())+" "+r.errText, ui.ColorError
+		summary, role = ui.IconText(ui.ErrorIcon.ForFont(r.tokens.NerdFont()), r.errText), ui.ColorError
 	case r.busy != "":
 		summary, role = r.busy+"…", ui.ColorAccent
 	case r.loading != "":

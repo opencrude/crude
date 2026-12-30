@@ -98,6 +98,10 @@ func (m *App) showSettingsWindow(page *settingsui.WorkspaceSettingsSurface) {
 func (m *App) addSettingsWindowControls(g *mainPaneGroup, body ui.Rect, selected settingsui.Page) ui.Rect {
 	w := &m.settings.window
 	compact := ui.CompactWidth(body.W)
+	if body.H > 16 { // a blank row below the title of the window
+		body.Y++
+		body.H--
+	}
 	if compact && !w.browse {
 		return body
 	}
@@ -127,7 +131,7 @@ func (m *App) addSettingsWindowControls(g *mainPaneGroup, body ui.Rect, selected
 	if compact {
 		width = body.W
 	}
-	g.add(w.nav, ui.Rect{W: width, H: body.H})
+	g.add(w.nav, ui.Rect{X: body.X, Y: body.Y, W: width, H: body.H})
 	body.X += width
 	body.W -= width
 	return body

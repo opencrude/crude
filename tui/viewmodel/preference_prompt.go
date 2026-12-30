@@ -73,7 +73,7 @@ func (m *App) openPreferencePrompt(p *preferencePrompt, title, question, detail,
 	w, h = min(w, max(1, m.width)), min(h, max(1, m.height))
 	fw := wm.NewFloatingWindow(string(ui.OverlayPreferenceConfirm), "", frame, w, h,
 		wm.WithMovable(true), wm.WithResizable(false), wm.WithClosable(false), wm.WithModal(true), wm.WithFocusable(true), wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	m.rootHost.CancelPointerCapture()
 	m.settings.preferencePrompt = p
 	policy := ui.ModalDialogPolicy()

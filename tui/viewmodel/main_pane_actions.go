@@ -157,7 +157,7 @@ func (m *App) openMainPaneMenu() tea.Cmd {
 		id := group
 		menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: label, FilePath: m.paneMenuFile(group), Action: m.paneOwner(0, id).action(m, func() { m.focusMainGroup(id) })})
 	}
-	return m.openContextMenuState(tea.Mouse{X: m.frameLeftCol() + 8, Y: m.shellTopRow()}, menu)
+	return m.openMenuFor(m.headerActionRect("panes"), menu)
 }
 
 func (p *panesFeature) paneAt(x, y int) *mainPaneGroup {
@@ -1293,7 +1293,7 @@ func (m *App) openPaneScopeMenu(owner paneMenuOwner, move bool) {
 			}
 		})})
 	}
-	m.openContextMenuState(tea.Mouse{X: m.panes.layout.Bounds().X + 3, Y: m.panes.layout.Bounds().Y + 2}, menu)
+	m.openMenuFor(ui.Rect{}, menu)
 }
 
 func (m *App) openPaneEdgeMenu(owner paneMenuOwner, node uint64, label string, move bool) {
@@ -1320,7 +1320,7 @@ func (m *App) openPaneEdgeMenu(owner paneMenuOwner, node uint64, label string, m
 			}
 		})})
 	}
-	m.openContextMenuState(tea.Mouse{X: m.panes.layout.Bounds().X + 3, Y: m.panes.layout.Bounds().Y + 2}, menu)
+	m.openMenuFor(ui.Rect{}, menu)
 }
 
 func (m *App) mainPaneSummary() string {

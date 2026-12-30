@@ -143,7 +143,7 @@ func (s *Screen) paintPhoneField(buf *surface.CellBuffer, ox, oy int) {
 func paintMark(buf *surface.CellBuffer, x, y int, mark string, chosen bool, fill cell.Color, tokens *ui.TokenSet) {
 	ink := tokens.Color(ui.ColorMuted)
 	if chosen {
-		ink = tokens.Color(ui.ColorAccent)
+		ink = tokens.Color(ui.ColorAccent2)
 	}
 	ui.PaintIcon(buf, x+ui.PhoneMargin, y, mark, ink, fill, true, false)
 }
@@ -167,8 +167,8 @@ func (s *Screen) phoneHeading(item Item) string {
 	if len(s.items) == 1 {
 		return item.Header
 	}
-	title, _ := s.titleDetailFor(item)
-	return title
+	_, place := s.titleDetailFor(item)
+	return place
 }
 
 // phoneReviewItems are the rows of the review: each question with its

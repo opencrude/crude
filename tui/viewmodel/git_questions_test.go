@@ -27,7 +27,8 @@ func paintedDialog(t *testing.T, app *App, id ui.OverlayID) string {
 	host.Layout()
 	buf := surface.NewCellBuffer(w, h)
 	host.Paint(buf)
-	return bufferPlain(buf)
+	// Without its edges, so that a sentence on two rows reads as one.
+	return strings.NewReplacer("▏", " ", "▕", " ", "│", " ").Replace(bufferPlain(buf))
 }
 
 // answerGitQuestion checks that the open question says want and gives the

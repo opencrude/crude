@@ -114,12 +114,14 @@ func TestDockSurfaceWindowMovesToMainTabs(t *testing.T) {
 	group := tab.Group
 	app.paintShellFrame()
 	pw := app.panes.layout.windows[group]
-	if first, _, _ := strings.Cut(paneWindowText(t, app, group), "\n"); !strings.Contains(first, termdock.MoveToTab.ForFont(app.rootHost.Tokens().NerdFont())) || !strings.Contains(first, termdock.DockWindow.ForFont(app.rootHost.Tokens().NerdFont())) {
+	text := paneWindowText(t, app, group)
+	title := pw.frame.Frame().TitleChrome()
+	if first := strings.Split(text, "\n")[title.Row]; !strings.Contains(first, termdock.MoveToTab.ForFont(app.rootHost.Tokens().NerdFont())) || !strings.Contains(first, termdock.DockWindow.ForFont(app.rootHost.Tokens().NerdFont())) {
 		t.Fatalf("a surface window offers no move to the main tabs: %q", first)
 	}
 	x, y := pw.fw.Position()
-	w, _ := pw.fw.Size()
-	mainX := x + w - 3 - 2*ui.TitleActionWidth + 1
+	mainX := x + title.ActionX + ui.TitleActionWidth + 1 // + is the first button
+	y += title.Row
 	_, cmd := app.Update(tea.MouseClickMsg{X: mainX, Y: y, Button: tea.MouseLeft})
 	runAppCommand(t, app, cmd)
 	_, cmd = app.Update(tea.MouseReleaseMsg{X: mainX, Y: y, Button: tea.MouseLeft})

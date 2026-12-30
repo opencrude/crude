@@ -156,8 +156,8 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		projection.deckHost.Layout()
 		app.applyPendingSessionDeckFocus(projection)
 		app.composer.input.SetInput("blocked")
-		// First Esc: the answer pane hands focus back to the question rail
-		// without denying anything.
+		// First Esc: the answer pane hands focus to the buttons (one question
+		// has no rail) without denying anything.
 		_, cmd := app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
 		if cmd != nil {
 			if msg := cmd(); msg != nil {
@@ -167,10 +167,10 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 		if !projection.deck.IsOpen() {
 			t.Fatal("esc in the answer pane must not close the panel")
 		}
-		if projection.deckHost.Focused() != question.RailID {
-			t.Fatalf("esc focus=%q want %q", projection.deckHost.Focused(), question.RailID)
+		if projection.deckHost.Focused() != question.ActionsID {
+			t.Fatalf("esc focus=%q want %q", projection.deckHost.Focused(), question.ActionsID)
 		}
-		// Second Esc, now on the rail, is the explicit deny path.
+		// Second Esc, now on the buttons, is the explicit deny path.
 		_, cmd = app.dispatchKeyPress(tea.KeyPressMsg{Code: tea.KeyEsc})
 		if cmd != nil {
 			if msg := cmd(); msg != nil {
@@ -178,12 +178,12 @@ func TestPanelDeckViewmodelContractTable(t *testing.T) {
 			}
 		}
 		// This backend-less fixture cannot acknowledge cancellation. Retain the
-		// exact question and its rail focus until an accepted owner reply arrives.
+		// exact question and its focus until an accepted owner reply arrives.
 		if !projection.deck.IsOpen() || app.agents.promptForScreen(questionOwner) != prompt || prompt.question != questionOwner || !app.sessionDeckBlocking() || !app.sessionDeckCapturesInput() {
 			t.Fatal("failed question acknowledgement consumed its panel or input ownership")
 		}
-		if projection.deckHost.Focused() != question.RailID {
-			t.Fatalf("failed reply changed rail focus to %q", projection.deckHost.Focused())
+		if projection.deckHost.Focused() != question.ActionsID {
+			t.Fatalf("failed reply changed the focus to %q", projection.deckHost.Focused())
 		}
 		if app.composer.input.Value() != "blocked" {
 			t.Fatal("question cancel leaked key to chat input")

@@ -315,8 +315,8 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 			FillRect(buf, 0, 0, Rect{X: originX + r.X, Y: rowY, W: r.W, H: 1}, cell.BlankCell(rowBG))
 		}
 		attr := cell.Attrs(0)
-		if idx == t.sel.Index() {
-			attr = cell.AttrBold
+		if idx == t.sel.Index() && (t.tokens == nil || t.tokens.Lines()) {
+			attr = cell.AttrBold // the fill says it where the terminal has colors
 		}
 		// Shared list ink: a focused or selected row's fill carries every
 		// cell in the row's own ink, so secondary columns stay readable.
@@ -372,7 +372,7 @@ func (t *Table) paintHeader(buf *surface.CellBuffer, x, y int, bg cell.Color) {
 		box := RowCheckbox{W: CheckboxWidth(t.tokens), H: 1, Checked: n == len(t.rows), Mixed: n > 0 && n < len(t.rows)}
 		ink := ColorMuted
 		if n > 0 {
-			ink = ColorAccent
+			ink = ColorAccent2
 		}
 		box.Paint(buf, x, y, t.tokens, bg, ink, StateDefault)
 	} else {
@@ -522,6 +522,16 @@ func (t *Table) Handle(ctx EventContext, evt Event) EventResult {
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	}
 	return EventResult{}
+}
+
+// RowAnchor is the row of the selection.
+func (t *Table) RowAnchor() (Rect, bool) {
+	for row := range t.Bounds().H {
+		if index := t.rowAt(row); index >= 0 && index == t.sel.Index() {
+			return Rect{X: 2, Y: row, W: 1, H: 1}, true
+		}
+	}
+	return Rect{}, false
 }
 
 func (t *Table) rowAt(localY int) int {

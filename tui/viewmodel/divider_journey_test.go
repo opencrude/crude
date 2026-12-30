@@ -31,8 +31,9 @@ func TestActivityRailBorderStaysFixedBesideFiles(t *testing.T) {
 		j.Update(size)
 		before, origin := railFixtureRows(t, j.App)
 		x, y := origin-1, j.App.shellTopRow()+3
+		// The rail stands on the frame, which ends at this column in every size.
 		stroke := j.App.mainSurf.Buffer().Get(x, y)
-		if stroke.Char != '│' || j.App.rootHost.HitTest(x, y) != activitybar.ScreenID {
+		if stroke.Char != ' ' || !stroke.BG.Equal(j.App.rootHost.Tokens().Color(ui.ColorFrameBg)) || j.App.rootHost.HitTest(x, y) != activitybar.ScreenID {
 			t.Fatalf("%d columns: missing fixed rail border at %d,%d", size.Width, x, y)
 		}
 		j.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})

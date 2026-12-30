@@ -27,7 +27,7 @@ func (m *Manager) recomputeLanguageStatusLocked() {
 			s.Action, s.ActionLabel = "", ""
 		}
 	case m.activeStatus == insight.LSPIdle && active != nil && len(active.text) > m.settings.MaxDocumentBytes:
-		s = insight.LanguageServiceStatus{State: insight.LanguageFailed, Label: "Language server failed", Message: "Language server could not check this file. The file is too large. Change the file size limit in Language servers settings.", Action: insight.LanguageActionOpenSettings, ActionLabel: "Open settings"}
+		s = insight.LanguageServiceStatus{State: insight.LanguageOff, Label: "File too large to check", Message: "This file is larger than the limit for language servers. You can change the limit in Settings.", Action: insight.LanguageActionOpenSettings, ActionLabel: "Open settings"}
 	case m.isFailedLocked():
 		name := m.activeServerNameLocked()
 		if name == "" {

@@ -162,7 +162,7 @@ func TestIncognitoToggleBeforeFirstInput(t *testing.T) {
 		if row := findSidebarAgent(t, app, id); (row.Icon == mask) != on || strings.Contains(row.Label, "Incognito") {
 			t.Fatalf("unexpected private label: %q %q", row.Icon, row.Label)
 		}
-		if text := paneJourneyText(app, r); !strings.Contains(text, mask+" Incognito") || strings.Contains(text, "[x]") {
+		if text := paneJourneyText(app, r); !strings.Contains(text, ui.IconText(mask, "Incognito")) || strings.Contains(text, "[x]") {
 			t.Fatalf("switch: %q", text)
 		}
 		if owner.RetainPrompts() == on {

@@ -48,7 +48,7 @@ func TestEditorActionsConnectedKeysPickerMenuControlAndUndo(t *testing.T) {
 			if app.palette.model == nil {
 				t.Fatal("editor actions shortcut unavailable")
 			}
-			if text := frameText(app); !strings.Contains(text, "Editor actions") || !strings.Contains(text, "Duplicate line") {
+			if text := frameText(app); !strings.Contains(text, "Duplicate line") {
 				t.Fatal(text)
 			}
 			for _, r := range "join lines" {

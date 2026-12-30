@@ -116,6 +116,10 @@ type List struct {
 	markable        int
 	defaultBgRole   SemanticColor
 	defaultBgSet    bool
+	inset           int          // SetInset
+	leads           bool         // the keys act on the selected row while a query has the focus
+	idleCursor      ControlState // SetIdleCursor
+	idleCursorSet   bool
 	contentWidth    int
 	widthGeneration uint64
 	metricVersion   uint64
@@ -436,6 +440,39 @@ func (l *List) rowBg() cell.Color {
 	return l.tokens.Color(ColorPopupBg)
 }
 
+// SetInset keeps cols columns free on both sides of the rows' text. The fill of
+// a row and the separators still use the whole width: a window's list reaches
+// from edge to edge (WindowFrame.SetFlush). Touch rows have their own margins.
+func (l *List) SetInset(cols int) {
+	if l.inset != cols {
+		l.inset, l.measured = cols, false
+	}
+}
+
+// SetIdleCursor sets how the row of the cursor looks while another control has
+// the keys. It is StateSelected at first: the list shows where it was left.
+func (l *List) SetIdleCursor(state ControlState) { l.idleCursor, l.idleCursorSet = state, true }
+
+// separatorRows are the viewport rows that show a separator.
+func (l *List) separatorRows() []int {
+	var rows []int
+	for row := range l.Bounds().H {
+		if i := l.indexAtRow(row); i >= 0 && i < len(l.items) && l.items[i].Separator && !l.continuesRow(row) {
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
+// iconGap is the space between an icon and its label. A Nerd Font draws an icon
+// wider than its column, so the label starts one column later.
+func iconGap(tokens *TokenSet) string {
+	if tokens.NerdFont() {
+		return "  "
+	}
+	return " "
+}
+
 func (l *List) itemIndent() int {
 	if l.flushRows {
 		return 0
@@ -484,7 +521,7 @@ func (l *List) ContentSize(cs Constraints, maxRows int) Size {
 				width += l.itemIndent()
 			}
 			if item.Icon != "" {
-				width += rendering.VisibleWidth(item.Icon) + 1
+				width += rendering.VisibleWidth(item.Icon + iconGap(l.tokens))
 			} else {
 				width += l.tokens.FileIconWidth(item.FilePath)
 			}
@@ -493,6 +530,7 @@ func (l *List) ContentSize(cs Constraints, maxRows int) Size {
 			}
 			l.contentWidth = max(l.contentWidth, width)
 		}
+		l.contentWidth += 2 * l.inset
 		l.measured, l.widthGeneration = true, generation
 		l.metricVersion = metricVersion
 	}
@@ -542,6 +580,23 @@ func (l *List) ensureVisible(index int) {
 	if index < l.scroll.Content() {
 		l.scroll.EnsureVisible(index)
 	}
+}
+
+// RowAnchor is a component whose keys act on one of its rows. What a key opens
+// belongs to that row, not to the whole list.
+type RowAnchor interface {
+	// RowAnchor is the place of the row inside the component, if it shows.
+	RowAnchor() (Rect, bool)
+}
+
+// RowAnchor is the row of the selection.
+func (l *List) RowAnchor() (Rect, bool) {
+	for row := range l.Bounds().H {
+		if index := l.indexAtRow(row); index >= 0 && index == l.sel.Index() {
+			return Rect{X: l.itemIndent(), Y: row, W: 1, H: 1}, true
+		}
+	}
+	return Rect{}, false
 }
 
 // indexAtRow is the single paint and hit map for both list regions.
@@ -596,6 +651,11 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 		return
 	}
 	defer l.paintGroupRules(buf, originX+r.X, originY+r.Y)
+	scroll := l.Scroll()
+	if l.inset == 0 {
+		scroll = nil // its bar stands beside it
+	}
+	defer roundRows(buf, Rect{X: originX + r.X, Y: originY + r.Y, W: r.W, H: r.H}, scroll, l.rowBg(), l.tokens)
 	for row := range r.H {
 		idx := l.indexAtRow(row)
 		y := originY + r.Y + row
@@ -646,7 +706,7 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			if !bg.IsDefault() {
 				FillRect(buf, 0, 0, Rect{X: x, Y: y, W: r.W, H: 1}, cell.BlankCell(bg))
 			}
-			inset, attr := min(l.headerInset, max(0, r.W-1)), cell.Attrs(0)
+			inset, attr := min(l.inset+l.headerInset, max(0, r.W-1)), cell.Attrs(0)
 			if l.touchRows() {
 				attr = cell.AttrBold // a phone section title
 				inset = 1
@@ -668,9 +728,12 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 		if item.Disabled {
 			st = StateDisabled
 		} else if idx == l.sel.Index() {
-			if ctx.Focused {
+			switch {
+			case ctx.Focused || l.leads:
 				st = StateFocused
-			} else {
+			case l.idleCursorSet:
+				st = l.idleCursor
+			default:
 				st = StateSelected
 			}
 		} else if l.marks.Has(item.ID) {
@@ -702,17 +765,19 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 		}
 		if continued {
 			if item.model != nil {
-				l.modelLayout.paint(buf, x+l.itemIndent()+l.modelLayout.inset, y, row%l.stride(), item.model, item.Label, fg, muted, bg, 0)
+				l.modelLayout.paint(buf, x+l.inset+l.itemIndent()+l.modelLayout.inset, y, row%l.stride(), item.model, item.Label, fg, muted, bg, 0)
 			}
 			continue
 		}
-		width := l.RowContentWidth(r.W)
-		if width != r.W && l.rowID(idx) != "" {
-			g := l.RowGutters(r.W)
-			g.Paint(buf, l.tokens, x, y, r.W, l.marks.Has(item.ID), idx == menuRow(ctx, l.sel.Index(), l.hoverIdx), bg)
+		x += l.inset
+		rowW := max(0, r.W-2*l.inset)
+		width := l.RowContentWidth(rowW)
+		if width != rowW && l.rowID(idx) != "" {
+			g := l.RowGutters(rowW)
+			g.Paint(buf, l.tokens, x, y, rowW, l.marks.Has(item.ID), idx == menuRow(ctx, l.sel.Index(), l.hoverIdx), bg)
 			x += g.Left
 		} else {
-			width = r.W
+			width = rowW
 		}
 		if l.rowPainter != nil {
 			l.rowPainter(buf, x, y, width, item, st, ctx, l.tokens)
@@ -721,7 +786,7 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 		// Only form subsections indent. A docked list can align with its header.
 		prefix := strings.Repeat(" ", l.itemIndent())
 		if item.Icon != "" {
-			prefix += item.Icon + " "
+			prefix += item.Icon + iconGap(l.tokens)
 		}
 		attr := cell.Attrs(0)
 		if !l.regularWeight && idx == l.sel.Index() && item.Selectable() {
@@ -869,7 +934,9 @@ func (l *List) HandleGroup(ctx EventContext, evt Event) (EventResult, bool) {
 	if l.context == "" {
 		return EventResult{}, false
 	}
-	return RowGroup[ListItem]{Marks: &l.marks, Action: l.context, Width: l.Bounds().W, Gutters: l.RowGutters(l.Bounds().W), Index: l.sel.Index(), Rows: l.items, Key: l.rowID, At: l.indexAtRow, Select: l.SelectIndex}.Handle(ctx, evt)
+	ctx.LocalX -= l.inset
+	width := max(0, l.Bounds().W-2*l.inset)
+	return RowGroup[ListItem]{Marks: &l.marks, Action: l.context, Width: width, Gutters: l.RowGutters(width), Index: l.sel.Index(), Rows: l.items, Key: l.rowID, At: l.indexAtRow, Select: l.SelectIndex}.Handle(ctx, evt)
 }
 
 // ExtendGroup applies Shift navigation from the row before to the cursor.

@@ -323,12 +323,12 @@ func (e *Editor) CursorBlameSummary() string {
 	}
 	when := ui.RelativeAge(b.When, time.Now())
 	if b.ShortHash == "" {
-		return fmt.Sprintf("%s  %s", b.Author, when)
+		return fmt.Sprintf("%s · %s", b.Author, when)
 	}
 	if when == "" {
-		return fmt.Sprintf("%s  %s", b.Author, b.ShortHash)
+		return fmt.Sprintf("%s · %s", b.Author, b.ShortHash)
 	}
-	return fmt.Sprintf("%s  %s  %s", b.Author, b.ShortHash, when)
+	return fmt.Sprintf("%s · %s · %s", b.Author, b.ShortHash, when)
 }
 
 func (e *Editor) gitGutterCell(kind GitLineKind) (rune, cell.Color) {

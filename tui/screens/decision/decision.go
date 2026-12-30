@@ -84,14 +84,14 @@ func New(th *theme.Theme) *Screen {
 	return s
 }
 
+// KeyHints names the keys of the answers for the footer.
+func (s *Screen) KeyHints() []ui.HintSegment { return s.actions.KeyHints(s.spec.ReviewFirst) }
+
 // Show replaces the decision; focus starts on the declining answer.
 func (s *Screen) Show(spec Spec) {
 	s.spec = spec
 	if spec.ReadingLayout {
 		lines := make([]string, 0, len(spec.Facts)+1)
-		if spec.ReviewFirst {
-			lines = append(lines, ui.DecisionKeyHint)
-		}
 		for _, fact := range spec.Facts {
 			lines = append(lines, fact.Label+": "+fact.Value)
 		}
@@ -105,11 +105,7 @@ func (s *Screen) Show(spec Spec) {
 			value := ui.StringValue(fact.Value)
 			model.AddField(&ui.FieldState{ID: string(rune('a' + index)), Label: fact.Label, Type: ui.FieldText, Value: value, Initial: value, ReadOnly: true})
 		}
-		hint := spec.Hint
-		if spec.ReviewFirst {
-			hint = ui.DecisionKeyHint + " " + hint
-		}
-		s.form = ui.NewDockedForm(FormID, model, spec.Title, hint, s.tokens)
+		s.form = ui.NewDockedForm(FormID, model, spec.Title, spec.Hint, s.tokens)
 	}
 	variant := ui.VariantPrimary
 	if spec.ConfirmDanger {
@@ -125,6 +121,8 @@ func (s *Screen) Show(spec Spec) {
 	}
 	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, buttons...)
 	s.actions.SetCancelAction("decision.cancel")
+	s.actions.SetSpaced(true)
+	s.form.SetSpaced(true)
 	s.focusCancel()
 	if spec.ReadingLayout {
 		s.actions.SetWrap(true)

@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/theme"
+	"crude/tui/ui"
 )
 
 func sampleNotebook() string {
@@ -31,26 +32,26 @@ func TestPaintSnapshotWide(t *testing.T) {
 	hs := newHarness(t, 64, 22)
 	hs.open(sampleNotebook())
 	want := []string{
-		"    ◂  No kernel service",
-		"   │",
-		"    │ ▌     # Title",
-		"    │ ▌     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-		"   │ ▌",
-		"    │ ▌     Some text here.",
+		"   ◂  No kernel service",
 		"    │",
-		"   │   [4]  import math",
-		"    │        for i in range(3):",
+		"   │       # Title",
+		"    │       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+		"   │",
+		"    │       Some text here.",
+		" 󰜉  │",
+		"    │   [4]  import math",
+		"   │        for i in range(3):",
 		"    │            print(i, math.pi)",
-		" 󰜉  │       0 3.14",
+		"   │       0 3.14",
 		"    │       1 3.14",
-		"    │       42",
-		"   │       ValueError: bad value",
+		"   │       42",
+		"    │       ValueError: bad value",
 		"    │       Traceback (most recent call last)",
 		"    │       line 1",
-		"   │",
+		"    │",
 		"    │        raw text",
 		"    │",
-		"   │   [ ]",
+		"    │   [ ]",
 		"    │",
 		"    │",
 	}
@@ -67,17 +68,17 @@ func TestPaintSnapshotNarrow(t *testing.T) {
 		"   │                              │",
 		"    │       Some text here.        ┃",
 		"   │                              ┃",
-		"    │ ▌ [4]  import math           ┃",
-		" 󰜉  │ ▌      for i in range(3):    ┃",
-		"    │ ▌          print(i,      ↩   ┃",
-		"   │ ▌      math.pi)              ┃",
-		"    │ ▌     0 3.14                 ┃",
-		"   │ ▌     1 3.14                 ┃",
-		"    │ ▌     42                     ┃",
-		"   │ ▌     ValueError: bad value  │",
-		"    │ ▌     Traceback (most        │",
-		"    │ ▌     recent call last)      │",
-		"    │ ▌     line 1                 │",
+		"    │   [4]  import math           ┃",
+		" 󰜉  │        for i in range(3):    ┃",
+		"    │            print(i,      ↩   ┃",
+		"   │        math.pi)              ┃",
+		"    │       0 3.14                 ┃",
+		"   │       1 3.14                 ┃",
+		"    │       42                     ┃",
+		"   │       ValueError: bad value  │",
+		"    │       Traceback (most        │",
+		"    │       recent call last)      │",
+		"    │       line 1                 │",
 	}
 	checkSnapshot(t, hs.paint(), want)
 }
@@ -195,7 +196,7 @@ func TestNotebookToolbarUsesFontPreference(t *testing.T) {
 			want = []string{"\uf04b", "\ueb9e", "\uf04d", "\U000f0709", "\uf12d", "\uf141", "\uf1e6"}
 		}
 		for i, label := range want {
-			row := rows[i*3+1]
+			row := rows[i*ui.RailStride]
 			icon := strings.TrimSpace(string([]rune(row)[:4]))
 			if icon != label {
 				t.Fatalf("got %q, want %q", icon, label)

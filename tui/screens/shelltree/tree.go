@@ -496,16 +496,29 @@ func (s *Screen) applyConfig() {
 // owns the phone form of the rows (Screen.phone), so a new theme or a new
 // file model never changes it.
 func (s *Screen) rowPainter() ui.TreeRowPainter {
-	s.cfg.Phone = s.phone
+	s.cfg.Phone, s.cfg.Inset = s.phone, s.rowMargin()
 	paint := filetree.NewTreeRowPainter(s.displayModel(), s.icons, s.cfg)
 	return func(buf *surface.CellBuffer, x, y, row, w int, item ui.TreeItem, state ui.TreeRowState, tokens *ui.TokenSet) {
 		state.Selected = s.marks.Has(item.ID)
 		showMenu := s.compact && !s.phone && (state.Hovered || state.Cursor && s.tree.tree.HoverIndex() < 0)
-		g := s.treeGutters(w)
+		g, margin := s.treeGutters(w), s.rowMargin()
 		// The tree painter already leaves the last cell clear for the menu.
 		paint(buf, x+g.Left, y, row, w-g.Left, item, state, tokens)
-		g.Paint(buf, tokens, x, y+row, w, state.Selected, showMenu, buf.Get(x+g.Left, y+row).BG)
+		fill := buf.Get(x+g.Left, y+row).BG
+		if g.Left > 0 && margin > 0 {
+			buf.Set(x, y+row, cell.BlankCell(fill))
+		}
+		g.Paint(buf, tokens, x+margin, y+row, w-margin, state.Selected, showMenu, fill)
 	}
+}
+
+// rowMargin is the blank cell before a row. The round end of a filled row
+// stands in it, so the text keeps the column of the search above.
+func (s *Screen) rowMargin() int {
+	if s.phone {
+		return 0
+	}
+	return panelchrome.PadLeft
 }
 
 func (s *Screen) treeGutters(width int) ui.RowGutters {
@@ -776,7 +789,7 @@ func (s *Screen) layoutChildren(r ui.Rect) {
 		// the end of each row.
 		treeX, treeW = ui.PhoneMargin, treePanelW
 	}
-	if treeX >= treeW {
+	if treeX -= s.rowMargin(); treeX >= treeW {
 		treeX = 0
 	}
 	s.tree.Layout(ui.LayoutContext{}, ui.Rect{
@@ -1037,8 +1050,6 @@ func (f *treeFilterField) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.Pain
 	if f.field == nil || f.owner == nil {
 		return
 	}
-	tokens := f.owner.tokens
-	f.field.SetPromptColor(tokens.Color(ui.ColorAccent))
 	f.field.Paint(buf, ox+f.Bounds().X, oy+f.Bounds().Y, ctx)
 }
 
@@ -1164,7 +1175,11 @@ const ActionRowMenu = "tree.row-menu"
 func (s *Screen) rowGroup(model *filetree.Model) ui.RowGroup[*filetree.TreeNode] {
 	nodes := model.VisibleNodes()
 	width := s.tree.Bounds().W
-	return ui.RowGroup[*filetree.TreeNode]{Marks: &s.marks, Rows: nodes, Action: ActionRowMenu, Width: width, Index: model.CursorIndex(), Gutters: s.treeGutters(width),
+	gutters := s.treeGutters(width)
+	if gutters.Left > 0 {
+		gutters.Left += s.rowMargin()
+	}
+	return ui.RowGroup[*filetree.TreeNode]{Marks: &s.marks, Rows: nodes, Action: ActionRowMenu, Width: width, Index: model.CursorIndex(), Gutters: gutters,
 		Key: func(i int) string {
 			if nodes[i] == nil || nodes[i] == model.Root {
 				return ""

@@ -100,7 +100,7 @@ func (m *App) openGitRefBranches(target gitRefTarget) {
 			}, m.gitBranchManageItems(target, branch)...))
 		}})
 	}
-	m.openContextMenuState(m.gitMenuAnchor(), &ui.ContextMenuState{Title: "Local branches", SearchPlaceholder: "Find a local branch", Sections: []ui.ContextMenuSection{{SectionLabel: "Local branches", Searchable: true, Items: items[1:]}, {Items: append(items[:1:1], m.gitRestoreBranchItems(target)...)}}})
+	m.openMenuFor(ui.Rect{}, &ui.ContextMenuState{Title: "Local branches", SearchPlaceholder: "Find a local branch", Sections: []ui.ContextMenuSection{{SectionLabel: "Local branches", Searchable: true, Items: items[1:]}, {Items: append(items[:1:1], m.gitRestoreBranchItems(target)...)}}})
 }
 
 // gitBranchManageItems change one local branch. The row menu on the Branches
@@ -361,7 +361,7 @@ func gitRefCommitDetail(hash string) string {
 	if hash == "" {
 		return "No commits"
 	}
-	return hash[:min(len(hash), 12)]
+	return hash[:min(len(hash), 8)]
 }
 
 // gitStashName reads the subject that Git gives a stash, "On main: message" or

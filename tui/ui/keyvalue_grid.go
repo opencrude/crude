@@ -211,8 +211,27 @@ func (g *KeyValueGrid) NeedsFrame() bool { return g.editing }
 // PreferredHeight reports the grid rows for the current row set: the column
 // header, the visible rows, and the add row.
 func (g *KeyValueGrid) PreferredHeight() int {
-	return 1 + min(len(g.rows), maxKeyValueRows) + g.addRows()
+	return g.headerRows() + min(len(g.rows), maxKeyValueRows) + g.addRows()
 }
+
+// headerRows is the row of the captions. A table without rows is only the
+// button that adds the first one.
+func (g *KeyValueGrid) headerRows() int {
+	if len(g.rows) == 0 && !g.readOnly {
+		return 0
+	}
+	return 1
+}
+
+// addText is the words of the add row, and addWidth its room as a button.
+func (g *KeyValueGrid) addText() string {
+	if g.addLabel != "" {
+		return g.addLabel
+	}
+	return keyValueAddLabel
+}
+
+func (g *KeyValueGrid) addWidth() int { return rendering.VisibleWidth(g.addText()) + 5 }
 
 // addRows is 1 while the set is editable (the add row), 0 while inherited.
 func (g *KeyValueGrid) addRows() int {
@@ -241,7 +260,7 @@ func (g *KeyValueGrid) reveal() {
 	r := g.Bounds()
 	g.scroll.SetContent(len(g.rows))
 	if r.H > 0 {
-		g.scroll.SetViewport(max(1, r.H-1-g.addRows()))
+		g.scroll.SetViewport(max(1, r.H-g.headerRows()-g.addRows()))
 	}
 	if g.row < len(g.rows) {
 		g.scroll.EnsureVisible(g.row)
@@ -250,7 +269,7 @@ func (g *KeyValueGrid) reveal() {
 		return
 	}
 	x, w := g.cellSpan(g.col, r.W)
-	g.editor(g.col).Layout(LayoutContext{}, Rect{X: x, Y: 1 + g.row - g.scroll.Offset(), W: w, H: 1})
+	g.editor(g.col).Layout(LayoutContext{}, Rect{X: x, Y: g.headerRows() + g.row - g.scroll.Offset(), W: w, H: 1})
 }
 
 // cellSpan is a cell's text start and width in grid-local columns. Column
@@ -294,13 +313,13 @@ func (g *KeyValueGrid) contains(x, y int) bool {
 // rowAt maps a grid-local y to a row index, or -1 outside the row band.
 func (g *KeyValueGrid) rowAt(localY int) int {
 	r := g.Bounds()
-	if localY < 1 || localY >= r.H {
+	if localY < g.headerRows() || localY >= r.H {
 		return -1
 	}
 	if localY == r.H-1 && !g.readOnly {
 		return len(g.rows) // the add row
 	}
-	idx := g.scroll.Offset() + (localY - 1)
+	idx := g.scroll.Offset() + (localY - g.headerRows())
 	if idx >= len(g.rows) {
 		return -1
 	}
@@ -334,10 +353,12 @@ func (g *KeyValueGrid) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 	x, y := originX+r.X, originY+r.Y
 	panel := g.panelFill(ctx)
 	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: r.W, H: r.H}, cell.BlankCell(panel))
-	g.paintHeaderRow(buf, x, y, r.W, panel)
+	if g.headerRows() > 0 {
+		g.paintHeaderRow(buf, x, y, r.W, panel)
+	}
 	off, vh := g.scroll.Offset(), g.scroll.Viewport()
 	for row := 0; row < vh && off+row < len(g.rows); row++ {
-		g.paintRow(buf, x, y, y+1+row, r.W, off+row, panel, ctx)
+		g.paintRow(buf, x, y, y+g.headerRows()+row, r.W, off+row, panel, ctx)
 	}
 	if g.addRows() > 0 {
 		g.paintAddRow(buf, x, y+r.H-1, r.W, panel, ctx)
@@ -360,39 +381,29 @@ func (g *KeyValueGrid) current(idx int, ctx PaintContext) bool {
 	return ctx.Focused && idx == g.row && idx < len(g.rows)+g.addRows()
 }
 
-// rowFill is the selection fill on the focused row, otherwise the box fill.
-// Focus inside a form box never fills a row with the accent: the field's
-// accent edge and label already name the focused control.
-func (g *KeyValueGrid) rowFill(idx int, panel cell.Color, ctx PaintContext) cell.Color {
-	if g.current(idx, ctx) {
+// cellFill is the selection fill on the cell that has the keys, otherwise the
+// fill of the box.
+func (g *KeyValueGrid) cellFill(idx, col int, panel cell.Color, ctx PaintContext) cell.Color {
+	if g.current(idx, ctx) && (g.col == col || idx == len(g.rows)) {
 		return g.color(ColorSelection)
 	}
 	return panel
 }
 
-// paintEdge marks the focused cell with the form's accent focus edge in the
-// cell's left padding column.
-func (g *KeyValueGrid) paintEdge(buf *surface.CellBuffer, x, y int, bg cell.Color) {
-	buf.WriteString(x, y, DefaultGlyphsFromTokens(g.tokens).FocusEdge, g.color(ColorAccent), bg, 0)
-}
-
 // paintRow paints one row. gridY is the grid's own paint origin (the cell
 // editor adds its own bounds to it); rowY is this row's absolute y.
 func (g *KeyValueGrid) paintRow(buf *surface.CellBuffer, x, gridY, rowY, w, idx int, panel cell.Color, ctx PaintContext) {
-	bg := g.rowFill(idx, panel, ctx)
-	if bg != panel {
-		FillRect(buf, 0, 0, Rect{X: x, Y: rowY, W: w, H: 1}, cell.BlankCell(bg))
-	}
 	ink, muted := g.color(ColorFg), g.color(ColorMuted)
 	if g.readOnly {
 		ink = muted
 	}
 	for col := range 2 {
+		bg := g.cellFill(idx, col, panel, ctx)
+		if bg != panel {
+			cellX, cellW := g.cellSpan(col, w)
+			FillRect(buf, 0, 0, Rect{X: x + cellX - 1, Y: rowY, W: cellW + 1, H: 1}, cell.BlankCell(bg))
+		}
 		g.paintCell(buf, x, gridY, rowY, w, idx, col, ink, muted, bg, ctx)
-	}
-	if g.current(idx, ctx) {
-		cellX, _ := g.cellSpan(g.col, w)
-		g.paintEdge(buf, x+cellX-1, rowY, bg)
 	}
 	if !g.readOnly {
 		glyph := string(FirstRune(DefaultGlyphsFromTokens(g.tokens).Close, 'x'))
@@ -400,7 +411,7 @@ func (g *KeyValueGrid) paintRow(buf *surface.CellBuffer, x, gridY, rowY, w, idx 
 		if idx == g.hover {
 			removeInk = g.color(ColorError)
 		}
-		buf.WriteString(x+w-2, rowY, glyph, removeInk, bg, 0)
+		buf.WriteString(x+w-2, rowY, glyph, removeInk, panel, 0)
 	}
 }
 
@@ -424,7 +435,7 @@ func (g *KeyValueGrid) paintCell(buf *surface.CellBuffer, x, gridY, rowY, w, idx
 		}
 	}
 	if text == "" {
-		buf.WriteString(x+cellX, rowY, rendering.TruncateVisual(hint, cellW, ""), muted, bg, cell.AttrItalic)
+		buf.WriteString(x+cellX, rowY, rendering.TruncateVisual(hint, cellW, ""), muted, bg, 0)
 		return
 	}
 	buf.WriteString(x+cellX, rowY, rendering.TruncateVisual(text, cellW, "…"), ink, bg, 0)
@@ -432,24 +443,19 @@ func (g *KeyValueGrid) paintCell(buf *surface.CellBuffer, x, gridY, rowY, w, idx
 
 func (g *KeyValueGrid) paintAddRow(buf *surface.CellBuffer, x, y, w int, panel cell.Color, ctx PaintContext) {
 	idx := len(g.rows)
-	bg := g.rowFill(idx, panel, ctx)
+	bg := g.cellFill(idx, 0, panel, ctx)
 	if bg != panel {
 		FillRect(buf, 0, 0, Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(bg))
-	}
-	label := keyValueAddLabel
-	if g.addLabel != "" {
-		label = g.addLabel
 	}
 	ink := g.color(ColorMuted)
 	if g.current(idx, ctx) || idx == g.hover {
 		ink = g.color(ColorFg)
 	}
-	if g.current(idx, ctx) {
-		g.paintEdge(buf, x, y, bg)
+	if g.headerRows() == 0 {
+		ink = g.color(ColorFg) // a button, as every other one
 	}
-	// The append row is an action: an accent "+" names it as one.
-	buf.WriteString(x+1, y, "+", g.color(ColorAccent), bg, cell.AttrBold)
-	buf.WriteString(x+3, y, rendering.TruncateVisual(label, max(1, w-4), ""), ink, bg, 0)
+	buf.WriteString(x+1, y, "+", ink, bg, 0)
+	buf.WriteString(x+3, y, rendering.TruncateVisual(g.addText(), max(1, w-4), ""), ink, bg, 0)
 }
 
 // editor returns the retained editor for a column, creating it on first use.
@@ -530,7 +536,7 @@ func (g *KeyValueGrid) placeEditorInView() {
 		return
 	}
 	x, w := g.cellSpan(g.col, g.Bounds().W)
-	g.editor(g.col).Layout(LayoutContext{}, Rect{X: x, Y: 1 + g.row - g.scroll.Offset(), W: w, H: 1})
+	g.editor(g.col).Layout(LayoutContext{}, Rect{X: x, Y: g.headerRows() + g.row - g.scroll.Offset(), W: w, H: 1})
 }
 
 func (g *KeyValueGrid) forwardEditor(ctx EventContext, ed *TextField, evt Event) EventResult {

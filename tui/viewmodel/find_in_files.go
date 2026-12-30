@@ -164,6 +164,22 @@ func (m *App) toggleFindInFiles() (tea.Model, tea.Cmd) {
 	return m.toggleProjectSearch(findinfiles.ModeFind)
 }
 
+// findInFolder opens Find in Files for one folder of the tree.
+func (m *App) findInFolder(path string) tea.Cmd {
+	_, cmd := m.toggleProjectSearch(findinfiles.ModeFind)
+	search := m.find.inFiles
+	if search == nil {
+		return cmd
+	}
+	folder := ""
+	if path != m.ws.RootPath() {
+		folder = m.treeRel(path)
+	}
+	search.SetScope(folder, search.Options().Files)
+	search.SelectQuery()
+	return tea.Batch(cmd, search.ScheduleSearch())
+}
+
 func (m *App) toggleReplaceInFiles() (tea.Model, tea.Cmd) {
 	return m.toggleProjectSearch(findinfiles.ModeReplace)
 }
@@ -220,6 +236,7 @@ func (m *App) toggleProjectSearch(mode findinfiles.Mode) (tea.Model, tea.Cmd) {
 		search.SetReplacement(m.find.searchDraft.replacement)
 		opts := m.find.searchDraft.options
 		search.SetOptions(opts.CaseSensitive, opts.WholeWord, opts.Regex)
+		search.SetScope(opts.Folder, opts.Files)
 	}
 	seeded := false
 	if mode != findinfiles.ModeFiles && !inside && m.EditorState != nil && m.EditorState.Editor != nil && m.EditorState.Editor.HasSelection() {
@@ -266,9 +283,6 @@ func (m *App) toggleProjectSearch(mode findinfiles.Mode) (tea.Model, tea.Cmd) {
 		w,
 		h,
 	)
-	if tokens := search.Tokens(); tokens.NerdFont() {
-		frame.Frame().SetIcon(ui.SearchIcon(tokens)) // as the Find window
-	}
 	fw := wm.NewFloatingWindow(string(overlay), title, frame, w, h,
 		wm.WithDecoration(true),
 		wm.WithMovable(true),
@@ -278,7 +292,7 @@ func (m *App) toggleProjectSearch(mode findinfiles.Mode) (tea.Model, tea.Cmd) {
 		wm.WithMinSize(min(60, w), min(16, h)),
 		wm.WithClickOutside(wm.ClickOutsideKeepRoute),
 	)
-	wm.CenterOnScreen(fw, m.width, m.height)
+	m.placeWindow(fw)
 	search.SetFocusHandler(frame.Focus)
 	search.SetLayoutHandler(frame.Host().MarkLayout)
 	search.FocusQuery()

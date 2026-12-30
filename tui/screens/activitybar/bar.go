@@ -2,7 +2,6 @@ package activitybar
 
 import (
 	"slices"
-	"strconv"
 
 	"crude/tui/cell"
 	"crude/tui/fileicons"
@@ -14,10 +13,6 @@ import (
 
 // Width is the fixed activity rail width in cells: one button and the toolbar
 // border, which is not a pane resize handle.
-//
-//	col 0-4  the button: a tile with half a cell of space around it, the icon
-//	         in the middle and the count in the top corner
-//	col 5    border
 const Width = ui.RailColumns + 1
 
 const (
@@ -25,14 +20,14 @@ const (
 	ruleCol = Width - 1
 )
 
-// RowStride is the height of one rail entry. Entries start at the rail's
-// first row so the rail reads as a column that begins at the top, and the
-// whole band is clickable (a one-row target is too small for a mouse).
-//
-// The band is odd-height so the glyph sits on its exact middle row. The tile
-// behind the open or hovered entry fills that row and half of the two others:
-// it is as high as it is wide, with space to the next entry.
-const RowStride = 3
+// RowStride is the height of one rail entry: the row of its icon and the row
+// below it. Both rows are clickable, because a target of one row is too small for a mouse.
+const RowStride = ui.RailStride
+
+// errandRows is the height of the star of Errand. Its ring is a picture that
+// needs the row above and the row below the star. The row below is also the
+// upper row of Settings, which takes its clicks.
+const errandRows = 3
 
 const ScreenID ui.ComponentID = "activitybar"
 
@@ -236,18 +231,18 @@ func (s *Screen) ViewAt(localY int) (View, bool) {
 }
 
 // SetPanelOpen reports whether the sidebar panel for the active view is
-// currently mounted. A collapsed panel drops the tile, so the rail
+// currently mounted. A collapsed panel drops the accent, so the rail
 // shows the toggle state instead of claiming a panel is open.
 func (s *Screen) SetPanelOpen(open bool) { s.panelOpen = open }
 
 // PanelOpen reports the last state given to SetPanelOpen.
 func (s *Screen) PanelOpen() bool { return s.panelOpen }
 
-// SetBadge sets the pending-item count shown beside a view's icon. Counts
-// above 99 collapse to "99+" so the rail never widens past two digits.
-// BadgeCount returns the number shown on a destination, 0 for none.
+// BadgeCount returns the number of items of a destination, 0 for none. The
+// navigation drawer of a phone shows it; the rail has no room for a number.
 func (s *Screen) BadgeCount(v View) int { return s.badges[v] }
 
+// SetBadge sets the number of items of a destination.
 func (s *Screen) SetBadge(v View, n int) {
 	if s.badges == nil {
 		s.badges = map[View]int{}
@@ -311,34 +306,35 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.border.Layout(ctx, ui.Rect{X: ruleCol, W: 1, H: r.H})
 		s.children = append(s.children, s.border)
 	}
-	place := func(button *ui.RailButton, y int, icon, badge string, active bool) {
+	place := func(button *ui.RailButton, y int, icon string, active bool) {
 		button.SetTokens(s.tokens)
-		button.SetDisplay(icon, badge, active, s.panelOpen)
+		button.SetDisplay(icon, active, s.panelOpen)
 		button.Layout(ctx, ui.Rect{Y: y, W: min(ruleCol, r.W), H: RowStride})
 	}
 	count := s.visibleCount(r.H)
 	for i, v := range s.order[:count] {
 		button := s.buttons[v]
-		place(button.RailButton, i*RowStride, v.Icon(s.nerdFont), badgeText(s.badges[v]), v == s.active)
+		place(button.RailButton, i*RowStride, v.Icon(s.nerdFont), v == s.active)
 		s.children = append(s.children, button)
 	}
-	if count < len(s.order) && r.H >= RowStride*2 {
-		place(s.overflow, count*RowStride, "…", "", false)
+	if count < len(s.order) && s.rowsForEntries(r.H) >= RowStride {
+		place(s.overflow, count*RowStride, "…", false)
 		s.children = append(s.children, s.overflow)
 	}
 	if y := settingsBandTop(r.H); y >= 0 {
 		if s.showErrand(r.H) {
 			style := s.errand
 			text := " " + s.tokens.Glyphs().Errand + " "
-			style.PadLeft, style.Tile = iconCol-1, true
+			style.PadLeft, style.Rail = iconCol-1, true
 			if rendering.VisibleWidth(style.ActivityText) != rendering.VisibleWidth(text) {
 				style.ActivityText = ""
 			}
-			band := ui.Rect{Y: y - RowStride, W: min(ruleCol, r.W), H: RowStride}
+			band := ui.Rect{Y: y + 1 - errandRows, W: min(ruleCol, r.W), H: errandRows}
 			s.tools.Place(ctx, band, text, ActionErrand, "", style)
 			s.children = append(s.children, s.tools.Children()...)
 		}
-		place(s.settings.RailButton, y, ViewSettings.Icon(s.nerdFont), "", s.active == ViewSettings)
+		s.settings.SetIconRow(RowStride - 1)
+		place(s.settings.RailButton, y, ViewSettings.Icon(s.nerdFont), s.active == ViewSettings)
 		s.children = append(s.children, s.settings)
 	}
 }
@@ -373,39 +369,29 @@ func (b *railDestination) HandleControl(ctx ui.EventContext, op ui.ControlOperat
 	return result, err
 }
 
-func badgeText(n int) string {
-	switch {
-	case n <= 0:
-		return ""
-	case n > 99:
-		return "99+"
-	default:
-		return strconv.Itoa(n)
-	}
-}
-
-// settingsBandTop is the component-local row where the manage gear band
-// starts. Empty when the rail is too short to keep a full band below the
-// destinations.
+// settingsBandTop is the first row of Settings, whose icon stands on the last
+// row of the rail as the first icon stands on the first row. It is negative
+// when the rail is too short for it.
 func settingsBandTop(height int) int {
-	top := height - RowStride
-	if top < 0 {
-		return -1
-	}
-	return top
+	return max(-1, height-RowStride)
 }
 
 // Leave space for More and Settings on the shortest rails. More includes Errand.
 func (s *Screen) showErrand(height int) bool {
-	return s.errand.Tooltip != "" && height >= 3*RowStride
+	return s.errand.Tooltip != "" && height >= RowStride+errandRows+1
+}
+
+// rowsForEntries is the space above the tools at the bottom.
+func (s *Screen) rowsForEntries(height int) int {
+	if s.showErrand(height) {
+		return height - errandRows - 1
+	}
+	return max(0, height-RowStride)
 }
 
 func (s *Screen) visibleCount(height int) int {
-	if s.showErrand(height) {
-		height -= RowStride
-	}
 	total := len(s.order)
-	available := max(0, height/RowStride-1)
+	available := s.rowsForEntries(height) / RowStride
 	if available >= total {
 		return total
 	}

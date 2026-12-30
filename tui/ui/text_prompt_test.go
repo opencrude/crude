@@ -17,7 +17,7 @@ func TestTextPromptPopupWidth_HonorsMinAndMax(t *testing.T) {
 
 func TestTextPromptPopupHeight(t *testing.T) {
 	st := &TextPromptState{}
-	assert.Equal(t, 7, TextPromptPopupHeight(st))
+	assert.Equal(t, 6, TextPromptPopupHeight(st))
 }
 
 func TestKindIcon(t *testing.T) {

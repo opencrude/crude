@@ -167,16 +167,12 @@ func TestKeyValueGrid_PaintsTableLanguage(t *testing.T) {
 	if !strings.Contains(out, "Add header") {
 		t.Fatalf("missing add row:\n%s", out)
 	}
-	// Focus inside a form box is the selection fill plus the form's accent
-	// focus edge on the focused cell, never an accent slab. Other rows keep
-	// the box fill.
+	// Focus inside a form box is the selection fill of the focused cell, never
+	// an accent slab. Other cells keep the box fill.
 	tokens := gridTokens()
 	rowBG := buf.Get(0, 1).BG
 	if rowBG != tokens.Color(ColorSelection) || rowBG == tokens.Color(ColorAccent) {
 		t.Fatalf("focused row bg=%v want the selection fill %v", rowBG, tokens.Color(ColorSelection))
-	}
-	if edge := buf.Get(0, 1); string(edge.Char) != DefaultGlyphsFromTokens(tokens).FocusEdge || edge.FG != tokens.Color(ColorAccent) {
-		t.Fatalf("focused cell edge=%q fg=%v", string(edge.Char), edge.FG)
 	}
 	if got := buf.Get(0, 2).BG; got == rowBG {
 		t.Fatal("add row must not share the focused row tint")

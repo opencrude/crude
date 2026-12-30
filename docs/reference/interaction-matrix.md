@@ -113,7 +113,7 @@ on return or restart. Header telemetry follows the focused group.
 | Go Back / Go Forward | Alt+Left / Alt+Right; mouse back / forward buttons; header ← → | Returns to the previous place (tab, caret, scroll). In Settings, Back goes up one level and stops at the category root. A Settings window shows only an available Back action. A focused diff keeps Alt+Left/Right for previous/next file. |
 | Previous / next pane | Alt+[ / Alt+] | Visual leaf order; remains available in compact presentation |
 | Grow / shrink pane | Ctrl+Alt+= / Ctrl+Alt+- | Shared split sizing with minimum bounds |
-| New Session in Pane | Group +; Ctrl+Alt+N; Ctrl+T then N/+ | + sits after content-sized tabs, pinned at the trailing edge during overflow |
+| New Session in Pane | Group +; Ctrl+Alt+N; Ctrl+T then N/+ | + stands at the right end of the tab bar, in one place, never beside the × of a tab |
 | Empty split actions | **New agent** / **Open file** / **Restore agent** / **Close pane**; N / O / R / C; Ctrl+W closes the empty split | Tab/Shift+Tab or arrow keys choose and Enter/Space activates; workspace home does not offer Close pane |
 | Restore agent in an empty split | Type to filter; Tab switches between search and list; arrows choose; Enter or one click opens | The Agents list replaces the actions inside that split. Esc clears the filter first. Back or Esc with no filter returns to the actions. |
 | Reorder tab | Drag tab along its own strip | Other tabs slide aside with a short ease-out; no split preview while the pointer stays on the strip; release moves only the order |
@@ -235,7 +235,7 @@ and immutable snapshot lifetime are documented in Main View Panes.
 |--------|-------------------|-------|
 | Inspect active plan | Hover the chat activity line | Passive, exact-pane WindowFrame reader with complete steps and native scrolling. Moving into it keeps it open; dragging over its text selects and copies it on release, and a click enables keyboard navigation/Ctrl+C for the whole plan. Leave/Esc/outside, a modal, hidden owner or completed plan dismiss it. No composer/draft/session switch. |
 | Jump to latest chat | Centered `↓ Latest` above activity while scrolled up; existing End with empty composer | Uses the existing reserved gap, never adds transcript height. Reaches the actual virtualized tail and re-arms stream following for that pane only. |
-| Find in chat | Ctrl+F; Enter, Down or F3 next; Shift+Enter, Up or Shift+F3 previous; Esc closes | The same find window the editor uses, at the top-right of the transcript, titled with the agent it searches: find field with `Aa ab .*` filters, `N of M` counter and `↑ ↓`. It searches the lines the chat paints, ignoring case, so a phrase that wraps still matches. Every match is marked; the selected one uses the accent and the others the secondary accent. The match nearest the view is chosen first. A match already in view does not move the transcript; any other lands in the middle with context and stops following new messages. Esc closes without touching the draft, and the text comes back on the next Ctrl+F. Each chat tab or window searches its own conversation. |
+| Find in chat | Ctrl+F; Enter, Down or F3 next; Shift+Enter, Up or Shift+F3 previous; Esc closes | The [Find strip](#find-in-a-document) above the transcript, with the `Aa ab .*` filters, `↑ ↓` and the `N of M` counter. It searches the lines the chat paints, ignoring case, so a phrase that wraps still matches. Every match is marked; the selected one uses the accent and the others the secondary accent. The match nearest the view is chosen first. A match already in view does not move the transcript; any other lands in the middle with context and stops following new messages. Esc closes without touching the draft, and the text comes back on the next Ctrl+F. Each chat tab or window searches its own conversation. |
 | Composer growth/scroll | Automatic one-to-six text-row viewport; wheel or cursor navigation | The composer can use a third of the available pane height, or half while the slash list is open without a session deck. Excess draft text scrolls internally; a quiet `↑↓ first–last/total` range appears beside its rule when it fits. Wheel browsing survives repaint, hit testing uses the painted offset, and navigation/edits reveal the caret. Typing/restoring/resizing never converts the draft to an attachment or trims content. |
 | Browse prompt history | Up / Down at composer boundaries | Prefix-filtered recall preserves text and attachment snapshots; Down past the newest match restores the original draft. File I/O runs outside Update, with session and input-generation checks. |
 | Plan, goal and scheduled-loop status | `/plan`, `/goal`, `/loop`; Goal/Loop header labels | Plan changes apply to the next turn. Goal/Loop open the shared read-only, scrollable session snapshot with full text and commands; Esc closes, and session switches close the old owner's reader without consuming drafts. Goals and loops reject attached inputs while retaining the draft. |
@@ -336,6 +336,27 @@ These tests do not skip missing/broken process ownership: failures include
 `TODO(Windows)` and the exact ownership, child-cleanup, unrelated-process or
 ConPTY behavior to investigate. Linux cross-compilation is not a native pass.
 
+## Find in a document
+
+Ctrl+F opens one strip in every document: code, Markdown, notebook, PDF, Git
+review, comparison, large file and chat. It docks at the top of the pane, below
+the tabs, and the document moves down below it. No match hides behind it, and
+nothing floats over the text. Ctrl+H adds the Replace row where the text can
+change. Opening Replace moves nothing in the first row.
+
+| Action | Binding / control |
+|--------|-------------------|
+| Next, previous match | Enter or F3, Shift+Enter or Shift+F3, the two chevrons |
+| Letter case, whole words, pattern | `Aa` Alt+C, `ab` Alt+W, `.*` Alt+R |
+| Show or hide Replace | Ctrl+H and Ctrl+F, or the replace icon |
+| Move between the two texts | Tab |
+| Replace, replace all | Enter in the second text, Ctrl+Alt+Enter, or the buttons |
+| Clear the text | × at its end |
+| Close | Esc or × at the end of the strip |
+
+A press in the document keeps the strip open. The strip closes with its
+document. A phone shows it as a touch bar below the app bar.
+
 ## Editor context
 
 Dirty state means an exact byte difference from the accepted disk savepoint,
@@ -408,7 +429,8 @@ window derive from current bytes, not replayed change guesses.
 | Go to line | Ctrl+G; editor View menu **Go to line**; cursor position or line count in the header | The shared text prompt states what it accepts (1-N, or line:column), pre-filled with the cursor's line and selected so typing replaces it. Enter jumps, Esc leaves the cursor where it was. Input that is not a line, or a line this file does not have, keeps the prompt open and states the cause in the dialog's guidance row (the first edit clears it); nothing moves. A column past the end of the line lands at the line end. |
 | Go to / search result landing | Go to line, LSP navigation, Find in Files Open | A target already visible does not shift the viewport. Pre-render jumps wait for actual geometry; short files stay at the top. An off-screen target lands with surrounding lines above and below. A visible, non-editing landing range clears on input/edit; typing never replaces the destination as a selection. |
 
-Find in Files retains query Home/End, routes Tab through result/preview/actions,
+Find in Files retains query Home/End, routes Tab through the folder, the file
+names, result/preview/actions,
 and supports full-file preview scrolling, selection and copy. Double-click a
 preview source cell in Find, Replace or Go to File to open that source location. File preparation runs off Update
 and preserves the selected pane/resource and newer buffers. Old-query activations
@@ -522,7 +544,7 @@ clears old markers. Shells never add a local Git resolver or project watcher.
 | Per-hunk actions | Words at the right of the row above the lines: Stage hunk / Unstage hunk / Discard hunk; `+` (stage, or unstage when staged), `-` unstage, `x` discard | That one row also says how many unchanged lines it hides; click it to show them. The actions target the hunk at the reading position; only that hunk's lines change in the index or on disk. Discard asks first and captures Local History; any newer change fails closed |
 | Stage or unstage selected lines | Select changed lines in one unified hunk. Use **Stage lines** or **Unstage lines** on the file or hunk header, or in its phone menu. The stage and unstage keys use the same selection. | Only these lines change in the index. A selection that ends at column zero excludes that last line. Select one hunk at a time. Esc clears the selection and restores the file and hunk actions. |
 | Select / copy | Drag or Shift+↑/↓ to select, Ctrl+A current file, Ctrl+C to copy, Esc to clear | Copies source text only: no gutters, markers or split alignment rows; split selections stay on the side they started |
-| Find | Ctrl+F opens the find window (`Aa ab .*`, `N of M`, `↑ ↓`); Enter / Shift+Enter or F3 / Shift+F3 step, Esc closes | Case-insensitive across every shown line; folded files and gaps are not searched. Every match is marked: the selected one in the accent, the others in the secondary accent, so a page of matches never reads as one block. Chat search uses this same window and these same marks. |
+| Find | Ctrl+F opens the [Find strip](#find-in-a-document); Enter / Shift+Enter or F3 / Shift+F3 step, Esc closes | Case-insensitive across every shown line; folded files and gaps are not searched. Every match is marked: the selected one in the accent, the others in the secondary accent, so a page of matches never reads as one block. Chat search uses this same strip and these same marks. |
 | Read a long line | Drag the bar under the diff; Left / Right; two-finger horizontal, Shift+wheel or Alt+wheel; the wheel over the bar | The same in Git reviews, Local History and Compare. A phone wraps long lines |
 | Open a line | Double-click any line | Opens the editor on that line (deleted lines land on the nearest surviving line) |
 | Stage one change | The check box on the first line of a change; `+` for the whole hunk | A filled box is staged. A press stages or unstages only the lines of that change. Without a Nerd Font, and on a touch screen, the row over the hunk has **Stage hunk** |
@@ -622,7 +644,7 @@ tab attention until the panel is activated or closed.
 | Replace in Files | yes | yes | yes | clamp | same search surface; Replace/All on the right of the replace row; the commit chord does what that button does. With selected results the button is **Replace N selected…** and takes only those |
 | File tree | yes | custom | no | clamp | expand/open |
 | Context menu | yes | yes | yes in the list | wrap | Run the selected action or open its submenu (also Right). With the search empty, Left or Esc returns to the parent. |
-| Launcher | Up/Down | viewport | yes outside the search editor | clamp | open exact resource; Tab/Shift+Tab visit original action controls, Skills, MCP, search, resources and Retry; hover never redirects keyboard activation |
+| Launcher | Up/Down | viewport | yes outside the prompt and the search | clamp | open exact resource; Tab/Shift+Tab visit the prompt, agent, chips, chats, search, workspaces, skills and MCP; hover never redirects keyboard activation |
 
 ### Shared folder-picker movement
 
@@ -725,27 +747,16 @@ does not terminate the old core's agents or PTYs.
   “go check Notices” instruction is prohibited. Close/Esc keeps the launcher and
   never automatically retries, resets, or selects another account.
 
-- New Session shows each sparkle for ten seconds on the idle clock:
-  ✨, 🌟, ✨, 💫, ✨, ⭐. Starting a session replaces the sparkle with progress.
-  On wide grids, the original four-row New Session control (cycling sparkle,
-  project path and Enter hint) spans the complete top section. Beneath it, the
-  original folder-icon New workspace control starts the left pane. There is no
-  additional workspace heading or duplicate Settings, palette or Sessions
-  control. On cramped grids the two action controls stack with exactly one blank
-  row between them. Retry belongs to the Recent workspaces heading row and never
-  shortens the dedicated search row.
-- Skills and MCP retain their named current resources and independent scrolling
-  in the wide left pane. After one blank row below New workspace, they divide all
-  remaining height equally. Clicking a resource opens its exact source-qualified
-  detail in the existing manager. The left pane, including both capability panels,
-  is hidden in cramped mode.
-- Recent workspaces occupy the right pane, never a full-width resource grid.
-  Each name and path share a two-row hit target, with one quiet, non-interactive
-  row between resources. The last resource has no trailing spacer. Search always
-  owns a separate full-width row below the heading and remains fixed while
-  scrolling. Its navigation guide is pinned to the bottom of the pane regardless
-  of resource count. Below 72 available columns Recent workspaces takes the full
-  content width beneath the stacked actions.
+- The prompt has the keyboard when the page opens. Typing writes the first
+  message, Enter starts the session with it, and Down or Tab goes on to the lists.
+  Text stays when the start fails or another account is needed.
+- The sparkle in the prompt shows each frame for ten seconds on the idle clock:
+  ✨, 🌟, ✨, 💫, ✨, ⭐. A session that is starting replaces it with progress, and a
+  second Enter does not start another one.
+- Tab visits the prompt, the agent, the chips, the chats, the search, the
+  workspaces, the skills and the MCP servers in this order. In a list Up and Down
+  move the row, Home and End go to its ends, and Enter or a click opens it. A
+  right-click on a workspace gives its menu.
 - Loading uses a thin `ProgressRule` ink sweep, not blinking dots or fake
   percentages. The last successful listing stays usable during refresh. Only
   the current owner/generation can settle loading; errors expose Retry.

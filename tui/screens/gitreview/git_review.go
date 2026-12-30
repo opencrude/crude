@@ -399,7 +399,7 @@ func (screen *Screen) paintTitle(buf *surface.CellBuffer, col, y, end int) {
 		write(screen.branch, ui.ColorFg, cell.AttrBold)
 	case SourceCommit:
 		if screen.titleX == 0 {
-			write(screen.commit.ShortHash+"  ", ui.ColorAccent, 0)
+			write(screen.commit.ShortHash+"  ", ui.ColorMuted, 0)
 		} else {
 			col++
 		}
@@ -448,7 +448,7 @@ func (screen *Screen) pad(width int) int {
 func (screen *Screen) status() (string, ui.SemanticColor) {
 	switch {
 	case screen.errText != "":
-		return ui.ErrorIcon.ForFont(screen.tokens.NerdFont()) + " " + screen.errText, ui.ColorError
+		return ui.IconText(ui.ErrorIcon.ForFont(screen.tokens.NerdFont()), screen.errText), ui.ColorError
 	case screen.loading:
 		return "Reading changes…", ui.ColorMuted
 	}

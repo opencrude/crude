@@ -268,8 +268,8 @@ func TestOpenFileFailedNavigationKeepsSearchRows(t *testing.T) {
 	buf := surface.NewCellBuffer(80, 24)
 	host.Paint(buf)
 	before := pickerBufferText(buf)
-	if !strings.Contains(before, "branch.txt") || !strings.Contains(before, "limit") {
-		t.Fatalf("missing ranked rows or limit notice:\n%s", before)
+	if note, _ := screen.WindowNote(); !strings.Contains(before, "branch.txt") || !strings.Contains(note, "limit") {
+		t.Fatalf("missing ranked rows or limit notice %q:\n%s", note, before)
 	}
 	nav := commandMessage[NavigateMsg](t, host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}))
 	if !screen.BeginAsyncDirectoryLoadFor(nav.Path, nav.Intent()) {

@@ -86,9 +86,9 @@ func TestClickLauncherSearchClearsStaleTreeFocus(t *testing.T) {
 
 	app.FocusStack.Clear()
 	app.FocusStack.Push(FocusTree)
-	rect, ok := app.rootHost.ScreenRect(launcher.SearchID)
+	rect, ok := app.rootHost.ScreenRect(launcher.NewSessionID)
 	if !ok || rect.Empty() {
-		t.Fatal("launcher search is not mounted")
+		t.Fatal("the launcher prompt is not mounted")
 	}
 	_, _ = app.dispatchMouseClick(tea.MouseClickMsg{
 		X: rect.X + 1, Y: rect.Y, Button: tea.MouseLeft,
@@ -98,8 +98,8 @@ func TestClickLauncherSearchClearsStaleTreeFocus(t *testing.T) {
 	}
 
 	app.dispatchKeyPress(tea.KeyPressMsg{Code: 'w', Text: "w"})
-	if got := app.launcher.screen.Query(); got != "w" {
-		t.Fatalf("launcher query=%q want w", got)
+	if got := app.launcher.screen.Prompt(); got != "w" {
+		t.Fatalf("launcher prompt=%q want w", got)
 	}
 	if got := model.Filter(); got != "" {
 		t.Fatalf("tree filter received launcher typing: %q", got)

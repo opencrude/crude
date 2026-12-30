@@ -157,6 +157,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Record real input before routing it to any surface. Background
 		// requests and maintenance wait for this same shell-wide pause.
 		m.LastInteractionTime = time.Now()
+		m.noteOrigin(msg)
 	}
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.MouseReleaseMsg, tea.PasteMsg, tea.FocusMsg:
@@ -2606,10 +2607,9 @@ func (m *App) forwardNativeWindowContent(fw *wm.FloatingWindow, w *ui.WindowFram
 			switch result.Action.Payload {
 			case paneWindowNewTab:
 				x, y := fw.Position()
-				w, _ := fw.Size()
-				buttons := len(m.paneWindowTitleActions(group))
-				rect := ui.Rect{X: x + w - 3 - buttons*ui.TitleActionWidth, Y: y, W: ui.TitleActionWidth, H: 1}
-				return tea.Batch(result.Cmd, m.openContextMenuState(tea.Mouse{X: rect.X + 1, Y: rect.Y + 1}, m.paneWindowNewTabMenu(group))), result.Handled
+				chrome := w.TitleChrome() // + is the first of the buttons
+				rect := ui.Rect{X: x + chrome.ActionX, Y: y + chrome.Row, W: ui.TitleActionWidth, H: 1}
+				return tea.Batch(result.Cmd, m.openMenuFor(rect, m.paneWindowNewTabMenu(group))), result.Handled
 			case paneWindowMainTabs:
 				m.moveWindowToMainTabs(group)
 			default:

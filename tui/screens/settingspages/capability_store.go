@@ -269,10 +269,6 @@ func (c *capabilityCatalog) paintStoreRow(buf *surface.CellBuffer, x, y, width i
 		bg = tokens.Color(ui.ColorHover)
 	}
 	ui.FillRect(buf, 0, 0, ui.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(bg))
-	if active {
-		edge := mapInk(state == ui.StateFocused, ui.ColorAccent, ui.ColorMuted)
-		buf.WriteString(x, y, tokens.Glyphs().FocusEdge, tokens.Color(edge), bg, 0)
-	}
 	left, room := x+storeCardText, max(0, width-storeCardEdge)
 	if localRow > 0 {
 		c.paintCardLine(buf, left, y, room, card, localRow, bg, tokens)
@@ -287,13 +283,6 @@ func (c *capabilityCatalog) paintStoreRow(buf *surface.CellBuffer, x, y, width i
 	}
 	button.Paint(buf, x, y, tokens, bg, ui.ResolveControlState(button.Disabled, ctx.Focused && active && view.actionFocus, false, false, hovered))
 	buf.WriteString(left, y, rendering.TruncateVisual(card.lines[0], max(0, room-button.W-2), "…"), fg, bg, cell.AttrBold)
-}
-
-func mapInk(condition bool, first, second ui.SemanticColor) ui.SemanticColor {
-	if condition {
-		return first
-	}
-	return second
 }
 
 // paintCardLine uses the exact rows that determined the card height.

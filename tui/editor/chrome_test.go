@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"crude/text/textdiff"
 	"crude/tui/cell"
 	"crude/tui/rendering"
@@ -634,6 +635,7 @@ func TestGitConflictUsesDistinctLineState(t *testing.T) {
 // popup fill beneath used to show through the scrollbar row's gutter.
 func TestGutterHasExplicitBackgroundOnEveryBodyRow(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Colors.Gutter = lipgloss.Color("#123456") // themes give it the fill of the text
 	ed := NewPreview(th, filepath.Join(t.TempDir(), "wide.go"), strings.Repeat("wide", 80)+"\nshort", 1)
 	surf := surface.NewSurface("gutter", 50, 8, cell.TransparentBlank())
 	ed.Render(surf, ui.PaintContext{Theme: th, Focused: true})

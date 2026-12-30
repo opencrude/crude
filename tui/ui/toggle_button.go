@@ -21,9 +21,11 @@ type ToggleButton struct {
 	disabled     bool
 	switchChrome bool
 	segment      bool
+	part         bool // of a track of choices
+	first, last  bool
 	track        bool
 	busy         bool
-	chip         bool
+	chip, inline bool
 	checkbox     bool
 	tokens       *TokenSet
 	surfaceRole  SemanticColor
@@ -52,6 +54,10 @@ func (b *ToggleButton) SetCard(icon, description string) {
 // filter state never reads as a command.
 func (b *ToggleButton) SetChip(enabled bool) { b.chip = enabled }
 
+// SetInline makes a chip part of a line of text, such as a title row: bold
+// accent ink shows that it is on, and it never has a fill of its own.
+func (b *ToggleButton) SetInline() { b.inline = true }
+
 // SetCheckboxChrome shows a check box before the toggle label.
 func (b *ToggleButton) SetCheckboxChrome(enabled bool) { b.checkbox = enabled }
 
@@ -70,14 +76,17 @@ func NewRememberChoiceToggle(id ComponentID, action string, tokens *TokenSet) *T
 	return toggle
 }
 
-// SetSurfaceBackground sets the resting fill of a quiet toggle. Inline chips
-// indicate selection with bold accent ink instead of a separate background.
+// SetSurfaceBackground sets the resting fill of a quiet toggle. A chip that is
+// on keeps the selection fill, so that its state shows without color alone.
 func (b *ToggleButton) SetSurfaceBackground(role SemanticColor) {
 	b.surfaceRole, b.surfaceSet = role, true
 }
 
 // SetTokens updates the theme token set.
 func (b *ToggleButton) SetTokens(tokens *TokenSet) { b.tokens = tokens }
+
+// Label is the text of the toggle.
+func (b *ToggleButton) Label() string { return b.label }
 
 // SetLabel changes the text of the toggle.
 func (b *ToggleButton) SetLabel(label string) { b.label = label }
@@ -184,7 +193,10 @@ func (b *ToggleButton) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 				fg = b.tokens.Color(ColorFg)
 			}
 			if b.checked || b.mixed {
-				fg, bg = b.tokens.Color(ColorAccent), b.tokens.Color(ColorSelection)
+				fg = b.tokens.Color(ColorFg)
+				if !b.checkbox { // a check box says it with its mark
+					bg = b.tokens.Color(ColorSelection)
+				}
 			}
 			switch st {
 			case StateDisabled:
@@ -205,7 +217,7 @@ func (b *ToggleButton) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 	}
 	FillRect(buf, originX, originY, r, cell.BlankCell(bg))
 	attr := cell.Attrs(0)
-	if b.switchChrome && (b.checked || b.mixed) {
+	if b.switchChrome && !b.checkbox && (b.checked || b.mixed) {
 		attr = cell.AttrBold
 	}
 	label := b.label
@@ -213,6 +225,13 @@ func (b *ToggleButton) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 		label = checkboxLead(b.tokens, b.checked, b.mixed) + label
 	}
 	buf.WriteString(originX+r.X, originY+r.Y, rendering.TruncateVisual(label, r.W, ""), fg, bg, attr)
+	if b.tokens != nil && b.switchChrome && !b.checkbox {
+		behind := ColorPopupBg
+		if b.surfaceSet {
+			behind = b.surfaceRole
+		}
+		roundRows(buf, Rect{X: originX + r.X, Y: originY + r.Y, W: r.W, H: 1}, nil, b.tokens.Color(behind), b.tokens)
+	}
 }
 
 // CheckboxWidth is the width of one compact checkbox, without its label: the
@@ -359,11 +378,21 @@ func (b *ToggleButton) paintCard(buf *surface.CellBuffer, originX, originY int, 
 
 func (b *ToggleButton) paintChip(buf *surface.CellBuffer, originX, originY int, r Rect, st ControlState) {
 	fg, bg, attr := b.tokens.Color(ColorMuted), b.tokens.Color(ColorPopupSubtleBg), cell.Attrs(0)
-	if b.checked {
-		fg, bg, attr = b.tokens.Color(ColorAccent), b.tokens.Color(ColorSelection), cell.AttrBold
-	}
 	if b.surfaceSet {
 		bg = b.tokens.Color(b.surfaceRole)
+	}
+	if b.checked {
+		fg, attr = b.tokens.Color(ColorAccent), cell.AttrBold
+		if !b.inline {
+			bg = b.tokens.Color(ColorSelection)
+			if b.tokens.Chips() {
+				fg = b.tokens.Color(ColorFg) // the fill says it
+			}
+		}
+	}
+	if b.part && (!b.finger || r.H < PhoneTargetRows) {
+		b.paintPart(buf, originX+r.X, originY+r.Y, r.W, st)
+		return
 	}
 	switch st {
 	case StateFocused, StateHovered:
@@ -382,6 +411,42 @@ func (b *ToggleButton) paintChip(buf *surface.CellBuffer, originX, originY int, 
 	}
 	FillRect(buf, originX, originY, r, cell.BlankCell(bg))
 	buf.WriteString(originX+r.X+1, originY+r.Y, rendering.TruncateVisual(b.label, max(0, r.W-2), "…"), fg, bg, attr)
+}
+
+// SetTrackPart makes the chip one of a few choices that lie on one track, as a
+// form draws them. first and last have the round ends of the track.
+func (b *ToggleButton) SetTrackPart(first, last bool) { b.part, b.first, b.last = true, first, last }
+
+func (b *ToggleButton) paintPart(buf *surface.CellBuffer, x, y, w int, st ControlState) {
+	t := b.tokens
+	behind, box, chosen, ink := t.Color(ColorBg), t.Color(ColorPopupSubtleBg), t.Color(ColorSelection), t.Color(ColorMuted)
+	if b.surfaceSet {
+		behind = t.Color(b.surfaceRole)
+	}
+	switch st {
+	case StateFocused:
+		chosen, ink = t.Color(ColorPopupButtonBg), t.Color(ColorFg)
+	case StateHovered:
+		ink = t.Color(ColorFg)
+	}
+	if b.checked {
+		ink = legible(t.Color(ColorFg), chosen)
+	}
+	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(box))
+	at, total := 1, w+2
+	if b.first {
+		at, total = 0, total-1
+		if t.Chips() {
+			buf.Set(x, y, cell.NewCell(roundLeft, box, behind, 0))
+		}
+	}
+	if b.last {
+		total--
+		if t.Chips() {
+			buf.Set(x+w-1, y, cell.NewCell(roundRight, box, behind, 0))
+		}
+	}
+	paintSegment(buf, x-at, y, total, cycleSegment{x: at, w: w}, b.label, b.checked, ink, chosen, box, behind, t)
 }
 
 // paintTouchChip draws a filter for a finger: a quiet pill on the middle row

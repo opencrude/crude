@@ -44,5 +44,5 @@ func (m *App) requestWorkspaceDestination(root, resumeID string, target *workspa
 		return approve()
 	}
 	p := &preferencePrompt{root: root, resumeID: resumeID, preference: "skip_workspace_switch_confirmation", approve: approve}
-	return m.openPreferencePrompt(p, "Switch workspace", "Open "+filepath.Base(root)+"?", root+"\nAgents and terminals keep running in the current workspace. Crude checks for unsaved files and saves composer drafts before switching.", "Open workspace")
+	return m.openPreferencePrompt(p, "Switch workspace", "Switch to "+filepath.Base(root)+"?", root+"\nAgents and terminals keep running in this workspace. Crude saves your drafts and asks about unsaved files.", "Open workspace")
 }

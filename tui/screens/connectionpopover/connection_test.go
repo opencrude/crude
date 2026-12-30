@@ -294,7 +294,7 @@ func TestConnectionPopoverOffersReportABugInsteadOfClose(t *testing.T) {
 		rows := strings.Join(paintedRows(host, 58, 12), "\n")
 		want := "Report a bug"
 		if nerd {
-			want = ui.BugIcon.Nerd + " Report a bug"
+			want = ui.BugIcon.Prefix(true, "Report a bug")
 		}
 		if !strings.Contains(rows, want) || strings.Contains(rows, "Close") {
 			t.Fatalf("nerd=%v footer does not offer %q instead of Close:\n%s", nerd, want, rows)

@@ -23,8 +23,8 @@ func TestLauncherOpen_PaintsWithoutWorkspaceScan(t *testing.T) {
 	if app.launcher.loadGen.Load() == 0 {
 		t.Fatal("openLauncher must kick an async workspace load")
 	}
-	if app.launcher.screen.TotalItems() != 2 {
-		t.Fatalf("launcher must show only fixed actions until the async listing arrives, got %d items", app.launcher.screen.TotalItems())
+	if app.launcher.screen.WorkspaceCount() != 0 {
+		t.Fatalf("the start page must show no workspace until the async listing arrives, got %d items", app.launcher.screen.WorkspaceCount())
 	}
 }
 
@@ -45,14 +45,14 @@ func TestLauncherAsyncLoad_AppliesLatestGen(t *testing.T) {
 
 	// A stale generation must be dropped.
 	_, _ = app.Update(launcherWorkspacesMsg{Screen: app.launcher.screen, Cwd: ".", Infos: infos, Gen: gen - 1})
-	if app.launcher.screen.TotalItems() != 2 {
-		t.Fatalf("stale generation applied; items=%d", app.launcher.screen.TotalItems())
+	if app.launcher.screen.WorkspaceCount() != 0 {
+		t.Fatalf("stale generation applied; items=%d", app.launcher.screen.WorkspaceCount())
 	}
 
 	// The current generation applies.
 	_, _ = app.Update(launcherWorkspacesMsg{Screen: app.launcher.screen, Cwd: ".", Infos: infos, Gen: gen})
-	if app.launcher.screen.TotalItems() != 4 {
-		t.Fatalf("current generation not applied; items=%d", app.launcher.screen.TotalItems())
+	if app.launcher.screen.WorkspaceCount() != 2 {
+		t.Fatalf("current generation not applied; items=%d", app.launcher.screen.WorkspaceCount())
 	}
 
 	// A second kick invalidates the first: an old-gen message after a new
@@ -63,12 +63,12 @@ func TestLauncherAsyncLoad_AppliesLatestGen(t *testing.T) {
 		t.Fatal("openLauncher must bump the load generation")
 	}
 	_, _ = app.Update(launcherWorkspacesMsg{Screen: app.launcher.screen, Cwd: ".", Infos: infos, Gen: gen})
-	if app.launcher.screen.TotalItems() != 4 {
-		t.Fatalf("stale generation applied after re-kick; items=%d", app.launcher.screen.TotalItems())
+	if app.launcher.screen.WorkspaceCount() != 2 {
+		t.Fatalf("stale generation applied after re-kick; items=%d", app.launcher.screen.WorkspaceCount())
 	}
 	_, _ = app.Update(launcherWorkspacesMsg{Screen: app.launcher.screen, Cwd: ".", Infos: infos, Gen: gen2})
-	if app.launcher.screen.TotalItems() != 4 {
-		t.Fatalf("latest generation not applied; items=%d", app.launcher.screen.TotalItems())
+	if app.launcher.screen.WorkspaceCount() != 2 {
+		t.Fatalf("latest generation not applied; items=%d", app.launcher.screen.WorkspaceCount())
 	}
 }
 

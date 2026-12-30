@@ -185,7 +185,7 @@ func (m *App) showProjectTools(request *projectToolsRequest) {
 		wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true),
 		wm.WithClosable(true), wm.WithFocusable(true), wm.WithModal(true),
 		wm.WithClickOutside(wm.ClickOutsideIgnore))
-	wm.CenterOnScreen(window, m.width, m.height)
+	m.placeWindow(window)
 	if m.rootHost != nil {
 		m.rootHost.CancelPointerCapture()
 	}

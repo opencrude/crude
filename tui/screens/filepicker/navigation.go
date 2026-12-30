@@ -143,35 +143,36 @@ func (l *locations) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	return l.List.Handle(ctx, evt)
 }
 
-// The path and item count share one navigation row. The next row is for
-// actions on this folder: search, sort, then creation in a folder picker.
+// The first row has the search, the sort order and, in a folder picker, New
+// folder. The places stand below it at the start, and the path stands above the
+// files that it leads to. It returns the first row of the files.
 func (s *Screen) layoutNavigation(ctx ui.LayoutContext, content ui.Rect) int {
-	width := max(0, content.W-2)
-	s.breadcrumb.Layout(ctx, pickerRect(content, 1, 0, width, 1))
-	end := 1 + width
+	const inset = ui.WindowInset
+	width := max(0, content.W-2*inset)
+	end := inset + width
 	s.newFolder.Layout(ctx, ui.Rect{})
 	if s.mode == ModeFolder {
 		w := s.newFolder.Measure(ctx, ui.Loose(width, 1)).W
-		s.newFolder.Layout(ctx, pickerRect(content, end-w, 1, w, 1))
+		s.newFolder.Layout(ctx, pickerRect(content, end-w, 0, w, 1))
 		end -= w + 1
 	}
 	// Never replace the word Sort with an ambiguous icon. Shorten the
 	// order first. Keep the unshortened name in the menu in every size.
-	chevron := " " + ui.DropdownChevron(s.tokens)
-	label := "Sort: " + SortLabel(s.SortOrder()) + chevron
-	if end-ui.ButtonWidth(label)-2 < s.filter.hintWidth() {
-		label = "Sort" + chevron
+	s.sort.SetLabel("Sort")
+	s.sort.SetChoice(SortLabel(s.SortOrder()))
+	measure := func() int { return s.sort.Measure(ctx, ui.Loose(width, 1)).W }
+	if end-inset-measure()-1 < s.filter.hintWidth() {
+		s.sort.SetChoice("")
 	}
-	w := ui.ButtonWidth(label)
-	if end-w-2 >= 9 {
-		s.sort.SetLabel(label)
-		s.sort.Layout(ctx, pickerRect(content, end-w, 1, w, 1))
+	if w := measure(); end-w-2 >= 9 {
+		s.sort.Layout(ctx, pickerRect(content, end-w, 0, w, 1))
 		end -= w + 1
 	} else {
 		s.sort.Layout(ctx, ui.Rect{})
 	}
-	s.filter.Layout(ctx, pickerRect(content, 1, 1, end-1, 1))
-	if content.H >= 10 || s.mode == ModeFolder && content.H >= 6 {
+	s.filter.Layout(ctx, pickerRect(content, inset, 0, end-inset, 1))
+	if content.H >= 8 || s.mode == ModeFolder && content.H >= 6 {
+		s.rules = append(s.rules, 1)
 		return 3
 	}
 	return 2
@@ -195,7 +196,7 @@ func (s *Screen) layoutLocations(ctx ui.LayoutContext, content ui.Rect, y, heigh
 		s.drives.Layout(ctx, ui.Rect{})
 		s.driveScroll.Layout(ctx, ui.Rect{})
 		s.locationDivider.Layout(ctx, ui.Rect{})
-		return 1
+		return ui.WindowInset
 	}
 	width := 7
 	bar := 0
@@ -205,25 +206,20 @@ func (s *Screen) layoutLocations(ctx ui.LayoutContext, content ui.Rect, y, heigh
 	for _, item := range s.drives.Items() {
 		prefix := 0
 		if item.Icon != "" {
-			prefix = rendering.VisibleWidth(item.Icon) + 1
+			prefix = rendering.VisibleWidth(item.Icon) + 2
 		}
-		width = max(width, prefix+rendering.VisibleWidth(item.Label)+2+bar)
+		width = max(width, prefix+rendering.VisibleWidth(item.Label)+2*ui.WindowInset)
 	}
 	width = min(width, max(7, content.W/2-2))
 	s.locationDivider.Layout(ctx, pickerRect(content, width, y, 1, height))
-	s.drives.Layout(ctx, pickerRect(content, 0, y, width-bar, height))
+	s.drives.Layout(ctx, pickerRect(content, 0, y, width, height))
 	s.driveScroll.Layout(ctx, pickerRect(content, width-bar, y, bar, height))
 	return width + 2
 }
 
 func (s *Screen) paintNavigation(buf *surface.CellBuffer, x, y int) {
-	tree := s.tree.Bounds()
-	if tree.Empty() {
-		return
-	}
-	bg, stroke := s.tokens.Color(ui.ColorPopupBg), s.tokens.Color(ui.ColorPopupDivider)
-	if tree.Y == 3 {
-		buf.WriteString(x, y+tree.Y-1, strings.Repeat(string(ui.FirstRune(s.tokens.Glyphs().BorderH, '─')), s.Bounds().W), stroke, bg, 0)
+	if !s.phone && len(s.rules) > 0 && s.rules[len(s.rules)-1] == 1 {
+		ui.PaintWindowRule(buf, x, y, ui.Rect{Y: 1, W: s.Bounds().W, H: 1}, s.tokens)
 	}
 }
 
@@ -233,13 +229,17 @@ func (s *Screen) layoutFolderDraft(ctx ui.LayoutContext, content ui.Rect) {
 	scroll.EnsureVisible(s.createRow)
 	pitch := s.tree.tree.Pitch() // the name sits on a touch row's middle line
 	y := tree.Y + (s.createRow-scroll.Offset())*pitch + (pitch-1)/2
-	indent := rendering.VisibleWidth(ui.NewFolderIcon.ForFont(s.tokens.NerdFont())) + 1
+	indent := s.draftIconColumns()
 	if s.createRow > 0 {
 		indent += 3 * (1 + s.tree.tree.Items()[s.createRow-1].Depth)
 	}
 	indent = min(indent, max(0, tree.W-13))
-	x := tree.X + indent
-	width := tree.W - indent - 1
+	inset := 1
+	if s.phone {
+		inset = 0
+	}
+	x := tree.X + inset + indent
+	width := tree.W - inset - indent - 1
 	actions := s.actions.Measure(ctx, ui.Loose(1000, 1)).W
 	if width >= actions+14 {
 		width -= actions + 1
@@ -248,9 +248,18 @@ func (s *Screen) layoutFolderDraft(ctx ui.LayoutContext, content ui.Rect) {
 	s.folderName.Layout(ctx, pickerRect(content, x, y, width, 1))
 }
 
+// draftIconColumns are the columns of the icon before the name of a new folder.
+// The name starts where the names of the rows about it do.
+func (s *Screen) draftIconColumns() int {
+	if s.tokens.NerdFont() {
+		return 3
+	}
+	return rendering.VisibleWidth(ui.NewFolderIcon.ForFont(false)) + 1
+}
+
 func (s *Screen) paintFolderDraft(buf *surface.CellBuffer, x, y int) {
 	icon := ui.NewFolderIcon.ForFont(s.tokens.NerdFont())
-	offset := s.folderName.Bounds().X - s.tree.Bounds().X - rendering.VisibleWidth(icon) - 1
+	offset := s.folderName.Bounds().X - s.tree.Bounds().X - s.draftIconColumns()
 	if offset < 0 {
 		return
 	}

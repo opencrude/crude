@@ -14,8 +14,9 @@ type searchBar struct {
 	on    bool
 	inner Rect // the field, local to the bar
 	// prompt is the owner's prompt. The bar draws a leading icon instead.
-	prompt string
-	inset  int // FilterField.SetInset
+	prompt  string
+	inset   int           // FilterField.SetInset
+	surface SemanticColor // what it stands on
 }
 
 // The search bar's inner padding and the gap between its icon and text.
@@ -40,6 +41,26 @@ func LayoutSearchRow(ctx LayoutContext, r Rect, field Component, buttons ...*But
 	field.Layout(ctx, Rect{X: r.X, Y: r.Y, W: max(0, end-r.X), H: r.H})
 }
 
+// setSurface gives the field the fill of what it stands on: a search is a row
+// of its panel or window, and the line or the space below it ends it. A fill of
+// its own would touch that line. A phone's search bar keeps its own shape.
+func (b *searchBar) setSurface(field *TextField, surface SemanticColor) {
+	b.surface = surface
+	b.paintOn(field)
+}
+
+func (b *searchBar) paintOn(field *TextField) {
+	if field.tokens == nil {
+		return
+	}
+	if !b.on {
+		field.setFlat(b.surface)
+		return
+	}
+	field.flat = false
+	field.SetBackgroundColor(FilterSurface(field.tokens))
+}
+
 func (b *searchBar) setPrompt(field *TextField, prompt string) {
 	b.prompt = prompt
 	if !b.on {
@@ -56,6 +77,7 @@ func (b *searchBar) layout(ctx LayoutContext, field *TextField, r Rect) {
 		} else {
 			field.SetPrompt(b.prompt)
 		}
+		b.paintOn(field)
 	}
 	b.inner = Rect{W: r.W, H: r.H}
 	if on {

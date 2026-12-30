@@ -53,5 +53,5 @@ func (m *App) applyGitCommonBranches(msg gitCommonBranchesMsg) {
 			m.loadGitGroup(msg.target, rows, false)
 		}})
 	}
-	m.openContextMenuState(m.gitMenuAnchor(), &ui.ContextMenuState{Title: "Common branches", SearchPlaceholder: "Find a branch", Sections: []ui.ContextMenuSection{{SectionLabel: "All repositories", Searchable: true, Items: branches}, {Items: items}}})
+	m.openMenuFor(ui.Rect{}, &ui.ContextMenuState{Title: "Common branches", SearchPlaceholder: "Find a branch", Sections: []ui.ContextMenuSection{{SectionLabel: "All repositories", Searchable: true, Items: branches}, {Items: items}}})
 }

@@ -17,7 +17,7 @@ func TestFindReplaceToggleHitTargets(t *testing.T) {
 	app.find.replace = &popup.FindReplaceState{}
 	app.find.replace.SetQuery("x")
 
-	frame := ui.BuildFindReplaceFrame(app.Theme, ui.FindReplaceFrameSpec{Width: 44, Height: 7})
+	frame := ui.BuildFindReplaceFrame(app.Theme, ui.FindReplaceFrameSpec{Width: 44})
 	fw := wm.NewFloatingWindow("find-replace", "", frame, 44, 7,
 		wm.WithDecoration(false), wm.WithFocusable(true))
 	fw.SetPosition(0, 0)

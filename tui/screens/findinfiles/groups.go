@@ -36,6 +36,8 @@ type resultGroup struct {
 	path string
 	rel  string
 	rows []int
+	// lastLine is the largest line number: it sets the column of the text.
+	lastLine int
 }
 
 // buildGroups groups results by file. Group order follows the first
@@ -54,6 +56,7 @@ func buildGroups(results []fileio.ProjectSearchMatch) []resultGroup {
 			groups = append(groups, resultGroup{path: r.Path, rel: r.RelativePath})
 		}
 		groups[gi].rows = append(groups[gi].rows, i)
+		groups[gi].lastLine = max(groups[gi].lastLine, r.Line)
 	}
 	for gi := range groups {
 		rows := groups[gi].rows
@@ -255,19 +258,21 @@ func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item u
 		matchAttr = cell.AttrUnderline
 	}
 	xMax := x + width
-	x, xMax = x+1, xMax-1 // the text starts below the text of the search
 
 	if row.kind == rowHeader {
 		g := s.groups[row.group]
-		glyphs := tokens.Glyphs()
-		chev := string(ui.FirstRune(glyphs.TreeExpanded, '▾'))
+		chevron := ui.DropdownChevron(tokens)
 		if s.collapsed[g.path] {
-			chev = string(ui.FirstRune(glyphs.TreeCollapsed, '▸'))
+			chevron = ui.LinkChevron(tokens)
 		}
 		count := itoa(len(g.rows))
 		countW := rendering.VisibleWidth(count)
-		cx := writeClipped(buf, x, xMax, y, chev+" ", muted, bg, 0)
-		cx = s.paintFileName(buf, cx, xMax-countW-1, y, g.rel, nil, fg, fg, bg, cell.AttrBold, 0)
+		writeClipped(buf, x, xMax, y, chevron, muted, bg, 0)
+		at := x + resultIconCol
+		if s.fileIcon(baseName(g.rel)) == "" {
+			at = x + resultTextCol
+		}
+		cx := s.paintFileName(buf, at, xMax-countW-1, y, g.rel, nil, fg, fg, bg, cell.AttrBold, 0)
 		countX := xMax - countW
 		if countX >= cx+1 {
 			writeClipped(buf, countX, xMax, y, count, muted, bg, 0)
@@ -282,15 +287,13 @@ func (s *Screen) paintResultRow(buf *surface.CellBuffer, x, y, width int, item u
 	}
 	if r.NameOnly {
 		text, positions := nameOnlyRowText(r)
-		cx := writeClipped(buf, x, xMax, y, "      ", muted, bg, 0)
-		writeHighlightedClipped(buf, cx, xMax, y, text, positions, fg, matchFG, bg, 0, matchAttr)
+		writeHighlightedClipped(buf, x+resultTextCol, xMax, y, text, positions, fg, matchFG, bg, 0, matchAttr)
 		return
 	}
 	lineNo := itoa(r.Line)
-	for w := rendering.VisibleWidth(lineNo); w < 4; w++ {
-		lineNo = " " + lineNo
-	}
-	cx := writeClipped(buf, x, xMax, y, lineNo+"  ", muted, bg, 0)
+	digits := max(resultTextCol-1, len(itoa(s.groups[row.group].lastLine)))
+	writeClipped(buf, x+digits-len(lineNo), xMax, y, lineNo, muted, bg, 0)
+	cx := x + digits + 1
 	if r.FuzzyOnly {
 		cx = writeClipped(buf, cx, xMax, y, "≈ ", muted, bg, 0)
 	}

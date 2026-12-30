@@ -100,7 +100,7 @@ func TestRevealDelayedCompletionPublishesBodyLayout(t *testing.T) {
 		t.Fatal("final reveal step did not invalidate retained geometry")
 	}
 	widget.Render(surf, &wm.RenderContext{Theme: app.Theme})
-	if widget.Body().Bounds().H != 10 || widget.Host().HitTest(4, 8) != widget.Body().ID() {
+	if widget.Body().Bounds().H != 9 || widget.Host().HitTest(4, 8) != widget.Body().ID() {
 		t.Fatal("final reveal left the body hidden or unclickable")
 	}
 }

@@ -2,30 +2,29 @@ package viewmodel
 
 import (
 	"fmt"
-	"image"
 	"regexp"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/tui/rendering"
 	"crude/tui/screens/notebookview"
 	"crude/tui/ui"
 	"crude/tui/ui/popup"
+	"crude/tui/window"
 	"crude/tui/wm"
 )
 
-// openFindReplace opens the Find window over the document that has the focus,
-// or changes the open window between Find and Replace.
+// openFindReplace opens the Find strip of the document that has the focus, or
+// changes the open strip between Find and Replace.
 func (m *App) openFindReplace(replaceMode bool) {
-	if target, rect := m.activeFindTarget(); target != nil {
-		m.openFind(target, rect, replaceMode)
+	if target := m.activeFindTarget(); target != nil {
+		m.openFind(target, replaceMode)
 	}
 }
 
-// openFind shows the Find window at the top right corner of rect, the place of
-// the document that it searches.
-func (m *App) openFind(target ui.FindTarget, rect ui.Rect, replaceMode bool) {
+// openFind shows the Find strip at the top of the active pane, whose document
+// is target. The document moves down below the strip.
+func (m *App) openFind(target ui.FindTarget, replaceMode bool) {
 	if m.windowManager == nil || m.overlayHost == nil {
 		return
 	}
@@ -36,10 +35,15 @@ func (m *App) openFind(target ui.FindTarget, rect ui.Rect, replaceMode bool) {
 	inside := m.focusedPopup() != nil && m.focusedPopup().ID == string(ui.OverlayFindReplace)
 	if !wasOpen {
 		m.find.replace = &popup.FindReplaceState{CurrentIdx: -1}
-		m.find.placed, m.find.dragged = false, image.Point{}
 		m.find.replace.SetFind(target.FindQuery())
 	}
-	m.find.target, m.find.rect = target, rect
+	m.find.target = target
+	if group := m.Win.ActiveGroup(); !wasOpen || m.find.group != group {
+		m.find.group, m.find.rect = group, ui.Rect{}
+		if g := m.ensureMainPanes().groups[group]; g != nil {
+			m.find.rect = ui.Rect{X: g.body.X, Y: g.body.Y, W: g.body.W}
+		}
+	}
 	fr := m.find.replace
 	previousMode := fr.ReplaceMode
 	replacer, canReplace := target.(ui.FindReplacer)
@@ -104,7 +108,7 @@ func (m *App) openFind(target ui.FindTarget, rect ui.Rect, replaceMode bool) {
 // Ctrl+H, F3 and Shift+F3. A step without the window opens it with the last
 // search.
 func (m *App) findKey(msg tea.KeyPressMsg) bool {
-	if target, _ := m.activeFindTarget(); target == nil {
+	if m.activeFindTarget() == nil {
 		return false
 	}
 	if m.actionRegistry != nil {
@@ -197,7 +201,6 @@ func (m *App) findReplaceSpec(fr *popup.FindReplaceState, state ui.FindState, w 
 		FocusedField:  fr.FocusedField,
 		Width:         w,
 		Phone:         m.phoneChrome(),
-		MaxWidth:      m.width,
 		CaseSensitive: fr.CaseSensitive,
 		WholeWord:     fr.WholeWord,
 		Regex:         fr.Regex,
@@ -208,8 +211,8 @@ func (m *App) findReplaceSpec(fr *popup.FindReplaceState, state ui.FindState, w 
 	}
 }
 
-// refreshFindReplacePopup builds the window from the state of the search, or
-// opens it. The window takes the size of its new content and keeps its place.
+// refreshFindReplacePopup builds the strip from the state of the search, or
+// opens it.
 func (m *App) refreshFindReplacePopup() {
 	fr := m.find.replace
 	if m.windowManager == nil || fr == nil || m.find.target == nil {
@@ -218,7 +221,7 @@ func (m *App) refreshFindReplacePopup() {
 	state := m.find.target.FindState()
 	m.find.shown = state
 	fr.MatchCount, fr.CurrentIdx, fr.Error = state.Count, state.Current, state.Error
-	w := m.findWindowWidth(fr)
+	w := m.findWidth()
 	frame := ui.BuildFindReplaceFrame(m.Theme, m.findReplaceSpec(fr, state, w))
 	m.syncNewFindReplaceFrame(frame, fr)
 	w, h := frame.Measure(w, 24)
@@ -236,7 +239,7 @@ func (m *App) refreshFindReplacePopup() {
 	}
 	fw := wm.NewFloatingWindow(string(ui.OverlayFindReplace), "", frame, w, h,
 		wm.WithDecoration(false),
-		wm.WithMovable(true),
+		wm.WithMovable(false),
 		wm.WithResizable(false),
 		wm.WithClosable(true),
 		wm.WithModal(false),
@@ -254,22 +257,32 @@ func (m *App) refreshFindReplacePopup() {
 	})
 }
 
-// findWindowWidth is the width of the find window: enough for its text within
-// the document, or the whole width of a phone, where it is a bar below the app
-// bar.
-func (m *App) findWindowWidth(fr *popup.FindReplaceState) int {
+// findWidth is the width of the strip: its pane, or the screen of a phone.
+func (m *App) findWidth() int {
 	if m.phoneChrome() {
 		return m.width - m.activityChromeWidth()
 	}
-	text := rendering.VisibleWidth(fr.Query())
-	if fr.ReplaceMode {
-		text = max(text, rendering.VisibleWidth(fr.Replace()))
-	}
-	limit := m.width
 	if m.find.rect.W > 0 {
-		limit = min(limit, m.find.rect.W-2)
+		return m.find.rect.W
 	}
-	return ui.FindWindowWidth(text, limit)
+	return m.mainPaneBounds().W
+}
+
+// findStripRows is the height of the open strip in a pane that is width columns
+// wide, or 0 when the strip belongs to another pane.
+func (m *App) findStripRows(group window.GroupID, width int) int {
+	if m.find.replace == nil || m.find.group != group || m.phoneChrome() || m.windowManager == nil {
+		return 0
+	}
+	fw := m.windowManager.Window(string(ui.OverlayFindReplace))
+	if fw == nil {
+		return 0
+	}
+	frame, ok := fw.Content.(*ui.ComponentWidget)
+	if !ok {
+		return 0
+	}
+	return frame.HeightAt(width, 1<<12)
 }
 
 // phoneFindRows is the height of the find bar that a phone shows between the
@@ -288,7 +301,7 @@ func (m *App) phoneFindRows() int {
 
 // syncFind keeps the open window true before a frame: it closes with its
 // document, shows a count that grew in the background, and changes between the
-// window and the phone's bar when the screen does.
+// strip and the phone's bar when the screen does.
 func (m *App) syncFind() {
 	if m.find.replace == nil || m.windowManager == nil {
 		return
@@ -303,52 +316,62 @@ func (m *App) syncFind() {
 	}
 	phone := m.phoneChrome()
 	w, _ := fw.Size()
-	if phone != m.find.phone || w != m.findWindowWidth(m.find.replace) || m.find.target.FindState() != m.find.shown {
+	if phone != m.find.phone || w != m.findWidth() || m.find.target.FindState() != m.find.shown {
 		m.refreshFindReplacePopup()
 	} else if phone {
 		m.placeFind(fw)
 	}
 }
 
-// placeFind puts the window at the top right corner of its document, or as far
-// from there as the person dragged it, and always inside the terminal.
+// placeFind puts the strip on the rows that its pane keeps for it, or on a
+// phone under the app bar (mainPaneBounds): no match hides behind it.
 func (m *App) placeFind(fw *wm.FloatingWindow) {
 	if fw == nil || m.width <= 0 {
 		return
 	}
-	f := &m.find
-	f.phone = m.phoneChrome()
-	if f.phone {
-		// A phone docks Find under the app bar; the content starts below it
-		// (mainPaneBounds), so no match hides behind the bar.
+	m.find.phone = m.phoneChrome()
+	if m.find.phone {
 		fw.SetPosition(m.frameLeftCol()+m.activityChromeWidth(), m.shellTopRow())
 		return
 	}
-	if x, y := fw.Position(); f.placed && (x != f.at.X || y != f.at.Y) {
-		f.dragged = image.Pt(x, y).Sub(f.corner)
-	}
-	w, h := fw.Size()
-	f.corner = image.Point{X: max(f.rect.X, f.rect.X+f.rect.W-w-2), Y: f.rect.Y + 1}
-	f.at = image.Point{X: max(0, min(f.corner.X+f.dragged.X, m.width-w)), Y: max(0, min(f.corner.Y+f.dragged.Y, m.height-h))}
-	f.placed = true
-	fw.SetPosition(f.at.X, f.at.Y)
+	fw.SetPosition(m.find.rect.X, m.find.rect.Y)
 }
 
-// followFind moves the open window with its document, after the layout of a
-// frame gave the document another place or size.
+// followFind moves the strip with its pane, after the layout of a frame gave
+// the pane another place or size. A pane that shows no more takes its strip
+// along.
 func (m *App) followFind() {
-	if m.find.replace == nil || m.find.phone || m.windowManager == nil || m.windowManager.Window(string(ui.OverlayFindReplace)) == nil {
+	if m.find.replace == nil || m.find.phone || m.windowManager == nil {
 		return
 	}
-	rect := m.find.rect
-	if chat, ok := m.find.target.(transcriptTarget); ok && chat.title == "" {
-		rect = m.chat.rect
-	} else if target, at := m.activeFindTarget(); target == m.find.target {
-		rect = at
+	fw := m.windowManager.Window(string(ui.OverlayFindReplace))
+	if fw == nil {
+		return
 	}
-	if rect != m.find.rect && !rect.Empty() {
-		m.find.rect = rect
+	g := m.panes.layout.groups[m.find.group]
+	if g == nil {
+		m.closeFindReplace()
+		return
+	}
+	if g.find.Empty() {
+		return // no room for the pane now; the strip comes back with it
+	}
+	if at := (ui.Rect{X: g.find.X, Y: g.find.Y, W: g.find.W}); at != m.find.rect {
+		m.find.rect = at
 		m.refreshFindReplacePopup()
+	}
+	// A press on a floating pane raises it; its strip stays in front of it.
+	if m.Win.IsFloating(m.find.group) {
+		pane := string(paneWindowID(m.find.group))
+		for _, window := range m.windowManager.StackedWindows() {
+			if window == fw {
+				m.windowManager.BringToTop(fw.ID)
+				break
+			}
+			if window.ID == pane {
+				break
+			}
+		}
 	}
 }
 
@@ -408,10 +431,10 @@ func (m *App) findReplaceText(fr *popup.FindReplaceState, edit *ui.TextEdit, msg
 	return cmd
 }
 
-// setFindMode shows or hides Replace in the open window.
+// setFindMode shows or hides Replace in the open strip.
 func (m *App) setFindMode(replace bool) {
 	if m.find.target != nil {
-		m.openFind(m.find.target, m.find.rect, replace)
+		m.openFind(m.find.target, replace)
 	}
 }
 

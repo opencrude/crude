@@ -44,7 +44,7 @@ func TestImageOpenLatency(t *testing.T) {
 			runAppCommand(t, app, cmd)
 			app.presentImmediateFrame()
 			first := time.Since(start)
-			pumpMarkdown(t, app, sink, func() bool { return len(app.View().Images) > 0 })
+			pumpMarkdown(t, app, sink, func() bool { return len(contentImages(app.View())) > 0 })
 			visible := time.Since(start)
 			if md := app.activeMarkdown(); md != nil {
 				pumpMarkdown(t, app, sink, func() bool { return !md.Document().Refining })
@@ -53,7 +53,7 @@ func TestImageOpenLatency(t *testing.T) {
 			_, cmd = app.Update(tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
 			runAppCommand(t, app, cmd)
 			app.presentImmediateFrame()
-			if len(app.View().Images) != 0 {
+			if len(contentImages(app.View())) != 0 {
 				t.Fatal("closed tab retained an image")
 			}
 		}

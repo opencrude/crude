@@ -82,7 +82,7 @@ func (panel *Panel) allFiltersWidth(ctx ui.LayoutContext) int {
 }
 
 // layoutHistoryFilters places the search, the button of all filters and the
-// filters that fit in row. The funnel stands before them, as their sign. It returns the columns that they use. The search
+// filters that fit in row. It returns the columns that they use. The search
 // takes the columns that are left, up to widest.
 func (panel *Panel) layoutHistoryFilters(ctx ui.LayoutContext, row ui.Rect, widest int) int {
 	if row.Empty() {
@@ -124,7 +124,7 @@ func (panel *Panel) layoutHistoryFilters(ctx ui.LayoutContext, row ui.Rect, wide
 func NewHistoryFilters(th *theme.Theme, model *ui.FormModel, canClear bool) *ui.FormDialog {
 	return ui.NewFormDialog(th, ui.FormDialogSpec{
 		ID: "gitpanel/history-filter-body", FormID: HistoryFilterFormID, BarID: historyFilterBarID, ErrorID: "gitpanel/history-filter-error",
-		Model: model, Commit: ActionHistoryFiltersApply, Cancel: ActionHistoryFiltersClose, HideDescriptions: true,
+		Title: "History filters", Model: model, Commit: ActionHistoryFiltersApply, Cancel: ActionHistoryFiltersClose, HideDescriptions: true,
 		Buttons: []ui.ActionBarButton{
 			{ID: "gitpanel/history-filter-apply", Label: "Apply", Action: ActionHistoryFiltersApply, Enabled: true, Variant: ui.VariantPrimary},
 			{ID: "gitpanel/history-filter-clear", Label: "Clear filters", Action: ActionHistoryFiltersClear, Enabled: canClear, Variant: ui.VariantSecondary},

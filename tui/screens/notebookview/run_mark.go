@@ -108,7 +108,7 @@ func (s *Screen) paintHead(buf *surface.CellBuffer, ox, oy int, vc visibleCell, 
 	icon := mark.ForFont(s.tokens.NerdFont())
 	ink := s.tokens.Color(ui.ColorMuted)
 	if c.Key() == s.selected {
-		ink = s.tokens.Color(ui.ColorAccent)
+		ink = s.tokens.Color(ui.ColorFg)
 	}
 	label := "[" + count + "]"
 	if !s.phone {

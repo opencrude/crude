@@ -29,7 +29,7 @@ func TestTextOverlayFramedFooterReservesRuleAndDecisions(t *testing.T) {
 		}
 	}
 	rows := strings.Split(bufferText(buf), "\n")
-	if !strings.HasSuffix(rows[6], "[ Save (Ctrl+S) ]  [ Cancel ]│") {
+	if !strings.HasSuffix(rows[6], "[ Save (Ctrl+S) ]  [ Cancel ]▕") {
 		t.Fatalf("decisions must follow the rule, primary first and dismissal rightmost:\n%s", bufferText(buf))
 	}
 	input, _ := frame.Host().ScreenRect(InputID)
@@ -83,7 +83,7 @@ func TestTextOverlayFooterNestedMovedResizedAndConstrained(t *testing.T) {
 					host.Paint(buf)
 					input, _ := host.ScreenRect(InputID)
 					actions, _ := host.ScreenRect(ActionsID)
-					if input.Y+input.H > actions.Y || input.H+actions.H != max(0, height-2) {
+					if input.Y+input.H > actions.Y || input.H+actions.H != max(0, height-2-map[bool]int{true: 1}[height >= 7]) { // the title has a row of its own
 						t.Fatalf("%dx%d: overlapping body/footer: %+v %+v", width, height, input, actions)
 					}
 					for y := 0; y < buf.Height(); y++ {

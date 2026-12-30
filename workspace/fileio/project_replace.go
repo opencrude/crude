@@ -57,6 +57,10 @@ func PlanProjectReplaceWithReader(matches []ProjectSearchMatch, query, replaceme
 // PlanProjectReplaceWithin checks the caller's budget for all changed files'
 // old and new content. A smaller transport budget can apply before commit.
 func PlanProjectReplaceWithin(matches []ProjectSearchMatch, query, replacement string, opts ProjectSearchOptions, read func(string) ([]byte, error), maxBytes int) ([]ProjectFileReplacement, int, error) {
+	scope, err := compileProjectScope(opts)
+	if err != nil {
+		return nil, 0, err
+	}
 	remaining := min(maxBytes, MaxWorkspaceEditBytes)
 	if remaining < 0 {
 		return nil, 0, errReplacementSize
@@ -80,6 +84,9 @@ func PlanProjectReplaceWithin(matches []ProjectSearchMatch, query, replacement s
 		if !ReplaceableMatch(m) {
 			skipped++
 			continue
+		}
+		if _, matched := scope.matchFile(m.RelativePath); !matched {
+			return nil, 0, usertext.InputError("The search scope changed. Find the files again.")
 		}
 		g, ok := byPath[m.Path]
 		if !ok {

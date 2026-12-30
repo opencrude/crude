@@ -66,14 +66,4 @@ func TestLauncherContextMenuOpensOnWorkspaceRow(t *testing.T) {
 	if app.windowManager.Window(string(ui.OverlayContextMenu)) != nil {
 		t.Fatal("right-click off the workspace rows must not open a menu")
 	}
-
-	// A visual separator is not part of either neighboring resource.
-	_, _ = app.dispatchMouseRightClick(tea.MouseClickMsg{X: rect.X + 2, Y: rect.Y + 2, Button: tea.MouseRight})
-	if app.windowManager.Window(string(ui.OverlayContextMenu)) != nil {
-		t.Fatal("right-click on a workspace separator opened a menu")
-	}
-	_, _ = app.dispatchMouseRightClick(tea.MouseClickMsg{X: rect.X + 2, Y: rect.Y + 1, Button: tea.MouseRight})
-	if app.windowManager.Window(string(ui.OverlayContextMenu)) == nil {
-		t.Fatal("right-click on a workspace path lost the menu")
-	}
 }

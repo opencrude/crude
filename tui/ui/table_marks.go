@@ -202,11 +202,11 @@ func (g RowGutters) Paint(buf *surface.CellBuffer, tokens *TokenSet, x, y, width
 	box := RowCheckbox{W: CheckboxWidth(tokens), H: 1, Checked: checked}
 	role, menu := ColorMuted, ColorMuted
 	if box.Checked {
-		role = ColorAccent
+		role = ColorAccent2
 	}
-	if bg.Equal(tokens.Color(ColorAccent)) {
-		// The focused row uses an accent fill. Invert both affordances with its text.
-		role, menu = ColorBg, ColorBg
+	if bg.Equal(tokens.TreeCursorBg()) {
+		// The row that the keys act on shows both affordances as clearly as its text.
+		role, menu = ColorFg, ColorFg
 	}
 	if g.Left > 0 {
 		box.Paint(buf, x, y, tokens, bg, role, StateDefault)

@@ -39,7 +39,7 @@ var modes = []struct {
 	label, nerd, fallback string
 }{
 	{Preview, "Preview", "\uf06e", "P"},
-	{Split, "Side by side", "\uf009", "|"},
+	{Split, "Side by side", "\uf0db", "|"},
 	{Source, "Source", "\uf121", "S"},
 }
 

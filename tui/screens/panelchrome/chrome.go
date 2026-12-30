@@ -120,6 +120,9 @@ func (t Title) iconCols() int {
 	if t.Icon == "" {
 		return 0
 	}
+	if ui.IsIcon(t.Icon) {
+		return rendering.VisibleWidth(t.Icon) + 2 // the label column of the rows below
+	}
 	return rendering.VisibleWidth(t.Icon) + 1
 }
 
@@ -173,7 +176,7 @@ func PaintTitle(buf *surface.CellBuffer, ox, oy int, r ui.Rect, tokens *ui.Token
 
 	x += t.pad()
 	if t.Icon != "" && x < end {
-		x = buf.WriteString(x, y, t.Icon, tokens.Color(ui.ColorAccent), bg, 0)
+		x = buf.WriteString(x, y, t.Icon, tokens.Color(ui.ColorMuted), bg, 0)
 		x = buf.WriteString(x, y, " ", tokens.Color(ui.ColorFg), bg, 0)
 	}
 

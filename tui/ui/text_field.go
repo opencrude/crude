@@ -19,11 +19,11 @@ type TextField struct {
 	edit        *TextEdit
 	placeholder string
 	prompt      string // optional prompt glyph/string (not part of value)
-	promptFG    cell.Color
-	promptFGSet bool
 	promptAtEnd bool
 	search      bool
-	touchClear  bool // a phone's search bar: Clear is a touch icon at its end
+	flat        bool          // setFlat
+	surface     SemanticColor // what a flat field stands on
+	touchClear  bool          // a phone's search bar: Clear is a touch icon at its end
 	readOnly    bool
 	disabled    bool
 	password    bool
@@ -79,7 +79,12 @@ func NewSearchInput(id ComponentID, tokens *TokenSet) *TextField {
 }
 
 // SetTokens updates the theme token set.
-func (t *TextField) SetTokens(ts *TokenSet) { t.tokens = ts }
+func (t *TextField) SetTokens(ts *TokenSet) {
+	t.tokens = ts
+	if t.flat {
+		t.setFlat(t.surface)
+	}
+}
 
 // SetPlaceholder sets empty-state hint text.
 func (t *TextField) SetPlaceholder(s string) { t.placeholder = s }
@@ -99,12 +104,6 @@ const (
 
 // SetPromptPlacement puts the prompt at the start (default) or end of the field.
 func (t *TextField) SetPromptPlacement(p PromptPlacement) { t.promptAtEnd = p == PromptEnd }
-
-// SetPromptColor overrides the prompt foreground color.
-func (t *TextField) SetPromptColor(c cell.Color) { t.promptFG, t.promptFGSet = c, true }
-
-// ClearPromptColor restores the default prompt foreground.
-func (t *TextField) ClearPromptColor() { t.promptFG, t.promptFGSet = cell.NoColor, false }
 
 // SetBackgroundColor overrides the field background fill.
 func (t *TextField) SetBackgroundColor(c cell.Color) { t.bg, t.bgSet = c, true }
@@ -361,12 +360,8 @@ func (t *TextField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pai
 
 	if promptW > 0 {
 		pf := fg
-		if t.touchClear && t.tokens != nil {
-			pf = t.tokens.Color(ColorMuted)
-		} else if t.promptFGSet {
-			pf = t.promptFG
-		} else if t.tokens != nil {
-			pf = t.tokens.Color(ColorAccent)
+		if t.tokens != nil {
+			pf = t.tokens.Color(ColorMuted) // an icon in a field is a hint, not a mark
 		}
 		buf.WriteString(x+t.promptX(promptW), y, t.visiblePrompt(), pf, bg, 0)
 	}
@@ -392,7 +387,7 @@ func (t *TextField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pai
 		if t.tokens != nil {
 			phFG = t.tokens.Color(ColorMuted)
 		}
-		buf.WriteString(x, y, rendering.TruncateVisual(ph, cw, ""), phFG, bg, cell.AttrItalic)
+		buf.WriteString(x, y, rendering.TruncateVisual(ph, cw, ""), phFG, bg, 0)
 		if ctx.Caret() && !t.disabled && t.cursor.Visible(ctx.Frame) {
 			PaintBlockCursor(buf, x, y, cursorFG, bg)
 		}

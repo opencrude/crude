@@ -53,7 +53,7 @@ func (m *App) openEncodingMenu(ed *editor.Editor) tea.Cmd {
 			}
 		},
 	}}})
-	return m.openHeaderPopup(menu)
+	return m.openMenuFor(m.headerActionRect("editor-encoding"), menu)
 }
 
 const editorReloadOverlay ui.OverlayID = "editor-reload"

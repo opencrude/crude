@@ -174,7 +174,7 @@ func (m *App) openGitWorktreeList(msg gitWorktreeActionMsg) {
 			label += " (missing)"
 		}
 		if index == 0 {
-			items = append(items, ui.ContextMenuItem{Label: label, Detail: gitRefStashSubject(tree.Path), Disabled: true})
+			items = append(items, ui.ContextMenuItem{Label: label, Detail: gitRefStashSubject(ui.ShortPath(tree.Path)), Disabled: true})
 			continue
 		}
 		items = append(items, m.gitWorktreeManageRow(msg.target, tree, label))

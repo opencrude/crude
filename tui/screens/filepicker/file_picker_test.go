@@ -38,10 +38,6 @@ func TestFilePickerKeyboardFilterPasteAndTypedResults(t *testing.T) {
 		t.Fatal("first escape did not clear the active search")
 	}
 	result = host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if result.Cmd != nil {
-		t.Fatal("second escape should only clear the highlighted row")
-	}
-	result = host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
 	cancel := commandMessage[CancelMsg](t, result)
 	if cancel.Target != screen {
 		t.Fatalf("cancel target=%p, want %p", cancel.Target, screen)
@@ -373,7 +369,7 @@ func TestPickerFollowsLiveIconPreferenceWithoutResettingNavigation(t *testing.T)
 				t.Fatalf("New Folder and Cancel edges differ: %v, %v in %v", create, cancel, s.actions.Bounds())
 			}
 			text := pickerBufferText(b)
-			for _, glyph := range []string{"\uf07c", "\uf0a0", "\uf121", "\ueec7"} {
+			for _, glyph := range []string{"\uf07c", "\uf0a0", "\ueec7"} {
 				if strings.Contains(text, glyph) != enabled {
 					t.Fatalf("font %v glyph %q:\n%s", enabled, glyph, text)
 				}
