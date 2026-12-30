@@ -74,9 +74,13 @@ func (e *MessageEditor) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 func (e *MessageEditor) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	e.SetBounds(r)
-	areaH := max(0, r.H-3)
+	barH := min(1, r.H)
+	if ctx.Touch {
+		barH = min(r.H, e.actions.TouchHeightBeside(r.W, 3, r.H))
+	}
+	areaH := max(0, r.H-barH-2)
 	e.area.Layout(ctx, ui.Rect{W: r.W, H: areaH})
-	e.actions.Layout(ctx, ui.Rect{Y: max(0, r.H-1), W: r.W, H: min(1, r.H)})
+	e.actions.Layout(ctx, ui.Rect{Y: r.H - barH, W: r.W, H: barH})
 }
 
 // conventionLine summarises the message against Git's conventions.
@@ -115,12 +119,12 @@ func (e *MessageEditor) conventionLine() (string, ui.SemanticColor) {
 
 func (e *MessageEditor) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.PaintContext) {
 	r := e.Bounds()
-	if r.H < 3 {
+	if e.actions.Bounds().Y < 2 {
 		return
 	}
 	e.area.Paint(buf, originX+r.X, originY+r.Y, ctx)
 	text, role := e.conventionLine()
-	y := originY + r.Y + r.H - 3
+	y := originY + r.Y + e.area.Bounds().H
 	bg := e.tokens.Color(ui.ColorPopupBg)
 	buf.WriteString(originX+r.X, y, rendering.TruncateVisual(text, r.W, "…"), e.tokens.Color(role), bg, cell.Attrs(0))
 }

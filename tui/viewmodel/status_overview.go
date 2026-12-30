@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/fileicons"
 	"crude/tui/rendering"
 	"crude/tui/screens/activitybar"
 	"crude/tui/screens/gitdiff"
@@ -107,6 +109,13 @@ func gitChanges(nerd bool, snapshot gitrepo.Snapshot) (string, string) {
 		label += ", " + gitCountNoun(snapshot.Behind, "commit") + " to pull"
 	}
 	return strings.Join(parts, " "), label
+}
+
+// workspaceName is the folder name of the workspace. A phone or another
+// computer can show a core with the paths of a different system.
+func (m *App) workspaceName() string {
+	root := m.ws.RootPath()
+	return cmp.Or(fileicons.Base(strings.TrimRight(root, `/\`)), root)
 }
 
 // shortWorkspacePath renders the active workspace root for the header identity

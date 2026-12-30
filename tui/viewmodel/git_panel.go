@@ -245,6 +245,9 @@ func (m *App) presentGitSnapshot(snapshot gitrepo.Snapshot) bool {
 		return true
 	}
 	m.projectTreeGitSnapshot(snapshot)
+	if !m.drawer.closing {
+		m.refreshDrawer() // it shows the branch and the counts
+	}
 	if cmd := m.syncGitMergeDialog(snapshot); cmd != nil {
 		m.startSourceControlMutation(cmd)
 	}

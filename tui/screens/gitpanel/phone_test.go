@@ -210,3 +210,158 @@ func TestLandscapeGitOneTouchRow(t *testing.T) {
 		})
 	}
 }
+
+func TestGroupedPhoneTargetsMatchPaint(t *testing.T) {
+	p, groups := groupedChanges(2000)
+	h := ui.NewHost(p.th, p)
+	p.SetFocusHandler(h.Focus, h.Focused)
+	h.SetCoarsePointer(true)
+	h.SetPhoneScreen(true)
+	for _, grid := range [][2]int{{82, 11}, {41, 34}, {82, 11}} {
+		w, height := grid[0], grid[1]
+		h.Resize(w, height)
+		h.Layout()
+		p.allList.scroll.ScrollTo(3 * 1789)
+		body := repaint(h, w, height)
+		area, ok := h.ScreenRect(AllChangesID)
+		if !ok || p.allList.scroll.Step() != ui.PhoneTargetRows || area.H < 3*ui.PhoneTargetRows || !strings.Contains(body, groups[1789].Label) || !strings.Contains(body, "same.txt") || !strings.Contains(body, "Staged") {
+			t.Fatalf("grouped rows at %dx%d: %+v\n%s", w, height, area, body)
+		}
+		if p.selectAll.Bounds().H != 0 || p.stageSelected.Bounds().H != 0 {
+			t.Fatal("desktop actions took space above the files")
+		}
+		for i := range 3 * ui.PhoneTargetRows {
+			row, hit := p.ChangeRowAt(i)
+			if i < ui.PhoneTargetRows {
+				if hit {
+					t.Fatalf("heading opened a file: %+v", row)
+				}
+				continue
+			}
+			wanted := groups[1789].Changes[i/ui.PhoneTargetRows-1]
+			if !hit || row.Root != groups[1789].Root || row.Change.Area != wanted.Area || row.Change.Path != wanted.Path {
+				t.Fatalf("row %d: %+v", i, row)
+			}
+		}
+		r := changeClick(h, area.X+4, area.Y+ui.PhoneTargetRows*2-1)
+		if r.Action == nil || r.Action.ID != ActionOpenRepositoryChange || r.Action.Payload.(RepositoryChange).Root != groups[1789].Root {
+			t.Fatalf("wrong target: %+v", r.Action)
+		}
+		if row, ok := p.ChangeRowAt(area.H); ok {
+			t.Fatalf("invisible hit: %+v", row)
+		}
+		changeClick(h, area.X+5, area.Y)
+		if !p.allList.folded[groups[1789].Root] {
+			t.Fatal("group did not fold")
+		}
+		changeClick(h, area.X+5, area.Y)
+	}
+}
+
+func TestGroupedPhoneMessageAndSelection(t *testing.T) {
+	p, groups := groupedChanges(2)
+	h := ui.NewHost(p.th, p)
+	p.SetFocusHandler(h.Focus, h.Focused)
+	h.SetCoarsePointer(true)
+	h.SetPhoneScreen(true)
+	h.Resize(82, 11)
+	p.SetMessage("Both maps")
+	body := repaint(h, 82, 11)
+	menu := p.PhoneMenu()
+	if len(menu) == 0 || menu[0].Action != ActionEditMessage || !menu[0].Enabled {
+		t.Fatalf("missing shared editor: %+v\n%s", menu, body)
+	}
+	for _, action := range menu {
+		if action.Action == ActionGenerate {
+			t.Fatal("one-repository generation for an aggregate message")
+		}
+	}
+	checkAction(t, h.RunAction(ScreenID, ui.Action{ID: ActionEditMessage}), ActionEditMessage, "Both maps")
+	if p.messageBox.Bounds().H != ui.PhoneTargetRows || p.commit.Bounds().H != ui.PhoneTargetRows || p.allList.Bounds().Y != ui.StripHeight {
+		t.Fatalf("not the phone form:\n%s", body)
+	}
+	checkAction(t, clickChangeControl(t, h, CommitID), ActionCommitRepositories, "Both maps")
+	p.SetRowChecked(p.ChangeRow(groups[1].Root, groups[1].Changes[0]), true)
+	h.MarkLayout()
+	body = repaint(h, 82, 11)
+	if p.stageSelected.Bounds().H != ui.PhoneTargetRows || !strings.Contains(body, "Stage 1") {
+		t.Fatalf("selection controls:\n%s", body)
+	}
+	action := clickChangeControl(t, h, StageSelectedID).Action
+	if action == nil || action.ID != ActionStageRepositories {
+		t.Fatalf("stage: %+v", action)
+	}
+	if sets := action.Payload.([]RepositoryChangeSet); len(sets) != 1 || sets[0].Root != groups[1].Root || len(sets[0].Changes) != 1 {
+		t.Fatalf("took another worktree: %+v", sets)
+	}
+}
+
+func TestGroupedShortPhoneMenuActsOnExactChecks(t *testing.T) {
+	p, groups := groupedChanges(2)
+	h := ui.NewHost(p.th, p)
+	p.SetFocusHandler(h.Focus, h.Focused)
+	h.SetCoarsePointer(true)
+	h.SetPhoneScreen(true)
+	h.Resize(82, 8)
+	p.SetRowChecked(p.ChangeRow(groups[1].Root, groups[1].Changes[0]), true)
+	p.SetRowChecked(p.ChangeRow(groups[0].Root, groups[0].Changes[1]), true)
+	h.MarkLayout()
+	body := repaint(h, 82, 8)
+	if p.allList.Bounds().H < ui.PhoneTargetRows {
+		t.Fatalf("no room for a file:\n%s", body)
+	}
+	run := func(id string) *ui.Action {
+		t.Helper()
+		for _, choice := range p.PhoneMenu() {
+			if choice.Action == id && choice.Enabled {
+				return h.RunAction(ScreenID, ui.Action{ID: choice.Action}).Action
+			}
+		}
+		t.Fatalf("missing %s: %+v\n%s", id, p.PhoneMenu(), body)
+		return nil
+	}
+	check := func(id, want, root, name string) {
+		t.Helper()
+		a := run(id)
+		if a == nil || a.ID != want {
+			t.Fatalf("%s: %+v", id, a)
+		}
+		sets := a.Payload.([]RepositoryChangeSet)
+		if len(sets) != 1 || sets[0].Root != root || len(sets[0].Changes) != 1 || sets[0].Changes[0].Path != name {
+			t.Fatalf("%s chose the wrong change: %+v", id, sets)
+		}
+	}
+	check(actionStageChecked, ActionStageRepositories, groups[1].Root, "same.txt")
+	check(actionUnstageChecked, ActionUnstageRepositories, groups[0].Root, "ready.txt")
+	run(actionClearChecks)
+	if p.AnyChecked() {
+		t.Fatal("Clear selection left checked changes")
+	}
+	run(actionToggleChecks)
+	if n, _ := p.allList.stageSelection(); n != 2 || p.allList.checkedIndex != 0 {
+		t.Fatal("Select all did not select exactly the two unstaged files")
+	}
+}
+
+func TestPhoneCommitEditorButtonsFitAboveKeyboard(t *testing.T) {
+	th := theme.DefaultMidnight()
+	for _, grid := range [][2]int{{37, 19}, {76, 8}} {
+		editor := NewMessageEditor(ui.NewTokenSet(th), "Review both maps", true, nil)
+		host := ui.NewHost(th, editor)
+		host.SetCoarsePointer(true)
+		host.SetPhoneScreen(true)
+		host.Resize(grid[0], grid[1])
+		body := repaint(host, grid[0], grid[1])
+		field := editor.area.Bounds()
+		if field.H < 1 || !strings.Contains(body, "Review both maps") || !strings.Contains(body, "Subject 16/72") {
+			t.Fatalf("hidden draft: %v\n%s", grid, body)
+		}
+		for _, id := range []string{ActionMessageSave, ActionMessageCommit, ActionMessageCancel} {
+			bounds, ok := editor.actions.ButtonBounds(id)
+			bounds.Y += editor.actions.Bounds().Y
+			if !ok || bounds.H < ui.PhoneTargetRows || bounds.Y <= field.Y+field.H || bounds.Y+bounds.H > grid[1] {
+				t.Fatalf("%v: %s has no full touch row: %+v\n%s", grid, id, bounds, body)
+			}
+		}
+	}
+}

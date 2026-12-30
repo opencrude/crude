@@ -153,7 +153,7 @@ func (m *App) newTerminalView(output string) tea.View {
 }
 
 func (m *App) terminalIdentity() string {
-	workspaceName := filepath.Base(filepath.Clean(m.ws.RootPath()))
+	workspaceName := m.workspaceName()
 	workspaceName = strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1

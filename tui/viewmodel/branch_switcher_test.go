@@ -512,3 +512,68 @@ func TestGitPillUsesHeaderNumbersAndWords(t *testing.T) {
 		}
 	}
 }
+
+// The narrow screens show the same counts as the header: all in the drawer,
+// and the changed files on the tab.
+func TestCompactGitCountsFollowTheOpenRepository(t *testing.T) {
+	for _, touch := range []bool{false, true} {
+		for _, icons := range []bool{false, true} {
+			t.Run(fmt.Sprintf("touch=%v/icons=%v", touch, icons), func(t *testing.T) {
+				app := newFullTestApp(t)
+				app.registerOverlayHandlers()
+				if touch {
+					hostOnBrowser(t, app)
+				}
+				app.Update(tea.WindowSizeMsg{Width: 46, Height: 32})
+				if touch {
+					useFinger(t, app, true)
+				}
+				app.Theme.Tree.Config.UseNerdFont = new(icons)
+				snapshot := gitrepo.Snapshot{Branch: "main", Ahead: 2, Behind: 3, Changes: []gitrepo.Change{{Path: "a.go"}}}
+				app.presentGitSnapshot(snapshot)
+				app.openNavigationDrawer()
+				settleDrawer(t, app)
+				check := func(want string) {
+					t.Helper()
+					app.View()
+					text := paintedDialog(t, app, navDrawerOverlay)
+					if !strings.Contains(text, want) || strings.Contains(text, "↑0") || strings.Contains(text, "↓0") {
+						t.Fatalf("missing %q in the drawer:\n%s", want, text)
+					}
+				}
+				check(ui.EditIcon.ForFont(icons) + " 1 ↑2 ↓3")
+				if touch {
+					if !slices.ContainsFunc(app.footerScreen.Children(), func(child ui.Component) bool {
+						return child.Semantics().Label == "Changes, 1 changed file, 2 commits to push, 3 commits to pull"
+					}) || app.phoneTabs()[2].Indicator != "1" {
+						t.Fatal("the Changes tab lost its count or tracking detail")
+					}
+				}
+				snapshot.Ahead, snapshot.Behind, snapshot.Changes = 0, 4, nil
+				snapshot.Branch = strings.Repeat("long-branch-", 5)
+				app.presentGitSnapshot(snapshot)
+				check("↓4")
+				if strings.Contains(paintedDialog(t, app, navDrawerOverlay), "↑2") {
+					t.Fatal("the drawer kept an old count")
+				}
+				snapshot.Behind = 0
+				app.presentGitSnapshot(snapshot)
+				app.View()
+				if strings.Contains(paintedDialog(t, app, navDrawerOverlay), "↓4") {
+					t.Fatal("the drawer kept an old pull count")
+				}
+			})
+		}
+	}
+}
+
+// A phone shows a core on Windows and has slash paths itself.
+func TestWorkspaceNameOfAnotherSystem(t *testing.T) {
+	app := newFullTestApp(t)
+	for root, want := range map[string]string{`C:\Users\Ann\notes`: "notes", `C:\work\`: "work", "/home/ann/notes/": "notes", "/": "/"} {
+		wsOf(app).RootPath = root
+		if got := app.workspaceName(); got != want {
+			t.Errorf("%s: %q", root, got)
+		}
+	}
+}

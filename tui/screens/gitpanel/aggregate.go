@@ -146,8 +146,7 @@ type allEntry struct {
 // allChangesList is Changes for every repository: collapsible groups with
 // the same checkboxes, codes and row actions as one repository's list.
 type allChangesList struct {
-	ui.Base
-	owner   *Panel
+	changeRows
 	groups  []RepositoryChanges
 	entries []allEntry
 	folded  map[string]bool
@@ -155,23 +154,11 @@ type allChangesList struct {
 	// Counts change with the snapshot or a checkbox, never with layout.
 	files, stagedFiles, stagedRoots, stageableFiles int
 	checkedWorking, checkedIndex                    int
-	selected                                        int
-	scroll                                          *ui.ScrollModel
-	bar                                             *ui.ScrollbarControl
-	hover                                           int
-	hoverX                                          int
-	hovered                                         bool
 }
 
 func newAllChangesList(owner *Panel) *allChangesList {
-	list := &allChangesList{Base: ui.NewBase(AllChangesID), owner: owner, folded: map[string]bool{}, checked: map[string]map[string]bool{}, scroll: ui.NewScrollModel(), hover: -1}
-	list.bar = ui.NewScrollbarControl(ui.NewID(AllChangesID, "scrollbar"), list.scroll, owner.tokens)
-	list.bar.SetSurfaceBackground(ui.ColorBg)
-	list.bar.SetPointerTargetSize(ui.ScrollbarWidth)
-	return list
+	return &allChangesList{changeRows: newChangeRows(owner, AllChangesID), folded: map[string]bool{}, checked: map[string]map[string]bool{}}
 }
-
-func (list *allChangesList) setTokens(tokens *ui.TokenSet) { list.bar.SetTokens(tokens) }
 
 // setGroups keeps the selection and the checks of every change still listed.
 func (list *allChangesList) setGroups(groups []RepositoryChanges) {
@@ -372,26 +359,6 @@ func (list *allChangesList) toggleGroup(index int) ui.EventResult {
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 }
 
-func (list *allChangesList) Children() []ui.Component {
-	if list.bar.Bounds().Empty() {
-		return nil
-	}
-	return []ui.Component{list.bar}
-}
-
-func (list *allChangesList) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
-	list.SetBounds(bounds)
-	list.scroll.SetViewport(bounds.H)
-	list.scroll.SetContent(len(list.entries))
-	barW := 0
-	if list.bar.NeededForViewport(bounds.H) {
-		barW = min(ui.ScrollbarWidth, bounds.W)
-	}
-	list.bar.Layout(ctx, ui.Rect{X: bounds.W - barW, W: barW, H: bounds.H})
-}
-
-func (list *allChangesList) rowWidth() int { return list.Bounds().W - list.bar.Bounds().W }
-
 // rowActions are the actions of a change, on the same cells as in the
 // single-repository list so the two scopes keep their controls in place.
 func (list *allChangesList) rowActions(index int) []ui.RowButton {
@@ -407,10 +374,6 @@ func (list *allChangesList) rowActions(index int) []ui.RowButton {
 		return list.owner.placeRowActions(list.Bounds().W, stage, list.owner.discardButton(ActionDiscardRepositoryChange))
 	}
 	return list.owner.placeRowActions(list.Bounds().W, stage)
-}
-
-func (list *allChangesList) actionsShown(index int) bool {
-	return index == list.selected || list.hovered && index == list.hover
 }
 
 func (list *allChangesList) checkbox(item allEntry) ui.RowCheckbox {
@@ -445,23 +408,28 @@ func (list *allChangesList) Paint(buf *surface.CellBuffer, originX, originY int,
 		}
 		return
 	}
-	for local := 0; local < bounds.H; local++ {
-		index := list.scroll.Offset() + local
-		if index >= len(list.entries) {
+	for local := 0; local+list.pitch() <= bounds.H; local += list.pitch() {
+		index := list.entryAt(local)
+		if index < 0 {
 			break
 		}
-		list.paintRow(buf, x, y+local, width, index, ctx.Focused)
+		if !list.phone {
+			list.paintRow(buf, x, y+local, width, index, ctx.Focused)
+			continue
+		}
+		item := list.entries[index]
+		group := list.groups[item.group]
+		if item.header {
+			title := ui.DisclosureRow{Label: group.Label, Count: len(group.Changes), Expanded: !list.folded[group.Root]}
+			if group.Stale {
+				title.Detail = "Read failed"
+			}
+			list.paintHeading(buf, x, y+local, width, title)
+		} else {
+			list.paintFile(buf, x, y+local, width, item.change, list.checkbox(item).Checked)
+		}
 	}
 }
-
-// AheadScroll implements ui.AheadPainter.
-func (list *allChangesList) AheadScroll() (*ui.ScrollModel, ui.Rect) {
-	r := list.Bounds()
-	return list.scroll, ui.Rect{W: r.W, H: r.H}
-}
-
-// AheadReady implements ui.AheadPainter.
-func (list *allChangesList) AheadReady(row int) bool { return row >= 0 && row < len(list.entries) }
 
 // PaintAhead implements ui.AheadPainter.
 func (list *allChangesList) PaintAhead(buf *surface.CellBuffer, first, rows, width int, ctx ui.PaintContext) {
@@ -560,31 +528,33 @@ func (list *allChangesList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventRe
 	}
 	switch evt.Kind {
 	case ui.EventMouseMotion:
-		index := list.scroll.Offset() + ctx.LocalY
-		if ctx.LocalY < 0 || index >= len(list.entries) {
-			index = -1
-		}
+		index := list.entryAt(ctx.LocalY)
 		if index != list.hover || ctx.LocalX != list.hoverX {
 			list.hover, list.hoverX = index, ctx.LocalX
 			return paint
 		}
 		return ui.EventResult{Handled: true}
 	case ui.EventMouseWheel:
-		list.scroll.ScrollBy(evt.WheelDelta())
+		list.scroll.ScrollBy(list.wheel.Items(evt, list.pitch()))
 		return paint
 	case ui.EventMouseClick:
 		if evt.MouseClick.Button != tea.MouseLeft {
 			return ui.EventResult{}
 		}
-		index := list.scroll.Offset() + ctx.LocalY
-		if ctx.LocalY < 0 || index >= len(list.entries) {
+		index := list.entryAt(ctx.LocalY)
+		if index < 0 {
 			return ui.EventResult{Handled: true}
 		}
 		paint.Invalidate |= ui.InvalidateFocus
-		if list.checkbox(list.entries[index]).Contains(ctx.LocalX, 0) {
+		if list.phone {
+			item := list.entries[index]
+			if !item.header && list.owner.AnyChecked() && item.change.Area != gitrepo.AreaConflict {
+				return list.toggleCheck(index)
+			}
+		} else if list.checkbox(list.entries[index]).Contains(ctx.LocalX, 0) {
 			return list.toggleCheck(index)
 		}
-		if list.actionsShown(index) {
+		if !list.phone && list.actionsShown(index) {
 			for _, action := range list.rowActions(index) {
 				if action.Contains(ctx.LocalX, 0) {
 					// A disabled button still owns its cells. Do not open the row.

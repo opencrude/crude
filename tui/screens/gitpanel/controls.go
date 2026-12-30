@@ -29,8 +29,8 @@ func (panel *Panel) selectionLayout(ctx ui.LayoutContext, width int) ([]selectio
 		checked, total = panel.allList.stageSelection()
 		staged, checkedStaged = panel.allList.stagedFiles, panel.allList.checkedIndex
 	}
-	if ctx.Phone() && !panel.allChanges {
-		return panel.phoneSelectionLayout(width, total, staged)
+	if ctx.Phone() {
+		return panel.phoneSelectionLayout(width, total, staged, checkedStaged)
 	}
 	if total+staged == 0 {
 		return nil, 0
@@ -86,16 +86,16 @@ func (panel *Panel) allStaged() bool {
 // show only while files are checked, as the actions of a phone list in
 // selection mode do: Select all, then Stage and Unstage for the checked
 // files, as touch buttons with a blank row below them.
-func (panel *Panel) phoneSelectionLayout(width, total, staged int) ([]selectionPlacement, int) {
-	if !panel.list.anyChecked() {
+func (panel *Panel) phoneSelectionLayout(width, total, staged, checkedStaged int) ([]selectionPlacement, int) {
+	if !panel.AnyChecked() {
 		return nil, 0
 	}
 	panel.selectAll.SetLabel("Select all")
 	panel.stageSelected.SetLabel(panel.stageLabel())
 	panel.stageSelected.SetVariant(ui.VariantPrimary)
 	unstage := "Unstage"
-	if n := len(panel.list.checked[sectionStaged]); n > 0 {
-		unstage = fmt.Sprintf("Unstage %d", n)
+	if checkedStaged > 0 {
+		unstage = fmt.Sprintf("Unstage %d", checkedStaged)
 	}
 	panel.unstageSelected.SetLabel(unstage)
 	var controls []ui.Component
@@ -104,7 +104,7 @@ func (panel *Panel) phoneSelectionLayout(width, total, staged int) ([]selectionP
 		controls = append(controls, panel.selectAll, panel.stageSelected)
 		labels = append(labels, "Select all", panel.stageLabel())
 	}
-	if staged > 0 {
+	if checkedStaged > 0 || !panel.allChanges && staged > 0 {
 		controls = append(controls, panel.unstageSelected)
 		labels = append(labels, unstage)
 	}

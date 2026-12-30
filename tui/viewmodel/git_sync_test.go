@@ -248,6 +248,39 @@ func TestGitRemoteStopAndRefreshNeverStrandTheBusyLabel(t *testing.T) {
 	}
 }
 
+func gitEditorDecision(t *testing.T, app *App, action string) tea.Cmd {
+	t.Helper()
+	window := app.overlayHost.Window(gitMessageEditorOverlay)
+	if window == nil {
+		t.Fatal("the message editor is not open")
+	}
+	editor := window.Content.(*ui.WindowFrameWidget).Body().(*gitpanel.MessageEditor)
+	cmd := editor.HandleAction(ui.EventContext{}, ui.Action{ID: action}).Cmd
+	if cmd == nil {
+		t.Fatalf("the editor did not accept %s", action)
+	}
+	return cmd
+}
+
+func TestGitMessageEditorRejectsStaleDecisions(t *testing.T) {
+	app := gitSyncApp(t, conflictingClones(t))
+	app.git.panel.SetMessage("Keep this draft")
+	app.openGitMessageEditor("Old text")
+	old := gitEditorDecision(t, app, gitpanel.ActionMessageSave)
+	app.overlayHost.Close(gitMessageEditorOverlay)
+	app.openGitMessageEditor("Replacement")
+	pumpGit(t, app, old)
+	if !app.overlayHost.IsOpen(gitMessageEditorOverlay) || app.git.panel.Message() != "Keep this draft" {
+		t.Fatal("the old editor displaced the new one")
+	}
+	late := gitEditorDecision(t, app, gitpanel.ActionMessageSave)
+	app.workspaces.switchGen.Add(1)
+	pumpGit(t, app, late)
+	if app.git.panel.Message() != "Keep this draft" {
+		t.Fatal("the previous workspace changed this draft")
+	}
+}
+
 // The full message editor edits a copy: Cancel keeps the panel draft, Save
 // replaces it.
 func TestGitMessageEditorSavesOrCancels(t *testing.T) {
@@ -258,14 +291,12 @@ func TestGitMessageEditorSavesOrCancels(t *testing.T) {
 	if !app.overlayHost.IsOpen(gitMessageEditorOverlay) {
 		t.Fatal("editor did not open")
 	}
-	pumpGit(t, app, func() tea.Msg { return gitMessageEditorMsg{action: gitpanel.ActionMessageCancel, text: "discarded"} })
+	pumpGit(t, app, gitEditorDecision(t, app, gitpanel.ActionMessageCancel))
 	if app.git.panel.Message() != "Draft subject" || app.overlayHost.IsOpen(gitMessageEditorOverlay) {
 		t.Fatalf("cancel changed the draft to %q", app.git.panel.Message())
 	}
-	app.openGitMessageEditor(app.git.panel.Message())
-	pumpGit(t, app, func() tea.Msg {
-		return gitMessageEditorMsg{action: gitpanel.ActionMessageSave, text: "Refine sync\n\nExplain the change."}
-	})
+	app.openGitMessageEditor("Refine sync\n\nExplain the change.")
+	pumpGit(t, app, gitEditorDecision(t, app, gitpanel.ActionMessageSave))
 	if app.git.panel.Message() != "Refine sync\n\nExplain the change." {
 		t.Fatalf("save did not replace the draft: %q", app.git.panel.Message())
 	}

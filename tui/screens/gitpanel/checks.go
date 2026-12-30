@@ -41,8 +41,8 @@ func (panel *Panel) ChangeRowAt(localY int) (ChangeRow, bool) {
 		return panel.ChangeRow("", change), ok
 	}
 	list := panel.allList
-	index := list.scroll.Offset() + localY
-	if localY < 0 || index >= len(list.entries) || list.entries[index].header {
+	index := list.entryAt(localY)
+	if index < 0 || list.entries[index].header {
 		return ChangeRow{}, false
 	}
 	item := list.entries[index]

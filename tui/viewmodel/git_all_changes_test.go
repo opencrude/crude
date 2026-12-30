@@ -268,13 +268,52 @@ func TestConnectedGitAllChangesStageDiscardAndCommitAcrossRepositories(t *testin
 		t.Fatalf("Discard left %q", got)
 	}
 
+	// A grouped draft must not be seeded with one repository's template.
+	edit := func() {
+		t.Helper()
+		result := app.git.panel.HandleAction(ui.EventContext{}, ui.Action{ID: gitpanel.ActionEditMessage})
+		if result.Action == nil {
+			t.Fatal("Edit did not open the shared draft")
+		}
+		cmd, handled := app.handleGitPanelAction(*result.Action)
+		if !handled || cmd != nil || !app.overlayHost.IsOpen(gitMessageEditorOverlay) {
+			t.Fatal("Edit should open now, without reading one repository")
+		}
+	}
+	app.git.panel.SetMessage("")
+	edit()
+	runAppCommand(t, app, gitEditorDecision(t, app, gitpanel.ActionMessageCancel))
+	app.git.panel.SetMessage("Stale message")
+	edit()
+	old := gitEditorDecision(t, app, gitpanel.ActionMessageCommit)
+	runAppCommand(t, app, app.toggleGitChangesScope())
+	runAppCommand(t, app, app.toggleGitChangesScope())
+	app.git.panel.SetMessage("Do not replace")
+	gen := app.git.groupGen
+	runAppCommand(t, app, old)
+	if app.git.groupGen != gen || app.git.panel.Message() != "Do not replace" {
+		t.Fatal("a delayed decision changed the new scope")
+	}
+
+	// The stale action must explain itself. Dismiss its dialog before
+	// opening the next editor, the same way a person would.
+	if !app.overlayHost.IsOpen(ui.OverlayOperationIssue) || !strings.Contains(paintedDialog(t, app, ui.OverlayOperationIssue), "Could not apply the message") {
+		t.Fatal("scope change failed silently")
+	}
+	_, dismiss := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	runAppCommand(t, app, dismiss)
+	if app.overlayHost.IsOpen(ui.OverlayOperationIssue) {
+		t.Fatal("the refusal still covers the draft")
+	}
+
 	// One message commits what each repository has staged.
 	app.git.panel.SetMessage("Commit two repositories")
 	app.paintShellFrame()
 	if paint := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(paint, "Commit 3 staged files in 2 repositories") {
 		t.Fatalf("Commit does not name the staged files and repositories:\n%s", paint)
 	}
-	press(gitpanel.CommitID, tea.KeyPressMsg{Code: tea.KeyEnter})
+	edit()
+	runAppCommand(t, app, gitEditorDecision(t, app, gitpanel.ActionMessageCommit))
 	settle("Commit lists the staged repositories", func() bool {
 		if menu := app.LastContextMenu; menu != nil {
 			for _, section := range menu.Sections {

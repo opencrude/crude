@@ -36,35 +36,41 @@ type entry struct {
 	change  gitrepo.Change
 }
 
+// changeRows keeps the list of one worktree and the grouped list on
+// the same row, scroll, hit-test and ahead-paint geometry.
+type changeRows struct {
+	ui.Base
+	owner                   *Panel
+	wheel                   ui.WheelRest
+	scroll                  *ui.ScrollModel
+	bar                     *ui.ScrollbarControl
+	phone                   bool
+	selected, hover, hoverX int
+	hovered                 bool
+}
+
+func newChangeRows(owner *Panel, id ui.ComponentID) changeRows {
+	rows := changeRows{Base: ui.NewBase(id), owner: owner, scroll: ui.NewScrollModel(), hover: -1}
+	rows.bar = ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), rows.scroll, owner.tokens)
+	rows.bar.SetSurfaceBackground(ui.ColorBg)
+	rows.bar.SetPointerTargetSize(ui.ScrollbarWidth)
+	return rows
+}
+
+func (list *changeRows) setTokens(tokens *ui.TokenSet) { list.bar.SetTokens(tokens) }
+
 // changeList keeps the navigation cursor separate from the checked file sets.
 type changeList struct {
-	ui.Base
-	wheel    ui.WheelRest
-	owner    *Panel
-	entries  []entry
-	groups   [sectionCount][]gitrepo.Change
-	checked  [sectionCount]map[string]bool
-	folded   [sectionCount]bool
-	selected int
-	scroll   *ui.ScrollModel
-	bar      *ui.ScrollbarControl
-	hover    int
-	hoverX   int
-	hovered  bool
-	// phone lays the list out for a finger (Layout): every entry is one
-	// touch target, PhoneTargetRows high.
-	phone bool
+	changeRows
+	entries []entry
+	groups  [sectionCount][]gitrepo.Change
+	checked [sectionCount]map[string]bool
+	folded  [sectionCount]bool
 }
 
 func newChangeList(owner *Panel) *changeList {
-	list := &changeList{Base: ui.NewBase(ListID), owner: owner, scroll: ui.NewScrollModel(), hover: -1}
-	list.bar = ui.NewScrollbarControl(ui.NewID(ListID, "scrollbar"), list.scroll, owner.tokens)
-	list.bar.SetSurfaceBackground(ui.ColorBg)
-	list.bar.SetPointerTargetSize(ui.ScrollbarWidth) // the actions beside it end at actionEnd
-	return list
+	return &changeList{changeRows: newChangeRows(owner, ListID)}
 }
-
-func (list *changeList) setTokens(tokens *ui.TokenSet) { list.bar.SetTokens(tokens) }
 
 // setChanges rebuilds the rows, keeping the selected change by identity.
 func (list *changeList) setChanges(changes []gitrepo.Change) {
@@ -250,20 +256,19 @@ func (list *changeList) toggleCheck(index int) ui.EventResult {
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus | ui.InvalidateLayout}
 }
 
-func (list *changeList) Children() []ui.Component {
+func (list *changeRows) Children() []ui.Component {
 	if list.bar.Bounds().Empty() {
 		return nil
 	}
 	return []ui.Component{list.bar}
 }
 
-func (list *changeList) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
+func (list *changeRows) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	list.SetBounds(bounds)
 	list.phone = ctx.Phone()
 	viewport := bounds.H / list.pitch()
 	list.scroll.SetViewport(viewport)
 	list.scroll.SetStep(list.pitch())
-	list.scroll.SetContent(len(list.entries))
 	barW := 0
 	if list.bar.NeededForViewport(viewport) {
 		barW = min(ui.ScrollbarWidth, bounds.W)
@@ -274,7 +279,7 @@ func (list *changeList) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 // pitch is the height of one entry: one row, or one touch target on a
 // phone. The scroll model counts entries, so paint, pointing and scrolling
 // all go through pitch and entryAt.
-func (list *changeList) pitch() int {
+func (list *changeRows) pitch() int {
 	if list.phone {
 		return ui.PhoneTargetRows
 	}
@@ -282,12 +287,12 @@ func (list *changeList) pitch() int {
 }
 
 // entryAt is the entry at list-local row localY, or -1.
-func (list *changeList) entryAt(localY int) int {
-	if localY < 0 {
+func (list *changeRows) entryAt(localY int) int {
+	if localY < 0 || localY >= list.scroll.Viewport()*list.pitch() {
 		return -1
 	}
 	index := list.scroll.Offset() + localY/list.pitch()
-	if index >= len(list.entries) {
+	if index >= list.scroll.Content() {
 		return -1
 	}
 	return index
@@ -306,7 +311,7 @@ func (list *changeList) anyChecked() bool {
 
 // rowWidth is the width of a row beside the scrollbar. A phone's scroll
 // position stands on the margin, so its rows never move for it.
-func (list *changeList) rowWidth() int {
+func (list *changeRows) rowWidth() int {
 	if list.phone {
 		return list.Bounds().W
 	}
@@ -372,7 +377,7 @@ func (panel *Panel) placeRowActions(width int, actions ...ui.RowButton) []ui.Row
 const minNameCols = 16
 
 // actionsShown reports a row whose actions are on the screen.
-func (list *changeList) actionsShown(index int) bool {
+func (list *changeRows) actionsShown(index int) bool {
 	return index == list.selected || list.hovered && index == list.hover
 }
 
@@ -429,14 +434,14 @@ func (list *changeList) Paint(buf *surface.CellBuffer, originX, originY int, ctx
 }
 
 // AheadScroll implements ui.AheadPainter.
-func (list *changeList) AheadScroll() (*ui.ScrollModel, ui.Rect) {
+func (list *changeRows) AheadScroll() (*ui.ScrollModel, ui.Rect) {
 	r := list.Bounds()
 	return list.scroll, ui.Rect{W: r.W, H: r.H / list.pitch() * list.pitch()}
 }
 
 // AheadReady implements ui.AheadPainter.
-func (list *changeList) AheadReady(row int) bool {
-	return row >= 0 && row < len(list.entries)*list.pitch()
+func (list *changeRows) AheadReady(row int) bool {
+	return row >= 0 && row < list.scroll.Content()*list.pitch()
 }
 
 // PaintAhead implements ui.AheadPainter.
@@ -447,34 +452,40 @@ func (list *changeList) PaintAhead(buf *surface.CellBuffer, first, rows, width i
 	at.Paint(buf, 0, 0, ctx)
 }
 
-// paintPhoneRow draws entry index as a phone row from row y, the way Files
-// draws a file: the large file icon on the margin, the name and its folder,
-// and at the end the Git status, after a check when the file is selected.
-// A section is a phone section title on the row's last line, close to its
-// files. A finger leaves no cursor.
 func (list *changeList) paintPhoneRow(buf *surface.CellBuffer, x, y, width, index int) {
-	tokens := list.owner.tokens
 	item := list.entries[index]
-	bg, muted := tokens.Color(ui.ColorBg), tokens.Color(ui.ColorMuted)
-	buf.FillRect(surface.Rect{X: x, Y: y, W: width, H: ui.PhoneTargetRows}, cell.BlankCell(bg))
 	if item.header {
-		title := ui.DisclosureRow{Y: ui.PhoneTargetRows - 1, W: width, H: 1, Label: sectionTitles[item.section],
-			Count: item.count, Expanded: !list.folded[item.section], Phone: true}
-		title.Paint(buf, x, y, tokens, ui.StateDefault)
+		list.paintHeading(buf, x, y, width, ui.DisclosureRow{Label: sectionTitles[item.section], Count: item.count, Expanded: !list.folded[item.section]})
 		return
 	}
+	list.paintFile(buf, x, y, width, item.change, list.checkbox(item).Checked)
+}
+
+func (list *changeRows) paintHeading(buf *surface.CellBuffer, x, y, width int, title ui.DisclosureRow) {
+	title.Phone = true
+	title.Rect = ui.Rect{Y: ui.PhoneTargetRows - 1, W: width, H: 1}
+	title.Paint(buf, x, y, list.owner.tokens, ui.StateDefault)
+}
+
+// Both lists paint the same touch target, including status and checks.
+func (list *changeRows) paintFile(buf *surface.CellBuffer, x, y, width int, change gitrepo.Change, checked bool) {
+	tokens := list.owner.tokens
+	bg, muted := tokens.Color(ui.ColorBg), tokens.Color(ui.ColorMuted)
 	mid := y + ui.PhoneTargetRows/2
-	name, dir := gitdiff.SplitPath(item.change.Path)
+	name, dir := gitdiff.SplitPath(change.Path)
 	col := x
 	if icon, ink := tokens.FileIcon(name); icon != "" {
 		ui.PaintIcon(buf, col, mid, icon, ink, bg, true, false)
 		col = x + ui.PhoneLabelCol - ui.PhoneMargin
 	}
 	end := x + width
-	code := strings.TrimSpace(item.change.Code)
+	code := strings.TrimSpace(change.Code)
+	if list.owner.allChanges && change.Area == gitrepo.AreaStaged && width >= 16 {
+		code = "Staged " + code
+	}
 	end -= rendering.VisibleWidth(code)
-	buf.WriteString(end, mid, code, tokens.Color(gitdiff.CodeRole(item.change.Code, item.change.Area)), bg, cell.AttrBold)
-	if list.checkbox(item).Checked {
+	buf.WriteString(end, mid, code, tokens.Color(gitdiff.CodeRole(change.Code, change.Area)), bg, cell.AttrBold)
+	if checked {
 		check := ui.CheckIcon.ForFont(tokens.NerdFont())
 		end -= rendering.VisibleWidth(check) + 1
 		buf.WriteString(end, mid, check, tokens.Color(ui.ColorAccent), bg, cell.AttrBold)

@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"math"
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -185,15 +184,18 @@ func (m *App) refreshDrawer() {
 		}
 	}
 	nerdFont := panelchrome.NerdFont(m.Theme)
-	title := filepath.Base(filepath.Clean(m.ws.RootPath()))
-	subtitle := shortWorkspacePath(m.ws.RootPath())
+	title := m.workspaceName()
+	subtitle, counts := shortWorkspacePath(m.ws.RootPath()), ""
 	if m.git.panel != nil {
 		if snapshot := m.git.panel.Snapshot(); snapshot.Branch != "" {
 			subtitle = gitdiff.BranchIcon(nerdFont) + " " + snapshot.Branch
+			if m.phoneChrome() { // else the Git row has them
+				counts, _ = gitChanges(nerdFont, snapshot)
+			}
 		}
 	}
 	projection := navdrawer.Projection{
-		Title: title, Subtitle: subtitle,
+		Title: title, Subtitle: subtitle, Counts: counts,
 		Sections: []navdrawer.Section{{Items: places}, {Items: append(work, session...)}},
 		Pinned:   pinned,
 		Touch:    m.touchViewer(),

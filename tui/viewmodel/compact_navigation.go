@@ -108,9 +108,7 @@ func (m *App) navigationDestinations() []navDestination {
 		git := work("git", "Git", "\ue725", "", m.toggleGitPanel)
 		git.active = m.gitPanelOpen()
 		if m.git.panel != nil {
-			if n := len(m.git.panel.Snapshot().Changes); n > 0 {
-				git.badge = fmt.Sprint(n)
-			}
+			git.badge, _ = gitChanges(panelchrome.NerdFont(m.Theme), m.git.panel.Snapshot())
 		}
 		list = append(list, work("terminal", "Terminal", "\uf120", "", func() tea.Cmd { m.openTerminalPicker(); return nil }), git)
 	}
@@ -364,9 +362,13 @@ func (m *App) phoneTabs() []shellfooter.Segment {
 		tab("Terminal", "terminals", ui.TerminalIcon.ForFont(true), phoneTabTerminal),
 	}
 	if m.git.panel != nil {
-		if n := len(m.git.panel.Snapshot().Changes); n > 0 {
+		// A tab has room for one count. The top of the drawer has all.
+		snapshot := m.git.panel.Snapshot()
+		if n := len(snapshot.Changes); n > 0 {
 			tabs[2].Indicator = strconv.Itoa(n)
 		}
+		_, label := gitChanges(nerdFont, snapshot)
+		tabs[2].Detail = tabs[2].Text + strings.TrimPrefix(label, "Git")
 	}
 	return tabs
 }

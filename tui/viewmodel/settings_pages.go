@@ -223,7 +223,7 @@ func (m *App) settingsTabTooltip(page *settingsui.WorkspaceSettingsSurface) stri
 	case page.Model().Page() == settingsui.PageAccounts:
 		return title + "\nAccounts apply to every workspace."
 	case page.Model().Scope() == setting.ScopeWorkspace && m.ws != nil && m.ws.RootPath() != "":
-		return title + "\nWorkspace: changes apply to " + filepath.Base(m.ws.RootPath()) + " only."
+		return title + "\nWorkspace: changes apply to " + m.workspaceName() + " only."
 	}
 	return title + "\nApplication: changes apply to every workspace."
 }

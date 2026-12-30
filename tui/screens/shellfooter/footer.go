@@ -23,7 +23,8 @@ type Segment struct {
 	// Indicator holds the digits of a count. Text names the full action.
 	Indicator string
 	// Compact is a complete action label for a rail too narrow for Text.
-	// Detail is the unabridged text that action opens.
+	// Detail is the unabridged text: what the action opens, or the name of the
+	// control with all of its counts.
 	Compact, Detail string
 	// Role is the ink for plain text. Pills choose contrasting ink for their fill.
 	Role ui.SemanticColor
@@ -261,7 +262,7 @@ func (s *Screen) layoutDock(ctx ui.LayoutContext, width int) {
 		for i, slot := range ui.PhoneRailSlots(width, h, len(dock)) {
 			segment := dock[i]
 			style := ui.SpanStyle{Surface: s.surface, Tab: true, TabIcon: (width - ui.LargeIconCols) / 2, Active: segment.Active, Attention: segment.Attention,
-				IconAbove: segment.Icon, Badge: segment.Indicator, Tooltip: segment.Text}
+				IconAbove: segment.Icon, Badge: segment.Indicator, Tooltip: cmp.Or(segment.Detail, segment.Text)}
 			s.actions.Place(ctx, slot, segment.Text, segment.Action, segment.TargetID, style)
 		}
 		return
@@ -299,7 +300,7 @@ func (s *Screen) layoutDock(ctx ui.LayoutContext, width int) {
 			}
 			slot := slots[i]
 			style := ui.SpanStyle{Surface: s.surface, Tab: true, TabIcon: icons[i], Active: segment.Active, Attention: segment.Attention,
-				IconAbove: segment.Icon, Badge: segment.Indicator, Tooltip: segment.Text}
+				IconAbove: segment.Icon, Badge: segment.Indicator, Tooltip: cmp.Or(segment.Detail, segment.Text)}
 			s.actions.Place(ctx, ui.Rect{X: x + slot.X, Y: y, W: slot.W, H: h}, segment.Text, segment.Action, segment.TargetID, style)
 		}
 		return
@@ -332,7 +333,7 @@ func (s *Screen) layoutDock(ctx ui.LayoutContext, width int) {
 			ink = ui.ColorAccent
 		}
 		style := ui.SpanStyle{Ink: ink, Surface: s.surface, Active: segment.Active, Attention: segment.Attention,
-			IconAbove: icon, PadLeft: max(0, (w-rendering.VisibleWidth(text))/2), Tooltip: segment.Text}
+			IconAbove: icon, PadLeft: max(0, (w-rendering.VisibleWidth(text))/2), Tooltip: cmp.Or(segment.Detail, segment.Text)}
 		s.actions.Place(ctx, ui.Rect{X: x, Y: y, W: w, H: h}, text, segment.Action, segment.TargetID, style)
 		x += w
 	}

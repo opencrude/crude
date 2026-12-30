@@ -95,6 +95,7 @@ const (
 	ActionContinueOperation = "gitpanel.continue-operation"
 
 	actionBranchSelect   = "gitpanel.branch-select"
+	actionClearChecks    = "gitpanel.clear-checks"
 	actionToggleChecks   = "gitpanel.toggle-checks"
 	actionStageChecked   = "gitpanel.stage-checked"
 	actionUnstageChecked = "gitpanel.unstage-checked"
@@ -1264,6 +1265,12 @@ func (panel *Panel) layoutPhoneCommit(ctx ui.LayoutContext, x, y, w int) int {
 		buttons = append(buttons, panel.generate, panel.edit)
 	}
 	panel.layoutCommitLabel(w, 0, ui.TouchButtonWidth)
+	if panel.allChanges && panel.allList.stagedRoots > 1 && ui.TouchButtonWidth(panel.commitLabel) > w {
+		label := ui.SuccessIcon.Prefix(panel.tokens.NerdFont(), "Commit "+stagedFileCount(panel.allList.stagedFiles))
+		if ui.TouchButtonWidth(label) <= w {
+			panel.commit.SetLabel(label)
+		}
+	}
 	labels := make([]string, len(buttons))
 	for i, button := range buttons {
 		labels[i] = button.Label()
@@ -1286,7 +1293,23 @@ func (panel *Panel) layoutPhoneCommit(ctx ui.LayoutContext, x, y, w int) int {
 // PhoneMenu implements ui.PhoneMenu: the commands of the shown tab that are
 // not part of its content.
 func (panel *Panel) PhoneMenu() []ui.ActionBarButton {
-	if panel.sideWidth > 0 && panel.ChangesVisible() && !panel.allChanges && panel.generate.Bounds().Empty() {
+	if panel.ChangesVisible() && panel.allChanges {
+		items := []ui.ActionBarButton{{Label: panel.edit.Label(), Action: ActionEditMessage, Enabled: !panel.edit.Disabled()}}
+		if panel.allList.stageableFiles > 0 && panel.selectAll.Bounds().Empty() && panel.allList.checkedWorking != panel.allList.stageableFiles {
+			items = append(items, ui.ActionBarButton{Label: "Select all", Action: actionToggleChecks, Enabled: true})
+		}
+		if panel.AnyChecked() {
+			if panel.allList.checkedWorking > 0 && panel.stageSelected.Bounds().Empty() {
+				items = append(items, ui.ActionBarButton{Label: panel.stageLabel(), Action: actionStageChecked, Enabled: !panel.stageSelected.Disabled()})
+			}
+			if panel.allList.checkedIndex > 0 && panel.unstageSelected.Bounds().Empty() {
+				items = append(items, ui.ActionBarButton{Label: panel.unstageSelected.Label(), Action: actionUnstageChecked, Enabled: !panel.unstageSelected.Disabled()})
+			}
+			items = append(items, ui.ActionBarButton{Label: "Clear selection", Action: actionClearChecks, Enabled: true})
+		}
+		return items
+	}
+	if panel.sideWidth > 0 && panel.ChangesVisible() && panel.generate.Bounds().Empty() {
 		action := ActionGenerate
 		if panel.writing {
 			action = ActionStopGenerate
@@ -1476,7 +1499,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		inner := ui.Rect{X: contentX + 1, W: max(0, actionEnd(leftW)-1)}
 		// A phone's dock already puts the panel on the phone margins.
 		selectionX, selectionW := inner.X, inner.W
-		if ctx.Phone() && !panel.allChanges {
+		if ctx.Phone() {
 			selectionX, selectionW = contentX, leftW
 		}
 		selection, selectionRows := panel.selectionLayout(ctx, selectionW)
@@ -1510,7 +1533,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			x := inner.X
 			buttons := []*ui.Button{panel.commit, panel.generate, panel.edit}
 			if panel.allChanges {
-				// Generate and Edit read the open repository only.
+				// Grouped Changes edits the shared draft in the app menu.
 				buttons = buttons[:1]
 			}
 			rest := 0
@@ -1533,7 +1556,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		} else if !side {
 			hide(panel.messageBox)
 		}
-		if height-y > selectionRows {
+		if height-y > selectionRows && (!ctx.Phone() || !panel.allChanges || height-y-selectionRows >= ui.PhoneTargetRows) {
 			for _, item := range selection {
 				r := item.rect
 				r.X += selectionX
@@ -1957,6 +1980,9 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 		panel.focusID(panel.PreferredFocus())
 		result.Invalidate |= ui.InvalidateFocus
 		return result
+	case actionClearChecks:
+		panel.ClearChecks()
+		return result
 	case actionToggleChecks:
 		switch {
 		case panel.ChangesVisible() && panel.allChanges:
@@ -2043,7 +2069,7 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 		}
 		return ui.EventResult{Action: &action}
 	case ActionGenerate:
-		if panel.writing || panel.changeCount() == 0 {
+		if panel.allChanges || panel.writing || panel.changeCount() == 0 {
 			return result
 		}
 		result.Action = &ui.Action{ID: ActionGenerate, Payload: GenerateRequest{Stage: changePaths(panel.changesToStage())}}

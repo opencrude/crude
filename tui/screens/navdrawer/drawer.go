@@ -47,6 +47,7 @@ type Section struct {
 type Projection struct {
 	Title    string // the workspace
 	Subtitle string // its branch or location
+	Counts   string // after Subtitle, which gives way to them
 	// Header, when set, makes the workspace name a touch control: its ID and
 	// label, such as switching to another workspace.
 	Header   Item
@@ -432,7 +433,12 @@ func (s *Screen) paintHeader(buf *surface.CellBuffer, ox, oy, w int, bg cell.Col
 	}
 	buf.WriteString(ox+textX, oy+y, rendering.TruncateVisual(s.projection.Title, textW, "…"), s.tokens.Color(ui.ColorFg), bg, cell.AttrBold)
 	if s.projection.Subtitle != "" {
-		buf.WriteString(ox+textX, oy+y+1, rendering.TruncateVisual(s.projection.Subtitle, textW, "…"), s.tokens.Color(ui.ColorMuted), bg, 0)
+		counts := s.projection.Counts
+		if counts != "" {
+			counts = "  " + counts
+		}
+		note := rendering.TruncateVisual(s.projection.Subtitle, max(0, textW-rendering.VisibleWidth(counts)), "…") + counts
+		buf.WriteString(ox+textX, oy+y+1, rendering.TruncateVisual(note, textW, "…"), s.tokens.Color(ui.ColorMuted), bg, 0)
 		if s.projection.Touch {
 			ui.LeadTitle(buf, ox+textX, oy+y, ox+textX+textW)
 			ui.LeadNote(buf, ox+textX, oy+y+1, ox+textX+textW)

@@ -3,7 +3,6 @@ package viewmodel
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -372,7 +371,7 @@ func (m *App) flushDesktopNotice(msg desktopNoticeSettleMsg, now time.Time) {
 	}
 	top := news[0].kind
 	loud := fresh && (d.lastLoud.IsZero() || now.Sub(d.lastLoud) >= desktopNoticeCooldown || top > d.shownTop)
-	title, body := desktopNoticeText(news, filepath.Base(m.ws.RootPath()))
+	title, body := desktopNoticeText(news, m.workspaceName())
 	d.key = desktopNoticeKey(m.ws.RootPath())
 	d.sink.Show(desktopnotify.Notification{Key: d.key, Title: title, Body: body, Quiet: !loud, Silent: !m.desktopNoticeSettings().SoundOrDefault()})
 	d.shown, d.shownTop, d.target = identities, top, news[0].agentID

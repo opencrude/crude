@@ -229,7 +229,7 @@ func (m *App) handleGitSyncAction(action ui.Action) (tea.Cmd, bool) {
 		return m.continueGitOperation(), true
 	case gitpanel.ActionEditMessage:
 		text, _ := action.Payload.(string)
-		if port, ok := m.ws.(shellport.GitRepositories); ok && text == "" && m.git.panel.Snapshot().RepositoryRoot != "" {
+		if port, ok := m.ws.(shellport.GitRepositories); ok && text == "" && !m.showingGitAllChanges() && m.git.panel.Snapshot().RepositoryRoot != "" {
 			target := gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: m.git.panel.Snapshot().RepositoryRoot, port: port}
 			return m.readGitCommitWorkflow(target, func(ctx context.Context, service shellport.GitService, msg *gitCommitWorkflowMsg) error {
 				msg.seed = true
@@ -373,7 +373,11 @@ func (m *App) continueGitOperation() tea.Cmd {
 
 // gitMessageEditorMsg carries the editor's decision and edited text.
 type gitMessageEditorMsg struct {
-	action, text string
+	window                      *wm.FloatingWindow
+	grouped                     bool
+	workspaceGen, repositoryGen uint64
+	root                        string
+	action, text                string
 }
 
 // openGitMessageEditor shows the full commit message in its own dialog. The
@@ -383,28 +387,47 @@ func (m *App) openGitMessageEditor(text string) {
 		return
 	}
 	tokens := ui.NewTokenSet(m.Theme)
-	body := gitpanel.NewMessageEditor(tokens, text, m.git.panel.Snapshot().Operation == "" && len(m.git.panel.Snapshot().ConflictedPaths()) == 0,
-		func(action, text string) tea.Cmd {
-			return func() tea.Msg { return gitMessageEditorMsg{action: action, text: text} }
-		})
+	snapshot := m.git.panel.Snapshot()
+	scope := gitMessageEditorMsg{grouped: m.showingGitAllChanges(), workspaceGen: m.workspaces.switchGen.Load(),
+		repositoryGen: m.git.repositoryGen, root: snapshot.RepositoryRoot}
+	canCommit := scope.grouped || snapshot.Operation == "" && len(snapshot.ConflictedPaths()) == 0
+	body := gitpanel.NewMessageEditor(tokens, text, canCommit, func(action, text string) tea.Cmd {
+		decision := scope
+		decision.action, decision.text = action, text
+		return func() tea.Msg { return decision }
+	})
 	w, h := min(96, max(40, m.width-6)), min(28, max(10, m.height-4))
-	frame := ui.NewWindowFrameWidget(m.Theme, "git-message-editor/frame", ui.FrameDialog, "Commit message", body, nil, false, w, h)
+	title := "Commit message"
+	if scope.grouped {
+		title = "Commit message for all repositories"
+	}
+	frame := ui.NewWindowFrameWidget(m.Theme, "git-message-editor/frame", ui.FrameDialog, title, body, nil, false, w, h)
 	frame.Host().Focus(gitpanel.MessageEditorID)
 	fw := wm.NewFloatingWindow(string(gitMessageEditorOverlay), "", frame, w, h, wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(false), wm.WithClickOutside(wm.ClickOutsideIgnore))
+	scope.window = fw
 	wm.CenterOnScreen(fw, m.width, m.height)
 	m.overlayHost.Open(gitMessageEditorOverlay, fw, ui.ModalDialogPolicy(), nil)
 }
 
 func (m *App) applyGitMessageEditor(msg gitMessageEditorMsg) tea.Cmd {
-	if m.overlayHost == nil || !m.overlayHost.IsOpen(gitMessageEditorOverlay) {
+	if m.overlayHost == nil || msg.window == nil || m.overlayHost.Window(gitMessageEditorOverlay) != msg.window {
 		return nil
 	}
 	m.overlayHost.Close(gitMessageEditorOverlay)
-	if m.git.panel == nil || msg.action == gitpanel.ActionMessageCancel {
+	if m.git.panel == nil || msg.workspaceGen != m.workspaces.switchGen.Load() || msg.action == gitpanel.ActionMessageCancel {
+		return nil
+	}
+	if msg.grouped != m.showingGitAllChanges() || m.git.repositoryGen != msg.repositoryGen ||
+		!msg.grouped && msg.root != m.git.panel.Snapshot().RepositoryRoot {
+		m.gitRefused("Could not apply the message", errors.New("the repository changed. Open the message again"))
 		return nil
 	}
 	m.git.panel.SetMessage(msg.text)
 	if msg.action != gitpanel.ActionMessageCommit {
+		return nil
+	}
+	if msg.grouped {
+		m.commitGitRepositories(msg.text)
 		return nil
 	}
 	request, err := m.gitCommitRequest()

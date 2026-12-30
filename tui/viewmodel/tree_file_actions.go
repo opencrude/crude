@@ -118,7 +118,7 @@ func (m *App) treeTargetDir(path string) string {
 func (m *App) treeRel(path string) string {
 	rel, err := filepath.Rel(m.ws.RootPath(), path)
 	if err != nil || rel == "." {
-		return filepath.Base(m.ws.RootPath())
+		return m.workspaceName()
 	}
 	return filepath.ToSlash(rel)
 }
