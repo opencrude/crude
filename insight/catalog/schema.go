@@ -67,10 +67,17 @@ type LanguageRecord struct {
 	// preferred. Grammar names a syntax grammar; Crude uses it only when it
 	// links a grammar of that name. Formatter reads the document on stdin
 	// and writes the formatted text on stdout.
-	CommentTokens []string         `json:"comment_tokens,omitempty"`
-	BlockComment  *BlockComment    `json:"block_comment,omitempty"`
-	Grammar       string           `json:"grammar,omitempty"`
-	Formatter     *FormatterRecord `json:"formatter,omitempty"`
+	CommentTokens []string      `json:"comment_tokens,omitempty"`
+	BlockComment  *BlockComment `json:"block_comment,omitempty"`
+	Grammar       string        `json:"grammar,omitempty"`
+	// Places names the linked grammar that finds the parts of a document with
+	// other comment marks, such as the script of a page, when Crude does not
+	// link the grammar of the language itself. "markdown" reads code fences.
+	// FrontMatter is the language of the lines between two "---" lines at the
+	// top of a document.
+	Places      string           `json:"places,omitempty"`
+	FrontMatter string           `json:"front_matter,omitempty"`
+	Formatter   *FormatterRecord `json:"formatter,omitempty"`
 	// OffSide marks a language whose blocks end by dedent, not by a closing
 	// token (VS Code language configuration folding.offSide). Indent guides
 	// then give a blank line before a dedent the depth of the line below.
@@ -326,6 +333,11 @@ func validateLanguage(language LanguageRecord) error {
 	}
 	if language.Grammar != "" && !idPattern.MatchString(language.Grammar) {
 		return fmt.Errorf("%w: language %s grammar %q", errInvalidInput, language.ID, language.Grammar)
+	}
+	for _, id := range []string{language.Places, language.FrontMatter} {
+		if id != "" && !idPattern.MatchString(id) {
+			return fmt.Errorf("%w: language %s places %q", errInvalidInput, language.ID, id)
+		}
 	}
 	if f := language.Formatter; f != nil {
 		if strings.TrimSpace(f.Command) == "" || strings.ContainsAny(f.Command, "\x00\r\n") {

@@ -144,7 +144,10 @@
         "end": "-->"
       },
       "grammar": "astro",
+      "places": "html",
+      "front_matter": "typescript",
       "sources": [
+        "crude-authored",
         "helix",
         "linguist"
       ]
@@ -456,8 +459,14 @@
         "composer.json",
         "index.php"
       ],
+      "block_comment": {
+        "start": "{{--",
+        "end": "--}}"
+      },
       "grammar": "blade",
+      "places": "html",
       "sources": [
+        "crude-authored",
         "helix",
         "linguist"
       ]
@@ -1853,7 +1862,9 @@
         "end": "-->"
       },
       "grammar": "eex",
+      "places": "html",
       "sources": [
+        "crude-authored",
         "helix"
       ]
     },
@@ -1901,7 +1912,9 @@
         "end": "-->"
       },
       "grammar": "embedded-template",
+      "places": "html",
       "sources": [
+        "crude-authored",
         "helix",
         "linguist"
       ]
@@ -2075,7 +2088,9 @@
         "end": "-->"
       },
       "grammar": "embedded-template",
+      "places": "html",
       "sources": [
+        "crude-authored",
         "helix",
         "linguist"
       ]
@@ -2926,15 +2941,13 @@
       "servers": [
         "gopls"
       ],
-      "comment_tokens": [
-        "//"
-      ],
       "block_comment": {
-        "start": "/*",
-        "end": "*/"
+        "start": "{{/*",
+        "end": "*/}}"
       },
       "grammar": "gotmpl",
       "sources": [
+        "crude-authored",
         "helix",
         "linguist"
       ]
@@ -3272,8 +3285,16 @@
       "servers": [
         "hdls"
       ],
+      "comment_tokens": [
+        "//"
+      ],
+      "block_comment": {
+        "start": "/*",
+        "end": "*/"
+      },
       "grammar": "hdl",
       "sources": [
+        "crude-authored",
         "helix"
       ]
     },
@@ -3300,7 +3321,9 @@
         "end": "-->"
       },
       "grammar": "heex",
+      "places": "html",
       "sources": [
+        "crude-authored",
         "helix",
         "linguist"
       ]
@@ -4621,8 +4644,12 @@
         "Kconfig.*"
       ],
       "lsp_language_id": "kconfig",
+      "comment_tokens": [
+        "#"
+      ],
       "grammar": "kconfig",
       "sources": [
+        "crude-authored",
         "helix"
       ]
     },
@@ -4880,6 +4907,9 @@
       "lsp_language_id": "less",
       "servers": [
         "vscode-css-language-server"
+      ],
+      "comment_tokens": [
+        "//"
       ],
       "block_comment": {
         "start": "/*",
@@ -5195,6 +5225,8 @@
         "end": "-->"
       },
       "grammar": "markdown",
+      "places": "markdown",
+      "front_matter": "yaml",
       "off_side": true,
       "preview": "markdown",
       "folding_markers": {
@@ -5873,8 +5905,12 @@
         ".org"
       ],
       "lsp_language_id": "org",
+      "comment_tokens": [
+        "#"
+      ],
       "grammar": "org",
       "sources": [
+        "crude-authored",
         "helix",
         "linguist"
       ]
@@ -6066,7 +6102,7 @@
         "//"
       ],
       "block_comment": {
-        "start": "/**",
+        "start": "/*",
         "end": "*/"
       },
       "grammar": "php",
@@ -6213,8 +6249,12 @@
         "constraints.txt"
       ],
       "lsp_language_id": "pip-requirements",
+      "comment_tokens": [
+        "#"
+      ],
       "grammar": "requirements",
       "sources": [
+        "crude-authored",
         "helix",
         "linguist"
       ]
@@ -6752,6 +6792,8 @@
         "end": "-->"
       },
       "grammar": "markdown",
+      "places": "markdown",
+      "front_matter": "yaml",
       "preview": "markdown",
       "sources": [
         "crude-authored",
@@ -6966,6 +7008,8 @@
         "end": "-->"
       },
       "grammar": "markdown",
+      "places": "markdown",
+      "front_matter": "yaml",
       "preview": "markdown",
       "sources": [
         "crude-authored",
@@ -7385,6 +7429,9 @@
       "lsp_language_id": "scss",
       "servers": [
         "vscode-css-language-server"
+      ],
+      "comment_tokens": [
+        "//"
       ],
       "block_comment": {
         "start": "/*",
@@ -7893,7 +7940,9 @@
         "end": "-->"
       },
       "grammar": "svelte",
+      "places": "html",
       "sources": [
+        "crude-authored",
         "helix",
         "linguist"
       ]
@@ -9190,7 +9239,9 @@
         "end": "-->"
       },
       "grammar": "vue",
+      "places": "html",
       "sources": [
+        "crude-authored",
         "helix",
         "linguist"
       ]
@@ -9405,8 +9456,16 @@
         ".wren"
       ],
       "lsp_language_id": "wren",
+      "comment_tokens": [
+        "//"
+      ],
+      "block_comment": {
+        "start": "/*",
+        "end": "*/"
+      },
       "grammar": "wren",
       "sources": [
+        "crude-authored",
         "helix",
         "linguist"
       ]

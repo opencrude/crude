@@ -33,6 +33,8 @@ type syntaxDocument struct {
 	text       string
 	lines      []int
 	spans      []syntaxSpan
+	places     []syntaxdata.Place
+	styles     []syntaxdata.PlaceStyle
 }
 
 type syntaxLine struct {
@@ -63,6 +65,9 @@ type SyntaxReadyMsg struct {
 func (msg SyntaxReadyMsg) Apply() {
 	if msg.editor != nil && msg.editor.syntaxJob == msg.job {
 		msg.editor.finishSyntax()
+	}
+	if msg.editor != nil {
+		msg.editor.runPendingComment()
 	}
 }
 
@@ -239,7 +244,8 @@ func (e *Editor) startSyntax() {
 	}
 	language, native := e.nativeLanguage()
 	e.syntaxPlain = !native && e.chromaLexer == lexers.Fallback
-	if e.syntaxPlain {
+	parts, _ := e.catalogLanguage()
+	if e.syntaxPlain && !syntax.HasPlaces(parts) {
 		return
 	}
 	// Canonical native syntax comes only from the core. Shell workers handle
@@ -276,6 +282,10 @@ func (e *Editor) startSyntax() {
 			job.document, job.err = nativeSyntax(work, language, snapshot)
 		} else {
 			job.document, job.err = lexSyntax(work, lexer, snapshot)
+			if job.err == nil && syntax.HasPlaces(parts) {
+				// Colors do not depend on the places.
+				job.document.places, job.document.styles, _ = syntax.DocumentPlaces(work, parts, []byte(job.document.text))
+			}
 		}
 	}()
 }
@@ -302,6 +312,7 @@ func (e *Editor) finishSyntax() {
 		e.syntaxDocument = nil
 		return
 	}
+	e.installPlaces(job.document.places, job.document.styles)
 	e.eachView(func(v *Editor) {
 		if v == e || !v.open || v.Revision() != job.revision || v.canonicalInk != nil ||
 			v.syntaxBuffer == v.buf && v.syntaxRevision == job.revision && v.syntaxDocument != nil {
@@ -365,7 +376,7 @@ func lexSyntax(ctx context.Context, lexer chroma.Lexer, source textSnapshot) (do
 	if err != nil {
 		return nil, err
 	}
-	if lexer.Config().Name == "plaintext" {
+	if plainLexer(lexer) {
 		// Chroma's plain-text rules only emit Text. Use one span without
 		// running its regex engine for every line. Keep the bracket index.
 		if len(document.text) != 0 {
@@ -438,6 +449,7 @@ func nativeSyntax(ctx context.Context, language syntaxdata.LanguageID, source te
 		return nil, err
 	}
 	document.selections, document.brackets = result.Selections, result.Brackets
+	document.places, document.styles = result.Places, result.PlaceStyles
 	document.spans = make([]syntaxSpan, len(result.Spans))
 	for i, span := range result.Spans {
 		document.spans[i] = syntaxSpan{end: int(span.End), kind: rendering.SyntaxToken(span.Kind)}

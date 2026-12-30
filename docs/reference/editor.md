@@ -1103,8 +1103,25 @@ These limits are not evidence of VS Code or JetBrains parity.
   skips open documents because their live text belongs to the editor, captures
   one Local History safety snapshot before writing and reports the changed and
   skipped counts. A project above the 200-file or 16 MiB review bound asks for
-  individual formatting instead of applying a partial result. Toggle comment
-  uses the language's first catalog line comment token.
+  individual formatting instead of applying a partial result.
+- **Toggle comment uses the marks of the place, not of the file**
+  (`tui/editor/comment_toggle.go`). Between two JSX tags the marks are
+  `{/* */}`, because `//` is text there. In an attribute or in braces they are
+  `//` again. A script in a page has the marks of JavaScript, a style those of
+  CSS, and a Markdown code fence those of its language. The first selected text
+  decides. The [syntax worker finds the
+  places](native-syntax.md#places-with-other-comment-marks); the key press
+  never parses. After an edit the known places move with the text. Before the
+  first read of a file, the command waits for it. A second press or an edit
+  cancels the wait.
+  - Line marks go in at the smallest indentation of the lines, so nested code
+    keeps its shape. When tabs and spaces differ, each line keeps its own.
+  - A place without line marks gets one pair around all the lines. Comment
+    marks inside get a backslash (`*/` becomes `*\/`), so they cannot end the
+    new comment.
+  - The second press gives back the exact source. A caret inside a longer
+    comment removes that comment. Lines that each have a pair lose all pairs.
+  - A language without comments, such as JSON, says so.
 - Save acknowledgements identify an exact buffer revision. Newer text remains
   dirty. Exact watcher reconciliation replaces time-based self-event suppression;
   known external changes fail closed and preserve both local and disk content.

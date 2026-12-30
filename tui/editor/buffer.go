@@ -55,6 +55,7 @@ type PieceTable struct {
 	// Listeners never mutate recursively or replace mutationObserver.
 	editOwner        *Editor
 	interactionViews map[*Editor]struct{}
+	places           codePlaces
 	// views are the linked editors showing this table, primary first; empty
 	// when one editor shows it. linkActor is the view that transforms its own
 	// anchors for the mutation in progress. See linked_view.go.
@@ -143,6 +144,7 @@ func (pt *PieceTable) ReplaceAll(text string) {
 	pt.pieces = []piece{{buffer: originalBuffer, start: 0, length: len(text)}}
 	pt.revision++
 	pt.invalidateCache()
+	pt.places = codePlaces{}
 	pt.resetLinked(linked)
 	for view := range pt.interactionViews {
 		view.clearSecondary()
@@ -407,6 +409,7 @@ func (pt *PieceTable) applyOffsets(edits []document.Edit) ([]document.Edit, erro
 	pt.invalidateCache()
 	pt.remapLinked(linked, changed)
 	pt.remapCarets(changed)
+	pt.places.remap(changed)
 	for _, c := range slices.Backward(changed) {
 		pt.observeMutation(c)
 	}

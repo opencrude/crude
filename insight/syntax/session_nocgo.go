@@ -44,3 +44,9 @@ func CompleteTagSlash(context.Context, syntaxdata.LanguageID, []byte, int) (stri
 func TagNameMate(context.Context, syntaxdata.LanguageID, []byte, int, int) (TagRange, TagRange, bool, error) {
 	return TagRange{}, TagRange{}, false, ErrNoParser
 }
+
+// parse needs a parser. Such a document has the comment marks of its language
+// everywhere.
+func (s *placeSet) parse(context.Context, syntaxdata.LanguageID, []byte, []struct{}, uint8) error {
+	return ErrNoParser
+}

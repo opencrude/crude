@@ -60,6 +60,21 @@ type Identity struct {
 	Runtime     string
 }
 
+// Place is a part of a document with other comment marks than the document: a
+// script in a page, or the text between two JSX tags. Places do not overlap
+// and follow the source. Style is an index in the styles of the result.
+type Place struct {
+	Start, End uint32
+	Style      uint8
+}
+
+// PlaceStyle says how to write a comment in a place: as Language does, or
+// between Open and Close when they are set.
+type PlaceStyle struct {
+	Language    string
+	Open, Close string
+}
+
 // Result contains no native handles. Its slices belong to the recipient.
 // Syntax problems are not compiler diagnostics or project coverage.
 type Result struct {
@@ -72,4 +87,6 @@ type Result struct {
 	Problems           []Problem
 	ProblemsTruncated  bool
 	HasError           bool
+	Places             []Place
+	PlaceStyles        []PlaceStyle
 }

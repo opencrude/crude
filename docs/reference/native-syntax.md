@@ -140,6 +140,24 @@ embedded expression can mask a string. The binding evaluates text predicates.
 Patterns with local-scope or editor-specific predicates do not apply unless
 the binding evaluates those predicates.
 
+### Places with other comment marks
+
+`insight/syntax/places.go` finds the parts of a document that have other
+comment marks than the document. The queries in `queries/places/` name them:
+`@content` for a part from its first byte, `@place` for a part inside a node
+and `@code` for a return to the language of the grammar. `#set!` names the
+language or the two marks, and `parse` reads the part again with the grammar of
+its language, for a script in a PHP page. `Result.Places` holds the innermost
+part at each byte.
+
+Some languages have no linked grammar, such as Vue, Svelte, Astro and Blade.
+Their catalog field `places` names the grammar that reads their page
+(`"markdown"` reads code fences), and `front_matter` names the language between
+the first two `---` lines. Add a language with data, never with code.
+`TestPlacesNameLinkedGrammarsAndKnownLanguages` checks each name, and
+`TestToggleCommentTwiceGivesTheSourceBackInEveryLanguage` checks the marks of
+every catalog language.
+
 The editor's [language picker](editor.md#file-language) includes bundled
 lexical highlighters independently of this native grammar registry. A
 lexical choice does not fall back to the file name's native grammar.

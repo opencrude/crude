@@ -36,7 +36,7 @@ func TestLanguageChoiceHighlightsTheFileInEveryView(t *testing.T) {
 		t.Fatalf("a text file starts as %q (choice %q)", e.LanguageName(), e.LanguageChoice())
 	}
 	plain := lineColors(t, e, "def main():", 11)
-	if line, _, _ := e.commentTokens(); line == "#" {
+	if line := e.commentStyleAt(0).line; slices.Contains(line, "#") {
 		t.Fatal("a text file already comments with #")
 	}
 
@@ -52,7 +52,7 @@ func TestLanguageChoiceHighlightsTheFileInEveryView(t *testing.T) {
 	if python[0] == "" || slices.Equal(python, plain) {
 		t.Fatalf("the Python choice did not color the keyword: %q", python)
 	}
-	if line, _, _ := e.commentTokens(); line != "#" {
+	if line := e.commentStyleAt(0).line; !slices.Equal(line, []string{"#"}) {
 		t.Fatalf("Python comments with %q", line)
 	}
 

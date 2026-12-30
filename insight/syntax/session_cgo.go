@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crude/types/syntaxdata"
+	"errors"
 	"fmt"
 	"runtime"
 	"unicode/utf8"
@@ -19,6 +20,7 @@ import (
 type Session struct {
 	parser   *ts.Parser
 	query    *ts.Query
+	places   *placeQuery
 	tree     *ts.Tree
 	text     []byte
 	revision uint64
@@ -41,7 +43,13 @@ func New(id syntaxdata.LanguageID) (*Session, error) {
 		parser.Close()
 		return nil, fmt.Errorf("syntax highlight query: %w", *queryErr)
 	}
-	return &Session{parser: parser, query: query, identity: g.identity}, nil
+	places, err := newPlaceQuery(g)
+	if err != nil {
+		query.Close()
+		parser.Close()
+		return nil, err
+	}
+	return &Session{parser: parser, query: query, places: places, identity: g.identity}, nil
 }
 
 // Close releases the native parser.
@@ -51,8 +59,9 @@ func (s *Session) Close() {
 	}
 	s.tree.Close()
 	s.query.Close()
+	s.places.close()
 	s.parser.Close()
-	s.tree, s.query, s.parser, s.text = nil, nil, nil, nil
+	s.tree, s.query, s.places, s.parser, s.text = nil, nil, nil, nil, nil
 }
 
 // Parse accepts a complete immutable source revision. It owns a copy and edits
@@ -86,6 +95,49 @@ func (s *Session) Parse(ctx context.Context, revision uint64, source []byte) (re
 			old.Edit(&edit)
 		}
 	}
+	tree, err := s.parseTree(ctx, text, old)
+	if err != nil {
+		return syntaxdata.Result{}, err
+	}
+	accepted := false
+	defer func() {
+		if !accepted {
+			tree.Close()
+			s.parser.Reset()
+		}
+	}()
+	root := tree.RootNode()
+	result = syntaxdata.Result{Revision: revision, Identity: s.identity, HasError: root.HasError()}
+	result.Spans, err = s.highlights(ctx, root, text)
+	if err != nil {
+		return syntaxdata.Result{}, err
+	}
+	if err = s.structure(ctx, root, text, &result); err != nil {
+		return syntaxdata.Result{}, err
+	}
+	// Colors do not depend on the places. A document beyond their limits has
+	// the comment marks of its language everywhere.
+	if err = s.placesOf(ctx, root, text, &result); err != nil && !errors.Is(err, ErrLimit) {
+		return syntaxdata.Result{}, err
+	}
+	if result.HasError {
+		result.Problems, result.ProblemsTruncated, err = syntaxProblems(ctx, root)
+		if err != nil {
+			return syntaxdata.Result{}, err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return syntaxdata.Result{}, err
+	}
+	s.tree.Close()
+	s.tree, s.text, s.revision = tree, text, revision
+	accepted = true
+	return result, nil
+}
+
+// parseTree parses text within the time and memory limits. old is the edited
+// tree of the text before, or nil.
+func (s *Session) parseTree(ctx context.Context, text []byte, old *ts.Tree) (*ts.Tree, error) {
 	// The parser follows several readings of a text that fits none of them. A
 	// strange file of 100 KB took gigabytes in the seconds that it has.
 	runtime.LockOSThread()
@@ -104,42 +156,14 @@ func (s *Session) Parse(ctx context.Context, revision uint64, source []byte) (re
 	if tree == nil {
 		s.parser.Reset()
 		if excess {
-			return syntaxdata.Result{}, fmt.Errorf("%w: native parse memory budget", ErrLimit)
+			return nil, fmt.Errorf("%w: native parse memory budget", ErrLimit)
 		}
 		if err := ctx.Err(); err != nil {
-			return syntaxdata.Result{}, err
+			return nil, err
 		}
-		return syntaxdata.Result{}, fmt.Errorf("native syntax parse returned no tree")
+		return nil, fmt.Errorf("native syntax parse returned no tree")
 	}
-	accepted := false
-	defer func() {
-		if !accepted {
-			tree.Close()
-			s.parser.Reset()
-		}
-	}()
-	root := tree.RootNode()
-	result = syntaxdata.Result{Revision: revision, Identity: s.identity, HasError: root.HasError()}
-	result.Spans, err = s.highlights(ctx, root, text)
-	if err != nil {
-		return syntaxdata.Result{}, err
-	}
-	if err = s.structure(ctx, root, text, &result); err != nil {
-		return syntaxdata.Result{}, err
-	}
-	if result.HasError {
-		result.Problems, result.ProblemsTruncated, err = syntaxProblems(ctx, root)
-		if err != nil {
-			return syntaxdata.Result{}, err
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return syntaxdata.Result{}, err
-	}
-	s.tree.Close()
-	s.tree, s.text, s.revision = tree, text, revision
-	accepted = true
-	return result, nil
+	return tree, nil
 }
 
 func (s *Session) highlights(ctx context.Context, root *ts.Node, text []byte) ([]syntaxdata.Span, error) {

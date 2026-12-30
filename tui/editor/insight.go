@@ -32,6 +32,8 @@ func (e *Editor) installDocumentInsight(view insight.DocumentInsight) bool {
 	// Do not cancel an optimistic source job or clear mapped decorations when
 	// the independent canonical topic overtakes its text/receipt. The first
 	// exact-revision projection below performs that handoff.
+	e.installCanonicalPlaces()
+	e.runPendingComment()
 	return true
 }
 
@@ -84,6 +86,7 @@ func (e *Editor) ensureCanonicalColors(fromLine, toLine int) {
 		clear(e.chromaLineCache)
 		e.syntaxBuffer, e.syntaxRevision = e.buf, e.buf.Revision()
 		e.canonicalInk = view
+		e.installCanonicalPlaces()
 	}
 	if e.syntaxBuffer != e.buf || e.syntaxRevision != e.buf.Revision() {
 		e.invalidateEditedSyntax()

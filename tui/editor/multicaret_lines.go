@@ -79,7 +79,7 @@ func (e *Editor) applyNativeLineAction(id ui.ActionID) error {
 	spans := e.selectionSpans()
 	groups := e.selectedLineGroups(id == "edit.joinLines", id == "edit.moveLineUp" || id == "edit.moveLineDown")
 	if id == "edit.toggleComment" {
-		return e.applyCommentLines(groups, spans)
+		return e.toggleComment(groups, spans)
 	}
 	if id == "edit.moveLineUp" || id == "edit.moveLineDown" {
 		return e.applyMovedLines(groups, spans, id == "edit.moveLineDown")
@@ -219,86 +219,5 @@ func (e *Editor) applyMovedLines(groups []selectedLines, spans []selectionSpan, 
 			}
 		}
 		return SourceSelection{e.buf.positionToOffset(e.buf.snapPosition(start)), e.buf.positionToOffset(e.buf.snapPosition(end))}
-	})
-}
-func (e *Editor) applyCommentLines(groups []selectedLines, selections []selectionSpan) error {
-	prefix, start, end := e.commentTokens()
-	if prefix == "" && (start == "" || end == "") {
-		return nil
-	}
-	type commentLine struct {
-		at, tail int
-		body     string
-		wrapped  bool
-	}
-	var lines, blanks []commentLine
-	all := true
-	for _, g := range groups {
-		for line := g.first; line <= g.last; line++ {
-			raw := e.LineText(line)
-			head := len(leadingWhitespace(raw))
-			tail := len(strings.TrimRight(raw, " \t"))
-			off := e.buf.positionToOffset(Position{Line: line})
-			if tail <= head {
-				blanks = append(blanks, commentLine{at: off + head, tail: off + head})
-				continue
-			}
-			body := raw[head:tail]
-			if prefix != "" && strings.HasPrefix(raw[head:], prefix+" ") {
-				body = raw[head:] // "// " on an empty line removes its space too.
-			}
-			wrapped := strings.HasPrefix(body, prefix)
-			if prefix == "" {
-				wrapped = len(body) >= len(start)+len(end) && strings.HasPrefix(body, start) && strings.HasSuffix(body, end)
-				if !wrapped && (strings.Contains(body, start) || strings.Contains(body, end)) {
-					return nil
-				}
-			}
-			lines = append(lines, commentLine{off + head, off + tail, body, wrapped})
-			all = all && wrapped
-		}
-	}
-	// Blank lines between code stay blank. When only blank lines are selected,
-	// as with a caret on an empty line, they are what the user comments.
-	if len(lines) == 0 {
-		lines, all = blanks, false
-	}
-	var edits []document.Edit
-	heads := map[int]int{}
-	for _, line := range lines {
-		if prefix != "" {
-			if all {
-				remove := prefix
-				if strings.HasPrefix(line.body, prefix+" ") {
-					remove += " "
-				}
-				edits = append(edits, document.Edit{Start: line.at, End: line.at + len(remove)})
-			} else {
-				ins := prefix + " "
-				edits = append(edits, document.Edit{Start: line.at, End: line.at, Text: ins})
-				heads[line.at] = len(ins)
-			}
-		} else if all {
-			head, tail := start, end
-			inner := line.body[len(start) : len(line.body)-len(end)]
-			if strings.HasPrefix(inner, " ") {
-				head += " "
-			}
-			if len(inner) > 1 && strings.HasSuffix(inner, " ") {
-				tail = " " + tail
-			}
-			edits = append(edits, document.Edit{Start: line.at, End: line.at + len(head)}, document.Edit{Start: line.tail - len(tail), End: line.tail})
-		} else if line.at == line.tail {
-			// One insertion keeps both delimiters in order on an empty line.
-			edits = append(edits, document.Edit{Start: line.at, End: line.at, Text: start + "  " + end})
-			heads[line.at] = len(start) + 1
-		} else if !line.wrapped {
-			edits = append(edits, document.Edit{Start: line.at, End: line.at, Text: start + " "}, document.Edit{Start: line.tail, End: line.tail, Text: " " + end})
-			heads[line.at] = len(start) + 1
-		}
-	}
-	return e.applyMappedCaretEdits(edits, selections, func(s selectionSpan) SourceSelection {
-		shift := func(off int) int { return remapLinkedOffset(off, edits) + heads[off] }
-		return SourceSelection{shift(s.Anchor), shift(s.Cursor)}
 	})
 }

@@ -17,6 +17,67 @@
     }
   ],
   "languages": {
+    "vue": {
+      "note": "Places: the page is HTML, so its scripts and styles have the comment marks of JavaScript and CSS.",
+      "places": "html"
+    },
+    "svelte": {
+      "note": "Places: the page is HTML, so its scripts and styles have the comment marks of JavaScript and CSS.",
+      "places": "html"
+    },
+    "erb": {
+      "note": "Places: the page is HTML, so its scripts and styles have the comment marks of JavaScript and CSS.",
+      "places": "html"
+    },
+    "ejs": {
+      "note": "Places: the page is HTML, so its scripts and styles have the comment marks of JavaScript and CSS.",
+      "places": "html"
+    },
+    "eex": {
+      "note": "Places: the page is HTML, so its scripts and styles have the comment marks of JavaScript and CSS.",
+      "places": "html"
+    },
+    "heex": {
+      "note": "Places: the page is HTML, so its scripts and styles have the comment marks of JavaScript and CSS.",
+      "places": "html"
+    },
+    "astro": {
+      "note": "Places: the page is HTML, so its scripts and styles have the comment marks of JavaScript and CSS. The code between the first two --- lines is TypeScript.",
+      "places": "html",
+      "front_matter": "typescript"
+    },
+    "blade": {
+      "note": "Comment marks: Blade comments are {{-- --}}; the pinned Helix entry has none. Places: the page is HTML, so its scripts and styles have the comment marks of JavaScript and CSS.",
+      "block_comment": {"start": "{{--", "end": "--}}"},
+      "places": "html"
+    },
+    "gotmpl": {
+      "note": "Comment marks: a Go template comment is {{/* */}}. The pinned Helix entry has the marks of Go, which a template shows as text.",
+      "comment_tokens": [],
+      "block_comment": {"start": "{{/*", "end": "*/}}"}
+    },
+    "kconfig": {
+      "note": "Comment marks: the pinned Helix entry has none.",
+      "comment_tokens": ["#"]
+    },
+    "pip-requirements": {
+      "note": "Comment marks: the pinned Helix entry has none.",
+      "comment_tokens": ["#"]
+    },
+    "org": {
+      "note": "Comment marks: the pinned Helix entry has none.",
+      "comment_tokens": ["#"]
+    },
+    "wren": {
+      "note": "Comment marks: the pinned Helix entry has none.",
+      "comment_tokens": ["//"],
+      "block_comment": {"start": "/*", "end": "*/"}
+    },
+    "hdl": {
+      "note": "Comment marks: the pinned Helix entry has none.",
+      "comment_tokens": ["//"],
+      "block_comment": {"start": "/*", "end": "*/"}
+    },
     "matlab": {
       "note": "Name MATLAB files and retain MATLAB as the path-only choice for .m. The separate Objective-C entry requires source evidence.",
       "name": "MATLAB",
@@ -1159,7 +1220,9 @@
       }
     },
     "markdown": {
-      "note": "Blocks end by dedent: VS Code's built-in language configuration sets folding.offSide (microsoft/vscode extensions/markdown-basics/language-configuration.json at 0b25cc730fb3ae93e9a3d113634217fe28e4bafd, MIT). Indent guides use it for blank lines before a dedent. Region markers: VS Code's built-in language configuration folding.markers (microsoft/vscode extensions/markdown-basics/language-configuration.json at 0b25cc730fb3ae93e9a3d113634217fe28e4bafd, MIT). Folding uses them for regions that ignore indentation.",
+      "note": "Blocks end by dedent: VS Code's built-in language configuration sets folding.offSide (microsoft/vscode extensions/markdown-basics/language-configuration.json at 0b25cc730fb3ae93e9a3d113634217fe28e4bafd, MIT). Indent guides use it for blank lines before a dedent. Region markers: VS Code's built-in language configuration folding.markers (microsoft/vscode extensions/markdown-basics/language-configuration.json at 0b25cc730fb3ae93e9a3d113634217fe28e4bafd, MIT). Folding uses them for regions that ignore indentation. Places: code fences and front matter have the comment marks of their own language.",
+      "places": "markdown",
+      "front_matter": "yaml",
       "preview": "markdown",
       "off_side": true,
       "folding_markers": {
@@ -1168,11 +1231,15 @@
       }
     },
     "quarto": {
-      "note": "Offer the Markdown preview for document text. Do not run its executable blocks.",
+      "note": "Offer the Markdown preview for document text. Do not run its executable blocks. Places: code fences and front matter have the comment marks of their own language.",
+      "places": "markdown",
+      "front_matter": "yaml",
       "preview": "markdown"
     },
     "rmarkdown": {
-      "note": "Offer the Markdown preview for document text. Do not run its executable blocks.",
+      "note": "Offer the Markdown preview for document text. Do not run its executable blocks. Places: code fences and front matter have the comment marks of their own language.",
+      "places": "markdown",
+      "front_matter": "yaml",
       "preview": "markdown"
     },
     "typst": {
@@ -1449,7 +1516,8 @@
       }
     },
     "less": {
-      "note": "Smart Enter and indentation: brackets, onEnterRules and indentationRules copied without pattern rewrites from microsoft/vscode extensions/less/language-configuration.json at 0b25cc730fb3ae93e9a3d113634217fe28e4bafd (MIT; SHA-256 16155c43d25fdd0adc795a9acf2d8dd0f1614fa47324e3c7c76bfd96a7077308).",
+      "note": "Smart Enter and indentation: brackets, onEnterRules and indentationRules copied without pattern rewrites from microsoft/vscode extensions/less/language-configuration.json at 0b25cc730fb3ae93e9a3d113634217fe28e4bafd (MIT; SHA-256 16155c43d25fdd0adc795a9acf2d8dd0f1614fa47324e3c7c76bfd96a7077308). Comment marks: Less reads // and /* */; the pinned Helix entry has only the block.",
+      "comment_tokens": ["//"],
       "editing": {
         "brackets": [
           [
@@ -1490,7 +1558,8 @@
       }
     },
     "php": {
-      "note": "Smart Enter and indentation: brackets, onEnterRules and indentationRules copied without pattern rewrites from microsoft/vscode extensions/php/language-configuration.json at 0b25cc730fb3ae93e9a3d113634217fe28e4bafd (MIT; SHA-256 1af320109beafeb17278cc833f607c6972227262686e54ae3f17b1d07660b837).",
+      "note": "Smart Enter and indentation: brackets, onEnterRules and indentationRules copied without pattern rewrites from microsoft/vscode extensions/php/language-configuration.json at 0b25cc730fb3ae93e9a3d113634217fe28e4bafd (MIT; SHA-256 1af320109beafeb17278cc833f607c6972227262686e54ae3f17b1d07660b837). Comment marks: /* */ is the plain block comment; the pinned Helix entry starts with the documentation form.",
+      "block_comment": {"start": "/*", "end": "*/"},
       "editing": {
         "brackets": [
           [
@@ -1623,7 +1692,8 @@
       }
     },
     "scss": {
-      "note": "Smart Enter and indentation: brackets, onEnterRules and indentationRules copied without pattern rewrites from microsoft/vscode extensions/scss/language-configuration.json at 0b25cc730fb3ae93e9a3d113634217fe28e4bafd (MIT; SHA-256 331e9831399a151d4b56a742da77f883d61c0cbf1c9a9a6dc4d670346f294feb).",
+      "note": "Smart Enter and indentation: brackets, onEnterRules and indentationRules copied without pattern rewrites from microsoft/vscode extensions/scss/language-configuration.json at 0b25cc730fb3ae93e9a3d113634217fe28e4bafd (MIT; SHA-256 331e9831399a151d4b56a742da77f883d61c0cbf1c9a9a6dc4d670346f294feb). Comment marks: Sass reads // and /* */; the pinned Helix entry has only the block.",
+      "comment_tokens": ["//"],
       "editing": {
         "brackets": [
           [

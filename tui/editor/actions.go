@@ -140,7 +140,7 @@ func (e *Editor) handleAction(msg ActionMsg) tea.Cmd {
 	case "edit.outdent":
 		e.outdentLines()
 	case "edit.toggleComment":
-		e.toggleLineComment()
+		_ = e.applyNativeLineAction(msg.ID)
 	case "edit.upperCase", "edit.lowerCase", "edit.toggleCase":
 		e.changeCase(msg.ID)
 	case "edit.sortLines":

@@ -267,25 +267,6 @@ func (e *Editor) moveLinesDown()            { _ = e.applyNativeLineAction("edit.
 func (e *Editor) duplicateLineOrSelection() { _ = e.applyNativeCaretAction("edit.duplicateLine") }
 func (e *Editor) deleteLines()              { _ = e.applyNativeLineAction("edit.deleteLine") }
 
-// commentTokens returns the current file's line-comment prefix and block
-// comment delimiters from the language catalog. Either may be empty.
-func (e *Editor) commentTokens() (line, blockStart, blockEnd string) {
-	language, ok := e.catalogLanguage()
-	if !ok {
-		return "", "", ""
-	}
-	if len(language.CommentTokens) > 0 {
-		line = language.CommentTokens[0]
-	}
-	if language.BlockComment != nil {
-		blockStart, blockEnd = language.BlockComment.Start, language.BlockComment.End
-	}
-	return line, blockStart, blockEnd
-}
-
-// toggleLineComment uses one source-qualified vector for every selected line.
-func (e *Editor) toggleLineComment() { _ = e.applyNativeLineAction("edit.toggleComment") }
-
 func (e *Editor) surroundPair(r rune) (string, bool) {
 	profile := e.editingLanguage().pairProfile
 	if profile == nil {

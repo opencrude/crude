@@ -44,6 +44,8 @@ type Language struct {
 	CommentTokens  []string
 	BlockComment   *BlockComment
 	Grammar        string
+	Places         string
+	FrontMatter    string
 	Formatter      *Formatter
 	OffSide        bool
 	Preview        Preview
@@ -363,6 +365,27 @@ func (c *Catalog) Language(id string) (Language, bool) {
 	return c.language(record), true
 }
 
+// LanguageNamed finds a language by the name that a person writes, such as the
+// first word of a code fence: its ID, its name or a file extension.
+func (c *Catalog) LanguageNamed(name string) (Language, bool) {
+	tests := []func(LanguageRecord) bool{
+		func(l LanguageRecord) bool { return strings.EqualFold(l.ID, name) },
+		func(l LanguageRecord) bool { return strings.EqualFold(l.Name, name) },
+		func(l LanguageRecord) bool {
+			return slices.ContainsFunc(l.Linguist, func(n string) bool { return strings.EqualFold(n, name) })
+		},
+		func(l LanguageRecord) bool { return slices.Contains(l.Extensions, "."+strings.ToLower(name)) },
+	}
+	for _, matches := range tests {
+		for _, id := range c.order {
+			if record := c.languages[id]; matches(record) {
+				return c.language(record), true
+			}
+		}
+	}
+	return Language{}, false
+}
+
 // Server returns one server by ID.
 func (c *Catalog) Server(id string) (Server, bool) {
 	record, ok := c.servers[id]
@@ -470,6 +493,7 @@ func (c *Catalog) language(record LanguageRecord) Language {
 		Interpreters: slices.Clone(record.Interpreters), LSPLanguageID: record.LSPLanguageID, Roots: slices.Clone(record.Roots),
 		WorkspaceRoots: slices.Clone(record.WorkspaceRoots), Servers: slices.Clone(record.Servers),
 		CommentTokens: slices.Clone(record.CommentTokens), Grammar: record.Grammar,
+		Places: record.Places, FrontMatter: record.FrontMatter,
 		OffSide: record.OffSide, Preview: record.Preview, Provenance: c.provenance(record.Sources),
 	}
 	out.Editing = cloneEditing(record.Editing)

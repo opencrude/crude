@@ -106,6 +106,12 @@ func (m *App) runNativeEditorAction(ed *editor.Editor, id ui.ActionID) tea.Cmd {
 		m.Feedback.NotifyInfo("No abbreviation at the caret.")
 		return nil
 	}
+	if id == "edit.toggleComment" && !ed.ReadOnly() {
+		if language, ok := ed.CommentsHere(); !ok {
+			m.Feedback.NotifyInfo(language + " has no comments.")
+			return nil
+		}
+	}
 	return ed.HandleEvent(editor.ActionMsg{ID: id})
 }
 

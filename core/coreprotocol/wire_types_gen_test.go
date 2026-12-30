@@ -880,6 +880,8 @@ var wireTypes = []any{
 	new(p30.Identity),
 	new(p30.Kind),
 	new(p30.LanguageID),
+	new(p30.Place),
+	new(p30.PlaceStyle),
 	new(p30.Problem),
 	new(p30.Range),
 	new(p30.Result),

@@ -190,11 +190,15 @@ type Editor struct {
 	syntaxRevision, syntaxGeneration uint64
 	syntaxJob                        *syntaxJob
 	syntaxFailed                     bool
-	syntaxStopped                    bool
-	syntaxPlain                      bool
-	canonicalInsight                 *insight.DocumentInsight
-	canonicalInk                     *insight.DocumentInsight
-	semantic                         semanticStore
+	// pendingComment is a comment toggle that waits for the first read of
+	// the source at one revision.
+	pendingComment         bool
+	pendingCommentRevision uint64
+	syntaxStopped          bool
+	syntaxPlain            bool
+	canonicalInsight       *insight.DocumentInsight
+	canonicalInk           *insight.DocumentInsight
+	semantic               semanticStore
 
 	lineRunesCacheValid bool
 	lineRunesCacheLine  int

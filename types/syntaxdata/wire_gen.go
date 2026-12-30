@@ -171,6 +171,110 @@ func (z LanguageID) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
+func (z Place) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 3
+	o = append(o, 0x93)
+	o = msgp.AppendUint32(o, z.Start)
+	o = msgp.AppendUint32(o, z.End)
+	o = msgp.AppendUint8(o, z.Style)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *Place) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+		return
+	}
+	z.Start, bts, err = msgp.ReadUint32Bytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Start")
+		return
+	}
+	z.End, bts, err = msgp.ReadUint32Bytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "End")
+		return
+	}
+	z.Style, bts, err = msgp.ReadUint8Bytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Style")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z Place) Msgsize() (s int) {
+	s = 1 + msgp.Uint32Size + msgp.Uint32Size + msgp.Uint8Size
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z PlaceStyle) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 3
+	o = append(o, 0x93)
+	o = msgp.AppendString(o, z.Language)
+	o = msgp.AppendString(o, z.Open)
+	o = msgp.AppendString(o, z.Close)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *PlaceStyle) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+		return
+	}
+	z.Language, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Language")
+		return
+	}
+	z.Open, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Open")
+		return
+	}
+	z.Close, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Close")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z PlaceStyle) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.Language) + msgp.StringPrefixSize + len(z.Open) + msgp.StringPrefixSize + len(z.Close)
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
 func (z Problem) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 3
@@ -271,8 +375,8 @@ func (z Range) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Result) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 9
-	o = append(o, 0x99)
+	// array header, size 11
+	o = append(o, 0x9b)
 	o = msgp.AppendUint64(o, z.Revision)
 	o, err = z.Identity.MarshalMsg(o)
 	if err != nil {
@@ -328,6 +432,30 @@ func (z *Result) MarshalMsg(b []byte) (o []byte, err error) {
 	}
 	o = msgp.AppendBool(o, z.ProblemsTruncated)
 	o = msgp.AppendBool(o, z.HasError)
+	if z.Places == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Places)))
+		for za0005 := range z.Places {
+			// array header, size 3
+			o = append(o, 0x93)
+			o = msgp.AppendUint32(o, z.Places[za0005].Start)
+			o = msgp.AppendUint32(o, z.Places[za0005].End)
+			o = msgp.AppendUint8(o, z.Places[za0005].Style)
+		}
+	}
+	if z.PlaceStyles == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.PlaceStyles)))
+		for za0006 := range z.PlaceStyles {
+			// array header, size 3
+			o = append(o, 0x93)
+			o = msgp.AppendString(o, z.PlaceStyles[za0006].Language)
+			o = msgp.AppendString(o, z.PlaceStyles[za0006].Open)
+			o = msgp.AppendString(o, z.PlaceStyles[za0006].Close)
+		}
+	}
 	return
 }
 
@@ -343,8 +471,8 @@ func (z *Result) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 9 {
-		err = msgp.ArrayError{Wanted: 9, Got: zb0001}
+	if zb0001 != 11 {
+		err = msgp.ArrayError{Wanted: 11, Got: zb0001}
 		return
 	}
 	z.Revision, bts, err = msgp.ReadUint64Bytes(bts)
@@ -542,6 +670,108 @@ func (z *Result) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "HasError")
 		return
 	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Places = nil
+	} else {
+		var zb0009 uint32
+		zb0009, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Places")
+			return
+		}
+		if uint64(zb0009)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Places != nil && cap(z.Places) >= int(zb0009) {
+			z.Places = (z.Places)[:zb0009]
+		} else {
+			z.Places = make([]Place, zb0009)
+		}
+		for za0005 := range z.Places {
+			var zb0010 uint32
+			zb0010, bts, err = msgp.ReadArrayHeaderBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Places", za0005)
+				return
+			}
+			if uint64(zb0010)*1 > uint64(len(bts)) {
+				err = msgp.ErrShortBytes
+				return
+			}
+			if zb0010 != 3 {
+				err = msgp.ArrayError{Wanted: 3, Got: zb0010}
+				return
+			}
+			z.Places[za0005].Start, bts, err = msgp.ReadUint32Bytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Places", za0005, "Start")
+				return
+			}
+			z.Places[za0005].End, bts, err = msgp.ReadUint32Bytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Places", za0005, "End")
+				return
+			}
+			z.Places[za0005].Style, bts, err = msgp.ReadUint8Bytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Places", za0005, "Style")
+				return
+			}
+		}
+	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.PlaceStyles = nil
+	} else {
+		var zb0011 uint32
+		zb0011, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "PlaceStyles")
+			return
+		}
+		if uint64(zb0011)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.PlaceStyles != nil && cap(z.PlaceStyles) >= int(zb0011) {
+			z.PlaceStyles = (z.PlaceStyles)[:zb0011]
+		} else {
+			z.PlaceStyles = make([]PlaceStyle, zb0011)
+		}
+		for za0006 := range z.PlaceStyles {
+			var zb0012 uint32
+			zb0012, bts, err = msgp.ReadArrayHeaderBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "PlaceStyles", za0006)
+				return
+			}
+			if uint64(zb0012)*1 > uint64(len(bts)) {
+				err = msgp.ErrShortBytes
+				return
+			}
+			if zb0012 != 3 {
+				err = msgp.ArrayError{Wanted: 3, Got: zb0012}
+				return
+			}
+			z.PlaceStyles[za0006].Language, bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "PlaceStyles", za0006, "Language")
+				return
+			}
+			z.PlaceStyles[za0006].Open, bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "PlaceStyles", za0006, "Open")
+				return
+			}
+			z.PlaceStyles[za0006].Close, bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "PlaceStyles", za0006, "Close")
+				return
+			}
+		}
+	}
 	o = bts
 	return
 }
@@ -552,7 +782,10 @@ func (z *Result) Msgsize() (s int) {
 	for za0001 := range z.Spans {
 		s += z.Spans[za0001].Msgsize()
 	}
-	s += msgp.ArrayHeaderSize + (len(z.Selections) * (11 + msgp.Uint32Size + msgp.Uint32Size)) + msgp.ArrayHeaderSize + (len(z.Brackets) * (13 + msgp.Uint32Size + msgp.Uint32Size)) + msgp.BoolSize + msgp.ArrayHeaderSize + (len(z.Problems) * (19 + msgp.Uint32Size + msgp.Uint32Size + msgp.BoolSize)) + msgp.BoolSize + msgp.BoolSize
+	s += msgp.ArrayHeaderSize + (len(z.Selections) * (11 + msgp.Uint32Size + msgp.Uint32Size)) + msgp.ArrayHeaderSize + (len(z.Brackets) * (13 + msgp.Uint32Size + msgp.Uint32Size)) + msgp.BoolSize + msgp.ArrayHeaderSize + (len(z.Problems) * (19 + msgp.Uint32Size + msgp.Uint32Size + msgp.BoolSize)) + msgp.BoolSize + msgp.BoolSize + msgp.ArrayHeaderSize + (len(z.Places) * (17 + msgp.Uint32Size + msgp.Uint32Size + msgp.Uint8Size)) + msgp.ArrayHeaderSize
+	for za0006 := range z.PlaceStyles {
+		s += 1 + msgp.StringPrefixSize + len(z.PlaceStyles[za0006].Language) + msgp.StringPrefixSize + len(z.PlaceStyles[za0006].Open) + msgp.StringPrefixSize + len(z.PlaceStyles[za0006].Close)
+	}
 	return
 }
 
