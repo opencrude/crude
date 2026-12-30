@@ -91,7 +91,9 @@ type PushPreview struct {
 	PushURL     string
 	SetUpstream bool
 	Lease       string // exact reviewed remote object; empty means ordinary push
-	Token       string
+	// UpTo is the commit that a push stops at, or empty for the whole branch.
+	UpTo  string
+	Token string
 }
 
 // ErrPushPreviewStale means the requested push no longer matches its preview.
@@ -345,11 +347,21 @@ func (s *Service) PullRemote(ctx context.Context, remote, branch string, strateg
 // PreviewPush reads the current branch, commit, and selected push destination.
 // It does not contact the remote or change repository state.
 func (s *Service) PreviewPush(ctx context.Context, remote, branch string, setUpstream bool) (PushPreview, error) {
-	preview, _, err := s.previewGitPush(ctx, remote, branch, setUpstream)
+	preview, _, err := s.previewGitPush(ctx, remote, branch, "", setUpstream)
 	return preview, err
 }
 
-func (s *Service) previewGitPush(ctx context.Context, remote, branch string, setUpstream bool) (PushPreview, string, error) {
+// PreviewPushUpTo previews a push of the current branch that stops at one of
+// its commits and leaves the later ones here.
+func (s *Service) PreviewPushUpTo(ctx context.Context, remote, branch, commit string) (PushPreview, error) {
+	if !gitLogHash(commit) {
+		return PushPreview{}, errors.New("select a commit first")
+	}
+	preview, _, err := s.previewGitPush(ctx, remote, branch, commit, false)
+	return preview, err
+}
+
+func (s *Service) previewGitPush(ctx context.Context, remote, branch, upTo string, setUpstream bool) (PushPreview, string, error) {
 	if _, err := gitRemoteBranchRef(branch); err != nil {
 		return PushPreview{}, "", err
 	}
@@ -378,9 +390,15 @@ func (s *Service) previewGitPush(ctx context.Context, remote, branch string, set
 	}
 	preview := PushPreview{
 		Remote: remote, Branch: branch, LocalBranch: head.Name().Short(), Head: head.Hash().String(),
-		PushURL: gitVisibleRemoteURL(pushURL), SetUpstream: setUpstream,
+		PushURL: gitVisibleRemoteURL(pushURL), SetUpstream: setUpstream, UpTo: upTo,
 	}
-	preview.Token = gitReviewDigest(s.sourceID, root, remote, branch, head.Name().String(), preview.Head, pushURL, strconv.FormatBool(setUpstream))
+	if upTo != "" {
+		if _, err := gitStdout(ctx, root, nil, "merge-base", "--is-ancestor", upTo, preview.Head); err != nil {
+			return PushPreview{}, "", fmt.Errorf("this commit is not on %s. Select a commit of the current branch", preview.LocalBranch)
+		}
+		preview.Head = upTo
+	}
+	preview.Token = gitReviewDigest(s.sourceID, root, remote, branch, head.Name().String(), preview.Head, pushURL, strconv.FormatBool(setUpstream), upTo)
 	return preview, root, nil
 }
 
@@ -391,7 +409,7 @@ func (s *Service) PushReviewed(ctx context.Context, preview PushPreview) error {
 		return err
 	}
 	defer s.unlockRemote()
-	latest, root, err := s.previewGitPush(ctx, preview.Remote, preview.Branch, preview.SetUpstream)
+	latest, root, err := s.previewGitPush(ctx, preview.Remote, preview.Branch, preview.UpTo, preview.SetUpstream)
 	if err != nil && ctx.Err() != nil {
 		return ctx.Err()
 	}

@@ -30,16 +30,43 @@ func TestGitLocalBranchActions(t *testing.T) {
 	if got := gitLogRun(t, root, "symbolic-ref", "HEAD"); got != "refs/heads/main" {
 		t.Fatalf("create or rename switched HEAD: %s", got)
 	}
-	gitActionOK(t, service.DeleteBranch(ctx, "topic/renamed"))
+	merged, err := service.PreviewBranchDelete(ctx, "topic/renamed")
+	if err != nil || merged.LostCount != 0 || merged.Tip != base {
+		t.Fatalf("review of a merged branch: %+v, %v", merged, err)
+	}
+	gitActionOK(t, service.DeleteBranch(ctx, merged))
 	divergent := gitLogRun(t, root, "commit-tree", "HEAD^{tree}", "-p", base, "-m", "divergent")
 	gitActionOK(t, service.CreateBranch(ctx, "unmerged", divergent))
-	for _, name := range []string{"unmerged", "main", "--force", "@{-1}", ""} {
-		if err := service.DeleteBranch(ctx, name); err == nil {
+	for _, name := range []string{"main", "--force", "@{-1}", ""} {
+		if _, err := service.PreviewBranchDelete(ctx, name); err == nil {
+			t.Errorf("unexpectedly reviewed %q", name)
+		}
+		if err := service.DeleteBranch(ctx, BranchDeletion{Name: name, Tip: tip}); err == nil {
 			t.Errorf("unexpectedly deleted %q", name)
 		}
 	}
+	// The person sees the commits that only this branch has. A branch that
+	// moved since then stays, and a deleted one comes back as it was.
+	gitLogRun(t, root, "update-ref", "refs/remotes/origin/unmerged", base)
+	gitLogRun(t, root, "config", "remote.origin.url", ".")
+	gitLogRun(t, root, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+	gitLogRun(t, root, "branch", "--set-upstream-to=origin/unmerged", "unmerged")
+	lost, err := service.PreviewBranchDelete(ctx, "unmerged")
+	if err != nil || lost.LostCount != 1 || len(lost.Lost) != 1 || lost.Lost[0].Subject != "divergent" || lost.Upstream != "refs/remotes/origin/unmerged" {
+		t.Fatalf("review of an unmerged branch: %+v, %v", lost, err)
+	}
+	stale := lost
+	stale.Tip = base
+	if err := service.DeleteBranch(ctx, stale); !errors.Is(err, ErrBranchDeletionStale) {
+		t.Fatalf("deleted a branch that moved: %v", err)
+	}
 	if got := gitLogRun(t, root, "for-each-ref", "--format=%(refname:short)", "refs/heads"); got != "existing\nmain\nunmerged" {
-		t.Fatalf("safe delete modified another branch: %s", got)
+		t.Fatalf("the deletion modified another branch: %s", got)
+	}
+	gitActionOK(t, service.DeleteBranch(ctx, lost))
+	gitActionOK(t, service.RestoreBranch(ctx, lost))
+	if got := gitLogRun(t, root, "for-each-ref", "--format=%(objectname) %(upstream:short)", "refs/heads/unmerged"); got != divergent+" origin/unmerged" {
+		t.Fatalf("the restored branch is different: %s", got)
 	}
 	if err := service.CreateBranch(ctx, "invalid-start", "--all"); err == nil {
 		t.Fatal("branch accepted an invalid start point")

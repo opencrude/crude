@@ -109,10 +109,16 @@ func contextMenuListItems(st *ContextMenuState, query textsearch.ListQuery) (ite
 		}
 		return items, 0
 	}
-	flatIdx, searchEnd := 0, -1
+	flatIdx, searchEnd, matches := 0, -1, 0
+	lastSearched := -1
+	for si, sec := range st.Sections {
+		if sec.Searchable {
+			lastSearched = si
+		}
+	}
 	for si, sec := range st.Sections {
 		start := len(items)
-		if si > 0 && !st.Sheet {
+		if start > 0 && !st.Sheet {
 			items = append(items, ListItem{Separator: true, Label: "─"})
 		}
 		if sec.SectionLabel != "" {
@@ -134,15 +140,23 @@ func contextMenuListItems(st *ContextMenuState, query textsearch.ListQuery) (ite
 			}
 			items = append(items, contextMenuRow(id, item, ContextMenuPayload{Menu: st, SectionIdx: si, ItemIdx: ii, FlatIdx: index}))
 		}
-		if sec.Searchable && len(items) == firstRow {
-			items = append(items, ListItem{Label: "No matches", Disabled: true})
-		} else if sec.Searchable && !query.Empty() {
-			rankContextMenuRows(items[firstRow:], query)
+		if sec.Searchable {
+			found := len(items) - firstRow
+			matches += found
+			switch {
+			case found > 0 && !query.Empty():
+				rankContextMenuRows(items[firstRow:], query)
+			case found == 0 && (query.Empty() || matches == 0 && si == lastSearched):
+				items = append(items, ListItem{Label: "No matches", Disabled: true})
+			case found == 0:
+				// Another section can have the match, so this one goes.
+				items = items[:start]
+			}
 		}
 		if sec.Searchable {
 			searchEnd = len(items)
 		}
-		if si > 0 && st.Sheet && len(items) > start {
+		if start > 0 && st.Sheet && len(items) > start {
 			items[start].RuleAbove = true
 		}
 	}
@@ -539,6 +553,26 @@ func ContextMenuRowAt(cw *ComponentWidget, x, y int) (ContextMenuPayload, int, b
 	}
 	payload, ok := list.items[index].Payload.(ContextMenuPayload)
 	return payload, anchor, ok
+}
+
+// ContextMenuChevronAt returns the row whose chevron is under a window-local
+// point. A finger gets the width of a touch target.
+func ContextMenuChevronAt(cw *ComponentWidget, x, y int) (ContextMenuPayload, bool) {
+	list, index, _, ok := contextMenuRowIndex(cw, x, y)
+	if !ok {
+		return ContextMenuPayload{}, false
+	}
+	payload, ok := list.items[index].Payload.(ContextMenuPayload)
+	item, known := payload.Item()
+	if !ok || !known || item.Submenu == nil || item.Disabled {
+		return ContextMenuPayload{}, false
+	}
+	width := contextMenuChevronW + 2
+	if payload.Menu.Touch {
+		width = PhoneIconCols + 2
+	}
+	r, _ := cw.Host().ScreenRect(list.ID())
+	return payload, x >= r.X+r.W-width
 }
 
 // ClearContextMenuCursor opens a pointer-driven level without choosing a

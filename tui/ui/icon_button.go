@@ -206,6 +206,11 @@ var (
 	BranchIcon = ActionIcon{Nerd: "\uf418"}
 	// StashIcon puts changes away (nf-cod-archive).
 	StashIcon = ActionIcon{Nerd: "\uea98"}
+	// StarIcon marks a favorite (nf-cod-star_full), MergeIcon a merge
+	// (nf-cod-git_merge), and WebIcon a page of a server (nf-cod-globe).
+	StarIcon  = ActionIcon{Text: "*", Nerd: "\ueb59"}
+	MergeIcon = ActionIcon{Nerd: "\ueafe"}
+	WebIcon   = ActionIcon{Nerd: "\ueb01"}
 	// PersonIcon shows who wrote something (nf-cod-account).
 	PersonIcon = ActionIcon{Nerd: "\ueb99"}
 )

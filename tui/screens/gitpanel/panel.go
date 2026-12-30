@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/workspace/gitrepo"
 
 	"crude/tui/cell"
@@ -130,10 +132,11 @@ type CommitRequest struct {
 const (
 	// minChangesWidth keeps the names of the files beside the commit half.
 	minChangesWidth = 46
-	// A log of minWideHistory columns has its search and the branch on one
-	// row, with historySearchWidth columns for the search and its filters.
+	// A log of minWideHistory columns shows the columns of each commit. Its
+	// filters and the branch share one row when all of them fit, with
+	// historyBranchWidth columns for the name of the branch and its state.
 	minWideHistory     = 110
-	historySearchWidth = 52
+	historyBranchWidth = 26
 )
 
 // Panel is the Git dock destination.
@@ -169,8 +172,10 @@ type Panel struct {
 	scopeChosen      bool
 	pendingFocus     ui.ComponentID
 	logFilters       *ui.Button
+	logChoices       []*ui.Button // the filters that have a menu of their own
 	logSearch        *historySearch
 	logPageRequested bool
+	logFiltersOn     int
 	generate         *ui.Button
 	edit             *ui.Button
 	fetch, pull      *ui.Button
@@ -261,6 +266,7 @@ func New(th *theme.Theme) *Panel {
 	panel.logFilters = ui.NewButton(HistoryFiltersID, "Filters", ActionLogFilters)
 	panel.logFilters.SetIcon(ui.FilterIcon, 0)
 	panel.logFilters.SetVariant(ui.VariantSecondary)
+	panel.newHistoryChoices()
 	panel.reviewAll.SetVariant(ui.VariantSecondary)
 	panel.generate = ui.NewButton(GenerateID, "Generate", ActionGenerate)
 	panel.generate.SetVariant(ui.VariantSecondary)
@@ -293,7 +299,7 @@ func New(th *theme.Theme) *Panel {
 	panel.history.SetRowActions(ActionCommitMenu)
 	panel.history.SetDefaultRowBackground(ui.ColorBg)
 	panel.history.SetRowPainter(panel.paintHistoryRow)
-	panel.historyBox = &selectList{list: panel.history, singleClick: true, onBrowse: panel.requestHistoryPage}
+	panel.historyBox = &selectList{list: panel.history, singleClick: true, onBrowse: panel.requestHistoryPage, onKey: panel.walkHistory}
 	panel.historyBar = ui.NewScrollbarControl(ui.NewID(HistoryID, "scrollbar"), panel.history.Scroll(), tokens)
 	panel.historyBar.SetPointerTargetSize(ui.ScrollbarWidth)
 	panel.historyBar.OnScroll(func(old, next int) {
@@ -369,7 +375,7 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 }
 
 func (panel *Panel) secondaryButtons() []*ui.Button {
-	return []*ui.Button{panel.scope, panel.repos.open, panel.repos.actions, panel.logFilters, panel.reviewAll, panel.commitPush, panel.recent, panel.options, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.stageSelected, panel.unstageSelected}
+	return append([]*ui.Button{panel.scope, panel.repos.open, panel.repos.actions, panel.logFilters, panel.reviewAll, panel.commitPush, panel.recent, panel.options, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.stageSelected, panel.unstageSelected}, panel.logChoices...)
 }
 
 // statusButtons are the controls on the repository status row: conflict
@@ -668,6 +674,47 @@ func (panel *Panel) SelectedCommit() (gitrepo.CommitSummary, bool) {
 	return commit, ok
 }
 
+// LogEntry is the loaded History row of a commit, with its parents.
+func (panel *Panel) LogEntry(hash string) (gitrepo.LogEntry, bool) {
+	for _, entry := range panel.logEntries {
+		if entry.Hash == hash {
+			return entry, true
+		}
+	}
+	return gitrepo.LogEntry{}, false
+}
+
+// CommitNeighbours are the loaded commits after and before one in the graph:
+// the nearest child and the first parent. A missing one is empty.
+func (panel *Panel) CommitNeighbours(hash string) (child, parent string) {
+	entry, _ := panel.LogEntry(hash)
+	for _, candidate := range entry.Parents {
+		if _, ok := panel.LogEntry(candidate); ok {
+			parent = candidate
+			break
+		}
+	}
+	for _, candidate := range panel.logEntries {
+		if candidate.Hash == hash {
+			break
+		}
+		if slices.Contains(candidate.Parents, hash) {
+			child = candidate.Hash // the list has the newest first
+		}
+	}
+	return child, parent
+}
+
+// SelectCommit moves the History selection to a loaded commit.
+func (panel *Panel) SelectCommit(hash string) bool {
+	for i, item := range panel.history.Items() {
+		if item.ID == hash {
+			return panel.history.SelectIndex(i)
+		}
+	}
+	return false
+}
+
 // CommitAt returns the History commit on the painted viewport row.
 func (panel *Panel) CommitAt(row int) (gitrepo.CommitSummary, bool) {
 	item, ok := panel.history.ItemAtRow(row)
@@ -758,6 +805,7 @@ func (panel *Panel) SetHistorySearch(value string, activeFilters int) {
 		panel.logSearch.Cancel()
 		panel.logSearch.SetValue(value)
 	}
+	panel.logFiltersOn = activeFilters
 	label := "Filters"
 	if activeFilters > 0 {
 		label += fmt.Sprintf(" (%d)", activeFilters)
@@ -810,6 +858,9 @@ func (panel *Panel) syncHistory() {
 			label = "No matching commits."
 		}
 		rows = append(rows, ui.ListItem{ID: "empty", Label: label, Disabled: true})
+		if panel.logFiltersOn > 0 && panel.logLabel != "" && !panel.logLoading && panel.logError == nil {
+			rows = append(rows, ui.ListItem{ID: clearFiltersRow, Label: "Clear the filters"})
+		}
 	}
 	if query := panel.logSearch.Value(); query != panel.historyQuery {
 		panel.historyQuery = query
@@ -1209,7 +1260,8 @@ func (panel *Panel) Children() []ui.Component {
 	case ModeChanges:
 		add(panel.amend, panel.messageBox, panel.writingRule, panel.commit, panel.commitPush, panel.generate, panel.edit, panel.recent, panel.options, panel.reviewAll, panel.selectAll, panel.stageSelected, panel.unstageSelected, panel.list, panel.allList, panel.splitter)
 	case ModeHistory:
-		add(panel.logSearch, panel.logFilters, panel.historyBox, panel.historyBar)
+		add(panel.historyFilterRow()...)
+		add(panel.historyBox, panel.historyBar)
 	case ModeBranches:
 		add(panel.branchesBox)
 	case ModeRepositories:
@@ -1327,7 +1379,8 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		}
 	}
 	hide(panel.writingRule, panel.commit, panel.commitPush, panel.recent, panel.options, panel.amend, panel.generate, panel.edit, panel.reviewAll, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.splitter, panel.branchesBox)
-	hide(panel.scope, panel.logSearch, panel.logFilters)
+	hide(panel.scope)
+	hide(panel.historyFilterRow()...)
 	hide(panel.selectAll, panel.stageSelected, panel.unstageSelected)
 	top := min(ui.StripHeight, height)
 	panel.wide = !ctx.Phone() && width >= minChangesWidth+panel.split.DividerSize()+minCommitWidth && height-top >= 4
@@ -1386,11 +1439,16 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		files, pane = panel.splitter.LayoutSplit(ctx, ui.Rect{X: contentX, Y: top, W: width, H: bodyH})
 		leftW, status = files.W, pane
 	}
-	historyRow := panel.HistoryVisible() && !ctx.Phone() && width >= minWideHistory
+	branchW := historyBranchWidth
+	for _, button := range panel.repositoryStatusButtons() {
+		branchW += button.Measure(ctx, ui.Loose(30, 1)).W + 1
+	}
+	historyRow := panel.HistoryVisible() && !ctx.Phone() && width >= minWideHistory && panel.historyFiltersWidth(ctx)+branchW <= width
 	if historyRow {
-		// The search and the branch share the first row of a wide log.
-		status.X += historySearchWidth
-		status.W -= historySearchWidth
+		// The filters and the branch share the first row of a wide log.
+		used := panel.layoutHistoryFilters(ctx, ui.Rect{X: 1, Y: top, W: width - branchW, H: min(1, bodyH)}, 40) + 3
+		status.X += used
+		status.W -= used
 	}
 	panel.statusRow = ui.Rect{X: status.X + 1, Y: top, W: max(0, actionEnd(status.W)-1), H: min(1, bodyH)}
 	formTop := top - panel.formScroll.Offset()*ui.PhoneTargetRows
@@ -1571,12 +1629,29 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		if historyRow {
 			y = top
 		}
-		panel.layoutHistory(ctx, ui.Rect{X: contentX, Y: y, W: leftW, H: max(0, height-y)}, search)
+		panel.layoutHistory(ctx, ui.Rect{X: contentX, Y: y, W: leftW, H: max(0, height-y)}, search, historyRow)
 	}
 }
 
-// layoutHistory is the same log and filter at either width.
-func (panel *Panel) layoutHistory(ctx ui.LayoutContext, area, search ui.Rect) {
+// walkHistory goes from a commit to its child with Left and to its parent with
+// Right, as the graph runs from the newest commit down.
+func (panel *Panel) walkHistory(key tea.KeyPressMsg) bool {
+	commit, ok := panel.SelectedCommit()
+	if !ok || key.Mod != 0 || key.Code != tea.KeyLeft && key.Code != tea.KeyRight {
+		return false
+	}
+	child, parent := panel.CommitNeighbours(commit.Hash)
+	if key.Code == tea.KeyLeft {
+		panel.SelectCommit(child)
+	} else {
+		panel.SelectCommit(parent)
+	}
+	return true
+}
+
+// layoutHistory is the same log and filter at either width. filtersPlaced says
+// that the first row of area already has the filters.
+func (panel *Panel) layoutHistory(ctx ui.LayoutContext, area, search ui.Rect, filtersPlaced bool) {
 	contentX, y, leftW, height := area.X, area.Y, area.W, area.Y+area.H
 	listW := max(0, leftW-ui.ScrollbarWidth)
 	if panel.sideWidth > 0 {
@@ -1585,19 +1660,9 @@ func (panel *Panel) layoutHistory(ctx ui.LayoutContext, area, search ui.Rect) {
 		ui.LayoutSearchRow(ctx, ui.Rect{Y: y + 1, W: leftW, H: ui.PhoneTargetRows}, panel.logSearch, panel.logFilters)
 		y += 1 + ui.PhoneTargetRows
 	} else if height-y >= 2 && listW >= 8 {
-		end := actionEnd(leftW)
-		if leftW >= minWideHistory {
-			end = historySearchWidth - 2
+		if !filtersPlaced {
+			panel.layoutHistoryFilters(ctx, ui.Rect{X: contentX + 1, Y: y, W: actionEnd(leftW) - 1, H: 1}, leftW)
 		}
-		searchW := max(0, end-1)
-		// Leave room for the count without resizing the search field.
-		ownW := panel.logFilters.Measure(ctx, ui.Loose(listW, 1)).W
-		filterW := min(listW, max(ui.ButtonWidth("Y 8"), ownW))
-		if searchW-filterW >= 15 {
-			searchW -= filterW + 1
-			panel.logFilters.Layout(ctx, ui.Rect{X: contentX + end - ownW, Y: y, W: ownW, H: 1})
-		}
-		panel.logSearch.Layout(ctx, ui.Rect{X: contentX + 1, Y: y, W: searchW, H: 1})
 		y++
 	}
 	listH := max(0, height-y)
@@ -1899,7 +1964,8 @@ func (panel *Panel) cycleFocus(direction int) {
 		add(form...)
 		add(files...)
 	case ModeHistory:
-		add(panel.logSearch, panel.logFilters, panel.historyBox)
+		add(panel.historyFilterRow()...)
+		add(panel.historyBox)
 	case ModeRepositories:
 		order = panel.repos.appendFocusOrder(order)
 	default:
@@ -2075,6 +2141,9 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 	}
 	if action.ID == ActionOpenCommit {
 		if row, ok := panel.history.Selected(); ok {
+			if row.ID == clearFiltersRow {
+				result.Action = &ui.Action{ID: ActionHistoryFiltersClear}
+			}
 			if commit, ok := row.Payload.(gitrepo.CommitSummary); ok {
 				result.Action = &ui.Action{ID: ActionOpenCommit, Payload: commit}
 			}

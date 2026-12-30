@@ -39,11 +39,13 @@ type GitCreateWorktreeResult struct {
 	Worktree gitrepo.Worktree `json:"worktree"`
 }
 
-// GitExportPatchRequest selects a change area and a new workspace-relative file.
+// GitExportPatchRequest selects a change area or one commit, and a new
+// workspace-relative file.
 type GitExportPatchRequest struct {
 	RepositoryRoot string             `json:"repository_root"`
 	Path           string             `json:"path"`
 	Area           gitrepo.ChangeArea `json:"area"`
+	Commit         string             `json:"commit,omitempty"`
 }
 
 // GitCheckPatchRequest selects a host file or supplies clipboard text, never both.

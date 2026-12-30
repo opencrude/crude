@@ -12,7 +12,7 @@ import (
 // PreviewLeasePush checks a fetched branch against the actual push endpoint.
 // The ordinary push never requests or inherits a lease.
 func (s *Service) PreviewLeasePush(ctx context.Context, remote, branch string) (PushPreview, error) {
-	v, root, err := s.previewGitPush(ctx, remote, branch, false)
+	v, root, err := s.previewGitPush(ctx, remote, branch, "", false)
 	if err != nil {
 		return PushPreview{}, err
 	}

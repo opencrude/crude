@@ -56,6 +56,7 @@ type Screen struct {
 	document  *gitdiff.Document
 	navigator *fileNavigator
 	bar       *toolbar
+	message   *commitMessage // of the commit on show
 	divider   *ui.SplitDivider
 	focus     func(ui.ComponentID) bool
 	focused   func() ui.ComponentID
@@ -90,6 +91,7 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	screen.document.SetPresentation(gitdiff.Split)
 	screen.navigator = newFileNavigator(screen)
 	screen.bar = newToolbar(id, tokens)
+	screen.message = newCommitMessage(id, tokens)
 	split := ui.NewSplitModel(ui.Horizontal)
 	split.SetMinSizes(20, 40)
 	split.SetFraction(0.24)
@@ -123,6 +125,7 @@ func (screen *Screen) SetTokens(tokens *ui.TokenSet) {
 	screen.navigator.setTokens(tokens)
 	screen.divider.SetTokens(tokens)
 	screen.bar.setTokens(tokens)
+	screen.message.setTokens(tokens)
 }
 
 func (screen *Screen) SetTheme(th *theme.Theme) {
@@ -177,6 +180,7 @@ func (screen *Screen) ShowChanges(files []gitdiff.File, branch string) {
 
 // ShowCommit installs one commit's files, read-only.
 func (screen *Screen) ShowCommit(evidence gitrepo.CommitEvidence, files []gitdiff.File) {
+	screen.message.show(evidence, screen.source == SourceCommit && screen.commit.Hash == evidence.Commit.Hash)
 	screen.source, screen.commit, screen.scope = SourceCommit, evidence.Commit, ""
 	screen.loading, screen.errText = false, ""
 	screen.all = files
@@ -279,7 +283,7 @@ func (screen *Screen) Children() []ui.Component {
 			children = append(children, button)
 		}
 	}
-	for _, child := range []ui.Component{screen.navigator, screen.divider, screen.document} {
+	for _, child := range []ui.Component{screen.message.reader, screen.message.more, screen.navigator, screen.divider, screen.document} {
 		if !child.Bounds().Empty() {
 			children = append(children, child)
 		}
@@ -295,6 +299,7 @@ func (screen *Screen) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	screen.SetBounds(bounds)
 	screen.touch, screen.phone = ctx.Touch, ctx.Phone()
 	screen.document.SetOwnerChrome(screen.source == SourceChanges && !screen.phone, !screen.phone)
+	screen.message.hide(ctx)
 	if screen.phone {
 		screen.layoutPhone(ctx, bounds)
 		return
@@ -304,6 +309,9 @@ func (screen *Screen) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	screen.titleEnd = screen.layoutToolbar(ctx, pad, bounds.W-max(pad, ui.ScrollbarWidth+1))
 	screen.statusY = bounds.H
 	top := min(1, bounds.H)
+	if screen.source == SourceCommit {
+		top += screen.message.layout(ctx, ui.Rect{X: pad, Y: top, W: bounds.W - pad - max(pad, ui.ScrollbarWidth+1), H: bounds.H - top})
+	}
 	screen.bodyTop = top
 	body := ui.Rect{Y: top, W: bounds.W, H: max(0, bounds.H-top)}
 	if bounds.W >= navigatorMinWidth && len(screen.navigator.files) > 1 {
@@ -331,6 +339,7 @@ func (screen *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.
 		return
 	}
 	screen.paintTitle(buf, x+screen.pad(bounds.W), y, x+screen.titleEnd)
+	screen.message.paint(buf, x, y, tokens)
 }
 
 // paintTitle says what the review shows, or why it cannot show it.
@@ -434,6 +443,10 @@ func (screen *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionRefresh, Payload: screen}}
 	case "v":
 		return screen.HandleAction(ui.EventContext{}, ui.Action{ID: actionPresentation})
+	case "m":
+		if !screen.message.more.Bounds().Empty() {
+			return screen.HandleAction(ui.EventContext{}, ui.Action{ID: actionMessage})
+		}
 	case "tab", "shift+tab":
 		screen.cycleFocus(evt.Key.String() == "shift+tab")
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
@@ -451,6 +464,8 @@ func (screen *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.Event
 			screen.SetPresentation(gitdiff.Split)
 		}
 		result.Action = &ui.Action{ID: ActionPresented, Payload: screen}
+	case actionMessage:
+		screen.toggleMessage()
 	case actionCollapseAll, actionExpandAll:
 		screen.document.SetAllCollapsed(action.ID == actionCollapseAll)
 	case actionNavigate:
@@ -486,6 +501,9 @@ func (screen *Screen) cycleFocus(backward bool) {
 		order = append(order, screen.NavigatorID())
 	}
 	order = append(order, screen.DocumentID())
+	if more := screen.message.more; !more.Bounds().Empty() {
+		order = append(order, more.ID())
+	}
 	for _, button := range screen.bar.buttons() {
 		if !button.Bounds().Empty() {
 			order = append(order, button.ID())

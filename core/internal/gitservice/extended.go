@@ -63,6 +63,10 @@ func prepareExtended(request coreprotocol.Request, git *gitrepo.Service, canSele
 				v, err := service.PreviewLeasePush(ctx, in.Remote, in.Branch)
 				return coreprotocol.GitPreviewPushResult{Preview: v}, err
 			}
+			if in.UpTo != "" {
+				v, err := service.PreviewPushUpTo(ctx, in.Remote, in.Branch, in.UpTo)
+				return coreprotocol.GitPreviewPushResult{Preview: v}, err
+			}
 			preview, err := service.PreviewPush(ctx, in.Remote, in.Branch, in.SetUpstream)
 			return coreprotocol.GitPreviewPushResult{Preview: preview}, err
 		})
@@ -103,6 +107,33 @@ func prepareExtended(request coreprotocol.Request, git *gitrepo.Service, canSele
 			}
 			file, err := service.CompareRevisionFile(ctx, in.File)
 			return coreprotocol.GitCompareResult{Comparison: file}, err
+		})
+	case coreprotocol.GitLogAuthors:
+		return Bind(request, func(ctx context.Context, in coreprotocol.GitLogAuthorsRequest) (coreprotocol.GitLogAuthorsResult, error) {
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return coreprotocol.GitLogAuthorsResult{}, err
+			}
+			authors, err := service.LogAuthors(ctx)
+			return coreprotocol.GitLogAuthorsResult{Authors: authors}, err
+		})
+	case coreprotocol.GitCommitRefs:
+		return Bind(request, func(ctx context.Context, in coreprotocol.GitCommitRequest) (coreprotocol.GitCommitRefsResult, error) {
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return coreprotocol.GitCommitRefsResult{}, err
+			}
+			names, err := service.CommitRefs(ctx, in.Commit)
+			return coreprotocol.GitCommitRefsResult{Names: names}, err
+		})
+	case coreprotocol.GitCommitPatch:
+		return Bind(request, func(ctx context.Context, in coreprotocol.GitCommitRequest) (coreprotocol.GitCommitPatchResult, error) {
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return coreprotocol.GitCommitPatchResult{}, err
+			}
+			patch, err := service.CommitPatch(ctx, in.Commit)
+			return coreprotocol.GitCommitPatchResult{Text: string(patch)}, err
 		})
 	default:
 		return nil, false

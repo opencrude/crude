@@ -53,6 +53,9 @@ func (screen *Screen) layoutPhone(ctx ui.LayoutContext, bounds ui.Rect) {
 	if screen.summaryShown() && bounds.H > 2*ui.PhoneTargetRows {
 		screen.statusY, top = ui.PhoneTargetRows/2, ui.PhoneTargetRows
 	}
+	if screen.source == SourceCommit {
+		top += screen.message.layout(ctx, ui.Rect{X: ui.PhoneMargin, Y: top, W: bounds.W - 2*ui.PhoneMargin, H: bounds.H - top})
+	}
 	screen.bodyTop = top
 	screen.document.Layout(ctx, ui.Rect{Y: top, W: bounds.W, H: max(0, bounds.H-top)})
 }
@@ -61,6 +64,7 @@ func (screen *Screen) layoutPhone(ctx ui.LayoutContext, bounds ui.Rect) {
 // changed lines on the right one.
 func (screen *Screen) paintPhone(buf *surface.CellBuffer, x, y int) {
 	bounds, tokens := screen.Bounds(), screen.tokens
+	screen.message.paint(buf, x, y, tokens)
 	if screen.statusY >= bounds.H {
 		return
 	}

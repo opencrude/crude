@@ -13,6 +13,8 @@ type GitWorktreeActions interface {
 	ListWorktrees(ctx context.Context) ([]gitrepo.Worktree, error)
 	CreateWorktree(ctx context.Context, branch, path string) (gitrepo.Worktree, error)
 	ExportPatchFile(ctx context.Context, area gitrepo.ChangeArea, path string) error
+	// ExportCommitPatchFile writes one commit as a mail patch.
+	ExportCommitPatchFile(ctx context.Context, commit, path string) error
 	CheckPatchSource(ctx context.Context, path, text string) (digest string, paths []string, err error)
 	ApplyPatchSource(ctx context.Context, path, text, digest string) (safetyID string, err error)
 }

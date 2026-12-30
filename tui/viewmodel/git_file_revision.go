@@ -96,7 +96,9 @@ func (m *App) applyGitFileChoices(msg gitFileChoicesMsg) {
 	menu := &ui.ContextMenuState{Title: "Compare with revision", SearchPlaceholder: "Find a commit"}
 	if msg.refs {
 		menu.Title, menu.SearchPlaceholder = "Compare with branch or tag", "Find a branch or tag"
-		menu.Sections = m.branchSections(m.git.panel.Snapshot().Branches, "", func(b gitrepo.BranchSummary) { choose(b.Tip, b.Name) })
+		menu.Sections = m.branchSections(m.git.panel.Snapshot().Branches, true, func(branch gitrepo.BranchSummary) ui.ContextMenuItem {
+			return m.branchRow(branch, func(b gitrepo.BranchSummary) { choose(b.Tip, b.Name) })
+		})
 		if len(msg.tags) > 0 {
 			tags := ui.ContextMenuSection{SectionLabel: "Tags", Searchable: true}
 			for _, tag := range msg.tags {

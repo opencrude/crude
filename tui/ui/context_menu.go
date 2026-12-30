@@ -35,8 +35,10 @@ type ContextMenuItem struct {
 	// KeepOpen lets a selection toggle update this menu before a separate confirmation.
 	KeepOpen bool
 	Action   func()
-	// Submenu is the next level. Activating the row opens it beside the row
-	// instead of running Action. Detail can name the current choice inside.
+	// Submenu is the next level. Activating the row opens it beside the row.
+	// Detail can name the current choice inside. A row that also has an
+	// Action runs it instead, for the thing people do most with a resource,
+	// and Right, the pointer or its chevron open the level with the rest.
 	Submenu *ContextMenuState
 	model   *modelChoice
 }
@@ -208,7 +210,7 @@ func (s *ContextMenuState) Activate() bool {
 	}
 	flat := s.FlatItems[s.Cursor]
 	item := s.Sections[flat.sectionIdx].Items[flat.itemIdx]
-	if item.Disabled || item.Submenu != nil || item.Action == nil {
+	if item.Disabled || item.Action == nil {
 		return false
 	}
 	item.Action()

@@ -31,6 +31,7 @@ type gitLogState struct {
 	query    gitrepo.LogQuery
 	cancel   context.CancelFunc
 	entries  []gitrepo.LogEntry
+	authors  []gitrepo.LogAuthor // of the repository, once the Author menu read them
 	offset   int
 	started  bool
 	hasMore  bool
@@ -69,12 +70,12 @@ func (m *App) syncGitLog() tea.Cmd {
 		if state.cancel != nil {
 			state.cancel()
 		}
-		query := state.query
+		query, authors := state.query, state.authors
 		if state.owner.workspace != owner.workspace || state.owner.root != owner.root || state.owner.source != owner.source {
-			query = gitrepo.LogQuery{}
+			query, authors = gitrepo.LogQuery{}, nil
 		}
-		*state = gitLogState{owner: owner, sequence: state.sequence + 1, query: query}
-		m.git.panel.SetHistorySearch(query.Search, gitLogFilterCount(query))
+		*state = gitLogState{owner: owner, sequence: state.sequence + 1, query: query, authors: authors}
+		m.showGitLogQuery()
 		m.git.panel.SetLog(nil, gitpanel.HistoryGraph{}, "", false)
 		m.git.panel.SetLogStatus(false, false, nil)
 	}
@@ -129,7 +130,7 @@ func (m *App) readGitLog(more bool) tea.Cmd {
 		m.git.panel.SetLog(nil, gitpanel.HistoryGraph{}, gitLogLabel(state.query), false)
 	}
 	state.waiting = false
-	m.git.panel.SetHistorySearch(state.query.Search, gitLogFilterCount(state.query))
+	m.showGitLogQuery()
 	parent, cancel := context.WithCancel(context.Background())
 	state.cancel, state.started = cancel, true
 	state.sequence++
@@ -218,7 +219,9 @@ func (m *App) handleGitLogAction(action ui.Action) (tea.Cmd, bool) {
 	case gitpanel.ActionLogEnter:
 		return m.syncGitLog(), true
 	case gitpanel.ActionLogFilters:
-		return m.openGitLogFilters(), true
+		return m.openGitLogFiltersAt(""), true
+	case gitpanel.ActionHistoryBranch, gitpanel.ActionHistoryAuthor, gitpanel.ActionHistoryDate, gitpanel.ActionHistoryPath:
+		return m.openGitLogChoice(action.ID), true
 	case gitpanel.ActionHistoryFiltersApply, gitpanel.ActionHistoryFiltersClear, gitpanel.ActionHistoryFiltersClose:
 		return m.applyGitLogFilters(action.ID), true
 	case gitpanel.ActionLogCommitActions:

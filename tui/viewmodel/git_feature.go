@@ -41,6 +41,7 @@ type gitFeature struct {
 	groupGen               uint64
 	rebasePlanSeq          uint64
 	branchFavorites        gitBranchFavorites
+	deletedBranches        map[string][]gitrepo.BranchDeletion // by repository, the last one first
 	lineHistory            gitLineHistoryState
 	changelists            map[gitChangelistKey]*gitChangelistState
 	testRun                *gitCommitTestRun

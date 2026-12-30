@@ -85,24 +85,12 @@ func (s *Service) RenameBranch(ctx context.Context, oldName, newName string) err
 	if !validGitRefActionName("refs/heads/", oldName) || !validGitRefActionName("refs/heads/", newName) {
 		return errors.New("enter a valid branch name")
 	}
-	return s.changeGitBranch(ctx, "--move", oldName, newName)
-}
-
-// DeleteBranch removes a local branch only if Git permits a non-forced delete.
-func (s *Service) DeleteBranch(ctx context.Context, name string) error {
-	if !validGitRefActionName("refs/heads/", name) {
-		return errors.New("the branch is not valid. Select a local branch")
-	}
-	return s.changeGitBranch(ctx, "--delete", name)
-}
-
-func (s *Service) changeGitBranch(ctx context.Context, option string, names ...string) error {
 	// Native push reads the current branch and its tracking configuration.
 	if err := s.lockRemote(ctx, "branch"); err != nil {
 		return err
 	}
 	defer s.unlockRemote()
-	return s.runGitRefAction(ctx, append([]string{"branch", option, "--"}, names...)...)
+	return s.runGitRefAction(ctx, "branch", "--move", "--", oldName, newName)
 }
 
 func validGitRefActionName(prefix, name string) bool {

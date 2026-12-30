@@ -217,7 +217,8 @@ type selectList struct {
 	list        *ui.List
 	onMove      func() *ui.Action
 	onBrowse    func()
-	singleClick bool // activate on a single click even with a mouse
+	onKey       func(tea.KeyPressMsg) bool // keys that the list itself does not have
+	singleClick bool                       // activate on a single click even with a mouse
 }
 
 func (box *selectList) ID() ui.ComponentID  { return box.list.ID() }
@@ -236,6 +237,9 @@ func (box *selectList) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 func (box *selectList) Semantics() ui.Semantics { return box.list.Semantics() }
 
 func (box *selectList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
+	if evt.IsKey() && box.onKey != nil && box.onKey(evt.Key) {
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+	}
 	before := box.list.SelectedIndex()
 	result := box.list.Handle(ctx, evt)
 	if box.onBrowse != nil && (evt.Kind == ui.EventMouseWheel && evt.MouseWheel.Button == tea.MouseWheelDown ||

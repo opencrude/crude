@@ -339,6 +339,17 @@ func (s *Service) MergeWithStrategy(ctx context.Context, ref string, strategy Pu
 	if ref == "" || strings.HasPrefix(ref, "-") {
 		return SyncResult{}, errors.New("merge needs a branch name")
 	}
+	if strategy == PullRebase || strategy == PullRebaseStash {
+		stash := "--no-autostash"
+		if strategy == PullRebaseStash {
+			stash = "--autostash"
+		}
+		result, err := s.runGitSync(ctx, "rebase", stash, "--", ref)
+		if len(result.Conflicts) > 0 {
+			result.Summary = "Rebase stopped with conflicts"
+		}
+		return result, err
+	}
 	flags := []string{"--no-edit"}
 	if strategy != "" {
 		var err error

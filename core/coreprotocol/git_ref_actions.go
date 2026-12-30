@@ -20,8 +20,12 @@ const (
 	GitCreateBranch = "git.create_branch"
 	// GitRenameBranch moves a local branch without replacing another branch.
 	GitRenameBranch = "git.rename_branch"
-	// GitDeleteBranch requests a non-forced local branch deletion.
+	// GitPreviewBranchDelete reads what goes when a local branch goes.
+	GitPreviewBranchDelete = "git.preview_branch_delete"
+	// GitDeleteBranch deletes the exact branch that the person reviewed.
 	GitDeleteBranch = "git.delete_branch"
+	// GitRestoreBranch puts a deleted branch back where it was.
+	GitRestoreBranch = "git.restore_branch"
 	// GitTags lists local tags in the selected worktree.
 	GitTags = "git.tags"
 	// GitCreateTag creates an unsigned local tag.
@@ -81,6 +85,17 @@ type GitRenameBranchRequest struct {
 type GitNamedRefRequest struct {
 	RepositoryRoot string `json:"repository_root,omitempty"`
 	Name           string `json:"name"`
+}
+
+// GitBranchDeletionRequest carries a reviewed branch deletion, to do or to undo.
+type GitBranchDeletionRequest struct {
+	RepositoryRoot string                 `json:"repository_root,omitempty"`
+	Branch         gitrepo.BranchDeletion `json:"branch"`
+}
+
+// GitBranchDeletionResult contains what the deletion takes away.
+type GitBranchDeletionResult struct {
+	Branch gitrepo.BranchDeletion `json:"branch"`
 }
 
 // GitRefListRequest selects the worktree whose tags or stashes to list.

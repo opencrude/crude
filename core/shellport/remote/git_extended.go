@@ -15,6 +15,8 @@ import (
 var (
 	_ shellport.GitRemoteSelection = gitService{}
 	_ shellport.GitHistory         = gitService{}
+	_ shellport.GitCommitDetails   = gitService{}
+	_ shellport.GitPartialPush     = gitService{}
 )
 
 func (g gitService) Remotes(ctx context.Context) ([]gitrepo.Remote, error) {
@@ -101,4 +103,28 @@ func (g gitService) PreviewLeasePush(ctx context.Context, remote, branch string)
 	var out coreprotocol.GitPreviewPushResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitPreviewPush, &coreprotocol.GitPreviewPushRequest{RepositoryRoot: g.root, Remote: remote, Branch: branch, WithLease: true}, &out)
 	return out.Preview, err
+}
+
+func (g gitService) PreviewPushUpTo(ctx context.Context, remote, branch, commit string) (gitrepo.PushPreview, error) {
+	var out coreprotocol.GitPreviewPushResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitPreviewPush, &coreprotocol.GitPreviewPushRequest{RepositoryRoot: g.root, Remote: remote, Branch: branch, UpTo: commit}, &out)
+	return out.Preview, err
+}
+
+func (g gitService) LogAuthors(ctx context.Context) ([]gitrepo.LogAuthor, error) {
+	var out coreprotocol.GitLogAuthorsResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitLogAuthors, &coreprotocol.GitLogAuthorsRequest{RepositoryRoot: g.root}, &out)
+	return out.Authors, err
+}
+
+func (g gitService) CommitRefs(ctx context.Context, commit string) ([]string, error) {
+	var out coreprotocol.GitCommitRefsResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitCommitRefs, &coreprotocol.GitCommitRequest{RepositoryRoot: g.root, Commit: commit}, &out)
+	return out.Names, err
+}
+
+func (g gitService) CommitPatch(ctx context.Context, commit string) ([]byte, error) {
+	var out coreprotocol.GitCommitPatchResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitCommitPatch, &coreprotocol.GitCommitRequest{RepositoryRoot: g.root, Commit: commit}, &out)
+	return []byte(out.Text), err
 }

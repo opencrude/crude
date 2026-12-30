@@ -27,7 +27,39 @@ const (
 	GitCompareBranches = "git.compare_branches"
 	// GitCompareRevisionFile compares a commit with another commit or the saved file.
 	GitCompareRevisionFile = "git.compare_revision_file"
+	// GitLogAuthors lists the people in the recent history.
+	GitLogAuthors = "git.log_authors"
+	// GitCommitRefs names the branches and tags that have a commit.
+	GitCommitRefs = "git.commit_refs"
+	// GitCommitPatch returns one commit as patch text.
+	GitCommitPatch = "git.commit_patch"
 )
+
+// GitLogAuthorsRequest selects the worktree whose history to read.
+type GitLogAuthorsRequest struct {
+	RepositoryRoot string `json:"repository_root,omitempty"`
+}
+
+// GitLogAuthorsResult lists the people, the one who works here first.
+type GitLogAuthorsResult struct {
+	Authors []gitrepo.LogAuthor `json:"authors"`
+}
+
+// GitCommitRequest selects one commit by its full hash.
+type GitCommitRequest struct {
+	RepositoryRoot string `json:"repository_root,omitempty"`
+	Commit         string `json:"commit"`
+}
+
+// GitCommitRefsResult names the branches and tags, the local branches first.
+type GitCommitRefsResult struct {
+	Names []string `json:"names"`
+}
+
+// GitCommitPatchResult contains a mail patch.
+type GitCommitPatchResult struct {
+	Text string `json:"text"`
+}
 
 // GitRemotesRequest selects the worktree whose remotes to list.
 type GitRemotesRequest struct {
@@ -67,6 +99,7 @@ type GitPreviewPushRequest struct {
 	Branch         string `json:"branch"`
 	SetUpstream    bool   `json:"set_upstream"`
 	WithLease      bool   `json:"with_lease,omitempty"`
+	UpTo           string `json:"up_to,omitempty"` // stop at this commit
 }
 
 // GitPreviewPushResult contains the workspace's review evidence.

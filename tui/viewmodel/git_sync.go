@@ -278,54 +278,74 @@ func (m *App) openGitBranchMenu(branch gitrepo.BranchSummary) {
 func (m *App) gitBranchMenu(branch gitrepo.BranchSummary) *ui.ContextMenuState {
 	snapshot := m.git.panel.Snapshot()
 	list := m.git.panel.BranchRows()
+	selection := ui.ContextMenuSection{Items: list.SelectionItems("branch:" + branch.Name)}
 	rows := list.ActionRows("branch:" + branch.Name)
-	title := branch.Name
-	var items []ui.ContextMenuItem
-	if len(rows) > 1 {
-		var names []string
-		for _, row := range rows {
-			names = append(names, strings.TrimPrefix(row.ID, "branch:"))
-		}
-		title = "Selected branches"
-		items = append(items, ui.ContextMenuItem{Label: "Copy branch names", Action: func() { m.copyToClipboard(strings.Join(names, "\n")) }})
-		if _, ok := m.gitPanelService().(shellport.GitHistory); ok && len(names) == 2 {
-			gen, repo := m.workspaces.switchGen.Load(), m.git.repositoryGen
-			items = append(items, ui.ContextMenuItem{Label: "Compare selected branches", Action: func() {
-				if gen == m.workspaces.switchGen.Load() && repo == m.git.repositoryGen {
-					m.runDetachedAsyncCmd(m.readGitComparison(snapshot, gitrepo.BranchCompareQuery{Base: names[0], Target: names[1]}, names[0], names[1]))
-				}
-			}})
-		}
-	} else {
-		if !branch.Current {
-			items = append(items, ui.ContextMenuItem{Label: "Switch to " + branch.Name, Action: func() { m.startGitCheckout(branch) }})
-		}
-		if !branch.Current && snapshot.Operation == "" && !strings.HasPrefix(snapshot.Branch, "detached@") {
-			if _, ok := m.gitPanelService().(shellport.GitHistory); ok {
-				items = append(items, ui.ContextMenuItem{Label: "Compare with " + snapshot.Branch, Action: func() {
-					m.runDetachedAsyncCmd(m.compareGitBranches(snapshot, branch))
-				}})
-			}
-			items = append(items, ui.ContextMenuItem{Label: "Merge into " + snapshot.Branch + "…", Action: func() { m.openGitMergeOptions(snapshot, branch) }})
-		}
-		items = append(items, m.gitBranchRowItems(snapshot, branch)...)
+	if len(rows) < 2 {
+		return &ui.ContextMenuState{Title: branch.Name, Sections: append(m.gitBranchActions(snapshot, branch), selection)}
 	}
-	return &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{Items: items}, {Items: list.SelectionItems("branch:" + branch.Name)}}}
+	var names []string
+	for _, row := range rows {
+		names = append(names, strings.TrimPrefix(row.ID, "branch:"))
+	}
+	items := []ui.ContextMenuItem{m.withMenuIcon(ui.CopyIcon, ui.ContextMenuItem{Label: "Copy branch names", Action: func() { m.copyToClipboard(strings.Join(names, "\n")) }})}
+	if _, ok := m.gitPanelService().(shellport.GitHistory); ok && len(names) == 2 {
+		gen, repo := m.workspaces.switchGen.Load(), m.git.repositoryGen
+		items = append(items, m.withMenuIcon(ui.CompareIcon, ui.ContextMenuItem{Label: "Compare selected branches", Action: func() {
+			if gen == m.workspaces.switchGen.Load() && repo == m.git.repositoryGen {
+				m.runDetachedAsyncCmd(m.readGitComparison(snapshot, gitrepo.BranchCompareQuery{Base: names[0], Target: names[1]}, names[0], names[1]))
+			}
+		}}))
+	}
+	return &ui.ContextMenuState{Title: "Selected branches", Sections: []ui.ContextMenuSection{{Items: items}, selection}}
 }
 
-// gitBranchRowItems name, make and delete branches from the row of one.
-func (m *App) gitBranchRowItems(snapshot gitrepo.Snapshot, branch gitrepo.BranchSummary) []ui.ContextMenuItem {
-	items := []ui.ContextMenuItem{{Label: "Copy branch name", Action: func() { m.copyToClipboard(branch.Name) }}}
+// gitBranchActions are the things to do with one branch. The Branches tab and
+// the branch menu of the header have the same ones.
+func (m *App) gitBranchActions(snapshot gitrepo.Snapshot, branch gitrepo.BranchSummary) []ui.ContextMenuSection {
+	var sections []ui.ContextMenuSection
+	add := func(items ...ui.ContextMenuItem) {
+		if len(items) > 0 {
+			sections = append(sections, ui.ContextMenuSection{Items: items})
+		}
+	}
+	target, refs := m.gitRefTargetNow()
+	_, reads := m.gitPanelService().(shellport.GitHistory)
+	var open []ui.ContextMenuItem
+	if !branch.Current {
+		open = append(open, m.withMenuIcon(ui.BranchIcon, ui.ContextMenuItem{Label: "Switch to " + branch.Name, Action: func() { m.startGitCheckout(branch) }}))
+	}
+	if refs {
+		open = append(open, m.withMenuIcon(ui.AddIcon, ui.ContextMenuItem{Label: "New branch from " + branch.Name + "…", Action: func() { m.openGitNewBranch(target, branch.Tip, branch.Name) }}))
+	}
+	if reads && refs {
+		open = append(open, m.withMenuIcon(ui.HistoryIcon, ui.ContextMenuItem{Label: "Show history", Action: func() { m.showGitBranchHistory(target, branch.Name) }}))
+	}
+	add(open...)
+	if !branch.Current && snapshot.Operation == "" && !snapshot.Detached && !strings.HasPrefix(snapshot.Branch, "detached@") {
+		var join []ui.ContextMenuItem
+		if reads {
+			join = append(join, m.withMenuIcon(ui.CompareIcon, ui.ContextMenuItem{Label: "Compare with " + snapshot.Branch, Action: func() { m.runDetachedAsyncCmd(m.compareGitBranches(snapshot, branch)) }}))
+		}
+		join = append(join, m.withMenuIcon(ui.MergeIcon, ui.ContextMenuItem{Label: "Merge into " + snapshot.Branch + "…", Action: func() { m.openGitMergeOptions(snapshot, branch) }}))
+		if refs {
+			join = append(join, ui.ContextMenuItem{Label: "Rebase " + snapshot.Branch + " onto this…", Action: func() { m.runDetachedAsyncCmd(m.rebaseGitBranch(target, snapshot, branch)) }})
+		}
+		add(join...)
+	}
+	names := []ui.ContextMenuItem{m.withMenuIcon(ui.CopyIcon, ui.ContextMenuItem{Label: "Copy branch name", Action: func() { m.copyToClipboard(branch.Name) }})}
+	if refs && !branch.Remote {
+		names = append(names, m.gitBranchManageItems(target, branch)...)
+	}
+	add(names...)
+	return sections
+}
+
+// gitRefTargetNow is the open repository for branch, tag and stash actions.
+func (m *App) gitRefTargetNow() (gitRefTarget, bool) {
 	port, ok := m.ws.(shellport.GitRepositories)
-	if _, actions := m.gitPanelService().(shellport.GitRefActions); !ok || !actions {
-		return items
-	}
-	target := gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: snapshot.RepositoryRoot, port: port}
-	items = append(items, m.gitCreateRefItem(target, branch.Tip, "New branch from "+branch.Name+"…", false, false))
-	if !branch.Remote {
-		items = append(items, m.gitBranchManageItems(target, branch)...)
-	}
-	return items
+	_, actions := m.gitPanelService().(shellport.GitRefActions)
+	root := m.git.panel.Snapshot().RepositoryRoot
+	return gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: root, port: port}, ok && actions && root != ""
 }
 
 // confirmAbortGitOperation asks before abandoning the merge: resolutions

@@ -147,7 +147,7 @@ func (m *App) handleGitForm(action string) tea.Cmd {
 			return nil
 		}
 		if err := form.spec.run(form.spec.model); err != nil {
-			form.SetError(usertext.ReasonOr(err, "Check the values, then try again."))
+			form.SetError(gitReason(err))
 			window.MarkContentDirty()
 			return nil
 		}

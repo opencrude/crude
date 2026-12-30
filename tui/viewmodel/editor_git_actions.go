@@ -240,6 +240,13 @@ func (m *App) editorGitMenu(ed *editor.Editor, token string, line int) *ui.Conte
 		return nil
 	})
 	rollback.Disabled, rollback.Danger = !saved || !canDiscard, true
+	if hunk, _, ok := ed.GitHunkAtLine(ed.CursorLine()); ok && !ed.ReadOnly() {
+		file = append(file, m.withMenuIcon(ui.DiscardIcon, ui.ContextMenuItem{Label: "Roll back this change", Action: func() {
+			if ed.IsOpen() && ed.ActionToken() == token {
+				m.revertEditorHunk(ed, hunk)
+			}
+		}}))
+	}
 	add(append(file, m.withMenuIcon(ui.DiscardIcon, rollback))...)
 	syncItem := func(icon ui.ActionIcon, op string) ui.ContextMenuItem {
 		return m.withMenuIcon(icon, m.editorGitItem(ed, token, op+"…", func(gitRefTarget, string) tea.Cmd { return m.openGitSyncRemotes(op) }))
@@ -250,11 +257,10 @@ func (m *App) editorGitMenu(ed *editor.Editor, token string, line int) *ui.Conte
 	})))
 	add(m.withMenuIcon(ui.BranchIcon, m.editorGitItem(ed, token, "Branches…", func(target gitRefTarget, _ string) tea.Cmd { m.openGitRefBranches(target); return nil })),
 		m.editorGitItem(ed, token, "New branch…", func(target gitRefTarget, _ string) tea.Cmd {
-			item := m.gitCreateRefItem(target, m.git.panel.Snapshot().Head, "New branch…", false, false)
-			if item.Disabled {
+			if snapshot := m.git.panel.Snapshot(); snapshot.Head == "" {
 				m.Feedback.NotifyInfo("Commit a change before you create a branch.")
 			} else {
-				item.Action()
+				m.openGitNewBranch(target, snapshot.Head, snapshot.Branch)
 			}
 			return nil
 		}),

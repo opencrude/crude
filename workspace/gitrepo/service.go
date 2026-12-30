@@ -64,6 +64,9 @@ type BranchSummary struct {
 	Tip     string
 	Current bool
 	Remote  bool
+	// Recent is 1 for the branch that was checked out before the current one,
+	// 2 for the one before that, and so on. Zero is not recent.
+	Recent int
 }
 
 // Snapshot is an immutable source-control projection.
@@ -555,6 +558,7 @@ func gitBranches(repo *git.Repository, current string) []BranchSummary {
 		return local[i].Name < local[j].Name
 	})
 	sort.Slice(remote, func(i, j int) bool { return remote[i].Name < remote[j].Name })
+	markRecentBranches(repo, local)
 	return append(local, remote...)
 }
 

@@ -30,6 +30,8 @@ const (
 	CommitReword CommitAction = "reword"
 	// CommitUndo returns the local branch to the first parent and preserves the exact index.
 	CommitUndo CommitAction = "undo"
+	// CommitReset moves the current branch to the selected commit (ResetMode).
+	CommitReset CommitAction = "reset"
 )
 
 // CommitSelection identifies the source commit and destination observed in the shell.
@@ -38,6 +40,7 @@ type CommitSelection struct {
 	Commit string       `json:"commit"`
 	Head   string       `json:"head"`
 	Branch string       `json:"branch"`
+	Mode   ResetMode    `json:"mode,omitempty"` // for CommitReset only
 }
 
 // CommitActionPreview describes the exact reviewed worktree and index preimage.
@@ -53,6 +56,10 @@ type CommitActionPreview struct {
 	Rewrites  int    `json:"rewrites,omitempty"`
 	Signed    int    `json:"signed,omitempty"`
 	Published string `json:"published,omitempty"`
+	// Removed counts the commits that leave the branch in a reset, and Edits
+	// the tracked files with local changes.
+	Removed int `json:"removed,omitempty"`
+	Edits   int `json:"edits,omitempty"`
 }
 
 // ErrCommitActionStale means the commit, destination or reviewed index changed.
@@ -70,7 +77,7 @@ func (s *Service) PreviewCommitAction(ctx context.Context, selection CommitSelec
 
 func (s *Service) previewCommitAction(ctx context.Context, selection CommitSelection) (CommitActionPreview, error) {
 	switch selection.Action {
-	case CommitCherryPick, CommitRevert, CommitAmend, CommitUndo, CommitReword:
+	case CommitCherryPick, CommitRevert, CommitAmend, CommitUndo, CommitReword, CommitReset:
 	default:
 		return CommitActionPreview{}, errors.New("no commit action selected")
 	}
@@ -96,6 +103,9 @@ func (s *Service) previewCommitAction(ctx context.Context, selection CommitSelec
 	}
 	if selection.Action == CommitReword {
 		return s.previewReword(ctx, repo, root, selection)
+	}
+	if selection.Action == CommitReset {
+		return previewReset(ctx, root, selection)
 	}
 	if selection.Action == CommitAmend {
 		head, err := gitLogResolve(ctx, root, "HEAD")
@@ -199,7 +209,7 @@ const gitAmendMessageLimit = 8 << 10
 
 func gitCommitActionToken(root string, selection CommitSelection, index []byte) string {
 	h := sha256.New()
-	_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00", root, selection.Action, selection.Commit, selection.Head, selection.Branch)
+	_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00", root, selection.Action, selection.Mode, selection.Commit, selection.Head, selection.Branch)
 	_, _ = h.Write(index)
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
@@ -247,6 +257,9 @@ func (s *Service) ApplyCommitAction(ctx context.Context, selection CommitSelecti
 	}
 	if selection.Action == CommitReword {
 		return SyncResult{}, s.reword(ctx, preview.RepositoryRoot, selection, message)
+	}
+	if selection.Action == CommitReset {
+		return SyncResult{}, reset(ctx, preview.RepositoryRoot, selection, preview)
 	}
 	if selection.Action == CommitAmend {
 		_, err := execRemoteAtRoot(ctx, preview.RepositoryRoot, nil, "commit", "--amend", "--cleanup=verbatim", "--message="+message, "--")

@@ -95,3 +95,4 @@ app/internal/webpage/webpage.go	.webmanifest	Content type of an embedded browser
 agent/harness/packages.go	.bat	Programs of an installed npm package on Windows are command wrappers, not language detection.
 agent/harness/packages.go	.cmd	Programs of an installed npm package on Windows are command wrappers, not language detection.
 agent/harness/session.go	.md	Crude's own file of a conversation that an agent did not see, not a language mapping.
+tui/viewmodel/git_commit_menu.go	.patch	The file name of a commit that a person saves for git am, not language detection.

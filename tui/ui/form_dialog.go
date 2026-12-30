@@ -62,6 +62,9 @@ func NewFormDialog(th *theme.Theme, spec FormDialogSpec) *FormDialog {
 // SetError keeps the draft open with the reason it cannot be used.
 func (d *FormDialog) SetError(message string) { d.error.SetText(message) }
 
+// FocusField starts the dialog on one field instead of the first.
+func (d *FormDialog) FocusField(id string) { d.form.FocusField(id) }
+
 // SetFocusHandler installs the dialog host's focus request.
 func (d *FormDialog) SetFocusHandler(focus func(ComponentID) bool) { d.focus = focus }
 

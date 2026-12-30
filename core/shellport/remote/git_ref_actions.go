@@ -23,8 +23,18 @@ func (g gitService) RenameBranch(ctx context.Context, oldName, newName string) e
 	}, &coreprotocol.Empty{})
 }
 
-func (g gitService) DeleteBranch(ctx context.Context, name string) error {
-	return g.w.call(ctx, coreprotocol.GitDeleteBranch, &coreprotocol.GitNamedRefRequest{RepositoryRoot: g.root, Name: name}, &coreprotocol.Empty{})
+func (g gitService) PreviewBranchDelete(ctx context.Context, name string) (gitrepo.BranchDeletion, error) {
+	var out coreprotocol.GitBranchDeletionResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitPreviewBranchDelete, &coreprotocol.GitNamedRefRequest{RepositoryRoot: g.root, Name: name}, &out)
+	return out.Branch, err
+}
+
+func (g gitService) DeleteBranch(ctx context.Context, reviewed gitrepo.BranchDeletion) error {
+	return g.w.call(ctx, coreprotocol.GitDeleteBranch, &coreprotocol.GitBranchDeletionRequest{RepositoryRoot: g.root, Branch: reviewed}, &coreprotocol.Empty{})
+}
+
+func (g gitService) RestoreBranch(ctx context.Context, deleted gitrepo.BranchDeletion) error {
+	return g.w.call(ctx, coreprotocol.GitRestoreBranch, &coreprotocol.GitBranchDeletionRequest{RepositoryRoot: g.root, Branch: deleted}, &coreprotocol.Empty{})
 }
 
 func (g gitService) Tags(ctx context.Context) ([]gitrepo.Tag, error) {

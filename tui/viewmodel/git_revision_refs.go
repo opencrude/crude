@@ -1,52 +1,72 @@
 package viewmodel
 
 import (
-	tea "charm.land/bubbletea/v2"
 	"context"
-	"crude/core/shellport"
-	"crude/tui/ui"
 	"errors"
 	"strings"
+
+	"crude/core/shellport"
+	"crude/tui/ui"
+	"crude/types/usertext"
 )
 
-type gitAnnotationMsg struct {
-	target       gitRefTarget
-	name, commit string
-}
-
-func (m *App) gitCreateRefItem(target gitRefTarget, commit, label string, tag, annotated bool) ui.ContextMenuItem {
-	kind := "branch"
-	if tag {
-		kind = "tag"
-	}
-	return ui.ContextMenuItem{Label: label, Detail: gitRefCommitDetail(commit), Disabled: commit == "", Action: func() {
-		m.promptGitRefName(target, strings.TrimSuffix(label, "…"), "Enter a "+kind+" name for commit "+gitRefCommitDetail(commit)+".", "", func(name string) error {
-			if !m.gitRefTargetCurrent(target) {
-				return errors.New("the repository changed. Open the action again")
-			}
-			if annotated {
-				m.runDetachedAsyncCmd(func() tea.Msg { return gitAnnotationMsg{target, name, commit} })
-				return nil
-			}
-			return m.runGitRefMutation(target, "Created "+kind+" "+name, func(ctx context.Context, refs shellport.GitRefActions) error {
-				if tag {
-					return refs.CreateTag(ctx, name, commit, "")
-				}
-				return refs.CreateBranch(ctx, name, commit)
-			})
-		})
-	}}
-}
-func (m *App) editTagAnnotation(msg gitAnnotationMsg) {
-	if !m.gitAnswer(m.gitRefTargetCurrent(msg.target), "Could not create the tag", nil) {
+// openGitNewBranch asks for the name of a branch at a commit. from names the
+// commit or branch as the person sees it. The new branch is the current one
+// after this, unless the person says no.
+func (m *App) openGitNewBranch(target gitRefTarget, commit, from string) {
+	if !m.gitRefTargetCurrent(target) || commit == "" {
 		return
 	}
-	m.openTextPrompt(ui.TextPromptGeneric, "Annotate "+msg.name, "Enter a tag message for commit "+gitRefCommitDetail(msg.commit)+".", "", func(message string) error {
-		if strings.TrimSpace(message) == "" {
-			return errors.New("enter a tag message")
+	model := ui.NewFormModel()
+	name := ui.TextFieldState("name", "Name", "", "")
+	name.Placeholder = "feature/name"
+	model.AddField(name)
+	model.AddField(ui.ReadOnlyFieldState("from", "From", from, ""))
+	model.AddField(ui.BoolFieldState("switch", "Switch to it", true, ""))
+	m.openGitForm(gitFormSpec{title: "New branch", submit: "Create branch", model: model, run: func(form *ui.FormModel) error {
+		name, change := strings.TrimSpace(form.Field("name").Value.String()), ui.BoolFieldValue(form.Field("switch"))
+		if name == "" {
+			return usertext.InputError("Enter a name for the branch.")
 		}
-		return m.runGitRefMutation(msg.target, "Created tag "+msg.name, func(ctx context.Context, refs shellport.GitRefActions) error {
-			return refs.CreateTag(ctx, msg.name, msg.commit, message)
+		notice := "Created branch " + name
+		if change {
+			notice = "Switched to the new branch " + name
+		}
+		return m.runGitRefMutation(target, notice, func(ctx context.Context, refs shellport.GitRefActions) error {
+			if err := refs.CreateBranch(ctx, name, commit); err != nil || !change {
+				return err
+			}
+			service, ok := refs.(shellport.GitService)
+			if !ok {
+				return errors.New("the branch exists now, but this repository cannot switch to it")
+			}
+			return service.Checkout(ctx, name)
 		})
-	})
+	}})
+}
+
+// openGitNewTag asks for the name of a tag at a commit. A message makes the
+// tag an object of its own, with its author and date.
+func (m *App) openGitNewTag(target gitRefTarget, commit string) {
+	if !m.gitRefTargetCurrent(target) || commit == "" {
+		return
+	}
+	model := ui.NewFormModel()
+	name := ui.TextFieldState("name", "Name", "", "")
+	name.Placeholder = "v1.0.0"
+	model.AddField(name)
+	model.AddField(ui.ReadOnlyFieldState("commit", "Commit", gitRefCommitDetail(commit), ""))
+	message := ui.TextFieldState("message", "Message", "", "")
+	message.Placeholder = "Optional"
+	model.AddField(message)
+	m.openGitForm(gitFormSpec{title: "New tag", submit: "Create tag", model: model, run: func(form *ui.FormModel) error {
+		value := func(id string) string { return strings.TrimSpace(form.Field(id).Value.String()) }
+		name, message := value("name"), value("message")
+		if name == "" {
+			return usertext.InputError("Enter a name for the tag.")
+		}
+		return m.runGitRefMutation(target, "Created tag "+name, func(ctx context.Context, refs shellport.GitRefActions) error {
+			return refs.CreateTag(ctx, name, commit, message)
+		})
+	}})
 }

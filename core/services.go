@@ -311,7 +311,7 @@ func serviceMutation(method string) bool {
 		return true
 	case coreprotocol.GitCreateWorktree, coreprotocol.GitApplyWorktreeAction, coreprotocol.GitApplyRebasePlan, coreprotocol.GitExportPatch, coreprotocol.GitApplyPatch:
 		return true
-	case coreprotocol.GitCreateBranch, coreprotocol.GitRenameBranch, coreprotocol.GitDeleteBranch,
+	case coreprotocol.GitCreateBranch, coreprotocol.GitRenameBranch, coreprotocol.GitDeleteBranch, coreprotocol.GitRestoreBranch,
 		coreprotocol.GitCreateTag, coreprotocol.GitDeleteTag, coreprotocol.GitCreateStash, coreprotocol.GitApplyStash, coreprotocol.GitDropStash:
 		return true
 	case coreprotocol.GitAddRemote, coreprotocol.GitEditRemote, coreprotocol.GitRemoveRemote,

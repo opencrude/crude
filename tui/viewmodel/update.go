@@ -1025,6 +1025,12 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.inspectEditorChange(msg.Editor, msg.Line)
 		}
 		return m, nil
+	case editorchanges.RevertMsg:
+		m.revertEditorChange(msg.Target)
+		return m, nil
+	case editorchanges.CopyMsg:
+		m.copyEditorChange(msg.Target)
+		return m, nil
 	case editorchanges.NavigateMsg:
 		m.navigateEditorChanges(msg)
 		return m, nil
@@ -1417,12 +1423,16 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyGitIgnorePreview(msg)
 	case gitRevisionCheckoutMsg:
 		m.applyRevisionCheckout(msg)
-	case gitAnnotationMsg:
-		m.editTagAnnotation(msg)
 	case gitRefListMsg:
 		m.applyGitRefList(msg)
 	case gitLogResultMsg:
 		m.applyGitLogResult(msg)
+	case gitLogAuthorsMsg:
+		m.applyGitLogAuthors(msg)
+	case gitCommitRefsMsg:
+		m.applyGitCommitRefs(msg)
+	case gitReadMsg:
+		cmds = append(cmds, m.applyGitRead(msg))
 	case gitCommitActionPreviewMsg:
 		cmds = append(cmds, m.applyGitCommitActionPreview(msg))
 	case gitCommitWorkflowMsg:

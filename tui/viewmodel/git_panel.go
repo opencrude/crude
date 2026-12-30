@@ -757,9 +757,41 @@ func (m *App) applyGitEvidence(msg gitEvidenceMsg) {
 		view.screen.ShowRevisionFile(view.revisionLabel(), msg.files)
 	} else {
 		view.screen.ShowCommit(msg.evidence, msg.files)
+		m.runDetachedAsyncCmd(m.readGitCommitRefs(view, msg.evidence.Commit.Hash))
 	}
 	if msg.widthGen != m.comparison.widthGen {
 		m.comparison.reflow = true
+	}
+}
+
+// gitCommitRefsMsg names the branches that have the commit of a review tab.
+type gitCommitRefsMsg struct {
+	workspace uint64
+	tab       window.TabID
+	commit    string
+	refs      []string
+}
+
+// readGitCommitRefs runs after the files of the commit are on the screen: Git
+// walks the history of every branch for it.
+func (m *App) readGitCommitRefs(view *gitReviewView, commit string) tea.Cmd {
+	service, ok := view.service.(shellport.GitCommitDetails)
+	if !ok || commit == "" {
+		return nil
+	}
+	msg := gitCommitRefsMsg{workspace: m.workspaces.switchGen.Load(), tab: view.tab, commit: commit}
+	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, defaultSourceControlTimeout)
+		defer cancel()
+		// Without an answer the review only does not name the branches.
+		msg.refs, _ = service.CommitRefs(ctx, commit)
+		return msg
+	})
+}
+
+func (m *App) applyGitCommitRefs(msg gitCommitRefsMsg) {
+	if view := m.git.reviews[msg.tab]; view != nil && msg.workspace == m.workspaces.switchGen.Load() {
+		view.screen.SetCommitRefs(msg.commit, msg.refs)
 	}
 }
 

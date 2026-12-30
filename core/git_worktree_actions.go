@@ -72,7 +72,12 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 			if err != nil {
 				return coreprotocol.Empty{}, err
 			}
-			return coreprotocol.Empty{}, exportGitPatchFile(ctx, service, root, in.Path, in.Area)
+			return coreprotocol.Empty{}, exportGitPatchFile(ctx, service, root, in.Path, func() ([]byte, error) {
+				if in.Commit != "" {
+					return service.CommitPatch(ctx, in.Commit)
+				}
+				return service.ExportPatch(ctx, in.Area)
+			})
 		})
 	case coreprotocol.GitCheckPatch:
 		return gitservice.Bind(request, func(ctx context.Context, in coreprotocol.GitCheckPatchRequest) (coreprotocol.GitCheckPatchResult, error) {
@@ -199,7 +204,7 @@ func readGitPatchFile(ctx context.Context, service *gitrepo.Service, root, name 
 	return data, hex.EncodeToString(digest[:]), nil
 }
 
-func exportGitPatchFile(ctx context.Context, service *gitrepo.Service, root, name string, area gitrepo.ChangeArea) error {
+func exportGitPatchFile(ctx context.Context, service *gitrepo.Service, root, name string, read func() ([]byte, error)) error {
 	path, err := gitWorkspacePath(root, name, true)
 	if err != nil {
 		return err
@@ -207,7 +212,7 @@ func exportGitPatchFile(ctx context.Context, service *gitrepo.Service, root, nam
 	if err := service.CheckPatchFilePath(ctx, path); err != nil {
 		return err
 	}
-	data, err := service.ExportPatch(ctx, area)
+	data, err := read()
 	if err != nil {
 		return err
 	}

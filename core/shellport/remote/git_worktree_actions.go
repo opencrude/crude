@@ -27,6 +27,10 @@ func (g gitService) ExportPatchFile(ctx context.Context, area gitrepo.ChangeArea
 	return g.w.call(ctx, coreprotocol.GitExportPatch, &coreprotocol.GitExportPatchRequest{RepositoryRoot: g.root, Path: path, Area: area}, &coreprotocol.Empty{})
 }
 
+func (g gitService) ExportCommitPatchFile(ctx context.Context, commit, path string) error {
+	return g.w.call(ctx, coreprotocol.GitExportPatch, &coreprotocol.GitExportPatchRequest{RepositoryRoot: g.root, Path: path, Commit: commit}, &coreprotocol.Empty{})
+}
+
 func (g gitService) CheckPatchSource(ctx context.Context, path, text string) (string, []string, error) {
 	var out coreprotocol.GitCheckPatchResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitCheckPatch, &coreprotocol.GitCheckPatchRequest{RepositoryRoot: g.root, Path: path, Text: text}, &out)

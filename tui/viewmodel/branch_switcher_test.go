@@ -80,7 +80,8 @@ func TestHeaderGitClickOpensBranchDropdown(t *testing.T) {
 	app := newFullTestApp(t)
 	app.width, app.height = 120, 28
 	app.git.panel.SetSnapshot(gitrepo.Snapshot{
-		Branch: "main",
+		RepositoryRoot: t.TempDir(),
+		Branch:         "main",
 		Branches: []gitrepo.BranchSummary{
 			{Name: "main", Current: true},
 			{Name: "feature/x"},
@@ -107,7 +108,7 @@ func TestHeaderGitClickOpensBranchDropdown(t *testing.T) {
 			labels = append(labels, it.Label)
 		}
 	}
-	for _, want := range []string{"main", "feature/x", "origin/main", "Refresh", "Open Git panel", "Review all changes"} {
+	for _, want := range []string{"main", "feature/x", "origin/main", "Pull", "Fetch", "Commit…", "Push…", "Open Git panel", "Review all changes"} {
 		if !containsLabel(labels, want) {
 			t.Fatalf("dropdown labels=%v missing %q", labels, want)
 		}
@@ -127,11 +128,14 @@ func TestHeaderGitClickOpensBranchDropdown(t *testing.T) {
 	if !remoteOK {
 		t.Fatalf("origin/main must list under the Remote section: %+v", st.Sections)
 	}
-	// The current branch is visible but disabled so Enter never re-checkouts.
+	// Enter on the current branch opens its actions and never checks it out again.
 	for _, sec := range st.Sections {
 		for _, it := range sec.Items {
-			if it.Label == "main" && (!it.Disabled || !it.Active || it.Detail == "current") {
-				t.Fatal("current branch must be disabled in the dropdown")
+			if it.Label == "main" && (it.Action != nil || it.Submenu == nil || !it.Active) {
+				t.Fatal("the current branch must have its actions and no switch")
+			}
+			if it.Label == "feature/x" && (it.Action == nil || it.Submenu == nil) {
+				t.Fatal("another branch must switch at once and keep its actions in the submenu")
 			}
 		}
 	}

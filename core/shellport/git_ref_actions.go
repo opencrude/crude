@@ -11,7 +11,9 @@ import (
 type GitRefActions interface {
 	CreateBranch(ctx context.Context, name, startPoint string) error
 	RenameBranch(ctx context.Context, oldName, newName string) error
-	DeleteBranch(ctx context.Context, name string) error
+	PreviewBranchDelete(ctx context.Context, name string) (gitrepo.BranchDeletion, error)
+	DeleteBranch(ctx context.Context, reviewed gitrepo.BranchDeletion) error
+	RestoreBranch(ctx context.Context, deleted gitrepo.BranchDeletion) error
 	Tags(ctx context.Context) ([]gitrepo.Tag, error)
 	CreateTag(ctx context.Context, name, target, message string) error
 	DeleteTag(ctx context.Context, name string) error

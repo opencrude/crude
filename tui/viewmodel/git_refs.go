@@ -40,18 +40,13 @@ type gitRefListMsg struct {
 }
 
 func (m *App) gitRefMenuItems() []ui.ContextMenuItem {
-	port, ok := m.ws.(shellport.GitRepositories)
-	if !ok || m.git.panel == nil {
+	if m.git.panel == nil {
 		return nil
 	}
-	if _, ok := m.gitPanelService().(shellport.GitRefActions); !ok {
+	target, ok := m.gitRefTargetNow()
+	if !ok {
 		return nil
 	}
-	root := m.git.panel.Snapshot().RepositoryRoot
-	if root == "" {
-		return nil
-	}
-	target := gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: root, port: port}
 	return []ui.ContextMenuItem{
 		{Label: "Manage branches…", Action: func() { m.openGitRefBranches(target) }},
 		{Label: "Check out revision…", Action: func() { m.promptRevisionCheckout(target) }},
@@ -83,7 +78,7 @@ func (m *App) openGitRefBranches(target gitRefTarget) {
 		return
 	}
 	snapshot := m.git.panel.Snapshot()
-	items := []ui.ContextMenuItem{m.gitCreateRefItem(target, snapshot.Head, "Create branch…", false, false)}
+	items := []ui.ContextMenuItem{m.withMenuIcon(ui.AddIcon, ui.ContextMenuItem{Label: "New branch…", Action: func() { m.openGitNewBranch(target, snapshot.Head, snapshot.Branch) }})}
 	for _, branch := range m.git.branchFavorites.order(target.root, snapshot.Branches) {
 		if branch.Remote {
 			continue
@@ -105,7 +100,7 @@ func (m *App) openGitRefBranches(target gitRefTarget) {
 			}, m.gitBranchManageItems(target, branch)...))
 		}})
 	}
-	m.openContextMenuState(m.gitMenuAnchor(), &ui.ContextMenuState{Title: "Local branches", SearchPlaceholder: "Find a local branch", Sections: []ui.ContextMenuSection{{SectionLabel: "Local branches", Searchable: true, Items: items[1:]}, {Items: items[:1]}}})
+	m.openContextMenuState(m.gitMenuAnchor(), &ui.ContextMenuState{Title: "Local branches", SearchPlaceholder: "Find a local branch", Sections: []ui.ContextMenuSection{{SectionLabel: "Local branches", Searchable: true, Items: items[1:]}, {Items: append(items[:1:1], m.gitRestoreBranchItems(target)...)}}})
 }
 
 // gitBranchManageItems change one local branch. The row menu on the Branches
@@ -127,11 +122,7 @@ func (m *App) gitBranchManageItems(target gitRefTarget, branch gitrepo.BranchSum
 				})
 			})
 		}},
-		{Label: "Delete branch…", Detail: current, Danger: true, Disabled: branch.Current, Action: func() {
-			m.confirmGitRefRemoval(target, "Delete branch", "Delete the branch "+branch.Name+"?", nil, "Git deletes it only when another branch has its commits.", "Deleted branch "+branch.Name, func(ctx context.Context, refs shellport.GitRefActions) error {
-				return refs.DeleteBranch(ctx, branch.Name)
-			})
-		}},
+		{Label: "Delete branch…", Detail: current, Danger: true, Disabled: branch.Current, Action: func() { m.runDetachedAsyncCmd(m.deleteGitBranch(target, branch)) }},
 	}
 }
 
@@ -173,7 +164,7 @@ func (m *App) applyGitRefList(msg gitRefListMsg) {
 
 func (m *App) openGitRefTags(target gitRefTarget, tags []gitrepo.Tag) {
 	head := m.git.panel.Snapshot().Head
-	items := []ui.ContextMenuItem{m.gitCreateRefItem(target, head, "Create tag…", true, false), m.gitCreateRefItem(target, head, "Create tag with a message…", true, true)}
+	items := []ui.ContextMenuItem{m.withMenuIcon(ui.AddIcon, ui.ContextMenuItem{Label: "New tag…", Detail: gitRefCommitDetail(head), Action: func() { m.openGitNewTag(target, head) }})}
 	if len(tags) == 0 {
 		items = append(items, ui.ContextMenuItem{Label: "No tags", Disabled: true})
 	}
@@ -294,10 +285,10 @@ func (m *App) confirmGitRefRemoval(target gitRefTarget, title, question string, 
 
 func (m *App) runGitRefMutation(target gitRefTarget, notice string, run func(context.Context, shellport.GitRefActions) error) error {
 	if !m.gitRefTargetCurrent(target) {
-		return errors.New("the repository menu changed. Open Git repositories and try again")
+		return usertext.InputError("The repository changed. Close this window, then try again.")
 	}
 	if m.git.panel.Writing() || m.git.panel.RemoteBusy() != "" || m.git.readsInFlight != 0 {
-		return errors.New("finish the current Git action and try again")
+		return usertext.InputError("Another Git action still runs. Wait for it, then try again.")
 	}
 	m.runDetachedAsyncCmd(m.sourceControlMutation(notice, nil, func(ctx context.Context, _ shellport.GitService) error {
 		if target.owner != m.workspaces.switchGen.Load() {

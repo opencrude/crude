@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"sort"
@@ -10,6 +11,7 @@ import (
 	"crude/text/textdiff"
 	"crude/tui/cell"
 	"crude/tui/ui"
+	"crude/workspace/document"
 )
 
 type GitLineKind uint8
@@ -228,6 +230,26 @@ func (e *Editor) GitHunks() []textdiff.Hunk {
 	e = e.Primary()
 	e.remapGitProjection()
 	return e.gitHunks
+}
+
+// RevertChange puts the committed lines of one change back in the text. It is
+// one edit, so Undo brings the change back.
+func (e *Editor) RevertChange(revision uint64, hunk textdiff.Hunk) error {
+	at := func(line int) int {
+		if line >= e.LineCount() {
+			return len(e.buf.cachedBytes)
+		}
+		return e.buf.positionToOffset(Position{Line: line})
+	}
+	text := strings.Join(hunk.OldLines, "")
+	if !bytes.Contains(e.buf.cachedBytes, []byte("\r\n")) {
+		text = strings.ReplaceAll(text, "\r\n", "\n")
+	}
+	start, end := at(hunk.NewStart), at(hunk.NewStart+len(hunk.NewLines))
+	if text != "" && end < len(e.buf.cachedBytes) && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	return e.ApplySourceEdits(revision, []document.Edit{{Start: start, End: end, Text: text}})
 }
 
 func (e *Editor) NextChange(line, direction int) (int, bool) {

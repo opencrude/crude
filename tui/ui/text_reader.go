@@ -41,6 +41,14 @@ func (r *TextReader) SetTokens(tokens *TokenSet) {
 	}
 }
 
+// SetSurface puts the reader on another surface than a popup.
+func (r *TextReader) SetSurface(role SemanticColor) {
+	r.scrollbar.SetSurfaceBackground(role)
+	if r.text.tokens != nil {
+		r.text.SetBackgroundColor(r.text.tokens.Color(role))
+	}
+}
+
 func (r *TextReader) Children() []Component { return []Component{r.text, r.scrollbar} }
 
 func (r *TextReader) Measure(ctx LayoutContext, cs Constraints) Size {

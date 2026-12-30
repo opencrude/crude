@@ -3,7 +3,6 @@ package viewmodel
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"crude/workspace/gitrepo"
@@ -68,92 +67,6 @@ func (m *App) gitCommitMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 	return m.gitCommitMenu(commit)
 }
 
-func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
-	snapshot := m.git.panel.Snapshot()
-	if snapshot.RepositoryRoot == "" || snapshot.Head == "" {
-		return nil
-	}
-	port, canResolve := m.ws.(shellport.GitRepositories)
-	target := gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: snapshot.RepositoryRoot, port: port}
-	base := gitCommitActionPreviewMsg{target: target, subject: commit.Subject,
-		selection: gitrepo.CommitSelection{Commit: commit.Hash, Head: snapshot.Head, Branch: snapshot.Branch}}
-	run := func(action func()) func() {
-		return func() {
-			if !m.gitRefTargetCurrent(target) {
-				m.gitRefused("Git did not start", gitrepo.ErrCommitActionStale)
-				return
-			}
-			action()
-		}
-	}
-	list := m.git.panel.HistoryRows()
-	rows := list.ActionRows(commit.Hash)
-	if len(rows) > 1 {
-		var hashes, subjects []string
-		for _, r := range rows {
-			hashes = append(hashes, r.ID)
-			subjects = append(subjects, r.Label)
-		}
-		menu := ui.QuickMenu(fmt.Sprintf("%d commits", len(rows)), ui.ContextMenuItem{Label: "Copy commit hashes", Action: run(func() { m.copyToClipboard(strings.Join(hashes, "\n")) })}, ui.ContextMenuItem{Label: "Copy subjects", Action: run(func() { m.copyToClipboard(strings.Join(subjects, "\n")) })})
-		if _, ok := m.gitPanelService().(shellport.GitHistory); ok && len(rows) == 2 {
-			menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: "Compare selected commits", Action: run(func() {
-				m.runDetachedAsyncCmd(m.readGitComparison(snapshot, gitrepo.BranchCompareQuery{Base: hashes[1], Target: hashes[0]}, gitRefCommitDetail(hashes[1]), gitRefCommitDetail(hashes[0])))
-			})})
-		}
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: list.SelectionItems(commit.Hash)})
-		return menu
-	}
-	menu := ui.QuickMenu("Commit "+gitRefCommitDetail(commit.Hash),
-		ui.ContextMenuItem{Label: "Open commit", Action: run(func() { m.runDetachedAsyncCmd(m.openGitCommitReview(commit)) })},
-		ui.ContextMenuItem{Label: "Copy commit hash", Action: run(func() { m.copyToClipboard(commit.Hash) })},
-	)
-	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: list.SelectionItems(commit.Hash)})
-	menu.Sections[0].SectionLabel = gitRefCommitDetail(commit.Hash) + "  " + gitRefStashSubject(commit.Subject)
-	if !canResolve {
-		return menu
-	}
-	menu.Sections[0].Items = append(menu.Sections[0].Items,
-		ui.ContextMenuItem{Label: "Compare with revision…", Action: run(func() { m.promptGitCommitComparison(target, snapshot, commit.Hash) })},
-		ui.ContextMenuItem{Label: "Check out this commit…", Action: run(func() { m.runDetachedAsyncCmd(m.readRevisionCheckout(target, commit.Hash)) })},
-	)
-	refs := []ui.ContextMenuItem{
-		m.gitCreateRefItem(target, commit.Hash, "Create branch here…", false, false),
-		m.gitCreateRefItem(target, commit.Hash, "Create tag here…", true, false),
-		m.gitCreateRefItem(target, commit.Hash, "Create annotated tag here…", true, true),
-	}
-	for i := range refs {
-		refs[i].Detail = ""
-		refs[i].Action = run(refs[i].Action)
-	}
-	menu.Sections[0].Items = append(menu.Sections[0].Items, ui.MenuGroup("Create from commit", refs...))
-	if snapshot.Detached || snapshot.Branch == "" {
-		return menu
-	}
-	var edits []ui.ContextMenuItem
-	if _, ok := m.gitPanelService().(shellport.GitCommitActions); ok {
-		for _, kind := range []gitrepo.CommitAction{gitrepo.CommitReword, gitrepo.CommitAmend, gitrepo.CommitUndo, gitrepo.CommitCherryPick, gitrepo.CommitRevert} {
-			detail := ""
-			if commit.Hash != snapshot.Head && (kind == gitrepo.CommitAmend || kind == gitrepo.CommitUndo) {
-				detail = "Latest commit only"
-			}
-			edits = append(edits, ui.ContextMenuItem{Label: gitCommitActionLabel(kind) + "…", Detail: detail, Disabled: detail != "", Action: run(func() { m.runDetachedAsyncCmd(m.startGitCommitAction(base, kind)) })})
-		}
-	}
-	if _, ok := m.gitPanelService().(shellport.GitRebasePlanner); ok {
-		detail := ""
-		if commit.Hash == snapshot.Head {
-			detail = "Select an earlier commit"
-		}
-		edits = append(edits, ui.ContextMenuItem{Label: "Interactive rebase from here…", Detail: detail, Disabled: detail != "", Action: run(func() {
-			m.runDetachedAsyncCmd(m.openGitRebasePlan(commit))
-		})})
-	}
-	if len(edits) > 0 {
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: edits})
-	}
-	return menu
-}
-
 // startGitCommitAction reads what the action would do, and then asks.
 func (m *App) startGitCommitAction(msg gitCommitActionPreviewMsg, kind gitrepo.CommitAction) tea.Cmd {
 	m.git.commitActionPreviewSeq++
@@ -171,6 +84,8 @@ func gitCommitActionLabel(action gitrepo.CommitAction) string {
 		return "Revert"
 	case gitrepo.CommitReword:
 		return "Edit message"
+	case gitrepo.CommitReset:
+		return "Reset"
 	default:
 		return "Amend"
 	}
@@ -187,6 +102,8 @@ func gitCommitActionFailure(action gitrepo.CommitAction) string {
 		return "Could not revert the commit"
 	case gitrepo.CommitReword:
 		return "Could not edit the message"
+	case gitrepo.CommitReset:
+		return "Could not reset the branch"
 	default:
 		return "Could not amend the commit"
 	}
@@ -328,6 +245,10 @@ func (m *App) confirmGitCommitAction(msg gitCommitActionPreviewMsg) {
 		question = "Move " + msg.selection.Branch + " back to " + gitRefCommitDetail(msg.preview.Parent) + "?"
 		detail += "\nFiles and the index stay unchanged. The original commit stays on " + msg.preview.RecoveryBranch + "."
 		severity = ui.ConfirmPromptWarning
+	case gitrepo.CommitReset:
+		question = "Move " + msg.selection.Branch + " to this commit?"
+		detail += "\n" + gitResetDetail(msg)
+		severity = ui.ConfirmPromptWarning
 	case gitrepo.CommitRevert:
 		question = "Create a commit that reverses these changes on " + msg.selection.Branch + "?"
 	case gitrepo.CommitReword:
@@ -371,6 +292,7 @@ func (m *App) applyGitCommitAction(msg gitCommitActionPreviewMsg) tea.Cmd {
 	done := map[gitrepo.CommitAction]string{
 		gitrepo.CommitReword: "Changed the commit message", gitrepo.CommitAmend: "Amended the latest commit",
 		gitrepo.CommitUndo: "Undid the latest commit", gitrepo.CommitRevert: "Reverted " + gitRefCommitDetail(msg.selection.Commit),
+		gitrepo.CommitReset:      "Moved " + msg.selection.Branch + " to " + gitRefCommitDetail(msg.selection.Commit),
 		gitrepo.CommitCherryPick: "Copied " + gitRefCommitDetail(msg.selection.Commit) + " to " + msg.selection.Branch,
 	}[msg.selection.Action]
 	return m.runGitRemote(gitCommitActionLabel(msg.selection.Action), done, func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {

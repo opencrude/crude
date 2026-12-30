@@ -247,18 +247,8 @@ func (m *App) activateContextMenuItem(depth int, payload ui.ContextMenuPayload, 
 	if payload.FlatIdx >= 0 {
 		payload.Menu.Cursor = payload.FlatIdx
 	}
-	if item.Submenu != nil {
-		if _, _, cw := m.contextMenuLevel(depth); cw != nil {
-			if _, rowY, shown := ui.ContextMenuSelection(cw); shown {
-				m.openContextSubmenu(depth, rowY, item.Submenu)
-				if st, _, child := m.contextMenuLevel(depth + 1); st == item.Submenu {
-					if keyboard && ui.ContextMenuQuery(child) == "" {
-						ui.ApplyContextMenuCursor(child, st)
-					}
-					m.focusContextMenuLevel(depth + 1)
-				}
-			}
-		}
+	if item.Submenu != nil && item.Action == nil {
+		m.enterContextSubmenu(depth, item.Submenu, keyboard)
 		return
 	}
 	m.logAction("menu", cmp.Or(item.ID, item.Label))
@@ -270,16 +260,38 @@ func (m *App) activateContextMenuItem(depth int, payload ui.ContextMenuPayload, 
 	}
 }
 
+// enterContextSubmenu opens the submenu of the selected row and gives it the
+// keyboard.
+func (m *App) enterContextSubmenu(depth int, menu *ui.ContextMenuState, keyboard bool) {
+	_, _, cw := m.contextMenuLevel(depth)
+	if cw == nil {
+		return
+	}
+	if _, rowY, shown := ui.ContextMenuSelection(cw); shown {
+		m.openContextSubmenu(depth, rowY, menu)
+		if st, _, child := m.contextMenuLevel(depth + 1); st == menu {
+			if keyboard && ui.ContextMenuQuery(child) == "" {
+				ui.ApplyContextMenuCursor(child, st)
+			}
+			m.focusContextMenuLevel(depth + 1)
+		}
+	}
+}
+
 // openSelectedSubmenu enters the submenu of the selected row, if it has one.
 func (m *App) openSelectedSubmenu(depth int, cw *ui.ComponentWidget) bool {
 	payload, _, ok := ui.ContextMenuSelection(cw)
 	if !ok {
 		return false
 	}
-	if item, ok := payload.Item(); !ok || item.Disabled || item.Submenu == nil {
+	item, ok := payload.Item()
+	if !ok || item.Disabled || item.Submenu == nil {
 		return false
 	}
-	m.activateContextMenuItem(depth, payload, true)
+	if payload.FlatIdx >= 0 {
+		payload.Menu.Cursor = payload.FlatIdx
+	}
+	m.enterContextSubmenu(depth, item.Submenu, true)
 	return true
 }
 
@@ -396,6 +408,14 @@ func (m *App) clickContextMenu(depth, localX, localY int) tea.Cmd {
 		return nil
 	}
 	m.focusContextMenuLevel(depth)
+	if payload, ok := ui.ContextMenuChevronAt(cw, localX, localY); ok {
+		ui.SelectContextMenuRowAt(cw, localX, localY)
+		ui.SyncContextMenuCursor(cw, st)
+		fw.MarkContentDirty()
+		item, _ := payload.Item()
+		m.enterContextSubmenu(depth, item.Submenu, false)
+		return nil
+	}
 	before := ui.ContextMenuQuery(cw)
 	res := cw.Host().Handle(tea.MouseClickMsg{X: localX, Y: localY, Button: tea.MouseLeft})
 	if res.Invalidate != 0 {

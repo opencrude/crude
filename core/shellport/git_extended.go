@@ -24,6 +24,19 @@ type GitHistory interface {
 	CompareBranches(ctx context.Context, query gitrepo.BranchCompareQuery) (gitrepo.BranchComparison, error)
 }
 
+// GitCommitDetails reads what surrounds the commits of a history: who wrote
+// them, which branches have one, and one as a patch.
+type GitCommitDetails interface {
+	LogAuthors(ctx context.Context) ([]gitrepo.LogAuthor, error)
+	CommitRefs(ctx context.Context, commit string) ([]string, error)
+	CommitPatch(ctx context.Context, commit string) ([]byte, error)
+}
+
+// GitPartialPush reviews a push of the current branch that stops at a commit.
+type GitPartialPush interface {
+	PreviewPushUpTo(ctx context.Context, remote, branch, commit string) (gitrepo.PushPreview, error)
+}
+
 // GitMergeOptions applies an explicit strategy to the selected revision.
 type GitMergeOptions interface {
 	MergeWithStrategy(context.Context, string, gitrepo.PullStrategy) (gitrepo.SyncResult, error)
@@ -37,6 +50,8 @@ type GitRevisionFiles interface {
 var (
 	_ GitRemoteSelection = (*gitrepo.Service)(nil)
 	_ GitHistory         = (*gitrepo.Service)(nil)
+	_ GitCommitDetails   = (*gitrepo.Service)(nil)
+	_ GitPartialPush     = (*gitrepo.Service)(nil)
 )
 
 // GitLeasePush reviews a non-fast-forward push to a fetched topic branch.

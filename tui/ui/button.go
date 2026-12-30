@@ -34,6 +34,10 @@ type Button struct {
 	// bare paints muted words without brackets (RowButton.Bare), and current
 	// the same words in full ink.
 	bare, current bool
+	// choice draws the button as the field of a menu of choices, with value
+	// as its current one (SetChoice).
+	choice bool
+	value  string
 	// floating draws the touch control as a floating action button with this
 	// icon (ActionBar.LayoutFloating).
 	floating string
@@ -59,6 +63,15 @@ func (b *Button) SetIcon(icon ActionIcon, count int) {
 	b.icon, b.count = icon.Nerd, count
 }
 
+// SetChoice makes the button the field of a menu of choices, such as the
+// author of a list: quiet words without brackets, and the chevron of an open
+// list. value is the current choice. While it is empty the words only name the
+// field. The owner opens the menu below the button (Host.ScreenRect).
+func (b *Button) SetChoice(value string) { b.choice, b.bare, b.value = true, true, value }
+
+// Choice reports the value that SetChoice shows.
+func (b *Button) Choice() string { return b.value }
+
 // iconOnly reports whether the icon stands in for the label.
 func (b *Button) iconOnly() bool { return b.icon != "" && b.tokenSet().NerdFont() }
 
@@ -71,12 +84,21 @@ func (b *Button) Tooltip() (string, Rect, bool) {
 // face is the text between the brackets of a mouse button.
 func (b *Button) face() string {
 	switch {
+	case b.choice && b.value != "":
+		return b.label + ": " + b.value + b.choiceMark()
+	case b.choice:
+		return b.label + b.choiceMark()
 	case !b.iconOnly():
 		return b.label
 	case b.count > 0:
 		return b.icon + " " + strconv.Itoa(b.count)
 	}
 	return b.icon
+}
+
+// choiceMark is the chevron after the words of a field of choices.
+func (b *Button) choiceMark() string {
+	return " " + DropdownChevron(b.tokenSet())
 }
 
 // NewButton creates a button.
@@ -147,6 +169,9 @@ func (b *Button) Measure(ctx LayoutContext, cs Constraints) Size {
 	}
 	if ctx.Touch && !b.stripIcon {
 		return cs.ClampSize(Size{W: TouchButtonWidth(b.label), H: PhoneTargetRows})
+	}
+	if b.bare {
+		return cs.ClampSize(Size{W: BareButtonWidth(b.face()), H: 1})
 	}
 	return cs.ClampSize(Size{W: ButtonWidth(b.face()), H: 1})
 }
@@ -325,7 +350,14 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 				fg = tokens.Color(ColorFg)
 			}
 		}
-		buf.WriteString(originX+r.X+1, originY+r.Y, rendering.TruncateVisual(b.face(), max(0, r.W-2), "…"), fg, bg, attr)
+		x, y, text := originX+r.X+1, originY+r.Y, rendering.TruncateVisual(b.face(), max(0, r.W-2), "…")
+		buf.WriteString(x, y, text, fg, bg, attr)
+		if b.choice && b.value != "" && st == StateDefault {
+			// The value is what differs from the other fields.
+			lead := rendering.VisibleWidth(b.label + ": ")
+			value := rendering.TruncateVisual(b.value, max(0, r.W-2-lead-rendering.VisibleWidth(b.choiceMark())), "…")
+			buf.WriteString(x+lead, y, value, tokens.Color(ColorAccent), bg, 0)
+		}
 		return
 	}
 	// Keep a usable label even when a split leaves only a few columns.
@@ -441,6 +473,7 @@ func (b *Button) Semantics() Semantics {
 	return Semantics{
 		Role:     RoleButton,
 		Label:    b.label,
+		Value:    b.value,
 		Disabled: b.disabled,
 		Selected: b.selected,
 	}

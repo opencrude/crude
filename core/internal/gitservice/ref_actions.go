@@ -29,14 +29,31 @@ func prepareRefActions(request coreprotocol.Request, git *gitrepo.Service, canSe
 			}
 			return coreprotocol.Empty{}, service.RenameBranch(ctx, in.OldName, in.NewName)
 		})
-	case coreprotocol.GitDeleteBranch, coreprotocol.GitDeleteTag:
-		return Bind(request, func(ctx context.Context, in coreprotocol.GitNamedRefRequest) (coreprotocol.Empty, error) {
+	case coreprotocol.GitPreviewBranchDelete:
+		return Bind(request, func(ctx context.Context, in coreprotocol.GitNamedRefRequest) (coreprotocol.GitBranchDeletionResult, error) {
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return coreprotocol.GitBranchDeletionResult{}, err
+			}
+			branch, err := service.PreviewBranchDelete(ctx, in.Name)
+			return coreprotocol.GitBranchDeletionResult{Branch: branch}, err
+		})
+	case coreprotocol.GitDeleteBranch, coreprotocol.GitRestoreBranch:
+		return Bind(request, func(ctx context.Context, in coreprotocol.GitBranchDeletionRequest) (coreprotocol.Empty, error) {
 			service, err := resolve(ctx, in.RepositoryRoot)
 			if err != nil {
 				return coreprotocol.Empty{}, err
 			}
-			if request.Method == coreprotocol.GitDeleteBranch {
-				return coreprotocol.Empty{}, service.DeleteBranch(ctx, in.Name)
+			if request.Method == coreprotocol.GitRestoreBranch {
+				return coreprotocol.Empty{}, service.RestoreBranch(ctx, in.Branch)
+			}
+			return coreprotocol.Empty{}, service.DeleteBranch(ctx, in.Branch)
+		})
+	case coreprotocol.GitDeleteTag:
+		return Bind(request, func(ctx context.Context, in coreprotocol.GitNamedRefRequest) (coreprotocol.Empty, error) {
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return coreprotocol.Empty{}, err
 			}
 			return coreprotocol.Empty{}, service.DeleteTag(ctx, in.Name)
 		})

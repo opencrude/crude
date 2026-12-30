@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,9 +85,33 @@ func TestGitRefMenuJourney(t *testing.T) {
 		settle()
 	}
 
+	create := func(values map[string]string) {
+		t.Helper()
+		submitGitForm(t, app, values)
+		settle()
+	}
+	read := func() {
+		t.Helper()
+		msg, ok := receive().(gitReadMsg)
+		if !ok || msg.err != nil {
+			t.Fatalf("Git did not read the branch: %+v", msg)
+		}
+		app.Update(msg)
+	}
+
 	open("Manage branches…", false)
-	choose("Create branch…")
-	submit("topic")
+	choose("New branch…")
+	if text := gitFormText(t, app); !strings.Contains(text, "main") || !strings.Contains(text, "Switch to it") {
+		t.Fatalf("The form does not say where the branch starts:\n%s", text)
+	}
+	create(map[string]string{"name": "topic"})
+	if branch := app.git.panel.Snapshot().Branch; branch != "topic" {
+		t.Fatalf("The new branch is not the current one: %q", branch)
+	}
+	open("Manage branches…", false)
+	choose("main")
+	choose("Switch to this branch")
+	settle()
 	open("Manage branches…", false)
 	choose("topic")
 	choose("Rename branch…")
@@ -94,6 +119,7 @@ func TestGitRefMenuJourney(t *testing.T) {
 	open("Manage branches…", false)
 	choose("renamed")
 	choose("Delete branch…")
+	read()
 	// The question starts on Cancel: Enter alone deletes nothing.
 	app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if len(app.git.panel.Snapshot().Branches) != 2 || app.overlayHost.IsOpen(gitQuestionOverlay) {
@@ -102,6 +128,7 @@ func TestGitRefMenuJourney(t *testing.T) {
 	open("Manage branches…", false)
 	choose("renamed")
 	choose("Delete branch…")
+	read()
 	answerGitQuestion(t, app, "Delete the branch renamed?", "Delete branch")
 	settle()
 	if branches := app.git.panel.Snapshot().Branches; len(branches) != 1 || branches[0].Name != "main" || !branches[0].Current {
@@ -109,8 +136,8 @@ func TestGitRefMenuJourney(t *testing.T) {
 	}
 
 	open("Manage local tags…", true)
-	choose("Create tag…")
-	submit("v1")
+	choose("New tag…")
+	create(map[string]string{"name": "v1"})
 	open("Manage local tags…", true)
 	choose("v1")
 	choose("Delete tag…")
@@ -150,16 +177,15 @@ func TestGitRefMenuRejectsStalePromptAndList(t *testing.T) {
 	target := gitRefTarget{owner: app.workspaces.switchGen.Load(), repositoryGen: app.git.repositoryGen, root: root}
 	moved := filepath.Join(root, "another")
 	app.openGitRefBranches(target)
-	item := findGitRefMenuItem(t, app, "Create branch…")
+	item := findGitRefMenuItem(t, app, "New branch…")
 	app.closeContextMenu()
 	item.Action()
 	app.git.panel.SetSnapshot(gitrepo.Snapshot{RepositoryRoot: moved})
-	app.TextPrompt.Edit.SetValue("topic")
-	app.handleTextPromptInput(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if app.TextPrompt == nil || app.TextPrompt.Error == "" || app.git.readsInFlight != 0 {
-		t.Fatal("A prompt for a different repository admitted a Git mutation")
+	problem := gitFormProblem(t, app, map[string]string{"name": "topic"})
+	if !strings.Contains(problem, "The repository changed") || app.git.readsInFlight != 0 {
+		t.Fatalf("A form for a different repository admitted a Git mutation:\n%s", problem)
 	}
-	app.closeTextPrompt()
+	app.overlayHost.Close(gitFormOverlay)
 	app.applyGitRefList(gitRefListMsg{target: target, kind: gitTagList})
 	if app.LastContextMenu != nil {
 		t.Fatal("A list from a different repository opened")

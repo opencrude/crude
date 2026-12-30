@@ -24,7 +24,9 @@ type gitLogFilterDialog struct {
 	query gitrepo.LogQuery
 }
 
-func (m *App) openGitLogFilters() tea.Cmd {
+// openGitLogFiltersAt opens the dialog of all filters, on one field or on the
+// first.
+func (m *App) openGitLogFiltersAt(field string) tea.Cmd {
 	if !m.gitLogVisible() || m.currentGitLogOwner() != m.git.log.owner || m.git.log.owner.root == "" {
 		return nil
 	}
@@ -52,6 +54,9 @@ func (m *App) openGitLogFilters() tea.Cmd {
 	frame := ui.NewWindowFrameWidget(m.Theme, "git-history-filters/frame", ui.FrameDialog, "History filters", body, nil, false, w, h)
 	body.SetFocusHandler(frame.Host().Focus)
 	frame.Host().Focus(gitpanel.HistoryFilterFormID)
+	if field != "" {
+		body.FocusField(field)
+	}
 	window := wm.NewFloatingWindow(string(gitLogFiltersOverlay), "", frame, w, h, wm.WithDecoration(false), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(false), wm.WithClickOutside(wm.ClickOutsideIgnore))
 	wm.CenterOnScreen(window, m.width, m.height)
 	m.overlayHost.Open(gitLogFiltersOverlay, window, ui.ModalDialogPolicy(), nil)
@@ -83,6 +88,10 @@ func (d *gitLogFilterDialog) draft() (gitrepo.LogQuery, error) {
 func (m *App) applyGitLogFilters(action string) tea.Cmd {
 	window := m.overlayHost.Window(gitLogFiltersOverlay)
 	if window == nil {
+		if action == gitpanel.ActionHistoryFiltersClear {
+			// The way out of an empty list. What the person typed stays.
+			m.changeGitLogQuery(m.git.log.owner, func(q *gitrepo.LogQuery) { *q = gitrepo.LogQuery{Search: q.Search} })
+		}
 		return nil
 	}
 	if action == gitpanel.ActionHistoryFiltersClose {
