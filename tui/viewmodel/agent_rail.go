@@ -104,14 +104,17 @@ func (m *App) planNote(id string) string {
 	return ""
 }
 
-// accountAgentItems start an agent on one of the accounts, in the pane of group.
-func (m *App) accountAgentItems(group window.GroupID) []ui.ContextMenuItem {
+// accountAgentItems start the agent of request on one of the accounts, in the
+// pane of group.
+func (m *App) accountAgentItems(group window.GroupID, request newAgentRequest) []ui.ContextMenuItem {
 	fence, tokens := m.agentMenuFence(group), m.rootHost.Tokens()
 	agents := m.signedInAgents(m.ws.AppDefaults())
 	items := make([]ui.ContextMenuItem, 0, len(agents))
 	for _, agent := range agents {
+		request.account = agent.ID
+		start := request
 		item := ui.ContextMenuItem{ID: "agent-account/" + agent.ID, Label: agent.Name, Detail: agent.Note, Mark: tokens.AgentLogo(agent.Provider),
-			Action: fence(func() { m.runDetachedAsyncCmd(m.startNewAgent(newAgentRequest{account: agent.ID})) })}
+			Action: fence(func() { m.runDetachedAsyncCmd(m.startNewAgent(start)) })}
 		if item.Mark == "" && tokens.NerdFont() {
 			item.Mark = activityAgents.Icon(true)
 		}
@@ -122,7 +125,21 @@ func (m *App) accountAgentItems(group window.GroupID) []ui.ContextMenuItem {
 
 // accountAgentMenu lists the accounts that have no room on the rail.
 func (m *App) accountAgentMenu(group window.GroupID) *ui.ContextMenuState {
-	return &ui.ContextMenuState{Title: "New agent", SearchPlaceholder: "Find an account", Sections: []ui.ContextMenuSection{{Searchable: true, Items: m.accountAgentItems(group)}}}
+	return &ui.ContextMenuState{Title: "New agent", SearchPlaceholder: "Find an account", Sections: []ui.ContextMenuSection{{Searchable: true, Items: m.accountAgentItems(group, newAgentRequest{})}}}
+}
+
+// chooseAgentAccount asks which account starts a new agent while the main agent
+// has none. The choice of the main agent for later is the last row.
+func (m *App) chooseAgentAccount(request newAgentRequest) (tea.Cmd, bool) {
+	accounts := m.accountAgentItems(0, request)
+	if request.role != "" || request.account != "" || request.incognito || len(accounts) == 0 {
+		return nil, false
+	}
+	setup := m.withMenuIcon(ui.ActionIcon{Nerd: "\uf013"}, ui.ContextMenuItem{Label: "Choose for every new agent…", Action: func() { m.runDetachedAsyncCmd(m.openApplicationMainAgent()) }})
+	menu := &ui.ContextMenuState{Title: "Start the agent on", SearchPlaceholder: "Find an account", Sections: []ui.ContextMenuSection{
+		{SectionLabel: "Start the agent on", Searchable: true, Items: accounts}, {Items: []ui.ContextMenuItem{setup}},
+	}}
+	return m.openMenuFor(ui.Rect{}, menu), true
 }
 
 // agentRailMenu is the menu of one logo, or of the rail below them.

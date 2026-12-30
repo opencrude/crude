@@ -139,7 +139,7 @@ func (s *Screen) applyHint() {
 			break
 		}
 	}
-	s.model.TextEditor().SetUnfocusedPlaceholder(text)
+	s.model.TextEditor().SetPlaceholder(text)
 }
 
 // SetTokens updates runtime theme tokens.

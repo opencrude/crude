@@ -13,6 +13,7 @@ import (
 	"crude/core/shellport"
 	"crude/internal/clientstate"
 	"crude/tui/editor"
+	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/tui/wm"
 	"crude/workspace/document"
@@ -29,6 +30,7 @@ type editorRecoveryBrowser struct {
 	list                 *ui.List
 	detail               *ui.TextArea
 	actions              *ui.ActionBar
+	tokens               *ui.TokenSet
 	busy                 bool
 	record               clientstate.EditorRecoveryRecord
 	draft                editor.DocumentRecovery
@@ -62,9 +64,29 @@ func (p *editorRecoveryBrowser) Children() []ui.Component {
 func (p *editorRecoveryBrowser) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	p.SetBounds(r)
 	lh := min(7, max(0, (r.H-2)/2))
-	p.list.Layout(ctx, ui.Rect{W: r.W, H: lh})
-	p.detail.Layout(ctx, ui.Rect{Y: lh, W: r.W, H: max(0, r.H-lh-2)})
+	list, detail := ui.Rect{W: r.W, H: lh}, ui.Rect{Y: lh, W: r.W, H: max(0, r.H-lh-2)}
+	if p.empty() {
+		list, detail = ui.Rect{}, ui.Rect{} // the empty state has their place
+	}
+	p.list.Layout(ctx, list)
+	p.detail.Layout(ctx, detail)
 	p.actions.Layout(ctx, ui.Rect{Y: max(0, r.H-1), W: r.W, H: min(1, r.H)})
+}
+
+// empty reports that nothing is saved.
+func (p *editorRecoveryBrowser) empty() bool {
+	return !p.busy && len(p.list.Items()) == 0 && p.detail.Value() == ""
+}
+
+// Paint says that there is nothing to recover.
+func (p *editorRecoveryBrowser) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
+	if !p.empty() {
+		return
+	}
+	r := p.Bounds()
+	r.H = max(0, r.H-2)
+	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf1da"}, Title: "No saved drafts", Hint: "Crude keeps your unsaved changes here when it closes before you save."}
+	state.Paint(buf, ox, oy, r, p.tokens, p.tokens.Color(ui.ColorPopupBg), false)
 }
 func (p *editorRecoveryBrowser) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 	if e.IsKey() {
@@ -91,11 +113,11 @@ func (p *editorRecoveryBrowser) Semantics() ui.Semantics {
 func (p *editorRecoveryBrowser) buttons() {
 	ready := !p.busy && len(p.record.Payload) > 0
 	p.actions.SetButtons(
-		ui.ActionBarButton{Label: "Close", Action: "close", Enabled: true, Variant: ui.VariantSecondary},
-		ui.ActionBarButton{Label: "Preview", Action: "preview", Enabled: !p.busy, Variant: ui.VariantSecondary},
+		ui.ActionBarButton{Label: "Open draft", Action: "open", Enabled: ready, Variant: ui.VariantPrimary},
+		ui.ActionBarButton{Label: "Compare", Action: "compare", Enabled: ready, Variant: ui.VariantSecondary},
 		ui.ActionBarButton{Label: "Copy", Action: "copy", Enabled: ready, Variant: ui.VariantSecondary},
-		ui.ActionBarButton{Label: "Open draft", Action: "open", Enabled: ready, Variant: ui.VariantSecondary},
-		ui.ActionBarButton{Label: "Compare", Action: "compare", Enabled: ready, Variant: ui.VariantSecondary})
+		ui.ActionBarButton{Label: "Preview", Action: "preview", Enabled: !p.busy && len(p.list.Items()) > 0, Variant: ui.VariantSecondary},
+		ui.ActionBarButton{Label: "Close", Action: "close", Enabled: true, Variant: ui.VariantSecondary})
 }
 
 // OpenEditorRecoveryBrowser previews private records without replaying work.
@@ -107,6 +129,7 @@ func (m *App) OpenEditorRecoveryBrowser() tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &editorRecoveryBrowser{Base: ui.NewBase("editor-recovery/body"), owner: m.ws, client: m.composer.draftClient, generation: m.workspaces.switchGen.Load(), ctx: ctx, busy: true, sequence: 1}
 	ts := ui.NewTokenSet(m.Theme)
+	p.tokens = ts
 	p.list = ui.NewList("editor-recovery/list", ts)
 	p.detail = ui.NewTextArea("editor-recovery/detail", ts, true)
 	p.detail.SetReadOnly(true)
@@ -124,8 +147,7 @@ func (m *App) OpenEditorRecoveryBrowser() tea.Cmd {
 	return func() tea.Msg {
 		msg := editorRecoveryBrowserMsg{p: p, sequence: 1, action: "listed"}
 		if p.client == nil {
-			msg.err = errors.New("this window has no saved drafts")
-			return msg
+			return msg // nothing was saved
 		}
 		ctx, cancel := context.WithTimeout(p.ctx, composerDraftIOTimeout)
 		defer cancel()
@@ -188,7 +210,7 @@ func (m *App) handleEditorRecoveryBrowserMessage(raw tea.Msg) (bool, tea.Cmd) {
 		p.list.SetItems(items)
 		p.detail.SetValue("Select a draft, then choose Preview to read it. Open draft opens it in the editor without saving it.")
 		if len(items) == 0 {
-			p.detail.SetValue("No unsaved changes to recover in this workspace.")
+			p.detail.SetValue("")
 		}
 		refresh()
 	case "preview":

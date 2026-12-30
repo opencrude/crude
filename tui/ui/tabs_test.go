@@ -89,28 +89,32 @@ func TestTabsFocusIsDistinctFromHoverAndActive(t *testing.T) {
 		t.Fatal("hover must not turn the baseline accent")
 	}
 
-	// Focus: whole baseline turns accent-heavy, hover fill stays put.
+	// Focus: the open tab gets a fill and a heavy line; the rest of the rule
+	// stays quiet.
 	tabs.SetBarFocused(true)
 	buf = surface.NewCellBuffer(24, StripHeight)
 	tabs.Paint(buf, 0, 0, PaintContext{})
 	baseline := stripRow(buf, 1, 24)
-	if strings.Trim(baseline, "━") != "" {
-		t.Fatalf("focused baseline must be the heavy accent rule, got %q", baseline)
+	if want := "━━━" + strings.Repeat("─", 21); baseline != want {
+		t.Fatalf("focused baseline %q, want %q", baseline, want)
+	}
+	if bg := buf.Get(tabs.ranges[0].start, 0).BG; !bg.Equal(hover) {
+		t.Fatalf("the open tab of a focused strip has the fill %v", bg)
 	}
 	if fg := buf.Get(tabs.ranges[0].start, 0).FG; !fg.Equal(tokens.Color(ColorFg)) {
 		t.Fatal("focused strip lost the full ink of the active label")
 	}
 }
 
-func TestTabsHostFocusPaintsHeavyBaseline(t *testing.T) {
+func TestTabsHostFocusMarksTheOpenTab(t *testing.T) {
 	tokens := NewTokenSet(theme.DefaultDark())
 	tabs := NewTabs("test/tabs", tokens)
 	tabs.SetItems([]TabItem{{ID: "one", Label: "One"}}, "one")
 	tabs.Layout(LayoutContext{}, Rect{W: 10, H: StripHeight})
 	buf := surface.NewCellBuffer(10, StripHeight)
 	tabs.Paint(buf, 0, 0, PaintContext{Focused: true})
-	if got := stripRow(buf, 1, 10); strings.Trim(got, "━") != "" {
-		t.Fatalf("host-focused strip baseline = %q want heavy rule", got)
+	if got, want := stripRow(buf, 1, 10), "━━━"+strings.Repeat("─", 7); got != want {
+		t.Fatalf("host-focused strip baseline = %q, want %q", got, want)
 	}
 }
 

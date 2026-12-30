@@ -150,9 +150,8 @@ func (m *Model) networkForm(page string, fields ...*ui.FieldState) *ui.FormModel
 		field.Inherited = true
 		field.InheritedFrom = "Application"
 	}
-	scope := ui.TextFieldState("network-"+page+"-scope", "Change these in", "Application settings",
-		"These settings are the same in every workspace. Change them in Application settings.")
-	scope.ReadOnly = true
+	scope := ui.ReadOnlyFieldState("network-"+page+"-scope", "Change these in", "Application settings",
+		"These settings are the same in every workspace.")
 	return formModel(append([]*ui.FieldState{
 		scope,
 	}, fields...)...)

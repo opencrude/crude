@@ -137,7 +137,7 @@ func (s *Screen) scope() (folder, files string) {
 		return "", ""
 	}
 	folder = strings.TrimSpace(s.folderField.field.Value())
-	root := strings.TrimSuffix(s.rootName(), "/") + "/"
+	root := strings.TrimSuffix(strings.ReplaceAll(s.rootName(), `\`, "/"), "/") + "/"
 	if slashed := strings.ReplaceAll(folder, `\`, "/") + "/"; len(slashed) >= len(root) && strings.EqualFold(slashed[:len(root)], root) {
 		folder = strings.Trim(slashed[len(root):], "/")
 	}

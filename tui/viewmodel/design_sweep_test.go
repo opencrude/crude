@@ -206,6 +206,18 @@ func sweepCells(app *App, where string, report bool) []sweepFind {
 		fw := windows[len(windows)-1] // the others are behind it
 		x, y := fw.Position()
 		w, h := fw.Size()
+		if frame, ok := fw.Content.(interface{ Frame() *ui.WindowFrame }); ok && frame.Frame() != nil {
+			chrome := frame.Frame().TitleChrome()
+			if chrome.CloseW > 0 {
+				closed := false
+				for col := range chrome.CloseW {
+					closed = closed || !blank(at(x+chrome.CloseX+col, y+chrome.Row))
+				}
+				if !closed {
+					add("a window without its close button", fw.ID)
+				}
+			}
+		}
 		wrong, total := 0, 0
 		for row := y + 1; row < min(buf.Height(), y+h-1); row++ {
 			for _, edge := range []int{x + 1, x + w - 2} {

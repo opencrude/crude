@@ -43,9 +43,15 @@ func (m *Model) agentStopField(current setting.UI) *ui.FieldState {
 		"Ask when Esc or Stop would end the work of an agent.")
 }
 
+// applicationOnly stands in a workspace for a choice that only the application
+// has. It is text, because there is nothing to change here.
+func applicationOnly(id, label string) *ui.FieldState {
+	return ui.ReadOnlyFieldState(id, label, "Application only", "Change this in Application settings.")
+}
+
 func (m *Model) applicationToggle(id, label string, value bool, description string) *ui.FieldState {
 	if m.Scope() != setting.ScopeApplication {
-		return &ui.FieldState{ID: id, Label: label, Type: ui.FieldText, ReadOnly: true, Value: ui.StringValue("Application only"), Description: "Change this in Application settings."}
+		return applicationOnly(id, label)
 	}
 	return ui.BoolFieldState(id, label, value, description)
 }
@@ -53,8 +59,7 @@ func (m *Model) applicationToggle(id, label string, value bool, description stri
 func (m *Model) workspaceSwitchField(current setting.UI) *ui.FieldState {
 	const label = "Ask before switching"
 	if m.Scope() != setting.ScopeApplication {
-		return &ui.FieldState{ID: fieldWorkspaceSwitchConfirm, Label: label, Type: ui.FieldText, ReadOnly: true,
-			Value: ui.StringValue("Application only"), Description: "Change this in Application settings."}
+		return applicationOnly(fieldWorkspaceSwitchConfirm, label)
 	}
 	return ui.BoolFieldState(fieldWorkspaceSwitchConfirm, label, !current.SkipWorkspaceSwitchConfirmation,
 		"Crude always asks about unsaved work.")
@@ -63,8 +68,7 @@ func (m *Model) workspaceSwitchField(current setting.UI) *ui.FieldState {
 func (m *Model) modelSwitchContextField(current setting.UI) *ui.FieldState {
 	const label = "When you change the model"
 	if m.Scope() != setting.ScopeApplication {
-		return &ui.FieldState{ID: fieldModelSwitchContext, Label: label, Type: ui.FieldText, ReadOnly: true,
-			Value: ui.StringValue("Application only"), Description: "Change this in Application settings."}
+		return applicationOnly(fieldModelSwitchContext, label)
 	}
 	return ui.SegmentedFieldState(fieldModelSwitchContext, label, []ui.FormOption{
 		{ID: string(setting.ModelSwitchAsk), Label: "Ask first"},
@@ -75,11 +79,7 @@ func (m *Model) modelSwitchContextField(current setting.UI) *ui.FieldState {
 
 func (m *Model) updatesModeField(current setting.Updates) *ui.FieldState {
 	if m.Scope() != setting.ScopeApplication {
-		return &ui.FieldState{
-			ID: fieldUpdatesMode, Label: "Install updates", Type: ui.FieldText, ReadOnly: true,
-			Value:       ui.StringValue("Application only"),
-			Description: "Choose update policy in Application settings.",
-		}
+		return applicationOnly(fieldUpdatesMode, "Install updates")
 	}
 	return ui.SegmentedFieldState(fieldUpdatesMode, "Install updates", []ui.FormOption{
 		{ID: setting.UpdatesAutomatic, Label: "Automatically"},

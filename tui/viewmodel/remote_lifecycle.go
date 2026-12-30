@@ -336,6 +336,9 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 				return m.openAISetup()
 			}
 			if msg.result.NeedsModel {
+				if command, ok := m.chooseAgentAccount(msg.newAgent); ok {
+					return command
+				}
 				return m.openApplicationMainAgent()
 			}
 		}

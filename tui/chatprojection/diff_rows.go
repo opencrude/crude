@@ -671,7 +671,7 @@ func BuildPlanViewRowsCollapsed(raw string, contentWidth int, nerd bool) []Paint
 
 func buildPlanViewBody(view *PlanViewData, contentWidth int, collapsed, nerd bool) []PaintLine {
 	var out []PaintLine
-	// Header rows: "│   Plan: <objective> (<status> · n/m)". The objective is
+	// Header rows: "│   Plan: <objective> n of m". The objective is
 	// the banner a reader scans first, so it wraps instead of truncating.
 	out = append(out, buildPlanViewHeader(view, contentWidth)...)
 	if view.Explanation != "" {
@@ -841,11 +841,14 @@ func buildPlanViewHeader(view *PlanViewData, contentWidth int) []PaintLine {
 		attr cell.Attrs
 	}
 	const prefix = "Plan:"
-	words := []headerWord{{text: prefix, role: ui.ColorAccent, attr: cell.AttrBold}}
+	words := []headerWord{{text: prefix, role: ui.ColorMuted}}
 	for word := range strings.FieldsSeq(objective) {
-		words = append(words, headerWord{text: word, role: ui.ColorAccent, attr: cell.AttrBold})
+		words = append(words, headerWord{text: word, role: ui.ColorFg, attr: cell.AttrBold})
 	}
-	suffix := fmt.Sprintf("(%s · %d/%d)", status, done, len(view.Steps))
+	suffix := fmt.Sprintf("%d of %d", done, len(view.Steps))
+	if status != "active" {
+		suffix += " · " + status
+	}
 	suffixRole := planStatusRole(status)
 	for word := range strings.FieldsSeq(suffix) {
 		words = append(words, headerWord{text: word, role: suffixRole})
@@ -902,12 +905,11 @@ func planTextChunks(word string, width int) []string {
 // hidden behind an ellipsis.
 func buildPlanViewStep(step PlanStepView, contentWidth int, collapsed, nerd bool) []PaintLine {
 	marker, role := planStepMarker(step.Status, nerd)
-	settled := step.Status == "completed" || step.Status == "skipped" || step.Status == "cancelled"
-	textRole, textAttr := ui.ColorFg, cell.Attrs(0)
-	if settled {
-		// Settled work reads as closed: strike the whole step text, while the
-		// status marker preserves whether it completed, skipped, or cancelled.
-		textRole, textAttr = ui.ColorMuted, cell.AttrStrikethrough
+	// Settled work is quiet, and its text stays easy to read; the mark says
+	// whether it completed, skipped, or cancelled.
+	textRole := ui.ColorFg
+	if step.Status == "completed" || step.Status == "skipped" || step.Status == "cancelled" {
+		textRole = ui.ColorMuted
 	}
 	text := planStepText(step)
 	avail := max(1, contentWidth-6)
@@ -916,7 +918,7 @@ func buildPlanViewStep(step PlanStepView, contentWidth int, collapsed, nerd bool
 			Spans: []RowSpan{
 				{Text: "│   ", Role: ui.ColorBorder},
 				{Text: marker + " ", Role: role},
-				{Text: rendering.TruncateLine(text, avail), Role: textRole, Attr: textAttr},
+				{Text: rendering.TruncateLine(text, avail), Role: textRole},
 			},
 		}}
 	}
@@ -931,7 +933,7 @@ func buildPlanViewStep(step PlanStepView, contentWidth int, collapsed, nerd bool
 		rows = append(rows, PaintLine{Spans: []RowSpan{
 			{Text: "│   ", Role: ui.ColorBorder},
 			{Text: lead, Role: leadRole},
-			{Text: chunk, Role: textRole, Attr: textAttr},
+			{Text: chunk, Role: textRole},
 		}})
 	}
 	return rows

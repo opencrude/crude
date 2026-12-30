@@ -58,6 +58,7 @@ type agentCatalog struct {
 	owner                  *WorkspaceSettingsSurface
 	model                  *Model
 	filter                 *agentCatalogFilter
+	searchRule             *ui.ProgressRule
 	toolFilter             *ui.FilterField
 	capabilitySeen         uint64
 	table                  *ui.Table
@@ -84,6 +85,8 @@ func newAgentCatalog(owner *WorkspaceSettingsSurface) *agentCatalog {
 	c.filter.SetPlaceholder("Search agents and roles")
 	c.filter.SetPrompt(ui.SearchGlyphEnd(t))
 	c.filter.SetPromptPlacement(ui.PromptEnd)
+	c.searchRule = ui.NewProgressRule(owner.controlID("settings/agents/search-rule"), t)
+	c.searchRule.SetSurfaceBackground(pageSurface)
 	c.toolFilter = ui.NewFilterField(owner.controlID("settings/agents/tool-search"), t)
 	c.toolFilter.SetPlaceholder("Search built-in tools, MCP and skills")
 	c.toolFilter.SetPrompt(ui.SearchGlyphEnd(t))
@@ -717,7 +720,7 @@ func (c *agentCatalog) prospectiveProfile(cfg setting.Category) setting.AgentPro
 }
 
 func (c *agentCatalog) Children() []ui.Component {
-	children := []ui.Component{c.filter, c.toolFilter, c.table, c.tabs, c.form}
+	children := []ui.Component{c.filter, c.searchRule, c.toolFilter, c.table, c.tabs, c.form}
 	if !c.Bounds().Empty() {
 		children = append(children, c.bar)
 		if c.stackActions {
@@ -751,6 +754,7 @@ func (c *agentCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	if c.draft != nil {
 		c.filter.Layout(ctx, ui.Rect{})
+		c.searchRule.Layout(ctx, ui.Rect{})
 		c.table.Layout(ctx, ui.Rect{})
 		c.listScroll.Layout(ctx, ui.Rect{})
 		c.tabs.Layout(ctx, ui.Rect{Y: 0, W: w, H: ui.StripHeight})
@@ -777,6 +781,7 @@ func (c *agentCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		c.form.Layout(ctx, ui.Rect{})
 		c.formScroll.Layout(ctx, ui.Rect{})
 		c.filter.Layout(ctx, ui.Rect{Y: 0, W: w, H: 1})
+		c.searchRule.Layout(ctx, ui.Rect{Y: 1, W: w, H: 1})
 		// Keep names intact on phones. The focused agent's account and
 		// model stay available below the list and in the editor.
 		cols := []ui.TableColumn{{ID: "name", Label: "Agent"}}
@@ -789,6 +794,10 @@ func (c *agentCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		firstAction := h - 1
 		if c.stackActions {
 			firstAction--
+		}
+		roomy := firstAction >= leastListRows
+		if !roomy { // a low page keeps its rows; their menu has the actions
+			firstAction = h + footerGap
 		}
 		tableBottom := firstAction - footerGap
 		if c.collectionSummary() != "" {
@@ -805,6 +814,11 @@ func (c *agentCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		c.listScroll.Layout(ctx, ui.Rect{X: w - ui.ScrollbarWidth, Y: 3, W: ui.ScrollbarWidth, H: max(0, tableH-1)})
 		if !c.listScroll.Needed() {
 			c.listScroll.Layout(ctx, ui.Rect{})
+		}
+		if !roomy {
+			c.bar.Layout(ctx, ui.Rect{})
+			c.more.Layout(ctx, ui.Rect{})
+			return
 		}
 		c.bar.Layout(ctx, ui.Rect{Y: firstAction, W: w, H: 1})
 		if c.stackActions {
@@ -961,6 +975,7 @@ func (c *agentCatalog) Semantics() ui.Semantics {
 
 func (c *agentCatalog) SetTokens(tokens *ui.TokenSet) {
 	c.filter.SetTokens(tokens)
+	c.searchRule.SetTokens(tokens)
 	c.toolFilter.SetTokens(tokens)
 	c.table.SetTokens(tokens)
 	c.tabs.SetTokens(tokens)

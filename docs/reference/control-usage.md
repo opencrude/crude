@@ -550,7 +550,7 @@ instead of leaving the panel loading indefinitely
   text when a symbol would be ambiguous; never introduce one-off icon dialects.
 - **One tab-bar look**: every tab bar is the shared `ui.Tabs` strip (labels row
   + its own baseline rule, accent bold + accent underline on the active tab,
-  heavy accent baseline while the strip is focused). Never hand-paint a tab row,
+  fill and a heavier line on the open tab while the strip is focused). Never hand-paint a tab row,
   never add a bespoke segmented switch, and never restyle per consumer —
   `TabsChrome` only picks the background, `SetLabelInset` only indents label
   content. `ui.StripHeight` rows are reserved by every host, and the baseline row

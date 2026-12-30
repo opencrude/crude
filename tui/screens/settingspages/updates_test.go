@@ -35,7 +35,7 @@ func TestUpdatesAreOneSparseApplicationChoice(t *testing.T) {
 	}
 	workspace := NewScoped(theme.DefaultDark(), app, nil, setting.ScopeWorkspace, app, setting.WorkspaceOverrides{})
 	field := workspace.categories[catUI].Form.Field(fieldUpdatesMode)
-	if field == nil || !field.ReadOnly || field.Type != ui.FieldText || field.Value.String() != "Application only" {
+	if field == nil || !field.ReadOnly || field.Value.String() != "Application only" {
 		t.Fatal("the workspace must point to application policy, not offer another update picker")
 	}
 	workspace.SetValueForTest(catUI, fieldUpdatesMode, setting.UpdatesOff)

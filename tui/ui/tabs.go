@@ -710,14 +710,14 @@ func (t *Tabs) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 	glyph := FirstRune(DefaultGlyphsFromTokens(t.tokens).BorderH, '-')
 	if r.H > 1 && (!t.nested || !t.phone) {
 		ruleX, ruleW := t.ruleSpan(r.W)
-		ruleFG, attr := border, cell.Attrs(0)
-		if t.focused(ctx) {
-			ruleFG, attr = accent, cell.AttrBold
-			glyph = FirstRune("━", '-')
-		}
 		for x := range ruleW {
-			buf.Set(originX+r.X+ruleX+x, originY+r.Y+1, cell.NewCell(glyph, ruleFG, bg, attr))
+			buf.Set(originX+r.X+ruleX+x, originY+r.Y+1, cell.NewCell(glyph, border, bg, 0))
 		}
+	}
+	// With the keyboard on the strip, its open tab has a fill and a heavier line.
+	focused := t.focused(ctx)
+	if focused {
+		glyph = FirstRune("━", '-')
 	}
 
 	// A phone paints the whole long row and then shows a part of it.
@@ -760,6 +760,9 @@ func (t *Tabs) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			// The line below the label has the accent; the label only gets
 			// full ink, so the strip has one mark for the open tab.
 			itemFG, attr = t.color(ColorFg), cell.AttrBold
+			if focused {
+				itemBG = hover
+			}
 		case i == t.hover && !t.dragging:
 			itemBG = hover
 		}

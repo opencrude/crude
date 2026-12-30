@@ -114,6 +114,7 @@ func (s *WorkspaceSettingsSurface) layoutPhone(ctx ui.LayoutContext, r ui.Rect) 
 	formOpen := s.formPageOpen()
 	if s.accountsOpen() && s.model.accountEditor == nil {
 		s.accountEditorBar.Layout(ctx, ui.Rect{})
+		s.accountRule.Layout(ctx, ui.Rect{})
 		body.Y, body.H = s.phoneList(ctx, body, s.accountFilter, s.accountAdd)
 		if footer.notice != "" && body.H > 1 {
 			body.H--
@@ -240,7 +241,7 @@ func (c *agentCatalog) layoutPhone(ctx ui.LayoutContext, r ui.Rect) {
 	c.more.Layout(ctx, ui.Rect{})
 	body := ui.Rect{W: r.W, H: r.H}
 	if c.draft != nil {
-		for _, child := range []ui.Component{c.filter, c.table, c.listScroll, c.toolFilter} {
+		for _, child := range []ui.Component{c.filter, c.searchRule, c.table, c.listScroll, c.toolFilter} {
 			child.Layout(ctx, ui.Rect{})
 		}
 		// A blank row: the tabs do not touch the app bar.
@@ -262,6 +263,7 @@ func (c *agentCatalog) layoutPhone(ctx ui.LayoutContext, r ui.Rect) {
 	if cols := []ui.TableColumn{{ID: "name", Label: "Agent"}, {ID: "account", Label: "Account"}, {ID: "model", Label: "Model"}}; len(c.table.Columns()) != len(cols) {
 		c.table.SetColumns(cols)
 	}
+	c.searchRule.Layout(ctx, ui.Rect{})
 	body.Y, body.H = c.owner.phoneList(ctx, body, c.filter, c.bar)
 	if c.collectionSummary() != "" {
 		body.H-- // Paint writes it above the gap before the command

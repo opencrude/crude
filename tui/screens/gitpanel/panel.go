@@ -463,6 +463,9 @@ func (panel *Panel) SetMode(mode Mode) {
 
 // PreferredFocus is where keyboard focus lands when the dock opens the panel.
 func (panel *Panel) PreferredFocus() ui.ComponentID {
+	if panel.noRepository() {
+		return TabsID
+	}
 	switch panel.mode {
 	case ModeChanges:
 		return panel.ChangeListID()
@@ -1245,6 +1248,13 @@ func changePaths(changes []gitrepo.Change) []string {
 	return paths
 }
 
+// noRepository reports a workspace without any repository: every tab but
+// Repositories has nothing to show.
+func (panel *Panel) noRepository() bool {
+	return panel.haveSnapshot && panel.snapshot.RepositoryRoot == "" && panel.snapshot.Branch == "" && panel.errText == "" &&
+		len(panel.repos.rows) == 0 && panel.mode != ModeRepositories && !panel.finger && !panel.allChanges
+}
+
 func (panel *Panel) emptyChangesText() (string, ui.SemanticColor) {
 	switch {
 	case panel.errText != "" && !panel.haveSnapshot:
@@ -1258,14 +1268,35 @@ func (panel *Panel) emptyChangesText() (string, ui.SemanticColor) {
 	case panel.snapshot.RepositoryRoot == "":
 		return "This workspace is not a Git repository.", ui.ColorMuted
 	}
-	return ui.SuccessIcon.Prefix(panel.tokens.NerdFont(), "Working tree clean"), ui.ColorSuccess
+	return "Working tree clean", ui.ColorSuccess
+}
+
+// paintEmptyList says why a list of changes has no rows. A failure is text to
+// read and copy from the start of the list.
+func (panel *Panel) paintEmptyList(buf *surface.CellBuffer, ox, oy int, r ui.Rect, text string, role ui.SemanticColor) {
+	bg := panel.tokens.Color(ui.ColorBg)
+	if role == ui.ColorError {
+		for row, line := range rendering.WrapText(text, max(1, r.W-2)) {
+			if row >= r.H {
+				break
+			}
+			buf.WriteString(ox+r.X+1, oy+r.Y+row, line, panel.tokens.Color(role), bg, 0)
+		}
+		return
+	}
+	title, hint, _ := strings.Cut(text, ". ")
+	state := ui.EmptyState{Title: strings.TrimSuffix(title, "."), Hint: hint}
+	if role == ui.ColorSuccess {
+		state.Icon = ui.SuccessIcon
+	}
+	state.Paint(buf, ox, oy, r, panel.tokens, bg, panel.finger)
 }
 
 // emptyAllChangesText reports why every repository shows no change.
 func (panel *Panel) emptyAllChangesText() (string, ui.SemanticColor) {
 	switch panel.allChangesStatus {
 	case "", "No changes":
-		return ui.SuccessIcon.Prefix(panel.tokens.NerdFont(), "Every repository is clean"), ui.ColorSuccess
+		return "Every repository is clean", ui.ColorSuccess
 	}
 	return panel.allChangesStatus, ui.ColorMuted
 }
@@ -1439,6 +1470,12 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	panel.tabs.Layout(ctx, ui.Rect{W: max(0, width-panel.dockHeaderInset), H: min(ui.StripHeight, height)})
 	bodyH := max(0, height-top)
 	panel.staleRow, panel.stagedNote = ui.Rect{}, ui.Rect{}
+	if panel.noRepository() {
+		hide(panel.formBar, panel.messageBox, panel.list, panel.historyBox, panel.historyBar)
+		panel.details.hide(ctx)
+		panel.statusRow, panel.selectionRow, panel.sideWidth = ui.Rect{}, ui.Rect{}, 0
+		return
+	}
 	panel.messageBox.roomy = false
 	if panel.statusStale && bodyH > 0 && (!panel.ChangesVisible() || !panel.allChanges) {
 		panel.staleRow = ui.Rect{X: 1, Y: top, W: max(0, width-2), H: 1}
@@ -1730,6 +1767,12 @@ func (panel *Panel) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.
 	bg := tokens.Color(ui.ColorBg)
 	ui.FillRect(buf, originX, originY, bounds, cell.BlankCell(bg))
 	x, y := originX+bounds.X, originY+bounds.Y
+	if panel.noRepository() {
+		body := bounds
+		body.Y, body.H = body.Y+ui.StripHeight, max(0, body.H-ui.StripHeight)
+		ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf126"}, Title: "This folder is not a Git repository", Hint: "Open or create one on the Repositories tab."}.Paint(buf, originX, originY, body, tokens, bg, false)
+		return
+	}
 	panel.writingRule.SetFrame(ctx.Frame)
 	if row := panel.staleRow; !row.Empty() {
 		const state = "Git status is not up to date."

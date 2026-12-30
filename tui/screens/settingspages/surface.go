@@ -70,6 +70,7 @@ type WorkspaceSettingsSurface struct {
 	tokens           *ui.TokenSet
 	accounts         *settingsAccountTable
 	accountFilter    *settingsTableFilter
+	accountRule      *ui.ProgressRule
 	accountAdd       *ui.ActionBar
 	accountBar       *ui.ActionBar
 	accountMoreBar   *ui.ActionBar
@@ -181,6 +182,8 @@ func newSurface(th *theme.Theme, model *Model, id ui.ComponentID) *WorkspaceSett
 	s.accountFilter.field.SetPlaceholder("Search accounts")
 	s.accountFilter.field.SetPrompt(ui.SearchGlyphEnd(tokens))
 	s.accountFilter.field.SetPromptPlacement(ui.PromptEnd)
+	s.accountRule = ui.NewProgressRule(s.controlID("settings/accounts/search-rule"), tokens)
+	s.accountRule.SetSurfaceBackground(pageSurface)
 	s.accountScroll = ui.NewScrollbarControl(s.controlID(WorkspaceSettingsAccountScrollID), s.accounts.table.Scroll(), tokens)
 	s.accountScroll.SetPointerTargetSize(1)
 	s.form = newSettingsForm(s.controlID(WorkspaceSettingsFormID), tokens)
@@ -194,7 +197,7 @@ func newSurface(th *theme.Theme, model *Model, id ui.ComponentID) *WorkspaceSett
 	s.accountAdd.SetAlignEnd(false)
 	s.accountAdd.SetExitActions("accounts.add.forward", "accounts.add.backward")
 	s.accountBar = ui.NewActionBar(s.controlID(WorkspaceSettingsAccountBarID), tokens,
-		ui.ActionBarButton{Label: "Edit", Action: "settings.account.edit", Enabled: false},
+		ui.ActionBarButton{Label: "Edit", Action: "settings.account.edit", Variant: ui.VariantSecondary, Enabled: false},
 		ui.ActionBarButton{Label: "Clone", Action: "settings.account.clone", Enabled: false})
 	s.accountBar.SetAlignEnd(false)
 	s.accountBar.SetExitActions("accounts.actions.forward", "accounts.actions.backward")
@@ -288,7 +291,7 @@ func (s *WorkspaceSettingsSurface) syncAccountControls() {
 	}
 	busy := s.model.accountBusy || s.model.locked()
 	_, ok := s.model.accounts[s.model.accountID]
-	ok = ok && s.accounts.table.Marks().Count() == 0
+	ok = ok && s.accounts.table.Marks().Count() == 0 && len(s.accounts.table.Rows()) > 0
 	for _, action := range []string{"settings.account.edit", "settings.account.clone"} {
 		s.accountBar.SetEnabled(action, ok && !busy)
 	}
@@ -352,7 +355,7 @@ func (s *WorkspaceSettingsSurface) Children() []ui.Component {
 		// The first keystroke after choosing ChatGPT belongs to Sign in.
 		children = append(children, s.accountEditorBar, s.accountAuthBar)
 	case s.accountsOpen():
-		children = append(children, s.accounts, s.accountFilter, s.accountAdd, s.accountBar, s.accountMoreBar)
+		children = append(children, s.accounts, s.accountFilter, s.accountRule, s.accountAdd, s.accountBar, s.accountMoreBar)
 		if s.accountScroll.Needed() {
 			children = append(children, s.accountScroll)
 		}
@@ -396,6 +399,7 @@ func (s *WorkspaceSettingsSurface) SetTokens(tokens *ui.TokenSet) {
 	}
 	if s.accountFilter != nil {
 		s.accountFilter.SetTokens(tokens)
+		s.accountRule.SetTokens(tokens)
 	}
 	if s.accountScroll != nil {
 		s.accountScroll.SetTokens(tokens)
@@ -1016,9 +1020,16 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		} else {
 			s.accountEditorBar.Layout(ctx, ui.Rect{})
 			s.accountFilter.Layout(ctx, ui.Rect{X: formX, Y: bodyY, W: formW, H: 1})
+			s.accountRule.Layout(ctx, ui.Rect{X: formX, Y: bodyY + 1, W: formW, H: 1})
 			actionY := s.layoutCatalogActions(ctx, formX, formW, bodyBottom-1, s.accountAdd, s.accountBar, s.accountMoreBar)
 			tableY := bodyY + 2
 			tableBottom := actionY - footerGap
+			if actionY < bodyY+leastListRows { // a low page keeps its rows; their menu has the actions
+				for _, bar := range []*ui.ActionBar{s.accountAdd, s.accountBar, s.accountMoreBar} {
+					bar.Layout(ctx, ui.Rect{})
+				}
+				tableBottom = bodyBottom
+			}
 			if footer.notice != "" && tableBottom > tableY {
 				tableBottom--
 				s.statusRect = ui.Rect{X: formX, Y: tableBottom, W: formW, H: 1}

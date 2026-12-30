@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?")
 TARGETS = {"linux": "tar.gz", "windows": "zip"}
 RTL_FONT_FILES = ("CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf",
-                  "LICENSE-DejaVu", "LICENSE-Vazir-Code")
+                  "LICENSE-DejaVu", "LICENSE-Vazir-Code", "LICENSE-Lobe-Icons")
 EMBEDDED_NOTICES = {
     "SVG-CODEC-NOTICES": "tools/svgcodec/NOTICE",
     "MERMAID-CODEC-NOTICES": "tools/mermaidcodec/NOTICE",

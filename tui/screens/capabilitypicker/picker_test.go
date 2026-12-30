@@ -299,7 +299,7 @@ func TestPickerSearchFiltersAndExplainsEmpty(t *testing.T) {
 		t.Fatal("anchored search must match the name without the description", paint)
 	}
 	p.screen.SetQuery("absent")
-	if paint = p.paint(); !strings.Contains(paint, "No skills match") {
+	if paint = p.paint(); !strings.Contains(paint, "No matches") {
 		t.Fatal("empty search not explained", paint)
 	}
 	if _, _, ok := p.screen.BeginToggle(nil); ok {
@@ -326,14 +326,14 @@ func TestPickerSearchFiltersAndExplainsEmpty(t *testing.T) {
 func TestPickerEmptyStateGuidesWhereToStart(t *testing.T) {
 	p := newHarness(t, captypes.Snapshot{}, 90, 30)
 	paint := p.paint()
-	for _, want := range []string{"No skills installed yet", "reusable instructions", "→ Install & manage", "browse Anthropic skills", "SKILL.md", "Or just ask"} {
+	for _, want := range []string{"No skills yet", "teaches agents a task", "Install & manage"} {
 		if !strings.Contains(paint, want) {
 			t.Fatalf("skills guide missing %q:\n%s", want, paint)
 		}
 	}
 	p.screen.SetCategory(captypes.KindMCP)
 	paint = p.paint()
-	for _, want := range []string{"No MCP servers installed yet", "outside tools and data", "official MCP registry", "remote URL"} {
+	for _, want := range []string{"No MCP servers yet", "outside tools and data"} {
 		if !strings.Contains(paint, want) {
 			t.Fatalf("MCP guide missing %q:\n%s", want, paint)
 		}
@@ -355,12 +355,12 @@ func TestPickerEmptyStateGuidesWhereToStart(t *testing.T) {
 		bottom = y
 	}
 	above, below := top-list.Y, list.Y+list.H-1-bottom
-	if top < 0 || above-below > 1 || below-above > 1 {
+	if top < 0 || above > below+1 { // a little above the middle
 		t.Fatalf("guide is not centred (above %d, below %d):\n%s", above, below, paint)
 	}
 	p.screen.SetSnapshot(pickerFixture())
 	p.screen.SetQuery("zzz")
-	if paint = p.paint(); !strings.Contains(paint, "No MCP servers match “zzz”") || !strings.Contains(paint, "Try a shorter name") {
+	if paint = p.paint(); !strings.Contains(paint, "No matches") || !strings.Contains(paint, "Try another word") {
 		t.Fatalf("search miss is not explained:\n%s", paint)
 	}
 }

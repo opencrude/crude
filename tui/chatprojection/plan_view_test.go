@@ -7,6 +7,7 @@ import (
 
 	"crude/tui/cell"
 	"crude/tui/chatprojection"
+	"crude/tui/ui"
 	"crude/tui/theme"
 	"crude/types/conversation"
 )
@@ -25,8 +26,8 @@ func TestBuildPlanViewRows_RendersStepCard(t *testing.T) {
 	if !strings.Contains(header, "Plan: Fix persistence") {
 		t.Errorf("header = %q", header)
 	}
-	if !strings.Contains(header, "active") {
-		t.Errorf("header missing status: %q", header)
+	if !strings.Contains(header, "1 of 3") {
+		t.Errorf("header missing progress: %q", header)
 	}
 	body := rows[1].PlainText()
 	if strings.Contains(body, "found bug") || !strings.Contains(body, "Audit flow") {
@@ -81,7 +82,7 @@ func TestPlanViewExpandedWrapsStepTextWholeWhileCompactElides(t *testing.T) {
 			t.Fatalf("expanded row overflows: %q", row.PlainText())
 		}
 	}
-	for _, want := range []string{"first explanation", "third explanation", "first step", "second step", "third step", "0/1"} {
+	for _, want := range []string{"first explanation", "third explanation", "first step", "second step", "third step", "0 of 1"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("expanded plan view lost %q:\n%s", want, plain)
 		}
@@ -118,32 +119,32 @@ func TestPlanViewUsesSingleHierarchyMarker(t *testing.T) {
 	}
 }
 
-func TestPlanViewStrikesThroughCompletedSteps(t *testing.T) {
+func TestPlanViewQuietsCompletedSteps(t *testing.T) {
 	raw := `{"id":"plan-123","revision":1,"objective":"Ship it","status":"active","steps":[
 		{"id":"a","description":"Audit flow","status":"completed","result":"found bug"},
 		{"id":"b","description":"Fix bug","status":"in_progress"}
 	]}`
 	rows := chatprojection.BuildPlanViewRows(raw, 80, false)
-	striked := false
+	quiet := false
 	for _, row := range rows {
 		text := row.PlainText()
 		for _, span := range row.Spans {
 			if span.Text == "Audit flow" {
-				if span.Attr&cell.AttrStrikethrough == 0 {
-					t.Fatalf("completed step not struck through: %+v", span)
+				if span.Role != ui.ColorMuted || span.Attr&cell.AttrStrikethrough != 0 {
+					t.Fatalf("a completed step is not quiet and readable: %+v", span)
 				}
-				striked = true
+				quiet = true
 			}
 		}
 		if strings.Contains(text, "Fix bug") {
 			for _, span := range row.Spans {
-				if span.Text == "Fix bug" && span.Attr&cell.AttrStrikethrough != 0 {
-					t.Fatalf("in-progress step struck through: %+v", span)
+				if span.Text == "Fix bug" && span.Role != ui.ColorFg {
+					t.Fatalf("the live step is quiet: %+v", span)
 				}
 			}
 		}
 	}
-	if !striked {
+	if !quiet {
 		t.Fatal("no span carried the completed step text")
 	}
 }
@@ -257,7 +258,7 @@ func TestBuildPlanViewHeaderShowsObjectiveInFull(t *testing.T) {
 			joined.WriteString("\n")
 		}
 		compact := strings.Join(strings.Fields(strings.ReplaceAll(joined.String(), "│", " ")), " ")
-		want := "Plan: " + objective + " (active · 0/1)"
+		want := "Plan: " + objective + " 0 of 1"
 		if !strings.Contains(compact, want) {
 			t.Fatalf("width %d header lost the objective:\n%s", width, joined.String())
 		}
@@ -357,7 +358,7 @@ func TestPlanViewRendersDistinctLifecycleMarkersInCompactAndExpandedForms(t *tes
 		for _, want := range []string{
 			"+ Completed work", "- Skipped work (not needed)", "/ Cancelled work (deferred)",
 			"x Failed work (boom)", "! Blocked work (waiting)", "/ Live work", "/ Pending work",
-			"(cancelled · 1/7)",
+			"1 of 7 · cancelled",
 		} {
 			if !strings.Contains(plain, want) {
 				t.Fatalf("%s lifecycle card missing %q:\n%s", form.name, want, plain)
@@ -366,14 +367,10 @@ func TestPlanViewRendersDistinctLifecycleMarkersInCompactAndExpandedForms(t *tes
 		for _, row := range form.rows {
 			text := row.PlainText()
 			if strings.Contains(text, "Completed work") || strings.Contains(text, "Skipped work") || strings.Contains(text, "Cancelled work") {
-				struck := false
 				for _, span := range row.Spans {
 					if span.Attr&cell.AttrStrikethrough != 0 {
-						struck = true
+						t.Fatalf("%s settled row is struck through: %q", form.name, text)
 					}
-				}
-				if !struck {
-					t.Fatalf("%s settled row is not struck through: %q", form.name, text)
 				}
 			}
 		}

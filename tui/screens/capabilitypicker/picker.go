@@ -9,8 +9,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/tui/cell"
-	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -610,113 +608,23 @@ func (s *Screen) WindowRules() []int {
 // Paint draws the lines and the empty-collection message; children paint
 // everything else.
 func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintContext) {
+	originX, originY = originX+s.Bounds().X, originY+s.Bounds().Y
 	for _, y := range s.WindowRules() {
 		ui.PaintWindowRule(buf, originX, originY, ui.Rect{Y: y, W: s.Bounds().W, H: 1}, s.tokens)
 	}
 	if len(s.visible) > 0 || s.list.Empty() {
 		return
 	}
-	if s.phone {
-		title, _, _ := s.emptyGuide()
-		state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf0d0"}, Title: title, Hint: "Agents load a skill when a task calls for it."}
-		if s.category == captypes.KindMCP {
-			state.Icon.Nerd, state.Hint = "\uf1e6", "Servers give agents outside tools and data, such as a browser."
-		}
-		if strings.TrimSpace(s.filter.Value()) != "" {
-			state = ui.NoMatches
-		}
-		state.Paint(buf, originX, originY, s.list, s.tokens, s.tokens.Color(ui.ColorPopupBg), true)
-		return
-	}
-	s.paintEmpty(buf, originX+s.list.X, originY+s.list.Y, s.list.W, s.list.H)
-}
-
-// emptyStep is one "where to start" line of the empty state.
-type emptyStep struct{ action, detail string }
-
-// emptyGuide explains what this view holds and where to start, or how to
-// recover from a search that matched nothing.
-func (s *Screen) emptyGuide() (title, intro string, steps []emptyStep) {
-	if query := strings.TrimSpace(s.filter.Value()); query != "" {
-		return "No " + s.lowerNoun() + " match “" + query + "”", "Try a shorter name or another word from the description.",
-			[]emptyStep{{"Install & manage", "find more in the catalogs"}}
-	}
+	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf0d0"}, Title: "No skills yet",
+		Hint: "A skill teaches agents a task. Choose Install & manage to find one, or ask an agent to find it."}
 	if s.category == captypes.KindMCP {
-		return "No MCP servers installed yet",
-			"MCP servers connect agents to outside tools and data: browsers, issue trackers, databases, design files and more.",
-			[]emptyStep{
-				{"Install & manage", "browse the official MCP registry"},
-				{"Add your own", "a local command or a remote URL, in Settings"},
-				{"Or just ask", "agents can find and connect one when a task needs it"},
-			}
+		state = ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf1e6"}, Title: "No MCP servers yet",
+			Hint: "A server gives agents outside tools and data, such as a browser. Choose Install & manage to find one."}
 	}
-	return "No skills installed yet",
-		"Skills are reusable instructions agents load when a task calls for them: reverse engineering, document formats, house style and more.",
-		[]emptyStep{
-			{"Install & manage", "browse Anthropic skills and the Skills Directory"},
-			{"Add your own", "any folder with a SKILL.md, in Settings"},
-			{"Or just ask", "agents can find and install one when a task needs it"},
-		}
-}
-
-// paintEmpty draws the guide in the middle of the list area: a bold title, a short explanation and where to start. Step
-// details wrap under their own column rather than being cut off.
-func (s *Screen) paintEmpty(buf *surface.CellBuffer, x, y, width, height int) {
-	tokens := s.tokens
-	title, intro, steps := s.emptyGuide()
-	boxW := min(width, 72)
-	inner := max(0, boxW-6)
-	introLines := rendering.WordWrap(intro, inner)
-	actionWidth := 0
-	for _, step := range steps {
-		actionWidth = max(actionWidth, rendering.VisibleWidth(step.action))
+	if strings.TrimSpace(s.filter.Value()) != "" {
+		state = ui.NoMatches
 	}
-	detailWidth := max(1, inner-2-actionWidth-2)
-	details := make([][]string, len(steps))
-	stepRows := 0
-	for index, step := range steps {
-		details[index] = rendering.WordWrap(step.detail, detailWidth)
-		stepRows += max(1, len(details[index]))
-	}
-	// A title, a gap, the introduction, a gap and the steps.
-	boxH := min(height, 3+len(introLines)+stepRows)
-	if boxW < 24 || boxH < 5 {
-		buf.WriteString(x, y, rendering.TruncateVisual(title, width, "…"), tokens.Color(ui.ColorFg), cell.NoColor, cell.AttrBold)
-		return
-	}
-	left := x + (width-boxW)/2
-	y += max(0, (height-boxH)/2)
-	row, last := y, y+boxH-1
-	write := func(column int, text string, color cell.Color, attrs cell.Attrs) int {
-		if row > last {
-			return column
-		}
-		return buf.WriteString(column, row, text, color, cell.NoColor, attrs)
-	}
-	write(left+3, rendering.TruncateVisual(title, inner, "…"), tokens.Color(ui.ColorFg), cell.AttrBold)
-	row += 2
-	for _, line := range introLines {
-		write(left+3, line, tokens.Color(ui.ColorMuted), 0)
-		row++
-	}
-	row++
-	for index, step := range steps {
-		end := write(left+3, "→ ", tokens.Color(ui.ColorMuted), 0)
-		color, attrs := tokens.Color(ui.ColorFg), cell.Attrs(0)
-		if step.action == "Install & manage" {
-			// Matches the button below, which is where this step happens.
-			attrs = cell.AttrBold
-		}
-		write(end, step.action, color, attrs)
-		detailX := end + actionWidth + 2
-		for _, line := range details[index] {
-			write(detailX, line, tokens.Color(ui.ColorMuted), 0)
-			row++
-		}
-		if len(details[index]) == 0 {
-			row++
-		}
-	}
+	state.Paint(buf, originX, originY, s.list, s.tokens, s.tokens.Color(ui.ColorPopupBg), s.phone)
 }
 
 func (s *Screen) Semantics() ui.Semantics {

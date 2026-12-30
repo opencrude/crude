@@ -35,7 +35,7 @@ class ReleaseTests(unittest.TestCase):
         (self.stage / "licenses/dependency").mkdir(parents=True)
         (self.stage / "licenses/dependency/LICENSE").write_text("fixture", encoding="utf-8")
         (self.stage / "fonts").mkdir()
-        for name in ("CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf", "LICENSE-DejaVu", "LICENSE-Vazir-Code"):
+        for name in ("CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf", "LICENSE-DejaVu", "LICENSE-Vazir-Code", "LICENSE-Lobe-Icons"):
             (self.stage / "fonts" / name).write_text(name, encoding="utf-8")
         release.copy_embedded_notices(self.stage)
         self.args = argparse.Namespace(directory=self.output, version="v0.1.0")
@@ -70,7 +70,7 @@ class ReleaseTests(unittest.TestCase):
                 self.assertIn(icon, names)
             # The window installers register the right-to-left font.
             for font in ("fonts/CrudeRTL-Regular.ttf", "fonts/CrudeRTL-Bold.ttf",
-                         "fonts/LICENSE-DejaVu", "fonts/LICENSE-Vazir-Code"):
+                         "fonts/LICENSE-DejaVu", "fonts/LICENSE-Vazir-Code", "fonts/LICENSE-Lobe-Icons"):
                 self.assertIn(font, names)
             for name, source in release.EMBEDDED_NOTICES.items():
                 notice = archive.extractfile(f"licenses/{name}")
@@ -189,7 +189,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_checked_in_font_is_complete(self):
         # The release copies these files; scripts/build_rtl_font.py writes them.
-        for name in ("CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf", "LICENSE-DejaVu", "LICENSE-Vazir-Code"):
+        for name in ("CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf", "LICENSE-DejaVu", "LICENSE-Vazir-Code", "LICENSE-Lobe-Icons"):
             self.assertTrue((release.ROOT / "assets/fonts" / name).is_file(), name)
 
     def test_missing_rtl_font_license_fails_closed(self):

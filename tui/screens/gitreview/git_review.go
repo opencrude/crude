@@ -410,8 +410,10 @@ func (screen *Screen) paintTitle(buf *surface.CellBuffer, col, y, end int) {
 			write(screen.scope, ui.ColorFg, cell.AttrBold)
 			break
 		}
-		write(count, ui.ColorFg, cell.AttrBold)
-		count = ""
+		if files > 0 {
+			write(count, ui.ColorFg, cell.AttrBold)
+			count = ""
+		}
 	}
 	if files == 0 {
 		return

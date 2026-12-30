@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -115,7 +116,7 @@ func (h connectionHealth) projection() connectionpopover.Projection {
 	p := connectionpopover.Projection{Connection: h.name, State: "Connected", StateRole: ui.ColorSuccess}
 	tag, guidance := "Normal", ""
 	if h.status.RTT <= 0 {
-		tag = "No sample"
+		tag = "Not measured yet"
 	} else if h.status.RTT >= fastCoreRoundTrip {
 		tag = "Elevated"
 	}
@@ -139,7 +140,7 @@ func (h connectionHealth) projection() connectionpopover.Projection {
 	carrier := "Not connected"
 	switch h.status.Carrier {
 	case "local":
-		carrier = "Local IPC · this machine"
+		carrier = "This computer"
 	case "web":
 		carrier = "Encrypted web link"
 	}
@@ -156,11 +157,11 @@ func (h connectionHealth) projection() connectionpopover.Projection {
 	}
 	coreBuild := formatConnectionBuild(h.status.CoreVersion, h.status.CoreBuildID)
 	if coreBuild == "" {
-		coreBuild = "Not observed"
+		coreBuild = "Not known yet"
 	} else if h.status.State != "connected" {
 		coreBuild += " · last connection"
 	}
-	coreUptime := "Not observed"
+	coreUptime := "Not known yet"
 	if !h.status.CoreStartedAt.IsZero() {
 		coreUptime = formatUptime(h.now.Sub(h.status.CoreStartedAt))
 		if h.status.State != "connected" {
@@ -172,7 +173,7 @@ func (h connectionHealth) projection() connectionpopover.Projection {
 		tuiUptime = formatUptime(h.now.Sub(h.tuiStarted))
 	}
 	tuiBuild := firstNonempty(formatConnectionBuild(h.tuiVersion, h.tuiBuildID), "Not available")
-	p.Detail = fmt.Sprintf("Transport    %s\nRound trip   [%s]%s\nTUI build    %s\nTUI uptime   %s\nCore build   %s\nCore uptime  %s", carrier, tag, rtt, tuiBuild, tuiUptime, coreBuild, coreUptime)
+	p.Detail = fmt.Sprintf("Reached by   %s\nReply time   %s\nThis window  %s\n  open for   %s\nCore         %s\n  open for   %s", carrier, strings.TrimSpace(rtt+"  "+tag), tuiBuild, tuiUptime, coreBuild, coreUptime)
 	if guidance != "" {
 		p.Detail += "\n\n" + guidance
 	}

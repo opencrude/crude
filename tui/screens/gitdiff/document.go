@@ -1074,11 +1074,10 @@ func (document *Document) Paint(buf *surface.CellBuffer, originX, originY int, c
 	}
 	document.hovered = ctx.Hovered
 	if len(document.files) == 0 {
-		for row, line := range rendering.WrapText(document.empty, max(1, document.body.W-2)) {
-			if row >= bounds.H {
-				break
-			}
-			buf.WriteString(x+1, y+row, line, tokens.Color(ui.ColorMuted), bg, 0)
+		if document.empty != "" {
+			title, hint, _ := strings.Cut(document.empty, ". ")
+			state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\ueae1"}, Title: strings.TrimSuffix(title, "."), Hint: hint}
+			state.Paint(buf, originX, originY, bounds, tokens, bg, false)
 		}
 		return
 	}

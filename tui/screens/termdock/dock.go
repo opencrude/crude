@@ -484,7 +484,8 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.tabs.Layout(ctx, ui.Rect{X: pad, Y: bodyY, W: tabW, H: ui.StripHeight})
 		x := min(tabW, s.tabs.LabelRowEnd())
 		s.tabs.Layout(ctx, ui.Rect{X: pad, Y: bodyY, W: x, H: ui.StripHeight})
-		s.newButton.Layout(ctx, ui.Rect{X: pad + x, Y: bodyY, W: buttonW, H: 1})
+		// + has one place, beside the other buttons and away from the × of a tab.
+		s.newButton.Layout(ctx, ui.Rect{X: pad + tabW, Y: bodyY, W: buttonW, H: 1})
 		if child := s.Active(); child != nil {
 			child.Layout(ctx, ui.Rect{Y: bodyY + ui.StripHeight, W: r.W, H: max(0, bodyH-ui.StripHeight)})
 		}

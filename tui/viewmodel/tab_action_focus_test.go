@@ -400,14 +400,16 @@ func assertMainTabBaseline(t *testing.T, app *App, focused bool) {
 	if !ok || rect.H < ui.StripHeight {
 		t.Fatal("tab baseline is not mounted")
 	}
-	// The empty trailing column is outside the active tab's underline. Only
-	// actual keyboard strip focus may make it a heavy, bold accent rule.
-	painted := app.mainSurf.Buffer().Get(rect.X+rect.W-1, rect.Y+1)
-	if focused {
-		if painted.Char != '━' || painted.Attr&cell.AttrBold == 0 || painted.FG != app.rootHost.Tokens().Color(ui.ColorAccent) {
-			t.Fatalf("deliberate tab focus is not painted: %+v", painted)
-		}
-	} else if painted.Char == '━' || painted.Attr&cell.AttrBold != 0 || painted.FG != app.rootHost.Tokens().Color(ui.ColorBorder) {
+	// Only the keyboard on the strip makes the line of the open tab heavy. The
+	// rule beside the tabs, up to the empty trailing column, is always quiet.
+	heavy := false
+	for x := range rect.W {
+		heavy = heavy || app.mainSurf.Buffer().Get(rect.X+x, rect.Y+1).Char == '━'
+	}
+	if heavy != focused {
+		t.Fatalf("the open tab of the strip is heavy: %v, focused: %v", heavy, focused)
+	}
+	if painted := app.mainSurf.Buffer().Get(rect.X+rect.W-1, rect.Y+1); painted.Char == '━' || painted.Attr&cell.AttrBold != 0 || painted.FG != app.rootHost.Tokens().Color(ui.ColorBorder) {
 		t.Fatalf("tab operation left a heavy/bold/accent baseline: %+v", painted)
 	}
 }

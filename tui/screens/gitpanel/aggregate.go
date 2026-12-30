@@ -408,12 +408,7 @@ func (list *allChangesList) Paint(buf *surface.CellBuffer, originX, originY int,
 	width := list.rowWidth()
 	if len(list.entries) == 0 {
 		text, role := list.owner.emptyAllChangesText()
-		for row, line := range rendering.WrapText(text, max(1, width-2)) {
-			if row >= bounds.H {
-				break
-			}
-			buf.WriteString(x+1, y+row, line, tokens.Color(role), bg, 0)
-		}
+		list.owner.paintEmptyList(buf, originX, originY, bounds, text, role)
 		return
 	}
 	for local := 0; local+list.pitch() <= bounds.H; local += list.pitch() {

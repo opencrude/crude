@@ -48,9 +48,9 @@ func TestQuestionRailDividerResizesAnswerPane(t *testing.T) {
 		{Question: "How should this work?", Options: []string{"Keep the draft", "Start over"}},
 		{Question: "Which terminal?"},
 	}, 100, 18)
-	x := s.paneX
-	host.Handle(tea.MouseClickMsg{X: x - 1, Y: 2, Button: tea.MouseLeft})
-	host.Handle(tea.MouseReleaseMsg{X: x + 9, Y: 2, Button: tea.MouseLeft})
+	x := s.paneX // one column after the divider
+	host.Handle(tea.MouseClickMsg{X: x - 2, Y: 2, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: x + 8, Y: 2, Button: tea.MouseLeft})
 	host.Layout()
 	if s.paneX != x+10 || s.Current() != 0 {
 		t.Fatalf("drag did not resize the answer pane without changing question: x=%d current=%d", s.paneX, s.Current())

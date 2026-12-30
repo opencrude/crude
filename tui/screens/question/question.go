@@ -439,6 +439,7 @@ func (s *Screen) PreferredHeight(width, maxHeight int) int {
 	paneW := width
 	if width >= questionRailMinWidth {
 		_, _, paneW = s.divider.Model().Resolve(width)
+		paneW = max(1, paneW-1)
 	}
 	body := s.options.rowsAt(paneW) + 1
 	if !s.reviewing {
@@ -467,6 +468,8 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.railVisible = r.W >= questionRailMinWidth && bodyH > 0 && s.Count() > 1 // one question needs no list
 	if s.railVisible {
 		rail, pane = s.divider.LayoutSplit(ctx, pane)
+		// The text does not touch the divider.
+		pane.X, pane.W = pane.X+1, max(1, pane.W-1)
 	} else {
 		s.divider.Layout(ctx, ui.Rect{})
 	}

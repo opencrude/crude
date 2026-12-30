@@ -1959,7 +1959,7 @@ func (ff *FormField) compactColumnsRaw() []string {
 		if text != "" {
 			cols = append(cols, text)
 		}
-		if ff.field.Inherited {
+		if text != "" && ff.field.Inherited {
 			if suffix := ff.inheritedSuffix(); suffix != "" {
 				cols = append(cols, suffix)
 			}

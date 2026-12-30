@@ -528,8 +528,15 @@ func (c *capabilityCatalog) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 }
 
+// leastListRows is the room that a list page keeps for its search, a line and a
+// few rows before it shows the buttons below them.
+const leastListRows = 5
+
 func (c *capabilityCatalog) layoutList(ctx ui.LayoutContext, w, h int) {
 	barH := min(h, c.bar.PreferredHeightAtWidth(w))
+	if h < barH+leastListRows {
+		barH = 0
+	}
 	c.bar.Layout(ctx, ui.Rect{Y: h - barH, W: w, H: barH})
 	rows := 1
 	if c.kind == kindSource {

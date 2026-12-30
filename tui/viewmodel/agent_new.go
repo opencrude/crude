@@ -111,7 +111,7 @@ func (m *App) newTabMenu(group window.GroupID) *ui.ContextMenuState {
 	menu := &ui.ContextMenuState{Title: "New tab", SearchPlaceholder: "Find an agent or an action", Sections: []ui.ContextMenuSection{
 		{Searchable: true, Items: append(m.newAgentItems(group), restore)},
 	}}
-	if accounts := m.accountAgentItems(group); len(accounts) > 0 {
+	if accounts := m.accountAgentItems(group, newAgentRequest{}); len(accounts) > 0 {
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "New agent on", Searchable: true, Items: accounts})
 	}
 	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Searchable: true, Items: []ui.ContextMenuItem{

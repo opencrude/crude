@@ -52,9 +52,9 @@ func TestComposerAndQuestionCaretFollowInputOwnerAndTerminalFocus(t *testing.T) 
 	}
 }
 
-func TestMainComposerHintFollowsFocusAndRecipient(t *testing.T) {
+func TestMainComposerHintFollowsRecipient(t *testing.T) {
 	app, _ := newRealShellApp(t)
-	app.Update(tea.WindowSizeMsg{Width: 110, Height: 26})
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 26})
 	app.AddOrchestrator("hint-agent")
 	node := app.AgentView.ActiveNode()
 	node.Label = "Tomasz"
@@ -76,15 +76,15 @@ func TestMainComposerHintFollowsFocusAndRecipient(t *testing.T) {
 	// its action, and drops words, never cuts one, when it has less.
 	app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	check("To Tomasz · Ctrl+P to attach", "…")
-	app.Update(tea.WindowSizeMsg{Width: 110, Height: 26})
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 26})
 	check("Write a message to Tomasz. Enter to send. Ctrl+P to attach.", "…")
 	app.Update(tea.WindowSizeMsg{Width: 160, Height: 26})
 	check("Write a message to Tomasz. Enter to send. Ctrl+P or right-click to attach files.", "a note")
 	node.State.Running = true
 	check("Write a note for Tomasz. Ctrl+P or right-click to attach files.", "Enter to send")
-	app.Update(tea.WindowSizeMsg{Width: 110, Height: 26})
-	app.setFocusInput()
-	check("", "Write a note")
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 26})
+	app.setFocusInput() // like every field, it keeps its hint until the first letter
+	check("Write a note", "Enter to send")
 	app.setFocusTabBar()
 	app.OverlayState.SetBlocking(true)
 	check("Draft your next message.", "Write a note")
