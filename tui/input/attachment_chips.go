@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
@@ -58,29 +57,32 @@ func (m Model) ReferenceChips(width int) []ReferenceChip {
 }
 
 func (m Model) paintRefChips(buf *surface.CellBuffer, ox, oy, width int) {
-	if m.phone {
-		m.paintPhoneChips(buf, ox, oy, width)
+	if m.phone || m.tokens.Chips() {
+		m.paintPills(buf, ox, oy, width)
 		return
 	}
+	bg := m.tokens.Color(ui.ColorSelection)
 	for _, chip := range m.ReferenceChips(width) {
-		bg := m.tokens.Color(ui.ColorSelection)
-		text := rendering.TruncateVisual(chip.Label, max(0, chip.Body.W-2), "…")
 		if chip.Body.W < 2 {
 			continue
 		}
+		text := rendering.TruncateVisual(chip.Label, max(0, chip.Body.W-2), "…")
 		text = " " + text + strings.Repeat(" ", max(0, chip.Body.W-2-rendering.VisibleWidth(text))) + " "
-		buf.WriteString(ox+chip.Body.X, oy+chip.Body.Y, text, m.tokens.Color(ui.ColorAccent2), bg, cell.AttrUnderline)
+		buf.WriteString(ox+chip.Body.X, oy+chip.Body.Y, text, m.tokens.Color(ui.ColorAccent2), bg, 0)
 		if chip.ID != "" {
-			buf.WriteString(ox+chip.Remove.X, oy+chip.Remove.Y, " "+m.tokens.Glyphs().Close+" ", m.tokens.Color(ui.ColorError), m.tokens.Color(ui.ColorHover), 0)
+			buf.WriteString(ox+chip.Remove.X, oy+chip.Remove.Y, " "+m.tokens.Glyphs().Close+" ", m.tokens.Color(ui.ColorMuted), bg, 0)
 		}
 	}
 }
 
-// paintPhoneChips draws each attachment as a rounded pill inside the phone
-// field: its name, and the remove mark at its end, on the selection fill.
-// The hit areas are the same as on a wider screen (ReferenceChips).
-func (m Model) paintPhoneChips(buf *surface.CellBuffer, ox, oy, width int) {
-	behind, fill := m.tokens.Color(m.surface), m.tokens.Color(ui.ColorSelection)
+// paintPills draws each attachment as a rounded pill: its name, and the remove
+// mark at its end. The hit areas are those of ReferenceChips. The field of a
+// phone is a fill itself, so its pills take the selection fill.
+func (m Model) paintPills(buf *surface.CellBuffer, ox, oy, width int) {
+	behind, fill := m.tokens.Color(m.surface), m.tokens.Color(ui.ColorHover)
+	if m.phone {
+		fill = m.tokens.Color(ui.ColorSelection)
+	}
 	for _, chip := range m.ReferenceChips(width) {
 		if chip.Body.W < 3 {
 			continue

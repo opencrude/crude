@@ -242,6 +242,7 @@ func NewModel(t *theme.Theme) Model {
 	tokens := ui.NewTokenSet(t)
 	slashList := ui.NewList("input/slash", tokens)
 	slashList.SetFlushRows(true)
+	slashList.SetDetailColumn(true)
 	slashList.SetActivateAction("slash.select")
 	slashList.SetActivateOnClick(true)
 	slashList.SetItems(cmdsToItems(availableCmds))
@@ -824,6 +825,15 @@ func (m Model) AttachBounds(width, height int) ui.Rect {
 	return ui.Rect{X: field.X, Y: field.Y + field.H - h, W: min(phoneAttachWidth, field.W), H: h}
 }
 
+// slashGap is the blank row between the draft and the commands. The field of a
+// phone parts them already.
+func (m Model) slashGap() int {
+	if m.phone {
+		return 0
+	}
+	return 1
+}
+
 // ShellHeight returns the draft and visible suggestion height for width.
 func (m Model) ShellHeight(width int) int {
 	h := m.separatorRows()
@@ -835,7 +845,7 @@ func (m Model) ShellHeight(width int) int {
 	}
 	h += m.inputVisualHeight(width)
 	if m.slashActive {
-		h += min(len(m.slashList.Items()), slashPageSize)
+		h += m.slashGap() + min(len(m.slashList.Items()), slashPageSize)
 	}
 	if m.mention.active {
 		h += mentionPageSize
@@ -934,12 +944,18 @@ func (m *Model) LayoutShell(width, height int) {
 	var slash ui.Rect
 	if m.slashActive {
 		slashY := y + inputH
+		if height-slashY > min(slashPageSize, len(m.slashList.Items())) { // as ShellHeight asks
+			slashY += m.slashGap()
+		}
 		slashH := min(max(0, height-slashY), slashPageSize, len(m.slashList.Items()))
+		inset := 1 // the round ends of a filled row
 		slash = ui.Rect{X: pad, Y: slashY, W: innerW, H: slashH}
 		if m.phone {
 			// The commands fill the field from margin to margin.
+			inset = 0
 			slash.X, slash.W = ui.PhoneMargin, max(0, width-2*ui.PhoneMargin)
 		}
+		m.slashList.SetInset(inset)
 	}
 	m.slashList.Layout(ui.LayoutContext{}, slash)
 }

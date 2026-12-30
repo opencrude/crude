@@ -1925,7 +1925,7 @@ func (panel *Panel) statusProblem() (string, ui.SemanticColor) {
 	case panel.remoteErr != "":
 		return failed + panel.remoteErr, ui.ColorError
 	case changes && panel.messageMissing:
-		return ui.WarningIcon.ForFont(panel.tokens.NerdFont()) + " Write a commit message first", ui.ColorWarning
+		return ui.IconText(ui.WarningIcon.ForFont(panel.tokens.NerdFont()), "Write a commit message first"), ui.ColorWarning
 	case changes && !panel.allChanges && panel.prepareError != "":
 		return failed + panel.prepareError, ui.ColorError
 	case panel.HistoryVisible() && panel.logError != nil && len(panel.logEntries) > 0:

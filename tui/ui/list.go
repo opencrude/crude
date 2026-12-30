@@ -124,6 +124,8 @@ type List struct {
 	widthGeneration uint64
 	metricVersion   uint64
 	measured        bool
+	detailColumn    bool
+	detailX         int // the column of the details, 0 before it is measured
 }
 
 // NewList creates a list (clamp navigation, not wrap).
@@ -233,7 +235,7 @@ func (l *List) AppendItems(items []ListItem) {
 // replaceItems updates the contents without changing a caller's viewport.
 // A list with fixed rows fits them in its next layout.
 func (l *List) replaceItems(items []ListItem) {
-	l.measured = false
+	l.measured, l.detailX = false, 0
 	l.itemsPublication++
 	l.items = items
 	l.withDetail = false
@@ -322,7 +324,7 @@ func (l *List) SetRowBadges(index int, badges RowBadges) bool {
 		return false
 	}
 	l.items[index].Trailing = badges
-	l.measured = false
+	l.measured, l.detailX = false, 0
 	return true
 }
 
@@ -353,6 +355,23 @@ func (l *List) SetRegularWeight(regular bool) { l.regularWeight = regular }
 // SetInlineTouchDetail keeps a wide, short list at one touch target per
 // item. Its secondary text shares the label row instead of a line below it.
 func (l *List) SetInlineTouchDetail(on bool) { l.inlineDetail = on }
+
+// SetDetailColumn starts every detail in one column after the labels instead of
+// at the right edge, for a list where each detail explains its label.
+func (l *List) SetDetailColumn(on bool) { l.detailColumn, l.detailX = on, 0 }
+
+// detailStart is the column of the details in rows of width columns. A long
+// label does not push them past the middle.
+func (l *List) detailStart(width int) int {
+	if l.detailX == 0 {
+		for i := range l.items {
+			if item := &l.items[i]; item.Detail != "" && !item.Header {
+				l.detailX = max(l.detailX, rendering.VisibleWidth(item.Label)+2*TableMinGap)
+			}
+		}
+	}
+	return min(l.detailX, width/2)
+}
 
 // SetFlushRows aligns item labels with the list edge instead of indenting
 // them below a form section title.
@@ -818,6 +837,11 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			}
 			l.modelLayout.paint(buf, x+prefixW, y, 0, item.model, item.Label, fg, muted, bg, attr)
 		} else {
+			if start := l.detailStart(available); l.detailColumn && item.Detail != "" && start > TableMinGap {
+				buf.WriteString(x+prefixW, y, rendering.TruncateVisual(item.Label, start-TableMinGap, "…"), fg, bg, attr)
+				buf.WriteString(x+prefixW+start, y, rendering.TruncateVisual(item.Detail, available-start, "…"), muted, bg, 0)
+				continue
+			}
 			label, detail := item.menuText(available)
 			paintMenuDetail(buf, x+prefixW, y, available, label, detail, fg, muted, bg, attr)
 		}

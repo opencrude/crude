@@ -18,6 +18,7 @@ type settingsWindow struct {
 	nav     *activitylist.Screen
 	width   int
 	browse  bool
+	compact bool // the list and the page take turns
 	scope   *settingsui.ScopeSwitch
 	// Rebuild rows only when the category projection or selection changes.
 	source   *settingsui.Model
@@ -119,6 +120,7 @@ func (m *App) showSettingsWindow(page *settingsui.WorkspaceSettingsSurface) {
 func (m *App) addSettingsWindowControls(g *mainPaneGroup, body ui.Rect, selected settingsui.Page) ui.Rect {
 	w := &m.settings.window
 	compact := ui.CompactWidth(body.W)
+	w.compact = compact
 	if body.H > 16 { // a blank row below the title of the window
 		body.Y++
 		body.H--
@@ -204,6 +206,9 @@ func (m *App) windowNavigationKey(msg tea.KeyPressMsg) bool {
 			w.nav.RestoreViewState(activitylist.ViewState{})
 			host.Focus(windowSearchID)
 			return true
+		}
+		if !w.compact {
+			return false // the page is beside the list, so Escape closes the window
 		}
 	default:
 		return false

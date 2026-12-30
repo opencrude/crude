@@ -74,6 +74,10 @@ type Table struct {
 	wheel                WheelRest
 }
 
+// tableBleed is the part of a filled row in the padding beside the table. The
+// text of the rows keeps the column of the page.
+const tableBleed = 1
+
 // NewTable creates a table (clamp navigation, not wrap).
 func NewTable(id ComponentID, tokens *TokenSet) *Table {
 	return &Table{
@@ -321,7 +325,11 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 			}
 		}
 		if !rowBG.IsDefault() {
-			FillRect(buf, 0, 0, Rect{X: originX + r.X, Y: rowY, W: r.W, H: 1}, cell.BlankCell(rowBG))
+			band := Rect{X: originX + r.X, Y: rowY, W: r.W, H: 1}
+			if st != StateDefault {
+				band.X, band.W = band.X-tableBleed, band.W+2*tableBleed
+			}
+			FillRect(buf, 0, 0, band, cell.BlankCell(rowBG))
 		}
 		attr := cell.Attrs(0)
 		if idx == t.sel.Index() && (t.tokens == nil || t.tokens.Lines()) {
@@ -333,6 +341,7 @@ func (t *Table) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCo
 		t.paintRowCells(buf, originX+r.X, rowY, fg, rowBG, attr, t.rows[idx], strong)
 		t.gutters().Paint(buf, t.tokens, originX+r.X, rowY, r.W, t.marks.Has(t.rows[idx].ID), idx == menuRow(ctx, t.sel.Index(), t.hoverIdx), rowBG)
 	}
+	roundRows(buf, Rect{X: originX + r.X - tableBleed, Y: originY + r.Y + contentY, W: r.W + 2*tableBleed, H: vh}, nil, bg, t.tokens)
 }
 
 func (t *Table) selectionHeader() SelectionHeader {

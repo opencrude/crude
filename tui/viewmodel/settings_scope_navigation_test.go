@@ -367,6 +367,37 @@ func TestWindowedSettingsMouseClose(t *testing.T) {
 	}
 }
 
+// Escape leaves an open detail first, and closes the window from a page or from
+// the list of pages beside it.
+func TestEscapeClosesTheSettingsWindow(t *testing.T) {
+	for name, focus := range map[string]func(*App){
+		"page":  func(*App) {},
+		"pages": func(app *App) { app.focusWindowNavigation() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, _, _ := newSettingsPromptApp(t)
+			closeSettingsForTest(app)
+			cfg := app.ws.AppDefaults()
+			cfg.UI.SettingsWindow = new(true)
+			wsOf(app).SetAppDefaults(cfg)
+			runAppCommand(t, app, app.openApplicationMainAgent())
+			app.View()
+			_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+			runAppCommand(t, app, cmd)
+			if !app.settingsWindowActive() {
+				t.Fatal("the first Escape left the agent and closed the window as well")
+			}
+			focus(app)
+			app.View()
+			_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+			runAppCommand(t, app, cmd)
+			if app.settingsWindowActive() || len(app.settings.pages) != 0 {
+				t.Fatal("Escape left Settings open")
+			}
+		})
+	}
+}
+
 func TestSettingsTabsReturnToPreviousSidebar(t *testing.T) {
 	for _, visible := range []bool{true, false} {
 		app, _, _ := newSettingsPromptApp(t)

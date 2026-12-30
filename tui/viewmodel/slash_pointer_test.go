@@ -211,7 +211,7 @@ func TestLoopSlashSuggestionOpensItsReaderByKeyboardAndPointer(t *testing.T) {
 }
 
 func TestSlashAppIgnoresRightClickAndComposerBlank(t *testing.T) {
-	for _, point := range []string{"right click", "separator", "padding"} {
+	for _, point := range []string{"right click", "separator", "gap"} {
 		t.Run(point, func(t *testing.T) {
 			app := setupChatInputApp(t, 112, 40, true)
 			app.SetPromptHistory(prompthistory.New())
@@ -231,8 +231,8 @@ func TestSlashAppIgnoresRightClickAndComposerBlank(t *testing.T) {
 				button = tea.MouseRight
 			case "separator":
 				y = r.Y
-			case "padding":
-				x = r.X
+			case "gap":
+				y--
 			}
 			value, cursor, selection, revision := app.composer.input.Value(), app.composer.input.CursorFlat(), app.composer.input.SelectedText(), app.composer.input.DraftRevision()
 			slashAppEvent(t, app, tea.MouseClickMsg{X: x, Y: y, Button: button})

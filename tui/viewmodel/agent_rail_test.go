@@ -8,6 +8,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/tui/ui"
+	"crude/workspace"
 )
 
 // railApp is a shell with an agent program, a service and the program that
@@ -77,5 +78,20 @@ func TestNewTabMenuStartsEveryKindOfTab(t *testing.T) {
 		if !strings.Contains(labels, want) {
 			t.Errorf("no %q in %s", want, labels)
 		}
+	}
+}
+
+// A main agent without an account is the common first start. The core answers
+// that it needs one, and the + asks instead of opening Settings.
+func TestNewAgentWithoutAnAccountAsksInsteadOfSettings(t *testing.T) {
+	app := railApp(t)
+	app.registerOverlayHandlers()
+	for _, result := range []workspace.NewSessionResult{{Error: "no account", NeedsAccount: true}, {Error: "no model", NeedsModel: true}} {
+		app.sessions.lifecyclePending = true
+		app.applyRemoteSession(remoteSessionReadyMsg{owner: app.ws, sequence: app.sessions.lifecycleSequence, result: &result})
+		if !app.overlayHost.IsOpen(ui.OverlayContextMenu) || app.activeSettingsPage() != nil {
+			t.Fatalf("%+v: the account menu is open: %v, Settings: %v", result, app.overlayHost.IsOpen(ui.OverlayContextMenu), app.activeSettingsPage() != nil)
+		}
+		app.overlayHost.Close(ui.OverlayContextMenu)
 	}
 }

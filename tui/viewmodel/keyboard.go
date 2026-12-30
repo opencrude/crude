@@ -44,6 +44,9 @@ func (m *App) dispatchHostTabKey(msg tea.KeyPressMsg) tea.Cmd {
 		if m.findKey(msg) {
 			return nil
 		}
+		if msg.Code == tea.KeyEsc && m.settingsWindowActive() {
+			return m.closeSettingsWindow(m.settings.window.group)
+		}
 		// The reader has first refusal (for example Ctrl+G opens a PDF page).
 		if (m.activeImageView() != nil || m.activeSceneView() != nil || m.activePDFView() != nil) && m.editorSourceKey(msg) != "" {
 			m.Feedback.NotifyInfo("This file has no source view.")

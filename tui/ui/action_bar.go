@@ -19,8 +19,10 @@ const DecisionKeyHint = "Tab"
 type ButtonVariant int
 
 const (
-	VariantPrimary ButtonVariant = iota
-	VariantSecondary
+	// VariantSecondary is the look of a button that names no other: a bar
+	// has one main action at most, and it says so.
+	VariantSecondary ButtonVariant = iota
+	VariantPrimary
 	VariantDanger
 	VariantGhost
 )

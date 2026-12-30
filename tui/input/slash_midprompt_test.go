@@ -81,12 +81,17 @@ func TestSlashListFillsComposer(t *testing.T) {
 			}
 			first := model.SlashFiltered()[0]
 			right := tc.width - tc.pad - 1
-			if buf.Get(tc.pad, b.Y).Char != []rune(first.Label)[0] || buf.Get(right, b.Y).Char <= ' ' {
+			start := strings.Index(strings.Split(composerRows(buf), "\n")[b.Y], first.Desc[:8])
+			label := tc.pad + 1 // after the round end of a filled row
+			if tc.phone {
+				label = tc.pad
+			}
+			if buf.Get(label, b.Y).Char != []rune(first.Label)[0] || start < 0 || start > tc.width/2 || tc.phone && buf.Get(right, b.Y).Char <= ' ' {
 				t.Fatalf("row does not fill the draft rails: %q", composerRows(buf))
 			}
 			result := model.HandleShell(ui.EventContext{LocalX: right, LocalY: b.Y}, ui.MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft}))
 			if result.Action == nil || result.Action.ID != ActionSlashCommand {
-				t.Fatal("clicking the end of the description did not run the command")
+				t.Fatal("clicking the end of the row did not run the command")
 			}
 			event := result.Action.Payload.(SlashCommandEvent)
 			if event.Command != "/"+first.Name || model.Value() != strings.TrimSpace(tc.prefix) {

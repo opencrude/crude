@@ -108,7 +108,7 @@ func TestSlashPointerIgnoresOtherButtonsAndBlankSpace(t *testing.T) {
 	}{
 		{"right click", "/hi", tea.MouseRight, "suggestion"},
 		{"middle click", "/hi", tea.MouseMiddle, "suggestion"},
-		{"left padding", "/hi", tea.MouseLeft, "padding"},
+		{"gap above the list", "/hi", tea.MouseLeft, "gap"},
 		{"separator", "/hi", tea.MouseLeft, "separator"},
 		{"blank row", "/fork", tea.MouseLeft, "blank"},
 		{"no matches", "/zzzz-no-match", tea.MouseLeft, "empty"},
@@ -124,8 +124,8 @@ func TestSlashPointerIgnoresOtherButtonsAndBlankSpace(t *testing.T) {
 				if !found {
 					t.Fatal("suggestion to right/middle click was not rendered")
 				}
-			case "padding":
-				x = 0
+			case "gap":
+				y--
 			case "separator":
 				x, y = 5, 0
 			case "blank":

@@ -332,13 +332,15 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 			return nil
 		}
 		if msg.sessionID == "" && msg.result != nil {
+			if msg.result.NeedsAccount || msg.result.NeedsModel {
+				if command, ok := m.chooseAgentAccount(msg.newAgent); ok {
+					return command
+				}
+			}
 			if msg.result.NeedsAccount {
 				return m.openAISetup()
 			}
 			if msg.result.NeedsModel {
-				if command, ok := m.chooseAgentAccount(msg.newAgent); ok {
-					return command
-				}
 				return m.openApplicationMainAgent()
 			}
 		}

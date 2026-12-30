@@ -279,7 +279,7 @@ func (s *ActivityStrip) problemMark(role ui.SemanticColor) PaintLine {
 	if role == ui.ColorError {
 		glyph = ui.ErrorIcon.ForFont(s.nerd)
 	}
-	return PaintLine{Spans: []RowSpan{{Text: glyph + " ", Role: role}}}
+	return PaintLine{Spans: []RowSpan{{Text: glyph + ui.IconSpace(glyph), Role: role}}}
 }
 
 // markedLine prefixes spans with an optional problem sign.

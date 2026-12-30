@@ -526,7 +526,7 @@ func (s *Screen) buildRuns(innerW int) (left, right []paintRun) {
 	appendRight := func(usageText string) []paintRun {
 		var parts [][]paintRun
 		if s.proj.YOLO {
-			parts = append(parts, []paintRun{{text: ui.WarningIcon.ForFont(s.tokens.NerdFont()) + " YOLO", fg: errC, attr: cell.AttrBold}})
+			parts = append(parts, []paintRun{{text: ui.IconText(ui.WarningIcon.ForFont(s.tokens.NerdFont()), "YOLO"), fg: errC, attr: cell.AttrBold}})
 		}
 		if usageText != "" {
 			parts = append(parts, []paintRun{{text: usageText, fg: muted}})

@@ -7,7 +7,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/screens/activitybar"
 	"crude/tui/screens/activitylist"
+	"crude/tui/screens/agentrail"
 	"crude/tui/screens/launcher"
 	"crude/tui/ui"
 	"crude/tui/window"
@@ -170,7 +172,11 @@ func (m *App) openTooltip(target *tooltipTarget) {
 	if y+h > m.height && target.anchor.Y-h >= 0 {
 		y = target.anchor.Y - h
 	}
-	x, y := clampPopupPosition(target.anchor.X, y, w, h, m.width, m.height)
+	x := target.anchor.X
+	if beside, ok := m.besideRail(target.anchor, w); ok {
+		x, y = beside, target.anchor.Y+(target.anchor.H-h)/2
+	}
+	x, y = clampPopupPosition(x, y, w, h, m.width, m.height)
 	fw.SetPosition(x, y)
 	policy := ui.PopoverPolicy(true)
 	policy.Passive = true
@@ -181,6 +187,18 @@ func (m *App) openTooltip(target *tooltipTarget) {
 	})
 	m.tooltip.shown = target
 	m.forceFrame()
+}
+
+// besideRail is the column of a tooltip of w columns for an item of a rail. It
+// stands beside the rail, so that the icons below the item stay in view.
+func (m *App) besideRail(item ui.Rect, w int) (int, bool) {
+	if rail, ok := m.screenRectOf(activitybar.ScreenID); ok && rail.Contains(item.X, item.Y) {
+		return rail.X + rail.W, true
+	}
+	if rail, ok := m.screenRectOf(agentrail.ScreenID); ok && rail.Contains(item.X, item.Y) {
+		return rail.X - w, true
+	}
+	return 0, false
 }
 
 // hideTooltip closes the open tooltip and forgets a pending one.
