@@ -119,14 +119,18 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 	exec := fileio.NewLocalExecWithLogger(lg)
 	_, previousTempErr := os.Lstat(filepath.Join(lg.SessionDir(), "tmp", "agent"))
 	createdTemp := os.IsNotExist(previousTempErr)
-	tempDir, err := prepareSessionTempDir(lg.SessionDir(), meta.ID)
+	tempDir, releaseTemp, err := claimSessionTempDir(lg.SessionDir(), meta.ID)
 	if err != nil {
 		_ = lg.Close()
 		return nil, fmt.Errorf("resume: session temp directory: %w", err)
 	}
 	keepTempDir := false
 	defer func() {
-		if !keepTempDir && createdTemp {
+		if keepTempDir {
+			return
+		}
+		releaseTemp()
+		if createdTemp {
 			_ = os.RemoveAll(tempDir)
 		}
 	}()
@@ -242,6 +246,7 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		permStore:            permStore,
 		asyncMgr:             asyncMgr,
 		tempDir:              tempDir,
+		releaseTemp:          releaseTemp,
 		sessionID:            meta.ID,
 		sessionStart:         time.Now(),
 		usageRecords:         make(map[string]sessiondb.UsageRecord),

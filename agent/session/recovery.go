@@ -32,6 +32,8 @@ type recoverySlot struct {
 }
 
 type recoveryRunState struct {
+	childProgram       *turnloop.ProgramCompactor
+	childCompact       manualCompaction // live child turn only; never transferred to a new attempt
 	mu                 sync.Mutex
 	pending            provider.UserInput
 	planningCycle      *string

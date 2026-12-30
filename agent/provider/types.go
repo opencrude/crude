@@ -490,17 +490,22 @@ func (m ChatMessage) StartsAppTurn() bool { return strings.HasPrefix(m.InternalI
 // InputReferencesSuffix identifies the immutable attachments of one input.
 const InputReferencesSuffix = "-references"
 
+// SentReferencesSuffix identifies the same attachments after the model had
+// them: a compaction then names the captured files instead of sending them again.
+const SentReferencesSuffix = InputReferencesSuffix + "-sent"
+
 // ReferenceInputID returns the owner of a hidden attachment message, never
 // an identity inferred from a label or from the text of the attachment.
 func (m ChatMessage) ReferenceInputID() string {
 	if m.Role != "user" || m.EffectiveOrigin() != OriginRuntimeContext || m.EffectiveVisibility() != VisibilityContextOnly {
 		return ""
 	}
-	id, ok := strings.CutSuffix(m.InternalID, InputReferencesSuffix)
-	if !ok {
-		return ""
+	for _, suffix := range []string{InputReferencesSuffix, SentReferencesSuffix} {
+		if id, ok := strings.CutSuffix(m.InternalID, suffix); ok {
+			return id
+		}
 	}
-	return id
+	return ""
 }
 
 func defaultMessageOrigin(role string) MessageOrigin {

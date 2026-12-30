@@ -372,7 +372,7 @@ func (l *local) PrepareOpenCommandView(agentID string, ref commandrun.Ref, owner
 }
 
 func (l *local) PrepareCompactForAgent(agentID string) (session.PreparedCompaction, conversation.CompactResultMsg) {
-	return l.ws.PrepareCompactForAgent(agentID)
+	return l.ws.PrepareCompactForAgent(agentID, nil)
 }
 
 func (l *local) HydrateSubAgents(parentID string) []string {

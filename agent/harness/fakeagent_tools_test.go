@@ -39,6 +39,11 @@ func (f *fakeAgent) setUp(session acp.SessionId, servers []acp.McpServer, system
 		text = string(system.Mode) + "\n" + promptText(system.Content)
 	}
 	f.log(fakeLogEntry{Method: "setup", Session: string(session), Text: text, Value: strings.Join(kinds, ",")})
+	if fakeOffers("compact") {
+		time.AfterFunc(50*time.Millisecond, func() {
+			f.update(context.Background(), session, acp.SessionUpdate{AvailableCommandsUpdate: &acp.SessionAvailableCommandsUpdate{AvailableCommands: []acp.AvailableCommand{{Name: "compact", Description: "Compact context"}}}})
+		})
+	}
 	if fakeOffers("commands") {
 		// As real agents do: the commands come soon after the session opens.
 		time.AfterFunc(100*time.Millisecond, func() {

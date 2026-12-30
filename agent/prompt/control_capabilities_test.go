@@ -58,7 +58,7 @@ func TestControlAndCapabilityContractsReachRootAndChild(t *testing.T) {
 				"Manual/Auto Review/YOLO", "explicit denials", "host and effect ceilings",
 				"Reviewer/YOLO authorization is not a human grant",
 				"authentication, consent and authority changes remain user-owned",
-				"crude_commands", "crude_control", "operation.receipt",
+				"crude_commands", "crude_control", "operation.receipt", "agent.compact",
 				"Debug project failures in the project", "diagnostics.crude", "diagnostics.sqlite",
 				"Only for a failure in Crude IDE itself", "crude_commands query diagnostics.crude",
 				"https://github.com/opencrude/crude",

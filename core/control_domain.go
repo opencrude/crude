@@ -23,6 +23,9 @@ import (
 // and authorized the actual descriptor. owner is trusted gateway attribution;
 // it is never derived from request input or a claimed shell ID.
 func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owner) (func(context.Context) control.Result, func(control.Result) control.Result, bool) {
+	if in.CommandID == coreprotocol.AgentCompact {
+		return a.prepareControlCompact(in)
+	}
 	if requestsShellAccess(in.CommandID) {
 		root, err := a.controlDomainRoot(context.Background(), in)
 		if err != nil {

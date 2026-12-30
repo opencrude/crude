@@ -477,9 +477,9 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		// below; a parked checkpoint owns the context, so it settles as a
 		// cancelled row instead.
 		launchCompaction := func() {}
-		if requested := o.sealCompactionRequests(turnGeneration); requested != "" {
+		if requested := o.sealCompactionRequests(turnGeneration); requested.id != "" {
 			if recoveryParked {
-				s.settleDroppedCompaction(o.ID, requested)
+				s.settleDroppedCompaction(o.ID, requested.id)
 			} else {
 				launchCompaction = s.startTurnEndCompaction(o.ID, requested, false)
 			}
@@ -1002,7 +1002,8 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	ag.CommitCompaction = func(commit turnloop.CompactionCommit) error {
 		return s.commitRootCompaction(o.ID, compactionRevision, commit, &checkpointEpoch)
 	}
-	ag.CompactionRequest = func() string { return o.takeCompactionRequest(turnGeneration) }
+	ag.BindProgramCompactor = func(c turnloop.ProgramCompactor) { o.programCompact.Store(&c) }
+	ag.CompactionRequest = func() string { return o.takeCompactionRequest(turnGeneration, ag.Provider.IsExternalAgent()) }
 	ag.FinishCompactionRequest = func(id string) { o.finishCompactionRequest(turnGeneration, id) }
 	ag.CompactionWake = o.compactionPending
 	ag.Checkpoint = func(archive, active []provider.ChatMessage) error {
@@ -1473,7 +1474,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	// keeps its context, so both still compact. After Stop the compaction
 	// does not admit queued input either.
 	launchCompaction := func() {}
-	if requested := o.sealCompactionRequests(turnGeneration); requested != "" {
+	if requested := o.sealCompactionRequests(turnGeneration); requested.id != "" {
 		launchCompaction = s.startTurnEndCompaction(o.ID, requested, !cancelled)
 	} else if !cancelled && runResult.State == turnloop.SupervisedRunCompleted && s.isErrandSession() {
 		// The workspace Errand's loop ended: the model gave its answer with no

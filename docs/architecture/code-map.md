@@ -44,7 +44,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `main.go` | The `crude` command (`go run .`). |
 | `app/` | CLI, application config, core spawning. Private owners: `app/internal/browsersession/`, `app/internal/configfile/`, `app/internal/corefiles/`, `app/internal/dataupdate/`, `app/internal/desktop/`, `app/internal/releaseupdate/`, `app/internal/webclient/`, `app/internal/webpage/`. |
 | `core/` | Retained actor; private watcher, receipt journal, publication log, Git adapters, RPC binding, resource lanes and first-save ordering in `internal/`; public peers and seams in `coreclient/`, `coreprotocol/`, `corewire/`, `shellaccess/`, `shellport/` (with `shellport/remote/`), `projectpath/`, `remoteaccess/`, `remoteconn/`; test extensions `wiretest/`, `wirefault/`. |
-| `workspace/` | Per-project composition plus `agentstate/`, `commandrun/`, `docsave/`, `document/`, `eventbus/`, `fileio/`, `fileops/`, `folderkind/`, `gitrepo/`, `historyruntime/`, `kernelruntime/`, `langserver/`, `localhistory/`, `projectcontext/`, `projectstore/`, `promptrefs/`, `subpane/`, `terminalruntime/`, `transcript/`, `workstatus/`. |
+| `workspace/` | Per-project composition plus `agentstate/`, `commandrun/`, `docsave/`, `document/`, `eventbus/`, `fileio/`, `fileops/`, `folderkind/`, `gitrepo/`, `historyruntime/`, `kernelruntime/`, `langserver/`, `localhistory/`, `projectcontext/`, `projectstore/`, `promptrefs/`, `subpane/`, `tempfiles/`, `terminalruntime/`, `transcript/`, `workstatus/`. |
 | `agent/` | Group: `turnloop/` (the turn loop), `session/`, `sessiondb/`, `provider/`, `prompt/`, `tools/`, `voice/`, `codexio/`, `capability/`, `collaboration/`, `acpserver/`, `harness/`, `docconv/`, `hostshell/`, `mcpclient/`, `memory/`, `plan/`, `prompthistory/`, `safety/`, `skills/`, `toolstore/`, `webmcp/`, `websearch/`, `worktree/`. |
 | `tui/` | `tui/` itself hosts the Bubble Tea program; its parts are listed under Terminal UI below. |
 | `insight/` | Group: `catalog/`, `facts/`, `governor/`, `predictionbudget/`, `predictioncontext/`, `project/`, `syntax/`, `textindex/`. |
@@ -142,6 +142,7 @@ them, are in [code layout](../reference/code-layout.md).
 |---|---|
 | `workspace/fileio/` | Bounded reads, native filesystem identity, search, atomic commit (`CommitAtomicFile`), mutation leases, desktop open. |
 | `workspace/pathbrowse/` | Immediate directory listings and bounded path catalogues for Explorer, pickers, detached startup, and managed checkouts. Callers authorize the root; the scanners never read file contents. |
+| `workspace/tempfiles/` | Temporary folders of agents: who uses one, and when an unused one goes. |
 | `workspace/commandrun/` | Process-tree ownership for tracked and blocking commands, interactive sessions, activation jobs, and retained stdout/stderr. |
 | `workspace/terminalruntime/` | Embedded PTY inventory, single parser/reply owner, grids, input leases, revival, and read-only views of retained command output. |
 | `workspace/gitrepo/` | Git discovery, repository and remote lanes, immutable reviews, repo commands and undo evidence. Guarded document changes take a callback; worktree moves and removals require the workspace's closed-folder guard. |

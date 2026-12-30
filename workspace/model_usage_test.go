@@ -38,13 +38,13 @@ func TestModelUsageCountsSuccessfulCallsNotActorGenerations(t *testing.T) {
 	if after.Turns != 4 || after.Requests != 5 || after.Cost.USD < 1.39 || after.Cost.USD > 1.41 {
 		t.Fatalf("revision duplicated requests or cost: %+v", after)
 	}
-	records := make([]sessiondb.UsageRecord, 0, len(sess.usageRecords))
-	for _, record := range sess.usageRecords {
+	records := make([]sessiondb.UsageRecord, 0, len(sess.usage.records))
+	for _, record := range sess.usage.records {
 		records = append(records, record)
 	}
 	resumed := NewSession("session", "", nil, nil)
 	for _, record := range records {
-		resumed.usageRecords[record.RequestID] = record
+		resumed.usage.put(record)
 	}
 	w.SessionsByAgent["root"] = resumed
 	loaded, _ := w.UsageSummary("root", statuscenter.UsageSession)

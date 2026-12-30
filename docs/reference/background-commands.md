@@ -325,6 +325,16 @@ history. Terminal query replies and OSC clipboard effects are inert in a viewer.
   commands that can still need attention. Finished jobs with fully delivered
   output stay in the command manager and transcript, not in a growing list of
   scripts in every model request. A tail read does not advance the cursor.
+- `workspace/tempfiles` owns the life of temporary folders. A restart, a
+  stopped agent and a crash remove nothing. A folder in use is claimed and
+  never goes. An unused one stays for 3 days at least. After that it goes when
+  it is 14 days old, or when all such folders of the workspace hold more than
+  4 GB: the longest unused go first. A session without a database has 3 days. A finished
+  sub-agent counts from its own last use, also while its parent works. The core
+  sweeps two minutes after a workspace opens and then every six hours. A folder
+  is moved out in one step before it is deleted, so an agent has all of its
+  files or none, and an interrupted deletion ends in the next sweep. **Remove…**
+  in the Workspace panel uses the same owner.
 - Every session publishes one stable session-owned cross-platform
   `<temporary_directory>` and exports it as `CRUDE_TEMP_DIR` to commands. Use it
   for noisy logs and transient artifacts. `read_async_output` returns bounded

@@ -39,7 +39,7 @@ func TestUsageContextIsAgentLocalAndLiveEqualsPersisted(t *testing.T) {
 		if !ok {
 			t.Fatal("same event rejected by durable decoder")
 		}
-		resumed.SessionsByAgent["root"].usageRecords[r.RequestID] = r
+		resumed.SessionsByAgent["root"].usage.put(r)
 	}
 	for _, scope := range []statuscenter.UsageScope{statuscenter.UsageThisAgent, statuscenter.UsageSubtree, statuscenter.UsageSession} {
 		a, _ := live.UsageSummary("root", scope)
@@ -71,7 +71,7 @@ func TestUsageRequestRevisionsInvalidateCacheWithoutDoubleCounting(t *testing.T)
 	if usage.Requests != 1 || usage.Output.Value != 20 {
 		t.Fatalf("revision counted twice or stale revision won: %+v", usage)
 	}
-	r := w.SessionsByAgent["root"].usageRecords["request"]
+	r := w.SessionsByAgent["root"].usage.records["request"]
 	if r.TurnGeneration != 1 {
 		t.Fatalf("live generation dropped: %+v", r)
 	}

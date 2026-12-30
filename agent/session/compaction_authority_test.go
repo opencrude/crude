@@ -2,12 +2,15 @@ package session
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"crude/agent/collaboration"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
+	"crude/agent/turnloop"
 	"crude/internal/logger"
 	"crude/internal/providersim"
 	"crude/types/conversation"
@@ -170,10 +173,10 @@ func TestActiveTurnAcceptsHumanCompactionOnce(t *testing.T) {
 	if _, again := s.PrepareCompaction(s.sessionID); again.OperationID != first.OperationID || again.Desc != compactionPendingText {
 		t.Fatalf("repeat result=%+v", again)
 	}
-	if o.takeCompactionRequest(6) != "" {
+	if o.takeCompactionRequest(6, false) != "" {
 		t.Fatal("another turn generation took the request")
 	}
-	if got := o.takeCompactionRequest(7); got != first.OperationID || o.takeCompactionRequest(7) != "" {
+	if got := o.takeCompactionRequest(7, false); got != first.OperationID || o.takeCompactionRequest(7, false) != "" {
 		t.Fatalf("take=%q want exactly once %q", got, first.OperationID)
 	}
 	o.finishCompactionRequest(6, first.OperationID)
@@ -182,7 +185,7 @@ func TestActiveTurnAcceptsHumanCompactionOnce(t *testing.T) {
 		t.Fatalf("repeat during extraction = %+v", repeat)
 	}
 	o.finishCompactionRequest(7, first.OperationID)
-	if o.sealCompactionRequests(7) != "" {
+	if o.sealCompactionRequests(7).id != "" {
 		t.Fatal("consumed request was handed off again")
 	}
 	prepared, late := s.PrepareCompaction(s.sessionID)
@@ -200,18 +203,18 @@ func TestStopCannotAdmitAnotherManualCompaction(t *testing.T) {
 		_, cancel := context.WithCancel(t.Context())
 		o.turnGeneration, o.turnCancel = 1, cancel
 		_, first := s.PrepareCompaction(o.ID)
-		if first.OperationID == "" || taken && o.takeCompactionRequest(1) != first.OperationID {
+		if first.OperationID == "" || taken && o.takeCompactionRequest(1, false) != first.OperationID {
 			t.Fatalf("first request = %+v", first)
 		}
 		o.CancelTurn()
 		if op, again := s.PrepareCompaction(o.ID); op.Run != nil || taken && again.Desc != compactionRunningText || !taken && again.OperationID != first.OperationID {
 			t.Fatalf("repeat during Stop (taken=%v) = %+v", taken, again)
 		}
-		handoff := o.sealCompactionRequests(1)
+		handoff := o.sealCompactionRequests(1).id
 		if taken && handoff != "" || !taken && handoff != first.OperationID {
 			t.Fatalf("handoff (taken=%v) = %q", taken, handoff)
 		}
-		if op, _ := s.PrepareCompaction(o.ID); op.Run != nil || o.sealCompactionRequests(1) != "" {
+		if op, _ := s.PrepareCompaction(o.ID); op.Run != nil || o.sealCompactionRequests(1).id != "" {
 			t.Fatal("repeat raced the turn-end handoff")
 		}
 		o.endTurn(1)
@@ -220,4 +223,70 @@ func TestStopCannotAdmitAnotherManualCompaction(t *testing.T) {
 
 func compactableContext() []provider.ChatMessage {
 	return []provider.ChatMessage{provider.NewTextMessage("user", "request")}
+}
+
+func TestCompactProgramUsesLiveCommandAndKeepsLocalHistory(t *testing.T) {
+	s, writes := compactableSession(t)
+	o := NewOrchestrator(s.sessionID, s)
+	s.orchestrators = map[string]*Orchestrator{o.ID: o}
+	account := s.cfg.Accounts["account"]
+	account.Connection.APIStandard = provider.AgentProtocolID
+	s.cfg.Accounts[account.ID] = account
+	if prepared, answer := s.PrepareControlledCompaction(collaboration.Agent{ID: o.ID}); prepared.Run != nil || answer.Error != noProgramCompact {
+		t.Fatalf("unsupported program: %+v", answer)
+	}
+	human, early := s.PrepareCompaction(o.ID)
+	if human.Run == nil || human.Started["writer"] == "agent_program" {
+		t.Fatalf("the agent command replaced the person's /compact: %+v", early)
+	}
+	s.releaseUnstartedCompaction(human.OperationID)
+	var calls int
+	c := &turnloop.ProgramCompactor{AccountID: account.ID, Available: func() bool { return true }, Run: func(context.Context) error { calls++; return nil }}
+	o.programCompact.Store(c)
+	count, revision, generation := len(s.activeContext), s.contextRevision, s.contextGeneration
+	prepared, answer := s.PrepareControlledCompaction(collaboration.Agent{ID: o.ID})
+	if prepared.Run == nil {
+		t.Fatal(answer)
+	}
+	if result := prepared.Run(); result.Error != "" || result.Cancelled || calls != 1 || writes.Load() != 0 || len(s.activeContext) != count || s.contextRevision != revision || s.contextGeneration != generation {
+		t.Fatalf("program command replaced local history: %+v", result)
+	}
+	if records := s.CompactionRecords(o.ID); len(records) != 1 || records[0].State != sessiondb.CompactionCompleted {
+		t.Fatalf("program command not settled: %+v", records)
+	}
+}
+
+func TestCompactControlFreshCheckpointCountsOnlyNewWork(t *testing.T) {
+	checkpoint := provider.NewTextMessage("user", "checkpoint")
+	checkpoint.Origin = provider.OriginCheckpoint
+	history := []provider.ChatMessage{checkpoint, provider.NewTextMessage("user", strings.Repeat("retained question ", 10000)), provider.NewTextMessage("assistant", "Checking.")}
+	if !checkpointIsFresh(history) {
+		t.Fatal("retained request counted as new work")
+	}
+	if checkpointIsFresh(append(history, provider.NewTextMessage("tool", strings.Repeat("new evidence ", 15000)))) {
+		t.Fatal("substantial new work cannot compact")
+	}
+	if checkpointIsFresh(append(history, provider.NewTextMessage("user", strings.Repeat("new instructions ", 10000)))) {
+		t.Fatal("new input after the checkpoint was treated as retained text")
+	}
+}
+
+func TestCompactControlCannotCrossRunDuringAdmission(t *testing.T) {
+	s, _ := compactableSession(t)
+	o := NewOrchestrator(s.sessionID, s)
+	s.orchestrators = map[string]*Orchestrator{o.ID: o}
+	account := s.cfg.Accounts["account"]
+	account.Connection.APIStandard = provider.AgentProtocolID
+	s.cfg.Accounts[account.ID] = account
+	_, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	o.turnCancel, o.RunID = cancel, "selected"
+	o.programCompact.Store(&turnloop.ProgramCompactor{AccountID: account.ID, Available: func() bool {
+		o.setCollaborationRun(collaboration.Run{ID: "next"})
+		return true
+	}, Run: func(context.Context) error { return nil }})
+	prepared, answer := s.PrepareControlledCompaction(collaboration.Agent{ID: o.ID, CurrentRunID: "selected"})
+	if answer.Error == "" || prepared.Run != nil || o.compactionRequest.id != "" {
+		t.Fatalf("another run accepted the previous run's request: %+v", answer)
+	}
 }

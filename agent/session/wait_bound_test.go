@@ -153,7 +153,7 @@ func TestHumanCompactionEndsWaitsAtOnce(t *testing.T) {
 	o.turnGeneration, o.turnCancel = 4, cancelTurn
 	ctx := context.WithValue(t.Context(), tools.ExecutionIdentityKey{}, tools.ExecutionIdentity{AgentID: recipient.ID})
 	request := func() {
-		if got := o.requestCompaction("compact-now"); got.id != "compact-now" || got.taken {
+		if got, ok := o.requestCompaction("compact-now", nil, nil); !ok || got.id != "compact-now" || got.taken {
 			t.Error("the running turn refused the request")
 		}
 	}
@@ -164,7 +164,7 @@ func TestHumanCompactionEndsWaitsAtOnce(t *testing.T) {
 	if err != nil || got.Status != "compaction_requested" || time.Since(started) > 10*time.Second {
 		t.Fatalf("wait = %+v after %v (%v)", got, time.Since(started), err)
 	}
-	if o.takeCompactionRequest(4) != "compact-now" {
+	if o.takeCompactionRequest(4, false) != "compact-now" {
 		t.Fatal("the turn could not take the request")
 	}
 	if got, _ := s.waitForCollaborationDuration(ctx, store, nil, 300*time.Millisecond); got.Status != "timeout_no_match" {

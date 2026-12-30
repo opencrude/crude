@@ -44,6 +44,7 @@ import (
 	"crude/workspace/fileio"
 	"crude/workspace/folderkind"
 	"crude/workspace/localhistory"
+	"crude/workspace/tempfiles"
 )
 
 // NewSessionResult identifies the orchestrator created by a launcher action.
@@ -166,6 +167,8 @@ type Workspace struct {
 	// notification projections. Resource managers remain authoritative.
 	Status             *workstatus.Center
 	registryCostWriter *registryCostWriter
+	// stopTempCleanup ends the cleanup of the agents' temporary folders.
+	stopTempCleanup func()
 
 	// ── Sessions
 	//
@@ -515,6 +518,7 @@ func (w *Workspace) WorkspaceRoot() string {
 func (w *Workspace) Close() {
 	w.capabilityMu.Lock()
 	defer w.capabilityMu.Unlock()
+	w.endTemporaryCleanup()
 	w.CloseAllSessions()
 	w.ProjectSearch.Close()
 	if err := CloseExecutionHistory(w); err != nil {
@@ -567,6 +571,28 @@ func (w *Workspace) Close() {
 	if w.LocalHistory != nil {
 		_ = w.LocalHistory.Close()
 		w.LocalHistory = nil
+	}
+}
+
+// StartTemporaryCleanup keeps what closed agents leave in their temporary
+// folders within the limits of tempfiles, until the workspace closes.
+func (w *Workspace) StartTemporaryCleanup() {
+	w.endTemporaryCleanup()
+	if w.WorkspaceDir == "" {
+		return
+	}
+	logger := w.Logger
+	w.stopTempCleanup = tempfiles.Keep(w.WorkspaceDir, func(result tempfiles.Result, err error) {
+		if logger != nil && (err != nil || result.Removed > 0) {
+			logger.Info("WORKSPACE", "old_temporary_files_removed", "folders", result.Removed, "bytes", result.Freed, "error", fmt.Sprint(err))
+		}
+	})
+}
+
+func (w *Workspace) endTemporaryCleanup() {
+	if w.stopTempCleanup != nil {
+		w.stopTempCleanup()
+		w.stopTempCleanup = nil
 	}
 }
 
@@ -914,16 +940,9 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 	w.registryCostWriter = newRegistryCostWriter(wsDB, w.Logger)
 	status := w.Status
 	bus := w.eventBus
-	logger := w.Logger
-	go func() {
-		if wsDir == "" {
-			return
-		}
-		freed, err := projectstore.RemoveOldTemporaryFiles(context.Background(), wsDir, time.Now())
-		if logger != nil && (err != nil || freed > 0) {
-			logger.Info("WORKSPACE", "old_temporary_files_removed", "bytes", freed, "error", fmt.Sprint(err))
-		}
-	}()
+	if w.stopTempCleanup != nil {
+		w.StartTemporaryCleanup()
+	}
 	go func() {
 		if err := status.Hydrate(); err != nil {
 			if w.Logger != nil {

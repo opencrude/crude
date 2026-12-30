@@ -327,7 +327,11 @@ func (s *Storage) detail(c projectstore.StorageCategory) string {
 		return plural(c.Items, "sub-agent")
 	case projectstore.StorageTemporary:
 		if c.Reclaimable > 0 {
-			return rendering.FormatBytes(c.Reclaimable) + " in closed agents can be removed. Open agents keep theirs."
+			text := rendering.FormatBytes(c.Reclaimable) + " in closed agents can be removed."
+			if open := c.Bytes - c.Reclaimable; open > 0 {
+				text += " Open agents keep " + rendering.FormatBytes(open) + "."
+			}
+			return text
 		}
 		if c.Bytes > 0 {
 			return "Only open agents have temporary files now."

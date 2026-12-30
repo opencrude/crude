@@ -147,11 +147,9 @@ func (w *Workspace) prepareSessionHydration(ctx context.Context, frontend *Sessi
 	if db := frontend.DB; db != nil {
 		if records, err := sessiondb.ListUsageRecords(db); err == nil {
 			frontend.usageMu.Lock()
-			frontend.usageRecords = make(map[string]sessiondb.UsageRecord, len(records))
-			frontend.usageCache = make(map[usageCacheKey]statuscenter.UsageSummary)
-			frontend.usageVersion++
+			frontend.usage = usageLedger{}
 			for _, record := range records {
-				frontend.usageRecords[record.RequestID] = record
+				frontend.usage.put(record)
 			}
 			frontend.usageMu.Unlock()
 		} else {
@@ -349,7 +347,7 @@ func (w *Workspace) HandleFetchModels(providerID, accountID, baseURL, standardID
 // HandleCompactForAgent compacts only the session captured when the slash
 // command was submitted.
 func (w *Workspace) HandleCompactForAgent(agentID string) conversation.CompactResultMsg {
-	prepared, result := w.PrepareCompactForAgent(agentID)
+	prepared, result := w.PrepareCompactForAgent(agentID, nil)
 	if prepared.Run == nil {
 		return result
 	}
@@ -371,7 +369,7 @@ func (w *Workspace) AgentCommands(agentID string) []conversation.AgentCommand {
 
 // PrepareCompactForAgent registers lifecycle ownership synchronously so the
 // TUI can paint and cancel the operation before its tea.Cmd begins I/O.
-func (w *Workspace) PrepareCompactForAgent(agentID string) (session.PreparedCompaction, conversation.CompactResultMsg) {
+func (w *Workspace) PrepareCompactForAgent(agentID string, target *collaboration.Agent) (session.PreparedCompaction, conversation.CompactResultMsg) {
 	const unavailable = "This agent has no open session. Context was not compacted."
 	if w == nil || w.AgentMgr == nil {
 		return session.PreparedCompaction{}, conversation.CompactResultMsg{Error: unavailable}
@@ -380,11 +378,19 @@ func (w *Workspace) PrepareCompactForAgent(agentID string) (session.PreparedComp
 	if node == nil {
 		return session.PreparedCompaction{}, conversation.CompactResultMsg{Error: unavailable}
 	}
-	if node.Parent != nil {
-		return session.PreparedCompaction{}, conversation.CompactResultMsg{Error: "Child agents compact their context automatically. Run /compact in the main agent tab."}
-	}
 	if sess := w.sessionForAgent(agentID); sess != nil && sess.backend != nil {
-		prepared, result := sess.backend.PrepareCompaction(agentID)
+		var prepared session.PreparedCompaction
+		var result conversation.CompactResultMsg
+		if target != nil {
+			if target.ID != agentID || (node.Parent != nil) != (target.ParentID != "") {
+				return session.PreparedCompaction{}, conversation.CompactResultMsg{Error: unavailable}
+			}
+			prepared, result = sess.backend.PrepareControlledCompaction(*target)
+		} else if node.Parent != nil {
+			return session.PreparedCompaction{}, conversation.CompactResultMsg{Error: "Child agents compact their context automatically. Run /compact in the main agent tab."}
+		} else {
+			prepared, result = sess.backend.PrepareCompaction(agentID)
+		}
 		if prepared.Run == nil && result.OperationID != "" {
 			// A running turn accepted the request. Keep its actual activity
 			// and Stop target until the operation starts at the boundary.

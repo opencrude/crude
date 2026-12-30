@@ -300,6 +300,7 @@ var commandCatalog = sync.OnceValue(func() []Descriptor {
 	} {
 		add(c[0], Domain, Write, c[1], `{"id":{"type":"string"},"revision":{"type":"integer","minimum":0},"reason":{"type":"string"}}`, "id", "revision")
 	}
+	add("agent.compact", Domain, Write, "Compact your context, the exact agents in agent_ids, or your live children with children: true. A running agent continues after its current step. Do not repeat an accepted request.", `{"agent_ids":{"type":"array","items":{"type":"string","minLength":1,"maxLength":256},"minItems":1,"maxItems":64,"uniqueItems":true},"children":{"type":"boolean"}}`)
 	add("agent.elevate", Domain, Execute, "Request administrator or root rights for your shell until revoked or terminated. Only a person can approve. Returns a background job; keep working until its outcome arrives.", `{}`)
 	add("terminal.elevate", Domain, Execute, "Request a new retained administrator or root terminal. The job reports the terminal ID after approval. Do not send passwords.", `{}`)
 	add("terminal.run_as", Domain, Execute, "Request a new retained terminal as the named user. The user signs in on the host. The job reports the terminal ID.", `{"account":{"type":"string","minLength":1}}`, "account")

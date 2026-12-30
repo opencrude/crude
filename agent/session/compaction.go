@@ -9,11 +9,13 @@ import (
 	rand2 "math/rand/v2"
 	"time"
 
+	"crude/agent/collaboration"
 	rootprompt "crude/agent/prompt"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
 	"crude/types/conversation"
+	"crude/types/usertext"
 )
 
 const (
@@ -44,6 +46,7 @@ const (
 //     Desc means the active turn accepted the request and compacts before its
 //     next model request (or exclusively when it ends first).
 type PreparedCompaction struct {
+	Decision    string // queued, already_requested or nothing when no worker is needed
 	OperationID string
 	AgentID     string
 	ProviderID  string
@@ -60,6 +63,16 @@ func newCompactionOperationID() string {
 
 // PrepareCompaction reserves idle work and returns a run that compacts the transcript.
 func (s *Session) PrepareCompaction(agentID string) (PreparedCompaction, conversation.CompactResultMsg) {
+	return s.prepareCompaction(agentID, nil)
+}
+
+// PrepareControlledCompaction uses the same turn gate as /compact and
+// binds the operation to the journal participant the gateway selected.
+func (s *Session) PrepareControlledCompaction(target collaboration.Agent) (PreparedCompaction, conversation.CompactResultMsg) {
+	return s.prepareCompaction(target.ID, &target)
+}
+
+func (s *Session) prepareCompaction(agentID string, target *collaboration.Agent) (PreparedCompaction, conversation.CompactResultMsg) {
 	if s == nil || s.closing.Load() != 0 {
 		return PreparedCompaction{}, conversation.CompactResultMsg{Error: compactionClosingText}
 	}
@@ -68,34 +81,100 @@ func (s *Session) PrepareCompaction(agentID string) (PreparedCompaction, convers
 		return PreparedCompaction{}, conversation.CompactResultMsg{Error: compactionReservedText}
 	}
 	defer release()
+	if target != nil && target.ParentID != "" {
+		return s.requestChildCompaction(*target)
+	}
 	if agentID == "" {
 		agentID = s.sessionID
 	}
 	if s.compactionActive(agentID) {
-		return PreparedCompaction{}, conversation.CompactResultMsg{Desc: compactionRunningText}
+		return PreparedCompaction{Decision: "already_requested"}, conversation.CompactResultMsg{Desc: compactionRunningText}
 	}
 	s.orchMu.Lock()
 	orchestrator := s.orchestrators[agentID]
 	s.orchMu.Unlock()
+	var program *turnloop.ProgramCompactor
+	if target != nil {
+		var external bool
+		program, external = s.programCompactor(agentID)
+		if external && program == nil {
+			return PreparedCompaction{}, conversation.CompactResultMsg{Error: noProgramCompact}
+		}
+		if !external {
+			s.msgsMu.Lock()
+			fresh := checkpointIsFresh(s.activeContext)
+			s.msgsMu.Unlock()
+			if fresh {
+				return nothingToCompact()
+			}
+		}
+	}
 	operationID := newCompactionOperationID()
 	// A running turn owns the context; it compacts at its next safe boundary.
-	if request := orchestrator.requestCompaction(operationID); request.id != "" {
-		return PreparedCompaction{}, s.requestedCompactionResult(agentID, request, operationID)
+	if request, current := orchestrator.requestCompaction(operationID, program, target); !current {
+		return staleCompactTarget()
+	} else if request.id != "" {
+		return s.requestedCompactionResult(agentID, request, operationID)
 	}
 	if !s.hasActiveContext() {
-		return PreparedCompaction{}, conversation.CompactResultMsg{Desc: compactionNothingText}
+		return nothingToCompact()
 	}
-	prepared, registered := s.registerCompaction(agentID, operationID, turnloop.CompactionTriggerManual, true)
+	prepared, registered := s.registerCompaction(agentID, operationID, turnloop.CompactionTriggerManual, true, program)
 	if !registered {
-		return PreparedCompaction{}, conversation.CompactResultMsg{Desc: compactionRunningText}
+		return PreparedCompaction{Decision: "already_requested"}, conversation.CompactResultMsg{Desc: compactionRunningText}
 	}
 	// A turn reserved before the registration saw no compaction; hand the
 	// request to it. Later reservations see the registration and wait.
-	if request := orchestrator.requestCompaction(operationID); request.id != "" {
+	if request, current := orchestrator.requestCompaction(operationID, program, target); !current {
 		s.releaseUnstartedCompaction(operationID)
-		return PreparedCompaction{}, s.requestedCompactionResult(agentID, request, operationID)
+		return staleCompactTarget()
+	} else if request.id != "" {
+		s.releaseUnstartedCompaction(operationID)
+		return s.requestedCompactionResult(agentID, request, operationID)
 	}
 	return prepared, conversation.CompactResultMsg{}
+}
+
+func nothingToCompact() (PreparedCompaction, conversation.CompactResultMsg) {
+	return PreparedCompaction{Decision: "nothing"}, conversation.CompactResultMsg{Desc: compactionNothingText}
+}
+
+// A fresh checkpoint also carries the original instructions verbatim. Counting
+// them again lets a model compact the same input on every step. Reuse the
+// loop-end minimum for new work only. This never limits a human /compact.
+func checkpointIsFresh(messages []provider.ChatMessage) bool {
+	if len(messages) > 0 && messages[0].Role == "system" {
+		messages = messages[1:]
+	}
+	if len(messages) == 0 || messages[0].Origin != provider.OriginCheckpoint {
+		return false
+	}
+	// finishCheckpoint places retained instructions and their attachments
+	// before the continuity record. New input after it is new work too.
+	messages = messages[1:]
+	for len(messages) > 0 {
+		m := messages[0]
+		if m.Origin != provider.OriginCheckpoint && !m.IsGenuineUserInput() && m.Origin != provider.OriginAssignment && m.ReferenceInputID() == "" {
+			break
+		}
+		messages = messages[1:]
+	}
+	tokens := 0
+	for _, m := range messages {
+		if m.Role != "assistant" && m.Role != "tool" && m.Origin != provider.OriginPeer && !m.IsGenuineUserInput() && m.Origin != provider.OriginAssignment {
+			continue
+		}
+		// Do not decode attachments or scan an unbounded tool result while
+		// the session owns the turn. Even four-byte runes fit this bound.
+		if len(m.Content) >= 16*loopEndCompactionMinimumTokens {
+			return false
+		}
+		tokens += provider.EstimateMessageTokens(m, m.ReplaySourceModel)
+		if tokens >= loopEndCompactionMinimumTokens {
+			return false
+		}
+	}
+	return true
 }
 
 // hasActiveContext reports whether there is anything to compact. Durable
@@ -117,36 +196,44 @@ func (s *Session) hasActiveContext() bool {
 // ends now (a request's own retry wait ends on the same request through
 // turnloop.Agent.CompactionWake), so the compaction does not wait for a
 // request that may keep failing.
-func (s *Session) requestedCompactionResult(agentID string, request manualCompaction, requested string) conversation.CompactResultMsg {
+func (s *Session) requestedCompactionResult(agentID string, request manualCompaction, requested string) (PreparedCompaction, conversation.CompactResultMsg) {
 	if request.taken {
-		return conversation.CompactResultMsg{Desc: compactionRunningText}
+		return PreparedCompaction{Decision: "already_requested"}, conversation.CompactResultMsg{Desc: compactionRunningText}
 	}
 	if request.id != requested {
-		return conversation.CompactResultMsg{OperationID: request.id, Desc: compactionPendingText}
+		return PreparedCompaction{Decision: "already_requested"}, conversation.CompactResultMsg{OperationID: request.id, Desc: compactionPendingText}
 	}
 	s.orchMu.Lock()
 	orchestrator := s.orchestrators[agentID]
 	s.orchMu.Unlock()
 	if s.wakeRecovery(agentID) || orchestrator.waitingToRetry() {
-		return conversation.CompactResultMsg{OperationID: request.id, Desc: compactionRetryingText}
+		return PreparedCompaction{Decision: "queued"}, conversation.CompactResultMsg{OperationID: request.id, Desc: compactionRetryingText}
 	}
-	return conversation.CompactResultMsg{OperationID: request.id, Desc: compactionRequestedText}
+	return PreparedCompaction{Decision: "queued"}, conversation.CompactResultMsg{OperationID: request.id, Desc: compactionRequestedText}
 }
 
 // registerCompaction reserves the session's one exclusive compaction. From
 // here on new turns and queued input wait for it, and Stop or Close cancels it.
 // admitQueued admits waiting input after a completed compaction; it is false
 // after Stop, which never starts queued work.
-func (s *Session) registerCompaction(agentID, operationID, trigger string, admitQueued bool) (PreparedCompaction, bool) {
+func (s *Session) registerCompaction(agentID, operationID, trigger string, admitQueued bool, program *turnloop.ProgramCompactor) (PreparedCompaction, bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	prepared := PreparedCompaction{OperationID: operationID, AgentID: agentID, Cancel: cancel}
-	prepared.ProviderID, prepared.AccountID, prepared.ModelID = s.compactionIdentity(agentID, trigger)
+	if program != nil {
+		prepared.ProviderID, prepared.AccountID, prepared.ModelID = program.ProviderID, program.AccountID, program.ModelID
+	} else {
+		prepared.ProviderID, prepared.AccountID, prepared.ModelID = s.compactionIdentity(agentID, trigger)
+	}
 	started := compactionLifecycleData(operationID, trigger, "root", 0, 0, 0, 0)
 	started["provider_id"] = prepared.ProviderID
 	started["model_id"] = prepared.ModelID
+	if program != nil {
+		started["writer"] = "agent_program"
+		started["account_id"] = program.AccountID
+	}
 	prepared.Started = started
 	prepared.Run = func() conversation.CompactResultMsg {
-		return s.runExclusiveCompaction(ctx, operationID, agentID, trigger, started, admitQueued)
+		return s.runExclusiveCompaction(ctx, operationID, agentID, trigger, started, admitQueued, program)
 	}
 	s.compactionMu.Lock()
 	if s.closing.Load() != 0 || s.compactionCancel != nil {
@@ -226,6 +313,7 @@ func (s *Session) runExclusiveCompaction(
 	operationID, agentID, trigger string,
 	started map[string]any,
 	admitQueued bool,
+	program *turnloop.ProgramCompactor,
 ) (result conversation.CompactResultMsg) {
 	s.compactionMu.Lock()
 	if s.compactionID != operationID || s.compactionCancel == nil || s.compactionStarted {
@@ -236,7 +324,7 @@ func (s *Session) runExclusiveCompaction(
 	s.compactionMu.Unlock()
 	gateHeld := false
 	defer func() {
-		completed := result.After > 0 && result.Error == "" && !result.Cancelled
+		completed := (result.After > 0 || program != nil) && result.Error == "" && !result.Cancelled
 		// Release admission and settle the queue as one boundary. A tail
 		// cannot miss both its own idle wake and the completion wake.
 		s.queueMu.Lock()
@@ -279,6 +367,20 @@ func (s *Session) runExclusiveCompaction(
 	}
 	gateHeld = true
 
+	if program != nil {
+		current, _ := s.programCompactor(agentID)
+		if current != program {
+			return s.finishManualCompactionError(ctx, emit, operationID, trigger, turnloop.CompactResult{}, usertext.InputError(noProgramCompact))
+		}
+		if err := program.Run(ctx); err != nil {
+			return s.finishManualCompactionError(ctx, emit, operationID, trigger, turnloop.CompactResult{}, err)
+		}
+		if s.sealCompaction() || ctx.Err() != nil {
+			return s.finishManualCompactionError(ctx, emit, operationID, trigger, turnloop.CompactResult{}, context.Canceled)
+		}
+		emit(turnloop.AgentEvent{Type: "context_compacted", Data: maps.Clone(started)})
+		return conversation.CompactResultMsg{OperationID: operationID, Desc: "The agent ran /compact."}
+	}
 	s.msgsMu.Lock()
 	active := append([]provider.ChatMessage(nil), s.activeContext...)
 	revision := s.contextRevision
@@ -312,8 +414,9 @@ func (s *Session) runExclusiveCompaction(
 // taking: the turn finished, failed or was stopped. The caller still owns the
 // turn, so no other turn can start between the turn's end and this
 // registration.
-func (s *Session) startTurnEndCompaction(agentID, operationID string, admitQueued bool) func() {
-	prepared, registered := s.registerCompaction(agentID, operationID, turnloop.CompactionTriggerManual, admitQueued)
+func (s *Session) startTurnEndCompaction(agentID string, request manualCompaction, admitQueued bool) func() {
+	operationID := request.id
+	prepared, registered := s.registerCompaction(agentID, operationID, turnloop.CompactionTriggerManual, admitQueued, request.program)
 	if !registered {
 		s.settleDroppedCompaction(agentID, operationID)
 		return func() {}
@@ -373,7 +476,7 @@ func (s *Session) startLoopEndCompaction(agentID string) func() {
 	if !s.loopEndCompactionWorthwhile(agentID) {
 		return func() {}
 	}
-	prepared, registered := s.registerCompaction(agentID, newCompactionOperationID(), turnloop.CompactionTriggerLoopEnd, true)
+	prepared, registered := s.registerCompaction(agentID, newCompactionOperationID(), turnloop.CompactionTriggerLoopEnd, true, nil)
 	if !registered {
 		return func() {}
 	}
@@ -682,9 +785,13 @@ func (s *Session) persistCompactionEvent(db *sql.DB, sessionID, agentID string, 
 	case "context_compaction_committing":
 		state = sessiondb.CompactionCommitting
 	case "context_compacted":
-		// The context publication transaction already committed the completed
-		// record. Do not rewrite its boundary timestamp when notifying views.
-		return nil
+		// Native context publication commits its own record. An agent program
+		// changes only its own context, not Crude's local transcript.
+		data, _ := event.Data.(map[string]any)
+		if data["writer"] != "agent_program" {
+			return nil
+		}
+		state = sessiondb.CompactionCompleted
 	case "context_compaction_cancelled":
 		state = sessiondb.CompactionCancelled
 	case "context_compaction_failed":
@@ -826,4 +933,40 @@ func (s *Session) CompactionRecords(agentID string) []sessiondb.CompactionRecord
 		return nil
 	}
 	return records
+}
+
+const noProgramCompact = "This agent does not offer /compact in its current session. Check its commands."
+
+func programAvailable(program *turnloop.ProgramCompactor, accountID string) bool {
+	return program != nil && program.AccountID == accountID && program.Available != nil && program.Run != nil && program.Available()
+}
+
+// programCompactor distinguishes a model from an agent program which has
+// not advertised /compact. Never send the latter a synthetic user message.
+func (s *Session) programCompactor(id string) (*turnloop.ProgramCompactor, bool) {
+	cfg := s.cfg
+	if s.runtimeProfile != nil {
+		cfg = s.runtimeProfile.EffectiveConfig(id)
+	}
+	if cfg == nil {
+		return nil, false
+	}
+	accountID := cfg.rootInferenceCategory().AccountID
+	account, ok := cfg.account(accountID)
+	if !ok || account.Connection.APIStandard != provider.AgentProtocolID {
+		return nil, false
+	}
+	s.orchMu.Lock()
+	o := s.orchestrators[id]
+	s.orchMu.Unlock()
+	if o != nil {
+		if program := o.programCompact.Load(); programAvailable(program, accountID) {
+			return program, true
+		}
+	}
+	return nil, true
+}
+
+func staleCompactTarget() (PreparedCompaction, conversation.CompactResultMsg) {
+	return PreparedCompaction{}, conversation.CompactResultMsg{Error: "This agent changed runs. Check agent_list before you try again."}
 }

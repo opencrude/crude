@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"crude/workspace/projectstore"
+	"crude/workspace/tempfiles"
 
 	"crude/workspace/gitrepo"
 
@@ -408,7 +409,7 @@ func (m *App) confirmWorkspaceCleanup(kind string) {
 	switch kind {
 	case projectstore.StorageTemporary:
 		question, label = "Remove temporary files of closed agents?", "Remove files"
-		detail = fmt.Sprintf("This frees about %s. Agents keep downloads, builds and evidence there while they work. Open agents keep their files.", rendering.FormatBytes(category.Reclaimable))
+		detail = fmt.Sprintf("This frees about %s. Agents keep downloads, builds and evidence there while they work. Open agents keep their files. Crude removes the files of an agent that nobody used for %d days by itself.", rendering.FormatBytes(category.Reclaimable), int(tempfiles.Life.Hours()/24))
 	case projectstore.StorageHistory:
 		settings := m.ws.LoadAppSettings().LocalHistory
 		question, label = "Clean up Local History now?", "Clean up"

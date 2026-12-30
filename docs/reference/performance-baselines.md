@@ -3202,6 +3202,18 @@ i7-10750H reference machine:
 Painting, ticks, focus changes, and merely opening another tab must not scan the
 diagnostic cache or request ledger. Mutations invalidate the exact aggregate.
 
+A usage report changes that aggregate on the workspace actor, where each other
+agent of the workspace waits. Until 2026-12-30 it read all earlier requests of
+the session again: a session with 3,000 requests held the actor for 50 to
+130 ms on a busy computer, and the Performance button blinked. The usage ledger
+(`workspace/usage_ledger.go`) now changes only the totals of one agent
+(i7-9850H, Windows):
+
+| Benchmark | Before | After |
+|---|---:|---:|
+| `BenchmarkUsageReportLongSession/100` | 314 µs/op, 491 KB/op | 5.4 µs/op, 2.5 KB/op |
+| `BenchmarkUsageReportLongSession/10000` | 35.8 ms/op, 73.5 MB/op | 5.2 µs/op, 2.3 KB/op |
+
 ## Local History incremental capture
 
 Recorded 2026-09-01 on i7-10750H, Linux, 1,000 small source files with one file

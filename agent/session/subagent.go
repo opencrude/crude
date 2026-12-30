@@ -38,6 +38,7 @@ import (
 	recoverytypes "crude/types/recovery"
 	"crude/types/toolresult"
 	"crude/workspace/commandrun"
+	"crude/workspace/tempfiles"
 )
 
 type SubAgentRunner struct {
@@ -1345,6 +1346,14 @@ func (r *SubAgentRunner) runSubAgentLoop(
 	// A parked task becomes actionable only after every old-attempt owner
 	// (claims, manager, connection, runtime attachment and DB) has unwound.
 	var parked *sessiondb.RecoveryCheckpoint
+	releaseTemp := func() {}
+	if dir := r.childTempDir(handle.Spec.ID); dir != "" {
+		if release, err := tempfiles.Claim(dir); err == nil {
+			releaseTemp = release
+		} else {
+			r.session.logger.Warn("SUBAGENT", "temp_claim_failed", "agent_id", handle.Spec.ID, "error", err.Error())
+		}
+	}
 	defer func() {
 		// Both launch and Continue derive the attempt from sessionCtx.
 		// A parked attempt never sends a terminal result, so no additional
@@ -1353,6 +1362,7 @@ func (r *SubAgentRunner) runSubAgentLoop(
 		if handle.Agent != nil && handle.Agent.AsyncMgr != nil {
 			handle.Agent.AsyncMgr.CloseAndWait()
 		}
+		releaseTemp()
 		r.releaseExecutionPin(handle.Spec, handle)
 		if parked != nil {
 			r.session.parkRecovery(*parked)
@@ -1561,6 +1571,16 @@ func (r *SubAgentRunner) runSubAgentLoop(
 		pendingCollaboration = nil
 		return nil
 	}
+	handle.Agent.BindProgramCompactor = func(c turnloop.ProgramCompactor) {
+		recoveryState.mu.Lock()
+		defer recoveryState.mu.Unlock()
+		recoveryState.childProgram = &c
+	}
+	handle.Agent.CompactionRequest = func() string {
+		return recoveryState.takeChildCompaction(handle.Agent.Provider.IsExternalAgent(), false)
+	}
+	handle.Agent.FinishCompactionRequest = recoveryState.finishChildCompaction
+	handle.Agent.CompactionWake = recoveryState.pendingChildCompaction
 	handle.Agent.PrepareCompaction = func(source turnloop.CompactionSource) error {
 		data := compactionLifecycleData(source.RequestID, source.Trigger, source.Role, 0, 0, source.BeforeTokens, 0)
 		data["context_window"] = source.ContextWindow
@@ -1809,6 +1829,13 @@ func (r *SubAgentRunner) runSubAgentLoop(
 			DeferSettlement: true,
 		},
 	)
+	// A child with no further request has no next context to shorten. Do
+	// not start a new turn or apply its request to the parent.
+	handle.SealSteering(true)
+	if id := recoveryState.takeChildCompaction(false, true); id != "" {
+		childEmit(turnloop.AgentEvent{Type: "context_compaction_cancelled", Data: compactionLifecycleData(id, "requested", "child", 0, 0, 0, 0)})
+		recoveryState.finishChildCompaction(id)
+	}
 	agentMsgs := runResult.Archive
 	stopSteering()
 	<-runtimeMessagesDone

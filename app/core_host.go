@@ -771,5 +771,6 @@ func (a *App) newWorkspace(root string, lg workspace.Logger) (*workspace.Workspa
 		return nil, errors.New("workspace construction failed: Git, document and terminal services are required")
 	}
 	a.configureWorkspace(ws)
+	ws.StartTemporaryCleanup()
 	return ws, nil
 }

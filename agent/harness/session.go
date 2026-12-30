@@ -360,6 +360,10 @@ func (r *sessionRoute) setMode(mode acp.SessionModeId) {
 // at any time, also when no turn runs.
 func (r *sessionRoute) observe(update acp.SessionUpdate) {
 	switch {
+	case update.CompactionUpdate != nil:
+		r.mu.Lock()
+		r.compactStatus = update.CompactionUpdate.Status
+		r.mu.Unlock()
 	case update.CurrentModeUpdate != nil:
 		r.setMode(update.CurrentModeUpdate.CurrentModeId)
 	case update.AvailableCommandsUpdate != nil:

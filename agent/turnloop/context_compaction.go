@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	rand2 "math/rand/v2"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -758,6 +759,9 @@ func (a *Agent) finishCheckpoint(ctx context.Context, msgs []provider.ChatMessag
 	}
 	retentionBudget := min(retention, available)
 	source := withoutAnsweredDuplicates(msgs[1:])
+	if slices.ContainsFunc(tools, func(tool provider.ToolDef) bool { return tool.Function.Name == "read_file" }) {
+		source = withoutSentMedia(source)
+	}
 	// Human input before pendingFrom was already answered; from there on it
 	// belongs to the turn still in progress. A child's assignment is always
 	// its pending instruction set.
@@ -1021,6 +1025,48 @@ func withoutAnsweredDuplicates(source []provider.ChatMessage) []provider.ChatMes
 	duplicate := func(m provider.ChatMessage) bool { return m.IsGenuineUserInput() && ids[m.InternalID] }
 	if len(ids) != 0 && slices.ContainsFunc(source, duplicate) {
 		return slices.DeleteFunc(slices.Clone(source), duplicate)
+	}
+	return source
+}
+
+// withoutSentMedia names the captured files of a request instead of sending
+// their pictures and documents after each compaction again. It changes only
+// what the model already had: a reply comes after it. Without a captured copy
+// on disk the message is the only place that has the file, so it stays.
+func withoutSentMedia(source []provider.ChatMessage) []provider.ChatMessage {
+	had := 0
+	for i, m := range source {
+		if m.Role == "assistant" {
+			had = i
+		}
+	}
+	changed := false
+	for i, m := range source[:had] {
+		if m.ReferenceInputID() == "" || m.Content.IsText() {
+			continue
+		}
+		parts := m.Content.Parts()
+		var kept []provider.ContentPart
+		for _, part := range parts {
+			if last := len(kept) - 1; part.Type != "text" && last >= 0 {
+				text, path := rootprompt.SentAttachment(kept[last].Text)
+				if info, err := os.Stat(path); path != "" && err == nil && info.Mode().IsRegular() {
+					kept[last].Text = text
+					continue
+				}
+			}
+			kept = append(kept, part)
+		}
+		if len(kept) == len(parts) {
+			continue
+		}
+		if !changed {
+			source, changed = slices.Clone(source), true
+		}
+		// The first message is immutable under its identity.
+		m.Content = provider.PartsContent(kept)
+		m.InternalID = m.ReferenceInputID() + provider.SentReferencesSuffix
+		source[i] = m
 	}
 	return source
 }

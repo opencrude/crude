@@ -95,11 +95,11 @@ func independentlyAdmittedContext(messages []provider.ChatMessage) (required, ad
 		independent := message.Collaboration != nil && message.Collaboration.Kind == string(collaboration.EventLifecycleControl) || steering[message.InternalID] ||
 			voiceMessage(message)
 		if !independent && message.EffectiveOrigin() == provider.OriginRuntimeContext && message.EffectiveVisibility() == provider.VisibilityContextOnly {
-			for _, suffix := range []string{provider.InputReferencesSuffix, "-context"} {
-				if strings.HasSuffix(message.InternalID, suffix) && steering[strings.TrimSuffix(message.InternalID, suffix)] {
-					independent = true
-				}
+			owner := message.ReferenceInputID()
+			if input, ok := strings.CutSuffix(message.InternalID, "-context"); ok {
+				owner = input
 			}
+			independent = owner != "" && steering[owner]
 		}
 		if independent {
 			admitted = append(admitted, message)

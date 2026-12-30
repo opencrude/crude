@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	rand2 "math/rand/v2"
 	"strings"
 	"sync"
@@ -705,6 +706,31 @@ func (a *Agent) runExternal(
 				kind = external.Kind
 			}
 			return fail(err, kind)
+		}
+		// Run an advertised command only after the prompt and all its tools
+		// have settled. It must not steer or cancel the prompt that requested it.
+		if a.CompactionRequest != nil && turn.Compactor.Run != nil {
+			if id := a.CompactionRequest(); id != "" {
+				data := a.compactionEventData(id, "requested", checkpointRole(a.Depth), 0, 0, 0, 0, 0)
+				data["writer"] = "agent_program"
+				emit(AgentEvent{Type: "context_compaction_started", Data: data})
+				result := maps.Clone(data)
+				kind := "context_compacted"
+				if err := turn.Compactor.Run(ctx); err != nil {
+					kind = "context_compaction_failed"
+					result["error"] = err.Error()
+					if ctx.Err() != nil {
+						kind = "context_compaction_cancelled"
+					}
+				}
+				emit(AgentEvent{Type: kind, Data: result})
+				if a.FinishCompactionRequest != nil {
+					a.FinishCompactionRequest(id)
+				}
+				if ctx.Err() != nil {
+					return cancelled()
+				}
+			}
 		}
 		switch stop {
 		case ExternalMaxTokens:

@@ -187,6 +187,10 @@ shows:
   automatically; run `/compact` in the main agent tab). Each states why and
   that the context was not compacted.
 
+Agents can use [agent.compact](control-contract.md#agent-context-compaction)
+for themselves, a live child or another open agent. This does not change the
+person's `/compact` command or let an agent act as the person.
+
 ## Persistent mode (`/persistent`)
 
 Use `/persistent` or **Reasoning effort → ∞ Persistent** on the main agent.

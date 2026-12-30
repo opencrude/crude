@@ -149,6 +149,9 @@ type Agent struct {
 	// The turn loop keeps the transcript, approvals, steering and the
 	// subagent report contract; the program owns its model and tools.
 	External ExternalRunner
+	// BindProgramCompactor publishes the exact session that can accept a command
+	// between prompts. It does not grant another turn or permission to run tools.
+	BindProgramCompactor func(ProgramCompactor)
 	// runSessionID is the session of the running Run. Only a session's run
 	// gives model steps to an MCP client.
 	runSessionID string

@@ -6,7 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"crude/agent/collaboration"
 	"crude/agent/session"
+	"crude/types/conversation"
 	"crude/types/usertext"
 	"crude/workspace/agentstate"
 	"crude/workspace/gitrepo"
@@ -25,6 +27,20 @@ func planReviewFault(request coreprotocol.Request, err error) coreprotocol.Respo
 		return rpccall.FaultOf(request, coreprotocol.FaultPlanReviewRefused, usertext.InputError(refusal.UserText()))
 	}
 	return rpccall.FaultOf(request, "plan_review_failed", err)
+}
+
+// prepareAgentCompaction publishes the session's decision before an idle
+// worker starts. Both /compact and the control command enter here.
+func (a *actor) prepareAgentCompaction(id string, target *collaboration.Agent) (session.PreparedCompaction, conversation.CompactResultMsg) {
+	prepared, result := a.ws.PrepareCompactForAgent(id, target)
+	if prepared.Run == nil {
+		if result.OperationID != "" {
+			a.changed([]string{id})
+		}
+	} else if reduced := a.ws.ApplyAgentEvent(agentstate.Event{Type: "context_compaction_started", AgentID: id, Data: prepared.Started}); reduced.Accepted {
+		a.reduced(reduced)
+	}
+	return prepared, result
 }
 
 // prepareOwner serves owner operations whose exact target is resolved on the
@@ -249,17 +265,9 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 		}
 		// The owning session alone decides admission: it compacts now, after
 		// a finishing turn, or at the active turn's next step.
-		prepared, result := ws.PrepareCompactForAgent(in.AgentID)
+		prepared, result := a.prepareAgentCompaction(in.AgentID, nil)
 		if prepared.Run == nil {
-			if result.OperationID != "" {
-				a.changed([]string{in.AgentID})
-			}
 			return done(wire(result))
-		}
-		// The boundary row is reduced before the job starts, so every shell
-		// shows the admitted operation at once.
-		if reduced := ws.ApplyAgentEvent(agentstate.Event{Type: "context_compaction_started", AgentID: in.AgentID, Data: prepared.Started}); reduced.Accepted {
-			a.reduced(reduced)
 		}
 		return func(ctx context.Context) coreprotocol.Response {
 			// Actor shutdown and exact request cancellation own the admitted job;

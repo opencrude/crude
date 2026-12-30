@@ -246,6 +246,30 @@ from the chat. A caller without a session in the workspace gets no picture.
 Every shell command accepts the session identity that an agent's request always
 carries, also when the command has no session of its own.
 
+## Agent context compaction
+
+`agent.compact` is a domain write for an agent. The normal permission mode
+and the caller's effect ceiling apply. It works without a window. Pass one of:
+
+- `{}` to compact the calling agent.
+- `{"agent_ids":["id-1","id-2"]}` to select up to 64 different exact IDs in this workspace.
+- `{"children":true}` to select the caller's live direct children.
+
+Use IDs from `agent_list`, not names. Do not change `target.session_id`.
+The command never opens a saved session, sends a user message or resumes a
+stopped agent. Only the Incognito agent itself can request its compaction.
+
+The `agents` array has one answer per target. Each has `agent_id`, `status`
+and `message`. The status is `started`, `queued`, `already_requested`,
+`nothing` or `refused`. A refusal gives the next step. An empty child list
+comes with an explanation. The answer includes `operation_id` for a new or
+waiting operation and `context_used_tokens` and `context_limit_tokens` when
+known. These are readings before compaction, not a prediction of savings.
+The receipt records admission, not completion. Do not repeat the request.
+`nothing` means there is no history or not enough new work after a checkpoint.
+A running model finishes its current step, including the tool result, before
+it compacts. See [compaction operations](adaptive-context.md#compaction-operations).
+
 ## Exact identity and admission
 
 Targets retain logical workspace, optional execution/session/resource identities
@@ -259,7 +283,7 @@ model and account choices of another open, non-Incognito session in the same
 workspace. The actor restricts this projection (`connection_only: true`) to
 the main agent, model, provider, account ID, protocol, thinking, service tier,
 input and token limits, and inheritance. It cannot return credentials, URLs,
-instructions or unrelated settings. No other command can target a peer session.
+instructions or unrelated settings. No other command can set `target.session_id` to a peer session.
 An explicit database path can select the limited usage snapshot below without
 changing the caller's session target.
 Domain operations may run headless; shell operations

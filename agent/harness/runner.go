@@ -83,6 +83,11 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 	}
 	r.applyOptions(ctx, proc, session, a)
 	commands := r.followCommands(ctx, session.route, want.address.ID(), workDir(a), turn.Messages, session.from)
+	turn.Compactor = r.programCompactor(proc, session.route, a.Provider.AccountID, turn.SessionID, crudeAgent, want.address.ID())
+	turn.Compactor.ProviderID, turn.Compactor.ModelID = a.Provider.ID, a.Model
+	if a.BindProgramCompactor != nil {
+		a.BindProgramCompactor(turn.Compactor)
+	}
 	if proc.steers {
 		turn.InputJoins()
 	}

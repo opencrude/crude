@@ -55,7 +55,8 @@ type sessionRoute struct {
 	// instructed reports that the agent has Crude's instructions.
 	instructed bool
 	// modes are the session's modes, for an agent that has them.
-	modes acp.SessionModeState
+	modes         acp.SessionModeState
+	compactStatus acp.CompactionStatus // observed during the standalone command
 	// commands are the slash commands that the agent offers, and offered is
 	// told when they change.
 	commands []conversation.AgentCommand

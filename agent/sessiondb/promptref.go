@@ -5,6 +5,8 @@ import (
 	"mime"
 	"strconv"
 	"strings"
+
+	rootprompt "crude/agent/prompt"
 )
 
 type Kind string
@@ -173,7 +175,7 @@ func (r Reference) AgentText() string {
 			header += "\nSource: " + strconv.Quote(r.SourcePath)
 		}
 		if r.FilePath != "" && r.FilePath != r.SourcePath {
-			header += "\nSnapshot for processing: " + strconv.Quote(r.FilePath)
+			header += rootprompt.AttachmentSnapshot(r.FilePath)
 		}
 		if kind != "text" {
 			return header

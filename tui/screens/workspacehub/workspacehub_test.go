@@ -314,12 +314,12 @@ func TestCompactReportsKeepActionsBesideTheTrack(t *testing.T) {
 	o.SetData(OverviewData{Report: usageReport(now), Read: now})
 	s := NewStorage(tokens)
 	s.SetData(StorageData{Read: now, Report: projectstore.StorageReport{Bytes: 3 << 30, Categories: []projectstore.StorageCategory{
-		{ID: projectstore.StorageTemporary, Bytes: 1 << 30, Reclaimable: 1 << 30},
+		{ID: projectstore.StorageTemporary, Bytes: 2 << 30, Reclaimable: 1 << 30},
 		{ID: projectstore.StorageHistory, Bytes: 1 << 30},
 		{ID: projectstore.StorageWorktrees, Bytes: 1 << 30},
 	}}})
 	narrow := strings.Join(strings.Fields(paint(t, s, 40, 24)), " ")
-	if !strings.Contains(narrow, "Open agents keep theirs.") {
+	if !strings.Contains(narrow, "Open agents keep 1 GB.") {
 		t.Fatalf("the compact cleanup explanation is clipped: %s", narrow)
 	}
 	for _, w := range []int{20, 32, 40, 52, 94} {

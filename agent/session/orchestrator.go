@@ -8,6 +8,7 @@ import (
 	"crude/agent/collaboration"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
+	"crude/agent/turnloop"
 	"crude/types/conversation"
 )
 
@@ -32,15 +33,13 @@ type Orchestrator struct {
 	turnCancel     context.CancelFunc
 	turnCancelling bool
 	turnSealed     bool
-	// compactionRequest is a human compaction the current turn accepted. The
+	programCompact atomic.Pointer[turnloop.ProgramCompactor]
+	// compactionRequest is an explicit compaction the current turn accepted. The
 	// run takes it before its next model request; a turn that ends first hands
 	// it to the session's exclusive compaction. compactionSealed closes
 	// acceptance at that hand-off, so a later request waits for the gate.
 	compactionRequest manualCompaction
 	compactionSealed  bool
-	// compactionWake is closed while compactionRequest is pending, so the
-	// turn's blocking waits end and the next step boundary compacts.
-	compactionWake chan struct{}
 	// retryWaiting is set while the turn's request waits to retry after a
 	// provider failure: from its "retry" event to the next event.
 	retryWaiting atomic.Bool
@@ -50,8 +49,42 @@ type Orchestrator struct {
 // manualCompaction belongs to one turn under turnMu. Taking it ends the
 // wake-up, not the request: the same ID stays reserved through extraction.
 type manualCompaction struct {
-	id    string
-	taken bool
+	program *turnloop.ProgramCompactor
+	id      string
+	taken   bool
+	wake    chan struct{}
+}
+
+// A root and a child use the same one-shot request. The caller holds its
+// turn lock, including the ownership check and the terminal handoff.
+func (r *manualCompaction) pending() <-chan struct{} {
+	if r.wake == nil {
+		r.wake = make(chan struct{})
+	}
+	return r.wake
+}
+
+func (r *manualCompaction) request(id string) manualCompaction {
+	if r.id == "" {
+		r.id = id
+		r.pending()
+		close(r.wake)
+	}
+	return *r
+}
+
+func (r *manualCompaction) take() string {
+	if r.id == "" || r.taken {
+		return ""
+	}
+	r.taken = true
+	r.wake = nil
+	return r.id
+}
+func (r *manualCompaction) finish(id string) {
+	if r.id == id && r.taken {
+		*r = manualCompaction{}
+	}
 }
 
 type turnRequest struct {
@@ -92,7 +125,7 @@ func (o *Orchestrator) reserveTurn(input provider.UserInput, deliveries []collab
 	o.turnGeneration++
 	o.turnCancel, o.turnCancelling = cancel, false
 	o.turnSealed = false
-	o.compactionRequest, o.compactionSealed, o.compactionWake = manualCompaction{}, false, nil
+	o.compactionRequest, o.compactionSealed = manualCompaction{}, false
 	o.retryWaiting.Store(false)
 	return turnRequest{input: input, ctx: ctx, generation: o.turnGeneration, deliveries: append([]collaboration.PendingDelivery(nil), deliveries...), recovery: recovery}, true
 }
@@ -130,7 +163,7 @@ func (o *Orchestrator) submitRecovery(checkpoint sessiondb.RecoveryCheckpoint) b
 	o.turnCancel = cancel
 	o.turnCancelling = false
 	o.turnSealed = false
-	o.compactionRequest, o.compactionSealed, o.compactionWake = manualCompaction{}, false, nil
+	o.compactionRequest, o.compactionSealed = manualCompaction{}, false
 	o.retryWaiting.Store(false)
 	copy := checkpoint
 	request := turnRequest{
@@ -219,7 +252,7 @@ func (o *Orchestrator) endTurn(generation uint64) []string {
 	o.turnCancel = nil
 	o.turnCancelling = false
 	o.turnSealed = false
-	o.compactionRequest, o.compactionSealed, o.compactionWake = manualCompaction{}, false, nil
+	o.compactionRequest, o.compactionSealed = manualCompaction{}, false
 	o.retryWaiting.Store(false)
 	o.RunID = ""
 	o.RunVersion = 0
@@ -294,23 +327,26 @@ func (o *Orchestrator) ResolveBlock(response conversation.BlockResponse) bool {
 }
 
 // requestCompaction returns the turn's existing or newly accepted request.
-// Only an empty result permits the caller to reserve exclusive work.
-func (o *Orchestrator) requestCompaction(operationID string) manualCompaction {
+// A false result means the selected run changed. Check under the same lock
+// that reserves the ID, including the second check after idle registration.
+func (o *Orchestrator) requestCompaction(operationID string, program *turnloop.ProgramCompactor, target *collaboration.Agent) (manualCompaction, bool) {
 	if o == nil {
-		return manualCompaction{}
+		return manualCompaction{}, target == nil
 	}
 	o.turnMu.Lock()
 	defer o.turnMu.Unlock()
+	if target != nil && (o.RuntimeEpoch != target.RuntimeEpoch || o.RunID != target.CurrentRunID || o.turnCancel != nil && target.CurrentRunID == "" || o.closing.Load()) {
+		return manualCompaction{}, false
+	}
 	// Stop and the turn-end handoff must not let a repeat bypass this ID.
 	if o.compactionRequest.id != "" {
-		return o.compactionRequest
+		return o.compactionRequest, true
 	}
 	if o.turnCancel == nil || o.turnCancelling || o.compactionSealed || o.closing.Load() {
-		return manualCompaction{}
+		return manualCompaction{}, true
 	}
-	o.compactionRequest = manualCompaction{id: operationID}
-	close(o.compactionWakeLocked())
-	return o.compactionRequest
+	o.compactionRequest.program = program
+	return o.compactionRequest.request(operationID), true
 }
 
 // observeRetryWait follows the turn's events: a request that failed and
@@ -333,53 +369,48 @@ func (o *Orchestrator) compactionPending() <-chan struct{} {
 	}
 	o.turnMu.Lock()
 	defer o.turnMu.Unlock()
-	return o.compactionWakeLocked()
-}
-
-func (o *Orchestrator) compactionWakeLocked() chan struct{} {
-	if o.compactionWake == nil {
-		o.compactionWake = make(chan struct{})
-	}
-	return o.compactionWake
+	return o.compactionRequest.pending()
 }
 
 // takeCompactionRequest starts a pending request once, at a step boundary.
-func (o *Orchestrator) takeCompactionRequest(generation uint64) string {
+func (o *Orchestrator) takeCompactionRequest(generation uint64, external bool) string {
 	o.turnMu.Lock()
 	defer o.turnMu.Unlock()
-	if generation != o.turnGeneration || o.turnCancelling || o.compactionSealed ||
-		o.compactionRequest.id == "" || o.compactionRequest.taken {
+	if generation != o.turnGeneration || o.turnCancelling || o.compactionSealed {
 		return ""
 	}
-	o.compactionRequest.taken = true
-	o.compactionWake = nil
-	return o.compactionRequest.id
+	// The person's /compact still uses Errand, also on an ACP account.
+	// It transfers to the exclusive operation when this prompt ends.
+	if external != (o.compactionRequest.program != nil) || external && o.programCompact.Load() != o.compactionRequest.program {
+		return ""
+	}
+	return o.compactionRequest.take()
 }
 
 func (o *Orchestrator) finishCompactionRequest(generation uint64, id string) {
 	o.turnMu.Lock()
 	defer o.turnMu.Unlock()
-	if generation == o.turnGeneration && o.compactionRequest.taken && o.compactionRequest.id == id {
-		o.compactionRequest = manualCompaction{}
+	if generation == o.turnGeneration {
+		o.compactionRequest.finish(id)
 	}
 }
 
 // sealCompactionRequests closes acceptance as the turn ends and returns the
 // request it did not take.
-func (o *Orchestrator) sealCompactionRequests(generation uint64) string {
+func (o *Orchestrator) sealCompactionRequests(generation uint64) manualCompaction {
 	o.turnMu.Lock()
 	defer o.turnMu.Unlock()
 	if generation != o.turnGeneration || o.compactionSealed {
-		return ""
+		return manualCompaction{}
 	}
 	o.compactionSealed = true
 	if o.compactionRequest.taken {
-		return ""
+		return manualCompaction{}
 	}
 	// Keep the pending ID visible to repeats until the exclusive operation
 	// is registered and endTurn releases this turn.
-	o.compactionWake = nil
-	return o.compactionRequest.id
+	o.compactionRequest.wake = nil
+	return o.compactionRequest
 }
 
 func (o *Orchestrator) TurnActive() bool {

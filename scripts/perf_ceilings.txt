@@ -198,6 +198,9 @@ BenchmarkProblemsSetModel/files=4096 22000000 34500
 # Progress is metadata; it never rebuilds the dense finding projection.
 BenchmarkProblemsCheckStatus 0 0
 BenchmarkUsageSummaryCached1000Requests 0 0
+# One report on the workspace actor. Both rows are equal: age costs nothing.
+BenchmarkUsageReportLongSession/100 3000 20
+BenchmarkUsageReportLongSession/10000 3000 20
 # Assembly of 2,048 custom languages (Windows: 2.58 MB and 4,164 allocations).
 BenchmarkResolveAssemblyManyCustomLanguages 3200000 5200
 

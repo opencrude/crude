@@ -75,5 +75,10 @@ func (s *Session) compactionWake(agentID string) <-chan struct{} {
 	s.orchMu.Lock()
 	orchestrator := s.orchestrators[agentID]
 	s.orchMu.Unlock()
+	if orchestrator == nil {
+		if state := s.childCompactionState(agentID); state != nil {
+			return state.pendingChildCompaction()
+		}
+	}
 	return orchestrator.compactionPending()
 }

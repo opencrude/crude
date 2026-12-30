@@ -298,6 +298,12 @@ without provider, tool or child replay.
    request is represented by the checkpoint rather than appended as new-looking
    user input. Retain the active request and steering text first, then their
    captured attachments, newest bundles first within the remaining budget.
+   A picture, document or recording that the model already had goes as the path
+   of its captured copy, not as bytes: a reply comes after it in the source,
+   the copy is on disk and the agent has `read_file`. Six screenshots made the
+   first request after each compaction 1.7 MB instead of 0.2 MB. The changed
+   bundle has its own identity (`-references-sent`); the archive keeps the first
+   one. New input, and a file without a captured copy, keep their bytes.
    Keep each bundle whole, in source order and with its original hidden identity.
    Never reload the file, infer an attachment from a label or restore old
    turn context. Oversized bundles remain in the archive.
@@ -741,6 +747,25 @@ timeout, partial output or arbitrary 5xx is not such proof. These limits protect
 particular request paths; they are not a total billing guarantee.
 
 ## Compaction operations
+
+- **Agent requests.** [agent.compact](control-contract.md#agent-context-compaction)
+  shares `PrepareCompactForAgent` and the session admission rule with
+  `/compact`. A native model takes the request before its next model step.
+  The caller keeps its run and the control result enters the checkpoint source.
+  An idle root uses the existing exclusive worker. A live child uses its own
+  request, wake signal, context and checkpoint transaction, never the parent's
+  gate. If the child ends before another step, its pending request ends with
+  it. A duplicate cannot reserve another operation during extraction.
+  After a native checkpoint, agent requests report `nothing` until there are
+  8,192 estimated tokens of new input, replies or tool results. The original
+  instructions that the checkpoint retained do not count again. This guard
+  does not limit a person's `/compact` or automatic compaction.
+- **Agent programs.** An agent request uses the `/compact` command of the
+  exact live [ACP session](acp.md). Only a command that the session advertised
+  can run. Crude sends it alone after the current prompt or under the idle
+  turn gate. The agent program owns its context. Crude records the operation
+  without replacing local history. A person's `/compact` still requests a
+  Crude checkpoint through Errand.
 
 - **Errand compacts when its agentic loop ends.** The workspace Errand is
   permanent, so when one of its runs completes naturally (the model answers

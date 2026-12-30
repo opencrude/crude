@@ -14,7 +14,6 @@ import (
 	"crude/agent/sessiondb"
 	captypes "crude/types/capability"
 	"crude/types/setting"
-	"crude/types/statuscenter"
 )
 
 // Session pairs one workspace conversation with its backend execution owner and
@@ -64,12 +63,10 @@ type Session struct {
 	// HistoryBefore is the exclusive boundary of the initial chat window.
 	HistoryBefore *sessiondb.TranscriptCursor
 
-	// usageRecords is the frontend's request-keyed immutable projection. The
-	// backend session owns durable writes to the same ledger.
-	usageRecords map[string]sessiondb.UsageRecord
-	usageMu      sync.RWMutex
-	usageVersion uint64
-	usageCache   map[usageCacheKey]statuscenter.UsageSummary
+	// usage is the frontend's projection of the requests. The backend session
+	// owns durable writes to the same ledger.
+	usage   usageLedger // guarded by usageMu
+	usageMu sync.RWMutex
 	// The latest committed replacement, kept apart from billed requests.
 	contextCheckpoints map[string]contextCheckpoint // guarded by usageMu
 
@@ -110,13 +107,11 @@ func (s *Session) UnusedRoot(node *agentstate.Node) bool {
 // - lg: the logger (shared, not owned).
 func NewSession(sessionID, sessionDir string, db *sql.DB, lg Logger) *Session {
 	s := &Session{
-		SessionID:    sessionID,
-		SessionDir:   sessionDir,
-		DB:           db,
-		RefStore:     promptrefs.New(sessionID, sessionDir, db),
-		CreatedAt:    time.Now(),
-		usageRecords: make(map[string]sessiondb.UsageRecord),
-		usageCache:   make(map[usageCacheKey]statuscenter.UsageSummary),
+		SessionID:  sessionID,
+		SessionDir: sessionDir,
+		DB:         db,
+		RefStore:   promptrefs.New(sessionID, sessionDir, db),
+		CreatedAt:  time.Now(),
 	}
 	_ = lg // logger is used by AgentState, not Session itself
 	return s
@@ -127,10 +122,8 @@ func NewSession(sessionID, sessionDir string, db *sql.DB, lg Logger) *Session {
 // installed from core snapshots, and every write is a core request.
 func NewReplicaSession(sessionID string, refs promptrefs.SessionStore) *Session {
 	return &Session{
-		SessionID:    sessionID,
-		RefStore:     refs,
-		usageRecords: make(map[string]sessiondb.UsageRecord),
-		usageCache:   make(map[usageCacheKey]statuscenter.UsageSummary),
+		SessionID: sessionID,
+		RefStore:  refs,
 	}
 }
 

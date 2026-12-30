@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"crude/workspace/tempfiles"
 )
 
 // Storage categories, in the order the Storage tab shows them.
@@ -212,78 +214,6 @@ func (r *CleanupResult) Keep(reason string) {
 	}
 }
 
-const (
-	temporaryLife   = 7 * 24 * time.Hour
-	temporaryRest   = 24 * time.Hour
-	temporaryBudget = 4 << 30
-)
-
-// RemoveOldTemporaryFiles limits what closed sessions leave in their tmp
-// folders. An agent continues from its scratch files after a restart, so a
-// folder stays for a week after its last use. When all of them together are
-// larger than the budget, the oldest go first, but none used in the last day.
-// Call it when a workspace opens, before its sessions do.
-func RemoveOldTemporaryFiles(ctx context.Context, workspaceDir string, now time.Time) (freed int64, err error) {
-	root := filepath.Join(workspaceDir, "sessions")
-	entries, err := os.ReadDir(root)
-	if errors.Is(err, fs.ErrNotExist) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, err
-	}
-	type folder struct {
-		path string
-		size int64
-		used time.Time
-	}
-	var folders []folder
-	var total int64
-	for _, entry := range entries {
-		if err := ctx.Err(); err != nil {
-			return 0, err
-		}
-		dir := filepath.Join(root, entry.Name(), "tmp")
-		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-			continue
-		}
-		f := folder{path: dir}
-		_ = filepath.WalkDir(dir, func(path string, item fs.DirEntry, err error) error {
-			if info, infoErr := item.Info(); err == nil && infoErr == nil {
-				if !item.IsDir() {
-					f.size += info.Size()
-				}
-				if info.ModTime().After(f.used) {
-					f.used = info.ModTime()
-				}
-			}
-			return nil
-		})
-		// A session that opens writes to its database first.
-		for _, suffix := range []string{".db", ".db-wal"} {
-			if info, err := os.Stat(filepath.Join(root, entry.Name()+suffix)); err == nil && info.ModTime().After(f.used) {
-				f.used = info.ModTime()
-			}
-		}
-		total += f.size
-		folders = append(folders, f)
-	}
-	slices.SortFunc(folders, func(a, b folder) int { return a.used.Compare(b.used) })
-	for _, f := range folders {
-		age := now.Sub(f.used)
-		if age <= temporaryRest || age <= temporaryLife && total <= temporaryBudget {
-			continue
-		}
-		if removeErr := os.RemoveAll(f.path); removeErr != nil {
-			err = removeErr
-			continue
-		}
-		total -= f.size
-		freed += f.size
-	}
-	return freed, err
-}
-
 // RemoveTemporaryFiles deletes the tmp folder of every session that is not in
 // open. Agents keep transient downloads, builds and evidence there. A folder
 // that cannot be removed is reported, and the others are still removed.
@@ -304,18 +234,21 @@ func RemoveTemporaryFiles(ctx context.Context, workspaceDir string, open map[str
 		if !entry.IsDir() || open[entry.Name()] {
 			continue
 		}
-		dir := filepath.Join(root, entry.Name(), "tmp")
+		dir := tempfiles.Folder(workspaceDir, entry.Name())
 		info, err := os.Lstat(dir)
 		if err != nil || !info.IsDir() {
 			continue // A link is never followed out of the workspace folder.
 		}
-		size := DirectorySize(dir)
-		if err := os.RemoveAll(dir); err != nil {
-			result.Keep("A file is in use: " + err.Error())
-			result.FreedBytes += size - DirectorySize(dir)
+		freed, err := tempfiles.Discard(ctx, workspaceDir, dir)
+		if errors.Is(err, tempfiles.ErrInUse) {
+			result.Keep("A program still uses these files. Stop it and try again.")
 			continue
 		}
-		result.FreedBytes += size
+		if err != nil {
+			result.Keep("Crude could not delete all files now. It tries again later: " + err.Error())
+			continue
+		}
+		result.FreedBytes += freed
 		result.Removed++
 	}
 	return result, nil

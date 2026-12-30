@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"crude/agent/provider"
+	"crude/agent/turnloop"
 	"crude/types/conversation"
 )
 
@@ -103,5 +104,51 @@ func TestAgentCommandWaitsForTheTurn(t *testing.T) {
 				t.Fatalf("%d prompts, the last is %q", len(prompts), prompts[len(prompts)-1])
 			}
 		})
+	}
+}
+
+func TestAdvertisedCompactIsAnIsolatedCommand(t *testing.T) {
+	run := offering(t, "compact")
+	var command turnloop.ProgramCompactor
+	run.agent.BindProgramCompactor = func(c turnloop.ProgramCompactor) { command = c }
+	pending := "req-1"
+	run.agent.CompactionRequest = func() string { return pending }
+	run.agent.FinishCompactionRequest = func(id string) {
+		if id != "req-1" {
+			t.Fatal(id)
+		}
+		pending = ""
+	}
+	first := run.turn(turnContext(t), nil, "please think", "")
+	if len(first.ofType("context_compacted")) != 1 || pending != "" || first.doneReason() != "completed" || !command.Available() {
+		t.Fatal("no command at prompt boundary")
+	}
+	if got := promptsOf(t, run); len(got) != 2 || got[1] != "/compact" {
+		t.Fatalf("unexpected prompts %q", got)
+	}
+	if err := command.Run(turnContext(t)); err != nil {
+		t.Fatal(err)
+	}
+	if got := promptsOf(t, run); len(got) != 3 || got[2] != "/compact" {
+		t.Fatalf("idle command: %q", got)
+	}
+	other := offering(t, "commands")
+	other.agent.BindProgramCompactor = func(c turnloop.ProgramCompactor) { command = c }
+	other.turn(turnContext(t), nil, "/status", "")
+	if command.Available() || command.Run(turnContext(t)) == nil || len(promptsOf(t, other)) != 1 {
+		t.Fatal("an unadvertised command became a prompt")
+	}
+}
+
+func TestAdvertisedCompactNeedsConfirmation(t *testing.T) {
+	run := offering(t, "compact", "no-confirmation")
+	var command turnloop.ProgramCompactor
+	run.agent.BindProgramCompactor = func(c turnloop.ProgramCompactor) { command = c }
+	run.turn(turnContext(t), nil, "please think", "")
+	if !command.Available() {
+		t.Fatal("the session did not advertise /compact")
+	}
+	if err := command.Run(turnContext(t)); err == nil || !strings.Contains(err.Error(), "did not confirm") {
+		t.Fatalf("a prompt reply alone is not proof of compaction: %v", err)
 	}
 }

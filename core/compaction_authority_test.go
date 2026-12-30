@@ -2,6 +2,7 @@ package core
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -22,14 +23,16 @@ import (
 // checkpoint extractions (tool_choice none). Each model turn is held until
 // the test releases it, so /compact can arrive while the turn is active.
 type compactionAuthorityFixture struct {
-	t        *testing.T
-	c        *Connection
-	ws       *workspace.Workspace
-	wsID     string
-	created  workspace.NewSessionResult
-	mu       sync.Mutex
-	kinds    []string
-	turnHeld chan *providersim.Gate
+	t         *testing.T
+	c         *Connection
+	ws        *workspace.Workspace
+	wsID      string
+	created   workspace.NewSessionResult
+	mu        sync.Mutex
+	kinds     []string
+	turnHeld  chan *providersim.Gate
+	requests  []string
+	childHeld chan *providersim.Gate
 }
 
 func newCompactionAuthorityFixture(t *testing.T, turns []string) *compactionAuthorityFixture {
@@ -38,12 +41,34 @@ func newCompactionAuthorityFixture(t *testing.T, turns []string) *compactionAuth
 	setCoreTestHome(t, home)
 	t.Setenv("USERPROFILE", home)
 	f := &compactionAuthorityFixture{t: t, turnHeld: make(chan *providersim.Gate, 8)}
-	var turn int
+	children := len(turns) > 0 && turns[0] == "launch-child"
+	f.childHeld = make(chan *providersim.Gate, 1)
+	var turn, childTurn int
 	server := providersim.New(t)
 	server.Respond(func(request providersim.Request) providersim.Turn {
+		f.mu.Lock()
+		f.requests = append(f.requests, string(request.Raw))
+		f.mu.Unlock()
 		if string(request.ToolChoice) == `"none"` {
 			f.record("extraction")
 			return providersim.Text("<<<intent>>>\nRetain the human request.\n<<<work>>>\nEvidence retained.\n<<<state>>>\nClean.\n<<<continuation>>>\nContinue the current step.")
+		}
+		if request.Model == "compact-child" {
+			f.mu.Lock()
+			childTurn++
+			step := childTurn
+			f.mu.Unlock()
+			f.record("child")
+			switch step {
+			case 1:
+				gate := providersim.NewGate()
+				f.childHeld <- gate
+				return providersim.CallTools(providersim.ToolCall{ID: "child-read", Name: "read_file", Arguments: `{"path":"missing.txt"}`}).WithGate(gate)
+			case 2:
+				return providersim.CallTools(providersim.ToolCall{ID: "report", Name: "publish_report", Arguments: `{"recipient_ids":["` + f.created.OrchID + `"],"kind":"final","summary":"Done.","body":"Done."}`})
+			default:
+				return providersim.Text("Done.")
+			}
 		}
 		f.mu.Lock()
 		script := "DONE"
@@ -51,10 +76,20 @@ func newCompactionAuthorityFixture(t *testing.T, turns []string) *compactionAuth
 			script = turns[turn]
 		}
 		turn++
+		index := turn
 		f.mu.Unlock()
+		if children && script == "DONE" {
+			return providersim.Text("Noted.")
+		}
 		f.record("turn")
 		gate := providersim.NewGate()
 		f.turnHeld <- gate
+		if script == "launch-child" {
+			return providersim.CallTools(providersim.ToolCall{ID: "launch", Name: "agent_start", Arguments: `{"description":"Check the file.","category":"crafter","isolation":"shared","instructions":"` + strings.Repeat("Preserve evidence. ", 1200) + `"}`}).WithGate(gate)
+		}
+		if script == "self-compact" {
+			return providersim.CallTools(providersim.ToolCall{ID: "control-compact-" + strconv.Itoa(index), Name: "crude_control", Arguments: `{"command":"agent.compact","arguments":{}}`}).WithGate(gate)
+		}
 		if script == "read" {
 			return providersim.CallTools(providersim.ToolCall{ID: "compact-read", Name: "read_file", Arguments: `{"path":"missing.txt"}`}).WithGate(gate)
 		}
@@ -63,11 +98,18 @@ func newCompactionAuthorityFixture(t *testing.T, turns []string) *compactionAuth
 	runtime, err := New(func(root string) (*workspace.Workspace, error) {
 		w := workspace.NewWorkspace(root, "model", "tester", setting.Settings{}, coreTestLogger{})
 		w.SetAppDefaults(setting.App{LocalHistory: setting.LocalHistory{Enabled: "off"}, Memory: setting.Memory{AutoRecall: "off", AutoExtract: "off", Consolidation: "off"}})
-		off := false
-		cfg := &session.Config{Agents: session.AgentsConfig{ActiveProfile: "default", Profiles: map[string]session.ProfileConfig{"default": {MultiAgent: &off, Categories: map[string]session.CategoryConfig{
+		cfg := &session.Config{Agents: session.AgentsConfig{ActiveProfile: "default", Profiles: map[string]session.ProfileConfig{"default": {MultiAgent: &children, Categories: map[string]session.CategoryConfig{
+			session.CategoryCrafter: {AccountID: "test", Model: "compact-child", ModelContextWindow: 200000, ModelSupportsTools: true},
 			session.CategoryDefault: {AccountID: "test", Model: "model", ModelContextWindow: 200_000, ModelSupportsTools: true},
 			session.CategoryErrand:  {AccountID: "test", Model: "model", ModelContextWindow: 200_000, ModelMaxOutput: 2_048},
 		}}}}, Accounts: map[string]provider.Account{"test": {ID: "test", ProviderID: "openai", APIKey: "test", Connection: provider.Template{Name: "Test", ProviderURL: server.BaseURL(providersim.Chat), APIStandard: "openai", AuthType: provider.AuthProtocol}}}}
+		if len(turns) != 0 && turns[0] == "agent-program" {
+			cfg.Accounts["program"] = provider.Account{ID: "program", ProviderID: provider.CustomAgentTemplateID, Connection: provider.Template{
+				Name: "Test program", APIStandard: provider.AgentProtocolID, AuthType: provider.AuthNone,
+				ProviderURL: provider.AgentAddress{Command: "compact-fixture"}.String(),
+			}}
+			cfg.Agents.Profiles["default"].Categories[session.CategoryDefault] = session.CategoryConfig{AccountID: "program", Model: session.AgentDefaultModel, ModelSupportsTools: true}
+		}
 		w.SetBackendConfig(cfg, home)
 		f.ws = w
 		return w, nil

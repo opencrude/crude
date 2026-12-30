@@ -478,6 +478,11 @@ func (f *fakeAgent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.P
 		return f.twoQuestions(ctx, session)
 	case strings.Contains(text, "please edit"):
 		return f.editScenario(ctx, session, text)
+	case fakeOffers("compact") && len(params.Prompt) == 1 && params.Prompt[0].Text != nil && params.Prompt[0].Text.Text == "/compact":
+		if !fakeOffers("no-confirmation") {
+			f.update(ctx, session, acp.SessionUpdate{CompactionUpdate: &acp.SessionCompactionUpdate{CompactionId: "compact-1", Status: acp.CompactionStatusCompleted}})
+		}
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	case strings.Contains(text, "please compact"):
 		f.update(ctx, session, acp.SessionUpdate{PlanUpdate: &acp.SessionPlanUpdate{Plan: acp.PlanUpdateContent{Items: &acp.PlanUpdateContentItems{
 			Type: "items", PlanId: "plan-1",

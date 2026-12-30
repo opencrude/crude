@@ -36,6 +36,7 @@ import (
 	"crude/types/statuscenter"
 	"crude/workspace/commandrun"
 	"crude/workspace/fileio"
+	"crude/workspace/tempfiles"
 )
 
 type EventSender interface {
@@ -86,7 +87,8 @@ type Session struct {
 	workDir string
 	// tempDir is the stable session-owned cross-platform directory advertised
 	// to models for transient files and inherited by command processes.
-	tempDir string
+	tempDir     string
+	releaseTemp func() // ends the claim on tempDir
 
 	// touchedFiles accumulates files touched by tools this session; they
 	// boost recall of memories scoped to the same paths.
@@ -434,7 +436,7 @@ func NewWithSessionDir(id string, cfg *Config, homeDir, sessionDir string) (*Ses
 	}()
 	exec := fileio.NewLocalExecWithLogger(lg)
 	sessionID := lg.SessionID()
-	tempDir, err := prepareSessionTempDir(lg.SessionDir(), sessionID)
+	tempDir, releaseTemp, err := claimSessionTempDir(lg.SessionDir(), sessionID)
 	if err != nil {
 		_ = lg.Close()
 		return nil, fmt.Errorf("session temp directory: %w", err)
@@ -442,6 +444,7 @@ func NewWithSessionDir(id string, cfg *Config, homeDir, sessionDir string) (*Ses
 	keepTempDir := false
 	defer func() {
 		if !keepTempDir {
+			releaseTemp()
 			_ = os.RemoveAll(tempDir)
 		}
 	}()
@@ -523,6 +526,7 @@ func NewWithSessionDir(id string, cfg *Config, homeDir, sessionDir string) (*Ses
 		permStore:           permStore,
 		asyncMgr:            asyncMgr,
 		tempDir:             tempDir,
+		releaseTemp:         releaseTemp,
 		subAgentSup:         nil,
 		sessionID:           sessionID,
 		sessionStart:        time.Now(),
@@ -726,6 +730,9 @@ func (s *Session) finishClose() {
 
 	// The next run of this session continues from what it put there. The
 	// workspace removes the folder when nobody came back for it.
+	if s.releaseTemp != nil {
+		s.releaseTemp()
+	}
 	if s.tempDir != "" && !hasMsgs {
 		_ = os.RemoveAll(s.tempDir)
 	}
@@ -775,18 +782,18 @@ func (s *Session) SessionDir() string {
 	return s.logger.SessionDir()
 }
 
-func prepareSessionTempDir(sessionDir, sessionID string) (string, error) {
+// claimSessionTempDir makes the temporary folder of a session. No cleanup
+// touches it until release.
+func claimSessionTempDir(sessionDir, sessionID string) (dir string, release func(), err error) {
 	base := ""
 	if sessionDir != "" {
 		base = filepath.Join(sessionDir, "tmp")
 	} else {
 		base = filepath.Join(os.TempDir(), "crude", "sessions", filepath.Base(sessionID))
 	}
-	dir := filepath.Join(base, "agent")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return "", err
-	}
-	return dir, nil
+	dir = filepath.Join(base, "agent")
+	release, err = tempfiles.Claim(dir)
+	return dir, release, err
 }
 
 func (s *Session) TempDir() string {

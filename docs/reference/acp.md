@@ -138,6 +138,12 @@ own project folder over ACP.
 - **Plans, compaction and usage.** Plan entries become the Crude plan. When
   the agent makes its conversation shorter, the transcript says so. Token
   usage and cost go to Crude's usage figures.
+  [agent.compact](control-contract.md#agent-context-compaction) can run the
+  program's `/compact` between prompts. It checks the command list of that
+  live session, not the saved suggestions. It does not start a program,
+  grant tools or send ordinary text if the command is missing. Only a
+  completed compaction update confirms success. A normal prompt reply alone
+  does not confirm that the program shortened its context.
 - **Bindings and resume.** Crude records which agent session belongs to a
   Crude session. A new process resumes or loads that agent session, so
   nothing is sent twice.

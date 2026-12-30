@@ -98,6 +98,15 @@ type ExternalUsage struct {
 	ContextUsed, ContextWindow int
 }
 
+// ProgramCompactor is a live agent session's advertised command, not the
+// cached list of suggestions a shell can show before starting a program.
+type ProgramCompactor struct {
+	ProviderID, ModelID string
+	AccountID           string
+	Available           func() bool
+	Run                 func(context.Context) error
+}
+
 // ExternalTurn is one turn given to an ExternalRunner. Its methods are safe
 // for concurrent use: an agent program can send output and permission
 // requests on different goroutines.
@@ -114,7 +123,8 @@ type ExternalTurn struct {
 	// the turn's messages, with the InternalID of the last message of the
 	// context. The agent session holds the context up to that message. An
 	// error tells the person that the link was not saved.
-	Recorded func(lastInternalID string) error
+	Recorded  func(lastInternalID string) error
+	Compactor ProgramCompactor
 
 	emit       func(AgentEvent)
 	run        *externalRun

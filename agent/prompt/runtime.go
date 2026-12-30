@@ -3,6 +3,7 @@ package prompt
 import (
 	"encoding/xml"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -100,6 +101,24 @@ func IsEmptyTurnContext(text string) bool { return text == TurnContext("") }
 func UnavailableAttachment(id, label, reason string) string {
 	return `<unavailable_attachment id="` + XMLText(id) + `" label="` + XMLText(label) + `">` +
 		XMLText(reason) + "\nThe system excluded only this faulty attachment from model input. The original message and stored evidence are preserved. Continue the task using the remaining evidence; do not claim to have inspected this attachment. If its contents are essential, explain that specific limitation rather than retrying the same broken capture.</unavailable_attachment>"
+}
+
+const attachmentSnapshot = "\nSnapshot for processing: "
+
+// AttachmentSnapshot ends the description of an attachment with its captured
+// copy, which stays the same when the source file changes.
+func AttachmentSnapshot(path string) string { return attachmentSnapshot + strconv.Quote(path) }
+
+// SentAttachment is the description of a file that the model had before its
+// context was compacted, and the path of the captured copy. The path is empty
+// when the description names no copy.
+func SentAttachment(description string) (text, path string) {
+	_, quoted, _ := strings.Cut(description, attachmentSnapshot)
+	path, err := strconv.Unquote(quoted)
+	if err != nil {
+		return "", ""
+	}
+	return description + "\nNot attached again after the context compaction. The checkpoint has what you learned from it. Read the snapshot only when you need to look again.", path
 }
 
 // QuestionAnswerAttachments introduces the attachments that the user added to

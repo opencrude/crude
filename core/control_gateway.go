@@ -558,7 +558,7 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 		command.result <- failedControl(in, control.Unavailable, "A session is being cleared. Try again when it finishes.")
 		return true
 	}
-	if a.historyBusy && (in.CommandID == "session.create" || in.CommandID == "session.open" || in.CommandID == "history.apply" || in.CommandID == "git.discard_reviewed" || in.CommandID == "execution.create") {
+	if a.historyBusy && (in.CommandID == coreprotocol.AgentCompact || in.CommandID == "session.create" || in.CommandID == "session.open" || in.CommandID == "history.apply" || in.CommandID == "git.discard_reviewed" || in.CommandID == "execution.create") {
 		command.result <- failedControl(in, control.Denied, "history restore owns admission")
 		return true
 	}
