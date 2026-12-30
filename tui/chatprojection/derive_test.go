@@ -82,7 +82,7 @@ func TestBulkSyncGroupsLikeIncrementalSync(t *testing.T) {
 		if msg.Role != conversation.RoleTool || msg.ToolName == "multi_tool_use.parallel" {
 			continue
 		}
-		if bulk.activityEligibleCached(bulk.sync.MsgByID[msg.InternalID]) != activityEligible(msg) {
+		if eligible, _ := activityOutcome(msg); bulk.activityEligibleCached(bulk.sync.MsgByID[msg.InternalID]) != eligible {
 			t.Fatalf("%s: bulk eligibility differs from a direct decision", msg.InternalID)
 		}
 	}

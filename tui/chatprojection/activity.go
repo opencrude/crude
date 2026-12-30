@@ -14,6 +14,7 @@ import (
 	"crude/types/control"
 	"crude/types/conversation"
 	"crude/types/recovery"
+	"crude/types/toolresult"
 )
 
 // activityGroup is a presentation-only view over adjacent canonical messages.
@@ -68,15 +69,53 @@ func (r *Renderer) activityInvisible(msg *conversation.ChatMessage) bool {
 	return msg.Role == conversation.RoleAssistant && strings.TrimSpace(msg.Content) == "" && msg.SubPaneID == "" && !msg.Incomplete && !r.isStreamingCursor(msg)
 }
 
-func activityEligible(msg *conversation.ChatMessage) bool {
+// activityOutcome decides whether msg joins the activity around it and how it
+// ended. A failed call joins as a successful one does: an agent that tries,
+// fails and corrects itself is ordinary work. What a person must see or decide
+// stays a row of its own: a refused permission, an unknown effect, a stopped
+// call and the failure of another agent.
+func activityOutcome(msg *conversation.ChatMessage) (eligible bool, outcome workOutcome) {
 	if msg == nil {
-		return false
-	}
-	if msg.Role == conversation.RoleThinking {
-		return !msg.ThinkingActive && !msg.ThinkingInterrupted && msg.Content != ""
+		return false, workDone
 	}
 	if isCommandOutcome(msg) {
-		return settledInActivity(msg)
+		return settledInActivity(msg), workOutcomeOf(msg)
+	}
+	if msg.Role == conversation.RoleTool && activityFailed(msg) {
+		return activityKind(msg) || failedWithoutEffect(msg), workFailed
+	}
+	return activitySucceeds(msg), workDone
+}
+
+// activityFailed reports a call that ran, failed and left nothing to decide.
+func activityFailed(msg *conversation.ChatMessage) bool {
+	if msg.SubPaneID != "" || msg.Incomplete || msg.PermTag != "" && msg.PermTag != "auto" || msg.ToolName == "agent_wait" {
+		return false
+	}
+	switch msg.ToolOutcome.State {
+	case "", toolresult.Failed: // rows of older versions have no state
+		return workOutcomeOf(msg) == workFailed
+	}
+	return false
+}
+
+// failedWithoutEffect reports a failed edit that changed no file. A patch that
+// failed in the middle shows the files that it changed, and stays.
+func failedWithoutEffect(msg *conversation.ChatMessage) bool {
+	switch msg.ToolName {
+	case "edit_file", "write_file":
+		return true
+	case "apply_patch":
+		return !strings.Contains(msg.Content, "\n```diff\n")
+	}
+	return false
+}
+
+// activitySucceeds reports a completed thought, or a call that runs or ended
+// well, of a kind that joins the activity.
+func activitySucceeds(msg *conversation.ChatMessage) bool {
+	if msg.Role == conversation.RoleThinking {
+		return !msg.ThinkingActive && !msg.ThinkingInterrupted && msg.Content != ""
 	}
 	if msg.SubPaneID != "" || msg.Role != conversation.RoleTool || msg.Incomplete || msg.ToolOutcome.Unsuccessful() {
 		return false
@@ -114,6 +153,14 @@ func activityEligible(msg *conversation.ChatMessage) bool {
 			}
 		}
 	}
+	if msg.ToolName == "crude_control" && msg.ToolStatus == conversation.ToolStatusSuccess && !tools.ControlReceiptSucceeded(msg.Content) {
+		return false
+	}
+	return activityKind(msg)
+}
+
+// activityKind reports a tool whose calls join the activity.
+func activityKind(msg *conversation.ChatMessage) bool {
 	switch msg.ToolName {
 	case "capability_search", "mcp_read_resource", "mcp_get_prompt":
 		return true
@@ -126,8 +173,7 @@ func activityEligible(msg *conversation.ChatMessage) bool {
 			return false
 		}
 		descriptor, ok := control.Lookup(id)
-		return ok && !descriptor.HumanOnly && descriptor.Effect == control.Read &&
-			(msg.ToolStatus != conversation.ToolStatusSuccess || tools.ControlReceiptSucceeded(msg.Content))
+		return ok && !descriptor.HumanOnly && descriptor.Effect == control.Read
 	case "exec_command", "write_stdin", "execute_command", "async_execute_command", "check_async_command", "read_async_output", "kill_async_command",
 		"read_file", "list_directory", "glob_files", "grep_files", "lsp", "web_search", "web_fetch",
 		"arxiv_search", "recall_memory", "search_history", "crude_commands", "wait",
@@ -139,14 +185,14 @@ func activityEligible(msg *conversation.ChatMessage) bool {
 	return tools.IsMCPTool(msg.ToolName)
 }
 
-// eligibilityMemo records every input activityEligible reads. String fields
+// eligibilityMemo records every input activityOutcome reads. String fields
 // compare by identity first, so an unchanged retained message costs a few
 // word comparisons instead of a JSON parse of its complete tool result.
 type eligibilityMemo struct {
 	role, toolName, toolStatus, permTag, subPaneID, content, controlInput string
 	thinkingActive, thinkingInterrupted, incomplete, unsuccessful         bool
 	eligible                                                              bool
-	outcome                                                               workOutcome // only in the compact view
+	outcome                                                               workOutcome
 }
 
 func (m *eligibilityMemo) matches(msg *conversation.ChatMessage) bool {
@@ -156,7 +202,8 @@ func (m *eligibilityMemo) matches(msg *conversation.ChatMessage) bool {
 		m.thinkingActive == msg.ThinkingActive && m.thinkingInterrupted == msg.ThinkingInterrupted
 }
 
-// activityEligibleCached is activityEligible for retained renderer messages.
+// activityEligibleCached is the answer of activityOutcome for retained
+// renderer messages.
 func (r *Renderer) activityEligibleCached(msg *conversation.ChatMessage) bool {
 	if msg == nil {
 		return false
@@ -182,7 +229,24 @@ func (r *Renderer) classifyActivity(msg *conversation.ChatMessage) eligibilityMe
 		}
 		return memo
 	}
-	return newEligibilityMemo(msg, activityEligible(msg))
+	eligible, outcome := activityOutcome(msg)
+	memo := newEligibilityMemo(msg, eligible)
+	memo.outcome = outcome
+	return memo
+}
+
+// failedInActivity reports a failure that joined the activity around it.
+func (r *Renderer) failedInActivity(msg *conversation.ChatMessage) bool {
+	return r.activityEligibleCached(msg) && r.eligibility[msg].outcome == workFailed
+}
+
+// activityStep reports a member of the activity that the recent-round window
+// counts and shows: a call, or a background command that failed.
+func (r *Renderer) activityStep(msg *conversation.ChatMessage) bool {
+	if msg.Role == conversation.RoleTool {
+		return r.activityEligibleCached(msg)
+	}
+	return isCommandOutcome(msg) && r.failedInActivity(msg)
 }
 
 func newEligibilityMemo(msg *conversation.ChatMessage, eligible bool) eligibilityMemo {
@@ -197,7 +261,7 @@ func newEligibilityMemo(msg *conversation.ChatMessage, eligible bool) eligibilit
 
 // prepareEligibility decides eligibility for every message without a valid
 // memo before a sync reads them one at a time. Each command result is a JSON
-// document of its own; activityEligible reads only its message, so a whole
+// document of its own; activityOutcome reads only its message, so a whole
 // history splits across cores and memos are still written on this goroutine.
 func (r *Renderer) prepareEligibility(messages []*conversation.ChatMessage) {
 	var unknown []*conversation.ChatMessage
@@ -257,17 +321,19 @@ func (r *Renderer) pruneEligibility(live map[string]*conversation.ChatMessage) {
 }
 
 // settledInActivity reports whether a background command's outcome joins the
-// activity around its originating call. Only an outcome joined to its exact
-// origin (the presentation copy that keeps the origin's tool name) that
-// completed with a known success joins. A failure, timeout, stop or unknown
-// outcome stays a visible row of its own, as does an outcome whose origin is
-// not in this transcript.
+// activity: a known success where the command started, a failure where the
+// agent learned of it. Both are joined to their exact origin (the presentation
+// copy that keeps the origin's tool name). A stop, an unknown outcome and an
+// outcome whose origin is not in this transcript stay rows of their own.
 func settledInActivity(msg *conversation.ChatMessage) bool {
 	info := msg.Collaboration.Command
-	if msg.ToolName == "" || info == nil || info.Uncertain || info.TimedOut || info.Error != "" || info.Status != "completed" {
+	if msg.ToolName == "" || info == nil || info.Uncertain {
 		return false
 	}
-	return info.TaskID != "" || info.ExitKnown && info.ExitCode == 0
+	if workOutcomeOf(msg) == workFailed {
+		return true
+	}
+	return info.Error == "" && info.Status == "completed" && (info.TaskID != "" || info.ExitKnown && info.ExitCode == 0)
 }
 
 func activitySuccessfulResult(msg *conversation.ChatMessage) bool {
@@ -324,6 +390,10 @@ func activityLabel(name string, count int) string {
 		return "Started " + plural("background command", "background commands")
 	case "background_completed":
 		return "Completed " + plural("background command", "background commands")
+	case "background_failed":
+		return plural("background command", "background commands") + " failed"
+	case "edit":
+		return "Tried " + plural("edit", "edits")
 	case "read_file":
 		return "Read " + plural("file", "files")
 	case "thinking":
@@ -408,13 +478,15 @@ func activityLabel(name string, count int) string {
 	}
 }
 
-func (g *activityGroup) title() string {
+// title says what the group did. failed counts its calls that failed, in quiet
+// ink: the agent went on, so nobody has to act.
+func (g *activityGroup) title(failed int) string {
 	order := make([]string, 0)
 	counts := make(map[string]int)
 	var thoughtDuration time.Duration
 	preparing, running := 0, 0
 	for _, msg := range g.messages {
-		if msg.Role == conversation.RoleTool && msg.ToolStatus != conversation.ToolStatusSuccess {
+		if activityRunning(msg) {
 			if msg.ToolPreviewPhase == conversation.ToolPreviewPreparing {
 				preparing++
 			} else {
@@ -443,6 +515,13 @@ func (g *activityGroup) title() string {
 		}
 		if isCommandOutcome(msg) {
 			name = "background_completed"
+			if workOutcomeOf(msg) == workFailed {
+				name = "background_failed"
+			}
+		}
+		switch name {
+		case "edit_file", "write_file", "apply_patch":
+			name = "edit"
 		}
 		if counts[name] == 0 {
 			order = append(order, name)
@@ -456,6 +535,14 @@ func (g *activityGroup) title() string {
 			label = "Thought for " + rendering.FormatThinkingDuration(thoughtDuration)
 		}
 		parts = append(parts, label)
+	}
+	failed -= counts["background_failed"] // it says so itself
+	switch {
+	case failed == 0:
+	case failed == 1 && len(g.messages) == 1:
+		parts = append(parts, "failed")
+	default:
+		parts = append(parts, fmt.Sprintf("%d failed", failed))
 	}
 	if preparing > 0 {
 		parts = append(parts, fmt.Sprintf("%d preparing", preparing))
@@ -553,7 +640,7 @@ func (r *Renderer) syncActivityItems(changedIDs []string) {
 	seenRound := make(map[string]bool)
 	for i := flatFrom; i < len(messages); i++ {
 		msg := messages[i]
-		if msg.Role != conversation.RoleTool || !r.activityEligibleCached(msg) {
+		if !r.activityStep(msg) {
 			continue
 		}
 		id := activityRoundID(msg)
@@ -596,7 +683,7 @@ func (r *Renderer) deriveActivityItems(flatFrom, from int, changed map[string]bo
 		if msg.Role == conversation.RoleUser && !msg.PendingSteering && !r.activityEligibleCached(msg) {
 			break
 		}
-		if msg.Role != conversation.RoleTool || !r.activityEligibleCached(msg) {
+		if !r.activityStep(msg) {
 			continue
 		}
 		id := activityRoundID(msg)
@@ -681,8 +768,9 @@ func (r *Renderer) deriveActivityItems(flatFrom, from int, changed map[string]bo
 			end++
 		}
 		// A batch leaf starts in its tree, even before its siblings arrive.
-		// Independent singleton calls retain their ordinary informative row.
-		if len(members) == 1 && !r.activityParallel[msg.InternalID] {
+		// Independent singleton calls retain their ordinary informative row. A
+		// failure that the agent left behind does not: it folds as its group would.
+		if len(members) == 1 && !r.activityParallel[msg.InternalID] && (recentRounds[activityRoundID(msg)] || !r.failedInActivity(msg) || r.standsApart(msg.InternalID)) {
 			build.add(i, r.activityMessageItem(msg, previous, changed))
 			i = end
 			continue
@@ -898,13 +986,17 @@ func (r *Renderer) updateActivityVisibility(group *activityGroup) {
 		}
 		return
 	}
-	group.label = group.title()
+	failed := 0
 	for _, member := range group.messages {
-		if r.standsApart(member.InternalID) || r.expanded[group.id] || r.expanded[member.InternalID] || activityRunning(member) || member.Role == conversation.RoleTool && r.activityRecentRounds[activityRoundID(member)] {
+		if r.failedInActivity(member) {
+			failed++
+		}
+		if r.standsApart(member.InternalID) || r.expanded[group.id] || r.expanded[member.InternalID] || activityRunning(member) || r.activityStep(member) && r.activityRecentRounds[activityRoundID(member)] {
 			group.visible = append(group.visible, member)
 		}
 	}
-	if hidden := len(group.messages) - len(group.visible); hidden > 0 {
+	group.label = group.title(failed)
+	if hidden := len(group.messages) - len(group.visible); hidden > 0 && len(group.messages) > 1 {
 		group.label += fmt.Sprintf(" · %d hidden", hidden)
 	}
 }

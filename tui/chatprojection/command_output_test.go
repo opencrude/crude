@@ -116,7 +116,7 @@ func TestCancelledCommandKeepsPartialOutputWithoutCallingItFailure(t *testing.T)
 	if !strings.Contains(text, "Command stopped") || !strings.Contains(text, "partial stderr evidence") || strings.Contains(text, "Command failed") || strings.Contains(text, "×") {
 		t.Fatalf("cancelled command evidence was lost or falsely failed: %s", text)
 	}
-	if activityEligible(&msg) {
+	if eligible, _ := activityOutcome(&msg); eligible {
 		t.Fatal("cancelled command disappeared into a success group")
 	}
 }

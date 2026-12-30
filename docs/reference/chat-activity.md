@@ -9,9 +9,10 @@ the same live branches, disclosure and recent-round window as other tools.
 So do voice clips, transcriptions, language server queries and memory calls. An
 edit, a plan, a question, and a message to the person or to another agent stay
 rows of their own, because their content is for the reader.
-Failures, partial calls, explicit permission decisions and pending activation
-jobs stay visible. A group summary describes calls, not successful effects on
-the external application.
+Partial calls, explicit permission decisions, unknown effects and pending
+activation jobs stay visible. A failure joins the work, as described in
+[Failures](#failures). A group summary describes calls, not successful effects
+on the external application.
 
 ## Nested scroll ownership
 
@@ -172,20 +173,41 @@ Crude command discovery and known read-only controls (such as `history.prompts`
 and `diagnostics.workspace`) share the ordinary activity tree. Use the exact
 command's catalog effect, not the gateway tool name. A settled read needs a
 successful receipt. Unknown effects, writes, operation receipts, and pending,
-partial, or failed results stay separate. The existing active and recent-round
+or partial results stay separate. The existing active and recent-round
 rules keep read leaves in place when results arrive.
 
-Unknown tools stay visible until intentionally classified. A failed or cancelled call, a child failure reported by an otherwise successful poll, and any required user action remain visible as boundaries. A background command's successful *start* is not evidence that the background job finished; label it as started, not completed. Never imply that all calls passed solely because their tool transport succeeded.
+Unknown tools stay visible until intentionally classified. A cancelled call, a child failure reported by an otherwise successful poll, and any required user action remain visible as boundaries. A background command's successful *start* is not evidence that the background job finished; label it as started, not completed. Never imply that all calls passed solely because their tool transport succeeded.
 
 A background command belongs to the activity where it started. While it runs,
 its start is an ordinary leaf of that run (**Started 1 background command**).
 When it settles, its outcome replaces the start in place, and the delivery row
 of the outcome is not shown again. A known success stays in the run
 (**Completed 1 background command**), so a long job never splits the work
-around it into two groups. A failure, timeout, stop or unknown outcome leaves
-the run and is a visible row of its own. An outcome whose start is not in the
-transcript keeps its own row
+around it into two groups. After a failure or a timeout the one row for the
+command is where the agent learned of it (**1 background command failed**): at
+its start it would be far above what a person reads. A stop and an unknown
+outcome leave the run and are visible rows of their own, and so is an outcome
+whose start is not in the transcript
 (`TestFinishedBackgroundCommandJoinsTheActivityWhereItStarted`).
+
+### Failures
+
+An agent that tries, fails and corrects itself does ordinary work. A failed
+call of an aggregated kind, and a failed edit that changed no file, is a member
+of the run around it. While it is in the recent rounds it shows as a leaf with
+its red `×`. When the agent goes on it hides as each other leaf does, and the
+summary counts it in quiet ink (**Ran 19 commands · 2 failed**). A single failure
+between two texts folds to one quiet line (**Ran 1 command · failed**). The
+expanded group shows it with its full output. The failures of the last rounds
+stay visible at the end of a turn.
+
+These never fold, because a person has to see or decide something: a refused or
+explicitly allowed permission, an unknown effect, an unfinished call, a patch
+that changed some files before it failed, the failure of another agent, and the
+failure of a tool that is a row of its own. Guarded by
+`TestFailuresJoinTheWorkWhenTheAgentGoesOn`,
+`TestASingleFailureFoldsAfterItWasCorrected` and
+`TestDecisionsAndUnknownEffectsNeverFold`.
 
 Background-command settle notifications are runtime evidence, not peer-message
 cards. The journal retains typed handle, command, status, duration, exit
@@ -431,8 +453,8 @@ preformatted labels. Expanded code and diff bodies keep their own syntax and
 addition/deletion colors. Operands are not truncated at arbitrary
 character counts. A short action stays on one line; long commands, paths and
 queries wrap to actual terminal width. Each leaf independently expands its full
-result. Errors stay outside folded success summaries: a clear failure header,
-readable neutral-colored output, and explicit disclosure for long diagnostics.
+result. An error keeps a clear failure header, readable neutral-colored output,
+and explicit disclosure for long diagnostics; a summary counts it as failed.
 Native command envelopes are decoded before painting; elapsed-time/exit/session
 metadata is not dumped as escaped JSON. The live command preview publishes
 only decoded text. If a token stops inside an escape or UTF-16 pair, the decoded

@@ -102,8 +102,12 @@ func TestRepeatedHandlesAndIdenticalErrorTextNeverMergeIndependentOperations(t *
 	other.InternalID = "b"
 	r.SyncMessages([]conversation.ChatMessage{failure, other}, 2, 0)
 	rows, _, _ = r.ExportMessageRows(100)
-	if len(rows) != 2 || rows[0].ID == rows[1].ID {
-		t.Fatal("matching text hid independent failures")
+	toggles := map[string]bool{}
+	for _, id := range rows[0].LeafToggles {
+		toggles[id] = true
+	}
+	if len(rows) != 1 || !toggles["a"] || !toggles["b"] || !strings.Contains(rows[0].Lines[1], "Tried 2 edits · 2 failed") {
+		t.Fatalf("matching text hid independent failures: %q %v", rows[0].Lines, rows[0].LeafToggles)
 	}
 }
 
@@ -133,7 +137,7 @@ func BenchmarkDenseCommandSettlementPresentedFrame(b *testing.B) {
 // start and its outcome used to stand apart and split one run of activity into
 // two groups around a "Completed command" row. It now joins the run where it
 // started, live and after reopening, with its outcome still on expansion. A
-// failure keeps its own visible row.
+// failure joins the work that goes on when the agent learns of it.
 func TestFinishedBackgroundCommandJoinsTheActivityWhereItStarted(t *testing.T) {
 	read := func(id string) conversation.ChatMessage {
 		return conversation.ChatMessage{InternalID: id, Role: conversation.RoleTool, ToolName: "read_file", ToolArgs: id + ".go",
@@ -180,12 +184,17 @@ func TestFinishedBackgroundCommandJoinsTheActivityWhereItStarted(t *testing.T) {
 			t.Fatalf("%s: the expanded group lost the outcome: %s", name, text)
 		}
 	}
-	// A failure is a boundary of its own.
 	failed := append(append([]conversation.ChatMessage(nil), running...), settled)
-	r := newActivityRenderer()
-	r.SyncMessages(failed, 1, 0)
-	rows, _, _ = r.ExportMessageRows(100)
-	if len(rows) != 3 || !strings.Contains(strings.Join(rows[1].Lines, "\n"), "Command failed") {
-		t.Fatalf("a failed background command was folded away: %d rows", len(rows))
+	live = newActivityRenderer()
+	live.SyncMessages(running, 1, 0)
+	live.SyncMessages(failed, 2, 0)
+	cold = newActivityRenderer()
+	cold.SyncMessages(failed, 1, 0)
+	for name, r := range map[string]*Renderer{"live": live, "cold": cold} {
+		rows, _, _ = r.ExportMessageRows(100)
+		text := strings.Join(rows[0].Lines, "\n")
+		if len(rows) != 1 || !strings.Contains(text, "1 background command failed") || strings.Contains(text, "Started") || !strings.Contains(rows[0].Lines[len(rows[0].Lines)-1], "Command failed") {
+			t.Fatalf("%s: a failed background command is not the latest step of the work: %d rows\n%s", name, len(rows), text)
+		}
 	}
 }

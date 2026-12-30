@@ -182,8 +182,8 @@ func TestDesktopActivityKeepsBranchThroughSettlement(t *testing.T) {
 		messages[2].ToolStatus = "error"
 		r.SyncMessages(messages, 3, 0)
 		rows, _, _ = r.ExportMessageRows(width)
-		if rows[len(rows)-1].ID != "shot" {
-			t.Fatal("tool failure hidden in a group")
+		if last := rows[0].Lines[len(rows[0].Lines)-1]; len(rows) != 1 || !strings.Contains(last, "×") || rows[0].LeafToggles[3] != "shot" {
+			t.Fatalf("the latest failure is hidden or moved the other calls: %q", rows[0].Lines)
 		}
 	}
 }

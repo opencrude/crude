@@ -90,21 +90,40 @@ func (r *Renderer) indexCommandEvidence(canonical []*conversation.ChatMessage, f
 	return from
 }
 
+// projectCommandEvidence joins a background command to its outcome. The one row
+// for both is where the command started after a success, and where the agent
+// learned of it after a failure: above, a person would not see it.
 func (r *Renderer) projectCommandEvidence(message *conversation.ChatMessage) *conversation.ChatMessage {
 	if commandStart(message) {
 		if settlement, ok := r.commandSettlements[message.ToolOutcome.ID]; ok {
-			// A presentation-only copy keeps the originating identity, operands,
-			// permission decision and initial result available on expansion.
-			projected := *message
-			projected.Role = conversation.RoleUser
-			projected.Collaboration = settlement.message.Collaboration
-			return &projected
+			if r.failsLater(settlement.message) {
+				return nil
+			}
+			return settledCommand(message, settlement.message)
 		}
 	}
 	if id := settlementID(message); id != "" {
-		if _, exists := r.commandOrigins[id]; exists {
+		if origin, exists := r.commandOrigins[id]; exists {
+			if r.failsLater(message) {
+				return settledCommand(origin.message, message)
+			}
 			return nil
 		}
 	}
 	return message
+}
+
+// settledCommand is a presentation-only copy. It keeps the originating
+// identity, operands, permission decision and initial result for expansion.
+func settledCommand(origin, settlement *conversation.ChatMessage) *conversation.ChatMessage {
+	projected := *origin
+	projected.Role = conversation.RoleUser
+	projected.Collaboration = settlement.Collaboration
+	return &projected
+}
+
+// failsLater reports a failure that shows where the agent learned of it. The
+// compact view folds it with the work in any case.
+func (r *Renderer) failsLater(settlement *conversation.ChatMessage) bool {
+	return !r.brief && !settlement.Collaboration.Command.Uncertain && workOutcomeOf(settlement) == workFailed
 }

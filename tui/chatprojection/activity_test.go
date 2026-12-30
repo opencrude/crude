@@ -271,8 +271,7 @@ func TestActivityProjectionLiveThinkingDoesNotEnterTranscript(t *testing.T) {
 func TestActivityProjectionUnknownAndChildFailureStayVisible(t *testing.T) {
 	for _, c := range []struct{ name, content string }{
 		{name: "agent_wait", content: `{"id":"run-failed","agent_id":"agent-1","state":"failed","version":2}`},
-		{name: "check_async_command", content: `{"status":"failed","exit_code":1}`},
-		{name: "execute_command", content: "Command failed: exit 1"},
+		{name: "check_async_command", content: `{"status":"unknown"}`},
 		{name: "unexpected_tool", content: "ok"},
 	} {
 		r := newActivityRenderer()
@@ -293,7 +292,7 @@ func TestActivityProjectionRealAsyncResultsClassifiedHonestly(t *testing.T) {
 		grouped       bool
 	}{
 		{"check_async_command", `{"exit_code":0,"output":"","output_descriptor":{"handle":"job","status":"completed","total_bytes":4}}`, true},
-		{"check_async_command", `{"exit_code":1,"output":"","output_descriptor":{"handle":"job","status":"failed","total_bytes":4}}`, false},
+		{"check_async_command", `{"exit_code":1,"output":"","output_descriptor":{"handle":"job","status":"failed","total_bytes":4}}`, true}, // a failure joins, see activity_failure_test.go
 		{"read_async_output", `{"output":"PASS","output_descriptor":{"handle":"job","status":"completed","total_bytes":4},"page":{"since_byte":0,"next_byte":4,"has_more":false}}`, true},
 		{"agent_wait", `{"id":"run-ok","agent_id":"agent-1","state":"succeeded","version":2,"outcome":"completed"}`, true},
 		{"agent_wait", `{"id":"run-failed","agent_id":"agent-1","state":"failed","version":2,"outcome":"provider failed"}`, false},

@@ -199,7 +199,7 @@ func TestParallelAgentWaitFailureUsesTypedRunOutcome(t *testing.T) {
 	if !strings.Contains(text, "Agent run failed run-failed") || !strings.Contains(text, "Run failed") || strings.Contains(text, `"state"`) {
 		t.Fatalf("parallel run outcome rendered incorrectly: %q", text)
 	}
-	if !strings.Contains(text, "× ") || activityEligible(r.activityMessages["batch:0"]) {
+	if eligible, _ := activityOutcome(r.activityMessages["batch:0"]); !strings.Contains(text, "× ") || eligible {
 		t.Fatalf("parallel run failure was grouped as successful work: %q", text)
 	}
 }
