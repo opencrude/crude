@@ -300,3 +300,9 @@ func (m *ChatMessage) WaitingAtTail() bool {
 func (m *ChatMessage) IsHumanSteering() bool {
 	return m.Role == RoleUser && m.Origin == provider.OriginHumanSteering
 }
+
+// IsRuntimeNote identifies a visible note with which Crude starts work, such as
+// work that the voice missed. The person did not write it.
+func (m *ChatMessage) IsRuntimeNote() bool {
+	return m.Role == RoleUser && m.Origin == provider.OriginRuntimeContext
+}

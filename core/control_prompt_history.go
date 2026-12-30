@@ -92,6 +92,9 @@ func inspectPromptHistory(ctx context.Context, pages *inspect.Store, owner strin
 }
 
 func normalizePromptHistory(q *promptHistoryQuery) error {
+	if q.Mode == "" && q.PromptID == "" && q.AgentID != "" && strings.TrimSpace(q.Model) == "" && q.Category == "" && q.AfterAgentID == "" && q.TextOffset == 0 {
+		q.Mode = "recent" // one agent and nothing else: its latest prompts
+	}
 	if q.Mode == "recent" {
 		if q.AgentID == "" || q.Before < 0 || q.Model != "" || q.Category != "" || q.AfterAgentID != "" || q.PromptID != "" || q.TextOffset != 0 {
 			return errors.New("recent requires one agent_id and an optional before cursor")
@@ -121,7 +124,7 @@ func normalizePromptHistory(q *promptHistoryQuery) error {
 		}
 	}
 	if q.Mode != "recent" && q.Mode != "first" && (q.Mode != "first_for_model" || q.Model == "") {
-		return errors.New("use first, or first_for_model with a model name")
+		return errors.New("mode is recent with an agent_id, first, or first_for_model with a model name")
 	}
 	return nil
 }

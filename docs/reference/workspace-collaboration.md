@@ -93,6 +93,9 @@ Resolve an agent's exact name with `agent_list`, then call
 attachment, not task progress. `run` is current only and is null when none exists;
 `latest_run` is the most recent attempt, including finished attempts. Claims and
 recovery remain separate evidence, not inferred from presence or report prose.
+`waits_for_person` is there while a run cannot go on before a person approves or
+answers something. `agent_list` shows it too. Only the person can answer, so tell
+them.
 
 `trigger` exposes the recorded input/event identity, origin, sender and bounded
 preview when known. `recent_work` exposes bounded latest persisted public assistant

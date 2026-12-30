@@ -1207,11 +1207,12 @@ func (s *Session) executeCollaborationTool(ctx context.Context, actorID, name st
 		// mistakes a parked child for an idle or running one.
 		type listedAgent struct {
 			collaboration.Agent
+			Waits    *personWait        `json:"waits_for_person,omitempty"`
 			Recovery *agentRecoveryView `json:"recovery,omitempty"`
 		}
 		listed := make([]listedAgent, 0, len(agents))
 		for _, participant := range agents {
-			listed = append(listed, listedAgent{Agent: participant, Recovery: s.agentRecovery(participant.ID)})
+			listed = append(listed, listedAgent{Agent: participant, Waits: s.personWait(participant.ID), Recovery: s.agentRecovery(participant.ID)})
 		}
 		return collaborationResult(listed, nil), true, nil
 	case "agent_inspect":

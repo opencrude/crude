@@ -672,7 +672,8 @@ check starts when the voice does.
   notes while it speaks says the sentence of the small model after its answer.
 - When the answer has ended, the chat has the words already. Then the agent gets
   a note, which does not show them again. It waits until the chat has them, at
-  most 20 seconds (`App.chatHas`), so the order is right.
+  most 20 seconds (`App.chatHas`), so the order is right. The chat paints the note
+  as a quiet line, never as words of the person (`ChatMessage.IsRuntimeNote`).
 - If the live model hands the same words over later, the agent does not get them
   twice.
 - A newer request can reach the agent first. The agent still gets the note, which

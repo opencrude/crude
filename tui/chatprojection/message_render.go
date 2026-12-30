@@ -944,9 +944,12 @@ func renderMessageContent(msg conversation.ChatMessage, ctx renderContext, suppr
 	var ml messageLines
 	switch msg.Role {
 	case conversation.RoleUser:
-		if isCollaborationRow(&msg) {
+		switch {
+		case isCollaborationRow(&msg):
 			ml = renderCollaborationMessage(msg, ctx)
-		} else {
+		case msg.IsRuntimeNote():
+			ml = renderLifecycleMessage(msg, ctx) // never below the name of the person
+		default:
 			ml = renderUserMessage(msg, ctx, suppressHeader)
 		}
 	case conversation.RoleAssistant:

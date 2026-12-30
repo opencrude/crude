@@ -182,6 +182,7 @@ func (s *Session) queueInput(intent *InputAdmissionIntent, input provider.UserIn
 	if sender := s.orchestratorSender(agentID); sender != nil {
 		sender.SendAgentEventWithID("input_queued", map[string]any{
 			"input_id": input.InternalID, "text": input.Text, "display_text": input.DisplayText,
+			"origin": string(input.EffectiveOrigin()),
 		}, agentID)
 	}
 	// Order is preserved, but an idle owner should not wait for a trigger

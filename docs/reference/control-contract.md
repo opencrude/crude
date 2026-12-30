@@ -828,8 +828,8 @@ establish every automatic-compaction threshold or every provider failure mode.
 
 ### Reading recent human prompts
 
-`history.prompts` with `mode: recent` and an exact `agent_id` reads public human
-inputs and steering newest first. Follow `next` within a page and then
+`history.prompts` with only an `agent_id` (or with `mode: recent`) reads public
+human inputs and steering newest first. `mode: first` reads the first one. Follow `next` within a page and then
 `source.next_scan` for older inputs. Use the returned prompt ID for full text.
 It does not read hidden context or attribute a steering message to a model.
 

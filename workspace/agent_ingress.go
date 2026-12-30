@@ -223,7 +223,8 @@ func (w *Workspace) ApplyAgentEvent(evt agentstate.Event) AgentReduction {
 		id, _ := data["input_id"].(string)
 		text, _ := data["text"].(string)
 		display, _ := data["display_text"].(string)
-		state.Messages.AppendMessageIfAbsent(queuedInputMessage(id, provider.UserInput{Text: text, DisplayText: display}, time.Now()))
+		origin, _ := data["origin"].(string)
+		state.Messages.AppendMessageIfAbsent(queuedInputMessage(id, provider.UserInput{Text: text, DisplayText: display, Origin: provider.MessageOrigin(origin)}, time.Now()))
 		result.EvidenceOnly = true
 	case "collaboration_delivery_rejected":
 		state.Messages.SettlePendingSteeringMessages([]string{agentstate.EventString(evt.Data, "history_message_id")})

@@ -33,6 +33,7 @@ import (
 	"crude/types/insight"
 	recoverytypes "crude/types/recovery"
 	"crude/types/setting"
+	"crude/types/statuscenter"
 	"crude/workspace/commandrun"
 	"crude/workspace/fileio"
 )
@@ -251,6 +252,7 @@ type Session struct {
 	workingSet           func(string) *insight.WorkingSetEvidence
 	workingTree          func(context.Context, string) *insight.WorkingTreeEvidence
 	openDocument         func(string) (string, bool)
+	agentStatus          func(string) (statuscenter.AgentStatusSnapshot, bool)
 	historyWg            sync.WaitGroup
 	historyFinalizers    atomic.Int32
 	archivePrime         archivePrime

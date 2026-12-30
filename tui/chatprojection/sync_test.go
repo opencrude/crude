@@ -211,3 +211,29 @@ func TestRendererSyncMessagesAppendsWithoutRebuildingExistingItem(t *testing.T) 
 		t.Fatalf("virtual item count = %d, want 2", r.vl.ItemCount())
 	}
 }
+
+// A note with which Crude starts work is no message of the person: it has no
+// name, no bar and no actions of a prompt.
+func TestRuntimeNoteIsNotAMessageOfThePerson(t *testing.T) {
+	const note = "The agent looks into this now."
+	for _, brief := range []bool{false, true} {
+		for _, width := range []int{90, 24} {
+			r := NewRenderer(theme.DefaultDark())
+			r.SetSize(width, 24)
+			r.SetChatAreaBounds(0, 20)
+			r.SetUsername("tester")
+			r.SetBrief(brief)
+			r.SetMessageActions("agent", true, "", false, false)
+			r.AppendMessage(conversation.ChatMessage{InternalID: "words", Role: conversation.RoleUser, Origin: provider.OriginHuman, Content: "Only one file arrives.", Time: time.Now()})
+			r.AppendMessage(conversation.ChatMessage{InternalID: "note", Role: conversation.RoleUser, Origin: provider.OriginRuntimeContext, Content: note, Time: time.Now()})
+			rows, _, _ := r.ExportMessageRows(width)
+			for _, row := range rows {
+				text := strings.Join(row.Lines, " ")
+				plain := strings.Join(strings.Fields(strings.NewReplacer("│", "", "●", "").Replace(text)), " ")
+				if row.ID == "note" && (plain != note || strings.Contains(text, authorBar)) {
+					t.Errorf("brief %t, width %d: %q", brief, width, row.Lines)
+				}
+			}
+		}
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
 	"crude/internal/providersim"
+	"crude/types/statuscenter"
 )
 
 func TestAgentInspectExplainsFinishedPeerWakeWithoutOpeningSession(t *testing.T) {
@@ -281,5 +282,29 @@ func TestAgentInspectPreservesParkedRecoveryAndMissingStorage(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(s.dbPath), "missing-session.db")); !os.IsNotExist(err) {
 		t.Fatal("passive inspection created storage", err)
+	}
+}
+
+// A run that waits for a permission looks like one that works. One agent waited
+// for four hours before the agent that watched it saw why.
+func TestAgentInspectShowsARunThatWaitsForThePerson(t *testing.T) {
+	s := newParkedChildFixture(t).session
+	store := attachDelegationTestCollaboration(t, s)
+	peer, err := store.RegisterAgent(t.Context(), collaboration.AgentRegistration{ID: "peer", SessionID: "peer-session", OwnerInstance: "peer-owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	since := time.Now().Add(-4 * time.Hour)
+	status := statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentApproval, NeedsAction: true, PhaseStartedAt: since}
+	s.SetAgentStatus(func(id string) (statuscenter.AgentStatusSnapshot, bool) { return status, id == peer.ID })
+	view, err := s.inspectAgent(t.Context(), store, peer.ID)
+	if err != nil || view.Waits == nil || view.Waits.For != "approval" || !view.Waits.Since.Equal(since) || view.Waits.Next == "" {
+		t.Fatalf("waits %+v, %v", view.Waits, err)
+	}
+	for _, phase := range []statuscenter.AgentPhase{statuscenter.AgentTool, statuscenter.AgentNeedsAttention} {
+		status.Phase, status.NeedsAction = phase, phase == statuscenter.AgentNeedsAttention
+		if wait := s.personWait(peer.ID); wait != nil {
+			t.Errorf("%s waits for the person: %+v", phase, wait)
+		}
 	}
 }

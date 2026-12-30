@@ -8,17 +8,63 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"crude/agent/collaboration"
 	"crude/agent/sessiondb"
+	"crude/types/statuscenter"
 )
 
 type agentInspection struct {
 	collaboration.AgentInspection
+	Waits      *personWait                   `json:"waits_for_person,omitempty"`
 	Recovery   *agentRecoveryView            `json:"recovery,omitempty"`
 	Claims     []collaboration.Claim         `json:"claims,omitempty"`
 	Trigger    agentInspectionTrigger        `json:"trigger"`
 	RecentWork sessiondb.AgentWorkInspection `json:"recent_work"`
+}
+
+// personWait marks a run that cannot go on before a person answers. In all
+// other facts it looks like a run that works, and one agent waited for four
+// hours before another one saw why.
+type personWait struct {
+	For   string    `json:"for"` // approval or answer
+	Since time.Time `json:"since"`
+	Next  string    `json:"next"`
+}
+
+// SetAgentStatus binds the live status of every agent in the workspace.
+func (s *Session) SetAgentStatus(read func(agentID string) (statuscenter.AgentStatusSnapshot, bool)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.agentStatus = read
+}
+
+// personWait is nil when the agent waits for nobody, or in a core that does not
+// run it.
+func (s *Session) personWait(agentID string) *personWait {
+	s.mu.Lock()
+	read := s.agentStatus
+	s.mu.Unlock()
+	if read == nil {
+		return nil
+	}
+	status, ok := read(agentID)
+	wait := personWait{Since: status.PhaseStartedAt, Next: "Tell the person. Only they can answer it, in the tab of this agent."}
+	switch {
+	case !ok || !status.NeedsAction:
+		return nil
+	case status.Phase == statuscenter.AgentApproval:
+		wait.For = "approval"
+	case status.Phase == statuscenter.AgentQuestion:
+		wait.For = "answer"
+	default:
+		return nil // recovery has its own field
+	}
+	if wait.Since.IsZero() {
+		wait.Since = status.UpdatedAt
+	}
+	return &wait
 }
 
 type agentInspectionTrigger struct {
@@ -39,7 +85,7 @@ func (s *Session) inspectAgent(ctx context.Context, store *collaboration.Store, 
 	if err != nil {
 		return agentInspection{}, err
 	}
-	result := agentInspection{AgentInspection: base, Recovery: s.agentRecovery(agentID)}
+	result := agentInspection{AgentInspection: base, Waits: s.personWait(agentID), Recovery: s.agentRecovery(agentID)}
 	result.Claims, err = store.Claims(ctx, agentID, true)
 	if err != nil {
 		return result, err
