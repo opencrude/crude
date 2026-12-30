@@ -1826,7 +1826,7 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 			write(label, ui.ColorFg, cell.AttrBold)
 			write("  ", ui.ColorMuted, 0)
 		}
-		write(gitdiff.BranchIcon(panelchrome.NerdFont(panel.th))+" ", ui.ColorAccent, 0)
+		write(ui.IconText(gitdiff.BranchIcon(panelchrome.NerdFont(panel.th)), ""), ui.ColorMuted, 0)
 		write(rendering.TruncateVisual(branch, max(1, end-col-reserve), "…"), ui.ColorFg, cell.AttrBold)
 	}
 	write(ahead, ui.ColorSuccess, 0)
@@ -1840,9 +1840,9 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 	}
 	switch {
 	case panel.remoteBusy != "":
-		write("  · "+panel.remoteBusy+"…", ui.ColorAccent, 0)
+		write("  · "+panel.remoteBusy+"…", ui.ColorMuted, 0)
 	case panel.HistoryVisible() && panel.logLoading && len(panel.logEntries) > 0:
-		write("  · Loading older commits…", ui.ColorAccent, 0)
+		write("  · Loading older commits…", ui.ColorMuted, 0)
 	case panel.snapshot.Operation != "":
 		label := "  " + ui.IconText(ui.WarningIcon.ForFont(panel.tokens.NerdFont()), operationVerb(panel.snapshot.Operation, false))
 		if detail := panel.snapshot.OperationDetail; detail != "" {
@@ -1859,9 +1859,9 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 			optional("  "+ui.IconText(ui.WarningIcon.ForFont(panel.tokens.NerdFont()), operationVerb(panel.snapshot.Operation, false)), ui.ColorWarning)
 		}
 	case panel.writing:
-		write("  · Errand is writing…", ui.ColorAccent, 0)
+		write("  · Errand is writing…", ui.ColorMuted, 0)
 	case panel.busy != "":
-		write("  · "+panel.busy+"…", ui.ColorAccent, 0)
+		write("  · "+panel.busy+"…", ui.ColorMuted, 0)
 	case panel.loading:
 		write("  · refreshing…", ui.ColorMuted, 0)
 	case panel.ChangesVisible() && panel.changelist != "":

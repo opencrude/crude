@@ -166,7 +166,7 @@ func (m *App) openLocalSession(prepared localSessionPreparedMsg) tea.Cmd {
 	case msg.forked:
 		op, err = local.PrepareInvocationFork(prepared.id)
 	default:
-		op, err = local.PrepareInvocationSession(prepared.id, workspace.InvocationSelection{MainAgent: msg.newAgent.role})
+		op, err = local.PrepareInvocationSession(prepared.id, workspace.InvocationSelection{MainAgent: msg.newAgent.role, AccountID: msg.newAgent.account})
 	}
 	if err != nil {
 		msg.result = local.ApplyAgentSession(workspace.SessionLifecycleResult{Err: err})

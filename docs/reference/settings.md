@@ -1747,6 +1747,11 @@ outline pin lets you pin a different account. Without Nerd Font, the
 menu uses **Pin** and **Unpin** instead. Removing a pin or losing that
 account selects the first account in the usage list. Sign-ins without a usage
 endpoint still appear as **Not reported**. No percentage means no ring.
+**Appearance → Agents at the right edge** (`ui.show_agent_rail`, application
+only, on by default) shows the logos of the signed-in accounts beside the main
+panes. A click starts an agent with that account. The bar needs an account and a
+window of 110 columns; it reads no usage of its own.
+
 **Appearance → Usage ring** (`ui.show_usage_ring`, application only, on by
 default) turns the ring off. Then the star reads no usage at all: no
 background reads and no reads when the star menu opens, which then has no

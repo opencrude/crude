@@ -124,7 +124,11 @@ func (s *Screen) syncTabs() {
 }
 
 func (s *Screen) syncButtons() {
-	s.window.SetLabel(fmt.Sprintf("Window %dm", windows[s.windowIndex]/60))
+	if minutes := windows[s.windowIndex] / 60; minutes == 1 {
+		s.window.SetLabel("Last minute")
+	} else {
+		s.window.SetLabel(fmt.Sprintf("Last %d minutes", minutes))
+	}
 	if s.paused {
 		s.pause.SetLabel("Resume")
 	} else {
@@ -403,11 +407,10 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 
 // statusLine is the verdict row's right-aligned freshness note.
 func (s *Screen) statusLine() string {
-	window := fmt.Sprintf("%dm window", windows[s.windowIndex]/60)
 	if s.paused {
-		return "paused at " + s.data.Fetched.Format("15:04:05") + " · " + window
+		return "Paused at " + s.data.Fetched.Format("15:04:05")
 	}
-	return window
+	return "" // the button says which time the page covers
 }
 
 // Report renders the live diagnosis and measurements as the shareable

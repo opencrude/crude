@@ -275,12 +275,12 @@ func TestSixelAttachmentResizeAndCloseDuringMotion(t *testing.T) {
 		t.Fatal("released attachment did not return to its original native pixels at the final size")
 	}
 	// Moving the smaller window reuses its prepared raster, so it stays native.
-	x, y = fw.Position()
+	x, y = titlePoint(fw)
 	app.Update(tea.MouseClickMsg{X: x + 6, Y: y, Button: tea.MouseLeft})
 	_, move := app.Update(tea.MouseMotionMsg{X: x + 10, Y: y + 1, Button: tea.MouseLeft})
 	app.presentImmediateFrame()
 	moved := app.View()
-	if movedX, _ := fw.Position(); movedX == x || len(contentImages(moved)) != 1 || contentImages(moved)[0] != contentImages(after)[0] ||
+	if movedX, _ := titlePoint(fw); movedX == x || len(contentImages(moved)) != 1 || contentImages(moved)[0] != contentImages(after)[0] ||
 		strings.ContainsRune(moved.RenderContent(), '▀') {
 		t.Fatal("moving a small image window dropped its native pixels")
 	}
@@ -371,7 +371,7 @@ func TestSixelAttachmentPacedDragThroughTerminalWriter(t *testing.T) {
 		mime = "image/jpeg"
 	}
 	app, fw := openSixelMotionAttachment(t, data, mime)
-	x, y := fw.Position()
+	x, y := titlePoint(fw)
 	width, _ := fw.Size()
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
@@ -425,7 +425,7 @@ func TestSixelAttachmentPacedDragThroughTerminalWriter(t *testing.T) {
 		}
 	}
 	// The image, not the round corners of the panels: those are one cell each.
-	native := func(w pacedSixelWrite) bool { return len(w.data) > 10_000 && bytes.Contains(w.data, dcs) }
+	native := func(w pacedSixelWrite) bool { return len(w.data) > 100_000 && bytes.Contains(w.data, dcs) }
 	open := await(native)
 	t.Logf("stable native: %d writer bytes", len(open.data))
 	program.Send(tea.MouseClickMsg{X: x + 6, Y: y, Button: tea.MouseLeft})

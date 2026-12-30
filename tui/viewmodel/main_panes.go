@@ -50,6 +50,7 @@ type mainPaneLayout struct {
 type panePart struct {
 	component ui.Component
 	rect      ui.Rect
+	dock      int // the margin of a workspace surface (LayoutContext.DockInset)
 }
 
 type mainPaneGroup struct {
@@ -426,7 +427,7 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 		g.add(g.empty, body)
 	case tab.Resource.Kind == window.ResourceSettings:
 		if page := m.settings.tabs[tab.ID]; page != nil {
-			page.SetTokens(m.rootHost.Tokens())
+			page.SetTokens(m.settingsTokens(id))
 			windowed := m.isSettingsWindow(id)
 			page.SetWindowNavigation(windowed, !ui.CompactWidth(body.W))
 			if windowed {
@@ -436,7 +437,13 @@ func (p *mainPaneLayout) configureGroup(g *mainPaneGroup, r ui.Rect, x, y int) {
 		}
 	case tab.Resource.Kind == window.ResourcePanel:
 		if content := m.terminals.dock.Panel(tab.Resource.ID); content != nil && m.panes.placementOf(tab.Resource.ID) == placeTab {
+			// The surface has the margins that the bottom panel gives it.
+			pad, inner := ui.ContentInset(body.W, m.Theme.Spacing.PadLR)
+			body.X, body.W = body.X+pad, inner
 			g.add(content, body)
+			if n := len(g.parts); n > 0 {
+				g.parts[n-1].dock = pad
+			}
 		}
 	case isImageTab(tab):
 		if g.view != nil && g.view.image != nil {
@@ -742,7 +749,7 @@ func (g *mainPaneGroup) add(c ui.Component, r ui.Rect) {
 	if c == nil || r.Empty() {
 		return
 	}
-	g.parts = append(g.parts, panePart{c, r})
+	g.parts = append(g.parts, panePart{component: c, rect: r})
 	g.children = append(g.children, c)
 }
 
@@ -774,7 +781,9 @@ func (g *mainPaneGroup) Measure(_ ui.LayoutContext, c ui.Constraints) ui.Size {
 func (g *mainPaneGroup) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	g.SetBounds(r)
 	for _, part := range g.parts {
-		part.component.Layout(ctx, part.rect)
+		partCtx := ctx
+		partCtx.DockInset = max(ctx.DockInset, part.dock)
+		part.component.Layout(partCtx, part.rect)
 	}
 }
 func (*mainPaneGroup) Paint(*surface.CellBuffer, int, int, ui.PaintContext) {}
@@ -785,7 +794,7 @@ func (g *mainPaneGroup) HandleAction(_ ui.EventContext, a ui.Action) ui.EventRes
 			return result
 		}
 	}
-	if a.ID == "tabs.new" || a.ID == "tabs.new-buffer" {
+	if a.ID == shelltabs.ActionNew || a.ID == shelltabs.ActionNewMenu || a.ID == "tabs.new-buffer" {
 		a.Payload = g.id
 	}
 	return ui.EventResult{Handled: true, Action: &a}

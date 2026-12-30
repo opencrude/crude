@@ -56,6 +56,8 @@ type Sessions interface {
 	// NewAgentSessionAs does the same for a session rooted in the named
 	// built-in role or profile, such as the workspace's Errand.
 	NewAgentSessionAs(mainAgent string) *workspace.NewSessionResult
+	// NewAccountSession does the same for a session on one account.
+	NewAccountSession(accountID string) *workspace.NewSessionResult
 	// EnsureErrandSession returns the workspace's one Errand session, reopening
 	// the remembered saved session or creating it on first use. It never
 	// starts a turn and never selects the session in a shell.

@@ -1361,7 +1361,7 @@ func (s *WorkspaceSettingsSurface) bodyStart() int {
 		y = max(1, s.topPad())
 	}
 	if line, _ := s.headerLine(); line != "" && s.selectionCount() == 0 {
-		y++
+		y += 2 // the line and a blank row
 	}
 	return y
 }
@@ -1388,7 +1388,7 @@ func (s *WorkspaceSettingsSurface) paintPageHeader(buf *surface.CellBuffer, ox, 
 		buf.WriteString(x+used, y, rendering.TruncateVisual(label, max(0, end-used), "…"), s.tokens.Color(ui.ColorMuted), bg, 0)
 	}
 	if line, ink := s.headerLine(); line != "" {
-		buf.WriteString(x, oy+s.bodyStart()-1, rendering.TruncateVisual(line, w, "…"), s.tokens.Color(ink), bg, 0)
+		buf.WriteString(x, oy+s.bodyStart()-2, rendering.TruncateVisual(line, w, "…"), s.tokens.Color(ink), bg, 0)
 	}
 }
 

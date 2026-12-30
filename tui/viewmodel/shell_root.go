@@ -24,6 +24,7 @@ const (
 	shellSidebarSlot
 	shellTermDockSlot
 	shellMainPanesSlot
+	shellAgentRailSlot
 	shellSlotCount
 )
 
@@ -41,6 +42,8 @@ func (id shellSlotID) String() string {
 		return "shell/termdock"
 	case shellMainPanesSlot:
 		return "shell/main-panes"
+	case shellAgentRailSlot:
+		return "shell/agent-rail"
 	}
 	return "shell/none"
 }
@@ -67,6 +70,7 @@ type shellRoot struct {
 	sidebar   ui.Component
 	termDock  ui.Component
 	mainPanes ui.Component
+	agentRail ui.Component
 
 	slots [shellSlotCount]shellSlot
 	dirty bool
@@ -111,6 +115,8 @@ func (s *shellRoot) SetScreen(id shellSlotID, c ui.Component) {
 		s.termDock = c
 	case shellMainPanesSlot:
 		s.mainPanes = c
+	case shellAgentRailSlot:
+		s.agentRail = c
 	default:
 		return
 	}
@@ -118,7 +124,7 @@ func (s *shellRoot) SetScreen(id shellSlotID, c ui.Component) {
 }
 
 func (s *shellRoot) Children() []ui.Component {
-	out := make([]ui.Component, 0, 6) // one for each slot below
+	out := make([]ui.Component, 0, shellSlotCount) // one for each slot below
 	appendSlot := func(id shellSlotID, c ui.Component) {
 		if s.slots[id].active && c != nil && !s.slots[id].rect.Empty() {
 			out = append(out, c)
@@ -130,6 +136,7 @@ func (s *shellRoot) Children() []ui.Component {
 	appendSlot(shellSidebarSlot, s.sidebar)
 	appendSlot(shellTermDockSlot, s.termDock)
 	appendSlot(shellMainPanesSlot, s.mainPanes)
+	appendSlot(shellAgentRailSlot, s.agentRail)
 	return out
 }
 
@@ -154,6 +161,7 @@ func (s *shellRoot) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	layoutSlot(shellSidebarSlot, s.sidebar)
 	layoutSlot(shellTermDockSlot, s.termDock)
 	layoutSlot(shellMainPanesSlot, s.mainPanes)
+	layoutSlot(shellAgentRailSlot, s.agentRail)
 }
 
 // Paint is a no-op: children are painted by Host.paintNode at their slot

@@ -262,12 +262,12 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if len(s.detail) > 0 {
 		y += len(s.detail)
 	}
-	if y > 0 && bottom-y > 5 {
+	if y > 0 && bottom-y > 6 {
 		y++
 	}
 	s.filter.Layout(ctx, ui.Rect{Y: min(y, bottom), W: r.W, H: min(1, max(0, bottom-y))})
 	y++
-	if bottom-y > 4 {
+	if bottom-y > 5 {
 		y++
 	}
 	list := ui.Rect{Y: min(y, bottom), W: r.W, H: max(0, bottom-y)}

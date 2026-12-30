@@ -15,11 +15,10 @@ import (
 // list of results never comes without its reason. Go to File has no scope: its
 // query already searches in folders.
 
-// folderIcon and filesIcon mark the two scope fields. A plain terminal has
+// ui.FolderIcon and filesIcon mark the two scope fields. A plain terminal has
 // their placeholders alone.
 var (
-	folderIcon = ui.ActionIcon{Nerd: "\uf07b"}
-	filesIcon  = ui.ActionIcon{Nerd: ui.FilterIcon.Nerd}
+	filesIcon = ui.ActionIcon{Nerd: ui.FilterIcon.Nerd}
 )
 
 // scopeField is one of the two fields.

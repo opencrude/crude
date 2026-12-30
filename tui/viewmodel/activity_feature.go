@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"crude/tui/screens/activitybar"
 	"crude/tui/screens/activitylist"
+	"crude/tui/screens/agentrail"
 	"crude/tui/viewstate"
 )
 
@@ -10,6 +11,8 @@ import (
 type activityFeature struct {
 	bar        *activitybar.Screen
 	list       *activitylist.Screen
+	agents     agentRail
+	rail       *agentrail.Screen
 	view       activitybar.View
 	toolLayout viewstate.ToolLayout
 	// width is the sidebar width of Settings. A bar that the person dragged

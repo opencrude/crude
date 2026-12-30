@@ -352,7 +352,8 @@ EOF
                 printf '%s\n' \
                     'font-family = Crude RTL' \
                     'font-codepoint-map = U+0590-U+06FF,U+0750-U+077F,U+0870-U+08FF,U+FB1D-U+FDFF,U+FE70-U+FEFC=Crude RTL' \
-                    'font-codepoint-map = U+10C000-U+10C2E4=Crude RTL'
+                    'font-codepoint-map = U+10C000-U+10C2E4=Crude RTL' \
+                    'font-codepoint-map = U+10D000-U+10D0FF=Crude RTL'
             fi
             printf '%s\n' \
                 '# Crude sends separate, already joined cells. Do not combine Lam and Alef again.' \

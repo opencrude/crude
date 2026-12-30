@@ -1,6 +1,7 @@
 package shellchat
 
 import (
+	"cmp"
 	"strings"
 	"time"
 
@@ -68,6 +69,7 @@ type Screen struct {
 	// emptyTitle and emptyHint name an empty chat on a phone (SetEmptyState);
 	// emptyY is the row of its picture, or -1 when it is not shown.
 	emptyTitle, emptyHint     string
+	emptyLogo                 string // of the account, instead of the robot
 	emptyY                    int
 	activitySet               bool
 	activityStrip             chatprojection.ActivityStrip
@@ -161,9 +163,9 @@ func (b *privacyButton) Tooltip() (string, ui.Rect, bool) {
 }
 
 // SetEmptyState names the chat for its empty state on a phone: the agent,
-// and a short line on what to do first.
-func (s *Screen) SetEmptyState(title, hint string) {
-	s.emptyTitle, s.emptyHint = title, hint
+// a short line on what to do first, and the logo of its account, if any.
+func (s *Screen) SetEmptyState(title, hint, logo string) {
+	s.emptyTitle, s.emptyHint, s.emptyLogo = title, hint, logo
 }
 
 // SetPrivacy keeps the switch beside Idle, then shows the confirmed state.
@@ -583,7 +585,8 @@ func (s *Screen) layoutEmpty(ctx ui.LayoutContext, area ui.Rect) {
 
 // emptyState has the agent's picture, or the mask of an Incognito chat.
 func (s *Screen) emptyState() ui.EmptyState {
-	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\U000f06a9"}, Title: s.emptyTitle, Hint: s.emptyHint, Accent: true}
+	icon := cmp.Or(s.emptyLogo, "\U000f06a9")
+	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: icon}, Title: s.emptyTitle, Hint: s.emptyHint, Accent: true}
 	if s.privacy.Checked() {
 		state.Icon.Nerd = ui.IncognitoIcon.Nerd
 	}

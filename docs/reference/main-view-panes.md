@@ -631,15 +631,13 @@ editor/chat facts. Workspace status remains workspace-owned.
 - Group dividers are `ui.SplitDivider` controls over the topology's
   `ui.SplitModel`, captured by the root Host. Motion/release remain owned when
   the pointer leaves the divider; there is no second divider-drag service.
-- Every group has a native **+** New session action immediately after its
-  content-sized labels. With overflow it remains pinned at the trailing edge;
-  the shared baseline spans the group, including the action. It creates a
-  session in that group, not a new empty split. The bold accent glyph has a
-  five-column label-row target (clamped only on tiny grids). Pointer hover
-  highlights only that label row, including in comparison panes. Keyboard
-  focus fills the same row with the accent chip. `ui.Tabs` alone paints the
-  continuous baseline beneath the action; that row does not activate **+**.
-- Double-clicking the empty label band after **+** opens an unnamed buffer in
+- Every group has **+** and an arrow at the right end of its tab bar. They never
+  move, and they are never beside the × of a tab. **+** starts an agent. The
+  arrow opens all choices (`newTabMenu`): a new, incognito or restored agent, an
+  agent with another role, an agent on each signed-in account, a terminal, a new
+  file and Open File. A bar of less than 40 columns has only **+**. The strip
+  baseline continues below both; that row does not activate them.
+- Double-clicking the empty label band before **+** opens an unnamed buffer in
   that pane. It does not change the **+** New Session action. The buffer has no
   disk path until the user saves it.
 
@@ -790,8 +788,8 @@ composer path.
   on the main area gives it keys (`launcherHostVisible`).
 - Window chrome: the title row names the active tab; the tab strip appears only
   when the window holds more than one tab. Title buttons, right to left: **x**,
-  **D** (move to the main tabs), **+** (a New Session / Open File… menu whose
-  result lands in that window). A window that holds only a workspace surface
+  **D** (move to the main tabs), **+** (the menu of the tab bar, for
+  this window). A window that holds only a workspace surface
   shows **x**, **D** (dock to the bottom panel), **T** (move to the main tabs,
   the dock header's glyph for a main tab) and **+**; the buttons follow what
   the window holds (`paneWindowTitleActions`). The frame fills with the shell

@@ -97,7 +97,7 @@ func (j resizeJourney) settle() string {
 		case <-time.After(15 * time.Millisecond):
 		}
 		j.send(TickMsg(time.Now()))
-		if screen := j.app.launcher.screen; screen != nil && screen.Loading() && j.app.launcherHostVisible() {
+		if screen := j.app.launcher.screen; screen != nil && (screen.Loading() || screen.BrandShown() && j.app.brandRoom() > 0 && j.app.brandPicture() == nil) && j.app.launcherHostVisible() {
 			still = 0
 			continue
 		}

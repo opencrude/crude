@@ -658,7 +658,12 @@ func (m *App) tabStatus(tab window.Tab) ui.TabStatus {
 	if id == "" {
 		return ui.TabStatus{}
 	}
-	return m.liveAgentState(m.ws.AgentMgr().Node(id)).tabStatus()
+	status := m.liveAgentState(m.ws.AgentMgr().Node(id)).tabStatus()
+	if status.NerdIcon == agentIcon.Nerd {
+		// An agent of an account with a logo shows it. A state sign stays.
+		status.NerdIcon = firstNonempty(m.agentLogo(id), status.NerdIcon)
+	}
+	return status
 }
 
 // agentTabStatus is the tab decoration of one phase, shared with prompt tabs.

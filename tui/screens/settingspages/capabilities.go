@@ -208,11 +208,38 @@ func (m *Model) buildAcquisitionForm() *ui.FormModel {
 		ui.SeparatorFieldState("capability-selection", "What agents may do"), selection, mode,
 		&ui.FieldState{ID: "capability-sources", Label: "Sources and trust", Type: ui.FieldNav, Target: "settings.capability.sources", Columns: []string{"Registries and repositories"}, Description: "Where Skills and MCP search, and which sources are trusted."},
 		ui.SeparatorFieldState("capability-budgets", "Limits"),
-		capabilityIntField("capability-timeout", "Time per install", "seconds", int64(settings.TimeoutSeconds), 0, math.MaxInt64/int64(time.Second), "0 is no limit."),
-		capabilityIntField("capability-download-bytes", "Largest skill", "MiB", settings.MaxDownloadBytes/mebibyte, 0, math.MaxInt64/mebibyte, "With the files in it. 0 is no limit."),
-		capabilityIntField("capability-max-tools", "Tools per request", "max", int64(settings.MaxTools), 0, math.MaxInt, "More tools cost more tokens. 0 is no limit."),
-		capabilityIntField("capability-schema-bytes", "Tool text per request", "KiB", int64(settings.MaxSchemaBytes)/1024, 0, math.MaxInt/1024, "The descriptions of MCP tools in each request. 0 is no limit."),
+		capabilityLimitField("capability-timeout", "Time per install", "seconds", int64(settings.TimeoutSeconds), 0, math.MaxInt64/int64(time.Second), "Leave it empty for no limit."),
+		capabilityLimitField("capability-download-bytes", "Largest skill", "MiB", settings.MaxDownloadBytes/mebibyte, 0, math.MaxInt64/mebibyte, "With the files in it. Leave it empty for no limit."),
+		capabilityLimitField("capability-max-tools", "Tools per request", "max", int64(settings.MaxTools), 0, math.MaxInt, "More tools cost more tokens. Leave it empty for no limit."),
+		capabilityLimitField("capability-schema-bytes", "Tool text per request", "KiB", int64(settings.MaxSchemaBytes)/1024, 0, math.MaxInt/1024, "The descriptions of MCP tools in each request. Leave it empty for no limit."),
 	)
+}
+
+// capabilityLimitField is a number that can be absent: the empty box says that
+// there is no limit, where a bare 0 would say nothing.
+func capabilityLimitField(id, label, unit string, value, minimum, maximum int64, description string) *ui.FieldState {
+	field := capabilityIntField(id, label, unit, value, minimum, maximum, description)
+	if value == 0 {
+		field.Value = ui.StringValue("")
+	}
+	field.Placeholder = "No limit"
+	number := field.Validator
+	field.Validator = func(value ui.FieldValue) []string {
+		if strings.TrimSpace(value.String()) == "" {
+			return nil
+		}
+		return number(value)
+	}
+	return field
+}
+
+// limit reads a limit of the Installs page. An empty box is 0, no limit.
+func (m *Model) limit(id string) (int64, error) {
+	text := strings.TrimSpace(m.value(catAcquisition, id))
+	if text == "" {
+		return 0, nil
+	}
+	return strconv.ParseInt(text, 10, 64)
 }
 
 func capabilityIntField(id, label, unit string, value, minimum, maximum int64, description string) *ui.FieldState {
@@ -235,18 +262,18 @@ func (m *Model) acquisitionFromForm() capability.AcquisitionSettings {
 	}
 	settings.AutomaticSelection = m.value(catAcquisition, "capability-automatic-selection")
 	settings.Mode = m.value(catAcquisition, "capability-acquisition-mode")
-	if value, err := strconv.Atoi(m.value(catAcquisition, "capability-timeout")); err == nil {
-		settings.TimeoutSeconds = value
+	if value, err := m.limit("capability-timeout"); err == nil {
+		settings.TimeoutSeconds = int(value)
 	}
 	// Displayed sizes are rounded; an untouched value keeps its exact bytes.
-	if value, err := strconv.ParseInt(m.value(catAcquisition, "capability-download-bytes"), 10, 64); err == nil && value != settings.MaxDownloadBytes/mebibyte {
+	if value, err := m.limit("capability-download-bytes"); err == nil && value != settings.MaxDownloadBytes/mebibyte {
 		settings.MaxDownloadBytes = value * mebibyte
 	}
-	if value, err := strconv.Atoi(m.value(catAcquisition, "capability-max-tools")); err == nil {
-		settings.MaxTools = value
+	if value, err := m.limit("capability-max-tools"); err == nil {
+		settings.MaxTools = int(value)
 	}
-	if value, err := strconv.Atoi(m.value(catAcquisition, "capability-schema-bytes")); err == nil && value != settings.MaxSchemaBytes/1024 {
-		settings.MaxSchemaBytes = value * 1024
+	if value, err := m.limit("capability-schema-bytes"); err == nil && int(value) != settings.MaxSchemaBytes/1024 {
+		settings.MaxSchemaBytes = int(value) * 1024
 	}
 	return settings
 }

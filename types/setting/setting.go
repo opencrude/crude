@@ -1059,7 +1059,10 @@ type UI struct {
 	UsageAccount                    string `json:"usage_account,omitempty"`
 	// ShowUsageRing shows the plan usage ring around the Errand star. Off
 	// also stops the header's usage reads. It is application-only.
-	ShowUsageRing   *bool `json:"show_usage_ring,omitempty"`
+	ShowUsageRing *bool `json:"show_usage_ring,omitempty"`
+	// ShowAgentRail shows the signed-in agents at the right edge of the window.
+	// It is application-only, as the accounts are.
+	ShowAgentRail   *bool `json:"show_agent_rail,omitempty"`
 	ShowHiddenFiles *bool `json:"show_hidden_files,omitempty"`
 	ShowIcons       *bool `json:"show_icons,omitempty"`
 	UseNerdFont     *bool `json:"use_nerd_font,omitempty"`
@@ -1135,6 +1138,9 @@ func (s UI) CaretMovementOrDefault() string {
 func (s UI) ShowHiddenFilesOrDefault() bool {
 	return s.ShowHiddenFiles == nil || *s.ShowHiddenFiles
 }
+
+// ShowAgentRailOrDefault shows the signed-in agents unless a person hides them.
+func (s UI) ShowAgentRailOrDefault() bool { return s.ShowAgentRail == nil || *s.ShowAgentRail }
 
 // ShowUsageRingOrDefault shows the usage ring unless explicitly turned off.
 func (s UI) ShowUsageRingOrDefault() bool { return s.ShowUsageRing == nil || *s.ShowUsageRing }

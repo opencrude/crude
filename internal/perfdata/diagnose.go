@@ -171,7 +171,7 @@ func blockingFinding(d Data) Finding {
 		}
 	}
 	return Finding{Kind: "blocking", Severity: SeverityCrit, Section: SectionUI,
-		Title:  fmt.Sprintf("%s blocking call(s) on the UI thread", FormatCount(float64(counter.Window))),
+		Title:  "The UI thread waited for " + countCalls(uint64(counter.Window)),
 		Detail: "input waits while they run: " + topLabels(labels, 3)}
 }
 
@@ -319,8 +319,15 @@ func tableFinding(d Data, p Process, name, section, title string) Finding {
 	}
 	return Finding{Kind: name, Severity: sev, Section: section,
 		Title: fmt.Sprintf("%s: %s", title, ShortKey(worst.Key)),
-		Detail: fmt.Sprintf("%s calls, %s average, %s worst", FormatCount(float64(worst.Count)),
+		Detail: fmt.Sprintf("%s, %s average, %s worst", countCalls(worst.Count),
 			FormatMicros(worst.Sum/int64(max(worst.Count, 1))), FormatMicros(worst.Max))}
+}
+
+func countCalls(count uint64) string {
+	if count == 1 {
+		return "1 call"
+	}
+	return FormatCount(float64(count)) + " calls"
 }
 
 // noteFinding surfaces explicit failures (server crashes, start failures)

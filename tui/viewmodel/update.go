@@ -2609,7 +2609,7 @@ func (m *App) forwardNativeWindowContent(fw *wm.FloatingWindow, w *ui.WindowFram
 				x, y := fw.Position()
 				chrome := w.TitleChrome() // + is the first of the buttons
 				rect := ui.Rect{X: x + chrome.ActionX, Y: y + chrome.Row, W: ui.TitleActionWidth, H: 1}
-				return tea.Batch(result.Cmd, m.openMenuFor(rect, m.paneWindowNewTabMenu(group))), result.Handled
+				return tea.Batch(result.Cmd, m.openMenuFor(rect, m.newTabMenu(group))), result.Handled
 			case paneWindowMainTabs:
 				m.moveWindowToMainTabs(group)
 			default:

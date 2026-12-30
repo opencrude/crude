@@ -199,6 +199,22 @@ func (ts *TokenSet) Rebuild(th *theme.Theme) {
 	}
 }
 
+// WindowTokens is the token set of a whole page that stands in a window: its
+// background is the fill of every other window, and its fields are a step
+// lighter than that.
+func WindowTokens(page *TokenSet) *TokenSet {
+	if page == nil || page.theme == nil {
+		return page
+	}
+	th := *page.theme
+	th.Colors.Bg = th.Colors.PopupBg
+	ts := NewTokenSet(&th)
+	fill, ink := ts.Color(ColorPopupBg), ts.Color(ColorFg)
+	ts.colors[ColorPopupSubtleBg] = fill.Blend(ink, .07)
+	ts.colors[ColorHover] = fill.Blend(ink, .11)
+	return ts
+}
+
 // Color returns a resolved cell color for the semantic role.
 func (ts *TokenSet) Color(role SemanticColor) cell.Color {
 	if ts == nil {
@@ -426,11 +442,11 @@ func (ts *TokenSet) ListRowColors(st ControlState) (fg, bg cell.Color) {
 	return fg, bg
 }
 
-// ResourceLabel marks an open destination without an icon. Keep the
-// contrasting ink of a focused control when it already has a focus fill.
+// ResourceLabel marks an open destination without an icon: its name is bold.
+// Keep the contrasting ink of a focused control when it has a focus fill.
 func (ts *TokenSet) ResourceLabel(ink cell.Color, focused bool) (cell.Color, cell.Attrs) {
 	if !focused {
-		ink = ts.Color(ColorAccent)
+		ink = ts.Color(ColorFg)
 	}
 	return ink, cell.AttrBold
 }
@@ -519,6 +535,15 @@ func (ts *TokenSet) TextSelectionColors(fg cell.Color) (cell.Color, cell.Color) 
 
 // NerdFont reports the resolved font mode, independent of file icon visibility.
 func (ts *TokenSet) NerdFont() bool { return ts != nil && ts.lastNerdFont }
+
+// AgentLogo returns the logo of a provider or an agent program, two cells wide,
+// or "" when the terminal cannot draw it.
+func (ts *TokenSet) AgentLogo(name string) string {
+	if !ts.CrudeFont() {
+		return ""
+	}
+	return fileicons.AgentLogo(name)
+}
 
 // CrudeFont reports whether the terminal draws Crude RTL's own symbols.
 func (ts *TokenSet) CrudeFont() bool { return ts != nil && ts.crudeFont }

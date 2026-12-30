@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -68,8 +69,8 @@ func TestRepositoriesTabTargetsExactRootAndMarksOpenRepository(t *testing.T) {
 	if buf.Get(list.X, list.Y).Content == panel.tokens.Glyphs().FocusEdge || buf.Get(list.X, list.Y+1).Content == panel.tokens.Glyphs().FocusEdge || buf.Get(list.X+1, list.Y+1).Char != 'p' {
 		t.Fatal("repository padding or names are misaligned")
 	}
-	if name := buf.Get(list.X+1, list.Y); name.Char != 'p' || list.X+1 != filter.X || name.FG != panel.tokens.Color(ui.ColorAccent) {
-		t.Fatalf("open repository name = %q at column %d in %v, want accent at the filter column %d", name.Char, list.X+1, name.FG, filter.X)
+	if name := buf.Get(list.X+1, list.Y); name.Char != 'p' || list.X+1 != filter.X || !name.Attr.Has(cell.AttrBold) {
+		t.Fatalf("open repository name = %q at column %d with %v, want bold at the filter column %d", name.Char, list.X+1, name.Attr, filter.X)
 	}
 	if !host.Focus(RepositoryListID) {
 		t.Fatal("the repository list is not focusable")

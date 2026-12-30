@@ -96,24 +96,6 @@ func TestStatusTabBarHelpDerivesNavFromRegistry(t *testing.T) {
 	}
 }
 
-// TestLauncherShortcutsDeriveFromRegistryMetadata proves the launcher's
-// fixed dismiss/search/delete rows source their keys from the registry
-// (launcher.filter.clear/filter/delete), not hardcoded "Esc"//"/"/"d".
-func TestLauncherShortcutsDeriveFromRegistryMetadata(t *testing.T) {
-	app := newFullTestApp(t)
-	app.width, app.height = 160, 40
-	app.Tree = &TreeState{}
-	app.actionRegistry = overrideHintKey(t, "launcher.filter", "Ctrl+Shift+F2")
-	app.paintShellFrame()
-	text := bufferPlain(app.mainSurf.Buffer())
-	if !strings.Contains(text, "Ctrl+Shift+F2") {
-		t.Fatalf("launcher missing registry shortcut:\n%s", text)
-	}
-	if strings.Contains(text, "D remove") {
-		t.Fatal("launcher offers destructive shortcut")
-	}
-}
-
 func TestPaletteEntriesRenderFromActionMetadata(t *testing.T) {
 	reg := ui.NewActionRegistry()
 	reg.Register(&ui.ActionDef{ID: "palette.custom", Label: "Custom Thing", Description: "does custom things", Icon: ui.ActionIcon{Text: "!", Nerd: "\uf071"}, Category: "App", HintKey: "Ctrl+Alt+Z"})

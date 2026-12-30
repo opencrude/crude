@@ -118,6 +118,9 @@ func (m *Model) syncUpdatesScope() {
 	if field := m.fieldAt(catUI, fieldAgentStopConfirm); field != nil {
 		*field = *m.agentStopField(m.layerBase.UI)
 	}
+	if field := m.fieldAt(catAppearance, fieldAgentRail); field != nil {
+		*field = *m.agentRailField(m.layerBase.UI)
+	}
 	if field := m.fieldAt(catAppearance, fieldUsageRing); field != nil {
 		*field = *m.usageRingField(m.layerBase.UI)
 	}
@@ -142,6 +145,7 @@ func (m *Model) syncUpdatesScope() {
 		baseline.UI.ModelSwitchContext = m.layerBase.UI.ModelSwitchContext
 		baseline.UI.SkipAgentStopConfirmation = m.layerBase.UI.SkipAgentStopConfirmation
 		baseline.UI.ShowUsageRing = m.layerBase.UI.ShowUsageRing
+		baseline.UI.ShowAgentRail = m.layerBase.UI.ShowAgentRail
 		baseline.UI.SkipLFSTrackConfirmation = m.layerBase.UI.SkipLFSTrackConfirmation
 		baseline.UI.SkipWorkspaceSwitchConfirmation = m.layerBase.UI.SkipWorkspaceSwitchConfirmation
 		m.preferencesBase, _ = json.Marshal(baseline)

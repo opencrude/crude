@@ -45,6 +45,12 @@ func (b *RailButton) SetDisplay(icon string, active, open bool) {
 // its icon on the last row and takes the clicks of the row above it.
 func (b *RailButton) SetIconRow(row int) { b.iconRow = row }
 
+// Tooltip names the button, which shows no word (TooltipSource).
+func (b *RailButton) Tooltip() (string, Rect, bool) {
+	r := b.Bounds()
+	return b.label, Rect{W: r.W, H: r.H}, !r.Empty()
+}
+
 // Paint draws the icon.
 func (b *RailButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext) {
 	r := b.Bounds()
@@ -67,5 +73,8 @@ func (b *RailButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		FillRect(buf, x, y, Rect{W: r.W, H: 1}, cell.BlankCell(bg))
 	}
 	column := min(RailIconColumn, max(0, r.W/2))
+	if logo := rendering.VisibleWidth(b.icon); logo > 1 {
+		column = max(0, (r.W-logo+1)/2)
+	}
 	buf.WriteString(x+column, y, rendering.TruncateVisual(b.icon, r.W-column, ""), fg, bg, attr)
 }

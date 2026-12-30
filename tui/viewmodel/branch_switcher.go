@@ -42,7 +42,7 @@ func (m *App) openBranchSwitcher() tea.Cmd {
 	if refs {
 		add("", true, []ui.ContextMenuItem{
 			m.withMenuIcon(ui.AddIcon, ui.ContextMenuItem{Label: "New branch…", Action: func() { m.openGitNewBranch(target, snapshot.Head, snapshot.Branch) }}),
-			{Label: "Check out tag or revision…", Action: func() { m.promptRevisionCheckout(target) }},
+			m.withMenuIcon(ui.TagIcon, ui.ContextMenuItem{Label: "Check out tag or revision…", Action: func() { m.promptRevisionCheckout(target) }}),
 		})
 	}
 	st.Sections = append(st.Sections, m.branchSections(snapshot.Branches, true, func(branch gitrepo.BranchSummary) ui.ContextMenuItem { return m.branchSwitchRow(snapshot, branch) })...)
@@ -57,13 +57,13 @@ func (m *App) openBranchSwitcher() tea.Cmd {
 		if item, ok := m.gitCommonBranchesItem(); ok {
 			more = append(more, item)
 		}
-		more = append(more, ui.ContextMenuItem{Label: "All repositories", Detail: "Alt+R", Action: func() {
+		more = append(more, m.withMenuIcon(ui.FolderIcon, ui.ContextMenuItem{Label: "All repositories", Detail: "Alt+R", Action: func() {
 			m.startSourceControlMutation(m.openGitPanel(gitpanel.ModeRepositories))
-		}})
+		}}))
 	}
 	add("", false, append(more,
-		ui.ContextMenuItem{Label: "Review all changes", Action: func() { m.startSourceControlMutation(m.openGitReview("", "")) }},
-		ui.ContextMenuItem{Label: "Open Git panel", Detail: "Ctrl+Alt+G", Action: func() { m.startSourceControlMutation(m.openGitPanel(gitpanel.ModeChanges)) }},
+		m.withMenuIcon(ui.CompareIcon, ui.ContextMenuItem{Label: "Review all changes", Action: func() { m.startSourceControlMutation(m.openGitReview("", "")) }}),
+		m.withMenuIcon(ui.BranchIcon, ui.ContextMenuItem{Label: "Open Git panel", Detail: "Ctrl+Alt+G", Action: func() { m.startSourceControlMutation(m.openGitPanel(gitpanel.ModeChanges)) }}),
 	))
 	return m.openMenuFor(m.headerActionRect("git-branch"), st)
 }
@@ -112,7 +112,7 @@ func (m *App) gitCommonBranchesItem() (ui.ContextMenuItem, bool) {
 	}
 	owner, seq := m.workspaces.switchGen.Load(), m.git.repositoryGen
 	catalog := m.git.repositoryCatalog.rows
-	return ui.ContextMenuItem{Label: "Common branches…", Action: func() {
+	return m.withMenuIcon(ui.BranchIcon, ui.ContextMenuItem{Label: "Common branches…", Action: func() {
 		if owner != m.workspaces.switchGen.Load() || seq != m.git.repositoryGen {
 			return
 		}
@@ -123,7 +123,7 @@ func (m *App) gitCommonBranchesItem() (ui.ContextMenuItem, bool) {
 			rows = append(rows, gitGroupRow{root: repo.Root, label: m.gitGroupRootLabel(repo.Root)})
 		}
 		m.readGitCommonBranches(port, target, rows)
-	}}, true
+	}}), true
 }
 
 // gitRepositorySwitchItems lists the known repositories, the open one first

@@ -16,15 +16,14 @@ import (
 // one source of truth.
 type FormField struct {
 	Base
-	model        *FormModel
-	field        *FieldState
-	section      []*FieldState
-	sectionCount int
-	tokens       *TokenSet
-	control      *TextField
-	area         *TextArea
-	grid         *KeyValueGrid
-	labelW       int
+	model   *FormModel
+	field   *FieldState
+	section []*FieldState
+	tokens  *TokenSet
+	control *TextField
+	area    *TextArea
+	grid    *KeyValueGrid
+	labelW  int
 
 	selectOpen      bool
 	selectList      *List
@@ -985,7 +984,7 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 		} else if hoveredRow {
 			state = StateHovered
 		}
-		row := DisclosureRow{W: r.W, H: 1, Label: ff.field.Label, Expanded: ff.field.Expanded, Count: ff.sectionCount}
+		row := DisclosureRow{W: r.W, H: 1, Label: ff.field.Label, Expanded: ff.field.Expanded}
 		row.Paint(buf, x, y, ff.tokens, state)
 		// Notes start under the title, which starts at the field's edge.
 		ff.notes(r.W, func(i int, text string, role SemanticColor) {

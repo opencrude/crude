@@ -102,7 +102,7 @@ func TestWorkspaceActivityPaintsSharedViewsAndDoesNotMoveBrowseSelection(t *test
 	if got := line(side, 1); !strings.HasSuffix(got, "2A 1T 3U") {
 		t.Fatalf("sidebar did not right-align exact positive counts: %q", got)
 	}
-	if home.Empty() || !strings.HasSuffix(line(home, 0), "2A 1T 3U") {
+	if home.Empty() || !strings.HasSuffix(line(home, 0), "2 agents · 1 terminal") {
 		t.Fatalf("Home did not paint the same activity: %+v %q", home, line(home, 0))
 	}
 	if got := line(side, 2); !strings.Contains(got, "~/deep/Project") || strings.Contains(got, "/srv/user") {
@@ -116,7 +116,7 @@ func TestWorkspaceActivityPaintsSharedViewsAndDoesNotMoveBrowseSelection(t *test
 		t.Fatalf("unobserved cold workspace claimed zero or activity: %q", line(side, 5))
 	}
 	app.Update(tea.MouseMotionMsg{X: side.X + 3, Y: side.Y + 2})
-	if tip := app.tooltip.pending; tip == nil || !strings.Contains(tip.text, peer) ||
+	if tip := app.tooltip.pending; tip == nil || !strings.Contains(tip.text, "~/deep/Project") ||
 		!strings.Contains(tip.text, "Open terminals: 1") || !strings.Contains(tip.text, "Unsaved documents: 3") {
 		t.Fatalf("hover omitted full path or count meanings: %+v", tip)
 	}

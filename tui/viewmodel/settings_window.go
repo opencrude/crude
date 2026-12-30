@@ -21,7 +21,28 @@ type settingsWindow struct {
 	scope   *settingsui.ScopeSwitch
 	// Rebuild rows only when the category projection or selection changes.
 	source   *settingsui.Model
+	tokens   *ui.TokenSet
+	page     tokenIdentity // the tokens of the shell that tokens come from
 	selected settingsui.Page
+}
+
+type tokenIdentity struct {
+	set     *ui.TokenSet
+	version uint64
+}
+
+// settingsTokens are the tokens of the Settings pages of a group: those of a
+// window in the Settings window, and those of the shell in a tab.
+func (m *App) settingsTokens(group window.GroupID) *ui.TokenSet {
+	shell := m.rootHost.Tokens()
+	if !m.isSettingsWindow(group) {
+		return shell
+	}
+	w := &m.settings.window
+	if now := (tokenIdentity{shell, shell.Version}); w.tokens == nil || w.page != now {
+		w.tokens, w.page = ui.WindowTokens(shell), now
+	}
+	return w.tokens
 }
 
 const (
@@ -105,7 +126,7 @@ func (m *App) addSettingsWindowControls(g *mainPaneGroup, body ui.Rect, selected
 	if compact && !w.browse {
 		return body
 	}
-	tokens := m.rootHost.Tokens()
+	tokens := m.settingsTokens(w.group)
 	if w.nav == nil {
 		w.scope = settingsui.NewScopeSwitch(windowScopeID, tokens)
 		w.nav = activitylist.NewNavigator(m.Theme, windowNavID)

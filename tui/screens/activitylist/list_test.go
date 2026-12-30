@@ -627,7 +627,7 @@ func TestActiveResourceIsIndependentOfKeyboardCursorAndCommands(t *testing.T) {
 	// Refresh and ordering changes preserve identity, not a selected row index.
 	s.SetItems([]ui.ListItem{items[0], items[2], items[1]})
 	buf = paintFrame(host, testW, testH)
-	if selected, _ := s.SelectedItem(); selected.ID != "other" || buf.Get(2, listTop+3).BG != s.tokens.Color(ui.ColorSelection) || buf.Get(0, listTop+3).Content == s.tokens.Glyphs().FocusEdge || buf.Get(1, listTop+3).FG != s.tokens.Color(ui.ColorAccent) || !buf.Get(1, listTop+3).Attr.Has(cell.AttrBold) {
+	if selected, _ := s.SelectedItem(); selected.ID != "other" || buf.Get(2, listTop+3).BG != s.tokens.Color(ui.ColorSelection) || buf.Get(0, listTop+3).Content == s.tokens.Glyphs().FocusEdge || buf.Get(1, listTop+3).FG != s.tokens.Color(ui.ColorFg) || !buf.Get(1, listTop+3).Attr.Has(cell.AttrBold) {
 		t.Fatal("refresh changed browsing/current-resource identity")
 	}
 	// Hover is transient and never overwrites the committed resource flag.

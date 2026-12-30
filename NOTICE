@@ -54,3 +54,7 @@ github.com/klippa-app/go-pdfium. PDFium and its third-party libraries keep
 their licenses: tui/pdfdoc/NOTICE (licenses/PDF-ENGINE-NOTICES in releases).
 DejaVu fonts supplied by github.com/go-fonts/dejavu retain the notices in
 assets/fonts/LICENSE-DejaVu.
+The agent logos in Crude RTL (scripts/agent_logos/) come from Lobe Icons 1.107.0
+under the MIT License (assets/fonts/LICENSE-Lobe-Icons) and from the registry of
+the Agent Client Protocol. Each logo is a trademark of its owner. Crude shows it
+only to name that agent or provider.

@@ -341,11 +341,6 @@ func (f *Form) rebuild() {
 		}
 		ff := NewBoundFormField(NewID(f.ID(), field.ID), f.model, field, f.tokens)
 		ff.section = children
-		for _, child := range children {
-			if child.Type != FieldSeparator && child.Type != FieldSpacer {
-				ff.sectionCount++
-			}
-		}
 		f.fields = append(f.fields, ff)
 	}
 	f.focused = -1
@@ -358,30 +353,27 @@ func (f *Form) rebuild() {
 	if f.focused < 0 {
 		f.FocusFirst()
 	}
+	for _, field := range f.fields {
+		f.dress(field)
+	}
+}
+
+// dress gives a new control the choices of its form.
+func (f *Form) dress(field *FormField) {
 	if f.surfaceSet {
-		for _, field := range f.fields {
-			field.SetSurfaceBackground(f.surfaceRole)
-		}
+		field.SetSurfaceBackground(f.surfaceRole)
 	}
 	if f.compact {
-		for _, field := range f.fields {
-			field.SetCompact(true)
-		}
+		field.SetCompact(true)
 	}
 	if f.hideDescriptions {
-		for _, field := range f.fields {
-			field.SetHideDescription(true)
-		}
+		field.SetHideDescription(true)
 	}
 	if f.hideModified {
-		for _, field := range f.fields {
-			field.hideModified = true
-		}
+		field.hideModified = true
 	}
 	if f.fillWidth {
-		for _, field := range f.fields {
-			field.SetFillWidth(true)
-		}
+		field.SetFillWidth(true)
 	}
 }
 

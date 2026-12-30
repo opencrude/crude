@@ -36,23 +36,22 @@ import (
 // Status detail lives in the workspace dock; the old modal overview was
 // intentionally removed so there is one retained projection and one focus path.
 
-// statusHeaderNavSegments are Go Back / Go Forward, like an IDE title bar.
-// Settings exposes only available actions. Other tabs keep their fixed pair.
+// statusHeaderNavSegments are Go Back / Go Forward, like an IDE title bar. The
+// pair is always there, so nothing in the header moves. One that has no place
+// to go is quiet. Settings has its own order of pages, so there a quiet one is
+// no button either.
 func (m *App) statusHeaderNavSegments() []shellheader.Segment {
-	if m.settingsWindowActive() {
-		return nil // the window owns its Back button
-	}
-	settings := m.activeSettingsPage() != nil
-	nav := make([]shellheader.Segment, 0, 2)
-	for _, action := range []shellheader.Segment{{Text: "←", Action: "nav.back"}, {Text: "→", Action: "nav.forward"}} {
-		if m.canNavigate(action.Action == "nav.back") {
-			action.Role = ui.ColorFg
-		} else if settings {
-			continue
-		} else {
-			action.Role = ui.ColorMuted
+	window := m.settingsWindowActive() // it owns its Back button
+	settings := window || m.activeSettingsPage() != nil
+	nav := []shellheader.Segment{{Text: "←", Action: "nav.back"}, {Text: "→", Action: "nav.forward"}}
+	for i := range nav {
+		nav[i].Role = ui.ColorFg
+		if window || !m.canNavigate(nav[i].Action == "nav.back") {
+			nav[i].Role = ui.ColorMuted
+			if settings {
+				nav[i].Action = ""
+			}
 		}
-		nav = append(nav, action)
 	}
 	return nav
 }

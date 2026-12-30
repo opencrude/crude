@@ -338,7 +338,8 @@ printf '%s\\n' 'crude {reported or version} (0123456789abcdef0123456789abcdef012
                                 "env", "-u", "XDG_CACHE_HOME", "CRUDE_LAUNCHER=window", str(self.dest), "--", selected])
         config = self.window_config.read_text()
         for required in ("font-family = JetBrainsMono NF", "font-family = Crude RTL",
-                         "U+FE70-U+FEFC=Crude RTL", "U+10C000-U+10C2E4=Crude RTL", "font-feature = -rlig",
+                         "U+FE70-U+FEFC=Crude RTL", "U+10C000-U+10C2E4=Crude RTL", "U+10D000-U+10D0FF=Crude RTL",
+                         "font-feature = -rlig",
                          "window-theme = system", "window-decoration = server", "maximize = true", "keybind = clear",
                          "mouse-shift-capture = always", "gtk-horizontal-tab-scroll = false",
                          "keybind = ctrl+equal=increase_font_size:1",

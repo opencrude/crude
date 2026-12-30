@@ -33,14 +33,17 @@ type brand struct {
 	ui.Base
 	owner     *Screen
 	picture   *ui.Picture
+	room      int // columns of a picture that a worker still draws
 	placement tea.ImagePlacement
 }
 
-// SetBrand gives the page the icon in the size of the name, or nil while the
-// terminal has none. It reports a change.
-func (s *Screen) SetBrand(picture *ui.Picture) bool {
-	changed := s.home.brand.picture != picture
-	s.home.brand.picture = picture
+// SetBrand gives the page the icon in the size of the name. While a worker still
+// draws it, the picture is nil and the page keeps room columns for it, so the
+// name does not move when it comes. It reports a change.
+func (s *Screen) SetBrand(picture *ui.Picture, room int) bool {
+	b := s.home.brand
+	changed := b.picture != picture || b.room != room
+	b.picture, b.room = picture, room
 	return changed
 }
 
@@ -70,6 +73,11 @@ func (b *brand) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) 
 	} else {
 		icon = nil
 	}
+	room := 0
+	if b.picture == nil && b.room > 0 && width+b.room+brandGap <= r.W {
+		room = b.room + brandGap
+		width += room
+	}
 	x, y := ox+r.X+max(0, (r.W-width)/2), oy+r.Y
 	if icon != nil {
 		for row := range icon.Rows {
@@ -78,6 +86,7 @@ func (b *brand) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) 
 		b.placement = ctx.Images.Placement(icon)
 		x += icon.Cols + brandGap
 	}
+	x += room
 	// The name goes from a light to the full accent, as the icon does.
 	accent := t.Color(ui.ColorAccent)
 	light := accent.Blend(t.Color(ui.ColorFg), .45)

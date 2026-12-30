@@ -22,7 +22,7 @@ func TestSettingsBackFollowsParentsNotVisits(t *testing.T) {
 		wsOf(app).SetAppDefaults(cfg)
 		app.openSettingsPage(settingsui.PageAccounts, "")
 		app.Update(size)
-		if nav := app.statusHeaderNavSegments(); len(nav) != 0 {
+		if nav := app.statusHeaderNavSegments(); len(nav) != 2 || nav[0].Action != "" || nav[1].Action != "" {
 			t.Fatalf("root shows unavailable navigation: %+v", nav)
 		}
 		page, _ := app.openSettingsPage(settingsui.PageAgents, "role/memory")
@@ -30,7 +30,7 @@ func TestSettingsBackFollowsParentsNotVisits(t *testing.T) {
 		page.ShowAgent("role/crafter")
 		app.markSettingsChanged(page)
 		app.Update(size)
-		if nav := app.statusHeaderNavSegments(); windowed && len(nav) != 0 || !windowed && (len(nav) != 1 || nav[0].Action != "nav.back") {
+		if nav := app.statusHeaderNavSegments(); len(nav) != 2 || nav[1].Action != "" || (nav[0].Action == "nav.back") == windowed {
 			t.Fatalf("window=%v: incorrect shell navigation: %+v", windowed, nav)
 		}
 		app.Update(tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModAlt})

@@ -31,6 +31,9 @@ const frameGapWidth = 100
 // frameGap is the column of the frame at the right edge of the window. The
 // other gaps are the dividers and the rows of rules that a shell always has.
 func (m *App) frameGap() int {
+	if rail := m.agentRailWidth(); rail > 0 {
+		return rail
+	}
 	if m.framed() && m.width >= frameGapWidth {
 		return 1
 	}
@@ -75,7 +78,9 @@ func (m *App) paintFrame(buf *surface.CellBuffer) {
 		p.gap(side.X+side.W-1, side.Y, side.H)
 		side.W--
 	}
-	if m.frameGap() > 0 {
+	if rail := slot(shellAgentRailSlot); !rail.Empty() {
+		p.fill(rail)
+	} else if m.frameGap() > 0 {
 		p.gap(header.X+header.W-1, top+1, bottom-top-1)
 	}
 	// The rules above and below the panels, and the parts of them that an

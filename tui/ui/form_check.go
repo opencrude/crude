@@ -56,10 +56,8 @@ func (f *Form) fitTracks(width int) {
 		}
 		// Only this control is new: a list that is open elsewhere stays open.
 		control := NewBoundFormField(field.ID(), f.model, state, f.tokens)
-		control.section, control.sectionCount = field.section, field.sectionCount
-		if f.surfaceSet {
-			control.SetSurfaceBackground(f.surfaceRole)
-		}
+		control.section = field.section
+		f.dress(control)
 		f.fields[i] = control
 	}
 }

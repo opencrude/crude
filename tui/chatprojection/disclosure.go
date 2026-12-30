@@ -290,7 +290,7 @@ func (r *Renderer) ToggleLastDisclosure() {
 
 // hasDisclosure reports whether the message renders a toggle affordance.
 func (r *Renderer) hasDisclosure(msg *conversation.ChatMessage) bool {
-	if msg == nil {
+	if msg == nil || deniedByPerson(*msg) {
 		return false
 	}
 	if thought, ok := r.thinkingOriginal[msg.InternalID]; ok {

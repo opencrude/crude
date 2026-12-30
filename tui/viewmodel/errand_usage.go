@@ -53,6 +53,7 @@ type headerUsageResult struct {
 }
 
 func (m *App) resetHeaderUsage() {
+	m.activity.agents.known = false
 	for _, a := range m.errand.usage.accounts {
 		if a.cancel != nil {
 			a.cancel()
@@ -71,6 +72,7 @@ func (m *App) loadHeaderUsage() {
 }
 
 func (m *App) syncHeaderUsage() {
+	m.activity.agents.known = false
 	u := &m.errand.usage
 	cfg := m.ws.AppDefaults()
 	if !cfg.UI.ShowUsageRingOrDefault() {
@@ -232,6 +234,7 @@ func (m *App) showHeaderUsage(a *usageAccount, usage accounting.PlanUsage, faile
 		m.errand.usage.next = a.next
 	}
 	a.remaining, a.detail = usageSummary(usage, failed)
+	m.activity.agents.known = false
 	m.refreshUsageMenu()
 	m.forceFrame()
 }

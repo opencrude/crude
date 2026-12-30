@@ -243,6 +243,7 @@ func (m *App) configureShell() {
 	m.syncPaneWindows()
 	m.syncDrawer()
 	m.syncFind()
+	m.syncAgentRail()
 	lay := m.computeContentLayout()
 	m.panes.layout.configureMessages()
 	frame := m.frameInsets()
@@ -283,6 +284,8 @@ func (m *App) configureShell() {
 
 	m.shell.SetScreen(shellMainPanesSlot, m.panes.layout)
 	m.shell.setSlot(shellMainPanesSlot, !m.panes.layout.Bounds().Empty(), m.panes.layout.Bounds())
+	railW := m.agentRailWidth()
+	m.shell.setSlot(shellAgentRailSlot, railW > 0, ui.Rect{X: m.width - frame.Right - railW, Y: m.shellTopRow(), W: railW, H: sidebarH})
 	m.shell.setSlot(shellTermDockSlot, !lay.TermDockRect.Empty(), lay.TermDockRect)
 	if m.terminals.dock != nil && !lay.TermDockRect.Empty() {
 		m.terminals.dock.SetFocused(m.terminals.dockFocused)
@@ -722,7 +725,7 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		if owner != nil && owner.Incognito {
 			title, hint = "Incognito chat", "This chat clears when you disconnect."
 		}
-		screen.SetEmptyState(title, hint)
+		screen.SetEmptyState(title, hint, m.agentLogo(agentID))
 	}
 	chatH := rect.H - shellchat.ActivityRows(rect.H)
 
@@ -822,7 +825,7 @@ func (m *App) configureLauncherScreen() {
 	if changed || starting {
 		m.rootHost.MarkLayout()
 	}
-	if m.launcher.screen.BrandShown() && m.launcher.screen.SetBrand(m.brandPicture()) {
+	if m.launcher.screen.BrandShown() && m.launcher.screen.SetBrand(m.brandPicture(), m.brandRoom()) {
 		m.rootHost.MarkComponentPaint(m.launcher.screen.ID())
 	}
 	if m.launcher.screen.SetAnimation(m.SpinFrame, time.Since(m.LastInteractionTime).Seconds()) || starting {

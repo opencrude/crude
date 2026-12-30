@@ -21,6 +21,8 @@ type newAgentRequest struct {
 	// role roots the session in a built-in role or "profile/<name>", as the
 	// session settings' Default agent does. Empty uses this window's choice.
 	role string
+	// account starts the agent on one signed-in account.
+	account string
 	// incognito turns Incognito on before the agent appears, so a first
 	// prompt can never reach the saved history.
 	incognito bool
@@ -55,6 +57,9 @@ func newAgentSession(owner shellport.Workspace, r newAgentRequest) *workspace.Ne
 		}
 		return service.NewIncognitoSession(r.role)
 	}
+	if r.account != "" {
+		return owner.NewAccountSession(r.account)
+	}
 	if r.role != "" {
 		return owner.NewAgentSessionAs(r.role)
 	}
@@ -88,10 +93,41 @@ func (m *App) newAgentItems(group window.GroupID) []ui.ContextMenuItem {
 	}
 	_, private := m.ws.(shellport.IncognitoSessions)
 	return []ui.ContextMenuItem{
-		{Label: "New agent", Detail: m.menuShortcut("pane.new-session"), Action: start(newAgentRequest{})},
-		{Label: "New incognito agent", Disabled: !private, Action: start(newAgentRequest{incognito: true})},
-		{Label: "New agent with", Submenu: m.newAgentWithMenu(group)},
+		m.withMenuIcon(agentIcon, ui.ContextMenuItem{Label: "New agent", Detail: m.menuShortcut("pane.new-session"), Action: start(newAgentRequest{})}),
+		m.withMenuIcon(ui.ActionIcon{Nerd: ui.IncognitoIcon.Nerd}, ui.ContextMenuItem{Label: "New incognito agent", Disabled: !private, Action: start(newAgentRequest{incognito: true})}),
+		m.withMenuIcon(ui.PersonIcon, ui.ContextMenuItem{Label: "New agent with", Submenu: m.newAgentWithMenu(group)}),
 	}
+}
+
+// agentIcon is the icon of an agent, as on the navigation rail.
+var agentIcon = ui.ActionIcon{Nerd: activityAgents.Icon(true)}
+
+// newTabMenu lists what a new tab of group can hold: an agent, with an account
+// of the person's choice, a terminal or a file. The tab bar, a window and the
+// start page open the same menu.
+func (m *App) newTabMenu(group window.GroupID) *ui.ContextMenuState {
+	fence := m.agentMenuFence(group)
+	restore := m.withMenuIcon(ui.HistoryIcon, m.restoreAgentItem(group))
+	menu := &ui.ContextMenuState{Title: "New tab", SearchPlaceholder: "Find an agent or an action", Sections: []ui.ContextMenuSection{
+		{Searchable: true, Items: append(m.newAgentItems(group), restore)},
+	}}
+	if accounts := m.accountAgentItems(group); len(accounts) > 0 {
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "New agent on", Searchable: true, Items: accounts})
+	}
+	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Searchable: true, Items: []ui.ContextMenuItem{
+		m.withMenuIcon(ui.ActionIcon{Nerd: ui.TerminalIcon.Nerd}, ui.ContextMenuItem{Label: "New terminal", Detail: m.menuShortcut("terminal.new"), Action: fence(func() { m.runDetachedAsyncCmd(m.openNewTerminal()) })}),
+		m.withMenuIcon(ui.ActionIcon{Nerd: "\uf15b"}, ui.ContextMenuItem{Label: "New file", Action: fence(func() { m.runDetachedAsyncCmd(m.createPaneUntitled(m.targetGroup(group))) })}),
+		m.withMenuIcon(ui.ActionIcon{Nerd: "\uf07c"}, ui.ContextMenuItem{Label: "Open file…", Detail: m.menuShortcut("pane.open-file"), Action: fence(func() { m.openPaneFilePicker(m.targetGroup(group)) })}),
+	}})
+	return menu
+}
+
+// targetGroup is group, or the focused pane when a menu names none.
+func (m *App) targetGroup(group window.GroupID) window.GroupID {
+	if group == 0 {
+		return m.Win.ActiveGroup()
+	}
+	return group
 }
 
 // newAgentWithMenu lists the roles and profiles that can lead a new session:

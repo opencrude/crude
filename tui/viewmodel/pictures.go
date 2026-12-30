@@ -287,6 +287,16 @@ func (m *App) brandPicture() *ui.Picture {
 	return m.artPicture(&m.images.pictures.brandKey, "brand", assets.IconSVG, launcher.BrandRows)
 }
 
+// brandRoom is the width of the icon in cells, or 0 in a terminal without
+// pictures: the drawing is as wide as it is high.
+func (m *App) brandRoom() int {
+	graphics := m.images.pictures.drawn.graphics
+	if graphics.Protocol == tea.ImageNone || graphics.CellWidth <= 0 {
+		return 0
+	}
+	return (launcher.BrandRows*graphics.CellHeight + graphics.CellWidth - 1) / graphics.CellWidth
+}
+
 // artPicture is a drawing of Crude itself in the height of rows, or nil while a
 // worker draws it and in a terminal that shows no pictures. key keeps the name
 // of the drawing for the current theme and terminal.

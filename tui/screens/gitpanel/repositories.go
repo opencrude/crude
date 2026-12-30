@@ -501,7 +501,7 @@ type repositoryColumns struct {
 func (tab *repositoryTab) columns(width int) repositoryColumns {
 	const gap = repositoryColumnGap
 	var cols repositoryColumns
-	x, end := 1, width
+	x, end := 1, width-1
 	if end-x <= 0 {
 		return cols
 	}

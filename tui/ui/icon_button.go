@@ -73,9 +73,7 @@ func (b *IconButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		return
 	}
 	fg, bg, attr := b.tokens.Color(ColorMuted), b.tokens.Color(ColorBg), cell.Attrs(0)
-	if b.inline {
-		fg = b.tokens.Color(ColorAccent)
-	} else if b.tabAction {
+	if b.tabAction && !b.inline {
 		attr = cell.AttrBold
 	}
 	switch ResolveControlState(b.disabled, ctx.Focused, b.selected, false, ctx.Hovered) {
@@ -227,6 +225,10 @@ var (
 	// nf-fa-cloud).
 	TagIcon   = ActionIcon{Nerd: "\uf02b"}
 	CloudIcon = ActionIcon{Nerd: "\uf0c2"}
+	// FolderIcon is a folder on the disk (nf-fa-folder).
+	FolderIcon = ActionIcon{Nerd: "\uf07b"}
+	// HideIcon takes something off the screen (nf-fa-eye_slash).
+	HideIcon = ActionIcon{Nerd: "\uf070"}
 	// PersonIcon shows who wrote something (nf-fa-user).
 	PersonIcon = ActionIcon{Nerd: "\uf007"}
 )

@@ -388,7 +388,7 @@ func (t *TextField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pai
 			phFG = t.tokens.Color(ColorMuted)
 		}
 		buf.WriteString(x, y, rendering.TruncateVisual(ph, cw, ""), phFG, bg, 0)
-		if ctx.Caret() && !t.disabled && t.cursor.Visible(ctx.Frame) {
+		if ctx.Caret() && t.TextEditable() && t.cursor.Visible(ctx.Frame) {
 			PaintBlockCursor(buf, x, y, cursorFG, bg)
 		}
 		return
@@ -426,7 +426,7 @@ func (t *TextField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pai
 		col += width
 		pos += clusterLen
 	}
-	if ctx.Caret() && !t.disabled && t.cursor.Visible(ctx.Frame) {
+	if ctx.Caret() && t.TextEditable() && t.cursor.Visible(ctx.Frame) {
 		cur := min(t.edit.Cursor(), len(runes))
 		cx := rendering.VisibleWidth(string(runes[t.viewStart:cur]))
 		if cx >= 0 && cx < cw {

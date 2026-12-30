@@ -25,6 +25,9 @@ percent. A terminal draws one glyph per cell, so each state is three glyphs
 (left, middle, right) that join at the cell edges. Crude paints them only
 when it knows that the terminal uses this font (tui/fileicons).
 
+The logos of the agents and services that a person can sign in to are there
+too, from the drawings in scripts/agent_logos. Each one is two cells wide.
+
 Usage:
     uv run scripts/build_rtl_font.py [--source dejavu.zip] [--vazir-source vazir.zip]
 
@@ -49,6 +52,7 @@ from fontTools.pens.cu2quPen import Cu2QuPen
 from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.svgLib.path import SVGPath
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 
@@ -63,7 +67,7 @@ VAZIR_DIR = "vazir-code-font-1.1.2/"
 VAZIR_FACE = "dist/Without-Latin/Vazir-Code-Hack-WOL.ttf"
 DESCRIPTION = "Build Crude RTL, the right-to-left fallback font of Crude's terminal window."
 FAMILY = "Crude RTL"
-REVISION = 5.01
+REVISION = 6.00
 VERSION = f"Version {REVISION:.2f}"
 
 # Right-to-left scripts the font carries.
@@ -109,6 +113,20 @@ RING_STAR_OUTLINE = 0.06
 # Strokes continue past the cell edges, because terminals round the cell
 # width to whole pixels.
 RING_OVERLAP = 0.04
+
+# The logos. Code point = LOGO_BASE + place in LOGOS * 2 + cell. Add a logo at
+# the end: the places are the ones in tui/fileicons/agent_logo.go. The drawings
+# are from Lobe Icons (MIT) and the registry of the Agent Client Protocol; the
+# marks belong to their owners.
+LOGO_BASE = 0x10D000
+LOGO_DIR = ROOT / "scripts" / "agent_logos"
+LOGOS = (
+    "claude", "openai", "codex", "gemini", "antigravity", "kimi", "opencode", "cursor",
+    "githubcopilot", "goose", "amp", "qwen", "cline", "junie", "kilocode", "kiro",
+    "devin", "mistral", "auggie", "factory-droid", "openrouter", "anthropic", "deepseek",
+    "ollama", "xai", "minimax", "groq", "zai", "alibaba",
+)
+LOGO_SIZE = 0.98  # the longest side in em, a little less than its two cells
 
 
 def within(code, ranges):
@@ -391,6 +409,56 @@ def add_progress_rings(font, cell):
     return len(set(names.values()))
 
 
+def logo_outline(name, em):
+    """The drawing of a logo, centered on two cells and on the middle of a row."""
+    outline = pathops.Path()
+    SVGPath(str(LOGO_DIR / f"{name}.svg")).draw(outline.getPen())
+    outline.fillType = pathops.FillType.EVEN_ODD
+    outline.simplify()
+    left, top, right, bottom = outline.bounds
+    scale = LOGO_SIZE * em / max(right - left, bottom - top)
+    placed = pathops.Path()
+    outline.draw(TransformPen(placed.getPen(), (
+        scale, 0, 0, -scale,
+        RING_GRID * em - scale * (left + right) / 2,
+        RING_CENTER * em + scale * (top + bottom) / 2,
+    )))
+    return placed
+
+
+def add_logos(font, cell):
+    """Add the two halves of every logo and map them in the Unicode tables."""
+    em = getattr(font["head"], "unitsPerEm")
+    grid, overlap = RING_GRID * em, RING_OVERLAP * em
+    order = list(font.getGlyphOrder())
+    names = {}
+    for place, logo in enumerate(LOGOS):
+        outline = logo_outline(logo, em)
+        for half in range(2):
+            clip = pathops.Path()
+            left, right = half * grid - overlap, (half + 1) * grid + overlap
+            clip.moveTo(left, -em)
+            clip.lineTo(right, -em)
+            clip.lineTo(right, 2 * em)
+            clip.lineTo(left, 2 * em)
+            clip.close()
+            shape = pathops.op(outline, clip, pathops.PathOp.INTERSECTION, clockwise=True)
+            shape.convertConicsToQuads(0.25)
+            pen = TTGlyphPen(None)
+            shape.draw(Cu2QuPen(TransformPen(pen, (1, 0, 0, 1, -half * grid, 0)), max_err=1.0))
+            glyph, name = pen.glyph(), f"logo.{logo}.{half}"
+            font["glyf"][name] = glyph
+            glyph.recalcBounds(font["glyf"])
+            font["hmtx"][name] = (cell, getattr(glyph, "xMin", 0))
+            order.append(name)
+            names[LOGO_BASE + place * 2 + half] = name
+    font.setGlyphOrder(order)
+    for table in font["cmap"].tables:
+        if table.format == 12:
+            table.cmap.update(names)
+    return len(LOGOS)
+
+
 def build(archive, vazir, style):
     mono_name, sans_name, weight = STYLES[style]
     mono = load(archive, SOURCE_DIR + "ttf/" + mono_name)
@@ -440,6 +508,7 @@ def build(archive, vazir, style):
         set_glyph(mono, code, target, glyph, cell)
     mono.setGlyphOrder(order)
     rings = add_progress_rings(mono, cell)
+    logos = add_logos(mono, cell)
 
     names = mono["name"]
     for name_id in (16, 17, 21, 22):
@@ -460,7 +529,7 @@ def build(archive, vazir, style):
     setattr(os2, "usWeightClass", weight)
     setattr(mono["post"], "isFixedPitch", 1)
     setattr(getattr(os2, "panose"), "bProportion", 9)  # monospaced
-    return mono, len(forms), rings
+    return mono, len(forms), rings, logos
 
 
 def main():
@@ -475,12 +544,12 @@ def main():
         vazir = load(vazir_archive, VAZIR_DIR + VAZIR_FACE)
         OUT.mkdir(parents=True, exist_ok=True)
         for style in STYLES:
-            font, fitted, rings = build(archive, vazir, style)
+            font, fitted, rings, logos = build(archive, vazir, style)
             if "GSUB" in font:
                 sys.exit("glyph substitution survived the build")
             path = OUT / f"CrudeRTL-{style}.ttf"
             font.save(path)
-            print(f"{path.relative_to(ROOT)}: {fitted} Arabic and Persian glyphs fitted from Vazir Code, {rings} ring glyphs")
+            print(f"{path.relative_to(ROOT)}: {fitted} Arabic and Persian glyphs fitted from Vazir Code, {rings} ring glyphs, {logos} logos")
         (OUT / "LICENSE-DejaVu").write_bytes(archive.read(SOURCE_DIR + "LICENSE"))
         (OUT / "LICENSE-Vazir-Code").write_bytes(vazir_archive.read(VAZIR_DIR + "LICENSE"))
 

@@ -85,7 +85,7 @@ func TestCanonicalRulesPreserveRankAndThresholds(t *testing.T) {
 			t.Fatalf("unordered findings: %+v", findings)
 		}
 	}
-	for _, want := range []string{"blocking call(s)", "UI froze", "Input latency 15ms", "Workspace actor is slow", "Slow Git: status"} {
+	for _, want := range []string{"UI thread waited for", "UI froze", "Input latency 15ms", "Workspace actor is slow", "Slow Git: status"} {
 		if !strings.Contains(strings.Join(titles, "\n"), want) {
 			t.Fatalf("missing %q in %v", want, titles)
 		}

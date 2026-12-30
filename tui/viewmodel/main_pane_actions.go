@@ -14,6 +14,7 @@ import (
 	"crude/tui/rendering"
 	filepickerscreen "crude/tui/screens/filepicker"
 	"crude/tui/screens/panelchrome"
+	"crude/tui/screens/shelltabs"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/workspace/pathbrowse"
@@ -739,7 +740,7 @@ func (m *App) handleMainPaneAction(a *ui.Action) (tea.Cmd, bool) {
 			m.closeEmptyPane(group)
 		}
 		return nil, true
-	case "tabs.new", "tabs.new-buffer", "pane.new-session", "pane.open-file", "pane.restore-agent":
+	case shelltabs.ActionNew, shelltabs.ActionNewMenu, "tabs.new-buffer", "pane.new-session", "pane.open-file", "pane.restore-agent":
 		group, ok := a.Payload.(window.GroupID)
 		if !ok {
 			group = m.Win.ActiveGroup()
@@ -748,6 +749,13 @@ func (m *App) handleMainPaneAction(a *ui.Action) (tea.Cmd, bool) {
 			return nil, true
 		}
 		m.focusMainGroup(group)
+		if a.ID == shelltabs.ActionNewMenu {
+			anchor := ui.Rect{}
+			if g := m.ensureMainPanes().groups[group]; g != nil {
+				anchor, _ = m.screenRectOf(ui.NewID(g.tabs.ID(), "menu"))
+			}
+			return m.openMenuFor(anchor, m.newTabMenu(group)), true
+		}
 		if a.ID == "tabs.new-buffer" {
 			return m.createPaneUntitled(group), true
 		}

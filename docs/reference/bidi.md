@@ -287,7 +287,11 @@ four-pointed star for each whole percent, with a solid star and the outline
 star of the activity clock. Each state is three one-cell glyphs that overlap
 at the cell edges, so the circle stays closed when a terminal rounds its cell
 width. A hairline track and a heavy arc keep the meter readable in one ink.
-`fileicons.CrudeRing` and the build script share the layout. When a native
+`fileicons.CrudeRing` and the build script share the layout. Since revision 6
+the font also has the logos of the agents and services that a person can sign in
+to, two cells each from U+10D000. `scripts/agent_logos` has the drawings, and
+`fileicons.AgentLogo` finds the logo of an account. Add a logo at the end of both
+lists, and build the font again. When a native
 [picture](rich-content.md#pictures) is not available, Crude uses these
 glyphs only if the font probe finds this face as a terminal fallback
 ([settings](settings.md)); otherwise the rail uses its Braille ring.

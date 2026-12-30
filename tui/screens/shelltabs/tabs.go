@@ -27,10 +27,22 @@ const (
 // misaligned with it.
 const RailInset = 1
 
-// newWidth is the target of +, which stands at the end of the bar in line with
-// the buttons of the other panels. There it never moves and is never beside the
-// × of a tab.
-const newWidth = 5
+const (
+	// ActionNew starts an agent in a new tab.
+	ActionNew = "tabs.new"
+	// ActionNewMenu lists what else a new tab can hold.
+	ActionNewMenu = "tabs.new-menu"
+)
+
+// newWidth and menuWidth are the targets of + and of the arrow beside it, which
+// opens the other things that a tab can hold. They stand at the end of the bar
+// in line with the buttons of the other panels. There they never move and are
+// never beside the × of a tab.
+const (
+	newWidth  = 3
+	menuWidth = 3
+	menuShell = 40
+)
 
 // Screen hosts the main tab strip. The strip owns its own baseline row and
 // fills the whole content column handed to it, so the first label, the active
@@ -42,6 +54,7 @@ type Screen struct {
 	tabs       *ui.Tabs
 	width      int
 	newButton  *ui.IconButton
+	menuButton *ui.IconButton
 	newEnabled bool
 	barFocused bool
 	emptyClick time.Time
@@ -63,13 +76,14 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	tokens := ui.NewTokenSet(th)
 	t := ui.NewTabs(ui.NewID(id, "tabs"), tokens)
 	t.SetChrome(ui.TabsShell)
-	b := ui.NewTabButton(ui.NewID(id, "new"), "New session", "tabs.new", tokens)
+	b := ui.NewTabButton(ui.NewID(id, "new"), "New agent", ActionNew, tokens)
+	menu := ui.NewIconButton(ui.NewID(id, "menu"), ui.DropdownChevron(tokens), "New tab with", ActionNewMenu, tokens)
 	return &Screen{
 		Base:      ui.NewBase(id),
 		th:        th,
 		tokens:    tokens,
 		tabs:      t,
-		newButton: b,
+		newButton: b, menuButton: menu,
 	}
 }
 
@@ -78,6 +92,8 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
 	s.tabs.SetTokens(tokens)
 	s.newButton.SetTokens(tokens)
+	s.menuButton.SetTokens(tokens)
+	s.menuButton.SetGlyph(ui.DropdownChevron(tokens))
 }
 
 // SetTheme replaces the theme used for spacing and colors.
@@ -145,6 +161,14 @@ func (s *Screen) NewButtonBounds() ui.Rect {
 	return s.newButton.Bounds()
 }
 
+// NewMenuBounds returns the arrow beside +, relative to the bar.
+func (s *Screen) NewMenuBounds() ui.Rect {
+	if !s.newEnabled {
+		return ui.Rect{}
+	}
+	return s.menuButton.Bounds()
+}
+
 // SetProjection updates tab items for the next paint.
 func (s *Screen) SetProjection(items []ui.TabItem, activeID string, hoverIndex int, barFocused bool) {
 	s.barFocused = barFocused
@@ -196,7 +220,7 @@ func tabAttention(tab window.Tab) bool {
 
 func (s *Screen) Children() []ui.Component {
 	if s.newEnabled {
-		return []ui.Component{s.tabs, s.newButton}
+		return []ui.Component{s.tabs, s.newButton, s.menuButton}
 	}
 	return []ui.Component{s.tabs}
 }
@@ -216,11 +240,14 @@ func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
 	// navigation rail to the right edge; only the labels take RailInset, which
 	// gives the first tab breathing room without moving the rule.
 	s.tabs.SetLabelInset(RailInset)
-	buttonW := 0
+	buttonW, menuW := 0, 0
 	if s.newEnabled {
 		buttonW = min(s.width, newWidth)
+		if s.width >= menuShell {
+			menuW = menuWidth // a narrow bar needs the columns for its tabs
+		}
 	}
-	tabW := s.width - buttonW
+	tabW := s.width - buttonW - menuW
 	s.tabs.SetRuleFullBleed(s.newEnabled)
 	s.tabs.SetRuleBleed(0, s.width)
 	s.tabs.Layout(ui.LayoutContext{}, ui.Rect{
@@ -238,11 +265,12 @@ func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
 	// Match the tabs' label band. The second row belongs exclusively to the
 	// strip baseline; filling it makes the action hang below the other tabs.
 	s.newButton.Layout(ui.LayoutContext{}, ui.Rect{X: tabW, W: buttonW, H: min(1, max(0, r.H))})
+	s.menuButton.Layout(ui.LayoutContext{}, ui.Rect{X: tabW + buttonW, W: menuW, H: min(1, max(0, r.H))})
 }
 
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if s.newEnabled && s.barFocused && evt.Kind == ui.EventKey && (evt.Key.String() == "+" || evt.Key.String() == "n") {
-		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "tabs.new"}}
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionNew}}
 	}
 	if s.newEnabled && evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft &&
 		ctx.LocalY == 0 && ctx.LocalX >= s.tabs.Bounds().W && ctx.LocalX < s.newButton.Bounds().X {
@@ -266,7 +294,7 @@ func (s *Screen) Paint(*surface.CellBuffer, int, int, ui.PaintContext) {}
 func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 	s.emptyClick = time.Time{}
 	switch action.ID {
-	case "tabs.activate", "tabs.close", "tabs.enter", "tabs.drag", "tabs.drop", "tabs.reorder", "tabs.new", "tabs.new-buffer":
+	case "tabs.activate", "tabs.close", "tabs.enter", "tabs.drag", "tabs.drop", "tabs.reorder", ActionNew, ActionNewMenu, "tabs.new-buffer":
 		return ui.EventResult{Handled: true, Action: &action}
 	}
 	return ui.EventResult{Action: &action}

@@ -18,8 +18,6 @@ import (
 // glance: a list this long has a search field.
 const SearchFrom = 7
 
-var folderIcon = ui.ActionIcon{Text: "", Nerd: "\uf07b"}
-
 // WorkspaceRows is the list of workspaces of the start page and of the phone
 // page of workspace home. A mouse and keys get one line for each: the name,
 // its folder in one column, then what is there and when it was open. A finger
@@ -148,7 +146,7 @@ func WorkspaceItem(info projectstore.Info, now time.Time, nerd bool) ui.ListItem
 		}
 	}
 	return ui.ListItem{
-		ID: info.ProjectDir, Label: name, Detail: around(name, info.ShortPath()), Icon: folderIcon.ForFont(nerd),
+		ID: info.ProjectDir, Label: name, Detail: around(name, info.ShortPath()), Icon: ui.FolderIcon.ForFont(nerd),
 		Trailing: ui.RowBadges{there, lastOpened(now, info.LastAccessed)},
 	}
 }

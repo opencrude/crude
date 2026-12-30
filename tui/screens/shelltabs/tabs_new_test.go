@@ -89,7 +89,7 @@ func TestNewSessionButtonPointerHoverStaysInsideItsHitTarget(t *testing.T) {
 		h.Resize(width, ui.StripHeight)
 		h.Layout()
 		r := s.NewButtonBounds()
-		if width >= 5 && r.W < 5 {
+		if width >= 5 && r.W < newWidth {
 			t.Fatalf("width %d: uncomfortable action width %d", width, r.W)
 		}
 		h.Handle(tea.MouseMotionMsg{X: r.X, Y: 0})
@@ -164,7 +164,7 @@ func TestNewSessionButtonFitsFocusThemeAndKeyboard(t *testing.T) {
 	h.MarkLayout()
 	h.Layout()
 	r := s.NewButtonBounds()
-	if r.X+r.W != 80 {
+	if r.X+r.W+s.NewMenuBounds().W != 80 {
 		t.Fatal("+ is not at the end of the bar")
 	}
 	h.Focus(TabsID)
@@ -222,7 +222,7 @@ func TestShellTabsNativeHostDragAndManualOverflow(t *testing.T) {
 		t.Fatal("new button layout must preserve manual overflow browsing")
 	}
 	r := s.NewButtonBounds()
-	if r.X+r.W != 40 {
+	if r.X+r.W+s.NewMenuBounds().W != 40 {
 		t.Fatal("overflow button lost trailing reservation")
 	}
 	res := h.Handle(tea.MouseClickMsg{X: 1, Y: 0, Button: tea.MouseLeft})
@@ -258,7 +258,7 @@ func TestNewButtonKeepsItsPlace(t *testing.T) {
 		s.SetProjection(tabs[:n], "1", -1, false)
 		h.MarkLayout()
 		h.Layout()
-		if r := s.NewButtonBounds(); r.X+r.W != 60 {
+		if r := s.NewButtonBounds(); r.X+r.W+s.NewMenuBounds().W != 60 {
 			t.Fatalf("%d tabs: + is at %+v", n, r)
 		}
 		if n == 0 {

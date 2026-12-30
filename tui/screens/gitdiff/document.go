@@ -1074,8 +1074,11 @@ func (document *Document) Paint(buf *surface.CellBuffer, originX, originY int, c
 	}
 	document.hovered = ctx.Hovered
 	if len(document.files) == 0 {
-		if bounds.H > 0 {
-			buf.WriteString(x+1, y, rendering.TruncateVisual(document.empty, max(0, document.body.W-2), "…"), tokens.Color(ui.ColorMuted), bg, 0)
+		for row, line := range rendering.WrapText(document.empty, max(1, document.body.W-2)) {
+			if row >= bounds.H {
+				break
+			}
+			buf.WriteString(x+1, y+row, line, tokens.Color(ui.ColorMuted), bg, 0)
 		}
 		return
 	}

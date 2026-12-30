@@ -35,6 +35,9 @@ func TestTrackWithoutRoomIsAList(t *testing.T) {
 		t.Fatalf("the narrow form shows a stepper:\n%s", text)
 	}
 	form.Layout(LayoutContext{}, Rect{W: 90, H: 14})
+	if !form.Field("long").hideDescription {
+		t.Fatal("the new control does not have the choices of its form")
+	}
 	if got := model.Field("long").Type; got != FieldCycle || model.Field("long").Value.String() != "ask" {
 		t.Fatalf("the track did not come back: type %v", got)
 	}

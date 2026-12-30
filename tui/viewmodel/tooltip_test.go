@@ -68,6 +68,14 @@ func TestFileTabTooltipShowsWorkspacePath(t *testing.T) {
 	}
 }
 
+// withoutFrame drops the edge of a window from its text.
+func withoutFrame(r rune) rune {
+	if strings.ContainsRune("│▏▕▔▁", r) {
+		return -1
+	}
+	return r
+}
+
 // Hovering an external file tab shows its absolute path after the hover delay, in the
 // shared popover frame. Input closes it, and it stays closed until the pointer
 // leaves the tab.
@@ -86,7 +94,7 @@ func TestExternalFileTabTooltipShowsAbsolutePath(t *testing.T) {
 		}
 		runAppCommand(t, app, wait)
 		text := tooltipText(app)
-		if !strings.Contains(strings.Join(strings.Fields(strings.ReplaceAll(text, "│", "")), ""), path) {
+		if !strings.Contains(strings.Join(strings.Fields(strings.Map(withoutFrame, text)), ""), path) {
 			t.Fatalf("width %d: the tooltip does not show the absolute path:\n%s", size[0], text)
 		}
 		fw := app.overlayHost.Window(ui.OverlayTooltip)

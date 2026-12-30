@@ -110,7 +110,7 @@ func sectionRefs(d Data, section string) []seriesRef {
 	seen := map[seriesRef]bool{}
 	var out []seriesRef
 	addIfPresent := func(ref seriesRef) {
-		if seen[ref] || !d.has(ref) {
+		if seen[ref] || !d.has(ref) || d.idleCopy(ref) {
 			return
 		}
 		seen[ref] = true
@@ -150,6 +150,28 @@ func sectionRefs(d Data, section string) []seriesRef {
 		}
 	}
 	return out
+}
+
+// idleCopy reports a gauge or a counter that the other process owns. Both
+// processes know the names of the series that the core measures, but only one
+// of them has values.
+func (d Data) idleCopy(ref seriesRef) bool {
+	other := processCore
+	if ref.process == processCore {
+		other = processShell
+	}
+	if d.snapshot(other) == nil || sectionOfName(ref.name) == SectionRuntime {
+		return false
+	}
+	if mine, ok := d.gauge(ref.process, ref.name); ok && mine.Peak == 0 {
+		theirs, ok := d.gauge(other, ref.name)
+		return ok && (theirs.Peak != 0 || ref.process == processShell)
+	}
+	if mine, ok := d.counter(ref.process, ref.name); ok && mine.Total == 0 {
+		theirs, ok := d.counter(other, ref.name)
+		return ok && (theirs.Total != 0 || ref.process == processShell)
+	}
+	return false
 }
 
 // resolve preserves the authoritative process source.

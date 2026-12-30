@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/screens/agentrail"
 	"crude/tui/screens/launcher"
 	"crude/tui/screens/shellterm"
 	"crude/tui/ui"
@@ -459,6 +460,11 @@ func (m *App) dispatchMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 				m.chat.screen.ClearPaneGutterHover()
 			}
 			m.clearEditorPointer()
+			if m.rootHost != nil && !isContextMenuWindow(fw.ID) {
+				// The control below the window no longer has the pointer. The
+				// control of an open menu keeps its highlight.
+				m.rootHost.SetHovered(ui.RootID)
+			}
 			if m.isSymbolHoverWindow(fw) {
 				m.symbolHoverPointerOnCard()
 			} else {
@@ -743,6 +749,9 @@ func (m *App) openPointerMenu(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	}
 	if st, ok := m.notebookMenuAt(m.rootHost, mouse.X, mouse.Y); ok {
 		return m, m.openContextMenuState(mouse, m.withReaderSelection(st, m.rootHost, mouse.X, mouse.Y))
+	}
+	if rail, ok := m.rootHost.ScreenRect(agentrail.ScreenID); ok && m.agentRailWidth() > 0 && rail.Contains(mouse.X, mouse.Y) {
+		return m, m.openContextMenuState(mouse, m.agentRailMenu(mouse.Y-rail.Y))
 	}
 	region := m.classifyShellRegion(mouse.X, mouse.Y, false)
 	var st *ui.ContextMenuState

@@ -120,7 +120,7 @@ func TestDockSurfaceWindowMovesToMainTabs(t *testing.T) {
 		t.Fatalf("a surface window offers no move to the main tabs: %q", first)
 	}
 	x, y := pw.fw.Position()
-	mainX := x + title.ActionX + ui.TitleActionWidth + 1 // + is the first button
+	mainX := x + title.ActionX + 1 // the first button
 	y += title.Row
 	_, cmd := app.Update(tea.MouseClickMsg{X: mainX, Y: y, Button: tea.MouseLeft})
 	runAppCommand(t, app, cmd)

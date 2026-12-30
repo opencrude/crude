@@ -12,6 +12,7 @@ import (
 	captypes "crude/types/capability"
 	"crude/types/command"
 	"crude/types/conversation"
+	"crude/types/toolresult"
 )
 
 func toolRowFrameSensitive(msg conversation.ChatMessage) bool {
@@ -23,7 +24,18 @@ func buildProjectToolTitleLine(msg conversation.ChatMessage, titlePhase string, 
 	title.Operand = tools.ToolOperand(labels, &msg, title.Operand)
 	isActive := toolRowFrameSensitive(msg)
 	settled := msg.ToolPreviewPhase == conversation.ToolPreviewDone || msg.ToolPreviewPhase == conversation.ToolPreviewError
-	return paintToolTitle(title, msg.ToolStatus, isActive, settled, spinFrame, tools.PermTagSuffix(msg.PermTag))
+	suffix := tools.PermTagSuffix(msg.PermTag)
+	if deniedByPerson(msg) {
+		suffix = "" // the action already says it
+	}
+	return paintToolTitle(title, msg.ToolStatus, isActive, settled, spinFrame, suffix)
+}
+
+// deniedByPerson reports a call that the person did not allow. The person knows
+// why it did not run, so its row is one line: the result repeats it for the
+// model.
+func deniedByPerson(msg conversation.ChatMessage) bool {
+	return msg.PermTag == "denied" && msg.ToolOutcome.State == toolresult.Denied && !isCommandEvidenceTool(msg.ToolName)
 }
 
 // paintToolTitle is shared by tool calls and code-authored command outcomes.
@@ -69,6 +81,9 @@ func paintToolTitle(title tools.ToolTitle, status string, active, settled bool, 
 }
 
 func buildProjectToolTitleLines(msg conversation.ChatMessage, phase string, frame, width int, disclosure DisclosureState, labels ui.FileLabels) []PaintLine {
+	if deniedByPerson(msg) {
+		msg.Content, disclosure = "", DisclosureCollapsed
+	}
 	titleMessage := msg
 	if disclosure == DisclosureExpanded && proseFailure(msg) {
 		titleMessage.Content = ""
@@ -259,6 +274,9 @@ func toolTitleState(msg conversation.ChatMessage, phase string) (conversation.Ch
 }
 
 func renderProjectToolMessageLines(msg conversation.ChatMessage, contentWidth, innerW, spinFrame, height int, phase string, disclosure DisclosureState, labels ui.FileLabels) messageLines {
+	if deniedByPerson(msg) {
+		msg.Content, disclosure = "", DisclosureCollapsed
+	}
 	msg, titlePhase, commandResult, commandOK := toolTitleState(msg, phase)
 	var out messageLines
 	out.frameSensitive = toolRowFrameSensitive(msg)

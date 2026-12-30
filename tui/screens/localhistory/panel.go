@@ -836,6 +836,9 @@ func (p *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	if leftW > 0 {
 		list, bar := p.activeList()
 		listH := max(0, height-y)
+		if p.wide {
+			leftW-- // the times do not touch the divider
+		}
 		list.Layout(ctx, bar.LayoutRight(ctx, ui.Rect{Y: y, W: leftW, H: listH}, 0))
 	}
 	if (p.wide || p.previewOnly) && right.W > 2 && right.H > 2 {

@@ -3,6 +3,7 @@ package settingspages
 import (
 	"bytes"
 	"reflect"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -42,6 +43,9 @@ var pages = [...]Page{
 	catLanguageServers: PageLanguageTools, catSkills: PageSkills, catMCP: PageMCP,
 	catSources: PageSources, catAcquisition: PageAcquisition, catVoice: PageVoice,
 }
+
+// AllPages lists every page in the order of the navigator.
+func AllPages() []Page { return slices.Clone(pages[:]) }
 
 // Icon returns the page's tab glyph. With a plain terminal font, keep the
 // page name rather than substituting an unrelated symbol.

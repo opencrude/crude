@@ -140,6 +140,11 @@ func (d *directConverter) style(c cell.Cell) uv.Style {
 func (d *directConverter) row(out []uv.Cell, row []cell.Cell) {
 	for x := 0; x < len(row); {
 		c := row[x]
+		if x > 0 && c.Content == "" && (c.Char == ' ' || c.Char == 0) && isIconRune(row[x-1].Char) {
+			// The font draws most icons into the next cell, and a terminal
+			// paints that part in the color of the next cell.
+			c.FG = row[x-1].FG
+		}
 		out[x] = uv.Cell{Content: terminalText(&c), Width: int(c.Width), Style: d.style(c), Link: directLink(c.Link)}
 		if c.Width == 1 {
 			// Filled backgrounds often occupy most of a row. Convert the
@@ -161,6 +166,9 @@ func (d *directConverter) row(out []uv.Cell, row []cell.Cell) {
 		}
 	}
 }
+
+// isIconRune reports a glyph of the private areas, where the icon fonts are.
+func isIconRune(r rune) bool { return r >= 0xe000 && r < 0xf900 || r >= 0xf0000 }
 
 func completeCellRow(row []cell.Cell) bool {
 	for x := 0; x < len(row); {

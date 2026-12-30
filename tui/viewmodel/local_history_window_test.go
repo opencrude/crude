@@ -20,6 +20,13 @@ import (
 	"crude/tui/wm"
 )
 
+// titlePoint is a cell of the title of a laid out window, where a drag moves it.
+func titlePoint(fw *wm.FloatingWindow) (int, int) {
+	_, row := closePoint(fw)
+	x, _ := fw.Position()
+	return x, row
+}
+
 // closePoint is a cell of the close mark of a laid out window.
 func closePoint(fw *wm.FloatingWindow) (int, int) {
 	content := fw.Content.(interface {

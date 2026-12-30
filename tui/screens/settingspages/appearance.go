@@ -19,6 +19,14 @@ func (m *Model) usageRingField(current setting.UI) *ui.FieldState {
 		"A ring around Errand shows how much of your plan is left.")
 }
 
+// fieldAgentRail shows or hides the signed-in agents at the right edge.
+const fieldAgentRail = "agent-rail"
+
+func (m *Model) agentRailField(current setting.UI) *ui.FieldState {
+	return m.applicationToggle(fieldAgentRail, "Agents at the right edge", current.ShowAgentRailOrDefault(),
+		"A click on the logo of an account starts an agent with it.")
+}
+
 // themeField lists the themes by name: "high-contrast" reads High contrast.
 func themeField(current string) *ui.FieldState {
 	options := make([]ui.FormOption, len(theme.AllPresetNames))
@@ -31,7 +39,7 @@ func themeField(current string) *ui.FieldState {
 	return field
 }
 
-func appearanceForm(appearance setting.Theme, uiSettings setting.UI, nerdFont bool, usageRing *ui.FieldState) *ui.FormModel {
+func appearanceForm(appearance setting.Theme, uiSettings setting.UI, nerdFont bool, usageRing, agentRail *ui.FieldState) *ui.FormModel {
 	placement := "off"
 	if uiSettings.SettingsWindow != nil && *uiSettings.SettingsWindow {
 		placement = "on"
@@ -54,6 +62,7 @@ func appearanceForm(appearance setting.Theme, uiSettings setting.UI, nerdFont bo
 		}, uiSettings.ChatViewOrDefault(), "Compact folds the work of an agent into one line that you can open. Automatic uses it on a phone."),
 		ui.NumberFieldState("sidebar-width", "Sidebar width", uiSettings.SidebarWidth, "columns", "The bar with files, agents and workspaces."),
 		usageRing,
+		agentRail,
 		ui.SeparatorFieldState("frame", "Window margins"),
 		liveFramePadField("frame-top", "Top", "rows", appearance.PadTopOrDefault(), "Blank rows above the header. A phone has no margins."),
 		liveFramePadField("frame-bottom", "Bottom", "rows", appearance.PadBottomOrDefault(), "Blank rows below the status bar. A phone has no margins."),

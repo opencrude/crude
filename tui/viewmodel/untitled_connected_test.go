@@ -41,9 +41,9 @@ func TestConnectedDoubleClickCreatesIndependentEditableUntitledBuffers(t *testin
 			t.Fatal("main tab rail is not mounted")
 		}
 		for range 2 {
-			_, cmd := app.Update(tea.MouseClickMsg{X: rect.X + rect.W - 2, Y: rect.Y, Button: tea.MouseLeft})
+			_, cmd := app.Update(tea.MouseClickMsg{X: rect.X + rect.W - 12, Y: rect.Y, Button: tea.MouseLeft})
 			runAppCommand(t, app, cmd)
-			_, cmd = app.Update(tea.MouseReleaseMsg{X: rect.X + rect.W - 2, Y: rect.Y, Button: tea.MouseLeft})
+			_, cmd = app.Update(tea.MouseReleaseMsg{X: rect.X + rect.W - 12, Y: rect.Y, Button: tea.MouseLeft})
 			runAppCommand(t, app, cmd)
 		}
 	}
@@ -99,7 +99,7 @@ func TestConnectedEmptyRailDoubleClickCreatesInReceivingPane(t *testing.T) {
 	}
 	click := func() {
 		t.Helper()
-		x := rect.X + rect.W - 2
+		x := rect.X + rect.W - 12
 		_, cmd := app.Update(tea.MouseClickMsg{X: x, Y: rect.Y, Button: tea.MouseLeft})
 		runAppCommand(t, app, cmd)
 		_, cmd = app.Update(tea.MouseReleaseMsg{X: x, Y: rect.Y, Button: tea.MouseLeft})

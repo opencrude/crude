@@ -233,7 +233,8 @@ func (m *App) newPaneWindow(group window.GroupID) *paneWindow {
 	frame := ui.NewWindowFrameWidget(m.Theme, ui.NewID(ui.RootID, string(oid)+"-frame"), ui.FrameWindow, m.paneWindowTitle(group), body, nil, true, w, h)
 	if frame.Frame() != nil {
 		// A pane window is main content: it paints on the shell background,
-		// so every element looks as it does in the main area.
+		// so every element looks as it does in the main area. The Settings
+		// window has the fill of the other windows (settingsTokens).
 		frame.Frame().SetFill(ui.ColorBg)
 	}
 	policy := ui.DefaultOverlayPolicy()
@@ -274,20 +275,18 @@ func (m *App) newPaneWindow(group window.GroupID) *paneWindow {
 // first: Dock beside close, then + to open another tab in the window, which
 // has no tab strip while it holds a single tab. Dock returns the tabs to the
 // main area. A window that holds only a workspace surface docks it to the
-// bottom panel and also offers Move to tab, the dock header's glyph for a main tab.
+// bottom panel and offers Move to tab in place of +.
 func (m *App) paneWindowTitleActions(group window.GroupID) []ui.TitleAction {
 	if m.isSettingsWindow(group) {
 		return nil
 	}
-	newTab := ui.TitleAction{Glyph: "+", Hint: "New tab in this window", ID: paneWindowNewTab}
 	if _, ok := m.windowSurface(group); ok {
 		return []ui.TitleAction{
 			{Glyph: termdock.DockWindow.ForFont(m.rootHost.Tokens().NerdFont()), Hint: "Dock to the bottom panel", ID: paneWindowDock},
 			{Glyph: termdock.MoveToTab.ForFont(m.rootHost.Tokens().NerdFont()), Hint: "Move to the main tabs", ID: paneWindowMainTabs},
-			newTab,
 		}
 	}
-	return []ui.TitleAction{{Glyph: termdock.DockWindow.ForFont(m.rootHost.Tokens().NerdFont()), Hint: "Move to the main tabs", ID: paneWindowDock}, newTab}
+	return []ui.TitleAction{{Glyph: termdock.DockWindow.ForFont(m.rootHost.Tokens().NerdFont()), Hint: "Move to the main tabs", ID: paneWindowDock}, {Glyph: "+", Hint: "New tab in this window", ID: paneWindowNewTab}}
 }
 
 // syncPaneWindowActions keeps a window's buttons right for what it holds now.
@@ -304,24 +303,6 @@ const (
 	paneWindowMainTabs = "pane-window.main-tabs"
 	paneWindowNewTab   = "pane-window.new-tab"
 )
-
-// paneWindowNewTabMenu offers what a new tab in the window holds, the same
-// choices as the main strip's + and an empty pane.
-func (m *App) paneWindowNewTabMenu(group window.GroupID) *ui.ContextMenuState {
-	action := func(id string) func() {
-		return func() {
-			cmd, _ := m.handleMainPaneAction(&ui.Action{ID: id, Payload: group})
-			m.startSourceControlMutation(cmd)
-		}
-	}
-	return &ui.ContextMenuState{Title: "New tab", Sections: []ui.ContextMenuSection{{
-		SectionLabel: "New tab in this window",
-		Items: []ui.ContextMenuItem{
-			{Label: "New agent", Detail: m.menuShortcut("pane.new-session"), Action: action("pane.new-session")},
-			{Label: "Open file", Detail: m.menuShortcut("pane.open-file"), Action: action("pane.open-file")},
-		},
-	}}}
-}
 
 // syncPaneWindows makes the open windows match Window's floating groups and
 // lays each one out with this frame's state, before focused-view geometry is
@@ -385,7 +366,7 @@ func (m *App) syncPaneWindows() {
 				status = m.tabStatus(*tab)
 			}
 			pw.frame.Frame().SetTabStatus(status)
-			pw.frame.Frame().SetTokens(m.rootHost.Tokens())
+			pw.frame.Frame().SetTokens(m.settingsTokens(group))
 		}
 		host := pw.frame.Host()
 		w, h := pw.fw.Size()

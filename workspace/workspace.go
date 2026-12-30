@@ -1052,6 +1052,16 @@ func (w *Workspace) NewAgentSessionAs(mainAgent string) *NewSessionResult {
 	return w.ApplyAgentSession(op.Run(context.Background()))
 }
 
+// NewAccountSession creates a session on one account, as an agent of the right
+// rail does. An account without a known model asks for one.
+func (w *Workspace) NewAccountSession(accountID string) *NewSessionResult {
+	op, err := w.PrepareInvocationSession("", InvocationSelection{AccountID: accountID})
+	if err != nil {
+		return &NewSessionResult{Error: err.Error(), Reason: usertext.Reason(err), NeedsAccount: errors.Is(err, session.ErrAccountRequired), NeedsModel: errors.Is(err, session.ErrModelRequired)}
+	}
+	return w.ApplyAgentSession(op.Run(context.Background()))
+}
+
 // ImportAgentSession makes a new session from a session that the agent
 // program of accountID keeps in its own history, and opens it like
 // OpenAgentSession. An empty model keeps the agent's own model.

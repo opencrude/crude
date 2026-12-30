@@ -85,6 +85,11 @@ func (w *Workspace) NewAgentSessionAs(mainAgent string) *workspace.NewSessionRes
 	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{Selection: workspace.InvocationSelection{MainAgent: mainAgent}})
 }
 
+// NewAccountSession sends only the account; the core knows its model.
+func (w *Workspace) NewAccountSession(accountID string) *workspace.NewSessionResult {
+	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{Selection: workspace.InvocationSelection{AccountID: accountID}})
+}
+
 // EnsureErrandSession asks the core for the workspace's one Errand. The core
 // decides whether to reuse, resume or create it; the shell never keeps a
 // second identity for the same agent.

@@ -11,6 +11,7 @@ import (
 	"crude/tui/input"
 	"crude/tui/screens/activitybar"
 	"crude/tui/screens/activitylist"
+	"crude/tui/screens/agentrail"
 	"crude/tui/screens/backgroundjobs"
 	"crude/tui/screens/confirmation"
 	"crude/tui/screens/imageviewer"
@@ -827,6 +828,12 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			return m.toggleActivity(view)
 		}
 		return nil
+	case agentrail.ActionStart:
+		account, _ := action.Payload.(string)
+		return m.startNewAgent(newAgentRequest{account: account})
+	case agentrail.ActionMore:
+		anchor, _ := m.screenRectOf(ui.NewID(agentrail.ScreenID, "more"))
+		return m.openMenuFor(anchor, m.accountAgentMenu(0))
 	case activitybar.ActionErrand:
 		return m.openErrandMenu()
 	case activitybar.ActionOverflow:

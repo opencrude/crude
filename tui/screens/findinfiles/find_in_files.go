@@ -197,7 +197,7 @@ func New(th *theme.Theme) *Screen {
 	replace.SetSubmitAction("find.replace.one")
 	s.replaceField = &replaceQuery{Base: ui.NewBase(ReplaceID), field: replace, owner: s}
 
-	s.folderField = s.newScopeField(FolderID, folderIcon, "In all folders")
+	s.folderField = s.newScopeField(FolderID, ui.FolderIcon, "In all folders")
 	s.filesField = s.newScopeField(FilesID, filesIcon, "All files")
 	s.scopeToggle = ui.NewToggleButton(ScopeID, "", "find.toggle-scope", tokens)
 	s.scopeToggle.SetChip(true)

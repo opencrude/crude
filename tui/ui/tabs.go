@@ -30,8 +30,7 @@ const (
 const (
 	tabMaxLabelW   = 28
 	tabMaxContextW = 40
-	tabMinW        = 16 // shrink floor: an icon, a name that says something and ×
-	tabMinContextW = 18 // leave room for a short filename and parent
+	tabMinW        = 20 // shrink floor: an icon, a name that says something and ×
 	tabGap         = 2
 	// A file title shared by several open files names its distinguishing
 	// folder in parentheses with a trailing slash: "main.go (cmd/)".
@@ -516,11 +515,25 @@ func fitTabDetail(detail string, width int) string {
 	return rendering.TruncateMiddleVisual(detail, width, "…")
 }
 
-func (t *Tabs) minTabWidth(i, ideal int) int {
-	if t.items[i].Detail != "" {
-		return min(ideal, tabMinContextW)
+// shareTabWidths gives each tab the width of its name. When they do not fit,
+// the widest ones become narrower first, all to one width and never below
+// tabMinW, so a short name stays complete.
+func shareTabWidths(ideal []int, room int) []int {
+	limit := tabMaxContextW + tabMaxLabelW
+	for ; limit > tabMinW; limit-- {
+		sum := 0
+		for _, w := range ideal {
+			sum += min(w, limit)
+		}
+		if sum <= room {
+			break
+		}
 	}
-	return min(ideal, tabMinW)
+	widths := make([]int, len(ideal))
+	for i, w := range ideal {
+		widths[i] = min(w, limit)
+	}
+	return widths
 }
 
 func (t *Tabs) computeRanges(width int) []tabRange {
@@ -566,37 +579,7 @@ func (t *Tabs) computeRanges(width int) []tabRange {
 
 	widths := ideal
 	if total > avail {
-		widths = make([]int, n)
-		// Shrink proportionally down to each tab's minimum.
-		available := max(1, avail-gaps*tabGap)
-		sumIdeal := 0
-		for _, w := range ideal {
-			sumIdeal += w
-		}
-		if sumIdeal <= 0 {
-			sumIdeal = n
-		}
-		assigned := 0
-		for i := range widths {
-			if i == n-1 {
-				widths[i] = max(t.minTabWidth(i, ideal[i]), available-assigned)
-			} else {
-				w := available * ideal[i] / sumIdeal
-				w = max(w, t.minTabWidth(i, ideal[i]))
-				widths[i] = w
-				assigned += w
-			}
-		}
-		// If mins overflowed available, clamp everyone to min and scroll.
-		sum := 0
-		for _, w := range widths {
-			sum += w
-		}
-		if sum+gaps*tabGap > avail {
-			for i := range widths {
-				widths[i] = t.minTabWidth(i, ideal[i])
-			}
-		}
+		widths = shareTabWidths(ideal, avail-gaps*tabGap)
 	}
 
 	sum := 0
@@ -633,6 +616,16 @@ func (t *Tabs) computeRanges(width int) []tabRange {
 		}
 	}
 
+	if needScroll {
+		// The tabs that fit share the room that the first hidden one leaves.
+		last, used := t.scroll, widths[t.scroll]
+		for last+1 < n && used+tabGap+widths[last+1] <= avail {
+			last++
+			used += tabGap + widths[last]
+		}
+		copy(widths[t.scroll:last+1], shareTabWidths(ideal[t.scroll:last+1], avail-(last-t.scroll)*tabGap))
+	}
+
 	x := inset
 	for i := range n {
 		if i < t.scroll {
@@ -644,7 +637,7 @@ func (t *Tabs) computeRanges(width int) []tabRange {
 			ranges[i] = tabRange{start: -1, end: -1, closeStart: -1, labelStart: -1}
 			continue
 		}
-		if t.compact && (t.items[i].CompactLabel != "" || t.items[i].Detail != "") && x+w > contentEnd && i > t.scroll {
+		if x+w > contentEnd && i > t.scroll {
 			ranges[i] = tabRange{start: -1, end: -1, closeStart: -1, labelStart: -1}
 			continue
 		}

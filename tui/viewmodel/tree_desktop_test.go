@@ -423,7 +423,7 @@ func TestFileTreeCreateItemsTargetFileParentOrFolder(t *testing.T) {
 	}
 	app := newEditorPaintApp(t, root)
 	app.setActivity(activityFiles, true)
-	for name, wantDir := range map[string]string{"notes.txt": root, "pkg": filepath.Join(root, "pkg")} {
+	for name, wantDir := range map[string]string{"notes.txt": app.treeRel(root), "pkg": app.treeRel(filepath.Join(root, "pkg"))} {
 		x, y := editorTreePoint(t, app, name)
 		menu := app.buildSidebarContextMenu(tea.Mouse{X: x, Y: y})
 		if name == "notes.txt" {
@@ -441,7 +441,7 @@ func TestFileTreeCreateItemsTargetFileParentOrFolder(t *testing.T) {
 			t.Fatalf("%s: Create items = %v", name, labels)
 		}
 		activateMenuItem(t, menu, "New file")
-		if app.TextPrompt == nil || app.TextPrompt.Prompt != "in "+wantDir {
+		if app.TextPrompt == nil || app.TextPrompt.Prompt != "In "+wantDir {
 			t.Fatalf("%s: New file did not target %s", name, wantDir)
 		}
 		app.closeTextPrompt()

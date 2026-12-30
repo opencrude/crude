@@ -435,6 +435,10 @@ func (l *local) NewAgentSession() *workspace.NewSessionResult {
 	return l.ws.NewAgentSession()
 }
 
+func (l *local) NewAccountSession(accountID string) *workspace.NewSessionResult {
+	return l.ws.NewAccountSession(accountID)
+}
+
 func (l *local) NewAgentSessionAs(mainAgent string) *workspace.NewSessionResult {
 	return l.ws.NewAgentSessionAs(mainAgent)
 }
