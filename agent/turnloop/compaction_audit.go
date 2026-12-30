@@ -22,8 +22,8 @@ func checkpointAudit(audit accounting.CompactionAudit, system provider.ChatMessa
 	for i, m := range messages {
 		n := provider.EstimateMessageTokens(m, model)
 		switch {
-		case i == 0:
-			audit.SummaryTokens = n
+		case i == 0 || m.Origin == provider.OriginCheckpointNote:
+			audit.SummaryTokens += n
 		case m.WorkRecord != nil:
 			audit.WorkTokens += n
 		case len(m.AnsweredRequests) != 0:

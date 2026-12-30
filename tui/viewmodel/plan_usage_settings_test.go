@@ -222,7 +222,7 @@ func TestErrandOAuthUsageMenuAndPin(t *testing.T) {
 	}
 	click()
 	menu := app.LastContextMenu
-	if menu == nil || len(menu.Sections) < 2 || menu.Sections[1].SectionLabel != "OAuth usage" {
+	if menu == nil || len(menu.Sections) < 2 || menu.Sections[1].SectionLabel != "Account usage" {
 		t.Fatal("missing OAuth section")
 	}
 	rows := menu.Sections[1].Items
@@ -365,5 +365,28 @@ func TestUsageRingOffStopsEveryHeaderUsageRead(t *testing.T) {
 		if request.Path == "/backend-api/wham/usage" {
 			t.Fatal("the header read usage with the ring off")
 		}
+	}
+}
+
+func TestErrandUsageReportsMeterWithoutGuessingPercent(t *testing.T) {
+	app := newFullTestApp(t)
+	wsOf(app).RootPath = t.TempDir()
+	cfg := app.ws.AppDefaults()
+	cfg.Accounts = map[string]provider.Account{"key": {ID: "key", ProviderID: "deepseek", Label: "Key", APIKey: "stored", Connection: provider.DefaultTemplates()["deepseek"]}}
+	wsOf(app).SetAppDefaults(cfg)
+	app.syncHeaderUsage()
+	a := app.errand.usage.selected
+	if a == nil || !a.supported {
+		t.Fatal("no usage entry for the saved key")
+	}
+	app.showHeaderUsage(a, accounting.PlanUsage{ReadAt: time.Now(), Meters: []accounting.PlanMeter{{Name: "Balance", Remaining: "3.20", Unit: "USD"}}}, false)
+	if a.remaining != -1 || !strings.Contains(a.detail, "$3.20") {
+		t.Fatal(a.detail)
+	}
+	cfg.UI.ShowUsageRing = new(false)
+	wsOf(app).SetAppDefaults(cfg)
+	app.syncHeaderUsage()
+	if app.headerUsageTick(time.Now().Add(24*time.Hour)) != nil || len(app.errand.usage.accounts) != 0 {
+		t.Fatal("disabled ring started a request")
 	}
 }

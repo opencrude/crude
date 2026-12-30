@@ -12,7 +12,6 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
-	"crude/agent/worktree"
 	"crude/workspace/docsave"
 	"crude/workspace/document"
 	"crude/workspace/fileio"
@@ -517,7 +516,7 @@ func (s *Service) reconcileObservedLocked(id string, truncations map[string]pend
 	} else {
 		// The smallest exact edits keep carets, selections and folds outside
 		// the changed lines where they were.
-		edits, editErr := worktree.TextEdits(d.snapshot.Text, text)
+		edits, editErr := document.TextEdits(d.snapshot.Text, text)
 		if editErr != nil {
 			edits = []document.Edit{{Start: 0, End: len(d.snapshot.Text), Text: string(text)}}
 		}

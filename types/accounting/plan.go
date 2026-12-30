@@ -22,7 +22,7 @@ const (
 	PlanReadFloor = 5 * time.Second
 )
 
-// PlanUsage is a subscription account's included allowance as the provider
+// PlanUsage is an account's allowance or spending as the provider
 // reports it: how much of each usage window is used, when each window
 // resets, the account's credits and the usage resets it can redeem. It is a
 // read at one moment, not a live counter.
@@ -43,8 +43,12 @@ type PlanUsage struct {
 	// Limits are further named limits, for example for one model family.
 	Limits  []PlanLimit  `json:"limits,omitempty"`
 	Credits *PlanCredits `json:"credits,omitempty"`
-	Resets  PlanResets   `json:"resets"`
-	ReadAt  time.Time    `json:"read_at"`
+	// Meters keep key, service and session figures separate. Notice explains
+	// a partial reading without discarding the figures the service did send.
+	Meters []PlanMeter `json:"meters,omitempty"`
+	Notice string      `json:"notice,omitempty"`
+	Resets PlanResets  `json:"resets"`
+	ReadAt time.Time   `json:"read_at"`
 }
 
 // NextChange returns the first reported reset or expiry after this reading.
@@ -67,10 +71,27 @@ func (u PlanUsage) NextChange() time.Time {
 	if u.Monthly != nil {
 		consider(u.Monthly.ResetsAt)
 	}
+	for _, meter := range u.Meters {
+		consider(meter.ResetsAt)
+	}
 	for _, offer := range u.Resets.Offers {
 		consider(offer.ExpiresAt)
 	}
 	return next
+}
+
+// PlanMeter is one reported pool or period. Decimal strings preserve currency
+// precision. Empty amounts and a nil percentage mean unknown, not zero.
+type PlanMeter struct {
+	Name        string    `json:"name"`
+	Unit        string    `json:"unit,omitempty"`
+	Used        string    `json:"used,omitempty"`
+	Limit       string    `json:"limit,omitempty"`
+	Remaining   string    `json:"remaining,omitempty"`
+	UsedPercent *float64  `json:"used_percent,omitempty"`
+	Period      string    `json:"period,omitempty"`
+	ResetsAt    time.Time `json:"resets_at,omitzero"`
+	State       string    `json:"state,omitempty"`
 }
 
 // PlanSpend is the individual spending limit reported by a workspace.

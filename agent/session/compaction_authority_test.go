@@ -14,6 +14,7 @@ import (
 	"crude/internal/logger"
 	"crude/internal/providersim"
 	"crude/types/conversation"
+	recoverytypes "crude/types/recovery"
 	"crude/workspace/commandrun"
 )
 
@@ -259,7 +260,9 @@ func TestCompactProgramUsesLiveCommandAndKeepsLocalHistory(t *testing.T) {
 func TestCompactControlFreshCheckpointCountsOnlyNewWork(t *testing.T) {
 	checkpoint := provider.NewTextMessage("user", "checkpoint")
 	checkpoint.Origin = provider.OriginCheckpoint
-	history := []provider.ChatMessage{checkpoint, provider.NewTextMessage("user", strings.Repeat("retained question ", 10000)), provider.NewTextMessage("assistant", "Checking.")}
+	note := provider.NewTextMessage("user", "<agent_note>own text</agent_note>")
+	note.Origin, note.Visibility = provider.OriginCheckpointNote, provider.VisibilityContextOnly
+	history := []provider.ChatMessage{checkpoint, note, provider.NewTextMessage("user", strings.Repeat("retained question ", 10000)), provider.NewTextMessage("assistant", "Checking.")}
 	if !checkpointIsFresh(history) {
 		t.Fatal("retained request counted as new work")
 	}
@@ -288,5 +291,73 @@ func TestCompactControlCannotCrossRunDuringAdmission(t *testing.T) {
 	prepared, answer := s.PrepareControlledCompaction(collaboration.Agent{ID: o.ID, CurrentRunID: "selected"})
 	if answer.Error == "" || prepared.Run != nil || o.compactionRequest.id != "" {
 		t.Fatalf("another run accepted the previous run's request: %+v", answer)
+	}
+}
+
+func TestSelfNoteBelongsToOneRecovery(t *testing.T) {
+	s, _ := compactableSession(t)
+	o := NewOrchestrator(s.sessionID, s)
+	s.orchestrators = map[string]*Orchestrator{o.ID: o}
+	_, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	o.turnGeneration, o.turnCancel, o.RunID = 7, cancel, "active"
+	s.recoverySlots = map[string]*recoverySlot{o.ID: {id: "same", generation: 7, wake: make(chan struct{}, 1)}}
+	target := collaboration.Agent{ID: o.ID, CurrentRunID: o.RunID}
+	p, r := s.RequestSelfCompaction(t.Context(), target, "original")
+	if p.Decision != "queued" || r.OperationID == "" {
+		t.Fatal(p.Decision, r.Error)
+	}
+	if p2, _ := s.RequestSelfCompaction(t.Context(), target, "replacement"); p2.Decision != "already_requested" {
+		t.Fatal(p2.Decision)
+	}
+	if req, err := resumeCompactionNote(t.Context(), s.db, o.ID, "different"); err != nil || req.id != "" {
+		t.Fatal("wrong incident", err)
+	}
+	req, err := resumeCompactionNote(t.Context(), s.db, o.ID, "same")
+	if err != nil || req.id == r.OperationID || req.take() == "" || req.noteFor(req.id) != "original" || req.take() != "" {
+		t.Fatal("recovery lost or repeated the first note", err)
+	}
+	if err := sessiondb.SaveCompactionRecord(s.db, sessiondb.CompactionRecord{OperationID: req.id, SessionID: s.sessionID, AgentID: o.ID, State: sessiondb.CompactionCancelled, Trigger: "requested", Role: "root"}); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := resumeCompactionNote(t.Context(), s.db, o.ID, "same"); err != nil || again.id != "" {
+		t.Fatal("cancelled note recovered", err)
+	}
+}
+
+// A real reopen rebinds the interrupted root to a new runtime ID. No
+// provider runs until Continue; the next checkpoint consumes the note.
+func TestInterruptedSelfNoteSurvivesRootRebind(t *testing.T) {
+	j := newEpochJourney(t)
+	j.finish(t, j.start(t, "keep this task"), strings.Repeat("existing evidence ", 3000))
+	oldID := "before-restart"
+	checkpoint := sessiondb.RecoveryCheckpoint{Status: recoverytypes.Status{ID: "note-incident", AgentID: oldID, Generation: 7, StartedAt: time.Now()},
+		InputAdmitted: true, PendingInput: provider.UserInput{Text: "keep this task", InternalID: j.msgs[0].InternalID},
+		Archive: j.msgs, ActiveContext: j.activeContext, ContextOwnerID: j.sessionID, ContextRevision: j.contextRevision, ContextGeneration: j.contextGeneration, ContextReason: j.contextReason}
+	if err := sessiondb.SaveRecoveryCheckpoint(j.db, j.sessionID, checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	n := sessiondb.CompactionNote{OwnerID: j.sessionID, IncidentID: checkpoint.Status.ID, OperationID: "before", Text: "only on the resumed checkpoint"}
+	if err := sessiondb.SaveCompactionNote(t.Context(), j.db, n); err != nil {
+		t.Fatal(err)
+	}
+	if err := sessiondb.SaveCompactionRecord(j.db, sessiondb.CompactionRecord{OperationID: n.OperationID, SessionID: j.sessionID, AgentID: oldID, State: sessiondb.CompactionExtracting, Trigger: "requested", Role: "root"}); err != nil {
+		t.Fatal(err)
+	}
+	j.reopen(t)
+	status := j.pendingRecoveries[j.owner.ID].Status
+	if status.ID != n.IncidentID || j.owner.ID == oldID {
+		t.Fatal("wrong incident after reopen", status)
+	}
+	if err := j.RetryRecoveryFor(j.owner.ID, status.ID, status.Generation); err != nil {
+		t.Fatal(err)
+	}
+	next := j.next(t)
+	if len(next.Messages) < 3 || next.Messages[2].ContentString() != "<agent_note>"+n.Text+"</agent_note>" {
+		t.Error("the resumed request lost its note")
+	}
+	j.finish(t, next, "finished")
+	if pending, err := sessiondb.LoadCompactionNote(t.Context(), j.db, n.OwnerID, n.IncidentID); err != nil || pending.Text != "" {
+		t.Fatal("committed checkpoint left pending note", err)
 	}
 }

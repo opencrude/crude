@@ -174,6 +174,115 @@ func (z *PlanLimit) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
+func (z *PlanMeter) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 9
+	o = append(o, 0x99)
+	o = msgp.AppendString(o, z.Name)
+	o = msgp.AppendString(o, z.Unit)
+	o = msgp.AppendString(o, z.Used)
+	o = msgp.AppendString(o, z.Limit)
+	o = msgp.AppendString(o, z.Remaining)
+	if z.UsedPercent == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendFloat64(o, *z.UsedPercent)
+	}
+	o = msgp.AppendString(o, z.Period)
+	o = msgp.AppendTime(o, z.ResetsAt)
+	o = msgp.AppendString(o, z.State)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *PlanMeter) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 9 {
+		err = msgp.ArrayError{Wanted: 9, Got: zb0001}
+		return
+	}
+	z.Name, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Name")
+		return
+	}
+	z.Unit, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Unit")
+		return
+	}
+	z.Used, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Used")
+		return
+	}
+	z.Limit, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Limit")
+		return
+	}
+	z.Remaining, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Remaining")
+		return
+	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.UsedPercent = nil
+	} else {
+		if z.UsedPercent == nil {
+			z.UsedPercent = new(float64)
+		}
+		*z.UsedPercent, bts, err = msgp.ReadFloat64Bytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "UsedPercent")
+			return
+		}
+	}
+	z.Period, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Period")
+		return
+	}
+	z.ResetsAt, bts, err = msgp.ReadTimeBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ResetsAt")
+		return
+	}
+	z.State, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "State")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *PlanMeter) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.Name) + msgp.StringPrefixSize + len(z.Unit) + msgp.StringPrefixSize + len(z.Used) + msgp.StringPrefixSize + len(z.Limit) + msgp.StringPrefixSize + len(z.Remaining)
+	if z.UsedPercent == nil {
+		s += msgp.NilSize
+	} else {
+		s += msgp.Float64Size
+	}
+	s += msgp.StringPrefixSize + len(z.Period) + msgp.TimeSize + msgp.StringPrefixSize + len(z.State)
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
 func (z PlanRead) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	o = msgp.AppendString(o, string(z))
@@ -498,8 +607,8 @@ func (z *PlanSpend) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *PlanUsage) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 12
-	o = append(o, 0x9c)
+	// array header, size 14
+	o = append(o, 0x9e)
 	o = msgp.AppendString(o, z.Plan)
 	o = msgp.AppendBool(o, z.Allowed)
 	o = msgp.AppendBool(o, z.AllowedKnown)
@@ -548,6 +657,19 @@ func (z *PlanUsage) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendBool(o, z.Credits.Unlimited)
 		o = msgp.AppendString(o, z.Credits.Balance)
 	}
+	if z.Meters == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Meters)))
+		for za0003 := range z.Meters {
+			o, err = z.Meters[za0003].MarshalMsg(o)
+			if err != nil {
+				err = msgp.WrapError(err, "Meters", za0003)
+				return
+			}
+		}
+	}
+	o = msgp.AppendString(o, z.Notice)
 	o, err = z.Resets.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Resets")
@@ -569,8 +691,8 @@ func (z *PlanUsage) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 12 {
-		err = msgp.ArrayError{Wanted: 12, Got: zb0001}
+	if zb0001 != 14 {
+		err = msgp.ArrayError{Wanted: 14, Got: zb0001}
 		return
 	}
 	z.Plan, bts, err = msgp.ReadStringBytes(bts)
@@ -737,6 +859,38 @@ func (z *PlanUsage) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			return
 		}
 	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Meters = nil
+	} else {
+		var zb0006 uint32
+		zb0006, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Meters")
+			return
+		}
+		if uint64(zb0006)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Meters != nil && cap(z.Meters) >= int(zb0006) {
+			z.Meters = (z.Meters)[:zb0006]
+		} else {
+			z.Meters = make([]PlanMeter, zb0006)
+		}
+		for za0003 := range z.Meters {
+			bts, err = z.Meters[za0003].UnmarshalMsg(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Meters", za0003)
+				return
+			}
+		}
+	}
+	z.Notice, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Notice")
+		return
+	}
 	bts, err = z.Resets.UnmarshalMsg(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Resets")
@@ -768,7 +922,11 @@ func (z *PlanUsage) Msgsize() (s int) {
 	} else {
 		s += 1 + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.Credits.Balance)
 	}
-	s += z.Resets.Msgsize() + msgp.TimeSize
+	s += msgp.ArrayHeaderSize
+	for za0003 := range z.Meters {
+		s += z.Meters[za0003].Msgsize()
+	}
+	s += msgp.StringPrefixSize + len(z.Notice) + z.Resets.Msgsize() + msgp.TimeSize
 	return
 }
 

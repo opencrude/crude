@@ -40,10 +40,14 @@ func (a *Agent) compactionOutputLimit(window, requested int) int {
 	return limit
 }
 
+func (a *Agent) contextInputLimit(window int) int {
+	return max(1, window-a.outputTokenLimit(window, 0)-contextSafetyReserve(window))
+}
+
 func (a *Agent) contextThreshold(window int) int {
 	threshold := compactionThreshold(window, a.ContextCompactionPercent)
 	if threshold == 0 {
 		return 0
 	}
-	return min(threshold, max(1, window-a.outputTokenLimit(window, 0)-contextSafetyReserve(window)))
+	return min(threshold, a.contextInputLimit(window))
 }

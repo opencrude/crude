@@ -188,12 +188,18 @@ func (w *Workspace) planConnection(accountID string) (*provider.Provider, error)
 	if cfg == nil {
 		return nil, provider.PlanUsageError("Account settings are not loaded. Try again.")
 	}
-	account, ok := w.AllAccounts()[accountID]
+	account, ok := cfg.Accounts[accountID]
+	if cfg.AccountManager != nil {
+		account, ok = cfg.AccountManager.Account(accountID)
+	}
 	if !ok {
 		return nil, provider.PlanUsageError("Save the account before you read its plan usage.")
 	}
-	if account.OAuth == nil || !provider.PlanUsageSupported(account.Connection) {
-		return nil, provider.PlanUsageError("This account does not report plan usage.")
+	if !provider.PlanUsageSupported(account.Connection) {
+		return nil, provider.PlanUsageError("This connection has no usage endpoint; check the service's billing page.")
+	}
+	if account.Connection.APIStandard != provider.AgentProtocolID && account.OAuth == nil && account.APIKey == "" {
+		return nil, provider.PlanUsageError("Save the account credentials to read usage.")
 	}
 	return cfg.ConnectionProvider(accountID)
 }

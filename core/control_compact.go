@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"crude/agent/collaboration"
+	"crude/agent/session"
 	"crude/types/control"
 )
 
@@ -21,6 +23,7 @@ type compactAnswer struct {
 
 func (a *actor) prepareControlCompact(in control.Request) (func(context.Context) control.Result, func(control.Result) control.Result, bool) {
 	var args struct {
+		Note     string   `json:"note"`
 		AgentIDs []string `json:"agent_ids"`
 		Children bool     `json:"children"`
 	}
@@ -33,7 +36,7 @@ func (a *actor) prepareControlCompact(in control.Request) (func(context.Context)
 		return controlFailure(in, control.Invalid, "Use {} for yourself or specify the agents to compact.")
 	}
 	for key, raw := range fields {
-		if (key != "agent_ids" && key != "children") || string(raw) == "null" || key == "children" && string(raw) != "true" {
+		if (key != "agent_ids" && key != "children" && key != "note") || string(raw) == "null" || key == "children" && string(raw) != "true" {
 			return controlFailure(in, control.Invalid, "Use agent_ids or children: true. Use {} for yourself.")
 		}
 	}
@@ -42,6 +45,18 @@ func (a *actor) prepareControlCompact(in control.Request) (func(context.Context)
 	}
 	if args.AgentIDs != nil && (args.Children || len(args.AgentIDs) == 0 || len(args.AgentIDs) > 64) {
 		return controlFailure(in, control.Invalid, "Specify 1 to 64 agent IDs or set children to true, not both.")
+	}
+	var backend *session.Session
+	if _, hasNote := fields["note"]; hasNote {
+		if len(fields) != 1 || strings.TrimSpace(args.Note) == "" || utf8.RuneCountInString(args.Note) > 512 || strings.ContainsFunc(args.Note, func(r rune) bool { return r < 32 && r != '\n' && r != '\t' && r != '\r' || r == 0xfffe || r == 0xffff }) {
+			return controlFailure(in, control.Invalid, "Use note alone with 1 to 512 characters for your own checkpoint.")
+		}
+		if active := a.ws.SessionForAgent(in.Caller.AgentID); active != nil {
+			backend = a.ws.BackendSession(active.SessionID)
+		}
+		if backend == nil || a.historyBusy || a.clearingSession {
+			return controlFailure(in, control.Unavailable, "Wait for the current session operation to finish.")
+		}
 	}
 	ids := args.AgentIDs
 	if args.Children {
@@ -63,9 +78,10 @@ func (a *actor) prepareControlCompact(in control.Request) (func(context.Context)
 		seen[id] = true
 	}
 	store := a.ws.Collaboration
-	// Read the journal off the actor. Only the actor below can admit work in
-	// a still-open session. Never resolve a name or open a saved session.
+	// A self-note also needs a durable write. The worker has the exact
+	// backend, run and epoch; other targets are admitted on the actor.
 	targets := make([]collaboration.Agent, len(ids))
+	var self compactAnswer
 	run := func(ctx context.Context) control.Result {
 		for i, id := range ids {
 			target, err := store.Agent(ctx, id)
@@ -74,10 +90,40 @@ func (a *actor) prepareControlCompact(in control.Request) (func(context.Context)
 			}
 			targets[i] = target
 		}
-		return control.Result{RequestID: in.ID, OperationID: in.ID, State: control.Committed}
+		result := control.Result{RequestID: in.ID, OperationID: in.ID, State: control.Committed}
+		if backend != nil {
+			target := targets[0]
+			if ctx.Err() != nil || target.ID != in.Caller.AgentID || target.CurrentRunID != in.Caller.RunID || target.State != collaboration.AgentAvailable || target.Presence != collaboration.RuntimeAttached {
+				return failedControl(in, control.Stale, "The calling run changed. Check agent_list.")
+			}
+			prepared, decision := backend.RequestSelfCompaction(ctx, target, args.Note)
+			self = compactAnswer{AgentID: target.ID, Status: prepared.Decision, OperationID: decision.OperationID, Message: decision.Desc}
+			if decision.Error != "" {
+				self.Status, self.Message = "refused", decision.Error
+			}
+		}
+		return result
 	}
 	apply := func(result control.Result) control.Result {
 		if result.Fault != nil {
+			return result
+		}
+		if backend != nil {
+			// The session has already made its durable decision. Do not retry or
+			// retarget it if the caller ended before presentation.
+			if _, err := a.controlCaller(in.Caller, in.Target); err == nil {
+				if live := a.ws.SessionForAgent(self.AgentID); live != nil && a.ws.BackendSession(live.SessionID) == backend {
+					if usage, ok := a.ws.AgentUsage(self.AgentID); ok {
+						u := usageScopeRecord(usage)
+						self.ContextUsed, self.ContextLimit = u.ContextUsed, u.ContextLimit
+					}
+					if self.Status == "queued" && self.OperationID != "" {
+						a.ws.MarkCompactionQueued(self.AgentID, self.OperationID)
+						a.changed([]string{self.AgentID})
+					}
+				}
+			}
+			result.Output = controlJSON(map[string]any{"agents": []compactAnswer{self}})
 			return result
 		}
 		if _, err := a.controlCaller(in.Caller, in.Target); err != nil {

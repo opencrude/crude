@@ -84,6 +84,16 @@ Accounts are human-owned. An agent reads them and asks the user to change them:
   format, sign-in type, whether credentials are saved and what removing it
   changes. It also lists the connection types. It returns no key, token, header
   or server address.
+- `accounts.usage` (`read`, no window required) reads [account usage](account-usage.md).
+  Send `{}` for all saved accounts or `{"account_ids":["id-1","id-2"]}` for
+  1–64 different exact IDs from `accounts.list`. Each `accounts` row has
+  `account_id`, the display `name` and `service` when known, and either
+  `usage` or `problem`. A missing ID does not select another account.
+  `usage.read_at` is the time of the reading, not the time of a cache hit.
+  Check `windows`, `limits`, `monthly`, `credits` and `meters` for reported
+  figures. `notice` explains partial data. No credentials, account emails,
+  raw service responses or redeemable offers are part of this read. It never
+  redeems a reset or starts an agent program.
 - `settings.account` (shell, `write`) opens the account editor (`add`, `edit`)
   or the removal question (`remove`) in the calling window and returns at once.
   The user enters keys, signs in, saves and confirms; generic control cannot.
@@ -248,10 +258,27 @@ carries, also when the command has no session of its own.
 
 ## Agent context compaction
 
+For the calling native agent, `agent_inspect` with its exact `agent_id`
+(no run selector) includes `context_room`. `used_tokens` is the accepted
+input of the request that made this call, before this reply and its tools.
+`estimated` marks the meter fallback. `limit_tokens` is the model window;
+`input_limit_tokens` also reserves the response and safety margin.
+`compact_at_tokens` and `remaining_tokens` refer to the current token
+boundary. The `adaptive` policy can act earlier on cost, and new input can
+change the margin. `off` has no automatic boundary. Unknown values are
+absent. For an agent program, use the reported counts in
+`diagnostics.workspace` (`page.view=usage`, `page.filter` set to the agent
+ID), under `scopes.agent`. Crude does not predict the program's policy.
+
 `agent.compact` is a domain write for an agent. The normal permission mode
 and the caller's effect ceiling apply. It works without a window. Pass one of:
 
 - `{}` to compact the calling agent.
+- `{"note":"Verify the edited file before continuing."}` for the caller alone.
+  The next checkpoint puts this note after the summary, as the agent's own
+  data. Use 1 to 512 characters, not just spaces. Do not combine `note` with
+  `agent_ids` or `children`. An ACP program that cannot take notes refuses
+  the request; Crude never sends the note as an ordinary prompt.
 - `{"agent_ids":["id-1","id-2"]}` to select up to 64 different exact IDs in this workspace.
 - `{"children":true}` to select the caller's live direct children.
 

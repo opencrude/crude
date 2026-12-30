@@ -49,6 +49,7 @@ type Orchestrator struct {
 // manualCompaction belongs to one turn under turnMu. Taking it ends the
 // wake-up, not the request: the same ID stays reserved through extraction.
 type manualCompaction struct {
+	note    string
 	program *turnloop.ProgramCompactor
 	id      string
 	taken   bool
@@ -329,7 +330,7 @@ func (o *Orchestrator) ResolveBlock(response conversation.BlockResponse) bool {
 // requestCompaction returns the turn's existing or newly accepted request.
 // A false result means the selected run changed. Check under the same lock
 // that reserves the ID, including the second check after idle registration.
-func (o *Orchestrator) requestCompaction(operationID string, program *turnloop.ProgramCompactor, target *collaboration.Agent) (manualCompaction, bool) {
+func (o *Orchestrator) requestCompaction(operationID string, program *turnloop.ProgramCompactor, target *collaboration.Agent, note *pendingNote) (manualCompaction, bool) {
 	if o == nil {
 		return manualCompaction{}, target == nil
 	}
@@ -344,6 +345,12 @@ func (o *Orchestrator) requestCompaction(operationID string, program *turnloop.P
 	}
 	if o.turnCancel == nil || o.turnCancelling || o.compactionSealed || o.closing.Load() {
 		return manualCompaction{}, true
+	}
+	if note != nil {
+		if !note.save(o.session.db, o.session.sessionID, operationID) {
+			return manualCompaction{}, false
+		}
+		o.compactionRequest.note = note.text
 	}
 	o.compactionRequest.program = program
 	return o.compactionRequest.request(operationID), true

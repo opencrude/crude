@@ -133,7 +133,7 @@ func TestClientConformsToACPVersion1(t *testing.T) {
 		// The methods of the agent's requests, by id, to check Crude's answers.
 		asked := map[string]string{}
 		// An extension is used only after the agent offered it.
-		steers := false
+		offered := map[string]bool{}
 		reader := bufio.NewReader(file)
 		for {
 			line, err := reader.ReadBytes('\n')
@@ -149,8 +149,9 @@ func TestClientConformsToACPVersion1(t *testing.T) {
 						asked[string(message.ID)] = message.Method
 					}
 					var offer acp.InitializeResponse
-					if json.Unmarshal(orNull(message.Result), &offer) == nil && steersTurns(offer) {
-						steers = true
+					if json.Unmarshal(orNull(message.Result), &offer) == nil {
+						offered[steeringMethod] = offered[steeringMethod] || steersTurns(offer)
+						offered[acp.AgentMethodQuotaStatus] = offered[acp.AgentMethodQuotaStatus] || offer.AgentCapabilities.Quota != nil
 					}
 					continue
 				}
@@ -159,7 +160,7 @@ func TestClientConformsToACPVersion1(t *testing.T) {
 				_ = json.Unmarshal(orNull(message.Result), &result)
 				switch {
 				case message.Method != "" && message.ID != nil:
-					if message.Method == steeringMethod && steers {
+					if offered[message.Method] {
 						covered["extension "+message.Method]++
 						continue
 					}

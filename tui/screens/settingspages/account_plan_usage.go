@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"math/big"
 	"reflect"
 	"slices"
 	"strings"
@@ -106,7 +107,7 @@ const (
 )
 
 // planUsageShown reports whether the open editor's account reports plan
-// usage at all: a ChatGPT sign-in on a protocol with plan endpoints.
+// usage through its saved connection.
 func (m *Model) planUsageShown() bool {
 	if m.accountEditor == nil {
 		return false
@@ -123,7 +124,13 @@ func (m *Model) planUsageReadable() bool {
 	}
 	draft := m.accountEditor.draft
 	saved, ok := m.accounts[draft.ID]
-	if !ok || saved.OAuth == nil || saved.Connection.AuthType != provider.AuthChatGPT {
+	if !ok || saved.Connection.AuthType != draft.Connection.AuthType {
+		return false
+	}
+	if saved.Connection.AuthType == provider.AuthChatGPT && saved.OAuth == nil {
+		return false
+	}
+	if saved.Connection.AuthType != provider.AuthChatGPT && saved.Connection.APIStandard != provider.AgentProtocolID && (saved.APIKey == "" || saved.APIKey != draft.APIKey) {
 		return false
 	}
 	return saved.Connection.ProviderURL == draft.Connection.ProviderURL &&
@@ -319,7 +326,14 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 	if !m.planUsageShown() {
 		return nil
 	}
-	fields := []*ui.FieldState{ui.SeparatorFieldState("plan-usage", "Plan usage")}
+	// A subscription has a plan. Another service has a balance, or limits of
+	// its own, under its name.
+	subscription := m.accountEditor.draft.Connection.AuthType == provider.AuthChatGPT
+	title, label, reading := "Usage and balance", "Service", "Reading usage and balance…"
+	if subscription {
+		title, label, reading = "Plan usage", "Plan", "Reading plan usage…"
+	}
+	fields := []*ui.FieldState{ui.SeparatorFieldState("plan-usage", title)}
 	state := m.planUsage
 	row := func(id, label, value, description string) *ui.FieldState {
 		field := ui.ReadOnlyFieldState(id, label, value, description)
@@ -331,7 +345,7 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 	}
 	manage := ui.ActionFieldState("plan-manage", "Manage in ChatGPT", actionPlanManage, "Check usage, credits and billing in ChatGPT.")
 	if !m.planUsageReadable() {
-		row(fieldPlanSummary, "Plan", "Save the account to see its plan usage.", "Plan usage is read with the saved sign-in.")
+		row(fieldPlanSummary, label, "Save the account to see its usage.", "Crude reads the usage with the saved account.")
 		return fields
 	}
 	if state.accountID != m.accountEditor.draft.ID {
@@ -340,29 +354,35 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 	usage := state.usage
 	switch {
 	case usage == nil && state.problem != "":
-		row(fieldPlanSummary, "Plan", "Not read", "Refresh usage reads it again.").Errors = []string{state.problem}
+		row(fieldPlanSummary, label, "Not read", "Refresh usage reads it again.").Errors = []string{state.problem}
 		return fields
-	case usage == nil && state.reading:
+	case usage == nil && state.reading && subscription:
 		// The first read shows the rows that every plan reports.
-		row(fieldPlanSummary, "Plan", "Reading plan usage…", "The account reports its usage limits and usage resets.")
+		row(fieldPlanSummary, label, reading, "The account reports its usage limits and usage resets.")
 		row("plan-window-0", "Usage limits", "Reading…", "A limit frees itself when its window resets. A usage reset frees it now.")
 		row(fieldPlanCredits, "Credits", "Reading…", "Check extra usage and billing in ChatGPT.")
 		row(fieldPlanResets, "Usage resets", "Reading…", "Each reset restores the limits that it covers. You can use it only once.")
 		return append(fields, manage)
 	case usage == nil:
-		row(fieldPlanSummary, "Plan", "Reading plan usage…", "The account reports its usage limits and usage resets.")
+		row(fieldPlanSummary, label, reading, "The service reports what is left.")
 		return fields
 	}
 	summary := planName(usage.Plan)
+	if !subscription && usage.Plan == "" {
+		summary = provider.PlanServiceName(m.accountEditor.draft.Connection)
+	}
 	if usage.LimitReached || usage.AllowedKnown && !usage.Allowed {
 		summary += " · limit reached"
 	}
 	if !usage.ReadAt.IsZero() {
 		summary += " · read " + accounting.WhenText(usage.ReadAt, now)
 	}
-	plan := row(fieldPlanSummary, "Plan", summary, "Refresh usage reads the plan usage again.")
+	plan := row(fieldPlanSummary, label, summary, "Refresh usage reads it again.")
 	if state.problem != "" {
 		plan.Errors = []string{state.problem}
+	}
+	if usage.Notice != "" {
+		plan.Description, plan.DescriptionImportant = usage.Notice, true
 	}
 	if reason := planLimitReason(usage); reason != "" {
 		plan.Description, plan.DescriptionImportant = reason, true
@@ -392,6 +412,20 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 				value = PlanWindowName(window.Minutes) + ": " + value
 			}
 			used(row(fmt.Sprintf("plan-limit-%d-%d", index, windowIndex), limit.Name, value, "A separate limit, for example for one model family."), window)
+		}
+	}
+	for index, meter := range usage.Meters {
+		label := meter.Name
+		if meter.Period != "" {
+			label += " · " + meter.Period
+		}
+		value := PlanMeterValue(meter)
+		if !meter.ResetsAt.IsZero() {
+			value += " · resets " + accounting.WhenText(meter.ResetsAt, now)
+		}
+		field := row(fmt.Sprintf("plan-meter-%d", index), label, value, "The service reports this amount.")
+		if meter.UsedPercent != nil {
+			field.Progress = &ui.FieldProgress{Done: int64(100 - min(100, max(0, *meter.UsedPercent))), Total: 100}
 		}
 	}
 	if credits := usage.Credits; credits != nil {
@@ -442,7 +476,9 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 			fields = append(fields, choice)
 		}
 	}
-	fields = append(fields, manage)
+	if subscription {
+		fields = append(fields, manage)
+	}
 	// The outcome follows the count, so a focused row above it keeps its place.
 	if state.outcome != "" {
 		outcome := row(fieldPlanOutcome, "Last reset", state.outcome, "The result of the last usage reset in this editor.")
@@ -626,4 +662,55 @@ func (s *WorkspaceSettingsSurface) handlePlanAction(action ui.Action) ui.EventRe
 	}
 	s.refreshForm()
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint, Cmd: cmd}
+}
+
+// PlanAmount writes a reported amount as a person does: "$12.50" for money and
+// "1200 requests" for a count. Money has cents, and four digits below one.
+// It rounds the exact decimal text, and a smaller amount keeps all its digits.
+func PlanAmount(value, unit string) string {
+	symbol := map[string]string{"USD": "$", "EUR": "€", "GBP": "£", "CNY": "¥"}[unit]
+	amount, sign := value, ""
+	if rest, ok := strings.CutPrefix(value, "-"); ok {
+		amount, sign = rest, "−"
+	}
+	exact, ok := new(big.Rat).SetString(amount)
+	if symbol == "" || !ok || len(amount) > 64 || strings.Trim(amount, "0123456789.") != "" {
+		return strings.TrimSpace(value + " " + unit)
+	}
+	text := exact.FloatString(2)
+	if exact.Sign() > 0 && exact.Cmp(big.NewRat(1, 1)) < 0 {
+		text = exact.FloatString(4)
+		if exact.Cmp(big.NewRat(1, 10000)) < 0 {
+			text = amount
+		}
+		text = strings.TrimSuffix(strings.TrimSuffix(text, "0"), "0")
+	}
+	return sign + symbol + text
+}
+
+// PlanMeterValue formats reported values without assuming that a balance
+// means an allowance or that the unit is always money.
+func PlanMeterValue(m accounting.PlanMeter) string {
+	var parts []string
+	amount := func(value string) string { return PlanAmount(value, m.Unit) }
+	if m.Remaining != "" {
+		parts = append(parts, amount(m.Remaining)+" left")
+	}
+	if m.Used != "" || m.Limit != "" {
+		switch {
+		case m.Used != "" && m.Limit != "":
+			parts = append(parts, amount(m.Used)+" of "+amount(m.Limit)+" used")
+		case m.Used != "":
+			parts = append(parts, amount(m.Used)+" used")
+		default:
+			parts = append(parts, amount(m.Limit)+" limit")
+		}
+	}
+	if m.UsedPercent != nil {
+		parts = append(parts, fmt.Sprintf("%g%% left", max(0, 100-*m.UsedPercent)))
+	}
+	if m.State != "" {
+		parts = append(parts, m.State)
+	}
+	return strings.Join(parts, " · ")
 }

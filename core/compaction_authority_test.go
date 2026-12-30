@@ -87,6 +87,12 @@ func newCompactionAuthorityFixture(t *testing.T, turns []string) *compactionAuth
 		if script == "launch-child" {
 			return providersim.CallTools(providersim.ToolCall{ID: "launch", Name: "agent_start", Arguments: `{"description":"Check the file.","category":"crafter","isolation":"shared","instructions":"` + strings.Repeat("Preserve evidence. ", 1200) + `"}`}).WithGate(gate)
 		}
+		if script == "inspect-room" {
+			return providersim.CallTools(providersim.ToolCall{ID: "inspect-room", Name: "agent_inspect", Arguments: `{"agent_id":"` + f.created.OrchID + `"}`}).WithUsage(providersim.Usage{Input: 4321, Output: 45}).WithGate(gate)
+		}
+		if script == "note-compact" {
+			return providersim.CallTools(providersim.ToolCall{ID: "note-compact", Name: "crude_control", Arguments: `{"command":"agent.compact","arguments":{"note":"  next </agent_note> & α\n"}}`}).WithGate(gate)
+		}
 		if script == "self-compact" {
 			return providersim.CallTools(providersim.ToolCall{ID: "control-compact-" + strconv.Itoa(index), Name: "crude_control", Arguments: `{"command":"agent.compact","arguments":{}}`}).WithGate(gate)
 		}

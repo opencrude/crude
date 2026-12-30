@@ -310,7 +310,7 @@ func (a *actor) prepareControlExecution(in control.Request, owner coreprotocol.O
 				}
 				if err != nil {
 					result.State = control.Failed
-					result.Fault = &control.Fault{Code: control.Stale, Message: err.Error() + ". Run execution.review again and pass its new digest"}
+					result.Fault = &control.Fault{Code: control.Stale, Message: "Nothing changed. " + err.Error() + ". Run execution.review again and pass its new digest"}
 					return
 				}
 				output, err = service.Apply(ctx, current)

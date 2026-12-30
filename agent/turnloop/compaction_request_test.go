@@ -492,3 +492,56 @@ func TestCheckpointAfterModelChangeUsesErrand(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckpointNoteOnlyOnTheRequestedGeneration(t *testing.T) {
+	e := newLimitedErrand(t, func(_ providersim.Request, body provider.ChatRequest) (providersim.Turn, bool) {
+		if estimateCanonicalRequest(body.Messages, body.Tools, body.Model) > 20000 {
+			return providersim.HTTPError(providersim.InvalidRequest).WithFaultMessage("Invalid request."), true
+		}
+		return providersim.Turn{}, false
+	})
+	a := newTestAgent(t, e.connection, e.connection.Model)
+	a.CompactionNote = func(id string) string {
+		if id == "my-op" {
+			return "  unique-self-note <&>\n"
+		}
+		return ""
+	}
+	first, err := a.CompactWithRequestID(t.Context(), factHistory(40, 500), "stable prefix", "my-op", "requested", nil)
+	if err != nil || e.rejected.Load() == 0 || len(first.Messages) < 2 {
+		t.Fatalf("retry: %v (%d)", err, e.rejected.Load())
+	}
+	n := first.Messages[1]
+	if n.IsGenuineUserInput() || n.Origin != provider.OriginCheckpointNote || n.Visibility != provider.VisibilityContextOnly || n.ContentString() != "<agent_note>  unique-self-note &lt;&amp;&gt;\n</agent_note>" {
+		t.Fatal("wrong note provenance or text", n)
+	}
+	second, err := a.Compact(t.Context(), append(first.Messages, factHistory(10, 350)...), "stable prefix", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, msg := range second.Messages {
+		if msg.Origin == provider.OriginCheckpointNote || strings.Contains(msg.ContentString(), "unique-self-note") {
+			t.Fatal("note carried into a later checkpoint")
+		}
+	}
+	for _, r := range e.server.Requests() {
+		if strings.Contains(conversationText(r.Conversation), "unique-self-note") {
+			t.Fatal("a summary writer received the note")
+		}
+	}
+}
+
+func TestCheckpointNoteExtractionPreservesOtherCalls(t *testing.T) {
+	const batch = `{"tool_uses":[{"recipient_name":"functions.crude_control","parameters":{"command":"agent.compact","arguments":{"note":"private"}}},{"recipient_name":"functions.read_file","parameters":{"path":"file.go"}}]}`
+	original := provider.NewTextMessage("assistant", "")
+	original.ToolCalls = []provider.ToolCall{{ID: "batch", Function: provider.FunctionCall{Name: "multi_tool_use.parallel", Arguments: batch}}}
+	input := []provider.ChatMessage{original, provider.NewTextMessage("tool", "accepted")}
+	out := withoutCheckpointNotes(input)
+	if len(out) != 2 || input[0].ToolCalls[0].Function.Arguments != batch || out[1].ContentString() != "accepted" {
+		t.Fatal("changed the archive or dropped the receipt")
+	}
+	got := out[0].ToolCalls[0].Function.Arguments
+	if strings.Contains(got, "private") || !strings.Contains(got, "file.go") || !strings.Contains(got, "agent.compact") {
+		t.Fatal(got)
+	}
+}

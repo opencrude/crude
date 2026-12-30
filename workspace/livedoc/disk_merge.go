@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"slices"
 
-	"crude/agent/worktree"
 	"crude/workspace/document"
 )
 
@@ -44,11 +43,11 @@ func mergeDiskEdits(base, ours, theirs []byte) ([]document.Edit, error) {
 	if bytes.Equal(ours, theirs) {
 		return nil, nil
 	}
-	mine, err := worktree.TextEdits(base, ours)
+	mine, err := document.TextEdits(base, ours)
 	if err != nil {
 		return nil, err
 	}
-	external, err := worktree.TextEdits(base, theirs)
+	external, err := document.TextEdits(base, theirs)
 	if err != nil {
 		return nil, err
 	}

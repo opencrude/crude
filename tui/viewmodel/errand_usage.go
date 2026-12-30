@@ -17,7 +17,7 @@ import (
 	"crude/types/setting"
 )
 
-const usageSectionLabel = "OAuth usage"
+const usageSectionLabel = "Account usage"
 
 // Only the selected account refreshes in the background. Opening the menu
 // reads the other saved sign-ins, with at most two account reads in flight.
@@ -84,7 +84,7 @@ func (m *App) syncHeaderUsage() {
 	}
 	var roster []usageIdentity
 	for _, id := range settingsui.AccountOrder(cfg.Accounts) {
-		if a := cfg.Accounts[id]; a.OAuth != nil {
+		if a := cfg.Accounts[id]; a.OAuth != nil || provider.PlanUsageSupported(a.Connection) && (a.APIKey != "" || a.Connection.APIStandard == provider.AgentProtocolID) {
 			roster = append(roster, usageIdentity{
 				id: id, name: rendering.SanitizeForTerminal(setting.AccountName(cfg.Accounts, id)),
 				endpoint: a.Connection.ProviderURL, protocol: a.Connection.APIStandard, auth: a.Connection.AuthType,
@@ -259,7 +259,27 @@ func usageSummary(data accounting.PlanUsage, failed bool) (int, string) {
 	if data.LimitReached || data.SpendReached || data.AllowedKnown && !data.Allowed {
 		return 0, "Limit reached"
 	}
+	for _, meter := range data.Meters {
+		if meter.UsedPercent != nil {
+			add(rendering.SanitizeForTerminal(meter.Name), int(max(0, 100-*meter.UsedPercent)))
+		}
+	}
 	if left < 0 {
+		// Prefer a reported balance to session counts. Never draw a percentage
+		// from a balance unless the service also supplies the limit.
+		for _, meter := range data.Meters {
+			if meter.Remaining != "" {
+				return -1, rendering.SanitizeForTerminal(settingsui.PlanAmount(meter.Remaining, meter.Unit) + " left")
+			}
+		}
+		for _, meter := range data.Meters {
+			if meter.Used != "" && meter.Unit != "tokens" {
+				return -1, rendering.SanitizeForTerminal(meter.Name + " " + settingsui.PlanMeterValue(meter))
+			}
+		}
+		if len(data.Meters) > 0 {
+			return -1, rendering.SanitizeForTerminal(data.Meters[0].Name + " " + settingsui.PlanMeterValue(data.Meters[0]))
+		}
 		if data.Credits != nil {
 			if data.Credits.Unlimited {
 				return -1, "Unlimited"
@@ -298,7 +318,7 @@ func (m *App) usageSection() ui.ContextMenuSection {
 		}
 		section.Items = append(section.Items, ui.ContextMenuItem{ID: "usage/" + a.id, Mark: mark, Label: name, Detail: detail, Checked: a == u.selected, Action: func() {
 			edit := setting.Edit{Path: []string{"ui", "usage_account"}}
-			notice := "The first OAuth account now shows on the star."
+			notice := "The first account now shows on the star."
 			if a.id != u.pinned {
 				edit.After, _ = json.Marshal(a.id)
 				notice = "Pinned " + a.name + " to the star."

@@ -146,7 +146,7 @@ func waitRequestedModel(t *testing.T, models <-chan string) string {
 
 func waitTurnDone(t *testing.T, sender *mockEventSender, agentID string, timeout ...time.Duration) conversation.TurnIdentity {
 	t.Helper()
-	budget := 5 * time.Second
+	budget := 30 * time.Second // a hang, not a slow machine
 	if len(timeout) > 0 {
 		budget = timeout[0]
 	}

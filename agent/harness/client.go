@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	acp "github.com/coder/acp-go-sdk"
 
 	"crude/agent/provider"
+	"crude/types/accounting"
 	"crude/types/conversation"
 )
 
@@ -49,7 +51,8 @@ type sessionRoute struct {
 	cost      float64
 	costKnown bool
 	// window is the context window in tokens that the agent last reported.
-	window int
+	window   int
+	reported sessionUsage
 	// link gives the agent Crude's own tools in this session.
 	link *toolLink
 	// instructed reports that the agent has Crude's instructions.
@@ -103,8 +106,9 @@ func (r *sessionRoute) current() updateSink {
 type clientHandler struct {
 	p *process
 
-	mu     sync.Mutex
-	routes map[acp.SessionId]*sessionRoute
+	mu          sync.Mutex
+	routes      map[acp.SessionId]*sessionRoute
+	quotaUpdate atomic.Pointer[accounting.PlanUsage]
 
 	terminals *terminals
 }
@@ -161,6 +165,7 @@ func (c *clientHandler) close() {
 func (c *clientHandler) SessionUpdate(_ context.Context, n acp.SessionNotification) error {
 	if route := c.find(n.SessionId); route != nil {
 		route.observe(n.Update)
+		route.observeUsage(n.Update)
 		if sink := route.current(); sink != nil {
 			sink.update(n.Update)
 		}

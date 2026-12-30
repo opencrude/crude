@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -16,16 +17,19 @@ import (
 	"crude/types/accounting"
 )
 
-// PlanUsageEndpoint is implemented by protocols whose backend reports a
-// subscription account's included usage and lets the account redeem usage
-// resets. The protocol owns the paths and the wire shapes; Provider owns
-// credentials, transport and errors.
+// PlanUsageEndpoint resolves and decodes a read on the account's own origin.
+// Provider owns authentication, transport, coalescing and backpressure.
 type PlanUsageEndpoint interface {
 	// PlanUsageURL resolves one plan endpoint ("usage",
 	// "rate-limit-reset-credits", "rate-limit-reset-credits/consume")
 	// against the account's base URL.
 	PlanUsageURL(base *url.URL, endpoint string) *url.URL
 	DecodePlanUsage(body []byte, now time.Time) (accounting.PlanUsage, error)
+}
+
+// Reporting usage does not imply the ability to spend a reset.
+type planResetEndpoint interface {
+	PlanUsageEndpoint
 	DecodePlanResetOffers(body []byte) (accounting.PlanResets, error)
 	EncodePlanReset(requestID, offerID string) ([]byte, error)
 	DecodePlanReset(body []byte) (accounting.PlanResetResult, error)
@@ -46,16 +50,20 @@ type PlanUsageError string
 func (e PlanUsageError) Error() string { return string(e) }
 
 const (
-	errPlanUnsupported = PlanUsageError("This account does not report plan usage.")
-	errPlanSignIn      = PlanUsageError("The account sign-in is not accepted. Sign in again in Settings → Accounts.")
-	errPlanRead        = PlanUsageError("Could not read the plan usage reply. Try again.")
-	errPlanConnection  = PlanUsageError("Could not reach the account. Check the network and try again.")
+	errPlanUnsupported = PlanUsageError("This account does not report usage; check the service’s billing page.")
+	errPlanSignIn      = PlanUsageError("Sign in again in Settings → Accounts because the service rejected the sign-in.")
+	errPlanRead        = PlanUsageError("Check the account page because the service sent an invalid usage reply.")
+	errPlanConnection  = PlanUsageError("Check the network because Crude could not reach the account.")
 )
 
 // PlanUsageSupported checks the connection's authentication and protocol.
 func PlanUsageSupported(connection Template) bool {
+	if connection.APIStandard == AgentProtocolID {
+		return true
+	}
 	if connection.AuthType != AuthChatGPT {
-		return false
+		_, ok := serviceForPlan(connection.ProviderURL, connection.AuthType)
+		return ok
 	}
 	id, _ := canonicalProtocolID(connection.APIStandard)
 	protocol, ok := ProtocolByID(id)
@@ -71,6 +79,7 @@ func PlanUsageSupported(connection Template) bool {
 // and redemptions without holding the manager or OAuth lock over HTTP.
 type planReads struct {
 	gate          chan struct{}
+	program       atomic.Pointer[ProgramPlan]
 	usage         accounting.PlanUsage
 	checkedOffers bool
 	problem       error
@@ -82,7 +91,7 @@ func newPlanReads() planReads {
 }
 
 func (p *Provider) acquirePlan(ctx context.Context) (*planReads, error) {
-	if p == nil || p.authType != AuthChatGPT {
+	if p == nil || !PlanUsageSupported(Template{APIStandard: p.ProtocolID(), AuthType: p.authType, ProviderURL: p.BaseURL}) {
 		return nil, errPlanUnsupported
 	}
 	p.authMu.RLock()
@@ -106,9 +115,15 @@ func (p *Provider) acquirePlan(ctx context.Context) (*planReads, error) {
 		return nil, err
 	}
 	// Recheck the binding after waiting, including on cache hits.
-	if auth := p.OAuth(); auth == nil || auth.AccessToken == "" && auth.RefreshToken == "" {
+	if binding.check() != nil {
 		reads.release()
 		return nil, errPlanSignIn
+	}
+	if p.authType == AuthChatGPT {
+		if auth := p.OAuth(); auth == nil || auth.AccessToken == "" && auth.RefreshToken == "" {
+			reads.release()
+			return nil, errPlanSignIn
+		}
 	}
 	return reads, nil
 }
@@ -136,15 +151,24 @@ func (p *Provider) PlanUsage(ctx context.Context, read accounting.PlanRead) (acc
 	}
 	defer s.release()
 	now := time.Now()
+	if p.IsExternalAgent() {
+		return p.readProgramUsage(ctx, s, fresh)
+	}
+	service, key := serviceForPlan(p.BaseURL, p.authType)
 	if change := s.usage.NextChange(); !change.IsZero() && !now.Before(change) {
 		fresh = accounting.PlanReadFloor
 	}
-	needUsage := now.Sub(s.usage.ReadAt) >= fresh
+	minimum := time.Duration(service.MinimumSeconds) * time.Second
+	needUsage := now.Sub(s.usage.ReadAt) >= max(minimum, fresh)
 	// A refused offer lookup must not hide a successful usage reading.
 	if !needUsage && (read != accounting.PlanDetails || s.checkedOffers) {
 		return clonePlanUsage(s.usage), nil
 	}
 	if now.Before(s.recheck) {
+		// The secondary resource is cooling down, not the reading itself.
+		if key && s.usage.Notice != "" {
+			return clonePlanUsage(s.usage), nil
+		}
 		return accounting.PlanUsage{}, s.problem
 	}
 	endpoint, client, err := p.planEndpoint()
@@ -153,21 +177,43 @@ func (p *Provider) PlanUsage(ctx context.Context, read accounting.PlanRead) (acc
 	}
 	defer client.CloseIdleConnections()
 	if needUsage {
-		body, err := client.planCall(ctx, http.MethodGet, endpoint.PlanUsageURL(client.base, planUsagePath), nil, s)
+		usage, err := client.readUsage(ctx, endpoint, s)
 		if err != nil {
+			if ctx.Err() == nil {
+				s.usage = accounting.PlanUsage{}
+				s.problem = err
+				if retryAt := time.Now().Add(max(accounting.PlanFreshFor, minimum)); s.recheck.Before(retryAt) {
+					s.recheck = retryAt
+				}
+			}
 			return accounting.PlanUsage{}, err
 		}
-		usage, err := endpoint.DecodePlanUsage(body, time.Now())
-		if err != nil {
-			s.problem, s.recheck = errPlanRead, time.Now().Add(accounting.PlanFreshFor)
-			return accounting.PlanUsage{}, s.problem
+		// Some services publish key limits and account credits separately. A
+		// refused supplemental read must not erase the successful first one.
+		if len(service.Resources) > 1 {
+			extra, err := client.readUsage(ctx, service.Resources[1], s)
+			if ctx.Err() != nil {
+				return accounting.PlanUsage{}, ctx.Err()
+			}
+			if err == nil {
+				usage.Meters = append(usage.Meters, extra.Meters...)
+			} else {
+				usage.Notice = "The service did not return all figures; check its usage page."
+			}
 		}
-		s.usage, s.checkedOffers = usage, usage.Resets.Known && usage.Resets.Available == 0
+		if key {
+			usage.ReadAt = time.Now()
+		}
+		if client.binding.check() != nil {
+			return accounting.PlanUsage{}, errPlanSignIn
+		}
+		s.usage, s.checkedOffers = usage, key || usage.Resets.Known && usage.Resets.Available == 0
 	}
-	if read == accounting.PlanDetails && !s.checkedOffers {
+	reset, canReset := endpoint.(planResetEndpoint)
+	if canReset && read == accounting.PlanDetails && !s.checkedOffers {
 		offers, err := client.planCall(ctx, http.MethodGet, endpoint.PlanUsageURL(client.base, planOffersPath), nil, s)
 		if err == nil {
-			if resets, err := endpoint.DecodePlanResetOffers(offers); err == nil {
+			if resets, err := reset.DecodePlanResetOffers(offers); err == nil {
 				s.usage.Resets = resets
 			}
 		} else if ctx.Err() != nil {
@@ -178,7 +224,28 @@ func (p *Provider) PlanUsage(ctx context.Context, read accounting.PlanRead) (acc
 	return clonePlanUsage(s.usage), nil
 }
 
+func (c *Client) readUsage(ctx context.Context, endpoint PlanUsageEndpoint, s *planReads) (accounting.PlanUsage, error) {
+	body, err := c.planCall(ctx, http.MethodGet, endpoint.PlanUsageURL(c.base, planUsagePath), nil, s)
+	if err != nil {
+		return accounting.PlanUsage{}, err
+	}
+	usage, err := endpoint.DecodePlanUsage(body, time.Now())
+	if err != nil {
+		if problem, ok := errors.AsType[PlanUsageError](err); ok {
+			return accounting.PlanUsage{}, problem
+		}
+		return accounting.PlanUsage{}, errPlanRead
+	}
+	return usage, nil
+}
+
 func clonePlanUsage(u accounting.PlanUsage) accounting.PlanUsage {
+	u.Meters = slices.Clone(u.Meters)
+	for i, m := range u.Meters {
+		if m.UsedPercent != nil {
+			u.Meters[i].UsedPercent = new(*m.UsedPercent)
+		}
+	}
 	u.Windows = slices.Clone(u.Windows)
 	u.Limits = slices.Clone(u.Limits)
 	for i := range u.Limits {
@@ -206,7 +273,11 @@ func (p *Provider) RedeemPlanReset(ctx context.Context, requestID, offerID strin
 		return accounting.PlanResetResult{}, err
 	}
 	defer client.CloseIdleConnections()
-	payload, err := endpoint.EncodePlanReset(requestID, offerID)
+	reset, ok := endpoint.(planResetEndpoint)
+	if !ok || p.authType != AuthChatGPT {
+		return accounting.PlanResetResult{}, errPlanUnsupported
+	}
+	payload, err := reset.EncodePlanReset(requestID, offerID)
 	if err != nil {
 		return accounting.PlanResetResult{}, PlanUsageError("Could not prepare the reset request. Try again.")
 	}
@@ -227,7 +298,7 @@ func (p *Provider) RedeemPlanReset(ctx context.Context, requestID, offerID strin
 	if err != nil {
 		return accounting.PlanResetResult{}, err
 	}
-	result, err := endpoint.DecodePlanReset(body)
+	result, err := reset.DecodePlanReset(body)
 	if err != nil {
 		return accounting.PlanResetResult{}, PlanUsageError("Could not read the reset reply. Check plan usage before you try again.")
 	}
@@ -238,9 +309,10 @@ func (p *Provider) planEndpoint() (PlanUsageEndpoint, *Client, error) {
 	if p == nil {
 		return nil, nil, errPlanUnsupported
 	}
-	proto := p.Protocol()
-	endpoint, ok := proto.(PlanUsageEndpoint)
-	if !ok {
+	endpoint, ok := p.Protocol().(PlanUsageEndpoint)
+	if service, found := serviceForPlan(p.BaseURL, p.authType); found {
+		endpoint = service.Resources[0]
+	} else if !ok || p.authType != AuthChatGPT {
 		return nil, nil, errPlanUnsupported
 	}
 	if err := p.Validate(); err != nil {
@@ -250,12 +322,32 @@ func (p *Provider) planEndpoint() (PlanUsageEndpoint, *Client, error) {
 	if err != nil {
 		return nil, nil, errPlanConnection
 	}
+	if _, key := endpoint.(planResource); key {
+		// These documented account APIs use Bearer even if the model API
+		// accepts another wire protocol. Do not copy model-specific headers.
+		client.headerSource = func(ctx context.Context) (http.Header, error) {
+			if client.binding != p.boundAccount() {
+				return nil, errPlanSignIn
+			}
+			auth, err := p.resolveAuth(ctx)
+			if err != nil || auth.APIKey == "" || auth.OAuth != nil {
+				return nil, errPlanSignIn
+			}
+			return http.Header{"Authorization": {"Bearer " + auth.APIKey}}, nil
+		}
+	}
+	// Even a same-domain redirect could move an account credential to a
+	// different endpoint. A metadata read never follows a redirect.
+	client.hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return endpoint, client, nil
 }
 
 // planCall sends one attempt. Plan endpoints are account metadata, not model
 // requests, so they take no inference slot and never retry by themselves.
 func (c *Client) planCall(ctx context.Context, method string, endpoint *url.URL, body []byte, reads *planReads) (data []byte, problem error) {
+	if endpoint == nil || endpoint.Scheme != c.base.Scheme || endpoint.Host != c.base.Host || endpoint.User != nil {
+		return nil, errPlanUnsupported
+	}
 	// Never queue automatic retries. Share a failed GET for the minimum
 	// refresh interval, and honor a rate limit across views of this account.
 	var delay time.Duration
@@ -283,6 +375,9 @@ func (c *Client) planCall(ctx context.Context, method string, endpoint *url.URL,
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		if c.connection.authType != AuthChatGPT {
+			return nil, PlanUsageError("The service refused this key; check its permissions in the account console.")
+		}
 		return nil, errPlanSignIn
 	case resp.StatusCode == http.StatusNotFound:
 		return nil, errPlanUnsupported

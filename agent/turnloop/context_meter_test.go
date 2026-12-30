@@ -56,3 +56,42 @@ func TestContextMeterProjectsChangedToolSchemasWithoutDoubleCounting(t *testing.
 		t.Fatalf("tool schema delta not projected: %d want %d", got, want)
 	}
 }
+
+func TestContextRoomSharesAdmissionLimits(t *testing.T) {
+	a := economicAgent(t, "room-model")
+	a.MaxOutputTokens = 4096
+	p := newCompactionPlanner(0)
+	p.maxGrowth = 2300
+	const window = 32768
+	const hard = window - 4096 - 1638
+	msgs := []provider.ChatMessage{provider.NewTextMessage("system", "system"), provider.NewTextMessage("user", "start")}
+	for _, tc := range []struct {
+		percent  int
+		mode     string
+		boundary int
+	}{{60, "explicit", 19660}, {95, "explicit", hard - 2300}, {0, "adaptive", hard - 2300}, {CompactionOff, "off", 0}} {
+		a.ContextCompactionPercent = tc.percent
+		before := *p
+		room := p.contextRoom(a, msgs, window, 18000, false)
+		if room.Used != 18000 || room.Limit != window || room.InputLimit != hard || room.Policy != tc.mode || *p != before {
+			t.Fatalf("room %+v", room)
+		}
+		if tc.boundary == 0 {
+			if room.CompactAt != nil || room.Remaining != nil {
+				t.Fatal("off gave a target")
+			}
+			continue
+		}
+		if room.CompactAt == nil || *room.CompactAt != tc.boundary || room.Remaining == nil || *room.Remaining != tc.boundary-18000 {
+			t.Fatalf("boundary %+v", room)
+		}
+	}
+	if r := p.contextRoom(a, msgs, 0, 18000, true); r.CompactAt != nil || r.Limit != 0 || !r.Estimated {
+		t.Fatalf("invented capacity %+v", r)
+	}
+	a.ContextCompactionPercent = 60
+	p.deferUntil(msgs, 21000)
+	if r := p.contextRoom(a, msgs, window, 20400, false); r.CompactAt == nil || *r.CompactAt != 21000 || *r.Remaining != 600 {
+		t.Fatal("missed deferral", r)
+	}
+}

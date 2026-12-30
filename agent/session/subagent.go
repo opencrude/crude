@@ -1095,6 +1095,13 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 	}
 	childCheckpoint.OwnerData = updatedOwnerData
 	recoveryState := newRecoveryRunState(parentCheckpoint.PendingInput, &childCheckpoint)
+	if err := sessiondb.InterruptRunningCompactions(subDB, string(spec.ID)); err != nil {
+		return fail(err)
+	}
+	recoveryState.childCompact, err = resumeCompactionNote(context.Background(), subDB, string(spec.ID), childCheckpoint.Status.ID)
+	if err != nil {
+		return fail(err)
+	}
 	supervisor, err := r.session.newRecoverySupervisor(
 		subDB, string(spec.ID), string(spec.ID), parentCheckpoint.Status.Generation,
 		recoveryState, &parentCheckpoint.Status, r.sender,
@@ -1575,6 +1582,11 @@ func (r *SubAgentRunner) runSubAgentLoop(
 		recoveryState.mu.Lock()
 		defer recoveryState.mu.Unlock()
 		recoveryState.childProgram = &c
+	}
+	handle.Agent.CompactionNote = func(id string) string {
+		recoveryState.mu.Lock()
+		defer recoveryState.mu.Unlock()
+		return recoveryState.childCompact.noteFor(id)
 	}
 	handle.Agent.CompactionRequest = func() string {
 		return recoveryState.takeChildCompaction(handle.Agent.Provider.IsExternalAgent(), false)

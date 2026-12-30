@@ -146,6 +146,7 @@ func checkpointRole(depth int) string {
 // turn. Its preview cache and permitted outputs belong to the writer.
 func (a *Agent) checkpointWriter(p *provider.Provider, model string) *Agent {
 	writer := NewAgent(p, model, a.logger)
+	writer.CompactionNote = a.CompactionNote
 	writer.MediaReadPolicy = &tools.MediaReadPolicy{Model: model, Standard: p.ProtocolID(), Modalities: p.InputModalities(model)}
 	return writer
 }
@@ -317,6 +318,15 @@ func (a *Agent) compactSource(ctx context.Context, msgs, source []provider.ChatM
 			}, fmt.Errorf("persist compaction source: %w", err)
 		}
 	}
+	// Archive the exact source above. Never feed an earlier agent note to
+	// another checkpoint writer, including a native provider.
+	fullSource := len(source) > 0 && len(source) == len(msgs)-1 && &source[0] == &msgs[1]
+	msgs = withoutCheckpointNotes(msgs)
+	if fullSource {
+		source = msgs[1:]
+	} else {
+		source = withoutCheckpointNotes(source)
+	}
 	if ctxWindow <= 0 {
 		return compactOutcome{ContextWindow: ctxWindow, RequestID: requestID, Trigger: trigger, Role: role,
 				AccountID: a.Provider.AccountID, ProviderID: a.Provider.ID, ModelID: a.Model},
@@ -332,7 +342,12 @@ func (a *Agent) compactSource(ctx context.Context, msgs, source []provider.ChatM
 		continuationLimit = min(continuationLimit, beforeTokens)
 	}
 	fixed := estimateCanonicalRequest(msgs[:1], tools, targetModel)
-	checkpointBudget := continuationLimit - fixed - 1
+	note := a.checkpointNote(requestID, trigger)
+	noteTokens := 0
+	if note != nil {
+		noteTokens = provider.EstimateMessageTokens(*note, targetModel)
+	}
+	checkpointBudget := continuationLimit - fixed - noteTokens - 1
 	if checkpointBudget < 1 {
 		return compactOutcome{ContextWindow: ctxWindow, RequestID: requestID, Trigger: trigger, Role: role,
 				AccountID: a.Provider.AccountID, ProviderID: a.Provider.ID, ModelID: a.Model},
@@ -741,6 +756,19 @@ func (r *checkpointRoute) current(account *provider.Provider) *provider.AccountR
 	return r.rejection
 }
 
+func (a *Agent) checkpointNote(id, trigger string) *provider.ChatMessage {
+	if a.CompactionNote == nil || id == "" || (trigger != "requested" && trigger != CompactionTriggerManual) {
+		return nil
+	}
+	text := a.CompactionNote(id)
+	if text == "" {
+		return nil
+	}
+	note := provider.NewTextMessage("user", rootprompt.CheckpointNote(text))
+	note.InternalID, note.Origin, note.Visibility = provider.NewMessageID(), provider.OriginCheckpointNote, provider.VisibilityContextOnly
+	return &note
+}
+
 func (a *Agent) finishCheckpoint(ctx context.Context, msgs []provider.ChatMessage, tools []provider.ToolDef, checkpointMsg provider.ChatMessage, targetModel string, continuationLimit, fixed int, result compactOutcome) (compactOutcome, error) {
 	role := result.Role
 	// Jobs and plans may settle while extraction runs. Refresh their real owners
@@ -749,7 +777,11 @@ func (a *Agent) finishCheckpoint(ctx context.Context, msgs []provider.ChatMessag
 	if err != nil {
 		return compactOutcome{}, err
 	}
-	available := max(0, continuationLimit-fixed-provider.EstimateMessageTokens(checkpointMsg, targetModel)-provider.EstimateMessageTokens(continuity, targetModel)-1)
+	compacted := []provider.ChatMessage{checkpointMsg}
+	if note := a.checkpointNote(result.RequestID, result.Trigger); note != nil {
+		compacted = append(compacted, *note)
+	}
+	available := max(0, continuationLimit-fixed-estimateCanonicalRequest(compacted, nil, targetModel)-provider.EstimateMessageTokens(continuity, targetModel)-1)
 	// Older verbatim human input is kept newest-first. An explicit setting
 	// bounds it; otherwise it may be as large as the checkpoint itself, so
 	// requirements stay verbatim without ever dominating the continuation.
@@ -777,7 +809,6 @@ func (a *Agent) finishCheckpoint(ctx context.Context, msgs []provider.ChatMessag
 		}
 		pendingFrom = pendingHumanStart(source, running, known)
 	}
-	compacted := []provider.ChatMessage{checkpointMsg}
 	// The turn in progress keeps its own request and steering verbatim first:
 	// they are what the agent is still doing. The retention budget bounds
 	// older, answered input only; the active request may use all the space.

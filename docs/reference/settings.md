@@ -790,6 +790,15 @@ with their published input and output token limits. Usage includes thought
 tokens in output. Crude shows Gemini cache reads when the connection reports
 them. A missing count does not mean that no tokens came from cache.
 
+### Account usage
+
+Open a saved account in **Settings → Accounts** to see the usage and
+balances that its service reports. The [account usage reference](account-usage.md)
+lists the supported connections, units and sources. A balance can be zero or
+negative. A missing amount is unknown. A program can report only the cost and
+tokens of its current session. These are not its account balance. Only a
+ChatGPT sign-in has the ChatGPT management link and reset actions.
+
 ### ChatGPT accounts
 
 Choose **ChatGPT**, then **Sign in with ChatGPT**. Finish in your
@@ -1728,20 +1737,20 @@ the selected page on the right. Narrow windows show one side at a time.
 A workspace inherits the application preference unless you change it.
 
 The Errand star above Settings shows the lowest remaining percentage across the selected
-OAuth account's reported limits. Open the star to compare accounts in Settings
+account's reported limits. Open the star to compare accounts in Settings
 order. A filled pin marks the saved choice (`ui.usage_account`). An
 outline pin lets you pin a different account. Without Nerd Font, the
 menu uses **Pin** and **Unpin** instead. Removing a pin or losing that
-account selects the first OAuth account. Sign-ins without a usage
+account selects the first account in the usage list. Sign-ins without a usage
 endpoint still appear as **Not reported**. No percentage means no ring.
 **Appearance → Usage ring** (`ui.show_usage_ring`, application only, on by
 default) turns the ring off. Then the star reads no usage at all: no
 background reads and no reads when the star menu opens, which then has no
-OAuth usage section. The Accounts page still reads usage when you open an
-account.
+usage section. Opening a saved account and explicitly calling `accounts.usage`
+are separate reads. Neither starts a polling loop.
 
 While the Accounts page reads plan usage, every row stays visible with the
-shared activity dot in front of its value. The first read shows Plan, Usage
+shared activity dot in front of its value. The first ChatGPT read shows Plan, Usage
 limits, Credits and Usage resets as **Reading…** rows; a refresh keeps the
 last values behind the dots until the new ones arrive.
 

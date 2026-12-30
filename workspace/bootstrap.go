@@ -392,16 +392,19 @@ func (w *Workspace) PrepareCompactForAgent(agentID string, target *collaboration
 			prepared, result = sess.backend.PrepareCompaction(agentID)
 		}
 		if prepared.Run == nil && result.OperationID != "" {
-			// A running turn accepted the request. Keep its actual activity
-			// and Stop target until the operation starts at the boundary.
-			node.State.Messages.UpdateTurnStatus(transcript.TurnStatus{
-				Phase: conversation.CompactionQueued, OperationID: result.OperationID,
-			})
-			w.agentRevision++
+			w.MarkCompactionQueued(agentID, result.OperationID)
 		}
 		return prepared, result
 	}
 	return session.PreparedCompaction{}, conversation.CompactResultMsg{Error: unavailable}
+}
+
+// MarkCompactionQueued retains the turn's current activity and Stop target.
+func (w *Workspace) MarkCompactionQueued(agentID, operationID string) {
+	if node := w.AgentMgr.Node(agentID); node != nil {
+		node.State.Messages.UpdateTurnStatus(transcript.TurnStatus{Phase: conversation.CompactionQueued, OperationID: operationID})
+		w.agentRevision++
+	}
 }
 
 // humanName is how the human appears to people and agents: their username.

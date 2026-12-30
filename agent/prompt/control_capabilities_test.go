@@ -62,7 +62,7 @@ func TestControlAndCapabilityContractsReachRootAndChild(t *testing.T) {
 				"Debug project failures in the project", "diagnostics.crude", "diagnostics.sqlite",
 				"Only for a failure in Crude IDE itself", "crude_commands query diagnostics.crude",
 				"https://github.com/opencrude/crude",
-				"never retarget", "human-only authority", "no universal desktop driver", "acquire it with capability_search and capability_activate",
+				"never retarget", "human-only authority", "no desktop driver", "acquire it with capability_search and capability_activate",
 				"agent_start isolation auto/shared/worktree", "SourceContextID",
 				"not private shell drafts", "Worktrees are not security sandboxes",
 				"Local History owner", "retention pins",

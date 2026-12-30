@@ -136,9 +136,10 @@ can be retained. A path that is the same on both sides is not a change. Review
 lists every conflicting path at once; `execution.review` accepts them in `replace`
 to take the worktree's version of exactly those files, and the replaced versions
 stay in Local History. A generated file (its start says `Code generated`,
-`DO NOT EDIT`) that changed on both sides is no conflict: the worktree's version is
-taken and the path appears in `regenerate`, because only its generator can make
-the right one. Changed links appear in `links`; apply does not change
+`DO NOT EDIT`) that changed on both sides stays out of the write set. The
+project keeps its version. The review names the path in `regenerate`, even
+when a build changed the disk behind an open tab or the two edits could
+merge. Run the generator after integration. Changed links appear in `links`; apply does not change
 them, because Local History cannot undo a link.
 
 A review returns `id`, one `digest`, counts and pages of changed paths. The digest
@@ -147,6 +148,9 @@ covers everything above. The next step takes only `id` and `digest`:
 `discard:true` after a review with `discard:true`. Apply reviews again on the core,
 with the same `replace`, and rechecks the plan through the existing document/Local
 History owner. File bytes never pass the 64 KiB control value boundary.
+Before preparing writes, apply lists conflicting open files together. A refusal
+reports that nothing changed. An unresolved earlier attempt or a possible write
+requires reconciliation instead.
 A matching committed integration receipt is observed before current preimages;
 prepared or uncertain journals require explicit recovery, never a second apply.
 

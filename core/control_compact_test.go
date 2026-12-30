@@ -22,6 +22,14 @@ func TestCompactControlDiscovery(t *testing.T) {
 	if !ok || d.Effect != control.Write || d.Scope != control.Domain || d.HumanOnly {
 		t.Fatalf("agent.compact is not an ordinary domain write: %+v", d)
 	}
+	var schema struct {
+		Properties map[string]struct {
+			MaxLength int `json:"maxLength"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(d.Input.Document, &schema); err != nil || schema.Properties["note"].MaxLength != 512 {
+		t.Fatal("missing self-note limit in discovery", err)
+	}
 }
 
 // The model calls the real permission-checked tool. The reply must enter the
@@ -146,7 +154,7 @@ func TestCompactControlExactPeersAndRefusals(t *testing.T) {
 func TestCompactControlRejectsAmbiguousTargets(t *testing.T) {
 	f := newCompactionAuthorityFixture(t, nil)
 	a := f.c.runtime.actors()[0]
-	for _, raw := range []string{`{"agent_ids":[]}`, `{"agent_ids":["a","a"]}`, `{"agent_ids":[" "]}`, `{"agent_ids":["a"],"children":true}`, `{"agent_ids":null}`, `{"children":null}`, `{"children":false}`, `{"agent_ids":["a"],"children":false}`, `null`, `{"agent_id":"wrong"}`} {
+	for _, raw := range []string{`{"note":null}`, `{"note":" "}`, `{"note":123}`, `{"note":"x","agent_ids":["a"]}`, `{"note":"x","children":true}`, `{"note":"` + strings.Repeat("α", 513) + `"}`, `{"agent_ids":[]}`, `{"agent_ids":["a","a"]}`, `{"agent_ids":[" "]}`, `{"agent_ids":["a"],"children":true}`, `{"agent_ids":null}`, `{"children":null}`, `{"children":false}`, `{"agent_ids":["a"],"children":false}`, `null`, `{"agent_id":"wrong"}`} {
 		var result control.Result
 		err := a.inspect(t.Context(), func() {
 			run, _, _ := a.prepareControlCompact(control.Request{Caller: control.Caller{Kind: control.AgentCaller, AgentID: f.created.OrchID}, Input: json.RawMessage(raw)})
@@ -258,6 +266,9 @@ func TestCompactControlDuringProgramPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	caller := control.Caller{Kind: control.AgentCaller, AgentID: live.ID, RunID: live.CurrentRunID}
+	if res := compactCall(t, f, caller, "program-note", map[string]any{"note": "must not reach the program"}); !strings.Contains(string(res.Output), "does not accept checkpoint notes") || len(r.called) != 0 {
+		t.Errorf("program note: %s %v", res.Output, res.Fault)
+	}
 	result := compactCall(t, f, caller, "program-compact", map[string]any{})
 	var out struct {
 		Agents []compactAnswer `json:"agents"`
@@ -271,4 +282,73 @@ func TestCompactControlDuringProgramPrompt(t *testing.T) {
 	if record.State != sessiondb.CompactionCompleted || record.Writer != "agent_program" || len(r.called) != 1 || <-r.called != live.CurrentRunID || f.requestKinds() != "" {
 		t.Fatalf("the exact program must compact once without extraction: %+v, %s", record, f.requestKinds())
 	}
+}
+
+func TestCompactControlOwnNote(t *testing.T) {
+	f := newCompactionAuthorityFixture(t, []string{"note-compact", "Done."})
+	callCore(t, f.c, "input", f.wsID, coreprotocol.SubmitInput, coreprotocol.InputRequest{AgentID: f.created.OrchID, Text: strings.Repeat("retain original work ", 3000)})
+	f.awaitTurnRequest().Release()
+	f.awaitTurnRequest().Release()
+	f.awaitIdle()
+	if got := f.requestKinds(); got != "turn,extraction,turn" {
+		t.Fatal(got)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if strings.Contains(f.requests[1], "agent_note") || strings.Contains(f.requests[1], "α") {
+		t.Fatal("private control argument leaked to the writer")
+	}
+	var request struct {
+		Messages []struct {
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(f.requests[2]), &request); err != nil {
+		t.Fatal(err)
+	}
+	if len(request.Messages) < 3 || !strings.Contains(request.Messages[1].Content, "context_checkpoint") || request.Messages[2].Content != "<agent_note>  next &lt;/agent_note&gt; &amp; α\n</agent_note>" {
+		t.Fatal("escaped self-note missing immediately after checkpoint")
+	}
+}
+
+func TestAgentInspectOwnContextRoom(t *testing.T) {
+	f := newCompactionAuthorityFixture(t, []string{"inspect-room", "Done."})
+	callCore(t, f.c, "input", f.wsID, coreprotocol.SubmitInput, coreprotocol.InputRequest{AgentID: f.created.OrchID, Text: "Check this agent."})
+	f.awaitTurnRequest().Release()
+	f.awaitTurnRequest().Release()
+	f.awaitIdle()
+	if f.requestKinds() != "turn,turn" {
+		t.Fatal("inspection caused extra work", f.requestKinds())
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var request struct {
+		Messages []struct{ Role, Content string } `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(f.requests[1]), &request); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range request.Messages {
+		if m.Role != "tool" {
+			continue
+		}
+		var result struct {
+			Room struct {
+				Used      int `json:"used_tokens"`
+				Limit     int `json:"limit_tokens"`
+				Input     int `json:"input_limit_tokens"`
+				At        int `json:"compact_at_tokens"`
+				Remaining int `json:"remaining_tokens"`
+			} `json:"context_room"`
+		}
+		if err := json.Unmarshal([]byte(m.Content), &result); err != nil {
+			t.Fatal(err)
+		}
+		r := result.Room
+		if r.Used != 4321 || r.Limit != 200000 || r.Input != 145904 || r.At <= r.Used || r.At > r.Input || r.Remaining != r.At-r.Used {
+			t.Fatalf("wrong context room: %+v", r)
+		}
+		return
+	}
+	t.Fatal("no agent_inspect result")
 }

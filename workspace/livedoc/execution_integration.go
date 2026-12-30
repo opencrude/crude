@@ -49,7 +49,7 @@ func (s *Service) executionDocumentsLocked() (map[string]worktree.Document, erro
 		if err != nil {
 			return nil, err
 		}
-		result[filepath.ToSlash(p)] = worktree.Document{Revision: d.snapshot.Revision, Exists: true, Data: data, Mode: mode}
+		result[filepath.ToSlash(p)] = worktree.Document{DiskHash: d.snapshot.DiskHash, Revision: d.snapshot.Revision, Exists: true, Data: data, Mode: mode}
 	}
 	return result, nil
 }
@@ -266,7 +266,7 @@ func (s *Service) rollbackIntegration(service *worktree.Service, j IntegrationSt
 	j.State = "rolled_back"
 	return s.saveIntegration(j)
 }
-func (s *Service) applyExecution(ctx context.Context, service *worktree.Service, history *localhistory.Store, plan worktree.PlanDelta) (worktree.Receipt, error) {
+func (s *Service) applyExecution(ctx context.Context, service *worktree.Service, history *localhistory.Store, plan worktree.PlanDelta) (receipt worktree.Receipt, resultErr error) {
 	s.mu.Lock()
 	var changed []string
 	defer func() {
@@ -295,6 +295,15 @@ func (s *Service) applyExecution(ctx context.Context, service *worktree.Service,
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return worktree.Receipt{}, err
 	}
+	// We have ruled out a previous attempt with this identity. Up to the
+	// prepared journal, even a mixed disk/document transaction has only
+	// staged copies. Never turn a later write or rollback error into a refusal.
+	preflight := true
+	defer func() {
+		if preflight && resultErr != nil {
+			resultErr = &worktree.Refusal{Stale: true, Reason: "Nothing changed: " + resultErr.Error(), Next: "Check the project and run execution.review again."}
+		}
+	}()
 	var pending int
 	if err := s.stateDB.QueryRow(`SELECT count(*) FROM workspace_integrations WHERE json_extract(payload,'$.state')='prepared'`).Scan(&pending); err != nil {
 		return worktree.Receipt{}, err
@@ -336,6 +345,7 @@ func (s *Service) applyExecution(ctx context.Context, service *worktree.Service,
 		}
 		return &localhistory.OperationState{Type: localhistory.EntryFile, Mode: f.Mode, Data: bytes.Clone(f.Data)}
 	}
+	var conflicts []string
 	for _, ch := range plan.Changes {
 		path, err := fileio.ReviewedPath(s.root, ch.Path)
 		if err != nil {
@@ -344,23 +354,26 @@ func (s *Service) applyExecution(ctx context.Context, service *worktree.Service,
 		include = append(include, ch.Path)
 		if d := s.documentAtPath(path); d != nil {
 			if d.snapshot.Conflict || d.diskIntent != nil || d.relocation != nil {
-				return worktree.Receipt{}, fmt.Errorf("document needs reconciliation: %s", ch.Path)
+				conflicts = append(conflicts, ch.Path)
+				continue
 			}
 			actual, e := service.DestinationFile(ch.Path)
 			if e != nil {
 				return worktree.Receipt{}, e
 			}
 			if (actual != nil) != d.snapshot.DiskExists || (actual != nil && sha256.Sum256(actual.Data) != d.snapshot.DiskHash) {
-				return worktree.Receipt{}, fmt.Errorf("accepted document disk changed: %s", ch.Path)
+				conflicts = append(conflicts, ch.Path)
+				continue
 			}
 			if ch.After == nil || ch.Before == nil || ch.Before.Mode != ch.After.Mode {
-				return worktree.Receipt{}, fmt.Errorf("open document deletion/mode/nontext needs comparison: %s", ch.Path)
+				conflicts = append(conflicts, ch.Path)
+				continue
 			}
 			text, encoding, err := textencoding.DecodeText(ch.After.Data)
 			if err != nil {
 				return worktree.Receipt{}, err
 			}
-			edits, err := worktree.TextEdits(d.snapshot.Text, text)
+			edits, err := document.TextEdits(d.snapshot.Text, text)
 			if err != nil {
 				return worktree.Receipt{}, err
 			}
@@ -390,7 +403,8 @@ func (s *Service) applyExecution(ctx context.Context, service *worktree.Service,
 				return worktree.Receipt{}, err
 			}
 			if !sameExecutionFile(actual, ch.Before) {
-				return worktree.Receipt{}, fmt.Errorf("disk baseline mismatch: %s", ch.Path)
+				conflicts = append(conflicts, ch.Path)
+				continue
 			}
 			j.Disk = append(j.Disk, worktree.Change{Path: ch.Path, Before: actual, After: ch.After})
 			paths = append(paths, localhistory.OperationPath{Path: ch.Path, Before: state(actual), After: state(ch.After)})
@@ -409,6 +423,9 @@ func (s *Service) applyExecution(ctx context.Context, service *worktree.Service,
 				}
 			}
 		}
+	}
+	if len(conflicts) > 0 {
+		return worktree.Receipt{}, fmt.Errorf("resolve conflicts in: %s", strings.Join(conflicts, ", "))
 	}
 	for p := range parents {
 		j.Directories = append(j.Directories, p)
@@ -444,10 +461,14 @@ func (s *Service) applyExecution(ctx context.Context, service *worktree.Service,
 			return worktree.Receipt{}, e
 		}
 		if (actual != nil) != d.snapshot.DiskExists || (actual != nil && sha256.Sum256(actual.Data) != d.snapshot.DiskHash) {
-			_ = history.CompleteAgentOperation(id, false)
-			return worktree.Receipt{}, fmt.Errorf("accepted document disk changed during backup: %s", rel)
+			conflicts = append(conflicts, filepath.ToSlash(rel))
 		}
 	}
+	if len(conflicts) > 0 {
+		_ = history.CompleteAgentOperation(id, false)
+		return worktree.Receipt{}, fmt.Errorf("files changed during backup: %s", strings.Join(conflicts, ", "))
+	}
+	preflight = false
 	if err = s.saveIntegration(j); err != nil {
 		_ = history.CompleteAgentOperation(id, false)
 		return worktree.Receipt{}, err
@@ -591,7 +612,7 @@ func (s *Service) undoExecution(ctx context.Context, service *worktree.Service, 
 			if current == nil || ch.After == nil || ch.Before == nil || current.Mode != ch.After.Mode || ch.Before.Mode != ch.After.Mode {
 				return worktree.Receipt{}, fmt.Errorf("undo comparison required: %s", ch.Path)
 			}
-			text, e := worktree.MergeTextBytes(ch.After.Data, ch.Before.Data, current.Data)
+			text, e := document.MergeText(ch.After.Data, ch.Before.Data, current.Data)
 			if e != nil {
 				return worktree.Receipt{}, e
 			}
@@ -609,7 +630,7 @@ func (s *Service) undoExecution(ctx context.Context, service *worktree.Service, 
 			if e != nil {
 				return worktree.Receipt{}, e
 			}
-			edits, e := worktree.TextEdits(d.snapshot.Text, text)
+			edits, e := document.TextEdits(d.snapshot.Text, text)
 			if e != nil {
 				return worktree.Receipt{}, e
 			}

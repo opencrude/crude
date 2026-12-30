@@ -106,6 +106,7 @@ const (
 	OriginPeer              MessageOrigin = "peer"
 	OriginAssignment        MessageOrigin = "assignment"
 	OriginCheckpoint        MessageOrigin = "checkpoint"
+	OriginCheckpointNote    MessageOrigin = "checkpoint_note"
 	OriginCompactionRequest MessageOrigin = "compaction_request"
 )
 

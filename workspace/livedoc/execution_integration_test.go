@@ -302,7 +302,7 @@ func TestExecutionConflictsAndSymlinkNoPartialEffects(t *testing.T) {
 }
 func TestExecutionExactTextDiff(t *testing.T) {
 	for _, pair := range [][2]string{{"a\nb\nc\n", "A\nb\nC\n"}, {"", "new"}, {"last", "last\n"}, {"é\nx", "é\ny"}} {
-		edits, e := worktree.TextEdits([]byte(pair[0]), []byte(pair[1]))
+		edits, e := document.TextEdits([]byte(pair[0]), []byte(pair[1]))
 		if e != nil {
 			t.Fatal(e)
 		}

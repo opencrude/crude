@@ -270,6 +270,7 @@ var commandCatalog = sync.OnceValue(func() []Descriptor {
 		}
 		add(c[0], Domain, Write, c[1], props+`}`, required...)
 	}
+	add("accounts.usage", Domain, Read, "Read plan windows, balances and spending for saved accounts. Omit account_ids for all, or use exact IDs from accounts.list. A program may report only session use.", `{"account_ids":{"type":"array","items":{"type":"string","minLength":1,"maxLength":256},"minItems":1,"maxItems":64,"uniqueItems":true}}`)
 	add("accounts.list", Domain, Read, "List saved accounts without keys or tokens: name, connection type, whether credentials are saved and what removing each account changes. connections lists the types that settings.account can add.", `{}`)
 	add("session.list", Domain, Read, "List the saved sessions.", `{}`)
 	add("operation.receipt", Domain, Read, "Get the result of an earlier call of yours whose answer was pending, partial or uncertain. Do not send that call again.", `{"request_id":{"type":"string"}}`, "request_id")
@@ -300,7 +301,7 @@ var commandCatalog = sync.OnceValue(func() []Descriptor {
 	} {
 		add(c[0], Domain, Write, c[1], `{"id":{"type":"string"},"revision":{"type":"integer","minimum":0},"reason":{"type":"string"}}`, "id", "revision")
 	}
-	add("agent.compact", Domain, Write, "Compact your context, the exact agents in agent_ids, or your live children with children: true. A running agent continues after its current step. Do not repeat an accepted request.", `{"agent_ids":{"type":"array","items":{"type":"string","minLength":1,"maxLength":256},"minItems":1,"maxItems":64,"uniqueItems":true},"children":{"type":"boolean"}}`)
+	add("agent.compact", Domain, Write, "Compact your context, the exact agents in agent_ids, or your live children with children: true. A running agent continues after its current step. Do not repeat an accepted request.", `{"note":{"type":"string","minLength":1,"maxLength":512,"description":"Your own note for the next checkpoint only (up to 512 characters). Omit agent_ids and children."},"agent_ids":{"type":"array","items":{"type":"string","minLength":1,"maxLength":256},"minItems":1,"maxItems":64,"uniqueItems":true},"children":{"type":"boolean"}}`)
 	add("agent.elevate", Domain, Execute, "Request administrator or root rights for your shell until revoked or terminated. Only a person can approve. Returns a background job; keep working until its outcome arrives.", `{}`)
 	add("terminal.elevate", Domain, Execute, "Request a new retained administrator or root terminal. The job reports the terminal ID after approval. Do not send passwords.", `{}`)
 	add("terminal.run_as", Domain, Execute, "Request a new retained terminal as the named user. The user signs in on the host. The job reports the terminal ID.", `{"account":{"type":"string","minLength":1}}`, "account")

@@ -216,6 +216,8 @@ type Agent struct {
 	turn              *logger.TurnLogger
 	Emit              func(AgentEvent)
 	PrepareCompaction func(CompactionSource) error
+	// CompactionNote resolves the private note of this exact request, if any.
+	CompactionNote func(operationID string) string
 	// CompactionRequest takes a human compaction request accepted while the
 	// run is active (its request ID, or ""). The run then compacts before its
 	// next model request, even when automatic compaction is off.

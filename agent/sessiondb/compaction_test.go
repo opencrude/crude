@@ -2,6 +2,7 @@ package sessiondb
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -139,5 +140,79 @@ func TestCompactionHistoryKeepsSaveOrderWithinOneClockTick(t *testing.T) {
 	}
 	if len(records) != 2 || records[0].OperationID != "compact-z-first" || records[1].OperationID != "compact-a-second" {
 		t.Fatalf("history order = %+v", records)
+	}
+}
+
+func TestCompactionNoteReopenAndSettle(t *testing.T) {
+	for _, terminal := range []string{CompactionFailed, CompactionCancelled, CompactionCompleted} {
+		t.Run(terminal, func(t *testing.T) {
+			dir := t.TempDir()
+			db := OpenAndMigrateAt(dir)
+			if err := CreateSessionRow(db, "session"); err != nil {
+				t.Fatal(err)
+			}
+			n := CompactionNote{OwnerID: "agent", IncidentID: "incident", OperationID: "selected", Text: "  own\n<&>  "}
+			if err := SaveCompactionNote(t.Context(), db, n); err != nil {
+				t.Fatal(err)
+			}
+			r := CompactionRecord{SessionID: "session", AgentID: n.OwnerID, OperationID: n.OperationID, Role: "root", Trigger: "requested", State: CompactionRetrying}
+			if err := SaveCompactionRecord(db, r); err != nil {
+				t.Fatal(err)
+			}
+			if err := Close(db); err != nil {
+				t.Fatal(err)
+			}
+			db = OpenAndMigrateAt(dir)
+			defer func() { _ = Close(db) }()
+			if err := InterruptRunningCompactions(db, "session"); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := LoadCompactionNote(t.Context(), db, n.OwnerID, "other"); err != nil || got.Text != "" {
+				t.Fatal("wrong owner", err)
+			}
+			other := r
+			other.OperationID = "other"
+			other.State = terminal
+			if err := SaveCompactionRecord(db, other); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := LoadCompactionNote(t.Context(), db, n.OwnerID, n.IncidentID); err != nil || got != n {
+				t.Fatal("lost note across retry or reopen", err)
+			}
+			r.State = terminal
+			if err := SaveCompactionRecord(db, r); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := LoadCompactionNote(t.Context(), db, n.OwnerID, n.IncidentID); err != nil || got.Text != "" {
+				t.Fatal("leaked into next checkpoint", err)
+			}
+		})
+	}
+}
+
+func TestCompactionNoteDoesNotFork(t *testing.T) {
+	db := OpenAndMigrateAt(t.TempDir())
+	defer func() { _ = Close(db) }()
+	if err := CreateSessionRow(db, "source"); err != nil {
+		t.Fatal(err)
+	}
+	n := CompactionNote{OwnerID: "source", IncidentID: "active", OperationID: "selected", Text: "private"}
+	if err := SaveCompactionNote(t.Context(), db, n); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "fork.db")
+	if err := Fork(db, path, ForkIdentity{SessionID: "fork", AgentName: "new", CreatedAt: time.Now().UnixNano()}); err != nil {
+		t.Fatal(err)
+	}
+	fork, err := OpenAndMigrate(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = Close(fork) }()
+	if raw, err := LoadRuntimeState(t.Context(), fork, compactionNoteKey); err != nil || len(raw) != 0 {
+		t.Fatal("fork inherited a pending self-note", err)
+	}
+	if got, err := LoadCompactionNote(t.Context(), db, n.OwnerID, n.IncidentID); err != nil || got != n {
+		t.Fatal("fork changed the source", err)
 	}
 }

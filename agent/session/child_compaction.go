@@ -17,7 +17,7 @@ func (s *Session) childCompactionState(id string) *recoveryRunState {
 	return runner.childStates[turnloop.AgentID(id)]
 }
 
-func (s *Session) requestChildCompaction(target collaboration.Agent) (PreparedCompaction, conversation.CompactResultMsg) {
+func (s *Session) requestChildCompaction(target collaboration.Agent, note *pendingNote) (PreparedCompaction, conversation.CompactResultMsg) {
 	id := target.ID
 	unavailable := conversation.CompactResultMsg{Error: "This child has no active turn. Start a new assignment if needed."}
 	runner := s.SubAgentRunner()
@@ -38,6 +38,9 @@ func (s *Session) requestChildCompaction(target collaboration.Agent) (PreparedCo
 	var program *turnloop.ProgramCompactor
 	if cfg := runner.currentConfig(); cfg != nil {
 		if account, ok := cfg.account(connection.AccountID); ok && account.Connection.APIStandard == provider.AgentProtocolID {
+			if note != nil {
+				return noNoteProgram()
+			}
 			state.mu.Lock()
 			program = state.childProgram
 			state.mu.Unlock()
@@ -57,6 +60,12 @@ func (s *Session) requestChildCompaction(target collaboration.Agent) (PreparedCo
 		if state.childCompact.id == "" {
 			if program == nil && checkpointIsFresh(state.active) {
 				return nil
+			}
+			if note != nil {
+				if !note.save(handle.DB, handle.SessionID, operation) {
+					return note.err
+				}
+				state.childCompact.note = note.text
 			}
 			state.childCompact.program = program
 		}

@@ -536,6 +536,16 @@ Responses delta uploads and inline-image replay recovery are specified in
   fails or its checkpoint does not fit, the boundary settles as a deferred
   failure before the run compacts synchronously, so no boundary stays active.
 
+### Reading the current room
+
+A native agent can read `context_room` with [agent_inspect](control-contract.md#agent-context-compaction)
+on itself. The tool batch carries an immutable reading from the accepted
+request and its own planner. The token boundary is the earlier of the
+explicit threshold (if set) and the input limit less the growth margin.
+A current deferral can raise it, never beyond the input limit. This is not a
+prediction of a cost-based decision, new tool output or provider rejection.
+There is no periodic check, prompt notice or additional trigger.
+
 ### Auditing a compaction
 
 Expand **Compacted context** for the reason, policy, input limit, largest
@@ -749,8 +759,8 @@ particular request paths; they are not a total billing guarantee.
 ## Compaction operations
 
 - **Agent requests.** [agent.compact](control-contract.md#agent-context-compaction)
-  shares `PrepareCompactForAgent` and the session admission rule with
-  `/compact`. A native model takes the request before its next model step.
+  shares the session admission rule with `/compact`. A note is saved on
+  the control worker, not on the workspace actor. A native model takes the request before its next model step.
   The caller keeps its run and the control result enters the checkpoint source.
   An idle root uses the existing exclusive worker. A live child uses its own
   request, wake signal, context and checkpoint transaction, never the parent's
@@ -760,6 +770,20 @@ particular request paths; they are not a total billing guarantee.
   8,192 estimated tokens of new input, replies or tool results. The original
   instructions that the checkpoint retained do not count again. This guard
   does not limit a person's `/compact` or automatic compaction.
+- **One self-note.** An agent can supply `note` (1–512 Unicode characters,
+  not all whitespace) for its own next checkpoint, not another agent or a
+  group. The same turn admission gate saves the winning note before wake-up
+  in the owner's session runtime state, bound to the exact recovery incident
+  and operation. A duplicate cannot change it. Summary retries keep it. A
+  restart does not launch work: continuing the same interrupted incident
+  reclaims the note with a fresh operation ID. Cancellation, failure and
+  successful checkpoint publication retire the operation's note. A fork
+  or a new incident cannot claim a pending note.
+  The continuation budget includes the escaped `agent_note` directly after
+  the summary. Its origin is `checkpoint_note`, visible only to the model,
+  not a human request. The archive keeps the original tool call. Extraction
+  omits the note argument and earlier note messages, so the next checkpoint
+  does not inherit them. No note changes the system prompt or tool list.
 - **Agent programs.** An agent request uses the `/compact` command of the
   exact live [ACP session](acp.md). Only a command that the session advertised
   can run. Crude sends it alone after the current prompt or under the idle

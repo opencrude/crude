@@ -94,6 +94,7 @@ documents to read before changing each area.
 - [Administrator and root starts](reference/elevation.md) — shared core rights, human approval, revocation and terminals for another account.
 - [Process crash reports](reference/crash-reports.md) — synchronous TUI/core
   disaster reports, private paths, framework panics and hard-stop limitations.
+- [Account usage](reference/account-usage.md) — reported balances, spending, quota windows and refresh limits.
 - [Settings layers](reference/settings.md) — the app → workspace → session model,
   agent settings, LSP settings and semantic settings control.
 - [In-app terminals](reference/in-app-terminals.md) — libghostty-vt PTY engine,

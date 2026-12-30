@@ -758,7 +758,7 @@ steps:
 			if job := slot.current(); job != nil {
 				slot.discard(job)
 			}
-			hardLimit := max(1, ctxWindow-a.outputTokenLimit(ctxWindow, 0)-contextSafetyReserve(ctxWindow))
+			hardLimit := a.contextInputLimit(ctxWindow)
 			if ctxWindow > 0 && contextUsage.projected(msgs, allTools, a.Model) >= hardLimit {
 				clearUnsentRuntimeNotices()
 				a.setRunFailure(errHandoffContextTooLarge, rootprompt.RecoveryInterrupted, RecoveryFailureCompaction)
@@ -787,7 +787,7 @@ steps:
 		}
 		if !keepContext && (a.ContextCompactionPercent != CompactionOff || requested != "" || handoff) && ctxWindow > 0 {
 			activeTokens := contextUsage.projected(msgs, allTools, a.Model)
-			hardLimit := max(1, ctxWindow-a.outputTokenLimit(ctxWindow, 0)-contextSafetyReserve(ctxWindow))
+			hardLimit := a.contextInputLimit(ctxWindow)
 			fixed := estimateCanonicalRequest(msgs[:1], allTools, a.Model)
 			role := checkpointRole(a.Depth)
 			plan := planner.evaluate(a, activeTokens, fixed, hardLimit, ctxWindow, overflowPressure)
@@ -1711,7 +1711,17 @@ steps:
 				evidence = append(history, archiveMsgs...)
 			}
 			a.setReviewEvidence(newPermissionEvidence(evidence))
-			resultCh := a.executeToolCalls(ctx, runCalls, batchEmit, blockResolveCh)
+			// Bind the reading to these tool calls. No shared meter, polling,
+			// or model-visible bytes on turns that do not request it.
+			toolCtx := ctx
+			for _, call := range runCalls {
+				if call.Function.Name == "agent_inspect" || call.Function.Name == "multi_tool_use.parallel" {
+					room := planner.contextRoom(a, msgs, ctxWindow, contextPromptTokens, completion.LastPromptTokens == 0)
+					toolCtx = context.WithValue(ctx, roomKey{}, room)
+					break
+				}
+			}
+			resultCh := a.executeToolCalls(toolCtx, runCalls, batchEmit, blockResolveCh)
 			for received := 0; received < len(runCalls); {
 				var r execResult
 				select {

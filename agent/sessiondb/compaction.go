@@ -87,34 +87,19 @@ func SaveCompactionRecord(db *sql.DB, record CompactionRecord) error {
 	if db == nil {
 		return nil
 	}
-	if record.OperationID == "" || record.SessionID == "" || record.AgentID == "" {
-		return errors.New("invalid compaction record identity")
+	// Progress updates need no extra transaction or note lookup.
+	if !IsCompactionTerminal(record.State) {
+		return writeCompactionRecord(db, record)
 	}
-	if record.StartedAt.IsZero() {
-		record.StartedAt = time.Now()
+	tx, err := db.Begin()
+	if err != nil {
+		return err
 	}
-	if record.UpdatedAt.IsZero() {
-		record.UpdatedAt = time.Now()
+	defer func() { _ = tx.Rollback() }()
+	if err = saveCompactionRecordTx(tx, record); err != nil {
+		return err
 	}
-	if record.StageCount == 0 {
-		record.StageCount = 4
-	}
-	if record.RetryLimit == 0 {
-		record.RetryLimit = 3
-	}
-	var ended any
-	if !record.EndedAt.IsZero() {
-		ended = record.EndedAt.UnixNano()
-	} else if IsCompactionTerminal(record.State) {
-		ended = record.UpdatedAt.UnixNano()
-	}
-	_, err := db.Exec(compactionUpsertSQL,
-		record.OperationID, record.SessionID, record.AgentID, record.Trigger, record.Role, record.ProviderID, record.AccountID, record.ModelID,
-		record.State, record.StageName, record.StageIndex, record.CompletedStages, record.StageCount,
-		record.RetryAttempt, record.RetryLimit, record.BeforeTokens, record.AfterTokens,
-		record.ContextWindow, record.Error, record.StartedAt.UnixNano(), record.UpdatedAt.UnixNano(), ended, record.Writer, record.Audit,
-	)
-	return err
+	return tx.Commit()
 }
 
 func saveCompactionRecordTx(tx *sql.Tx, record CompactionRecord) error {
@@ -129,6 +114,19 @@ func saveCompactionRecordTx(tx *sql.Tx, record CompactionRecord) error {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	err = writeCompactionRecord(tx, record)
+	if err == nil && IsCompactionTerminal(record.State) && record.State != CompactionInterrupted {
+		_, err = tx.Exec(`DELETE FROM session_runtime_state WHERE key=? AND json_extract(CAST(value AS TEXT),'$.operation_id')=?`, compactionNoteKey, record.OperationID)
+	}
+	return err
+}
+
+func writeCompactionRecord(dst interface {
+	Exec(string, ...any) (sql.Result, error)
+}, record CompactionRecord) error {
+	if record.OperationID == "" || record.SessionID == "" || record.AgentID == "" {
+		return errors.New("invalid compaction record identity")
+	}
 	if record.StartedAt.IsZero() {
 		record.StartedAt = time.Now()
 	}
@@ -147,7 +145,7 @@ func saveCompactionRecordTx(tx *sql.Tx, record CompactionRecord) error {
 	} else if IsCompactionTerminal(record.State) {
 		ended = record.UpdatedAt.UnixNano()
 	}
-	_, err = tx.Exec(compactionUpsertSQL, record.OperationID, record.SessionID, record.AgentID,
+	_, err := dst.Exec(compactionUpsertSQL, record.OperationID, record.SessionID, record.AgentID,
 		record.Trigger, record.Role, record.ProviderID, record.AccountID, record.ModelID, record.State,
 		record.StageName, record.StageIndex, record.CompletedStages, record.StageCount, record.RetryAttempt,
 		record.RetryLimit, record.BeforeTokens, record.AfterTokens, record.ContextWindow, record.Error,

@@ -154,6 +154,9 @@ func saveRecoveryCheckpointTx(tx *sql.Tx, db *sql.DB, sessionID string, checkpoi
 	}
 	var endedAt any
 	if checkpoint.Status.State.Settled() {
+		if err := dropIncidentNote(tx, checkpoint.Status.ID); err != nil {
+			return nil, err
+		}
 		endedAt = updatedAt
 	}
 	if checkpoint.ContextGeneration == 0 {
@@ -484,6 +487,9 @@ func DeleteRecoveryCheckpoint(db *sql.DB, incidentID string) error {
 		if err := rows.Close(); err != nil {
 			return err
 		}
+	}
+	if err := dropIncidentNote(tx, incidentID); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM agent_recoveries WHERE incident_id=?`, incidentID); err != nil {
 		return err

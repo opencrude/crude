@@ -137,7 +137,11 @@ own project folder over ACP.
   cannot show.
 - **Plans, compaction and usage.** Plan entries become the Crude plan. When
   the agent makes its conversation shorter, the transcript says so. Token
-  usage and cost go to Crude's usage figures.
+  usage and cost go to Crude's usage figures. [Account usage](account-usage.md)
+  can also show the program's quota pools. Only a live connection that
+  advertises `quota` receives `quota/status`. A `quota/status_update`
+  replaces the snapshot, including when it is empty. The plan in a session
+  update is the task list, not a billing plan.
   [agent.compact](control-contract.md#agent-context-compaction) can run the
   program's `/compact` between prompts. It checks the command list of that
   live session, not the saved suggestions. It does not start a program,

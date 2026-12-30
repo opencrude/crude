@@ -106,7 +106,7 @@ func accountReferences(s *App, id string) []accountReference {
 		refs = append(refs, accountReference{change: change, release: release})
 	}
 	if s.UI.UsageAccount == id {
-		add("The star will show the first OAuth account.", func() { s.UI.UsageAccount = "" })
+		add("The star will show the first account.", func() { s.UI.UsageAccount = "" })
 	}
 	for _, agent := range slices.Sorted(maps.Keys(s.Accounts)) {
 		address, err := provider.ParseAgentAddress(s.Accounts[agent].Connection.ProviderURL)

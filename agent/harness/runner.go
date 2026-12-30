@@ -67,6 +67,12 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 		}
 		return "", err
 	}
+	// Do not attach the program if the workspace switched routes while it opened.
+	proxy := a.Provider.Route().Proxy()
+	proxy.DirectPrograms = false
+	if proxy == want.proxy {
+		a.Provider.BindProgramPlan(r.programPlan(proc, session.route))
+	}
 	sink := newTurnSink(ctx, turn, proc, session.route)
 	session.route.setSink(sink)
 	defer session.route.setSink(nil)

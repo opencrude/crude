@@ -271,7 +271,7 @@ func (p *compactionPlanner) evaluate(a *Agent, active, fixed, hardLimit, window 
 	post := fixed + checkpoint
 	worthwhile := active > post
 	floor := max(fixed, p.floor)
-	near := hardLimit - max(p.maxGrowth, 1)
+	near := p.capacityBoundary(hardLimit)
 	plan := compactionPlan{}
 	if threshold := explicitCompactionThreshold(a, hardLimit, window); threshold > 0 {
 		// An explicit fullness is a promise to the user: past it the next
@@ -327,6 +327,10 @@ func (p *compactionPlanner) retrigger(a *Agent, hardLimit, window int) int {
 	if threshold := explicitCompactionThreshold(a, hardLimit, window); threshold > 0 {
 		return threshold
 	}
+	return p.capacityBoundary(hardLimit)
+}
+
+func (p *compactionPlanner) capacityBoundary(hardLimit int) int {
 	return hardLimit - max(p.maxGrowth, 1)
 }
 

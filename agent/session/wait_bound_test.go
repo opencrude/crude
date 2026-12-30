@@ -153,7 +153,7 @@ func TestHumanCompactionEndsWaitsAtOnce(t *testing.T) {
 	o.turnGeneration, o.turnCancel = 4, cancelTurn
 	ctx := context.WithValue(t.Context(), tools.ExecutionIdentityKey{}, tools.ExecutionIdentity{AgentID: recipient.ID})
 	request := func() {
-		if got, ok := o.requestCompaction("compact-now", nil, nil); !ok || got.id != "compact-now" || got.taken {
+		if got, ok := o.requestCompaction("compact-now", nil, nil, nil); !ok || got.id != "compact-now" || got.taken {
 			t.Error("the running turn refused the request")
 		}
 	}

@@ -52,7 +52,7 @@ func TestPlanUsageResultForClosedEditorIsIgnored(t *testing.T) {
 }
 
 // Plan usage belongs to the saved sign-in: a new sign-in in the editor is
-// not read until it is saved, and an API-key account has no plan rows.
+// not read until it is saved, and a key without a usage API has no plan rows.
 func TestPlanUsageNeedsTheSavedChatGPTSignIn(t *testing.T) {
 	m := planAccountModel(t, map[string]provider.Account{
 		"cg":  signedInChatGPT("cg"),
@@ -66,7 +66,7 @@ func TestPlanUsageNeedsTheSavedChatGPTSignIn(t *testing.T) {
 	if m.readPlanUsage() != nil {
 		t.Fatal("an unsaved sign-in was used to read plan usage")
 	}
-	if got := m.value(catAccounts, fieldPlanSummary); got != "Save the account to see its plan usage." {
+	if got := m.value(catAccounts, fieldPlanSummary); got != "Save the account to see its usage." {
 		t.Fatalf("plan row = %q", got)
 	}
 	if buttons := strings.Join(NewSurface(theme.DefaultDark(), m).accountAuthBar.ButtonLabelsForTest(), " "); strings.Contains(buttons, "Refresh usage") {
@@ -270,6 +270,49 @@ func TestPlanUsageReadKeepsEveryRowBehindActivityDots(t *testing.T) {
 		line := row(lines, label)
 		if !strings.Contains(line, dot) || !strings.Contains(line, value) || strings.Index(line, dot) > strings.Index(line, value) {
 			t.Fatalf("refresh row %q lost its value or dot: %q", label, line)
+		}
+	}
+}
+
+func TestPlanUsageShowsOnlySavedMeterAccounts(t *testing.T) {
+	for _, id := range []string{"deepseek", "acp-kimi-code"} {
+		a := provider.Account{ID: id, ProviderID: id, Label: "Work", Connection: provider.DefaultTemplates()[id]}
+		if a.Connection.AuthType != provider.AuthNone {
+			a.APIKey = "stored"
+		}
+		m := planAccountModel(t, map[string]provider.Account{id: a})
+		m.selectAccount(id)
+		if err := m.beginAccountEdit(false, ""); err != nil {
+			t.Fatal(err)
+		}
+		read := m.readPlanUsage()
+		if read == nil {
+			t.Fatalf("no saved usage read for %s", id)
+		}
+		if m.categories[catAccounts].Form.Field("plan-manage") != nil || m.categories[catAccounts].Form.Field(fieldPlanResets) != nil {
+			t.Fatal("an unrelated service inherited ChatGPT controls")
+		}
+		req := read().(PlanUsageRequestMsg)
+		m.Update(PlanUsageResultMsg{Target: m, AccountID: id, Generation: req.Generation, Usage: accounting.PlanUsage{ReadAt: time.Now(), Meters: []accounting.PlanMeter{{Name: "Balance", Remaining: "0.30", Unit: "USD"}}}})
+		if !strings.Contains(m.value(catAccounts, "plan-meter-0"), "$0.30") || m.categories[catAccounts].Form.Field("plan-manage") != nil {
+			t.Fatalf("missing balance for %s", id)
+		}
+		m.accountEditor.draft.Connection.ProviderURL = "https://other.invalid"
+		if m.readPlanUsage() != nil {
+			t.Fatal("read from an unsaved endpoint")
+		}
+	}
+}
+
+func TestPlanAmountKeepsReportedMoneyExact(t *testing.T) {
+	for _, tc := range [][3]string{
+		{"12.5", "USD", "$12.50"}, {"0", "USD", "$0.00"}, {"-3.456", "EUR", "−€3.46"}, {"0.3", "CNY", "¥0.30"},
+		{"0.0123", "USD", "$0.0123"}, {"0.00000042", "USD", "$0.00000042"},
+		{"90071992547409931.07", "USD", "$90071992547409931.07"},
+		{"1200", "requests", "1200 requests"}, {"1/3", "USD", "1/3 USD"}, {"1e9", "USD", "1e9 USD"}, {"", "USD", "USD"},
+	} {
+		if got := PlanAmount(tc[0], tc[1]); got != tc[2] {
+			t.Errorf("%s %s = %q, want %q", tc[0], tc[1], got, tc[2])
 		}
 	}
 }

@@ -12,16 +12,18 @@ import (
 
 	"crude/agent/collaboration"
 	"crude/agent/sessiondb"
+	"crude/agent/turnloop"
 	"crude/types/statuscenter"
 )
 
 type agentInspection struct {
 	collaboration.AgentInspection
-	Waits      *personWait                   `json:"waits_for_person,omitempty"`
-	Recovery   *agentRecoveryView            `json:"recovery,omitempty"`
-	Claims     []collaboration.Claim         `json:"claims,omitempty"`
-	Trigger    agentInspectionTrigger        `json:"trigger"`
-	RecentWork sessiondb.AgentWorkInspection `json:"recent_work"`
+	ContextRoom *turnloop.ContextRoom         `json:"context_room,omitempty"`
+	Waits       *personWait                   `json:"waits_for_person,omitempty"`
+	Recovery    *agentRecoveryView            `json:"recovery,omitempty"`
+	Claims      []collaboration.Claim         `json:"claims,omitempty"`
+	Trigger     agentInspectionTrigger        `json:"trigger"`
+	RecentWork  sessiondb.AgentWorkInspection `json:"recent_work"`
 }
 
 // personWait marks a run that cannot go on before a person answers. In all

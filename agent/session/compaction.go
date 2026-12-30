@@ -63,16 +63,16 @@ func newCompactionOperationID() string {
 
 // PrepareCompaction reserves idle work and returns a run that compacts the transcript.
 func (s *Session) PrepareCompaction(agentID string) (PreparedCompaction, conversation.CompactResultMsg) {
-	return s.prepareCompaction(agentID, nil)
+	return s.prepareCompaction(agentID, nil, nil)
 }
 
 // PrepareControlledCompaction uses the same turn gate as /compact and
 // binds the operation to the journal participant the gateway selected.
 func (s *Session) PrepareControlledCompaction(target collaboration.Agent) (PreparedCompaction, conversation.CompactResultMsg) {
-	return s.prepareCompaction(target.ID, &target)
+	return s.prepareCompaction(target.ID, &target, nil)
 }
 
-func (s *Session) prepareCompaction(agentID string, target *collaboration.Agent) (PreparedCompaction, conversation.CompactResultMsg) {
+func (s *Session) prepareCompaction(agentID string, target *collaboration.Agent, note *pendingNote) (PreparedCompaction, conversation.CompactResultMsg) {
 	if s == nil || s.closing.Load() != 0 {
 		return PreparedCompaction{}, conversation.CompactResultMsg{Error: compactionClosingText}
 	}
@@ -82,7 +82,7 @@ func (s *Session) prepareCompaction(agentID string, target *collaboration.Agent)
 	}
 	defer release()
 	if target != nil && target.ParentID != "" {
-		return s.requestChildCompaction(*target)
+		return s.requestChildCompaction(*target, note)
 	}
 	if agentID == "" {
 		agentID = s.sessionID
@@ -97,6 +97,9 @@ func (s *Session) prepareCompaction(agentID string, target *collaboration.Agent)
 	if target != nil {
 		var external bool
 		program, external = s.programCompactor(agentID)
+		if external && note != nil {
+			return noNoteProgram()
+		}
 		if external && program == nil {
 			return PreparedCompaction{}, conversation.CompactResultMsg{Error: noProgramCompact}
 		}
@@ -111,10 +114,13 @@ func (s *Session) prepareCompaction(agentID string, target *collaboration.Agent)
 	}
 	operationID := newCompactionOperationID()
 	// A running turn owns the context; it compacts at its next safe boundary.
-	if request, current := orchestrator.requestCompaction(operationID, program, target); !current {
+	if request, current := orchestrator.requestCompaction(operationID, program, target, note); !current {
 		return staleCompactTarget()
 	} else if request.id != "" {
 		return s.requestedCompactionResult(agentID, request, operationID)
+	}
+	if note != nil {
+		return staleCompactTarget()
 	}
 	if !s.hasActiveContext() {
 		return nothingToCompact()
@@ -125,7 +131,7 @@ func (s *Session) prepareCompaction(agentID string, target *collaboration.Agent)
 	}
 	// A turn reserved before the registration saw no compaction; hand the
 	// request to it. Later reservations see the registration and wait.
-	if request, current := orchestrator.requestCompaction(operationID, program, target); !current {
+	if request, current := orchestrator.requestCompaction(operationID, program, target, note); !current {
 		s.releaseUnstartedCompaction(operationID)
 		return staleCompactTarget()
 	} else if request.id != "" {
@@ -154,7 +160,7 @@ func checkpointIsFresh(messages []provider.ChatMessage) bool {
 	messages = messages[1:]
 	for len(messages) > 0 {
 		m := messages[0]
-		if m.Origin != provider.OriginCheckpoint && !m.IsGenuineUserInput() && m.Origin != provider.OriginAssignment && m.ReferenceInputID() == "" {
+		if m.Origin != provider.OriginCheckpoint && m.Origin != provider.OriginCheckpointNote && !m.IsGenuineUserInput() && m.Origin != provider.OriginAssignment && m.ReferenceInputID() == "" {
 			break
 		}
 		messages = messages[1:]
@@ -416,6 +422,10 @@ func (s *Session) runExclusiveCompaction(
 // registration.
 func (s *Session) startTurnEndCompaction(agentID string, request manualCompaction, admitQueued bool) func() {
 	operationID := request.id
+	if request.note != "" { // The caller stopped before its next model step.
+		s.settleDroppedCompaction(agentID, operationID)
+		return func() {}
+	}
 	prepared, registered := s.registerCompaction(agentID, operationID, turnloop.CompactionTriggerManual, admitQueued, request.program)
 	if !registered {
 		s.settleDroppedCompaction(agentID, operationID)

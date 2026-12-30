@@ -24,10 +24,13 @@ type Owner struct {
 // Document is accepted shared text, not a private shell draft. Deleted files
 // have Exists=false; Revision must be supplied even for accepted deletion.
 type Document struct {
-	Revision uint64 `json:"revision"`
-	Exists   bool   `json:"exists"`
-	Data     []byte `json:"data,omitempty"`
-	Mode     uint32 `json:"mode,omitempty"`
+	// DiskHash is the last accepted save baseline, not the dirty tab text.
+	// It distinguishes a later generator write from a preexisting dirty tab.
+	DiskHash [32]byte `json:"-"`
+	Revision uint64   `json:"revision"`
+	Exists   bool     `json:"exists"`
+	Data     []byte   `json:"data,omitempty"`
+	Mode     uint32   `json:"mode,omitempty"`
 }
 
 type File struct {
@@ -128,8 +131,8 @@ type PlanDelta struct {
 	HeadCommit     string   `json:"head_commit,omitempty"`
 	// Replace has the paths whose worktree version wins over a newer project
 	// file. Regenerate has generated files that changed on both sides: the
-	// worktree's version is taken, and only their generator can make the right
-	// one. Links has changed symbolic links, which are never applied.
+	// project keeps its version until the generator runs again. Links has
+	// changed symbolic links, which are never applied.
 	Replace    []string `json:"replace,omitempty"`
 	Regenerate []string `json:"regenerate,omitempty"`
 	Links      []string `json:"links,omitempty"`

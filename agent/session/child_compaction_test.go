@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -15,7 +16,7 @@ func TestCompactLiveChildAtItsOwnBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prepared, result := h.session.PrepareControlledCompaction(target)
+	prepared, result := h.session.RequestSelfCompaction(t.Context(), target, "child-private-note")
 	if prepared.Run != nil || result.OperationID == "" || result.Desc != compactionRequestedText {
 		t.Fatalf("child admission: %+v", result)
 	}
@@ -27,6 +28,9 @@ func TestCompactLiveChildAtItsOwnBoundary(t *testing.T) {
 	}
 	first.reply <- providersim.CallTools(simToolArgs("read", "read_file", map[string]any{"path": "missing.txt"}))
 	next := h.next(h.children, "child after checkpoint")
+	if raw, _ := json.Marshal(next.body); !strings.Contains(string(raw), "child-private-note") {
+		t.Error("the child missed its own note")
+	}
 	if h.handoffs.Load() != 1 {
 		t.Errorf("got %d checkpoint requests", h.handoffs.Load())
 	}

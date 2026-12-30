@@ -1233,6 +1233,9 @@ func (s *Session) executeCollaborationTool(ctx context.Context, actorID, name st
 			return collaborationResult(inspection, err), true, err
 		}
 		inspection, err := s.inspectAgent(ctx, store, agentID)
+		if err == nil && agentID == actorID {
+			inspection.ContextRoom = turnloop.ToolContextRoom(ctx)
+		}
 		return collaborationResult(inspection, err), true, err
 	case "agent_send":
 		identity, err := collaborationExecutionIdentity(ctx)

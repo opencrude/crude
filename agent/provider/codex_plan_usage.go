@@ -91,6 +91,9 @@ func (s *CodexStandard) DecodePlanUsage(body []byte, now time.Time) (accounting.
 	if spend := payload.SpendControl; spend != nil {
 		usage.SpendReached = spend.Reached
 		if cap := spend.Individual; cap != nil && cap.Limit != "" && cap.Used != "" {
+			if !planNumber.MatchString(cap.Used) || !planNumber.MatchString(cap.Limit) || cap.Remaining != "" && !planNumber.MatchString(cap.Remaining) || cap.Unit != "" && !billingUnit.MatchString(cap.Unit) {
+				return accounting.PlanUsage{}, errPlanRead
+			}
 			left := -1
 			if cap.RemainingPercent != nil {
 				left = min(100, max(0, *cap.RemainingPercent))
@@ -110,6 +113,9 @@ func (s *CodexStandard) DecodePlanUsage(body []byte, now time.Time) (accounting.
 		balance := ""
 		if credits.Balance != nil {
 			balance = strings.TrimSpace(*credits.Balance)
+			if balance != "" && !planNumber.MatchString(balance) {
+				return accounting.PlanUsage{}, errPlanRead
+			}
 		}
 		usage.Credits = &accounting.PlanCredits{HasCredits: credits.HasCredits, Unlimited: credits.Unlimited, Balance: balance}
 	}
@@ -127,6 +133,27 @@ func (s *CodexStandard) DecodePlanUsage(body []byte, now time.Time) (accounting.
 	}
 	if resets := payload.RateLimitResetCredits; resets != nil {
 		usage.Resets = accounting.PlanResets{Known: true, Available: max(0, resets.AvailableCount)}
+	}
+	if len(usage.Limits) > 64 {
+		return accounting.PlanUsage{}, errPlanRead
+	}
+	if usage.Monthly != nil && usage.Monthly.ResetsAt.Year() > 9999 {
+		return accounting.PlanUsage{}, errPlanRead
+	}
+	for _, w := range usage.Windows {
+		if w.ResetsAt.Year() > 9999 {
+			return accounting.PlanUsage{}, errPlanRead
+		}
+	}
+	for _, limit := range usage.Limits {
+		for _, w := range limit.Windows {
+			if w.ResetsAt.Year() > 9999 {
+				return accounting.PlanUsage{}, errPlanRead
+			}
+		}
+	}
+	if usage.Plan == "" && !usage.AllowedKnown && !usage.LimitReached && !usage.SpendReached && usage.Monthly == nil && len(usage.Windows) == 0 && len(usage.Limits) == 0 && usage.Credits == nil && !usage.Resets.Known {
+		return accounting.PlanUsage{}, errPlanRead
 	}
 	return usage, nil
 }

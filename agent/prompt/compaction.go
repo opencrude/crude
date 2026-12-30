@@ -213,6 +213,12 @@ func BuildContextCheckpoint(role string, sections map[string]string) (string, er
 	return checkpoint.String(), nil
 }
 
+// CheckpointNote labels the caller's own data separately from the summary
+// and from genuine user instructions. Preserve whitespace exactly.
+func CheckpointNote(text string) string {
+	return "<agent_note>" + XMLText(text) + "</agent_note>"
+}
+
 func InitialCompactionDirective() string { return "Extract the complete source continuation state." }
 
 func CompactionRefinementDirective(directive string) string {

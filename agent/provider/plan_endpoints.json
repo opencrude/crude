@@ -1,0 +1,14 @@
+[
+  {"service":"OpenRouter", "bases":["https://openrouter.ai/api/v1", "https://eu.openrouter.ai/api/v1"],
+   "resources":[{"path":"/api/v1/key", "shape":"key", "unit":"USD"}, {"path":"/api/v1/credits", "shape":"credits", "unit":"USD"}]},
+  {"service":"DeepSeek", "bases":["https://api.deepseek.com", "https://api.deepseek.com/v1"],
+   "resources":[{"path":"/user/balance", "shape":"currencies"}]},
+  {"service":"Moonshot (Kimi)", "bases":["https://api.moonshot.ai", "https://api.moonshot.ai/v1"],
+   "resources":[{"path":"/v1/users/me/balance", "shape":"available", "unit":"USD"}]},
+  {"service":"Moonshot (Kimi)", "bases":["https://api.moonshot.cn", "https://api.moonshot.cn/v1"],
+   "resources":[{"path":"/v1/users/me/balance", "shape":"available", "unit":"CNY"}]},
+  {"service":"Ollama Cloud", "bases":["https://ollama.com/api", "https://ollama.com/v1"], "minimum_seconds":60,
+   "resources":[{"path":"/api/balance", "shape":"allowance", "unit":"USD"}, {"path":"/api/usage?range=24h", "shape":"totals", "unit":"USD"}]},
+  {"service":"MiniMax", "bases":["https://api.minimax.io/v1", "https://api.minimax.io/anthropic"],
+   "resources":[{"path":"/backend/account/token_plan/remains_percent", "shape":"percent"}]}
+]

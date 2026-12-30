@@ -215,6 +215,9 @@ func (f *fakeAgent) Initialize(ctx context.Context, request acp.InitializeReques
 		},
 		AuthMethods: fakeAuthMethods(),
 	}
+	if fakeOffers("quota") {
+		response.AgentCapabilities.Quota = &acp.QuotaCapabilities{}
+	}
 	if fakeOffers("steer") {
 		response.Meta = acp.Meta{"steering": json.RawMessage(`{"supported":true}`)}
 	}
@@ -483,6 +486,13 @@ func (f *fakeAgent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.P
 			f.update(ctx, session, acp.SessionUpdate{CompactionUpdate: &acp.SessionCompactionUpdate{CompactionId: "compact-1", Status: acp.CompactionStatusCompleted}})
 		}
 		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+	case strings.Contains(text, "please report usage"):
+		f.update(ctx, session, acp.SessionUpdate{UsageUpdate: &acp.SessionUsageUpdate{Used: 42, Size: 2000, Cost: &acp.Cost{Amount: 0.25, Currency: "EUR"}, CumulativeUsage: acp.PatchSet(acp.CumulativeUsage{TotalTokens: 123})}})
+		if fakeOffers("quota-push") {
+			_ = f.conn.UnstableQuotaStatusUpdate(ctx, acp.UnstableQuotaStatusUpdateNotification{Pools: fakeQuota(2)})
+		}
+		f.update(ctx, session, acp.UpdateAgentMessageText("Done."))
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	case strings.Contains(text, "please compact"):
 		f.update(ctx, session, acp.SessionUpdate{PlanUpdate: &acp.SessionPlanUpdate{Plan: acp.PlanUpdateContent{Items: &acp.PlanUpdateContentItems{
 			Type: "items", PlanId: "plan-1",
@@ -745,4 +755,12 @@ func (f *fakeAgent) editScenario(ctx context.Context, session acp.SessionId, tex
 	}})
 	f.update(ctx, session, acp.UpdateAgentMessageText(fmt.Sprintf(" Done, exit %d.", code)))
 	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+}
+
+func fakeQuota(left float64) []acp.UnstableQuotaPool {
+	return []acp.UnstableQuotaPool{{PoolId: "private", Label: new("Plan usage"), Meters: []acp.UnstableQuotaMeter{{MeterId: "secret-id", Unit: new("credits"), Remaining: &left, UsedPercent: new(42.5), Window: new("PT5H"), ResetsAt: new("2027-01-03T00:00:00Z")}}}}
+}
+func (f *fakeAgent) UnstableQuotaStatus(context.Context, acp.UnstableQuotaStatusRequest) (acp.UnstableQuotaStatusResponse, error) {
+	f.log(fakeLogEntry{Method: "quota", Value: "read"})
+	return acp.UnstableQuotaStatusResponse{Pools: fakeQuota(5)}, nil
 }
