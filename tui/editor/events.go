@@ -32,6 +32,9 @@ func (e *Editor) HandleEvent(msg tea.Msg) tea.Cmd {
 	cursorBefore, revisionBefore := e.captureViewState(), e.Revision()
 	defer e.recordCursorChange(cursorBefore, revisionBefore)
 
+	if _, motion := msg.(tea.MouseMotionMsg); !motion {
+		e.blameHoverRow = 0
+	}
 	switch msg := msg.(type) {
 	case ActionMsg:
 		return e.handleAction(msg)
@@ -168,6 +171,12 @@ func (e *Editor) HandleEvent(msg tea.Msg) tea.Cmd {
 		e.link = nil
 		if msg.Button == tea.MouseLeft && msg.Y >= 0 && msg.Y < e.bodyHeight() {
 			gutter := e.gutterGeometry()
+			if msg.X >= 0 && msg.X < gutter.diagX {
+				if hit, ok := e.BlameAtPoint(msg.X, msg.Y); ok && hit.Hash != "" {
+					return func() tea.Msg { return hit }
+				}
+				return nil
+			}
 			line := e.rowAt(e.scrollRow() + msg.Y).line
 			if msg.X == gutter.foldX {
 				e.toggleFold(line)

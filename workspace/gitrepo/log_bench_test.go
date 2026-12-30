@@ -13,7 +13,7 @@ func BenchmarkGitLogSparseSearch(b *testing.B) {
 	b.ReportAllocs()
 	b.SetBytes(int64(len(candidates)))
 	for b.Loop() {
-		page, err := scanGitLog(context.Background(), bufio.NewScanner(strings.NewReader(candidates)), "", 50, 0, "reconnct")
+		page, err := scanGitLog(context.Background(), bufio.NewScanner(strings.NewReader(candidates)), "", 50, 0, "reconnct", 0)
 		if err != nil || len(page.Entries) != 1 || page.NextOffset != 100_001 {
 			b.Fatalf("sparse walk lost the match: %+v, %v", page, err)
 		}

@@ -89,7 +89,7 @@ func (g gitService) CompareBranches(ctx context.Context, query gitrepo.BranchCom
 	return out.Comparison, err
 }
 
-// CompareRevisionFile reads the reviewed path from exact host-side objects.
+// CompareRevisionFile reads the pinned objects and any requested disk side on the Git host.
 func (g gitService) CompareRevisionFile(ctx context.Context, file gitrepo.RevisionFile) (gitrepo.Comparison, error) {
 	var out coreprotocol.GitCompareResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitCompareRevisionFile, &coreprotocol.GitRevisionFileRequest{RepositoryRoot: g.root, File: file}, &out)

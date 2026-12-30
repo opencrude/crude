@@ -528,6 +528,7 @@ var defaultActions = []*ActionDef{
 	{ID: "editor.privateRecovery", Label: "Recover Editor Drafts", Icon: ActionIcon{Text: "u", Nerd: "\ueae2"}, Description: "preview and recover unsaved or discarded editor changes", Category: "File"},
 
 	// ─── Edit ────────────────────────────────────────────────────────
+	{ID: "edit.blame", Icon: ActionIcon{Nerd: "\ue725"}, Label: "Annotate with Git Blame", Category: "Edit", FocusContext: "editor"},
 	{ID: "edit.actions", Icon: ActionIcon{Text: ".", Nerd: "\uf0e7"}, Label: "Editor actions", Category: "Edit", FocusContext: "editor", Bindings: []KeyBinding{{Key: "alt+/"}}, HintKey: "Alt+/"},
 	{
 		ID:           "edit.undo",

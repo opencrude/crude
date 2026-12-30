@@ -92,6 +92,9 @@ func (m *App) openGitReviewTab(resource window.Resource, title string) *gitRevie
 	if view == nil {
 		screen := gitreview.NewWithID(m.Theme, ui.ComponentID(fmt.Sprintf("%s/%d", gitreview.ScreenPrefix, tab.ID)))
 		screen.SetFocusHandler(m.rootHost.Focus, m.rootHost.Focused)
+		if m.git.presentation != "" {
+			screen.SetPresentation(m.git.presentation)
+		}
 		view = &gitReviewView{tab: tab.ID, returnTab: returnTab, screen: screen}
 		m.git.reviews[tab.ID] = view
 	} else if returnTab != 0 {
@@ -141,11 +144,7 @@ func (m *App) openGitReview(scope, reveal string) tea.Cmd {
 
 func (m *App) openGitReviewAt(service shellport.GitService, root, scope, reveal string, revealFile, exact bool) tea.Cmd {
 	scope = strings.Trim(scope, "/")
-	title := "Changes"
-	if scope != "" {
-		name, _ := gitdiff.SplitPath(scope)
-		title = "Changes · " + name
-	}
+	title := gitreview.ScopeTitle(scope)
 	if root != "" && root != m.ws.RootPath() {
 		label, ok := gitPathScope(m.ws.RootPath(), root)
 		if !ok {
@@ -309,7 +308,7 @@ func (m *App) openGitCommitReview(commit gitrepo.CommitSummary) tea.Cmd {
 func (m *App) openGitCommitReviewAt(service shellport.GitService, root string, commit gitrepo.CommitSummary) tea.Cmd {
 	resource := gitReviewResource("", commit.Hash)
 	resource.ID += "\x00" + root
-	view := m.openGitReviewTab(resource, "Commit "+commit.ShortHash)
+	view := m.openGitReviewTab(resource, commit.ShortHash)
 	view.commit = commit.Hash
 	view.root, view.service = root, service
 	view.screen.ShowCommit(gitrepo.CommitEvidence{Commit: commit}, nil)
@@ -405,6 +404,8 @@ func (m *App) handleGitReviewScreenAction(action ui.Action) (tea.Cmd, bool) {
 		return nil, true
 	}
 	switch action.ID {
+	case gitreview.ActionPresented:
+		m.git.presentation = screen.Presentation()
 	case gitreview.ActionReturn:
 		m.returnFromGitReview(view)
 	case gitreview.ActionOpenAll:

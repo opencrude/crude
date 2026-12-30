@@ -178,6 +178,11 @@ func (panel *Panel) beginGraphPaint() {
 	}
 }
 
+const (
+	historyAgeWidth    = len("Jan 2006")
+	historyAuthorWidth = 18
+)
+
 func (panel *Panel) paintHistoryRow(buf *surface.CellBuffer, x, y, width int, item ui.ListItem, state ui.ControlState, ctx ui.PaintContext, t *ui.TokenSet) {
 	n, ok := panel.graph.nodes[item.ID]
 	if !ok || width < 6 {
@@ -225,6 +230,18 @@ func (panel *Panel) paintHistoryRow(buf *surface.CellBuffer, x, y, width int, it
 	// Keep subjects on one baseline. Fold the age, then the tracking label,
 	// before losing a readable subject. Only the graph uses the left gutter.
 	detail, gap := item.Detail, repositoryColumnGap
+	if commit, ok := item.Payload.(gitrepo.CommitSummary); ok && width >= minWideHistory {
+		// Room for columns: the author, the hash and the age line up.
+		age := strings.TrimSpace(strings.TrimPrefix(detail, commit.ShortHash))
+		end -= historyAgeWidth
+		buf.WriteString(end+historyAgeWidth-rendering.VisibleWidth(age), y, age, muted, fill, 0)
+		end -= gap + rendering.VisibleWidth(commit.ShortHash)
+		buf.WriteString(end, y, commit.ShortHash, muted, fill, 0)
+		end -= gap + historyAuthorWidth
+		buf.WriteString(end, y, rendering.TruncateVisual(repositoryLabel(commit.Author), historyAuthorWidth, "…"), muted, fill, 0)
+		end -= gap
+		detail = ""
+	}
 	if width < 36 {
 		gap = 1
 	}

@@ -237,6 +237,8 @@ type Editor struct {
 	gitLineOffsets        []int
 	gitBlameHunks         []textdiff.Hunk
 	gitBlame              []GitBlameLine
+	blameColumn           bool
+	blameHoverRow         int // 1-based visible row; zero outside the lane
 	gitLoaded             bool
 	gitConflicted         bool
 	gitRevision           uint64
@@ -444,6 +446,7 @@ func (e *Editor) ApplyFormatted(text string) {
 }
 
 func (e *Editor) Close() {
+	e.blameColumn, e.blameHoverRow = false, 0
 	e.mini = minimapProjection{}
 	e.SetReviewComments(nil)
 	e.rows.setReviewRows(nil)
@@ -1114,6 +1117,15 @@ func (e *Editor) HoverState() HoverState {
 // refreshMouseHover records the source text under the pointer and updates
 // hover diagnostics for it.
 func (e *Editor) refreshMouseHover(screenX, screenY int) {
+	e.blameHoverRow = 0
+	if screenX >= 0 && screenX < e.blameWidth() {
+		e.pointerOK = false
+		e.ClearHover()
+		if _, ok := e.BlameAtPoint(screenX, screenY); ok {
+			e.blameHoverRow = screenY + 1
+		}
+		return
+	}
 	e.pointer, e.pointerOK = e.pointerTargetAt(screenX, screenY)
 	if e.inlineInsertionAt(screenX, screenY) {
 		e.ClearHover()

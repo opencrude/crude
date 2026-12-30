@@ -62,6 +62,15 @@ func (m *App) tabIcon(tab window.Tab) (string, cell.Color) {
 		return m.rootHost.Tokens().FileIcon(tab.Resource.ID)
 	case window.ResourceSettings:
 		return settingsui.Page(tab.Resource.ID).Icon(panelchrome.NerdFont(m.Theme)), m.rootHost.Tokens().Color(ui.ColorMuted)
+	case window.ResourceGitReview:
+		// The tab has the name of a file or commit; the icon says that it
+		// shows changes (nf-cod-git_compare, nf-cod-git_commit).
+		icon := ui.ActionIcon{Text: "±", Nerd: "\ueafd"}
+		if view := m.git.reviews[tab.ID]; view != nil && view.commit != "" {
+			icon = ui.ActionIcon{Text: "#", Nerd: "\ueafc"}
+		}
+		tokens := m.rootHost.Tokens()
+		return icon.ForFont(tokens.NerdFont()), tokens.Color(ui.ColorMuted)
 	case window.ResourcePanel:
 		if id, ok := terminalIDFromPanel(tab.Resource.ID); ok && m.terminals.screens[id] != nil {
 			return m.terminals.screens[id].TabIcon(m.rootHost.Tokens())

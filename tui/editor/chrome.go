@@ -211,6 +211,7 @@ func (e *Editor) refreshScrollbarHover(mouseX, mouseY int) {
 
 func (e *Editor) SetPointerHovered(hovered bool) {
 	if !hovered {
+		e.blameHoverRow = 0
 		e.vScrollbarHovered = false
 		e.hScrollbarHovered = false
 	}

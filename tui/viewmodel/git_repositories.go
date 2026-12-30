@@ -28,8 +28,9 @@ type gitRepositorySelectedMsg struct {
 	err             error
 	manual          bool
 	// mode is the tab shown after the switch; empty keeps the current tab.
-	mode      gitpanel.Mode
-	changeKey string
+	mode         gitpanel.Mode
+	changeKey    string
+	editorAction *editorGitResolvedMsg
 }
 
 func (m *App) gitPanelService() shellport.GitService {
@@ -329,6 +330,9 @@ func (m *App) selectGitWorktreeTarget(root string, manual bool, mode gitpanel.Mo
 }
 
 func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd {
+	if msg.editorAction != nil && !m.editorGitCurrent(*msg.editorAction) {
+		return nil
+	}
 	if msg.owner != m.workspaces.switchGen.Load() || msg.sequence != m.git.repositoryGen || m.git.panel == nil || msg.changeKey != "" && !m.showingGitAllChanges() {
 		return nil
 	}
@@ -350,6 +354,7 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 		return nil
 	}
 	if msg.root != m.git.panel.Snapshot().RepositoryRoot {
+		m.git.panel.EndAmend() // the commit belongs to the other repository
 		if m.git.panel.Message() != "" {
 			m.git.panel.SetErrorText("Save or clear the commit message before you switch repositories.")
 			return nil
@@ -365,6 +370,9 @@ func (m *App) applyGitRepositorySelection(msg gitRepositorySelectedMsg) tea.Cmd 
 	m.presentGitSnapshot(msg.snapshot)
 	m.projectGitRepositoryCatalog()
 	m.git.syncReviewWriteAccess()
+	if msg.editorAction != nil {
+		return m.runEditorGitAction(*msg.editorAction)
+	}
 	if msg.changeKey != "" {
 		return m.revealGitRepositoryChange(msg.changeKey)
 	}

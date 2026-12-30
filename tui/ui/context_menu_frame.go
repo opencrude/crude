@@ -263,7 +263,9 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 				ink = fg
 			}
 			if payload.Menu.CheckRight {
-				if w := rendering.VisibleWidth(check); right-left > w+1 {
+				// The cell after the check belongs to the glyph, which is
+				// wider than its column.
+				if w := rendering.VisibleWidth(check) + 1; right-left > w+1 {
 					right -= w
 					buf.WriteString(x+right, y, check, ink, bg, attr)
 					right--

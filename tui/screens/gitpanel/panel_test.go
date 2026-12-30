@@ -94,7 +94,7 @@ func TestDiscardIconTargetsWorkingFile(t *testing.T) {
 	t.Fatalf("no undo arrow on the working file:\n%s", text)
 }
 
-func TestPanelGroupsChangesBesideHistory(t *testing.T) {
+func TestPanelGroupsChanges(t *testing.T) {
 	panel := New(theme.DefaultDark())
 	panel.SetSnapshot(snapshot(staged("README.md"), working("src/main.go"), working("src/util.go")))
 	panel.SetPrepared(gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{
@@ -102,7 +102,7 @@ func TestPanelGroupsChangesBesideHistory(t *testing.T) {
 		Comparison: gitrepo.Comparison{Path: "README.md", Area: gitrepo.AreaStaged, Before: []byte("old\n"), After: []byte("new title\n"), BeforePresent: true, AfterPresent: true},
 	}}))
 	_, text := mount(t, panel, 140, 20)
-	for _, want := range []string{"Changes 3", "History", "Branches", "main", "Staged  1", "Changes  2", "[ ] Select all", "Stage 2", "Review all", "main.go", "src", "Commit 1 staged file", "Search commits"} {
+	for _, want := range []string{"Changes 3", "History", "Branches", "main", "Staged  1", "Changes  2", "[ ] Select all", "Stage 2", "Review all", "main.go", "src", "Commit 1 staged file", "Commit message"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
 		}
@@ -304,7 +304,7 @@ func TestPanelResizeKeepsChangesAndActionsInPlace(t *testing.T) {
 	}}))
 	host, _ := mount(t, panel, 140, 18)
 	host.Focus(ListID)
-	sawHistory, sawListOnly := false, false
+	sawBoth, sawListOnly := false, false
 	var lastWidth, lastAction int
 	for width := 126; width >= 37; width-- {
 		host.Resize(width, 18)
@@ -316,11 +316,11 @@ func TestPanelResizeKeepsChangesAndActionsInPlace(t *testing.T) {
 			t.Fatalf("desktop dock must stage files, not hunks:\n%s", text)
 		}
 		list := panel.list.Bounds()
-		history := !panel.history.Bounds().Empty()
-		if history && lastWidth != 0 && (list.W > lastWidth || lastWidth-list.W > 1) {
+		both := !panel.splitter.Bounds().Empty()
+		if both && lastWidth != 0 && (list.W > lastWidth || lastWidth-list.W > 1) {
 			t.Fatalf("at width %d the file list jumped from %d to %d columns", width, lastWidth, list.W)
 		}
-		if !history && list.W != width {
+		if !both && list.W != width {
 			t.Fatalf("at width %d the file list has %d columns and nothing beside it", width, list.W)
 		}
 		line := strings.Split(text, "\n")[list.Y+1]
@@ -333,11 +333,10 @@ func TestPanelResizeKeepsChangesAndActionsInPlace(t *testing.T) {
 			t.Fatalf("at width %d the checkbox jumped from %d to %d", width, lastAction, action)
 		}
 		lastWidth, lastAction = list.W, action
-		sawHistory = sawHistory || !panel.history.Bounds().Empty()
-		sawListOnly = sawListOnly || panel.history.Bounds().Empty()
+		sawBoth, sawListOnly = sawBoth || both, sawListOnly || !both
 	}
-	if !sawHistory || !sawListOnly {
-		t.Fatal("resize did not cross the combined layout boundary")
+	if !sawBoth || !sawListOnly {
+		t.Fatal("resize did not cross the width of the commit half")
 	}
 	if result := host.Handle(key(tea.KeyEnter, "")); result.Action == nil || result.Action.ID != ActionReview {
 		t.Fatalf("narrow list no longer opens full review: %+v", result.Action)
@@ -347,7 +346,7 @@ func TestPanelResizeKeepsChangesAndActionsInPlace(t *testing.T) {
 func TestPanelCommitDraftUsesExtraRowsOnlyWhenNeeded(t *testing.T) {
 	panel := New(nil)
 	panel.SetSnapshot(snapshot(working("version.txt")))
-	host, _ := mount(t, panel, 110, 22)
+	host, _ := mount(t, panel, 90, 22)
 	if h := panel.messageBox.Bounds().H; h != 1 {
 		t.Fatalf("empty draft uses %d rows, want 1", h)
 	}
@@ -355,13 +354,13 @@ func TestPanelCommitDraftUsesExtraRowsOnlyWhenNeeded(t *testing.T) {
 		t.Fatal("commit draft does not take focus")
 	}
 	host.Handle(tea.PasteMsg{Content: "Write summary\n\nExplain the change"})
-	text := repaint(host, 110, 22)
+	text := repaint(host, 90, 22)
 	if !strings.Contains(text, "Write summary") || !strings.Contains(text, "Explain the change") {
 		t.Fatalf("pasting a real multiline draft did not grow the field:\n%s", text)
 	}
 	panel.SetMessage("")
 	host.RefreshLayout()
-	repaint(host, 110, 22)
+	repaint(host, 90, 22)
 	if h := panel.messageBox.Bounds().H; h != 1 {
 		t.Fatalf("cleared draft still uses %d rows, want 1", h)
 	}
@@ -398,7 +397,7 @@ func TestPanelStreamsGeneratedMessageAndRestoresDraftOnFailure(t *testing.T) {
 	}
 }
 
-func TestPanelDividerDragsBetweenChangesAndHistory(t *testing.T) {
+func TestPanelDividerDragsBetweenFilesAndCommit(t *testing.T) {
 	panel := New(theme.DefaultDark())
 	panel.SetSnapshot(snapshot(working("a.go")))
 	host, _ := mount(t, panel, 140, 20)
@@ -449,47 +448,18 @@ func TestStatusRowControlsFollowRepositoryState(t *testing.T) {
 	}
 }
 
-// Either side of the split view can be hidden and restored; the other side
-// takes the whole width meanwhile.
-func TestSplitSidesCollapseAndRestore(t *testing.T) {
-	panel := New(theme.DefaultDark())
-	panel.SetSnapshot(gitrepo.Snapshot{RepositoryRoot: "/r", Branch: "main", Changes: []gitrepo.Change{{Path: "a.go", Area: gitrepo.AreaWorking, Code: "M"}}})
-	layout := func() { panel.Layout(ui.LayoutContext{}, ui.Rect{W: 140, H: 30}) }
-	key := func(k string) {
-		panel.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: rune(k[0]), Text: k}))
-		layout()
-	}
-	layout()
-	if panel.list.Bounds().Empty() || panel.history.Bounds().Empty() {
-		t.Fatal("split view not showing both sides")
-	}
-	key("[")
-	if !panel.list.Bounds().Empty() || panel.history.Bounds().W < 130 {
-		t.Fatalf("list not hidden: list=%v history=%v", panel.list.Bounds(), panel.history.Bounds())
-	}
-	key("[")
-	key("]")
-	if !panel.history.Bounds().Empty() || panel.list.Bounds().W < 130 {
-		t.Fatalf("history not hidden: list=%v history=%v", panel.list.Bounds(), panel.history.Bounds())
-	}
-	key("]")
-	if panel.list.Bounds().Empty() || panel.history.Bounds().Empty() {
-		t.Fatal("split view not restored")
-	}
-}
-
 func TestPreparationAndHistoryFailureNeverLeaveLoadingText(t *testing.T) {
 	panel := New(nil)
 	panel.SetSnapshot(snapshot(working("a.txt")))
 	panel.SetPreparationError(context.DeadlineExceeded)
-	h, text := mount(t, panel, 140, 20)
+	h, text := mount(t, panel, 160, 20)
 	if strings.Contains(text, "Preparing diff") || strings.Contains(text, "deadline exceeded") ||
 		!strings.Contains(text, "Could not read the file changes") || !strings.Contains(text, "timed out") {
 		t.Fatalf("failed diff:\n%s", text)
 	}
 	panel.SetSnapshot(snapshot())
 	panel.SetPrepared(nil)
-	text = repaint(h, 140, 20)
+	text = repaint(h, 160, 20)
 	if strings.Contains(text, "Preparing diff") || !strings.Contains(text, "Working tree clean") {
 		t.Fatalf("clean diff:\n%s", text)
 	}
@@ -893,8 +863,8 @@ func TestStageTakesTheCheckedFilesOrAll(t *testing.T) {
 	assertChangeAction(t, clickChangeControl(t, h, UnstageSelectedID), ActionUnstage, "a")
 }
 
-// Every button on the right of the Changes pane ends on one column, clear of
-// the scrollbar, whether the list scrolls or not.
+// Every button over and in the file list ends on one column, clear of the
+// scrollbar, whether the list scrolls or not.
 func TestChangesButtonsShareOneRightEdge(t *testing.T) {
 	for _, count := range []int{2, 60} {
 		p := New(theme.DefaultDark())
@@ -902,9 +872,7 @@ func TestChangesButtonsShareOneRightEdge(t *testing.T) {
 		for i := range count {
 			changes = append(changes, working(fmt.Sprintf("file-%02d.go", i)))
 		}
-		state := snapshot(changes...)
-		state.Upstream, state.Remotes = "origin/main", []string{"origin"}
-		p.SetSnapshot(state)
+		p.SetSnapshot(snapshot(changes...))
 		h, _ := mount(t, p, 140, 24)
 		end := func(id ui.ComponentID) int {
 			r, ok := h.ScreenRect(id)
@@ -915,8 +883,8 @@ func TestChangesButtonsShareOneRightEdge(t *testing.T) {
 		}
 		list, _ := h.ScreenRect(ListID)
 		want := list.X + list.W - ui.ScrollbarWidth - 1
-		if got := []int{end(PushID), end(MessageID), end(ReviewID)}; got[0] != want || got[1] != want || got[2] != want {
-			t.Fatalf("%d files: push, message and review end at %v, want %d", count, got, want)
+		if got := end(ReviewID); got != want {
+			t.Fatalf("%d files: review ends at %d, want %d", count, got, want)
 		}
 		for index := range p.list.entries {
 			for i, action := range p.list.rowActions(index) {
@@ -931,13 +899,13 @@ func TestChangesButtonsShareOneRightEdge(t *testing.T) {
 	}
 }
 
-func TestFoldingChangesKeepsHistoryAndTheCommitDraft(t *testing.T) {
+func TestFoldingChangesKeepsTheCommitDraft(t *testing.T) {
 	p := New(theme.DefaultDark())
 	p.SetSnapshot(snapshot(staged("a.go"), working("b.go")))
 	p.SetMessage("keep draft")
 	h, _ := mount(t, p, 140, 24)
 	p.list.toggleSection(0)
-	if text := repaint(h, 140, 24); strings.Contains(text, "Working tree clean") || !strings.Contains(text, "keep draft") || !strings.Contains(text, "Search commits") {
+	if text := repaint(h, 140, 24); strings.Contains(text, "Working tree clean") || !strings.Contains(text, "keep draft") {
 		t.Fatalf("folded section:\n%s", text)
 	}
 }

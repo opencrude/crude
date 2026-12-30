@@ -29,7 +29,13 @@ type gitCommitActionPreviewMsg struct {
 	subject   string
 	decision  string
 	message   string
-	err       error
+	// inline is an amend in the Git panel. Without a message it reads the last
+	// commit for the message box; with one it is Commit. files is the number of
+	// files of that commit and stage names those it stages first.
+	inline bool
+	stage  []string
+	files  int
+	err    error
 }
 
 func (m *App) openGitCommitActions() tea.Cmd {
@@ -130,12 +136,7 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 			if commit.Hash != snapshot.Head && (kind == gitrepo.CommitAmend || kind == gitrepo.CommitUndo) {
 				detail = "Latest commit only"
 			}
-			edits = append(edits, ui.ContextMenuItem{Label: gitCommitActionLabel(kind) + "…", Detail: detail, Disabled: detail != "", Action: run(func() {
-				m.git.commitActionPreviewSeq++
-				msg := base
-				msg.sequence, msg.selection.Action = m.git.commitActionPreviewSeq, kind
-				m.runDetachedAsyncCmd(m.readGitCommitActionPreview(msg))
-			})})
+			edits = append(edits, ui.ContextMenuItem{Label: gitCommitActionLabel(kind) + "…", Detail: detail, Disabled: detail != "", Action: run(func() { m.runDetachedAsyncCmd(m.startGitCommitAction(base, kind)) })})
 		}
 	}
 	if _, ok := m.gitPanelService().(shellport.GitRebasePlanner); ok {
@@ -151,6 +152,13 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: edits})
 	}
 	return menu
+}
+
+// startGitCommitAction reads what the action would do, and then asks.
+func (m *App) startGitCommitAction(msg gitCommitActionPreviewMsg, kind gitrepo.CommitAction) tea.Cmd {
+	m.git.commitActionPreviewSeq++
+	msg.sequence, msg.selection.Action = m.git.commitActionPreviewSeq, kind
+	return m.readGitCommitActionPreview(msg)
 }
 
 func gitCommitActionLabel(action gitrepo.CommitAction) string {
@@ -254,6 +262,18 @@ func (m *App) applyGitCommitActionPreview(msg gitCommitActionPreviewMsg) tea.Cmd
 	if !m.gitAnswer(m.gitRefTargetCurrent(msg.target), what, err) {
 		return nil
 	}
+	if msg.inline {
+		switch {
+		case msg.message == "":
+			m.git.panel.BeginAmend(msg.selection.Head, strings.TrimRight(msg.preview.Message, "\n"))
+		case msg.preview.Published == "":
+			// Only this repository has the commit, and Commit was the decision.
+			return m.applyGitCommitAction(msg)
+		default:
+			m.confirmGitCommitAction(msg)
+		}
+		return nil
+	}
 	if msg.selection.Action == gitrepo.CommitAmend || msg.selection.Action == gitrepo.CommitReword {
 		if msg.decision == "" {
 			m.editGitAmendMessage(msg)
@@ -323,9 +343,12 @@ func (m *App) confirmGitCommitAction(msg gitCommitActionPreviewMsg) {
 	case gitrepo.CommitAmend:
 		question = "Replace the latest commit on " + msg.selection.Branch + "?"
 		severity = ui.ConfirmPromptWarning
-		detail += "\nThis changes the commit ID. Do not amend a commit others are using."
-		if msg.preview.Staged != 0 {
-			detail += fmt.Sprintf("\nThis includes staged changes at %s.", gitCountNoun(msg.preview.Staged, "path"))
+		detail += "\nThis changes the commit ID."
+		if msg.preview.Published != "" {
+			detail += "\n" + msg.preview.Published + " already has this commit. You will need to replace that branch when you push, and other people must fetch again."
+		}
+		if files := max(msg.files, msg.preview.Staged); files != 0 {
+			detail += "\nThe commit also gets the changes of " + gitCountNoun(files, "file") + "."
 		}
 	}
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{Title: label, Question: question, Detail: detail, Severity: severity,
@@ -358,6 +381,68 @@ func (m *App) applyGitCommitAction(msg gitCommitActionPreviewMsg) tea.Cmd {
 		if err != nil {
 			return gitrepo.SyncResult{}, err
 		}
-		return service.ApplyCommitAction(ctx, msg.selection, msg.preview.Token, msg.message)
+		token := msg.preview.Token
+		if len(msg.stage) != 0 {
+			if token, err = stageForAmend(ctx, service, msg); err != nil {
+				return gitrepo.SyncResult{}, err
+			}
+		}
+		return service.ApplyCommitAction(ctx, msg.selection, token, msg.message)
 	})
+}
+
+// stageForAmend stages the files that the person chose, only while the commit
+// and the index are still the ones of the preview. It returns the new token.
+func stageForAmend(ctx context.Context, actions shellport.GitCommitActions, msg gitCommitActionPreviewMsg) (string, error) {
+	index, ok := actions.(shellport.GitService)
+	if !ok {
+		return "", errors.New("staging is unavailable for this repository")
+	}
+	now, err := actions.PreviewCommitAction(ctx, msg.selection)
+	if err == nil && now.Token != msg.preview.Token {
+		err = gitrepo.ErrCommitActionStale
+	}
+	if err == nil {
+		err = index.Stage(ctx, msg.stage...)
+	}
+	if err == nil {
+		now, err = actions.PreviewCommitAction(ctx, msg.selection)
+	}
+	return now.Token, err
+}
+
+// gitAmendMessage is the open repository's last commit for an amend in the
+// panel, which Commit replaces without another window.
+func (m *App) gitAmendMessage() (gitCommitActionPreviewMsg, bool) {
+	target, ok := m.gitCommitTarget()
+	snapshot := m.git.panel.Snapshot()
+	msg := gitCommitActionPreviewMsg{target: target, inline: true,
+		selection: gitrepo.CommitSelection{Commit: snapshot.Head, Head: snapshot.Head, Branch: snapshot.Branch}}
+	for _, commit := range snapshot.RecentCommits {
+		if commit.Hash == snapshot.Head {
+			msg.subject = commit.Subject
+		}
+	}
+	return msg, ok
+}
+
+// beginGitAmend puts the message of the last commit in the panel.
+func (m *App) beginGitAmend() tea.Cmd {
+	msg, ok := m.gitAmendMessage()
+	if !ok {
+		return nil
+	}
+	return m.startGitCommitAction(msg, gitrepo.CommitAmend)
+}
+
+// amendGit replaces the last commit with what Commit showed.
+func (m *App) amendGit(request gitpanel.CommitRequest) tea.Cmd {
+	m.git.panel.SetBusy("") // the check of the commit has its own label
+	msg, ok := m.gitAmendMessage()
+	if !ok || request.Head != msg.selection.Head {
+		m.gitRefused(gitCommitActionFailure(gitrepo.CommitAmend), gitrepo.ErrCommitActionStale)
+		return nil
+	}
+	msg.message, msg.stage, msg.files = request.Message, request.Stage, len(request.Paths)
+	return m.startGitCommitAction(msg, gitrepo.CommitAmend)
 }

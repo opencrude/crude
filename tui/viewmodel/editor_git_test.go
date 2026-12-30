@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func TestEditorGitAnnotationIgnoresStaleGeneration(t *testing.T) {
 		workspace:  ws,
 		path:       path,
 		revision:   app.EditorState.Editor.Revision(),
-		annotation: gitrepo.FileAnnotation{
+		annotation: editorGitProjection{
 			HeadContent: "before\n",
 			Hunks:       textdiff.ContentHunks("before\n", "package main\n"),
 		},
@@ -51,10 +52,10 @@ func TestEditorGitAnnotationIgnoresStaleGeneration(t *testing.T) {
 		workspace:  ws,
 		path:       path,
 		revision:   app.EditorState.Editor.Revision(),
-		annotation: gitrepo.FileAnnotation{
+		annotation: editorGitProjection{
 			HeadContent: "before\n",
 			Hunks:       textdiff.ContentHunks("before\n", "package main\n"),
-			Blame: []gitrepo.BlameLine{{
+			Blame: []editor.GitBlameLine{{
 				Line: 1, Hash: "abc123def456", ShortHash: "abc123d", Author: "Ada",
 			}},
 		},
@@ -75,7 +76,7 @@ func TestEditorGitAnnotationIgnoresWorkspaceSwitch(t *testing.T) {
 		workspace:  app.workspaces.switchGen.Load() + 1,
 		path:       paths[0],
 		revision:   app.EditorState.Editor.Revision(),
-		annotation: gitrepo.FileAnnotation{
+		annotation: editorGitProjection{
 			Hunks: []textdiff.Hunk{{NewLines: []string{"added\n"}}},
 		},
 	})
@@ -98,15 +99,15 @@ func TestEditorContextMenuCopyBlameCommit(t *testing.T) {
 		workspace:  app.workspaces.switchGen.Load(),
 		path:       paths[0],
 		revision:   app.EditorState.Editor.Revision(),
-		annotation: gitrepo.FileAnnotation{
+		annotation: editorGitProjection{
 			HeadContent: app.EditorState.Editor.Value(),
-			Blame: []gitrepo.BlameLine{{
+			Blame: []editor.GitBlameLine{{
 				Line: 1, Hash: "deadbeefcafebabe", ShortHash: "deadbee", Author: "Ada",
 			}},
 		},
 	})
 	menu = app.buildEditorContextMenu(tea.Mouse{})
-	item, ok = contextMenuItem(menu, "Copy blame commit")
+	item, ok = contextMenuItem(menuItem(t, menu, "Git").Submenu, "Copy blame commit")
 	if !ok || item.Disabled {
 		t.Fatal("Copy blame commit should enable once the cursor line has blame")
 	}
@@ -125,7 +126,7 @@ func TestInspectEditorChangeStaysOpenAcrossEquivalentGitRefresh(t *testing.T) {
 	app.applyEditorGitAnnotation(editorGitAnnotationMsg{
 		generation: 1, workspace: app.workspaces.switchGen.Load(), path: paths[0],
 		revision:   app.EditorState.Editor.Revision(),
-		annotation: gitrepo.FileAnnotation{HeadContent: "old\n", Hunks: []textdiff.Hunk{{OldLines: []string{"old\n"}, NewLines: []string{"new\n"}}}},
+		annotation: editorGitProjection{HeadContent: "old\n", Hunks: []textdiff.Hunk{{OldLines: []string{"old\n"}, NewLines: []string{"new\n"}}}},
 	})
 	if app.overlayHost.Window(editorChangesOverlay) == nil {
 		t.Fatal("equivalent refresh closed immutable inspection")
@@ -307,7 +308,7 @@ func TestAuthoritativeRefreshTakesOverTheGutterLocallyClaimedLine(t *testing.T) 
 	app.applyEditorGitAnnotation(editorGitAnnotationMsg{
 		generation: 5, workspace: app.workspaces.switchGen.Load(), path: paths[0],
 		revision: ed.Revision(),
-		annotation: gitrepo.FileAnnotation{HeadContent: "package main\n", Hunks: []textdiff.Hunk{{
+		annotation: editorGitProjection{HeadContent: "package main\n", Hunks: []textdiff.Hunk{{
 			OldStart: 0, NewStart: 0, OldLines: []string{"package main\n"}, NewLines: []string{"xpackage main\n"},
 		}}},
 	})
@@ -347,5 +348,126 @@ func TestTypingBurstKeepsThePaintedMarkerAndDefersTheRefresh(t *testing.T) {
 	}
 	if got := ed.Value(); !strings.HasPrefix(got, "xxxxxx") {
 		t.Fatalf("keystrokes did not reach the buffer: %q", got)
+	}
+}
+
+func TestEditorGitCleanFileMenu(t *testing.T) {
+	app, _ := newInputContractEditorApp(t, "clean.go")
+	ed := app.EditorState.Editor
+	ed.SetGitAnnotation(ed.Revision(), ed.Value(), nil, []editor.GitBlameLine{{Line: 1, Hash: "a1234567", Author: "Kai", When: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}}, false)
+	menu := app.buildEditorContextMenu(tea.Mouse{})
+	git, ok := contextMenuItem(menu, "Git")
+	if !ok || git.Submenu == nil {
+		t.Fatal("clean tracked file has no Git submenu")
+	}
+	item, ok := contextMenuItem(git.Submenu, "Annotate with blame")
+	if !ok || item.Disabled || item.Action == nil {
+		t.Fatal("no blame toggle")
+	}
+	surf := surface.NewSurface("ed", 120, 8, cell.TransparentBlank())
+	ed.Render(surf, ui.PaintContext{})
+	width := ed.GutterWidth()
+	item.Action()
+	ed.Render(surf, ui.PaintContext{})
+	if ed.GutterWidth() <= width || surf.Buffer().Get(1, 0).Char != 'K' {
+		t.Fatal("blame date missing from gutter")
+	}
+	if !menuItem(t, menuItem(t, app.buildEditorContextMenu(tea.Mouse{}), "Git").Submenu, "Annotate with blame").Checked {
+		t.Fatal("menu did not check the active annotation")
+	}
+	if !app.paletteCommandAvailable("edit.blame") {
+		t.Fatal("palette missing editor blame")
+	}
+	app.executePaletteCommand("edit.blame")
+	if ed.BlameShown() {
+		t.Fatal("palette did not hide blame")
+	}
+	if _, ok := contextMenuItem(menu, "Local History"); !ok {
+		t.Error("missing Local History")
+	}
+}
+
+func TestConnectedEditorGitBlameOpensExactCommit(t *testing.T) {
+	root := newGitRepoFixture(t)
+	runGitFixture(t, root, "commit", "-am", "Keep track of this line")
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, ""), root)
+	m := shell.app
+	m.onboarding.trust.askedOwner = m.ws
+	m.onboarding.trust.askedGen = m.workspaces.switchGen.Load()
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
+	m.Tree.Visible = false
+	cmd, err := m.openEditorTab(filepath.Join(root, "tracked.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runAppCommand(t, m, cmd)
+	runAppCommand(t, m, m.drainLiveEditorCommands())
+	m.setFocusEditor()
+	_ = m.View()
+	ed := m.EditorState.Editor
+	runAppCommand(t, m, m.refreshEditorGitCmd())
+	b, ok := ed.BlameAtLine(0)
+	if !ok || b.Email != "crude@example.test" || b.Subject != "Keep track of this line" {
+		t.Fatalf("remote blame: %+v", b)
+	}
+	ed.SetSelection(0, 0, 0, 2)
+	m.executePaletteCommand("edit.blame")
+	_ = m.View()
+	r, ok := m.screenRectOf(m.editor.screen.ID())
+	if !ok {
+		t.Fatal("editor not visible")
+	}
+	x, y := r.X+ed.PadL+2, r.Y
+	m.Update(tea.MouseMotionMsg{X: x, Y: y})
+	tip := m.tooltipTargetAt(x, y)
+	if tip == nil || !strings.Contains(tip.text, b.ShortHash) || !strings.Contains(tip.text, b.Email) || !strings.Contains(tip.text, b.Subject) {
+		t.Fatalf("missing shared tooltip at %d,%d: %+v", x, y, tip)
+	}
+	m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
+	menu, _, _ := m.contextMenuLevel(0)
+	for _, label := range []string{"Open commit", "Copy commit hash", "File history", "Hide blame"} {
+		if item := menuItem(t, menu, label); item.Disabled || item.Action == nil {
+			t.Fatalf("disabled: %s", label)
+		}
+	}
+	m.closeContextMenu()
+	if !ed.HasSelection() {
+		t.Fatal("right click cleared selection")
+	}
+	_, cmd = m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	runAppCommand(t, m, cmd)
+	view := m.activeGitReview()
+	if view == nil || view.commit != b.Hash || view.root != root || !ed.HasSelection() {
+		t.Fatalf("click did not open the exact commit or changed selection: %v", view != nil)
+	}
+}
+
+func TestEditorGitMenuUsesMarksOnlyWithNerdFont(t *testing.T) {
+	m := goToLineApp(t, 10)
+	ed := m.EditorState.Editor
+	ed.SetGitAnnotation(ed.Revision(), ed.Value(), nil, nil, false)
+	for _, enabled := range []bool{false, true} {
+		m.Theme.Tree.Config.UseNerdFont = &enabled
+		menu := m.buildEditorContextMenu(tea.Mouse{X: -1, Y: -1})
+		for _, label := range []string{"Copy selection", "Cut", "Paste", "Find", "Local History", "Git"} {
+			item := menuItem(t, menu, label)
+			if (item.Mark != "") != enabled {
+				t.Errorf("%q mark %q; Nerd Font %v", label, item.Mark, enabled)
+			}
+		}
+		for _, label := range []string{"Document", "Compare", "Crude"} {
+			if item := menuItem(t, menu, label); item.Submenu == nil || item.Mark != "" {
+				t.Errorf("unexpected decoration on %s", label)
+			}
+		}
+	}
+}
+
+func TestEditorGitAgeScaleIgnoresUncommittedLines(t *testing.T) {
+	a := prepareEditorGit(gitrepo.FileAnnotation{Blame: []gitrepo.BlameLine{
+		{Line: 1, When: time.Unix(150, 0)}, {Line: 2, When: time.Unix(100, 0)}, {Line: 3, When: time.Unix(200, 0)}, {Line: 4, When: time.Unix(400, 0), Uncommitted: true},
+	}})
+	if a.Blame[0].Recency != 0.5 || a.Blame[1].Recency != 0 || a.Blame[2].Recency != 1 {
+		t.Fatalf("age scale: %+v", a.Blame)
 	}
 }

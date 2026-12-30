@@ -62,21 +62,12 @@ func TestEditorActionsConnectedKeysPickerMenuControlAndUndo(t *testing.T) {
 			key(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
 			sync("one\ntwo")
 			menu := app.buildEditorContextMenu(tea.Mouse{X: -1, Y: -1})
-			found := false
-			for _, section := range menu.Sections {
-				for _, item := range section.Items {
-					if item.Label == "Duplicate line or selection" {
-						if item.Detail != "Ctrl+D" || item.Disabled {
-							t.Fatal(item)
-						}
-						item.Action()
-						found = true
-					}
-				}
+			group := menuItem(t, menu, "Lines and selection")
+			item := menuItem(t, group.Submenu, "Duplicate line or selection")
+			if item.Detail != "Ctrl+D" || item.Disabled {
+				t.Fatal(item)
 			}
-			if !found {
-				t.Fatal("native action absent from editor menu")
-			}
+			item.Action()
 			sync("one\none\ntwo")
 			key(tea.KeyPressMsg{Code: 'z', Mod: tea.ModCtrl})
 			sync("one\ntwo")

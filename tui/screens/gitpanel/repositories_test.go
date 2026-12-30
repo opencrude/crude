@@ -101,8 +101,8 @@ func TestRepositoriesTabTargetsExactRootAndMarksOpenRepository(t *testing.T) {
 }
 
 // The Repositories tab owns its width only while it is shown, so Changes
-// for the current repository keeps its list and history side by side.
-func TestRepositoriesLeaveChangesAndHistoryFullWidth(t *testing.T) {
+// for the current repository keeps its files and commit half side by side.
+func TestRepositoriesLeaveChangesFullWidth(t *testing.T) {
 	panel := New(nil)
 	panel.SetSnapshot(snapshot(working("src/main.go")))
 	panel.SetRepositories(repositoryRows(40), "")
@@ -115,9 +115,9 @@ func TestRepositoriesLeaveChangesAndHistoryFullWidth(t *testing.T) {
 		t.Fatalf("Changes tab or Repositories count missing:\n%s", text)
 	}
 	list, ok := host.ScreenRect(ListID)
-	history, shown := host.ScreenRect(HistoryID)
-	if !ok || !shown || list.X != 0 || history.Empty() || history.X <= list.W {
-		t.Fatalf("Changes lost its full width or its history: list=%v history=%v", list, history)
+	message, shown := host.ScreenRect(MessageID)
+	if !ok || !shown || list.X != 0 || message.X <= list.W || message.X+message.W < 98 {
+		t.Fatalf("Changes lost its full width or its commit half: list=%v message=%v", list, message)
 	}
 	if host.Component(RepositoryListID) != nil {
 		t.Fatal("the repository list is mounted outside its tab")

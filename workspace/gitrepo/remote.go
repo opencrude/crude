@@ -222,6 +222,8 @@ func gitRemoteFailure(operation, output string) error {
 			reason += ": " + why
 		}
 		reason += "."
+	case strings.Contains(output, "Please tell me who you are"):
+		reason = "Git does not know your name. Set user.name and user.email in Git, then try again."
 	default:
 		if line := gitErrorLine(output); line != "" {
 			reason = "Git reported: " + strings.TrimSuffix(line, ".") + "."

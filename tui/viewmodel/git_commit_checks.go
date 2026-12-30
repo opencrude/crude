@@ -23,7 +23,7 @@ import (
 func (m *App) gitCommitChecksMenuItems(target gitRefTarget) []ui.ContextMenuItem {
 	return []ui.ContextMenuItem{
 		{Label: "Review diagnostics before commit…", Action: func() { m.openGitCommitDiagnostics(target) }},
-		{Label: "Run tests before commit…", Detail: "Run a command in the selected worktree. Does not commit.", Action: func() { m.promptGitCommitTest(target) }},
+		{Label: "Run tests before commit…", Action: func() { m.promptGitCommitTest(target) }},
 	}
 }
 

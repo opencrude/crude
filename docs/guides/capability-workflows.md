@@ -410,13 +410,14 @@ Every action that is a button is painted as `[ Label ]` (or `[+]` for a
 one-glyph row action) so it reads as clickable.
 
 Git is a bottom-dock destination (footer **Git** pill, `Ctrl+Alt+G`, palette
-"Git"), not a sidebar. **Changes & History** shows working changes on the
-left and the open repository's searchable commit graph on the right. Drag
-the divider or hide a side with `[` and `]`. At narrow sizes the same two
-lists have separate tabs. Use `1` for Changes and `2` for History.
+"Git"), not a sidebar. **Changes** shows the changed files on the left. The
+branch, the commit message, `[ Commit ]`, `[ Commit and push… ]` and
+`[ Generate ]` are on the right. Drag the divider to resize the halves. At
+narrow sizes the same form stands above the files. **History** is a tab of its
+own with the open repository's searchable commit graph. Use `1` for Changes and
+`2` for History.
 
-The left side has the branch and tracking status, commit message, `[ Commit ]`
-and `[ Generate ]`. Errand drafts from exactly what Commit would record.
+Errand drafts from exactly what Commit would record.
 `[ Stop ]` restores your draft. Merge Conflicts, Staged, Changes and Untracked
 are collapsible groups. A row shows its status, name and folder. Arrows move;
 Space checks a row without staging. Stage or Unstage acts on the indicated

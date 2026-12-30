@@ -433,6 +433,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"chat.full",
 		"diagnostics.report",
 		"edit.actions",
+		"edit.blame",
 		"edit.find",
 		"edit.format",
 		"edit.formatProject",

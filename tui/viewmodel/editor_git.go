@@ -18,7 +18,7 @@ type editorGitAnnotationMsg struct {
 	workspace  uint64
 	path       string
 	revision   uint64
-	annotation gitrepo.FileAnnotation
+	annotation editorGitProjection
 	err        error
 }
 
@@ -98,7 +98,7 @@ func (m *App) refreshEditorGitCmd() tea.Cmd {
 			workspace:  workspaceGen,
 			path:       path,
 			revision:   revision,
-			annotation: ann,
+			annotation: prepareEditorGit(ann),
 			err:        err,
 		}
 	}
@@ -124,13 +124,47 @@ func (m *App) applyEditorGitAnnotation(msg editorGitAnnotationMsg) {
 		// Deterministic failures (no repository, path outside it) genuinely
 		// have no annotation, so they clear.
 		if !errors.Is(msg.err, context.Canceled) && !errors.Is(msg.err, context.DeadlineExceeded) {
-			m.EditorState.Editor.ClearGitAnnotation()
+			m.EditorState.Editor.Primary().ClearGitAnnotation()
 		}
 		return
 	}
-	blame := make([]editor.GitBlameLine, len(msg.annotation.Blame))
-	for i, line := range msg.annotation.Blame {
+	a := msg.annotation
+	m.EditorState.Editor.SetGitAnnotation(msg.revision, a.HeadContent, a.Hunks, a.Blame, a.Conflicted)
+}
+
+type editorGitProjection struct {
+	HeadContent string
+	Hunks       []textdiff.Hunk
+	Blame       []editor.GitBlameLine
+	Conflicted  bool
+}
+
+// prepareEditorGit converts the immutable annotation on the Git worker. Only
+// publication and the live mapping into the edited document need the UI.
+func prepareEditorGit(ann gitrepo.FileAnnotation) editorGitProjection {
+	var oldest, newest time.Time
+	// Normalize colors across this file, not just the visible rows. Do this
+	// off Update so scrolling never changes a commit's shade.
+	for _, b := range ann.Blame {
+		if b.Uncommitted || b.When.IsZero() {
+			continue
+		}
+		if oldest.IsZero() || b.When.Before(oldest) {
+			oldest = b.When
+		}
+		if b.When.After(newest) {
+			newest = b.When
+		}
+	}
+	blame := make([]editor.GitBlameLine, len(ann.Blame))
+	for i, line := range ann.Blame {
+		var recency float32
+		if !line.When.IsZero() && !line.Uncommitted && newest.After(oldest) {
+			recency = float32(line.When.Sub(oldest)) / float32(newest.Sub(oldest))
+		}
 		blame[i] = editor.GitBlameLine{
+			Email:       line.Email,
+			Recency:     recency,
 			Line:        line.Line,
 			Hash:        line.Hash,
 			ShortHash:   line.ShortHash,
@@ -140,14 +174,5 @@ func (m *App) applyEditorGitAnnotation(msg editorGitAnnotationMsg) {
 			Uncommitted: line.Uncommitted,
 		}
 	}
-	hunks := make([]textdiff.Hunk, len(msg.annotation.Hunks))
-	for i, hunk := range msg.annotation.Hunks {
-		hunks[i] = textdiff.Hunk{
-			OldStart: hunk.OldStart,
-			NewStart: hunk.NewStart,
-			OldLines: append([]string(nil), hunk.OldLines...),
-			NewLines: append([]string(nil), hunk.NewLines...),
-		}
-	}
-	m.EditorState.Editor.SetGitAnnotation(msg.revision, msg.annotation.HeadContent, hunks, blame, msg.annotation.Conflicted)
+	return editorGitProjection{HeadContent: ann.HeadContent, Hunks: ann.Hunks, Blame: blame, Conflicted: ann.Conflicted}
 }

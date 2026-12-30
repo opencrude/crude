@@ -20,6 +20,7 @@ type BlameLine struct {
 	Hash        string
 	ShortHash   string
 	Author      string
+	Email       string
 	When        time.Time
 	Subject     string
 	Uncommitted bool
@@ -199,6 +200,8 @@ func parseBlamePorcelain(text string) ([]BlameLine, error) {
 		switch {
 		case strings.HasPrefix(line, "author "):
 			current.Author = strings.TrimPrefix(line, "author ")
+		case strings.HasPrefix(line, "author-mail "):
+			current.Email = strings.Trim(strings.TrimPrefix(line, "author-mail "), "<>")
 		case strings.HasPrefix(line, "author-time "):
 			sec, err := strconv.ParseInt(strings.TrimPrefix(line, "author-time "), 10, 64)
 			if err == nil {

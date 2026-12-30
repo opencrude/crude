@@ -188,6 +188,9 @@ func gitRemoteFailureText(label string, err error) (summary, detail string) {
 	detail = gitErrorText(err)
 	summary, _, _ = strings.Cut(detail, "\n\n")
 	summary = strings.Join(strings.Fields(summary), " ")
+	if command, reason, ok := strings.Cut(summary, " failed. "); ok && !strings.Contains(command, " ") {
+		summary = label + " failed. " + reason // Amend runs git commit
+	}
 	if !strings.HasPrefix(summary, label+" failed") {
 		if summary != "" {
 			summary = strings.ToUpper(summary[:1]) + summary[1:]

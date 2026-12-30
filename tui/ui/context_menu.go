@@ -255,9 +255,9 @@ func (s *ContextMenuState) columns() contextMenuColumns {
 				// at PhoneLabelCol.
 				columns.markWidth = max(columns.markWidth, PhoneLabelCol-PhoneMargin)
 			} else if item.Mark != "" {
-				columns.markWidth = max(columns.markWidth, rendering.VisibleWidth(item.Mark)+1)
+				columns.markWidth = max(columns.markWidth, rendering.VisibleWidth(item.Mark)+contextMenuMarkGap)
 			} else if item.Checked && !s.CheckRight {
-				columns.markWidth = max(columns.markWidth, rendering.VisibleWidth(CheckIcon.Nerd)+1)
+				columns.markWidth = max(columns.markWidth, rendering.VisibleWidth(CheckIcon.Nerd)+contextMenuMarkGap)
 			}
 		}
 	}
@@ -265,6 +265,8 @@ func (s *ContextMenuState) columns() contextMenuColumns {
 }
 
 const (
+	// contextMenuMarkGap keeps a wide glyph off the label.
+	contextMenuMarkGap  = 2
 	contextMenuChevron  = "›"
 	contextMenuChevronW = 2
 	// ContextMenuMaxWidth limits command menus, including their frames.
@@ -282,7 +284,7 @@ func (s *ContextMenuState) contentWidth(tokens *TokenSet) (maxLabel, maxDetail, 
 			detail := rendering.VisibleWidth(item.Detail)
 			maxLabel, maxDetail = max(maxLabel, label), max(maxDetail, detail)
 			if s.CheckRight && item.Checked {
-				checkedWidth = max(checkedWidth, label+detail+1+rendering.VisibleWidth(CheckIcon.ForFont(tokens.NerdFont())))
+				checkedWidth = max(checkedWidth, label+detail+2+rendering.VisibleWidth(CheckIcon.ForFont(tokens.NerdFont())))
 			}
 		}
 	}

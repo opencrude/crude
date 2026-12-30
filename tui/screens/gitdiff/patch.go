@@ -107,26 +107,41 @@ func (e *excerpt) add(kind lineKind, text string) {
 	switch kind {
 	case lineAdded:
 		e.added++
-		// It stands beside the first removed line that has no partner yet.
-		first := len(b.pairs)
-		for first > 0 && b.pairs[first-1].changed && b.pairs[first-1].new == 0 {
-			first--
-		}
-		if first < len(b.pairs) {
-			b.pairs[first].new = next.new
-		} else {
-			b.pairs = append(b.pairs, pair{new: next.new, changed: true})
-		}
 	case lineDeleted:
 		e.gone++
-		b.pairs = append(b.pairs, pair{old: next.old, changed: true})
-	case lineContext:
-		b.pairs = append(b.pairs, pair{old: next.old, new: next.new})
 	}
 	b.lines = append(b.lines, next)
 }
 
+// pair puts the lines of a hunk side by side: every run of changed lines is
+// one change.
+func (e *excerpt) pair(b *block) {
+	change := textdiff.Hunk{OldStart: b.oldStart, NewStart: b.newStart}
+	flush := func() {
+		b.pairHunk(change)
+		change.OldStart, change.OldLines = change.OldStart+len(change.OldLines), nil
+		change.NewStart, change.NewLines = change.NewStart+len(change.NewLines), nil
+	}
+	for _, l := range b.lines {
+		switch l.kind {
+		case lineDeleted:
+			change.OldLines = append(change.OldLines, e.before[l.old-1])
+		case lineAdded:
+			change.NewLines = append(change.NewLines, e.after[l.new-1])
+		default:
+			flush()
+			b.pairs = append(b.pairs, pair{old: l.old, new: l.new})
+			change.OldStart++
+			change.NewStart++
+		}
+	}
+	flush()
+}
+
 func (e *excerpt) file() File {
+	for i := range e.blocks {
+		e.pair(&e.blocks[i])
+	}
 	before, after := strings.Join(e.before, ""), strings.Join(e.after, "")
 	key := "patch:" + e.name
 	if len(e.blocks) > 0 {

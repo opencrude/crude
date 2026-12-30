@@ -46,6 +46,9 @@ func (b *IconButton) SetInline(inline bool) { b.inline = inline }
 // SetGlyph updates the visible mark without replacing the button or its accessible name.
 func (b *IconButton) SetGlyph(glyph string) { b.glyph = glyph }
 
+// SetName updates the tooltip and the accessible name.
+func (b *IconButton) SetName(name string) { b.name, b.label = name, name }
+
 func (b *IconButton) SetTokens(tokens *TokenSet) {
 	b.tokens = tokens
 	b.Button.SetTokens(tokens)
@@ -91,6 +94,9 @@ func (b *IconButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		bg = b.tokens.Color(ColorHover)
 		if !b.tabAction {
 			fg = b.tokens.Color(ColorFg)
+		}
+		if b.variantSet && b.variant == VariantDanger {
+			fg = b.tokens.Color(ColorError)
 		}
 	}
 	FillRect(buf, ox, oy, r, cell.BlankCell(bg))
@@ -167,4 +173,39 @@ var (
 	ErrorIcon = ActionIcon{Text: "x", Nerd: "\uf00d"}
 	// BugIcon marks Report a bug (codicon bug); plain text needs no mark.
 	BugIcon = ActionIcon{Nerd: "\ueaaf"}
+)
+
+// Menu icons. A menu gives them to the rows that people look for most; the
+// other rows keep the same column empty, and plain text has no column.
+var (
+	// CopyIcon, CutIcon and PasteIcon are one set (nf-md-content_copy,
+	// nf-md-content_cut, nf-md-content_paste).
+	CopyIcon  = ActionIcon{Nerd: "\U000f018f"}
+	CutIcon   = ActionIcon{Nerd: "\U000f0190"}
+	PasteIcon = ActionIcon{Nerd: "\U000f0192"}
+	// FindIcon is the glyph of the search fields (nf-fa-search).
+	FindIcon = ActionIcon{Nerd: "\uf002"}
+	// LightbulbIcon offers fixes for the code at the caret (nf-cod-lightbulb).
+	LightbulbIcon = ActionIcon{Nerd: "\uea61"}
+	// AskIcon asks Crude about something (nf-fa-comment).
+	AskIcon = ActionIcon{Nerd: "\uf075"}
+	// HistoryIcon opens earlier versions (nf-cod-history).
+	HistoryIcon = ActionIcon{Nerd: "\uea82"}
+	// CommitIcon is one commit, CompareIcon two versions side by side
+	// (nf-cod-git_commit, nf-cod-git_compare).
+	CommitIcon  = ActionIcon{Nerd: "\ueafc"}
+	CompareIcon = ActionIcon{Nerd: "\ueafd"}
+	// DiscardIcon puts the committed text back (nf-cod-discard).
+	DiscardIcon = ActionIcon{Nerd: "\ueae2"}
+	// PushIcon, PullIcon and FetchIcon move commits (nf-cod-repo_push,
+	// nf-cod-repo_pull, nf-cod-cloud_download).
+	PushIcon  = ActionIcon{Nerd: "\ueb41"}
+	PullIcon  = ActionIcon{Nerd: "\ueb40"}
+	FetchIcon = ActionIcon{Nerd: "\ueac2"}
+	// BranchIcon is the branch of every Git view (nf-oct-git_branch).
+	BranchIcon = ActionIcon{Nerd: "\uf418"}
+	// StashIcon puts changes away (nf-cod-archive).
+	StashIcon = ActionIcon{Nerd: "\uea98"}
+	// PersonIcon shows who wrote something (nf-cod-account).
+	PersonIcon = ActionIcon{Nerd: "\ueb99"}
 )

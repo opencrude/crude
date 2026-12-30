@@ -63,7 +63,7 @@ func TestAnnotateFileBlameAndLineEdits(t *testing.T) {
 	if len(ann.Blame) < 3 {
 		t.Fatalf("blame lines=%d want at least HEAD lines", len(ann.Blame))
 	}
-	if ann.Blame[0].Author != "Crude Test" || ann.Blame[0].Subject != "initial" {
+	if ann.Blame[0].Email != "crude@example.test" || ann.Blame[0].Author != "Crude Test" || ann.Blame[0].Subject != "initial" {
 		t.Fatalf("blame[0]=%#v", ann.Blame[0])
 	}
 	var added BlameLine

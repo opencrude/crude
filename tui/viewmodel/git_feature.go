@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"crude/core/shellport"
+	"crude/tui/screens/gitdiff"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/window"
 	"crude/workspace/gitrepo"
@@ -19,6 +20,7 @@ type gitFeature struct {
 	discardSequence      uint64
 	panel                *gitpanel.Panel
 	reviews              map[window.TabID]*gitReviewView
+	presentation         gitdiff.Presentation // the last choice, for the next review
 	explorerReviewGen    uint64
 	explorerReviewCancel context.CancelFunc
 	// changes prepares the Changes comparisons in view first

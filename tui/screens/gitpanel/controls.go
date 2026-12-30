@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/ui"
 )
@@ -128,6 +129,9 @@ type messageBox struct {
 	// field draws the box as a rounded phone text field around the text
 	// (Layout sets it when the box is taller than its text).
 	field bool
+	// roomy is the tall box beside the files: a quiet fill, with the text one
+	// column inside it.
+	roomy bool
 }
 
 // phoneFieldPad is the room around the text of a phone commit field: two
@@ -141,13 +145,32 @@ func (box *messageBox) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		box.area.Layout(ctx, ui.Rect{X: phoneFieldPadX, Y: phoneFieldPadY, W: bounds.W - 2*phoneFieldPadX, H: bounds.H - 2*phoneFieldPadY})
 		return
 	}
-	box.area.Layout(ctx, ui.Rect{W: bounds.W, H: bounds.H})
+	pad := 0
+	if box.roomy && bounds.W > 2 {
+		pad = 1
+	}
+	if tokens := box.owner.tokens; tokens != nil {
+		box.area.SetBackgroundColor(box.fill(tokens))
+	}
+	box.area.Layout(ctx, ui.Rect{X: pad, W: bounds.W - 2*pad, H: bounds.H})
+}
+
+// fill is weaker for the tall box, which would weigh more than the files.
+func (box *messageBox) fill(tokens *ui.TokenSet) cell.Color {
+	fill := tokens.Color(ui.ColorPopupSubtleBg)
+	if box.roomy {
+		return tokens.Color(ui.ColorBg).Blend(fill, 0.5)
+	}
+	return fill
 }
 
 func (box *messageBox) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.PaintContext) {
 	if box.field && box.owner.tokens != nil {
 		tokens := box.owner.tokens
 		ui.PaintRoundedRect(buf, originX, originY, box.Bounds(), tokens.Color(ui.ColorPopupSubtleBg), tokens.Color(ui.ColorBg))
+	}
+	if box.roomy && box.owner.tokens != nil {
+		ui.FillRect(buf, originX, originY, box.Bounds(), cell.BlankCell(box.fill(box.owner.tokens)))
 	}
 	box.area.Paint(buf, originX+box.Bounds().X, originY+box.Bounds().Y, ctx)
 }

@@ -32,7 +32,9 @@ look, its shared controls and its Git owners in `workspace/`. Do not copy code.
 | 2026-12-02 | Choosing a repository scopes only the Git panel (Changes, History, Branches, commit, fetch, pull, push). Files, terminals, sessions and agents keep the workspace root. **Open as workspace** moves everything, as an explicit action. | Agent, user asked |
 | 2026-12-02 | Discovery reads `.git` and `HEAD` files, follows `.gitmodules` at any depth and does not walk inside other repositories. Measured: 2001 repositories in 0.5 s (was 20 s). | Agent |
 | 2026-12-12 | A workspace with several repositories opens Changes on every repository, not the Repositories tab. Stage, Unstage, Discard and Commit work in the grouped list without opening a repository first. **Current repository** stays one keystroke away. | User |
-| 2026-12-28 | Changes and History share a desktop tab, with the log on the right. One click opens a file or commit in a review tab. On narrow screens the two lists get the full width in turn. | User |
+| 2026-12-30 | Changes and History are separate tabs. In Changes the files are on the left, and the commit message, Commit and the push controls are on the right. One click opens a file or commit in a review tab, never a preview in the panel. Replaces the shared tab of 2026-12-28. | User |
+| 2026-12-30 | The diff has few header rows, side by side by default, icons when a Nerd Font is there and a short tab title. The look stays Crude's own. | User |
+| 2026-12-30 | The editor menu always has a Git group, and blame is a column. The column stays slim: a short name and an age, never a full date. | User |
 
 ## Matrix
 
@@ -60,11 +62,11 @@ row; **Missing** is not in Crude.
 | Select files before staging | File and tri-state section checkboxes; Select all for working/untracked files and exact Stage N / Unstage N actions | Done for the open worktree |
 | Partial commit by hunk and by line | Stage hunk; stage selected lines | Done |
 | Commit, Commit and Push, message history, `commit.template`, pre-filled merge message | Commit, Commit and Push and message history. Opening a blank full message editor reads `MERGE_MSG` or `commit.template`; a nonempty draft is not replaced. | Done for the full message editor |
-| Amend, Author, Sign-off, Run Git hooks off | **Amend…** in the latest commit's row menu. **Commit with options…** sets the author, sign-off and hook choice for the reviewed index. | Done |
+| Amend, Author, Sign-off, Run Git hooks off | **Amend** above the message, or **Amend…** in the latest commit's row menu. **Commit with options…** sets the author, sign-off and hook choice for the reviewed index. | Done |
 | Commit checks (reformat, analyze, TODO, tests) and warnings (detached HEAD, large files, CRLF, problem file names) | Optional diagnostics and tests; staged review warns about detached HEAD, large files, CRLF, Windows-incompatible names and additional TODO markers. No automatic reformat or fix-all step. | Partial |
 | GPG and SSH signing settings | The reviewed commit can choose OpenPGP or SSH and a key. Other commits use Git defaults. No UI for persistent repository signing configuration. | Partial |
 | Rollback, Add to VCS, Add to .gitignore | Discard with Local History; Stage; **Add to .gitignore…** previews a literal rule for the selected untracked file and refuses to overwrite a changed ignore file. | Done for individual files |
-| Gutter markers with rollback of changed lines | Gutter markers; blame in the header | Partial: no per-range rollback popup |
+| Gutter markers with rollback of changed lines | Gutter markers; blame in the header and as a column | Partial: no per-range rollback popup |
 
 ### Branches, sync and merge
 
@@ -85,10 +87,10 @@ row; **Missing** is not in Crude.
 
 | OpenIDEA | Crude | Status |
 |---|---|---|
-| Log with graph, filters (text, branch, user, date, path), go to hash | History stands beside Changes and opens a main review tab on click or Enter. It draws colored parent lanes in text or Kitty/Sixel, with local, incoming and shared commits relative to the fetched upstream. Both tips are pinned per walk. Fuzzy search includes commit hashes. The Filters dialog combines filters, and browsing to the end continues the same query. | Implemented; painted merge, paging and filter tests |
+| Log with graph, filters (text, branch, user, date, path), go to hash | History has its own tab and opens a main review tab on click or Enter. It draws colored parent lanes in text or Kitty/Sixel, with local, incoming and shared commits relative to the fetched upstream. Both tips are pinned per walk. Fuzzy search includes commit hashes. The Filters dialog combines filters, and browsing to the end continues the same query. | Implemented; painted merge, paging and filter tests |
 | Commit actions: cherry-pick, revert, reset (soft, mixed, hard, keep), new branch or tag here, undo commit, patch, compare versions | Cherry-pick, revert, amend, interactive rebase, branch or tag here, checkout and **Undo last commit**. **Compare with revision…** compares the selected commit with a branch, tag or commit without switching. Undo keeps the index and working bytes, creates a recovery branch, and refuses commits present on a fetched remote branch. | Partial: arbitrary resets and exporting a commit as a patch |
 | Rewrite: edit message, fixup, squash, drop, extract or drop selected changes | **Edit message…** in the row menu changes the message of any commit on the branch without touching files. Fix up keeps the previous message; squash preserves both messages. Reorder and drop are also available. | Partial: extract or drop selected changes |
-| File history, history for selection, annotate options, show repository at revision | Line history; blame | Partial |
+| File history, history for selection, annotate options, show repository at revision | **Git** in the editor menu: File history, line history, blame column, comparison with a revision, branch or tag | Partial: no annotate options, no repository at a revision |
 
 ### Stash, shelf, patches, tags and worktrees
 

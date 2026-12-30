@@ -174,10 +174,14 @@ func previewGitAmend(ctx context.Context, root string, selection CommitSelection
 	if err != nil {
 		return CommitActionPreview{}, err
 	}
+	published, err := publishedOn(ctx, root, selection.Commit)
+	if err != nil {
+		return CommitActionPreview{}, err
+	}
 	// --raw -z with --no-renames has one header and one path per file.
 	staged := bytes.Count(index, []byte{0}) / 2
 	return CommitActionPreview{RepositoryRoot: root, Token: gitCommitActionToken(root, selection, index),
-		Message: message, Staged: staged}, nil
+		Message: message, Staged: staged, Published: published}, nil
 }
 
 func readCommitMessage(ctx context.Context, root, commit string) (string, error) {

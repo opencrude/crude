@@ -71,6 +71,9 @@ func (m *App) runEditorContextAction(id ui.ActionID) (tea.Cmd, bool) {
 	switch id {
 	case "file.save":
 		return m.requestActiveEditorSave(docsave.Manual), true
+	case "edit.blame":
+		m.toggleEditorBlame(m.EditorState.Editor)
+		return nil, true
 	case "edit.actions":
 		return m.openEditorActions(), true
 	case "edit.undo":

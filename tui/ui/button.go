@@ -31,6 +31,9 @@ type Button struct {
 	touch, large bool
 	// quiet leaves the accent fill to the button that leads the bar.
 	quiet bool
+	// bare paints muted words without brackets (RowButton.Bare), and current
+	// the same words in full ink.
+	bare, current bool
 	// floating draws the touch control as a floating action button with this
 	// icon (ActionBar.LayoutFloating).
 	floating string
@@ -155,6 +158,9 @@ func TouchButtonWidth(label string) int {
 
 // ButtonWidth reports the full cell width of a bracketed action.
 func ButtonWidth(label string) int { return rendering.VisibleWidth(label) + 4 }
+
+// BareButtonWidth reports the full cell width of an action without brackets.
+func BareButtonWidth(label string) int { return rendering.VisibleWidth(label) + 2 }
 
 // Layout places the button in r; a finger gets the touch control.
 func (b *Button) Layout(ctx LayoutContext, r Rect) {
@@ -312,6 +318,16 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 	if b.count > 0 && b.iconOnly() && st == StateDefault {
 		fg = tokens.Color(ColorAccent)
 	}
+	if b.bare {
+		if st == StateDefault {
+			fg = tokens.Color(ColorMuted)
+			if b.current {
+				fg = tokens.Color(ColorFg)
+			}
+		}
+		buf.WriteString(originX+r.X+1, originY+r.Y, rendering.TruncateVisual(b.face(), max(0, r.W-2), "…"), fg, bg, attr)
+		return
+	}
 	// Keep a usable label even when a split leaves only a few columns.
 	text, face := "", b.face()
 	switch {
@@ -341,6 +357,11 @@ type RowButton struct {
 	Disabled bool
 	// Touch paints the rounded touch control a finger gets, not brackets.
 	Touch bool
+	// Bare paints muted words without brackets, which take the color of the
+	// variant under the pointer. It is for actions that many rows repeat.
+	Bare bool
+	// Current gives the bare words of the row that the keys act on full ink.
+	Current bool
 }
 
 // Paint draws the button using the containing row's surface.
@@ -348,7 +369,7 @@ func (b RowButton) Paint(buf *surface.CellBuffer, x, y int, tokens *TokenSet, bg
 	if b.Disabled {
 		state = StateDisabled
 	}
-	button := Button{label: b.Label, tokens: tokens, variant: b.Variant, variantSet: true, surface: bg, surfaceSet: true}
+	button := Button{label: b.Label, tokens: tokens, variant: b.Variant, variantSet: true, surface: bg, surfaceSet: true, bare: b.Bare, current: b.Current}
 	if b.Touch {
 		button.paintTouch(buf, x, y, b.Rect, state)
 		return

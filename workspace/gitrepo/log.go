@@ -37,6 +37,8 @@ type LogQuery struct {
 	Message       string
 	Search        string
 	Path          string
+	// FollowFile follows the single file through renames from one pinned tip.
+	FollowFile    bool
 	Since         time.Time
 	Until         time.Time
 	FirstParent   bool
@@ -69,6 +71,9 @@ func (s *Service) Log(ctx context.Context, query LogQuery) (LogPage, error) {
 	if err != nil {
 		return LogPage{}, err
 	}
+	if query.FollowFile && (query.Path == "" || query.AllRefs || query.TrackingTip != "" || query.ExcludeCommit != "") {
+		return LogPage{}, errors.New("select one file and one revision to follow renames")
+	}
 	if query.Offset < 0 || len(query.Search) > 1024 || strings.ContainsRune(query.Search, 0) || (query.Ref != "" && query.AllRefs) ||
 		query.TrackingTip != "" && (!gitLogHash(query.TrackingTip) || !gitLogHash(query.Ref) || query.ExcludeCommit != "") ||
 		query.ExcludeCommit != "" && (query.AllRefs || !gitLogHash(query.ExcludeCommit)) ||
@@ -85,7 +90,10 @@ func (s *Service) Log(ctx context.Context, query LogQuery) (LogPage, error) {
 	}
 	defer closeGitRepository(repo)
 	page := LogPage{RepositoryRoot: root}
-	args := []string{"--skip=" + strconv.Itoa(query.Offset), "--fixed-strings", "--regexp-ignore-case"}
+	args := []string{"--fixed-strings", "--regexp-ignore-case"}
+	if !query.FollowFile {
+		args = append(args, "--skip="+strconv.Itoa(query.Offset))
+	}
 	if query.Author != "" {
 		args = append(args, "--author="+query.Author)
 	}
@@ -105,7 +113,11 @@ func (s *Service) Log(ctx context.Context, query LogQuery) (LogPage, error) {
 		if _, err := gitReviewPath(root, query.Path, ""); err != nil {
 			return LogPage{}, err
 		}
-		args = append(args, "--full-history")
+		if query.FollowFile {
+			args = append(args, "--follow")
+		} else {
+			args = append(args, "--full-history")
+		}
 	}
 	if query.AllRefs {
 		args = append(args, "--all")
@@ -123,6 +135,12 @@ func (s *Service) Log(ctx context.Context, query LogQuery) (LogPage, error) {
 		if err != nil {
 			return LogPage{}, err
 		}
+		if query.FollowFile {
+			query.Path, err = fileAtRevision(ctx, root, hash, query.Path)
+			if err != nil {
+				return LogPage{}, err
+			}
+		}
 		args = append(args, hash)
 		if query.TrackingTip != "" && query.TrackingTip != hash {
 			args = append(args, query.TrackingTip)
@@ -135,8 +153,8 @@ func (s *Service) Log(ctx context.Context, query LogQuery) (LogPage, error) {
 	if query.Path != "" {
 		args = append(args, filepath.ToSlash(query.Path))
 	}
-	if search := strings.TrimSpace(query.Search); search != "" {
-		page, err = gitLogSearch(ctx, root, limit, query.Offset, search, args)
+	if search := strings.TrimSpace(query.Search); search != "" || query.FollowFile {
+		page, err = gitLogSearch(ctx, root, limit, query.Offset, search, args, query.FollowFile)
 	} else {
 		page.Entries, page.HasMore, err = gitLogRead(ctx, root, limit, args...)
 		page.NextOffset = query.Offset + len(page.Entries)
@@ -255,12 +273,18 @@ func parseGitLogEntry(fields []string) (LogEntry, error) {
 
 // Stream a single walk until one page and its lookahead match. Do not retain
 // nonmatches, run Git per candidate, or buffer the entire native log.
-func gitLogSearch(ctx context.Context, root string, limit, offset int, search string, options []string) (LogPage, error) {
+func gitLogSearch(ctx context.Context, root string, limit, offset int, search string, options []string, follow bool) (LogPage, error) {
 	args := append(gitLogArgs(), options...)
 	var page LogPage
 	err := walkLog(ctx, root, args, func(scan *bufio.Scanner) (bool, error) {
 		var err error
-		page, err = scanGitLog(ctx, scan, root, limit, offset, search)
+		// Native --skip discards the rename itself, so --follow loses the old
+		// path. Stream past earlier records without retaining those pages.
+		skip := 0
+		if follow {
+			skip = offset
+		}
+		page, err = scanGitLog(ctx, scan, root, limit, offset, search, skip)
 		return page.HasMore, err
 	})
 	return page, err
@@ -308,7 +332,7 @@ func firstGitLogError(detail string, err error) string {
 	return err.Error()
 }
 
-func scanGitLog(ctx context.Context, scan *bufio.Scanner, root string, limit, offset int, search string) (LogPage, error) {
+func scanGitLog(ctx context.Context, scan *bufio.Scanner, root string, limit, offset int, search string, skip int) (LogPage, error) {
 	scan.Buffer(make([]byte, 8192), int(gitComparisonLimit))
 	scan.Split(splitGitLogRecord)
 	page := LogPage{RepositoryRoot: root, NextOffset: offset}
@@ -318,6 +342,10 @@ func scanGitLog(ctx context.Context, scan *bufio.Scanner, root string, limit, of
 	for scan.Scan() {
 		if err := ctx.Err(); err != nil {
 			return LogPage{}, err
+		}
+		if skip > 0 {
+			skip--
+			continue
 		}
 		record := scan.Bytes()
 		var fields [gitLogEntryFields][]byte
@@ -335,7 +363,9 @@ func scanGitLog(ctx context.Context, scan *bufio.Scanner, root string, limit, of
 			scratch = text
 		}
 		var match bool
-		if filter.Regex() {
+		if search == "" {
+			match = true
+		} else if filter.Regex() {
 			match = filter.Match(string(fields[4]), string(fields[2]), string(fields[0]), string(fields[5]))
 		} else {
 			_, _, match = matcher.Match(string(text))

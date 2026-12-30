@@ -1636,7 +1636,7 @@ func mapBool[T any](condition bool, yes, no T) T {
 
 // gitPanelHints names the keys of the visible Git tab.
 func (m *App) gitPanelHints() []ui.HintSegment {
-	if m.git.panel.HistoryFocused() {
+	if m.git.panel.HistoryVisible() {
 		return []ui.HintSegment{ui.ChordSeg("/", "search"), ui.ChordSeg("Alt+F", "filters"), ui.ChordSeg("Shift+F10", "row menu"), ui.ChordSeg("Enter", "open commit")}
 	}
 	if m.showingGitAllChanges() {

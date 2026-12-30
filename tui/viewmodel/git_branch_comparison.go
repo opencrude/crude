@@ -101,16 +101,23 @@ func (m *App) applyGitBranchComparison(msg gitBranchComparisonMsg) {
 }
 
 func (m *App) openGitRevisionFile(root, versions string, file gitrepo.RevisionFile) tea.Cmd {
-	resource := window.Resource{Kind: window.ResourceGitReview, ID: strings.Join([]string{"revisions", root, file.Base, file.Target, file.Change.OriginalPath, file.Change.Path}, "\x00")}
-	view := m.openGitReviewTab(resource, gitRefStashSubject(filepath.Base(file.Change.Path))+" (revision diff)")
-	view.revisionNames = versions
-	view.revisions = &file
-	view.root = root
-	view.service = m.gitPanelService()
+	view := m.gitRevisionTab(root, versions, file)
 	view.screen.ShowRevisionFile(view.revisionLabel(), nil)
 	view.screen.SetLoading(true)
 	m.activateGitReviewTab(view)
 	return m.inspectGitCommitInto(gitrepo.CommitSummary{}, view)
+}
+
+// gitRevisionTab gives a committed pair and a working-file comparison the
+// same read-only review owner. A working comparison has no target hash.
+func (m *App) gitRevisionTab(root, versions string, file gitrepo.RevisionFile) *gitReviewView {
+	resource := window.Resource{Kind: window.ResourceGitReview, ID: strings.Join([]string{"revisions", root, file.Base, file.Target, file.Change.OriginalPath, file.Change.Path}, "\x00")}
+	view := m.openGitReviewTab(resource, gitRefStashSubject(filepath.Base(file.Change.Path))+" "+gitRefCommitDetail(file.Base))
+	view.revisionNames = versions
+	view.revisions = &file
+	view.root = root
+	view.service = m.gitPanelService()
+	return view
 }
 
 func (v *gitReviewView) revisionLabel() string {

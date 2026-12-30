@@ -1016,6 +1016,10 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case editor.NavigateAtMsg:
 		return m, m.navigateAt(msg)
+	case editor.BlameClick:
+		return m, m.openBlameCommit(msg)
+	case editorGitResolvedMsg:
+		return m, m.applyEditorGitResolved(msg)
 	case editor.InspectChangeMsg:
 		if msg.Editor.IsOpen() && msg.Editor.Revision() == msg.Revision {
 			m.inspectEditorChange(msg.Editor, msg.Line)
@@ -1433,6 +1437,10 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyGitWorktreeManageReview(msg)
 	case gitShelfMsg:
 		m.applyGitShelf(msg)
+	case gitFileChoicesMsg:
+		m.applyGitFileChoices(msg)
+	case gitWorkingRevisionMsg:
+		m.applyGitWorkingRevision(msg)
 	case gitBranchComparisonMsg:
 		m.applyGitBranchComparison(msg)
 	case editorGitAnnotationMsg:

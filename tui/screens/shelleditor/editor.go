@@ -88,6 +88,17 @@ func (s *Screen) SetTheme(th *theme.Theme) {
 	}
 }
 
+// Tooltip exposes the hovered commit through the shared shell popover.
+func (s *Screen) Tooltip() (string, ui.Rect, bool) {
+	if s.ed != nil {
+		if b, rect := s.ed.BlameHover(); b.Hash != "" {
+			rect.X += s.padLR
+			return b.Tooltip(), rect, true
+		}
+	}
+	return "", ui.Rect{}, false
+}
+
 func (s *Screen) Children() []ui.Component { return nil }
 
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {

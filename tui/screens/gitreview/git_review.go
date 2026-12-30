@@ -3,13 +3,13 @@ package gitreview
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"crude/workspace/gitrepo"
 
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/screens/gitdiff"
-	"crude/tui/screens/panelchrome"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -24,6 +24,10 @@ const (
 	ActionReturn  = "gitreview.return"
 	// ActionOpenAll asks the owner for the unscoped all-changes review tab.
 	ActionOpenAll = "gitreview.open-all"
+
+	// ActionPresented tells the owner that the person chose one column or
+	// two, for the reviews that open later.
+	ActionPresented = "gitreview.presented"
 
 	actionPresentation = "gitreview.presentation"
 	actionNavigate     = "gitreview.navigate"
@@ -51,9 +55,7 @@ type Screen struct {
 	tokens    *ui.TokenSet
 	document  *gitdiff.Document
 	navigator *fileNavigator
-	present   *ui.Button
-	refresh   *ui.Button
-	clear     *ui.Button
+	bar       *toolbar
 	divider   *ui.SplitDivider
 	focus     func(ui.ComponentID) bool
 	focused   func() ui.ComponentID
@@ -65,9 +67,10 @@ type Screen struct {
 	loading   bool
 	errText   string
 	query     ui.FindQuery // the last search (FindTarget)
-	statusY   int
-	touch     bool // laid out for a finger (Layout)
-	phone     bool // laid out for a phone (layoutPhone)
+	statusY   int          // the summary row of a phone
+	touch     bool         // laid out for a finger (Layout)
+	phone     bool         // laid out for a phone (layoutPhone)
+	titleEnd  int          // the column where the commands of the first row start
 	bodyTop   int
 }
 
@@ -84,10 +87,9 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	screen := &Screen{Base: ui.NewBase(id), th: th, tokens: tokens}
 	screen.document = gitdiff.New(ui.NewID(id, "document"), tokens)
 	screen.document.SetEmptyText("")
+	screen.document.SetPresentation(gitdiff.Split)
 	screen.navigator = newFileNavigator(screen)
-	screen.present = ui.NewButton(ui.NewID(id, "presentation"), "Split", actionPresentation)
-	screen.refresh = ui.NewButton(ui.NewID(id, "refresh"), "Refresh", ActionRefresh)
-	screen.clear = ui.NewButton(ui.NewID(id, "all-changes"), "All changes", ActionOpenAll)
+	screen.bar = newToolbar(id, tokens)
 	split := ui.NewSplitModel(ui.Horizontal)
 	split.SetMinSizes(20, 40)
 	split.SetFraction(0.24)
@@ -120,11 +122,7 @@ func (screen *Screen) SetTokens(tokens *ui.TokenSet) {
 	screen.document.SetTokens(tokens)
 	screen.navigator.setTokens(tokens)
 	screen.divider.SetTokens(tokens)
-	for _, button := range []*ui.Button{screen.present, screen.refresh, screen.clear} {
-		button.SetTokens(tokens)
-		button.SetVariant(ui.VariantSecondary)
-		button.SetSurfaceBackground(tokens.Color(ui.ColorBg))
-	}
+	screen.bar.setTokens(tokens)
 }
 
 func (screen *Screen) SetTheme(th *theme.Theme) {
@@ -143,19 +141,24 @@ func (screen *Screen) Commit() gitrepo.CommitSummary { return screen.commit }
 // Scope is the active path filter ("" = every change).
 func (screen *Screen) Scope() string { return screen.scope }
 
-// Title names the main tab.
+// Title names the main tab. Its icon says that it shows changes.
 func (screen *Screen) Title() string {
 	if screen.source == SourceRevisions {
 		return "Revision comparison"
 	}
 	if screen.source == SourceCommit {
-		return "Commit " + screen.commit.ShortHash
+		return screen.commit.ShortHash
 	}
-	if screen.scope != "" {
-		name, _ := gitdiff.SplitPath(screen.scope)
-		return "Changes · " + name
+	return ScopeTitle(screen.scope)
+}
+
+// ScopeTitle names the review of a file or folder, or of every change.
+func ScopeTitle(scope string) string {
+	if scope == "" {
+		return "Changes"
 	}
-	return "Changes"
+	name, _ := gitdiff.SplitPath(scope)
+	return name
 }
 
 // ShowChanges installs the working-tree change set. scope keeps its value
@@ -214,7 +217,11 @@ func (screen *Screen) apply() {
 	screen.updateEmptyText()
 	screen.document.SetFiles(files)
 	screen.navigator.setFiles(files)
-	screen.syncLinks()
+}
+
+// titled reports a review of one changed file: the first row is its title.
+func (screen *Screen) titled() bool {
+	return screen.source == SourceChanges && len(screen.document.Files()) == 1
 }
 
 func (screen *Screen) updateEmptyText() {
@@ -257,7 +264,6 @@ func (screen *Screen) SetError(err error) {
 
 func (screen *Screen) SetPresentation(presentation gitdiff.Presentation) {
 	screen.document.SetPresentation(presentation)
-	screen.syncLinks()
 }
 
 func (screen *Screen) Presentation() gitdiff.Presentation { return screen.document.Presentation() }
@@ -266,17 +272,14 @@ func (screen *Screen) Document() *gitdiff.Document { return screen.document }
 
 func (screen *Screen) InvalidateWidthProfile() { screen.document.InvalidateWidthProfile() }
 
-func (screen *Screen) syncLinks() {
-	if screen.document.Presentation() == gitdiff.Split {
-		screen.present.SetLabel("Unified")
-	} else {
-		screen.present.SetLabel("Split")
-	}
-}
-
 func (screen *Screen) Children() []ui.Component {
 	children := []ui.Component{}
-	for _, child := range []ui.Component{screen.present, screen.refresh, screen.clear, screen.navigator, screen.divider, screen.document} {
+	for _, button := range screen.bar.buttons() {
+		if !button.Bounds().Empty() {
+			children = append(children, button)
+		}
+	}
+	for _, child := range []ui.Component{screen.navigator, screen.divider, screen.document} {
 		if !child.Bounds().Empty() {
 			children = append(children, child)
 		}
@@ -291,39 +294,16 @@ func (screen *Screen) Measure(_ ui.LayoutContext, constraints ui.Constraints) ui
 func (screen *Screen) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	screen.SetBounds(bounds)
 	screen.touch, screen.phone = ctx.Touch, ctx.Phone()
-	screen.syncLinks()
+	screen.document.SetOwnerChrome(screen.source == SourceChanges && !screen.phone, !screen.phone)
 	if screen.phone {
 		screen.layoutPhone(ctx, bounds)
 		return
 	}
 	pad := screen.pad(bounds.W)
-	right := bounds.W - max(pad, ui.ScrollbarWidth+1) // where the buttons of the files end
-	buttons := []*ui.Button{screen.refresh, screen.present}
-	if screen.scope != "" && screen.source == SourceChanges {
-		buttons = append(buttons, screen.clear)
-	} else {
-		screen.clear.Layout(ctx, ui.Rect{})
-	}
-	for _, button := range buttons {
-		w := button.Measure(ctx, ui.Loose(40, 1)).W
-		if right-w-1 < bounds.W/2 || bounds.H < 4 {
-			button.Layout(ctx, ui.Rect{})
-			continue
-		}
-		right -= w
-		button.Layout(ctx, ui.Rect{X: right, Y: 0, W: w, H: 1})
-		right--
-	}
-	top := 1
-	// The status row holds keyboard help, which a finger has no use for. A
-	// touch screen shows progress, errors and find in the header row
-	// instead (Paint), so the layout never depends on them.
+	// The commands end where the actions of the hunks below them end.
+	screen.titleEnd = screen.layoutToolbar(ctx, pad, bounds.W-max(pad, ui.ScrollbarWidth+1))
 	screen.statusY = bounds.H
-	if !screen.touch {
-		screen.statusY = top
-		top++
-	}
-	top = min(top, bounds.H)
+	top := min(1, bounds.H)
 	screen.bodyTop = top
 	body := ui.Rect{Y: top, W: bounds.W, H: max(0, bounds.H-top)}
 	if bounds.W >= navigatorMinWidth && len(screen.navigator.files) > 1 {
@@ -350,15 +330,13 @@ func (screen *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.
 		screen.paintPhone(buf, x, y)
 		return
 	}
-	pad := screen.pad(bounds.W)
-	limit := bounds.W - pad
-	for _, button := range []*ui.Button{screen.present, screen.refresh, screen.clear} {
-		if !button.Bounds().Empty() {
-			limit = min(limit, button.Bounds().X-1)
-		}
-	}
-	col := x + pad
-	end := x + max(pad, limit)
+	screen.paintTitle(buf, x+screen.pad(bounds.W), y, x+screen.titleEnd)
+}
+
+// paintTitle says what the review shows, or why it cannot show it.
+func (screen *Screen) paintTitle(buf *surface.CellBuffer, col, y, end int) {
+	tokens := screen.tokens
+	bg := tokens.Color(ui.ColorBg)
 	write := func(text string, role ui.SemanticColor, attr cell.Attrs) {
 		if col >= end || text == "" {
 			return
@@ -367,40 +345,52 @@ func (screen *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.
 		buf.WriteString(col, y, text, tokens.Color(role), bg, attr)
 		col += rendering.VisibleWidth(text)
 	}
-	files, added, removed := screen.document.Stats()
-	if text, role := screen.status(); screen.touch && text != "" {
+	// optional leaves out a detail that does not fit as a whole.
+	optional := func(text string, role ui.SemanticColor) {
+		if rendering.VisibleWidth(text) <= end-col {
+			write(text, role, 0)
+		}
+	}
+	if text, role := screen.status(); text != "" {
+		if screen.scope != "" && role != ui.ColorError {
+			write(ScopeTitle(screen.scope)+"  ", ui.ColorFg, cell.AttrBold)
+		}
 		write(text, role, 0)
 		return
 	}
+	if screen.titled() {
+		screen.document.PaintTitle(buf, col, y, end-col, bg)
+		return
+	}
+	files, added, removed := screen.document.Stats()
+	count := fileCount(files)
 	switch screen.source {
 	case SourceRevisions:
 		write(screen.branch, ui.ColorFg, cell.AttrBold)
 	case SourceCommit:
-		write(screen.commit.ShortHash+"  ", ui.ColorAccent, cell.AttrBold)
+		write(screen.commit.ShortHash+"  ", ui.ColorAccent, 0)
 		write(screen.commit.Subject, ui.ColorFg, cell.AttrBold)
-		write("  "+screen.commit.Author, ui.ColorMuted, 0)
-	default:
-		title := "Working tree changes"
+		optional("  "+screen.commit.Author+"  "+ui.RelativeAge(screen.commit.When, time.Now()), ui.ColorMuted)
+	case SourceChanges:
 		if screen.scope != "" {
-			title = "Changes in " + screen.scope
+			write(screen.scope, ui.ColorFg, cell.AttrBold)
+			break
 		}
-		write(title, ui.ColorFg, cell.AttrBold)
-		if screen.branch != "" {
-			write("  "+gitdiff.BranchIcon(panelchrome.NerdFont(screen.th))+" "+screen.branch, ui.ColorMuted, 0)
-		}
+		write(count, ui.ColorFg, cell.AttrBold)
+		count = ""
 	}
-	countText := "   " + fileCount(files) + "  "
-	plus, minus := gitdiff.ChangedLines(added, removed)
-	if files > 0 && rendering.VisibleWidth(countText) <= end-col {
-		write(countText, ui.ColorMuted, 0)
+	if files == 0 {
+		return
 	}
-	if files > 0 && rendering.VisibleWidth(plus+" "+minus) <= end-col {
-		write(plus+" ", ui.ColorDiffAddition, 0)
+	if count != "" {
+		optional("  "+count, ui.ColorMuted)
+	}
+	if plus, minus := gitdiff.ChangedLines(added, removed); rendering.VisibleWidth(plus+minus)+3 <= end-col {
+		write("  "+plus+" ", ui.ColorDiffAddition, 0)
 		write(minus, ui.ColorDiffDeletion, 0)
 	}
-	if screen.statusY < bounds.H {
-		text, role := screen.status()
-		buf.WriteString(x+pad, y+screen.statusY, rendering.TruncateVisual(text, max(0, bounds.W-2*pad), "…"), tokens.Color(role), bg, 0)
+	if screen.source == SourceChanges && screen.branch != "" {
+		optional("  "+gitdiff.BranchIcon(tokens.NerdFont())+" "+screen.branch, ui.ColorMuted)
 	}
 }
 
@@ -420,22 +410,15 @@ func (screen *Screen) pad(width int) int {
 	return min(screen.tokens.PadLR(), width/4)
 }
 
-// status is the status row: an error, progress, or keyboard help.
-// A finger gets no keyboard help.
+// status is an error or the progress, which take the place of the title.
 func (screen *Screen) status() (string, ui.SemanticColor) {
 	switch {
 	case screen.errText != "":
 		return ui.ErrorIcon.ForFont(screen.tokens.NerdFont()) + " " + screen.errText, ui.ColorError
 	case screen.loading:
 		return "Reading changes…", ui.ColorMuted
-	case screen.touch:
-		return "", ui.ColorMuted
-	case screen.source == SourceRevisions:
-		return "Read-only · Ctrl+F find · v split/unified · Esc back", ui.ColorMuted
-	case screen.source != SourceChanges:
-		return "Read-only · drag to copy · Ctrl+F find · ]/[ files · n/p hunks · double-click opens the line", ui.ColorMuted
 	}
-	return "s/u file · +/− hunk · x discard hunk · drag to copy · Ctrl+F find · ]/[ files · n/p hunks · z fold", ui.ColorMuted
+	return "", ui.ColorMuted
 }
 
 func (screen *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
@@ -467,11 +450,12 @@ func (screen *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.Event
 		} else {
 			screen.SetPresentation(gitdiff.Split)
 		}
+		result.Action = &ui.Action{ID: ActionPresented, Payload: screen}
 	case actionCollapseAll, actionExpandAll:
 		screen.document.SetAllCollapsed(action.ID == actionCollapseAll)
 	case actionNavigate:
 		key, _ := action.Payload.(string)
-		screen.document.RevealFile(key)
+		screen.document.OpenFile(key)
 		screen.focusID(screen.DocumentID())
 		result.Invalidate |= ui.InvalidateFocus
 	case ui.ActionSplitResize:
@@ -484,7 +468,11 @@ func (screen *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.Event
 	case gitdiff.ActionFile, gitdiff.ActionMore:
 		result.Action = &action
 	default:
-		return ui.EventResult{Action: &action}
+		run, own := screen.runToolbar(action.ID)
+		if !own {
+			return ui.EventResult{Action: &action}
+		}
+		result.Action = run
 	}
 	return result
 }
@@ -493,15 +481,16 @@ func (screen *Screen) cycleFocus(backward bool) {
 	if screen.focused == nil {
 		return
 	}
-	var controls [3]ui.ComponentID
-	order := controls[:0]
+	var order []ui.ComponentID
 	if !screen.navigator.Bounds().Empty() {
 		order = append(order, screen.NavigatorID())
 	}
-	if id := screen.document.FoldBarID(); id != "" {
-		order = append(order, id)
-	}
 	order = append(order, screen.DocumentID())
+	for _, button := range screen.bar.buttons() {
+		if !button.Bounds().Empty() {
+			order = append(order, button.ID())
+		}
+	}
 	current := screen.focused()
 	for i, id := range order {
 		if id == current {

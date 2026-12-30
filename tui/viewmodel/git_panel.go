@@ -560,6 +560,9 @@ func (m *App) commitGit(request gitpanel.CommitRequest) tea.Cmd {
 			return nil
 		}
 	}
+	if request.Amend {
+		return m.amendGit(request)
+	}
 	m.git.panel.SetBusy("Committing")
 	copy := request
 	notice := "Committed " + gitCountNoun(len(request.Paths), "file")
@@ -851,6 +854,19 @@ func (m *App) handleGitPanelAction(action ui.Action) (tea.Cmd, bool) {
 			return m.commitGit(request), true
 		}
 		return nil, true
+	case gitpanel.ActionCommitPush, gitpanel.ActionCommitRecent:
+		target, ok := m.gitCommitTarget()
+		switch {
+		case !ok:
+			return nil, true
+		case action.ID == gitpanel.ActionCommitPush:
+			return m.reviewStagedCommit(target, true), true
+		}
+		return m.readGitCommitMessages(target, ""), true
+	case gitpanel.ActionCommitOptions:
+		return m.openGitCommitOptions(), true
+	case gitpanel.ActionAmend:
+		return m.beginGitAmend(), true
 	case gitpanel.ActionGenerate:
 		request, _ := action.Payload.(gitpanel.GenerateRequest)
 		return m.startCommitMessageWriter(request), true

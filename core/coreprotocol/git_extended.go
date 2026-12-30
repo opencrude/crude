@@ -25,7 +25,7 @@ const (
 	GitLog = "git.log"
 	// GitCompareBranches compares committed tips, without a checkout.
 	GitCompareBranches = "git.compare_branches"
-	// GitCompareRevisionFile reads a selected path from two exact commits.
+	// GitCompareRevisionFile compares a commit with another commit or the saved file.
 	GitCompareRevisionFile = "git.compare_revision_file"
 )
 
@@ -102,7 +102,7 @@ type GitCompareBranchesResult struct {
 	Comparison gitrepo.BranchComparison `json:"comparison"`
 }
 
-// GitRevisionFileRequest binds a branch comparison row to its original worktree.
+// GitRevisionFileRequest binds a revision comparison to its original worktree.
 type GitRevisionFileRequest struct {
 	RepositoryRoot string               `json:"repository_root"`
 	File           gitrepo.RevisionFile `json:"file"`

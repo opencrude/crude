@@ -26,3 +26,24 @@ func TestRelativeAgeIsCompact(t *testing.T) {
 		}
 	}
 }
+
+// The lane age never needs more than its width, and the unit changes only
+// after a full one passed.
+func TestShortAgeFitsItsLane(t *testing.T) {
+	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
+	day := 24 * time.Hour
+	for _, c := range []struct {
+		age  time.Duration
+		want string
+	}{
+		{-time.Hour, "now"}, {59 * time.Second, "now"}, {time.Minute, "1m"}, {59 * time.Minute, "59m"}, {time.Hour, "1h"},
+		{23 * time.Hour, "23h"}, {day, "1d"}, {29 * day, "29d"}, {30 * day, "1mo"}, {364 * day, "12mo"}, {365 * day, "1y"}, {40 * 365 * day, "40y"},
+	} {
+		if got := ShortAge(now.Add(-c.age), now); got != c.want || len(got) > ShortAgeWidth {
+			t.Errorf("ShortAge(%v) = %q, want %q", c.age, got, c.want)
+		}
+	}
+	if got := ShortAge(time.Time{}, now); got != "" {
+		t.Errorf("no time shows %q", got)
+	}
+}

@@ -45,9 +45,9 @@ func (screen *Screen) summaryShown() bool {
 // layoutPhone gives the whole width to the files, below one touch row of
 // summary. Commands are in the app bar's Tools sheet.
 func (screen *Screen) layoutPhone(ctx ui.LayoutContext, bounds ui.Rect) {
-	for _, child := range []ui.Component{screen.present, screen.refresh, screen.clear, screen.navigator, screen.divider} {
-		child.Layout(ctx, ui.Rect{})
-	}
+	screen.bar.hide(ctx)
+	screen.navigator.Layout(ctx, ui.Rect{})
+	screen.divider.Layout(ctx, ui.Rect{})
 	top := 0
 	screen.statusY = bounds.H
 	if screen.summaryShown() && bounds.H > 2*ui.PhoneTargetRows {

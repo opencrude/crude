@@ -39,10 +39,39 @@ func (m *App) gitCommitWorkflowMenuItems(owner uint64, root string) []ui.Context
 	target := gitRefTarget{owner: owner, root: root, repositoryGen: m.git.repositoryGen, port: port}
 	items := []ui.ContextMenuItem{
 		{Label: "Commit with options…", Action: func() { m.runDetachedAsyncCmd(m.reviewStagedCommit(target, false)) }},
-		{Label: "Commit message history…", Action: func() { m.runDetachedAsyncCmd(m.readGitCommitMessages(target, "")) }},
+		{Label: "Recent commit messages…", Action: func() { m.runDetachedAsyncCmd(m.readGitCommitMessages(target, "")) }},
 		{Label: "Commit and push…", Action: func() { m.runDetachedAsyncCmd(m.reviewStagedCommit(target, true)) }},
 	}
 	return append(items, m.gitCommitChecksMenuItems(target)...)
+}
+
+// gitCommitTarget is the open repository for the actions beside Commit.
+func (m *App) gitCommitTarget() (gitRefTarget, bool) {
+	port, ok := m.ws.(shellport.GitRepositories)
+	root := m.git.panel.Snapshot().RepositoryRoot
+	return gitRefTarget{owner: m.workspaces.switchGen.Load(), root: root, repositoryGen: m.git.repositoryGen, port: port}, ok && root != ""
+}
+
+// openGitCommitOptions opens the other ways to commit at their button.
+func (m *App) openGitCommitOptions() tea.Cmd {
+	target, ok := m.gitCommitTarget()
+	if !ok {
+		return nil
+	}
+	items := []ui.ContextMenuItem{
+		{Label: "Commit with options…", Action: func() { m.runDetachedAsyncCmd(m.reviewStagedCommit(target, false)) }},
+		{Label: "Edit message in a window…", Action: func() { m.openGitMessageEditor(m.git.panel.Message()) }},
+	}
+	menu := &ui.ContextMenuState{Title: "Commit options", Sections: []ui.ContextMenuSection{{Items: items}, {Items: m.gitCommitChecksMenuItems(target)}}}
+	return m.openGitControlMenu(gitpanel.CommitOptionsID, menu)
+}
+
+// openGitControlMenu opens a menu at the control that asked for it.
+func (m *App) openGitControlMenu(id ui.ComponentID, menu *ui.ContextMenuState) tea.Cmd {
+	if rect, ok := m.screenRectOf(id); ok && !rect.Empty() {
+		return m.openMenuFor(rect, menu)
+	}
+	return m.openContextMenuState(m.gitMenuAnchor(), menu)
 }
 
 func (m *App) readGitCommitMessages(target gitRefTarget, hash string) tea.Cmd {
@@ -206,7 +235,8 @@ func (m *App) applyGitCommitWorkflow(msg gitCommitWorkflowMsg) {
 	if len(items) == 0 {
 		items = append(items, ui.ContextMenuItem{Label: "No commit messages", Disabled: true})
 	}
-	m.openGitMenu("Commit message history", items)
+	const title = "Recent commit messages"
+	m.runDetachedAsyncCmd(m.openGitControlMenu(gitpanel.CommitRecentID, &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{SectionLabel: title, Items: items}}}))
 }
 
 func (m *App) commitReviewedWithOptions(msg gitCommitWorkflowMsg) tea.Cmd {

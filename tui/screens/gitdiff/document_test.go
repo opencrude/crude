@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -181,7 +182,7 @@ func TestDocumentFoldsUnchangedRunsAndExpandsOnClick(t *testing.T) {
 		comparisonItem("a.txt", lines(100, nil), lines(100, map[int]string{50: "fifty"}), gitrepo.AreaWorking),
 	}))
 	text := paint(document, 100, 30)
-	for _, want := range []string{"a.txt", "+1 −1", "46 unchanged lines", "@@ −47,7 +47,7 @@", "fifty", "47 unchanged lines"} {
+	for _, want := range []string{"a.txt", "+1 −1", "46 unchanged lines", "fifty", "47 unchanged lines"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
 		}
@@ -189,16 +190,77 @@ func TestDocumentFoldsUnchangedRunsAndExpandsOnClick(t *testing.T) {
 	if strings.Contains(text, "line 20") {
 		t.Fatal("unchanged line outside context was painted")
 	}
-	gapRow := -1
-	for index, r := range document.rows.All() {
-		if r.kind == rowGap {
-			gapRow = index
-			break
-		}
+	// One row names the hidden lines and holds the actions of the change
+	// after them. It was two rows, before the first line of code.
+	rows := strings.Split(text, "\n")
+	if !strings.Contains(rows[1], "46 unchanged lines") || !strings.Contains(rows[1], "Stage hunk") || !strings.Contains(rows[2], "line 47") {
+		t.Fatalf("the rows above the first line:\n%s\n%s", rows[1], rows[2])
 	}
-	document.Handle(ui.EventContext{LocalX: 10, LocalY: gapRow}, ui.Event{Kind: ui.EventMouseClick, MouseClick: tea.MouseClickMsg{Button: tea.MouseLeft}})
-	if text := paint(document, 100, 60); !strings.Contains(text, "line 20") {
-		t.Fatalf("expanded gap did not reveal hidden lines:\n%s", text)
+	press := ui.Event{Kind: ui.EventMouseClick, MouseClick: tea.MouseClickMsg{Button: tea.MouseLeft}}
+	if result := document.Handle(ui.EventContext{LocalX: 10, LocalY: 1}, press); result.Action != nil {
+		t.Fatalf("the hidden lines ran %+v", result.Action)
+	}
+	text = paint(document, 100, 70)
+	if !strings.Contains(text, "line 20") || strings.Contains(text, "line 60") {
+		t.Fatalf("only the lines before the change must show:\n%s", text)
+	}
+	if !strings.Contains(text, "Lines 47–53") || !strings.Contains(text, "Stage hunk") {
+		t.Fatalf("the change lost its row when the lines before it opened:\n%s", text)
+	}
+	document.Handle(ui.EventContext{LocalX: 10, LocalY: rowWith(t, strings.Split(text, "\n"), "47 unchanged lines")}, press)
+	if text := paint(document, 100, 120); !strings.Contains(text, "line 90") {
+		t.Fatalf("the lines after the change did not open:\n%s", text)
+	}
+}
+
+// A new file has one change: all of it. A row for that change would repeat the
+// file and its actions.
+func TestWholeFileChangeHasNoHunkRow(t *testing.T) {
+	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))
+	document.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{comparisonItem("new.txt", "", "one\ntwo\n", gitrepo.AreaUntracked)}))
+	rows := strings.Split(paint(document, 100, 10), "\n")
+	if !strings.Contains(rows[0], "Stage") || !strings.Contains(rows[1], "one") {
+		t.Fatalf("the first line does not follow the header:\n%s\n%s", rows[0], rows[1])
+	}
+	key := ui.KeyEvent(tea.KeyPressMsg{Code: '+', Text: "+"})
+	if result := document.Handle(ui.EventContext{}, key); result.Action == nil || result.Action.Payload.(FileIntent).Op != OpStageHunk {
+		t.Fatalf("the hunk key lost its target: %+v", result.Action)
+	}
+}
+
+// The owner of a lone file shows its name and actions, so the lines start on
+// the first row. The commands must still act on the file and its hunks.
+func TestOwnerShowsTheTitleOfALoneFile(t *testing.T) {
+	document := twoHunkDocument(t, gitrepo.AreaWorking)
+	document.SetOwnerChrome(true, true)
+	text := paint(document, 100, 12)
+	rows := strings.Split(text, "\n")
+	if strings.Contains(text, "a.txt") || !strings.Contains(rows[0], "6 unchanged lines") || !strings.Contains(rows[1], "line 7") {
+		t.Fatalf("the document still has a header:\n%s", text)
+	}
+	var labels []string
+	for _, action := range document.FileActions() {
+		labels = append(labels, action.Label)
+	}
+	if strings.Join(labels, " ") != "Stage Discard Open" {
+		t.Fatalf("actions %q", labels)
+	}
+	if intent := document.RunFileAction(OpStage).Payload.(FileIntent); intent.Op != OpStage || intent.Comparison.Fingerprint != "fp:a.txt" {
+		t.Fatalf("stage intent %+v", intent)
+	}
+	paint(document, 100, 6)
+	if !document.NavigateHunk(1) || document.scroll.Offset() != document.hunkRows[1] {
+		t.Fatalf("the next change is at row %d, want %d", document.scroll.Offset(), document.hunkRows[1])
+	}
+	if document.NavigateHunk(1) || !document.NavigateHunk(-1) || document.scroll.Offset() != 0 {
+		t.Fatal("the way back does not end at the first change")
+	}
+	// Selected lines change what the owner has to show.
+	first := rowOf(t, document, "ten")
+	click(document, document.unifiedGutter(), first)
+	result := document.Handle(ui.EventContext{LocalX: document.unifiedGutter() + 2, LocalY: first}, ui.MouseReleaseEvent(tea.MouseReleaseMsg{Button: tea.MouseLeft}))
+	if result.Invalidate&ui.InvalidateLayout == 0 || document.FileActions()[0].Label != "Stage lines" {
+		t.Fatalf("a selection of lines asks for no new actions: %v %+v", result.Invalidate, document.FileActions())
 	}
 }
 
@@ -286,7 +348,7 @@ func TestDiffRowButtonsShareHoverAndExactTargets(t *testing.T) {
 	for _, step := range []struct {
 		label string
 		op    Op
-	}{{"[ Stage ]", OpStage}, {"[ Stage hunk ]", OpStageHunk}} {
+	}{{" Stage ", OpStage}, {" Stage hunk ", OpStageHunk}} {
 		x, y := -1, -1
 		for i, line := range strings.Split(paint(document, w, h), "\n") {
 			if at := strings.Index(line, step.label); at >= 0 {
@@ -299,7 +361,7 @@ func TestDiffRowButtonsShareHoverAndExactTargets(t *testing.T) {
 		}
 		host.Handle(tea.MouseMotionMsg{X: x + len(step.label) - 1, Y: y})
 		host.Paint(buf)
-		if c := buf.Get(x, y); c.Char != '[' || c.BG != document.tokens.Color(ui.ColorHover) {
+		if c := buf.Get(x, y); c.BG != document.tokens.Color(ui.ColorHover) {
 			t.Fatalf("%s hover does not cover its painted control: %+v", step.label, c)
 		}
 		result := host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
@@ -514,7 +576,7 @@ func TestSelectedDiffLinesStayInsideOneHunk(t *testing.T) {
 	actions, _ := doc.headerLayout(0, doc.actionEnd())
 	checkHint(click(doc, actions[0].x, 0))
 	hunk := doc.hunkLayout(0, 0, doc.actionEnd())
-	checkHint(click(doc, hunk[0].x, rowWith(t, strings.Split(paint(doc, 80, 40), "\n"), "@@")))
+	checkHint(click(doc, hunk[0].x, rowWith(t, strings.Split(paint(doc, 80, 40), "\n"), "6 unchanged lines")))
 }
 
 // A drag to column zero of the third added line selects only the first two.
@@ -579,13 +641,13 @@ func TestDragStagesOnlyLinesTouchedByTheSelection(t *testing.T) {
 
 func lineSelectionDocument(area gitrepo.ChangeArea) *Document {
 	doc := New("doc", ui.NewTokenSet(theme.DefaultDark()))
-	doc.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{comparisonItem("a.txt", "keep\n", "keep\none\ntwo\nthree\n", area)}))
+	doc.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{comparisonItem("a.txt", lines(10, nil), lines(10, nil)+"one\ntwo\nthree\n", area)}))
 	return doc
 }
 
 func checkLineSelection(t *testing.T, intent FileIntent, op Op) {
 	t.Helper()
-	want := gitrepo.HunkRange{OldStart: 1, OldEnd: 1, NewStart: 1, NewEnd: 3}
+	want := gitrepo.HunkRange{OldStart: 10, OldEnd: 10, NewStart: 10, NewEnd: 12}
 	if intent.Op != op || !intent.SelectedLines || intent.Hunk != want || intent.Comparison.Fingerprint != "fp:a.txt" {
 		t.Fatalf("got %s, selected=%t, range=%+v; want %s %+v", intent.Op, intent.SelectedLines, intent.Hunk, op, want)
 	}
@@ -599,5 +661,36 @@ func TestUnchangedRereadKeepsSelection(t *testing.T) {
 	}))
 	if !document.selection.active {
 		t.Fatal("an identical re-read cleared the selection")
+	}
+}
+
+// The headers of changed files are a table: each action and the end of the
+// counts have one column, whatever a file can do.
+func TestFileHeadersKeepTheirColumns(t *testing.T) {
+	staged := comparisonItem("staged.txt", lines(3, nil), lines(3, map[int]string{2: "two"}), gitrepo.AreaStaged)
+	working := comparisonItem("working.txt", lines(30, nil), lines(30, map[int]string{2: "two", 20: "twenty"}), gitrepo.AreaWorking)
+	fresh := comparisonItem("fresh.txt", "", lines(12, nil), gitrepo.AreaUntracked)
+	document := New("doc", ui.NewTokenSet(theme.DefaultDark()))
+	document.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{staged, working, fresh}))
+	document.SetAllCollapsed(true)
+	text := paint(document, 100, 10)
+	end := func(name, value string) int {
+		t.Helper()
+		for row := range strings.SplitSeq(text, "\n") {
+			if before, _, ok := strings.Cut(row, value); ok && strings.Contains(row, name) {
+				return rendering.VisibleWidth(before)
+			}
+		}
+		t.Fatalf("no %q in the row of %s:\n%s", value, name, text)
+		return 0
+	}
+	if a, b, c := end("staged", "Unstage"), end("working", "Stage"), end("fresh", "Stage"); a != b || b != c {
+		t.Errorf("the first action starts at %d, %d and %d:\n%s", a, b, c, text)
+	}
+	if a, b, c := end("staged", "Open"), end("working", "Open"), end("fresh", "Open"); a != b || b != c {
+		t.Errorf("Open starts at %d, %d and %d:\n%s", a, b, c, text)
+	}
+	if a, b, c := end("staged", "−1")+2, end("working", "−2")+2, end("fresh", "−0")+2; a != b || b != c {
+		t.Errorf("the counts end at %d, %d and %d:\n%s", a, b, c, text)
 	}
 }

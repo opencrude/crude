@@ -83,7 +83,7 @@ func TestReviewStacksEveryFileWithNavigatorAndControls(t *testing.T) {
 	screen := New(th)
 	screen.ShowChanges(reviewFiles(), "main")
 	host, text := render(t, screen, 160, 60)
-	for _, want := range []string{"Working tree changes", "3 files", "[ Split ]", "[ Expand all ]", "[ Collapse all ]", "[ Refresh ]", "\ue627 util.go", "\ue627 main.go", "readme.md", "Unstage", "Stage", "Discard"} {
+	for _, want := range []string{"3 files  +3 −3", "main", expandIcon.Nerd, collapseIcon.Nerd, unifiedIcon.Nerd, refreshIcon.Nerd, "\ue627 util.go", "\ue627 main.go", "readme.md", "Unstage", "Stage", "Discard"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in review:\n%s", want, text)
 		}
@@ -92,10 +92,17 @@ func TestReviewStacksEveryFileWithNavigatorAndControls(t *testing.T) {
 		t.Fatal("review shows hunks before the user expands files")
 	}
 	host.Focus(screen.DocumentID())
-	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
-	if host.Focused() == screen.DocumentID() || host.Focused() == screen.NavigatorID() {
-		t.Fatal("Shift+Tab did not reach the fold controls")
+	reach := func(id ui.ComponentID) {
+		t.Helper()
+		for range 12 {
+			if host.Focused() == id {
+				return
+			}
+			host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+		}
+		t.Fatalf("Tab does not reach %s", id)
 	}
+	reach(screen.bar.expand.ID())
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
 	host.Layout()
 	buf := surface.NewCellBuffer(160, 60)
@@ -109,17 +116,14 @@ func TestReviewStacksEveryFileWithNavigatorAndControls(t *testing.T) {
 	if strings.Index(text, "changed two") > strings.Index(text, "changed twenty") {
 		t.Fatalf("staged file is not listed before working changes:\n%s", text)
 	}
-	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
+	reach(screen.bar.collapse.ID())
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
 	host.Layout()
 	host.Paint(buf)
 	if strings.Contains(bufferText(buf), "changed two") {
 		t.Fatal("collapse all did not hide the hunks")
 	}
-	host.Handle(tea.KeyPressMsg{Code: tea.KeyTab})
-	if host.Focused() != screen.DocumentID() {
-		t.Fatal("Tab did not leave the fold controls")
-	}
+	reach(screen.DocumentID())
 	th = theme.DefaultDark()
 	th.Tree.Config.UseNerdFont = &nerd
 	th.Tree.Config.ShowIcons = false
@@ -136,10 +140,10 @@ func TestReviewScopeIsAPermanentTabFilter(t *testing.T) {
 	screen.ShowChanges(reviewFiles(), "main")
 	screen.SetScope("src/")
 	host, text := render(t, screen, 160, 60)
-	if strings.Contains(text, "readme.md") || !strings.Contains(text, "main.go") || !strings.Contains(text, "[ All changes ]") {
+	if strings.Contains(text, "readme.md") || !strings.Contains(text, "main.go") || !strings.Contains(text, "All changes") {
 		t.Fatalf("scope did not filter to src:\n%s", text)
 	}
-	if screen.Title() != "Changes · src" {
+	if screen.Title() != "src" {
 		t.Fatalf("title=%q", screen.Title())
 	}
 	host.Focus(screen.ID())

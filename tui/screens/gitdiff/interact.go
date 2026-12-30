@@ -1,7 +1,6 @@
 package gitdiff
 
 import (
-	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -10,7 +9,6 @@ import (
 
 	"crude/text/textsearch"
 	"crude/tui/cell"
-	"crude/tui/rendering"
 	"crude/tui/screens/diffview"
 	"crude/tui/surface"
 	"crude/tui/ui"
@@ -144,7 +142,7 @@ func (document *Document) hunkAllowed(fileIndex int, op Op) bool {
 }
 
 func (document *Document) hunkLayout(fileIndex, blockIndex, width int) []headerAction {
-	actions, _ := layoutTrailingActions(document.hunkActions(fileIndex, blockIndex), width, min(16, width/2))
+	actions, _ := document.layoutTrailingActions(document.hunkActions(fileIndex, blockIndex), width, min(16, width/2))
 	return actions
 }
 
@@ -160,23 +158,26 @@ func (document *Document) hunkActions(fileIndex, blockIndex int) []headerAction 
 }
 
 func (document *Document) paintHunk(buf *surface.CellBuffer, x, y, index int) {
-	tokens := document.tokens
 	r := document.rows.At(index)
-	b := document.files[r.file].blocks[r.block]
-	bg := tokens.Color(document.surface)
+	text := hunkLines(document.files[r.file].blocks[r.block])
+	if r.count > 0 {
+		text = unchangedLines(r.count)
+	}
 	hovered := document.hovered && document.hoverRow == index
-	text := fmt.Sprintf("@@ −%d,%d +%d,%d @@", b.oldBase+b.oldStart+1, b.oldEnd-b.oldStart, b.newBase+b.newStart+1, b.newEnd-b.newStart)
 	actions := document.hunkLayout(r.file, r.block, document.actionEnd())
 	end := document.body.W
 	if len(actions) > 0 {
 		end = actions[0].x
 	}
-	attr := cell.Attrs(0)
-	if file, block, ok := document.currentHunk(); ok && file == r.file && block == r.block {
-		attr = cell.AttrBold
+	hides := r.count > 0 && hovered && document.actionAt(index, document.hoverX) == ""
+	document.paintBreak(buf, x, y, end-1, text, r.count > 0, hides)
+	bg := document.breakFill()
+	if hides {
+		bg = document.tokens.Color(ui.ColorHover)
 	}
-	buf.WriteString(x+1, y, rendering.TruncateVisual(text, max(0, end-2), "…"), tokens.Color(ui.ColorDiffHunk), bg, attr)
-	document.paintActions(buf, x, y, actions, bg, hovered)
+	// The hunk that the keys act on shows its actions in full ink.
+	file, block, ok := document.currentHunk()
+	document.paintActions(buf, x, y, actions, bg, hovered, ok && file == r.file && block == r.block)
 }
 
 // button is the action's row button; touch gives it the touch shape.
@@ -185,12 +186,13 @@ func (action headerAction) button(touch bool) ui.RowButton {
 	if action.op == OpDiscard || action.op == OpDiscardHunk {
 		variant = ui.VariantDanger
 	}
-	return ui.RowButton{X: action.x, W: action.w, H: 1, Label: action.label, Action: string(action.op), Variant: variant, Touch: touch}
+	return ui.RowButton{X: action.x, W: action.w, H: 1, Label: action.label, Action: string(action.op), Variant: variant, Touch: touch, Bare: true}
 }
 
-func (document *Document) paintActions(buf *surface.CellBuffer, x, y int, actions []headerAction, bg cell.Color, hovered bool) {
+func (document *Document) paintActions(buf *surface.CellBuffer, x, y int, actions []headerAction, bg cell.Color, hovered, current bool) {
 	for _, action := range actions {
 		button := action.button(document.touch)
+		button.Current = current
 		state := ui.ResolveControlState(false, false, false, false, hovered && button.Contains(document.hoverX, 0))
 		button.Paint(buf, x, y, document.tokens, bg, state)
 	}

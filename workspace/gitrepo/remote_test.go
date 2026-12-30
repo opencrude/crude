@@ -205,6 +205,8 @@ func TestGitRemoteFailureSentences(t *testing.T) {
 			"Push failed. The remote refused it: protected branch hook declined."},
 		{"fetch", "fatal: 'nowhere' does not appear to be a git repository\nfatal: Could not read from remote repository.",
 			"Fetch failed. Git reported: 'nowhere' does not appear to be a git repository."},
+		{"commit", "Author identity unknown\n\n*** Please tell me who you are.\n\nfatal: unable to auto-detect email address (got 'x@y.(none)')",
+			"Commit failed. Git does not know your name. Set user.name and user.email in Git, then try again."},
 		{"pull", "", "Pull failed."},
 	} {
 		err := gitRemoteFailure(tc.operation, tc.output)

@@ -21,30 +21,9 @@ func (m *App) openBranchSwitcher() tea.Cmd {
 		return nil
 	}
 	snapshot := m.git.panel.Snapshot()
-	var local, remote []gitrepo.BranchSummary
-	for _, branch := range snapshot.Branches {
-		if branch.Remote {
-			remote = append(remote, branch)
-		} else {
-			local = append(local, branch)
-		}
-	}
 	title := firstNonempty(snapshot.Branch, "Branches")
 	st := &ui.ContextMenuState{Title: ui.ActionIcon{Nerd: gitdiff.BranchIcon(true)}.Prefix(m.rootHost.Tokens().NerdFont(), title), SearchPlaceholder: "Find a branch"}
-	if len(local) > 0 {
-		st.Sections = append(st.Sections, ui.ContextMenuSection{
-			SectionLabel: "Local",
-			Searchable:   true,
-			Items:        m.branchMenuItems(local, snapshot.Branch),
-		})
-	}
-	if len(remote) > 0 {
-		st.Sections = append(st.Sections, ui.ContextMenuSection{
-			SectionLabel: "Remote",
-			Searchable:   true,
-			Items:        m.branchMenuItems(remote, snapshot.Branch),
-		})
-	}
+	st.Sections = m.branchSections(snapshot.Branches, snapshot.Branch, m.startGitCheckout)
 	// Like the workspace switcher: the listed repositories switch in place.
 	repositories := m.gitRepositorySwitchItems()
 	if len(repositories) > 0 {
@@ -87,7 +66,7 @@ func (m *App) openBranchSwitcher() tea.Cmd {
 			}},
 		},
 	})
-	if len(local)+len(remote)+len(repositories) == 0 {
+	if len(snapshot.Branches)+len(repositories) == 0 {
 		// Nothing to switch: fall back to the panel instead of a dead menu.
 		return m.openGitPanel(gitpanel.ModeChanges)
 	}
@@ -124,10 +103,39 @@ func (m *App) gitRepositorySwitchItems() []ui.ContextMenuItem {
 	return items
 }
 
+// branchSections shares the header picker with read-only revision choices.
+// A checkout excludes the current branch; a comparison accepts it.
+func (m *App) branchSections(branches []gitrepo.BranchSummary, exclude string, choose func(gitrepo.BranchSummary)) []ui.ContextMenuSection {
+	var local, remote []gitrepo.BranchSummary
+	for _, branch := range branches {
+		if branch.Remote {
+			remote = append(remote, branch)
+		} else {
+			local = append(local, branch)
+		}
+	}
+	var sections []ui.ContextMenuSection
+	if len(local) > 0 {
+		sections = append(sections, ui.ContextMenuSection{
+			SectionLabel: "Local",
+			Searchable:   true,
+			Items:        m.branchMenuItems(local, exclude, choose),
+		})
+	}
+	if len(remote) > 0 {
+		sections = append(sections, ui.ContextMenuSection{
+			SectionLabel: "Remote",
+			Searchable:   true,
+			Items:        m.branchMenuItems(remote, exclude, choose),
+		})
+	}
+	return sections
+}
+
 // branchMenuItems renders one branch group, deduplicated and sorted. The
 // current branch uses accent ink and is disabled so Enter never
 // re-checkouts it.
-func (m *App) branchMenuItems(branches []gitrepo.BranchSummary, current string) []ui.ContextMenuItem {
+func (m *App) branchMenuItems(branches []gitrepo.BranchSummary, current string, choose func(gitrepo.BranchSummary)) []ui.ContextMenuItem {
 	seen := make(map[string]bool, len(branches))
 	root := m.git.panel.Snapshot().RepositoryRoot
 	owner, seq := m.workspaces.switchGen.Load(), m.git.repositoryGen
@@ -143,7 +151,7 @@ func (m *App) branchMenuItems(branches []gitrepo.BranchSummary, current string) 
 			Label: name, Detail: m.git.branchFavorites.detail(root, branch, ""), Active: disabled, Disabled: disabled,
 			Action: func() {
 				if owner == m.workspaces.switchGen.Load() && seq == m.git.repositoryGen && root == m.git.panel.Snapshot().RepositoryRoot {
-					m.startGitCheckout(branch)
+					choose(branch)
 				}
 			},
 		})

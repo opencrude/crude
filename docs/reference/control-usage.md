@@ -23,7 +23,7 @@ fill. The shared `ui.FormField` painter owns this rule for every consumer.
 | File/workspace picker filter | Native `ui.TextField` beside **Sort** and, in folder pickers, **New Folder**. The path and item count share the row above. Keep the word **Sort** when the current order does not fit. | same |
 | Report a bug | `ui.FormDialog` with stacked full-width editors, a gap between fields and a ruled, wrapping `ActionBar`. Fit the window to the form. Log consent starts off. | same |
 | Save File values | `ui.Form` with a bounded File name text box and compact `FieldSelect` Encoding dropdown, plus one right-aligned ruled ActionBar. The shared picker header supplies the Crude identity, purpose and short instruction. The dropdown opens over the browser without shifting rows; the parent supplies overlay room and the form owns paint and outside-click dismissal within it. `FieldState.Width` bounds spacious control boxes without a separate field dialect. Encoding settings use the same native field dialect. | same |
-| Document editor | `tui/editor/` PieceTable; main viewport `shelleditor` Host; gutter paints diagnostics then Git line edits (`+`/`~`); blame is status-bar + editor context menu, not a sidebar | Specialized `DocumentEditor` (kept) |
+| Document editor | `tui/editor/` PieceTable; main viewport `shelleditor` Host; gutter paints diagnostics then Git line edits (`+`/`~`); blame is in the header, the editor menu and an optional lane of the gutter, not a sidebar | Specialized `DocumentEditor` (kept) |
 
 ## Buttons
 
@@ -121,7 +121,7 @@ on the first row and look like a second selected row.
 | Command palette list | sectioned VirtualList |
 | File tree | `ui.Tree` via `shelltree` |
 | Activity lists (Workspaces / Agents / Remotes) | `ui.VirtualList` via `activitylist`. Resources may supply a secondary line; workspace paths sit under their names in theme-muted ink, with no blank separators. Keep the leading padding clear. The open destination uses an accent icon; other destination icons are muted. A plain or status-only row uses `TokenSet.ResourceLabel` instead. Keyboard focus uses bold type, not a stripe, underline or permanent fill. Command rows keep a theme-derived `ColorSubPaneBg` idle fill and share the sidebar focus/hover palette. The launcher's `ui.ProgressRule` sits beneath search, with loading motion on the Host clock and no loading-text row. Agents is an accordion of titled sections in the same list control: a header row (bold title, quiet rule, count, end chevron) above a body that scrolls on its own with its own `ScrollbarControl`. Rows and inline bodies start at the title's column; no column is reserved for a chevron. A row that folds a family ends its count badge with the same chevron, and the badge and chevron are one touch target before the detail column. Trees with nested levels (Files, Problems, Find in Files, Git changes, diff files) keep their leading tree disclosure, which marks the depth. The last open body takes the spare height, including inline forms. Collapsed headers stay above or below open bodies in order. Terminals and Git live in the workspace dock, never in the activity rail. |
-| Git change list | `gitpanel` grouped list with shared `RowCheckbox` controls for files and tri-state section headers. A shared checkbox `ToggleButton` selects all files eligible for staging; Stage N / Unstage N buttons act on the checked sets; without checks Stage all N takes every unstaged file, and Unstage does not show. Row buttons stage, unstage or discard the row under the pointer or the cursor. Every button at the right of a pane ends on one column (`actionEnd`): the status row, the message, the list toolbar and the rows, and the file and hunk headers of the diff. A blank column keeps them clear of the scrollbar, and they stay there without one. **Commit** is the only primary action. `gitdiff.PaintPath` shows a file as icon, name and quiet folder in every list of changes. Changes and the commit log share a `SplitDivider` when both fit. Click or Enter opens a main-area `gitdiff.Document` review (sticky headers, folded gaps, unified/split). |
+| Git change list | `gitpanel` grouped list with shared `RowCheckbox` controls for files and tri-state section headers. A shared checkbox `ToggleButton` selects all files eligible for staging; Stage N / Unstage N buttons act on the checked sets; without checks Stage all N takes every unstaged file, and Unstage does not show. Row buttons stage, unstage or discard the row under the pointer or the cursor. Every button at the right of a pane ends on one column (`actionEnd`): the status row, the message, the list toolbar and the rows, and the file and hunk headers of the diff. A blank column keeps them clear of the scrollbar, and they stay there without one. **Commit** is the only primary action. `gitdiff.PaintPath` shows a file as icon, name and quiet folder in every list of changes. The files and the commit half share a `SplitDivider` when both fit. Click or Enter opens a main-area `gitdiff.Document` review (sticky headers, folded gaps, unified/split). |
 | Git repositories | `gitpanel` uses a native `VirtualList` with a scrollbar. The exact worktree root identifies a row. The displayed repository is independent of browsing focus. The visible list refreshes from the workspace Git catalog without taking focus or selecting a repository. |
 | Message list | ✅ `chatprojection.Renderer` export; `shellchat` paints message-level `ui.VirtualList`; all rows native `PaintLine` (markdown/thinking bridged at render time via `BridgeAnsiLine`); main `ScrollbarControl` |
 | Context menu | `ui.ContextMenuState` in a WindowFrame with the shared List and ScrollbarControl. See [context menu hierarchy](#context-menu-hierarchy). |
@@ -157,6 +157,9 @@ The model list reveals the current choice unless the user has entered a filter.
 By default a menu reserves one measured mark column for all rows, including
 rows without a mark. A supplied `ContextMenuItem.Mark` replaces a leading check;
 `MarkTone` colors it for a state, such as a running or finished agent.
+Two columns separate the mark from the label, because a Nerd Font glyph is
+wider than its cell. Command icons are the menu icons of `tui/ui/icon_button.go`;
+give them to the frequent rows only, and none in plain mode.
 Keep account or resource names in `Label` and right-align values in `Detail`.
 For a file row, pass the real path in `ContextMenuItem.FilePath`. The same
 file icon and gap stay with the name in both the menu and ancestor search
@@ -334,6 +337,11 @@ text. Use `ListItem.FilePath`, `ContextMenuItem.FilePath`, `ui.FileLabels`
 or `TokenSet.PaintFileIcon`. Measure the whole glyph and its gap. Keep both
 out of the hit identity, search key and copied text. Omit both when disabled
 or when they would crowd out the name.
+
+Words in a dense document, such as the hunk actions of a diff, use
+`RowButton.Bare`: no brackets, muted ink, and the color of the action under the
+pointer. `RowButton.Current` gives the words at the reading position full ink.
+Every other button keeps its brackets.
 
 Compact header actions use `ui.IconButton`: native Button activation and
 focus, one hover fill (`ColorHover`), and the accessible label as the tooltip.

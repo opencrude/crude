@@ -28,12 +28,12 @@ func TestPatchFilesShowsAPatchUnderItsOwnNumbers(t *testing.T) {
 	host := ui.NewHost(theme.DefaultDark(), document)
 	host.Resize(acrossW, acrossH)
 	text := acrossText(host)
-	for _, want := range []string{"@@ −118,3 +120,4 @@", "118 120", "119     −", "121 +  first", "122 +  second", "120 123", "900     −", "903 +", "no newline at the end"} {
+	for _, want := range []string{"Lines 120–123", "Line 903", "118 120", "119     −", "121 +  first", "122 +  second", "120 123", "900     −", "903 +", "no newline at the end"} {
 		if !strings.Contains(strings.ReplaceAll(text, "  first", " first"), strings.ReplaceAll(want, "+  ", "+ ")) {
 			t.Fatalf("missing %q:\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, "unchanged") || strings.Contains(text, "[ Open ]") {
+	if strings.Contains(text, "unchanged") || strings.Contains(text, "Open") {
 		t.Fatalf("a patch has no hidden lines and no actions:\n%s", text)
 	}
 	if document.OpenRows() != document.rows.Len() {

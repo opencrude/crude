@@ -12,6 +12,7 @@ import (
 	"crude/internal/logger"
 	"crude/text/textdiff"
 	"crude/tui/screens/diffview"
+	"crude/tui/ui"
 )
 
 // ContextLines is how many unchanged lines surround each change.
@@ -49,6 +50,9 @@ type block struct {
 	oldBase, newBase int
 	lines            []line
 	pairs            []pair
+	// oldWords and newWords are the changed words of an edited line, by its
+	// one-based number. A line that is new as a whole has none.
+	oldWords, newWords map[int][]span
 }
 
 // File is one prepared file section. Construct with Prepare*; it is immutable.
@@ -434,16 +438,7 @@ func buildBlocks(hunks []textdiff.Hunk, beforeN, afterN int) []block {
 			for index := range hunk.NewLines {
 				b.lines = append(b.lines, line{kind: lineAdded, new: hunk.NewStart + index + 1})
 			}
-			for index := 0; index < max(len(hunk.OldLines), len(hunk.NewLines)); index++ {
-				p := pair{changed: true}
-				if index < len(hunk.OldLines) {
-					p.old = hunk.OldStart + index + 1
-				}
-				if index < len(hunk.NewLines) {
-					p.new = hunk.NewStart + index + 1
-				}
-				b.pairs = append(b.pairs, p)
-			}
+			b.pairHunk(hunk)
 			oldCursor += len(hunk.OldLines)
 			newCursor += len(hunk.NewLines)
 		}
@@ -453,6 +448,48 @@ func buildBlocks(hunks []textdiff.Hunk, beforeN, afterN int) []block {
 		start = end
 	}
 	return blocks
+}
+
+// pairHunk puts an edited line beside what it was, and the lines between two
+// edited ones side by side in order.
+func (b *block) pairHunk(hunk textdiff.Hunk) {
+	removed, added := make([]wordLine, len(hunk.OldLines)), make([]wordLine, len(hunk.NewLines))
+	if len(removed)*len(added) <= mateLimit {
+		for i, text := range hunk.OldLines {
+			removed[i] = newWordLine(text)
+		}
+		for i, text := range hunk.NewLines {
+			added[i] = newWordLine(text)
+		}
+	}
+	i, j := 0, 0
+	until := func(oldEnd, newEnd int) {
+		for i < oldEnd || j < newEnd {
+			p := pair{changed: true}
+			if i < oldEnd {
+				i++
+				p.old = hunk.OldStart + i
+			}
+			if j < newEnd {
+				j++
+				p.new = hunk.NewStart + j
+			}
+			b.pairs = append(b.pairs, p)
+		}
+	}
+	for from, to := range mates(removed, added) {
+		if to < 0 {
+			continue
+		}
+		until(from, to)
+		until(from+1, to+1)
+		inOld, inNew := changedWords(&removed[from], &added[to])
+		if b.oldWords == nil {
+			b.oldWords, b.newWords = make(map[int][]span), make(map[int][]span)
+		}
+		b.oldWords[hunk.OldStart+from+1], b.newWords[hunk.NewStart+to+1] = inOld, inNew
+	}
+	until(len(removed), len(added))
 }
 
 func byteSize(n int) string {
@@ -468,7 +505,7 @@ func byteSize(n int) string {
 // BranchIcon is the branch glyph shared by the Git panel, review and header.
 func BranchIcon(nerdFont bool) string {
 	if nerdFont {
-		return "\uf418" // nf-oct-git_branch
+		return ui.BranchIcon.Nerd
 	}
 	return "@"
 }

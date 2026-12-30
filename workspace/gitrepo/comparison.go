@@ -490,27 +490,33 @@ func (state *gitReviewState) indexCheckoutFile(ctx context.Context, rel string) 
 	if err != nil || found == nil {
 		return gitReviewFile{}, err
 	}
-	if found.Mode == filemode.Symlink || found.Mode == filemode.Submodule {
-		return state.blob(ctx, found.Hash, found.Mode)
+	return state.checkoutBlob(ctx, rel, found.Hash, found.Mode)
+}
+
+// checkoutBlob applies the same path conversion for index and revision
+// comparisons. Never expand an LFS pointer to read a difference.
+func (state *gitReviewState) checkoutBlob(ctx context.Context, rel string, hash plumbing.Hash, mode filemode.FileMode) (gitReviewFile, error) {
+	if mode == filemode.Symlink || mode == filemode.Submodule {
+		return state.blob(ctx, hash, mode)
 	}
-	blob, err := state.repo.BlobObject(found.Hash)
+	blob, err := state.repo.BlobObject(hash)
 	if err != nil {
 		return gitReviewFile{}, err
 	}
 	if blob.Size > gitComparisonLimit {
-		return gitReviewFile{mode: found.Mode, present: true, size: blob.Size, metadataOnly: true, object: found.Hash.String()}, nil
+		return gitReviewFile{mode: mode, present: true, size: blob.Size, metadataOnly: true, object: hash.String()}, nil
 	}
 	if blob.Size <= 1024 {
-		raw, err := state.blob(ctx, found.Hash, found.Mode)
+		raw, err := state.blob(ctx, hash, mode)
 		if err != nil || raw.lfs {
 			return raw, err
 		}
 	}
-	text, err := state.checkoutText(ctx, rel, found.Hash.String())
+	text, err := state.checkoutText(ctx, rel, hash.String())
 	if err != nil {
 		return gitReviewFile{}, err
 	}
-	return gitReviewFile{text: text, mode: found.Mode, present: true, object: found.Hash.String()}, ctx.Err()
+	return gitReviewFile{text: text, mode: mode, present: true, object: hash.String()}, ctx.Err()
 }
 
 func (state *gitReviewState) indexEntry(rel string) (*index.Entry, error) {

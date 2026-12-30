@@ -65,7 +65,8 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 		gutterBg = e.cellColor(e.th.Colors.Gutter)
 	}
 	gutterBlank := cell.NewCell(' ', gutterBg, gutterBg, 0)
-	sw := e.gutterWidth()
+	gutter := e.gutterGeometry()
+	sw := gutter.width
 	sbW := e.scrollbarColWidth()
 	textW := max(w-sw-sbW, 1)
 	bodyH := h
@@ -130,6 +131,10 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 	}
 	var searchIndices []int
 	carets := e.caretCells(ctx, sw, sbX, bodyH)
+	var blame blamePaint
+	if gutter.diagX > 0 {
+		blame = e.newBlamePaint()
+	}
 	for y := 0; y < bodyH; y++ {
 		bufY := y
 		if bufY >= h {
@@ -137,6 +142,9 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 		}
 
 		row := e.rowAt(e.scrollRow() + y)
+		if row.ghostRow > 0 || row.reviewRow > 0 {
+			blame.previous = ""
+		}
 		if row.ghostRow > 0 {
 			e.paintGhostRow(buf, bufY, sw, sbX, row, gutterBlank, blankCell, bgColor)
 			continue
@@ -179,7 +187,6 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 			ri++
 		}
 
-		gutter := e.gutterGeometry()
 		lineExists := lineIdx >= 0 && lineIdx < e.buf.LineCount()
 		numStr := ""
 		if lineExists && row.index == 0 {
@@ -202,7 +209,16 @@ func (e *Editor) Render(surf *surface.Surface, ctx ui.PaintContext) {
 			gitKind = 0
 		}
 
-		for x := range sbX {
+		bgColor, blankCell := bgColor, blankCell
+		if gutter.diagX > 0 {
+			e.paintBlame(buf, bufY, gutter.diagX, lineIdx, &blame, gutterBg)
+			if blame.previous != "" && blame.previous == blame.hover {
+				bgColor = bgColor.Blend(e.tokens.Color(ui.ColorAccent), blameTint)
+				blankCell = cell.BlankCell(bgColor)
+				buf.FillRect(surface.Rect{X: sw, Y: bufY, W: textW, H: 1}, blankCell)
+			}
+		}
+		for x := max(0, gutter.diagX); x < sbX; x++ {
 			if x == gutter.diagX {
 				// Diagnostic icon column.
 				if lineSev > 0 {
@@ -549,9 +565,10 @@ func (e *Editor) gutterGeometry() gutterGeometry {
 			diagWidth = max(diagWidth, rendering.VisibleWidth(ui.DiagnosticGlyph(sev, true)))
 		}
 	}
-	numberX := diagWidth + 1
+	blameW := e.blameWidth()
+	numberX := blameW + diagWidth + 1
 	railX := numberX + digits + 1
-	return gutterGeometry{diagX: 0, foldX: numberX - 1, numberX: numberX, numberW: digits, railX: railX, gapX: railX + 1, width: railX + 2}
+	return gutterGeometry{diagX: blameW, foldX: numberX - 1, numberX: numberX, numberW: digits, railX: railX, gapX: railX + 1, width: railX + 2}
 }
 
 // GutterWidth is the painted left chrome width in columns.

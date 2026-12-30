@@ -29,7 +29,7 @@ type GitMergeOptions interface {
 	MergeWithStrategy(context.Context, string, gitrepo.PullStrategy) (gitrepo.SyncResult, error)
 }
 
-// GitRevisionFiles reads historical file comparisons without a checkout.
+// GitRevisionFiles compares a pinned revision with a commit or the saved file without switching branches.
 type GitRevisionFiles interface {
 	CompareRevisionFile(context.Context, gitrepo.RevisionFile) (gitrepo.Comparison, error)
 }

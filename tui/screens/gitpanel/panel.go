@@ -101,10 +101,10 @@ const (
 	actionUnstageChecked = "gitpanel.unstage-checked"
 )
 
-// Mode is a destination. Changes and History share a tab when both fit.
+// Mode is a tab of the panel.
 type Mode string
 
-// Git destinations also serve as the compact tabs and keyboard focus targets.
+// The tabs, in order.
 const (
 	ModeChanges      Mode = "changes"
 	ModeHistory      Mode = "history"
@@ -122,11 +122,18 @@ type CommitRequest struct {
 	Paths   []string
 	Stage   []string
 	Changes []gitrepo.Change
+	// Amend replaces the commit Head instead of adding one after it.
+	Amend bool
+	Head  string
 }
 
 const (
+	// minChangesWidth keeps the names of the files beside the commit half.
 	minChangesWidth = 46
-	minHistoryWidth = 40
+	// A log of minWideHistory columns has its search and the branch on one
+	// row, with historySearchWidth columns for the search and its filters.
+	minWideHistory     = 110
+	historySearchWidth = 52
 )
 
 // Panel is the Git dock destination.
@@ -143,6 +150,11 @@ type Panel struct {
 	message          *ui.TextArea
 	messageBox       *messageBox
 	commit           *ui.Button
+	commitPush       *ui.Button
+	amend            *ui.ToggleButton
+	amendHead        string // the commit that Commit replaces, or empty
+	amendDraft       string // the draft that waits for the end of the amend
+	recent, options  *ui.Button
 	selectAll        *ui.ToggleButton
 	stageSelected    *ui.Button
 	unstageSelected  *ui.Button
@@ -198,13 +210,12 @@ type Panel struct {
 	remoteErr        string
 	statusStale      bool
 	dockHeaderInset  int
-	wide             bool
+	wide             bool           // the commit half fits beside the files
 	sideWidth        int            // space for the branch and form on a sideways phone
 	formScroll       ui.ScrollModel // whole controls, when the keyboard leaves only one or two
 	formBar          *ui.ScrollbarControl
 	formWheel        ui.WheelRest
 	statusRow        ui.Rect
-	historyScope     ui.Rect // the open repository, when Changes covers several
 	selectionRow     ui.Rect
 	staleRow         ui.Rect
 	stagedNote       ui.Rect // names the state in a list toolbar with no choices
@@ -226,6 +237,7 @@ func New(th *theme.Theme) *Panel {
 	panel.messageBox = &messageBox{Base: ui.NewBase(MessageID), area: panel.message, owner: panel}
 	panel.commit = ui.NewButton(CommitID, "Commit", ActionCommit)
 	panel.commit.SetWheelTarget(ScreenID)
+	panel.newCommitActions()
 	panel.formScroll.SetStep(ui.PhoneTargetRows)
 	panel.formBar = ui.NewScrollbarControl(ui.NewID(MessageID, "scrollbar"), &panel.formScroll, tokens)
 	panel.commit.SetVariant(ui.VariantPrimary)
@@ -269,9 +281,9 @@ func New(th *theme.Theme) *Panel {
 	}
 	panel.writingRule = ui.NewProgressRule(WritingID, tokens)
 	panel.split = ui.NewSplitModel(ui.Horizontal)
-	panel.split.SetMinSizes(minChangesWidth, minHistoryWidth)
+	panel.split.SetMinSizes(minChangesWidth, minCommitWidth)
+	panel.split.SetFraction(1 - commitShare)
 	panel.split.SetProportionalResize(true)
-	panel.split.SetCollapsible(true)
 	panel.splitter = ui.NewSplitDivider(DividerID, panel.split)
 	panel.splitter.SetColorRole(ui.ColorBorder)
 	panel.splitter.SetFill(true)
@@ -339,6 +351,7 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 	panel.commit.SetTokens(tokens)
 	panel.commit.SetSurfaceBackground(tokens.Color(ui.ColorBg))
 	panel.selectAll.SetTokens(tokens)
+	panel.amend.SetTokens(tokens)
 	for _, button := range panel.secondaryButtons() {
 		button.SetWheelTarget(ScreenID)
 		button.SetTokens(tokens)
@@ -356,7 +369,7 @@ func (panel *Panel) SetTokens(tokens *ui.TokenSet) {
 }
 
 func (panel *Panel) secondaryButtons() []*ui.Button {
-	return []*ui.Button{panel.scope, panel.repos.open, panel.repos.actions, panel.logFilters, panel.reviewAll, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.stageSelected, panel.unstageSelected}
+	return []*ui.Button{panel.scope, panel.repos.open, panel.repos.actions, panel.logFilters, panel.reviewAll, panel.commitPush, panel.recent, panel.options, panel.generate, panel.edit, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.stageSelected, panel.unstageSelected}
 }
 
 // statusButtons are the controls on the repository status row: conflict
@@ -424,65 +437,27 @@ func (panel *Panel) SetTheme(th *theme.Theme) {
 
 func (panel *Panel) Mode() Mode { return panel.mode }
 
-func (panel *Panel) overview() bool { return panel.mode == ModeChanges || panel.mode == ModeHistory }
+// ChangesVisible reports whether the Changes tab is open.
+func (panel *Panel) ChangesVisible() bool { return panel.mode == ModeChanges }
 
-// ChangesVisible reports whether the change list is part of the current view.
-func (panel *Panel) ChangesVisible() bool {
-	if panel.wide && panel.overview() {
-		return panel.split.Collapsed() != ui.SplitFirst
-	}
-	return panel.mode == ModeChanges
-}
-
-// HistoryVisible includes the log beside Changes, regardless of keyboard focus.
-func (panel *Panel) HistoryVisible() bool {
-	if panel.wide && panel.overview() {
-		return panel.split.Collapsed() != ui.SplitSecond
-	}
-	return panel.mode == ModeHistory
-}
-
-// HistoryFocused distinguishes shortcuts on the log from those on the change list.
-func (panel *Panel) HistoryFocused() bool {
-	if !panel.HistoryVisible() {
-		return false
-	}
-	if !panel.ChangesVisible() {
-		return true
-	}
-	if panel.focusedID == nil {
-		return panel.mode == ModeHistory
-	}
-	switch panel.focusedID() {
-	case HistoryID, HistorySearchID, HistoryFiltersID:
-		return true
-	case TabsID, ScreenID, "":
-		return panel.mode == ModeHistory
-	}
-	return false
-}
+// HistoryVisible reports whether the History tab is open.
+func (panel *Panel) HistoryVisible() bool { return panel.mode == ModeHistory }
 
 func (panel *Panel) SetMode(mode Mode) {
 	if slices.Contains(modes, mode) {
 		panel.mode = mode
 		panel.formScroll.ScrollTo(0)
-		hidden := panel.split.Collapsed()
-		if mode == ModeChanges && hidden == ui.SplitFirst || mode == ModeHistory && hidden == ui.SplitSecond {
-			panel.split.ToggleCollapsed(hidden)
-		}
 		panel.syncTabs()
 	}
 }
 
 // PreferredFocus is where keyboard focus lands when the dock opens the panel.
 func (panel *Panel) PreferredFocus() ui.ComponentID {
-	if panel.overview() {
-		if !panel.ChangesVisible() || panel.mode == ModeHistory && panel.HistoryVisible() {
-			return HistoryID
-		}
-		return panel.ChangeListID()
-	}
 	switch panel.mode {
+	case ModeChanges:
+		return panel.ChangeListID()
+	case ModeHistory:
+		return HistoryID
 	case ModeBranches:
 		return BranchesID
 	case ModeRepositories:
@@ -522,6 +497,9 @@ func (panel *Panel) SetSnapshot(snapshot gitrepo.Snapshot) {
 	}
 	changed := !panel.haveSnapshot || !gitrepo.SameSnapshot(panel.snapshot, snapshot)
 	panel.snapshot, panel.haveSnapshot = snapshot, true
+	if panel.Amending() && panel.amendHead != snapshot.Head {
+		panel.EndAmend() // the commit was replaced, or the branch moved
+	}
 	panel.trackingTip = snapshot.TrackingTip()
 	if changed {
 		panel.repos.current = RepositoryStateOf(snapshot)
@@ -730,19 +708,12 @@ func (panel *Panel) syncTabs() {
 	}
 	// A narrow strip drops the counts before it shortens a name; a phone's
 	// tab bar shows the change count on Changes.
-	active := panel.mode
-	items := []ui.TabItem{{ID: string(ModeChanges), Label: label, CompactLabel: "Changes"}}
-	if panel.wide {
-		items[0].Label += " & History"
-		items[0].CompactLabel = "Changes & History"
-		if active == ModeHistory {
-			active = ModeChanges
-		}
-	} else {
-		items = append(items, ui.TabItem{ID: string(ModeHistory), Label: "History"})
-	}
-	items = append(items, ui.TabItem{ID: string(ModeBranches), Label: "Branches"}, ui.TabItem{ID: string(ModeRepositories), Label: repositories, CompactLabel: "Repositories"})
-	panel.tabs.SetItems(items, string(active))
+	panel.tabs.SetItems([]ui.TabItem{
+		{ID: string(ModeChanges), Label: label, CompactLabel: "Changes"},
+		{ID: string(ModeHistory), Label: "History"},
+		{ID: string(ModeBranches), Label: "Branches"},
+		{ID: string(ModeRepositories), Label: repositories, CompactLabel: "Repositories"},
+	}, string(panel.mode))
 }
 
 func (panel *Panel) sync() {
@@ -908,6 +879,9 @@ func (panel *Panel) commitLabels() (full, short string) {
 		}
 		return full, short
 	}
+	if panel.Amending() {
+		return panel.amendLabels()
+	}
 	changes := panel.changeCount()
 	if changes == 0 {
 		return "Commit", "Commit"
@@ -934,7 +908,11 @@ func (panel *Panel) commitLabels() (full, short string) {
 // layoutCommitLabel shows the full label if the row holds it beside rest, else
 // the short one, so that a long label never hides the button after it.
 func (panel *Panel) layoutCommitLabel(width, rest int, buttonWidth func(string) int) {
-	for _, label := range []string{panel.commitLabel, panel.commitShort, "Commit"} {
+	verb := "Commit"
+	if panel.Amending() {
+		verb = "Amend"
+	}
+	for _, label := range []string{panel.commitLabel, panel.commitShort, verb} {
 		panel.commit.SetLabel(label)
 		if buttonWidth(label)+rest <= width {
 			return
@@ -945,6 +923,7 @@ func (panel *Panel) layoutCommitLabel(width, rest int, buttonWidth func(string) 
 // syncMessage follows the text of the message. Typing changes nothing else.
 func (panel *Panel) syncMessage() {
 	panel.commit.SetDisabled(!panel.hasCommit())
+	panel.commitPush.SetDisabled(!panel.hasCommit() || panel.Amending() || panel.remoteBusy != "" || panel.snapshot.Detached || len(panel.snapshot.Remotes) == 0)
 	panel.messageMissing = panel.messageMissing && !panel.hasMessage()
 }
 
@@ -969,6 +948,10 @@ func (panel *Panel) syncCommit() {
 		panel.generate.SetDisabled(changes == 0 || panel.busy != "" || panel.hasConflicts())
 	}
 	panel.edit.SetDisabled(panel.writing || panel.busy != "")
+	panel.amend.SetChecked(panel.Amending())
+	panel.amend.SetDisabled(panel.writing || panel.busy != "" || panel.loading && !panel.Amending())
+	panel.recent.SetDisabled(panel.writing || panel.busy != "")
+	panel.options.SetDisabled(panel.writing || panel.busy != "")
 	panel.syncStatusButtons()
 	panel.syncSelection()
 }
@@ -1089,7 +1072,7 @@ func (panel *Panel) hasCommit() bool {
 	if panel.allChanges {
 		return panel.allList.stagedFiles > 0 && !panel.loading && panel.remoteBusy == ""
 	}
-	return panel.changeCount() > 0 && !panel.hasConflicts()
+	return (panel.changeCount() > 0 || panel.Amending()) && !panel.hasConflicts()
 }
 
 // askForMessage goes to the empty message instead of a press without effect.
@@ -1120,6 +1103,7 @@ func (panel *Panel) commitRequest() (CommitRequest, bool) {
 	}
 	request := CommitRequest{Message: panel.message.Value(), Paths: panel.CommitPaths(), Changes: panel.changesToStage()}
 	request.Stage = changePaths(request.Changes)
+	request.Amend, request.Head = panel.Amending(), panel.snapshot.Head
 	return request, true
 }
 
@@ -1146,8 +1130,8 @@ func (panel *Panel) changesToStage() []gitrepo.Change {
 	if panel.list.stageChecked() {
 		return panel.list.checkedChanges(sectionChanges, sectionUntracked)
 	}
-	if panel.stagedCount() > 0 {
-		return nil
+	if panel.stagedCount() > 0 || panel.Amending() {
+		return nil // an amend can change the message alone
 	}
 	return panel.list.changes()
 }
@@ -1222,8 +1206,10 @@ func (panel *Panel) Children() []ui.Component {
 		add(button)
 	}
 	switch panel.mode {
-	case ModeChanges, ModeHistory:
-		add(panel.messageBox, panel.writingRule, panel.commit, panel.generate, panel.edit, panel.reviewAll, panel.selectAll, panel.stageSelected, panel.unstageSelected, panel.list, panel.allList, panel.splitter, panel.logSearch, panel.logFilters, panel.historyBox, panel.historyBar)
+	case ModeChanges:
+		add(panel.amend, panel.messageBox, panel.writingRule, panel.commit, panel.commitPush, panel.generate, panel.edit, panel.recent, panel.options, panel.reviewAll, panel.selectAll, panel.stageSelected, panel.unstageSelected, panel.list, panel.allList, panel.splitter)
+	case ModeHistory:
+		add(panel.logSearch, panel.logFilters, panel.historyBox, panel.historyBar)
 	case ModeBranches:
 		add(panel.branchesBox)
 	case ModeRepositories:
@@ -1340,22 +1326,11 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			component.Layout(ctx, ui.Rect{})
 		}
 	}
-	hide(panel.writingRule, panel.commit, panel.generate, panel.edit, panel.reviewAll, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.splitter, panel.branchesBox)
+	hide(panel.writingRule, panel.commit, panel.commitPush, panel.recent, panel.options, panel.amend, panel.generate, panel.edit, panel.reviewAll, panel.fetch, panel.pull, panel.push, panel.stop, panel.resolve, panel.abort, panel.complete, panel.splitter, panel.branchesBox)
 	hide(panel.scope, panel.logSearch, panel.logFilters)
 	hide(panel.selectAll, panel.stageSelected, panel.unstageSelected)
 	top := min(ui.StripHeight, height)
-	wide := !ctx.Phone() && width >= minChangesWidth+panel.split.DividerSize()+minHistoryWidth && height-top >= 4
-	if panel.wide != wide {
-		if !wide && panel.wide && panel.overview() {
-			if panel.HistoryFocused() {
-				panel.mode = ModeHistory
-			} else {
-				panel.mode = ModeChanges
-			}
-		}
-		panel.wide = wide
-		panel.syncTabs()
-	}
+	panel.wide = !ctx.Phone() && width >= minChangesWidth+panel.split.DividerSize()+minCommitWidth && height-top >= 4
 	if !panel.ChangesVisible() || !panel.allChanges {
 		hide(panel.allList)
 	}
@@ -1374,7 +1349,8 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	panel.tabs.SetRuleBleed(ctx.DockRule(width))
 	panel.tabs.Layout(ctx, ui.Rect{W: max(0, width-panel.dockHeaderInset), H: min(ui.StripHeight, height)})
 	bodyH := max(0, height-top)
-	panel.staleRow, panel.stagedNote, panel.historyScope = ui.Rect{}, ui.Rect{}, ui.Rect{}
+	panel.staleRow, panel.stagedNote = ui.Rect{}, ui.Rect{}
+	panel.messageBox.roomy = false
 	if panel.statusStale && bodyH > 0 && (!panel.ChangesVisible() || !panel.allChanges) {
 		panel.staleRow = ui.Rect{X: 1, Y: top, W: max(0, width-2), H: 1}
 		top++
@@ -1402,17 +1378,21 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	}
 	ui.SyncScrollModel(&panel.formScroll, controls, slots, offset)
 	panel.formBar.LayoutRightIf(ctx, ui.Rect{Y: top, W: panel.sideWidth, H: bodyH}, 0, panel.formScroll.MaxOffset() > 0)
-	right := ui.Rect{}
-	if panel.wide && panel.overview() {
-		var left ui.Rect
-		left, right = panel.splitter.LayoutSplit(ctx, ui.Rect{X: contentX, Y: top, W: width, H: bodyH})
-		leftW = left.W
-		if left.Empty() {
-			contentX, leftW = right.X, right.W
-		}
+	// Row one of the body is the repository status line in every mode. Beside
+	// the files it leads the commit half.
+	status, pane := ui.Rect{X: contentX, W: leftW}, ui.Rect{}
+	if panel.commitPane() {
+		var files ui.Rect
+		files, pane = panel.splitter.LayoutSplit(ctx, ui.Rect{X: contentX, Y: top, W: width, H: bodyH})
+		leftW, status = files.W, pane
 	}
-	// Row one of the body is the repository status line in every mode.
-	panel.statusRow = ui.Rect{X: contentX + 1, Y: top, W: max(0, actionEnd(leftW)-1), H: min(1, bodyH)}
+	historyRow := panel.HistoryVisible() && !ctx.Phone() && width >= minWideHistory
+	if historyRow {
+		// The search and the branch share the first row of a wide log.
+		status.X += historySearchWidth
+		status.W -= historySearchWidth
+	}
+	panel.statusRow = ui.Rect{X: status.X + 1, Y: top, W: max(0, actionEnd(status.W)-1), H: min(1, bodyH)}
 	formTop := top - panel.formScroll.Offset()*ui.PhoneTargetRows
 	buttonsY, buttonH, statusRows := top, 1, panel.statusRow.H
 	if ctx.Phone() && !side {
@@ -1434,10 +1414,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			panel.statusRow = ui.Rect{}
 		}
 	}
-	panel.selectionRow = ui.Rect{}
-	if !panel.ChangesVisible() || !panel.HistoryVisible() {
-		panel.selectionRow, panel.statusRow = panel.selectionHeader().Split(panel.statusRow, 12)
-	}
+	panel.selectionRow, panel.statusRow = panel.selectionHeader().Split(panel.statusRow, 12)
 	if panel.statusRow.H > 0 {
 		// Status buttons sit at the right end of the row; the identity text
 		// keeps at least a short branch name, so a narrow panel drops buttons
@@ -1452,8 +1429,8 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 				minText = max(minText, 16)
 			}
 		}
-		if panel.remoteErr != "" {
-			minText = max(minText, rendering.VisibleWidth(ui.ErrorIcon.ForFont(panel.tokens.NerdFont())+" "+firstStatusSentence(panel.remoteErr)))
+		if problem, _ := panel.statusProblem(); problem != "" {
+			minText = max(minText, rendering.VisibleWidth(wholeSentences(problem, 0)))
 		}
 		buttons := panel.statusButtons()
 		// Reserve the scope switch first, even if a long sync error needs space.
@@ -1506,6 +1483,10 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		// Blank rows set the branch, the commit and the files apart. They go
 		// first when the panel is short.
 		spare := bodyH - 9 - selectionRows
+		if panel.commitPane() {
+			panel.layoutCommitPane(ctx, pane)
+			y, spare = top, 0
+		}
 		if !ctx.Phone() && spare >= 5 {
 			y++
 		}
@@ -1513,7 +1494,9 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		if panel.allChanges {
 			minimum = 4 + selectionRows // status, message, commit and one change
 		}
-		if !side && ctx.Phone() && bodyH >= minimum+6 && width > 12 {
+		if panel.commitPane() {
+			// layoutCommitPane placed the form beside the files.
+		} else if !side && ctx.Phone() && bodyH >= minimum+6 && width > 12 {
 			y = panel.layoutPhoneCommit(ctx, 0, y, width)
 		} else if !side && bodyH >= minimum && inner.W > 0 {
 			// Leave room for the status, actions and at least three list
@@ -1585,18 +1568,10 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		}
 	}
 	if panel.HistoryVisible() {
-		area := ui.Rect{X: contentX, Y: y, W: leftW, H: max(0, height-y)}
-		if panel.ChangesVisible() {
-			area = right
-			// Grouped Changes covers every repository. The log still belongs
-			// to exactly one. Keep that identity visible during search.
-			if panel.allChanges && panel.snapshot.RepositoryRoot != "" && area.H >= 3 {
-				panel.historyScope = ui.Rect{X: area.X + 1, Y: area.Y, W: area.W - 2, H: 1}
-				area.Y++
-				area.H--
-			}
+		if historyRow {
+			y = top
 		}
-		panel.layoutHistory(ctx, area, search)
+		panel.layoutHistory(ctx, ui.Rect{X: contentX, Y: y, W: leftW, H: max(0, height-y)}, search)
 	}
 }
 
@@ -1610,19 +1585,19 @@ func (panel *Panel) layoutHistory(ctx ui.LayoutContext, area, search ui.Rect) {
 		ui.LayoutSearchRow(ctx, ui.Rect{Y: y + 1, W: leftW, H: ui.PhoneTargetRows}, panel.logSearch, panel.logFilters)
 		y += 1 + ui.PhoneTargetRows
 	} else if height-y >= 2 && listW >= 8 {
-		searchW := max(0, actionEnd(leftW)-1)
+		end := actionEnd(leftW)
+		if leftW >= minWideHistory {
+			end = historySearchWidth - 2
+		}
+		searchW := max(0, end-1)
 		// Leave room for the count without resizing the search field.
 		ownW := panel.logFilters.Measure(ctx, ui.Loose(listW, 1)).W
 		filterW := min(listW, max(ui.ButtonWidth("Y 8"), ownW))
 		if searchW-filterW >= 15 {
 			searchW -= filterW + 1
-			panel.logFilters.Layout(ctx, ui.Rect{X: contentX + actionEnd(leftW) - ownW, Y: y, W: ownW, H: 1})
+			panel.logFilters.Layout(ctx, ui.Rect{X: contentX + end - ownW, Y: y, W: ownW, H: 1})
 		}
-		row := ui.Rect{X: contentX + 1, Y: y, W: searchW, H: 1}
-		if panel.ChangesVisible() {
-			panel.selectionRow, row = panel.selectionHeader().Split(row, 12)
-		}
-		panel.logSearch.Layout(ctx, row)
+		panel.logSearch.Layout(ctx, ui.Rect{X: contentX + 1, Y: y, W: searchW, H: 1})
 		y++
 	}
 	listH := max(0, height-y)
@@ -1664,16 +1639,6 @@ func (panel *Panel) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.
 	}
 	panel.selectionHeader().Paint(buf, x, y, panel.selectionRow, tokens)
 	panel.paintStatus(buf, x, y)
-	if row := panel.historyScope; !row.Empty() {
-		label := panel.repos.label(panel.snapshot.RepositoryRoot)
-		if label == "" {
-			label = repositoryLabel(panel.snapshot.RepositoryRoot)
-		}
-		if panel.snapshot.Branch != "" {
-			label += "  ·  " + panel.snapshot.Branch
-		}
-		buf.WriteString(x+row.X, y+row.Y, rendering.TruncateVisual(label, row.W, "…"), tokens.Color(ui.ColorFg), bg, cell.AttrBold)
-	}
 }
 
 func trackingCounts(s gitrepo.Snapshot) (ahead, behind string) {
@@ -1713,40 +1678,18 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 		write(text, role, 0)
 		return true
 	}
-	if panel.errText != "" {
-		write(ui.ErrorIcon.ForFont(panel.tokens.NerdFont())+" "+panel.errText, ui.ColorError, 0)
-		return
-	}
-	if panel.remoteErr != "" {
-		// A cut sentence reads as broken text: show the whole failure when
-		// it fits, else its first sentence. The notification has the rest.
-		text := ui.ErrorIcon.ForFont(panel.tokens.NerdFont()) + " " + panel.remoteErr
-		if rendering.VisibleWidth(text) > end-col {
-			text = ui.ErrorIcon.ForFont(panel.tokens.NerdFont()) + " " + firstStatusSentence(panel.remoteErr)
-		}
-		write(text, ui.ColorError, 0)
-		return
-	}
-	if panel.ChangesVisible() && panel.messageMissing {
-		write(ui.WarningIcon.ForFont(panel.tokens.NerdFont())+" Write a commit message first", ui.ColorWarning, 0)
+	if problem, role := panel.statusProblem(); problem != "" {
+		write(wholeSentences(problem, end-col), role, 0)
 		return
 	}
 	if panel.ChangesVisible() && panel.allChanges {
 		write(panel.allChangesStatus, ui.ColorMuted, 0)
 		return
 	}
-	if panel.ChangesVisible() && panel.prepareError != "" {
-		write(ui.ErrorIcon.ForFont(panel.tokens.NerdFont())+" "+panel.prepareError, ui.ColorError, 0)
-		return
-	}
-	if panel.HistoryVisible() && panel.logError != nil && len(panel.logEntries) > 0 {
-		write("Could not load older commits. Scroll down to retry.", ui.ColorWarning, 0)
-		return
-	}
 	branch := panel.snapshot.Branch
 	ahead, behind := trackingCounts(panel.snapshot)
 	var tracking string
-	if panel.HistoryVisible() && !panel.statusStale && panel.snapshot.Head != "" {
+	if (panel.HistoryVisible() || panel.commitPane()) && !panel.statusStale && panel.snapshot.Head != "" {
 		switch {
 		case panel.snapshot.Detached:
 			tracking = "Detached"
@@ -1822,9 +1765,34 @@ func (panel *Panel) paintStatus(buf *surface.CellBuffer, x, y int) {
 	}
 }
 
-func firstStatusSentence(text string) string {
-	if first, _, ok := strings.Cut(text, ". "); ok {
-		return first + "."
+// statusProblem is what needs the person before the branch does. It takes the
+// room of the buttons beside it.
+func (panel *Panel) statusProblem() (string, ui.SemanticColor) {
+	failed := ui.ErrorIcon.ForFont(panel.tokens.NerdFont()) + " "
+	switch changes := panel.ChangesVisible(); {
+	case panel.errText != "":
+		return failed + panel.errText, ui.ColorError
+	case panel.remoteErr != "":
+		return failed + panel.remoteErr, ui.ColorError
+	case changes && panel.messageMissing:
+		return ui.WarningIcon.ForFont(panel.tokens.NerdFont()) + " Write a commit message first", ui.ColorWarning
+	case changes && !panel.allChanges && panel.prepareError != "":
+		return failed + panel.prepareError, ui.ColorError
+	case panel.HistoryVisible() && panel.logError != nil && len(panel.logEntries) > 0:
+		return "Could not load older commits. Scroll down to retry.", ui.ColorWarning
+	}
+	return "", ui.ColorFg
+}
+
+// wholeSentences keeps the sentences that fit in width, and always the first
+// one: a cut sentence reads as broken text. The notification has the rest.
+func wholeSentences(text string, width int) string {
+	for rendering.VisibleWidth(text) > width {
+		end := strings.LastIndex(text[:len(text)-1], ". ")
+		if end < 0 {
+			break
+		}
+		text = text[:end+1]
 	}
 	return text
 }
@@ -1856,7 +1824,7 @@ func (panel *Panel) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	}
 	switch evt.Key.String() {
 	case "alt+a":
-		if panel.ChangesVisible() && !panel.HistoryFocused() && (panel.allChanges || len(panel.repos.rows) > 1) {
+		if panel.ChangesVisible() && (panel.allChanges || len(panel.repos.rows) > 1) {
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionToggleChangesScope}}
 		}
 		if panel.mode == ModeRepositories {
@@ -1865,7 +1833,7 @@ func (panel *Panel) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 		fallthrough
 	case "shift+f10":
-		if panel.HistoryFocused() {
+		if panel.HistoryVisible() {
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionLogCommitActions}}
 		}
 	case "alt+f":
@@ -1887,21 +1855,6 @@ func (panel *Panel) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		}
 	case "ctrl+r":
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionRefresh}}
-	case "[", "]":
-		// Hide or restore Changes ([) or History (]).
-		if panel.wide && panel.overview() {
-			side := ui.SplitFirst
-			if evt.Key.String() == "]" {
-				side = ui.SplitSecond
-			}
-			panel.split.ToggleCollapsed(side)
-			if panel.split.Collapsed() == ui.SplitFirst {
-				panel.focusID(HistoryID)
-			} else if panel.split.Collapsed() == ui.SplitSecond {
-				panel.focusID(panel.PreferredFocus())
-			}
-			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
-		}
 	case "tab":
 		panel.cycleFocus(1)
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
@@ -1937,8 +1890,16 @@ func (panel *Panel) cycleFocus(direction int) {
 	}
 	add(panel.tabs)
 	switch panel.mode {
-	case ModeChanges, ModeHistory:
-		add(panel.scope, panel.messageBox, panel.commit, panel.generate, panel.edit, panel.selectAll, panel.stageSelected, panel.unstageSelected, panel.reviewAll, panel.list, panel.allList, panel.logSearch, panel.logFilters, panel.historyBox)
+	case ModeChanges:
+		form := []ui.Component{panel.scope, panel.amend, panel.messageBox, panel.commit, panel.commitPush, panel.generate, panel.edit, panel.recent, panel.options}
+		files := []ui.Component{panel.selectAll, panel.stageSelected, panel.unstageSelected, panel.reviewAll, panel.list, panel.allList}
+		if panel.commitPane() {
+			form, files = files, form // the files stand first
+		}
+		add(form...)
+		add(files...)
+	case ModeHistory:
+		add(panel.logSearch, panel.logFilters, panel.historyBox)
 	case ModeRepositories:
 		order = panel.repos.appendFocusOrder(order)
 	default:
@@ -2092,6 +2053,20 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 		panel.busy = "Committing"
 		panel.syncCommit()
 		result.Action = &ui.Action{ID: ActionCommit, Payload: request}
+		return result
+	case ActionAmend:
+		if panel.Amending() {
+			panel.EndAmend()
+			return result
+		}
+		panel.syncCommit() // the check mark waits for the message
+		result.Action = &ui.Action{ID: ActionAmend}
+		return result
+	case ActionCommitPush:
+		if !panel.canCommit() {
+			return panel.askForMessage(result)
+		}
+		result.Action = &ui.Action{ID: ActionCommitPush}
 		return result
 	case ActionReview:
 		key, _ := action.Payload.(string)

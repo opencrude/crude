@@ -41,7 +41,7 @@ var paletteCategories = []string{"Editor", "Session", "File", "View", "Git", "Ap
 var paletteEditorCommands = []string{
 	"file.save", "edit.find", "edit.replace", "edit.gotoLine", "edit.format", "edit.formatProject",
 	"lsp.definition", "lsp.typeDefinition", "lsp.implementation", "lsp.references", "lsp.codeActions",
-	"ai.ask", "ai.suggest", "plan.addComment", "plan.nextComment", "plan.previousComment", "edit.actions",
+	"ai.ask", "ai.suggest", "plan.addComment", "plan.nextComment", "plan.previousComment", "edit.blame", "edit.actions",
 }
 
 // paletteRecentCategory heads the commands this window ran last.
@@ -293,6 +293,8 @@ func (m *App) paletteEditorCommandAvailable(id string) bool {
 		return false
 	}
 	switch id {
+	case "edit.blame":
+		return m.editorHasGit(ed)
 	case "edit.find", "edit.gotoLine", "edit.actions":
 		return true
 	case "edit.formatProject":
@@ -552,6 +554,11 @@ func (m *App) toggleCommandPalette() (tea.Model, tea.Cmd) {
 		return m.executePaletteCommand(cmdID)
 	}, m.actionRegistry)
 	for i, entry := range model.items {
+		if entry.ID == "edit.blame" {
+			if ed := m.paletteEditor(); ed != nil && ed.BlameShown() {
+				model.items[i].Label = "Hide Git Blame"
+			}
+		}
 		if entry.ID == "voice.talk" {
 			if node := m.ws.AgentMgr().Node(m.activeAgentTabID()); node != nil {
 				model.items[i].Label = "Talk with " + m.agentName(node)

@@ -52,7 +52,7 @@ func TestCommitTakesOnlyTheChosenFiles(t *testing.T) {
 			}
 			shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://127.0.0.1:1"), root)
 			app := shell.app
-			app.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
+			app.Update(tea.WindowSizeMsg{Width: 200, Height: 40})
 			remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return len(app.git.panel.Snapshot().Changes) == 4 })
 			runAppCommand(t, app, app.openGitPanel(gitpanel.ModeChanges))
 			for _, path := range c.check {

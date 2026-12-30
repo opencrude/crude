@@ -1059,6 +1059,26 @@ These limits are not evidence of VS Code or JetBrains parity.
   independent stable lanes. A new file or a complete multiline rewrite has no
   full-height rail. Its blame, hunk inspection and navigation remain available.
   Git conflicts and deletion edges still show. Stale async hunks never attach to new revisions.
+- **Git → Annotate with blame** and **Annotate with Git Blame** in the
+  Command Palette use the same per-view switch. Linked views share the Git
+  annotation but not the switch. The left lane (`tui/editor/blame.go`) is slim
+  on purpose: a name of at most ten columns and a `ui.ShortAge` such as `3d`,
+  `7mo` or `2y`. Never put a date in it. A label stands on the first visible
+  row of each commit block, in muted ink; the commit of the caret line has
+  full ink. A quiet tint joins the rows of a block and is a little stronger
+  for newer commits. Below 88 columns and on phones the lane shows only the
+  age, and below 40 columns it hides without changing the choice. Unsaved
+  lines have no commit target. Wraps and folds use the source row index, not
+  screen offsets.
+- Hover over a commit to mark its visible lines and read the message, the
+  author, the exact time and the hash. Click to open its read-only commit tab.
+  Right-click to open the commit, copy its hash, show file history or hide
+  blame. These actions keep the source selection. A clean file still offers
+  Git and Local History; repository actions resolve the file's own worktree.
+- The editor context menu has one section for each topic: the clipboard, find
+  and go to, changes to the text, Crude, and history. Each section starts with
+  its everyday commands and ends with the group of the others. The rows that
+  people look for most have an icon.
 - The gutter has its own explicit fill (`theme.Colors.Gutter`) on every body
   row, past the last line and beside the horizontal scrollbar, and the editor
   clears its whole surface before painting. No editor cell is transparent, so

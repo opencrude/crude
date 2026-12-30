@@ -178,7 +178,7 @@ func (m *App) applyGitLineHistory(msg gitLineHistoryLoadedMsg) tea.Cmd {
 
 func (m *App) openGitLineCommitReview(root string, service shellport.GitService, commit gitrepo.CommitSummary) tea.Cmd {
 	resource := window.Resource{Kind: window.ResourceGitReview, ID: fmt.Sprintf("line-commit:%d:%s:%s", len(root), root, commit.Hash)}
-	view := m.openGitReviewTab(resource, "Commit "+commit.ShortHash)
+	view := m.openGitReviewTab(resource, commit.ShortHash)
 	view.commit, view.root, view.service = commit.Hash, root, service
 	view.screen.ShowCommit(gitrepo.CommitEvidence{Commit: commit}, nil)
 	view.screen.SetLoading(true)

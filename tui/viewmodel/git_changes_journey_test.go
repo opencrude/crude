@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"crude/tui/screens/gitdiff"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
 )
@@ -41,57 +42,173 @@ func openGitChangesJourney(t *testing.T) (string, *App) {
 	return root, app
 }
 
-// A single click on either side opens a main tab. Merely moving the cursor
-// must not load a patch or replace the active tab.
-func TestConnectedGitOverviewOpensIndependentReviews(t *testing.T) {
+// gitPanelJourney drives the painted Git panel with the mouse.
+type gitPanelJourney struct {
+	t   *testing.T
+	app *App
+}
+
+func (j gitPanelJourney) rect(id ui.ComponentID) ui.Rect {
+	j.t.Helper()
+	r, ok := j.app.screenRectOf(id)
+	if !ok || r.Empty() {
+		j.t.Fatalf("missing %s:\n%s", id, j.text())
+	}
+	return r
+}
+
+func (j gitPanelJourney) click(x, y int) {
+	j.t.Helper()
+	for _, msg := range []tea.Msg{tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft}} {
+		_, cmd := j.app.Update(msg)
+		runAppCommand(j.t, j.app, cmd)
+	}
+	_ = j.app.View()
+}
+
+func (j gitPanelJourney) press(id ui.ComponentID) {
+	j.t.Helper()
+	r := j.rect(id)
+	j.click(r.X+r.W/2, r.Y)
+}
+
+func (j gitPanelJourney) text() string { return bufferPlain(j.app.mainSurf.Buffer()) }
+
+// Changes and History are separate tabs. A single click in either opens a main
+// tab with a short title, and does not touch the index.
+func TestConnectedGitTabsOpenIndependentReviews(t *testing.T) {
 	root, app := openGitChangesJourney(t)
 	app.Update(tea.WindowSizeMsg{Width: 164, Height: 48})
 	app.setTermDockHeight(17)
 	_ = app.View()
 	runAppCommand(t, app, app.syncGitLog())
 	_ = app.View()
-	rect := func(id ui.ComponentID) ui.Rect {
-		t.Helper()
-		r, ok := app.screenRectOf(id)
-		if !ok || r.Empty() {
-			t.Fatalf("missing %s:\n%s", id, bufferPlain(app.mainSurf.Buffer()))
-		}
-		return r
+	j := gitPanelJourney{t, app}
+	list, message := j.rect(gitpanel.ListID), j.rect(gitpanel.MessageID)
+	if _, shown := app.screenRectOf(gitpanel.HistoryID); shown || list.X+list.W >= message.X || len(app.git.reviews) != 0 {
+		t.Fatalf("the files, the message and the log share the tab wrongly:\n%s", j.text())
 	}
-	click := func(x, y int) {
-		t.Helper()
-		for _, msg := range []tea.Msg{tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft}} {
-			_, cmd := app.Update(msg)
-			runAppCommand(t, app, cmd)
-		}
-		_ = app.View()
-	}
-	left, right := rect(gitpanel.ListID), rect(gitpanel.HistoryID)
-	if left.X+left.W >= right.X || len(app.git.reviews) != 0 {
-		t.Fatal("wrong layout or a review opened on its own")
-	}
-	item, ok := app.git.panel.CommitAt(0)
-	if !ok {
-		t.Fatalf("no tip in history:\n%s", bufferPlain(app.mainSurf.Buffer()))
-	}
-	click(left.X+10, left.Y+1)
+	j.click(list.X+10, list.Y+1)
 	file := app.activeGitReview()
 	if file == nil || file.scope != "staged.txt" || file.root != root {
 		t.Fatalf("wrong file review: %+v", file)
 	}
-	right = rect(gitpanel.HistoryID)
-	click(right.X+8, right.Y)
+	title := func() string { return app.Win.ActiveTab().Title }
+	if title() != "staged.txt" {
+		t.Fatalf("the file tab says %q", title())
+	}
+	tabs := j.rect(gitpanel.TabsID)
+	line := []rune(strings.Split(j.text(), "\n")[tabs.Y])
+	at := strings.Index(string(line[tabs.X:]), "History")
+	j.click(tabs.X+at+2, tabs.Y)
+	item, ok := app.git.panel.CommitAt(0)
+	if !ok || app.git.panel.Mode() != gitpanel.ModeHistory {
+		t.Fatalf("no tip in History:\n%s", j.text())
+	}
+	log := j.rect(gitpanel.HistoryID)
+	if _, shown := app.screenRectOf(gitpanel.ListID); shown || log.W < message.X+message.W-list.X-2 {
+		t.Fatalf("the log does not have the whole panel: %+v", log)
+	}
+	j.click(log.X+8, log.Y)
 	commit := app.activeGitReview()
 	if commit == nil || commit == file || commit.screen.Commit().Hash != item.Hash || len(app.git.reviews) != 2 {
 		t.Fatalf("wrong commit review: %+v", commit)
 	}
-	left = rect(gitpanel.ListID)
-	click(left.X+10, left.Y+1)
-	if app.activeGitReview() != file || len(app.git.reviews) != 2 {
+	if title() != item.ShortHash {
+		t.Fatalf("the commit tab says %q, want %q", title(), item.ShortHash)
+	}
+	// One column or two is a choice for the reviews after it too.
+	if commit.screen.Presentation() != gitdiff.Split {
+		t.Fatalf("a review opens as %q", commit.screen.Presentation())
+	}
+	_, cmd := app.Update(tea.KeyPressMsg{Code: 'v', Text: "v"})
+	runAppCommand(t, app, cmd)
+	runAppCommand(t, app, app.openGitReview("other.txt", ""))
+	if next := app.activeGitReview(); next == nil || next == commit || next.screen.Presentation() != gitdiff.Unified {
+		t.Fatalf("the next review forgot the choice: %+v", next)
+	}
+	_ = app.View()
+	j.click(tabs.X+2, tabs.Y)
+	list = j.rect(gitpanel.ListID)
+	j.click(list.X+10, list.Y+1)
+	if app.activeGitReview() != file || len(app.git.reviews) != 3 {
 		t.Fatal("repeat click duplicated the file tab")
 	}
 	if got := visualGitRead(t, root, "diff", "--cached", "--name-only"); got != "staged.txt" {
 		t.Fatalf("opening a review changed the index: %q", got)
+	}
+}
+
+// Amend in the panel replaces the last commit with the text in the box. It
+// keeps the draft, stages only checked files, and asks only when another place
+// has the commit.
+func TestConnectedGitAmendInThePanel(t *testing.T) {
+	root, app := openGitChangesJourney(t)
+	app.Update(tea.WindowSizeMsg{Width: 164, Height: 48})
+	app.setTermDockHeight(17)
+	app.git.panel.SetMessage("my next commit")
+	_ = app.View()
+	j := gitPanelJourney{t, app}
+	git := func(args ...string) string { return visualGitRead(t, root, args...) }
+	count, old := git("rev-list", "--count", "HEAD"), git("rev-parse", "HEAD")
+	runGitFixture(t, root, "config", "user.name", "Crude Test")
+	runGitFixture(t, root, "config", "user.email", "crude@example.test")
+	runGitFixture(t, root, "reset", "--quiet")
+	runAppCommand(t, app, app.refreshSourceControl())
+	_ = app.View()
+
+	j.press(gitpanel.AmendID)
+	if !app.git.panel.Amending() || app.git.panel.Message() != "Add other file" {
+		t.Fatalf("Amend shows %q:\n%s", app.git.panel.Message(), j.text())
+	}
+	app.git.panel.SetMessage("Add the other file")
+	_ = app.View()
+	j.press(gitpanel.CommitID)
+	if app.overlayHost.IsOpen(gitCommitActionOverlay) {
+		t.Fatal("a commit that only this repository has asked again")
+	}
+	if git("log", "-1", "--format=%s") != "Add the other file" || git("rev-list", "--count", "HEAD") != count || git("rev-parse", "HEAD") == old {
+		t.Fatalf("the last commit is %s, %s of %s:\n%s", git("log", "-1", "--format=%s"), git("rev-list", "--count", "HEAD"), count, j.text())
+	}
+	if git("show", "--name-only", "--format=", "HEAD") != "other.txt" {
+		t.Fatalf("a message-only amend took files: %s", git("show", "--name-only", "--format=", "HEAD"))
+	}
+	if app.git.panel.Amending() || app.git.panel.Message() != "my next commit" {
+		t.Fatalf("the draft after the amend is %q", app.git.panel.Message())
+	}
+
+	// A remote branch has the commit now, so its replacement is a decision. A
+	// checked file is staged only with that decision.
+	runGitFixture(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
+	_ = app.View()
+	j.press(gitpanel.AmendID)
+	for _, change := range app.git.panel.Snapshot().Changes {
+		app.git.panel.SetChangeChecked(change, change.Path == "untracked.txt")
+	}
+	_ = app.View()
+	j.press(gitpanel.CommitID)
+	if !app.overlayHost.IsOpen(gitCommitActionOverlay) || git("diff", "--cached", "--name-only") != "" {
+		t.Fatalf("no question before a published commit is replaced, or files staged early:\n%s", j.text())
+	}
+	if text := paintedDialog(t, app, gitCommitActionOverlay); !strings.Contains(text, "origin/main already has this commit") || !strings.Contains(text, "1 file") {
+		t.Fatalf("the question does not say why:\n%s", text)
+	}
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	runAppCommand(t, app, cmd)
+	_ = app.View()
+	if git("diff", "--cached", "--name-only") != "" || !app.git.panel.Amending() {
+		t.Fatal("Esc staged the file or ended the amend")
+	}
+	j.press(gitpanel.CommitID)
+	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	runAppCommand(t, app, cmd)
+	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, cmd)
+	if got := git("show", "--name-only", "--format=", "HEAD"); got != "other.txt\nuntracked.txt" || git("rev-list", "--count", "HEAD") != count {
+		t.Fatalf("the amended commit has %q", got)
+	}
+	if app.git.panel.Amending() || app.git.panel.Message() != "my next commit" {
+		t.Fatalf("the draft after the second amend is %q", app.git.panel.Message())
 	}
 }
 

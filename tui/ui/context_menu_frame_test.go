@@ -539,7 +539,7 @@ func TestAgentChoicesKeepLeftEdgeAndCheckOnlyTheRight(t *testing.T) {
 		st.Sections[0].Items[0].Mark = "!"
 		RefreshContextMenu(frame)
 		paint()
-		if got := plainRow(surf, 1); !strings.Contains(got, "! first") || strings.Index(got, check) < strings.Index(got, "first")+5 {
+		if got := plainRow(surf, 1); !strings.Contains(got, "!  first") || strings.Index(got, check) < strings.Index(got, "first")+5 {
 			t.Fatalf("icon and check did not coexist: %q", got)
 		}
 	}

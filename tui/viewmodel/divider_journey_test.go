@@ -245,8 +245,8 @@ func newDividerJourney(t *testing.T, name string) *dividerJourney {
 			j.id = ui.NewID(view.screen.Document().ID(), "divider")
 			app.showGitReviewChanges(view, gitdiff.PrepareChanges([]gitrepo.ChangeComparison{{
 				Change: gitrepo.Change{Path: "guide.txt", Code: "M", Area: gitrepo.AreaWorking},
-				Comparison: gitrepo.Comparison{Path: "guide.txt", Before: []byte("first line\nold draft\nlast line\n"),
-					After: []byte("first line\nnew draft\nlast line\n"), BeforePresent: true, AfterPresent: true},
+				Comparison: gitrepo.Comparison{Path: "guide.txt", Before: []byte("first line\nold draft\nthird line\nfourth line\nlast line\n"),
+					After: []byte("first line\nnew draft\nthird line\nfourth line\nlast line\n"), BeforePresent: true, AfterPresent: true},
 			}}), "work")
 			view.screen.SetPresentation(gitdiff.Split)
 			app.activateGitReviewTab(view)

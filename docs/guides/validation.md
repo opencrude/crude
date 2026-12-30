@@ -54,8 +54,10 @@ open with just file headers and that keyboard and pointer bulk controls reveal
 or hide hunks. Local History also checks that a new point starts folded.
 The connected Changes journey verifies that checking does not change the Git
 index and that Stage and Unstage affect only checked files.
-`TestConnectedGitOverviewOpensIndependentReviews` opens a file and a commit
-from the same panel and checks tab reuse without changing the index.
+`TestConnectedGitTabsOpenIndependentReviews` opens a file from Changes and a
+commit from History, and checks the tab titles, the remembered presentation and
+tab reuse without changing the index. `TestConnectedGitAmendInThePanel` replaces
+the last commit from the panel, with and without a published branch.
 Windows Conventions also runs the multi-worktree Changes, Add account,
 Settings Find, Stop, Windows console decoder, checked file replacement and
 notebook regressions. Use `go -C third_party/ultraviolet test -run '^$'

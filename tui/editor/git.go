@@ -22,11 +22,12 @@ const (
 )
 
 type GitBlameLine struct {
-	Line                    int
-	Hash, ShortHash, Author string
-	When                    time.Time
-	Subject                 string
-	Uncommitted             bool
+	Line                           int
+	Hash, ShortHash, Author, Email string
+	Recency                        float32 // 0 at the oldest commit in this file, 1 at the newest
+	When                           time.Time
+	Subject                        string
+	Uncommitted                    bool
 }
 
 // SetGitAnnotation publishes an immutable HEAD baseline and revision-bound blame.

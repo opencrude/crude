@@ -83,16 +83,16 @@ func TestPreparationCancellationDoesNotPublishPartialFiles(t *testing.T) {
 func TestLargeDocumentUsesCompactPresentationIndex(t *testing.T) {
 	doc := New("large", ui.NewTokenSet(theme.DefaultDark()))
 	doc.SetFiles(PrepareChanges([]gitrepo.ChangeComparison{comparisonItem("many.txt", "", strings.Repeat("complete source\n", 100_000), gitrepo.AreaUntracked)}))
-	if doc.rows.Len() != 100_002 || len(doc.rows.spans) > 4 {
+	if doc.rows.Len() != 100_001 || len(doc.rows.spans) > 4 {
 		t.Fatalf("rows=%d spans=%d", doc.rows.Len(), len(doc.rows.spans))
 	}
-	last := doc.rows.At(100_001)
+	last := doc.rows.At(100_000)
 	if last.new != 100_000 {
 		t.Fatalf("last row=%+v", last)
 	}
 	doc.SetPresentation(Split)
 	paint(doc, 140, 12)
-	if len(doc.rows.spans) > 4 || doc.rows.At(100_001).new != 100_000 {
+	if len(doc.rows.spans) > 4 || doc.rows.At(100_000).new != 100_000 {
 		t.Fatal("split materialized or lost large source")
 	}
 	doc.SetAllCollapsed(true)
@@ -100,7 +100,7 @@ func TestLargeDocumentUsesCompactPresentationIndex(t *testing.T) {
 		t.Fatal("collapse lost file header")
 	}
 	doc.SetAllCollapsed(false)
-	if doc.rows.Len() != 100_002 {
+	if doc.rows.Len() != 100_001 {
 		t.Fatal("expand lost source")
 	}
 }
