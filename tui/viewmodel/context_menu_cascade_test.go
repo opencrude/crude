@@ -71,16 +71,16 @@ func TestEditorMenuKeepsPrimaryActionsVisibleAtCompactSize(t *testing.T) {
 	paneRequireMenuBounds(t, app)
 	menu, _, _ := app.contextMenuLevel(0)
 	for _, label := range []string{"Copy selection", "Cut", "Paste", "Find", "Format document", "Ask Crude"} {
-		if row := menuItem(t, menu, label); row.Disabled || row.Submenu != nil || row.Action == nil {
+		if row := menuItem(t, menu, label); row.Disabled || row.Action == nil {
 			t.Errorf("%s is not a direct editor action", label)
 		}
 	}
-	if _, atRoot := contextMenuItem(menu, "Go to line"); atRoot {
-		t.Fatal("a secondary navigation action took another root row")
+	if _, atRoot := contextMenuItem(menu, "Ask in a new chat"); atRoot {
+		t.Fatal("a secondary question took another root row")
 	}
-	paneChooseMenuPath(t, app, false, "Find and go to", "Go to line")
+	paneChooseMenuPath(t, app, false, "Go to line")
 	if app.TextPrompt == nil || app.TextPrompt.Title != "Go to line" || levelWindowOpen(app, 0) {
-		t.Fatal("the nested action did not reach the existing line prompt")
+		t.Fatal("the action did not reach the existing line prompt")
 	}
 }
 

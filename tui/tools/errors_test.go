@@ -145,7 +145,7 @@ func TestToolErrorReasonCompactsEditFailures(t *testing.T) {
 func TestEditFailureRowKeepsOneLine(t *testing.T) {
 	got := BuildErrorLabelWithReason("edit_file", "tools/dispatcher.go", "2ms",
 		ToolErrorReason("edit_file", "Error: no changes to make: old_string and new_string are exactly the same\nHint: read_file first."))
-	want := "Edit File failed tools/dispatcher.go 2ms — no changes to make: old_string and new_string are exactly the same"
+	want := "Edit File failed tools/dispatcher.go · no changes to make: old_string and new_string are exactly the same · 2ms"
 	if got != want {
 		t.Fatalf("label = %q, want %q", got, want)
 	}
@@ -153,11 +153,11 @@ func TestEditFailureRowKeepsOneLine(t *testing.T) {
 
 func TestBuildErrorLabelWithReasonKeepsOneLine(t *testing.T) {
 	got := BuildErrorLabelWithReason("update_plan", "plan-1", "1s", "revision conflict (expected 1, received 2)")
-	want := "Update plan failed plan-1 1s — revision conflict (expected 1, received 2)"
+	want := "Update plan failed plan-1 · revision conflict (expected 1, received 2) · 1s"
 	if got != want {
 		t.Fatalf("label = %q, want %q", got, want)
 	}
-	if plain := BuildErrorLabel("update_plan", "", "1s"); plain != "Update plan failed 1s" {
+	if plain := BuildErrorLabel("update_plan", "", "1s"); plain != "Update plan failed · 1s" {
 		t.Fatalf("reasonless label = %q", plain)
 	}
 }

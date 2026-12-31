@@ -47,7 +47,7 @@ func (f *Form) fitTracks(width int) {
 		field.stacked = f.stackFields(width) && field.canStack()
 		was := state.Type
 		state.Type = FieldCycle
-		if field.isStepper(width) {
+		if len(state.Options) > trackChoices || field.isStepper(width) {
 			state.Type = FieldSelect
 		}
 		state.stepped = state.Type == FieldSelect

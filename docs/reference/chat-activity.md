@@ -385,13 +385,14 @@ or stops overflowing, only that pane re-renders at its narrower body width;
 every other row keeps its width, wrapping and cached render. Only the main chat
 scrollbar narrows the whole transcript.
 
-Thinking blocks and panes, attributed peer messages, agent/Board operations and
-sub-agent panes share the theme's `ColorSubPaneBg` as an edge-to-edge transcript
+An open thinking block or pane, an open peer message, an open agent/Board
+operation and a sub-agent pane share the theme's `ColorSubPaneBg` as an
+edge-to-edge transcript band. A closed row is one line on the page, without a
 band. The fill includes the row's left/right padding, nested scrollbar and blank
 separator; the outer chat scrollbar remains its own neutral rail. Leading
 transcript spacers and ordinary conversation/tool rows retain `ColorBg`. Mixed
-activity trees shade only their special leaves; a summary containing exclusively
-special elements keeps the same band. `PaintLine.PaneBackground` carries this
+activity trees shade only their open special leaves; an open group of only
+special elements shades its summary and every leaf. `PaintLine.PaneBackground` carries this
 source-derived treatment through wrapping, animation, disclosure, parallel
 projection and hydration. Compose owns geometry only, never a second background
 classifier. Markdown/code styling and text selection paint over the band without

@@ -339,7 +339,7 @@ func TestLongToolTitleWrapsWithoutLosingOperand(t *testing.T) {
 		ToolName: "publish_report", ToolStatus: conversation.ToolStatusSuccess,
 		ToolPreviewPhase: conversation.ToolPreviewDone,
 		ToolArgs:         path,
-		ToolLivedAdded:   21, ToolDuration: 50 * time.Millisecond,
+		ToolLivedAdded:   21, ToolDuration: 500 * time.Millisecond,
 	}, conversation.ToolPreviewDone, 0, 52, DisclosureExpanded)
 	var operand, plain strings.Builder
 	for _, line := range lines {
@@ -353,7 +353,7 @@ func TestLongToolTitleWrapsWithoutLosingOperand(t *testing.T) {
 			}
 		}
 	}
-	if strings.TrimSpace(operand.String()) != path || !strings.Contains(plain.String(), "<0.1s") {
+	if strings.TrimSpace(operand.String()) != path || !strings.Contains(plain.String(), "0.5s") {
 		t.Fatalf("wrapped title lost operand or metadata: %q", plain.String())
 	}
 }

@@ -353,8 +353,8 @@ bounds. The remaining semantic work is tracked in [Complete editor experience](.
 
 **Application settings → General → Conversations → Ask before stopping**
 is on by default. Esc in an empty composer and **Stop current run** ask before
-stopping the agent. **Stop and do not ask again** stops that run and turns off
-confirmation across workspaces. Turn the setting on to restore the question.
+stopping the agent. **Stop** with **Do not ask again** stops that run and turns
+off confirmation across workspaces. Turn the setting on to restore the question.
 
 ### Session clear defaults
 

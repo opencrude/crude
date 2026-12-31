@@ -41,9 +41,18 @@ func (s *Screen) buildPhone() {
 	s.SetSurfaceBackground(s.surface)
 }
 
+// phoneRemember is the height of the check box: one touch target.
+func (s *Screen) phoneRemember() int {
+	if s.remember == nil {
+		return 0
+	}
+	return ui.PhoneTargetRows
+}
+
 // phoneParts are the heights of the title with the blank rows around it, the
 // notes and the answers in room rows.
 func (s *Screen) phoneParts(width, room int) (head, notes, buttons int) {
+	room -= s.phoneRemember()
 	head = 1 + len(ui.CardTitle(s.spec.Title, width)) + 1
 	if s.notes != nil {
 		notes = s.notes.VisualLineCount(max(1, width))
@@ -54,20 +63,25 @@ func (s *Screen) phoneParts(width, room int) (head, notes, buttons int) {
 
 func (s *Screen) phoneHeight(width, maxHeight int) int {
 	head, notes, buttons := s.phoneParts(width, maxHeight)
-	return min(maxHeight, head+notes+1+buttons+1)
+	return min(maxHeight, head+notes+s.phoneRemember()+1+buttons+1)
 }
 
 // layoutPhone places the card. In a short room the notes scroll; the
 // question and the answers stay.
 func (s *Screen) layoutPhone(ctx ui.LayoutContext, r ui.Rect) {
 	head, notes, buttons := s.phoneParts(r.W, r.H)
+	remember := s.phoneRemember()
 	pad := 1 // the row under the answers
-	if head+min(notes, 1)+1+buttons+pad > r.H {
+	if head+min(notes, 1)+remember+1+buttons+pad > r.H {
 		pad = 0
 	}
 	buttons = min(buttons, r.H)
 	bottom := r.H - pad - buttons
 	s.actions.Layout(ctx, ui.Rect{Y: bottom, W: r.W, H: buttons})
+	if s.remember != nil {
+		bottom = max(0, bottom-remember)
+		s.remember.Layout(ctx, ui.Rect{Y: bottom, W: r.W, H: remember})
+	}
 	if s.notes != nil {
 		s.notes.Layout(ctx, ui.Rect{Y: head, W: r.W, H: max(0, min(notes, bottom-1-head))})
 	}

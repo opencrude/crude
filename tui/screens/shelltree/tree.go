@@ -126,6 +126,9 @@ func (v *fileTreeView) Children() []ui.Component {
 	return []ui.Component{v.breadcrumb}
 }
 
+// RowAnchor is the row that the keys act on: a prompt about a file opens there.
+func (v *fileTreeView) RowAnchor() (ui.Rect, bool) { return v.tree.RowAnchor() }
+
 func (v *fileTreeView) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return v.tree.Measure(ui.LayoutContext{}, cs)
 }

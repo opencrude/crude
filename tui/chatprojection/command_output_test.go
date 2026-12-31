@@ -20,6 +20,9 @@ func TestCommandOutputReadableAcrossAllToolEntryPoints(t *testing.T) {
 				rows := renderToolMessageLines(msg, theme.DefaultDark(), 116, 116, 0, 30, "done", disclosure)
 				text := strings.Join(rows.lines, "\n")
 				for _, want := range []string{"Command failed", "exit 7", "handle build"} {
+					if want == "handle build" && disclosure == DisclosureCollapsed {
+						continue // the title has the result, the open row the rest
+					}
 					if !strings.Contains(text, want) {
 						t.Fatalf("disclosure %v lost %q:\n%s", disclosure, want, text)
 					}

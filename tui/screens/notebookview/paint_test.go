@@ -32,7 +32,7 @@ func TestPaintSnapshotWide(t *testing.T) {
 	hs := newHarness(t, 64, 22)
 	hs.open(sampleNotebook())
 	want := []string{
-		"   ◂   No kernel service",
+		"      No kernel service",
 		"    │",
 		"   │       # Title",
 		"    │       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
@@ -63,7 +63,7 @@ func TestPaintSnapshotNarrow(t *testing.T) {
 	hs.open(sampleNotebook())
 	hs.key("j")
 	want := []string{
-		"   ◂   No kernel service",
+		"      No kernel service",
 		"    │",
 		"   │                              │",
 		"    │       Some text here.        ┃",

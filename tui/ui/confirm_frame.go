@@ -458,7 +458,8 @@ func BuildDiskConflictFrame(th *theme.Theme, filename string, focusedIndex int) 
 	})
 }
 
-// BuildTreeDeleteFrame is the Yes/No delete confirmation.
+// BuildTreeDeleteFrame asks before a file or folder is deleted. The answers name
+// what they do.
 func BuildTreeDeleteFrame(th *theme.Theme, question, detail string, focusedIndex int) *ComponentWidget {
 	return BuildConfirmFrame(th, ConfirmFrameSpec{
 		Title:    "Delete",
@@ -466,8 +467,8 @@ func BuildTreeDeleteFrame(th *theme.Theme, question, detail string, focusedIndex
 		Detail:   detail,
 		Severity: ConfirmPromptDanger,
 		Buttons: []ConfirmButtonSpec{
-			{Label: "Yes", ActionID: ConfirmActionYes},
-			{Label: "No", ActionID: ConfirmActionNo},
+			{Label: "Delete", ActionID: ConfirmActionYes},
+			{Label: "Cancel", ActionID: ConfirmActionNo},
 		},
 		FocusedIndex: focusedIndex,
 		Width:        60,

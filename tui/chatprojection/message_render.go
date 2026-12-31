@@ -831,7 +831,7 @@ func renderCompactionMessage(msg conversation.ChatMessage, ctx renderContext) me
 		title.Action += " (" + strings.Join(route, " - ") + ")"
 	}
 	if detail != "" {
-		title.Metadata = "· " + detail
+		title.Metadata = detail
 	}
 	out := messageLines{frameSensitive: active}
 	header := paintToolTitle(title, status, active, !active, ctx.spinFrame, "")
@@ -972,7 +972,8 @@ func renderMessageContent(msg conversation.ChatMessage, ctx renderContext, suppr
 	default:
 		ml = messageLines{lines: []string{""}, native: []PaintLine{buildPlainBodyLine("")}}
 	}
-	if messageHasPaneBackground(&msg) {
+	// A closed row is one line on the page. An open one stands on its band.
+	if ctx.disclosure == DisclosureExpanded && messageHasPaneBackground(&msg) {
 		for i := range ml.native {
 			ml.native[i].PaneBackground = true
 		}

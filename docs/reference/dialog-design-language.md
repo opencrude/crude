@@ -260,11 +260,11 @@ only through `TokenSet` semantic roles — never raw theme hex.
   button; Esc triggers the safe action (cancel).
 - Direct letter shortcuts per dialog are optional (S/D/C, Y/N).
 - **Safe default focus**: destructive dialogs land on the non-destructive
-  choice (Cancel / No) so accidental Enter cannot destroy work.
+  choice (Cancel) so accidental Enter cannot destroy work.
 - Stop agent uses the session decision form in the visible session’s deck
   or in a window for a background agent. Keep running (or Keep for retry)
-  has focus. Only the separate **Stop and do not ask again** button saves a
-  choice, and only if the original run can still be stopped. It has no shortcut.
+  has focus. The shared **Do not ask again** check box stands above the answers.
+  It counts only with **Stop**, and only if the original run can still be stopped.
 - Workspace navigation uses the same question-severity confirm, with the exact
   destination and **Open workspace / Cancel**, Cancel focused. It owns consent
   only: no destination attachment starts until approval; dirty-file and draft

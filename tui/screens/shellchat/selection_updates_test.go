@@ -107,7 +107,7 @@ func (c *liveChat) message(id string) *conversation.ChatMessage {
 
 // words is a text without what its layout adds: wraps, rules and borders.
 func words(text string) string {
-	return strings.Join(strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || r >= '─' && r <= '╿' }), " ")
+	return strings.Join(strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || r == '·' || r >= '─' && r <= '╿' }), " ")
 }
 
 func workingChat() []conversation.ChatMessage {

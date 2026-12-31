@@ -59,7 +59,7 @@ func TestNoChangeEditFailureRendersOneRedRow(t *testing.T) {
 
 	// With room to spare the whole reason rides the title, unabbreviated.
 	wide := renderToolMessageLines(msg, th, 200, 200, 0, 20, "error", DisclosureCollapsed)
-	if want := "│ × Edit File failed tools/dispatcher.go — no changes to make: old_string and new_string are exactly the same ▸"; wide.lines[0] != want {
+	if want := "│ × Edit File failed tools/dispatcher.go · no changes to make: old_string and new_string are exactly the same ▸"; wide.lines[0] != want {
 		t.Fatalf("wide failure row = %q, want %q", wide.lines[0], want)
 	}
 }
@@ -121,7 +121,7 @@ func TestEvidenceBodiesNeverTakePatchCard(t *testing.T) {
 		"  52     content: \"Replaced 1 occurrence in tools/dispatcher.go\\n\\n```diff\\n--- a/tools/dispatcher.go\\n+++ b/tools/dispatcher.go\",\n" +
 		"  66 }\n"
 	cases := []struct{ tool, title string }{
-		{tool: "read_file", title: "│ ● Read tui/viewmodel/projection_parity_test.go — L22–66 (of 114) ▸"},
+		{tool: "read_file", title: "│ ● Read tui/viewmodel/projection_parity_test.go · L22–66 (of 114) ▸"},
 		{tool: "execute_command", title: "│ ● Ran "},
 	}
 	for _, c := range cases {

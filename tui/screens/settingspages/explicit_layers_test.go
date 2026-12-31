@@ -49,7 +49,7 @@ func TestApplicationWorkspaceMarkerIsQuietAndDoesNotChangeValue(t *testing.T) {
 				t.Fatal("marker replaced Application values or dirtied draft")
 			}
 			for _, item := range m.CategoryItems() {
-				if item.Label == "Editor" && item.Detail != "\uf040" {
+				if item.Label == "Editor" && item.Detail != "\uf040 " {
 					t.Fatal("missing quiet rail marker")
 				}
 			}

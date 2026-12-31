@@ -114,7 +114,7 @@ func (c *agentHeaderMenu) costMenu(m *App) *ui.ContextMenuState {
 		menu.Title = "Agent cost"
 	}
 	if menu.Sections[1].Searchable {
-		menu.SearchPlaceholder = "Find an agent…"
+		menu.SearchPlaceholder = "Find an agent"
 	}
 	shown := costText(menu.Sections)
 	c.refresh = func() {

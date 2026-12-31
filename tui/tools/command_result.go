@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"crude/tui/rendering"
+	"crude/tui/ui"
 	"crude/types/command"
 )
 
@@ -30,13 +32,31 @@ func CommandOutput(result command.Result) string {
 	return output
 }
 
+// commandFacts is what the title of a command says about its result. The opened
+// row has the rest.
+func commandFacts(result command.Result) string {
+	d, said := result.OutputDescriptor, []string(nil)
+	if d.Status == command.Running {
+		said = append(said, d.Handle)
+		if d.Handle == "" && result.SessionID > 0 {
+			said = append(said, fmt.Sprintf("session %d", result.SessionID))
+		}
+	}
+	if result.ExitCode != nil && *result.ExitCode != 0 {
+		said = append(said, fmt.Sprintf("exit %d", *result.ExitCode))
+	}
+	if page := result.Page; page != nil {
+		said = append(said, fmt.Sprintf("bytes %d–%d of %d", page.SinceByte, page.NextByte, d.TotalBytes))
+	}
+	return facts(said...)
+}
+
+// CommandMetadata is the complete status of a command, for an opened row.
 func CommandMetadata(result command.Result) string {
 	d := result.OutputDescriptor
 	parts := []string{string(d.Status)}
 	if result.ExitCode != nil {
 		parts = append(parts, fmt.Sprintf("exit %d", *result.ExitCode))
-	} else if result.TaskID == "" && d.Status == command.Running {
-		parts = append(parts, "exit unknown")
 	} else if result.TaskID == "" && d.Status == command.Killed {
 		parts = append(parts, "exit unavailable")
 	}
@@ -50,7 +70,7 @@ func CommandMetadata(result command.Result) string {
 		if result.Page.HasMore {
 			parts = append(parts, fmt.Sprintf("more available at byte %d", result.Page.NextByte))
 		}
-	} else if d.TotalBytes > 0 || result.Output == "" {
+	} else if d.TotalBytes > 0 {
 		parts = append(parts, fmt.Sprintf("%d output bytes", d.TotalBytes))
 	}
 	if d.OmittedBytes > 0 {
@@ -59,18 +79,21 @@ func CommandMetadata(result command.Result) string {
 	return strings.Join(parts, " · ")
 }
 
-func CommandDetails(result command.Result) string {
+// CommandDetails is what an opened command says besides its output. paths names
+// the project: a command in its folder does not repeat it.
+func CommandDetails(result command.Result, paths *rendering.ProjectPaths) string {
 	var details []string
-	if result.Command != "" {
+	if strings.Contains(strings.TrimSpace(result.Command), "\n") { // the title has a command of one line
 		details = append(details, "Command:\n"+result.Command)
 	}
-	if result.CWD != "" {
-		details = append(details, "Directory: "+result.CWD)
+	if folder := paths.Relative(result.CWD); folder != "" && folder != "." {
+		details = append(details, "Folder: "+ui.ShortPath(folder))
 	}
 	if result.PID > 0 {
 		details = append(details, fmt.Sprintf("PID: %d", result.PID))
 	}
-	if len(result.OutputDescriptor.ShownRanges) > 0 {
+	details = append(details, "Status: "+CommandMetadata(result))
+	if len(result.OutputDescriptor.ShownRanges) > 1 || result.OutputDescriptor.OmittedBytes > 0 {
 		var ranges []string
 		for _, r := range result.OutputDescriptor.ShownRanges {
 			ranges = append(ranges, fmt.Sprintf("%d–%d", r.StartByte, r.EndByte))

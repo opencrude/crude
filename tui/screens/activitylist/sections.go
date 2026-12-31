@@ -565,6 +565,17 @@ func (l *sidebarList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCon
 	ui.PaintFAB(buf, ox+r.X, oy+r.Y, l.fab, l.fabItem.Icon, l.fabItem.Label, l.sections[0].quiet, l.tokens, l.tokens.Color(ui.ColorBg))
 }
 
+// RowAnchor is the row or the header that the keys act on.
+func (l *sidebarList) RowAnchor() (ui.Rect, bool) {
+	sec := l.active()
+	if l.onHeader {
+		return ui.Rect{X: l.inset, Y: sec.headerY, W: 1, H: 1}, sec.headerY >= 0
+	}
+	row, ok := sec.list.RowAnchor()
+	row.Y += sec.bodyY
+	return row, ok && sec.open
+}
+
 func (l *sidebarList) emptyInset() int {
 	if l.phone {
 		return l.inset

@@ -94,7 +94,7 @@ func TestConnectedHeaderAndAgentDetailsShowReasoningLevel(t *testing.T) {
 	app.Update(tea.WindowSizeMsg{Width: 140, Height: 42})
 	app.paintShellFrame()
 	const label = "test-model xhigh"
-	for action, want := range map[string]string{shellheader.ModelAction: "test-model", shellheader.EffortAction: "xhigh"} {
+	for action, want := range map[string]string{shellheader.ModelAction: "test-model", shellheader.EffortAction: "Extra high"} {
 		r := app.headerActionRect(action)
 		if r.Empty() || !strings.Contains(paneJourneyText(app, r), want) {
 			t.Fatalf("missing %s: %s", action, rowText(app, app.frameTopRow()))

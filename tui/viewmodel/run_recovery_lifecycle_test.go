@@ -97,7 +97,7 @@ func TestRecoveryRetryDoesNotOverwriteResumedActivity(t *testing.T) {
 						for row := app.chat.rect.Y; row < app.chat.rect.Y+app.chat.rect.H-1; row++ {
 							transcript.WriteString(rowText(app, row))
 						}
-						if strings.Contains(transcript.String(), "Recovering") || strings.Contains(transcript.String(), "(Retry now)") || !strings.Contains(transcript.String(), "Run resumed") {
+						if strings.Contains(transcript.String(), "Recovering") || strings.Contains(transcript.String(), "Retry now") || !strings.Contains(transcript.String(), "Run resumed") {
 							t.Fatalf("%s frame %d: stale incident above resumed work: %q", event.typ, frame, transcript.String())
 						}
 					}
@@ -295,7 +295,7 @@ func TestRecoveryRealComposerRetryClickAndAutomaticContinuation(t *testing.T) {
 				for row := app.chat.rect.Y; row < app.chat.rect.Y+app.chat.rect.H-1; row++ {
 					transcript.WriteString(rowText(app, row))
 				}
-				if !strings.Contains(transcript.String(), "retry in ") || !strings.Contains(transcript.String(), "(Retry now)") || strings.Contains(transcript.String(), "Needs attention") {
+				if !strings.Contains(transcript.String(), "retry in ") || !strings.Contains(transcript.String(), "Retry now") || strings.Contains(transcript.String(), "Needs attention") {
 					t.Fatalf("real automatic deadline was not painted: %s", transcript.String())
 				}
 			}
@@ -312,7 +312,7 @@ func TestRecoveryRealComposerRetryClickAndAutomaticContinuation(t *testing.T) {
 			for row := app.chat.rect.Y; row < app.chat.rect.Y+app.chat.rect.H-1; row++ {
 				text := rowText(app, row)
 				resumed = resumed || strings.Contains(text, "Run resumed")
-				if strings.Contains(text, "Recovering") || strings.Contains(text, "(Retry now)") {
+				if strings.Contains(text, "Recovering") || strings.Contains(text, "Retry now") {
 					t.Fatalf("real owner acknowledgement left a stale recovery row: %q", text)
 				}
 			}
@@ -334,7 +334,7 @@ func TestRecoveryRealComposerRetryClickAndAutomaticContinuation(t *testing.T) {
 				transcript.WriteString(rowText(app, row))
 				transcript.WriteByte('\n')
 			}
-			if !strings.Contains(transcript.String(), "Run recovered") || strings.Contains(transcript.String(), "(Retry now)") || strings.Contains(transcript.String(), "retry in") {
+			if !strings.Contains(transcript.String(), "Run recovered") || strings.Contains(transcript.String(), "Retry now") || strings.Contains(transcript.String(), "retry in") {
 				t.Fatalf("settled real recovery retained stale action/countdown: %s", transcript.String())
 			}
 		})

@@ -2,7 +2,6 @@ package chatprojection
 
 import (
 	"fmt"
-	"strings"
 
 	toolargs "crude/agent/tools"
 	"crude/tui/rendering"
@@ -48,13 +47,20 @@ func commandOutcomeTitle(msg conversation.ChatMessage) (tools.ToolTitle, string)
 			}
 		}
 		if info.ExitKnown && info.ExitCode != 0 {
-			title.Metadata = fmt.Sprintf("(exit %d)", info.ExitCode)
+			title.Metadata = fmt.Sprintf("exit %d", info.ExitCode)
 		}
 		if info.Duration > 0 {
-			title.Metadata = strings.TrimSpace(title.Metadata + " " + rendering.FormatDuration(info.Duration))
+			title.Metadata = joinFacts(title.Metadata, rendering.FormatDuration(info.Duration))
 		}
 	}
 	return title, status
+}
+
+func joinFacts(first, second string) string {
+	if first == "" {
+		return second
+	}
+	return first + " · " + second
 }
 
 func renderCommandOutcome(msg conversation.ChatMessage, ctx renderContext) messageLines {
@@ -111,7 +117,9 @@ func renderCommandOutcome(msg conversation.ChatMessage, ctx renderContext) messa
 	}
 	out.appendPlainToolBody("execute_command", text, ctx.innerW, ctx.height, false, true)
 	if info.Output != nil {
-		out.appendPlainToolBody("execute_command", tools.CommandDetails(*info.Output), ctx.innerW, ctx.height, false, true)
+		shown := *info.Output
+		shown.Command, shown.PID = "", 0 // said above
+		out.appendPlainToolBody("execute_command", tools.CommandDetails(shown, ctx.projectPaths), ctx.innerW, ctx.height, false, true)
 		out.appendPlainToolBody("execute_command", commandOutputText("read_async_output", *info.Output), ctx.innerW, ctx.height, false, true)
 	}
 	return out

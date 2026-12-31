@@ -125,7 +125,7 @@ func (m *App) requestStopAgent(agentID string) {
 		Purpose: "stop-agent", Title: "Stop " + m.promptOwnerLabel(agentID) + "?",
 		Hint:    hint,
 		Confirm: decision.Answer{Label: "Stop"}, Cancel: decision.Answer{Label: keep},
-		RememberLabel: "Stop and do not ask again", ConfirmDanger: true, ReadingLayout: true,
+		Remember: true, ConfirmDanger: true, ReadingLayout: true,
 		SemanticsLabel: "Stop agent",
 	})
 	if m.agents.stopping == nil {

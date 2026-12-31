@@ -157,6 +157,7 @@ func NewPanel(tokens *ui.TokenSet) *Panel {
 	p.events.SetActivateAction(actionOpenPreview)
 	p.events.SetDefaultRowBackground(ui.ColorBg)
 	p.events.SetFlushRows(true)
+	p.events.SetInset(1) // the round ends of the selected row
 	p.eventsBox = &selectList{owner: p, list: p.events, onMove: func() *ui.Action { return &ui.Action{ID: actionEventMoved} }}
 	p.eventsBar = ui.NewScrollbarControl(ui.NewID(EventsID, "scrollbar"), p.events.Scroll(), tokens)
 	p.eventsBar.SetSurfaceBackground(ui.ColorBg)
@@ -166,6 +167,7 @@ func NewPanel(tokens *ui.TokenSet) *Panel {
 	p.receipts.SetActivateAction(actionOpenPreview)
 	p.receipts.SetDefaultRowBackground(ui.ColorBg)
 	p.receipts.SetFlushRows(true)
+	p.receipts.SetInset(1)
 	p.receipts.SetRowPainter(paintReceipt)
 	p.receiptsBox = &selectList{owner: p, list: p.receipts, onMove: func() *ui.Action { return &ui.Action{ID: actionReceiptMoved} }}
 	p.receiptsBar = ui.NewScrollbarControl(ui.NewID(ReceiptsID, "scrollbar"), p.receipts.Scroll(), tokens)
@@ -802,6 +804,9 @@ func (p *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			p.statusRow = ui.Rect{Y: top, W: width, H: 1}
 			top++
 		}
+	}
+	if height-top >= 12 {
+		top++ // the bar stands clear of the rows
 	}
 	bodyH := max(0, height-top)
 	p.wide = width >= panelWideWidth && bodyH >= 4

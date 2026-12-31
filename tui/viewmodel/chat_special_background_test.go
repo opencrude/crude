@@ -113,6 +113,7 @@ func TestSpecialChatBlocksPaintFullWidthAndResumeIdentically(t *testing.T) {
 					}
 					if c.name == "mixed activity tree" {
 						renderer.ToggleDisclosure("board")
+						renderer.ToggleDisclosure("thought")
 					}
 					app.paintShellFrame()
 					live := app.mainSurf.Buffer().Clone()
@@ -161,6 +162,7 @@ func TestSpecialChatBlocksPaintFullWidthAndResumeIdentically(t *testing.T) {
 					}
 					if c.name == "mixed activity tree" {
 						recovered.subPaneProjections.Existing(state.ID).renderer.ToggleDisclosure("board")
+						recovered.subPaneProjections.Existing(state.ID).renderer.ToggleDisclosure("thought")
 					}
 					recovered.paintShellFrame()
 					resumed := recovered.mainSurf.Buffer()

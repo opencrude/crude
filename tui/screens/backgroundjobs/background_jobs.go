@@ -518,7 +518,7 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 			glyph, _, _ := s.statusGlyph(job, 0)
 			c.glyphW = max(c.glyphW, rendering.VisibleWidth(glyph))
 		}
-		handleW = max(handleW, rendering.VisibleWidth(job.Handle)+2)
+		handleW = max(handleW, rendering.VisibleWidth(job.Handle))
 		timeW = max(timeW, rendering.VisibleWidth(s.durationLabel(job)))
 	}
 	if stop {
@@ -680,7 +680,7 @@ func (s *Screen) paintRow(buf *surface.CellBuffer, x, y int, c columnLayout, job
 		s.paintCell(buf, x+c.ownerX, y, c.ownerW, rendering.SanitizeForTerminal(job.OwnerName), muted, bg, 0, ui.TableAlignLeft)
 	}
 	if c.handleW > 0 {
-		s.paintCell(buf, x+c.handleX, y, c.handleW, "["+job.Handle+"]", muted, bg, 0, ui.TableAlignLeft)
+		s.paintCell(buf, x+c.handleX, y, c.handleW, job.Handle, muted, bg, 0, ui.TableAlignLeft)
 	}
 	if c.durationW > 0 {
 		s.paintCell(buf, x+c.durationX, y, c.durationW, s.durationLabel(job), muted, bg, 0, ui.TableAlignLeft)

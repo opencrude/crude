@@ -19,6 +19,8 @@ const (
 	ScreenID  ui.ComponentID = "session-decision"
 	FormID    ui.ComponentID = "session-decision/form"
 	ActionsID ui.ComponentID = "session-decision/actions"
+
+	RememberID ui.ComponentID = "session-decision/remember"
 )
 
 // Spec is one decision: what is asked, the facts that inform it and its
@@ -33,9 +35,9 @@ type Spec struct {
 	Alternates    []Answer
 	Cancel        Answer
 	ConfirmDanger bool
-	// RememberLabel adds an explicit, shortcut-free way to confirm and
-	// remember. The ordinary confirm and cancel buttons never remember.
-	RememberLabel  string
+	// Remember offers the shared Do not ask again check box above the
+	// answers. It counts for a confirmed decision only.
+	Remember       bool
 	ReadingLayout  bool
 	SemanticsLabel string
 	// ReviewFirst requires focus on the actions before a key can choose one.
@@ -70,9 +72,11 @@ type Screen struct {
 	spec    Spec
 	form    *ui.Form
 	actions *ui.ActionBar
-	phone   bool         // the card of a phone (phone.go)
-	notes   *ui.TextArea // the card's text, nil without one
-	surface ui.SemanticColor
+
+	remember *ui.ToggleButton // Do not ask again, nil when it is not offered
+	phone    bool             // the card of a phone (phone.go)
+	notes    *ui.TextArea     // the card's text, nil without one
+	surface  ui.SemanticColor
 }
 
 func New(th *theme.Theme) *Screen {
@@ -116,8 +120,11 @@ func (s *Screen) Show(spec Spec) {
 		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "alternate-"+alternate.ID), Label: alternate.Label, Action: alternateAction + alternate.ID, Shortcut: alternate.Shortcut, Variant: ui.VariantSecondary, Enabled: true})
 	}
 	buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "cancel"), Label: spec.Cancel.Label, Action: "decision.cancel", Shortcut: spec.Cancel.Shortcut, Variant: ui.VariantSecondary, Enabled: true})
-	if spec.RememberLabel != "" {
-		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(ActionsID, "remember"), Label: spec.RememberLabel, Action: "decision.remember", Variant: variant, Enabled: true})
+	s.remember = nil
+	if spec.Remember {
+		s.remember = ui.NewRememberChoiceToggle(RememberID, "decision.remember", s.tokens)
+		s.remember.SetCancelAction("decision.cancel")
+		s.remember.SetSurfaceBackground(s.surface)
 	}
 	s.actions = ui.NewDockedActionBar(ActionsID, s.tokens, buttons...)
 	s.actions.SetAlignEnd(true)
@@ -158,18 +165,25 @@ func (s *Screen) Purpose() string { return s.spec.Purpose }
 
 // Children lists the parts of the review that take input and focus.
 func (s *Screen) Children() []ui.Component {
+	children := make([]ui.Component, 0, 3)
 	switch {
 	case !s.phone:
-		return []ui.Component{s.form, s.actions}
+		children = append(children, s.form)
 	case s.notes != nil:
-		return []ui.Component{s.notes, s.actions}
+		children = append(children, s.notes)
 	}
-	return []ui.Component{s.actions}
+	if s.remember != nil {
+		children = append(children, s.remember)
+	}
+	return append(children, s.actions)
 }
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
 	s.form.SetTokens(tokens)
 	s.actions.SetTokens(tokens)
+	if s.remember != nil {
+		s.remember.SetTokens(tokens)
+	}
 	if s.notes != nil {
 		s.notes.SetTokens(tokens)
 		s.notes.SetBackgroundColor(tokens.Color(s.surface))
@@ -188,6 +202,9 @@ func (s *Screen) SetSurfaceBackground(role ui.SemanticColor) {
 	if s.actions != nil {
 		s.actions.SetSurfaceBackground(role)
 	}
+	if s.remember != nil {
+		s.remember.SetSurfaceBackground(role)
+	}
 }
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 	return cs.ClampSize(ui.Size{W: cs.MaxW, H: s.PreferredHeight(cs.MaxW, cs.MaxH)})
@@ -200,6 +217,9 @@ func (s *Screen) PreferredHeight(width, maxHeight int) int {
 		return s.phoneHeight(width, maxHeight)
 	}
 	chrome := s.actions.HeightAt(ui.LayoutContext{}, width, maxHeight)
+	if s.remember != nil {
+		chrome += 2 // the check box, with a blank row above it
+	}
 	return min(maxHeight, s.form.PreferredHeightAtWidth(width, max(0, maxHeight-chrome))+chrome)
 }
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
@@ -209,7 +229,16 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		return
 	}
 	chrome := min(r.H, s.actions.PreferredHeightAtWidth(r.W))
-	s.form.Layout(ctx, ui.Rect{W: r.W, H: r.H - chrome})
+	body := r.H - chrome
+	if s.remember != nil {
+		h := min(1, body)
+		body -= h
+		s.remember.Layout(ctx, ui.Rect{Y: body, W: s.remember.Measure(ctx, ui.Constraints{MaxW: r.W, MaxH: h}).W, H: h})
+		if body > s.form.PreferredHeightAtWidth(r.W, body) {
+			body--
+		}
+	}
+	s.form.Layout(ctx, ui.Rect{W: r.W, H: body})
 	s.actions.Layout(ctx, ui.Rect{Y: r.H - chrome, W: r.W, H: chrome})
 }
 
@@ -255,15 +284,19 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 	case "decision.confirm":
 		return s.result(true)
 	case "decision.remember":
-		if s.spec.RememberLabel != "" {
-			return s.answer(ResultMsg{Target: s, Purpose: s.spec.Purpose, Confirmed: true, Remember: true})
+		if s.remember != nil {
+			s.remember.SetChecked(!s.remember.Checked())
 		}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	case "decision.cancel", "form.cancel":
 		return s.result(false)
 	case "form.exit.forward", "form.exit.backward":
 		s.focusCancel()
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: ActionsID}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	case "actionbar.exit.forward", "actionbar.exit.backward":
+		if s.remember != nil {
+			return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: RememberID}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+		}
 		if action.ID == "actionbar.exit.backward" {
 			s.form.FocusLast()
 		} else {
@@ -274,7 +307,7 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 	return ui.EventResult{Action: &action}
 }
 func (s *Screen) result(confirmed bool) ui.EventResult {
-	return s.answer(ResultMsg{Target: s, Purpose: s.spec.Purpose, Confirmed: confirmed})
+	return s.answer(ResultMsg{Target: s, Purpose: s.spec.Purpose, Confirmed: confirmed, Remember: confirmed && s.remember != nil && s.remember.Checked()})
 }
 
 func (s *Screen) resultAlternate(id string) ui.EventResult {

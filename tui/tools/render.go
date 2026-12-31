@@ -96,12 +96,12 @@ func readResultSummary(content, path, duration string) string {
 	if path == "" {
 		path = "file"
 	}
-	return (ToolTitle{Action: "Read", Operand: path, Metadata: strings.TrimSpace(readResultMetadata(content) + " " + duration)}).Text()
+	return (ToolTitle{Action: "Read", Operand: path, Metadata: facts(readResultMetadata(content), duration)}).Text()
 }
 
 func readResultMetadata(content string) string {
 	if strings.Contains(content, "— (empty file)") {
-		return "— empty"
+		return "empty"
 	}
 
 	// Partial read: first line is "Lines X–Y of path (N total):"
@@ -122,14 +122,17 @@ func readResultMetadata(content string) string {
 			if openParen > 0 && closeParen > openParen {
 				totalStr := rest[openParen+1 : closeParen]
 				totalStr = strings.TrimSuffix(totalStr, " total")
-				return fmt.Sprintf("— L%s (of %s)", rangeStr, totalStr)
+				return fmt.Sprintf("L%s (of %s)", rangeStr, totalStr)
 			}
 		}
 	}
 
 	// Full read: count lines in the returned content
 	contentLines := strings.Count(content, "\n") + 1
-	return fmt.Sprintf("— %s lines", rendering.FormatCount(contentLines))
+	if contentLines == 1 {
+		return "1 line"
+	}
+	return rendering.FormatCount(contentLines) + " lines"
 }
 
 // ── grep_files ─

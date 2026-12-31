@@ -329,9 +329,9 @@ func (d *PanelDeck) Layout(ctx LayoutContext, r Rect) {
 		ctx.DockInset = padX
 	}
 	if len(d.panels) > 1 {
-		// The strip spans the deck row: labels sit flush on the deck's left
-		// edge (matching the deck rule above them and the baseline they own),
-		// while panel content keeps the padded column below.
+		// The strip spans the deck row with its line. The labels start on
+		// the column of the content below, as in the tab bar of the window.
+		d.tabs.SetLabelInset(padX)
 		d.tabs.Layout(ctx, Rect{X: 0, Y: 1, W: r.W, H: StripHeight})
 		contentY = 1 + StripHeight
 	}

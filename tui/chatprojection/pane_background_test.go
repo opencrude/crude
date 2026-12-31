@@ -45,7 +45,7 @@ func TestCollaborationToolBackgroundSurvivesEveryDisplayStage(t *testing.T) {
 	}
 }
 
-func TestSpecialOnlyActivitySummaryKeepsPaneBackground(t *testing.T) {
+func TestOnlyAnOpenActivityStandsOnTheBand(t *testing.T) {
 	r := NewRenderer(theme.DefaultDark())
 	r.SetSize(80, 30)
 	r.SetChatAreaBounds(0, 20)
@@ -54,10 +54,17 @@ func TestSpecialOnlyActivitySummaryKeepsPaneBackground(t *testing.T) {
 		{InternalID: "two", Role: conversation.RoleThinking, Content: "Second thought"},
 	}, 1, 0)
 	rows, _, _ := r.ExportMessageRows(76)
-	if len(rows) != 1 || len(rows[0].Native) != 2 {
-		t.Fatalf("unexpected collapsed activity: %+v", rows)
+	if len(rows) != 1 || len(rows[0].Native) != 2 || rows[0].Native[0].PaneBackground || rows[0].Native[1].PaneBackground {
+		t.Fatalf("a closed activity must be one plain row: %+v", rows)
 	}
-	if rows[0].Native[0].PaneBackground || !rows[0].Native[1].PaneBackground {
-		t.Fatal("special-only summary must retain its band, excluding the spacer")
+	r.ToggleDisclosure(rows[0].ID)
+	rows, _, _ = r.ExportMessageRows(76)
+	if len(rows[0].Native) < 4 || rows[0].Native[0].PaneBackground {
+		t.Fatalf("open activity: %+v", rows)
+	}
+	for _, row := range rows[0].Native[1:] {
+		if !row.PaneBackground {
+			t.Fatalf("open row %q left the band", row.PlainText())
+		}
 	}
 }

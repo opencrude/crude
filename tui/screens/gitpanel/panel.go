@@ -1739,9 +1739,12 @@ func (panel *Panel) layoutHistory(ctx ui.LayoutContext, area, search ui.Rect, fi
 		y += 1 + ui.PhoneTargetRows
 	} else if height-y >= 2 && listW >= 8 {
 		if !filtersPlaced {
-			panel.layoutHistoryFilters(ctx, ui.Rect{X: contentX + 1, Y: y, W: actionEnd(leftW), H: 1}, leftW) // the last chevron stands above the ages
+			panel.layoutHistoryFilters(ctx, ui.Rect{X: contentX + 1, Y: y, W: leftW - 1, H: 1}, leftW) // the last chevron stands above the ages
 		}
 		y++
+		if height-y >= 8 {
+			y++ // the search stands clear of the first commit
+		}
 	}
 	listH := max(0, height-y)
 	log := panel.details.layout(ctx, ui.Rect{X: contentX, Y: y, W: leftW, H: listH})

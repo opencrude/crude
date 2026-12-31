@@ -36,7 +36,7 @@ func TestBackgroundJobsPaintsCommandDetailsAcrossThemesAndSizes(t *testing.T) {
 				}
 			}
 			if size.W >= 60 {
-				for _, want := range []string{"STATUS", "HANDLE", "Running", "[build]", "TIME", "go test ./..."} {
+				for _, want := range []string{"STATUS", "HANDLE", "Running", "build", "TIME", "go test ./..."} {
 					if !strings.Contains(painted, want) {
 						t.Fatalf("size=%#v missing %q:\n%s", size, want, painted)
 					}

@@ -251,7 +251,7 @@ func TestAgentHeaderLiveChildSelection(t *testing.T) {
 	chooseMenuItem(t, app, "High")
 	remoteJourneyUntil(t, shells, func() bool { return app.ws.AgentMgr().Node(child).PendingConnection.ThinkingEffort == "high" })
 	app.paintShellFrame()
-	if got := paneJourneyText(app, app.headerActionRect(shellheader.EffortAction)); !strings.Contains(got, "high") || app.ws.AgentModelIdentity(root).ThinkingEffort != "" {
+	if got := paneJourneyText(app, app.headerActionRect(shellheader.EffortAction)); !strings.Contains(got, "High") || app.ws.AgentModelIdentity(root).ThinkingEffort != "" {
 		t.Fatalf("child selection leaked: %q", got)
 	}
 	gate.Release()

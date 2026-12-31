@@ -41,7 +41,7 @@ func (m *Model) buildTerminalForm(current setting.Terminal) *ui.FormModel {
 	scrollback := ui.CycleFieldState(fieldTerminalScrollback, "Scrollback", nil, strconv.Itoa(current.ScrollbackLines), "How many lines you can scroll back.")
 	scrollback.Options = dialFieldOptions(current.ScrollbackLines, setting.DefaultTerminalScrollback, terminalScrollbackLadder, " lines")
 	form := formModel(
-		ui.SeparatorFieldState("terminal-shell-section", "Shell"),
+		ui.SeparatorFieldState("terminal-shell-section", "Program"),
 		ui.SelectFieldState(fieldTerminalShell, "Shell", current.Shell, terminalShellOptions(current.Shell, m.terminalShells), "The shell new terminals start. Auto prefers PowerShell 7 on Windows and your login shell elsewhere."),
 		ui.TextFieldState(fieldTerminalCommand, "Command", current.Command, terminalCustomCommandHelp),
 		args,

@@ -431,9 +431,15 @@ func (b *Button) paintChip(buf *surface.CellBuffer, x, y, w int, face string, st
 	case StateSelected:
 		fill, attr = tokens.Color(ColorSelection), cell.AttrBold
 	case StateFocused, StatePressed:
-		fill = tokens.Color(ColorPopupButtonBg)
-		if danger {
+		// Only the main action takes the accent. A quiet answer that has the
+		// keys is a brighter chip, so it does not look like the main one.
+		switch {
+		case danger:
 			fill = tokens.Color(ColorError)
+		case leads:
+			fill = tokens.Color(ColorPopupButtonBg)
+		default:
+			fill = behind.Blend(tokens.Color(ColorFg), .3)
 		}
 		fg, attr = cell.ContrastColor(fill), cell.AttrBold
 	}

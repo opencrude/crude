@@ -387,7 +387,7 @@ func TestPlanNerdFontMarksSkippedAndCancelledSteps(t *testing.T) {
 		chatprojection.BuildPlanViewRowsCollapsed(raw, 80, true),
 	} {
 		text := plainRows(rows)
-		if !strings.Contains(text, "\ueacc Optional") || !strings.Contains(text, "\uf05e Stopped") {
+		if !strings.Contains(text, "\ueacc  Optional") || !strings.Contains(text, "\uf05e  Stopped") {
 			t.Fatalf("want a dash for skipped work and a slashed circle for cancellation:\n%s", text)
 		}
 	}

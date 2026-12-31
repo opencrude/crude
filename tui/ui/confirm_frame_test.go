@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
@@ -87,14 +88,14 @@ func TestConfirmButtonRowStaysLabelSized(t *testing.T) {
 	cw.Host().Resize(w, h)
 	cw.Host().Layout()
 	no := cw.Host().registry[ConfirmButtonID(1)].(*Button)
-	// "[ No ]" measures 6; anything near dialog width means the old
+	// "[ Cancel ]" measures 10; anything near dialog width means the old
 	// last-child stretch leaked back in.
-	if bw := no.Bounds().W; bw > len("[ No ]")+2 {
+	if bw := no.Bounds().W; bw > len("[ Cancel ]")+2 {
 		t.Fatalf("No button stretched to %d of %d dialog width", bw, w)
 	}
 	yes := cw.Host().registry[ConfirmButtonID(0)].(*Button)
-	if yes.Bounds().W != len("[ Yes ]") {
-		t.Fatalf("Yes width=%d want 7", yes.Bounds().W)
+	if yes.Bounds().W != len("[ Delete ]") {
+		t.Fatalf("Delete width=%d want 10", yes.Bounds().W)
 	}
 }
 
@@ -271,7 +272,8 @@ func TestConfirmTextStandsBesideItsSign(t *testing.T) {
 }
 
 // A text button is a chip with round ends in the columns of its brackets, and
-// one chip of a row is strong.
+// only the main action takes the accent: a focused Cancel is a bright chip, not
+// a second main action.
 func TestTextButtonsAreChips(t *testing.T) {
 	th := theme.DefaultDark()
 	th.Tree.Config.UseNerdFont = new(true)
@@ -279,22 +281,21 @@ func TestTextButtonsAreChips(t *testing.T) {
 	w, h := cw.Measure(80, 40)
 	surf := surface.NewSurface("dialog", w, h, cell.TransparentBlank())
 	cw.Render(surf, &wm.RenderContext{Theme: th, Focused: true})
-	tokens, strong := NewTokenSet(th), 0
+	tokens, fills := NewTokenSet(th), []cell.Color(nil)
 	for i := range 3 {
 		r, _ := cw.Host().ScreenRect(ConfirmButtonID(i))
 		left, fill, right := surf.Buffer().Get(r.X, r.Y), surf.Buffer().Get(r.X+1, r.Y).BG, surf.Buffer().Get(r.X+r.W-1, r.Y)
 		if left.Char != roundLeft || right.Char != roundRight || left.FG != fill || right.FG != fill || left.BG != tokens.Color(ColorPopupBg) {
 			t.Errorf("button %d has no round ends: %+v %+v", i, left, right)
 		}
-		if fill == tokens.Color(ColorPopupButtonBg) {
-			strong++
-		}
+		fills = append(fills, fill)
 		if ratio := cell.ContrastRatio(surf.Buffer().Get(r.X+2, r.Y).FG, fill); ratio < 4.5 {
 			t.Errorf("button %d has contrast %.2f", i, ratio)
 		}
 	}
-	if strong != 1 {
-		t.Errorf("%d buttons are strong, want the one that Enter runs", strong)
+	popup := tokens.Color(ColorPopupBg)
+	if focused := popup.Blend(tokens.Color(ColorFg), .3); fills[2] != focused || fills[0] == fills[1] || fills[0] == focused || slices.Contains(fills, tokens.Color(ColorPopupButtonBg)) {
+		t.Errorf("Save, Discard and the focused Cancel have the fills %v", fills)
 	}
 	th.Lines = true
 	plain := BuildDirtyCloseFrame(th, "a.go", 2)

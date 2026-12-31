@@ -103,11 +103,7 @@ func (h *Hub) syncStrip() {
 	}
 	if h.unread > 0 {
 		count := strconv.Itoa(h.unread)
-		short := count + " Notices"
-		if h.unread == 1 {
-			short = "1 Notice"
-		}
-		labels[TabNotices] = [2]string{"Notices " + count, short}
+		labels[TabNotices] = [2]string{"Notices " + count, "Notices " + count}
 	}
 	if h.running > 0 {
 		count := strconv.Itoa(h.running)

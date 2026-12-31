@@ -193,7 +193,7 @@ person's `/compact` command or let an agent act as the person.
 
 ## Persistent mode (`/persistent`)
 
-Use `/persistent` or **Reasoning effort → ∞ Persistent** on the main agent.
+Use `/persistent` or **Reasoning effort → Persistent** on the main agent.
 Choose a model from the authenticated ChatGPT list. Only models that advertise
 Persistent appear. Choosing a different one also changes the connection. Esc
 leaves the connection and draft alone. The header shows **∞ Persistent** or

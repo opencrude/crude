@@ -1057,7 +1057,7 @@ surrogate pairs. An unreadable file does not abort search of other files.
 The editor header shows the current encoding. It and **Change Encoding** in the
 palette or editor menu open the standard native menu:
 
-- **Save text with encoding** preserves text and author undo, uses the normal
+- **Save the file as** preserves text and author undo, uses the normal
   serialized editor queue and the existing reviewed writer's retained preimage.
   The current reviewed-replacement limits apply, including project containment
   and the 2 MiB safety bound. It does not format or show a second diff.

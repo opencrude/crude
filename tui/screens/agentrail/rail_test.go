@@ -45,7 +45,7 @@ func TestClickOnALogoStartsItsAccount(t *testing.T) {
 	for i, agent := range fourAgents {
 		want := fileicons.AgentLogo(agent.Provider)
 		if want == "" {
-			want = "L" // no logo: the first letter of the name
+			want = ui.AgentIcon.Nerd // no logo: the robot, on the axis of the logos
 		}
 		if got := railRow(host, 20, i*ui.RailStride); got != want {
 			t.Errorf("%s shows %q, want %q", agent.Name, got, want)

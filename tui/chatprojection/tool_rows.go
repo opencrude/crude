@@ -2,6 +2,7 @@ package chatprojection
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	toolargs "crude/agent/tools"
@@ -72,7 +73,7 @@ func paintToolTitle(title tools.ToolTitle, status string, active, settled bool, 
 		spans = append(spans, RowSpan{Text: " " + rendering.SanitizeForTerminal(title.Operand), Role: ui.ColorToolOperand})
 	}
 	if title.Metadata != "" {
-		spans = append(spans, RowSpan{Text: " " + rendering.SanitizeForTerminal(title.Metadata), Role: ui.ColorMuted})
+		spans = append(spans, RowSpan{Text: " · " + rendering.SanitizeForTerminal(title.Metadata), Role: ui.ColorMuted})
 	}
 	if permSuffix != "" {
 		spans = append(spans, RowSpan{Text: permSuffix, Role: ui.ColorMuted})
@@ -156,11 +157,14 @@ func wrapCompactToolTitle(header PaintLine, width int, suffix []RowSpan) []Paint
 	if metaStart < len(header.Spans) {
 		first := clip(PaintLine{Spans: header.Spans[:metaStart]}, width)
 		prefix := header.Spans[0].Text + strings.Repeat(" ", rendering.VisibleWidth(header.Spans[1].Text))
-		second := PaintLine{Spans: []RowSpan{{Text: prefix, Role: ui.ColorMuted}}}
+		second := PaintLine{Spans: []RowSpan{{Text: prefix, Role: ui.ColorBorder}}}
+		// The separator stands between two facts, not at the start of a row.
+		meta := slices.Clone(header.Spans[metaStart:])
+		meta[0].Text = strings.TrimLeft(meta[0].Text, " ·")
 		if width <= rendering.VisibleWidth(prefix)+trailerWidth {
 			second.Spans = nil
 		}
-		second.Spans = append(second.Spans, clip(PaintLine{Spans: header.Spans[metaStart:]}, max(0, width-second.VisibleWidth()-trailerWidth)).Spans...)
+		second.Spans = append(second.Spans, clip(PaintLine{Spans: meta}, max(0, width-second.VisibleWidth()-trailerWidth)).Spans...)
 		second.Spans = append(second.Spans, suffix...)
 		return []PaintLine{first, TruncatePaintLine(second, width)}
 	}
@@ -193,7 +197,7 @@ func wrapToolTitle(header PaintLine, width int) []PaintLine {
 	}
 	continuation := header.Spans[0].Text + strings.Repeat(" ", rendering.VisibleWidth(header.Spans[1].Text))
 	for i, line := range wrapPaintLine(label, max(1, width-prefixWidth)) {
-		prefix := []RowSpan{{Text: continuation, Role: ui.ColorMuted}}
+		prefix := []RowSpan{{Text: continuation, Role: ui.ColorBorder}}
 		if i == 0 {
 			prefix = append([]RowSpan(nil), header.Spans[:2]...)
 		}
@@ -204,7 +208,7 @@ func wrapToolTitle(header PaintLine, width int) []PaintLine {
 }
 
 func buildToolPlainResultLine(prefix, text string, errorStyle bool) PaintLine {
-	spans := []RowSpan{{Text: prefix, Role: ui.ColorMuted}}
+	spans := []RowSpan{{Text: prefix, Role: ui.ColorBorder}}
 	role := ui.ColorMuted
 	if errorStyle {
 		role = ui.ColorError
@@ -302,7 +306,7 @@ func renderProjectToolMessageLines(msg conversation.ChatMessage, contentWidth, i
 		return out
 	}
 	if commandOK {
-		out.appendPlainToolBody(msg.ToolName, tools.CommandDetails(commandResult), innerW, height, false, true)
+		out.appendPlainToolBody(msg.ToolName, tools.CommandDetails(commandResult, labels.Paths), innerW, height, false, true)
 		if commandResult.Error != "" {
 			out.appendPlainToolBody(msg.ToolName, commandResult.Error, innerW, height, false, true)
 		}

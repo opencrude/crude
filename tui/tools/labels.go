@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"strings"
+	"time"
 
 	ccrude "crude/agent/tools"
 	"crude/tui/rendering"
@@ -21,13 +22,31 @@ type ToolTitle struct {
 }
 
 func (t ToolTitle) Text() string {
-	parts := make([]string, 0, 3)
-	for _, part := range []string{t.Action, t.Operand, t.Metadata} {
-		if part != "" {
-			parts = append(parts, part)
+	text := t.Action
+	if t.Operand != "" {
+		text = strings.TrimSpace(text + " " + t.Operand)
+	}
+	return facts(text, t.Metadata)
+}
+
+// facts joins what a row says about a call after its name: one separator for
+// every tool.
+func facts(parts ...string) string {
+	said := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part = strings.TrimSpace(part); part != "" {
+			said = append(said, part)
 		}
 	}
-	return strings.Join(parts, " ")
+	return strings.Join(said, " · ")
+}
+
+// titleDuration is the time of a call. A fast call has nothing to say about it.
+func titleDuration(d time.Duration) string {
+	if d < 100*time.Millisecond {
+		return ""
+	}
+	return rendering.FormatDuration(d)
 }
 
 // Verbs vary with lifecycle; the action, operand and metadata roles do not.
@@ -136,11 +155,7 @@ func BuildToolTitle(msg conversation.ChatMessage, phase string) ToolTitle {
 			if outcome.name != "" || outcome.id != "" {
 				target = subAgentIdentityLabel(outcome.name, outcome.id, outcome.category)
 			}
-			duration := ""
-			if msg.ToolDuration > 0 {
-				duration = rendering.FormatDuration(msg.ToolDuration)
-			}
-			return ToolTitle{Action: "Started agent", Operand: target, Metadata: duration}
+			return ToolTitle{Action: "Started agent", Operand: target, Metadata: titleDuration(msg.ToolDuration)}
 		}
 	}
 	if msg.ToolInput != "" {
@@ -186,10 +201,7 @@ func BuildToolTitle(msg conversation.ChatMessage, phase string) ToolTitle {
 			return ToolTitle{Action: "Requested a stop for", Operand: target}
 		}
 	}
-	duration := ""
-	if msg.ToolDuration > 0 {
-		duration = rendering.FormatDuration(msg.ToolDuration)
-	}
+	duration := titleDuration(msg.ToolDuration)
 	if msg.ToolStatus == conversation.ToolStatusCancelled {
 		action := "Stopped " + strings.ToLower(rendering.PascalCaseTool(msg.ToolName))
 		if ccrude.IsCommandTool(msg.ToolName) {
@@ -229,9 +241,10 @@ func BuildToolTitle(msg conversation.ChatMessage, phase string) ToolTitle {
 		if full := cmp.Or(ccrude.ExtractArg(msg.ToolArgs, "command"), result.Command); full != "" && msg.ToolName != "write_stdin" {
 			target = strings.ReplaceAll(full, "\n", " ")
 		}
-		title := ToolTitle{Action: "Ran", Operand: target, Metadata: CommandMetadata(result)}
+		title := ToolTitle{Action: "Ran", Operand: target, Metadata: commandFacts(result)}
 		if result.Cancelled {
 			title.Action = "Command stopped"
+			title.Metadata = facts(title.Metadata, duration)
 			return title
 		}
 		switch msg.ToolName {
@@ -257,7 +270,7 @@ func BuildToolTitle(msg conversation.ChatMessage, phase string) ToolTitle {
 			title.Action = "Activating"
 			title.Metadata = result.OutputDescriptor.Handle
 		}
-		title.Metadata = strings.TrimSpace(title.Metadata + " " + duration)
+		title.Metadata = facts(title.Metadata, duration)
 		return title
 	}
 	if failed {
@@ -292,7 +305,7 @@ func BuildToolTitle(msg conversation.ChatMessage, phase string) ToolTitle {
 		if IsStructuredTool(msg.ToolName) {
 			summary := BuildStructuredResult(msg.ToolName, msg.Content, msg.ToolInput).Summary
 			if summary != "" {
-				title.Metadata = strings.TrimSpace("— " + summary + " " + duration)
+				title.Metadata = facts(summary, duration)
 			}
 		}
 		if msg.ToolOutcome.Summary != "" {
@@ -309,7 +322,7 @@ func BuildToolTitle(msg conversation.ChatMessage, phase string) ToolTitle {
 		title.Operand = "tools"
 	}
 	if stage == 2 && msg.ToolName == "read_file" && msg.Content != "" {
-		title.Metadata = strings.TrimSpace(readResultMetadata(msg.Content) + " " + duration)
+		title.Metadata = facts(readResultMetadata(msg.Content), duration)
 	}
 	if stage > 0 {
 		counts := ""
@@ -324,17 +337,14 @@ func BuildToolTitle(msg conversation.ChatMessage, phase string) ToolTitle {
 			if tokens > 0 {
 				counts += " ↓" + rendering.FormatTokens(tokens)
 			}
-			title.Metadata = strings.TrimSpace(counts + " " + title.Metadata)
+			title.Metadata = facts(counts, title.Metadata)
 		}
 	}
 	return title
 }
 
 func resultMetadata(duration, reason string) string {
-	if reason == "" {
-		return duration
-	}
-	return strings.TrimSpace(duration + " · " + CollapseLine(reason))
+	return facts(CollapseLine(reason), duration)
 }
 
 func resultReason(message conversation.ChatMessage) string {
@@ -387,7 +397,7 @@ func errorTitle(tool, target, duration, reason string) ToolTitle {
 		title.Action = "Read plan failed"
 	}
 	if reason != "" && !structuredToolLabel(reason) && !embeddedStructuredLabel(reason) {
-		title.Metadata = strings.TrimSpace(title.Metadata + " — " + reason)
+		title.Metadata = facts(reason, title.Metadata)
 	}
 	return title
 }

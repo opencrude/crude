@@ -2,6 +2,7 @@ package settingspages
 
 import (
 	"strconv"
+	"strings"
 
 	"crude/tui/ui"
 	"crude/types/setting"
@@ -10,17 +11,20 @@ import (
 const fieldWordWrapColumn = "word-wrap-column"
 
 func wrapColumnField(column int) *ui.FieldState {
-	field := ui.NumberFieldState(fieldWordWrapColumn, "Wrap at column", column, "columns", "The longest line when Word wrap is on. 0 uses the width of the pane.")
+	field := ui.NumberFieldState(fieldWordWrapColumn, "Wrap at column", column, "columns", "The longest line when Word wrap is on. Leave it empty for the width of the pane.")
 	field.Validator = func(value ui.FieldValue) []string {
 		if _, err := parseWrapColumn(value.String()); err != nil {
 			return []string{"Enter a whole number from 0 to 2147483647."}
 		}
 		return nil
 	}
-	return field
+	return numberOrEmpty(field, column == 0, "Pane width")
 }
 
 func parseWrapColumn(value string) (int, error) {
+	if strings.TrimSpace(value) == "" {
+		return 0, nil
+	}
 	n, err := strconv.ParseUint(value, 10, 31)
 	return int(n), err
 }

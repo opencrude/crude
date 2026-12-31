@@ -80,7 +80,7 @@ func TestPersistentHeaderAndSlashReachCodexOnly(t *testing.T) {
 	chooseMenuItem(t, app, "High")
 	app.composer.input.SetInput("unfinished draft")
 	clickAgentSelector(t, app, shellheader.EffortAction)
-	chooseMenuItem(t, app, "∞ Persistent")
+	chooseMenuItem(t, app, "Persistent")
 	if app.LastContextMenu == nil {
 		t.Fatal("missing supported models")
 	}

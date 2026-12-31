@@ -10,7 +10,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/screens/activitybar"
+	"crude/tui/screens/activitylist"
 	"crude/tui/screens/shellheader"
+	"crude/tui/screens/shelltree"
 	"crude/tui/ui"
 	"crude/tui/wm"
 )
@@ -81,6 +84,24 @@ func TestWindowsOpenAtTheControlThatAskedForThem(t *testing.T) {
 	app.noteOrigin(tea.MouseClickMsg{X: 60, Y: 12, Button: tea.MouseRight})
 	if x, y := place(30, 8); x != 60 || y != 13 {
 		t.Errorf("the menu of a right-click at 60,12 stands at %d,%d", x, y)
+	}
+
+	// A key in a list acts on its row, so the question opens at that row.
+	runAppCommand(t, app, app.Tree.Model.RefreshFromDisk())
+	for _, view := range []struct {
+		id    activitybar.View
+		focus ui.ComponentID
+	}{{activityFiles, shelltree.TreeID}, {activityAgents, activitylist.ListID}} {
+		app.setActivity(view.id, true)
+		app.paintShellFrame()
+		if !app.rootHost.Focus(view.focus) {
+			t.Fatalf("no focus on %s", view.focus)
+		}
+		rows, _ := app.rootHost.ScreenRect(view.focus)
+		app.noteOrigin(tea.KeyPressMsg{Code: tea.KeyDelete})
+		if origin := app.placement.origin; origin.Empty() || origin.X < rows.X || origin.Y < rows.Y || origin.Y >= rows.Y+rows.H {
+			t.Errorf("%s: a key acts at %+v, want a row in %+v", view.focus, origin, rows)
+		}
 	}
 
 	// A shortcut has no control: the window takes the middle.

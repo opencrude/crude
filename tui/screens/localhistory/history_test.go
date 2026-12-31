@@ -208,7 +208,7 @@ func TestPanelTimelineUsesUserLanguageAndFilter(t *testing.T) {
 		{ID: "e1", CreatedAt: now.AddDate(0, 0, -1).UnixNano(), Kind: "baseline"},
 	}, "3 changes recorded since Nov 26 · 3.0 MB on disk", "")
 	screen := paint(t, host, 120, 14)
-	if line := strings.Split(screen, "\n")[p.eventsBox.Bounds().Y]; !strings.HasPrefix(line, "Bisi changed") {
+	if line := strings.Split(screen, "\n")[p.eventsBox.Bounds().Y]; !strings.HasPrefix(line, " Bisi changed") {
 		t.Fatalf("timeline starts after the filter column: %q", line)
 	}
 	for _, want := range []string{"All changes ▾", "Bisi changed 2 files", "Changed outside agents · 1 file", "History started", "3 changes recorded", "Undo changes…", "Restore to here…"} {

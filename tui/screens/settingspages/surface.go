@@ -1,6 +1,7 @@
 package settingspages
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"reflect"
@@ -2560,7 +2561,7 @@ func (s *settingsAccountTable) syncRows() {
 		}
 		cells = cells[:s.columns]
 		if len(cells) > 0 {
-			cells[0].Icon = s.tokens.AgentLogo(AccountAgent(s.owner.model.accounts[row.ID]))
+			cells[0].Icon = cmp.Or(s.tokens.AgentLogo(AccountAgent(s.owner.model.accounts[row.ID])), ui.AgentIcon.ForFont(s.tokens.NerdFont()))
 		}
 		rows = append(rows, ui.TableRow{ID: row.ID, Cells: cells, Payload: row.Payload})
 	}

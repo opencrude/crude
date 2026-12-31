@@ -40,7 +40,7 @@ func TestStopDecisionInFocusedSessionDeck(t *testing.T) {
 	if app.overlayHost.IsOpen(stopAgentOverlay) || !app.sessionDeckFocused() || !app.sessionDecisionPending() || app.sessionDeckBlocking() {
 		t.Fatal("Stop must be an interactive session decision, not a blocking window")
 	}
-	for _, label := range []string{"Stop", "Keep running", "Stop and do not ask again"} {
+	for _, label := range []string{"Do not ask again", "Stop", "Keep running"} {
 		questionDockTextPoint(t, app, app.sessions.deckRect, label)
 	}
 	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -73,7 +73,12 @@ func TestStopRememberIsExplicitInBothPlacements(t *testing.T) {
 			if app.overlayHost.IsOpen(stopAgentOverlay) != (mode == "window") {
 				t.Fatal("Stop did not follow its agent's visibility")
 			}
-			clickPresentedPromptText(t, app, "Stop and do not ask again")
+			clickPresentedPromptText(t, app, "Do not ask again")
+			if state.Cancelling || app.ws.AppDefaults().UI.SkipAgentStopConfirmation {
+				t.Fatal("the check box alone stopped the agent or saved the choice")
+			}
+			questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyTab}) // back to the answers
+			confirmStop(t, app, state)
 			if !state.Cancelling || !app.ws.AppDefaults().UI.SkipAgentStopConfirmation {
 				t.Fatal("explicit stop did not stop and save the application choice")
 			}

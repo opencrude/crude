@@ -88,11 +88,11 @@ func recoveryHeader(message conversation.ChatMessage, ctx renderContext) PaintLi
 	}
 	var action *RowSpan
 	if status.CanRetry() {
-		text := " (Retry now)"
+		text := "Retry now"
 		if status.State == recovery.NeedsAttention || status.State == recovery.Interrupted {
-			text = " (Continue run)"
+			text = "Continue run"
 		}
-		action = &RowSpan{Text: text, Role: ui.ColorAccent, Action: &ui.Action{
+		action = &RowSpan{Text: text, Role: ui.ColorAccent, Attr: cell.AttrUnderline, Action: &ui.Action{
 			ID:      ChatRecoveryRetryActionID,
 			Payload: ChatRecoveryRetryPayload{AgentID: status.AgentID, IncidentID: status.ID, Generation: status.Generation},
 		}}
@@ -124,7 +124,7 @@ func (s turnErrorStyle) header(ctx renderContext, title, meta string, metaRole u
 	prefix := "│ " + s.marker + " "
 	suffix := " " + chevron
 	if action != nil {
-		suffix = action.Text + suffix
+		suffix = " · " + action.Text + suffix
 	}
 	space := ctx.innerW - rendering.VisibleWidth(prefix) - rendering.VisibleWidth(suffix)
 	if space < 1 {
@@ -151,7 +151,7 @@ func (s turnErrorStyle) header(ctx renderContext, title, meta string, metaRole u
 		line.Spans = append(line.Spans, RowSpan{Text: " · ", Role: ui.ColorMuted}, RowSpan{Text: rendering.TruncateVisual(meta, rest, "…"), Role: metaRole})
 	}
 	if action != nil {
-		line.Spans = append(line.Spans, *action)
+		line.Spans = append(line.Spans, RowSpan{Text: " · ", Role: ui.ColorMuted}, *action)
 	}
 	line.Spans = append(line.Spans, RowSpan{Text: " " + chevron, Role: ui.ColorMuted})
 	if s.band && prefix != "" {

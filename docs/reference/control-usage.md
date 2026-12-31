@@ -196,7 +196,7 @@ review after a destructive action. A group is not a confirmation.
 
 | Surface | Direct actions and groups |
 |---|---|
-| Editor | Clipboard, Find, common edits, Ask Crude, Language, and available frequent code actions are direct. Lines and selection, Document, Find and go to, Compare, Crude, Code, Git, and Plan review collect secondary actions when applicable. |
+| Editor | Clipboard, Find, Find and replace, Go to line, common edits, Ask Crude, and available frequent code actions are direct. Ask Crude runs the question, and its chevron opens the other questions. Lines and selection, Document, Compare, Code, Git, and Plan review collect secondary actions when applicable. |
 | Files and tabs | Open, copy paths, file operations, every close action of a tab, and common placements stay direct. Use Open in for alternate destinations, New beside this file for sibling creation, and Layout or Move to pane for extra directions. Every tab, the blank strip and an empty pane end with the same **Agents** section: New agent and New incognito agent are direct; New agent with and Restore agent are searchable lists. |
 | Composer, attachments, transcript and terminals | Clipboard and primary actions are direct. The chat input adds Select all, **Attachments** (Attach file, Clear attachments with the count) and **Prompt** (Prompt history, Clear input). An attachment has Open plus alternate destinations under Open in. Place terminal contains alternate placements, not a second copy of the current placement. |
 | Git | Repository actions keep common branch, sync, and path actions direct. Groups hold setup, patches, multi-repository operations and other secondary actions. Search matches commands inside those groups. Commit rows keep Open and Copy commit hash direct. |

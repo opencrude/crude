@@ -115,10 +115,14 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 }
 
-// mark is the logo of an account, or the first letter of its name.
+// mark is the logo of an account. Without one it is the robot of an agent, on
+// the axis of the logos, or in plain text the first letter of the name.
 func (s *Screen) mark(agent Agent) string {
 	if logo := s.tokens.AgentLogo(agent.Provider); logo != "" {
 		return logo
+	}
+	if s.tokens.NerdFont() {
+		return ui.AgentIcon.Nerd
 	}
 	first, _ := utf8.DecodeRuneInString(strings.ToUpper(strings.TrimSpace(agent.Name)))
 	if first == utf8.RuneError {

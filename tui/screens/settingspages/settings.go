@@ -476,7 +476,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 			ui.SegmentedFieldState("document-colors", "Document colors", []ui.FormOption{{ID: setting.DocumentColorsTheme, Label: "Match the theme"}, {ID: setting.DocumentColorsOriginal, Label: "Original"}}, editor.DocumentColorsOrDefault(), "On a dark theme, white pages and drawings take the colors of the theme. Photographs keep theirs."),
 			ui.SeparatorFieldState("indentation", "Indentation"),
 			ui.SegmentedFieldState("indent-style", "Indent with", []ui.FormOption{{ID: "auto", Label: "Detect"}, {ID: "space", Label: "Spaces"}, {ID: "tab", Label: "Tabs"}}, defaultString(editor.IndentStyle, "auto"), "Detect follows the file. An EditorConfig file comes first."),
-			ui.NumberFieldState("indent-size", "Indent size", editor.IndentSize, "columns", "Use 0 to detect from text, or 1 to 32 columns."),
+			numberOrEmpty(ui.NumberFieldState("indent-size", "Indent size", editor.IndentSize, "columns", "1 to 32 columns. Leave it empty to follow the file."), editor.IndentSize == 0, "Detect"),
 			ui.SeparatorFieldState("saving", "Saving"),
 			newFileEncodingField(editor.NewFileEncoding),
 			autoSaveModeField(editor.AutoSave),
@@ -2697,6 +2697,9 @@ func (m *Model) CategoryItems() []ui.ListItem {
 		item := ui.ListItem{ID: fmt.Sprintf("settings/category/%d", index), Label: category.Name, Payload: index}
 		if m.Scope() == setting.ScopeApplication && m.workspaceOverridesPage(index) {
 			item.Detail = railWorkspaceMarker.ForFont(panelchrome.NerdFont(m.th))
+			if panelchrome.NerdFont(m.th) {
+				item.Detail += " " // the pencil is wider than its cell, and the row has a round end
+			}
 			item.Tooltip = "This workspace changes values on this page."
 		}
 		items = append(items, item)

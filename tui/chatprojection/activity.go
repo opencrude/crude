@@ -1011,6 +1011,7 @@ func (r *Renderer) renderActivity(item *renderItem, group *activityGroup, width 
 	if group.active {
 		marker = ui.ActivityDot(r.spinFrame) + " "
 	}
+	band := group.paneBackground && r.expanded[group.id]
 	chevron := disclosureSuffix(r.Tokens(), r.expanded[group.id])
 	lines := []string{""}
 	native := []PaintLine{buildPlainBodyLine("")}
@@ -1019,7 +1020,7 @@ func (r *Renderer) renderActivity(item *renderItem, group *activityGroup, width 
 		if i == 0 {
 			prefix = []RowSpan{{Text: "│ ", Role: ui.ColorBorder}, {Text: marker, Role: ui.ColorAccent2}}
 		}
-		pl := PaintLine{Spans: append(prefix, RowSpan{Text: text, Role: ui.ColorMuted}), PaneBackground: group.paneBackground}
+		pl := PaintLine{Spans: append(prefix, RowSpan{Text: text, Role: ui.ColorMuted}), PaneBackground: band}
 		lines = append(lines, pl.PlainText())
 		native = append(native, pl)
 	}
@@ -1080,10 +1081,10 @@ func (r *Renderer) renderActivity(item *renderItem, group *activityGroup, width 
 			if len(spans) > 0 && strings.HasPrefix(spans[0].Text, "│ ") {
 				spans[0].Text = branch + strings.TrimPrefix(spans[0].Text, "│ ")
 			} else {
-				spans = append([]RowSpan{{Text: branch, Role: ui.ColorMuted}}, spans...)
+				spans = append([]RowSpan{{Text: branch, Role: ui.ColorBorder}}, spans...)
 			}
 			pl := row
-			pl.Spans = spans
+			pl.Spans, pl.PaneBackground = spans, row.PaneBackground || band
 			if (pane == nil || j == 0) && r.hasDisclosure(msg) {
 				group.leafRows[len(lines)] = msg.InternalID
 			}

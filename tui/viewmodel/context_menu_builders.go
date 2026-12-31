@@ -106,6 +106,11 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		}
 	})
 	copyItem.Mark = ui.CopyIcon.ForFont(nerd)
+	// Every row of the first level has an icon, so the labels stand in one
+	// column. The levels below are plain.
+	group := func(icon ui.ActionIcon, label string, items []ui.ContextMenuItem) ui.ContextMenuItem {
+		return m.withMenuIcon(icon, ui.MenuGroup(label, items...))
+	}
 	find := ui.ContextMenuItem{Label: "Find", Mark: ui.FindIcon.ForFont(nerd), Detail: "Ctrl+F", Action: func() { m.openFindReplace(false) }}
 	clipboard := ui.ContextMenuSection{
 		Items: []ui.ContextMenuItem{
@@ -126,7 +131,11 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	// Each section is one topic: its everyday commands, then the group with
 	// the others.
 	var fix []ui.ContextMenuItem // what to do about the code at the pointer
-	goTo := []ui.ContextMenuItem{find}
+	goTo := []ui.ContextMenuItem{
+		find,
+		{Label: "Find and replace", Mark: ui.ReplaceIcon.ForFont(nerd), Detail: "Ctrl+H", Action: func() { m.openFindReplace(true) }},
+		{Label: "Go to line", Mark: ui.LinesIcon.ForFont(nerd), Detail: "Ctrl+G", Action: command("edit.gotoLine")},
+	}
 	var change []ui.ContextMenuItem
 	document := []ui.ContextMenuItem{
 		{Label: "File encoding", Disabled: ed.ReadOnly(), Action: func() {
@@ -139,8 +148,8 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			m.runDetachedAsyncCmd(m.discardEditorChanges(ed))
 		}},
 	}
-	change = append(change, ui.ContextMenuItem{Label: "Format document", Detail: "Shift+Alt+F", Disabled: ed.ReadOnly(), Action: command("edit.format")})
-	selectionFormat := ui.ContextMenuItem{Label: "Format selection", Detail: m.menuShortcut("edit.formatSelection"), Disabled: ed.ReadOnly() || !ed.HasSelection(), Action: command("edit.formatSelection")}
+	change = append(change, ui.ContextMenuItem{Label: "Format document", Mark: ui.FormatIcon.ForFont(nerd), Detail: "Shift+Alt+F", Disabled: ed.ReadOnly(), Action: command("edit.format")})
+	selectionFormat := ui.ContextMenuItem{Label: "Format selection", Mark: ui.FormatIcon.ForFont(nerd), Detail: m.menuShortcut("edit.formatSelection"), Disabled: ed.ReadOnly() || !ed.HasSelection(), Action: command("edit.formatSelection")}
 	if !selectionFormat.Disabled {
 		change = append(change, selectionFormat)
 	}
@@ -154,6 +163,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		}
 		item.Action = command(id)
 		if id == "edit.toggleComment" {
+			item.Mark = ui.CommentIcon.ForFont(nerd)
 			change = append(change, item)
 		} else {
 			editing = append(editing, item)
@@ -175,7 +185,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	var code []ui.ContextMenuItem
 	if canRequest {
 		goTo = append(goTo, ui.ContextMenuItem{
-			Label: "Go to definition", Detail: "Alt+.", Action: command("lsp.definition"),
+			Label: "Go to definition", Mark: ui.GoToIcon.ForFont(nerd), Detail: "Alt+.", Action: command("lsp.definition"),
 		})
 		code = append(code, ui.ContextMenuItem{
 			Label: "Find references", Detail: "Alt+;", Action: command("lsp.references"),
@@ -186,7 +196,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			Label: "Go to implementation", Detail: "Alt+M", Action: command("lsp.implementation"),
 		})
 		if hasLSP {
-			change = append([]ui.ContextMenuItem{{Label: "Rename symbol", Detail: "F2", Action: command("lsp.rename")}}, change...)
+			change = append([]ui.ContextMenuItem{{Label: "Rename symbol", Mark: ui.RenameIcon.ForFont(nerd), Detail: "F2", Action: command("lsp.rename")}}, change...)
 		}
 		code = append(code, ui.ContextMenuItem{
 			Label: "Parameter information", Detail: "Alt+I", Disabled: !hasLSP, Action: command("lsp.signature"),
@@ -197,7 +207,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	}
 	if len(diags) > 0 {
 		fix = append(fix, ui.ContextMenuItem{
-			Label: "Show diagnostics", Action: m.editorSourceMenu(ed, token, "editor.diagnostics", func() { m.showDiagnosticAt(ed, factID, pos.Line, pos.Col) }),
+			Label: "Show diagnostics", Mark: ui.ProblemsIcon.ForFont(nerd), Action: m.editorSourceMenu(ed, token, "editor.diagnostics", func() { m.showDiagnosticAt(ed, factID, pos.Line, pos.Col) }),
 		})
 	}
 	document = append(document, m.fileLanguageItem(ed))
@@ -211,12 +221,6 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			m.startSourceControlMutation(m.OpenLiveEditorConflict(ed))
 		}})
 	}
-	view := []ui.ContextMenuItem{
-		{Label: "Find and replace", Detail: "Ctrl+H", Action: func() {
-			m.openFindReplace(true)
-		}},
-		{Label: "Go to line", Detail: "Ctrl+G", Action: command("edit.gotoLine")},
-	}
 	if hasLSP {
 		code = append(code, ui.ContextMenuItem{Label: "Show document outline", Detail: "Alt+O", Action: command("lsp.outline")}, ui.ContextMenuItem{Label: "Show inlay hints", Detail: "Alt+J", Action: command("lsp.inlayInspect")})
 	}
@@ -227,17 +231,17 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			m.setInlayViewHidden(true)
 		}})
 	}
-	clipboard.Items = append(clipboard.Items, ui.MenuGroup("Lines and selection", editing...))
-	goTo = append(goTo, ui.MenuGroup("Find and go to", view...))
+	clipboard.Items = append(clipboard.Items, group(ui.SelectionIcon, "Lines and selection", editing))
 	if len(code) > 0 {
-		goTo = append(goTo, ui.MenuGroup("Code", code...))
+		goTo = append(goTo, group(ui.CodeIcon, "Code", code))
 	}
-	change = append(change, ui.MenuGroup("Document", document...))
+	change = append(change, group(ui.FileIcon, "Document", document))
 	ask.Mark = ui.AskIcon.ForFont(nerd)
-	help := []ui.ContextMenuItem{ask, ui.MenuGroup("Crude", crude...)}
+	ask.Submenu = ui.MenuGroup("Ask Crude", crude...).Submenu
+	help := []ui.ContextMenuItem{ask}
 	if doc, ok := m.planDocumentOf(ed); ok {
 		section := m.planReviewMenuSection(ed, doc)
-		help = append(help, ui.MenuGroup(section.SectionLabel, section.Items...))
+		help = append(help, group(ui.PlanIcon, section.SectionLabel, section.Items))
 	}
 	if len(fix) > 0 {
 		st.Sections = append(st.Sections, ui.ContextMenuSection{Items: fix})
@@ -255,7 +259,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			history = append(history, ui.ContextMenuItem{Label: "Git", Mark: ui.BranchIcon.ForFont(nerd), Submenu: git})
 		}
 	}
-	history = append(history, ui.MenuGroup("Compare", compare...))
+	history = append(history, group(ui.CompareIcon, "Compare", compare))
 	st.Sections = append(st.Sections, ui.ContextMenuSection{Items: history})
 	return st
 }

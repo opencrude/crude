@@ -7,6 +7,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"crude/agent/provider"
@@ -418,9 +419,11 @@ func subAgentResultFromRow(row sessiondb.SubAgentResultRow) turnloop.SubAgentRes
 	}
 }
 
+// ResolveUsername is the name of the person, as the chat shows it. Windows puts
+// the computer or the domain before it.
 func ResolveUsername() string {
 	if u, err := user.Current(); err == nil {
-		return u.Username
+		return u.Username[strings.LastIndexByte(u.Username, '\\')+1:]
 	}
 	if name := os.Getenv("USER"); name != "" {
 		return name

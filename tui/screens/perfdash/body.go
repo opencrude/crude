@@ -73,6 +73,14 @@ type block struct {
 	target string
 }
 
+// endWidth is the room of the action at the end of a finding, with its gap.
+func (b *block) endWidth() int {
+	if b.button == nil {
+		return 0
+	}
+	return b.button.Measure(ui.LayoutContext{}, ui.Loose(40, 1)).W + 2
+}
+
 // body is the scrollable dashboard content: it lays out blocks for the
 // active section and paints only the rows in view.
 type body struct {
@@ -107,6 +115,9 @@ func (b *body) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			pos := ui.Rect{}
 			if y := blk.y - b.scroll.Offset(); y >= 0 && y+blk.h <= r.H {
 				pos = ui.Rect{Y: y, W: btn.Measure(ctx, ui.Loose(r.W, blk.h)).W, H: blk.h}
+				if blk.kind == blockFinding {
+					pos.X, pos.H = max(0, r.W-pos.W), 1
+				}
 			}
 			btn.Layout(ctx, pos)
 		}
@@ -170,16 +181,23 @@ func (b *body) rebuild() {
 				if !until.IsZero() {
 					f.Detail += " · Muted until " + until.Format("15:04")
 				}
-				detail := findingDetail(f, width)
-				push(block{kind: blockFinding, finding: f, h: 1 + len(detail), lines: detail, target: f.Section})
+				blk := block{kind: blockFinding, finding: f, target: f.Section}
+				var below *ui.Button
 				if (f.Severity == SeverityCrit || !until.IsZero()) && f.Kind != "" {
 					button := s.newButton(ui.NewID(BodyID, fmt.Sprintf("mute-%s-%d", f.Kind, i)), label, ActionMute+f.Kind)
 					button.SetWheelTarget(BodyID)
-					h := 1
 					if b.touch {
-						h = ui.PhoneTargetRows
+						below = button
+					} else {
+						button.SetBare()
+						blk.button = button
 					}
-					push(block{kind: blockAction, button: button, h: h})
+				}
+				blk.lines = findingDetail(f, width-blk.endWidth())
+				blk.h = 1 + len(blk.lines)
+				push(blk)
+				if below != nil {
+					push(block{kind: blockAction, button: below, h: ui.PhoneTargetRows})
 				}
 			}
 		}
@@ -518,9 +536,14 @@ func (p *painter) sevGlyph(sev perfdata.Severity) string {
 	return ui.SuccessIcon.ForFont(p.tokens.NerdFont())
 }
 
-// sign is the severity glyph with its space, ready to stand before a word.
+// sign is the severity glyph in its column, ready to stand before a word: a
+// cross and a triangle have different widths, and the words stay in line.
 func (p *painter) sign(sev perfdata.Severity) string {
-	return ui.IconText(p.sevGlyph(sev), "")
+	glyph := p.sevGlyph(sev)
+	if glyph == "" || !p.tokens.NerdFont() {
+		return ui.IconText(glyph, "")
+	}
+	return glyph + strings.Repeat(" ", max(1, findingIndent-rendering.VisibleWidth(glyph)))
 }
 
 func (b *body) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
@@ -593,6 +616,7 @@ func (b *body) paintBlock(p *painter, blk *block, x, y, w int) {
 		}
 	case blockFinding:
 		f := blk.finding
+		w -= blk.endWidth()
 		hovered := b.hoverY >= blk.y && b.hoverY < blk.y+blk.h
 		end := p.text(x, y, w, p.sign(f.Severity), p.sevColor(f.Severity), 0)
 		if f.Section != "" {
@@ -601,7 +625,7 @@ func (b *body) paintBlock(p *painter, blk *block, x, y, w int) {
 			end = p.text(end, y, w-(end-x), f.Title, fg, cell.AttrBold)
 		}
 		if f.Detail != "" && blk.lines == nil {
-			p.text(end, y, w-(end-x), " — "+f.Detail, muted, 0)
+			p.text(end, y, w-(end-x), " · "+f.Detail, muted, 0)
 		}
 		indent := rendering.VisibleWidth(p.sign(f.Severity))
 		for i, line := range blk.lines {

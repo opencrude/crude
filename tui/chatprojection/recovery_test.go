@@ -143,7 +143,7 @@ func TestRecoveryDefaultsCompactWithCountdownBlinkAndExpandableEvidence(t *testi
 	rows, _, _ := renderer.ExportMessageRows(100)
 	if len(rows) != 1 || len(rows[0].Lines) != 2 || !rows[0].Toggle ||
 		!strings.Contains(rows[0].Lines[1], "retry in 61s") ||
-		!strings.Contains(rows[0].Lines[1], "(Retry now)") ||
+		!strings.Contains(rows[0].Lines[1], "· Retry now") ||
 		strings.Contains(strings.Join(rows[0].Lines, ""), "DNS") {
 		t.Fatalf("compact recovery contract = %+v", rows)
 	}

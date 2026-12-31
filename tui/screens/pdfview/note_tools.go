@@ -406,7 +406,7 @@ func (s *Screen) noteMenu(only *annotation) ui.EventResult {
 		rows = append(rows, ui.ContextMenuItem{ID: fmt.Sprint(i), Label: label, SearchText: label, Submenu: sub})
 	}
 	if len(rows) > 0 {
-		menu.SearchPlaceholder = "Find an annotation…"
+		menu.SearchPlaceholder = "Find an annotation"
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Searchable: true, SectionLabel: "On these pages", Items: rows})
 	}
 	return ui.EventResult{Handled: true, Action: &ui.Action{ID: NotesAction, Payload: NotesMenu{s, menu, b, b.version}}}

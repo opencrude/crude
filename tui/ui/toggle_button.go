@@ -411,6 +411,13 @@ func (b *ToggleButton) paintChip(buf *surface.CellBuffer, originX, originY int, 
 	}
 	FillRect(buf, originX, originY, r, cell.BlankCell(bg))
 	buf.WriteString(originX+r.X+1, originY+r.Y, rendering.TruncateVisual(b.label, max(0, r.W-2), "…"), fg, bg, attr)
+	if !b.inline {
+		behind := ColorPopupBg
+		if b.surfaceSet {
+			behind = b.surfaceRole
+		}
+		roundRows(buf, Rect{X: originX + r.X, Y: originY + r.Y, W: r.W, H: 1}, nil, b.tokens.Color(behind), b.tokens)
+	}
 }
 
 // SetTrackPart makes the chip one of a few choices that lie on one track, as a

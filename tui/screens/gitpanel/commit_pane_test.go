@@ -285,7 +285,7 @@ func TestWideHistoryIsATable(t *testing.T) {
 	h, text := mount(t, p, 140, 16)
 	lines := strings.Split(text, "\n")
 	search, _ := h.ScreenRect(HistorySearchID)
-	if log, _ := h.ScreenRect(HistoryID); search.Y != log.Y-1 || !strings.Contains(lines[search.Y], "main") {
+	if log, _ := h.ScreenRect(HistoryID); search.Y != log.Y-2 || !strings.Contains(lines[search.Y], "main") {
 		t.Fatalf("the search and the branch are not on one row:\n%s", text)
 	}
 	column := func(row, value string) int {
@@ -295,7 +295,7 @@ func TestWideHistoryIsATable(t *testing.T) {
 		}
 		return rendering.VisibleWidth(before)
 	}
-	first, second := lines[search.Y+1], lines[search.Y+2]
+	first, second := lines[search.Y+2], lines[search.Y+3]
 	if column(first, "Ada Cole") != column(second, "Oluwaseun") {
 		t.Fatalf("the columns are not aligned:\n%s\n%s", first, second)
 	}

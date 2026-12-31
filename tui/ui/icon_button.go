@@ -228,6 +228,16 @@ var (
 	AskIcon = ActionIcon{Nerd: "\uf075"}
 	// HistoryIcon opens earlier versions (nf-fa-history).
 	HistoryIcon = ActionIcon{Nerd: "\uf1da"}
+	// The commands of the editor menu: text cursor, replace, go to a place, a
+	// line number, code, rename, format and comment.
+	SelectionIcon = ActionIcon{Nerd: "\U000f05e7"}
+	ReplaceIcon   = ActionIcon{Nerd: "\ueb3d"}
+	GoToIcon      = ActionIcon{Nerd: "\uf124"}
+	LinesIcon     = ActionIcon{Nerd: "\uf0cb"}
+	CodeIcon      = ActionIcon{Nerd: "\uf121"}
+	RenameIcon    = ActionIcon{Nerd: "\U000f0455"}
+	FormatIcon    = ActionIcon{Nerd: "\uf036"}
+	CommentIcon   = ActionIcon{Nerd: "\U000f0fdf"}
 	// CommitIcon is one commit, CompareIcon two versions side by side
 	// (nf-cod-git_commit, nf-cod-git_compare).
 	CommitIcon  = ActionIcon{Nerd: "\ueafc"}

@@ -111,7 +111,7 @@ func TestSubAgentConfirmationRoutesThroughOwningSession(t *testing.T) {
 		for x := range 80 {
 			row.WriteRune(buf.Get(x, 1).Char)
 		}
-		if !strings.Contains(row.String(), "Child: Confirmation") || strings.Contains(row.String(), "●") || strings.Contains(row.String(), ui.IconText(agentApprovalIcon.Nerd, "Child:")) != nerd || !buf.Get(0, 1).FG.Equal(app.rootHost.Tokens().Color(ui.ColorWarning)) {
+		if !strings.Contains(row.String(), "Child: Confirmation") || strings.Contains(row.String(), "●") || strings.Contains(row.String(), ui.IconText(agentApprovalIcon.Nerd, "Child:")) != nerd || !buf.Get(1, 1).FG.Equal(app.rootHost.Tokens().Color(ui.ColorWarning)) {
 			t.Fatalf("nerd %v prompt strip: %q", nerd, row.String())
 		}
 	}

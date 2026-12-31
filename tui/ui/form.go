@@ -490,10 +490,18 @@ func (f *Form) contentHeight() int {
 }
 
 func (f *Form) stackFields(width int) bool {
-	return !f.compact && !f.phone() && width > 0 && width < f.stackBelow
+	if f.compact || f.phone() || width <= 0 || f.stackBelow <= 0 {
+		return false
+	}
+	// A label that does not fit beside its control stands above it, whole.
+	return width < f.stackBelow || f.widestLabel() > maxLabelWidth(width)
 }
 
-func (f *Form) labelWidthAt(width int) int {
+func maxLabelWidth(width int) int { return max(8, width/2) }
+
+func (f *Form) labelWidthAt(width int) int { return min(f.widestLabel(), maxLabelWidth(width)) }
+
+func (f *Form) widestLabel() int {
 	labelW := 0
 	// A disclosure changes which rows are mounted, not the value column.
 	for _, st := range f.FieldStates() {
@@ -510,7 +518,7 @@ func (f *Form) labelWidthAt(width int) int {
 		// borrow this extra column from the label→control gap.
 		labelW++
 	}
-	return min(labelW, max(8, width/2))
+	return labelW
 }
 
 // gap is the space between fields. Every phone row brings its own.

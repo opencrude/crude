@@ -61,7 +61,7 @@ func lineWith(lines []string, text string) int {
 func TestPhoneDecisionIsACard(t *testing.T) {
 	spec := Spec{Purpose: "stop-agent", Title: "Stop Bo?", Hint: "This ends the run. You can still read the conversation and send a new message.",
 		Confirm: Answer{Label: "Stop", Shortcut: "y"}, Cancel: Answer{Label: "Keep running", Shortcut: "n"},
-		RememberLabel: "Stop and do not ask again", ConfirmDanger: true, ReadingLayout: true}
+		Remember: true, ConfirmDanger: true, ReadingLayout: true}
 	for _, rows := range []int{40, 16, 12} {
 		_, host, lines := phoneDecision(t, spec, rows)
 		text := strings.Join(lines, "\n")
@@ -69,13 +69,13 @@ func TestPhoneDecisionIsACard(t *testing.T) {
 		if title < 0 || hint <= title || strings.Contains(text, "(y)") || strings.Contains(text, "(n)") {
 			t.Fatalf("at %d rows the card is\n%s", rows, text)
 		}
-		for _, answer := range []string{"Stop", "Keep running", "Stop and do not ask again"} {
+		for _, answer := range []string{"Do not ask again", "Stop", "Keep running"} {
 			if lineWith(lines[hint+1:], answer) < 0 {
 				t.Fatalf("at %d rows there is no %q:\n%s", rows, answer, text)
 			}
 		}
 		keep := lineWith(lines, "Keep running")
-		if rows == 40 && lineWith(lines, "do not ask") != keep+ui.PhoneTargetRows+1 {
+		if rows == 40 && (lineWith(lines, "Do not ask") > keep-ui.PhoneTargetRows || strings.Contains(lines[keep], "Stop and")) {
 			t.Fatalf("the answers are not touch buttons:\n%s", text)
 		}
 		result := host.Handle(tea.MouseClickMsg{X: strings.Index(lines[keep], "Keep"), Y: keep, Button: tea.MouseLeft})

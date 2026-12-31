@@ -858,11 +858,11 @@ func buildPlanViewHeader(view *PlanViewData, contentWidth int) []PaintLine {
 	avail := max(1, contentWidth-rendering.VisibleWidth(gutter))
 	indent := strings.Repeat(" ", rendering.VisibleWidth(prefix))
 	var rows []PaintLine
-	cur := []RowSpan{{Text: gutter, Role: ui.ColorMuted}}
+	cur := []RowSpan{{Text: gutter, Role: ui.ColorBorder}}
 	curWidth := 0
 	newRow := func() {
 		rows = append(rows, PaintLine{Spans: cur})
-		cur = []RowSpan{{Text: gutter, Role: ui.ColorMuted}, {Text: indent, Role: ui.ColorMuted}}
+		cur = []RowSpan{{Text: gutter, Role: ui.ColorBorder}, {Text: indent, Role: ui.ColorMuted}}
 		curWidth = rendering.VisibleWidth(indent)
 	}
 	for _, word := range words {
@@ -912,21 +912,23 @@ func buildPlanViewStep(step PlanStepView, contentWidth int, collapsed, nerd bool
 		textRole = ui.ColorMuted
 	}
 	text := planStepText(step)
-	avail := max(1, contentWidth-6)
+	// Every step text starts on one column, as wide as an icon needs.
+	mark := paddedIcon(marker, iconColumn(nerd), role)
+	avail := max(1, contentWidth-4-rendering.VisibleWidth(mark.Text))
 	if collapsed {
 		return []PaintLine{{
 			Spans: []RowSpan{
 				{Text: "│   ", Role: ui.ColorBorder},
-				{Text: marker + " ", Role: role},
+				mark,
 				{Text: rendering.TruncateLine(text, avail), Role: textRole},
 			},
 		}}
 	}
 	chunks := wrapPlanText(text, avail)
-	indent := strings.Repeat(" ", rendering.VisibleWidth(marker+" "))
+	indent := strings.Repeat(" ", rendering.VisibleWidth(mark.Text))
 	rows := make([]PaintLine, 0, len(chunks))
 	for i, chunk := range chunks {
-		lead, leadRole := marker+" ", role
+		lead, leadRole := mark.Text, role
 		if i > 0 {
 			lead, leadRole = indent, ui.ColorMuted
 		}

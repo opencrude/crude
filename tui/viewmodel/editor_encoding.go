@@ -27,11 +27,11 @@ func (m *App) openEncodingMenu(ed *editor.Editor) tea.Cmd {
 		return nil
 	}
 	generation, key := m.workspaces.switchGen.Load(), editorDocumentKey(ed)
-	menu := &ui.ContextMenuState{Title: "Encoding: " + ed.DocumentState().Encoding.Label()}
-	section := ui.ContextMenuSection{SectionLabel: "Save text with encoding"}
+	menu := &ui.ContextMenuState{Title: "File encoding"}
+	section := ui.ContextMenuSection{SectionLabel: "Save the file as"}
 	for _, encoding := range textencoding.Choices() {
 		section.Items = append(section.Items, ui.ContextMenuItem{
-			Label: "Save as " + encoding.Label(),
+			Label: encoding.Label(), Checked: encoding == ed.DocumentState().Encoding,
 			Action: func() {
 				if generation != m.workspaces.switchGen.Load() || !ed.IsOpen() || editorDocumentKey(ed) != key || m.editor.live[ed.Primary()] != state {
 					return
@@ -46,7 +46,7 @@ func (m *App) openEncodingMenu(ed *editor.Editor) tea.Cmd {
 		})
 	}
 	menu.Sections = []ui.ContextMenuSection{section}
-	menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "Read saved bytes", Items: []ui.ContextMenuItem{{
+	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{
 		Label: "Reload from disk", Action: func() {
 			if generation == m.workspaces.switchGen.Load() && ed.IsOpen() && editorDocumentKey(ed) == key && m.editor.live[ed.Primary()] == state {
 				m.confirmEditorReload(ed)

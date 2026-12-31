@@ -40,9 +40,9 @@ func TestSettingsWindowHoverRendersWithoutChangingKeyboardTarget(t *testing.T) {
 	if rowY < formRect.Y || rowY >= formRect.Y+formRect.H {
 		t.Fatalf("Thinking row not visible in settings form: y=%d form=%+v", rowY, formRect)
 	}
-	// Hover lights the row's control (the Thinking segments), never its label.
+	// Hover lights the row's control (the Thinking list), never its label.
 	row := strings.Split(bufferPlain(before), "\n")[rowY]
-	localX := len([]rune(row[:strings.Index(row, " None ")])) + 1 // an unselected segment
+	localX := len([]rune(row[:strings.LastIndex(row, "Default")])) + 1
 	if localX < formRect.X {
 		t.Fatalf("Thinking segments not painted in the form: x=%d", localX)
 	}

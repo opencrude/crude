@@ -219,13 +219,22 @@ func (m *Model) buildAcquisitionForm() *ui.FormModel {
 // there is no limit, where a bare 0 would say nothing.
 func capabilityLimitField(id, label, unit string, value, minimum, maximum int64, description string) *ui.FieldState {
 	field := capabilityIntField(id, label, unit, value, minimum, maximum, description)
-	if value == 0 {
-		field.Value = ui.StringValue("")
+	return numberOrEmpty(field, value == 0, "No limit")
+}
+
+// numberOrEmpty lets a number box be empty when 0 stands for a rule. The words
+// in the empty box name that rule.
+func numberOrEmpty(field *ui.FieldState, empty bool, words string) *ui.FieldState {
+	if empty {
+		field.Value, field.Initial = ui.StringValue(""), ui.StringValue("")
 	}
-	field.Placeholder = "No limit"
+	field.Placeholder = words
 	number := field.Validator
 	field.Validator = func(value ui.FieldValue) []string {
 		if strings.TrimSpace(value.String()) == "" {
+			return nil
+		}
+		if number == nil {
 			return nil
 		}
 		return number(value)

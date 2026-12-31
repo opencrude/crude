@@ -202,6 +202,9 @@ func (s *Storage) layoutRows(width int) int {
 		if c.Bytes == 0 {
 			continue // what takes no space has nothing to say
 		}
+		if height > storageRowsTop {
+			height++ // each part stands apart from the next
+		}
 		rows := categoryRows{title: height, action: height}
 		rows.detail = rendering.WordWrap(join(s.detail(c), s.dates(c, now)), max(1, width-s.labelCol))
 		height += 1 + len(rows.detail)

@@ -449,15 +449,16 @@ func TestEditorGitMenuUsesMarksOnlyWithNerdFont(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		m.Theme.Tree.Config.UseNerdFont = &enabled
 		menu := m.buildEditorContextMenu(tea.Mouse{X: -1, Y: -1})
-		for _, label := range []string{"Copy selection", "Cut", "Paste", "Find", "Local History", "Git"} {
-			item := menuItem(t, menu, label)
-			if (item.Mark != "") != enabled {
-				t.Errorf("%q mark %q; Nerd Font %v", label, item.Mark, enabled)
+		for _, section := range menu.Sections {
+			for _, item := range section.Items {
+				if (item.Mark != "") != enabled {
+					t.Errorf("%q mark %q; Nerd Font %v", item.Label, item.Mark, enabled)
+				}
 			}
 		}
-		for _, label := range []string{"Document", "Compare", "Crude"} {
-			if item := menuItem(t, menu, label); item.Submenu == nil || item.Mark != "" {
-				t.Errorf("unexpected decoration on %s", label)
+		for _, label := range []string{"Document", "Compare", "Ask Crude"} {
+			if item := menuItem(t, menu, label); item.Submenu == nil {
+				t.Errorf("%s has no second level", label)
 			}
 		}
 	}

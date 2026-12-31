@@ -270,14 +270,11 @@ func (m *App) startDeleteInTree(path string) {
 	isDir := m.Tree.Model.IsDir(path)
 	base := filepath.Base(path)
 
-	var question, detail string
+	question := fmt.Sprintf("Delete %q?", base)
 	if isDir {
 		question = fmt.Sprintf("Delete folder %q and all its contents?", base)
-		detail = path
-	} else {
-		question = fmt.Sprintf("Delete %q?", base)
-		detail = path
 	}
+	var notes []string
 	for tabPath, tab := range m.EditorState.Tabs {
 		if tab == nil || tab.Editor == nil || !tab.Editor.Modified() {
 			continue
@@ -285,15 +282,19 @@ func (m *App) startDeleteInTree(path string) {
 		rel, err := filepath.Rel(path, tabPath)
 		if tabPath == path || isDir && err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			if tab.Editor.DocumentState().DocumentID != "" {
-				detail += "\nShared unsaved work is protected; deletion will be refused."
+				notes = append(notes, "Shared unsaved work is protected; deletion will be refused.")
 			} else {
-				detail += "\nUnsaved editor changes will be discarded."
+				notes = append(notes, "Unsaved editor changes will be discarded.")
 			}
 			break
 		}
 	}
 	if m.ws.LoadAppSettings().LocalHistory.EnabledValue() {
-		detail += "\nLocal History keeps a copy, so you can restore it."
+		notes = append(notes, "Local History keeps a copy, so you can restore it.")
+	}
+	detail := strings.Join(notes, "\n")
+	if place := m.deletePlace(path); place != "" {
+		detail = strings.TrimSpace(place + "\n\n" + detail)
 	}
 	// Default focus No (safe) so accidental Enter does not delete.
 	m.git.discardPending = nil
@@ -315,6 +316,19 @@ func (m *App) startDeleteInTree(path string) {
 		m.tree.deletePending = ""
 	})
 	m.tree.deletePending = path
+}
+
+// deletePlace says where a file is, from the workspace folder on. The question
+// has its name already, so a file in that folder itself needs no place.
+func (m *App) deletePlace(path string) string {
+	rel, err := filepath.Rel(m.ws.RootPath(), path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ui.ShortPath(path)
+	}
+	if !strings.ContainsRune(rel, filepath.Separator) {
+		return ""
+	}
+	return rel
 }
 
 // openTextPrompt opens the focused text-input popup shared by

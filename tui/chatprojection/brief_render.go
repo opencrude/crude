@@ -553,7 +553,7 @@ func briefTitle(msg conversation.ChatMessage, ctx renderContext) (tools.ToolTitl
 			title.Metadata = fmt.Sprintf("exit %d", *result.ExitCode)
 		}
 		if msg.ToolDuration > 0 {
-			title.Metadata = strings.TrimSpace(title.Metadata + " " + rendering.FormatDuration(msg.ToolDuration))
+			title.Metadata = joinFacts(title.Metadata, rendering.FormatDuration(msg.ToolDuration))
 		}
 	}
 	title.Operand = tools.ToolOperand(ui.FileLabels{Paths: ctx.projectPaths, Tokens: ctx.tokens}, &msg, title.Operand)
@@ -575,7 +575,7 @@ func titleSpans(title tools.ToolTitle, kind workKind, width int) []RowSpan {
 	operand := rendering.SanitizeForTerminal(title.Operand)
 	meta := rendering.SanitizeForTerminal(title.Metadata)
 	if meta != "" {
-		meta = " " + meta
+		meta = " · " + meta
 	}
 	spans := []RowSpan{{Text: action, Role: actionRole}}
 	left := width - rendering.VisibleWidth(action) - 1

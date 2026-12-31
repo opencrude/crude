@@ -32,7 +32,7 @@ func PlanActivityRows(p *activity.Plan, width int, nerd bool) []PaintLine {
 	rows = append(rows, PaintLine{})
 	for _, step := range p.Steps {
 		marker, role := planStepMarker(step.Status, nerd)
-		prefix := fmt.Sprintf("%s %d. ", marker, step.Number)
+		prefix := paddedIcon(marker, iconColumn(nerd), role).Text + fmt.Sprintf("%d. ", step.Number)
 		// Even an extremely constrained reader reserves text space instead of
 		// painting only an over-wide marker/number on every wrapped row.
 		prefix = rendering.TruncateVisual(prefix, max(0, width-1), "")

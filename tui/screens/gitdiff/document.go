@@ -1239,16 +1239,25 @@ func (document *Document) paintTitle(buf *surface.CellBuffer, x, y, col, limit i
 	if file.Historical {
 		note = document.titleNote
 	}
-	if note != "" {
-		detail = strings.TrimSpace(detail + "  · " + note)
+	if room := limit - col; note != "" {
+		// The state of the file says more than its folder. Letters of a cut
+		// word say nothing.
+		if both := detail + " · " + note; detail != "" && rendering.VisibleWidth(both) <= room {
+			detail = both
+		} else if rendering.VisibleWidth(note) <= room {
+			detail = note
+		}
 	}
-	if col < limit && detail != "" {
-		detail = rendering.TruncateMiddleVisual(detail, limit-col, "…")
+	if room := limit - col; detail != "" && (room >= pathRoom || rendering.VisibleWidth(detail) <= room) {
+		detail = rendering.TruncateMiddleVisual(detail, room, "…")
 		buf.WriteString(x+col, y, detail, tokens.Color(ui.ColorMuted), fill, 0)
 		col += rendering.VisibleWidth(detail) + 2
 	}
 	return col
 }
+
+// pathRoom is the least room in which a shortened path still says something.
+const pathRoom = 12
 
 // FileAction is one action of a lone file for the owner's own controls.
 type FileAction struct {

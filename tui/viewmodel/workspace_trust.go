@@ -87,11 +87,11 @@ func (m *App) checkInitialWorkspaceTrust() {
 }
 
 func (m *App) workspaceTrustFrame(prompt *workspaceTrustPrompt) *ui.ComponentWidget {
-	detail := []string{"Trust lets project tools run code."}
+	var detail []string
 	if path := prompt.owner.RootPath(); path != "" {
-		detail = append(detail, ui.ShortPath(path))
+		detail = append(detail, ui.ShortPath(path), "")
 	}
-	detail = append(detail, "Restricted mode allows editing, but not project tools.", "Change this in Workspace settings.")
+	detail = append(detail, "Trust lets project tools run code.", "Restricted mode allows editing, but not project tools.", "Change this in Workspace settings.")
 	if prompt.busy {
 		detail = append(detail, "Saving your choice…")
 	} else if prompt.err != "" {

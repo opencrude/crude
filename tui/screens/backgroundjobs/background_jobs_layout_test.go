@@ -24,7 +24,7 @@ func TestBackgroundJobsUsesAvailableWidthForHandle(t *testing.T) {
 		buffer := surface.NewCellBuffer(width, 8)
 		host.Paint(buffer)
 		painted := bufferText(buffer)
-		for _, text := range []string{"[workspace-test-suite-long-handle]", "go test ./..."} {
+		for _, text := range []string{"workspace-test-suite-long-handle", "go test ./..."} {
 			if !strings.Contains(painted, text) {
 				t.Errorf("width=%d truncates %q despite spare space:\n%s", width, text, painted)
 			}

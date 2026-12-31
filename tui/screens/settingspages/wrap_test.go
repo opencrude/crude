@@ -52,7 +52,7 @@ func TestWrapColumnNativeSettingsRoundTripAndInheritance(t *testing.T) {
 		return edits
 	}
 
-	appEdits := editColumn(New(th, parent, nil), "0", "84")
+	appEdits := editColumn(New(th, parent, nil), "", "84")
 	data, err := setting.PatchStored([]byte(`{"editor":{"word_wrap":true}}`), appEdits)
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestWrapColumnNativeSettingsRoundTripAndInheritance(t *testing.T) {
 		return NewScoped(th, setting.MergeAppWorkspace(parent, stored), nil, setting.ScopeWorkspace, parent, stored)
 	}
 	reset := newWorkspaceModel()
-	if got := reset.value(catEditor, "word-wrap-column"); got != "0" {
+	if got := reset.value(catEditor, "word-wrap-column"); got != "" {
 		t.Fatal("the workspace pin followed the application value", got)
 	}
 	reset.SelectCategory(catEditor)

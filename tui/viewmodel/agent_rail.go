@@ -103,6 +103,16 @@ func (m *App) planNote(id string) string {
 	return ""
 }
 
+// planKnown reports that the service named what is left of an account.
+func (m *App) planKnown(id string) bool {
+	for _, account := range m.errand.usage.accounts {
+		if account.id == id {
+			return account.remaining >= 0 || account.detail != usageUnavailable && account.detail != usageNotReported
+		}
+	}
+	return false
+}
+
 // planRows are the limits of an account as its service last reported them: how
 // much is left and when it is free again. They never read the usage.
 func (m *App) planRows(agent agentrail.Agent, open func()) []ui.ContextMenuItem {
@@ -115,7 +125,7 @@ func (m *App) planRows(agent agentrail.Agent, open func()) []ui.ContextMenuItem 
 			rows = append(rows, ui.ContextMenuItem{Label: settingsui.PlanWindowName(window.Minutes), Detail: settingsui.PlanWindowValue(window, time.Now()), Action: open})
 		}
 	}
-	if len(rows) == 0 && agent.Note != "" {
+	if len(rows) == 0 && agent.Note != "" && m.planKnown(agent.ID) {
 		rows = append(rows, ui.ContextMenuItem{Label: "Left", Detail: agent.Note, Action: open})
 	}
 	return rows

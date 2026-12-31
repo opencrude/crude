@@ -17,7 +17,11 @@ import (
 	"crude/types/setting"
 )
 
-const usageSectionLabel = "Account usage"
+const (
+	usageSectionLabel = "Account usage"
+	usageUnavailable  = "Unavailable"
+	usageNotReported  = "Not reported"
+)
 
 // Only the selected account refreshes in the background. Opening the menu
 // reads the other saved sign-ins, with at most two account reads in flight.
@@ -117,7 +121,7 @@ func (m *App) syncHeaderUsage() {
 	for _, entry := range roster {
 		a := &usageAccount{usageIdentity: entry, supported: provider.PlanUsageSupported(cfg.Accounts[entry.id].Connection), remaining: -1, detail: "Reading…"}
 		if !a.supported {
-			a.detail = "Not reported"
+			a.detail = usageNotReported
 		}
 		u.accounts = append(u.accounts, a)
 	}
@@ -245,7 +249,7 @@ func (m *App) showHeaderUsage(a *usageAccount, usage accounting.PlanUsage, faile
 
 func usageSummary(data accounting.PlanUsage, failed bool) (int, string) {
 	if failed {
-		return -1, "Unavailable"
+		return -1, usageUnavailable
 	}
 	left := -1
 	var values []string
@@ -295,7 +299,7 @@ func usageSummary(data accounting.PlanUsage, failed bool) (int, string) {
 				return -1, rendering.SanitizeForTerminal(data.Credits.Balance) + " credits"
 			}
 		}
-		return -1, "Not reported"
+		return -1, usageNotReported
 	}
 	return left, strings.Join(values, " · ") + " left"
 }

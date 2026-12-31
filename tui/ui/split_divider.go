@@ -199,6 +199,9 @@ func (d *SplitDivider) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 	d.paintCollapseControls(buf, ox, oy, r, bg)
 }
 
+// dividerChevrons are the chevrons of the icon font for the plain marks.
+var dividerChevrons = map[rune]rune{'◂': '\ueab5', '▸': '\ueab6', '▴': '\ueab7', '▾': '\ueab4'}
+
 // collapseControls lists the clickable collapse glyphs at the start of the
 // handle: which pane each hides (or restores) and its offset on the cross axis.
 func (d *SplitDivider) collapseControls() []struct {
@@ -211,10 +214,14 @@ func (d *SplitDivider) collapseControls() []struct {
 	}
 	horizontal := d.model.Dir() == Horizontal
 	pick := func(h, v rune) rune {
+		mark := v
 		if horizontal {
-			return h
+			mark = h
 		}
-		return v
+		if d.tokens.NerdFont() {
+			return dividerChevrons[mark]
+		}
+		return mark
 	}
 	type control = struct {
 		side   SplitSide

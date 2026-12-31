@@ -97,20 +97,20 @@ func (s *Screen) newButton(id ui.ComponentID, label, action string) *ui.Button {
 func (s *Screen) syncTabs() {
 	items := make([]ui.TabItem, 0, len(sectionLabels))
 	for _, section := range sectionLabels {
-		label := section.label
+		label, icon, ink := section.label, "", cell.Color{}
 		if section.id == SectionOverview && len(s.findings) > 0 {
 			sev, _ := Verdict(s.findings)
 			switch sev {
 			case SeverityCrit:
-				label = ui.IconText(ui.ErrorIcon.ForFont(s.tokens.NerdFont()), label)
+				icon, ink = ui.WarningIcon.ForFont(s.tokens.NerdFont()), s.tokens.Color(ui.ColorError)
 			case SeverityUnknown:
 				if s.tokens.NerdFont() {
-					label = ui.IconText(ui.PerformanceIcon.Nerd, label)
+					icon, ink = ui.PerformanceIcon.Nerd, s.tokens.Color(ui.ColorMuted)
 				} else {
 					label += " · measuring"
 				}
 			default:
-				label = ui.IconText(ui.WarningIcon.ForFont(s.tokens.NerdFont()), label)
+				icon, ink = ui.WarningIcon.ForFont(s.tokens.NerdFont()), s.tokens.Color(ui.ColorWarning)
 			}
 		}
 		if section.id == SectionEvents && s.hasData {
@@ -118,7 +118,7 @@ func (s *Screen) syncTabs() {
 				label = fmt.Sprintf("%s %d", label, n)
 			}
 		}
-		items = append(items, ui.TabItem{ID: section.id, Label: label})
+		items = append(items, ui.TabItem{ID: section.id, Label: label, Icon: icon, IconColor: ink})
 	}
 	s.tabs.SetItems(items, s.section)
 }
