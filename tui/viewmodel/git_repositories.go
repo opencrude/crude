@@ -138,10 +138,8 @@ func (m *App) gitRepositoryLocationItems(root string, valid func() bool) []ui.Co
 			}
 		}})
 	}
+	items = append(items, m.placeItems(root, true)...)
 	items = append(items,
-		m.desktopRevealItem(root, true),
-		m.openInTerminalItem(root, true),
-		ui.ContextMenuItem{Label: "Copy path", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(root) }},
 		ui.ContextMenuItem{Label: "Open Git console", Action: func() {
 			if valid() {
 				m.runDetachedAsyncCmd(m.openGitConsole(root))

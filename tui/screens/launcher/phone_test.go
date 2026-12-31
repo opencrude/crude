@@ -78,7 +78,7 @@ func TestPhoneCardsOpenTheNextStep(t *testing.T) {
 	}
 	s.SetChats([]ui.ListItem{{ID: "session:1", Label: "Yusuf", LabelSuffix: "Wire the handlers", Detail: "2h"}})
 	text := repaint(h, buf)
-	for _, want := range []string{"New session", "Continue Yusuf", "Wire the handlers", "2h", "New workspace"} {
+	for _, want := range []string{"New agent", "Continue Yusuf", "Wire the handlers", "2h", "New workspace"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("no %q:\n%s", want, text)
 		}
@@ -193,7 +193,7 @@ func TestPhoneListKeepsItsScroll(t *testing.T) {
 func TestPhoneRowsSayWhereAndWhen(t *testing.T) {
 	_, _, buf := phoneScreen(t, 60, 40, []projectstore.Info{{ProjectName: "api", ProjectDir: "/work/api", LastAccessed: time.Now().Add(-90 * time.Minute).UnixNano(), SessionCount: 3}})
 	text := bufferText(buf)
-	for _, want := range []string{"Other workspaces", "api", "1 h ago", "3 sessions · /work"} {
+	for _, want := range []string{"Other workspaces", "api", "1 h ago", "3 agents · /work"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("no %q:\n%s", want, text)
 		}
@@ -204,8 +204,8 @@ func TestPhoneRowsSayWhereAndWhen(t *testing.T) {
 // words: a finger has no tooltip to explain an icon.
 func TestPhoneRowsSayWhatRuns(t *testing.T) {
 	s, h, buf := phoneScreen(t, 60, 40, []projectstore.Info{{ID: "peer", ProjectName: "Peer", ProjectDir: "/projects/peer", SessionCount: 4}})
-	if text := repaint(h, buf); !strings.Contains(text, "4 sessions") {
-		t.Fatalf("a quiet workspace does not say its sessions:\n%s", text)
+	if text := repaint(h, buf); !strings.Contains(text, "4 agents") {
+		t.Fatalf("a quiet workspace does not say its agents:\n%s", text)
 	}
 	running := map[string]projectstore.Activity{"peer": {
 		Agents:    projectstore.ActivityCount{Observed: true, Value: 2},
@@ -214,7 +214,7 @@ func TestPhoneRowsSayWhatRuns(t *testing.T) {
 	if !s.SetWorkspaceActivity(running) || s.SetWorkspaceActivity(running) {
 		t.Fatal("activity did not change the page exactly once")
 	}
-	if text := repaint(h, buf); !strings.Contains(text, "2 agents · 1 terminal") || strings.Contains(text, "4 sessions") {
+	if text := repaint(h, buf); !strings.Contains(text, "2 agents · 1 terminal") || strings.Contains(text, "4 agents") {
 		t.Fatalf("a busy workspace does not say what runs:\n%s", text)
 	}
 }

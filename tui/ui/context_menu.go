@@ -66,6 +66,7 @@ type ContextMenuState struct {
 	Title             string                  // popup window title (e.g. "Editor")
 	SearchPlaceholder string                  // empty when the level has no search field
 	Prepare           func(*ContextMenuState) // materialize a large level on first use
+	Lazy              bool                    // Prepare asks a service, so a search in the menu above leaves this level out
 	OnClose           func()                  // optional lifetime of work owned by this menu
 	OneValue          bool                    // every row sets the same value, so the menu opens on the checked one
 	Sections          []ContextMenuSection
@@ -78,6 +79,17 @@ type ContextMenuState struct {
 	// Sheet gives each row one touch target's height, for a menu the shell
 	// shows as a phone bottom sheet.
 	Sheet bool
+}
+
+// SelectChecked puts the cursor on the choice in use, or on the first row.
+func (s *ContextMenuState) SelectChecked() {
+	s.Cursor = 0
+	for i := range s.FlatItems {
+		if section, index, _ := s.FlatItemAt(i); s.Sections[section].Items[index].Checked {
+			s.Cursor = i
+			return
+		}
+	}
 }
 
 // MenuGroup puts related secondary actions behind one row. Empty groups may

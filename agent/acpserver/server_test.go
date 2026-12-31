@@ -844,6 +844,41 @@ func TestModesAndModel(t *testing.T) {
 	prompt(t, conn, created.SessionId, "please say switched")
 }
 
+// An account that answers late, as an agent program does on its first start,
+// does not hold the session up. Its models follow as a change of the options.
+func TestModelsOfASlowAccountFollow(t *testing.T) {
+	ready := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-ready:
+		case <-r.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"late-model","object":"model"}]}`)
+	}))
+	t.Cleanup(slow.Close)
+	before := catalogWait
+	catalogWait = 300 * time.Millisecond
+	t.Cleanup(func() { catalogWait = before })
+	r := runtimeWithModel(t, model(t).URL, "fixture-model", provider.Account{ID: "slow", ProviderID: "openai", APIKey: "key", Label: "Slow",
+		Connection: provider.Template{Name: "slow", ProviderURL: slow.URL, APIStandard: "openai", AuthType: provider.AuthProtocol}})
+	root := t.TempDir()
+	conn, c := connect(t, r, root)
+	created, err := conn.NewSession(t.Context(), acp.NewSessionRequest{Cwd: root, McpServers: []acp.McpServer{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	late := joinModel("slow", "late-model")
+	if hasModelOption(created.ConfigOptions, late) {
+		t.Fatal("the slow account answered at once")
+	}
+	close(ready)
+	waitFor(t, c, created.SessionId, func(u acp.SessionUpdate) bool {
+		return u.ConfigOptionUpdate != nil && hasModelOption(u.ConfigOptionUpdate.ConfigOptions, late)
+	})
+}
+
 func waitFor(t *testing.T, c *client, id acp.SessionId, match func(acp.SessionUpdate) bool) {
 	t.Helper()
 	deadline := time.After(10 * time.Second)

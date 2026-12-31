@@ -1,9 +1,7 @@
 package viewmodel
 
 import (
-	"cmp"
 	"context"
-	"slices"
 	"strings"
 	"time"
 
@@ -28,21 +26,6 @@ type agentSessionsMsg struct {
 	err      error
 }
 
-// agentAccounts returns the accounts that run an agent program over ACP, in
-// name order.
-func agentAccounts(all map[string]provider.Account) []provider.Account {
-	var accounts []provider.Account
-	for _, account := range all {
-		if strings.EqualFold(account.Connection.APIStandard, provider.AgentProtocolID) {
-			accounts = append(accounts, account)
-		}
-	}
-	slices.SortFunc(accounts, func(a, b provider.Account) int {
-		return cmp.Or(cmp.Compare(strings.ToLower(agentAccountName(a)), strings.ToLower(agentAccountName(b))), cmp.Compare(a.ID, b.ID))
-	})
-	return accounts
-}
-
 func agentAccountName(account provider.Account) string {
 	if name := strings.TrimSpace(account.Label); name != "" {
 		return name
@@ -53,43 +36,10 @@ func agentAccountName(account provider.Account) string {
 	return account.ID
 }
 
-// importAgentSessionCommand asks an agent program for its sessions: choose
-// the program, then one of the sessions that it keeps for this folder. The
-// program replays the chosen session, which it can record in its own files,
-// so this is for continuing a session in that program. The session opens in
-// Crude with all that the program replayed, and the next message continues
-// it there. /import reads sessions from the agents' files without starting
-// them; this is its "Ask an agent program" choice.
-func (m *App) importAgentSessionCommand() tea.Cmd {
-	accounts := agentAccounts(m.ws.AllAccounts())
-	switch len(accounts) {
-	case 0:
-		m.Feedback.NotifyInfo("To import a session, add an account for an agent program, such as Claude Code or Codex, in Settings > Accounts.")
-		return nil
-	case 1:
-		return m.listAgentSessions(accounts[0])
-	}
-	model := newCommandPaletteModel(m.Theme, func(id string) tea.Cmd {
-		m.overlayHost.Close(ui.OverlayCommandPalette)
-		for _, account := range agentAccounts(m.ws.AllAccounts()) {
-			if account.ID == id {
-				return m.listAgentSessions(account)
-			}
-		}
-		m.Feedback.NotifyError("The account is not available. Select another agent program.")
-		return nil
-	}, m.actionRegistry)
-	model.items = nil
-	model.searchPlaceholder = "search agent programs"
-	for _, account := range accounts {
-		model.items = append(model.items, cmdEntry{ID: account.ID, Label: agentAccountName(account)})
-	}
-	model.applyFilter()
-	_, cmd := m.openCommandPicker(model, "Continue a session of")
-	return cmd
-}
-
-// listAgentSessions reads the agent program's sessions off the UI thread.
+// listAgentSessions asks an agent program for the sessions that it keeps for
+// this folder. The program starts for it, off the UI thread. It replays the
+// session that a person picks, and the next message goes on in the program.
+// Sessions that Crude can read from files stand among the earlier agents.
 func (m *App) listAgentSessions(account provider.Account) tea.Cmd {
 	owner := m.ws
 	read := owner.PrepareAgentSessions(account.ID)

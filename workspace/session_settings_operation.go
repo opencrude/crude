@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"context"
 	"fmt"
 	"sync"
 
@@ -12,10 +13,11 @@ import (
 // is serialized. Run performs I/O without reading workspace maps or mutating
 // frontend state. A repeated Run returns the same result, never a second toggle.
 type SessionSettingsOperation struct {
-	owner   *Session
-	backend *session.Session
-	form    *setting.Settings
-	reset   bool
+	continueHistory func(context.Context) (session.SettingsSnapshotSet, error)
+	owner           *Session
+	backend         *session.Session
+	form            *setting.Settings
+	reset           bool
 	// capability turns one skill/MCP server on or off for the session.
 	capability *sessionCapabilityChange
 	// remote performs the operation in a core when the owner is a replica.
@@ -81,12 +83,19 @@ func (w *Workspace) prepareSessionSettings(sessionID string) (*SessionSettingsOp
 }
 
 func (operation *SessionSettingsOperation) Run() SessionSettingsResult {
+	return operation.RunContext(context.Background())
+}
+
+// RunContext carries request cancellation through a history route change.
+func (operation *SessionSettingsOperation) RunContext(ctx context.Context) SessionSettingsResult {
 	if operation == nil {
 		return SessionSettingsResult{Err: fmt.Errorf("session settings operation is unavailable")}
 	}
 	operation.once.Do(func() {
 		operation.result.owner = operation.owner
-		if operation.remote != nil {
+		if operation.continueHistory != nil {
+			operation.result.Snapshot, operation.result.Err = operation.continueHistory(ctx)
+		} else if operation.remote != nil {
 			operation.result.Snapshot, operation.result.Err = operation.remote()
 		} else if operation.capability != nil {
 			operation.result.Snapshot, operation.result.Err = operation.backend.SetCapabilityEnabled(operation.capability.id, operation.capability.enabled)

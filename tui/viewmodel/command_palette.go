@@ -8,6 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/agent/sessionimport"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/text/textsearch"
@@ -345,7 +346,7 @@ func (m *App) hasRestorableAgents() bool {
 			return true
 		}
 	}
-	return false
+	return m.agents.foreign.owner == m.ws && slices.ContainsFunc(m.agents.foreign.entries, func(entry sessionimport.Entry) bool { return entry.Imported == "" })
 }
 
 type commandPaletteModel struct {

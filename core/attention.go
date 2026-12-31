@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"slices"
 	"time"
 
 	"crude/agent/collaboration"
@@ -28,8 +27,10 @@ const (
 )
 
 type attentionState struct {
-	timer *time.Timer
-	ready <-chan time.Time
+	generation uint64
+	finished   <-chan []string
+	timer      *time.Timer
+	ready      <-chan time.Time
 	// sent holds the keys this actor published, so it does not publish
 	// them again while the journal answers Duplicate.
 	sent map[string]bool
@@ -59,9 +60,22 @@ func errandReady(status statuscenter.AgentStatusSnapshot) bool {
 // evaluateAttention runs on the actor after a status, language-server or
 // agent change, after attach or detach, and when the ripeness timer fires.
 func (a *actor) evaluateAttention(now time.Time) {
+	policy := a.ws.ErrandPolicy()
+	if a.attention.generation != policy.Generation {
+		a.attention.stop()
+		a.attention.sent = nil
+		a.attention.finished = nil
+		a.attention.generation = policy.Generation
+	}
+	if a.attention.finished != nil {
+		return
+	}
 	a.attention.stop()
+	if policy.Quiet || !policy.Investigation {
+		return
+	}
 	if a.retiring || a.ws.Status == nil || a.ws.Collaboration == nil || a.ws.LSPMgr == nil ||
-		!a.ws.LSPMgr.Settings().ErrandInvestigates() || len(a.subscribers) == 0 {
+		len(a.subscribers) == 0 {
 		return
 	}
 	errand := a.ws.ErrandAgentID()
@@ -85,7 +99,6 @@ func (a *actor) evaluateAttention(now time.Time) {
 	requests := make([]collaboration.PublishRequest, 0, len(due))
 	for _, issue := range due {
 		key := attentionKey(issue)
-		a.attention.sent[key] = true
 		requests = append(requests, collaboration.PublishRequest{
 			SenderID: errand, SenderName: "Crude", IdempotencyKey: key,
 			RecipientIDs: []string{errand}, Origin: collaboration.OriginRuntime, Kind: collaboration.EventPeerNote,
@@ -93,14 +106,35 @@ func (a *actor) evaluateAttention(now time.Time) {
 		})
 	}
 	store, logger := a.ws.Collaboration, a.ws.Logger
-	requests = slices.Clone(requests)
-	a.resourceLane.Submit(func(ctx context.Context) {
+	// Only the actor records successful publications. The one-element result
+	// cannot hold up the resource lane if a policy change abandons this batch.
+	finished := make(chan []string, 1)
+	if a.resourceLane.Submit(func(ctx context.Context) {
+		var published []string
 		for _, request := range requests {
-			if _, err := store.Publish(ctx, request); err != nil && !errors.Is(err, collaboration.ErrNotFound) && ctx.Err() == nil && logger != nil {
-				logger.Warn("CORE", "attention_publish_failed", "error", err.Error())
+			if ctx.Err() != nil {
+				break
 			}
+			if _, err := store.PublishAttention(ctx, policy.Generation, request); err != nil {
+				if !errors.Is(err, collaboration.ErrNotFound) && !errors.Is(err, context.Canceled) && logger != nil {
+					logger.Warn("CORE", "attention_publish_failed", "error", err.Error())
+				}
+				continue
+			}
+			published = append(published, request.IdempotencyKey)
 		}
-	})
+		finished <- published
+	}) {
+		a.attention.finished = finished
+	} else {
+		a.attention.retryLater()
+	}
+}
+
+func (s *attentionState) retryLater() {
+	s.stop()
+	s.timer = time.NewTimer(time.Second)
+	s.ready = s.timer.C
 }
 
 // dueAttention returns the open Investigate issues that Errand was not told

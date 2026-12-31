@@ -192,6 +192,7 @@ func TestPersistentRequiresExplicitEligibleRoute(t *testing.T) {
 		t.Fatal("eligible model not applied", got.ModelID)
 	}
 	clickAgentSelector(t, app, shellheader.ModelAction)
+	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool { return strings.Contains(menuLabels(app.LastContextMenu), "ordinary") })
 	chooseMenuItem(t, app, "ordinary")
 	if got := app.ws.AgentModelIdentity(id); got.ModelID != "ordinary" || persistentSelected(app.ActiveSession, got) || len(requests) != 0 || app.agentAccess(id) != "Manual" {
 		t.Fatal("model selection started inference, changed access or retained Persistent on the wrong model")

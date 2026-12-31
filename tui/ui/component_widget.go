@@ -194,6 +194,28 @@ func (c *ComponentWidget) Render(surf *surface.Surface, ctx *wm.RenderContext) {
 	}
 	// Host.Paint walks Parent children; WindowFrame chrome + Stack body paint.
 	c.host.Paint(buf)
+	if _, framed := c.host.Root().(*WindowFrame); framed && (ctx == nil || !ctx.Phone) {
+		standOnWindow(buf, c.host.Tokens().Color(ColorBg), bg)
+	}
+}
+
+// standOnWindow gives the page in a window the fill of the window. A panel, a
+// chat or an editor paints on the page color wherever it stands, and knows
+// nothing of the window around it. The ink covers half blocks and round ends,
+// which draw the page with their glyph.
+func standOnWindow(buf *surface.CellBuffer, page, window cell.Color) {
+	if page.IsDefault() || window.IsDefault() || page.Equal(window) {
+		return
+	}
+	cells := buf.Cells()
+	for i := range cells {
+		if cells[i].BG.Equal(page) {
+			cells[i].BG = window
+		}
+		if cells[i].FG.Equal(page) {
+			cells[i].FG = window
+		}
+	}
 }
 
 type tokenConsumer interface {

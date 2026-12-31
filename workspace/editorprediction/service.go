@@ -47,6 +47,7 @@ type predictionViewKey struct {
 }
 
 type predictionInvocation struct {
+	automatic  bool
 	cancel     context.CancelFunc
 	done       chan struct{}
 	generation uint64
@@ -76,6 +77,7 @@ type predictionCached struct {
 // predictionRuntimePolicy is the workspace's consent and the bound connection.
 // Consented names the connection identity that the workspace allowed.
 type Policy struct {
+	Errand              setting.ErrandPolicy
 	Settings            setting.WorkspacePrediction
 	RootIdentity, Grant string
 	Consented           string
@@ -131,6 +133,16 @@ func (p *Service) Configure(next Policy) {
 		p.policy.Completer.TimeoutSeconds == next.Completer.TimeoutSeconds &&
 		p.policy.Completer.MaxOutputTokens == next.Completer.MaxOutputTokens &&
 		errors.Is(p.policy.CompleterErr, next.CompleterErr) {
+		if p.policy.Errand != next.Errand {
+			p.policy.Errand = next.Errand
+			for _, view := range p.views {
+				if view.job != nil && view.job.automatic {
+					view.job.cancel()
+				}
+			}
+			p.status.Mode = next.mode()
+			p.status.Generation++
+		}
 		return
 	}
 	for _, view := range p.views {
@@ -141,7 +153,7 @@ func (p *Service) Configure(next Policy) {
 	}
 	p.generation++
 	p.policy, p.cache = next, nil
-	p.status.Mode, p.status.PolicyGeneration = next.Settings.Mode, p.generation
+	p.status.Mode, p.status.PolicyGeneration = next.mode(), p.generation
 	p.status.LimitTokens = next.Settings.HourlyTokenLimit
 	p.status.Model = next.Completer.Model
 	p.status.Ready, p.status.Reason = false, ""
@@ -277,9 +289,23 @@ func (p *Service) pruneLocked(now time.Time) {
 	}
 }
 
+func (p Policy) mode() setting.EditorPredictionMode {
+	p.Errand.Suggestions = p.Settings.Mode
+	return p.Errand.SuggestionMode()
+}
+
+func (p Policy) allows(request insight.EditorPredictionRequest) bool {
+	p.Errand.Suggestions = p.Settings.Mode
+	return !request.Automatic || p.Errand.AllowsTyping(request.ErrandGeneration)
+}
+
 func (p *Service) begin(ctx context.Context, owner document.Owner, request insight.EditorPredictionRequest) (context.Context, *predictionInvocation, Policy, error) {
 	key := predictionViewKey{owner, request.ViewID}
 	p.mu.Lock()
+	if !p.policy.allows(request) {
+		p.mu.Unlock()
+		return nil, nil, Policy{}, errPredictionOff
+	}
 	p.pruneLocked(time.Now())
 	if p.closed {
 		p.mu.Unlock()
@@ -324,7 +350,7 @@ func (p *Service) begin(ctx context.Context, owner document.Owner, request insig
 		}
 		return nil, nil, Policy{}, errors.New(reason)
 	}
-	if request.Automatic && p.policy.Settings.Mode != setting.PredictionType {
+	if !p.policy.allows(request) {
 		p.mu.Unlock()
 		return nil, nil, Policy{}, errPredictionOff
 	}
@@ -333,7 +359,7 @@ func (p *Service) begin(ctx context.Context, owner document.Owner, request insig
 		return nil, nil, Policy{}, errPredictionLimit
 	}
 	jobCtx, cancel := context.WithTimeout(ctx, predictionLifetime)
-	job := &predictionInvocation{cancel: cancel, done: make(chan struct{}), generation: p.generation}
+	job := &predictionInvocation{automatic: request.Automatic, cancel: cancel, done: make(chan struct{}), generation: p.generation}
 	view.job = job
 	p.jobs.Add(1)
 	p.status.InFlight++
@@ -389,7 +415,7 @@ func (p *Service) current(owner document.Owner, request insight.EditorPrediction
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	view := p.views[predictionViewKey{owner, request.ViewID}]
-	return !p.closed && p.generation == job.generation && view != nil &&
+	return !p.closed && p.policy.allows(request) && p.generation == job.generation && view != nil &&
 		view.sequence == request.Sequence && view.job == job && !view.retired
 }
 
@@ -696,7 +722,10 @@ func (p *Service) ask(ctx context.Context, owner document.Owner, request insight
 	var answer string
 	var usage *provider.TokenUsage
 	complete := false
-	if chat {
+	if !p.current(owner, request, job) || ctx.Err() != nil {
+		err = errPredictionSequence
+		usage, complete = &provider.TokenUsage{}, true
+	} else if chat {
 		answer, usage, complete, err = streamRewrite(ctx, policy.Completer, system, input, func() {
 			stages.FirstByteUS = time.Since(modelBegan).Microseconds()
 		})

@@ -130,6 +130,9 @@ func (m *App) applySuggestionSettings(settings setting.WorkspacePrediction) {
 	if settings.Mode != setting.PredictionAsk && settings.Mode != setting.PredictionType {
 		settings.Mode = setting.PredictionOff // an unset choice is Off
 	}
+	if settings.Mode == setting.PredictionType && m.ws != nil && m.ws.ErrandPolicy().Quiet {
+		settings.Mode = setting.PredictionAsk // a quiet Errand suggests only when asked
+	}
 	if m.errand.suggestionMode() != settings.Mode {
 		m.cancelSuggestion()
 		m.errand.suggest.problem = ""
@@ -350,7 +353,7 @@ func (m *App) requestSuggestionNow() tea.Cmd {
 	ed := m.EditorState.Editor
 	switch {
 	case m.errand.suggestionMode() == setting.PredictionOff:
-		m.Feedback.NotifyInfo("Errand suggestions are off. Select the Errand icon above Settings to turn them on.")
+		m.chooseSuggestionMode(setting.PredictionAsk) // asks once where the code goes
 		return nil
 	case !m.suggestionEditorOwnsInput(ed):
 		m.Feedback.NotifyInfo("Put one caret in the code, without a selection, to ask for a suggestion.")
@@ -387,7 +390,7 @@ func (m *App) startSuggestion(ed *editor.Editor, automatic, follow bool, began t
 		generation: generation, sequence: m.errand.suggest.sequence, caret: start, began: began,
 		automatic: automatic, follow: follow, cancel: cancel}
 	m.errand.suggest.request, m.errand.suggest.live = request, true
-	wire := insight.EditorPredictionRequest{Source: source, ViewID: suggestionViewID, Sequence: request.sequence,
+	wire := insight.EditorPredictionRequest{ErrandGeneration: m.ws.ErrandPolicy().Generation, Source: source, ViewID: suggestionViewID, Sequence: request.sequence,
 		Caret: start, Automatic: automatic, Follow: follow, Completions: m.lsp.visibleCompletionLabels(ed)}
 	return m.clientIOCommand(ctx, func(parent context.Context) tea.Msg {
 		call, stop := context.WithTimeout(parent, 70*time.Second)
@@ -641,20 +644,7 @@ func (m *App) applySuggestionStatus(msg suggestionStatusMsg) {
 // suggestionMenuSections extends the workspace Errand menu while an editor
 // is visible. The normal input owner still controls 'Suggest now'.
 func (m *App) suggestionMenuSections() []ui.ContextMenuSection {
-	mode := m.errand.suggestionMode()
 	canSuggest := m.EditorState != nil && m.suggestionEditorOwnsInput(m.EditorState.Editor)
-	choice := func(label string, value setting.EditorPredictionMode, detail string) ui.ContextMenuItem {
-		mark := "  "
-		if mode == value {
-			mark = "• "
-		}
-		return ui.ContextMenuItem{Label: mark + label, Detail: detail, Action: func() { m.chooseSuggestionMode(value) }}
-	}
-	modes := ui.ContextMenuSection{SectionLabel: "Suggestions", Items: []ui.ContextMenuItem{
-		choice("Off", setting.PredictionOff, ""),
-		choice("When I ask", setting.PredictionAsk, "Alt+\\"),
-		choice("As I type", setting.PredictionType, ""),
-	}}
 	var info []ui.ContextMenuItem
 	if m.errand.suggest.problem != "" {
 		info = append(info, ui.ContextMenuItem{Label: m.errand.suggest.problem, Disabled: true})
@@ -668,16 +658,16 @@ func (m *App) suggestionMenuSections() []ui.ContextMenuSection {
 		info = append(info, ui.ContextMenuItem{Label: fmt.Sprintf("This hour: %s of %s tokens", groupDigits(used), groupDigits(status.LimitTokens)), Disabled: true})
 	}
 	actions := ui.ContextMenuSection{Items: []ui.ContextMenuItem{
-		{Label: "Suggest now", Detail: "Alt+\\", Disabled: mode == setting.PredictionOff || !canSuggest, Action: func() {
+		{Label: "Suggest now", Detail: "Alt+\\", Mark: m.menuMark(ui.LightbulbIcon), Disabled: !canSuggest, Action: func() {
 			m.runDetachedAsyncCmd(m.requestSuggestionNow())
 		}},
-		{Label: "Suggestion settings", Action: func() { m.runDetachedAsyncCmd(m.openApplicationAgentPage("role/errand", "suggestions")) }},
+		{Label: "Suggestion settings", Mark: m.menuMark(ui.SettingsIcon), Action: func() { m.runDetachedAsyncCmd(m.openApplicationAgentPage("role/errand", "suggestions")) }},
 	}}
-	sections := []ui.ContextMenuSection{modes}
+	actions.SectionLabel = "Suggestions"
 	if len(info) > 0 {
-		sections = append(sections, ui.ContextMenuSection{Items: info})
+		return []ui.ContextMenuSection{actions, {Items: info}}
 	}
-	return append(sections, actions)
+	return []ui.ContextMenuSection{actions}
 }
 
 func groupDigits(n int64) string {

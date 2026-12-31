@@ -201,7 +201,15 @@ func saveWorkspacePreferences(database *DB, defaults setting.App, edits []settin
 			}
 		}
 	}
+	for _, edit := range edits {
+		if len(edit.Path) > 1 && edit.Path[0] == "history" && edit.Path[1] != "enabled" {
+			return setting.WorkspaceOverrides{}, fmt.Errorf("history.%s belongs to application settings", edit.Path[1])
+		}
+	}
 	if err := setting.ApplyEdits(&currentOverrides, edits); err != nil {
+		return setting.WorkspaceOverrides{}, err
+	}
+	if err := setting.ValidateWorkspaceHistory(currentOverrides.History); err != nil {
 		return setting.WorkspaceOverrides{}, err
 	}
 	if len(predictionEdits(edits)) == 0 {

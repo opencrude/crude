@@ -7,15 +7,15 @@ import (
 	"crude/types/setting"
 )
 
-const fieldAnalysisTrust = "analysis.trust"
+const (
+	fieldAnalysisTrust = "analysis.trust"
+	// workspaceOnly is the value of a choice that each workspace makes itself.
+	workspaceOnly = "Workspace only"
+)
 
 func (m *Model) analysisTrustField(settings setting.WorkspaceAnalysis) *ui.FieldState {
 	if m.Scope() != setting.ScopeWorkspace {
-		return &ui.FieldState{
-			ID: fieldAnalysisTrust, Label: "Trust", Type: ui.FieldText, ReadOnly: true,
-			Value:       ui.StringValue("Workspace only"),
-			Description: "Trust a folder in its Workspace settings.",
-		}
+		return setElsewhere(fieldAnalysisTrust, "Trust", workspaceOnly, "Trust a folder in its Workspace settings.")
 	}
 	field := ui.SegmentedFieldState(fieldAnalysisTrust, "Trust", []ui.FormOption{
 		{ID: string(setting.AnalysisUndecided), Label: "Ask when the folder opens"},

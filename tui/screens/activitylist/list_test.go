@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -971,6 +972,28 @@ func TestSidebarColumnsStayFixedAcrossRowActions(t *testing.T) {
 		if res.Action == nil || res.Action.ID != ActionRowMenu || res.Action.Payload.(ui.ListItem).ID != "two" {
 			t.Fatalf("tap on path inset: %+v", res.Action)
 		}
+	}
+}
+
+// A title that is cut anyway leaves its age in the column of the other ages. A
+// name that fits only without the age stays whole.
+func TestALongTitleKeepsItsAge(t *testing.T) {
+	_, h := newTestScreen(t, []ui.ListItem{
+		{ID: "one", Label: "Name", LabelSuffix: "Add a retry to the upload client", Prose: true, Icon: "+", Detail: "12m"},
+		{ID: "two", Label: "Write a table test for the parser of dates", Prose: true, Icon: "+", Detail: "45m"},
+		{ID: "three", Label: strings.Repeat("n", 34), Prose: true, Icon: "+", Detail: "50m"},
+	})
+	h.Resize(40, testH)
+	h.Layout()
+	b := paintFrame(h, 40, testH)
+	one, two, three := rowText(b, listTop), rowText(b, listTop+1), rowText(b, listTop+2)
+	first, _, shown := strings.Cut(one, "12m")
+	second, _, _ := strings.Cut(two, "45m")
+	if !shown || rendering.VisibleWidth(first) != rendering.VisibleWidth(second) {
+		t.Errorf("the ages have no column:\n%s\n%s", one, two)
+	}
+	if !strings.Contains(three, strings.Repeat("n", 34)) {
+		t.Errorf("the age cuts a name: %s", three)
 	}
 }
 

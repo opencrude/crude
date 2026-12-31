@@ -51,7 +51,7 @@ func TestPanelsStandOnTheFrame(t *testing.T) {
 	if got := app.shellCell(main.X+main.W/2, main.Y+main.H/2).BG; !got.Equal(page) {
 		t.Errorf("the panel has fill %v, want the page %v", got, page)
 	}
-	if main.X+main.W != app.width-1 {
+	if main.X+main.W != app.width-app.agentRailWidth() || app.agentRailWidth() == 0 {
 		t.Errorf("the panel ends at %d of %d", main.X+main.W, app.width)
 	}
 	for _, at := range []struct {

@@ -2,6 +2,7 @@ package settingspages
 
 import (
 	"encoding/json"
+	"slices"
 
 	"crude/tui/ui"
 	"crude/types/setting"
@@ -16,8 +17,8 @@ const (
 
 // General holds behavior that is not specific to one editor or tool.
 // The form, field bindings and Save path remain the only owners of this draft.
-func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates) *ui.FormModel {
-	return formModel(
+func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates, sessions setting.History) *ui.FormModel {
+	return formModel(slices.Concat([]*ui.FieldState{
 		ui.SeparatorFieldState("updates", "Updates"),
 		m.updatesModeField(updates),
 		ui.SeparatorFieldState("workspace-navigation", "Workspace"),
@@ -25,6 +26,7 @@ func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates)
 		ui.SeparatorFieldState("model-switching", "Conversations"),
 		m.modelSwitchContextField(uiSettings),
 		m.agentStopField(uiSettings),
+	}, m.otherSessionFields(sessions), []*ui.FieldState{
 		ui.SeparatorFieldState("session-clear", "When you delete an agent"),
 		m.applicationToggle("clear-keep-prompts", "Keep its prompts", uiSettings.SessionClear.KeepPrompts, "They stay in Prompts and in the history of the prompt field."),
 		m.applicationToggle("clear-keep-memory", "Keep what it learned", uiSettings.SessionClear.KeepMemory, "Its memories stay for the other agents."),
@@ -35,7 +37,7 @@ func (m *Model) buildGeneralForm(uiSettings setting.UI, updates setting.Updates)
 			{ID: setting.AttachmentOpenSystem, Label: "System app"},
 			{ID: setting.AttachmentOpenFileManager, Label: "File manager"},
 		}, uiSettings.AttachmentOpenOrDefault(), "Without pictures in your terminal, Crude shows a low-resolution preview."),
-	)
+	})...)
 }
 
 func (m *Model) agentStopField(current setting.UI) *ui.FieldState {
@@ -46,7 +48,14 @@ func (m *Model) agentStopField(current setting.UI) *ui.FieldState {
 // applicationOnly stands in a workspace for a choice that only the application
 // has. It is text, because there is nothing to change here.
 func applicationOnly(id, label string) *ui.FieldState {
-	return ui.ReadOnlyFieldState(id, label, "Application only", "Change this in Application settings.")
+	return setElsewhere(id, label, "Application only", "Change this in Application settings.")
+}
+
+// setElsewhere is a row without a choice here: value names the scope that has it.
+func setElsewhere(id, label, value, description string) *ui.FieldState {
+	field := ui.ReadOnlyFieldState(id, label, value, description)
+	field.Quiet = true
+	return field
 }
 
 func (m *Model) applicationToggle(id, label string, value bool, description string) *ui.FieldState {
@@ -136,12 +145,19 @@ func (m *Model) syncUpdatesScope() {
 			*row = *m.applicationToggle(item.id, row.Label, item.value, row.Description)
 		}
 	}
+	for _, fresh := range m.otherSessionFields(m.layerBase.History) {
+		if row := m.fieldAt(catUI, fresh.ID); row != nil {
+			*row = *fresh
+		}
+	}
+	m.collectOtherSessions(&m.collectedBase.History)
 	var updates setting.Updates
 	m.collectUpdates(&updates)
 	m.collectedBase.Updates = updates
 	var baseline setting.App
 	if json.Unmarshal(m.preferencesBase, &baseline) == nil {
 		baseline.Updates = updates
+		baseline.History = m.collectedBase.History
 		baseline.UI.ModelSwitchContext = m.layerBase.UI.ModelSwitchContext
 		baseline.UI.SkipAgentStopConfirmation = m.layerBase.UI.SkipAgentStopConfirmation
 		baseline.UI.ShowUsageRing = m.layerBase.UI.ShowUsageRing

@@ -180,6 +180,9 @@ func contextMenuListItems(st *ContextMenuState, query textsearch.ListQuery) (ite
 // contextMenuResults walks a level and its submenus in display order. The
 // row ID includes the path, so equal labels in two submenus stay distinct.
 func contextMenuResults(items []ListItem, st *ContextMenuState, path string, depth int, query textsearch.ListQuery) []ListItem {
+	if depth > 0 && st.Lazy && st.Prepare != nil {
+		return items
+	}
 	st.prepare()
 	flatIdx := 0
 	for si, sec := range st.Sections {

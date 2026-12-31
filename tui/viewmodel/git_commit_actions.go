@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"crude/workspace/gitrepo"
@@ -26,6 +27,7 @@ type gitCommitActionPreviewMsg struct {
 	selection gitrepo.CommitSelection
 	preview   gitrepo.CommitActionPreview
 	subject   string
+	subjects  map[string]string // of an action on several commits, by hash
 	decision  string
 	message   string
 	// inline is an amend in the Git panel. Without a message it reads the last
@@ -74,6 +76,15 @@ func (m *App) startGitCommitAction(msg gitCommitActionPreviewMsg, kind gitrepo.C
 	return m.readGitCommitActionPreview(msg)
 }
 
+// label names the action, with the number of commits when it is for several.
+func (msg gitCommitActionPreviewMsg) label() string {
+	label := gitCommitActionLabel(msg.selection.Action)
+	if n := len(msg.selection.Commits); n > 0 {
+		label += " " + gitCountNoun(n, "commit")
+	}
+	return label
+}
+
 func gitCommitActionIcon(action gitrepo.CommitAction) ui.ActionIcon {
 	switch action {
 	case gitrepo.CommitCherryPick:
@@ -110,9 +121,9 @@ func gitCommitActionFailure(action gitrepo.CommitAction) string {
 	case gitrepo.CommitUndo:
 		return "Could not undo the commit"
 	case gitrepo.CommitCherryPick:
-		return "Could not cherry-pick the commit"
+		return "Could not cherry-pick"
 	case gitrepo.CommitRevert:
-		return "Could not revert the commit"
+		return "Could not revert"
 	case gitrepo.CommitReword:
 		return "Could not edit the message"
 	case gitrepo.CommitReset:
@@ -249,10 +260,14 @@ func (m *App) editGitAmendMessage(msg gitCommitActionPreviewMsg) {
 }
 
 func (m *App) confirmGitCommitAction(msg gitCommitActionPreviewMsg) {
-	label := gitCommitActionLabel(msg.selection.Action)
+	label := msg.label()
 	question := "Copy this commit's changes to " + msg.selection.Branch + "?"
 	detail := gitRefCommitDetail(msg.selection.Commit) + " " + gitRefStashSubject(msg.subject)
 	severity := ui.ConfirmPromptQuestion
+	if commits := msg.preview.Commits; len(commits) > 0 {
+		question = "Copy the changes of " + gitCountNoun(len(commits), "commit") + " to " + msg.selection.Branch + "?"
+		detail = gitCommitLines(commits, msg.subjects)
+	}
 	switch msg.selection.Action {
 	case gitrepo.CommitUndo:
 		question = "Move " + msg.selection.Branch + " back to " + gitRefCommitDetail(msg.preview.Parent) + "?"
@@ -264,6 +279,9 @@ func (m *App) confirmGitCommitAction(msg gitCommitActionPreviewMsg) {
 		severity = ui.ConfirmPromptWarning
 	case gitrepo.CommitRevert:
 		question = "Create a commit that reverses these changes on " + msg.selection.Branch + "?"
+		if n := len(msg.preview.Commits); n > 0 {
+			question = "Create " + gitCountNoun(n, "commit") + " that reverse these changes on " + msg.selection.Branch + "?"
+		}
 	case gitrepo.CommitReword:
 		question = "Give " + gitCountNoun(msg.preview.Rewrites, "commit") + " a new ID?"
 		severity = ui.ConfirmPromptWarning
@@ -297,16 +315,33 @@ func (m *App) confirmGitCommitAction(msg gitCommitActionPreviewMsg) {
 	})
 }
 
+// gitCommitLines lists commits in the order in which Git takes them.
+func gitCommitLines(hashes []string, subjects map[string]string) string {
+	var lines []string
+	for i, hash := range hashes {
+		if i == gitQuestionFacts-1 && len(hashes) > gitQuestionFacts {
+			lines = append(lines, fmt.Sprintf("and %d more", len(hashes)-i))
+			break
+		}
+		lines = append(lines, gitRefCommitDetail(hash)+" "+gitRefStashSubject(subjects[hash]))
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (m *App) applyGitCommitAction(msg gitCommitActionPreviewMsg) tea.Cmd {
 	if err := m.gitCommitActionReady(msg); err != nil {
 		m.gitRefused(gitCommitActionFailure(msg.selection.Action), err)
 		return nil
 	}
+	what := gitRefCommitDetail(msg.selection.Commit)
+	if n := len(msg.selection.Commits); n > 0 {
+		what = gitCountNoun(n, "commit")
+	}
 	done := map[gitrepo.CommitAction]string{
 		gitrepo.CommitReword: "Changed the commit message", gitrepo.CommitAmend: "Amended the latest commit",
-		gitrepo.CommitUndo: "Undid the latest commit", gitrepo.CommitRevert: "Reverted " + gitRefCommitDetail(msg.selection.Commit),
+		gitrepo.CommitUndo: "Undid the latest commit", gitrepo.CommitRevert: "Reverted " + what,
 		gitrepo.CommitReset:      "Moved " + msg.selection.Branch + " to " + gitRefCommitDetail(msg.selection.Commit),
-		gitrepo.CommitCherryPick: "Copied " + gitRefCommitDetail(msg.selection.Commit) + " to " + msg.selection.Branch,
+		gitrepo.CommitCherryPick: "Copied " + what + " to " + msg.selection.Branch,
 	}[msg.selection.Action]
 	return m.runGitRemote(gitCommitActionLabel(msg.selection.Action), done, func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
 		if msg.target.owner != m.workspaces.switchGen.Load() {

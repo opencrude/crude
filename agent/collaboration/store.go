@@ -13,12 +13,14 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
 )
 
 type Store struct {
+	attention    atomic.Pointer[attentionPolicy]
 	db           *sql.DB
 	reader       *sql.DB
 	workspaceID  string

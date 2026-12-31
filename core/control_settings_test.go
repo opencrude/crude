@@ -382,3 +382,97 @@ func TestVoiceSettingsControlComposesRoutes(t *testing.T) {
 		t.Fatalf("lost voice choices: %+v", v)
 	}
 }
+
+func TestHistoryControlReadOnly(t *testing.T) {
+	w := workspace.NewWorkspace(t.TempDir(), "", "tester", setting.Settings{}, coreTestLogger{})
+	defer w.Close()
+	a := &actor{ws: w}
+	owner := coreprotocol.Owner{ClientID: "shell", Epoch: 1}
+	for _, scope := range []string{"application", "workspace"} {
+		for _, path := range []string{"history", "history.enabled", "history.hidden_sources", "history.folders"} {
+			for _, command := range []string{"settings.get", "settings.set", "settings.reset"} {
+				fields := map[string]any{"scope": scope, "path": path}
+				if command == "settings.set" {
+					fields["value"] = false
+				}
+				raw, _ := json.Marshal(fields)
+				run, _, _ := a.prepareControlDomain(control.Request{ID: "history", Caller: control.Caller{Kind: control.AgentCaller, AgentID: "agent"}, CommandID: command, Input: raw}, owner)
+				result := run(t.Context())
+				if command != "settings.get" {
+					if result.Fault == nil || result.Fault.Code != control.Denied {
+						t.Fatal(scope, path, command, result)
+					}
+					continue
+				}
+				var page struct {
+					History setting.History `json:"history"`
+				}
+				section := "effective"
+				if scope == "application" {
+					section = scope
+				}
+				var data map[string]json.RawMessage
+				if err := json.Unmarshal(result.Output, &data); err != nil {
+					t.Fatal(err, result.Fault)
+				}
+				if err := json.Unmarshal(data[section], &page); err != nil {
+					t.Fatal(err)
+				}
+				got := page.History
+				if path == "history" && (got.Enabled == nil || !*got.Enabled || got.HiddenSources == nil || got.Folders == nil) {
+					t.Fatal(string(result.Output))
+				}
+			}
+		}
+	}
+}
+
+func TestErrandControlReadsResolvedHumanOnlyChoices(t *testing.T) {
+	ws := workspace.NewWorkspace(t.TempDir(), "", "tester", setting.Settings{}, coreTestLogger{})
+	defer ws.Close()
+	a := &actor{ws: ws}
+	for _, quiet := range []bool{false, true} {
+		app := setting.App{}
+		if quiet {
+			app.Agents.ErrandQuiet = new(true)
+			app.Agents.ErrandProjectOffers = new(false)
+		}
+		ws.SetAppDefaults(app)
+		for _, scope := range []string{"application", "workspace"} {
+			for key, want := range map[string]bool{"errand_quiet": quiet, "errand_project_offers": !quiet} {
+				raw, _ := json.Marshal(map[string]any{"scope": scope, "path": "agents." + key})
+				req := control.Request{ID: "read", Caller: control.Caller{Kind: control.AgentCaller, AgentID: "agent"}, CommandID: "settings.get", Input: raw}
+				run, _, _ := a.prepareControlDomain(req, coreprotocol.Owner{ClientID: "shell", Epoch: 1})
+				result := run(t.Context())
+				var page map[string]json.RawMessage
+				if err := json.Unmarshal(result.Output, &page); err != nil {
+					t.Fatal(err, result.Fault)
+				}
+				section := "effective"
+				if scope == "application" {
+					section = scope
+				}
+				var values struct {
+					Agents map[string]bool `json:"agents"`
+				}
+				if err := json.Unmarshal(page[section], &values); err != nil {
+					t.Fatal(err)
+				}
+				if got, ok := values.Agents[key]; !ok || got != want {
+					t.Fatal(string(result.Output))
+				}
+				for _, command := range []string{"settings.set", "settings.reset"} {
+					req.CommandID = command
+					req.Input = raw
+					if command == "settings.set" {
+						req.Input, _ = json.Marshal(map[string]any{"scope": scope, "path": "agents." + key, "value": !want})
+					}
+					run, _, _ = a.prepareControlDomain(req, coreprotocol.Owner{ClientID: "shell", Epoch: 1})
+					if out := run(t.Context()); out.Fault == nil || out.Fault.Code != control.Denied {
+						t.Fatal(command, key, out)
+					}
+				}
+			}
+		}
+	}
+}

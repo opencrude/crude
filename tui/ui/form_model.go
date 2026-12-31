@@ -168,6 +168,8 @@ type FieldState struct {
 	Touched         bool
 	Disabled        bool
 	ReadOnly        bool
+	// Quiet is a read-only value that is a hint, not a fact to read.
+	Quiet bool
 	// Loading marks a value being read: a select shows LoadMessage, and a
 	// read-only fitted value keeps its text behind the shared activity dot.
 	Loading bool
@@ -226,6 +228,9 @@ type FieldState struct {
 	FitValue bool
 
 	FilterPlaceholder string // Optional prompt for a dropdown search box.
+	// AllLabel, for a FieldMultiSelect with a fixed list, stands for all of its
+	// choices. More than three of them then show as a number.
+	AllLabel string
 }
 
 // FieldProgress is the measurement a read-only field shows as a bar.

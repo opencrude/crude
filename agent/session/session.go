@@ -397,8 +397,17 @@ func New(id string, cfg *Config, homeDir string) (*Session, error) {
 // directory. Used by workspace/ to keep sessions inside the workspace
 // folder.
 func NewWithSessionDir(id string, cfg *Config, homeDir, sessionDir string) (*Session, error) {
+	return NewWithRootConnection(id, cfg, homeDir, sessionDir, setting.Category{})
+}
+
+// NewWithRootConnection installs the selected connection before constructing
+// a provider or publishing the backend. Removing it restores the live baseline.
+func NewWithRootConnection(id string, cfg *Config, homeDir, sessionDir string, pin setting.Category) (*Session, error) {
 	workspaceCfg := copyConfig(cfg)
-	cfg = copyConfig(cfg)
+	workspaceCfg.SelectedAgent = ""
+	workspaceCfg.selectedMainOverride = nil
+	overrides := rootConnectionOverrides(cfg.SelectedAgent, pin)
+	cfg = cfg.withRootOverrides(overrides)
 	mainCat := cfg.ActiveDefaultCategory()
 	p, err := cfg.providerForCategory(mainCat)
 	if err != nil {
@@ -489,6 +498,9 @@ func NewWithSessionDir(id string, cfg *Config, homeDir, sessionDir string) (*Ses
 		dbPath = filepath.Join(sessionDir, sessionID+".db")
 		openDB, dbErr := sessiondb.OpenAndMigrate(dbPath)
 		if dbErr != nil {
+			if cfg.SelectedAgent != "" || len(overrides) != 0 {
+				return nil, fmt.Errorf("save initial session settings: %w", dbErr)
+			}
 			lg.Warn("SESSION", "db_open_error", "error", fmt.Sprintf("%v", dbErr))
 		} else {
 			db = openDB
@@ -514,6 +526,11 @@ func NewWithSessionDir(id string, cfg *Config, homeDir, sessionDir string) (*Ses
 		}
 	}
 
+	if db != nil && (cfg.SelectedAgent != "" || len(overrides) > 0) {
+		if err := sessiondb.SaveSessionSettings(db, sessionID, p.ID, mainCat.AccountID, overrides, sessiondb.SessionFlags{MainAgent: cfg.SelectedAgent}); err != nil {
+			return nil, fmt.Errorf("save initial session settings: %w", err)
+		}
+	}
 	sess := &Session{
 		agentName: name, nameHome: homeDir,
 		ID:                  id,
@@ -541,7 +558,7 @@ func NewWithSessionDir(id string, cfg *Config, homeDir, sessionDir string) (*Ses
 		pendingRecoveries:   make(map[string]sessiondb.RecoveryCheckpoint),
 		runtimeProfile:      NewRuntimeProfile(cfg),
 		workspaceCfg:        workspaceCfg,
-		sessionOverrides:    make(map[string]sessiondb.AgentSettingOverride),
+		sessionOverrides:    overrides,
 	}
 	asyncMgr.SetShell(sess.agentShell)
 	asyncMgr.SetRoute(sess.route())

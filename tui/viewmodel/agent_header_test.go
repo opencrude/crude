@@ -14,6 +14,7 @@ import (
 	"crude/internal/providersim"
 	"crude/tui/screens/shellheader"
 	"crude/tui/ui"
+	"crude/types/setting"
 )
 
 func clickAgentSelector(t *testing.T, app *App, action string) {
@@ -53,12 +54,13 @@ func TestAgentHeaderSelectsAccountModelAndEffort(t *testing.T) {
 	openModels := func() {
 		clickAgentSelector(t, app, shellheader.AccountAction)
 		chooseMenuItem(t, app, "Office")
-		paint := ansi.Strip(app.View().RenderContent())
-		if app.LastContextMenu == nil || app.LastContextMenu.Title != "Model" || !strings.Contains(paint, "team-large") || strings.Contains(paint, "team-secret") {
-			t.Fatalf("not the selected account's models: %s", paint)
+		remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool { return strings.Contains(ansi.Strip(app.View().RenderContent()), "team-large") })
+		if paint := ansi.Strip(app.View().RenderContent()); strings.Contains(paint, "team-secret") {
+			t.Fatalf("the menu shows a key: %s", paint)
 		}
 	}
 	openModels()
+	rowJourneyKey(t, app, tea.KeyEsc)
 	rowJourneyKey(t, app, tea.KeyEsc)
 	if app.ws.AgentModelIdentity(id).AccountID != "test" {
 		t.Fatal("cancelling the model selection changed accounts")
@@ -317,31 +319,27 @@ func TestAgentHeaderDismissedCatalogAndCustomModel(t *testing.T) {
 	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
 	id := remoteJourneyCreate(t, one)
 	paneJourneySize(app, 130, 32)
-	// Complete discovery but hold the response until another menu owns the popup.
-	cmd := app.openAgentSelector(shellheader.ActionMsg{Action: shellheader.ModelAction, TargetID: "agent:" + id})
-	if cmd == nil {
-		t.Fatal("no catalog request")
-	}
-	late := cmd()
+	// The answer comes when another menu is open.
+	runAppCommand(t, app, app.openAgentSelector(shellheader.ActionMsg{Action: shellheader.ModelAction, TargetID: "agent:" + id}))
+	models := app.LastContextMenu
 	rowJourneyKey(t, app, tea.KeyEsc)
 	clickAgentSelector(t, app, shellheader.EffortAction)
 	menu := app.LastContextMenu
-	_, next := app.Update(late)
-	runAppCommand(t, app, next)
+	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool { return strings.Contains(menuLabels(models), "Try again") })
 	if app.LastContextMenu != menu || menu.Title != "Reasoning effort" {
 		t.Fatal("late catalog replaced the effort dropdown")
 	}
 	rowJourneyKey(t, app, tea.KeyEsc)
 	clickAgentSelector(t, app, shellheader.ModelAction)
-	paint := ansi.Strip(app.View().RenderContent())
-	if !strings.Contains(paint, "Cannot load models") || !strings.Contains(paint, "Try again") {
-		t.Fatalf("missing discovery recovery:\n%s", paint)
-	}
+	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool {
+		paint := ansi.Strip(app.View().RenderContent())
+		return strings.Contains(paint, "Cannot load models") && strings.Contains(paint, "Try again")
+	})
 	chooseMenuItem(t, app, "Enter model ID…")
 	if app.TextPrompt == nil || !app.TextPrompt.HumanOnly {
 		t.Fatal("missing model input")
 	}
-	_, next = app.Update(tea.PasteMsg{Content: "local/custom-model"})
+	_, next := app.Update(tea.PasteMsg{Content: "local/custom-model"})
 	runAppCommand(t, app, next)
 	rowJourneyKey(t, app, tea.KeyEnter)
 	if got := app.ws.AgentModelIdentity(id); got.ModelID != "local/custom-model" || got.AccountID != "test" {
@@ -359,14 +357,12 @@ func TestAgentHeaderModelRatesAndCapabilityFilter(t *testing.T) {
 	app.rootHost.SetTheme(app.Theme)
 	for _, w := range []int{38, 120} {
 		paneJourneySize(app, w, 26)
+		// The last answer of the account shows at once.
+		app.agents.models = map[string][]setting.ModelEntry{"test": modelPickerFixtureModels()}
 		app.openAgentSelector(shellheader.ActionMsg{Action: shellheader.ModelAction, TargetID: "agent:" + id})
-		menu := app.agents.headerMenu
-		if menu == nil || app.LastContextMenu == nil || app.LastContextMenu.Title != "Model" {
+		if app.agents.headerMenu == nil || app.LastContextMenu == nil || app.LastContextMenu.Title != "Model" {
 			t.Fatalf("width %d: model picker did not open", w)
 		}
-		// Supply the account response at the real completion boundary, with
-		// no live request and no changes to the saved connection.
-		_, _ = app.Update(headerModelsMsg{target: menu, menu: app.LastContextMenu, account: menu.identity.AccountID, models: modelPickerFixtureModels()})
 		paint := ansi.Strip(app.View().RenderContent())
 		for _, want := range []string{"Studio Reasoner", "test-model", "Cache/1M", "$0.20"} {
 			if !strings.Contains(paint, want) {
@@ -431,6 +427,7 @@ func TestAgentHeaderShieldsAndCheckedModel(t *testing.T) {
 		}
 		rowJourneyKey(t, app, tea.KeyEsc)
 		clickAgentSelector(t, app, shellheader.ModelAction)
+		remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool { return len(app.agents.models) > 0 })
 		paint = ansi.Strip(app.View().RenderContent())
 		selected := false
 		for _, row := range strings.Split(paint, "\n")[2:] {

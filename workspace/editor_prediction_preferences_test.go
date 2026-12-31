@@ -348,3 +348,28 @@ func TestPredictionPreferenceAuthorityResetsAreIndependent(t *testing.T) {
 		})
 	}
 }
+
+func TestQuietDoesNotChangeSuggestionGrant(t *testing.T) {
+	setTestHome(t)
+	w := NewWorkspace(t.TempDir(), "", "tester", setting.Settings{}, testLogger{})
+	defer w.Close()
+	w.SetBackendConfig(predictionPreferenceConfig(t, "http://127.0.0.1:1"), t.TempDir())
+	w.SetAppDefaults(setting.App{})
+	saved := applyAnalysisPreference(t, w, setting.Edit{Path: []string{"prediction"}, After: json.RawMessage(`{"mode":"type","hourly_token_limit":4200}`)}).Overrides
+	for _, quiet := range []bool{true, false} {
+		w.SetAppDefaults(setting.App{Agents: setting.Agents{ErrandQuiet: &quiet}})
+		now := w.LoadWorkspaceOverrides()
+		if now.PredictionGrantID == "" || now.PredictionGrantID != saved.PredictionGrantID || now.PredictionConnectionIdentity != saved.PredictionConnectionIdentity || now.PredictionRootIdentity != saved.PredictionRootIdentity || string(now.Prediction) != string(saved.Prediction) {
+			t.Fatal("consent changed")
+		}
+		want := setting.PredictionType
+		if quiet {
+			want = setting.PredictionAsk
+		}
+		policy := w.ErrandPolicy()
+		status := w.EditorSuggestionStatus(t.Context())
+		if !status.Ready || status.Mode != want || status.LimitTokens != 4200 || policy.SuggestionMode() != want || policy.Suggestions != setting.PredictionType {
+			t.Fatal(status, policy)
+		}
+	}
+}

@@ -309,3 +309,92 @@ func TestSuggestionPublicationRefusesChangedSource(t *testing.T) {
 		t.Fatalf("changed source published: %+v %v", got, err)
 	}
 }
+
+func TestQuietSuggestionsPreserveManualConsentAndFenceQueuedTyping(t *testing.T) {
+	text := "func f() {\n\t\n}\n"
+	caret := strings.Index(text, "\t\n") + 1
+	f := newSuggestionFixture(t, text, func(input string) string {
+		return rewriteOf(input, func(region string) string { return strings.Replace(region, "\t\n", "\treturn\n", 1) })
+	})
+	policy := f.policy
+	policy.Errand = setting.ErrandPolicy{Generation: 2, Quiet: true, Suggestions: setting.PredictionType}
+	f.service.Configure(policy)
+	automatic := func(generation uint64) (insight.EditorPredictionResult, error) {
+		f.seq++
+		return f.service.Request(t.Context(), f.owner, insight.EditorPredictionRequest{Source: f.docs.AnalysisSource(f.id), ViewID: "editor", Sequence: f.seq, Caret: caret, Automatic: true, ErrandGeneration: generation})
+	}
+	if _, err := automatic(2); err == nil || len(f.server.Requests()) != 0 || f.service.Snapshot().Mode != setting.PredictionAsk {
+		t.Fatal(err, f.service.Snapshot())
+	}
+	if response, err := f.request(t, caret); err != nil || response.Text != "return" || len(f.server.Requests()) != 1 {
+		t.Fatal(response, err)
+	}
+	policy.Errand.Quiet = false
+	policy.Errand.Generation = 3
+	f.service.Configure(policy)
+	if _, err := automatic(1); err == nil {
+		t.Fatal("stale typing resumed after a quiet cycle")
+	}
+	if result, err := automatic(3); err != nil || result.Text != "return" || f.service.Snapshot().Mode != setting.PredictionType {
+		t.Fatal(result, err)
+	}
+	policy.Settings.Mode = setting.PredictionOff
+	policy.Errand.Quiet = true
+	f.service.Configure(policy)
+	if _, err := f.request(t, caret); err == nil || len(f.server.Requests()) != 1 {
+		t.Fatal("quiet created consent")
+	}
+}
+
+func TestQuietSwitchWhileSuggestionIsInFlight(t *testing.T) {
+	for _, automatic := range []bool{false, true} {
+		t.Run(fmt.Sprintf("automatic=%v", automatic), func(t *testing.T) {
+			text := "func f() {\n\t\n}\n"
+			caret := strings.Index(text, "\t\n") + 1
+			entered := make(chan struct{}, 1)
+			release := make(chan struct{})
+			f := newSuggestionFixture(t, text, func(input string) string {
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+				select {
+				case <-release:
+				case <-t.Context().Done():
+				}
+				return rewriteOf(input, func(region string) string { return strings.Replace(region, "\t\n", "\treturn\n", 1) })
+			})
+			policy := f.policy
+			policy.Errand = setting.ErrandPolicy{Generation: 7, Suggestions: setting.PredictionType}
+			f.service.Configure(policy)
+			req := insight.EditorPredictionRequest{Source: f.docs.AnalysisSource(f.id), ViewID: "editor", Sequence: 1, Caret: caret, Automatic: automatic, ErrandGeneration: 7}
+			type outcome struct {
+				result insight.EditorPredictionResult
+				err    error
+			}
+			done := make(chan outcome, 1)
+			go func() { r, err := f.service.Request(t.Context(), f.owner, req); done <- outcome{r, err} }()
+			select {
+			case <-entered:
+			case early := <-done:
+				close(release)
+				t.Fatal(early)
+			case <-time.After(5 * time.Second):
+				close(release)
+				t.Fatal("provider was not entered")
+			}
+			policy.Errand.Quiet = true
+			policy.Errand.Generation++
+			f.service.Configure(policy)
+			close(release)
+			out := <-done
+			if automatic {
+				if out.result.Text != "" || f.service.Snapshot().Shown != 0 {
+					t.Fatal("stale automatic result published", out)
+				}
+			} else if out.err != nil || out.result.Text != "return" {
+				t.Fatal("explicit suggestion interrupted", out)
+			}
+		})
+	}
+}

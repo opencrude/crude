@@ -154,6 +154,7 @@ func (a *actor) announceSettings(method string) {
 		a.broadcast(coreprotocol.Change{Sessions: true})
 	case coreprotocol.AccountChange, coreprotocol.ApplicationPreferencesSave, coreprotocol.CapabilityAction, coreprotocol.WorkspaceOverridesSet:
 		a.broadcast(coreprotocol.Change{Settings: true, Sessions: true})
+		a.evaluateAttention(time.Now())
 	}
 }
 
@@ -165,6 +166,7 @@ func (r *Runtime) ApplyAppDefaults(ctx context.Context, settings setting.App) er
 		if err := a.inspect(ctx, func() {
 			a.ws.SetAppDefaults(settings)
 			a.broadcast(coreprotocol.Change{Settings: true, Sessions: true})
+			a.evaluateAttention(time.Now())
 		}); err != nil {
 			errs = append(errs, err)
 		}

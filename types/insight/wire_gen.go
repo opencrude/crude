@@ -2152,8 +2152,9 @@ func (z EditorPredictionKind) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *EditorPredictionRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 7
-	o = append(o, 0x97)
+	// array header, size 8
+	o = append(o, 0x98)
+	o = msgp.AppendUint64(o, z.ErrandGeneration)
 	o, err = z.Source.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Source")
@@ -2187,8 +2188,13 @@ func (z *EditorPredictionRequest) UnmarshalMsg(bts []byte) (o []byte, err error)
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 7 {
-		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
+	if zb0001 != 8 {
+		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
+		return
+	}
+	z.ErrandGeneration, bts, err = msgp.ReadUint64Bytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ErrandGeneration")
 		return
 	}
 	bts, err = z.Source.UnmarshalMsg(bts)
@@ -2254,7 +2260,7 @@ func (z *EditorPredictionRequest) UnmarshalMsg(bts []byte) (o []byte, err error)
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *EditorPredictionRequest) Msgsize() (s int) {
-	s = 1 + z.Source.Msgsize() + msgp.StringPrefixSize + len(z.ViewID) + msgp.Uint64Size + msgp.IntSize + msgp.BoolSize + msgp.BoolSize + msgp.ArrayHeaderSize
+	s = 1 + msgp.Uint64Size + z.Source.Msgsize() + msgp.StringPrefixSize + len(z.ViewID) + msgp.Uint64Size + msgp.IntSize + msgp.BoolSize + msgp.BoolSize + msgp.ArrayHeaderSize
 	for za0001 := range z.Completions {
 		s += msgp.StringPrefixSize + len(z.Completions[za0001])
 	}
@@ -7496,10 +7502,11 @@ func (z *ProjectToolSetupItem) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
-func (z ProjectToolSetupRequest) MarshalMsg(b []byte) (o []byte, err error) {
+func (z *ProjectToolSetupRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 3
-	o = append(o, 0x93)
+	// array header, size 4
+	o = append(o, 0x94)
+	o = msgp.AppendUint64(o, z.ErrandGeneration)
 	o = msgp.AppendBool(o, z.Explicit)
 	o = msgp.AppendString(o, z.LanguageID)
 	o = msgp.AppendUint64(o, z.AssemblyGeneration)
@@ -7518,8 +7525,13 @@ func (z *ProjectToolSetupRequest) UnmarshalMsg(bts []byte) (o []byte, err error)
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 3 {
-		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+	if zb0001 != 4 {
+		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
+		return
+	}
+	z.ErrandGeneration, bts, err = msgp.ReadUint64Bytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ErrandGeneration")
 		return
 	}
 	z.Explicit, bts, err = msgp.ReadBoolBytes(bts)
@@ -7542,8 +7554,8 @@ func (z *ProjectToolSetupRequest) UnmarshalMsg(bts []byte) (o []byte, err error)
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
-func (z ProjectToolSetupRequest) Msgsize() (s int) {
-	s = 1 + msgp.BoolSize + msgp.StringPrefixSize + len(z.LanguageID) + msgp.Uint64Size
+func (z *ProjectToolSetupRequest) Msgsize() (s int) {
+	s = 1 + msgp.Uint64Size + msgp.BoolSize + msgp.StringPrefixSize + len(z.LanguageID) + msgp.Uint64Size
 	return
 }
 

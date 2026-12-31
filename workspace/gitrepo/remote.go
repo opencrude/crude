@@ -155,6 +155,10 @@ func (s *Service) repositoryRoot() (string, error) {
 // Credential prompts are disabled; a configured askpass or credential helper
 // still works unless the background caller explicitly disables it.
 func execRemoteAtRoot(ctx context.Context, root string, env []string, args ...string) (string, error) {
+	return execRemoteInput(ctx, root, env, nil, args...)
+}
+
+func execRemoteInput(ctx context.Context, root string, env []string, input []byte, args ...string) (string, error) {
 	defer observeGitRemote(args, time.Now())
 	executable, err := exec.LookPath("git")
 	if err != nil {
@@ -165,7 +169,7 @@ func execRemoteAtRoot(ctx context.Context, root string, env []string, args ...st
 		return "", err
 	}
 	out, err := commandrun.RunOwnedCommand(ctx, commandrun.OwnedCommand{
-		Executable: executable, Arguments: append(gitplatform.Args(), args...), Directory: root, OutputLimit: 1 << 20,
+		Executable: executable, Arguments: append(gitplatform.Args(), args...), Directory: root, OutputLimit: 1 << 20, Input: input,
 		Environment: append(append(network.RouteOf(ctx).Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never"), env...),
 	})
 	text := strings.TrimSpace(string(out.Output))

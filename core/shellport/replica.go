@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"crude/types/conversation"
+	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/gitrepo"
 )
@@ -11,6 +12,12 @@ import (
 // SettingsChangedMsg asks the shell to refresh presentation from installed
 // settings; it carries no credentials or persistence authority.
 type SettingsChangedMsg struct{}
+
+// ErrandPolicyChangedMsg carries the newly installed settings generation.
+type ErrandPolicyChangedMsg struct {
+	Owner  Workspace
+	Policy setting.ErrandPolicy
+}
 
 // PreferencesSaveProgressMsg says what a running settings save waits for,
 // such as another settings operation that still holds the settings lane.

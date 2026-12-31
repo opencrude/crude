@@ -483,3 +483,10 @@ func (w *Workspace) PreparePlanReset(accountID, requestID, offerID string) func(
 		return result.Result, err
 	}
 }
+
+// ErrandPolicy is the attached core's resolved generation, not a local merge.
+func (w *Workspace) ErrandPolicy() setting.ErrandPolicy {
+	w.settingsMu.RLock()
+	defer w.settingsMu.RUnlock()
+	return w.settings.current.fetch.ErrandPolicy
+}

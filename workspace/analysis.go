@@ -35,6 +35,7 @@ func (w *Workspace) InitializeAnalysisRuntime(g *governor.Governor, workspaceID,
 	effective := w.EffectiveAppSettings()
 	// Defaults are applied before the native check. Project the saved
 	// suggestion choice again now that it can be bound to the observed root.
+	w.publishErrandPolicy(effective)
 	w.configureSuggestions(effective)
 	if w.LSPMgr != nil {
 		w.startAnalysisWhenNeeded(effective.LSP.Enabled)

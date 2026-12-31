@@ -36,11 +36,12 @@ func railRow(host *ui.Host, height, row int) string {
 }
 
 var fourAgents = []Agent{
-	{ID: "a", Provider: "claude-acp", Name: "Work", Note: "5 hours 40%"}, {ID: "b", Provider: "acp-kimi-code", Name: "Kimi"},
+	{ID: "a", Provider: "claude-acp", Name: "Work", Note: "5 hours 40%", Program: true}, {ID: "b", Provider: "acp-kimi-code", Name: "Kimi", Program: true},
 	{ID: "c", Provider: "chatgpt", Name: "Codex"}, {ID: "d", Provider: "my-own", Name: "local model"},
 }
 
-func TestClickOnALogoStartsItsAccount(t *testing.T) {
+// A program starts an agent. An account opens its usage.
+func TestClickOnALogoStartsItsProgram(t *testing.T) {
 	_, host := mountRail(t, true, 20, fourAgents...)
 	for i, agent := range fourAgents {
 		want := fileicons.AgentLogo(agent.Provider)
@@ -56,7 +57,11 @@ func TestClickOnALogoStartsItsAccount(t *testing.T) {
 			if release := host.Handle(tea.MouseReleaseMsg{X: 1, Y: i*ui.RailStride + row, Button: tea.MouseLeft}); result.Action == nil {
 				result = release
 			}
-			if result.Action == nil || result.Action.ID != ActionStart || result.Action.Payload != agent.ID {
+			action := ActionOpen
+			if agent.Program {
+				action = ActionStart
+			}
+			if result.Action == nil || result.Action.ID != action || result.Action.Payload != agent.ID {
 				t.Fatalf("%s row %d ran %+v", agent.Name, row, result.Action)
 			}
 		}
@@ -94,8 +99,8 @@ func TestTooltipSaysTheAccountAndItsPlan(t *testing.T) {
 	}
 }
 
-// Two accounts of one service have one logo. A click asks which of them starts
-// the agent, the one used last first, and never starts one by accident.
+// Two accounts of one service have one logo. A click opens its menu, with the
+// account used last first, and never starts an agent.
 func TestAccountsOfOneServiceShareTheirLogo(t *testing.T) {
 	s, host := mountRail(t, true, 20,
 		Agent{ID: "home", Provider: "chatgpt", Name: "Home", Used: 1, Note: "Weekly 90%"},
@@ -109,13 +114,13 @@ func TestAccountsOfOneServiceShareTheirLogo(t *testing.T) {
 	if release := host.Handle(tea.MouseReleaseMsg{X: 1, Y: 0, Button: tea.MouseLeft}); result.Action == nil {
 		result = release
 	}
-	if result.Action == nil || result.Action.ID != ActionChoose {
+	if result.Action == nil || result.Action.ID != ActionOpen || result.Action.Payload != "work" {
 		t.Fatalf("the click ran %+v", result.Action)
 	}
-	if agents := result.Action.Payload.([]Agent); len(agents) != 2 || agents[0].ID != "work" || agents[1].ID != "home" {
-		t.Fatalf("the choice is %+v", agents)
+	if agents := s.AgentsAt(0); len(agents) != 2 || agents[0].ID != "work" || agents[1].ID != "home" {
+		t.Fatalf("the logo has %+v", agents)
 	}
-	if text, _, _ := s.buttons[0].Tooltip(); text != "New agent\nWork · Weekly 40%\nHome · Weekly 90%" {
+	if text, _, _ := s.buttons[0].Tooltip(); text != "Work · Weekly 40%\nHome · Weekly 90%" {
 		t.Fatalf("the tooltip is %q", text)
 	}
 }

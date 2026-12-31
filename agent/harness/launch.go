@@ -107,6 +107,40 @@ func (in *Installer) lock(dir string) func() {
 	return mutex.Unlock
 }
 
+// Installation reports local evidence only. It never refreshes the registry,
+// starts a process, schedules an update or grants permission to run a binary.
+func (in *Installer) Installation(address provider.AgentAddress) string {
+	if address.Command != "" {
+		if _, err := in.lookPath(address.Command); err == nil {
+			return "yes"
+		} else if errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
+			return "no"
+		}
+		return "unknown"
+	}
+	agent, ok := in.Catalog.Registry().Lookup(address.Registry)
+	if !ok {
+		return "unknown"
+	}
+	if target, ok := agent.Distribution.Binary[PlatformKey()]; ok {
+		if _, err := in.lookPath(path.Base(filepath.ToSlash(target.Cmd))); err == nil {
+			return "yes"
+		}
+		if _, ok := in.installed(agent, target); ok {
+			return "yes"
+		}
+		if _, ok := in.earlier(agent, target); ok {
+			return "yes"
+		}
+	}
+	for _, launcher := range launchers() {
+		if _, ok := agent.Distribution.Packages[launcher.ID]; ok && len(in.packages(agent, launcher)) > 0 {
+			return "yes"
+		}
+	}
+	return "no"
+}
+
 // Resolve finds the program for an agent address. It downloads and installs
 // the agent when this computer does not have it, and tells report about it. An
 // install belongs to ctx.

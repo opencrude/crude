@@ -166,6 +166,8 @@ reject a reply. The actual encoded length still determines whether it fits.
 | `startup.inspect` | Return the resolved folder, optional positional file, chooser requirement, introduction eligibility, theme, profile choices, issues, and relevant previous-workspace metadata. No workspace creation. |
 | `startup.browse` | Read directory-only pages from a requested path. Offsets count raw entries, including files. |
 | `startup.catalog` | Discover directories for an explicit, non-empty picker query. Request-owned work reads no file contents. |
+| `startup.history.browse`, `.folders` | Read the core's cached foreign sessions and folders before attaching a workspace. The same index serves attached history requests. |
+| `startup.history.refresh` | Refresh the metadata cache from local files and application accounts. Do not start a program or open a project. |
 | `startup.create_folder` | Create exactly one named child of an existing browsed directory on the core host, without attaching a workspace. The opened parent anchors the operation; names cannot escape it, existing entries are never overwritten, and the request has a durable receipt. An uncertain outcome is not replayed. |
 | `startup.save` | Save only the two application-owned onboarding choices through sparse field edits. |
 | `startup.onboarding` | Read committed application settings and redacted accounts from the selected core. |
@@ -651,7 +653,7 @@ closed and typed, not arbitrary method invocation. Current families are:
 | Prompt history | `history.list` and `.delete` are application calls; `.record`, `.restore`, `.import-attachment` and `.read-media` keep their exact attachment/session routing. |
 | Clear session | `session.clear-preview` and `session.clear` use the same reviewed session owner as semantic control. The token binds privacy and the session family. An Incognito review and commit require the creating connection. Known refusals carry safe user text; other errors stay diagnostic. Only the composer starts a replacement with `session.new` after successful removal. |
 | Agent name | `agent.rename` is a journaled lifecycle change. It checks the root session, optional child ID and previous name. The agent and registry topics publish the result. |
-| Git | snapshot/comparison/annotation, paged history with pinned tracking tips and reachability labels, reviewed stage/unstage and hunks, staged commit, commit inspection, checkout and reviewed discard |
+| Git | snapshot/comparison/annotation, paged history with pinned tracking tips and reachability labels, reviewed stage/unstage and hunks, staged commit, commit inspection, single or ordered cherry-pick and revert, checkout and reviewed discard |
 | Memory/Board | search/episodes/inspect, revision-fenced pin/forget/correct; Board snapshot/read acknowledgement |
 | Settings | redacted fetch, session read/save/reset/delegation toggle, account change/models (including optional OpenRouter provider or model endpoint discovery), application preference save; `workspace.overrides`, `.overrides_save`, `.startup`. Presentation layout is client-private, never a core method |
 | Capabilities | runtime/snapshot/action, acquisition preview and exact skill-input preparation |
@@ -1284,13 +1286,28 @@ a replacement core admits a new revision domain explicitly.
 
 `--account`, `--model`, `--provider`, `--key` and `--system` enter typed
 `session.create` / `session.open` as an immutable write-only invocation selection.
+On `session.create`, `MainAgent` selects a built-in role or `profile/<name>`.
+An empty value means the main agent. `AccountID` and `Model` select the new
+session's root connection independently, including an ACP program and its
+`default` model. A model alone uses the selected agent's effective account.
+Creation records the same override that later connection edits use: `default`
+or `root/<MainAgent>`. Removing the override restores the inherited connection;
+the workspace role and profile are unchanged. Incognito enrollment, if asked
+for, precedes publication of the new root.
 Every explicit selection is refused for an already-live session rather than
 silently changing its runtime. `--system` adds lower-priority profile instructions,
 not a replacement for canonical policy. Key overrides use ephemeral accounts;
 they never update application configuration or appear in snapshots/receipts.
-`session.ensure` carries only the `errand` role. It returns the workspace's one
+`session.ensure` carries only the `errand` role and, for automatic preload,
+the observed Errand policy generation. A direct request has no generation.
+It returns the workspace's one
 Errand, reopening the remembered session or creating it on first use. It never
 selects a shell tab or starts a turn.
+
+The settings snapshot carries the resolved policy. The installed replica
+emits `ErrandPolicyChangedMsg` on a generation change. Automatic tool reviews
+and suggestions carry `ErrandGeneration`; explicit requests are independent.
+
 Prefer configured Accounts over command-line keys, which can leak through shell
 history/process arguments even though the core read models are redacted.
 

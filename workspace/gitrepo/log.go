@@ -177,7 +177,7 @@ func markTracking(ctx context.Context, root, head, upstream string, entries []Lo
 		return nil
 	}
 	args := []string{"rev-list", "--left-right", head + "..." + upstream, "--"}
-	return walkLog(ctx, root, args, func(scan *bufio.Scanner) (bool, error) {
+	return walkLog(ctx, root, args, nil, func(scan *bufio.Scanner) (bool, error) {
 		for scan.Scan() {
 			line := scan.Bytes()
 			if len(line) != len(head)+1 || line[0] != '<' && line[0] != '>' {
@@ -276,7 +276,7 @@ func parseGitLogEntry(fields []string) (LogEntry, error) {
 func gitLogSearch(ctx context.Context, root string, limit, offset int, search string, options []string, follow bool) (LogPage, error) {
 	args := append(gitLogArgs(), options...)
 	var page LogPage
-	err := walkLog(ctx, root, args, func(scan *bufio.Scanner) (bool, error) {
+	err := walkLog(ctx, root, args, nil, func(scan *bufio.Scanner) (bool, error) {
 		var err error
 		// Native --skip discards the rename itself, so --follow loses the old
 		// path. Stream past earlier records without retaining those pages.
@@ -291,11 +291,14 @@ func gitLogSearch(ctx context.Context, root string, limit, offset int, search st
 }
 
 // walkLog streams records and joins Git even when the reader stops early.
-func walkLog(ctx context.Context, root string, args []string, read func(*bufio.Scanner) (bool, error)) error {
+func walkLog(ctx context.Context, root string, args []string, input []byte, read func(*bufio.Scanner) (bool, error)) error {
 	defer observeGit(args, time.Now())
 	walk, stop := context.WithCancel(ctx)
 	defer stop()
 	cmd := exec.CommandContext(walk, "git", append(append(gitplatform.Args(), "-C", root), args...)...)
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
 	cmd.WaitDelay = time.Second
 	stderr := gitBoundedOutput{limit: 1 << 20}
 	cmd.Stderr = &stderr

@@ -308,8 +308,9 @@ type PublishResult struct {
 }
 
 type PendingDelivery struct {
-	Event    Event    `json:"event"`
-	Delivery Delivery `json:"delivery"`
+	attention *attentionPolicy // local reservation only; never part of a journal record
+	Event     Event            `json:"event"`
+	Delivery  Delivery         `json:"delivery"`
 }
 
 type ReserveRequest struct {

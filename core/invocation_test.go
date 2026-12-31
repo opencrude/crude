@@ -217,3 +217,31 @@ func TestIncognitoCarrierLossSkipsReconnectGrace(t *testing.T) {
 	default:
 	}
 }
+
+func TestInvocationSelectedRootOverRPC(t *testing.T) {
+	r := newInvocationRuntime(t)
+	t.Cleanup(func() { _ = r.Close() })
+	client := deliveryClient(t, r, func(coreprotocol.Open, bool) bool { return false })
+	ctx := t.Context()
+	var attached coreprotocol.AttachResult
+	if err := client.Call(ctx, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: t.TempDir()}, &attached); err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []bool{false, true} {
+		var result workspace.NewSessionResult
+		req := coreprotocol.InvocationSessionRequest{Selection: workspace.InvocationSelection{MainAgent: session.CategoryResearcher, AccountID: "saved", Model: "rpc-picked"}, Incognito: private}
+		if err := client.Call(ctx, attached.WorkspaceID, coreprotocol.NewSession, &req, &result); err != nil {
+			t.Fatal(err)
+		}
+		ws := r.workspaces[attached.WorkspaceID].ws
+		owner := ws.SessionsByID[result.SessionID]
+		if owner == nil || owner.Incognito != private {
+			t.Fatal(result)
+		}
+		snap := ws.BackendSession(result.SessionID).SettingsSnapshots()
+		pin := snap.Overrides["root/"+session.CategoryResearcher]
+		if pin.AccountID != "saved" || pin.Model != "rpc-picked" || snap.Effective.Model != pin.Model {
+			t.Fatal(pin, snap.Effective.Model)
+		}
+	}
+}

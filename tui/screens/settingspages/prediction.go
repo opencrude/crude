@@ -26,10 +26,7 @@ func (m *Model) predictionFields(cfg setting.WorkspacePrediction) []*ui.FieldSta
 			{fieldPredictionMode, "Errand suggestions"},
 			{fieldPredictionLimit, "Hourly limit"},
 		} {
-			field := ui.TextFieldState(row.id, row.label, "Workspace only",
-				"Each workspace turns suggestions on for itself.")
-			field.ReadOnly = true
-			fields = append(fields, field)
+			fields = append(fields, setElsewhere(row.id, row.label, workspaceOnly, "Each workspace turns suggestions on for itself."))
 		}
 		return fields
 	}

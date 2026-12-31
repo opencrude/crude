@@ -77,3 +77,29 @@ func (w *Workspace) ErrandAgentID() string {
 	}
 	return ""
 }
+
+// PrepareAutomaticErrandSession qualifies the delayed preload, never explicit
+// work. Run checks the same immutable generation again on dispatch.
+func (w *Workspace) PrepareAutomaticErrandSession(generation uint64) (*InvocationLifecycleOperation, error) {
+	valid := func() bool {
+		p := w.ErrandPolicy()
+		return generation != 0 && generation == p.Generation && !p.Quiet
+	}
+	if !valid() {
+		return nil, context.Canceled
+	}
+	op, err := w.PrepareErrandSession()
+	if err == nil {
+		op.preloadAllowed = valid
+	}
+	return op, err
+}
+
+// EnsureAutomaticErrandSession is the passive counterpart of EnsureErrandSession.
+func (w *Workspace) EnsureAutomaticErrandSession(generation uint64) *NewSessionResult {
+	op, err := w.PrepareAutomaticErrandSession(generation)
+	if err != nil {
+		return &NewSessionResult{Error: err.Error(), Reason: usertext.Reason(err)}
+	}
+	return w.ApplyAgentSession(op.Run(context.Background()))
+}

@@ -19,8 +19,10 @@ import (
 
 // openedSession is an agent session ready for a prompt.
 type openedSession struct {
-	id    acp.SessionId
-	route *sessionRoute
+	original *Binding
+	prefix   sourcePrefix
+	id       acp.SessionId
+	route    *sessionRoute
 	// from is the index of the first message in turn.Messages that the
 	// agent session does not hold.
 	from int
@@ -40,13 +42,40 @@ func (r *Runner) open(ctx context.Context, proc *process, address provider.Agent
 	cwd := workDir(a)
 	binding, ok := r.Bindings.Get(turn.SessionID, string(a.AgentID), address.ID())
 	imported := false
-	if !ok && a.ParentID == "" {
+	if a.ParentID == "" {
 		// A session imported from the agent's history names no Crude agent
 		// yet: the first turn of the main agent adopts it.
-		binding, ok = r.Bindings.Get(turn.SessionID, "", address.ID())
-		imported = ok
+		adopted, found := r.Bindings.Get(turn.SessionID, "", address.ID())
+		if !ok || found && adopted.Original != nil {
+			binding, ok = adopted, found
+			imported = found
+		}
 	}
 	var lost error
+	var original *Binding
+	var prefix sourcePrefix
+	if binding.Original != nil {
+		if binding.Synced == "" || binding.Original.Pending || !imported || binding.Cwd != cwd {
+			return openedSession{}, errOriginal
+		}
+		record, err := readOriginal(ctx, binding, a.Provider)
+		if err != nil {
+			return openedSession{}, err
+		}
+		digest, err := recordDigest(record)
+		if err != nil {
+			return openedSession{}, err
+		}
+		if digest != binding.Original.Digest {
+			return openedSession{}, errOriginal
+		}
+		prefix.count = len(record.Messages)
+		prefix.digest, err = recordDigest(record.Messages)
+		if err != nil {
+			return openedSession{}, err
+		}
+		original = &binding
+	}
 	if ok && binding.Cwd == cwd {
 		from := -1
 		if binding.Synced == "" {
@@ -72,7 +101,7 @@ func (r *Runner) open(ctx context.Context, proc *process, address provider.Agent
 			}
 			if err == nil {
 				route.setCost(binding.Cost, binding.CostKnown)
-				return openedSession{id: id, route: route, from: from, imported: imported}, nil
+				return openedSession{id: id, route: route, from: from, imported: imported, original: original, prefix: prefix}, nil
 			}
 			if !proc.alive() {
 				return openedSession{}, proc.failure("open its session", err)
@@ -82,6 +111,9 @@ func (r *Runner) open(ctx context.Context, proc *process, address provider.Agent
 			}
 			lost = err
 		}
+	}
+	if original != nil {
+		return openedSession{}, errors.Join(errOriginal, lost)
 	}
 	id, err := r.create(ctx, proc, cwd, turn)
 	if err != nil {

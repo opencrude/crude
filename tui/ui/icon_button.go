@@ -174,6 +174,8 @@ var (
 	PanelIcon = ActionIcon{Nerd: "\U000f10a9"}
 	// ShowIcon shows what HideIcon hides.
 	ShowIcon = ActionIcon{Nerd: "\uf06e"}
+	// QuietIcon stops what goes on by itself (nf-fa-moon).
+	QuietIcon = ActionIcon{Nerd: "\uf186"}
 	// RefreshIcon reads the current state again.
 	RefreshIcon = ActionIcon{Text: "Refresh", Nerd: "\uf021"}
 	// SettingsIcon opens settings.

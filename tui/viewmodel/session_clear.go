@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/prompthistory"
+	"crude/agent/session"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/tui/input"
@@ -87,7 +88,8 @@ func (m *App) previewAgentReplacement() tea.Cmd {
 	}
 	next := newAgentRequest{incognito: source.Incognito, afterClear: true}
 	if source.Settings != nil {
-		next.role = source.Settings.Effective.SessionMainAgent
+		chosen := source.Settings.Overrides[session.CategoryDefault]
+		next.lead = sessionLead{role: source.Settings.Effective.SessionMainAgent, account: chosen.AccountID, model: chosen.Model}
 	}
 	return m.reviewSessionClear(&sessionReplacement{source: source, pane: m.paneOwner(tab.ID, tab.Group), next: next}, source.SessionID)
 }

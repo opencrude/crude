@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strconv"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -262,5 +263,22 @@ func TestListRowColors_FocusDistinctFromSelected(t *testing.T) {
 	}
 	if !selBG.Equal(ts.Color(ColorSelection)) {
 		t.Fatal("selected (unfocused) list row should use Selection background")
+	}
+}
+
+// A selection that comes before the list has a size is in sight at the first
+// paint, for example the choice in use of a long menu.
+func TestSelectionBeforeLayoutIsInSight(t *testing.T) {
+	list := NewList("rows", NewTokenSet(theme.DefaultDark()))
+	items := make([]ListItem, 60)
+	for i := range items {
+		items[i] = ListItem{ID: strconv.Itoa(i), Label: "row " + strconv.Itoa(i)}
+	}
+	list.SetItems(items)
+	list.SelectIndex(50)
+	list.Layout(LayoutContext{}, Rect{W: 20, H: 40})
+	list.Layout(LayoutContext{}, Rect{W: 20, H: 10})
+	if _, shown := list.RowAnchor(); !shown {
+		t.Fatal("the selected row is below the list")
 	}
 }

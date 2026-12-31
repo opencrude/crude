@@ -29,7 +29,13 @@ func (a *actor) prepareInvocationInput(request coreprotocol.Request, input corep
 		if input.SessionID != "" || !input.Selection.SelectsOnlyMainAgent(session.CategoryErrand) {
 			return nil, errors.New("the workspace agent request names only the Errand role")
 		}
+		if input.AutomaticErrand != 0 {
+			return a.ws.PrepareAutomaticErrandSession(input.AutomaticErrand)
+		}
 		return a.ws.PrepareErrandSession()
+	}
+	if input.AutomaticErrand != 0 {
+		return nil, errors.New("preload generation outside session.ensure")
 	}
 	if (request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession) && input.SessionID == "" {
 		return nil, errors.New("session identity is required")
@@ -54,6 +60,9 @@ func (a *actor) prepareInvocationInput(request coreprotocol.Request, input corep
 			return nil, errors.New("only a new saved session can import an agent session")
 		}
 		return a.ws.PrepareInvocationImport(input.Selection, input.AgentSession)
+	}
+	if request.Method == coreprotocol.NewSession {
+		return a.ws.PrepareSelectedSession(input.Selection, input.Incognito)
 	}
 	return a.ws.PrepareInvocationSession(input.SessionID, input.Selection)
 }

@@ -58,6 +58,21 @@ func TestDescribeAgentCall(t *testing.T) {
 			kind:   "other", label: "Using a tool mcp__github__create_issue",
 		},
 		{
+			name:   "only the name of the tool, and nothing that it works on",
+			report: ExternalToolCall{Kind: "read", Title: "ReadFile"},
+			kind:   "read", label: "Reading",
+		},
+		{
+			name:   "a file with the name of a tool",
+			report: ExternalToolCall{Kind: "read", Title: "README"},
+			kind:   "read", label: "Reading README",
+		},
+		{
+			name:   "a title that says what the agent does",
+			report: ExternalToolCall{Kind: "edit", Title: "Preparing file…"},
+			kind:   "edit", label: "Preparing file…",
+		},
+		{
 			name:   "words with a bracket stay",
 			report: ExternalToolCall{Kind: "think", Title: "Compare a[0] and {x}"},
 			kind:   "think", label: "Thinking Compare a[0] and {x}",

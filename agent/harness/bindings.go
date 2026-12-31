@@ -17,6 +17,7 @@ const bindingLifetime = 180 * 24 * time.Hour
 // agent program. With it, the next turn resumes the agent's own session and
 // sends only what the agent has not seen, instead of the whole transcript.
 type Binding struct {
+	Original *Original `json:"original,omitempty"`
 	// Agent is the agent address, as provider.AgentAddress.String gives it.
 	Agent string `json:"agent"`
 	// Session is the agent's ACP session id.
@@ -44,9 +45,10 @@ type Binding struct {
 type Bindings struct {
 	Path string
 
-	mu     sync.Mutex
-	loaded bool
-	items  map[string]Binding
+	mu      sync.Mutex
+	loaded  bool
+	loadErr error
+	items   map[string]Binding
 }
 
 func bindingKey(crudeSession, crudeAgent, address string) string {
@@ -64,23 +66,33 @@ func (b *Bindings) loadLocked() {
 	}
 	data, err := os.ReadFile(b.Path)
 	if err != nil {
+		if !os.IsNotExist(err) {
+			b.loadErr = err
+		}
 		return
 	}
 	var file struct {
 		Bindings map[string]Binding `json:"bindings"`
 	}
-	if json.Unmarshal(data, &file) == nil && file.Bindings != nil {
+	if err := json.Unmarshal(data, &file); err != nil {
+		b.loadErr = err
+		return
+	}
+	if file.Bindings != nil {
 		b.items = file.Bindings
 	}
 }
 
 func (b *Bindings) saveLocked() error {
+	if b.loadErr != nil {
+		return b.loadErr
+	}
 	if b.Path == "" {
 		return nil
 	}
 	cutoff := time.Now().Add(-bindingLifetime)
 	for key, binding := range b.items {
-		if binding.UpdatedAt.Before(cutoff) {
+		if binding.Original == nil && binding.UpdatedAt.Before(cutoff) {
 			delete(b.items, key)
 		}
 	}
@@ -105,7 +117,7 @@ func (b *Bindings) Get(crudeSession, crudeAgent, address string) (Binding, bool)
 	defer b.mu.Unlock()
 	b.loadLocked()
 	binding, ok := b.items[bindingKey(crudeSession, crudeAgent, address)]
-	return binding, ok
+	return cloneBinding(binding), ok
 }
 
 // Put stores a binding.
@@ -119,6 +131,12 @@ func (b *Bindings) Put(crudeSession, crudeAgent string, binding Binding) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.loadLocked()
+	for key, item := range b.items {
+		owner, _, _ := strings.Cut(key, "\x00")
+		if item.Original != nil && item.Agent == binding.Agent && (item.Session == binding.Session || owner == crudeSession && crudeAgent == "") {
+			return errOriginal
+		}
+	}
 	binding.UpdatedAt = time.Now().UTC()
 	b.items[bindingKey(crudeSession, crudeAgent, binding.Agent)] = binding
 	return b.saveLocked()

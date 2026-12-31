@@ -53,12 +53,15 @@ const (
 )
 
 // RemoteBound reports requests timed separately from local work because
-// they wait for a model, a remote server or a remote access change.
+// they wait for a model, a remote server or a remote access change, or because
+// they read the files of other programs in the background, as long as it takes.
 func RemoteBound(method string) bool {
 	switch method {
 	case RemoteAccessWatch:
 		// The watch waits for a new revision or cancellation. Reads and
 		// pairing actions are immediate requests and keep their thresholds.
+		return true
+	case HistoryRefresh, StartupHistoryRefresh, HistoryLatest, HistorySave:
 		return true
 	case AgentCompact, GitCommitMessage, VoiceAnswer, VoiceModels, GitFetch, GitPull, GitPush, GitLFS, GitFetchRemote, GitPullRemote, GitPushReviewed, GitPushTagReviewed, GitPreviewRemoteTagDelete, GitDeleteRemoteTag:
 		return true

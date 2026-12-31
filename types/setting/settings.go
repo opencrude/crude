@@ -90,6 +90,7 @@ type WorkspaceOverrides struct {
 	Agents               json.RawMessage `json:"agents,omitempty"`
 	Memory               json.RawMessage `json:"memory,omitempty"`
 	Safety               json.RawMessage `json:"safety,omitempty"`
+	History              json.RawMessage `json:"history,omitempty"`
 	LocalHistory         json.RawMessage `json:"local_history,omitempty"`
 	Capabilities         json.RawMessage `json:"capabilities,omitempty"`
 	Terminal             json.RawMessage `json:"terminal,omitempty"`
@@ -107,7 +108,7 @@ func (o WorkspaceOverrides) ExcludedRepositories() map[string]bool {
 // IsEmpty reports that the workspace inherits everything.
 func (o WorkspaceOverrides) IsEmpty() bool {
 	return len(o.Git) == 0 && len(o.Theme) == 0 && len(o.Editor) == 0 && len(o.LSP) == 0 &&
-		len(o.Analysis) == 0 && len(o.Prediction) == 0 && len(o.UI) == 0 && len(o.Agents) == 0 && len(o.Memory) == 0 && len(o.Safety) == 0 && len(o.LocalHistory) == 0 && len(o.Capabilities) == 0 && len(o.Terminal) == 0 && len(o.Network) == 0
+		len(o.Analysis) == 0 && len(o.Prediction) == 0 && len(o.UI) == 0 && len(o.Agents) == 0 && len(o.Memory) == 0 && len(o.Safety) == 0 && len(o.History) == 0 && len(o.LocalHistory) == 0 && len(o.Capabilities) == 0 && len(o.Terminal) == 0 && len(o.Network) == 0
 }
 
 // DefaultLSPSettings is the application-level language-intelligence baseline.
@@ -402,6 +403,7 @@ func MergeAppWorkspace(app App, ws WorkspaceOverrides) App {
 	applySparse(&out.Agents, ws.Agents)
 	applySparse(&out.Memory, ws.Memory)
 	applySparse(&out.Safety, ws.Safety)
+	out.History = app.History.WithOverrides(ws.History)
 	applySparse(&out.LocalHistory, ws.LocalHistory)
 	applySparse(&out.Terminal, ws.Terminal)
 	out.Terminal = NormalizeTerminal(out.Terminal)
@@ -428,6 +430,7 @@ func OverridesFromDiff(app, working App) WorkspaceOverrides {
 	out.Agents = sparseDiff(app.Agents, working.Agents)
 	out.Memory = sparseDiff(app.Memory, working.Memory)
 	out.Safety = sparseDiff(app.Safety, working.Safety)
+	out.History = sparseDiff(History{Enabled: app.History.Enabled}, History{Enabled: working.History.Enabled})
 	out.LocalHistory = sparseDiff(app.LocalHistory, working.LocalHistory)
 	out.Terminal = sparseDiff(app.Terminal, working.Terminal)
 	if working.Network.Proxy() != app.Network.Proxy() {
@@ -714,7 +717,9 @@ func (o WorkspaceOverrides) CategoryOverridden(name string) bool {
 		return len(o.Capabilities) > 0
 	case "safety":
 		return len(o.Safety) > 0
-	case "local_history", "local history", "history":
+	case "history":
+		return len(o.History) > 0
+	case "local_history", "local history":
 		return len(o.LocalHistory) > 0
 	case "terminal":
 		return len(o.Terminal) > 0
@@ -754,7 +759,9 @@ func (o *WorkspaceOverrides) ClearCategory(name string) {
 		o.Capabilities = nil
 	case "safety":
 		o.Safety = nil
-	case "local_history", "local history", "history":
+	case "history":
+		o.History = nil
+	case "local_history", "local history":
 		o.LocalHistory = nil
 	case "terminal":
 		o.Terminal = nil
@@ -785,6 +792,7 @@ func cloneAppSettings(s App) App {
 	out.Theme.PadLeft = cloneIntSetting(s.Theme.PadLeft)
 	out.Theme.PadRight = cloneIntSetting(s.Theme.PadRight)
 	out.Safety.CommandRules = append([]CommandSeverityRule(nil), s.Safety.CommandRules...)
+	out.History = s.History.Clone()
 	out.LocalHistory.ExtraIgnorePatterns = append([]string(nil), s.LocalHistory.ExtraIgnorePatterns...)
 	out.LSP = CloneLSP(s.LSP)
 	out.Terminal = CloneTerminal(s.Terminal)
@@ -800,6 +808,12 @@ func CloneApp(s App) App { return cloneAppSettings(s) }
 
 func cloneAgents(src Agents) Agents {
 	out := src
+	if src.ErrandQuiet != nil {
+		out.ErrandQuiet = new(*src.ErrandQuiet)
+	}
+	if src.ErrandProjectOffers != nil {
+		out.ErrandProjectOffers = new(*src.ErrandProjectOffers)
+	}
 	out.AgentProfiles = CloneAgentProfiles(src.AgentProfiles)
 	if src.Categories != nil {
 		out.Categories = make(map[string]Category, len(src.Categories))

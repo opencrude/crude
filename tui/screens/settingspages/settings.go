@@ -483,7 +483,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 			ui.BoolFieldState("format-on-save", "Format when you save", editor.FormatOnSave, "Only when you save yourself. Auto save never changes your text."),
 		)},
 		{Name: "Code Intelligence", Group: "IDE", Description: "Set up suggestions and code checks.", Form: m.buildLSPForm(lsp)},
-		{Name: "General", Group: "IDE", Description: "Manage updates, prompts and attachments.", Form: m.buildGeneralForm(current.UI, current.Updates)},
+		{Name: "General", Group: "IDE", Description: "Manage updates, chats and attachments.", Form: m.buildGeneralForm(current.UI, current.Updates, current.History)},
 		{Name: "Local History", Group: "IDE", Description: "Choose how long to keep file versions.", Form: m.buildHistoryForm(current.LocalHistory)},
 	}
 	m.categories = append(m.categories, Category{Name: "Agents", Group: "AI", Description: "Choose models, instructions and tools.", Form: formModel()})
@@ -2093,6 +2093,10 @@ func (m *Model) handleFieldChanged(category int, fieldID string) {
 		}
 		return
 	}
+	if category == catUI && fieldID == fieldOtherSessions {
+		syncOtherSessions(m.categories[catUI].Form.Fields())
+		return
+	}
 	if category == catVoice {
 		m.syncVoiceForm(fieldID)
 		return
@@ -2708,7 +2712,7 @@ var railWorkspaceMarker = ui.ActionIcon{Text: "W", Nerd: "\uf040"} // cod-edit
 func (m *Model) workspaceOverridesPage(index int) bool {
 	switch index {
 	case catAgents, catMain, catResearcher, catCrafter, catErrand:
-		if m.storedOverrides.CategoryOverridden("agents") {
+		if m.workspaceOverridesOwned(catAgents) {
 			return true
 		}
 		if index == catAgents {
@@ -2716,7 +2720,7 @@ func (m *Model) workspaceOverridesPage(index int) bool {
 		}
 		return false
 	case catLSP:
-		return m.storedOverrides.CategoryOverridden("lsp") || m.storedOverrides.CategoryOverridden("analysis") || m.storedOverrides.CategoryOverridden("prediction")
+		return m.storedOverrides.CategoryOverridden("lsp") || m.storedOverrides.CategoryOverridden("analysis") || m.workspaceOverridesOwned(index) || m.storedOverrides.CategoryOverridden("prediction")
 	case catLanguageServers:
 		return m.storedOverrides.CategoryOverridden("lsp")
 	case catAppearance:
@@ -2828,6 +2832,7 @@ func (m *Model) AppSettings() setting.App {
 	m.collectTerminal(&settings.Terminal)
 	m.collectGit(&settings.Git)
 	m.collectUpdates(&settings.Updates)
+	m.collectOtherSessions(&settings.History)
 	m.collectVoice(&settings.Voice)
 	settings.Capabilities = capability.Clone(m.capabilities)
 	settings.Capabilities.Acquisition = m.acquisitionFromForm()
@@ -2989,6 +2994,7 @@ func (m *Model) collectAgents(agents *setting.Agents) {
 	if choice, ok := workMessagesChoice(m.categories[catMain].Form); ok {
 		agents.WorkMessages = choice
 	}
+	m.collectErrand(agents)
 }
 
 func (m *Model) agentCategoryFromForm(form *ui.FormModel, category setting.Category) setting.Category {

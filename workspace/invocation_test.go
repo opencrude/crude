@@ -185,7 +185,7 @@ func TestInvocationColdResumeValidatesRetainedProvider(t *testing.T) {
 
 // A person starts an agent on an account from the bar at the right edge. The
 // model must belong to that account.
-func TestNewAccountSessionTakesAModelOfTheAccount(t *testing.T) {
+func TestSelectedSessionTakesAModelOfTheAccount(t *testing.T) {
 	setTestHome(t)
 	w := NewWorkspace(t.TempDir(), "history-model", "tester", setting.Settings{}, nopLogger{})
 	t.Cleanup(w.Close)
@@ -207,11 +207,11 @@ func TestNewAccountSessionTakesAModelOfTheAccount(t *testing.T) {
 	}{
 		"test-account": {"", true}, "sibling": {"", true}, "claude": {session.AgentDefaultModel, true}, "router": {"", false},
 	} {
-		if model, known := w.accountModel(account); model != want.model || known != want.known {
+		if model, known := w.accountModel(cfg.ActiveDefaultCategory(), account); model != want.model || known != want.known {
 			t.Errorf("model of %s = %q, %v; want %q, %v", account, model, known, want.model, want.known)
 		}
 	}
-	if got := w.NewAccountSession("router"); !got.NeedsModel || got.SessionID != "" {
+	if got := w.NewSelectedSession(InvocationSelection{AccountID: "router"}, false); !got.NeedsModel || got.SessionID != "" {
 		t.Fatalf("an account without a known model started: %+v", got)
 	}
 	op, err := w.PrepareInvocationSession("", InvocationSelection{AccountID: "router", Model: "vendor/one"})
@@ -221,7 +221,102 @@ func TestNewAccountSessionTakesAModelOfTheAccount(t *testing.T) {
 	if created := w.ApplyAgentSession(op.Run(t.Context())); created.Error != "" {
 		t.Fatal(created.Error)
 	}
-	if model, known := w.accountModel("router"); model != "vendor/one" || !known {
+	if model, known := w.accountModel(cfg.ActiveDefaultCategory(), "router"); model != "vendor/one" || !known {
 		t.Fatalf("the last model of the account is %q, %v", model, known)
+	}
+}
+
+func TestSelectedSessionIndependentRootConnections(t *testing.T) {
+	setTestHome(t)
+	cfg := historyE2EConfig("http://127.0.0.1:1")
+	for _, id := range []string{"role", "named", "chosen"} {
+		a := cfg.Accounts["test-account"]
+		a.ID = id
+		cfg.Accounts[id] = a
+	}
+	cfg.Accounts["program"] = provider.Account{ID: "program", ProviderID: "acp", Connection: provider.Template{Name: "Program", ProviderURL: "acp:codex-acp", APIStandard: provider.AgentProtocolID, AuthType: provider.AuthNone}}
+	profile := cfg.Agents.Profiles["default"]
+	profile.Categories[session.CategoryResearcher] = session.CategoryConfig{AccountID: "role", Model: "role-model"}
+	cfg.Agents.AgentProfiles = map[string]setting.AgentProfile{"writer": {Category: session.CategoryResearcher, AccountID: "named", Model: "named-model"}}
+	w := NewWorkspace(t.TempDir(), "history-model", "tester", setting.Settings{}, nopLogger{})
+	t.Cleanup(w.Close)
+	w.SetAppDefaults(setting.App{LocalHistory: setting.LocalHistory{Enabled: "off"}})
+	w.SetBackendConfig(cfg, t.TempDir())
+	w.SetEventSender(&historyE2ESender{events: make(chan historyE2EEvent, 4096)})
+	for _, tc := range []struct{ role, account, model string }{
+		{"", "test-account", "history-model"},
+		{session.CategoryResearcher, "role", "role-model"},
+		{"profile/writer", "named", "named-model"},
+	} {
+		key := session.CategoryDefault
+		if tc.role != "" {
+			key = "root/" + tc.role
+		}
+		for _, pick := range []struct{ account, model, wantAccount, wantModel string }{
+			{"", "", tc.account, tc.model},
+			{"", "override", tc.account, "override"},
+			{"chosen", "chosen-model", "chosen", "chosen-model"},
+			{"program", session.AgentDefaultModel, "program", session.AgentDefaultModel},
+			{tc.account, "", tc.account, tc.model},
+		} {
+			selection := InvocationSelection{MainAgent: tc.role, AccountID: pick.account, Model: pick.model}
+			got := w.NewSelectedSession(selection, false)
+			if got.Error != "" {
+				t.Fatal(selection, got)
+			}
+			check := func() {
+				t.Helper()
+				owner := w.SessionsByID[got.SessionID]
+				if owner == nil || owner.Settings == nil {
+					t.Fatal("missing session")
+				}
+				if base := owner.Settings.Base; base.AccountID != "test-account" || base.Model != "history-model" || base.SessionMainAgent != "" {
+					t.Fatal("root choice leaked into the inherited connection", base.AccountID, base.Model, base.SessionMainAgent)
+				}
+				state := owner.Settings.Effective
+				if state.SessionMainAgent != tc.role || state.AccountID != pick.wantAccount || state.Model != pick.wantModel || w.BackendSession(got.SessionID).ModelName() != pick.wantModel {
+					t.Fatal(selection, state.SessionMainAgent, state.AccountID, state.Model)
+				}
+				pins := w.BackendSession(got.SessionID).SessionOverridesSnapshot()
+				pin := pins[key]
+				if pin.AccountID != pick.account || pin.Model != pick.model || len(pins) > 1 || pick.account == "" && pick.model == "" && len(pins) != 0 {
+					t.Fatal(selection, pins)
+				}
+			}
+			check()
+			if err := w.BackendSession(got.SessionID).AppendWorkspaceHistoryEvent("keep", "keep"); err != nil {
+				t.Fatal(err)
+			}
+			w.CloseAllSessions()
+			if reopened := w.OpenAgentSession(got.SessionID); reopened.Error != "" {
+				t.Fatal(reopened)
+			}
+			check()
+			backend := w.BackendSession(got.SessionID)
+			form := backend.SettingsSnapshot()
+			delete(form.SessionOverrides, key)
+			if _, err := backend.SaveSettingsSnapshot(form); err != nil {
+				t.Fatal(err)
+			}
+			state := backend.SettingsSnapshot()
+			if state.AccountID != tc.account || state.Model != tc.model || state.SessionMainAgent != tc.role {
+				t.Fatal("reset after reopen", selection, state.AccountID, state.Model)
+			}
+			w.CloseAllSessions()
+		}
+	}
+	selected := InvocationSelection{MainAgent: "profile/writer", AccountID: "chosen", Model: "session-only"}
+	private := w.NewSelectedSession(selected, true)
+	if private.Error != "" || !w.SessionsByID[private.SessionID].Incognito {
+		t.Fatal(private)
+	}
+	if got := w.BackendSession(private.SessionID).SettingsSnapshot(); got.Model != "session-only" || got.AccountID != "chosen" {
+		t.Fatal(got.Model, got.AccountID)
+	}
+	if got := w.NewSelectedSession(InvocationSelection{AccountID: "missing", Model: "x"}, false); !got.NeedsAccount || got.SessionID != "" {
+		t.Fatal(got)
+	}
+	if got := cfg.ActiveDefaultCategory(); got.Model != "history-model" || got.AccountID != "test-account" {
+		t.Fatal(got)
 	}
 }

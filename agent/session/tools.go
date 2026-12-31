@@ -25,6 +25,9 @@ var asyncPromotionThreshold = 30 * time.Second
 
 func (s *Session) newAgent(p *provider.Provider, multiAgent bool, modalities []string) *turnloop.Agent {
 	a := turnloop.NewAgent(p, p.Model, s.logger)
+	if s.db != nil && a.External != nil {
+		a.External = historyRunner{session: s, next: a.External}
+	}
 	a.MediaReadPolicy = &tools.MediaReadPolicy{Model: p.Model, Standard: p.StandardID(), Modalities: slices.Clone(modalities)}
 	if s.cfg != nil {
 		a.CommandPolicy = safety.CommandPolicyFromSettings(s.cfg.Safety)

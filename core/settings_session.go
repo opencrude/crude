@@ -16,7 +16,7 @@ import (
 // worker commits persistence; only the actor publishes its private receipt.
 func (a *actor) prepareSessionSettings(request coreprotocol.Request) (func(context.Context) coreprotocol.Response, func(coreprotocol.Response), bool) {
 	switch request.Method {
-	case coreprotocol.SessionSettingsSave, coreprotocol.SessionSettingsReset, coreprotocol.SessionMultiAgentToggle, coreprotocol.SessionCapabilityToggle:
+	case coreprotocol.HistoryContinuation, coreprotocol.SessionSettingsSave, coreprotocol.SessionSettingsReset, coreprotocol.SessionMultiAgentToggle, coreprotocol.SessionCapabilityToggle:
 	default:
 		return nil, nil, false
 	}
@@ -24,15 +24,24 @@ func (a *actor) prepareSessionSettings(request coreprotocol.Request) (func(conte
 		return func(context.Context) coreprotocol.Response { return rpccall.FaultOf(request, code, err) }, nil, true
 	}
 	var in coreprotocol.SessionSettingsMutationRequest
-	if err := rpccall.DecodeRequest(request, &in); err != nil {
-		return bad("invalid_request", err)
-	}
-	if err := setting.ValidateEdits(setting.SessionPreferences{}, in.Edits); err != nil {
-		return bad("invalid_request", err)
+	var change coreprotocol.HistoryContinuationRequest
+	if request.Method == coreprotocol.HistoryContinuation {
+		if err := rpccall.DecodeRequest(request, &change); err != nil {
+			return bad("invalid_request", err)
+		}
+	} else {
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err)
+		}
+		if err := setting.ValidateEdits(setting.SessionPreferences{}, in.Edits); err != nil {
+			return bad("invalid_request", err)
+		}
 	}
 	var op *workspace.SessionSettingsOperation
 	var err error
 	switch request.Method {
+	case coreprotocol.HistoryContinuation:
+		op, err = a.ws.PrepareHistoryContinuation(change.Choice)
 	case coreprotocol.SessionSettingsSave:
 		value := setting.Settings{SessionEdits: in.Edits}
 		if value.SessionEdits == nil {
@@ -61,13 +70,16 @@ func (a *actor) prepareSessionSettings(request coreprotocol.Request) (func(conte
 		if ctx.Err() != nil {
 			return rpccall.Fault(request, "cancelled", "session settings mutation cancelled")
 		}
-		retained = op.Run()
+		retained = op.RunContext(ctx)
 		completed = true
 		if errors.Is(retained.Err, session.ErrSettingsSessionClosing) {
 			return rpccall.Fault(request, "session_closing", "session is closing")
 		}
 		if retained.Err != nil {
 			return rpccall.FaultOf(request, "settings_failed", retained.Err)
+		}
+		if request.Method == coreprotocol.HistoryContinuation {
+			return rpccall.Respond(request, coreprotocol.HistoryContinuationResult{Result: workspace.HistoryContinuationResult{SessionID: change.Choice.SessionID, Revision: retained.Snapshot.Revision}})
 		}
 		return rpccall.Respond(request, publicSessionSet(retained.Snapshot))
 	}

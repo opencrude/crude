@@ -435,12 +435,8 @@ func (l *local) NewAgentSession() *workspace.NewSessionResult {
 	return l.ws.NewAgentSession()
 }
 
-func (l *local) NewAccountSession(accountID string) *workspace.NewSessionResult {
-	return l.ws.NewAccountSession(accountID)
-}
-
-func (l *local) NewAgentSessionAs(mainAgent string) *workspace.NewSessionResult {
-	return l.ws.NewAgentSessionAs(mainAgent)
+func (l *local) NewSelectedSession(selection workspace.InvocationSelection, incognito bool) *workspace.NewSessionResult {
+	return l.ws.NewSelectedSession(selection, incognito)
 }
 
 func (l *local) EnsureErrandSession() *workspace.NewSessionResult {
@@ -529,4 +525,46 @@ func (l *local) HistoryRead(ctx context.Context, entry sessionimport.Entry) (wor
 
 func (l *local) ImportHistory(request workspace.HistoryImportRequest) *workspace.NewSessionResult {
 	return l.ws.ImportHistory(request)
+}
+
+func (l *local) HistoryBrowse(ctx context.Context, q sessionimport.Query) (sessionimport.IndexPage, error) {
+	return l.ws.HistoryDiscovery().Browse(ctx, q)
+}
+
+func (l *local) HistoryFolders(ctx context.Context, q sessionimport.Query) (sessionimport.FolderPage, error) {
+	return l.ws.HistoryDiscovery().Folders(ctx, q)
+}
+
+func (l *local) HistoryRefresh(ctx context.Context) (sessionimport.RefreshResult, error) {
+	return l.ws.HistoryDiscovery().Refresh(ctx)
+}
+
+func (l *local) HistoryLatest(ctx context.Context, e sessionimport.Entry) (workspace.HistoryOpening, error) {
+	return l.ws.PrepareHistoryLatest(e)(ctx)
+}
+func (l *local) HistorySave(ctx context.Context, in workspace.HistorySaveRequest) (workspace.HistorySaved, error) {
+	save, err := l.ws.PrepareHistorySave(in)
+	if err != nil {
+		return workspace.HistorySaved{}, err
+	}
+	return save(ctx)
+}
+
+func (l *local) SetHistoryContinuation(ctx context.Context, in workspace.HistoryContinuationRequest) (workspace.HistoryContinuationResult, error) {
+	op, err := l.ws.PrepareHistoryContinuation(in)
+	if err != nil {
+		return workspace.HistoryContinuationResult{}, err
+	}
+	out := op.RunContext(ctx)
+	if out.Err != nil {
+		return workspace.HistoryContinuationResult{}, out.Err
+	}
+	l.ws.ApplySessionSettingsResult(out)
+	return workspace.HistoryContinuationResult{SessionID: in.SessionID, Revision: out.Snapshot.Revision}, nil
+}
+
+func (l *local) ErrandPolicy() setting.ErrandPolicy { return l.ws.ErrandPolicy() }
+
+func (l *local) EnsureAutomaticErrandSession(generation uint64) *workspace.NewSessionResult {
+	return l.ws.EnsureAutomaticErrandSession(generation)
 }

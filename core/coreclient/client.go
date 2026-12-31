@@ -67,6 +67,11 @@ func (e *UncertainError) Error() string {
 	}
 	return fmt.Sprintf("request %s outcome %s: %v", e.RequestID, state, e.Cause)
 }
+
+// UncertainOutcome marks an unresolved operation or release. A multi-item
+// worker must stop and return this exact receipt instead of retrying it.
+func (e *UncertainError) UncertainOutcome() bool { return true }
+
 func (e *UncertainError) Unwrap() error { return e.Cause }
 
 // UserText says why the answer did not come. The request identity is for the

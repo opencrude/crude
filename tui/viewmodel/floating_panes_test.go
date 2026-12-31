@@ -467,8 +467,8 @@ func TestLastTabInWindowLeavesTheLauncher(t *testing.T) {
 }
 
 // A single-tab window has no strip, so its title bar carries + to open
-// another tab in the window (then the strip appears). The window paints on
-// the shell background, like the same elements in the main area.
+// another tab in the window (then the strip appears). The window has the fill
+// of every other window, and the editor in it too.
 func TestPaneWindowPlusOpensAnotherTabInTheWindow(t *testing.T) {
 	app, ws := newRealShellApp(t)
 	defer ws.Close()
@@ -487,13 +487,14 @@ func TestPaneWindowPlusOpensAnotherTabInTheWindow(t *testing.T) {
 		}
 	}
 
-	// The fill under the frame is the shell background, never popup chrome.
 	w, h := pw.fw.Size()
 	surf := surface.NewSurface("pane", w, h, cell.TransparentBlank())
 	pw.frame.Render(surf, nil)
-	shellBg := app.rootHost.Tokens().Color(ui.ColorBg)
-	if got := surf.Buffer().Get(1, 0).BG; got != shellBg {
-		t.Fatalf("window title row bg = %v, want the shell background %v", got, shellBg)
+	fill := app.rootHost.Tokens().Color(ui.ColorPopupBg)
+	for _, at := range [][2]int{{2, 1}, {w / 2, h - 3}} {
+		if got := surf.Buffer().Get(at[0], at[1]).BG; got != fill {
+			t.Fatalf("fill at %v = %v, want the one of a window %v", at, got, fill)
+		}
 	}
 
 	text := paneWindowText(t, app, group)

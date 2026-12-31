@@ -375,10 +375,9 @@ func sweepCells(app *App, where string, report bool) []sweepFind {
 				}
 			}
 		}
-		if group, pane := paneGroupFromOverlay(ui.OverlayID(fw.ID)); pane && !app.isSettingsWindow(group) {
-			return out // an editor in a window has the fill of the page
-		}
-		if !page.Equal(window) && total > 0 && wrong*5 > total {
+		// A phone shows a window as a page. Elsewhere no cell of a window has
+		// the fill of the page, also not in a panel or an editor in a window.
+		if !page.Equal(window) && total > 0 && (wrong*5 > total || wrong > 0 && !app.phoneChrome()) {
 			add("a block of another fill", fmt.Sprintf("%s: %d%%", fw.ID, wrong*100/total))
 		}
 	}

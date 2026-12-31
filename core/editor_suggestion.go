@@ -30,6 +30,15 @@ func (a *actor) prepareSuggestions(request coreprotocol.Request) (func(context.C
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}
+		if in.Request.Automatic {
+			policy := w.ErrandPolicy()
+			if !policy.AllowsTyping(in.Request.ErrandGeneration) {
+				return func(context.Context) coreprotocol.Response {
+					return rpccall.FaultOf(request, "suggestion_failed", context.Canceled)
+				}, true
+			}
+			in.Request.ErrandGeneration = policy.Generation
+		}
 		return func(ctx context.Context) coreprotocol.Response {
 			result, err := w.RequestEditorSuggestion(ctx, owner, in.Request)
 			if err != nil {

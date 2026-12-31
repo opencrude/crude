@@ -42,7 +42,7 @@ func (m *Model) collectLSP(cfg *setting.LSP) {
 		CompletionDelayMS:  &delay,
 		CompletionAccept:   m.value(catLSP, "completion-accept"),
 		ProjectCheck:       m.value(catLSP, "project-check"),
-		AskErrand:          m.value(catLSP, "ask-errand"),
+		AskErrand:          m.value(catLSP, fieldErrandLooks),
 		MinSeverity:        m.value(catLSP, "min-severity"),
 		UpdateDebounceMS:   parseOpt(m.value(catLSP, "debounce"), 300),
 		Languages:          cloneLSPLanguages(m.lspLanguages),
@@ -84,9 +84,6 @@ func (m *Model) buildLSPForm(lsp setting.LSP) *ui.FormModel {
 		ui.SegmentedFieldState("project-check", "Check unopened files", []ui.FormOption{
 			{ID: setting.ProjectCheckIdle, Label: "When idle"}, {ID: setting.ProjectCheckAlways, Label: "Always"}, {ID: setting.ProjectCheckOff, Label: "Off"},
 		}, lsp.ProjectCheckMode(), "Find problems in the whole project. When idle waits on battery and under load."),
-		ui.SegmentedFieldState("ask-errand", "If a tool fails", []ui.FormOption{
-			{ID: "on", Label: "Ask Errand"}, {ID: "off", Label: "Do nothing"},
-		}, errandChoice(lsp), "Errand looks for the cause and asks you before it changes anything."),
 		ui.BoolFieldState("hover", "Help on hover", lsp.Hover, "Show a symbol's documentation when the pointer rests on it."),
 		ui.BoolFieldState("goto-definition", "Go to definition", lsp.Definition, "Jump to where a symbol is defined."),
 		ui.BoolFieldState("find-references", "Find references", lsp.References, "List every place that uses a symbol."),
@@ -112,9 +109,7 @@ func (m *Model) buildLSPForm(lsp setting.LSP) *ui.FormModel {
 		lspNumberField("server-threads", "Threads per tool", "threads", lsp.ServerThreads, 64, "How many processor threads a tool can use, if the tool supports it."),
 		lspNumberField("server-memory", "Memory per tool", "MiB", lsp.ServerMemoryMB, 65536, "For Go and TypeScript. A tool can use a little more."),
 	}
-	fields = append(fields, ui.SeparatorFieldState("editor-prediction", "AI predictions"))
-	fields = append(fields, m.predictionFields(m.layerBase.Prediction)...)
-	return formModel(fields...)
+	return formModel(append(fields, m.errandFields(lsp)...)...)
 }
 
 // lspServerSummary states how many servers are enabled, e.g. "178 of 179 on".
@@ -468,12 +463,4 @@ func joinShellWords(words []string) string {
 		out = append(out, `"`+escaped+`"`)
 	}
 	return strings.Join(out, " ")
-}
-
-// errandChoice is the visible choice of lsp.ask_errand: on unless turned off.
-func errandChoice(lsp setting.LSP) string {
-	if lsp.ErrandInvestigates() {
-		return "on"
-	}
-	return "off"
 }

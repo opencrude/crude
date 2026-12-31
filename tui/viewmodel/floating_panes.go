@@ -232,10 +232,6 @@ func (m *App) newPaneWindow(group window.GroupID) *paneWindow {
 	body := &paneWindowBody{Base: ui.NewBase(ui.NewID(ui.RootID, string(oid)+"-body")), layout: p, group: group}
 	frame := ui.NewWindowFrameWidget(m.Theme, ui.NewID(ui.RootID, string(oid)+"-frame"), ui.FrameWindow, m.paneWindowTitle(group), body, nil, true, w, h)
 	if frame.Frame() != nil {
-		// A pane window is main content: it paints on the shell background,
-		// so every element looks as it does in the main area. The Settings
-		// window has the fill of the other windows (settingsTokens).
-		frame.Frame().SetFill(ui.ColorBg)
 		frame.Frame().KeepTab()
 	}
 	policy := ui.DefaultOverlayPolicy()

@@ -19,6 +19,7 @@ import (
 	"crude/agent/hostshell"
 	"crude/agent/provider"
 	"crude/agent/session"
+	"crude/agent/sessionimport"
 	"crude/core/coreprotocol"
 	"crude/core/internal/rpccall"
 	captypes "crude/types/capability"
@@ -327,6 +328,7 @@ func (a *actor) captureSettings() (coreprotocol.SettingsFetchResult, setting.Age
 	// here would reauthorize a replaced folder in every shell projection.
 	effective := a.ws.LoadAppSettings()
 	out := coreprotocol.SettingsFetchResult{
+		ErrandPolicy:        a.ws.ErrandPolicy(),
 		Entry:               effective.Entry,
 		ApplicationRevision: entityRevision(app), WorkspaceRevision: entityRevision(overrides), CapabilitiesRevision: entityRevision(effective.Capabilities),
 		Overrides: publicWorkspaceOverrides(overrides), Accounts: make(map[string]coreprotocol.AccountView), ConnectionSecretsPresent: make(map[string]bool),
@@ -469,14 +471,82 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			}
 			return rpccall.Respond(request, out)
 		}, nil, true
+	case coreprotocol.HistoryBrowse:
+		var in coreprotocol.HistoryPageRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err)
+		}
+		operation := a.ws.HistoryDiscovery().Browse
+		return func(ctx context.Context) coreprotocol.Response {
+			out, err := operation(ctx, in.Query)
+			if err != nil {
+				return rpccall.FaultOf(request, "history_browse_failed", err)
+			}
+			return rpccall.Respond(request, coreprotocol.HistoryBrowseResult{Result: out})
+		}, nil, true
+	case coreprotocol.HistoryFolders:
+		var in coreprotocol.HistoryPageRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err)
+		}
+		operation := a.ws.HistoryDiscovery().Folders
+		return func(ctx context.Context) coreprotocol.Response {
+			out, err := operation(ctx, in.Query)
+			if err != nil {
+				return rpccall.FaultOf(request, "history_folders_failed", err)
+			}
+			return rpccall.Respond(request, coreprotocol.HistoryFoldersResult{Result: out})
+		}, nil, true
+	case coreprotocol.HistoryRefresh:
+		var in coreprotocol.Empty
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err)
+		}
+		operation := a.ws.HistoryDiscovery().Refresh
+		return func(ctx context.Context) coreprotocol.Response {
+			out, err := operation(ctx)
+			if err != nil {
+				return rpccall.FaultOf(request, "history_refresh_failed", err)
+			}
+			return rpccall.Respond(request, coreprotocol.HistoryRefreshResult{Result: out})
+		}, nil, true
+	case coreprotocol.HistoryLatest:
+		var in coreprotocol.HistoryReadRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err)
+		}
+		operation := a.ws.PrepareHistoryLatest(in.Entry)
+		return func(ctx context.Context) coreprotocol.Response {
+			out, err := operation(ctx)
+			if err != nil {
+				return historyFault(request, err)
+			}
+			return rpccall.Respond(request, coreprotocol.HistoryLatestResult{Opening: out})
+		}, nil, true
+	case coreprotocol.HistorySave:
+		var in coreprotocol.HistorySaveRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad("invalid_request", err)
+		}
+		operation, err := a.ws.PrepareHistorySave(in.Selection)
+		if err != nil {
+			return bad("history_save_failed", err)
+		}
+		return func(ctx context.Context) coreprotocol.Response {
+			out, err := operation(ctx)
+			if err != nil {
+				return historyFault(request, err)
+			}
+			return rpccall.Respond(request, coreprotocol.HistorySaveResult{Saved: out})
+		}, nil, true
 	case coreprotocol.HistoryPage:
 		var in coreprotocol.HistoryPageRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad("invalid_request", err)
 		}
-		ws := a.ws
+		discovery := a.ws.HistoryDiscovery()
 		return func(ctx context.Context) coreprotocol.Response {
-			page, err := ws.HistoryPage(ctx, in.Query)
+			page, err := discovery.Page(ctx, in.Query)
 			if err != nil {
 				return rpccall.FaultOf(request, "history_page_failed", err)
 			}
@@ -487,9 +557,9 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad("invalid_request", err)
 		}
-		ws := a.ws
+		discovery := a.ws.HistoryDiscovery()
 		return func(ctx context.Context) coreprotocol.Response {
-			preview, err := ws.HistoryRead(ctx, in.Entry)
+			preview, err := discovery.Read(ctx, in.Entry)
 			if err != nil {
 				return rpccall.FaultOf(request, "history_read_failed", err)
 			}
@@ -593,7 +663,7 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 			}
 			return rpccall.Respond(request, result)
 		}, nil, true
-	case coreprotocol.SessionSettingsSave, coreprotocol.SessionSettingsReset, coreprotocol.SessionMultiAgentToggle, coreprotocol.SessionCapabilityToggle:
+	case coreprotocol.HistoryContinuation, coreprotocol.SessionSettingsSave, coreprotocol.SessionSettingsReset, coreprotocol.SessionMultiAgentToggle, coreprotocol.SessionCapabilityToggle:
 		return a.prepareSessionSettings(request)
 	case coreprotocol.AccountChange, coreprotocol.ApplicationPreferencesSave, coreprotocol.CapabilitySnapshot, coreprotocol.CapabilityAction, coreprotocol.CapabilityAcquisitionPreview, coreprotocol.SkillInput:
 		return a.prepareApplicationSettings(request)
@@ -603,7 +673,7 @@ func (a *actor) prepareSettings(request coreprotocol.Request) (func(context.Cont
 
 func settingsMutation(method string) bool {
 	switch method {
-	case coreprotocol.SessionSettingsSave, coreprotocol.SessionSettingsReset, coreprotocol.SessionMultiAgentToggle, coreprotocol.SessionCapabilityToggle, coreprotocol.AccountChange, coreprotocol.CapabilityAction, coreprotocol.SkillInput, coreprotocol.ApplicationPreferencesSave:
+	case coreprotocol.HistoryContinuation, coreprotocol.HistorySave, coreprotocol.SessionSettingsSave, coreprotocol.SessionSettingsReset, coreprotocol.SessionMultiAgentToggle, coreprotocol.SessionCapabilityToggle, coreprotocol.AccountChange, coreprotocol.CapabilityAction, coreprotocol.SkillInput, coreprotocol.ApplicationPreferencesSave:
 		return true
 	}
 	return false
@@ -617,7 +687,7 @@ func settingsMutation(method string) bool {
 // save behind an endpoint that does not answer.
 func serializedSettings(method string) bool {
 	switch method {
-	case coreprotocol.CapabilityRuntime, coreprotocol.CapabilitySnapshot, coreprotocol.AccountModels, coreprotocol.AccountAgentSessions, coreprotocol.HistoryPage, coreprotocol.HistoryRead, coreprotocol.AccountPlanUsage, coreprotocol.AccountPlanReset, coreprotocol.ProxyCheck, coreprotocol.AccountRedeemSignIn:
+	case coreprotocol.CapabilityRuntime, coreprotocol.CapabilitySnapshot, coreprotocol.AccountModels, coreprotocol.AccountAgentSessions, coreprotocol.HistoryLatest, coreprotocol.HistoryPage, coreprotocol.HistoryRead, coreprotocol.HistoryBrowse, coreprotocol.HistoryFolders, coreprotocol.HistoryRefresh, coreprotocol.AccountPlanUsage, coreprotocol.AccountPlanReset, coreprotocol.ProxyCheck, coreprotocol.AccountRedeemSignIn:
 		return false
 	}
 	return strings.HasPrefix(method, "settings.") || method == coreprotocol.WorkspaceOverridesSet
@@ -630,4 +700,17 @@ func planProblem(err error, fallback string) string {
 		return problem.Error()
 	}
 	return fallback
+}
+
+func historyFault(req coreprotocol.Request, err error) coreprotocol.Response {
+	code := "history_read_failed"
+	if req.Method == coreprotocol.HistorySave {
+		code = "history_save_failed"
+	}
+	if errors.Is(err, sessionimport.ErrSourceChanged) {
+		code = "history_source_changed"
+	} else if held, ok := errors.AsType[*session.HistoryImported](err); ok && held.Changed {
+		code = "history_import_changed"
+	}
+	return rpccall.FaultOf(req, code, err)
 }

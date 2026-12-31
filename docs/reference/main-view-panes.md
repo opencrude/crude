@@ -674,7 +674,7 @@ editor/chat facts. Workspace status remains workspace-owned.
 | Close tabs in the clicked tab's pane | **Close this tab**, other, all, left and right tabs, all in the first level of the menu. |
 | Reorder selected tab inside its group | Palette Move Tab Left/Right in Group |
 | Open File | Ctrl+O, Ctrl+Alt+P → Open File, or the tab strip's context menu |
-| Start or restore an agent in a pane | Right-click a tab, the blank tab strip or an empty pane → **Agents**: **New agent**, **New incognito agent**, **New agent with** (search the roles and profiles that can lead a session, and the signed-in accounts and agent programs; Errand is never started twice) and **Restore agent** (search minimized agents, then earlier agents, each with its state). The agent opens in the clicked pane. Incognito is on before the agent appears. The palette offers the same commands. |
+| Start or restore an agent in a pane | Right-click a tab, the blank tab strip or an empty pane → **Agents**: **New agent**, **New incognito agent**, **New agent with** (search the agents that can lead a session, each with its account and model. The arrow of an agent opens the accounts and the agent programs, and the arrow of these opens their models. A choice there is for the new agent only, and Settings stay as they are. Errand is never started twice) and **Restore agent** (search minimized agents, then earlier agents, each with its state). The agent opens in the clicked pane. Incognito is on before the agent appears. The palette offers the same commands. |
 
 While a session the user asked for is opening (including a request that
 waits for the automatic Errand open), the launcher's New Session action shows
@@ -944,7 +944,7 @@ through the collaboration journal (sender **Crude**, body
 - Errand was not told about this cause (the journal's idempotency key is the
   issue and its detail; a new detail is a new cause);
 - a shell is attached, Errand runs, has no turn and waits for no answer;
-- **If a tool fails** is **Ask Errand** (`lsp.ask_errand`).
+- **Look into tool problems** is on (`lsp.ask_errand`) and Errand is not quiet.
 
 At most three notices go out at once. Crude never starts Errand for a notice; the
 shell's Errand ensure stays the one start owner. Errand's contract makes it

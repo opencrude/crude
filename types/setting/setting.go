@@ -78,6 +78,10 @@ type Agents struct {
 	// work: WorkMessagesOn, WorkMessagesOff, or empty for Auto, which does so
 	// for the models that hide the text beside their tool calls.
 	WorkMessages string `json:"work_messages,omitempty"`
+	// ErrandQuiet pauses unsolicited Errand work without changing its individual choices.
+	ErrandQuiet *bool `json:"errand_quiet,omitempty"`
+	// ErrandProjectOffers controls proactive setup reviews, not project analysis.
+	ErrandProjectOffers *bool `json:"errand_project_offers,omitempty"`
 	// Suggestions is the connection for Errand's editor suggestions. It is
 	// application-wide; each workspace keeps its own mode and hourly cap.
 	Suggestions Suggestion `json:"suggestions"`
@@ -303,6 +307,7 @@ type App struct {
 	Memory       Memory                      `json:"memory"`
 	Capabilities captypes.Settings           `json:"capabilities"`
 	Safety       Safety                      `json:"safety"`
+	History      History                     `json:"history,omitzero"`
 	LocalHistory LocalHistory                `json:"local_history"`
 	Terminal     Terminal                    `json:"terminal"`
 	// Shells are observations on the core host, never persisted choices. A local

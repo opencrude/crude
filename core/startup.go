@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"crude/workspace"
 	"crude/workspace/pathbrowse"
 	"crude/workspace/projectstore"
 
@@ -39,7 +40,7 @@ func (r *Runtime) SetStartupOwner(owner StartupOwner) error {
 
 func startupMethod(method string) bool {
 	switch method {
-	case coreprotocol.StartupInspect, coreprotocol.StartupBrowse, coreprotocol.StartupCatalog, coreprotocol.StartupCreateFolder, coreprotocol.StartupSave, coreprotocol.StartupOnboarding:
+	case coreprotocol.StartupHistoryBrowse, coreprotocol.StartupHistoryFolders, coreprotocol.StartupHistoryRefresh, coreprotocol.StartupInspect, coreprotocol.StartupBrowse, coreprotocol.StartupCatalog, coreprotocol.StartupCreateFolder, coreprotocol.StartupSave, coreprotocol.StartupOnboarding:
 		return true
 	}
 	return false
@@ -94,7 +95,46 @@ func (c *Connection) startupCall(ctx context.Context, request coreprotocol.Reque
 		return rpccall.FaultOf(request, "cancelled", err)
 	}
 	bad := func(err error) coreprotocol.Response { return rpccall.FaultOf(request, "startup_failed", err) }
+	var history workspace.HistoryDiscovery
 	switch request.Method {
+	case coreprotocol.StartupHistoryBrowse, coreprotocol.StartupHistoryFolders, coreprotocol.StartupHistoryRefresh:
+		var settings setting.App
+		if owner := c.runtime.startup; owner != nil {
+			var err error
+			settings, err = owner.ReadStartupSettings(ctx)
+			if err != nil {
+				return bad(err)
+			}
+		}
+		history = workspace.StartupHistory(c.runtime.foreignHistory, settings)
+	}
+	switch request.Method {
+	case coreprotocol.StartupHistoryBrowse, coreprotocol.StartupHistoryFolders:
+		var in coreprotocol.HistoryPageRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad(err)
+		}
+		if request.Method == coreprotocol.StartupHistoryFolders {
+			page, err := history.Folders(ctx, in.Query)
+			if err != nil {
+				return bad(err)
+			}
+			return rpccall.Respond(request, coreprotocol.HistoryFoldersResult{Result: page})
+		}
+		page, err := history.Browse(ctx, in.Query)
+		if err != nil {
+			return bad(err)
+		}
+		return rpccall.Respond(request, coreprotocol.HistoryBrowseResult{Result: page})
+	case coreprotocol.StartupHistoryRefresh:
+		if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
+			return bad(err)
+		}
+		out, err := history.Refresh(ctx)
+		if err != nil {
+			return bad(err)
+		}
+		return rpccall.Respond(request, coreprotocol.HistoryRefreshResult{Result: out})
 	case coreprotocol.StartupOnboarding:
 		if err := rpccall.DecodeRequest(request, &coreprotocol.Empty{}); err != nil {
 			return rpccall.FaultOf(request, "invalid_request", err)

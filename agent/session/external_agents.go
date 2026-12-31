@@ -141,6 +141,9 @@ func heldBy(agents *harness.Harness, p *provider.Provider, dir, agentSession str
 	}
 	if dir != "" {
 		if _, err := os.Stat(filepath.Join(dir, existing+".db")); os.IsNotExist(err) {
+			if agents.Bindings.OwnsOriginal(existing) {
+				return existing
+			}
 			_ = agents.Bindings.DeleteSession(existing)
 			return ""
 		}

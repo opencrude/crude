@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 
+	"crude/agent/sessionimport"
 	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
@@ -60,7 +61,7 @@ func (s *StartupClient) call(ctx context.Context, method string, in coreprotocol
 	// ended. Read its original path on the selected host once more. Never
 	// replay a folder creation or preference save after losing its reply.
 	switch method {
-	case coreprotocol.StartupInspect, coreprotocol.StartupBrowse, coreprotocol.StartupCatalog:
+	case coreprotocol.StartupHistoryBrowse, coreprotocol.StartupHistoryFolders, coreprotocol.StartupInspect, coreprotocol.StartupBrowse, coreprotocol.StartupCatalog:
 	default:
 		return err
 	}
@@ -149,4 +150,25 @@ func (s *StartupClient) Save(ctx context.Context, edits []setting.Edit) (setting
 	var out setting.Onboarding
 	err := s.call(ctx, coreprotocol.StartupSave, &coreprotocol.StartupSaveRequest{Edits: edits}, &out)
 	return out, err
+}
+
+// HistoryBrowse reads the selected core's metadata without opening a project.
+func (s *StartupClient) HistoryBrowse(ctx context.Context, q sessionimport.Query) (sessionimport.IndexPage, error) {
+	var out coreprotocol.HistoryBrowseResult
+	err := s.call(ctx, coreprotocol.StartupHistoryBrowse, &coreprotocol.HistoryPageRequest{Query: q}, &out)
+	return out.Result, err
+}
+
+// HistoryFolders lists known folders without creating workspaces.
+func (s *StartupClient) HistoryFolders(ctx context.Context, q sessionimport.Query) (sessionimport.FolderPage, error) {
+	var out coreprotocol.HistoryFoldersResult
+	err := s.call(ctx, coreprotocol.StartupHistoryFolders, &coreprotocol.HistoryPageRequest{Query: q}, &out)
+	return out.Result, err
+}
+
+// HistoryRefresh asks the selected core to refresh the application index.
+func (s *StartupClient) HistoryRefresh(ctx context.Context) (sessionimport.RefreshResult, error) {
+	var out coreprotocol.HistoryRefreshResult
+	err := s.call(ctx, coreprotocol.StartupHistoryRefresh, &coreprotocol.Empty{}, &out)
+	return out.Result, err
 }

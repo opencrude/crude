@@ -68,6 +68,10 @@ func describeAgentCall(report ExternalToolCall) agentCall {
 	if call.title == "" {
 		call.title = name
 	}
+	if strings.EqualFold(call.title, name) && call.kind != "other" && tools.ExternalToolKind(name) == call.kind && name != strings.ToUpper(name) {
+		// "Reading" says all that "read" or "ReadFile" says.
+		call.title = ""
+	}
 	return call
 }
 

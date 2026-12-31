@@ -11,13 +11,13 @@ const (
 	GitApplyCommitAction = "git.apply_commit_action"
 )
 
-// GitPreviewCommitActionRequest selects the worktree and exact commit action.
+// GitPreviewCommitActionRequest selects the worktree and exact commit or set.
 type GitPreviewCommitActionRequest struct {
 	RepositoryRoot string                  `json:"repository_root,omitempty"`
 	Selection      gitrepo.CommitSelection `json:"selection"`
 }
 
-// GitPreviewCommitActionResult contains the preimage evidence and review data.
+// GitPreviewCommitActionResult contains one token and the reviewed execution order.
 type GitPreviewCommitActionResult struct {
 	Preview gitrepo.CommitActionPreview `json:"preview"`
 }

@@ -267,6 +267,7 @@ type AccountPlanResetResult struct {
 	Result accounting.PlanResetResult `json:"result"`
 }
 type SettingsFetchResult struct {
+	ErrandPolicy             setting.ErrandPolicy             `json:"errand_policy"`
 	Entry                    setting.Entry                    `json:"entry"`
 	CompactionChecks         []provider.CompactionObservation `json:"compaction_checks,omitempty"`
 	ApplicationRevision      string                           `json:"application_revision"`

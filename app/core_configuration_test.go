@@ -236,3 +236,53 @@ func fillSettings(v reflect.Value, depth int) {
 		v.SetFloat(1.5)
 	}
 }
+
+func TestHistorySettingsSparseApplicationRestart(t *testing.T) {
+	defer setTestHome(t, t.TempDir())()
+	application, err := New(Opts{FC: DefaultFileConfig()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := setting.App{}
+	to := setting.CloneApp(from)
+	to.History = setting.History{Enabled: new(false), HiddenSources: []string{"codex"}, Folders: []setting.HistoryFolder{{Source: "pi", Path: t.TempDir()}}}
+	if _, err := application.commitCorePreferences(setting.Edits(from, to)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := application.ReadStartupSettings(t.Context())
+	if err != nil || !reflect.DeepEqual(got.History, to.History) {
+		t.Fatal(got.History, err)
+	}
+	if _, err := application.commitCorePreferences([]setting.Edit{{Path: []string{"history", "enabled"}}}); err != nil {
+		t.Fatal(err)
+	}
+	got = FileConfigToAppSettings(LoadFileConfig())
+	to.History.Enabled = nil
+	if !got.History.EnabledValue() || !reflect.DeepEqual(got.History, to.History) {
+		t.Fatal(got.History)
+	}
+}
+
+func TestErrandPreferencesReopenSparse(t *testing.T) {
+	defer setTestHome(t, t.TempDir())()
+	application, err := New(Opts{FC: DefaultFileConfig()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edits := []setting.Edit{{Path: []string{"agents", "errand_quiet"}, After: json.RawMessage("true")}, {Path: []string{"agents", "errand_project_offers"}, After: json.RawMessage("false")}}
+	if _, err = application.commitCorePreferences(edits); err != nil {
+		t.Fatal(err)
+	}
+	s := FileConfigToAppSettings(LoadFileConfig())
+	p := setting.ResolveErrandPolicy(s)
+	if !p.Quiet || p.ProjectOffers {
+		t.Fatal(p)
+	}
+	if _, err = application.commitCorePreferences([]setting.Edit{{Path: edits[0].Path}}); err != nil {
+		t.Fatal(err)
+	}
+	s = FileConfigToAppSettings(LoadFileConfig())
+	if s.Agents.ErrandQuiet != nil || s.Agents.ErrandProjectOffers == nil || *s.Agents.ErrandProjectOffers {
+		t.Fatal("reset changed a neighbor or retained a default")
+	}
+}

@@ -96,3 +96,6 @@ agent/harness/packages.go	.bat	Programs of an installed npm package on Windows a
 agent/harness/packages.go	.cmd	Programs of an installed npm package on Windows are command wrappers, not language detection.
 agent/harness/session.go	.md	Crude's own file of a conversation that an agent did not see, not a language mapping.
 tui/viewmodel/git_commit_menu.go	.patch	The file name of a commit that a person saves for git am, not language detection.
+agent/sessionimport/index_head_other.go	.jsonl	Session files that other agents write, one record per line, not language detection.
+agent/sessionimport/index_refresh_other.go	.jsonl	Session files that other agents write, one record per line, not language detection.
+agent/sessionimport/opening_other.go	.jsonl	Session files that other agents write, one record per line, not language detection.

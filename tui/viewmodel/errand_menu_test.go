@@ -166,7 +166,12 @@ func assertErrandMenu(t *testing.T, app *App, editorVisible bool) {
 	if !strings.Contains(text, "Open workspace Errand") {
 		t.Fatalf("no workspace agent action:\n%s", text)
 	}
-	for _, label := range []string{"Suggestions", "When I ask", "As I type", "Suggestion settings"} {
+	for _, label := range []string{"On its own", "Offer missing tools", "Look into tool problems", "Suggest code as I type", "Quiet in this project"} {
+		if !strings.Contains(menuLabels(app.LastContextMenu), label) { // a low window scrolls to some
+			t.Fatalf("the menu does not have %q", label)
+		}
+	}
+	for _, label := range []string{"Suggest now", "Suggestion settings"} {
 		if strings.Contains(text, label) != editorVisible {
 			t.Fatalf("menu item %q does not match editor visibility %v:\n%s", label, editorVisible, text)
 		}
@@ -219,7 +224,8 @@ func TestErrandUsageMenuAlignsPinAndAccountColumns(t *testing.T) {
 				return -1
 			}
 			left := column("Open workspace Errand")
-			if column("Account usage") != left || column("Home") != left || column("Work") != left ||
+			// Titles stand at the icons, and rows at the labels.
+			if column("Account usage") != column("On its own") || column("Home") != left || column("Work") != left ||
 				column("96% left")+1 != column("7% left") {
 				t.Fatalf("misaligned usage menu at %v:\n%s", size, text)
 			}
@@ -227,7 +233,7 @@ func TestErrandUsageMenuAlignsPinAndAccountColumns(t *testing.T) {
 				t.Fatalf("window names moved with the remaining percentage:\n%s", text)
 			}
 			if nerd {
-				if strings.Contains(text, "Pin ") || strings.Contains(text, "Unpin ") || strings.Contains(text, ui.CheckIcon.Nerd) ||
+				if strings.Contains(text, "Pin ") || strings.Contains(text, "Unpin ") ||
 					column("\U000f0931") != column("\U000f0403") {
 					t.Fatalf("expected just an outline pin and a filled pin:\n%s", text)
 				}

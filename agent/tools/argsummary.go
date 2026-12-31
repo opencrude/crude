@@ -142,8 +142,10 @@ func ExternalToolLabel(tool, argsSummary string) (label string, ok bool) {
 	if argsSummary == "" {
 		return verb, true
 	}
-	if first, _, _ := strings.Cut(argsSummary, " "); strings.EqualFold(first, verb) {
-		// Some agents write a title for people, which starts with the verb.
+	first, _, _ := strings.Cut(argsSummary, " ")
+	if strings.EqualFold(first, verb) || kind != "execute" && len(first) > 4 && strings.HasSuffix(first, "ing") && first[0] >= 'A' && first[0] <= 'Z' {
+		// Some agents write a title for people, which starts with a verb, such
+		// as "Preparing file…".
 		return argsSummary, true
 	}
 	return verb + " " + argsSummary, true

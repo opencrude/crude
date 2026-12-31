@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"context"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -140,11 +141,14 @@ func (m *App) workspaceErrandTick(now time.Time) tea.Cmd {
 		m.history.operation != nil || m.history.safetyOperation != nil {
 		return nil
 	}
-	if len(m.errand.orders) == 0 && !m.errand.openRequested && !m.shellInputQuiet(now) {
+	if !m.errandAsked() && (!m.shellInputQuiet(now) || m.ws.ErrandPolicy().Quiet) {
 		return nil
 	}
 	return m.ensureWorkspaceErrand()
 }
+
+// errandAsked reports that a person or waiting work needs Errand now.
+func (m *App) errandAsked() bool { return len(m.errand.orders) > 0 || m.errand.openRequested }
 
 // ensureWorkspaceErrand asks the core for the workspace's one Errand: it reuses,
 // resumes or creates it. The agent reaches this shell as normal inventory and
@@ -158,7 +162,11 @@ func (m *App) ensureWorkspaceErrand() tea.Cmd {
 	}
 	m.errand.ensureScheduled = false
 	m.errand.ensureInFlight = true
-	return m.sessionCommand(remoteSessionReadyMsg{errand: true})
+	msg := remoteSessionReadyMsg{errand: true}
+	if !m.errandAsked() {
+		msg.errandPolicy = m.ws.ErrandPolicy().Generation
+	}
+	return m.sessionCommand(msg)
 }
 
 // applyErrandEnsure settles one ensure result. Busy admission tries again later.
@@ -174,7 +182,8 @@ func (m *App) applyErrandEnsure(result *workspace.NewSessionResult) tea.Cmd {
 		}
 		return m.deliverErrandOrders(result.OrchID)
 	}
-	if result != nil && result.Busy {
+	if result != nil && (result.Busy || result.Error == context.Canceled.Error()) {
+		// Errand's policy changed on the way, or the slot was taken.
 		m.errand.ensureScheduled = true
 		m.errand.ensureEarliest = time.Now().Add(retry.Clamp(errandEnsureStartupDelay))
 		return nil

@@ -49,7 +49,7 @@ func voiceField(route, part string) string { return "voice-" + route + "-" + par
 func (m *Model) buildVoiceForm(current setting.Voice) *ui.FormModel {
 	m.voiceShown = setting.CloneVoice(current)
 	if m.Scope() != setting.ScopeApplication {
-		return formModel(ui.ReadOnlyFieldState("voice-scope", "Voice", "Application only",
+		return formModel(setElsewhere("voice-scope", "Voice", "Application only",
 			"Your voice choices follow you into every project. Change them in Application settings."))
 	}
 	fields := []*ui.FieldState{

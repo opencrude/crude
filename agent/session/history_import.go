@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"crude/agent/harness"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/agent/sessionimport"
@@ -59,11 +60,26 @@ type importLedger struct {
 	Entries map[string]importLedgerEntry `json:"entries"`
 }
 
+// importStamp is only a listing hint. Saving still verifies the full record.
+type importStamp struct {
+	Size     int64     `json:"size"`
+	Modified time.Time `json:"modified"`
+	Updated  time.Time `json:"updated"`
+}
+
+func stampOf(e sessionimport.Entry) *importStamp {
+	if e.Store == "" {
+		return nil
+	}
+	return &importStamp{Size: e.Size, Modified: e.Modified.UTC(), Updated: e.Updated.UTC()}
+}
+
 type importLedgerEntry struct {
-	Session string `json:"session"`
-	Digest  string `json:"digest"`
-	Pending bool   `json:"pending,omitempty"`
-	At      int64  `json:"at"`
+	Stamp   *importStamp `json:"stamp,omitempty"`
+	Session string       `json:"session"`
+	Digest  string       `json:"digest"`
+	Pending bool         `json:"pending,omitempty"`
+	At      int64        `json:"at"`
 }
 
 const (
@@ -172,6 +188,24 @@ func FindImportedHistory(dir, source, id string) (crudeSession, digest string, o
 	return entry.Session, entry.Digest, true
 }
 
+func storeImportKey(source, id, store string) string { return importKey(source, id) + "\x00" + store }
+
+// MarkImportedHistory annotates only exact source, ID and store matches in
+// this workspace. The shared index never stores workspace session IDs.
+func MarkImportedHistory(dir string, entries []sessionimport.Entry) {
+	ledger, err := readImportLedger(dir)
+	if err != nil {
+		return
+	}
+	for n := range entries {
+		e := &entries[n]
+		e.Imported = ""
+		if old, ok := ledger.Entries[storeImportKey(e.Source, e.ID, e.Store)]; ok && !old.Pending && sessionSaved(dir, old.Session) && (old.Stamp == nil || *old.Stamp == *stampOf(*e) || harness.Default().Bindings.OwnsOriginal(old.Session)) {
+			e.Imported = old.Session
+		}
+	}
+}
+
 // ForgetImportedHistory removes a deleted Crude session from the record of
 // imports, so that its source session can be imported again.
 func ForgetImportedHistory(dir, crudeSession string) error {
@@ -209,13 +243,43 @@ func ForgetImportedHistory(dir, crudeSession string) error {
 // behind, and the import record is updated under a lock, so two imports of
 // the same session at once make one Crude session.
 func ImportHistory(ctx context.Context, cfg *Config, home, dir, workDir string, record *sessionimport.Session, digest string, again bool) (string, error) {
+	return importHistory(ctx, cfg, home, dir, workDir, record, digest, again, sessionimport.Entry{})
+}
+
+// SaveOpenedHistory uses the same durable staging and duplicate check as a
+// reviewed import. The store distinguishes equal IDs in different homes.
+func SaveOpenedHistory(ctx context.Context, cfg *Config, home, dir, workDir string, record *sessionimport.Session, opened sessionimport.Entry) (string, bool, error) {
+	if opened.Store == "" || record == nil || opened.Source != record.Source || opened.ID != record.ID {
+		return "", false, sessionimport.ErrSourceChanged
+	}
+	id, err := importHistory(ctx, cfg, home, dir, workDir, record, "", false, opened)
+	if held, ok := errors.AsType[*HistoryImported](err); ok && !held.Changed {
+		return held.Session, true, nil
+	}
+	return id, false, err
+}
+
+func importHistory(ctx context.Context, cfg *Config, home, dir, workDir string, record *sessionimport.Session, digest string, again bool, opened sessionimport.Entry) (string, error) {
+	store := opened.Store
 	if cfg == nil {
 		return "", errors.New("session configuration is unavailable")
 	}
 	if record == nil || len(record.Messages) == 0 {
 		return "", errors.New("the session has no messages")
 	}
-	if HistoryDigest(record) != digest {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(record)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+	actual := hex.EncodeToString(sum[:])
+	if store != "" {
+		digest = actual
+	}
+	if actual != digest {
 		return "", ErrHistoryChanged
 	}
 	source, ok := sessionimport.SourceByID(record.Source)
@@ -239,6 +303,29 @@ func ImportHistory(ctx context.Context, cfg *Config, home, dir, workDir string, 
 		return "", err
 	}
 	key := importKey(record.Source, record.ID)
+	if store != "" {
+		scoped := storeImportKey(record.Source, record.ID, store)
+		// Only bind an older unscoped import if the complete record, including
+		// source file paths, agrees. Never match a different home by ID alone.
+		if old, ok := ledger.Entries[key]; ok && old.Digest == digest && sessionSaved(dir, old.Session) {
+			if _, found := ledger.Entries[scoped]; !found {
+				old.Pending = false
+				old.Stamp = stampOf(opened)
+				ledger.Entries[scoped] = old
+				if err := writeImportLedger(dir, ledger); err != nil {
+					return "", err
+				}
+			}
+		}
+		key = scoped
+	} else if !again {
+		for k, old := range ledger.Entries {
+			if strings.HasPrefix(k, key+"\x00") && old.Digest == digest && !old.Pending && sessionSaved(dir, old.Session) {
+				return "", &HistoryImported{Session: old.Session}
+			}
+		}
+	}
+
 	if entry, found := ledger.Entries[key]; found && sessionSaved(dir, entry.Session) {
 		if entry.Pending {
 			// The import was moved into place but not recorded.
@@ -248,7 +335,24 @@ func ImportHistory(ctx context.Context, cfg *Config, home, dir, workDir string, 
 				return "", err
 			}
 		}
-		if !again {
+		if store != "" {
+			// Keep the duplicate check and the decision to save a new revision
+			// under the same lock. Concurrent saves of that revision reuse it.
+			if entry.Digest == digest {
+				stamp := stampOf(opened)
+				if entry.Stamp == nil || *entry.Stamp != *stamp {
+					entry.Stamp = stamp
+					ledger.Entries[key] = entry
+					if err := writeImportLedger(dir, ledger); err != nil {
+						return "", err
+					}
+				}
+				return "", &HistoryImported{Session: entry.Session}
+			}
+			if harness.Default().Bindings.OwnsOriginal(entry.Session) {
+				return "", &HistoryImported{Session: entry.Session}
+			}
+		} else if !again {
 			return "", &HistoryImported{Session: entry.Session, Changed: entry.Digest != digest}
 		}
 	}
@@ -257,14 +361,14 @@ func ImportHistory(ctx context.Context, cfg *Config, home, dir, workDir string, 
 		return "", err
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
-	id, err := buildImportedSession(ctx, cfg, home, staging, workDir, source, record, digest)
+	id, err := buildImportedSession(ctx, cfg, home, staging, workDir, source, record, digest, data)
 	if err != nil {
 		return "", err
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	ledger.Entries[key] = importLedgerEntry{Session: id, Digest: digest, Pending: true, At: time.Now().UnixNano()}
+	ledger.Entries[key] = importLedgerEntry{Stamp: stampOf(opened), Session: id, Digest: digest, Pending: true, At: time.Now().UnixNano()}
 	if err := writeImportLedger(dir, ledger); err != nil {
 		return "", err
 	}
@@ -295,8 +399,8 @@ func ImportHistory(ctx context.Context, cfg *Config, home, dir, workDir string, 
 	return id, nil
 }
 
-func buildImportedSession(ctx context.Context, cfg *Config, home, staging, workDir string, source sessionimport.Source, record *sessionimport.Session, digest string) (string, error) {
-	projection := projectHistory(record)
+func buildImportedSession(ctx context.Context, cfg *Config, home, staging, workDir string, source sessionimport.Source, record *sessionimport.Session, digest string, data []byte) (string, error) {
+	projection := projectHistory(record, false)
 	if len(projection.messages) == 0 {
 		return "", errors.New("the session has no messages that Crude can show")
 	}
@@ -310,10 +414,6 @@ func buildImportedSession(ctx context.Context, cfg *Config, home, staging, workD
 		return "", err
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	data, err := json.Marshal(record)
-	if err != nil {
 		return "", err
 	}
 	incomplete, _ := json.Marshal(append([]string{}, record.Incomplete...))
@@ -374,12 +474,17 @@ func (p *historyProjection) add(message provider.ChatMessage, at time.Time, prov
 // tool call gets its result right after the message that made it; a call
 // whose source has no result gets one that says so, and a result whose source
 // has no call gets the call, because a model's context needs both.
-func projectHistory(record *sessionimport.Session) historyProjection {
+func projectHistory(record *sessionimport.Session, partial bool) historyProjection {
 	p := historyProjection{base: record.Created}
 	ids := newToolIDs()
 	open := map[string]bool{}
 	var openOrder []string
 	closeOpen := func(at time.Time) {
+		if partial {
+			clear(open)
+			openOrder = nil
+			return
+		}
 		for _, id := range openOrder {
 			if !open[id] {
 				continue
@@ -454,6 +559,9 @@ func projectHistory(record *sessionimport.Session) historyProjection {
 				}
 				id := ids.result(part.ToolID)
 				if !open[id] {
+					if partial {
+						continue
+					}
 					// The source has the result without its call.
 					call := provider.NewTextMessage("assistant", "")
 					call.Origin = provider.OriginAssistant
@@ -648,56 +756,20 @@ func (s *Session) appendHistory(p historyProjection) error {
 	if len(s.msgs) > 0 {
 		return errors.New("only a new session can hold an imported conversation")
 	}
-	names := make(map[string]string)
-	rawArgs := toolCallArgsIndex(p.messages)
-	for _, message := range p.messages {
-		for _, call := range message.ToolCalls {
-			names[call.ID] = call.Function.Name
-		}
-	}
-	times := placeholderTimes(p.times, p.base)
-	turn := max(s.turnNumber, 1)
-	started := false
-	deltas := make([]sessiondb.ContextMessageDelta, 0, len(p.messages))
-	metas := make([]sessiondb.DisplayMeta, 0, len(p.messages))
-	turns := make([]int, 0, len(p.messages))
-	for i := range p.messages {
-		message := &p.messages[i]
-		var meta sessiondb.DisplayMeta
-		switch message.Role {
-		case "user":
-			if started {
-				turn++
-			}
-			meta.DisplayRole = "user"
-		case "assistant":
-			meta.DisplayRole = "assistant"
-			if message.ReasoningContent != "" {
-				meta.DisplayRole = "thinking"
-			}
-			meta.ProviderID, meta.ModelID = p.providers[i], p.models[i]
-		case "tool":
-			meta.ToolName = names[message.ToolCallID]
-			meta.ToolStatus = persistedToolStatus(*message, "")
-		default:
-			return errors.New("an imported message has an unknown role")
-		}
-		started = true
-		meta = canonicalizeDisplayMeta(*message, meta, rawArgs[toolResultKey(*message)], i, times[i])
-		deltas = append(deltas, contextDelta(*message, meta, turn, times[i], s.sessionID))
-		metas = append(metas, meta)
-		turns = append(turns, turn)
+	deltas, err := p.deltas(s.turnNumber, s.sessionID)
+	if err != nil {
+		return err
 	}
 	if _, err := s.publishRootContext(sessiondb.ContextPublication{Mutation: sessiondb.ContextMutation{Append: deltas}}); err != nil {
 		return err
 	}
 	for i, message := range p.messages {
 		s.msgs = append(s.msgs, message)
-		s.msgTurns = append(s.msgTurns, turns[i])
-		s.displayMetas = append(s.displayMetas, metas[i])
+		s.msgTurns = append(s.msgTurns, deltas[i].Turn)
+		s.displayMetas = append(s.displayMetas, deltas[i].Meta)
 		s.createdAts = append(s.createdAts, deltas[i].CreatedAt)
 	}
-	s.turnNumber = turn
+	s.turnNumber = deltas[len(deltas)-1].Turn
 	return nil
 }
 
@@ -750,4 +822,60 @@ func importedLastMessage(ctx context.Context, dir, id string) (string, error) {
 		return "", errors.New("the imported session has no messages")
 	}
 	return last, nil
+}
+
+// HistoryRows derives provisional display records with the same projection
+// as the eventual saved transcript, without creating any session or agent.
+func HistoryRows(record *sessionimport.Session, partial bool) ([]sessiondb.MessageWithMeta, error) {
+	p := projectHistory(record, partial)
+	deltas, err := p.deltas(1, "")
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]sessiondb.MessageWithMeta, len(deltas))
+	for n, d := range deltas {
+		rows[n] = sessiondb.MessageWithMeta{Msg: p.messages[n], Meta: d.Meta, Turn: d.Turn, CreatedAt: d.CreatedAt}
+	}
+	return rows, nil
+}
+
+func (p historyProjection) deltas(initial int, id string) ([]sessiondb.ContextMessageDelta, error) {
+	names := make(map[string]string)
+	rawArgs := toolCallArgsIndex(p.messages)
+	for _, message := range p.messages {
+		for _, call := range message.ToolCalls {
+			names[call.ID] = call.Function.Name
+		}
+	}
+	times := placeholderTimes(p.times, p.base)
+	turn := max(initial, 1)
+	started := false
+	deltas := make([]sessiondb.ContextMessageDelta, 0, len(p.messages))
+	for i := range p.messages {
+		message := &p.messages[i]
+		var meta sessiondb.DisplayMeta
+		switch message.Role {
+		case "user":
+			if started {
+				turn++
+			}
+			meta.DisplayRole = "user"
+		case "assistant":
+			meta.DisplayRole = "assistant"
+			if message.ReasoningContent != "" {
+				meta.DisplayRole = "thinking"
+			}
+			meta.ProviderID, meta.ModelID = p.providers[i], p.models[i]
+		case "tool":
+			meta.ToolName = names[message.ToolCallID]
+			meta.ToolStatus = persistedToolStatus(*message, "")
+		default:
+			return nil, errors.New("an imported message has an unknown role")
+		}
+		started = true
+		meta = canonicalizeDisplayMeta(*message, meta, rawArgs[toolResultKey(*message)], i, times[i])
+		deltas = append(deltas, contextDelta(*message, meta, turn, times[i], id))
+	}
+
+	return deltas, nil
 }

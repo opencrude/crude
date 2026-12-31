@@ -98,6 +98,9 @@ func (w *Workspace) LoadWorkspaceOverrides() setting.WorkspaceOverrides {
 // SaveWorkspaceSettings persists sparse workspace overrides and reapplies
 // the effective layer to live sessions and the LSP manager.
 func (w *Workspace) SaveWorkspaceSettings(overrides setting.WorkspaceOverrides) error {
+	if err := setting.ValidateWorkspaceHistory(overrides.History); err != nil {
+		return err
+	}
 	if w.WorkspaceDB != nil {
 		w.WorkspaceDB.settingsWriteMu.Lock()
 		defer w.WorkspaceDB.settingsWriteMu.Unlock()
@@ -209,6 +212,7 @@ func (w *Workspace) applyRoute() {
 }
 
 func (w *Workspace) applySettingsProjection(effective setting.App) {
+	w.publishErrandPolicy(effective)
 	w.applyRoute()
 	w.applyProviderSettings(effective)
 	defer w.configureSuggestions(effective)

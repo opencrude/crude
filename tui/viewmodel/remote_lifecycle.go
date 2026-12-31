@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
+	"crude/agent/sessionimport"
 	"crude/core/shellport"
 	"crude/tui/editor"
 	settingsui "crude/tui/screens/settingspages"
@@ -26,11 +27,10 @@ type remoteSessionReadyMsg struct {
 	local     *workspace.SessionLifecycleResult
 	sessionID string
 	forked    bool
+	// foreign is a session of another agent that the new chat holds.
+	foreign *sessionimport.Entry
 	// imported names the agent program of an imported session.
 	imported string
-	// readOnly marks an import read from the agent's own files: its next
-	// message goes to this session's own agent, not to that program.
-	readOnly bool
 	// Keep the receiving split through both the receipt and replica delivery.
 	destination paneMenuOwner
 	// plan hands a reviewed revision to this exact new session.
@@ -42,6 +42,9 @@ type remoteSessionReadyMsg struct {
 	// errand marks the workspace's Errand. It opens minimized and never takes
 	// the user's selection; work for it waits in App.errandOrders, not initial.
 	errand bool
+	// errandPolicy is the generation of Errand's policy at an automatic open of
+	// Errand. Zero is an open that a person or waiting work asked for.
+	errandPolicy uint64
 }
 
 // sessionLifecycleBusy reports whether a user's session request must wait for
@@ -118,6 +121,14 @@ func (m *App) sessionCommand(msg remoteSessionReadyMsg) tea.Cmd {
 	}
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
 		id := msg.sessionID
+		if msg.foreign != nil {
+			var err error
+			if id, err = pickUpSession(ctx, msg.owner, *msg.foreign); err != nil {
+				msg.result = &workspace.NewSessionResult{Error: err.Error(), Reason: usertext.Reason(err)}
+				return msg
+			}
+			msg.sessionID = id
+		}
 		if !msg.forked && msg.plan == nil && (id == "last" || id == "true") {
 			metas := msg.owner.ListSessions()
 			if len(metas) == 0 {
@@ -135,13 +146,17 @@ func (m *App) sessionCommand(msg remoteSessionReadyMsg) tea.Cmd {
 		}
 		switch {
 		case msg.errand:
-			msg.result = msg.owner.EnsureErrandSession()
+			if msg.errandPolicy != 0 {
+				msg.result = msg.owner.EnsureAutomaticErrandSession(msg.errandPolicy)
+			} else {
+				msg.result = msg.owner.EnsureErrandSession()
+			}
 		case msg.forked:
 			msg.result = msg.owner.ForkAgentSession(id)
 		case id != "":
 			msg.result = msg.owner.OpenAgentSession(id)
 		default:
-			msg.result = newAgentSession(msg.owner, msg.newAgent)
+			msg.result = msg.owner.NewSelectedSession(msg.newAgent.lead.selection(), msg.newAgent.incognito)
 		}
 		return msg
 	})
@@ -163,11 +178,17 @@ func (m *App) openLocalSession(prepared localSessionPreparedMsg) tea.Cmd {
 	var err error
 	switch {
 	case msg.errand:
-		op, err = local.PrepareErrandSession()
+		if msg.errandPolicy != 0 {
+			op, err = local.PrepareAutomaticErrandSession(msg.errandPolicy)
+		} else {
+			op, err = local.PrepareErrandSession()
+		}
 	case msg.forked:
 		op, err = local.PrepareInvocationFork(prepared.id)
+	case prepared.id == "":
+		op, err = local.PrepareSelectedSession(msg.newAgent.lead.selection(), msg.newAgent.incognito)
 	default:
-		op, err = local.PrepareInvocationSession(prepared.id, workspace.InvocationSelection{MainAgent: msg.newAgent.role, AccountID: msg.newAgent.account})
+		op, err = local.PrepareInvocationSession(prepared.id, workspace.InvocationSelection{})
 	}
 	if err != nil {
 		msg.result = local.ApplyAgentSession(workspace.SessionLifecycleResult{Err: err})
@@ -290,6 +311,10 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 		}
 		return cmd
 	}
+	if msg.foreign != nil && msg.sessionID != "" {
+		m.agents.foreign.notePickedUp(*msg.foreign, msg.sessionID)
+		m.refreshWorkspaceSessions(true)
+	}
 	if msg.result == nil || msg.result.Error != "" {
 		m.workspaces.resumeID = ""
 		if msg.newAgent.afterClear {
@@ -341,7 +366,7 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 			if msg.result.NeedsAccount {
 				return m.openAISetup()
 			}
-			if account := msg.newAgent.account; msg.result.NeedsModel && account != "" {
+			if account := msg.newAgent.lead.account; msg.result.NeedsModel && account != "" {
 				m.openSettingsPage(settingsui.PageAccounts, account)
 				return nil
 			}
@@ -401,11 +426,7 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 		m.Feedback.NotifyInfo("Opened the new session. The original is unchanged.")
 	}
 	if msg.imported != "" {
-		if msg.readOnly {
-			m.Feedback.NotifyInfo("Saved the session from " + msg.imported + " as a Crude session and opened it. The files of " + msg.imported + " did not change.")
-		} else {
-			m.Feedback.NotifyInfo("Opened the session from " + msg.imported + ". Your next message continues it in " + msg.imported + ".")
-		}
+		m.Feedback.NotifyInfo("Opened the session from " + msg.imported + ". Your next message continues it in " + msg.imported + ".")
 	}
 	return nil
 }

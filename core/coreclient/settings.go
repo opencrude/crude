@@ -127,3 +127,45 @@ func (v *WorkspaceView) HistoryRead(ctx context.Context, input coreprotocol.Hist
 	err := v.Client.Call(ctx, v.ID, coreprotocol.HistoryRead, &input, &out)
 	return out, err
 }
+
+// HistoryBrowse runs an on-demand history request on the attached core.
+func (v *WorkspaceView) HistoryBrowse(ctx context.Context, input coreprotocol.HistoryPageRequest) (coreprotocol.HistoryBrowseResult, error) {
+	var out coreprotocol.HistoryBrowseResult
+	err := v.Client.CallCancellable(ctx, v.ID, coreprotocol.HistoryBrowse, &input, &out)
+	return out, err
+}
+
+// HistoryFolders runs an on-demand history request on the attached core.
+func (v *WorkspaceView) HistoryFolders(ctx context.Context, input coreprotocol.HistoryPageRequest) (coreprotocol.HistoryFoldersResult, error) {
+	var out coreprotocol.HistoryFoldersResult
+	err := v.Client.CallCancellable(ctx, v.ID, coreprotocol.HistoryFolders, &input, &out)
+	return out, err
+}
+
+// HistoryRefresh runs an on-demand history request on the attached core.
+func (v *WorkspaceView) HistoryRefresh(ctx context.Context, input coreprotocol.Empty) (coreprotocol.HistoryRefreshResult, error) {
+	var out coreprotocol.HistoryRefreshResult
+	err := v.Client.CallCancellable(ctx, v.ID, coreprotocol.HistoryRefresh, &input, &out)
+	return out, err
+}
+
+// HistoryLatest opens recent messages without starting a session.
+func (v *WorkspaceView) HistoryLatest(ctx context.Context, input coreprotocol.HistoryReadRequest) (coreprotocol.HistoryLatestResult, error) {
+	var out coreprotocol.HistoryLatestResult
+	err := v.Client.CallCancellable(ctx, v.ID, coreprotocol.HistoryLatest, &input, &out)
+	return out, err
+}
+
+// HistorySave retains the exact outcome when cancellation races completion.
+func (v *WorkspaceView) HistorySave(ctx context.Context, input coreprotocol.HistorySaveRequest) (coreprotocol.HistorySaveResult, error) {
+	var out coreprotocol.HistorySaveResult
+	err := v.Client.CallMutationWithProgress(ctx, v.ID, coreprotocol.HistorySave, &input, &out, nil)
+	return out, err
+}
+
+// SetHistoryContinuation waits for the exact route mutation receipt.
+func (v *WorkspaceView) SetHistoryContinuation(ctx context.Context, in coreprotocol.HistoryContinuationRequest) (coreprotocol.HistoryContinuationResult, error) {
+	var out coreprotocol.HistoryContinuationResult
+	err := v.Client.CallMutationWithProgress(ctx, v.ID, coreprotocol.HistoryContinuation, &in, &out, nil)
+	return out, err
+}

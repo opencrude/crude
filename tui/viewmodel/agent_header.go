@@ -1,14 +1,11 @@
 package viewmodel
 
 import (
-	"cmp"
 	"context"
-	"slices"
-	"strings"
-	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/agent/provider"
 	"crude/tui/rendering"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellheader"
@@ -17,7 +14,6 @@ import (
 	"crude/types/conversation"
 	"crude/types/setting"
 	"crude/types/statuscenter"
-	"crude/types/usertext"
 	"crude/workspace"
 	"crude/workspace/agentstate"
 )
@@ -368,31 +364,25 @@ func (c *agentHeaderMenu) accessMenu(m *App) *ui.ContextMenuState {
 	return menu
 }
 
-func (c *agentHeaderMenu) accounts(m *App) *ui.ContextMenuState {
-	accounts := m.ws.AllAccounts()
-	items := make([]ui.ContextMenuItem, 0, len(accounts))
-	for id, a := range accounts {
-		name := setting.AccountName(accounts, id)
-		// The connection says more only when the account has another name.
-		connection := ""
-		if !strings.EqualFold(a.Connection.Name, name) {
-			connection = rendering.SanitizeForTerminal(a.Connection.Name)
-		}
-		tokens := m.rootHost.Tokens()
-		mark := tokens.AgentLogo(settingsui.AccountAgent(a))
-		if mark == "" && tokens.NerdFont() {
-			mark = activityAgents.Icon(true)
-		}
-		items = append(items, ui.ContextMenuItem{ID: id, Label: name, Mark: mark, Detail: connection, SearchText: a.ProviderID, Checked: id == c.identity.AccountID, Action: c.follow(m, shellheader.ModelAction, id)})
+// connection is what the agent runs on now, and useConnection saves another
+// choice for this agent. The account and the model are one route: until the
+// person chooses the model too, the old route stays.
+func (c *agentHeaderMenu) connection() sessionLead {
+	return sessionLead{account: c.identity.AccountID, model: c.identity.ModelID}
+}
+
+func (c *agentHeaderMenu) useConnection(m *App) func(sessionLead) func() {
+	return func(chosen sessionLead) func() {
+		return func() { m.menus.command = c.selectModel(m, chosen.account, chosen.model) }
 	}
-	slices.SortFunc(items, func(a, b ui.ContextMenuItem) int {
-		if order := cmp.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label)); order != 0 {
-			return order
-		}
-		return cmp.Compare(a.ID, b.ID)
-	})
-	if len(items) == 0 {
-		items = append(items, ui.ContextMenuItem{Label: "No accounts", Disabled: true})
+}
+
+func (c *agentHeaderMenu) accounts(m *App) *ui.ContextMenuState {
+	items := m.leadAccountRows(c.connection(), c.useConnection(m))
+	sections := []ui.ContextMenuSection{{Searchable: true, Items: items}}
+	if own := c.ownProgramItems(m); len(own) > 0 {
+		sections[0].SectionLabel = "Go on in Crude with"
+		sections = append([]ui.ContextMenuSection{{SectionLabel: "Go on where it came from", Searchable: true, Items: own}}, sections...)
 	}
 	commands := []ui.ContextMenuItem{{Label: "Manage accounts…", Action: m.openApplicationAccounts}}
 	if c.node.Parent == nil {
@@ -405,7 +395,7 @@ func (c *agentHeaderMenu) accounts(m *App) *ui.ContextMenuState {
 			}}}, commands...)
 		}
 	}
-	return &ui.ContextMenuState{Title: "Account", SearchPlaceholder: "Find an account", Sections: []ui.ContextMenuSection{{Searchable: true, Items: items}, {Items: commands}}}
+	return &ui.ContextMenuState{Title: "Account", SearchPlaceholder: "Find an account", Sections: append(sections, ui.ContextMenuSection{Items: commands})}
 }
 
 func (c *agentHeaderMenu) efforts(m *App) *ui.ContextMenuState {
@@ -439,68 +429,19 @@ func (c *agentHeaderMenu) efforts(m *App) *ui.ContextMenuState {
 	return menu
 }
 
-// The account and model are one route. Until the user chooses the second
-// half, even a failed catalog request or Escape leaves the old route intact.
+// models lists the models of one account.
 func (c *agentHeaderMenu) models(m *App, account string) tea.Cmd {
 	a, ok := m.ws.AllAccounts()[account]
 	if !ok {
 		return c.open(m, shellheader.AccountAction, "")
 	}
-	name := m.ws.AccountName(account)
-	menu := &ui.ContextMenuState{Title: "Model", SearchPlaceholder: "Find a model", Sections: []ui.ContextMenuSection{
-		{SectionLabel: name, Searchable: true, Items: []ui.ContextMenuItem{{Label: "Loading models…", Disabled: true}}},
-		{Items: []ui.ContextMenuItem{{Label: "Enter model ID…", Action: func() { c.enterModel(m, account, name) }}, {Label: "Agent details", Action: c.details(m)}}},
-	}}
-	ctx, cancel := context.WithCancel(context.Background())
-	open := c.show(m, menu, cancel)
-	fetch := m.ws.PrepareAccountModels(a.ProviderID, account, "", "")
-	return tea.Batch(open, m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {
-		models, err := fetch(ctx)
-		if ctx.Err() != nil {
-			return nil
-		}
-		return headerModelsMsg{target: c, menu: menu, account: account, models: models, err: err}
-	}))
-}
-
-type headerModelsMsg struct {
-	target     *agentHeaderMenu
-	menu       *ui.ContextMenuState
-	account    string
-	models     []setting.ModelEntry
-	persistent bool
-	err        error
-}
-
-func (m *App) applyHeaderModels(msg headerModelsMsg) {
-	c, menu := msg.target, msg.menu
-	if c == nil || c != m.agents.headerMenu || menu != m.LastContextMenu || !c.current(m) {
-		return
+	current := ""
+	if account == c.identity.AccountID {
+		current = c.identity.ModelID
 	}
-	if msg.persistent {
-		m.applyPersistentModels(msg)
-		return
-	}
-	items := make([]ui.ContextMenuItem, 0, len(msg.models))
-	for _, option := range ui.ModelOptions(msg.models) {
-		if option.ID == "" {
-			continue
-		}
-		model, account := option.ID, msg.account
-		item := option.ModelMenuItem()
-		item.Checked = account == c.identity.AccountID && model == c.identity.ModelID
-		item.Action = func() { m.menus.command = c.selectModel(m, account, model) }
-		items = append(items, item)
-	}
-	if len(items) == 0 {
-		label := "No models found"
-		if msg.err != nil {
-			label = "Cannot load models"
-		}
-		items = append(items, ui.ContextMenuItem{Label: label, Disabled: true}, ui.ContextMenuItem{Label: "Try again", Action: c.follow(m, shellheader.ModelAction, msg.account)})
-	}
-	menu.Sections[0].Items = items
-	m.refreshHeaderMenu(menu)
+	return c.show(m, m.modelsMenu(account, current, a.Connection.APIStandard == provider.AgentProtocolID, func(model string) func() {
+		return c.useConnection(m)(sessionLead{account: account, model: model})
+	}, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: "Agent details", Action: c.details(m)}}}), nil)
 }
 
 // Keep the filter, scroll position and control identity when live readings
@@ -519,37 +460,11 @@ func (m *App) refreshHeaderMenu(menu *ui.ContextMenuState) {
 		if ui.ContextMenuQuery(frame) == "" {
 			// Reveal the current model even when it is below the first page.
 			// A filter entered during discovery owns its own selection instead.
-			menu.Cursor = 0
-			for i := range menu.FlatItems {
-				section, index, _ := menu.FlatItemAt(i)
-				if menu.Sections[section].Items[index].Checked {
-					menu.Cursor = i
-					break
-				}
-			}
+			menu.SelectChecked()
 			ui.ApplyContextMenuCursor(frame, menu)
 		}
 	}
 	m.fitRootMenu(menu, w, h)
-}
-
-func (c *agentHeaderMenu) enterModel(m *App, account, name string) {
-	if !c.current(m) {
-		return
-	}
-	prompt := ui.NewTextPromptState(ui.TextPromptGeneric, "Model for "+name, "Model ID", "")
-	prompt.HumanOnly, prompt.SubmitLabel = true, "Use model"
-	prompt.SubmitCommand = func(value string) (tea.Cmd, error) {
-		value = strings.TrimSpace(value)
-		if value == "" || strings.IndexFunc(value, unicode.IsControl) >= 0 {
-			return nil, usertext.InputError("Enter a model ID on one line.")
-		}
-		if !c.current(m) {
-			return nil, usertext.InputError("The agent changed. Open the model menu again.")
-		}
-		return c.selectModel(m, account, value), nil
-	}
-	m.mountTextPrompt(prompt)
 }
 
 func (c *agentHeaderMenu) selectModel(m *App, account, model string) tea.Cmd {

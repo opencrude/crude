@@ -1,11 +1,11 @@
 package acpserver
 
 import (
+	"cmp"
 	"context"
 	"maps"
-	"sort"
+	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -21,8 +21,10 @@ const catalogAge = 2 * time.Minute
 
 // catalog is the list of models that the client can select.
 type catalog struct {
-	read    time.Time
-	choices []choice
+	read     time.Time
+	accounts []coreprotocol.AccountView // sorted by name
+	lists    map[string][]setting.ModelEntry
+	choices  []choice
 }
 
 type choice struct {
@@ -42,55 +44,125 @@ func splitModel(value string) (accountID, model string) {
 	return accountID, model
 }
 
+// catalogWait is how long a client waits for the models of all accounts. An
+// account can need more time, such as an agent program on its first start. Its
+// models then reach the open sessions as a change of their options.
+var catalogWait = 10 * time.Second
+
 // models returns the model catalog of every saved account. Accounts are
-// read in parallel, each with its own time limit, so one slow account does
-// not block the session.
+// read in parallel, so one slow account does not block the session.
 func (s *server) models(ctx context.Context, sp *space, current string) []choice {
 	s.catalogMu.Lock()
 	defer s.catalogMu.Unlock()
-	if c := s.catalog; c != nil && time.Since(c.read) < catalogAge && (current == "" || hasChoice(c.choices, current)) {
-		return c.choices
+	last := s.catalog
+	if last != nil && time.Since(last.read) < catalogAge && (current == "" || hasChoice(last.choices, current)) {
+		return last.choices
 	}
-	var fetched coreprotocol.SettingsFetchResult
-	readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	timer := time.NewTimer(catalogWait)
+	defer timer.Stop()
+	readCtx, cancel := context.WithTimeout(ctx, catalogWait)
 	defer cancel()
+	var fetched coreprotocol.SettingsFetchResult
 	if err := sp.call(readCtx, coreprotocol.SettingsFetch, &coreprotocol.Empty{}, &fetched); err != nil {
-		if s.catalog != nil {
-			return s.catalog.choices
+		if last != nil {
+			return last.choices
 		}
 		return nil
 	}
-	ids := make([]string, 0, len(fetched.Accounts))
-	for id := range fetched.Accounts {
-		ids = append(ids, id)
+	next := &catalog{read: time.Now(), lists: map[string][]setting.ModelEntry{}}
+	type accountModels struct {
+		id     string
+		models []setting.ModelEntry
+		err    error
 	}
-	sort.Slice(ids, func(i, j int) bool {
-		return accountLabel(fetched.Accounts[ids[i]]) < accountLabel(fetched.Accounts[ids[j]])
-	})
-	lists := make([][]setting.ModelEntry, len(ids))
-	var wg sync.WaitGroup
-	for i, id := range ids {
-		wg.Go(func() {
+	results := make(chan accountModels, len(fetched.Accounts))
+	for id, account := range fetched.Accounts {
+		account.ID = id
+		next.accounts = append(next.accounts, account)
+		if last != nil {
+			next.lists[id] = last.lists[id] // until the new list is there
+		}
+		go func() {
 			var result coreprotocol.AccountModelsResult
-			if sp.call(readCtx, coreprotocol.AccountModels, &coreprotocol.AccountModelsRequest{AccountID: id}, &result) == nil {
-				lists[i] = result.Models
-			}
-		})
+			err := sp.call(s.ctx, coreprotocol.AccountModels, &coreprotocol.AccountModelsRequest{AccountID: id}, &result)
+			results <- accountModels{id, result.Models, err}
+		}()
 	}
-	wg.Wait()
-	var choices []choice
-	for i, id := range ids {
-		label := accountLabel(fetched.Accounts[id])
-		for _, model := range lists[i] {
-			name := nonEmpty(model.Name, model.ID)
-			if len(ids) > 1 {
-				name = label + ": " + name
-			}
-			choices = append(choices, choice{value: joinModel(id, model.ID), name: name})
+	slices.SortFunc(next.accounts, func(a, b coreprotocol.AccountView) int {
+		return cmp.Or(cmp.Compare(accountLabel(a), accountLabel(b)), cmp.Compare(a.ID, b.ID))
+	})
+	s.catalog = next
+	waiting := len(next.accounts)
+	take := func(result accountModels) {
+		waiting--
+		if result.err == nil {
+			next.lists[result.id] = result.models
 		}
 	}
-	s.catalog = &catalog{read: time.Now(), choices: choices}
-	return choices
+wait:
+	for waiting > 0 {
+		select {
+		case result := <-results:
+			take(result)
+		case <-timer.C:
+			break wait
+		case <-ctx.Done():
+			break wait
+		}
+	}
+	next.build()
+	if waiting > 0 {
+		late := waiting
+		go func() {
+			for range late {
+				select {
+				case result := <-results:
+					s.catalogMu.Lock()
+					changed := s.catalog == next && result.err == nil && !slices.EqualFunc(next.lists[result.id], result.models, func(a, b setting.ModelEntry) bool { return a.ID == b.ID && a.Name == b.Name })
+					take(result)
+					next.build()
+					s.catalogMu.Unlock()
+					if changed {
+						s.announceOptions()
+					}
+				case <-s.ctx.Done():
+					return
+				}
+			}
+		}()
+	}
+	return next.choices
+}
+
+// build lists the models as choices. A session can hold the old list, so the
+// new one is another slice.
+func (c *catalog) build() {
+	c.choices = nil
+	for _, account := range c.accounts {
+		for _, model := range c.lists[account.ID] {
+			name := nonEmpty(model.Name, model.ID)
+			if len(c.accounts) > 1 {
+				name = accountLabel(account) + ": " + name
+			}
+			c.choices = append(c.choices, choice{value: joinModel(account.ID, model.ID), name: name})
+		}
+	}
+}
+
+// announceOptions sends the options of every open session again.
+func (s *server) announceOptions() {
+	s.mu.Lock()
+	spaces := slices.Collect(maps.Values(s.spaces))
+	s.mu.Unlock()
+	for _, sp := range spaces {
+		sp.mu.Lock()
+		for _, l := range sp.sessions {
+			if !l.closed {
+				l.pushOptions(l.currentModel(), l.currentMode())
+			}
+		}
+		sp.mu.Unlock()
+	}
 }
 
 func accountLabel(account coreprotocol.AccountView) string {

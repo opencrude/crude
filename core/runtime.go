@@ -38,6 +38,7 @@ import (
 	"crude/agent/prompthistory"
 	"crude/agent/provider"
 	"crude/agent/session"
+	"crude/agent/sessionimport"
 	"crude/agent/turnloop"
 	"crude/core/coreprotocol"
 	"crude/core/corewire"
@@ -87,6 +88,7 @@ type Runtime struct {
 	uploads          *ReferenceUploads
 	pdf              PDFReader
 	startup          StartupOwner
+	foreignHistory   *sessionimport.Index
 	draining         bool
 	stopping         bool // reversible lifecycle reservation, under mu
 	stopMu           sync.Mutex
@@ -129,7 +131,7 @@ func New(factory Factory, receiptPath string) (*Runtime, error) {
 		_ = journal.Close()
 		return nil, err
 	}
-	return &Runtime{factory: factory, lifetime: lifetimePolicy{buildID: buildinfo.ExecutableID()}, receipts: journal, performanceArchive: perfdata.ArchivePathIn(filepath.Dir(receiptPath)), workspaces: make(map[string]*actor), clients: make(map[string]*Connection), epochs: make(map[string]uint64), creating: make(map[string]*workspaceCreation), sessions: make(map[string]*Connection), uploads: NewReferenceUploads(filepath.Join(filepath.Dir(receiptPath), "media-staging")), analysisGovernor: analysis, access: shellaccess.NewShared()}, nil
+	return &Runtime{factory: factory, foreignHistory: sessionimport.NewIndex(filepath.Dir(receiptPath)), lifetime: lifetimePolicy{buildID: buildinfo.ExecutableID()}, receipts: journal, performanceArchive: perfdata.ArchivePathIn(filepath.Dir(receiptPath)), workspaces: make(map[string]*actor), clients: make(map[string]*Connection), epochs: make(map[string]uint64), creating: make(map[string]*workspaceCreation), sessions: make(map[string]*Connection), uploads: NewReferenceUploads(filepath.Join(filepath.Dir(receiptPath), "media-staging")), analysisGovernor: analysis, access: shellaccess.NewShared()}, nil
 }
 
 // SetPromptHistory installs the one application-owned history before clients
@@ -621,6 +623,7 @@ func (r *Runtime) workspaceForEntry(ctx context.Context, id, root string, fileOn
 			if err == nil && ws != nil {
 				// Retained resources initialize before an actor or shell can read
 				// them. This I/O belongs to the factory worker, never actor Update.
+				ws.SetHistoryIndex(r.foreignHistory)
 				ws.SetFileOnly(fileOnly)
 				if ws.LSPMgr != nil {
 					// Assembly may start a project producer as soon as analysis
@@ -1102,6 +1105,17 @@ func (a *actor) run() {
 		case <-lspChanged:
 			_, lspChanged = a.ws.LSPMgr.Changed()
 			a.publishLSPIfChanged()
+		case keys := <-a.attention.finished:
+			a.attention.finished = nil
+			for _, key := range keys {
+				a.attention.sent[key] = true
+			}
+			// Status changes or a ripeness timer may have arrived during publish.
+			if len(keys) != 0 {
+				a.evaluateAttention(time.Now())
+			} else {
+				a.attention.retryLater()
+			}
 		case now := <-a.attention.ready:
 			a.evaluateAttention(now)
 		case due := <-a.maintenance.ready:
@@ -2003,25 +2017,20 @@ func (a *actor) startJob(command actorCommand) bool {
 	} else if lifecycle {
 		op, incognito, err := a.prepareInvocation(request)
 		if err != nil {
-			return fail(rpccall.FaultOf(request, "session_failed", err))
+			code := "session_failed"
+			if errors.Is(err, session.ErrAccountRequired) {
+				code = "account_required"
+			} else if errors.Is(err, session.ErrModelRequired) {
+				code = "model_required"
+			}
+			return fail(rpccall.FaultOf(request, code, err))
 		}
-		// An Incognito root turns private in the worker, before install, so
-		// no shell ever sees it saved. Only a window of this core may ask.
-		var private func(context.Context, workspace.SessionLifecycleResult) error
-		if incognito {
-			if request.Owner.Epoch == 0 || !a.validClient(command.client) {
-				return fail(rpccall.FaultOf(request, "incognito_unavailable", usertext.InputError("Use a new empty agent in this window.")))
-			}
-			if private, err = a.ws.PrepareNewIncognito(); err != nil {
-				return fail(rpccall.FaultOf(request, "incognito_unavailable", err))
-			}
+		if incognito && (request.Owner.Epoch == 0 || !a.validClient(command.client)) {
+			return fail(rpccall.FaultOf(request, "incognito_unavailable", usertext.InputError("Use a new empty agent in this window.")))
 		}
 		a.lifecycle = true
 		run = func() func() coreprotocol.Response {
 			result := op.Run(a.ctx)
-			if private != nil && result.Err == nil {
-				result.Err = private(a.ctx, result)
-			}
 			return func() coreprotocol.Response {
 				out := a.ws.ApplyAgentSession(result)
 				if out.Error != "" {
@@ -2045,7 +2054,7 @@ func (a *actor) startJob(command actorCommand) bool {
 					a.creators[out.SessionID] = sessionCreator{owner: request.Owner, shared: len(a.subscribers) > 1}
 				}
 				retire := false
-				if private != nil {
+				if incognito {
 					// A window that left during the open never sees its
 					// private agent, so it is erased like any other.
 					retire = !command.client.enrollPrivate(a, out.SessionID)

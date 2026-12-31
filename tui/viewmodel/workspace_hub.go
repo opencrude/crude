@@ -943,6 +943,9 @@ func (m *App) historyResourceMenu(panel *historyscreen.Panel, row ui.ListItem) *
 	}
 	text := historyscreen.CopyRows(rows)
 	title := row.Label
+	if event, ok := row.Payload.(localhistory.Event); ok && len(event.Paths) == 1 {
+		items = append(items, m.placeItems(filepath.Join(m.ws.RootPath(), filepath.FromSlash(event.Paths[0])), false)...)
+	}
 	if len(rows) > 1 {
 		items = nil
 		title = fmt.Sprintf("%d selected", len(rows))

@@ -61,11 +61,22 @@ func (c *agentHeaderMenu) persistent(m *App, account string) tea.Cmd {
 		if ctx.Err() != nil {
 			return nil
 		}
-		return headerModelsMsg{target: c, menu: menu, account: account, models: models, err: err, persistent: true}
+		return persistentModelsMsg{target: c, menu: menu, account: account, models: models, err: err}
 	}))
 }
 
-func (m *App) applyPersistentModels(msg headerModelsMsg) {
+type persistentModelsMsg struct {
+	target  *agentHeaderMenu
+	menu    *ui.ContextMenuState
+	account string
+	models  []setting.ModelEntry
+	err     error
+}
+
+func (m *App) applyPersistentModels(msg persistentModelsMsg) {
+	if c := msg.target; c == nil || c != m.agents.headerMenu || msg.menu != m.LastContextMenu || !c.current(m) {
+		return
+	}
 	c := msg.target
 	var choices []ui.ContextMenuItem
 	if msg.err == nil {

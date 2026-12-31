@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"cmp"
+	"crude/agent/sessionimport"
 	"strings"
 
 	"crude/tui/ui"
@@ -39,7 +40,8 @@ func (m *App) homeChats() []ui.ListItem {
 			break
 		}
 		id, previous := strings.CutPrefix(item.ID, sidebarItemPreviousPrefix)
-		if item.Depth > 0 || !previous {
+		_, foreign := item.Payload.(sessionimport.Entry)
+		if item.Depth > 0 || !previous && !foreign {
 			continue
 		}
 		// Work that is not finished says so in place of its time, which its

@@ -859,7 +859,11 @@ func (w *Workspace) applyState(batch publicationBatch) (shellport.ReplicaApplied
 		}
 	case coreprotocol.TopicSettings:
 		if s.Settings != nil && s.AgentDefaults != nil {
+			previous := w.ErrandPolicy()
 			if w.settings.install(settingsSnapshot{fetch: *s.Settings, defaults: *s.AgentDefaults}) {
+				if next := s.Settings.ErrandPolicy; next != previous {
+					applied.Follow = append(applied.Follow, shellport.ErrandPolicyChangedMsg{Owner: w, Policy: next})
+				}
 				applied.Follow = append(applied.Follow, shellport.SettingsChangedMsg{})
 			}
 			valid = true

@@ -9,13 +9,15 @@ import "crude/types/setting"
 // Follow asks only for the next change of the last answer after the user
 // accepted one; it never sends a model request.
 type EditorPredictionRequest struct {
-	Source      Source
-	ViewID      string
-	Sequence    uint64
-	Caret       int // Canonical UTF-8 byte offset.
-	Automatic   bool
-	Follow      bool
-	Completions []string
+	// ErrandGeneration fences automatic work queued by a shell.
+	ErrandGeneration uint64
+	Source           Source
+	ViewID           string
+	Sequence         uint64
+	Caret            int // Canonical UTF-8 byte offset.
+	Automatic        bool
+	Follow           bool
+	Completions      []string
 }
 
 // EditorPredictionKind names how the shell shows a suggestion.

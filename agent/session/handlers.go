@@ -308,6 +308,36 @@ func settingsToSessionOverrides(settings setting.Settings) map[string]sessiondb.
 	return overrides
 }
 
+// WithRootConnection resolves the initial connection just like a session
+// settings edit, without modifying a role, named profile or workspace default.
+func (c *Config) WithRootConnection(pin setting.Category) *Config {
+	return c.withRootOverrides(rootConnectionOverrides(c.SelectedAgent, pin))
+}
+
+func (c *Config) withRootOverrides(overrides map[string]sessiondb.AgentSettingOverride) *Config {
+	if len(overrides) == 0 {
+		return copyConfig(c)
+	}
+	cfg := configWithSessionOverrides(c, overrides)
+	if c.SelectedAgent != "" {
+		over := overrides["root/"+c.SelectedAgent]
+		cfg.selectedMainOverride = &over
+	}
+	return cfg
+}
+
+func rootConnectionOverrides(agent string, pin setting.Category) map[string]sessiondb.AgentSettingOverride {
+	overrides := make(map[string]sessiondb.AgentSettingOverride)
+	if pin.AccountID != "" || pin.Model != "" {
+		key := CategoryDefault
+		if agent != "" {
+			key = "root/" + agent
+		}
+		overrides[key] = sessiondb.AgentSettingOverride{AccountID: pin.AccountID, Model: pin.Model}
+	}
+	return overrides
+}
+
 func configWithSessionOverrides(base *Config, overrides map[string]sessiondb.AgentSettingOverride) *Config {
 	if base == nil {
 		base = &Config{}

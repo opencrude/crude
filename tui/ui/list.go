@@ -108,7 +108,9 @@ type List struct {
 	noTextSelection  bool
 	rowPainter       ListRowPainter
 	regularWeight    bool
-	headerInset      int // where context menu section titles start
+	headerInset      int  // where context menu section titles start
+	reveal           bool // the selection came before the list had a size
+	revealed         int  // the offset that brought it in sight
 	flatRows         bool
 	flushRows        bool
 	bleed            int // columns of a filled row in the margin beside the list
@@ -315,6 +317,7 @@ func (l *List) SelectIndex(idx int) bool {
 	}
 	l.sel.SetIndex(idx)
 	l.ensureVisible(idx)
+	l.reveal, l.revealed = l.Bounds().Empty(), l.scroll.Offset()
 	return true
 }
 
@@ -637,6 +640,10 @@ func (l *List) Layout(ctx LayoutContext, r Rect) {
 		l.scroll.SetViewport(r.H / l.stride())
 		l.scroll.SetStep(l.stride())
 	}
+	if l.reveal = l.reveal && l.scroll.Offset() == l.revealed; l.reveal {
+		l.ensureVisible(l.sel.Index())
+		l.revealed = l.scroll.Offset()
+	}
 }
 
 // scrollableHeight is the lines of height that scroll; pinned items keep
@@ -729,6 +736,7 @@ func (l *List) headingLine() int {
 
 // Paint draws the rows, then the hairlines between groups of touch rows.
 func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintContext) {
+	l.reveal = false
 	r := l.Bounds()
 	if r.Empty() {
 		return

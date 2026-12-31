@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"crude/tui/screens/activitylist"
 	"crude/tui/screens/decision"
+	"crude/types/setting"
 )
 
 // agentsFeature is the shell state of the agent list: open agent prompts, the
@@ -21,5 +22,7 @@ type agentsFeature struct {
 	pendingOrchestrators map[string]paneMenuOwner
 	closing              map[string]*unusedAgentClose
 	previousRows         previousAgentRows
+	models               map[string][]setting.ModelEntry // the last answer of each account, for the lists of models
+	foreign              foreignSessions                 // sessions of other agents in this folder
 	stopping             map[*decision.Screen]stopPrompt
 }

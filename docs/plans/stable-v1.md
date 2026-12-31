@@ -155,8 +155,8 @@ Open: the live journeys with real subscriptions on Linux and Windows.
 use, read them inside Crude, and keep working from them.
 
 **Shape.** A visual browser in the product, in the spirit of
-[agent-dump](https://github.com/xingkaixin/agent-dump): list, search, preview,
-then import the chosen sessions. It is a design reference, not a runtime
+[agent-dump](https://github.com/xingkaixin/agent-dump): list, search, open,
+then save the chosen sessions in the background. It is a design reference, not a runtime
 dependency. Imports are read-only against the source.
 
 **Decision.** Use the [pinned AgentsView Go readers](../../third_party/agentsview/CRUDE.md)
@@ -178,12 +178,14 @@ Unknown fields are kept as raw evidence instead of being dropped.
 **Rules.**
 
 - Never write to another tool's store. Checksums before and after prove it.
-- Show the person what will be stored before storing it. Imported history can
-  contain secrets.
+- Opening a chosen chat starts read-only. Save in the background only after
+  the chat opens. Verify the opened revision and store the whole record, not
+  just recent messages. Never import from a listing or a folder selection.
+  Imported history can contain secrets.
 - Mark imported sessions as imported. They do not silently join the live agent
   history.
 - Repeat import does not duplicate, even after restart or concurrent requests.
-- Continue in Crude from a reviewed copy without adopting external permissions,
+- Continue in Crude from the verified copy without adopting external permissions,
   active work or billing. Resuming the original agent is a separate Gate 4 action.
 
 **Acceptance.**

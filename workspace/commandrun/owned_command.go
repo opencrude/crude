@@ -21,6 +21,8 @@ type OwnedCommand struct {
 	Directory   string
 	Environment []string
 	OutputLimit int
+	// Input is optional literal stdin. The command never inherits a terminal.
+	Input []byte
 }
 
 // OwnedCommandResult contains the bounded combined output of the joined
@@ -140,6 +142,10 @@ func RunOwnedCommand(ctx context.Context, spec OwnedCommand) (OwnedCommandResult
 	}
 	command := exec.Command(spec.Executable, spec.Arguments...)
 	command.Dir = spec.Directory
+	if spec.Input != nil {
+		command.Stdin = bytes.NewReader(spec.Input)
+		command.WaitDelay = time.Second
+	}
 	command.Env = append([]string{}, spec.Environment...)
 	setCmdSysProcAttr(command)
 	output := &boundedCommandOutput{limit: spec.OutputLimit}

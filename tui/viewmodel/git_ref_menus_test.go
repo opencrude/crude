@@ -420,3 +420,39 @@ func TestCheckedBranchesGoTogether(t *testing.T) {
 		t.Fatalf("%d branches can come back", len(kept))
 	}
 }
+
+// Checked commits are reverted together, the newest first, after one question
+// that names them.
+func TestCheckedCommitsAreRevertedTogether(t *testing.T) {
+	j := newGitMenuJourney(t, func(git func(...string), write func(string, string)) {
+		for _, name := range []string{"One", "Two", "Three"} {
+			write("file.txt", name+"\n")
+			git("commit", "-am", name)
+		}
+	})
+	target, ok := j.app.gitRefTargetNow()
+	if !ok {
+		t.Fatal("no repository")
+	}
+	three, two := j.git("rev-parse", "HEAD"), j.git("rev-parse", "HEAD~1")
+	rows := []ui.ListItem{{ID: two, Label: "Two"}, {ID: three, Label: "Three"}}
+	menu := j.app.gitCommitsMenu(target, j.app.git.panel.Snapshot(), rows, func(action func()) func() { return action }, nil)
+	menuItem(t, menu, "Cherry-pick 2 commits…")
+	menuItem(t, menu, "Revert 2 commits…").Action()
+	settle[gitCommitActionPreviewMsg](j)
+	text := strings.Join(strings.Fields(paintedDialog(t, j.app, gitCommitActionOverlay)), " ")
+	if first, second := strings.Index(text, "Three"), strings.Index(text, "Two"); !strings.Contains(text, "Create 2 commits that reverse these changes on main?") || first < 0 || second < first {
+		t.Fatalf("the question says %s", text)
+	}
+	frame := j.app.overlayHost.Window(gitCommitActionOverlay).Content.(*ui.ComponentWidget)
+	ui.SetConfirmFocus(frame, 0)
+	_, cmd := j.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	j.app.runDetachedAsyncCmd(cmd)
+	j.mutated()
+	if data, _ := os.ReadFile(filepath.Join(j.root, "file.txt")); string(data) != "One\n" {
+		t.Fatalf("the file has %q", data)
+	}
+	if log := j.git("log", "--format=%s", "-2"); log != "Revert \"Two\"\nRevert \"Three\"" {
+		t.Fatalf("the log has %s", log)
+	}
+}

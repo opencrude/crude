@@ -52,7 +52,7 @@ func (c *Catalog) Page(ctx context.Context, q Query) (Page, error) {
 			continue
 		}
 		for _, spec := range source.Readers {
-			for _, root := range spec.rootPaths(c.Env) {
+			for _, root := range c.rootsFor(source.ID, spec) {
 				store, err := openStoreAt(ctx, source, spec, root)
 				if err != nil {
 					if ctx.Err() != nil {
@@ -118,17 +118,18 @@ func (c *Catalog) Page(ctx context.Context, q Query) (Page, error) {
 
 // Read reads a whole session of a listing entry.
 func (c *Catalog) Read(ctx context.Context, entry Entry) (*Session, error) {
-	source, ok := SourceByID(entry.Source)
-	if !ok {
+	n := slices.IndexFunc(c.Sources, func(s Source) bool { return s.ID == entry.Source })
+	if n < 0 {
 		return nil, fmt.Errorf("unknown source %q", entry.Source)
 	}
+	source := c.Sources[n]
 	reader, root, key, err := splitLocator(entry.Locator)
 	if err != nil {
 		return nil, err
 	}
 	var spec *ReaderSpec
 	for i := range source.Readers {
-		if source.Readers[i].Reader == reader && slices.Contains(source.Readers[i].rootPaths(c.Env), root) {
+		if source.Readers[i].Reader == reader && slices.Contains(c.rootsFor(source.ID, source.Readers[i]), root) {
 			spec = &source.Readers[i]
 		}
 	}
@@ -295,4 +296,14 @@ func (c *headCache) put(key string, h head) {
 		clear(c.m)
 	}
 	c.m[key] = h
+}
+
+func (c *Catalog) rootsFor(source string, spec ReaderSpec) []string {
+	paths := spec.rootPaths(c.Env)
+	for _, path := range c.ExtraRoots[source] {
+		if !slices.Contains(paths, path) {
+			paths = append(paths, path)
+		}
+	}
+	return paths
 }

@@ -12,10 +12,6 @@ import (
 // IncognitoSessions enrolls an unused root for removal on connection loss.
 type IncognitoSessions interface {
 	SetIncognito(context.Context, string, bool) error
-	// NewIncognitoSession creates a root that is Incognito before any shell
-	// sees it, in a role or on an account. With neither it uses the window's
-	// own selection.
-	NewIncognitoSession(role, accountID string) *workspace.NewSessionResult
 }
 
 // SessionOwner is the in-process counterpart of the core's session actor.
@@ -23,8 +19,10 @@ type IncognitoSessions interface {
 type SessionOwner interface {
 	EnsureSessionResources(context.Context) error
 	PrepareInvocationSession(string, workspace.InvocationSelection) (*workspace.InvocationLifecycleOperation, error)
+	PrepareSelectedSession(workspace.InvocationSelection, bool) (*workspace.InvocationLifecycleOperation, error)
 	PrepareInvocationFork(string) (*workspace.InvocationLifecycleOperation, error)
 	PrepareErrandSession() (*workspace.InvocationLifecycleOperation, error)
+	PrepareAutomaticErrandSession(generation uint64) (*workspace.InvocationLifecycleOperation, error)
 	ApplyAgentSession(workspace.SessionLifecycleResult) *workspace.NewSessionResult
 	DiscardAgentSession(workspace.SessionLifecycleResult)
 }
@@ -54,15 +52,14 @@ type Sessions interface {
 	// selecting it in any shell. Callers must serialize workspace lifecycle
 	// operations.
 	NewAgentSession() *workspace.NewSessionResult
-	// NewAgentSessionAs does the same for a session rooted in the named
-	// built-in role or profile, such as the workspace's Errand.
-	NewAgentSessionAs(mainAgent string) *workspace.NewSessionResult
-	// NewAccountSession does the same for a session on one account.
-	NewAccountSession(accountID string) *workspace.NewSessionResult
+	// NewSelectedSession accepts independent agent, account and model choices.
+	NewSelectedSession(selection workspace.InvocationSelection, incognito bool) *workspace.NewSessionResult
 	// EnsureErrandSession returns the workspace's one Errand session, reopening
 	// the remembered saved session or creating it on first use. It never
 	// starts a turn and never selects the session in a shell.
 	EnsureErrandSession() *workspace.NewSessionResult
+	// EnsureAutomaticErrandSession rejects delayed preload after a policy change.
+	EnsureAutomaticErrandSession(generation uint64) *workspace.NewSessionResult
 	// OpenAgentSession opens an exact saved session or returns its existing
 	// runtime. Opening never selects a client view or starts a provider turn.
 	OpenAgentSession(sessionID string) *workspace.NewSessionResult

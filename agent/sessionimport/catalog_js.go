@@ -17,3 +17,23 @@ func (c *Catalog) Page(context.Context, Query) (Page, error) { return Page{}, er
 
 // Read reads nothing in the browser; the core reads the session.
 func (c *Catalog) Read(context.Context, Entry) (*Session, error) { return nil, errReadOnTheCore }
+
+// Refresh runs only on the core's computer.
+func (*Index) Refresh(context.Context, *Catalog) (RefreshResult, error) {
+	return RefreshResult{}, errReadOnTheCore
+}
+
+// Latest runs on the core's computer.
+func (*Index) Latest(context.Context, *Catalog, Entry) (Opening, error) {
+	return Opening{}, errReadOnTheCore
+}
+
+// Complete runs on the core's computer.
+func (*Index) Complete(context.Context, *Catalog, Entry, string) (*Session, error) {
+	return nil, errReadOnTheCore
+}
+
+// Original reads the program's history only on the core's computer.
+func (*Catalog) Original(context.Context, Entry, string) (*Session, error) {
+	return nil, errReadOnTheCore
+}

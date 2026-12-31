@@ -4,6 +4,8 @@ package insight
 // candidate for one language in an exact assembly generation. A request never
 // grants installation authority.
 type ProjectToolSetupRequest struct {
+	// ErrandGeneration fences automatic work queued by a shell.
+	ErrandGeneration   uint64
 	Explicit           bool
 	LanguageID         string
 	AssemblyGeneration uint64

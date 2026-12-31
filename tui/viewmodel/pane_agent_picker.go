@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"crude/agent/sessionimport"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -114,6 +115,8 @@ func (m *App) applyPaneRestoreChoice(choice paneRestoreChoice) tea.Cmd {
 			return m.openPreviousAgent(target.rootSession)
 		} else if id, ok := strings.CutPrefix(item.ID, sidebarItemPreviousPrefix); ok {
 			return m.openPreviousAgent(id)
+		} else if entry, ok := item.Payload.(sessionimport.Entry); ok {
+			return m.openForeignSession(entry)
 		}
 	}
 	m.mainHost().MarkLayout()

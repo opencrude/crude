@@ -106,7 +106,7 @@ func (s *Session) RunOrchestrator(o *Orchestrator, sender EventSender, initializ
 			}
 			return false
 		}
-		if !o.SubmitCollaboration(collaborationInput(deliveries[0]), deliveries) {
+		if !deliveries[0].DispatchAllowed() || !o.SubmitCollaboration(collaborationInput(deliveries[0]), deliveries) {
 			s.releaseCollaborationReservations(o.ID, o.RuntimeEpoch, deliveries, "target was not idle")
 			return false
 		}
@@ -228,6 +228,11 @@ func (s *Session) RunOrchestrator(o *Orchestrator, sender EventSender, initializ
 }
 
 func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, sender EventSender, l *logger.Logger) {
+	if len(request.deliveries) > 0 && !request.deliveries[0].DispatchAllowed() {
+		s.releaseCollaborationReservations(o.ID, o.RuntimeEpoch, request.deliveries, "automatic investigation paused")
+		o.endTurn(request.generation)
+		return
+	}
 	userInput := request.input
 	ctx := request.ctx
 	if !request.memoryPrepared {
@@ -1180,7 +1185,13 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 			if err != nil && !errors.Is(err, collaboration.ErrUnavailable) {
 				l.Warn("COLLAB", "active_reserve_failed", "agent_id", o.ID, "error", err.Error())
 			} else {
-				pendingCollaboration = reserved
+				for _, item := range reserved {
+					if item.DispatchAllowed() {
+						pendingCollaboration = append(pendingCollaboration, item)
+					} else {
+						s.releaseCollaborationReservations(o.ID, o.RuntimeEpoch, []collaboration.PendingDelivery{item}, "automatic investigation paused")
+					}
+				}
 			}
 		}
 		for _, delivery := range pendingCollaboration {

@@ -11,6 +11,13 @@ import (
 	"crude/tui/surface"
 )
 
+// formPlace is where a person read the form before the window changed its size.
+// The same size shows the same rows again, unless the person moved meanwhile.
+type formPlace struct {
+	width, height, offset int
+	focused, now          int // the field and the row that the last size left
+}
+
 // Form is a retained shared-form component. It owns field traversal, select
 // expansion, and form-local focus while screens translate its emitted actions.
 type Form struct {
@@ -24,6 +31,7 @@ type Form struct {
 	fields           []*FormField
 	focused          int
 	focusReveal      bool
+	place            formPlace
 	hovered          int
 	fieldGap         int
 	scroll           *ScrollModel
@@ -568,8 +576,17 @@ func (f *Form) contentHeightAtWidth(width, viewport int) int {
 // gives every field the row of a native settings page.
 func (f *Form) Layout(ctx LayoutContext, r Rect) {
 	f.Prepare(ctx)
-	if old := f.Bounds(); old.W > 0 && (f.stackFields(old.W) != f.stackFields(r.W) || r.H < old.H && f.AcceptsText()) {
+	old := f.Bounds()
+	if old.W > 0 && (f.stackFields(old.W) != f.stackFields(r.W) || r.H < old.H && f.AcceptsText()) {
 		f.focusReveal = true
+	}
+	back := false
+	if f.scroll != nil && !old.Empty() && (old.W != r.W || old.H != r.H) {
+		if f.place.width == 0 || f.place.now != f.scroll.Offset() || f.place.focused != f.focused {
+			f.place = formPlace{width: old.W, height: old.H, offset: f.scroll.Offset(), focused: f.focused}
+		}
+		back = f.place.width == r.W && f.place.height == r.H
+		defer func() { f.place.now = f.scroll.Offset() }()
 	}
 	f.fitTracks(r.W)
 	f.SetBounds(r)
@@ -593,6 +610,10 @@ func (f *Form) Layout(ctx LayoutContext, r Rect) {
 	// this after layout leaves the first resized frame at an obsolete offset.
 	f.scroll.SetContent(f.contentHeight())
 	f.scroll.SetViewport(r.H)
+	if back {
+		f.scroll.ScrollTo(f.place.offset)
+		f.focusReveal = false
+	}
 	y := f.headerHeight()
 	labelW := f.labelWidthAt(r.W)
 	colW := f.tableColumnWidths()

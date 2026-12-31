@@ -10,7 +10,7 @@ import (
 
 // A session opened as Errand keeps that role after creation, and creating it
 // changes neither the shared defaults nor another session.
-func TestNewAgentSessionAsRootsSessionInTheRole(t *testing.T) {
+func TestSelectedSessionRootsSessionInTheRole(t *testing.T) {
 	setTestHome(t)
 	w := NewWorkspace(t.TempDir(), "history-model", "tester", setting.Settings{}, nopLogger{})
 	t.Cleanup(w.Close)
@@ -24,7 +24,7 @@ func TestNewAgentSessionAsRootsSessionInTheRole(t *testing.T) {
 	w.SetBackendConfig(cfg, t.TempDir())
 	w.SetEventSender(&historyE2ESender{events: make(chan historyE2EEvent, 1024)})
 
-	created := w.NewAgentSessionAs(session.CategoryErrand)
+	created := w.NewSelectedSession(InvocationSelection{MainAgent: session.CategoryErrand}, false)
 	if created.Error != "" {
 		t.Fatal(created.Error)
 	}
@@ -42,7 +42,7 @@ func TestNewAgentSessionAsRootsSessionInTheRole(t *testing.T) {
 	if SessionIsErrand(w.SessionsByID[plain.SessionID]) {
 		t.Fatal("an ordinary session became Errand")
 	}
-	if bad := w.NewAgentSessionAs("no-such-role"); bad.Error == "" {
+	if bad := w.NewSelectedSession(InvocationSelection{MainAgent: "no-such-role"}, false); bad.Error == "" {
 		t.Fatal("an unknown role was accepted")
 	}
 }

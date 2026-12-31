@@ -64,6 +64,9 @@ func (m *App) openGitWorktreeRowActions(target gitRefTarget, port shellport.GitW
 			items = append(items, item(gitrepo.WorktreeRemove))
 		}
 	}
+	if !tree.Prunable {
+		items = append(items, m.placeItems(tree.Path, true)...)
+	}
 	m.openGitMenu(gitRefStashSubject(tree.Path), items)
 }
 

@@ -19,11 +19,12 @@ const (
 	// ScreenID names the bar in the component tree.
 	ScreenID ui.ComponentID = "agent-rail"
 
-	// ActionStart starts an agent. Its payload is the ID of the account.
+	// ActionStart starts an agent. Its payload is the ID of its program.
 	ActionStart = "agent-rail.start"
-	// ActionChoose asks which account of one logo starts the agent. Its
-	// payload is the []Agent of that logo.
-	ActionChoose = "agent-rail.choose"
+	// ActionOpen opens the menu of a logo that does not start one agent: the
+	// usage of an account, or the choice between programs with one logo. Its
+	// payload is the ID of the first account.
+	ActionOpen = "agent-rail.open"
 	// ActionPlace opens one of the places below the accounts. Its payload is
 	// the ID of the place.
 	ActionPlace = "agent-rail.place"
@@ -31,14 +32,15 @@ const (
 	ActionMore = "agent-rail.more"
 )
 
-// Agent is one signed-in account.
+// Agent is an agent program that starts an agent, or an account that shows how
+// much is left of its plan.
 type Agent struct {
 	ID string
 	// Provider names the logo.
 	Provider string
 	Name     string
-	// Model is what a new agent on the account works with. Without one, a
-	// Program uses its own, and another account needs a choice.
+	// Model is what a new agent on a Program works with. Without one, it uses
+	// its own.
 	Model   string
 	Program bool
 	// Note stands after the name in the tooltip: how much of the plan is left.
@@ -114,10 +116,14 @@ func (s *Screen) SetAgents(agents []Agent) bool {
 	}
 	s.agents = slices.Clone(agents)
 	s.buttons = s.buttons[:0]
-	places := make(map[string]*agentButton)
+	type place struct {
+		logo    string
+		program bool
+	}
+	places := make(map[place]*agentButton)
 	for _, agent := range s.agents {
-		logo := fileicons.AgentLogo(agent.Provider)
-		if same := places[logo]; logo != "" && same != nil {
+		logo := place{fileicons.AgentLogo(agent.Provider), agent.Program}
+		if same := places[logo]; logo.logo != "" && same != nil {
 			same.agents = append(same.agents, agent)
 			continue
 		}
@@ -256,22 +262,29 @@ type agentButton struct {
 	agents []Agent
 }
 
-// name gives the button its words: what a click does and with which account.
+// name gives the button its words: the agent that a click starts, or the
+// accounts with what is left of their plans.
 func (b *agentButton) name() {
-	if len(b.agents) == 1 {
-		b.SetLabel("New agent · " + b.agents[0].title())
-		return
-	}
-	lines := []string{"New agent"}
+	var lines []string
 	for _, agent := range b.agents {
 		lines = append(lines, agent.title())
+	}
+	switch {
+	case !b.agents[0].Program:
+	case len(lines) == 1:
+		lines[0] = "New agent · " + lines[0]
+	default:
+		lines = append([]string{"New agent"}, lines...)
 	}
 	b.SetLabel(strings.Join(lines, "\n"))
 }
 
 func (a Agent) title() string {
-	facts := slices.DeleteFunc([]string{a.Name, a.Model, a.Note}, func(fact string) bool { return fact == "" })
-	return strings.Join(facts, " · ")
+	facts := []string{a.Name, a.Model, a.Note}
+	if !a.Program {
+		facts[1] = ""
+	}
+	return strings.Join(slices.DeleteFunc(facts, func(fact string) bool { return fact == "" }), " · ")
 }
 
 // Paint adds the plan below the logo: a line as wide as the logo, in the ink of
@@ -283,14 +296,14 @@ func (b *agentButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCon
 	}
 }
 
-// choose says what a click does: one account starts, more are a choice.
+// choose says what a click does: one program starts, all else opens a menu.
 func (b *agentButton) choose(action *ui.Action) {
-	switch {
-	case action == nil:
-	case len(b.agents) == 1:
-		action.Payload = b.agents[0].ID
-	default:
-		action.ID, action.Payload = ActionChoose, b.agents
+	if action == nil {
+		return
+	}
+	action.Payload = b.agents[0].ID
+	if len(b.agents) > 1 || !b.agents[0].Program {
+		action.ID = ActionOpen
 	}
 }
 

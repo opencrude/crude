@@ -73,7 +73,7 @@ func TestProblemsPaneJourney(t *testing.T) {
 	}
 	// The last row is the status next step (Trust folder in this untrusted
 	// fixture, Language settings once servers run).
-	if got := strings.Join(labels, ","); got != "Go to problem,Copy,Copy all,"+app.problemsModel().Status.ActionLabel {
+	if got := strings.Join(labels, ","); got != "Go to problem,Copy,Copy all,Copy path,"+desktopRevealLabel()+",Open in terminal,"+app.problemsModel().Status.ActionLabel {
 		t.Fatalf("Problems menu = %s", got)
 	}
 	// Refresh restarts servers; it is not offered while they cannot run here.

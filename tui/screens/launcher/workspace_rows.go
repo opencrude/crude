@@ -140,9 +140,9 @@ func WorkspaceItem(info projectstore.Info, now time.Time, nerd bool) ui.ListItem
 	name := projectstore.DisplayName(info)
 	there := WorkspaceActivityWords(info.Activity)[0]
 	if there == "" && info.SessionCount > 0 {
-		there = fmt.Sprintf("%d sessions", info.SessionCount)
+		there = fmt.Sprintf("%d agents", info.SessionCount)
 		if info.SessionCount == 1 {
-			there = "1 session"
+			there = "1 agent"
 		}
 	}
 	return ui.ListItem{

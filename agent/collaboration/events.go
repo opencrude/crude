@@ -16,6 +16,10 @@ import (
 )
 
 func (store *Store) Publish(ctx context.Context, request PublishRequest) (PublishResult, error) {
+	return store.publish(ctx, request, nil)
+}
+
+func (store *Store) publish(ctx context.Context, request PublishRequest, required *attentionPolicy) (PublishResult, error) {
 	if err := validatePublishRequest(request); err != nil {
 		return PublishResult{}, err
 	}
@@ -27,7 +31,13 @@ func (store *Store) Publish(ctx context.Context, request PublishRequest) (Publis
 	var result PublishResult
 	err := store.transaction(ctx, func(tx *sql.Tx) error {
 		var err error
+		if required != nil && !required.current() {
+			return context.Canceled
+		}
 		result, err = store.publishTx(ctx, tx, request)
+		if required != nil && !required.current() {
+			return context.Canceled
+		}
 		return err
 	})
 	if err != nil {
@@ -273,6 +283,10 @@ func (store *Store) reservePending(ctx context.Context, request ReserveRequest, 
 		JOIN collaboration_events e ON e.id=d.event_id
 		WHERE d.recipient_id=?`
 	arguments := []any{request.RecipientID}
+	gate := store.attention.Load()
+	if gate != nil && !gate.enabled {
+		where += " AND NOT (" + attentionPredicate + ")"
+	}
 	if passive {
 		// Only terminal steering may have an unfinished reservation. Never
 		// steal another worker's lifecycle control, peer evidence or live input.
@@ -332,23 +346,25 @@ func (store *Store) reservePending(ctx context.Context, request ReserveRequest, 
 			return ErrUnavailable
 		}
 		statement := `SELECT d.id,d.event_id,d.recipient_id,d.state,d.version,
-			d.reserved_epoch,d.context_commit_id,d.reason,d.created_at,d.updated_at,d.admitted_at,e.event_json` + where + ` ORDER BY e.sequence,d.id LIMIT ?`
+			d.reserved_epoch,d.context_commit_id,d.reason,d.created_at,d.updated_at,d.admitted_at,e.event_json,` + attentionPredicate + where + ` ORDER BY e.sequence,d.id LIMIT ?`
 		rows, err := tx.QueryContext(ctx, statement, append(arguments, request.Limit)...)
 		if err != nil {
 			return err
 		}
 		type candidate struct {
-			delivery Delivery
-			event    Event
+			attention bool
+			delivery  Delivery
+			event     Event
 		}
 		var candidates []candidate
 		for rows.Next() {
-			delivery, event, err := scanPending(rows)
+			var attention bool
+			delivery, event, err := scanPending(rows, &attention)
 			if err != nil {
 				_ = rows.Close()
 				return err
 			}
-			candidates = append(candidates, candidate{delivery: delivery, event: event})
+			candidates = append(candidates, candidate{delivery: delivery, event: event, attention: attention})
 		}
 		if err := rows.Err(); err != nil {
 			_ = rows.Close()
@@ -362,9 +378,16 @@ func (store *Store) reservePending(ctx context.Context, request ReserveRequest, 
 			if passive && len(result) > 0 && (result[0].Event.Kind == EventHumanSteering || candidate.event.Kind == EventHumanSteering) {
 				break
 			}
+			var policy *attentionPolicy
+			if candidate.attention {
+				policy = gate
+				if policy != nil && !policy.current() {
+					continue
+				}
+			}
 			if passive && candidate.delivery.State == DeliveryAdmitting {
 				// Same owner, same version. A retry must not invent a new receipt.
-				result = append(result, PendingDelivery{Event: candidate.event, Delivery: candidate.delivery})
+				result = append(result, PendingDelivery{Event: candidate.event, Delivery: candidate.delivery, attention: policy})
 				continue
 			}
 			update, err := tx.ExecContext(ctx, `UPDATE collaboration_deliveries SET
@@ -386,7 +409,7 @@ func (store *Store) reservePending(ctx context.Context, request ReserveRequest, 
 			candidate.delivery.Version++
 			candidate.delivery.ReservedEpoch = request.RuntimeEpoch
 			candidate.delivery.UpdatedAt = now
-			result = append(result, PendingDelivery{Event: candidate.event, Delivery: candidate.delivery})
+			result = append(result, PendingDelivery{Event: candidate.event, Delivery: candidate.delivery, attention: policy})
 		}
 		return nil
 	})
@@ -896,13 +919,13 @@ func scanDelivery(row scanner) (Delivery, error) {
 	return delivery, nil
 }
 
-func scanPending(row scanner) (Delivery, Event, error) {
+func scanPending(row scanner, attention *bool) (Delivery, Event, error) {
 	var delivery Delivery
 	var state, encoded string
 	var createdAt, updatedAt, admittedAt int64
 	err := row.Scan(&delivery.ID, &delivery.EventID, &delivery.RecipientID, &state,
 		&delivery.Version, &delivery.ReservedEpoch, &delivery.ContextCommitID,
-		&delivery.Reason, &createdAt, &updatedAt, &admittedAt, &encoded)
+		&delivery.Reason, &createdAt, &updatedAt, &admittedAt, &encoded, attention)
 	if err != nil {
 		return Delivery{}, Event{}, err
 	}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -76,7 +75,9 @@ func (m *App) syncAgentRail() {
 		m.shell.SetScreen(shellAgentRailSlot, m.activity.rail)
 	}
 	m.activity.rail.SetTokens(m.rootHost.Tokens())
-	if m.activity.rail.SetAgents(rail.accounts) {
+	// An ACP program starts an agent. Another account is there for its usage.
+	shown := slices.DeleteFunc(slices.Clone(rail.accounts), func(agent agentrail.Agent) bool { return !agent.Program && !m.planKnown(agent.ID) })
+	if m.activity.rail.SetAgents(shown) {
 		m.rootHost.MarkLayout()
 	}
 	m.syncRailPlaces()
@@ -122,7 +123,7 @@ func (m *App) accountUse() map[string]accountWork {
 }
 
 // accountModel names the model of a new agent on an account, as
-// workspace.NewAccountSession chooses it: the one of the main agent on its own
+// workspace.PrepareSelectedSession chooses it: the one of the main agent on its own
 // account, else the one of the last work there.
 func (m *App) accountModel(id string, defaults setting.App) string {
 	main, account := defaults.Agents.Categories["default"], defaults.Accounts[id]
@@ -166,17 +167,14 @@ func (m *App) signedInAgents(defaults setting.App) []agentrail.Agent {
 	return append(programs, others...)
 }
 
-// accountFacts are the words after an account in a list: its model and, when its
+// accountFacts are the words after a program in a list: its model and, when its
 // service tells it, how much of the plan is left.
 func accountFacts(agent agentrail.Agent) string {
-	facts := []string{firstNonempty(agent.Model, "Choose a model")}
-	if agent.Model == "" && agent.Program {
-		facts[0] = "Its own model"
-	}
+	facts := firstNonempty(agent.Model, "Its own model")
 	if agent.Metered {
-		facts = append(facts, fmt.Sprintf("%d%% left", agent.Left))
+		facts += fmt.Sprintf(" · %d%% left", agent.Left)
 	}
-	return strings.Join(facts, " · ")
+	return facts
 }
 
 // agentLogo is the logo of the account that an agent works with, or "" when
@@ -252,18 +250,12 @@ func (m *App) startOn(group window.GroupID, request newAgentRequest) func(agentr
 	fence := m.agentMenuFence(group)
 	return func(agent agentrail.Agent) func() {
 		start := request
-		start.account = agent.ID
+		start.lead = sessionLead{account: agent.ID}
 		return fence(func() { m.runDetachedAsyncCmd(m.startNewAgent(start)) })
 	}
 }
 
-// accountItems lists every signed-in account and agent program. pick is what a
-// row does with its account.
-func (m *App) accountItems(pick func(agentrail.Agent) func()) []ui.ContextMenuItem {
-	return m.agentItems(m.signedInAgents(m.ws.AppDefaults()), pick)
-}
-
-// agentItems lists agents with their logos. The accounts of one service stand
+// agentItems lists the accounts of logos. The accounts of one service stand
 // together, because the logo is all that tells the service.
 func (m *App) agentItems(agents []agentrail.Agent, pick func(agentrail.Agent) func()) []ui.ContextMenuItem {
 	tokens := m.rootHost.Tokens()
@@ -288,45 +280,28 @@ func (m *App) agentItems(agents []agentrail.Agent, pick func(agentrail.Agent) fu
 	return items
 }
 
-// accountAgentMenu lists the accounts that have no room on the rail.
-func (m *App) accountAgentMenu(group window.GroupID) *ui.ContextMenuState {
-	return &ui.ContextMenuState{Title: "New agent", SearchPlaceholder: "Find an account", Sections: []ui.ContextMenuSection{{Searchable: true, Items: m.accountItems(m.startOn(group, newAgentRequest{}))}}}
+// programs are the ACP programs with an account.
+func (m *App) programs() []agentrail.Agent {
+	return slices.DeleteFunc(m.signedInAgents(m.ws.AppDefaults()), func(agent agentrail.Agent) bool { return !agent.Program })
 }
 
-// chooseRailAccount asks which account of a logo starts an agent. The one used
-// last is the first row, so a second click or Enter starts it.
-func (m *App) chooseRailAccount(agents []agentrail.Agent) tea.Cmd {
-	if len(agents) == 0 {
-		return nil
-	}
-	var anchor ui.Rect
+// moreAgentsMenu lists the ACP programs that have no room on the rail.
+func (m *App) moreAgentsMenu() *ui.ContextMenuState {
+	return &ui.ContextMenuState{Title: "New agent on", SearchPlaceholder: "Find a program", Sections: []ui.ContextMenuSection{{Searchable: true, Items: m.agentItems(m.programs(), m.startOn(0, newAgentRequest{}))}}}
+}
+
+// openRailMenu opens the menu of a logo beside it.
+func (m *App) openRailMenu(id string) tea.Cmd {
 	for row := 0; ; row += ui.RailStride {
-		at := m.activity.rail.AgentsAt(row)
-		if len(at) == 0 {
-			break
+		agents := m.activity.rail.AgentsAt(row)
+		if len(agents) == 0 {
+			return nil
 		}
-		if at[0].ID == agents[0].ID {
+		if agents[0].ID == id {
 			rail, _ := m.screenRectOf(agentrail.ScreenID)
-			anchor = ui.Rect{X: rail.X, Y: rail.Y + row, W: rail.W, H: 1}
+			return m.openMenuFor(ui.Rect{X: rail.X, Y: rail.Y + row, W: rail.W, H: 1}, m.agentRailMenu(row))
 		}
 	}
-	return m.openMenuFor(anchor, &ui.ContextMenuState{Title: "New agent on", Sections: []ui.ContextMenuSection{
-		{SectionLabel: "New agent on", Items: m.agentItems(agents, m.startOn(0, newAgentRequest{}))},
-	}})
-}
-
-// chooseAgentAccount asks which account starts a new agent while the main agent
-// has none. The choice of the main agent for later is the last row.
-func (m *App) chooseAgentAccount(request newAgentRequest) (tea.Cmd, bool) {
-	accounts := m.accountItems(m.startOn(0, request))
-	if request.role != "" || request.account != "" || len(accounts) == 0 {
-		return nil, false
-	}
-	setup := m.withMenuIcon(ui.SettingsIcon, ui.ContextMenuItem{Label: "Choose for every new agent…", Action: func() { m.runDetachedAsyncCmd(m.openApplicationMainAgent()) }})
-	menu := &ui.ContextMenuState{Title: "Start the agent on", SearchPlaceholder: "Find an account", Sections: []ui.ContextMenuSection{
-		{SectionLabel: "Start the agent on", Searchable: true, Items: accounts}, {Items: []ui.ContextMenuItem{setup}},
-	}}
-	return m.openMenuFor(ui.Rect{}, menu), true
 }
 
 // agentRailMenu is the menu of one logo, or of the rail below them.
@@ -342,31 +317,16 @@ func (m *App) agentRailMenu(row int) *ui.ContextMenuState {
 		}})
 		return menu
 	}
-	agents := m.activity.rail.AgentsAt(row)
-	switch {
-	case len(agents) > 1:
-		menu.Sections = append(menu.Sections, m.sharedLogoSections(agents)...)
-	case len(agents) == 1:
-		agent := agents[0]
-		_, private := m.ws.(shellport.IncognitoSessions)
-		start := func(request newAgentRequest) func() {
-			return fence(func() { m.runDetachedAsyncCmd(m.startNewAgent(request)) })
+	if agents := m.activity.rail.AgentsAt(row); len(agents) > 0 {
+		menu.Title = agents[0].Name
+		if logo := m.rootHost.Tokens().AgentLogo(agents[0].Provider); logo != "" {
+			menu.Title = logo + " " + menu.Title
 		}
-		settings := func() { m.openSettingsPage(settingsui.PageAccounts, agent.ID) }
-		menu.Title = agent.Name
-		if logo := m.rootHost.Tokens().AgentLogo(agent.Provider); logo != "" {
-			menu.Title = logo + " " + agent.Name
+		if agents[0].Program {
+			menu.Sections = m.programSections(agents)
+		} else {
+			menu.Sections = m.usageSections(agents)
 		}
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
-			m.withMenuIcon(ui.AgentIcon, ui.ContextMenuItem{Label: "New agent", Action: start(newAgentRequest{account: agent.ID})}),
-			m.withMenuIcon(ui.IncognitoIcon, ui.ContextMenuItem{Label: "New incognito agent", Disabled: !private, Action: start(newAgentRequest{account: agent.ID, incognito: true})}),
-		}})
-		if usage := m.planRows(agent, fence(settings)); len(usage) > 0 {
-			menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: usageSectionLabel, Items: usage})
-		}
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
-			m.withMenuIcon(ui.SettingsIcon, ui.ContextMenuItem{Label: "Account settings", Action: fence(settings)}),
-		}})
 	}
 	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
 		m.withMenuIcon(ui.PersonIcon, ui.ContextMenuItem{Label: "Manage accounts", Action: fence(m.openApplicationAccounts)}),
@@ -375,25 +335,50 @@ func (m *App) agentRailMenu(row int) *ui.ContextMenuState {
 	return menu
 }
 
-// sharedLogoSections are the rows of a logo with several accounts: each account
-// starts an agent, and the other commands ask for the account.
-func (m *App) sharedLogoSections(agents []agentrail.Agent) []ui.ContextMenuSection {
-	fence := m.agentMenuFence(0)
+// programSections start an agent on a program. Programs with one logo stand in
+// the menu one by one.
+func (m *App) programSections(agents []agentrail.Agent) []ui.ContextMenuSection {
 	_, private := m.ws.(shellport.IncognitoSessions)
+	// each is a command on the one program, or on the program that a person
+	// picks from the next level.
+	each := func(icon ui.ActionIcon, label string, disabled bool, do func(agentrail.Agent) func()) ui.ContextMenuItem {
+		item := ui.ContextMenuItem{Label: label, Disabled: disabled}
+		if len(agents) == 1 {
+			item.Action = do(agents[0])
+		} else {
+			item.Submenu = &ui.ContextMenuState{Title: label, Sections: []ui.ContextMenuSection{{Items: m.agentItems(agents, do)}}}
+		}
+		return m.withMenuIcon(icon, item)
+	}
+	start := ui.ContextMenuSection{SectionLabel: "New agent on", Items: m.agentItems(agents, m.startOn(0, newAgentRequest{}))}
+	if len(agents) == 1 {
+		start = ui.ContextMenuSection{Items: []ui.ContextMenuItem{each(ui.AgentIcon, "New agent", false, m.startOn(0, newAgentRequest{}))}}
+	}
+	start.Items = append(start.Items, each(ui.IncognitoIcon, "New incognito agent", !private, m.startOn(0, newAgentRequest{incognito: true})))
+	start.Items = append(start.Items, m.olderSessionsItem(agents[0].ID, m.agentMenuFence(0)))
+	return append([]ui.ContextMenuSection{start}, m.usageSections(agents)...)
+}
+
+// usageSections are the limits of each account and the way to its settings.
+func (m *App) usageSections(agents []agentrail.Agent) []ui.ContextMenuSection {
+	var sections []ui.ContextMenuSection
 	var settings []ui.ContextMenuItem
 	for _, agent := range agents {
-		settings = append(settings, ui.ContextMenuItem{ID: "account/" + agent.ID, Label: agent.Name, Action: fence(func() { m.openSettingsPage(settingsui.PageAccounts, agent.ID) })})
+		open := m.agentMenuFence(0)(func() { m.openSettingsPage(settingsui.PageAccounts, agent.ID) })
+		settings = append(settings, ui.ContextMenuItem{ID: "account/" + agent.ID, Label: agent.Name, Action: open})
+		label := usageSectionLabel
+		if len(agents) > 1 {
+			label = agent.Name
+		}
+		if usage := m.planRows(agent, open); len(usage) > 0 {
+			sections = append(sections, ui.ContextMenuSection{SectionLabel: label, Items: usage})
+		}
 	}
-	choice := func(title string, items []ui.ContextMenuItem) *ui.ContextMenuState {
-		return &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{Items: items}}}
+	row := ui.ContextMenuItem{Label: "Account settings", Action: settings[0].Action}
+	if len(settings) > 1 {
+		row.Action, row.Submenu = nil, &ui.ContextMenuState{Title: "Account settings", Sections: []ui.ContextMenuSection{{Items: settings}}}
 	}
-	return []ui.ContextMenuSection{
-		{SectionLabel: "New agent on", Items: m.agentItems(agents, m.startOn(0, newAgentRequest{}))},
-		{Items: []ui.ContextMenuItem{
-			m.withMenuIcon(ui.IncognitoIcon, ui.ContextMenuItem{Label: "New incognito agent", Disabled: !private, Submenu: choice("New incognito agent", m.agentItems(agents, m.startOn(0, newAgentRequest{incognito: true})))}),
-			m.withMenuIcon(ui.SettingsIcon, ui.ContextMenuItem{Label: "Account settings", Submenu: choice("Account settings", settings)}),
-		}},
-	}
+	return append(sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{m.withMenuIcon(ui.SettingsIcon, row)}})
 }
 
 // hideAgentRail saves the choice. Settings, Appearance shows the bar again.

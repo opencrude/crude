@@ -257,12 +257,16 @@ func (m *Model) syncSlashState() {
 		m.slashActive = false
 		return
 	}
+	// Another command starts at the first row, not at the one typed before.
+	same := m.slashActive && token.start == m.slash.start
 	m.slash = token
-	m.setSlashFilter(filter)
+	m.setSlashFilter(filter, same)
 	m.slashActive = len(m.slashList.Items()) > 0
 }
 
-func (m *Model) setSlashFilter(filter string) {
+// setSlashFilter lists the commands for filter. keep leaves the selection on its
+// command while that is among the best matches.
+func (m *Model) setSlashFilter(filter string, keep bool) {
 	filter = strings.ToLower(filter)
 	// Commands whose name starts with the filter come first, so Tab and Enter
 	// complete the command being typed; description matches follow.
@@ -288,7 +292,7 @@ func (m *Model) setSlashFilter(filter string) {
 	}
 	items := append(named, described...)
 	prevID := ""
-	if item, ok := m.slashList.Selected(); ok {
+	if item, ok := m.slashList.Selected(); ok && keep {
 		prevID = item.ID
 	}
 	m.slashList.SetItems(items)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,6 +45,10 @@ func TestOwnedCommandHelper(t *testing.T) {
 		args = args[1:]
 	}
 	switch mode {
+	case "input":
+		if _, err := io.Copy(os.Stdout, os.Stdin); err != nil {
+			os.Exit(1)
+		}
 	case "literal":
 		_ = json.NewEncoder(os.Stdout).Encode(struct {
 			Args  []string
@@ -169,6 +174,16 @@ func TestOwnedCommandCancellationStopsDescendantsOnly(t *testing.T) {
 	}
 	if _, err := os.Stat(neighborDone); err != nil {
 		t.Fatalf("independent command did not complete: %v", err)
+	}
+}
+
+func TestOwnedCommandLiteralInput(t *testing.T) {
+	spec := ownedCommandFixture(t, "input")
+	spec.Input = []byte(strings.Repeat("same\x00line\n", 12000))
+	spec.OutputLimit = len(spec.Input) + 1
+	result, err := RunOwnedCommand(t.Context(), spec)
+	if err != nil || result.Truncated || string(result.Output) != string(spec.Input) {
+		t.Fatal(len(result.Output), result.Truncated, err)
 	}
 }
 

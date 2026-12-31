@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -107,6 +108,7 @@ func NewBoundFormField(id ComponentID, model *FormModel, f *FieldState, tokens *
 		if f.ReadOnly {
 			ff.area.SetCursorFlat(0)
 		}
+		ff.quietValue()
 	}
 	if f.Type == FieldKeyValues {
 		ff.grid = NewKeyValueGrid(NewID(id, "grid"), tokens)
@@ -250,6 +252,13 @@ func (ff *FormField) areaRows() int {
 	return 4
 }
 
+// quietValue gives a value that is only a hint the ink of one.
+func (ff *FormField) quietValue() {
+	if ff.field.Quiet {
+		ff.area.SetTextStyles([]TextStyleRun{{End: len(ff.area.Value()), Style: TextStyle{Role: ColorMuted}}})
+	}
+}
+
 // Sync reflects programmatic FormModel changes without replacing the retained
 // editor or losing its selection/cursor when the value is unchanged.
 func (ff *FormField) Sync() {
@@ -269,6 +278,7 @@ func (ff *FormField) Sync() {
 		if ff.field.ReadOnly {
 			ff.area.SetCursorFlat(0)
 		}
+		ff.quietValue()
 	}
 	if ff.area != nil {
 		ff.area.SetPlaceholder(ff.field.Placeholder)
@@ -658,7 +668,7 @@ func (ff *FormField) boxWidth(width int) int {
 	case ff.field.Width > 0:
 		return min(available, ff.field.Width)
 	}
-	if ff.field.Type == FieldSelect && len(ff.field.Options) > 0 {
+	if (ff.field.Type == FieldSelect || ff.field.AllLabel != "") && len(ff.field.Options) > 0 {
 		// A list is as wide as its longest choice, so that the mark at its end
 		// stands beside the words.
 		want := max(min(ff.maxOptionWidth(), wideControlW), rendering.VisibleWidth(ff.selectionText()))
@@ -1386,6 +1396,12 @@ func (ff *FormField) selectionText() string {
 		for _, id := range ff.field.Value.Strings() {
 			labels = append(labels, ff.optionLabel(id))
 		}
+		if all, n := len(ff.field.Options), len(labels); ff.field.AllLabel != "" && n > 3 {
+			if n == all {
+				return ff.field.AllLabel
+			}
+			return fmt.Sprintf("%d of %d", n, all)
+		}
 		return strings.Join(labels, ", ")
 	}
 	if value := ff.field.Value.String(); value != "" || ff.field.stepped {
@@ -1665,16 +1681,7 @@ func (ff *FormField) paintChoice(buf *surface.CellBuffer, x, y, width int, fg, m
 		}
 		indicator = AccordionChevron(ff.tokens, ff.selectOpen)
 	case FieldMultiSelect:
-		labels := make([]string, 0, len(ff.field.Value.Strings()))
-		for _, selectedID := range ff.field.Value.Strings() {
-			for _, option := range ff.field.Options {
-				if option.ID == selectedID {
-					labels = append(labels, option.Label)
-					break
-				}
-			}
-		}
-		text = strings.Join(labels, ", ")
+		text = ff.selectionText()
 		indicator = AccordionChevron(ff.tokens, ff.selectOpen)
 	case FieldCycle:
 		text = ff.cycleDisplay()

@@ -104,6 +104,11 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 
 	capabilities := proc.init.AgentCapabilities.PromptCapabilities
 	var blocks []acp.ContentBlock
+	if session.original != nil {
+		if err := verifyMissed(turn.Messages, session.from, capabilities); err != nil {
+			return "", err
+		}
+	}
 	if command, ok := commandInput(turn.Messages, session.from, commands()); ok {
 		blocks = []acp.ContentBlock{acp.TextBlock(command)}
 		session.route.deferMessages(slices.DeleteFunc(slices.Clone(turn.Messages[session.from:]), func(message provider.ChatMessage) bool {
@@ -127,12 +132,48 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 	}
 	// Messages that the agent holds after this prompt: everything given now
 	// and the turn's own output, which the turn loop records after RunTurn.
+	var pending Binding
+	if session.original != nil {
+		prior := *session.original
+		pending = cloneBinding(prior)
+		pending.Original.Pending = true
+		pending.UpdatedAt = time.Now().UTC()
+		if err := r.Bindings.advanceOriginal(turn.SessionID, prior, pending); err != nil {
+			return "", err
+		}
+	}
+	var acknowledged bool
 	turn.Recorded = func(last string) error {
 		binding := Binding{
 			Agent: want.address.ID(), Session: string(session.id), Cwd: workDir(a), Synced: last,
 			Instructed: session.route.isInstructed(),
 		}
 		binding.Cost, binding.CostKnown = session.route.costState()
+		if session.original != nil {
+			if !acknowledged || last == "" {
+				return errOriginal
+			}
+			ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer stop()
+			record, err := readOriginal(ctx, *session.original, a.Provider)
+			if err != nil {
+				return err
+			}
+			if err = verifyPrefix(record, session.prefix); err != nil {
+				return err
+			}
+			digest, err := recordDigest(record)
+			if err != nil {
+				return err
+			}
+			saved := cloneBinding(*session.original)
+			saved.Synced = last
+			saved.Original.Digest = digest
+			saved.Instructed = binding.Instructed
+			saved.Cost, saved.CostKnown = binding.Cost, binding.CostKnown
+			saved.UpdatedAt = time.Now().UTC()
+			return r.Bindings.advanceOriginal(turn.SessionID, pending, saved)
+		}
 		if err := r.Bindings.Put(turn.SessionID, crudeAgent, binding); err != nil {
 			return err
 		}
@@ -156,7 +197,7 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 		if isAuthRequired(result.err) {
 			return "", turnloop.ExternalSetupError(authError(proc, result.err))
 		}
-		if session.route.failed() && !session.fresh {
+		if session.route.failed() && !session.fresh && session.original == nil {
 			// The agent opened its earlier session and cannot go on with it,
 			// for example because the session names a model that is gone. The
 			// next attempt starts a new session with the conversation.
@@ -166,6 +207,7 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 		}
 		return "", proc.failure("answer", result.err)
 	}
+	acknowledged = result.response.StopReason != acp.StopReasonCancelled
 	session.route.answered()
 	switch result.response.StopReason {
 	case acp.StopReasonCancelled:

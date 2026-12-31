@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"crude/internal/network"
@@ -36,6 +37,7 @@ import (
 	"crude/agent/capability"
 	"crude/agent/collaboration"
 	"crude/agent/session"
+	"crude/agent/sessionimport"
 	"crude/agent/turnloop"
 	"crude/insight/textindex"
 	captypes "crude/types/capability"
@@ -98,6 +100,7 @@ type Workspace struct {
 	// WorkspaceDir is the dedicated folder for this workspace.
 	// Layout: ~/.crude/workspaces/<hash>/
 	WorkspaceDir string
+	historyIndex *sessionimport.Index
 
 	// LocalHistory owns immutable project snapshots and restore plans. Capture
 	// scheduling remains opt-in until the watcher/settings phase is enabled.
@@ -190,6 +193,7 @@ type Workspace struct {
 	// workspace_metadata so a restart reopens the existing agent instead of
 	// creating another one. The zero value means Errand has not been created.
 	errandSessionID string
+	errandPolicy    atomic.Pointer[setting.ErrandPolicy]
 
 	// Agent admission and snapshots share the workspace's serialized owner.
 	// These are runtime facts, never a client's selected tab or pane geometry.
@@ -361,6 +365,7 @@ func NewWorkspace(
 		route:              route,
 		RootPath:           rootPath,
 		WorkspaceDir:       wsDir,
+		historyIndex:       sessionimport.NewIndex(""),
 		WorkspaceDB:        wsDB,
 		entry:              setting.Entry{FolderKind: location.Kind},
 		AgentMgr:           agentstate.NewManager(),
@@ -407,6 +412,7 @@ func NewWorkspace(
 	ws.LiveDocuments = livedoc.New(rootPath, ws.Documents, ws.LSPMgr, workspaceSQLDB(wsDB))
 	ws.ProjectContext = projectcontext.New(rootPath, ws.LiveDocuments.Insight.Generation())
 	ws.installSuggestions(rootPath, wsDB)
+	ws.publishErrandPolicy(ws.EffectiveAppSettings())
 
 	ws.queuePersistenceStartupIssues()
 
@@ -438,6 +444,8 @@ func (w *Workspace) ensureWorkspacePersistence() error {
 			return fmt.Errorf("attach collaboration runtime: %w", err)
 		}
 		w.Collaboration = store
+		policy := w.ErrandPolicy()
+		store.SetAttention(policy.Generation, policy.Investigation && !policy.Quiet)
 		w.collaborationErr = nil
 		return nil
 	}
@@ -466,6 +474,8 @@ func (w *Workspace) ensureWorkspacePersistence() error {
 		return fmt.Errorf("restore collaboration runtime: %w", collaborationErr)
 	}
 	w.Collaboration = collaborationStore
+	policy := w.ErrandPolicy()
+	collaborationStore.SetAttention(policy.Generation, policy.Investigation && !policy.Quiet)
 	w.collaborationErr = nil
 	if w.LiveDocuments != nil {
 		w.LiveDocuments.AttachStateIfEmpty(db.DB)
@@ -518,6 +528,7 @@ func (w *Workspace) WorkspaceRoot() string {
 func (w *Workspace) Close() {
 	w.capabilityMu.Lock()
 	defer w.capabilityMu.Unlock()
+	w.invalidateErrandPolicy()
 	w.endTemporaryCleanup()
 	w.CloseAllSessions()
 	w.ProjectSearch.Close()
@@ -836,6 +847,7 @@ func (w *Workspace) SwitchProject(projectDir string) error {
 	// Tear down old project state.
 	w.capabilityMu.Lock()
 	defer w.capabilityMu.Unlock()
+	w.invalidateErrandPolicy()
 	w.CloseAllSessions()
 	if w.Capabilities != nil {
 		w.Capabilities.Close()
@@ -1041,26 +1053,11 @@ func (w *Workspace) OpenAgentSession(sessionID string) *NewSessionResult {
 	return w.openAgentSessionOperation(sessionID)
 }
 
-// NewAgentSessionAs creates a session whose root is the named built-in role or
-// profile (for example "errand"), like NewAgentSession otherwise. The role's own
-// connection settings stay in force.
-func (w *Workspace) NewAgentSessionAs(mainAgent string) *NewSessionResult {
-	op, err := w.PrepareInvocationSession("", InvocationSelection{MainAgent: mainAgent})
+// NewSelectedSession creates a session on the requested root connection.
+func (w *Workspace) NewSelectedSession(selection InvocationSelection, incognito bool) *NewSessionResult {
+	op, err := w.PrepareSelectedSession(selection, incognito)
 	if err != nil {
-		return &NewSessionResult{Error: err.Error(), Reason: usertext.Reason(err), NeedsAccount: errors.Is(err, session.ErrAccountRequired), NeedsModel: errors.Is(err, session.ErrModelRequired)}
-	}
-	return w.ApplyAgentSession(op.Run(context.Background()))
-}
-
-// NewAccountSession creates a session on one account, as an agent of the right
-// rail does. An account without a known model asks for one.
-func (w *Workspace) NewAccountSession(accountID string) *NewSessionResult {
-	if _, known := w.accountModel(accountID); !known {
-		return &NewSessionResult{Error: session.ErrModelRequired.Error(), NeedsModel: true}
-	}
-	op, err := w.PrepareInvocationSession("", InvocationSelection{AccountID: accountID})
-	if err != nil {
-		return &NewSessionResult{Error: err.Error(), Reason: usertext.Reason(err), NeedsAccount: errors.Is(err, session.ErrAccountRequired), NeedsModel: errors.Is(err, session.ErrModelRequired)}
+		return w.ApplyAgentSession(SessionLifecycleResult{Err: err})
 	}
 	return w.ApplyAgentSession(op.Run(context.Background()))
 }

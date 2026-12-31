@@ -70,9 +70,9 @@ type projectToolsTestPort struct {
 	busy int
 }
 
-// NewAgentSessionAs records the role instead of opening a real session.
-func (p *projectToolsTestPort) NewAgentSessionAs(role string) *workspace.NewSessionResult {
-	p.roles = append(p.roles, role)
+// NewSelectedSession records the role instead of opening a real session.
+func (p *projectToolsTestPort) NewSelectedSession(selection workspace.InvocationSelection, _ bool) *workspace.NewSessionResult {
+	p.roles = append(p.roles, selection.MainAgent)
 	return &workspace.NewSessionResult{SessionID: "errand-session", OrchID: "errand-agent"}
 }
 
@@ -86,7 +86,11 @@ func (p *projectToolsTestPort) EnsureErrandSession() *workspace.NewSessionResult
 	if p.onEnsure != nil {
 		p.onEnsure()
 	}
-	return p.NewAgentSessionAs("errand")
+	return p.NewSelectedSession(workspace.InvocationSelection{MainAgent: "errand"}, false)
+}
+
+func (p *projectToolsTestPort) EnsureAutomaticErrandSession(uint64) *workspace.NewSessionResult {
+	return p.EnsureErrandSession()
 }
 
 func (p *projectToolsTestPort) AnalysisSettings() setting.WorkspaceAnalysis {

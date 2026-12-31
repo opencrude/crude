@@ -135,6 +135,14 @@ func setupRandomID() (string, error) {
 // Set up tools action may review still-missing tools again, but never restores
 // effect authority from an earlier choice.
 func (o *ProjectToolSetupOwner) Review(ctx context.Context, owner document.Owner, request insight.ProjectToolSetupRequest) (insight.ProjectToolSetupReview, error) {
+	var generation uint64
+	if !request.Explicit {
+		p := o.w.ErrandPolicy()
+		generation = p.Generation
+		if !p.AllowsProjectOffer(request.ErrandGeneration) {
+			return insight.ProjectToolSetupReview{}, nil
+		}
+	}
 	if request.LanguageID != "" && (!request.Explicit || request.AssemblyGeneration == 0) ||
 		request.LanguageID == "" && request.AssemblyGeneration != 0 {
 		return insight.ProjectToolSetupReview{}, errors.New("select a tool from the current project before reviewing it")
@@ -190,6 +198,9 @@ func (o *ProjectToolSetupOwner) Review(ctx context.Context, owner document.Owner
 	defer o.mu.Unlock()
 	if o.closed || lifetime.ctx.Err() != nil || ctx.Err() != nil {
 		return insight.ProjectToolSetupReview{}, document.ErrOwner
+	}
+	if !request.Explicit && generation != o.w.ErrandPolicy().Generation {
+		return insight.ProjectToolSetupReview{}, nil
 	}
 	o.expireLocked(time.Now())
 	// An active decision owns these needs until it settles.

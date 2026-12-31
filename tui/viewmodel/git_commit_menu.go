@@ -34,7 +34,7 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 	}
 	list := m.git.panel.HistoryRows()
 	if rows := list.ActionRows(commit.Hash); len(rows) > 1 {
-		return m.gitCommitsMenu(snapshot, rows, run, list.SelectionItems(commit.Hash))
+		return m.gitCommitsMenu(target, snapshot, rows, run, list.SelectionItems(commit.Hash))
 	}
 	menu := &ui.ContextMenuState{Title: "Commit " + gitRefCommitDetail(commit.Hash)}
 	add := func(items ...ui.ContextMenuItem) {
@@ -76,7 +76,7 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 }
 
 // gitCommitsMenu acts on several checked commits.
-func (m *App) gitCommitsMenu(snapshot gitrepo.Snapshot, rows []ui.ListItem, run func(func()) func(), selection []ui.ContextMenuItem) *ui.ContextMenuState {
+func (m *App) gitCommitsMenu(target gitRefTarget, snapshot gitrepo.Snapshot, rows []ui.ListItem, run func(func()) func(), selection []ui.ContextMenuItem) *ui.ContextMenuState {
 	var hashes, subjects []string
 	for _, r := range rows {
 		hashes = append(hashes, r.ID)
@@ -87,6 +87,19 @@ func (m *App) gitCommitsMenu(snapshot gitrepo.Snapshot, rows []ui.ListItem, run 
 		menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: "Compare selected commits", Mark: m.menuMark(ui.CompareIcon), Action: run(func() {
 			m.runDetachedAsyncCmd(m.readGitComparison(snapshot, gitrepo.BranchCompareQuery{Base: hashes[1], Target: hashes[0]}, gitRefCommitDetail(hashes[1]), gitRefCommitDetail(hashes[0])))
 		})})
+	}
+	if _, ok := m.gitPanelService().(shellport.GitCommitActions); ok && !snapshot.Detached && snapshot.Branch != "" {
+		msg := gitCommitActionPreviewMsg{target: target, subjects: make(map[string]string, len(rows)),
+			selection: gitrepo.CommitSelection{Commits: hashes, Head: snapshot.Head, Branch: snapshot.Branch}}
+		for _, r := range rows {
+			msg.subjects[r.ID] = r.Label
+		}
+		var edit ui.ContextMenuSection
+		for _, kind := range []gitrepo.CommitAction{gitrepo.CommitCherryPick, gitrepo.CommitRevert} {
+			msg.selection.Action = kind
+			edit.Items = append(edit.Items, ui.ContextMenuItem{Label: msg.label() + "…", Mark: m.menuMark(gitCommitActionIcon(kind)), Action: run(func() { m.runDetachedAsyncCmd(m.startGitCommitAction(msg, kind)) })})
+		}
+		menu.Sections = append(menu.Sections, edit)
 	}
 	menu.Sections = append(menu.Sections, m.selectionSection(selection))
 	return menu

@@ -78,7 +78,9 @@ type AgentsConfig struct {
 	// MaxWaitMinutes bounds one agent wait; zero is Auto.
 	MaxWaitMinutes int `json:"max_wait_minutes,omitempty"`
 	// WorkMessages is setting.Agents.WorkMessages; empty is Auto.
-	WorkMessages string `json:"work_messages,omitempty"`
+	WorkMessages        string `json:"work_messages,omitempty"`
+	ErrandQuiet         *bool  `json:"errand_quiet,omitempty"`
+	ErrandProjectOffers *bool  `json:"errand_project_offers,omitempty"`
 	// Suggestions is the connection for Errand's editor suggestions.
 	Suggestions setting.Suggestion `json:"suggestions"`
 }
@@ -387,6 +389,11 @@ func (c *Config) selectedMainCategory(prof ProfileConfig) (CategoryConfig, error
 	}
 	if over := c.selectedMainOverride; over != nil {
 		selected = mergeCategoryConfig(selected, CategoryConfig{AllowedTools: over.AllowedTools, DeniedTools: over.DeniedTools, SkillModes: over.SkillModes})
+		if over.AccountID != "" && over.AccountID != selected.AccountID || over.Model != "" && over.Model != selected.Model {
+			selected.ModelContextWindow, selected.ModelMaxOutput = 0, 0
+			selected.ModelInputPrice, selected.ModelOutputPrice, selected.ModelCachePrice = 0, 0, 0
+			selected.ModelModalities, selected.ModelTemperature, selected.ModelTopP = nil, nil, nil
+		}
 		if over.AccountID != "" {
 			selected.AccountID = over.AccountID
 		}
@@ -647,7 +654,9 @@ func AgentDefaultsSettings(agents AgentsConfig) setting.Agents {
 	cfg := copyConfig(&Config{Agents: agents})
 	EnsureAgentsDefaults(&cfg.Agents)
 	prof, name := activeProfileCfg(cfg)
-	out := setting.Agents{ActiveProfile: name, Enabled: cfg.IsMultiAgentEnabled(), MaxConcurrent: cfg.Agents.MaxConcurrent,
+	out := setting.Agents{
+		ErrandQuiet: cfg.Agents.ErrandQuiet, ErrandProjectOffers: cfg.Agents.ErrandProjectOffers,
+		ActiveProfile: name, Enabled: cfg.IsMultiAgentEnabled(), MaxConcurrent: cfg.Agents.MaxConcurrent,
 		Categories: make(map[string]setting.Category), AgentProfiles: setting.CloneAgentProfiles(cfg.Agents.AgentProfiles), Shell: cfg.Agents.Shell, MaxWaitMinutes: cfg.Agents.MaxWaitMinutes, WorkMessages: cfg.Agents.WorkMessages, Suggestions: cfg.Agents.Suggestions}
 	for role, cat := range prof.Categories {
 		out.Categories[role] = catConfigToSettings(cat)
@@ -702,9 +711,11 @@ func ConfigToSettings(cfg *Config) setting.Settings {
 		Categories:    make(map[string]setting.Category),
 		Shell:         cfg.Agents.Shell,
 		// The wait bound is one value for every agent, like the shell.
-		MaxWaitMinutes: cfg.Agents.MaxWaitMinutes,
-		WorkMessages:   cfg.Agents.WorkMessages,
-		Suggestions:    cfg.Agents.Suggestions,
+		MaxWaitMinutes:      cfg.Agents.MaxWaitMinutes,
+		WorkMessages:        cfg.Agents.WorkMessages,
+		ErrandQuiet:         cloneBoolPtr(cfg.Agents.ErrandQuiet),
+		ErrandProjectOffers: cloneBoolPtr(cfg.Agents.ErrandProjectOffers),
+		Suggestions:         cfg.Agents.Suggestions,
 	}
 	for k := range activeProf.Categories {
 		agentsSettings.Categories[k] = categoryToSettings(cfg, cfg.CategoryConfig(k))
@@ -790,6 +801,8 @@ func ApplyWorkspaceAgentDefaults(cfg *Config, agents setting.Agents) {
 	cfg.Agents.MaxWaitMinutes = agents.MaxWaitMinutes
 	// And messages during work: empty restores Auto.
 	cfg.Agents.WorkMessages = agents.WorkMessages
+	cfg.Agents.ErrandQuiet = cloneBoolPtr(agents.ErrandQuiet)
+	cfg.Agents.ErrandProjectOffers = cloneBoolPtr(agents.ErrandProjectOffers)
 	// And the suggestion connection: empty uses Errand's account and model.
 	cfg.Agents.Suggestions = agents.Suggestions
 	if len(agents.Categories) == 0 && agents.ActiveProfile == "" &&

@@ -7,12 +7,14 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/tui/screens/gitpanel"
+	"crude/workspace/gitrepo"
 )
 
 // A tall bottom panel leaves the chat a few rows. The composer keeps one line
 // of text there, so that the person sees what the keys write.
 func TestLowChatPaneShowsTheDraft(t *testing.T) {
 	app := newFullTestApp(t)
+	wsOf(app).Git = gitrepo.New(t.TempDir()) // the state of this checkout does not matter
 	id := addBackendTestOrchestrator(t, app)
 	t.Cleanup(wsOf(app).CloseAllSessions)
 	for _, height := range []int{42, 28, 22} {

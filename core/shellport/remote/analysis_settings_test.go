@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"crude/core/coreprotocol"
+	"crude/core/shellport"
 	"crude/types/setting"
 )
 
@@ -53,5 +54,30 @@ func BenchmarkTickPreferenceReads(b *testing.B) {
 		_ = w.AnalysisSettings().Trusted()
 		_, _ = w.DesktopPresencePreferences()
 		_, _ = w.DesktopPresencePreferences()
+	}
+}
+
+func TestErrandSettingsChangeAfterReplicaInstall(t *testing.T) {
+	w := &Workspace{}
+	w.settings = &settingsReplica{w: w}
+	p := setting.ErrandPolicy{Generation: 7, Quiet: true, Investigation: true, ProjectOffers: true, Suggestions: setting.PredictionType}
+	batch := publicationBatch{topic: coreprotocol.TopicSettings, state: coreprotocol.WorkspaceState{Settings: &coreprotocol.SettingsFetchResult{ErrandPolicy: p}, AgentDefaults: &setting.Agents{}}}
+	for n := range 2 {
+		applied, err := w.applyState(batch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := 0
+		for _, msg := range applied.Follow {
+			if event, ok := msg.(shellport.ErrandPolicyChangedMsg); ok {
+				seen++
+				if event.Owner != w || event.Policy != p || w.ErrandPolicy() != p {
+					t.Fatal(event)
+				}
+			}
+		}
+		if seen != 1-n {
+			t.Fatal(seen)
+		}
 	}
 }

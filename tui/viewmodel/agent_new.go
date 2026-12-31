@@ -7,14 +7,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"crude/agent/provider"
 	"crude/core/shellport"
-	"crude/tui/rendering"
-	"crude/tui/screens/agentrail"
-	"crude/tui/screens/sessionsettings"
 	"crude/tui/ui"
 	"crude/tui/window"
-	"crude/types/setting"
 	"crude/types/statuscenter"
 	"crude/workspace"
 )
@@ -22,11 +17,8 @@ import (
 // newAgentRequest is one explicit request for a new root agent from the
 // palette, the tab rail, an empty pane or the Agents view.
 type newAgentRequest struct {
-	// role roots the session in a built-in role or "profile/<name>", as the
-	// session settings' Default agent does. Empty uses this window's choice.
-	role string
-	// account starts the agent on one signed-in account.
-	account string
+	// lead is the agent and what it runs on. Empty uses this window's choice.
+	lead sessionLead
 	// incognito turns Incognito on before the agent appears, so a first
 	// prompt can never reach the saved history.
 	incognito bool
@@ -50,24 +42,6 @@ func (m *App) startNewAgent(r newAgentRequest) tea.Cmd {
 		r.draft = m.waitingDraft(r.incognito)
 	}
 	return m.remoteLifecycleCommand("", r)
-}
-
-// newAgentSession never substitutes a saved agent for an Incognito request.
-func newAgentSession(owner shellport.Workspace, r newAgentRequest) *workspace.NewSessionResult {
-	if r.incognito {
-		service, ok := owner.(shellport.IncognitoSessions)
-		if !ok {
-			return &workspace.NewSessionResult{Error: "This connection cannot start an Incognito agent."}
-		}
-		return service.NewIncognitoSession(r.role, r.account)
-	}
-	if r.account != "" {
-		return owner.NewAccountSession(r.account)
-	}
-	if r.role != "" {
-		return owner.NewAgentSessionAs(r.role)
-	}
-	return owner.NewAgentSession()
 }
 
 // agentMenuFence keeps a menu action to the workspace that built the menu.
@@ -111,9 +85,6 @@ func (m *App) newTabMenu(group window.GroupID) *ui.ContextMenuState {
 	menu := &ui.ContextMenuState{Title: "New tab", SearchPlaceholder: "Find an agent, a tab or a file", Sections: []ui.ContextMenuSection{
 		{Searchable: true, Items: append(m.newAgentItems(group), m.restoreAgentItem(group))},
 	}}
-	if accounts := m.accountItems(m.startOn(group, newAgentRequest{})); len(accounts) > 0 {
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "New agent on", Searchable: true, Items: accounts})
-	}
 	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Searchable: true, Items: []ui.ContextMenuItem{
 		m.withMenuIcon(ui.ActionIcon{Nerd: ui.TerminalIcon.Nerd}, ui.ContextMenuItem{Label: "New terminal", Detail: m.menuShortcut("terminal.new"), Action: fence(func() { m.runDetachedAsyncCmd(m.openNewTerminal()) })}),
 		m.withMenuIcon(ui.FileIcon, ui.ContextMenuItem{Label: "New file", Action: fence(func() { m.runDetachedAsyncCmd(m.createPaneUntitled(m.targetGroup(group))) })}),
@@ -162,75 +133,6 @@ func (m *App) targetGroup(group window.GroupID) window.GroupID {
 		return m.Win.ActiveGroup()
 	}
 	return group
-}
-
-// newAgentWithMenu starts a new session with an agent of the person's choice.
-func (m *App) newAgentWithMenu(group window.GroupID) *ui.ContextMenuState {
-	return &ui.ContextMenuState{Title: "New agent with", SearchPlaceholder: "Find an agent or an account", Prepare: func(menu *ui.ContextMenuState) {
-		fence := m.agentMenuFence(group)
-		menu.Sections = m.leadSections(func(lead sessionLead) func() {
-			return fence(func() {
-				m.runDetachedAsyncCmd(m.startNewAgent(newAgentRequest{role: lead.role, account: lead.account}))
-			})
-		})
-	}}
-}
-
-// sessionLead is who leads a new session: a role or profile of Settings, or one
-// signed-in account. The zero value is the main agent.
-type sessionLead struct {
-	role, account string
-	name          string
-}
-
-// leadSections lists every agent that can lead a session, each with the model
-// that it works with: the roles and profiles of the session settings' Default
-// agent, except Errand, then the accounts with their agent programs. pick is
-// what a row does.
-func (m *App) leadSections(pick func(sessionLead) func()) []ui.ContextMenuSection {
-	defaults, agents := m.ws.AppDefaults(), m.ws.LoadAppSettings().Agents
-	var items []ui.ContextMenuItem
-	for _, option := range sessionsettings.MainAgentOptions(agents, "") {
-		// The workspace has exactly one Errand. Never start another.
-		if option.ID == setting.ErrandRoleID {
-			continue
-		}
-		role := option.ID
-		if role == "default" {
-			role = ""
-		}
-		items = append(items, m.withMenuIcon(ui.AgentIcon, ui.ContextMenuItem{
-			ID: "agent-role/" + option.ID, Label: option.Label, Detail: roleFacts(agents, defaults.Accounts, option.ID),
-			SearchText: option.Detail, Disabled: option.Disabled, Action: pick(sessionLead{role: role, name: option.Label}),
-		}))
-	}
-	sections := []ui.ContextMenuSection{{Searchable: true, Items: items}}
-	accounts := m.accountItems(func(agent agentrail.Agent) func() { return pick(sessionLead{account: agent.ID, name: agent.Name}) })
-	if len(accounts) > 0 {
-		sections[0].SectionLabel = "Agents"
-		sections = append(sections, ui.ContextMenuSection{SectionLabel: "Accounts", Searchable: true, Items: accounts})
-	}
-	return sections
-}
-
-// roleFacts are the model and the account that a role or profile works with. A
-// role without its own choice follows the main agent.
-func roleFacts(agents setting.Agents, accounts map[string]provider.Account, id string) string {
-	main := agents.Categories["default"]
-	model, account := agents.Categories[id].Model, agents.Categories[id].AccountID
-	if name, ok := strings.CutPrefix(id, "profile/"); ok {
-		profile := agents.AgentProfiles[name]
-		category := agents.Categories[profile.Category]
-		model, account = firstNonempty(profile.Model, category.Model), firstNonempty(profile.AccountID, category.AccountID)
-	}
-	if model == "" {
-		model, account = main.Model, main.AccountID
-	}
-	account = firstNonempty(account, main.AccountID)
-	if _, known := accounts[account]; model == "" || !known {
-		return model
-	}
-	return model + " · " + rendering.SanitizeForTerminal(setting.AccountName(accounts, account))
 }
 
 // restoreAgentItem opens minimized and earlier agents. It is disabled, not a
@@ -288,19 +190,14 @@ func (m *App) restoreAgentMenu(group window.GroupID) *ui.ContextMenuState {
 		minimized = append(minimized, ui.ContextMenuItem{ID: row.ID, Label: row.Label, Detail: row.Detail, Mark: row.Icon, MarkTone: row.IconTone,
 			SearchText: row.SearchText, Action: fence(func() { m.restoreAgent(id) })})
 	}
-	m.refreshWorkspaceSessions(false)
-	open := m.ws.SessionsByID()
 	now := time.Now()
-	for _, meta := range m.workspaces.sessions.sessions {
-		if open[meta.ID] != nil || meta.TurnCount == 0 && meta.MessageCount == 0 && strings.TrimSpace(meta.FirstPrompt.String) == "" {
+	for _, agent := range m.earlierAgents() {
+		if agent.entry != nil {
+			previous = append(previous, m.foreignMenuItem(*agent.entry, now, fence))
 			continue
 		}
-		row, id := previousAgentItem(meta, now, nerd), meta.ID
-		previous = append(previous, ui.ContextMenuItem{
-			ID: row.ID, Label: row.Label, Detail: row.Detail, Mark: row.Icon, MarkTone: row.IconTone,
-			SearchText: strings.TrimSpace(row.LabelSuffix + " " + row.SearchText),
-			Action:     fence(func() { m.runDetachedAsyncCmd(m.openPreviousAgent(id)) }),
-		})
+		id, row := agent.meta.ID, previousAgentItem(*agent.meta, now, nerd)
+		previous = append(previous, earlierMenuItem(row, fence(func() { m.runDetachedAsyncCmd(m.openPreviousAgent(id)) })))
 	}
 	if len(minimized) > 0 {
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "Minimized", Searchable: true, Items: minimized})
@@ -308,7 +205,18 @@ func (m *App) restoreAgentMenu(group window.GroupID) *ui.ContextMenuState {
 	if len(previous) > 0 {
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "Previous", Searchable: true, Items: previous})
 	}
+	if programs := m.programSessionItems(fence); len(programs) > 0 {
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: programs})
+	}
 	return menu
+}
+
+// earlierMenuItem is the menu row of an earlier agent.
+func earlierMenuItem(row ui.ListItem, open func()) ui.ContextMenuItem {
+	return ui.ContextMenuItem{
+		ID: row.ID, Label: row.Label, Detail: row.Detail, Mark: row.Icon, MarkTone: row.IconTone,
+		SearchText: strings.TrimSpace(row.LabelSuffix + " " + row.SearchText), Action: open,
+	}
 }
 
 // openAgentChoice opens a palette-launched agent menu near the top center.

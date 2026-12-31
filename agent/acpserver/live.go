@@ -161,6 +161,15 @@ func (l *live) prime() {
 	l.usage, _ = l.readUsage()
 }
 
+// pushOptions sends the models and modes that the client can choose. It runs
+// under space.mu.
+func (l *live) pushOptions(model, mode string) {
+	l.push(func(ctx context.Context) {
+		options := l.srv.options(ctx, l.sp, model, mode)
+		_ = l.srv.peer().SessionUpdate(ctx, acp.SessionNotification{SessionId: acp.SessionId(l.id), Update: acp.SessionUpdate{ConfigOptionUpdate: &acp.SessionConfigOptionUpdate{ConfigOptions: options}}})
+	})
+}
+
 // sync sends what changed in the replica since the last call. It runs under
 // space.mu.
 func (l *live) sync() {
@@ -191,10 +200,7 @@ func (l *live) sync() {
 	}
 	if mode != l.mode || model != l.model {
 		l.mode, l.model = mode, model
-		l.push(func(ctx context.Context) {
-			options := l.srv.options(ctx, l.sp, model, mode)
-			_ = l.srv.peer().SessionUpdate(ctx, acp.SessionNotification{SessionId: acp.SessionId(l.id), Update: acp.SessionUpdate{ConfigOptionUpdate: &acp.SessionConfigOptionUpdate{ConfigOptions: options}}})
-		})
+		l.pushOptions(model, mode)
 	}
 	l.syncUsage()
 	t := l.turn

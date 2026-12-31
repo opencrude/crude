@@ -55,7 +55,7 @@ func TestPaintGoldenCellBufferContract(t *testing.T) {
 	h.Paint(buf)
 	text := bufferText(buf)
 	t.Logf("launcher cell projection:\n%s", text)
-	for _, label := range []string{"What do you want to do in current?", "Main Agent", "New workspace", "Terminal", "Git", "Try", "Workspaces", "alpha", "2 sessions"} {
+	for _, label := range []string{"What do you want to do in current?", "Main Agent", "New workspace", "Terminal", "Git", "Try", "Workspaces", "alpha", "2 agents"} {
 		if !strings.Contains(text, label) {
 			t.Fatalf("missing %q", label)
 		}

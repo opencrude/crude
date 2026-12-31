@@ -223,7 +223,7 @@ func (m *App) handleProjectToolsMessage(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		request.preview = msg.preview
-		if !request.selection.Explicit && (msg.preview.Quiet || m.overlayHost == nil || len(m.overlayHost.All()) != 0) {
+		if !request.selection.Explicit && (msg.preview.Quiet || !m.ws.ErrandPolicy().AllowsProjectOffer(request.selection.ErrandGeneration) || m.overlayHost == nil || len(m.overlayHost.All()) != 0) {
 			m.projectTools.request = nil
 			request.cancel()
 			m.noticeProjectTools(msg.preview.Review)
@@ -284,9 +284,10 @@ func (m *App) handleProjectToolsMessage(msg tea.Msg) (bool, tea.Cmd) {
 			return false, nil
 		}
 		plan := m.ws.LSPMgr().Assembly()
-		if plan.State == insight.AssemblyReady && !plan.Limited && plan.Generation != state.checked {
+		policy := m.ws.ErrandPolicy()
+		if plan.State == insight.AssemblyReady && !plan.Limited && plan.Generation != state.checked && policy.AllowsProjectOffer(0) {
 			state.checked = plan.Generation
-			return false, m.requestProjectTools(insight.ProjectToolSetupRequest{}, nil)
+			return false, m.requestProjectTools(insight.ProjectToolSetupRequest{ErrandGeneration: policy.Generation}, nil)
 		}
 	}
 	return false, nil

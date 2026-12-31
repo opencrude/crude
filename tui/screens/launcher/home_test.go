@@ -36,7 +36,7 @@ func typeText(h *ui.Host, text string) {
 // control, and Enter starts a session with it.
 func TestWhatAPersonTypesStartsASession(t *testing.T) {
 	s, h, buf := testScreen(t, 140, 38, manyWorkspaces(3))
-	s.SetPlace(Place{Branch: "main", Changes: "3", Role: "crafter", Lead: "Crafter", Model: "gpt-main"})
+	s.SetPlace(Place{Branch: "main", Changes: "3", Lead: "Crafter", Model: "gpt-main"})
 	if h.Focused() != NewSessionID {
 		t.Fatalf("the prompt does not have the keyboard: %s", h.Focused())
 	}
@@ -53,7 +53,7 @@ func TestWhatAPersonTypesStartsASession(t *testing.T) {
 		t.Fatalf("the prompt hides its text, agent or branch:\n%s", text)
 	}
 	msg := activation(t, press(h, tea.KeyEnter))
-	if msg.Kind != ItemNewSession || msg.Prompt != "Fix it" || msg.Role != "crafter" {
+	if msg.Kind != ItemNewSession || msg.Prompt != "Fix it" {
 		t.Fatalf("Enter started %+v", msg)
 	}
 	s.SetSessionStarting(true)
@@ -399,5 +399,17 @@ func BenchmarkLauncherDenseFrame(b *testing.B) {
 		s.SetAnimation(i*400, 0)
 		h.MarkLayout()
 		h.Paint(buf)
+	}
+}
+
+// A narrow prompt names the agent alone. It never cuts the account in the middle.
+func TestNarrowPromptNamesTheAgentAlone(t *testing.T) {
+	for width, want := range map[int]string{140: "Researcher · Proxy · gpt-main", 44: "Researcher "} {
+		s, h, buf := testScreen(t, width, 30, manyWorkspaces(2))
+		s.SetPlace(Place{Lead: "Researcher", Model: "Proxy · gpt-main"})
+		text := repaint(h, buf)
+		if !strings.Contains(text, want) || width < 100 && (strings.Contains(text, "Researcher ·") || strings.Contains(text, "·…")) {
+			t.Errorf("%d columns show no %q:\n%s", width, want, text)
+		}
 	}
 }

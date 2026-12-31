@@ -82,15 +82,8 @@ func (h *homePage) sync() {
 		name = name[cut+1:]
 	}
 	h.prompt.name = name
-	lead := s.place.Lead
-	if lead == "" {
-		lead = "Main Agent"
-	}
-	if s.place.Model != "" {
-		lead += " · " + rendering.TruncateVisual(s.place.Model, leadModelWidth, "…")
-	}
-	h.lead.SetLabel(agentIcon.Prefix(s.nerd, lead))
 	h.lead.SetChoice("")
+	h.nameLead(true)
 	s.openWorkspace.SetLabel(folderOpenIcon.Prefix(s.nerd && !s.phone, "New workspace"))
 	h.terminal.SetLabel(terminalIcon.Prefix(s.nerd, "Terminal"))
 	git := "Git"
@@ -99,6 +92,19 @@ func (h *homePage) sync() {
 	}
 	h.git.SetLabel(ui.BranchIcon.Prefix(s.nerd, git))
 	h.syncChats()
+}
+
+// nameLead writes the agent that leads into its button, with what it runs on
+// when there is room for it.
+func (h *homePage) nameLead(whole bool) {
+	place, lead := h.owner.place, h.owner.place.Lead
+	if lead == "" {
+		lead = "Main Agent"
+	}
+	if whole && place.Model != "" {
+		lead += " · " + rendering.TruncateVisual(place.Model, leadModelWidth, "…")
+	}
+	h.lead.SetLabel(agentIcon.Prefix(h.owner.nerd, lead))
 }
 
 // suggestions are first messages for a workspace without chats.
@@ -209,7 +215,12 @@ func (h *homePage) layout(ctx ui.LayoutContext, r ui.Rect) {
 	box.Y, box.H = y, boxH
 	place(h.prompt, box)
 	if boxH == promptRows {
-		width := min(h.lead.Measure(ctx, ui.Loose(box.W, 1)).W, box.W/2)
+		h.nameLead(true)
+		width := h.lead.Measure(ctx, ui.Loose(box.W, 1)).W
+		if width > box.W*3/5 {
+			h.nameLead(false)
+			width = min(h.lead.Measure(ctx, ui.Loose(box.W, 1)).W, box.W/2)
+		}
 		place(h.lead, ui.Rect{X: box.X + 1, Y: y + 3, W: width, H: 1})
 	}
 	y += boxH + 1
@@ -453,7 +464,7 @@ func (b *promptBox) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 }
 
 func (b *promptBox) Semantics() ui.Semantics {
-	return ui.Semantics{Role: ui.RoleTextInput, Label: "New session", Value: b.field.Value(), Selected: b.owner.current() == NewSessionID}
+	return ui.Semantics{Role: ui.RoleTextInput, Label: "New agent", Value: b.field.Value(), Selected: b.owner.current() == NewSessionID}
 }
 
 // RoundBoxes are the boxes of the page whose corners the shell rounds.

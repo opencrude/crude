@@ -28,6 +28,7 @@ import (
 	"crude/agent/turnloop"
 	"crude/internal/logger"
 	"crude/types/conversation"
+	"crude/types/setting"
 	"crude/workspace/localhistory"
 	"crude/workspace/workstatus"
 )
@@ -38,6 +39,7 @@ var errSessionDatabaseMissing = errors.New("session database unavailable")
 // Run only touches the captured backend/services, never workspace collections.
 // Apply installs the completed backend and its cold transcript on that owner.
 type SessionLifecycleOperation struct {
+	initialRoot                                  setting.Category
 	root, directory, home, sessionID, instanceID string
 	cfg                                          *session.Config
 	logger                                       Logger
@@ -61,8 +63,8 @@ type SessionLifecycleOperation struct {
 	// createIfMissing lets an ensure operation replace a remembered session
 	// whose database was removed, instead of failing the workspace agent.
 	createIfMissing bool
-	// rememberRole makes a created session persist its root role, so resume
-	// restores the same role. rememberErrand records it as the workspace's one
+	// rememberRole checks the saved role before reuse.
+	// rememberErrand records it as the workspace's one
 	// Errand session.
 	rememberRole   string
 	rememberErrand bool
@@ -278,7 +280,6 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 	if owner == nil {
 		var backend *session.Session
 		var err error
-		created := false
 		root := filepath.Join(op.directory, "sessions")
 		if op.sessionID != "" && op.database.SettingContext(ctx, clearPendingPrefix+op.sessionID) != "" {
 			result.Err = errors.New("this session was cleared. It cannot be reopened")
@@ -318,21 +319,11 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 		}
 		if err == nil && create {
 			op.sessionID = ""
-			backend, err = session.NewWithSessionDir("", op.cfg, op.home, root)
-			created = err == nil
+			backend, err = session.NewWithRootConnection("", op.cfg, op.home, root, op.initialRoot)
 		}
 		if err != nil {
 			result.Err = err
 			return
-		}
-		if op.rememberRole != "" && created {
-			settings := backend.SettingsSnapshot()
-			settings.SessionMainAgent = op.rememberRole
-			if _, err := backend.SaveSettingsSnapshot(settings); err != nil {
-				backend.Close()
-				result.Err = fmt.Errorf("persist session role: %w", err)
-				return
-			}
 		}
 		if op.rememberErrand {
 			// Retain the identity, not a permission override. Errand uses
@@ -383,7 +374,7 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 		}
 		owner = NewSession(backend.SessionID(), backend.SessionDir(), backend.DB(), op.logger)
 		owner.attachBackend(backend)
-		owner.CanIncognito = created && !op.rememberErrand && op.fork == nil
+		owner.CanIncognito = create && !op.rememberErrand && op.fork == nil
 		owner.installSettings(backend.SettingsSnapshots())
 		result.cold = true
 		result.registryErr = op.database.RegisterSession(owner.SessionID, op.root, filepath.Base(op.root), backend.ModelName(), backend.SettingsSnapshot().ProviderID)

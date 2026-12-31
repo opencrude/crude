@@ -14,8 +14,8 @@ of an MCP client account ([MCP-driven agents](mcp-driven-agents.md)).
   account (the main agent, a subagent role, a named profile) can use it.
 - **An agent drives Crude.** An editor or another agent program starts
   `crude --acp` and uses Crude as its agent.
-- **Sessions move.** `/import` opens a session of an agent program in Crude
-  and continues it there.
+- **Sessions move.** The sessions of agent programs stand among the earlier
+  agents of Crude. One click opens one, and it goes on in Crude or in its program.
 
 ## Crude drives an agent program
 
@@ -196,6 +196,31 @@ Crude reads the sessions of other agents in two ways, and keeps both
    itself (`session/list` and `session/load`). This reaches an agent whose
    files Crude cannot read.
 
+The optional `shellport.HistoryIndex` reads disposable metadata from one index
+per core. Startup and every attached workspace share the same owner. `HistoryBrowse` and `HistoryFolders` read an immutable snapshot,
+not the agents' files. Only `HistoryRefresh` discovers stores. Overlapping
+requests share a scan. The first refresh makes the newest page available
+before finishing each store. Small updates append changed rows; removal or
+compaction replaces the checkpoint. A damaged cache is rebuilt on demand.
+It never authorizes a file read, a workspace or an agent launch.
+
+The index reads a bounded header for Claude, Codex and Pi JSONL transcripts.
+For formats without a distinct header it takes the reader's session metadata
+and first user text. A database and WAL form one change unit. The index
+keeps metadata, not transcript bodies, credentials or program arguments.
+An explicit literal program home from a saved ACP command can add a store.
+A matching account, installed program and existing folder do not prove that
+the program supports loading or resuming a session. No agent starts to
+answer these questions.
+
+The startup browser uses application [history settings](settings.md#sessions-of-other-programs).
+Attached browsers also apply their workspace switch. A changed filter takes
+effect before paging, counting and grouping cached entries. Refresh discovers
+new directories; a missing extra directory is a `missing` problem for that
+source, not a failed refresh. An extra directory grants no ACP association.
+`sessionimport.Sources()` supplies the built-in IDs, names and registry agents
+without reading the host or making an RPC.
+
 Files are read with the [pinned AgentsView readers](../../third_party/agentsview/CRUDE.md).
 `agent/sessionimport/sources.json` names the agents, the AgentsView reader of
 each store and where each store is on each platform. Crude's copy of the
@@ -222,9 +247,33 @@ A message without a source time is marked as such. Assistant rows name the
 source's provider and model and no Crude account, so nothing is billed again.
 The import is built in a staging folder and moved into place; a record of
 imports under a lock makes a repeated, concurrent, cancelled or interrupted
-import save one session, and a retry finishes an interrupted one. The import
-saves only the session that the person previewed: the record must have the
-digest of the preview.
+import save one session, and a retry finishes an interrupted one.
+
+Opening a chosen session through `HistoryLatest` does not save it, start an
+agent or accept input. Large, independently readable JSONL sources can open
+on their newest complete records. Other sources open whole. Once the chat
+opens, `HistorySave` verifies the same store, session and source version,
+reads the full record and uses the existing import transaction. The original
+preview API still requires its exact digest. The index never supplies the
+transcript to save. A changed selection requires a new opening.
+
+The workspace import ledger records the indexed size and modification and
+update times at save. Browse marks a saved chat current when these match,
+when an older entry has no stamp, or when that chat owns the original link.
+An unchanged digest reuses the saved chat even after a timestamp change.
+A new digest saves a separate chat unless the previous chat owns the link;
+then the save returns that owner. The earlier saved conversation stays intact.
+
+The save result gives the existing or new Crude ID, not an active session.
+Normal session admission and authoritative hydration follow. The original
+input owner retains any early draft and its attachments until admission;
+there is no second submission queue and no dispatch against a partial chat.
+
+`shellport.ImportHistoryBatch` runs the same open and save operations for
+an explicit selection, in order. Progress identifies each attempted item by
+its original position. A definite failure leaves later selections eligible.
+Cancellation or an uncertain receipt stops the batch without replaying the
+operation. Already saved sessions stay available. The batch opens no agent.
 
 An agent program that loads a session over ACP replays it to Crude. Crude
 records that replay in the same record: each message keeps its boundary and
@@ -236,8 +285,25 @@ Crude loads one only when the person chooses to continue it in that agent.
 
 Continuing in the agent binds the saved Crude session to the agent session:
 the next message resumes it in the agent program, so nothing is sent twice.
-If the agent cannot open that session any more, Crude starts a new one with
-the whole conversation and says so in the turn.
+A normal program session that loses its old link can start over with the
+conversation. A different ACP program starts normally with the imported
+conversation. Registry identity or a configured store override, not the
+account label, identifies the source program. **An explicit original-program
+selection cannot fall back to a new session.**
+
+`SetHistoryContinuation` applies to one open, saved chat between turns. It
+checks the observed route revision and uses the ordinary session settings
+transaction. A model change does not replace the transcript. Switching to
+the original requires an unambiguous source in the selected program's store,
+the same folder, the last acknowledged source digest and a retained message
+boundary. A durable lease excludes another Crude writer. Crude cannot lock
+out an independent copy of the program. A detected external change blocks
+continuation. A failed attach never falls back to `session/new`.
+
+The next ordinary ACP prompt quotes the turns the program missed. It does
+not execute historical tools or submit old prompts one by one. Unsupported
+attachments, a lost boundary, or uncertain delivery block a replay. The
+watermark advances only after the program answers and Crude records the turn.
 
 Tests: `TestFixturesReadWholeAndLeaveTheSourceUnchanged`,
 `TestReviewCasesHoldOnTheReaders`, `TestAClaudeSavedOutputAbove16MiBIsReadWhole`,
@@ -249,7 +315,7 @@ and `TestARunningAgentsDatabaseIsReadFromACopy` in `agent/sessionimport`; `TestI
 `TestAReplayedSessionKeepsItsMessagesAfterARestart` in `agent/session`;
 `TestAReplayedSessionKeepsEverythingTheAgentSent` and
 `TestImportedAgentSessionContinuesInTheAgent` in `agent/harness`;
-`TestHistoryImportBrowserPreviewsThenImports` in `tui/viewmodel`.
+`TestAnotherAgentsSessionOpensAsAChat` in `tui/viewmodel`.
 
 ## Credentials
 
@@ -318,6 +384,8 @@ The server supports:
   Crude's accounts. A selection identifies both the account and the model.
   The reply reflects the saved selection even when two accounts offer the
   same model.
+  A session does not wait for an account that answers late, such as an agent
+  program on its first start. Its models follow as a change of the options.
 - Crude's approvals as ACP permission requests. Crude's questions go to the
   client as forms when the client supports forms, and as permission
   requests when it does not.
@@ -327,12 +395,17 @@ The server supports:
   `startedNewTurn`, or `promptRequired` when no turn runs and the client asked
   for no new one.
 
+When the client ends without `session/cancel`, the turn goes on in Crude, as it
+does when a window closes. A question of that turn waits in Crude's windows, and
+the turn keeps its file claims until a person answers or stops it.
+
 Crude keeps its own accounts, so `authenticate` has nothing to do.
 
 Tests: `TestPromptStreamsTheAnswer`, `TestToolCallAsksForPermission`,
 `TestCancelStopsTheTurn`, `TestNewPromptReplacesTheRunningOne`,
 `TestSteeringJoinsTheTurn`, `TestListLoadAndResume`, `TestModesAndModel`,
-`TestSwitchAccountWithSameModel`, `TestQuestionsByPermission` and
+`TestSwitchAccountWithSameModel`, `TestModelsOfASlowAccountFollow`,
+`TestQuestionsByPermission` and
 `TestQuestionsByForm` in `agent/acpserver`.
 
 ## The SDK

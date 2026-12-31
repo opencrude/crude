@@ -184,12 +184,11 @@ func (m *modelPickerCapture) open() (tea.Cmd, error) {
 		_, cmd := m.App.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		return tea.Batch(tab, cmd), nil
 	case "header":
+		m.App.agents.models = map[string][]setting.ModelEntry{m.App.ws.AgentModelIdentity(m.agent).AccountID: m.models}
 		m.App.openAgentSelector(shellheader.ActionMsg{Action: shellheader.ModelAction, TargetID: "agent:" + m.agent})
-		menu := m.App.agents.headerMenu
-		if menu == nil || m.App.LastContextMenu == nil || m.App.LastContextMenu.Title != "Model" {
+		if m.App.agents.headerMenu == nil || m.App.LastContextMenu == nil || m.App.LastContextMenu.Title != "Model" {
 			return nil, fmt.Errorf("the agent header model selector did not open")
 		}
-		m.App.applyHeaderModels(headerModelsMsg{target: menu, menu: m.App.LastContextMenu, account: menu.identity.AccountID, models: m.models})
 	default:
 		return nil, fmt.Errorf("unknown model picker surface %q", m.surface)
 	}

@@ -37,24 +37,30 @@ type HistoryImportRequest struct {
 	ContinueAccount string `json:"continue_account,omitempty"`
 }
 
-func historyCatalog() *sessionimport.Catalog {
-	return sessionimport.NewCatalog(sessionimport.HostEnvironment())
-}
-
 // HistoryPage lists the sessions that other agents keep on this computer.
 // It reads the agents' files and starts no agent.
 func (w *Workspace) HistoryPage(ctx context.Context, q sessionimport.Query) (sessionimport.Page, error) {
-	return historyCatalog().Page(ctx, q)
+	return w.HistoryDiscovery().Page(ctx, q)
 }
 
 // HistoryRead reads one listed session whole, for its preview.
 func (w *Workspace) HistoryRead(ctx context.Context, entry sessionimport.Entry) (HistoryPreview, error) {
-	record, err := historyCatalog().Read(ctx, entry)
+	return w.HistoryDiscovery().Read(ctx, entry)
+}
+
+// Page runs the full-record catalog listing with the same privacy policy.
+func (h HistoryDiscovery) Page(ctx context.Context, q sessionimport.Query) (sessionimport.Page, error) {
+	return h.catalog(false).Page(ctx, q)
+}
+
+// Read validates the locator against the current allowed roots.
+func (h HistoryDiscovery) Read(ctx context.Context, entry sessionimport.Entry) (HistoryPreview, error) {
+	record, err := h.catalog(false).Read(ctx, entry)
 	if err != nil {
 		return HistoryPreview{}, err
 	}
 	preview := HistoryPreview{Record: record, Digest: session.HistoryDigest(record)}
-	if id, digest, ok := session.FindImportedHistory(filepath.Join(w.WorkspaceDir, "sessions"), record.Source, record.ID); ok {
+	if id, digest, ok := session.FindImportedHistory(h.dir, record.Source, record.ID); ok {
 		preview.Imported, preview.Changed = id, digest != preview.Digest
 	}
 	return preview, nil
@@ -76,8 +82,9 @@ func (w *Workspace) PrepareHistoryImport(request HistoryImportRequest) (*Invocat
 	if err != nil {
 		return nil, err
 	}
+	discovery := w.HistoryDiscovery()
 	op.fork = func(ctx context.Context) error {
-		record, err := historyCatalog().Read(ctx, request.Entry)
+		record, err := discovery.catalog(false).Read(ctx, request.Entry)
 		if err != nil {
 			return err
 		}

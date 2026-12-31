@@ -43,7 +43,7 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 	case catEditor:
 		return pageOwnership{include: [][]string{{"editor"}}}, true
 	case catLSP:
-		include := [][]string{{"lsp"}}
+		include := [][]string{{"lsp"}, {"agents", "errand_quiet"}, {"agents", "errand_project_offers"}}
 		if scope == setting.ScopeWorkspace {
 			include = append(include, []string{"analysis"}, []string{"prediction"})
 		}
@@ -51,7 +51,9 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 	case catUI:
 		include := [][]string{{"ui"}}
 		if scope == setting.ScopeApplication {
-			include = append(include, []string{"updates"})
+			include = append(include, []string{"updates"}, []string{"history"})
+		} else {
+			include = append(include, []string{"history", "enabled"})
 		}
 		return pageOwnership{include: include, exclude: append([][]string{{"ui", "desktop_notifications"}, {"ui", "usage_account"}, {"ui", "skip_lfs_track_confirmation"}}, appearanceUIPaths...)}, true
 	case catNotifications:
@@ -86,7 +88,7 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 		}
 		include := append([][]string{{"agents"}, {"memory", "memory_category"}}, autoReviewIdentity...)
 		include = append(include, memoryAgentRecall...)
-		return pageOwnership{include: include}, true
+		return pageOwnership{include: include, exclude: [][]string{{"agents", "errand_quiet"}, {"agents", "errand_project_offers"}}}, true
 	}
 	return pageOwnership{}, false
 }
@@ -110,6 +112,7 @@ func (m *Model) workspaceOverridesOwned(category int) bool {
 	owner, _ := pageOwnershipFor(category, setting.ScopeWorkspace)
 	for section, stored := range map[string]json.RawMessage{
 		"ui": m.storedOverrides.UI, "theme": m.storedOverrides.Theme, "git": m.storedOverrides.Git, "safety": m.storedOverrides.Safety,
+		"agents": m.storedOverrides.Agents, "history": m.storedOverrides.History,
 	} {
 		var keys map[string]json.RawMessage
 		_ = json.Unmarshal(stored, &keys)

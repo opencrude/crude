@@ -67,27 +67,16 @@ func (w *Workspace) lifecycle(method string, payload coreprotocol.Value) *worksp
 }
 
 func (w *Workspace) NewAgentSession() *workspace.NewSessionResult {
-	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{Selection: w.invocation})
+	return w.NewSelectedSession(workspace.InvocationSelection{}, false)
 }
 
-// NewIncognitoSession asks the core for a root that is private from the start.
-func (w *Workspace) NewIncognitoSession(role, accountID string) *workspace.NewSessionResult {
-	selection := w.invocation
-	if role != "" || accountID != "" {
-		selection = workspace.InvocationSelection{MainAgent: role, AccountID: accountID}
+// NewSelectedSession uses the shell launch selection only when the caller
+// supplied no selectors at all. A role alone preserves its own connection.
+func (w *Workspace) NewSelectedSession(selection workspace.InvocationSelection, incognito bool) *workspace.NewSessionResult {
+	if selection.Empty() {
+		selection = w.invocation
 	}
-	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{Selection: selection, Incognito: true})
-}
-
-// NewAgentSessionAs sends only the role: the shell's own account and model
-// selection must not leak into a session that runs under another role.
-func (w *Workspace) NewAgentSessionAs(mainAgent string) *workspace.NewSessionResult {
-	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{Selection: workspace.InvocationSelection{MainAgent: mainAgent}})
-}
-
-// NewAccountSession sends only the account; the core knows its model.
-func (w *Workspace) NewAccountSession(accountID string) *workspace.NewSessionResult {
-	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{Selection: workspace.InvocationSelection{AccountID: accountID}})
+	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{Selection: selection, Incognito: incognito})
 }
 
 // EnsureErrandSession asks the core for the workspace's one Errand. The core
@@ -222,4 +211,49 @@ func (w *Workspace) HistoryRead(ctx context.Context, entry sessionimport.Entry) 
 // as a new session.
 func (w *Workspace) ImportHistory(request workspace.HistoryImportRequest) *workspace.NewSessionResult {
 	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{History: &request})
+}
+
+// HistoryBrowse operates on history kept on the core's computer.
+func (w *Workspace) HistoryBrowse(ctx context.Context, q sessionimport.Query) (sessionimport.IndexPage, error) {
+	out, err := w.rpc().HistoryBrowse(ctx, coreprotocol.HistoryPageRequest{Query: q})
+	return out.Result, err
+}
+
+// HistoryFolders operates on history kept on the core's computer.
+func (w *Workspace) HistoryFolders(ctx context.Context, q sessionimport.Query) (sessionimport.FolderPage, error) {
+	out, err := w.rpc().HistoryFolders(ctx, coreprotocol.HistoryPageRequest{Query: q})
+	return out.Result, err
+}
+
+// HistoryRefresh operates on history kept on the core's computer.
+func (w *Workspace) HistoryRefresh(ctx context.Context) (sessionimport.RefreshResult, error) {
+	out, err := w.rpc().HistoryRefresh(ctx, coreprotocol.Empty{})
+	return out.Result, err
+}
+
+// HistoryLatest opens a read-only source revision on the core.
+func (w *Workspace) HistoryLatest(ctx context.Context, e sessionimport.Entry) (workspace.HistoryOpening, error) {
+	out, err := w.rpc().HistoryLatest(ctx, coreprotocol.HistoryReadRequest{Entry: e})
+	return out.Opening, err
+}
+
+// HistorySave saves the verified record and returns its ID without opening it.
+func (w *Workspace) HistorySave(ctx context.Context, in workspace.HistorySaveRequest) (workspace.HistorySaved, error) {
+	out, err := w.rpc().HistorySave(ctx, coreprotocol.HistorySaveRequest{Selection: in})
+	return out.Saved, err
+}
+
+// SetHistoryContinuation changes the selected route of the same saved chat.
+func (w *Workspace) SetHistoryContinuation(ctx context.Context, in workspace.HistoryContinuationRequest) (workspace.HistoryContinuationResult, error) {
+	out, err := w.rpc().SetHistoryContinuation(ctx, coreprotocol.HistoryContinuationRequest{Choice: in})
+	return out.Result, err
+}
+
+// EnsureAutomaticErrandSession sends the captured generation, never a request
+// for a user-initiated session when a stale preload loses its authority.
+func (w *Workspace) EnsureAutomaticErrandSession(generation uint64) *workspace.NewSessionResult {
+	if policy := w.ErrandPolicy(); generation == 0 || generation != policy.Generation || policy.Quiet {
+		return &workspace.NewSessionResult{Error: context.Canceled.Error()}
+	}
+	return w.lifecycle(coreprotocol.EnsureSession, &coreprotocol.InvocationSessionRequest{Selection: workspace.InvocationSelection{MainAgent: session.CategoryErrand}, AutomaticErrand: generation})
 }

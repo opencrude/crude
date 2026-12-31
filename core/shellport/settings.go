@@ -19,6 +19,7 @@ type Settings interface {
 	// These passive reads use the same effective settings owner, without
 	// materializing an entire settings form on the UI clock.
 	AnalysisSettings() setting.WorkspaceAnalysis
+	ErrandPolicy() setting.ErrandPolicy
 	DesktopPresencePreferences() (awayMinutes int, notificationsActive bool)
 	// AppDefaults returns the application-layer settings (no workspace overlay).
 	AppDefaults() setting.App

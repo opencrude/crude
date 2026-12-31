@@ -47,6 +47,9 @@ func (m *App) errandState() (activitybar.Errand, bool) {
 		return activitybar.Errand{}, false
 	}
 	state := activitybar.Errand{Ink: ui.ColorAccent2, Label: "Workspace Errand"}
+	if m.ws.ErrandPolicy().Quiet {
+		state.Ink, state.Label = ui.ColorMuted, "Workspace Errand is quiet in this project."
+	}
 	if id := m.workspaceErrandAgent(); id != "" {
 		activity := m.ws.AgentActivity(id)
 		switch {
@@ -89,18 +92,16 @@ func (m *App) openErrandMenu() tea.Cmd {
 	}
 	withEditor := m.visibleSuggestionEditor()
 	menu := &ui.ContextMenuState{Title: "Errand", Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{{
-		Label: "Open workspace Errand", Action: func() { m.runDetachedAsyncCmd(m.openWorkspaceErrand()) },
+		Label: "Open workspace Errand", Mark: m.menuMark(ui.ErrandIcon), Action: func() { m.runDetachedAsyncCmd(m.openWorkspaceErrand()) },
 	}}}}}
 	m.loadHeaderUsage()
 	usage := len(m.errand.usage.accounts) > 0 && !m.usageOnRail()
 	if usage {
 		menu.Sections = append(menu.Sections, m.usageSection())
 	}
+	menu.Sections = append(menu.Sections, m.errandOwnSection())
 	if withEditor {
 		menu.Sections = append(menu.Sections, m.suggestionMenuSections()...)
-	}
-	if m.phoneChrome() && len(menu.Sections) == 1 {
-		return m.openWorkspaceErrand() // a sheet with one row is only one more tap
 	}
 	open := m.openContextMenuPlaced(menu, func(w, h int) (int, int) {
 		// Grow up beside the rail. Never cover Settings, even for a short menu.

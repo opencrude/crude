@@ -411,18 +411,22 @@ func (m *App) problemsMenuAt(mouse tea.Mouse) *ui.ContextMenuState {
 	problem, copyText, onProblem := screen.ContextRow(mouse.X-rect.X, mouse.Y-rect.Y)
 	canOpen := onProblem && problem.Note == ""
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
-	return &ui.ContextMenuState{Title: "Problems", Sections: []ui.ContextMenuSection{
+	menu := &ui.ContextMenuState{Title: "Problems", Sections: []ui.ContextMenuSection{
 		{Items: []ui.ContextMenuItem{
-			{Label: "Go to problem", Detail: "Enter", Disabled: !canOpen, Action: func() {
+			{Label: "Go to problem", Mark: m.menuMark(ui.GoToIcon), Detail: "Enter", Disabled: !canOpen, Action: func() {
 				if m.ws == owner && generation == m.workspaces.switchGen.Load() {
 					m.openProblem(problems.OpenMsg{Problem: problem})
 				}
 			}},
-			{Label: "Copy", Detail: "Ctrl+C", Disabled: copyText == "", Action: func() { m.copyToClipboard(copyText) }},
-			{Label: "Copy all", Disabled: screen.AllText() == "", Action: func() { m.copyToClipboard(screen.AllText()) }},
+			{Label: "Copy", Mark: m.menuMark(ui.CopyIcon), Detail: "Ctrl+C", Disabled: copyText == "", Action: func() { m.copyToClipboard(copyText) }},
+			{Label: "Copy all", Mark: m.menuMark(ui.CopyIcon), Disabled: screen.AllText() == "", Action: func() { m.copyToClipboard(screen.AllText()) }},
 		}},
-		m.problemsStatusMenu(screen.Model()),
 	}}
+	if onProblem && problem.Path != "" {
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: m.placeItems(problem.Path, false)})
+	}
+	menu.Sections = append(menu.Sections, m.problemsStatusMenu(screen.Model()))
+	return menu
 }
 
 // problemsStatusMenu holds the header links: Refresh and the status action.

@@ -40,6 +40,9 @@ completed plan item.
 - Workspace Errand handles setup and investigates failures through normal tools,
   permissions and modal questions. It has no separate installer or agent sidebar.
   [Setup](code-intelligence-setup.md) owns its remaining work.
+- [Errand policy](../reference/settings.md#lsp) governs unsolicited setup
+  offers and investigations. It does not change ordinary discovery, trust,
+  server lifetime, diagnostics, explicit setup or approvals already owed.
 - Trust, acquisition and execution are separate decisions. No model, catalog or
   remembered approval grants authority. Keep editing usable when analysis fails.
 - Imported metadata stays pinned with source/license provenance. Use mason/aqua

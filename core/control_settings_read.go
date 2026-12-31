@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"crude/types/control"
+	"crude/types/setting"
 )
 
 // Settings reads are not the shell's bootstrap DTO. In particular a model
@@ -88,6 +89,21 @@ func (a *actor) prepareSettingsRead(in control.Request, peer bool) (func(context
 			edits := a.ws.LoadWorkspaceOverrides()
 			revision = entityRevision(edits)
 			overrides = publicWorkspaceOverrides(edits)
+		}
+		// This passive view shows the resolved choices even when the file has
+		// no explicit value. It never writes these defaults back to the owner.
+		if values, ok := source.(setting.App); ok {
+			values.History.Enabled = new(values.History.EnabledValue())
+			if values.History.HiddenSources == nil {
+				values.History.HiddenSources = []string{}
+			}
+			if values.History.Folders == nil {
+				values.History.Folders = []setting.HistoryFolder{}
+			}
+			policy := setting.ResolveErrandPolicy(values)
+			values.Agents.ErrandQuiet = &policy.Quiet
+			values.Agents.ErrandProjectOffers = &policy.ProjectOffers
+			source = values
 		}
 	case "session":
 		backend := a.ws.BackendSession(in.Target.SessionID)
@@ -283,7 +299,10 @@ func settingVisible(path string) bool {
 	if strings.HasPrefix(path, "accounts.") {
 		return true
 	} // settingsAccount only
-	if strings.HasPrefix(lower, "safety.auto_permission.") || lower == "multi_agent" || lower == "agents.enabled" || lower == "agents.categories.errand.model" || lower == "agents.categories.errand.account_id" {
+	if strings.HasPrefix(lower, "history.") {
+		return true
+	}
+	if strings.HasPrefix(lower, "safety.auto_permission.") || lower == "multi_agent" || lower == "agents.enabled" || lower == "agents.errand_quiet" || lower == "agents.errand_project_offers" || lower == "agents.categories.errand.model" || lower == "agents.categories.errand.account_id" {
 		return true
 	}
 	return !control.SettingsAuthority(strings.TrimPrefix(path, "value."))

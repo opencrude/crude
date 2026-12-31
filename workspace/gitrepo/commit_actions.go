@@ -1,6 +1,7 @@
 package gitrepo
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"crude/workspace/fileio"
@@ -38,19 +40,23 @@ const (
 type CommitSelection struct {
 	Action CommitAction `json:"action"`
 	Commit string       `json:"commit"`
-	Head   string       `json:"head"`
-	Branch string       `json:"branch"`
-	Mode   ResetMode    `json:"mode,omitempty"` // for CommitReset only
+	// Commits replaces Commit for a cherry-pick or revert of several full IDs.
+	Commits []string  `json:"commits,omitempty"`
+	Head    string    `json:"head"`
+	Branch  string    `json:"branch"`
+	Mode    ResetMode `json:"mode,omitempty"` // for CommitReset only
 }
 
 // CommitActionPreview describes the exact reviewed worktree and index preimage.
 type CommitActionPreview struct {
-	RepositoryRoot string `json:"repository_root"`
-	Token          string `json:"token"`
-	Message        string `json:"message"`
-	Staged         int    `json:"staged"`
-	Parent         string `json:"parent,omitempty"`
-	RecoveryBranch string `json:"recovery_branch,omitempty"`
+	// Commits is the normalized execution order of a multi-commit action.
+	Commits        []string `json:"commits,omitempty"`
+	RepositoryRoot string   `json:"repository_root"`
+	Token          string   `json:"token"`
+	Message        string   `json:"message"`
+	Staged         int      `json:"staged"`
+	Parent         string   `json:"parent,omitempty"`
+	RecoveryBranch string   `json:"recovery_branch,omitempty"`
 	// Rewrites counts the commits that get a new ID, and Signed those of them
 	// that lose a signature. Published is a remote branch that has them.
 	Rewrites  int    `json:"rewrites,omitempty"`
@@ -81,7 +87,14 @@ func (s *Service) previewCommitAction(ctx context.Context, selection CommitSelec
 	default:
 		return CommitActionPreview{}, errors.New("no commit action selected")
 	}
-	if !gitLogHash(selection.Commit) || !gitLogHash(selection.Head) || !validGitRefActionName("refs/heads/", selection.Branch) {
+	if len(selection.Commits) > 0 {
+		if selection.Commit != "" || selection.Mode != "" || selection.Action != CommitCherryPick && selection.Action != CommitRevert {
+			return CommitActionPreview{}, ErrCommitActionStale
+		}
+	} else if !gitLogHash(selection.Commit) {
+		return CommitActionPreview{}, ErrCommitActionStale
+	}
+	if !gitLogHash(selection.Head) || !validGitRefActionName("refs/heads/", selection.Branch) {
 		return CommitActionPreview{}, errors.New("no local branch or commit selected. Select a local branch and a commit in History")
 	}
 	repo, root, err := s.open()
@@ -126,21 +139,76 @@ func (s *Service) previewCommitAction(ctx context.Context, selection CommitSelec
 	if status.Head != selection.Head || status.Branch != selection.Branch {
 		return CommitActionPreview{}, ErrCommitActionStale
 	}
+	if len(files) != 0 {
+		return CommitActionPreview{}, errors.New("this action needs clean working files and no staged changes. Commit or stash your changes, then try again")
+	}
+	if len(selection.Commits) > 0 {
+		ordered, err := orderedCommits(ctx, root, selection)
+		if err != nil {
+			return CommitActionPreview{}, err
+		}
+		return CommitActionPreview{RepositoryRoot: root, Commits: ordered, Token: gitCommitActionToken(root, selection, commitInput(ordered))}, nil
+	}
 	commit, err := gitLogResolve(ctx, root, selection.Commit)
 	if err != nil || commit != selection.Commit {
 		return CommitActionPreview{}, ErrCommitActionStale
-	}
-	if len(files) != 0 {
-		return CommitActionPreview{}, errors.New("this action needs clean working files and no staged changes. Commit or stash your changes, then try again")
 	}
 	parents, err := gitStdout(ctx, root, nil, "show", "--no-patch", "--no-notes", "--no-show-signature", "--format=%P", commit, "--")
 	if err != nil {
 		return CommitActionPreview{}, err
 	}
 	if len(strings.Fields(string(parents))) > 1 {
-		return CommitActionPreview{}, errors.New("this action needs a mainline parent for a merge commit. Use Git in the terminal to select it")
+		return CommitActionPreview{}, errCommitMainline
 	}
 	return CommitActionPreview{RepositoryRoot: root, Token: gitCommitActionToken(root, selection, nil)}, nil
+}
+
+var errCommitMainline = errors.New("this action needs a mainline parent for a merge commit. Use Git in the terminal to select it")
+
+func commitInput(commits []string) []byte { return []byte(strings.Join(commits, "\n") + "\n") }
+
+// orderedCommits lets Git resolve ancestry even through unselected commits
+// and clock skew. Sorting the tips first makes equal-date ties independent of
+// click order. Stop the streamed walk once the last selected ID is accounted for.
+func orderedCommits(ctx context.Context, root string, selection CommitSelection) ([]string, error) {
+	tips := slices.Clone(selection.Commits)
+	pending := make(map[string]bool, len(tips))
+	for _, id := range tips {
+		if !gitLogHash(id) || len(id) != len(selection.Head) || pending[id] {
+			return nil, ErrCommitActionStale
+		}
+		pending[id] = true
+	}
+	slices.Sort(tips)
+	ordered := make([]string, 0, len(tips))
+	err := walkLog(ctx, root, []string{"rev-list", "--date-order", "--parents", "--stdin"}, commitInput(tips), func(scan *bufio.Scanner) (bool, error) {
+		for scan.Scan() {
+			line := scan.Text()
+			id, parents, _ := strings.Cut(line, " ")
+			if !pending[id] {
+				continue
+			}
+			if strings.Contains(parents, " ") {
+				return false, errCommitMainline
+			}
+			delete(pending, id)
+			ordered = append(ordered, id)
+			if len(pending) == 0 {
+				return true, nil
+			}
+		}
+		return false, scan.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(pending) != 0 {
+		return nil, ErrCommitActionStale
+	}
+	if selection.Action == CommitCherryPick {
+		slices.Reverse(ordered)
+	}
+	return ordered, nil
 }
 
 func checkCommitOperation(repo *git.Repository) error {
@@ -265,7 +333,12 @@ func (s *Service) ApplyCommitAction(ctx context.Context, selection CommitSelecti
 		_, err := execRemoteAtRoot(ctx, preview.RepositoryRoot, nil, "commit", "--amend", "--cleanup=verbatim", "--message="+message, "--")
 		return SyncResult{}, err
 	}
-	_, err = execRemoteAtRoot(ctx, preview.RepositoryRoot, nil, string(selection.Action), "--no-edit", "--", selection.Commit)
+	if len(preview.Commits) > 0 {
+		// One invocation gives Git one sequencer, including one abort target.
+		_, err = execRemoteInput(ctx, preview.RepositoryRoot, nil, commitInput(preview.Commits), string(selection.Action), "--no-edit", "--stdin")
+	} else {
+		_, err = execRemoteAtRoot(ctx, preview.RepositoryRoot, nil, string(selection.Action), "--no-edit", "--", selection.Commit)
+	}
 	if err == nil || ctx.Err() != nil {
 		return SyncResult{}, err
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -148,5 +149,152 @@ func TestGitCommitActionsAmendPreviewDoesNotWalkWorktree(t *testing.T) {
 	gitActionOK(t, err)
 	if !strings.Contains(string(data), "ls-files --unmerged") || strings.Contains(string(data), " status ") {
 		t.Fatalf("amend must check the index, not walk working files:\n%s", data)
+	}
+}
+
+func TestGitCommitActionsOrderedSet(t *testing.T) {
+	root := gitLogFixture(t)
+	base := gitLogCommit(t, root, "Alice", "2024-01-01", "base", "file")
+	gitLogRun(t, root, "switch", "-c", "topic")
+	// Deliberately skew the dates: the dependency, not a local clock, wins.
+	first := gitLogCommit(t, root, "Alice", "2024-01-04", "first", "file")
+	gitLogCommit(t, root, "Alice", "2024-01-02", "unselected", "other")
+	second := gitLogCommit(t, root, "Alice", "2024-01-03", "second", "file")
+	third := gitLogCommit(t, root, "Alice", "2024-01-03", "third", "file")
+	gitLogRun(t, root, "switch", "main")
+	s := New(root)
+	ctx := t.Context()
+	selection := CommitSelection{Head: base, Branch: "main", Action: CommitCherryPick, Commits: []string{third, first, second}}
+	preview := previewCommitTest(t, s, selection)
+	if !slices.Equal(preview.Commits, []string{first, second, third}) || selection.Commits[0] != third || gitLogRun(t, root, "rev-parse", "HEAD") != base {
+		t.Fatal(selection, preview)
+	}
+	selection.Commits[0] = base
+	if preview.Commits[2] != third {
+		t.Fatal("preview aliases input")
+	}
+	if _, err := s.ApplyCommitAction(ctx, selection, preview.Token, ""); !errors.Is(err, ErrCommitActionStale) {
+		t.Fatal("changed set", err)
+	}
+	selection.Commits = []string{second, third, first}
+	if previewCommitTest(t, s, selection).Token != preview.Token {
+		t.Fatal("caller order changed the reviewed set")
+	}
+	result, err := s.ApplyCommitAction(ctx, selection, preview.Token, "")
+	gitActionOK(t, err)
+	if len(result.Conflicts) != 0 || gitLogRun(t, root, "log", "-3", "--format=%s") != "third\nsecond\nfirst" || gitLogRun(t, root, "show", "HEAD:file") != "third" || gitLogRun(t, root, "ls-files", "other") != "" {
+		t.Fatal(result)
+	}
+	if _, err = s.ApplyCommitAction(ctx, selection, preview.Token, ""); !errors.Is(err, ErrCommitActionStale) {
+		t.Fatal("replay", err)
+	}
+	hashes := strings.Fields(gitLogRun(t, root, "rev-list", "-3", "HEAD"))
+	undo := CommitSelection{Head: hashes[0], Branch: "main", Action: CommitRevert, Commits: []string{hashes[2], hashes[0], hashes[1]}}
+	preview = previewCommitTest(t, s, undo)
+	if !slices.Equal(preview.Commits, hashes) {
+		t.Fatal(preview)
+	}
+	result, err = s.ApplyCommitAction(ctx, undo, preview.Token, "")
+	gitActionOK(t, err)
+	if len(result.Conflicts) != 0 || gitLogRun(t, root, "rev-parse", "HEAD^{tree}") != gitLogRun(t, root, "rev-parse", base+"^{tree}") || gitLogRun(t, root, "rev-list", "--count", base+"..HEAD") != "6" {
+		t.Fatal(result)
+	}
+}
+
+func TestGitCommitActionsSecondConflict(t *testing.T) {
+	root := gitLogFixture(t)
+	ctx := t.Context()
+	s := New(root)
+	gitLogCommit(t, root, "Alice", "2024-01-01", "base", "shared")
+	gitLogRun(t, root, "switch", "-c", "topic")
+	first := gitLogCommit(t, root, "Alice", "2024-01-02", "first", "a")
+	second := gitLogCommit(t, root, "Alice", "2024-01-03", "second", "shared")
+	third := gitLogCommit(t, root, "Alice", "2024-01-04", "third", "b")
+	gitLogRun(t, root, "switch", "main")
+	head := gitLogCommit(t, root, "Alice", "2024-01-05", "ours", "shared")
+	pick := CommitSelection{Head: head, Branch: "main", Action: CommitCherryPick, Commits: []string{second, third, first}}
+	preview := previewCommitTest(t, s, pick)
+	for _, abort := range []bool{true, false} {
+		result, err := s.ApplyCommitAction(ctx, pick, preview.Token, "")
+		gitActionOK(t, err)
+		if !slices.Equal(result.Conflicts, []string{"shared"}) || gitLogRun(t, root, "rev-parse", "CHERRY_PICK_HEAD") != second || gitLogRun(t, root, "rev-parse", "HEAD^") != head || gitLogRun(t, root, "ls-files", "b") != "" {
+			t.Fatal(result)
+		}
+		if _, err = s.PreviewCommitAction(ctx, pick); err == nil {
+			t.Fatal("nested operation")
+		}
+		if abort {
+			gitActionOK(t, s.AbortOperation(ctx))
+			if gitLogRun(t, root, "rev-parse", "HEAD") != head || gitLogRun(t, root, "status", "--porcelain") != "" || gitLogRun(t, root, "show", "HEAD:shared") != "ours" {
+				t.Fatal("abort lost the original state")
+			}
+		} else {
+			gitActionOK(t, os.WriteFile(filepath.Join(root, "shared"), []byte("resolved\n"), 0600))
+			gitLogRun(t, root, "add", "shared")
+			gitActionOK(t, s.ContinueOperation(ctx))
+			if gitLogRun(t, root, "show", "HEAD:b") != "third" || gitLogRun(t, root, "show", "HEAD:shared") != "resolved" || gitLogRun(t, root, "rev-parse", "HEAD~3") != head || gitLogRun(t, root, "status", "--porcelain") != "" {
+				t.Fatal("continue lost the remaining commit")
+			}
+		}
+	}
+}
+
+func TestGitCommitActionsRejectUnsafeSet(t *testing.T) {
+	root := gitLogFixture(t)
+	ctx := t.Context()
+	s := New(root)
+	head := gitLogCommit(t, root, "Alice", "2024-01-01", "base", "file")
+	gitLogRun(t, root, "switch", "-c", "topic")
+	first := gitLogCommit(t, root, "Alice", "2024-01-02", "first", "a")
+	gitLogRun(t, root, "switch", "-c", "nested")
+	second := gitLogCommit(t, root, "Alice", "2024-01-03", "second", "b")
+	gitLogRun(t, root, "switch", "topic")
+	gitLogRun(t, root, "merge", "--no-ff", "nested", "-m", "merge")
+	merge := gitLogRun(t, root, "rev-parse", "HEAD")
+	gitLogRun(t, root, "switch", "main")
+	pick := CommitSelection{Head: head, Branch: "main", Action: CommitCherryPick, Commits: []string{first, second}}
+	preview := previewCommitTest(t, s, pick)
+	for _, batch := range [][]string{{first, merge}, {first, first}, {first, "--quit"}, {first, strings.Repeat("0", 40)}} {
+		bad := pick
+		bad.Commits = batch
+		if _, err := s.PreviewCommitAction(ctx, bad); err == nil {
+			t.Fatal("accepted", batch)
+		}
+	}
+	mixed := pick
+	mixed.Commit = first
+	if _, err := s.PreviewCommitAction(ctx, mixed); err == nil {
+		t.Fatal("accepted singular and plural")
+	}
+	mixed = pick
+	mixed.Action = CommitReset
+	if _, err := s.PreviewCommitAction(ctx, mixed); err == nil {
+		t.Fatal("accepted unrelated action")
+	}
+	gitActionOK(t, os.WriteFile(filepath.Join(root, "dirty"), []byte("untracked"), 0600))
+	if _, err := s.ApplyCommitAction(ctx, pick, preview.Token, ""); err == nil || gitLogRun(t, root, "rev-parse", "HEAD") != head {
+		t.Fatal("dirty apply", err)
+	}
+}
+
+func TestGitCommitActionsRevertSecondConflictAbort(t *testing.T) {
+	root := gitLogFixture(t)
+	ctx := t.Context()
+	s := New(root)
+	gitLogCommit(t, root, "Alice", "2024-01-01", "base", "shared")
+	first := gitLogCommit(t, root, "Alice", "2024-01-02", "first", "a")
+	second := gitLogCommit(t, root, "Alice", "2024-01-03", "second", "shared")
+	third := gitLogCommit(t, root, "Alice", "2024-01-04", "third", "b")
+	head := gitLogCommit(t, root, "Alice", "2024-01-05", "ours", "shared")
+	revert := CommitSelection{Head: head, Branch: "main", Action: CommitRevert, Commits: []string{first, third, second}}
+	preview := previewCommitTest(t, s, revert)
+	result, err := s.ApplyCommitAction(ctx, revert, preview.Token, "")
+	gitActionOK(t, err)
+	if !slices.Equal(result.Conflicts, []string{"shared"}) || gitLogRun(t, root, "rev-parse", "REVERT_HEAD") != second || gitLogRun(t, root, "rev-parse", "HEAD^") != head || gitLogRun(t, root, "ls-files", "b") != "" {
+		t.Fatal(result)
+	}
+	gitActionOK(t, s.AbortOperation(ctx))
+	if gitLogRun(t, root, "rev-parse", "HEAD") != head || gitLogRun(t, root, "status", "--porcelain") != "" || gitLogRun(t, root, "show", "HEAD:b") != "third" {
+		t.Fatal("revert abort did not restore original destination")
 	}
 }

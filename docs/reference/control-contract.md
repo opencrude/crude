@@ -148,6 +148,8 @@ workspace's Errand (a session rooted in the `errand` role): it installs and
 configures language servers for the user and may write the `lsp.*` paths and
 `terminal.environment` at workspace scope only. Application scope and
 `lsp.ask_errand` (whether Crude wakes Errand) stay human-only for Errand too.
+Agents can read `agents.errand_quiet` and `agents.errand_project_offers` with
+`settings.get`. Only a person can change or reset these two choices.
 `lsp.recheck` (domain, execute) is Problems Refresh: the running servers are
 asked for fresh results and only failed servers restart. `lsp.restart` (domain,
 execute) restarts one exact server from the `diagnostics.workspace` lsp view, or

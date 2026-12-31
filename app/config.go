@@ -31,6 +31,7 @@ type FileConfig struct {
 	UI              *setting.UI                 `json:"ui,omitempty"`
 	Memory          *setting.Memory             `json:"memory,omitempty"`
 	Safety          *setting.Safety             `json:"safety,omitempty"`
+	History         setting.History             `json:"history,omitzero"`
 	LocalHistory    *setting.LocalHistory       `json:"local_history,omitempty"`
 	Git             *setting.Git                `json:"git,omitempty"`
 	Terminal        *setting.Terminal           `json:"terminal,omitempty"`
@@ -241,6 +242,7 @@ func cloneAccounts(accounts map[string]provider.Account) map[string]provider.Acc
 // FileConfigToAppSettings converts the file config into app settings with defaults filled in.
 func FileConfigToAppSettings(fc FileConfig) setting.App {
 	s := setting.App{
+		History:  fc.History.Clone(),
 		Accounts: cloneAccounts(fc.Accounts),
 	}
 	if fc.Onboarding != nil {
@@ -328,6 +330,7 @@ func ApplyAppSettingsToFileConfig(fc *FileConfig, s setting.App) {
 	fc.UI = &ui
 	fc.Memory = &memorySettings
 	fc.Safety = &safetySettings
+	fc.History = s.History.Clone()
 	fc.LocalHistory = &historySettings
 	gitSettings := s.Git
 	gitSettings.Excluded = nil
@@ -353,8 +356,8 @@ func ApplyAppSettingsToFileConfig(fc *FileConfig, s setting.App) {
 	}
 	if len(s.Agents.Categories) > 0 || s.Agents.ActiveProfile != "" ||
 		s.Agents.MaxConcurrent > 0 || s.Agents.Shell != "" || s.Agents.MaxWaitMinutes > 0 || s.Agents.WorkMessages != "" ||
-		s.Agents.Suggestions != (setting.Suggestion{}) ||
-		fc.Agents != nil && (fc.Agents.Shell != "" || fc.Agents.MaxWaitMinutes > 0 || fc.Agents.WorkMessages != "" || fc.Agents.Suggestions != (setting.Suggestion{})) {
+		s.Agents.ErrandQuiet != nil || s.Agents.ErrandProjectOffers != nil || s.Agents.Suggestions != (setting.Suggestion{}) ||
+		fc.Agents != nil && (fc.Agents.ErrandQuiet != nil || fc.Agents.ErrandProjectOffers != nil || fc.Agents.Shell != "" || fc.Agents.MaxWaitMinutes > 0 || fc.Agents.WorkMessages != "" || fc.Agents.Suggestions != (setting.Suggestion{})) {
 		agents := session.DefaultAgentsConfig()
 		if fc.Agents != nil {
 			agents = session.CloneAgentsConfig(*fc.Agents)

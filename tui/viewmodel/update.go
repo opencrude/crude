@@ -345,9 +345,6 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if handled, cmd := m.handleEditorRecoveryBrowserMessage(msg); handled {
 		return m, cmd
 	}
-	if handled, cmd := m.handleHistoryImportMessage(msg); handled {
-		return m, cmd
-	}
 	if handled, cmd := m.handleWorkspaceSwitchInput(msg); handled {
 		return m, cmd
 	}
@@ -535,6 +532,21 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case perfSnapshotMsg:
 		m.applyPerfSnapshot(msg)
+		return m, nil
+	case foreignSessionsMsg:
+		m.applyForeignSessions(msg)
+		return m, nil
+	case menuModelsMsg:
+		m.applyMenuModels(msg)
+		return m, nil
+	case ownProgramMsg:
+		m.applyOwnProgram(msg)
+		return m, nil
+	case shellport.ErrandPolicyChangedMsg:
+		if msg.Owner == m.ws {
+			m.applySuggestionSettings(m.ws.LoadAppSettings().Prediction)
+			m.forceFrame()
+		}
 		return m, nil
 	case shellport.SettingsChangedMsg:
 		m.syncHeaderUsage()
@@ -760,8 +772,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case connectionpopover.ActionMsg:
 		return m, m.handleConnectionHealthAction(msg)
-	case headerModelsMsg:
-		m.applyHeaderModels(msg)
+	case persistentModelsMsg:
+		m.applyPersistentModels(msg)
 		return m, nil
 	case agentChoiceMsg:
 		m.applyAgentChoice(msg)
@@ -1293,7 +1305,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	m.tickAgentPrompts(now)
 	m.tickSessionDecision()
 	m.closeFinishedStopPrompt()
-	errandCmd := m.workspaceErrandTick(now)
+	errandCmd := tea.Batch(m.workspaceErrandTick(now), m.foreignSessionsTick(now))
 	activityCmd := m.workspaceActivityCmd(now)
 	var launcherCmd tea.Cmd
 	if m.capabilityObservationVisible() {

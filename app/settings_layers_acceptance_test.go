@@ -114,3 +114,75 @@ func TestSettingsLayerIsolationRealCoreSaveAndRestart(t *testing.T) {
 		t.Fatal("unrelated preference save pinned an inherited role")
 	}
 }
+
+func TestErrandPolicyTwoShellsAndRestart(t *testing.T) {
+	defer setTestHome(t, t.TempDir())()
+	root := t.TempDir()
+	ctx := t.Context()
+	start := func() (*core.Runtime, *coreclient.WorkspaceView, *coreclient.WorkspaceView) {
+		application, err := New(Opts{FC: LoadFileConfig()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		runtime, err := core.New(func(root string) (*workspace.Workspace, error) { return application.newWorkspace(root, &appLogger{}) }, filepath.Join(t.TempDir(), "receipts.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		open := func(name string) *coreclient.WorkspaceView {
+			server, wire := net.Pipe()
+			go func() { _ = core.ServeConnection(ctx, runtime, server) }()
+			client, err := coreclient.Dial(ctx, coreclient.SingleCarrier(wire), name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out coreprotocol.AttachResult
+			if err = client.Call(ctx, "", coreprotocol.Attach, &coreprotocol.AttachRequest{Root: root}, &out); err != nil {
+				t.Fatal(err)
+			}
+			return &coreclient.WorkspaceView{Client: client, ID: out.WorkspaceID}
+		}
+		return runtime, open("quiet-a"), open("quiet-b")
+	}
+	runtime, a, b := start()
+	defer func() { _ = a.Client.Close(); _ = b.Client.Close(); _ = runtime.Close() }()
+	policy := func(v *coreclient.WorkspaceView) setting.ErrandPolicy {
+		s, err := v.FetchSettings(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.ErrandPolicy
+	}
+	if p := policy(b); p.Quiet || p.Generation == 0 || !p.ProjectOffers {
+		t.Fatal(p)
+	}
+	edit := setting.Edit{Path: []string{"agents", "errand_quiet"}, After: json.RawMessage("true")}
+	if err := a.Client.Call(ctx, a.ID, coreprotocol.ApplicationPreferencesSave, &coreprotocol.ApplicationPreferencesRequest{Edits: []setting.Edit{edit}, ProxyURL: coreprotocol.SecretString{Keep: true}}, &coreprotocol.ApplicationPreferencesResult{}); err != nil {
+		t.Fatal(err)
+	}
+	if p := policy(b); !p.Quiet || p != policy(a) {
+		t.Fatal(p)
+	}
+	save := func(value json.RawMessage) {
+		edit.After = value
+		if err := b.Client.Call(ctx, b.ID, coreprotocol.WorkspaceOverridesSet, &coreprotocol.WorkspacePreferencesRequest{Edits: []setting.Edit{edit}}, &coreprotocol.WorkspacePreferencesResult{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(json.RawMessage("false"))
+	if p := policy(a); p.Quiet || p != policy(b) {
+		t.Fatal(p)
+	}
+	_ = a.Client.Close()
+	_ = b.Client.Close()
+	if err := runtime.Close(); err != nil {
+		t.Fatal(err)
+	}
+	runtime, a, b = start()
+	if p := policy(a); p.Quiet || p != policy(b) {
+		t.Fatal(p)
+	}
+	save(nil)
+	if p := policy(a); !p.Quiet || p != policy(b) {
+		t.Fatal(p)
+	}
+}

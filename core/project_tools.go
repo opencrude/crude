@@ -33,6 +33,15 @@ func (a *actor) prepareProjectTools(request coreprotocol.Request) (func(context.
 			return rpccall.FaultOf(request, "invalid_request", err)
 		}, true
 	}
+	if request.Method == coreprotocol.ProjectToolsReview && !review.Selection.Explicit {
+		policy := a.ws.ErrandPolicy()
+		if !policy.AllowsProjectOffer(review.Selection.ErrandGeneration) {
+			return func(context.Context) coreprotocol.Response {
+				return rpccall.Respond(request, coreprotocol.ProjectToolsReviewResult{})
+			}, true
+		}
+		review.Selection.ErrandGeneration = policy.Generation
+	}
 	return func(ctx context.Context) coreprotocol.Response {
 		if service == nil {
 			return rpccall.FaultOf(request, "setup_unavailable", usertext.InputError("Code intelligence setup is unavailable. Reopen the folder and try again."))

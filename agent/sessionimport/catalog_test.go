@@ -175,7 +175,7 @@ func TestAnUnknownFormatIsReported(t *testing.T) {
 
 // writePiSessions writes n small Pi sessions with distinct times, and some
 // with equal times, so that paging must order them by more than the time.
-func writePiSessions(t *testing.T, home string, n int) {
+func writePiSessions(t testing.TB, home string, n int) {
 	t.Helper()
 	dir := filepath.Join(home, ".pi", "agent", "sessions", "--work--")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

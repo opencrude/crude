@@ -23,9 +23,9 @@ func (s *Screen) hasChat() bool { return s.chat().ID != "" }
 
 // syncCards writes the two cards and reports a change.
 func (s *Screen) syncCards() bool {
-	text := CardText{Icon: ui.ActionIcon{Text: "+", Nerd: ui.AgentIcon.Nerd}.ForFont(s.tokens.NerdFont()), Title: "New session", Detail: "Start a chat with an agent"}
+	text := CardText{Icon: ui.ActionIcon{Text: "+", Nerd: ui.AgentIcon.Nerd}.ForFont(s.tokens.NerdFont()), Title: "New agent", Detail: "Start a chat with an agent"}
 	if s.starting {
-		text = CardText{Icon: ui.ActivityDot(s.frame), Title: "Starting session", Detail: "The chat opens when it is ready"}
+		text = CardText{Icon: ui.ActivityDot(s.frame), Title: "Starting agent", Detail: "The chat opens when it is ready"}
 	}
 	changed := s.newSession.Show(text, nil)
 	chat := s.chat()

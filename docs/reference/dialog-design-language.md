@@ -37,8 +37,11 @@ Every window, dialog, menu, dropdown, hover box and phone sheet has the one fill
 `ColorPopupBg`. It is a little lighter than the page, as in the JetBrains IDEs,
 and a thin line on its rim (`PaintEdge`) shows
 where it ends in every theme. No part of a window paints another fill below its
-rows, because a different gray reads as a different program. A preview of a file
-is the exception: it has the page fill of an editor.
+rows, because a different gray reads as a different program. This is true for all
+that a window can hold: a panel, a chat, a terminal, an editor or the preview of a
+file. They paint on `ColorBg` wherever they stand, and the window turns that fill
+into its own at one place, `standOnWindow` in `tui/ui/component_widget.go`. On a
+phone a window is a page and keeps the fill of one.
 
 Small surfaces without a border on top of a page have the same fill: a notice
 bar, a drag label, the note about what a guest reads, and a text box or the pen

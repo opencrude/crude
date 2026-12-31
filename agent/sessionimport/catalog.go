@@ -14,6 +14,13 @@ import (
 // for the entries of a page; reading them costs a read of the session's
 // first records.
 type Entry struct {
+	// Store identifies a reader and root. Home is the root on the core.
+	Store     string    `json:"store,omitempty"`
+	Home      string    `json:"home,omitempty"`
+	AccountID string    `json:"account_id,omitempty"`
+	Modified  time.Time `json:"modified,omitzero"`
+	Imported  string    `json:"imported,omitempty"`
+	Programs  []Program `json:"programs,omitempty"`
 	Source    string    `json:"source"`
 	ID        string    `json:"id"`
 	Title     string    `json:"title,omitempty"`
@@ -31,6 +38,8 @@ type Entry struct {
 // Problem is a session or a store that a source could not read. A listing
 // reports it instead of leaving the session out without a word.
 type Problem struct {
+	// Kind is missing, unreadable, busy, unknown_format or too_large. Text carries diagnostic detail.
+	Kind   string `json:"kind,omitempty"`
 	Source string `json:"source"`
 	Path   string `json:"path"`
 	Text   string `json:"text"`
@@ -62,8 +71,11 @@ type Page struct {
 
 // Catalog lists and reads the sessions of all sources.
 type Catalog struct {
-	Env     Environment
-	Sources []Source
+	// ExtraRoots are literal reader directories, never program bindings.
+	ExtraRoots map[string][]string
+	Accounts   []AccountHome
+	Env        Environment
+	Sources    []Source
 }
 
 // NewCatalog returns a catalog of every source in sources.json.

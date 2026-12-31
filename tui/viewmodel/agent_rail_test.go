@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/agent/provider"
+	"crude/agent/session"
 	"crude/tui/rendering"
 	"crude/tui/screens/agentrail"
 	"crude/tui/screens/workspacehub"
@@ -62,7 +64,7 @@ func TestAgentRailNeedsAccountsAndRoom(t *testing.T) {
 func TestNewAgentAsksForAnAccount(t *testing.T) {
 	app := railApp(t)
 	app.registerOverlayHandlers()
-	if _, ok := app.chooseAgentAccount(newAgentRequest{role: "errand", first: "hello"}); ok {
+	if _, ok := app.chooseAgentAccount(newAgentRequest{lead: sessionLead{role: "crafter"}, first: "hello"}); ok {
 		t.Fatal("a named role asks for an account")
 	}
 	if _, ok := app.chooseAgentAccount(newAgentRequest{first: "hello"}); !ok || !app.overlayHost.IsOpen(ui.OverlayContextMenu) {
@@ -125,7 +127,7 @@ func TestTerminalGutterMovesTheRightEdge(t *testing.T) {
 func TestNewTabMenuStartsEveryKindOfTab(t *testing.T) {
 	app := railApp(t)
 	labels := menuLabels(app.newTabMenu(app.Win.ActiveGroup()))
-	for _, want := range []string{"New agent", "New incognito agent", "New agent with", "Restore agent", "Claude", "Router", "New terminal", "New file", "Open file…"} {
+	for _, want := range []string{"New agent", "New incognito agent", "New agent with", "Restore agent", "New terminal", "New file", "Open file…"} {
 		if !strings.Contains(labels, want) {
 			t.Errorf("no %q in %s", want, labels)
 		}
@@ -202,30 +204,20 @@ func TestPlansMoveFromTheStarToTheRail(t *testing.T) {
 	}
 }
 
-// "New agent with" offers the accounts and agent programs too, not only roles.
-func TestNewAgentWithListsAccounts(t *testing.T) {
-	app := railApp(t)
-	menu := app.newAgentWithMenu(0)
-	menu.Prepare(menu)
-	if labels := menuLabels(menu); !strings.Contains(labels, "Main Agent") || !strings.Contains(labels, "Claude") || !strings.Contains(labels, "Router") {
-		t.Fatalf("the menu has %s", labels)
-	}
-}
-
-// Every list of agents says what works behind a name: the model of a role and
-// the account that it is on, and the model of each account.
-func TestAgentListsNameTheModel(t *testing.T) {
-	main := setting.Category{AccountID: "router", Model: "gpt-main"}
+// Every list of agents says what each one runs on: its account and its model.
+func TestAgentListsNameAccountAndModel(t *testing.T) {
 	agents := setting.Agents{
-		Categories:    map[string]setting.Category{"default": main, "researcher": {}, "crafter": {AccountID: "claude", Model: "opus"}},
+		Categories:    map[string]setting.Category{"default": {AccountID: "router", Model: "gpt-main"}, "researcher": {}, "crafter": {AccountID: "claude", Model: "opus"}, "errand": {AccountID: "claude", Model: session.AgentDefaultModel}},
 		AgentProfiles: map[string]setting.AgentProfile{"docs": {Category: "researcher"}},
 	}
 	accounts := map[string]provider.Account{
 		"router": {ID: "router", ProviderID: "openrouter", Label: "Router"}, "second": {ID: "second", ProviderID: "openrouter", Label: "Second"},
 		"claude": {ID: "claude", ProviderID: "acp", Label: "Claude", Connection: provider.Template{APIStandard: provider.AgentProtocolID}},
 	}
-	for id, want := range map[string]string{"default": "gpt-main · Router", "researcher": "gpt-main · Router", "crafter": "opus · Claude", "profile/docs": "gpt-main · Router"} {
-		if got := roleFacts(agents, accounts, id); got != want {
+	for id, want := range map[string]string{"default": "Router · gpt-main", "researcher": "Router · gpt-main", "crafter": "Claude · opus", "errand": "Claude", "profile/docs": "Router · gpt-main"} {
+		var lead sessionLead
+		lead.account, lead.model = roleModel(agents, id)
+		if got := leadFacts(accounts, lead); got != want {
 			t.Errorf("%s shows %q, want %q", id, got, want)
 		}
 	}
@@ -239,30 +231,153 @@ func TestAgentListsNameTheModel(t *testing.T) {
 	}
 }
 
-// The start page offers the accounts and agent programs as well. The one that a
-// person picks leads the session, until its account is removed.
-func TestStartPageOffersEveryAgent(t *testing.T) {
+// level opens the next level of a menu row, as its arrow does.
+func level(t *testing.T, item ui.ContextMenuItem) *ui.ContextMenuState {
+	t.Helper()
+	if item.Submenu == nil {
+		t.Fatalf("%q has no next level", item.Label)
+	}
+	if item.Submenu.Prepare != nil {
+		item.Submenu.Prepare(item.Submenu)
+	}
+	return item.Submenu
+}
+
+// An agent opens its accounts and ACP programs, and each of these its models. A
+// click on the agent takes it as it is. The choice is marked at every level, and
+// Settings keep theirs.
+func TestAnAgentOpensItsAccountsAndTheseTheirModels(t *testing.T) {
 	app := railApp(t)
-	app.openLauncher()
-	menu := app.launcherLeadMenu()
-	menu.Prepare(menu)
-	labels := menuLabels(menu)
-	for _, want := range []string{"Main Agent", "Claude", "Router"} {
-		if !strings.Contains(labels, want) {
-			t.Fatalf("the start page offers %s, without %s", labels, want)
+	app.agents.models = map[string][]setting.ModelEntry{"router": {{ID: "beta", Name: "Beta"}, {ID: "alpha", Name: "Alpha"}}}
+	var picked sessionLead
+	current := sessionLead{}
+	menu := func() []ui.ContextMenuItem {
+		return app.leadRows(&current, func(lead sessionLead) func() { return func() { picked = lead } })
+	}
+	list := &ui.ContextMenuState{Sections: []ui.ContextMenuSection{{Items: menu()}}}
+	if labels := menuLabels(list); strings.Contains(labels, "Claude") || strings.Contains(labels, "Router") || strings.Contains(labels, "Errand") {
+		t.Fatalf("the first level has %s", labels)
+	}
+	crafter := menuItem(t, list, "Crafter")
+	crafter.Action()
+	if picked != (sessionLead{role: "crafter", name: "Crafter"}) {
+		t.Fatalf("a click took %+v", picked)
+	}
+	accounts := level(t, crafter)
+	if labels := menuLabels(accounts); labels != "[Crafter on] Router Claude" {
+		t.Fatalf("the second level has %s", labels)
+	}
+	if labels := menuLabels(level(t, menuItem(t, accounts, "Claude"))); !strings.HasPrefix(labels, "[Claude] Its own model") {
+		t.Fatalf("the models of a program are %s", labels)
+	}
+	models := level(t, menuItem(t, accounts, "Router"))
+	if labels := menuLabels(models); strings.Contains(labels, "Its own model") || !strings.Contains(labels, "Enter model ID…") {
+		t.Fatalf("the models of an account are %s", labels)
+	}
+	menuItem(t, models, "Beta").Action()
+	if picked != (sessionLead{role: "crafter", name: "Crafter", account: "router", model: "beta"}) {
+		t.Fatalf("the model took %+v", picked)
+	}
+	current = picked
+	list.Sections[0].Items = menu()
+	crafter = menuItem(t, list, "Crafter")
+	if !crafter.Checked || crafter.Detail != "Router · beta" || menuItem(t, list, "Main Agent").Checked {
+		t.Fatalf("the row of the choice is %+v", crafter)
+	}
+	accounts = level(t, crafter)
+	router := menuItem(t, accounts, "Router")
+	if !router.Checked || router.Detail != "beta" || !menuItem(t, level(t, router), "Beta").Checked {
+		t.Fatalf("the account of the choice is %+v", router)
+	}
+	if saved := app.ws.LoadAppSettings().Agents.Categories["crafter"]; saved.Model == "beta" {
+		t.Fatal("the choice changed the settings")
+	}
+}
+
+// The models of an account come when a person opens them. The last answer shows
+// until then, and the search and the open level stay when the new one arrives.
+func TestModelsArriveInTheOpenLevel(t *testing.T) {
+	app := railApp(t)
+	app.registerOverlayHandlers()
+	app.Update(tea.WindowSizeMsg{Width: 150, Height: 40})
+	menu := app.modelsMenu("router", "", false, func(string) func() { return func() {} })
+	runAppCommand(t, app, app.openMenuFor(ui.Rect{X: 10, Y: 3, W: 1, H: 1}, menu))
+	_ = app.View()
+	if labels := menuLabels(menu); !strings.Contains(labels, "Loading models…") && !strings.Contains(labels, "Cannot load") {
+		t.Fatalf("the level at rest has %s", labels)
+	}
+	fill := func(models []setting.ModelEntry, _ ...ui.ContextMenuItem) {
+		menu.Sections[0].Items = nil
+		for _, model := range models {
+			menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: model.ID})
 		}
 	}
-	menuItem(t, menu, "Claude").Action()
-	if place := app.launcherPlace(); place.Account != "claude" || place.Lead != "Claude" || place.Role != "" {
+	app.applyMenuModels(menuModelsMsg{owner: app.ws, account: "router", menu: menu, fill: fill, models: []setting.ModelEntry{{ID: "fresh"}}})
+	if text := ansi.Strip(app.View().RenderContent()); !strings.Contains(text, "fresh") {
+		t.Fatalf("the open level does not show the new models:\n%s", text)
+	}
+	if len(app.agents.models["router"]) != 1 {
+		t.Fatal("the next menu has to load the models again")
+	}
+	app.applyMenuModels(menuModelsMsg{owner: app.ws, account: "router", menu: menu, fill: fill, err: errors.New("offline")})
+	if len(menu.Sections[0].Items) != 1 {
+		t.Fatal("an error took the known models away")
+	}
+}
+
+// The start page keeps the agent, the account and the model of a person until
+// the account is removed.
+func TestStartPageKeepsTheChosenAgent(t *testing.T) {
+	app := railApp(t)
+	app.openLauncher()
+	app.agents.models = map[string][]setting.ModelEntry{"router": {{ID: "beta", Name: "Beta"}}}
+	menu := app.launcherLeadMenu()
+	menu.Prepare(menu)
+	menuItem(t, level(t, menuItem(t, level(t, menuItem(t, menu, "Crafter")), "Router")), "Beta").Action()
+	if place := app.launcherPlace(); place.Lead != "Crafter" || place.Model != "Router · beta" {
 		t.Fatalf("the prompt names %+v", place)
 	}
 	menu.Prepare(menu)
-	if !menuItem(t, menu, "Claude").Checked || menuItem(t, menu, "Main Agent").Checked {
+	if !menuItem(t, menu, "Crafter").Checked || menuItem(t, menu, "Main Agent").Checked {
 		t.Fatal("the menu does not mark the agent that leads")
 	}
-	app.activity.agents.accounts = nil
-	if place := app.launcherPlace(); place.Account != "" || place.Lead != "" {
+	app.launcher.lead.account = "gone"
+	if place := app.launcherPlace(); place.Lead != "Crafter" || strings.Contains(place.Model, "beta") {
 		t.Fatalf("a removed account still leads: %+v", place)
+	}
+}
+
+// A normal account is on the rail only for its usage, and a click on it starts
+// nothing. A program starts an agent and lists its older sessions.
+func TestRailHasProgramsAndPlans(t *testing.T) {
+	app := railApp(t)
+	app.registerOverlayHandlers()
+	app.Update(tea.WindowSizeMsg{Width: 150, Height: 40})
+	_ = app.View()
+	if agents := app.activity.rail.AgentsAt(ui.RailStride); agents != nil {
+		t.Fatalf("an account without usage is on the rail: %+v", agents)
+	}
+	if labels := menuLabels(app.agentRailMenu(0)); !strings.Contains(labels, "New agent New incognito agent Older sessions") {
+		t.Fatalf("the menu of a program has %s", labels)
+	}
+	usage := &usageAccount{id: "router", name: "Router", supported: true}
+	app.errand.usage.accounts = []*usageAccount{usage}
+	app.showHeaderUsage(usage, accounting.PlanUsage{ReadAt: time.Now(), Windows: []accounting.PlanWindow{{Minutes: 300, UsedPercent: 18}}}, false)
+	_ = app.View()
+	r, ok := app.screenRectOf(ui.NewID(agentrail.ScreenID, "router"))
+	if !ok {
+		t.Fatal("an account with usage is not on the rail")
+	}
+	for _, msg := range []tea.Msg{tea.MouseClickMsg{X: r.X + 2, Y: r.Y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: r.X + 2, Y: r.Y, Button: tea.MouseLeft}} {
+		_, command := app.Update(msg)
+		runAppCommand(t, app, command)
+	}
+	st, _, _ := app.contextMenuLevel(0)
+	if app.sessions.lifecyclePending || st == nil || !app.overlayHost.IsOpen(ui.OverlayContextMenu) {
+		t.Fatal("the click did not open the usage")
+	}
+	if labels := menuLabels(st); strings.Contains(labels, "New agent") || !strings.Contains(labels, "5-hour") || !strings.Contains(labels, "Account settings") {
+		t.Fatalf("the menu of an account has %s", labels)
 	}
 }
 

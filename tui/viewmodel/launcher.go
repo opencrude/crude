@@ -3,7 +3,6 @@ package viewmodel
 import (
 	"context"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"crude/workspace/projectstore"
@@ -12,7 +11,6 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/core/shellport"
-	"crude/tui/screens/agentrail"
 	filepickerscreen "crude/tui/screens/filepicker"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/launcher"
@@ -62,7 +60,7 @@ func (m *App) handleLauncherActivate(msg launcher.ActivateMsg) tea.Cmd {
 		m.openFolderPicker()
 		return nil
 	case launcher.ItemNewSession:
-		return m.startNewAgent(newAgentRequest{role: msg.Role, account: msg.Account, first: msg.Prompt})
+		return m.startNewAgent(newAgentRequest{lead: m.launcher.lead, first: msg.Prompt})
 	case launcher.ItemContinue:
 		return m.activateAgentRow(msg.Chat, m.openPreviousAgent)
 	case launcher.ItemWorkspace:
@@ -101,45 +99,34 @@ func (m *App) handleLauncherCommand(msg launcher.CommandMsg) tea.Cmd {
 	return nil
 }
 
-// launcherLeadMenu lists the agents that can lead a session from the start page.
+// launcherLeadMenu chooses the agent that leads a session from the start page.
 func (m *App) launcherLeadMenu() *ui.ContextMenuState {
 	screen := m.launcher.screen
-	return &ui.ContextMenuState{Title: "Who leads", SearchPlaceholder: "Find an agent or an account", Prepare: func(menu *ui.ContextMenuState) {
-		menu.Sections = m.leadSections(func(lead sessionLead) func() {
+	return &ui.ContextMenuState{Title: "Agent", SearchPlaceholder: "Search agents", Prepare: func(menu *ui.ContextMenuState) {
+		menu.Sections = []ui.ContextMenuSection{{Searchable: true, Items: m.leadRows(&m.launcher.lead, func(lead sessionLead) func() {
 			return func() {
 				if m.launcher.screen == screen {
 					m.launcher.lead = lead
 					m.rootHost.MarkLayout()
 				}
 			}
-		})
-		current := "agent-role/" + firstNonempty(m.launcher.lead.role, "default")
-		if m.launcher.lead.account != "" {
-			current = "agent-account/" + m.launcher.lead.account
-		}
-		for _, section := range menu.Sections {
-			for i := range section.Items {
-				section.Items[i].Checked = section.Items[i].ID == current
-			}
-		}
+		})}}
 	}}
 }
 
 // launcherPlace is what the prompt of the start page says about the workspace
 // and the agent that leads the session.
 func (m *App) launcherPlace() launcher.Place {
-	m.syncAgentRail()
-	lead, agents := &m.launcher.lead, m.activity.agents
-	account := slices.IndexFunc(agents.accounts, func(agent agentrail.Agent) bool { return agent.ID == lead.account })
-	if lead.account != "" && account < 0 {
-		*lead = sessionLead{} // the account is gone
+	m.syncAgentRail() // it reads the settings of the agents after a change
+	lead, accounts := &m.launcher.lead, m.ws.AllAccounts()
+	if _, known := accounts[lead.account]; lead.account != "" && !known {
+		lead.account, lead.model = "", "" // the account is gone
 	}
-	place := launcher.Place{Role: lead.role, Account: lead.account, Lead: lead.name}
-	if lead.account != "" {
-		place.Model = agents.accounts[account].Model
-	} else {
-		place.Model = roleFacts(agents.agents, nil, firstNonempty(lead.role, "default"))
+	used := *lead
+	if used.account == "" {
+		used.account, used.model = roleModel(m.activity.agents.agents, firstNonempty(lead.role, "default"))
 	}
+	place := launcher.Place{Lead: lead.name, Model: leadFacts(accounts, used)}
 	if m.git.panel != nil {
 		snapshot := m.git.panel.Snapshot()
 		place.Branch = snapshot.Branch
@@ -253,6 +240,7 @@ func (m *App) refreshLauncherAsync(cwd string) {
 		return
 	}
 	files, remote := m.ws.(shellport.ClientFiles)
+	history, others := m.ws.(shellport.HistoryIndex)
 	// The first inventory can include thousands of saved folders. Give it
 	// the same budget as the detached startup chooser, not every refresh.
 	budget := 10 * time.Second
@@ -269,6 +257,9 @@ func (m *App) refreshLauncherAsync(cwd string) {
 			infos, err = files.ListSavedWorkspaces(ctx)
 		} else {
 			infos, err = projectstore.List(ctx)
+		}
+		if others && err == nil {
+			infos = withForeignFolders(ctx, history, infos)
 		}
 		if m.launcher.loadGen.Load() != gen {
 			return nil

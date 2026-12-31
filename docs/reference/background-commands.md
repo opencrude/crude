@@ -127,7 +127,8 @@ files and does not launch agent commands.
   console. Stdout/stderr is visible only through the captured tool/job result.
 - `commandrun.RunOwnedCommand` is the non-shell invocation primitive for a caller
   that owns a specific installation process. It requires an absolute program
-  and working directory, explicit environment and bounded output. Cancellation
+  and working directory, explicit environment and bounded output. Optional
+  literal input uses stdin, not a shell or the terminal. Cancellation
   stops the retained tree and joins its leader. If an escaped process retains
   an output pipe, the result is uncertain even when the leader exits with an
   error. Failure to stop the retained tree is also uncertain. The caller must

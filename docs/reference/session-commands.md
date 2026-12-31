@@ -551,33 +551,29 @@ state the agent's turn is in.
 
 ## Import (`/import`)
 
-- `/import` opens Import Agent Sessions. It lists the sessions that Claude
-  Code, Codex, Cursor, Gemini CLI, OpenCode, Kimi Code, Droid and Pi keep on
-  the computer of the Crude core, newest first, read from their own files
-  with the pinned AgentsView readers. It starts no agent and changes none of
-  their files. A listing or preview runs until it is done or the window
-  closes, and the preview shows the whole session.
-- The list shows this folder's sessions; All folders shows the others, More
-  shows the next page, and Enter in the search box searches titles, folders
-  and agent names. A source that Crude could not read is named under the
-  list with the reason.
-- Preview reads one session whole and shows every message, attachment with
-  its size, tool call and result, what Crude could not read, and the source
-  files. Import is on only after a preview, and it saves the previewed
-  session, the one that the preview shows, as a new Crude session. If the
-  source changed after the preview, nothing is saved.
-- A session that is already in Crude says so: Open opens it, and Import
-  again saves another copy. Saved sessions show "from" and the agent's name
-  in the session list, and the list finds them by that name.
-- Continue in (the agent) is a separate choice. It saves the session and
-  binds it to the agent program of an account, so the next message goes on
-  in that agent. That agent can then change its own files. It is offered for
-  a session of this folder when an agent program account runs that agent.
-- Ask an agent program lists the sessions that an agent program account
-  keeps (ACP `session/list`) and continues the chosen one in that program,
-  for agents whose files Crude does not read. See
-  [ACP](acp.md#history-import).
-- The core methods are `settings.history.page` (the list),
-  `settings.history.read` (the preview), `session.new` with `history` (the
-  import), `settings.account.agent_sessions` and `session.new` with
-  `agent_session` (Ask an agent program).
+- `/import` opens **Restore agent**, the list of the earlier agents. The
+  sessions that Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Kimi Code,
+  Droid and Pi keep for this folder stand there among the saved chats of
+  Crude, the one used last first. The logo says whose session it is. The same
+  rows are in **Previous agents**, on the start page, in the search of the
+  + menu and in the pane list.
+- A click or Enter opens the session as a normal chat. Crude reads its newest
+  state, saves it as a chat and opens that chat. The files of the other agent
+  stay as they are. A session that is already in Crude opens its chat, so there
+  is never a second row for it.
+- The rows come from an index on the computer of the Crude core. It shows at
+  once and reads only what changed. While a person works, Crude looks for
+  changes every 45 seconds.
+- The account menu of such a chat has **Go on where it came from**: the next
+  message goes on in the other agent's own session, which Crude then runs.
+  Every other account of the menu goes on in Crude with the whole chat. The
+  choice can change between two messages.
+- The menu of a program's logo at the right edge has **Older sessions**: the
+  sessions of that program for this folder. A program whose files Crude cannot
+  read starts and lists them itself (ACP `session/list`). **Restore agent**
+  has these programs below its list. See [ACP](acp.md#history-import).
+- The start page lists up to five folders where only other agents worked in the
+  last month. Such a folder opens like any workspace.
+- **Settings, General, Sessions of other agents** switches the rows off, hides
+  an agent or adds a folder. See
+  [settings](settings.md#sessions-of-other-programs).

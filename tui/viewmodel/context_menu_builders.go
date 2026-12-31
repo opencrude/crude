@@ -1,7 +1,9 @@
 package viewmodel
 
 import (
+	"crude/agent/sessionimport"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -10,6 +12,7 @@ import (
 	"crude/tui/screens/panelchrome"
 	"crude/types/conversation"
 	"crude/types/setting"
+	"crude/workspace/projectstore"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -258,6 +261,9 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		}
 	}
 	history = append(history, group(ui.CompareIcon, "Compare", compare))
+	if path := ed.FilePath(); path != "" {
+		history = append(history, m.openInTerminalItem(path, false))
+	}
 	st.Sections = append(st.Sections, ui.ContextMenuSection{Items: history})
 	return st
 }
@@ -442,6 +448,9 @@ func (m *App) workspaceResourceMenu(entry launcher.WorkspaceEntry) *ui.ContextMe
 		m.openInTerminalItem(entry.Path, true),
 	)
 	st.Title = entry.Name
+	if slices.ContainsFunc(m.workspaces.infos, func(info projectstore.Info) bool { return info.ProjectDir == entry.Path && info.ID == "" }) {
+		return st // only other agents worked there, and Crude has nothing to delete
+	}
 	m.addWorkspaceResources(st, entry)
 	st.Sections = append(st.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
 		{Label: "Delete workspace…", Mark: m.menuMark(ui.TrashIcon), Danger: true, Disabled: m.workspaceRootMatches(entry.Path), Action: func() {
@@ -466,6 +475,9 @@ func (m *App) agentItemMenu(item ui.ListItem, hit bool) *ui.ContextMenuState {
 	}
 	if hit && strings.HasPrefix(item.ID, sidebarItemPreviousPrefix) {
 		return m.previousAgentMenu(item)
+	}
+	if entry, ok := item.Payload.(sessionimport.Entry); hit && ok {
+		return m.foreignSessionMenu(item, entry)
 	}
 	agentID := ""
 	if hit && strings.HasPrefix(item.ID, "agent:") {
@@ -845,8 +857,11 @@ func (m *App) tabContextMenu(tab window.Tab) *ui.ContextMenuState {
 					m.returnToEditor(view.source)
 				}
 			}},
-			{Label: "Copy path", Mark: m.menuMark(ui.CopyIcon), Disabled: path == "", Action: func() { m.copyToClipboard(path) }},
 		}})
+		if path != "" {
+			section := &st.Sections[len(st.Sections)-1]
+			section.Items = append(section.Items, m.placeItems(path, false)...)
+		}
 	}
 	// Resource callbacks use the same exact owner fence as pane operations.
 	for si := range st.Sections {

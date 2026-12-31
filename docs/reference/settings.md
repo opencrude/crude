@@ -355,6 +355,22 @@ is on by default. Esc in an empty composer and **Stop agent** ask before
 stopping the agent. **Stop** with **Do not ask again** stops that run and turns
 off confirmation across workspaces. Turn the setting on to restore the question.
 
+### Sessions of other programs
+
+**General → Sessions of other agents** has **Show them in Crude**, and in
+Application settings also **From** (the agents) and **More folders**.
+`history.enabled` controls discovery of sessions from other programs. It is
+on by default. A workspace can override the application switch. When off,
+Browse and Folders are empty and Refresh does not scan or clear the shared
+cache. This does not change Local History or delete saved Crude sessions.
+
+Only the application sets `history.hidden_sources` (source IDs) and
+`history.folders` (objects with `source` and absolute `path`). Both default
+to empty lists. Paths are store roots, for example a Codex `sessions` folder,
+not workspace filters. A hidden source stays hidden even for an extra folder.
+Only a person may change these settings. `settings.get` can read them.
+See [history import](acp.md#history-import).
+
 ### Session clear defaults
 
 **Application settings → General → Clear session** sets what to keep when
@@ -1747,9 +1763,10 @@ menu uses **Pin** and **Unpin** instead. Removing a pin or losing that
 account selects the first account in the usage list. Sign-ins without a usage
 endpoint still appear as **Not reported**. No percentage means no line.
 **Appearance → Bar at the right edge** (`ui.show_agent_rail`, application
-only, on by default) shows the logos of the signed-in accounts beside the main
-panes. A click starts an agent with that account, or asks which one when several
-accounts share the logo. The lower end has MCP servers, background jobs and
+only, on by default) shows the logos of the agent programs beside the main
+panes, and of the accounts whose service reports a plan. A click on a program
+starts an agent on it, or asks which one when several share the logo. A click on
+an account shows its usage. The lower end has MCP servers, background jobs and
 Notices; a click opens that page. The bar needs a window of 110 columns. Without
 it the footer has the counts of these three pages.
 
@@ -2001,8 +2018,27 @@ computer is busy and until a new server's memory hint is free. It does not
 restart language servers. See
 [project check](editor.md#project-check-of-closed-files).
 
-**If a tool fails** (`lsp.ask_errand`) is **Ask Errand** (default) or
-**Do nothing**. With Ask Errand, a language-server problem that Crude finds (a
+**Automatic Errand work.** **Code Intelligence → What Errand does on its own**
+has a switch for each kind of work and **Quiet in this project**. The Errand
+menu has the same switches for the open project. `agents.errand_quiet` (default false) and
+`agents.errand_project_offers` (default true) are sparse application and
+workspace choices. Only a person can set or reset them. `settings.get` can
+read the resolved booleans. A workspace without an override follows the
+application value. The workspace projects one generation and three automatic
+origins: `project_offers`, `investigation` (`lsp.ask_errand`) and
+`suggestions` (`prediction.mode`). Each reports the underlying choice and
+whether the automatic behavior is effective.
+
+Quiet pauses automatic preload, setup offers, their notices, and new
+investigation work. Already consented typing suggestions run only on request.
+No setting, approval, decision, grant, trust or queued human request changes.
+Explicit setup, replies, agent requests, analysis, language servers, memory,
+compaction, recovery and Auto Review keep their own rules. A delayed automatic
+operation carries its policy generation. A different generation cannot
+publish the old review or consume it as a refusal.
+
+**Look into tool problems** (`lsp.ask_errand`) is on by default. With it, a
+language-server problem that Crude finds (a
 server that used up its restart budget or failed to start, an error message
 from a server, a server whose checked files have errors in at least one in
 five) wakes the workspace Errand once per cause. For that last cause only files

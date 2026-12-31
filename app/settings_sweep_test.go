@@ -223,6 +223,7 @@ var sweepText = map[string][]string{
 	"network-trusted-certificate-sha256": {sweepFingerprint},
 	"network-trusted-certificate-host":   {"sample.example"},
 	"network-client-certificate-host":    {"sample.example"},
+	"other-session-folders":              {"Codex: C:\\sample\\sessions"},
 }
 
 var sweepFingerprint = strings.Repeat("ab", 32)

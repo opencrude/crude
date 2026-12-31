@@ -47,7 +47,7 @@ func (w *Workspace) configureSuggestions(effective setting.App) {
 		return
 	}
 	overrides := w.LoadWorkspaceOverrides()
-	policy := editorprediction.Policy{Settings: effective.Prediction, RootIdentity: overrides.PredictionRootIdentity,
+	policy := editorprediction.Policy{Errand: w.ErrandPolicy(), Settings: effective.Prediction, RootIdentity: overrides.PredictionRootIdentity,
 		Grant: overrides.PredictionGrantID, Consented: overrides.PredictionConnectionIdentity}
 	if effective.Prediction.Mode != setting.PredictionOff {
 		if w.sessionCfg == nil {
@@ -66,6 +66,13 @@ var errSuggestionsUnavailable = errors.New("suggestions are not available in thi
 func (w *Workspace) RequestEditorSuggestion(ctx context.Context, owner document.Owner, request insight.EditorPredictionRequest) (insight.EditorPredictionResult, error) {
 	if w == nil || w.suggestions == nil {
 		return insight.EditorPredictionResult{}, errSuggestionsUnavailable
+	}
+	if request.Automatic {
+		p := w.ErrandPolicy()
+		if !p.AllowsTyping(request.ErrandGeneration) {
+			return insight.EditorPredictionResult{}, context.Canceled
+		}
+		request.ErrandGeneration = p.Generation
 	}
 	return w.suggestions.Request(ctx, owner, request)
 }

@@ -57,7 +57,7 @@ func TestConnectedGitRefusalSaysWhy(t *testing.T) {
 		clickGitHistoryMenuItem(t, app, "Revert…")
 		remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.overlayHost.IsOpen(ui.OverlayOperationIssue) })
 		painted := strings.Join(strings.Fields(strings.ReplaceAll(paintedDialog(t, app, ui.OverlayOperationIssue), "│", " ")), " ")
-		for _, want := range []string{"Could not revert the commit", "clean working files", "Commit or stash your changes"} {
+		for _, want := range []string{"Could not revert", "clean working files", "Commit or stash your changes"} {
 			if !strings.Contains(painted, want) {
 				t.Fatalf("floating=%v: the refusal does not say %q:\n%s", floating, want, painted)
 			}

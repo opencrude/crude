@@ -898,9 +898,11 @@ func (l *sidebarList) rowParts(item ui.ListItem, w int) rowParts {
 	detailW := 0
 	if detail != "" {
 		detailW = rendering.VisibleWidth(detail)
+		name := rendering.VisibleWidth(item.Label)
 		if detailW+2 > remain || trailW > 0 && detailW+ui.TableMinGap+minResourceLabel > remain ||
-			(item.Prose || item.Subtitle != "") && detailW+ui.TableMinGap+rendering.VisibleWidth(item.Label) > remain {
-			// A name is worth more than the detail beside it.
+			(item.Prose || item.Subtitle != "") && detailW+ui.TableMinGap+name > remain && (name <= remain || remain < 3*detailW+minResourceLabel) {
+			// A whole name is worth more than the detail beside it. A long title
+			// is cut either way, so its detail keeps its column.
 			detail, detailW = "", 0
 		}
 	}

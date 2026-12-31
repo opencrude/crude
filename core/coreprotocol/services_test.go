@@ -16,7 +16,7 @@ func TestRemoteAccessWatchIsNotSlowCoreWork(t *testing.T) {
 // Requests that wait for a model or a remote server are timed apart from
 // local work; sending a prompt and reading Git state stay local requests.
 func TestRemoteBoundSeparatesModelAndRemoteWork(t *testing.T) {
-	for _, method := range []string{AgentCompact, GitCommitMessage, GitFetch, GitPull, GitPush, GitLFS} {
+	for _, method := range []string{AgentCompact, GitCommitMessage, GitFetch, GitPull, GitPush, GitLFS, HistoryRefresh} {
 		if !RemoteBound(method) {
 			t.Errorf("%s waits for a model or a remote server", method)
 		}

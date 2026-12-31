@@ -216,7 +216,7 @@ It does not close an existing session that the worker reused.
 | `SessionForAgent` | 4 | reads | no: returns live *Session | replica: coreclient.WorkspaceView.SessionForAgent |
 | `ListSessions` | 1 | reads | yes | session.list |
 | `NewAgentSession` | 1 | mutates | partial: result is data, but the session it creates is a live object the replica must materialize | session.create |
-| `NewAgentSessionAs` | 1 | mutates | partial: same as NewAgentSession, rooted in the requested role | session.create (role selection) |
+| `NewSelectedSession` | 1 | mutates | partial: same as NewAgentSession, with an independent root, account, model and Incognito flag | session.create |
 | `EnsureErrandSession` | 1 | mutates | partial: the core reuses, resumes or creates the workspace's one Errand; replica materializes it | session.ensure |
 | `OpenAgentSession` | 1 | mutates | partial: same as NewAgentSession | session.open |
 | `BackendSession` | 1 | reads | no: returns live *session.Session backend | none; live backend (replica exposes a settings snapshot instead: settings.session.read) |
@@ -529,6 +529,14 @@ walk pins `Ref` and `TrackingTip` to full hashes. It includes both tips;
 `LogEntry.Tracking` is local, incoming or shared. An upstream change resets
 the walk even if the current branch has not moved. Explicit revision ranges
 and all-ref searches keep their own scope.
+`GitCommitActions` accepts one `Commit` or, for cherry-pick and revert, a
+list of distinct full hashes in `Commits`. The preview returns `Commits` in
+execution order. Git date order keeps descendants ahead of their ancestors;
+revert uses this order, cherry-pick its reverse. Sorted tips break ties.
+Only selected commits run. A single token binds the ordered IDs, action,
+repository, branch and head. Apply rechecks the clean destination and starts
+one native sequencer through stdin. Continue and Abort own any conflict.
+
 Amend reviews the exact branch, commit and effective index delta. It does not
 walk working files or submodules to prepare that review. The write rechecks
 the reviewed index before it replaces the commit.
@@ -762,7 +770,7 @@ These signatures are local port contracts, not wire payloads. The connected adap
 | `Agents.PrepareCompactForAgent` | Client waiter around `agent.compact`; no live compactor crosses the wire. |
 | `Agents.PrepareAgentInputAdmission` / `CommitAgentInputAdmission` / `ApplyAgentInputAdmission` | Local intent binds one `agent.submit` result and exact draft receipt. |
 | `Sessions.Sessions*` / `SessionForAgent` | Replica sessions without backend/database ownership. |
-| `Sessions.NewAgentSession` / `NewAgentSessionAs` / `OpenAgentSession` | `session.create/open` identities; replica materializes their state later. |
+| `Sessions.NewAgentSession` / `NewSelectedSession` / `OpenAgentSession` | `session.create/open` identities; replica materializes their state later. |
 | `Sessions.EnsureErrandSession` | `session.ensure` returns the workspace's one Errand (reused, resumed or created); replica materializes it like any root. |
 | `Sessions.BackendSession` | Always unavailable in connected shells. |
 | `Sessions.PrepareMultiAgentToggle` / `PrepareSessionCapabilityToggle` / `PrepareSessionSettingsSave` / `PrepareSessionSettingsReset` / `ApplySessionSettingsResult` | Captured typed settings RPC/result; local owner pointers stay client-side. |

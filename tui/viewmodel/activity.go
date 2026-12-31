@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"crude/agent/sessionimport"
 	"fmt"
 	"slices"
 	"strings"
@@ -541,6 +542,9 @@ func (m *App) activateAgentRow(item ui.ListItem, open func(string) tea.Cmd) tea.
 	if id, ok := strings.CutPrefix(item.ID, sidebarItemPreviousPrefix); ok {
 		return open(id)
 	}
+	if entry, ok := item.Payload.(sessionimport.Entry); ok {
+		return m.openForeignSession(entry)
+	}
 	return nil
 }
 
@@ -828,16 +832,16 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		return nil
 	case agentrail.ActionStart:
 		account, _ := action.Payload.(string)
-		return m.startNewAgent(newAgentRequest{account: account})
-	case agentrail.ActionChoose:
-		agents, _ := action.Payload.([]agentrail.Agent)
-		return m.chooseRailAccount(agents)
+		return m.startNewAgent(newAgentRequest{lead: sessionLead{account: account}})
+	case agentrail.ActionOpen:
+		account, _ := action.Payload.(string)
+		return m.openRailMenu(account)
 	case agentrail.ActionPlace:
 		id, _ := action.Payload.(string)
 		return m.showWorkspacePage(workspacehub.Tab(id))
 	case agentrail.ActionMore:
 		anchor, _ := m.screenRectOf(ui.NewID(agentrail.ScreenID, "more"))
-		return m.openMenuFor(anchor, m.accountAgentMenu(0))
+		return m.openMenuFor(anchor, m.moreAgentsMenu())
 	case activitybar.ActionErrand:
 		return m.openErrandMenu()
 	case activitybar.ActionOverflow:

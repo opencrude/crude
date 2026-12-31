@@ -84,6 +84,17 @@ func SourceByID(id string) (Source, bool) {
 // rootPaths returns the existing roots of a store on this computer, without
 // duplicates, in the order that sources.json gives.
 func (r ReaderSpec) rootPaths(env Environment) []string {
+	paths := r.candidates(env)
+	var out []string
+	for _, p := range paths {
+		if _, err := os.Stat(p); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (r ReaderSpec) candidates(env Environment) []string {
 	var out []string
 	seen := make(map[string]bool)
 	for _, key := range []string{"all", env.GOOS} {
@@ -97,9 +108,7 @@ func (r ReaderSpec) rootPaths(env Environment) []string {
 				continue
 			}
 			seen[path] = true
-			if _, err := os.Stat(path); err == nil {
-				out = append(out, path)
-			}
+			out = append(out, path)
 		}
 	}
 	return out

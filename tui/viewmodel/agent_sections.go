@@ -51,10 +51,10 @@ type agentSectionState struct {
 // when the registry is read again, an agent opens or closes, or the minute of
 // their ages changes, so the per-frame publication is a slice identity check.
 type previousAgentRows struct {
-	registry, open, folds uint64
-	searching, nerd       bool
-	minute                int64
-	items                 []ui.ListItem
+	registry, foreign, open, folds uint64
+	searching, nerd                bool
+	minute                         int64
+	items                          []ui.ListItem
 }
 
 var openSessionSeed = maphash.MakeSeed()
@@ -192,16 +192,19 @@ func (m *App) savedAgentRows(rows *previousAgentRows, state *agentSectionState, 
 	for id := range open {
 		signature += maphash.String(openSessionSeed, id)
 	}
-	if rows.items != nil && rows.registry == cache.revision && rows.open == signature && rows.folds == state.treeRevision && rows.searching == searching && rows.nerd == nerd && rows.minute == now.Unix()/60 {
+	foreign := m.agents.foreign.revision
+	if rows.items != nil && rows.registry == cache.revision && rows.foreign == foreign && rows.open == signature && rows.folds == state.treeRevision && rows.searching == searching && rows.nerd == nerd && rows.minute == now.Unix()/60 {
 		return rows.items, previousAgentsEmpty
 	}
 	items := make([]ui.ListItem, 0, len(cache.sessions))
-	for _, meta := range cache.sessions {
-		if open[meta.ID] == nil && (meta.TurnCount > 0 || meta.MessageCount > 0 || strings.TrimSpace(meta.FirstPrompt.String) != "") {
-			items = state.appendPreviousFamily(items, meta, now, searching, nerd)
+	for _, agent := range m.earlierAgents() {
+		if agent.entry != nil {
+			items = append(items, m.foreignSessionItem(*agent.entry, now))
+		} else {
+			items = state.appendPreviousFamily(items, *agent.meta, now, searching, nerd)
 		}
 	}
-	*rows = previousAgentRows{registry: cache.revision, open: signature, folds: state.treeRevision, searching: searching, nerd: nerd, minute: now.Unix() / 60, items: items}
+	*rows = previousAgentRows{registry: cache.revision, foreign: foreign, open: signature, folds: state.treeRevision, searching: searching, nerd: nerd, minute: now.Unix() / 60, items: items}
 	return items, previousAgentsEmpty
 }
 
