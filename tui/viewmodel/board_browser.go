@@ -119,6 +119,6 @@ func (m *App) boardRowMenu(row boardbrowser.RowMenuMsg) *ui.ContextMenuState {
 	if len(rows) > 1 {
 		items = nil
 	}
-	items = append(items, ui.ContextMenuItem{Label: "Copy", Action: func() { m.copyToClipboard(text) }})
+	items = append(items, ui.ContextMenuItem{Label: "Copy", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(text) }})
 	return &ui.ContextMenuState{Title: "Board", Sections: []ui.ContextMenuSection{{Items: items}, {Items: table.SelectionItems(row.ID)}}}
 }

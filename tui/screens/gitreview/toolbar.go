@@ -21,9 +21,7 @@ const (
 var (
 	previousIcon = ui.ActionIcon{Text: "↑", Nerd: "\uf062"}
 	nextIcon     = ui.ActionIcon{Text: "↓", Nerd: "\uf063"}
-	splitIcon    = ui.ActionIcon{Text: "Split", Nerd: "\uf0db"}
 	unifiedIcon  = ui.ActionIcon{Text: "Unified", Nerd: "\uf036"}
-	refreshIcon  = ui.ActionIcon{Text: "Refresh", Nerd: "\uf021"}
 	allIcon      = ui.ActionIcon{Text: "All changes", Nerd: "\U000f0645"}
 
 	fileIcons = map[gitdiff.Op]ui.ActionIcon{
@@ -119,11 +117,11 @@ func (screen *Screen) commands() []command {
 	}
 	icon, name := unifiedIcon, "Show one column (V)"
 	if screen.document.Presentation() != gitdiff.Split {
-		icon, name = splitIcon, "Show side by side (V)"
+		icon, name = ui.SplitIcon, "Show side by side (V)"
 	}
 	bar.view.SetGlyph(icon.ForFont(nerd))
 	bar.view.SetName(name)
-	bar.refresh.SetGlyph(refreshIcon.ForFont(nerd))
+	bar.refresh.SetGlyph(ui.RefreshIcon.ForFont(nerd))
 	out = append(out, command{bar.view, 5, true})
 	if screen.scope != "" && screen.source == SourceChanges {
 		bar.all.SetGlyph(allIcon.ForFont(nerd))

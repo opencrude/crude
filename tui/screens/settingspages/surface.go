@@ -2471,7 +2471,7 @@ func (s *settingsAccountTable) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.hover = nil
 	columns := 2
 	switch {
-	case r.W >= 80:
+	case r.W >= 80, s.owner.finger: // a phone writes them on one line
 		columns = 4
 	case r.W >= 54:
 		columns = 3

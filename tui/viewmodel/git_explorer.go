@@ -178,7 +178,7 @@ func (m *App) explorerGitSection(path string, isDir bool) (ui.ContextMenuSection
 		reveal = gitdiff.ChangeKey(changes[0])
 	}
 	section := ui.ContextMenuSection{SectionLabel: "Git", Items: []ui.ContextMenuItem{
-		{Label: "Show changes", Detail: viewDetail, Disabled: !canResolve && len(changes) == 0, Action: func() {
+		{Label: "Show changes", Mark: m.menuMark(ui.CompareIcon), Detail: viewDetail, Disabled: !canResolve && len(changes) == 0, Action: func() {
 			if owner != m.workspaces.switchGen.Load() {
 				return
 			}
@@ -205,10 +205,10 @@ func (m *App) explorerGitSection(path string, isDir bool) (ui.ContextMenuSection
 		noun = gitCountNoun(len(unstaged), "change")
 	}
 	section.Items = append(section.Items,
-		ui.ContextMenuItem{Label: "Stage " + noun, Disabled: len(unstaged) == 0, Action: withPanelOwner(unstaged, func() {
+		ui.ContextMenuItem{Label: "Stage " + noun, Mark: m.menuMark(ui.StageIcon), Disabled: len(unstaged) == 0, Action: withPanelOwner(unstaged, func() {
 			m.startSourceControlMutation(m.stageGitChanges(unstaged))
 		})},
-		ui.ContextMenuItem{Label: "Unstage", Disabled: len(staged) == 0, Action: withPanelOwner(staged, func() {
+		ui.ContextMenuItem{Label: "Unstage", Mark: m.menuMark(ui.UnstageIcon), Disabled: len(staged) == 0, Action: withPanelOwner(staged, func() {
 			m.startSourceControlMutation(m.unstageGitChanges(staged))
 		})},
 	)
@@ -219,7 +219,7 @@ func (m *App) explorerGitSection(path string, isDir bool) (ui.ContextMenuSection
 				section.Items = append(section.Items, item)
 			}
 		}
-		section.Items = append(section.Items, ui.ContextMenuItem{Label: "Discard changes", Danger: true, Disabled: len(discardable) == 0, Action: withPanelOwner(discardable, func() {
+		section.Items = append(section.Items, ui.ContextMenuItem{Label: "Discard changes", Mark: m.menuMark(ui.DiscardIcon), Danger: true, Disabled: len(discardable) == 0, Action: withPanelOwner(discardable, func() {
 			if len(discardable) > 0 {
 				m.startDiscardGitChange(discardable[0])
 			}

@@ -120,11 +120,20 @@ func (m *App) openEditorTextPrompt(anchor *editorPopoverAnchor, kind ui.TextProm
 	m.mountEditorTextPrompt(state, anchor)
 }
 
+// newTextPromptPopover holds a text prompt beside its place in the editor. The
+// first line of the prompt is its title, except for a finger.
+func (m *App) newTextPromptPopover(state *ui.TextPromptState) (*ui.WindowFrameWidget, *wm.FloatingWindow) {
+	frame, window := m.newEditorPopover(ui.OverlayTextPrompt, state.Title, ui.TextPromptBody(m.Theme, state), ui.TextPromptFieldID,
+		ui.Rect{W: ui.TextPromptPopupWidth(state), H: ui.TextPromptPopupHeight(state)})
+	if !m.touchViewer() {
+		frame.Frame().SetTitleInBody()
+	}
+	return frame, window
+}
+
 func (m *App) mountEditorTextPrompt(state *ui.TextPromptState, anchor *editorPopoverAnchor) {
 	m.closeTextPrompt()
-	body := ui.TextPromptBody(m.Theme, state)
-	_, window := m.newEditorPopover(ui.OverlayTextPrompt, state.Title, body, ui.TextPromptFieldID,
-		ui.Rect{W: ui.TextPromptPopupWidth(state), H: ui.TextPromptPopupHeight(state)})
+	_, window := m.newTextPromptPopover(state)
 	anchor.width = ui.TextPromptPopupWidth(state)
 	m.overlayHost.Open(ui.OverlayTextPrompt, window, ui.PopoverPolicy(true), func() {
 		if m.TextPrompt == state {

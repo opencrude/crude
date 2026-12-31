@@ -132,8 +132,8 @@ func contextMenuListItems(st *ContextMenuState, query textsearch.ListQuery) (ite
 		if start > 0 && !st.Sheet {
 			items = append(items, ListItem{Separator: true, Label: "─"})
 		}
-		if sec.SectionLabel != "" {
-			items = append(items, ListItem{Header: true, Label: sec.SectionLabel})
+		if label := st.sectionLabel(si); label != "" {
+			items = append(items, ListItem{Header: true, Label: label})
 		}
 		firstRow := len(items)
 		for ii, item := range sec.Items {

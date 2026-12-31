@@ -326,7 +326,7 @@ func (b *findBody) strip(width int) findStrip {
 // Measure reports the rows of the strip.
 func (b *findBody) Measure(_ LayoutContext, cs Constraints) Size {
 	if b.phone {
-		return cs.ClampSize(Size{W: cs.MaxW, H: b.phoneRows()})
+		return cs.ClampSize(Size{W: cs.MaxW, H: b.phoneRows(cs.MaxW)})
 	}
 	return cs.ClampSize(Size{W: cs.MaxW, H: b.strip(cs.MaxW).rows})
 }

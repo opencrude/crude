@@ -34,7 +34,7 @@ const SWITCH_COLS = 5;
 // is a dot, the mark plus n carries the count n and BADGE_MAX shows "99+".
 const LARGE_ICON_BADGE = 0x10f020;
 const LEAD = 0x10f100; // moves the text after it a quarter of a row (ghostty-web leadOf)
-const LEAD_LAST = 0x10f2ff;
+const LEAD_LAST = 0x10f3ff;
 const ICON_SCALE = 1.43; // of the text size
 const TEXT_ICON_SCALE = 1;
 const THROW = 220; // ms at the finger's speed: how far a sideways flick carries

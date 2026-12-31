@@ -28,7 +28,7 @@ import (
 
 // Bind the copy action to the commit displayed when the menu opened.
 func (m *App) copyBlameCommitItem(hash string) ui.ContextMenuItem {
-	return ui.ContextMenuItem{Label: "Copy blame commit", Action: func() { m.copyToClipboard(hash) }}
+	return ui.ContextMenuItem{Label: "Copy blame commit", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(hash) }}
 }
 
 func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
@@ -95,7 +95,7 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 
 	// Keep clipboard and the frequent editor actions above the groups.
 	nerd := panelchrome.NerdFont(m.Theme)
-	copyItem := copySelectionItem(ed.HasSelection(), func() {
+	copyItem := m.copySelectionItem(ed.HasSelection(), func() {
 		if m.ownsClipboardTargetEditor(ed) && ed.IsOpen() && ed.ActionToken() == token {
 			cmd := ed.CopyCommand()
 			ed.CollapseSelection()
@@ -105,7 +105,6 @@ func (m *App) buildEditorContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			m.runDetachedAsyncCmd(cmd)
 		}
 	})
-	copyItem.Mark = ui.CopyIcon.ForFont(nerd)
 	// Every row of the first level has an icon, so the labels stand in one
 	// column. The levels below are plain.
 	group := func(icon ui.ActionIcon, label string, items []ui.ContextMenuItem) ui.ContextMenuItem {
@@ -323,24 +322,24 @@ func (m *App) buildActivityRailContextMenu(view activitybar.View) *ui.ContextMen
 		st.Sections = append(st.Sections, ui.ContextMenuSection{
 			SectionLabel: "Explorer",
 			Items: []ui.ContextMenuItem{
-				{Label: "Focus search", Detail: "/", Action: func() {
+				{Label: "Focus search", Mark: m.menuMark(ui.FindIcon), Detail: "/", Action: func() {
 					m.setActivity(activityFiles, true)
 					m.setFocusTree()
 					if m.rootHost != nil {
 						m.rootHost.Focus(shelltree.FilterID)
 					}
 				}},
-				{Label: "New file", Action: func() {
+				{Label: "New file", Mark: m.menuMark(ui.FileIcon), Action: func() {
 					if m.Tree != nil && m.Tree.Model != nil {
 						m.startNewFileInTree(m.ws.RootPath())
 					}
 				}},
-				{Label: "New folder", Action: func() {
+				{Label: "New folder", Mark: m.menuMark(ui.NewFolderIcon), Action: func() {
 					if m.Tree != nil && m.Tree.Model != nil {
 						m.startNewFolderInTree(m.ws.RootPath())
 					}
 				}},
-				{Label: "Refresh", Detail: "Ctrl+R", Action: func() {
+				{Label: "Refresh", Mark: m.menuMark(ui.RefreshIcon), Detail: "Ctrl+R", Action: func() {
 					if m.Tree != nil && m.Tree.Model != nil {
 						m.startSourceControlMutation(m.Tree.Model.RefreshFromDisk())
 					}
@@ -371,8 +370,8 @@ func (m *App) buildActivitySettingsContextMenu() *ui.ContextMenuState {
 		Sections: []ui.ContextMenuSection{{
 			SectionLabel: "Settings",
 			Items: []ui.ContextMenuItem{
-				{Label: "Application settings", Action: m.openApplicationSettings},
-				{Label: "Workspace settings", Action: m.openWorkspaceSettings},
+				{Label: "Application settings", Mark: m.menuMark(ui.SettingsIcon), Action: m.openApplicationSettings},
+				{Label: "Workspace settings", Mark: m.menuMark(ui.SettingsIcon), Action: m.openWorkspaceSettings},
 			},
 		}},
 	}
@@ -430,12 +429,12 @@ func (m *App) workspaceResourceMenu(entry launcher.WorkspaceEntry) *ui.ContextMe
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	valid := func() bool { return m.ws == owner && generation == m.workspaces.switchGen.Load() }
 	st := ui.QuickMenu("",
-		ui.ContextMenuItem{Label: "Open", Disabled: m.workspaceRootMatches(entry.Path) && !m.fileOnly(), Action: func() {
+		ui.ContextMenuItem{Label: "Open", Mark: m.menuMark(ui.WorkspaceIcon), Disabled: m.workspaceRootMatches(entry.Path) && !m.fileOnly(), Action: func() {
 			if valid() {
 				m.runDetachedAsyncCmd(m.launcherOpenFolder(entry.Path))
 			}
 		}},
-		ui.ContextMenuItem{Label: "Copy path", Action: func() {
+		ui.ContextMenuItem{Label: "Copy path", Mark: m.menuMark(ui.CopyIcon), Action: func() {
 			if valid() {
 				m.copyToClipboard(entry.Path)
 			}
@@ -578,30 +577,30 @@ func (m *App) treeResourceMenu(node *filetree.TreeNode) *ui.ContextMenuState {
 	if path != "" {
 		var actions []ui.ContextMenuItem
 		if isDir {
-			label := "Expand folder"
+			label, icon := "Expand folder", ui.OpenFolderIcon
 			if node.IsExpanded {
-				label = "Collapse folder"
+				label, icon = "Collapse folder", ui.FolderIcon
 			}
-			actions = append(actions, ui.ContextMenuItem{Label: label, Action: guard(func() {
+			actions = append(actions, ui.ContextMenuItem{Label: label, Mark: m.menuMark(icon), Action: guard(func() {
 				m.runDetachedAsyncCmd(m.tree.screen.ToggleFolder(path))
 			})})
 		} else {
 			open := func() { m.runDetachedAsyncCmd(m.openPaneFiles([]string{path}, m.Win.ActiveGroup())) }
 			actions = append(actions,
-				ui.ContextMenuItem{Label: "Open", Action: guard(open)},
-				ui.MenuGroup("Open in",
-					ui.ContextMenuItem{Label: "Open to the side", Action: guard(func() {
+				ui.ContextMenuItem{Label: "Open", Mark: m.menuMark(ui.OpenFileIcon), Action: guard(open)},
+				m.withMenuIcon(ui.WindowIcon, ui.MenuGroup("Open in",
+					ui.ContextMenuItem{Label: "Open to the side", Mark: m.menuMark(ui.SplitIcon), Action: guard(func() {
 						m.focusMainGroup(m.Win.SplitGroup(m.Win.ActiveGroup(), ui.Horizontal, false))
 						open()
 					})},
 					ui.ContextMenuItem{Label: "Open in window", Mark: m.menuMark(ui.WindowIcon), Action: guard(func() { m.runDetachedAsyncCmd(m.openFileInWindow(path)) })},
-				),
+				)),
 			)
 			if !viewerFilePath(path) {
 				actions = append(actions, m.treeFileLanguageItem(path, current))
 			}
 		}
-		actions = append(actions, ui.ContextMenuItem{Label: desktopRevealLabel(), Action: guard(func() {
+		actions = append(actions, ui.ContextMenuItem{Label: desktopRevealLabel(), Mark: m.menuMark(ui.FolderIcon), Action: guard(func() {
 			m.runDetachedAsyncCmd(m.revealTreePath(path, isDir))
 		})})
 		add("", actions...)
@@ -616,14 +615,14 @@ func (m *App) treeResourceMenu(node *filetree.TreeNode) *ui.ContextMenuState {
 		createDir = m.Tree.Model.ParentDir(path)
 	}
 	create := []ui.ContextMenuItem{
-		{Label: "New file", Action: guard(func() { m.startNewFileInTree(createDir) })},
-		{Label: "New folder", Action: guard(func() { m.startNewFolderInTree(createDir) })},
+		{Label: "New file", Mark: m.menuMark(ui.FileIcon), Action: guard(func() { m.startNewFileInTree(createDir) })},
+		{Label: "New folder", Mark: m.menuMark(ui.NewFolderIcon), Action: guard(func() { m.startNewFolderInTree(createDir) })},
 	}
 	if path == "" || isDir {
 		add("Create", create...)
 	}
 	if isDir {
-		add("", ui.ContextMenuItem{Label: "Find in this folder…", Action: guard(func() { m.runDetachedAsyncCmd(m.findInFolder(path)) })})
+		add("", ui.ContextMenuItem{Label: "Find in this folder…", Mark: m.menuMark(ui.FindIcon), Action: guard(func() { m.runDetachedAsyncCmd(m.findInFolder(path)) })})
 	}
 
 	// Each item runs the same tree action as its key, so menu, keyboard and
@@ -641,64 +640,64 @@ func (m *App) treeResourceMenu(node *filetree.TreeNode) *ui.ContextMenuState {
 	editItems := []ui.ContextMenuItem{}
 	if path != "" {
 		editItems = append(editItems,
-			ui.ContextMenuItem{Label: "Cut", Detail: "Ctrl+X", Action: treeAction(shelltree.ActionCut)},
-			ui.ContextMenuItem{Label: "Copy", Detail: "Ctrl+C", Action: treeAction(shelltree.ActionCopy)},
+			ui.ContextMenuItem{Label: "Cut", Mark: m.menuMark(ui.CutIcon), Detail: "Ctrl+X", Action: treeAction(shelltree.ActionCut)},
+			ui.ContextMenuItem{Label: "Copy", Mark: m.menuMark(ui.CopyIcon), Detail: "Ctrl+C", Action: treeAction(shelltree.ActionCopy)},
 		)
 	}
-	editItems = append(editItems, ui.ContextMenuItem{Label: "Paste", Detail: pasteDetail, Disabled: !m.treeClipboardReady(), Action: treeAction(shelltree.ActionPaste)})
+	editItems = append(editItems, ui.ContextMenuItem{Label: "Paste", Mark: m.menuMark(ui.PasteIcon), Detail: pasteDetail, Disabled: !m.treeClipboardReady(), Action: treeAction(shelltree.ActionPaste)})
 	if path != "" {
 		editItems = append(editItems,
-			ui.ContextMenuItem{Label: "Duplicate", Detail: "Ctrl+D", Action: treeAction(shelltree.ActionDuplicate)},
-			ui.ContextMenuItem{Label: "Rename", Detail: "F2", Action: treeAction(shelltree.ActionRename)},
-			ui.ContextMenuItem{Label: "Delete", Danger: true, Detail: "Delete", Action: treeAction(shelltree.ActionDelete)},
-			ui.ContextMenuItem{Label: "Copy path", Action: guard(func() { m.copyToClipboard(path) })},
-			ui.ContextMenuItem{Label: "Copy relative path", Action: guard(func() { m.copyToClipboard(m.treeRel(path)) })},
+			ui.ContextMenuItem{Label: "Duplicate", Mark: m.menuMark(ui.DuplicateIcon), Detail: "Ctrl+D", Action: treeAction(shelltree.ActionDuplicate)},
+			ui.ContextMenuItem{Label: "Rename", Mark: m.menuMark(ui.RenameIcon), Detail: "F2", Action: treeAction(shelltree.ActionRename)},
+			ui.ContextMenuItem{Label: "Delete", Mark: m.menuMark(ui.TrashIcon), Danger: true, Detail: "Delete", Action: treeAction(shelltree.ActionDelete)},
+			ui.ContextMenuItem{Label: "Copy path", Mark: m.menuMark(ui.CopyIcon), Action: guard(func() { m.copyToClipboard(path) })},
+			ui.ContextMenuItem{Label: "Copy relative path", Mark: m.menuMark(ui.CopyIcon), Action: guard(func() { m.copyToClipboard(m.treeRel(path)) })},
 		)
 	}
 	if m.tree.lastMove != nil && m.tree.lastMove.owner == m.ws {
-		editItems = append(editItems, ui.ContextMenuItem{Label: "Undo move", Detail: "Ctrl+Z", Action: treeAction(shelltree.ActionUndo)})
+		editItems = append(editItems, ui.ContextMenuItem{Label: "Undo move", Mark: m.menuMark(ui.DiscardIcon), Detail: "Ctrl+Z", Action: treeAction(shelltree.ActionUndo)})
 	}
 	add("Edit", editItems...)
 	if path != "" && !isDir {
-		add("", ui.MenuGroup("New beside this file", create...))
+		add("", m.withMenuIcon(ui.FileIcon, ui.MenuGroup("New beside this file", create...)))
 	}
 	if section, ok := m.explorerGitSection(path, isDir); ok {
 		st.Sections = append(st.Sections, section)
 	}
 	if m.ws.HistoryService() != nil {
 		if path != "" {
-			add("", ui.ContextMenuItem{Label: "Show Local History of this item", Action: guard(func() {
+			add("", ui.ContextMenuItem{Label: "Show Local History of this item", Mark: m.menuMark(ui.HistoryIcon), Action: guard(func() {
 				m.runDetachedAsyncCmd(m.openLocalHistoryForPath(path))
 			})})
 		} else {
-			add("", ui.ContextMenuItem{Label: "Open Local History", Action: guard(func() {
+			add("", ui.ContextMenuItem{Label: "Open Local History", Mark: m.menuMark(ui.HistoryIcon), Action: guard(func() {
 				m.runDetachedAsyncCmd(m.openLocalHistory())
 			})})
 		}
 	}
 	if path != "" {
 		if len(selection) > 0 {
-			add("", selection...)
+			st.Sections = append(st.Sections, m.selectionSection(selection))
 		}
 		return st
 	}
 
-	hiddenLabel := "Show hidden files"
+	hiddenLabel, hiddenIcon := "Show hidden files", ui.ShowIcon
 	if m.Tree.Model.ShowHidden() {
-		hiddenLabel = "Hide hidden files"
+		hiddenLabel, hiddenIcon = "Hide hidden files", ui.HideIcon
 	}
 	add("View",
-		ui.ContextMenuItem{Label: "Focus search", Detail: "/", Action: guard(func() {
+		ui.ContextMenuItem{Label: "Focus search", Mark: m.menuMark(ui.FindIcon), Detail: "/", Action: guard(func() {
 			m.setFocusTree()
 			if m.rootHost != nil {
 				m.rootHost.Focus(shelltree.FilterID)
 			}
 		})},
-		ui.ContextMenuItem{Label: "Refresh", Detail: "Ctrl+R", Action: guard(func() {
+		ui.ContextMenuItem{Label: "Refresh", Mark: m.menuMark(ui.RefreshIcon), Detail: "Ctrl+R", Action: guard(func() {
 			m.startSourceControlMutation(m.Tree.Model.RefreshFromDisk())
 		})},
-		ui.ContextMenuItem{Label: "Collapse folders", Action: guard(m.Tree.Model.CollapseAll)},
-		ui.ContextMenuItem{Label: hiddenLabel, Detail: "Ctrl+.", Action: guard(func() {
+		ui.ContextMenuItem{Label: "Collapse folders", Mark: m.menuMark(ui.FoldIcon), Action: guard(m.Tree.Model.CollapseAll)},
+		ui.ContextMenuItem{Label: hiddenLabel, Mark: m.menuMark(hiddenIcon), Detail: "Ctrl+.", Action: guard(func() {
 			m.runDetachedAsyncCmd(m.tree.screen.SetShowHidden(!m.Tree.Model.ShowHidden()))
 		})},
 	)
@@ -715,7 +714,7 @@ func (m *App) paneTabCloseSection(owner paneMenuOwner) ui.ContextMenuSection {
 		shortcut = m.menuShortcut("file.close", "editor.close")
 	}
 	return ui.ContextMenuSection{SectionLabel: "Tabs", Items: []ui.ContextMenuItem{
-		{Label: "Close this tab", Detail: shortcut, Disabled: !tab.Closable,
+		{Label: "Close this tab", Mark: m.menuMark(ui.CloseIcon), Detail: shortcut, Disabled: !tab.Closable,
 			Action: owner.action(m, func() { m.runDetachedAsyncCmd(m.handleAgentTabClose(m.Win.IndexOf(owner.tab))) })},
 		{Label: "Close other tabs", Action: func() { m.closePaneTabs(owner, paneCloseOthers) }},
 		{Label: "Close all tabs", Action: func() { m.closePaneTabs(owner, paneCloseAll) }},
@@ -727,9 +726,9 @@ func (m *App) paneTabCloseSection(owner paneMenuOwner) ui.ContextMenuSection {
 // fileLocationItems copy or reveal the file of a document or image tab.
 func (m *App) fileLocationItems(path string, owner paneMenuOwner, tab window.Tab) []ui.ContextMenuItem {
 	return []ui.ContextMenuItem{
-		{Label: "Copy path", Action: owner.action(m, func() { m.copyToClipboard(path) })},
-		{Label: "Reveal in tree", Action: func() { m.runDetachedAsyncCmd(m.beginUserTreeReveal(path, owner)) }},
-		{Label: desktopRevealLabel(), Action: func() {
+		{Label: "Copy path", Mark: m.menuMark(ui.CopyIcon), Action: owner.action(m, func() { m.copyToClipboard(path) })},
+		{Label: "Reveal in tree", Mark: m.menuMark(ui.FolderIcon), Action: func() { m.runDetachedAsyncCmd(m.beginUserTreeReveal(path, owner)) }},
+		{Label: desktopRevealLabel(), Mark: m.menuMark(ui.FolderIcon), Action: func() {
 			current := m.Win.TabByID(tab.ID)
 			if current == nil || current.Title != tab.Title || current.Resource != tab.Resource {
 				return
@@ -747,8 +746,8 @@ func (m *App) paneAgentSection(group window.GroupID) ui.ContextMenuSection {
 
 func (m *App) paneFileItems(owner paneMenuOwner) []ui.ContextMenuItem {
 	return []ui.ContextMenuItem{
-		{Label: "Open file", Detail: m.menuShortcut("pane.open-file"), Action: owner.action(m, func() { m.openPaneFilePicker(owner.group) })},
-		{Label: "New unnamed file", Detail: m.menuShortcut("file.newBuffer"), Action: owner.action(m, func() { m.runDetachedAsyncCmd(m.createPaneUntitled(owner.group)) })},
+		{Label: "Open file", Mark: m.menuMark(ui.OpenFileIcon), Detail: m.menuShortcut("pane.open-file"), Action: owner.action(m, func() { m.openPaneFilePicker(owner.group) })},
+		{Label: "New unnamed file", Mark: m.menuMark(ui.FileIcon), Detail: m.menuShortcut("file.newBuffer"), Action: owner.action(m, func() { m.runDetachedAsyncCmd(m.createPaneUntitled(owner.group)) })},
 	}
 }
 
@@ -851,7 +850,7 @@ func (m *App) tabContextMenu(tab window.Tab) *ui.ContextMenuState {
 			}
 		} else {
 			st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Panel", Items: []ui.ContextMenuItem{
-				{Label: "Move to panel", Action: owner.action(m, func() { m.dockPanel(id) })},
+				{Label: "Move to panel", Mark: m.menuMark(ui.PanelIcon), Action: owner.action(m, func() { m.dockPanel(id) })},
 			}})
 		}
 	}
@@ -864,7 +863,7 @@ func (m *App) tabContextMenu(tab window.Tab) *ui.ContextMenuState {
 		}
 		path := view.screen.Comparison().Path
 		st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Comparison", Items: []ui.ContextMenuItem{
-			{Label: "Find in comparison", Detail: "Ctrl+F", Action: func() {
+			{Label: "Find in comparison", Mark: m.menuMark(ui.FindIcon), Detail: "Ctrl+F", Action: func() {
 				if index := m.Win.IndexOf(tab.ID); index >= 0 {
 					m.Win.SwitchTo(index)
 					m.handleTabSwitch()
@@ -872,12 +871,12 @@ func (m *App) tabContextMenu(tab window.Tab) *ui.ContextMenuState {
 				m.openFindReplace(false)
 			}},
 			{Label: presentation, Action: func() { view.screen.TogglePresentation(); m.forceFrame() }},
-			{Label: "Open the file", Disabled: !m.localDiffSourceLive(view), Action: func() {
+			{Label: "Open the file", Mark: m.menuMark(ui.OpenFileIcon), Disabled: !m.localDiffSourceLive(view), Action: func() {
 				if m.localDiffSourceLive(view) {
 					m.returnToEditor(view.source)
 				}
 			}},
-			{Label: "Copy path", Disabled: path == "", Action: func() { m.copyToClipboard(path) }},
+			{Label: "Copy path", Mark: m.menuMark(ui.CopyIcon), Disabled: path == "", Action: func() { m.copyToClipboard(path) }},
 		}})
 	}
 	// Resource callbacks use the same exact owner fence as pane operations.
@@ -899,7 +898,7 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	var selection *ui.ContextMenuItem
 	if start, end := draft.model.InputSelectionRange(); start != end {
 		text := draft.model.SelectedText()
-		item := copySelectionItem(text != "", func() {
+		item := m.copySelectionItem(text != "", func() {
 			if a, b := draft.model.InputSelectionRange(); m.composerCurrent(draft) && a == start && b == end && draft.model.SelectedText() == text {
 				draft.model.RememberFragment(start, end)
 				m.runDetachedAsyncCmd(m.composerCopyCommand(text))
@@ -924,7 +923,7 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	st := &ui.ContextMenuState{Title: "Input"}
 	empty := m.composer.input.Value() == ""
 	attachments := m.composerAttachments()
-	clearAttachments := ui.ContextMenuItem{Label: "Clear attachments", Disabled: len(attachments) == 0, Action: func() {
+	clearAttachments := ui.ContextMenuItem{Label: "Clear attachments", Mark: m.menuMark(ui.BroomIcon), Disabled: len(attachments) == 0, Action: func() {
 		m.clearComposerAttachments()
 	}}
 	if len(attachments) > 0 {
@@ -937,26 +936,26 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			// control's menu. The Ctrl+C/Ctrl+X chords keep their selection
 			// semantics (copy a selection, or clear the draft).
 			// Both keep the draft's attachments for a later paste.
-			{Label: "Copy", Disabled: empty, Action: func() {
+			{Label: "Copy", Mark: m.menuMark(ui.CopyIcon), Disabled: empty, Action: func() {
 				m.composer.input.RememberFragment(0, len([]rune(m.composer.input.Value())))
 				m.runDetachedAsyncCmd(m.composerCopyCommand(m.composer.input.Value()))
 			}},
-			{Label: "Cut", Disabled: empty, Action: func() {
+			{Label: "Cut", Mark: m.menuMark(ui.CutIcon), Disabled: empty, Action: func() {
 				m.composer.input.RememberFragment(0, len([]rune(m.composer.input.Value())))
 				m.runDetachedAsyncCmd(m.composerCopyCommand(m.composer.input.Value()))
 				m.composer.input.ClearDraft()
 			}},
-			{Label: "Paste", Detail: "Ctrl+V", Action: func() {
+			{Label: "Paste", Mark: m.menuMark(ui.PasteIcon), Detail: "Ctrl+V", Action: func() {
 				m.pasteIntoInput()
 			}},
-			{Label: "Select all", Disabled: empty, Action: func() {
+			{Label: "Select all", Mark: m.menuMark(ui.SelectionIcon), Disabled: empty, Action: func() {
 				m.composer.input.SetSelection(0, len([]rune(m.composer.input.Value())))
 			}},
 		},
 	}, ui.ContextMenuSection{
 		SectionLabel: "Attachments",
 		Items: []ui.ContextMenuItem{
-			{Label: "Attach file", Detail: m.menuShortcut("file.attach"), Action: func() {
+			{Label: "Attach file", Mark: m.menuMark(ui.AttachIcon), Detail: m.menuShortcut("file.attach"), Action: func() {
 				m.openFilePicker(draft)
 			}},
 			clearAttachments,
@@ -964,10 +963,10 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 	}, ui.ContextMenuSection{
 		SectionLabel: "Prompt",
 		Items: []ui.ContextMenuItem{
-			{Label: "Prompt history", Action: func() {
+			{Label: "Prompt history", Mark: m.menuMark(ui.HistoryIcon), Action: func() {
 				m.runDetachedAsyncCmd(m.openPromptHistory())
 			}},
-			{Label: "Clear input", Disabled: empty && len(attachments) == 0, Action: func() {
+			{Label: "Clear input", Mark: m.menuMark(ui.BroomIcon), Disabled: empty && len(attachments) == 0, Action: func() {
 				m.composer.input.ClearDraft()
 			}},
 		},
@@ -1060,24 +1059,24 @@ func (m *App) buildAttachmentContextMenu(rr input.RefRange) *ui.ContextMenuState
 		}
 	}
 	items := []ui.ContextMenuItem{
-		{Label: "Open", Detail: "Space", Action: func() {
+		{Label: "Open", Mark: m.menuMark(ui.OpenFileIcon), Detail: "Space", Action: func() {
 			m.runDetachedAsyncCmd(m.openAttachment(rr.ID, false))
 		}},
-		{Label: "Rename", Action: func() {
+		{Label: "Rename", Mark: m.menuMark(ui.RenameIcon), Action: func() {
 			m.startAttachmentRename(rr.ID, title)
 		}},
-		{Label: "Remove", Action: func() {
+		{Label: "Remove", Mark: m.menuMark(ui.CloseIcon), Action: func() {
 			m.removeAttachment(rr)
 		}},
 	}
 	if !ref.Kind.IsCapabilityMention() {
-		items = append(items, ui.MenuGroup("Open in",
+		items = append(items, m.withMenuIcon(ui.WindowIcon, ui.MenuGroup("Open in",
 			ui.ContextMenuItem{Label: native, Action: func() {
 				m.runDetachedAsyncCmd(m.openAttachmentIn(rr.ID, setting.AttachmentOpenCrude))
 			}},
 			ui.ContextMenuItem{Label: "Open with default app", Action: func() { m.runDetachedAsyncCmd(m.openAttachmentIn(ref.ID, setting.AttachmentOpenSystem)) }},
 			ui.ContextMenuItem{Label: "Show in file manager", Action: func() { m.runDetachedAsyncCmd(m.openAttachmentIn(ref.ID, setting.AttachmentOpenFileManager)) }},
-		))
+		)))
 	}
 	st.Sections = append(st.Sections, ui.ContextMenuSection{Items: items})
 	return st
@@ -1138,15 +1137,15 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		st.Sections = append(st.Sections, ui.ContextMenuSection{Items: append([]ui.ContextMenuItem{m.transcriptSelectionItem(m.chat.screen)}, m.askTextItems(pick)...)})
 	}
 	last := []ui.ContextMenuItem{
-		{Label: "Copy last response", Action: func() {
+		{Label: "Copy last response", Mark: m.menuMark(ui.CopyIcon), Action: func() {
 			m.runDetachedAsyncCmd(m.copyLastChatText(false))
 		}},
-		{Label: "Copy last code block", Action: func() {
+		{Label: "Copy last code block", Mark: m.menuMark(ui.CopyIcon), Action: func() {
 			m.runDetachedAsyncCmd(m.copyLastChatText(true))
 		}},
 	}
 	if read := m.readAloudAt(mouse); read != nil {
-		last = append(last, ui.ContextMenuItem{Label: "Read aloud", Action: read})
+		last = append(last, ui.ContextMenuItem{Label: "Read aloud", Mark: m.menuMark(ui.SpeakIcon), Action: read})
 	}
 	st.Sections = append(st.Sections, ui.ContextMenuSection{Items: last})
 	if m.canRetryAgentRecovery(agentID) {
@@ -1156,11 +1155,11 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			Items: []ui.ContextMenuItem{
 				{Label: "Continue run", Mark: m.menuMark(ui.RunIcon), Action: func() { m.runDetachedAsyncCmd(m.retryAgentRecovery(agentID)) }},
 				{Label: "Copy diagnostic", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(status.Detail) }},
-				{Label: "Network settings", Action: m.openNetworkSettings},
+				{Label: "Network settings", Mark: m.menuMark(ui.SettingsIcon), Action: m.openNetworkSettings},
 			},
 		})
 	}
-	st.Sections = append(st.Sections, m.chatReadingSection(false))
+	st.Sections = append(st.Sections, m.chatReadingSection())
 	if m.chat.screen != nil && m.rootHost != nil && m.ActiveSession != nil && m.ws.HistoryService() != nil {
 		if rect, ok := m.screenRectOf(m.chat.screen.VirtualList().ID()); ok {
 			if row, ok := m.chat.screen.MessageAtLocalY(mouse.Y - rect.Y); ok {
@@ -1171,8 +1170,8 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 				if canonical.Role == conversation.RoleStatus && canonical.HistorySafetySnapshot != "" {
 					snapshotID := canonical.HistorySafetySnapshot
 					st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Local history", Items: []ui.ContextMenuItem{
-						{Label: "Undo this restore", Action: func() { m.runDetachedAsyncCmd(m.openLocalHistoryForSnapshot(snapshotID)) }},
-						{Label: "Open Local History", Action: func() { m.runDetachedAsyncCmd(m.openLocalHistory()) }},
+						{Label: "Undo this restore", Mark: m.menuMark(ui.DiscardIcon), Action: func() { m.runDetachedAsyncCmd(m.openLocalHistoryForSnapshot(snapshotID)) }},
+						{Label: "Open Local History", Mark: m.menuMark(ui.HistoryIcon), Action: func() { m.runDetachedAsyncCmd(m.openLocalHistory()) }},
 					}})
 				}
 				if canonical.Role == conversation.RoleUser {
@@ -1187,10 +1186,10 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 					}
 					open := func() { cmd := m.openLocalHistoryForMessage(sessionID, messageID, agentID); m.runDetachedAsyncCmd(cmd) }
 					st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Local history", Items: []ui.ContextMenuItem{
-						{Label: "Review this turn", Disabled: !prompt || canonical.PendingSteering || canonical.LifecyclePhase == conversation.InputCancelled, Action: func() { m.runDetachedAsyncCmd(m.openPromptEdits(sessionID, agentID, messageID)) }},
-						{Label: previewLabel, Action: func() { m.runDetachedAsyncCmd(m.openAgentReceipts(sessionID, agentID)) }},
-						{Label: revertLabel, Disabled: active, Action: open},
-						{Label: "Open Local History", Action: func() { m.runDetachedAsyncCmd(m.openLocalHistory()) }},
+						{Label: "Review this turn", Mark: m.menuMark(ui.CompareIcon), Disabled: !prompt || canonical.PendingSteering || canonical.LifecyclePhase == conversation.InputCancelled, Action: func() { m.runDetachedAsyncCmd(m.openPromptEdits(sessionID, agentID, messageID)) }},
+						{Label: previewLabel, Mark: m.menuMark(ui.CompareIcon), Action: func() { m.runDetachedAsyncCmd(m.openAgentReceipts(sessionID, agentID)) }},
+						{Label: revertLabel, Mark: m.menuMark(ui.DiscardIcon), Disabled: active, Action: open},
+						{Label: "Open Local History", Mark: m.menuMark(ui.HistoryIcon), Action: func() { m.runDetachedAsyncCmd(m.openLocalHistory()) }},
 					}})
 				}
 			}

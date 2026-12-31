@@ -18,7 +18,8 @@ import (
 // only when their source or width changes, never during paint.
 type answerList struct {
 	*ui.VirtualList
-	bar *ui.ScrollbarControl
+	bar    *ui.ScrollbarControl
+	tokens *ui.TokenSet
 	// surface is the fill of rows that are not selected or hovered.
 	surface  ui.SemanticColor
 	items    []ui.ListItem
@@ -46,7 +47,7 @@ func newAnswerList(id ui.ComponentID, tokens *ui.TokenSet) *answerList {
 	list := ui.NewVirtualList(id, tokens)
 	list.SetSelectionAnchorsScroll(false)
 	list.SetOpaqueRowFill(false)
-	a := &answerList{VirtualList: list, surface: ui.ColorBg, width: -1, hoverRow: -1, dirty: true}
+	a := &answerList{VirtualList: list, tokens: tokens, surface: ui.ColorBg, width: -1, hoverRow: -1, dirty: true}
 	list.SetRowPainter(a.paintRow)
 	a.bar = ui.NewScrollbarControl(ui.NewID(id, "scrollbar"), list.Scroll(), tokens)
 	a.bar.SetPointerTargetSize(1)
@@ -60,6 +61,7 @@ func (a *answerList) SetSurfaceBackground(role ui.SemanticColor) {
 }
 
 func (a *answerList) SetTokens(tokens *ui.TokenSet) {
+	a.tokens = tokens
 	a.VirtualList.SetTokens(tokens)
 	a.bar.SetTokens(tokens)
 }
@@ -195,6 +197,9 @@ func (a *answerList) Layout(ctx ui.LayoutContext, r ui.Rect) {
 func (a *answerList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	a.PaintWithHover(buf, ox, oy, ctx, a.hoverRow)
 	a.bar.Paint(buf, ox, oy, ctx)
+	if a.phone {
+		a.paintMore(buf, ox, oy)
+	}
 }
 
 func (a *answerList) CancelPointerCapture() { a.bar.CancelPointerCapture() }

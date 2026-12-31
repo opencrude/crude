@@ -176,7 +176,7 @@ func TestPhonePagesShareTheMargins(t *testing.T) {
 					continue
 				}
 				c := buffer.Get(x, y).Char
-				if c >= 0x10F100 && c <= 0x10F2FF {
+				if c >= 0x10F100 && c <= 0x10F3FF {
 					continue // the lead of a text draws nothing (ui.LeadTitle)
 				}
 				if unicode.IsPrint(c) && c != ' ' || c >= 0xE000 && c <= 0xF8FF || c >= 0xF0000 {
@@ -203,7 +203,7 @@ func TestPhonePagesKeepTheSpacingScale(t *testing.T) {
 		// lead is the mark that moves the text at (x, y).
 		lead := func(x, y int) rune {
 			for at := x - 1; at >= 0; at-- {
-				if c := buffer.Get(at, y).Char; c >= 0x10F100 && c <= 0x10F2FF && at+int(c&0xFF) >= x {
+				if c := buffer.Get(at, y).Char; c >= 0x10F100 && c <= 0x10F3FF && at+int(c&0xFF) >= x {
 					return c &^ 0xFF
 				}
 			}

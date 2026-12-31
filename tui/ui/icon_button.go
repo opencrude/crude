@@ -162,6 +162,24 @@ var (
 	FileIcon = ActionIcon{Nerd: "\uf15b"}
 	// OpenFileIcon opens or reads a file.
 	OpenFileIcon = ActionIcon{Nerd: "\uf15c"}
+	// DuplicateIcon makes a second copy beside the first.
+	DuplicateIcon = ActionIcon{Nerd: "\U000f0191"}
+	// AttachIcon adds a file to a message.
+	AttachIcon = ActionIcon{Text: "+", Nerd: "\uf0c6"}
+	// SpeakIcon reads text aloud.
+	SpeakIcon = ActionIcon{Nerd: "\uf028"}
+	// SplitIcon puts two views side by side.
+	SplitIcon = ActionIcon{Text: "Split", Nerd: "\uf0db"}
+	// PanelIcon puts a view into the bottom panel.
+	PanelIcon = ActionIcon{Nerd: "\U000f10a9"}
+	// ShowIcon shows what HideIcon hides.
+	ShowIcon = ActionIcon{Nerd: "\uf06e"}
+	// RefreshIcon reads the current state again.
+	RefreshIcon = ActionIcon{Text: "Refresh", Nerd: "\uf021"}
+	// SettingsIcon opens settings.
+	SettingsIcon = ActionIcon{Nerd: "\uf013"}
+	// ShieldIcon marks administrator rights.
+	ShieldIcon = ActionIcon{Nerd: "\uf132"}
 	// OpenFolderIcon marks a folder that is open.
 	OpenFolderIcon = ActionIcon{Nerd: fileicons.OpenFolder}
 )

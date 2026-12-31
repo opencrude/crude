@@ -28,7 +28,7 @@ func (m *App) gitIgnoreItem(change gitrepo.Change) (ui.ContextMenuItem, bool) {
 		return ui.ContextMenuItem{}, false
 	}
 	target := gitRefTarget{owner: m.workspaces.switchGen.Load(), repositoryGen: m.git.repositoryGen, root: m.git.panel.Snapshot().RepositoryRoot}
-	return ui.ContextMenuItem{Label: "Add to .gitignore…", Action: func() {
+	return ui.ContextMenuItem{Label: "Add to .gitignore…", Mark: m.menuMark(ui.HideIcon), Action: func() {
 		if !m.gitRefTargetCurrent(target) {
 			return
 		}

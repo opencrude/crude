@@ -330,13 +330,13 @@ func (m *App) treeGroupMenu(paths []string, selection []ui.ContextMenuItem, guar
 	}
 	action := func(id string) func() { return guard(func() { m.runDetachedAsyncCmd(m.treeGroupAction(id, paths)) }) }
 	menu := ui.QuickMenu(fmt.Sprintf("%d selected", len(paths)),
-		ui.ContextMenuItem{Label: "Open files", Disabled: len(files) == 0, Action: guard(func() { m.runDetachedAsyncCmd(m.openPaneFiles(files, m.Win.ActiveGroup())) })},
-		ui.ContextMenuItem{Label: "Copy", Detail: "Ctrl+C", Action: action(shelltree.ActionCopy)},
-		ui.ContextMenuItem{Label: "Duplicate", Detail: "Ctrl+D", Action: action(shelltree.ActionDuplicate)},
-		ui.ContextMenuItem{Label: "Delete…", Danger: true, Detail: "Del", Action: action(shelltree.ActionDelete)},
-		ui.ContextMenuItem{Label: "Copy paths", Action: guard(func() { m.copyToClipboard(strings.Join(paths, "\n")) })},
-		ui.ContextMenuItem{Label: "Copy relative paths", Action: guard(func() { m.copyToClipboard(strings.Join(relative, "\n")) })})
-	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: selection})
+		ui.ContextMenuItem{Label: "Open files", Mark: m.menuMark(ui.OpenFileIcon), Disabled: len(files) == 0, Action: guard(func() { m.runDetachedAsyncCmd(m.openPaneFiles(files, m.Win.ActiveGroup())) })},
+		ui.ContextMenuItem{Label: "Copy", Mark: m.menuMark(ui.CopyIcon), Detail: "Ctrl+C", Action: action(shelltree.ActionCopy)},
+		ui.ContextMenuItem{Label: "Duplicate", Mark: m.menuMark(ui.DuplicateIcon), Detail: "Ctrl+D", Action: action(shelltree.ActionDuplicate)},
+		ui.ContextMenuItem{Label: "Delete…", Mark: m.menuMark(ui.TrashIcon), Danger: true, Detail: "Del", Action: action(shelltree.ActionDelete)},
+		ui.ContextMenuItem{Label: "Copy paths", Mark: m.menuMark(ui.CopyIcon), Action: guard(func() { m.copyToClipboard(strings.Join(paths, "\n")) })},
+		ui.ContextMenuItem{Label: "Copy relative paths", Mark: m.menuMark(ui.CopyIcon), Action: guard(func() { m.copyToClipboard(strings.Join(relative, "\n")) })})
+	menu.Sections = append(menu.Sections, m.selectionSection(selection))
 	return menu
 }
 

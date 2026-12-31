@@ -37,7 +37,7 @@ type fileLanguageSave struct {
 // fileLanguageItem is the row that shows the language of an editor's
 // document and opens the list of languages.
 func (m *App) fileLanguageItem(ed *editor.Editor) ui.ContextMenuItem {
-	return ui.ContextMenuItem{Label: "Language", Detail: ed.LanguageName(), Submenu: m.fileLanguageMenu(ed)}
+	return ui.ContextMenuItem{Label: "Language", Mark: m.menuMark(ui.CodeIcon), Detail: ed.LanguageName(), Submenu: m.fileLanguageMenu(ed)}
 }
 
 // treeFileLanguageItem uses the clicked path, not the active document. The
@@ -54,7 +54,7 @@ func (m *App) treeFileLanguageItem(path string, current func() bool) ui.ContextM
 	if choice != "" {
 		detail = editor.SyntaxChoiceName(choice)
 	}
-	return ui.ContextMenuItem{Label: "Language", Detail: detail, Submenu: list}
+	return ui.ContextMenuItem{Label: "Language", Mark: m.menuMark(ui.CodeIcon), Detail: detail, Submenu: list}
 }
 
 func (m *App) fileLanguageMenu(ed *editor.Editor) *ui.ContextMenuState {

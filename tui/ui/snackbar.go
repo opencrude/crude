@@ -3,12 +3,13 @@ package ui
 import (
 	"strings"
 
+	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 )
 
 // Snackbar is a short notice on a phone: at most two lines of text on a
-// rounded bar in inverse colors, floating above the bars at the bottom of
+// rounded raised bar, floating above the bars at the bottom of
 // the screen. It does not take a row from the content or the tab bar. The
 // shell puts it away when the notice expires or the person taps it. A
 // desktop shows the same notices in its footer.
@@ -69,15 +70,21 @@ func (s *Snackbar) Measure(_ LayoutContext, cs Constraints) Size {
 // Layout places the bar in r.
 func (s *Snackbar) Layout(_ LayoutContext, r Rect) { s.SetBounds(r) }
 
-// Paint draws the bar in the foreground color with the text in the
-// background color, the inverse of the screen, so the notice stands apart
-// from the content under it.
+// floatingBarFill is the fill of a bar that floats over the content of a phone:
+// a notice or the commands for selected text. It is one clear step above the
+// fill of windows and fields.
+func floatingBarFill(tokens *TokenSet) cell.Color {
+	return tokens.Color(ColorPopupBg).Blend(tokens.Color(ColorFg), .16)
+}
+
+// Paint draws the bar with its lines in the middle.
 func (s *Snackbar) Paint(buf *surface.CellBuffer, ox, oy int, _ PaintContext) {
 	r := s.Bounds()
 	if r.Empty() || s.tokens == nil {
 		return
 	}
-	fill, ink, behind := s.tokens.Color(ColorFg), s.tokens.Color(ColorBg), s.tokens.Color(ColorBg)
+	ink, behind := s.tokens.Color(ColorFg), s.tokens.Color(ColorBg)
+	fill := floatingBarFill(s.tokens)
 	PaintRoundedRect(buf, ox, oy, r, fill, behind)
 	lines := snackbarLines(s.text, r.W)
 	top := oy + r.Y + max(0, (r.H-len(lines))/2)

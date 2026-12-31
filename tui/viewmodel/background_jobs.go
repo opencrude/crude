@@ -186,11 +186,11 @@ func (m *App) jobMenu(screen *backgroundjobs.Screen, job backgroundjobs.Job) *ui
 		return &ui.ContextMenuState{Title: fmt.Sprintf("%d jobs", len(jobs)), Sections: []ui.ContextMenuSection{{Items: items}, {Items: selection}}}
 	}
 	return &ui.ContextMenuState{Title: title(job), Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
-		{Label: "Open output", Action: func() {
+		{Label: "Open output", Mark: m.menuMark(ui.TerminalIcon), Action: func() {
 			m.runDetachedAsyncCmd(m.openCommandOutput(backgroundjobs.OutputRequest{Target: screen, Job: job}))
 		}},
-		{Label: "Show in conversation", Action: func() { m.revealBackgroundJob(backgroundjobs.RevealRequest{Target: screen, Job: job}) }},
-		{Label: "Stop job", Disabled: job.Status != "running" || job.Stopping, Action: func() {
+		{Label: "Show in conversation", Mark: m.menuMark(ui.MessagesIcon), Action: func() { m.revealBackgroundJob(backgroundjobs.RevealRequest{Target: screen, Job: job}) }},
+		{Label: "Stop job", Mark: m.menuMark(ui.StopIcon), Disabled: job.Status != "running" || job.Stopping, Action: func() {
 			m.runDetachedAsyncCmd(m.terminateBackgroundJob(backgroundjobs.TerminateRequest{Target: screen, Job: job}))
 		}},
 	}}, {Items: selection}}}

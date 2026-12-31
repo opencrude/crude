@@ -531,8 +531,9 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 	active := id == m.activeAgentTabID()
 	phone := m.phoneChrome() && active
 	// A keyboard over a sideways phone can leave three rows or fewer. The
-	// person types or speaks then, so the composer gets them, as one line.
-	strip := phone && body.H > 0 && body.H <= phoneStripRows
+	// person types or speaks then, so the composer gets them, as one line. It is
+	// one line too where half of the rows, its most, cannot hold the field.
+	strip := phone && body.H > 0 && (body.H <= phoneStripRows || body.H/2 < phoneFieldRows)
 	field := phone && !strip
 	var action, target string
 	if active && (phone || !m.compactShell() || m.voiceConversation(id)) && !m.termDockOwnsKeys() && !m.sessionDeckCapturesInput() {
@@ -591,6 +592,11 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 				}
 			}
 			deckH = proj.deck.PreferredHeight(body.W, limit)
+			if want := proj.deck.PreferredHeight(body.W, body.H); m.phoneSideways() && want > deckH {
+				// A phone on its side is too short for a request and the
+				// message field: the question must show before its answer.
+				inputH, deckH = 0, want
+			}
 		}
 	}
 	chatH := max(0, body.H-inputH-deckH)
@@ -612,6 +618,7 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 			m.rootHost.MarkLayout()
 		}
 		steering, blocking, parked := m.composerRunMode(node)
+		v.input.SetFinger(m.phoneChrome())
 		v.input.SetHint(workspace.AgentDisplayLabel(node), steering, blocking || parked && !node.IsOrchestrator(), m.menuShortcut("file.attach"))
 		if v.input.SetVoice(line) {
 			m.rootHost.MarkComponentPaint(v.input.ID())

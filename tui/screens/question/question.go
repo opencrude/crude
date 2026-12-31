@@ -86,6 +86,7 @@ type Screen struct {
 
 	reviewing bool
 	phone     bool    // the card of a phone (SetPhone)
+	whole     bool    // the card shows all its choices without a scroll
 	field     ui.Rect // the phone card's field around the write-in
 	// floating marks the floating request window. Only there does Inspect
 	// agent apply: in a deck the request already sits with its agent.

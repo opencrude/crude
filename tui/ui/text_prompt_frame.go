@@ -81,7 +81,7 @@ func TextPromptBody(th *theme.Theme, st *TextPromptState) Component {
 	// The field edits the prompt's TextEdit itself (value, caret, selection).
 	field.BindEdit(st.Edit)
 
-	title := dialogLabel(th, "text-prompt/title", st.Title, ColorFg, cell.AttrBold)
+	title := NewDialogHead("text-prompt/title", "", ColorFg, st.Title, tokens)
 	rows := []Component{title, promptLabel, dialogLabel(th, "text-prompt/gap", " ", ColorFg, 0),
 		&fieldBox{Base: NewBase(NewID(RootID, "text-prompt/box")), field: field, tokens: tokens}}
 	if st.SubmitLabel != "" {
@@ -99,12 +99,14 @@ func TextPromptBody(th *theme.Theme, st *TextPromptState) Component {
 }
 
 // fieldBox gives the text field of a dialog the box of a form field, with a
-// blank column inside both ends.
+// blank column inside both ends. For a finger it is as high as a touch target,
+// with the text in the middle.
 type fieldBox struct {
 	Base
 	field  *TextField
 	tokens *TokenSet
 	inset  int
+	touch  bool
 }
 
 func (b *fieldBox) Children() []Component { return []Component{b.field} }
@@ -112,13 +114,21 @@ func (b *fieldBox) Children() []Component { return []Component{b.field} }
 func (b *fieldBox) SetTokens(tokens *TokenSet) { b.tokens = tokens }
 
 func (b *fieldBox) Measure(ctx LayoutContext, cs Constraints) Size {
+	if ctx.Touch {
+		return cs.ClampSize(Size{W: cs.MaxW, H: PhoneTargetRows})
+	}
 	return cs.ClampSize(Size{W: cs.MaxW, H: b.field.Measure(ctx, cs).H})
 }
 
 func (b *fieldBox) Layout(ctx LayoutContext, r Rect) {
 	b.SetBounds(r)
-	b.inset = 0
-	if !ctx.Touch && r.W > 8 {
+	b.inset, b.touch = 0, ctx.Touch && r.H == PhoneTargetRows && r.W > 8
+	switch {
+	case b.touch:
+		b.inset = PhoneMargin
+		b.field.Layout(ctx, Rect{X: b.inset, Y: r.H / 2, W: r.W - 2*b.inset, H: 1})
+		return
+	case r.W > 8:
 		b.inset = 1
 	}
 	b.field.Layout(ctx, Rect{X: b.inset, W: r.W - 2*b.inset, H: r.H})
@@ -132,6 +142,10 @@ func (b *fieldBox) Paint(buf *surface.CellBuffer, ox, oy int, _ PaintContext) {
 	}
 	fill := fieldFill(b.tokens, ColorPopupBg, true)
 	b.field.SetBackgroundColor(fill)
+	if b.touch {
+		PaintRoundedRect(buf, ox, oy, r, fill, b.tokens.Color(ColorPopupBg))
+		return
+	}
 	if r.H == 1 && b.tokens.Chips() {
 		PaintChipFill(buf, Rect{X: ox + r.X, Y: oy + r.Y, W: r.W, H: 1}, fill, b.tokens.Color(ColorPopupBg))
 		return

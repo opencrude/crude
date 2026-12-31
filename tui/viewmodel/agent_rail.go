@@ -162,7 +162,7 @@ func (m *App) chooseAgentAccount(request newAgentRequest) (tea.Cmd, bool) {
 	if request.role != "" || request.account != "" || len(accounts) == 0 {
 		return nil, false
 	}
-	setup := m.withMenuIcon(ui.ActionIcon{Nerd: "\uf013"}, ui.ContextMenuItem{Label: "Choose for every new agent…", Action: func() { m.runDetachedAsyncCmd(m.openApplicationMainAgent()) }})
+	setup := m.withMenuIcon(ui.SettingsIcon, ui.ContextMenuItem{Label: "Choose for every new agent…", Action: func() { m.runDetachedAsyncCmd(m.openApplicationMainAgent()) }})
 	menu := &ui.ContextMenuState{Title: "Start the agent on", SearchPlaceholder: "Find an account", Sections: []ui.ContextMenuSection{
 		{SectionLabel: "Start the agent on", Searchable: true, Items: accounts}, {Items: []ui.ContextMenuItem{setup}},
 	}}
@@ -191,7 +191,7 @@ func (m *App) agentRailMenu(row int) *ui.ContextMenuState {
 			menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: usageSectionLabel, Items: usage})
 		}
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
-			m.withMenuIcon(ui.ActionIcon{Nerd: "\uf013"}, ui.ContextMenuItem{Label: "Account settings", Action: fence(settings)}),
+			m.withMenuIcon(ui.SettingsIcon, ui.ContextMenuItem{Label: "Account settings", Action: fence(settings)}),
 		}})
 	}
 	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{

@@ -242,7 +242,7 @@ func (c *agentHeaderMenu) open(m *App, action, account string) tea.Cmd {
 		menu = ui.QuickMenu("Agent", items...)
 		if m.phoneChrome() {
 			// The app bar has one menu for a chat; reading comes first.
-			menu.Sections = append([]ui.ContextMenuSection{m.chatReadingSection(nerd)}, menu.Sections...)
+			menu.Sections = append([]ui.ContextMenuSection{m.chatReadingSection()}, menu.Sections...)
 		}
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: "Agent details", Mark: c.mark(m, "\uf05a"), Action: c.details(m)}}})
 	default:
@@ -506,7 +506,7 @@ func (m *App) applyHeaderModels(msg headerModelsMsg) {
 // Keep the filter, scroll position and control identity when live readings
 // or a provider catalog arrive after the dropdown opens.
 func (m *App) refreshHeaderMenu(menu *ui.ContextMenuState) {
-	st, fw, frame := m.contextMenuLevel(0)
+	st, _, frame := m.contextMenuLevel(0)
 	if frame == nil || menu != st {
 		return
 	}
@@ -530,14 +530,7 @@ func (m *App) refreshHeaderMenu(menu *ui.ContextMenuState) {
 			ui.ApplyContextMenuCursor(frame, menu)
 		}
 	}
-	if m.placeMenuSheet(menu, fw, frame) {
-		return
-	}
-	w, h = m.contextMenuSize(w, h)
-	fw.SetSize(w, h)
-	if place := m.menus.placeRoot; place != nil {
-		fw.SetPosition(place(w, h))
-	}
+	m.fitRootMenu(menu, w, h)
 }
 
 func (c *agentHeaderMenu) enterModel(m *App, account, name string) {

@@ -23,7 +23,8 @@ import (
 const (
 	leadTitle = 0x10F100
 	leadNote  = 0x10F200
-	leadReach = 0xFF // the most columns that one mark moves
+	leadIcon  = 0x10F300 // half a row
+	leadReach = 0xFF     // the most columns that one mark moves
 )
 
 // LeadTitle moves the text on row y from column x to end toward the row above:

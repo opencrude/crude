@@ -185,6 +185,20 @@ func (m *App) activeContextMenuDepth() int {
 	return min(m.menus.active, len(m.menus.levels))
 }
 
+// fitRootMenu places the open root menu again after its rows changed: a sheet
+// on a phone, else at its control in the size w x h.
+func (m *App) fitRootMenu(menu *ui.ContextMenuState, w, h int) {
+	_, fw, frame := m.contextMenuLevel(0)
+	if m.placeMenuSheet(menu, fw, frame) {
+		return
+	}
+	w, h = m.contextMenuSize(w, h)
+	fw.SetSize(w, h)
+	if place := m.menus.placeRoot; place != nil {
+		fw.SetPosition(place(w, h))
+	}
+}
+
 // fitContextMenuResults resizes a filtered level at its original anchor. It
 // keeps the same list, search field and focus, including when a pasted query
 // changes after the clipboard worker completes.

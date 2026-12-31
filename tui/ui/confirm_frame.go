@@ -143,8 +143,7 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 	// The question leads, with the sign of its severity before it. What it
 	// means stands below it on the same column, and the answers at the end.
 	// Text wraps at the dialog's width, so a phone sheet reflows it too.
-	question := dialogLabel(th, "confirm/question", spec.Question, ColorFg, cell.AttrBold)
-	question.SetWrap(true, 0)
+	question := NewDialogHead("confirm/question", "", ColorFg, spec.Question, tokens)
 	bodyChildren := []Component{question}
 	if strings.TrimSpace(spec.Detail) != "" || spec.DetailRows != nil {
 		if spec.DetailRows != nil {
@@ -194,6 +193,7 @@ func BuildConfirmFrame(th *theme.Theme, spec ConfirmFrameSpec) *ComponentWidget 
 
 	frame := NewWindowFrame(NewID(RootID, "confirm"), FrameDialog, tokens)
 	frame.SetTitle(spec.Title)
+	frame.sheetTitle = spec.Question
 	frame.SetIcon(spec.Severity.Icon(tokens.NerdFont()))
 	frame.SetBorderAccent(accent)
 	frame.SetClosable(false)
@@ -289,6 +289,9 @@ type DialogHead struct {
 func NewDialogHead(id ComponentID, icon string, role SemanticColor, title string, tokens *TokenSet) *DialogHead {
 	return &DialogHead{Base: NewBase(id), icon: icon, role: role, title: title, tokens: tokens}
 }
+
+// SetTokens sets the colors.
+func (h *DialogHead) SetTokens(tokens *TokenSet) { h.tokens = tokens }
 
 // Inset is the column where the text of a dialog of this width starts.
 func (h *DialogHead) Inset(ctx LayoutContext, width int) int {

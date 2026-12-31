@@ -37,6 +37,7 @@ type Screen struct {
 	phone          bool
 	rangeHeader    bool // a desktop rule above the text
 	attach         bool // the viewer can offer files from its device
+	finger         bool // SetFinger
 	voice          VoiceLine
 	panel          bool          // the conversation has its whole panel
 	controls       VoiceControls // of the panel
@@ -122,13 +123,17 @@ func (s *Screen) SetHint(name string, steering, blocked bool, attach string) {
 	}
 }
 
+// SetFinger says that the person has no keyboard or mouse: a phone, also while
+// its composer is one plain line. Call it before SetHint.
+func (s *Screen) SetFinger(on bool) { s.finger = on }
+
 // applyHint shows the touch hint on a phone, else the longest desktop hint
 // that fits inside the composer's one-cell padding.
 func (s *Screen) applyHint() {
 	if s.model == nil || len(s.hint.texts) == 0 {
 		return
 	}
-	if s.phone {
+	if s.phone || s.finger {
 		s.model.SetPlaceholder(s.hint.touch)
 		return
 	}
@@ -263,7 +268,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 func (s *Screen) layoutPhoneControls(ctx ui.LayoutContext, r ui.Rect) {
 	nerd := s.tokens.NerdFont()
 	if b := s.model.AttachBounds(r.W, r.H); !b.Empty() && s.attach {
-		icon := ui.ActionIcon{Text: "+", Nerd: "\uf0c6"}.ForFont(nerd)
+		icon := ui.AttachIcon.ForFont(nerd)
 		// The target names this composer, where the chosen files arrive.
 		s.actions.Place(ctx, b, centred(largeIcon(icon), b.W), "phone.attach", string(s.ID()), ui.SpanStyle{Surface: ui.ColorPopupSubtleBg, Ink: ui.ColorMuted, Tooltip: "Attach files"})
 	}

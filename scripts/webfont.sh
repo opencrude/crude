@@ -34,7 +34,7 @@ from fontTools.ttLib import TTFont
 root, devicons, out, regular, bold = sys.argv[1:]
 
 def private(code):
-    # U+10F000-U+10F2FF are shapes the browser terminal draws itself
+    # U+10F000-U+10F3FF are shapes the browser terminal draws itself
     # (ghostty-web drawShape), not font glyphs. The planes from U+10C000 are
     # symbols of Crude RTL (own).
     return 0xE000 <= code <= 0xF8FF or 0xF0000 <= code < 0x10C000

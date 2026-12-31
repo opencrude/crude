@@ -55,6 +55,10 @@ func TestGitLFSTrackConfirmationAndEffectiveAttributes(t *testing.T) {
 		}
 		app.Update(msg)
 		defer app.closeContextMenu()
+		// The row arrives after the menu opened. On a phone the menu stays a sheet.
+		if w, _ := app.overlayHost.Window(ui.OverlayContextMenu).Size(); app.phoneChrome() && w != app.width {
+			t.Fatalf("the sheet is %d of %d columns wide", w, app.width)
+		}
 		for _, item := range menu.Sections[0].Items {
 			if item.Label == "Track file with Git LFS" {
 				return item.Action
@@ -65,6 +69,14 @@ func TestGitLFSTrackConfirmationAndEffectiveAttributes(t *testing.T) {
 	if track("model.bin") != nil {
 		t.Fatal("offered Track for a wildcard-tracked file")
 	}
+	wide := tea.WindowSizeMsg{Width: app.width, Height: app.height}
+	app.Update(tea.WindowSizeMsg{Width: 45, Height: 47})
+	useFinger(t, app, true)
+	if !app.phoneChrome() || track("notes.txt") == nil {
+		t.Fatal("no Track action on a phone")
+	}
+	useFinger(t, app, false)
+	app.Update(wide)
 	offer := track("notes.txt")
 	if offer == nil {
 		t.Fatal("no Track action for an eligible file")

@@ -21,6 +21,10 @@ const (
 	phoneChoiceCol = ui.PhoneLabelCol
 	// phoneInputRows is the most text rows of the write-in.
 	phoneInputRows = input.MaxComposerTextRows
+	// A short card puts its decisions at the right when the text keeps
+	// phoneTextCols columns beside them, phoneSideGap apart.
+	phoneTextCols = 28
+	phoneSideGap  = 2
 )
 
 // SetPhone chooses between the card and the desktop form. The deck calls it
@@ -66,20 +70,36 @@ func (s *Screen) inputSurface(index int) ui.SemanticColor {
 // question, whose answer is on the screen.
 func (s *Screen) sendsDirectly() bool { return s.phone && len(s.items) == 1 }
 
-// phoneParts are the heights of the card's parts at width in room rows: the
-// question with its choices, the write-in's field and the decisions.
-func (s *Screen) phoneParts(width, room int) (reader, field, buttons int) {
-	reader = s.options.rowsAt(width)
-	if !s.reviewing {
-		field = min(phoneInputRows, s.inputNaturalH(max(1, width-s.phoneInputX()-ui.PhoneMargin), phoneInputRows)) + 2
+// phoneParts are the parts of the card at width in room rows: the width of
+// the text, the heights of the question with its choices, of the write-in's
+// field and of the decisions. The decisions stand under the text, or in a
+// column at its right when the text is then narrower than the card.
+func (s *Screen) phoneParts(width, room int) (text, reader, field, buttons int) {
+	measure := func(width int) (reader, field int) {
+		if !s.reviewing {
+			field = min(phoneInputRows, s.inputNaturalH(max(1, width-s.phoneInputX()-ui.PhoneMargin), phoneInputRows)) + 2
+		}
+		return s.options.rowsAt(width), field
 	}
+	reader, field = measure(width)
 	// Touch buttons leave room for the write-in, a blank row and one choice.
 	buttons = s.actions.TouchHeightBeside(width, field+1+ui.PhoneTargetRows, room)
-	return reader, field, buttons
+	if side := s.actions.TouchColumnWidth(); reader+field+1+buttons > room && width-side-phoneSideGap >= phoneTextCols {
+		// A phone on its side is wide and short.
+		if column := s.actions.TouchHeightBeside(side, 0, room); column > ui.PhoneTargetRows {
+			text = width - side - phoneSideGap
+			reader, field = measure(text)
+			return text, reader, field, column
+		}
+	}
+	return width, reader, field, buttons
 }
 
 func (s *Screen) phoneHeight(width, maxHeight int) int {
-	reader, field, buttons := s.phoneParts(width, maxHeight)
+	text, reader, field, buttons := s.phoneParts(width, maxHeight)
+	if text < width {
+		return min(maxHeight, max(reader+field, buttons)+1)
+	}
 	return min(maxHeight, reader+field+1+buttons+1)
 }
 
@@ -93,28 +113,38 @@ func (s *Screen) layoutPhone(ctx ui.LayoutContext, r ui.Rect) {
 	if composer := s.currentComposer(); composer != nil {
 		composer.SetPrompt("") // paintPhoneField paints the mark
 	}
-	reader, field, buttons := s.phoneParts(r.W, r.H)
-	pad := 1 // the row under the decisions
-	if field+2+buttons+pad > r.H {
-		pad = 0
+	text, reader, field, buttons := s.phoneParts(r.W, r.H)
+	pad := 1 // the row under the card
+	var bottom int
+	if text < r.W {
+		if buttons+pad > r.H {
+			pad = 0
+		}
+		bottom = r.H - pad
+		s.actions.Layout(ctx, ui.Rect{X: text + phoneSideGap, Y: bottom - buttons, W: r.W - text - phoneSideGap, H: buttons})
+	} else {
+		if field+2+buttons+pad > r.H {
+			pad = 0
+		}
+		buttons = min(buttons, r.H)
+		bottom = r.H - pad - buttons
+		s.actions.Layout(ctx, ui.Rect{Y: bottom, W: r.W, H: buttons})
+		bottom = max(0, bottom-1)
 	}
-	buttons = min(buttons, r.H)
-	bottom := r.H - pad - buttons
-	s.actions.Layout(ctx, ui.Rect{Y: bottom, W: r.W, H: buttons})
-	bottom = max(0, bottom-1)
 	field = min(field, bottom)
+	s.whole = reader <= bottom-field
 	reader = min(reader, bottom-field)
-	s.paneX, s.paneW = 0, r.W
-	s.optionsGate.Layout(ctx, ui.Rect{W: r.W, H: reader})
+	s.paneX, s.paneW = 0, text
+	s.optionsGate.Layout(ctx, ui.Rect{W: text, H: reader})
 	s.field, s.inputH = ui.Rect{}, 0
 	if s.reviewing {
 		s.inputGate.Layout(ctx, ui.Rect{})
 		return
 	}
-	s.field = ui.Rect{Y: reader, W: r.W, H: field}
+	s.field = ui.Rect{Y: reader, W: text, H: field}
 	edge := min(1, max(0, field-1)/2)
 	s.inputH = max(0, field-2*edge)
-	s.inputGate.Layout(ctx, ui.Rect{X: s.phoneInputX(), Y: reader + edge, W: max(0, r.W-s.phoneInputX()-ui.PhoneMargin), H: s.inputH})
+	s.inputGate.Layout(ctx, ui.Rect{X: s.phoneInputX(), Y: reader + edge, W: max(0, text-s.phoneInputX()-ui.PhoneMargin), H: s.inputH})
 }
 
 // phoneInputX is the first column of the write-in in its field: after its
@@ -133,7 +163,8 @@ func (s *Screen) paintPhoneField(buf *surface.CellBuffer, ox, oy int) {
 		return
 	}
 	fill := s.tokens.Color(s.inputSurface(s.index))
-	card := ui.CardRow{JoinAbove: len(item.Options) > 0, Rule: phoneChoiceCol} // the last row of the choices
+	// The write-in is the last row of the choices while they are in view.
+	card := ui.CardRow{JoinAbove: len(item.Options) > 0 && s.whole, Rule: phoneChoiceCol}
 	for row := range s.field.H {
 		card.Paint(buf, ox+s.field.X, oy+s.field.Y+row, s.field.W, row, s.field.H, s.tokens, fill, s.tokens.Color(s.surface))
 	}
@@ -221,6 +252,20 @@ func (a *answerList) reflowPhone(index int, item ui.ListItem, width int) (wrappe
 		height++
 	}
 	return row, height
+}
+
+// moreIcon says that the card has more choices below its last line.
+var moreIcon = ui.ActionIcon{Text: "↓", Nerd: "\U000f0140"}
+
+// paintMore marks a card that is cut: a phone has no scrollbar, and the rows can
+// end exactly between two choices.
+func (a *answerList) paintMore(buf *surface.CellBuffer, ox, oy int) {
+	r, scroll, tokens := a.Bounds(), a.Scroll(), a.tokens
+	if tokens == nil || r.H < 2 || scroll.Offset()+scroll.Viewport() >= scroll.Content() {
+		return
+	}
+	end, y := ox+r.X+r.W-ui.PhoneMargin, oy+r.Y+r.H-2
+	ui.PaintEndIcon(buf, end, y, moreIcon.ForFont(tokens.NerdFont()), tokens.Color(ui.ColorMuted), buf.Get(end-1, y).BG, false)
 }
 
 // paintPhoneRow paints one line of the card. A chosen answer has the

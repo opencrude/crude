@@ -53,7 +53,7 @@ func (m *App) askText(pick textPick, kind askKind) tea.Cmd {
 // askTextItems are the menu commands that ask about selected text.
 func (m *App) askTextItems(pick textPick) []ui.ContextMenuItem {
 	ask := func(kind askKind) func() { return func() { m.runDetachedAsyncCmd(m.askText(pick, kind)) } }
-	return []ui.ContextMenuItem{{Label: "Ask Crude", Action: ask(askAttach)}, {Label: "Explain", Action: ask(askExplain)}}
+	return []ui.ContextMenuItem{{Label: "Ask Crude", Mark: m.menuMark(ui.AskIcon), Action: ask(askAttach)}, {Label: "Explain", Mark: m.menuMark(ui.LightbulbIcon), Action: ask(askExplain)}}
 }
 
 // readerSource names what a person reads at a cell of the shell: the file or

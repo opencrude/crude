@@ -105,9 +105,8 @@ func (m *App) newAgentItems(group window.GroupID) []ui.ContextMenuItem {
 // start page open the same menu.
 func (m *App) newTabMenu(group window.GroupID) *ui.ContextMenuState {
 	fence := m.agentMenuFence(group)
-	restore := m.withMenuIcon(ui.HistoryIcon, m.restoreAgentItem(group))
 	menu := &ui.ContextMenuState{Title: "New tab", SearchPlaceholder: "Find an agent, a tab or a file", Sections: []ui.ContextMenuSection{
-		{Searchable: true, Items: append(m.newAgentItems(group), restore)},
+		{Searchable: true, Items: append(m.newAgentItems(group), m.restoreAgentItem(group))},
 	}}
 	if accounts := m.accountAgentItems(group, newAgentRequest{}); len(accounts) > 0 {
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "New agent on", Searchable: true, Items: accounts})
@@ -201,13 +200,13 @@ func roleModel(agents setting.Agents, id string) string {
 // dead end, when there is nothing to restore; Detail is for shortcuts only.
 func (m *App) restoreAgentItem(group window.GroupID) ui.ContextMenuItem {
 	if group != 0 && m.Win.HasGroup(group) && m.Win.GroupActiveTab(group) == nil && !m.mainAreaEmpty() {
-		return ui.ContextMenuItem{Label: "Restore agent", Action: m.agentMenuFence(group)(func() { m.openRestoreAgentForGroup(group) })}
+		return ui.ContextMenuItem{Label: "Restore agent", Mark: m.menuMark(ui.HistoryIcon), Action: m.agentMenuFence(group)(func() { m.openRestoreAgentForGroup(group) })}
 	}
 	menu := m.restoreAgentMenu(group)
 	if !menu.HasRows() {
-		return ui.ContextMenuItem{Label: "Restore agent", Disabled: true}
+		return ui.ContextMenuItem{Label: "Restore agent", Mark: m.menuMark(ui.HistoryIcon), Disabled: true}
 	}
-	return ui.ContextMenuItem{Label: "Restore agent", Submenu: menu}
+	return ui.ContextMenuItem{Label: "Restore agent", Mark: m.menuMark(ui.HistoryIcon), Submenu: menu}
 }
 
 func (m *App) minimizedAgentItems() []ui.ListItem {

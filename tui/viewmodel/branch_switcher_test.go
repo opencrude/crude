@@ -548,9 +548,9 @@ func TestCompactGitCountsFollowTheOpenRepository(t *testing.T) {
 				check(ui.IconText(ui.EditIcon.ForFont(icons), "1") + " ↑2 ↓3")
 				if touch {
 					if !slices.ContainsFunc(app.footerScreen.Children(), func(child ui.Component) bool {
-						return child.Semantics().Label == "Changes, 1 changed file, 2 commits to push, 3 commits to pull"
+						return child.Semantics().Label == "Git, 1 changed file, 2 commits to push, 3 commits to pull"
 					}) || app.phoneTabs()[2].Indicator != "1" {
-						t.Fatal("the Changes tab lost its count or tracking detail")
+						t.Fatal("the Git tab lost its count or tracking detail")
 					}
 				}
 				snapshot.Ahead, snapshot.Behind, snapshot.Changes = 0, 4, nil

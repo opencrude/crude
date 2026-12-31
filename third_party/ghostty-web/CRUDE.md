@@ -57,7 +57,8 @@ Files, copied from the npm package's `dist/` folder:
   centred on the capitals (`metrics.pillShift`), and a switch's knob with it.
   A row's own box leaves room for descenders, so the text looked too high.
 - Text can stand between two rows. A lead mark (U+10F100 + n, U+10F200 + n)
-  moves the text of the next n cells a quarter of a row up or down (`leadOf`).
+  moves the text of the next n cells a quarter of a row up or down (`leadOf`),
+  and U+10F300 + n half a row down.
   So `render` draws every background before every text, and draws the row
   beside a moved text with it (`rowLeads`); `renderLine` is now
   `renderLineBackground` and `renderLineText`, and the cursor's rows join the

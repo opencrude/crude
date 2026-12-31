@@ -406,6 +406,9 @@ func (m *App) openAgentPromptFrame(state *agentPromptState, screen ui.Component,
 	state.setFloating(true)
 	w, h := fitFloatingSize(m.width, m.height, 96, 24, 48, 12)
 	frame := ui.NewWindowFrameWidget(m.Theme, ui.NewID(ui.RootID, "agent-prompt-frame"), ui.FrameDialog, title+": "+m.promptOwnerLabel(state.request.agentID), screen, nil, false, w, h)
+	if state.question != nil {
+		frame.Frame().SetSheetSpaced()
+	}
 	frame.Frame().SetIcon(severity.Icon(m.rootHost.Tokens().NerdFont()))
 	switch severity {
 	case ui.ConfirmPromptDanger:

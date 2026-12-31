@@ -353,22 +353,16 @@ func (m *App) refreshUsageMenu() {
 		if section.SectionLabel != usageSectionLabel {
 			continue
 		}
-		_, fw, frame := m.contextMenuLevel(0)
-		if fw == nil {
+		_, _, frame := m.contextMenuLevel(0)
+		if frame == nil {
 			return
 		}
 		ui.SyncContextMenuCursor(frame, menu)
 		menu.Sections[i] = m.usageSection()
 		menu.Build()
 		ui.RefreshContextMenu(frame)
-		if m.placeMenuSheet(menu, fw, frame) {
-			return
-		}
-		w, h := m.contextMenuSize(frame.Measure(m.width, m.height))
-		fw.SetSize(w, h)
-		if place := m.menus.placeRoot; place != nil {
-			fw.SetPosition(place(w, h))
-		}
+		w, h := frame.Measure(m.width, m.height)
+		m.fitRootMenu(menu, w, h)
 		return
 	}
 }

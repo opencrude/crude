@@ -59,17 +59,16 @@ func (m *App) setChatBrief(brief bool) tea.Cmd {
 }
 
 // chatReadingSection are the menu rows for reading a chat: find in it and
-// fold its work. icons is for a menu whose other rows have icons too: a menu
-// where only some have one indents the rest.
-func (m *App) chatReadingSection(icons bool) ui.ContextMenuSection {
+// fold its work.
+func (m *App) chatReadingSection() ui.ContextMenuSection {
 	brief := m.chatBrief()
-	find := ui.ContextMenuItem{Label: "Find in chat", Mark: ui.ActionIcon{Nerd: "\uf002"}.ForFont(icons), Disabled: m.chat.screen == nil, Action: m.openChatFind}
+	find := ui.ContextMenuItem{Label: "Find in chat", Mark: m.menuMark(ui.FindIcon), Disabled: m.chat.screen == nil, Action: m.openChatFind}
 	if !m.phoneChrome() && m.actionRegistry != nil {
 		find.Detail = ui.FormatShortcut(m.actionRegistry.HintFor("chat.find"))
 	}
 	return ui.ContextMenuSection{Items: []ui.ContextMenuItem{
 		find,
-		{Label: "Compact view", Mark: ui.ActionIcon{Nerd: "\ueaf5"}.ForFont(icons), Checked: brief, Action: func() {
+		{Label: "Compact view", Mark: m.menuMark(ui.ActionIcon{Nerd: "\ueaf5"}), Checked: brief, Action: func() {
 			m.runDetachedAsyncCmd(m.setChatBrief(!brief))
 		}},
 	}}

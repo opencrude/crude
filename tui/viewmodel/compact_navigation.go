@@ -343,7 +343,7 @@ func (m *App) activePhoneTab() phoneTab {
 
 // phoneTabs is the phone tab bar: four destinations in equal shares, the
 // same on every screen. It holds no actions: Save lives in the app bar and
-// Send in the composer. Changes carries the count of changed files, as the
+// Send in the composer. Git carries the count of changed files, as the
 // desktop header does.
 func (m *App) phoneTabs() []shellfooter.Segment {
 	nerdFont := panelchrome.NerdFont(m.Theme)
@@ -358,7 +358,7 @@ func (m *App) phoneTabs() []shellfooter.Segment {
 	tabs := []shellfooter.Segment{
 		tab("Agents", "phone.chats", activityAgents.Icon(true), phoneTabChats),
 		tab("Files", "phone.files", activityFiles.Icon(true), phoneTabFiles),
-		tab("Changes", "git", ui.BranchIcon.Nerd, phoneTabChanges),
+		tab("Git", "git", ui.BranchIcon.Nerd, phoneTabChanges),
 		tab("Terminal", "terminals", ui.TerminalIcon.ForFont(true), phoneTabTerminal),
 	}
 	if m.git.panel != nil {
@@ -368,7 +368,7 @@ func (m *App) phoneTabs() []shellfooter.Segment {
 			tabs[2].Indicator = strconv.Itoa(n)
 		}
 		_, label := gitChanges(nerdFont, snapshot)
-		tabs[2].Detail = tabs[2].Text + strings.TrimPrefix(label, "Git")
+		tabs[2].Detail = label
 	}
 	return tabs
 }

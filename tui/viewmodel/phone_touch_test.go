@@ -9,6 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"crude/internal/termstream"
 	"crude/tui/hostterm"
@@ -20,6 +21,7 @@ import (
 	"crude/tui/screens/termdock"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"crude/workspace"
 )
 
 // hostOnBrowser binds the app to a browser terminal whose keyboard requests
@@ -179,7 +181,7 @@ func TestPhoneDrawerSlidesAndNavigates(t *testing.T) {
 		t.Fatalf("settled drawer at x=%d, pending frame %v", x, app.drawer.framePending)
 	}
 	// The drawer holds the workspace, the open tabs and the tools; the tab
-	// bar holds Agents, Files, Changes and Terminal.
+	// bar holds Agents, Files, Git and Terminal.
 	projection := app.drawer.screen.Projection()
 	labels := []string{projection.Title, projection.Header.Label}
 	for _, section := range append(projection.Sections, navdrawer.Section{Items: projection.Pinned}) {
@@ -820,6 +822,45 @@ func TestPhoneQuestionWriteInOpensKeyboard(t *testing.T) {
 	questionDockSend(t, app, tea.KeyPressMsg{Code: 'x', Text: "x"})
 	if got := prompt.question.Answer(0); got != "x" {
 		t.Fatalf("the answer is %q, want the typed text", got)
+	}
+}
+
+// A phone on its side has few rows. The question comes first; the message
+// field is back when the question is gone or the phone stands up.
+func TestPhoneOnItsSideShowsTheQuestion(t *testing.T) {
+	app, _ := questionDockJourneyApp(t)
+	hostOnBrowser(t, app)
+	app.Update(tea.WindowSizeMsg{Width: 94, Height: 15})
+	useFinger(t, app, true)
+	questionDockPaint(app)
+	if !app.phoneSideways() {
+		t.Fatal("setup: the phone is not on its side")
+	}
+	for _, text := range []string{"Which release", "Type your answer", "Skip"} {
+		if _, _, ok := presentedTextAt(app, text); !ok {
+			t.Fatalf("%q does not show:\n%s", text, ansi.Strip(app.View().RenderContent()))
+		}
+	}
+}
+
+// Find on a phone on its side is one row, so the chat and the whole message
+// field stay.
+func TestPhoneOnItsSideFindsInOneRow(t *testing.T) {
+	app, _ := newRealShellApp(t)
+	selectDeckSession(t, app, &workspace.Session{SessionID: "find"}, "agent")
+	hostOnBrowser(t, app)
+	app.Update(tea.WindowSizeMsg{Width: 94, Height: 17})
+	useFinger(t, app, true)
+	app.openChatFind()
+	questionDockPaint(app)
+	_, find, ok := presentedTextAt(app, "Find")
+	_, words, found := presentedTextAt(app, "Aa")
+	if !ok || !found || find != words {
+		t.Fatalf("the query is on row %d and its filters on row %d", find, words)
+	}
+	g := app.ensureMainPanes().groups[app.Win.ActiveGroup()]
+	if g.input.H != phoneFieldRows || g.chat.H < 3 {
+		t.Fatalf("the chat has %d rows and the message field %d", g.chat.H, g.input.H)
 	}
 }
 

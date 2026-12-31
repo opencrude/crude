@@ -70,20 +70,17 @@ func (m *App) applyLFSMenu(msg gitLFSMenuMsg) {
 	if !ok || scope == "" {
 		return
 	}
-	fw := m.overlayHost.Window(ui.OverlayContextMenu)
-	if fw == nil {
+	menu, _, frame := m.contextMenuLevel(0)
+	if frame == nil {
 		return
 	}
-	menu := msg.menu
 	for i, section := range menu.Sections {
 		if section.SectionLabel != "Git" {
 			continue
 		}
-		if frame, ok := fw.Content.(*ui.ComponentWidget); ok {
-			ui.SyncContextMenuCursor(frame, menu)
-		}
+		ui.SyncContextMenuCursor(frame, menu)
 		si, ii, selected := menu.FlatItemAt(menu.Cursor)
-		menu.Sections[i].Items = append(section.Items, ui.ContextMenuItem{Label: "Track file with Git LFS", Action: func() { m.runDetachedAsyncCmd(m.requestLFSTrack(msg.generation, msg.root, scope)) }})
+		menu.Sections[i].Items = append(section.Items, ui.ContextMenuItem{Label: "Track file with Git LFS", Mark: m.menuMark(ui.StorageIcon), Action: func() { m.runDetachedAsyncCmd(m.requestLFSTrack(msg.generation, msg.root, scope)) }})
 		menu.Build()
 		if selected {
 			for n := range menu.FlatItems {
@@ -94,13 +91,9 @@ func (m *App) applyLFSMenu(msg gitLFSMenuMsg) {
 				}
 			}
 		}
-		menu.Touch = m.touchViewer()
-		frame := ui.BuildContextMenuFrame(m.Theme, menu)
-		fw.SetContent(frame)
-		w, h := m.contextMenuSize(frame.Measure(m.width, m.height))
-		x, y := fw.Position()
-		fw.SetSize(w, h)
-		fw.SetPosition(m.clampShellPopupPosition(x, y, w, h))
+		ui.RefreshContextMenu(frame)
+		w, h := frame.Measure(m.width, m.height)
+		m.fitRootMenu(menu, w, h)
 		m.forceFrame()
 		return
 	}

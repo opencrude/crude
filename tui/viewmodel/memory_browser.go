@@ -366,12 +366,12 @@ func (m *App) memoryRowMenu(row memorybrowser.RowMenuMsg) *ui.ContextMenuState {
 	title := row.Label
 	var items []ui.ContextMenuItem
 	if count == 1 {
-		items = append(items, ui.ContextMenuItem{Label: "Open", Detail: "Enter", Action: act(false)})
+		items = append(items, ui.ContextMenuItem{Label: "Open", Mark: m.menuMark(ui.OpenFileIcon), Detail: "Enter", Action: act(false)})
 	} else {
 		title = fmt.Sprintf("%d selected", count)
 	}
-	items = append(items, ui.ContextMenuItem{Label: "Delete…", Danger: true, Detail: "Del", Action: act(true)}, ui.ContextMenuItem{Label: "Copy", Action: func() { m.copyToClipboard(text) }})
-	return &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{Items: items}, {Items: selection}}}
+	items = append(items, ui.ContextMenuItem{Label: "Delete…", Mark: m.menuMark(ui.TrashIcon), Danger: true, Detail: "Del", Action: act(true)}, ui.ContextMenuItem{Label: "Copy", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(text) }})
+	return &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{Items: items}, m.selectionSection(selection)}}
 }
 
 func (m *App) handleMemoryBrowserCancel(msg memorybrowser.CancelMsg) {

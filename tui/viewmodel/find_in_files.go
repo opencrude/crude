@@ -74,12 +74,12 @@ func (m *App) searchResultMenu(open findinfiles.OpenMsg) *ui.ContextMenuState {
 		return m.find.inFiles == search && search.AcceptsSearch(open.Screen, open.Generation)
 	}
 	items := []ui.ContextMenuItem{
-		{Label: "Open", Action: func() {
+		{Label: "Open", Mark: m.menuMark(ui.OpenFileIcon), Action: func() {
 			if current() {
 				m.runDetachedAsyncCmd(m.openSearchLocation(open.Match, nil))
 			}
 		}},
-		{Label: "Copy path", Action: func() {
+		{Label: "Copy path", Mark: m.menuMark(ui.CopyIcon), Action: func() {
 			if current() {
 				m.copyToClipboard(open.Match.Path)
 			}
@@ -108,17 +108,17 @@ func (m *App) searchResultMenu(open findinfiles.OpenMsg) *ui.ContextMenuState {
 			}
 			replaceable = replaceable || fileio.ReplaceableMatch(match)
 		}
-		items = []ui.ContextMenuItem{{Label: "Open files", Action: func() {
+		items = []ui.ContextMenuItem{{Label: "Open files", Mark: m.menuMark(ui.OpenFileIcon), Action: func() {
 			if current() {
 				m.runDetachedAsyncCmd(m.openPaneFiles(paths, m.Win.ActiveGroup()))
 			}
-		}}, {Label: "Copy paths", Action: func() {
+		}}, {Label: "Copy paths", Mark: m.menuMark(ui.CopyIcon), Action: func() {
 			if current() {
 				m.copyToClipboard(strings.Join(paths, "\n"))
 			}
 		}}}
 		if len(lines) > 0 {
-			items = append(items, ui.ContextMenuItem{Label: "Copy matching lines", Action: func() {
+			items = append(items, ui.ContextMenuItem{Label: "Copy matching lines", Mark: m.menuMark(ui.CopyIcon), Action: func() {
 				if current() {
 					m.copyToClipboard(strings.Join(lines, "\n"))
 				}
@@ -126,7 +126,7 @@ func (m *App) searchResultMenu(open findinfiles.OpenMsg) *ui.ContextMenuState {
 		}
 		if search.Mode() == findinfiles.ModeReplace && replaceable {
 			req := findinfiles.ReplaceMsg{Screen: search, Generation: open.Generation, Matches: matches, Query: search.Query(), Replacement: search.Replacement(), Options: search.Options()}
-			items = append(items, ui.ContextMenuItem{Label: "Replace selected…", Action: func() {
+			items = append(items, ui.ContextMenuItem{Label: "Replace selected…", Mark: m.menuMark(ui.ReplaceIcon), Action: func() {
 				if current() {
 					m.runDetachedAsyncCmd(m.applyProjectReplace(req))
 				}
@@ -143,7 +143,7 @@ func (m *App) searchResultMenu(open findinfiles.OpenMsg) *ui.ContextMenuState {
 			}
 		}
 	}
-	return &ui.ContextMenuState{Title: "Search result", Sections: []ui.ContextMenuSection{{Items: items}, {Items: selection}}}
+	return &ui.ContextMenuState{Title: "Search result", Sections: []ui.ContextMenuSection{{Items: items}, m.selectionSection(selection)}}
 }
 
 func overlayForProjectSearch(mode findinfiles.Mode) ui.OverlayID {

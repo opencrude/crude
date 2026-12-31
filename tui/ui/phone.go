@@ -254,8 +254,8 @@ func PaintLargeIcon(buf *surface.CellBuffer, x, y int, icon string, fg, bg cell.
 }
 
 // IsLargeIcon reports whether icon is one Nerd Font glyph, which a touch
-// viewer draws large (PaintLargeIcon). Other icons, such as a status letter
-// or an emoji, stay text.
+// viewer draws large (PaintIcon). Other icons, such as a status letter, an
+// emoji or the logo of an agent, which has two cells already, stay text.
 func IsLargeIcon(icon string) bool {
 	r, size := utf8.DecodeRuneInString(icon)
 	return size > 0 && size == len(icon) && (r >= 0xE000 && r <= 0xF8FF || r >= 0xF0000 && r <= 0xFFFFD)
@@ -267,6 +267,9 @@ func IsLargeIcon(icon string) bool {
 func PaintIcon(buf *surface.CellBuffer, x, y int, icon string, fg, bg cell.Color, large, low bool) {
 	if !large || !IsLargeIcon(icon) {
 		buf.WriteString(x, y, icon, fg, bg, 0)
+		if large && low {
+			paintLead(buf, leadIcon, x, y, x+rendering.VisibleWidth(icon))
+		}
 		return
 	}
 	mark := LargeIconMark

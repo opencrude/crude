@@ -31,7 +31,7 @@ type scopeFilter struct {
 // add appends a segment that sends action when the person clicks it.
 func (s *scopeStrip) add(id ui.ComponentID, label, action string) *scopeFilter {
 	filter := &scopeFilter{ToggleButton: ui.NewToggleButton(s.page.controlID(id), label, action, s.page.tokens), strip: s}
-	filter.SetChip(true)
+	filter.SetSegment()
 	onPage(filter)
 	s.filters = append(s.filters, filter)
 	for i, part := range s.filters {
@@ -107,6 +107,7 @@ const toolbarSearchMin = 28
 func (s *scopeStrip) toolbar(ctx ui.LayoutContext, search ui.Component, w int) int {
 	total := 0
 	for _, filter := range s.filters {
+		filter.SetChip(true)
 		total += filter.Measure(ctx, ui.Loose(w, 1)).W
 	}
 	row, x, searchW := 0, 0, w
@@ -125,13 +126,17 @@ func (s *scopeStrip) toolbar(ctx ui.LayoutContext, search ui.Component, w int) i
 	return row + 1
 }
 
-// chips places the segments as a row of touch targets below a phone's search.
+// chips places the segments as touch controls below a phone's search. They
+// share the width, as the Application and Workspace switch does.
 func (s *scopeStrip) chips(ctx ui.LayoutContext, y, w int) {
-	x := 0
-	for _, filter := range s.filters {
-		filterW := min(max(0, w-x), filter.Measure(ctx, ui.Loose(w, 1)).W)
-		filter.Layout(ctx, ui.Rect{X: x, Y: y, W: filterW, H: ui.PhoneTargetRows})
-		x += filterW + 1
+	labels := make([]string, len(s.filters))
+	for i, filter := range s.filters {
+		labels[i] = filter.Label()
+	}
+	for i, at := range ui.TouchButtonRects(w, labels) {
+		at.Y += y
+		s.filters[i].SetChip(false)
+		s.filters[i].Layout(ctx, at)
 	}
 }
 

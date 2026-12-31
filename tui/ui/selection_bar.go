@@ -6,7 +6,11 @@ import "strconv"
 const (
 	SelectionCopy  = "selection.copy"
 	SelectionClear = "selection.clear"
-	SelectionMore  = "selection.more"
+	// SelectionRow and SelectionAll are the menu rows that check one row and
+	// all rows (List.SelectionItems).
+	SelectionRow  = "selection.row"
+	SelectionAll  = "selection.all"
+	SelectionMore = "selection.more"
 )
 
 // NewSelectionBar builds a contextual action bar for a marked collection.

@@ -352,6 +352,16 @@ func (ab *ActionBar) TouchHeightBeside(width, content, room int) int {
 	return ab.HeightAt(finger, width, 0) // no room: one compact row
 }
 
+// TouchColumnWidth is the width of the bar with its touch buttons one below
+// the other.
+func (ab *ActionBar) TouchColumnWidth() int {
+	width := 0
+	for _, title := range ab.titles() {
+		width = max(width, TouchButtonWidth(title))
+	}
+	return width
+}
+
 // touchHeight is the height of the bar's touch buttons at width, with its
 // rule.
 func (ab *ActionBar) touchHeight(width int) int {

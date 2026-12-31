@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -15,11 +16,13 @@ import (
 // below it. A tap opens the row and a long press opens its menu, which also
 // starts a selection; during a selection a tap adds or removes the row.
 
-// phoneDetail joins the cells after the first one.
+// phoneDetail joins the cells after the first one. A cell that repeats the
+// title or another cell, such as the service of an account with its name, says
+// nothing without its column.
 func phoneDetail(row TableRow) string {
 	var parts []string
 	for _, c := range row.Cells[min(1, len(row.Cells)):] {
-		if text := strings.TrimSpace(c.Text); text != "" && text != "-" && text != "—" {
+		if text := strings.TrimSpace(c.Text); text != "" && text != "-" && text != "—" && text != strings.TrimSpace(row.Cells[0].Text) && !slices.Contains(parts, text) {
 			parts = append(parts, text)
 		}
 	}
@@ -70,14 +73,18 @@ func (t *Table) paintPhone(buf *surface.CellBuffer, originX, originY int, bg cel
 			PaintRoundedRect(buf, x, y, Rect{X: -1, W: r.W + 2, H: stride}, fill, bg)
 		}
 		// Every row of a phone list opens, so none of them says so.
-		mark, room := "", r.W
+		mark, indent := "", 0
+		if len(t.icons) > 0 && t.icons[0] > 0 {
+			indent = PhoneLabelCol - PhoneMargin
+		}
+		room := max(0, r.W-indent)
 		if marked {
 			mark = CheckIcon.ForFont(nerd)
-			room = max(0, r.W-2)
+			room = max(0, room-2)
 		}
 		line := func(n int, text string, ink cell.Color) {
 			if top+n < r.H {
-				buf.WriteString(x, y+n, rendering.TruncateVisual(text, room, "…"), ink, fill, 0)
+				buf.WriteString(x+indent, y+n, rendering.TruncateVisual(text, room, "…"), ink, fill, 0)
 			}
 		}
 		title := TableCell{}
@@ -88,14 +95,17 @@ func (t *Table) paintPhone(buf *surface.CellBuffer, originX, originY int, bg cel
 		if title.Role != ColorFg {
 			ink = t.color(title.Role)
 		}
+		if title.Icon != "" && top+1 < r.H {
+			PaintIcon(buf, x, y+1, title.Icon, muted, fill, true, t.phoneTwoLines)
+		}
 		line(1, title.Text, ink)
 		if mark != "" && top+1 < r.H {
 			buf.WriteString(x+r.W-1, y+1, mark, muted, fill, 0)
 		}
 		if detail := phoneDetail(row); detail != "" && top+2 < r.H {
 			line(2, detail, muted)
-			LeadTitle(buf, x, y+1, x+r.W)
-			LeadNote(buf, x, y+2, x+r.W)
+			LeadTitle(buf, x+indent, y+1, x+r.W)
+			LeadNote(buf, x+indent, y+2, x+r.W)
 		}
 	}
 }

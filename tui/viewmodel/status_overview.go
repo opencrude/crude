@@ -1209,7 +1209,7 @@ func (m *App) statusGroupMenu(screen *statusoverview.Surface, item statusovervie
 	if len(rows) > 1 {
 		menu = m.statusSelectionMenu(screen, rows, false)
 	}
-	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: selection})
+	menu.Sections = append(menu.Sections, m.selectionSection(selection))
 	return menu
 }
 
@@ -1311,22 +1311,22 @@ func (m *App) statusItemMenu(item statusoverview.Item) *ui.ContextMenuState {
 	if item.PrimaryEnabled && item.PrimaryAction != "" {
 		menuItems = append(menuItems, ui.ContextMenuItem{Label: item.PrimaryLabel, Action: navigate(item.PrimaryAction)})
 	}
-	menuItems = append(menuItems, ui.ContextMenuItem{Label: "Copy summary", Action: func() { m.copyToClipboard(statusSummaryText(item)) }})
+	menuItems = append(menuItems, ui.ContextMenuItem{Label: "Copy summary", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(statusSummaryText(item)) }})
 	if item.NotificationID != "" {
 		id := item.NotificationID
 		read := !item.NotificationUnread
-		label := "Mark read"
+		label, icon := "Mark read", ui.CheckIcon
 		if read {
-			label = "Mark unread"
+			label, icon = "Mark unread", ui.MessagesIcon
 		}
 		menuItems = append(menuItems,
-			ui.ContextMenuItem{Label: label, Action: func() {
+			ui.ContextMenuItem{Label: label, Mark: m.menuMark(icon), Action: func() {
 				if isCurrent() {
 					owner.Status().MarkRead(id, !read)
 					m.syncStatusOverview()
 				}
 			}},
-			ui.ContextMenuItem{Label: "Dismiss", Action: func() {
+			ui.ContextMenuItem{Label: "Dismiss", Mark: m.menuMark(ui.CloseIcon), Action: func() {
 				if isCurrent() {
 					owner.Status().Dismiss(id)
 					m.syncStatusOverview()

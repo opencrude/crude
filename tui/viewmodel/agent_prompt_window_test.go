@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"crude/tui/ui"
 )
@@ -98,5 +99,25 @@ func TestPhoneRequestSheetIsTheTouchCard(t *testing.T) {
 	_, second, found := presentedTextAt(app, "Report")
 	if !ok || !found || second-first != ui.PhoneTargetRows {
 		t.Fatalf("the choices stand on rows %d and %d", first, second)
+	}
+}
+
+// On its side a phone is wide and short: the sheet has the question, a choice
+// and every decision at once.
+func TestPhoneRequestSheetOnItsSideShowsTheQuestion(t *testing.T) {
+	app := newPromptFamilyApp(t)
+	wsOf(app).Logger = stubLogger{}
+	hostOnBrowser(t, app)
+	questionDockSend(t, app, tea.WindowSizeMsg{Width: 94, Height: 15})
+	useFinger(t, app, true)
+	app.switchToAgentView("beta")
+	app.enqueueAgentQuestions(agentPromptRequest{agentID: "child-a", blockID: "q", kind: agentPromptQuestions,
+		questionsJSON: `[{"question":"Which format should I use for the sample report?","options":["Summary","Full report"]},{"question":"Which tone?","options":["Short","Long"]}]`})
+	app.presentPhoneSheets()
+	questionDockPaint(app)
+	for _, text := range []string{"Which format", "Summary", "Type your own answer", "Next", "Inspect agent", "Cancel"} {
+		if _, _, ok := presentedTextAt(app, text); !ok {
+			t.Errorf("the sheet does not show %q:\n%s", text, ansi.Strip(app.View().RenderContent()))
+		}
 	}
 }

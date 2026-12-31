@@ -8,7 +8,7 @@ import (
 // The phone find bar. A phone has no room for the desktop's find window, so
 // Find is a bar under the app bar, as in a phone browser: the query, the
 // previous and next match and Close in one touch row, then the count beside
-// the filters.
+// the filters. A phone on its side is wide and short: all of it is one row.
 
 // FRFindBox and FRReplaceBox are the rounded touch fields around the query
 // and the replacement on a phone. A press anywhere in them edits the text.
@@ -17,23 +17,32 @@ const (
 	FRReplaceBox ComponentID = "find-replace/replace-box"
 )
 
-// phoneFindRows is the height of the phone find bar without Replace: a blank
-// row, the query row, then the count row.
-const phoneFindRows = 1 + 2*PhoneTargetRows
+// phoneFindWide is the width from which the count and the filters stand in the
+// query row, and phoneFindCountCols the width of the count there.
+const (
+	phoneFindWide      = 64
+	phoneFindCountCols = 12
+)
 
 // phoneFindIconCols is the width of one bare icon of the find bar.
 const phoneFindIconCols = 5
 
 // phoneFindRects places the query field and its three icons, previous, next
 // and Close, on the find bar's touch row in a bar of width columns, and the
-// row of the count below them.
-func phoneFindRects(width int) (field Rect, icons [3]Rect, count Rect) {
+// count with the filters: in the row below them, or before the icons.
+func phoneFindRects(width, filters int) (field Rect, icons [3]Rect, count Rect) {
 	at := max(0, width-len(icons)*phoneFindIconCols) // Close stands below the app bar's last icon
-	field = Rect{X: PhoneMargin, Y: 1, W: max(0, at-PhoneMargin), H: PhoneTargetRows}
+	count = Rect{X: PhoneMargin, Y: 1 + PhoneTargetRows, W: max(0, width-2*PhoneMargin), H: PhoneTargetRows}
+	end := at
+	if width >= phoneFindWide {
+		cols := phoneFindCountCols + filters*phoneFindChipCols
+		count = Rect{X: at - cols - 1, Y: 1, W: cols, H: PhoneTargetRows}
+		end = count.X - PhoneMargin
+	}
+	field = Rect{X: PhoneMargin, Y: 1, W: max(0, end-PhoneMargin), H: PhoneTargetRows}
 	for i := range icons {
 		icons[i] = Rect{X: at + i*phoneFindIconCols, Y: 1, W: phoneFindIconCols, H: PhoneTargetRows}
 	}
-	count = Rect{X: PhoneMargin, Y: 1 + PhoneTargetRows, W: max(0, width-2*PhoneMargin), H: PhoneTargetRows}
 	return field, icons, count
 }
 
@@ -118,18 +127,19 @@ func (b *findFieldBox) Semantics() Semantics { return Semantics{Role: RoleGroup,
 // the pill's ends and a column between filters.
 const phoneFindChipCols = 6
 
-func (b *findBody) phoneRows() int {
+func (b *findBody) phoneRows(width int) int {
+	_, _, count := phoneFindRects(width, len(b.toggles))
 	if b.replace == nil {
-		return phoneFindRows
+		return count.Y + count.H
 	}
-	return phoneFindRows + 2*PhoneTargetRows + 2 // a blank row above and below the buttons
+	return count.Y + count.H + 2*PhoneTargetRows + 2 // a blank row above and below the buttons
 }
 
 // layoutPhone places the bar from the top: the query row, the count and
 // filters, then Replace.
 func (b *findBody) layoutPhone(ctx LayoutContext, r Rect) {
 	ctx.Touch = true // only a finger gets this bar
-	field, icons, count := phoneFindRects(r.W)
+	field, icons, count := phoneFindRects(r.W, len(b.toggles))
 	b.find.Layout(ctx, field)
 	for i, icon := range b.icons {
 		icon.Layout(ctx, icons[i])
@@ -143,9 +153,10 @@ func (b *findBody) layoutPhone(ctx LayoutContext, r Rect) {
 		return
 	}
 	y := count.Y + count.H
-	b.replace.Layout(ctx, Rect{X: PhoneMargin, Y: y, W: count.W, H: PhoneTargetRows})
+	w := max(0, r.W-2*PhoneMargin)
+	b.replace.Layout(ctx, Rect{X: PhoneMargin, Y: y, W: w, H: PhoneTargetRows})
 	y += PhoneTargetRows + 1
-	for i, at := range TouchButtonRects(count.W, []string{b.replaceOne.label, b.replaceAll.label}) {
+	for i, at := range TouchButtonRects(w, []string{b.replaceOne.label, b.replaceAll.label}) {
 		at.X += PhoneMargin
 		at.Y += y
 		[]*Button{b.replaceOne, b.replaceAll}[i].Layout(ctx, at)

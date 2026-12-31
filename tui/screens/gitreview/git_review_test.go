@@ -85,7 +85,7 @@ func TestReviewStacksEveryFileWithNavigatorAndControls(t *testing.T) {
 	screen := New(th)
 	screen.ShowChanges(reviewFiles(), "main")
 	host, text := render(t, screen, 160, 60)
-	for _, want := range []string{"3 files  +3 −3", "main", ui.UnfoldIcon.Nerd, ui.FoldIcon.Nerd, unifiedIcon.Nerd, refreshIcon.Nerd, "\ue627  util.go", "\ue627  main.go", "readme.md", "Unstage", "Stage", "Discard"} {
+	for _, want := range []string{"3 files  +3 −3", "main", ui.UnfoldIcon.Nerd, ui.FoldIcon.Nerd, unifiedIcon.Nerd, ui.RefreshIcon.Nerd, "\ue627  util.go", "\ue627  main.go", "readme.md", "Unstage", "Stage", "Discard"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in review:\n%s", want, text)
 		}

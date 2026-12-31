@@ -92,12 +92,12 @@ func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSecti
 	section := ui.ContextMenuSection{
 		SectionLabel: "Clipboard",
 		Items: []ui.ContextMenuItem{
-			{Label: "Copy", Disabled: value == "" || secret, Action: func() {
+			{Label: "Copy", Mark: m.menuMark(ui.CopyIcon), Disabled: value == "" || secret, Action: func() {
 				if !hit.target.TextSecret() {
 					m.copyToClipboard(value)
 				}
 			}},
-			{Label: "Cut", Detail: "Ctrl+X", Disabled: cut == "" || !editable, Action: func() {
+			{Label: "Cut", Mark: m.menuMark(ui.CutIcon), Detail: "Ctrl+X", Disabled: cut == "" || !editable, Action: func() {
 				current, _ := hit.target.TextSelection()
 				if current != selected || hit.target.TextValue() != value || hit.target.TextSecret() || !hit.target.TextEditable() {
 					return
@@ -125,7 +125,7 @@ func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSecti
 	// gesture through the pointed form, including write-only fields.
 	if field, ok := hit.owner.(*ui.FormField); ok && hit.host != nil && field.Grid() == nil {
 		section.Items = append(section.Items, ui.ContextMenuItem{
-			Label: "Paste", Detail: "Ctrl+V", Disabled: !hit.target.TextEditable(),
+			Label: "Paste", Mark: m.menuMark(ui.PasteIcon), Detail: "Ctrl+V", Disabled: !hit.target.TextEditable(),
 			Action: func() {
 				form, ok := hit.host.Component(hit.id).(*ui.Form)
 				id := field.FieldState().ID
@@ -143,7 +143,7 @@ func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSecti
 	}
 	if selected != "" {
 		section.Items[0].Label = "Copy all"
-		copy := copySelectionItem(true, func() {
+		copy := m.copySelectionItem(true, func() {
 			current, _ := hit.target.TextSelection()
 			if current != selected || hit.target.TextValue() != value || hit.target.TextSecret() {
 				return
@@ -159,17 +159,17 @@ func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSecti
 	return section
 }
 
-func copySelectionItem(available bool, action func()) ui.ContextMenuItem {
-	return ui.ContextMenuItem{Label: "Copy selection", Detail: "Ctrl+C", Disabled: !available, Action: action}
+func (m *App) copySelectionItem(available bool, action func()) ui.ContextMenuItem {
+	return ui.ContextMenuItem{Label: "Copy selection", Mark: m.menuMark(ui.CopyIcon), Detail: "Ctrl+C", Disabled: !available, Action: action}
 }
 
 func (m *App) transcriptSelectionItem(reader *shellchat.Screen) ui.ContextMenuItem {
 	if reader == nil || !reader.HasActiveSelection() {
-		return copySelectionItem(false, nil)
+		return m.copySelectionItem(false, nil)
 	}
 	host := m.hostFor(reader.ID())
 	sl, sc, el, ec := reader.SelectionRange()
-	return copySelectionItem(true, func() {
+	return m.copySelectionItem(true, func() {
 		a, b, c, d := reader.SelectionRange()
 		if host == nil || host.Component(reader.ID()) != reader || !reader.HasActiveSelection() ||
 			a != sl || b != sc || c != el || d != ec {
@@ -193,7 +193,7 @@ func (m *App) withReaderSelection(st *ui.ContextMenuState, host *ui.Host, x, y i
 	if st == nil {
 		st = &ui.ContextMenuState{Title: "Text"}
 	}
-	copy := copySelectionItem(true, func() {
+	copy := m.copySelectionItem(true, func() {
 		if clear() {
 			m.copyToClipboard(text)
 		}

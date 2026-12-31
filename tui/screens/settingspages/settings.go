@@ -475,7 +475,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 			ui.SegmentedFieldState("document-colors", "Document colors", []ui.FormOption{{ID: setting.DocumentColorsTheme, Label: "Match the theme"}, {ID: setting.DocumentColorsOriginal, Label: "Original"}}, editor.DocumentColorsOrDefault(), "On a dark theme, white pages and drawings take the colors of the theme. Photographs keep theirs."),
 			ui.SeparatorFieldState("indentation", "Indentation"),
 			ui.SegmentedFieldState("indent-style", "Indent with", []ui.FormOption{{ID: "auto", Label: "Detect"}, {ID: "space", Label: "Spaces"}, {ID: "tab", Label: "Tabs"}}, defaultString(editor.IndentStyle, "auto"), "Detect follows the file. An EditorConfig file comes first."),
-			numberOrEmpty(ui.NumberFieldState("indent-size", "Indent size", editor.IndentSize, "columns", "1 to 32 columns. Leave it empty to follow the file."), editor.IndentSize == 0, "Detect"),
+			numberOrEmpty(capabilityIntField("indent-size", "Indent size", "columns", int64(editor.IndentSize), 0, 32, "1 to 32 columns. Leave it empty to follow the file."), editor.IndentSize == 0, "Detect"),
 			ui.SeparatorFieldState("saving", "Saving"),
 			newFileEncodingField(editor.NewFileEncoding),
 			autoSaveModeField(editor.AutoSave),
@@ -782,7 +782,7 @@ func (m *Model) accountRows() []ui.TableRow {
 		status := "No credentials"
 		switch {
 		case a.Connection.AuthType == provider.AuthNone:
-			status = "Not required"
+			status = "No key needed"
 		case a.OAuth != nil && a.OAuth.AccessToken != "":
 			status = "Sign-in stored"
 		case a.APIKey != "":

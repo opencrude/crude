@@ -140,7 +140,11 @@ func (m *App) headerRows() int {
 const phoneShortGrid = 18
 
 // phoneStripRows is the most rows that a phone composer uses as one plain line.
-const phoneStripRows = 3
+// phoneFieldRows is the height of its message field with one line of text.
+const (
+	phoneStripRows = 3
+	phoneFieldRows = 5
+)
 
 // The phone tab bar centres its icons in a three-row tap area. While the
 // on-screen keyboard is up it gives its rows to the content, as a native

@@ -468,9 +468,7 @@ func (m *App) refreshTextPrompt() {
 	}
 	if anchor := m.editor.textPromptAnchor; anchor != nil {
 		state := m.TextPrompt
-		body := ui.TextPromptBody(m.Theme, state)
-		frame, _ := m.newEditorPopover(ui.OverlayTextPrompt, state.Title, body, ui.TextPromptFieldID,
-			ui.Rect{W: ui.TextPromptPopupWidth(state), H: ui.TextPromptPopupHeight(state)})
+		frame, _ := m.newTextPromptPopover(state)
 		fw.SetContent(frame)
 		anchor.width = ui.TextPromptPopupWidth(state)
 		m.positionSourcePopover(ui.OverlayTextPrompt, anchor)

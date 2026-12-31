@@ -71,7 +71,7 @@ func (m *App) phoneBar(health connectionHealth, right []shellheader.Segment) (le
 		}
 	case tab == phoneTabChanges && m.gitPanelOpen():
 		leading = []shellheader.Segment{menu}
-		name = "Changes"
+		name = "Git"
 	case tab == phoneTabChanges:
 		back.Action = "phone.leave-page"
 		leading = []shellheader.Segment{back}

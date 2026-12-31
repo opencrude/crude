@@ -62,14 +62,29 @@ func (m *App) workspaceSelectionMenu(entries []launcher.WorkspaceEntry, selectio
 			}
 		}
 		owner, gen := m.ws, m.workspaces.switchGen.Load()
-		menu = ui.QuickMenu(fmt.Sprintf("%d workspaces", len(entries)), ui.ContextMenuItem{Label: "Copy paths", Action: func() { m.copyToClipboard(strings.Join(paths, "\n")) }}, ui.ContextMenuItem{Label: fmt.Sprintf("Review deletion of %d workspaces…", len(removable)), Disabled: len(removable) == 0, Action: func() {
+		menu = ui.QuickMenu(fmt.Sprintf("%d workspaces", len(entries)), ui.ContextMenuItem{Label: "Copy paths", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(strings.Join(paths, "\n")) }}, ui.ContextMenuItem{Label: fmt.Sprintf("Review deletion of %d workspaces…", len(removable)), Mark: m.menuMark(ui.TrashIcon), Danger: true, Disabled: len(removable) == 0, Action: func() {
 			if owner == m.ws && gen == m.workspaces.switchGen.Load() && len(removable) > 0 {
 				m.openWorkspaceDelete(removable[0], removable[1:]...)
 			}
 		}})
 	}
-	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: selection})
+	menu.Sections = append(menu.Sections, m.selectionSection(selection))
 	return menu
+}
+
+// selectionSection holds the selection commands of a list with their icons.
+func (m *App) selectionSection(items []ui.ContextMenuItem) ui.ContextMenuSection {
+	for i := range items {
+		switch items[i].ID {
+		case ui.SelectionRow:
+			items[i].Mark = m.menuMark(ui.CheckIcon)
+		case ui.SelectionAll:
+			items[i].Mark = m.menuMark(ui.SelectionIcon)
+		case ui.SelectionClear:
+			items[i].Mark = m.menuMark(ui.CloseIcon)
+		}
+	}
+	return ui.ContextMenuSection{Items: items}
 }
 
 // sidebarItemMenu is shared by the resource's menu button, Shift+F10 and
@@ -119,7 +134,7 @@ func (m *App) resourceRowMenu(list *activitylist.Screen, item ui.ListItem, singl
 		menu = m.resourceGroupMenu(rows, valid)
 	}
 	if menu != nil && len(selection) > 0 {
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: selection})
+		menu.Sections = append(menu.Sections, m.selectionSection(selection))
 	}
 	return menu
 }
@@ -128,6 +143,7 @@ func (m *App) resourceRowMenu(list *activitylist.Screen, item ui.ListItem, singl
 // menu and its selection bar run the same operations.
 type resourceGroupOp struct {
 	id, label string
+	icon      ui.ActionIcon
 	run       func() tea.Cmd
 }
 
@@ -152,14 +168,14 @@ func (m *App) resourceGroupOps(rows []ui.ListItem) []resourceGroupOp {
 	}
 	var ops []resourceGroupOp
 	if len(agents) == len(rows) {
-		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "minimize", "Minimize agents", func() tea.Cmd {
+		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "minimize", "Minimize agents", ui.HideIcon, func() tea.Cmd {
 			for _, id := range agents {
 				if m.ws.AgentMgr().Node(id) != nil && !m.AgentView.IsHidden(id) {
 					m.minimizeAgent(id)
 				}
 			}
 			return nil
-		}}, resourceGroupOp{resourceGroupPrefix + "restore", "Restore agents", func() tea.Cmd {
+		}}, resourceGroupOp{resourceGroupPrefix + "restore", "Restore agents", ui.HistoryIcon, func() tea.Cmd {
 			for _, id := range agents {
 				if m.ws.AgentMgr().Node(id) != nil && m.AgentView.IsHidden(id) {
 					m.restoreAgent(id)
@@ -172,19 +188,19 @@ func (m *App) resourceGroupOps(rows []ui.ListItem) []resourceGroupOp {
 	// Subagents, Errand and Incognito agents stay as they are.
 	switch {
 	case len(sessions) == len(rows):
-		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "delete", "Delete agents…", func() tea.Cmd { return m.previewSessionClear(sessions...) }})
+		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "delete", "Delete agents…", ui.TrashIcon, func() tea.Cmd { return m.previewSessionClear(sessions...) }})
 	case len(sessions) > 0:
-		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "delete", fmt.Sprintf("Delete %s…", countNoun(len(sessions), "agent")), func() tea.Cmd { return m.previewSessionClear(sessions...) }})
+		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "delete", fmt.Sprintf("Delete %s…", countNoun(len(sessions), "agent")), ui.TrashIcon, func() tea.Cmd { return m.previewSessionClear(sessions...) }})
 	}
 	if len(tests) > 0 {
-		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "test", "Test connections", func() tea.Cmd {
+		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "test", "Test connections", ui.ConnectIcon, func() tea.Cmd {
 			for _, test := range tests {
 				test()
 			}
 			return nil
 		}})
 	}
-	return append(ops, resourceGroupOp{resourceGroupPrefix + "copy", "Copy names", func() tea.Cmd {
+	return append(ops, resourceGroupOp{resourceGroupPrefix + "copy", "Copy names", ui.CopyIcon, func() tea.Cmd {
 		m.copyToClipboard(strings.Join(names, "\n"))
 		return nil
 	}})
@@ -195,7 +211,7 @@ func (m *App) resourceGroupMenu(rows []ui.ListItem, valid func() bool) *ui.Conte
 	ops := m.resourceGroupOps(rows)
 	items := make([]ui.ContextMenuItem, 0, len(ops))
 	for _, op := range ops {
-		items = append(items, ui.ContextMenuItem{Label: op.label, Action: func() {
+		items = append(items, ui.ContextMenuItem{Label: op.label, Mark: m.menuMark(op.icon), Danger: op.id == resourceGroupPrefix+"delete", Action: func() {
 			if valid() {
 				m.runDetachedAsyncCmd(op.run())
 			}

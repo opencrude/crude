@@ -376,12 +376,21 @@ func ContextMenuPopupHeight(st *ContextMenuState) int {
 		if i > 0 && !st.Sheet {
 			h++ // divider
 		}
-		if sec.SectionLabel != "" {
+		if st.sectionLabel(i) != "" {
 			h++ // section label
 		}
 		h += len(sec.Items)
 	}
 	return max(1, h*st.rowStride()) + 2 + st.searchHeight()
+}
+
+// sectionLabel is the label above section i. The title of a sheet already says
+// it when both are the same.
+func (s *ContextMenuState) sectionLabel(i int) string {
+	if label := s.Sections[i].SectionLabel; !s.Sheet || label != s.Title {
+		return label
+	}
+	return ""
 }
 
 // searchHeight is the rows above the list for the search field: the field and

@@ -83,6 +83,13 @@ type WindowFrame struct {
 	// quietTitle keeps the title for accessibility and does not paint it: the
 	// content says at once what the window is.
 	quietTitle bool
+	// sheetTitle is the first line of the body, such as the question of a
+	// confirmation. A phone sheet has it as its title, whole, in place of the
+	// name of the window.
+	sheetTitle string
+	// sheetSpaced is content that starts with a blank row of its own, so a
+	// phone sheet adds none under the title.
+	sheetSpaced bool
 	// flush gives the content the whole width inside the border (SetFlush).
 	flush bool
 }
@@ -92,9 +99,45 @@ type WindowFrame struct {
 const (
 	sheetHandleRow = 0
 	sheetTitleRow  = 1
-	sheetTop       = 3
+	sheetTitleMax  = 4 // rows of a long question
 	sheetBottom    = 1
 )
+
+// sheetTitleLines are the title rows of a sheet width columns wide.
+func (f *WindowFrame) sheetTitleLines(width int) []string {
+	room := width - 2*PhoneMargin
+	if f.closable {
+		room = width - PhoneMargin - f.sheetCloseCols() - 1
+	}
+	if f.icon != "" {
+		room -= PhoneLabelCol - PhoneMargin
+	}
+	room = max(1, room)
+	if f.sheetTitle == "" {
+		return []string{rendering.TruncateVisual(f.title, room, "…")}
+	}
+	lines := WrapText(f.sheetTitle, room)
+	if len(lines) > sheetTitleMax {
+		lines = lines[:sheetTitleMax]
+		lines[sheetTitleMax-1] = rendering.TruncateVisual(lines[sheetTitleMax-1]+"…", room, "…")
+	}
+	return lines
+}
+
+// sheetCloseCols is the width of the close target in the corner of a sheet.
+func (f *WindowFrame) sheetCloseCols() int { return 2*PhoneMargin + 2 }
+
+// sheetTop is the first content row of a sheet: under the title and a blank row.
+func (f *WindowFrame) sheetTop(width int) int {
+	top := sheetTitleRow + max(1, len(f.sheetTitleLines(width)))
+	if f.sheetSpaced {
+		return top
+	}
+	return top + 1
+}
+
+// SetSheetSpaced says that the content starts with a blank row of its own.
+func (f *WindowFrame) SetSheetSpaced() { f.sheetSpaced = true }
 
 // IsSheet reports whether the frame is laid out as a phone bottom sheet.
 func (f *WindowFrame) IsSheet() bool { return f.sheet }
@@ -358,7 +401,7 @@ func (f *WindowFrame) Children() []Component {
 // Measure: content + chrome (title row + borders + optional pad).
 func (f *WindowFrame) Measure(ctx LayoutContext, cs Constraints) Size {
 	if f.sheet {
-		inner := Size{}
+		inner, sheetTop := Size{}, f.sheetTop(cs.MaxW)
 		if f.content != nil {
 			inner = f.content.Measure(ctx, Constraints{MaxW: max(1, cs.MaxW-2*PhoneMargin), MaxH: max(1, cs.MaxH-sheetTop-sheetBottom)})
 		}
@@ -418,10 +461,11 @@ func (f *WindowFrame) Layout(ctx LayoutContext, r Rect) {
 	if f.sheet {
 		// Content sits on the phone margin. Close, when the dialog has one,
 		// takes the whole top-right corner as its target.
+		sheetTop := f.sheetTop(r.W)
 		f.contentR = Rect{X: PhoneMargin, Y: sheetTop, W: max(0, r.W-2*PhoneMargin), H: max(0, r.H-sheetTop-sheetBottom)}
 		f.closeR = Rect{}
 		if f.closable && r.W >= 8 {
-			f.closeR = Rect{X: r.W - 2*PhoneMargin - 2, Y: 0, W: 2*PhoneMargin + 2, H: sheetTop}
+			f.closeR = Rect{X: r.W - f.sheetCloseCols(), Y: 0, W: f.sheetCloseCols(), H: sheetTop}
 		}
 		f.titleActionRs, f.titleActionR = f.titleActionRs[:0], Rect{}
 		if f.content != nil {
@@ -715,20 +759,16 @@ func (f *WindowFrame) paintSheet(buf *surface.CellBuffer, ox, oy int, r Rect, bg
 	handleW := min(6, max(0, r.W-4))
 	buf.WriteString(ox+(r.W-handleW)/2, oy+sheetHandleRow, strings.Repeat("━", handleW), f.tokens.Color(ColorPopupBorder), bg, 0)
 	x := ox + PhoneMargin
-	end := ox + r.W - PhoneMargin
-	if !f.closeR.Empty() {
-		end = ox + f.closeR.X
-	}
 	if f.icon != "" {
 		accent := f.tokens.Color(ColorAccent)
 		if f.hasBorderAccent {
 			accent = f.tokens.Color(f.borderAccent)
 		}
-		buf.WriteString(x, oy+sheetTitleRow, f.icon, accent, bg, 0)
-		x += rendering.VisibleWidth(f.icon) + 2
+		PaintIcon(buf, x, oy+sheetTitleRow, f.icon, accent, bg, true, false)
+		x += PhoneLabelCol - PhoneMargin // the column of the labels below
 	}
-	if f.title != "" && end > x {
-		buf.WriteString(x, oy+sheetTitleRow, rendering.TruncateVisual(f.title, end-x-1, "…"), f.tokens.Color(ColorFg), bg, cell.AttrBold)
+	for i, line := range f.sheetTitleLines(r.W) {
+		buf.WriteString(x, oy+sheetTitleRow+i, line, f.tokens.Color(ColorFg), bg, cell.AttrBold)
 	}
 	if !f.closeR.Empty() {
 		mark := f.closeGlyph

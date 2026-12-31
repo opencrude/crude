@@ -378,9 +378,10 @@ switch (U+10F018–U+10F01B) over five cells, and a badge mark after a large ico
 (U+10F020 plus a count, at most U+10F084 for “99+”) drawn as a native badge on
 the icon's top-right corner. A lead mark (U+10F100 or U+10F200 plus a number of
 cells) in the blank cell before a text moves that text a quarter of a row up or
-down (`ui.LeadTitle`, `ui.LeadNote`). The terminal draws nothing for the marks
+down (`ui.LeadTitle`, `ui.LeadNote`), and U+10F300 plus the number moves a logo
+half a row down (`ui.PaintIcon`). The terminal draws nothing for the marks
 (`third_party/ghostty-web/CRUDE.md`). `scripts/webfont.sh` leaves U+10F000–
-U+10F2FF out of the font.
+U+10F3FF out of the font.
 
 The hosted TUI uses raw output. No PTY driver converts line feeds to CRLF.
 The current grid follows the device from the startup chooser to the workspace.

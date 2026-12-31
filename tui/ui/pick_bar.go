@@ -71,7 +71,7 @@ func (p *PickBar) Paint(buf *surface.CellBuffer, ox, oy int, _ PaintContext) {
 	if r.Empty() || p.tokens == nil {
 		return
 	}
-	fill, ink, behind := p.tokens.Color(ColorFg), p.tokens.Color(ColorBg), p.tokens.Color(ColorBg)
+	fill, ink, behind := floatingBarFill(p.tokens), p.tokens.Color(ColorFg), p.tokens.Color(ColorBg)
 	PaintRoundedRect(buf, ox, oy, r, fill, behind)
 	x, y := ox+r.X, oy+r.Y+r.H/2
 	for _, c := range p.commands {

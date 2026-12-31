@@ -1151,12 +1151,12 @@ func (m *App) panePlacementSections(owner paneMenuOwner) []ui.ContextMenuSection
 			m.moveTabToMainTabs(tab)
 		})}}
 		if target.Resource.Kind == window.ResourceSettings {
-			items = append(items, ui.ContextMenuItem{Label: "Move to bottom panel", Action: owner.action(m, func() { m.dockSettingsTab(tab) })})
+			items = append(items, ui.ContextMenuItem{Label: "Move to bottom panel", Mark: m.menuMark(ui.PanelIcon), Action: owner.action(m, func() { m.dockSettingsTab(tab) })})
 		}
 		// Several windows can be open at once: a window holding more than one
 		// tab can give any of them its own window.
 		if m.Win.GroupTabCount(group) > 1 {
-			items = append(items, ui.ContextMenuItem{Label: "Open in new window", Action: owner.action(m, func() {
+			items = append(items, ui.ContextMenuItem{Label: "Open in new window", Mark: m.menuMark(ui.WindowIcon), Action: owner.action(m, func() {
 				m.openTabInWindow(tab)
 			})})
 		}
@@ -1183,12 +1183,13 @@ func (m *App) panePlacementSections(owner paneMenuOwner) []ui.ContextMenuSection
 	for _, side := range sides {
 		split = append(split, row("Split "+side.edge, "pane.split-"+side.edge))
 	}
+	split[0].Mark = m.menuMark(ui.SplitIcon)
 	if target == nil {
 		layout := append(split[2:], row("Split containing layout", "pane.split-layout"))
 		if len(m.Win.GroupIDs()) > 1 {
 			layout = append(layout, row("Merge all panes", "pane.merge-all"))
 		}
-		items := []ui.ContextMenuItem{{Label: "Close pane", Detail: m.menuShortcut("file.close"), Disabled: len(m.Win.GroupIDs()) < 2,
+		items := []ui.ContextMenuItem{{Label: "Close pane", Mark: m.menuMark(ui.CloseIcon), Detail: m.menuShortcut("file.close"), Disabled: len(m.Win.GroupIDs()) < 2,
 			Action: owner.action(m, func() { m.closeEmptyPane(group) })}, split[0], split[1], ui.MenuGroup("Layout", layout...)}
 		return []ui.ContextMenuSection{{SectionLabel: "Pane", Items: items}}
 	}
@@ -1218,7 +1219,7 @@ func (m *App) panePlacementSections(owner paneMenuOwner) []ui.ContextMenuSection
 	items := append([]ui.ContextMenuItem{}, split[:2]...)
 	items = append(items, row("Move beside a pane", "pane.arrange"))
 	if target.Resource.Kind == window.ResourceSettings {
-		items = append(items, ui.ContextMenuItem{Label: "Move to bottom panel", Action: owner.action(m, func() { m.dockSettingsTab(tab) })})
+		items = append(items, ui.ContextMenuItem{Label: "Move to bottom panel", Mark: m.menuMark(ui.PanelIcon), Action: owner.action(m, func() { m.dockSettingsTab(tab) })})
 	}
 	if _, terminal := terminalIDFromPanel(target.Resource.ID); !terminal || target.Resource.Kind != window.ResourcePanel {
 		items = append(items, ui.ContextMenuItem{Label: "Open in window", Mark: m.menuMark(ui.WindowIcon), Detail: m.menuShortcut("tab.window"), Action: owner.action(m, func() {

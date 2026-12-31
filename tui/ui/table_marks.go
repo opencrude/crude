@@ -385,9 +385,9 @@ func (t *Table) SelectionItems(id string) []ContextMenuItem {
 	return selectionItems(&t.marks, t.MarkAll)
 }
 func selectionItems(m *RowMarks, all func()) []ContextMenuItem {
-	items := []ContextMenuItem{{Label: "Select all", Detail: "Ctrl+A", Action: all}}
+	items := []ContextMenuItem{{ID: SelectionAll, Label: "Select all", Detail: "Ctrl+A", Action: all}}
 	if m.Count() > 0 {
-		items = append(items, ContextMenuItem{Label: "Clear selection", Detail: "Esc", Action: m.Clear})
+		items = append(items, ContextMenuItem{ID: SelectionClear, Label: "Clear selection", Detail: "Esc", Action: m.Clear})
 	}
 	return items
 }
@@ -398,5 +398,5 @@ func (m *RowMarks) Menu(id string, all func()) []ContextMenuItem {
 	if m.Has(id) {
 		label = "Deselect"
 	}
-	return append([]ContextMenuItem{{Label: label, Detail: "Space", Action: func() { m.Toggle(id) }}}, selectionItems(m, all)...)
+	return append([]ContextMenuItem{{ID: SelectionRow, Label: label, Detail: "Space", Action: func() { m.Toggle(id) }}}, selectionItems(m, all)...)
 }

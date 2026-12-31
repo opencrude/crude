@@ -1596,7 +1596,7 @@ class $ {
       // Crude: the image layer owns Kitty's marks. Skip glyph work before
       // it can read the grapheme, set a font or apply text decorations.
       if (I.codepoint === 0x10eeee) continue;
-      if (I.codepoint >= 0x10f100 && I.codepoint <= 0x10f2ff) {
+      if (I.codepoint >= 0x10f100 && I.codepoint <= 0x10f3ff) {
         lead = this.leadOf(I, C);
         continue;
       }
@@ -1613,16 +1613,17 @@ class $ {
    * Crude: a lead mark (U+10F100 + n, U+10F200 + n) in the blank cell before a
    * text moves the text of the next n cells on its background a quarter of a
    * row up or down. A title and the line that explains it so get half a row
-   * between them, a step that whole rows do not have.
+   * between them, a step that whole rows do not have. U+10F300 + n moves them
+   * half a row down: a logo in the middle of both lines.
    */
   leadOf(A, B) {
-    const up = A.codepoint < 0x10f200;
-    return { end: B + (A.codepoint & 255), r: A.bg_r, g: A.bg_g, b: A.bg_b, shift: (up ? -1 : 1) * Math.round(this.metrics.height * this.devicePixelRatio / 4) / this.devicePixelRatio };
+    const quarters = A.codepoint < 0x10f200 ? -1 : A.codepoint < 0x10f300 ? 1 : 2;
+    return { end: B + (A.codepoint & 255), r: A.bg_r, g: A.bg_g, b: A.bg_b, shift: quarters * Math.round(this.metrics.height * this.devicePixelRatio / 4) / this.devicePixelRatio };
   }
   /** Crude: 1 when a row has text that is moved up, 2 for down, 3 for both. */
   rowLeads(A) {
     let f = 0;
-    if (A) for (const c of A) c.codepoint >= 0x10f100 && c.codepoint <= 0x10f2ff && (f |= c.codepoint < 0x10f200 ? 1 : 2);
+    if (A) for (const c of A) c.codepoint >= 0x10f100 && c.codepoint <= 0x10f3ff && (f |= c.codepoint < 0x10f200 ? 1 : 2);
     return f;
   }
   /**
@@ -1716,7 +1717,7 @@ class $ {
   drawShape(A, x, y, w) {
     const cp = A.codepoint;
     // The page draws the large icons over the terminal.
-    if (cp >= 0x10f010 && cp <= 0x10f2ff) return !0;
+    if (cp >= 0x10f010 && cp <= 0x10f3ff) return !0;
     if (!(cp >= 0x2500 && cp <= 0x259f) && cp !== 0x25d6 && cp !== 0x25d7 && !(cp >= 0x10f000 && cp <= 0x10f003) && cp !== 0x10f006) return !1;
     if (A.grapheme_len > 0) return !1;
     const ctx = this.ctx, h = this.metrics.height, r = this.devicePixelRatio || 1;

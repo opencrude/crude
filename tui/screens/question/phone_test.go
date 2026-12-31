@@ -210,12 +210,18 @@ func TestPhoneQuestionKeepsSendInAShortCard(t *testing.T) {
 		if card.row("Skip") < 0 || card.row("Type your own answer") < 0 {
 			t.Fatalf("at %d rows the card has Skip on %d and the write-in on %d", rows, card.row("Skip"), card.row("Type your own answer"))
 		}
+		if more := card.row("↓") >= 0; more != (card.row("Last") < 0) {
+			t.Fatalf("at %d rows the mark of more choices shows: %v", rows, more)
+		}
 		for range 60 {
 			card.host.Handle(tea.MouseWheelMsg{X: 10, Y: 2, Button: tea.MouseWheelDown})
 		}
 		card.paint()
 		if card.row("Last") < 0 {
 			t.Fatalf("at %d rows the choices do not scroll to the last one", rows)
+		}
+		if card.row("↓") >= 0 {
+			t.Fatalf("at %d rows the last choice says that more come", rows)
 		}
 	}
 }
