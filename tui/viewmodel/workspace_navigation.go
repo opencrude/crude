@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"slices"
-	"strings"
 	"time"
 
 	"crude/workspace/projectstore"
@@ -100,12 +99,17 @@ func (m *App) workspaceSidebarItems() []ui.ListItem {
 			SearchText: info.ProjectDir, Trailing: launcher.WorkspaceBadges(info.Activity, nerd), Tooltip: launcher.WorkspaceTooltip(info.ShortPath(), info.Activity)}
 		if phone {
 			// A finger has no tooltip: words say what the badges mean.
-			item.Subtitle, item.Trailing = strings.TrimPrefix(there+" · "+facts.Detail, " · "), ui.RowBadges{}
+			// What works there says more than the end of its path, which the
+			// menu of the row copies.
+			item.Trailing = ui.RowBadges{}
+			if item.Subtitle = facts.Detail; there != "" {
+				item.Subtitle, item.Prose = there, true
+			}
 		}
 		items = append(items, item)
 	}
 	if m.workspaces.listError != "" {
-		items = append(items, ui.ListItem{ID: "workspace.error", Label: "Couldn’t refresh · " + m.workspaces.listError, Disabled: true})
+		items = append(items, ui.ListItem{ID: "workspace.error", Label: "Could not refresh. " + m.workspaces.listError, Disabled: true})
 	} else if !m.workspaces.listLoading && len(items) == 1 {
 		items = append(items, ui.ListItem{ID: "workspace.empty", Label: "No recent workspaces", Disabled: true})
 	}

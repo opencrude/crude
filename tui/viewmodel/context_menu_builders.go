@@ -444,7 +444,7 @@ func (m *App) workspaceResourceMenu(entry launcher.WorkspaceEntry) *ui.ContextMe
 	st.Title = entry.Name
 	m.addWorkspaceResources(st, entry)
 	st.Sections = append(st.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
-		{Label: "Delete workspace", Danger: true, Disabled: m.workspaceRootMatches(entry.Path), Action: func() {
+		{Label: "Delete workspace…", Mark: m.menuMark(ui.TrashIcon), Danger: true, Disabled: m.workspaceRootMatches(entry.Path), Action: func() {
 			if valid() {
 				m.openWorkspaceDelete(entry)
 			}
@@ -486,7 +486,7 @@ func (m *App) agentItemMenu(item ui.ListItem, hit bool) *ui.ContextMenuState {
 		errand := workspace.SessionIsErrand(m.ws.SessionsByAgent()[node.ID])
 		items := []ui.ContextMenuItem{
 			{Label: "Open agent", Mark: m.menuMark(ui.AgentIcon), Action: func() { m.restoreAgent(node.ID) }},
-			{Label: "Open in window", Action: func() {
+			{Label: "Open in window", Mark: m.menuMark(ui.WindowIcon), Action: func() {
 				m.openAgentInWindow(node.ID)
 			}},
 		}
@@ -494,10 +494,10 @@ func (m *App) agentItemMenu(item ui.ListItem, hit bool) *ui.ContextMenuState {
 			items = append(items, rename)
 		}
 		items = append(items,
-			ui.ContextMenuItem{Label: "Continue run", Disabled: !m.canRetryAgentRecovery(node.ID), Action: func() {
+			ui.ContextMenuItem{Label: "Continue run", Mark: m.menuMark(ui.RunIcon), Disabled: !m.canRetryAgentRecovery(node.ID), Action: func() {
 				m.runDetachedAsyncCmd(m.retryAgentRecovery(node.ID))
 			}},
-			ui.ContextMenuItem{Label: "Minimize agent", Disabled: m.AgentView.IsHidden(node.ID), Action: func() {
+			ui.ContextMenuItem{Label: "Minimize agent", Mark: m.menuMark(ui.MinimizedIcon), Disabled: m.AgentView.IsHidden(node.ID), Action: func() {
 				m.minimizeAgent(node.ID)
 			}},
 			ui.ContextMenuItem{Label: "Stop current run", Mark: m.menuMark(ui.StopIcon), Disabled: !m.canCancelAgent(node.ID), Action: func() {
@@ -506,7 +506,7 @@ func (m *App) agentItemMenu(item ui.ListItem, hit bool) *ui.ContextMenuState {
 		)
 		if !errand {
 			items = append(items,
-				ui.ContextMenuItem{Label: "Terminate agent", Action: func() {
+				ui.ContextMenuItem{Label: "Terminate agent", Mark: m.menuMark(ui.PowerIcon), Action: func() {
 					m.terminateAgent(node.ID)
 				}},
 			)
@@ -514,7 +514,7 @@ func (m *App) agentItemMenu(item ui.ListItem, hit bool) *ui.ContextMenuState {
 		// Delete removes the main agent's whole conversation after a review.
 		if session := m.agentDeleteSession(item); session != "" {
 			owner, generation := m.ws, m.workspaces.switchGen.Load()
-			items = append(items, ui.ContextMenuItem{Label: "Delete agent…", Danger: true, Action: func() {
+			items = append(items, ui.ContextMenuItem{Label: "Delete agent…", Mark: m.menuMark(ui.TrashIcon), Danger: true, Action: func() {
 				if m.ws == owner && generation == m.workspaces.switchGen.Load() {
 					m.runDetachedAsyncCmd(m.previewSessionClear(session))
 				}
@@ -522,7 +522,7 @@ func (m *App) agentItemMenu(item ui.ListItem, hit bool) *ui.ContextMenuState {
 		}
 		items = append(items,
 			ui.ContextMenuItem{Label: "Copy agent name", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(item.Label) }},
-			ui.ContextMenuItem{Label: "Copy model", Disabled: node.Model == "", Action: func() { m.copyToClipboard(node.Model) }},
+			ui.ContextMenuItem{Label: "Copy model", Mark: m.menuMark(ui.CopyIcon), Disabled: node.Model == "", Action: func() { m.copyToClipboard(node.Model) }},
 		)
 		st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Agent", Items: items})
 		// A minimized agent has no tab or pane to target. Open agent remains
@@ -594,7 +594,7 @@ func (m *App) treeResourceMenu(node *filetree.TreeNode) *ui.ContextMenuState {
 						m.focusMainGroup(m.Win.SplitGroup(m.Win.ActiveGroup(), ui.Horizontal, false))
 						open()
 					})},
-					ui.ContextMenuItem{Label: "Open in window", Action: guard(func() { m.runDetachedAsyncCmd(m.openFileInWindow(path)) })},
+					ui.ContextMenuItem{Label: "Open in window", Mark: m.menuMark(ui.WindowIcon), Action: guard(func() { m.runDetachedAsyncCmd(m.openFileInWindow(path)) })},
 				),
 			)
 			if !viewerFilePath(path) {
@@ -822,7 +822,7 @@ func (m *App) tabContextMenu(tab window.Tab) *ui.ContextMenuState {
 		agentID := m.agentIDFromTabTitle(tab.Title)
 		errand := workspace.SessionIsErrand(m.ws.SessionsByAgent()[agentID])
 		items := []ui.ContextMenuItem{
-			{Label: "Continue run", Disabled: !m.canRetryAgentRecovery(agentID), Action: func() {
+			{Label: "Continue run", Mark: m.menuMark(ui.RunIcon), Disabled: !m.canRetryAgentRecovery(agentID), Action: func() {
 				m.runDetachedAsyncCmd(m.retryAgentRecovery(agentID))
 			}},
 			{Label: "Stop current run", Mark: m.menuMark(ui.StopIcon), Disabled: !m.canCancelAgent(agentID), Action: func() {
@@ -833,7 +833,7 @@ func (m *App) tabContextMenu(tab window.Tab) *ui.ContextMenuState {
 			items = append([]ui.ContextMenuItem{rename}, items...)
 		}
 		if !errand {
-			items = append(items, ui.ContextMenuItem{Label: "Terminate agent", Action: func() {
+			items = append(items, ui.ContextMenuItem{Label: "Terminate agent", Mark: m.menuMark(ui.PowerIcon), Action: func() {
 				m.terminateAgent(agentID)
 			}})
 		}
@@ -1154,8 +1154,8 @@ func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		st.Sections = append(st.Sections, ui.ContextMenuSection{
 			SectionLabel: "Run recovery",
 			Items: []ui.ContextMenuItem{
-				{Label: "Continue run", Action: func() { m.runDetachedAsyncCmd(m.retryAgentRecovery(agentID)) }},
-				{Label: "Copy diagnostic", Action: func() { m.copyToClipboard(status.Detail) }},
+				{Label: "Continue run", Mark: m.menuMark(ui.RunIcon), Action: func() { m.runDetachedAsyncCmd(m.retryAgentRecovery(agentID)) }},
+				{Label: "Copy diagnostic", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(status.Detail) }},
 				{Label: "Network settings", Action: m.openNetworkSettings},
 			},
 		})

@@ -258,9 +258,9 @@ func (b *ToggleButton) paintTouch(buf *surface.CellBuffer, originX, originY int,
 	case st == StateDisabled:
 		fill, ink = t.Color(ColorPopupBg), t.Color(ColorMuted)
 	case b.segment && b.checked:
-		fill, ink, attr = t.Color(ColorSelection), t.Color(ColorAccent), cell.AttrBold
+		fill, attr = t.Color(ColorSelection), cell.AttrBold
 	case b.segment:
-		fill, ink = behind, t.Color(ColorMuted)
+		ink = t.Color(ColorMuted)
 	case b.checked: // a mixed state is an action still to take, not on
 		fill = t.Color(ColorAccent)
 		ink, attr = cell.ContrastColor(fill), cell.AttrBold

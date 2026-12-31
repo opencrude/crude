@@ -487,9 +487,6 @@ func (m *App) phoneWorkspaceDestinations() []navDestination {
 		switch {
 		case p.Action == "problems":
 			icon = ui.ProblemsIcon.ForFont(panelchrome.NerdFont(m.Theme))
-		case p.Action == "workspace" && panelchrome.NerdFont(m.Theme):
-			// Recent Workspaces already has the briefcase.
-			icon = "\uf05a"
 		case icon == "@":
 			// The footer writes the count as @1; a row has an icon of its own.
 			icon = settingsui.PageMCP.Icon(panelchrome.NerdFont(m.Theme))

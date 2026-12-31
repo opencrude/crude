@@ -3,9 +3,6 @@ package launcher
 import (
 	"context"
 	"errors"
-
-	"crude/workspace/projectstore"
-
 	"strconv"
 	"strings"
 
@@ -13,6 +10,8 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
+	"crude/types/usertext"
+	"crude/workspace/projectstore"
 )
 
 // WorkspaceBadges is the same compact presentation in each recent-workspace
@@ -122,5 +121,5 @@ func LoadErrorText(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "Loading took too long. Try again."
 	}
-	return err.Error()
+	return usertext.ReasonOr(err, "Crude could not read the list. Try again.")
 }

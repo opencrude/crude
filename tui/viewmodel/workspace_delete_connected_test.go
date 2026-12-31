@@ -82,7 +82,7 @@ func TestConnectedWorkspaceDeleteRetiresUnusedActorAndUndo(t *testing.T) {
 		item, _ := menuList.Selected()
 		t.Fatalf("sidebar menu did not select %q: selected %q", label, item.Label)
 	}
-	selectMenuAction("Delete workspace")
+	selectMenuAction("Delete workspace…")
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
 	window := app.overlayHost.Window(ui.OverlayWorkspaceDelete)

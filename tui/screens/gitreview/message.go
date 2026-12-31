@@ -2,6 +2,7 @@ package gitreview
 
 import (
 	"crude/tui/screens/commitnote"
+	"crude/tui/screens/gitdiff"
 	"crude/tui/ui"
 	"crude/workspace/gitrepo"
 )
@@ -56,7 +57,6 @@ func (block *commitMessage) hide(ctx ui.LayoutContext) {
 }
 
 // layoutToggle places the hash with its mark at (x, y) and returns its width.
-// A phone shows the mark alone: the subject needs the row.
 func (block *commitMessage) layoutToggle(ctx ui.LayoutContext, tokens *ui.TokenSet, x, y, width int) int {
 	if block.commit.Summary.When.IsZero() || width < 16 {
 		return 0 // the commit is not read yet
@@ -65,14 +65,26 @@ func (block *commitMessage) layoutToggle(ctx ui.LayoutContext, tokens *ui.TokenS
 	if block.open {
 		name = "Hide the message (M)"
 	}
-	if !ctx.Phone() {
-		glyph += " " + block.commit.Summary.ShortHash
-	}
-	block.toggle.SetGlyph(glyph)
+	block.toggle.SetGlyph(glyph + " " + block.commit.Summary.ShortHash)
 	block.toggle.SetName(name)
 	w := block.toggle.Measure(ctx, ui.Loose(width, 1)).W
 	block.toggle.Layout(ctx, ui.Rect{X: x, Y: y, W: w, H: 1})
 	return w
+}
+
+// layoutPhoneToggle ends the summary row, whose text is on row y, with the
+// chevron of an accordion, above the chevrons of the files.
+func (block *commitMessage) layoutPhoneToggle(ctx ui.LayoutContext, tokens *ui.TokenSet, width, y int) {
+	if block.commit.Summary.When.IsZero() || width < 16 {
+		return // the commit is not read yet
+	}
+	name := "Show the message"
+	if block.open {
+		name = "Hide the message"
+	}
+	block.toggle.SetGlyph(ui.AccordionChevron(tokens, block.open))
+	block.toggle.SetName(name)
+	block.toggle.Layout(ctx, ui.Rect{X: width - gitdiff.PhoneMoreCols, Y: y - 1, W: gitdiff.PhoneMoreCols, H: ui.PhoneTargetRows})
 }
 
 // layout places an open note at the top of area and returns its height, with a

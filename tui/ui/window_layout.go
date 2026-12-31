@@ -141,15 +141,16 @@ func roundRows(buf *surface.CellBuffer, r Rect, scroll *ScrollModel, behind cell
 			return behind
 		}
 		a, b := buf.Get(left, y), buf.Get(right, y)
-		if a.Char != ' ' || b.Char != ' ' || !a.BG.Equal(b.BG) {
+		if !a.BG.Equal(b.BG) {
 			return behind
 		}
 		return a.BG
 	}
+	blank := func(y int) bool { return buf.Get(left, y).Char == ' ' && buf.Get(right, y).Char == ' ' }
 	above := behind
 	for y := r.Y; y < r.Y+r.H; y++ {
 		bg := fill(y)
-		if !bg.Equal(behind) && !bg.Equal(above) && !bg.Equal(fill(y+1)) {
+		if !bg.Equal(behind) && !bg.Equal(above) && !bg.Equal(fill(y+1)) && blank(y) {
 			buf.Set(left, y, cell.NewCell(roundLeft, bg, behind, 0))
 			buf.Set(right, y, cell.NewCell(roundRight, bg, behind, 0))
 			if scrolls {

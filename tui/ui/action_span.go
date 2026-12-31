@@ -359,7 +359,7 @@ func (c *actionSpan) paintTab(buf *surface.CellBuffer, x, y int, r Rect, t *Toke
 	ink, fill := t.Color(ColorMuted), bg
 	switch {
 	case style.Active:
-		ink, fill = t.Color(ColorAccent), t.Color(ColorSelection)
+		ink, fill = t.Color(ColorAccent), t.Color(ColorHover)
 	case style.Attention:
 		ink = t.Color(ColorWarning)
 	}

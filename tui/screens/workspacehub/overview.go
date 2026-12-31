@@ -260,11 +260,8 @@ func (o *Overview) contentHeight(width int) int {
 	} else {
 		rows += 3 + len(o.data.Report.Models) // heading, gap, column titles, rows
 	}
-	if len(o.data.Report.Models) != 0 && (o.data.Report.UnknownCost > 0 || o.data.Report.Unreadable > 0) {
-		rows += 2 // gap and first note
-		if o.data.Report.UnknownCost > 0 && o.data.Report.Unreadable > 0 {
-			rows++
-		}
+	if notes := o.modelNotes(width); len(o.data.Report.Models) != 0 && len(notes) != 0 {
+		rows += 1 + len(notes) // a gap above them
 	}
 	return rows
 }
@@ -489,14 +486,31 @@ func (o *Overview) paintNarrowModels(p pen, row, width int) int {
 	return row + 1
 }
 
-// paintModelNotes says what the totals leave out.
-func (o *Overview) paintModelNotes(p pen, row, width int) {
+// modelNote says what the totals leave out.
+type modelNote struct {
+	line string
+	role ui.SemanticColor
+}
+
+func (o *Overview) modelNotes(width int) []modelNote {
+	var notes []modelNote
+	add := func(text string, role ui.SemanticColor) {
+		for _, line := range rendering.WordWrap(text, max(1, width)) {
+			notes = append(notes, modelNote{line, role})
+		}
+	}
 	if unknown := o.data.Report.UnknownCost; unknown > 0 {
-		p.text(0, row, width, fmt.Sprintf("%s had no known price and are not in the totals.", requests(unknown)), ui.ColorMuted, 0)
-		row++
+		add(fmt.Sprintf("%s had no known price and are not in the totals.", requests(unknown)), ui.ColorMuted)
 	}
 	if unreadable := o.data.Report.Unreadable; unreadable > 0 {
-		p.text(0, row, width, fmt.Sprintf("Crude could not read the files of %d agents. Their cost is not shown.", unreadable), ui.ColorWarning, 0)
+		add(fmt.Sprintf("Crude could not read the files of %d agents. Their cost is not shown.", unreadable), ui.ColorWarning)
+	}
+	return notes
+}
+
+func (o *Overview) paintModelNotes(p pen, row, width int) {
+	for i, note := range o.modelNotes(width) {
+		p.text(0, row+i, width, note.line, note.role, 0)
 	}
 }
 

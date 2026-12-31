@@ -124,7 +124,7 @@ func (d *FormDialog) Layout(ctx LayoutContext, r Rect) {
 	d.title.Layout(ctx, Rect{W: r.W, H: min(head, 1)})
 	room := r.H - footerH - head
 	formH := max(0, room-1)
-	if d.formHeight(r.W, formH) >= formH && d.error.Text() == "" && d.form.PreferredHeightAtWidth(r.W, room) > formH {
+	if !ctx.Touch && d.formHeight(r.W, formH) >= formH && d.error.Text() == "" && d.form.PreferredHeightAtWidth(r.W, room) > formH {
 		formH = room
 	}
 	d.form.Layout(ctx, Rect{Y: head, W: r.W, H: formH})

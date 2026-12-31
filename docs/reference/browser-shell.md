@@ -38,13 +38,23 @@ ciphertext.
 `app/internal/webpage/dist`, which the binary embeds. A binary built without
 that step serves a page that says so, with status 503.
 
+A path in this shell names a file on the computer that runs the core, which can
+run Windows, while Go gives a WebAssembly program the Unix path rules only.
+`webbuild` therefore builds the client with `internal/corepath` in place
+of `path/filepath` (a build overlay; the source files keep their import). A path
+that starts with a drive or with `\\` follows the Windows rules, all others the
+Unix rules, and a relative path always has slashes.
+
 The page draws the terminal with **Crude Mono**
 (`crude-mono-regular.woff2`, `crude-mono-bold.woff2`): JetBrains Mono with
-the Nerd Font icons Crude and its file-type catalogue use, about 150 KB each.
+the Nerd Font icons Crude and its file-type catalogue use, and the symbols of
+Crude's own font, such as the logos of agents. Each file is about 170 KB.
 `crude.js` waits for it before the first frame measures cells, so the hosted
-shell always uses Nerd Font icons (`hostterm.Terminal.NerdFont`). When Crude
-starts to use another icon, run `scripts/webfont.sh` with JetBrainsMono Nerd
-Font 3 Regular and Bold; it fails when an icon is missing from the source.
+shell always uses Nerd Font icons and these symbols
+(`hostterm.Terminal.NerdFont`). When Crude starts to use another icon, run
+`scripts/webfont.sh` with JetBrainsMono Nerd Font 3 Regular and Bold; it fails
+when an icon is missing from the source. `TestTerminalFontHasEveryIconOfTheShell`
+fails until you did.
 
 The browser keeps its own icon and graphics capabilities at all widths.
 On the desktop, narrowing the window does not grant those capabilities.

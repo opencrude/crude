@@ -48,7 +48,7 @@ func (s *Surface) layoutPhone(ctx ui.LayoutContext, r ui.Rect) {
 		s.list.list.SetFlatRows(true)
 	}
 	s.search.Layout(ctx, ui.Rect{W: r.W, H: min(ui.PhoneTargetRows, r.H)})
-	top := min(ui.PhoneTargetRows, r.H)
+	top := min(ui.PhoneTargetRows+ui.PhoneSearchGap(r.H), r.H)
 	area := ui.Rect{Y: top, W: r.W, H: r.H - top}
 	s.list.Layout(ctx, s.listScroll.LayoutRight(ctx, area, 0))
 	s.listWidth = s.list.Bounds().W

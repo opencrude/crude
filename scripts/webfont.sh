@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Builds the browser client's terminal font, app/internal/webpage/static/
 # crude-mono-{regular,bold}.woff2: JetBrains Mono Nerd Font cut down to the
-# text, symbols and Nerd Font icons that Crude draws. Run it again when
-# Crude or go-devicons starts to use another icon.
+# text, symbols and Nerd Font icons that Crude draws, with the symbols of
+# Crude's own font: the logos of agents and the usage rings. Run it again when
+# Crude or go-devicons starts to use another icon. crude-mono-icons.txt lists
+# the icons of the font; a test compares it with the sources.
 #
 #   scripts/webfont.sh JetBrainsMonoNerdFont-Regular.ttf JetBrainsMonoNerdFont-Bold.ttf
 #
@@ -25,14 +27,38 @@ import re
 import sys
 
 from fontTools import subset
+from fontTools.pens.transformPen import TransformPen
+from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 
 root, devicons, out, regular, bold = sys.argv[1:]
 
 def private(code):
     # U+10F000-U+10F2FF are shapes the browser terminal draws itself
-    # (ghostty-web drawShape), not font glyphs.
-    return (0xE000 <= code <= 0xF8FF or code >= 0xF0000) and not 0x10F000 <= code <= 0x10F2FF
+    # (ghostty-web drawShape), not font glyphs. The planes from U+10C000 are
+    # symbols of Crude RTL (own).
+    return 0xE000 <= code <= 0xF8FF or 0xF0000 <= code < 0x10C000
+
+def own(font, name):
+    """Adds the symbols of Crude RTL to font, in the size of its cells."""
+    crude = TTFont(os.path.join(root, 'assets', 'fonts', name))
+    names = {c: g for c, g in crude.getBestCmap().items() if c >= 0x10C000}
+    width = font['hmtx'][font.getBestCmap()[ord('A')]][0]
+    glyphs, order = crude.getGlyphSet(), font.getGlyphOrder()
+    for code, glyph in sorted(names.items()):
+        scale = width / crude['hmtx'][glyph][0]
+        pen = TTGlyphPen(None)
+        glyphs[glyph].draw(TransformPen(pen, (scale, 0, 0, scale, 0, 0)))
+        new = 'crude%X' % code
+        order.append(new)
+        font['glyf'][new] = pen.glyph()
+        font['glyf'][new].recalcBounds(font['glyf'])
+        font['hmtx'][new] = (width, getattr(font['glyf'][new], 'xMin', 0))
+        for table in font['cmap'].tables:
+            if table.isUnicode() and table.format == 12:
+                table.cmap[code] = new
+    font.setGlyphOrder(order)
+    return set(names)
 
 # Every Nerd Font icon in Crude's sources and in the file-type catalogue.
 icons = set()
@@ -76,12 +102,13 @@ emoji = [
 ]
 codes -= {c for lo, hi in emoji for c in range(lo, hi + 1)}
 
-for source, name in ((regular, 'crude-mono-regular.woff2'), (bold, 'crude-mono-bold.woff2')):
+for source, name, crude in ((regular, 'crude-mono-regular.woff2', 'CrudeRTL-Regular.ttf'), (bold, 'crude-mono-bold.woff2', 'CrudeRTL-Bold.ttf')):
     font = TTFont(source)
     have = set(font.getBestCmap())
     missing = sorted(c for c in icons if c not in have)
     if missing:
         sys.exit('%s lacks icons Crude uses: %s' % (source, ' '.join('U+%04X' % c for c in missing[:20])))
+    symbols = own(font, crude)
     options = subset.Options()
     options.flavor = 'woff2'
     options.layout_features = ['*']
@@ -90,10 +117,14 @@ for source, name in ((regular, 'crude-mono-regular.woff2'), (bold, 'crude-mono-b
     options.notdef_outline = True
     options.recalc_bounds = True
     sub = subset.Subsetter(options)
-    sub.populate(unicodes=sorted(codes & have))
+    sub.populate(unicodes=sorted(codes & have | symbols))
     sub.subset(font)
     path = os.path.join(out, name)
     font.flavor = 'woff2'
     font.save(path)
     print('%s: %d characters, %d icons, %d bytes' % (name, len(codes & have), len(icons), os.path.getsize(path)))
+listed = os.path.join(root, 'app', 'internal', 'webpage', 'testdata', 'crude-mono-icons.txt')
+os.makedirs(os.path.dirname(listed), exist_ok=True)
+with open(listed, 'w', encoding='utf-8', newline='\n') as f:
+    f.writelines('%04X\n' % c for c in sorted(icons | symbols))
 PY

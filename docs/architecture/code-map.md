@@ -51,7 +51,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `lsp/` | Group: `lspaction/`, `lspclient/`, `lspcompletion/`, `lspedit/`, `lspinlay/`, `lspnav/`, `lspsemantic/`. |
 | `text/` | Group: `anchor/`, `indentation/`, `jsonrepair/`, `nbformat/`, `snippet/`, `textdiff/`, `textencoding/`, `textsearch/`, `unidiff/`. |
 | `types/` | Group of neutral contracts by subject: `setting/`, `conversation/`, `insight/`, `statuscenter/`, `syntaxdata/`, `accounting/`, `activity/`, `attachment/`, `capability/`, `command/`, `control/`, `handover/`, `inspect/`, `jsondoc/`, `reasoning/`, `recovery/`, `toolresult/`, `voicelink/`. |
-| `internal/` | Group of shared support with no product rules: `audio/`, `audiodevice/`, `buildinfo/`, `clientstate/`, `clipboard/`, `conpty/`, `console/`, `crashlog/`, `filelink/`, `fileuri/`, `hostenv/`, `logger/`, `metrics/`, `network/`, `perfdata/`, `providersim/`, `qrcode/`, `retry/`, `sysload/`, `terminalvt/`, `termstream/`, `testgit/`, `testhome/`, `testsymlink/`, `testterminal/`, `wasmcompile/`. |
+| `internal/` | Group of shared support with no product rules: `audio/`, `audiodevice/`, `buildinfo/`, `clientstate/`, `clipboard/`, `conpty/`, `console/`, `corepath/`, `crashlog/`, `filelink/`, `fileuri/`, `hostenv/`, `logger/`, `metrics/`, `network/`, `perfdata/`, `providersim/`, `qrcode/`, `retry/`, `sysload/`, `terminalvt/`, `termstream/`, `testgit/`, `testhome/`, `testsymlink/`, `testterminal/`, `wasmcompile/`. |
 | `tools/` | Group of development programs: `wiregen/`, `namesgate/`, `layoutcheck/`, `catalogimport/`, `coreshellobserver/`, `castrec/`, `webbuild/`, `iconwidth/`. |
 
 ## Application and runtime
@@ -147,6 +147,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `workspace/terminalruntime/` | Embedded PTY inventory, single parser/reply owner, grids, input leases, revival, and read-only views of retained command output. |
 | `workspace/gitrepo/` | Git discovery, repository and remote lanes, immutable reviews, repo commands and undo evidence. Guarded document changes take a callback; worktree moves and removals require the workspace's closed-folder guard. |
 | `internal/conpty/` | Opens the Windows pseudo console and builds its process startup parameters for agent commands, the terminal, and the recorder. Callers own process trees and I/O policy. |
+| `internal/corepath/` | `path/filepath` for the shell in a browser: the rules of the computer that runs the core. Only `tools/webbuild` builds with it. |
 | `internal/fileuri/` | Native path, local file URI and SQLite file DSN conversion. |
 | `workspace/document/` | Presentation-neutral shared text commands. |
 | `workspace/kernelruntime/` | Core-owned Jupyter kernels: spec discovery, process start, ZeroMQ wire protocol with HMAC signing, run queue, heartbeat, interrupt and restart generations, and a bounded event ring that shells long-poll (`core/notebook_kernels.go` admits the calls). |

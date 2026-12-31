@@ -40,7 +40,7 @@ func TestWorkspaceRailRefreshFindsRestoredProjectThroughCore(t *testing.T) {
 		app.paintShellFrame()
 		paint := bufferPlain(app.mainSurf.Buffer())
 		if app.workspaces.listError != "" || !strings.Contains(paint, "current-project") ||
-			strings.Contains(paint, "restored-project") != restored || strings.Contains(paint, "Couldn’t refresh") {
+			strings.Contains(paint, "restored-project") != restored || strings.Contains(paint, "Could not refresh") {
 			t.Fatalf("restored=%v, error=%q:\n%s", restored, app.workspaces.listError, paint)
 		}
 	}
@@ -113,7 +113,7 @@ func TestWorkspaceListingHasOneOwnerAndSurvivesLauncherUnmount(t *testing.T) {
 	}
 	app.Update(launcherWorkspacesMsg{Gen: 10, Err: errors.New("offline")})
 	app.paintShellFrame()
-	if !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "beta") || !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Couldn’t refresh") {
+	if !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "beta") || !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Could not refresh") {
 		t.Fatal("failed refresh lost last usable catalog/error")
 	}
 	app.resetWorkspaceNavigation()
@@ -258,7 +258,7 @@ func TestWorkspaceSidebarContextMenuSharesResourceDeleteAndFencesLifetime(t *tes
 	var remove ui.ContextMenuItem
 	for _, section := range menu.Sections {
 		for _, item := range section.Items {
-			if item.Label == "Delete workspace" {
+			if item.Label == "Delete workspace…" {
 				remove = item
 			}
 		}

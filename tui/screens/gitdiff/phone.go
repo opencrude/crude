@@ -2,6 +2,7 @@ package gitdiff
 
 import (
 	"fmt"
+	"strings"
 
 	"crude/tui/cell"
 	"crude/tui/rendering"
@@ -14,8 +15,8 @@ import (
 // a hunk. Its payload is a More.
 const ActionMore = "gitdiff.more"
 
-// phoneMoreCols is the width of the More control at the end of a file header.
-const phoneMoreCols = 7
+// PhoneMoreCols is the width of the More control at the end of a file header.
+const PhoneMoreCols = 7
 
 // More names a file or a hunk and lists its actions, best first.
 type More struct {
@@ -87,6 +88,21 @@ func hunkLines(b block) string {
 	return fmt.Sprintf("Lines %d–%d", from, to)
 }
 
+// CountsWidth is the width of the changed lines of a file (PaintCounts).
+func CountsWidth(added, removed int) int {
+	plus, minus := ChangedLines(added, removed)
+	return rendering.VisibleWidth(strings.TrimSpace(strings.TrimSpace(plus) + " " + strings.TrimSpace(minus)))
+}
+
+// PaintCounts writes the changed lines of a file, the added ones first.
+func PaintCounts(buf *surface.CellBuffer, x, y, added, removed int, tokens *ui.TokenSet, fill cell.Color) {
+	plus, minus := ChangedLines(added, removed)
+	if plus = strings.TrimSpace(plus); plus != "" {
+		x = buf.WriteString(x, y, plus, tokens.Color(ui.ColorDiffAddition), fill, 0) + 1
+	}
+	buf.WriteString(x, y, strings.TrimSpace(minus), tokens.Color(ui.ColorDiffDeletion), fill, 0)
+}
+
 // paintPhoneRow paints one screen row of a file header, a hunk header or a
 // gap: a touch target with its text on the middle row, on the phone margins.
 func (document *Document) paintPhoneRow(buf *surface.CellBuffer, x, y, index int) {
@@ -106,7 +122,7 @@ func (document *Document) paintPhoneRow(buf *surface.CellBuffer, x, y, index int
 	more := func(show bool) {
 		if show {
 			ui.PaintEndIcon(buf, x+width-ui.PhoneMargin, y, ui.MoreIcon.ForFont(tokens.NerdFont()), muted, fill, false)
-			end = width - phoneMoreCols + 1
+			end = width - PhoneMoreCols + 1
 		}
 	}
 	switch r.kind {
@@ -118,12 +134,10 @@ func (document *Document) paintPhoneRow(buf *surface.CellBuffer, x, y, index int
 		end -= rendering.VisibleWidth(chevron)
 		buf.WriteString(x+end, y, chevron, muted, fill, 0)
 		end--
-		if stats := document.statsText(file); stats != "" {
-			added, removed := ChangedLines(file.Added, file.Removed)
-			at := end - rendering.VisibleWidth(stats)
-			buf.WriteString(x+at, y, added, tokens.Color(ui.ColorDiffAddition), fill, 0)
-			buf.WriteString(x+at+rendering.VisibleWidth(added)+1, y, removed, tokens.Color(ui.ColorDiffDeletion), fill, 0)
-			end = at - 1
+		if document.statsText(file) != "" {
+			end -= CountsWidth(file.Added, file.Removed)
+			PaintCounts(buf, x+end, y, file.Added, file.Removed, tokens, fill)
+			end--
 		}
 		// The file reads as it does in the Changes list that opened it.
 		name, dir := SplitPath(file.Path())

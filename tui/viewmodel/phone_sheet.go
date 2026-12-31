@@ -57,6 +57,9 @@ func (m *App) presentPhoneSheet(fw *wm.FloatingWindow) {
 // placePhoneSheet is the one placement of phone sheets. The frame lays out
 // its own sheet chrome (ui.WindowFrame.SetSheet); this places the window.
 func (m *App) placePhoneSheet(fw *wm.FloatingWindow, content phoneSheetContent, frame *ui.WindowFrame) {
+	if body, ok := frame.Content().(ui.PhoneContent); ok {
+		body.SetPhone(m.phoneChrome()) // a request looks the same here and above its chat
+	}
 	if !m.phoneChrome() {
 		if frame.IsSheet() {
 			// The screen grew past phone width: a window again.

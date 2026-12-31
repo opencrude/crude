@@ -74,6 +74,19 @@ func (m *App) startGitCommitAction(msg gitCommitActionPreviewMsg, kind gitrepo.C
 	return m.readGitCommitActionPreview(msg)
 }
 
+func gitCommitActionIcon(action gitrepo.CommitAction) ui.ActionIcon {
+	switch action {
+	case gitrepo.CommitCherryPick:
+		return ui.CherryIcon
+	case gitrepo.CommitRevert, gitrepo.CommitUndo:
+		return ui.DiscardIcon
+	case gitrepo.CommitReword:
+		return ui.EditIcon
+	default:
+		return ui.CommitIcon
+	}
+}
+
 func gitCommitActionLabel(action gitrepo.CommitAction) string {
 	switch action {
 	case gitrepo.CommitUndo:

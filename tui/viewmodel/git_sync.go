@@ -522,9 +522,9 @@ func (m *App) openGitMergeDialog() tea.Cmd {
 		return func() tea.Msg { return gitMergeDecisionMsg{dialog: dialog, decision: decision} }
 	})
 	w, h := min(150, max(50, m.width-4)), min(46, max(14, m.height-4))
-	dialog.frame = ui.NewWindowFrameWidget(m.Theme, "git-merge/frame", ui.FrameDialog, "Resolve conflicts", dialog.resolver, nil, false, w, h)
+	dialog.frame = ui.NewWindowFrameWidget(m.Theme, "git-merge/frame", ui.FrameDialog, "Resolve conflicts", dialog.resolver, nil, true, w, h)
 	dialog.frame.Host().Focus(dialog.resolver.DocumentID())
-	fw := wm.NewFloatingWindow(string(gitMergeOverlay), "", dialog.frame, w, h, wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(false), wm.WithClickOutside(wm.ClickOutsideIgnore))
+	fw := wm.NewFloatingWindow(string(gitMergeOverlay), "", dialog.frame, w, h, wm.WithDecoration(true), wm.WithMovable(true), wm.WithResizable(true), wm.WithModal(true), wm.WithFocusable(true), wm.WithClosable(true), wm.WithClickOutside(wm.ClickOutsideIgnore))
 	m.placeWindow(fw)
 	m.overlayHost.Open(gitMergeOverlay, fw, ui.ModalDialogPolicy(), func() {
 		if m.git.merge == dialog {

@@ -481,7 +481,7 @@ func (s *Screen) paintTouchItem(buf *surface.CellBuffer, ox, y, w, index int, bg
 	item := s.items[index]
 	fill := bg
 	if item.Active || index == s.cursor {
-		fill = s.tokens.Color(ui.ColorSelection)
+		fill = s.tokens.Color(ui.ColorHover)
 		left, right := ox+ui.PhoneMargin, ox+w-ui.PhoneMargin-1
 		for row := skip; row < skip+lines && row < s.pitch; row++ {
 			ui.PaintRoundedRow(buf, left, y+row-skip, right-left+1, row, s.pitch, fill, bg)
@@ -518,7 +518,7 @@ func (s *Screen) paintTouchItem(buf *surface.CellBuffer, ox, y, w, index int, bg
 			markW = ui.LargeIconCols
 		}
 		ui.PaintIcon(buf, ox+right-markW, ty, mark, s.tokens.Color(ui.ColorMuted), fill, s.projection.Icons, false)
-		right = w - closeCols
+		right = w - closeCols - 1 // a badge keeps a column from the cross
 	}
 	if item.Badge != "" {
 		badgeW := rendering.VisibleWidth(item.Badge)

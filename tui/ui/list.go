@@ -101,6 +101,7 @@ type List struct {
 	tokens           *TokenSet
 	activate         string // action ID on Enter/click
 	hoverIdx         int
+	keyed            bool // a key moved the cursor last, so a touch list shows it
 	followPointer    bool
 	activateOnClick  bool
 	itemsPublication uint64
@@ -772,6 +773,9 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 				}
 			}
 			label := item.Label
+			if l.touchRows() {
+				label = strings.TrimSpace(label) // the margin of a phone is the only inset
+			}
 			if count := rendering.VisibleWidth(item.Detail); count > 0 && l.touchRows() {
 				// A phone has the count at the end, as its other lists do.
 				buf.WriteString(x+r.W-inset-count, y, item.Detail, fg, bg, 0)
@@ -802,7 +806,7 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			l.paintTouchLine(buf, x, y, r.W, l.lineOf(row), item, st)
 			continue
 		}
-		if l.touch && item.model != nil && st != StateDisabled && !l.marks.Has(item.ID) {
+		if l.touch && !l.keyed && st != StateDisabled && !l.marks.Has(item.ID) {
 			st = StateDefault // a finger has no cursor to show
 		}
 		fg, bg := cell.NoColor, cell.NoColor
@@ -982,6 +986,11 @@ func (l *List) Handle(ctx EventContext, evt Event) EventResult {
 		return result
 	}
 	before := l.sel.Index()
+	if evt.IsKey() {
+		l.keyed = true
+	} else if evt.Kind == EventMouseClick {
+		l.keyed = false
+	}
 	result := l.handleRow(ctx, evt)
 	if l.context != "" && evt.IsKey() && evt.Key.Mod.Contains(tea.ModShift) && before != l.sel.Index() {
 		l.ExtendGroup(before)

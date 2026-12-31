@@ -1221,7 +1221,7 @@ func (m *App) panePlacementSections(owner paneMenuOwner) []ui.ContextMenuSection
 		items = append(items, ui.ContextMenuItem{Label: "Move to bottom panel", Action: owner.action(m, func() { m.dockSettingsTab(tab) })})
 	}
 	if _, terminal := terminalIDFromPanel(target.Resource.ID); !terminal || target.Resource.Kind != window.ResourcePanel {
-		items = append(items, ui.ContextMenuItem{Label: "Open in window", Detail: m.menuShortcut("tab.window"), Action: owner.action(m, func() {
+		items = append(items, ui.ContextMenuItem{Label: "Open in window", Mark: m.menuMark(ui.WindowIcon), Detail: m.menuShortcut("tab.window"), Action: owner.action(m, func() {
 			if target.Resource.Kind == window.ResourcePanel {
 				m.openPanelAsWindow(target.Resource.ID)
 			} else {

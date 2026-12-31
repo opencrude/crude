@@ -236,7 +236,7 @@ func (h *Hub) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		count := "(" + strconv.Itoa(h.unsavedCount) + ")"
 		label, short := "Unsaved documents "+count, "Unsaved "+count
 		// A narrow panel keeps more than one tab beside the link.
-		beside := stripW >= 16+2+rendering.VisibleWidth(short) && stripW < 56+rendering.VisibleWidth(label)
+		beside := !ctx.Phone() && stripW >= 16+2+rendering.VisibleWidth(short) && stripW < 56+rendering.VisibleWidth(label)
 		if beside || rendering.VisibleWidth(label) > width {
 			label = short
 		}
@@ -244,7 +244,10 @@ func (h *Hub) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		w := rendering.VisibleWidth(label)
 		// Leave a whole tab and its scroll arrows beside the link. On a
 		// phone the link gets its own row so neither target is clipped.
-		if stripW >= 16+2+w {
+		if ctx.Phone() && height > top+2 {
+			link = ui.Rect{Y: top + 1, W: min(w, width), H: 1}
+			top += 2
+		} else if stripW >= 16+2+w {
 			link = ui.Rect{X: stripW - w - 1, W: w, H: 1}
 			stripW = link.X - 2
 		} else if height > top {

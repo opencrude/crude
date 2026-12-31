@@ -432,6 +432,9 @@ func (tab *repositoryTab) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		}
 		top = 1
 	}
+	if top > 0 && bounds.H-top >= 8 {
+		top++ // the search stands clear of the table, as in History
+	}
 	// Column titles sit above the rows they name when the list keeps at
 	// least two rows.
 	if top > 0 && bounds.H-top >= 3 {
@@ -452,7 +455,7 @@ func (tab *repositoryTab) layoutPhone(ctx ui.LayoutContext, bounds ui.Rect) {
 	y := 0
 	if tab.owner.sideWidth == 0 {
 		tab.filter.Layout(ctx, ui.Rect{Y: 1, W: bounds.W, H: ui.PhoneTargetRows})
-		y = 1 + ui.PhoneTargetRows
+		y = 1 + ui.PhoneTargetRows + ui.PhoneSearchGap(bounds.H)
 	}
 	list := ui.Rect{Y: y, W: bounds.W, H: max(0, bounds.H-y)}
 	tab.list.Layout(ctx, list)

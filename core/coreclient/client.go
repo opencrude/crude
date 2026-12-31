@@ -17,6 +17,7 @@ import (
 	"crude/internal/metrics"
 	"crude/internal/retry"
 	captypes "crude/types/capability"
+	"crude/types/usertext"
 )
 
 // ErrResync reports a replica that must reload its snapshot.
@@ -27,7 +28,7 @@ var ErrResync = errors.New("core client requires resynchronization")
 var ErrTopicReset = errors.New("core topic requires a fresh snapshot")
 
 // ErrClosed reports use of a client after Close.
-var ErrClosed = errors.New("core client disconnected")
+var ErrClosed error = &endedError{"core client disconnected", "The connection to the core ended."}
 
 // ErrNoCarrier is a Dialer's answer when no further carrier can exist; a
 // session that loses its carrier then ends at once instead of retrying.
@@ -35,7 +36,14 @@ var ErrNoCarrier = errors.New("core client has no further carrier")
 
 // ErrSessionLost reports a session the core no longer holds (grace expired
 // or the core restarted). Attachments and leases must be re-established.
-var ErrSessionLost = errors.New("core session ended")
+var ErrSessionLost error = &endedError{"core session ended", "The connection to the core ended."}
+
+// endedError is the end of a connection: its diagnostic text and the words
+// that a person reads.
+type endedError struct{ text, reason string }
+
+func (e *endedError) Error() string    { return e.text }
+func (e *endedError) UserText() string { return e.reason }
 
 // UncertainError means an admitted request may have committed. Never retry a
 // mutation under a new identity; query request.receipt using RequestID.
@@ -60,6 +68,12 @@ func (e *UncertainError) Error() string {
 	return fmt.Sprintf("request %s outcome %s: %v", e.RequestID, state, e.Cause)
 }
 func (e *UncertainError) Unwrap() error { return e.Cause }
+
+// UserText says why the answer did not come. The request identity is for the
+// log.
+func (e *UncertainError) UserText() string {
+	return usertext.ReasonOr(e.Cause, "The connection ended before the answer came.")
+}
 
 // Dialer opens one carrier to the core.
 type Dialer func(ctx context.Context) (corewire.Conn, error)

@@ -51,7 +51,7 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 	}
 	look = append(look,
 		m.withMenuIcon(ui.CompareIcon, ui.ContextMenuItem{Label: "Compare with revision…", Action: run(func() { m.promptGitCommitComparison(target, snapshot, commit.Hash) })}),
-		ui.ContextMenuItem{Label: "Compare with files on disk", Action: run(func() { m.runDetachedAsyncCmd(m.compareGitCommitWithDisk(snapshot, commit)) })},
+		ui.ContextMenuItem{Label: "Compare with files on disk", Mark: m.menuMark(ui.CompareIcon), Action: run(func() { m.runDetachedAsyncCmd(m.compareGitCommitWithDisk(snapshot, commit)) })},
 		m.withMenuIcon(ui.WebIcon, ui.ContextMenuItem{Label: "Open on the web…", Action: run(func() { m.runDetachedAsyncCmd(m.openGitCommitOnWeb(target, snapshot, commit)) })}),
 	)
 	add(look...)
@@ -59,15 +59,15 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 	add(
 		ui.ContextMenuItem{Label: "Check out this commit…", Action: run(func() { m.runDetachedAsyncCmd(m.readRevisionCheckout(target, commit.Hash)) })},
 		m.withMenuIcon(ui.BranchIcon, ui.ContextMenuItem{Label: "New branch here…", Action: run(func() { m.openGitNewBranch(target, commit.Hash, gitRefCommitDetail(commit.Hash)) })}),
-		ui.ContextMenuItem{Label: "New tag here…", Action: run(func() { m.openGitNewTag(target, commit.Hash) })},
+		ui.ContextMenuItem{Label: "New tag here…", Mark: m.menuMark(ui.TagIcon), Action: run(func() { m.openGitNewTag(target, commit.Hash) })},
 	)
 	if !snapshot.Detached && snapshot.Branch != "" {
 		add(m.gitCommitEditItems(target, snapshot, commit, run)...)
 	}
 	if _, ok := m.gitPanelService().(shellport.GitCommitDetails); ok {
 		text = append(text,
-			ui.ContextMenuItem{Label: "Copy as patch", Action: run(func() { m.runDetachedAsyncCmd(m.copyGitCommitPatch(target, commit)) })},
-			ui.ContextMenuItem{Label: "Save as patch…", Action: run(func() { m.saveGitCommitPatch(target, commit) })})
+			ui.ContextMenuItem{Label: "Copy as patch", Mark: m.menuMark(ui.CopyIcon), Action: run(func() { m.runDetachedAsyncCmd(m.copyGitCommitPatch(target, commit)) })},
+			ui.ContextMenuItem{Label: "Save as patch…", Mark: m.menuMark(ui.SaveIcon), Action: run(func() { m.saveGitCommitPatch(target, commit) })})
 	}
 	add(text...)
 	add(m.gitCommitWalkItems(commit, run)...)
@@ -82,9 +82,9 @@ func (m *App) gitCommitsMenu(snapshot gitrepo.Snapshot, rows []ui.ListItem, run 
 		hashes = append(hashes, r.ID)
 		subjects = append(subjects, r.Label)
 	}
-	menu := ui.QuickMenu(fmt.Sprintf("%d commits", len(rows)), ui.ContextMenuItem{Label: "Copy commit hashes", Action: run(func() { m.copyToClipboard(strings.Join(hashes, "\n")) })}, ui.ContextMenuItem{Label: "Copy subjects", Action: run(func() { m.copyToClipboard(strings.Join(subjects, "\n")) })})
+	menu := ui.QuickMenu(fmt.Sprintf("%d commits", len(rows)), ui.ContextMenuItem{Label: "Copy commit hashes", Mark: m.menuMark(ui.CopyIcon), Action: run(func() { m.copyToClipboard(strings.Join(hashes, "\n")) })}, ui.ContextMenuItem{Label: "Copy subjects", Mark: m.menuMark(ui.CopyIcon), Action: run(func() { m.copyToClipboard(strings.Join(subjects, "\n")) })})
 	if _, ok := m.gitPanelService().(shellport.GitHistory); ok && len(rows) == 2 {
-		menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: "Compare selected commits", Action: run(func() {
+		menu.Sections[0].Items = append(menu.Sections[0].Items, ui.ContextMenuItem{Label: "Compare selected commits", Mark: m.menuMark(ui.CompareIcon), Action: run(func() {
 			m.runDetachedAsyncCmd(m.readGitComparison(snapshot, gitrepo.BranchCompareQuery{Base: hashes[1], Target: hashes[0]}, gitRefCommitDetail(hashes[1]), gitRefCommitDetail(hashes[0])))
 		})})
 	}
@@ -99,8 +99,8 @@ func (m *App) gitCommitEditItems(target gitRefTarget, snapshot gitrepo.Snapshot,
 		selection: gitrepo.CommitSelection{Commit: commit.Hash, Head: snapshot.Head, Branch: snapshot.Branch}}
 	last := commit.Hash == snapshot.Head
 	var items []ui.ContextMenuItem
-	item := func(label, refusal string, action func()) {
-		items = append(items, ui.ContextMenuItem{Label: label, Detail: refusal, Disabled: refusal != "", Action: run(action)})
+	item := func(icon ui.ActionIcon, label, refusal string, action func()) {
+		items = append(items, ui.ContextMenuItem{Label: label, Mark: m.menuMark(icon), Detail: refusal, Disabled: refusal != "", Action: run(action)})
 	}
 	unless := func(ok bool, refusal string) string {
 		if ok {
@@ -112,11 +112,11 @@ func (m *App) gitCommitEditItems(target gitRefTarget, snapshot gitrepo.Snapshot,
 	if actions {
 		for _, kind := range []gitrepo.CommitAction{gitrepo.CommitCherryPick, gitrepo.CommitRevert, gitrepo.CommitReword, gitrepo.CommitAmend, gitrepo.CommitUndo} {
 			refusal := unless(last || kind != gitrepo.CommitAmend && kind != gitrepo.CommitUndo, "Latest commit only")
-			item(gitCommitActionLabel(kind)+"…", refusal, func() { m.runDetachedAsyncCmd(m.startGitCommitAction(base, kind)) })
+			item(gitCommitActionIcon(kind), gitCommitActionLabel(kind)+"…", refusal, func() { m.runDetachedAsyncCmd(m.startGitCommitAction(base, kind)) })
 		}
 	}
 	if _, ok := m.gitPanelService().(shellport.GitRebasePlanner); ok {
-		item("Interactive rebase from here…", unless(!last, "Earlier commits only"), func() { m.runDetachedAsyncCmd(m.openGitRebasePlan(commit)) })
+		item(ui.LinesIcon, "Interactive rebase from here…", unless(!last, "Earlier commits only"), func() { m.runDetachedAsyncCmd(m.openGitRebasePlan(commit)) })
 	}
 	if actions {
 		reset := ui.ContextMenuItem{Label: "Reset " + snapshot.Branch + " to here", Disabled: last}

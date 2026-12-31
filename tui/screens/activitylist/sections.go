@@ -887,6 +887,9 @@ func (l *sidebarList) rowParts(item ui.ListItem, w int) rowParts {
 		remain -= trailW + ui.TableMinGap
 	}
 	detail := item.Detail
+	if l.phone {
+		detail = strings.TrimRight(detail, " ") // a phone draws icons in their cells
+	}
 	detailW := 0
 	if detail != "" {
 		detailW = rendering.VisibleWidth(detail)

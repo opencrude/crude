@@ -89,6 +89,7 @@ type Screen struct {
 	visibleArc                bool
 	rules                     map[string]*ui.ProgressRule
 	rows                      []Job
+	corrected                 map[string]time.Time // the last start of each command that did not fail
 	statuses                  []rowStatus
 	columns                   columnLayout
 	controls                  map[ui.ComponentID]*rowControl
@@ -678,9 +679,13 @@ func (s *Screen) statusGlyph(job Job, frame int) (string, cell.Color, cell.Attrs
 		return ui.ActivityDot(frame), s.tokens.Color(ui.ColorAccent2), cell.AttrBold
 	case "completed":
 		return ui.SuccessIcon.ForFont(s.tokens.NerdFont()), s.tokens.Color(ui.ColorSuccess), cell.AttrBold
-	case "failed":
-		return ui.ErrorIcon.ForFont(s.tokens.NerdFont()), s.tokens.Color(ui.ColorError), cell.AttrBold
-	case "killed":
+	case "failed", "killed":
+		if s.isCorrected(job) {
+			return ui.ErrorIcon.ForFont(s.tokens.NerdFont()), s.tokens.Color(ui.ColorMuted), 0
+		}
+		if job.Status == "failed" {
+			return ui.ErrorIcon.ForFont(s.tokens.NerdFont()), s.tokens.Color(ui.ColorError), cell.AttrBold
+		}
 		return ui.WarningIcon.ForFont(s.tokens.NerdFont()), s.tokens.Color(ui.ColorWarning), cell.AttrBold
 	default:
 		return "?", s.tokens.Color(ui.ColorMuted), 0
@@ -923,6 +928,12 @@ func (s *Screen) rebuild(now time.Time) {
 	s.lastNow = now
 	s.attention, s.running = false, 0
 	s.nextExpiry = time.Time{}
+	s.corrected = map[string]time.Time{}
+	for _, job := range s.rows {
+		if key := commandKey(job); (job.Status == "running" || job.Status == "completed") && job.StartedAt.After(s.corrected[key]) {
+			s.corrected[key] = job.StartedAt
+		}
+	}
 	for _, job := range s.rows {
 		if job.Status == "running" {
 			s.running++
@@ -932,10 +943,18 @@ func (s *Screen) rebuild(now time.Time) {
 				s.nextExpiry = expires
 			}
 		}
-		if job.Status == "failed" || job.Status == "killed" {
+		if (job.Status == "failed" || job.Status == "killed") && !s.isCorrected(job) {
 			s.attention = true
 		}
 	}
+}
+
+func commandKey(job Job) string { return job.OwnerID + "\x00" + job.Command }
+
+// isCorrected reports a job that ended badly before its owner ran the same
+// command again without a failure. Its row stays, but needs nobody.
+func (s *Screen) isCorrected(job Job) bool {
+	return job.Command != "" && !job.EndedAt.IsZero() && !s.corrected[commandKey(job)].Before(job.EndedAt)
 }
 
 func (s *Screen) visibleJobs(now time.Time) []Job {

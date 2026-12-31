@@ -17,6 +17,7 @@ type IconButton struct {
 	tabAction   bool
 	inline      bool
 	large       bool // a phone draws the glyph at the phone icon size
+	finger      bool // laid out for touch, which leaves no focus or hover behind
 }
 
 // phoneIconTarget is the width of a bare icon in a phone's strip.
@@ -24,7 +25,7 @@ const phoneIconTarget = 5
 
 // Layout places the button in r.
 func (b *IconButton) Layout(ctx LayoutContext, r Rect) {
-	b.large = ctx.Phone() && !b.inline
+	b.large, b.finger = ctx.Phone() && !b.inline, ctx.Touch
 	b.Button.Layout(ctx, r)
 }
 
@@ -78,7 +79,7 @@ func (b *IconButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	if b.tabAction && !b.inline {
 		attr = cell.AttrBold
 	}
-	switch ResolveControlState(b.disabled, ctx.Focused, b.selected, false, ctx.Hovered) {
+	switch ResolveControlState(b.disabled, ctx.Focused && !b.finger, b.selected, false, ctx.Hovered && !b.finger) {
 	case StateDisabled:
 		fg = b.tokens.Color(ColorMuted)
 	case StateFocused:
@@ -110,7 +111,7 @@ func (b *IconButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		if b.inline {
 			inset = 0
 		}
-		buf.WriteString(ox+r.X+inset, oy+r.Y, b.glyph, fg, bg, attr)
+		buf.WriteString(ox+r.X+inset, oy+r.Y+(r.H-1)/2, b.glyph, fg, bg, attr)
 	}
 }
 
@@ -184,6 +185,14 @@ var (
 	MoreIcon = ActionIcon{Text: "⋮", Nerd: "\uf142"}
 	// AddIcon adds a resource to a collection.
 	AddIcon = ActionIcon{Text: "+", Nerd: "\uf067"}
+	// CherryIcon takes one commit to another branch, SaveIcon writes a file.
+	CherryIcon = ActionIcon{Nerd: "\ue29b"}
+	SaveIcon   = ActionIcon{Nerd: "\uf0c7"}
+	// WindowIcon opens something in a window of its own, RunIcon starts or
+	// continues work, and PowerIcon ends an agent.
+	WindowIcon = ActionIcon{Nerd: "\uf2d2"}
+	RunIcon    = ActionIcon{Nerd: "\uf04b"}
+	PowerIcon  = ActionIcon{Nerd: "\uf011"}
 	// MinimizedIcon marks an agent whose tab is minimized
 	// (nf-fa-window_minimize).
 	MinimizedIcon = ActionIcon{Text: "-", Nerd: "\uf2d1"}

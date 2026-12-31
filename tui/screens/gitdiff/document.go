@@ -1612,7 +1612,7 @@ func (document *Document) handle(ctx ui.EventContext, evt ui.Event) ui.EventResu
 			}
 			return paint
 		case rowHeader:
-			if document.phone && ctx.LocalX >= document.body.W-phoneMoreCols {
+			if document.phone && ctx.LocalX >= document.body.W-PhoneMoreCols {
 				if more := document.fileMore(r.file); more != nil {
 					paint.Action = &ui.Action{ID: ActionMore, Payload: *more}
 				}

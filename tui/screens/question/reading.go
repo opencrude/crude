@@ -39,6 +39,7 @@ type wrappedAnswer struct {
 	// touch target.
 	phone, boxed bool
 	top          int
+	card         ui.CardRow
 }
 
 func newAnswerList(id ui.ComponentID, tokens *ui.TokenSet) *answerList {

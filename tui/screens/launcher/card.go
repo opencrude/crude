@@ -131,7 +131,12 @@ func (c *Card) paintTouch(buf *surface.CellBuffer, ox, oy int, r ui.Rect) {
 		end = ox + arrow.X - 1
 	}
 	if c.text.Icon != "" {
-		ui.PaintIcon(buf, x, y, c.text.Icon, accent, fill, true, true)
+		// Beside the middle of the text: of two lines, or of three and the arrow.
+		row, low := y, true
+		if r.H >= PhoneGoRows {
+			row, low = y+1, false
+		}
+		ui.PaintIcon(buf, x, row, c.text.Icon, accent, fill, true, low)
 		x += ui.PhoneLabelCol - ui.PhoneMargin
 	}
 	room := max(0, end-x)

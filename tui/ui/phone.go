@@ -388,6 +388,38 @@ func PaintRoundedRow(buf *surface.CellBuffer, x, y, w, row, rows int, fill, behi
 	}
 }
 
+// PhoneSearchGap is the blank row between a search bar and a list of two-line
+// rows on a phone that has height rows for both. A short screen gives it to
+// the list. A row with one line of text brings its own blank row.
+func PhoneSearchGap(height int) int {
+	if height < 5*PhoneTargetRows {
+		return 0
+	}
+	return 1
+}
+
+// CardRow says which neighbours a row of a card touches: the rows of one card
+// share their inner edges, where only a hairline from column Rule on parts them.
+type CardRow struct {
+	JoinAbove, JoinBelow bool
+	Rule                 int
+}
+
+// Paint paints line row of a card row that is rows lines high, w columns wide
+// at (x, y).
+func (c CardRow) Paint(buf *surface.CellBuffer, x, y, w, row, rows int, tokens *TokenSet, fill, behind cell.Color) {
+	if row == 0 && c.JoinAbove || row == rows-1 && c.JoinBelow {
+		FillRect(buf, 0, 0, Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(fill))
+	} else {
+		PaintRoundedRow(buf, x, y, w, row, rows, fill, behind)
+	}
+	if row == 0 && c.JoinAbove {
+		for col := c.Rule; col < w; col++ {
+			buf.WriteString(x+col, y, ruleTop, tokens.Color(ColorPopupDivider), fill, 0)
+		}
+	}
+}
+
 // PaintTopRounded fills r with fill and rounds only its top corners: the
 // top of a bottom sheet.
 func PaintTopRounded(buf *surface.CellBuffer, ox, oy int, r Rect, fill, behind cell.Color) {
@@ -424,7 +456,7 @@ func PaintFAB(buf *surface.CellBuffer, ox, oy int, r Rect, icon, label string, q
 	ink := cell.ContrastColor(fill)
 	iconInk := ink
 	if quiet {
-		fill, ink, iconInk = FilterSurface(tokens), tokens.Color(ColorFg), tokens.Color(ColorAccent)
+		fill, ink, iconInk = FilterSurface(tokens), tokens.Color(ColorFg), tokens.Color(ColorFg)
 	}
 	PaintRoundedRect(buf, ox, oy, r, fill, behind)
 	x, y := ox+r.X+snackbarPad, oy+r.Y+r.H/2

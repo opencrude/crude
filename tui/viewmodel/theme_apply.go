@@ -55,8 +55,9 @@ func (m *App) applyThemeFrame(th *theme.Theme) {
 	applyThemePreferences(th, m.ws.LoadAppSettings())
 	th.Spacing.Gutter = m.viewer.gutter
 	if m.viewerNerdFont() {
-		nerdFont := true
-		th.Tree.Config.UseNerdFont = &nerdFont
+		// The font of the browser page has the icons and Crude's own symbols.
+		drawn := true
+		th.Tree.Config.UseNerdFont, th.Tree.Config.UseCrudeFont = &drawn, &drawn
 	}
 }
 

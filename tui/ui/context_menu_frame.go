@@ -290,7 +290,13 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 			}
 			// The cell after the check belongs to the glyph, which is wider
 			// than its column.
-			if w := rendering.VisibleWidth(check) + 1; right-left > w+1 {
+			if payload.Menu != nil && payload.Menu.Sheet && right-left > LargeIconCols+1 {
+				right -= LargeIconCols
+				if chosen {
+					PaintIcon(buf, x+right, y, check, ink, bg, true, false)
+				}
+				right--
+			} else if w := rendering.VisibleWidth(check) + 1; right-left > w+1 {
 				right -= w
 				if chosen {
 					buf.WriteString(x+right, y, check, ink, bg, attr)

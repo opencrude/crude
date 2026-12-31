@@ -396,14 +396,14 @@ func (m *App) previousAgentMenu(item ui.ListItem) *ui.ContextMenuState {
 					}
 				}},
 				m.renameAgentItem(meta.ID, "", name),
-				{Label: "Delete agent…", Danger: true, Disabled: meta.ID == "", Action: func() {
+				{Label: "Delete agent…", Mark: m.menuMark(ui.TrashIcon), Danger: true, Disabled: meta.ID == "", Action: func() {
 					if valid() {
 						m.runDetachedAsyncCmd(m.previewSessionClear(id))
 					}
 				}},
-				{Label: "Copy title", Action: func() { m.copyToClipboard(title) }},
+				{Label: "Copy title", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(title) }},
 				{Label: "Copy agent name", Mark: m.menuMark(ui.CopyIcon), Disabled: name == "", Action: func() { m.copyToClipboard(name) }},
-				{Label: "Copy first prompt", Disabled: meta.FirstPrompt.String == "", Action: func() { m.copyToClipboard(meta.FirstPrompt.String) }},
+				{Label: "Copy first prompt", Mark: m.menuMark(ui.CopyIcon), Disabled: meta.FirstPrompt.String == "", Action: func() { m.copyToClipboard(meta.FirstPrompt.String) }},
 			}},
 			m.agentViewActions(),
 		},

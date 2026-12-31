@@ -205,13 +205,13 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext)
 	}
 	width := s.layoutWidth()
 	// The whole phone header is tappable, including the space above
-	// and below its centred labels. A remote keeps its identity color.
+	// and below its centred labels.
 	row := 0
 	if s.proj.Phone {
 		row = (b.H - 1) / 2
 	}
 	if s.proj.Phone || s.proj.Remote {
-		role := s.phoneSurface()
+		role := phoneSurface
 		if s.proj.Remote && !s.proj.Phone {
 			role = ui.ColorRemoteHeaderBg
 		}
@@ -281,13 +281,10 @@ func (s *Screen) color(role ui.SemanticColor) cell.Color {
 // title starts on the phone label column, as rows below it do.
 const phoneSlot = ui.PhoneLabelCol
 
-// phoneSurface is the app bar's background: a remote shell has its own color.
-func (s *Screen) phoneSurface() ui.SemanticColor {
-	if s.proj.Remote {
-		return ui.ColorRemoteBarBg
-	}
-	return ui.ColorPopupBg
-}
+// phoneSurface is the background of the app bar and of the tab bar below: one
+// frame around the page. A phone always works on another computer, so its bar
+// needs no color for that; the connection signal shows the state.
+const phoneSurface = ui.ColorPopupBg
 
 // layoutPhone places the phone app bar: the leading control, the title and
 // the trailing controls, each in a slot as tall as the bar.
@@ -325,7 +322,7 @@ func (s *Screen) placePhoneSlot(ctx ui.LayoutContext, x int, segment Segment, ma
 	icon := ui.LargeIcon(segment.Text, mark)
 	pad := max(0, (phoneSlot-rendering.VisibleWidth(icon))/2)
 	label := strings.Repeat(" ", pad) + icon + strings.Repeat(" ", max(0, phoneSlot-pad-rendering.VisibleWidth(icon)))
-	style := ui.SpanStyle{Ink: segment.Role, Tooltip: segment.Tooltip, Surface: s.phoneSurface()}
+	style := ui.SpanStyle{Ink: segment.Role, Tooltip: segment.Tooltip, Surface: phoneSurface}
 	s.actions.Place(ctx, ui.Rect{X: x, W: phoneSlot, H: s.Bounds().H}, label, segment.Action, segment.TargetID, style)
 }
 

@@ -55,13 +55,26 @@ func (screen *Screen) layoutPhone(ctx ui.LayoutContext, bounds ui.Rect) {
 	}
 	if screen.source == SourceCommit {
 		if text, _ := screen.status(); text == "" && screen.statusY < bounds.H {
-			screen.titleX = screen.message.layoutToggle(ctx, screen.tokens, ui.PhoneMargin, screen.statusY, bounds.W-2*ui.PhoneMargin)
-			screen.message.note.SetSubject(true)
+			screen.message.layoutPhoneToggle(ctx, screen.tokens, bounds.W, screen.statusY)
+			screen.message.note.SetSubject(rendering.VisibleWidth(screen.commit.Subject) > screen.phoneCounts(bounds.W)-2-ui.PhoneMargin)
 		}
 		top += screen.message.layout(ctx, ui.Rect{X: ui.PhoneMargin, Y: top, W: bounds.W - 2*ui.PhoneMargin, H: bounds.H - top})
 	}
 	screen.bodyTop = top
 	screen.document.Layout(ctx, ui.Rect{Y: top, W: bounds.W, H: max(0, bounds.H-top)})
+}
+
+// phoneCounts is the column where the counts of the summary row start. Below
+// the title of a commit they end above the counts of the files.
+func (screen *Screen) phoneCounts(width int) int {
+	end := width - ui.PhoneMargin
+	if toggle := screen.message.toggle.Bounds(); !toggle.Empty() {
+		end = toggle.X - 1
+	}
+	if files, added, removed := screen.document.Stats(); files > 0 {
+		end -= gitdiff.CountsWidth(added, removed)
+	}
+	return end
 }
 
 // paintPhone draws the summary row: the text on the left margin and the
@@ -74,20 +87,17 @@ func (screen *Screen) paintPhone(buf *surface.CellBuffer, x, y int) {
 	}
 	y += screen.statusY
 	bg := tokens.Color(ui.ColorBg)
-	end := bounds.W - ui.PhoneMargin
+	end := screen.phoneCounts(bounds.W)
 	files, added, removed := screen.document.Stats()
 	if text, role := screen.status(); text != "" && (files == 0 || screen.errText != "") {
 		buf.WriteString(x+ui.PhoneMargin, y, rendering.TruncateVisual(text, max(0, end-ui.PhoneMargin), "…"), tokens.Color(role), bg, 0)
 		return
 	}
 	if files > 0 {
-		plus, minus := gitdiff.ChangedLines(added, removed)
-		end -= rendering.VisibleWidth(plus) + 1 + rendering.VisibleWidth(minus)
-		buf.WriteString(x+end, y, plus, tokens.Color(ui.ColorDiffAddition), bg, 0)
-		buf.WriteString(x+end+rendering.VisibleWidth(plus)+1, y, minus, tokens.Color(ui.ColorDiffDeletion), bg, 0)
+		gitdiff.PaintCounts(buf, x+end, y, added, removed, tokens, bg)
 		end -= 2
 	}
-	col := ui.PhoneMargin + screen.titleX
+	col := ui.PhoneMargin
 	write := func(text string, role ui.SemanticColor, attr cell.Attrs) {
 		text = rendering.TruncateVisual(text, max(0, end-col), "…")
 		buf.WriteString(x+col, y, text, tokens.Color(role), bg, attr)

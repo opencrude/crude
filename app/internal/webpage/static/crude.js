@@ -358,6 +358,9 @@ function defaultDeviceName() {
 
 const themeColor = document.querySelector('meta[name="theme-color"]');
 
+// luminance is how light the background of a cell looks, from 0 to 1.
+const luminance = (cell) => (0.299 * cell.bg_r + 0.587 * cell.bg_g + 0.114 * cell.bg_b) / 255;
+
 class TerminalView {
   constructor(host) {
     this.host = host;
@@ -387,8 +390,8 @@ class TerminalView {
       scrollback: 5000,
       smoothScrollDuration: 0,
       theme: {
-        background: '#0f141c', foreground: '#e8e6e3', cursor: '#f7a25a', cursorAccent: '#0f141c',
-        selectionBackground: '#3a4458', selectionForeground: '#ffffff',
+        background: '#1a1a1c', foreground: '#dfe1e5', cursor: '#f7a25a', cursorAccent: '#1a1a1c',
+        selectionBackground: '#43454a', selectionForeground: '#ffffff',
       },
     });
     // Ghostty focuses its editable host on open. Do not summon a keyboard
@@ -450,7 +453,7 @@ class TerminalView {
       const right = color(cols - 1);
       let split = 0;
       while (left !== right && color(split) !== right) split++;
-      return { right, strip: `linear-gradient(to right, ${left} ${(box.left + split * box.width / cols).toFixed(2)}px, ${right} 0)` };
+      return { right, light: luminance(cells[row * cols + cols - 1]) > 0.5, strip: `linear-gradient(to right, ${left} ${(box.left + split * box.width / cols).toFixed(2)}px, ${right} 0)` };
     };
     // The margins beside the grid, which large text makes wider, continue the
     // first and last column in the same way.
@@ -482,6 +485,8 @@ class TerminalView {
     style.setProperty('--strip-right', right);
     style.setProperty('--strip-left-width', `${Math.max(0, box.left)}px`);
     style.setProperty('--strip-right-width', `${Math.max(0, innerWidth - box.right)}px`);
+    style.setProperty('--bar', bottom.right);
+    style.setProperty('--bar-ink', bottom.light ? '#1a1a1c' : '#dfe1e5');
     if (themeColor.content !== top.right) themeColor.content = top.right;
   }
 

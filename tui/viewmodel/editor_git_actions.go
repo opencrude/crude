@@ -153,7 +153,13 @@ func (m *App) withMenuIcon(icon ui.ActionIcon, item ui.ContextMenuItem) ui.Conte
 }
 
 // menuMark is the icon of a menu row in the font of this terminal.
-func (m *App) menuMark(icon ui.ActionIcon) string { return icon.ForFont(panelchrome.NerdFont(m.Theme)) }
+// Without icons the words are enough.
+func (m *App) menuMark(icon ui.ActionIcon) string {
+	if !panelchrome.NerdFont(m.Theme) {
+		return ""
+	}
+	return icon.Nerd
+}
 
 func (m *App) editorGitItem(ed *editor.Editor, token, label string, action func(gitRefTarget, string) tea.Cmd) ui.ContextMenuItem {
 	return ui.ContextMenuItem{Label: label, Action: func() {

@@ -214,6 +214,12 @@ func waitingBodyWidth(width, frame int) int {
 	return width - gutter
 }
 
+// filled reports a row whose whole width has a background, such as the blank
+// row that ends a code block. A label beside the message stays outside it.
+func (pl PaintLine) filled() bool {
+	return len(pl.Spans) > 0 && !slices.ContainsFunc(pl.Spans, func(span RowSpan) bool { return !span.BgSet && !span.BGSet })
+}
+
 // appendInputLabel decorates the rendered body, never its source or author header.
 func (ml *messageLines) appendInputLabel(start, bodyWidth int, suffix string, actions ...RowSpan) {
 	if len(ml.native) == start {
@@ -222,7 +228,8 @@ func (ml *messageLines) appendInputLabel(start, bodyWidth int, suffix string, ac
 	last := &ml.native[len(ml.native)-1]
 	// Markdown pads paragraphs to the document width. Only layout spaces
 	// are available to the label, never authored text or picture cells.
-	if last.SourceAware && !last.code && last.picture == nil {
+	block := last.code || last.filled()
+	if last.SourceAware && !block && last.picture == nil {
 		for len(last.Spans) > 0 {
 			span := last.Spans[len(last.Spans)-1]
 			if span.Copy.Valid() || span.Action != nil || strings.Trim(span.Text, " ") != "" {
@@ -238,7 +245,7 @@ func (ml *messageLines) appendInputLabel(start, bodyWidth int, suffix string, ac
 			label[0].Text += strings.Repeat(" ", free)
 		}
 	}
-	if used := last.VisibleWidth(); used+(PaintLine{Spans: label}).VisibleWidth() <= bodyWidth && last.picture == nil && !last.code {
+	if used := last.VisibleWidth(); used+(PaintLine{Spans: label}).VisibleWidth() <= bodyWidth && last.picture == nil && !block {
 		fill(used)
 		last.Spans = append(slices.Clip(last.Spans), label...)
 		if last.prose != nil {

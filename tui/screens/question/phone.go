@@ -133,7 +133,10 @@ func (s *Screen) paintPhoneField(buf *surface.CellBuffer, ox, oy int) {
 		return
 	}
 	fill := s.tokens.Color(s.inputSurface(s.index))
-	ui.PaintRoundedRect(buf, ox, oy, s.field, fill, s.tokens.Color(s.surface))
+	card := ui.CardRow{JoinAbove: len(item.Options) > 0, Rule: phoneChoiceCol} // the last row of the choices
+	for row := range s.field.H {
+		card.Paint(buf, ox+s.field.X, oy+s.field.Y+row, s.field.W, row, s.field.H, s.tokens, fill, s.tokens.Color(s.surface))
+	}
 	if len(item.Options) > 0 {
 		paintMark(buf, ox+s.field.X, oy+s.inputGate.Bounds().Y, ui.ChoiceMark(s.tokens, item.Multiple, containsCustom(s.choices[s.index])), containsCustom(s.choices[s.index]), fill, s.tokens)
 	}
@@ -197,6 +200,13 @@ func (a *answerList) reflowPhone(index int, item ui.ListItem, width int) (wrappe
 		if item.Icon != "" {
 			row.indent = phoneChoiceCol
 		}
+		// The choices and the write-in below them are one card.
+		row.card.Rule = row.indent
+		row.card.JoinAbove = index > 0 && a.items[index-1].Selectable()
+		row.card.JoinBelow = item.Icon != ""
+		if index+1 < len(a.items) {
+			row.card.JoinBelow = a.items[index+1].Selectable()
+		}
 		room -= row.indent + ui.PhoneMargin
 	} else if index == 0 {
 		row.top = 1
@@ -223,7 +233,7 @@ func (a *answerList) paintPhoneRow(buf *surface.CellBuffer, x, y, width int, row
 		if row.source.Active {
 			bg = tokens.Color(ui.ColorSelection)
 		}
-		ui.PaintRoundedRow(buf, x, y, width, localRow, height, bg, behind)
+		row.card.Paint(buf, x, y, width, localRow, height, tokens, bg, behind)
 	} else {
 		ui.FillRect(buf, 0, 0, ui.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(bg))
 	}

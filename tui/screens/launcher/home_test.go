@@ -2,8 +2,8 @@ package launcher
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -249,8 +249,8 @@ func TestLoadingFailureAndEmptyAreDistinct(t *testing.T) {
 	if msg := activation(t, press(h, tea.KeyEnter)); msg.Kind != ItemNewSession {
 		t.Fatal("a load stops the prompt")
 	}
-	s.FinishLoad(s.cwd, nil, errors.New("read workspace directory: permission denied"))
-	if text := repaint(h, buf); !strings.Contains(text, "Couldn’t load workspaces") || !strings.Contains(text, "permission") || !strings.Contains(text, "denied") {
+	s.FinishLoad(s.cwd, nil, fmt.Errorf("read the workspaces: %w", fs.ErrPermission))
+	if text := repaint(h, buf); !strings.Contains(text, "Couldn’t load workspaces") || !strings.Contains(text, "permission") || strings.Contains(text, "read the workspaces") {
 		t.Fatalf("the failure is hidden:\n%s", text)
 	}
 	r, _ := h.ScreenRect(RetryID)

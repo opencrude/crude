@@ -11,11 +11,13 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -44,10 +46,14 @@ func build(out string) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
+	overlay, err := corePaths(tmp)
+	if err != nil {
+		return err
+	}
 	client, shell := filepath.Join(tmp, "crude.wasm"), filepath.Join(tmp, "crude-shell.wasm")
 	for output, source := range map[string]string{client: clientPackage, shell: shellPackage} {
-		cmd := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w", "-o", output, source)
-		cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0")
+		cmd := exec.Command("go", "build", "-trimpath", "-overlay", overlay, "-ldflags=-s -w", "-o", output, source)
+		cmd.Env = browserEnv()
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("build %s: %w", source, err)
@@ -98,6 +104,56 @@ func build(out string) error {
 		}
 	}
 	return nil
+}
+
+// corePaths writes the overlay that gives the files of the browser build the
+// path rules of the computer behind the browser (package corepath) in place of
+// path/filepath, and returns its name.
+func corePaths(tmp string) (string, error) {
+	list := exec.Command("go", "list", "-deps", "-f", "{{if and .Module (not .Standard)}}{{$dir := .Dir}}{{range .GoFiles}}{{$dir}}{{\"\\t\"}}{{.}}{{\"\\n\"}}{{end}}{{end}}", clientPackage, shellPackage)
+	list.Env, list.Stderr = browserEnv(), os.Stderr
+	files, err := list.Output()
+	if err != nil {
+		return "", fmt.Errorf("list the files of the shell: %w", err)
+	}
+	root, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	replace := map[string]string{}
+	for line := range strings.Lines(string(files)) {
+		dir, name, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if rel, err := filepath.Rel(root, dir); !ok || err != nil || !filepath.IsLocal(rel) {
+			continue // a module outside the repository
+		}
+		source := filepath.Join(dir, name)
+		data, err := os.ReadFile(source)
+		if err != nil {
+			return "", err
+		}
+		changed := pathImport.ReplaceAll(data, []byte("\n${1}filepath \"crude/internal/corepath\""))
+		if bytes.Equal(changed, data) {
+			continue
+		}
+		copied := filepath.Join(tmp, fmt.Sprintf("%d-%s", len(replace), name))
+		if err := os.WriteFile(copied, changed, 0o644); err != nil {
+			return "", err
+		}
+		replace[source] = copied
+	}
+	data, err := json.Marshal(map[string]any{"Replace": replace})
+	if err != nil {
+		return "", err
+	}
+	overlay := filepath.Join(tmp, "overlay.json")
+	return overlay, os.WriteFile(overlay, data, 0o644)
+}
+
+// pathImport is the import of path/filepath under its own name.
+var pathImport = regexp.MustCompile(`\n(\t|import )"path/filepath"`)
+
+func browserEnv() []string {
+	return append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0")
 }
 
 // compress writes a gzip stream with a fixed header, so the same input

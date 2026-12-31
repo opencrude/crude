@@ -418,8 +418,8 @@ func TestPhoneAppBarShowsTheConnection(t *testing.T) {
 			t.Fatalf("a round trip of %v shows %q, want %q", rtt, got, want)
 		}
 	}
-	if bar := app.mainSurf.Buffer().Get(0, 0).BG; !bar.Equal(app.rootHost.Tokens().Color(ui.ColorRemoteBarBg)) {
-		t.Fatal("the app bar has no remote color")
+	if bar := app.mainSurf.Buffer().Get(0, 0).BG; !bar.Equal(app.rootHost.Tokens().Color(ui.ColorPopupBg)) {
+		t.Fatal("the app bar has a color of its own")
 	}
 	r := app.headerScreen.ActionBounds(shellheader.ConnectionSignalAction)
 	rowJourneyClick(t, app, r.X+r.W/2, r.Y+1, tea.MouseLeft)

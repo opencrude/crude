@@ -1727,6 +1727,9 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		}
 		panel.list.Layout(ctx, ui.Rect{X: contentX, Y: y, W: leftW, H: max(0, height-y)})
 	case panel.mode == ModeBranches:
+		if !ctx.Phone() && height-y >= 8 {
+			y++ // the branch on show and the list are two things
+		}
 		panel.branchesBox.Layout(ctx, ui.Rect{X: contentX, Y: y, W: width, H: max(0, height-y)})
 	case panel.mode == ModeRepositories:
 		panel.repos.Layout(ctx, ui.Rect{X: contentX, Y: y, W: leftW, H: max(0, height-y)})
@@ -1767,7 +1770,7 @@ func (panel *Panel) layoutHistory(ctx ui.LayoutContext, area, search ui.Rect, fi
 		ui.LayoutSearchRow(ctx, search, panel.logSearch, panel.logFilters)
 	} else if ctx.Phone() {
 		ui.LayoutSearchRow(ctx, ui.Rect{Y: y + 1, W: leftW, H: ui.PhoneTargetRows}, panel.logSearch, panel.logFilters)
-		y += 1 + ui.PhoneTargetRows
+		y += 1 + ui.PhoneTargetRows + ui.PhoneSearchGap(height-y)
 	} else if height-y >= 2 && listW >= 8 {
 		if !filtersPlaced {
 			panel.layoutHistoryFilters(ctx, ui.Rect{X: contentX + 1, Y: y, W: leftW - 1, H: 1}, leftW) // the last chevron stands above the ages
