@@ -47,8 +47,10 @@ const (
 	actionClose    = "git-merge.close"
 	actionFile     = "git-merge.file"
 
-	// resolverBodyY is the first row below the summary.
-	resolverBodyY = 1
+	// resolverBodyY is the first row of the files, one blank row below the
+	// summary. A window under roomyHeight rows has no blank row.
+	resolverBodyY = 2
+	roomyHeight   = 20
 )
 
 // Decision is one user decision for the owner to carry out.
@@ -318,7 +320,11 @@ func (r *Resolver) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 // bar holds the file's decisions), then the operation actions.
 func (r *Resolver) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	r.SetBounds(bounds)
-	bodyY, bodyH := resolverBodyY, max(0, bounds.H-resolverBodyY-2)
+	bodyY := resolverBodyY
+	if bounds.H < roomyHeight {
+		bodyY--
+	}
+	bodyH := max(0, bounds.H-bodyY-2)
 	r.viewArea = ui.Rect{Y: bodyY, W: bounds.W, H: bodyH}
 	var files ui.Rect
 	if bounds.W >= 80 && bodyH > 0 {
@@ -362,7 +368,7 @@ func (r *Resolver) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pai
 			message = "Every file is resolved and staged. " + finish + " to record it, or Abort to return to the branch as it was."
 		}
 		left := r.viewArea.X + 2
-		buf.WriteString(x+left, y+resolverBodyY+1, rendering.TruncateVisual(message, max(0, bounds.W-left), "…"), tokens.Color(ui.ColorMuted), bg, 0)
+		buf.WriteString(x+left, y+r.viewArea.Y+1, rendering.TruncateVisual(message, max(0, bounds.W-left), "…"), tokens.Color(ui.ColorMuted), bg, 0)
 	}
 }
 

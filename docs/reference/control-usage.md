@@ -172,7 +172,8 @@ reserves one icon column across all rows, even on rows without an icon.
 
 ### Context menu hierarchy
 
-Section headings and item labels start in the same column. The check of a
+Section headings start in the label column. In a menu whose first row has an
+icon they start in the icon column, on the left edge of the rows. The check of a
 chosen row (`ContextMenuItem.Checked`) stands after its value, in every menu.
 Only that row gives it room, unless other rows have a value too: all values end
 on one column. A mark can still lead the row.
@@ -181,7 +182,8 @@ By default a menu reserves one measured mark column for all rows, including
 rows without a mark. `MarkTone` colors a mark for a state, such as a running or finished agent.
 Two columns separate the mark from the label, because a Nerd Font glyph is
 wider than its cell. Command icons are the menu icons of `tui/ui/icon_button.go`;
-give them to the frequent rows only, and none in plain mode.
+give one to each row of a first-level menu that has a clear picture, and none in
+plain mode. A row without a picture keeps its label in the same column.
 Keep account or resource names in `Label` and right-align values in `Detail`.
 For a file row, pass the real path in `ContextMenuItem.FilePath`. The same
 file icon and gap stay with the name in both the menu and ancestor search

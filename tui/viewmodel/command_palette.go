@@ -64,9 +64,9 @@ var paletteOrder = append(slices.Clone(paletteEditorCommands),
 	"view.activity.workspaces", "chat.compact", "chat.full", "lsp.problems", "status.overview", "workspace.cost", "workspace.storage", "performance.open", "markdown.preview",
 	"markdown.split", "markdown.source", "lsp.inlayShow", "lsp.inlayHide", "lsp.inlayRefresh", "notifications.test",
 	// Git
-	"view.activity.git", "git.review", "git.history", "git.lfs.install", "git.lfs.pull",
+	"view.activity.git", "git.review", "git.history", "git.conflicts", "git.lfs.install", "git.lfs.pull",
 	// App
-	"settings.open", "settings.workspace", "settings.skills", "settings.mcp", "app.toggleTheme", "settings.proxy", "settings.languageServers", "lsp.restart", "remote.connect", "remote.switch",
+	"settings.open", "settings.workspace", "settings.accounts", "settings.skills", "settings.mcp", "app.toggleTheme", "settings.proxy", "settings.languageServers", "lsp.restart", "remote.connect", "remote.switch",
 	"remote.add", "remote.pair", "remote.health", "update.check", "update.restart", "app.reportBug", "diagnostics.report", "app.quit",
 )
 
@@ -231,6 +231,8 @@ func (m *App) paletteCommandAvailable(id string) bool {
 		return m.chatBrief() == (id == "chat.full")
 	case "git.review", "git.history", "git.lfs.install", "git.lfs.pull":
 		return m.git.panel != nil && m.git.panel.Snapshot().RepositoryRoot != ""
+	case "git.conflicts":
+		return m.git.panel != nil && len(m.git.panel.Snapshot().ConflictedPaths()) > 0
 	case "view.jobs":
 		return m.sessions.projections != nil && m.sessions.projections.jobs.VisibleCount() > 0
 	case "view.activity.git":
@@ -854,6 +856,8 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 
 	case "settings.workspace":
 		m.openWorkspaceSettings()
+	case "settings.accounts":
+		m.openApplicationAccounts()
 	case "settings.skills":
 		return m.openCapabilityManager(captypes.KindSkill, "", "")
 	case "settings.mcp":
@@ -919,6 +923,8 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 		return m.openGitReview("", "")
 	case "git.history":
 		return m.openGitPanel(gitpanel.ModeHistory)
+	case "git.conflicts":
+		return m.openGitMergeDialog()
 	case "git.lfs.install":
 		return m.gitLargeFiles("install")
 	case "git.lfs.pull":

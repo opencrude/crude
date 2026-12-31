@@ -447,6 +447,12 @@ func (c *Center) Issues() []statuscenter.IssueSnapshot {
 	return out
 }
 
+// The sources of notices about a run of an agent that failed or stopped.
+const (
+	NoticeSourceRun      = "agent"
+	NoticeSourceRecovery = "recovery"
+)
+
 // Notify records a notification and returns its id.
 func (c *Center) Notify(n statuscenter.NotificationRecord) string {
 	return c.notify(n, false)
@@ -619,12 +625,34 @@ func (c *Center) Dismiss(id string) bool {
 }
 
 // ResolveNotification records that the condition behind a notice was resolved.
+// It needs no attention from then on, so it counts as read.
 func (c *Center) ResolveNotification(id string) bool {
 	return c.updateNotice(id, func(n *statuscenter.NotificationRecord) {
 		if n.ResolvedAt.IsZero() {
-			n.ResolvedAt = time.Now()
+			n.ResolvedAt, n.Read = time.Now(), true
 		}
 	})
+}
+
+// ResolveAgentFailures resolves the notices that say that a run of the agent
+// failed or stopped. A later run that ends well corrects them.
+func (c *Center) ResolveAgentFailures(agentID string) {
+	if c == nil {
+		return
+	}
+	var ids []string
+	c.mu.RLock()
+	for i := range c.notifications {
+		n := &c.notifications[i]
+		if n.Owner.Kind == statuscenter.ResourceAgent && n.Owner.ID == agentID && n.ResolvedAt.IsZero() && !n.Dismissed &&
+			(n.Source == NoticeSourceRun || n.Source == NoticeSourceRecovery) {
+			ids = append(ids, n.ID)
+		}
+	}
+	c.mu.RUnlock()
+	for _, id := range ids {
+		c.ResolveNotification(id)
+	}
 }
 
 func (c *Center) updateNotice(id string, fn func(*statuscenter.NotificationRecord)) bool {

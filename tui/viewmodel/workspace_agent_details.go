@@ -371,10 +371,10 @@ func savedAgentFacts(meta sessiondb.SessionMeta, title string) []workspacehub.De
 	}
 	add("Summary", strings.TrimSpace(rendering.SanitizeForTerminal(meta.HistorySummary)), ui.ColorFg)
 	if meta.TurnCount > 0 {
-		add("Prompts", countNoun(meta.TurnCount, "prompt"), ui.ColorMuted)
+		add("Prompts", fmt.Sprint(meta.TurnCount), ui.ColorMuted)
 	}
 	if count := len(meta.HistoryChildren); count > 0 {
-		add("Subagents", countNoun(count, "subagent"), ui.ColorMuted)
+		add("Subagents", fmt.Sprint(count), ui.ColorMuted)
 	}
 	if meta.CreatedAt > 0 {
 		add("Started", time.Unix(0, meta.CreatedAt).Format("Jan 2, 2006 15:04"), ui.ColorMuted)
@@ -382,6 +382,6 @@ func savedAgentFacts(meta sessiondb.SessionMeta, title string) []workspacehub.De
 	if meta.LastUsedAt > 0 {
 		add("Last used", time.Unix(0, meta.LastUsedAt).Format("Jan 2, 2006 15:04"), ui.ColorMuted)
 	}
-	add("First prompt preview", strings.TrimSpace(rendering.SanitizeForTerminal(meta.FirstPrompt.String)), ui.ColorFg)
+	add("First prompt", strings.TrimSpace(rendering.SanitizeForTerminal(meta.FirstPrompt.String)), ui.ColorFg)
 	return facts
 }

@@ -25,7 +25,7 @@ func TestSharedIconCatalog(t *testing.T) {
 		commands []ActionID
 	}{
 		{AgentIcon, "\U000f06a9", []ActionID{"agent.newSession"}},
-		{PersonIcon, "\uf007", []ActionID{"agent.newWith"}},
+		{PersonIcon, "\uf007", []ActionID{"agent.newWith", "settings.accounts"}},
 		{HistoryIcon, "\uf1da", []ActionID{"agents.previous", "agent.restore", "prompt.history", "history.open"}},
 		{SkillsIcon, "\uf0d0", []ActionID{"settings.skills", "capabilities.pick"}},
 		{MCPIcon, "\uf1e6", []ActionID{"settings.mcp", "capabilities.pick.mcp"}},
@@ -35,7 +35,7 @@ func TestSharedIconCatalog(t *testing.T) {
 		{JobsIcon, "\uf0ae", []ActionID{"view.jobs"}},
 		{BranchIcon, "\uf418", []ActionID{"view.activity.git", "edit.blame"}},
 		{CommitIcon, "\ueafc", []ActionID{"git.history"}},
-		{MergeIcon, "\ueafe", nil},
+		{MergeIcon, "\ueafe", []ActionID{"git.conflicts"}},
 		{CopyIcon, "\U000f018f", []ActionID{"app.copyLastAssistant"}},
 		{PerformanceIcon, "\uf21e", []ActionID{"performance.open"}},
 		{LightbulbIcon, "\U000f0335", []ActionID{"lsp.codeActions"}},

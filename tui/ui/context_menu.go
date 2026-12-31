@@ -278,7 +278,7 @@ func (s *ContextMenuState) columns() contextMenuColumns {
 	columns := contextMenuColumns{chevrons: s.HasSubmenus()}
 	if len(s.Sections) > 0 {
 		first := s.Sections[0].Items
-		columns.icons = len(first) > 0 && !slices.ContainsFunc(first, func(item ContextMenuItem) bool { return item.Mark == "" })
+		columns.icons = len(first) > 0 && first[0].Mark != ""
 	}
 	details, chosen := 0, false
 	for _, section := range s.Sections {

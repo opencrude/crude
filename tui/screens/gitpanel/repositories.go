@@ -396,7 +396,10 @@ func (tab *repositoryTab) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		tab.layoutPhone(ctx, bounds)
 		return
 	}
-	top := 0
+	top, row := 0, 0
+	if bounds.H >= 12 {
+		row = 1 // the search stands clear of the branch above it
+	}
 	if bounds.H >= 2 && bounds.W >= repositoryFilterMin {
 		avail := bounds.W - 1 // match the list’s active gutter
 		buttons := []*ui.Button{tab.open, tab.actions}
@@ -420,17 +423,17 @@ func (tab *repositoryTab) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			}
 		}
 		// Child rectangles are local to the tab.
-		tab.filter.Layout(ctx, ui.Rect{X: 1, W: filterW, H: 1})
+		tab.filter.Layout(ctx, ui.Rect{X: 1, Y: row, W: filterW, H: 1})
 		x := 1 + filterW
 		for i := range count {
 			x++
-			buttons[i].Layout(ctx, ui.Rect{X: x, W: widths[i], H: 1})
+			buttons[i].Layout(ctx, ui.Rect{X: x, Y: row, W: widths[i], H: 1})
 			x += widths[i]
 		}
 		if rest := bounds.W - x - repositoryColumnGap; rest > 0 {
-			tab.summary = ui.Rect{X: x + repositoryColumnGap, W: rest, H: 1}
+			tab.summary = ui.Rect{X: x + repositoryColumnGap, Y: row, W: rest, H: 1}
 		}
-		top = 1
+		top = row + 1
 	}
 	if top > 0 && bounds.H-top >= 8 {
 		top++ // the search stands clear of the table, as in History

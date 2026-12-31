@@ -319,3 +319,27 @@ func TestFitTableWidthsKeepsShortValuesAndUsefulFloors(t *testing.T) {
 		}
 	}
 }
+
+// A table that is too narrow drops the second part of its values in every row
+// instead of cutting words, and has them back when it is wide.
+func TestNarrowTableUsesTheShortTexts(t *testing.T) {
+	tokens := NewTokenSet(theme.DefaultDark())
+	table := NewTable("t", tokens)
+	table.SetColumns([]TableColumn{{ID: "a", Label: "Agent"}, {ID: "m", Label: "Model"}})
+	table.SetRows([]TableRow{
+		{ID: "1", Cells: []TableCell{{Text: "Researcher"}, {Text: "demo-model · Main Agent", Short: "demo-model"}}},
+		{ID: "2", Cells: []TableCell{{Text: "Main Agent"}, {Text: "demo-model"}}},
+	})
+	paint := func(w int) string {
+		buf := surface.NewCellBuffer(w, 4)
+		table.Layout(LayoutContext{}, Rect{W: w, H: 4})
+		table.Paint(buf, 0, 0, PaintContext{})
+		return tableRowText(buf, 0, 0, w) + "\n" + tableRowText(buf, 1, 0, w)
+	}
+	if got := paint(60); !strings.Contains(got, "demo-model · Main Agent") {
+		t.Fatalf("a wide table lost its text:\n%s", got)
+	}
+	if got := paint(30); strings.Contains(got, "…") || strings.Contains(got, "·") || !strings.Contains(got, "demo-model") {
+		t.Fatalf("a narrow table cuts its text:\n%s", got)
+	}
+}

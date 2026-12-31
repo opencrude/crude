@@ -48,10 +48,10 @@ func TestAgentsListNamesTheAccountEachAgentRunsOn(t *testing.T) {
 	got := tableText(t, rows)
 	for _, want := range []string{
 		"Main Agent | Example account | example-main-model",
-		"Researcher | Example account · Main Agent | example-main-model · Main Agent",
+		"Researcher | Example account | example-main-model · Main Agent",
 		"Crafter · Off | Other account | example-crafter-model",
 		"Errand | Example account | example-errand-model",
-		"red · Crafter | Other account · Crafter | example-crafter-model · Crafter",
+		"red · Crafter | Other account | example-crafter-model · Crafter",
 		"gone · Researcher | Removed account | kept-model",
 	} {
 		if !strings.Contains(got, want) {
@@ -62,7 +62,7 @@ func TestAgentsListNamesTheAccountEachAgentRunsOn(t *testing.T) {
 		t.Fatalf("the list shows filler or an account ID:\n%s", got)
 	}
 	painted := bufferPlain(paintAccountSurface(t, s, 140, 30))
-	for _, want := range []string{"Agent", "Account", "Model", "Example account · Main Agent", "Other account"} {
+	for _, want := range []string{"Agent", "Account", "Model", "example-main-model · Main Agent", "Other account"} {
 		if !strings.Contains(painted, want) {
 			t.Fatalf("the painted list lacks %q:\n%s", want, painted)
 		}

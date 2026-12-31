@@ -162,16 +162,22 @@ func (c *agentCatalog) refreshRows() {
 		if !match.MatchRow(name, account, model, entry.description) {
 			continue
 		}
-		if from := entry.conn.accountFrom; c.owner.finger && from != "" && from == entry.conn.modelFrom {
-			// One line has both: it names the agent it follows once.
-			account, model = "Same as "+from, entry.conn.model
+		// A narrow list drops the agent that a choice comes from.
+		shortAccount, shortModel := setting.AccountName(c.model.accounts, entry.conn.account), entry.conn.model
+		if from := entry.conn.accountFrom; from != "" && from == entry.conn.modelFrom {
+			// The row names the agent it follows once.
+			if c.owner.finger {
+				account, model = "Same as "+from, entry.conn.model
+			} else {
+				account = shortAccount
+			}
 		}
 		nameRole := ui.ColorFg
 		if !entry.enabled {
 			name += " · Off"
 			nameRole = ui.ColorMuted
 		}
-		rows = append(rows, ui.TableRow{ID: entry.id, Cells: []ui.TableCell{{Text: name, Role: nameRole}, {Text: account, Role: ui.ColorMuted}, {Text: model, Role: ui.ColorMuted}}})
+		rows = append(rows, ui.TableRow{ID: entry.id, Cells: []ui.TableCell{{Text: name, Role: nameRole}, {Text: account, Short: shortAccount, Role: ui.ColorMuted}, {Text: model, Short: shortModel, Role: ui.ColorMuted}}})
 	}
 	c.table.SetRows(rows)
 	c.rebuildBar()

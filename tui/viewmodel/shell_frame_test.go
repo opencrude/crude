@@ -304,3 +304,26 @@ func TestSelectionShowsWithoutColor(t *testing.T) {
 		t.Fatalf("%d rows are reversed in true color", got)
 	}
 }
+
+// The round ends of the footer buttons stand alone where their fill does not
+// show, as they did with the icon font and NO_COLOR.
+func TestFooterHasNoLooseEndsWithoutColor(t *testing.T) {
+	app := frameApp(t, true)
+	ends := func() int {
+		n := 0
+		for x := range app.width {
+			if app.shellCell(x, app.height-1).Char == '\ue0b6' {
+				n++
+			}
+		}
+		return n
+	}
+	if ends() == 0 {
+		t.Fatal("the footer has no round buttons in true color")
+	}
+	app.Update(tea.ColorProfileMsg{Profile: colorprofile.Ascii})
+	app.View()
+	if got := ends(); got != 0 {
+		t.Fatalf("%d footer buttons keep their ends without color", got)
+	}
+}

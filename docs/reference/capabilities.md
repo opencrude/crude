@@ -307,7 +307,7 @@ protocol responses and bounded evidence still apply.
 
 ## Settings and session controls
 
-- Use **Manage Skills** and **Manage MCP Servers** in the palette, or the AI
+- Use **Manage Accounts**, **Manage Skills** and **Manage MCP Servers** in the palette, or the AI
   group in Settings. The capability rail icons and sidebar lists are gone.
   A saved selection of either old view opens Files and keeps the remaining
   rail order and widths. Connection failures and unavailable registrations

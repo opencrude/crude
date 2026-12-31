@@ -283,13 +283,15 @@ func (s *Screen) layoutBar(ctx ui.LayoutContext, w int) {
 		s.resolve.compact = compact
 		s.syncBar()
 	}
+	gap := 2
 	text := max(barStatusWidth, rendering.VisibleWidth(s.barStatus()))
 	full := s.resolve.bar.Measure(ctx, ui.Constraints{MaxW: w, MaxH: 1}).W
-	s.resolve.statusW = max(0, min(text, w-full-2))
+	s.resolve.statusW = max(0, min(text, w-full-gap))
 	if s.resolve.statusW < min(text, barStatusWidth) {
 		// The state is worth more than key captions: the buttons drop
-		// them before the state gives way.
-		s.resolve.statusW = max(0, min(rendering.VisibleWidth(s.barStatus()), w-s.resolve.buttonsW-2))
+		// them, and the gap a column, before the state gives way.
+		gap = 1
+		s.resolve.statusW = max(0, min(rendering.VisibleWidth(s.barStatus()), w-s.resolve.buttonsW-gap))
 	}
 	if s.resolve.statusW < 12 {
 		// Too narrow for both: the decisions keep the row.
@@ -297,9 +299,12 @@ func (s *Screen) layoutBar(ctx ui.LayoutContext, w int) {
 	}
 	x := 0
 	if s.resolve.statusW > 0 {
-		x = s.resolve.statusW + 2
+		x = s.resolve.statusW + gap
 	}
-	s.resolve.bar.Layout(ctx, ui.Rect{X: min(x, w), W: max(0, w-x), H: 1})
+	if x+full < w {
+		w -= margin // the same margin at the end when there is room
+	}
+	s.resolve.bar.Layout(ctx, ui.Rect{X: margin + min(x, w), W: max(0, w-x), H: 1})
 }
 
 func (s *Screen) barStatus() string {
@@ -321,7 +326,7 @@ func (s *Screen) paintBar(buf *surface.CellBuffer, ox, oy int) {
 	if s.resolve.message != "" {
 		role = s.resolve.messageRole
 	}
-	buf.WriteString(ox+r.X, oy+r.Y, rendering.TruncateVisual(s.barStatus(), s.resolve.statusW, "…"), s.tokens.Color(role), s.tokens.Color(ui.ColorBg), cell.AttrBold)
+	buf.WriteString(ox+r.X+margin, oy+r.Y, rendering.TruncateVisual(s.barStatus(), s.resolve.statusW, "…"), s.tokens.Color(role), s.tokens.Color(ui.ColorBg), cell.AttrBold)
 }
 
 // choose sets one change and makes it current.

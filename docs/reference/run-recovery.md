@@ -629,6 +629,11 @@ See [network transport](network.md) for secure remediation of routing/TLS issues
   row above tools already executing; keep its unfinished checkpoint and evidence.
   Resolve the live attention issue on acknowledgement, retain Notices history,
   remove duplicate Continue actions, and let explicit Stop outrank the incident.
+- A run that ends well corrects the earlier failures of its agent
+  (`Center.ResolveAgentFailures`). Their notices are read and resolved: the
+  list shows them with a quiet check, not as errors, and leaves them out after
+  one hour (`resolvedNoticeLife`). The notification history keeps them. Notices
+  with another cause, such as a job or a setting, stay.
 
 ## Regression acceptance
 

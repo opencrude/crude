@@ -965,17 +965,34 @@ func displayProvider(provider string) string {
 	return strings.Join(words, " ")
 }
 
+// resolvedNoticeLife is how long a notice stays in the list after its cause was
+// corrected.
+const resolvedNoticeLife = time.Hour
+
+// noticeListed reports whether the list still shows a notice. The notification
+// history keeps the others.
+func noticeListed(notice statuscenter.NotificationRecord, now time.Time) bool {
+	return notice.ResolvedAt.IsZero() || now.Sub(notice.ResolvedAt) <= resolvedNoticeLife
+}
+
 func (m *App) statusNotificationItems() []statusoverview.Item {
 	var items []statusoverview.Item
 	now := time.Now()
 	fileOnly := m.fileOnly()
 	for _, notice := range m.ws.Status().Notifications(false) {
-		state := "Read"
+		if !noticeListed(notice, now) {
+			continue
+		}
+		resolved := !notice.ResolvedAt.IsZero()
+		state, stateRole := "Read", severityRole(notice.Severity)
+		icon, tone := severityIcon(notice.Severity, panelchrome.NerdFont(m.Theme)), severityIconTone(notice.Severity)
 		if !notice.Read {
 			state = "Unread"
 		}
-		if !notice.ResolvedAt.IsZero() {
-			state += " · Resolved"
+		if resolved {
+			// What a later run corrected must not look like a failure.
+			state, stateRole = "Resolved", ui.ColorMuted
+			icon, tone = ui.CheckIcon.ForFont(panelchrome.NerdFont(m.Theme)), ui.ColorMuted
 		}
 		actions := append([]statuscenter.Action(nil), notice.Actions...)
 		var unavailable string
@@ -998,12 +1015,12 @@ func (m *App) statusNotificationItems() []statusoverview.Item {
 			lines = append(lines, statusoverview.DetailLine{Value: notice.Detail, Role: ui.ColorFg}, statusoverview.DetailLine{Blank: true})
 		}
 		items = append(items, statusoverview.Item{
-			ID: "notice:" + notice.ID, Label: notice.Summary, Summary: noticeAge(notice, now), Icon: severityIcon(notice.Severity, panelchrome.NerdFont(m.Theme)), IconTone: severityIconTone(notice.Severity), Owner: notice.Owner,
+			ID: "notice:" + notice.ID, Label: notice.Summary, Summary: noticeAge(notice, now), Icon: icon, IconTone: tone, Owner: notice.Owner,
 			NotificationID:     notice.ID,
 			NotificationUnread: !notice.Read,
 			Lines: append(lines,
 				statusoverview.DetailLine{Label: "Source", Value: source, Role: ui.ColorMuted},
-				statusoverview.DetailLine{Label: "State", Value: state, Role: severityRole(notice.Severity)},
+				statusoverview.DetailLine{Label: "State", Value: state, Role: stateRole},
 				statusoverview.DetailLine{Label: "When", Value: notice.UpdatedAt.Format("2006-01-02 15:04:05"), Role: ui.ColorMuted},
 				statusoverview.DetailLine{Label: "Occurrences", Value: fmt.Sprint(notice.Occurrences), Role: ui.ColorMuted}),
 			PrimaryAction: primary, PrimaryLabel: primaryLabel, PrimaryEnabled: primary != "",

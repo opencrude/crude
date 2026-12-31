@@ -257,7 +257,8 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		// Include padding in both the paint and the native bounds.
 		FillRect(buf, ox, oy, r, cell.NewCell(' ', fg, bg, attr))
 	}
-	filled := style.Pill && t.NerdFont() || style.Surface != 0 && !style.Rail && !style.Rounded && t.Chips() && (ctx.Focused || ctx.Hovered)
+	// Without colors only the open pill has a fill, so only it has round ends.
+	filled := style.Pill && (t.Chips() || style.Active && t.NerdFont()) || style.Surface != 0 && !style.Rail && !style.Rounded && t.Chips() && (ctx.Focused || ctx.Hovered)
 	round := filled && style.PadLeft > 0 && r.H == 1 && r.W > style.PadLeft+rendering.VisibleWidth(text)
 	if icon := style.IconAbove; icon != "" && r.H >= 2 {
 		// The tall dock uses the top of the tap area for its selection mark.

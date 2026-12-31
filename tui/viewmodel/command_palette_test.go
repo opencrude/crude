@@ -448,6 +448,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"file.newBuffer",
 		"file.revealInTree",
 		"file.save",
+		"git.conflicts",
 		"git.history",
 		"git.lfs.install",
 		"git.lfs.pull",
@@ -488,6 +489,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"search.file.open",
 		"search.project.open",
 		"search.project.replace",
+		"settings.accounts",
 		"settings.languageServers",
 		"settings.mcp",
 		"settings.open",
@@ -627,6 +629,7 @@ func TestPaletteIconsUseOneCompleteSetPerFontMode(t *testing.T) {
 		ui.HistoryIcon.Nerd: {"agent.restore", "agents.previous", "prompt.history", "history.open"},
 		ui.BranchIcon.Nerd:  {"edit.blame", "view.activity.git"},
 		ui.SkillsIcon.Nerd:  {"capabilities.pick", "settings.skills"},
+		ui.PersonIcon.Nerd:  {"agent.newWith", "settings.accounts"},
 		ui.MCPIcon.Nerd:     {"capabilities.pick.mcp", "settings.mcp"},
 	}
 	entries := paletteEntriesFromRegistry(ui.DefaultRegistry())

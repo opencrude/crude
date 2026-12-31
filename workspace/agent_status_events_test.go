@@ -306,3 +306,24 @@ func TestSessionFactsApplyWhileTheAgentIsIdle(t *testing.T) {
 		t.Fatalf("live row %+v differs from the hydrated row or repeated", rows)
 	}
 }
+
+// A run that failed leaves a notice. The next run of the agent that ends well
+// corrects it: the notice is resolved and asks for nothing. Notices of another
+// agent and about other subjects stay.
+func TestAGoodRunResolvesTheFailuresOfItsAgent(t *testing.T) {
+	w, node := newAgentStatusEventWorkspace(t)
+	node.State.Running = true
+	w.Status.Notify(statuscenter.NotificationRecord{Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: "other"}, Severity: statuscenter.SeverityError, Source: "agent", Summary: "Other failed"})
+	w.Status.Notify(statuscenter.NotificationRecord{Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: node.ID}, Severity: statuscenter.SeverityWarning, Source: "safety", Summary: "Risky command"})
+	w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: "error", Data: "Provider failure"})
+	if n := w.Status.UnreadCount(); n != 3 {
+		t.Fatalf("%d notices are unread after the failure, want 3", n)
+	}
+	w.ApplyAgentStatusEvent(agentstate.Event{AgentID: node.ID, Type: "done", Data: map[string]any{"reason": "completed"}})
+	for _, notice := range w.Status.Notifications(false) {
+		corrected := notice.Source == "agent" && notice.Owner.ID == node.ID
+		if corrected == notice.ResolvedAt.IsZero() || corrected != notice.Read {
+			t.Errorf("%q of %s: resolved %v, read %v", notice.Summary, notice.Owner.ID, !notice.ResolvedAt.IsZero(), notice.Read)
+		}
+	}
+}

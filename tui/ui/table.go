@@ -28,10 +28,18 @@ type TableColumn struct {
 
 // TableCell is one cell value.
 type TableCell struct {
-	Text string
-	Role SemanticColor // default ColorFg when zero
-	Attr cell.Attrs
-	Icon string // stands before the text; the column keeps its place in every row
+	Text  string
+	Short string        // used in all rows when the texts of the table do not fit
+	Role  SemanticColor // default ColorFg when zero
+	Attr  cell.Attrs
+	Icon  string // stands before the text; the column keeps its place in every row
+}
+
+func (c TableCell) shown(short bool) string {
+	if short && c.Short != "" {
+		return c.Short
+	}
+	return c.Text
 }
 
 // TableRow is one row of cells.
@@ -62,6 +70,8 @@ type Table struct {
 	widths     []int
 	colX       []int
 	natural    []int
+	shortest   []int // natural, with the short texts
+	short      bool  // the short texts are in use
 	icons      []int // the room of the icons before the text of a column
 	headings   []int
 	widthGen   uint64
@@ -223,9 +233,10 @@ func (t *Table) measureColumns() {
 	t.natural = make([]int, len(t.cols))
 	t.headings = make([]int, len(t.cols))
 	t.icons = make([]int, len(t.cols))
+	t.shortest = make([]int, len(t.cols))
 	for i, col := range t.cols {
 		if col.Width > 0 {
-			t.natural[i], t.headings[i] = col.Width, col.Width
+			t.natural[i], t.shortest[i], t.headings[i] = col.Width, col.Width, col.Width
 			continue
 		}
 		heading := 1
@@ -233,17 +244,19 @@ func (t *Table) measureColumns() {
 			heading = max(heading, rendering.VisibleWidth(col.Label))
 		}
 		t.headings[i], t.natural[i] = heading, heading
-		text := 0
+		text, short := 0, 0
 		for _, row := range t.rows {
 			if i >= len(row.Cells) {
 				continue
 			}
 			text = max(text, rendering.VisibleWidth(row.Cells[i].Text))
+			short = max(short, rendering.VisibleWidth(row.Cells[i].shown(true)))
 			if icon := row.Cells[i].Icon; icon != "" {
 				t.icons[i] = max(t.icons[i], rendering.VisibleWidth(icon)+2)
 			}
 		}
 		t.natural[i] = max(t.natural[i], t.icons[i]+text)
+		t.shortest[i] = max(heading, t.icons[i]+short)
 	}
 }
 
@@ -257,8 +270,13 @@ func (t *Table) recomputeWidths() {
 		gap = min(gap, max(0, (available-n)/(n-1)))
 	}
 	t.measureColumns()
-	t.widths = append(t.widths[:0], t.natural...)
-	FitTableWidths(t.widths, t.headings, available-gap*max(0, n-1))
+	room := available - gap*max(0, n-1)
+	natural := t.natural
+	if t.short = sumInts(natural) > room; t.short {
+		natural = t.shortest
+	}
+	t.widths = append(t.widths[:0], natural...)
+	FitTableWidths(t.widths, t.headings, room)
 	t.colX = t.colX[:0]
 	x := t.gutters().Left
 	for _, w := range t.widths {
@@ -424,7 +442,7 @@ func (t *Table) paintRowCells(buf *surface.CellBuffer, x, y int, fg, bg cell.Col
 		role := ColorFg
 		cattr := attr
 		if c < len(row.Cells) {
-			text = row.Cells[c].Text
+			text = row.Cells[c].shown(t.short)
 			if row.Cells[c].Role != ColorFg && t.tokens != nil {
 				role = row.Cells[c].Role
 			}

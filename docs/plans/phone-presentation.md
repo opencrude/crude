@@ -40,7 +40,11 @@ The rules behind every page are in
   notebook shows a cell's count above it. The tools are in More.
 - **Terminal:** the text runs from edge to edge. New terminal and the
   terminal's menu are in the app bar.
-- **Menus and dialogs** are bottom sheets. Notices are a snackbar.
+- **Menus and dialogs** are bottom sheets. The title of a confirmation is the
+  question; a text prompt has a full touch field. Notices are a snackbar in the
+  calm fill of floating bars.
+- **On its side** the phone keeps its rows for the content: Find is one row, the
+  composer one line, and a question has its answers beside the text.
 - **Keyboard:** it comes up only for a tap in text or a popup made for typing.
 
 Remaining at this checkpoint:

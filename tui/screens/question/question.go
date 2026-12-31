@@ -355,7 +355,7 @@ func (s *Screen) railWidth(total int) int {
 			maxItemW = w
 		}
 	}
-	return min(maxItemW+1, 35, total/4)
+	return min(maxItemW+1, 35, total/3)
 }
 
 const questionRailMinWidth = 64

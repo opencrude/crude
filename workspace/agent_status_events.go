@@ -9,6 +9,7 @@ import (
 	"crude/types/recovery"
 	"crude/types/statuscenter"
 	"crude/workspace/agentstate"
+	"crude/workspace/workstatus"
 )
 
 // StoppingStatus is the one presentation of an agent whose Stop is in
@@ -240,6 +241,7 @@ func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 		case recovery.Cancelled:
 			snapshot.Phase = statuscenter.AgentCancelled
 			center.ResolveIssue("agent:" + evt.AgentID)
+			center.ResolveAgentFailures(evt.AgentID)
 		case recovery.Continued:
 			snapshot.Phase = statuscenter.AgentPreparing
 			center.ResolveIssue("agent:" + evt.AgentID)
@@ -264,7 +266,7 @@ func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 			})
 			center.Notify(statuscenter.NotificationRecord{
 				DedupKey: "agent-recovery:" + status.ID, Owner: snapshot.Ref,
-				Severity: statuscenter.SeverityWarning, Source: "recovery",
+				Severity: statuscenter.SeverityWarning, Source: workstatus.NoticeSourceRecovery,
 				Summary: summary, Detail: status.Action,
 				// A historical notice cannot continue a newer incident.
 				Actions: []statuscenter.Action{inspect},
@@ -331,6 +333,7 @@ func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 		default:
 			snapshot.Phase, snapshot.Detail = w.finishedTurnStatus(snapshot.Ref)
 			center.FinishOperations(evt.AgentID, statuscenter.OperationSucceeded, "")
+			center.ResolveAgentFailures(evt.AgentID)
 		}
 	case "error":
 		detail := fmt.Sprint(evt.Data)
@@ -342,7 +345,7 @@ func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 		})
 		center.Notify(statuscenter.NotificationRecord{
 			DedupKey: "agent-failure:" + evt.AgentID, Owner: snapshot.Ref,
-			Severity: statuscenter.SeverityError, Source: "agent", Summary: snapshot.Label + " failed", Detail: "Open the agent transcript for details.",
+			Severity: statuscenter.SeverityError, Source: workstatus.NoticeSourceRun, Summary: snapshot.Label + " failed", Detail: "Open the agent transcript for details.",
 			Actions: []statuscenter.Action{{ID: "status.switch", Label: "Inspect agent", Enabled: true}},
 		})
 	}

@@ -182,7 +182,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	top := s.top()
 	s.resolve.bar.Layout(ctx, ui.Rect{})
 	if top > 0 {
-		s.layoutBar(ctx, r.W)
+		s.layoutBar(ctx, max(0, r.W-margin))
 	}
 	r = ui.Rect{X: r.X, Y: r.Y + top, W: r.W, H: max(0, r.H-top)}
 	s.scroll.SetViewport(max(0, r.H-2))
@@ -424,17 +424,22 @@ func (p *pane) gutter() int {
 	return min(width+p.boxWidth(), p.Bounds().W)
 }
 
-// boxWidth is the gutter space of the choice boxes: one box in each split
-// pane, the left and right boxes side by side in the unified pane.
+// margin is the column between the edge of a pane and its text, as in every
+// other page. Fills use it too.
+const margin = 1
+
+// boxWidth is the gutter space before the line numbers: the margin and the
+// choice boxes. A split pane has one box, the unified pane the left and right
+// boxes side by side.
 func (p *pane) boxWidth() int {
 	box := ui.CheckboxWidth(p.owner.tokens)
 	switch {
 	case !p.owner.resolve.enabled:
-		return 0
+		return margin
 	case p.unified:
-		return 2*box + 1
+		return margin + 2*box + 1
 	}
-	return box + 1
+	return margin + box + 1
 }
 
 // choiceBoxes shares clipped bounds between painting and input. A narrow
@@ -446,7 +451,7 @@ func (p *pane) choiceBoxes(y, change int) (boxes [2]ui.RowCheckbox, count int) {
 	}
 	box := ui.CheckboxWidth(p.owner.tokens)
 	for i := range count {
-		x, w := i*box, box
+		x, w := margin+i*box, box
 		if i == count-1 {
 			w++
 		}
@@ -506,7 +511,7 @@ func (p *pane) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	bg := t.Color(ui.ColorBg)
 	x, y := ox+r.X, oy+r.Y
 	if status := s.geometryStatus(); status != "" {
-		buf.WriteString(x, y, rendering.TruncateVisual(status, r.W, "…"), t.Color(ui.ColorMuted), bg, 0)
+		buf.WriteString(x+margin, y, rendering.TruncateVisual(status, max(0, r.W-margin), "…"), t.Color(ui.ColorMuted), bg, 0)
 		return
 	}
 	label := s.prepared.Comparison.AfterLabel
@@ -516,7 +521,7 @@ func (p *pane) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	if p.unified {
 		label = s.prepared.Comparison.BeforeLabel + " → " + s.prepared.Comparison.AfterLabel
 	}
-	buf.WriteString(x, y, rendering.TruncateVisual(label, r.W, "…"), t.Color(ui.ColorMuted), bg, cell.AttrBold)
+	buf.WriteString(x+margin, y, rendering.TruncateVisual(label, max(0, r.W-margin), "…"), t.Color(ui.ColorMuted), bg, cell.AttrBold)
 	rows := s.rows()
 	g := p.gutter()
 	for local := 0; local < max(0, r.H-2); local++ {

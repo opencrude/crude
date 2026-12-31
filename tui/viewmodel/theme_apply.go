@@ -178,6 +178,11 @@ func (m *App) themeConsumers() []themeConsumer {
 			apply: func(th *theme.Theme) {
 				if m.rootHost != nil {
 					m.rootHost.SetTheme(th)
+					if m.footerScreen != nil {
+						// The host does not reach it before the first layout, and
+						// the terminal reports its colors before that.
+						m.footerScreen.SetTokens(m.rootHost.Tokens())
+					}
 				}
 			},
 			read: func() *theme.Theme {

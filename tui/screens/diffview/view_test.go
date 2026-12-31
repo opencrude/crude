@@ -187,7 +187,7 @@ func TestNestedNonzeroOriginPointerAndPaint(t *testing.T) {
 	h.Layout()
 	buf := surface.NewCellBuffer(132, 27)
 	h.Paint(buf)
-	if c := buf.Get(7, 4); c.Char != 'S' {
+	if c := buf.Get(7+margin, 4); c.Char != 'S' {
 		t.Fatalf("label origin=%+v", c)
 	}
 	div, _ := h.ScreenRect(s.divider.ID())
