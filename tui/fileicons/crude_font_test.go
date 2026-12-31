@@ -9,9 +9,9 @@ import (
 	"golang.org/x/image/font/sfnt"
 )
 
-// The shipped faces must carry every ring cell that the header can paint,
-// one cell wide, or a terminal that uses them shows missing glyphs.
-func TestShippedCrudeRTLCarriesEveryRingCell(t *testing.T) {
+// The shipped faces must carry every symbol that Crude can paint, one cell
+// wide, or a terminal that uses them shows missing glyphs.
+func TestShippedCrudeRTLCarriesEverySymbol(t *testing.T) {
 	for _, style := range []string{"Regular", "Bold"} {
 		path := filepath.Join("..", "..", "assets", "fonts", "CrudeRTL-"+style+".ttf")
 		if !installedCrudeFont(func(family string) []string { return []string{path} }) {
@@ -38,14 +38,27 @@ func TestShippedCrudeRTLCarriesEveryRingCell(t *testing.T) {
 			return index, int(advance)
 		}
 		_, cell := cellAdvance(0x0628) // Arabic beh: the font's cell
-		for star := range 2 {
-			for position := range 3 {
-				for percent := range 101 {
-					r := CrudeRing + rune((star*3+position)*CrudeRingStride+percent)
-					if index, advance := cellAdvance(r); index == 0 || advance != cell {
-						t.Fatalf("%s: U+%X has glyph %d, advance %d; want one cell (%d)", style, r, index, advance, cell)
-					}
+		for _, symbols := range [][2]rune{{crudeLogo, crudeLogoLast}, {crudeBar, crudeBarLast}} {
+			for r := symbols[0]; r <= symbols[1]; r++ {
+				if index, advance := cellAdvance(r); index == 0 || advance != cell {
+					t.Fatalf("%s: U+%X has glyph %d, advance %d; want one cell (%d)", style, r, index, advance, cell)
 				}
+			}
+		}
+	}
+}
+
+// Every place in a thumb has its own part, and all parts are in the font.
+func TestScrollThumbParts(t *testing.T) {
+	seen := map[rune]bool{ScrollTrack: true}
+	for _, horizontal := range []bool{false, true} {
+		for _, thick := range []bool{false, true} {
+			for _, cell := range [][2]int{{0, 3}, {1, 3}, {2, 3}, {0, 1}} {
+				glyph := ScrollThumb(horizontal, thick, cell[0], cell[1])
+				if glyph < crudeBar || glyph > crudeBarLast || seen[glyph] {
+					t.Fatalf("horizontal %t, thick %t, cell %v: U+%X is not a part of its own", horizontal, thick, cell, glyph)
+				}
+				seen[glyph] = true
 			}
 		}
 	}
@@ -57,7 +70,7 @@ func TestCrudeFontNeedsCrudeRTLWithItsSymbols(t *testing.T) {
 		t.Fatal(err)
 	}
 	if installedCrudeFont(func(string) []string { return []string{path} }) || installedCrudeFont(func(string) []string { return nil }) {
-		t.Fatal("a font without Crude's symbols turned the ring on")
+		t.Fatal("a font without Crude's symbols turned them on")
 	}
 	for face, want := range map[string]bool{
 		"JetBrainsMono NF, Crude RTL":    true,

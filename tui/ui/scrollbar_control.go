@@ -189,6 +189,7 @@ func (s *ScrollbarControl) Paint(buf *surface.CellBuffer, originX, originY int, 
 		activeFG = fallback.Color(ColorFg)
 		hoverBG = fallback.Color(ColorHover)
 	}
+	emphasized := ctx.Hovered || s.dragging
 	ox, oy := originX+r.X, originY+r.Y
 	if s.phone && s.tokens != nil {
 		s.paintPhone(buf, ox+r.W-1, oy, r.H, bg)
@@ -213,12 +214,10 @@ func (s *ScrollbarControl) Paint(buf *surface.CellBuffer, originX, originY int, 
 				buf.Set(ox+x, oy+y, cell.NewCell(glyph, fg, fill, 0))
 			}
 			if s.scroll.MaxOffset() > 0 {
-				glyph, ink := '│', trackFG
-				if y >= top && y < top+thumb {
-					glyph, ink = '┃', activeFG
-					if ctx.Hovered || s.dragging {
-						glyph = '█'
-					}
+				ink := trackFG
+				glyph, on := scrollbarGlyph(s.tokens, false, emphasized, y, top, thumb)
+				if on {
+					ink = activeFG
 				}
 				buf.Set(ox+r.W-1, oy+y, cell.NewCell(glyph, ink, bg, 0))
 			}
@@ -235,34 +234,20 @@ func (s *ScrollbarControl) Paint(buf *surface.CellBuffer, originX, originY int, 
 		trackLen = r.W
 	}
 	top, th := s.scroll.ThumbBounds(trackLen)
-	emphasized := ctx.Hovered || s.dragging
-	for pos := 0; pos < trackLen; pos++ {
-		if s.direction == Horizontal {
-			ch := '▁'
-			fg := trackFG
-			if pos >= top && pos < top+th {
-				ch = '▂'
-				fg = thumbFG
-				if emphasized {
-					ch = '▄'
-					fg = activeFG
-				}
-			}
-			buf.Set(ox+pos, oy+r.H/2, cell.NewCell(ch, fg, bg, 0))
-			continue
-		}
-		ch := '│'
+	for pos := range trackLen {
+		glyph, thumb := scrollbarGlyph(s.tokens, s.direction == Horizontal, emphasized, pos, top, th)
 		fg := trackFG
-		cellBG := bg
-		if pos >= top && pos < top+th {
-			ch = '┃'
+		switch {
+		case thumb && emphasized:
+			fg = activeFG
+		case thumb:
 			fg = thumbFG
-			if emphasized {
-				ch, fg = '█', activeFG
-				cellBG = hoverBG
-			}
 		}
-		buf.Set(ox+r.W/2, oy+pos, cell.NewCell(ch, fg, cellBG, 0))
+		x, y := ox+r.W/2, oy+pos
+		if s.direction == Horizontal {
+			x, y = ox+pos, oy+r.H/2
+		}
+		buf.Set(x, y, cell.NewCell(glyph, fg, bg, 0))
 	}
 }
 

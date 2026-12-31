@@ -14,7 +14,6 @@ import (
 // SpanStyle keeps the required chrome when a control sits in a fitted status
 // strip. Hover and focus still belong to the same mounted native button.
 type SpanStyle struct {
-	Ring                    ProgressRing
 	Ink, Surface            SemanticColor
 	Fill                    SemanticColor
 	Pill, Active, Attention bool
@@ -24,7 +23,6 @@ type SpanStyle struct {
 	IconAbove               string // a centred icon over the label in a tall strip
 	TideWidth               int
 	AccentSuffix            string
-	ActivityText            string // equal-width alternate label on the shared activity clock
 	Tooltip                 string
 	TabForward, TabBackward string // optional focus destinations published as actions
 	SuffixInk               SemanticColor
@@ -32,9 +30,6 @@ type SpanStyle struct {
 	// the color around it.
 	Rounded bool
 	Behind  SemanticColor
-	// Rail gives a tool of the rail the look of a RailButton: the pointer
-	// brightens its icon and fills nothing.
-	Rail bool
 	// Halo gives the fill of the pointer or the keys a round end on the blank
 	// column at each side, so that it does not cut the words.
 	Halo bool
@@ -68,8 +63,6 @@ type actionSpan struct {
 	pillVersion    uint64
 	pillPhase      bool
 	pillFG, pillBG cell.Color
-	ringPicture    *Picture
-	ringGraphics   ImageGraphics
 }
 
 // Begin starts a new strip layout while keeping retained control identities.
@@ -195,17 +188,7 @@ func (c *actionSpan) Semantics() Semantics {
 	return sem
 }
 
-// AppendImagePlacements publishes only the picture in the retained cells,
-// never a later cache result or an unpainted phase of the activity clock.
-func (c *actionSpan) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImagePlacement {
-	if c.ringPicture != nil {
-		out = append(out, c.ringGraphics.Placement(c.ringPicture))
-	}
-	return out
-}
-
 func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext) {
-	c.ringPicture = nil
 	r := c.Bounds()
 	if r.Empty() {
 		return
@@ -235,8 +218,6 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	case StateHovered:
 		if style.Pill {
 			fg, bg = t.StatusStripHoverColors(style.Fill, style.Active, style.Attention)
-		} else if style.Rail {
-			fg = t.Color(ColorFg)
 		} else {
 			bg = t.Color(ColorHover)
 		}
@@ -247,18 +228,15 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	}
 	x, y := ox+r.X, oy+r.Y
 	text := c.label // the strip has already measured and fitted this exact label
-	if style.ActivityText != "" && !BlinkOn(ctx.Frame) {
-		text = style.ActivityText
-	}
 	if style.Rounded && style.Surface != 0 {
 		bg = t.Color(style.Surface)
 		PaintRoundedRect(buf, ox, oy, r, bg, t.Color(style.Behind))
-	} else if style.Pill || ctx.Focused || ctx.Hovered && !style.Rail {
+	} else if style.Pill || ctx.Focused || ctx.Hovered {
 		// Include padding in both the paint and the native bounds.
 		FillRect(buf, ox, oy, r, cell.NewCell(' ', fg, bg, attr))
 	}
 	// Without colors only the open pill has a fill, so only it has round ends.
-	filled := style.Pill && (t.Chips() || style.Active && t.NerdFont()) || style.Surface != 0 && !style.Rail && !style.Rounded && t.Chips() && (ctx.Focused || ctx.Hovered)
+	filled := style.Pill && (t.Chips() || style.Active && t.NerdFont()) || style.Surface != 0 && !style.Rounded && t.Chips() && (ctx.Focused || ctx.Hovered)
 	round := filled && style.PadLeft > 0 && r.H == 1 && r.W > style.PadLeft+rendering.VisibleWidth(text)
 	if icon := style.IconAbove; icon != "" && r.H >= 2 {
 		// The tall dock uses the top of the tap area for its selection mark.
@@ -292,12 +270,6 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		behind := t.Color(style.Surface)
 		buf.Set(ox+r.X, y, cell.NewCell(roundLeft, bg, behind, 0))
 		buf.Set(ox+r.X+r.W-1, y, cell.NewCell(roundRight, bg, behind, 0))
-	}
-	if style.Ring.Known && strings.HasPrefix(text, " ") && strings.HasSuffix(text, " ") {
-		outline := text == style.ActivityText
-		width := min(r.W-style.PadLeft, rendering.VisibleWidth(text))
-		c.ringGraphics = ctx.Images
-		c.ringPicture = style.Ring.paint(buf, x, y, width, Size{W: r.W - style.PadLeft, H: r.H}, t, fg, bg, attr, outline, ctx)
 	}
 	if style.AccentSuffix != "" && !ctx.Focused && !ctx.Hovered {
 		if prefix, ok := strings.CutSuffix(text, style.AccentSuffix); ok {

@@ -115,7 +115,7 @@ func TestContextMenuPopupWidth_Capped(t *testing.T) {
 		}}},
 	}
 	w := contextMenuPopupWidth(st, nil)
-	assert.LessOrEqual(t, w, 60)
+	assert.Equal(t, ContextMenuMaxWidth, w)
 }
 
 func TestContextMenuPopupHeight_AccountsForAllParts(t *testing.T) {

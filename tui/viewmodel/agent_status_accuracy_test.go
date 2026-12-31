@@ -50,7 +50,7 @@ func TestAgentTabInkTracksStatusWithoutMovingTheCloseTarget(t *testing.T) {
 			{statuscenter.AgentRecovering, "\uf021", false}, {statuscenter.AgentCompacting, "\uf066", false},
 			{statuscenter.AgentQuestion, "\uf128", false}, {statuscenter.AgentApproval, "\uf132", false},
 			{statuscenter.AgentNeedsAttention, "\uf0f3", false}, {statuscenter.AgentFailed, "\uf00d", false},
-			{statuscenter.AgentBackground, ui.TerminalIcon.Nerd, false},
+			{statuscenter.AgentBackground, ui.JobsIcon.Nerd, false},
 			{statuscenter.AgentCompleted, "\ueab2", false}, {statuscenter.AgentCancelling, "\uf04d", false},
 			{statuscenter.AgentCancelled, "\uf04c", false}, {statuscenter.AgentInterrupted, "\uf04c", false},
 		} {
@@ -58,7 +58,7 @@ func TestAgentTabInkTracksStatusWithoutMovingTheCloseTarget(t *testing.T) {
 			text := paintedTabStrip(t, app, 81)
 			want := "Alpha"
 			if nerd {
-				want = tc.icon + "  " + want
+				want = tc.icon + " " + want
 			}
 			if !strings.HasPrefix(strings.TrimSpace(text), want) {
 				t.Fatalf("nerd %v %s: %q, want %q", nerd, tc.phase, text, want)

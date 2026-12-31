@@ -210,7 +210,7 @@ func TestAgentTabStatusFollowsSplitAndWindow(t *testing.T) {
 	app.focusMainGroup(right)
 	app.paintShellFrame()
 	g := app.panes.layout.groups[right]
-	head := ui.IconText(activityAgents.Icon(true), "")
+	head := activityAgents.Icon(true) + " "
 	if text := paneJourneyText(app, g.screen(g.tabs.Bounds())); !strings.Contains(text, head+"Lee") {
 		t.Fatalf("split strip: %q", text)
 	}

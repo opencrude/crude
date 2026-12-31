@@ -23,8 +23,9 @@ const (
 	usageNotReported  = "Not reported"
 )
 
-// Only the selected account refreshes in the background. Opening the menu
-// reads the other saved sign-ins, with at most two account reads in flight.
+// The accounts that the window shows refresh in the background: every one with
+// the logos at the right edge, else only the selected one below Errand. Opening
+// Errand's menu reads the others too. At most two reads are in flight.
 type headerUsage struct {
 	accounts    []*usageAccount
 	selected    *usageAccount
@@ -33,6 +34,7 @@ type headerUsage struct {
 	round       time.Time
 	interactive bool
 	initialized bool
+	rail        bool // the last tick found the plans on the rail
 }
 
 type usageAccount struct {
@@ -144,6 +146,9 @@ func (u *headerUsage) selectAccount(id string) {
 
 func (m *App) headerUsageTick(now time.Time) tea.Cmd {
 	u := &m.errand.usage
+	if rail := m.usageOnRail(); rail != u.rail {
+		u.rail, u.next = rail, time.Time{} // the other place shows other accounts
+	}
 	if now.Before(u.next) || m.ws == nil || m.ws.RootPath() == "" || m.ws.RootPath() == "." || m.workspaces.attachPending {
 		return nil
 	}
@@ -177,7 +182,7 @@ func (m *App) continueHeaderUsage() tea.Cmd {
 	var cmds []tea.Cmd
 	start := func(a *usageAccount) {
 		if a == nil || !a.supported || a.cancel != nil || available == 0 ||
-			u.round.Before(a.next) && u.round.Sub(a.read) < accounting.PlanFreshFor {
+			u.round.Before(a.next) && (!open || u.round.Sub(a.read) < accounting.PlanFreshFor) {
 			return
 		}
 		available--
@@ -195,7 +200,7 @@ func (m *App) continueHeaderUsage() tea.Cmd {
 		}))
 	}
 	start(u.selected)
-	if open {
+	if open || m.usageOnRail() {
 		for _, a := range u.accounts {
 			start(a)
 		}
@@ -235,16 +240,31 @@ func (m *App) showHeaderUsage(a *usageAccount, usage accounting.PlanUsage, faile
 		delay := min(accounting.PlanPollInterval, max(accounting.PlanReadFloor, next.Sub(a.read)))
 		a.next = a.read.Add(delay)
 	}
-	if a == m.errand.usage.selected {
-		m.errand.usage.next = a.next
+	if u := &m.errand.usage; a == u.selected || m.usageOnRail() && a.next.Before(u.next) {
+		u.next = a.next
 	}
 	a.remaining, a.detail = usageSummary(usage, failed)
 	if !failed {
 		a.plan = usage
 	}
+	m.errand.usage.skipSilent()
 	m.activity.agents.known = false
 	m.refreshUsageMenu()
 	m.forceFrame()
+}
+
+// skipSilent shows the next account below Errand while the person pinned none
+// and the service of the shown one tells nothing.
+func (u *headerUsage) skipSilent() {
+	if u.pinned != "" || u.selected == nil || u.selected.read.IsZero() || u.selected.remaining >= 0 {
+		return
+	}
+	for _, a := range u.accounts {
+		if a.supported && (a.read.IsZero() || a.remaining >= 0) {
+			u.selected, u.next = a, a.next
+			return
+		}
+	}
 }
 
 func usageSummary(data accounting.PlanUsage, failed bool) (int, string) {
@@ -329,14 +349,14 @@ func (m *App) usageSection() ui.ContextMenuSection {
 		}
 		tone := ui.ColorFg
 		if a == u.selected {
-			tone = ui.ColorAccent // the star shows this account
+			tone = ui.ColorAccent // the line below Errand shows this account
 		}
 		section.Items = append(section.Items, ui.ContextMenuItem{ID: "usage/" + a.id, Mark: mark, MarkTone: tone, Label: name, Detail: detail, Action: func() {
 			edit := setting.Edit{Path: []string{"ui", "usage_account"}}
-			notice := "The first account now shows on the star."
+			notice := "The first account now shows below Errand."
 			if a.id != u.pinned {
 				edit.After, _ = json.Marshal(a.id)
-				notice = "Pinned " + a.name + " to the star."
+				notice = "Pinned " + a.name + " below Errand."
 			}
 			m.menus.command = m.saveSettingsShortcut(setting.ScopeApplication, []setting.Edit{edit}, notice, nil, 0)
 		}})

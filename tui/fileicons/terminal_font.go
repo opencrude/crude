@@ -5,53 +5,15 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/image/font"
 	"golang.org/x/image/font/sfnt"
-	"golang.org/x/image/math/fixed"
 )
 
 // installedNerdFont reports whether family is an installed Nerd Font with
 // the version 3 glyph layout that Crude's icons use. Version 3 moved the
 // Material Design icons, so an older Nerd Font would show wrong symbols.
-func installedNerdFont(family string, files func(string) []string, virtualPixels bool) fontSupport {
+func installedNerdFont(family string, files func(string) []string) fontSupport {
 	var found fontSupport
 	found.nerd = installedFont(family, files, func(face *sfnt.Font) bool {
-		// Measure ink, not terminal advance. Some patched faces draw icons
-		// beyond a single cell; their Mono variants fit the exact same symbols
-		// inside it. Measure the two fixed ends of the rail at the font's em.
-		var buf sfnt.Buffer
-		em := fixed.I(int(face.UnitsPerEm()))
-		zero, lookup := face.GlyphIndex(&buf, '0')
-		advance, width := face.GlyphAdvance(&buf, zero, em, font.HintingNone)
-		if lookup == nil && width == nil && zero != 0 && advance > 0 {
-			if virtualPixels {
-				// Virtual Sixel pixels scale with the display cell. Do not round
-				// both dimensions to an arbitrary point size before taking the ratio.
-				if m, err := face.Metrics(&buf, em, font.HintingNone); err == nil {
-					found.sixelAspect = float64(m.Height) / float64(advance)
-				}
-			}
-			var sum float64
-			var count int
-			for _, r := range Folder + SettingsGear {
-				index, err := face.GlyphIndex(&buf, r)
-				if err != nil || index == 0 {
-					continue
-				}
-				bounds, _, err := face.GlyphBounds(&buf, index, em, font.HintingNone)
-				if err != nil || bounds.Max.X <= bounds.Min.X {
-					continue
-				}
-				center := float64(bounds.Min.X+bounds.Max.X) / (2 * float64(advance))
-				if center >= .45 && center <= 1 {
-					sum += center
-					count++
-				}
-			}
-			if count > 0 {
-				found.railCenter = sum / float64(count)
-			}
-		}
 		version, _ := face.Name(nil, sfnt.NameIDVersion)
 		return hasNerdIcons(face, version)
 	})
@@ -78,7 +40,7 @@ func hasNerdIcons(face *sfnt.Font, version string) bool {
 // terminal takes a glyph that one family lacks from the next.
 func firstNerdFont(families []string, files func(string) []string) fontSupport {
 	for _, family := range families {
-		if found := installedNerdFont(family, files, false); found.nerd {
+		if found := installedNerdFont(family, files); found.nerd {
 			return found
 		}
 	}
@@ -86,12 +48,11 @@ func firstNerdFont(families []string, files func(string) []string) fontSupport {
 }
 
 // installedCrudeFont reports whether an installed Crude RTL face carries
-// Crude's own symbols. Faces before revision 5 have only right-to-left text,
-// and those before revision 6 have no logos.
+// Crude's own symbols. Faces before revision 7 have not all of them.
 func installedCrudeFont(files func(string) []string) bool {
 	return installedFont(crudeFamily, files, func(font *sfnt.Font) bool {
 		var buf sfnt.Buffer
-		for _, r := range []rune{CrudeRing, crudeRingLast, crudeLogo, crudeLogoLast} {
+		for _, r := range []rune{crudeLogo, crudeLogoLast, crudeBar, crudeBarLast} {
 			if index, err := font.GlyphIndex(&buf, r); err != nil || index == 0 {
 				return false
 			}

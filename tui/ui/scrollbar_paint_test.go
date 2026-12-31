@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
+	"crude/tui/fileicons"
 	"crude/tui/surface"
 	"crude/tui/theme"
 )
@@ -154,12 +155,12 @@ func TestScrollbarPaddedHoverAndHorizontalOrientation(t *testing.T) {
 	bar.Layout(LayoutContext{}, Rect{W: 10, H: 3})
 	buf = surface.NewCellBuffer(10, 3)
 	bar.Paint(buf, 0, 0, PaintContext{})
-	if buf.Get(0, 0).Char != ' ' || buf.Get(0, 2).Char != ' ' || buf.Get(0, 1).Char != '▂' || buf.Get(9, 1).Char != '▁' {
+	if buf.Get(0, 0).Char != ' ' || buf.Get(0, 2).Char != ' ' || buf.Get(0, 1).Char != '━' || buf.Get(9, 1).Char != '─' {
 		t.Fatalf("horizontal thumb/padding = %q %q %q", buf.Get(0, 0).Char, buf.Get(0, 1).Char, buf.Get(0, 2).Char)
 	}
 	bar.Paint(buf, 0, 0, PaintContext{Hovered: true})
-	if got := buf.Get(0, 1); got.Char != '▄' || !got.BG.Equal(tokens.Color(ColorBg)) {
-		t.Fatalf("horizontal hover thumb=%+v want lower block without hover fill", got)
+	if got := buf.Get(0, 1); got.Char != '━' || !got.FG.Equal(tokens.Color(ColorFg)) || !got.BG.Equal(tokens.Color(ColorBg)) {
+		t.Fatalf("horizontal hover thumb=%+v want a bright line without a fill", got)
 	}
 }
 
@@ -226,5 +227,38 @@ func TestScrollbarOverviewSharesThumbCaptureAndPaint(t *testing.T) {
 	bar.Handle(EventContext{LocalY: 5}, NormalizeEvent(tea.MouseClickMsg{Button: tea.MouseLeft}))
 	if bar.IsDragging() || scroll.Offset() != 19 {
 		t.Fatal("ordinary scrollbar paging changed")
+	}
+}
+
+// In Crude's own font a thumb has round ends in both directions, and the
+// horizontal one lies on the track of the same font.
+func TestScrollbarThumbHasRoundEndsInCrudeFont(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Tree.Config.UseCrudeFont = new(true)
+	tokens := NewTokenSet(th)
+	for _, direction := range []Direction{Vertical, Horizontal} {
+		scroll := NewScrollModel()
+		scroll.SetContent(40)
+		scroll.SetViewport(20)
+		bar := NewScrollbarControl("bar", scroll, tokens)
+		size, at := Rect{W: 1, H: 20}, func(buf *surface.CellBuffer, i int) cell.Cell { return buf.Get(0, i) }
+		if direction == Horizontal {
+			bar.SetDirection(Horizontal)
+			size, at = Rect{W: 20, H: 1}, func(buf *surface.CellBuffer, i int) cell.Cell { return buf.Get(i, 0) }
+		}
+		bar.Layout(LayoutContext{}, size)
+		for _, hovered := range []bool{false, true} {
+			buf := surface.NewCellBuffer(size.W, size.H)
+			bar.Paint(buf, 0, 0, PaintContext{Hovered: hovered})
+			top, length := scroll.ThumbBounds(20)
+			for i := range length {
+				if c, want := at(buf, top+i), fileicons.ScrollThumb(direction == Horizontal, hovered, i, length); c.Char != want {
+					t.Fatalf("direction %v, hovered %t, cell %d = U+%X, want U+%X", direction, hovered, i, c.Char, want)
+				}
+			}
+			if track := at(buf, 19).Char; direction == Horizontal && track != fileicons.ScrollTrack || direction == Vertical && track != '│' {
+				t.Fatalf("direction %v: the track is %q", direction, track)
+			}
+		}
 	}
 }

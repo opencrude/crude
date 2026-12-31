@@ -18,14 +18,6 @@ import (
 	"crude/types/setting"
 )
 
-func (m *App) errandGlyphRect() ui.Rect {
-	r := m.errandRect()
-	if r.Empty() {
-		return r
-	}
-	return ui.Rect{X: r.X + 1, Y: r.Y + r.H/2, W: 3, H: 1}
-}
-
 func TestSettingsIconMatchesRail(t *testing.T) {
 	action := ui.DefaultRegistry().Get("settings.open")
 	if action == nil {
@@ -52,7 +44,7 @@ func TestErrandRailFollowsLiveFont(t *testing.T) {
 		for _, tc := range []struct {
 			nerd          bool
 			idle, working string
-		}{{false, "✦", "✧"}, {true, "\U000f0ae2", "\U000f0ae3"}, {false, "✦", "✧"}} {
+		}{{false, "✦", "✧"}, {true, "\uf043", "\U000f0e0a"}, {false, "✦", "✧"}} {
 			app.Theme.Tree.Config.UseNerdFont = &tc.nerd
 			app.rootHost.SetTheme(app.Theme)
 			for _, active := range []bool{false, true, false} {
@@ -208,7 +200,7 @@ func TestErrandUsageMenuAlignsPinAndAccountColumns(t *testing.T) {
 	wsOf(app).RootPath = t.TempDir()
 	wsOf(app).Logger = stubLogger{}
 	app.AddOrchestrator("active-agent")
-	for _, size := range [][2]int{{132, 38}, {50, 22}, {36, 16}} {
+	for _, size := range [][2]int{{agentRailShell - 1, 38}, {50, 22}, {36, 16}} {
 		app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		for _, nerd := range []bool{true, false} {
 			seedUsageMenu(t, app, nerd)

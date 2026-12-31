@@ -1057,7 +1057,8 @@ type UI struct {
 	SidebarWidth                    int    `json:"sidebar_width,omitempty"`
 	SettingsWindow                  *bool  `json:"settings_window,omitempty"`
 	UsageAccount                    string `json:"usage_account,omitempty"`
-	// ShowUsageRing shows the plan usage ring around the Errand star. Off
+	// ShowUsageRing shows how much is left of each plan below the logos of the
+	// accounts, or below Errand in a window without them. Off
 	// also stops the header's usage reads. It is application-only.
 	ShowUsageRing *bool `json:"show_usage_ring,omitempty"`
 	// ShowAgentRail shows the signed-in agents at the right edge of the window.
@@ -1142,7 +1143,7 @@ func (s UI) ShowHiddenFilesOrDefault() bool {
 // ShowAgentRailOrDefault shows the signed-in agents unless a person hides them.
 func (s UI) ShowAgentRailOrDefault() bool { return s.ShowAgentRail == nil || *s.ShowAgentRail }
 
-// ShowUsageRingOrDefault shows the usage ring unless explicitly turned off.
+// ShowUsageRingOrDefault shows the usage of the plans unless explicitly turned off.
 func (s UI) ShowUsageRingOrDefault() bool { return s.ShowUsageRing == nil || *s.ShowUsageRing }
 
 // ShowIconsOrDefault shows file icons unless explicitly turned off.

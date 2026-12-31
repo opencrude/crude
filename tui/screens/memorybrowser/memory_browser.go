@@ -16,6 +16,7 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
+	"crude/tui/tools"
 	"crude/tui/ui"
 )
 
@@ -309,8 +310,7 @@ func (s *Screen) syncList() {
 	var items []ui.ListItem
 	if s.mode == ModeEpisodes {
 		for _, episode := range s.episodes {
-			items = append(items, ui.ListItem{ID: episode.ID, Label: episode.Method, Payload: episode,
-				Detail: episode.Outcome + " · " + ui.RelativeAge(time.Unix(0, episode.CreatedAt), time.Now())})
+			items = append(items, s.episodeRow(episode))
 		}
 	} else {
 		for _, record := range s.records {
@@ -324,6 +324,20 @@ func (s *Screen) syncList() {
 	} else {
 		s.list.list.SetItemsStable(items)
 	}
+}
+
+// episodeRow says what an agent tried, how it went and when. A call without a
+// known result says nothing about one.
+func (s *Screen) episodeRow(episode memory.Episode) ui.ListItem {
+	icon, detail := ui.HistoryIcon, []string{ui.RelativeAge(time.Unix(0, episode.CreatedAt), time.Now())}
+	switch episode.Outcome {
+	case memory.OutcomeSucceeded:
+		icon = ui.ActionIcon{Nerd: ui.SuccessIcon.Nerd}
+	case memory.OutcomeFailed, memory.OutcomeCancelled:
+		icon = ui.ActionIcon{Nerd: ui.ErrorIcon.Nerd}
+		detail = slices.Insert(detail, 0, episode.Outcome)
+	}
+	return ui.ListItem{ID: episode.ID, Label: tools.CallLabel(episode.Method), Payload: episode, Icon: icon.ForFont(s.tokens.NerdFont()), IconTone: ui.ColorMuted, Detail: strings.Join(detail, " · ")}
 }
 
 func (s *Screen) syncStatus() {
@@ -371,8 +385,6 @@ func (s *Screen) syncStatus() {
 	case s.page == pageEdit:
 		record := s.detail.Record
 		text = fmt.Sprintf("%s · revision %d · updated %s · Ctrl+S save · Esc back", record.Kind, record.Revision, memoryDay(record.UpdatedAt))
-	case s.page == pageBrowse && s.mode == ModeEpisodes && len(s.episodes) > 0:
-		text = "What agents tried in the latest 100 episodes. It is not checked knowledge."
 	}
 	s.status.SetText(text)
 	s.status.SetColorRole(role)

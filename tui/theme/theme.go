@@ -123,8 +123,8 @@ type TreeConfig struct {
 	MinWidth        int
 	MaxWidth        int
 	UseNerdFont     *bool // nil = auto-detect
-	// UseCrudeFont selects the symbols that Crude RTL draws, such as the
-	// Errand usage ring; nil = auto-detect.
+	// UseCrudeFont selects the symbols that Crude RTL draws, such as the logos
+	// of the agents; nil = auto-detect.
 	UseCrudeFont *bool
 }
 

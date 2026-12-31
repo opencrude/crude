@@ -82,7 +82,7 @@ func (s *Screen) ApplyPrompts(msg SearchMsg, entries []prompthistory.Entry, err 
 			if entry.Project != "" {
 				project = path.Base(strings.ReplaceAll(entry.Project, `\`, `/`))
 			}
-			rows = append(rows, ui.TableRow{ID: entry.ID, Cells: []ui.TableCell{{Text: preview}, {Text: project, Role: ui.ColorMuted}}, Payload: entry})
+			rows = append(rows, ui.TableRow{ID: entry.ID, Cells: []ui.TableCell{{Text: preview, Icon: ui.MessagesIcon.ForFont(s.tokens.NerdFont())}, {Text: project, Role: ui.ColorMuted}}, Payload: entry})
 		}
 		s.prompts.SetRows(rows)
 		if s.lastQuery != msg.Query {

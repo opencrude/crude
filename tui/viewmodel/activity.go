@@ -214,8 +214,8 @@ func (m *App) refreshActivityList() {
 		// mounted, so a collapsed sidebar reads as collapsed.
 		m.activity.bar.SetPanelOpen(m.sidebarContentVisible())
 		m.reconcileErrandMenu()
-		style, _ := m.errandStyle()
-		if m.activity.bar.SetErrand(style) || m.activity.bar.NeedsAnimation() {
+		errand, _ := m.errandState()
+		if m.activity.bar.SetErrand(errand) || m.activity.bar.NeedsAnimation() {
 			m.rootHost.MarkComponentPaint(m.activity.bar.ID())
 		}
 	}
@@ -828,6 +828,9 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 	case agentrail.ActionStart:
 		account, _ := action.Payload.(string)
 		return m.startNewAgent(newAgentRequest{account: account})
+	case agentrail.ActionChoose:
+		agents, _ := action.Payload.([]agentrail.Agent)
+		return m.chooseRailAccount(agents)
 	case agentrail.ActionMore:
 		anchor, _ := m.screenRectOf(ui.NewID(agentrail.ScreenID, "more"))
 		return m.openMenuFor(anchor, m.accountAgentMenu(0))

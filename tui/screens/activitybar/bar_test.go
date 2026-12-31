@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
+	"crude/tui/fileicons"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -122,7 +123,7 @@ func TestEntriesHaveOneShape(t *testing.T) {
 		th.Tree.Config.UseNerdFont = &nerd
 		s := New(th)
 		s.SetActive(ViewFiles)
-		s.SetErrand(ui.SpanStyle{Tooltip: "Workspace Errand", Ink: ui.ColorAccent2})
+		s.SetErrand(Errand{Label: "Workspace Errand", Ink: ui.ColorAccent2})
 		const height = 21
 		host := mountRail(s, Width, height)
 		host.Handle(tea.MouseMotionMsg{X: 0, Y: 2*RowStride + 1})
@@ -308,6 +309,45 @@ func TestRailSwitchesWithTheHostFont(t *testing.T) {
 			if got := buf.Get(iconCol, y).Char; got != want {
 				t.Fatalf("nerd=%t %s=%q want %q", nerd, v.Label(), got, want)
 			}
+		}
+	}
+}
+
+// Errand has the drop of Crude, which empties while it works, and below it the
+// line of its plan on the row before Settings. In Crude's own font the drop is
+// two cells wide, on the axis of the other icons.
+func TestErrandShowsItsPlanBelowTheDrop(t *testing.T) {
+	const height = 21
+	for _, crude := range []bool{false, true} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont, th.Tree.Config.UseCrudeFont = new(true), &crude
+		s := New(th)
+		s.SetErrand(Errand{Label: "Workspace Errand", Ink: ui.ColorAccent2, Working: true, Left: 50, Metered: true})
+		host := mountRail(s, Width, height)
+		paint := func(frame int) (icon string, line [2]cell.Cell) {
+			host.SetFrame(frame)
+			buf := surface.NewCellBuffer(Width, height)
+			host.Paint(buf)
+			row := height - 1 - RowStride
+			for x := iconCol; x < ruleCol && buf.Get(x, row).Char != ' '; x++ {
+				icon += string(buf.Get(x, row).Char)
+			}
+			return icon, [2]cell.Cell{buf.Get(iconCol, row+1), buf.Get(iconCol+1, row+1)}
+		}
+		full, line := paint(ui.ActivityBlinkPhaseMillis / 2)
+		empty, _ := paint(ui.ActivityBlinkPhaseMillis + 1)
+		if full != s.tokens.ErrandMark(false) || empty != s.tokens.ErrandMark(true) || full == empty {
+			t.Fatalf("crude=%t: Errand paints %q and %q", crude, full, empty)
+		}
+		halves := [2]rune{'▔', '▔'}
+		if crude {
+			halves = [2]rune{fileicons.MeterCell(0), fileicons.MeterCell(1)}
+		}
+		if line[0].Char != halves[0] || line[1].Char != halves[1] || !line[0].FG.Equal(s.tokens.Color(ui.ColorAccent2)) || !line[1].FG.Equal(s.tokens.Color(ui.ColorBorder)) {
+			t.Fatalf("crude=%t: half a plan is %+v", crude, line)
+		}
+		if !SettingsAt(height-2, height) || host.HitTest(iconCol, height-2) != s.settings.ID() {
+			t.Fatal("the line of the plan takes the clicks of Settings")
 		}
 	}
 }

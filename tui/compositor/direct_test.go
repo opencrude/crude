@@ -389,8 +389,7 @@ func TestDirectSurfaceGivesTheCellAfterAnIconItsInk(t *testing.T) {
 	ink, other := cell.NewTrueColor(200, 100, 50), cell.NewTrueColor(1, 2, 3)
 	row := c.Root().Buffer()
 	row.Set(0, 0, cell.Cell{Char: '\uf07b', Width: 1, FG: ink, Attr: cell.AttrDim})
-	row.Set(1, 0, cell.Cell{Char: ' ', Width: 1, FG: other})
-	row.Set(2, 0, cell.Cell{Char: 'a', Width: 1, FG: other})
+	row.WriteString(1, 0, " a", other, cell.NoColor, 0) // a name with its gap, as the tabs write it
 	row.Set(3, 0, cell.Cell{Char: ' ', Width: 1, FG: other})
 	c.Composite()
 	buf := uv.NewScreenBuffer(4, 1)

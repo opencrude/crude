@@ -396,7 +396,7 @@ func (ff *FormField) compactReader(width int) (Rect, bool) {
 	if !ff.compact || ff.area == nil || !ff.field.ReadOnly || !ff.field.FitValue {
 		return Rect{}, false
 	}
-	x := min(ff.labelIndent()+ff.labelWidth()+TableMinGap, width/2)
+	x := min(ff.labelWidth()+TableMinGap, width/2)
 	value := Rect{X: x, W: max(1, width-x)}
 	value.H = max(1, ff.area.VisualLineCount(value.W))
 	return value, true
@@ -509,7 +509,7 @@ func (ff *FormField) qrRows(width, viewport int) int {
 
 func (ff *FormField) heightAt(width int) int {
 	if ff.field.Type == FieldAction {
-		return 1 + ff.notes(width-ff.labelIndent(), nil)
+		return 1 + ff.notes(width, nil)
 	}
 	if ff.field.IsSection() {
 		return 1 + ff.notes(width, nil)
@@ -578,14 +578,12 @@ func (ff *FormField) Layout(ctx LayoutContext, r Rect) {
 		ff.area.Layout(ctx, value)
 	} else if ff.area != nil {
 		// Multi-line editor sits below the label row and spans the form width.
-		indent := ff.labelIndent()
-		ff.area.Layout(ctx, Rect{X: indent + 1, Y: 1, W: max(1, r.W-indent-2), H: ff.areaRows()})
+		ff.area.Layout(ctx, Rect{X: 1, Y: 1, W: max(1, r.W-2), H: ff.areaRows()})
 	}
 	if ff.grid != nil {
 		// The key/value table uses the same body geometry as the multi-line
 		// editor so both editors share one left edge and width.
-		indent := ff.labelIndent()
-		ff.grid.Layout(ctx, Rect{X: indent + 1, Y: 1, W: max(1, r.W-indent-2), H: ff.keyValuesHeight()})
+		ff.grid.Layout(ctx, Rect{X: 1, Y: 1, W: max(1, r.W-2), H: ff.keyValuesHeight()})
 	}
 }
 
@@ -627,7 +625,7 @@ func (ff *FormField) layoutValue(ctx LayoutContext, x, y, width int) {
 // valueX is the spacious value column: every control's box starts here.
 func (ff *FormField) valueX(width int) int {
 	if ff.stacked {
-		return ff.labelIndent()
+		return 0
 	}
 	return ff.controlX(width) + 1
 }
@@ -813,23 +811,11 @@ func (ff *FormField) fewChoices() bool {
 	return len(ff.field.Options) > 0 && len(ff.field.Options) <= 8 && !ff.field.Loading && ff.selectFilter.Value() == ""
 }
 
-func (ff *FormField) labelIndent() int {
-	// Spacious drill-ins are ordinary rows: their label shares the field
-	// indent and their box the value column.
-	if ff.compact || (ff.field != nil && (ff.field.Type == FieldSeparator || ff.field.Type == FieldSpacer)) {
-		return 0
-	}
-	if ff.tokens == nil {
-		return 1
-	}
-	return max(0, ff.tokens.FormIndent())
-}
-
-// controlX returns the label→control boundary: labels start FormIndent columns
-// in from section titles, and a 2-cell gap separates the longest label from
-// its control.
+// controlX returns the label→control boundary: labels start on the column of
+// the section titles, and a 2-cell gap separates the longest label from its
+// control.
 func (ff *FormField) controlX(width int) int {
-	lw := ff.labelWidth() + ff.labelIndent()
+	lw := ff.labelWidth()
 	if width-lw-1 < 10 {
 		return min(lw, width)
 	}
@@ -1019,7 +1005,6 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 	if multiline {
 		labelBG = bg
 	}
-	labelX := x + ff.labelIndent()
 	label := rendering.TruncateVisual(ff.field.Label, max(1, ff.labelWidth()), "")
 	// Markers are appended after truncation so they are never clipped; they
 	// borrow up to 2 cells from the 2-cell label→control gap (controlX =
@@ -1037,7 +1022,7 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 	if focusedRow {
 		labelAttr = cell.AttrBold
 	}
-	buf.WriteString(labelX, y, label, labelFG, labelBG, labelAttr)
+	buf.WriteString(x, y, label, labelFG, labelBG, labelAttr)
 
 	if _, ok := ff.compactReader(r.W); ok {
 		ff.area.SetBackgroundColor(bg)
@@ -1122,7 +1107,6 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 		return
 	}
 
-	indent := ff.labelIndent()
 	labelFG, labelAttr := fg, cell.Attrs(0)
 	switch {
 	case focused:
@@ -1135,7 +1119,7 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 	}
 	labelW := ff.labelWidth() - 1
 	if ff.stacked {
-		labelW = r.W - indent - 2
+		labelW = r.W - 2
 	}
 	label := rendering.TruncateVisual(ff.field.Label, max(1, labelW), "…")
 	if ff.field.Required && ff.field.Label != "" {
@@ -1144,8 +1128,8 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 	if ff.field.Dirty && ff.field.Label != "" && !ff.hideModified {
 		label += " " + DefaultGlyphsFromTokens(ff.tokens).Modified
 	}
-	buf.WriteString(x+indent, y, label, labelFG, bg, labelAttr)
-	if source := ff.stackedSource(r.W - indent - 1); source != "" {
+	buf.WriteString(x, y, label, labelFG, bg, labelAttr)
+	if source := ff.stackedSource(r.W - 1); source != "" {
 		buf.WriteString(x+r.W-1-rendering.VisibleWidth(source), y, source, muted, bg, 0)
 	}
 
@@ -1427,8 +1411,7 @@ func mapNonEmpty(value, fallback string) string {
 }
 
 func (ff *FormField) rowButton(width int) RowButton {
-	x := ff.labelIndent()
-	return RowButton{X: x, W: min(ButtonWidth(ff.field.Label), max(0, width-x)), H: 1,
+	return RowButton{W: min(ButtonWidth(ff.field.Label), max(0, width)), H: 1,
 		Label: ff.field.Label, Action: ff.field.Target, Variant: ff.field.Variant, Disabled: ff.field.Disabled || ff.field.ReadOnly}
 }
 
@@ -1525,9 +1508,8 @@ func (ff *FormField) paintTextAreaBody(buf *surface.CellBuffer, x, y int, r Rect
 	if ff.area == nil {
 		return
 	}
-	indent := ff.labelIndent()
-	editorX := x + indent + 1
-	editorW := max(1, r.W-indent-2)
+	editorX := x + 1
+	editorW := max(1, r.W-2)
 	// Unfocused editors keep the raised field fill; focused editors keep the
 	// row highlight so the whole field reads as one surface.
 	editorBG := rowBG
@@ -1562,9 +1544,8 @@ func (ff *FormField) paintKeyValuesBody(buf *surface.CellBuffer, x, y int, r Rec
 	if ff.grid == nil {
 		return
 	}
-	indent := ff.labelIndent()
-	editorX := x + indent + 1
-	editorW := max(1, r.W-indent-2)
+	editorX := x + 1
+	editorW := max(1, r.W-2)
 	gridH := ff.keyValuesHeight()
 	// Unfocused editors keep the raised field fill; the focused editor keeps
 	// the row highlight so the whole field reads as one surface.

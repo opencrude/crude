@@ -44,6 +44,7 @@ type workspaceAgentsPage struct {
 func (m *App) newWorkspaceAgentsPage() *workspaceAgentsPage {
 	p := &workspaceAgentsPage{Base: ui.NewBase(workspaceAgentsID)}
 	p.list = activitylist.NewPanel(m.Theme, ui.NewID(workspaceAgentsID, "list"))
+	p.list.SetKeepGroupSpacing(true)
 	p.details = workspacehub.NewAgentDetails(ui.NewTokenSet(m.Theme))
 	p.list.SetHeading("Agents")
 	// One click on a row opens its details, as Enter does. The details
@@ -189,6 +190,9 @@ func (m *App) workspaceAgentItems() []ui.ListItem {
 		items = append(items, heading(workspaceAgentsHeadingOpen, "Current agents", live))
 		for _, item := range live {
 			items = append(items, m.withAgentFacts(item, costs))
+		}
+		if !m.phoneChrome() { // a touch row has its own space
+			items = append(items, ui.ListItem{Spacer: true})
 		}
 	}
 	items = append(items, heading(workspaceAgentsHeadingSave, "Previous agents", saved))

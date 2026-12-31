@@ -19,14 +19,16 @@ DejaVu Sans Mono grid (0.6 em, like JetBrains Mono). DejaVu keeps the Hebrew
 glyphs, marks, and extended Arabic coverage. Only outlines are imported from
 Vazir Code; no substitution tables or Latin glyphs enter the fallback.
 
-Crude RTL also carries Crude's own symbols in private-use code points: the
-Errand usage ring, a circle around a four-pointed star that shows each whole
-percent. A terminal draws one glyph per cell, so each state is three glyphs
-(left, middle, right) that join at the cell edges. Crude paints them only
-when it knows that the terminal uses this font (tui/fileicons).
+Crude RTL also carries Crude's own symbols in private-use code points. Crude
+paints them only when it knows that the terminal uses this font
+(tui/fileicons). They are:
 
-The logos of the agents and services that a person can sign in to are there
-too, from the drawings in scripts/agent_logos. Each one is two cells wide.
+- the logos of the agents and services that a person can sign in to, and the
+  drop of Crude, from the drawings in scripts/agent_logos. Each one is two
+  cells wide.
+- the controls: scrollbar thumbs with round ends, a horizontal track in the
+  middle of the thumb, the line of a meter, and the gap between two panels.
+  Unicode has no character for them.
 
 Usage:
     uv run scripts/build_rtl_font.py [--source dejavu.zip] [--vazir-source vazir.zip]
@@ -38,7 +40,6 @@ Writes the two Crude RTL faces and their upstream licenses to assets/fonts.
 import argparse
 import hashlib
 import io
-import math
 import sys
 import unicodedata
 import urllib.request
@@ -67,7 +68,7 @@ VAZIR_DIR = "vazir-code-font-1.1.2/"
 VAZIR_FACE = "dist/Without-Latin/Vazir-Code-Hack-WOL.ttf"
 DESCRIPTION = "Build Crude RTL, the right-to-left fallback font of Crude's terminal window."
 FAMILY = "Crude RTL"
-REVISION = 6.00
+REVISION = 7.00
 VERSION = f"Version {REVISION:.2f}"
 
 # Right-to-left scripts the font carries.
@@ -92,27 +93,14 @@ STYLES = {
     "Bold": ("DejaVuSansMono-Bold.ttf", "DejaVuSans-Bold.ttf", 700),
 }
 
-# The Errand usage ring. Code point = RING_BASE + (star * 3 + cell) * RING_STRIDE
-# + percent: star 0 is solid and 1 is the outline shown while Errand works;
-# cell 0 is left of the star, 1 holds the star, 2 is right of it. Keep this
-# layout identical to tui/ui/progress_ring.go.
-RING_BASE = 0x10C000
-RING_STRIDE = 128
-RING_PERCENTS = range(101)
-# Sizes in em. The terminal cell is 0.6 em wide (JetBrains Mono) and its row
-# spans at least -0.23 to 0.93 em around the baseline, as in Cascadia Mono;
-# the ring stays inside DejaVu's ascent and descent. The track is a hairline
-# and the remaining usage a heavy arc, so one ink color still reads as a meter.
-RING_GRID = 0.6
-RING_CENTER = 0.35
-RING_OUTER = 0.576
-RING_ARC = 0.10
-RING_TRACK = 0.038
-RING_STAR = 0.40
-RING_STAR_OUTLINE = 0.06
-# Strokes continue past the cell edges, because terminals round the cell
-# width to whole pixels.
-RING_OVERLAP = 0.04
+# Sizes of the symbols in em. The terminal cell is 0.6 em wide (JetBrains Mono)
+# and its row spans at least -0.23 to 0.93 em around the baseline, as in
+# Cascadia Mono.
+GRID = 0.6
+CENTER = 0.35
+# A symbol of several cells continues past the edges of its cells, because
+# terminals round the cell to whole pixels.
+OVERLAP = 0.04
 
 # The logos. Code point = LOGO_BASE + place in LOGOS * 2 + cell. Add a logo at
 # the end: the places are the ones in tui/fileicons/agent_logo.go. The drawings
@@ -124,9 +112,31 @@ LOGOS = (
     "claude", "openai", "codex", "gemini", "antigravity", "kimi", "opencode", "cursor",
     "githubcopilot", "goose", "amp", "qwen", "cline", "junie", "kilocode", "kiro",
     "devin", "mistral", "auggie", "factory-droid", "openrouter", "anthropic", "deepseek",
-    "ollama", "xai", "minimax", "groq", "zai", "alibaba",
+    "ollama", "xai", "minimax", "groq", "zai", "alibaba", "crude", "crude-half",
 )
 LOGO_SIZE = 0.98  # the longest side in em, a little less than its two cells
+# The icons of Nerd Fonts start at the edge of their cell and reach over the next
+# one. A logo has its middle where they have theirs, so both stand on one axis.
+LOGO_CENTER = 0.462
+
+# The scrollbars. Code point = BAR_BASE + direction * 8 + weight * 4 + part:
+# direction 0 is vertical and 1 horizontal, weight 1 is under the pointer, and
+# the parts are the start, the middle and the end of a thumb and a thumb of one
+# cell. The horizontal track follows them, then the two cells of a meter: a line
+# below a logo, as wide as the logo. The last three are the gap between two
+# panels above each other: its start and its end, which round the corners of both
+# panels, and the middle between them. Keep this layout identical to
+# tui/fileicons/controls.go.
+BAR_BASE = 0x10E000
+BAR_WEIGHTS = (0.18, 0.30)
+BAR_TRACK = 0.05
+BAR_END = 0.05  # the space between a round end and the edge of its cell
+# Half the length of the middle of a vertical thumb: a row of JetBrains Mono and
+# a little more. A longer overlap shows as a darker spot at every joint.
+BAR_REACH = 0.68
+METER_Y, METER_WIDTH, METER_HALF = 0.84, 0.10, 0.44
+# Half the height of the gap, and the round corners of the panels.
+GAP_HALF, GAP_CORNER = 0.2, 0.42
 
 
 def within(code, ranges):
@@ -277,28 +287,6 @@ def preserve_components(font, replacements):
     font.setGlyphOrder(order)
 
 
-def ring_arc(cx, cy, radius, end):
-    """A clockwise arc from 12 o'clock to `end` degrees, as cubic curves."""
-    path = pathops.Path()
-
-    def point(degrees):
-        theta = math.radians(degrees)
-        return cx + radius * math.sin(theta), cy + radius * math.cos(theta)
-
-    steps = max(1, math.ceil(end / 30))
-    path.moveTo(*point(0))
-    for i in range(steps):
-        a, b = end * i / steps, end * (i + 1) / steps
-        k = 4 / 3 * math.tan(math.radians(b - a) / 4) * radius
-        (ax, ay), (bx, by) = point(a), point(b)
-        ta, tb = math.radians(a), math.radians(b)
-        path.cubicTo(ax + k * math.cos(ta), ay - k * math.sin(ta),
-                     bx - k * math.cos(tb), by + k * math.sin(tb), bx, by)
-    if end >= 360:
-        path.close()
-    return path
-
-
 def stroked(path, width, cap):
     result = pathops.Path(path)
     result.stroke(width, cap, pathops.LineJoin.ROUND_JOIN, 4)
@@ -306,92 +294,19 @@ def stroked(path, width, cap):
     return result
 
 
-def four_pointed_star(cx, cy, radius):
-    """Four broad, curved wings with the same reach along both axes."""
-    path = pathops.Path()
-    path.moveTo(cx, cy + radius)
-    bend = radius * 0.22
-    for (x, y), (u, v) in (((0, 1), (1, 0)), ((1, 0), (0, -1)),
-                           ((0, -1), (-1, 0)), ((-1, 0), (0, 1))):
-        path.quadTo(cx + (x + u) * bend, cy + (y + v) * bend,
-                    cx + u * radius, cy + v * radius)
-    path.close()
-    return path
-
-
-def ring_cell_glyph(em, cell, percent, outline):
-    """One cell of the ring at `percent`, with its part of the star."""
-    grid, overlap = RING_GRID * em, RING_OVERLAP * em
-    cx, cy = (1.5 - cell) * grid, RING_CENTER * em
-    radius = (RING_OUTER - RING_ARC / 2) * em
-    track = ring_arc(cx, cy, radius, 360)
-    shape = stroked(track, RING_TRACK * em, pathops.LineCap.BUTT_CAP)
-    if percent:
-        arc = ring_arc(cx, cy, radius, 360 * percent / 100)
-        cap = pathops.LineCap.BUTT_CAP if percent == 100 else pathops.LineCap.ROUND_CAP
-        shape = pathops.op(shape, stroked(arc, RING_ARC * em, cap), pathops.PathOp.UNION)
-    if outline:
-        width = RING_STAR_OUTLINE * em
-        star = stroked(four_pointed_star(cx, cy, RING_STAR * em - width / 2), width, pathops.LineCap.ROUND_CAP)
-    else:
-        star = four_pointed_star(cx, cy, RING_STAR * em)
-    shape = pathops.op(shape, star, pathops.PathOp.UNION)
-    clip = pathops.Path()
-    clip.moveTo(-overlap, -em)
-    clip.lineTo(grid + overlap, -em)
-    clip.lineTo(grid + overlap, 2 * em)
-    clip.lineTo(-overlap, 2 * em)
-    clip.close()
-    shape = pathops.op(shape, clip, pathops.PathOp.INTERSECTION, clockwise=True)
-    shape.convertConicsToQuads(0.25)
-    pen = TTGlyphPen(None)
-    shape.draw(Cu2QuPen(pen, max_err=1.0))
-    return pen.glyph()
-
-
-def ring_cell_states(em, cell):
-    """Map each percent to the percent whose glyph this cell shares.
-
-    A cell changes only while the end of the arc is inside it. Every percent
-    in a run whose arc ends outside the cell draws the same part of the ring.
-    """
-    grid, overlap = RING_GRID * em, RING_OVERLAP * em
-    left, right = (cell - 1.5) * grid - overlap, (cell - 0.5) * grid + overlap
-    radius = (RING_OUTER - RING_ARC / 2) * em
-    reach = RING_ARC * em / 2 + 8  # the arc's round end, plus a margin
-
-    def inside(percent):
-        x = radius * math.sin(math.radians(360 * percent / 100))
-        return left - reach <= x <= right + reach
-
-    states, run = {}, None
-    for percent in RING_PERCENTS:
-        if inside(percent):
-            states[percent], run = percent, None
-        else:
-            run = percent if run is None else run
-            states[percent] = run
-    return states
-
-
-def add_progress_rings(font, cell):
-    """Add the Errand usage ring glyphs and map them in the Unicode tables."""
-    em = getattr(font["head"], "unitsPerEm")
-    order = list(font.getGlyphOrder())
-    names = {}
-    for star, prefix in ((0, "solid"), (1, "outline")):
-        for position, side in enumerate(("left", "star", "right")):
-            states = ring_cell_states(em, position)
-            for percent in RING_PERCENTS:
-                shared = states[percent]
-                name = f"ring.{prefix}.{side}.{shared:03d}"
-                if name not in font["glyf"].glyphs:
-                    glyph = ring_cell_glyph(em, position, shared, star == 1)
-                    font["glyf"][name] = glyph
-                    glyph.recalcBounds(font["glyf"])
-                    font["hmtx"][name] = (cell, getattr(glyph, "xMin", 0))
-                    order.append(name)
-                names[RING_BASE + (star * 3 + position) * RING_STRIDE + percent] = name
+def add_symbols(font, cell, symbols):
+    """Add the outlines of symbols, {code: (name, outline)}, one cell wide each."""
+    order, names = list(font.getGlyphOrder()), {}
+    for code, (name, outline) in symbols.items():
+        pen = TTGlyphPen(None)
+        outline.convertConicsToQuads(0.25)
+        outline.draw(Cu2QuPen(pen, max_err=1.0))
+        glyph = pen.glyph()
+        font["glyf"][name] = glyph
+        glyph.recalcBounds(font["glyf"])
+        font["hmtx"][name] = (cell, getattr(glyph, "xMin", 0))
+        order.append(name)
+        names[code] = name
     font.setGlyphOrder(order)
     # BMP subtables cannot hold these code points. Windows reads (3, 10).
     cmap = font["cmap"]
@@ -406,11 +321,89 @@ def add_progress_rings(font, cell):
             table.cmap.update(names)
     os2 = font["OS/2"]
     setattr(os2, "ulUnicodeRange3", getattr(os2, "ulUnicodeRange3") | 1 << (90 - 64))  # plane 15-16 private use
-    return len(set(names.values()))
+
+
+def bar(em, horizontal, width, start, end):
+    """A line along the middle of a cell. A true end is round and in the cell."""
+    middle, half = (CENTER, GRID / 2) if horizontal else (GRID / 2, 0.58)
+    center = GRID / 2 if horizontal else CENTER
+    reach = GRID / 2 + OVERLAP if horizontal else BAR_REACH
+    low = center - (half - BAR_END if start else reach)
+    high = center + (half - BAR_END if end else reach)
+    cap = pathops.LineCap.ROUND_CAP
+    low, high = low + (width / 2 if start else 0), high - (width / 2 if end else 0)
+    path = pathops.Path()
+    if horizontal:
+        path.moveTo(low * em, middle * em)
+        path.lineTo(high * em, middle * em)
+    else:
+        path.moveTo(middle * em, low * em)
+        path.lineTo(middle * em, high * em)
+    return stroked(path, width * em, cap)
+
+
+def scrollbars(em):
+    """The outlines of the scrollbars by code point."""
+    symbols = {}
+    for horizontal in (0, 1):
+        for weight, width in enumerate(BAR_WEIGHTS):
+            for part, (start, end) in enumerate(((1, 0), (0, 0), (0, 1), (1, 1))):
+                # The start of a vertical thumb is its top, where y is high.
+                ends = (start, end) if horizontal else (end, start)
+                name = f"bar.{'across' if horizontal else 'down'}.{weight}.{part}"
+                symbols[BAR_BASE + horizontal * 8 + weight * 4 + part] = name, bar(em, horizontal, width, *ends)
+    symbols[BAR_BASE + 16] = "bar.track", bar(em, 1, BAR_TRACK, 0, 0)
+    ends = LOGO_CENTER - METER_HALF + METER_WIDTH / 2, LOGO_CENTER + METER_HALF - METER_WIDTH / 2
+    for half, (low, high) in enumerate(((ends[0], GRID + OVERLAP), (-OVERLAP, ends[1] - GRID))):
+        path = pathops.Path()
+        path.moveTo(low * em, METER_Y * em)
+        path.lineTo(high * em, METER_Y * em)
+        symbols[BAR_BASE + 17 + half] = f"meter.{half}", stroked(path, METER_WIDTH * em, pathops.LineCap.ROUND_CAP)
+    symbols[BAR_BASE + 19] = "gap.start", panel_gap(em, 1, 0)
+    symbols[BAR_BASE + 20] = "gap.middle", panel_gap(em, 0, 0)
+    symbols[BAR_BASE + 21] = "gap.end", panel_gap(em, 0, 1)
+    return symbols
+
+
+def panel_gap(em, start, end):
+    """The gap between two panels in one cell. At a round side it widens around
+    the corner of the panel above and of the one below."""
+    top, bottom, bend = CENTER + GAP_HALF, CENTER - GAP_HALF, 0.5523 * GAP_CORNER
+    left, right = -OVERLAP / 2, GRID + OVERLAP / 2
+    path = pathops.Path()
+
+    def to(x, y, *curve):
+        points = [value * em for value in (*curve, x, y)]
+        path.cubicTo(*points) if curve else path.lineTo(*points)
+
+    if start:
+        path.moveTo(left * em, (top + GAP_CORNER) * em)
+        to(0, top + GAP_CORNER)
+        to(GAP_CORNER, top, 0, top + GAP_CORNER - bend, GAP_CORNER - bend, top)
+    else:
+        path.moveTo(left * em, top * em)
+    if end:
+        to(GRID - GAP_CORNER, top)
+        to(GRID, top + GAP_CORNER, GRID - GAP_CORNER + bend, top, GRID, top + GAP_CORNER - bend)
+        to(right, top + GAP_CORNER)
+        to(right, bottom - GAP_CORNER)
+        to(GRID, bottom - GAP_CORNER)
+        to(GRID - GAP_CORNER, bottom, GRID, bottom - GAP_CORNER + bend, GRID - GAP_CORNER + bend, bottom)
+    else:
+        to(right, top)
+        to(right, bottom)
+    if start:
+        to(GAP_CORNER, bottom)
+        to(0, bottom - GAP_CORNER, GAP_CORNER - bend, bottom, 0, bottom - GAP_CORNER + bend)
+        to(left, bottom - GAP_CORNER)
+    else:
+        to(left, bottom)
+    path.close()
+    return path
 
 
 def logo_outline(name, em):
-    """The drawing of a logo, centered on two cells and on the middle of a row."""
+    """The drawing of a logo on the axis of the icons and the middle of a row."""
     outline = pathops.Path()
     SVGPath(str(LOGO_DIR / f"{name}.svg")).draw(outline.getPen())
     outline.fillType = pathops.FillType.EVEN_ODD
@@ -420,18 +413,16 @@ def logo_outline(name, em):
     placed = pathops.Path()
     outline.draw(TransformPen(placed.getPen(), (
         scale, 0, 0, -scale,
-        RING_GRID * em - scale * (left + right) / 2,
-        RING_CENTER * em + scale * (top + bottom) / 2,
+        LOGO_CENTER * em - scale * (left + right) / 2,
+        CENTER * em + scale * (top + bottom) / 2,
     )))
     return placed
 
 
-def add_logos(font, cell):
-    """Add the two halves of every logo and map them in the Unicode tables."""
-    em = getattr(font["head"], "unitsPerEm")
-    grid, overlap = RING_GRID * em, RING_OVERLAP * em
-    order = list(font.getGlyphOrder())
-    names = {}
+def logos(em):
+    """The two halves of every logo by code point."""
+    grid, overlap = GRID * em, OVERLAP * em
+    symbols = {}
     for place, logo in enumerate(LOGOS):
         outline = logo_outline(logo, em)
         for half in range(2):
@@ -443,20 +434,10 @@ def add_logos(font, cell):
             clip.lineTo(left, 2 * em)
             clip.close()
             shape = pathops.op(outline, clip, pathops.PathOp.INTERSECTION, clockwise=True)
-            shape.convertConicsToQuads(0.25)
-            pen = TTGlyphPen(None)
-            shape.draw(Cu2QuPen(TransformPen(pen, (1, 0, 0, 1, -half * grid, 0)), max_err=1.0))
-            glyph, name = pen.glyph(), f"logo.{logo}.{half}"
-            font["glyf"][name] = glyph
-            glyph.recalcBounds(font["glyf"])
-            font["hmtx"][name] = (cell, getattr(glyph, "xMin", 0))
-            order.append(name)
-            names[LOGO_BASE + place * 2 + half] = name
-    font.setGlyphOrder(order)
-    for table in font["cmap"].tables:
-        if table.format == 12:
-            table.cmap.update(names)
-    return len(LOGOS)
+            placed = pathops.Path()
+            shape.draw(TransformPen(placed.getPen(), (1, 0, 0, 1, -half * grid, 0)))
+            symbols[LOGO_BASE + place * 2 + half] = f"logo.{logo}.{half}", placed
+    return symbols
 
 
 def build(archive, vazir, style):
@@ -507,8 +488,9 @@ def build(archive, vazir, style):
                             mono["hhea"].ascent, mono["hhea"].descent)
         set_glyph(mono, code, target, glyph, cell)
     mono.setGlyphOrder(order)
-    rings = add_progress_rings(mono, cell)
-    logos = add_logos(mono, cell)
+    em = getattr(mono["head"], "unitsPerEm")
+    symbols = logos(em) | scrollbars(em)
+    add_symbols(mono, cell, symbols)
 
     names = mono["name"]
     for name_id in (16, 17, 21, 22):
@@ -529,7 +511,7 @@ def build(archive, vazir, style):
     setattr(os2, "usWeightClass", weight)
     setattr(mono["post"], "isFixedPitch", 1)
     setattr(getattr(os2, "panose"), "bProportion", 9)  # monospaced
-    return mono, len(forms), rings, logos
+    return mono, len(forms), len(symbols)
 
 
 def main():
@@ -544,12 +526,12 @@ def main():
         vazir = load(vazir_archive, VAZIR_DIR + VAZIR_FACE)
         OUT.mkdir(parents=True, exist_ok=True)
         for style in STYLES:
-            font, fitted, rings, logos = build(archive, vazir, style)
+            font, fitted, symbols = build(archive, vazir, style)
             if "GSUB" in font:
                 sys.exit("glyph substitution survived the build")
             path = OUT / f"CrudeRTL-{style}.ttf"
             font.save(path)
-            print(f"{path.relative_to(ROOT)}: {fitted} Arabic and Persian glyphs fitted from Vazir Code, {rings} ring glyphs, {logos} logos")
+            print(f"{path.relative_to(ROOT)}: {fitted} Arabic and Persian glyphs fitted from Vazir Code, {symbols} symbols")
         (OUT / "LICENSE-DejaVu").write_bytes(archive.read(SOURCE_DIR + "LICENSE"))
         (OUT / "LICENSE-Vazir-Code").write_bytes(vazir_archive.read(VAZIR_DIR + "LICENSE"))
 

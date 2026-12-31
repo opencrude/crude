@@ -9,14 +9,15 @@ import (
 	"crude/types/setting"
 )
 
-// fieldUsageRing turns the Errand star's plan usage ring on or off.
+// fieldUsageRing turns the plan usage on or off: the line below each logo at
+// the right edge, or the line below Errand without them.
 const fieldUsageRing = "usage-ring"
 
-// usageRingField is application-only: the ring reads account usage for the
-// whole window, like the pinned account.
+// usageRingField is application-only: the window reads account usage for all
+// its workspaces, like the pinned account.
 func (m *Model) usageRingField(current setting.UI) *ui.FieldState {
-	return m.applicationToggle(fieldUsageRing, "Plan usage ring", current.ShowUsageRingOrDefault(),
-		"A ring around Errand shows how much of your plan is left.")
+	return m.applicationToggle(fieldUsageRing, "Plan usage", current.ShowUsageRingOrDefault(),
+		"A line below each agent at the right edge shows how much of its plan is left. Without those agents, a ring around Errand shows it.")
 }
 
 // fieldAgentRail shows or hides the signed-in agents at the right edge.

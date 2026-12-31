@@ -117,7 +117,7 @@ func TestBackgroundJobMouseTerminationKeepsOtherJobsAndSessionAlive(t *testing.T
 	app.Tree.Visible = false
 	projection := app.activeSessionProjection()
 	app.View()
-	if tab := app.tabStatus(*app.Win.ActiveTab()); tab.NerdIcon != ui.TerminalIcon.Nerd || tab.Pulse || app.agentStatus(orchestrator.ID) != "2 background commands running" {
+	if tab := app.tabStatus(*app.Win.ActiveTab()); tab.NerdIcon != ui.JobsIcon.Nerd || tab.Pulse || app.agentStatus(orchestrator.ID) != "2 background commands running" {
 		t.Fatalf("tab does not distinguish background commands from an active or finished turn: %+v", tab)
 	}
 	if rows := app.agentSidebarItems(); len(rows) < 2 || rows[1].Detail != "background" {

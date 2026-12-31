@@ -125,7 +125,8 @@ const (
 	RowChecksBesideText
 )
 
-func (style RowMarkStyle) gutters(tokens *TokenSet, width int, marks *RowMarks, compact bool) RowGutters {
+// Gutters is the room of the controls of a row in a collection with this style.
+func (style RowMarkStyle) Gutters(tokens *TokenSet, width int, marks *RowMarks, compact bool) RowGutters {
 	g := ResourceGutters(tokens, width, style != RowChecks, marks, compact)
 	if style == RowChecksBesideText && g.Left > 0 && width >= 40 {
 		g.Left++
@@ -176,7 +177,7 @@ func (t *Table) gutters() RowGutters {
 		return RowGutters{}
 	}
 	if t.markStyle != RowChecks {
-		return t.markStyle.gutters(t.tokens, t.Bounds().W, &t.marks, t.compact)
+		return t.markStyle.Gutters(t.tokens, t.Bounds().W, &t.marks, t.compact)
 	}
 	g := RowGutters{Left: 4}
 	if t.compact {
@@ -191,7 +192,7 @@ func (l *List) RowGutters(width int) RowGutters {
 	if l.context == "" {
 		return RowGutters{}
 	}
-	return l.markStyle.gutters(l.tokens, width, &l.marks, l.compact)
+	return l.markStyle.Gutters(l.tokens, width, &l.marks, l.compact)
 }
 
 // Paint uses the same gutters as the collection hit test.

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"crude/tui/cell"
+	"crude/tui/fileicons"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
@@ -91,11 +92,16 @@ func (m *App) paintFrame(buf *surface.CellBuffer) {
 	islands := []ui.Rect{side, main}
 	if !dock.Empty() {
 		// The first row of the bottom panel is its divider: the gap to the
-		// panes above it, with half a row of theirs.
-		p.edge(ui.Rect{X: dock.X, Y: dock.Y, W: dock.W}, dock.Y, below)
+		// panes above it. Crude's own font draws a gap in the middle of the row,
+		// so both panels keep some space. Else the panes have half of the row.
 		islands[1].H = dock.Y + dock.H - main.Y
-		p.corner(dock.X, dock.Y+1, '▟', insideLeft)
-		p.corner(dock.X+dock.W-1, dock.Y+1, '▙', insideRight)
+		if tokens.CrudeFont() {
+			p.between(dock.X, dock.Y, dock.W)
+		} else {
+			p.edge(ui.Rect{X: dock.X, Y: dock.Y, W: dock.W}, dock.Y, below)
+			p.corner(dock.X, dock.Y+1, '▟', insideLeft)
+			p.corner(dock.X+dock.W-1, dock.Y+1, '▙', insideRight)
+		}
 	}
 	for _, island := range islands {
 		if !island.Empty() {
@@ -254,6 +260,24 @@ func (p framePainter) rule0(x, y, w int) {
 			}
 			p.buf.Set(x+i, y, cell.BlankCell(glow))
 		}
+	}
+}
+
+// between paints the gap between two islands above each other in one row, with
+// the round corners of both.
+func (p framePainter) between(x, y, w int) {
+	for i := range w {
+		if c := p.buf.Get(x+i, y); ui.IsLineGlyph(c.Char) && c.FG.Equal(p.accent) {
+			continue // the pointer is on the divider
+		}
+		glyph := fileicons.GapMiddle
+		switch i {
+		case 0:
+			glyph = fileicons.GapStart
+		case w - 1:
+			glyph = fileicons.GapEnd
+		}
+		p.buf.Set(x+i, y, cell.NewCell(glyph, p.frame, p.page, 0))
 	}
 }
 

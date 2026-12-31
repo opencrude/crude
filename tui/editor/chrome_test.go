@@ -84,7 +84,7 @@ func TestHorizontalScrollbarAppearsOnDemandAndDrags(t *testing.T) {
 	}
 	foundThumb := false
 	for x := ed.gutterWidth(); x < 50-ed.scrollbarColWidth(); x++ {
-		if ch := surf.Buffer().Get(x, y).Char; ch == '▁' || ch == '▄' {
+		if ch := surf.Buffer().Get(x, y).Char; ch == '▁' || ch == '━' {
 			foundThumb = true
 			break
 		}
@@ -98,8 +98,8 @@ func TestHorizontalScrollbarAppearsOnDemandAndDrags(t *testing.T) {
 		t.Fatal("horizontal scrollbar did not enter hover state")
 	}
 	ed.Render(surf, ui.PaintContext{Theme: ed.th, Focused: true})
-	if got := surf.Buffer().Get(startX, y).Char; got != '▄' {
-		t.Fatalf("hovered horizontal thumb=%q want lower block", got)
+	if got := surf.Buffer().Get(startX, y).Char; got != '━' {
+		t.Fatalf("hovered horizontal thumb=%q want a heavy line", got)
 	}
 	before := make([]rune, 0, 20)
 	for x := startX; x < startX+20; x++ {

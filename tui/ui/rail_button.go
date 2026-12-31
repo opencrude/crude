@@ -2,6 +2,7 @@ package ui
 
 import (
 	"crude/tui/cell"
+	"crude/tui/fileicons"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 )
@@ -29,11 +30,12 @@ type RailButton struct {
 	shift   int
 	active  bool
 	open    bool
+	ink     SemanticColor
 }
 
 // NewRailButton creates a navigation button with a separate readable label.
 func NewRailButton(id ComponentID, label, action string) *RailButton {
-	return &RailButton{Button: NewButton(id, label, action)}
+	return &RailButton{Button: NewButton(id, label, action), ink: ColorMuted}
 }
 
 // SetDisplay sets the view's visual state without changing the action.
@@ -41,6 +43,9 @@ func (b *RailButton) SetDisplay(icon string, active, open bool) {
 	b.icon, b.active, b.open = icon, active, open
 	b.SetSelected(active && open)
 }
+
+// SetInk sets the ink of the icon at rest. It is quiet at first.
+func (b *RailButton) SetInk(role SemanticColor) { b.ink = role }
 
 // SetIconRow moves the icon down in the button. The last button of a rail has
 // its icon on the last row and takes the clicks of the row above it.
@@ -63,7 +68,7 @@ func (b *RailButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 		return
 	}
 	t := b.tokenSet()
-	bg, fg, attr := t.Color(ColorBg), t.Color(ColorMuted), cell.Attrs(0)
+	bg, fg, attr := t.Color(ColorBg), t.Color(b.ink), cell.Attrs(0)
 	switch {
 	case ctx.Focused:
 		bg = t.Color(ColorSelection)
@@ -77,10 +82,44 @@ func (b *RailButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	if ctx.Focused {
 		FillRect(buf, x, y, Rect{W: r.W, H: 1}, cell.BlankCell(bg))
 	}
+	column := b.iconColumn()
+	buf.WriteString(x+column, y, rendering.TruncateVisual(b.icon, r.W-column, ""), fg, bg, attr)
+}
+
+// iconColumn is the first column of the icon in the button.
+func (b *RailButton) iconColumn() int {
+	r := b.Bounds()
 	column := min(RailIconColumn, max(0, r.W/2))
 	if logo := rendering.VisibleWidth(b.icon); logo > 1 {
 		column = max(0, (r.W-logo+1)/2)
 	}
-	column += b.shift
-	buf.WriteString(x+column, y, rendering.TruncateVisual(b.icon, r.W-column, ""), fg, bg, attr)
+	return column + b.shift
+}
+
+// meterColumns is the width of the line of PaintMeter: a logo, or an icon that
+// the font draws over the next cell.
+const meterColumns = 2
+
+// lowMeter is the percentage at which a meter warns.
+const lowMeter = 20
+
+// PaintMeter draws a thin line on row y of buf below the icon: percent of it in
+// the ink of the icon, the rest quiet. A cell that is used in part has an ink
+// between the two.
+func (b *RailButton) PaintMeter(buf *surface.CellBuffer, ox, y, percent int) {
+	t := b.tokenSet()
+	bg, track, ink := t.Color(ColorBg), t.Color(ColorBorder), t.Color(b.ink)
+	switch {
+	case percent <= 0:
+		track = t.Color(ColorError)
+	case percent <= lowMeter:
+		ink = t.Color(ColorWarning)
+	}
+	for i := range meterColumns {
+		part, line := min(1, max(0, float32(percent*meterColumns-i*100)/100)), "▔"
+		if t.CrudeFont() {
+			line = string(fileicons.MeterCell(i))
+		}
+		buf.WriteString(ox+b.Bounds().X+b.iconColumn()+i, y, line, track.Blend(ink, part), bg, 0)
+	}
 }

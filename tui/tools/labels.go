@@ -124,6 +124,16 @@ var toolVerbs = map[string][3]string{
 	"acp_other":       {"Preparing tool", "Using tool", "Used tool"},
 }
 
+// CallLabel says in the words of a chat row what a recorded call did. method is
+// the name of the tool and what it worked on.
+func CallLabel(method string) string {
+	name, operand, _ := strings.Cut(method, " ")
+	if verbs, known := toolVerbs[ccrude.DisplayToolName(name)]; known {
+		return ToolTitle{Action: verbs[2], Operand: operand}.Text()
+	}
+	return method
+}
+
 // BuildToolTitle returns the title, target and state of a tool row.
 func BuildToolTitle(msg conversation.ChatMessage, phase string) ToolTitle {
 	msg.ToolName = ccrude.DisplayToolName(msg.ToolName)

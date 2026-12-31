@@ -13,6 +13,7 @@ import (
 	"crude/tui/screens/agentrail"
 	"crude/tui/ui"
 	"crude/types/accounting"
+	"crude/types/setting"
 	"crude/workspace"
 )
 
@@ -175,5 +176,90 @@ func TestNewAgentWithoutAnAccountAsksInsteadOfSettings(t *testing.T) {
 			t.Fatalf("%+v: the account menu is open: %v, Settings: %v", result, app.overlayHost.IsOpen(ui.OverlayContextMenu), app.activeSettingsPage() != nil)
 		}
 		app.overlayHost.Close(ui.OverlayContextMenu)
+	}
+}
+
+// With the logos at the right edge the star is only Errand: each logo shows its
+// own plan. A narrow window has no logos, and the star shows the plan again.
+func TestPlansMoveFromTheStarToTheRail(t *testing.T) {
+	app := railApp(t)
+	usage := &usageAccount{id: "claude", name: "Claude", supported: true}
+	show := func(width int) (star bool, logo agentrail.Agent) {
+		app.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+		app.errand.usage.accounts, app.errand.usage.selected = []*usageAccount{usage}, usage
+		app.showHeaderUsage(usage, accounting.PlanUsage{ReadAt: time.Now(), Windows: []accounting.PlanWindow{{Minutes: 300, UsedPercent: 18}}}, false)
+		_ = app.View()
+		errand, _ := app.errandState()
+		return errand.Metered, app.activity.agents.accounts[0]
+	}
+	if star, logo := show(150); star || !logo.Metered || logo.Left != 82 {
+		t.Fatalf("a wide window: star %t, logo %+v", star, logo)
+	}
+	if star, _ := show(agentRailShell - 1); !star {
+		t.Fatal("a narrow window shows the plan nowhere")
+	}
+}
+
+// "New agent with" offers the accounts and agent programs too, not only roles.
+func TestNewAgentWithListsAccounts(t *testing.T) {
+	app := railApp(t)
+	menu := app.newAgentWithMenu(0)
+	menu.Prepare(menu)
+	if labels := menuLabels(menu); !strings.Contains(labels, "Main Agent") || !strings.Contains(labels, "Claude") || !strings.Contains(labels, "Router") {
+		t.Fatalf("the menu has %s", labels)
+	}
+}
+
+// Every list of agents says what works behind a name: the model of a role and
+// the account that it is on, and the model of each account.
+func TestAgentListsNameTheModel(t *testing.T) {
+	main := setting.Category{AccountID: "router", Model: "gpt-main"}
+	agents := setting.Agents{
+		Categories:    map[string]setting.Category{"default": main, "researcher": {}, "crafter": {AccountID: "claude", Model: "opus"}},
+		AgentProfiles: map[string]setting.AgentProfile{"docs": {Category: "researcher"}},
+	}
+	accounts := map[string]provider.Account{
+		"router": {ID: "router", ProviderID: "openrouter", Label: "Router"}, "second": {ID: "second", ProviderID: "openrouter", Label: "Second"},
+		"claude": {ID: "claude", ProviderID: "acp", Label: "Claude", Connection: provider.Template{APIStandard: provider.AgentProtocolID}},
+	}
+	for id, want := range map[string]string{"default": "gpt-main · Router", "researcher": "gpt-main · Router", "crafter": "opus · Claude", "profile/docs": "gpt-main · Router"} {
+		if got := roleFacts(agents, accounts, id); got != want {
+			t.Errorf("%s shows %q, want %q", id, got, want)
+		}
+	}
+	app := railApp(t)
+	defaults := setting.App{Agents: agents, Accounts: accounts}
+	app.activity.agents.used = map[string]accountWork{"claude": {at: 5, model: "sonnet"}}
+	for id, want := range map[string]string{"router": "gpt-main", "second": "gpt-main", "claude": "sonnet"} {
+		if got := app.accountModel(id, defaults); got != want {
+			t.Errorf("account %s works with %q, want %q", id, got, want)
+		}
+	}
+}
+
+// The start page offers the accounts and agent programs as well. The one that a
+// person picks leads the session, until its account is removed.
+func TestStartPageOffersEveryAgent(t *testing.T) {
+	app := railApp(t)
+	app.openLauncher()
+	menu := app.launcherLeadMenu()
+	menu.Prepare(menu)
+	labels := menuLabels(menu)
+	for _, want := range []string{"Main Agent", "Claude", "Router"} {
+		if !strings.Contains(labels, want) {
+			t.Fatalf("the start page offers %s, without %s", labels, want)
+		}
+	}
+	menuItem(t, menu, "Claude").Action()
+	if place := app.launcherPlace(); place.Account != "claude" || place.Lead != "Claude" || place.Role != "" {
+		t.Fatalf("the prompt names %+v", place)
+	}
+	menu.Prepare(menu)
+	if !menuItem(t, menu, "Claude").Checked || menuItem(t, menu, "Main Agent").Checked {
+		t.Fatal("the menu does not mark the agent that leads")
+	}
+	app.activity.agents.accounts = nil
+	if place := app.launcherPlace(); place.Account != "" || place.Lead != "" {
+		t.Fatalf("a removed account still leads: %+v", place)
 	}
 }

@@ -27,7 +27,7 @@ func TestAgentStateIconsHaveOneMeaning(t *testing.T) {
 		statuscenter.AgentCancelling:     {"\uf04d", "#", "stopping"},
 		statuscenter.AgentThinking:       {"\uf04b", ">", "running"},
 		statuscenter.AgentTool:           {"\uf04b", ">", "running"},
-		statuscenter.AgentBackground:     {"\uf120", "$", "background"},
+		statuscenter.AgentBackground:     {"\uf0ae", "$", "background"},
 		statuscenter.AgentInterrupted:    {"\uf04c", "||", "paused"},
 		statuscenter.AgentCancelled:      {"\uf04c", "||", "cancelled"},
 		statuscenter.AgentCompleted:      {"\ueab2", "+", "finished"},

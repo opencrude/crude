@@ -9,7 +9,7 @@ var agentLogos = [...]string{
 	"claude", "openai", "codex", "gemini", "antigravity", "kimi", "opencode", "cursor",
 	"githubcopilot", "goose", "amp", "qwen", "cline", "junie", "kilocode", "kiro",
 	"devin", "mistral", "auggie", "factory-droid", "openrouter", "anthropic", "deepseek",
-	"ollama", "xai", "minimax", "groq", "zai", "alibaba",
+	"ollama", "xai", "minimax", "groq", "zai", "alibaba", "crude", "crude-half",
 }
 
 const (

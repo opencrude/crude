@@ -376,8 +376,8 @@ with zero allocations on the read path. These are lookup times, not frame times.
 
 ## Header usage on idle ticks
 
-The usage ring used to read all application settings on every due tick,
-even with the ring off. Connected shell stall samples showed the capability
+The plan usage used to read all application settings on every due tick,
+even with the setting off. Connected shell stall samples showed the capability
 settings copy in that read. The local benchmark profile showed the language
 catalog copy. The header now retains an initialized empty roster while off.
 Settings changes refresh the roster. Account and workspace changes invalidate

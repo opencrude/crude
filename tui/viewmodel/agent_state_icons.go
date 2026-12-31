@@ -35,13 +35,14 @@ const (
 )
 
 var (
-	agentRunningIcon    = ui.ActionIcon{Text: ">", Nerd: "\uf04b"}  // nf-fa-play
-	agentQuestionIcon   = ui.ActionIcon{Text: "?", Nerd: "\uf128"}  // nf-fa-question
-	agentApprovalIcon   = ui.ActionIcon{Text: "!", Nerd: "\uf132"}  // nf-fa-shield
-	agentAttentionIcon  = ui.ActionIcon{Text: "!", Nerd: "\uf0f3"}  // nf-fa-bell
-	agentRetryIcon      = ui.ActionIcon{Text: "~", Nerd: "\uf021"}  // nf-fa-refresh
-	agentCompactIcon    = ui.ActionIcon{Text: "=", Nerd: "\uf066"}  // nf-fa-compress
-	agentSubagentsIcon  = ui.ActionIcon{Text: ">", Nerd: "\uf0e8"}  // nf-fa-sitemap
+	agentRunningIcon    = ui.ActionIcon{Text: ">", Nerd: "\uf04b"} // nf-fa-play
+	agentQuestionIcon   = ui.ActionIcon{Text: "?", Nerd: "\uf128"} // nf-fa-question
+	agentApprovalIcon   = ui.ActionIcon{Text: "!", Nerd: "\uf132"} // nf-fa-shield
+	agentAttentionIcon  = ui.ActionIcon{Text: "!", Nerd: "\uf0f3"} // nf-fa-bell
+	agentRetryIcon      = ui.ActionIcon{Text: "~", Nerd: "\uf021"} // nf-fa-refresh
+	agentCompactIcon    = ui.ActionIcon{Text: "=", Nerd: "\uf066"} // nf-fa-compress
+	agentSubagentsIcon  = ui.ActionIcon{Text: ">", Nerd: "\uf0e8"} // nf-fa-sitemap
+	agentBackgroundIcon = ui.ActionIcon{Text: "$", Nerd: ui.JobsIcon.Nerd}
 	agentStoppingIcon   = ui.ActionIcon{Text: "#", Nerd: "\uf04d"}  // nf-fa-stop
 	agentPausedIcon     = ui.ActionIcon{Text: "||", Nerd: "\uf04c"} // nf-fa-pause
 	agentFinishedTone   = ui.ColorSuccess
@@ -78,7 +79,7 @@ func stateOfAgentPhase(status statuscenter.AgentStatusSnapshot) agentState {
 		statuscenter.AgentWaiting, statuscenter.AgentThinking, statuscenter.AgentResponding, statuscenter.AgentTool:
 		return agentState{icon: agentRunningIcon, tone: agentRunningTone, word: "running", rank: agentRankWorking, working: true}
 	case statuscenter.AgentBackground:
-		return agentState{icon: ui.TerminalIcon, tone: agentBackgroundTone, word: "background", rank: agentRankBackground}
+		return agentState{icon: agentBackgroundIcon, tone: agentBackgroundTone, word: "background", rank: agentRankBackground}
 	case statuscenter.AgentInterrupted:
 		return agentState{icon: agentPausedIcon, tone: agentQuietTone, word: "paused", rank: agentRankPaused}
 	case statuscenter.AgentCancelled:

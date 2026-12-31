@@ -70,6 +70,10 @@ var (
 	agentIcon      = ui.AgentIcon
 )
 
+// leadModelWidth is the most room of a model beside the agent that leads. The
+// menu below it has the whole name.
+const leadModelWidth = 32
+
 // sync writes the facts of the workspace into the controls.
 func (h *homePage) sync() {
 	s := h.owner
@@ -81,6 +85,9 @@ func (h *homePage) sync() {
 	lead := s.place.Lead
 	if lead == "" {
 		lead = "Main Agent"
+	}
+	if s.place.Model != "" {
+		lead += " · " + rendering.TruncateVisual(s.place.Model, leadModelWidth, "…")
 	}
 	h.lead.SetLabel(agentIcon.Prefix(s.nerd, lead))
 	h.lead.SetChoice("")

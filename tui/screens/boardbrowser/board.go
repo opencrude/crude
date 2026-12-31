@@ -193,7 +193,7 @@ func (s *Screen) updateRows() {
 			rows = append(rows, ui.TableRow{
 				ID: participant.ID, Payload: participant,
 				Cells: []ui.TableCell{
-					{Text: participant.Name},
+					{Text: participant.Name, Icon: ui.ActionIcon{Nerd: ui.AgentIcon.Nerd}.ForFont(s.tokens.NerdFont())},
 					{Text: state, Role: ui.ColorMuted},
 					{Text: work, Role: ui.ColorMuted},
 				},
@@ -292,12 +292,21 @@ func (s *Screen) eventRow(event collaboration.Event) ui.TableRow {
 	return ui.TableRow{
 		ID: event.ID, Payload: event,
 		Cells: []ui.TableCell{
-			{Text: event.SenderName + " → " + recipientNames(event.Recipients)},
+			{Text: senderName(event) + " → " + recipientNames(event.Recipients), Icon: eventIcon(event).ForFont(s.tokens.NerdFont())},
 			{Text: eventType(event.Kind), Role: ui.ColorMuted},
 			{Text: body},
 			{Text: ui.RelativeAge(event.CreatedAt, time.Now()), Role: ui.ColorMuted},
 		},
 	}
+}
+
+// senderName is who wrote a message. A command is called by its handle: the
+// icon and the type say already that it is one.
+func senderName(event collaboration.Event) string {
+	if event.Kind == collaboration.EventCommandOutcome {
+		return strings.TrimPrefix(event.SenderName, "Background command ")
+	}
+	return event.SenderName
 }
 
 func recipientNames(recipients []collaboration.Recipient) string {
@@ -345,6 +354,22 @@ func eventType(kind collaboration.EventKind) string {
 		return label
 	}
 	return ""
+}
+
+// eventIcon tells who or what wrote a message: a person, an agent, a command or
+// Crude itself. A report is a document.
+func eventIcon(event collaboration.Event) ui.ActionIcon {
+	switch {
+	case event.Kind == collaboration.EventReportPublished:
+		return ui.OpenFileIcon
+	case event.Kind == collaboration.EventCommandOutcome:
+		return ui.ActionIcon{Nerd: ui.TerminalIcon.Nerd}
+	case event.Origin == collaboration.OriginHuman:
+		return ui.PersonIcon
+	case event.Origin == collaboration.OriginRuntime:
+		return ui.InfoIcon
+	}
+	return ui.AgentIcon
 }
 
 // eventText is a message of an open thread, to read.
@@ -457,6 +482,10 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	}
 	footerY := height - barH
 	s.statusY = max(0, footerY-1)
+	air := 0
+	if s.statusY > 12 {
+		air = 1 // the last row does not touch the line of facts
+	}
 	filterY := min(ui.StripHeight, s.statusY)
 	s.selection.Layout(ctx, ui.Rect{})
 	if marked > 0 {
@@ -495,7 +524,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 		s.rule = ui.Rect{X: -offset, Y: bodyY, W: length, H: 1}
 		bodyY++
 	}
-	body := ui.Rect{Y: bodyY, W: width, H: max(0, s.statusY-bodyY)}
+	body := ui.Rect{Y: bodyY, W: width, H: max(0, s.statusY-air-bodyY)}
 	s.detail.Layout(ctx, body)
 	s.table.Layout(ctx, s.scroll.LayoutRight(ctx, body, 1))
 	if s.actionsMenu {

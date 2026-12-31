@@ -5,7 +5,6 @@ import (
 
 	"crude/tui/cell"
 	"crude/tui/fileicons"
-	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -24,9 +23,9 @@ const (
 // below it. Both rows are clickable, because a target of one row is too small for a mouse.
 const RowStride = ui.RailStride
 
-// errandRows is the height of the star of Errand. Its ring is a picture that
-// needs the row above and the row below the star. The row below is also the
-// upper row of Settings, which takes its clicks.
+// errandRows is the height of Errand: a row that is clickable too, its icon and
+// the line of the plan. The last one is also the upper row of Settings, which
+// takes its clicks.
 const errandRows = 3
 
 const ScreenID ui.ComponentID = "activitybar"
@@ -154,11 +153,22 @@ type Screen struct {
 	order     []View
 	buttons   [ViewRemotes + 1]*railDestination
 	settings  *railDestination
-	errand    ui.SpanStyle
-	tools     ui.ActionSpans
+	errand    Errand
+	helper    *errandButton
 	overflow  *ui.RailButton
 	border    *ui.SplitDivider
 	children  []ui.Component
+}
+
+// Errand is the state of the workspace helper above Settings.
+type Errand struct {
+	Label   string // the tooltip; without it the rail has no Errand
+	Ink     ui.SemanticColor
+	Working bool
+	// Left is the percentage that is left of the plan of its account, when
+	// Metered.
+	Left    int
+	Metered bool
 }
 
 func New(th *theme.Theme) *Screen {
@@ -178,6 +188,8 @@ func New(th *theme.Theme) *Screen {
 	}
 	s.settings = &railDestination{RailButton: ui.NewRailButton(ui.NewID(ScreenID, "settings"), "Settings", ActionSelect), view: ViewSettings}
 	s.overflow = ui.NewRailButton(ui.NewID(ScreenID, "more"), "More", ActionOverflow)
+	s.helper = &errandButton{RailButton: ui.NewRailButton(ui.NewID(ScreenID, "errand"), "", ActionErrand)}
+	s.helper.SetIconRow(errandRows - 2)
 	s.border = ui.NewSplitDivider(ui.NewID(ScreenID, "border"), nil)
 	s.border.SetResizable(false)
 	s.SetTokens(s.tokens)
@@ -273,32 +285,28 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 // Children returns the visible buttons and the fixed border.
 func (s *Screen) Children() []ui.Component { return s.children }
 
-// SetErrand updates the workspace helper. An empty style removes the button.
-func (s *Screen) SetErrand(style ui.SpanStyle) bool {
-	if s.errand == style {
+// SetErrand updates the workspace helper and reports a change.
+func (s *Screen) SetErrand(errand Errand) bool {
+	if s.errand == errand {
 		return false
 	}
-	s.errand = style
+	s.errand = errand
 	return true
 }
 
 // ErrandBounds returns the mounted button's full rail-local hit band.
-func (s *Screen) ErrandBounds() ui.Rect {
-	r, _ := s.tools.Bounds(ActionErrand)
-	return r
-}
+func (s *Screen) ErrandBounds() ui.Rect { return s.helper.Bounds() }
 
-// NeedsAnimation reports whether the visible star follows the activity clock.
+// NeedsAnimation reports whether the visible icon follows the activity clock.
 func (s *Screen) NeedsAnimation() bool {
-	return s.errand.ActivityText != "" && !s.ErrandBounds().Empty()
+	return s.errand.Working && !s.ErrandBounds().Empty()
 }
 
 // Layout places sidebar destinations above the pinned workspace tools.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	s.children = s.children[:0]
-	s.tools.Begin(s.ID(), s.tokens)
-	defer s.tools.End()
+	s.helper.Layout(ctx, ui.Rect{})
 	if r.Empty() {
 		return
 	}
@@ -323,15 +331,12 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	if y := settingsBandTop(r.H); y >= 0 {
 		if s.showErrand(r.H) {
-			style := s.errand
-			text := " " + s.tokens.Glyphs().Errand + " "
-			style.PadLeft, style.Rail = iconCol-1, true
-			if rendering.VisibleWidth(style.ActivityText) != rendering.VisibleWidth(text) {
-				style.ActivityText = ""
-			}
-			band := ui.Rect{Y: y + 1 - errandRows, W: min(ruleCol, r.W), H: errandRows}
-			s.tools.Place(ctx, band, text, ActionErrand, "", style)
-			s.children = append(s.children, s.tools.Children()...)
+			s.helper.SetTokens(s.tokens)
+			s.helper.SetLabel(s.errand.Label)
+			s.helper.SetInk(s.errand.Ink)
+			s.helper.tokens, s.helper.state = s.tokens, s.errand
+			s.helper.Layout(ctx, ui.Rect{Y: y + 1 - errandRows, W: min(ruleCol, r.W), H: errandRows})
+			s.children = append(s.children, s.helper)
 		}
 		s.settings.SetIconRow(RowStride - 1)
 		place(s.settings.RailButton, y, ViewSettings.Icon(s.nerdFont), s.active == ViewSettings)
@@ -346,6 +351,22 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 		return
 	}
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(s.tokens.Color(ui.ColorBg)))
+}
+
+// errandButton is the drop of Errand with the plan of its account below it.
+type errandButton struct {
+	*ui.RailButton
+	tokens *ui.TokenSet
+	state  Errand
+}
+
+// Paint lowers the drop on every other beat of the clock while Errand works.
+func (b *errandButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
+	b.SetDisplay(b.tokens.ErrandMark(b.state.Working && !ui.BlinkOn(ctx.Frame)), false, false)
+	b.RailButton.Paint(buf, ox, oy, ctx)
+	if r := b.Bounds(); b.state.Metered && !r.Empty() {
+		b.PaintMeter(buf, ox, oy+r.Y+r.H-1, b.state.Left)
+	}
 }
 
 type railDestination struct {
@@ -378,7 +399,7 @@ func settingsBandTop(height int) int {
 
 // Leave space for More and Settings on the shortest rails. More includes Errand.
 func (s *Screen) showErrand(height int) bool {
-	return s.errand.Tooltip != "" && height >= RowStride+errandRows+1
+	return s.errand.Label != "" && height >= RowStride+errandRows+1
 }
 
 // rowsForEntries is the space above the tools at the bottom.

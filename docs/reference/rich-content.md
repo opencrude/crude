@@ -255,19 +255,6 @@ budget, and it shows a trace, not a document.
   The shared picture worker fits it to at most 12 columns by four rows.
   Paint only native Kitty or Sixel cells above the heading when they fit.
   Never reserve space or paint a character preview for this decoration.
-- **Errand ring.** A picture worker draws the star, track and remaining arc
-  together on a transparent four-column, three-row canvas. Subpixel coverage
-  smooths the edges. Transparent pixels show the actual rail background.
-  The cache key includes the protocol, pixel geometry, theme inks, percentage
-  and activity phase. The mounted action publishes the picture it painted.
-  Windows Terminal reports a virtual 10×20 Sixel grid. The same font
-  probe that identifies the active face measures the unrounded line-to-cell
-  ratio and the ink centers of the folder and gear. The ring shares their
-  axis even when patched icons extend beyond their advance. This changes
-  only pixel drawing, not cell widths, tab layout or hit targets.
-  Custom zoom or line spacing can still change its apparent shape.
-  While a new picture is pending or unavailable it paints the current
-  theme's font or Braille ring, never a previous reading or palette.
 - **3D models.** A model file tab and other 3D content use `tui/scene3d`
   to read the file and draw the view, and `tui/screens/sceneview` to show
   it. The pane's own worker draws each frame off Update, at half pixel

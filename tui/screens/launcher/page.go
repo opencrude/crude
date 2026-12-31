@@ -59,7 +59,7 @@ func (s *Screen) start() ui.EventResult {
 	}
 	msg := ActivateMsg{Kind: ItemNewSession}
 	if !s.phone {
-		msg.Prompt, msg.Role = s.Prompt(), s.place.Role
+		msg.Prompt, msg.Role, msg.Account = s.Prompt(), s.place.Role, s.place.Account
 	}
 	return s.activate(msg)
 }

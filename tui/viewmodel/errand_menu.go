@@ -41,31 +41,29 @@ func (m *App) visibleSuggestionEditor() bool {
 	return false
 }
 
-func (m *App) errandStyle() (ui.SpanStyle, bool) {
+// errandState is what the rail shows of Errand, and false without a workspace.
+func (m *App) errandState() (activitybar.Errand, bool) {
 	if m.ws == nil || m.ws.RootPath() == "" || m.ws.RootPath() == "." {
-		return ui.SpanStyle{}, false
+		return activitybar.Errand{}, false
 	}
-	glyphs := m.rootHost.Tokens().Glyphs()
-	segment := ui.SpanStyle{Ink: ui.ColorAccent2, Tooltip: "Workspace Errand"}
+	state := activitybar.Errand{Ink: ui.ColorAccent2, Label: "Workspace Errand"}
 	if id := m.workspaceErrandAgent(); id != "" {
 		activity := m.ws.AgentActivity(id)
 		switch {
 		case activity.Status.NeedsAction:
-			segment.Ink, segment.Tooltip = ui.ColorWarning, "Workspace Errand needs attention."
+			state.Ink, state.Label = ui.ColorWarning, "Workspace Errand needs attention."
 		case activity.Active:
-			segment.ActivityText, segment.Tooltip = " "+glyphs.ErrandWorking+" ", "Workspace Errand is working."
+			state.Working, state.Label = true, "Workspace Errand is working."
 		}
 	}
-	if segment.ActivityText == "" && m.errand.suggest.request != nil && m.visibleSuggestionEditor() {
-		segment.ActivityText, segment.Tooltip = " "+glyphs.ErrandWorking+" ", "Errand is making a suggestion."
+	if !state.Working && m.errand.suggest.request != nil && m.visibleSuggestionEditor() {
+		state.Working, state.Label = true, "Errand is making a suggestion."
 	}
-	if a := m.errand.usage.selected; a != nil {
-		segment.Tooltip += "\n" + a.name + ": " + a.detail
-		if a.remaining >= 0 {
-			segment.Ring = ui.ProgressRing{Known: true, Percent: a.remaining, Pictures: &m.images.pictures}
-		}
+	if a := m.errand.usage.selected; a != nil && !m.usageOnRail() {
+		state.Label += "\n" + a.name + ": " + a.detail
+		state.Left, state.Metered = a.remaining, a.remaining >= 0
 	}
-	return segment, true
+	return state, true
 }
 
 func (m *App) errandRect() ui.Rect {
@@ -86,7 +84,7 @@ func (m *App) errandRect() ui.Rect {
 }
 
 func (m *App) openErrandMenu() tea.Cmd {
-	if _, ok := m.errandStyle(); !ok {
+	if _, ok := m.errandState(); !ok {
 		return nil
 	}
 	withEditor := m.visibleSuggestionEditor()
@@ -94,7 +92,8 @@ func (m *App) openErrandMenu() tea.Cmd {
 		Label: "Open workspace Errand", Action: func() { m.runDetachedAsyncCmd(m.openWorkspaceErrand()) },
 	}}}}}
 	m.loadHeaderUsage()
-	if len(m.errand.usage.accounts) > 0 {
+	usage := len(m.errand.usage.accounts) > 0 && !m.usageOnRail()
+	if usage {
 		menu.Sections = append(menu.Sections, m.usageSection())
 	}
 	if withEditor {
@@ -115,7 +114,9 @@ func (m *App) openErrandMenu() tea.Cmd {
 		m.errand.menu = menu
 		m.errand.menuHasEditor = withEditor
 		menu.OnClose = func() { m.errand.menu = nil }
-		open = tea.Batch(open, m.readHeaderUsage(time.Now()))
+		if usage {
+			open = tea.Batch(open, m.readHeaderUsage(time.Now()))
+		}
 	}
 	if withEditor {
 		return tea.Batch(open, m.refreshSuggestionStatus())

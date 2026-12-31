@@ -25,7 +25,7 @@ func TestHostFontSwitchUpdatesChromeWithoutReplacingTheme(t *testing.T) {
 	for _, tc := range []struct {
 		nerd                   bool
 		close, errand, working string
-	}{{false, "x", "✦", "✧"}, {true, "\uea76", "\U000f0ae2", "\U000f0ae3"}, {false, "x", "✦", "✧"}} {
+	}{{false, "x", "✦", "✧"}, {true, "\uea76", "\uf043", "\U000f0e0a"}, {false, "x", "✦", "✧"}} {
 		th.Tree.Config.UseNerdFont = &tc.nerd
 		host.SetTheme(th)
 		b := surface.NewCellBuffer(30, StripHeight)

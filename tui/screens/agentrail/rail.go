@@ -1,10 +1,12 @@
 package agentrail
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"crude/tui/fileicons"
 	"crude/tui/surface"
 	"crude/tui/ui"
 )
@@ -19,6 +21,9 @@ const (
 
 	// ActionStart starts an agent. Its payload is the ID of the account.
 	ActionStart = "agent-rail.start"
+	// ActionChoose asks which account of one logo starts the agent. Its
+	// payload is the []Agent of that logo.
+	ActionChoose = "agent-rail.choose"
 	// ActionMore lists the accounts that have no room in a low window.
 	ActionMore = "agent-rail.more"
 )
@@ -29,8 +34,18 @@ type Agent struct {
 	// Provider names the logo.
 	Provider string
 	Name     string
+	// Model is what a new agent on the account works with. Without one, a
+	// Program uses its own, and another account needs a choice.
+	Model   string
+	Program bool
 	// Note stands after the name in the tooltip: how much of the plan is left.
 	Note string
+	// Left is the percentage that is left of the plan, for the line below the
+	// logo. Metered is false while the service does not report one.
+	Left    int
+	Metered bool
+	// Used is when an agent last worked on the account.
+	Used int64
 }
 
 // Screen is the rail.
@@ -51,28 +66,39 @@ func New(tokens *ui.TokenSet) *Screen {
 // SetTokens applies a theme.
 func (s *Screen) SetTokens(tokens *ui.TokenSet) { s.tokens = tokens }
 
-// Agents returns the accounts in their order.
-func (s *Screen) Agents() []Agent { return s.agents }
-
-// SetAgents replaces the accounts and reports a change.
+// SetAgents replaces the accounts and reports a change. Accounts with the same
+// logo share one button, at the place of the first one: two equal logos would
+// not tell which account is which. The account used last leads them.
 func (s *Screen) SetAgents(agents []Agent) bool {
 	if slices.Equal(s.agents, agents) {
 		return false
 	}
 	s.agents = slices.Clone(agents)
 	s.buttons = s.buttons[:0]
+	places := make(map[string]*agentButton)
 	for _, agent := range s.agents {
-		s.buttons = append(s.buttons, &agentButton{RailButton: ui.NewRailButton(ui.NewID(ScreenID, agent.ID), "New agent · "+agent.Name, ActionStart), agent: agent})
+		logo := fileicons.AgentLogo(agent.Provider)
+		if same := places[logo]; logo != "" && same != nil {
+			same.agents = append(same.agents, agent)
+			continue
+		}
+		button := &agentButton{RailButton: ui.NewRailButton(ui.NewID(ScreenID, agent.ID), "", ActionStart), agents: []Agent{agent}}
+		places[logo] = button
+		s.buttons = append(s.buttons, button)
+	}
+	for _, button := range s.buttons {
+		slices.SortStableFunc(button.agents, func(a, b Agent) int { return cmp.Compare(b.Used, a.Used) })
+		button.name()
 	}
 	return true
 }
 
-// AgentAt returns the account at a row of the rail.
-func (s *Screen) AgentAt(row int) (Agent, bool) {
+// AgentsAt returns the accounts of the logo at a row of the rail.
+func (s *Screen) AgentsAt(row int) []Agent {
 	if i := row / ui.RailStride; row >= 0 && i < s.shown {
-		return s.agents[i], true
+		return s.buttons[i].agents
 	}
-	return Agent{}, false
+	return nil
 }
 
 // Children implements ui.Parent.
@@ -107,7 +133,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		button.Layout(ctx, ui.Rect{Y: i * ui.RailStride, W: r.W, H: min(ui.RailStride, r.H-i*ui.RailStride)})
 	}
 	for i, button := range s.buttons[:s.shown] {
-		place(button.RailButton, i, s.mark(button.agent))
+		place(button.RailButton, i, s.mark(button.agents[0]))
 	}
 	s.more.Layout(ctx, ui.Rect{})
 	if s.shown < len(s.buttons) && s.shown < rows {
@@ -142,32 +168,58 @@ func (s *Screen) Semantics() ui.Semantics {
 	return ui.Semantics{Role: ui.RoleGroup, Label: "Signed-in agents"}
 }
 
+// agentButton is one logo with its accounts, the one used last first.
 type agentButton struct {
 	*ui.RailButton
-	agent Agent
+	agents []Agent
 }
 
-// Tooltip implements ui.TooltipSource: the account and what is left of its plan.
-func (b *agentButton) Tooltip() (string, ui.Rect, bool) {
-	text, anchor, ok := b.RailButton.Tooltip()
-	if ok && b.agent.Note != "" {
-		text += " · " + b.agent.Note
+// name gives the button its words: what a click does and with which account.
+func (b *agentButton) name() {
+	if len(b.agents) == 1 {
+		b.SetLabel("New agent · " + b.agents[0].title())
+		return
 	}
-	return text, anchor, ok
+	lines := []string{"New agent"}
+	for _, agent := range b.agents {
+		lines = append(lines, agent.title())
+	}
+	b.SetLabel(strings.Join(lines, "\n"))
+}
+
+func (a Agent) title() string {
+	facts := slices.DeleteFunc([]string{a.Name, a.Model, a.Note}, func(fact string) bool { return fact == "" })
+	return strings.Join(facts, " · ")
+}
+
+// Paint adds the plan below the logo: a line as wide as the logo, in the ink of
+// the logo for what is left. The account that a click offers first has it.
+func (b *agentButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
+	b.RailButton.Paint(buf, ox, oy, ctx)
+	if r := b.Bounds(); b.agents[0].Metered && r.H >= ui.RailStride {
+		b.PaintMeter(buf, ox, oy+r.Y+1, b.agents[0].Left)
+	}
+}
+
+// choose says what a click does: one account starts, more are a choice.
+func (b *agentButton) choose(action *ui.Action) {
+	switch {
+	case action == nil:
+	case len(b.agents) == 1:
+		action.Payload = b.agents[0].ID
+	default:
+		action.ID, action.Payload = ActionChoose, b.agents
+	}
 }
 
 func (b *agentButton) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 	result := b.RailButton.Handle(ctx, event)
-	if result.Action != nil {
-		result.Action.Payload = b.agent.ID
-	}
+	b.choose(result.Action)
 	return result
 }
 
 func (b *agentButton) HandleControl(ctx ui.EventContext, op ui.ControlOperation) (ui.EventResult, error) {
 	result, err := b.RailButton.HandleControl(ctx, op)
-	if result.Action != nil {
-		result.Action.Payload = b.agent.ID
-	}
+	b.choose(result.Action)
 	return result, err
 }

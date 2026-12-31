@@ -17,8 +17,7 @@ func contentWidth(width int) int { return max(1, width-bodyInset-1) }
 type bodyBlock struct {
 	rect *ui.Rect
 	h    int
-	// The form supplies its own label indent.
-	form bool
+	form bool // it gives up its rows last, and scrolls
 	gap  bool
 }
 
@@ -76,12 +75,11 @@ func placeBlocks(blocks []bodyBlock, width, height int) {
 		if b.gap && y > 0 {
 			y++
 		}
-		x, bw, h := bodyInset, w, b.h
+		h := b.h
 		if b.form {
 			h = min(h, left)
-			x, bw = bodyInset-1, w+1
 		}
-		*b.rect = ui.Rect{X: x, Y: min(y, height), W: min(bw, max(0, width-x)), H: h}
+		*b.rect = ui.Rect{X: bodyInset, Y: min(y, height), W: min(w, max(0, width-bodyInset)), H: h}
 		if h > 0 {
 			y += h
 		}

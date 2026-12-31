@@ -77,10 +77,10 @@ func (m *App) navigationDestinations() []navDestination {
 			}
 		}
 		if view == activitySettings {
-			if style, ok := m.errandStyle(); ok {
-				e := navDestination{id: activitybar.ActionErrand, label: "Errand", icon: m.rootHost.Tokens().Glyphs().Errand, group: navPinned, run: m.openErrandMenu, alert: style.Ink == ui.ColorWarning}
-				if style.Ring.Known {
-					e.badge = fmt.Sprintf("%d%%", style.Ring.Percent)
+			if errand, ok := m.errandState(); ok {
+				e := navDestination{id: activitybar.ActionErrand, label: "Errand", icon: m.rootHost.Tokens().Glyphs().Errand, group: navPinned, run: m.openErrandMenu, alert: errand.Ink == ui.ColorWarning}
+				if errand.Metered {
+					e.badge = fmt.Sprintf("%d%%", errand.Left)
 				}
 				list = append(list, e)
 			}

@@ -30,16 +30,9 @@ func NerdFont(choice *bool) bool {
 	return f != nil && f.nerd
 }
 
-// Crude RTL (assets/fonts, built by scripts/build_rtl_font.py) also carries
-// Crude's own symbols. The Errand usage ring has three cells per state: the
-// glyph of one cell is CrudeRing + (star*3 + cell)*CrudeRingStride + percent,
-// where star 1 is the outline star and cell 0 is left of the star.
-const (
-	CrudeRing       rune = 0x10C000
-	CrudeRingStride      = 128
-	crudeRingLast        = CrudeRing + 5*CrudeRingStride + 100
-	crudeFamily          = "Crude RTL"
-)
+// crudeFamily is Crude RTL (assets/fonts, built by scripts/build_rtl_font.py).
+// It also carries Crude's own symbols: agent_logo.go and scrollbar.go.
+const crudeFamily = "Crude RTL"
 
 // CrudeFont applies an explicit choice or reports whether the terminal draws
 // Crude's own symbols: the probe found Crude RTL with them as a font or
@@ -50,26 +43,6 @@ func CrudeFont(choice *bool) bool {
 	}
 	f := detected.Load()
 	return f != nil && f.crude
-}
-
-// SixelCellAspect is the nominal display height/width of a cell when a
-// terminal advertises a virtual Sixel canvas. Zero means no estimate. It is
-// only for pixel artwork, never for character advances or layout.
-func SixelCellAspect() float64 {
-	if f := detected.Load(); f != nil {
-		return f.sixelAspect
-	}
-	return 0
-}
-
-// RailIconCenter returns the optical center of the terminal's rail icons,
-// measured from their origin in cell units. Zero means no measured face.
-// This affects only pixel artwork, never text width or hit geometry.
-func RailIconCenter() float64 {
-	if f := detected.Load(); f != nil {
-		return f.railCenter
-	}
-	return 0
 }
 
 // Base takes the last component of a path from any supported host.
@@ -117,8 +90,6 @@ func Warm() { warm() }
 type fontSupport struct {
 	nerd, crude bool
 	known       bool // nerd comes from the font of this terminal or from the person
-	sixelAspect float64
-	railCenter  float64
 }
 
 // probeFonts reads the terminal's profile once for both. A terminal name or

@@ -157,7 +157,6 @@ func NewPanel(tokens *ui.TokenSet) *Panel {
 	p.events.SetActivateAction(actionOpenPreview)
 	p.events.SetDefaultRowBackground(ui.ColorBg)
 	p.events.SetFlushRows(true)
-	p.events.SetInset(1) // the round ends of the selected row
 	p.eventsBox = &selectList{owner: p, list: p.events, onMove: func() *ui.Action { return &ui.Action{ID: actionEventMoved} }}
 	p.eventsBar = ui.NewScrollbarControl(ui.NewID(EventsID, "scrollbar"), p.events.Scroll(), tokens)
 	p.eventsBar.SetSurfaceBackground(ui.ColorBg)
@@ -167,7 +166,6 @@ func NewPanel(tokens *ui.TokenSet) *Panel {
 	p.receipts.SetActivateAction(actionOpenPreview)
 	p.receipts.SetDefaultRowBackground(ui.ColorBg)
 	p.receipts.SetFlushRows(true)
-	p.receipts.SetInset(1)
 	p.receipts.SetRowPainter(paintReceipt)
 	p.receiptsBox = &selectList{owner: p, list: p.receipts, onMove: func() *ui.Action { return &ui.Action{ID: actionReceiptMoved} }}
 	p.receiptsBar = ui.NewScrollbarControl(ui.NewID(ReceiptsID, "scrollbar"), p.receipts.Scroll(), tokens)
@@ -600,7 +598,11 @@ func (p *Panel) syncEvents() {
 	now := time.Now()
 	rows := make([]ui.ListItem, 0, len(p.timeline))
 	for _, event := range p.timeline {
-		row := ui.ListItem{ID: event.ID, Label: EventTitle(event, p.agentName), Detail: ui.RelativeAge(time.Unix(0, event.CreatedAt), now),
+		icon, ok := eventIcons[event.Kind]
+		if !ok {
+			icon = outsideIcon
+		}
+		row := ui.ListItem{ID: event.ID, Icon: icon.ForFont(p.tokens.NerdFont()), Label: EventTitle(event, p.agentName), Detail: ui.RelativeAge(time.Unix(0, event.CreatedAt), now),
 			Tooltip: snapshotTime(time.Unix(0, event.CreatedAt), now), Payload: event}
 		if p.phone {
 			row = p.phoneEvent(row, event)
@@ -809,6 +811,12 @@ func (p *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		top++ // the bar stands clear of the rows
 	}
 	bodyH := max(0, height-top)
+	inset := 1 // the round ends of the selected row
+	if ctx.DockInset > 0 {
+		inset = 0 // they stand in the margin of the panel
+	}
+	p.events.SetInset(inset)
+	p.receipts.SetInset(inset)
 	p.wide = width >= panelWideWidth && bodyH >= 4
 	p.receipts.SetActivateOnClick(!p.wide && p.agent.turn())
 	leftW := width

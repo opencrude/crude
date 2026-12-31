@@ -13,8 +13,8 @@ func TestWithFontGlyphsChoosesFoldChevrons(t *testing.T) {
 	if plain.Close != "x" || nerd.Close != "\uea76" {
 		t.Fatal("chrome did not follow the font change")
 	}
-	if plain.Errand != "✦" || plain.ErrandWorking != "✧" || nerd.Errand != "\U000f0ae2" || nerd.ErrandWorking != "\U000f0ae3" {
-		t.Fatal("Errand did not switch between the Unicode and Nerd Font stars")
+	if plain.Errand != "✦" || plain.ErrandWorking != "✧" || nerd.Errand != "\uf043" || nerd.ErrandWorking != "\U000f0e0a" {
+		t.Fatal("Errand did not switch between the Unicode and Nerd Font marks")
 	}
 	if plain.FoldExpanded != "⌄" || plain.FoldCollapsed != "›" || plain.TreeExpanded != "▾" {
 		t.Fatalf("plain fold glyphs %q %q", plain.FoldExpanded, plain.FoldCollapsed)

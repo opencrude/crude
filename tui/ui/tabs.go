@@ -52,11 +52,12 @@ func tabDetailText(folder string) string {
 	return tabDetailOpen + strings.TrimSuffix(folder, "/") + tabDetailClose
 }
 
-// tabIconGap gives every tab of a strip the same distance from icon to name.
+// tabIconGap stands between the icon and the name of a tab. It is one column:
+// a tab is one piece, and the wide space is the one between two tabs. An icon of
+// a Nerd Font reaches over half of it, and the one of a terminal over all of it.
 func tabIconGap(icon string) string {
-	if IsIcon(icon) {
-		// Some terminals give an icon two cells, others one.
-		return strings.Repeat(" ", max(1, 3-rendering.VisibleWidth(icon)))
+	if icon == TerminalIcon.Nerd {
+		return "  "
 	}
 	return " "
 }
@@ -76,8 +77,7 @@ func (s TabStatus) icon(tokens *TokenSet) string {
 	return ""
 }
 
-// prefix keeps the name at one column when a terminal measures the agent head
-// as two cells but a check or question mark as one (tabIconGap).
+// prefix is the icon of the state before the name.
 func (s TabStatus) prefix(tokens *TokenSet) string {
 	if icon := s.icon(tokens); icon != "" {
 		return icon + tabIconGap(icon)

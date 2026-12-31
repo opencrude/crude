@@ -53,6 +53,7 @@ func (m *App) refreshWorkspaceSessions(force bool) {
 		cache.byID[cache.sessions[i].ID] = i
 	}
 	cache.revision++
+	m.activity.agents.known = false // the rail leads with the account used last
 }
 
 // savedSession is a registry entry of the current workspace. A queued click

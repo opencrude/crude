@@ -306,7 +306,7 @@ const (
 	contextMenuChevron  = "›"
 	contextMenuChevronW = 2
 	// ContextMenuMaxWidth limits command menus, including their frames.
-	ContextMenuMaxWidth = 60
+	ContextMenuMaxWidth = 72
 )
 
 // contentWidth returns the exact inner content-area width (the

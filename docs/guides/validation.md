@@ -1150,14 +1150,14 @@ and run it through `scripts/tuishot.sh` with `CRUDE_BIN`/`CRUDE_ARGS`, at
 press F4 (the tooltip shows `settings.yaml` without the workspace root). F3 releases Errand's
 question; F4 checks that it is a modal over the unchanged tab and draft.
 Click the modal's **Cancel**, then F4 checks that it closed. F5 shows the
-Workspace panel; choose **Open workspace Errand** from the star above Settings; F4 checks its normal
+Workspace panel; choose **Open workspace Errand** from the Errand icon above Settings; F4 checks its normal
 agent tab. F9 exits. `CRUDE_ERRAND_VISUAL_RESULT` receives
 `ERRAND_VISUAL_SUCCESS` or the failed phase and its state.
 
 `TestErrandPanelAndBuildsVisualAcceptance` (`CRUDE_VISUAL_ERRAND_PANEL=1`) checks
 the rail entry point and connection version reader. Run it sequentially
 at 160x40 and 80x24. F2 opens Workspace. F3 checks for the rail icon and no
-duplicate link in the panel. Open the star menu and choose **Open workspace Errand**;
+duplicate link in the panel. Open the Errand menu and choose **Open workspace Errand**;
 F4 verifies its normal composer. F5 restores the main draft.
 Move the pointer away, then hover the Crude wordmark; F6 verifies both distinct
 native build hashes. F9 checks all observations and writes `CRUDE_VISUAL_PROOF`.

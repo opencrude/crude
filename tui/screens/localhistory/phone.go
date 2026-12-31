@@ -56,11 +56,6 @@ func (p *Panel) PhoneTitle() string {
 // phoneEvent is the row of a change: what happened, then when and to which
 // files.
 func (p *Panel) phoneEvent(row ui.ListItem, event localhistory.Event) ui.ListItem {
-	icon, ok := eventIcons[event.Kind]
-	if !ok {
-		icon = outsideIcon
-	}
-	row.Icon = icon.ForFont(p.tokens.NerdFont())
 	row.Label = strings.TrimSuffix(row.Label, " · "+fileCount(len(event.Paths)))
 	switch n := len(event.Paths); n {
 	case 0:

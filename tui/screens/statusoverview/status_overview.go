@@ -158,6 +158,7 @@ func newSurface(th *theme.Theme, items []Item, docked bool) *Surface {
 	if docked {
 		s.listScroll.SetSurfaceBackground(ui.ColorBg)
 	} else {
+		s.search.field.SetFlat()
 		s.listScroll.SetSurfaceBackground(ui.ColorPopupBg)
 	}
 	if docked {
@@ -480,18 +481,18 @@ func (s *Surface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.phone = phone
 		s.syncItems(true)
 	}
-	innerX := 0
-	if !s.docked {
-		innerX = min(2, max(0, r.W/2))
-	}
-	innerW := max(0, r.W-2*innerX)
 	contentH := r.H
 	listOffset := 2
 	listH := max(0, contentH-listOffset)
-	searchW := innerW
+	searchW := r.W
 	if s.docked && s.dockHeaderInset > 0 {
-		searchW = min(innerW, max(0, r.W-s.dockHeaderInset-innerX-1))
+		searchW = min(searchW, max(0, r.W-s.dockHeaderInset-1))
 	}
+	inset := 0
+	if !s.docked && !s.phone {
+		inset = ui.WindowInset
+	}
+	s.list.list.SetInset(inset)
 	if s.docked {
 		n := s.list.list.Marks().Count()
 		s.list.list.SetFlatRows(n == 0)
@@ -501,16 +502,20 @@ func (s *Surface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.layoutPhone(ctx, r)
 		return
 	}
-	s.search.Layout(ctx, ui.Rect{X: innerX, W: searchW, H: min(1, contentH)})
-	area := ui.Rect{X: innerX, Y: min(listOffset, contentH), W: innerW, H: listH}
+	if s.docked {
+		s.search.Layout(ctx, ui.Rect{W: searchW, H: min(1, contentH)})
+	} else {
+		s.search.Layout(ctx, ui.WindowFieldRect(r.W, 0))
+	}
+	area := ui.Rect{Y: min(listOffset, contentH), W: r.W, H: listH}
 	list := s.listScroll.LayoutRight(ctx, area, 0)
 	s.list.Layout(ctx, list)
-	if list.W != s.listWidth {
-		s.listWidth = list.W
+	if list.W-2*inset != s.listWidth {
+		s.listWidth = list.W - 2*inset
 		s.syncItems(true)
 		// Reflow can introduce or remove the scrollbar on the same resize.
 		if next := s.listScroll.LayoutRight(ctx, area, 0); next.W != list.W {
-			s.listWidth = next.W
+			s.listWidth = next.W - 2*inset
 			s.list.Layout(ctx, next)
 			s.syncItems(true)
 		}
@@ -523,28 +528,38 @@ func (s *Surface) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) 
 	if r.Empty() {
 		return
 	}
-	bg, divider := s.tokens.Color(ui.ColorPopupBg), s.tokens.Color(ui.ColorPopupDivider)
+	bg := s.tokens.Color(ui.ColorPopupBg)
 	if s.docked {
-		bg, divider = s.tokens.Color(ui.ColorBg), s.tokens.Color(ui.ColorBorder)
+		bg = s.tokens.Color(ui.ColorBg)
 	}
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	if s.search.Bounds().Y+1 >= r.H || s.phone {
 		return
 	}
-	y := oy + r.Y + s.search.Bounds().Y + 1
-	start := s.search.Bounds().X
-	if s.docked {
-		header := s.list.list.SelectionHeader()
-		head, rest := header.Split(ui.Rect{W: r.W, H: 1}, 0)
-		header.Paint(buf, ox+r.X, y, head, s.tokens)
-		start = rest.X
-		if start == 0 {
-			start -= s.ruleInset
-		}
+	if !s.docked {
+		ui.PaintWindowRule(buf, ox+r.X, oy+r.Y, ui.Rect{Y: 1, W: r.W, H: 1}, s.tokens)
+		return
 	}
-	for x := ox + r.X + start; x < ox+r.X+r.W-s.search.Bounds().X+s.ruleInset; x++ {
+	divider := s.tokens.Color(ui.ColorBorder)
+	y := oy + r.Y + s.search.Bounds().Y + 1
+	header := s.list.list.SelectionHeader()
+	head, rest := header.Split(ui.Rect{W: r.W, H: 1}, 0)
+	header.Paint(buf, ox+r.X, y, head, s.tokens)
+	start := rest.X
+	if start == 0 {
+		start -= s.ruleInset
+	}
+	for x := ox + r.X + start; x < ox+r.X+r.W+s.ruleInset; x++ {
 		buf.Set(x, y, cell.NewCell(ui.FirstRune(s.tokens.Glyphs().BorderH, '-'), divider, bg, 0))
 	}
+}
+
+// WindowRules implements ui.WindowRuler: the line below the search of a window.
+func (s *Surface) WindowRules() []int {
+	if s.docked || s.phone {
+		return nil
+	}
+	return []int{1}
 }
 
 func (s *Surface) paintStatusRow(buf *surface.CellBuffer, x, y, width int, item ui.ListItem, state ui.ControlState, _ ui.PaintContext, tokens *ui.TokenSet) {

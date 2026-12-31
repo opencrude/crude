@@ -36,7 +36,7 @@ func typeText(h *ui.Host, text string) {
 // control, and Enter starts a session with it.
 func TestWhatAPersonTypesStartsASession(t *testing.T) {
 	s, h, buf := testScreen(t, 140, 38, manyWorkspaces(3))
-	s.SetPlace(Place{Branch: "main", Changes: "3", Role: "crafter", Lead: "Crafter"})
+	s.SetPlace(Place{Branch: "main", Changes: "3", Role: "crafter", Lead: "Crafter", Model: "gpt-main"})
 	if h.Focused() != NewSessionID {
 		t.Fatalf("the prompt does not have the keyboard: %s", h.Focused())
 	}
@@ -49,7 +49,7 @@ func TestWhatAPersonTypesStartsASession(t *testing.T) {
 	if h.Focused() != NewSessionID || s.Prompt() != "Fix it" {
 		t.Fatalf("typed words went to %s; the prompt is %q", h.Focused(), s.Prompt())
 	}
-	if text := repaint(h, buf); !strings.Contains(text, "Fix it") || !strings.Contains(text, "Crafter") || !strings.Contains(text, "main") {
+	if text := repaint(h, buf); !strings.Contains(text, "Fix it") || !strings.Contains(text, "Crafter · gpt-main") || !strings.Contains(text, "main") {
 		t.Fatalf("the prompt hides its text, agent or branch:\n%s", text)
 	}
 	msg := activation(t, press(h, tea.KeyEnter))

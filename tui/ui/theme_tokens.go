@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"cmp"
+
 	"crude/tui/cell"
 	"crude/tui/fileicons"
 	"crude/tui/rendering"
@@ -203,7 +205,7 @@ func WindowTokens(page *TokenSet) *TokenSet {
 		return page
 	}
 	th := *page.theme
-	th.Colors.Bg = th.Colors.PopupBg
+	th.Colors.Bg, th.Colors.Gutter = th.Colors.PopupBg, nil // the line numbers stand on the window too
 	ts := NewTokenSet(&th)
 	fill, ink := ts.Color(ColorPopupBg), ts.Color(ColorFg)
 	ts.colors[ColorPopupSubtleBg] = fill.Blend(ink, .07)
@@ -555,8 +557,23 @@ func (ts *TokenSet) AgentLogo(name string) string {
 	return fileicons.AgentLogo(name)
 }
 
-// CrudeFont reports whether the terminal draws Crude RTL's own symbols.
-func (ts *TokenSet) CrudeFont() bool { return ts != nil && ts.crudeFont }
+// ErrandMark is the icon of Errand, the drop of Crude: full, or low while the
+// clock shows that it works. It is two cells wide in Crude's own font, as the
+// logos are.
+func (ts *TokenSet) ErrandMark(low bool) string {
+	name, mark := "crude", ts.Glyphs().Errand
+	if low {
+		name, mark = "crude-half", ts.Glyphs().ErrandWorking
+	}
+	return cmp.Or(ts.AgentLogo(name), mark)
+}
+
+// CrudeFont reports whether the terminal draws Crude RTL's own symbols, one cell
+// each. A terminal that gives private-use characters two cells gets the plain
+// ones.
+func (ts *TokenSet) CrudeFont() bool {
+	return ts != nil && ts.crudeFont && rendering.VisibleWidth(string(fileicons.ScrollTrack)) == 1
+}
 
 // CountdownInk uses the secondary accent for a live timer and warning ink
 // for its final thirty seconds. The time remains readable without color.

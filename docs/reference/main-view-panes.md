@@ -674,7 +674,7 @@ editor/chat facts. Workspace status remains workspace-owned.
 | Close tabs in the clicked tab's pane | **Close this tab**, other, all, left and right tabs, all in the first level of the menu. |
 | Reorder selected tab inside its group | Palette Move Tab Left/Right in Group |
 | Open File | Ctrl+O, Ctrl+Alt+P → Open File, or the tab strip's context menu |
-| Start or restore an agent in a pane | Right-click a tab, the blank tab strip or an empty pane → **Agents**: **New agent**, **New incognito agent**, **New agent with** (search the roles and profiles that can lead a session; Errand is never started twice) and **Restore agent** (search minimized agents, then earlier agents, each with its state). The agent opens in the clicked pane. Incognito is on before the agent appears. The palette offers the same commands. |
+| Start or restore an agent in a pane | Right-click a tab, the blank tab strip or an empty pane → **Agents**: **New agent**, **New incognito agent**, **New agent with** (search the roles and profiles that can lead a session, and the signed-in accounts and agent programs; Errand is never started twice) and **Restore agent** (search minimized agents, then earlier agents, each with its state). The agent opens in the clicked pane. Incognito is on before the agent appears. The palette offers the same commands. |
 
 While a session the user asked for is opening (including a request that
 waits for the automatic Errand open), the launcher's New Session action shows
@@ -916,7 +916,7 @@ subagents, forks and resumed sessions do not qualify.
   take seconds (`tui/viewmodel/remote_lifecycle.go` `sessionLifecycleBusy`).
   It is not an ordinary Agents row
   and does not count toward that sidebar badge or the Workspace panel's agent
-  list. The Errand star above Settings opens a menu. On phones, use Menu → Errand. **Open workspace Errand**
+  list. The Errand icon above Settings opens a menu. On phones, use Menu → Errand. **Open workspace Errand**
   opens its existing agent tab and composer. Workspace has no second Errand link.
   If the core has not returned the agent yet, the action opens the tab when it
   arrives; a failed start opens Errand's settings. Errand is permanent, so it has
@@ -1025,7 +1025,7 @@ brackets.
 | Compacting, waiting for subagents | `nf-fa-compress` (`=`), `nf-fa-sitemap` (`>`) | compacting, subagents |
 | Stopping | `nf-fa-stop` (`#`) | stopping |
 | Running | `nf-fa-play` (`>`), green; a tab breathes with the agent head instead | running |
-| Background command | `nf-fa-terminal` (`$`) | background |
+| Background command | `nf-fa-tasks` (`$`), the icon of Background jobs | background |
 | Paused, cancelled | `nf-fa-pause` (`\|\|`) | paused, cancelled |
 | Finished | `nf-cod-check` (`+`), green | finished |
 | Idle | the agent's own icon, muted | none |

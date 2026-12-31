@@ -17,7 +17,6 @@ import (
 
 	"crude/core/shellport"
 	"crude/tui/chatprojection"
-	"crude/tui/fileicons"
 	"crude/tui/imagepreview"
 	"crude/tui/recolor"
 	"crude/tui/rendering"
@@ -53,7 +52,7 @@ type picturesReadyMsg struct {
 	posted     *atomic.Bool
 	generation uint64
 	graph      bool
-	ring       bool
+	corners    bool
 	emptyPane  bool
 }
 
@@ -61,28 +60,26 @@ type picturesReadyMsg struct {
 // new generation (workspace, theme or terminal graphics) gives every surface
 // new sources, so each draws its pictures again.
 type pictureState struct {
-	sources     *imagepreview.Sources
-	headings    *markdownlive.HeadingCache
-	files       *picturePaths
-	pdfs        *pdfview.Library
-	cache       *imagepreview.Cache[cachedPicture]
-	ctx         context.Context
-	cancel      context.CancelFunc
-	generation  uint64
-	drawn       pictureLook
-	chat        *chatPictures
-	stopNotices context.CancelFunc
-	previews    map[pictureFolder]*documentPictures
-	live        map[pictureFolder]*livePictures
-	graphReady  func()
-	graphKeys   map[gitpanel.GraphRow]string
-	ringReady   func()
-	ringSpec    ui.RingImage
-	ringKey     string
-	cornerKeys  map[cornerImage]string
-	emptyKey    string
-	brandKey    string
-	emptyReady  func()
+	sources      *imagepreview.Sources
+	headings     *markdownlive.HeadingCache
+	files        *picturePaths
+	pdfs         *pdfview.Library
+	cache        *imagepreview.Cache[cachedPicture]
+	ctx          context.Context
+	cancel       context.CancelFunc
+	generation   uint64
+	drawn        pictureLook
+	chat         *chatPictures
+	stopNotices  context.CancelFunc
+	previews     map[pictureFolder]*documentPictures
+	live         map[pictureFolder]*livePictures
+	graphReady   func()
+	graphKeys    map[gitpanel.GraphRow]string
+	cornersReady func()
+	cornerKeys   map[cornerImage]string
+	emptyKey     string
+	brandKey     string
+	emptyReady   func()
 }
 
 // pictureLook also tracks whether document previews may resolve imports.
@@ -205,7 +202,7 @@ func (m *App) refreshPictures() {
 		m.git.panel.SetGraphPictures(graphs)
 	}
 	p.graphReady = notice(picturesReadyMsg{graph: true})
-	p.ringReady = notice(picturesReadyMsg{ring: true})
+	p.cornersReady = notice(picturesReadyMsg{corners: true})
 	source := m.newLivePictures(m.pictureOptions(chatPictureRows), m.pictureFiles("", false))
 	p.chat = &chatPictures{markdown: markdownlive.NewReadPictures(source, look.headings, look.sized, notice(picturesReadyMsg{}))}
 	for _, page := range m.settings.pages {
@@ -251,7 +248,7 @@ func (m *App) applyPicturesReady(msg picturesReadyMsg) {
 		}
 		return
 	}
-	if msg.ring {
+	if msg.corners {
 		if m.rootHost != nil && m.activity.bar != nil {
 			m.rootHost.MarkComponentPaint(m.activity.bar.ID())
 		}
@@ -355,37 +352,6 @@ func (p *pictureState) GraphPicture(row gitpanel.GraphRow) *ui.Picture {
 	return nil
 }
 
-// RingPicture uses the same worker budget and cache as document pictures.
-// Only the key is retained here. A late result can request a repaint, but
-// only a match for the current pixels, palette and reading can be painted.
-func (p *pictureState) RingPicture(spec ui.RingImage) *ui.Picture {
-	if p.cache == nil || spec.Graphics.Protocol == tea.ImageNone {
-		return nil
-	}
-	// Windows Terminal reports its virtual 10×20 Sixel grid in both
-	// size replies. Correct the artwork, not the placement or text grid.
-	if g := spec.Graphics; g.Protocol == tea.ImageSixel && g.CellWidth == 10 && g.CellHeight == 20 {
-		spec.DisplayAspect = fileicons.SixelCellAspect()
-	}
-	if p.ringSpec != spec || p.ringKey == "" {
-		p.ringSpec = spec
-		p.ringKey = fmt.Sprintf("ring:%v", spec)
-	}
-	if entry, ok, _ := p.cache.Lookup(p.ringKey); ok {
-		return entry.Picture
-	}
-	p.cache.Start(p.ringKey, func(ctx context.Context) (cachedPicture, error) {
-		canvas, err := spec.Draw(ctx)
-		if err != nil {
-			return cachedPicture{}, err
-		}
-		resource, encoded := imagepreview.TerminalResource(canvas, spec.Graphics.Protocol)
-		drawing := markdownview.Drawing{Picture: ui.NewPicture(ui.RingColumns, ui.RingRows, canvas, resource)}
-		return cachedPicture{Drawing: drawing, bytes: int64(cap(canvas.Pix) + encoded + ui.RingColumns*ui.RingRows*64)}, nil
-	}, p.ringReady)
-	return nil
-}
-
 // CornerPicture returns one round corner of the shell's panels, or nil while
 // it is not ready and in a terminal without pictures.
 func (p *pictureState) CornerPicture(spec cornerImage) *ui.Picture {
@@ -410,7 +376,7 @@ func (p *pictureState) CornerPicture(spec cornerImage) *ui.Picture {
 		}
 		resource, encoded := imagepreview.TerminalResource(canvas, spec.graphics.Protocol)
 		return cachedPicture{Picture: ui.NewPicture(1, 1, canvas, resource), bytes: int64(cap(canvas.Pix) + encoded + 64)}, nil
-	}, p.ringReady)
+	}, p.cornersReady)
 	return nil
 }
 

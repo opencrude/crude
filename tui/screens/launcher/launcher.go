@@ -58,9 +58,9 @@ type ActivateMsg struct {
 	Kind          ItemKind
 	WorkspacePath string
 	Chat          ui.ListItem // of ItemContinue
-	// Prompt is what the new session starts with, and Role is who leads it.
-	// Both are empty for a session that only opens.
-	Prompt, Role string
+	// Prompt is what the new session starts with, and Role or Account is who
+	// leads it. All are empty for a session that only opens.
+	Prompt, Role, Account string
 }
 type CommandMsg struct {
 	Screen           *Screen
@@ -94,8 +94,9 @@ type FocusHost interface {
 type Place struct {
 	Branch  string
 	Changes string // the changes of Git in a few characters, or nothing
-	// Role and Lead are the agent that leads a new session.
-	Role, Lead string
+	// Lead names the agent that leads a new session, a Role or an Account, and
+	// Model is what it works with.
+	Role, Account, Lead, Model string
 }
 
 // Screen is workspace home, the page of a workspace without an open tab. It

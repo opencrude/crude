@@ -503,6 +503,31 @@ func (l *List) SetInset(cols int) {
 	}
 }
 
+// rowWidth is the width of the text of a row. The text of a docked list keeps
+// one column free before the scrollbar that stands beside it.
+func (l *List) rowWidth() int {
+	width := l.Bounds().W - 2*l.inset
+	if l.besideScrollbar() {
+		width--
+	}
+	return max(0, width)
+}
+
+// besideScrollbar reports a docked list that scrolls.
+func (l *List) besideScrollbar() bool {
+	return l.bleed > 0 && l.scroll.Content() > l.scroll.Viewport()
+}
+
+// fillRow is the place of the fill of a row: with its round ends it takes the
+// margin of the panel at each side, or ends before the scrollbar.
+func (l *List) fillRow(x, y int) Rect {
+	r := Rect{X: x - l.bleed, Y: y, W: l.Bounds().W + 2*l.bleed, H: 1}
+	if l.besideScrollbar() {
+		r.W -= l.bleed
+	}
+	return r
+}
+
 // SetIdleCursor sets how the row of the cursor looks while another control has
 // the keys. It is StateSelected at first: the list shows where it was left.
 func (l *List) SetIdleCursor(state ControlState) { l.idleCursor, l.idleCursorSet = state, true }
@@ -713,7 +738,9 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 	if l.inset == 0 {
 		scroll = nil // its bar stands beside it
 	}
-	defer roundRows(buf, Rect{X: originX + r.X - l.bleed, Y: originY + r.Y, W: r.W + 2*l.bleed, H: r.H}, scroll, l.rowBg(), l.tokens)
+	rows := l.fillRow(originX+r.X, originY+r.Y)
+	rows.H = r.H
+	defer roundRows(buf, rows, scroll, l.rowBg(), l.tokens)
 	for row := range r.H {
 		idx := l.indexAtRow(row)
 		y := originY + r.Y + row
@@ -822,7 +849,7 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			fg, muted = l.tokens.MenuInk(st, fg)
 		}
 		if !bg.IsDefault() {
-			FillRect(buf, 0, 0, Rect{X: x - l.bleed, Y: y, W: r.W + 2*l.bleed, H: 1}, cell.BlankCell(bg))
+			FillRect(buf, 0, 0, l.fillRow(x, y), cell.BlankCell(bg))
 		}
 		if continued {
 			if item.model != nil {
@@ -831,7 +858,7 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			continue
 		}
 		x += l.inset
-		rowW := max(0, r.W-2*l.inset)
+		rowW := l.rowWidth()
 		width := l.RowContentWidth(rowW)
 		if width != rowW && l.rowID(idx) != "" {
 			g := l.RowGutters(rowW)
@@ -1006,7 +1033,7 @@ func (l *List) HandleGroup(ctx EventContext, evt Event) (EventResult, bool) {
 		return EventResult{}, false
 	}
 	ctx.LocalX -= l.inset
-	width := max(0, l.Bounds().W-2*l.inset)
+	width := l.rowWidth()
 	return RowGroup[ListItem]{Marks: &l.marks, Action: l.context, Width: width, Gutters: l.RowGutters(width), Index: l.sel.Index(), Rows: l.items, Key: l.rowID, At: l.indexAtRow, Select: l.SelectIndex}.Handle(ctx, evt)
 }
 

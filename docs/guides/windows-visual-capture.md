@@ -679,31 +679,6 @@ close/reopen. Dithering reduces Sixel's colour bands; its 256-colour palette is
 not full RGB. Pixel and alpha regressions also decode the actual writer output
 through the existing VT/Sixel parsers.
 
-## Errand usage ring acceptance
-
-Build the native viewmodel test binary. Run `TestErrandRingVisualAcceptance`
-with `CRUDE_VISUAL_ERRAND_RING=1`. For native images set
-`CRUDE_VISUAL_EXPECT_GRAPHICS=1`, `CRUDE_VISUAL_EXPECT_SIXEL=1` and
-`CRUDE_FONT=0`. Leave `NERD_FONT` unset. With the default JetBrainsMono NF
-profile, check for a 2.2 display aspect in the evidence, not the virtual
-Sixel aspect of 2. The fixture repeats the product probe through the real
-writer after the test shell's synthetic initial size. F9 checks all twelve
-painted markers against the native placement. Compare the ring center with
-the folder and Settings gear. Check all three rows for clipping. F7 switches dark and light
-themes. Check the ring on both backgrounds.
-
-For the text fallback, unset both graphics expectations and install the
-working tree's Crude RTL first, as setup does: a content-named
-copy in `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and its per-user
-registration. Use a Windows Terminal profile whose face list names
-`Crude RTL`. Set `CRUDE_VISUAL_EXPECT_CRUDE_FONT=1`. Leave `CRUDE_FONT`
-and `NERD_FONT` unset so the probe reads the actual profile. Use `await:ready` and `key:Escape`,
-then F2 to F6 for 72, 100, 15, 0 and 38 percent. Check that each state is
-one closed circle around the star, with no gap at the cell edges, a heavier
-arc for the remaining usage and warning ink at 15 and 0 percent. `quit:F9`
-checks the painted cells and writes `PASS errand ring`. Capture 160×40 and
-80×24 in separate windows. At 50×22, use Menu → Errand instead of the rail.
-
 ## Capability mention acceptance
 
 Compile the native `tui/viewmodel` test binary and select

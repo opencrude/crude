@@ -688,7 +688,11 @@ func (s *Screen) listWidth(r ui.Rect) int {
 	}
 	for _, sec := range s.list.sections {
 		if sec.open && sec.bodyH > 0 && sec.scrollbar.NeededForViewport(sec.bodyH) {
-			return panelchrome.BodyWidth(s.contentWidth(r), true)
+			width := panelchrome.BodyWidth(s.contentWidth(r), true)
+			if s.flush {
+				width-- // its rows have no margin of their own before the scrollbar
+			}
+			return max(0, width)
 		}
 	}
 	return s.contentWidth(r)
@@ -799,7 +803,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 				sec.scrollbar.Layout(ctx, ui.Rect{})
 				continue
 			}
-			barW := contentW - listW
+			barW := contentW - panelchrome.BodyWidth(contentW, true)
 			if s.phone {
 				barW = 1
 			}

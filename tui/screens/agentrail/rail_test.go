@@ -68,10 +68,10 @@ func TestLowRailOffersTheRest(t *testing.T) {
 	if got := railRow(host, 5, 4); got != "…" {
 		t.Fatalf("the last row shows %q", got)
 	}
-	if agent, ok := s.AgentAt(3); !ok || agent.ID != "b" {
-		t.Fatalf("row 3 is %+v", agent)
+	if agents := s.AgentsAt(3); len(agents) != 1 || agents[0].ID != "b" {
+		t.Fatalf("row 3 is %+v", agents)
 	}
-	if _, ok := s.AgentAt(4); ok {
+	if s.AgentsAt(4) != nil {
 		t.Fatal("the button for the rest is an account")
 	}
 }
@@ -91,5 +91,64 @@ func TestTooltipSaysTheAccountAndItsPlan(t *testing.T) {
 	host.Paint(surface.NewCellBuffer(Width, 20))
 	if text, _, ok := s.buttons[0].Tooltip(); !ok || text != "New agent · Work · 5 hours 40%" {
 		t.Fatalf("the tooltip is %q, %v", text, ok)
+	}
+}
+
+// Two accounts of one service have one logo. A click asks which of them starts
+// the agent, the one used last first, and never starts one by accident.
+func TestAccountsOfOneServiceShareTheirLogo(t *testing.T) {
+	s, host := mountRail(t, true, 20,
+		Agent{ID: "home", Provider: "chatgpt", Name: "Home", Used: 1, Note: "Weekly 90%"},
+		Agent{ID: "claude", Provider: "claude-acp", Name: "Claude"},
+		Agent{ID: "work", Provider: "chatgpt", Name: "Work", Used: 2, Note: "Weekly 40%"},
+		Agent{ID: "x", Provider: "own-1", Name: "Server one"}, Agent{ID: "y", Provider: "own-2", Name: "Server two"})
+	if got := len(s.Children()); got != 4 {
+		t.Fatalf("%d logos, want one for each service and one for each own server", got)
+	}
+	result := host.Handle(tea.MouseClickMsg{X: 1, Y: 0, Button: tea.MouseLeft})
+	if release := host.Handle(tea.MouseReleaseMsg{X: 1, Y: 0, Button: tea.MouseLeft}); result.Action == nil {
+		result = release
+	}
+	if result.Action == nil || result.Action.ID != ActionChoose {
+		t.Fatalf("the click ran %+v", result.Action)
+	}
+	if agents := result.Action.Payload.([]Agent); len(agents) != 2 || agents[0].ID != "work" || agents[1].ID != "home" {
+		t.Fatalf("the choice is %+v", agents)
+	}
+	if text, _, _ := s.buttons[0].Tooltip(); text != "New agent\nWork · Weekly 40%\nHome · Weekly 90%" {
+		t.Fatalf("the tooltip is %q", text)
+	}
+}
+
+// The line below a logo shows what is left of the plan. An account that reports
+// none has no line, and a low plan warns.
+func TestPlanLineBelowTheLogo(t *testing.T) {
+	for _, test := range []struct {
+		agent Agent
+		cells int
+		role  ui.SemanticColor
+	}{
+		{Agent{ID: "a", Provider: "chatgpt"}, 0, 0},
+		{Agent{ID: "a", Provider: "chatgpt", Metered: true, Left: 100}, 2, ui.ColorMuted},
+		{Agent{ID: "a", Provider: "chatgpt", Metered: true, Left: 15}, 2, 0},
+		{Agent{ID: "a", Provider: "chatgpt", Metered: true}, 2, ui.ColorError},
+	} {
+		s, host := mountRail(t, true, 20, test.agent)
+		buf := surface.NewCellBuffer(Width, 20)
+		host.Paint(buf)
+		cells := 0
+		for x := range Width {
+			c := buf.Get(x, 1)
+			if c.Char != fileicons.MeterCell(0) && c.Char != fileicons.MeterCell(1) {
+				continue
+			}
+			cells++
+			if test.role != 0 && !c.FG.Equal(s.tokens.Color(test.role)) {
+				t.Errorf("%+v: cell %d has %v", test.agent, x, c.FG)
+			}
+		}
+		if cells != test.cells {
+			t.Errorf("%+v: %d cells, want %d", test.agent, cells, test.cells)
+		}
 	}
 }

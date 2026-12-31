@@ -60,8 +60,8 @@ func TestChatGPTAccountEditorShowsPlanUsageAndRedeemsReset(t *testing.T) {
 		t.Fatalf("the editor does not say that it reads plan usage: %q", got)
 	}
 	runAppCommand(t, app, open.Cmd)
-	if seg, _ := app.errandStyle(); !seg.Ring.Known || seg.Ring.Percent != 58 {
-		t.Fatal("the star did not pick up the account editor's reading")
+	if left, known := app.planLeft("plan"); !known || left != 58 {
+		t.Fatal("the shell did not pick up the account editor's reading")
 	}
 	// The plan rows follow Authentication; the keyboard scrolls the form to
 	// them as a person would.
@@ -112,8 +112,8 @@ func TestChatGPTAccountEditorShowsPlanUsageAndRedeemsReset(t *testing.T) {
 	if reads != 2 {
 		t.Fatalf("plan usage reads = %d, want a read after the reset", reads)
 	}
-	if seg, _ := app.errandStyle(); !seg.Ring.Known || seg.Ring.Percent != 100 {
-		t.Fatal("the star still shows the pre-reset quota")
+	if left, known := app.planLeft("plan"); !known || left != 100 {
+		t.Fatal("the shell still has the pre-reset quota")
 	}
 	screen = paint()
 	// The footer announces the result; the editor keeps it as Last reset.
@@ -137,7 +137,7 @@ func (c *usageSettingsCounter) AppDefaults() setting.App {
 	return c.Workspace.AppDefaults()
 }
 
-func TestUsageRingTicksReuseSettings(t *testing.T) {
+func TestPlanUsageTicksReuseSettings(t *testing.T) {
 	app := newFullTestApp(t)
 	ws := wsOf(app)
 	ws.RootPath = t.TempDir()
@@ -209,7 +209,8 @@ func TestErrandOAuthUsageMenuAndPin(t *testing.T) {
 	})
 	shell := newRemoteJourneyShell(t, runtime, t.TempDir())
 	app := shell.app
-	app.Update(tea.WindowSizeMsg{Width: 132, Height: 38})
+	// The star has the plans in a window without the logos at the right edge.
+	app.Update(tea.WindowSizeMsg{Width: agentRailShell - 1, Height: 38})
 	app.paintShellFrame()
 	click := func() {
 		r := app.errandRect()
@@ -250,8 +251,8 @@ func TestErrandOAuthUsageMenuAndPin(t *testing.T) {
 	if saved, _ := owner.ReadStartupSettings(t.Context()); saved.UI.UsageAccount != "a" || app.ws.AppDefaults().UI.UsageAccount != "a" {
 		t.Fatal("pin not saved")
 	}
-	if seg, _ := app.errandStyle(); !seg.Ring.Known || seg.Ring.Percent != 20 {
-		t.Fatalf("expected Work's remaining usage, got %+v", seg)
+	if errand, _ := app.errandState(); !errand.Metered || errand.Left != 20 {
+		t.Fatalf("expected Work's remaining usage, got %+v", errand)
 	}
 	click()
 	if app.LastContextMenu.Sections[1].Items[1].MarkTone != ui.ColorAccent {
@@ -261,8 +262,8 @@ func TestErrandOAuthUsageMenuAndPin(t *testing.T) {
 	if saved, _ := owner.ReadStartupSettings(t.Context()); saved.UI.UsageAccount != "" {
 		t.Fatal("unpin not saved")
 	}
-	if seg, _ := app.errandStyle(); !seg.Ring.Known || seg.Ring.Percent != 58 {
-		t.Fatalf("expected the first account again, got %+v", seg)
+	if errand, _ := app.errandState(); !errand.Metered || errand.Left != 58 {
+		t.Fatalf("expected the first account again, got %+v", errand)
 	}
 	for _, server := range []*providersim.Server{one, two} {
 		var reads int
@@ -302,7 +303,7 @@ func TestErrandUsageFollowsSignInsAndIgnoresOldResults(t *testing.T) {
 	wsOf(app).SetAppDefaults(cfg)
 	app.syncHeaderUsage()
 	app.applyHeaderUsage(headerUsageResult{account: old, usage: accounting.PlanUsage{LimitReached: true}})
-	if seg, _ := app.errandStyle(); !cancelled || seg.Ring.Known || len(app.usageSection().Items) != 0 || old.remaining != -1 {
+	if errand, _ := app.errandState(); !cancelled || errand.Metered || len(app.usageSection().Items) != 0 || old.remaining != -1 {
 		t.Fatal("removed sign-in still affected the header")
 	}
 	cfg.Accounts["new"] = provider.Account{ID: "new", Label: "New provider", OAuth: &provider.OAuthCredentials{}}
@@ -318,7 +319,7 @@ func TestErrandUsageFollowsSignInsAndIgnoresOldResults(t *testing.T) {
 
 // With the usage ring off in Appearance, the star has no ring and no OAuth
 // usage section, and neither ticks nor opening the menu read usage.
-func TestUsageRingOffStopsEveryHeaderUsageRead(t *testing.T) {
+func TestPlanUsageOffStopsEveryHeaderUsageRead(t *testing.T) {
 	server := providersim.New(t, providersim.WithPlan(providersim.Plan{Type: "plus", Windows: []providersim.PlanWindow{{UsedPercent: 42, Length: 5 * time.Hour, ResetsIn: time.Hour}}}))
 	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(providersim.Codex), func(cfg *session.Config) {
 		conn := provider.DefaultTemplates()["chatgpt"]
@@ -358,8 +359,8 @@ func TestUsageRingOffStopsEveryHeaderUsageRead(t *testing.T) {
 			}
 		}
 	}
-	if seg, _ := app.errandStyle(); seg.Ring.Known || strings.Contains(seg.Tooltip, "Home") {
-		t.Fatalf("the star shows usage with the ring off: %+v", seg)
+	if errand, _ := app.errandState(); errand.Metered || strings.Contains(errand.Label, "Home") {
+		t.Fatalf("the star shows usage with the ring off: %+v", errand)
 	}
 	for _, request := range server.Requests() {
 		if request.Path == "/backend-api/wham/usage" {

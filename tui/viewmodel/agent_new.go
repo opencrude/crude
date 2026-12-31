@@ -7,7 +7,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/agent/provider"
 	"crude/core/shellport"
+	"crude/tui/rendering"
+	"crude/tui/screens/agentrail"
 	"crude/tui/screens/sessionsettings"
 	"crude/tui/ui"
 	"crude/tui/window"
@@ -108,7 +111,7 @@ func (m *App) newTabMenu(group window.GroupID) *ui.ContextMenuState {
 	menu := &ui.ContextMenuState{Title: "New tab", SearchPlaceholder: "Find an agent, a tab or a file", Sections: []ui.ContextMenuSection{
 		{Searchable: true, Items: append(m.newAgentItems(group), m.restoreAgentItem(group))},
 	}}
-	if accounts := m.accountAgentItems(group, newAgentRequest{}); len(accounts) > 0 {
+	if accounts := m.accountItems(m.startOn(group, newAgentRequest{})); len(accounts) > 0 {
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "New agent on", Searchable: true, Items: accounts})
 	}
 	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Searchable: true, Items: []ui.ContextMenuItem{
@@ -161,39 +164,73 @@ func (m *App) targetGroup(group window.GroupID) window.GroupID {
 	return group
 }
 
-// newAgentWithMenu lists the roles and profiles that can lead a new session:
-// the choices of the session settings' Default agent, except Errand.
+// newAgentWithMenu starts a new session with an agent of the person's choice.
 func (m *App) newAgentWithMenu(group window.GroupID) *ui.ContextMenuState {
-	fence := m.agentMenuFence(group)
-	return &ui.ContextMenuState{Title: "New agent with", SearchPlaceholder: "Find an agent", Prepare: func(menu *ui.ContextMenuState) {
-		agents := m.ws.LoadAppSettings().Agents
-		var items []ui.ContextMenuItem
-		for _, option := range sessionsettings.MainAgentOptions(agents, "") {
-			// The workspace has exactly one Errand. Never start another.
-			if option.ID == setting.ErrandRoleID {
-				continue
-			}
-			role := option.ID
-			if role == "default" {
-				role = ""
-			}
-			items = append(items, ui.ContextMenuItem{
-				ID: "agent-role/" + option.ID, Label: option.Label, Detail: roleModel(agents, option.ID),
-				SearchText: option.Detail, Disabled: option.Disabled,
-				Action: fence(func() { m.runDetachedAsyncCmd(m.startNewAgent(newAgentRequest{role: role})) }),
+	return &ui.ContextMenuState{Title: "New agent with", SearchPlaceholder: "Find an agent or an account", Prepare: func(menu *ui.ContextMenuState) {
+		fence := m.agentMenuFence(group)
+		menu.Sections = m.leadSections(func(lead sessionLead) func() {
+			return fence(func() {
+				m.runDetachedAsyncCmd(m.startNewAgent(newAgentRequest{role: lead.role, account: lead.account}))
 			})
-		}
-		menu.Sections = []ui.ContextMenuSection{{Searchable: true, Items: items}}
+		})
 	}}
 }
 
-// roleModel is the model a role or profile starts with, when it names one.
-func roleModel(agents setting.Agents, id string) string {
+// sessionLead is who leads a new session: a role or profile of Settings, or one
+// signed-in account. The zero value is the main agent.
+type sessionLead struct {
+	role, account string
+	name          string
+}
+
+// leadSections lists every agent that can lead a session, each with the model
+// that it works with: the roles and profiles of the session settings' Default
+// agent, except Errand, then the accounts with their agent programs. pick is
+// what a row does.
+func (m *App) leadSections(pick func(sessionLead) func()) []ui.ContextMenuSection {
+	defaults, agents := m.ws.AppDefaults(), m.ws.LoadAppSettings().Agents
+	var items []ui.ContextMenuItem
+	for _, option := range sessionsettings.MainAgentOptions(agents, "") {
+		// The workspace has exactly one Errand. Never start another.
+		if option.ID == setting.ErrandRoleID {
+			continue
+		}
+		role := option.ID
+		if role == "default" {
+			role = ""
+		}
+		items = append(items, m.withMenuIcon(ui.AgentIcon, ui.ContextMenuItem{
+			ID: "agent-role/" + option.ID, Label: option.Label, Detail: roleFacts(agents, defaults.Accounts, option.ID),
+			SearchText: option.Detail, Disabled: option.Disabled, Action: pick(sessionLead{role: role, name: option.Label}),
+		}))
+	}
+	sections := []ui.ContextMenuSection{{Searchable: true, Items: items}}
+	accounts := m.accountItems(func(agent agentrail.Agent) func() { return pick(sessionLead{account: agent.ID, name: agent.Name}) })
+	if len(accounts) > 0 {
+		sections[0].SectionLabel = "Agents"
+		sections = append(sections, ui.ContextMenuSection{SectionLabel: "Accounts", Searchable: true, Items: accounts})
+	}
+	return sections
+}
+
+// roleFacts are the model and the account that a role or profile works with. A
+// role without its own choice follows the main agent.
+func roleFacts(agents setting.Agents, accounts map[string]provider.Account, id string) string {
+	main := agents.Categories["default"]
+	model, account := agents.Categories[id].Model, agents.Categories[id].AccountID
 	if name, ok := strings.CutPrefix(id, "profile/"); ok {
 		profile := agents.AgentProfiles[name]
-		return firstNonempty(profile.Model, agents.Categories[profile.Category].Model)
+		category := agents.Categories[profile.Category]
+		model, account = firstNonempty(profile.Model, category.Model), firstNonempty(profile.AccountID, category.AccountID)
 	}
-	return agents.Categories[id].Model
+	if model == "" {
+		model, account = main.Model, main.AccountID
+	}
+	account = firstNonempty(account, main.AccountID)
+	if _, known := accounts[account]; model == "" || !known {
+		return model
+	}
+	return model + " · " + rendering.SanitizeForTerminal(setting.AccountName(accounts, account))
 }
 
 // restoreAgentItem opens minimized and earlier agents. It is disabled, not a
@@ -226,7 +263,7 @@ func (m *App) minimizedAgentItems() []ui.ListItem {
 			case root.IsActive():
 				state, mark, tone = "Running", "●", ui.ColorSuccess
 			case status.Phase == statuscenter.AgentBackground:
-				state, mark, tone = "Background", ui.TerminalIcon.ForFont(nerd), ui.ColorAccent
+				state, mark, tone = "Background", agentBackgroundIcon.ForFont(nerd), ui.ColorAccent
 			case root.IsCompleted():
 				state, mark, tone = "Finished", ui.SuccessIcon.ForFont(nerd), ui.ColorSuccess
 			}

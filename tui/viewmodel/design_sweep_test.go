@@ -294,7 +294,7 @@ func sweepCells(app *App, where string, report bool) []sweepFind {
 				switch next := at(x+1, y); {
 				case !blank(next) && !icon(next) && isWordStart(next.Char):
 					add("an icon touches its word", around(x, y))
-				case blank(next) && fileicons.IsWide(string(c.Char)) && !blank(at(x+2, y)) && !icon(at(x+2, y)) && isWordStart(at(x+2, y).Char):
+				case blank(next) && fileicons.IsWide(string(c.Char)) && !blank(at(x+2, y)) && !icon(at(x+2, y)) && isWordStart(at(x+2, y).Char) && !sweepTab(app, x, y):
 					add("a wide icon has one column", around(x, y))
 				}
 			}
@@ -389,6 +389,22 @@ func sweepTabFade(app *App, x, y int) bool {
 	}
 	host := app.rootHost
 	id := host.HitTest(max(ui.PhoneMargin, min(app.width-1-ui.PhoneMargin, x)), y)
+	_, tabs := host.Component(id).(*ui.Tabs)
+	return tabs
+}
+
+// sweepTab reports a tab at x,y. Its icon stands one column from its name, so
+// that a tab reads as one piece.
+func sweepTab(app *App, x, y int) bool {
+	host, id := app.rootHost, app.rootHost.HitTest(x, y)
+	if windows := shownWindows(app); len(windows) > 0 {
+		fw := windows[len(windows)-1]
+		if frame, ok := fw.Content.(*ui.WindowFrameWidget); ok && fw.ContainsPoint(x, y) {
+			left, top := fw.Position()
+			host = frame.Host()
+			id = host.HitTest(x-left, y-top)
+		}
+	}
 	_, tabs := host.Component(id).(*ui.Tabs)
 	return tabs
 }

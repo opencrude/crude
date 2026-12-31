@@ -72,10 +72,13 @@ type Job struct {
 
 type Screen struct {
 	ui.Base
-	wheel                     ui.WheelRest
-	tokens                    *ui.TokenSet
-	jobs                      []Job
-	marks                     ui.RowMarks
+	wheel  ui.WheelRest
+	tokens *ui.TokenSet
+	jobs   []Job
+	marks  ui.RowMarks
+	// lit is the row whose command has the keys, -1 for none. The command
+	// paints first in its row, so the buttons beside it stand on its fill.
+	lit                       int
 	visible                   int
 	attention                 bool
 	lastNow                   time.Time
@@ -379,9 +382,9 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 	if r.Empty() {
 		return
 	}
+	s.lit = -1
 	bg := s.tokens.Color(ui.ColorBg)
 	muted := s.tokens.Color(ui.ColorMuted)
-	fg := s.tokens.Color(ui.ColorFg)
 	ui.FillRect(buf, originX, originY, r, cell.BlankCell(bg))
 
 	x, y := originX+r.X, originY+r.Y
@@ -401,10 +404,8 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 	case len(s.page.Children()) > 0:
 		region := fmt.Sprintf("%d-%d of %d", s.first+1, s.first+len(s.statuses), len(s.rows))
 		buf.WriteString(x+title.X, y, rendering.TruncateLine(region, title.W), muted, bg, 0)
-	case !head.Empty():
-		buf.WriteString(x+title.X, y, rendering.TruncateLine("Jobs", title.W), fg, bg, cell.AttrBold)
 	default:
-		s.paintHeader(buf, x, y, cols, muted, bg)
+		s.paintHeader(buf, x, y, cols, muted, bg, head.Empty())
 	}
 
 	for i, status := range s.statuses {
@@ -586,7 +587,12 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	return c
 }
 
-func (s *Screen) paintHeader(buf *surface.CellBuffer, x, y int, c columnLayout, muted, bg cell.Color) {
+// paintHeader names the columns. The number of checked jobs takes the place of
+// the first name.
+func (s *Screen) paintHeader(buf *surface.CellBuffer, x, y int, c columnLayout, muted, bg cell.Color, job bool) {
+	if !job {
+		c.commandW = 0
+	}
 	for _, h := range [...]struct {
 		label string
 		x, w  int
@@ -739,7 +745,14 @@ type OutputRequest struct {
 	Job    Job
 }
 
-func (s *Screen) titleWidth() int { return max(0, s.Bounds().W-4*len(s.page.Children())) }
+// titleWidth is the room of the number of checked jobs: the first column, or
+// the row beside the page buttons, which has no column names.
+func (s *Screen) titleWidth() int {
+	if pages := len(s.page.Children()); pages > 0 {
+		return max(0, s.Bounds().W-4*pages)
+	}
+	return s.columns.commandX + s.columns.commandW
+}
 
 func (s *Screen) changePage(delta int) ui.EventResult {
 	next := s.first + delta*s.capacity
@@ -1065,6 +1078,30 @@ func (c *rowControl) setTokens(tokens *ui.TokenSet) {
 	c.base().SetSurfaceBackground(bg)
 }
 
+// Paint shows the row of the command that has the keys as selected, from edge
+// to edge as in every other list.
+func (c *rowControl) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
+	tokens := c.owner.tokens
+	fill := tokens.Color(ui.ColorSelection)
+	if c.row == c.owner.lit {
+		c.base().SetSurfaceBackground(fill)
+		defer c.setTokens(tokens)
+	}
+	c.Component.Paint(buf, ox, oy, ctx)
+	if c.link != nil && ctx.Focused && !c.owner.phone {
+		c.owner.lit = c.row
+		behind, r := tokens.Color(ui.ColorBg), c.owner.Bounds()
+		y := oy + c.Bounds().Y
+		for x := ox - 1; x <= ox+r.W; x++ {
+			if at := buf.Get(x, y); at.BG.Equal(behind) {
+				at.BG = fill
+				buf.Set(x, y, at)
+			}
+		}
+		ui.RoundTableRows(buf, ui.Rect{X: ox, Y: y, W: r.W, H: 1}, behind, tokens)
+	}
+}
+
 // WheelTarget keeps the list reachable over command links and buttons.
 func (c *rowControl) WheelTarget() ui.ComponentID { return c.owner.ID() }
 
@@ -1167,7 +1204,7 @@ func jobKey(job Job) string {
 	return fmt.Sprintf("%q/%q/%q/%q/%d/%d", job.SessionID, job.OwnerID, job.TaskID, job.Handle, job.PID, job.StartedAt.UnixNano())
 }
 func (s *Screen) jobGutters(width int) ui.RowGutters {
-	return ui.ResourceGutters(s.tokens, width, true, &s.marks, false)
+	return ui.RowChecksBesideText.Gutters(s.tokens, width, &s.marks, false)
 }
 
 func (s *Screen) selectionHeader() ui.SelectionHeader {

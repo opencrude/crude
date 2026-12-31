@@ -332,8 +332,8 @@ func TestFormSubsectionLabelsIndentFromSectionTitles(t *testing.T) {
 	if titleX != 0 {
 		t.Fatalf("section title x=%d want 0", titleX)
 	}
-	if fieldX != tokens.FormIndent() {
-		t.Fatalf("field label x=%d want FormIndent %d", fieldX, tokens.FormIndent())
+	if fieldX != 0 {
+		t.Fatalf("field label x=%d, want the column of the section title", fieldX)
 	}
 }
 

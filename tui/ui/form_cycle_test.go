@@ -82,7 +82,7 @@ func TestCheckBoxesStandBesideTheirLabels(t *testing.T) {
 	form.SetFieldGap(1)
 	form.Layout(LayoutContext{}, form.Bounds())
 	form.Paint(buf, 0, 0, PaintContext{})
-	if a, b := formRowText(buf, 0), formRowText(buf, 1); !strings.HasPrefix(a, " [x] Enabled") || !strings.HasPrefix(b, " [ ] Hidden") {
+	if a, b := formRowText(buf, 0), formRowText(buf, 1); !strings.HasPrefix(a, "[x] Enabled") || !strings.HasPrefix(b, "[ ] Hidden") {
 		t.Fatalf("rows %q and %q", a, b)
 	}
 	clickField(form, "off", 40)

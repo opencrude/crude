@@ -25,12 +25,12 @@ func TestTerminalVersionTurnsTheIconsOn(t *testing.T) {
 		"iTerm2 3.5.10":                    false,
 		"":                                 false,
 	} {
-		detected.Store(&fontSupport{railCenter: .7})
+		detected.Store(&fontSupport{crude: true})
 		if got := UseTerminalVersion(name); got != want || NerdFont(nil) != want {
 			t.Errorf("%q: %t, icons %t, want %t", name, got, NerdFont(nil), want)
 		}
-		if RailIconCenter() != .7 {
-			t.Errorf("%q lost the measures of the font", name)
+		if !CrudeFont(nil) {
+			t.Errorf("%q lost the symbols of the font", name)
 		}
 	}
 	// NERD_FONT=0 and a font map in the profile stay in effect.

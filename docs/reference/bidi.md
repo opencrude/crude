@@ -281,25 +281,29 @@ Urdu, Sindhi and Kirghiz letters) come from the terminal's fallback.
 archives. The upstream licenses are `assets/fonts/LICENSE-DejaVu` and
 `assets/fonts/LICENSE-Vazir-Code`.
 
-Since revision 5, Crude RTL also carries Crude's own symbols at private-use
-code points from U+10C000: the Errand usage ring, a circle around a
-four-pointed star for each whole percent, with a solid star and the outline
-star of the activity clock. Each state is three one-cell glyphs that overlap
-at the cell edges, so the circle stays closed when a terminal rounds its cell
-width. A hairline track and a heavy arc keep the meter readable in one ink.
-`fileicons.CrudeRing` and the build script share the layout. Since revision 6
-the font also has the logos of the agents and services that a person can sign in
-to, two cells each from U+10D000. `scripts/agent_logos` has the drawings, and
-`fileicons.AgentLogo` finds the logo of an account. Add a logo at the end of both
-lists, and build the font again. When a native
-[picture](rich-content.md#pictures) is not available, Crude uses these
-glyphs only if the font probe finds this face as a terminal fallback
-([settings](settings.md)); otherwise the rail uses its Braille ring.
+Crude RTL also carries Crude's own symbols at private-use code points. Crude
+uses them only if the font probe finds this face, with all of them, as a
+terminal fallback ([settings](settings.md)). Else it draws plain characters.
+
+- From U+10D000, two cells each: the logos of the agents and services that a
+  person can sign in to, and the drop of Crude, full and low, for Errand.
+  `scripts/agent_logos` has the drawings, and `fileicons.AgentLogo` finds the
+  logo of an account. Add a logo at the end of both lists, and build the font
+  again.
+- From U+10E000, one cell each: controls (`tui/fileicons/controls.go`). A scrollbar
+  thumb has a start, a middle and an end, so its ends are round; no character of
+  Unicode has that. The parts overlap at the cell edges, so a thumb stays closed
+  when a terminal rounds its cells or adds space between its lines. The
+  horizontal track is in the middle of the thumb. The meter is the line below a
+  logo. The panel gap leaves a third of a row to each panel beside it.
+
+A change to the symbols needs a new `REVISION`. Do not use the code points of an
+older revision again: a terminal keeps a face that it has open.
 
 | Window | How Crude RTL is used |
 |---|---|
 | Windows (native setup or `install.ps1`) | Copied into `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and registered there for the user, with or without the GUI window. An update registers a new file instead of overwriting a face an open terminal is using. The Crude profile always uses `JetBrainsMono NF, Crude RTL` at 12 pt. The first face supplies Latin and icons. Crude RTL supplies missing right-to-left glyphs. |
-| Linux (with or without `--gui`) | Copied to `$XDG_DATA_HOME/fonts/CrudeRTL` (normally `~/.local/share/fonts/CrudeRTL`); the private Ghostty profile maps Arabic, Hebrew and the Errand ring to it before the normal fallback |
+| Linux (with or without `--gui`) | Copied to `$XDG_DATA_HOME/fonts/CrudeRTL` (normally `~/.local/share/fonts/CrudeRTL`); the private Ghostty profile maps Arabic, Hebrew and Crude's symbols to it before the normal fallback |
 | macOS (standalone source build) | `crude --desktop install` installs the faces in `~/Library/Fonts` |
 | Another terminal | Start the installed release or use [desktop repair](updates.md#desktop-actions-and-fonts), then add Crude RTL as the fallback after your font |
 
@@ -398,7 +402,7 @@ go test ./tui/compositor
 go test ./tui/viewmodel -run 'RightToLeft|HostBidi|Konsole'
 cd third_party/bubbletea && go test -run HostBidi .
 uv run scripts/build_rtl_font.py   # rebuilds assets/fonts from the pinned sources
-uv run scripts/test_rtl_font.py    # checks coverage, grid advance, joins and ring seams in both weights
+uv run scripts/test_rtl_font.py    # checks coverage, grid advance, joins and symbols in both weights
 ```
 
 Native acceptance uses `scripts/tuishot.ps1 -WtProfile <profile>` with a

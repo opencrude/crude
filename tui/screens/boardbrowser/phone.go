@@ -63,7 +63,7 @@ func phoneActions(buttons []ui.ActionBarButton) []ui.ActionBarButton {
 // it is more than a message, its age and how it starts.
 func phoneEventRow(event collaboration.Event, body string) ui.TableRow {
 	return ui.TableRow{ID: event.ID, Payload: event, Cells: []ui.TableCell{
-		{Text: event.SenderName + " → " + recipientNames(event.Recipients)},
+		{Text: senderName(event) + " → " + recipientNames(event.Recipients)},
 		{Text: eventType(event.Kind)},
 		{Text: ui.RelativeAge(event.CreatedAt, time.Now())},
 		{Text: body},

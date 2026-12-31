@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"crude/workspace/projectstore"
@@ -11,14 +12,13 @@ import (
 
 	"crude/agent/sessiondb"
 	"crude/core/shellport"
+	"crude/tui/screens/agentrail"
 	filepickerscreen "crude/tui/screens/filepicker"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/launcher"
 	"crude/tui/screens/panelchrome"
-	"crude/tui/screens/sessionsettings"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
-	"crude/types/setting"
 )
 
 // launcherHelpSegments is rendered in the bottom-right status region while the
@@ -62,7 +62,7 @@ func (m *App) handleLauncherActivate(msg launcher.ActivateMsg) tea.Cmd {
 		m.openFolderPicker()
 		return nil
 	case launcher.ItemNewSession:
-		return m.startNewAgent(newAgentRequest{role: msg.Role, first: msg.Prompt})
+		return m.startNewAgent(newAgentRequest{role: msg.Role, account: msg.Account, first: msg.Prompt})
 	case launcher.ItemContinue:
 		return m.activateAgentRow(msg.Chat, m.openPreviousAgent)
 	case launcher.ItemWorkspace:
@@ -104,32 +104,42 @@ func (m *App) handleLauncherCommand(msg launcher.CommandMsg) tea.Cmd {
 // launcherLeadMenu lists the agents that can lead a session from the start page.
 func (m *App) launcherLeadMenu() *ui.ContextMenuState {
 	screen := m.launcher.screen
-	return &ui.ContextMenuState{Title: "Who leads", Prepare: func(menu *ui.ContextMenuState) {
-		agents := m.ws.LoadAppSettings().Agents
-		var items []ui.ContextMenuItem
-		for _, option := range sessionsettings.MainAgentOptions(agents, "") {
-			if option.ID == setting.ErrandRoleID {
-				continue // the workspace has exactly one Errand
+	return &ui.ContextMenuState{Title: "Who leads", SearchPlaceholder: "Find an agent or an account", Prepare: func(menu *ui.ContextMenuState) {
+		menu.Sections = m.leadSections(func(lead sessionLead) func() {
+			return func() {
+				if m.launcher.screen == screen {
+					m.launcher.lead = lead
+					m.rootHost.MarkLayout()
+				}
 			}
-			role := option.ID
-			if role == "default" {
-				role = ""
-			}
-			items = append(items, ui.ContextMenuItem{ID: "lead/" + option.ID, Label: option.Label, Detail: roleModel(agents, option.ID),
-				SearchText: option.Detail, Disabled: option.Disabled, Checked: role == m.launcher.role, Action: func() {
-					if m.launcher.screen == screen {
-						m.launcher.role, m.launcher.lead = role, option.Label
-						m.rootHost.MarkLayout()
-					}
-				}})
+		})
+		current := "agent-role/" + firstNonempty(m.launcher.lead.role, "default")
+		if m.launcher.lead.account != "" {
+			current = "agent-account/" + m.launcher.lead.account
 		}
-		menu.Sections = []ui.ContextMenuSection{{Items: items}}
+		for _, section := range menu.Sections {
+			for i := range section.Items {
+				section.Items[i].Checked = section.Items[i].ID == current
+			}
+		}
 	}}
 }
 
-// launcherPlace is what the prompt of the start page says about the workspace.
+// launcherPlace is what the prompt of the start page says about the workspace
+// and the agent that leads the session.
 func (m *App) launcherPlace() launcher.Place {
-	place := launcher.Place{Role: m.launcher.role, Lead: m.launcher.lead}
+	m.syncAgentRail()
+	lead, agents := &m.launcher.lead, m.activity.agents
+	account := slices.IndexFunc(agents.accounts, func(agent agentrail.Agent) bool { return agent.ID == lead.account })
+	if lead.account != "" && account < 0 {
+		*lead = sessionLead{} // the account is gone
+	}
+	place := launcher.Place{Role: lead.role, Account: lead.account, Lead: lead.name}
+	if lead.account != "" {
+		place.Model = agents.accounts[account].Model
+	} else {
+		place.Model = roleFacts(agents.agents, nil, firstNonempty(lead.role, "default"))
+	}
 	if m.git.panel != nil {
 		snapshot := m.git.panel.Snapshot()
 		place.Branch = snapshot.Branch

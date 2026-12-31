@@ -2,7 +2,7 @@
 
 > Status: Current reference
 
-[Settings → Accounts](settings.md#account-usage), the Errand star and
+[Settings → Accounts](settings.md#account-usage), the Errand icon and
 [`accounts.usage`](control-contract.md) read the same `accounting.PlanUsage`.
 The saved credential slot owns the reading. No UI or control command keeps a
 separate service cache. Replacing the connection or credentials retires that
@@ -84,10 +84,12 @@ credentials and [workspace network route](network.md); redirects are refused.
 Each refresh makes one attempt per documented resource. A failed secondary
 request does not erase primary data. No automatic retries or inference slots.
 
-The selected star account checks every five minutes. Menu and explicit agent
+With the logos at the right edge every account there checks every five minutes,
+because each logo shows what is left of its own plan. Without them only the
+selected star account does. Menu and explicit agent
 reads reuse results for 30 seconds; Settings uses a five-second floor. A
 reported reset or expiry can bring the next read forward to that floor.
 Service-specific minimums and rate-limit cooldowns still apply. Opening the
 menu or explicitly reading all accounts reads at most two at a time. Turning
-**Usage ring** off disables star polling and star menu reads. Opening one
+**Plan usage** off disables this polling and the reads of the Errand menu. Opening one
 account or calling `accounts.usage` explicitly does not turn polling back on.

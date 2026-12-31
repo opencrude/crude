@@ -67,6 +67,9 @@ func (s *Screen) recordRow(record memory.ScoredRecord) ui.ListItem {
 	if start, _, _ := strings.Cut(strings.TrimSpace(record.Content), "\n"); s.phone && start != "" {
 		row.Detail = start
 	}
+	if nerd := s.tokens.NerdFont(); nerd && !s.phone {
+		row.Icon = ui.MemoryIcon.Nerd
+	}
 	if record.Pinned {
 		row.Trailing[0] = ui.ActionIcon{Text: "Pinned", Nerd: ui.PinnedIcon.Nerd}.ForFont(s.tokens.NerdFont())
 	}

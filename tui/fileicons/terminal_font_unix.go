@@ -102,7 +102,7 @@ func terminalFonts() fontSupport {
 	}
 	if len(families) > 0 {
 		known := fonts.known
-		fonts = installedNerdFont(families[0], fontFiles, false)
+		fonts = installedNerdFont(families[0], fontFiles)
 		fonts.known = known
 	}
 	// Ghostty 1.2 added a built-in Nerd Fonts 3 symbols face, independent
@@ -121,7 +121,7 @@ func terminalFonts() fontSupport {
 	} else if os.Getenv("TERM") != "linux" && os.Getenv("WSL_DISTRO_NAME") == "" {
 		// The console of the kernel and Windows draw with other fonts.
 		fonts.crude = installedCrudeFont(func(string) []string {
-			if file := fontconfigMatch(":charset=" + strconv.FormatInt(int64(CrudeRing), 16)); file != "" {
+			if file := fontconfigMatch(":charset=" + strconv.FormatInt(int64(crudeBar), 16)); file != "" {
 				return []string{file}
 			}
 			return nil

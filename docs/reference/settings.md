@@ -123,10 +123,9 @@ depth and the terminal program name do not establish glyph support.
   without verified font support uses plain labels.
   Use the explicit switch for terminals that cannot report their font.
 - The same probe reads whether the terminal draws Crude's own symbols, such
-  as the [Errand usage ring](surface-catalog.md) on terminals without native
-  images. This text fallback needs Crude RTL 5 or
+  as the logos of the agents and the round scrollbars. They need Crude RTL 7 or
   later as a fallback: in the Windows Terminal face list, a Ghostty
-  `font-family` on macOS, or the face that Fontconfig selects for the ring on
+  `font-family` on macOS, or the face that Fontconfig selects for the symbols on
   Linux. It has no setting; it is not a preference. `CRUDE_FONT=1` or `0`
   overrides the probe for a terminal that cannot report its fallbacks.
 
@@ -827,11 +826,11 @@ the monthly spending limit, the amount left and any workspace restriction.
 
 **Refresh usage** checks the saved account. Save a new sign-in or endpoint
 before you refresh. A failed read keeps the last values and shows the problem
-on the Plan row. A successful read updates the star too.
+on the Plan row. A successful read updates the line of the plan too.
 
 The core shares readings across shells and workspaces for the same saved
-sign-in. The star checks the selected account every five minutes. It can
-check sooner at a reported reset or expiry. Opening the star checks the
+sign-in. Crude checks the shown accounts every five minutes. It can
+check sooner at a reported reset or expiry. Opening the Errand menu checks the
 other accounts too, at most two at a time. The menu reuses readings for
 30 seconds. Settings reuses them for five seconds and is the only view that
 requests reset offers. A known zero count needs no offer request. A reset
@@ -1740,21 +1739,23 @@ and categories on the left, Application / Workspace below search, and
 the selected page on the right. Narrow windows show one side at a time.
 A workspace inherits the application preference unless you change it.
 
-The Errand star above Settings shows the lowest remaining percentage across the selected
-account's reported limits. Open the star to compare accounts in Settings
+The line below the Errand icon above Settings shows the lowest remaining percentage across the selected
+account's reported limits. Open the icon to compare accounts in Settings
 order. A filled pin marks the saved choice (`ui.usage_account`). An
 outline pin lets you pin a different account. Without Nerd Font, the
 menu uses **Pin** and **Unpin** instead. Removing a pin or losing that
 account selects the first account in the usage list. Sign-ins without a usage
-endpoint still appear as **Not reported**. No percentage means no ring.
+endpoint still appear as **Not reported**. No percentage means no line.
 **Appearance → Agents at the right edge** (`ui.show_agent_rail`, application
 only, on by default) shows the logos of the signed-in accounts beside the main
-panes. A click starts an agent with that account. The bar needs an account and a
-window of 110 columns; it reads no usage of its own.
+panes. A click starts an agent with that account, or asks which one when several
+accounts share the logo. The bar needs an account and a window of 110 columns.
 
-**Appearance → Usage ring** (`ui.show_usage_ring`, application only, on by
-default) turns the ring off. Then the star reads no usage at all: no
-background reads and no reads when the star menu opens, which then has no
+**Appearance → Plan usage** (`ui.show_usage_ring`, application only, on by
+default) shows what is left of each plan: as a line below each logo at the right
+edge or, in a window without the logos, below the Errand icon. That icon
+and its menu show no plan while the logos do. Off reads no usage at all: no
+background reads and no reads when the Errand menu opens, which then has no
 usage section. Opening a saved account and explicitly calling `accounts.usage`
 are separate reads. Neither starts a polling loop.
 
@@ -2157,7 +2158,7 @@ Intelligence:
   200,000 tokens when first turning on; the offered value alone does not store
   a choice while Off. Enabled modes require a positive limit.
 
-To turn suggestions on, open an editor and select the **Errand** star above Settings.
+To turn suggestions on, open an editor and select the **Errand** icon above Settings.
 Choose **When I ask** or **As I type**. If suggestions are off, Crude opens the shared confirmation
 dialog: “Turn on suggestions in this workspace?” The dialog says where the
 code goes and that requests count toward the hourly limit. **Cancel** has

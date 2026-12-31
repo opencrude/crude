@@ -35,13 +35,13 @@ func terminalFonts() fontSupport {
 	var face string
 	switch {
 	case host == hostConsole:
-		return installedNerdFont(consoleFace(), registryFontFiles, false)
+		return installedNerdFont(consoleFace(), registryFontFiles)
 	case host == hostHandover:
 		face = handoverFace(firstProgram(), terminalPackage(settings, defaultTerminal()), fragments)
 	case host == hostUnknown && strings.EqualFold(os.Getenv("TERM_PROGRAM"), "vscode"):
 		return firstNerdFont(vscodeFamilies(roaming), registryFontFiles)
 	case host == hostUnknown && (os.Getenv("ALACRITTY_WINDOW_ID") != "" || os.Getenv("ALACRITTY_LOG") != ""):
-		return installedNerdFont(alacrittyFamily(filepath.Join(roaming, "alacritty", "alacritty.toml")), registryFontFiles, false)
+		return installedNerdFont(alacrittyFamily(filepath.Join(roaming, "alacritty", "alacritty.toml")), registryFontFiles)
 	case os.Getenv("WT_SESSION") != "":
 		// Never substitute the default profile for an unknown one.
 		var ok bool
@@ -52,7 +52,7 @@ func terminalFonts() fontSupport {
 		return fontSupport{}
 	}
 	// The graphics grid uses virtual pixels at every font size.
-	fonts := installedNerdFont(firstFamily(face), registryFontFiles, true)
+	fonts := installedNerdFont(firstFamily(face), registryFontFiles)
 	fonts.crude = listsFamily(face, crudeFamily) && installedCrudeFont(registryFontFiles)
 	return fonts
 }

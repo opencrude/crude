@@ -167,7 +167,7 @@ func (d *directConverter) row(out []uv.Cell, row []cell.Cell) {
 // part in the color of the blank cell, dimmed as that cell is.
 func inkedCell(row []cell.Cell, x int) cell.Cell {
 	c := row[x]
-	if x > 0 && c.Content == "" && (c.Char == ' ' || c.Char == 0) && isIconRune(row[x-1].Char) {
+	if x > 0 && (c.Content == "" || c.Content == " ") && (c.Char == ' ' || c.Char == 0) && isIconRune(row[x-1].Char) {
 		c.FG = row[x-1].FG
 		c.Attr = c.Attr&^cell.AttrDim | row[x-1].Attr&cell.AttrDim
 	}

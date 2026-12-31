@@ -599,7 +599,7 @@ instead of leaving the panel loading indefinitely
   ink marks the open view or mode, as in `ui.Tabs`. A rail has no tile, no fill
   and no edge mark, and a closed panel has no accent. Only keyboard focus has a
   fill. A count stands below its icon, never in the row of the icon. The
-  Errand star follows the same rule (`SpanStyle.Rail`). Do not add another
+  Errand icon is one of them. Do not add another
   width, distance, mark or place for a count. Rows in the drawer and in
   workspace, repository and branch pickers use the icon or label instead.
   Keyboard focus, hover and checked rows are separate from that identity.
@@ -763,7 +763,7 @@ for the checked names and aliases.
 | Performance | `PerformanceIcon` | `nf-fa-heartbeat` | U+F21E |
 | Copy | `CopyIcon` | `nf-md-content_copy` | U+F018F |
 | Suggestion, code action, code intelligence, hint or tip | `LightbulbIcon` | `nf-md-lightbulb` | U+F0335 |
-| Ask Errand for a Suggestion | `ErrandIcon` | `nf-md-star_four_points` | U+F0AE2 |
+| Ask Errand for a Suggestion | `ErrandIcon` | `nf-fa-droplet`; the drop of Crude in Crude RTL | U+F043 |
 | Open or read a file | `OpenFileIcon` | `nf-fa-file_text` | U+F15C |
 | New file, generic file or page | `FileIcon` | `nf-fa-file` | U+F15B |
 | Folder or workspace row | `FolderIcon` | `nf-fa-folder` | U+F07B |

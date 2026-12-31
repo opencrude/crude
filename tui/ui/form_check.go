@@ -91,11 +91,11 @@ func (ff *FormField) checkLabel(width int) string {
 
 // checkTextX is the column of the label after the check box.
 func (ff *FormField) checkTextX() int {
-	return ff.labelIndent() + rendering.VisibleWidth(checkboxLead(ff.tokens, true, false))
+	return rendering.VisibleWidth(checkboxLead(ff.tokens, true, false))
 }
 
 // checkWidth is the columns that a press on the check box can hit: the box, its
-// label and a blank column at both ends.
+// label and a blank column.
 func (ff *FormField) checkWidth(width int) int {
 	x := ff.checkTextX()
 	return min(width, x+rendering.VisibleWidth(ff.checkLabel(width-x-1))+1)
@@ -105,8 +105,11 @@ func (ff *FormField) paintCheckRow(buf *surface.CellBuffer, x, y int, r Rect, fo
 	fill := bg
 	if (focused || hovered) && !ff.field.Disabled {
 		fill = ff.boxBG(focused, hovered, bg)
-		start := max(0, ff.labelIndent()-1)
-		ff.paintRound(buf, x+start, y, ff.checkWidth(r.W)-start, fill, bg)
+		start := 0
+		if left := buf.Get(x-1, y); x > 0 && (left.Char == ' ' || left.Char == 0) {
+			start = 1 // the fill starts in the margin, like the one of a table row
+		}
+		ff.paintRound(buf, x-start, y, ff.checkWidth(r.W)+start, fill, bg)
 	}
 	ink, mark := fg, muted
 	switch {
@@ -120,7 +123,7 @@ func (ff *FormField) paintCheckRow(buf *surface.CellBuffer, x, y int, r Rect, fo
 		attr = cell.AttrBold // the fill does not show with 16 colors
 	}
 	at := ff.checkTextX()
-	buf.WriteString(x+ff.labelIndent(), y, checkboxMark(ff.tokens, ff.switchOn(), false), mark, fill, 0)
+	buf.WriteString(x, y, checkboxMark(ff.tokens, ff.switchOn(), false), mark, fill, 0)
 	buf.WriteString(x+at, y, ff.checkLabel(r.W-at-1), ink, fill, attr)
 	ff.notes(max(1, r.W-at), func(i int, text string, role SemanticColor) {
 		if i+1 < r.H {

@@ -228,7 +228,7 @@ func TestShellTabsPaintFileIconBeforeLabel(t *testing.T) {
 	buf := surface.NewCellBuffer(60, 2)
 	host.Paint(buf)
 	row0 := readRow(buf, 0, 60)
-	if !strings.Contains(row0, "\ue7ba  app.tsx") || strings.Contains(row0, "\ue7ba Chat") || !strings.Contains(row0, "Chat") {
+	if !strings.Contains(row0, "\ue7ba app.tsx") || strings.Contains(row0, "\ue7ba Chat") || !strings.Contains(row0, "Chat") {
 		t.Fatalf("file tab must lead with its icon, other tabs keep the label only: %q", row0)
 	}
 	found := false

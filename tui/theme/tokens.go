@@ -17,7 +17,6 @@ type Glyphs struct {
 	BorderH        string
 	BorderV        string
 	ScrollbarTrack string
-	ScrollbarThumb string
 	TreeExpanded   string
 	TreeCollapsed  string
 	// FoldExpanded and FoldCollapsed mark editor fold headers in the gutter.
@@ -82,7 +81,6 @@ func DefaultGlyphs() Glyphs {
 		BorderH:          "─",
 		BorderV:          "│",
 		ScrollbarTrack:   "│",
-		ScrollbarThumb:   "┃",
 		TreeExpanded:     "▾",
 		TreeCollapsed:    "▸",
 		FoldExpanded:     "⌄",
@@ -120,8 +118,9 @@ func WithFontGlyphs(g Glyphs, nerdFont bool) Glyphs {
 	g.AccordionClosed, g.AccordionOpen = def.AccordionClosed, def.AccordionOpen
 	if nerdFont {
 		g.Close = "\uea76"
-		// nf-md-star_four_points and its outline occupy the same rail slot.
-		g.Errand, g.ErrandWorking = "\U000f0ae2", "\U000f0ae3"
+		// nf-fa-droplet and nf-md-water_outline: the drop of Crude, full and
+		// empty. Crude's own font draws the drop itself (TokenSet.ErrandMark).
+		g.Errand, g.ErrandWorking = "\uf043", "\U000f0e0a"
 		g.FoldExpanded, g.FoldCollapsed = nerdFoldExpanded, nerdFoldCollapsed
 		g.AccordionClosed, g.AccordionOpen = nerdFoldExpanded, nerdChevronUp
 	}
