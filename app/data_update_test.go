@@ -340,6 +340,28 @@ func TestDataUpdateRefusesUnknownLayoutBeforeWriting(t *testing.T) {
 	}
 }
 
+// Another editor can start Crude first after an upgrade. Its client waits for the
+// update; it does not end with an error.
+func TestACPClientWaitsForTheDataUpdate(t *testing.T) {
+	home := coreTestHome(t)
+	old := fixtureSQL(t, filepath.Join("..", "agent", "sessiondb", "testdata", "release-v0.1.1.sql"))
+	path := ""
+	for i := range 40 {
+		path = filepath.Join(DataDir(home), "workspaces", "fixture", "sessions", fmt.Sprintf("s%d.db", i))
+		writeDatabase(t, path, old)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	client, err := acpDialer(home, CLIFlags{ACP: true})(ctx, core.NewClientID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if databaseVersion(t, path) != sessiondb.Format.Current {
+		t.Fatal("the client connected before the update")
+	}
+}
+
 // A real detached core updates first, accepts a client on the same endpoint,
 // and keeps a fast update's result for the first shell that asks for it.
 func TestDetachedCoreUpdatesBeforeAttachment(t *testing.T) {

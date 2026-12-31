@@ -10,6 +10,7 @@ import (
 
 	"crude/agent/acpserver"
 	"crude/core/coreclient"
+	"crude/core/shellport/remote"
 	"crude/internal/buildinfo"
 )
 
@@ -76,14 +77,23 @@ func RunACP(ctx context.Context, flags CLIFlags) error {
 	if err != nil {
 		return err
 	}
-	dial := shellDialer(home, flags)
 	return acpserver.Serve(ctx, acpserver.Options{
 		Root:    root,
 		Version: buildinfo.Version,
-		Dial: func(ctx context.Context, id string) (*coreclient.Client, error) {
+		Dial:    acpDialer(home, flags),
+	}, os.Stdin, os.Stdout)
+}
+
+// acpDialer connects as a shell does, but waits while the core updates saved
+// data: the first start after an upgrade can be the one of another editor, which
+// cannot show the update.
+func acpDialer(home string, flags CLIFlags) remote.Dialer {
+	dial := shellDialer(home, flags)
+	return func(ctx context.Context, id string) (*coreclient.Client, error) {
+		return afterDataUpdate(ctx, home, id, func() (*coreclient.Client, error) {
 			startup, cancel := context.WithTimeout(ctx, acpStartWait)
 			defer cancel()
 			return dial(startup, id)
-		},
-	}, os.Stdin, os.Stdout)
+		})
+	}
 }
