@@ -94,7 +94,7 @@ func padHeaderWithTime(header PaintLine, timeLabel string, innerW int, actions .
 	if timeLabel != "" {
 		spans = append(spans, RowSpan{Text: timeLabel, Role: ui.ColorMuted})
 	}
-	return PaintLine{Spans: spans, HeaderRule: true}
+	return PaintLine{Spans: spans}
 }
 
 func buildPlainBodyLine(text string) PaintLine {

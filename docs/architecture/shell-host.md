@@ -69,6 +69,14 @@ Each `FloatingWindow` has:
 WM must never paint borders, titles, backgrounds, or close glyphs. All product
 floating windows use `ui.WindowFrame`; `wm/decoration.go` no longer exists.
 
+The Settings window is a modal pane window. At first open it takes the
+terminal width minus four columns, up to 124. It uses the rows between the
+shell header and footer, up to 42. Below 24 terminal rows, it takes all but
+two rows. `settingsTokens` gives its navigator and pages `ui.WindowTokens`:
+`ColorPopupBg` across the window, not a patch of the editor's `ColorBg`.
+The title is **Settings**; the page inside names the category. A phone uses
+a full page instead. See [Settings design](../reference/settings-design.md#page-anatomy).
+
 Animated reveal is geometry: product callers use `WindowFrameWidget.SetReveal`
 so the owning Host relayouts before repainting and hit-testing the body. Changing
 only the inner frame's scalar can leave a newly mounted image at zero height.
@@ -196,7 +204,8 @@ Rules:
   slots cancel capture via `Host.Layout` `validatePointerCapture`.
 - **Main-tab actions return keyboard focus to content.** Pointer selection,
   close and overflow browsing never retain `FocusTabBar`; only deliberate
-  keyboard strip navigation keeps its heavy baseline until committed/exited.
+  keyboard navigation keeps focus on the strip. Only the open tab gets
+  a fill and a heavier underline. The rest of the rule stays thin.
   Release a close action before a dirty-close modal captures return focus,
   never at a late save acknowledgement. Background tab sync/completion must
   preserve explicit focus. Guarded by `tab_action_focus_test.go`.
@@ -329,7 +338,7 @@ around them. A phone gives its whole screen to one page and has no frame.
 - `OverlayHost` is the typed lifecycle and policy controller around
   `WindowManager`/`FloatingWindow`. It is not a competing visual window type and
   must not be removed when a floating window body migrates to native components.
-- Workspace settings, file/workspace picker, Find in Files, composer,
+- Windowed Settings, the file/workspace picker, Find in Files, composer,
   text/reference editor, palettes, menus, and LSP popups are essential floating IDE
   surfaces. Keep their `OverlayHost` + `FloatingWindow` shell while migrating only
   their legacy body content.

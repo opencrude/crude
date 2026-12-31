@@ -114,6 +114,7 @@ func (m *App) newWorkspaceHub() *workspacehub.Hub {
 	tools := ui.NewList("workspace-hub/tools", tokens)
 	tools.SetActivateAction(workspaceTool)
 	tools.SetActivateOnClick(true)
+	tools.SetDetailColumn(true)
 	tools.SetDefaultRowBackground(ui.ColorBg)
 	hub := workspacehub.New(tokens, map[workspacehub.Tab]ui.Component{
 		workspacehub.TabNotices:  m.hub.notices,

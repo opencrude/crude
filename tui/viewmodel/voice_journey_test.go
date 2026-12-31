@@ -25,6 +25,7 @@ import (
 	"crude/internal/providersim"
 	"crude/tui/hostterm"
 	"crude/tui/rendering"
+	"crude/tui/ui"
 	"crude/types/control"
 	"crude/types/setting"
 	"crude/types/statuscenter"
@@ -399,7 +400,7 @@ func TestVoiceOneClickReadAloud(t *testing.T) {
 				row := shellBufferRow(m, line)
 				copies, reads := "Copy", "Read " // beside the time of the reply
 				if manual {
-					copies, reads = "\uf0c5", "\uf028"
+					copies, reads = ui.CopyIcon.Nerd, "\uf028"
 				}
 				if before, _, found := strings.Cut(row, reads); found && strings.Contains(row, copies) {
 					x, y = rendering.VisibleWidth(before), line

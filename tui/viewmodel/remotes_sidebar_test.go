@@ -287,3 +287,25 @@ func TestConnectionRowShowsTheAddressAndClosesItsTree(t *testing.T) {
 		t.Fatalf("action tree %q, want the last action to close it:\n%s", tree, frame)
 	}
 }
+
+func TestRemotesWithoutManagerShowsNextStep(t *testing.T) {
+	app := newFullTestApp(t)
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	app.setActivity(activityRemotes, true)
+	for _, width := range []int{24, 12, 38} {
+		app.setSidebarWidth(width)
+		app.paintShellFrame()
+		r, ok := app.rootHost.ScreenRect(activitylist.ListID)
+		if !ok {
+			t.Fatal("missing Remotes list")
+		}
+		var lines []string
+		for y := r.Y; y < r.Y+r.H; y++ {
+			lines = append(lines, string([]rune(rowText(app, y))[r.X:r.X+r.W]))
+		}
+		text := strings.Join(strings.Fields(strings.Join(lines, " ")), " ")
+		if !strings.Contains(text, "Open the Crude app.") {
+			t.Errorf("Remotes at %d: %q", width, text)
+		}
+	}
+}

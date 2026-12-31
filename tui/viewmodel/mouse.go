@@ -811,6 +811,9 @@ func (m *App) textClipboardMenu(title string, hit textClipboardHit) *ui.ContextM
 // the pointer. A nil or empty state is a no-op.
 func (m *App) openContextMenuState(mouse tea.Mouse, st *ui.ContextMenuState) tea.Cmd {
 	cmd := m.openContextMenuPlaced(st, func(w, h int) (int, int) {
+		if x, ok := m.besideRail(ui.Rect{X: mouse.X, Y: mouse.Y}, w); ok {
+			return m.clampShellPopupPosition(x, mouse.Y, w, h)
+		}
 		return m.clampShellPopupPosition(mouse.X, mouse.Y, w, h)
 	})
 	if mouse.Button != tea.MouseNone && st != nil && st == m.LastContextMenu {

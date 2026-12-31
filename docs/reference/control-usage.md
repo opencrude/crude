@@ -43,6 +43,9 @@ fill. The shared `ui.FormField` painter owns this rule for every consumer.
 | Footer panel controls | Contiguous theme-derived `ui.ActionSpans` in order: `Problems`, `Terminals`, `Git`, `Performance`, `Workspace`. Each destination shows a text label. With Nerd Fonts enabled, add its matching icon, except when severity counts already identify Problems. Icons share the label's hit target and width budget. The Git pill carries no count; the changed-file count stays in the header Git identity. Only the open panel has a full fill; it stays inside its own row. A closed panel is a quiet tint of its hue, a stronger one when it has news. The pointer adds a little of the same hue (`StatusStripHoverColors`), never the general hover fill. `Segment.Primary` gives a full fill to one action such as **Send**. Workspace groups counts for unread notices, running jobs and connected MCP servers (`@1`) on the same fill. Each count opens the matching page. Keep all three counts available in compact mode; Performance is an app utility with no session slash command. All remain available without an active agent. The selected destination, actionable attention and Workspace take priority when space is constrained; a reserved `More` target exposes every destination without clipped pills. Ranked guidance and completion feedback retain up to half the row before navigation overflows, except that the selected destination, actionable attention and `More` always keep their room when the row can hold them. The Workspace pill opens Notices by default. Previous agents are searchable on Agents. Local History actions open Local History. |
 | Text command links | `ui.ActionLink` keeps enabled labels underlined at rest, on hover and on focus. Panel links use `VariantSecondary` (`ColorAccent2`), matching Problems. Focus adds the shared selection fill and bold ink; disabled links stay muted and do not activate. New command links use this control, not a local underline or bracket wrapper. |
 
+A `ui.Button` without a named variant is quiet. Use `VariantPrimary` for
+an action that leads the bar. Do not rely on the zero value to pick it.
+
 A text button is a [chip](dialog-design-language.md#buttons): a quiet fill with
 round ends, everywhere in Crude. Without the icon font or with few colors it is
 `[ label ]` in the same columns, with brackets quieter than the label. A button
@@ -123,17 +126,29 @@ the same column positions, independent of scrolling and selection. Column
 captions are muted bold text on the table's own fill. A caption band would sit
 on the first row and look like a second selected row.
 
+For a sectioned `ui.List`, start the headings where the rows start. In a
+menu, use the icon column if the first group starts with icons throughout.
+Otherwise use the label column. Optional marks later in the menu do not
+move its headings. `List.SetDetailColumn` aligns explanations and caps their
+start at half the available width.
+
+A `ui.Table` row with a fill extends one cell into the margin on each side.
+Keep both cells free. The first and last cells of an isolated highlight form
+round ends with Nerd Fonts. Without that font the fill has square ends.
+The extra cells do not move the text or the hit targets. `TableCell.Icon`
+reserves one icon column across all rows, even on rows without an icon.
+
 | Current | Target |
 |---------|--------|
-| Command palette list | sectioned VirtualList |
+| Command palette list | `ui.List` with section headings, in the same column as the rows |
 | File tree | `ui.Tree` via `shelltree` |
-| Activity lists (Workspaces / Agents / Remotes) | `ui.VirtualList` via `activitylist`. Resources may supply a secondary line; workspace paths sit under their names in theme-muted ink, with no blank separators. Keep the leading padding clear. The open destination uses an accent icon; other destination icons are muted. A plain or status-only row uses `TokenSet.ResourceLabel` instead. Keyboard focus uses bold type, not a stripe, underline or permanent fill. Command rows keep a theme-derived `ColorSubPaneBg` idle fill and share the sidebar focus/hover palette. The launcher's `ui.ProgressRule` sits beneath search, with loading motion on the Host clock and no loading-text row. Agents is an accordion of titled sections in the same list control: a header row (bold title, quiet rule, count, end chevron) above a body that scrolls on its own with its own `ScrollbarControl`. Rows and inline bodies start at the title's column; no column is reserved for a chevron. A row that folds a family ends its count badge with the same chevron, and the badge and chevron are one touch target before the detail column. Trees with nested levels (Files, Problems, Find in Files, Git changes, diff files) keep their leading tree disclosure, which marks the depth. The last open body takes the spare height, including inline forms. Collapsed headers stay above or below open bodies in order. Terminals and Git live in the workspace dock, never in the activity rail. |
+| Activity lists (Workspaces / Agents / Remotes) | `ui.VirtualList` via `activitylist`. Resources may supply a secondary line; workspace paths sit under their names in theme-muted ink, with no blank separators. Keep the leading padding clear. The open destination uses an accent icon; other destination icons are muted. Without a destination icon, `TokenSet.ResourceLabel` marks the open row with bold `ColorFg` text. On a focus fill it keeps the contrasting row ink. Do not add a stripe or underline. Command rows keep a theme-derived `ColorSubPaneBg` idle fill and share the sidebar focus/hover palette. The launcher's `ui.ProgressRule` sits beneath search, with loading motion on the Host clock and no loading-text row. Agents is an accordion of titled sections in the same list control: a header row (bold title, quiet rule, count, end chevron) above a body that scrolls on its own with its own `ScrollbarControl`. Rows and inline bodies start at the title's column; no column is reserved for a chevron. A row that folds a family ends its count badge with the same chevron, and the badge and chevron are one touch target before the detail column. Trees with nested levels (Files, Problems, Find in Files, Git changes, diff files) keep their leading tree disclosure, which marks the depth. The last open body takes the spare height, including inline forms. Collapsed headers stay above or below open bodies in order. Terminals and Git live in the workspace dock, never in the activity rail. |
 | Git change list | `gitpanel` grouped list with shared `RowCheckbox` controls for files and tri-state section headers. A shared checkbox `ToggleButton` selects all files eligible for staging; Stage N / Unstage N buttons act on the checked sets; without checks Stage all N takes every unstaged file, and Unstage does not show. Row buttons (plus, minus and an arrow back, or words without a Nerd Font) stage, unstage or discard the row under the pointer or the cursor. Every button at the right of a pane ends on one column (`actionEnd`): the status row, the message, the list toolbar and the rows, and the file and hunk headers of the diff. A blank column keeps them clear of the scrollbar, and they stay there without one. **Commit** is the only primary action. `gitdiff.PaintPath` shows a file as icon, name and quiet folder in every list of changes. The files and the commit half share a `SplitDivider` when both fit. Click or Enter opens a main-area `gitdiff.Document` review (sticky headers, folded gaps, unified/split). In the review each run of changed lines has a `RowCheckbox` that says whether it is staged. The line numbers of a split stand beside the middle, and the fill of a change crosses it (`flow.go`). |
 | Git repositories | `gitpanel` uses a native `VirtualList` with a scrollbar. The exact worktree root identifies a row. The displayed repository is independent of browsing focus. The visible list refreshes from the workspace Git catalog without taking focus or selecting a repository. |
 | Message list | ✅ `chatprojection.Renderer` export; `shellchat` paints message-level `ui.VirtualList`; all rows native `PaintLine` (markdown/thinking bridged at render time via `BridgeAnsiLine`); main `ScrollbarControl` |
 | Context menu | `ui.ContextMenuState` in a WindowFrame with the shared List and ScrollbarControl. See [context menu hierarchy](#context-menu-hierarchy). |
 | Read-only value being read again | `FieldState.Loading` on a read-only `FitValue` text row keeps the row and its last value, and puts the shared `ui.ActivityDot` in front of the value. The owner reports `NeedsAnimation` only while it reads. Plan usage on the Accounts page uses it. |
-| Tabs | `ui.Tabs` only for actual content/mode tabs — consumers include `shelltabs` (main tab bar), `ui/panel_deck.go` (session deck), and `termdock` (compact numbered terminal instances). Provider templates use a table and focused editor, not tab pages. Application/Workspace scope is a two-option, background-selected `ui.ToggleButton` switch aligned on the same row as Save/Close; one full-width separator sits directly above that footer row. It is not a tab strip. The workspace panel has no duplicate destination strip; the footer owns dock switching. |
+| Tabs | `ui.Tabs` only for actual content/mode tabs — consumers include `shelltabs` (main tab bar), `ui/panel_deck.go` (session deck), and `termdock` (compact numbered terminal instances). Provider templates use a table and focused editor, not tab pages. The Application/Workspace scope switch sits below category search. It is not a tab strip. The workspace panel has no duplicate destination strip; the footer owns dock switching. |
 | File picker entries | Native `ui.Tree` with the shared file-tree row painter and `ScrollbarControl`. Startup and in-project pickers share [folder movement](interaction-matrix.md#shared-folder-picker-movement). |
 | Find in Files results | native `ui.VirtualList` + `ui.ScrollbarControl` |
 | Header workspace switcher | Popover `WindowFrame`, `FilterField` and a uniform `List` with `ScrollbarControl`. Match full names and paths with the shared list query. Pin workspace commands below the scrolling results. On very short grids, scroll the commands too rather than clipping them. |
@@ -157,13 +172,13 @@ on the first row and look like a second selected row.
 
 ### Context menu hierarchy
 
-Section headings and item labels start in the same column. The agent header
-uses `ContextMenuState.CheckRight`: only the selected row reserves space
-for a check after its value. A shield can still occupy the leading mark column.
+Section headings and item labels start in the same column. The check of a
+chosen row (`ContextMenuItem.Checked`) stands after its value, in every menu.
+Only that row gives it room, unless other rows have a value too: all values end
+on one column. A mark can still lead the row.
 The model list reveals the current choice unless the user has entered a filter.
 By default a menu reserves one measured mark column for all rows, including
-rows without a mark. A supplied `ContextMenuItem.Mark` replaces a leading check;
-`MarkTone` colors it for a state, such as a running or finished agent.
+rows without a mark. `MarkTone` colors a mark for a state, such as a running or finished agent.
 Two columns separate the mark from the label, because a Nerd Font glyph is
 wider than its cell. Command icons are the menu icons of `tui/ui/icon_button.go`;
 give them to the frequent rows only, and none in plain mode.
@@ -206,13 +221,12 @@ not the strip. See [Main View Panes](main-view-panes.md) for the current
 workspace-scoped, process-only layout and focus/ownership contract.
 Main strips opt into the shared drag gesture; body edge preview is theme
 `ColorHover` and commits only on release, while center/strip drops move/reorder
-the same identity. Esc/outside release cancels. The native New session **+**
-is content-adjacent when labels fit, pinned at the trailing edge on overflow;
-the strip's parent-published baseline includes its action columns. Ctrl+T then
-N/+ and Ctrl+Alt+N expose the same action without pointer input.
-The action uses a bold muted + and a five-column, one-label-row native hit band;
-hover and focus fill that band only. The separator is neither highlighted nor
-actionable and remains owned entirely by `ui.Tabs`.
+the same identity. Esc/outside release cancels. The **+** button starts an agent.
+It and its menu arrow stay at the right edge. Each uses three columns of the
+label row. Below
+40 columns only **+** remains. Ctrl+T then N/+ and Ctrl+Alt+N also start an
+agent. The baseline continues under the buttons and belongs to `ui.Tabs`.
+It neither takes clicks nor shows a button hover.
 
 Every tab bar uses the same control and appearance as the Workspace panel
 strip. `ui.Tabs` owns the structure; `TabsChrome`
@@ -221,11 +235,11 @@ selects only the background the strip sits on (shell `ColorBg` vs popup
 
 - **Two rows, owned by the strip.** Row 0 is labels, row 1 is the baseline rule.
   `ui.StripHeight` is the row count every host reserves when it mounts a tab strip.
-- **Active tab** = accent + bold on the label row, plus an accent underline under
-  that tab's exact columns on the baseline row.
-- **Focus** = the whole baseline turns into the heavy accent rule (`━`). Focus is
-  distinct from hover and from the active tab; hover only fills the tab
-  background (`ColorHover`) and never underlines.
+- **Active tab**: bold `ColorFg` label with an accent underline under just
+  that tab. The other labels are muted.
+- **Keyboard focus** adds `ColorHover` and a heavier underline (`━`) to the
+  open tab only. The rest of the baseline stays thin. Hover alone fills the
+  tab under the pointer without adding an underline.
   The main strip reserves this treatment for deliberate keyboard navigation.
   Pointer selection/close returns focus to content; overflow browsing and hover
   do not retain strip focus. After close decisions, the first rendered frame and
@@ -254,15 +268,15 @@ selects only the background the strip sits on (shell `ColorBg` vs popup
   the active underline matches the label. The cell is exactly `label + close
   affordance`, marker included: `idealTabWidth` measures the composed label the
   painter draws, so a marked tab never grows padding columns between its name and
-  its close glyph. A strip that does not fit shrinks
-  toward `tabMinW` (8) and then scrolls to keep the active tab visible; arrows
+  its close glyph. When a desktop strip does not fit, use compact labels
+  first. `shareTabWidths` caps the longest tabs at one width, no lower than
+  `tabMinW` (20). Then the strip scrolls to keep the active tab visible; arrows
   wrap (Left from the first tab selects the last).
 - **Overflow browsing** uses wheel/trackpad left/right, wheel up/down over the
   strip, and visible `‹` / `›` controls. Scrolling browses without selecting a
   different tab and survives repaint and same-active projection updates. A new
   selection reveals itself; Home/End select and reveal the first/last tab.
-  A supplied compact label is used before shrinking, and short labels never
-  expand to the eight-column shrink floor.
+  Tabs shorter than 20 columns keep their own width.
 - **The baseline row always starts at the strip's own left edge.** The rule is
   the row's spine and so is the active underline: both reach the row start, never
   begin inside the row with empty columns to their left. Inset the strip's
@@ -390,9 +404,9 @@ keyboard traversal can still focus and activate individual actions.
 Dock actions use a tab, an outward arrow, a bottom panel and a down chevron
 or `T` (tab), `W` (window), `D` (dock) and `_` (hide).
 Terminal termination uses an outlined bin or `X`, distinct from hiding a pane. The shell and terminal tab rails
-share `ui.NewTabButton`: accent bold **+**, five columns, content-adjacent
-until overflow pins it to the trailing edge. Neither rail paints a second
-plus or handles its pointer input separately.
+share `ui.NewTabButton`. The host places the button. On the main strip it
+stays at the right end, beside the menu arrow when that arrow fits. Neither
+rail paints another plus or handles its pointer input separately.
 
 | Current | Target |
 |---------|--------|
@@ -549,7 +563,7 @@ instead of leaving the panel loading indefinitely
   chrome when the symbol is meaningful and consistent elsewhere in Crude. Keep
   text when a symbol would be ambiguous; never introduce one-off icon dialects.
 - **One tab-bar look**: every tab bar is the shared `ui.Tabs` strip (labels row
-  + its own baseline rule, accent bold + accent underline on the active tab,
+  + its own baseline rule, bold foreground and accent underline on the active tab,
   fill and a heavier line on the open tab while the strip is focused). Never hand-paint a tab row,
   never add a bespoke segmented switch, and never restyle per consumer —
   `TabsChrome` only picks the background, `SetLabelInset` only indents label
@@ -722,6 +736,41 @@ theme and middle truncation at the pane width, without extra separator rows.
   (`agentTreeItems`, `savedAgentRows`, `resourceRowMenu`, `resourceGroupOps`).
 
 ## Icons, bars and rows
+
+Use the named `ui.ActionIcon` from `tui/ui/icon_button.go` for the same
+meaning in a menu, page, rail or palette. An action can keep its own plain
+fallback letter. The palette shows only the label without Nerd Fonts.
+`ui.LargeIcon` selects the phone drawing and adds its size mark. The table
+lists the source glyphs, not their large forms. See `TestSharedIconCatalog`
+for the checked names and aliases.
+
+| Meaning | UI name | Nerd Font glyph | Code point |
+|---|---|---|---|
+| Agent or new chat | `AgentIcon` | `nf-md-robot` | U+F06A9 |
+| Previous or restored agent, prompt or local history | `HistoryIcon` | `nf-fa-history` | U+F1DA |
+| Account, person or New Agent With | `PersonIcon` | `nf-fa-user` | U+F007 |
+| Skills | `SkillsIcon` | `nf-fa-magic` | U+F0D0 |
+| MCP server or externally driven agent | `MCPIcon`, `DrivenIcon` | `nf-fa-plug` | U+F1E6 |
+| Connect to a kernel | `ConnectIcon` | `nf-fa-plug` | U+F1E6 |
+| Memory | `MemoryIcon` | `nf-fa-book` | U+F02D |
+| Workspace index or Sources | `DatabaseIcon` | `nf-fa-database` | U+F1C0 |
+| Git, a branch or blame | `BranchIcon` | `nf-oct-git_branch` | U+F418 |
+| Commit or Git History | `CommitIcon` | `nf-cod-git_commit` | U+EAFC |
+| Merge | `MergeIcon` | `nf-cod-git_merge` | U+EAFE |
+| Background jobs | `JobsIcon` | `nf-fa-tasks` | U+F0AE |
+| Performance | `PerformanceIcon` | `nf-fa-heartbeat` | U+F21E |
+| Copy | `CopyIcon` | `nf-md-content_copy` | U+F018F |
+| Suggestion, code action, code intelligence, hint or tip | `LightbulbIcon` | `nf-md-lightbulb` | U+F0335 |
+| Ask Errand for a Suggestion | `ErrandIcon` | `nf-md-star_four_points` | U+F0AE2 |
+| Open or read a file | `OpenFileIcon` | `nf-fa-file_text` | U+F15C |
+| New file, generic file or page | `FileIcon` | `nf-fa-file` | U+F15B |
+| Folder or workspace row | `FolderIcon` | `nf-fa-folder` | U+F07B |
+| Open folder | `OpenFolderIcon` | `nf-fa-folder_open` | U+F07C |
+| Workspaces rail or Workspace panel | `WorkspaceIcon` | `nf-fa-briefcase` | U+F0B1 |
+| Messages | `MessagesIcon` | `nf-fa-comments` | U+F086 |
+| Reasoning effort or thought | `ReasoningIcon` | `nf-md-brain` | U+F09D1 |
+| Decision or successful check | `CheckCircleIcon` | `nf-fa-check_circle` | U+F058 |
+| Plan or Review Plan | `PlanIcon` | `nf-md-clipboard_check` | U+F014E |
 
 - `ui.IconText` puts an icon before a word. The font draws many icons into the
   next cell; these get a second space, so a person sees one gap everywhere. A row

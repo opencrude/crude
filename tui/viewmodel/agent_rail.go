@@ -2,10 +2,12 @@ package viewmodel
 
 import (
 	"encoding/json"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/agent/provider"
+	"crude/core/shellport"
 	"crude/tui/rendering"
 	"crude/tui/screens/agentrail"
 	settingsui "crude/tui/screens/settingspages"
@@ -101,6 +103,24 @@ func (m *App) planNote(id string) string {
 	return ""
 }
 
+// planRows are the limits of an account as its service last reported them: how
+// much is left and when it is free again. They never read the usage.
+func (m *App) planRows(agent agentrail.Agent, open func()) []ui.ContextMenuItem {
+	var rows []ui.ContextMenuItem
+	for _, account := range m.errand.usage.accounts {
+		if account.id != agent.ID || !account.supported || account.read.IsZero() {
+			continue
+		}
+		for _, window := range account.plan.Windows {
+			rows = append(rows, ui.ContextMenuItem{Label: settingsui.PlanWindowName(window.Minutes), Detail: settingsui.PlanWindowValue(window, time.Now()), Action: open})
+		}
+	}
+	if len(rows) == 0 && agent.Note != "" {
+		rows = append(rows, ui.ContextMenuItem{Label: "Left", Detail: agent.Note, Action: open})
+	}
+	return rows
+}
+
 // accountAgentItems start the agent of request on one of the accounts, in the
 // pane of group.
 func (m *App) accountAgentItems(group window.GroupID, request newAgentRequest) []ui.ContextMenuItem {
@@ -129,7 +149,7 @@ func (m *App) accountAgentMenu(group window.GroupID) *ui.ContextMenuState {
 // has none. The choice of the main agent for later is the last row.
 func (m *App) chooseAgentAccount(request newAgentRequest) (tea.Cmd, bool) {
 	accounts := m.accountAgentItems(0, request)
-	if request.role != "" || request.account != "" || request.incognito || len(accounts) == 0 {
+	if request.role != "" || request.account != "" || len(accounts) == 0 {
 		return nil, false
 	}
 	setup := m.withMenuIcon(ui.ActionIcon{Nerd: "\uf013"}, ui.ContextMenuItem{Label: "Choose for every new agent…", Action: func() { m.runDetachedAsyncCmd(m.openApplicationMainAgent()) }})
@@ -144,14 +164,24 @@ func (m *App) agentRailMenu(row int) *ui.ContextMenuState {
 	fence := m.agentMenuFence(0)
 	menu := &ui.ContextMenuState{Title: "Agents"}
 	if agent, ok := m.activity.rail.AgentAt(row); ok {
+		_, private := m.ws.(shellport.IncognitoSessions)
+		start := func(request newAgentRequest) func() {
+			return fence(func() { m.runDetachedAsyncCmd(m.startNewAgent(request)) })
+		}
+		settings := func() { m.openSettingsPage(settingsui.PageAccounts, agent.ID) }
 		menu.Title = agent.Name
 		if logo := m.rootHost.Tokens().AgentLogo(agent.Provider); logo != "" {
 			menu.Title = logo + " " + agent.Name
 		}
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
-			m.withMenuIcon(ui.AddIcon, ui.ContextMenuItem{Label: "New agent", Detail: agent.Note, Action: fence(func() {
-				m.runDetachedAsyncCmd(m.startNewAgent(newAgentRequest{account: agent.ID}))
-			})}),
+			m.withMenuIcon(ui.AgentIcon, ui.ContextMenuItem{Label: "New agent", Action: start(newAgentRequest{account: agent.ID})}),
+			m.withMenuIcon(ui.IncognitoIcon, ui.ContextMenuItem{Label: "New incognito agent", Disabled: !private, Action: start(newAgentRequest{account: agent.ID, incognito: true})}),
+		}})
+		if usage := m.planRows(agent, fence(settings)); len(usage) > 0 {
+			menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: usageSectionLabel, Items: usage})
+		}
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
+			m.withMenuIcon(ui.ActionIcon{Nerd: "\uf013"}, ui.ContextMenuItem{Label: "Account settings", Action: fence(settings)}),
 		}})
 	}
 	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{

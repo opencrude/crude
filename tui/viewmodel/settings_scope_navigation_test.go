@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/activitylist"
+	"crude/tui/screens/gitpanel"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/setting"
@@ -395,6 +396,28 @@ func TestEscapeClosesTheSettingsWindow(t *testing.T) {
 				t.Fatal("Escape left Settings open")
 			}
 		})
+	}
+}
+
+// A bottom panel keeps the keyboard until Settings opens over it. The keys then
+// belong to the window, in a wide and in a narrow shell.
+func TestEscapeClosesTheSettingsWindowAboveABottomPanel(t *testing.T) {
+	for _, size := range [][2]int{{150, 42}, {92, 28}, {60, 22}} {
+		app, _, _ := newSettingsPromptApp(t)
+		closeSettingsForTest(app)
+		cfg := app.ws.AppDefaults()
+		cfg.UI.SettingsWindow = new(true)
+		wsOf(app).SetAppDefaults(cfg)
+		app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		runAppCommand(t, app, app.openGitPanel(gitpanel.ModeHistory))
+		app.View()
+		app.openSettingsPage(settingsui.PageGeneral, "")
+		app.View()
+		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+		runAppCommand(t, app, cmd)
+		if app.settingsWindowActive() {
+			t.Errorf("%v: Escape left Settings open", size)
+		}
 	}
 }
 

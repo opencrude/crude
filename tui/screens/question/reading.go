@@ -139,7 +139,7 @@ func (a *answerList) reflow(width int) {
 		}
 		indent := 0
 		if item.Icon != "" {
-			indent = min(max(0, width-1), rendering.VisibleWidth(item.Icon)+1)
+			indent = min(max(0, width-1), rendering.VisibleWidth(ui.IconText(item.Icon, "")))
 		}
 		row := wrappedAnswer{source: item, indent: indent}
 		if !item.Separator {

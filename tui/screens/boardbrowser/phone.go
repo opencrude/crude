@@ -133,7 +133,7 @@ func (s *Screen) emptyState() (ui.EmptyState, bool) {
 	if s.thread != "" || len(s.table.Rows()) > 0 || s.loading || s.errorText != "" || s.statusStale {
 		return ui.EmptyState{}, false
 	}
-	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf01c"}, Title: "No agents yet"}
+	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf01c"}, Title: "No agents yet", Hint: "The agents of this workspace show here."}
 	switch {
 	case s.filter.Value() != "":
 		return ui.NoMatches, true

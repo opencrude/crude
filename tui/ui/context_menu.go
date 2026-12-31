@@ -21,7 +21,8 @@ type ContextMenuItem struct {
 	Detail     string // optional right-aligned hint (e.g. "Ctrl+F")
 	Disabled   bool
 	Active     bool // currently open destination, independent of cursor or checks
-	// Checked marks the current choice independently of the browsing cursor.
+	// Checked marks the current choice independently of the browsing cursor. The
+	// check stands after the detail, and other rows keep that room.
 	Checked bool
 	// Mark is a leading action glyph or plain label. It replaces a leading
 	// check, but can coexist with a trailing check.
@@ -34,6 +35,8 @@ type ContextMenuItem struct {
 	Danger bool
 	// KeepOpen lets a selection toggle update this menu before a separate confirmation.
 	KeepOpen bool
+	// AnyQuery keeps the row for every search. It takes the words elsewhere.
+	AnyQuery bool
 	Action   func()
 	// Submenu is the next level. Activating the row opens it beside the row.
 	// Detail can name the current choice inside. A row that also has an
@@ -49,7 +52,10 @@ type ContextMenuItem struct {
 type ContextMenuSection struct {
 	SectionLabel string
 	Searchable   bool // filter only resource rows; leave commands available
-	Items        []ContextMenuItem
+	// SearchOnly rows show for a search, not in the resting menu: what the
+	// person can also mean with the words, such as an open tab.
+	SearchOnly bool
+	Items      []ContextMenuItem
 }
 
 // ContextMenuState tracks the popup's current selection and the
@@ -62,11 +68,9 @@ type ContextMenuState struct {
 	Prepare           func(*ContextMenuState) // materialize a large level on first use
 	OnClose           func()                  // optional lifetime of work owned by this menu
 	Sections          []ContextMenuSection
-	Cursor            int // index into FlatItems
+	Cursor            int    // index into FlatItems
+	Query             string // what the search field has now
 	FlatItems         []flatItem
-	// CheckRight draws a check after the detail on the chosen row only.
-	// Other rows keep the full width for their labels.
-	CheckRight bool
 	// Touch gives each row two lines for a finger (List.SetRowStride).
 	// The shell sets it when it opens the menu on a touch screen.
 	Touch bool
@@ -242,6 +246,9 @@ type contextMenuColumns struct {
 	markWidth int
 	icons     bool // the first section starts with icons, so titles do too
 	chevrons  bool
+	// checks keeps the room of the check on every row, because the details
+	// of a chosen row and of its neighbours end on one column.
+	checks bool
 }
 
 func (s *ContextMenuState) columns() contextMenuColumns {
@@ -250,19 +257,23 @@ func (s *ContextMenuState) columns() contextMenuColumns {
 		first := s.Sections[0].Items
 		columns.icons = len(first) > 0 && !slices.ContainsFunc(first, func(item ContextMenuItem) bool { return item.Mark == "" })
 	}
+	details, chosen := 0, false
 	for _, section := range s.Sections {
 		for _, item := range section.Items {
+			if item.Detail != "" {
+				details++
+				chosen = chosen || item.Checked
+			}
 			if item.Mark != "" && s.Sheet {
 				// A sheet row is a phone row: a large icon, then its label
 				// at PhoneLabelCol.
 				columns.markWidth = max(columns.markWidth, PhoneLabelCol-PhoneMargin)
 			} else if item.Mark != "" {
 				columns.markWidth = max(columns.markWidth, rendering.VisibleWidth(item.Mark)+contextMenuMarkGap)
-			} else if item.Checked && !s.CheckRight {
-				columns.markWidth = max(columns.markWidth, rendering.VisibleWidth(CheckIcon.Nerd)+contextMenuMarkGap)
 			}
 		}
 	}
+	columns.checks = chosen && details > 1
 	return columns
 }
 
@@ -281,11 +292,14 @@ const (
 func (s *ContextMenuState) contentWidth(tokens *TokenSet) (maxLabel, maxDetail, contentW int) {
 	var checkedWidth int
 	for _, sec := range s.Sections {
+		if sec.SearchOnly {
+			continue
+		}
 		for _, item := range sec.Items {
 			label := rendering.VisibleWidth(item.Label) + tokens.FileIconWidth(item.FilePath)
 			detail := rendering.VisibleWidth(item.Detail)
 			maxLabel, maxDetail = max(maxLabel, label), max(maxDetail, detail)
-			if s.CheckRight && item.Checked {
+			if item.Checked {
 				checkedWidth = max(checkedWidth, label+detail+2+rendering.VisibleWidth(CheckIcon.ForFont(tokens.NerdFont())))
 			}
 		}
@@ -297,6 +311,9 @@ func (s *ContextMenuState) contentWidth(tokens *TokenSet) (maxLabel, maxDetail, 
 	contentW = max(maxLabel+maxDetail, checkedWidth) + 2
 	columns := s.columns()
 	contentW += columns.markWidth
+	if columns.checks {
+		contentW = max(contentW, maxLabel+maxDetail+4+rendering.VisibleWidth(CheckIcon.ForFont(tokens.NerdFont()))+columns.markWidth)
+	}
 	if columns.chevrons {
 		contentW += contextMenuChevronW
 	}
@@ -330,6 +347,9 @@ func contextMenuPopupWidth(st *ContextMenuState, tokens *TokenSet) int {
 func ContextMenuPopupHeight(st *ContextMenuState) int {
 	h := 0
 	for i, sec := range st.Sections {
+		if sec.SearchOnly {
+			continue
+		}
 		if i > 0 && !st.Sheet {
 			h++ // divider
 		}

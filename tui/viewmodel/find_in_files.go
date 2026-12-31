@@ -160,6 +160,17 @@ func (m *App) toggleGoToFile() (tea.Model, tea.Cmd) {
 	return model, cmd
 }
 
+// goToFileNamed opens Go to File with the words of another search.
+func (m *App) goToFileNamed(name string) tea.Cmd {
+	_, cmd := m.toggleGoToFile()
+	search := m.find.inFiles
+	if search == nil {
+		return cmd
+	}
+	search.SetQuery(name)
+	return tea.Batch(cmd, search.ScheduleSearch())
+}
+
 func (m *App) toggleFindInFiles() (tea.Model, tea.Cmd) {
 	return m.toggleProjectSearch(findinfiles.ModeFind)
 }

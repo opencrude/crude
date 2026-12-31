@@ -679,7 +679,7 @@ func (s *Screen) emptyState() ui.EmptyState {
 	if len(parts) == 0 {
 		return ui.EmptyState{}
 	}
-	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf058"}, Title: strings.TrimSuffix(parts[0].text, ".")}
+	state := ui.EmptyState{Icon: ui.CheckCircleIcon, Title: strings.TrimSuffix(parts[0].text, ".")}
 	hint := make([]string, 0, len(parts))
 	for _, part := range parts[1:] {
 		hint = append(hint, part.text)

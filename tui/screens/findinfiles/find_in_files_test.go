@@ -102,7 +102,7 @@ func TestPreviewRuntimeThemePreservesExactSourceAndLanding(t *testing.T) {
 	h.SetTheme(theme.DefaultLight())
 	h.Layout()
 	h.Paint(surface.NewCellBuffer(80, 24))
-	if s.previewSrc != preview || preview.Value() != "\"target\"" || preview.Theme() != s.tokens.Theme() || preview.HasSelection() {
+	if s.previewSrc != preview || preview.Value() != "\"target\"" || preview.Theme().Colors.Fg != theme.DefaultLight().Colors.Fg || preview.Theme().Colors.Bg != theme.DefaultLight().Colors.PopupBg || preview.HasSelection() {
 		t.Fatal("runtime theme replaced source/landing or retained obsolete preview palette")
 	}
 }
@@ -786,5 +786,37 @@ func TestResultGroupsUseExactVisibleLocations(t *testing.T) {
 	s.ScheduleSearch()
 	if got, _ := s.ActionMatches(open); len(got) > 0 {
 		t.Fatal("stale results still actionable")
+	}
+}
+
+func TestGoToFileWindowsRecentNameAndFolder(t *testing.T) {
+	const path = `C:\project\assets\diagram.svg`
+	recent := []fileio.ProjectSearchMatch{{Path: path, RelativePath: `assets\diagram.svg`, NameOnly: true}}
+	s, host := searchHost(t)
+	s.SetMode(ModeFiles)
+	s.SetRecent(recent)
+	host.Layout()
+	buf := surface.NewCellBuffer(80, 24)
+	host.Paint(buf)
+	text := bufferText(buf)
+	if !strings.Contains(text, "diagram.svg  assets") || strings.Contains(text, "assets/diagram.svg") {
+		t.Errorf("desktop did not put diagram.svg before assets")
+	}
+	for y, line := range strings.Split(text, "\n") {
+		if before, _, ok := strings.Cut(line, "diagram.svg  assets"); ok {
+			x := len([]rune(before)) + len("diagram.svg  ")
+			if buf.Get(x, y).FG != s.tokens.Color(ui.ColorMuted) {
+				t.Error("the folder does not use muted ink")
+			}
+		}
+	}
+	if got := s.openSelected()().(OpenMsg).Match.Path; got != path {
+		t.Errorf("opened %q", got)
+	}
+	_, phone := phoneSearch(t, ModeFiles, recent, nil)
+	rows := phoneScreen(phone)
+	i := slices.IndexFunc(rows, func(row string) bool { return strings.Contains(row, "diagram.svg") })
+	if i < 0 || i+1 >= len(rows) || !strings.Contains(rows[i+1], "assets") {
+		t.Errorf("phone did not put assets below diagram.svg")
 	}
 }

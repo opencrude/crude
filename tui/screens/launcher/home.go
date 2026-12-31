@@ -65,9 +65,9 @@ func (h *homePage) children() []ui.Component {
 }
 
 var (
-	folderOpenIcon = ui.ActionIcon{Nerd: "\uf07c"}
+	folderOpenIcon = ui.OpenFolderIcon
 	terminalIcon   = ui.ActionIcon{Nerd: "\uf120"}
-	agentIcon      = ui.ActionIcon{Nerd: "\U000f06a9"}
+	agentIcon      = ui.AgentIcon
 )
 
 // sync writes the facts of the workspace into the controls.
@@ -115,7 +115,7 @@ func (h *homePage) syncChats() {
 	if len(items) == 0 {
 		h.chatsTitle.text = "Try"
 		for _, text := range h.suggestions() {
-			items = append(items, ui.ListItem{ID: "try:" + text, Label: text, Prose: true, Icon: ui.ActionIcon{Nerd: "\U000f0335"}.ForFont(s.nerd), Payload: text})
+			items = append(items, ui.ListItem{ID: "try:" + text, Label: text, Prose: true, Icon: ui.LightbulbIcon.ForFont(s.nerd), Payload: text})
 		}
 	}
 	h.chats.rows.cols.measure(items)

@@ -88,11 +88,15 @@ func (panel *Panel) orderedRefs(chips []refChip) []refChip {
 
 // text is the chip with its icon. Plain text tells the kinds apart by color.
 func (c refChip) text(nerd bool) string {
-	text := [...]ui.ActionIcon{refHead: ui.BranchIcon, refRemote: ui.CloudIcon, refTag: ui.TagIcon}[c.kind].Prefix(nerd, c.name)
+	text := c.icon().Prefix(nerd, c.name)
 	if c.both && nerd {
-		text += " " + ui.CloudIcon.Nerd
+		text += ui.IconSpace(ui.CloudIcon.Nerd) + ui.CloudIcon.Nerd
 	}
 	return text
+}
+
+func (c refChip) icon() ui.ActionIcon {
+	return [...]ui.ActionIcon{refHead: ui.BranchIcon, refRemote: ui.CloudIcon, refTag: ui.TagIcon}[c.kind]
 }
 
 func (c refChip) role() ui.SemanticColor {
@@ -290,7 +294,7 @@ func (panel *Panel) paintHistoryRow(buf *surface.CellBuffer, x, y, width int, it
 		label = short
 	}
 	if tile.Head && label == "" && len(n.refs) == 0 {
-		label, short = "HEAD", ui.ActionIcon{Nerd: "\ue725", Text: "@"}.ForFont(t.NerdFont())
+		label, short = "HEAD", ui.ActionIcon{Nerd: ui.BranchIcon.Nerd, Text: "@"}.ForFont(t.NerdFont())
 	}
 	var picture *ui.Picture
 	if panel.graphPaint.pictures != nil && tile.Graphics.Protocol != tea.ImageNone && tile.Graphics.CellWidth > 0 && tile.Graphics.CellHeight > 0 {
@@ -310,7 +314,7 @@ func (panel *Panel) paintHistoryRow(buf *surface.CellBuffer, x, y, width int, it
 	if commit, ok := item.Payload.(gitrepo.CommitSummary); ok && columns {
 		// Room for columns: the author and the age line up. The hash is with
 		// the details of the selected commit, or here when there are none.
-		age := strings.TrimSpace(strings.TrimPrefix(detail, commit.ShortHash))
+		age := ui.RelativeAge(commit.When, panel.historyRead)
 		end -= historyAgeWidth
 		buf.WriteString(end+historyAgeWidth-rendering.VisibleWidth(age), y, age, muted, fill, 0)
 		if !panel.details.shown {
@@ -347,7 +351,15 @@ func (panel *Panel) paintHistoryRow(buf *surface.CellBuffer, x, y, width int, it
 	for i, chip := range refs {
 		text := chip.text(t.NerdFont())
 		if room := end - col - minSubjectCols; rendering.VisibleWidth(text)+gap > room {
-			suffix(fmt.Sprintf("+%d", len(refs)-i), muted, 0, minSubjectCols)
+			// The icon of the first name says what is here. The commit names it.
+			more, role := fmt.Sprintf("+%d", len(refs)-i), muted
+			if i == 0 && t.NerdFont() {
+				more, role = chip.icon().Nerd, t.Color(chip.role())
+				if state == ui.StateFocused {
+					role = ink
+				}
+			}
+			suffix(more, role, 0, minSubjectCols)
 			break
 		}
 		role := t.Color(chip.role())

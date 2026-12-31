@@ -85,7 +85,7 @@ func (p *editorRecoveryBrowser) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.
 	}
 	r := p.Bounds()
 	r.H = max(0, r.H-2)
-	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf1da"}, Title: "No saved drafts", Hint: "Crude keeps your unsaved changes here when it closes before you save."}
+	state := ui.EmptyState{Icon: ui.HistoryIcon, Title: "No saved drafts", Hint: "Crude keeps your unsaved changes here when it closes before you save."}
 	state.Paint(buf, ox, oy, r, p.tokens, p.tokens.Color(ui.ColorPopupBg), false)
 }
 func (p *editorRecoveryBrowser) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {

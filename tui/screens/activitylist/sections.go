@@ -77,6 +77,7 @@ func InBody(id ui.ComponentID) bool {
 // view has one section without a title; it has no header and is always open.
 type section struct {
 	id, title, empty string
+	emptyLines       []string // wrapped message for a titled section
 	body             SectionBody
 	expanded         bool // the owner's state
 	countRoots       bool
@@ -400,6 +401,9 @@ func (l *sidebarList) place(width, height int) {
 			sec.want = max(1, sec.list.Scroll().Content())
 			if sec.body != nil {
 				sec.want = max(1, sec.body.BodyHeight(width))
+			} else if sec.titled() && len(sec.list.Items()) == 0 {
+				sec.emptyLines = rendering.WordWrap(l.emptyText(sec), max(1, width-2*l.emptyInset()))
+				sec.want = max(1, len(sec.emptyLines))
 			}
 			open++
 			total += sec.want
@@ -543,12 +547,10 @@ func (l *sidebarList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCon
 					state.Paint(buf, ox+r.X, oy+r.Y, ui.Rect{X: l.inset, Y: sec.bodyY, W: r.W - l.inset - l.end, H: sec.bodyH}, l.tokens, l.tokens.Color(ui.ColorBg), l.phone)
 					continue
 				}
-				x := 1
-				if l.phone {
-					x = l.inset
+				x := l.emptyInset()
+				for i, line := range sec.emptyLines[:min(len(sec.emptyLines), sec.bodyH)] {
+					buf.WriteString(ox+r.X+x, oy+r.Y+sec.bodyY+i, line, l.tokens.Color(ui.ColorMuted), l.tokens.Color(ui.ColorBg), 0)
 				}
-				text = rendering.TruncateLine(text, max(1, r.W-2*x))
-				buf.WriteString(ox+r.X+x, oy+r.Y+sec.bodyY, text, l.tokens.Color(ui.ColorMuted), l.tokens.Color(ui.ColorBg), 0)
 			}
 			continue
 		}
@@ -561,6 +563,13 @@ func (l *sidebarList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCon
 		sec.list.PaintWithHover(buf, ox+r.X, oy+r.Y, rows, l.hoverY-sec.bodyY)
 	}
 	ui.PaintFAB(buf, ox+r.X, oy+r.Y, l.fab, l.fabItem.Icon, l.fabItem.Label, l.sections[0].quiet, l.tokens, l.tokens.Color(ui.ColorBg))
+}
+
+func (l *sidebarList) emptyInset() int {
+	if l.phone {
+		return l.inset
+	}
+	return 1
 }
 
 func (l *sidebarList) emptyText(sec *section) string {

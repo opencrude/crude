@@ -923,3 +923,14 @@ func TestToolbarSaysWhenEveryFileIsStaged(t *testing.T) {
 		t.Fatalf("an unstaged file is listed:\n%s", text)
 	}
 }
+
+func TestHistoryCloudGap(t *testing.T) {
+	chips := refChips([]string{"refs/heads/main", "refs/remotes/origin/main"})
+	if len(chips) != 1 || chips[0].text(false) != "main" {
+		t.Fatalf("shared branch: %+v", chips)
+	}
+	want := ui.BranchIcon.Prefix(true, "main") + ui.IconSpace(ui.CloudIcon.Nerd) + ui.CloudIcon.Nerd
+	if got := chips[0].text(true); got != want {
+		t.Fatalf("shared branch %q, want %q", got, want)
+	}
+}

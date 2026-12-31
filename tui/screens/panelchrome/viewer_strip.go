@@ -115,7 +115,7 @@ func (s *ViewerStrip) Menu(host *ui.Host, finish func(ui.EventResult)) (ui.Compo
 	if s.inBar {
 		title = "Tools"
 	}
-	return b.ID(), &ui.ContextMenuState{Title: title, CheckRight: true, Sections: sections}
+	return b.ID(), &ui.ContextMenuState{Title: title, Sections: sections}
 }
 
 // InAppBar reports whether the strip's tools are in the phone app bar's

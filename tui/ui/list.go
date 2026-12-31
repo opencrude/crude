@@ -39,6 +39,7 @@ type ListItem struct {
 	Prose       bool          // text is prose: the subtitle keeps its start; search matches words
 	Payload     any           // optional feature data (e.g. menu section/item index)
 
+	RegularLabel  bool   // Keep a touch label at normal weight even above a detail.
 	CompactDetail string // Short detail to preserve when both columns do not fit.
 }
 
@@ -125,7 +126,8 @@ type List struct {
 	metricVersion   uint64
 	measured        bool
 	detailColumn    bool
-	detailX         int // the column of the details, 0 before it is measured
+	details         detailColumns
+	detailProfile   uint64
 }
 
 // NewList creates a list (clamp navigation, not wrap).
@@ -235,7 +237,7 @@ func (l *List) AppendItems(items []ListItem) {
 // replaceItems updates the contents without changing a caller's viewport.
 // A list with fixed rows fits them in its next layout.
 func (l *List) replaceItems(items []ListItem) {
-	l.measured, l.detailX = false, 0
+	l.measured, l.details = false, detailColumns{}
 	l.itemsPublication++
 	l.items = items
 	l.withDetail = false
@@ -324,7 +326,7 @@ func (l *List) SetRowBadges(index int, badges RowBadges) bool {
 		return false
 	}
 	l.items[index].Trailing = badges
-	l.measured, l.detailX = false, 0
+	l.measured, l.details = false, detailColumns{}
 	return true
 }
 
@@ -358,19 +360,50 @@ func (l *List) SetInlineTouchDetail(on bool) { l.inlineDetail = on }
 
 // SetDetailColumn starts every detail in one column after the labels instead of
 // at the right edge, for a list where each detail explains its label.
-func (l *List) SetDetailColumn(on bool) { l.detailColumn, l.detailX = on, 0 }
+func (l *List) SetDetailColumn(on bool) { l.detailColumn = on }
 
-// detailStart is the column of the details in rows of width columns. A long
-// label does not push them past the middle.
+// The longest label and the longest description can be on different rows.
+// Measure them separately for both the popup and the list it contains.
+type detailColumns struct {
+	label, detail int
+	// compact: a row has a short detail, which says more than a cut one.
+	compact bool
+}
+
+func (c *detailColumns) include(label, detail string) {
+	c.label = max(c.label, rendering.VisibleWidth(label))
+	c.detail = max(c.detail, rendering.VisibleWidth(detail))
+}
+
+func (c detailColumns) width() int {
+	if c.detail == 0 {
+		return 0
+	}
+	return c.label + TableMinGap + c.detail
+}
+
 func (l *List) detailStart(width int) int {
-	if l.detailX == 0 {
+	if !l.detailColumn || !l.withDetail {
+		return 0
+	}
+	if profile := rendering.WidthProfileGeneration(); l.details.detail == 0 || profile != l.detailProfile {
+		l.details, l.detailProfile = detailColumns{}, profile
 		for i := range l.items {
 			if item := &l.items[i]; item.Detail != "" && !item.Header {
-				l.detailX = max(l.detailX, rendering.VisibleWidth(item.Label)+2*TableMinGap)
+				l.details.include(item.Label, item.Detail)
+				l.details.compact = l.details.compact || item.CompactDetail != ""
 			}
 		}
 	}
-	return min(l.detailX, width/2)
+	start := l.details.label + TableMinGap
+	if l.details.width() <= width {
+		return min(start+TableMinGap, width-l.details.detail)
+	}
+	if l.details.compact {
+		return 0 // each row then fits its own two texts
+	}
+	// Only split the space when both columns cannot fit at full width.
+	return min(start, width/2)
 }
 
 // SetFlushRows aligns item labels with the list edge instead of indenting
@@ -837,7 +870,7 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			}
 			l.modelLayout.paint(buf, x+prefixW, y, 0, item.model, item.Label, fg, muted, bg, attr)
 		} else {
-			if start := l.detailStart(available); l.detailColumn && item.Detail != "" && start > TableMinGap {
+			if start := l.detailStart(available); item.Detail != "" && start > TableMinGap {
 				buf.WriteString(x+prefixW, y, rendering.TruncateVisual(item.Label, start-TableMinGap, "…"), fg, bg, attr)
 				buf.WriteString(x+prefixW+start, y, rendering.TruncateVisual(item.Detail, available-start, "…"), muted, bg, 0)
 				continue
@@ -915,7 +948,7 @@ func (l *List) paintTouchLine(buf *surface.CellBuffer, x, y, w, line int, item L
 			available -= TableMinGap
 		}
 		attr := cell.Attrs(0)
-		if item.Detail != "" {
+		if item.Detail != "" && !item.RegularLabel {
 			attr = cell.AttrBold
 		}
 		if item.Active {

@@ -20,7 +20,7 @@ const phoneTitleRows = 2
 
 // eventIcons tell the changes of agents, of the person and of Crude apart.
 var eventIcons = map[string]ui.ActionIcon{
-	"after_message":         {Nerd: "\U000f06a9"},
+	"after_message":         ui.AgentIcon,
 	"baseline":              {Nerd: "\U000f02da"},
 	"after_restore":         {Nerd: "\U000f099b"},
 	"safety_before_restore": {Nerd: "\U000f0498"},

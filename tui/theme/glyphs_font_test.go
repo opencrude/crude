@@ -19,6 +19,15 @@ func TestWithFontGlyphsChoosesFoldChevrons(t *testing.T) {
 	if plain.FoldExpanded != "⌄" || plain.FoldCollapsed != "›" || plain.TreeExpanded != "▾" {
 		t.Fatalf("plain fold glyphs %q %q", plain.FoldExpanded, plain.FoldCollapsed)
 	}
+	// Trees open with the same chevrons. A theme with marks of its own keeps them.
+	if nerd.TreeExpanded != nerd.FoldExpanded || nerd.TreeCollapsed != nerd.FoldCollapsed || plain.TreeCollapsed != "▸" {
+		t.Fatalf("tree glyphs %q %q, plain %q", nerd.TreeExpanded, nerd.TreeCollapsed, plain.TreeCollapsed)
+	}
+	own := DefaultGlyphs()
+	own.TreeExpanded, own.TreeCollapsed = "-", "+"
+	if own = WithFontGlyphs(own, true); own.TreeExpanded != "-" || own.TreeCollapsed != "+" {
+		t.Fatalf("the marks of the theme became %q %q", own.TreeExpanded, own.TreeCollapsed)
+	}
 	// Accordions end with a chevron that points down while closed and up
 	// while open: codicons with a Nerd Font, geometric triangles otherwise.
 	if nerd.AccordionClosed != "\ueab4" || nerd.AccordionOpen != "\ueab7" || plain.AccordionClosed != "▾" || plain.AccordionOpen != "▴" {

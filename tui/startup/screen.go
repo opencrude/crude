@@ -397,9 +397,9 @@ func (s *screen) paintPhone(buf *surface.CellBuffer, ox, oy int, r ui.Rect, bg c
 			text string
 		}{
 			{ui.ActionIcon{Text: "•", Nerd: "\uf044"}, "Edit project files"},
-			{ui.ActionIcon{Text: "•", Nerd: "\ue725"}, "Compare changes with Git"},
+			{ui.ActionIcon{Text: "•", Nerd: ui.BranchIcon.Nerd}, "Compare changes with Git"},
 			{ui.ActionIcon{Text: "•", Nerd: "\uf120"}, "Run commands in terminals"},
-			{ui.ActionIcon{Text: "•", Nerd: "\U000f06a9"}, "Use AI agents, skills and MCP tools"},
+			{ui.ActionIcon{Text: "•", Nerd: ui.AgentIcon.Nerd}, "Use AI agents, skills and MCP tools"},
 		}
 		for i, feature := range features {
 			row := s.titleRow + 2 + i*2

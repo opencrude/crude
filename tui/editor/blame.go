@@ -151,6 +151,7 @@ func (e *Editor) paintBlame(buf *surface.CellBuffer, y, width, line int, paint *
 	if width > blameAgeLane {
 		author := b.Author
 		if rendering.VisibleWidth(author) > blameAuthorW {
+			author, _, _ = strings.Cut(author, " ") // the first name, before a cut one
 			author = rendering.TruncateVisual(author, blameAuthorW, "…")
 		}
 		buf.WriteString(1, y, author, ink, fill, 0)

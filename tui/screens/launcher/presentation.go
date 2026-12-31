@@ -26,7 +26,7 @@ func WorkspaceBadges(summary projectstore.Activity, nerd bool) ui.RowBadges {
 				digits = strconv.Itoa(value.Value)
 			}
 			icon := [...]ui.ActionIcon{
-				{Text: "A", Nerd: "\U000f06a9"},
+				{Text: "A", Nerd: ui.AgentIcon.Nerd},
 				{Text: "T", Nerd: "\uea85"},
 				{Text: "U", Nerd: "\uf040"},
 			}[i]

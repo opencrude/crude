@@ -140,6 +140,7 @@ type Screen struct {
 	previewHits            map[int]int
 	citedLine, citedColumn int
 	previewSrc             *editor.Editor
+	previewTheme           *theme.Theme
 	caseSensitive          bool
 	wholeWord              bool
 	regex                  bool
@@ -362,7 +363,7 @@ func (s *Screen) SetFilePreview(file *FilePreview, line, column int, notice stri
 		return
 	}
 	s.citedLine, s.citedColumn = line, column
-	s.previewSrc = file.document.Open(s.th, s.SelectedFilePath())
+	s.previewSrc = file.document.Open(s.previewTheme, s.SelectedFilePath())
 	s.previewHits = file.hits
 	st := s.previewSrc.Search()
 	st.PreviewMatches = file.matches
@@ -873,10 +874,14 @@ func (s *Screen) Children() []ui.Component {
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
 	if th := tokens.Theme(); th != nil {
+		if s.th != th || s.previewTheme == nil {
+			// The code stands on the fill of the window, not on that of a page.
+			s.previewTheme = ui.WindowTokens(tokens).Theme()
+		}
 		s.th = th
 		s.icons.ApplyTheme(th)
-		if s.previewSrc != nil && s.previewSrc.Theme() != th {
-			s.previewSrc.SetTheme(th)
+		if s.previewSrc != nil && s.previewSrc.Theme() != s.previewTheme {
+			s.previewSrc.SetTheme(s.previewTheme)
 		}
 	}
 	s.queryField.SetTokens(tokens)
@@ -1358,7 +1363,7 @@ func (p *previewPane) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.
 		p.owner.previewSurf = surface.NewSurface("fif-preview", w, h, cell.TransparentBlank())
 	}
 	p.owner.previewSurf.Buffer().Clear()
-	wctx := ui.PaintContext{Theme: p.owner.th}
+	wctx := ui.PaintContext{Theme: p.owner.previewTheme}
 	ed.Render(p.owner.previewSurf, wctx)
 	surface.BlitOpaque(buf, originX+r.X, originY+r.Y, p.owner.previewSurf.Buffer())
 }

@@ -972,7 +972,7 @@ func (p *Panel) paintActivity(buf *surface.CellBuffer, x, y int, bg cell.Color) 
 
 // emptyState is what the list shows in place of its rows, once it is read.
 func (p *Panel) emptyState() (ui.EmptyState, bool) {
-	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf1da"}}
+	state := ui.EmptyState{Icon: ui.HistoryIcon}
 	switch {
 	case len(p.RowList().Items()) > 0 || p.loadErr != "" || p.loading:
 		return state, false

@@ -200,6 +200,7 @@ type Panel struct {
 	snapshot         gitrepo.Snapshot
 	haveSnapshot     bool
 	logEntries       []gitrepo.LogEntry
+	historyRead      time.Time // the clock of the ages in the rows
 	graph            HistoryGraph
 	graphPaint       graphPaint
 	trackingTip      string
@@ -798,6 +799,7 @@ func (panel *Panel) SetLog(entries []gitrepo.LogEntry, graph HistoryGraph, label
 	for _, entry := range entries[prior:] {
 		rows = append(rows, historyListItem(entry.CommitSummary, now))
 	}
+	panel.historyRead = now
 	panel.history.AppendItems(rows)
 }
 
@@ -846,6 +848,7 @@ func (panel *Panel) TakeHistoryPageRequest() bool {
 func (panel *Panel) syncHistory() {
 	rows := make([]ui.ListItem, 0, max(len(panel.snapshot.RecentCommits), len(panel.logEntries)))
 	now := time.Now()
+	panel.historyRead = now
 	if panel.logLabel != "" {
 		for _, entry := range panel.logEntries {
 			rows = append(rows, historyListItem(entry.CommitSummary, now))
@@ -881,8 +884,10 @@ func (panel *Panel) syncHistory() {
 	}
 }
 
+// historyListItem keeps the hash on one column: every short age has one width.
 func historyListItem(commit gitrepo.CommitSummary, now time.Time) ui.ListItem {
-	return ui.ListItem{ID: commit.Hash, Label: repositoryLabel(commit.Subject), Detail: commit.ShortHash + "  " + ui.RelativeAge(commit.When, now), Payload: commit}
+	age := fmt.Sprintf("%*s", ui.ShortAgeWidth, ui.ShortAge(commit.When, now))
+	return ui.ListItem{ID: commit.Hash, Label: repositoryLabel(commit.Subject), Detail: commit.ShortHash + "  " + age, Payload: commit}
 }
 
 func (panel *Panel) syncBranches() {
@@ -1734,7 +1739,7 @@ func (panel *Panel) layoutHistory(ctx ui.LayoutContext, area, search ui.Rect, fi
 		y += 1 + ui.PhoneTargetRows
 	} else if height-y >= 2 && listW >= 8 {
 		if !filtersPlaced {
-			panel.layoutHistoryFilters(ctx, ui.Rect{X: contentX + 1, Y: y, W: actionEnd(leftW) - 1, H: 1}, leftW)
+			panel.layoutHistoryFilters(ctx, ui.Rect{X: contentX + 1, Y: y, W: actionEnd(leftW), H: 1}, leftW) // the last chevron stands above the ages
 		}
 		y++
 	}
@@ -1770,7 +1775,7 @@ func (panel *Panel) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.
 	if panel.noRepository() {
 		body := bounds
 		body.Y, body.H = body.Y+ui.StripHeight, max(0, body.H-ui.StripHeight)
-		ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf126"}, Title: "This folder is not a Git repository", Hint: "Open or create one on the Repositories tab."}.Paint(buf, originX, originY, body, tokens, bg, false)
+		ui.EmptyState{Icon: ui.BranchIcon, Title: "This folder is not a Git repository", Hint: "Open or create one on the Repositories tab."}.Paint(buf, originX, originY, body, tokens, bg, false)
 		return
 	}
 	panel.writingRule.SetFrame(ctx.Frame)

@@ -28,7 +28,7 @@ var (
 
 	fileIcons = map[gitdiff.Op]ui.ActionIcon{
 		gitdiff.OpStage: ui.StageIcon, gitdiff.OpUnstage: ui.UnstageIcon,
-		gitdiff.OpDiscard: {Nerd: "\uf0e2"}, gitdiff.OpOpen: {Nerd: "\uf15c"},
+		gitdiff.OpDiscard: {Nerd: "\uf0e2"}, gitdiff.OpOpen: ui.OpenFileIcon,
 	}
 )
 

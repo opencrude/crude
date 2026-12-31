@@ -103,6 +103,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	place := func(button *ui.RailButton, i int, icon string) {
 		button.SetTokens(s.tokens)
 		button.SetDisplay(icon, false, false)
+		button.SetShift(s.tokens.Gutter())
 		button.Layout(ctx, ui.Rect{Y: i * ui.RailStride, W: r.W, H: min(ui.RailStride, r.H-i*ui.RailStride)})
 	}
 	for i, button := range s.buttons[:s.shown] {

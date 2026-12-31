@@ -203,6 +203,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `tui/input/` | Chat composer: attachments, large pastes, history recall. |
 | `tui/filetree/` | File tree model and row painter. |
 | `tui/fileicons/` | File-type glyph catalogue and terminal font preference. Tree rows and native file labels share the same lookups, without filesystem reads. |
+| `tui/screens/agentrail/` | Right-hand rail of signed-in accounts. Shows an account logo or initial and an overflow button. `tui/viewmodel/agent_rail.go` supplies accounts, visibility and actions. This is separate from the Agents list on the left. |
 | `tui/screens/settingspages/` | Settings pages. |
 | `tui/screens/remotes/` | The Remotes accordion's form bodies: Add a connection (pairing link, emoji comparison, waiting for the owner) and Pair a device (pairing window, link, QR code, requests to accept). They emit decisions; `tui/viewmodel/remotes.go` and `remote_host.go` run them. |
 | `tui/window/`, `tui/wm/` | Main-pane tab groups and split tree; floating window manager. |

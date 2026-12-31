@@ -389,18 +389,18 @@ var defaultActions = []*ActionDef{
 	{
 		ID:          "agent.newSession",
 		Label:       "New Agent",
-		Icon:        ActionIcon{Text: "+", Nerd: "\uf086"},
+		Icon:        ActionIcon{Text: "+", Nerd: AgentIcon.Nerd},
 		Description: "start a new agent in this window",
 		Category:    "Session",
 	},
 	{ID: "agent.newIncognito", Label: "New Incognito Agent", Icon: ActionIcon{Text: "J", Nerd: "\uef07"}, Description: "start an agent that keeps no memory and no saved prompts", Category: "Session"},
-	{ID: "agent.newWith", Label: "New Agent With…", Icon: ActionIcon{Text: "B", Nerd: "\uf234"}, Description: "choose the agent that leads a new session", Category: "Session"},
+	{ID: "agent.newWith", Label: "New Agent With…", Icon: ActionIcon{Text: "B", Nerd: PersonIcon.Nerd}, Description: "choose the agent that leads a new session", Category: "Session"},
 	{ID: "agent.options", Label: "Agent Controls", Icon: ActionIcon{Text: "⊟", Nerd: "\uf1de"}, Description: "choose session access, account, model and reasoning effort", Category: "Session"},
-	{ID: "agent.restore", Label: "Restore Agent…", Icon: ActionIcon{Text: "y", Nerd: "\uf01e"}, Description: "open a minimized or earlier agent", Category: "Session"},
+	{ID: "agent.restore", Label: "Restore Agent…", Icon: ActionIcon{Text: "y", Nerd: HistoryIcon.Nerd}, Description: "open a minimized or earlier agent", Category: "Session"},
 	{
 		ID:          "agents.previous",
 		Label:       "Previous Agents",
-		Icon:        ActionIcon{Text: "@", Nerd: "\U000f06a9"},
+		Icon:        ActionIcon{Text: "@", Nerd: HistoryIcon.Nerd},
 		Description: "show and reopen earlier agents",
 		Category:    "Session",
 		// Opens the Agents view on Previous agents. Ctrl+Alt+S: free of
@@ -428,7 +428,7 @@ var defaultActions = []*ActionDef{
 	{
 		ID:          "memory.browse",
 		Label:       "Workspace Memory",
-		Icon:        ActionIcon{Text: "*", Nerd: "\uf1c0"},
+		Icon:        ActionIcon{Text: "*", Nerd: MemoryIcon.Nerd},
 		Description: "browse, pin, and forget durable agent memories",
 		Category:    "Session",
 		// Ctrl+Alt+M: free of collisions with palette (Ctrl+Alt+P),
@@ -464,13 +464,13 @@ var defaultActions = []*ActionDef{
 	{
 		ID:          "app.copyLastAssistant",
 		Label:       "Copy Last Reply",
-		Icon:        ActionIcon{Text: `"`, Nerd: "\uf0c5"},
+		Icon:        ActionIcon{Text: `"`, Nerd: CopyIcon.Nerd},
 		Description: "copy the last assistant reply to the clipboard",
 		Category:    "Session",
 	},
 
 	// ─── File ────────────────────────────────────────────────────────
-	{ID: "file.newBuffer", Label: "New File", Icon: ActionIcon{Text: "n", Nerd: "\uf15b"}, Description: "edit a new file and choose its name when saving", Category: "File"},
+	{ID: "file.newBuffer", Label: "New File", Icon: ActionIcon{Text: "n", Nerd: FileIcon.Nerd}, Description: "edit a new file and choose its name when saving", Category: "File"},
 	{ID: "file.language", Label: "Change Language", Icon: ActionIcon{Text: "{", Nerd: "\uf121"}, Description: "choose the language that highlights this file", Category: "File"},
 	{ID: "file.encoding", Label: "Change Encoding", Icon: ActionIcon{Text: "8", Nerd: "\ueb69"}, Description: "inspect the current encoding or save text with another encoding", Category: "File"},
 	{
@@ -551,7 +551,7 @@ var defaultActions = []*ActionDef{
 	{ID: "editor.privateRecovery", Label: "Recover Editor Drafts", Icon: ActionIcon{Text: "u", Nerd: "\uf0e2"}, Description: "preview and recover unsaved or discarded editor changes", Category: "File"},
 
 	// ─── Edit ────────────────────────────────────────────────────────
-	{ID: "edit.blame", Icon: ActionIcon{Nerd: "\ue725"}, Label: "Annotate with Git Blame", Category: "Edit", FocusContext: "editor"},
+	{ID: "edit.blame", Icon: BranchIcon, Label: "Annotate with Git Blame", Category: "Edit", FocusContext: "editor"},
 	{ID: "edit.actions", Icon: ActionIcon{Text: ".", Nerd: "\uf0e7"}, Label: "Editor actions", Category: "Edit", FocusContext: "editor", Bindings: []KeyBinding{{Key: "alt+/"}}, HintKey: "Alt+/"},
 	{
 		ID:           "edit.undo",
@@ -687,7 +687,7 @@ var defaultActions = []*ActionDef{
 		Contextual:  true,
 	},
 	{
-		ID: "view.jobs", Label: "Background Jobs", Icon: ActionIcon{Text: "▤", Nerd: "\uf0ae"},
+		ID: "view.jobs", Label: "Background Jobs", Icon: ActionIcon{Text: "▤", Nerd: JobsIcon.Nerd},
 		Description: "inspect workspace commands, output and progress", Category: "View",
 	},
 	{ID: "terminal.picker",
@@ -703,7 +703,7 @@ var defaultActions = []*ActionDef{
 	{
 		ID:          "view.activity.git",
 		Label:       "Source Control",
-		Icon:        ActionIcon{Text: "G", Nerd: "\uea68"},
+		Icon:        ActionIcon{Text: "G", Nerd: BranchIcon.Nerd},
 		Description: "stage, commit and preview changes in the Git panel",
 		Category:    "Git",
 		Bindings: []KeyBinding{
@@ -715,7 +715,7 @@ var defaultActions = []*ActionDef{
 		HintKey: "Ctrl+Alt+G",
 	},
 	{ID: "git.review", Label: "Review All Changes", Icon: ActionIcon{Text: "-", Nerd: "\ueae1"}, Description: "every changed file as one scrollable diff in the main area", Category: "Git"},
-	{ID: "git.history", Label: "Git History", Icon: ActionIcon{Text: "H", Nerd: "\ueafc"}, Description: "browse recent commits and their changes in the Git panel", Category: "Git"},
+	{ID: "git.history", Label: "Git History", Icon: ActionIcon{Text: "H", Nerd: CommitIcon.Nerd}, Description: "browse recent commits and their changes in the Git panel", Category: "Git"},
 	{ID: "git.lfs.install", Label: "Set Up Git LFS", Icon: ActionIcon{Text: "L", Nerd: "\U000f03d6"}, Description: "configure large file filters and hooks for this repository", Category: "Git"},
 	{ID: "git.lfs.pull", Label: "Download Git LFS Files", Icon: ActionIcon{Text: "l", Nerd: "\uf0ed"}, Description: "download large file content for the current checkout", Category: "Git"},
 	{ID: "markdown.preview", Label: "Markdown Preview", Icon: ActionIcon{Text: "m", Nerd: "\ueb2f"}, Description: "show the rendered Markdown, Typst or SVG", Category: "View"},
@@ -725,10 +725,10 @@ var defaultActions = []*ActionDef{
 		FocusContext: "editor", Bindings: []KeyBinding{{Key: "alt+v"}, {Mod: tea.ModAlt, Code: 'v'}}, HintKey: "Alt+V"},
 	{ID: "chat.compact", Label: "Compact Chat View", Icon: ActionIcon{Text: "z", Nerd: "\ueaf5"}, Description: "fold the work of an agent into one line that opens", Category: "View"},
 	{ID: "chat.full", Label: "Full Chat View", Icon: ActionIcon{Text: "Z", Nerd: "\ueb73"}, Description: "show each call of an agent as it runs", Category: "View"},
-	{ID: "settings.skills", Label: "Manage Skills", Icon: ActionIcon{Text: "I", Nerd: "\uf02d"}, Description: "open Skills in Settings", Category: "App"},
-	{ID: "settings.mcp", Label: "Manage MCP Servers", Icon: ActionIcon{Text: "C", Nerd: "\uf1e6"}, Description: "open MCP in Settings", Category: "App"},
-	{ID: "capabilities.pick", Label: "Session Skills", Icon: ActionIcon{Text: "K", Nerd: "\uf02e"}, Description: "change the skill switches for this session", Category: "Session"},
-	{ID: "capabilities.pick.mcp", Label: "Session MCP Servers", Icon: ActionIcon{Text: "k", Nerd: "\uf1eb"}, Description: "change the MCP switches for this session", Category: "Session"},
+	{ID: "settings.skills", Label: "Manage Skills", Icon: ActionIcon{Text: "I", Nerd: SkillsIcon.Nerd}, Description: "open Skills in Settings", Category: "App"},
+	{ID: "settings.mcp", Label: "Manage MCP Servers", Icon: ActionIcon{Text: "C", Nerd: MCPIcon.Nerd}, Description: "open MCP in Settings", Category: "App"},
+	{ID: "capabilities.pick", Label: "Session Skills", Icon: ActionIcon{Text: "K", Nerd: SkillsIcon.Nerd}, Description: "change the skill switches for this session", Category: "Session"},
+	{ID: "capabilities.pick.mcp", Label: "Session MCP Servers", Icon: ActionIcon{Text: "k", Nerd: MCPIcon.Nerd}, Description: "change the MCP switches for this session", Category: "Session"},
 	{ID: "workspace.panel.hide", Label: "Hide Workspace Panel", Description: "hide the panel without stopping processes or deleting drafts", Category: "View", Bindings: []KeyBinding{{Key: "ctrl+alt+j"}, {Mod: tea.ModCtrl | tea.ModAlt, Code: 'j'}}, HintKey: "Ctrl+Alt+J", Contextual: true},
 	{ID: "workspace.panel.tab", Label: "Open Panel as Tab", Description: "move the visible dock panel into the main tabs, like a file or agent", Category: "View", Contextual: true},
 	{ID: "workspace.panel.window", Label: "Open Panel as Window", Description: "move the visible dock panel into its own movable window", Category: "View", Contextual: true},
@@ -773,7 +773,7 @@ var defaultActions = []*ActionDef{
 	{
 		ID:          "status.overview",
 		Label:       "Workspace Status",
-		Icon:        ActionIcon{Text: "s", Nerd: "\uf0e4"},
+		Icon:        ActionIcon{Text: "s", Nerd: WorkspaceIcon.Nerd},
 		Description: "inspect tabs and workspace health",
 		Category:    "View",
 	},
@@ -843,7 +843,7 @@ var defaultActions = []*ActionDef{
 	{ID: "lsp.signature", Label: "Parameter Information", Description: "show the parameters of the call at the cursor",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: "alt+i"}, {Key: "ctrl+shift+space"}}, HintKey: "Alt+I"},
 	{ID: "plan.evidence", Label: "Review Plan Evidence", Icon: ActionIcon{Text: ";", Nerd: "\uf0c3"}, Description: "read the tests and results recorded for a plan revision", Category: "Session"},
-	{ID: "plan.review", Label: "Review Plan", Icon: ActionIcon{Text: "?", Nerd: "\U000f014e"}, Description: "open the session's newest proposed plan to edit it and add comments", Category: "Session"},
+	{ID: "plan.review", Label: "Review Plan", Icon: ActionIcon{Text: "?", Nerd: PlanIcon.Nerd}, Description: "open the session's newest proposed plan to edit it and add comments", Category: "Session"},
 	{ID: "plan.send", Label: "Send Plan Comments", Icon: ActionIcon{Text: "^", Nerd: "\uf1d8"}, Description: "send your comments and edits so the agent revises the plan", Category: "Session"},
 	{ID: "plan.implement", Label: "Implement Plan", Icon: ActionIcon{Text: "!", Nerd: "\uf04b"}, Description: "turn Plan mode off and implement the plan as you see it", Category: "Session"},
 	{ID: "plan.addComment", Icon: ActionIcon{Text: "P", Nerd: "\uf27a"}, Label: "Add Comment", Description: "comment on the selected plan text, or edit the comment at the caret",
@@ -854,9 +854,9 @@ var defaultActions = []*ActionDef{
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: "shift+alt+f9"}, {Key: "alt+shift+f9"}}, HintKey: "Shift+Alt+F9"},
 	{ID: "ai.ask", Icon: ActionIcon{Text: "Q", Nerd: "\uf059"}, Label: "Ask Crude", Description: "ask about the code in the chat beside it",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: AskCrudeKey}}, HintKey: "Ctrl+K"},
-	{ID: "ai.suggest", Icon: ActionIcon{Text: "V", Nerd: "\uf0d0"}, Label: "Ask Errand for a Suggestion", Description: "suggest the next edit at the caret",
+	{ID: "ai.suggest", Icon: ActionIcon{Text: "V", Nerd: ErrandIcon.Nerd}, Label: "Ask Errand for a Suggestion", Description: "suggest the next edit at the caret",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: "alt+\\"}}, HintKey: "Alt+\\"},
-	{ID: "lsp.codeActions", Icon: ActionIcon{Text: "_", Nerd: "\uf0eb"}, Label: "Code Actions", Description: "show fixes and changes for the code at the cursor",
+	{ID: "lsp.codeActions", Icon: ActionIcon{Text: "_", Nerd: LightbulbIcon.Nerd}, Label: "Code Actions", Description: "show fixes and changes for the code at the cursor",
 		Category: "Tools", FocusContext: "editor", Contextual: true, Bindings: []KeyBinding{{Key: CodeActionsChord}}, HintKey: CodeActionsChord},
 	{ID: "settings.languageServers", Label: "Manage Language Servers", Icon: ActionIcon{Text: "F", Nerd: "\uf0ad"}, Description: "start, stop, restart or rank each server in Language Tools", Category: "App"},
 	{ID: "settings.proxy", Label: "Configure Proxy", Icon: ActionIcon{Text: ">", Nerd: "\uf074"}, Description: "choose how this workspace reaches the network", Category: "App"},
@@ -879,11 +879,11 @@ var defaultActions = []*ActionDef{
 		Description: "live UI, core, agent and service performance with a diagnosis",
 		Category:    "View",
 	},
-	{ID: "prompt.history", Label: "Prompt History", Icon: ActionIcon{Text: "“", Nerd: "\uf10d"}, Description: "find a prompt you sent before and use it again", Category: "Session"},
+	{ID: "prompt.history", Label: "Prompt History", Icon: ActionIcon{Text: "“", Nerd: HistoryIcon.Nerd}, Description: "find a prompt you sent before and use it again", Category: "Session"},
 	{
 		ID:          "history.open",
 		Label:       "Local History",
-		Icon:        ActionIcon{Text: "~", Nerd: "\uf1da"},
+		Icon:        ActionIcon{Text: "~", Nerd: HistoryIcon.Nerd},
 		Description: "browse workspace snapshots and restore previews",
 		Category:    "File",
 	},
@@ -1145,7 +1145,7 @@ var defaultActions = []*ActionDef{
 		HintKey:      "Esc",
 		DisplayOnly:  true,
 	},
-	{ID: "view.activity.workspaces", Label: "Switch Workspace", Icon: ActionIcon{Text: "w", Nerd: "\uf07c"}, Description: "open a recent workspace or a new folder", Category: "View"},
+	{ID: "view.activity.workspaces", Label: "Switch Workspace", Icon: ActionIcon{Text: "w", Nerd: OpenFolderIcon.Nerd}, Description: "open a recent workspace or a new folder", Category: "View"},
 	{ID: "pane.split-left", Label: "Split Left", Description: "show this file again in a new pane on the left; other tabs get an empty pane", Category: "View", Contextual: true},
 	{ID: "pane.split-up", Label: "Split Up", Description: "show this file again in a new pane above; other tabs get an empty pane", Category: "View", Contextual: true},
 	{ID: "pane.split-layout", Label: "Split Containing Layout…", Description: "choose this pane, a containing layout, or the entire layout, then an edge", Category: "View", Contextual: true},
@@ -1179,7 +1179,7 @@ var defaultActions = []*ActionDef{
 	{
 		ID: "pane.open-file", Label: "Open File", Category: "File",
 		Description: "open a file in this pane, inside or outside the workspace",
-		Icon:        ActionIcon{Text: "O", Nerd: "\uf15c"},
+		Icon:        ActionIcon{Text: "O", Nerd: OpenFileIcon.Nerd},
 		// Ctrl+O is the familiar Open File chord. Keep it a plain key
 		// binding: a modifier fallback would also match the editor's
 		// Ctrl+Alt+O.

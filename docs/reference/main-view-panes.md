@@ -631,12 +631,21 @@ editor/chat facts. Workspace status remains workspace-owned.
 - Group dividers are `ui.SplitDivider` controls over the topology's
   `ui.SplitModel`, captured by the root Host. Motion/release remain owned when
   the pointer leaves the divider; there is no second divider-drag service.
-- Every group has **+** and an arrow at the right end of its tab bar. They never
-  move, and they are never beside the × of a tab. **+** starts an agent. The
+- A main group reserves the right end of its tab bar for **+** and the
+  adjacent menu arrow. Each target takes three columns of the label row.
+  They stay put as tabs open, close or scroll. **+** starts an agent. The
   arrow opens all choices (`newTabMenu`): a new, incognito or restored agent, an
   agent with another role, an agent on each signed-in account, a terminal, a new
-  file and Open File. A bar of less than 40 columns has only **+**. The strip
+  file and Open File. Its search also finds open tabs and earlier agents, and
+  its last row takes the words to **Go to File**; the menu at rest shows none of
+  them (`ContextMenuSection.SearchOnly`). A bar of less than 40 columns has only
+  **+**. The strip
   baseline continues below both; that row does not activate them.
+- The desktop strip leaves two columns between tabs. Short tabs take only
+  the width of their text, marks and close control. When they do not fit,
+  use compact labels first. Then cap the widest tabs at a common width,
+  down to 20 columns. Never widen a shorter tab to reach that limit. If the
+  tabs still do not fit, scroll the strip to show the active tab.
 - Double-clicking the empty label band before **+** opens an unnamed buffer in
   that pane. It does not change the **+** New Session action. The buffer has no
   disk path until the user saves it.

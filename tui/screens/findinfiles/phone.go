@@ -2,7 +2,6 @@ package findinfiles
 
 import (
 	"strconv"
-	"strings"
 
 	"crude/tui/cell"
 	"crude/tui/rendering"
@@ -187,13 +186,4 @@ func phonePlace(r fileio.ProjectSearchMatch) string {
 		return "Line " + strconv.Itoa(r.Line) + " · similar"
 	}
 	return "Line " + strconv.Itoa(r.Line)
-}
-
-// folderName is the folder of a relative path, or the project folder's own
-// place for a file at its top.
-func folderName(rel string) string {
-	if before, _, ok := strings.CutLast(rel, "/"); ok {
-		return before
-	}
-	return "Project folder"
 }

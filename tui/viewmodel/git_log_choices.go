@@ -80,7 +80,6 @@ func (m *App) openGitLogChoice(action string) tea.Cmd {
 // openGitLogMenu opens a menu under the field that it belongs to.
 func (m *App) openGitLogMenu(field ui.ComponentID, menu *ui.ContextMenuState) {
 	at, _ := m.screenRectOf(field)
-	menu.CheckRight = true
 	m.openMenuFor(at, menu)
 }
 

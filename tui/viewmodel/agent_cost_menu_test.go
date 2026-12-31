@@ -89,3 +89,28 @@ func TestHeaderCostAddsTheSubagentsAndListsThem(t *testing.T) {
 		t.Fatal("the agent's row did not open its details")
 	}
 }
+
+func TestAgentMenuOmitsUnknownSessionCost(t *testing.T) {
+	app := newFullTestApp(t)
+	wsOf(app).Logger = stubLogger{}
+	root := addBackendTestOrchestrator(t, app)
+	t.Cleanup(wsOf(app).CloseAllSessions)
+	paneJourneySize(app, 36, 35)
+	app.switchToAgentView(root)
+	// A later price report can replace an unknown price with a measured zero.
+	for i, priced := range []bool{false, true} {
+		usage, ok := wsOf(app).RecordAgentUsage(root, map[string]any{
+			"request_id": "a", "model": "test", "prompt": 10, "completion": 1,
+			"cost": 0.0, "cost_known": priced, "reported_at": int64(i + 1),
+		})
+		if !ok || usage.Requests != 1 || usage.Cost.Known != priced {
+			t.Fatalf("priced=%v: recorded %d requests, cost %+v", priced, usage.Requests, usage.Cost)
+		}
+		clickAgentSelector(t, app, shellheader.AgentAction)
+		text := ansi.Strip(app.View().RenderContent())
+		if !strings.Contains(text, "Agent usage") || strings.Contains(text, "Session cost") != priced || strings.Contains(text, "$?") || priced && !strings.Contains(text, "$0.00") {
+			t.Fatalf("priced=%v: session cost row=%v, unknown price=%v:\n%s", priced, strings.Contains(text, "Session cost"), strings.Contains(text, "$?"), text)
+		}
+		rowJourneyKey(t, app, tea.KeyEsc)
+	}
+}

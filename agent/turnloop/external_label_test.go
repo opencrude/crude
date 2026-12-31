@@ -111,3 +111,17 @@ func TestAgentFilesHaveTheNamesOfTheProject(t *testing.T) {
 		t.Fatalf("paths %q, want %q", got, want)
 	}
 }
+
+func TestFilePermissionQuestionsNameOneChange(t *testing.T) {
+	for _, tc := range []struct{ op, verb string }{{"Create", "create"}, {"Update", "change"}, {"Delete", "delete"}, {"Move", "move"}, {"Rename", "rename"}} {
+		if got, want := fileQuestion("Mira", tc.op, "notes.txt"), "Let Mira "+tc.verb+" notes.txt?"; got != want {
+			t.Errorf("%s: %q, want %q", tc.op, got, want)
+		}
+	}
+	turn := &ExternalTurn{}
+	var action externalAction
+	turn.fileAction(&action, "delete", nil, []string{"notes.txt"})
+	if action.question != "Let the agent delete notes.txt?" || action.target != "notes.txt" {
+		t.Fatalf("external deletion: %q about %q", action.question, action.target)
+	}
+}

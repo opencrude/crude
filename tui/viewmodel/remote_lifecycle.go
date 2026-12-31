@@ -13,6 +13,7 @@ import (
 	"crude/agent/provider"
 	"crude/core/shellport"
 	"crude/tui/editor"
+	settingsui "crude/tui/screens/settingspages"
 	"crude/types/statuscenter"
 	"crude/types/usertext"
 	"crude/workspace"
@@ -339,6 +340,10 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 			}
 			if msg.result.NeedsAccount {
 				return m.openAISetup()
+			}
+			if account := msg.newAgent.account; msg.result.NeedsModel && account != "" {
+				m.openSettingsPage(settingsui.PageAccounts, account)
+				return nil
 			}
 			if msg.result.NeedsModel {
 				return m.openApplicationMainAgent()

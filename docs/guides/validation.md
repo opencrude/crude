@@ -478,6 +478,18 @@ a race-only one.
   `tui/cell|compositor|rendering`, and hard-coded hex lives only in `tui/theme/`.
   Approved exceptions are frozen in
   [design token bypasses](../reference/design-token-bypasses.md).
+- **Design sweep**: run `go test -count=1 -cpu=6 -run '^TestEveryScreenKeepsTheDesign$' ./tui/viewmodel`.
+  It inspects painted cells in Dark and Light at 150×42, 92×28, 60×22 and on
+  a phone of 45×80. It opens
+  the command palette, samples context menus, visits Settings and checks the
+  delete, save, trust and permission prompts. It checks icon gaps, contrast,
+  button and window edges, fills and the columns of list and table headings. A normal run
+  must stay under 60 seconds with `GOMAXPROCS=6` (test time, not compilation).
+  For a review of every preset, set `CRUDE_DESIGN_SWEEP` to an existing empty
+  directory and run the same command. It writes one text file per screen and
+  `finds.txt`. Entries marked `cut` are candidates for inspection, not proof
+  of clipping. Report mode lists findings instead of failing on them. Unset
+  the variable to run the gate. This does not replace visual capture.
 - **Docs gate** (`scripts/docs_check.sh`) enforces naming, status headers, link
   resolution, code-to-doc references, the index and stale names; see
   [the documentation index](../README.md#documentation-rules).

@@ -50,14 +50,15 @@ type category struct {
 // cleanups that have a safe owner.
 type Storage struct {
 	ui.Base
-	tokens  *ui.TokenSet
-	data    StorageData
-	measure *ui.Button
-	clean   map[string]*ui.Button
-	scroll  pageScroll
-	rows    map[string]categoryRows
-	phone   bool // the cleanups are touch buttons below their text
-	now     func() time.Time
+	tokens   *ui.TokenSet
+	data     StorageData
+	measure  *ui.Button
+	clean    map[string]*ui.Button
+	scroll   pageScroll
+	rows     map[string]categoryRows
+	labelCol int  // shared by category names and their details
+	phone    bool // the cleanups are touch buttons below their text
+	now      func() time.Time
 }
 
 // PhoneMenu implements ui.PhoneMenu.
@@ -191,13 +192,18 @@ func (s *Storage) layoutRows(width int) int {
 	if s.phone {
 		return s.layoutPhoneRows(width)
 	}
+	s.labelCol = 0
+	for _, info := range categories {
+		icon := info.icon.ForFont(s.tokens.NerdFont())
+		s.labelCol = max(s.labelCol, rendering.VisibleWidth(ui.IconText(icon, "")))
+	}
 	height, now := storageRowsTop, s.now()
 	for _, c := range s.data.Report.Categories {
 		if c.Bytes == 0 {
 			continue // what takes no space has nothing to say
 		}
 		rows := categoryRows{title: height, action: height}
-		rows.detail = rendering.WordWrap(join(s.detail(c), s.dates(c, now)), max(1, width-2))
+		rows.detail = rendering.WordWrap(join(s.detail(c), s.dates(c, now)), max(1, width-s.labelCol))
 		height += 1 + len(rows.detail)
 		if label := categories[c.ID].cleanup; label != "" && width < storageSizeEnd+1+ui.ButtonWidth(label) {
 			rows.action = height
@@ -291,8 +297,8 @@ func (s *Storage) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pain
 		}
 		row, info := rows.title, categories[c.ID]
 		p.icon(0, row, info.icon, info.role, false)
-		sizeX := max(2, min(storageSizeEnd, width)-9)
-		p.text(2, row, sizeX-2, info.label, ui.ColorFg, 0)
+		sizeX := max(s.labelCol, min(storageSizeEnd, width)-9)
+		p.text(s.labelCol, row, sizeX-s.labelCol, info.label, ui.ColorFg, 0)
 		p.right(sizeX, row, 9, rendering.FormatBytes(c.Bytes), ui.ColorFg, cell.AttrBold)
 		if shareW > 0 && report.Bytes > 0 {
 			share := float64(c.Bytes) / float64(report.Bytes)
@@ -300,7 +306,7 @@ func (s *Storage) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pain
 			p.right(31+shareW, row, 5, fmt.Sprintf("%.0f%%", share*100), ui.ColorMuted, 0)
 		}
 		for i, line := range rows.detail {
-			p.text(2, row+1+i, width-2, line, ui.ColorMuted, 0)
+			p.text(s.labelCol, row+1+i, width-s.labelCol, line, ui.ColorMuted, 0)
 		}
 	}
 	s.paintNotice(p)

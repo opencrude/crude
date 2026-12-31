@@ -109,6 +109,10 @@ func TestNewSessionWithSavedAccountsOpensMainAgentSelection(t *testing.T) {
 	if app.ws.AgentMgr().Count() != 0 || app.overlayHost.IsOpen(ui.OverlayOperationIssue) {
 		t.Fatal("incomplete Main Agent setup must not create a session or generic dialog")
 	}
+	if !app.overlayHost.IsOpen(ui.OverlayContextMenu) || app.activeSettingsPage() != nil {
+		t.Fatal("the new agent does not ask for its account")
+	}
+	menuItem(t, app.LastContextMenu, "Choose for every new agent…").Action()
 	fw := app.activeSettingsPage()
 	if fw == nil {
 		t.Fatal("Main Agent account action did not open settings")

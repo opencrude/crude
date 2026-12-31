@@ -305,8 +305,8 @@ func TestFoldShowsOneChevronPerBlock(t *testing.T) {
 	if !chevron(2) || chevron(3) {
 		t.Fatalf("painted chevrons: header %q, first body line %q", plainRow(buf, 2, g.numberX), plainRow(buf, 3, g.numberX))
 	}
-	// The gutter paints the fold chevron tokens, not the tree triangles.
-	if got := string(buf.Get(g.foldX, 2).Char); got != e.tokens.Glyphs().FoldExpanded || got == e.tokens.Glyphs().TreeExpanded {
+	// The gutter paints the fold chevron tokens.
+	if got := string(buf.Get(g.foldX, 2).Char); got != e.tokens.Glyphs().FoldExpanded {
 		t.Fatalf("fold header glyph %q, want %q", got, e.tokens.Glyphs().FoldExpanded)
 	}
 	e.SetCursorPosition(4, 1)

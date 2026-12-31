@@ -224,7 +224,7 @@ func TestPreviewNonSelectedMatchPaintsHighlightBg(t *testing.T) {
 	// ("needle second") is inside the same context excerpt and must carry the
 	// shared inactive-match fill on its matched cells — the same pair every
 	// find surface marks with.
-	tokens := ui.NewTokenSet(th)
+	tokens := ui.WindowTokens(ui.NewTokenSet(th))
 	selBg := tokens.FindMatchFill(false)
 	if selBg.Equal(tokens.FindMatchFill(true)) {
 		t.Fatal("inactive and selected matches must not share a fill")

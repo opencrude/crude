@@ -17,5 +17,5 @@ func ShellContentRail(tokens *TokenSet, width int) (left, right int) {
 		pad = tokens.PadLR()
 	}
 	left, inner := ContentInset(width, pad)
-	return left, left + inner
+	return left, min(width, left+inner+tokens.Gutter())
 }

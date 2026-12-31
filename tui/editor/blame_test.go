@@ -114,7 +114,7 @@ func laneText(buf *surface.CellBuffer, width, y int) string {
 	return text.String()
 }
 
-// A long name gives way, never the age.
+// The first name stands for a long one, never without the age.
 func TestBlameLaneShortensNames(t *testing.T) {
 	text := "alpha\nbeta\n"
 	ed := newInlayTestEditor(t, text)
@@ -125,7 +125,7 @@ func TestBlameLaneShortensNames(t *testing.T) {
 	ed.SetBlameShown(true)
 	surf := surface.NewSurface("ed", 120, 6, cell.TransparentBlank())
 	ed.Render(surf, ui.PaintContext{})
-	if got := laneText(surf.Buffer(), blameLane, 0); got != " Oluwaseun… 11mo " {
+	if got := laneText(surf.Buffer(), blameLane, 0); got != " Oluwaseun  11mo " {
 		t.Fatalf("lane = %q", got)
 	}
 	if got := laneText(surf.Buffer(), blameLane, 1); !strings.HasSuffix(got, "now ") || !strings.HasPrefix(got, " 李") {

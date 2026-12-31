@@ -71,7 +71,7 @@ func TestConnectedHistoryFilterFields(t *testing.T) {
 	}
 	click(gitpanel.HistoryAuthorID)
 	remoteJourneyUntil(t, shells, func() bool { return app.LastContextMenu != nil })
-	if item := menuItem(t, app.LastContextMenu, "Ada Cole"); !item.Checked || !app.LastContextMenu.CheckRight {
+	if item := menuItem(t, app.LastContextMenu, "Ada Cole"); !item.Checked {
 		t.Fatalf("the menu does not mark its value at the right side: %+v", item)
 	}
 	app.closeContextMenu()

@@ -101,8 +101,7 @@ func (s *Screen) PageMenu(deliver func(tea.Msg)) []ui.ContextMenuSection {
 func (s *Screen) kernelGroup(deliver func(tea.Msg)) ui.ContextMenuItem {
 	group := ui.MenuGroup("Choose kernel")
 	group.ID, group.Disabled = "notebook/"+cmdKernel, s.kernels == nil
-	group.Mark = ui.ActionIcon{Nerd: "\uf1e6"}.ForFont(s.tokens.NerdFont())
-	group.Submenu.CheckRight = true
+	group.Mark = ui.ConnectIcon.ForFont(s.tokens.NerdFont())
 	group.Submenu.Prepare = func(menu *ui.ContextMenuState) {
 		s.updateChooser()
 		menu.Sections = []ui.ContextMenuSection{{}}

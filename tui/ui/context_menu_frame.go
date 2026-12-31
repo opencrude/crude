@@ -115,11 +115,19 @@ func contextMenuListItems(st *ContextMenuState, query textsearch.ListQuery) (ite
 	flatIdx, searchEnd, matches := 0, -1, 0
 	lastSearched := -1
 	for si, sec := range st.Sections {
-		if sec.Searchable {
+		if sec.Searchable && (!sec.SearchOnly || !query.Empty()) {
 			lastSearched = si
 		}
 	}
 	for si, sec := range st.Sections {
+		if sec.SearchOnly && query.Empty() {
+			for _, item := range sec.Items {
+				if !item.Disabled {
+					flatIdx++
+				}
+			}
+			continue
+		}
 		start := len(items)
 		if start > 0 && !st.Sheet {
 			items = append(items, ListItem{Separator: true, Label: "─"})
@@ -134,7 +142,7 @@ func contextMenuListItems(st *ContextMenuState, query textsearch.ListQuery) (ite
 				index = flatIdx
 				flatIdx++
 			}
-			if sec.Searchable && !query.Match(item.Label, item.SearchText) {
+			if sec.Searchable && !item.AnyQuery && !query.Match(item.Label, item.SearchText) {
 				continue
 			}
 			id := item.ID
@@ -228,7 +236,7 @@ func setContextMenuColumns(list *List, columns contextMenuColumns) {
 // contextMenuRowPainter paints one level's rows on fixed columns: a choice
 // mark, the label (after the submenu path of a search result), badges, the
 // detail and the submenu chevron. Every row of the level reserves the same
-// columns, so labels, details and chevrons align.
+// columns, so labels, details, checks and chevrons align.
 func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainter {
 	return func(buf *surface.CellBuffer, x, y, width int, item ListItem, st ControlState, _ PaintContext, tokens *TokenSet) {
 		payload, _ := item.Payload.(ContextMenuPayload)
@@ -274,25 +282,20 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 		} else if menuItem.Danger {
 			mark = fg
 		}
-		if menuItem.Checked && !currentModel {
+		if chosen := menuItem.Checked && !currentModel; chosen || columns.checks && item.model == nil {
 			check := CheckIcon.ForFont(tokens.NerdFont())
 			ink := tokens.Color(ColorAccent)
 			if current {
 				ink = fg
 			}
-			if payload.Menu.CheckRight {
-				// The cell after the check belongs to the glyph, which is
-				// wider than its column.
-				if w := rendering.VisibleWidth(check) + 1; right-left > w+1 {
-					right -= w
+			// The cell after the check belongs to the glyph, which is wider
+			// than its column.
+			if w := rendering.VisibleWidth(check) + 1; right-left > w+1 {
+				right -= w
+				if chosen {
 					buf.WriteString(x+right, y, check, ink, bg, attr)
-					right--
 				}
-			} else {
-				if glyph == "" {
-					glyph = check
-				}
-				mark = ink
+				right--
 			}
 		}
 		if columns.markWidth > 0 && right-left > columns.markWidth {
@@ -445,7 +448,7 @@ func (m *contextMenuBody) Layout(ctx LayoutContext, r Rect) {
 }
 
 func (s *ContextMenuState) modelCheckWidth(tokens *TokenSet) int {
-	if s.CheckRight && !s.Sheet {
+	if !s.Sheet {
 		return rendering.VisibleWidth(CheckIcon.ForFont(tokens.NerdFont())) + 1
 	}
 	return 0
@@ -480,7 +483,8 @@ func (m *contextMenuBody) Paint(buf *surface.CellBuffer, x, y int, _ PaintContex
 func (m *contextMenuBody) refresh(stable bool) {
 	var query textsearch.ListQuery
 	if m.filter != nil {
-		query = textsearch.CompileListQuery(m.filter.Value())
+		m.state.Query = m.filter.Value()
+		query = textsearch.CompileListQuery(m.state.Query)
 	}
 	items, pinned := contextMenuListItems(m.state, query)
 	m.list.pinnedBottomRows = pinned

@@ -128,7 +128,8 @@ func (m *App) placeWindow(fw *wm.FloatingWindow) {
 
 // windowPlace is the place of a window of w by h for a control: below it, or
 // above it when the frame has no room below. When the window would pass the
-// right side of the frame, its right edge aligns with that of the control. An
+// right side of the frame, its right edge aligns with that of the control. The
+// window of a rail stands beside it, so that its icons stay in sight. An
 // empty anchor gives the middle, a little above it for a small window: there the
 // eye rests, and the window stays in place when it grows.
 func (m *App) windowPlace(anchor ui.Rect, w, h int) (int, int) {
@@ -139,6 +140,9 @@ func (m *App) windowPlace(anchor ui.Rect, w, h int) (int, int) {
 			y = (m.height - h) * 2 / 5
 		}
 		return m.clampShellPopupPosition((m.width-w)/2, y, w, h)
+	}
+	if x, ok := m.besideRail(anchor, w); ok {
+		return m.clampShellPopupPosition(x, anchor.Y, w, h)
 	}
 	x, y := anchor.X, anchor.Y+anchor.H
 	if x+w > m.width-frame.Right {

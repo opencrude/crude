@@ -57,29 +57,29 @@ func (p Page) Icon(nerdFont bool) string {
 }
 
 var pageIcons = map[Page]string{
-	PageGeneral:         "\uf1de",     // sliders
-	"appearance":        "\uf1fc",     // paintbrush
-	"editor":            "\uf044",     // pencil in square
-	"terminal":          "\uf120",     // terminal prompt
-	"notifications":     "\uf0f3",     // bell
-	"code-intelligence": "\uf0eb",     // light bulb; code brackets are too wide
-	PageLanguageTools:   "\uf0ad",     // wrench
-	"local-history":     "\uf1da",     // history
-	PageGit:             "\ue725",     // branch, same as the rail
-	PageAccounts:        "\uf007",     // user
-	PageAgents:          "\U000f06a9", // robot, same as the rail
-	"memory":            "\uf02d",     // book
-	PageSkills:          "\uf0d0",     // wand
-	PageMCP:             "\uf1e6",     // plug
-	PageSources:         "\uf1c0",     // database
-	PageAcquisition:     "\uf019",     // download
-	"safety":            "\uf132",     // shield
-	"auto-review":       "\uf0e3",     // gavel
-	PageConnection:      "\uf0ac",     // globe
-	PageProxy:           "\uf0ec",     // exchange
-	"certificates":      "\uf0a3",     // certificate
-	"remote-access":     "\uf108",     // desktop
-	PageVoice:           "\uf130",     // microphone
+	PageGeneral:         "\uf1de",              // sliders
+	"appearance":        "\uf1fc",              // paintbrush
+	"editor":            "\uf044",              // pencil in square
+	"terminal":          "\uf120",              // terminal prompt
+	"notifications":     "\uf0f3",              // bell
+	"code-intelligence": ui.LightbulbIcon.Nerd, // light bulb; code brackets are too wide
+	PageLanguageTools:   "\uf0ad",              // wrench
+	"local-history":     ui.HistoryIcon.Nerd,   // history
+	PageGit:             ui.BranchIcon.Nerd,    // branch, same as the rail
+	PageAccounts:        ui.PersonIcon.Nerd,    // user
+	PageAgents:          ui.AgentIcon.Nerd,     // robot, same as the rail
+	"memory":            ui.MemoryIcon.Nerd,    // book
+	PageSkills:          ui.SkillsIcon.Nerd,    // wand
+	PageMCP:             ui.MCPIcon.Nerd,       // plug
+	PageSources:         ui.DatabaseIcon.Nerd,  // database
+	PageAcquisition:     "\uf019",              // download
+	"safety":            "\uf132",              // shield
+	"auto-review":       "\uf0e3",              // gavel
+	PageConnection:      "\uf0ac",              // globe
+	PageProxy:           "\uf0ec",              // exchange
+	"certificates":      "\uf0a3",              // certificate
+	"remote-access":     "\uf108",              // desktop
+	PageVoice:           "\uf130",              // microphone
 }
 
 // CapabilityPage returns the Settings category for a capability kind.

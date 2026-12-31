@@ -56,8 +56,8 @@ func (s *Screen) SetCapabilities(snapshot captypes.Snapshot) {
 		serverText = count(attention, "MCP server needs you", "MCP servers need you")
 		s.home.mcp.SetVariant(ui.VariantDanger)
 	}
-	s.home.skills.SetLabel(ui.ActionIcon{Nerd: "\uf0d0"}.Prefix(s.nerd, skillText))
-	s.home.mcp.SetLabel(ui.ActionIcon{Nerd: "\uf1e6"}.Prefix(s.nerd, serverText))
+	s.home.skills.SetLabel(ui.SkillsIcon.Prefix(s.nerd, skillText))
+	s.home.mcp.SetLabel(ui.MCPIcon.Prefix(s.nerd, serverText))
 }
 
 // connectionState prefers the live state of a server to the configured one.

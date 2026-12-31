@@ -144,11 +144,11 @@ var _ ui.PhoneMenu = (*Storage)(nil)
 func storageIcon(nerd string) ui.ActionIcon { return ui.ActionIcon{Text: "■", Nerd: nerd} }
 
 var categories = map[string]category{
-	projectstore.StorageSessions:  {label: "Agents", role: ui.ColorAccent, icon: storageIcon("\U000f06a9")},
+	projectstore.StorageSessions:  {label: "Agents", role: ui.ColorAccent, icon: storageIcon(ui.AgentIcon.Nerd)},
 	projectstore.StorageSubagents: {label: "Sub-agents", role: ui.ColorAccent2, icon: storageIcon("\uf0e8")},
 	projectstore.StorageTemporary: {label: "Temporary files", role: ui.ColorWarning, icon: storageIcon("\uf0c5"), cleanup: "Remove…", clean: ui.TrashIcon},
-	projectstore.StorageHistory:   {label: "Local History", role: ui.ColorSuccess, icon: storageIcon("\uf1da"), cleanup: "Clean up…", clean: ui.BroomIcon},
-	projectstore.StorageWorktrees: {label: "Worktrees", role: ui.ColorDiffFile, icon: storageIcon("\ue725"), cleanup: "Remove finished…", clean: ui.TrashIcon},
-	projectstore.StorageIndex:     {label: "Workspace index", role: ui.ColorDiffHunk, icon: storageIcon("\uf1c0")},
+	projectstore.StorageHistory:   {label: "Local History", role: ui.ColorSuccess, icon: storageIcon(ui.HistoryIcon.Nerd), cleanup: "Clean up…", clean: ui.BroomIcon},
+	projectstore.StorageWorktrees: {label: "Worktrees", role: ui.ColorDiffFile, icon: storageIcon(ui.BranchIcon.Nerd), cleanup: "Remove finished…", clean: ui.TrashIcon},
+	projectstore.StorageIndex:     {label: "Workspace index", role: ui.ColorDiffHunk, icon: storageIcon(ui.DatabaseIcon.Nerd)},
 	projectstore.StorageOther:     {label: "Other", role: ui.ColorMuted, icon: storageIcon("\uf187")},
 }

@@ -17,14 +17,19 @@ By default the Settings gear opens the shared category navigator. Each category 
 normal tab, with its own icon when Nerd Font icons are enabled. The tab names
 the page; the page does not repeat the title. A detail starts with a breadcrumb:
 the page, then the item (**Accounts ▸ Personal**). Each parent goes
-back to its level, one Esc per level; the next Esc closes the Settings window. Never put **Back** in the breadcrumb. The
-bottom panel names the page in its content because it has no tab strip. Every
-placement uses the main content background.
+back to its level, one Esc per level. Never put **Back** in the breadcrumb.
+The bottom panel names the page because it has no tab strip. Tabs and the
+bottom panel use the main content background.
 
-With **Open Settings in → Window**, one modal frame names the active page.
+With **Open Settings in → Window**, the modal frame says **Settings**. The
+page names the category. Use the window fill (`ColorPopupBg`) for the whole
+page and navigator. `ui.WindowTokens` keeps fields and hover distinct from
+that fill. The initial width is the terminal width minus four columns, up to
+124. Use the rows between header and footer, up to 42. In a terminal shorter
+than 24 rows, leave two rows outside the window. Phones use full pages.
+
 Put search and the category list on the left and the selected form on the right.
 Align the first content row with search and both panes at the bottom.
-Leave at least one row above and below the window when space permits.
 Keep one blank row between category groups even when the window scrolls.
 The shell sidebar can close these gaps on short screens.
 Leave exactly one empty row after a page title or breadcrumb, including
@@ -32,8 +37,15 @@ before in-page tabs. Back goes up one level, never to a sibling or another
 category. Hide it when unavailable. Align the plain Back arrow with the first
 content column. Leave one cell before the breadcrumb. Do not show Forward here. In tab mode,
 use the shell arrows. On a phone, Back leads the header when viewing a detail.
-The divider adjusts their widths. Do not show page tabs or a category popover. In-page tabs still work. In
-compact windows, **Categories** returns from the form to the same navigator.
+In the window, the divider adjusts the category and form widths. Do not show
+page tabs or a category popover. In-page tabs still work. In a compact
+window, **Categories** returns from the form to the same navigator.
+
+**Esc in the window.** Esc dismisses an open choice or leaves one level of
+detail first. In the navigator, Esc clears a search first. In
+compact mode, Esc from the unfiltered category list returns to the form.
+When nothing inside handles Esc, it closes the whole window, just like ×.
+A pending save can hold it open. An unfinished editor asks before discard.
 
 - **Scope:** one Application / Workspace switch below search in both the
   shell sidebar and the window. It changes
@@ -150,8 +162,8 @@ Rules:
   Add header, then leave; Enter moves to the next cell; Up/Down move rows and
   leave the table at its ends; Esc cancels the open cell edit before it goes
   back; a row left empty disappears; pasted `Name: value` lines become rows.
-- Tab strips: a click selects the page and hands the keyboard to it; the heavy
-  focus baseline appears only after deliberate keyboard navigation.
+- Tab strips: a click selects the page and gives it keyboard focus. With the
+  keyboard on the strip, only the open tab gets a fill and a heavier underline.
 
 ## Model capabilities
 

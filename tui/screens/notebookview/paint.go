@@ -80,10 +80,7 @@ func (s *Screen) paintToolbar(buf *surface.CellBuffer, ox, oy int, bg cell.Color
 		if s.kernel.id == "" {
 			mark = "\uf10c"
 		}
-		if s.phone {
-			mark += " " // its icon is wider
-		}
-		end := buf.WriteString(x, oy+t.Y, mark+" ", s.tokens.Color(role), bg, 0)
+		end := buf.WriteString(x, oy+t.Y, ui.IconText(mark, ""), s.tokens.Color(role), bg, 0)
 		room -= end - x
 		x = end
 	}

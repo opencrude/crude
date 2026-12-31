@@ -269,7 +269,7 @@ func (m *activationCapture) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !m.header && m.App.chat.reflowInnerW > 0 {
 		for _, row := range m.App.activeMessageList().ExportMessageRowsSnapshot(m.App.chat.reflowInnerW).Rows {
 			if len(row.Lines) >= 3 && strings.TrimSpace(row.Lines[2]) == "Keep the download visible." && len(row.Native) >= 3 {
-				m.header = row.Native[1].HeaderRule && strings.HasPrefix(row.Lines[1], "Tester ")
+				m.header = strings.HasPrefix(row.Lines[1], "Tester ")
 				break
 			}
 		}

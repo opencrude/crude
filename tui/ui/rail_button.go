@@ -26,6 +26,7 @@ type RailButton struct {
 	*Button
 	icon    string
 	iconRow int
+	shift   int
 	active  bool
 	open    bool
 }
@@ -50,6 +51,10 @@ func (b *RailButton) Tooltip() (string, Rect, bool) {
 	r := b.Bounds()
 	return b.label, Rect{W: r.W, H: r.H}, !r.Empty()
 }
+
+// SetShift moves the icon to the right, on a rail whose terminal keeps blank
+// room beside it.
+func (b *RailButton) SetShift(columns int) { b.shift = columns }
 
 // Paint draws the icon.
 func (b *RailButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext) {
@@ -76,5 +81,6 @@ func (b *RailButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	if logo := rendering.VisibleWidth(b.icon); logo > 1 {
 		column = max(0, (r.W-logo+1)/2)
 	}
+	column += b.shift
 	buf.WriteString(x+column, y, rendering.TruncateVisual(b.icon, r.W-column, ""), fg, bg, attr)
 }

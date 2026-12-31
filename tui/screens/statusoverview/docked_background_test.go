@@ -1,10 +1,12 @@
 package statusoverview
 
 import (
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -69,6 +71,48 @@ func TestDockedSearchAndRowsMeetPanelEdges(t *testing.T) {
 		}
 		if size.H == 4 && (bar.W != 1 || bar.X != size.W-1 || h.HitTest(size.W-2, 2) != ListID) {
 			t.Fatalf("track owns more than the final column: %v", bar)
+		}
+	}
+}
+
+func TestNoticeHeadlineInkTracksReadStateNotSelection(t *testing.T) {
+	th := theme.DefaultDark()
+	items := []Item{
+		{ID: "first", NotificationID: "one", Label: "Read", Summary: "2m"},
+		{ID: "second", NotificationID: "two", Label: "Unread", Summary: "1m", NotificationUnread: true},
+	}
+	screen := NewDocked(th, items)
+	host := ui.NewHost(th, screen)
+	for _, touch := range []bool{false, true} {
+		host.SetCoarsePointer(touch)
+		host.Resize(45, 20)
+		host.Layout()
+		host.Focus(ListID)
+		for i := range items {
+			screen.Select(items[i].ID)
+			host.Layout()
+			if !touch {
+				host.Handle(tea.MouseMotionMsg{X: 1, Y: screen.list.Bounds().Y + 1 - i})
+			}
+			buf := surface.NewCellBuffer(45, 20)
+			host.Paint(buf)
+			for _, item := range items {
+				found := false
+				for y := range 20 {
+					x := strings.Index(PlainRow(buf, y, 45), item.Label)
+					if x < 0 {
+						continue
+					}
+					found = true
+					c := buf.Get(x, y)
+					if !c.FG.Equal(screen.tokens.Color(ui.ColorFg)) || (c.Attr&cell.AttrBold != 0) != item.NotificationUnread {
+						t.Errorf("touch=%t selected %s, headline %s: normal ink=%t bold=%t", touch, items[i].ID, item.Label, c.FG.Equal(screen.tokens.Color(ui.ColorFg)), c.Attr&cell.AttrBold != 0)
+					}
+				}
+				if !found {
+					t.Errorf("touch=%t missing %s", touch, item.Label)
+				}
+			}
 		}
 	}
 }

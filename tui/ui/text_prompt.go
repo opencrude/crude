@@ -130,7 +130,7 @@ func TextPromptPopupHeight(st *TextPromptState) int {
 func kindIcon(k TextPromptKind) string {
 	switch k {
 	case TextPromptNewFile:
-		return "\uf15b"
+		return FileIcon.Nerd
 	case TextPromptNewFolder:
 		return NewFolderIcon.Nerd
 	case TextPromptRename:

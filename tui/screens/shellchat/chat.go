@@ -585,7 +585,7 @@ func (s *Screen) layoutEmpty(ctx ui.LayoutContext, area ui.Rect) {
 
 // emptyState has the agent's picture, or the mask of an Incognito chat.
 func (s *Screen) emptyState() ui.EmptyState {
-	icon := cmp.Or(s.emptyLogo, "\U000f06a9")
+	icon := cmp.Or(s.emptyLogo, ui.AgentIcon.Nerd)
 	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: icon}, Title: s.emptyTitle, Hint: s.emptyHint, Accent: true}
 	if s.privacy.Checked() {
 		state.Icon.Nerd = ui.IncognitoIcon.Nerd

@@ -318,8 +318,8 @@ func tableFinding(d Data, p Process, name, section, title string) Finding {
 		return Finding{}
 	}
 	return Finding{Kind: name, Severity: sev, Section: section,
-		Title: fmt.Sprintf("%s: %s", title, ShortKey(worst.Key)),
-		Detail: fmt.Sprintf("%s, %s average, %s worst", countCalls(worst.Count),
+		Title: title,
+		Detail: fmt.Sprintf("%s: %s, %s average, %s worst", ShortKey(worst.Key), countCalls(worst.Count),
 			FormatMicros(worst.Sum/int64(max(worst.Count, 1))), FormatMicros(worst.Max))}
 }
 

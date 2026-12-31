@@ -163,7 +163,7 @@ func (d *AgentDetails) paintStats(p pen, row int) int {
 	stats := []stat{
 		{"\uf155", "Spent", USD(r.CostUSD), priced},
 		{"\uf0ec", "Tokens", Tokens(r.InputTokens + r.OutputTokens), Tokens(r.CachedTokens) + " from cache"},
-		{"\uf086", "Messages", Count(int64(r.Prompts + r.Steering)), plural(r.Steering, "steer")},
+		{ui.MessagesIcon.Nerd, "Messages", Count(int64(r.Prompts + r.Steering)), plural(r.Steering, "steer")},
 		{"\uf0a0", "On disk", rendering.FormatBytes(disk), plural(r.Subagents, "subagent")},
 	}
 	const gap = 2

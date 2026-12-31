@@ -132,6 +132,7 @@ func (ff *FormField) newChoices() {
 	ff.selectList = NewList(NewID(ff.ID(), "options"), ff.tokens)
 	ff.selectList.SetActivateAction("form.select.commit")
 	ff.selectList.SetActivateOnClick(true)
+	ff.selectList.SetDetailColumn(true)
 	ff.selectList.leads = true // the search above it has the keys
 	ff.selectList.SetDefaultRowBackground(ColorPopupBg)
 	ff.selectFilter = NewFilterField(NewID(ff.ID(), "filter"), ff.tokens)
@@ -721,18 +722,20 @@ func (ff *FormField) selectPanel(width, content int) (int, int) {
 	if content == 0 {
 		if generation := rendering.WidthProfileGeneration(); ff.optionWidth == 0 || ff.optionProfile != generation {
 			ff.optionWidth, ff.optionProfile = 1, generation
+			var columns detailColumns
 			for _, o := range ff.field.Options {
-				w := rendering.VisibleWidth(o.Label)
-				if o.Detail != "" {
-					w += TableMinGap + rendering.VisibleWidth(o.Detail)
+				if o.Detail == "" {
+					ff.optionWidth = max(ff.optionWidth, rendering.VisibleWidth(o.Label))
+				} else {
+					columns.include(o.Label, o.Detail)
 				}
-				ff.optionWidth = max(ff.optionWidth, w)
 			}
+			ff.optionWidth = max(ff.optionWidth, columns.width())
 		}
 		content = ff.optionWidth
 	}
 	if ff.field.Type == FieldMultiSelect {
-		content += rendering.VisibleWidth(ff.selectIcon("")) + 1
+		content += rendering.VisibleWidth(ff.selectIcon("") + iconGap(ff.tokens))
 	}
 	// The panel starts one column before the control, so that the texts of both
 	// start in one column. Its own inset takes that column.

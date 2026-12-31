@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -491,5 +492,28 @@ func TestWorkspaceStripNavigatesEveryPageAtPhoneWidth(t *testing.T) {
 		}
 		host.Handle(tea.KeyPressMsg{Code: tea.KeyRight})
 		host.Layout()
+	}
+}
+
+func TestStorageIconColumn(t *testing.T) {
+	for _, nerd := range []bool{true, false} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont = &nerd
+		storage := NewStorage(ui.NewTokenSet(th))
+		storage.SetData(StorageData{Report: projectstore.StorageReport{Bytes: 20, Categories: []projectstore.StorageCategory{
+			{ID: projectstore.StorageSessions, Bytes: 10, Items: 2}, {ID: projectstore.StorageWorktrees, Bytes: 10, Items: 1},
+		}}})
+		text := paint(t, storage, 96, 20)
+		icon := categories[projectstore.StorageSessions].icon.ForFont(nerd)
+		if !strings.Contains(text, ui.IconText(icon, "Agents")) {
+			t.Errorf("Storage lacks %q", ui.IconText(icon, "Agents"))
+		}
+		col := rendering.VisibleWidth(ui.IconText(icon, ""))
+		for _, label := range []string{"Agents", "2 agents", "Worktrees"} {
+			before, _, ok := strings.Cut(text, label)
+			if !ok || rendering.VisibleWidth(before[strings.LastIndexByte(before, '\n')+1:]) != col {
+				t.Errorf("%q not at column %d", label, col)
+			}
+		}
 	}
 }

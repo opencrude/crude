@@ -438,6 +438,6 @@ func (m *App) actionShortcut(id ui.ActionID) string {
 // menu the view opens.
 func (m *App) agentViewActions() ui.ContextMenuSection {
 	return ui.ContextMenuSection{SectionLabel: "Agents", Items: append(m.newAgentItems(0),
-		ui.ContextMenuItem{Label: "Show previous agents", Detail: m.actionShortcut(actionShowPreviousAgents), Action: m.showPreviousAgents},
+		m.withMenuIcon(ui.HistoryIcon, ui.ContextMenuItem{Label: "Show previous agents", Detail: m.actionShortcut(actionShowPreviousAgents), Action: m.showPreviousAgents}),
 	)}
 }

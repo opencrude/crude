@@ -111,3 +111,24 @@ func TestDecisionsAndUnknownEffectsNeverFold(t *testing.T) {
 		}
 	}
 }
+
+func TestPersonDeniedToolIsOneLineWithoutDisclosure(t *testing.T) {
+	msg := failureTestCall("notes", "delete_file", toolresult.Denied)
+	msg.ToolCommand = ""
+	msg.PermTag = "denied"
+	msg.Content = "The person refused this action.\nDo not repeat it."
+	r := newActivityRenderer()
+	r.SyncMessages([]conversation.ChatMessage{msg}, 1, 0)
+	for range 2 {
+		rows, _, _ := r.ExportMessageRows(120)
+		// The first row is the spacer shared by all transcript items.
+		if len(rows) != 1 || len(rows[0].Lines) != 2 || rows[0].Lines[0] != "" || rows[0].Toggle {
+			t.Fatalf("denial should occupy one line without a toggle: %q", paintedActivity(t, r))
+		}
+		line := rows[0].Lines[1]
+		if !strings.Contains(line, "notes.go") || strings.Count(strings.ToLower(line), "denied") != 1 || strings.Contains(line, "refused") {
+			t.Fatalf("denial should say what did not run once: %q", line)
+		}
+		r.ToggleDisclosure(msg.InternalID)
+	}
+}

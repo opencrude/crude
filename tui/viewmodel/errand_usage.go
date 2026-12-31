@@ -38,6 +38,7 @@ type usageAccount struct {
 	read      time.Time
 	reported  time.Time
 	next      time.Time
+	plan      accounting.PlanUsage // the last reading that did not fail
 	detail    string
 	remaining int // -1 when the provider did not report a percentage
 }
@@ -234,6 +235,9 @@ func (m *App) showHeaderUsage(a *usageAccount, usage accounting.PlanUsage, faile
 		m.errand.usage.next = a.next
 	}
 	a.remaining, a.detail = usageSummary(usage, failed)
+	if !failed {
+		a.plan = usage
+	}
 	m.activity.agents.known = false
 	m.refreshUsageMenu()
 	m.forceFrame()
@@ -319,7 +323,11 @@ func (m *App) usageSection() ui.ContextMenuSection {
 			}
 			name = rendering.TruncateMiddleVisual(name, max(4, room-rendering.VisibleWidth(detail)), "…")
 		}
-		section.Items = append(section.Items, ui.ContextMenuItem{ID: "usage/" + a.id, Mark: mark, Label: name, Detail: detail, Checked: a == u.selected, Action: func() {
+		tone := ui.ColorFg
+		if a == u.selected {
+			tone = ui.ColorAccent // the star shows this account
+		}
+		section.Items = append(section.Items, ui.ContextMenuItem{ID: "usage/" + a.id, Mark: mark, MarkTone: tone, Label: name, Detail: detail, Action: func() {
 			edit := setting.Edit{Path: []string{"ui", "usage_account"}}
 			notice := "The first account now shows on the star."
 			if a.id != u.pinned {

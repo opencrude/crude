@@ -44,7 +44,6 @@ var (
 	agentSubagentsIcon  = ui.ActionIcon{Text: ">", Nerd: "\uf0e8"}  // nf-fa-sitemap
 	agentStoppingIcon   = ui.ActionIcon{Text: "#", Nerd: "\uf04d"}  // nf-fa-stop
 	agentPausedIcon     = ui.ActionIcon{Text: "||", Nerd: "\uf04c"} // nf-fa-pause
-	agentSubagentNerd   = "\U000f06a9"                              // md-robot
 	agentFinishedTone   = ui.ColorSuccess
 	agentNeedsYouTone   = ui.ColorWarning
 	agentProgressTone   = ui.ColorAccent
@@ -115,7 +114,7 @@ func (m *App) liveAgentState(node *agentstate.Node) agentState {
 // with its own head instead of the play icon; an idle one shows its head
 // quietly, never a dash.
 func (s agentState) tabStatus() ui.TabStatus {
-	head := activityAgents.Icon(true)
+	head := ui.AgentIcon.Nerd
 	switch {
 	case s.working:
 		return ui.TabStatus{NerdIcon: head, Color: agentProgressTone, Pulse: true}
@@ -137,7 +136,7 @@ func savedAgentState(outcome string) agentState {
 	case "in-progress":
 		return agentState{icon: agentPausedIcon, tone: agentQuietTone, word: "Unfinished"}
 	}
-	return agentState{icon: ui.ActionIcon{Nerd: activityAgents.Icon(true)}, tone: agentQuietTone, idle: true}
+	return agentState{icon: ui.AgentIcon, tone: agentQuietTone, idle: true}
 }
 
 // savedSubagentState maps a saved subagent's last run.
@@ -152,5 +151,5 @@ func savedSubagentState(child sessiondb.SavedSubagent) agentState {
 	case "interrupted":
 		return agentState{icon: agentPausedIcon, tone: agentQuietTone, word: "Unfinished"}
 	}
-	return agentState{icon: ui.ActionIcon{Nerd: agentSubagentNerd}, tone: agentQuietTone, idle: true}
+	return agentState{icon: ui.AgentIcon, tone: agentQuietTone, idle: true}
 }

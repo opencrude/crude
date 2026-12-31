@@ -548,7 +548,8 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 		model.SetPhoneComposer(field)
 		model.SetBare(strip && body.H == 1)
 		model.SetInlineSend(strip || !m.compactShell())
-		limit := body.H / 3
+		// A pane above a tall bottom panel keeps the rule and one line of text.
+		limit := max(body.H/3, min(2, body.H-2))
 		if strip {
 			limit = body.H
 		} else if phone {
@@ -577,11 +578,6 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 		} else {
 			limit := max(0, body.H-inputH-1)
 			if panel != nil && panel.ID == sessionBackgroundJobsPanelID {
-				// Leave space for the activity line and a usable draft when a
-				// second surface, such as Workspace, takes most of the pane.
-				if inputH == 1 && body.H >= 4 {
-					inputH = 2
-				}
 				minimum := 3 // top rule, heading and one whole command
 				if proj.deck.Count() > 1 {
 					minimum += ui.StripHeight

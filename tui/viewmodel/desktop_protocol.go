@@ -29,6 +29,9 @@ const browserDropWindow = 192 << 10
 func (v *viewerFeature) configureDrops() {
 	v.ssh = hostenv.SSHSession(os.Getenv)
 	v.measureDropGrid = runtime.GOOS == "windows" && os.Getenv("WT_SESSION") != "" && os.Getenv("TMUX") == "" && os.Getenv("STY") == ""
+	if v.measureDropGrid && !v.ssh {
+		v.gutter = 1 // Windows Terminal keeps the room of its scrollbar
+	}
 	v.nativeDrops = os.Getenv("TMUX") == "" && os.Getenv("STY") == "" &&
 		(os.Getenv("TERM") == "xterm-kitty" || os.Getenv("KITTY_WINDOW_ID") != "")
 }

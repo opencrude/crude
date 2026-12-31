@@ -269,18 +269,6 @@ func (s *Screen) paintMessageRow(buf *surface.CellBuffer, x, y, width int, item 
 		native := s.images.Native(picture)
 		picture.PaintRow(buf, lineX+px, y, pictureRow, layout.ContentMax-px, native, surface)
 	}
-	if pl.HeaderRule && !s.touch {
-		// A phone keeps its margins clear, as every phone screen does.
-		// Only the margins are outside PaintLineAt's selection columns. The
-		// label, faint rule, and timestamp inside the content use native spans.
-		fg := tokens.Color(ui.ColorBorder)
-		bg := tokens.Color(ui.ColorBg)
-		rule := ui.FirstRune(ui.DefaultGlyphsFromTokens(tokens).BorderH, '─')
-		for edge := lineX + layout.ContentMax; edge < x+width; edge++ {
-			buf.Set(edge, y, cell.NewCell(rule, fg, bg, 0))
-		}
-	}
-
 	gx := NestedGutterX(compose, width)
 	if gx >= 0 && paneInfo.PaneID != "" {
 		s.paintNestedGutter(buf, x+gx, y, paneInfo, bg)

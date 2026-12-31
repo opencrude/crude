@@ -40,11 +40,16 @@ func (m *App) dispatchHostTabKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	result := m.mainHost().Handle(msg)
+	settings := msg.Code == tea.KeyEsc && m.settingsWindowActive()
+	if settings && result.Action != nil && result.Action.ID == "form.cancel" {
+		// The form asks to go back, and its page has no level to go back to.
+		return tea.Batch(result.Cmd, m.closeSettingsWindow(m.settings.window.group))
+	}
 	if !result.Handled {
 		if m.findKey(msg) {
 			return nil
 		}
-		if msg.Code == tea.KeyEsc && m.settingsWindowActive() {
+		if settings {
 			return m.closeSettingsWindow(m.settings.window.group)
 		}
 		// The reader has first refusal (for example Ctrl+G opens a PDF page).

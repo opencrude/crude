@@ -109,7 +109,10 @@ func (m *App) syncToolPage() {
 		}
 		rows = append(rows, ui.ListItem{Icon: settingsui.PageLanguageTools.Icon(nerd), Label: text, Disabled: true})
 	}
-	rows = append(rows, ui.ListItem{ID: "skills", Icon: skillIcon, Label: "Manage skills", Payload: toolTarget{kind: captypes.KindSkill}, Command: true}, ui.ListItem{ID: "servers", Icon: serverIcon, Label: "Manage MCP servers", Payload: toolTarget{kind: captypes.KindMCP}, Command: true})
+	if rows[0].Selectable() {
+		rows = slices.Insert(rows, 0, ui.ListItem{Header: true, Label: "Active"})
+	}
+	rows = append(rows, ui.ListItem{Spacer: true}, ui.ListItem{ID: "skills", Icon: skillIcon, Label: "Manage skills", Payload: toolTarget{kind: captypes.KindSkill}, Command: true}, ui.ListItem{ID: "servers", Icon: serverIcon, Label: "Manage MCP servers", Payload: toolTarget{kind: captypes.KindMCP}, Command: true})
 	list.SetItemsStable(rows)
 }
 

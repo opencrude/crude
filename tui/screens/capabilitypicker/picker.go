@@ -615,10 +615,10 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Paint
 	if len(s.visible) > 0 || s.list.Empty() {
 		return
 	}
-	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf0d0"}, Title: "No skills yet",
+	state := ui.EmptyState{Icon: ui.SkillsIcon, Title: "No skills yet",
 		Hint: "A skill teaches agents a task. Choose Install & manage to find one, or ask an agent to find it."}
 	if s.category == captypes.KindMCP {
-		state = ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf1e6"}, Title: "No MCP servers yet",
+		state = ui.EmptyState{Icon: ui.MCPIcon, Title: "No MCP servers yet",
 			Hint: "A server gives agents outside tools and data, such as a browser. Choose Install & manage to find one."}
 	}
 	if strings.TrimSpace(s.filter.Value()) != "" {

@@ -50,7 +50,6 @@ type PaintLine struct {
 	// with ColorSubPaneBg. It follows content through wrapping and grouping;
 	// transcript-owned leading spacers never carry it.
 	PaneBackground bool
-	HeaderRule     bool // Extend the faint message header rule through the chat margins.
 	// picture is the picture this row shows (see PictureRows); nil on text rows.
 	picture *pictureRow
 }

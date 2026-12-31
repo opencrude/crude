@@ -125,6 +125,17 @@ func WithFontGlyphs(g Glyphs, nerdFont bool) Glyphs {
 		g.FoldExpanded, g.FoldCollapsed = nerdFoldExpanded, nerdFoldCollapsed
 		g.AccordionClosed, g.AccordionOpen = nerdFoldExpanded, nerdChevronUp
 	}
+	// A tree opens with the same chevrons, unless its theme has marks of its own.
+	shared := func(mark *string, plain, nerd string) {
+		if *mark == plain || *mark == nerd {
+			*mark = plain
+			if nerdFont {
+				*mark = nerd
+			}
+		}
+	}
+	shared(&g.TreeExpanded, def.TreeExpanded, nerdFoldExpanded)
+	shared(&g.TreeCollapsed, def.TreeCollapsed, nerdFoldCollapsed)
 	return g
 }
 

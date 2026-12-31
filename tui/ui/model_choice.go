@@ -27,12 +27,12 @@ func (o FormOption) ModelMenuItem() ContextMenuItem {
 }
 
 var modelIcons = [...]ActionIcon{
-	{Text: "Image", Nerd: "\uf03e"},    // nf-fa-image
-	{Text: "PDF", Nerd: "\uf1c1"},      // nf-fa-file_pdf
-	{Text: "Video", Nerd: "\uf03d"},    // nf-fa-video_camera
-	{Text: "Audio", Nerd: "\uf001"},    // nf-fa-music
-	{Text: "Tools", Nerd: "\uf0ad"},    // nf-fa-wrench
-	{Text: "Decision", Nerd: "\uf0ae"}, // nf-fa-tasks
+	{Text: "Image", Nerd: "\uf03e"},                // nf-fa-image
+	{Text: "PDF", Nerd: "\uf1c1"},                  // nf-fa-file_pdf
+	{Text: "Video", Nerd: "\uf03d"},                // nf-fa-video_camera
+	{Text: "Audio", Nerd: "\uf001"},                // nf-fa-music
+	{Text: "Tools", Nerd: "\uf0ad"},                // nf-fa-wrench
+	{Text: "Decision", Nerd: CheckCircleIcon.Nerd}, // nf-fa-check_circle
 }
 
 var compactModelLabels = [...]string{"Img", "PDF", "Vid", "Aud", "Tool", "Dec"}

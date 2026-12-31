@@ -479,6 +479,9 @@ func (m *App) activeHeaderContext() (context, metrics, target string) {
 	if viewer := m.activeViewer(); viewer != nil {
 		return viewer.Status(), "", "viewer:" + m.Win.ActiveTab().Title
 	}
+	if nb := m.activeNotebook(); nb != nil {
+		return nb.Place(), "", "viewer:" + m.Win.ActiveTab().Title // its cells, not the JSON of its file
+	}
 	if path := m.EditorState.ActiveView; path != "" && m.EditorState.Editor != nil {
 		ed := m.EditorState.Editor
 		state := fmt.Sprintf("%d:%d", ed.CursorLine()+1, ed.CursorCol()+1)
@@ -676,7 +679,7 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 			Pill: true, Active: workspace.Active, Action: action, Priority: priority})
 	}
 	indicator(unread, "Notices", "\uf0f3", "workspace.notices", -3)
-	indicator(running, "Jobs", "\uf0ae", "workspace.jobs", -4)
+	indicator(running, "Jobs", ui.JobsIcon.Nerd, "workspace.jobs", -4)
 	indicator(servers, "MCP servers", "@", "workspace.tools", -2)
 	return segments
 }

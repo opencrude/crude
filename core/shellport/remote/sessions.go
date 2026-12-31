@@ -71,10 +71,10 @@ func (w *Workspace) NewAgentSession() *workspace.NewSessionResult {
 }
 
 // NewIncognitoSession asks the core for a root that is private from the start.
-func (w *Workspace) NewIncognitoSession(role string) *workspace.NewSessionResult {
+func (w *Workspace) NewIncognitoSession(role, accountID string) *workspace.NewSessionResult {
 	selection := w.invocation
-	if role != "" {
-		selection = workspace.InvocationSelection{MainAgent: role}
+	if role != "" || accountID != "" {
+		selection = workspace.InvocationSelection{MainAgent: role, AccountID: accountID}
 	}
 	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{Selection: selection, Incognito: true})
 }

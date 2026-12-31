@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"crude/tui/cell"
+	"crude/tui/fileicons"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
@@ -307,12 +308,17 @@ func nameOnlyRowText(r fileio.ProjectSearchMatch) (string, []int) {
 	return base, shift(r.PathMatches, len([]rune(r.RelativePath))-len([]rune(base)))
 }
 
-// baseName returns the final element of a slash-normalized relative path.
-func baseName(rel string) string {
-	if _, after, ok := strings.CutLast(rel, "/"); ok {
-		return after
+// Search returns slashes, but recent files retain the host's separators.
+func baseName(rel string) string { return fileicons.Base(rel) }
+
+func folderName(rel string) string {
+	if at := len(rel) - len(baseName(rel)); at > 0 {
+		if at == 1 || at == 3 && rel[1] == ':' {
+			return rel[:at]
+		}
+		return ui.ShortPath(rel[:at-1])
 	}
-	return rel
+	return "Project folder"
 }
 
 // writeClipped writes one label, stopping before xMax. Returns the next x

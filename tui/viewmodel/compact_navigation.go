@@ -105,7 +105,7 @@ func (m *App) navigationDestinations() []navDestination {
 		list = append(list, m.phoneTabDestinations()...)
 		list = append(list, m.phoneWorkspaceDestinations()...)
 	} else {
-		git := work("git", "Git", "\ue725", "", m.toggleGitPanel)
+		git := work("git", "Git", ui.BranchIcon.Nerd, "", m.toggleGitPanel)
 		git.active = m.gitPanelOpen()
 		if m.git.panel != nil {
 			git.badge, _ = gitChanges(panelchrome.NerdFont(m.Theme), m.git.panel.Snapshot())
@@ -358,7 +358,7 @@ func (m *App) phoneTabs() []shellfooter.Segment {
 	tabs := []shellfooter.Segment{
 		tab("Agents", "phone.chats", activityAgents.Icon(true), phoneTabChats),
 		tab("Files", "phone.files", activityFiles.Icon(true), phoneTabFiles),
-		tab("Changes", "git", "\ue725", phoneTabChanges),
+		tab("Changes", "git", ui.BranchIcon.Nerd, phoneTabChanges),
 		tab("Terminal", "terminals", ui.TerminalIcon.ForFont(true), phoneTabTerminal),
 	}
 	if m.git.panel != nil {
@@ -415,9 +415,9 @@ func (m *App) phoneTabDestinations() []navDestination {
 		case icon == "" && tab.Resource.Kind == window.ResourcePanel:
 			icon = ui.TerminalIcon.ForFont(nerd)
 		case tab.Resource.Kind == window.ResourceGitReview:
-			icon = "\ue725" // the Changes icon of the tab bar
+			icon = ui.BranchIcon.Nerd // the Changes icon of the tab bar
 		case icon == "" && nerd:
-			icon = "\uf15b" // a file
+			icon = ui.FileIcon.Nerd // a file
 		}
 		if !nerd {
 			icon = ""

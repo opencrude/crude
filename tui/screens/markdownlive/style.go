@@ -91,7 +91,7 @@ type alert struct {
 
 var alerts = map[string]alert{
 	"NOTE":      {"Note", "", func(p *palette) cell.Color { return p.accent }},
-	"TIP":       {"Tip", "", func(p *palette) cell.Color { return p.success }},
+	"TIP":       {"Tip", ui.LightbulbIcon.Nerd, func(p *palette) cell.Color { return p.success }},
 	"IMPORTANT": {"Important", "", func(p *palette) cell.Color { return p.accent2 }},
 	"WARNING":   {"Warning", "", func(p *palette) cell.Color { return p.warning }},
 	"CAUTION":   {"Caution", "", func(p *palette) cell.Color { return p.danger }},

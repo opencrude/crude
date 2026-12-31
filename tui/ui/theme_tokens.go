@@ -275,6 +275,14 @@ func (ts *TokenSet) PadLR() int {
 	return ts.theme.Spacing.PadLR
 }
 
+// Gutter is the blank that the terminal keeps at the right of its last column.
+func (ts *TokenSet) Gutter() int {
+	if ts == nil || ts.theme == nil {
+		return 0
+	}
+	return ts.theme.Spacing.Gutter
+}
+
 func (ts *TokenSet) ButtonGap() int {
 	if ts == nil || ts.theme == nil {
 		return 2
@@ -324,6 +332,12 @@ func (ts *TokenSet) Glyphs() theme.Glyphs {
 	g.Close, g.Errand, g.ErrandWorking = ts.lastGlyphs.Close, ts.lastGlyphs.Errand, ts.lastGlyphs.ErrandWorking
 	g.FoldExpanded, g.FoldCollapsed = ts.lastGlyphs.FoldExpanded, ts.lastGlyphs.FoldCollapsed
 	g.AccordionClosed, g.AccordionOpen = ts.lastGlyphs.AccordionClosed, ts.lastGlyphs.AccordionOpen
+	if g.TreeExpanded == def.TreeExpanded {
+		g.TreeExpanded = ts.lastGlyphs.TreeExpanded
+	}
+	if g.TreeCollapsed == def.TreeCollapsed {
+		g.TreeCollapsed = ts.lastGlyphs.TreeCollapsed
+	}
 	// Control markers are newer than some theme tables; a blank marker would
 	// silently erase a switch's state, so missing ones use the reference set.
 	// Keep this value lookup allocation-free. Taking field addresses in a

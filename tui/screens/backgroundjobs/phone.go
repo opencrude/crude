@@ -22,7 +22,7 @@ const (
 )
 
 // noJobs is the page without jobs.
-var noJobs = ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf085"}, Title: "No background jobs", Hint: "Commands that agents leave running show here."}
+var noJobs = ui.EmptyState{Icon: ui.JobsIcon, Title: "No background jobs", Hint: "Commands that agents leave running show here."}
 
 func (s *Screen) layoutPhone(ctx ui.LayoutContext, rect ui.Rect) {
 	s.capacity = max(1, rect.H/phonePitch)

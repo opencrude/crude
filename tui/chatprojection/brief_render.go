@@ -36,17 +36,17 @@ const (
 var workIcons = [workKinds]ui.ActionIcon{
 	workEdit:    {Text: "●", Nerd: "\uf040"},
 	workRun:     {Text: "●", Nerd: "\uf120"},
-	workRead:    {Text: "●", Nerd: "\uf15c"},
+	workRead:    {Text: "●", Nerd: ui.OpenFileIcon.Nerd},
 	workSearch:  {Text: "●", Nerd: "\uf002"},
 	workWeb:     {Text: "●", Nerd: "\uf0ac"},
 	workSpeech:  {Text: "●", Nerd: "\uf028"},
-	workAgent:   {Text: "●", Nerd: "\U000f06a9"},
+	workAgent:   {Text: "●", Nerd: ui.AgentIcon.Nerd},
 	workMessage: {Text: "●", Nerd: "\uf075"},
 	workOther:   {Text: "●", Nerd: "\uf0ad"},
-	workPlan:    {Text: "●", Nerd: "\uf0ae"},
-	workMemory:  {Text: "●", Nerd: "\uf02e"},
+	workPlan:    {Text: "●", Nerd: ui.PlanIcon.Nerd},
+	workMemory:  {Text: "●", Nerd: ui.MemoryIcon.Nerd},
 	workCheck:   {Text: "●", Nerd: "\uf017"},
-	workThought: {Text: "●", Nerd: "\uf0eb"},
+	workThought: {Text: "●", Nerd: ui.ReasoningIcon.Nerd},
 }
 
 // finishedIcon marks the line of a finished turn.

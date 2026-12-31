@@ -149,13 +149,20 @@ func (b *body) rebuild() {
 	switch s.section {
 	case SectionOverview:
 		sev, verdict := Verdict(s.findings)
-		push(b.verdictBlock(verdict, sev, width))
+		summary := b.verdictBlock(verdict, sev, width)
+		findings := s.findings
+		// When the whole finding is the verdict, keep its link there, not a second row.
+		if len(findings) > 0 && findings[0].Title == verdict && findings[0].Detail == "" && findings[0].Kind == "" {
+			summary.target = findings[0].Section
+			findings = findings[1:]
+		}
+		push(summary)
 		tiles := overviewTiles(d)
 		gap()
 		push(block{kind: blockTiles, h: tileRows(tiles, width), tiles: tiles})
-		if len(s.findings) > 0 {
+		if len(findings) > 0 {
 			gap()
-			for i, f := range s.findings {
+			for i, f := range findings {
 				if i >= 8 && f.Severity != SeverityCrit {
 					break
 				}
@@ -419,9 +426,7 @@ func (b *body) targetAt(x, y int) string {
 			continue
 		}
 		switch blk.kind {
-		case blockFinding:
-			return blk.target
-		case blockHeading:
+		case blockVerdict, blockFinding, blockHeading:
 			return blk.target
 		case blockCards:
 			if blk.target == "" {
@@ -557,7 +562,11 @@ func (b *body) paintBlock(p *painter, blk *block, x, y, w int) {
 		}
 		text := p.text(x, y, w, p.sign(blk.sev), ink, cell.AttrBold)
 		for i, line := range blk.lines {
-			p.text(text, y+i, w-(text-x), line, ink, cell.AttrBold)
+			if blk.target != "" {
+				p.link(text, y+i, w-(text-x), line, b.hoverY >= blk.y && b.hoverY < blk.y+blk.h)
+			} else {
+				p.text(text, y+i, w-(text-x), line, ink, cell.AttrBold)
+			}
 		}
 		if statusW := rendering.VisibleWidth(blk.status); statusW > 0 {
 			p.text(x+w-statusW, y, statusW, blk.status, muted, 0)

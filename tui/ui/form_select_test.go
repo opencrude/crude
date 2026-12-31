@@ -592,3 +592,46 @@ func benchmarkPickerCursor(b *testing.B, width int, name string) {
 		n++
 	}
 }
+
+func TestSelectPreviewFollowsKeysAndRestoresOnEscape(t *testing.T) {
+	form, field := newSelectForm(t, []FormOption{{ID: "dark", Label: "Dark"}, {ID: "light", Label: "Light"}, {ID: "warm", Label: "Warm"}})
+	field.FieldState().Preview = true
+	for _, step := range []struct {
+		key   rune
+		value string
+		open  bool
+	}{
+		{tea.KeyRight, "light", false},
+		{tea.KeyEnter, "light", true},
+		{tea.KeyDown, "warm", true},
+		{tea.KeyEsc, "light", false},
+		{tea.KeyEnter, "light", true},
+		{tea.KeyUp, "dark", true},
+		{tea.KeyEnter, "dark", false},
+	} {
+		form.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: step.key}))
+		form.Layout(LayoutContext{}, Rect{W: 60, H: 20})
+		if got := field.FieldState().Value.String(); got != step.value || field.SelectOpen() != step.open {
+			t.Fatalf("after %v: value=%s, open=%t; want %s, open=%t", step.key, got, field.SelectOpen(), step.value, step.open)
+		}
+	}
+}
+
+func TestShortSelectShowsSearchOnlyAfterTyping(t *testing.T) {
+	form, field := newSelectForm(t, []FormOption{{ID: "small", Label: "Small"}, {ID: "medium", Label: "Medium"}, {ID: "large", Label: "Large"}})
+	paint := func() string {
+		form.Layout(LayoutContext{}, Rect{W: 64, H: 22})
+		buf := surface.NewCellBuffer(64, 22)
+		form.Paint(buf, 0, 0, PaintContext{Focused: true})
+		return formBufferPlain(buf)
+	}
+	paint()
+	form.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	if text := paint(); !strings.Contains(text, "Medium") || !strings.Contains(text, "Large") || strings.Contains(text, "Search") || !field.selectFilter.Bounds().Empty() {
+		t.Fatalf("short list should open without search:\n%s", text)
+	}
+	form.Handle(EventContext{}, KeyEvent(tea.KeyPressMsg{Code: 'l', Text: "lar"}))
+	if text := paint(); !strings.Contains(text, "lar") || !strings.Contains(text, "Large") || strings.Contains(text, "Medium") || field.selectFilter.Bounds().Empty() {
+		t.Fatalf("typing did not reveal search and narrow choices:\n%s", text)
+	}
+}

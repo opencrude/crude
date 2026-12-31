@@ -13,8 +13,9 @@ import (
 type IncognitoSessions interface {
 	SetIncognito(context.Context, string, bool) error
 	// NewIncognitoSession creates a root that is Incognito before any shell
-	// sees it. An empty role uses the window's own selection.
-	NewIncognitoSession(role string) *workspace.NewSessionResult
+	// sees it, in a role or on an account. With neither it uses the window's
+	// own selection.
+	NewIncognitoSession(role, accountID string) *workspace.NewSessionResult
 }
 
 // SessionOwner is the in-process counterpart of the core's session actor.

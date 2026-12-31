@@ -313,11 +313,11 @@ func newScreen(th *theme.Theme, id ui.ComponentID, name string, open Opener, pos
 		{"inspect-colors", "Show original colors", "I", "\uf042", "I", inspectAction, 3},
 		{"fit", "Fit width", "W", "\uf07e", "W", fitAction, 3},
 		{"fit-page", "Fit page", "F", "\uf065", "F", fitPageAction, 3},
-		{"page", "Go to page", "Ctrl+G", "\uf15b", "#", pageAction, 1},
+		{"page", "Go to page", "Ctrl+G", ui.FileIcon.Nerd, "#", pageAction, 1},
 		{"previous-page", "Previous page", "[", "\uf106", "↑", prevPageAction, panelchrome.MouseOnly},
 		{"next-page", "Next page", "]", "\uf107", "↓", nextPageAction, panelchrome.MouseOnly},
 		{"text", "Show text", "T", "\uf031", "T", textAction, 3},
-		{"copy", "Copy selection", "Ctrl+C", "\uf0c5", "C", copyAction, panelchrome.MouseOnly},
+		{"copy", "Copy selection", "Ctrl+C", ui.CopyIcon.Nerd, "C", copyAction, panelchrome.MouseOnly},
 		{"reload", "Reload", "R", "\uf021", "R", reloadAction, 4},
 	} {
 		b := &viewerButton{ViewerButton: panelchrome.NewViewerButton(ui.NewID(id, spec.segment), id, spec.action,

@@ -25,11 +25,12 @@ import (
 // The sweep opens what a person can open from the command palette and in
 // Settings, and reads the painted cells for the defects that the eye finds
 // first: an icon that touches its word, text at the edge of a window, a block
-// with the fill of another surface, ink that does not show and a button with
-// brackets. A find belongs to a shared control: correct it there.
+// with the fill of another surface, ink that does not show, a button with
+// brackets and list or table headings out of line with their rows. A find belongs to
+// a shared control: correct it there.
 //
 // CRUDE_DESIGN_SWEEP names a folder. The sweep then paints all themes, writes
-// each screen there as text and lists the words that are cut, which are worth a
+// each screen there as text and lists mixed menu icons and cut words, worth a
 // look and no defect in themselves.
 
 // sweepSkip are commands that leave the machine, wait for it or end the app.
@@ -50,7 +51,7 @@ func TestEveryScreenKeepsTheDesign(t *testing.T) {
 	}
 	found := map[sweepFind][]string{}
 	for _, preset := range presets {
-		for _, size := range [][2]int{{150, 42}, {92, 28}} {
+		for _, size := range [][2]int{{150, 42}, {92, 28}, {60, 22}, {45, 80}} {
 			for _, find := range sweepShell(t, preset, size[0], size[1], folder) {
 				key := sweepFind{rule: find.rule, text: find.text}
 				if at := find.where; !slices.Contains(found[key], at) {
@@ -61,7 +62,7 @@ func TestEveryScreenKeepsTheDesign(t *testing.T) {
 	}
 	lines := make([]string, 0, len(found))
 	for find, places := range found {
-		if len(places) > 3 {
+		if !report && len(places) > 3 {
 			places = append(places[:3:3], fmt.Sprintf("%d more", len(places)-3))
 		}
 		lines = append(lines, fmt.Sprintf("%s: %q in %s", find.rule, find.text, strings.Join(places, ", ")))
@@ -102,6 +103,12 @@ func sweepShell(t *testing.T, preset string, width, height int, folder string) [
 	}
 	app.ApplyThemePreset(preset)
 	app.Update(tea.WindowSizeMsg{Width: width, Height: height})
+	if width == 45 && height == 80 {
+		useFinger(t, app, true)
+		if !app.phoneChrome() {
+			t.Fatal("phone sweep did not enter touch mode")
+		}
+	}
 	var out []sweepFind
 	look := func(where string) {
 		app.forceFrame()
@@ -156,7 +163,11 @@ func sweepShell(t *testing.T, preset string, width, height int, folder string) [
 					fw := windows[len(windows)-1]
 					fx, fy := fw.Position()
 					fw2, fh := fw.Size()
-					if dx, dy := max(fx-x, x-fx-fw2, 0), max(fy-y, y-fy-fh, 0); dx > 4 || dy > 2 {
+					if _, frame := phoneSheetFrame(fw); frame != nil && frame.IsSheet() {
+						if fy+fh != height {
+							out = append(out, sweepFind{fmt.Sprintf("%s (%s %dx%d)", place, preset, width, height), "a sheet away from the bottom", fw.ID})
+						}
+					} else if dx, dy := max(fx-x, x-fx-fw2, 0), max(fy-y, y-fy-fh, 0); dx > 4 || dy > 2 {
 						out = append(out, sweepFind{fmt.Sprintf("%s (%s %dx%d)", place, preset, width, height), "a menu far from its place", fmt.Sprintf("%s: %d columns, %d rows", fw.ID, dx, dy)})
 					}
 				}
@@ -164,9 +175,31 @@ func sweepShell(t *testing.T, preset string, width, height int, folder string) [
 			}
 		}
 	}
+	// Inspect real prompts, then leave without saving a trust choice,
+	// deleting a file or approving an action. A missing prompt is not a pass.
+	checkScreen := func(name, want string) {
+		t.Helper()
+		look(name)
+		if text := sweepText(app); !strings.Contains(text, want) {
+			t.Fatalf("%s %dx%d: %s did not show %q:\n%s", preset, width, height, name, want, text)
+		}
+	}
 	look("start")
+	app.showWorkspaceTrustPrompt(true)
+	checkScreen("trust prompt", "Trust this folder?")
+	closeAll("trust prompt")
+	app.startDeleteInTree(filepath.Join(app.ws.RootPath(), "notes.txt"))
+	checkScreen("delete prompt", `Delete "notes.txt"?`)
+	closeAll("delete prompt")
 	probe("start")
-	openEditorTabs(t, app, "main.go", "README.md")
+	paths := openEditorTabs(t, app, "main.go", "README.md")
+	app.showDirtyClosePrompt(paths[1])
+	checkScreen("save prompt", "Save the changes to")
+	closeAll("save prompt")
+	_, cmd := app.toggleCommandPalette()
+	runAppCommand(t, app, cmd)
+	checkScreen("command palette", "Search commands")
+	closeAll("command palette")
 	readGitSnapshotNow(t, app)
 	look("editor")
 	probe("editor")
@@ -202,6 +235,15 @@ func sweepShell(t *testing.T, preset string, width, height int, folder string) [
 	}
 	look("chat")
 	probe("chat")
+	owner := app.activeAgentTabID()
+	const question = "Allow edits to notes.txt?"
+	app.handleAgentEvent(AgentEventMsg{AgentID: owner, Type: "blocking", Data: map[string]string{
+		"block_id": "sweep-edit", "operation": "Update", "tool": "apply_patch", "target": "notes.txt",
+		"question": question, "reason": "Correct the spelling in the notes.",
+	}})
+	letPromptAppear(app)
+	checkScreen("permission prompt", question)
+	app.dismissAgentPromptBlock(owner, "sweep-edit")
 	for _, page := range settingsui.AllPages() {
 		app.openSettingsPage(page, "")
 		app.Update(tea.WindowSizeMsg{Width: width, Height: height})
@@ -210,6 +252,7 @@ func sweepShell(t *testing.T, preset string, width, height int, folder string) [
 	return out
 }
 
+var cutWord = regexp.MustCompile(`\S+(?: \S+)?…`)
 var bracketButton = regexp.MustCompile(`\[ [A-Z][^\]]* \]`)
 
 func sweepCells(app *App, where string, report bool) []sweepFind {
@@ -230,6 +273,16 @@ func sweepCells(app *App, where string, report bool) []sweepFind {
 		}
 		return b.String()
 	}
+	// The scrim deliberately dims the page behind the sheet or drawer.
+	// Judge the ink in the window, not the shaded content behind it.
+	windows := shownWindows(app)
+	foreground := ui.Rect{W: buf.Width(), H: buf.Height()}
+	for _, fw := range windows {
+		if _, frame := phoneSheetFrame(fw); fw == app.drawer.window || frame != nil && frame.IsSheet() {
+			foreground.X, foreground.Y = fw.Position()
+			foreground.W, foreground.H = fw.Size()
+		}
+	}
 	for y := range buf.Height() {
 		var row strings.Builder
 		for x := range buf.Width() {
@@ -245,21 +298,45 @@ func sweepCells(app *App, where string, report bool) []sweepFind {
 					add("a wide icon has one column", around(x, y))
 				}
 			}
-			if !blank(c) && (isWordStart(c.Char) || icon(c)) && !c.FG.IsDefault() && !c.BG.IsDefault() && cell.ContrastRatio(c.FG, c.BG) < 1.9 {
-				add("ink that hardly shows", around(x, y))
+			if foreground.Contains(x, y) && !blank(c) && (isWordStart(c.Char) || icon(c)) && !c.FG.IsDefault() && !c.BG.IsDefault() && cell.ContrastRatio(c.FG, c.BG) < 1.9 {
+				if !sweepTabFade(app, x, y) {
+					add("ink that hardly shows", around(x, y))
+				}
 			}
 		}
 		if text := bracketButton.FindString(row.String()); text != "" && !tokens.Lines() {
 			add("a button with brackets", text)
 		}
 		if report && strings.Contains(row.String(), "…") {
-			for _, part := range regexp.MustCompile(`\S+(?: \S+)?…`).FindAllString(row.String(), -1) {
+			for _, part := range cutWord.FindAllString(row.String(), -1) {
 				add("cut", part)
 			}
 		}
 	}
 	page, window := tokens.Color(ui.ColorBg), tokens.Color(ui.ColorPopupBg)
-	windows := shownWindows(app)
+	host, ox, oy := app.rootHost, 0, 0
+	if len(windows) > 0 {
+		top := windows[len(windows)-1]
+		host = windowContentHost(top)
+		ox, oy = top.Position()
+	}
+	if host != nil {
+		// Compare what was painted, not the insets used to lay out the list.
+		column := func(r ui.Rect, row int) int {
+			y := oy + r.Y + row
+			if y < 0 || y >= buf.Height() {
+				return -1
+			}
+			for x := max(0, ox+r.X); x < min(buf.Width(), ox+r.X+r.W); x++ {
+				c := at(x, y)
+				if c.Width > 0 && !blank(c) && (c.Char < 0xe0a0 || c.Char > 0xe0d7) {
+					return x
+				}
+			}
+			return -1
+		}
+		sweepCollections(host, column, add, report)
+	}
 	if len(windows) > 0 {
 		fw := windows[len(windows)-1] // the others are behind it
 		x, y := fw.Position()
@@ -303,9 +380,163 @@ func sweepCells(app *App, where string, report bool) []sweepFind {
 	return out
 }
 
+// A phone tab strip fades at the screen edges to show that it scrolls.
+// A label can extend into the margin, outside the strip's hit rectangle.
+func sweepTabFade(app *App, x, y int) bool {
+	const fade = 5 // ui.Tabs.showPhoneRow
+	if !app.phoneChrome() || min(x, app.width-1-x) >= fade {
+		return false
+	}
+	host := app.rootHost
+	id := host.HitTest(max(ui.PhoneMargin, min(app.width-1-ui.PhoneMargin, x)), y)
+	_, tabs := host.Component(id).(*ui.Tabs)
+	return tabs
+}
+
+// Headings follow the first group: the icon column if every row starts
+// with an icon, otherwise the label column. Marks in a later group do
+// not move the headings. Measure the painted cells, not the list insets.
+func sweepCollections(host *ui.Host, column func(ui.Rect, int) int, add func(string, string), report bool) {
+	var visit func(ui.Component)
+	visit = func(c ui.Component) {
+		if c == nil {
+			return
+		}
+		if parent, ok := c.(ui.Parent); ok {
+			for _, child := range parent.Children() {
+				visit(child)
+			}
+		}
+		if table, ok := c.(*ui.Table); ok {
+			if r, visible := host.ScreenRect(table.ID()); visible && !r.Empty() {
+				sweepTableColumns(table, r, column, add)
+			}
+			return
+		}
+		list, ok := c.(*ui.List)
+		if !ok {
+			return
+		}
+		r, ok := host.ScreenRect(list.ID())
+		if !ok || r.Empty() {
+			return
+		}
+		if report {
+			sweepMenuIcons(list, host.Tokens(), add)
+		}
+		start := -1
+		firstGroup := true
+		type heading struct {
+			text string
+			x    int
+		}
+		var headings []heading
+		for row := range r.H {
+			item, ok := list.ItemAtRow(row)
+			if start >= 0 && (item.Separator || item.Header) {
+				firstGroup = false
+			}
+			if !ok || item.Separator || item.Spacer || item.Label == "" || (!firstGroup && !item.Header) {
+				continue
+			}
+			x := column(r, row)
+			if x < 0 {
+				continue
+			}
+			if item.Header {
+				headings = append(headings, heading{item.Label, x})
+			} else {
+				start = max(start, x)
+			}
+		}
+		for _, head := range headings {
+			if start >= 0 && head.x != start {
+				add("a list heading is out of line", fmt.Sprintf("%s: %s at column %d, rows at %d", list.ID(), head.text, head.x+1, start+1))
+			}
+		}
+	}
+	visit(host.Root())
+}
+
+// Limit the scan to each cell, but compare the first painted ink rather
+// than the layout's common origin. Cards have no table headings.
+func sweepTableColumns(table *ui.Table, r ui.Rect, column func(ui.Rect, int) int, add func(string, string)) {
+	if _, ok := table.ItemAtRow(0); ok {
+		return
+	}
+	top := table.Scroll().Offset()
+	for i, col := range table.Columns() {
+		if col.Align != ui.TableAlignLeft || col.Label == "" {
+			continue
+		}
+		cell, ok := table.CellBounds(top, i)
+		if !ok || cell.Y != 1 {
+			continue
+		}
+		area := ui.Rect{X: r.X + cell.X, Y: r.Y, W: cell.W, H: r.H}
+		head := column(area, 0)
+		if head < 0 {
+			continue
+		}
+		for y := 1; y < r.H; y++ {
+			row, ok := table.ItemAtRow(y)
+			if !ok || i >= len(row.Cells) || row.Cells[i].Text == "" {
+				continue
+			}
+			if x := column(area, y); x >= 0 && x != head {
+				add("a table heading is out of line", fmt.Sprintf("%s: %s at column %d, %s at %d", table.ID(), col.Label, head+1, row.Cells[i].Text, x+1))
+				break
+			}
+		}
+	}
+}
+
+// A check on the right is not a leading icon. Keep groups independent even
+// when a sheet has no separator or a search lists several submenu levels.
+func sweepMenuIcons(list *ui.List, tokens *ui.TokenSet, add func(string, string)) {
+	type group struct {
+		menu  *ui.ContextMenuState
+		index int
+	}
+	type sample struct{ with, without string }
+	seen := map[group]sample{}
+	for _, row := range list.Items() {
+		p, ok := row.Payload.(ui.ContextMenuPayload)
+		if !ok {
+			continue
+		}
+		item, ok := p.Item()
+		if !ok {
+			continue
+		}
+		key := group{p.Menu, p.SectionIdx}
+		pair := seen[key]
+		if pair.with != "" && pair.without != "" {
+			continue
+		}
+		if item.Mark != "" || tokens.FileIconWidth(item.FilePath) > 0 {
+			pair.with = item.Label
+		} else {
+			pair.without = item.Label
+		}
+		seen[key] = pair
+		if pair.with != "" && pair.without != "" {
+			section := p.Menu.Sections[p.SectionIdx].SectionLabel
+			if section != "" {
+				section += ": "
+			}
+			add("mixed menu icons", fmt.Sprintf("%sicon on %s, none on %s", section, pair.with, pair.without))
+		}
+	}
+}
+
 func shownWindows(app *App) []*wm.FloatingWindow {
 	var out []*wm.FloatingWindow
 	for _, fw := range app.windowManager.StackedWindows() {
+		// The snackbar is a timed notice, not an Esc target or a window.
+		if fw.ID == string(ui.OverlaySnackbar) {
+			continue
+		}
 		if w, h := fw.Size(); fw.Visible() && w >= 6 && h >= 3 {
 			out = append(out, fw)
 		}

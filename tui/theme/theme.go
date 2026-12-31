@@ -149,6 +149,10 @@ type Spacing struct {
 	// Settings → Appearance; the viewmodel folds it into the shell geometry
 	// instead of hardcoding the legacy one-row top inset.
 	Frame Insets
+	// Gutter is the blank at the right that the terminal itself keeps, for
+	// its scrollbar. The shell gives that much less there, so that both sides
+	// of the window look alike.
+	Gutter int
 }
 
 type WindowStyles struct {

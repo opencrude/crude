@@ -13,6 +13,7 @@ import (
 	"crude/tui/screens/shellheader"
 	"crude/tui/screens/termdock"
 	"crude/tui/ui"
+	"crude/tui/window"
 )
 
 // phoneBar returns the phone app bar in three slots, the same on every
@@ -202,7 +203,6 @@ func (m *App) openPhoneCommands(title string, commands []ui.ActionBarButton, run
 		}}
 	}
 	menu := ui.QuickMenu(title, items...)
-	menu.CheckRight = true
 	return m.openContextMenuPlaced(menu, func(int, int) (int, int) { return 0, 0 })
 }
 
@@ -337,7 +337,7 @@ func (m *App) phoneFileHasTools() bool {
 // the editor's Undo, Redo and Find, then the viewer's own tools. A row runs
 // what its key or its rail button runs on a desktop.
 func (m *App) openPhoneFileTools() tea.Cmd {
-	menu := &ui.ContextMenuState{Title: "Tools", CheckRight: true}
+	menu := &ui.ContextMenuState{Title: "Tools"}
 	nb := m.activeNotebook()
 	if nb != nil {
 		menu, _ = m.notebookMenu(nb, func(deliver func(tea.Msg)) (*ui.ContextMenuState, bool) {
@@ -462,11 +462,11 @@ func (m *App) activeTabTitle() string {
 	if tab == nil {
 		return ""
 	}
-	if tab.DisplayTitle != "" {
-		return tab.DisplayTitle
-	}
-	return tab.Title
+	return tabName(*tab)
 }
+
+// tabName is the text that a tab shows.
+func tabName(tab window.Tab) string { return firstNonempty(tab.DisplayTitle, tab.Title) }
 
 // phoneShowsChat reports whether a phone has this agent's chat on screen.
 func (m *App) phoneShowsChat(agentID string) bool {

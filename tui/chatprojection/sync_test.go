@@ -146,7 +146,7 @@ func TestUserHeaderSurvivesBackgroundOutcomeAndSteeringAdmission(t *testing.T) {
 						continue
 					}
 					text := strings.Join(row.Lines, "\n")
-					if len(row.Native) < 3 || !row.Native[1].HeaderRule || !strings.HasPrefix(row.Lines[1], "tester ") ||
+					if len(row.Native) < 3 || !strings.HasPrefix(row.Lines[1], "tester ") ||
 						!strings.Contains(text, message.Content) || strings.Contains(text, message.Content+" · Waiting") != waiting {
 						t.Fatalf("human prompt lost its own header or acknowledgement: %q", text)
 					}

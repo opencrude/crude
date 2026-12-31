@@ -32,7 +32,7 @@ func TestPaintSnapshotWide(t *testing.T) {
 	hs := newHarness(t, 64, 22)
 	hs.open(sampleNotebook())
 	want := []string{
-		"   ◂  No kernel service",
+		"   ◂   No kernel service",
 		"    │",
 		"   │       # Title",
 		"    │       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
@@ -63,7 +63,7 @@ func TestPaintSnapshotNarrow(t *testing.T) {
 	hs.open(sampleNotebook())
 	hs.key("j")
 	want := []string{
-		"   ◂  No kernel service",
+		"   ◂   No kernel service",
 		"    │",
 		"   │                              │",
 		"    │       Some text here.        ┃",
@@ -211,6 +211,22 @@ func TestNotebookToolbarShortcuts(t *testing.T) {
 	for index, want := range map[int]string{interruptButton: "Interrupt kernel (Press I twice)", restartButton: "Restart kernel (Press 0 twice)", runAllButton: "Run all cells"} {
 		if tip, _, ok := hs.s.buttons[index].Tooltip(); !ok || tip != want {
 			t.Errorf("button %d: %s", index, tip)
+		}
+	}
+}
+
+func TestNotebookKernelIconGap(t *testing.T) {
+	for _, running := range []bool{false, true} {
+		hs, _ := withKernels(t, running)
+		mark := "\uf10c"
+		if running {
+			mark = "\uf111"
+			hs.pump(func() bool { return hs.s.kernel.id == "k1" && hs.s.k.synced })
+		}
+		hs.layout()
+		row := hs.paint()[hs.s.toolbarRow.Y]
+		if want := ui.IconText(mark, hs.s.Status()); !strings.Contains(row, want) {
+			t.Errorf("kernel row %q lacks %q", row, want)
 		}
 	}
 }

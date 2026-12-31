@@ -517,7 +517,6 @@ func TestAgentChoicesKeepLeftEdgeAndCheckOnlyTheRight(t *testing.T) {
 		th := theme.DefaultDark()
 		th.Tree.Config.UseNerdFont = &nerd
 		st := QuickMenu("Model", ContextMenuItem{Label: "first"}, ContextMenuItem{Label: "second", Checked: true, Detail: "64k"}, ContextMenuItem{Label: "third"})
-		st.CheckRight = true
 		frame := BuildContextMenuFrame(th, st)
 		surf := surface.NewSurface("choices", 32, 5, cell.TransparentBlank())
 		paint := func() { frame.Render(surf, &wm.RenderContext{Theme: th, Focused: true}) }
@@ -539,6 +538,16 @@ func TestAgentChoicesKeepLeftEdgeAndCheckOnlyTheRight(t *testing.T) {
 		if got := plainRow(surf, 2); strings.Index(got, "second") != left || strings.Contains(got, check) {
 			t.Fatalf("check added a gutter or stayed on a stale row: %q", got)
 		}
+		// The details of the other rows end on the column of the chosen one.
+		st.Sections[0].Items[1].Checked = true
+		st.Sections[0].Items[2].Detail = "9k"
+		RefreshContextMenu(frame)
+		paint()
+		if got, next := row(2), row(3); strings.Index(got, "64k")+3 != strings.Index(next, "9k")+2 || strings.Contains(next, check) {
+			t.Fatalf("the check moved the value: %q, %q", got, next)
+		}
+		st.Sections[0].Items[1].Checked = false
+		st.Sections[0].Items[2].Detail = ""
 		st.Sections[0].Items[0].Checked = true
 		st.Sections[0].Items[0].Mark = "!"
 		RefreshContextMenu(frame)

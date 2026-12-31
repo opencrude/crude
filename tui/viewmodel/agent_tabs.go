@@ -659,7 +659,7 @@ func (m *App) tabStatus(tab window.Tab) ui.TabStatus {
 		return ui.TabStatus{}
 	}
 	status := m.liveAgentState(m.ws.AgentMgr().Node(id)).tabStatus()
-	if status.NerdIcon == agentIcon.Nerd {
+	if status.NerdIcon == ui.AgentIcon.Nerd {
 		// An agent of an account with a logo shows it. A state sign stays.
 		status.NerdIcon = firstNonempty(m.agentLogo(id), status.NerdIcon)
 	}

@@ -131,10 +131,8 @@ var largeGlyphs = map[rune]string{
 	'\uf120': "\U000f018d", // terminal
 	'\uea85': "\U000f018d",
 	'\uebca': "\U000f018d",
-	'\ue725': "\U000f062c", // branch
-	'\uea68': "\U000f062c",
 	'\uf126': "\U000f062c",
-	'\uf418': "\U000f062c",
+	'\uf418': "\U000f062c", // branch
 	'\ueaf5': "\U000f084c", // fold and unfold
 	'\ueb73': "\U000f084e",
 	'\ueb08': "\U000f06a9", // agent

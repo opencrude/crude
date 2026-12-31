@@ -83,7 +83,7 @@ host.Paint(buf)
 | Screen | Notes |
 |--------|-------|
 | `shellheader` | Projection-driven two-row paint; no child components |
-| `shelltabs` | `Children()` returns `ui.Tabs`; screen paints separator row |
+| `shelltabs` | `ui.Tabs` paints the labels and full rule, including the columns under + and its menu. The parent places the two icon buttons |
 | `shellinput` | Binds `input.Model`; delegates `HandleShell` to TextArea + slash List |
 | `shelltree` | Nested wrappers (`treeFilterField`, `fileTreeView`) + `ui.Tree` + `ScrollbarControl` |
 | `shellchat` | `ui.VirtualList` + `ScrollbarControl`; RowPainter from compose path |
@@ -143,19 +143,20 @@ host.Paint(buf)
 ## Recipe 2: OverlayHost + WindowFrame (floating)
 
 Floating surfaces use `wm.FloatingWindow` + `ui.ComponentWidget` (Host
-adapter) inside `ui.OverlayHost` policy. WM owns placement only; chrome is
-self-drawn.
+adapter) inside `ui.OverlayHost` policy. The window manager places the window.
+`ui.WindowFrame` paints its chrome and publishes the title and close targets.
+For a whole Settings page in a window, pass `ui.WindowTokens` to the page and
+navigator. Do not copy the main page fill into the window.
 
 ### Skeleton
 
 ```go
 // Body screen (Host-ready component tree)
 screen := filepicker.New(th)
-widget := ui.NewComponentWidget(th, screen, preferW, preferH)
-
-frame := ui.NewWindowFrame("myoverlay/frame", ui.FrameWindow, tokens)
-frame.SetTitle("Title")
-frame.SetContent(screen) // or wrap screen in a Stack
+widget := ui.NewWindowFrameWidget(th, "myoverlay/frame", ui.FrameWindow,
+    "Title", screen, nil, true, preferW, preferH)
+fw := wm.NewFloatingWindow(string(ui.OverlayFilePicker), "Title", widget,
+    preferW, preferH, wm.WithDecoration(true), wm.WithModal(true))
 
 // viewmodel opens via OverlayHost
 overlayHost.Open(ui.OverlayFilePicker, fw, ui.ModalDialogPolicy(), onClose)
@@ -180,11 +181,16 @@ Register per-overlay handlers with `OverlayHost.RegisterContentHandler`. Handler
 
 ### Rules
 
-- Product FloatingWindows use `WithDecoration(true)` to enable WM frame hit
-  geometry. The flag paints no borders; `ui.WindowFrame` remains the sole
-  visual chrome owner.
+- `WithDecoration(true)` enables the standard window hit regions. It paints
+  no borders. A dialog with its own interaction policy may turn it off.
 - Use `ui.WindowFrame` for every floating chrome; never hand-draw `╭─╮`.
-- Close button hit region: `WindowFrame.IsOnClose(lx, ly)` / action `window.close`.
+- Use `WindowFrame.IsOnClose(lx, ly)` and action `window.close`. Do not assume
+  the title starts on row zero. For a titled popover, `ui.PopoverHeight` keeps
+  room for the title and every content row.
+- A `ui.Button` without an explicit variant is quiet. Name the primary action
+  with `SetVariant(ui.VariantPrimary)` instead of relying on the zero value.
+- Give `ui.Table` a blank cell on each side for the ends of the selected or
+  hovered row. Do not add spaces to the cell text to create that margin.
 
 ---
 
@@ -285,7 +291,7 @@ Screens must implement `SetTokens` / `SetTheme` and forward to children.
 | Role | Use |
 |------|-----|
 | `ColorBg`, `ColorFg`, `ColorMuted` | Base text surfaces. Primary labels/values are `ColorFg`; inherited, accelerators, and other meta are `ColorMuted` (`TokenSet.MenuInk`) |
-| `ColorAccent`, `ColorAccent2` | Active markers, chips, tab separator when focused, compact-form focused labels |
+| `ColorAccent`, `ColorAccent2` | Active markers, chips, the open tab’s underline, compact-form focused labels |
 | `ColorHover`, `ColorSelection` | Mouse/keyboard highlight. Compact form focus uses `ColorHover`; lists keep accent-fill focus via `ListRowColors` |
 | `ColorBorder` | Separators, tree gutter |
 | `ColorPopupBg`, `ColorPopupBorder` | The one fill of windows, and their border in a theme with lines |

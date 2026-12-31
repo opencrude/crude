@@ -22,8 +22,11 @@ const (
 	// VariantSecondary is the look of a button that names no other: a bar
 	// has one main action at most, and it says so.
 	VariantSecondary ButtonVariant = iota
+	// VariantPrimary is the main action.
 	VariantPrimary
+	// VariantDanger deletes or stops something.
 	VariantDanger
+	// VariantGhost has no fill of its own.
 	VariantGhost
 )
 

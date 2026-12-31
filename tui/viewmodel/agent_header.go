@@ -234,7 +234,7 @@ func (c *agentHeaderMenu) open(m *App, action, account string) tea.Cmd {
 		if usage := c.readUsage(m); usage.Requests > 0 || usage.ContextUsed.Known {
 			items = append(items, ui.ContextMenuItem{Label: "Agent usage", Mark: c.mark(m, "\uf200"), Action: c.follow(m, shellheader.UsageAction, account)})
 		}
-		if usage := m.familyUsage(c.node); usage.Requests > 0 {
+		if usage := m.familyUsage(c.node); usage.Requests > 0 && rendering.HasUsageCost(usage.Cost) {
 			items = append(items, ui.ContextMenuItem{Label: "Session cost", Mark: c.mark(m, "\uf155"), Detail: rendering.FormatUsageCost(usage.Cost), Action: c.follow(m, shellheader.CostAction, account)})
 		}
 		items = append(items, c.toolItems(m)...)
@@ -278,14 +278,13 @@ func (c *agentHeaderMenu) toolItems(m *App) []ui.ContextMenuItem {
 
 func (c *agentHeaderMenu) connectionItems(m *App) []ui.ContextMenuItem {
 	return []ui.ContextMenuItem{
-		{Label: "Account", Mark: c.mark(m, "\uf007"), Detail: m.ws.AccountName(c.identity.AccountID), Action: c.follow(m, shellheader.AccountAction, c.identity.AccountID)},
+		{Label: "Account", Mark: c.mark(m, ui.PersonIcon.Nerd), Detail: m.ws.AccountName(c.identity.AccountID), Action: c.follow(m, shellheader.AccountAction, c.identity.AccountID)},
 		{Label: "Model", Mark: c.mark(m, "\uf2db"), Detail: c.identity.ModelID, Action: c.follow(m, shellheader.ModelAction, c.identity.AccountID)},
-		{Label: "Reasoning effort", Mark: c.mark(m, "\uf0eb"), Detail: firstNonempty(c.identity.ThinkingEffort, "Default"), Action: c.follow(m, shellheader.EffortAction, c.identity.AccountID)},
+		{Label: "Reasoning effort", Mark: c.mark(m, ui.ReasoningIcon.Nerd), Detail: firstNonempty(c.identity.ThinkingEffort, "Default"), Action: c.follow(m, shellheader.EffortAction, c.identity.AccountID)},
 	}
 }
 
 func (c *agentHeaderMenu) show(m *App, menu *ui.ContextMenuState, cancel context.CancelFunc) tea.Cmd {
-	menu.CheckRight = true
 	c.menu = menu
 	menu.OnClose = func() {
 		if cancel != nil {

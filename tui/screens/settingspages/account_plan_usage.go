@@ -393,7 +393,7 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 		field.Description = fmt.Sprintf("%d%% used. %s", window.UsedPercent, field.Value.String())
 	}
 	for index, window := range usage.Windows {
-		used(row(fmt.Sprintf("plan-window-%d", index), PlanWindowName(window.Minutes)+" limit", planWindowValue(window, now),
+		used(row(fmt.Sprintf("plan-window-%d", index), PlanWindowName(window.Minutes)+" limit", PlanWindowValue(window, now),
 			"A limit frees itself when its window resets. A usage reset frees it now."), window)
 	}
 	for index, limit := range usage.Limits {
@@ -407,7 +407,7 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 			row(fmt.Sprintf("plan-limit-%d", index), limit.Name, status, "This limit applies separately from your plan.")
 		}
 		for windowIndex, window := range limit.Windows {
-			value := planWindowValue(window, now)
+			value := PlanWindowValue(window, now)
 			if len(limit.Windows) > 1 || window.Minutes > 0 {
 				value = PlanWindowName(window.Minutes) + ": " + value
 			}
@@ -573,7 +573,8 @@ func PlanWindowName(minutes int) string {
 	return fmt.Sprintf("%d-minute", minutes)
 }
 
-func planWindowValue(window accounting.PlanWindow, now time.Time) string {
+// PlanWindowValue states what is left of a window and when it is full again.
+func PlanWindowValue(window accounting.PlanWindow, now time.Time) string {
 	value := fmt.Sprintf("%d%% left", 100-window.UsedPercent)
 	switch {
 	case window.ResetsAt.IsZero():

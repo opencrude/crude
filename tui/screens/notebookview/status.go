@@ -1,6 +1,7 @@
 package notebookview
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -41,7 +42,7 @@ func (s *Screen) newButtons() {
 		restartButton:   {"restart", "Restart kernel", restartHint, "\U000f0709", "Rst", restartAction},
 		clearButton:     {"clear", "Clear outputs", "", "\uf12d", "Clr", clearAction},
 		commandsButton:  {"commands", "Commands", "P", "\uf141", "...", commandsAction},
-		kernelButton:    {"kernel", "Choose kernel", "", "\uf1e6", "K", kernelAction},
+		kernelButton:    {"kernel", "Choose kernel", "", ui.ConnectIcon.Nerd, "K", kernelAction},
 	} {
 		s.buttons[i] = panelchrome.NewViewerButton(ui.NewID(id, spec.segment), id, spec.action, spec.name,
 			spec.shortcut, spec.nerd, spec.plain)
@@ -114,6 +115,14 @@ func (s *Screen) kernelName() string {
 		}
 	}
 	return ""
+}
+
+// Place tells which cell is selected, for the header of the app.
+func (s *Screen) Place() string {
+	if s.nb == nil || len(s.nb.Cells) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Cell %d of %d", max(0, s.cellIndex(s.selected))+1, len(s.nb.Cells))
 }
 
 // refreshStatus updates the kernel status and the toolbar buttons.

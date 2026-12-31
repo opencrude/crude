@@ -346,11 +346,11 @@ func (m *App) buildActivityRailContextMenu(view activitybar.View) *ui.ContextMen
 	case activitybar.ViewAgents:
 		activeNode := m.AgentView.ActiveNode()
 		actions := m.agentViewActions()
-		actions.Items = append(actions.Items, ui.ContextMenuItem{Label: "Stop current run", Disabled: activeNode == nil || !m.canCancelAgent(activeNode.ID), Action: func() {
+		actions.Items = append(actions.Items, m.withMenuIcon(ui.StopIcon, ui.ContextMenuItem{Label: "Stop current run", Disabled: activeNode == nil || !m.canCancelAgent(activeNode.ID), Action: func() {
 			if node := m.AgentView.ActiveNode(); node != nil {
 				m.requestStopAgent(node.ID)
 			}
-		}})
+		}}))
 		st.Sections = append(st.Sections, actions)
 	case activitybar.ViewWorkspaces:
 		st.Sections = append(st.Sections, m.workspaceNavigationActions())
@@ -1119,7 +1119,7 @@ func (m *App) readAloudAt(mouse tea.Mouse) func() {
 // buildChatContextMenu creates the menu for right-click in the
 // message list. (For now: clipboard + a copy-all option.)
 func (m *App) buildChatContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
-	st := &ui.ContextMenuState{Title: "Chat", CheckRight: true}
+	st := &ui.ContextMenuState{Title: "Chat"}
 	agentID := m.AgentView.ActiveID()
 	// Copy is first: a hand goes there without reading.
 	if m.chat.screen != nil && m.chat.screen.HasActiveSelection() {

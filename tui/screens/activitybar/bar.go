@@ -102,13 +102,13 @@ func (v View) Icon(nerdFont bool) string {
 			// nf-md-robot: a neutral agent glyph instead of one operating
 			// system's logo. Present in both the 2.x and 3.x glyph sets;
 			// nf-fa-robot (U+F544) is a down-arrow there.
-			return "\U000f06a9"
+			return ui.AgentIcon.Nerd
 		case ViewWorkspaces:
-			return "\uf0b1" // nf-fa-briefcase
+			return ui.WorkspaceIcon.Nerd // nf-fa-briefcase
 		case ViewRemotes:
 			return "\uf0ac"
 		default:
-			return fileicons.Folder
+			return ui.FolderIcon.Nerd
 		}
 	}
 	switch v {

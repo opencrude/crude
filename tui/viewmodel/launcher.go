@@ -104,7 +104,7 @@ func (m *App) handleLauncherCommand(msg launcher.CommandMsg) tea.Cmd {
 // launcherLeadMenu lists the agents that can lead a session from the start page.
 func (m *App) launcherLeadMenu() *ui.ContextMenuState {
 	screen := m.launcher.screen
-	return &ui.ContextMenuState{Title: "Who leads", CheckRight: true, Prepare: func(menu *ui.ContextMenuState) {
+	return &ui.ContextMenuState{Title: "Who leads", Prepare: func(menu *ui.ContextMenuState) {
 		agents := m.ws.LoadAppSettings().Agents
 		var items []ui.ContextMenuItem
 		for _, option := range sessionsettings.MainAgentOptions(agents, "") {

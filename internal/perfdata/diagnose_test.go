@@ -81,11 +81,14 @@ func TestCanonicalRulesPreserveRankAndThresholds(t *testing.T) {
 	titles := []string{}
 	for i, f := range findings {
 		titles = append(titles, f.Title)
+		if f.Kind == "git.commands" && (f.Title != "Slow Git" || !strings.HasPrefix(f.Detail, "status: ")) {
+			t.Fatalf("Git finding: %+v", f)
+		}
 		if i > 0 && findings[i-1].Severity < f.Severity {
 			t.Fatalf("unordered findings: %+v", findings)
 		}
 	}
-	for _, want := range []string{"UI thread waited for", "UI froze", "Input latency 15ms", "Workspace actor is slow", "Slow Git: status"} {
+	for _, want := range []string{"UI thread waited for", "UI froze", "Input latency 15ms", "Workspace actor is slow", "Slow Git"} {
 		if !strings.Contains(strings.Join(titles, "\n"), want) {
 			t.Fatalf("missing %q in %v", want, titles)
 		}
@@ -128,7 +131,7 @@ func TestModelAndRemoteRequestsAreNotSlowCoreWork(t *testing.T) {
 	core := metrics.Snapshot{Taken: time.Now(), Latencies: []metrics.LatencySeries{latency("core.actor", 1, 100)}, Tables: []metrics.TableSeries{remote, local}}
 	shell := metrics.Snapshot{Taken: core.Taken, Seconds: 5, Step: 1, Latencies: []metrics.LatencySeries{latency("ui.input", 10, 1_000)}}
 	for _, f := range Diagnose(Data{Shell: shell, Core: &core}) {
-		if strings.Contains(f.Title, "agent.compact") {
+		if strings.Contains(f.Title, "agent.compact") || strings.Contains(f.Detail, "agent.compact") {
 			t.Fatalf("model-bound request reported as a problem: %+v", f)
 		}
 	}
@@ -181,11 +184,26 @@ func TestDiagnosisIncludesRareOwnersOutsideDisplayAndGeometry(t *testing.T) {
 	table := metrics.TableSeries{Meta: metrics.Meta{Name: "git.commands", Warn: 10000, Crit: 50000}, Rows: rows[:24], RowsAvailable: 25, RowsOmitted: 1, DiagnosticRows: rows}
 	core := metrics.Snapshot{Taken: time.Now(), Tables: []metrics.TableSeries{table}, Gauges: []metrics.GaugeSeries{{Meta: metrics.Meta{Name: "runtime.goroutines"}, WindowObserved: true, WindowFirst: 100, WindowLast: 1400}}}
 	f := Diagnose(Data{Core: &core})
-	titles := ""
+	titles, details := "", ""
 	for _, finding := range f {
 		titles += finding.Title + "\n"
+		details += finding.Detail + "\n"
 	}
-	if !strings.Contains(titles, "rare-stalled-owner") || !strings.Contains(titles, "100 → 1400") {
-		t.Fatal("diagnosis depended on top-row/chart geometry", titles)
+	if strings.Contains(titles, "rare-stalled-owner") || !strings.Contains(details, "rare-stalled-owner") || !strings.Contains(titles, "100 → 1400") {
+		t.Fatal("diagnosis depended on top-row/chart geometry", titles, details)
 	}
+}
+
+func TestSlowRequestKeepsKeyInDetail(t *testing.T) {
+	shell := metrics.Snapshot{Taken: time.Now(), Tables: []metrics.TableSeries{{Meta: metrics.Meta{Name: "link.requests", Warn: 100_000}, Rows: []metrics.TableRow{{Key: "workspace.attach", Count: 2, Sum: 400_000, Max: 300_000}}}}}
+	for _, f := range Diagnose(Data{Shell: shell}) {
+		if f.Kind != "link.requests" {
+			continue
+		}
+		if f.Title != "Slow core requests" || !strings.Contains(f.Detail, "workspace.attach") || !strings.Contains(f.Detail, "2 calls") || !strings.Contains(f.Detail, "200ms average") || !strings.Contains(f.Detail, "300ms worst") {
+			t.Fatalf("title %q, detail %q", f.Title, f.Detail)
+		}
+		return
+	}
+	t.Fatal("no slow request finding")
 }

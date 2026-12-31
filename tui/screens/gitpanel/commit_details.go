@@ -7,7 +7,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
-	"crude/tui/fileicons"
 	"crude/tui/rendering"
 	"crude/tui/screens/commitnote"
 	"crude/tui/screens/gitdiff"
@@ -391,9 +390,9 @@ func (d *commitDetails) paint(buf *surface.CellBuffer, x, y int) {
 
 func folderIcon(open bool) string {
 	if open {
-		return fileicons.OpenFolder
+		return ui.OpenFolderIcon.Nerd
 	}
-	return fileicons.Folder
+	return ui.FolderIcon.Nerd
 }
 
 // commitIndent is the width of one level of the tree.

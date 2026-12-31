@@ -619,8 +619,14 @@ func (m *commandPaletteModel) setFilter(s string) {
 	m.filterEd.SetValue(s)
 }
 
-// The palette shows one distinct Nerd Font icon per command, or labels only.
+// The palette shows one Nerd Font icon per meaning, or labels only.
 func TestPaletteIconsUseOneCompleteSetPerFontMode(t *testing.T) {
+	shared := map[string][]string{
+		ui.HistoryIcon.Nerd: {"agent.restore", "agents.previous", "prompt.history", "history.open"},
+		ui.BranchIcon.Nerd:  {"edit.blame", "view.activity.git"},
+		ui.SkillsIcon.Nerd:  {"capabilities.pick", "settings.skills"},
+		ui.MCPIcon.Nerd:     {"capabilities.pick.mcp", "settings.mcp"},
+	}
 	entries := paletteEntriesFromRegistry(ui.DefaultRegistry())
 	for _, nerd := range []bool{false, true} {
 		m := newCommandPaletteModel(testTheme(), nil, ui.DefaultRegistry())
@@ -646,7 +652,10 @@ func TestPaletteIconsUseOneCompleteSetPerFontMode(t *testing.T) {
 			}
 
 			if other, ok := seen[e.Icon]; ok {
-				t.Errorf("nerd=%t: %q and %q share icon %q", nerd, other, e.ID, e.Icon)
+				group := shared[e.Icon]
+				if !slices.Contains(group, other) || !slices.Contains(group, e.ID) {
+					t.Errorf("nerd=%t: %q and %q share icon %q", nerd, other, e.ID, e.Icon)
+				}
 			}
 			seen[e.Icon] = e.ID
 		}

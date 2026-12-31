@@ -308,3 +308,65 @@ func TestUnknownCoverageIsNotPaintedAsHealthy(t *testing.T) {
 		t.Fatalf("unknown evidence shown healthy:\n%s", text)
 	}
 }
+
+func TestOverviewShowsEachWaitingMessageOnce(t *testing.T) {
+	screen := New(theme.DefaultDark())
+	snapshot := metrics.Snapshot{Taken: time.Now()}
+	screen.SetData(Data{Shell: snapshot, Core: &snapshot})
+	host := ui.NewHost(theme.DefaultDark(), screen)
+	host.Resize(100, 30)
+	buf := surface.NewCellBuffer(100, 30)
+	host.Paint(buf)
+	text := paintedText(buf)
+	if got := screen.body.targetAt(4, 0); got != SectionUI {
+		t.Errorf("input summary opens %q, want UI", got)
+	}
+	for _, msg := range []string{"Waiting for input to measure", "Waiting for core work to measure"} {
+		if n := strings.Count(text, msg); n != 1 {
+			t.Errorf("%q appears %d times", msg, n)
+		}
+	}
+}
+
+func TestDashboardEmptyStatesFollowSectionAndData(t *testing.T) {
+	for _, width := range []int{120, 45} {
+		th := theme.DefaultDark()
+		screen := New(th)
+		host := ui.NewHost(th, screen)
+		host.SetCoarsePointer(width == 45)
+		host.Resize(width, 40)
+		previous := ""
+		for _, state := range []struct{ section, title, hint string }{
+			{"", "Measuring memory, CPU and disk", "The first numbers come in a few seconds."},
+			{SectionResources, "No resource numbers yet", "They come in a few seconds."},
+			{SectionEvents, "No events", "Stalls, failures and slow calls show here."},
+			{SectionUI, "No numbers yet", "Charts show here when this part of Crude does some work."},
+		} {
+			if state.section != "" {
+				screen.SetData(Data{})
+				screen.SetSection(state.section)
+			}
+			host.MarkLayout()
+			host.Layout()
+			buf := surface.NewCellBuffer(width, 40)
+			host.Paint(buf)
+			// Phone line-spacing marks have no text. Read only the painted graphemes.
+			var words strings.Builder
+			for y := range buf.Height() {
+				for x := range buf.Width() {
+					if content := buf.Get(x, y).Content; content != "" {
+						words.WriteString(content)
+					} else {
+						words.WriteByte(' ')
+					}
+				}
+				words.WriteByte(' ')
+			}
+			text := strings.Join(strings.Fields(words.String()), " ")
+			if !strings.Contains(text, state.title) || !strings.Contains(text, state.hint) || previous != "" && strings.Contains(text, previous) {
+				t.Errorf("%d %s: want %q and its hint instead of %q, got %q", width, state.section, state.title, previous, text)
+			}
+			previous = state.title
+		}
+	}
+}

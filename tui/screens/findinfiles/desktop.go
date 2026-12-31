@@ -180,7 +180,8 @@ func (s *Screen) paintFileName(buf *surface.CellBuffer, x, xMax, y int, rel stri
 	}
 	at := len([]rune(rel)) - len([]rune(name))
 	x = writeHighlightedClipped(buf, x, xMax, y, name, shift(positions, at), fg, match, bg, attr, attr|matchAttr)
-	if dir := path.Dir(rel); dir != "." && at > 0 {
+	if at > 0 {
+		dir := folderName(rel)
 		x = writeHighlightedClipped(buf, x+2, xMax, y, dir, before(positions, len([]rune(dir))), s.tokens.Color(ui.ColorMuted), match, bg, 0, matchAttr)
 	}
 	return x
@@ -227,7 +228,7 @@ func (s *Screen) emptyState() (ui.EmptyState, bool) {
 	case s.Query() != "":
 		return ui.EmptyState{Icon: ui.NoMatches.Icon, Title: ui.NoMatches.Title, Hint: "Try a shorter or an exact word."}, true
 	case s.mode == ModeFiles:
-		return ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf15b"}, Title: "Go to a file", Hint: "Type a part of its name or its path."}, true
+		return ui.EmptyState{Icon: ui.FileIcon, Title: "Go to a file", Hint: "Type a part of its name or its path."}, true
 	}
 	hint := "Type a word, or a part of a name."
 	if queryHistory.Len() > 0 && !s.phone {

@@ -285,8 +285,8 @@ type remoteSidebarAction struct{ action, id, root string }
 // the feature, so the per-frame publication does not allocate them.
 func (m *App) remoteSections() []activitylist.Section {
 	s := m.remotes
-	if s == nil {
-		return []activitylist.Section{{ID: remoteSectionConnections, Title: "Connections", Expanded: true, Items: []ui.ListItem{{ID: "remote.unavailable", Label: "Connection manager unavailable", Disabled: true}}}}
+	if s == nil || s.manager == nil {
+		return []activitylist.Section{{ID: remoteSectionConnections, Title: "Connections", Expanded: true, Empty: "Open the Crude app."}}
 	}
 	m.syncRemoteHost(time.Now())
 	s.sections = [3]activitylist.Section{

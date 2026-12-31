@@ -1031,3 +1031,41 @@ func TestTouchNavigatorGivesBothLinesToTheSameItem(t *testing.T) {
 		}
 	}
 }
+
+func TestIconFontDisclosuresAcrossTreeListAndAccordion(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	tokens := ui.NewTokenSet(th)
+	for _, open := range []bool{false, true} {
+		tree := ui.NewTree("tree", tokens)
+		tree.SetRows([]ui.TreeRow{{ID: "dir", Label: "Folder", IsDir: true, Expanded: open}})
+		treeHost := ui.NewHost(th, tree)
+		treeHost.Resize(testW, testH)
+		mark := paintFrame(treeHost, testW, testH).Get(0, 0).Char
+		list := New(th)
+		list.SetSections([]Section{
+			{ID: "agents", Title: "Agents", Expanded: true, Items: []ui.ListItem{{ID: "root", Label: "Root", Foldable: true, Folded: !open}}},
+			{ID: "past", Title: "Past", Expanded: open, Items: []ui.ListItem{{ID: "one", Label: "One"}}},
+		})
+		host := ui.NewHost(th, list)
+		host.Resize(testW, testH)
+		buf := paintFrame(host, testW, testH)
+		var fold, header string
+		for y := range testH {
+			line := rowText(buf, y)
+			if strings.Contains(line, "Root") {
+				fold = line
+			}
+			if strings.Contains(line, "Past") {
+				header = line
+			}
+		}
+		treeWant, accordionWant := "\ueab6", "\ueab4"
+		if open {
+			treeWant, accordionWant = "\ueab4", "\ueab7"
+		}
+		if string(mark) != treeWant || ui.DisclosureGlyph(tokens, open) != treeWant || !strings.Contains(fold, accordionWant) || !strings.Contains(header, accordionWant) {
+			t.Errorf("open=%v tree=%q row=%q section=%q", open, mark, fold, header)
+		}
+	}
+}

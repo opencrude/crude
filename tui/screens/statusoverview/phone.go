@@ -21,6 +21,7 @@ type OpenMsg struct {
 // desktop has beside the time.
 func phoneRow(item Item) ui.ListItem {
 	row := ui.ListItem{ID: item.ID, Label: item.Label, Detail: item.Summary, Icon: item.Icon, Payload: statusRow{ItemID: item.ID}}
+	row.RegularLabel = item.NotificationID != "" && !item.NotificationUnread
 	if item.Context != "" {
 		row.Label, row.Detail = item.Context, item.Label
 		if item.Summary != "" {

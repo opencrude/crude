@@ -289,7 +289,9 @@ func (a *AddConnection) picture() ui.MatchCode {
 }
 
 // BodyHeight is the form, the guidance and the buttons with a row between them.
-func (a *AddConnection) BodyHeight(width int) int { return bodyStack(a.blocks(contentWidth(width))) }
+func (a *AddConnection) BodyHeight(width int) int {
+	return 1 + bodyStack(a.blocks(contentWidth(width)))
+}
 
 // EnterFocus starts at the link from the header, and at the buttons from
 // below or while the form is busy.
@@ -315,7 +317,7 @@ func (a *AddConnection) Measure(_ ui.LayoutContext, c ui.Constraints) ui.Size {
 // Layout stacks the message, the form and the buttons.
 func (a *AddConnection) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	a.SetBounds(r)
-	placeBlocks(a.blocks(contentWidth(r.W)), r.W, r.H)
+	placeAfterTitle(a.blocks(contentWidth(r.W)), r.W, r.H)
 	a.form.Layout(ctx, a.formRect)
 	a.actions.Layout(ctx, a.barRect)
 }

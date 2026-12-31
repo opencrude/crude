@@ -67,7 +67,7 @@ func (m *App) tabIcon(tab window.Tab) (string, cell.Color) {
 		// shows changes (nf-cod-git_compare, nf-cod-git_commit).
 		icon := ui.ActionIcon{Text: "±", Nerd: "\ueafd"}
 		if view := m.git.reviews[tab.ID]; view != nil && view.commit != "" {
-			icon = ui.ActionIcon{Text: "#", Nerd: "\ueafc"}
+			icon = ui.ActionIcon{Text: "#", Nerd: ui.CommitIcon.Nerd}
 		}
 		tokens := m.rootHost.Tokens()
 		return icon.ForFont(tokens.NerdFont()), tokens.Color(ui.ColorMuted)

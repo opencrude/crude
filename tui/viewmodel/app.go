@@ -534,6 +534,9 @@ func (m *App) SetProgram(p *tea.Program) {
 
 func (m *App) Init() tea.Cmd {
 	m.viewer.configureDrops()
+	if m.Theme != nil {
+		m.Theme.Spacing.Gutter = m.viewer.gutter
+	}
 	m.onboarding.trust.awaitingFirstSize = true
 	draftCmd := m.hydrateComposerDraftCmd()
 	// Wire diagnostics before starting workspace LSP so fast servers cannot

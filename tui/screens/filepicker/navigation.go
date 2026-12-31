@@ -45,7 +45,7 @@ func (s *Screen) SetLocations(roots []string, places []folderkind.Place) {
 			roots = []string{root}
 		}
 		if s.root != root {
-			add("Start", s.root, fileicons.OpenFolder)
+			add("Start", s.root, ui.OpenFolderIcon.Nerd)
 		}
 	}
 	if len(places) > 0 {

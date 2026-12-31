@@ -344,10 +344,7 @@ func (m *App) agentTreeItems(searching bool) []ui.ListItem {
 		if state.idle {
 			// Idle shows the agent's own icon. Minimizing hides a tab; it
 			// is not a state, so it is a word only.
-			icon = ui.ActionIcon{Nerd: agentSubagentNerd}.ForFont(nerd)
-			if n.IsOrchestrator() {
-				icon = ui.ActionIcon{Nerd: activityAgents.Icon(true)}.ForFont(nerd)
-			}
+			icon = ui.AgentIcon.ForFont(nerd)
 			if minimized {
 				detail = "minimized"
 			}

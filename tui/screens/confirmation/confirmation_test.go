@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -353,5 +354,33 @@ func TestConfirmationShowsAllOfWhatItAsksAbout(t *testing.T) {
 				t.Fatalf("Always allow offered: %v for %s", always, test.details.Tool)
 			}
 		}
+	}
+}
+
+func TestFileQuestionLeadsWithoutRepeatingFacts(t *testing.T) {
+	d := Details{Question: "Let Mira change notes.txt?", Operation: "Update", Tool: "edit_file", Target: "notes.txt", Risk: "write", Reason: "Mira changes files on disk", Directory: "project"}
+	screen, host := testHost(t, d)
+	buf := surface.NewCellBuffer(100, 12)
+	host.Paint(buf)
+	text := bufferText(buf)
+	title, folder := findPainted(buf, d.Question), findPainted(buf, "Folder")
+	if title.x < 0 || folder.x < 0 || strings.Count(text, d.Target) != 1 || !strings.Contains(text, d.Directory) {
+		t.Fatalf("missing or repeated detail:\n%s", text)
+	}
+	for _, extra := range []string{"Changes files", "Operation", "Update", "Target", "Reason", d.Reason, d.Tool} {
+		if strings.Contains(text, extra) {
+			t.Errorf("repeated %q:\n%s", extra, text)
+		}
+	}
+	head, note := buf.Get(title.x, title.y), buf.Get(folder.x, folder.y)
+	if title.y+2 != folder.y || head.Attr&cell.AttrBold == 0 || !head.FG.Equal(screen.tokens.Color(ui.ColorFg)) || note.Attr&cell.AttrBold != 0 || !note.FG.Equal(screen.tokens.Color(ui.ColorMuted)) {
+		t.Errorf("expected a bold head and quiet detail after a blank row:\n%s", text)
+	}
+	d.Risk, d.Reason = "destructive", "This removes a saved copy."
+	_, host = testHost(t, d)
+	buf = surface.NewCellBuffer(100, 12)
+	host.Paint(buf)
+	if !bufferContains(buf, "Can destroy data") || !bufferContains(buf, d.Reason) {
+		t.Errorf("lost decision details:\n%s", bufferText(buf))
 	}
 }

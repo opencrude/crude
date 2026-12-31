@@ -79,5 +79,5 @@ func (c renderContext) messageActions(msg conversation.ChatMessage) []RowSpan {
 		}
 		actions = append(actions, span(ReadAloudActionID, icon, role))
 	}
-	return append(actions, span(CopyMessageActionID, ui.ActionIcon{Nerd: "\uf0c5", Text: "Copy"}, ui.ColorMuted))
+	return append(actions, span(CopyMessageActionID, ui.ActionIcon{Nerd: ui.CopyIcon.Nerd, Text: "Copy"}, ui.ColorMuted))
 }

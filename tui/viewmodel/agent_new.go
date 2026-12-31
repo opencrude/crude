@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -55,7 +56,7 @@ func newAgentSession(owner shellport.Workspace, r newAgentRequest) *workspace.Ne
 		if !ok {
 			return &workspace.NewSessionResult{Error: "This connection cannot start an Incognito agent."}
 		}
-		return service.NewIncognitoSession(r.role)
+		return service.NewIncognitoSession(r.role, r.account)
 	}
 	if r.account != "" {
 		return owner.NewAccountSession(r.account)
@@ -93,14 +94,11 @@ func (m *App) newAgentItems(group window.GroupID) []ui.ContextMenuItem {
 	}
 	_, private := m.ws.(shellport.IncognitoSessions)
 	return []ui.ContextMenuItem{
-		m.withMenuIcon(agentIcon, ui.ContextMenuItem{Label: "New agent", Detail: m.menuShortcut("pane.new-session"), Action: start(newAgentRequest{})}),
+		m.withMenuIcon(ui.AgentIcon, ui.ContextMenuItem{Label: "New agent", Detail: m.menuShortcut("pane.new-session"), Action: start(newAgentRequest{})}),
 		m.withMenuIcon(ui.ActionIcon{Nerd: ui.IncognitoIcon.Nerd}, ui.ContextMenuItem{Label: "New incognito agent", Disabled: !private, Action: start(newAgentRequest{incognito: true})}),
 		m.withMenuIcon(ui.PersonIcon, ui.ContextMenuItem{Label: "New agent with", Submenu: m.newAgentWithMenu(group)}),
 	}
 }
-
-// agentIcon is the icon of an agent, as on the navigation rail.
-var agentIcon = ui.ActionIcon{Nerd: activityAgents.Icon(true)}
 
 // newTabMenu lists what a new tab of group can hold: an agent, with an account
 // of the person's choice, a terminal or a file. The tab bar, a window and the
@@ -108,7 +106,7 @@ var agentIcon = ui.ActionIcon{Nerd: activityAgents.Icon(true)}
 func (m *App) newTabMenu(group window.GroupID) *ui.ContextMenuState {
 	fence := m.agentMenuFence(group)
 	restore := m.withMenuIcon(ui.HistoryIcon, m.restoreAgentItem(group))
-	menu := &ui.ContextMenuState{Title: "New tab", SearchPlaceholder: "Find an agent or an action", Sections: []ui.ContextMenuSection{
+	menu := &ui.ContextMenuState{Title: "New tab", SearchPlaceholder: "Find an agent, a tab or a file", Sections: []ui.ContextMenuSection{
 		{Searchable: true, Items: append(m.newAgentItems(group), restore)},
 	}}
 	if accounts := m.accountAgentItems(group, newAgentRequest{}); len(accounts) > 0 {
@@ -116,10 +114,44 @@ func (m *App) newTabMenu(group window.GroupID) *ui.ContextMenuState {
 	}
 	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Searchable: true, Items: []ui.ContextMenuItem{
 		m.withMenuIcon(ui.ActionIcon{Nerd: ui.TerminalIcon.Nerd}, ui.ContextMenuItem{Label: "New terminal", Detail: m.menuShortcut("terminal.new"), Action: fence(func() { m.runDetachedAsyncCmd(m.openNewTerminal()) })}),
-		m.withMenuIcon(ui.ActionIcon{Nerd: "\uf15b"}, ui.ContextMenuItem{Label: "New file", Action: fence(func() { m.runDetachedAsyncCmd(m.createPaneUntitled(m.targetGroup(group))) })}),
-		m.withMenuIcon(ui.ActionIcon{Nerd: "\uf07c"}, ui.ContextMenuItem{Label: "Open file…", Detail: m.menuShortcut("pane.open-file"), Action: fence(func() { m.openPaneFilePicker(m.targetGroup(group)) })}),
+		m.withMenuIcon(ui.FileIcon, ui.ContextMenuItem{Label: "New file", Action: fence(func() { m.runDetachedAsyncCmd(m.createPaneUntitled(m.targetGroup(group))) })}),
+		m.withMenuIcon(ui.OpenFileIcon, ui.ContextMenuItem{Label: "Open file…", Detail: m.menuShortcut("pane.open-file"), Action: fence(func() { m.openPaneFilePicker(m.targetGroup(group)) })}),
 	}})
+	m.addNewTabSearch(menu, group)
 	return menu
+}
+
+// addNewTabSearch lets the search of the + menu also find what exists already:
+// an open tab, an earlier agent, or a file of the project with these words.
+func (m *App) addNewTabSearch(menu *ui.ContextMenuState, group window.GroupID) {
+	fence, tokens := m.agentMenuFence(0), m.rootHost.Tokens()
+	var tabs []ui.ContextMenuItem
+	for _, tab := range m.Win.Tabs() {
+		item := ui.ContextMenuItem{ID: fmt.Sprintf("tab/%d", tab.ID), Label: tabName(tab), Detail: tab.LabelDetail, Action: fence(func() {
+			if i := m.Win.IndexOf(tab.ID); i >= 0 {
+				m.Win.SwitchTo(i)
+				m.handleTabSwitch()
+			}
+		})}
+		switch agent := m.agentIDFromTabTitle(tab.Title); {
+		case agent != "":
+			item.Mark = firstNonempty(m.agentLogo(agent), ui.AgentIcon.ForFont(tokens.NerdFont()))
+		case m.isEditorTabTitle(tab.Title):
+			item.FilePath = m.editorPathFromTabTitle(tab.Title)
+		}
+		tabs = append(tabs, item)
+	}
+	if len(tabs) > 0 {
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "Open tabs", Searchable: true, SearchOnly: true, Items: tabs})
+	}
+	for _, section := range m.restoreAgentMenu(group).Sections {
+		section.SectionLabel += " agents"
+		section.SearchOnly = true
+		menu.Sections = append(menu.Sections, section)
+	}
+	files := m.withMenuIcon(ui.FindIcon, ui.ContextMenuItem{Label: "Find in the file names", Detail: m.menuShortcut("search.file.open"), AnyQuery: true})
+	files.Action = m.agentMenuFence(group)(func() { m.runDetachedAsyncCmd(m.goToFileNamed(menu.Query)) })
+	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Searchable: true, SearchOnly: true, Items: []ui.ContextMenuItem{files}})
 }
 
 // targetGroup is group, or the focused pane when a menu names none.

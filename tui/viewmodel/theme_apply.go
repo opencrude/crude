@@ -53,6 +53,7 @@ func (m *App) applyThemeFrame(th *theme.Theme) {
 		return
 	}
 	applyThemePreferences(th, m.ws.LoadAppSettings())
+	th.Spacing.Gutter = m.viewer.gutter
 	if m.viewerNerdFont() {
 		nerdFont := true
 		th.Tree.Config.UseNerdFont = &nerdFont

@@ -10,7 +10,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
-	"crude/tui/fileicons"
 	"crude/tui/rendering"
 	"crude/tui/screens/launcher"
 	"crude/tui/ui"
@@ -86,9 +85,9 @@ func (m *App) workspaceSidebarItems() []ui.ListItem {
 			continue
 		}
 		current := m.workspaceRootMatches(info.ProjectDir)
-		icon := ui.ActionIcon{Nerd: fileicons.Folder}
+		icon := ui.FolderIcon
 		if current {
-			icon.Nerd = fileicons.OpenFolder
+			icon = ui.OpenFolderIcon
 		}
 		info.Activity = state.counts[info.ID]
 		facts := launcher.WorkspaceItem(info, now, nerd)

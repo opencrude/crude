@@ -92,7 +92,7 @@ func TestInlineBodiesUseTheTitleColumn(t *testing.T) {
 	p := newRemotesPanel(t, 38, 40, map[string]bool{"add": true})
 	p.host.Focus(p.add.EnterFocus(false))
 	rows := strings.Split(p.text(), "\n")
-	if !strings.Contains(rows[3], "Add a connection") || !strings.HasPrefix(rows[4], " Pairing link") || !strings.HasPrefix(rows[7], " On the other") || strings.Contains(strings.Join(rows, ""), "▎") {
+	if !strings.Contains(rows[3], "Add a connection") || strings.TrimSpace(strings.TrimSuffix(rows[4], "│")) != "" || !strings.HasPrefix(rows[5], " Pairing link") || !strings.HasPrefix(rows[8], " On the other") || strings.Contains(strings.Join(rows, ""), "▎") {
 		t.Fatalf("misaligned form:\n%s", p.text())
 	}
 	if !strings.Contains(rows[p.h-1], "Pair a device") {

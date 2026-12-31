@@ -25,6 +25,7 @@ type viewerFeature struct {
 	offerGhost       ui.DragGhost
 	nativeDrops, ssh bool
 	measureDropGrid  bool
+	gutter           int // blank columns that the terminal keeps at its right side
 	drop             *desktopDrop
 	dropReply        string
 	offerMIME        string

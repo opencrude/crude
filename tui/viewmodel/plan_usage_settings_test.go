@@ -254,7 +254,7 @@ func TestErrandOAuthUsageMenuAndPin(t *testing.T) {
 		t.Fatalf("expected Work's remaining usage, got %+v", seg)
 	}
 	click()
-	if !app.LastContextMenu.Sections[1].Items[1].Checked {
+	if app.LastContextMenu.Sections[1].Items[1].MarkTone != ui.ColorAccent {
 		t.Fatal("pin not shown")
 	}
 	chooseWork()
@@ -292,7 +292,7 @@ func TestErrandUsageFollowsSignInsAndIgnoresOldResults(t *testing.T) {
 	wsOf(app).SetAppDefaults(cfg)
 	app.syncHeaderUsage()
 	s := app.usageSection()
-	if len(s.Items) != 1 || !s.Items[0].Checked || s.Items[0].Label != "New provider" || strings.TrimSpace(s.Items[0].Mark) != ui.PinIcon.ForFont(app.rootHost.Tokens().NerdFont()) || s.Items[0].Detail != "Not reported" {
+	if len(s.Items) != 1 || s.Items[0].MarkTone != ui.ColorAccent || s.Items[0].Label != "New provider" || strings.TrimSpace(s.Items[0].Mark) != ui.PinIcon.ForFont(app.rootHost.Tokens().NerdFont()) || s.Items[0].Detail != "Not reported" {
 		t.Fatalf("unexpected OAuth rows: %+v", s)
 	}
 	old := app.errand.usage.selected

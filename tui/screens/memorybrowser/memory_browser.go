@@ -591,7 +591,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Paint
 
 // emptyState is what the collection shows in place of its rows.
 func (s *Screen) emptyState() ui.EmptyState {
-	state := ui.EmptyState{Icon: ui.ActionIcon{Nerd: "\uf1c0"}}
+	state := ui.EmptyState{Icon: ui.MemoryIcon}
 	switch {
 	case s.searchError != nil:
 		state.Title, state.Hint = "Search failed", "Choose Retry to search again."

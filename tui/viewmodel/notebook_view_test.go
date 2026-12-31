@@ -158,6 +158,14 @@ func TestNotebookTreeJourneyEditsCellsThroughTheEditor(t *testing.T) {
 	if !strings.Contains(paint, "print(40 + 2)") {
 		t.Fatalf("the cell source is not on the screen:\n%s", paint)
 	}
+	place, _, _ := app.activeHeaderContext()
+	header := ""
+	for _, segment := range app.statusHeaderRightSegments() {
+		header += segment.Text + "|"
+	}
+	if place != "Cell 1 of 1" || header != "Cell 1 of 1|" {
+		t.Fatalf("the header tells about the file of the notebook: %q", header)
+	}
 	hints := app.compactContextHelpSegments()
 	if len(hints) == 0 || hints[0].Key != "Enter" {
 		t.Fatalf("notebook focus displayed unrelated hints: %+v", hints)

@@ -2,8 +2,10 @@ package ui
 
 import (
 	"crude/tui/cell"
+	"crude/tui/fileicons"
 	"crude/tui/rendering"
 	"crude/tui/surface"
+	"crude/tui/theme"
 )
 
 // IconButton uses native Button activation, focus and hover for compact chrome.
@@ -126,6 +128,43 @@ func (b *IconButton) Tooltip() (string, Rect, bool) {
 	return b.name, Rect{W: b.Bounds().W, H: b.Bounds().H}, !b.Bounds().Empty()
 }
 
+// Destinations and actions keep their glyph when they move from a menu to a
+// rail or page. The caller supplies any command-specific plain text.
+var (
+	// AgentIcon represents an agent or a new chat.
+	AgentIcon = ActionIcon{Nerd: "\U000f06a9"}
+	// ErrandIcon uses the idle star of the workspace assistant.
+	ErrandIcon = ActionIcon{Nerd: theme.WithFontGlyphs(theme.DefaultGlyphs(), true).Errand}
+	// SkillsIcon opens the skills of a session or the skills catalog.
+	SkillsIcon = ActionIcon{Nerd: "\uf0d0"}
+	// ConnectIcon connects to a service, such as a notebook kernel.
+	ConnectIcon = ActionIcon{Nerd: "\uf1e6"}
+	// MCPIcon identifies an MCP connection.
+	MCPIcon = ConnectIcon
+	// MemoryIcon marks saved memories.
+	MemoryIcon = ActionIcon{Nerd: "\uf02d"}
+	// DatabaseIcon represents the workspace index and data sources.
+	DatabaseIcon = ActionIcon{Nerd: "\uf1c0"}
+	// JobsIcon opens background jobs.
+	JobsIcon = ActionIcon{Nerd: "\uf0ae"}
+	// PlanIcon marks the agent's plan.
+	PlanIcon = ActionIcon{Nerd: "\U000f014e"}
+	// ReasoningIcon marks a thought or the model's reasoning effort.
+	ReasoningIcon = ActionIcon{Nerd: "\U000f09d1"}
+	// CheckCircleIcon marks a decision or a successful check.
+	CheckCircleIcon = ActionIcon{Nerd: "\uf058"}
+	// WorkspaceIcon opens the workspace panel.
+	WorkspaceIcon = ActionIcon{Nerd: "\uf0b1"}
+	// MessagesIcon identifies messages in a conversation.
+	MessagesIcon = ActionIcon{Nerd: "\uf086"}
+	// FileIcon marks a generic file, a new file or a page.
+	FileIcon = ActionIcon{Nerd: "\uf15b"}
+	// OpenFileIcon opens or reads a file.
+	OpenFileIcon = ActionIcon{Nerd: "\uf15c"}
+	// OpenFolderIcon marks a folder that is open.
+	OpenFolderIcon = ActionIcon{Nerd: fileicons.OpenFolder}
+)
+
 // Attention marks stay distinguishable without color or a special font.
 var (
 	// NewFolderIcon identifies folder creation in tree and picker controls.
@@ -152,7 +191,7 @@ var (
 	IncognitoIcon = ActionIcon{Text: "Incognito ·", Nerd: "\uef07"}
 	// DrivenIcon identifies an agent that an outside app drives over MCP
 	// (nf-fa-plug).
-	DrivenIcon = ActionIcon{Text: "MCP ·", Nerd: "\uf1e6"}
+	DrivenIcon = ActionIcon{Text: "MCP ·", Nerd: MCPIcon.Nerd}
 	// SuccessIcon marks a completed item in a status column.
 	SuccessIcon = ActionIcon{Text: "+", Nerd: "\ueab2"}
 	// CheckIcon marks a selected or answered item.
@@ -183,8 +222,8 @@ var (
 	PasteIcon = ActionIcon{Nerd: "\U000f0192"}
 	// FindIcon is the glyph of the search fields (nf-fa-search).
 	FindIcon = ActionIcon{Nerd: "\uf002"}
-	// LightbulbIcon offers fixes for the code at the caret (nf-cod-lightbulb).
-	LightbulbIcon = ActionIcon{Nerd: "\uea61"}
+	// LightbulbIcon marks a suggestion, hint or code action (nf-md-lightbulb).
+	LightbulbIcon = ActionIcon{Nerd: "\U000f0335"}
 	// AskIcon asks Crude about something (nf-fa-comment).
 	AskIcon = ActionIcon{Nerd: "\uf075"}
 	// HistoryIcon opens earlier versions (nf-fa-history).
@@ -226,7 +265,7 @@ var (
 	TagIcon   = ActionIcon{Nerd: "\uf02b"}
 	CloudIcon = ActionIcon{Nerd: "\uf0c2"}
 	// FolderIcon is a folder on the disk (nf-fa-folder).
-	FolderIcon = ActionIcon{Nerd: "\uf07b"}
+	FolderIcon = ActionIcon{Nerd: fileicons.Folder}
 	// HideIcon takes something off the screen (nf-fa-eye_slash).
 	HideIcon = ActionIcon{Nerd: "\uf070"}
 	// PersonIcon shows who wrote something (nf-fa-user).

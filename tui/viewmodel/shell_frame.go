@@ -25,7 +25,8 @@ import (
 func (m *App) framed() bool { return !m.phoneChrome() && !m.terminals.images.fewColors }
 
 // frameGapWidth is the narrowest shell that spends a column on the gap at its
-// right edge. Text needs the column more in a smaller one.
+// right edge. Text needs the column more in a smaller one, and a terminal with a
+// gutter has the gap already.
 const frameGapWidth = 100
 
 // frameGap is the column of the frame at the right edge of the window. The
@@ -34,7 +35,7 @@ func (m *App) frameGap() int {
 	if rail := m.agentRailWidth(); rail > 0 {
 		return rail
 	}
-	if m.framed() && m.width >= frameGapWidth {
+	if m.framed() && m.width >= frameGapWidth && m.Theme.Spacing.Gutter == 0 {
 		return 1
 	}
 	return 0

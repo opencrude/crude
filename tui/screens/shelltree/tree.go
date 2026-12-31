@@ -999,7 +999,7 @@ func (s *Screen) headerTitle() panelchrome.Title {
 
 func (s *Screen) explorerIcon() string {
 	if panelchrome.NerdFont(s.th) {
-		return "\uf07b"
+		return ui.FolderIcon.Nerd
 	}
 	return ""
 }

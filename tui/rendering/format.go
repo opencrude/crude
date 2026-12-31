@@ -163,14 +163,18 @@ func FormatCost(cost float64) string {
 	}
 }
 
+// HasUsageCost reports whether there is an amount to show. A known zero
+// is a price. A subtotal below one cent says nothing about the full cost.
+func HasUsageCost(cost statuscenter.CostValue) bool {
+	return cost.USD >= 0.01 || cost.Known && cost.Confidence != statuscenter.ConfidencePartial
+}
+
 // FormatUsageCost is the compact cost for headers and collapsed rows. It
 // marks a subtotal with "≥" and a missing price with "$?", so a partial
 // amount never looks complete and a missing price never looks free. Detail
 // views explain the mark in words.
 func FormatUsageCost(cost statuscenter.CostValue) string {
-	subtotal := !cost.Known || cost.Confidence == statuscenter.ConfidencePartial
-	// A subtotal below one cent says nothing about the full cost.
-	if subtotal && cost.USD < 0.01 {
+	if !HasUsageCost(cost) {
 		return "$?"
 	}
 	amount := "<$0.01"
@@ -178,7 +182,7 @@ func FormatUsageCost(cost statuscenter.CostValue) string {
 		amount = fmt.Sprintf("$%.2f", cost.USD)
 	}
 	switch {
-	case subtotal:
+	case !cost.Known || cost.Confidence == statuscenter.ConfidencePartial:
 		return "≥" + amount
 	case cost.USD > 0 && cost.USD < 0.01:
 		return amount

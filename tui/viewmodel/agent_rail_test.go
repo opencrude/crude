@@ -3,11 +3,16 @@ package viewmodel
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"crude/agent/provider"
+	"crude/tui/rendering"
+	"crude/tui/screens/agentrail"
 	"crude/tui/ui"
+	"crude/types/accounting"
 	"crude/workspace"
 )
 
@@ -70,6 +75,49 @@ func TestNewAgentAsksForAnAccount(t *testing.T) {
 	}
 }
 
+// The menu of a logo starts both kinds of agent on its account and tells what
+// each window of the plan has left.
+func TestAgentRailMenuTellsWhatThePlanHasLeft(t *testing.T) {
+	app := railApp(t)
+	app.Update(tea.WindowSizeMsg{Width: 150, Height: 40})
+	_ = app.View()
+	first := app.activity.agents.accounts[0]
+	usage := &usageAccount{usageIdentity: usageIdentity{id: first.ID}, supported: true}
+	app.errand.usage.accounts = []*usageAccount{usage}
+	app.showHeaderUsage(usage, accounting.PlanUsage{ReadAt: time.Now(), Windows: []accounting.PlanWindow{{Minutes: 300, UsedPercent: 18}, {Minutes: 7 * 24 * 60, UsedPercent: 57}}}, false)
+	menu := app.agentRailMenu(0)
+	text := ""
+	for _, section := range menu.Sections {
+		for _, item := range section.Items {
+			text += item.Label + "|" + item.Detail + "\n"
+		}
+	}
+	for _, want := range []string{"New agent|\n", "New incognito agent|", "5-hour|82% left", "Weekly|43% left", "Account settings|", "Manage accounts|", "Hide this bar|"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in\n%s", want, text)
+		}
+	}
+}
+
+// Windows Terminal keeps a blank strip at its right side. The logos and the
+// footer then end one column nearer to it, on one line.
+func TestTerminalGutterMovesTheRightEdge(t *testing.T) {
+	ends := func(gutter int) (logo, footer int) {
+		app := railApp(t)
+		app.Theme.Spacing.Gutter = gutter
+		app.Update(tea.WindowSizeMsg{Width: 150, Height: 40})
+		_ = app.View()
+		lines := strings.Split(ansi.Strip(app.View().RenderContent()), "\n")
+		end := func(y int) int { return rendering.VisibleWidth(strings.TrimRight(lines[y], " ")) }
+		rail, _ := app.screenRectOf(agentrail.ScreenID)
+		return end(rail.Y), end(len(lines) - 1)
+	}
+	logo, footer := ends(0)
+	if moved, below := ends(1); moved != logo+1 || below != footer+1 {
+		t.Fatalf("logo %d to %d, footer %d to %d", logo, moved, footer, below)
+	}
+}
+
 // The menu beside + starts everything that a tab can hold.
 func TestNewTabMenuStartsEveryKindOfTab(t *testing.T) {
 	app := railApp(t)
@@ -78,6 +126,40 @@ func TestNewTabMenuStartsEveryKindOfTab(t *testing.T) {
 		if !strings.Contains(labels, want) {
 			t.Errorf("no %q in %s", want, labels)
 		}
+	}
+}
+
+// The search of the menu beside + also finds an open tab, and takes the words to
+// the file names. The menu at rest shows neither.
+func TestNewTabMenuSearchFindsOpenTabsAndFiles(t *testing.T) {
+	app := railApp(t)
+	app.registerOverlayHandlers()
+	app.Update(tea.WindowSizeMsg{Width: 150, Height: 40})
+	openEditorTabs(t, app, "alpha.go", "beta.go")
+	runAppCommand(t, app, app.openMenuFor(ui.Rect{X: 100, Y: 3, W: 1, H: 1}, app.newTabMenu(app.Win.ActiveGroup())))
+	_ = app.View()
+	shown := func() string {
+		_, _, frame := app.contextMenuLevel(0)
+		var rows []string
+		for _, row := range ui.ContextMenuList(frame).Items() {
+			rows = append(rows, row.Label)
+		}
+		return strings.Join(rows, "|")
+	}
+	if rows := shown(); strings.Contains(rows, "alpha.go") || strings.Contains(rows, "file names") {
+		t.Fatalf("the menu at rest shows what only a search needs: %s", rows)
+	}
+	for _, r := range "alph" {
+		_, cmd := app.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+		runAppCommand(t, app, cmd)
+	}
+	if rows := shown(); !strings.Contains(rows, "Open tabs|alpha.go") || strings.Contains(rows, "beta.go") || !strings.Contains(rows, "Find in the file names") {
+		t.Fatalf("the search shows %s", rows)
+	}
+	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	runAppCommand(t, app, cmd)
+	if tab := app.Win.ActiveTab(); tab == nil || !strings.Contains(tab.Title, "alpha.go") {
+		t.Fatalf("Enter opened %+v", tab)
 	}
 }
 

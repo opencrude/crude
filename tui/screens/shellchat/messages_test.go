@@ -102,14 +102,14 @@ func TestUserAndAgentHeadersPaintSubtleThemeRulesAcrossViewport(t *testing.T) {
 				y := 0
 				for _, row := range rows {
 					for i, line := range row.Lines {
-						if i < len(row.Native) && row.Native[i].HeaderRule {
+						if i < len(row.Native) && strings.Contains(line, "─") {
 							if strings.Contains(line, "first") || strings.Contains(line, "second") {
 								t.Fatalf("body was marked as a header: %q", line)
 							}
 							for _, x := range []int{width - 2, width - 1} {
 								cell := buf.Get(x, y)
-								if cell.Char != '─' || cell.FG != tokens.Color(ui.ColorBorder) {
-									t.Fatalf("header edge (%d,%d) = %+v; want themed rule", x, y, cell)
+								if cell.Char != ' ' {
+									t.Fatalf("header edge (%d,%d) = %+v; the rule ends with the text", x, y, cell)
 								}
 							}
 							if c := buf.Get(1, y).Char; c != ' ' {

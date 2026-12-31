@@ -183,7 +183,7 @@ func (m *App) editorGitMenu(ed *editor.Editor, token string, line int) *ui.Conte
 	if !m.editorHasGit(ed) && !hasSelection {
 		return nil
 	}
-	menu := &ui.ContextMenuState{Title: "Git", CheckRight: true}
+	menu := &ui.ContextMenuState{Title: "Git"}
 	add := func(items ...ui.ContextMenuItem) {
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: items})
 	}
@@ -208,7 +208,7 @@ func (m *App) editorGitMenu(ed *editor.Editor, token string, line int) *ui.Conte
 		}}),
 		m.editorGitItem(ed, token, "Compare with revision…", m.chooseGitFileRevision),
 		m.editorGitItem(ed, token, "Compare with branch or tag…", m.chooseGitFileRef),
-		m.withMenuIcon(ui.PersonIcon, ui.ContextMenuItem{Label: "Annotate with blame", Checked: ed.BlameShown(), Action: m.editorMenuCommand(ed, token, "edit.blame")}),
+		m.withMenuIcon(ui.BranchIcon, ui.ContextMenuItem{Label: "Annotate with blame", Checked: ed.BlameShown(), Action: m.editorMenuCommand(ed, token, "edit.blame")}),
 		m.withMenuIcon(ui.HistoryIcon, m.editorGitItem(ed, token, "File history", m.editorFileHistory)),
 	}
 	if hasSelection {

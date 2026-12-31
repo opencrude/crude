@@ -589,11 +589,17 @@ func (s *Surface) paintStatusRow(buf *surface.CellBuffer, x, y, width int, item 
 		}
 		return
 	}
+	entry := s.items[payload.ItemID]
 	attr := cell.Attrs(0)
-	if state == ui.StateFocused || state == ui.StateSelected {
+	if entry.NotificationID != "" {
+		// Reading a notice, not moving the cursor, changes its weight.
+		fg = tokens.Color(ui.ColorFg)
+		if entry.NotificationUnread {
+			attr = cell.AttrBold
+		}
+	} else if state == ui.StateFocused || state == ui.StateSelected {
 		attr = cell.AttrBold
 	}
-	entry := s.items[payload.ItemID]
 	layout := s.headlineLayout(entry, width)
 	buf.WriteString(x, y, rendering.TruncateVisual(layout.prefix, width, ""), fg, bg, attr)
 	if layout.chevronW > 0 {

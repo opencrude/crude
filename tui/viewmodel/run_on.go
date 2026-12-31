@@ -72,6 +72,5 @@ func (m *App) openRunOnMenu() tea.Cmd {
 			Action: func() { hosted.ChooseRunOn(option.ID) }})
 	}
 	menu := ui.QuickMenu("Run Crude on", items...)
-	menu.CheckRight = m.phoneChrome()
 	return m.openContextMenuPlaced(menu, func(w, h int) (int, int) { return max(0, (m.width-w)/2), max(0, (m.height-h)/3) })
 }

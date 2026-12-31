@@ -18,7 +18,7 @@ func DiagnosticGlyph(severity int, nerd bool) string {
 		case insight.DiagInfo:
 			return InfoIcon.Nerd
 		default:
-			return "\uea61"
+			return LightbulbIcon.Nerd
 		}
 	}
 	switch severity {
