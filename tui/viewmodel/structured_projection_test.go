@@ -175,7 +175,7 @@ func TestStructuredFamilyParallelLeavesSharePresentation(t *testing.T) {
 			rrows, _, _ := resumed.ExportMessageRows(200)
 			assertSameRows(t, "batch compact", rows[0], rrows[0])
 			text := strings.Join(rows[0].Lines, "\n")
-			if !strings.Contains(text, "▸") || strings.Contains(text, `{"`) {
+			if !strings.Contains(text, ui.DisclosureGlyph(r.Tokens(), false)) || strings.Contains(text, `{"`) {
 				t.Fatalf("batch lost compact semantic title/disclosure: %s", text)
 			}
 			r.ToggleDisclosure("batch:0")
@@ -228,7 +228,7 @@ func TestStructuredFamilyPaintClickAndCopyJourney(t *testing.T) {
 			}
 			mount()
 			painted := bufferPlain(screen.PaintTestBuffer(width, h))
-			if !strings.Contains(painted, "▸") {
+			if !strings.Contains(painted, ui.DisclosureGlyph(renderer.Tokens(), false)) {
 				t.Fatalf("compact result has no painted disclosure: %s", painted)
 			}
 			ctx := ui.EventContext{LocalX: th.Spacing.PadLR + 3, LocalY: rows[0].ToggleLine}

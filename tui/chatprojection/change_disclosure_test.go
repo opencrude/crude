@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"crude/tui/ui"
 	"crude/types/conversation"
 )
 
@@ -28,7 +29,7 @@ func TestChangesOpenByDefaultLiveAndHydrated(t *testing.T) {
 				if plain != strings.Join(coldRows[0].Lines, "\n") {
 					t.Fatal("live and hydrated changes have different defaults")
 				}
-				if !strings.Contains(plain, "visible_marker()") || !strings.Contains(plain, "▾") {
+				if !strings.Contains(plain, "visible_marker()") || !strings.Contains(plain, ui.DisclosureGlyph(live.Tokens(), true)) {
 					t.Fatalf("change starts closed:\n%s", plain)
 				}
 				if (name == "update_plan" || name == "get_plan") && !strings.Contains(plain, "last_step_marker") {
@@ -47,7 +48,7 @@ func TestChangesOpenByDefaultLiveAndHydrated(t *testing.T) {
 				live.SyncMessages([]conversation.ChatMessage{msg}, 3, 0)
 				closed, _, _ := live.ExportMessageRows(width)
 				plain = strings.Join(closed[0].Lines, "\n")
-				if strings.Contains(plain, "visible_marker()") || !strings.Contains(plain, "▸") {
+				if strings.Contains(plain, "visible_marker()") || !strings.Contains(plain, ui.DisclosureGlyph(live.Tokens(), false)) {
 					t.Fatalf("explicit collapse did not survive synchronization:\n%s", plain)
 				}
 				live.ToggleDisclosure(msg.InternalID)

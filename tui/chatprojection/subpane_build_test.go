@@ -58,3 +58,20 @@ func TestCompactToolRowsFollowMembershipAndPlanDisclosure(t *testing.T) {
 		t.Fatal("settled phase or restored plan body missing after reordering")
 	}
 }
+
+func TestCompactToolDisclosureRepaintsOnFontChange(t *testing.T) {
+	th := theme.DefaultDark()
+	r := NewRenderer(th)
+	msg := conversation.ChatMessage{InternalID: "file", Role: conversation.RoleTool, ToolName: "read_file", ToolArgs: "notes.txt", Content: "One line", ToolStatus: conversation.ToolStatusSuccess, ToolPreviewPhase: conversation.ToolPreviewDone}
+	r.SyncMessages([]conversation.ChatMessage{msg}, 1, 1)
+	for _, nerd := range []bool{false, true, false} {
+		th.Tree.Config.UseNerdFont = new(nerd)
+		r.SetTheme(th)
+		rows := r.CompactRows(52)
+		lines := rows.AppendVisible(nil, 0, rows.Height(), 0)
+		mark := ui.DisclosureGlyph(r.Tokens(), false)
+		if len(lines) == 0 || !strings.Contains(lines[0].PlainText(), mark) {
+			t.Fatalf("nerd=%t missing %q in compact rows: %+v", nerd, mark, lines)
+		}
+	}
+}

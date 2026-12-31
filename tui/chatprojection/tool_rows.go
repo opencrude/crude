@@ -95,11 +95,7 @@ func buildProjectToolTitleLines(msg conversation.ChatMessage, phase string, fram
 	// only when its preview leaves out text.
 	if toolSupportsDisclosure(msg.ToolName) && (msg.Content != "" || msg.ToolCommand != "" || msg.ToolInput != "") &&
 		(!isAnsweredQuestion(msg) || answeredQuestionHasMore(msg, width)) {
-		glyph := " ▸"
-		if disclosure == DisclosureExpanded {
-			glyph = " ▾"
-		}
-		suffix = []RowSpan{{Text: glyph, Role: ui.ColorMuted}}
+		suffix = []RowSpan{{Text: disclosureSuffix(labels.Tokens, disclosure == DisclosureExpanded), Role: ui.ColorMuted}}
 	}
 	var lines []PaintLine
 	if disclosure != DisclosureExpanded && !toolRowFrameSensitive(msg) {

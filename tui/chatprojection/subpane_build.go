@@ -17,7 +17,11 @@ import (
 const ThoughtInterrupted = "interrupted"
 
 // BuildSubPaneHeaderLine builds the title bar ("│ ● agent-name 12s").
-func BuildSubPaneHeaderLine(header subpane.HeaderView, width, spinFrame int) SubPaneLine {
+func BuildSubPaneHeaderLine(tokens *ui.TokenSet, header subpane.HeaderView, width, spinFrame int) SubPaneLine {
+	chevron := ""
+	if header.Done {
+		chevron = disclosureSuffix(tokens, true)
+	}
 	controls := agentPaneControls(header, width)
 	width -= spansWidth(controls)
 	var spans []RowSpan
@@ -47,7 +51,7 @@ func BuildSubPaneHeaderLine(header subpane.HeaderView, width, spinFrame int) Sub
 			label += " for " + duration
 		}
 		spans = append(spans, RowSpan{Text: "● ", Role: role}, RowSpan{Text: label, Role: ui.ColorMuted})
-		spans = append(spans, RowSpan{Text: " ▾", Role: ui.ColorMuted})
+		spans = append(spans, RowSpan{Text: chevron, Role: ui.ColorMuted})
 	} else {
 		status, failed := subAgentDisplayStatus(header.Status)
 		role := ui.ColorMuted
@@ -58,13 +62,13 @@ func BuildSubPaneHeaderLine(header subpane.HeaderView, width, spinFrame int) Sub
 		if status != "" {
 			status = " — " + status
 		}
-		titleWidth := max(1, width-rendering.VisibleWidth("│ "+marker)-rendering.VisibleWidth(status+" ▾"))
+		titleWidth := max(1, width-rendering.VisibleWidth("│ "+marker)-rendering.VisibleWidth(status+chevron))
 		title := rendering.TruncateMiddleVisual(header.Title, titleWidth, "…")
 		spans = append(spans, RowSpan{Text: marker, Role: role}, RowSpan{Text: title, Role: ui.ColorMuted})
 		if status != "" {
 			spans = append(spans, RowSpan{Text: status, Role: role})
 		}
-		spans = append(spans, RowSpan{Text: " ▾", Role: ui.ColorMuted})
+		spans = append(spans, RowSpan{Text: chevron, Role: ui.ColorMuted})
 	}
 
 	if !header.Done {
@@ -112,7 +116,8 @@ func spansWidth(spans []RowSpan) int {
 }
 
 // BuildSubPaneSummaryLine builds the collapsed summary ("│ ● agent for 5.0s").
-func BuildSubPaneSummaryLine(view subpane.View, width int) SubPaneLine {
+func BuildSubPaneSummaryLine(tokens *ui.TokenSet, view subpane.View, width int) SubPaneLine {
+	chevron := disclosureSuffix(tokens, false)
 	controls := agentPaneControls(view.Header, width)
 	width -= spansWidth(controls)
 	summary := ""
@@ -131,7 +136,7 @@ func BuildSubPaneSummaryLine(view subpane.View, width int) SubPaneLine {
 			statusRole, marker = ui.ColorError, "× "
 		}
 	}
-	summaryWidth := max(1, width-rendering.VisibleWidth("│ "+marker)-rendering.VisibleWidth(status+" ▸"))
+	summaryWidth := max(1, width-rendering.VisibleWidth("│ "+marker)-rendering.VisibleWidth(status+chevron))
 	summary = rendering.TruncateMiddleVisual(summary, summaryWidth, "…")
 	spans := []RowSpan{
 		{Text: "│ ", Role: ui.ColorBorder},
@@ -141,7 +146,7 @@ func BuildSubPaneSummaryLine(view subpane.View, width int) SubPaneLine {
 	if status != "" {
 		spans = append(spans, RowSpan{Text: status, Role: statusRole})
 	}
-	spans = append(spans, RowSpan{Text: " ▸", Role: ui.ColorMuted})
+	spans = append(spans, RowSpan{Text: chevron, Role: ui.ColorMuted})
 	pl := padPaintLine(PaintLine{Spans: spans}, width)
 	pl.Spans = append(pl.Spans, controls...)
 	return NativeLine(pl)

@@ -18,7 +18,7 @@ func TestCompactNativeRowPaintGutterAlignment(t *testing.T) {
 	screen := shellchat.New(th)
 	tokens := ui.NewTokenSet(th)
 
-	header := chatprojection.BuildSubPaneHeaderLine(subpane.HeaderView{
+	header := chatprojection.BuildSubPaneHeaderLine(tokens, subpane.HeaderView{
 		Type:    subpane.PaneAgent,
 		Title:   "agent",
 		Elapsed: 2 * time.Second,

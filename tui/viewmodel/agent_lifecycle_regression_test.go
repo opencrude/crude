@@ -304,8 +304,8 @@ func TestFailedSubAgentParentRowAndReviewPaneRemainAuditable(t *testing.T) {
 		t.Fatalf("failed child pane = %+v", pane)
 	}
 	view := pane.View()
-	if view.Summary == nil || !strings.Contains(chatprojection.BuildSubPaneSummaryLine(view, 80).PlainText(), "× Lily") ||
-		!strings.Contains(chatprojection.BuildSubPaneSummaryLine(view, 80).PlainText(), " — failed") {
+	summary := chatprojection.BuildSubPaneSummaryLine(ui.NewTokenSet(app.Theme), view, 80).PlainText()
+	if view.Summary == nil || !strings.Contains(summary, "× Lily") || !strings.Contains(summary, " — failed") {
 		t.Fatalf("failed child summary hidden: %+v", view)
 	}
 }

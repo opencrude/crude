@@ -104,6 +104,7 @@ func TestActivityStripPacksThenRotatesPlanFactsInOrder(t *testing.T) {
 
 func TestActivityStripNeverAppliesSummaryTreatmentToRawOrUnknown(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	tokens := ui.NewTokenSet(th)
 	for _, kind := range []reasoning.Kind{reasoning.Raw, reasoning.Unknown, reasoning.Encrypted} {
 		var strip ActivityStrip
@@ -502,5 +503,28 @@ func TestActivityStripShowsPendingModelChangeAndItsHandoff(t *testing.T) {
 	strip.Update(view, 100, th, tokens)
 	if got := strip.Line(0).PlainText(); got != "Preparing context with Errand" {
 		t.Fatalf("handoff strip = %q", got)
+	}
+}
+
+func TestThinkingDisclosureUsesCurrentFontAndSpace(t *testing.T) {
+	th := theme.DefaultDark()
+	tokens := ui.NewTokenSet(th)
+	var strip ActivityStrip
+	view := statuscenter.AgentActivityView{Active: true, ThinkingID: "draft", Thinking: "Latest paragraph", ThinkingDisplay: reasoning.Display{Kind: reasoning.Provisional}, Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentThinking}}
+	for _, open := range []bool{false, true} {
+		view.ThinkingExpanded = open
+		for _, nerd := range []bool{false, true, false} {
+			th.Tree.Config.UseNerdFont = new(nerd)
+			tokens.Rebuild(th)
+			strip.Update(view, 60, th, tokens)
+			mark := ui.DisclosureGlyph(tokens, open)
+			want := "Thinking " + mark
+			if !open {
+				want += ui.IconSpace(mark) + "· Latest paragraph"
+			}
+			if line := strip.Line(200).PlainText(); line != want {
+				t.Errorf("nerd=%t open=%t got %q want %q", nerd, open, line, want)
+			}
+		}
 	}
 }

@@ -170,13 +170,18 @@ func TestExpandedThoughtOpensAsBoundedPane(t *testing.T) {
 	const maxFrames = 2000
 	started := time.Now()
 	var frames []time.Duration
-	for frame := 0; frame < maxFrames && app.subPaneProjections.AnyMaterializing(); frame++ {
+	for range maxFrames {
+		// A worker publishes rows. The next paint adopts them. The cadence
+		// hint expires while a slow worker runs, so check it only after that paint.
+		asyncIOStateFor(app).detachedCommands.Wait()
 		began := time.Now()
 		app.paintShellFrame()
 		frames = append(frames, time.Since(began))
-		asyncIOStateFor(app).detachedCommands.Wait()
 		if !raceDetector && time.Since(started) > maxFrames*interactiveFrameInterval {
 			t.Fatal("the pane did not finish within the interactive frame budget")
+		}
+		if !app.subPaneProjections.AnyMaterializing() {
+			break
 		}
 	}
 	if app.subPaneProjections.AnyMaterializing() {
@@ -188,7 +193,7 @@ func TestExpandedThoughtOpensAsBoundedPane(t *testing.T) {
 		}
 	}
 	painted := ansiFreePlain(app)
-	if !strings.Contains(painted, "Thought for 2m 31s ▾") {
+	if !strings.Contains(painted, "Thought for 2m 31s "+ui.DisclosureGlyph(app.activeMessageList().Tokens(), true)) {
 		t.Fatalf("the done pane has no header:\n%s", painted)
 	}
 	if rows, bars := paneScrollbarRows(app, paneID); rows == 0 || bars != rows {

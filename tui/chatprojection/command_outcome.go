@@ -61,11 +61,7 @@ func renderCommandOutcome(msg conversation.ChatMessage, ctx renderContext) messa
 	title, status := commandOutcomeTitle(msg)
 	info := msg.Collaboration.Command
 	header := paintToolTitle(title, status, false, true, ctx.spinFrame, "")
-	glyph := " ▸"
-	if ctx.disclosure == DisclosureExpanded {
-		glyph = " ▾"
-	}
-	suffix := []RowSpan{{Text: glyph, Role: ui.ColorMuted}}
+	suffix := []RowSpan{{Text: disclosureSuffix(ctx.tokens, ctx.disclosure == DisclosureExpanded), Role: ui.ColorMuted}}
 	var out messageLines
 	lines := wrapCompactToolTitle(header, ctx.innerW, suffix)
 	if ctx.disclosure == DisclosureExpanded {

@@ -231,12 +231,13 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 		if source.ThinkingDisplay.Kind == reasoning.Provisional {
 			label = "Thinking"
 		}
-		line := PaintLine{Spans: []RowSpan{{Text: label + " ▾", Role: ui.ColorActivityText}}}
+		mark := ui.DisclosureGlyph(tokens, source.ThinkingExpanded)
+		line := PaintLine{Spans: []RowSpan{{Text: label + " " + mark, Role: ui.ColorActivityText}}}
 		if !source.ThinkingExpanded {
 			if s.md == nil {
 				s.md = rendering.MakeProjectMarkdown(max(20, width), th, ui.FileLabels{Paths: s.paths, Tokens: tokens}.LinkLabel)
 			}
-			line.Spans[0].Text = label + " ▸ · "
+			line.Spans[0].Text += ui.IconSpace(mark) + "· "
 			preview := ThinkingPreviewLine(source.Thinking, source.ThinkingDisplay, s.md, tokens)
 			for _, span := range preview.Spans {
 				span.Role = ui.ColorActivityText // Keep Markdown emphasis with the strip's supporting ink.

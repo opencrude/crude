@@ -116,7 +116,7 @@ func TestBriefWorkIsOneLineThatOpens(t *testing.T) {
 		reply("a2", "The tests run now."))
 
 	c.shows([]string{"Fix the server", "I look at the server.", "The tests run now.",
-		"Edited server.go +16 -4 · Ran 2 commands · Read 2 files · 1 failed ▸"},
+		"Edited server.go +16 -4 · Ran 2 commands · Read 2 files · 1 failed " + ui.DisclosureGlyph(c.r.Tokens(), false)},
 		[]string{"new e1", "go vet", "routes.go", "package main", "Crude model-a"})
 
 	c.r.ToggleDisclosure("activity:r1")
@@ -162,7 +162,7 @@ func TestBriefFinishedTurnFolds(t *testing.T) {
 	c.shows([]string{"I look at the server.", "I change it.", "The server works."}, []string{"Worked for"})
 
 	c.r.SetWorking(false)
-	c.shows([]string{"Fix the server", "Worked for 1m 00s · Edited server.go +12 -3 · Ran go test ./... · Read server.go ▸", "The server works."},
+	c.shows([]string{"Fix the server", "Worked for 1m 00s · Edited server.go +12 -3 · Ran go test ./... · Read server.go " + ui.DisclosureGlyph(c.r.Tokens(), false), "The server works."},
 		[]string{"I look at the server.", "I change it."})
 	if got, want := c.rowIDs(), []string{"u1", "turn:a3", "a3"}; !slices.Equal(got, want) {
 		t.Fatalf("rows %v, want %v", got, want)
@@ -315,9 +315,9 @@ func TestBriefPeerMessageOpens(t *testing.T) {
 		Collaboration: &provider.CollaborationAttribution{Kind: "report_published", SenderID: "n1", SenderName: "Nova"}}
 	c.r.SetWorking(true)
 	c.add(user("u", "Audit it"), report)
-	c.shows([]string{"Report from Nova ▸"}, []string{"The parser is safe."})
+	c.shows([]string{"Report from Nova " + ui.DisclosureGlyph(c.r.Tokens(), false)}, []string{"The parser is safe."})
 	c.r.ToggleDisclosure("p")
-	c.shows([]string{"Report from Nova ▾", "The parser is safe."}, nil)
+	c.shows([]string{"Report from Nova " + ui.DisclosureGlyph(c.r.Tokens(), true), "The parser is safe."}, nil)
 }
 
 // A search reaches folded text: it opens the messages that match and no

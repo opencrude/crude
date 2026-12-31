@@ -507,7 +507,7 @@ func renderThinkingMessage(msg conversation.ChatMessage, ctx renderContext) mess
 	header := PaintLine{Spans: []RowSpan{
 		{Text: "│ ", Role: ui.ColorBorder},
 		{Text: "● ", Role: role},
-		{Text: label + " ▸", Role: ui.ColorMuted},
+		{Text: label + disclosureSuffix(ctx.tokens, false), Role: ui.ColorMuted},
 	}}
 	return messageLines{lines: []string{header.PlainText()}, native: []PaintLine{header}, titleRows: 1}
 }
@@ -837,11 +837,7 @@ func renderCompactionMessage(msg conversation.ChatMessage, ctx renderContext) me
 	header := paintToolTitle(title, status, active, !active, ctx.spinFrame, "")
 	var suffix []RowSpan
 	if !active && (msg.Content != "" || msg.LifecycleBeforeTokens > 0) {
-		glyph := " ▸"
-		if ctx.disclosure == DisclosureExpanded {
-			glyph = " ▾"
-		}
-		suffix = []RowSpan{{Text: glyph, Role: ui.ColorMuted}}
+		suffix = []RowSpan{{Text: disclosureSuffix(ctx.tokens, ctx.disclosure == DisclosureExpanded), Role: ui.ColorMuted}}
 	}
 	var lines []PaintLine
 	if active || ctx.disclosure == DisclosureExpanded {

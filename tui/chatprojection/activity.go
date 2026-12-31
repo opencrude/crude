@@ -1011,10 +1011,7 @@ func (r *Renderer) renderActivity(item *renderItem, group *activityGroup, width 
 	if group.active {
 		marker = ui.ActivityDot(r.spinFrame) + " "
 	}
-	chevron := " ▸"
-	if r.expanded[group.id] {
-		chevron = " ▾"
-	}
+	chevron := disclosureSuffix(r.Tokens(), r.expanded[group.id])
 	lines := []string{""}
 	native := []PaintLine{buildPlainBodyLine("")}
 	for i, text := range rendering.WordWrap(label+chevron, max(1, innerW-4)) {

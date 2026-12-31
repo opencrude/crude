@@ -80,7 +80,7 @@ func TestRenderDeclaredFrameDependenciesAnimateWithoutStaticInvalidation(t *test
 	r.SetSpinFrame(0)
 	r.SyncMessages(messages, 1, 0)
 	r.SetSubPaneContentFn(func(_ string, width, _ int, frame int, _ bool) []SubPaneLine {
-		return []SubPaneLine{BuildSubPaneHeaderLine(subpane.HeaderView{Type: subpane.PaneThinking, Title: "Thinking"}, width, frame)}
+		return []SubPaneLine{BuildSubPaneHeaderLine(r.Tokens(), subpane.HeaderView{Type: subpane.PaneThinking, Title: "Thinking"}, width, frame)}
 	})
 	r.PresentThinkingPane("thinking", "live-thought")
 	first := r.ExportMessageRowsSnapshot(76)

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"crude/tui/tools"
+	"crude/tui/ui"
 	"crude/types/conversation"
 )
 
@@ -12,6 +13,12 @@ import (
 // chat blocks. Disclosure is TUI-owned presentation state: it never persists
 // and never reaches workspace, and hydration always starts from the same
 // deterministic defaults so live and resumed sessions render the same shape.
+
+// disclosureSuffix ends a transcript title. The gap belongs to the suffix
+// so clipping and wrapping reserve the same space that the row paints.
+func disclosureSuffix(tokens *ui.TokenSet, open bool) string {
+	return " " + ui.DisclosureGlyph(tokens, open)
+}
 
 // DisclosureState is the resolved presentation mode for one message.
 type DisclosureState uint8

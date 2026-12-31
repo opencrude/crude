@@ -82,7 +82,7 @@ func TestAgentRailMenuTellsWhatThePlanHasLeft(t *testing.T) {
 	app.Update(tea.WindowSizeMsg{Width: 150, Height: 40})
 	_ = app.View()
 	first := app.activity.agents.accounts[0]
-	usage := &usageAccount{usageIdentity: usageIdentity{id: first.ID}, supported: true}
+	usage := &usageAccount{id: first.ID, supported: true}
 	app.errand.usage.accounts = []*usageAccount{usage}
 	app.showHeaderUsage(usage, accounting.PlanUsage{ReadAt: time.Now(), Windows: []accounting.PlanWindow{{Minutes: 300, UsedPercent: 18}, {Minutes: 7 * 24 * 60, UsedPercent: 57}}}, false)
 	menu := app.agentRailMenu(0)

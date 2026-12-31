@@ -247,7 +247,7 @@ func TestRenderedPlanEveryLineToggles(t *testing.T) {
 		}
 		r.ToggleDisclosure("plan")
 		closed, _, _ := r.ExportMessageRows(width)
-		if len(closed[0].Lines) != 2 || !strings.Contains(strings.Join(closed[0].Lines, "\n"), "▸") {
+		if len(closed[0].Lines) != 2 || !strings.Contains(strings.Join(closed[0].Lines, "\n"), ui.DisclosureGlyph(r.Tokens(), false)) {
 			t.Fatalf("explicitly collapsed plan did not become a compact title: %q", closed[0].Lines)
 		}
 		r.ToggleDisclosure("plan")

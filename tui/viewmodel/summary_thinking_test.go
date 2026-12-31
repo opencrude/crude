@@ -11,6 +11,7 @@ import (
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/tui/chatprojection"
+	"crude/tui/ui"
 	"crude/types/conversation"
 	"crude/types/reasoning"
 	"crude/workspace"
@@ -48,7 +49,7 @@ func TestSummaryThinkingStaysCompactAndPreservesFullTrainOnResume(t *testing.T) 
 			if !strings.Contains(compact, "Revised approach") || strings.Contains(compact, "First approach") || strings.Contains(compact, "**") || strings.Contains(compact, "`") {
 				t.Fatalf("compact markdown=%q", compact)
 			}
-			if kind == reasoning.Provisional && !strings.Contains(compact, "Thinking ▸ ·") {
+			if kind == reasoning.Provisional && !strings.Contains(compact, "Thinking "+ui.IconText(ui.DisclosureGlyph(renderer.Tokens(), false), "·")) {
 				t.Fatal("first request was falsely labelled a confirmed summary")
 			}
 			id := state.Messages.Messages()[0].InternalID
@@ -130,7 +131,7 @@ func TestThinkingStripClickOpensAndClosesHiddenLiveTrace(t *testing.T) {
 		t.Fatalf("collapsed live thought left a stray node: %+v", rows)
 	}
 	x, y := app.chat.rect.X+app.Theme.Spacing.PadLR+5, app.chat.rect.Y+app.chat.rect.H-1
-	if line := shellBufferRow(app, y); !strings.Contains(line, "Thinking ▸ · Checking second") {
+	if line := shellBufferRow(app, y); !strings.Contains(line, "Thinking "+ui.IconText(ui.DisclosureGlyph(renderer.Tokens(), false), "· Checking second")) {
 		t.Fatalf("strip did not own the compact thought: %q", line)
 	}
 	_, _ = app.dispatchMouseClick(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
@@ -139,7 +140,7 @@ func TestThinkingStripClickOpensAndClosesHiddenLiveTrace(t *testing.T) {
 	if !renderer.DisclosureExpanded(id) || len(rows) != 1 || !strings.Contains(strings.Join(rows[0].Lines, "\n"), "Inspecting first") {
 		t.Fatalf("strip click did not expose full train: %+v", rows)
 	}
-	if line := shellBufferRow(app, y); !strings.Contains(line, "Thinking ▾") || strings.Contains(line, "Checking second") {
+	if line := shellBufferRow(app, y); !strings.Contains(line, "Thinking "+ui.DisclosureGlyph(renderer.Tokens(), true)) || strings.Contains(line, "Checking second") {
 		t.Fatalf("strip did not acknowledge disclosure: %q", line)
 	}
 	_, _ = app.dispatchMouseClick(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})

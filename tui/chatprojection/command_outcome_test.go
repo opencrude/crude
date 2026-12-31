@@ -33,7 +33,9 @@ func TestCommandOutcomesStayCompactStaticAndHydrateIdentically(t *testing.T) {
 						EventID: "event", SenderName: "Background command settings-repro-build", Kind: "command_outcome", Command: info,
 					}}
 				newRenderer := func() *Renderer {
-					r := NewRenderer(theme.DefaultDark())
+					th := theme.DefaultDark()
+					th.Tree.Config.UseNerdFont = new(width == 160)
+					r := NewRenderer(th)
 					r.SetSize(width, 30)
 					r.SetChatAreaBounds(0, 20)
 					return r
@@ -58,6 +60,9 @@ func TestCommandOutcomesStayCompactStaticAndHydrateIdentically(t *testing.T) {
 						t.Fatal("live/hydrated outcome or disclosure differs")
 					}
 					text := strings.Join(rows[0].Lines, "\n")
+					if !strings.Contains(text, ui.DisclosureGlyph(live.Tokens(), expanded)) {
+						t.Fatalf("outcome missing its disclosure: %q", text)
+					}
 					if !expanded && (len(rows[0].Native) != 2 || strings.Contains(text, "read_async_output") || strings.Contains(text, " → ")) {
 						t.Fatalf("runtime evidence still paints as an oversized peer card: %s", text)
 					}

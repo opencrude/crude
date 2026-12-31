@@ -44,13 +44,14 @@ func TestNativeSelectionReadablePreservesGraphemesAndReadableSyntax(t *testing.T
 }
 
 func TestBuildSubPaneHeaderThinkingNative(t *testing.T) {
+	tokens := ui.NewTokenSet(theme.DefaultDark())
 	header := subpane.HeaderView{
 		Type:    subpane.PaneThinking,
 		Title:   "Thinking",
 		Done:    false,
 		Elapsed: 3 * time.Second,
 	}
-	line := chatprojection.BuildSubPaneHeaderLine(header, 30, 2)
+	line := chatprojection.BuildSubPaneHeaderLine(tokens, header, 30, 2)
 	if line.Native == nil {
 		t.Fatal("expected native header line")
 	}
@@ -63,6 +64,9 @@ func TestBuildSubPaneHeaderThinkingNative(t *testing.T) {
 }
 
 func TestSubAgentReviewPaneShowsTerminalFailureInCollapsedAndExpandedForms(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	tokens := ui.NewTokenSet(th)
 	for _, tc := range []struct{ status, label, marker string }{
 		{"failed_error", "failed", "×"},
 		{"failed_timeout", "timed out", "×"},
@@ -74,11 +78,14 @@ func TestSubAgentReviewPaneShowsTerminalFailureInCollapsedAndExpandedForms(t *te
 			sp.Status = tc.status
 			sp.Collapse()
 			view := sp.View()
-			for _, line := range []chatprojection.SubPaneLine{
-				chatprojection.BuildSubPaneSummaryLine(view, 75),
-				chatprojection.BuildSubPaneHeaderLine(view.Header, 75, 0),
+			for i, line := range []chatprojection.SubPaneLine{
+				chatprojection.BuildSubPaneSummaryLine(tokens, view, 75),
+				chatprojection.BuildSubPaneHeaderLine(tokens, view.Header, 75, 0),
 			} {
 				text := line.PlainText()
+				if !strings.Contains(text, ui.DisclosureGlyph(tokens, i == 1)) || line.Native.VisibleWidth() != 75 {
+					t.Errorf("pane disclosure or width: %q", text)
+				}
 				if !strings.Contains(text, tc.label) || !strings.Contains(text, tc.marker) || strings.Contains(text, "failed_timeout") {
 					t.Fatalf("child review status = %q", text)
 				}

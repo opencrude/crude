@@ -10,12 +10,14 @@ import (
 )
 
 func TestStructuredResultsStayClosedAndFullDisclosureRetainsLongUnicodeText(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	body := strings.Repeat("Retained evidence 👩‍💻 中文 é with complete findings. ", 40) + "final-evidence-token"
 	msg := conversation.ChatMessage{Role: conversation.RoleTool, ToolName: "recall_memory", ToolStatus: "success", ToolPreviewPhase: "done",
 		Content: `{"results":[{"id":"m1","revision":7,"title":"Evidence","content":"` + body + `"}]}`}
 	for _, width := range []int{12, 32, 80, 160} {
-		compact := renderToolMessageLines(msg, theme.DefaultDark(), width, width, 0, 24, "done", DisclosureCollapsed)
-		full := renderToolMessageLines(msg, theme.DefaultDark(), width, width, 0, 24, "done", DisclosureExpanded)
+		compact := renderToolMessageLines(msg, th, width, width, 0, 24, "done", DisclosureCollapsed)
+		full := renderToolMessageLines(msg, th, width, width, 0, 24, "done", DisclosureExpanded)
 		text := strings.Join(compact.lines, "\n")
 		if strings.Contains(text, "Retained evidence") || strings.Contains(text, "final-evidence-token") || !strings.Contains(text, "▸") {
 			t.Fatalf("closed result exposed its body or lost disclosure at %d: %s", width, text)

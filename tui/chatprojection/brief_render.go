@@ -370,14 +370,8 @@ func paddedIcon(icon string, column int, role ui.SemanticColor) RowSpan {
 	return RowSpan{Text: icon + strings.Repeat(" ", max(1, column-rendering.VisibleWidth(icon))), Role: role}
 }
 
-const chevronClosed, chevronOpen = " ▸", " ▾"
-
 // briefLine puts spans between their icon and the chevron on one row.
-func briefLine(icon RowSpan, spans []RowSpan, open bool, width int) PaintLine {
-	chevron := chevronClosed
-	if open {
-		chevron = chevronOpen
-	}
+func briefLine(icon RowSpan, spans []RowSpan, chevron string, width int) PaintLine {
 	room := max(0, width-rendering.VisibleWidth(icon.Text)-rendering.VisibleWidth(chevron))
 	body := PaintLine{Spans: spans}
 	if body.VisibleWidth() > room {
@@ -398,8 +392,9 @@ func (r *Renderer) summaryLine(s workSummary, open bool) PaintLine {
 		icon = workIcons[s.parts[0].kind]
 	}
 	nerd := r.Tokens().NerdFont()
-	room := innerW - iconColumn(nerd) - rendering.VisibleWidth(chevronClosed)
-	return briefLine(iconSpan(icon, nerd, ui.ColorMuted), s.spans(room), open, innerW)
+	chevron := disclosureSuffix(r.Tokens(), open)
+	room := innerW - iconColumn(nerd) - rendering.VisibleWidth(chevron)
+	return briefLine(iconSpan(icon, nerd, ui.ColorMuted), s.spans(room), chevron, innerW)
 }
 
 func (r *Renderer) renderTurnFold(item *renderItem, fold *turnFold) []string {
@@ -503,8 +498,9 @@ func renderBriefWork(msg conversation.ChatMessage, ctx renderContext) messageLin
 	if kind == workEdit && !title.Failed {
 		title.Metadata, counts = "", changeCounts(msg.ToolLivedAdded, msg.ToolLivedRemoved)
 	}
-	room := ctx.innerW - iconColumn(nerd) - rendering.VisibleWidth(chevronClosed) - spansWidth(counts)
-	line := briefLine(icon, append(titleSpans(title, kind, room), counts...), open, ctx.innerW)
+	chevron := disclosureSuffix(ctx.tokens, open)
+	room := ctx.innerW - iconColumn(nerd) - rendering.VisibleWidth(chevron) - spansWidth(counts)
+	line := briefLine(icon, append(titleSpans(title, kind, room), counts...), chevron, ctx.innerW)
 	out := messageLines{lines: []string{line.PlainText()}, native: []PaintLine{line}, titleRows: 1, frameSensitive: active}
 	if !open {
 		return out

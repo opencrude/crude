@@ -512,6 +512,9 @@ func TestPaneWindowPlusOpensAnotherTabInTheWindow(t *testing.T) {
 	}
 	var labels []string
 	for _, section := range app.LastContextMenu.Sections {
+		if section.SearchOnly {
+			continue
+		}
 		for _, item := range section.Items {
 			labels = append(labels, item.Label)
 		}

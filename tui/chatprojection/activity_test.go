@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"crude/tui/theme"
+	"crude/tui/ui"
 	"crude/types/conversation"
 )
 
@@ -18,6 +19,9 @@ func newActivityRenderer() *Renderer {
 
 func TestActivityProjectionSettledExpandAndBoundaries(t *testing.T) {
 	r := newActivityRenderer()
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	r.SetTheme(th)
 	messages := []conversation.ChatMessage{
 		{InternalID: "user", Role: conversation.RoleUser, Content: "Fix it"},
 		{InternalID: "progress", Role: conversation.RoleAssistant, Content: "Inspecting the code."},
@@ -35,7 +39,7 @@ func TestActivityProjectionSettledExpandAndBoundaries(t *testing.T) {
 		t.Fatalf("activity was not one expandable item: %+v", rows)
 	}
 	plain := strings.Join(rows[2].Lines, "\n")
-	for _, want := range []string{"Thought for 2s", "Read 1 file", "Ran 1 command"} {
+	for _, want := range []string{"Thought for 2s", "Read 1 file", "Ran 1 command", ui.DisclosureGlyph(r.Tokens(), false)} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("summary missing %q: %s", want, plain)
 		}
@@ -53,7 +57,7 @@ func TestActivityProjectionSettledExpandAndBoundaries(t *testing.T) {
 	if len(rows) != 7 || rows[2].LeafToggles[2] != "think" || rows[2].LeafToggles[3] != "read" || rows[2].LeafToggles[4] != "cmd" {
 		t.Fatalf("expanded activity lost chronological calls: %+v", rows)
 	}
-	if len(rows[2].Lines) != 5 {
+	if len(rows[2].Lines) != 5 || !strings.Contains(rows[2].Lines[1], ui.DisclosureGlyph(r.Tokens(), true)) {
 		t.Fatalf("child disclosure or spacing: %+v", rows[2].Lines)
 	}
 	r.ToggleDisclosure("cmd")

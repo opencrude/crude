@@ -279,7 +279,7 @@ func TestAutomaticCompactionRowHasNoContextBoundaryRules(t *testing.T) {
 	if len(rows) != 1 || rows[0].ContextBoundary || len(rows[0].Lines) != 2 || strings.TrimSpace(rows[0].Lines[0]) != "" {
 		t.Fatalf("automatic compaction rows = %+v", rows)
 	}
-	if got := rows[0].Lines[1]; got != "│ ● Compacted context (Auto) 156K → ~10.5K ▸" {
+	if got := rows[0].Lines[1]; got != "│ ● Compacted context (Auto) 156K → ~10.5K "+ui.DisclosureGlyph(renderer.Tokens(), false) {
 		t.Fatalf("automatic compaction line = %q", got)
 	}
 	spans := rows[0].Native[1].Spans
@@ -313,7 +313,7 @@ func TestActivityDotSemanticColorsStayStableAcrossBlinkPhases(t *testing.T) {
 		if doing.Spans[1].Role != ui.ColorToolTitle {
 			t.Fatalf("tool doing dot role at frame %d = %v", frame, doing.Spans[1].Role)
 		}
-		header := BuildSubPaneHeaderLine(subpane.HeaderView{Type: subpane.PaneThinking, Title: "Thinking", Thinking: true}, 80, frame)
+		header := BuildSubPaneHeaderLine(ui.NewTokenSet(theme.DefaultDark()), subpane.HeaderView{Type: subpane.PaneThinking, Title: "Thinking", Thinking: true}, 80, frame)
 		if header.Native == nil || !strings.Contains(header.PlainText(), "Thinking") {
 			t.Fatalf("thinking pane lost its native header at frame %d", frame)
 		}

@@ -445,7 +445,7 @@ func (reg *subPaneProjectionRegistry) Render(paneID string, sp *subpane.SubPane,
 	}
 
 	if sp.Done && !expanded {
-		line := chatprojection.BuildSubPaneSummaryLine(view, width)
+		line := chatprojection.BuildSubPaneSummaryLine(p.renderer.Tokens(), view, width)
 		line.PaneInfo = chatprojection.PaneLineInfo{PaneID: paneID, LineIdx: -1}
 		return []chatprojection.SubPaneLine{line}
 	}
@@ -492,7 +492,7 @@ func (reg *subPaneProjectionRegistry) Render(paneID string, sp *subpane.SubPane,
 		}
 	}
 
-	headerLine := chatprojection.BuildSubPaneHeaderLine(view.Header, width, spinFrame)
+	headerLine := chatprojection.BuildSubPaneHeaderLine(p.renderer.Tokens(), view.Header, width, spinFrame)
 	headerLine.PaneInfo = chatprojection.PaneLineInfo{PaneID: paneID, LineIdx: -1}
 	// A long thought renders within per-frame budgets; until it is done the
 	// embedding row asks for this pane again on every frame.
@@ -547,7 +547,7 @@ func (reg *subPaneProjectionRegistry) renderAgentCompact(paneID string, sp *subp
 	}
 	p.compactToolLines = toolLines
 
-	headerLine := chatprojection.BuildSubPaneHeaderLine(view.Header, width, spinFrame)
+	headerLine := chatprojection.BuildSubPaneHeaderLine(p.renderer.Tokens(), view.Header, width, spinFrame)
 	headerLine.PaneInfo = chatprojection.PaneLineInfo{PaneID: paneID, LineIdx: -1}
 	lines := make([]chatprojection.SubPaneLine, 0, 1+len(toolLines))
 	lines = append(lines, headerLine)

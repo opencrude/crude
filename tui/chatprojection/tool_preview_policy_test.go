@@ -67,17 +67,19 @@ func TestDisclosurePolicyUsesOnlyMeaningfulFamilies(t *testing.T) {
 }
 
 func TestToolContextShowsFullCommandAndGrepPattern(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	command := "sed -i 's/very-long-old-expression/very-long-new-expression/' tui/ui/list.go"
 	cmd := conversation.ChatMessage{
 		Role: "tool", ToolName: "execute_command", ToolStatus: "success",
 		ToolPreviewPhase: "done", ToolCommand: command, Content: "(command completed with no output)",
 	}
-	ml := renderToolMessageLines(cmd, theme.DefaultDark(), 35, 40, 0, 12, "done", DisclosureCollapsed)
+	ml := renderToolMessageLines(cmd, th, 35, 40, 0, 12, "done", DisclosureCollapsed)
 	commandRows := strings.Join(ml.lines, "\n")
 	if !strings.Contains(commandRows, "very-long-old-expression") {
 		t.Fatalf("collapsed command hid operand: %#v", ml.lines)
 	}
-	ml = renderToolMessageLines(cmd, theme.DefaultDark(), 35, 40, 0, 12, "done", DisclosureExpanded)
+	ml = renderToolMessageLines(cmd, th, 35, 40, 0, 12, "done", DisclosureExpanded)
 	commandRows = strings.Join(ml.lines, "\n")
 	// Word wrapping may break an unspaced shell operand at the band edge;
 	// joining the command-only rows restores the exact command bytes.
@@ -97,7 +99,7 @@ func TestToolContextShowsFullCommandAndGrepPattern(t *testing.T) {
 		Role: "tool", ToolName: "grep_files", ToolStatus: "success", ToolPreviewPhase: "done",
 		ToolInput: "func (f *FilterField) type FilterField", ToolScope: "tui/ui", Content: "1 match\ntui/ui/filter.go:1: match",
 	}
-	ml = renderToolMessageLines(grep, theme.DefaultDark(), 35, 40, 0, 12, "done", DisclosureExpanded)
+	ml = renderToolMessageLines(grep, th, 35, 40, 0, 12, "done", DisclosureExpanded)
 	plain := strings.Join(ml.lines, "\n")
 	if !strings.Contains(plain, "func (f *FilterField)") || !strings.Contains(plain, "type ") || !strings.Contains(plain, "in tui/ui") {
 		t.Fatalf("grep context missing:\n%s", plain)

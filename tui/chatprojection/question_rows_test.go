@@ -81,7 +81,7 @@ func TestAnsweredQuestionIsOpenSeparateAndHasOpenableChips(t *testing.T) {
 	}
 
 	// Everything fits: the row offers nothing to open.
-	if strings.ContainsAny(question.Lines[1], "▸▾") || strings.Contains(text, "Expand for full text") {
+	if strings.ContainsAny(question.Lines[1], ui.DisclosureGlyph(r.Tokens(), false)+ui.DisclosureGlyph(r.Tokens(), true)) || strings.Contains(text, "Expand for full text") {
 		t.Fatalf("a short question row offers to open:\n%s", text)
 	}
 }
@@ -112,7 +112,7 @@ func TestLongQuestionAndAnswerShowTheirStartUntilOpened(t *testing.T) {
 	}
 	closed := row()
 	text := strings.Join(closed.Lines, "\n")
-	if !strings.Contains(closed.Lines[1], "▸") || !strings.Contains(text, "Expand for full text") {
+	if !strings.Contains(closed.Lines[1], ui.DisclosureGlyph(r.Tokens(), false)) || !strings.Contains(text, "Expand for full text") {
 		t.Fatalf("a long question row does not offer to open:\n%s", text)
 	}
 	if !strings.Contains(text, "Paragraph 00") || strings.Contains(text, "Paragraph 11") {
@@ -133,7 +133,7 @@ func TestLongQuestionAndAnswerShowTheirStartUntilOpened(t *testing.T) {
 	r.ToggleDisclosure("asked")
 	open := row()
 	text = strings.Join(open.Lines, "\n")
-	if !strings.Contains(open.Lines[1], "▾") || strings.Contains(text, "Expand for full text") || strings.Contains(text, "…") {
+	if !strings.Contains(open.Lines[1], ui.DisclosureGlyph(r.Tokens(), true)) || strings.Contains(text, "Expand for full text") || strings.Contains(text, "…") {
 		t.Fatalf("the open row still bounds its text:\n%s", text)
 	}
 	if !strings.Contains(text, "Paragraph 11 of a long answer") || strings.Count(text, "pane layout") != 6 {

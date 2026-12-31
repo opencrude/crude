@@ -37,12 +37,14 @@ func TestProseToolBodyNeverRendersAsPatch(t *testing.T) {
 // A no-change edit is a failure: one compact row, red failure dot, the reason on
 // the title line, and never the model-facing hint.
 func TestNoChangeEditFailureRendersOneRedRow(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	msg := conversation.ChatMessage{
 		Role: conversation.RoleTool, ToolName: "edit_file", ToolStatus: conversation.ToolStatusError,
 		ToolPreviewPhase: conversation.ToolPreviewError, ToolArgs: "tools/dispatcher.go",
 		Content: "Error: no changes to make: old_string and new_string are exactly the same",
 	}
-	ml := renderToolMessageLines(msg, theme.DefaultDark(), 96, 98, 0, 20, "error", DisclosureCollapsed)
+	ml := renderToolMessageLines(msg, th, 96, 98, 0, 20, "error", DisclosureCollapsed)
 	if len(ml.lines) > 2 {
 		t.Fatalf("failure header should only wrap to terminal width, got %#v", ml.lines)
 	}
@@ -56,7 +58,7 @@ func TestNoChangeEditFailureRendersOneRedRow(t *testing.T) {
 	}
 
 	// With room to spare the whole reason rides the title, unabbreviated.
-	wide := renderToolMessageLines(msg, theme.DefaultDark(), 200, 200, 0, 20, "error", DisclosureCollapsed)
+	wide := renderToolMessageLines(msg, th, 200, 200, 0, 20, "error", DisclosureCollapsed)
 	if want := "│ × Edit File failed tools/dispatcher.go — no changes to make: old_string and new_string are exactly the same ▸"; wide.lines[0] != want {
 		t.Fatalf("wide failure row = %q, want %q", wide.lines[0], want)
 	}
@@ -112,6 +114,8 @@ func TestRealPatchBodyStillRendersDiffRows(t *testing.T) {
 // form. Per contract their compact form is exactly one title line; expanding
 // reveals the text through the plain body rows.
 func TestEvidenceBodiesNeverTakePatchCard(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(false)
 	content := "Lines 22–66 of tui/viewmodel/projection_parity_test.go (114 total):\n\n" +
 		"  22 func TestLiveAndHydratedToolRowsAreIdentical(t *testing.T) {\n" +
 		"  52     content: \"Replaced 1 occurrence in tools/dispatcher.go\\n\\n```diff\\n--- a/tools/dispatcher.go\\n+++ b/tools/dispatcher.go\",\n" +
@@ -128,7 +132,7 @@ func TestEvidenceBodiesNeverTakePatchCard(t *testing.T) {
 			ToolProgressLabel: "tui/viewmodel/projection_parity_test.go line 22-66",
 			Content:           content,
 		}
-		collapsed := renderToolMessageLines(msg, theme.DefaultDark(), 100, 102, 0, 20, "done", DisclosureCollapsed)
+		collapsed := renderToolMessageLines(msg, th, 100, 102, 0, 20, "done", DisclosureCollapsed)
 		if len(collapsed.lines) != 1 {
 			t.Fatalf("%s compact form must stay one line, got %#v", c.tool, collapsed.lines)
 		}
@@ -136,14 +140,14 @@ func TestEvidenceBodiesNeverTakePatchCard(t *testing.T) {
 			t.Fatalf("%s compact row = %q, want prefix %q", c.tool, collapsed.lines[0], c.title)
 		}
 		for _, disclosure := range []DisclosureState{DisclosureCollapsed, DisclosureExpanded} {
-			ml := renderToolMessageLines(msg, theme.DefaultDark(), 100, 102, 0, 20, "done", disclosure)
+			ml := renderToolMessageLines(msg, th, 100, 102, 0, 20, "done", disclosure)
 			for i, line := range ml.lines {
 				if patchGutterRow(line) {
 					t.Fatalf("%s fabricated a patch row at %d: %q", c.tool, i, line)
 				}
 			}
 		}
-		expanded := renderToolMessageLines(msg, theme.DefaultDark(), 100, 102, 0, 20, "done", DisclosureExpanded)
+		expanded := renderToolMessageLines(msg, th, 100, 102, 0, 20, "done", DisclosureExpanded)
 		body := false
 		for _, line := range expanded.lines[1:] {
 			if strings.Contains(line, "Lines 22–66 of") {
