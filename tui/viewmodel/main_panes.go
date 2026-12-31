@@ -549,7 +549,10 @@ func (p *mainPaneLayout) configureAgent(g *mainPaneGroup, tab *window.Tab, body 
 		model.SetBare(strip && body.H == 1)
 		model.SetInlineSend(strip || !m.compactShell())
 		// A pane above a tall bottom panel keeps the rule and one line of text.
-		limit := max(body.H/3, min(2, body.H-2))
+		limit := body.H / 3
+		if body.H > 2 {
+			limit = max(limit, 2)
+		}
 		if strip {
 			limit = body.H
 		} else if phone {

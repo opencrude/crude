@@ -151,7 +151,13 @@ func (m *App) showSessionClearPreview(msg sessionClearPreviewMsg) {
 	if len(msg.plans) > 1 {
 		detail += "\nCrude stops at the first error."
 	}
-	reviewBatch(m, sessionClearOverlay, verb, noun, detail, msg.plans, func(p coreprotocol.SessionClearPlan) string { return p.Label }, func(plans []coreprotocol.SessionClearPlan) tea.Cmd {
+	name := func(p coreprotocol.SessionClearPlan) string { return p.Label }
+	if msg.replace != nil {
+		// The question is about the conversation, not about its agent.
+		detail = plan.Label + "\n" + detail
+		name = func(coreprotocol.SessionClearPlan) string { return "" }
+	}
+	reviewBatch(m, sessionClearOverlay, verb, noun, detail, msg.plans, name, func(plans []coreprotocol.SessionClearPlan) tea.Cmd {
 		if r := msg.replace; r != nil {
 			if !r.pane.valid(m) || m.ActiveSession != r.source || m.ws.SessionsByID()[plan.SessionID] != r.source ||
 				r.source.Incognito != r.next.incognito || m.sessions.lifecyclePending || m.workspaces.attachPending {
@@ -177,22 +183,31 @@ func clearReviewDetail(plan coreprotocol.SessionClearPlan) string {
 		return "Crude removes this conversation and its attachments, then starts a new Incognito agent.\n"
 	}
 	var remove, keep []string
-	remove = append(remove, "conversation, attachments and notices")
+	remove = append(remove, "conversation", "attachments", "notices")
 	for _, item := range []struct {
 		name string
 		keep bool
-	}{{"saved prompts", plan.Keep.KeepPrompts}, {"memories and learning", plan.Keep.KeepMemory}, {"Board history", plan.Keep.KeepBoard}} {
+	}{{"saved prompts", plan.Keep.KeepPrompts}, {"memories", plan.Keep.KeepMemory}, {"Board history", plan.Keep.KeepBoard}} {
 		if item.keep {
 			keep = append(keep, item.name)
 		} else {
 			remove = append(remove, item.name)
 		}
 	}
-	detail := "Remove: " + strings.Join(remove, ", ") + ".\n"
+	detail := "Crude removes the " + listing(remove) + ".\n"
 	if len(keep) > 0 {
-		detail += "Keep: " + strings.Join(keep, ", ") + ".\n"
+		detail += "It keeps the " + listing(keep) + ".\n"
 	}
 	return detail
+}
+
+// listing joins names as a sentence does: a, b and c.
+func listing(names []string) string {
+	last := len(names) - 1
+	if last <= 0 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
 func (m *App) clearReviewedSessions(msg sessionClearPreviewMsg, plans []coreprotocol.SessionClearPlan) tea.Cmd {

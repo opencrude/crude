@@ -1747,7 +1747,7 @@ func (m *Model) buildMemoryForm(mem setting.Memory) *ui.FormModel {
 		ui.SeparatorFieldState("memory-recall", "Use"),
 		ui.BoolFieldState("auto-recall", "Use memories", mem.AutoRecallEnabled(), "The Memory Agent picks the saved facts that your request needs."),
 		ui.NumberFieldState("recall-budget", "Space per request", mem.RecallBudgetOrDefault(setting.DefaultMemoryRecallBudget), "tokens", "The most tokens that memories add to a request."),
-		ui.NumberFieldState("recall-limit", "Memories per request", mem.RecallLimitOrDefault(setting.DefaultMemoryRecallLimit), "max", "The most important come first."),
+		ui.NumberFieldState("recall-limit", "Memories per request", mem.RecallLimitOrDefault(setting.DefaultMemoryRecallLimit), "", "The most important come first."),
 		ui.SeparatorFieldState("memory-background", "Learning"),
 		ui.BoolFieldState("auto-extract", "Learn from finished work", mem.AutoExtractEnabled(), "Save useful facts when an agent finishes."),
 		ui.NumberFieldState("extract-every", "Learn every", mem.ExtractCadenceOrDefault(setting.DefaultMemoryExtractCadence), "turns", "Crude looks for new facts after this many turns, or when you are quiet for two minutes."),

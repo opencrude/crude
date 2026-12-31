@@ -281,7 +281,7 @@ func TestChangeRowsAlignWithSectionHeaders(t *testing.T) {
 			line := lines[row]
 			fileLabel := "main.go"
 			if icons {
-				fileLabel = "\ue627 main.go"
+				fileLabel = "\ue627  main.go"
 			}
 			chevron := strings.Index(lines[header], panel.tokens.Glyphs().TreeExpanded)
 			label := strings.Index(lines[header], "Changes")

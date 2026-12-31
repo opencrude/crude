@@ -12,6 +12,9 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+
+	"crude/tui/cell"
+	"crude/tui/ui"
 )
 
 type terminalImageState struct {
@@ -216,6 +219,37 @@ func (m *App) refreshPaneImageGraphics() {
 		}
 		for _, pane := range m.panes.layout.windows {
 			pane.fw.MarkContentDirty()
+		}
+	}
+}
+
+// showSelectionWithoutColor reverses the selected cells of a finished frame in
+// a terminal with few colors or none. The fill that shows a selection in other
+// terminals is lost there, and with it the row that the keys act on.
+func (m *App) showSelectionWithoutColor() {
+	if !m.terminals.images.fewColors {
+		return
+	}
+	var fills []cell.Color
+	for _, tokens := range []*ui.TokenSet{m.rootHost.Tokens(), m.settings.window.tokens} {
+		if tokens == nil {
+			continue
+		}
+		for _, fill := range []cell.Color{tokens.TreeCursorBg(), tokens.Color(ui.ColorSelection), tokens.Color(ui.ColorTextSelection), tokens.Color(ui.ColorAccent), tokens.Color(ui.ColorAccent2)} {
+			if !fill.IsDefault() && !slices.ContainsFunc(fills, fill.Equal) {
+				fills = append(fills, fill)
+			}
+		}
+	}
+	buf := m.compositor.Composited()
+	for y := range buf.Height() {
+		row := buf.Row(y)
+		for x := range row {
+			if c := &row[x]; slices.ContainsFunc(fills, c.BG.Equal) {
+				// The caret is reversed already, and stays different. Bold ink
+				// would give the text another shade than its row.
+				c.FG, c.BG, c.Attr = cell.NoColor, cell.NoColor, c.Attr&^cell.AttrBold^cell.AttrReverse
+			}
 		}
 	}
 }

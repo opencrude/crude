@@ -93,6 +93,7 @@ func (m *App) View() tea.View {
 	m.compositor.Composite()
 	m.dragGhostPainted = m.paintDragGhost(ghost)
 	m.captureTerminalImages()
+	m.showSelectionWithoutColor()
 
 	m.compositor.PresentSurface()
 	m.noteFramePresented(time.Now())

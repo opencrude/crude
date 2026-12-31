@@ -78,7 +78,11 @@ func (panel *Panel) historyFiltersWidth(ctx ui.LayoutContext) int {
 
 // allFiltersWidth leaves room for the count without moving the fields.
 func (panel *Panel) allFiltersWidth(ctx ui.LayoutContext) int {
-	return max(ui.BareButtonWidth("Y 8"), panel.logFilters.Measure(ctx, ui.Loose(historyChoiceWidth, 1)).W)
+	own, icon := panel.logFilters.Measure(ctx, ui.Loose(historyChoiceWidth, 1)).W, ui.BareButtonWidth("Y 8")
+	if own > icon {
+		own++ // words in brackets have no margin of their own
+	}
+	return max(icon, own)
 }
 
 // layoutHistoryFilters places the search, the button of all filters and the

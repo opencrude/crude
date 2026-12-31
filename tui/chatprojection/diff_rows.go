@@ -521,7 +521,7 @@ func diffFileHeadings(path string, width int, labels ui.FileLabels) []PaintLine 
 	}
 	room := max(1, width-rendering.VisibleWidth(prefix))
 	glyph, ink := labels.Tokens.FileIcon(path)
-	gap := rendering.VisibleWidth(glyph) + 1
+	gap := rendering.VisibleWidth(glyph + ui.IconSpace(glyph))
 	if glyph == "" || gap >= room {
 		gap = 0
 	}
@@ -531,7 +531,7 @@ func diffFileHeadings(path string, width int, labels ui.FileLabels) []PaintLine 
 		spans := []RowSpan{{Text: prefix, Role: ui.ColorMuted}}
 		if gap > 0 {
 			if len(rows) == 0 {
-				spans = append(spans, RowSpan{Text: glyph + " ", FGSet: true, FGColor: ink, Link: link, Action: action})
+				spans = append(spans, RowSpan{Text: glyph + strings.Repeat(" ", gap-rendering.VisibleWidth(glyph)), FGSet: true, FGColor: ink, Link: link, Action: action})
 			} else {
 				spans[0].Text += strings.Repeat(" ", gap)
 			}

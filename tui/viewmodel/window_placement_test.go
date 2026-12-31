@@ -113,3 +113,39 @@ func TestWindowsOpenAtTheControlThatAskedForThem(t *testing.T) {
 		t.Fatal("no header")
 	}
 }
+
+// The question about unsaved text belongs to the × that asked it.
+func TestSaveQuestionOpensAtTheCrossOfItsTab(t *testing.T) {
+	app := frameApp(t, true)
+	app.EditorState.Editor.InsertRune('x')
+	app.forceFrame()
+	app.View()
+	row := app.panes.layout.Bounds().Y
+	closeX := -1
+	for x := app.panes.layout.Bounds().X; x < app.width; x++ {
+		if app.shellCell(x, row).Content == app.rootHost.Tokens().Glyphs().Close || string(app.shellCell(x, row).Char) == app.rootHost.Tokens().Glyphs().Close {
+			closeX = x
+			break
+		}
+	}
+	if closeX < 0 {
+		t.Fatal("the tab has no cross")
+	}
+	runAppCommand(t, app, func() tea.Cmd {
+		_, cmd := app.Update(tea.MouseClickMsg{X: closeX, Y: row, Button: tea.MouseLeft})
+		return cmd
+	}())
+	runAppCommand(t, app, func() tea.Cmd {
+		_, cmd := app.Update(tea.MouseReleaseMsg{X: closeX, Y: row, Button: tea.MouseLeft})
+		return cmd
+	}())
+	app.View()
+	window := app.overlayHost.Window(ui.OverlayDirtyClose)
+	if window == nil {
+		t.Fatal("no question about the unsaved text")
+	}
+	x, y := window.Position()
+	if w, _ := window.Size(); y > row+ui.StripHeight || x > closeX || x+w <= closeX {
+		t.Fatalf("the question of the cross at %d,%d stands at %d,%d", closeX, row, x, y)
+	}
+}

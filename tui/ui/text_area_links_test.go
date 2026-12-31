@@ -137,7 +137,7 @@ func TestProjectReaderWrapsIconWithClickablePath(t *testing.T) {
 	buf := surface.NewCellBuffer(12, 6)
 	host.Paint(buf)
 	x, y, c, ok := paintedLink(buf, target)
-	if !ok || y == 0 || c.Char != 's' || x < 2 || buf.Get(x-2, y).Char != '\ue627' {
+	if !ok || y == 0 || c.Char != 's' || x < 2 || buf.Get(x-1-len(IconSpace("\ue627")), y).Char != '\ue627' {
 		t.Fatalf("expected the icon and path together on a wrapped row, got %q at %d,%d", c.Char, x, y)
 	}
 	if result := clickAt(host, x, y); result.Action == nil || result.Action.Payload != target {

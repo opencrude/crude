@@ -210,7 +210,7 @@ func (m *Model) buildAcquisitionForm() *ui.FormModel {
 		ui.SeparatorFieldState("capability-budgets", "Limits"),
 		capabilityLimitField("capability-timeout", "Time per install", "seconds", int64(settings.TimeoutSeconds), 0, math.MaxInt64/int64(time.Second), "Leave it empty for no limit."),
 		capabilityLimitField("capability-download-bytes", "Largest skill", "MiB", settings.MaxDownloadBytes/mebibyte, 0, math.MaxInt64/mebibyte, "With the files in it. Leave it empty for no limit."),
-		capabilityLimitField("capability-max-tools", "Tools per request", "max", int64(settings.MaxTools), 0, math.MaxInt, "More tools cost more tokens. Leave it empty for no limit."),
+		capabilityLimitField("capability-max-tools", "Tools per request", "", int64(settings.MaxTools), 0, math.MaxInt, "More tools cost more tokens. Leave it empty for no limit."),
 		capabilityLimitField("capability-schema-bytes", "Tool text per request", "KiB", int64(settings.MaxSchemaBytes)/1024, 0, math.MaxInt/1024, "The descriptions of MCP tools in each request. Leave it empty for no limit."),
 	)
 }

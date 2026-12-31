@@ -336,7 +336,7 @@ func TestWorkspaceAgentDetailsDelete(t *testing.T) {
 	if !slices.Equal(owner.previewed, []string{"Amber"}) || !app.overlayHost.IsOpen(sessionClearOverlay) {
 		t.Fatalf("Delete reviewed %v", owner.previewed)
 	}
-	if _, _, ok := presentedTextAt(app, "Delete this agent?"); !ok {
+	if _, _, ok := presentedTextAt(app, "Delete \"Amber\"?"); !ok {
 		t.Fatalf("the review does not ask to delete:\n%s", bufferPlain(app.mainSurf.Buffer()))
 	}
 	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEsc})

@@ -10,7 +10,7 @@ func DefaultMidnight() *Theme {
 		success: "#77dca0", failure: "#ff8f9f", warning: "#f3bd6d",
 		border: "#2b3350", popupBorder: "#3f4a6e", shadow: "#090c17",
 		frame: "#1f2640", raised: "#1f2640", pane: "#192038", gutter: "#12172a", fill: "#262e4b", hover: "#2a3353",
-		selection: "#243459", cursor: "#2f4676", textSelection: "#465382", textSelectionFg: "#ffffff",
+		selection: "#21326b", cursor: "#2c4590", textSelection: "#465382", textSelectionFg: "#ffffff",
 		buttonBg: "#74d0ea", buttonFg: "#12172a",
 		errorBg: "#432338", noteBg: "#352e4d", addBg: "#1a3630", deleteBg: "#432338",
 		keyword: "#c5a8ff", text: "#8fe0b4", number: "#ffb88a", comment: "#96a0c0",

@@ -169,7 +169,7 @@ func (s *ViewerStrip) Layout(ctx ui.LayoutContext, owner ui.ComponentID, tokens 
 		model.SetFirstSize(stripWidth)
 		s.divider = ui.NewSplitDivider(ui.NewID(owner, "tools-toggle"), model)
 		s.divider.SetFirstOnly()
-		s.more = &overflowButton{NewViewerButton(ui.NewID(owner, "tools-more"), owner, MoreTools, "More tools", "", "\uf141", "..."), s}
+		s.more = &overflowButton{NewViewerButton(ui.NewID(owner, "tools-more"), owner, MoreTools, "More tools", "", "\uf141", "…"), s}
 	}
 	s.divider.SetTokens(tokens)
 	s.more.SetTokens(tokens)

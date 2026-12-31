@@ -346,3 +346,18 @@ func TestWindowsAndFrameStandApartFromThePage(t *testing.T) {
 		}
 	}
 }
+
+// A selected row or choice must stand out from the window that it is in.
+func TestSelectionStandsOutFromWindowsInEveryPreset(t *testing.T) {
+	for _, name := range AllPresetNames {
+		c := FromPreset(name).Colors
+		for where, fill := range map[string]color.Color{"window": c.PopupBg, "page": c.Bg} {
+			r, g, b, _ := c.Selection.RGBA()
+			fr, fg, fb, _ := fill.RGBA()
+			distance := math.Hypot(math.Hypot(float64(r)-float64(fr), float64(g)-float64(fg)), float64(b)-float64(fb)) / 0x101
+			if distance < 33 {
+				t.Errorf("%s: the selection is %.0f from the %s", name, distance, where)
+			}
+		}
+	}
+}

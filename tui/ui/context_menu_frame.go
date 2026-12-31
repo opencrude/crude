@@ -304,7 +304,7 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 				if current || st == StateDisabled {
 					ink = fg
 				}
-				tokens.PaintFileIcon(buf, x+left, y, columns.markWidth, item.FilePath, ink, bg)
+				tokens.PaintFileIcon(buf, x+left, y, right-left, item.FilePath, ink, bg)
 			}
 			if glyph != "" {
 				if payload.Menu != nil && payload.Menu.Sheet {

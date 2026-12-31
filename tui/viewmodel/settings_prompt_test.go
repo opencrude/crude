@@ -79,7 +79,7 @@ func TestSettingsAgentRemovalPrompt(t *testing.T) {
 			w, h := frame.Size()
 			buf := surface.NewCellBuffer(w, h)
 			host.Paint(buf)
-			if text := bufferPlain(buf); !strings.Contains(text, `"review"`) || !strings.Contains(text, "Keep agent") {
+			if text := bufferPlain(buf); !strings.Contains(text, `"review"`) || !strings.Contains(text, "Cancel") {
 				t.Fatalf("%v: missing agent or safe choice:\n%s", size, text)
 			}
 			rowJourneyKey(t, app, key)
@@ -145,7 +145,7 @@ func TestSettingsPromptStacksAboveMovedParentAndKeepsSelection(t *testing.T) {
 	cw.Host().Layout()
 	buf := surface.NewCellBuffer(ww, hh)
 	cw.Host().Paint(buf)
-	if painted := bufferPlain(buf); !strings.Contains(painted, "Remove account") || !strings.Contains(painted, "Work") || !strings.Contains(painted, "Keep account") {
+	if painted := bufferPlain(buf); !strings.Contains(painted, `Remove "Work"?`) || !strings.Contains(painted, "Cancel") {
 		t.Fatalf("immutable account preview was not painted: %s", painted)
 	}
 	if cw.Host().Focused() != ui.ConfirmButtonID(1) {
@@ -245,7 +245,7 @@ func TestSettingsPromptNarrowTerminalKeepsSafeChoiceVisible(t *testing.T) {
 	cw.Host().Layout()
 	buf := surface.NewCellBuffer(w, h)
 	cw.Host().Paint(buf)
-	if !strings.Contains(bufferPlain(buf), "Keep account") || cw.Host().Focused() != ui.ConfirmButtonID(1) {
+	if !strings.Contains(bufferPlain(buf), "Cancel") || cw.Host().Focused() != ui.ConfirmButtonID(1) {
 		t.Fatal("narrow prompt lost its safe visible default")
 	}
 	app.handleSettingsPromptKey(tea.KeyPressMsg{Code: tea.KeyEsc})

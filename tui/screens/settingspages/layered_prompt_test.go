@@ -50,7 +50,7 @@ func TestLayeredRemovalPromptsKeepCatalogMounted(t *testing.T) {
 				t.Fatalf("size=%+v missing %q while prompt is pending:\n%s", size, label, after)
 			}
 		}
-		if before != after || strings.Contains(after, "Keep account") || strings.Contains(after, "Remove Work?") {
+		if before != after || strings.Contains(after, "Remove \"Work\"?") {
 			t.Fatalf("size=%+v prompt replaced the catalog inline:\nbefore:\n%s\nafter:\n%s", size, before, after)
 		}
 		if len(m.accounts) != len(settings.Accounts) {

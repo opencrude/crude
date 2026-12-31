@@ -282,9 +282,9 @@ func usedByCell(names []string) string {
 	case 0:
 		return "No agent"
 	case 1:
-		return "1 Agent"
+		return "1 agent"
 	default:
-		return strconv.Itoa(len(names)) + " Agents"
+		return strconv.Itoa(len(names)) + " agents"
 	}
 }
 

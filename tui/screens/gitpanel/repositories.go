@@ -544,7 +544,7 @@ func (tab *repositoryTab) paintRow(buf *surface.CellBuffer, x, y, width int, ite
 	bg, fg, muted := paintRowFrame(buf, x, y, width, tokens, state)
 	row, ok := item.Payload.(RepositoryRow)
 	if !ok {
-		buf.WriteString(x, y, rendering.TruncateVisual(item.Label, width, "…"), fg, bg, 0)
+		buf.WriteString(x+1, y, rendering.TruncateVisual(item.Label, max(0, width-2), "…"), fg, bg, 0)
 		return
 	}
 	nameInk, attr := fg, cell.Attrs(0)

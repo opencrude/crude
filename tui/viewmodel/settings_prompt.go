@@ -49,30 +49,30 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 	}
 	switch msg.Kind {
 	case settingsui.PromptRemoveAgent:
-		spec.Title, spec.Question = "Remove agent", "Remove this agent?"
-		spec.Detail = fmt.Sprintf("Crude will remove %q from Settings. Running agents will continue.", msg.ID)
+		spec.Title, spec.Question = "Remove agent", fmt.Sprintf("Remove %q?", msg.ID)
+		spec.Detail = "Crude removes it from Settings. Running agents continue."
 		if len(msg.IDs) > 0 {
 			spec.Title, spec.Question = "Remove agents", fmt.Sprintf("Remove %d agents?", len(msg.IDs))
-			spec.Detail = "Crude will remove these agents from Settings. Running agents will continue.\n" + strings.Join(msg.IDs, "\n")
+			spec.Detail = "Crude removes these agents from Settings. Running agents continue.\n" + strings.Join(msg.IDs, "\n")
 			spec.DetailMaxLines = maxInt(1, m.height-10)
-			spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove agents", ActionID: ui.ConfirmActionYes}, {Label: "Keep agents", ActionID: ui.ConfirmActionCancel}}
+			spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}}
 			break
 		}
 		spec.Severity = ui.ConfirmPromptDanger
-		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove agent", ActionID: ui.ConfirmActionYes}, {Label: "Keep agent", ActionID: ui.ConfirmActionCancel}}
+		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}}
 	case settingsui.PromptRemoveAccount:
-		spec.Title, spec.Question = "Remove account", "Remove this account?"
-		spec.Detail = removeAccountDetail(msg.Label, msg.AccountUses)
+		spec.Title, spec.Question = "Remove account", fmt.Sprintf("Remove %q?", msg.Label)
+		spec.Detail = removeAccountDetail(msg.AccountUses)
 		if msg.Requested {
 			spec.Detail = "An agent asks to remove this account.\n" + spec.Detail
 		}
 		spec.DetailMaxLines = maxInt(1, m.height-10)
 		spec.Severity = ui.ConfirmPromptDanger
-		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove account", ActionID: ui.ConfirmActionYes}, {Label: "Keep account", ActionID: ui.ConfirmActionCancel}}
+		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}}
 		if len(msg.IDs) > 0 {
 			spec.Title, spec.Question = "Remove accounts", fmt.Sprintf("Remove %d accounts?", len(msg.IDs))
-			spec.Detail = strings.Join(append([]string{"Crude will remove these accounts. Workspace or session overrides may need a new account.", ""}, msg.AccountUses...), "\n")
-			spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove accounts", ActionID: ui.ConfirmActionYes}, {Label: "Keep accounts", ActionID: ui.ConfirmActionCancel}}
+			spec.Detail = strings.Join(append([]string{"A workspace or a session that uses one of these accounts needs another one.", ""}, msg.AccountUses...), "\n")
+			spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}}
 		}
 	case settingsui.PromptPlanReset:
 		if msg.PlanReset == nil {
@@ -96,17 +96,17 @@ func (m *App) showSettingsPrompt(msg settingsui.PromptMsg) {
 	case settingsui.PromptRemoveCapability:
 		spec.Title, spec.Question, spec.Detail = msg.Title, msg.Question, msg.Detail
 		spec.Severity = ui.ConfirmPromptDanger
-		spec.Buttons = []ui.ConfirmButtonSpec{{Label: msg.Confirm, ActionID: ui.ConfirmActionYes}, {Label: "Keep", ActionID: ui.ConfirmActionCancel}}
+		spec.Buttons = []ui.ConfirmButtonSpec{{Label: msg.Confirm, ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}}
 	case settingsui.PromptRemoveSearchMethod:
 		spec.Title, spec.Question = "Remove search method", "Remove this search method?"
 		spec.Detail = fmt.Sprintf("Crude stops sending web searches to %s. The account does not change.", msg.Label)
 		spec.Severity = ui.ConfirmPromptDanger
-		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove method", ActionID: ui.ConfirmActionYes}, {Label: "Keep method", ActionID: ui.ConfirmActionCancel}}
+		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Remove", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}}
 	case settingsui.PromptRevokeRemoteDevice:
 		spec.Title, spec.Question = "Revoke remote device", "Revoke this device's access?"
 		spec.Detail = fmt.Sprintf("Device %q will be disconnected and cannot reconnect without pairing again.", msg.Label)
 		spec.Severity = ui.ConfirmPromptDanger
-		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Revoke device", ActionID: ui.ConfirmActionYes}, {Label: "Keep device", ActionID: ui.ConfirmActionCancel}}
+		spec.Buttons = []ui.ConfirmButtonSpec{{Label: "Revoke", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionCancel}}
 		if msg.RelatedCount > 1 {
 			spec.Title = fmt.Sprintf("Remove device %d of %d", msg.DeviceIndex, msg.RelatedCount)
 			spec.Question = fmt.Sprintf("Remove access for %q?", msg.Label)
@@ -239,8 +239,8 @@ func (m *App) handleSettingsPromptKey(msg tea.KeyPressMsg) tea.Cmd {
 
 // removeAccountDetail tells people, before they confirm, every setting the
 // removal changes. The same list drives the cleanup (types.AccountUses).
-func removeAccountDetail(label string, uses []string) string {
-	lines := []string{fmt.Sprintf("%q will be removed.", label), "Workspace or session overrides may need a new account."}
+func removeAccountDetail(uses []string) string {
+	lines := []string{"A workspace or a session that uses this account needs another one."}
 	if len(uses) > 0 {
 		lines = append(lines, "", "Application settings:")
 		lines = append(lines, uses...)

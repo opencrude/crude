@@ -229,3 +229,28 @@ func clickGitHistoryMenuItem(t *testing.T, app *App, label string) {
 	}
 	t.Fatalf("menu action %q is not visible", label)
 }
+
+// The text of every page of the Git panel starts on the column of its tabs.
+func TestGitPagesStartOnTheColumnOfTheTabs(t *testing.T) {
+	root := newGitRepoFixture(t)
+	app := gitSyncApp(t, root)
+	for _, mode := range []gitpanel.Mode{gitpanel.ModeChanges, gitpanel.ModeHistory, gitpanel.ModeBranches, gitpanel.ModeRepositories} {
+		runAppCommand(t, app, app.openGitPanel(mode))
+		_ = app.View()
+		tabs, ok := app.screenRectOf(gitpanel.TabsID)
+		if !ok {
+			t.Fatal("the Git panel has no tabs")
+		}
+		first := app.width
+		for y := tabs.Y + ui.StripHeight; y < app.height-2; y++ {
+			for x := tabs.X - 1; x < tabs.X+6; x++ {
+				if c := app.shellCell(x, y); c.Char != ' ' && c.Char != 0 && !strings.ContainsRune("\ue0b6│", c.Char) {
+					first = min(first, x)
+				}
+			}
+		}
+		if first != tabs.X {
+			t.Errorf("mode %v starts at column %d, its tabs at %d", mode, first, tabs.X)
+		}
+	}
+}

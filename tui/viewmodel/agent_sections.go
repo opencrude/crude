@@ -390,7 +390,7 @@ func (m *App) previousAgentMenu(item ui.ListItem) *ui.ContextMenuState {
 		Title: activitybar.ViewAgents.Title(item.Label, m.rootHost.Tokens().NerdFont()),
 		Sections: []ui.ContextMenuSection{
 			{SectionLabel: "Agent", Items: []ui.ContextMenuItem{
-				{Label: "Open agent", Action: func() {
+				{Label: "Open agent", Mark: m.menuMark(ui.AgentIcon), Action: func() {
 					if valid() {
 						m.runDetachedAsyncCmd(m.openPreviousAgent(id))
 					}
@@ -402,7 +402,7 @@ func (m *App) previousAgentMenu(item ui.ListItem) *ui.ContextMenuState {
 					}
 				}},
 				{Label: "Copy title", Action: func() { m.copyToClipboard(title) }},
-				{Label: "Copy agent name", Disabled: name == "", Action: func() { m.copyToClipboard(name) }},
+				{Label: "Copy agent name", Mark: m.menuMark(ui.CopyIcon), Disabled: name == "", Action: func() { m.copyToClipboard(name) }},
 				{Label: "Copy first prompt", Disabled: meta.FirstPrompt.String == "", Action: func() { m.copyToClipboard(meta.FirstPrompt.String) }},
 			}},
 			m.agentViewActions(),
@@ -414,13 +414,13 @@ func (m *App) previousChildMenu(item ui.ListItem, target previousChildTarget) *u
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	return &ui.ContextMenuState{Title: activitybar.ViewAgents.Title(item.Label, m.rootHost.Tokens().NerdFont()), Sections: []ui.ContextMenuSection{
 		{SectionLabel: "Subagent", Items: []ui.ContextMenuItem{
-			{Label: "Open parent agent", Action: func() {
+			{Label: "Open parent agent", Mark: m.menuMark(ui.AgentIcon), Action: func() {
 				if m.ws == owner && m.workspaces.switchGen.Load() == generation {
 					m.runDetachedAsyncCmd(m.openPreviousAgent(target.rootSession))
 				}
 			}},
 			m.renameAgentItem(target.rootSession, strings.TrimPrefix(item.ID, sidebarItemSavedChildPrefix), item.Label),
-			{Label: "Copy agent name", Action: func() { m.copyToClipboard(item.Label) }},
+			{Label: "Copy agent name", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(item.Label) }},
 		}},
 		m.agentViewActions(),
 	}}

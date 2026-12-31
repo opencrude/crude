@@ -51,5 +51,14 @@ func paintLabelRow(buf *surface.CellBuffer, x, y, width int, item ui.ListItem, s
 		buf.WriteString(end-detailW, y, item.Detail, muted, fill, 0)
 		end -= detailW + gap
 	}
-	buf.WriteString(col, y, rendering.TruncateVisual(item.Label, end-col, "…"), ink, fill, attr)
+	if item.Icon != "" {
+		// The icon of the branch that is checked out has the accent.
+		iconInk := muted
+		if item.Active {
+			iconInk = tokens.Color(ui.ColorAccent)
+		}
+		buf.WriteString(col, y, item.Icon, iconInk, fill, 0)
+		col += rendering.VisibleWidth(item.Icon) + 2
+	}
+	buf.WriteString(col, y, rendering.TruncateVisual(item.Label, max(0, end-col), "…"), ink, fill, attr)
 }

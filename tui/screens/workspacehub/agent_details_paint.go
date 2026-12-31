@@ -71,7 +71,7 @@ func (p pen) pair(row int, label, value string, role ui.SemanticColor, attr cell
 // Sections have a common scan line: icon, title, quiet rule, then a summary.
 func (d *AgentDetails) paintCards(p pen, row int, cards ...card) int {
 	for _, c := range cards {
-		x := p.text(0, row, p.width, d.glyph(c.icon), ui.ColorAccent, 0)
+		x := p.text(0, row, p.width, d.glyph(c.icon), ui.ColorMuted, 0)
 		title := inner(p, x, p.width-x)
 		next := title.pair(row, c.title, c.note, ui.ColorFg, cell.AttrBold)
 		end := p.width
@@ -155,16 +155,19 @@ func (d *AgentDetails) paint(p pen) int {
 func (d *AgentDetails) paintStats(p pen, row int) int {
 	r := d.data.Report
 	disk := r.DatabaseBytes + r.SubagentBytes + r.FolderBytes
-	priced := requests(r.Requests)
+	spent, priced := USD(r.CostUSD), counted(int64(r.Requests), requests(r.Requests))
 	if r.UnknownCost > 0 {
 		priced = fmt.Sprintf("%s not priced", requests(r.UnknownCost))
+		if r.CostUSD == 0 {
+			spent, priced = "No price", requests(r.UnknownCost)
+		}
 	}
 	type stat struct{ icon, label, value, caption string }
 	stats := []stat{
-		{"\uf155", "Spent", USD(r.CostUSD), priced},
-		{"\uf0ec", "Tokens", Tokens(r.InputTokens + r.OutputTokens), Tokens(r.CachedTokens) + " from cache"},
-		{ui.MessagesIcon.Nerd, "Messages", Count(int64(r.Prompts + r.Steering)), plural(r.Steering, "steer")},
-		{ui.StorageIcon.Nerd, "On disk", rendering.FormatBytes(disk), plural(r.Subagents, "subagent")},
+		{"\uf155", "Spent", spent, priced},
+		{"\uf0ec", "Tokens", Tokens(r.InputTokens + r.OutputTokens), counted(r.CachedTokens, Tokens(r.CachedTokens)+" from cache")},
+		{ui.MessagesIcon.Nerd, "Messages", Count(int64(r.Prompts + r.Steering)), counted(int64(r.Steering), plural(r.Steering, "steer"))},
+		{ui.StorageIcon.Nerd, "On disk", rendering.FormatBytes(disk), counted(int64(r.Subagents), plural(r.Subagents, "subagent"))},
 	}
 	const gap = 2
 	columns := tileColumns(p.width)
@@ -173,19 +176,26 @@ func (d *AgentDetails) paintStats(p pen, row int) int {
 		bottom := row
 		for i, t := range stats[start : start+columns] {
 			col := i * (tileW + gap)
-			tile := inner(p, col+2, tileW-2)
-			x := tile.text(0, row, tile.width, d.glyph(t.icon), ui.ColorAccent, 0)
+			tile := inner(p, col, tileW)
+			x := tile.text(0, row, tile.width, d.glyph(t.icon), ui.ColorMuted, 0)
 			next := inner(tile, x, tile.width-x).flow(row, t.label, ui.ColorActivityText, 0)
 			next = tile.flow(next, t.value, ui.ColorFg, cell.AttrBold)
-			next = tile.flow(next, t.caption, ui.ColorActivityText, 0)
-			for y := row; y < next; y++ {
-				p.glyph(col, y, '▎', ui.ColorAccent)
+			if t.caption != "" {
+				next = tile.flow(next, t.caption, ui.ColorActivityText, 0)
 			}
 			bottom = max(bottom, next)
 		}
 		row = bottom + 1
 	}
 	return row
+}
+
+// counted is a caption that names n of something, and nothing for zero.
+func counted(n int64, caption string) string {
+	if n == 0 {
+		return ""
+	}
+	return caption
 }
 
 // brailleArea plots values as a filled area in a width by height grid of

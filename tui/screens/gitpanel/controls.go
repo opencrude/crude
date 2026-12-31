@@ -137,9 +137,10 @@ type messageBox struct {
 	// field draws the box as a rounded phone text field around the text
 	// (Layout sets it when the box is taller than its text).
 	field bool
-	// roomy is the tall box beside the files: a quiet fill, with the text one
-	// column inside it.
+	// roomy is the tall box beside the files, with a quiet fill.
 	roomy bool
+	// pad is the blank column at each side of the text, for the round ends.
+	pad int
 }
 
 // phoneFieldPad is the room around the text of a phone commit field: two
@@ -154,9 +155,10 @@ func (box *messageBox) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		return
 	}
 	pad := 0
-	if box.roomy && bounds.W > 2 {
+	if !ctx.Touch && bounds.W > 2 {
 		pad = 1
 	}
+	box.pad = pad
 	if tokens := box.owner.tokens; tokens != nil {
 		box.area.SetBackgroundColor(box.fill(tokens))
 	}
@@ -177,10 +179,24 @@ func (box *messageBox) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 		tokens := box.owner.tokens
 		ui.PaintRoundedRect(buf, originX, originY, box.Bounds(), tokens.Color(ui.ColorPopupSubtleBg), tokens.Color(ui.ColorBg))
 	}
-	if box.roomy && box.owner.tokens != nil {
-		ui.FillRect(buf, originX, originY, box.Bounds(), cell.BlankCell(box.fill(box.owner.tokens)))
+	if tokens := box.owner.tokens; box.pad > 0 && tokens != nil {
+		r := box.Bounds()
+		r.X, r.Y = originX+r.X, originY+r.Y
+		if r.H == 1 && tokens.Chips() {
+			ui.PaintChipFill(buf, r, box.fill(tokens), tokens.Color(ui.ColorBg))
+		} else {
+			ui.PaintTextBox(buf, r, box.fill(tokens), tokens)
+		}
 	}
 	box.area.Paint(buf, originX+box.Bounds().X, originY+box.Bounds().Y, ctx)
+}
+
+// RoundBoxes implements ui.RoundBoxer: the tall box has round corners.
+func (box *messageBox) RoundBoxes() []ui.Rect {
+	if r := box.Bounds(); box.pad > 0 && r.H > 1 && box.owner.tokens.Chips() {
+		return []ui.Rect{{W: r.W, H: r.H}}
+	}
+	return nil
 }
 
 func (box *messageBox) WheelTarget() ui.ComponentID {

@@ -12,12 +12,12 @@ Application Settings → **General → Updates** has one sparse application choi
 | Ask first | Check at the same interval. Show the new release without installing it. |
 | Off | Make no scheduled release checks. **Check for Updates** still works for installed releases. |
 
-General combines updates with layout, attachment opening and text direction,
-replacing the former Interface page. There is no standalone one-option Updates
-page. Searching for updates finds General. Workspace Settings shows a read-only
-Application only row; neither its Save nor its Reset changes update policy.
-Application Reset covers General's interface preferences and updates, while
-leaving Notifications unchanged.
+General also has the sections Workspace, Conversations, When you delete an agent
+and Attachments. There is no standalone one-option Updates page. Searching for
+updates finds General. A choice applies at once; the page has no Save. Workspace
+Settings shows a read-only Application only row, and its Reset does not change
+the update policy. The Reset of the application covers all sections of General
+and leaves Notifications unchanged.
 
 This grouping follows the compact application-preferences pattern: Firefox puts
 [updates in General](https://github.com/mozilla-firefox/firefox/blob/main/browser/components/preferences/main.inc.xhtml),

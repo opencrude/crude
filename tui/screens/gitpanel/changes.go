@@ -440,6 +440,9 @@ func (list *changeList) Paint(buf *surface.CellBuffer, originX, originY int, ctx
 		list.owner.paintEmptyList(buf, originX, originY, bounds, text, role)
 		return
 	}
+	if !list.phone {
+		defer ui.RoundRows(buf, ui.Rect{X: x, Y: y, W: width, H: bounds.H}, bg, tokens)
+	}
 	for local := 0; local+list.pitch() <= bounds.H; local += list.pitch() {
 		index := list.entryAt(local)
 		if index < 0 {
@@ -597,9 +600,11 @@ func (list *changeList) paintRow(buf *surface.CellBuffer, x, y, width, index int
 	role := ui.ColorMuted
 	if box.Checked || box.Mixed {
 		role = ui.ColorAccent
+	} else if state == ui.StateFocused {
+		role = ui.ColorFg // as clear as the text of the row that the keys act on
 	}
 	atCheck := hovered && box.Contains(list.hoverX, 0)
-	box.Paint(buf, x, y, tokens, fill, role, ui.ResolveControlState(false, index == list.selected && focused, false, false, atCheck))
+	box.Paint(buf, x, y, tokens, fill, role, ui.ResolveControlState(false, false, false, false, atCheck))
 	if item.header {
 		label := sectionTitles[item.section]
 		mark := ui.DisclosureMark{X: list.codeX(), W: min(ui.DisclosureMarkWidth, max(0, width-list.codeX())), H: 1, Expanded: !list.folded[item.section]}

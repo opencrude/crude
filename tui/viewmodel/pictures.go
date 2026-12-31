@@ -198,7 +198,11 @@ func (m *App) refreshPictures() {
 	p.emptyReady = notice(picturesReadyMsg{emptyPane: true})
 	p.graphKeys = nil
 	if m.git.panel != nil {
-		m.git.panel.SetGraphPictures(p)
+		var graphs gitpanel.GraphPictures = p
+		if m.terminals.images.fewColors {
+			graphs = nil // a picture has colors that the text beside it has not
+		}
+		m.git.panel.SetGraphPictures(graphs)
 	}
 	p.graphReady = notice(picturesReadyMsg{graph: true})
 	p.ringReady = notice(picturesReadyMsg{ring: true})

@@ -57,9 +57,10 @@ fills. They mark a control or a state, not a window.
   every other one a square corner. The corner cell keeps the color below it.
 - **Rows.** `roundRows` gives the filled rows of a window's list round ends in
   the blank cells of its inset.
-- **Lines.** `theme.Theme.Lines` draws the old rounded border instead. High
-  contrast sets it, and `App.applyLines` sets it in a terminal with 16 colors or
-  none, where two close fills look the same. Never test for a terminal's name.
+- **Lines.** `theme.Theme.Lines` draws a rounded border instead.
+  `App.applyLines` sets it in a terminal with 16 colors or none, where two close
+  fills look the same. `App.showSelectionWithoutColor` reverses the selected
+  cells of the finished frame there. Never test for a terminal's name.
 
 The shell around the panels follows the same idea; see
 [frame and islands](../architecture/shell-host.md#frame-and-islands).

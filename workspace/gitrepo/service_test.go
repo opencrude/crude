@@ -248,3 +248,19 @@ func assertGitChange(t *testing.T, changes []Change, path string, area ChangeAre
 	}
 	t.Fatalf("missing change path=%q area=%v in %#v", path, area, changes)
 }
+
+func TestGitSnapshotNamesTheUpstreamOfEachBranch(t *testing.T) {
+	root, service := nativeGitFixture(t)
+	gitLogRun(t, root, "branch", "topic")
+	gitLogRun(t, root, "config", "branch.topic.remote", "origin")
+	gitLogRun(t, root, "config", "branch.topic.merge", "refs/heads/review")
+	snapshot, err := service.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, branch := range snapshot.Branches {
+		if want := map[string]string{"topic": "origin/review"}[branch.Name]; branch.Upstream != want {
+			t.Errorf("%s follows %q, want %q", branch.Name, branch.Upstream, want)
+		}
+	}
+}

@@ -72,12 +72,36 @@ func TestFileLinkLabelsRespectHostPathsAndEscapedReferences(t *testing.T) {
 		{"/repo one-extra/main.go", "/repo one-extra/main.go"},
 	} {
 		prefix, label := labels.LinkLabel(tc.target)
-		if label != tc.want || prefix != "\ue627\u00a0" {
+		if label != tc.want || prefix != "\ue627"+fileIconGap("\ue627") {
 			t.Fatalf("%q displayed %q %q", tc.target, prefix, label)
 		}
 	}
 	const site = "https://example.test/repo/main.go"
 	if prefix, label := labels.LinkLabel(site); prefix != "" || label != site {
 		t.Fatal(prefix, label)
+	}
+}
+
+// A file icon stands as far from its name as every other icon of a list.
+func TestFileIconHasTheGapOfOtherIcons(t *testing.T) {
+	nerd := true
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = &nerd
+	list := NewList("rows", NewTokenSet(th))
+	list.SetItems([]ListItem{{ID: "a", Label: "name.go", FilePath: "name.go"}, {ID: "b", Label: "name.go", Icon: "\uf418"}})
+	host := NewHost(th, list)
+	host.Resize(24, 2)
+	buf := surface.NewCellBuffer(24, 2)
+	host.Paint(buf)
+	column := func(y int) int {
+		for x := range 24 {
+			if buf.Get(x, y).Char == 'n' {
+				return x
+			}
+		}
+		return -1
+	}
+	if file, other := column(0), column(1); file != other || file < 0 {
+		t.Fatalf("the name of a file starts at column %d, beside another icon at %d", file, other)
 	}
 }

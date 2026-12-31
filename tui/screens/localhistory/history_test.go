@@ -322,7 +322,7 @@ func TestTimelineFoldsFilesAndKeepsChoicesOnlyForTheCurrentPoint(t *testing.T) {
 			}
 			t.Fatalf("%q was not painted", label)
 		}
-		if text := picture(); !strings.Contains(text, "\ue627 one.go") || !strings.Contains(text, "\ue749 two.css") ||
+		if text := picture(); !strings.Contains(text, "\ue627  one.go") || !strings.Contains(text, "\ue749  two.css") ||
 			strings.Contains(text, "firstChange") || strings.Contains(text, "secondChange") {
 			t.Fatalf("width %d: want file-type labels without hunks:\n%s", width, text)
 		}

@@ -286,7 +286,8 @@ func (s workSummary) spans(width int) []RowSpan {
 	}
 	var end []RowSpan
 	if s.failed > 0 {
-		end = append(end, RowSpan{Text: fmt.Sprintf(" · %d failed", s.failed), Role: ui.ColorError})
+		// The turn went on after it. Only the call itself is red.
+		end = append(end, RowSpan{Text: fmt.Sprintf(" · %d failed", s.failed), Role: ui.ColorMuted})
 	}
 	if s.stopped > 0 {
 		end = append(end, RowSpan{Text: fmt.Sprintf(" · %d stopped", s.stopped), Role: ui.ColorMuted})

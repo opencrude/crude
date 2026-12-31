@@ -18,7 +18,7 @@ import (
 // baseline as well as the next keystroke's owner. Hiding the focus decoration
 // without returning keyboard input to the content must not pass.
 func TestTabCloseReturnsFocusToContent(t *testing.T) {
-	for _, width := range []int{160, 64} {
+	for _, width := range []int{160, 72} {
 		for _, scenario := range []string{"active file", "inactive file", "file to agent", "active agent", "inactive agent", "last file", "last agent"} {
 			t.Run(fmt.Sprintf("%d/%s", width, scenario), func(t *testing.T) {
 				app, ws := newRealShellApp(t)

@@ -18,6 +18,7 @@ import (
 	"crude/internal/gitplatform"
 
 	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
 )
 
@@ -64,6 +65,9 @@ type BranchSummary struct {
 	Tip     string
 	Current bool
 	Remote  bool
+	// Upstream is the branch that a local branch follows, such as
+	// origin/main, or empty.
+	Upstream string
 	// Recent is 1 for the branch that was checked out before the current one,
 	// 2 for the one before that, and so on. Zero is not recent.
 	Recent int
@@ -393,18 +397,25 @@ func (s *Snapshot) readHead(repo *git.Repository) string {
 		return ""
 	}
 	branch := cfg.Branches[s.Branch]
-	if branch == nil || branch.Merge == "" {
+	s.Upstream = branchUpstream(branch)
+	if s.Upstream == "" || branch.Remote == "" || branch.Remote == "." {
 		return ""
 	}
-	if branch.Remote == "" || branch.Remote == "." {
-		s.Upstream = branch.Merge.Short()
-		return ""
-	}
-	s.Upstream = branch.Remote + "/" + branch.Merge.Short()
 	if strings.HasPrefix(branch.Remote, "-") {
 		return ""
 	}
 	return branch.Remote
+}
+
+// branchUpstream names the branch that a configured local branch follows.
+func branchUpstream(branch *config.Branch) string {
+	switch {
+	case branch == nil || branch.Merge == "":
+		return ""
+	case branch.Remote == "" || branch.Remote == ".":
+		return branch.Merge.Short()
+	}
+	return branch.Remote + "/" + branch.Merge.Short()
 }
 
 func projectGitChanges(root string, status git.Status) []Change {
@@ -531,13 +542,17 @@ func gitBranches(repo *git.Repository, current string) []BranchSummary {
 		return nil
 	}
 	defer iter.Close()
+	var follows map[string]*config.Branch
+	if cfg, err := repo.Config(); err == nil {
+		follows = cfg.Branches
+	}
 	var local, remote []BranchSummary
 	_ = iter.ForEach(func(ref *plumbing.Reference) error {
 		name := ref.Name()
 		switch {
 		case name.IsBranch():
 			short := name.Short()
-			local = append(local, BranchSummary{Name: short, Tip: ref.Hash().String(), Current: short == current})
+			local = append(local, BranchSummary{Name: short, Tip: ref.Hash().String(), Current: short == current, Upstream: branchUpstream(follows[short])})
 		case name.IsRemote():
 			short := strings.TrimPrefix(string(name), "refs/remotes/")
 			// Skip symbolic HEAD aliases ("origin/HEAD -> origin/main").

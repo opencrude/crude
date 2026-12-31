@@ -132,6 +132,10 @@ func (b *fieldBox) Paint(buf *surface.CellBuffer, ox, oy int, _ PaintContext) {
 	}
 	fill := fieldFill(b.tokens, ColorPopupBg, true)
 	b.field.SetBackgroundColor(fill)
+	if r.H == 1 && b.tokens.Chips() {
+		PaintChipFill(buf, Rect{X: ox + r.X, Y: oy + r.Y, W: r.W, H: 1}, fill, b.tokens.Color(ColorPopupBg))
+		return
+	}
 	FillRect(buf, ox, oy, r, cell.BlankCell(fill))
 }
 

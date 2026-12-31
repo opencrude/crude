@@ -199,7 +199,7 @@ func (m *App) branchSections(branches []gitrepo.BranchSummary, recent bool, row 
 func (m *App) branchRow(branch gitrepo.BranchSummary, choose func(gitrepo.BranchSummary)) ui.ContextMenuItem {
 	root := m.git.panel.Snapshot().RepositoryRoot
 	owner, seq := m.workspaces.switchGen.Load(), m.git.repositoryGen
-	icon := ui.BranchIcon
+	icon := gitpanel.BranchIcon(branch)
 	if m.git.branchFavorites.has(root, branch) {
 		icon = ui.StarIcon
 	}

@@ -41,7 +41,7 @@ func (m *App) liveRenameItem(id string) ui.ContextMenuItem {
 func (m *App) renameAgentItem(sid, child, previous string) ui.ContextMenuItem {
 	owner, gen := m.ws, m.workspaces.switchGen.Load()
 	valid := func() bool { return m.ws == owner && m.workspaces.switchGen.Load() == gen }
-	return ui.ContextMenuItem{Label: "Rename agent…", Disabled: sid == "" || previous == setting.ErrandName, Action: func() {
+	return ui.ContextMenuItem{Label: "Rename agent…", Mark: m.menuMark(ui.RenameIcon), Disabled: sid == "" || previous == setting.ErrandName, Action: func() {
 		if !valid() {
 			return
 		}

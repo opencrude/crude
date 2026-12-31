@@ -112,7 +112,7 @@ func TestAgentRemovalKeepsCatalogAndChecksTarget(t *testing.T) {
 	paint := func() string { return bufferPlain(paintAccountSurface(t, s, 40, 18)) }
 	before := paint()
 	result := c.HandleAction(ui.EventContext{}, ui.Action{ID: "agents.remove"})
-	if after := paint(); before != after || strings.Contains(after, "Keep agent") {
+	if after := paint(); before != after || strings.Contains(after, "Remove \"") {
 		t.Fatalf("Remove replaced the catalog actions:\n%s", after)
 	}
 	msg := settingsPrompt(t, result)

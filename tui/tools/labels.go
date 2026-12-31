@@ -2,7 +2,6 @@ package tools
 
 import (
 	"cmp"
-	"fmt"
 	"strings"
 	"time"
 
@@ -328,19 +327,31 @@ func BuildToolTitle(msg conversation.ChatMessage, phase string) ToolTitle {
 		counts := ""
 		switch msg.ToolName {
 		case "edit_file", "apply_patch":
-			counts = fmt.Sprintf("-%s +%s", rendering.FormatCount(msg.ToolLivedRemoved), rendering.FormatCount(msg.ToolLivedAdded))
+			counts = lineCounts(msg.ToolLivedAdded, msg.ToolLivedRemoved)
 		case "write_file":
-			counts = "+" + rendering.FormatCount(msg.ToolLivedAdded)
+			counts = lineCounts(msg.ToolLivedAdded, 0)
+		}
+		if tokens := msg.ToolEstTokens; tokens > 0 && (msg.ToolName == "write_file" || msg.ToolName == "edit_file" || msg.ToolName == "apply_patch") {
+			counts = facts(counts, rendering.FormatTokens(tokens)+" tokens")
 		}
 		if counts != "" {
-			tokens := msg.ToolEstTokens
-			if tokens > 0 {
-				counts += " ↓" + rendering.FormatTokens(tokens)
-			}
 			title.Metadata = facts(counts, title.Metadata)
 		}
 	}
 	return title
+}
+
+// lineCounts names the lines that a change adds and removes, in the order of
+// every other list of changes. It leaves out a part that is zero.
+func lineCounts(added, removed int) string {
+	var parts []string
+	if added > 0 {
+		parts = append(parts, "+"+rendering.FormatCount(added))
+	}
+	if removed > 0 {
+		parts = append(parts, "-"+rendering.FormatCount(removed))
+	}
+	return strings.Join(parts, " ")
 }
 
 func resultMetadata(duration, reason string) string {

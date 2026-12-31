@@ -424,14 +424,14 @@ func (d *commitDetails) paintRow(buf *surface.CellBuffer, x, y, width int, item 
 	col += ui.DisclosureMarkWidth
 	if node.folder() {
 		mark.Paint(buf, 0, 0, tokens, muted, fill, ui.StateDefault)
-		if tokens.NerdFont() && col+3 < end {
+		if tokens.NerdFont() && col+4 < end {
 			icon := folderIcon(!d.folded[node.path])
 			role := tokens.TreeDirIcon()
 			if filled || !d.ready {
 				role = muted
 			}
 			buf.WriteString(col, y, icon, role, fill, 0)
-			col += rendering.VisibleWidth(icon) + 1
+			col += rendering.VisibleWidth(icon) + 2
 		}
 		col = buf.WriteString(col, y, rendering.TruncateMiddleVisual(node.name, end-col, "…"), ink, fill, 0)
 		if count := "  " + fileCount(node.files); col+rendering.VisibleWidth(count) <= end {

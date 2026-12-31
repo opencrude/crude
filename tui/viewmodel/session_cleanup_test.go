@@ -89,7 +89,7 @@ func TestIncognitoClearAfterBillingFailure(t *testing.T) {
 		send("/clear")
 		view := ansi.Strip(app.View().RenderContent())
 		if !app.overlayHost.IsOpen(sessionClearOverlay) || !strings.Contains(view, "Incognito agent") ||
-			!strings.Contains(view, "Cancel") || !strings.Contains(view, "Clear") || strings.Contains(view, "Keep:") {
+			!strings.Contains(view, "Cancel") || !strings.Contains(view, "Clear") || strings.Contains(view, "It keeps") {
 			t.Fatalf("width %d: missing private review:\n%s", w, view)
 		}
 		if w == 171 {
@@ -99,7 +99,7 @@ func TestIncognitoClearAfterBillingFailure(t *testing.T) {
 			}
 		}
 	}
-	paneJourneyKey(app, tea.KeyRight, 0)
+	paneJourneyKey(app, tea.KeyLeft, 0)
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd, func(msg tea.Msg) {
 		if result, ok := msg.(sessionClearedMsg); ok && result.err != nil {
@@ -177,7 +177,7 @@ func TestSessionClearConnectedComposerJourney(t *testing.T) {
 		t.Fatal("default confirmation did not cancel safely")
 	}
 	arm()
-	app.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	app.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd, func(msg tea.Msg) {
 		if clear, ok := msg.(sessionClearedMsg); ok && clear.err != nil {
@@ -251,7 +251,7 @@ func TestClearMovesTheUnsentPromptToTheNewAgent(t *testing.T) {
 	if !app.overlayHost.IsOpen(sessionClearOverlay) || !strings.Contains(ansi.Strip(app.View().RenderContent()), "moves to the new") {
 		t.Fatalf("the review does not say what happens to the prompt:\n%s", ansi.Strip(app.View().RenderContent()))
 	}
-	app.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	app.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	// The person goes on to type while the core removes the conversation.
 	app.Update(tea.KeyPressMsg{Code: '!', Text: "!"})
@@ -310,7 +310,7 @@ func TestClearedPromptWaitsForItsNewAgent(t *testing.T) {
 		if !app.overlayHost.IsOpen(sessionClearOverlay) {
 			t.Fatal("no review opened")
 		}
-		app.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+		app.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		commands := []tea.Cmd{cmd}
 		for len(commands) > 0 {

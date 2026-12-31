@@ -412,7 +412,7 @@ func TestContextMenuFileIconsFollowTheFileNotTheLabel(t *testing.T) {
 			surf := surface.NewSurface("menu", w, h, cell.TransparentBlank())
 			frame.Render(surf, &wm.RenderContext{Theme: th, Focused: true})
 			line := plainRow(surf, 3)
-			if strings.Contains(line, glyph+" "+label) != want || !strings.Contains(line, label) || !strings.Contains(line, "codexio") {
+			if strings.Contains(line, glyph+"  "+label) != want || !strings.Contains(line, label) || !strings.Contains(line, "codexio") {
 				t.Fatalf("icons=%v nerd=%v: %q", cfg.icons, cfg.nerd, line)
 			}
 			if menu == sub && strings.Contains(plainRow(surf, 4), glyph) {

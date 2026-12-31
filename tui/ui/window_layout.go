@@ -160,6 +160,12 @@ func roundRows(buf *surface.CellBuffer, r Rect, scroll *ScrollModel, behind cell
 	}
 }
 
+// RoundRows gives the filled rows in r round ends, for a list that a screen
+// lays out itself. Its rows keep their first and last column blank.
+func RoundRows(buf *surface.CellBuffer, r Rect, behind cell.Color, tokens *TokenSet) {
+	roundRows(buf, r, nil, behind, tokens)
+}
+
 // The round ends of a chip or a row, from the icon font.
 const (
 	roundLeft  = '\ue0b6'

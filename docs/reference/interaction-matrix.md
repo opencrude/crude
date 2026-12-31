@@ -113,7 +113,7 @@ on return or restart. Header telemetry follows the focused group.
 | Go Back / Go Forward | Alt+Left / Alt+Right; mouse back / forward buttons; header ← → | Returns to the previous place (tab, caret, scroll). In Settings, Back goes up one level and stops at the category root. Both arrows always keep their place in the header; one that has no place to go is muted. A focused diff keeps Alt+Left/Right for previous/next file. |
 | Previous / next pane | Alt+[ / Alt+] | Visual leaf order; remains available in compact presentation |
 | Grow / shrink pane | Ctrl+Alt+= / Ctrl+Alt+- | Shared split sizing with minimum bounds |
-| New Session in Pane | Group +; Ctrl+Alt+N; Ctrl+T then N/+ | + stands at the right end of the tab bar, in one place, never beside the × of a tab |
+| New Session in Pane | Group +; Ctrl+Alt+N; Ctrl+T then N/+ | + stands at the right end of the tab bar, in one place, never beside the × of a tab. A right-click on it opens the same menu as the arrow beside it |
 | Empty split actions | **New agent** / **Open file** / **Restore agent** / **Close pane**; N / O / R / C; Ctrl+W closes the empty split | Tab/Shift+Tab or arrow keys choose and Enter/Space activates; workspace home does not offer Close pane |
 | Restore agent in an empty split | Type to filter; Tab switches between search and list; arrows choose; Enter or one click opens | The Agents list replaces the actions inside that split. Esc clears the filter first. Back or Esc with no filter returns to the actions. |
 | Reorder tab | Drag tab along its own strip | Other tabs slide aside with a short ease-out; no split preview while the pointer stays on the strip; release moves only the order |

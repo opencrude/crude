@@ -125,7 +125,7 @@ func (m *App) gitLogBranchMenu(owner gitLogOwner) *ui.ContextMenuState {
 	choose := func(ref string, all bool) {
 		m.changeGitLogQuery(owner, func(q *gitrepo.LogQuery) { q.Ref, q.AllRefs, q.ExcludeCommit = ref, all, "" })
 	}
-	menu := &ui.ContextMenuState{Title: "Branch", SearchPlaceholder: "Find a branch"}
+	menu := &ui.ContextMenuState{Title: "Branch", OneValue: true, SearchPlaceholder: "Find a branch"}
 	menu.Sections = []ui.ContextMenuSection{{Searchable: true, Items: []ui.ContextMenuItem{
 		{Label: "Current branch", Detail: snapshot.Branch, Checked: query.Ref == "" && !query.AllRefs, Action: func() { choose("", false) }},
 		{Label: "All branches and tags", Checked: query.AllRefs, Action: func() { choose("", true) }},
@@ -176,7 +176,7 @@ func (m *App) gitLogAuthorMenu(owner gitLogOwner) *ui.ContextMenuState {
 		}
 		people = append(people, item)
 	}
-	menu := &ui.ContextMenuState{Title: "Author", SearchPlaceholder: "Find an author", Sections: []ui.ContextMenuSection{{Searchable: true, Items: first}}}
+	menu := &ui.ContextMenuState{Title: "Author", OneValue: true, SearchPlaceholder: "Find an author", Sections: []ui.ContextMenuSection{{Searchable: true, Items: first}}}
 	if len(people) > 0 {
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "People", Searchable: true, Items: people})
 	}
@@ -245,7 +245,7 @@ func (m *App) gitLogDateMenu(owner gitLogOwner) *ui.ContextMenuState {
 	if !known {
 		other.Checked, other.Detail = true, gitLogDatesText(query, now)
 	}
-	return &ui.ContextMenuState{Title: "Date", Sections: []ui.ContextMenuSection{{Items: items}, {Items: []ui.ContextMenuItem{other}}}}
+	return &ui.ContextMenuState{Title: "Date", OneValue: true, Sections: []ui.ContextMenuSection{{Items: items}, {Items: []ui.ContextMenuItem{other}}}}
 }
 
 // ---- path -------------------------------------------------------------------
@@ -270,7 +270,7 @@ func (m *App) gitLogPathMenu(owner gitLogOwner) *ui.ContextMenuState {
 		}
 		return row
 	}
-	menu := &ui.ContextMenuState{Title: "Path", Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
+	menu := &ui.ContextMenuState{Title: "Path", OneValue: true, Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{
 		{Label: "Any file or folder", Checked: query.Path == "", Action: choose("")},
 	}}}}
 	names := m.gitLogOpenFiles(owner.root)

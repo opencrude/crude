@@ -25,14 +25,14 @@ func TestWindowFrameTitleTruncatesByGraphemeColumns(t *testing.T) {
 			th.Tree.Config.UseNerdFont = new(false)
 			frame := NewWindowFrame("unicode-title", FrameWindow, NewTokenSet(th))
 			frame.SetTitle(tc.title)
-			bounds := Rect{X: 4, Y: 2, W: 12, H: 4}
+			bounds := Rect{X: 4, Y: 2, W: 13, H: 4}
 			frame.Layout(LayoutContext{}, bounds)
 
 			buf := surface.NewCellBuffer(24, 12)
 			const originX, originY = 3, 1
 			frame.Paint(buf, originX, originY, PaintContext{Theme: th})
 
-			// W=12 with a close action leaves exactly five title columns.
+			// W=13 with a close action leaves exactly five title columns.
 			titleX := originX + bounds.X + 3
 			titleY := originY + bounds.Y
 			got := frameTitleClusters(buf, titleX, titleY, 5)
@@ -50,7 +50,7 @@ func TestWindowFrameTitleTruncatesByGraphemeColumns(t *testing.T) {
 			}
 
 			ox := originX + bounds.X
-			if gotClose := buf.Get(ox+bounds.W-2, titleY).Char; gotClose != 'x' {
+			if gotClose := buf.Get(ox+bounds.W-3, titleY).Char; gotClose != 'x' {
 				t.Fatalf("close glyph=%q, want x after truncated title", gotClose)
 			}
 			if gotCorner := buf.Get(ox, titleY).Char; gotCorner != '╭' {

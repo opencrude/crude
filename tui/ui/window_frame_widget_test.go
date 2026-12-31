@@ -74,7 +74,7 @@ func TestWindowFrameWidgetPaintsOnlyUnifiedChrome(t *testing.T) {
 	if got := buf.Get(19, 7).Char; got != '╯' {
 		t.Fatalf("bottom-right chrome=%q, want rounded WindowFrame", got)
 	}
-	if got := buf.Get(18, 0).Char; got != 'x' {
+	if got := buf.Get(17, 0).Char; got != 'x' {
 		t.Fatalf("close glyph=%q, want WindowFrame close", got)
 	}
 	if got := buf.Get(3, 1).Char; got != 'X' {
@@ -377,3 +377,22 @@ func TestWindowFrameTitleActionAfterLayoutEmitsAction(t *testing.T) {
 }
 
 var _ WindowEventTarget = (*testFrameEventTarget)(nil)
+
+// The mark that closes a window with lines leaves the corner of the line.
+func TestCloseMarkKeepsTheCornerOfALine(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Lines = true
+	frame := NewWindowFrame("frame", FrameDialog, NewTokenSet(th))
+	frame.SetTitle("Settings")
+	frame.SetClosable(true)
+	host := NewHost(th, frame)
+	host.Resize(40, 10)
+	buf := surface.NewCellBuffer(40, 10)
+	host.Paint(buf)
+	if c := buf.Get(39, 0).Char; c != '╮' {
+		t.Fatalf("the top right corner is %q", c)
+	}
+	if close := frame.CloseBounds(); close.Empty() || close.X+close.W > 39 {
+		t.Fatalf("the close mark covers the edge: %+v", close)
+	}
+}

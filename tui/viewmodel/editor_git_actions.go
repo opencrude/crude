@@ -148,9 +148,12 @@ func (m *App) editorFileHistory(_ gitRefTarget, scope string) tea.Cmd {
 
 // withMenuIcon puts the icon of the action before its label.
 func (m *App) withMenuIcon(icon ui.ActionIcon, item ui.ContextMenuItem) ui.ContextMenuItem {
-	item.Mark = icon.ForFont(panelchrome.NerdFont(m.Theme))
+	item.Mark = m.menuMark(icon)
 	return item
 }
+
+// menuMark is the icon of a menu row in the font of this terminal.
+func (m *App) menuMark(icon ui.ActionIcon) string { return icon.ForFont(panelchrome.NerdFont(m.Theme)) }
 
 func (m *App) editorGitItem(ed *editor.Editor, token, label string, action func(gitRefTarget, string) tea.Cmd) ui.ContextMenuItem {
 	return ui.ContextMenuItem{Label: label, Action: func() {

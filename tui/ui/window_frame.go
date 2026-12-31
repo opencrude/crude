@@ -407,6 +407,11 @@ func PopoverHeight(rows int, tokens *TokenSet) int {
 	return frame.HeightFor(rows)
 }
 
+// lines reports that the rim is a line through the middle of the outer cells.
+func (f *WindowFrame) lines() bool {
+	return f.tokens == nil || f.tokens.Lines() || FirstRune(f.tokens.Glyphs().BorderV, '│') != '│'
+}
+
 // Layout assigns chrome and content rectangles.
 func (f *WindowFrame) Layout(ctx LayoutContext, r Rect) {
 	f.SetBounds(r)
@@ -459,6 +464,8 @@ func (f *WindowFrame) Layout(ctx LayoutContext, r Rect) {
 		f.closeR = Rect{X: r.W - 3, Y: titleRow, W: 3, H: 1}
 		if titleRow > 0 {
 			f.closeR.X = max(0, f.closeR.X-f.textInset()+1) // the mark ends with the content below it
+		} else if f.lines() {
+			f.closeR.X = max(0, f.closeR.X-1) // the corner of the line stays whole
 		}
 	} else {
 		f.closeR = Rect{}
@@ -529,7 +536,7 @@ func (f *WindowFrame) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 	// terminal with plain characters, draw the line through the middle of those
 	// cells. They keep the color below the window then: a fill there would show
 	// as a square edge outside the round border.
-	lines := f.tokens == nil || f.tokens.Lines() || FirstRune(g.BorderV, '│') != '│'
+	lines := f.lines()
 	titleBG, titleRow := bg, f.titleRow(r.H)
 	strip := !lines && titleRow == 0 && f.showsTitle()
 	if lines {

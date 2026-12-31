@@ -67,6 +67,7 @@ type ContextMenuState struct {
 	SearchPlaceholder string                  // empty when the level has no search field
 	Prepare           func(*ContextMenuState) // materialize a large level on first use
 	OnClose           func()                  // optional lifetime of work owned by this menu
+	OneValue          bool                    // every row sets the same value, so the menu opens on the checked one
 	Sections          []ContextMenuSection
 	Cursor            int    // index into FlatItems
 	Query             string // what the search field has now
@@ -210,13 +211,14 @@ func (s *ContextMenuState) Build() {
 	}
 }
 
-// hasOneChoice reports a menu whose first section has its only checked row: the
-// current one of some choices, not one of the switches of a command menu.
+// hasOneChoice reports a menu with one checked row that is the current one of
+// some choices, not one of the switches of a command menu: the menu says so
+// (OneValue), or the row stands in the first section.
 func (s *ContextMenuState) hasOneChoice() bool {
 	checked := 0
 	for si, section := range s.Sections {
 		for _, item := range section.Items {
-			if item.Checked && si > 0 {
+			if item.Checked && si > 0 && !s.OneValue {
 				return false
 			}
 			if item.Checked {

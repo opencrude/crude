@@ -1083,7 +1083,7 @@ func (ff *FormField) Paint(buf *surface.CellBuffer, originX, originY int, ctx Pa
 			if ff.meter != nil {
 				ff.meter.Paint(buf, originX+r.X, originY+r.Y, fieldCtx)
 			}
-			if ff.field.Unit != "" {
+			if ff.unitShown() {
 				unitX := controlX + controlW + 1
 				buf.WriteString(unitX, y, rendering.TruncateVisual(ff.field.Unit, max(0, x+r.W-unitX), "…"), mutedFG, rowBG, 0)
 			}
@@ -1175,7 +1175,7 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 		if ff.meter != nil {
 			ff.meter.Paint(buf, x, fieldY, ctx)
 		}
-		if ff.field.Unit != "" {
+		if ff.unitShown() {
 			buf.WriteString(vx+boxW+1, y, rendering.TruncateVisual(ff.field.Unit, max(0, x+r.W-vx-boxW-1), "…"), muted, bg, 0)
 		}
 	case FieldTextArea:
@@ -1265,6 +1265,12 @@ func (ff *FormField) switchOn() bool {
 		return ff.selectedIndex() == 0 // On and Yes come first (BoolFieldState)
 	}
 	return ff.field.Value.Bool()
+}
+
+// unitShown reports a value that has a unit. An empty box says "No limit", and
+// that has none.
+func (ff *FormField) unitShown() bool {
+	return ff.field.Unit != "" && ff.field.Value.String() != ""
 }
 
 // switchText is the state of a check box in words, when it says more than the

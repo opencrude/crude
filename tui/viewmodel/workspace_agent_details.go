@@ -281,10 +281,10 @@ func (m *App) fillLiveAgentFacts(data *workspacehub.AgentDetailsData, node *agen
 		lines = append(lines, workspacehub.DetailFact{Label: "Compacted context", Value: formatContext(contextForRoute(agentUsage, identity)), Role: ui.ColorMuted})
 	} else if hasUsage {
 		lines = append(lines, workspacehub.DetailFact{Label: "Last context", Value: formatContext(agentUsage) + " / " + agentUsage.ModelID, Role: contextRole(agentUsage)})
-		lines = append(lines, workspacehub.DetailFact{Label: "Reported", Value: agentUsage.MeasuredAt.Local().Format("2006-01-02 15:04:05"), Role: ui.ColorMuted})
+		lines = append(lines, workspacehub.DetailFact{Label: "Last request", Value: agentUsage.MeasuredAt.Local().Format("2006-01-02 15:04:05"), Role: ui.ColorMuted})
 	}
 	if state.TotalBytes > 0 {
-		lines = append(lines, workspacehub.DetailFact{Label: "Payload", Value: rendering.FormatBytes(state.TotalBytes) + " serialized; not tokens", Role: ui.ColorMuted})
+		lines = append(lines, workspacehub.DetailFact{Label: "Request size", Value: rendering.FormatBytes(state.TotalBytes), Role: ui.ColorMuted})
 	}
 	if m.AgentView.IsHidden(node.ID) {
 		lines = append(lines, workspacehub.DetailFact{Label: "Visibility", Value: "Minimized", Role: ui.ColorMuted})
@@ -301,7 +301,7 @@ func (m *App) fillLiveAgentFacts(data *workspacehub.AgentDetailsData, node *agen
 		}
 	}
 	data.Subtitle = subtitle
-	if summary := formatAgentState(state); summary != "" && !strings.EqualFold(summary, data.State) {
+	if summary := formatAgentState(state); summary != "" && !strings.EqualFold(summary, data.State) && !strings.EqualFold(summary, state.Detail) {
 		data.Facts = append(data.Facts, workspacehub.DetailFact{Label: "State", Value: summary, Role: ui.ColorFg})
 	}
 	if compact != "" {

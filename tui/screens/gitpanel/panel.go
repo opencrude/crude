@@ -176,6 +176,7 @@ type Panel struct {
 	logSearch        *historySearch
 	logPageRequested bool
 	logFiltersOn     int
+	margin           int // columns of the lists in the margin of the dock
 	generate         *ui.Button
 	edit             *ui.Button
 	fetch, pull      *ui.Button
@@ -890,10 +891,22 @@ func historyListItem(commit gitrepo.CommitSummary, now time.Time) ui.ListItem {
 	return ui.ListItem{ID: commit.Hash, Label: repositoryLabel(commit.Subject), Detail: commit.ShortHash + "  " + age, Payload: commit}
 }
 
+// BranchIcon is the icon of a branch in a list: a branch on a server has the
+// cloud that it has beside its commit in the log.
+func BranchIcon(branch gitrepo.BranchSummary) ui.ActionIcon {
+	if branch.Remote {
+		return ui.CloudIcon
+	}
+	return ui.BranchIcon
+}
+
 func (panel *Panel) syncBranches() {
 	var local, remote []ui.ListItem
 	for _, branch := range panel.snapshot.Branches {
 		item := ui.ListItem{ID: "branch:" + branch.Name, Label: branch.Name, Active: branch.Current, Payload: branch}
+		if item.Icon = BranchIcon(branch).ForFont(panel.tokens.NerdFont()); branch.Upstream != "" {
+			item.Detail = "→ " + branch.Upstream
+		}
 		if branch.Remote {
 			remote = append(remote, item)
 		} else {
@@ -1473,6 +1486,14 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	}
 	panel.tabs.SetRuleBleed(ctx.DockRule(width))
 	panel.tabs.Layout(ctx, ui.Rect{W: max(0, width-panel.dockHeaderInset), H: min(ui.StripHeight, height)})
+	// The text below the tabs starts on their column. The rows of the lists
+	// have a blank column before their text, which stands in the margin.
+	margin := 0
+	if !ctx.Phone() && ctx.DockInset > 0 {
+		margin = 1
+	}
+	panel.margin = margin
+	width += margin
 	bodyH := max(0, height-top)
 	panel.staleRow, panel.stagedNote = ui.Rect{}, ui.Rect{}
 	if panel.noRepository() {
@@ -1483,11 +1504,11 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	}
 	panel.messageBox.roomy = false
 	if panel.statusStale && bodyH > 0 && (!panel.ChangesVisible() || !panel.allChanges) {
-		panel.staleRow = ui.Rect{X: 1, Y: top, W: max(0, width-2), H: 1}
+		panel.staleRow = ui.Rect{X: 1 - margin, Y: top, W: max(0, width-2), H: 1}
 		top++
 		bodyH--
 	}
-	contentX := 0
+	contentX := -margin
 	leftW := width
 	panel.sideWidth = 0
 	if ctx.Phone() && !ui.CompactWidth(width) && panel.mode != ModeBranches {
@@ -1524,7 +1545,7 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	historyRow := panel.HistoryVisible() && !ctx.Phone() && width >= minWideHistory && panel.historyFiltersWidth(ctx)+branchW <= width
 	if historyRow {
 		// The filters and the branch share the first row of a wide log.
-		used := panel.layoutHistoryFilters(ctx, ui.Rect{X: 1, Y: top, W: width - branchW, H: min(1, bodyH)}, 40) + 3
+		used := panel.layoutHistoryFilters(ctx, ui.Rect{X: contentX + 1, Y: top, W: width - branchW, H: min(1, bodyH)}, 40) + 3
 		status.X += used
 		status.W -= used
 	}
@@ -1646,12 +1667,18 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			if panel.writing && room > 1 {
 				ruleH = 1
 			}
+			if !ctx.Phone() && spare >= 4 {
+				room-- // a blank row below the message
+			}
 			textH := panel.message.Measure(ctx, ui.Loose(inner.W, min(3, room-ruleH))).H
 			panel.messageBox.Layout(ctx, ui.Rect{X: inner.X, Y: y, W: inner.W, H: textH})
 			y += textH
 			if ruleH != 0 {
 				panel.writingRule.Layout(ctx, ui.Rect{X: inner.X, Y: y, W: inner.W, H: ruleH})
 				y += ruleH
+			}
+			if !ctx.Phone() && spare >= 4 {
+				y++
 			}
 			x := inner.X
 			buttons := []*ui.Button{panel.commit, panel.generate, panel.edit}
@@ -1777,7 +1804,7 @@ func (panel *Panel) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.
 	bounds := panel.Bounds()
 	tokens := panel.tokens
 	bg := tokens.Color(ui.ColorBg)
-	ui.FillRect(buf, originX, originY, bounds, cell.BlankCell(bg))
+	ui.FillRect(buf, originX, originY, ui.Rect{X: bounds.X - panel.margin, Y: bounds.Y, W: bounds.W + panel.margin, H: bounds.H}, cell.BlankCell(bg))
 	x, y := originX+bounds.X, originY+bounds.Y
 	if panel.noRepository() {
 		body := bounds

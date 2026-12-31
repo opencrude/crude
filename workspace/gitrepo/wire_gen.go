@@ -565,12 +565,13 @@ func (z *BranchDeletion) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *BranchSummary) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 5
-	o = append(o, 0x95)
+	// array header, size 6
+	o = append(o, 0x96)
 	o = msgp.AppendString(o, z.Name)
 	o = msgp.AppendString(o, z.Tip)
 	o = msgp.AppendBool(o, z.Current)
 	o = msgp.AppendBool(o, z.Remote)
+	o = msgp.AppendString(o, z.Upstream)
 	o = msgp.AppendInt(o, z.Recent)
 	return
 }
@@ -587,8 +588,8 @@ func (z *BranchSummary) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 5 {
-		err = msgp.ArrayError{Wanted: 5, Got: zb0001}
+	if zb0001 != 6 {
+		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
 		return
 	}
 	z.Name, bts, err = msgp.ReadStringBytes(bts)
@@ -611,6 +612,11 @@ func (z *BranchSummary) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Remote")
 		return
 	}
+	z.Upstream, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Upstream")
+		return
+	}
 	z.Recent, bts, err = msgp.ReadIntBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Recent")
@@ -622,7 +628,7 @@ func (z *BranchSummary) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *BranchSummary) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.Name) + msgp.StringPrefixSize + len(z.Tip) + msgp.BoolSize + msgp.BoolSize + msgp.IntSize
+	s = 1 + msgp.StringPrefixSize + len(z.Name) + msgp.StringPrefixSize + len(z.Tip) + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.Upstream) + msgp.IntSize
 	return
 }
 

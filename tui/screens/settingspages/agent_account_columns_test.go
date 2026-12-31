@@ -90,9 +90,9 @@ func TestAccountsListLeadsWithTheNameAndItsAgents(t *testing.T) {
 	}
 	got := tableText(t, rows)
 	for _, want := range []string{
-		"Example account | custom | 6 Agents | API key configured",
+		"Example account | custom | 6 agents | API key configured",
 		"Idle account | Spare | No agent | No credentials",
-		"Other account | ollama-cloud | 1 Agent | API key configured",
+		"Other account | ollama-cloud | 1 agent | API key configured",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing row %q:\n%s", want, got)
@@ -151,7 +151,7 @@ func TestAccountsUsedByCountOpensTheAgentNamesOnHover(t *testing.T) {
 	for i, r := range s.accounts.table.Rows() {
 		if r.ID == "example-account" {
 			row = i
-			want := fmt.Sprintf("%d Agents", len(m.accountUsers()["example-account"]))
+			want := fmt.Sprintf("%d agents", len(m.accountUsers()["example-account"]))
 			if got := r.Cells[used].Text; got != want {
 				t.Fatalf("Used by cell=%q want %q", got, want)
 			}

@@ -38,7 +38,7 @@ func (ts *TokenSet) FileIcon(path string) (string, cell.Color) {
 // FileIconWidth includes the gap only when the glyph will be painted.
 func (ts *TokenSet) FileIconWidth(path string) int {
 	if glyph, _ := ts.FileIcon(path); glyph != "" {
-		return rendering.VisibleWidth(glyph) + 1
+		return rendering.VisibleWidth(glyph) + rendering.VisibleWidth(iconGap(ts))
 	}
 	return 0
 }
@@ -51,7 +51,7 @@ func (ts *TokenSet) PaintFileIcon(buf *surface.CellBuffer, x, y, width int, path
 	if glyph == "" {
 		return 0
 	}
-	advance := rendering.VisibleWidth(glyph) + 1
+	advance := ts.FileIconWidth(path)
 	if advance >= width {
 		return 0
 	}
@@ -69,14 +69,15 @@ type FileLabels struct {
 	Tokens *TokenSet
 }
 
-// Keep the icon with the first word of the path in both plain text and Markdown.
-const fileIconGap = "\u00a0"
+// fileIconGap is the gap of an icon in a sentence. It keeps the icon with the
+// first word of the path, in plain text and in Markdown.
+func fileIconGap(icon string) string { return strings.ReplaceAll(IconSpace(icon), " ", "\u00a0") }
 
 // File returns the path of a known file with its optional type glyph.
 func (f FileLabels) File(path string) string {
 	label := f.Paths.Relative(path)
 	if icon, _ := f.Tokens.FileIcon(path); icon != "" {
-		return icon + fileIconGap + label
+		return icon + fileIconGap(icon) + label
 	}
 	return label
 }
@@ -104,7 +105,7 @@ func (f FileLabels) LinkLabel(target string) (prefix, label string) {
 		}
 	}
 	if glyph, _ := f.Tokens.FileIcon(ref.Path); glyph != "" {
-		prefix = glyph + fileIconGap
+		prefix = glyph + fileIconGap(glyph)
 	}
 	return prefix, label
 }

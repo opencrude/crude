@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi/kitty"
 
 	"crude/tui/cell"
@@ -268,4 +269,38 @@ func contentPlaceholders(app *App) bool {
 		}
 	}
 	return false
+}
+
+// A fill does not show without colors. The row that the keys act on is
+// reversed there, and the rows beside it are not.
+func TestSelectionShowsWithoutColor(t *testing.T) {
+	app := frameApp(t, false)
+	app.Update(tea.ColorProfileMsg{Profile: colorprofile.Ascii})
+	app.toggleCommandPalette()
+	app.View()
+	reversed := func() int {
+		rows := 0
+		screen := uv.NewScreenBuffer(app.width, app.height)
+		app.compositor.CurrentSurface().Draw(screen, screen.Bounds())
+		for y := range app.height {
+			cells := 0
+			for x := range app.width {
+				if c := screen.CellAt(x, y); c != nil && c.Style.Attrs&uv.AttrReverse != 0 {
+					cells++
+				}
+			}
+			if cells > 20 {
+				rows++
+			}
+		}
+		return rows
+	}
+	if got := reversed(); got != 1 {
+		t.Fatalf("%d rows are reversed, want the selected one", got)
+	}
+	app.Update(tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
+	app.View()
+	if got := reversed(); got != 0 {
+		t.Fatalf("%d rows are reversed in true color", got)
+	}
 }

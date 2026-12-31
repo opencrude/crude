@@ -485,7 +485,7 @@ func (m *App) agentItemMenu(item ui.ListItem, hit bool) *ui.ContextMenuState {
 		// Errand opens like any agent but is permanent: it has no Terminate.
 		errand := workspace.SessionIsErrand(m.ws.SessionsByAgent()[node.ID])
 		items := []ui.ContextMenuItem{
-			{Label: "Open agent", Action: func() { m.restoreAgent(node.ID) }},
+			{Label: "Open agent", Mark: m.menuMark(ui.AgentIcon), Action: func() { m.restoreAgent(node.ID) }},
 			{Label: "Open in window", Action: func() {
 				m.openAgentInWindow(node.ID)
 			}},
@@ -500,7 +500,7 @@ func (m *App) agentItemMenu(item ui.ListItem, hit bool) *ui.ContextMenuState {
 			ui.ContextMenuItem{Label: "Minimize agent", Disabled: m.AgentView.IsHidden(node.ID), Action: func() {
 				m.minimizeAgent(node.ID)
 			}},
-			ui.ContextMenuItem{Label: "Stop current run", Disabled: !m.canCancelAgent(node.ID), Action: func() {
+			ui.ContextMenuItem{Label: "Stop current run", Mark: m.menuMark(ui.StopIcon), Disabled: !m.canCancelAgent(node.ID), Action: func() {
 				m.requestStopAgent(node.ID)
 			}},
 		)
@@ -521,7 +521,7 @@ func (m *App) agentItemMenu(item ui.ListItem, hit bool) *ui.ContextMenuState {
 			}})
 		}
 		items = append(items,
-			ui.ContextMenuItem{Label: "Copy agent name", Action: func() { m.copyToClipboard(item.Label) }},
+			ui.ContextMenuItem{Label: "Copy agent name", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(item.Label) }},
 			ui.ContextMenuItem{Label: "Copy model", Disabled: node.Model == "", Action: func() { m.copyToClipboard(node.Model) }},
 		)
 		st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Agent", Items: items})
@@ -825,7 +825,7 @@ func (m *App) tabContextMenu(tab window.Tab) *ui.ContextMenuState {
 			{Label: "Continue run", Disabled: !m.canRetryAgentRecovery(agentID), Action: func() {
 				m.runDetachedAsyncCmd(m.retryAgentRecovery(agentID))
 			}},
-			{Label: "Stop current run", Disabled: !m.canCancelAgent(agentID), Action: func() {
+			{Label: "Stop current run", Mark: m.menuMark(ui.StopIcon), Disabled: !m.canCancelAgent(agentID), Action: func() {
 				m.requestStopAgent(agentID)
 			}},
 		}

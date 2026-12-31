@@ -151,3 +151,14 @@ func TestContextMenuChoicesOpenOnTheCurrentOne(t *testing.T) {
 	st.Build()
 	assert.Equal(t, 0, st.Cursor)
 }
+
+func TestMenuOfOneValueOpensOnTheCurrentRowOfAnySection(t *testing.T) {
+	menu := &ContextMenuState{OneValue: true, Sections: []ContextMenuSection{
+		{Items: []ContextMenuItem{{Label: "Current branch"}, {Label: "All branches"}}},
+		{Items: []ContextMenuItem{{Label: "main"}, {Label: "topic", Checked: true}}},
+	}}
+	menu.Build()
+	if menu.Cursor != 3 {
+		t.Fatalf("the menu opens on row %d, want the checked row", menu.Cursor)
+	}
+}
