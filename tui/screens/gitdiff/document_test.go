@@ -690,7 +690,7 @@ func TestFileHeadersKeepTheirColumns(t *testing.T) {
 	if a, b, c := end("staged", "Open"), end("working", "Open"), end("fresh", "Open"); a != b || b != c {
 		t.Errorf("Open starts at %d, %d and %d:\n%s", a, b, c, text)
 	}
-	if a, b, c := end("staged", "−1")+2, end("working", "−2")+2, end("fresh", "−0")+2; a != b || b != c {
-		t.Errorf("the counts end at %d, %d and %d:\n%s", a, b, c, text)
+	if a, b := end("staged", "−1"), end("working", "−2"); a != b || strings.Contains(text, "−0") || strings.Contains(text, "+0") {
+		t.Errorf("the counts end at %d and %d, or a zero shows:\n%s", a+2, b+2, text)
 	}
 }

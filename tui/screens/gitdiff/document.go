@@ -1057,9 +1057,16 @@ func (document *Document) statsText(file *File) string {
 }
 
 // ChangedLines formats the counts of added and removed lines, which a diff
-// paints in their own colors.
+// paints in their own colors. A count of zero is blank, and it keeps its columns.
 func ChangedLines(added, removed int) (plus, minus string) {
-	return fmt.Sprintf("+%d", added), fmt.Sprintf("−%d", removed)
+	plus, minus = "  ", "  "
+	if added > 0 {
+		plus = fmt.Sprintf("+%d", added)
+	}
+	if removed > 0 {
+		minus = fmt.Sprintf("−%d", removed)
+	}
+	return plus, minus
 }
 
 func (document *Document) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.PaintContext) {

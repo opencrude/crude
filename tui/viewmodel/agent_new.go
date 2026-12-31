@@ -149,7 +149,7 @@ func (m *App) addNewTabSearch(menu *ui.ContextMenuState, group window.GroupID) {
 		section.SearchOnly = true
 		menu.Sections = append(menu.Sections, section)
 	}
-	files := m.withMenuIcon(ui.FindIcon, ui.ContextMenuItem{Label: "Find in the file names", Detail: m.menuShortcut("search.file.open"), AnyQuery: true})
+	files := m.withMenuIcon(ui.FindIcon, ui.ContextMenuItem{Label: "Find in file names", Detail: m.menuShortcut("search.file.open"), AnyQuery: true})
 	files.Action = m.agentMenuFence(group)(func() { m.runDetachedAsyncCmd(m.goToFileNamed(menu.Query)) })
 	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Searchable: true, SearchOnly: true, Items: []ui.ContextMenuItem{files}})
 }

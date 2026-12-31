@@ -94,7 +94,7 @@ func TestPhoneJobsAreTouchRows(t *testing.T) {
 
 func TestPhoneJobsEmptyPageSaysWhatComesHere(t *testing.T) {
 	_, _, lines := phoneJobs(t, nil, time.Now(), 20)
-	if text := strings.Join(lines(), "\n"); !strings.Contains(text, noJobs.Title) || !strings.Contains(text, "Commands that agents leave") {
+	if text := strings.Join(lines(), "\n"); !strings.Contains(text, noJobs.Title) || !strings.Contains(text, "Commands that agents") {
 		t.Fatalf("the empty page:\n%s", text)
 	}
 }

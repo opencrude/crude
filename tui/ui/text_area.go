@@ -639,7 +639,7 @@ func (t *TextArea) paintPromptPrefix(buf *surface.CellBuffer, x, y int, fg, bg c
 	if isFirst {
 		if pc := t.promptChar(); pc != "" {
 			if t.tokens != nil {
-				pf = t.tokens.Color(ColorAccent)
+				pf = t.tokens.Color(ColorFg)
 			}
 			buf.WriteString(x, y, pc, pf, bg, 0)
 			// trailing space keeps default fg (or bg fill)

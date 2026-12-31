@@ -422,8 +422,14 @@ func (screen *Screen) paintTitle(buf *surface.CellBuffer, col, y, end int) {
 		optional("  "+count, ui.ColorMuted)
 	}
 	if plus, minus := gitdiff.ChangedLines(added, removed); rendering.VisibleWidth(plus+minus)+3 <= end-col {
-		write("  "+plus+" ", ui.ColorDiffAddition, 0)
-		write(minus, ui.ColorDiffDeletion, 0)
+		gap := "  "
+		if added > 0 {
+			write(gap+plus, ui.ColorDiffAddition, 0)
+			gap = " "
+		}
+		if removed > 0 {
+			write(gap+minus, ui.ColorDiffDeletion, 0)
+		}
 	}
 	if screen.source == SourceChanges && screen.branch != "" {
 		optional("  "+ui.IconText(gitdiff.BranchIcon(tokens.NerdFont()), screen.branch), ui.ColorMuted)

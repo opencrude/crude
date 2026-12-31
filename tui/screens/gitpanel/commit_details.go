@@ -378,8 +378,14 @@ func (d *commitDetails) paint(buf *surface.CellBuffer, x, y int) {
 		default:
 			write(fileCount(files), ui.ColorFg, cell.AttrBold)
 			plus, minus := gitdiff.ChangedLines(d.tree.added, d.tree.removed)
-			write("  "+plus, ui.ColorDiffAddition, 0)
-			write(" "+minus, ui.ColorDiffDeletion, 0)
+			gap := "  "
+			if d.tree.added > 0 {
+				write(gap+plus, ui.ColorDiffAddition, 0)
+				gap = " "
+			}
+			if d.tree.removed > 0 {
+				write(gap+minus, ui.ColorDiffDeletion, 0)
+			}
 			if d.view.Hidden > 0 {
 				write(fmt.Sprintf("  The first %d show", len(d.view.Files)), ui.ColorMuted, 0)
 			}

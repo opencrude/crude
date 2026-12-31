@@ -492,6 +492,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	prompt := ""
 	if item, ok := s.currentItem(); ok && len(item.Options) > 0 && !s.reviewing && s.paneW >= 6 {
 		prompt = ui.ChoiceMark(s.tokens, item.Multiple, containsCustom(s.choices[s.index]))
+		if s.tokens.NerdFont() {
+			prompt += " " // the gap after the icon of the choices above
+		}
 	}
 	if composer := s.currentComposer(); composer != nil {
 		composer.SetPrompt(prompt)

@@ -23,7 +23,6 @@ import (
 	"crude/core/coreprotocol"
 	"crude/internal/termstream"
 	"crude/text/textencoding"
-	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/theme"
@@ -790,13 +789,13 @@ func (m *Model) accountRows() []ui.TableRow {
 			status = "API key configured"
 		}
 		names := users[id]
-		usedRole, usedAttr := ui.ColorMuted, cell.Attrs(0)
+		usedRole := ui.ColorMuted
 		if len(names) > 0 {
 			// The count reads as a link: its agent names open on hover.
-			usedRole, usedAttr = ui.ColorAccent, cell.AttrUnderline
+			usedRole = ui.ColorAccent2
 		}
 		rows = append(rows, ui.TableRow{ID: id, Payload: names, Cells: []ui.TableCell{
-			{Text: setting.AccountName(m.accounts, id)}, {Text: accountConnectionLabel(a), Role: ui.ColorMuted}, {Text: usedByCell(names), Role: usedRole, Attr: usedAttr}, {Text: status, Role: ui.ColorMuted},
+			{Text: setting.AccountName(m.accounts, id)}, {Text: accountConnectionLabel(a), Role: ui.ColorMuted}, {Text: usedByCell(names), Role: usedRole}, {Text: status, Role: ui.ColorMuted},
 		}})
 	}
 	return rows

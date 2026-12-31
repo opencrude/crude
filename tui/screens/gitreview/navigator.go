@@ -1,8 +1,6 @@
 package gitreview
 
 import (
-	"fmt"
-
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/cell"
@@ -96,7 +94,8 @@ func (navigator *fileNavigator) Paint(buf *surface.CellBuffer, originX, originY 
 		buf.WriteString(x+1, y+local, code, tokens.Color(gitdiff.CodeRole(code, file.Change.Area)), fill, cell.AttrBold)
 		stats := ""
 		if file.Note == "" {
-			stats = fmt.Sprintf("+%d −%d", file.Added, file.Removed)
+			plus, minus := gitdiff.ChangedLines(file.Added, file.Removed)
+			stats = plus + " " + minus
 		}
 		statsW := rendering.VisibleWidth(stats)
 		limit := bounds.W - statsW - 2

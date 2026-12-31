@@ -987,7 +987,7 @@ func TestLanguageToolsShowServerStateAndControlExactInstances(t *testing.T) {
 	push(statuscenter.LSPServerHealth{ID: "fx-1", Name: "fixture-server", Command: "fixture-server", Connected: true, RootURI: fileuri.FromPath(root)})
 	s.lsp.showDetail()
 	overview := s.lsp.form.Field("tool-overview").FieldState().Value.String()
-	if !strings.Contains(overview, "Server: Running · "+root) || strings.Contains(overview, "file:") {
+	if !strings.Contains(overview, "Server: Running · "+ui.ShortPath(root)) || strings.Contains(overview, "file:") {
 		t.Fatalf("server folder is not a native path %q:\n%s", root, overview)
 	}
 	// One server for each project root: the row says how many run, as the
@@ -1000,7 +1000,7 @@ func TestLanguageToolsShowServerStateAndControlExactInstances(t *testing.T) {
 	}
 	s.lsp.showDetail()
 	overview = s.lsp.form.Field("tool-overview").FieldState().Value.String()
-	if !strings.Contains(overview, "Server: Running · "+root) || !strings.Contains(overview, "Server: Running · "+nested) {
+	if !strings.Contains(overview, "Server: Running · "+ui.ShortPath(root)) || !strings.Contains(overview, "Server: Running · "+ui.ShortPath(nested)) {
 		t.Fatalf("tool page does not list both servers:\n%s", overview)
 	}
 	push(statuscenter.LSPServerHealth{ID: "fx-1", Command: "fixture-server", Connected: true},

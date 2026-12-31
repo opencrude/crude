@@ -299,6 +299,13 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 			}
 		}
 		if columns.markWidth > 0 && right-left > columns.markWidth {
+			if glyph == "" && item.FilePath != "" {
+				ink := cell.NoColor
+				if current || st == StateDisabled {
+					ink = fg
+				}
+				tokens.PaintFileIcon(buf, x+left, y, columns.markWidth, item.FilePath, ink, bg)
+			}
 			if glyph != "" {
 				if payload.Menu != nil && payload.Menu.Sheet {
 					PaintIcon(buf, x+left, y, glyph, mark, bg, true, false)
@@ -332,7 +339,7 @@ func contextMenuRowPainter(columns contextMenuColumns, list *List) ListRowPainte
 				available -= written
 			}
 		}
-		if item.FilePath != "" {
+		if item.FilePath != "" && (glyph != "" || columns.markWidth == 0) {
 			ink := cell.NoColor
 			if current || st == StateDisabled {
 				ink = fg

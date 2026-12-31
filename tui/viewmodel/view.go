@@ -594,7 +594,7 @@ func (m *App) configureHeaderScreen() {
 		nav = left[:1]
 		nerd := panelchrome.NerdFont(m.Theme)
 		menuIcon := ui.MenuIcon.ForFont(nerd)
-		menu := shellheader.Segment{Text: " " + ui.IconText(menuIcon, ""), Short: menuIcon, Tooltip: "Menu", Role: ui.ColorAccent, Action: "navigation.open"}
+		menu := shellheader.Segment{Text: ui.IconText(menuIcon, ""), Short: menuIcon, Tooltip: "Menu", Role: ui.ColorAccent, Action: "navigation.open"}
 		back := shellheader.Segment{Text: "← Back", Role: ui.ColorFg, Action: "navigation.back"}
 		left = []shellheader.Segment{menu}
 		if m.sidebarHostVisible() {

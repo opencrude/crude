@@ -153,7 +153,7 @@ func TestNewTabMenuSearchFindsOpenTabsAndFiles(t *testing.T) {
 		_, cmd := app.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 		runAppCommand(t, app, cmd)
 	}
-	if rows := shown(); !strings.Contains(rows, "Open tabs|alpha.go") || strings.Contains(rows, "beta.go") || !strings.Contains(rows, "Find in the file names") {
+	if rows := shown(); !strings.Contains(rows, "Open tabs|alpha.go") || strings.Contains(rows, "beta.go") || !strings.Contains(rows, "Find in file names") {
 		t.Fatalf("the search shows %s", rows)
 	}
 	_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})

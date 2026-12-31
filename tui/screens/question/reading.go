@@ -331,7 +331,14 @@ func (a *answerList) paintRow(buf *surface.CellBuffer, x, y, width int, item ui.
 	if row.source.Selectable() && state != ui.StateDefault && state != ui.StateDisabled && (row.source.Detail == "" || localRow < row.labelRows) {
 		fg, bg = tokens.ListRowColors(state)
 	}
-	ui.FillRect(buf, 0, 0, ui.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(bg))
+	if surface := tokens.Color(a.surface); bg.Equal(surface) {
+		ui.FillRect(buf, 0, 0, ui.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(bg))
+	} else if band := (ui.Rect{X: x - 1, Y: y, W: width + 2, H: 1}); tokens.NerdFont() && item.Height == 1 {
+		// The margin beside the text has the ends of the fill, as in a table.
+		ui.PaintChipFill(buf, band, bg, surface)
+	} else {
+		ui.FillRect(buf, 0, 0, band, cell.BlankCell(bg))
+	}
 	if row.source.Separator {
 		glyph := ui.FirstRune(tokens.Glyphs().BorderH, '─')
 		buf.WriteString(x, y, strings.Repeat(string(glyph), width), tokens.Color(ui.ColorPopupDivider), bg, 0)

@@ -477,10 +477,10 @@ func (c *lspCatalog) detailFacts(tool languageToolRow) string {
 			if path, err := fileuri.ToPath(root); err == nil {
 				root = path
 			}
-			line += " · " + root
+			line += " · " + ui.ShortPath(root)
 		}
 		if server.Executable != "" {
-			line += "\nProgram: " + server.Executable
+			line += "\nProgram: " + ui.ShortPath(server.Executable)
 		} else if server.Command != "" {
 			line += "\nCommand: " + server.Command
 		}
@@ -494,7 +494,7 @@ func (c *lspCatalog) detailFacts(tool languageToolRow) string {
 	case tool.managed != nil:
 		return facts.String() + "\n" + toolDescription(*tool.managed)
 	case tool.external != nil:
-		return facts.String() + "Command: " + tool.external.Command + "\nExecutable: " + tool.external.Executable +
+		return facts.String() + "Command: " + tool.external.Command + "\nExecutable: " + ui.ShortPath(tool.external.Executable) +
 			"\n\nCrude did not install this program and cannot delete it."
 	}
 	// The subtitle already says the tool was not checked.

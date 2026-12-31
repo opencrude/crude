@@ -124,7 +124,7 @@ func toolDescription(t insight.CodeTool) string {
 		checksumSource = "Calculated from installed files, not a source checksum"
 	}
 	return fmt.Sprintf("Name: %s\nVersion: %s\nSize: %s (%d bytes)\nFolder: %s\nExecutable: %s\nSource: %s\nDownload: %s\nSHA-256: %s\nChecksum source: %s\nLicense: %s\nInstalled: %s\nInstalled by: %s\nApproval: %s\nWorkspaces: %s\nLast used: %s",
-		t.Package, t.Version, codeToolSize(t.Size), t.Size, t.Dir, t.Executable, t.Source, t.URL, t.SHA256, checksumSource,
+		t.Package, t.Version, codeToolSize(t.Size), t.Size, ui.ShortPath(t.Dir), ui.ShortPath(t.Executable), t.Source, t.URL, t.SHA256, checksumSource,
 		mapDefault(strings.Join(t.Licenses, ", "), "Not recorded"), codeToolTime(t.InstalledAt, "Not recorded"), t.InstalledBy, t.Approval,
 		mapDefault(strings.Join(t.Workspaces, "\n"), "No recorded workspace use"), codeToolTime(t.LastUsed, "Not used yet"))
 }

@@ -2,7 +2,6 @@ package gitdiff
 
 import (
 	"fmt"
-	"strings"
 
 	"crude/tui/cell"
 	"crude/tui/rendering"
@@ -120,7 +119,7 @@ func (document *Document) paintPhoneRow(buf *surface.CellBuffer, x, y, index int
 		buf.WriteString(x+end, y, chevron, muted, fill, 0)
 		end--
 		if stats := document.statsText(file); stats != "" {
-			added, removed, _ := strings.Cut(stats, " ")
+			added, removed := ChangedLines(file.Added, file.Removed)
 			at := end - rendering.VisibleWidth(stats)
 			buf.WriteString(x+at, y, added, tokens.Color(ui.ColorDiffAddition), fill, 0)
 			buf.WriteString(x+at+rendering.VisibleWidth(added)+1, y, removed, tokens.Color(ui.ColorDiffDeletion), fill, 0)

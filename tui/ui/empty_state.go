@@ -45,7 +45,20 @@ func (e EmptyState) hint(width int, large bool) []string {
 	lines := rendering.WordWrap(e.Hint, width)
 	if len(lines) > emptyHintRows {
 		rest := strings.Join(lines[emptyHintRows-1:], " ")
-		lines = append(lines[:emptyHintRows-1], rendering.TruncateVisual(rest, width, "…"))
+		return append(lines[:emptyHintRows-1], rendering.TruncateVisual(rest, width, "…"))
+	}
+	if len(lines) == 2 {
+		// Two sentences take a line each, so that no line has one word left.
+		if first, second, ok := strings.Cut(e.Hint, ". "); ok && rendering.VisibleWidth(first)+1 <= width && rendering.VisibleWidth(second) <= width {
+			return []string{first + ".", second}
+		}
+	}
+	for len(lines) > 1 && width > 1 {
+		narrower := rendering.WordWrap(e.Hint, width-1)
+		if len(narrower) > len(lines) {
+			break
+		}
+		lines, width = narrower, width-1
 	}
 	return lines
 }
