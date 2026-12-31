@@ -292,3 +292,36 @@ func TestSessionRegistryPublishesClosedChildLinks(t *testing.T) {
 		t.Fatalf("registry lost durable relationships: %+v", children)
 	}
 }
+
+func TestProgramTitlePublishesWithoutAConversationSummary(t *testing.T) {
+	r := newInvocationRuntime(t)
+	defer r.Close()
+	c, id := resourceConnection(t, r, t.TempDir(), "program-title")
+	var root workspace.NewSessionResult
+	decodeResource(t, callCore(t, c, "create", id, coreprotocol.NewSession, coreprotocol.InvocationSessionRequest{}), &root)
+	if root.SessionID == "" || root.OrchID == "" {
+		t.Fatal(root)
+	}
+	c.mu.Lock()
+	a := c.attached[id]
+	c.mu.Unlock()
+	a.SendAgentEventWithID("agent_session_title", "  First\n title  ", root.OrchID)
+	state := awaitIdleState(t, a, coreprotocol.TopicRegistry, func(state coreprotocol.WorkspaceState) bool {
+		return state.Registry != nil && len(*state.Registry) == 1 && (*state.Registry)[0].HistoryTitle == "First title"
+	})
+	row := (*state.Registry)[0]
+	if row.HistorySummary != "" || row.ID != root.SessionID || row.NameChosen {
+		t.Fatalf("registry: %+v", row)
+	}
+	db := a.ws.WorkspaceDB
+	if changed, err := db.RecordProgramTitle(t.Context(), root.SessionID, "Replacement"); err != nil || changed {
+		t.Fatal(changed, err)
+	}
+	if err := db.Memory.SaveSessionSummary(t.Context(), memory.SessionSummary{SessionID: root.SessionID, Title: "Curated", Summary: "Context", TurnCount: 1}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.ListSessions()
+	if err != nil || len(rows) != 1 || rows[0].HistoryTitle != "Curated" || rows[0].LastUsedAt != row.LastUsedAt {
+		t.Fatalf("summary: %+v %v", rows, err)
+	}
+}

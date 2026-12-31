@@ -48,6 +48,33 @@ func (a *actor) prepareControlDomain(in control.Request, owner coreprotocol.Owne
 	if run, apply, handled := a.prepareControlDiagnostics(in, owner); handled {
 		return run, apply, true
 	}
+	if in.CommandID == coreprotocol.SessionPin {
+		var input struct {
+			SessionID string `json:"session_id"`
+			Pinned    *bool  `json:"pinned"`
+		}
+		if err := controlDecode(in.Input, &input); err != nil {
+			return controlFailure(in, control.Invalid, err.Error())
+		}
+		if input.Pinned == nil || input.SessionID == "" || in.Target.ResourceID != "" && in.Target.ResourceID != input.SessionID {
+			return controlFailure(in, control.Invalid, "session.pin: session_id and pinned required for the exact resource")
+		}
+		pin, err := a.ws.PrepareSessionPin(input.SessionID, *input.Pinned)
+		if err != nil {
+			return controlFailure(in, control.Unavailable, err.Error())
+		}
+		return func(ctx context.Context) control.Result {
+				if err := pin(ctx); err != nil {
+					return failedControl(in, control.OperationFailed, err.Error())
+				}
+				return control.Result{RequestID: in.ID, OperationID: in.ID, State: control.Committed, ResourceIDs: []string{input.SessionID}, Output: controlJSON(input)}
+			}, func(out control.Result) control.Result {
+				if out.State == control.Committed {
+					a.queueState(coreprotocol.TopicRegistry)
+				}
+				return out
+			}, true
+	}
 	if in.CommandID == "session.clear_preview" || in.CommandID == "session.clear" {
 		return a.prepareClearControl(in, owner)
 	}

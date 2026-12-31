@@ -36,10 +36,10 @@ func TestPreviousAgentsUseRecencyAfterCoreRestart(t *testing.T) {
 		})
 	}
 	old := remoteJourneyCreate(t, shell)
-	oldSession, oldName := shell.app.ActiveSession.SessionID, shell.app.ws.AgentMgr().Node(old).Label
+	oldSession, oldName := shell.app.ActiveSession.SessionID, taskTitle(favoritePrompt)
 	send(old, favoritePrompt, 1)
 	newer := remoteJourneyCreate(t, shell)
-	newSession, newName := shell.app.ActiveSession.SessionID, shell.app.ws.AgentMgr().Node(newer).Label
+	newSession, newName := shell.app.ActiveSession.SessionID, taskTitle(newerPrompt)
 	send(newer, newerPrompt, 2)
 	shell.app.switchToAgentView(old)
 	send(old, "Return to my favorite agent", 3)
@@ -57,7 +57,7 @@ func TestPreviousAgentsUseRecencyAfterCoreRestart(t *testing.T) {
 	check := func(firstID, firstName, secondName string) {
 		t.Helper()
 		app := shell.app
-		app.showPreviousAgents()
+		app.showChats()
 		rows := agentsPanel(t, app)
 		first, second := panelRow(rows, firstName), panelRow(rows, secondName)
 		if first < 0 || second <= first {
@@ -67,7 +67,7 @@ func TestPreviousAgentsUseRecencyAfterCoreRestart(t *testing.T) {
 			t.Fatalf("Previous Agents focused %q, want %q", item.ID, firstID)
 		}
 		app.toggleWorkspacePanel(termdock.PanelWorkspace)
-		clickHubTab(t, app, "Agents")
+		clickHubTab(t, app, "Chats")
 		list, ok := app.screenRectOf(ui.NewID(workspaceAgentsID, "list"))
 		if !ok || list.Empty() {
 			t.Fatal("the Workspace Agents list is not on screen")
@@ -87,7 +87,7 @@ func TestPreviousAgentsUseRecencyAfterCoreRestart(t *testing.T) {
 	runtime = remoteJourneyRuntime(t, endpoint)
 	shell = newRemoteJourneyShell(t, runtime, root)
 	check(oldSession, oldName, newName)
-	shell.app.showPreviousAgents()
+	shell.app.showChats()
 	rows := agentsPanel(t, shell.app)
 	// One click opens a previous agent. A second click could land on the
 	// row that moved under the pointer once the agent opened.

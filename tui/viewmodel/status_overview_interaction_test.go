@@ -20,7 +20,7 @@ func TestWorkspacePanelRowClickRoutesThroughRootHost(t *testing.T) {
 	bindDetailFixture(app, "root")
 	app.ws.AgentMgr().Node("root").Label = "Target agent"
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	clickHubTab(t, app, "Agents")
+	clickHubTab(t, app, "Chats")
 	app.paintShellFrame()
 	r, ok := app.mountedRowRect(app.hub.agents.list)
 	if !ok || app.hostOf(app.hub.agents.list.ID()) != app.rootHost {

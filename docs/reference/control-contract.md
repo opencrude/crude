@@ -133,6 +133,12 @@ commands do not change other rules or connection settings. They do not expose
 credentials, headers or private account URLs. Only `providers: true` requests
 directory data. No command sends an inference request.
 
+`session.pin` is a journaled domain write. Supply `session_id` from
+`session.list` and an explicit boolean `pinned`. It changes only that workspace
+registration. It cannot create, open or reorder work, select a shell tab, or
+pin Incognito or workspace Errand sessions. A supplied resource ID must match.
+`session.list` returns `Pinned` and `NameChosen` for live and saved roots.
+
 Session settings are session-owned fields of the same settings catalog. Besides
 model, thinking and permission fields they include `multi_agent`,
 `code_intelligence` (the agent `lsp` tool) and `max_sub_agents` (0 = inherit the

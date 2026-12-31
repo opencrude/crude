@@ -146,6 +146,7 @@ func TestSessionClearCommitsExactReviewedCleanup(t *testing.T) {
 				t.Fatal(err)
 			}
 			w.Status.Notify(statuscenter.NotificationRecord{Summary: "clear-notice", Owner: statuscenter.ResourceRef{SessionID: "clear-me"}})
+			callCore(t, c, "pin", attach.WorkspaceID, coreprotocol.SessionPin, coreprotocol.SessionPinRequest{SessionID: "clear-me", Pinned: true})
 			var plan coreprotocol.SessionClearPlan
 			decodeResource(t, callCore(t, c, "preview", attach.WorkspaceID, coreprotocol.SessionClearPreview, coreprotocol.SessionClearRequest{SessionID: "clear-me"}), &plan)
 			if plan.Keep.KeepMemory != keep || plan.Keep.KeepPrompts != keep || plan.Keep.KeepBoard != keep || plan.Token == "" {
@@ -162,7 +163,7 @@ func TestSessionClearCommitsExactReviewedCleanup(t *testing.T) {
 			callCore(t, c, "clear", attach.WorkspaceID, coreprotocol.SessionClearApply, coreprotocol.SessionClearRequest{SessionID: "clear-me", Token: plan.Token})
 			var registry coreprotocol.SessionRegistry
 			decodeResource(t, callCore(t, c, "sessions", attach.WorkspaceID, coreprotocol.ListSessions, coreprotocol.Empty{}), &registry)
-			if len(registry) != 1 || registry[0].ID != "leave-me" {
+			if len(registry) != 1 || registry[0].ID != "leave-me" || registry[0].Pinned {
 				t.Fatalf("wrong registry after clear: %+v", registry)
 			}
 			if _, err := os.Stat(filepath.Join(w.WorkspaceDir, "sessions", "clear-me")); !os.IsNotExist(err) {

@@ -255,9 +255,9 @@ Opening a chosen session through `HistoryLatest` does not save it, start an
 agent or accept input. Large, independently readable JSONL sources can open
 on their newest complete records. Other sources open whole. Once the chat
 opens, `HistorySave` verifies the same store, session and source version,
-reads the full record and uses the existing import transaction. The original
-preview API still requires its exact digest. The index never supplies the
-transcript to save. A changed selection requires a new opening.
+reads the full record and uses the existing import transaction. The index
+never supplies the transcript to save. A changed selection requires a new
+opening. Only ACP replay accepts an agent session ID at session creation.
 
 The workspace import ledger records the indexed size and modification and
 update times at save. Browse marks a saved chat current when these match,
@@ -276,6 +276,11 @@ an explicit selection, in order. Progress identifies each attempted item by
 its original position. A definite failure leaves later selections eligible.
 Cancellation or an uncertain receipt stops the batch without replaying the
 operation. Already saved sessions stay available. The batch opens no agent.
+
+An ACP root's first nonempty `session_info_update` title is a fallback for an
+empty workspace registry title. The registry stores it separately from the
+agent name and the memory summary. It never replaces a summary title, changes
+the activity clock or creates a memory. Incognito and Errand are excluded.
 
 An agent program that loads a session over ACP replays it to Crude. Crude
 records that replay in the same record: each message keeps its boundary and

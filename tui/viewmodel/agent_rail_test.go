@@ -73,7 +73,7 @@ func TestNewAgentAsksForAnAccount(t *testing.T) {
 	_ = app.View()
 	st, _, _ := app.contextMenuLevel(0)
 	labels := menuLabels(st)
-	for _, want := range []string{"Claude", "Router", "Choose for every new agent…"} {
+	for _, want := range []string{"Claude", "Router", "Choose for every new chat…"} {
 		if !strings.Contains(labels, want) {
 			t.Errorf("no %q in %s", want, labels)
 		}
@@ -97,7 +97,7 @@ func TestAgentRailMenuTellsWhatThePlanHasLeft(t *testing.T) {
 			text += item.Label + "|" + item.Detail + "\n"
 		}
 	}
-	for _, want := range []string{"New agent|\n", "New incognito agent|", "5-hour|82% left", "Weekly|43% left", "Account settings|", "Manage accounts|", "Hide this bar|"} {
+	for _, want := range []string{"New chat|\n", "New incognito chat|", "5-hour|82% left", "Weekly|43% left", "Account settings|", "Manage accounts|", "Hide this bar|"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in\n%s", want, text)
 		}
@@ -127,7 +127,7 @@ func TestTerminalGutterMovesTheRightEdge(t *testing.T) {
 func TestNewTabMenuStartsEveryKindOfTab(t *testing.T) {
 	app := railApp(t)
 	labels := menuLabels(app.newTabMenu(app.Win.ActiveGroup()))
-	for _, want := range []string{"New agent", "New incognito agent", "New agent with", "Restore agent", "New terminal", "New file", "Open file…"} {
+	for _, want := range []string{"New chat", "New incognito chat", "New chat with", "Open a chat", "New terminal", "New file", "Open file…"} {
 		if !strings.Contains(labels, want) {
 			t.Errorf("no %q in %s", want, labels)
 		}
@@ -357,7 +357,7 @@ func TestRailHasProgramsAndPlans(t *testing.T) {
 	if agents := app.activity.rail.AgentsAt(ui.RailStride); agents != nil {
 		t.Fatalf("an account without usage is on the rail: %+v", agents)
 	}
-	if labels := menuLabels(app.agentRailMenu(0)); !strings.Contains(labels, "New agent New incognito agent Older sessions") {
+	if labels := menuLabels(app.agentRailMenu(0)); !strings.Contains(labels, "New chat New incognito chat Older sessions") {
 		t.Fatalf("the menu of a program has %s", labels)
 	}
 	usage := &usageAccount{id: "router", name: "Router", supported: true}
@@ -376,7 +376,7 @@ func TestRailHasProgramsAndPlans(t *testing.T) {
 	if app.sessions.lifecyclePending || st == nil || !app.overlayHost.IsOpen(ui.OverlayContextMenu) {
 		t.Fatal("the click did not open the usage")
 	}
-	if labels := menuLabels(st); strings.Contains(labels, "New agent") || !strings.Contains(labels, "5-hour") || !strings.Contains(labels, "Account settings") {
+	if labels := menuLabels(st); strings.Contains(labels, "New chat") || !strings.Contains(labels, "5-hour") || !strings.Contains(labels, "Account settings") {
 		t.Fatalf("the menu of an account has %s", labels)
 	}
 }

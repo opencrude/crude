@@ -547,14 +547,7 @@ func (s *Screen) paintLine(buf *surface.CellBuffer, ox, y, w, index int, bg cell
 	}
 	left, right := 1, w-2
 	if fill != bg && right > left {
-		for x := left; x <= right; x++ {
-			buf.Set(ox+x, y, cell.BlankCell(fill))
-		}
-		if s.projection.Icons {
-			// Rounded ends: Powerline half circles in the pill color.
-			buf.Set(ox+left, y, cell.NewCell('\ue0b6', fill, bg, 0))
-			buf.Set(ox+right, y, cell.NewCell('\ue0b4', fill, bg, 0))
-		}
+		ui.PaintPlace(buf, ui.Rect{X: ox + left, Y: y, W: right - left + 1, H: 1}, fill, bg, s.tokens)
 	}
 	ink := s.tokens.Color(ui.ColorFg)
 	iconInk := s.tokens.Color(ui.ColorMuted)

@@ -9,9 +9,7 @@ import (
 	"crude/tui/viewstate"
 )
 
-// openFilePickerSortMenu opens the sort choices below the file window's sort
-// control. A late request from a closed or replaced window opens nothing.
-func (m *App) openFilePickerSortMenu(msg filepickerscreen.SortMenuMsg) tea.Cmd {
+func (m *App) openFilePickerMenu(msg filepickerscreen.MenuMsg) tea.Cmd {
 	if msg.Screen == nil || msg.Screen != m.FilePicker || !msg.Screen.IsOpen() || m.overlayHost == nil {
 		return nil
 	}
@@ -20,16 +18,16 @@ func (m *App) openFilePickerSortMenu(msg filepickerscreen.SortMenuMsg) tea.Cmd {
 	if host == nil {
 		return nil
 	}
-	anchor, ok := host.ScreenRect(filepickerscreen.SortID)
-	if !ok || anchor.Empty() {
-		return nil
-	}
-	x, y := fw.Position()
-	anchor.X, anchor.Y = anchor.X+x, anchor.Y+y
-	menu := msg.Screen.SortMenu(func(cmd tea.Cmd) {
+	anchor, menu := msg.Menu(host, func(cmd tea.Cmd) {
 		m.menus.command = cmd
 		m.markFilePickerDirty()
 	})
+	if menu == nil {
+		return nil
+	}
+	x, y := fw.Position()
+	anchor.X += x
+	anchor.Y += y
 	return m.openMenuFor(anchor, menu)
 }
 

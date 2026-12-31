@@ -17,7 +17,7 @@ func TestDamagedSessionVisibleAmongPreviousAgents(t *testing.T) {
 	app.workspaces.sessions.stale = true
 	rows := agentsPanel(t, app)
 	alpha, beta := panelRow(rows, "Saved Alpha"), panelRow(rows, "Saved Beta")
-	if alpha < 0 || beta < 0 || !strings.Contains(rows[alpha], "Cannot open") || strings.Contains(rows[beta], "Cannot open") {
+	if alpha < 0 || beta < 0 || !strings.HasSuffix(rows[alpha], "!") || strings.HasSuffix(rows[beta], "!") {
 		t.Fatalf("damaged session presentation: %s", strings.Join(rows, "\n"))
 	}
 }

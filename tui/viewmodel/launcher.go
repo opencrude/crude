@@ -62,7 +62,7 @@ func (m *App) handleLauncherActivate(msg launcher.ActivateMsg) tea.Cmd {
 	case launcher.ItemNewSession:
 		return m.startNewAgent(newAgentRequest{lead: m.launcher.lead, first: msg.Prompt})
 	case launcher.ItemContinue:
-		return m.activateAgentRow(msg.Chat, m.openPreviousAgent)
+		return m.activateChatRow(msg.Chat, m.openPreviousAgent)
 	case launcher.ItemWorkspace:
 		return m.launcherOpenFolder(msg.WorkspacePath)
 	}
@@ -126,7 +126,7 @@ func (m *App) launcherPlace() launcher.Place {
 	if used.account == "" {
 		used.account, used.model = roleModel(m.activity.agents.agents, firstNonempty(lead.role, "default"))
 	}
-	place := launcher.Place{Lead: lead.name, Model: leadFacts(accounts, used)}
+	place := launcher.Place{Lead: lead.name, Model: leadFacts(accounts, used), Logo: m.modelIcon(used.account, used.model)}
 	if m.git.panel != nil {
 		snapshot := m.git.panel.Snapshot()
 		place.Branch = snapshot.Branch

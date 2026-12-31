@@ -224,9 +224,9 @@ file reads `PASS language tool actions`. Capture 160×40 and 80×24.
 For agent state icons, use a viewmodel test binary with
 `CRUDE_VISUAL_AGENT_STATES=1` and
 `-test.run=^TestAgentStateIconsVisualAcceptance$`. The fixture opens the
-Agents view with agents that ask a question, run, own a background command,
-are paused and are idle. Use F4 to check that **Current agents** lists them in
-that order with their icons and that no retired shape is painted, then
+Chats sidebar with agents that ask a question, run, own a background command,
+are paused and are idle. Use F4 to check that the sidebar shows the working chats under **Now**
+and keeps saved chats visible, then
 `quit:F9`. The evidence file reads `PASS agent state icons`. Capture 160×40
 and 80×24.
 
@@ -240,20 +240,19 @@ F9 checks the remaining live agents as well as the tabs.
 For agent rename and unsaved documents, set `CRUDE_VISUAL_AGENT_MENUS=1`
 and `-test.run=^TestAgentMenusVisualAcceptance$` on the viewmodel test binary.
 Use `type:Edited key:F2 key:F7 type:Atlas key:Enter key:F8 sleep:1.6 shot:workspace quit:F9`.
-Check **Rename agent…** on the inactive tab and the selected name in the
+Check **Rename chat…** on the inactive tab and the selected name in the
 prompt. The tab should read **Atlas** and the editor should keep its edit.
 Check **Unsaved documents (1)** in the Workspace panel header at 160×40 and 80×24.
 
-For the Agents page details, use a viewmodel test binary with
+For the Chats page details, use a viewmodel test binary with
 `CRUDE_VISUAL_AGENT_DETAILS=1` and
 `-test.run=^TestWorkspaceAgentDetailsVisualAcceptance$`. Use F2 to show
-Previous agents in the sidebar, F3 to check the idle heading and select
-one agent, and Esc to clear. The selector must align above the row checks.
+saved chats in the sidebar, F3 to check the heading and select
+one chat, and Esc to clear. The selector must align above the row checks.
 Use F4 to open the
-Agents page. Optionally press F7 to mark a saved row and F8 to check
-`[-] 1 selected` and clear it. Use F5 to press Enter on the saved agent's row (the same activation
-as one click), F6 to check the header, the tiles and the **Back**, **Open
-agent** and **Delete** footer, and F6 again to scroll one page while the footer
+Chats page. Optionally press F7 to mark a saved row and F8 to check
+`[-] 1 selected` and clear it. Use F5 to press Enter on the saved chat’s row (the same activation
+as one click), F6 to check the header, the tiles and the **Back**, **Open chat** and **Delete** footer, and F6 again to scroll one page while the footer
 stays, then `quit:F9`. Check that the tabs, page and buttons align with
 the composer and the separators reach both edges of the dock.
 The evidence file reads `PASS agent details`. Capture

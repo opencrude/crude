@@ -29,6 +29,8 @@ const (
 	AddComparing
 	// AddWaiting shows the emoji and waits for the other computer's owner.
 	AddWaiting
+	// AddDone shows the new computer, ready to open a folder on it.
+	AddDone
 )
 
 // The actions of the Add a connection body.
@@ -37,6 +39,8 @@ const (
 	ActionMatch    = "remotes.match"
 	ActionMismatch = "remotes.mismatch"
 	ActionCancel   = "remotes.cancel"
+	ActionFolder   = "remotes.folder"
+	ActionClose    = "remotes.close"
 )
 
 const (
@@ -44,13 +48,13 @@ const (
 	fieldFallback = "fallback"
 )
 
-// AddMsg is a decision in the Add a connection body.
+// AddMsg is a decision on the page Add a computer.
 type AddMsg struct {
 	Target *AddConnection
 	Action string
 }
 
-// AddConnection is the body of Add a connection. The person pastes the
+// AddConnection is the page Add a computer. The person pastes the
 // pairing link that the other computer shows. Then both screens show the same
 // emoji, and the owner of that computer says so there.
 type AddConnection struct {
@@ -67,14 +71,17 @@ type AddConnection struct {
 	status   string
 	failed   bool
 	code     ui.MatchCode
-	large    bool // SetLargeText
+	large    bool   // SetLargeText
+	name     string // the computer that is now paired (ShowDone)
+	roomy    bool   // the place holds the way in steps, not in one sentence
+	entered  string // the link before the change that is being handled
 	// Layout, in body coordinates.
-	titleRect, codeRect, formRect, textRect, barRect ui.Rect
+	titleRect, codeRect, formRect, textRect, stateRect, barRect ui.Rect
 }
 
-var _ activitylist.SectionBody = (*AddConnection)(nil)
+var _ GuideBody = (*AddConnection)(nil)
 
-// NewAddConnection builds the body with the section body ID.
+// NewAddConnection builds the body with the page body ID.
 func NewAddConnection(th *theme.Theme, id ui.ComponentID) *AddConnection {
 	if th == nil {
 		th = theme.DefaultDark()
@@ -171,6 +178,43 @@ func (a *AddConnection) ShowComparison(emoji, names []string, ask bool) {
 	a.rebuild()
 }
 
+// ShowDone ends the page with the new computer.
+func (a *AddConnection) ShowDone(name string) {
+	a.Reset()
+	a.phase, a.name = AddDone, name
+	a.rebuild()
+}
+
+// Steps are the way to a new computer.
+func (a *AddConnection) Steps() ([]string, int) {
+	step := 0
+	switch a.phase {
+	case AddComparing, AddWaiting:
+		step = 1
+	case AddDone:
+		step = 2
+	}
+	return []string{"Link", "Same pictures", "Open a folder"}, step
+}
+
+// Scene shows both computers, but not beside the pictures to compare.
+func (a *AddConnection) Scene() (Scene, bool) {
+	scene := Scene{Other: ui.ServerIcon, Name: "Other computer"}
+	switch a.phase {
+	case AddConnecting:
+		scene.State = SceneWorking
+	case AddDone:
+		scene.State, scene.Name = SceneJoined, a.name
+	case AddIdle:
+		if a.target.Name != "" {
+			scene.Name = a.target.Name
+		}
+	default:
+		return Scene{}, false
+	}
+	return scene, true
+}
+
 // ConnectionName names a new connection after the host in its address: the
 // first label of a DNS name with three or more labels (laptop in
 // laptop.example.ts.net), else the whole host.
@@ -210,7 +254,7 @@ func (a *AddConnection) rebuild() {
 	case AddIdle, AddConnecting:
 		link := ui.TextFieldState(fieldLink, "Pairing link", a.link, "")
 		link.Placeholder = "https://…#pair=…"
-		link.Disabled = busy
+		link.Disabled, link.Live = busy, true
 		fields = append(fields, link)
 		if a.offer {
 			file := ui.BoolFieldState(fieldFallback, "Use a private file", a.fallback, "")
@@ -222,7 +266,7 @@ func (a *AddConnection) rebuild() {
 	if f := a.form.HelpField(); f != nil {
 		focused = f.ID
 	}
-	a.model = ui.NewFormModel()
+	a.model, a.entered = ui.NewFormModel(), a.link
 	for _, f := range fields {
 		a.model.AddField(f)
 	}
@@ -238,6 +282,9 @@ func (a *AddConnection) rebuild() {
 			a.actions.SetButtons(ui.ActionBarButton{Label: "Pair", Action: ActionPair, Variant: ui.VariantPrimary, Enabled: true},
 				ui.ActionBarButton{Label: "Cancel", Action: ActionCancel, Variant: ui.VariantSecondary, Enabled: true})
 		}
+	case AddDone:
+		a.actions.SetButtons(ui.ActionBarButton{Label: "Open a folder", Action: ActionFolder, Variant: ui.VariantPrimary, Enabled: true},
+			ui.ActionBarButton{Label: "Later", Action: ActionClose, Variant: ui.VariantSecondary, Enabled: true})
 	case AddComparing:
 		a.actions.SetButtons(ui.ActionBarButton{Label: "They match", Action: ActionMatch, Variant: ui.VariantPrimary, Enabled: true},
 			ui.ActionBarButton{Label: "They don't match", Action: ActionMismatch, Variant: ui.VariantSecondary, Enabled: true})
@@ -248,27 +295,71 @@ func (a *AddConnection) rebuild() {
 
 // title is the question or the state while the emoji show.
 func (a *AddConnection) title() string {
-	if a.code.Empty() {
-		return ""
+	switch {
+	case !a.code.Empty():
+		return "Does that computer show the same pictures?"
+	case a.phase == AddDone:
+		return "Connected to " + a.name
+	case a.target.ID != "":
+		return "Pair " + a.target.Name + " again"
+	case a.roomy:
+		return "Work on another computer from here"
 	}
-	return "Does that computer show the same pictures?"
+	return ""
 }
 
-// text is the guidance or result below the controls.
+// guided reports whether the page explains the way to a link in steps. They stay
+// when something fails, because the person needs them then.
+func (a *AddConnection) guided() bool { return a.phase == AddIdle && a.roomy }
+
+// state is what happened to the pairing.
+func (a *AddConnection) state() (string, ui.SemanticColor) {
+	if a.failed {
+		return a.status, ui.ColorError
+	}
+	return a.status, ui.ColorMuted
+}
+
+// text is the guidance beside the controls, or in a small place the state.
 func (a *AddConnection) text() (string, ui.SemanticColor) {
 	switch {
-	case a.status != "" && a.failed:
-		return a.status, ui.ColorError
-	case a.status != "":
-		return a.status, ui.ColorMuted
+	case a.status != "" && !a.guided():
+		return a.state()
 	case a.phase == AddComparing:
 		return "Then choose They match here and there.", ui.ColorMuted
 	case a.phase == AddWaiting:
 		return "Then choose They match there.", ui.ColorMuted
-	case a.target.ID != "":
-		return "Pair " + a.target.Name + " again. On that computer, open Remotes and choose Pair a device.", ui.ColorMuted
+	case a.phase == AddDone:
+		return "Its files, terminals and chats open here, as if you sat in front of it.", ui.ColorMuted
+	case a.roomy:
+		return "1  On the other computer, open Crude and choose Remote.\n2  Choose Use my phone, then Copy link.\n3  Paste the link here. Crude goes on by itself.", ui.ColorMuted
 	}
-	return "On the other computer, open Remotes → Pair a device. Copy the link here.", ui.ColorMuted
+	return "On the other computer, open Remote and choose Use my phone. Then copy the link here.", ui.ColorMuted
+}
+
+// goOn starts to pair when the person pasted a whole link. An address without the
+// pairing part can still grow, so it waits for Enter.
+func (a *AddConnection) goOn(before string) bool {
+	if a.phase != AddIdle || insertedLen(before, a.link) < 2 {
+		return false
+	}
+	_, pin, err := remoteconn.ParseWebAddress(a.Link())
+	return err == nil && pin != ""
+}
+
+// insertedLen is the length of the one change that made after from before. A key
+// adds one character and a paste adds the rest of a link, also over another link
+// of the same length.
+func insertedLen(before, after string) int {
+	head := 0
+	for head < min(len(before), len(after)) && before[head] == after[head] {
+		head++
+	}
+	tail := 0
+	for tail < min(len(before), len(after))-head && before[len(before)-1-tail] == after[len(after)-1-tail] {
+		tail++
+	}
+	return len(after) - head - tail
 }
 
 // blocks lists the body's parts in order, at content width w.
@@ -279,7 +370,15 @@ func (a *AddConnection) blocks(w int) []bodyBlock {
 	form := bodyBlock{rect: &a.formRect, h: formHeight(a.form, a.model, w), form: true}
 	guide := bodyBlock{rect: &a.textRect, h: len(wrapped(text, w))}
 	bar := bodyBlock{rect: &a.barRect, h: a.actions.PreferredHeightAtWidth(w)}
-	return []bodyBlock{title, code, form, guide, bar}
+	state := bodyBlock{rect: &a.stateRect}
+	if a.guided() {
+		problem, _ := a.state()
+		state.h = len(wrapped(problem, w))
+	}
+	if a.guided() || a.phase == AddDone {
+		return []bodyBlock{title, guide, form, state, code, bar}
+	}
+	return []bodyBlock{title, code, form, guide, state, bar}
 }
 
 func (a *AddConnection) picture() ui.MatchCode {
@@ -288,15 +387,9 @@ func (a *AddConnection) picture() ui.MatchCode {
 	return code
 }
 
-// BodyHeight is the form, the guidance and the buttons with a row between them.
-func (a *AddConnection) BodyHeight(width int) int {
-	return 1 + bodyStack(a.blocks(contentWidth(width)))
-}
-
-// EnterFocus starts at the link from the header, and at the buttons from
-// below or while the form is busy.
+// EnterFocus starts at the link, and at the buttons from below or while the form is busy.
 func (a *AddConnection) EnterFocus(last bool) ui.ComponentID {
-	if last != (a.phase == AddComparing) || a.phase == AddConnecting || a.phase == AddWaiting {
+	if last != (a.phase == AddComparing) || a.phase == AddConnecting || a.phase == AddWaiting || a.phase == AddDone {
 		a.actions.FocusFirst()
 		return a.actions.ID()
 	}
@@ -309,7 +402,7 @@ func (a *AddConnection) Children() []ui.Component {
 	return []ui.Component{a.form, a.actions}
 }
 
-// Measure takes the whole space that the section gives the body.
+// Measure takes the whole space of the page.
 func (a *AddConnection) Measure(_ ui.LayoutContext, c ui.Constraints) ui.Size {
 	return c.ClampSize(ui.Size{W: c.MaxW, H: c.MaxH})
 }
@@ -317,6 +410,7 @@ func (a *AddConnection) Measure(_ ui.LayoutContext, c ui.Constraints) ui.Size {
 // Layout stacks the message, the form and the buttons.
 func (a *AddConnection) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	a.SetBounds(r)
+	a.roomy = r.W >= 60 && r.H >= 12
 	placeAfterTitle(a.blocks(contentWidth(r.W)), r.W, r.H)
 	a.form.Layout(ctx, a.formRect)
 	a.actions.Layout(ctx, a.barRect)
@@ -336,6 +430,8 @@ func (a *AddConnection) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintCon
 	a.picture().Paint(buf, x, y, a.codeRect, a.tokens, bg)
 	text, role := a.text()
 	paintLines(buf, ox+r.X+a.textRect.X, oy+r.Y+a.textRect.Y, a.textRect, wrapped(text, a.textRect.W), a.tokens.Color(role), bg)
+	state, role := a.state()
+	paintLines(buf, x+a.stateRect.X, y+a.stateRect.Y, a.stateRect, wrapped(state, a.stateRect.W), a.tokens.Color(role), bg)
 }
 
 // SetTokens applies a theme to the body and its controls.
@@ -345,19 +441,20 @@ func (a *AddConnection) SetTokens(t *ui.TokenSet) {
 	a.actions.SetTokens(t)
 }
 
-func (a *AddConnection) leave(forward bool) ui.EventResult {
-	return ui.EventResult{Handled: true, Action: &ui.Action{ID: activitylist.ActionLeaveBody, Payload: activitylist.LeaveBody{ID: a.ID(), Forward: forward}}}
+// back returns to the list of computers and keeps the link.
+func back() ui.EventResult {
+	return ui.EventResult{Handled: true, Action: &ui.Action{ID: activitylist.ActionBack}}
 }
 
-// Handle makes Esc go back to the section header.
+// Handle makes Esc go back to the list.
 func (a *AddConnection) Handle(_ ui.EventContext, e ui.Event) ui.EventResult {
 	if e.IsKey() && e.Key.Code == tea.KeyEsc && e.Key.Mod == 0 {
-		return a.leave(false)
+		return back()
 	}
 	return ui.EventResult{}
 }
 
-// HandleAction moves focus between the form, the buttons and the header,
+// HandleAction moves the focus around the form and the buttons,
 // and sends a pairing step to the shell as an AddMsg.
 func (a *AddConnection) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 	form := len(a.model.Fields()) > 0 && a.phase != AddConnecting
@@ -366,20 +463,31 @@ func (a *AddConnection) HandleAction(_ ui.EventContext, action ui.Action) ui.Eve
 		a.actions.FocusFirst()
 		return focusTarget(a.actions.ID())
 	case "form.exit.backward":
-		return a.leave(false)
+		a.actions.FocusLast()
+		return focusTarget(a.actions.ID())
 	case "form.cancel":
-		// Esc in the form is back: to the section header, keeping the link.
-		return a.leave(false)
+		return back()
 	case "actionbar.exit.forward":
-		return a.leave(true)
+		if form {
+			a.form.FocusFirst()
+			return focusTarget(a.form.ID())
+		}
+		a.actions.FocusFirst()
+		return focusTarget(a.actions.ID())
 	case "actionbar.exit.backward":
 		if form {
 			a.form.FocusLast()
 			return focusTarget(a.form.ID())
 		}
-		return a.leave(false)
+		a.actions.FocusLast()
+		return focusTarget(a.actions.ID())
 	case "form.changed":
 		a.capture()
+		before := a.entered
+		a.entered = a.link
+		if a.goOn(before) {
+			return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return AddMsg{Target: a, Action: ActionPair} }}
+		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateLayout}
 	case ActionPair:
 		if a.phase != AddIdle {
@@ -390,7 +498,7 @@ func (a *AddConnection) HandleAction(_ ui.EventContext, action ui.Action) ui.Eve
 		if a.phase != AddComparing {
 			return ui.EventResult{Handled: true}
 		}
-	case ActionCancel:
+	case ActionCancel, ActionFolder, ActionClose:
 	default:
 		return ui.EventResult{}
 	}
@@ -400,5 +508,5 @@ func (a *AddConnection) HandleAction(_ ui.EventContext, action ui.Action) ui.Eve
 
 // Semantics names the body for assistive output and self-control.
 func (a *AddConnection) Semantics() ui.Semantics {
-	return ui.Semantics{Role: ui.RoleGroup, Label: "Add a connection"}
+	return ui.Semantics{Role: ui.RoleGroup, Label: "Add a computer"}
 }

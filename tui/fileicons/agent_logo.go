@@ -9,7 +9,7 @@ var agentLogos = [...]string{
 	"claude", "openai", "codex", "gemini", "antigravity", "kimi", "opencode", "cursor",
 	"githubcopilot", "goose", "amp", "qwen", "cline", "junie", "kilocode", "kiro",
 	"devin", "mistral", "auggie", "factory-droid", "openrouter", "anthropic", "deepseek",
-	"ollama", "xai", "minimax", "groq", "zai", "alibaba", "crude", "crude-half",
+	"ollama", "xai", "minimax", "groq", "zai", "alibaba", "crude", "crude-half", "chat",
 }
 
 const (
@@ -38,6 +38,28 @@ func AgentLogo(name string) string {
 		if logo == name {
 			left := crudeLogo + rune(place)*2
 			return string([]rune{left, left + 1})
+		}
+	}
+	return ""
+}
+
+// modelMakers are the starts of model names and the logo of who makes them.
+// A name that starts with a longer entry stands before the shorter one.
+var modelMakers = [...]struct{ start, logo string }{
+	{"claude", "claude"}, {"gpt", "openai"}, {"chatgpt", "openai"}, {"codex", "codex"}, {"o1", "openai"}, {"o3", "openai"}, {"o4", "openai"},
+	{"gemini", "gemini"}, {"gemma", "gemini"}, {"kimi", "kimi"}, {"moonshot", "kimi"}, {"qwen", "qwen"}, {"qwq", "qwen"},
+	{"deepseek", "deepseek"}, {"grok", "xai"}, {"mistral", "mistral"}, {"mixtral", "mistral"}, {"codestral", "mistral"}, {"devstral", "mistral"},
+	{"magistral", "mistral"}, {"ministral", "mistral"}, {"glm", "zai"}, {"minimax", "minimax"}, {"abab", "minimax"},
+}
+
+// ModelLogo returns the logo of the maker of a model, two cells wide, or "". A
+// gateway puts its own names before the one of the model, such as
+// anthropic/claude-sonnet.
+func ModelLogo(model string) string {
+	model = strings.ToLower(model[strings.LastIndexByte(model, '/')+1:])
+	for _, maker := range modelMakers {
+		if strings.HasPrefix(model, maker.start) {
+			return AgentLogo(maker.logo)
 		}
 	}
 	return ""

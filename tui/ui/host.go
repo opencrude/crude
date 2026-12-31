@@ -354,10 +354,24 @@ func (h *Host) SetFocusActive(active bool) {
 		return
 	}
 	h.inactive = !active
-	if !active && h.textDrag.active {
+	// A drag that began without the keyboard, such as a divider, goes on.
+	if !active && h.dragOwnsFocus() {
 		h.CancelPointerCapture()
 	}
 	h.MarkComponentPaint(h.focused)
+}
+
+// FocusDrag is a component whose press or drag ends when it loses the keyboard,
+// such as a tree that moves files. The drag of a divider goes on.
+type FocusDrag interface{ DragNeedsFocus() }
+
+// dragOwnsFocus reports a drag that ends with the focus of its component.
+func (h *Host) dragOwnsFocus() bool {
+	if h.captured == RootID || h.captured != h.focused {
+		return h.textDrag.active
+	}
+	_, bound := h.registry[h.captured].(FocusDrag)
+	return bound || h.textDrag.active
 }
 
 // Focus sets keyboard focus to id if registered. While a modal focus scope is
@@ -375,7 +389,7 @@ func (h *Host) Focus(id ComponentID) bool {
 	if h.focused == id {
 		return true
 	}
-	if h.textDrag.active {
+	if h.dragOwnsFocus() {
 		h.CancelPointerCapture()
 	} else {
 		h.endTextDrag()

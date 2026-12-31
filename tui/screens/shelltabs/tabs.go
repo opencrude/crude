@@ -76,7 +76,7 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	tokens := ui.NewTokenSet(th)
 	t := ui.NewTabs(ui.NewID(id, "tabs"), tokens)
 	t.SetChrome(ui.TabsShell)
-	b := ui.NewTabButton(ui.NewID(id, "new"), "New agent", ActionNew, tokens)
+	b := ui.NewTabButton(ui.NewID(id, "new"), "New chat", ActionNew, tokens)
 	menu := ui.NewIconButton(ui.NewID(id, "menu"), ui.DropdownChevron(tokens), "New tab with", ActionNewMenu, tokens)
 	return &Screen{
 		Base:      ui.NewBase(id),

@@ -52,13 +52,17 @@ func TestWorkspaceErrandPanelPlacementAndNamedAgentAbsence(t *testing.T) {
 				if strings.Contains(rowText(app, app.frameTopRow()), "Errand") {
 					t.Fatal("rejected Errand application-rail button is still visible")
 				}
+				ordinary := 0
 				for _, item := range app.workspaceAgentItems() {
 					if item.ID == "agent:workspace-agent" || item.Label == "Naveen" || item.Label == "Errand" {
 						t.Fatalf("workspace agent remains in the normal panel list: %+v", item)
 					}
-					if item.ID == workspaceAgentsHeadingOpen && (item.Label != "Current agents" || item.Detail != "1") {
-						t.Fatal("workspace agent still affects panel count", item.Label, item.Detail)
+					if strings.HasPrefix(item.ID, "agent:") {
+						ordinary++
 					}
+				}
+				if ordinary != 1 {
+					t.Fatalf("Errand changed the number of ordinary chats: %d", ordinary)
 				}
 				requireErrandAbsentFromAgentList(t, app)
 				if _, exists := app.screenRectOf("workspace-hub/errand"); exists {

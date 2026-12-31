@@ -139,11 +139,12 @@ it requires stable terminal/tmux identity, not PID-derived storage.
 
 A shell reaches another computer only through a paired HTTPS link; there is no
 command-line remote flag. Both computers must run the same Crude release. On
-the host, open **Remotes › Pair a device**, select **Allow** if it asks to let
+the host, open **Remote › Use my phone**, select **Allow** if it asks to let
 other devices connect, and copy the pairing link. On the client, open
-**Remotes › Add a connection**, paste the link and select **Pair**. The host then
-shows the same four pictures as the client: select **They match** there. The saved connection appears under **Connections**; its **Open
-folder…** browses the host's folders. A headless server runs the retained core
+**Remote › Add a computer** and paste the complete link. Pairing starts
+automatically. Compare all four pictures. If they match, select **They match**
+on the host. The saved computer appears in **Remote**. Choose **Open folder…**
+to browse its folders. A headless server runs the retained core
 with `crude --core --server` and a `crude` shell in tmux on the same account
 for the pairing step. The [client connection manager](../reference/network.md#client-connection-manager)
 describes the saved connection and its recovery.

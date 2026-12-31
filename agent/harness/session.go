@@ -392,6 +392,10 @@ func (r *sessionRoute) setMode(mode acp.SessionModeId) {
 // at any time, also when no turn runs.
 func (r *sessionRoute) observe(update acp.SessionUpdate) {
 	switch {
+	case update.SessionInfoUpdate != nil:
+		if title, ok := update.SessionInfoUpdate.Title.Value(); ok {
+			r.sessionTitle(strings.TrimSpace(title), nil)
+		}
 	case update.CompactionUpdate != nil:
 		r.mu.Lock()
 		r.compactStatus = update.CompactionUpdate.Status
@@ -402,6 +406,31 @@ func (r *sessionRoute) observe(update acp.SessionUpdate) {
 		r.setCommands(agentCommands(update.AvailableCommandsUpdate.AvailableCommands))
 	case update.ConfigOptionUpdate != nil:
 		r.setConfig(update.ConfigOptionUpdate.ConfigOptions)
+	}
+}
+
+// sessionTitle pairs the first nonempty title with its owner in either order.
+// A program can send it after the prompt ends. Never retain a completed turn.
+func (r *sessionRoute) sessionTitle(title string, report func(string)) {
+	r.mu.Lock()
+	if r.titleReported {
+		r.mu.Unlock()
+		return
+	}
+	if r.title == "" && title != "" {
+		r.title = title
+	}
+	if report != nil {
+		r.reportTitle = report
+	}
+	title, report = r.title, r.reportTitle
+	if title != "" && report != nil {
+		r.titleReported = true
+		r.title, r.reportTitle = "", nil
+	}
+	r.mu.Unlock()
+	if title != "" && report != nil {
+		report(title)
 	}
 }
 

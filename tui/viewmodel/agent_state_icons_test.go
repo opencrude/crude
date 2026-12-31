@@ -75,6 +75,7 @@ func TestSavedAgentsNeverLookLive(t *testing.T) {
 func TestCurrentAgentsPutUrgentAgentsFirst(t *testing.T) {
 	app := newFullTestApp(t)
 	app.Theme.Tree.Config.UseNerdFont = new(true)
+	app.rootHost.SetTheme(app.Theme)
 	mgr := app.ws.AgentMgr()
 	mgr.AddOrchestrator("idle-first", agentstate.New("idle-first", nil, nil))
 	mgr.AddOrchestrator("running", &agentstate.State{Running: true})
@@ -82,8 +83,8 @@ func TestCurrentAgentsPutUrgentAgentsFirst(t *testing.T) {
 	mgr.AddOrchestrator("asking", agentstate.New("asking", nil, nil))
 	wsOf(app).Status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{ID: "asking"}, Phase: statuscenter.AgentQuestion})
 	var order []string
-	for _, item := range app.agentTreeItems(false) {
-		if item.Depth == 0 {
+	for _, item := range app.chatRows(&app.agents.chats, false) {
+		if item.Depth == 0 && strings.HasPrefix(item.ID, "agent:") {
 			order = append(order, strings.TrimPrefix(item.ID, "agent:"))
 		}
 	}
@@ -91,11 +92,11 @@ func TestCurrentAgentsPutUrgentAgentsFirst(t *testing.T) {
 		t.Fatalf("order = %q, want %q", order, want)
 	}
 	asking := findSidebarAgent(t, app, "asking")
-	if asking.Icon != "\uf128" || asking.Detail != "question" {
+	if asking.Icon != app.chatIcon(mgr.Node("asking")) || asking.Detail != "\uf128" || !strings.Contains(strings.ToLower(asking.Tooltip), "question") {
 		t.Fatalf("asking agent row = %+v", asking)
 	}
 	running := findSidebarAgent(t, app, "running")
-	if running.Icon != "\uf04b" || running.Detail != "running" {
+	if running.Icon != app.chatIcon(mgr.Node("running")) || !running.Busy || running.Detail == "" || !strings.Contains(strings.ToLower(running.Tooltip), "running") {
 		t.Fatalf("running agent row = %+v", running)
 	}
 }

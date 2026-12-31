@@ -120,7 +120,7 @@ func TestBackgroundJobMouseTerminationKeepsOtherJobsAndSessionAlive(t *testing.T
 	if tab := app.tabStatus(*app.Win.ActiveTab()); tab.NerdIcon != ui.JobsIcon.Nerd || tab.Pulse || app.agentStatus(orchestrator.ID) != "2 background commands running" {
 		t.Fatalf("tab does not distinguish background commands from an active or finished turn: %+v", tab)
 	}
-	if rows := app.agentSidebarItems(); len(rows) < 2 || rows[1].Detail != "background" {
+	if rows := app.chatRows(&app.agents.chats, false); len(rows) < 2 || rows[1].Detail != agentBackgroundIcon.ForFont(app.rootHost.Tokens().NerdFont()) || !strings.Contains(strings.ToLower(rows[1].Tooltip), "background") {
 		t.Fatalf("Agents list lost the running commands: %+v", rows)
 	}
 	var button ui.Component

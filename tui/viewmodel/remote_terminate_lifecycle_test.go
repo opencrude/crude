@@ -50,7 +50,7 @@ func TestRemoteCloseUnusedAgent(t *testing.T) {
 	// Live inventory and the saved registry are independent publications.
 	// Even between them the old metadata must never create a Previous row.
 	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool {
-		rows, _ := app.savedAgentRows(&app.agents.previousRows, &app.agents.accordion, false)
+		rows := app.chatRows(&app.agents.chats, false)
 		for _, row := range rows {
 			if row.ID == sidebarItemPreviousPrefix+session {
 				t.Fatal("the empty agent appeared in Previous agents")
@@ -174,7 +174,7 @@ func TestRemoteAppJourneyTerminateRunningAgentWithoutResync(t *testing.T) {
 	shells = append(shells, three)
 	for index, shell := range shells {
 		app := shell.app
-		app.showPreviousAgents()
+		app.showChats()
 		rows := agentsPanel(t, app)
 		item, ok := app.activity.list.SelectedItem()
 		if !ok || item.ID != sidebarItemPreviousPrefix+sessionID || !strings.Contains(item.Tooltip, "Keep this prompt") ||
@@ -198,7 +198,5 @@ func TestRemoteAppJourneyTerminateRunningAgentWithoutResync(t *testing.T) {
 	if requests.Load() != 2 || two.app.ws.AgentMgr().Node(two.app.AgentView.ActiveID()).IsActive() {
 		t.Fatal("reopening started the terminated turn again")
 	}
-	if rows := agentsPanel(t, two.app); panelRow(rows, previousAgentsEmpty) < 0 {
-		t.Fatalf("reopened agent is still in Previous agents:\n%s", strings.Join(rows, "\n"))
-	}
+	requireSingleLiveChat(t, two.app, sessionID)
 }

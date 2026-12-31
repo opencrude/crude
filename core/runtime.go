@@ -1089,6 +1089,11 @@ func (a *actor) run() {
 			observeActorStep(start, "service", message)
 		case event := <-a.ingress:
 			start := time.Now()
+			if event.Type == "agent_session_title" {
+				title, _ := event.Data.(string)
+				a.recordProgramTitle(event.AgentID, title)
+				continue
+			}
 			if notice, ok := workspace.NoticeFromEvent(event); ok {
 				a.notice(notice)
 				observeActorStep(start, "notice", event)
@@ -1772,7 +1777,7 @@ func (a *actor) startJob(command actorCommand) bool {
 		return true
 	}
 	closeAgent := request.Method == coreprotocol.TerminateAgent || request.Method == coreprotocol.CloseUnusedAgent
-	lifecycle := request.Method == coreprotocol.AgentRename || request.Method == coreprotocol.SessionIncognito || request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || closeAgent
+	lifecycle := request.Method == coreprotocol.SessionPin || request.Method == coreprotocol.AgentRename || request.Method == coreprotocol.SessionIncognito || request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || closeAgent
 	input := request.Method == coreprotocol.SubmitInput
 	service, serviceKnown := a.prepareService(request)
 	resource, resourceKnown := a.prepareClientResource(request, command.client)
@@ -1905,6 +1910,26 @@ func (a *actor) startJob(command actorCommand) bool {
 					a.announceSettings(request.Method)
 				}
 				return result
+			}
+		}
+	} else if request.Method == coreprotocol.SessionPin {
+		var input coreprotocol.SessionPinRequest
+		if err := rpccall.DecodeRequest(request, &input); err != nil {
+			return fail(rpccall.FaultOf(request, "invalid_request", err))
+		}
+		pin, err := a.ws.PrepareSessionPin(input.SessionID, input.Pinned)
+		if err != nil {
+			return fail(rpccall.FaultOf(request, "session_pin_failed", err))
+		}
+		a.lifecycle = true
+		run = func() func() coreprotocol.Response {
+			err := pin(jobCtx)
+			return func() coreprotocol.Response {
+				if err != nil {
+					return rpccall.FaultOf(request, "session_pin_failed", err)
+				}
+				a.broadcast(coreprotocol.Change{Sessions: true})
+				return rpccall.Respond(request, coreprotocol.Empty{})
 			}
 		}
 	} else if request.Method == coreprotocol.AgentRename {

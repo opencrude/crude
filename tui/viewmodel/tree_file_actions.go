@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -28,19 +29,6 @@ type treeClipboard struct {
 	cut   bool
 }
 
-// treeMove is the last move, kept so Ctrl+Z in the tree can put it back.
-type treeMove struct {
-	owner    shellport.Workspace
-	from, to string
-}
-
-// treeMoveRequest is a dropped move awaiting confirmation.
-type treeMoveRequest struct {
-	owner       shellport.Workspace
-	generation  uint64
-	source, dir string
-}
-
 type treeCopyResultMsg struct {
 	owner      shellport.Workspace
 	generation uint64
@@ -62,6 +50,13 @@ func (m *App) handleTreeAction(a *ui.Action) (tea.Cmd, bool) {
 			m.trackTreeDrag(drop)
 		default:
 			return m.dropTreeEntry(drop), true
+		}
+		return nil, true
+	}
+	if a.ID == shelltree.ActionHiddenFolders {
+		menu, ok := a.Payload.(*ui.ContextMenuState)
+		if ok {
+			return m.openMenuFor(ui.Rect{}, menu), true
 		}
 		return nil, true
 	}
@@ -108,7 +103,7 @@ func (m *App) treeTargetDir(path string) string {
 	switch {
 	case path == "":
 		return m.ws.RootPath()
-	case m.Tree.Model.IsDir(path):
+	case m.tree.screen.DisplayedFolder(path) || m.Tree.Model.IsDir(path):
 		return path
 	default:
 		return filepath.Dir(path)
@@ -130,89 +125,28 @@ func (m *App) dropTreeEntry(drop shelltree.TreeDrop) tea.Cmd {
 	}
 	if !drop.InTree {
 		// A file released over a pane opens exactly where the preview showed.
-		if drop.IsDir || proposed == nil {
+		files := drop.Files
+		if len(files) == 0 || proposed == nil {
 			return nil
 		}
 		if proposed.group == 0 && m.windowDropAt(drop.X, drop.Y) {
-			return m.detachToWindow(0, drop.Source)
+			return m.detachToWindow(0, files[0])
 		}
 		confirmed := m.fileDropAt(drop.Source, drop.X, drop.Y)
 		if confirmed == nil || confirmed.group != proposed.group || confirmed.edge != proposed.edge || confirmed.rect != proposed.rect {
 			return nil
 		}
-		return m.openFileDrop(confirmed)
+		return m.openFileDrop(confirmed, files)
 	}
 	if drop.TargetDir == "" {
 		return nil
 	}
-	m.confirmTreeMove(drop.Source, drop.TargetDir)
-	return nil
-}
-
-// confirmTreeMove asks before a pointer move: a drop is easy to make by
-// accident, a paste is not.
-func (m *App) confirmTreeMove(source, dir string) {
-	m.tree.movePending = &treeMoveRequest{owner: m.ws, generation: m.workspaces.switchGen.Load(), source: source, dir: dir}
-	name := filepath.Base(source)
-	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
-		Title:    "Move",
-		Question: fmt.Sprintf("Move %s to %s?", name, m.treeRel(dir)),
-		Detail:   "From " + m.treeRel(source) + "\nTo " + m.treeRel(filepath.Join(dir, name)) + "\nPress Ctrl+Z in the file tree to move it back.",
-		Buttons:  []ui.ConfirmButtonSpec{{Label: "Move", ActionID: ui.ConfirmActionYes}, {Label: "Cancel", ActionID: ui.ConfirmActionNo}},
-		Width:    64, FocusedIndex: 0,
-	})
-	m.openConfirmModal(overlayTreeMove, frame, m.activateTreeMove, func() { m.tree.movePending = nil })
-}
-
-// activateTreeMove serves both the mouse and Enter. Only the exact pending
-// request of this workspace generation moves anything.
-func (m *App) activateTreeMove(choice int) tea.Cmd {
-	request := m.tree.movePending
-	m.overlayHost.Close(overlayTreeMove)
-	if choice == 0 && request != nil && request.owner == m.ws && request.generation == m.workspaces.switchGen.Load() {
-		return m.moveTreeEntry(request.source, request.dir)
-	}
-	return nil
+	return m.proposeTreeMove(drop)
 }
 
 func (m *App) treeMoveConfirmKey(msg tea.KeyPressMsg) tea.Cmd {
 	_, cmd := m.confirmModalInput(overlayTreeMove, msg, false, m.activateTreeMove)
 	return cmd
-}
-
-func (m *App) moveTreeEntry(source, dir string) tea.Cmd {
-	target, cut := filepath.Join(dir, filepath.Base(source)), m.tree.clip
-	return m.relocateTreePath(source, target, func(err error) tea.Cmd {
-		if err != nil {
-			m.Feedback.NotifyFailure("Could not move "+filepath.Base(source), err)
-			return nil
-		}
-		if clip := m.tree.clip; clip != nil && clip == cut && clip.cut && clip.path == source {
-			m.tree.clip = nil // a cut entry is pasted once
-		}
-		m.tree.lastMove = &treeMove{owner: m.ws, from: target, to: source}
-		m.Tree.Model.Select(target)
-		m.Feedback.NotifyInfo("Moved " + filepath.Base(source) + " to " + m.treeRel(dir) + ". Press Ctrl+Z in the file tree to undo.")
-		return nil
-	})
-}
-
-func (m *App) undoTreeMove() tea.Cmd {
-	move := m.tree.lastMove
-	if move == nil || move.owner != m.ws {
-		m.Feedback.NotifyInfo("There is no move to undo.")
-		return nil
-	}
-	m.tree.lastMove = nil
-	return m.relocateTreePath(move.from, move.to, func(err error) tea.Cmd {
-		if err != nil {
-			m.Feedback.NotifyFailure("Could not move "+filepath.Base(move.from)+" back", err)
-			return nil
-		}
-		m.Tree.Model.Select(move.to)
-		m.Feedback.NotifyInfo("Moved " + filepath.Base(move.to) + " back to " + m.treeRel(filepath.Dir(move.to)) + ".")
-		return nil
-	})
 }
 
 func (m *App) setTreeClipboard(path string, cut bool) {
@@ -258,7 +192,7 @@ func (m *App) pasteTreeEntry(dir string) tea.Cmd {
 			m.Feedback.NotifyError("Cannot move " + filepath.Base(clip.path) + " into itself.")
 			return nil
 		}
-		return m.moveTreeEntry(clip.path, dir)
+		return m.runTreeMove(&treeMove{owner: m.ws, generation: m.workspaces.switchGen.Load(), entries: []treeRelocation{{from: clip.path, to: filepath.Join(dir, filepath.Base(clip.path)), folder: m.tree.screen.DisplayedFolder(clip.path)}}, cut: m.tree.clip})
 	}
 	return m.copyTreeEntry(clip.path, dir, "Pasted", nil)
 }
@@ -269,14 +203,22 @@ func (m *App) copyTreeEntry(source, dir, verb string, given map[string]bool) tea
 	if source == "" {
 		return nil
 	}
-	target := m.freeTreeName(dir, filepath.Base(source), given)
-	if given != nil {
-		given[target] = true
-	}
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
-	return func() tea.Msg {
-		return treeCopyResultMsg{owner: owner, generation: generation, result: owner.CopyPath(source, target), verb: verb}
-	}
+	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+		names, err := treeNames(ctx, owner, dir)
+		result := fileops.ResultMsg{OldPath: source, Err: err}
+		if err == nil {
+			target := freeTreeName(dir, filepath.Base(source), names, given)
+			if given != nil {
+				given[target] = true
+			}
+			if ctx.Err() != nil {
+				return nil
+			}
+			result = owner.CopyPath(source, target)
+		}
+		return treeCopyResultMsg{owner: owner, generation: generation, result: result, verb: verb}
+	})
 }
 
 func (m *App) applyTreeCopyResult(msg treeCopyResultMsg) tea.Cmd {
@@ -294,11 +236,10 @@ func (m *App) applyTreeCopyResult(msg treeCopyResultMsg) tea.Cmd {
 	return tea.Batch(refresh, m.showInTree(msg.result.NewPath))
 }
 
-// freeTreeName picks the first unused "name copy", "name copy 2" … in dir,
-// from the tree's own inventory and given. The workspace refuses a name that is
-// taken on disk anyway, so this never overwrites.
-func (m *App) freeTreeName(dir, name string, given map[string]bool) string {
-	free := func(path string) bool { return !given[path] && m.Tree.Model.NodeByPath(path) == nil }
+// A grouped copy runs in a sequence. Reserve earlier targets in addition
+// to the actual directory entries, not the disclosure state of the tree.
+func freeTreeName(dir, name string, names, given map[string]bool) string {
+	free := func(path string) bool { return !given[path] && !names[treeNameKey(dir, filepath.Base(path))] }
 	candidate := filepath.Join(dir, name)
 	if free(candidate) {
 		return candidate
@@ -324,7 +265,7 @@ func (m *App) treeGroupMenu(paths []string, selection []ui.ContextMenuItem, guar
 	var files, relative []string
 	for _, path := range paths {
 		relative = append(relative, m.treeRel(path))
-		if !m.Tree.Model.IsDir(path) {
+		if !m.tree.screen.DisplayedFolder(path) && !m.Tree.Model.IsDir(path) {
 			files = append(files, path)
 		}
 	}

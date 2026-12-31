@@ -34,6 +34,8 @@ const (
 	SessionIncognito = "session.incognito"
 	// AgentRename changes a name, never the ID used to route work.
 	AgentRename = "agent.rename"
+	// SessionPin sets the workspace registry pin without opening the session.
+	SessionPin  = "session.pin"
 	OpenSession = "session.open"
 	// ForkSession copies an open session (SessionID) into a new one and opens it.
 	ForkSession = "session.fork"
@@ -372,6 +374,12 @@ type AgentRenameRequest struct {
 	ChildID   string `json:"child_id,omitempty"`
 	Previous  string `json:"previous"`
 	Name      string `json:"name"`
+}
+
+// SessionPinRequest sets an absolute pin state, not a toggle.
+type SessionPinRequest struct {
+	SessionID string `json:"session_id"`
+	Pinned    bool   `json:"pinned"`
 }
 
 // IncognitoRequest sets an explicit state so stale input cannot invert it.

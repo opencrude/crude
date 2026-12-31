@@ -223,7 +223,7 @@ installed executable in the same terminal on the current workspace and profile.
 The window reopens every session that had a visible agent tab, one after
 another, with the selected one last so it stays selected
 (`CRUDE_UPDATE_SESSIONS`, `--resume` for the selected one). Otherwise they
-would move to a folded **Previous agents** and look lost. Incognito and minimized agents stay closed. A
+would appear only in **Chats**, not in their tabs. Incognito and minimized agents stay closed. A
 retained composer does not reopen a closed chat
 (`TestUpdateRestartReopensEveryAgentTab`, `TestStartupRestoreOpensSessionsOneAtATime`,
 `TestUpdateRestartCarriesEveryOpenSession`). The old

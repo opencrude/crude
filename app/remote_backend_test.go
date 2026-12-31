@@ -127,7 +127,7 @@ func TestRemoteBackendPairsThroughTheEndpoint(t *testing.T) {
 	address := strings.TrimSuffix(remoteHostAddress(h), "/")
 	answered := remoteOwnerAnswers(t, h, true)
 	c := remoteconn.Connection{ID: "phone-core", Name: "Host", URL: address}
-	pairing, err := m.Pair(t.Context(), shellport.RemoteConnectionDraft{Connection: c, Pin: h.access.Fingerprint()})
+	pairing, err := m.Pair(t.Context(), shellport.RemoteConnectionDraft{Connection: c, Pin: h.access.Fingerprint(), NameByAddress: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,6 +141,10 @@ func TestRemoteBackendPairsThroughTheEndpoint(t *testing.T) {
 	status, err := pairing.Finish(t.Context(), true)
 	if err != nil || status.State != "connected" || status.Carrier != "web" {
 		t.Fatalf("finish: %+v %v", status, err)
+	}
+	// Nobody chose a name, so the connection has that of the computer.
+	if host, _ := os.Hostname(); status.Name != host {
+		t.Fatalf("the connection is called %q on computer %q", status.Name, host)
 	}
 	request := <-answered
 	if strings.Join(request.Emoji, "") != strings.Join(pairing.Emoji(), "") || len(pairing.EmojiNames()) != len(request.EmojiNames) {

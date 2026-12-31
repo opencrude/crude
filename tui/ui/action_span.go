@@ -254,22 +254,19 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	if style.Halo && t.Chips() && (ctx.Focused || ctx.Hovered) && !bg.IsDefault() {
 		attr &^= cell.AttrUnderline
 		for _, end := range [2]struct {
-			x    int
-			char rune
-		}{{ox + r.X - 1, roundLeft}, {ox + r.X + r.W, roundRight}} {
+			x     int
+			right bool
+		}{{ox + r.X - 1, false}, {ox + r.X + r.W, true}} {
 			if c := buf.Get(end.x, y); end.x >= 0 && end.x < buf.Width() && (c.Char == ' ' || c.Char == 0) {
-				buf.Set(end.x, y, cell.NewCell(end.char, bg, c.BG, 0))
+				shapeDrop.paintEnd(buf, end.x, y, end.right, true, true, bg, c.BG, t)
 			}
 		}
 	}
 	x += min(r.W, style.PadLeft)
 	buf.WriteString(x, y, text, fg, bg, attr)
 	if round {
-		// Half circles take the blank cells at the ends, so the control is a
-		// chip and keeps its columns.
-		behind := t.Color(style.Surface)
-		buf.Set(ox+r.X, y, cell.NewCell(roundLeft, bg, behind, 0))
-		buf.Set(ox+r.X+r.W-1, y, cell.NewCell(roundRight, bg, behind, 0))
+		// The round ends take the blank cells, so the control keeps its columns.
+		shapeDrop.paintEnds(buf, ox+r.X, y, r.W, bg, t.Color(style.Surface), t)
 	}
 	if style.AccentSuffix != "" && !ctx.Focused && !ctx.Hovered {
 		if prefix, ok := strings.CutSuffix(text, style.AccentSuffix); ok {

@@ -33,7 +33,7 @@ type phonePage struct {
 
 func phonePages() []phonePage {
 	pages := []phonePage{
-		{"Agents", "Agents", func(app *App) tea.Cmd { return app.showPhoneList(activityAgents) }},
+		{"Chats", "Chats", func(app *App) tea.Cmd { return app.showPhoneList(activityAgents) }},
 		{"Files", "Files", func(app *App) tea.Cmd { return app.showPhoneList(activityFiles) }},
 		{"Settings", "Settings", func(app *App) tea.Cmd { return app.showPhoneList(activitySettings) }},
 		{"Problems", "Problems", func(app *App) tea.Cmd { app.toggleWorkspacePanel(termdock.PanelProblems); return nil }},

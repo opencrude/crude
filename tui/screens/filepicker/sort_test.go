@@ -53,7 +53,7 @@ func TestSortMenuOrdersBrowsedFilesAndReportsTheChoice(t *testing.T) {
 		t.Fatalf("default order = %v, want folders first, then names", got)
 	}
 	result := host.Handle(tea.MouseClickMsg{Button: tea.MouseLeft, X: sortButtonCenter(t, host).X, Y: sortButtonCenter(t, host).Y})
-	if msg := commandMessage[SortMenuMsg](t, result); msg.Screen != screen {
+	if msg := commandMessage[MenuMsg](t, result); msg.Screen != screen {
 		t.Fatalf("sort control asked for %p, want this picker", msg.Screen)
 	}
 	var reported []filetree.SortOrder

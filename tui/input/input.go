@@ -109,7 +109,7 @@ var availableCmds = []CmdInfo{
 	{Name: "flex", Label: "flex", Desc: "Toggle the slower, cheaper flex tier (slow mode) for this session's main agent"},
 	{Name: "elevate", Label: "elevate", Desc: "Request or revoke administrator or root access for this agent"},
 	{Name: "yolo", Label: "yolo", Desc: "Skip approval prompts for permitted actions. Blocked actions stay blocked."},
-	{Name: "clear", Label: "clear", Desc: "Review and remove this conversation, then start a new agent"},
+	{Name: "clear", Label: "clear", Desc: "Review and remove this conversation, then start a new chat"},
 }
 
 // hiddenCmds are commands the shell runs but does not list.

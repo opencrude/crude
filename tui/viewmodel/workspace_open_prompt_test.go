@@ -31,8 +31,8 @@ func TestWorkspaceNavigationConsentAndLauncherJourney(t *testing.T) {
 	// Navigation is one click into exact-destination consent, never a switch
 	// merely because the resource was selected.
 	run := func(msg tea.Msg) { _, cmd := app.Update(msg); runAppCommand(t, app, cmd) }
-	run(tea.MouseClickMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseLeft})
-	run(tea.MouseReleaseMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseLeft})
+	run(tea.MouseClickMsg{X: r.X + 2, Y: r.Y, Button: tea.MouseLeft})
+	run(tea.MouseReleaseMsg{X: r.X + 2, Y: r.Y, Button: tea.MouseLeft})
 	if app.settings.preferencePrompt == nil || app.settings.preferencePrompt.root != target || app.workspaces.attachPending || app.ws != old {
 		t.Fatal("single click did not request the exact destination safely")
 	}
@@ -151,7 +151,7 @@ func TestWorkspaceConsentCancelInvalidatesDeferredFrame(t *testing.T) {
 }
 
 func TestWorkspaceEntryPointsShareExactConsent(t *testing.T) {
-	for _, entry := range []string{"home", "home-menu", "rail-name", "rail-path", "rail-menu", "folder-picker", "session-resume"} {
+	for _, entry := range []string{"home", "home-menu", "rail-name", "rail-menu", "folder-picker", "session-resume"} {
 		t.Run(entry, func(t *testing.T) {
 			app := newFullTestApp(t)
 			wsOf(app).Logger = stubLogger{}
@@ -172,22 +172,18 @@ func TestWorkspaceEntryPointsShareExactConsent(t *testing.T) {
 				menu.Build()
 				menu.Cursor = 0
 				menu.Activate()
-			case "rail-name", "rail-path", "rail-menu":
+			case "rail-name", "rail-menu":
 				app.setActivity(activityWorkspaces, true)
 				app.paintShellFrame()
 				r, _ := app.rootHost.ScreenRect(activitylist.ListID)
 				if entry == "rail-menu" {
-					menu := app.buildWorkspaceSidebarContextMenu(tea.Mouse{X: r.X + 2, Y: r.Y + 1})
+					menu := app.buildWorkspaceSidebarContextMenu(tea.Mouse{X: r.X + 2, Y: r.Y})
 					menu.Build()
 					menu.Cursor = 0
 					menu.Activate()
 				} else {
-					y := r.Y + 1
-					if entry == "rail-path" {
-						y++
-					}
-					app.Update(tea.MouseClickMsg{X: r.X + 2, Y: y, Button: tea.MouseLeft})
-					app.Update(tea.MouseReleaseMsg{X: r.X + 2, Y: y, Button: tea.MouseLeft})
+					app.Update(tea.MouseClickMsg{X: r.X + 2, Y: r.Y, Button: tea.MouseLeft})
+					app.Update(tea.MouseReleaseMsg{X: r.X + 2, Y: r.Y, Button: tea.MouseLeft})
 				}
 			case "folder-picker":
 				app.openFolderPicker()

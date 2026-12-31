@@ -837,9 +837,9 @@ type emptyMainPane struct {
 
 func newEmptyMainPane(id ui.ComponentID, group window.GroupID) *emptyMainPane {
 	e := &emptyMainPane{Base: ui.NewBase(id), group: group, hover: -1, actions: []emptyPaneAction{
-		{action: "pane.new-session", label: "New agent", detail: "Start a conversation.", key: "n"},
+		{action: "pane.new-session", label: "New chat", detail: "Start a conversation.", key: "n"},
 		{action: "pane.open-file", label: "Open file", detail: "Choose a workspace file.", key: "o"},
-		{action: "pane.restore-agent", label: "Restore agent", detail: "Resume a conversation.", key: "r"},
+		{action: "pane.restore-agent", label: "Open a chat", detail: "Resume a conversation.", key: "r"},
 		{action: "pane.close", label: "Close pane", detail: "Remove this split pane.", key: "c"},
 	}}
 	e.actionRects = make([]ui.Rect, len(e.actions))
@@ -882,7 +882,7 @@ func (e *emptyMainPane) Layout(_ ui.LayoutContext, r ui.Rect) {
 	if r.W >= 34 && r.H >= rows*2+7 {
 		e.actionH = 2
 	}
-	e.showSubtitle = r.H >= 1+1+1+rows*e.actionH && w >= len("Open an agent or a file here.")
+	e.showSubtitle = r.H >= 1+1+1+rows*e.actionH && w >= len("Open a chat or a file here.")
 	e.showFooter = r.H >= 1+1+1+rows*e.actionH+2 && w >= len("Right-click for split or layout.")
 	contentH := 1 + rows*e.actionH + 1
 	if e.showSubtitle {
@@ -952,7 +952,7 @@ func (e *emptyMainPane) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintC
 		buf.WriteString(ox+r.X+x, oy+r.Y+rect.Y, text, ink, bg, attr)
 	}
 	centered(e.titleRect, "This pane is empty", e.tokens.Color(ui.ColorFg), cell.AttrBold)
-	centered(e.subtitleRect, "Open an agent or a file here.", e.tokens.Color(ui.ColorMuted), 0)
+	centered(e.subtitleRect, "Open a chat or a file here.", e.tokens.Color(ui.ColorMuted), 0)
 	for i, action := range e.actions {
 		ar := e.actionRects[i]
 		if ar.Empty() || ar.Y >= r.H {
@@ -1044,5 +1044,5 @@ func (e *emptyMainPane) actionResult(i int, click bool) ui.EventResult {
 }
 
 func (*emptyMainPane) Semantics() ui.Semantics {
-	return ui.Semantics{Role: ui.RoleGroup, Label: "Empty pane: New agent, Open file, Restore agent, or Close pane"}
+	return ui.Semantics{Role: ui.RoleGroup, Label: "Empty pane: New chat, Open file, Open a chat, or Close pane"}
 }

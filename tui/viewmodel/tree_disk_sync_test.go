@@ -17,9 +17,10 @@ import (
 // relocateNow moves a file as the tree does and waits for the end.
 func relocateNow(t *testing.T, app *App, from, to string) error {
 	t.Helper()
-	var result error
-	runAppCommand(t, app, app.relocateTreePath(from, to, func(err error) tea.Cmd { result = err; return nil }))
-	return result
+	cmd := app.runTreeMove(&treeMove{owner: app.ws, generation: app.workspaces.switchGen.Load(), entries: []treeRelocation{{from: from, to: to}}})
+	msg := cmd().(treeMoveResult)
+	runAppCommand(t, app, func() tea.Msg { return msg })
+	return msg.results[0].Err
 }
 
 // treeShows lists what the tree shows in folder dir, or nil when it is not

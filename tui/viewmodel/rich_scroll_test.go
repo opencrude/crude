@@ -6,8 +6,11 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi/kitty"
 
 	"crude/agent/turnloop"
+	"crude/tui/cell"
+	"crude/tui/rendering"
 	"crude/tui/ui"
 	"crude/types/conversation"
 	"crude/workspace/eventbus"
@@ -16,6 +19,7 @@ import (
 // Deliver actual image worker notices after scrolling back inside one long
 // reply. Neither a late picture nor ending the turn is wheel input.
 func TestChatDrawingsKeepTextAndThumbUnderTheWheel(t *testing.T) {
+	const drawings = 2 // one formula and one Mermaid diagram, separated by a blank line
 	for _, size := range [][2]int{{120, 36}, {48, 18}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			app := newFullTestApp(t)
@@ -62,34 +66,61 @@ func TestChatDrawingsKeepTextAndThumbUnderTheWheel(t *testing.T) {
 				if got := first(); got != before || at != top || scroll.AutoScroll() {
 					t.Fatalf("before %q/%d after %q/%d; content %d -> %d", before, top, got, at, content, scroll.Content())
 				}
-				rows := app.activeMessageList().Rows()
-				for _, row := range rows {
+				// A slow drawing replaces its loading animation with source text.
+				// Wait for both blocks, not just for the animation to disappear.
+				// Do not request pixels offscreen: these are layout rows only.
+				blocks := 0
+				for _, row := range app.activeMessageList().Rows() {
+					inDrawing := false
 					for _, line := range row.Native {
-						if media := line.Media(); media != nil && media.Loading() {
+						media := line.Media()
+						if media != nil && media.Loading() {
 							return false
 						}
+						if media != nil && !inDrawing {
+							blocks++
+						}
+						inDrawing = media != nil
 					}
 				}
-				return true
+				return blocks == drawings
 			})
 			emit("done", map[string]any{"reason": "completed", "content": text.String() + "Last line"})
 			if got := first(); got != before || scroll.AutoScroll() {
 				t.Fatalf("completion moved %q to %q", before, got)
 			}
+			var frame tea.View
 			for scroll.Offset() > 0 {
 				previous := scroll.Offset()
 				app.Update(wheel)
 				app.presentImmediateFrame()
-				_ = app.View()
+				frame = app.View()
 				at, _ := scroll.ThumbBounds(scroll.Viewport())
 				if at > top || scroll.Offset() >= previous {
 					t.Fatalf("wheel reversed: row %d -> %d, thumb %d -> %d", previous, scroll.Offset(), top, at)
 				}
 				top = at
 			}
-			app.presentImmediateFrame()
-			if len(contentImages(app.View())) == 0 {
-				t.Fatalf("no native drawings after scrolling back; top: %q, content: %d -> %d", first(), content, scroll.Content())
+			// Check the actual last wheel frame, not a later repaint. A placement
+			// without a matching picture cell would leave the chat blank.
+			images := contentImages(frame)
+			cells := map[cell.Color]bool{}
+			buf := app.compositor.CurrentBuffer()
+			for y := area.Y; y < area.Y+area.H; y++ {
+				for x := area.X; x < area.X+area.W; x++ {
+					if c := buf.Get(x, y); c.Char == kitty.Placeholder {
+						cells[c.FG] = true
+					}
+				}
+			}
+			shown := 0
+			for _, image := range images {
+				if cells[rendering.ImagePlaceholderColor(image.Image.ID())] {
+					shown++
+				}
+			}
+			if shown != drawings {
+				t.Fatalf("after scrolling back: %d drawings with cells, want %d; top: %q, content: %d -> %d, placements: %d", shown, drawings, first(), content, scroll.Content(), len(images))
 			}
 		})
 	}

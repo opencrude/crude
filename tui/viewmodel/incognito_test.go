@@ -156,11 +156,11 @@ func TestIncognitoToggleBeforeFirstInput(t *testing.T) {
 		remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool { return owner.Incognito == on && app.agents.privacyPending == "" })
 		_ = app.View()
 		const mask = "\uef07"
-		if title := app.Win.TabByTitle(app.agentTabTitle(id)).DisplayTitle; strings.Contains(title, mask) != on || strings.Contains(title, "Incognito") {
+		if title := app.Win.TabByTitle(app.agentTabTitle(id)).DisplayTitle; strings.Contains(title, mask) || strings.Contains(title, "Incognito") != on {
 			t.Fatalf("incognito=%t title=%q", on, title)
 		}
-		if row := findSidebarAgent(t, app, id); (row.Icon == mask) != on || strings.Contains(row.Label, "Incognito") {
-			t.Fatalf("unexpected private label: %q %q", row.Icon, row.Label)
+		if row := findSidebarAgent(t, app, id); (row.Detail == mask) != on || row.Icon == mask || strings.Contains(row.Label, "Incognito") != on {
+			t.Fatalf("unexpected private row: %q %q %q", row.Icon, row.Label, row.Detail)
 		}
 		if text := paneJourneyText(app, r); !strings.Contains(text, ui.IconText(mask, "Incognito")) || strings.Contains(text, "[x]") {
 			t.Fatalf("switch: %q", text)

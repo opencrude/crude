@@ -29,7 +29,9 @@ func WorkspaceBadges(summary projectstore.Activity, nerd bool) ui.RowBadges {
 				{Text: "T", Nerd: "\uea85"},
 				{Text: "U", Nerd: "\uf040"},
 			}[i]
-			badges[i] = icon.Count(nerd, digits)
+			if badges[i] = digits + icon.Text; nerd {
+				badges[i] = ui.IconText(icon.Nerd, digits)
+			}
 		}
 	}
 	return badges
@@ -59,24 +61,28 @@ func WorkspaceActivityWords(summary projectstore.Activity) ui.RowBadges {
 	return ui.RowBadges{words}
 }
 
-// WorkspaceTooltip disambiguates shortened paths and names the exact counts.
-// A cold or busy workspace makes no cleanliness or inactivity claim.
-func WorkspaceTooltip(path string, summary projectstore.Activity) string {
-	var lines [5]string
-	lines[0] = path
-	n := 1
+// WorkspaceFacts say in words what goes on in a workspace.
+func WorkspaceFacts(summary projectstore.Activity) []string {
+	var facts []string
 	for i, count := range [3]projectstore.ActivityCount{summary.Agents, summary.Terminals, summary.Unsaved} {
-		if count.Observed && count.Value > 0 {
-			labels := [...]string{"Running agents", "Open terminals", "Unsaved documents"}
-			lines[n] = labels[i] + ": " + strconv.Itoa(count.Value)
-			n++
+		if !count.Observed || count.Value <= 0 {
+			continue
 		}
+		words := [...]string{"working agent", "open terminal", "unsaved file"}[i]
+		if count.Value > 1 {
+			words += "s"
+		}
+		facts = append(facts, strconv.Itoa(count.Value)+" "+words)
 	}
-	if !summary.Agents.Observed || !summary.Terminals.Observed || !summary.Unsaved.Observed {
-		lines[n] = "Some activity is not available."
-		n++
+	return facts
+}
+
+// WorkspaceTooltip is the whole path and what goes on there.
+func WorkspaceTooltip(path string, summary projectstore.Activity) string {
+	if facts := WorkspaceFacts(summary); len(facts) > 0 {
+		return path + "\n" + strings.Join(facts, " · ")
 	}
-	return strings.Join(lines[:n], "\n")
+	return path
 }
 
 type workspaceEmpty struct {

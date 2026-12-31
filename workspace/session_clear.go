@@ -115,7 +115,18 @@ func setIncognito(ctx context.Context, db *sql.DB, backend *session.Session, id 
 	}
 	defer release()
 	if enabled {
-		if _, err = db.ExecContext(ctx, `INSERT INTO workspace_metadata(key,value) VALUES(?,?)`, incognitoPrefix+id, id); err != nil {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err = tx.ExecContext(ctx, `INSERT INTO workspace_metadata(key,value) VALUES(?,?)`, incognitoPrefix+id, id); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE workspace_sessions SET pinned=0 WHERE session_id=?`, id); err != nil {
+			return err
+		}
+		if err = tx.Commit(); err != nil {
 			return err
 		}
 	} else {

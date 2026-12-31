@@ -23,6 +23,11 @@ type Harness struct {
 	Bindings  *Bindings
 	Runner    *Runner
 
+	// The most recent listing can supply a title that session/load omits.
+	listedMu                sync.Mutex
+	listedKey, listedFolder string
+	listedTitles            map[string]string
+
 	modelsMu sync.Mutex
 	models   map[string]cachedModels
 }

@@ -301,7 +301,7 @@ func (m *App) buildActivityRegionContextMenu(mouse tea.Mouse) *ui.ContextMenuSta
 }
 
 func (m *App) buildActivityRailContextMenu(view activitybar.View) *ui.ContextMenuState {
-	title := view.Title(view.Label(), m.rootHost.Tokens().NerdFont())
+	title := view.Title(view.Label(), m.rootHost.Tokens())
 	visible := m.Tree != nil && m.Tree.Visible
 	active := m.activity.view == view
 	showLabel := "Show " + view.Label()
@@ -371,7 +371,7 @@ func (m *App) buildActivityRailContextMenu(view activitybar.View) *ui.ContextMen
 
 func (m *App) buildActivitySettingsContextMenu() *ui.ContextMenuState {
 	return &ui.ContextMenuState{
-		Title: activitybar.ViewSettings.Title("Settings", m.rootHost.Tokens().NerdFont()),
+		Title: activitybar.ViewSettings.Title("Settings", m.rootHost.Tokens()),
 		Sections: []ui.ContextMenuSection{{
 			SectionLabel: "Settings",
 			Items: []ui.ContextMenuItem{
@@ -484,18 +484,18 @@ func (m *App) agentItemMenu(item ui.ListItem, hit bool) *ui.ContextMenuState {
 		agentID = strings.TrimPrefix(item.ID, "agent:")
 	}
 	node := m.ws.AgentMgr().Node(agentID)
-	title := activitybar.ViewAgents.Title("Agents", m.rootHost.Tokens().NerdFont())
+	title := activitybar.ViewAgents.Title("Chats", m.rootHost.Tokens())
 	if node != nil {
 		label := m.agentLabel(node)
 		if label == "" {
 			label = item.Label
 		}
-		title = activitybar.ViewAgents.Title(label, m.rootHost.Tokens().NerdFont())
+		title = activitybar.ViewAgents.Title(label, m.rootHost.Tokens())
 	}
 	st := &ui.ContextMenuState{Title: title}
 	if node != nil {
 		items := []ui.ContextMenuItem{
-			{Label: "Open agent", Mark: m.menuMark(ui.AgentIcon), Action: func() { m.restoreAgent(node.ID) }},
+			{Label: "Open chat", Mark: m.menuMark(m.rootHost.Tokens().ChatIcon()), Action: func() { m.restoreAgent(node.ID) }},
 			{Label: "Open in window", Mark: m.menuMark(ui.WindowIcon), Action: func() {
 				m.openAgentInWindow(node.ID)
 			}},
@@ -503,24 +503,31 @@ func (m *App) agentItemMenu(item ui.ListItem, hit bool) *ui.ContextMenuState {
 		if rename := m.liveRenameItem(node.ID); rename.Action != nil {
 			items = append(items, rename)
 		}
-		items = append(items, ui.ContextMenuItem{Label: "Minimize agent", Mark: m.menuMark(ui.MinimizedIcon), Disabled: m.AgentView.IsHidden(node.ID), Action: func() {
+		if node.IsOrchestrator() {
+			items = append(items, m.pinChatItems(m.agentSessionOf(item))...)
+		}
+		items = append(items, ui.ContextMenuItem{Label: "Minimize chat", Mark: m.menuMark(ui.MinimizedIcon), Disabled: m.AgentView.IsHidden(node.ID), Action: func() {
 			m.minimizeAgent(node.ID)
 		}})
 		items = append(items, m.agentRunItems(node.ID)...)
 		// Delete removes the main agent's whole conversation after a review.
 		if session := m.agentDeleteSession(item); session != "" {
 			owner, generation := m.ws, m.workspaces.switchGen.Load()
-			items = append(items, ui.ContextMenuItem{Label: "Delete agent…", Mark: m.menuMark(ui.TrashIcon), Danger: true, Action: func() {
+			items = append(items, ui.ContextMenuItem{Label: "Delete chat…", Mark: m.menuMark(ui.TrashIcon), Danger: true, Action: func() {
 				if m.ws == owner && generation == m.workspaces.switchGen.Load() {
 					m.runDetachedAsyncCmd(m.previewSessionClear(session))
 				}
 			}})
 		}
+		copyName := "Copy title"
+		if !node.IsOrchestrator() {
+			copyName = "Copy agent name"
+		}
 		items = append(items,
-			ui.ContextMenuItem{Label: "Copy agent name", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(item.Label) }},
+			ui.ContextMenuItem{Label: copyName, Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(item.Label) }},
 			ui.ContextMenuItem{Label: "Copy model", Mark: m.menuMark(ui.CopyIcon), Disabled: node.Model == "", Action: func() { m.copyToClipboard(node.Model) }},
 		)
-		st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Agent", Items: items})
+		st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: m.chatOrAgent(node.ID), Items: items})
 		// A minimized agent has no tab or pane to target. Open agent remains
 		// available; never substitute the currently focused pane.
 		if m.Win != nil {
@@ -541,6 +548,9 @@ func (m *App) buildSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		return nil
 	}
 
+	if m.tree.screen != nil && m.tree.screen.SearchPending() {
+		return nil
+	}
 	return m.treeResourceMenu(m.treeNodeUnderMouse(mouse))
 }
 func (m *App) treeResourceMenu(node *filetree.TreeNode) *ui.ContextMenuState {
@@ -737,7 +747,7 @@ func (m *App) fileLocationItems(path string, owner paneMenuOwner, tab window.Tab
 // paneAgentSection starts or restores an agent in the pane that was
 // right-clicked: the tab rail and an empty pane show the same rows.
 func (m *App) paneAgentSection(group window.GroupID) ui.ContextMenuSection {
-	return ui.ContextMenuSection{SectionLabel: "Agents", Items: append(m.newAgentItems(group), m.restoreAgentItem(group))}
+	return ui.ContextMenuSection{SectionLabel: "Chats", Items: append(m.newAgentItems(group), m.restoreAgentItem(group))}
 }
 
 func (m *App) paneFileItems(owner paneMenuOwner) []ui.ContextMenuItem {
@@ -817,7 +827,7 @@ func (m *App) tabContextMenu(tab window.Tab) *ui.ContextMenuState {
 			items = append(items, rename)
 		}
 		if len(items) > 0 {
-			st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "Agent", Items: items})
+			st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: m.chatOrAgent(agentID), Items: items})
 		}
 	} else if tab.Resource.Kind == window.ResourcePanel {
 		id := tab.Resource.ID

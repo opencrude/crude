@@ -331,19 +331,19 @@ func (s *Storage) paintNotice(p pen) {
 func (s *Storage) detail(c projectstore.StorageCategory) string {
 	switch c.ID {
 	case projectstore.StorageSessions:
-		return plural(c.Items, "agent")
+		return plural(c.Items, "chat")
 	case projectstore.StorageSubagents:
 		return plural(c.Items, "sub-agent")
 	case projectstore.StorageTemporary:
 		if c.Reclaimable > 0 {
-			text := rendering.FormatBytes(c.Reclaimable) + " in closed agents can be removed."
+			text := rendering.FormatBytes(c.Reclaimable) + " in closed chats can be removed."
 			if open := c.Bytes - c.Reclaimable; open > 0 {
-				text += " Open agents keep " + rendering.FormatBytes(open) + "."
+				text += " Open chats keep " + rendering.FormatBytes(open) + "."
 			}
 			return text
 		}
 		if c.Bytes > 0 {
-			return "Only open agents have temporary files now."
+			return "Only open chats have temporary files now."
 		}
 		return "No temporary files."
 	case projectstore.StorageHistory:
@@ -354,7 +354,7 @@ func (s *Storage) detail(c projectstore.StorageCategory) string {
 		}
 		return join(plural(c.Items, "agent checkout"), "finished ones without unsaved work can be removed")
 	case projectstore.StorageIndex:
-		return "Agent list, settings and notices"
+		return "Chat list, settings and notices"
 	}
 	return "Locks and other small files"
 }

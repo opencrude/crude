@@ -156,26 +156,21 @@ func (a earlierAgent) used() time.Time {
 // says whose it is.
 func (m *App) foreignSessionItem(entry sessionimport.Entry, now time.Time) ui.ListItem {
 	source := historySourceName(entry.Source)
-	title := firstNonempty(agentLine(entry.Title), "Untitled session")
+	title := firstNonempty(taskTitle(entry.Title), "Untitled chat")
 	item := ui.ListItem{
-		ID: sidebarItemForeignPrefix + entry.Source + "\x00" + entry.Locator, Label: title, Prose: true, Icon: m.sourceLogo(entry.Source), IconTone: agentQuietTone,
+		ID: sidebarItemForeignPrefix + entry.Source + "\x00" + entry.Locator, Label: title, Prose: true, Icon: m.sourceLogo(entry.Source),
 		SearchText: source + " " + entry.ID, Payload: entry,
 	}
-	facts := []string{source}
-	if !entry.Updated.IsZero() {
-		item.Detail = ui.RelativeAge(entry.Updated, now)
-		facts = append(facts, "Last used "+entry.Updated.Local().Format("Jan 2, 2006 15:04"))
-	}
-	lines := []string{title, "", strings.Join(facts, " · ")}
+	folder := ""
 	if entry.Workspace != "" && !samePath(entry.Workspace, m.ws.RootPath()) {
-		lines = append(lines, ui.ShortPath(entry.Workspace))
+		folder = ui.ShortPath(entry.Workspace)
 	}
-	item.Tooltip = strings.Join(lines, "\n")
+	item.Tooltip = chatTooltip(title, source, usedAgo(entry.Updated, now), folder)
 	return item
 }
 
 func (m *App) foreignMenuItem(entry sessionimport.Entry, now time.Time, fence func(func()) func()) ui.ContextMenuItem {
-	return earlierMenuItem(m.foreignSessionItem(entry, now), fence(func() { m.runDetachedAsyncCmd(m.openForeignSession(entry)) }))
+	return chatMenuItem(m.foreignSessionItem(entry, now), fence(func() { m.runDetachedAsyncCmd(m.openForeignSession(entry)) }))
 }
 
 // sourceOf is the agent whose sessions an agent program writes, when Crude can
@@ -224,13 +219,13 @@ func (m *App) programSessionItems(fence func(func()) func()) []ui.ContextMenuIte
 			continue
 		}
 		item := m.olderSessionsItem(agent.ID, fence)
-		item.Label, item.Mark = "Sessions of "+agent.Name, m.rootHost.Tokens().AgentLogo(agent.Provider)
+		item.Label, item.Mark = "Chats of "+agent.Name, m.rootHost.Tokens().AgentLogo(agent.Provider)
 		items = append(items, item)
 	}
 	if len(items) < 2 {
 		return items
 	}
-	return []ui.ContextMenuItem{m.withMenuIcon(ui.HistoryIcon, ui.ContextMenuItem{Label: "Sessions of other programs", Submenu: ui.QuickMenu("Sessions of other programs", items...)})}
+	return []ui.ContextMenuItem{m.withMenuIcon(ui.HistoryIcon, ui.ContextMenuItem{Label: "Chats of other programs", Submenu: ui.QuickMenu("Chats of other programs", items...)})}
 }
 
 // sourceLogo is the logo of the agent that keeps a session, or the robot.
@@ -363,7 +358,7 @@ func (m *App) foreignSessionMenu(item ui.ListItem, entry sessionimport.Entry) *u
 	fence := m.agentMenuFence(0)
 	return &ui.ContextMenuState{Title: item.Label, Sections: []ui.ContextMenuSection{
 		{SectionLabel: historySourceName(entry.Source), Items: []ui.ContextMenuItem{
-			{Label: "Open agent", Mark: m.menuMark(ui.AgentIcon), Action: fence(func() { m.runDetachedAsyncCmd(m.openForeignSession(entry)) })},
+			{Label: "Open chat", Mark: m.menuMark(m.rootHost.Tokens().ChatIcon()), Action: fence(func() { m.runDetachedAsyncCmd(m.openForeignSession(entry)) })},
 			{Label: "Copy title", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(item.Label) }},
 			{Label: "Copy session ID", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(entry.ID) }},
 		}},

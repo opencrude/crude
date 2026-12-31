@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -164,7 +165,9 @@ func migrateWorkspaceSchema(db *sql.DB) error {
 			first_prompt  TEXT,
 			last_prompt   TEXT,
 			total_cost    REAL NOT NULL DEFAULT 0.0,
-			db_missing    INTEGER NOT NULL DEFAULT 0
+			db_missing    INTEGER NOT NULL DEFAULT 0,
+			pinned        INTEGER NOT NULL DEFAULT 0,
+			program_title TEXT NOT NULL DEFAULT ''
 		)
 	`)
 	if err != nil {
@@ -201,7 +204,7 @@ func migrateWorkspaceSchema(db *sql.DB) error {
 		return err
 	}
 
-	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS workspace_agent_names (session_id TEXT PRIMARY KEY, name TEXT NOT NULL)`); err != nil {
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS workspace_agent_names (session_id TEXT PRIMARY KEY, name TEXT NOT NULL, chosen INTEGER NOT NULL DEFAULT 0)`); err != nil {
 		return err
 	}
 	return nil
@@ -411,8 +414,8 @@ func ReadSessionRegistry(ctx context.Context, db *sql.DB) ([]sessiondb.SessionMe
 	rows, err := db.QueryContext(ctx, `
 		SELECT s.session_id, s.project_dir, s.project_name, s.model, s.provider,
 		       s.created_at, s.closed_at, s.message_count, s.turn_count,
-		       s.first_prompt, s.last_prompt, n.name,
-		       COALESCE(h.title, ''), COALESCE(h.summary, ''), COALESCE(h.outcome, ''),
+		       s.first_prompt, s.last_prompt, n.name, COALESCE(n.chosen, 0), s.pinned,
+		       COALESCE(NULLIF(h.title, ''), s.program_title), COALESCE(h.summary, ''), COALESCE(h.outcome, ''),
 		       MAX(s.created_at, COALESCE(o.updated_at, 0), `+journalActivity+`) AS last_used_at,
 		       COALESCE(im.value, '')
 		FROM workspace_sessions s
@@ -436,7 +439,7 @@ func ReadSessionRegistry(ctx context.Context, db *sql.DB) ([]sessiondb.SessionMe
 		if err := rows.Scan(
 			&m.ID, &m.ProjectPath, &m.ProjectName, &m.Model, &m.Provider,
 			&m.CreatedAt, &m.ClosedAt, &m.MessageCount, &m.TurnCount,
-			&m.FirstPrompt, &m.LastPrompt, &m.AgentName,
+			&m.FirstPrompt, &m.LastPrompt, &m.AgentName, &m.NameChosen, &m.Pinned,
 			&m.HistoryTitle, &m.HistorySummary, &m.HistoryOutcome, &m.LastUsedAt,
 			&m.ImportedFrom,
 		); err != nil {
@@ -551,6 +554,9 @@ func (wdb *DB) syncSessionMetaFromDB(sdb *sql.DB, sessionID string) error {
 	if source, ok, err := sessiondb.LoadImported(context.Background(), sdb); err != nil {
 		return err
 	} else if ok {
+		if _, err := wdb.RecordProgramTitle(context.Background(), sessionID, source.Title); err != nil {
+			return err
+		}
 		if err := wdb.SetSetting(importedFromPrefix+sessionID, source.SourceName); err != nil {
 			return err
 		}
@@ -592,4 +598,23 @@ func (wdb *DB) SetAgentName(sessionID, name string) error {
 	}
 	_, err := wdb.DB.Exec(`INSERT INTO workspace_agent_names(session_id,name) VALUES(?,?) ON CONFLICT(session_id) DO UPDATE SET name=excluded.name`, sessionID, name)
 	return err
+}
+
+// RecordProgramTitle fills only an empty registry title. A later memory
+// summary takes precedence, but this operation never creates a memory.
+func (wdb *DB) RecordProgramTitle(ctx context.Context, id, title string) (bool, error) {
+	title = memory.TruncateBytes(memory.Redact(strings.Join(strings.Fields(title), " ")), memory.MaxTitleBytes)
+	if title == "" {
+		return false, nil
+	}
+	result, err := wdb.DB.ExecContext(ctx, `UPDATE workspace_sessions SET program_title=?
+ WHERE session_id=? AND program_title='' AND db_missing=0
+ AND NOT EXISTS (SELECT 1 FROM memory_session_summaries WHERE session_id=? AND title!='')
+ AND NOT EXISTS (SELECT 1 FROM workspace_metadata WHERE key=?)
+ AND NOT EXISTS (SELECT 1 FROM workspace_metadata WHERE key=? AND value=?)`, title, id, id, incognitoPrefix+id, workspaceErrandSessionKey, id)
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	return rows == 1, err
 }

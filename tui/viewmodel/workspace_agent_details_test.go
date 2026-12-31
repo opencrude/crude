@@ -73,7 +73,7 @@ func TestWorkspaceAgentDetailsFromTheRowMenu(t *testing.T) {
 			app.paintShellFrame()
 			x, y := -1, -1
 			for row := 0; row < app.height-2; row++ {
-				if prefix, _, found := strings.Cut(rowText(app, row), "Fix compiler warnings"); found {
+				if prefix, _, found := strings.Cut(rowText(app, row), "Inspect the build output"); found {
 					x, y = rendering.VisibleWidth(prefix), row
 					break
 				}
@@ -107,7 +107,7 @@ func TestWorkspaceAgentDetailsFromTheRowMenu(t *testing.T) {
 				painted.WriteString(rowText(app, row))
 				painted.WriteByte('\n')
 			}
-			for _, want := range []string{"Fix compiler warnings", "Back", "Open agent", "Spent", "$8.22"} {
+			for _, want := range []string{"Inspect the build output", "Back", "Open chat", "Spent", "$8.22"} {
 				if !strings.Contains(painted.String(), want) {
 					t.Fatalf("details do not show %q:\n%s", want, painted.String())
 				}

@@ -14,6 +14,7 @@ import (
 	"crude/tui/surface"
 	"crude/tui/ui"
 	"crude/tui/window"
+	"crude/types/conversation"
 	"crude/types/statuscenter"
 	"crude/workspace"
 )
@@ -200,7 +201,8 @@ func TestAgentTabStatusFollowsSplitAndWindow(t *testing.T) {
 	for _, id := range []string{"Lee", "Ali", "Sam"} {
 		app.AddOrchestrator(id)
 		n := ws.AgentMgr.Node(id)
-		n.Label, n.State.Running = id, true
+		n.State.Running = true
+		n.State.Messages.AppendMessage(conversation.Message{Role: conversation.RoleUser, Content: id})
 		ws.Status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{ID: id}, Phase: statuscenter.AgentTool})
 	}
 	app.syncAgentWindowTabs()
@@ -210,7 +212,7 @@ func TestAgentTabStatusFollowsSplitAndWindow(t *testing.T) {
 	app.focusMainGroup(right)
 	app.paintShellFrame()
 	g := app.panes.layout.groups[right]
-	head := activityAgents.Icon(true) + " "
+	head := app.chatIcon(ws.AgentMgr.Node("Lee")) + " "
 	if text := paneJourneyText(app, g.screen(g.tabs.Bounds())); !strings.Contains(text, head+"Lee") {
 		t.Fatalf("split strip: %q", text)
 	}
@@ -520,7 +522,7 @@ func TestPaneWindowPlusOpensAnotherTabInTheWindow(t *testing.T) {
 			labels = append(labels, item.Label)
 		}
 	}
-	if got := strings.Join(labels, ","); !strings.HasPrefix(got, "New agent,") || !strings.HasSuffix(got, "New terminal,New file,Open file…") {
+	if got := strings.Join(labels, ","); !strings.HasPrefix(got, "New chat,") || !strings.HasSuffix(got, "New terminal,New file,Open file…") {
 		t.Fatalf("new-tab menu = %v", labels)
 	}
 	if !app.Win.IsFloating(group) || app.Win.GroupOf(tab) != group {

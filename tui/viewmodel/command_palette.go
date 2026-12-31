@@ -837,12 +837,12 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 	case "remote.connect", "remote.switch":
 		return m.OpenRemotes()
 	case "remote.add", "remote.pair":
-		section := remoteSectionAdd
+		page := remotePageAdd
 		if cmdID == "remote.pair" {
-			section = remoteSectionPair
+			page = remotePagePair
 		}
 		cmd := m.OpenRemotes()
-		m.showRemoteSection(section)
+		m.openRemotePage(page)
 		return cmd
 	case "remote.health":
 		m.openConnectionHover(shellheader.ConnectionAction)
@@ -883,7 +883,7 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 		m.toggleWorkspacePanel(termdock.PanelProblems)
 
 	case string(actionShowPreviousAgents):
-		m.showPreviousAgents()
+		m.showChats()
 
 	case "memory.browse":
 		_, command := m.toggleMemoryBrowser()

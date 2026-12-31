@@ -388,22 +388,22 @@ var defaultActions = []*ActionDef{
 	// ─── Session ─────────────────────────────────────────────────────
 	{
 		ID:          "agent.newSession",
-		Label:       "New Agent",
-		Icon:        ActionIcon{Text: "+", Nerd: AgentIcon.Nerd},
-		Description: "start a new agent in this window",
+		Label:       "New Chat",
+		Icon:        ActionIcon{Text: "+", Nerd: AddIcon.Nerd},
+		Description: "start a new chat in this window",
 		Category:    "Session",
 	},
-	{ID: "agent.newIncognito", Label: "New Incognito Agent", Icon: ActionIcon{Text: "J", Nerd: "\uef07"}, Description: "start an agent that keeps no memory and no saved prompts", Category: "Session"},
-	{ID: "agent.newWith", Label: "New Agent With…", Icon: ActionIcon{Text: "B", Nerd: PersonIcon.Nerd}, Description: "choose the agent that leads a new session", Category: "Session"},
+	{ID: "agent.newIncognito", Label: "New Incognito Chat", Icon: ActionIcon{Text: "J", Nerd: "\uef07"}, Description: "start a chat that keeps no memory and no saved prompts", Category: "Session"},
+	{ID: "agent.newWith", Label: "New Chat With…", Icon: ActionIcon{Text: "B", Nerd: PersonIcon.Nerd}, Description: "choose the agent that leads a new chat", Category: "Session"},
 	{ID: "agent.options", Label: "Agent Controls", Icon: ActionIcon{Text: "⊟", Nerd: "\uf1de"}, Description: "choose session access, account, model and reasoning effort", Category: "Session"},
-	{ID: "agent.restore", Label: "Restore Agent…", Icon: ActionIcon{Text: "y", Nerd: HistoryIcon.Nerd}, Description: "open a minimized or earlier agent", Category: "Session"},
+	{ID: "agent.restore", Label: "Open a Chat…", Icon: ActionIcon{Text: "y", Nerd: HistoryIcon.Nerd}, Description: "open a minimized or earlier chat", Category: "Session"},
 	{
 		ID:          "agents.previous",
-		Label:       "Previous Agents",
+		Label:       "Previous Chats",
 		Icon:        ActionIcon{Text: "@", Nerd: HistoryIcon.Nerd},
-		Description: "show and reopen earlier agents",
+		Description: "show and reopen earlier chats",
 		Category:    "Session",
-		// Opens the Agents view on Previous agents. Ctrl+Alt+S: free of
+		// Opens Chats on the earlier chats. Ctrl+Alt+S: free of
 		// collisions with palette (Ctrl+Alt+P), find (Ctrl+Alt+F), sidebar
 		// (Ctrl+B), composer (Alt+C), save (Ctrl+S editor-only), and quit
 		// (Ctrl+Q).
@@ -679,8 +679,8 @@ var defaultActions = []*ActionDef{
 	},
 	{
 		ID:          "view.activity.agents",
-		Label:       "Agents",
-		Description: "show open agents in the sidebar",
+		Label:       "Chats",
+		Description: "show your chats in the sidebar",
 		Category:    "View",
 		Bindings:    []KeyBinding{{Key: "ctrl+shift+a"}, {Mod: tea.ModCtrl | tea.ModShift, Code: 'a'}},
 		HintKey:     "Ctrl+Shift+A",
@@ -807,8 +807,8 @@ var defaultActions = []*ActionDef{
 	// ─── Tools (LSP, Composer, Settings, Safety) ─────────────────────
 	{ID: "remote.connect", Label: "Connect to Remote", Icon: ActionIcon{Text: "(", Nerd: "\uf233"}, Description: "open saved remote connections and add a destination", Category: "App"},
 	{ID: "remote.switch", Label: "Switch Backend", Icon: ActionIcon{Text: ")", Nerd: "\U000f04e1"}, Description: "choose this computer or a saved remote connection", Category: "App"},
-	{ID: "remote.add", Label: "Add a Connection", Icon: ActionIcon{Text: "a", Nerd: "\uf067"}, Description: "pair with another computer from its pairing link", Category: "App"},
-	{ID: "remote.pair", Label: "Pair a Device", Icon: ActionIcon{Text: "}", Nerd: "\uf029"}, Description: "let another computer or a phone connect to this one", Category: "App"},
+	{ID: "remote.add", Label: "Add a Computer", Icon: ActionIcon{Text: "a", Nerd: ComputerIcon.Nerd}, Description: "pair with another computer from its pairing link", Category: "App"},
+	{ID: "remote.pair", Label: "Use My Phone", Icon: ActionIcon{Text: "}", Nerd: PhoneIcon.Nerd}, Description: "let a phone or another computer connect to this one", Category: "App"},
 	{ID: "remote.health", Label: "Connection Details", Icon: ActionIcon{Text: "[", Nerd: "\uf012"}, Description: "show the connection this window uses", Category: "App"},
 	{
 		ID:          "settings.open",
@@ -1156,8 +1156,8 @@ var defaultActions = []*ActionDef{
 	{ID: "pane.arrange", Label: "Move Tab Beside a Pane…", Description: "move this tab beside any pane or layout subtree, on any of four edges", Category: "Tabs", Contextual: true},
 	{ID: "pane.split-right", Label: "Split Right", Description: "show this file again in a new pane on the right; other tabs get an empty pane", Category: "View", Bindings: []KeyBinding{{Key: "ctrl+alt+l"}, {Key: "ctrl+alt+right"}, {Key: "ctrl+\\"}}, HintKey: "Ctrl+Alt+L", Contextual: true},
 	{ID: "pane.split-down", Label: "Split Down", Description: "show this file again in a new pane below; other tabs get an empty pane", Category: "View", Bindings: []KeyBinding{{Key: "ctrl+alt+d"}, {Key: "ctrl+alt+down"}}, HintKey: "Ctrl+Alt+D", Contextual: true},
-	{ID: "pane.split-agent-right", Label: "Split Right with Agent", Description: "open the last agent beside this tab, or start a session there", Category: "View", Contextual: true},
-	{ID: "pane.split-agent-down", Label: "Split Down with Agent", Description: "open the last agent below this tab, or start a session there", Category: "View", Contextual: true},
+	{ID: "pane.split-agent-right", Label: "Split Right with Chat", Description: "open the last chat beside this tab, or start one there", Category: "View", Contextual: true},
+	{ID: "pane.split-agent-down", Label: "Split Down with Chat", Description: "open the last chat below this tab, or start one there", Category: "View", Contextual: true},
 	{ID: "pane.split-file-right", Label: "Split Right with File", Description: "open the last file beside this tab, or choose one", Category: "View", Contextual: true},
 	{ID: "pane.split-file-down", Label: "Split Down with File", Description: "open the last file below this tab, or choose one", Category: "View", Contextual: true},
 	{ID: "pane.open-right", Label: "Open File in Right Pane", Description: "show this file in the pane on the right, or a new split", Category: "Tabs", Contextual: true},
@@ -1190,5 +1190,5 @@ var defaultActions = []*ActionDef{
 		Bindings: []KeyBinding{{Key: "ctrl+o"}},
 		HintKey:  "Ctrl+O",
 	},
-	{ID: "pane.new-session", Label: "New Session in Pane", Category: "Agent", Bindings: []KeyBinding{{Key: "ctrl+alt+n"}}, HintKey: "Ctrl+Alt+N", Contextual: true},
+	{ID: "pane.new-session", Label: "New Chat in Pane", Category: "Agent", Bindings: []KeyBinding{{Key: "ctrl+alt+n"}}, HintKey: "Ctrl+Alt+N", Contextual: true},
 }

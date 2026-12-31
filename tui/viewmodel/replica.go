@@ -169,7 +169,9 @@ func (m *App) applyReplicaChanges(msg shellport.ReplicaChangesMsg) tea.Cmd {
 		}
 	}
 	if applied.RegistryChanged {
+		// The tabs show the titles, also while no list of chats is on the screen.
 		m.workspaces.sessions.stale = true
+		m.refreshWorkspaceSessions(false)
 	}
 	m.syncAgentWindowTabs()
 	m.refreshActivityList()

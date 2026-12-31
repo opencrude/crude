@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
+	"slices"
 )
 
 func TestVisibleNodesOmitWorkspaceRoot(t *testing.T) {
@@ -73,7 +73,7 @@ func TestTopLevelRowsKeepChildConnectors(t *testing.T) {
 		t.Fatal("need a directory and a file under the hidden root")
 	}
 	tokens := ui.NewTokenSet(theme.DefaultDark())
-	painter := NewTreeRowPainter(model, nil, PaintConfig{IndentWidth: 2, ShowIcons: false})
+	painter := NewTreeRowPainter(model, nil, PaintConfig{RootRow: true, ShowIcons: false})
 
 	paint := func(n *TreeNode) string {
 		t.Helper()
@@ -81,10 +81,10 @@ func TestTopLevelRowsKeepChildConnectors(t *testing.T) {
 		painter(buf, 0, 0, 0, 30, ui.TreeItem{ID: n.Path, Label: n.Name, Depth: n.Depth, Payload: n}, ui.TreeRowState{}, tokens)
 		return rowOf(buf, 0)
 	}
-	if got := paint(nodes[0]); !strings.HasPrefix(got, "├─▸pkg") {
+	if got := paint(nodes[0]); !strings.HasPrefix(got, "├╴▸pkg") {
 		t.Fatalf("first top-level row %q should connect to the folder without shifting its name", got)
 	}
-	if got := paint(nodes[len(nodes)-1]); !strings.HasPrefix(got, "└─main.go") {
+	if got := paint(nodes[len(nodes)-1]); !strings.HasPrefix(got, "╰╴main.go") {
 		t.Fatalf("last top-level row %q should connect to the file", got)
 	}
 }
@@ -101,7 +101,7 @@ func TestAncestorGuideFollowsParentUntilTheNextBranch(t *testing.T) {
 		model.Expand(filepath.Join(root, dir))
 	}
 	tokens := ui.NewTokenSet(theme.DefaultDark())
-	painter := NewTreeRowPainter(model, nil, PaintConfig{IndentWidth: 2})
+	painter := NewTreeRowPainter(model, nil, PaintConfig{RootRow: true})
 	for _, tc := range []struct {
 		path string
 		want rune
@@ -128,7 +128,7 @@ func TestTreeGuidesFollowVisibleSiblings(t *testing.T) {
 	}
 	model := NewFileTreeModel(root)
 	model.Expand(library)
-	painter := NewTreeRowPainter(model, nil, PaintConfig{IndentWidth: 2})
+	painter := NewTreeRowPainter(model, nil, PaintConfig{RootRow: true})
 	tokens := ui.NewTokenSet(theme.DefaultDark())
 	check := func(stage string, wantRows int, branch, parent rune) {
 		t.Helper()
@@ -146,10 +146,10 @@ func TestTreeGuidesFollowVisibleSiblings(t *testing.T) {
 	}
 	check("all", 3, '├', '│')
 	model.SetShowHidden(false)
-	check("hidden file excluded", 2, '└', ' ')
+	check("hidden file excluded", 2, '╰', ' ')
 	model.SetShowHidden(true)
 	model.SetFilter("draft")
-	check("filter excludes next file", 2, '└', ' ')
+	check("filter excludes next file", 2, '╰', ' ')
 	model.SetFilter("")
 	check("filter cleared", 3, '├', '│')
 }
@@ -178,26 +178,23 @@ func TestDeepTreeReclaimsGuideColumnsWithoutFlatteningAncestors(t *testing.T) {
 		t.Fatalf("folder chain was flattened or leaf is missing: %d rows", len(nodes))
 	}
 	item := nodes[len(nodes)-1]
-	painter := NewTreeRowPainter(model, nil, PaintConfig{IndentWidth: 2, ShowIcons: false})
+	painter := NewTreeRowPainter(model, nil, PaintConfig{RootRow: true, ShowIcons: false})
 	tokens := ui.NewTokenSet(theme.DefaultDark())
-	for _, tc := range []struct{ width, connectorX int }{{36, item.Depth}, {80, item.Depth * 3}} {
+	for _, tc := range []struct{ width, connectorX int }{{36, item.Depth * 2}, {80, item.Depth * 2}} {
 		buf := surface.NewCellBuffer(tc.width, 1)
 		painter(buf, 0, 0, 0, tc.width, ui.TreeItem{ID: item.Path, Label: item.Name, Depth: item.Depth, Payload: item}, ui.TreeRowState{}, tokens)
 		if got := rowOf(buf, 0); !strings.Contains(got, item.Name) {
 			t.Fatalf("width %d spent name columns on guides: %q", tc.width, got)
 		}
-		if got := buf.Get(tc.connectorX, 0).Char; got != '└' || buf.Get(tc.connectorX+1, 0).Char != '─' {
+		if got := buf.Get(tc.connectorX, 0).Char; got != '╰' || buf.Get(tc.connectorX+1, 0).Char != '╴' {
 			t.Fatalf("width %d lost the leaf's depth-%d branch at %d: %q", tc.width, item.Depth, tc.connectorX, rowOf(buf, 0))
 		}
 	}
 	model.Update(TreeHeightMsg{Height: 2})
 	model.SetScrollOffset(len(ancestors) - 1) // g and its file; f is the common offscreen parent.
-	context := ViewportContext(model, 2, 16, nil)
-	if !strings.HasPrefix(context.Breadcrumb, "…") || !strings.HasSuffix(context.Breadcrumb, "f") || context.PathAt(0) != "" {
-		t.Fatalf("narrow breadcrumb lost the closest parent or made ellipsis navigable: %+v", context)
-	}
-	if x := strings.LastIndex(context.Breadcrumb, "f"); context.PathAt(rendering.VisibleWidth(context.Breadcrumb[:x])) != ancestors[len(ancestors)-2] {
-		t.Fatalf("closest visible breadcrumb does not navigate to f: %q", context.Breadcrumb)
+	context := ViewportContext(model, 2)
+	if len(context.Folders) != 6 || context.Folders[5].Path != ancestors[5] || context.BaseDepth != 6 {
+		t.Fatalf("closest ancestor and guide base: %+v", context)
 	}
 	model.Collapse(ancestors[0])
 	if len(model.VisibleNodes()) != 1 {
@@ -222,52 +219,25 @@ func TestTreeBreadcrumbDoesNotClaimAncestorOutsideVisibleBranch(t *testing.T) {
 	}
 	m.Update(TreeHeightMsg{Height: 3})
 	m.SetScrollOffset(2) // c, long_module_name.go, d: all within a/b.
-	if got := BreadcrumbLine(m, 36); !strings.Contains(got, "a") || !strings.Contains(got, "b") {
-		t.Fatalf("missing shared offscreen ancestry for one subtree: %q", got)
-	}
-	context := ViewportContext(m, 3, 36, nil)
-	if context.BaseDepth != 2 || context.PathAt(0) != filepath.Join(root, "a") || context.PathAt(1) != "" {
-		t.Fatalf("breadcrumb and guide base disagree or separator navigates: %+v", context)
+	context := ViewportContext(m, 3)
+	if context.BaseDepth != 2 || len(context.Folders) != 2 || context.Folders[0].Path != filepath.Join(root, "a") || context.Folders[1].Path != filepath.Join(root, "a/b") {
+		t.Fatalf("breadcrumb and guide base disagree: %+v", context)
 	}
 	leaf := m.NodeByPath(filepath.Join(root, "a/b/c/long_module_name.go"))
 	buf := surface.NewCellBuffer(36, 1)
-	NewTreeRowPainter(m, nil, PaintConfig{IndentWidth: 2, IndentBaseDepth: context.BaseDepth, ShowIcons: false})(
+	NewTreeRowPainter(m, nil, PaintConfig{RootRow: true, IndentBaseDepth: context.BaseDepth, ShowIcons: false})(
 		buf, 0, 0, 0, 36, ui.TreeItem{ID: leaf.Path, Label: leaf.Name, Depth: leaf.Depth, Payload: leaf}, ui.TreeRowState{}, ui.NewTokenSet(theme.DefaultDark()))
-	if got := rowOf(buf, 0); !strings.Contains(got, leaf.Name) || buf.Get(3, 0).Char != '└' {
+	if got := rowOf(buf, 0); !strings.Contains(got, leaf.Name) || buf.Get(2, 0).Char != '╰' {
 		t.Fatalf("breadcrumb context did not reclaim ancestor rails without losing local branch: %q", got)
 	}
 	m.SetScrollOffset(3) // leaf, d, other: same a/b ancestry despite scroll.
-	if next := ViewportContext(m, 3, 36, nil); next.BaseDepth != context.BaseDepth || next.Breadcrumb != context.Breadcrumb {
+	if next := ViewportContext(m, 3); next.BaseDepth != context.BaseDepth || !slices.Equal(next.Folders, context.Folders) {
 		t.Fatalf("row alignment jumped while breadcrumb context stayed the same: before=%+v after=%+v", context, next)
 	}
 	m.Update(TreeHeightMsg{Height: 4})
 	m.SetScrollOffset(3) // file in c, d, file in d, root-level z.go.
-	if got := BreadcrumbLine(m, 36); !strings.Contains(got, "a") || !strings.Contains(got, "c") {
-		t.Fatalf("normal breadcrumb disappeared when viewport crossed a root branch: %q", got)
-	}
-	if next := ViewportContext(m, 4, 36, nil); next.BaseDepth != 0 || next.PathAt(0) != filepath.Join(root, "a") {
-		t.Fatalf("mixed-branch breadcrumb should navigate but retain absolute guides: %+v", next)
-	}
-}
-
-func TestHeaderMarksUseRootAggregates(t *testing.T) {
-	root := &TreeNode{
-		Name:            "ws",
-		IsDir:           true,
-		AggregateStatus: GitModified,
-		DiagnosticCount: 5,
-		DiagErrors:      3,
-		DiagWarnings:    2,
-	}
-	th := theme.DefaultDark()
-	th.Tree.Config.UseNerdFont = new(false)
-	tokens := ui.NewTokenSet(th)
-	marks := HeaderMarks(root, PaintConfig{ShowGitStatus: true, ShowDiagnostics: true}, tokens)
-	if len(marks) != 2 || marks[0].Text != "3E" || marks[1].Text != "2W" {
-		t.Fatalf("marks=%#v want the errors and the warnings", marks)
-	}
-	if HeaderMarks(root, PaintConfig{}, tokens) != nil {
-		t.Fatal("disabled diagnostics must omit header marks")
+	if next := ViewportContext(m, 4); next.BaseDepth != 0 || len(next.Folders) != 3 || next.Folders[0].Path != filepath.Join(root, "a") || next.Folders[2].Path != filepath.Join(root, "a/b/c") {
+		t.Fatalf("mixed branch needs the first path and absolute guides: %+v", next)
 	}
 }
 
@@ -318,11 +288,8 @@ func TestBreadcrumbOmitsWorkspaceRoot(t *testing.T) {
 		t.Fatalf("scroll offset = %d, want the visible leaf at %d", got, idx)
 	}
 
-	got := BreadcrumbLine(m, 80)
-	if strings.Contains(got, filepath.Base(dir)) {
-		t.Fatalf("breadcrumb %q must not name the workspace root", got)
-	}
-	if !strings.Contains(got, "sub") || !strings.Contains(got, "deep") {
-		t.Fatalf("breadcrumb %q missing nested ancestors", got)
+	got := ViewportContext(m, 1).Folders
+	if len(got) != 2 || got[0].Path != sub || got[1].Path != deep || slices.Contains(got, m.Root) {
+		t.Fatalf("viewport must supply only folders below the root: %+v", got)
 	}
 }

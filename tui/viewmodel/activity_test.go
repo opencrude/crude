@@ -112,20 +112,21 @@ func TestTerminalOverlayIDsAreDynamicKeepRoute(t *testing.T) {
 func TestAgentSidebarProjectsAgentForest(t *testing.T) {
 	app := newFullTestApp(t)
 	app.Theme.Tree.Config.UseNerdFont = new(true)
+	app.rootHost.SetTheme(app.Theme)
 	root := app.ws.AgentMgr().AddOrchestrator("root", agentstate.New("root", nil, nil))
 	root.Category = "default"
 	child := app.ws.AgentMgr().AddSubAgent("child-a", "root", "Research", "model-a", "researcher", agentstate.New("child-a", nil, nil))
 	app.ws.AgentMgr().AddSubAgent("child-b", "root", "Build", "model-b", "crafter", agentstate.New("child-b", nil, nil))
 	child.State.Running = true
 
-	items := app.agentSidebarItems()
-	if len(items) < 1 || items[0].ID != sidebarItemNewAgent || !items[0].Command {
-		t.Fatalf("new agent command=%#v", items)
+	items := app.chatRows(&app.agents.chats, false)
+	if len(items) < 1 || !items[0].Header || items[0].Selectable() {
+		t.Fatalf("chat group=%#v", items)
 	}
 	if len(items) != 4 {
 		t.Fatalf("items=%#v", items)
 	}
-	if row := findSidebarAgent(t, app, "root"); row.Depth != 0 || row.Label != "Main Agent" {
+	if row := findSidebarAgent(t, app, "root"); row.Depth != 0 || row.Label != newChatTitle {
 		t.Fatalf("root row=%#v", row)
 	}
 	if row := findSidebarAgent(t, app, "child-a"); row.Depth != 1 || row.TreeLast || row.Label != "Research" {
@@ -136,11 +137,11 @@ func TestAgentSidebarProjectsAgentForest(t *testing.T) {
 	}
 	app.AgentView.Minimize("child-b", false)
 	// Minimizing hides a tab; it is a word, not an icon that looks like a state.
-	if row := findSidebarAgent(t, app, "child-b"); row.Detail != "minimized" || row.Icon != "\U000f06a9" {
+	if row := findSidebarAgent(t, app, "child-b"); !strings.Contains(row.Tooltip, "Tab closed") || row.Icon != "\U000f06a9" {
 		t.Fatalf("minimized child row=%#v", row)
 	}
 	child.State.Running = false
-	if row := findSidebarAgent(t, app, "root"); !row.Folded || len(app.agentSidebarItems()) != 2 {
+	if row := findSidebarAgent(t, app, "root"); !row.Folded || len(app.chatRows(&app.agents.chats, false)) != 2 {
 		t.Fatal("the automatic disclosure did not fold when the last child stopped")
 	}
 }
@@ -155,26 +156,26 @@ func TestAgentSidebarFoldsAndUnfoldsSubtree(t *testing.T) {
 	app.ws.AgentMgr().AddSubAgent("child-b", "root", "Build", "model-b", "crafter", agentstate.New("child-b", nil, nil))
 
 	parent := findSidebarAgent(t, app, "root")
-	if !parent.Foldable || !parent.Folded || len(app.agentSidebarItems()) != 2 {
-		t.Fatalf("an idle family must start folded: %#v", app.agentSidebarItems())
+	if !parent.Foldable || !parent.Folded || len(app.chatRows(&app.agents.chats, false)) != 2 {
+		t.Fatalf("an idle family must start folded: %#v", app.chatRows(&app.agents.chats, false))
 	}
 
 	app.handleHostAction(&ui.Action{ID: activitylist.ActionToggleFold, Payload: parent})
-	if len(app.agentSidebarItems()) != 4 || findSidebarAgent(t, app, "child-a").Foldable {
-		t.Fatalf("disclosure did not show the idle children: %#v", app.agentSidebarItems())
+	if len(app.chatRows(&app.agents.chats, false)) != 4 || findSidebarAgent(t, app, "child-a").Foldable {
+		t.Fatalf("disclosure did not show the idle children: %#v", app.chatRows(&app.agents.chats, false))
 	}
 	app.handleHostAction(&ui.Action{ID: activitylist.ActionToggleFold, Payload: findSidebarAgent(t, app, "root")})
-	folded := app.agentSidebarItems()
+	folded := app.chatRows(&app.agents.chats, false)
 	parent = findSidebarAgent(t, app, "root")
-	if len(folded) != 2 || !parent.Folded || !strings.Contains(parent.Detail, "+2") {
+	if len(folded) != 2 || !parent.Folded || parent.Trailing[0] != "2" {
 		t.Fatalf("folded parent must hide both children and count them: %#v", folded)
 	}
-	if got := sidebarCountBadge(folded); got != "1" {
-		t.Fatalf("badge counts visible rows only, got %q", got)
+	if !folded[0].Header || folded[0].Selectable() || folded[1].ID != "agent:root" || !folded[1].Selectable() {
+		t.Fatalf("only the visible parent can be selected: %+v", folded)
 	}
 
 	app.handleHostAction(&ui.Action{ID: activitylist.ActionToggleFold, Payload: parent})
-	if again := app.agentSidebarItems(); len(again) != 4 || findSidebarAgent(t, app, "root").Folded {
+	if again := app.chatRows(&app.agents.chats, false); len(again) != 4 || findSidebarAgent(t, app, "root").Folded {
 		t.Fatalf("unfold must restore the children: %#v", again)
 	}
 }
@@ -336,24 +337,14 @@ func TestNewAgentRowActivatesOnSingleClick(t *testing.T) {
 	if !ok {
 		t.Fatal("agents panel is not mounted")
 	}
-	row := -1
-	for y := 0; y < rect.H; y++ {
-		if item, hit := app.activity.list.ItemAtLocalY(y); hit && item.ID == sidebarItemNewAgent {
-			row = rect.Y + y
-			break
-		}
+	id := app.activity.list.StartID(0)
+	row, ok := app.rootHost.ScreenRect(id)
+	if !ok || row.Y != rect.Y+1 || app.rootHost.Component(id).Semantics().Label != newChatTitle {
+		t.Fatal("New chat missing below search")
 	}
-	if row < 0 {
-		t.Fatal("New Agent row not found in the Agents panel")
-	}
-
-	res := app.rootHost.Handle(tea.MouseClickMsg{X: rect.X + 2, Y: row, Button: tea.MouseLeft})
-	if res.Action == nil || res.Action.ID != activitylist.ActionActivate {
-		t.Fatalf("single click must fire the command immediately: %#v", res.Action)
-	}
-	item, ok := res.Action.Payload.(ui.ListItem)
-	if !ok || item.ID != sidebarItemNewAgent || !item.Command {
-		t.Fatalf("payload=%#v", res.Action.Payload)
+	res := app.rootHost.Handle(tea.MouseClickMsg{X: row.X + 2, Y: row.Y, Button: tea.MouseLeft})
+	if res.Action == nil || res.Action.ID != activitylist.ActionStart || res.Action.Payload != id {
+		t.Fatalf("single click must start the chat: %+v", res.Action)
 	}
 }
 

@@ -93,6 +93,11 @@ type ChatHistory interface {
 	ReadEarlierChat(context.Context, coreprotocol.ChatHistoryRequest) (coreprotocol.ChatHistoryPage, error)
 }
 
+// SessionPinner sets the pin of a saved workspace conversation.
+type SessionPinner interface {
+	PinSession(ctx context.Context, sessionID string, pinned bool) error
+}
+
 // AgentRenamer changes a live or saved agent's durable name.
 type AgentRenamer interface {
 	RenameAgent(context.Context, coreprotocol.AgentRenameRequest) error

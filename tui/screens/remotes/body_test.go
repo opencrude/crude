@@ -24,28 +24,31 @@ type remotesPanel struct {
 	w, h   int
 }
 
-func newRemotesPanel(t *testing.T, w, h int, open map[string]bool) *remotesPanel {
+func newRemotesPanel(t *testing.T, w, h int, page string) *remotesPanel {
 	t.Helper()
 	th := theme.DefaultDark()
 	p := &remotesPanel{screen: activitylist.New(th), w: w, h: h}
-	p.add = NewAddConnection(th, activitylist.BodyID("add"))
-	p.pair = NewPairDevice(th, activitylist.BodyID("pair"))
+	p.add = NewAddConnection(th, activitylist.PageID("add"))
+	p.pair = NewPairDevice(th, activitylist.PageID("pair"))
 	p.screen.SetHeading("Remotes")
-	p.publish(open)
+	p.publish(page)
 	p.host = ui.NewHost(th, p.screen)
 	p.host.Resize(w, h)
 	p.host.Layout()
 	return p
 }
 
-func (p *remotesPanel) publish(open map[string]bool) {
-	p.screen.SetSections([]activitylist.Section{
-		{ID: "connections", Title: "Connections", Expanded: open["connections"], CountRoots: true, Items: []ui.ListItem{
-			{ID: "remote:local", Label: "Local", Subtitle: "This computer", Active: true},
-		}},
-		{ID: "add", Title: "Add a connection", Expanded: open["add"], Body: p.add},
-		{ID: "pair", Title: "Pair a device", Expanded: open["pair"], Body: p.pair},
-	})
+func (p *remotesPanel) publish(page string) {
+	p.screen.SetItems([]ui.ListItem{{ID: "remote:local", Label: "Local", Subtitle: "This computer", Active: true}})
+	p.screen.SetStarts(activitylist.Start{Icon: ui.AddIcon, Label: "Add a computer"}, activitylist.Start{Icon: ui.PhoneIcon, Label: "Use my phone"})
+	switch page {
+	case "add":
+		p.screen.SetPage(&activitylist.Page{Title: "Add a computer", Body: p.add})
+	case "pair":
+		p.screen.SetPage(&activitylist.Page{Title: "Use my phone", Body: p.pair})
+	default:
+		p.screen.SetPage(nil)
+	}
 }
 
 func (p *remotesPanel) text() string {
@@ -69,39 +72,45 @@ func (p *remotesPanel) text() string {
 	return out.String()
 }
 
-func TestClosedHeadersBoundTheOpenBody(t *testing.T) {
+func TestOpenPageReplacesOnlyTheRemoteList(t *testing.T) {
 	for _, height := range []int{16, 40} {
-		p := newRemotesPanel(t, 38, height, map[string]bool{"connections": true})
-		for id, positions := range map[string][3]int{
-			"connections": {2, height - 2, height - 1},
-			"add":         {2, 3, height - 1},
-			"pair":        {2, 3, 4},
-		} {
-			p.publish(map[string]bool{id: true})
-			rows := strings.Split(p.text(), "\n")
-			for i, label := range []string{"Connections", "Add a connection", "Pair a device"} {
-				if !strings.Contains(rows[positions[i]], label) {
-					t.Fatalf("%s open: expected %s at row %d:\n%s", id, label, positions[i], p.text())
-				}
+		p := newRemotesPanel(t, 38, height, "")
+		for _, page := range []string{"add", "pair"} {
+			list := strings.Split(p.text(), "\n")
+			if !strings.Contains(list[0], "Search") || !strings.Contains(list[1], "Add a computer") || !strings.Contains(list[2], "Use my phone") || !strings.Contains(list[4], "Local") {
+				t.Fatalf("remote list: %q", list)
+			}
+			p.publish(page)
+			text := p.text()
+			title, other := "Add a computer", "Use my phone"
+			if page == "pair" {
+				title, other = other, title
+			}
+			if !strings.Contains(strings.Split(text, "\n")[0], title) || strings.Contains(strings.Split(text, "\n")[0], other) || strings.Contains(text, "This computer") {
+				t.Fatalf("%s page did not replace list:\n%s", page, text)
+			}
+			if _, ok := p.host.ScreenRect(activitylist.PageID(page)); !ok {
+				t.Fatalf("missing %s body", page)
+			}
+			p.publish("")
+			if got := p.text(); got != strings.Join(list, "\n") {
+				t.Fatalf("lost remote list on return:\n%s", got)
 			}
 		}
 	}
 }
 
-func TestInlineBodiesUseTheTitleColumn(t *testing.T) {
-	p := newRemotesPanel(t, 38, 40, map[string]bool{"add": true})
+func TestAddPageAlignsLinkAndInstructions(t *testing.T) {
+	p := newRemotesPanel(t, 38, 40, "add")
 	p.host.Focus(p.add.EnterFocus(false))
-	rows := strings.Split(p.text(), "\n")
-	if !strings.Contains(rows[3], "Add a connection") || strings.TrimSpace(strings.TrimSuffix(rows[4], "│")) != "" || !strings.HasPrefix(rows[5], " Pairing link") || !strings.HasPrefix(rows[8], " On the other") || strings.Contains(strings.Join(rows, ""), "▎") {
-		t.Fatalf("misaligned form:\n%s", p.text())
-	}
-	if !strings.Contains(rows[p.h-1], "Pair a device") {
-		t.Fatalf("collapsed header did not stay at the bottom:\n%s", p.text())
+	text := p.text()
+	if !strings.HasPrefix(text, " ") || !strings.Contains(text, "Add a computer") || !strings.Contains(text, "\n Pairing link") || !strings.Contains(text, "\n On the other") || strings.Contains(text, "▎") {
+		t.Fatalf("misaligned form:\n%s", text)
 	}
 }
 
 func TestPairingGridAndControlsSurviveResize(t *testing.T) {
-	p := newRemotesPanel(t, 48, 32, map[string]bool{"connections": true, "pair": true})
+	p := newRemotesPanel(t, 48, 32, "pair")
 	now := time.Now()
 	link := "https://192.168.1.20:7340/#pair=" + testPin
 	p.pair.SetState(PairState{Local: true, Loaded: true, View: coreprotocol.RemoteAccessView{Config: coreprotocol.RemoteAccessConfig{Enabled: true}, URL: link, Pairing: coreprotocol.RemotePairing{Open: true, ExpiresAt: now.Add(5 * time.Minute)}}}, now)
@@ -123,7 +132,7 @@ func TestPairingGridAndControlsSurviveResize(t *testing.T) {
 }
 
 func TestPairingScanColorsNeverRestartPairing(t *testing.T) {
-	p := newRemotesPanel(t, 48, 40, map[string]bool{"pair": true})
+	p := newRemotesPanel(t, 48, 40, "pair")
 	now := time.Now()
 	link := "https://studio.example/#pair=" + testPin
 	state := PairState{Local: true, Loaded: true, View: coreprotocol.RemoteAccessView{Config: coreprotocol.RemoteAccessConfig{Enabled: true}, URL: link, Pairing: coreprotocol.RemotePairing{Open: true, ExpiresAt: now.Add(time.Minute)}}}
@@ -155,7 +164,7 @@ func TestBothScreensShowTheSameOrderedCode(t *testing.T) {
 	emoji := []string{"🐶", "🐱", "🦁", "🐻"}
 	names := []string{"Dog", "Cat", "Lion", "Bear"}
 	for _, section := range []string{"add", "pair"} {
-		p := newRemotesPanel(t, 32, 24, map[string]bool{section: true})
+		p := newRemotesPanel(t, 32, 24, section)
 		p.add.ShowComparison(emoji, names, true)
 		p.pair.SetState(PairState{Local: true, Loaded: true, View: coreprotocol.RemoteAccessView{URL: "https://studio", Fingerprint: testPin, Config: coreprotocol.RemoteAccessConfig{Enabled: true}, Pairing: coreprotocol.RemotePairing{Open: true, ExpiresAt: now.Add(time.Minute), Requests: []coreprotocol.RemotePairingRequest{{ID: "first", Name: "Laptop", Emoji: emoji, EmojiNames: names}}}}}, now)
 		text := p.text()
@@ -166,7 +175,7 @@ func TestBothScreensShowTheSameOrderedCode(t *testing.T) {
 }
 
 func TestPairingShowsOnlyTheDeviceItWillDecide(t *testing.T) {
-	p := newRemotesPanel(t, 35, 24, map[string]bool{"pair": true})
+	p := newRemotesPanel(t, 35, 24, "pair")
 	now := time.Now()
 	requests := []coreprotocol.RemotePairingRequest{
 		{ID: "one", Name: "Phone", Emoji: strings.Fields("🐶 🐱 🦁 🐴")},

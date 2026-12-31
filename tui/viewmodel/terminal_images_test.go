@@ -36,7 +36,7 @@ func TestEmptyPaneIllustrationOnlyUsesNativeGraphics(t *testing.T) {
 	checkRows := func(text string) {
 		t.Helper()
 		rows := strings.Split(text, "\n")
-		for _, label := range []string{"This pane is empty", "New agent", "Open file", "Restore agent", "Close pane"} {
+		for _, label := range []string{"This pane is empty", "New chat", "Open file", "Open a chat", "Close pane"} {
 			if y := panelRow(rows, label); y < 0 || y != panelRow(baseline, label) {
 				t.Fatalf("illustration moved or hid %q:\n%s", label, text)
 			}

@@ -481,3 +481,13 @@ func (r runResult) errorText() string {
 	}
 	return text.String()
 }
+
+func TestRunnerReportsOnlyFirstProgramSessionTitle(t *testing.T) {
+	run := newFakeRun(t, "")
+	titles := make(chan string, 8)
+	run.agent.ReportSessionTitle = func(title string) { titles <- title }
+	result := run.turn(t.Context(), nil, "please title", "")
+	if result.text() != "Reported." || len(titles) != 1 || <-titles != "Login repair" {
+		t.Fatalf("reply %q, pending titles %d", result.text(), len(titles))
+	}
+}

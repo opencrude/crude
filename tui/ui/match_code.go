@@ -77,7 +77,7 @@ func (m MatchCode) Paint(buf *surface.CellBuffer, x, y int, r Rect, tokens *Toke
 		tile, fill := min(matchMaxTile, (r.W+matchTileGap)/len(m.Symbols)-matchTileGap), FilterSurface(tokens)
 		for i, symbol := range m.Symbols {
 			left, w := x+i*(tile+matchTileGap), rendering.VisibleWidth(symbol)*m.pictureRows()
-			FillRect(buf, 0, 0, Rect{X: left, Y: y, W: tile, H: m.Rows(r.W)}, cell.BlankCell(fill))
+			PaintCard(buf, Rect{X: left, Y: y, W: tile, H: m.Rows(r.W)}, fill, bg, tokens)
 			picture(left+(tile-w)/2, y+1, symbol, fill)
 			name := rendering.TruncateVisual(m.Names[i], tile, "…")
 			buf.WriteString(left+(tile-rendering.VisibleWidth(name))/2, y+1+m.pictureRows(), name, muted, fill, 0)

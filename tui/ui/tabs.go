@@ -71,6 +71,9 @@ type TabStatus struct {
 	NerdIcon string
 	Color    SemanticColor
 	Pulse    bool
+	// Mark is a second icon, for a state that must not hide whose tab it is.
+	Mark      string
+	MarkColor SemanticColor
 }
 
 func (s TabStatus) icon(tokens *TokenSet) string {
@@ -82,10 +85,15 @@ func (s TabStatus) icon(tokens *TokenSet) string {
 
 // prefix is the icon of the state before the name.
 func (s TabStatus) prefix(tokens *TokenSet) string {
-	if icon := s.icon(tokens); icon != "" {
-		return icon + tabIconGap(icon)
+	icon := s.icon(tokens)
+	if icon == "" {
+		return ""
 	}
-	return ""
+	icon += tabIconGap(icon)
+	if s.Mark != "" {
+		icon += s.Mark + tabIconGap(s.Mark)
+	}
+	return icon
 }
 
 // Change only ink, never the glyph, label width, or selection underline.
@@ -102,6 +110,9 @@ func (s TabStatus) paint(buf *surface.CellBuffer, x, y int, label string, bg cel
 	if icon := s.icon(tokens); icon != "" {
 		if !strings.HasPrefix(label, icon) {
 			return
+		}
+		if prefix := s.prefix(tokens); s.Mark != "" && strings.HasPrefix(label, prefix) {
+			buf.WriteString(x+rendering.VisibleWidth(icon+tabIconGap(icon)), y, s.Mark, tokens.Color(s.MarkColor), bg, 0)
 		}
 		label, attr = icon, 0
 	} else if s.Color == ColorMuted {

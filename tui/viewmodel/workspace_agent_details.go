@@ -221,7 +221,7 @@ func (m *App) syncWorkspaceAgentDetails() {
 	if id, ok := strings.CutPrefix(detail.item.ID, "agent:"); ok && m.ws.AgentMgr().Node(id) != nil {
 		node := m.ws.AgentMgr().Node(id)
 		state := m.liveAgentState(node)
-		data.Title = firstNonempty(m.agentLabel(node), detail.item.Label)
+		data.Title = m.chatLabel(node)
 		data.Icon, data.IconRole = state.icon, state.tone
 		data.State = firstNonempty(state.word, "Idle")
 		m.fillLiveAgentFacts(&data, node)
@@ -235,7 +235,7 @@ func (m *App) syncWorkspaceAgentDetails() {
 				}
 			}
 		} else {
-			data.Title = firstNonempty(agentLine(meta.AgentName.String), agentLine(meta.HistoryTitle), detail.item.Label)
+			data.Title = firstNonempty(chatTitle(meta), detail.item.Label)
 		}
 		data.Icon, data.IconRole, data.State = state.icon, state.tone, firstNonempty(state.word, "Saved")
 		data.Facts = savedAgentFacts(meta, data.Title)

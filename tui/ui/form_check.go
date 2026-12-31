@@ -109,7 +109,7 @@ func (ff *FormField) paintCheckRow(buf *surface.CellBuffer, x, y int, r Rect, fo
 		if left := buf.Get(x-1, y); x > 0 && (left.Char == ' ' || left.Char == 0) {
 			start = 1 // the fill starts in the margin, like the one of a table row
 		}
-		ff.paintRound(buf, x-start, y, ff.checkWidth(r.W)+start, fill, bg)
+		ff.paintPlace(buf, x-start, y, ff.checkWidth(r.W)+start, fill, bg)
 	}
 	ink, mark := fg, muted
 	switch {

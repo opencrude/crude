@@ -95,6 +95,7 @@ type Client struct {
 	localHost     bool
 	coreBuildID   string
 	coreVersion   string
+	computerName  string
 	coreStarted   time.Time
 	clockAhead    time.Duration
 	carrierChange chan struct{} // cancellation-aware carrier ownership gate
@@ -379,7 +380,7 @@ func dialSession(ctx context.Context, dial Dialer, clientID, device string) (*Cl
 	}
 	lifetime, lifetimeCancel := context.WithCancel(context.Background())
 	c := &Client{dial: dial, lifetime: lifetime, cancel: lifetimeCancel, clientID: clientID, device: device, carrierChange: make(chan struct{}, 1), owner: welcome.Owner, resume: coreprotocol.SessionResume{SessionID: welcome.SessionID, Secret: welcome.Secret}, grace: welcome.Grace, resumeAttempt: attempt, localHost: welcome.LocalHost,
-		coreBuildID: welcome.CoreBuildID, coreVersion: welcome.CoreVersion, coreStarted: welcome.CoreStartedAt, clockAhead: clockAhead(welcome.CoreTime),
+		coreBuildID: welcome.CoreBuildID, coreVersion: welcome.CoreVersion, computerName: welcome.ComputerName, coreStarted: welcome.CoreStartedAt, clockAhead: clockAhead(welcome.CoreTime),
 		carrier: conn, control: control, done: make(chan struct{}), stopped: make(chan struct{}), controlEnded: make(chan struct{}, 1),
 		privateEffects: make(chan PrivateEffect), privateWake: make(chan struct{}, 1), controls: make(chan coreprotocol.ControlEnvelope, coreprotocol.ControlMaxOutstanding),
 		controlReceived: make(map[string]*receivedControl), hosts: newHostInbox(),
@@ -766,6 +767,9 @@ func (c *Client) CoreBuildID() string { return c.coreBuildID }
 
 // CoreVersion is the version label reported at this session's handshake.
 func (c *Client) CoreVersion() string { return c.coreVersion }
+
+// ComputerName is what the computer of the core calls itself.
+func (c *Client) ComputerName() string { return c.computerName }
 
 // CoreStartedAt is when the attached core process started, as reported at
 // this session's handshake; zero when the core did not report it.

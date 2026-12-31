@@ -89,8 +89,8 @@ func TestAgentsAccordionNativeCapture(t *testing.T) {
 	if v.popup && (!v.popupScrolled || !v.popupSearched) {
 		t.Fatalf("capture did not browse and filter the workspace switcher: scroll=%t search=%t", v.popupScrolled, v.popupSearched)
 	}
-	if !v.started || !app.agents.accordion.engaged {
-		t.Fatalf("capture did not start a run: started=%t engaged=%t", v.started, app.agents.accordion.engaged)
+	if !v.started || !findSidebarAgent(t, app, "capture-run").Busy {
+		t.Fatalf("capture did not start a run: started=%t engaged=%t", v.started, findSidebarAgent(t, app, "capture-run").Busy)
 	}
 	if err := os.WriteFile(out, []byte("PASS\n"), 0o600); err != nil {
 		t.Fatal(err)

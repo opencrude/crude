@@ -73,6 +73,9 @@ func (r *Runner) RunTurn(ctx context.Context, turn *turnloop.ExternalTurn) (turn
 	if proxy == want.proxy {
 		a.Provider.BindProgramPlan(r.programPlan(proc, session.route))
 	}
+	if a.ParentID == "" && a.ReportSessionTitle != nil {
+		session.route.sessionTitle("", a.ReportSessionTitle)
+	}
 	sink := newTurnSink(ctx, turn, proc, session.route)
 	session.route.setSink(sink)
 	defer session.route.setSink(nil)

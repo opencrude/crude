@@ -74,7 +74,7 @@ func TestWorkspaceErrandIsEnsuredOnceAndOpensFromRail(t *testing.T) {
 
 func requireErrandAbsentFromAgentList(t *testing.T, app *App) {
 	t.Helper()
-	for _, row := range app.agentSidebarItems() {
+	for _, row := range app.chatRows(&app.agents.chats, false) {
 		if row.Label == "Errand" || row.ID == "errand:workspace" ||
 			strings.HasPrefix(row.ID, "agent:") && app.isErrandAgent(strings.TrimPrefix(row.ID, "agent:")) {
 			t.Fatalf("workspace Errand remains in the ordinary agent list: %+v", row)
@@ -84,12 +84,12 @@ func requireErrandAbsentFromAgentList(t *testing.T, app *App) {
 
 func findSidebarAgent(t *testing.T, app *App, id string) ui.ListItem {
 	t.Helper()
-	for _, item := range app.agentSidebarItems() {
+	for _, item := range app.chatRows(&app.agents.chats, app.activity.searchingAgents()) {
 		if item.ID == "agent:"+id {
 			return item
 		}
 	}
-	t.Fatalf("Agents panel has no row for %q: %#v", id, app.agentSidebarItems())
+	t.Fatalf("Agents panel has no row for %q: %#v", id, app.chatRows(&app.agents.chats, app.activity.searchingAgents()))
 	return ui.ListItem{}
 }
 

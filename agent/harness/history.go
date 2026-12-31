@@ -95,6 +95,15 @@ func (h *Harness) Sessions(ctx context.Context, p *provider.Provider, cwd string
 		cursor = response.NextCursor
 	}
 	sort.SliceStable(sessions, func(i, j int) bool { return sessions[i].UpdatedAt.After(sessions[j].UpdatedAt) })
+	titles := make(map[string]string)
+	for _, item := range sessions {
+		if item.Title != "" {
+			titles[item.ID] = item.Title
+		}
+	}
+	h.listedMu.Lock()
+	h.listedKey, h.listedFolder, h.listedTitles = want.key, cwd, titles
+	h.listedMu.Unlock()
 	return sessions, nil
 }
 
@@ -151,7 +160,15 @@ func (h *Harness) History(ctx context.Context, p *provider.Provider, sessionID, 
 		}
 		return nil, proc.failure("open its session", err)
 	}
-	return sink.close(), nil
+	record := sink.close()
+	if record.Title == "" {
+		h.listedMu.Lock()
+		if h.listedKey == want.key && h.listedFolder == cwd {
+			record.Title = h.listedTitles[sessionID]
+		}
+		h.listedMu.Unlock()
+	}
+	return record, nil
 }
 
 // Adopt records that a Crude session continues an agent session from the

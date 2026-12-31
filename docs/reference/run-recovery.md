@@ -455,7 +455,7 @@ The accepted checkpoint tail is restored into the ordinary root transcript befor
 resume is exposed. Missing tool outcomes are explicitly unknown, never reported as
 “cancelled by user.” A newer finalized transcript is not replaced with an older
 checkpoint, and a mismatching accepted prefix fails closed. Pending inputs retain
-their session DB even before input admission. Pending child work returns to Agents
+their session DB even before input admission. Pending child work returns to Chats
 with its accepted transcript and own incident; child mirror incidents do not
 appear in the root chat. A prior attempt's final report remains evidence and cannot
 satisfy a replacement collaboration run's deliverable.

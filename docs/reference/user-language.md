@@ -23,9 +23,13 @@ Text follows the writing rules in
 - Do not use contractions. Do not use em dashes in UI text.
 - Use the exact name of the control the user must use, in the case it is
   shown: **Trust folder**, **Workspace settings**.
-- Use **New workspace** on the welcome button, Home card, Recent Workspaces
+- Use **New workspace** on the welcome button, Home card, Workspaces
   row and picker title. The picker confirmation is **Open Workspace** because
   it opens the selected folder. Show separate counts for unread notices and running jobs beside **Workspace** and on the corresponding tabs. Use **Notices 2** and **Jobs 3**, without parentheses. Use `@1` for one connected MCP server beside these counts. Omit a zero count.
+
+A person talks in a chat. An agent works in it. Use **Chats** for the sidebar
+and the Workspace tab. Keep **Agents** in Settings and **Stop agent** and
+**End agent** for the actions on the agent.
 
 ## What to say
 

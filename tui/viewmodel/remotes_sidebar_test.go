@@ -53,26 +53,25 @@ func TestConnectionsSidebarContextMenuTargetsClickedConnection(t *testing.T) {
 	for _, size := range [][2]int{{160, 40}, {60, 24}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			app, _ := remoteSidebarFixture(t, size[0], size[1])
-			// Beta's subtitle owns the same menu as its name, even with the
-			// browsing cursor elsewhere.
-			point := remoteSidebarPoint(t, app, "remote:beta", true)
+			// The row under the pointer owns the menu, not the browsing cursor.
+			point := remoteSidebarPoint(t, app, "remote:beta", false)
 			_, cmd := app.Update(tea.MouseClickMsg{X: point.X, Y: point.Y, Button: tea.MouseRight})
 			runAppCommand(t, app, cmd)
 			menu := app.LastContextMenu
 			if menu == nil || menu.Title != "Beta" {
 				t.Fatalf("right click opened the wrong destination menu: %+v", menu)
 			}
-			for _, label := range []string{"Open folder…", "Test connection", "Remove…"} {
+			for _, label := range []string{"Open a folder…", "Test the connection", "Remove…"} {
 				if item := menuItem(t, menu, label); item.Disabled || item.Action == nil {
 					t.Fatalf("connection action %q unavailable", label)
 				}
 			}
-			if _, shown := contextMenuItem(menu, "Refresh connections"); shown {
+			if _, shown := contextMenuItem(menu, "Refresh"); shown {
 				t.Fatal("the connection row offered a panel-wide action")
 			}
 			for _, section := range menu.Sections {
 				for _, item := range section.Items {
-					if strings.Contains(item.Label, "file") || strings.Contains(item.Label, "shortcut") || strings.Contains(item.Label, "folder") && item.Label != "Open folder…" {
+					if strings.Contains(item.Label, "file") || strings.Contains(item.Label, "shortcut") || strings.Contains(item.Label, "folder") && item.Label != "Open a folder…" {
 						t.Fatalf("Connections leaked another sidebar's action %q", item.Label)
 					}
 				}
@@ -88,7 +87,7 @@ func TestConnectionsSidebarContextMenuTargetsClickedConnection(t *testing.T) {
 				t.Fatal("Connections panel is not mounted")
 			}
 			panel := app.buildActivityRegionContextMenu(tea.Mouse{X: pane.X + 1, Y: pane.Y})
-			for _, label := range []string{"Add a connection", "Pair a device", "Refresh connections"} {
+			for _, label := range []string{"Add a computer", "Use my phone", "Refresh"} {
 				if item := menuItem(t, panel, label); item.Disabled || item.Action == nil {
 					t.Fatalf("panel action %q unavailable", label)
 				}
@@ -96,7 +95,7 @@ func TestConnectionsSidebarContextMenuTargetsClickedConnection(t *testing.T) {
 			local := app.buildActivityRegionContextMenu(remoteSidebarPoint(t, app, "remote:local", false))
 			for _, section := range local.Sections {
 				for _, item := range section.Items {
-					if item.Label == "Pair again…" || item.Label == "Remove…" || item.Label == "Test connection" {
+					if item.Label == "Pair again…" || item.Label == "Remove…" || item.Label == "Test the connection" {
 						t.Fatalf("Local offered saved-connection operation %q", item.Label)
 					}
 				}
@@ -130,7 +129,7 @@ func TestConnectionsRefreshUsesWorkspaceLoadingContract(t *testing.T) {
 	restore := installDetachedMessageSinkForTest(app, func(msg tea.Msg) { results <- msg })
 	defer restore()
 	manager.snapshotErr = errors.New("catalog unavailable")
-	activateMenuItem(t, menu, "Refresh connections")
+	activateMenuItem(t, menu, "Refresh")
 	if !app.remotes.loading || !app.wantsFastTick() || app.refreshRemotes() != nil {
 		t.Fatal("refresh failed to start the shared animation or admitted duplicate work")
 	}
@@ -177,7 +176,7 @@ func TestConnectionsRefreshUsesWorkspaceLoadingContract(t *testing.T) {
 	}
 	app.paintShellFrame()
 	text := bufferPlain(app.mainSurf.Buffer())
-	if app.wantsFastTick() || app.remotes.loading || !strings.Contains(text, "Beta") || !strings.Contains(text, "Couldn’t refresh") {
+	if app.wantsFastTick() || app.remotes.loading || !strings.Contains(text, "Beta") || !strings.Contains(text, "Could not refresh") {
 		t.Fatal("failed refresh lost usable connections or failed to settle visibly")
 	}
 	if got, _ := app.rootHost.ScreenRect(activitylist.ListID); got != list {
@@ -186,7 +185,7 @@ func TestConnectionsRefreshUsesWorkspaceLoadingContract(t *testing.T) {
 	manager.snapshotErr = nil
 	runAppCommand(t, app, app.refreshRemotes())
 	app.paintShellFrame()
-	if app.remotes.loadError != "" || strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Couldn’t refresh") {
+	if app.remotes.loadError != "" || strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Could not refresh") {
 		t.Fatal("successful refresh left the old failure visible")
 	}
 	for _, item := range app.remoteConnectionItems() {
@@ -199,9 +198,9 @@ func TestConnectionsRefreshUsesWorkspaceLoadingContract(t *testing.T) {
 func TestConnectionsRailMenuHasOnlyEffectiveNavigation(t *testing.T) {
 	app, _ := remoteSidebarFixture(t, 120, 35)
 	menu := app.buildActivityRailContextMenu(activitybar.ViewRemotes)
-	menuItem(t, menu, "Add a connection")
-	menuItem(t, menu, "Pair a device")
-	menuItem(t, menu, "Refresh connections")
+	menuItem(t, menu, "Add a computer")
+	menuItem(t, menu, "Use my phone")
+	menuItem(t, menu, "Refresh")
 	for _, section := range menu.Sections {
 		for _, item := range section.Items {
 			if item.Label == "Unpin shortcut" || item.Label == "Move up" || item.Label == "Move down" {
@@ -217,74 +216,54 @@ func TestConnectionRowsSeparateStateFromAddress(t *testing.T) {
 	for _, item := range app.remoteConnectionItems() {
 		switch item.ID {
 		case "remote:local":
-			if !item.Active || item.Detail != "" || item.Subtitle != "This computer" {
+			if !item.Active || item.Detail != "" || item.Label != "This computer" || item.Subtitle != "" {
 				t.Fatalf("local row: %+v", item)
 			}
 		case "remote:alpha":
-			if item.Detail != "" || item.Subtitle != "alpha.example" {
+			if item.Detail != "" || !strings.Contains(item.Tooltip, "alpha.example") {
 				t.Fatalf("saved row: %+v", item)
 			}
 		case "remote:beta":
-			if item.Detail != "Offline" || item.Subtitle != "beta.example:7340" || !strings.Contains(item.Tooltip, "refused") {
+			if item.Detail != "offline" || !strings.Contains(item.Tooltip, "beta.example:7340") || !strings.Contains(item.Tooltip, "refused") {
 				t.Fatalf("failed row: %+v", item)
 			}
 		}
 	}
 }
 
-func TestConnectionLeadingCellAndSubtitleToggleTheSameActions(t *testing.T) {
+func TestTheWholeRowOfAComputerOpensAndClosesIt(t *testing.T) {
 	app, _ := remoteSidebarFixture(t, 120, 32)
-	for _, subtitle := range []bool{false, true} {
-		point := remoteSidebarPoint(t, app, "remote:local", subtitle)
-		point.X--
+	for _, open := range []bool{true, false} {
+		point := remoteSidebarPoint(t, app, "remote:local", false)
+		if open {
+			point.X-- // the first cell of the row
+		}
 		app.Update(tea.MouseClickMsg{X: point.X, Y: point.Y, Button: tea.MouseLeft})
 		app.Update(tea.MouseReleaseMsg{X: point.X, Y: point.Y, Button: tea.MouseLeft})
 		app.paintShellFrame()
-		if app.remotes.expanded[remoteconn.Local] == subtitle || strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Open folder…") == subtitle {
-			t.Fatalf("the whole row should toggle Local's actions:\n%s", bufferPlain(app.mainSurf.Buffer()))
-		}
-	}
-	for _, item := range app.remoteConnectionItems() {
-		if item.Foldable {
-			t.Fatalf("unexpected second disclosure target on %q", item.Label)
+		if app.remotes.expanded[remoteconn.Local] != open || strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Open a folder…") != open {
+			t.Fatalf("the whole row should open and close it:\n%s", bufferPlain(app.mainSurf.Buffer()))
 		}
 	}
 }
 
-// An open connection shows its whole address and closes its action tree on
-// the last action. The scheme is not shown (every connection uses HTTPS) and
-// the round trip is the row's state, so the port stays visible in a narrow
-// sidebar.
-func TestConnectionRowShowsTheAddressAndClosesItsTree(t *testing.T) {
+// A row is short: the card under the pointer has the whole address and the time of
+// an answer. The scheme is not there, because every connection uses HTTPS. The
+// folders of an open computer end with the way to another one.
+func TestConnectionCardHasTheAddressAndTheRowClosesItsTree(t *testing.T) {
 	app, _ := remoteSidebarFixture(t, 120, 28)
 	app.remotes.snapshot.Connections[1].URL = "https://185.7.219.84:7340"
 	app.remotes.status["beta"] = shellport.RemoteStatus{State: "connected", RTT: 238 * time.Millisecond}
 	app.remotes.expanded["beta"] = true
 	app.refreshActivityList()
+	for _, item := range app.remoteConnectionItems() {
+		if item.ID == "remote:beta" && (item.Tooltip != "Beta\n185.7.219.84:7340 · answers in 238 ms" || item.Detail != "") {
+			t.Fatalf("the card or the row of a connected computer: %+v", item)
+		}
+	}
 	frame := frameText(app)
-	var label, address string
-	for line := range strings.SplitSeq(frame, "\n") {
-		if strings.Contains(line, "Beta") {
-			label = line
-		}
-		if strings.Contains(line, "185.7.219.84") {
-			address = line
-		}
-	}
-	if !strings.Contains(label, "238 ms") || !strings.Contains(address, "185.7.219.84:7340") || strings.Contains(frame, "https://") {
-		t.Fatalf("the row must show the round trip and the whole address:\n%s", frame)
-	}
-	var tree []string
-	for line := range strings.SplitSeq(frame, "\n") {
-		for _, label := range []string{"Open folder…", "Test connection", "Remove…"} {
-			if strings.Contains(line, label) {
-				branch := strings.Fields(strings.SplitN(line, label, 2)[0])
-				tree = append(tree, branch[len(branch)-1])
-			}
-		}
-	}
-	if strings.Join(tree, " ") != "├─ ├─ └─" {
-		t.Fatalf("action tree %q, want the last action to close it:\n%s", tree, frame)
+	if strings.Contains(frame, "185.7.219.84") || !strings.Contains(frame, "└─ + Open a folder…") {
+		t.Fatalf("the open row shows its address or does not close its tree:\n%s", frame)
 	}
 }
 
@@ -292,7 +271,7 @@ func TestRemotesWithoutManagerShowsNextStep(t *testing.T) {
 	app := newFullTestApp(t)
 	app.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 	app.setActivity(activityRemotes, true)
-	for _, width := range []int{24, 12, 38} {
+	for _, width := range []int{24, 20, 38} {
 		app.setSidebarWidth(width)
 		app.paintShellFrame()
 		r, ok := app.rootHost.ScreenRect(activitylist.ListID)

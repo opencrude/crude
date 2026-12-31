@@ -49,7 +49,7 @@ func preparedRows(menu *ui.ContextMenuState) []ui.ContextMenuItem {
 }
 
 // The tab rail starts and restores agents in the pane that was clicked: New
-// agent, New incognito agent, New agent with (a searchable list of the roles
+// agent, New incognito chat, New agent with (a searchable list of the roles
 // and profiles that can lead a session) and Restore agent (a searchable list
 // of minimized and earlier agents with their state).
 func TestTabRailStartsAndRestoresAgents(t *testing.T) {
@@ -71,33 +71,33 @@ func TestTabRailStartsAndRestoresAgents(t *testing.T) {
 		}
 		return menu
 	}
-	agents, ok := menuSection(rail(), "Agents")
+	agents, ok := menuSection(rail(), "Chats")
 	if !ok {
-		t.Fatal("the tab menu has no Agents section")
+		t.Fatal("the tab menu has no Chats section")
 	}
 	var labels []string
 	for _, item := range agents.Items {
 		labels = append(labels, item.Label)
 	}
-	if strings.Join(labels, ",") != "New agent,New incognito agent,New agent with,Restore agent" {
+	if strings.Join(labels, ",") != "New chat,New incognito chat,New chat with,Open a chat" {
 		t.Fatalf("agent rows = %q", labels)
 	}
-	if row := menuRow(t, agents, "New agent"); row.Detail != ui.FormatShortcut(app.actionRegistry.HintFor("pane.new-session")) {
-		t.Fatalf("New agent shows %q", row.Detail)
+	if row := menuRow(t, agents, "New chat"); row.Detail != ui.FormatShortcut(app.actionRegistry.HintFor("pane.new-session")) {
+		t.Fatalf("New chat shows %q", row.Detail)
 	}
-	with := menuRow(t, agents, "New agent with").Submenu
+	with := menuRow(t, agents, "New chat with").Submenu
 	if with == nil || with.SearchPlaceholder == "" {
-		t.Fatal("New agent with is not a searchable submenu")
+		t.Fatal("New chat with is not a searchable submenu")
 	}
 	var roles []string
 	for _, row := range preparedRows(with) {
 		roles = append(roles, row.Label)
 	}
 	if !slices.Contains(roles, "Main Agent") || !slices.Contains(roles, "Researcher") || !slices.Contains(roles, "Crafter") || slices.Contains(roles, "Errand") {
-		t.Fatalf("New agent with lists %q", roles)
+		t.Fatalf("New chat with lists %q", roles)
 	}
-	if restore := menuRow(t, agents, "Restore agent"); !restore.Disabled || restore.Submenu != nil {
-		t.Fatalf("Restore agent without agents to restore: %+v", restore)
+	if restore := menuRow(t, agents, "Open a chat"); !restore.Disabled || restore.Submenu != nil {
+		t.Fatalf("Open a chat without agents to restore: %+v", restore)
 	}
 	group := app.Win.GroupOf(app.Win.TabByTitle(app.agentTabTitle(first)).ID)
 	roots := func() []string {
@@ -110,8 +110,8 @@ func TestTabRailStartsAndRestoresAgents(t *testing.T) {
 		return ids
 	}
 
-	// New incognito agent: private before its tab appears, in this pane.
-	menuRow(t, agents, "New incognito agent").Action()
+	// New incognito chat: private before its tab appears, in this pane.
+	menuRow(t, agents, "New incognito chat").Action()
 	var private string
 	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool {
 		for _, id := range roots() {
@@ -122,15 +122,15 @@ func TestTabRailStartsAndRestoresAgents(t *testing.T) {
 		return private != ""
 	})
 	if owner := app.ws.SessionForAgent(private); owner == nil || !owner.Incognito {
-		t.Fatal("New incognito agent opened a saved agent")
+		t.Fatal("New incognito chat opened a saved agent")
 	}
 	if app.Win.GroupOf(app.Win.TabByTitle(app.agentTabTitle(private)).ID) != group {
 		t.Fatal("the new agent did not open in the clicked pane")
 	}
 
 	// New agent with Researcher leads the new session with that role.
-	agents, _ = menuSection(rail(), "Agents")
-	for _, row := range preparedRows(menuRow(t, agents, "New agent with").Submenu) {
+	agents, _ = menuSection(rail(), "Chats")
+	for _, row := range preparedRows(menuRow(t, agents, "New chat with").Submenu) {
 		if row.Label == "Researcher" {
 			row.Action()
 		}
@@ -145,7 +145,7 @@ func TestTabRailStartsAndRestoresAgents(t *testing.T) {
 		return researcher != ""
 	})
 	if role := app.ws.SessionForAgent(researcher).Settings.Effective.SessionMainAgent; role != "researcher" {
-		t.Fatalf("New agent with Researcher started %q", role)
+		t.Fatalf("New chat with Researcher started %q", role)
 	}
 
 	// Restore agent lists a minimized agent with its state and opens it.
@@ -153,14 +153,14 @@ func TestTabRailStartsAndRestoresAgents(t *testing.T) {
 	_ = app.View()
 	tab := app.Win.TabByTitle(app.agentTabTitle(private))
 	x, y := paneTabPoint(t, app, tab.ID)
-	agents, _ = menuSection(app.buildTabBarContextMenu(tea.Mouse{X: x, Y: y}), "Agents")
-	restore := menuRow(t, agents, "Restore agent").Submenu
+	agents, _ = menuSection(app.buildTabBarContextMenu(tea.Mouse{X: x, Y: y}), "Chats")
+	restore := menuRow(t, agents, "Open a chat").Submenu
 	if restore == nil || restore.SearchPlaceholder == "" {
-		t.Fatal("Restore agent is not a searchable submenu")
+		t.Fatal("Open a chat is not a searchable submenu")
 	}
-	minimized, ok := menuSection(restore, "Minimized")
-	if !ok || len(minimized.Items) != 1 || minimized.Items[0].ID != "agent:"+first || minimized.Items[0].Detail != "Idle" || minimized.Items[0].Mark == "" {
-		t.Fatalf("Restore agent = %+v", restore.Sections)
+	minimized, ok := menuSection(restore, "Today")
+	if !ok || len(minimized.Items) != 1 || minimized.Items[0].ID != "agent:"+first {
+		t.Fatalf("Open a chat = %+v", restore.Sections)
 	}
 	minimized.Items[0].Action()
 	remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool { return agentTabPresent(app, first) })
@@ -199,16 +199,16 @@ func TestBlankRailAndEmptyPaneShareAgentRows(t *testing.T) {
 		t.Fatalf("blank rail menu = %+v (tab at %d,%d)", blank, x, y)
 	}
 	for _, menu := range []*ui.ContextMenuState{blank, app.paneContextMenu(app.Win.ActiveGroup())} {
-		agents, ok := menuSection(menu, "Agents")
-		if !ok || len(agents.Items) != 4 || agents.Items[0].Label != "New agent" || agents.Items[3].Label != "Restore agent" {
+		agents, ok := menuSection(menu, "Chats")
+		if !ok || len(agents.Items) != 4 || agents.Items[0].Label != "New chat" || agents.Items[3].Label != "Open a chat" {
 			t.Fatalf("%s menu agents = %+v", menu.Title, agents.Items)
 		}
 		// This workspace connection cannot enroll Incognito agents.
-		if !menuRow(t, agents, "New incognito agent").Disabled {
+		if !menuRow(t, agents, "New incognito chat").Disabled {
 			t.Fatal("Incognito offered without a connection that supports it")
 		}
 	}
-	if _, ok := menuSection(blank, "Agents"); !ok || window.GroupID(0) == group {
+	if _, ok := menuSection(blank, "Chats"); !ok || window.GroupID(0) == group {
 		t.Fatal("no group")
 	}
 }

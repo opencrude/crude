@@ -99,7 +99,7 @@ func (b *IconButton) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	page := b.tokens.Color(ColorBg)
 	FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	if b.tokens.Chips() && r.W > 2 && !b.inline && !bg.Equal(page) {
-		paintRound(buf, ox+r.X, oy+r.Y, r.W, bg, page, b.tokens)
+		PaintDrop(buf, Rect{X: ox + r.X, Y: oy + r.Y, W: r.W, H: 1}, bg, page, b.tokens)
 	}
 	if glyph := b.phoneGlyph(); b.large && r.W >= LargeIconCols && IsLargeIcon(glyph) {
 		PaintTextIcon(buf, ox+r.X+(r.W-LargeIconCols)/2, oy+r.Y, glyph, fg, bg)
@@ -157,7 +157,7 @@ var (
 	// WorkspaceIcon opens the workspace panel.
 	WorkspaceIcon = ActionIcon{Nerd: "\uf0b1"}
 	// MessagesIcon identifies messages in a conversation.
-	MessagesIcon = ActionIcon{Nerd: "\uf086"}
+	MessagesIcon = ActionIcon{Nerd: "\U000f0369"}
 	// FileIcon marks a generic file, a new file or a page.
 	FileIcon = ActionIcon{Nerd: "\uf15b"}
 	// OpenFileIcon opens or reads a file.
@@ -260,15 +260,19 @@ var (
 	// The commands of the editor menu: text cursor, replace, go to a place, a
 	// line number, code, rename, format and comment.
 	SelectionIcon = ActionIcon{Nerd: "\U000f05e7"}
-	ReplaceIcon   = ActionIcon{Nerd: "\ueb3d"}
-	StorageIcon   = ActionIcon{Nerd: "\uf0a0"}
-	UsageIcon     = ActionIcon{Nerd: "\uf200"}
-	GoToIcon      = ActionIcon{Nerd: "\uf124"}
-	LinesIcon     = ActionIcon{Nerd: "\uf0cb"}
-	CodeIcon      = ActionIcon{Nerd: "\uf121"}
-	RenameIcon    = ActionIcon{Nerd: "\U000f0455"}
-	FormatIcon    = ActionIcon{Nerd: "\uf036"}
-	CommentIcon   = ActionIcon{Nerd: "\U000f0fdf"}
+	// SelectRowIcon checks one row of a list and SelectRowsIcon all of them
+	// (nf-md-checkbox_marked, nf-md-checkbox_multiple_marked).
+	SelectRowIcon  = ActionIcon{Nerd: "\U000f0132"}
+	SelectRowsIcon = ActionIcon{Nerd: "\U000f0139"}
+	ReplaceIcon    = ActionIcon{Nerd: "\ueb3d"}
+	StorageIcon    = ActionIcon{Nerd: "\uf0a0"}
+	UsageIcon      = ActionIcon{Nerd: "\uf200"}
+	GoToIcon       = ActionIcon{Nerd: "\uf124"}
+	LinesIcon      = ActionIcon{Nerd: "\uf0cb"}
+	CodeIcon       = ActionIcon{Nerd: "\uf121"}
+	RenameIcon     = ActionIcon{Nerd: "\U000f0455"}
+	FormatIcon     = ActionIcon{Nerd: "\uf036"}
+	CommentIcon    = ActionIcon{Nerd: "\U000f0fdf"}
 	// CommitIcon is one commit, CompareIcon two versions side by side
 	// (nf-cod-git_commit, nf-cod-git_compare).
 	CommitIcon  = ActionIcon{Nerd: "\ueafc"}
@@ -309,6 +313,11 @@ var (
 	FolderIcon = ActionIcon{Nerd: fileicons.Folder}
 	// HideIcon takes something off the screen (nf-fa-eye_slash).
 	HideIcon = ActionIcon{Nerd: "\uf070"}
+	// ComputerIcon is the computer that Crude runs on, ServerIcon another one,
+	// and PhoneIcon a phone (nf-fa-desktop, nf-fa-server, nf-fa-mobile).
+	ComputerIcon = ActionIcon{Nerd: "\uf108"}
+	ServerIcon   = ActionIcon{Nerd: "\uf233"}
+	PhoneIcon    = ActionIcon{Nerd: "\uf10b"}
 	// PersonIcon shows who wrote something (nf-fa-user).
 	PersonIcon = ActionIcon{Nerd: "\uf007"}
 )

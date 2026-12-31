@@ -112,7 +112,7 @@ func TestNewSessionWithSavedAccountsOpensMainAgentSelection(t *testing.T) {
 	if !app.overlayHost.IsOpen(ui.OverlayContextMenu) || app.activeSettingsPage() != nil {
 		t.Fatal("the new agent does not ask for its account")
 	}
-	menuItem(t, app.LastContextMenu, "Choose for every new agent…").Action()
+	menuItem(t, app.LastContextMenu, "Choose for every new chat…").Action()
 	fw := app.activeSettingsPage()
 	if fw == nil {
 		t.Fatal("Main Agent account action did not open settings")

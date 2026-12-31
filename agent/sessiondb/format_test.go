@@ -402,3 +402,36 @@ func TestAllReleasedSessionLayoutsKeepBaseCheckpoint(t *testing.T) {
 		})
 	}
 }
+
+func TestFormatClassifiesExistingAgentNames(t *testing.T) {
+	db, path := openSessionVersion(t, 8)
+	if _, err := db.Exec(`CREATE TABLE workspace_agent_names(session_id TEXT PRIMARY KEY, name TEXT NOT NULL);
+ CREATE TABLE workspace_sessions(session_id TEXT PRIMARY KEY);
+ INSERT INTO workspace_sessions VALUES ('one');
+ INSERT INTO workspace_agent_names VALUES ('one','Jeff'), ('two','Zeynep Sokolov Anderson'), ('three','Jeff  Baker'), ('four','Tom Project'), ('five','My project'), ('six','jeff');`); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(t.TempDir(), "before.db")
+	if from, err := Format.Update(t.Context(), db, path, backup, nil); err != nil || from != 8 {
+		t.Fatalf("update from %d: %v", from, err)
+	}
+	var got string
+	if err := db.QueryRow(`SELECT group_concat(name, ',' ORDER BY name) FROM workspace_agent_names WHERE chosen=1`).Scan(&got); err != nil || got != "Jeff  Baker,My project,Tom Project,jeff" {
+		t.Fatalf("chosen names = %q: %v", got, err)
+	}
+	var pinned bool
+	if err := db.QueryRow(`SELECT pinned FROM workspace_sessions WHERE session_id='one'`).Scan(&pinned); err != nil || pinned {
+		t.Fatalf("pin = %v: %v", pinned, err)
+	}
+	before, err := Open(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer before.Close()
+	if v, err := dataformat.Version(t.Context(), before); err != nil || v != 8 {
+		t.Fatalf("backup version %d: %v", v, err)
+	}
+	if _, err := before.Exec(`SELECT chosen FROM workspace_agent_names`); err == nil {
+		t.Fatal("backup contains the new column")
+	}
+}

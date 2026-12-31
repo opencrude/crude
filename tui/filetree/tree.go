@@ -62,6 +62,7 @@ type DiagCounts struct {
 
 // TreeNode represents a single entry in the file tree.
 type TreeNode struct {
+	hasNextSibling bool // in the current projection, after hidden and filtered rows
 	// Name is the display name (filename without path).
 	Name string
 	// A repeated search branch has its own guides but the same path state.
@@ -111,9 +112,6 @@ type TreeNode struct {
 
 	// Hidden is true for dot-files when ShowHidden is false.
 	Hidden bool
-
-	// hasVisibleSiblingAfter is set by the visible tree projection.
-	hasVisibleSiblingAfter bool
 
 	// ModTime is the file modification time, used by SortModified.
 	ModTime time.Time
@@ -340,6 +338,8 @@ type browseCursor struct {
 // operations, filtering, sorting, and a flattened visible-nodes list for
 // efficient cursor navigation.
 type Model struct {
+	rowRevision  uint64
+	visiblePaths int
 	// Root is the root node of the tree (represents the workspace root dir).
 	Root *TreeNode
 
@@ -1111,6 +1111,7 @@ func (m *Model) ClearSelection() {
 // Filtered nodes are excluded unless they have children that match the
 // filter. Hidden nodes are excluded when showHidden is false.
 func (m *Model) rebuildVisibleNodes() {
+	m.rowRevision++
 	var occurrence *TreeNode
 	if i := m.cursorIndex; m.filterChildren != nil && i >= 0 && i < len(m.visibleNodes) {
 		occurrence = m.visibleNodes[i]
@@ -1124,6 +1125,14 @@ func (m *Model) rebuildVisibleNodes() {
 	}
 
 	m.walkVisible(m.Root)
+	m.visiblePaths = len(m.visibleNodes)
+	if m.filterChildren != nil {
+		seen := make(map[string]struct{}, len(m.visibleNodes))
+		for _, node := range m.visibleNodes {
+			seen[node.Path] = struct{}{}
+		}
+		m.visiblePaths = len(seen)
+	}
 
 	m.recomputeAggregateStatuses()
 	m.recomputeAggregateDiagnostics()
@@ -1266,37 +1275,36 @@ func (m *Model) clampScrollRangeLocked(vh int) {
 }
 
 // walkVisible appends projected rows depth-first, omitting the workspace root.
-// Its return value lets each parent link only the siblings that are shown.
-func (m *Model) walkVisible(node *TreeNode) bool {
+func (m *Model) walkVisible(node *TreeNode) {
 	if node == nil || (node.Hidden && !m.showHidden) {
-		return false
+		return
 	}
 	if node.source != nil {
 		node.IsExpanded = node.source.IsExpanded
 	}
 	node.searchLeaf = node.IsDir && m.filterChildren != nil && len(m.filterChildren[node]) == 0
-	node.hasVisibleSiblingAfter = false
 	if node != m.Root {
 		m.visibleNodes = append(m.visibleNodes, node)
 		m.maxVisibleDepth = max(m.maxVisibleDepth, node.Depth)
 	}
 	if node.IsDir && node.IsExpanded {
-		var previous *TreeNode
 		children := node.Children
 		if m.filterChildren != nil {
 			children = m.filterChildren[node]
 		}
+		var previous *TreeNode
 		for _, child := range children {
-			if !m.walkVisible(child) {
+			if child == nil || child.Hidden && !m.showHidden {
 				continue
 			}
 			if previous != nil {
-				previous.hasVisibleSiblingAfter = true
+				previous.hasNextSibling = true
 			}
+			child.hasNextSibling = false
 			previous = child
+			m.walkVisible(child)
 		}
 	}
-	return true
 }
 
 // filterLoadBudget caps how many unloaded directories one filter application
@@ -1612,6 +1620,16 @@ func (m *Model) VisibleNodes() []*TreeNode {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return append([]*TreeNode(nil), m.visibleNodes...)
+}
+
+// VisiblePathCount counts selectable paths, not repeated search ancestors.
+func (m *Model) VisiblePathCount() int { m.mu.RLock(); defer m.mu.RUnlock(); return m.visiblePaths }
+
+// RowRevision changes when the projection is rebuilt, even if its paths are unchanged.
+func (m *Model) RowRevision() uint64 {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.rowRevision
 }
 
 // VisibleNodeAt returns one retained row without copying the projection.

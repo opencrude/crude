@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	testW = 26
-	testH = 12
+	testW        = 26
+	testH        = 12
+	shortListTop = 1 // Short sidebars leave no gap between search and rows.
 )
 
 func gitItems(n int) []ui.ListItem {
@@ -100,8 +101,8 @@ func TestWheelScrollsViewportAndReachesEnd(t *testing.T) {
 	if got := s.list.inner.Scroll().Offset(); got != 3 {
 		t.Fatalf("offset after repaint = %d want 3 (per-frame relayout must not reset scroll)", got)
 	}
-	if !strings.Contains(rowText(buf, listTop), "file03.go") {
-		t.Fatalf("first visible row = %q want file03.go", rowText(buf, listTop))
+	if !strings.Contains(rowText(buf, shortListTop), "file03.go") {
+		t.Fatalf("first visible row = %q want file03.go", rowText(buf, shortListTop))
 	}
 
 	for range 40 {
@@ -146,11 +147,11 @@ func TestPerFrameSetItemsPreservesScrollAndSelection(t *testing.T) {
 	}
 	frame()
 
-	first := host.Handle(tea.MouseClickMsg{X: 4, Y: listTop + 3, Button: tea.MouseLeft})
+	first := host.Handle(tea.MouseClickMsg{X: 4, Y: shortListTop + 3, Button: tea.MouseLeft})
 	if first.Action != nil {
 		t.Fatalf("single click must not activate: %+v", first.Action)
 	}
-	host.Handle(tea.MouseReleaseMsg{X: 4, Y: listTop + 3, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: 4, Y: shortListTop + 3, Button: tea.MouseLeft})
 	if sel, ok := s.list.inner.Selected(); !ok || sel.ID != "git:/repo/file03.go" {
 		t.Fatalf("selected after click = %+v", sel)
 	}
@@ -204,7 +205,7 @@ func TestTreeSearchShallowFirstWithParentContext(t *testing.T) {
 		t.Fatalf("expected ranked hits with only their intervening parent rows, got %d rows", len(items))
 	}
 	var rows string
-	for y := listTop; y < testH; y++ {
+	for y := shortListTop; y < testH; y++ {
 		rows += rowText(buf, y) + "\n"
 	}
 	for _, name := range []string{"Found root", "Found child", "Found other", "Found deep"} {
@@ -296,40 +297,40 @@ func TestSingleClickSelectsDoubleClickActivates(t *testing.T) {
 	s, host := newTestScreen(t, gitItems(10))
 	paintFrame(host, testW, testH)
 
-	first := host.Handle(tea.MouseClickMsg{X: 3, Y: listTop + 2, Button: tea.MouseLeft})
+	first := host.Handle(tea.MouseClickMsg{X: 3, Y: shortListTop + 2, Button: tea.MouseLeft})
 	if first.Action != nil {
 		t.Fatalf("first click must select only, got action %+v", first.Action)
 	}
-	host.Handle(tea.MouseReleaseMsg{X: 3, Y: listTop + 2, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: 3, Y: shortListTop + 2, Button: tea.MouseLeft})
 	if sel, _ := s.list.inner.Selected(); sel.ID != "git:/repo/file02.go" {
 		t.Fatalf("selected=%+v want file02", sel)
 	}
 
-	second := host.Handle(tea.MouseClickMsg{X: 3, Y: listTop + 2, Button: tea.MouseLeft})
+	second := host.Handle(tea.MouseClickMsg{X: 3, Y: shortListTop + 2, Button: tea.MouseLeft})
 	if second.Action == nil || second.Action.ID != ActionActivate {
 		t.Fatalf("double click action=%+v want %s", second.Action, ActionActivate)
 	}
 	if item, ok := second.Action.Payload.(ui.ListItem); !ok || item.ID != "git:/repo/file02.go" {
 		t.Fatalf("payload=%+v", second.Action.Payload)
 	}
-	host.Handle(tea.MouseReleaseMsg{X: 3, Y: listTop + 2, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: 3, Y: shortListTop + 2, Button: tea.MouseLeft})
 
-	third := host.Handle(tea.MouseClickMsg{X: 3, Y: listTop + 2, Button: tea.MouseLeft})
+	third := host.Handle(tea.MouseClickMsg{X: 3, Y: shortListTop + 2, Button: tea.MouseLeft})
 	if third.Action != nil {
 		t.Fatalf("click after activation must re-arm, got %+v", third.Action)
 	}
-	host.Handle(tea.MouseReleaseMsg{X: 3, Y: listTop + 2, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: 3, Y: shortListTop + 2, Button: tea.MouseLeft})
 
 	s.list.lastClickAt = time.Now().Add(-time.Second)
-	slow := host.Handle(tea.MouseClickMsg{X: 3, Y: listTop + 2, Button: tea.MouseLeft})
+	slow := host.Handle(tea.MouseClickMsg{X: 3, Y: shortListTop + 2, Button: tea.MouseLeft})
 	if slow.Action != nil {
 		t.Fatalf("expired double-click window must not activate, got %+v", slow.Action)
 	}
-	host.Handle(tea.MouseReleaseMsg{X: 3, Y: listTop + 2, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: 3, Y: shortListTop + 2, Button: tea.MouseLeft})
 
-	host.Handle(tea.MouseClickMsg{X: 3, Y: listTop + 4, Button: tea.MouseLeft})
-	host.Handle(tea.MouseReleaseMsg{X: 3, Y: listTop + 4, Button: tea.MouseLeft})
-	other := host.Handle(tea.MouseClickMsg{X: 3, Y: listTop + 2, Button: tea.MouseLeft})
+	host.Handle(tea.MouseClickMsg{X: 3, Y: shortListTop + 4, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: 3, Y: shortListTop + 4, Button: tea.MouseLeft})
+	other := host.Handle(tea.MouseClickMsg{X: 3, Y: shortListTop + 2, Button: tea.MouseLeft})
 	if other.Action != nil {
 		t.Fatalf("quick click on a different row must not activate, got %+v", other.Action)
 	}
@@ -370,35 +371,35 @@ func TestFoldChevronClickTogglesWithoutActivatingOrSelecting(t *testing.T) {
 	for _, folded := range []bool{false, true} {
 		s, host := newTestScreen(t, foldItems(folded))
 		buf := paintFrame(host, testW, testH)
-		x := chevronCell(buf, listTop)
+		x := chevronCell(buf, shortListTop)
 		// The chevron ends the row: down while folded, up while open. The
 		// label keeps the first column, as on rows that cannot fold.
 		want := '▴'
 		if folded {
 			want = '▾'
 		}
-		if x < 0 || buf.Get(x, listTop).Char != want || buf.Get(1, listTop).Char != 'M' || x < testW/2 {
-			t.Fatalf("folded=%v: chevron not painted at the end, row=%q", folded, rowText(buf, listTop))
+		if x < 0 || buf.Get(x, shortListTop).Char != want || buf.Get(2, shortListTop).Char != 'M' || x < testW/2 {
+			t.Fatalf("folded=%v: chevron not painted at the end, row=%q", folded, rowText(buf, shortListTop))
 		}
-		host.Handle(tea.MouseMotionMsg{X: x, Y: listTop})
-		if c := paintFrame(host, testW, testH).Get(x, listTop); c.FG != s.tokens.Color(ui.ColorAccent) {
+		host.Handle(tea.MouseMotionMsg{X: x, Y: shortListTop})
+		if c := paintFrame(host, testW, testH).Get(x, shortListTop); c.FG != s.tokens.Color(ui.ColorAccent) {
 			t.Fatalf("folded=%v: the disclosure did not use shared hover ink: %+v", folded, c)
 		}
-		host.Handle(tea.MouseMotionMsg{X: 2, Y: listTop})
-		if c := paintFrame(host, testW, testH).Get(x, listTop); c.FG == s.tokens.Color(ui.ColorAccent) {
+		host.Handle(tea.MouseMotionMsg{X: 2, Y: shortListTop})
+		if c := paintFrame(host, testW, testH).Get(x, shortListTop); c.FG == s.tokens.Color(ui.ColorAccent) {
 			t.Fatalf("folded=%v: the row label still highlights the disclosure: %+v", folded, c)
 		}
-		res := host.Handle(tea.MouseClickMsg{X: x, Y: listTop, Button: tea.MouseLeft})
+		res := host.Handle(tea.MouseClickMsg{X: x, Y: shortListTop, Button: tea.MouseLeft})
 		if res.Action == nil || res.Action.ID != ActionToggleFold {
 			t.Fatalf("folded=%v: chevron click action=%+v want %s", folded, res.Action, ActionToggleFold)
 		}
 		if item, ok := res.Action.Payload.(ui.ListItem); !ok || item.ID != "agent:root" || item.Folded != folded {
 			t.Fatalf("folded=%v: payload=%+v", folded, res.Action.Payload)
 		}
-		host.Handle(tea.MouseReleaseMsg{X: x, Y: listTop, Button: tea.MouseLeft})
+		host.Handle(tea.MouseReleaseMsg{X: x, Y: shortListTop, Button: tea.MouseLeft})
 
 		// The label is not the chevron: it keeps the arm-then-open policy.
-		label := host.Handle(tea.MouseClickMsg{X: 2, Y: listTop, Button: tea.MouseLeft})
+		label := host.Handle(tea.MouseClickMsg{X: 2, Y: shortListTop, Button: tea.MouseLeft})
 		if label.Action != nil {
 			t.Fatalf("folded=%v: first click on the label must only select, got %+v", folded, label.Action)
 		}
@@ -414,15 +415,15 @@ func TestFoldCountAndChevronShareOneTargetAtTheEnd(t *testing.T) {
 	}
 	_, host := newTestScreen(t, items)
 	buf := paintFrame(host, testW, testH)
-	fold, plain := rowText(buf, listTop), rowText(buf, listTop+1)
-	if !strings.HasPrefix(fold, " ✓ Lorenzo") || !strings.HasPrefix(plain, " ✓ June") || !strings.Contains(fold, "+4 ▾") {
+	fold, plain := rowText(buf, shortListTop), rowText(buf, shortListTop+1)
+	if !strings.HasPrefix(fold, "  ✓ Lorenzo") || !strings.HasPrefix(plain, "  ✓ June") || !strings.Contains(fold, "+4 ▾") {
 		t.Fatalf("rows:\n%s\n%s", fold, plain)
 	}
 	if strings.Index(fold, "10d")-strings.Index(fold, "+4") <= 0 || utf8.RuneCountInString(fold[:strings.LastIndex(fold, "d")]) != utf8.RuneCountInString(plain[:strings.LastIndex(plain, "m")]) {
 		t.Fatalf("the detail column moved:\n%s\n%s", fold, plain)
 	}
 	before, _, _ := strings.Cut(fold, "+4")
-	res := host.Handle(tea.MouseClickMsg{X: utf8.RuneCountInString(before), Y: listTop, Button: tea.MouseLeft})
+	res := host.Handle(tea.MouseClickMsg{X: utf8.RuneCountInString(before), Y: shortListTop, Button: tea.MouseLeft})
 	if res.Action == nil || res.Action.ID != ActionToggleFold {
 		t.Fatalf("a tap on the count did not fold: %+v", res.Action)
 	}
@@ -456,22 +457,22 @@ func TestEmptyStateAndDisabledPlaceholder(t *testing.T) {
 	s, host := newTestScreen(t, nil)
 	buf := paintFrame(host, testW, testH)
 	page := ""
-	for y := listTop; y < testH; y++ {
+	for y := shortListTop; y < testH; y++ {
 		page += rowText(buf, y) + "\n"
 	}
-	if !strings.Contains(page, emptyStateText) {
-		t.Fatalf("empty list must show %q:\n%s", emptyStateText, page)
+	if !strings.Contains(page, "No items") {
+		t.Fatalf("empty list must show %q:\n%s", "No items", page)
 	}
 
 	s.SetItems([]ui.ListItem{{ID: "none", Label: "Working tree clean", Disabled: true}})
 	buf = paintFrame(host, testW, testH)
-	if !strings.Contains(rowText(buf, listTop), "Working tree clean") {
-		t.Fatalf("placeholder row=%q", rowText(buf, listTop))
+	if !strings.Contains(rowText(buf, shortListTop), "Working tree clean") {
+		t.Fatalf("placeholder row=%q", rowText(buf, shortListTop))
 	}
-	if !buf.Get(1, listTop).FG.Equal(s.tokens.Color(ui.ColorMuted)) {
+	if !buf.Get(2, shortListTop).FG.Equal(s.tokens.Color(ui.ColorMuted)) {
 		t.Fatal("placeholder must paint muted")
 	}
-	res := host.Handle(tea.MouseClickMsg{X: 3, Y: listTop, Button: tea.MouseLeft})
+	res := host.Handle(tea.MouseClickMsg{X: 3, Y: shortListTop, Button: tea.MouseLeft})
 	if res.Action != nil {
 		t.Fatalf("placeholder must not activate: %+v", res.Action)
 	}
@@ -510,14 +511,14 @@ func TestGitStatusDetailStaysVisibleOnLongPaths(t *testing.T) {
 	s, host := newTestScreen(t, []ui.ListItem{long})
 	buf := paintFrame(host, testW, testH)
 	listW := s.listWidth(ui.Rect{W: testW, H: testH})
-	if got := buf.Get(listW-2, listTop).Char; got != 'M' {
+	if got := buf.Get(listW-1, shortListTop).Char; got != 'M' {
 		t.Fatalf("detail char=%q want M pinned right", got)
 	}
-	if !buf.Get(listW-2, listTop).FG.Equal(s.tokens.TreeGitModified()) {
+	if !buf.Get(listW-1, shortListTop).FG.Equal(s.tokens.TreeGitModified()) {
 		t.Fatal("git detail must use the tree git palette")
 	}
-	if !strings.Contains(rowText(buf, listTop), "…") {
-		t.Fatalf("long label should be ellipsized: %q", rowText(buf, listTop))
+	if !strings.Contains(rowText(buf, shortListTop), "…") {
+		t.Fatalf("long label should be ellipsized: %q", rowText(buf, shortListTop))
 	}
 }
 
@@ -557,8 +558,8 @@ func TestHeaderLeavesRoomForSearchWithoutAnIcon(t *testing.T) {
 	if strings.Contains(rowText(buf, 1), "Search") {
 		t.Fatal("search must share the icon row, not sit on the next line")
 	}
-	if !strings.Contains(rowText(buf, listTop), "file00") {
-		t.Fatalf("first body row=%q want file00", rowText(buf, listTop))
+	if !strings.Contains(rowText(buf, shortListTop), "file00") {
+		t.Fatalf("first body row=%q want file00", rowText(buf, shortListTop))
 	}
 }
 
@@ -584,12 +585,12 @@ func TestResourceIconTracksOpenItemNotKeyboardCursor(t *testing.T) {
 		h.Handle(tea.KeyPressMsg{Code: key})
 		buf := paintFrame(h, testW, testH)
 		for i, ink := range []ui.SemanticColor{ui.ColorAccent, ui.ColorMuted} {
-			y := listTop + 2*i
-			if buf.Get(1, y).FG != s.tokens.Color(ink) || buf.Get(3, y).Attr.Has(cell.AttrUnderline) {
+			y := shortListTop + 2*i
+			if buf.Get(2, y).FG != s.tokens.Color(ink) || buf.Get(4, y).Attr.Has(cell.AttrUnderline) {
 				t.Fatalf("key=%d row=%d: icon or keyboard style changed identity", key, y)
 			}
 			for _, row := range []int{y, y + 1} {
-				if buf.Get(0, row).Content == s.tokens.Glyphs().FocusEdge || strings.TrimSpace(buf.Get(3, row).Content) == "" {
+				if buf.Get(0, row).Content == s.tokens.Glyphs().FocusEdge || strings.TrimSpace(buf.Get(4, row).Content) == "" {
 					t.Fatalf("padding and name/subtitle alignment: %q", rowText(buf, row))
 				}
 			}
@@ -606,21 +607,21 @@ func TestActiveResourceIsIndependentOfKeyboardCursorAndCommands(t *testing.T) {
 	s, host := newTestScreen(t, items)
 	host.Focus(ListID)
 	buf := paintFrame(host, testW, testH)
-	if buf.Get(2, listTop).BG != s.tokens.TreeCursorBg() {
+	if buf.Get(2, shortListTop).BG != s.tokens.TreeCursorBg() {
 		t.Fatal("command does not use the normal focused sidebar background")
 	}
 	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnd})
 	host.Focus(FilterID)
 	buf = paintFrame(host, testW, testH)
-	for _, row := range []int{listTop + 1, listTop + 2} {
+	for _, row := range []int{shortListTop + 1, shortListTop + 2} {
 		if buf.Get(2, row).BG != s.tokens.Color(ui.ColorSelection) {
 			t.Fatal("the open resource lost its fill")
 		}
 	}
-	if buf.Get(2, listTop).BG != s.tokens.Color(ui.ColorSubPaneBg) {
+	if buf.Get(2, shortListTop).BG != s.tokens.Color(ui.ColorSubPaneBg) {
 		t.Fatal("command lost its persistent control fill when focus left the list")
 	}
-	for _, row := range []int{listTop + 3, listTop + 4} {
+	for _, row := range []int{shortListTop + 3, shortListTop + 4} {
 		if buf.Get(2, row).BG != s.tokens.Color(ui.ColorBg) {
 			t.Fatal("unfocused cursor/command falsely paints as current")
 		}
@@ -628,21 +629,21 @@ func TestActiveResourceIsIndependentOfKeyboardCursorAndCommands(t *testing.T) {
 	// Refresh and ordering changes preserve identity, not a selected row index.
 	s.SetItems([]ui.ListItem{items[0], items[2], items[1]})
 	buf = paintFrame(host, testW, testH)
-	if selected, _ := s.SelectedItem(); selected.ID != "other" || buf.Get(2, listTop+3).BG != s.tokens.Color(ui.ColorSelection) || buf.Get(0, listTop+3).Content == s.tokens.Glyphs().FocusEdge || buf.Get(1, listTop+3).FG != s.tokens.Color(ui.ColorFg) || !buf.Get(1, listTop+3).Attr.Has(cell.AttrBold) {
+	if selected, _ := s.SelectedItem(); selected.ID != "other" || buf.Get(2, shortListTop+3).BG != s.tokens.Color(ui.ColorSelection) || buf.Get(0, shortListTop+3).Content == s.tokens.Glyphs().FocusEdge || buf.Get(2, shortListTop+3).FG != s.tokens.Color(ui.ColorFg) || !buf.Get(2, shortListTop+3).Attr.Has(cell.AttrBold) {
 		t.Fatal("refresh changed browsing/current-resource identity")
 	}
 	// Hover is transient and never overwrites the committed resource flag.
-	host.Handle(tea.MouseMotionMsg{X: 2, Y: listTop})
+	host.Handle(tea.MouseMotionMsg{X: 2, Y: shortListTop})
 	buf = paintFrame(host, testW, testH)
-	if buf.Get(2, listTop).BG != s.tokens.TreeHoverBg() {
+	if buf.Get(2, shortListTop).BG != s.tokens.TreeHoverBg() {
 		t.Fatal("command hover does not match other sidebar rows")
 	}
-	host.Handle(tea.MouseMotionMsg{X: testW - 1, Y: listTop})
+	host.Handle(tea.MouseMotionMsg{X: testW - 1, Y: shortListTop})
 	buf = paintFrame(host, testW, testH)
-	if buf.Get(2, listTop).BG != s.tokens.Color(ui.ColorSubPaneBg) {
+	if buf.Get(2, shortListTop).BG != s.tokens.Color(ui.ColorSubPaneBg) {
 		t.Fatal("command lost its persistent control fill after pointer exit")
 	}
-	result := host.Handle(tea.MouseClickMsg{X: 2, Y: listTop, Button: tea.MouseLeft})
+	result := host.Handle(tea.MouseClickMsg{X: 2, Y: shortListTop, Button: tea.MouseLeft})
 	if result.Action == nil || result.Action.ID != ActionActivate {
 		t.Fatal("native command row did not activate on one click")
 	}
@@ -663,11 +664,11 @@ func TestCommandBackgroundSurvivesBrowsingBlurRefreshAndThemeChange(t *testing.T
 			t.Helper()
 			buf := paintFrame(host, testW, testH)
 			for x := 1; x < s.list.Bounds().W-1; x++ { // its ends are round
-				if buf.Get(x, listTop).BG != s.tokens.Color(ui.ColorSubPaneBg) || buf.Get(x, listTop).BG == s.tokens.Color(ui.ColorBg) {
+				if buf.Get(x, shortListTop).BG != s.tokens.Color(ui.ColorSubPaneBg) || buf.Get(x, shortListTop).BG == s.tokens.Color(ui.ColorBg) {
 					t.Fatal("New Workspace control background disappeared while browsing or unfocused")
 				}
 			}
-			for _, row := range []int{listTop + 1, listTop + 2} {
+			for _, row := range []int{shortListTop + 1, shortListTop + 2} {
 				if buf.Get(2, row).BG != s.tokens.Color(ui.ColorSelection) {
 					t.Fatal("the current workspace has no fill")
 				}
@@ -678,16 +679,16 @@ func TestCommandBackgroundSurvivesBrowsingBlurRefreshAndThemeChange(t *testing.T
 		assertIdleFill()
 		host.Focus(FilterID)
 		assertIdleFill()
-		host.Handle(tea.MouseMotionMsg{X: 2, Y: listTop})
+		host.Handle(tea.MouseMotionMsg{X: 2, Y: shortListTop})
 		paintFrame(host, testW, testH)
-		host.Handle(tea.MouseMotionMsg{X: testW - 1, Y: listTop})
+		host.Handle(tea.MouseMotionMsg{X: testW - 1, Y: shortListTop})
 		assertIdleFill()
 		s.SetItems(append([]ui.ListItem(nil), items...))
 		assertIdleFill()
 		s.RestoreViewState(ViewState{Selection: "current"})
 		assertIdleFill()
-		result := host.Handle(tea.MouseClickMsg{X: 2, Y: listTop, Button: tea.MouseLeft})
-		host.Handle(tea.MouseReleaseMsg{X: 2, Y: listTop, Button: tea.MouseLeft})
+		result := host.Handle(tea.MouseClickMsg{X: 2, Y: shortListTop, Button: tea.MouseLeft})
+		host.Handle(tea.MouseReleaseMsg{X: 2, Y: shortListTop, Button: tea.MouseLeft})
 		if result.Action == nil || result.Action.Payload.(ui.ListItem).ID != "new" {
 			t.Fatal("persistent control needs more than one click")
 		}
@@ -698,7 +699,7 @@ func TestSingleClickNavigationTargetsNameAndPathWithoutChangingPickerPolicy(t *t
 	items := []ui.ListItem{{ID: "new", Label: "New Workspace…", Command: true}, {ID: "other", Label: "crude", Subtitle: "/projects/crude"}}
 	s, host := newTestScreen(t, items)
 	s.SetActivateOnClick(true)
-	for _, row := range []int{listTop + 1, listTop + 2} {
+	for _, row := range []int{shortListTop + 1, shortListTop + 2} {
 		result := host.Handle(tea.MouseClickMsg{X: 2, Y: row, Button: tea.MouseLeft})
 		host.Handle(tea.MouseReleaseMsg{X: 2, Y: row, Button: tea.MouseLeft})
 		if result.Action == nil || result.Action.Payload.(ui.ListItem).ID != "other" {
@@ -706,7 +707,7 @@ func TestSingleClickNavigationTargetsNameAndPathWithoutChangingPickerPolicy(t *t
 		}
 	}
 	s.SetActivateOnClick(false)
-	result := host.Handle(tea.MouseClickMsg{X: 2, Y: listTop + 1, Button: tea.MouseLeft})
+	result := host.Handle(tea.MouseClickMsg{X: 2, Y: shortListTop + 1, Button: tea.MouseLeft})
 	if result.Action != nil {
 		t.Fatal("workspace navigation activation leaked into picker-style collections")
 	}
@@ -717,7 +718,7 @@ func TestSingleClickNavigationTargetsNameAndPathWithoutChangingPickerPolicy(t *t
 // as when an opened agent moves to Current agents. The second click must not
 // open the row that is now under the pointer.
 func TestSingleClickListIgnoresTheSecondClickOfADoubleClick(t *testing.T) {
-	items := []ui.ListItem{{ID: "new", Label: "New Agent", Command: true}, {ID: "newer", Label: "Andrew"}, {ID: "older", Label: "Carmen"}}
+	items := []ui.ListItem{{ID: "new", Label: "New Chat", Command: true}, {ID: "newer", Label: "Andrew"}, {ID: "older", Label: "Carmen"}}
 	s, host := newTestScreen(t, items)
 	s.SetActivateOnClick(true)
 	click := func(row int) *ui.Action {
@@ -725,16 +726,16 @@ func TestSingleClickListIgnoresTheSecondClickOfADoubleClick(t *testing.T) {
 		host.Handle(tea.MouseReleaseMsg{X: 2, Y: row, Button: tea.MouseLeft})
 		return result.Action
 	}
-	if action := click(listTop + 1); action == nil || action.Payload.(ui.ListItem).ID != "newer" {
+	if action := click(shortListTop + 1); action == nil || action.Payload.(ui.ListItem).ID != "newer" {
 		t.Fatal("one click did not open the agent")
 	}
 	// The opened agent leaves this list before the second click.
 	s.SetItems([]ui.ListItem{items[0], items[2]})
 	host.Layout()
-	if action := click(listTop + 1); action != nil {
+	if action := click(shortListTop + 1); action != nil {
 		t.Fatalf("the second click of a double click opened %+v", action.Payload)
 	}
-	if action := click(listTop + 1); action == nil || action.Payload.(ui.ListItem).ID != "older" {
+	if action := click(shortListTop + 1); action == nil || action.Payload.(ui.ListItem).ID != "older" {
 		t.Fatal("a later click did not open the row under the pointer")
 	}
 }
@@ -742,18 +743,23 @@ func TestSingleClickListIgnoresTheSecondClickOfADoubleClick(t *testing.T) {
 func TestLoadingUsesLauncherProgressRuleWithoutMovingItems(t *testing.T) {
 	items := []ui.ListItem{{ID: "new", Label: "New Workspace…", Command: true}, {ID: "current", Label: "ox", Subtitle: "/projects/ox", Active: true}}
 	s, host := newTestScreen(t, items)
+	const height = 18
+	host.Resize(testW, height)
 	paint := func(frame int) *surface.CellBuffer {
 		host.SetFrame(frame)
-		return paintFrame(host, testW, testH)
+		return paintFrame(host, testW, height)
 	}
 	before := paint(100)
 	listBounds, _ := host.ScreenRect(ListID)
+	if idle, ok := host.ScreenRect(ProgressID); ok && !idle.Empty() {
+		t.Fatal("progress row painted at rest")
+	}
+	s.SetLoading(true)
+	first := paint(100)
 	progressBounds, ok := host.ScreenRect(ProgressID)
 	if !ok || progressBounds.Y != 1 || progressBounds.H != 1 || progressBounds.W != s.list.Bounds().W {
 		t.Fatal("standard launcher progress rule is not directly below search")
 	}
-	s.SetLoading(true)
-	first := paint(100)
 	second := paint(1500)
 	animated := false
 	for x := 0; x < progressBounds.W; x++ {
@@ -766,7 +772,7 @@ func TestLoadingUsesLauncherProgressRuleWithoutMovingItems(t *testing.T) {
 	if !animated {
 		t.Fatal("standard progress rule did not animate on the Host clock")
 	}
-	for y := listBounds.Y; y < testH; y++ {
+	for y := listBounds.Y; y < height; y++ {
 		if rowText(first, y) != rowText(before, y) || rowText(second, y) != rowText(before, y) {
 			t.Fatal("loading inserted text or moved resource rows")
 		}
@@ -802,43 +808,43 @@ func TestResourceSubtitlesShareGeometryAndFollowTheme(t *testing.T) {
 		host.Focus(FilterID)
 		buf := paintFrame(host, testW, testH)
 		for row, text := range []string{"New resource", "First", "/src/first", "Second", "/src/second"} {
-			if !strings.Contains(rowText(buf, listTop+row), text) {
-				t.Fatalf("name/path row %d missing %q: %q", row, text, rowText(buf, listTop+row))
+			if !strings.Contains(rowText(buf, shortListTop+row), text) {
+				t.Fatalf("name/path row %d missing %q: %q", row, text, rowText(buf, shortListTop+row))
 			}
 		}
-		for _, row := range []int{listTop + 2, listTop + 4} {
-			if buf.Get(1, row).FG != s.tokens.Color(ui.ColorMuted) {
+		for _, row := range []int{shortListTop + 2, shortListTop + 4} {
+			if buf.Get(2, row).FG != s.tokens.Color(ui.ColorMuted) {
 				t.Fatal("path text does not follow the current theme's muted token")
 			}
 		}
 	}
 	for _, row := range []int{3, 4} { // Both lines are the same resource, no spacer.
-		item, ok := s.ItemAtLocalY(listTop + row)
+		item, ok := s.ItemAtLocalY(shortListTop + row)
 		if !ok || item.ID != "second" {
 			t.Fatal("path row is not part of its resource hit target")
 		}
 	}
-	host.Handle(tea.MouseMotionMsg{X: 2, Y: listTop + 4})
+	host.Handle(tea.MouseMotionMsg{X: 2, Y: shortListTop + 4})
 	buf := paintFrame(host, testW, testH)
 	for _, row := range []int{3, 4} {
-		if buf.Get(2, listTop+row).BG != s.tokens.TreeHoverBg() {
+		if buf.Get(2, shortListTop+row).BG != s.tokens.TreeHoverBg() {
 			t.Fatal("path hover does not cover the whole resource")
 		}
 	}
 	// A path click selects exactly its resource; the second click activates it.
-	first := host.Handle(tea.MouseClickMsg{X: 2, Y: listTop + 4, Button: tea.MouseLeft})
-	host.Handle(tea.MouseReleaseMsg{X: 2, Y: listTop + 4, Button: tea.MouseLeft})
+	first := host.Handle(tea.MouseClickMsg{X: 2, Y: shortListTop + 4, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: 2, Y: shortListTop + 4, Button: tea.MouseLeft})
 	if selected, _ := s.SelectedItem(); first.Action != nil || selected.ID != "second" {
 		t.Fatal("path click did not select the exact resource")
 	}
-	second := host.Handle(tea.MouseClickMsg{X: 2, Y: listTop + 4, Button: tea.MouseLeft})
-	host.Handle(tea.MouseReleaseMsg{X: 2, Y: listTop + 4, Button: tea.MouseLeft})
+	second := host.Handle(tea.MouseClickMsg{X: 2, Y: shortListTop + 4, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: 2, Y: shortListTop + 4, Button: tea.MouseLeft})
 	if second.Action == nil || second.Action.Payload.(ui.ListItem).ID != "second" {
 		t.Fatal("path double-click did not activate the exact resource")
 	}
 	// Search indexes the retained full path, not just the row's name or badge.
 	s.RestoreViewState(ViewState{Filter: "/src/second"})
-	if len(s.list.inner.Items()) != 1 || !strings.Contains(rowText(paintFrame(host, testW, testH), listTop+1), "/src/second") {
+	if len(s.list.inner.Items()) != 1 || !strings.Contains(rowText(paintFrame(host, testW, testH), shortListTop+1), "/src/second") {
 		t.Fatal("path search discarded the useful secondary line")
 	}
 }
@@ -857,15 +863,15 @@ func TestResourcePathScrollAndClippedViewportUseOneHeightIndex(t *testing.T) {
 	}
 	s.list.inner.Scroll().ScrollTo(2) // top row is the path of Project 00
 	buf = paintFrame(host, testW, testH)
-	if !strings.Contains(rowText(buf, listTop), "/src/project00") {
+	if !strings.Contains(rowText(buf, shortListTop), "/src/project00") {
 		t.Fatal("clipped path row snapped back to its offscreen selection")
 	}
-	if item, ok := s.ItemAtLocalY(listTop); !ok || item.ID != "0" {
+	if item, ok := s.ItemAtLocalY(shortListTop); !ok || item.ID != "0" {
 		t.Fatal("clipped path hit test disagrees with paint")
 	}
-	host.Handle(tea.MouseWheelMsg{X: 2, Y: listTop, Button: tea.MouseWheelDown})
+	host.Handle(tea.MouseWheelMsg{X: 2, Y: shortListTop, Button: tea.MouseWheelDown})
 	buf = paintFrame(host, testW, testH)
-	if s.list.inner.Scroll().Offset() != 5 || !strings.Contains(rowText(buf, listTop), "Project 02") {
+	if s.list.inner.Scroll().Offset() != 5 || !strings.Contains(rowText(buf, shortListTop), "Project 02") {
 		t.Fatal("wheel scrolling did not use terminal rows")
 	}
 }
@@ -907,14 +913,14 @@ func TestPanelHeaderSelectionSkipsHeadingsAndKeepsFoldTarget(t *testing.T) {
 		}
 		click(2, 1)
 		b := paint()
-		if !strings.Contains(rowText(b, 1), "[+] 3 selected") || len(s.MarkedItems()) != 3 || !strings.HasPrefix(rowText(b, listTop+2), " [x]") {
+		if !strings.Contains(rowText(b, 1), "[+] 3 selected") || len(s.MarkedItems()) != 3 || !strings.HasPrefix(rowText(b, listTop+2), "  [x]") {
 			t.Fatalf("select all missed offscreen rows or counted chrome:\n%s", strings.Join(paintedRows(b), "\n"))
 		}
 		fold := slices.Index([]rune(rowText(b, listTop+2)), ui.FirstRune(ui.AccordionChevron(s.tokens, false), '▾'))
 		if result := click(fold, listTop+2); result.Action == nil || result.Action.ID != ActionToggleFold || len(s.MarkedItems()) != 3 {
 			t.Fatalf("fold did not keep selection: %+v", result)
 		}
-		click(1, listTop+2)
+		click(2, listTop+2)
 		if !strings.Contains(rowText(paint(), 1), "[-] 2 selected") {
 			t.Fatal("checkbox changed the wrong row")
 		}
@@ -928,7 +934,7 @@ func TestPanelHeaderSelectionSkipsHeadingsAndKeepsFoldTarget(t *testing.T) {
 }
 
 func TestSidebarColumnsStayFixedAcrossRowActions(t *testing.T) {
-	for _, width := range []int{26, 54} {
+	for _, width := range []int{28, 54} {
 		items := []ui.ListItem{
 			{ID: "new", Icon: "+", Label: "New", Command: true},
 			{ID: "one", Label: "One", Icon: "+", Foldable: true, Folded: true, Detail: "now", Trailing: ui.RowBadges{"+3"}},
@@ -938,30 +944,30 @@ func TestSidebarColumnsStayFixedAcrossRowActions(t *testing.T) {
 		s.SetBadge("2")
 		h.SetViewportWidth(128)
 		s.EnableRowActions(true)
-		h.Resize(width, testH)
+		h.Resize(width, 16)
 		h.Layout()
 		h.Focus(ListID)
 		h.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
-		edge := width - 3 // divider and the row’s own padding
+		edge := width - 4 // divider and the row’s own padding
 		for _, marked := range []bool{false, true} {
 			if marked {
 				h.Handle(tea.KeyPressMsg{Code: tea.KeySpace})
 			}
 			h.Handle(tea.MouseMotionMsg{X: 7, Y: listTop + 2})
-			b := paintFrame(h, width, testH)
+			b := paintFrame(h, width, 16)
 			a, z := rowText(b, listTop+1), rowText(b, listTop+2)
-			nameX := 3
+			nameX := 4
 			if marked {
 				nameX += ui.CheckboxWidth(nil) + 1
-				if !strings.HasPrefix(a, " [x]") || !strings.HasPrefix(z, " [ ]") || !strings.HasPrefix(rowText(b, 1), " [-] 1 selected") {
+				if !strings.HasPrefix(a, "  [x]") || !strings.HasPrefix(z, "  [ ]") || !strings.HasPrefix(rowText(b, 1), "  [-] 1 selected") {
 					t.Fatalf("missing row checks or selection count: %s", strings.Join(paintedRows(b), "\n"))
 				}
 			}
-			if strings.Contains(a+z, "…") || b.Get(nameX, listTop+1).Char != 'O' || b.Get(nameX, listTop+2).Char != 'T' || b.Get(edge, 0).Char != '2' || b.Get(edge, listTop+1).Char != 'w' || b.Get(edge, listTop+2).Char != 'w' {
+			if strings.Contains(a+z, "…") || b.Get(nameX, listTop+1).Char != 'O' || b.Get(nameX, listTop+2).Char != 'T' || strings.Contains(rowText(b, 0), "2") || b.Get(edge, listTop+1).Char != 'w' || b.Get(edge, listTop+2).Char != 'w' {
 				t.Fatalf("width %d marked %v: header, names or ages misaligned:\n%s", width, marked, strings.Join(paintedRows(b), "\n"))
 			}
 			for _, y := range []int{listTop, listTop + 1, listTop + 2, listTop + 3} {
-				if !b.Get(0, y).BG.Equal(b.Get(edge+1, y).BG) {
+				if !b.Get(1, y).BG.Equal(b.Get(edge+1, y).BG) || !b.Get(0, y).BG.Equal(s.tokens.Color(ui.ColorBg)) {
 					t.Fatalf("uneven row fill %d: %s", y, rowText(b, y))
 				}
 			}
@@ -981,18 +987,18 @@ func TestALongTitleKeepsItsAge(t *testing.T) {
 	_, h := newTestScreen(t, []ui.ListItem{
 		{ID: "one", Label: "Name", LabelSuffix: "Add a retry to the upload client", Prose: true, Icon: "+", Detail: "12m"},
 		{ID: "two", Label: "Write a table test for the parser of dates", Prose: true, Icon: "+", Detail: "45m"},
-		{ID: "three", Label: strings.Repeat("n", 34), Prose: true, Icon: "+", Detail: "50m"},
+		{ID: "three", Label: strings.Repeat("n", 32), Prose: true, Icon: "+", Detail: "50m"},
 	})
 	h.Resize(40, testH)
 	h.Layout()
 	b := paintFrame(h, 40, testH)
-	one, two, three := rowText(b, listTop), rowText(b, listTop+1), rowText(b, listTop+2)
+	one, two, three := rowText(b, shortListTop), rowText(b, shortListTop+1), rowText(b, shortListTop+2)
 	first, _, shown := strings.Cut(one, "12m")
 	second, _, _ := strings.Cut(two, "45m")
 	if !shown || rendering.VisibleWidth(first) != rendering.VisibleWidth(second) {
 		t.Errorf("the ages have no column:\n%s\n%s", one, two)
 	}
-	if !strings.Contains(three, strings.Repeat("n", 34)) {
+	if !strings.Contains(three, strings.Repeat("n", 32)) {
 		t.Errorf("the age cuts a name: %s", three)
 	}
 }
@@ -1016,7 +1022,7 @@ func TestCompactRowDetailKeepsAGapBeforeTheMenuMark(t *testing.T) {
 			h.Handle(tea.KeyPressMsg{Code: tea.KeyDown})
 		}
 		b := paintFrame(h, 40, testH)
-		one, two := []rune(rowText(b, listTop)), []rune(rowText(b, listTop+1))
+		one, two := []rune(rowText(b, shortListTop)), []rune(rowText(b, shortListTop+1))
 		cursor, other := one, two
 		if down {
 			cursor, other = two, one
@@ -1055,7 +1061,7 @@ func TestTouchNavigatorGivesBothLinesToTheSameItem(t *testing.T) {
 	}
 }
 
-func TestIconFontDisclosuresAcrossTreeListAndAccordion(t *testing.T) {
+func TestIconFontDisclosuresAcrossTreeAndList(t *testing.T) {
 	th := theme.DefaultDark()
 	th.Tree.Config.UseNerdFont = new(true)
 	tokens := ui.NewTokenSet(th)
@@ -1066,10 +1072,7 @@ func TestIconFontDisclosuresAcrossTreeListAndAccordion(t *testing.T) {
 		treeHost.Resize(testW, testH)
 		mark := paintFrame(treeHost, testW, testH).Get(0, 0).Char
 		list := New(th)
-		list.SetSections([]Section{
-			{ID: "agents", Title: "Agents", Expanded: true, Items: []ui.ListItem{{ID: "root", Label: "Root", Foldable: true, Folded: !open}}},
-			{ID: "past", Title: "Past", Expanded: open, Items: []ui.ListItem{{ID: "one", Label: "One"}}},
-		})
+		list.SetItems([]ui.ListItem{{ID: "group", Header: true, Label: "Past"}, {ID: "root", Label: "Root", Foldable: true, Folded: !open}})
 		host := ui.NewHost(th, list)
 		host.Resize(testW, testH)
 		buf := paintFrame(host, testW, testH)
@@ -1087,8 +1090,28 @@ func TestIconFontDisclosuresAcrossTreeListAndAccordion(t *testing.T) {
 		if open {
 			treeWant, accordionWant = "\ueab4", "\ueab7"
 		}
-		if string(mark) != treeWant || ui.DisclosureGlyph(tokens, open) != treeWant || !strings.Contains(fold, accordionWant) || !strings.Contains(header, accordionWant) {
+		if string(mark) != treeWant || ui.DisclosureGlyph(tokens, open) != treeWant || !strings.Contains(fold, accordionWant) || header == "" || strings.Contains(header, accordionWant) {
 			t.Errorf("open=%v tree=%q row=%q section=%q", open, mark, fold, header)
+		}
+	}
+}
+
+func paintedRows(b *surface.CellBuffer) []string {
+	rows := make([]string, b.Height())
+	for y := range rows {
+		rows[y] = rowText(b, y)
+	}
+	return rows
+}
+
+func TestShortSidebarRefreshDoesNotMoveRows(t *testing.T) {
+	s, h := newTestScreen(t, gitItems(5))
+	before := paintedRows(paintFrame(h, testW, testH))
+	for _, busy := range []bool{true, false} {
+		s.SetLoading(busy)
+		after := paintedRows(paintFrame(h, testW, testH))
+		if !slices.Equal(before[1:], after[1:]) {
+			t.Fatalf("loading=%t moved rows: %v / %v", busy, before, after)
 		}
 	}
 }

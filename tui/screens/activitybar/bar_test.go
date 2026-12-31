@@ -94,7 +94,7 @@ func TestConnectionsGlobeIsFourthAndStaysBesideWorkspaces(t *testing.T) {
 			host := mountRail(s, Width, height)
 			buf := surface.NewCellBuffer(Width, height)
 			host.Paint(buf)
-			if got := buf.Get(iconCol, 3*RowStride).Char; got != []rune(ViewRemotes.Icon(s.nerdFont))[0] {
+			if got := buf.Get(iconCol, 3*RowStride).Char; got != []rune(ViewRemotes.Icon(s.tokens))[0] {
 				t.Fatalf("height=%d fourth icon=%q, want Connections", height, got)
 			}
 			for dy := range RowStride {
@@ -130,9 +130,9 @@ func TestEntriesHaveOneShape(t *testing.T) {
 		buf := surface.NewCellBuffer(Width, height)
 		host.Paint(buf)
 		behind := s.tokens.Color(ui.ColorBg)
-		want := map[int]rune{height - 1: []rune(ViewSettings.Icon(nerd))[0], height - 1 - RowStride: []rune(s.tokens.Glyphs().Errand)[0]}
+		want := map[int]rune{height - 1: []rune(ViewSettings.Icon(s.tokens))[0], height - 1 - RowStride: []rune(s.tokens.Glyphs().Errand)[0]}
 		for i, v := range views {
-			want[i*RowStride] = []rune(v.Icon(nerd))[0]
+			want[i*RowStride] = []rune(v.Icon(s.tokens))[0]
 		}
 		for y := range height {
 			for x := range Width {
@@ -201,10 +201,15 @@ func TestHoverPaintsOnlyWhileHostHoversRail(t *testing.T) {
 	}
 }
 
-func TestAgentsIconIsRobotNotCogs(t *testing.T) {
-	// nf-md-robot, not the Android logo or the cogs this rail used to carry.
-	if got := ViewAgents.Icon(true); got != "\U000f06a9" {
-		t.Fatalf("nerd-font agents icon=%q want nf-md-robot", got)
+func TestChatsUsesTheChatIconNotTheAgentIcon(t *testing.T) {
+	for _, crude := range []bool{false, true} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont = new(true)
+		th.Tree.Config.UseCrudeFont = &crude
+		tokens := ui.NewTokenSet(th)
+		if got := ViewAgents.Icon(tokens); got != tokens.ChatIcon().Nerd || got == ui.AgentIcon.Nerd || got == "" {
+			t.Fatalf("Crude font=%v: chat icon %q", crude, got)
+		}
 	}
 }
 
@@ -239,7 +244,7 @@ func TestSettingsGearPaintsAtBottom(t *testing.T) {
 	host.Paint(buf)
 
 	y := h - 1
-	want := []rune(SettingsIcon(s.nerdFont))[0]
+	want := []rune(SettingsIcon(s.tokens.NerdFont()))[0]
 	if got := buf.Get(iconCol, y).Char; got != want {
 		t.Fatalf("settings glyph at row %d = %q want %q", y, got, want)
 	}
@@ -299,9 +304,9 @@ func TestRailSwitchesWithTheHostFont(t *testing.T) {
 			if v == ViewSettings {
 				y = 19
 			}
-			want := rune("FAWRS"[i])
+			want := rune("FCWRS"[i])
 			if nerd {
-				want = []rune(v.Icon(true))[0]
+				want = []rune(v.Icon(s.tokens))[0]
 				if v == ViewSettings {
 					want = '\uf013' // filled nf-fa-gear, like the folder and briefcase
 				}

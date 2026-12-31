@@ -381,6 +381,9 @@ func (op *SessionLifecycleOperation) run(ctx context.Context) (result SessionLif
 		if source, ok, err := sessiondb.LoadImported(context.Background(), backend.DB()); err == nil && ok {
 			// The session holds a session of another agent: the session list
 			// marks it and finds it by that agent's name.
+			if _, err := op.database.RecordProgramTitle(ctx, owner.SessionID, source.Title); err != nil {
+				result.registryErr = errors.Join(result.registryErr, err)
+			}
 			if err := op.database.SetSetting(importedFromPrefix+owner.SessionID, source.SourceName); err != nil {
 				result.registryErr = errors.Join(result.registryErr, fmt.Errorf("record the source of an imported session: %w", err))
 			}

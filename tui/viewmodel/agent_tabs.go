@@ -658,17 +658,21 @@ func (m *App) tabStatus(tab window.Tab) ui.TabStatus {
 	if id == "" {
 		return ui.TabStatus{}
 	}
-	status := m.liveAgentState(m.ws.AgentMgr().Node(id)).tabStatus()
-	if status.NerdIcon == ui.AgentIcon.Nerd {
-		// An agent of an account with a logo shows it. A state sign stays.
-		status.NerdIcon = firstNonempty(m.agentLogo(id), status.NerdIcon)
+	node := m.ws.AgentMgr().Node(id)
+	icon := ""
+	if node != nil && m.rootHost.Tokens().NerdFont() {
+		icon = m.chatIcon(node)
+	}
+	status := m.liveAgentState(node).tabStatus(icon)
+	if kind := m.chatKindIcon(id); icon != "" && kind.Nerd != "" {
+		status.Mark, status.MarkColor = kind.Nerd, agentQuietTone
 	}
 	return status
 }
 
 // agentTabStatus is the tab decoration of one phase, shared with prompt tabs.
 func agentTabStatus(phase statuscenter.AgentPhase) ui.TabStatus {
-	return stateOfAgentPhase(statuscenter.AgentStatusSnapshot{Phase: phase}).tabStatus()
+	return stateOfAgentPhase(statuscenter.AgentStatusSnapshot{Phase: phase}).tabStatus("")
 }
 
 // The old root can disappear from the replica before the clear receipt.

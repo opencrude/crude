@@ -19,8 +19,8 @@ func TestAgentTabViewsNeverExposeRawIDAsDisplayTitle(t *testing.T) {
 	if len(views) != 1 {
 		t.Fatalf("expected 1 view, got %d", len(views))
 	}
-	if views[0].DisplayTitle != "Main Agent" {
-		t.Fatalf("DisplayTitle=%q want Main Agent", views[0].DisplayTitle)
+	if views[0].DisplayTitle != newChatTitle {
+		t.Fatalf("DisplayTitle=%q want %q", views[0].DisplayTitle, newChatTitle)
 	}
 	if views[0].ID != "2026_orch_1" {
 		t.Fatalf("ID should remain internal key, got %q", views[0].ID)

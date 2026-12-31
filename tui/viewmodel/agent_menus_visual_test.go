@@ -106,9 +106,9 @@ func (m *agentMenusVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyF2:
 		return m, tabMenu()
 	case tea.KeyF3:
-		return m, openRow("New agent with")
+		return m, openRow("New chat with")
 	case tea.KeyF4:
-		return m, openRow("Restore agent")
+		return m, openRow("Open a chat")
 	case tea.KeyF5:
 		m.App.closeContextMenu()
 		if tab := m.App.Win.TabByTitle(m.App.agentTabTitle(m.agent)); tab != nil {

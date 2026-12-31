@@ -94,7 +94,7 @@ func TestTooltipSaysTheAccountAndItsPlan(t *testing.T) {
 	s, host := mountRail(t, true, 20, fourAgents...)
 	host.Handle(tea.MouseMotionMsg{X: 1, Y: 0})
 	host.Paint(surface.NewCellBuffer(Width, 20))
-	if text, _, ok := s.buttons[0].Tooltip(); !ok || text != "New agent · Work · 5 hours 40%" {
+	if text, _, ok := s.buttons[0].Tooltip(); !ok || text != "New chat · Work · 5 hours 40%" {
 		t.Fatalf("the tooltip is %q, %v", text, ok)
 	}
 }

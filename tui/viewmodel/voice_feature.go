@@ -362,7 +362,7 @@ func (m *App) toggleVoiceTalk() tea.Cmd {
 	}
 	agentID := m.activeAgentTabID()
 	if agentID == "" {
-		m.Feedback.NotifyInfo("Open an agent first. Talk with Agent speaks to the agent of the active tab.")
+		m.Feedback.NotifyInfo("Open a chat first. Talk with Agent speaks to the agent of the active tab.")
 		return nil
 	}
 	return m.startVoice(voicelink.ActivityConverse, agentID, voicelink.Start{})

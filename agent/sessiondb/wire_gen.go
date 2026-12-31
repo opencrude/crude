@@ -317,8 +317,8 @@ func (z *SavedSubagent) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *SessionMeta) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 25
-	o = append(o, 0xdc, 0x0, 0x19)
+	// array header, size 27
+	o = append(o, 0xdc, 0x0, 0x1b)
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, z.ProjectPath)
 	o = msgp.AppendString(o, z.ProjectName)
@@ -366,6 +366,8 @@ func (z *SessionMeta) MarshalMsg(b []byte) (o []byte, err error) {
 	}
 	o = msgp.AppendInt(o, z.Depth)
 	o = msgp.AppendInt64(o, z.LastUsedAt)
+	o = msgp.AppendBool(o, z.NameChosen)
+	o = msgp.AppendBool(o, z.Pinned)
 	o = msgp.AppendString(o, z.HistoryTitle)
 	o = msgp.AppendString(o, z.HistorySummary)
 	o = msgp.AppendString(o, z.HistoryOutcome)
@@ -398,8 +400,8 @@ func (z *SessionMeta) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 25 {
-		err = msgp.ArrayError{Wanted: 25, Got: zb0001}
+	if zb0001 != 27 {
+		err = msgp.ArrayError{Wanted: 27, Got: zb0001}
 		return
 	}
 	z.ID, bts, err = msgp.ReadStringBytes(bts)
@@ -497,6 +499,16 @@ func (z *SessionMeta) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "LastUsedAt")
 		return
 	}
+	z.NameChosen, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "NameChosen")
+		return
+	}
+	z.Pinned, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Pinned")
+		return
+	}
 	z.HistoryTitle, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "HistoryTitle")
@@ -555,7 +567,7 @@ func (z *SessionMeta) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *SessionMeta) Msgsize() (s int) {
-	s = 3 + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.ProjectPath) + msgp.StringPrefixSize + len(z.ProjectName) + msgp.StringPrefixSize + len(z.Model) + msgp.StringPrefixSize + len(z.Provider) + msgp.StringPrefixSize + len(z.AccountID) + msgp.Int64Size + (*NullInt64)(&z.ClosedAt).Msgsize() + msgp.IntSize + msgp.IntSize + msgp.IntSize + (*NullString)(&z.FirstPrompt).Msgsize() + (*NullString)(&z.LastPrompt).Msgsize() + (*NullString)(&z.Summary).Msgsize() + (*NullString)(&z.ParentSessionID).Msgsize() + (*NullString)(&z.AgentCategory).Msgsize() + (*NullString)(&z.AgentName).Msgsize() + msgp.IntSize + msgp.Int64Size + msgp.StringPrefixSize + len(z.HistoryTitle) + msgp.StringPrefixSize + len(z.HistorySummary) + msgp.StringPrefixSize + len(z.HistoryOutcome) + msgp.ArrayHeaderSize
+	s = 3 + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.ProjectPath) + msgp.StringPrefixSize + len(z.ProjectName) + msgp.StringPrefixSize + len(z.Model) + msgp.StringPrefixSize + len(z.Provider) + msgp.StringPrefixSize + len(z.AccountID) + msgp.Int64Size + (*NullInt64)(&z.ClosedAt).Msgsize() + msgp.IntSize + msgp.IntSize + msgp.IntSize + (*NullString)(&z.FirstPrompt).Msgsize() + (*NullString)(&z.LastPrompt).Msgsize() + (*NullString)(&z.Summary).Msgsize() + (*NullString)(&z.ParentSessionID).Msgsize() + (*NullString)(&z.AgentCategory).Msgsize() + (*NullString)(&z.AgentName).Msgsize() + msgp.IntSize + msgp.Int64Size + msgp.BoolSize + msgp.BoolSize + msgp.StringPrefixSize + len(z.HistoryTitle) + msgp.StringPrefixSize + len(z.HistorySummary) + msgp.StringPrefixSize + len(z.HistoryOutcome) + msgp.ArrayHeaderSize
 	for za0001 := range z.HistoryChildren {
 		s += z.HistoryChildren[za0001].Msgsize()
 	}

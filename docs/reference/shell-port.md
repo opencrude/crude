@@ -44,6 +44,7 @@ Unavailable document and terminal samples are not empty inventories.
 | `history_safety.go` | `HistorySafety` | Native review-safety administration with bounded traversal, original evidence, exact human consent and original core receipt observation |
 | `git.go` | `SourceControl`, `GitService` | Git reads and mutations |
 | `history.go` | `History`, `LocalHistoryStore`, `LocalHistoryService` | Local History |
+| `history_import.go` | `HistoryIndex`, `HistoryPickup`, `HistoryContinuation` | [Sessions of other agents](acp.md#history-import): indexed metadata, versioned open and save, and continuation of a saved chat |
 | `memory.go` | `Memory`, `MemoryStore` | memory browse and curation |
 | `capabilities.go` | `Capabilities` | skills / MCP / acquisition |
 | `code_tools.go` | optional `CodeTools` | shared code-tool inventory and native previewed removal |
@@ -153,6 +154,7 @@ Agents is the agent inventory, turn control and blocking-prompt surface.
 | Member | Sites | TUI | RPC-able as-is | coreprotocol |
 |--------|------:|-----|----------------|--------------|
 | `AgentMgr` | 87 | reads | no: live mutable state holder (replica type; clients own a local copy) | workspace topic (replica: coreclient.WorkspaceView.AgentMgr) |
+| `SessionPinner.PinSession` | session registry | mutates | yes | `session.pin` writes an explicit pin and publishes the committed registry to all attached shells |
 | `AgentRenamer.RenameAgent` | agent menus | mutates | yes | `agent.rename` checks the previous name and publishes agent, registry and Board changes |
 | `PaneMgr` | 5 | reads | no: replica state holder | replica (coreclient.WorkspaceView.PaneMgr); pane state is shell-local derived data |
 | `AdvanceAgentState` | 1 | mutates | no: returns AgentReduction effects consumed locally | none; runs on the core owner loop (replica receives workspace topic) |
@@ -852,7 +854,7 @@ selected-core port, gated by authenticated immutable LocalHost provenance; it
 cannot be granted by naming a connection Local. Per-form and backend generations
 fence asynchronous results.
 
-The public shell attaches through `ConnectCore` or the Remotes manager. A remote
+The public shell attaches through `ConnectCore` or the Remote manager. A remote
 core is reached only over its paired HTTPS link; there is no SSH carrier or
 command-line remote flag. Native-platform, distinct-host and full-process acceptance
 require separate evidence; see the [protocol reference](core-client-protocol.md).

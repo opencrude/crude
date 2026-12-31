@@ -27,8 +27,8 @@ paints them only when it knows that the terminal uses this font
   drop of Crude, from the drawings in scripts/agent_logos. Each one is two
   cells wide.
 - the controls: scrollbar thumbs with round ends, a horizontal track in the
-  middle of the thumb, the line of a meter, and the gap between two panels.
-  Unicode has no character for them.
+  middle of the thumb, the line of a meter, the gap between two panels, and the
+  corners of a filled row. Unicode has no character for them.
 
 Usage:
     uv run scripts/build_rtl_font.py [--source dejavu.zip] [--vazir-source vazir.zip]
@@ -68,7 +68,7 @@ VAZIR_DIR = "vazir-code-font-1.1.2/"
 VAZIR_FACE = "dist/Without-Latin/Vazir-Code-Hack-WOL.ttf"
 DESCRIPTION = "Build Crude RTL, the right-to-left fallback font of Crude's terminal window."
 FAMILY = "Crude RTL"
-REVISION = 7.00
+REVISION = 8.00
 VERSION = f"Version {REVISION:.2f}"
 
 # Right-to-left scripts the font carries.
@@ -112,7 +112,7 @@ LOGOS = (
     "claude", "openai", "codex", "gemini", "antigravity", "kimi", "opencode", "cursor",
     "githubcopilot", "goose", "amp", "qwen", "cline", "junie", "kilocode", "kiro",
     "devin", "mistral", "auggie", "factory-droid", "openrouter", "anthropic", "deepseek",
-    "ollama", "xai", "minimax", "groq", "zai", "alibaba", "crude", "crude-half",
+    "ollama", "xai", "minimax", "groq", "zai", "alibaba", "crude", "crude-half", "chat",
 )
 LOGO_SIZE = 0.98  # the longest side in em, a little less than its two cells
 # The icons of Nerd Fonts start at the edge of their cell and reach over the next
@@ -137,6 +137,14 @@ BAR_REACH = 0.68
 METER_Y, METER_WIDTH, METER_HALF = 0.84, 0.10, 0.44
 # Half the height of the gap, and the round corners of the panels.
 GAP_HALF, GAP_CORNER = 0.2, 0.42
+
+# The corners of a filled row. Code point = CORNER_BASE + side * 3 + part: side 0
+# is the left end of the fill and 1 the right one, and the parts are both corners,
+# the top one and the bottom one. A glyph has the color around the fill and cuts a
+# small round corner out of it. The edges are those of a row of JetBrains Mono.
+CORNER_BASE = BAR_BASE + 22
+CORNER = 0.25
+ROW_TOP, ROW_BOTTOM = 1.02, -0.30
 
 
 def within(code, ranges):
@@ -365,6 +373,33 @@ def scrollbars(em):
     return symbols
 
 
+def corners(em):
+    """What the round corners of a filled row leave out, by code point."""
+    symbols, bend = {}, 0.5523 * CORNER
+    for side in range(2):
+        edge, inward = side * GRID, 1 - 2 * side
+        for part, name in enumerate(("both", "top", "bottom")):
+            path = pathops.Path()
+            for row, away in ((ROW_TOP, 1), (ROW_BOTTOM, -1)):
+                if name == ("top" if away < 0 else "bottom"):
+                    continue
+                points = [
+                    (edge - inward * OVERLAP / 2, row + away * OVERLAP),
+                    (edge + inward * CORNER, row + away * OVERLAP),
+                    (edge + inward * CORNER, row),
+                ]
+                path.moveTo(*[value * em for value in points[0]])
+                for point in points[1:]:
+                    path.lineTo(*[value * em for value in point])
+                path.cubicTo(*[value * em for value in (
+                    edge + inward * (CORNER - bend), row, edge, row - away * (CORNER - bend), edge, row - away * CORNER)])
+                path.lineTo((edge - inward * OVERLAP / 2) * em, (row - away * CORNER) * em)
+                path.close()
+            path.simplify(clockwise=True)
+            symbols[CORNER_BASE + side * 3 + part] = f"corner.{'left' if side == 0 else 'right'}.{name}", path
+    return symbols
+
+
 def panel_gap(em, start, end):
     """The gap between two panels in one cell. At a round side it widens around
     the corner of the panel above and of the one below."""
@@ -489,7 +524,7 @@ def build(archive, vazir, style):
         set_glyph(mono, code, target, glyph, cell)
     mono.setGlyphOrder(order)
     em = getattr(mono["head"], "unitsPerEm")
-    symbols = logos(em) | scrollbars(em)
+    symbols = logos(em) | scrollbars(em) | corners(em)
     add_symbols(mono, cell, symbols)
 
     names = mono["name"]

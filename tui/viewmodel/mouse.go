@@ -141,14 +141,16 @@ func (m *App) applyHostPointerActions(res ui.EventResult) tea.Cmd {
 	return m.handleHostAction(res.Action)
 }
 
+// minSidebarWidth holds an icon and a word that a person can still read. The key
+// of the sidebar hides it.
+const minSidebarWidth = 20
+
 func (m *App) setSidebarWidth(w int) {
 	if m.Tree == nil {
 		return
 	}
-	if w < 12 {
-		w = 12
-	}
-	maxW := max(m.width/2, 12)
+	w = max(w, minSidebarWidth)
+	maxW := max(m.width/2, minSidebarWidth)
 	if w > maxW {
 		w = maxW
 	}

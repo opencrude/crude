@@ -35,15 +35,15 @@ func TestCheckedTreeRowsKeepThemeFillAwayFromCursor(t *testing.T) {
 		host.Focus(FilterID)
 		host.Handle(tea.MouseMotionMsg{X: 9, Y: 2})
 		buf := paintHost(t, host, 40, 10)
-		if !strings.HasPrefix(PlainRow(buf, 0, 40), " [+] 2 selected") {
-			t.Fatal(PlainRow(buf, 0, 40))
+		if !strings.HasPrefix(PlainRow(buf, 1, 40), "  [+] 2 selected") {
+			t.Fatal(PlainRow(buf, 1, 40))
 		}
 		for _, name := range []string{"pkg", "main.go"} {
 			y := findRowContaining(t, buf, name)
-			if !strings.HasPrefix(PlainRow(buf, y, 40), " [x]") {
+			if !strings.HasPrefix(PlainRow(buf, y, 40), "  [x]") {
 				t.Fatal(PlainRow(buf, y, 40))
 			}
-			for x := 1; x < 39; x++ {
+			for x := 1; x < 38; x++ {
 				if got := buf.Get(x, y).BG; !got.Equal(screen.tokens.Color(ui.ColorSelection)) {
 					t.Fatalf("%s: selection fill missing at column %d: %v", name, x, got)
 				}
@@ -52,7 +52,7 @@ func TestCheckedTreeRowsKeepThemeFillAwayFromCursor(t *testing.T) {
 		host.Focus(TreeID)
 		host.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
 		buf = paintHost(t, host, 40, 10)
-		if strings.Contains(PlainRow(buf, 0, 40), "selected") || strings.Contains(PlainRow(buf, 1, 40), "[x]") {
+		if strings.Contains(PlainRow(buf, 1, 40), "selected") || strings.Contains(PlainRow(buf, 2, 40), "[x]") {
 			t.Fatal("Esc left the tree in selection mode")
 		}
 	}
@@ -74,10 +74,8 @@ func TestAsyncSearchFilterArrowKeysNavigateProjection(t *testing.T) {
 	host.Layout()
 	host.Focus(FilterID)
 	buf := paintHost(t, host, 40, 10)
-	if findRowContaining(t, buf, "main.go") != 1 || findRowContaining(t, buf, "pkg") != 2 || findRowContaining(t, buf, "util.go") != 3 ||
-		strings.Index(PlainRow(buf, 3, 40), "└") <= strings.Index(PlainRow(buf, 2, 40), "└") {
-		t.Fatalf("expected a shallow hit, then an expanded folder and its indented child:\n%s\n%s\n%s",
-			PlainRow(buf, 1, 40), PlainRow(buf, 2, 40), PlainRow(buf, 3, 40))
+	if findRowContaining(t, buf, "main.go") != 2 || findRowContaining(t, buf, "pkg") != 3 || findRowContaining(t, buf, "util.go") != 4 || strings.Index(PlainRow(buf, 4, 40), "╰") <= strings.Index(PlainRow(buf, 3, 40), "╰") {
+		t.Errorf("shallow hit, expanded folder and indented child: %q %q %q", PlainRow(buf, 2, 40), PlainRow(buf, 3, 40), PlainRow(buf, 4, 40))
 	}
 	for _, step := range []struct {
 		key   rune
@@ -276,13 +274,13 @@ func TestSearchKeepsMagnifierInsideFieldBeforeFileMarks(t *testing.T) {
 	for _, w := range []int{40, 26} {
 		buf := screen.PaintTestBuffer(w, 10)
 		field := screen.filter.Bounds()
-		end := field.X + field.W
+		end := field.X + 2
 		if buf.Get(end-2, 0).Char != '\uf002' || buf.Get(end-1, 0).Char != ' ' ||
 			buf.Get(end-1, 0).BG != buf.Get(field.X, 0).BG {
 			t.Errorf("width %d: magnifier needs a blank cell inside %v: %q", w, field, PlainRow(buf, 0, w))
 		}
-		if row := PlainRow(buf, 0, w); !strings.Contains(row, "22\uf129") || strings.Contains(row, "M 22") {
-			t.Errorf("width %d: the header has only the count: %q", w, row)
+		if row := PlainRow(buf, 0, w); strings.Contains(row, "22\uf129") || strings.Contains(row, "M 22") {
+			t.Errorf("width %d: search must not contain file marks: %q", w, row)
 		}
 		if row := PlainRow(buf, findRowContaining(t, buf, "main.go"), w); !strings.Contains(row, "M 22\uf129") {
 			t.Errorf("width %d: missing Git and information count: %q", w, row)

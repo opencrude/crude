@@ -15,9 +15,6 @@ const SortID ui.ComponentID = "filepicker/sort"
 
 const actionSort = "filepicker.sort"
 
-// SortMenuMsg asks the host to open the sort menu below the sort control.
-type SortMenuMsg struct{ Screen *Screen }
-
 // SortChangedMsg reports an order the user chose, so the host can remember
 // it for the next file window.
 type SortChangedMsg struct {

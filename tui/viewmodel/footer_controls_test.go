@@ -172,7 +172,7 @@ func TestFooterColorsFollowAttentionInsteadOfPermanentAlarms(t *testing.T) {
 
 func TestBoardAndMemoryLiveInsideWorkspace(t *testing.T) {
 	app := newFullTestApp(t)
-	for _, item := range app.agentSidebarItems() {
+	for _, item := range app.chatRows(&app.agents.chats, false) {
 		if item.ID == "board.open" || item.Label == "Board" {
 			t.Fatalf("Board remained in Agents sidebar: %#v", item)
 		}

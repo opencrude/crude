@@ -1008,6 +1008,10 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		return s.commitRootCompaction(o.ID, compactionRevision, commit, &checkpointEpoch)
 	}
 	ag.BindProgramCompactor = func(c turnloop.ProgramCompactor) { o.programCompact.Store(&c) }
+	if sender != nil && turnProvider.IsExternalAgent() {
+		id := o.ID
+		ag.ReportSessionTitle = func(title string) { sender.SendAgentEventWithID("agent_session_title", title, id) }
+	}
 	if initialRecovery != nil && !ag.Provider.IsExternalAgent() {
 		if !recoverStep(turnloop.RecoveryFailureStorage, func() error {
 			restored, err := resumeCompactionNote(ctx, s.db, s.sessionID, initialRecovery.ID)

@@ -30,7 +30,7 @@ mark:
   session, and switches back to any other model the same way.
 - **Record.** The session shows in Crude's windows, keeps its history and its
   transcript, and continues when the app connects again.
-- **Mark.** Tabs, the agent list, the agent header and the phone bar show the
+- **Mark.** Tabs, the Chats list, the agent header and the phone bar show the
   MCP mark (a plug, or `MCP ·` without Nerd Fonts) beside the agent, as they
   show the Incognito mark.
 

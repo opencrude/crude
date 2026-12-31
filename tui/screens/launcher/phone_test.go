@@ -78,7 +78,7 @@ func TestPhoneCardsOpenTheNextStep(t *testing.T) {
 	}
 	s.SetChats([]ui.ListItem{{ID: "session:1", Label: "Yusuf", LabelSuffix: "Wire the handlers", Detail: "2h"}})
 	text := repaint(h, buf)
-	for _, want := range []string{"New agent", "Continue Yusuf", "Wire the handlers", "2h", "New workspace"} {
+	for _, want := range []string{"New chat", "Continue Yusuf", "Wire the handlers", "2h", "New workspace"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("no %q:\n%s", want, text)
 		}

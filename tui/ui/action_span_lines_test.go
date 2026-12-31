@@ -22,7 +22,7 @@ func TestPillsWithoutColorsHaveNoLooseEnds(t *testing.T) {
 		spans.End()
 		buf := surface.NewCellBuffer(10, 1)
 		spans.Children()[0].Paint(buf, 0, 0, PaintContext{})
-		if got := buf.Get(0, 0).Char == roundLeft; got != test.round {
+		if got := buf.Get(0, 0).Char == dropLeft; got != test.round {
 			t.Errorf("lines %t, open %t: round end %t", test.lines, test.active, got)
 		}
 	}

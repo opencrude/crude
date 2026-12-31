@@ -24,7 +24,8 @@ func TestSharedIconCatalog(t *testing.T) {
 		want     string
 		commands []ActionID
 	}{
-		{AgentIcon, "\U000f06a9", []ActionID{"agent.newSession"}},
+		{AgentIcon, "\U000f06a9", nil},
+		{AddIcon, AddIcon.Nerd, []ActionID{"agent.newSession"}},
 		{PersonIcon, "\uf007", []ActionID{"agent.newWith", "settings.accounts"}},
 		{HistoryIcon, "\uf1da", []ActionID{"agents.previous", "agent.restore", "prompt.history", "history.open"}},
 		{SkillsIcon, "\uf0d0", []ActionID{"settings.skills", "capabilities.pick"}},
@@ -49,7 +50,7 @@ func TestSharedIconCatalog(t *testing.T) {
 		{UsageIcon, "\uf200", []ActionID{"workspace.cost"}},
 		{ReasoningIcon, "\U000f09d1", nil},
 		{CheckCircleIcon, "\uf058", nil},
-		{MessagesIcon, "\uf086", nil},
+		{MessagesIcon, "\U000f0369", nil},
 		{ErrandIcon, theme.WithFontGlyphs(theme.DefaultGlyphs(), true).Errand, []ActionID{"ai.suggest"}},
 	} {
 		if entry.icon.Nerd != entry.want {

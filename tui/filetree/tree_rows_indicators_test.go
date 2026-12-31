@@ -122,6 +122,8 @@ func allIndicatorNode(name string) *TreeNode {
 }
 
 func indicatorTree(node *TreeNode, tokens *ui.TokenSet, cfg PaintConfig) *ui.Tree {
+	cfg.RootRow = true
+	cfg.Inset = 1
 	tree := ui.NewTree("file-tree", tokens)
 	tree.SetItems([]ui.TreeItem{{ID: node.Name, Payload: node}})
 	tree.SetRowPainter(NewTreeRowPainter(nil, nil, cfg))
@@ -150,7 +152,7 @@ func paintIndicatorTree(t *testing.T, tree *ui.Tree, width int) *surface.CellBuf
 
 func assertIndicatorRow(t *testing.T, buf *surface.CellBuffer, width int, name, markers string) {
 	t.Helper()
-	left := "└─ " + name
+	left := " ╰╴" + name
 	right := ""
 	if markers != "" {
 		right = markers + " "

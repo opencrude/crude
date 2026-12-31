@@ -141,10 +141,10 @@ func (o *Overview) tiles() []tile {
 			today = day
 		}
 	}
-	session := tile{"This agent", "No cost yet", []string{"No requests yet"}}
+	session := tile{"This chat", "No cost yet", []string{"No requests yet"}}
 	if o.data.Session.Requests > 0 {
 		cost, count := o.data.Session.Cost, requests(o.data.Session.Requests)
-		session = tile{"This agent", rendering.FormatUsageCost(cost), []string{count}}
+		session = tile{"This chat", rendering.FormatUsageCost(cost), []string{count}}
 		// Say in words what the compact "≥" mark means. A narrow
 		// tile keeps the explanation before the request count.
 		switch {
@@ -211,9 +211,9 @@ func requests(n int) string {
 
 func sessionsLabel(n int) string {
 	if n == 1 {
-		return "1 agent"
+		return "1 chat"
 	}
-	return Count(int64(n)) + " agents"
+	return Count(int64(n)) + " chats"
 }
 
 const chartRows = 6
@@ -287,7 +287,7 @@ func (o *Overview) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pai
 	row += 2
 	if o.waiting() {
 		if o.data.Loading {
-			p.text(0, row, width, "Reading the cost of every agent…", ui.ColorMuted, 0)
+			p.text(0, row, width, "Reading the cost of every chat…", ui.ColorMuted, 0)
 		} else {
 			p.text(0, row, width, o.data.Problem, ui.ColorError, 0)
 		}
@@ -503,7 +503,7 @@ func (o *Overview) modelNotes(width int) []modelNote {
 		add(fmt.Sprintf("%s had no known price and are not in the totals.", requests(unknown)), ui.ColorMuted)
 	}
 	if unreadable := o.data.Report.Unreadable; unreadable > 0 {
-		add(fmt.Sprintf("Crude could not read the files of %d agents. Their cost is not shown.", unreadable), ui.ColorWarning)
+		add(fmt.Sprintf("Crude could not read the files of %d chats. Their cost is not shown.", unreadable), ui.ColorWarning)
 	}
 	return notes
 }

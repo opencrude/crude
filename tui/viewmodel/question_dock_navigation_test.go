@@ -8,6 +8,7 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/internal/terminalvt"
+	"crude/tui/screens/activitylist"
 	"crude/tui/screens/decision"
 	"crude/tui/screens/problems"
 	"crude/tui/screens/question"
@@ -221,9 +222,8 @@ func TestQuestionDockJourneyTabMinimizeRestoreAndEditorInput(t *testing.T) {
 	if !app.sidebarHostVisible() || app.activity.view != activityAgents {
 		t.Fatal("Agents sidebar shortcut was swallowed by the pending question")
 	}
-	questionDockClickText(t, app, ui.Rect{W: app.sidebarHitWidth(), H: app.height}, app.agentLabel(app.ws.AgentMgr().Node("agent")))
-	// Resource rows use explicit double activation rather than a command-row click.
-	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
+	chats, _ := app.rootHost.ScreenRect(activitylist.ListID)
+	questionDockClickText(t, app, chats, app.chatLabel(app.ws.AgentMgr().Node("agent")))
 	if app.AgentView.IsHidden("agent") || app.activeAgentTabID() != "agent" || app.sessions.deckRect.Empty() {
 		t.Fatal("Agents sidebar did not restore the minimized question owner")
 	}

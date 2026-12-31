@@ -74,7 +74,7 @@ func (m *agentDetailsVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		switch key.Code {
 		case tea.KeyF2:
-			m.App.showPreviousAgents()
+			m.App.showChats()
 			return m, nil
 		case tea.KeyF3:
 			frame := ansi.Strip(m.App.View().RenderContent())
@@ -136,7 +136,7 @@ func (m *agentDetailsVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			frame := ansi.Strip(m.App.View().RenderContent())
 			m.checked = true
-			for _, want := range []string{"Fix compiler warnings", "$8.22", "\uf155  Spent", "[ Back ]", "[ Open agent ]", "[ Delete ]"} {
+			for _, want := range []string{"Fix compiler warnings", "$8.22", "\uf155  Spent", "[ Back ]", "[ Open chat ]", "[ Delete ]"} {
 				if !strings.Contains(frame, want) {
 					m.failure = fmt.Errorf("details do not show %q:\n%s", want, frame)
 					return m, tea.Quit

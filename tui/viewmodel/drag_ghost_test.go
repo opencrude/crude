@@ -41,7 +41,7 @@ func TestTreeFileDragShowsGhostAndOpensInPreviewedSplit(t *testing.T) {
 		t.Fatalf("right edge did not propose a split for the file: %+v", drop)
 	}
 	ghost := app.dragGhost().Rect(app.width, app.height)
-	if !strings.Contains(frameRow(app, ghost.Y), "notes.txt") || !strings.Contains(frameRow(app, ghost.Y+1), "Open to the right") {
+	if !strings.Contains(frameRow(app, ghost.Y), "notes.txt") || ghost.H != 1 || !strings.Contains(frameRow(app, ghost.Y), "Open to the right") {
 		t.Fatalf("ghost rows: %q / %q", frameRow(app, ghost.Y), frameRow(app, ghost.Y+1))
 	}
 	if abs(ghost.X-x) > 40 || abs(ghost.Y-y) > 3 {
@@ -90,7 +90,7 @@ func TestTreeFileDragEscapeLeavesNothing(t *testing.T) {
 }
 
 // Inside the tree the ghost states the move; a folder taken out of the tree
-// says where it can go instead of offering a pane.
+// keeps its name without offering a pane.
 func TestTreeDragGhostStatesMoveAndBlockedDrops(t *testing.T) {
 	app, _ := treeActionsApp(t)
 	tx, ty := editorTreePoint(t, app, "target")
@@ -102,11 +102,11 @@ func TestTreeDragGhostStatesMoveAndBlockedDrops(t *testing.T) {
 	body := app.panes.layout.groups[app.Win.ActiveGroup()].body
 	_, _ = app.Update(tea.MouseMotionMsg{X: body.X + body.W/2, Y: body.Y + body.H/2, Button: tea.MouseLeft})
 	ghost = app.dragGhost()
-	if !ghost.Blocked || ghost.Intent != "Drop on a folder to move" || app.panes.layout.drop != nil {
+	if !ghost.Blocked || ghost.Intent != "" || app.panes.layout.drop != nil {
 		t.Fatalf("folder over a pane: %+v drop=%+v", ghost, app.panes.layout.drop)
 	}
-	if !strings.Contains(frameText(app), "Drop on a folder to move") {
-		t.Fatal("blocked guidance is not painted")
+	if strings.Contains(frameText(app), "Drop on a folder to move") || !strings.Contains(frameRow(app, ghost.Rect(app.width, app.height).Y), "src") {
+		t.Fatal("invalid target should show only the dragged name")
 	}
 	treeRelease(t, app, body.X+body.W/2, body.Y+body.H/2)
 	if (app.dragGhost() != ui.DragGhost{}) {

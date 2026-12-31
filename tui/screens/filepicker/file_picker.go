@@ -271,10 +271,11 @@ type pickerTree struct {
 }
 
 type breadcrumbPart struct {
-	path  string
-	label string
-	x     int
-	w     int
+	hidden []string
+	path   string
+	label  string
+	x      int
+	w      int
 }
 
 type pickerBreadcrumb struct {
@@ -610,6 +611,8 @@ func (s *Screen) BeginPathSearch(query string) bool {
 	if s == nil || !s.active {
 		return false
 	}
+	s.tree.CancelPointerCapture()
+	s.searchQuery = ""
 	s.searchActive = strings.TrimSpace(query) != ""
 	if !s.searchActive {
 		return s.ClearPathSearch()
@@ -626,9 +629,9 @@ func (s *Screen) ApplyPathSearch(query string, model *filetree.Model, items []ui
 		return false
 	}
 	s.searchActive, s.searchQuery, s.errText = true, query, ""
-	s.tree.lastClickNode = nil
+	s.tree.CancelPointerCapture()
 	s.model = model
-	model.Update(filetree.TreeHeightMsg{Height: s.tree.Bounds().H})
+	model.Update(filetree.TreeHeightMsg{Height: s.tree.Bounds().H / s.tree.tree.Pitch()})
 	model.SelectFirstMatch()
 	s.rankedRows, s.searchLimited = items, limited
 	s.configureModel()
@@ -645,7 +648,7 @@ func (s *Screen) ClearPathSearch() bool {
 	}
 	s.searchActive = false
 	s.searchQuery = ""
-	s.tree.lastClickNode = nil
+	s.tree.CancelPointerCapture()
 	s.rankedRows, s.searchLimited = nil, false
 	s.errText = ""
 	if s.browseModel != nil {
@@ -1033,7 +1036,7 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		if !s.active || s.creating || s.savePending {
 			return ui.EventResult{Handled: true}
 		}
-		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return SortMenuMsg{Screen: s} }}
+		return s.menuRequest(SortID, nil, 0)
 	case "filepicker.create.submit":
 		return s.submitCreateFolder()
 	case "filepicker.create.cancel":
@@ -1063,6 +1066,11 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 		path, ok := action.Payload.(string)
 		if !ok || path == "" {
 			return ui.EventResult{Handled: true}
+		}
+		for _, part := range s.breadcrumb.parts {
+			if part.path == path && len(part.hidden) > 0 {
+				return s.menuRequest(BreadcrumbID, part.hidden, part.x)
+			}
 		}
 		return s.navigate(path)
 	case "filepicker.select":
@@ -1245,8 +1253,11 @@ func (s *Screen) statusText() string {
 		return ""
 	}
 	count := s.VisibleCount()
-	if s.rankedResults() && s.fileResultsCurrent() {
+	if s.model != nil && (s.rankedResults() || s.model.Filter() != "") && s.fileResultsCurrent() {
 		count = s.model.MatchCount()
+		if count == 0 {
+			return ""
+		}
 	}
 	selected := len(s.selected)
 	if selected > 0 {
@@ -1261,8 +1272,7 @@ func (s *Screen) installModel(model *filetree.Model) {
 	s.browseModel = model
 	s.rankedRows, s.searchLimited = nil, false
 	if s.tree != nil {
-		s.tree.lastClickNode = nil
-		s.tree.lastClickAt = time.Time{}
+		s.tree.CancelPointerCapture()
 	}
 	if model == nil {
 		s.rebuildTree()
@@ -1314,7 +1324,6 @@ func (s *Screen) rebuildTree() {
 	}
 	cfg := filetree.PaintConfigFromTheme(s.th)
 	cfg.RegularWeight = true
-	cfg.PlainRoot = s.mode == ModeFolder
 	cfg.ShowGitStatus = false
 	cfg.ShowDiagnostics = false
 	cfg.Background = s.tokens.Color(ui.ColorPopupBg)
@@ -1347,6 +1356,7 @@ func (s *Screen) rebuildTree() {
 		if item.Payload == s.model.SelectedNode() {
 			st.Cursor = true
 		}
+		st.CheckIcon = len(s.selected) > 0 && !s.singleFile && !s.phone && tokens.NerdFont()
 		painter(buf, ox, oy, rowY, width, item, st, tokens)
 	})
 	if s.scrollbar == nil {
@@ -1412,6 +1422,7 @@ func (s *Screen) requestFileActivation(path string) tea.Cmd {
 }
 
 func (s *Screen) requestSearch(query string) tea.Cmd {
+	s.tree.CancelPointerCapture()
 	intent, ok := s.nextIntent()
 	if !ok {
 		return nil
@@ -1661,8 +1672,7 @@ func (s *Screen) ClearSelection() {
 		s.browseModel.ClearSelection()
 	}
 	if s.tree != nil {
-		s.tree.lastClickNode = nil
-		s.tree.lastClickAt = time.Time{}
+		s.tree.CancelPointerCapture()
 	}
 	s.sync()
 }
@@ -1902,6 +1912,9 @@ func (p *pickerTree) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
 }
 
 func (p *pickerTree) Layout(ctx ui.LayoutContext, r ui.Rect) {
+	if p.Bounds() != r {
+		p.CancelPointerCapture()
+	}
 	p.SetBounds(r)
 	p.tree.Layout(ctx, ui.Rect{W: r.W, H: r.H})
 }
@@ -2031,28 +2044,39 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			return p.owner.filter.Handle(ui.EventContext{Focused: true}, evt)
 		}
 	}
-	// A phone row is one touch target over all its rows: the model counts
-	// items.
-	row := ctx.LocalY / p.tree.Pitch()
-	if p.owner.phone && evt.Kind == ui.EventMouseRelease {
-		return ui.EventResult{Handled: true} // the press already acted
-	}
-	if evt.Kind == ui.EventMouseClick && evt.MouseClick.Button == tea.MouseLeft {
-		node := p.nodeAt(ctx.LocalY)
-		if p.owner.phone && node != nil && node.IsDir {
+	model := p.owner.model
+	switch evt.Kind {
+	case ui.EventMouseMotion:
+		p.tree.TrackRow(ctx, model.RowRevision())
+		model.Hover.Set(p.tree.RowAt(ctx.LocalY))
+		p.tree.SyncHover(model.Hover.Index)
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+	case ui.EventMouseClick:
+		p.tree.PressRow(ctx, evt.MouseClick, model.RowRevision())
+		return ui.EventResult{Handled: true}
+	case ui.EventMouseRelease:
+		if evt.MouseRelease.Button != tea.MouseLeft {
+			return ui.EventResult{Handled: true}
+		}
+		row, click := p.tree.ReleaseRow(ctx, model.RowRevision())
+		node := model.VisibleNodeAt(row)
+		if node == nil {
+			return ui.EventResult{Handled: true}
+		}
+		if p.owner.phone && node.IsDir {
 			// A phone goes into the folder, as phone file choosers do; the
 			// path above the list goes back.
 			return p.owner.navigate(node.Path)
 		}
-		if node != nil && !node.IsDir && p.owner.mode == ModeOpenFile && evt.MouseClick.Mod.Contains(tea.ModCtrl) {
+		if !node.IsDir && p.owner.mode == ModeOpenFile && click.Mod.Contains(tea.ModCtrl) {
 			p.lastClickNode = nil
-			p.owner.model.SetCursorIndex(p.owner.model.ScrollOffset() + row)
+			p.owner.model.SetCursorIndex(row)
 			p.owner.toggleMark(node.Path)
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 		}
 		now := time.Now()
-		doubleClick := node != nil && node == p.lastClickNode && now.Sub(p.lastClickAt) <= 500*time.Millisecond
-		if node != nil && (node.IsDir || p.owner.mode == ModeOpenFile || p.owner.mode == ModeSaveFile) {
+		doubleClick := node == p.lastClickNode && now.Sub(p.lastClickAt) <= 500*time.Millisecond
+		if node.IsDir || p.owner.mode == ModeOpenFile || p.owner.mode == ModeSaveFile {
 			p.lastClickNode = node
 			p.lastClickAt = now
 		} else {
@@ -2067,36 +2091,36 @@ func (p *pickerTree) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 			}
 			return ui.EventResult{Handled: true, Cmd: p.owner.requestFileActivation(node.Path), Invalidate: ui.InvalidatePaint}
 		}
-		if node != nil && !node.IsDir && (p.owner.mode == ModeOpenFile || p.owner.mode == ModeSaveFile) {
+		if !node.IsDir && (p.owner.mode == ModeOpenFile || p.owner.mode == ModeSaveFile) {
 			p.owner.nextIntent()
-			p.owner.model.SetCursorIndex(p.owner.model.ScrollOffset() + row)
+			p.owner.model.SetCursorIndex(row)
 			p.owner.sync()
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 		}
-	}
-	if evt.Kind == ui.EventMouseWheel {
-		p.owner.model.ScrollBy(p.wheel.Items(evt, p.tree.Pitch()))
+		before, sequence := model.CursorIndex(), p.owner.intentSeq
+		model.SetCursorIndex(row)
+		cmd := model.ToggleExpandOrSelect()
+		if before != model.CursorIndex() && sequence == p.owner.intentSeq {
+			p.owner.nextIntent()
+		}
+		p.owner.sync()
+		return ui.EventResult{Handled: true, Cmd: cmd, Invalidate: ui.InvalidatePaint}
+	case ui.EventMouseWheel:
+		p.CancelPointerCapture()
+		model.ScrollBy(p.wheel.Items(evt, p.tree.Pitch()))
 		p.owner.sync()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	}
-	before, sequence := p.owner.model.CursorIndex(), p.owner.intentSeq
-	cmd := p.owner.model.Update(filetree.TreeMouseMsg{Mouse: pickerMouseMessage(evt, row)})
-	if before != p.owner.model.CursorIndex() && sequence == p.owner.intentSeq {
-		p.owner.nextIntent()
-	}
-	p.owner.sync()
-	return ui.EventResult{Handled: true, Cmd: cmd, Invalidate: ui.InvalidatePaint}
+	return ui.EventResult{}
 }
 
-func (p *pickerTree) nodeAt(localY int) *filetree.TreeNode {
-	if p == nil || p.owner == nil || p.owner.model == nil {
-		return nil
-	}
-	idx := p.owner.model.ScrollOffset() + localY/p.tree.Pitch()
-	if localY < 0 || localY >= p.Bounds().H {
-		return nil
-	}
-	return p.owner.model.VisibleNodeAt(idx)
+// DragNeedsFocus drops a press when another place takes the keyboard.
+func (p *pickerTree) DragNeedsFocus() {}
+
+func (p *pickerTree) CancelPointerCapture() {
+	p.tree.CancelPointerCapture()
+	p.lastClickNode = nil
+	p.lastClickAt = time.Time{}
 }
 
 func (p *pickerTree) Semantics() ui.Semantics {
@@ -2104,25 +2128,6 @@ func (p *pickerTree) Semantics() ui.Semantics {
 		return ui.Semantics{Role: ui.RoleTree, Label: "File tree"}
 	}
 	return p.tree.Semantics()
-}
-
-func pickerMouseMessage(evt ui.Event, y int) tea.Msg {
-	switch evt.Kind {
-	case ui.EventMouseClick:
-		m := evt.MouseClick
-		m.Y = y
-		return m
-	case ui.EventMouseMotion:
-		m := evt.MouseMotion
-		m.Y = y
-		return m
-	case ui.EventMouseRelease:
-		m := evt.MouseRelease
-		m.Y = y
-		return m
-	default:
-		return evt.Custom
-	}
 }
 
 func (b *pickerBreadcrumb) SetTokens(tokens *ui.TokenSet) {
@@ -2233,10 +2238,11 @@ func (b *pickerBreadcrumb) visibleParts(width int) []breadcrumbPart {
 	if measure(parts) > available && len(parts) > 2 {
 		last := len(parts) - 1
 		start := max(last-1, 2)
-		collapsed := []breadcrumbPart{parts[0], {path: parts[start-1].path, label: "…"}}
+		collapsed := []breadcrumbPart{parts[0], {path: parts[start-1].path, label: "…", hidden: paths[1:start]}}
 		parts = append(collapsed, parts[start:]...)
 		if len(parts) > 3 && measure(parts) > available {
 			parts[1].path = parts[2].path
+			parts[1].hidden = paths[1 : start+1]
 			parts = append(parts[:2], parts[3:]...)
 		}
 	}

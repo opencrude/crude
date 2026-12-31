@@ -143,10 +143,10 @@ func (m *App) showSessionClearPreview(msg sessionClearPreviewMsg) {
 	if msg.replace != nil {
 		verb, noun = "Clear", "conversation"
 		if !plan.Incognito {
-			detail += "Crude starts a new agent in this pane.\n"
+			detail += "Crude starts a new chat in this pane.\n"
 		}
 		if model := m.draftModel(plan.SessionID); model != nil && model.Value() != "" {
-			detail += "The prompt that you are writing moves to the new agent.\n"
+			detail += "The prompt that you are writing moves to the new chat.\n"
 		}
 	}
 	detail += "Project files and file restore points stay. You cannot undo this."
@@ -278,7 +278,7 @@ func (m *App) applySessionCleared(msg sessionClearedMsg) tea.Cmd {
 			if destination.valid(m) && !m.workspaces.attachPending {
 				start = m.startRemoteLifecycle("", r.next, destination)
 			} else {
-				m.showOperationFailure("Conversation cleared", "The pane closed. Start a new agent in another pane.")
+				m.showOperationFailure("Conversation cleared", "The pane closed. Start a new chat in another pane.")
 			}
 		}
 	}

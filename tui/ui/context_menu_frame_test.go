@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"crude/tui/fileicons"
 	"fmt"
 	"strings"
 	"testing"
@@ -524,7 +525,7 @@ func TestAgentChoicesKeepLeftEdgeAndCheckOnlyTheRight(t *testing.T) {
 		check := CheckIcon.ForFont(nerd)
 		// The selected row has round ends from the icon font; count columns.
 		row := func(y int) string {
-			return strings.NewReplacer(string(roundLeft), " ", string(roundRight), " ").Replace(plainRow(surf, y))
+			return strings.NewReplacer(string(fileicons.RowCorner(false, true, true)), " ", string(fileicons.RowCorner(true, true, true)), " ").Replace(plainRow(surf, y))
 		}
 		first, second, third := row(1), row(2), row(3)
 		left := strings.Index(first, "first")

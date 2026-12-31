@@ -64,6 +64,10 @@ type sessionRoute struct {
 	// told when they change.
 	commands []conversation.AgentCommand
 	offered  func([]conversation.AgentCommand)
+	// The title can arrive during session/load, before the live sink exists.
+	title         string
+	reportTitle   func(string)
+	titleReported bool
 	// deferred are messages of Crude that the agent did not get yet, because
 	// a command of the person had to stand alone in its prompt.
 	deferred []provider.ChatMessage

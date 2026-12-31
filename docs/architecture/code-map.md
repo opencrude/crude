@@ -45,7 +45,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `app/` | CLI, application config, core spawning. Private owners: `app/internal/browsersession/`, `app/internal/configfile/`, `app/internal/corefiles/`, `app/internal/dataupdate/`, `app/internal/desktop/`, `app/internal/releaseupdate/`, `app/internal/webclient/`, `app/internal/webpage/`. |
 | `core/` | Retained actor; private watcher, receipt journal, publication log, Git adapters, RPC binding, resource lanes and first-save ordering in `internal/`; public peers and seams in `coreclient/`, `coreprotocol/`, `corewire/`, `shellaccess/`, `shellport/` (with `shellport/remote/`), `projectpath/`, `remoteaccess/`, `remoteconn/`; test extensions `wiretest/`, `wirefault/`. |
 | `workspace/` | Per-project composition plus `agentstate/`, `commandrun/`, `docsave/`, `document/`, `eventbus/`, `fileio/`, `fileops/`, `folderkind/`, `gitrepo/`, `historyruntime/`, `kernelruntime/`, `langserver/`, `localhistory/`, `projectcontext/`, `projectstore/`, `promptrefs/`, `subpane/`, `tempfiles/`, `terminalruntime/`, `transcript/`, `workstatus/`. |
-| `agent/` | Group: `turnloop/` (the turn loop), `session/`, `sessiondb/`, `provider/`, `prompt/`, `tools/`, `voice/`, `codexio/`, `capability/`, `collaboration/`, `acpserver/`, `harness/`, `docconv/`, `hostshell/`, `mcpclient/`, `memory/`, `plan/`, `prompthistory/`, `safety/`, `skills/`, `toolstore/`, `webmcp/`, `websearch/`, `worktree/`. |
+| `agent/` | Group: `turnloop/` (the turn loop), `session/`, `sessiondb/`, `namecatalog/`, `provider/`, `prompt/`, `tools/`, `voice/`, `codexio/`, `capability/`, `collaboration/`, `acpserver/`, `harness/`, `docconv/`, `hostshell/`, `mcpclient/`, `memory/`, `plan/`, `prompthistory/`, `safety/`, `skills/`, `toolstore/`, `webmcp/`, `websearch/`, `worktree/`. |
 | `tui/` | `tui/` itself hosts the Bubble Tea program; its parts are listed under Terminal UI below. |
 | `insight/` | Group: `catalog/`, `facts/`, `governor/`, `predictionbudget/`, `predictioncontext/`, `project/`, `syntax/`, `textindex/`. |
 | `lsp/` | Group: `lspaction/`, `lspclient/`, `lspcompletion/`, `lspedit/`, `lspinlay/`, `lspnav/`, `lspsemantic/`. |
@@ -103,6 +103,7 @@ them, are in [code layout](../reference/code-layout.md).
 |---|---|
 | `agent/turnloop/` | Agent turn loop, supervisor and recovery, request boundaries, guidance intake, tool dispatch. |
 | `agent/session/` | Session runtime: tools execution, memory pipeline, children (live sub-agent limit), collaboration wiring, compaction triggers, agent code intelligence (`code_intelligence.go`) and plan discipline (`plan_discipline.go`). |
+| `agent/namecatalog/` | Frozen root names shared by allocation and the registry update. |
 | `agent/sessiondb/` | Session SQLite schema: transcript, recovery checkpoints, context publication and their row-stored message lists, queue. |
 | `agent/prompt/` | Every code-authored model instruction template ([prompt architecture](../reference/prompt-architecture.md)). |
 | `agent/provider/` | Wire protocols, streaming, failure classification, connection accounting. |
@@ -206,7 +207,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `tui/fileicons/` | File-type glyph catalogue and terminal font preference. Tree rows and native file labels share the same lookups, without filesystem reads. |
 | `tui/screens/agentrail/` | Right-hand rail of the agent programs and of the accounts with a plan. Shows a logo or initial and an overflow button. `tui/viewmodel/agent_rail.go` supplies accounts, visibility and actions. This is separate from the Agents list on the left. |
 | `tui/screens/settingspages/` | Settings pages. |
-| `tui/screens/remotes/` | The Remotes accordion's form bodies: Add a connection (pairing link, emoji comparison, waiting for the owner) and Pair a device (pairing window, link, QR code, requests to accept). They emit decisions; `tui/viewmodel/remotes.go` and `remote_host.go` run them. |
+| `tui/screens/remotes/` | The Remote guides: **Add a computer** (pairing link and comparison) and **Use my phone** (link, QR code and requests). `tui/viewmodel/remote_guide.go` mounts the window; `remotes.go` and `remote_host.go` own the decisions in both the window and the compact page. |
 | `tui/window/`, `tui/wm/` | Main-pane tab groups and split tree; floating window manager. |
 | `tui/cell/`, `tui/surface/`, `tui/compositor/` | Cells, surfaces and compositing ([compositing engine](compositing-engine.md)). |
 | `tui/rendering/` | Width profile, Markdown, syntax styles, ANSI bridging. |

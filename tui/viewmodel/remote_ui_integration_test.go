@@ -226,7 +226,7 @@ func TestRemoteUIWordmarkDetailsAndPaletteUseRetainedRemotes(t *testing.T) {
 					t.Fatal("palette used another navigation path")
 				}
 			}
-			if paint := ansi.Strip(app.View().RenderContent()); !strings.Contains(paint, "Add a connection") {
+			if paint := ansi.Strip(app.View().RenderContent()); !strings.Contains(paint, "Add a computer") {
 				t.Fatalf("retained rail missing: %s", paint)
 			}
 		})
@@ -461,24 +461,24 @@ func TestRemoteUIPairADeviceInline(t *testing.T) {
 			defer restore()
 			runAppCommand(t, app, app.OpenRemotes())
 			app.paintShellFrame()
-			app.showRemoteSection(remoteSectionPair)
+			app.openRemotePage(remotePagePair)
 			app.paintShellFrame()
 			remoteHostSettle(t, app, results)
 			app.paintShellFrame()
-			screen := bufferPlain(app.mainSurf.Buffer())
-			if reads, _, _, _, _ := host.counts(); reads != 1 || !strings.Contains(screen, "Pair a device") || strings.Contains(screen, "[ Pair a device ]") {
+			screen := ansi.Strip(app.View().RenderContent())
+			if reads, _, _, _, _ := host.counts(); reads != 1 || !strings.Contains(screen, "Use my phone") {
 				t.Fatalf("opening should start pairing once:\n%s", screen)
 			}
 			if size[0] >= 100 && !strings.Contains(screen, strings.Repeat("█", 41)) {
 				t.Fatalf("missing QR grid:\n%s", screen)
 			}
-			if _, opens, _, _, _ := host.counts(); opens != 1 || !strings.Contains(screen, "Code expires in") || !strings.Contains(screen, "Copy link") || app.remotes.host.body.Link() != integrationRemoteURL {
+			if _, opens, _, _, _ := host.counts(); opens != 1 || !strings.Contains(screen, "Code expires in") && !strings.Contains(screen, " left") || !strings.Contains(screen, "Copy link") || app.remotes.host.body.Link() != integrationRemoteURL {
 				t.Fatalf("the pairing window did not show its countdown and link:\n%s", screen)
 			}
 			host.ask("request-1", "Crude on laptop")
 			app.Update(remoteHostWatchMsg{state: app.remotes, sequence: app.remotes.host.sequence, watch: app.remotes.host.watch, view: host.snapshot()})
 			app.paintShellFrame()
-			screen = bufferPlain(app.mainSurf.Buffer())
+			screen = ansi.Strip(app.View().RenderContent())
 			for _, text := range []string{"Crude on laptop", "🐶 🔑 🌵 🎸", "They match", "They don't match"} {
 				if !strings.Contains(strings.Join(strings.Fields(screen), " "), text) {
 					t.Fatalf("the request does not show %q:\n%s", text, screen)
@@ -487,8 +487,8 @@ func TestRemoteUIPairADeviceInline(t *testing.T) {
 			remoteHostPair(t, app, remotesscreen.ActionHostAccept, "request-1")
 			remoteHostSettle(t, app, results)
 			app.paintShellFrame()
-			if _, _, _, decisions, _ := host.counts(); decisions != 1 || !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Crude on laptop is paired") {
-				t.Fatalf("Accept did not admit the device:\n%s", bufferPlain(app.mainSurf.Buffer()))
+			if _, _, _, decisions, _ := host.counts(); decisions != 1 || !strings.Contains(ansi.Strip(app.View().RenderContent()), "Crude on laptop is paired") {
+				t.Fatalf("Accept did not admit the device:\n%s", ansi.Strip(app.View().RenderContent()))
 			}
 			app.StopRemotes()
 		})
@@ -504,9 +504,9 @@ func TestRemoteUIPairADeviceNeedsTheHost(t *testing.T) {
 	app.Update(tea.WindowSizeMsg{Width: 140, Height: 44})
 	runAppCommand(t, app, app.OpenRemotes())
 	app.paintShellFrame()
-	app.showRemoteSection(remoteSectionPair)
+	app.openRemotePage(remotePagePair)
 	app.paintShellFrame()
-	if screen := bufferPlain(app.mainSurf.Buffer()); !strings.Contains(screen, "Only the computer") || strings.Contains(screen, "[ Pair a device ]") {
+	if screen := ansi.Strip(app.View().RenderContent()); !strings.Contains(screen, "Only the computer") {
 		t.Fatalf("a remote shell offered to pair devices:\n%s", screen)
 	}
 	app.StopRemotes()
@@ -523,24 +523,24 @@ func TestPairingCollapseGraceAndLateResults(t *testing.T) {
 	defer installDetachedMessageSinkForTest(app, func(msg tea.Msg) { results <- msg })()
 	runAppCommand(t, app, app.OpenRemotes())
 	app.paintShellFrame()
-	app.showRemoteSection(remoteSectionPair)
+	app.openRemotePage(remotePagePair)
 	for range 40 {
-		app.toggleRemoteSection(remoteSectionPair)
-		app.toggleRemoteSection(remoteSectionPair)
+		app.closeRemotePage()
+		app.openRemotePage(remotePagePair)
 		app.paintShellFrame()
 	}
 	remoteHostSettle(t, app, results)
 	h := &app.remotes.host
 	stale := remoteHostWatchMsg{state: app.remotes, sequence: h.sequence, watch: h.watch, view: h.view}
 	for range 40 {
-		app.toggleRemoteSection(remoteSectionPair)
-		app.toggleRemoteSection(remoteSectionPair)
+		app.closeRemotePage()
+		app.openRemotePage(remotePagePair)
 		app.paintShellFrame()
 	}
 	if reads, opens, closes, _, _ := host.counts(); reads != 1 || opens != 1 || closes != 0 {
 		t.Fatalf("rapid toggle: %d reads %d opens %d closes", reads, opens, closes)
 	}
-	app.toggleRemoteSection(remoteSectionAdd)
+	app.openRemotePage(remotePageAdd)
 	if h.closeAt.IsZero() {
 		t.Fatal("opening Add did not schedule cancellation")
 	}
@@ -550,17 +550,17 @@ func TestPairingCollapseGraceAndLateResults(t *testing.T) {
 	}
 	app.tickRemoteHost(h.closeAt)
 	app.Update(stale)
-	app.toggleRemoteSection(remoteSectionPair) // re-open during the close
+	app.openRemotePage(remotePagePair) // re-open during the close
 	remoteHostSettle(t, app, results)
 	if _, opens, closes, _, _ := host.counts(); opens != 2 || closes != 1 || !h.body.Counting() {
 		t.Fatalf("reopen raced close: %d opens %d closes", opens, closes)
 	}
-	app.toggleRemoteSection(remoteSectionPair)
+	app.closeRemotePage()
 	app.tickRemoteHost(h.closeAt)
 	remoteHostSettle(t, app, results)
 	app.Update(stale)
 	app.paintShellFrame()
-	if _, opens, closes, _, _ := host.counts(); opens != 2 || closes != 2 || h.body.Counting() || strings.Contains(bufferPlain(app.mainSurf.Buffer()), "Copy link") {
+	if _, opens, closes, _, _ := host.counts(); opens != 2 || closes != 2 || h.body.Counting() || strings.Contains(ansi.Strip(app.View().RenderContent()), "Copy link") {
 		t.Fatalf("late view revived closed pairing: %d opens %d closes", opens, closes)
 	}
 	app.StopRemotes()

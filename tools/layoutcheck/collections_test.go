@@ -36,7 +36,7 @@ func TestCollectionRoles(t *testing.T) {
 	}
 	// These owners also handle specialized row layout or checked review state.
 	custom := map[string]string{
-		"screens/activitylist/sections.go":  "screens/activitylist/list.go:EnableRowActions",
+		"screens/activitylist/rows.go":      "screens/activitylist/list.go:EnableRowActions",
 		"screens/localhistory/history.go":   "screens/localhistory/history.go:toggleSelected",
 		"screens/filepicker/file_picker.go": "screens/filepicker/file_picker.go:SetSelectionMarks",
 		"screens/shelltree/tree.go":         "screens/shelltree/tree.go:RowGroup",

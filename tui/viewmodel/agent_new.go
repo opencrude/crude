@@ -3,15 +3,12 @@ package viewmodel
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
 	"crude/tui/ui"
 	"crude/tui/window"
-	"crude/types/statuscenter"
-	"crude/workspace"
 )
 
 // newAgentRequest is one explicit request for a new root agent from the
@@ -71,9 +68,9 @@ func (m *App) newAgentItems(group window.GroupID) []ui.ContextMenuItem {
 	}
 	_, private := m.ws.(shellport.IncognitoSessions)
 	return []ui.ContextMenuItem{
-		m.withMenuIcon(ui.AgentIcon, ui.ContextMenuItem{Label: "New agent", Detail: m.menuShortcut("pane.new-session"), Action: start(newAgentRequest{})}),
-		m.withMenuIcon(ui.ActionIcon{Nerd: ui.IncognitoIcon.Nerd}, ui.ContextMenuItem{Label: "New incognito agent", Disabled: !private, Action: start(newAgentRequest{incognito: true})}),
-		m.withMenuIcon(ui.PersonIcon, ui.ContextMenuItem{Label: "New agent with", Submenu: m.newAgentWithMenu(group)}),
+		m.withMenuIcon(ui.AddIcon, ui.ContextMenuItem{Label: newChatTitle, Detail: m.menuShortcut("pane.new-session"), Action: start(newAgentRequest{})}),
+		m.withMenuIcon(ui.ActionIcon{Nerd: ui.IncognitoIcon.Nerd}, ui.ContextMenuItem{Label: "New incognito chat", Disabled: !private, Action: start(newAgentRequest{incognito: true})}),
+		m.withMenuIcon(ui.PersonIcon, ui.ContextMenuItem{Label: "New chat with", Submenu: m.newAgentWithMenu(group)}),
 	}
 }
 
@@ -82,7 +79,7 @@ func (m *App) newAgentItems(group window.GroupID) []ui.ContextMenuItem {
 // start page open the same menu.
 func (m *App) newTabMenu(group window.GroupID) *ui.ContextMenuState {
 	fence := m.agentMenuFence(group)
-	menu := &ui.ContextMenuState{Title: "New tab", SearchPlaceholder: "Find an agent, a tab or a file", Sections: []ui.ContextMenuSection{
+	menu := &ui.ContextMenuState{Title: "New tab", SearchPlaceholder: "Find a chat, a tab or a file", Sections: []ui.ContextMenuSection{
 		{Searchable: true, Items: append(m.newAgentItems(group), m.restoreAgentItem(group))},
 	}}
 	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Searchable: true, Items: []ui.ContextMenuItem{
@@ -108,7 +105,10 @@ func (m *App) addNewTabSearch(menu *ui.ContextMenuState, group window.GroupID) {
 		})}
 		switch agent := m.agentIDFromTabTitle(tab.Title); {
 		case agent != "":
-			item.Mark = firstNonempty(m.agentLogo(agent), ui.AgentIcon.ForFont(tokens.NerdFont()))
+			item.Mark = ui.AgentIcon.ForFont(tokens.NerdFont())
+			if node := m.ws.AgentMgr().Node(agent); node != nil {
+				item.Mark = m.chatIcon(node)
+			}
 		case m.isEditorTabTitle(tab.Title):
 			item.FilePath = m.editorPathFromTabTitle(tab.Title)
 		}
@@ -118,7 +118,7 @@ func (m *App) addNewTabSearch(menu *ui.ContextMenuState, group window.GroupID) {
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "Open tabs", Searchable: true, SearchOnly: true, Items: tabs})
 	}
 	for _, section := range m.restoreAgentMenu(group).Sections {
-		section.SectionLabel += " agents"
+		section.SectionLabel = strings.TrimSpace("Chats · " + strings.ToLower(section.SectionLabel))
 		section.SearchOnly = true
 		menu.Sections = append(menu.Sections, section)
 	}
@@ -135,75 +135,40 @@ func (m *App) targetGroup(group window.GroupID) window.GroupID {
 	return group
 }
 
-// restoreAgentItem opens minimized and earlier agents. It is disabled, not a
+// restoreAgentItem opens the chats that have no tab. It is disabled, not a
 // dead end, when there is nothing to restore; Detail is for shortcuts only.
 func (m *App) restoreAgentItem(group window.GroupID) ui.ContextMenuItem {
 	if group != 0 && m.Win.HasGroup(group) && m.Win.GroupActiveTab(group) == nil && !m.mainAreaEmpty() {
-		return ui.ContextMenuItem{Label: "Restore agent", Mark: m.menuMark(ui.HistoryIcon), Action: m.agentMenuFence(group)(func() { m.openRestoreAgentForGroup(group) })}
+		return ui.ContextMenuItem{Label: "Open a chat", Mark: m.menuMark(ui.HistoryIcon), Action: m.agentMenuFence(group)(func() { m.openRestoreAgentForGroup(group) })}
 	}
 	menu := m.restoreAgentMenu(group)
 	if !menu.HasRows() {
-		return ui.ContextMenuItem{Label: "Restore agent", Mark: m.menuMark(ui.HistoryIcon), Disabled: true}
+		return ui.ContextMenuItem{Label: "Open a chat", Mark: m.menuMark(ui.HistoryIcon), Disabled: true}
 	}
-	return ui.ContextMenuItem{Label: "Restore agent", Mark: m.menuMark(ui.HistoryIcon), Submenu: menu}
+	return ui.ContextMenuItem{Label: "Open a chat", Mark: m.menuMark(ui.HistoryIcon), Submenu: menu}
 }
 
-func (m *App) minimizedAgentItems() []ui.ListItem {
-	nerd := m.rootHost.Tokens().NerdFont()
-	var minimized []ui.ListItem
-	if manager := m.ws.AgentMgr(); manager != nil {
-		sessions := m.ws.SessionsByAgent()
-		for _, root := range manager.Orchestrators() {
-			if workspace.SessionIsErrand(sessions[root.ID]) || !m.AgentView.IsHidden(root.ID) || m.agents.closing[root.ID] != nil {
-				continue
-			}
-			id := root.ID
-			// The section says Minimized; the row says what the agent does.
-			state, mark, tone := "Idle", ui.MinimizedIcon.ForFont(nerd), ui.ColorMuted
-			status, _ := m.ws.Status().Agent(id)
-			switch {
-			case root.IsActive():
-				state, mark, tone = "Running", "●", ui.ColorSuccess
-			case status.Phase == statuscenter.AgentBackground:
-				state, mark, tone = "Background", agentBackgroundIcon.ForFont(nerd), ui.ColorAccent
-			case root.IsCompleted():
-				state, mark, tone = "Finished", ui.SuccessIcon.ForFont(nerd), ui.ColorSuccess
-			}
-			minimized = append(minimized, ui.ListItem{
-				ID: "agent:" + id, Label: m.agentLabel(root), Detail: state, Icon: mark, IconTone: tone,
-				SearchText: root.Model,
-			})
-		}
-	}
-	return minimized
-}
-
-// restoreAgentMenu lists minimized agents, then saved agents newest first,
-// each with its state. One search filters both lists.
+// restoreAgentMenu lists the chats without a tab in the groups of the sidebar.
+// One search filters all of them.
 func (m *App) restoreAgentMenu(group window.GroupID) *ui.ContextMenuState {
 	fence := m.agentMenuFence(group)
-	nerd := m.rootHost.Tokens().NerdFont()
-	menu := &ui.ContextMenuState{Title: "Restore agent", SearchPlaceholder: "Find an agent"}
-	var minimized, previous []ui.ContextMenuItem
-	for _, row := range m.minimizedAgentItems() {
-		id := strings.TrimPrefix(row.ID, "agent:")
-		minimized = append(minimized, ui.ContextMenuItem{ID: row.ID, Label: row.Label, Detail: row.Detail, Mark: row.Icon, MarkTone: row.IconTone,
-			SearchText: row.SearchText, Action: fence(func() { m.restoreAgent(id) })})
-	}
-	now := time.Now()
-	for _, agent := range m.earlierAgents() {
-		if agent.entry != nil {
-			previous = append(previous, m.foreignMenuItem(*agent.entry, now, fence))
+	menu := &ui.ContextMenuState{Title: "Open a chat", SearchPlaceholder: "Search chats"}
+	var cache chatRowsCache
+	title := ""
+	for _, row := range m.chatRows(&cache, false) {
+		if row.Header {
+			title = row.Label
 			continue
 		}
-		id, row := agent.meta.ID, previousAgentItem(*agent.meta, now, nerd)
-		previous = append(previous, earlierMenuItem(row, fence(func() { m.runDetachedAsyncCmd(m.openPreviousAgent(id)) })))
-	}
-	if len(minimized) > 0 {
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "Minimized", Searchable: true, Items: minimized})
-	}
-	if len(previous) > 0 {
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "Previous", Searchable: true, Items: previous})
+		id, live := strings.CutPrefix(row.ID, "agent:")
+		if row.Spacer || row.Depth > 0 || live && !m.AgentView.IsHidden(id) {
+			continue
+		}
+		if last := len(menu.Sections) - 1; last < 0 || menu.Sections[last].SectionLabel != title {
+			menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: title, Searchable: true})
+		}
+		section := &menu.Sections[len(menu.Sections)-1]
+		section.Items = append(section.Items, chatMenuItem(row, fence(func() { m.runDetachedAsyncCmd(m.activateChatRow(row, m.openPreviousAgent)) })))
 	}
 	if programs := m.programSessionItems(fence); len(programs) > 0 {
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: programs})
@@ -211,18 +176,15 @@ func (m *App) restoreAgentMenu(group window.GroupID) *ui.ContextMenuState {
 	return menu
 }
 
-// earlierMenuItem is the menu row of an earlier agent.
-func earlierMenuItem(row ui.ListItem, open func()) ui.ContextMenuItem {
-	return ui.ContextMenuItem{
-		ID: row.ID, Label: row.Label, Detail: row.Detail, Mark: row.Icon, MarkTone: row.IconTone,
-		SearchText: strings.TrimSpace(row.LabelSuffix + " " + row.SearchText), Action: open,
-	}
+// chatMenuItem is the menu row of a chat.
+func chatMenuItem(row ui.ListItem, open func()) ui.ContextMenuItem {
+	return ui.ContextMenuItem{ID: row.ID, Label: row.Label, Detail: row.Detail, Mark: row.Icon, SearchText: row.SearchText, Action: open}
 }
 
 // openAgentChoice opens a palette-launched agent menu near the top center.
 func (m *App) openAgentChoice(menu *ui.ContextMenuState) tea.Cmd {
 	if !menu.HasRows() && menu.Prepare == nil {
-		m.Feedback.NotifyInfo("No agents to restore.")
+		m.Feedback.NotifyInfo("No other chats yet.")
 		return nil
 	}
 	return m.openMenuFor(ui.Rect{}, menu)

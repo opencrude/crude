@@ -113,30 +113,15 @@ func (v *WorkspaceView) PrepareSkillInput(ctx context.Context, input coreprotoco
 	return out, err
 }
 
-// HistoryPage lists, in the core, the sessions that other agents keep.
-func (v *WorkspaceView) HistoryPage(ctx context.Context, input coreprotocol.HistoryPageRequest) (coreprotocol.HistoryPageResult, error) {
-	var out coreprotocol.HistoryPageResult
-	err := v.Client.Call(ctx, v.ID, coreprotocol.HistoryPage, &input, &out)
-	return out, err
-}
-
-// HistoryRead reads, in the core, one session of another agent for its
-// preview.
-func (v *WorkspaceView) HistoryRead(ctx context.Context, input coreprotocol.HistoryReadRequest) (coreprotocol.HistoryReadResult, error) {
-	var out coreprotocol.HistoryReadResult
-	err := v.Client.Call(ctx, v.ID, coreprotocol.HistoryRead, &input, &out)
-	return out, err
-}
-
 // HistoryBrowse runs an on-demand history request on the attached core.
-func (v *WorkspaceView) HistoryBrowse(ctx context.Context, input coreprotocol.HistoryPageRequest) (coreprotocol.HistoryBrowseResult, error) {
+func (v *WorkspaceView) HistoryBrowse(ctx context.Context, input coreprotocol.HistoryIndexRequest) (coreprotocol.HistoryBrowseResult, error) {
 	var out coreprotocol.HistoryBrowseResult
 	err := v.Client.CallCancellable(ctx, v.ID, coreprotocol.HistoryBrowse, &input, &out)
 	return out, err
 }
 
 // HistoryFolders runs an on-demand history request on the attached core.
-func (v *WorkspaceView) HistoryFolders(ctx context.Context, input coreprotocol.HistoryPageRequest) (coreprotocol.HistoryFoldersResult, error) {
+func (v *WorkspaceView) HistoryFolders(ctx context.Context, input coreprotocol.HistoryIndexRequest) (coreprotocol.HistoryFoldersResult, error) {
 	var out coreprotocol.HistoryFoldersResult
 	err := v.Client.CallCancellable(ctx, v.ID, coreprotocol.HistoryFolders, &input, &out)
 	return out, err
@@ -150,7 +135,7 @@ func (v *WorkspaceView) HistoryRefresh(ctx context.Context, input coreprotocol.E
 }
 
 // HistoryLatest opens recent messages without starting a session.
-func (v *WorkspaceView) HistoryLatest(ctx context.Context, input coreprotocol.HistoryReadRequest) (coreprotocol.HistoryLatestResult, error) {
+func (v *WorkspaceView) HistoryLatest(ctx context.Context, input coreprotocol.HistoryLatestRequest) (coreprotocol.HistoryLatestResult, error) {
 	var out coreprotocol.HistoryLatestResult
 	err := v.Client.CallCancellable(ctx, v.ID, coreprotocol.HistoryLatest, &input, &out)
 	return out, err

@@ -123,10 +123,10 @@ func WindowFieldRect(width, y int) Rect {
 	return Rect{X: WindowInset, Y: y, W: max(0, width-2*WindowInset+1), H: 1}
 }
 
-// roundRows gives the filled rows of a window's list round ends: half circles
-// in the blank cells of the inset, so no text moves. Rows of one fill below
-// each other are one block and keep their corners. A scrollbar stands in the
-// last column of the inset, so a list that scrolls ends one column earlier.
+// roundRows gives the filled rows of a list soft corners, in the blank cells of the
+// inset, so no text moves. Rows of one fill below each other are one block with
+// four corners. A scrollbar stands in the last column of the inset, so a list that
+// scrolls ends one column earlier.
 func roundRows(buf *surface.CellBuffer, r Rect, scroll *ScrollModel, behind cell.Color, tokens *TokenSet) {
 	scrolls := scroll != nil && scroll.MaxOffset() > 0
 	if scrolls {
@@ -149,10 +149,11 @@ func roundRows(buf *surface.CellBuffer, r Rect, scroll *ScrollModel, behind cell
 	blank := func(y int) bool { return buf.Get(left, y).Char == ' ' && buf.Get(right, y).Char == ' ' }
 	above := behind
 	for y := r.Y; y < r.Y+r.H; y++ {
-		bg := fill(y)
-		if !bg.Equal(behind) && !bg.Equal(above) && !bg.Equal(fill(y+1)) && blank(y) {
-			buf.Set(left, y, cell.NewCell(roundLeft, bg, behind, 0))
-			buf.Set(right, y, cell.NewCell(roundRight, bg, behind, 0))
+		bg, below := fill(y), fill(y+1)
+		if !bg.Equal(behind) && blank(y) {
+			top, bottom := !bg.Equal(above), !bg.Equal(below)
+			shapePlace.paintEnd(buf, left, y, false, top, bottom, bg, behind, tokens)
+			shapePlace.paintEnd(buf, right, y, true, top, bottom, bg, behind, tokens)
 			if scrolls {
 				buf.Set(right+1, y, cell.BlankCell(behind))
 			}
@@ -165,20 +166,4 @@ func roundRows(buf *surface.CellBuffer, r Rect, scroll *ScrollModel, behind cell
 // lays out itself. Its rows keep their first and last column blank.
 func RoundRows(buf *surface.CellBuffer, r Rect, behind cell.Color, tokens *TokenSet) {
 	roundRows(buf, r, nil, behind, tokens)
-}
-
-// The round ends of a chip or a row, from the icon font.
-const (
-	roundLeft  = '\ue0b6'
-	roundRight = '\ue0b4'
-)
-
-// PaintChipFill fills r, one row on buf, as a chip with round ends. The text of
-// the chip keeps off its first and last column.
-func PaintChipFill(buf *surface.CellBuffer, r Rect, fill, behind cell.Color) {
-	FillRect(buf, 0, 0, r, cell.BlankCell(fill))
-	if r.W >= 2 {
-		buf.Set(r.X, r.Y, cell.NewCell(roundLeft, fill, behind, 0))
-		buf.Set(r.X+r.W-1, r.Y, cell.NewCell(roundRight, fill, behind, 0))
-	}
 }

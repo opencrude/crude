@@ -176,7 +176,7 @@ func TestWorkspaceNavigationPreservesIndependentSearchAndDivider(t *testing.T) {
 	}
 }
 
-func TestWorkspaceSidebarHasNamePathPairsWithoutGapsAndAuthoritativeCurrentEdge(t *testing.T) {
+func TestWorkspaceSidebarKeepsPathsAndAuthoritativeCurrentWithoutGaps(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
 	wsOf(app).RootPath = t.TempDir()
@@ -188,32 +188,19 @@ func TestWorkspaceSidebarHasNamePathPairsWithoutGapsAndAuthoritativeCurrentEdge(
 	app.paintShellFrame()
 	list, _ := app.rootHost.ScreenRect(activitylist.ListID)
 	pane, _ := app.rootHost.ScreenRect(activitylist.ScreenID)
-	for row, label := range []string{"New workspace", "crude", "crude", "ox", "ox"} {
+	start, ok := app.rootHost.ScreenRect(app.activity.list.StartID(0))
+	if !ok || start.Y != pane.Y+1 || !strings.Contains(rowText(app, start.Y), "New workspace") {
+		t.Fatal("workspace start is not below search")
+	}
+	for row, label := range []string{"crude", "ox"} {
 		item, ok := app.activity.list.ItemAtLocalY(list.Y - pane.Y + row)
-		if !ok || item.Label != label {
-			t.Fatalf("row %d has a spacer/duplicate instead of %q: %+v", row, label, item)
+		path := []string{root, other}[row]
+		if !ok || item.Label != label || item.ID != sidebarItemWorkspacePrefix+path || item.SearchText != path || item.Tooltip == "" || !strings.Contains(rowText(app, list.Y+row), label) {
+			t.Fatalf("workspace %d lost title or path: %+v", row, item)
 		}
 	}
-	for row, path := range map[int]string{2: root, 4: other} {
-		item, _ := app.activity.list.ItemAtLocalY(list.Y - pane.Y + row)
-		if item.Subtitle != path {
-			t.Fatal("workspace row discarded its path")
-		}
-		// The path is indented under the row's icon; check its first drawn cell.
-		x := list.X + 1 // skip the leading padding
-		for x < list.X+list.W && strings.TrimSpace(app.mainSurf.Buffer().Get(x, list.Y+row).Content) == "" {
-			x++
-		}
-		cell := app.mainSurf.Buffer().Get(x, list.Y+row)
-		if cell.Content != path[:1] {
-			t.Fatalf("row %d does not draw its path: first cell %q", row, cell.Content)
-		}
-		if cell.FG != ui.NewTokenSet(app.Theme).Color(ui.ColorMuted) {
-			t.Fatal("rendered path did not use theme-adaptable muted text")
-		}
-	}
-	if item, _ := app.activity.list.SelectedItem(); item.ID != sidebarItemNewWorkspace {
-		t.Fatal("command cursor did not match other sidebars")
+	if item, ok := app.activity.list.SelectedItem(); !ok || item.ID != sidebarItemWorkspacePrefix+root {
+		t.Fatalf("first workspace not selected: %+v", item)
 	}
 	app.Update(tea.KeyPressMsg{Code: tea.KeyEnd}) // Browse ox without opening it.
 	app.paintShellFrame()
@@ -221,25 +208,21 @@ func TestWorkspaceSidebarHasNamePathPairsWithoutGapsAndAuthoritativeCurrentEdge(
 	app.paintShellFrame()
 	buf := app.mainSurf.Buffer()
 	tokens := ui.NewTokenSet(app.Theme)
-	for _, row := range []int{1, 2} {
-		if got := buf.Get(list.X+2, list.Y+row).BG; got != tokens.Color(ui.ColorSelection) {
-			t.Fatal("the name and the path of the current workspace do not have its fill")
-		}
+	if got := buf.Get(list.X+2, list.Y).BG; got != tokens.Color(ui.ColorSelection) {
+		t.Fatal("current workspace lost its fill")
 	}
-	if strings.Contains(rowText(app, list.Y+1), "Current") || buf.Get(list.X, list.Y+1).Content == tokens.Glyphs().FocusEdge || buf.Get(list.X, list.Y+2).Content == tokens.Glyphs().FocusEdge {
-		t.Fatal("the fill marks the current workspace, not a stripe or a second label")
+	if strings.Contains(rowText(app, list.Y), "Current") || buf.Get(list.X, list.Y).Content == tokens.Glyphs().FocusEdge {
+		t.Fatal("current workspace must not have a stripe or second label")
 	}
-	if buf.Get(list.X+2, list.Y).BG != tokens.Color(ui.ColorSubPaneBg) {
-		t.Fatal("New Workspace control background disappeared after focus left")
+	if buf.Get(start.X+2, start.Y).BG != tokens.Color(ui.ColorBg) {
+		t.Fatal("start kept its fill after focus left")
 	}
-	for _, y := range []int{list.Y + 3, list.Y + 4} {
-		if got := buf.Get(list.X+2, y).BG; got != tokens.Color(ui.ColorBg) {
-			t.Fatal("inactive workspace retained a false active fill")
-		}
+	if got := buf.Get(list.X+2, list.Y+1).BG; got != tokens.Color(ui.ColorBg) {
+		t.Fatal("inactive workspace retained a false active fill")
 	}
 	app.applyWorkspaceListing(launcherWorkspacesMsg{Infos: []projectstore.Info{app.workspaces.infos[1], app.workspaces.infos[0]}})
 	app.paintShellFrame()
-	if !app.workspaceSidebarItems()[2].Active || app.workspaceSidebarItems()[1].Active || app.ws.RootPath() != root {
+	if !app.workspaceSidebarItems()[1].Active || app.workspaceSidebarItems()[0].Active || app.ws.RootPath() != root {
 		t.Fatal("recency reorder changed current workspace authority")
 	}
 }
@@ -254,7 +237,7 @@ func TestWorkspaceSidebarContextMenuSharesResourceDeleteAndFencesLifetime(t *tes
 	app.setActivity(activityWorkspaces, true)
 	app.paintShellFrame()
 	r, _ := app.rootHost.ScreenRect(activitylist.ListID)
-	menu := app.buildWorkspaceSidebarContextMenu(tea.Mouse{X: r.X + 2, Y: r.Y + 4}) // path row of the other workspace
+	menu := app.buildWorkspaceSidebarContextMenu(tea.Mouse{X: r.X + 2, Y: r.Y + 1}) // the other workspace
 	var remove ui.ContextMenuItem
 	for _, section := range menu.Sections {
 		for _, item := range section.Items {
@@ -266,10 +249,10 @@ func TestWorkspaceSidebarContextMenuSharesResourceDeleteAndFencesLifetime(t *tes
 	if remove.Action == nil || remove.Disabled {
 		t.Fatal("sidebar resource has no usable shared Delete action")
 	}
-	if _, hit := app.activityItemAtMouse(tea.Mouse{X: r.X + r.W, Y: r.Y + 4}); hit {
+	if _, hit := app.activityItemAtMouse(tea.Mouse{X: r.X + r.W, Y: r.Y + 1}); hit {
 		t.Fatal("scrollbar gutter resolved as the adjacent workspace")
 	}
-	current := app.buildWorkspaceSidebarContextMenu(tea.Mouse{X: r.X + 2, Y: r.Y + 1})
+	current := app.buildWorkspaceSidebarContextMenu(tea.Mouse{X: r.X + 2, Y: r.Y})
 	for _, section := range current.Sections {
 		for _, item := range section.Items {
 			if (item.Label == "Delete workspace" || item.Label == "Open") && !item.Disabled {
@@ -322,8 +305,8 @@ func TestWorkspaceSidebarRefreshAnimatesWithoutLoadingTextOrLauncher(t *testing.
 	if got, _ := app.rootHost.ScreenRect(activitylist.ListID); got != list {
 		t.Fatal("refresh moved the list hit targets")
 	}
-	if got := app.mainSurf.Buffer().Get(list.X+2, list.Y).BG; got != ui.NewTokenSet(app.Theme).Color(ui.ColorSubPaneBg) {
-		t.Fatal("New Workspace control background disappeared during unfocused refresh")
+	if r, ok := app.rootHost.ScreenRect(app.activity.list.StartID(0)); !ok || !strings.Contains(rowTextFrom(app, r.Y, r.X), "New workspace") {
+		t.Fatal("New workspace disappeared during an unfocused refresh")
 	}
 	app.Update(launcherWorkspacesMsg{Gen: gen - 1, Infos: nil})
 	if !app.wantsFastTick() {
@@ -347,7 +330,7 @@ func TestWorkspaceSidebarRefreshAnimatesWithoutLoadingTextOrLauncher(t *testing.
 	if app.wantsFastTick() || app.workspaces.listLoading {
 		t.Fatal("settled catalog kept animating")
 	}
-	if !strings.Contains(bufferPlain(app.mainSurf.Buffer()), "D:/crude") {
+	if !strings.Contains(app.workspaceSidebarItems()[0].Tooltip, "D:/crude") {
 		t.Fatal("refresh lost the retained workspace path")
 	}
 }

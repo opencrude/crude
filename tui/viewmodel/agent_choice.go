@@ -68,7 +68,8 @@ func (m *App) leadRows(current *sessionLead, pick func(sessionLead) func()) []ui
 		item.Submenu = &ui.ContextMenuState{Title: lead.name, SearchPlaceholder: "Find an account", Lazy: true, Prepare: func(menu *ui.ContextMenuState) {
 			menu.Sections = []ui.ContextMenuSection{{SectionLabel: lead.name + " on", Searchable: true, Items: m.leadAccountRows(used, pick)}}
 		}}
-		items = append(items, m.withMenuIcon(ui.AgentIcon, item))
+		item.Mark = m.menuMark(ui.ActionIcon{Nerd: m.modelIcon(used.account, used.model)})
+		items = append(items, item)
 	}
 	return items
 }
@@ -141,7 +142,7 @@ func (m *App) startLead(group window.GroupID, request newAgentRequest) func(sess
 // newAgentWithMenu starts a new session with an agent of the person's choice. A
 // click on an agent takes it as it is.
 func (m *App) newAgentWithMenu(group window.GroupID) *ui.ContextMenuState {
-	return &ui.ContextMenuState{Title: "New agent with", SearchPlaceholder: "Search agents", Prepare: func(menu *ui.ContextMenuState) {
+	return &ui.ContextMenuState{Title: "New chat with", SearchPlaceholder: "Search agents", Prepare: func(menu *ui.ContextMenuState) {
 		menu.Sections = []ui.ContextMenuSection{{Searchable: true, Items: m.leadRows(nil, m.startLead(group, newAgentRequest{}))}}
 	}}
 }
@@ -152,9 +153,9 @@ func (m *App) chooseAgentAccount(request newAgentRequest) (tea.Cmd, bool) {
 	if request.lead.role != "" || request.lead.account != "" || len(m.ws.AllAccounts()) == 0 {
 		return nil, false
 	}
-	setup := m.withMenuIcon(ui.SettingsIcon, ui.ContextMenuItem{Label: "Choose for every new agent…", Action: func() { m.runDetachedAsyncCmd(m.openApplicationMainAgent()) }})
-	menu := &ui.ContextMenuState{Title: "Start the agent on", SearchPlaceholder: "Find an account", Sections: []ui.ContextMenuSection{
-		{SectionLabel: "Start the agent on", Searchable: true, Items: m.leadAccountRows(request.lead, m.startLead(0, request))}, {Items: []ui.ContextMenuItem{setup}},
+	setup := m.withMenuIcon(ui.SettingsIcon, ui.ContextMenuItem{Label: "Choose for every new chat…", Action: func() { m.runDetachedAsyncCmd(m.openApplicationMainAgent()) }})
+	menu := &ui.ContextMenuState{Title: "Start the chat on", SearchPlaceholder: "Find an account", Sections: []ui.ContextMenuSection{
+		{SectionLabel: "Start the chat on", Searchable: true, Items: m.leadAccountRows(request.lead, m.startLead(0, request))}, {Items: []ui.ContextMenuItem{setup}},
 	}}
 	return m.openMenuFor(ui.Rect{}, menu), true
 }

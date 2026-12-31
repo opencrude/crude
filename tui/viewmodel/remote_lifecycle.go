@@ -318,7 +318,7 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 	if msg.result == nil || msg.result.Error != "" {
 		m.workspaces.resumeID = ""
 		if msg.newAgent.afterClear {
-			issue := statuscenter.OperationIssue{Title: "Conversation cleared", Summary: "Crude could not start the new agent."}
+			issue := statuscenter.OperationIssue{Title: "Conversation cleared", Summary: "Crude could not start the new chat."}
 			if msg.newAgent.incognito {
 				issue.Summary = "Crude could not start the new Incognito agent."
 			}

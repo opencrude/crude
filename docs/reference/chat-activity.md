@@ -1129,7 +1129,7 @@ usage by producing model below the aggregate totals.
   reasoning, requests and turns. A reported miss is `0.0%`; missing data is
   **Not reported**. A partial bill shows `≥$12.34`, and no known price shows
   `$?`, never a false zero. Readings update while the menu is open. Choose a
-  row to open **Workspace → Agents** at that agent’s details. A model change
+  row to open **Workspace → Chats** at that agent’s details. A model change
   does not erase costs or reuse the previous model's context limit. The meter never
   reports upload bytes or lifecycle status. Session uptime
   is not a header fact: it belongs to the Workspace panel, because it is rarely

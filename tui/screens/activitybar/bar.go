@@ -77,31 +77,28 @@ func ViewFromID(id string) (View, bool) {
 func (v View) Label() string {
 	switch v {
 	case ViewAgents:
-		return "Agents"
+		return "Chats"
 	case ViewWorkspaces:
-		return "Recent Workspaces"
+		return "Workspaces"
 	case ViewRemotes:
-		return "Remotes"
+		return "Remote"
 	case ViewSettings:
 		return "Settings"
 	default:
-		return "Explorer"
+		return "Files"
 	}
 }
 
-// Icon returns the rail glyph for the view. Nerd-font codepoints come from
-// the same coverage the file tree already relies on; the fallbacks are ASCII initials.
-func (v View) Icon(nerdFont bool) string {
+// Icon returns the rail glyph for the view. Without an icon font it is the first
+// letter.
+func (v View) Icon(tokens *ui.TokenSet) string {
 	if v == ViewSettings {
-		return SettingsIcon(nerdFont)
+		return SettingsIcon(tokens.NerdFont())
 	}
-	if nerdFont {
+	if tokens.NerdFont() {
 		switch v {
 		case ViewAgents:
-			// nf-md-robot: a neutral agent glyph instead of one operating
-			// system's logo. Present in both the 2.x and 3.x glyph sets;
-			// nf-fa-robot (U+F544) is a down-arrow there.
-			return ui.AgentIcon.Nerd
+			return tokens.ChatIcon().Nerd
 		case ViewWorkspaces:
 			return ui.WorkspaceIcon.Nerd // nf-fa-briefcase
 		case ViewRemotes:
@@ -112,7 +109,7 @@ func (v View) Icon(nerdFont bool) string {
 	}
 	switch v {
 	case ViewAgents:
-		return "A"
+		return "C"
 	case ViewWorkspaces:
 		return "W"
 	case ViewRemotes:
@@ -124,8 +121,11 @@ func (v View) Icon(nerdFont bool) string {
 
 // Title adds a view icon only when the font supports it. The plain
 // initial belongs to the bare rail, not a menu with a full label.
-func (v View) Title(label string, nerd bool) string {
-	return ui.ActionIcon{Nerd: v.Icon(true)}.Prefix(nerd, label)
+func (v View) Title(label string, tokens *ui.TokenSet) string {
+	if !tokens.NerdFont() {
+		return label
+	}
+	return ui.IconText(v.Icon(tokens), label)
 }
 
 // SettingsIcon is the manage control pinned to the bottom of the rail.
@@ -148,7 +148,6 @@ type Screen struct {
 	tokens    *ui.TokenSet
 	active    View
 	panelOpen bool
-	nerdFont  bool
 	badges    map[View]int
 	order     []View
 	buttons   [ViewRemotes + 1]*railDestination
@@ -266,7 +265,6 @@ func (s *Screen) SetBadge(v View, n int) {
 func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	s.tokens = tokens
 	s.th = tokens.Theme()
-	s.nerdFont = tokens.NerdFont()
 	s.border.SetTokens(tokens)
 	s.border.SetForeground(tokens.TreeBorderFg())
 }
@@ -322,7 +320,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	count := s.visibleCount(r.H)
 	for i, v := range s.order[:count] {
 		button := s.buttons[v]
-		place(button.RailButton, i*RowStride, v.Icon(s.nerdFont), v == s.active)
+		place(button.RailButton, i*RowStride, v.Icon(s.tokens), v == s.active)
 		s.children = append(s.children, button)
 	}
 	if count < len(s.order) && s.rowsForEntries(r.H) >= RowStride {
@@ -339,7 +337,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			s.children = append(s.children, s.helper)
 		}
 		s.settings.SetIconRow(RowStride - 1)
-		place(s.settings.RailButton, y, ViewSettings.Icon(s.nerdFont), s.active == ViewSettings)
+		place(s.settings.RailButton, y, ViewSettings.Icon(s.tokens), s.active == ViewSettings)
 		s.children = append(s.children, s.settings)
 	}
 }

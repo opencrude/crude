@@ -77,9 +77,9 @@ func (m *App) selectionSection(items []ui.ContextMenuItem) ui.ContextMenuSection
 	for i := range items {
 		switch items[i].ID {
 		case ui.SelectionRow:
-			items[i].Mark = m.menuMark(ui.CheckIcon)
+			items[i].Mark = m.menuMark(ui.SelectRowIcon)
 		case ui.SelectionAll:
-			items[i].Mark = m.menuMark(ui.SelectionIcon)
+			items[i].Mark = m.menuMark(ui.SelectRowsIcon)
 		case ui.SelectionClear:
 			items[i].Mark = m.menuMark(ui.CloseIcon)
 		}
@@ -178,9 +178,9 @@ func (m *App) resourceGroupOps(rows []ui.ListItem) []resourceGroupOp {
 		}
 	}
 	var ops []resourceGroupOp
-	agents := func(id, verb, end string, icon ui.ActionIcon, ids []string, run func(...string) tea.Cmd) {
+	group := func(id, verb, noun, end string, icon ui.ActionIcon, ids []string, run func(...string) tea.Cmd) {
 		if len(ids) > 0 {
-			ops = append(ops, resourceGroupOp{resourceGroupPrefix + id, verb + " " + countNoun(len(ids), "agent") + end, icon, func() tea.Cmd { return run(ids...) }})
+			ops = append(ops, resourceGroupOp{resourceGroupPrefix + id, verb + " " + countNoun(len(ids), noun) + end, icon, func() tea.Cmd { return run(ids...) }})
 		}
 	}
 	each := func(apply func(string)) func(...string) tea.Cmd {
@@ -193,13 +193,16 @@ func (m *App) resourceGroupOps(rows []ui.ListItem) []resourceGroupOp {
 			return nil
 		}
 	}
-	agents("stop", "Stop", "", ui.StopIcon, working, m.stopAgents)
-	agents("end", "End", "", ui.PowerIcon, ending, m.endAgents)
-	agents("minimize", "Minimize", "", ui.MinimizedIcon, shown, each(m.minimizeAgent))
-	agents("restore", "Restore", "", ui.AgentIcon, minimized, each(m.restoreAgent))
+	group("stop", "Stop", "agent", "", ui.StopIcon, working, m.stopAgents)
+	group("end", "End", "agent", "", ui.PowerIcon, ending, m.endAgents)
+	group("minimize", "Minimize", "chat", "", ui.MinimizedIcon, shown, each(m.minimizeAgent))
+	group("restore", "Open", "chat", "", m.rootHost.Tokens().ChatIcon(), minimized, each(m.restoreAgent))
 	// Delete acts on the main agents of a mixed selection, open or saved.
 	// Subagents, Errand and Incognito agents stay as they are.
-	agents("delete", "Delete", "…", ui.TrashIcon, sessions, m.previewSessionClear)
+	pin, unpin := m.splitPinned(sessions)
+	group("pin", "Pin", "chat", "", ui.PinIcon, pin, func(ids ...string) tea.Cmd { return m.pinChats(true, ids...) })
+	group("unpin", "Unpin", "chat", "", ui.PinnedIcon, unpin, func(ids ...string) tea.Cmd { return m.pinChats(false, ids...) })
+	group("delete", "Delete", "chat", "…", ui.TrashIcon, sessions, m.previewSessionClear)
 	if len(tests) > 0 {
 		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "test", "Test " + countNoun(len(tests), "connection"), ui.ConnectIcon, func() tea.Cmd {
 			for _, test := range tests {

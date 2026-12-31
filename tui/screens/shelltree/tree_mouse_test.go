@@ -61,6 +61,17 @@ func treeMouseHost(t *testing.T, model *filetree.Model) *ui.Host {
 	return host
 }
 
+func paintedPath(t *testing.T, host *ui.Host) string {
+	t.Helper()
+	r, ok := host.ScreenRect(shelltree.TreeID)
+	if !ok || r.Y < 1 {
+		t.Fatal("no space for the path above the mounted tree")
+	}
+	buf := surface.NewCellBuffer(r.X+r.W+2, r.Y+r.H)
+	host.Paint(buf)
+	return shelltree.PlainRow(buf, r.Y-1, r.X+r.W)
+}
+
 func cursorBase(model *filetree.Model) string {
 	idx := model.CursorIndex()
 	nodes := model.VisibleNodes()
@@ -80,16 +91,16 @@ func TestTreeMouseClickRowMapping(t *testing.T) {
 		filter  bool
 		screenY int
 	}{
-		{"no_filter_row0", false, 1},
-		{"no_filter_row1", false, 2},
-		{"no_filter_row2", false, 3},
-		{"no_filter_row3", false, 4},
-		{"no_filter_row4", false, 5},
-		{"filter_row0_first_tree_row", true, 1},
-		{"filter_row1", true, 2},
-		{"filter_row2", true, 3},
-		{"filter_row3", true, 4},
-		{"filter_row4", true, 5},
+		{"no_filter_row0", false, 2},
+		{"no_filter_row1", false, 3},
+		{"no_filter_row2", false, 4},
+		{"no_filter_row3", false, 5},
+		{"no_filter_row4", false, 6},
+		{"filter_row0_first_tree_row", true, 2},
+		{"filter_row1", true, 3},
+		{"filter_row2", true, 4},
+		{"filter_row3", true, 5},
+		{"filter_row4", true, 6},
 	}
 
 	for _, tc := range cases {
@@ -105,8 +116,8 @@ func TestTreeMouseClickRowMapping(t *testing.T) {
 				t.Fatalf("need %d visible nodes, got %d", len(names), len(nodes))
 			}
 
-			// The painted row a user sees at screenY, below icon + search.
-			wantIdx := tc.screenY - 1
+			// The painted row a user sees at screenY, below search and path.
+			wantIdx := tc.screenY - 2
 			if wantIdx < 0 || wantIdx >= len(nodes) {
 				t.Fatalf("wantIdx %d out of range", wantIdx)
 			}
@@ -211,13 +222,13 @@ func TestTreeMouseClickRealShellGeometry(t *testing.T) {
 	}
 
 	// Sidebar slot starts at screen Y=1: icon+search paints at Y=1 and the
-	// first tree row at Y=2, the second at Y=3.
+	// path at Y=3, then the first file at Y=4.
 	for _, tc := range []struct {
 		screenY int
 		wantIdx int
 	}{
-		{2, 0},
-		{3, 1},
+		{4, 0},
+		{5, 1},
 	} {
 		model, got := clickAt(tc.screenY)
 		want := filepath.Base(model.VisibleNodes()[tc.wantIdx].Path)
@@ -243,12 +254,12 @@ func TestTreeViewScreenRect_BelowFilterRow(t *testing.T) {
 	if !ok {
 		t.Fatal("tree view not mounted")
 	}
-	// Icon+search occupy slot row 0; the tree view starts at slot row 1.
-	if treeRect.Y != 2 {
-		t.Fatalf("tree view screen rect Y=%d, want 2 (slot.Y=1 + treeY=1)", treeRect.Y)
+	// Search, gap and path precede the tree in this tall slot.
+	if treeRect.Y != 4 {
+		t.Fatalf("tree view screen rect Y=%d, want 4 (slot.Y=1 + treeY=3)", treeRect.Y)
 	}
-	if treeRect.X != 0 || treeRect.W != 29 {
-		t.Fatalf("tree view screen rect X/W=%d/%d, want 0/29 (a row has its own left margin, no scrollbar)", treeRect.X, treeRect.W)
+	if treeRect.X != 1 || treeRect.W != 27 {
+		t.Fatalf("tree view screen rect X/W=%d/%d, want 1/27 (margins on both sides, no scrollbar)", treeRect.X, treeRect.W)
 	}
 }
 
@@ -268,8 +279,8 @@ func TestTreeMouseClickBreadcrumbOffset(t *testing.T) {
 	if model.ScrollOffset() != 3 {
 		t.Fatalf("precondition: scroll offset 3, got %d", model.ScrollOffset())
 	}
-	if crumb := filetree.BreadcrumbLine(model, 80); crumb == "" || strings.Contains(crumb, filepath.Base(model.RootPath())) {
-		t.Fatalf("breadcrumb %q should name the nested folder, not the workspace root", crumb)
+	if crumb := paintedPath(t, host); !strings.Contains(crumb, filepath.Base(model.RootPath())+" › nested") {
+		t.Fatalf("breadcrumb %q should show the project and nested folder", crumb)
 	}
 	nodes := model.VisibleNodes()
 	want := filepath.Base(nodes[3].Path)
@@ -302,8 +313,8 @@ func TestTreeMouseClickBreadcrumbAndFilter(t *testing.T) {
 	if model.ScrollOffset() != 3 {
 		t.Fatalf("precondition: scroll offset 3, got %d", model.ScrollOffset())
 	}
-	if crumb := filetree.BreadcrumbLine(model, 80); crumb == "" || strings.Contains(crumb, filepath.Base(model.RootPath())) {
-		t.Fatalf("breadcrumb %q should name the nested folder, not the workspace root", crumb)
+	if crumb := paintedPath(t, host); !strings.Contains(crumb, filepath.Base(model.RootPath())+" › nested") {
+		t.Fatalf("breadcrumb %q should show the project and nested folder", crumb)
 	}
 	nodes := model.VisibleNodes()
 	want := filepath.Base(nodes[3].Path)
@@ -347,7 +358,7 @@ func TestTreeBreadcrumbRevealsClickedAncestor(t *testing.T) {
 		for column := r.X; column+len(target) <= r.X+r.W; column++ {
 			var label strings.Builder
 			for index := range len(target) {
-				label.WriteRune(buf.Get(column+index, r.Y).Char)
+				label.WriteRune(buf.Get(column+index, r.Y-1).Char)
 			}
 			if label.String() == target {
 				x = column
@@ -357,15 +368,13 @@ func TestTreeBreadcrumbRevealsClickedAncestor(t *testing.T) {
 		if x < 0 {
 			t.Fatalf("ancestor %s is not painted in the breadcrumb", target)
 		}
-		host.Handle(tea.MouseClickMsg{X: x, Y: r.Y, Button: tea.MouseLeft})
+		host.Handle(tea.MouseClickMsg{X: x, Y: r.Y - 1, Button: tea.MouseLeft})
 		if got := cursorBase(model); got != target || model.ScrollOffset() >= 5 {
 			t.Fatalf("breadcrumb did not select/reveal %s: selection=%s offset=%d", target, got, model.ScrollOffset())
 		}
 		host.Paint(buf)
 		rowY := r.Y
-		if filetree.BreadcrumbLine(model, r.W) != "" {
-			rowY++
-		}
+
 		var row strings.Builder
 		for column := r.X; column < r.X+r.W; column++ {
 			row.WriteRune(buf.Get(column, rowY).Char)
@@ -398,18 +407,18 @@ func TestScrolledTreeRebasesOnlySharedOffscreenAncestry(t *testing.T) {
 	model.SetScrollOffset(3) // Only c's children fill the viewport.
 	screen := shelltree.New(theme.DefaultDark(), model)
 	host := ui.NewHost(theme.DefaultDark(), screen)
-	host.Resize(37, 7)
+	host.Resize(24, 7)
 	host.Layout()
-	if crumb := screen.TreeControl().Breadcrumb(); !strings.Contains(crumb, "c") {
+	if crumb := paintedPath(t, host); !strings.Contains(crumb, "c") {
 		t.Fatalf("viewport failed to publish its shared breadcrumb: %q", crumb)
 	}
 	paint := func() string {
-		buf := surface.NewCellBuffer(37, 7)
+		buf := surface.NewCellBuffer(24, 7)
 		host.Paint(buf)
 		var text strings.Builder
 		for y := 1; y < 7; y++ {
 			// Scrollbar/thumb scheduling is independent of tree-row geometry.
-			text.WriteString(shelltree.PlainRow(buf, y, 30))
+			text.WriteString(shelltree.PlainRow(buf, y, 21))
 			text.WriteByte('\n')
 		}
 		return text.String()
@@ -438,14 +447,14 @@ func TestScrolledTreeRebasesOnlySharedOffscreenAncestry(t *testing.T) {
 	model.SetScrollOffset(model.VisibleNodeCount() - model.VisibleHeight())
 	host.MarkLayout()
 	host.Layout()
-	if crumb := screen.TreeControl().Breadcrumb(); !strings.Contains(crumb, "a") || !strings.Contains(crumb, "c") {
+	if crumb := paintedPath(t, host); !strings.Contains(crumb, "…") || !strings.Contains(crumb, "c") {
 		t.Fatalf("normal breadcrumb disappeared at the mixed-branch boundary: %q", crumb)
 	}
 	normal := strings.Split(paint(), "\n")[1]
 	if before, _, ok0 := strings.Cut(normal, "file"); !ok0 || rendering.VisibleWidth(before) <= compactX {
 		t.Fatalf("mixed-branch mode did not restore absolute guide columns: %q", normal)
 	}
-	buf := surface.NewCellBuffer(37, 7)
+	buf := surface.NewCellBuffer(24, 7)
 	host.Paint(buf)
 	crumbRect, ok := host.ScreenRect(shelltree.TreeID)
 	if !ok {
@@ -453,14 +462,14 @@ func TestScrolledTreeRebasesOnlySharedOffscreenAncestry(t *testing.T) {
 	}
 	parentX := -1
 	for x := crumbRect.X; x < crumbRect.X+crumbRect.W; x++ {
-		if buf.Get(x, crumbRect.Y).Char == 'c' {
+		if buf.Get(x, crumbRect.Y-1).Char == 'c' {
 			parentX = x
 		}
 	}
 	if parentX < 0 {
 		t.Fatal("normal breadcrumb did not paint the nearest parent")
 	}
-	host.Handle(tea.MouseClickMsg{X: parentX, Y: crumbRect.Y, Button: tea.MouseLeft})
+	host.Handle(tea.MouseClickMsg{X: parentX, Y: crumbRect.Y - 1, Button: tea.MouseLeft})
 	if selected := model.SelectedNode(); selected == nil || selected.Path != deep {
 		t.Fatalf("normal breadcrumb lost its parent click target: %+v", selected)
 	}
@@ -488,17 +497,17 @@ func TestNestedScrollbarCanReachFinalFile(t *testing.T) {
 	h.Handle(tea.MouseWheelMsg{X: 8, Y: 1, Button: tea.MouseWheelUp})
 	h.Layout()
 	if model.ScrollOffset() != 14 {
-		t.Fatal("wheel over the sticky path did not scroll three rows")
+		t.Fatalf("wheel over the sticky path did not scroll three rows: offset %d", model.ScrollOffset())
 	}
 	h.Handle(tea.MouseWheelMsg{X: 2, Y: 1, Button: tea.MouseWheelUp})
 	h.Layout()
 	if model.ScrollOffset() != 11 || model.CursorIndex() != 0 {
 		t.Fatal("wheel over a path link did not scroll the tree")
 	}
-	h.Resize(40, 26)
+	h.Resize(40, 28)
 	h.Layout()
 	if model.ScrollOffset() != 0 || model.VisibleHeight() != 25 {
-		t.Fatal("fitting the whole tree did not release the sticky path row")
+		t.Fatal("whole tree does not fit under the three chrome rows")
 	}
 	h.Resize(40, 10)
 	h.Layout()
@@ -522,5 +531,41 @@ func TestNestedScrollbarCanReachFinalFile(t *testing.T) {
 	h.Paint(b)
 	if cursorBase(model) != "a.go" || !strings.Contains(bufferPlain(b), "a.go") {
 		t.Fatalf("keyboard did not reveal the selected file:\n%s", bufferPlain(b))
+	}
+}
+
+func TestPathRowOwnsRootIconSeparatorsAndFileCommands(t *testing.T) {
+	for _, nerd := range []bool{false, true} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont = &nerd
+		model := nestedScrollFixture(t, "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o")
+		model.SetScrollOffset(3)
+		screen := shelltree.New(th, model)
+		host := ui.NewHost(th, screen)
+		host.Resize(40, 10)
+		host.Layout()
+		text := paintedPath(t, host)
+		prefix := filepath.Base(model.RootPath()) + " › nested"
+		if !strings.Contains(text, prefix) || strings.Contains(text, ui.OpenFolderIcon.Nerd) != nerd {
+			t.Fatalf("nerd=%t path %q, want %q", nerd, text, prefix)
+		}
+		tree, _ := host.ScreenRect(shelltree.TreeID)
+		filter, _ := host.ScreenRect(shelltree.FilterID)
+		if filter.Y != 0 || tree.Y != 2 || host.HitTest(filter.X, 0) != shelltree.FilterID {
+			t.Fatal("search, path and rows overlap")
+		}
+		for id, action := range map[ui.ComponentID]string{shelltree.NewFileID: shelltree.ActionNewFile, shelltree.MoreID: shelltree.ActionMore} {
+			r, ok := host.ScreenRect(id)
+			if !ok || r.Y != tree.Y-1 {
+				t.Fatalf("missing path command: %s", id)
+			}
+			for _, msg := range []tea.Msg{tea.MouseClickMsg{X: r.X + 1, Y: r.Y, Button: tea.MouseLeft}, tea.KeyPressMsg{Code: tea.KeyEnter}, tea.KeyPressMsg{Code: tea.KeySpace}} {
+				host.Focus(id)
+				res := host.Handle(msg)
+				if res.Action == nil || res.Action.ID != action {
+					t.Errorf("%s via %T: %+v", action, msg, res.Action)
+				}
+			}
+		}
 	}
 }

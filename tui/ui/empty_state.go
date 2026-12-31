@@ -110,10 +110,11 @@ func (e EmptyState) Paint(buf *surface.CellBuffer, ox, oy int, r Rect, tokens *T
 	}
 	y += rows - len(hint) - 1
 	title := e.Title
-	// Two columns after the picture: a wide one, such as the gears, fills
-	// the first.
-	if lead := rendering.VisibleWidth(icon) + 2; !large && icon != "" && rendering.VisibleWidth(title)+lead <= r.W {
-		title = icon + "  " + title
+	// The title starts in the third column: a wide picture, such as the
+	// gears, fills the second one, and a logo has it already.
+	lead := icon + strings.Repeat(" ", max(1, RowIconColumns-rendering.VisibleWidth(icon)))
+	if !large && icon != "" && rendering.VisibleWidth(lead+title) <= r.W {
+		title = lead + title
 		center(y, title, ColorFg, cell.AttrBold, LeadTitle)
 		buf.WriteString(ox+r.X+(r.W-rendering.VisibleWidth(title))/2, oy+r.Y+y, icon, ink, bg, 0)
 	} else {

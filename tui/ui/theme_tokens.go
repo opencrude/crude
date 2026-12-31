@@ -549,23 +549,41 @@ func (ts *TokenSet) TextSelectionColors(fg cell.Color) (cell.Color, cell.Color) 
 func (ts *TokenSet) NerdFont() bool { return ts != nil && ts.lastNerdFont }
 
 // AgentLogo returns the logo of a provider or an agent program, two cells wide,
-// or "" when the terminal cannot draw it.
+// or "" when the terminal cannot draw it or the person wants plain characters.
 func (ts *TokenSet) AgentLogo(name string) string {
-	if !ts.CrudeFont() {
+	if !ts.NerdFont() || !ts.CrudeFont() {
 		return ""
 	}
 	return fileicons.AgentLogo(name)
 }
 
+// ModelLogo returns the logo of the maker of a model, two cells wide, or "" when
+// nobody knows it or there are no logos.
+func (ts *TokenSet) ModelLogo(model string) string {
+	if !ts.NerdFont() || !ts.CrudeFont() {
+		return ""
+	}
+	return fileicons.ModelLogo(model)
+}
+
 // ErrandMark is the icon of Errand, the drop of Crude: full, or low while the
 // clock shows that it works. It is two cells wide in Crude's own font, as the
-// logos are.
+// logos are. Among the letters of a plain rail it is a letter too.
 func (ts *TokenSet) ErrandMark(low bool) string {
+	if !ts.NerdFont() {
+		return "E"
+	}
 	name, mark := "crude", ts.Glyphs().Errand
 	if low {
 		name, mark = "crude-half", ts.Glyphs().ErrandWorking
 	}
 	return cmp.Or(ts.AgentLogo(name), mark)
+}
+
+// ChatIcon is the icon of the chats: a stack of three layers, the work with AI
+// that a person can open again. It is two cells wide in Crude's own font.
+func (ts *TokenSet) ChatIcon() ActionIcon {
+	return ActionIcon{Text: "C", Nerd: cmp.Or(ts.AgentLogo("chat"), "\U000f0f58")}
 }
 
 // CrudeFont reports whether the terminal draws Crude RTL's own symbols, one cell

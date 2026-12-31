@@ -656,16 +656,16 @@ editor/chat facts. Workspace status remains workspace-owned.
 |-----------|-------|
 | Split focused group right / down | Ctrl+Alt+L / Ctrl+Alt+D (also `Ctrl+\` for right). A file is shown again in the new pane at the same caret and scroll; any other tab gets an empty pane |
 | Arrow aliases for right / down split | Ctrl+Alt+Right / Ctrl+Alt+Down; the OS may intercept these, so letter chords are the displayed defaults |
-| Split with an agent / with a file | Tab menu **Layout**: **Split right with agent** (the last agent, or a new session in the new pane), **Split right with file** (the last file, or the file picker); palette also offers Down |
+| Split with a chat / with a file | Tab menu **Layout**: **Split right with chat** (the last chat, or a new chat in the new pane), **Split right with file** (the last file, or the file picker); palette also offers Down |
 | Open a file in the pane on a side | **Open in pane to the right** (and left / above / below) under **Layout** in the tab menu, or in the palette: the pane's view of the file is selected or added; a new split is made when there is no pane on that side |
 | Move a tab into the pane on a side | Tab menu **Move to pane**: **Move to pane to the right** (and left / above / below); when no pane is there, **Move to new pane to the right** (and the other sides). A file already shown there keeps that view |
 | Go Back / Go Forward | Alt+Left / Alt+Right, the mouse back/forward buttons, and the ← → arrows after the header wordmark (muted when there is no place, so their place stays visible). A focused diff keeps Alt+Left/Right for its previous/next file |
 | Previous / next group | Alt+[ / Alt+] |
 | Previous / next tab in focused group | Ctrl+[ / Ctrl+] |
 | Grow / shrink focused group's containing split | Ctrl+Alt+= / Ctrl+Alt+- |
-| New session in focused group | Ctrl+Alt+N; group **+** at the right end of the tab bar; Ctrl+T then N or + |
+| New chat in focused group | Ctrl+Alt+N; group **+** at the right end of the tab bar; Ctrl+T then N or + |
 | New unnamed buffer | Double-click the empty part of the main tab rail |
-| Empty pane actions | N new agent, O open file, R restore agent, C close pane; Tab/Shift+Tab or arrow keys chooses a row, Enter/Space activates |
+| Empty pane actions | N new chat, O open file, R open a chat, C close pane; Tab/Shift+Tab or arrow keys chooses a row, Enter/Space activates |
 | Close an empty group | **Close pane** action, Ctrl+W, or palette **Close Empty Pane**; never closes a populated group or workspace home |
 | Split an empty pane or move a tab to a new left/right/upper/lower split | Command palette and tab context menu; moving is one preview-validated placement including sole-tab source collapse |
 | Arrange tab beside any exact pane or mixed-axis subtree | Tab context menu **Move beside a pane** / palette **Move Tab Beside a Pane…** → layout scope → Left / Right / Above / Below; leaf scopes also offer **Move into this pane** |
@@ -674,7 +674,7 @@ editor/chat facts. Workspace status remains workspace-owned.
 | Close tabs in the clicked tab's pane | **Close this tab**, other, all, left and right tabs, all in the first level of the menu. |
 | Reorder selected tab inside its group | Palette Move Tab Left/Right in Group |
 | Open File | Ctrl+O, Ctrl+Alt+P → Open File, or the tab strip's context menu |
-| Start or restore an agent in a pane | Right-click a tab, the blank tab strip or an empty pane → **Agents**: **New agent**, **New incognito agent**, **New agent with** (search the agents that can lead a session, each with its account and model. The arrow of an agent opens the accounts and the agent programs, and the arrow of these opens their models. A choice there is for the new agent only, and Settings stay as they are. Errand is never started twice) and **Restore agent** (search minimized agents, then earlier agents, each with its state). The agent opens in the clicked pane. Incognito is on before the agent appears. The palette offers the same commands. |
+| Start or open a chat in a pane | Right-click a tab, the blank tab strip or an empty pane → **Chats**: **New chat**, **New incognito chat**, **New chat with** (search the agents that can lead a session, each with its account and model. The arrow of an agent opens the accounts and the agent programs, and the arrow of these opens their models. The choice applies only to the new chat. Settings do not change. Errand is never started twice) and **Open a chat** (search minimized and saved chats). The chat opens in the clicked pane. Incognito is on before the chat appears. The palette offers the same commands. |
 
 While a session the user asked for is opening (including a request that
 waits for the automatic Errand open), the launcher's New Session action shows
@@ -686,16 +686,15 @@ takes more than a second shows one "Starting the session. Please wait." notice.
 This holds however the user reached the launcher: first start, every agent
 hidden, or a restarted shell.
 
-An empty split shows **This pane is empty** with four inline rows: **New
-agent**, **Open file**, **Restore agent** and **Close pane**. Each row explains
+An empty split shows **This pane is empty** with four inline rows: **New chat**, **Open file**, **Open a chat** and **Close pane**. Each row explains
 its action and shows its key hint; the focused row carries the accent edge, and
 the pane footer points to the right-click split and layout menu. Short panes
 keep only the rows. A small puzzled robot sits above the title only if native
 graphics are available and it fits without moving the actions.
 
-**Restore agent** replaces the empty split's actions with the Agents sidebar
-list, not a floating menu. Search, scrolling, section and saved family folds
-belong to this pane. Click a row or press Enter to restore a minimized agent
+**Open a chat** replaces the empty split's actions with the Chats sidebar
+list, not a floating menu. Search, scrolling and saved family folds
+belong to this pane. Click a row or press Enter to restore a minimized chat
 or resume an earlier conversation here. Esc clears the search first. Back or
 Esc with no search returns to the actions. A restore from the pane menu or
 palette uses this same view in an empty split. A populated tab strip keeps its
@@ -717,7 +716,7 @@ focused-strip alias may select an underlying resource. Files, agents, workspace
 surfaces, Git reviews and local comparisons share pane placement actions. Their
 shared **Close this tab** action retains resource-specific lifecycle
 policy (an agent minimizes, a surface returns to its dock, a comparison closes only its snapshot).
-The empty strip and body share the File, Agents and Pane sections, including
+The empty strip and body share the File, Chats and Pane sections, including
 Close pane, Split right, Split down and Layout. The focus edge spans the full
 height of the selected action inside its fill.
 
@@ -738,7 +737,7 @@ activation close the old popup before invoking its action, so the scope→edge
 follow-up remains open. Menus are clamped to shell bounds and use the shared
 List's scrolling, keeping the final scope reachable in large layouts.
 
-The **Tabs** section is shared by all tab types and the Agents list for an
+The **Tabs** section is shared by all tab types and the Chats list for an
 agent with an open tab. Actions use that tab's position and close only
 matching tabs in that pane. **File → Close saved files** closes unchanged files
 and read-only images, 3D models and PDFs, not unnamed files, agents, comparisons or panels. Each
@@ -841,7 +840,7 @@ composer path.
   first; the window disappears with its last tab. Esc is never a window close
   for pane windows; it belongs to the editor or composer.
 - Entry points: tab context menu **Open in window** (in a window: **Move to Main
-  Area**), file tree **Open in window**, Agents panel **Open in window**, the
+  Area**), file tree **Open in window**, Chats sidebar **Open in window**, the
   **Open window** control on a sub-agent's transcript pane and the dock header
   **W**. Back to the main tabs: the window's **D**, a surface window's **T** and
   the tab menu's **Move to main area**. A core-backed document opens
@@ -855,11 +854,10 @@ composer path.
 
 Close removes the tab from this window immediately. An agent with work
 keeps running. Its conversation, draft, panes, projections and scroll offsets
-stay available through **Agents**. **Minimize agent** and moving a tab to
+stay available through **Chats**. **Minimize chat** and moving a tab to
 another window never end the agent.
 
-An unused new main agent ends instead of accumulating in **Current agents**
-or **Previous agents**. The creating window checks that agent's own composer,
+An unused new main agent ends instead of leaving an empty chat in **Chats**. The creating window checks that agent's own composer,
 including unsent text, references, pending uploads and submissions. The core
 refuses automatic close if another attachment could hold a private draft.
 It checks the actual context and reserves idle admission before closing.
@@ -883,7 +881,7 @@ subagents, forks and resumed sessions do not qualify.
   Background sync preserves deliberate user order and group selections; new
   children belong with their parent rather than another focused empty pane.
   Resumed completed children are
-  retained in the Agents panel as closed review surfaces, never mass-opened.
+  retained in the Chats sidebar as closed review surfaces, never mass-opened.
   The core publishes a restored parent and all of its children in one update
   for connected shells, as it does in a new shell's initial snapshot. A family
   starts folded when no descendant is running, unless the person opened it
@@ -893,19 +891,14 @@ subagents, forks and resumed sessions do not qualify.
   launcher / chat / editor must use the latter, otherwise a workspace
   whose agents are all minimized shows an empty chat instead of the
   launcher. `Count()` stays the true total for the aggregate status report and
-  the Agents rail badge. The footer remains a quiet system-level utility rail;
+  the Chats rail badge. The footer remains a quiet system-level utility rail;
   provider waits and tool-specific lifecycle detail live in the active header
   and chat timeline.
-- Main, split and floating agent tabs use the same phase indicator. A
-  single-tab window shows it in the title instead. The shell projects it
-  from the status snapshot, not an icon saved at tab creation. A steady
-  terminal icon means the turn ended with commands still running. The Agents
-  panel and Restore agent show **Background** for that state. See
-  [shared tab controls](control-usage.md).
-- Restoring: the Agents panel marks tabs the user minimized. A running marker
-  takes priority over that label; hover shows the tab state. Activating a row
-  calls `restoreAgent`. `switchToAgentView` unhides
-  on its own so every path back works.
+- Chat tabs use the model logo. A state that needs the person replaces the
+  logo in the same space. The title and close button do not move. The
+  core publishes the state; a tab does not keep a creation-time copy.
+- Restoring: choose the chat in **Chats** or **Open a chat**. `restoreAgent`
+  and `switchToAgentView` bring its existing work back to the pane.
 - The workspace Errand is permanent. Each attachment ensures exactly one after
   startup settles and a quiet period without user work; it arrives minimized
   and never takes the user's tab by itself. That automatic open is background
@@ -914,7 +907,7 @@ subagents, forks and resumed sessions do not qualify.
   latest request wins) and starts when the reply arrives, and a workspace
   switch waits for the reply instead of failing. On a slow link that reply can
   take seconds (`tui/viewmodel/remote_lifecycle.go` `sessionLifecycleBusy`).
-  It is not an ordinary Agents row
+  It is not an ordinary chat row
   and does not count toward that sidebar badge or the Workspace panel's agent
   list. The Errand icon above Settings opens a menu. On phones, use Menu → Errand. **Open workspace Errand**
   opens its existing agent tab and composer. Workspace has no second Errand link.
@@ -949,13 +942,13 @@ through the collaboration journal (sender **Crude**, body
 At most three notices go out at once. Crude never starts Errand for a notice; the
 shell's Errand ensure stays the one start owner. Errand's contract makes it
 investigate with Crude first and ask the user once before it changes anything.
-- **End agent** in the tab or Agents-panel menu stops the agent.
+- **End agent** in the tab or Chats menu stops the agent.
   Incognito removes the private conversation instead of saving it. The
   composer's **/clear** review also reserves the departing tab's pane for a
   fresh agent. Deleting a row or terminating from a menu does not replace it.
   For a saved
   main agent, the core joins its work, saves the final session metadata, and
-  removes the live session. It appears under **Previous agents** in every
+  removes the live session. It appears under **Chats** in every
   connected shell as soon as the core publishes the change. Open it again to
   read the saved conversation without restarting the stopped turn. Terminating the only docked agent returns the
   main area to the workspace launcher, consistent with closing the last tab;
@@ -970,25 +963,25 @@ investigate with Crude first and ask the user once before it changes anything.
 - Guarded by `tui/viewmodel/agent_minimize_test.go` and
   `tui/viewmodel/remote_terminate_lifecycle_test.go`.
 
-### Previous agent order
+### Saved chat order
 
-The workspace registry supplies one most-recently-used order to **Previous
-agents**, **Workspace → Agents**, `--list-sessions`, and `--resume last`.
+The workspace registry supplies one most-recently-used order to **Chats**,
+**Workspace → Chats**, `--list-sessions`, and `--resume last`.
 Crude uses the latest successful reopen, journaled human-started turn, or
 admitted human steering to the root. Without that evidence it uses creation.
-Creation and session ID break ties. The Workspace panel's Agents page shows
+Creation and session ID break ties. The Workspace panel's Chats page shows
 the same order.
 
-One click or Enter on an Agents row opens **Details**. The row menu
+In **Workspace → Chats**, click a row or press Enter to open **Details**. The row menu
 (right-click, Shift+F10 or **…** on a phone) also offers **Details** and the
 agent's actions. The menu for checked rows offers group actions. Returning
 to the list keeps its cursor and checks.
 
-**Rename agent…** is on the agent tab, sidebar and Workspace Agents row
-menus. It edits the clicked agent, not the active tab.
-The name is shared across windows and persists on reopen. A child keeps
-its family suffix. Errand is reserved. Names do not change routing IDs,
-conversation titles, past messages or reports.
+**Rename chat…** on a root tab or row sets that conversation’s title.
+**Rename agent…** on a child changes its name but keeps the family suffix.
+Both target the clicked row, not the active tab. The name persists across
+windows and reopen. Errand is reserved. Routing IDs, earlier messages and
+reports do not change. **Copy title** copies the title, not a row decoration.
 
 **Details** is one scrolling page. The agent's icon, name, state and model
 lead into four totals: spend, tokens, messages and disk use. The current
@@ -1001,7 +994,7 @@ Crude reads the conversation report and its subagents off the UI thread
 (`workspace.agent-report`). The page pairs spend with context use, then
 hourly and daily activity with events and disk use. Tools and models use
 the full width. For an open agent, usage by scope follows the charts.
-**Back** (also Esc), **Open agent** and **Delete** stay in the footer and
+**Back** (also Esc), **Open chat** and **Delete** stay in the footer and
 wrap onto more rows when needed.
 
 The core records reopens off the shell UI thread. The registry reads the
@@ -1011,11 +1004,11 @@ Current tabs and expanded child families keep their existing order.
 
 ### Agent state icons
 
-One mapping (`tui/viewmodel/agent_state_icons.go`) gives every agent state its
-icon, colour and word. Agent tabs, **Current agents**, the Workspace panel's
-Agents page and **Previous agents** use it, so a shape has one meaning
-everywhere. A row shows the word beside the icon; plain mode uses the text in
-brackets.
+`tui/viewmodel/agent_state_icons.go` supplies the agent state. A chat tab
+shows the model logo. A state that needs the person takes its place. A chat row keeps the title
+short and puts a state mark at the end when needed. A folded family can show
+the state of a child that needs more attention. The following states describe
+the agent, not a second line of text in the sidebar.
 
 | State | Icon (plain) | Word |
 |---|---|---|
@@ -1024,22 +1017,16 @@ brackets.
 | Retrying, recovering | `nf-fa-refresh` (`~`) | retrying, recovering |
 | Compacting, waiting for subagents | `nf-fa-compress` (`=`), `nf-fa-sitemap` (`>`) | compacting, subagents |
 | Stopping | `nf-fa-stop` (`#`) | stopping |
-| Running | `nf-fa-play` (`>`), green; a tab breathes with the agent head instead | running |
+| Running | `nf-fa-play` (`>`), green; a tab keeps the model logo | running |
 | Background command | `nf-fa-tasks` (`$`), the icon of Background jobs | background |
 | Paused, cancelled | `nf-fa-pause` (`\|\|`) | paused, cancelled |
 | Finished | `nf-cod-check` (`+`), green | finished |
 | Idle | the agent's own icon, muted | none |
 
-Minimizing hides a tab; it is not a state, so an idle minimized row says
-"minimized" without another icon. A saved agent is never live: it never
-shows the play icon, and one that stopped before it finished shows the pause
-icon ("Unfinished").
-
-**Current agents** lists what waits for the person first (question, approval,
-needs attention), then failed and retrying agents, running work, background
-commands, paused agents and idle agents. A branch sorts by its most urgent
-agent, and a closed branch shows that agent's state. The sort is stable, so
-agents in the same state keep their creation order.
+Minimizing hides a tab. It does not stop the agent. **Now** groups work
+that is active or needs attention. More urgent work comes first. The other
+chats follow in order of last use under **Today**, **Yesterday**, **Last 7
+days**, **Last 30 days** or **Older**. Headings do not open or close.
 
 ## Client view memory
 
@@ -1065,7 +1052,7 @@ window: Windows Terminal, for example, gives each new tab a new identity.
 - **Files that do not exist now** stay in the record and are left out of the
   answer. They open again when they are back, for example after a Git branch
   switch.
-- **Each terminal also keeps** its folded and opened Agents-list families, hidden-files toggle,
+- **Each terminal also keeps** its folded and opened chat families, hidden-files toggle,
   sidebar, rail order, list positions, panel heights and Settings pages, in the
   private client profile (`clientstate`), fenced by its attachment epoch. A
   terminal without a profile takes these from the window that was used last. A
@@ -1099,19 +1086,19 @@ window: Windows Terminal, for example, gives each new tab a new identity.
   shells on a real core), `client_view_memory_test.go` and
   `client_view_memory_panes_test.go`.
 
-## New agents surface a tab immediately
+## New chats open a tab immediately
 
 Sub-agents start without a tab: a child never opens a tab on its own. Its pane
 in the parent transcript carries explicit right-aligned **Open tab** (main tab) and
 **Open window** (pane window) controls on its header, live and on the collapsed
 summary after it finishes (`agentPaneControls`; dropped only when the row is too
-narrow to keep a readable title), and the Agents panel lists it with Open / Open
+narrow to keep a readable title), and the Chats sidebar lists it with Open / Open
 in window actions. The rest of this section concerns root agents and explicit opens.
 
 Creating or restoring an ordinary agent **must add its window tab and make it the
 painted main view even while editor tabs are open**. A stray early return
 in `syncAgentWindowTabs` when `EditorState.ActiveView != ""` used to skip
-`OpenTab` entirely: New Agent created the session in `AgentMgr`, but the
+`OpenTab` entirely: New Chat created the session in `AgentMgr`, but the
 tab bar stayed on the editors until every editor tab was closed and the
 next tick finally synced.
 
@@ -1122,7 +1109,7 @@ next tick finally synced.
   activates the new tab, so when an editor is the painted view the sync
   restores that editor as the window's active tab **without**
   `handleTabSwitch` (which would clear `ActiveView`).
-- Explicit user actions — New Agent / `launcherNewSession` /
+- Explicit user actions — New Chat / `launcherNewSession` /
   `AddOrchestrator` / restore / `switchToAgentView` — call
   `activateAgentWindowTab` after sync so the agent becomes the selected
   tab and `handleTabSwitch` clears `ActiveView`. Do not call that helper
@@ -1308,7 +1295,7 @@ wins over prepared disk bytes. See the recorded measurements in
 
 ## Rail, Git and Memory destinations
 
-Recent Workspaces in the rail, Home and the header switcher use the same saved
+Workspaces in the rail, Home and the header switcher use the same saved
 catalog and retained activity. Catalog order follows successful workspace access,
 not background changes. Paths beneath the core host's home show `~`; the full
 path still supplies search, navigation, copy and the row's hover detail. The
@@ -1330,7 +1317,7 @@ them. Hover in the sidebar or Home shows full paths and exact counts. An
 unavailable observation has no badge and does not establish that a workspace is
 idle or saved.
 
-Open the row menu in Recent Workspaces or Home, or right-click a row in
+Open the row menu in Workspaces or Home, or right-click a row in
 the header switcher, including the current workspace. **Unsaved documents**,
 **Open terminals** and **Running agents** list the work behind the badges.
 Search by name or host path in the menu or within a group. **Open all
@@ -1355,8 +1342,8 @@ A catalog read that runs out of time shows "Loading took too long. Try again."
 on Home and in the rail, never Go's deadline text. The catalog opens every saved
 workspace database, so its cost grows with the number of saved workspaces.
 
-- Rail destinations are Files, Agents, Recent Workspaces and Remotes; workspace
-  switching stays below Agents and remains available without leaving a nested
+- Rail destinations are Files, Chats, Workspaces and Remote; workspace
+  switching stays below Chats and remains available without leaving a nested
   workflow. Skills and MCP management stay in Settings. Terminals and Git have no
   rail identity. Git is the `gitpanel` bottom-dock destination (footer pill,
   `Ctrl+Alt+G`); Changes and History share a tab when both lists fit. A click

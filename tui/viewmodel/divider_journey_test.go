@@ -89,7 +89,7 @@ func railFixtureRows(t *testing.T, app *App) ([]string, int) {
 		text = append(text, line.String())
 	}
 	joined := strings.Join(text, "\n")
-	if !strings.Contains(joined, "child-one") || !strings.Contains(joined, "├─ ") {
+	if !strings.Contains(joined, "child-one") || !strings.Contains(joined, "├╴") {
 		t.Fatalf("fixture is missing tree content or branch connectors:\n%s", joined)
 	}
 	return text, r.X
@@ -100,6 +100,9 @@ func TestPaneDividerJourneys(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for _, size := range []tea.WindowSizeMsg{{Width: 132, Height: 34}, {Width: 76, Height: 24}} {
 				journey := newDividerJourney(t, name)
+				if size.Width == 76 && name == "settings" {
+					size.Width = 96 // at 76 the sidebar and the page have their least width
+				}
 				journey.Update(size)
 				start, ok := journey.handle()
 				if size.Width == 76 && name != "settings" && name != "question" {
@@ -113,9 +116,6 @@ func TestPaneDividerJourneys(t *testing.T) {
 				}
 				t.Logf("%d columns: start %d,%d", size.Width, start.X, start.Y)
 				dx := 7
-				if size.Width == 76 && name == "settings" {
-					dx = -4
-				}
 				if name == "diff" {
 					dx = -7
 				}

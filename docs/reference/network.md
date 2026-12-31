@@ -163,7 +163,7 @@ enters the adjacent popover. Read-only text remains complete and scrollable on
 narrow grids. Leave, Escape, outside click, modal takeover and attachment changes
 dismiss it; explicit click/palette activation permits keyboard reading and Tab to
 the native actions. Below the usable popover size, the compact wordmark and
-existing Remotes rail/palette navigation remain available.
+existing Remote rail/palette navigation remain available.
 
 ### Outbound HTTP defaults
 
@@ -476,48 +476,42 @@ or gain local rights.
 
 ### Client connection manager
 
-The **Remotes** activity rail is the shell-host connection manager, independent of
+The **Remote** sidebar is the shell-host connection manager, independent of
 the selected core's settings. HTTPS pairing is the only way to reach another
 computer; there is no SSH carrier, install helper or command-line remote flag.
-The view is an accordion of three sections, like Agents:
+Search is first. **Add a computer** and **Use my phone** open separate
+windows on a wide screen. On a narrow screen or phone, each opens a page
+in place of the computer list. Esc or Back returns to the list.
 
-- **Connections** lists Local and the paired computers. A slim edge marks the current
-  computer. The right side shows a round trip such as `238 ms`, **Online**,
-  **Offline**, **Reconnecting…** or **Needs pairing**. The second line shows
-  the address without `https://`, and the tooltip adds the last error.
-  **Test connection** reports `<name> answered in 238 ms.` A row unfolds to its
-  recent folders, **Open folder…**,
-  **Test connection**, **Disconnect** (current remote) and **Remove…**
-  (confirmed; not the current remote). An unpaired entry offers **Pair again…**.
-  Both resource lines target the exact connection's context menu.
-- **Add a connection** is an inline form. Paste the pairing link that the other
-  computer shows (`https://host:port/#pair=…`) and select **Pair**. The link
-  pins the computer's identity. Its owner checks the pictures and decides.
-  With a plain address, the connecting person must also compare the pictures
-  and select **They match** if they are the same. The new connection opens in
-  Connections, ready to open a folder. The name comes from
-  the host (`laptop` for `laptop.example.ts.net`); a second one is `laptop 2`.
-- Opening **Pair a device** starts one five-minute window, only on the local
-  host and only when remote access is on. The sidebar borrows space for a
-  complete QR code without changing its saved width. A short screen keeps
-  **Copy link** and **Cancel**. Compare one device at a time; **Next device**
-  switches the displayed proof and both decisions together. A new question
-  starts on no button, so an Enter cannot answer it; Tab goes to
-  **They match**. A question of a device that left goes away. A single watch follows the host
-  revision. Expiry, approval and cancellation do not restart pairing.
-- Closing the section or leaving Remotes allows two seconds to undo the
-  collapse. After that Crude closes only the window this shell opened.
-  A return during that interval preserves the request and original deadline.
-  The core also releases the window when the owning session ends. Viewing a
-  window opened in Settings or another shell never renews it or takes ownership.
-  **Stop** explicitly closes the displayed window. Turning on remote access
-  and choosing a network address always require a separate Settings decision.
+- The list shows this computer and paired computers. Open a row to see its
+  recent folders. Its menu includes **Test connection**, **Disconnect** for
+  the active remote and **Remove…** for another computer. **Pair again…**
+  replaces an expired pairing. Testing reports the round trip or the error.
+- **Add a computer**: paste the complete pairing link from the other
+  computer (`https://host:port/#pair=…`). Pairing starts automatically.
+  The link pins the host identity. Its owner checks the four pictures and
+  decides. With a plain address, choose **Pair** and compare the pictures
+  on both computers. Choose **They match** only if all four match. Leaving
+  before completion stops the request and keeps the link for another try.
+  A saved connection takes its name from the host (`laptop` for
+  `laptop.example.ts.net`); a second one is `laptop 2`.
+- **Use my phone**: on the local computer, scan the code or choose **Copy
+  link**. If Crude asks to let other devices connect, **Allow** turns on
+  remote access. The pairing window lasts five minutes. **Next device**
+  changes both the pictures and the request that the buttons answer. A new
+  request starts with neither answer selected. Tab goes to **They match**.
+  A single watch follows the host revision. Expiry, approval and cancellation
+  do not restart pairing.
+- Closing **Use my phone** or leaving its page gives you two seconds to
+  return to the same request and deadline. Then Crude closes only the
+  pairing window this shell opened. It also releases that window when the
+  owning session ends. Viewing a window opened in Settings or another shell
+  never renews it or takes ownership. **Stop** closes the displayed window.
 
-The two forms share the panel, so opening one closes the other, and an opened
-form takes the keyboard. Esc goes back to its header. **Open folder…** on another
+**Open folder…** on another
 computer browses that computer's folders in the shared folder picker, through
-the manager's `Folders` port. The globe is fourth in the default rail,
-immediately after Recent Workspaces. Refresh lives in the context menu, not a
+the manager's `Folders` port. Remote follows Workspaces in the default rail.
+Refresh lives in the context menu, not a
 dedicated list/footer control. It uses the same retained activity-list
 ProgressRule and visible-only animation cadence as Workspaces: keep usable rows
 during reads and failures, reject stale completions, and clear the refresh error

@@ -173,46 +173,73 @@ func remoteAdd(t *testing.T, app *App, action string) {
 	runAppCommand(t, app, func() tea.Msg { return remotesscreen.AddMsg{Target: app.remotes.add, Action: action} })
 }
 
-// remoteTypeLink pastes a pairing link into the Add a connection form the
-// way a person does: the section opens and its field takes the paste.
+// remoteMenuRun chooses a command in the menu of a computer.
+func remoteMenuRun(t *testing.T, app *App, id, label string) {
+	t.Helper()
+	for _, item := range app.remoteConnectionItems() {
+		if item.ID == id {
+			results := make(chan tea.Msg, 4)
+			restore := installDetachedMessageSinkForTest(app, func(msg tea.Msg) { results <- msg })
+			defer restore()
+			menuItem(t, app.remoteItemMenu(item), label).Action()
+			if len(app.remotes.jobs) == 0 {
+				return // a question, without work
+			}
+			select {
+			case msg := <-results:
+				runAppCommand(t, app, func() tea.Msg { return msg })
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s did not settle", label)
+			}
+			return
+		}
+	}
+	t.Fatalf("missing item %s in %v", id, remoteItems(app))
+}
+
+// remoteFormFocus is the control of the open form that has the keyboard, in its
+// window or in the sidebar.
+func remoteFormFocus(app *App) ui.ComponentID {
+	if guide := app.remotes.guide; guide != nil {
+		return guide.frame.Host().Focused()
+	}
+	return app.rootHost.Focused()
+}
+
+// remoteTypeLink pastes a link the way a person does: the form opens and its
+// field takes the paste. A whole pairing link starts to pair by itself.
 func remoteTypeLink(t *testing.T, app *App, link string) {
 	t.Helper()
 	app.paintShellFrame()
-	app.showRemoteSection(remoteSectionAdd)
+	app.openRemotePage(remotePageAdd)
 	app.paintShellFrame()
-	if !activitylist.InBody(app.rootHost.Focused()) {
-		t.Fatalf("Add a connection did not take the keyboard: %s", app.rootHost.Focused())
+	if focused := remoteFormFocus(app); !activitylist.InPage(focused) {
+		t.Fatalf("Add a computer did not take the keyboard: %s", focused)
 	}
 	_, cmd := app.Update(tea.PasteMsg{Content: link})
 	runAppCommand(t, app, cmd)
-	if got := app.remotes.add.Link(); got != link {
+	if got := app.remotes.add.Link(); got != link && !strings.Contains(link, "#pair=") {
 		t.Fatalf("the pasted link is %q", got)
 	}
 }
 
-func TestRemotesAccordionHasThreeSections(t *testing.T) {
+func TestRemoteStartsOpenExclusivePages(t *testing.T) {
 	app := newTestApp(t)
 	app.SetRemoteManager(&fakeRemoteManager{}, remoteconn.Local)
 	runAppCommand(t, app, app.OpenRemotes())
-	sections := app.remoteSections()
-	var titles []string
-	for _, s := range sections {
-		titles = append(titles, s.Title)
+	starts := app.remoteStarts()
+	if len(starts) != 2 || starts[0].Label != "Add a computer" || starts[1].Label != "Use my phone" || app.remotes.open != "" || app.remotePage() != nil || app.remotes.guide != nil || len(remoteItems(app)) == 0 {
+		t.Fatalf("connection list and starts: %+v", starts)
 	}
-	if strings.Join(titles, "|") != "Connections|Add a connection|Pair a device" {
-		t.Fatalf("sections %v", titles)
-	}
-	if !sections[0].Expanded || sections[1].Expanded || sections[2].Expanded || sections[1].Body == nil || sections[2].Body == nil {
-		t.Fatal("Connections must start open and the two forms closed")
-	}
-	// The forms share the panel's height: one closes the other.
-	app.toggleRemoteSection(remoteSectionAdd)
-	if app.remotes.open != remoteSectionAdd {
-		t.Fatal("Add must own the panel when opened from Connections")
-	}
-	app.toggleRemoteSection(remoteSectionPair)
-	if app.remotes.open != remoteSectionPair {
-		t.Fatalf("open sections %v", app.remotes.open)
+	for i, page := range []string{remotePageAdd, remotePagePair} {
+		app.startFromSidebar(app.activity.list.StartID(i), false)
+		if app.remotes.open != page || (app.remotePage() == nil) == (app.remotes.guide == nil) {
+			t.Fatalf("%s did not open exactly one form", page)
+		}
+		app.closeRemotePage()
+		if app.remotes.open != "" || app.remotePage() != nil || app.remotes.guide != nil {
+			t.Fatalf("%s did not return to connections", page)
+		}
 	}
 	for _, id := range remoteItems(app) {
 		if strings.Contains(id, "add") {
@@ -230,14 +257,13 @@ func TestRemotesPinnedLinkWaitsForOwnerWithoutSecondDecision(t *testing.T) {
 	defer app.StopRemotes()
 	runAppCommand(t, app, app.OpenRemotes())
 	remoteTypeLink(t, app, "https://laptop.example.ts.net:7340/#pair="+strings.ToUpper(remoteTestPin))
-	remoteAdd(t, app, remotesscreen.ActionPair)
 	if len(manager.pairs) != 1 || manager.pairs[0].Pin != remoteTestPin || len(manager.pairing.answers) != 1 || !manager.pairing.answers[0] || len(manager.snapshot.Connections) != 1 {
 		t.Fatal("the pinned link did not finish through the owner's decision")
 	}
 }
 
 // A plain address still requires a local comparison. Refuse once and
-// accept once, all inside the sidebar.
+// accept once, all in one window.
 func TestRemotesInlinePairingJourney(t *testing.T) {
 	app := newFullTestApp(t)
 	app.Update(tea.WindowSizeMsg{Width: 140, Height: 44})
@@ -254,7 +280,7 @@ func TestRemotesInlinePairingJourney(t *testing.T) {
 		t.Fatalf("pairing draft %+v", draft.Connection)
 	}
 	app.paintShellFrame()
-	screen := bufferPlain(app.mainSurf.Buffer())
+	screen := ansi.Strip(app.View().RenderContent())
 	for _, text := range []string{"They match", "They don't match", "guitar"} {
 		if !strings.Contains(screen, text) {
 			t.Fatalf("the comparison does not show %q:\n%s", text, screen)
@@ -280,14 +306,19 @@ func TestRemotesInlinePairingJourney(t *testing.T) {
 		t.Fatal("a match did not finish the pairing")
 	}
 	saved := manager.snapshot.Connections[0]
-	if saved.Fingerprint != remoteTestPin || app.remotes.add.Phase() != remotesscreen.AddIdle || app.remotes.add.Link() != "" {
+	if saved.Fingerprint != remoteTestPin || app.remotes.add.Phase() != remotesscreen.AddDone || app.remotes.add.Link() != "" {
 		t.Fatalf("paired connection %+v, form %v", saved, app.remotes.add.Phase())
 	}
-	if app.remotes.open != remoteSectionConnections {
-		t.Fatal("after pairing, Add a connection must close and Connections open")
+	app.paintShellFrame()
+	if screen := ansi.Strip(app.View().RenderContent()); !strings.Contains(screen, "Connected to laptop") || !strings.Contains(screen, "Open a folder") {
+		t.Fatalf("the window does not say that it is done:\n%s", screen)
+	}
+	remoteAdd(t, app, remotesscreen.ActionFolder)
+	if app.remotes.open != "" || app.remotes.guide != nil || app.overlayHost.Window(ui.OverlayFilePicker) == nil {
+		t.Fatal("Open a folder did not go from the window to the folders of the new computer")
 	}
 	ids := strings.Join(remoteItems(app), " ")
-	if !strings.Contains(ids, "remote:"+saved.ID+":folder:") {
+	if !strings.Contains(ids, "remote:"+saved.ID+":folder") {
 		t.Fatalf("the new connection does not offer Open folder: %s", ids)
 	}
 	if first.canceled != 0 || second.canceled != 0 {
@@ -303,7 +334,7 @@ func TestRemotesPairingNobodyShowsIsCancelled(t *testing.T) {
 	manager := &fakeRemoteManager{}
 	app.SetRemoteManager(manager, remoteconn.Local)
 	runAppCommand(t, app, app.OpenRemotes())
-	app.toggleRemoteSection(remoteSectionAdd)
+	app.openRemotePage(remotePageAdd)
 	app.remotes.add.SetTarget(remoteconn.Connection{ID: "tv", Name: "Hallway", URL: "https://laptop.example.ts.net"})
 	_, cmd := app.HandleRemoteMessage(remotesscreen.AddMsg{Target: app.remotes.add, Action: remotesscreen.ActionPair})
 	if app.remotes.add.Phase() != remotesscreen.AddConnecting {
@@ -318,32 +349,41 @@ func TestRemotesPairingNobodyShowsIsCancelled(t *testing.T) {
 	app.StopRemotes()
 }
 
-// Esc in the link field is back: the keyboard returns to the section header
-// with the link kept, and the header then works like any other header.
-func TestRemotesEscLeavesTheFormForItsHeader(t *testing.T) {
+// Esc in the link field is back: the form closes, the link stays for the next
+// time, and the keyboard returns to the sidebar.
+func TestRemotesEscLeavesTheFormAndKeepsTheLink(t *testing.T) {
 	for _, size := range [][2]int{{140, 40}, {48, 32}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			app := newFullTestApp(t)
 			app.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			app.SetRemoteManager(&fakeRemoteManager{}, remoteconn.Local)
 			runAppCommand(t, app, app.OpenRemotes())
-			link := "https://laptop.example.ts.net:7340/#pair=" + remoteTestPin
+			const link = "https://laptop.example.ts.net:7340/"
 			remoteTypeLink(t, app, link)
+			window := app.remotes.guide != nil
+			if window != (size[0] > 100) {
+				t.Fatalf("%v shows a window: %t", size, window)
+			}
 			press := func(code rune) {
 				_, cmd := app.Update(tea.KeyPressMsg{Code: code})
 				runAppCommand(t, app, cmd)
 				app.paintShellFrame()
 			}
 			press(tea.KeyEsc)
-			if focused := app.rootHost.Focused(); focused != activitylist.ListID {
-				t.Fatalf("Esc left the keyboard on %s", focused)
+			want := activitylist.ListID
+			if window {
+				want = app.activity.list.StartID(0) // the row that opened it
 			}
-			if app.remotes.add.Link() != link || app.remotes.open != remoteSectionAdd {
-				t.Fatal("Esc lost the link or closed the form")
+			if focused := app.rootHost.Focused(); focused != want || app.focusTarget() != FocusTree {
+				t.Fatalf("Esc left the keyboard on %s, want %s", focused, want)
 			}
-			press(tea.KeyEnter)
-			if app.remotes.open == remoteSectionAdd {
-				t.Fatal("after Esc, Enter did not act on the Add a connection header")
+			if app.remotes.add.Link() != link || app.remotes.open != "" || app.remotes.guide != nil {
+				t.Fatal("Esc lost the link or left the form open")
+			}
+			app.openRemotePage(remotePageAdd)
+			app.paintShellFrame()
+			if focused := remoteFormFocus(app); app.remotes.add.Link() != link || !activitylist.InPage(focused) {
+				t.Fatalf("the form opened again without its link or the keyboard: %s", focused)
 			}
 			app.StopRemotes()
 		})
@@ -361,12 +401,11 @@ func TestRemotesBadLinkAndKeychainKeepTheForm(t *testing.T) {
 			remoteTypeLink(t, app, "laptop.example")
 			remoteAdd(t, app, remotesscreen.ActionPair)
 			paint := ansi.Strip(app.View().RenderContent())
-			if len(manager.pairs) != 0 || !strings.Contains(paint, "web address") || app.remotes.add.Link() != "laptop.example" {
+			if len(manager.pairs) != 0 || !strings.Contains(paint, "not a pairing link") || app.remotes.add.Link() != "laptop.example" {
 				t.Fatalf("a bad link reached the manager or lost the draft:\n%s", paint)
 			}
 			app.remotes.add.Reset()
 			remoteTypeLink(t, app, "https://laptop.example.ts.net/#pair="+remoteTestPin)
-			remoteAdd(t, app, remotesscreen.ActionPair)
 			if len(manager.pairs) != 1 || manager.pairs[0].AllowFileFallback || app.remotes.add.AllowFileFallback() {
 				t.Fatal("the private file was used without consent")
 			}
@@ -456,7 +495,7 @@ func TestRemotesRemoveAsksAndStartsOnCancel(t *testing.T) {
 	app.SetRemoteManager(manager, "local")
 	runAppCommand(t, app, app.OpenRemotes())
 	remoteClickItem(t, app, "remote:other")
-	remoteClickItem(t, app, "remote:other:remove:")
+	remoteMenuRun(t, app, "remote:other", "Remove…")
 	if top := app.overlayHost.Top(); top == nil || top.ID != remoteRemoveOverlay {
 		t.Fatal("Remove did not ask first")
 	}
@@ -465,7 +504,7 @@ func TestRemotesRemoveAsksAndStartsOnCancel(t *testing.T) {
 	if len(manager.removes) != 0 || app.overlayHost.Window(remoteRemoveOverlay) != nil {
 		t.Fatal("Enter did not cancel safely")
 	}
-	remoteClickItem(t, app, "remote:other:remove:")
+	remoteMenuRun(t, app, "remote:other", "Remove…")
 	app.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 	_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	runAppCommand(t, app, cmd)
@@ -484,22 +523,20 @@ func TestRemotesUnpairedConnectionPairsAgain(t *testing.T) {
 	app.SetRemoteManager(manager, "local")
 	runAppCommand(t, app, app.OpenRemotes())
 	for _, item := range app.remoteConnectionItems() {
-		if item.ID == "remote:build" && (item.Detail != "Needs pairing" || item.Subtitle != "Pair this computer again") {
+		if item.ID == "remote:build" && (item.Detail != "pair again" || item.DetailTone != ui.ColorWarning || item.Foldable) {
 			t.Fatalf("unpaired row %+v", item)
 		}
 	}
-	remoteClickItem(t, app, "remote:build")
-	if ids := strings.Join(remoteItems(app), " "); strings.Contains(ids, ":folder:") || strings.Contains(ids, ":test:") {
+	if ids := strings.Join(remoteItems(app), " "); strings.Contains(ids, "build:folder") {
 		t.Fatalf("an unpaired connection offered to connect: %s", ids)
 	}
-	remoteClickItem(t, app, "remote:build:pair-again:")
-	if app.remotes.open != remoteSectionAdd || app.remotes.add.Target().ID != "build" {
-		t.Fatal("Pair again did not open Add a connection for this connection")
+	remoteClickItem(t, app, "remote:build")
+	if app.remotes.open != remotePageAdd || app.remotes.add.Target().ID != "build" {
+		t.Fatal("a click on it did not open the form for this connection")
 	}
 	app.paintShellFrame()
 	_, cmd := app.Update(tea.PasteMsg{Content: "https://build.example/#pair=" + remoteTestPin})
 	runAppCommand(t, app, cmd)
-	remoteAdd(t, app, remotesscreen.ActionPair)
 	if len(manager.pairs) != 1 || manager.pairs[0].Connection.ID != "build" || manager.pairs[0].Connection.Name != "Build server" {
 		t.Fatalf("pairing again lost the connection: %+v", manager.pairs)
 	}
@@ -522,7 +559,7 @@ func TestRemotesOpenFolderBrowsesTheOtherComputer(t *testing.T) {
 	app.SetRemoteManager(manager, "local")
 	runAppCommand(t, app, app.OpenRemotes())
 	remoteClickItem(t, app, "remote:srv")
-	remoteClickItem(t, app, "remote:srv:folder:")
+	remoteClickItem(t, app, "remote:srv:folder")
 	if app.remoteFoldersFor(app.FilePicker) == nil || app.overlayHost.Window(ui.OverlayFilePicker) == nil {
 		t.Fatal("Open folder did not show the picker on the other computer")
 	}
@@ -549,7 +586,7 @@ func TestRemotesTestConnectionSaysTheComputerAnswered(t *testing.T) {
 	app.SetRemoteManager(manager, "local")
 	runAppCommand(t, app, app.OpenRemotes())
 	remoteClickItem(t, app, "remote:other")
-	remoteClickItem(t, app, "remote:other:test:")
+	remoteMenuRun(t, app, "remote:other", "Test the connection")
 	frame := frameText(app)
 	if !strings.Contains(frame, "Development answered.") || strings.Contains(frame, "connected · web") {
 		t.Fatalf("Test connection result is not plain:\n%s", frame)

@@ -138,11 +138,8 @@ func (l *List) PaintAhead(buf *surface.CellBuffer, first, rows, width int, ctx P
 
 // AheadScroll implements AheadPainter.
 func (t *Tree) AheadScroll() (*ScrollModel, Rect) {
-	r, top := t.Bounds(), 0
-	if t.breadcrumb != "" {
-		top = 1
-	}
-	return t.scroll, Rect{Y: top, W: r.W, H: (r.H - top) / t.Pitch() * t.Pitch()}
+	r := t.Bounds()
+	return t.scroll, Rect{W: r.W, H: r.H / t.Pitch() * t.Pitch()}
 }
 
 // AheadReady implements AheadPainter.
@@ -151,7 +148,7 @@ func (t *Tree) AheadReady(row int) bool { return row >= 0 && row < t.count()*t.P
 // PaintAhead implements AheadPainter.
 func (t *Tree) PaintAhead(buf *surface.CellBuffer, first, rows, width int, ctx PaintContext) {
 	at := *t
-	at.scroll, at.breadcrumb = t.scroll.ScrolledTo(first, rows), ""
+	at.scroll = t.scroll.ScrolledTo(first, rows)
 	at.SetBounds(Rect{W: width, H: rows})
 	at.Paint(buf, 0, 0, ctx)
 }

@@ -138,7 +138,7 @@ func TestTreeDragCancelAndInvalidDropsChangeNothing(t *testing.T) {
 	// A folder dropped into itself is not offered.
 	sx, sy := editorTreePoint(t, app, "src")
 	treeDrag(t, app, "src", sx, sy)
-	if !strings.Contains(frameText(app), "Drop on another folder") {
+	if ghost := app.dragGhost(); !ghost.Blocked || ghost.Intent != "" || strings.Contains(frameText(app), "Drop on another folder") {
 		t.Fatal("dropping a folder into itself was offered")
 	}
 	treeRelease(t, app, sx, sy)

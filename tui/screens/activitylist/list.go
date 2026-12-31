@@ -2,6 +2,7 @@ package activitylist
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,13 +33,11 @@ const (
 	// ActionToggleFold carries the foldable ListItem whose subtree the user
 	// asked to hide or show. The owner of the items decides and re-publishes.
 	ActionToggleFold = "sidebar.toggle-fold"
-	// ActionToggleSection carries the ID of the accordion Section whose
-	// header the user clicked or toggled with Enter, Space, Left or Right.
-	// The owner decides and re-publishes with SetSections.
-	ActionToggleSection = "sidebar.toggle-section"
-	// ActionLeaveBody is sent by a SectionBody when the keyboard leaves
-	// it. Payload: LeaveBody.
-	ActionLeaveBody = "sidebar.leave-body"
+	// ActionStart starts what a start row says, such as a new chat, and
+	// ActionStartMenu opens the other ways to do so (SetStarts). The payload is
+	// the component ID of the row.
+	ActionStart     = "sidebar.start"
+	ActionStartMenu = "sidebar.start-menu"
 )
 
 // treePrefixWidth reserves the icon before clipping deep tree connectors.
@@ -49,23 +48,27 @@ func treePrefixWidth(item ui.ListItem, width, iconWidth int) int {
 // doubleClickWindow matches the picker screens' click-arming interval.
 const doubleClickWindow = 500 * time.Millisecond
 
-// Reserve the launcher's standard progress rule beneath search, whether idle
-// or loading, so refresh never moves the resource hit targets.
+// listTop is the search and the row below it, which shows progress while the
+// list loads, so a refresh never moves the rows.
 const listTop = panelchrome.HeaderRows + 1
 
-const emptyStateText = "No items"
+// edge is the space between the side of a sidebar and the fill of a row.
+const edge = 1
 
 // phoneHeaderTop is the blank row above a phone's search bar, below the
 // app bar.
 const phoneHeaderTop = 1
 
-// Screen is the shared sidebar body for Workspaces, Agents, Skills, and MCP.
-// Plain views publish one list with SetItems; Agents publishes collapsible
-// sections with SetSections. One search field filters every section.
+// Screen is the shared body of the sidebars and of the lists that look like
+// them: a search, the rows that start something new, and one list. A sidebar has
+// no title, because the rail names it, and no line. Titles divide the list into
+// groups. Nothing in it is closed at first, so nobody has to find out what opens.
 type Screen struct {
 	ui.Base
 	filterControl bool
-	phone         bool // full-width touch navigator, without a divider
+	starts        []*ui.StartRow // SetStarts
+	page          *Page          // SetPage
+	phone         bool           // full-width touch navigator, without a divider
 	th            *theme.Theme
 	tokens        *ui.TokenSet
 	filter        *activityFilterField
@@ -99,8 +102,8 @@ func New(th *theme.Theme) *Screen {
 func NewPicker(th *theme.Theme, id ui.ComponentID) *Screen {
 	s := NewNavigator(th, id)
 	s.divider = nil
-	s.back = ui.NewIconButton(ui.NewID(id, "back"), "←", "Back", ActionBack, s.tokens)
-	s.back.SetInline(true)
+	s.back = newBackButton(id, s.tokens)
+	s.syncPrompt()
 	s.SetActivateOnClick(true)
 	return s
 }
@@ -118,6 +121,7 @@ func NewPanel(th *theme.Theme, id ui.ComponentID) *Screen {
 	s.divider = nil
 	// The panel's other pages start at its edge; so do this search and rows.
 	s.flush, s.list.inset = true, 0
+	s.syncPrompt()
 	return s
 }
 
@@ -135,27 +139,21 @@ func NewNavigator(th *theme.Theme, id ui.ComponentID) *Screen {
 	}
 	filterID := ui.NewID(id, "filter")
 	s.filter = &activityFilterField{Base: ui.NewBase(filterID), owner: s, field: ui.NewFilterField(filterID, tokens)}
-	s.filter.SetPrompt(ui.SearchGlyphEnd(tokens))
-	s.filter.SetPromptPlacement(ui.PromptEnd)
-	s.filter.SetPlaceholder("Search agents")
+	s.filter.SetPlaceholder("Search")
+	s.syncPrompt()
 	s.filter.OnChanged(func(string) {
 		// Live publications keep their anchor. A different query has no
 		// previous row, offset, hover or double-click target.
-		s.list.cursor, s.list.onHeader = 0, false
-		s.list.lastClickID, s.list.lastClickAt, s.list.hoverID, s.list.hoverHeader = "", time.Time{}, "", -1
-		s.list.openedAt = time.Time{}
-		for _, sec := range s.list.sections {
-			sec.closedInSearch = false
-			sec.list.Selection().ClearSelection()
-			sec.list.Scroll().ScrollTo(0)
-		}
+		s.list.forgetPointer()
+		s.list.inner.Selection().ClearSelection()
+		s.list.inner.Scroll().ScrollTo(0)
 		s.applyFilter()
 	})
 	s.list = newSidebarList(id, tokens)
 	s.progress = ui.NewProgressRule(ui.NewID(id, "progress"), tokens)
 	s.progress.SetSurfaceBackground(ui.ColorBg)
 	s.split = ui.NewSplitModel(ui.Horizontal)
-	s.split.SetMinSizes(12, 0)
+	s.split.SetMinSizes(20, 0)
 	s.divider = ui.NewSplitDivider(ui.NewID(id, "divider"), s.split)
 	s.divider.SetTokens(tokens)
 	return s
@@ -197,11 +195,18 @@ func (f *activityFilterField) Handle(ctx ui.EventContext, evt ui.Event) ui.Event
 	if evt.IsKey() && f.owner != nil && f.owner.list != nil {
 		list := f.owner.list
 		if list.filtering && evt.Key.Mod == 0 && (evt.Key.Code == tea.KeyUp || evt.Key.Code == tea.KeyDown || evt.Key.Code == tea.KeyTab) {
-			if first := list.firstResultSection(); first >= 0 {
-				list.enter(first, false)
-				return focusSearchTarget(list.ID())
+			if list.enterFirst() {
+				return focusTarget(list.ID())
 			}
 			return ui.EventResult{Handled: true}
+		}
+		if starts := f.owner.starts; len(starts) > 0 && !list.phone && evt.Key.Mod == 0 {
+			switch evt.Key.Code {
+			case tea.KeyUp:
+				return ui.EventResult{Handled: true}
+			case tea.KeyDown:
+				return focusTarget(starts[0].ID())
+			}
 		}
 		switch evt.Key.Code {
 		case tea.KeyUp, tea.KeyDown, tea.KeyPgUp, tea.KeyPgDown, tea.KeyHome, tea.KeyEnd, tea.KeyEnter:
@@ -284,55 +289,123 @@ func (s *Screen) SetLoading(loading bool) { s.progress.SetActive(loading) }
 // click while picker-style collections retain click-to-select/double-to-open.
 func (s *Screen) SetActivateOnClick(activate bool) { s.list.activateOnClick = activate }
 
+// Start is a row that starts something new.
+type Start struct {
+	Icon  ui.ActionIcon
+	Label string
+	// More names the menu of the other ways to start. Without it the row has
+	// no chevron.
+	More string
+	// Quiet leaves the lead of a phone's screen to the list.
+	Quiet bool
+}
+
+// SetStarts shows a row for each start between the search and the list. A phone shows the first
+// one as a floating button at the bottom.
+func (s *Screen) SetStarts(starts ...Start) {
+	for i := len(s.starts); i < len(starts); i++ {
+		s.starts = append(s.starts, ui.NewStartRow(s.StartID(i), ActionStart, ActionStartMenu, s.tokens))
+	}
+	s.starts, s.list.above = s.starts[:len(starts)], ""
+	if len(starts) > 0 && !s.phone {
+		s.list.above = s.stop(len(starts))
+	}
+	for i, start := range starts {
+		s.starts[i].Set(start.Icon, start.Label, start.More)
+		s.starts[i].SetQuiet(start.Quiet)
+		s.starts[i].SetNeighbors(s.stop(i), s.stop(i+2))
+	}
+}
+
+// StartID is the component of a start row, counted from 0.
+func (s *Screen) StartID(index int) ui.ComponentID {
+	return ui.NewID(s.ID(), "start-"+strconv.Itoa(index))
+}
+
+// StartMenuRect is the place of a start row's menu, local to the row.
+func (s *Screen) StartMenuRect(id ui.ComponentID) ui.Rect {
+	for _, row := range s.starts {
+		if row.ID() == id {
+			return row.MoreRect()
+		}
+	}
+	return ui.Rect{}
+}
+
+// TakesFocus reports whether id is a control of the panel other than its list.
+func (s *Screen) TakesFocus(id ui.ComponentID) bool {
+	return id == s.filter.ID() || slices.ContainsFunc(s.starts, func(row *ui.StartRow) bool { return row.ID() == id })
+}
+
+// stop is a control of the panel, counted from the top: the search, the start
+// rows, and the list.
+func (s *Screen) stop(index int) ui.ComponentID {
+	switch {
+	case index <= 0:
+		return s.filter.ID()
+	case index <= len(s.starts):
+		return s.starts[index-1].ID()
+	}
+	return s.list.ID()
+}
+
+// sidebar reports that the screen stands beside the rail with its own edges, not
+// in a panel or a picker.
+func (s *Screen) sidebar() bool { return s.back == nil && !s.flush && !s.phone }
+
+// syncPrompt puts the search icon on the icon column of a sidebar's rows. A panel
+// and a picker have it at the end, as every other page does.
+func (s *Screen) syncPrompt() {
+	if s.back != nil || s.flush || !s.tokens.NerdFont() {
+		s.filter.SetPrompt(ui.SearchGlyphEnd(s.tokens))
+		s.filter.SetPromptPlacement(ui.PromptEnd)
+		return
+	}
+	s.filter.SetPrompt(ui.SearchIcon(s.tokens) + strings.Repeat(" ", ui.RowIconColumns-1))
+	s.filter.SetPromptPlacement(ui.PromptStart)
+}
+
+// SetHint is what the panel says below its few rows while there is room, such as
+// what the person can do here. The zero state says nothing.
+func (s *Screen) SetHint(state ui.EmptyState) { s.list.hint = state }
+
+// SetEmpty is what the panel says while it has no rows.
+func (s *Screen) SetEmpty(state ui.EmptyState) { s.list.empty = state }
+
+// Animated reports that a visible row turns its mark of running work.
+func (s *Screen) Animated() bool { return s.list.busy && s.page == nil }
+
+// ViewState is the search and the place of a view that the shell saves.
 type ViewState struct {
 	Filter, Selection string
 	Offset            int
 }
 
-// ViewState returns the filter, selection and scroll offset of the view. The
-// offset is the first scrollable body's; the selection is the keyboard cursor's row.
+// ViewState returns the filter, selection and scroll offset of the view.
 func (s *Screen) ViewState() ViewState {
 	state := ViewState{Filter: s.filter.Value(), Offset: s.list.inner.Scroll().Offset()}
-	if selected, ok := s.list.active().list.Selected(); ok && !s.list.onHeader {
+	if selected, ok := s.list.inner.Selected(); ok {
 		state.Selection = selected.ID
 	}
 	return state
 }
 
-// RestoreViewState applies a saved filter, selection and scroll offset. The
-// selection may be in any section.
+// RestoreViewState applies a saved filter, selection and scroll offset.
 func (s *Screen) RestoreViewState(state ViewState) {
-	s.list.lastClickID, s.list.lastClickAt, s.list.hoverID, s.list.hoverHeader = "", time.Time{}, "", -1
-	s.list.openedAt = time.Time{}
+	s.list.forgetPointer()
 	s.filter.field.SetValue(state.Filter)
 	s.applyFilter()
-	s.list.cursor, s.list.onHeader = 0, false
-	for number, sec := range s.list.sections {
-		for index, item := range sec.list.Items() {
-			if item.ID == state.Selection && state.Selection != "" {
-				sec.list.SelectIndex(index)
-				s.list.cursor = number
-			}
+	for index, item := range s.list.inner.Items() {
+		if item.ID == state.Selection && state.Selection != "" {
+			s.list.inner.SelectIndex(index)
 		}
 	}
-	s.list.settleCursor()
 	s.list.inner.Scroll().ScrollTo(state.Offset)
 }
 
-// RevealSection puts the keyboard cursor on the first row of the section
-// with id, or on its header when it shows no rows. The owner expands the
-// section first; the caller moves keyboard focus to the list.
-func (s *Screen) RevealSection(id string) bool {
-	for index, sec := range s.list.sections {
-		if sec.id == id && sec.titled() {
-			sec.open = s.list.isOpen(sec)
-			s.list.enter(index, false)
-			sec.list.Scroll().ScrollTo(0)
-			return true
-		}
-	}
-	return false
-}
+// RevealFirst puts the keyboard cursor on the first row. The caller moves the
+// keyboard focus to the list.
+func (s *Screen) RevealFirst() { s.list.enterFirst() }
 
 // headerTop is the blank rows above a phone's search bar. A panel has its own
 // below its tabs.
@@ -347,73 +420,37 @@ func (s *Screen) headerTitle() panelchrome.Title {
 	return panelchrome.Title{Icon: s.icon, Badge: s.badge, Flush: s.flush, Phone: s.phone}
 }
 
-// SetItems shows one plain list and replaces its unfiltered source data. The
-// shell calls this every frame, so identical content is a no-op and
-// selection/scroll survive paint. It reports whether the panel looks
-// different, so the owner can mark the panel's paint damage.
+// SetItems replaces the rows of the panel. The shell calls this every frame, so
+// identical content is a no-op, and the selection and the scroll survive. It
+// reports whether the panel looks different, so the owner can mark its paint
+// damage.
 func (s *Screen) SetItems(items []ui.ListItem) bool {
-	if s.list == nil {
+	if s.list == nil || !s.list.setSource(items) {
 		return false
 	}
-	shape := s.list.usePlain()
-	if s.list.sections[0].setSource(items) || shape {
-		s.applyFilter()
-		return true
-	}
-	return false
-}
-
-// SetSections shows collapsible sections in order. Like SetItems it runs
-// every frame: unchanged sections are a no-op, and each section keeps its
-// selection and scroll by ID. It reports whether the panel looks different.
-func (s *Screen) SetSections(sections []Section) bool {
-	if s.list == nil {
-		return false
-	}
-	shape, changed := s.list.useSections(sections)
-	for index, spec := range sections {
-		shape = s.list.sections[index].setSource(spec.Items) || shape
-	}
-	if shape {
-		s.applyFilter()
-	}
-	return shape || changed
+	s.applyFilter()
+	return true
 }
 
 func (s *Screen) applyFilter() {
 	query := textsearch.CompileListQuery(s.Query())
-	if filtering := !query.Empty(); filtering != s.list.filtering {
-		// Each search starts with every section open.
-		s.list.filtering = filtering
-		for _, sec := range s.list.sections {
-			sec.closedInSearch = false
-		}
-	}
-	for _, sec := range s.list.sections {
-		items := sec.source
-		if !query.Empty() {
-			items = matchingRows(sec.source, query)
-			if s.filterControl {
-				for _, item := range items {
-					if strings.EqualFold(item.Label, strings.TrimSpace(s.Query())) {
-						items = []ui.ListItem{item}
-						break
-					}
+	s.list.filtering = !query.Empty()
+	items := s.list.source
+	if !query.Empty() {
+		items = matchingRows(items, query)
+		if s.filterControl {
+			for _, item := range items {
+				if strings.EqualFold(item.Label, strings.TrimSpace(s.Query())) {
+					items = []ui.ListItem{item}
+					break
 				}
 			}
 		}
-		if s.tight {
-			items = slices.DeleteFunc(slices.Clone(items), func(item ui.ListItem) bool { return item.Spacer })
-		}
-		sec.count = 0
-		for _, item := range items {
-			if item.Selectable() && !item.Command && (!sec.countRoots || item.Depth == 0 || s.list.filtering) {
-				sec.count++
-			}
-		}
-		applyVisibleItems(sec.list, items, s.phone)
 	}
-	s.list.settleCursor()
+	if s.tight {
+		items = slices.DeleteFunc(slices.Clone(items), func(item ui.ListItem) bool { return item.Spacer })
+	}
+	applyVisibleItems(s.list.inner, items, s.phone)
 }
 
 // Adjacent ranked hits share their parent rows. Returning to a branch shows
@@ -428,7 +465,7 @@ func matchingRows(source []ui.ListItem, query textsearch.ListQuery) []ui.ListIte
 	for i, item := range source {
 		branch = append(branch[:min(max(0, item.Depth), len(branch))], i)
 		if item.Selectable() && matches(item, query) {
-			penalty := query.CasePenalty(item.Label, item.LabelSuffix, item.Subtitle, item.SearchText, item.Detail)
+			penalty := query.CasePenalty(item.Label, item.SearchName, item.LabelSuffix, item.Subtitle, item.SearchText, item.Detail)
 			hits = append(hits, hit{slices.Clone(branch), penalty})
 		}
 	}
@@ -510,10 +547,10 @@ func phoneRowHeight(item ui.ListItem) int {
 	return ui.PhoneTargetRows
 }
 
-// itemsEquivalent reports whether two item slices carry the same visible
-// data. Payload-bearing items never compare equal so stale payloads cannot
-// be retained by the skip path.
-func itemsEquivalent(a, b []ui.ListItem) bool {
+// SameRows reports whether two item slices carry the same visible data.
+// Payload-bearing items never compare equal so stale payloads cannot be
+// retained by the skip path.
+func SameRows(a, b []ui.ListItem) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -525,7 +562,7 @@ func itemsEquivalent(a, b []ui.ListItem) bool {
 		if x.ID != y.ID || x.Label != y.Label || x.LabelSuffix != y.LabelSuffix || x.Detail != y.Detail || x.Subtitle != y.Subtitle || x.Icon != y.Icon || x.IconTone != y.IconTone {
 			return false
 		}
-		if x.Trailing != y.Trailing || x.SearchText != y.SearchText || x.Tooltip != y.Tooltip {
+		if x.Trailing != y.Trailing || x.SearchText != y.SearchText || x.SearchName != y.SearchName || x.Tooltip != y.Tooltip {
 			return false
 		}
 		if x.Disabled != y.Disabled || x.Header != y.Header || x.Separator != y.Separator || x.Spacer != y.Spacer {
@@ -540,7 +577,7 @@ func itemsEquivalent(a, b []ui.ListItem) bool {
 		if x.Depth != y.Depth || x.TreeLast != y.TreeLast || x.Foldable != y.Foldable || x.Folded != y.Folded {
 			return false
 		}
-		if x.Prose != y.Prose {
+		if x.Prose != y.Prose || x.Busy != y.Busy || x.DetailTone != y.DetailTone {
 			return false
 		}
 	}
@@ -551,9 +588,9 @@ func itemsEquivalent(a, b []ui.ListItem) bool {
 // long summary is prose and cannot create weak fuzzy hits.
 func matches(item ui.ListItem, query textsearch.ListQuery) bool {
 	if item.Prose {
-		return query.MatchWithProse(item.SearchText, item.Label, item.LabelSuffix, item.Subtitle)
+		return query.MatchWithProse(item.SearchText, item.Label, item.SearchName, item.LabelSuffix, item.Subtitle)
 	}
-	return query.Match(item.Label, item.Detail, item.Subtitle, item.SearchText)
+	return query.Match(item.Label, item.SearchName, item.Detail, item.Subtitle, item.SearchText)
 }
 
 func (s *Screen) SetSplitMaxFirst(n int) {
@@ -576,11 +613,13 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	}
 	if s.filter != nil {
 		s.filter.SetTokens(tokens)
-		s.filter.SetPrompt(ui.SearchGlyphEnd(tokens))
-		s.filter.SetPromptPlacement(ui.PromptEnd)
+		s.syncPrompt()
 	}
 	if s.list != nil {
 		s.list.SetTokens(tokens)
+	}
+	for _, row := range s.starts {
+		row.SetTokens(tokens)
 	}
 	if s.divider != nil {
 		s.divider.SetTokens(tokens)
@@ -599,39 +638,28 @@ func (s *Screen) SetTheme(th *theme.Theme) {
 }
 
 func (s *Screen) Children() []ui.Component {
-	out := make([]ui.Component, 0, 6)
+	out := make([]ui.Component, 0, 8)
 	if s.back != nil {
 		out = append(out, s.back)
 	}
-	if s.filter != nil {
-		out = append(out, s.filter)
-	}
-	if s.list != nil {
-		out = append(out, s.list)
-		for _, sec := range s.list.sections {
-			out = append(out, sec.scrollbar)
+	if s.page != nil {
+		out = append(out, s.page.Body)
+	} else {
+		out = append(out, s.filter, s.list, s.list.scrollbar)
+		for _, row := range s.starts {
+			out = append(out, row)
 		}
-		// Bodies follow the list, so they paint over its rows and take the
-		// pointer there.
-		for _, sec := range s.list.sections {
-			if sec.body != nil && sec.open {
-				out = append(out, sec.body)
-			}
+		if s.toolbar != nil {
+			out = append(out, s.toolbar)
+		}
+		if s.selection != nil {
+			out = append(out, s.selection)
 		}
 	}
 	if s.divider != nil {
 		out = append(out, s.divider)
 	}
-	if s.progress != nil {
-		out = append(out, s.progress)
-	}
-	if s.toolbar != nil {
-		out = append(out, s.toolbar)
-	}
-	if s.selection != nil {
-		out = append(out, s.selection)
-	}
-	return out
+	return append(out, s.progress)
 }
 
 // SetSelectionBar gives marked rows joined group actions on the search row,
@@ -643,17 +671,15 @@ func (s *Screen) SetSelectionBar(bar *ui.ActionBar, actions func([]ui.ListItem) 
 
 // MarkedItems returns the checked rows in display order, never the cursor.
 func (s *Screen) MarkedItems() []ui.ListItem {
+	marks := s.list.inner.Marks()
+	if marks.Count() == 0 {
+		return nil
+	}
 	var out []ui.ListItem
-	for _, sec := range s.list.sections {
-		marks := sec.list.Marks()
-		if marks.Count() == 0 {
-			continue
-		}
-		for _, row := range sec.list.Items() {
-			if marks.Has(row.ID) {
-				if item, ok := row.Payload.(ui.ListItem); ok {
-					out = append(out, item)
-				}
+	for _, row := range s.list.inner.Items() {
+		if marks.Has(row.ID) {
+			if item, ok := row.Payload.(ui.ListItem); ok {
+				out = append(out, item)
 			}
 		}
 	}
@@ -662,9 +688,7 @@ func (s *Screen) MarkedItems() []ui.ListItem {
 
 // ClearMarks releases every check and returns the keyboard to the rows.
 func (s *Screen) ClearMarks() ui.EventResult {
-	for _, sec := range s.list.sections {
-		sec.list.Marks().Clear()
-	}
+	s.list.inner.Marks().Clear()
 	return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: s.list.ID()}, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 }
 
@@ -680,33 +704,40 @@ func (s *Screen) contentWidth(r ui.Rect) int {
 	return r.W
 }
 
-// All open sections share one edge, including the header and command rows.
-// A phone's scrollbar stands in the margin beside the rows.
+// listWidth is the width of everything above the rows. A sidebar keeps a margin at
+// both ends, where its scrollbar and a phone's stand.
 func (s *Screen) listWidth(r ui.Rect) int {
-	if s.phone {
+	if s.sidebar() {
+		return max(0, s.contentWidth(r)-2*edge)
+	}
+	if s.phone || !s.list.scrollbar.NeededForViewport(r.H-s.listTopRow(r)) {
 		return s.contentWidth(r)
 	}
-	for _, sec := range s.list.sections {
-		if sec.open && sec.bodyH > 0 && sec.scrollbar.NeededForViewport(sec.bodyH) {
-			width := panelchrome.BodyWidth(s.contentWidth(r), true)
-			if s.flush {
-				width-- // its rows have no margin of their own before the scrollbar
-			}
-			return max(0, width)
-		}
+	width := panelchrome.BodyWidth(s.contentWidth(r), true)
+	if s.flush {
+		width-- // its rows have no margin of their own before the scrollbar
 	}
-	return s.contentWidth(r)
+	return max(0, width)
 }
+
+// shortPanel is the height below which the blank row above the list goes to it. The
+// header of checked rows keeps a row there at every height.
+const shortPanel = 14
 
 func (s *Screen) listTopRow(r ui.Rect) int {
 	top := listTop
-	if s.phone {
+	switch {
+	case s.phone:
 		// A blank row, the search bar, then one row that shows progress
 		// while loading.
 		top = s.headerTop() + s.headerTitle().Rows() + 1
-	}
-	if s.back != nil && !s.phone && r.H < top+2*len(s.list.sections) {
-		// Prefer a visible choice under each heading to the header rule.
+	case s.sidebar():
+		top += len(s.starts)
+		if r.H < shortPanel && !s.checking() {
+			top--
+		}
+	case s.back != nil && r.H < top+4:
+		// Prefer the rows to the line below the search.
 		top = panelchrome.HeaderRows
 	}
 	if s.toolbar != nil {
@@ -715,7 +746,17 @@ func (s *Screen) listTopRow(r ui.Rect) int {
 	return min(top, max(0, r.H))
 }
 
-// Layout aligns the header and open sections with their shared content edge.
+// fab is the place of a phone's first start: at the bottom right, as in native
+// apps. The rows end one row above it, so it never covers one.
+func (s *Screen) fab(r ui.Rect) ui.Rect {
+	if !s.phone || len(s.starts) == 0 || s.list.filtering || len(s.MarkedItems()) > 0 {
+		return ui.Rect{}
+	}
+	w := min(r.W-2*ui.PhoneMargin, s.starts[0].FloatWidth())
+	return ui.Rect{X: r.W - ui.PhoneMargin - w, Y: max(0, r.H-1-ui.PhoneTargetRows), W: w, H: ui.PhoneTargetRows}
+}
+
+// Layout aligns the header, the lead button and the rows.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	if phone := ctx.Phone(); s.phone != phone {
@@ -731,6 +772,11 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		}
 		s.applyFilter() // rebuild row heights only on a device transition
 	}
+	s.layoutDivider(ctx, r)
+	if s.page != nil {
+		s.layoutPage(ctx, r)
+		return
+	}
 	bleed := 0
 	if s.flush && !s.phone && ctx.DockInset > 0 {
 		bleed = 1 // the fill of a row ends in the margin of the panel
@@ -742,39 +788,42 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	contentW := s.contentWidth(r)
 	listY := s.listTopRow(r)
 	listH := max(0, r.H-listY)
+	fab := s.fab(r)
+	if !fab.Empty() {
+		listH = max(0, fab.Y-1-listY)
+	}
 	if tight := !s.keepGroupSpacing && s.overflows(listH); tight != s.tight {
 		s.tight = tight
 		s.applyFilter()
 	}
-	s.list.place(contentW+2*bleed, listH)
 	listW := s.listWidth(r)
-	if listW != contentW {
-		// A scrollbar beside another section narrows every body.
-		s.list.place(listW+2*bleed, listH)
+	field := s.headerTitle().FieldRect(listW)
+	x := 0
+	if s.sidebar() {
+		// The search stands on the columns of the rows, above the starts.
+		x = edge
+		field = ui.Rect{X: edge + s.list.inset, W: max(0, listW-s.list.inset), H: 1}
 	}
-	if s.filter != nil {
-		field := s.headerTitle().FieldRect(listW)
-		if s.phone {
-			field.Y += s.headerTop()
-		}
-		if s.back != nil {
-			w := s.back.Measure(ctx, ui.Loose(field.W, field.H)).W
-			s.back.Layout(ctx, ui.Rect{X: field.X, W: w, H: field.H})
-			field.X, field.W = field.X+w, field.W-w
-		}
-		if s.selection != nil {
-			marked := s.MarkedItems()
-			var actions []ui.ActionBarButton
-			if len(marked) > 0 && s.selectionActions != nil {
-				actions = s.selectionActions(marked)
-			}
-			field.W = s.selection.LayoutSelection(ctx, field, 12, len(marked), actions...)
-		}
-		s.filter.Layout(ctx, field)
+	if s.phone {
+		field.Y += s.headerTop()
 	}
+	if s.back != nil {
+		w := s.back.Measure(ctx, ui.Loose(field.W, field.H)).W
+		s.back.Layout(ctx, ui.Rect{X: field.X, W: w, H: field.H})
+		field.X, field.W = field.X+w, field.W-w
+	}
+	if s.selection != nil {
+		marked := s.MarkedItems()
+		var actions []ui.ActionBarButton
+		if len(marked) > 0 && s.selectionActions != nil {
+			actions = s.selectionActions(marked)
+		}
+		field.W = s.selection.LayoutSelection(ctx, field, 12, len(marked), actions...)
+	}
+	s.filter.Layout(ctx, field)
 	_, rule := s.selectionRow(listW, listY)
-	if s.phone && !s.progress.Active() {
-		rule = ui.Rect{} // a phone shows the rule only while it loads
+	if (s.phone || s.sidebar()) && !s.progress.Active() {
+		rule = ui.Rect{} // the line shows only while the list loads
 	}
 	if ctx.DockInset > 0 && !rule.Empty() {
 		if rule.X == 0 {
@@ -783,41 +832,46 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		rule.W = r.W + ctx.DockInset - rule.X
 	}
 	s.progress.Layout(ctx, rule)
+	for i, row := range s.starts {
+		at := ui.Rect{X: x, Y: i + 1, W: listW, H: 1}
+		if i+1 >= r.H || !s.sidebar() {
+			at = ui.Rect{}
+		}
+		if i == 0 && !fab.Empty() {
+			at = fab
+		}
+		row.Layout(ctx, at)
+	}
 	if s.toolbar != nil {
 		width := max(0, listW-2*panelchrome.PadLeft)
-		bar := ui.Rect{X: panelchrome.PadLeft, Y: listTop, W: width, H: min(1, max(0, r.H-listTop))}
+		y := listY - s.toolbarRows()
+		bar := ui.Rect{X: x + panelchrome.PadLeft, Y: y, W: width, H: min(1, max(0, r.H-y))}
 		if s.phone {
 			// A phone puts the toolbar below its search bar, one touch
 			// target high on the phone margins.
-			y := s.headerTop() + s.headerTitle().Rows() + 1
 			bar = ui.Rect{X: ui.PhoneMargin, Y: y, W: max(0, listW-2*ui.PhoneMargin), H: min(ui.PhoneTargetRows, max(0, r.H-y))}
 		}
 		s.toolbar.Layout(ctx, bar)
 	}
-	if s.list != nil {
-		s.list.loading = s.progress.NeedsFrame()
-		s.list.Layout(ctx, ui.Rect{X: -bleed, Y: listY, W: listW + 2*bleed, H: listH})
-		// Each open body has its own scrollbar beside it.
-		for _, sec := range s.list.sections {
-			if !sec.open || sec.bodyH <= 0 || contentW < 1 || !sec.scrollbar.NeededForViewport(sec.bodyH) {
-				sec.scrollbar.Layout(ctx, ui.Rect{})
-				continue
-			}
-			barW := contentW - panelchrome.BodyWidth(contentW, true)
-			if s.phone {
-				barW = 1
-			}
-			sec.scrollbar.Layout(ctx, ui.Rect{X: contentW - barW, Y: listY + sec.bodyY, W: barW, H: sec.bodyH})
-		}
-		for _, sec := range s.list.sections {
-			if sec.body != nil && sec.open {
-				sec.body.Layout(ctx, ui.Rect{Y: listY + sec.bodyY, W: listW, H: max(0, sec.bodyH)})
-			}
-		}
+	s.list.loading = s.progress.NeedsFrame()
+	s.list.Layout(ctx, ui.Rect{X: x - bleed, Y: listY, W: listW + 2*bleed, H: listH})
+	if listH <= 0 || contentW < 1 || !s.list.scrollbar.NeededForViewport(listH) {
+		s.list.scrollbar.Layout(ctx, ui.Rect{})
+		return
 	}
-	if s.phone && s.divider != nil {
+	barW := contentW - panelchrome.BodyWidth(contentW, true)
+	if s.phone {
+		barW = 1
+	}
+	s.list.scrollbar.Layout(ctx, ui.Rect{X: contentW - barW, Y: listY, W: barW, H: listH})
+}
+
+func (s *Screen) layoutDivider(ctx ui.LayoutContext, r ui.Rect) {
+	switch {
+	case s.divider == nil:
+	case s.phone:
 		s.divider.Layout(ctx, ui.Rect{})
-	} else if s.divider != nil && r.W > 0 {
+	case r.W > 0:
 		if s.split != nil && !s.split.Dragging() {
 			s.split.SetFirstSize(r.W - 1)
 		}
@@ -826,38 +880,42 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 }
 
-// overflows reports whether a plain list needs more than height with a blank
-// row between its groups. The answer does not depend on what it shows now.
+// overflows reports whether the list needs more than height with a blank row
+// between its groups. The answer does not depend on what it shows now.
 func (s *Screen) overflows(height int) bool {
-	if s.phone || s.list.accordion() {
+	if s.phone {
 		return false
 	}
 	rows, gaps := 0, 0
-	for _, sec := range s.list.sections {
-		for _, item := range sec.source {
+	for _, item := range s.list.source {
+		rows++
+		switch {
+		case item.Spacer:
+			gaps++
+		case item.Subtitle != "":
 			rows++
-			switch {
-			case item.Spacer:
-				gaps++
-			case item.Subtitle != "":
-				rows++
-			}
 		}
 	}
 	return gaps > 0 && rows > height
 }
 
+// checking reports that rows are checked, so their header shows.
+func (s *Screen) checking() bool { return s.list.rowActions && s.list.inner.Marks().Count() > 0 }
+
 func (s *Screen) selectionRow(width, top int) (ui.Rect, ui.Rect) {
-	rows := s.headerTitle().Rows()
-	if s.phone {
+	rows, x := s.headerTitle().Rows(), 0
+	switch {
+	case s.phone:
 		rows += s.headerTop()
+	case s.sidebar():
+		rows, x = rows+len(s.starts), edge
 	}
-	row := ui.Rect{Y: rows, W: width, H: min(1, max(0, top-rows))}
-	if !s.list.rowActions || s.list.accordion() || s.list.inner.Marks().Count() == 0 {
+	row := ui.Rect{X: x, Y: rows, W: width, H: min(1, max(0, top-rows))}
+	if !s.checking() {
 		return ui.Rect{}, row
 	}
 	if !s.phone {
-		row.X, row.W = s.list.inset, row.W-s.list.inset
+		row.X, row.W = row.X+s.list.inset, row.W-s.list.inset
 	}
 	return s.list.inner.SelectionHeader().Split(row, 0)
 }
@@ -872,12 +930,18 @@ func (s *Screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 		bg = s.tokens.Color(ui.ColorBg)
 	}
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
-	body := ui.Rect{X: r.X, Y: r.Y, W: s.list.Bounds().W, H: r.H}
-	if s.phone {
-		body.Y, body.H = body.Y+s.headerTop(), max(0, body.H-s.headerTop())
+	if s.page != nil {
+		s.paintPageTitle(buf, ox+r.X, oy+r.Y, r)
+		return
 	}
-	panelchrome.PaintTitle(buf, ox, oy, body, s.tokens, s.headerTitle())
-	if head, _ := s.selectionRow(body.W, s.list.Bounds().Y); !head.Empty() {
+	if !s.sidebar() {
+		body := ui.Rect{X: r.X, Y: r.Y, W: s.list.Bounds().W, H: r.H}
+		if s.phone {
+			body.Y, body.H = body.Y+s.headerTop(), max(0, body.H-s.headerTop())
+		}
+		panelchrome.PaintTitle(buf, ox, oy, body, s.tokens, s.headerTitle())
+	}
+	if head, _ := s.selectionRow(s.list.Bounds().W, s.list.Bounds().Y); !head.Empty() {
 		s.list.inner.SelectionHeader().Paint(buf, ox+r.X, oy+r.Y, head, s.tokens)
 	}
 }
@@ -894,12 +958,12 @@ func (s *Screen) Query() string {
 }
 
 // ItemAtLocalY resolves a panel-local row to its visible list item. Chrome,
-// section headers, scrollbar, and empty rows return false.
+// titles, the scrollbar and empty rows return false.
 func (s *Screen) ItemAtLocalY(localY int) (ui.ListItem, bool) {
-	if s == nil || s.list == nil {
+	if s == nil || s.list == nil || s.page != nil {
 		return ui.ListItem{}, false
 	}
-	_, item, ok := s.list.rowAt(localY - s.listTopRow(s.Bounds()))
+	item, ok := s.list.rowAt(localY - s.list.Bounds().Y)
 	if !ok || item.Disabled {
 		return ui.ListItem{}, false
 	}
@@ -907,25 +971,12 @@ func (s *Screen) ItemAtLocalY(localY int) (ui.ListItem, bool) {
 	return value, ok
 }
 
-// SectionAtLocalY resolves a panel-local row to the section whose header it
-// is, if any.
-func (s *Screen) SectionAtLocalY(localY int) (string, bool) {
-	if s == nil || s.list == nil {
-		return "", false
-	}
-	index, header := s.list.hitAt(localY - s.listTopRow(s.Bounds()))
-	if index < 0 || !header {
-		return "", false
-	}
-	return s.list.sections[index].id, true
-}
-
 // SelectedItem returns the item under the keyboard cursor.
 func (s *Screen) SelectedItem() (ui.ListItem, bool) {
-	if s == nil || s.list == nil || s.list.onHeader {
+	if s == nil || s.list == nil {
 		return ui.ListItem{}, false
 	}
-	item, ok := s.list.active().list.Selected()
+	item, ok := s.list.inner.Selected()
 	if !ok {
 		return ui.ListItem{}, false
 	}
@@ -936,62 +987,33 @@ func (s *Screen) SelectedItem() (ui.ListItem, bool) {
 // Handle catches pointer events that miss every child. Wheel anywhere in the
 // pane scrolls the list; scrollbar hit slop and capture stay Host-owned.
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
-	if s.back != nil && evt.IsKey() && evt.Key.Code == tea.KeyEsc && evt.Key.Mod == 0 {
+	escape := evt.IsKey() && evt.Key.Code == tea.KeyEsc && evt.Key.Mod == 0
+	if escape && (s.back != nil || s.page != nil) {
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionBack}}
 	}
-	r := s.Bounds()
-	listY := s.listTopRow(r)
-	if s.list.rowActions && evt.IsKey() && evt.Key.Code == tea.KeyEsc && evt.Key.Mod == 0 {
-		for _, sec := range s.list.sections {
-			if sec.list.Marks().Count() > 0 {
-				return s.ClearMarks()
-			}
-		}
+	if s.page != nil {
+		return ui.EventResult{Handled: evt.Kind == ui.EventMouseClick}
 	}
-	if evt.Kind == ui.EventMouseClick {
-		head, _ := s.selectionRow(s.list.Bounds().W, listY)
-		if !head.Empty() {
-			if result := s.list.inner.SelectionHeader().Handle(ctx, evt, head); result.Handled {
-				return result
-			}
-		}
+	if escape && s.list.rowActions && s.list.inner.Marks().Count() > 0 {
+		return s.ClearMarks()
 	}
+	listY := s.list.Bounds().Y
 	switch evt.Kind {
 	case ui.EventMouseWheel:
-		if s.list == nil {
-			return ui.EventResult{}
-		}
 		child := ctx
 		child.LocalY = ctx.LocalY - listY
 		return s.list.Handle(child, evt)
 	case ui.EventMouseClick:
+		if head, _ := s.selectionRow(s.list.Bounds().W, listY); !head.Empty() {
+			if result := s.list.inner.SelectionHeader().Handle(ctx, evt, head); result.Handled {
+				return result
+			}
+		}
 		if evt.MouseClick.Button == tea.MouseLeft {
 			return ui.EventResult{Handled: true}
 		}
 	}
 	return ui.EventResult{}
-}
-
-// HandleAction returns the keyboard from a section body to the list.
-func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
-	leave, ok := action.Payload.(LeaveBody)
-	if action.ID != ActionLeaveBody || !ok || s.list == nil || !s.list.leaveBody(leave) {
-		return ui.EventResult{}
-	}
-	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint | ui.InvalidateFocus, Action: &ui.Action{ID: "ui.focus", Payload: s.list.ID()}}
-}
-
-// FocusSectionHeader puts the keyboard cursor on the header of section id.
-// The caller moves keyboard focus to the list.
-func (s *Screen) FocusSectionHeader(id string) bool {
-	for index, sec := range s.list.sections {
-		if sec.id == id && sec.titled() {
-			s.list.pointerHeader = false
-			s.list.cursor, s.list.onHeader = index, true
-			return true
-		}
-	}
-	return false
 }
 
 func (s *Screen) Semantics() ui.Semantics {
@@ -1005,23 +1027,19 @@ func (s *Screen) EnableRowActions(enabled bool) {
 		action = ActionRowMenu
 	}
 	s.list.rowActions = enabled
-	for _, sec := range s.list.sections {
-		sec.list.SetRowActions(action)
-	}
+	s.list.inner.SetRowActions(action)
 }
 
-// ActionRows resolves the exact source section, never another accordion.
+// ActionRows are the row with id, or all checked rows when it is one of them,
+// and the commands that check rows.
 func (s *Screen) ActionRows(id string) ([]ui.ListItem, []ui.ContextMenuItem) {
-	for _, sec := range s.list.sections {
-		rows := sec.list.ActionRows(id)
-		if len(rows) == 0 {
-			continue
-		}
-		items := make([]ui.ListItem, 0, len(rows))
-		for _, row := range rows {
-			items = append(items, row.Payload.(ui.ListItem))
-		}
-		return items, sec.list.SelectionItems(id)
+	rows := s.list.inner.ActionRows(id)
+	if len(rows) == 0 {
+		return nil, nil
 	}
-	return nil, nil
+	items := make([]ui.ListItem, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, row.Payload.(ui.ListItem))
+	}
+	return items, s.list.inner.SelectionItems(id)
 }

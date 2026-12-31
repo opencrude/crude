@@ -141,6 +141,7 @@ documents to read before changing each area.
   contracts, collection navigation and file-tree geometry.
 - [Control usage map](reference/control-usage.md) — control categories, tab bars,
   docks, hover and scrollbars.
+- [Design language](reference/design-language.md) — the shapes, colors, space, icons and motion of every surface
 - [Surface catalog](reference/surface-catalog.md) — every user-visible surface
   and where it lives in the code.
 - [Terminal display width](reference/terminal-width.md) — the canonical Unicode

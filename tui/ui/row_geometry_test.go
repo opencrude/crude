@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"crude/tui/fileicons"
 	"slices"
 	"strings"
 	"testing"
@@ -76,6 +77,7 @@ func TestTableFillUsesOnlyItsSideMargins(t *testing.T) {
 	for _, nerd := range []bool{true, false} {
 		th := theme.DefaultDark()
 		th.Tree.Config.UseNerdFont = &nerd
+		th.Tree.Config.UseCrudeFont = &nerd
 		table := NewTable("rows", NewTokenSet(th))
 		table.SetColumns([]TableColumn{{ID: "name"}})
 		table.SetRows(makeTestRows(2))
@@ -84,9 +86,9 @@ func TestTableFillUsesOnlyItsSideMargins(t *testing.T) {
 		buf := surface.NewCellBuffer(24, 2)
 		table.Paint(buf, 0, 0, PaintContext{Focused: true})
 		fill := buf.Get(6, 0).BG
-		for x, cap := range map[int]rune{1: roundLeft, 22: roundRight} {
+		for x, cap := range map[int]rune{1: fileicons.RowCorner(false, true, true), 22: fileicons.RowCorner(true, true, true)} {
 			edge := buf.Get(x, 0)
-			if nerd && (edge.Char != cap || !edge.FG.Equal(fill)) || !nerd && (edge.Char != ' ' || !edge.BG.Equal(fill)) {
+			if nerd && (edge.Char != cap || !edge.BG.Equal(fill)) || !nerd && (edge.Char != ' ' || !edge.BG.Equal(fill)) {
 				t.Errorf("nerd=%t: bad margin at %d in %q", nerd, x, stripRow(buf, 0, 24))
 			}
 		}
@@ -101,6 +103,27 @@ func TestShortTabNamesKeepTheirRoom(t *testing.T) {
 	for room, want := range map[int][]int{84: {8, 32, 44}, 60: {8, 26, 26}, 46: {8, 20, 20}} {
 		if got := shareTabWidths([]int{8, 32, 44}, room); !slices.Equal(got, want) {
 			t.Errorf("%d columns: tab widths %v, want %v", room, got, want)
+		}
+	}
+}
+
+func TestFilledRowPreservesWideGlyphAtEitherEdge(t *testing.T) {
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	th.Tree.Config.UseCrudeFont = new(true)
+	tokens := NewTokenSet(th)
+	fill, behind := tokens.TreeCursorBg(), tokens.Color(ColorBg)
+	for _, x := range []int{0, 1, 7, 8} {
+		buf := surface.NewCellBuffer(10, 1)
+		buf.WriteString(0, 0, "          ", tokens.Color(ColorFg), fill, 0)
+		buf.WriteString(x, 0, "界", tokens.Color(ColorFg), fill, 0)
+		lead, tail := buf.Get(x, 0), buf.Get(x+1, 0)
+		if lead.Width != 2 || tail.Width != 0 {
+			t.Fatal("fixture did not paint a wide glyph")
+		}
+		RoundRows(buf, Rect{X: 1, W: 8, H: 1}, behind, tokens)
+		if buf.Get(x, 0) != lead || buf.Get(x+1, 0) != tail {
+			t.Errorf("fill split the glyph at column %d", x)
 		}
 	}
 }

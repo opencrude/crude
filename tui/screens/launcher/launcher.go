@@ -95,8 +95,8 @@ type Place struct {
 	Branch  string
 	Changes string // the changes of Git in a few characters, or nothing
 	// Lead names the agent that leads a new session, and Model the account and
-	// the model that it runs on.
-	Lead, Model string
+	// the model that it runs on. Logo is the mark of that model.
+	Lead, Model, Logo string
 }
 
 // Screen is workspace home, the page of a workspace without an open tab. It

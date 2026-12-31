@@ -464,6 +464,12 @@ func (f *fakeAgent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.P
 		return acp.PromptResponse{}, acp.NewInternalError(map[string]string{"service": "session"})
 	case strings.Contains(text, "please use crude"):
 		return f.toolScenario(ctx, session, text)
+	case strings.Contains(text, "please title"):
+		for _, title := range []string{" ", "Login repair", "Later title"} {
+			f.update(ctx, session, acp.SessionUpdate{SessionInfoUpdate: &acp.SessionSessionInfoUpdate{SessionUpdate: "session_info_update", Title: acp.PatchSet(title)}})
+		}
+		f.update(ctx, session, acp.UpdateAgentMessageText("Reported."))
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	case strings.Contains(text, "please think"):
 		// One long answer with no tool call.
 		select {

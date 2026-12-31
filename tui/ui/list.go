@@ -17,9 +17,12 @@ type ListItem struct {
 	Label       string
 	LabelSuffix string // optional quiet continuation on the same row in resource lists
 	Detail      string
+	DetailTone  SemanticColor // optional ink of a detail that is a state
+	Busy        bool          // the detail is the mark of running work and turns
 	model       *modelChoice
 	Subtitle    string // optional secondary text below the label in resource lists
 	SearchText  string // optional unabridged search text, never painted
+	SearchName  string // another name of the row, found by its letters as the label is
 	Tooltip     string // optional full resource label or detail for hover
 	Trailing    RowBadges
 	Icon        string

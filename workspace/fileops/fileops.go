@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"crude/workspace/fileio"
 	"crude/workspace/langserver"
@@ -233,17 +234,7 @@ func (s *Service) RenamePath(oldPath, newPath string) ResultMsg {
 		return msg
 	}
 
-	// Check target does not exist. A disk that ignores case finds the source
-	// itself when only the case of its name changes.
-	if target, err := os.Lstat(newPath); err == nil && (!os.SameFile(srcInfo, target) || hasEntry(newPath)) {
-		msg.Err = fmt.Errorf("target already exists: %s", filepath.Base(newPath))
-		msg.Detail = "target exists"
-		return msg
-	}
-
-	// Perform the rename.
-	if err := os.Rename(oldPath, newPath); err != nil {
-		msg.Err = err
+	if !msg.publish(oldPath, newPath, srcInfo) {
 		return msg
 	}
 
@@ -318,12 +309,7 @@ func (s *Service) CopyPath(oldPath, newPath string) ResultMsg {
 		msg.Err = err
 		return msg
 	}
-	if _, err := os.Lstat(newPath); err == nil {
-		msg.Err, msg.Detail = fmt.Errorf("target already exists: %s", filepath.Base(newPath)), "target exists"
-		return msg
-	}
-	if err := os.Rename(entry, newPath); err != nil {
-		msg.Err = err
+	if !msg.publish(entry, newPath, nil) {
 		return msg
 	}
 	if entry == staging {
@@ -333,6 +319,31 @@ func (s *Service) CopyPath(oldPath, newPath string) ResultMsg {
 		s.logger.Info("file-ops", "copied", "from", oldPath, "to", newPath)
 	}
 	return msg
+}
+
+// publish makes the final name exclusive, including against writers that do
+// not hold Crude's mutation lease. Only a rename of the original entry (never
+// a staged copy) can change the case of its own spelling.
+func (m *ResultMsg) publish(from, to string, source fs.FileInfo) bool {
+	err := fileio.RenameNoReplace(from, to)
+	if err == nil {
+		return true
+	}
+	target, statErr := os.Lstat(to)
+	switch {
+	case statErr == nil && source != nil && from != to && strings.EqualFold(from, to) && os.SameFile(source, target) && !hasEntry(to):
+		// On a case-insensitive volume the only entry here is the source.
+		err = os.Rename(from, to)
+	case statErr == nil || errors.Is(err, fs.ErrExist):
+		m.Err, m.Detail = fmt.Errorf("target already exists: %s", filepath.Base(to)), "target exists"
+		return false
+	case errors.Is(statErr, fs.ErrNotExist) && (errors.Is(err, syscall.ENOSYS) || errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.EOPNOTSUPP) || errors.Is(err, errors.ErrUnsupported)):
+		// Keep the prior check-and-rename behavior only where the primitive is
+		// unavailable. Permission, sharing and other errors are not retried.
+		err = os.Rename(from, to)
+	}
+	m.Err = err
+	return err == nil
 }
 
 // hasEntry reports whether the folder of path lists exactly this name.

@@ -155,14 +155,14 @@ func (s *StartupClient) Save(ctx context.Context, edits []setting.Edit) (setting
 // HistoryBrowse reads the selected core's metadata without opening a project.
 func (s *StartupClient) HistoryBrowse(ctx context.Context, q sessionimport.Query) (sessionimport.IndexPage, error) {
 	var out coreprotocol.HistoryBrowseResult
-	err := s.call(ctx, coreprotocol.StartupHistoryBrowse, &coreprotocol.HistoryPageRequest{Query: q}, &out)
+	err := s.call(ctx, coreprotocol.StartupHistoryBrowse, &coreprotocol.HistoryIndexRequest{Query: q}, &out)
 	return out.Result, err
 }
 
 // HistoryFolders lists known folders without creating workspaces.
 func (s *StartupClient) HistoryFolders(ctx context.Context, q sessionimport.Query) (sessionimport.FolderPage, error) {
 	var out coreprotocol.HistoryFoldersResult
-	err := s.call(ctx, coreprotocol.StartupHistoryFolders, &coreprotocol.HistoryPageRequest{Query: q}, &out)
+	err := s.call(ctx, coreprotocol.StartupHistoryFolders, &coreprotocol.HistoryIndexRequest{Query: q}, &out)
 	return out.Result, err
 }
 

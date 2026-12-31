@@ -190,6 +190,23 @@ func ParseWebAddress(raw string) (address, fingerprint string, err error) {
 	return u.String(), fingerprint, nil
 }
 
+// UniqueName keeps the names of connections apart: a second laptop is laptop 2.
+// An empty name stays empty.
+func UniqueName(connections []Connection, name string) string {
+	if name = strings.TrimSpace(name); name == "" {
+		return ""
+	}
+	taken := map[string]bool{Local: true}
+	for _, c := range connections {
+		taken[strings.ToLower(c.Name)] = true
+	}
+	candidate := name
+	for n := 2; taken[strings.ToLower(candidate)]; n++ {
+		candidate = fmt.Sprintf("%s %d", name, n)
+	}
+	return candidate
+}
+
 func (c Connection) Validate() error {
 	switch {
 	case !cleanText(c.ID, 128, true) || c.ID == Local || strings.ContainsAny(c.ID, "/\\"):

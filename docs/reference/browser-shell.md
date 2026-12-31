@@ -64,7 +64,7 @@ microphone grants are stopped and cannot take over a newer call. Run
 
 ## Endpoint
 
-**Pair a device** turns it on: when no other device can reach this computer
+**Use my phone** in Remote or **Pair a device** in Settings turns it on: when no other device can reach this computer
 yet, it asks **Let other devices connect?** first, and **Allow** saves
 **Remote access** on and **Reachable from → Automatic** in one change.
 The same settings are in **Settings → Network → Remote access**. The listener
@@ -109,7 +109,7 @@ random, and compressed sizes would leak plaintext lengths. The endpoint pings
 every idle socket, which keeps proxies such as nginx from closing it after 60
 idle seconds and finds a phone that slept.
 
-Native clients add a web connection under **Remotes** with the core's
+Native clients add a web connection under **Remote** with the core's
 `https://` address and the core fingerprint. They refuse plain `http://`
 unless the host is a loopback address.
 
@@ -140,7 +140,7 @@ Set the public address to `https://example.org/crude`.
 
 Pairing takes one tap on the device and one answer on the computer.
 
-1. On the computer, open **Remotes → Pair a device** (or **Settings → Network
+1. On the computer, open **Remote → Use my phone** (or **Settings → Network
    → Remote access → Pair a device**) and scan the code with the phone. **Copy
    link** copies the same address and host pin as the code
    (`<public address>/#pair=<fingerprint>`). The window stays open for five

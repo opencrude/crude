@@ -107,8 +107,8 @@ func TestAgentView_ChatPaintsInsideSlot(t *testing.T) {
 	app.paintShellFrame()
 
 	lay := app.computeLayout()
-	if lay.SidebarW != 31+activitybar.Width {
-		t.Fatalf("precondition: sidebar %d wide, got %d", 31+activitybar.Width, lay.SidebarW)
+	if lay.SidebarW != 35+activitybar.Width {
+		t.Fatalf("precondition: sidebar %d wide, got %d", 35+activitybar.Width, lay.SidebarW)
 	}
 	if !app.shellSlotActive(shellChatSlot) {
 		t.Fatal("precondition: chat slot active")

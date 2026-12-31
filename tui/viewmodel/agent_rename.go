@@ -38,10 +38,23 @@ func (m *App) liveRenameItem(id string) ui.ContextMenuItem {
 	return m.renameAgentItem(sid, child, node.Label)
 }
 
+// chatOrAgent is the word for id: a person talks in a chat, and a chat starts
+// agents.
+func (m *App) chatOrAgent(id string) string {
+	if node := m.ws.AgentMgr().Node(id); node != nil && !node.IsOrchestrator() {
+		return "Agent"
+	}
+	return "Chat"
+}
+
 func (m *App) renameAgentItem(sid, child, previous string) ui.ContextMenuItem {
 	owner, gen := m.ws, m.workspaces.switchGen.Load()
 	valid := func() bool { return m.ws == owner && m.workspaces.switchGen.Load() == gen }
-	return ui.ContextMenuItem{Label: "Rename agent…", Mark: m.menuMark(ui.RenameIcon), Disabled: sid == "" || previous == setting.ErrandName, Action: func() {
+	what := "Rename chat"
+	if child != "" {
+		what = "Rename agent"
+	}
+	return ui.ContextMenuItem{Label: what + "…", Mark: m.menuMark(ui.RenameIcon), Disabled: sid == "" || previous == setting.ErrandName, Action: func() {
 		if !valid() {
 			return
 		}
@@ -49,7 +62,7 @@ func (m *App) renameAgentItem(sid, child, previous string) ui.ContextMenuItem {
 		if child != "" {
 			initial, _, _ = strings.Cut(previous, " sub ")
 		}
-		prompt := ui.NewTextPromptState(ui.TextPromptRename, "Rename agent", "Name", initial)
+		prompt := ui.NewTextPromptState(ui.TextPromptRename, what, "Name", initial)
 		prompt.SubmitLabel = "Rename"
 		prompt.Edit.SelectAll()
 		prompt.SubmitCommand = func(value string) (tea.Cmd, error) {

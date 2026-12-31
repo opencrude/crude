@@ -25,8 +25,8 @@ func TestAgentTabViewsExposeDomainStateWithoutTUIObjects(t *testing.T) {
 	if views[0].Kind != "orchestrator" || views[1].Kind != "sub-agent" {
 		t.Fatalf("unexpected tab kinds: %#v", views)
 	}
-	if views[0].DisplayTitle != "Main Agent" {
-		t.Fatalf("orchestrator display title=%q want Main Agent", views[0].DisplayTitle)
+	if views[0].DisplayTitle != newChatTitle {
+		t.Fatalf("orchestrator display title=%q want %q", views[0].DisplayTitle, newChatTitle)
 	}
 	if !views[1].Active || views[1].DisplayTitle != "Research" {
 		t.Fatalf("active child view lost domain tab data: %#v", views[1])

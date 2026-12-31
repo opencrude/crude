@@ -1228,6 +1228,11 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	m.noticeSlowSessionStart(now)
 	m.drainTreeDeleteProgress()
 	m.tickDesktopDrop(now)
+	treeDragCmd, changed := m.tree.screen.TickDrag(now)
+	if changed {
+		m.rootHost.MarkLayout()
+		m.forceFrame()
+	}
 	if large := m.activeLargeView(); large != nil {
 		large.CheckDisk(now)
 	}
@@ -1317,7 +1322,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	}
 
 	perf.SentinelTick()
-	return m, tea.Batch(diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, m.tickGitRepositoryCatalog(now), m.tickGitRepositoryStates(now), launcherCmd, perfCmd, errandCmd, activityCmd, pauseCmd, m.headerUsageTick(now), m.readChatAhead(), clockTickCmd(m.nextTickDelay(time.Now())))
+	return m, tea.Batch(treeDragCmd, diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, m.tickGitRepositoryCatalog(now), m.tickGitRepositoryStates(now), launcherCmd, perfCmd, errandCmd, activityCmd, pauseCmd, m.headerUsageTick(now), m.readChatAhead(), clockTickCmd(m.nextTickDelay(time.Now())))
 }
 
 // wantsFastTick reports whether the 16 ms streaming tick is justified right
@@ -1326,6 +1331,9 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 // animation, and a permanent 16 ms tick there repaints full 160x40 frames
 // (roughly a quarter CPU on an idle floating terminal).
 func (m *App) wantsFastTick() bool {
+	if m.tree.screen.Dragging() {
+		return true
+	}
 	if m.viewer.ahead.busy {
 		return true
 	}
@@ -1393,6 +1401,12 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	switch msg := msg.(type) {
 	case inputAdmissionMsg:
 		cmds = append(cmds, m.applyInputAdmission(msg))
+	case chatPinnedMsg:
+		m.applyChatPinned(msg)
+	case treeMovePreview:
+		m.confirmTreeMove(msg)
+	case treeMoveResult:
+		cmds = append(cmds, m.applyTreeMove(msg))
 	case treeCopyResultMsg:
 		cmds = append(cmds, m.applyTreeCopyResult(msg))
 	case treeDeleteResultMsg:
@@ -1780,8 +1794,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		if cmd := m.beginDirectoryAsyncExpandFor(msg.Target, msg.Path, msg.Intent()); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
-	case filepickerscreen.SortMenuMsg:
-		if cmd := m.openFilePickerSortMenu(msg); cmd != nil {
+	case filepickerscreen.MenuMsg:
+		if cmd := m.openFilePickerMenu(msg); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	case filepickerscreen.SortChangedMsg:

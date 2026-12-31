@@ -2,6 +2,7 @@ package sessiondb
 
 import (
 	"context"
+	"crude/agent/namecatalog"
 	"crude/agent/provider"
 	"encoding/json"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 //   - Version 6 separates attachment source locations from stored media.
 //   - Version 7 records checkpoint decisions and measured request projections.
 //   - Version 8 keeps the source record of sessions imported from other agents.
+//   - Version 9 records chosen names, pins and supplied titles in the workspace registry.
 //
 // A workspace database holds this same session schema beside its workspace
 // and memory tables (workspace.openWorkspaceDBAt creates it with Migrate), so
@@ -32,7 +34,7 @@ import (
 // Steps are frozen: they use the tables of their own time, never current code.
 var Format = dataformat.Format{
 	Name:     "session",
-	Current:  8,
+	Current:  9,
 	Classify: classifyFormat,
 	Steps: []dataformat.Step{
 		{To: 2, Title: "Give the messages of unfinished runs to their agents", Apply: giveRecoveryListsToAgents},
@@ -42,6 +44,7 @@ var Format = dataformat.Format{
 		{To: 6, Title: "Store attachment source locations separately", Apply: addReferenceSources},
 		{To: 7, Title: "Record context estimates and compaction details", Apply: addCompactionEvidence},
 		{To: 8, Title: "Keep the source of imported sessions", Apply: addImportedSessions},
+		{To: 9, Title: "Updating the chat list", Apply: updateRegistryV9},
 	},
 }
 
@@ -431,4 +434,50 @@ func prepareDevelopmentTables(ctx context.Context, q dataformat.Querier) error {
 		}
 	}
 	return rows.Err()
+}
+
+// updateRegistryV9 leaves individual conversation databases alone. Some old
+// workspace registries predate the separate names table.
+func updateRegistryV9(ctx context.Context, u dataformat.Unit) error {
+	if found, err := hasTable(ctx, u.Q, "workspace_sessions"); err != nil {
+		return err
+	} else if found {
+		if _, err := u.Q.ExecContext(ctx, `ALTER TABLE workspace_sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE workspace_sessions ADD COLUMN program_title TEXT NOT NULL DEFAULT '';`); err != nil {
+			return err
+		}
+	}
+	if found, err := hasTable(ctx, u.Q, "workspace_agent_names"); err != nil || !found {
+		return err
+	}
+	if _, err := u.Q.ExecContext(ctx, `ALTER TABLE workspace_agent_names ADD COLUMN chosen INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	rows, err := u.Q.QueryContext(ctx, `SELECT session_id,name FROM workspace_agent_names`)
+	if err != nil {
+		return err
+	}
+	var chosen []string
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			rows.Close()
+			return err
+		}
+		if !namecatalog.GeneratedV8(name) {
+			chosen = append(chosen, id)
+		}
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range chosen {
+		if _, err := u.Q.ExecContext(ctx, `UPDATE workspace_agent_names SET chosen=1 WHERE session_id=?`, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }

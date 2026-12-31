@@ -1014,7 +1014,7 @@ func (m *App) fileDropAt(path string, x, y int) *paneDrop {
 }
 
 // openFileDrop opens a file at a confirmed fileDropAt destination.
-func (m *App) openFileDrop(d *paneDrop) tea.Cmd {
+func (m *App) openFileDrop(d *paneDrop, files []string) tea.Cmd {
 	group := d.group
 	if d.edge != "" {
 		dir, before := paneEdge(d.edge)
@@ -1023,7 +1023,10 @@ func (m *App) openFileDrop(d *paneDrop) tea.Cmd {
 		}
 	}
 	m.focusMainGroup(group)
-	cmd, err := m.openFileFromTree(d.path)
+	if len(files) > 1 {
+		return m.openTreeTabs(files, group)
+	}
+	cmd, err := m.openFileFromTree(files[0])
 	if err != nil {
 		m.Feedback.NotifyFailure("Could not open "+filepath.Base(d.path), err)
 	}

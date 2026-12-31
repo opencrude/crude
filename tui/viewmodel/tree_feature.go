@@ -1,8 +1,9 @@
 package viewmodel
 
 import (
-	"crude/tui/screens/shelltree"
 	"time"
+
+	"crude/tui/screens/shelltree"
 )
 
 // treeFeature is the shell state of the project tree's operations: reveal,
@@ -13,7 +14,8 @@ type treeFeature struct {
 	reads         *treeReads // reads folders again when they change
 	deletePending string
 	deletes       []*treeDeleteOperation
-	movePending   *treeMoveRequest
+	movePending   *treeMove
+	moving        *treeMove
 	clip          *treeClipboard
 	lastMove      *treeMove
 	deleteChoice  int

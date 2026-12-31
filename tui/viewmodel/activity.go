@@ -1,8 +1,6 @@
 package viewmodel
 
 import (
-	"crude/agent/sessionimport"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -20,7 +18,6 @@ import (
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/markdownview"
 	"crude/tui/screens/notebookview"
-	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/pdfview"
 	"crude/tui/screens/question"
 	"crude/tui/screens/sceneview"
@@ -32,8 +29,6 @@ import (
 	"crude/tui/ui"
 	captypes "crude/types/capability"
 	"crude/types/setting"
-	"crude/types/statuscenter"
-	"crude/workspace"
 	"crude/workspace/agentstate"
 )
 
@@ -43,8 +38,6 @@ const (
 	activityWorkspaces = activitybar.ViewWorkspaces
 	activityRemotes    = activitybar.ViewRemotes
 	activitySettings   = activitybar.ViewSettings
-
-	sidebarItemNewAgent = "agent.new"
 )
 
 // compactShell selects one surface at a time without rewriting the desktop layout.
@@ -94,16 +87,6 @@ func (m *App) sidebarPanelWidth() int {
 	width := m.Tree.Width
 	if m.width > 0 {
 		width = min(width, m.sidebarWidthLimit())
-		// Borrow only the columns needed to scan. Never save a temporary
-		// width as the user's split or squeeze the remaining pane offscreen.
-		if s := m.remotes; m.activity.view == activityRemotes && s != nil && s.open == remoteSectionPair && s.host.body != nil {
-			limit := m.usableWidth() - m.activityChromeWidth() - 18
-			for _, wanted := range []int{s.host.body.GridWidth(), s.host.body.WantedWidth()} {
-				if wanted > 0 && wanted+2 <= limit {
-					width = max(width, wanted+2)
-				}
-			}
-		}
 	}
 	return max(0, width)
 }
@@ -152,14 +135,14 @@ func (m *App) setActivity(view activitybar.View, showContent bool) {
 	}
 	if state, exists := m.activity.toolLayout.Views[view.ID()]; exists {
 		if state.Width > 0 {
-			m.Tree.Width = state.Width
+			m.Tree.Width = max(state.Width, minSidebarWidth)
 		}
 		if m.activity.list != nil && view != activityFiles {
 			m.activity.list.RestoreViewState(activitylist.ViewState{Filter: state.Filter, Selection: state.Selection, Offset: state.Offset})
 		}
 	} else if m.activity.list != nil && view != activityFiles {
 		if view == activitySettings && m.Tree != nil && m.width > 0 {
-			m.Tree.Width = min(max(18, m.width*11/40), 28)
+			m.Tree.Width = min(max(minSidebarWidth, m.width*11/40), 28)
 		}
 		m.activity.list.RestoreViewState(activitylist.ViewState{})
 	}
@@ -236,174 +219,70 @@ func (m *App) refreshActivityList() {
 			m.activity.bar.SetBadge(activityAgents, count)
 		}
 	}
-	icon := ""
-	if panelchrome.NerdFont(m.Theme) {
-		icon = m.activity.view.Icon(true)
-	}
-	m.activity.list.SetIcon(icon)
-	m.activity.list.SetLoading(m.activityListLoading())
-	m.activity.list.SetFilterControl("Search "+strings.ToLower(m.activity.view.Label()), m.activity.view == activitySettings)
-	// Every sidebar view opens its resource on one click: a workspace, an
-	// agent, a remote shell or a Settings page.
-	m.activity.list.SetActivateOnClick(m.activity.view == activityWorkspaces || m.activity.view == activityAgents || m.activity.view == activityRemotes || m.activity.view == activitySettings)
-	m.activity.list.SetToolbar(nil)
+	m.followUnreadChats()
+	list := m.activity.list
+	list.SetIcon(m.activity.view.Icon(m.rootHost.Tokens()))
+	list.SetLoading(m.activityListLoading())
+	list.SetFilterControl("Search "+strings.ToLower(m.activity.view.Label()), m.activity.view == activitySettings)
+	// Every sidebar opens its resource on one click.
+	list.SetActivateOnClick(m.activity.view != activityFiles)
+	list.EnableRowActions(m.activity.view == activityAgents || m.activity.view == activityRemotes || m.activity.view == activityWorkspaces)
+	list.SetKeepGroupSpacing(m.activity.view == activityAgents)
+	list.SetToolbar(nil)
+	changed := list.SetPage(m.remotePage())
+	var starts []activitylist.Start
+	var hint ui.EmptyState
 	switch m.activity.view {
 	case activitySettings:
-		m.activity.list.SetToolbar(m.settingsScopeSwitch())
-		m.activity.list.SetHeading("Settings")
-		m.activity.list.SetBadge("")
-		if m.activity.list.SetItems(m.settingsSidebarItems()) && m.rootHost != nil {
-			m.rootHost.MarkComponentPaint(m.activity.list.ID())
-		}
+		list.SetToolbar(m.settingsScopeSwitch())
+		list.SetHeading("Settings")
+		changed = list.SetItems(m.settingsSidebarItems()) || changed
 	case activityRemotes:
-		m.activity.list.SetHeading("Remotes")
-		m.activity.list.SetBadge("")
-		if m.activity.list.SetSections(m.remoteSections()) && m.rootHost != nil {
-			m.rootHost.MarkComponentPaint(m.activity.list.ID())
-		}
+		list.SetHeading("Computers")
+		list.SetEmpty(ui.EmptyState{Icon: ui.ComputerIcon, Title: "No computers here", Hint: "Open the Crude app."})
+		starts = m.remoteStarts()
+		hint = m.remoteHint()
+		changed = list.SetItems(m.remoteConnectionItems()) || changed
 	case activityWorkspaces:
-		m.activity.list.SetHeading("Workspaces")
-		items := m.workspaceSidebarItems()
-		m.activity.list.SetBadge(sidebarCountBadge(items))
-		if m.phoneChrome() {
-			// The one command floats over the list, where the thumb is.
-			m.activity.list.SetSections([]activitylist.Section{{ID: sidebarItemNewWorkspace, Items: items[:1], Quiet: true}, {ID: "workspaces", Items: items[1:]}})
-		} else {
-			m.activity.list.SetItems(items)
-		}
+		list.SetHeading("Workspaces")
+		starts = []activitylist.Start{{Icon: ui.AddIcon, Label: "New workspace", Quiet: true}}
+		list.SetEmpty(ui.EmptyState{Icon: ui.FolderIcon, Title: "No workspaces yet", Hint: "Open a project folder to add one."})
+		changed = list.SetItems(m.workspaceSidebarItems()) || changed
 	case activityAgents:
-		m.activity.list.SetHeading("Agents")
-		items := m.agentSidebarItems()
-		m.activity.list.SetBadge(sidebarCountBadge(items))
-		sections := m.agentSections(items)
-		// The projection owns its damage, as the header does: a row, count or
-		// section that changes repaints the panel in the same frame.
-		if m.activity.list.SetSections(sections) && m.rootHost != nil {
-			m.rootHost.MarkComponentPaint(m.activity.list.ID())
-		}
+		list.SetHeading("Chats")
+		starts = []activitylist.Start{{Icon: ui.AddIcon, Label: newChatTitle, More: "Other ways to start a chat"}}
+		list.SetEmpty(m.noChats())
+		changed = list.SetItems(m.sidebarChats()) || changed
 	default:
-		m.activity.list.SetHeading("Explorer")
-		m.activity.list.SetBadge("")
+		list.SetHeading("Files")
 	}
-	m.activity.list.EnableRowActions(m.activity.view == activityAgents || m.activity.view == activityRemotes || m.activity.view == activityWorkspaces)
+	list.SetStarts(starts...)
+	list.SetHint(hint)
+	// The projection owns its damage, as the header does: a row that changes
+	// repaints the panel in the same frame, and so does a mark that turns.
+	if (changed || list.Animated()) && m.rootHost != nil {
+		m.rootHost.MarkComponentPaint(list.ID())
+	}
 }
 
 func (a *activityFeature) searchingAgents() bool {
 	return a.view == activityAgents && a.list != nil && a.list.Filtering()
 }
 
-func (m *App) agentSidebarItems() []ui.ListItem {
-	nerd := panelchrome.NerdFont(m.Theme)
-	items := []ui.ListItem{{
-		ID:      sidebarItemNewAgent,
-		Label:   "New Agent",
-		Icon:    ui.AddIcon.ForFont(nerd),
-		Command: true,
-	}}
-	return append(items, m.agentTreeItems(m.activity.searchingAgents())...)
+// sidebarChats are the rows of Chats. A closed sidebar keeps the ones it had.
+func (m *App) sidebarChats() []ui.ListItem {
+	if !m.sidebarContentVisible() && m.agents.chats.items != nil {
+		return m.agents.chats.items
+	}
+	return m.chatRows(&m.agents.chats, m.activity.searchingAgents())
 }
 
-// agentTreeItems are the open agents as the Agents list shows them: each
-// main agent with its subagents, folded by the shell's choices. A search
-// shows every branch. Agents that wait for the person or work come first;
-// within one state the creation order stays.
-func (m *App) agentTreeItems(searching bool) []ui.ListItem {
-	if m.ws.AgentMgr() == nil {
-		return nil
+// noChats is what Chats says while it is empty.
+func (m *App) noChats() ui.EmptyState {
+	if m.workspaces.sessions.err != nil {
+		return ui.EmptyState{Icon: ui.WarningIcon, Title: "Could not load the chats", Hint: "Open the workspace again."}
 	}
-	nerd := panelchrome.NerdFont(m.Theme)
-	var items []ui.ListItem
-	var appendTree func(*agentstate.Node, int, bool)
-	appendTree = func(n *agentstate.Node, depth int, last bool) {
-		if n == nil {
-			return
-		}
-		label := m.agentLabel(n)
-		if label == "" {
-			if n.IsOrchestrator() {
-				label = "Main Agent"
-			} else {
-				label = "Subagent"
-			}
-		}
-		state := m.liveAgentState(n)
-		minimized := m.AgentView.IsMinimized(n)
-		foldable := len(n.Children) > 0 && !searching
-		count, working := 0, false
-		folded := false
-		if foldable {
-			count, working = agentSubtreeSummary(n)
-			folded = m.agents.branchFolded(n.ID, working)
-		}
-		// A closed branch shows its most urgent subagent when that one
-		// needs more attention than the agent itself.
-		if folded {
-			if below, ok := m.urgentDescendantState(n); ok && below.rank < state.rank {
-				state = below
-			}
-		}
-		icon, tone, detail := state.icon.ForFont(nerd), state.tone, state.word
-		if state.idle {
-			// Idle shows the agent's own icon. Minimizing hides a tab; it
-			// is not a state, so it is a word only.
-			icon = ui.AgentIcon.ForFont(nerd)
-			if minimized {
-				detail = "minimized"
-			}
-		}
-		tooltip := label
-		if m.drivenAgent(n.ID) {
-			tooltip += "\nDriven by an app over MCP"
-			if nerd && state.idle {
-				icon = ui.DrivenIcon.Nerd
-			}
-		}
-		if nerd && m.incognitoAgent(n.ID) {
-			tooltip += "\nIncognito"
-			if state.idle {
-				icon, label = ui.IncognitoIcon.Nerd, workspace.AgentDisplayLabel(n)
-			}
-		}
-		if folded {
-			tooltip += "\n" + countNoun(count, "subagent")
-			if detail == "" {
-				detail = fmt.Sprintf("+%d", count)
-			}
-		}
-		if state.word != "" {
-			tooltip += "\n" + strings.ToUpper(state.word[:1]) + state.word[1:]
-		}
-		if status, _ := m.ws.Status().Agent(n.ID); status.Phase == statuscenter.AgentBackground && status.Detail != "" {
-			tooltip += "\n" + status.Detail
-		}
-		if minimized {
-			tooltip += "\nTab minimized"
-		}
-		items = append(items, ui.ListItem{
-			ID: "agent:" + n.ID, Label: label, Detail: detail, Icon: icon, IconTone: tone,
-			Tooltip: tooltip, Depth: depth, TreeLast: last, Foldable: foldable, Folded: folded,
-			Active: n.ID == m.AgentView.ActiveID(),
-		})
-		if folded {
-			return
-		}
-		children := m.byUrgency(n.Children)
-		for i, child := range children {
-			appendTree(child, depth+1, i == len(children)-1)
-		}
-	}
-	var roots []*agentstate.Node
-	sessions := m.ws.SessionsByAgent()
-	for _, root := range m.ws.AgentMgr().Orchestrators() {
-		if !workspace.SessionIsErrand(sessions[root.ID]) {
-			roots = append(roots, root)
-		}
-	}
-	roots = m.byUrgency(roots)
-	for i, root := range roots {
-		appendTree(root, 0, i == len(roots)-1)
-	}
-	return items
+	return ui.EmptyState{Icon: m.rootHost.Tokens().ChatIcon(), Title: "No chats yet", Hint: "Start one with New chat."}
 }
 
 // byUrgency orders sibling agents by the most urgent state in each branch.
@@ -464,7 +343,7 @@ func agentSubtreeSummary(n *agentstate.Node) (count int, working bool) {
 // belongs to the shell, keyed by agent ID, so it survives list rebuilds.
 func (m *App) toggleAgentFold(itemID string) {
 	if strings.HasPrefix(itemID, sidebarItemPreviousPrefix) || strings.HasPrefix(itemID, sidebarItemSavedChildPrefix) {
-		m.toggleSavedFamily(itemID)
+		m.agents.toggleFamily(itemID)
 		return
 	}
 	id, ok := strings.CutPrefix(itemID, "agent:")
@@ -490,17 +369,33 @@ func (a *agentsFeature) branchFolded(id string, working bool) bool {
 	return !working
 }
 
-func sidebarCountBadge(items []ui.ListItem) string {
-	count := 0
-	for _, item := range items {
-		if item.Selectable() && !item.Command {
-			count++
+// startFromSidebar runs a start row of the sidebar, or opens its menu of the
+// other ways to start.
+func (m *App) startFromSidebar(row ui.ComponentID, menu bool) tea.Cmd {
+	if menu {
+		anchor, _ := m.screenRectOf(row)
+		chevron := m.activity.list.StartMenuRect(row)
+		anchor.X, anchor.W = anchor.X+chevron.X, chevron.W
+		return m.openMenuFor(anchor, m.newChatMenu())
+	}
+	switch m.activity.view {
+	case activityAgents:
+		return m.launcherNewSession()
+	case activityWorkspaces:
+		m.openFolderPicker()
+	case activityRemotes:
+		if row == m.activity.list.StartID(0) {
+			m.openRemotePage(remotePageAdd)
+		} else {
+			m.openRemotePage(remotePagePair)
 		}
 	}
-	if count == 0 {
-		return ""
-	}
-	return fmt.Sprintf("%d", count)
+	return nil
+}
+
+// newChatMenu has the ways to start a chat other than a plain click on New chat.
+func (m *App) newChatMenu() *ui.ContextMenuState {
+	return &ui.ContextMenuState{Title: "Chats", Sections: []ui.ContextMenuSection{{Items: append(m.newAgentItems(0)[1:], m.programSessionItems(m.agentMenuFence(0))...)}}}
 }
 
 func (m *App) handleSidebarActivate(item ui.ListItem) tea.Cmd {
@@ -511,39 +406,13 @@ func (m *App) handleSidebarActivate(item ui.ListItem) tea.Cmd {
 		return m.handleRemoteSidebar(item)
 	}
 	switch {
-	case item.ID == sidebarItemNewWorkspace:
-		if m.activity.view == activityWorkspaces && m.sidebarHostVisible() {
-			m.openFolderPicker()
-		}
-		return nil
 	case strings.HasPrefix(item.ID, sidebarItemWorkspacePrefix):
 		if path, ok := m.workspaceSidebarPath(item.ID); ok {
 			return m.launcherOpenFolder(path)
 		}
 		return nil
-	case item.ID == sidebarItemNewAgent:
-		return m.launcherNewSession()
 	case strings.HasPrefix(item.ID, "agent:") || m.activity.view == activityAgents:
-		return m.activateAgentRow(item, m.openPreviousAgent)
-	}
-	return nil
-}
-
-// activateAgentRow opens the agent of an Agents list row: an open agent shows
-// its tab; a saved agent, or a saved subagent's parent, opens through open.
-func (m *App) activateAgentRow(item ui.ListItem, open func(string) tea.Cmd) tea.Cmd {
-	if id, ok := strings.CutPrefix(item.ID, "agent:"); ok {
-		m.restoreAgent(id)
-		return nil
-	}
-	if target, ok := item.Payload.(previousChildTarget); ok {
-		return open(target.rootSession)
-	}
-	if id, ok := strings.CutPrefix(item.ID, sidebarItemPreviousPrefix); ok {
-		return open(id)
-	}
-	if entry, ok := item.Payload.(sessionimport.Entry); ok {
-		return m.openForeignSession(entry)
+		return m.activateChatRow(item, m.openPreviousAgent)
 	}
 	return nil
 }
@@ -871,15 +740,21 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			m.toggleAgentFold(item.ID)
 		}
 		return nil
-	case activitylist.ActionToggleSection:
-		if id, ok := action.Payload.(string); ok {
-			switch m.activity.view {
-			case activityAgents:
-				m.toggleAgentSection(id)
-			case activityRemotes:
-				m.toggleRemoteSection(id)
-			}
+	case activitylist.ActionStart, activitylist.ActionStartMenu:
+		id, _ := action.Payload.(ui.ComponentID)
+		return m.startFromSidebar(id, action.ID == activitylist.ActionStartMenu)
+	case shelltree.ActionNewFile:
+		dir := m.tree.screen.SearchFolder()
+		if dir == "" {
+			dir = m.ws.RootPath()
 		}
+		m.startNewFileInTree(dir)
+		return nil
+	case shelltree.ActionMore:
+		anchor, _ := m.screenRectOf(shelltree.MoreID)
+		return m.openMenuFor(anchor, m.treeResourceMenu(nil))
+	case activitylist.ActionBack:
+		m.closeRemotePage()
 		return nil
 	case chatprojection.ChatAgentOpenActionID:
 		payload, ok := action.Payload.(chatprojection.ChatAgentOpenPayload)

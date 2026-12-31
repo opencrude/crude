@@ -154,22 +154,22 @@ func assertLauncherBack(t *testing.T, app *App, retainedAgents int) {
 	if got := testActiveAgentCount(app); got != 0 {
 		t.Fatalf("active agents=%d want 0 after closing last tab", got)
 	}
-	items := app.agentSidebarItems()
+	items := app.chatRows(&app.agents.chats, false)
 	if retainedAgents == 0 {
-		if len(items) != 1 || items[0].ID != sidebarItemNewAgent {
+		if len(items) != 0 {
 			t.Fatalf("Agents panel disagrees with closed lifecycle: %#v", items)
 		}
 	} else {
 		got := 0
 		for _, item := range items {
-			if item.Command {
+			if item.Command || item.Header || item.Spacer {
 				continue
 			}
 			got++
 			if !item.Selectable() {
 				t.Fatalf("a minimized agent must stay clickable to restore: %#v", item)
 			}
-			if !strings.Contains(item.Detail, "minimized") {
+			if !strings.Contains(item.Tooltip, "Tab closed") {
 				t.Fatalf("minimized agent row should say so: %#v", item)
 			}
 		}

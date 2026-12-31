@@ -39,9 +39,12 @@ type TreeRow struct {
 
 // TreeRowState is the interactive state for a painted tree row.
 type TreeRowState struct {
-	Cursor   bool
-	Hovered  bool
-	Selected bool
+	CheckIcon  bool // replace the leading icon with a check
+	DropTarget bool // receiving folder, without changing the label ink
+	Muted      bool // drag source
+	Cursor     bool
+	Hovered    bool
+	Selected   bool
 }
 
 // TreeRowPainter paints one tree row into a cell buffer.
@@ -58,16 +61,16 @@ type Tree struct {
 	tokens           *TokenSet
 	hoverIdx         int
 	painter          TreeRowPainter
-	breadcrumb       string
-	externalHeader   bool
 	activate         string
 	toggle           string
 	useRows          bool
 	selectionCleared bool
 	surfaceRole      SemanticColor
 	// pitch is the rows one item takes (SetPitch); 0 and 1 mean one.
-	pitch int
-	wheel WheelRest
+	pitch   int
+	painted treeViewport
+	press   treePointer
+	wheel   WheelRest
 }
 
 // SetPitch gives every item rows rows, one touch target on a phone. The
@@ -191,19 +194,15 @@ func (t *Tree) SyncHover(idx int) {
 // HoverIndex returns the hovered row index (-1 if none).
 func (t *Tree) HoverIndex() int { return t.hoverIdx }
 
-// SetBreadcrumb sets the sticky header line (empty to hide). When external
-// is true, the tree reserves the row for mounted navigation controls.
-func (t *Tree) SetBreadcrumb(s string, external bool) { t.breadcrumb, t.externalHeader = s, external }
-
-// Breadcrumb returns the sticky header text.
-func (t *Tree) Breadcrumb() string { return t.breadcrumb }
-
 func (t *Tree) Scroll() *ScrollModel       { return t.scroll }
 func (t *Tree) Selection() *SelectionModel { return t.sel }
 func (t *Tree) Items() []TreeItem          { return t.items }
 
 func (t *Tree) ActiveID() string {
-	i := t.sel.Index()
+	return t.rowID(t.sel.Index())
+}
+
+func (t *Tree) rowID(i int) string {
 	if t.useRows {
 		if i < 0 || i >= len(t.rows) {
 			return ""
@@ -228,11 +227,12 @@ func (t *Tree) Measure(_ LayoutContext, cs Constraints) Size {
 }
 
 func (t *Tree) Layout(_ LayoutContext, r Rect) {
+	if r != t.Bounds() {
+		t.CancelPointerCapture()
+		t.painted = treeViewport{}
+	}
 	t.SetBounds(r)
 	vp := r.H
-	if t.breadcrumb != "" && vp > 0 {
-		vp--
-	}
 	t.scroll.SetViewport(max(1, vp/t.Pitch()))
 	t.scroll.EnsureVisible(t.sel.Index())
 }
@@ -245,27 +245,17 @@ func (t *Tree) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext) {
 	bg := t.color(t.surfaceRole)
 	FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 
-	y0 := oy + r.Y
-	contentY := 0
-	if t.breadcrumb != "" {
-		if !t.externalHeader {
-			muted := t.color(ColorMuted)
-			text := rendering.TruncateLine(t.breadcrumb, r.W)
-			buf.WriteString(ox+r.X, y0, text, muted, bg, 0)
-		}
-		contentY = 1
-	}
-
 	if t.Pitch() == 1 {
-		defer roundRows(buf, Rect{X: ox + r.X, Y: y0 + contentY, W: r.W, H: r.H - contentY}, nil, bg, t.tokens)
+		defer roundRows(buf, Rect{X: ox + r.X, Y: oy + r.Y, W: r.W, H: r.H}, nil, bg, t.tokens)
 	}
 	start := t.scroll.Offset()
 	pitch := t.Pitch()
-	visH := (r.H - contentY) / pitch
+	visH := r.H / pitch
 	n := t.count()
 	end := min(n, start+visH)
+	t.painted = treeViewport{start, end, pitch}
 	for i := start; i < end; i++ {
-		rowY := contentY + (i-start)*pitch + pitch/2
+		rowY := (i-start)*pitch + pitch/2
 		cursor := ctx.Focused && (i == t.sel.Index() || (t.useRows && t.rows[i].Cursor))
 		hovered := i == t.hoverIdx || (t.useRows && t.rows[i].Hovered)
 		if t.useRows {
@@ -440,7 +430,8 @@ func (t *Tree) Handle(ctx EventContext, evt Event) EventResult {
 		t.scroll.ScrollBy(t.wheel.Items(evt, t.Pitch()))
 		return EventResult{Handled: true, Invalidate: InvalidatePaint}
 	case EventMouseMotion:
-		idx := t.rowAt(ctx.LocalY)
+		t.TrackRow(ctx, 0)
+		idx := t.RowAt(ctx.LocalY)
 		if idx != t.hoverIdx {
 			t.hoverIdx = idx
 			return EventResult{Handled: true, Invalidate: InvalidatePaint}
@@ -450,13 +441,23 @@ func (t *Tree) Handle(ctx EventContext, evt Event) EventResult {
 		if evt.MouseClick.Button != tea.MouseLeft {
 			return EventResult{}
 		}
-		idx := t.rowAt(ctx.LocalY)
+		idx := t.PressRow(ctx, evt.MouseClick, 0)
 		if idx < 0 {
 			return EventResult{Handled: true}
 		}
 		t.sel.SetIndex(idx)
 		t.selectionCleared = false
 		t.scroll.EnsureVisible(idx)
+		return EventResult{Handled: true, Invalidate: InvalidatePaint | InvalidateFocus}
+	case EventMouseRelease:
+		if evt.MouseRelease.Button != tea.MouseLeft {
+			return EventResult{}
+		}
+		idx, _ := t.ReleaseRow(ctx, 0)
+		if idx < 0 {
+			return EventResult{Handled: true}
+		}
+		t.sel.SetIndex(idx)
 		return EventResult{Handled: true, Action: &Action{ID: t.activate, Payload: t.ActiveID()}, Invalidate: InvalidateFocus | InvalidatePaint}
 	}
 	return EventResult{}
@@ -465,29 +466,69 @@ func (t *Tree) Handle(ctx EventContext, evt Event) EventResult {
 // RowAnchor is the row of the selection.
 func (t *Tree) RowAnchor() (Rect, bool) {
 	for row := range t.Bounds().H {
-		if index := t.rowAt(row); index >= 0 && index == t.sel.Index() {
+		if index := t.RowAt(row); index >= 0 && index == t.sel.Index() {
 			return Rect{X: 2, Y: row, W: 1, H: 1}, true
 		}
 	}
 	return Rect{}, false
 }
 
-func (t *Tree) rowAt(localY int) int {
-	if t.breadcrumb != "" {
-		if localY <= 0 {
-			return -1
-		}
-		localY--
+type treeViewport struct{ first, end, pitch int }
+
+// RowAt resolves only complete items in the presented frame. PaintAhead works
+// on a copy, so preparing future rows cannot move the pointer target.
+func (t *Tree) RowAt(y int) int {
+	v := t.painted
+	if v.pitch == 0 { // initial layout before the first frame
+		v.pitch = t.Pitch()
+		v.first = t.scroll.Offset()
+		v.end = v.first + t.Bounds().H/v.pitch
 	}
-	if localY < 0 {
+	if y < 0 {
 		return -1
 	}
-	idx := t.scroll.Offset() + localY/t.Pitch()
-	if idx < 0 || idx >= t.count() {
+	i := v.first + y/v.pitch
+	if i >= v.end || i >= t.count() {
 		return -1
 	}
-	return idx
+	return i
 }
+
+type treePointer struct {
+	path       string
+	generation uint64
+	click      tea.MouseClickMsg
+}
+
+// PressRow remembers the path, not the position of a mutable list item.
+func (t *Tree) PressRow(ctx EventContext, click tea.MouseClickMsg, generation uint64) int {
+	t.CancelPointerCapture()
+	i := t.RowAt(ctx.LocalY)
+	if i < 0 || ctx.LocalX < 0 || ctx.LocalX >= t.Bounds().W || click.Button != tea.MouseLeft {
+		return -1
+	}
+	t.press = treePointer{t.rowID(i), generation, click}
+	return i
+}
+
+// TrackRow disarms a click that left the path or crossed a refresh.
+func (t *Tree) TrackRow(ctx EventContext, generation uint64) int {
+	i := t.RowAt(ctx.LocalY)
+	if t.press.path == "" || t.press.generation != generation || ctx.LocalX < 0 || ctx.LocalX >= t.Bounds().W || t.rowID(i) != t.press.path {
+		t.CancelPointerCapture()
+		return -1
+	}
+	return i
+}
+
+// ReleaseRow returns the original modifiers only for a matching release.
+func (t *Tree) ReleaseRow(ctx EventContext, generation uint64) (int, tea.MouseClickMsg) {
+	defer t.CancelPointerCapture()
+	return t.TrackRow(ctx, generation), t.press.click
+}
+
+// CancelPointerCapture ends the press without activating a row.
+func (t *Tree) CancelPointerCapture() { t.press = treePointer{} }
 
 func (t *Tree) color(role SemanticColor) cell.Color {
 	if t.tokens == nil {

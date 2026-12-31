@@ -83,6 +83,23 @@ func (v *VirtualList) SetInset(cols int) { v.inset = cols }
 // reach the edge of their panel (RowGutters.Inside).
 func (v *VirtualList) SetChecksInside(on bool) { v.checksInside = on }
 
+// RowMark is the check that takes the place of a row's icon while rows are
+// checked, so that no name moves. Without an icon font, and in a list whose rows
+// do not reach the edge, the checks have a column of their own.
+func (v *VirtualList) RowMark(row VirtItem) (mark string, ink SemanticColor, ok bool) {
+	if !v.checksInPlace() || row.Disabled || row.Command || row.ID == "" {
+		return "", ColorFg, false
+	}
+	if row.marked {
+		return ChoiceMark(v.tokens, true, true), ColorAccent2, true
+	}
+	return ChoiceMark(v.tokens, true, false), ColorMuted, true
+}
+
+func (v *VirtualList) checksInPlace() bool {
+	return v.checksInside && v.context != "" && v.tokens.NerdFont() && v.marks.Count() > 0
+}
+
 func (v *VirtualList) rowWidth() int { return max(0, v.Bounds().W-2*v.inset) }
 
 // SetTokens updates theme tokens.
@@ -510,6 +527,9 @@ func (v *VirtualList) RowGutters() RowGutters {
 		return RowGutters{}
 	}
 	g := ResourceGutters(v.tokens, v.rowWidth(), true, &v.marks, v.compact)
+	if v.checksInPlace() {
+		g.Left = 0
+	}
 	if v.checksInside {
 		return g.Inside()
 	}

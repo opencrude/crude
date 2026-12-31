@@ -119,12 +119,12 @@ func TestMinimizedAgentRestoresFromAgentsPanel(t *testing.T) {
 	newMinimizeTestAgent(t, app, "orch-1")
 	_ = app.handleAgentTabClose(0)
 
-	items := app.agentSidebarItems()
-	if len(items) != 2 || items[0].ID != sidebarItemNewAgent {
+	items := app.chatRows(&app.agents.chats, false)
+	if len(items) != 2 || !items[0].Header || items[1].ID != "agent:orch-1" {
 		t.Fatalf("Agents panel must list the minimized agent: %#v", items)
 	}
 	row := findSidebarAgent(t, app, "orch-1")
-	if !strings.Contains(row.Tooltip, "Tab minimized") {
+	if !strings.Contains(row.Tooltip, "Tab closed") {
 		t.Fatalf("row should show it is minimized: %#v", row)
 	}
 
@@ -233,7 +233,7 @@ func TestRestoreRootPreservesArchivedChildrenAndRootTabOrder(t *testing.T) {
 		t.Fatalf("background sync reopened archived reviews: tabs=%d", app.Win.TabCount())
 	}
 	painted := paintedTabStrip(t, app, 120)
-	rootPos, livePos := strings.Index(painted, "Main Agent"), strings.Index(painted, "Live")
+	rootPos, livePos := strings.Index(painted, newChatTitle), strings.Index(painted, "Live")
 	if rootPos < 0 || livePos <= rootPos || strings.Contains(painted, "Review") {
 		t.Fatalf("painted bar reordered main/child or showed archived reviews: %q", painted)
 	}

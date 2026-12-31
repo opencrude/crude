@@ -1161,7 +1161,7 @@ func (ff *FormField) paintSpacious(buf *surface.CellBuffer, originX, originY int
 		if ff.field.ReadOnly {
 			box = bg
 		}
-		ff.paintRound(buf, vx, y, boxW, box, bg)
+		ff.paintPlace(buf, vx, y, boxW, box, bg)
 		if ff.control != nil {
 			ff.control.SetBackgroundColor(box)
 			ff.control.Paint(buf, x, fieldY, ctx)
@@ -1288,7 +1288,7 @@ func (ff *FormField) paintSwitch(buf *surface.CellBuffer, x, y, w int, focused, 
 	fill := bg
 	if (focused || hovered) && !ff.field.Disabled {
 		fill = ff.boxBG(focused, hovered, bg)
-		ff.paintRound(buf, x, y, w, fill, bg)
+		ff.paintPlace(buf, x, y, w, fill, bg)
 	}
 	text := ff.switchText()
 	ink := muted
@@ -1301,15 +1301,14 @@ func (ff *FormField) paintSwitch(buf *surface.CellBuffer, x, y, w int, focused, 
 	buf.WriteString(at, y, rendering.TruncateVisual(text, max(0, x+w-at), ""), fg, fill, 0)
 }
 
-func (ff *FormField) paintRound(buf *surface.CellBuffer, x, y, w int, fill, behind cell.Color) {
-	paintRound(buf, x, y, w, fill, behind, ff.tokens)
+func (ff *FormField) paintPlace(buf *surface.CellBuffer, x, y, w int, fill, behind cell.Color) {
+	PaintPlace(buf, Rect{X: x, Y: y, W: w, H: 1}, fill, behind, ff.tokens)
 }
 
 // paintEnds rounds the ends of a row that is filled already.
 func (ff *FormField) paintEnds(buf *surface.CellBuffer, x, y, w int, fill, behind cell.Color) {
 	if ff.tokens.Chips() && w > 2 {
-		buf.Set(x, y, cell.NewCell(roundLeft, fill, behind, 0))
-		buf.Set(x+w-1, y, cell.NewCell(roundRight, fill, behind, 0))
+		shapePlace.paintEnds(buf, x, y, w, fill, behind, ff.tokens)
 	}
 }
 
@@ -1323,11 +1322,11 @@ func paintSegment(buf *surface.CellBuffer, x, y, w int, segment cycleSegment, la
 		if segment.x == 0 || segment.x+segment.w == w {
 			behind = bg
 		}
-		paintRound(buf, x+segment.x, y, segment.w, fill, behind, tokens)
+		PaintDrop(buf, Rect{X: x + segment.x, Y: y, W: segment.w, H: 1}, fill, behind, tokens)
 		if segment.x == 0 && tokens.Chips() {
-			buf.Set(x+segment.w-1, y, cell.NewCell(roundRight, fill, box, 0))
+			shapeDrop.paintEnd(buf, x+segment.w-1, y, true, true, true, fill, box, tokens)
 		} else if behind == bg && tokens.Chips() {
-			buf.Set(x+segment.x, y, cell.NewCell(roundLeft, fill, box, 0))
+			shapeDrop.paintEnd(buf, x+segment.x, y, false, true, true, fill, box, tokens)
 		}
 	}
 	text := rendering.TruncateVisual(label, max(0, segment.w-2), "…")
@@ -1345,7 +1344,7 @@ func PaintSegments(buf *surface.CellBuffer, x, y int, labels []string, widths []
 	if focused {
 		chosen = tokens.Color(ColorPopupButtonBg)
 	}
-	paintRound(buf, x, y, total, box, bg, tokens)
+	PaintDrop(buf, Rect{X: x, Y: y, W: total, H: 1}, box, bg, tokens)
 	at := 0
 	for i, label := range labels {
 		ink := muted
@@ -1360,18 +1359,8 @@ func PaintSegments(buf *surface.CellBuffer, x, y int, labels []string, widths []
 	}
 }
 
-// paintRound fills one row of a control that is pressed, not typed into. Its
-// ends are half circles, as those of a button (Button.paintChip).
-func paintRound(buf *surface.CellBuffer, x, y, w int, fill, behind cell.Color, tokens *TokenSet) {
-	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(fill))
-	if tokens.Chips() && w > 2 {
-		buf.Set(x, y, cell.NewCell(roundLeft, fill, behind, 0))
-		buf.Set(x+w-1, y, cell.NewCell(roundRight, fill, behind, 0))
-	}
-}
-
 func (ff *FormField) paintSelectBox(buf *surface.CellBuffer, x, y, w int, fg, muted, box, bg cell.Color) {
-	ff.paintRound(buf, x, y, w, box, bg)
+	ff.paintPlace(buf, x, y, w, box, bg)
 	// The same down/up mark as accordion headers: a codicon with a Nerd Font.
 	indicator := AccordionChevron(ff.tokens, ff.selectOpen)
 	text, ink, attr := ff.selectionText(), fg, cell.Attrs(0)
@@ -1476,7 +1465,7 @@ func (ff *FormField) paintSpaciousCycle(buf *surface.CellBuffer, x, y, w, rowW i
 		if focused && !ff.field.Disabled {
 			chosen = ff.tokensColor(ColorPopupButtonBg, chosen)
 		}
-		paintRound(buf, x, y, w, box, bg, ff.tokens)
+		PaintDrop(buf, Rect{X: x, Y: y, W: w, H: 1}, box, bg, ff.tokens)
 		for _, segment := range ff.cycleSegments(max(1, rowW-ff.valueX(rowW))) {
 			option := ff.field.Options[segment.index]
 			ink := idle
@@ -1508,7 +1497,7 @@ func (ff *FormField) paintSpaciousCycle(buf *surface.CellBuffer, x, y, w, rowW i
 
 // paintArrowBox is the ‹ value › box of a stepper: arrows on fixed columns at both ends, the value centered between them.
 func (ff *FormField) paintArrowBox(buf *surface.CellBuffer, x, y, w int, value string, leftInk, rightInk, fg, box cell.Color) {
-	ff.paintRound(buf, x, y, w, box, ff.surfaceBg())
+	ff.paintPlace(buf, x, y, w, box, ff.surfaceBg())
 	g := DefaultGlyphsFromTokens(ff.tokens)
 	buf.WriteString(x+1, y, g.CycleLeft, leftInk, box, cell.AttrBold)
 	if w >= 4 {

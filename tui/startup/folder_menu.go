@@ -19,14 +19,13 @@ type folderPopup struct {
 	cmd     tea.Cmd
 }
 
-// openSortMenu opens the sort choices below the picker's sort control.
-func (m *Model) openSortMenu() {
-	anchor, ok := m.host.ScreenRect(filepicker.SortID)
-	if m.menu != nil || !ok || anchor.Empty() {
+func (m *Model) openPickerMenu(msg filepicker.MenuMsg) {
+	if m.menu != nil {
 		return
 	}
 	menu := &folderPopup{}
-	if state := m.picker.SortMenu(func(cmd tea.Cmd) { menu.cmd = cmd }); state != nil {
+	anchor, state := msg.Menu(m.host, func(cmd tea.Cmd) { menu.cmd = cmd })
+	if state != nil {
 		m.openFolderPopup(menu, state, anchor.X, anchor.Y+anchor.H)
 	}
 }
@@ -57,12 +56,26 @@ func (m *Model) folderMenuInput(msg tea.Msg) (tea.Cmd, bool) {
 		m.openFolderPopup(menu, state, click.X, click.Y)
 		return nil, true
 	}
+	host := menu.frame.Host()
+	target := ui.RootID
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg, tea.BlurMsg:
 		m.menu = nil
 		return nil, false
 	case tea.KeyPressMsg:
-		if v.Code == tea.KeyEsc {
+		switch v.Code {
+		case tea.KeyUp, tea.KeyDown, tea.KeyPgUp, tea.KeyPgDown, tea.KeyEnter:
+			target = ui.ContextMenuListID
+		case tea.KeyTab:
+			if host.Component(ui.ContextMenuFilterID) != nil {
+				if host.Focused() == ui.ContextMenuFilterID {
+					host.Focus(ui.ContextMenuListID)
+				} else {
+					host.Focus(ui.ContextMenuFilterID)
+				}
+			}
+			return nil, true
+		case tea.KeyEsc:
 			m.menu = nil
 			return nil, true
 		}
@@ -86,11 +99,18 @@ func (m *Model) folderMenuInput(msg tea.Msg) (tea.Cmd, bool) {
 			msg = tea.MouseReleaseMsg(p)
 		}
 	case tea.PasteMsg:
-		return nil, true
+		if !host.Focus(ui.ContextMenuFilterID) {
+			return nil, true
+		}
 	default:
 		return nil, false
 	}
-	res := menu.frame.Host().Handle(msg)
+	var res ui.EventResult
+	if target != ui.RootID {
+		res = host.Deliver(target, msg)
+	} else {
+		res = host.Handle(msg)
+	}
 	if res.Action != nil && res.Action.ID == ui.ContextMenuActivate {
 		if row, _, ok := ui.ContextMenuSelection(menu.frame); ok {
 			if item, ok := row.Item(); ok && !item.Disabled && item.Action != nil {

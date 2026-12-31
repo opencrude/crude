@@ -79,8 +79,8 @@ func TestEnableSubAgentsMidSessionSurfacesChildren(t *testing.T) {
 		parentAgentID.Store(orch.ID)
 		app.AddOrchestrator(orch.ID)
 		backend := app.ws.BackendSession(owner.SessionID)
-		if label := app.ws.AgentMgr().Node(orch.ID).Label; label == "" || app.Win.TabByTitle(app.agentTabTitle(orch.ID)).DisplayTitle != label {
-			t.Fatal("root tab did not render the allocated first name")
+		if label := app.ws.AgentMgr().Node(orch.ID).Label; label == "" || app.Win.TabByTitle(app.agentTabTitle(orch.ID)).DisplayTitle != newChatTitle {
+			t.Fatal("the tab of a chat without a task is not a new chat")
 		}
 		backend.SetYolo(true)
 		if !backend.SubmitInput(orch.ID, provider.PlainInput("initial turn without delegation")) {

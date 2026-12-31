@@ -444,13 +444,13 @@ func (b *ToggleButton) paintPart(buf *surface.CellBuffer, x, y, w int, st Contro
 	if b.first {
 		at, total = 0, total-1
 		if t.Chips() {
-			buf.Set(x, y, cell.NewCell(roundLeft, box, behind, 0))
+			shapeDrop.paintEnd(buf, x, y, false, true, true, box, behind, t)
 		}
 	}
 	if b.last {
 		total--
 		if t.Chips() {
-			buf.Set(x+w-1, y, cell.NewCell(roundRight, box, behind, 0))
+			shapeDrop.paintEnd(buf, x+w-1, y, true, true, true, box, behind, t)
 		}
 	}
 	paintSegment(buf, x-at, y, total, cycleSegment{x: at, w: w}, b.label, b.checked, ink, chosen, box, behind, t)

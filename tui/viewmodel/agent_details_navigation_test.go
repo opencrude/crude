@@ -52,7 +52,7 @@ func TestAgentDetailsRejectReportFromClosedPage(t *testing.T) {
 	reports := map[string]projectstore.AgentReport{"session-root": {SessionID: "session-root", Requests: 1}}
 	app.ws = &hubFixtureWorkspace{Workspace: app.ws, agents: reports}
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	clickHubTab(t, app, "Agents")
+	clickHubTab(t, app, "Chats")
 	item := ui.ListItem{ID: "agent:root", Label: "Root"}
 	first := app.openWorkspaceAgentDetails(item)()
 	app.closeWorkspaceAgentDetails()
@@ -105,8 +105,7 @@ func TestWorkspaceAgentsListIncludesPrevious(t *testing.T) {
 	app := newFullTestApp(t)
 	app.AddOrchestrator("root")
 	items := app.workspaceAgentItems()
-	if len(items) < 4 || items[0].ID != workspaceAgentsHeadingOpen || items[1].ID != "agent:root" ||
-		items[len(items)-2].ID != workspaceAgentsHeadingSave || items[len(items)-1].Label != previousAgentsEmpty {
+	if len(items) != 2 || !items[0].Header || items[0].Selectable() || items[0].Label == "" || items[1].ID != "agent:root" || !items[1].Selectable() {
 		t.Fatalf("Agents page items: %+v", items)
 	}
 	for _, item := range items {

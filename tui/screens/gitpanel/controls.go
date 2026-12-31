@@ -183,7 +183,7 @@ func (box *messageBox) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 		r := box.Bounds()
 		r.X, r.Y = originX+r.X, originY+r.Y
 		if r.H == 1 && tokens.Chips() {
-			ui.PaintChipFill(buf, r, box.fill(tokens), tokens.Color(ui.ColorBg))
+			ui.PaintPlace(buf, r, box.fill(tokens), tokens.Color(ui.ColorBg), tokens)
 		} else {
 			ui.PaintTextBox(buf, r, box.fill(tokens), tokens)
 		}

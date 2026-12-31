@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"cmp"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -67,7 +68,6 @@ func (h *homePage) children() []ui.Component {
 var (
 	folderOpenIcon = ui.OpenFolderIcon
 	terminalIcon   = ui.ActionIcon{Nerd: "\uf120"}
-	agentIcon      = ui.AgentIcon
 )
 
 // leadModelWidth is the most room of a model beside the agent that leads. The
@@ -104,7 +104,7 @@ func (h *homePage) nameLead(whole bool) {
 	if whole && place.Model != "" {
 		lead += " · " + rendering.TruncateVisual(place.Model, leadModelWidth, "…")
 	}
-	h.lead.SetLabel(agentIcon.Prefix(h.owner.nerd, lead))
+	h.lead.SetLabel(ui.ActionIcon{Nerd: cmp.Or(place.Logo, ui.AgentIcon.Nerd)}.Prefix(h.owner.nerd, lead))
 }
 
 // suggestions are first messages for a workspace without chats.
@@ -464,7 +464,7 @@ func (b *promptBox) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 }
 
 func (b *promptBox) Semantics() ui.Semantics {
-	return ui.Semantics{Role: ui.RoleTextInput, Label: "New agent", Value: b.field.Value(), Selected: b.owner.current() == NewSessionID}
+	return ui.Semantics{Role: ui.RoleTextInput, Label: "New chat", Value: b.field.Value(), Selected: b.owner.current() == NewSessionID}
 }
 
 // RoundBoxes are the boxes of the page whose corners the shell rounds.

@@ -45,18 +45,18 @@ func TestPaintGoldenCellBufferContract(t *testing.T) {
 	if !strings.Contains(plain, "main.go") {
 		t.Fatalf("missing tree entry main.go:\n%s", plain)
 	}
-	if !strings.Contains(plain, "Search in workspace") {
-		t.Fatalf("search hint should name the workspace:\n%s", plain)
+	if !strings.Contains(shelltree.PlainRow(buf, 0, 40), "Search files") || !strings.Contains(shelltree.PlainRow(buf, 1, 40), "workspace") {
+		t.Fatalf("search must precede the workspace path:\n%s", plain)
 	}
-	// The workspace folder is the search hint, not a tree row under it.
-	for y := 1; y < buf.Height(); y++ {
+	// The workspace folder is the path, not another tree item.
+	for y := 2; y < buf.Height(); y++ {
 		row := shelltree.PlainRow(buf, y, buf.Width())
 		if strings.Contains(row, "workspace") && !strings.Contains(row, "main.go") {
 			t.Fatalf("workspace root should not paint as a tree row: %q", row)
 		}
 	}
-	if strings.Contains(plain, "●") || !strings.Contains(plain, "└─ main.go") {
-		t.Fatalf("file label has redundant decoration:\n%s", plain)
+	if strings.Contains(plain, "●") || !strings.Contains(plain, "╰╴main.go") {
+		t.Errorf("file label has redundant decoration:\n%s", plain)
 	}
 	// Byte-identical regression: catches a shifted indent/divider or wrong
 	// git-status glyph that property checks cannot see.
@@ -112,13 +112,13 @@ func TestScreenDirIconConsumesTreeGlyphs(t *testing.T) {
 	th.Glyphs.TreeExpanded = "v"
 	screen := shelltree.New(th, model)
 	buf := screen.PaintTestBuffer(30, 6)
-	subdirRow := shelltree.PlainRow(buf, 1, 30)
+	subdirRow := shelltree.PlainRow(buf, 2, 30)
 	if !strings.Contains(subdirRow, "c") {
 		t.Fatalf("collapsed top-level dir row %q missing TreeCollapsed glyph 'c'", subdirRow)
 	}
 	model.Expand(filepath.Join(dir, "sub"))
 	buf = screen.PaintTestBuffer(30, 6)
-	expandedRow := shelltree.PlainRow(buf, 1, 30)
+	expandedRow := shelltree.PlainRow(buf, 2, 30)
 	if !strings.Contains(expandedRow, "v") {
 		t.Fatalf("expanded top-level dir row %q missing TreeExpanded glyph 'v'", expandedRow)
 	}
@@ -215,7 +215,7 @@ func TestScreenAlignsGitAndDiagnosticsAsTrailingBlock(t *testing.T) {
 	}
 }
 
-func TestSearchBadgeShowsWorkspaceDiagnostics(t *testing.T) {
+func TestSearchLeavesDiagnosticsOnTheFileRow(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "main.go")
 	if err := os.WriteFile(path, []byte("package main\n"), 0o600); err != nil {
@@ -232,14 +232,12 @@ func TestSearchBadgeShowsWorkspaceDiagnostics(t *testing.T) {
 	th.Tree.Config.UseNerdFont = new(false)
 	buf := shelltree.New(th, model).PaintTestBuffer(40, 8)
 	header := shelltree.PlainRow(buf, 0, 39)
-	if !strings.Contains(header, "Search in") {
-		t.Fatalf("header %q missing search field", header)
+	if !strings.Contains(header, "Search") || strings.Contains(header, "2E") || strings.Contains(header, "1W") {
+		t.Fatalf("search must not contain diagnostic counts: %q", header)
 	}
-	if !strings.Contains(header, " 2E 1W") || strings.Contains(header, "M 2E") {
-		t.Fatalf("header %q want the counts of the problems, without a Git letter", header)
-	}
-	if strings.Index(header, "Search") > strings.Index(header, "2E") {
-		t.Fatalf("the counts must trail the search field like the Agents count: %q", header)
+	row := shelltree.PlainRow(buf, 2, 39)
+	if model.Root.DiagErrors != 2 || model.Root.DiagWarnings != 1 || !strings.Contains(row, "main.go") || !strings.Contains(row, "2E") || !strings.Contains(row, "1W") {
+		t.Fatalf("file diagnostics missing: %q", row)
 	}
 }
 

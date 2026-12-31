@@ -183,22 +183,6 @@ func (m *App) startRenameInTree(path string) {
 		})
 }
 
-// relocateTreePath moves path to newPath through the workspace file owner and
-// carries open editors with it. Drag and drop, paste and undo use it.
-func (m *App) relocateTreePath(path, newPath string, done func(error) tea.Cmd) tea.Cmd {
-	return m.mutateTree([]string{path, newPath}, func(owner shellport.Workspace) fileops.ResultMsg { return owner.RenamePath(path, newPath) },
-		func(result fileops.ResultMsg) tea.Cmd {
-			err := result.Err
-			if err == nil {
-				err = m.followRelocation(path, newPath)
-			}
-			if err != nil {
-				return done(err)
-			}
-			return tea.Batch(done(nil), m.showInTree(newPath))
-		})
-}
-
 // followRelocation gives open tabs the new path of their file.
 func (m *App) followRelocation(path, newPath string) error {
 	isDir := m.Tree != nil && m.Tree.Model != nil && m.Tree.Model.IsDir(newPath)

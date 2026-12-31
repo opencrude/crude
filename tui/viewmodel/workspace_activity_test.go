@@ -99,25 +99,25 @@ func TestWorkspaceActivityPaintsSharedViewsAndDoesNotMoveBrowseSelection(t *test
 		}
 		return strings.TrimRight(b.String(), " \x00")
 	}
-	if got := line(side, 1); !strings.HasSuffix(got, "2A 1T 3U") {
+	if got := line(side, 0); !strings.HasSuffix(got, "2A 1T 3U") {
 		t.Fatalf("sidebar did not right-align exact positive counts: %q", got)
 	}
 	if home.Empty() || !strings.HasSuffix(line(home, 0), "2 agents · 1 terminal") {
 		t.Fatalf("Home did not paint the same activity: %+v %q", home, line(home, 0))
 	}
-	if got := line(side, 2); !strings.Contains(got, "~/deep/Project") || strings.Contains(got, "/srv/user") {
-		t.Fatalf("sidebar used the unabridged foreign path: %q", got)
-	}
 	items := app.workspaceSidebarItems()
-	if items[1].Active || !items[2].Active || items[1].ID != sidebarItemWorkspacePrefix+peer {
+	if !strings.HasPrefix(items[0].Tooltip, "~/deep/Project") || strings.Contains(items[0].Tooltip, "/srv/user") {
+		t.Fatalf("sidebar used the unabridged foreign path: %q", items[0].Tooltip)
+	}
+	if items[0].Active || !items[1].Active || items[0].ID != sidebarItemWorkspacePrefix+peer {
 		t.Fatalf("local path rules or browse state changed attached identity: %+v", items)
 	}
-	if strings.Contains(line(side, 5), "0") || strings.Contains(line(side, 5), "0A") {
-		t.Fatalf("unobserved cold workspace claimed zero or activity: %q", line(side, 5))
+	if strings.Contains(line(side, 2), "0") || strings.Contains(line(side, 2), "0A") {
+		t.Fatalf("unobserved cold workspace claimed zero or activity: %q", line(side, 2))
 	}
-	app.Update(tea.MouseMotionMsg{X: side.X + 3, Y: side.Y + 2})
+	app.Update(tea.MouseMotionMsg{X: side.X + 3, Y: side.Y})
 	if tip := app.tooltip.pending; tip == nil || !strings.Contains(tip.text, "~/deep/Project") ||
-		!strings.Contains(tip.text, "Open terminals: 1") || !strings.Contains(tip.text, "Unsaved documents: 3") {
+		!strings.Contains(tip.text, "1 open terminal") || !strings.Contains(tip.text, "3 unsaved files") {
 		t.Fatalf("hover omitted full path or count meanings: %+v", tip)
 	}
 
@@ -186,11 +186,11 @@ func TestWorkspaceActivityFencesSwitchesAndDoesNotReadWhileHidden(t *testing.T) 
 		t.Fatal("the new attachment inherited the old owner's read slot")
 	}
 	app.Update(old)
-	if seen := app.workspaceSidebarItems()[1]; seen.Trailing != (ui.RowBadges{}) || seen.Subtitle != "~/remote/repo" {
+	if seen := app.workspaceSidebarItems()[0]; seen.Trailing != (ui.RowBadges{}) || !strings.Contains(seen.Tooltip, "~/remote/repo") {
 		t.Fatalf("old owner changed the same ID on another host: %+v", seen)
 	}
 	app.Update(read())
-	seen := app.workspaceSidebarItems()[1]
+	seen := app.workspaceSidebarItems()[0]
 	if seen.Trailing[0] != "1A" || seen.Trailing[1] != "" || seen.Trailing[2] != "" || !seen.Active {
 		t.Fatalf("new owner did not establish its own current row and counts: %+v", seen)
 	}
@@ -212,7 +212,7 @@ func TestWorkspaceActivityKeepsBadgesWhenAReadFails(t *testing.T) {
 	app.setActivity(activityWorkspaces, true)
 	now := time.Now()
 	app.Update(app.workspaceActivityCmd(now)())
-	if seen := app.workspaceSidebarItems()[1]; seen.Trailing[0] != "2A" || seen.Trailing[1] != "1T" {
+	if seen := app.workspaceSidebarItems()[0]; seen.Trailing[0] != "2A" || seen.Trailing[1] != "1T" {
 		t.Fatalf("first read did not paint the badges: %+v", seen)
 	}
 	port.readErr = context.DeadlineExceeded
@@ -221,7 +221,7 @@ func TestWorkspaceActivityKeepsBadgesWhenAReadFails(t *testing.T) {
 		t.Fatal("the next poll was not scheduled")
 	}
 	app.Update(read())
-	if seen := app.workspaceSidebarItems()[1]; seen.Trailing[0] != "2A" || seen.Trailing[1] != "1T" {
+	if seen := app.workspaceSidebarItems()[0]; seen.Trailing[0] != "2A" || seen.Trailing[1] != "1T" {
 		t.Fatalf("a failed read erased the badges: %+v", seen)
 	}
 	if app.workspaces.activity.cancel != nil {
@@ -229,7 +229,7 @@ func TestWorkspaceActivityKeepsBadgesWhenAReadFails(t *testing.T) {
 	}
 	port.readErr, port.read = nil, map[string]projectstore.Activity{"repo": observedActivity(0, 0, 0)}
 	app.Update(app.workspaceActivityCmd(now.Add(2 * time.Second))())
-	if seen := app.workspaceSidebarItems()[1]; seen.Trailing != (ui.RowBadges{}) {
+	if seen := app.workspaceSidebarItems()[0]; seen.Trailing != (ui.RowBadges{}) {
 		t.Fatalf("the next completed read did not replace the kept badges: %+v", seen)
 	}
 }

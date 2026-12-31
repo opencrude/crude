@@ -337,6 +337,7 @@ func TestDiskComparisonClosesWhenTheConflictIsSettledElsewhere(t *testing.T) {
 	rt := remoteJourneyRuntime(t, "http://127.0.0.1:1")
 	root := t.TempDir()
 	app := newRemoteJourneyShell(t, rt, root).app
+	app.Update(tea.WindowSizeMsg{Width: 160, Height: 40}) // the bar has room for its words
 	path := filepath.Join(root, "notes.txt")
 	writeFile(t, path, "one\ntwo\n")
 	ed := liveTestOpen(t, app, path)

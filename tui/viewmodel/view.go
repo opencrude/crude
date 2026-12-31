@@ -367,14 +367,14 @@ func (m *App) syncRootFocus() {
 			switch m.activity.view {
 			case activityFiles:
 				id = shelltree.TreeID
-				if current := m.rootHost.Focused(); current == shelltree.FilterID || current == shelltree.TreeID {
+				if current := m.rootHost.Focused(); current == shelltree.TreeID || m.tree.screen.TakesFocus(current) {
 					id = current
 				}
 			default:
 				id = activitylist.ListID
 				if focus := m.applyRemoteFocus(); focus != "" {
 					id = focus
-				} else if current := m.rootHost.Focused(); current == activitylist.FilterID || current == activitylist.ListID || activitylist.InBody(current) ||
+				} else if current := m.rootHost.Focused(); current == activitylist.ListID || m.activity.list.TakesFocus(current) || activitylist.InPage(current) ||
 					(m.activity.view == activitySettings && current == settingsScopeSwitchID) {
 					id = current
 				}
@@ -726,7 +726,7 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		if owner != nil && owner.Incognito {
 			title, hint = "Incognito chat", "This chat clears when you disconnect."
 		}
-		screen.SetEmptyState(title, hint, m.agentLogo(agentID))
+		screen.SetEmptyState(title, hint, m.chatIcon(node))
 	}
 	chatH := rect.H - shellchat.ActivityRows(rect.H)
 
@@ -845,7 +845,7 @@ func (m *App) contextualHelpSegments() (prefix string, segs []ui.HintSegment) {
 			}
 			return "", []ui.HintSegment{ui.ChordSeg("↑/↓", "choose"), ui.ChordSeg("Enter", "restore"), ui.ChordSeg("Esc", escape)}
 		}
-		return "", []ui.HintSegment{ui.ChordSeg("N", "new agent"), ui.ChordSeg("O", "open file"), ui.ChordSeg("R", "restore"), ui.ChordSeg("C", "close pane"), ui.ChordSeg("Tab", "choose"), ui.ChordSeg("Enter", "open")}
+		return "", []ui.HintSegment{ui.ChordSeg("N", "new chat"), ui.ChordSeg("O", "open file"), ui.ChordSeg("R", "restore"), ui.ChordSeg("C", "close pane"), ui.ChordSeg("Tab", "choose"), ui.ChordSeg("Enter", "open")}
 	}
 	if m.windowManager != nil {
 		if fw := m.focusedPopup(); fw != nil {

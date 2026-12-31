@@ -27,7 +27,7 @@ func (m *App) AgentTabViews() []workspace.TabView {
 		if node.Parent != nil {
 			kind = "sub-agent"
 		}
-		label := m.agentLabel(node)
+		label := m.chatLabel(node)
 		views = append(views, workspace.TabView{
 			ID:           node.ID,
 			Title:        "agent:" + node.ID,

@@ -114,7 +114,6 @@ type TreeStyles struct {
 }
 
 type TreeConfig struct {
-	IndentWidth     int
 	ShowIcons       bool
 	ShowGitStatus   bool
 	ShowDiagnostics bool

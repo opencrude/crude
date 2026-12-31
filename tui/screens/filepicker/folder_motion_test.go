@@ -90,7 +90,7 @@ func TestFolderPickerArrowDisclosureAndClickKeepRoot(t *testing.T) {
 	if screen.VisibleCount() != 1 || screen.model.NodeByPath(pickerPath("src")).IsExpanded {
 		t.Fatal("Left did not collapse")
 	}
-	host.Handle(tea.MouseClickMsg{X: screen.tree.Bounds().X + 3, Y: screen.tree.Bounds().Y, Button: tea.MouseLeft})
+	clickPickerRow(host, tea.MouseClickMsg{X: screen.tree.Bounds().X + 3, Y: screen.tree.Bounds().Y, Button: tea.MouseLeft})
 	if screen.VisibleCount() != 2 || screen.Current() != pickerPath("") {
 		t.Fatal("single click stopped expanding inline")
 	}
@@ -410,11 +410,11 @@ func TestPickerSearchKeepsRankedBranchesAndKeyboardFocus(t *testing.T) {
 		}
 		buf := surface.NewCellBuffer(80, 24)
 		h.Paint(buf)
-		if text := pickerBufferText(buf); !strings.Contains(text, "└") || strings.Contains(text, "Documents/Obsidian Vault") {
+		if text := pickerBufferText(buf); !strings.Contains(text, "╰╴") || strings.Contains(text, "Documents/Obsidian Vault") {
 			t.Errorf("mode %v: missing tree guides or flat suffix:\n%s", mode, text)
 		}
 		r, _ := h.ScreenRect(ListID)
-		h.Handle(tea.MouseClickMsg{X: r.X + 4, Y: r.Y + 1, Button: tea.MouseLeft})
+		clickPickerRow(h, tea.MouseClickMsg{X: r.X + 4, Y: r.Y + 1, Button: tea.MouseLeft})
 		if !slices.Equal(s.VisiblePaths(), want) || s.FocusedPath() != want[1] {
 			t.Fatalf("mode %v: selecting the first hit collapsed a later branch: %v", mode, s.VisiblePaths())
 		}

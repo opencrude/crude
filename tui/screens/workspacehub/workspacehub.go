@@ -97,7 +97,7 @@ func (h *Hub) syncStrip() {
 		TabBoard:    {"Board", "Board"},
 		TabMemory:   {"Memory", "Memory"},
 		TabOverview: {"Overview", "Overview"},
-		TabAgents:   {"Agents", "Agents"},
+		TabAgents:   {"Chats", "Chats"},
 		TabHistory:  {"Local History", "History"},
 		TabStorage:  {"Storage", "Storage"},
 	}

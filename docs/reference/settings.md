@@ -496,7 +496,7 @@ The launcher remains intact beneath the modal.
 Failed registration releases unstarted backend workers.
 Saved conversations and pending inputs stay with their session owner.
 
-**Previous agents** keeps a damaged session in the list with **Cannot open**.
+**Chats** keeps a damaged session in the list with **Cannot open**.
 A damaged subagent also prevents its parent and siblings from opening. The
 core leaves those files in place. Other sessions can open. Rename and clear
 cannot change the damaged session. Keep the original database and its journal
@@ -962,7 +962,7 @@ preserve scalar drafts and fence replacement/closed forms. A pairing window
 admits one device, and only after the owner sees the same four pictures on both screens and
 the host accepts. Paired devices are stored by public identity on the host and
 revocation closes active device sessions. See
-[browser shell](browser-shell.md#pairing). The Remotes rail
+[browser shell](browser-shell.md#pairing). The Remote rail
 owns shell-local connection metadata and credential storage, not this form. See
 [remote access](network.md#remote-core-access).
 
@@ -1335,7 +1335,7 @@ refuses new launches until enough finish. A refused launch names the running
 children and the remedy (`agent_wait` / `agent_control`). Resetting the
 workspace/app field to Auto restores the default, not the last explicit value.
 Sub-agents start minimized in the shell; see
-[main view panes](main-view-panes.md#new-agents-surface-a-tab-immediately).
+[main view panes](main-view-panes.md#new-chats-open-a-tab-immediately).
 
 **Messages during work is one choice for every agent** (Main Agent,
 `agents.work_messages`; Auto is stored as absent). **Auto** gives the `reply` tool

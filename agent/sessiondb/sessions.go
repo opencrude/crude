@@ -33,6 +33,8 @@ type SessionMeta struct {
 	// Saved history fields are projected by the workspace registry, not the
 	// per-session database. Summary above is the per-session summary field.
 	LastUsedAt      int64
+	NameChosen      bool // explicitly renamed, even if the new name is in the catalog
+	Pinned          bool // scoped to this workspace registration
 	HistoryTitle    string
 	HistorySummary  string
 	HistoryOutcome  string

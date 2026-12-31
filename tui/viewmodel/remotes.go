@@ -18,18 +18,19 @@ import (
 	remotesscreen "crude/tui/screens/remotes"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
+	"crude/types/statuscenter"
 	"crude/types/usertext"
 )
 
-// The Remotes view is an accordion of three sections, like Agents: the saved
-// connections, adding a connection to another computer, and pairing a device
-// with this computer. The last two are inline forms.
+// The Remote sidebar lists the computers that this one can work on. Adding one,
+// and letting a device in, have a window of their own, or on a narrow screen the
+// place of the list.
 const (
-	remoteSectionConnections = "connections"
-	remoteSectionAdd         = "add"
-	remoteSectionPair        = "pair"
+	remotePageAdd  = "add"
+	remotePagePair = "pair"
 
 	remoteRemoveOverlay ui.OverlayID = "remote-remove"
+	remoteGuideOverlay  ui.OverlayID = "remote-guide"
 )
 
 // remotePairingLimit covers the host's five-minute pairing window.
@@ -50,16 +51,16 @@ type remoteManagerState struct {
 	cancel    context.CancelFunc
 	stopped   bool
 	notice    string
-	// open is this shell's choice of open sections.
-	open     string // one expanded section, or none
-	sections [3]activitylist.Section
-	add      *remotesscreen.AddConnection
+	open      string       // the page or window on screen, or ""
+	guide     *remoteGuide // the window of open, or nil
+	add       *remotesscreen.AddConnection
 	// pairing is this computer's side of a pairing that waits for the
 	// person to compare the emoji in add, for connection pairingID.
-	pairing   shellport.RemotePairing
-	pairingID string
-	host      remoteHostState
-	folders   *remoteFolderPicker
+	pairing     shellport.RemotePairing
+	pairingID   string
+	pairingName string
+	host        remoteHostState
+	folders     *remoteFolderPicker
 	// focus is the body control that takes the keyboard when it mounts.
 	focus ui.ComponentID
 }
@@ -116,9 +117,9 @@ func (m *App) SetRemoteManager(manager shellport.RemoteManager, initialBackend s
 		initialBackend = remoteconn.Local
 	}
 	m.remotes = &remoteManagerState{manager: manager, current: initialBackend, status: map[string]shellport.RemoteStatus{}, errors: map[string]string{}, expanded: map[string]bool{},
-		jobs: retainedJobs, latest: map[string]uint64{}, open: remoteSectionConnections,
-		add: remotesscreen.NewAddConnection(m.Theme, activitylist.BodyID(remoteSectionAdd))}
-	m.remotes.host.body = remotesscreen.NewPairDevice(m.Theme, activitylist.BodyID(remoteSectionPair))
+		jobs: retainedJobs, latest: map[string]uint64{},
+		add: remotesscreen.NewAddConnection(m.Theme, activitylist.PageID(remotePageAdd))}
+	m.remotes.host.body = remotesscreen.NewPairDevice(m.Theme, activitylist.PageID(remotePagePair))
 	m.syncLargeText()
 }
 
@@ -159,6 +160,23 @@ func (m *App) StopRemotes() {
 // host's long poll and the remote folder picker. A workspace switch and
 // shutdown are boundaries for all of them.
 func (m *App) endRemoteFlows(s *remoteManagerState) {
+	s.stopFlows()
+	if s.add != nil && s.add.Phase() != remotesscreen.AddIdle {
+		s.add.SetPhase(remotesscreen.AddIdle, "", false)
+	}
+	if s.open == remotePagePair {
+		s.open = ""
+	}
+	m.resetRemoteHost(s)
+	if m.overlayHost != nil {
+		m.overlayHost.Close(remoteGuideOverlay)
+		m.overlayHost.Close(remoteRemoveOverlay)
+	}
+	m.releaseRemoteFolders()
+}
+
+// stopFlows cancels a pairing and what else the person waits for.
+func (s *remoteManagerState) stopFlows() {
 	if s.pairing != nil {
 		s.pairing.Cancel()
 		s.pairing = nil
@@ -169,17 +187,20 @@ func (m *App) endRemoteFlows(s *remoteManagerState) {
 			job.cancel()
 		}
 	}
-	if s.add != nil && s.add.Phase() != remotesscreen.AddIdle {
+}
+
+// leaveRemoteAdd ends the page Add a computer. No pairing goes on that the person
+// cannot see. The link stays for the next time, unless it did its work.
+func (m *App) leaveRemoteAdd() {
+	s := m.remotes
+	switch s.add.Phase() {
+	case remotesscreen.AddIdle:
+	case remotesscreen.AddDone:
+		s.add.Reset()
+	default:
+		s.stopFlows()
 		s.add.SetPhase(remotesscreen.AddIdle, "", false)
 	}
-	if s.open == remoteSectionPair {
-		s.open = ""
-	}
-	m.resetRemoteHost(s)
-	if m.overlayHost != nil {
-		m.overlayHost.Close(remoteRemoveOverlay)
-	}
-	m.releaseRemoteFolders()
 }
 
 func (m *App) remoteJob(action, id string, work func(context.Context, *remoteManagerResult)) tea.Cmd {
@@ -276,86 +297,114 @@ func remoteTestText(name string, s shellport.RemoteStatus) string {
 // remoteSafeError is the text of a connection failure. No connection
 // result carries a secret: device identities stay in the manager.
 func remoteSafeError(err error) string {
-	return usertext.ReasonOr(err, "The connection failed")
+	return usertext.ReasonOr(err, "That computer did not answer. Make sure that it is on and that Crude runs there")
 }
 
 type remoteSidebarAction struct{ action, id, root string }
 
-// remoteSections is the Remotes view's projection. The section specs live in
-// the feature, so the per-frame publication does not allocate them.
-func (m *App) remoteSections() []activitylist.Section {
+// remotePage is the page that covers the list of computers, or nil.
+func (m *App) remotePage() *activitylist.Page {
 	s := m.remotes
 	if s == nil || s.manager == nil {
-		return []activitylist.Section{{ID: remoteSectionConnections, Title: "Connections", Expanded: true, Empty: "Open the Crude app."}}
+		return nil
 	}
 	m.syncRemoteHost(time.Now())
-	s.sections = [3]activitylist.Section{
-		{ID: remoteSectionConnections, Title: "Connections", Items: m.remoteConnectionItems(), Expanded: s.open == remoteSectionConnections, CountRoots: true},
-		{ID: remoteSectionAdd, Title: "Add a connection", Body: s.add, Expanded: s.open == remoteSectionAdd},
-		{ID: remoteSectionPair, Title: "Pair a device", Body: s.host.body, Expanded: s.open == remoteSectionPair},
+	switch {
+	case m.activity.view != activityRemotes || s.guide != nil:
+		return nil
+	case s.open == remotePageAdd:
+		return &activitylist.Page{Title: "Add a computer", Body: s.add}
+	case s.open == remotePagePair:
+		return &activitylist.Page{Title: "Use my phone", Body: s.host.body}
 	}
-	return s.sections[:]
+	return nil
 }
 
-// toggleRemoteSection applies a header click or key. All three sections share
-// the panel's height, so opening one closes the other, and an opened form
-// takes the keyboard: a pasted link goes straight into it.
-func (m *App) toggleRemoteSection(id string) {
-	s := m.remotes
-	if s == nil {
-		return
+// remoteStarts are the ways to use Crude from more than one device.
+func (m *App) remoteStarts() []activitylist.Start {
+	if m.remotes == nil || m.remotes.manager == nil {
+		return nil
 	}
-	opening := s.open != id
-	s.open = ""
-	s.focus = ""
-	if opening {
-		s.open = id
-		switch id {
-		case remoteSectionAdd:
-			s.focus = s.add.EnterFocus(false)
-		case remoteSectionPair:
-			s.focus = s.host.body.EnterFocus(false)
-		}
+	return []activitylist.Start{
+		{Icon: ui.AddIcon, Label: "Add a computer", Quiet: true},
+		{Icon: ui.PhoneIcon, Label: "Use my phone"},
 	}
-	m.refreshActivityList()
 }
 
-// showRemoteSection opens section id and gives it the keyboard.
-func (m *App) showRemoteSection(id string) {
+// remoteHint says what Remote is for until there is another computer.
+func (m *App) remoteHint() ui.EmptyState {
+	if s := m.remotes; s == nil || s.manager == nil || len(s.snapshot.Connections) > 0 {
+		return ui.EmptyState{}
+	}
+	return ui.EmptyState{Icon: ui.PhoneIcon, Title: "Crude on all your devices",
+		Hint: "Work on another computer, or follow your chats from your phone."}
+}
+
+// openRemotePage shows a page of the Remote sidebar and gives it the keyboard:
+// a pasted link goes straight into it.
+func (m *App) openRemotePage(id string) {
 	s := m.remotes
-	if s == nil || m.activity.list == nil {
+	if s == nil || s.manager == nil || m.activity.list == nil {
 		return
 	}
 	m.setActivity(activityRemotes, true)
-	if s.open != id {
-		m.toggleRemoteSection(id)
+	s.open = id
+	// The body mounts with the next frame's layout; the frame gives it the
+	// keyboard then.
+	s.focus = s.add.EnterFocus(false)
+	if id == remotePagePair {
+		s.focus = s.host.body.EnterFocus(false)
+	}
+	if !m.compactShell() {
+		m.openRemoteGuide(id)
+		m.refreshActivityList()
+		return
 	}
 	m.refreshActivityList()
 	m.setFocusTree()
 	if m.rootHost == nil {
 		return
 	}
-	m.activity.list.FocusSectionHeader(id)
 	m.rootHost.MarkLayout()
-	focus := activitylist.ListID
-	switch id {
-	case remoteSectionAdd:
-		focus = s.add.EnterFocus(false)
-	case remoteSectionPair:
-		focus = s.host.body.EnterFocus(false)
-	}
-	// The body mounts with the next frame's layout; the frame gives it the
-	// keyboard then.
-	s.focus = focus
 	m.applyRemoteFocus()
 	m.rootHost.MarkComponentPaint(m.activity.list.ID())
 }
 
-// applyRemoteFocus gives the keyboard to the section body that asked for it,
-// once the body is mounted.
+// closeRemotePage goes back to the list of computers.
+func (m *App) closeRemotePage() {
+	s := m.remotes
+	if s == nil || s.open == "" {
+		return
+	}
+	if s.guide != nil {
+		m.overlayHost.Close(remoteGuideOverlay) // its owner does the rest
+		return
+	}
+	m.leaveRemoteAdd()
+	s.open, s.focus = "", ""
+	m.refreshActivityList()
+	if m.rootHost != nil {
+		m.rootHost.MarkLayout()
+		if m.activity.view == activityRemotes {
+			m.rootHost.Focus(activitylist.ListID)
+		}
+	}
+}
+
+// applyRemoteFocus gives the keyboard to the page that asked for it, once it is
+// mounted.
 func (m *App) applyRemoteFocus() ui.ComponentID {
 	s := m.remotes
-	if s == nil || s.focus == "" || m.rootHost == nil || m.activity.view != activityRemotes {
+	if s == nil || s.focus == "" || m.rootHost == nil {
+		return ""
+	}
+	if s.guide != nil {
+		if s.guide.frame.Host().Focus(s.focus) {
+			s.focus = ""
+		}
+		return ""
+	}
+	if m.activity.view != activityRemotes {
 		return ""
 	}
 	if _, mounted := m.rootHost.ScreenRect(s.focus); !mounted || !m.rootHost.Focus(s.focus) {
@@ -374,103 +423,92 @@ func (m *App) remoteSwitching() string {
 	return ""
 }
 
+// remoteConnectionItems are the computers, each with the folders that were open
+// on it. The menu of a row has what one does with a connection.
 func (m *App) remoteConnectionItems() []ui.ListItem {
 	s := m.remotes
+	if s == nil || s.manager == nil {
+		return nil
+	}
 	nerd := m.rootHost.Tokens().NerdFont()
 	var items []ui.ListItem
 	if s.notice != "" {
 		items = append(items, ui.ListItem{ID: "remote.notice", Label: s.notice, Disabled: true})
 	}
 	switching := m.remoteSwitching()
-	appendConnection := func(c remoteconn.Connection) {
-		id := c.ID
-		unpaired := id != remoteconn.Local && c.NeedsPairing()
+	appendComputer := func(c remoteconn.Connection) {
+		id, here := c.ID, c.ID == remoteconn.Local
 		status := s.status[id]
 		if id == s.current {
 			if link, ok := m.ws.(shellport.BackendLink); ok {
 				status = link.BackendStatus()
 			}
 		}
-		subtitle, detail := c.Destination(), ""
+		item := ui.ListItem{ID: "remote:" + id, Icon: remoteIcon(here).ForFont(nerd), Label: c.Name, Prose: true, Active: id == s.current,
+			Payload: remoteSidebarAction{action: "expand", id: id}}
+		place, reply := c.Destination(), ""
+		if here {
+			item.Label, place = "This computer", ""
+		} else if ms := status.RTT.Milliseconds(); ms > 0 && status.State == "connected" {
+			reply = fmt.Sprintf("answers in %d ms", ms)
+		}
+		unpaired := !here && c.NeedsPairing()
 		switch {
-		case id == remoteconn.Local:
-			subtitle = "This computer"
+		case id == switching, id == s.current && status.State == "reconnecting":
+			item.Detail, item.DetailTone, item.Busy = ui.ActivityArc(0), agentProgressTone, true
+		case id == s.current && status.State != "connected" && status.State != "", id != s.current && s.errors[id] != "":
+			item.Detail, reply = "offline", ""
 		case unpaired:
-			subtitle = "Pair this computer again"
+			item.Detail, item.DetailTone, reply = "pair again", ui.ColorWarning, ""
+			item.Payload = remoteSidebarAction{action: "pair-again", id: id}
 		}
-		switch {
-		case id == switching:
-			detail = "Connecting…"
-		case id == s.current && (status.State == "connected" || status.State == ""):
-			if id != remoteconn.Local && status.RTT.Milliseconds() > 0 {
-				detail = fmt.Sprintf("%d ms", status.RTT.Milliseconds())
-			}
-		case id == s.current && status.State == "reconnecting":
-			detail = "Reconnecting…"
-		case id == s.current:
-			detail = "Offline"
-		case unpaired:
-			detail = "Needs pairing"
-		case s.errors[id] != "":
-			detail = "Offline"
-		case status.State == "connected" && status.RTT.Milliseconds() > 0:
-			// A measured round trip says the computer is online, and the
-			// subtitle keeps its whole address in a narrow sidebar.
-			detail = fmt.Sprintf("%d ms", status.RTT.Milliseconds())
-		case status.State == "connected":
-			detail = "Online"
-		}
-		tooltip := subtitle
-		if reason := s.errors[id]; reason != "" {
-			tooltip = subtitle + "\n" + reason
-		}
-		// Plain mode leaves the icon column blank so names still line up with the section title.
-		icon := ui.ActionIcon{Text: " ", Nerd: "\uf233"} // server
-		if id == remoteconn.Local {
-			icon.Nerd = "\uf108" // desktop
-		}
-		items = append(items, ui.ListItem{ID: "remote:" + id, Icon: icon.ForFont(nerd), Label: c.Name, Detail: detail, Subtitle: subtitle, Tooltip: tooltip, Active: id == s.current,
-			Payload: remoteSidebarAction{action: "expand", id: id}})
-		if !s.expanded[id] {
+		item.Tooltip = chatTooltip(item.Label, place, reply, s.errors[id])
+		item.Foldable = !unpaired
+		item.Folded = item.Foldable && !s.expanded[id]
+		items = append(items, item)
+		if unpaired || item.Folded {
 			return
 		}
-		var commands []ui.ListItem
-		command := func(action, label, root string) {
-			commands = append(commands, ui.ListItem{ID: "remote:" + id + ":" + action + ":" + root, Label: label, Depth: 1, Command: true, Tooltip: root, Payload: remoteSidebarAction{action: action, id: id, root: root}})
+		for _, recent := range s.snapshot.Recent[id] {
+			if id == s.current && recent.Path == m.ws.RootPath() {
+				continue
+			}
+			items = append(items, ui.ListItem{ID: "remote:" + id + ":open:" + recent.Path, Icon: ui.FolderIcon.ForFont(nerd), Label: lastPathName(recent.Path), Prose: true, Depth: 1,
+				SearchText: recent.Path, Tooltip: recent.Path, Payload: remoteSidebarAction{action: "open", id: id, root: recent.Path}})
 		}
-		if unpaired {
-			command("pair-again", "Pair again…", "")
-			command("remove", "Remove…", "")
-		} else {
-			for _, recent := range s.snapshot.Recent[id] {
-				if id == s.current && recent.Path == m.ws.RootPath() {
-					continue
-				}
-				command("open", "Open "+recent.Path, recent.Path)
-			}
-			command("folder", "Open folder…", "")
-			if id == s.current && id != remoteconn.Local {
-				command("disconnect", "Disconnect", "")
-			}
-			if id != remoteconn.Local {
-				command("test", "Test connection", "")
-				if id != s.current {
-					command("remove", "Remove…", "")
-				}
-			}
-		}
-		// The tree closes on its last action, as in Agents.
-		commands[len(commands)-1].TreeLast = true
-		items = append(items, commands...)
+		items = append(items, ui.ListItem{ID: "remote:" + id + ":folder", Icon: ui.AddIcon.ForFont(nerd), Label: "Open a folder…", Depth: 1, TreeLast: true,
+			Payload: remoteSidebarAction{action: "folder", id: id}})
 	}
-	appendConnection(remoteconn.Connection{ID: remoteconn.Local, Name: "Local"})
+	appendComputer(remoteconn.Connection{ID: remoteconn.Local})
 	for _, c := range s.snapshot.Connections {
-		appendConnection(c)
+		appendComputer(c)
+	}
+	if m.phoneChrome() {
+		// A phone shows only the first start as its button.
+		items = append(items, ui.ListItem{ID: "remote.pair", Icon: ui.PhoneIcon.ForFont(nerd), Label: "Pair a device", Command: true,
+			Payload: remoteSidebarAction{action: "pair-device"}})
 	}
 	if s.loadError != "" {
-		items = append(items, ui.ListItem{ID: "remote.error", Label: "Couldn’t refresh · " + s.loadError, Disabled: true})
+		items = append(items, ui.ListItem{ID: "remote.error", Label: "Could not refresh. " + s.loadError, Disabled: true})
 	}
 	return items
+}
+
+// remoteIcon is a screen for this computer and a server for another one.
+func remoteIcon(here bool) ui.ActionIcon {
+	if here {
+		return ui.ComputerIcon
+	}
+	return ui.ServerIcon
+}
+
+// lastPathName is the folder at the end of a path of any computer.
+func lastPathName(path string) string {
+	trimmed := strings.TrimRight(path, `/\`)
+	if name := trimmed[strings.LastIndexAny(trimmed, `/\`)+1:]; name != "" {
+		return name
+	}
+	return path
 }
 
 func (m *App) remoteMenuAction(a remoteSidebarAction) func() {
@@ -490,10 +528,10 @@ func (m *App) remoteMenuAction(a remoteSidebarAction) func() {
 
 func (m *App) remoteNavigationActions() ui.ContextMenuSection {
 	unavailable := m.remotes == nil || m.remotes.manager == nil || m.remotes.stopped
-	return ui.ContextMenuSection{SectionLabel: "Remotes", Items: []ui.ContextMenuItem{
-		{Label: "Add a connection", Disabled: unavailable, Action: func() { m.showRemoteSection(remoteSectionAdd) }},
-		{Label: "Pair a device", Disabled: unavailable, Action: func() { m.showRemoteSection(remoteSectionPair) }},
-		{Label: "Refresh connections", Disabled: unavailable || m.remotes.loading, Action: m.remoteMenuAction(remoteSidebarAction{action: "refresh"})},
+	return ui.ContextMenuSection{SectionLabel: "Remote", Items: []ui.ContextMenuItem{
+		m.withMenuIcon(ui.AddIcon, ui.ContextMenuItem{Label: "Add a computer", Disabled: unavailable, Action: func() { m.openRemotePage(remotePageAdd) }}),
+		m.withMenuIcon(ui.PhoneIcon, ui.ContextMenuItem{Label: "Use my phone", Disabled: unavailable, Action: func() { m.openRemotePage(remotePagePair) }}),
+		m.withMenuIcon(ui.RefreshIcon, ui.ContextMenuItem{Label: "Refresh", Disabled: unavailable || m.remotes.loading, Action: m.remoteMenuAction(remoteSidebarAction{action: "refresh"})}),
 	}}
 }
 
@@ -505,36 +543,36 @@ func (m *App) buildRemoteSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuStat
 }
 
 func (m *App) remoteItemMenu(item ui.ListItem) *ui.ContextMenuState {
-	menu := &ui.ContextMenuState{Title: "Remotes"}
+	menu := &ui.ContextMenuState{Title: "Remote"}
 	if a, ok := item.Payload.(remoteSidebarAction); ok && a.id != "" && m.remotes != nil {
 		c, saved := m.remoteConnection(a.id)
 		if saved || a.id == remoteconn.Local {
 			menu.Title = c.Name
 			if a.id == remoteconn.Local {
-				menu.Title = "Local"
+				menu.Title = "This computer"
 			}
-			section := ui.ContextMenuSection{SectionLabel: "Connection"}
-			add := func(action, label, root string) {
-				section.Items = append(section.Items, ui.ContextMenuItem{Label: label, Action: m.remoteMenuAction(remoteSidebarAction{action: action, id: a.id, root: root})})
+			section := ui.ContextMenuSection{}
+			add := func(icon ui.ActionIcon, action, label, root string) {
+				section.Items = append(section.Items, m.withMenuIcon(icon, ui.ContextMenuItem{Label: label, Danger: action == "remove", Action: m.remoteMenuAction(remoteSidebarAction{action: action, id: a.id, root: root})}))
 			}
 			unpaired := a.id != remoteconn.Local && c.NeedsPairing()
 			switch {
 			case unpaired:
-				add("pair-again", "Pair again…", "")
+				add(ui.ConnectIcon, "pair-again", "Pair again…", "")
 			case a.action == "open" && a.root != "":
-				add("open", "Open "+a.root, a.root)
-				add("folder", "Open folder…", "")
+				add(ui.OpenFolderIcon, "open", "Open "+a.root, a.root)
+				add(ui.FolderIcon, "folder", "Open a folder…", "")
 			default:
-				add("folder", "Open folder…", "")
+				add(ui.FolderIcon, "folder", "Open a folder…", "")
 			}
 			if a.id != remoteconn.Local && !unpaired {
 				if m.remotes.current == a.id {
-					add("disconnect", "Disconnect", "")
+					add(ui.CloseIcon, "disconnect", "Disconnect", "")
 				}
-				add("test", "Test connection", "")
+				add(ui.RefreshIcon, "test", "Test the connection", "")
 			}
 			if a.id != remoteconn.Local && m.remotes.current != a.id {
-				add("remove", "Remove…", "")
+				add(ui.TrashIcon, "remove", "Remove…", "")
 			}
 			menu.Sections = append(menu.Sections, section)
 			return menu
@@ -580,10 +618,12 @@ func (m *App) handleRemoteSidebar(item ui.ListItem) tea.Cmd {
 			return m.switchRemoteBackend(remoteconn.Local, recent[0].Path)
 		}
 		return m.openRemoteFolders(remoteconn.Local)
+	case "pair-device":
+		m.openRemotePage(remotePagePair)
 	case "pair-again":
 		if c, ok := m.remoteConnection(a.id); ok && c.NeedsPairing() && s.add.Phase() == remotesscreen.AddIdle {
 			s.add.SetTarget(c)
-			m.showRemoteSection(remoteSectionAdd)
+			m.openRemotePage(remotePageAdd)
 		}
 	case "remove":
 		if c, ok := m.remoteConnection(a.id); ok && a.id != s.current {
@@ -640,10 +680,15 @@ func (m *App) HandleRemoteMessage(msg tea.Msg) (bool, tea.Cmd) {
 		}
 		return true, nil
 	case remotesscreen.AddMsg:
-		if s == nil || s.stopped || s.add != r.Target || s.open != remoteSectionAdd {
+		if s == nil || s.stopped || s.add != r.Target || s.open != remotePageAdd {
 			return true, nil
 		}
 		return true, m.handleRemoteAdd(r.Action)
+	case remotesscreen.GuideClosedMsg:
+		if s != nil && s.guide != nil && s.guide.screen == r.Target {
+			m.closeRemotePage()
+		}
+		return true, nil
 	case remotesscreen.PairMsg:
 		if s == nil || s.stopped || s.host.body != r.Target {
 			return true, nil
@@ -661,6 +706,7 @@ func (m *App) HandleRemoteMessage(msg tea.Msg) (bool, tea.Cmd) {
 
 // handleRemoteAdd runs one decision of the Add a connection form.
 func (m *App) handleRemoteAdd(action string) tea.Cmd {
+	defer m.markRemoteGuide()
 	s := m.remotes
 	add, manager := s.add, s.manager
 	switch action {
@@ -669,20 +715,17 @@ func (m *App) handleRemoteAdd(action string) tea.Cmd {
 			return nil
 		}
 		address, pin, err := remoteconn.ParseWebAddress(add.Link())
-		if add.Link() == "" {
-			err = usertext.InputError("Paste the pairing link from the other computer.")
-		}
 		if err != nil {
-			add.SetPhase(remotesscreen.AddIdle, usertext.ReasonOr(err, "Check the pairing link."), true)
+			add.SetPhase(remotesscreen.AddIdle, remoteLinkProblem(add.Link()), true)
 			m.refreshActivityList()
 			return nil
 		}
 		c := add.Target()
 		if c.ID == "" {
-			c = remoteconn.Connection{ID: fmt.Sprintf("connection-%d", time.Now().UnixNano()), Name: m.uniqueRemoteName(remotesscreen.ConnectionName(address))}
+			c = remoteconn.Connection{ID: fmt.Sprintf("connection-%d", time.Now().UnixNano()), Name: remoteconn.UniqueName(s.snapshot.Connections, remotesscreen.ConnectionName(address))}
 		}
 		c.URL, c.Fingerprint = address, ""
-		draft := shellport.RemoteConnectionDraft{Connection: c, Pin: pin, AllowFileFallback: add.AllowFileFallback()}
+		draft := shellport.RemoteConnectionDraft{Connection: c, Pin: pin, AllowFileFallback: add.AllowFileFallback(), NameByAddress: add.Target().ID == ""}
 		host := address
 		if u, err := url.Parse(address); err == nil {
 			host = u.Host
@@ -693,6 +736,15 @@ func (m *App) handleRemoteAdd(action string) tea.Cmd {
 			r.name, r.pinned = c.Name, pin != ""
 			r.pairing, r.err = manager.Pair(ctx, draft)
 		})
+	case remotesscreen.ActionFolder, remotesscreen.ActionClose:
+		if add.Phase() != remotesscreen.AddDone {
+			return nil
+		}
+		add.Reset()
+		m.closeRemotePage()
+		if action == remotesscreen.ActionFolder {
+			return m.openRemoteFolders(s.pairingID)
+		}
 	case remotesscreen.ActionMatch, remotesscreen.ActionMismatch:
 		if s.pairing == nil || add.Phase() != remotesscreen.AddComparing {
 			return nil
@@ -705,16 +757,7 @@ func (m *App) handleRemoteAdd(action string) tea.Cmd {
 		m.refreshActivityList()
 		return m.finishRemotePairing(match)
 	case remotesscreen.ActionCancel:
-		if s.pairing != nil {
-			s.pairing.Cancel()
-			s.pairing = nil
-		}
-		for job := range s.jobs {
-			if job.flow {
-				job.stale = true
-				job.cancel()
-			}
-		}
+		s.stopFlows()
 		if add.Phase() == remotesscreen.AddIdle {
 			add.Reset()
 		} else {
@@ -723,6 +766,14 @@ func (m *App) handleRemoteAdd(action string) tea.Cmd {
 		m.refreshActivityList()
 	}
 	return nil
+}
+
+// remoteLinkProblem says how to get a link that works.
+func remoteLinkProblem(link string) string {
+	if link == "" {
+		return "Paste the pairing link from the other computer."
+	}
+	return "This is not a pairing link. On the other computer, choose Copy link."
 }
 
 // finishRemotePairing gives this side's answer and waits for the owner of the
@@ -735,22 +786,6 @@ func (m *App) finishRemotePairing(match bool) tea.Cmd {
 		r.matched = match
 		r.status, r.err = pairing.Finish(ctx, match)
 	})
-}
-
-// uniqueRemoteName keeps saved names apart: a second laptop is laptop 2.
-func (m *App) uniqueRemoteName(name string) string {
-	taken := map[string]bool{"local": true}
-	for _, c := range m.remotes.snapshot.Connections {
-		taken[strings.ToLower(c.Name)] = true
-	}
-	if !taken[strings.ToLower(name)] {
-		return name
-	}
-	for n := 2; ; n++ {
-		if candidate := fmt.Sprintf("%s %d", name, n); !taken[strings.ToLower(candidate)] {
-			return candidate
-		}
-	}
 }
 
 func (m *App) applyRemoteResult(r remoteManagerResult) tea.Cmd {
@@ -791,6 +826,9 @@ func (m *App) applyRemoteResult(r remoteManagerResult) tea.Cmd {
 		}
 		return nil
 	}
+	if r.action == "pair" || r.action == "finish" {
+		defer m.markRemoteGuide()
+	}
 	switch r.action {
 	case "snapshot":
 		s.loading = false
@@ -811,7 +849,7 @@ func (m *App) applyRemoteResult(r remoteManagerResult) tea.Cmd {
 		case r.err != nil:
 			s.add.SetPhase(remotesscreen.AddIdle, "Not paired. "+remoteSafeError(r.err), true)
 		default:
-			s.pairing, s.pairingID, adopted = r.pairing, r.id, true
+			s.pairing, s.pairingID, s.pairingName, adopted = r.pairing, r.id, r.name, true
 			s.add.ShowComparison(r.pairing.Emoji(), r.pairing.EmojiNames(), !r.pinned)
 			if r.pinned {
 				// The link named the computer and the handshake proved it.
@@ -831,20 +869,24 @@ func (m *App) applyRemoteResult(r remoteManagerResult) tea.Cmd {
 			m.refreshActivityList()
 			return nil
 		}
-		// The new connection opens in Connections, ready to open a folder.
-		s.add.Reset()
-		if s.open == remoteSectionAdd {
-			s.open = remoteSectionConnections
+		// The new computer shows its folders, ready to open one.
+		s.add.ShowDone(firstNonempty(r.status.Name, s.pairingName, "the computer"))
+		if s.open == remotePageAdd {
+			s.focus = s.add.EnterFocus(false)
+		} else {
+			s.add.Reset()
 		}
 		s.expanded[r.id] = r.id != ""
 		if r.status.Notice != "" {
 			s.notice = r.status.Notice
 		}
-		m.Feedback.NotifyInfo("Paired. Open a folder on the new connection.")
 		return m.afterRemoteMutation()
 	case "folders":
 		if r.err != nil {
-			m.showOperationFailure("Could not browse folders on "+r.name, remoteSafeError(r.err))
+			m.presentOperationIssuePrompt(operationIssuePrompt{
+				OperationIssue: statuscenter.OperationIssue{Title: "Could not open folders on " + r.name, Summary: usertext.Sentence(remoteSafeError(r.err))},
+				action:         operationIssueAction{label: "Try again", run: func() tea.Cmd { return m.openRemoteFolders(r.id) }},
+			}, "")
 			return nil
 		}
 		m.openRemoteFolderPicker(&remoteFolderPicker{id: r.id, name: r.name, folders: r.folders}, r.start)

@@ -48,6 +48,7 @@ func (c *regionTestLeaf) Handle(EventContext, Event) EventResult {
 	return EventResult{Handled: true, Invalidate: InvalidatePaint}
 }
 func (c *regionTestLeaf) CancelPointerCapture() { c.cancellations++ }
+func (c *regionTestLeaf) DragNeedsFocus()       {}
 
 func regionHostFixture() (*Host, *regionTestRoot, *regionTestLeaf, *regionTestLeaf, *surface.CellBuffer) {
 	a := &regionTestLeaf{Base: NewBase("a"), text: "wide 界👨‍👩‍👧‍👦"}
@@ -212,4 +213,24 @@ func TestHostRegionUnmountCancelsCapture(t *testing.T) {
 		t.Fatal("unmount retained capture")
 	}
 	assertRegionFullReference(t, h, buf, bg)
+}
+
+func TestHostLosingFocusCancelsCapturedComponent(t *testing.T) {
+	for _, deactivate := range []bool{false, true} {
+		h, _, a, b, buf := regionHostFixture()
+		h.Layout()
+		h.Paint(buf)
+		h.Handle(tea.MouseClickMsg{X: 2, Y: 1, Button: tea.MouseLeft})
+		if !h.HasPointerCapture() || h.Focused() != a.ID() {
+			t.Fatal("press missed the first component")
+		}
+		if deactivate {
+			h.SetFocusActive(false)
+		} else {
+			h.Focus(b.ID())
+		}
+		if h.HasPointerCapture() || a.cancellations != 1 {
+			t.Errorf("deactivate=%v: stale capture=%v cancellations=%d", deactivate, h.HasPointerCapture(), a.cancellations)
+		}
+	}
 }

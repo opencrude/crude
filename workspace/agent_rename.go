@@ -78,8 +78,8 @@ func (op *AgentRename) Run(ctx context.Context) error {
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
 			return stale
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO workspace_agent_names(session_id,name) VALUES(?,?)
-			ON CONFLICT(session_id) DO UPDATE SET name=excluded.name`, op.id, op.name); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO workspace_agent_names(session_id,name,chosen) VALUES(?,?,1)
+			ON CONFLICT(session_id) DO UPDATE SET name=excluded.name, chosen=1`, op.id, op.name); err != nil {
 			return err
 		}
 	}

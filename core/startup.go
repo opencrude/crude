@@ -110,7 +110,7 @@ func (c *Connection) startupCall(ctx context.Context, request coreprotocol.Reque
 	}
 	switch request.Method {
 	case coreprotocol.StartupHistoryBrowse, coreprotocol.StartupHistoryFolders:
-		var in coreprotocol.HistoryPageRequest
+		var in coreprotocol.HistoryIndexRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
 			return bad(err)
 		}

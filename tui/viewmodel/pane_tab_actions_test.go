@@ -88,7 +88,7 @@ func TestEmptySplitCloseButton(t *testing.T) {
 			if px < 0 {
 				t.Fatalf("empty split did not paint Close pane:\n%s", strings.Join(painted, "\n"))
 			}
-			for _, action := range []string{"New agent", "Open file", "Restore agent"} {
+			for _, action := range []string{"New chat", "Open file", "Open a chat"} {
 				if !strings.Contains(strings.Join(painted, "\n"), action) {
 					t.Fatalf("empty split lost %q", action)
 				}
@@ -135,8 +135,8 @@ func TestEmptyPaneRestoreAgentStaysInPane(t *testing.T) {
 	body := app.panes.layout.groups[group].body
 	paneJourneyKey(app, 'r', 0)
 	text := paneJourneyText(app, body)
-	if app.LastContextMenu != nil || strings.Contains(text, "This pane is empty") || !strings.Contains(text, "Minimized agents") || !strings.Contains(text, "Juniper") || !strings.Contains(text, "Search agents") {
-		t.Fatalf("expected the Agents list in place, not a popup:\n%s", text)
+	if app.LastContextMenu != nil || strings.Contains(text, "This pane is empty") || !strings.Contains(text, newChatTitle) || !strings.Contains(text, "Search chats") {
+		t.Fatalf("expected the list of chats in place, not a popup:\n%s", text)
 	}
 	if footer := rowText(app, app.height-1); !strings.Contains(footer, "Enter restore") || strings.Contains(footer, "attach file") {
 		t.Fatalf("expected list guidance, got %q", footer)
@@ -144,17 +144,20 @@ func TestEmptyPaneRestoreAgentStaysInPane(t *testing.T) {
 	for _, key := range "none" {
 		paneJourneyKey(app, key, 0)
 	}
-	if text := paneJourneyText(app, body); strings.Contains(text, "Juniper") || !strings.Contains(text, "none") {
+	if text := paneJourneyText(app, body); strings.Contains(text, newChatTitle) || !strings.Contains(text, "none") {
 		t.Fatal(text)
 	}
 	paneJourneyKey(app, tea.KeyEsc, 0)
-	paneJourneyRequireText(t, app, group, "Juniper")
+	paneJourneyRequireText(t, app, group, newChatTitle)
 	paneJourneyKey(app, tea.KeyEsc, 0)
 	paneJourneyRequireText(t, app, group, "This pane is empty")
 	r := app.panes.layout.groups[group].empty.actionRects[2]
 	rowJourneyClick(t, app, body.X+r.X+3, body.Y+r.Y, tea.MouseLeft)
 	app.View()
-	paneJourneyRequireText(t, app, group, "Juniper")
+	paneJourneyRequireText(t, app, group, newChatTitle)
+	for _, key := range "juniper" { // the name of the agent finds its chat
+		paneJourneyKey(app, key, 0)
+	}
 	paneJourneyKey(app, tea.KeyEnter, 0)
 	if tab := app.Win.TabByTitle(app.agentTabTitle("hidden")); tab == nil || app.Win.GroupOf(tab.ID) != group || app.Win.ActiveGroup() != group {
 		t.Fatal("the minimized agent did not open in the receiving pane")
@@ -205,7 +208,7 @@ func TestEmptyPaneRestoreKeepsDestinationDuringResume(t *testing.T) {
 	}
 }
 
-func TestEmptyPaneRestoreBackAndSectionClick(t *testing.T) {
+func TestEmptyPaneRestoreBackClick(t *testing.T) {
 	app := newAgentsViewApp(t, "Review changes")
 	app.AddOrchestrator("keep")
 	agentsPanel(t, app)
@@ -223,10 +226,6 @@ func TestEmptyPaneRestoreBackAndSectionClick(t *testing.T) {
 		x := len([]rune(strings.SplitN(rows[y], label, 2)[0]))
 		rowJourneyClick(t, app, g.body.X+x, g.body.Y+y, tea.MouseLeft)
 		app.View()
-	}
-	click("Previous agents")
-	if strings.Contains(paneJourneyText(app, g.body), "Review changes") || panelRow(agentsPanel(t, app), "Review changes") < 0 {
-		t.Fatal("folding the pane must leave the sidebar open")
 	}
 	click("←")
 	paneJourneyRequireText(t, app, group, "This pane is empty")

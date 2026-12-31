@@ -382,7 +382,7 @@ not keep writing caller-owned result memory after the caller has returned.
   documents and history; Undo never replaces newer saved work.
 
 - **Workspace navigation has one catalog and one switch intent.** Home and the
-  Recent Workspaces rail consume one generation-owned, cancelable catalog read;
+  Workspaces rail consume one generation-owned, cancelable catalog read;
   home unmount does not discard navigation. Durable `last_accessed_at` metadata is
   recorded on successful core attachments (including returns to retained actors),
   never session creation, background work, catalog reads or DB initialization.

@@ -46,8 +46,9 @@ func (ts *TokenSet) stripColors(hue SemanticColor, active, attention bool, weigh
 	tone := ts.Color(hue)
 	bg = ts.Color(ColorFrameBg).Blend(tone, weight)
 	if active {
-		// The open panel has the fill of a selected row, as in the rail.
-		bg = ts.Color(ColorSelection)
+		// The open panel has the strongest quiet fill: the frame is nearer to the
+		// fill of a selected row than the page is.
+		bg = ts.TreeCursorBg()
 		return legible(ts.Color(ColorFg), bg), bg
 	}
 	if !attention {

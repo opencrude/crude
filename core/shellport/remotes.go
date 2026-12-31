@@ -35,6 +35,9 @@ type RemoteConnectionDraft struct {
 	Connection        remoteconn.Connection
 	Pin               string
 	AllowFileFallback bool
+	// NameByAddress is true while nobody chose the name. The connection then
+	// takes the name of the computer when it pairs.
+	NameByAddress bool
 }
 
 // RemotePairing is a pairing that waits for the person to compare emoji.
@@ -71,6 +74,9 @@ type RemoteStatus struct {
 	Notice      string
 	CoreBuildID string
 	CoreVersion string // reported by the attached core, empty when unknown
+	// Name is the name of the connection that a pairing saved, or else what the
+	// computer of the core calls itself.
+	Name string
 	// CoreStartedAt is the attached core process start; zero when unknown.
 	CoreStartedAt time.Time
 }

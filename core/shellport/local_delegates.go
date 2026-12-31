@@ -515,18 +515,6 @@ func (l *local) CatalogExecutionFiles(ctx context.Context, id string, hidden boo
 	return livedoc.CatalogExecutionFiles(ctx, l.ws.Executions, l.ws.RootPath, id, pathbrowse.Request{IncludeHidden: hidden})
 }
 
-func (l *local) HistoryPage(ctx context.Context, q sessionimport.Query) (sessionimport.Page, error) {
-	return l.ws.HistoryPage(ctx, q)
-}
-
-func (l *local) HistoryRead(ctx context.Context, entry sessionimport.Entry) (workspace.HistoryPreview, error) {
-	return l.ws.HistoryRead(ctx, entry)
-}
-
-func (l *local) ImportHistory(request workspace.HistoryImportRequest) *workspace.NewSessionResult {
-	return l.ws.ImportHistory(request)
-}
-
 func (l *local) HistoryBrowse(ctx context.Context, q sessionimport.Query) (sessionimport.IndexPage, error) {
 	return l.ws.HistoryDiscovery().Browse(ctx, q)
 }

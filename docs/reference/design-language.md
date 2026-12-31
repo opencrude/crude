@@ -1,0 +1,88 @@
+# Crude design language
+
+> Status: Current reference. The rules that make every surface of Crude look like
+> one product, and the shared code that owns each rule.
+
+Crude must feel calm. A person looks at it all day, so nothing asks for attention
+that it has not earned. Each rule below has one owner in shared code. A screen
+does not paint its own version; it uses the owner, and a new need changes the
+owner for all screens.
+
+## Shape says what a thing is
+
+| Shape | Meaning | Used for | Owner |
+|---|---|---|---|
+| **Place**: small soft corners | where you are, or where you write | rows of lists, trees and menus, fields, lists of choices | `ui.PaintPlace`, `roundRows` |
+| **Drop**: ends are half circles, as in Crude's logo | press it | buttons, chips, switches, the hover of an icon button | `ui.PaintDrop` |
+| **Panel**: large round corners | a room of the app | sidebar, main area, bottom panel, windows | `ui.WindowFrame`, the shell frame |
+
+- Never draw a row as a drop. A list of drops looks like a list of buttons.
+- Filled rows below each other are one place with four corners.
+- A fill keeps one column from the side of its panel, so a selection lies in the
+  panel and does not touch it.
+- Crude's own font draws the corners of a place. Without that font a place has
+  plain ends. With few colors a drop has brackets.
+
+## Color says that something happened
+
+At rest everything is neutral: text, muted text and gray surfaces.
+
+- **Accent** marks what is open or working. It never decorates.
+- **Blue** is the main answer of a dialog and the ink of a link.
+- **Green, yellow and red** are results and Git states.
+
+A fill has four steps, and each theme gives them one hue. The order never changes:
+
+| Step | Token | Meaning |
+|---|---|---|
+| 0 | `ColorBg`, `ColorPopupBg` | at rest |
+| 1 | `ColorHover` | under the pointer |
+| 2 | `ColorSelection` | open or checked |
+| 3 | `TreeCursorBg` | the keys act on it |
+
+High Contrast keeps strong blue fills. Marked text keeps its own color.
+
+## Space instead of lines
+
+- The first column of a panel is its margin. Icons start on the next one. Labels
+  start `ui.RowIconColumns` after the icon, in every list.
+- One blank row divides two groups. Use a line only where a blank row cannot do it,
+  for example below the tabs.
+- Thin connector lines in a tree show which folder holds a file. They have the
+  quiet border color and never cross an icon or a name.
+
+## Sidebars
+
+Every sidebar has the same order: the search, the rows that start something new, a
+blank row, and the list. It has no title, because the rail names it, and no line.
+
+- A start row (`ui.StartRow`) is a plain row, not a button. Its chevron opens the
+  other ways to start.
+- Files has the folder of the project above its files. When the files scroll, that
+  row shows the path of the folder in view. **New file** and the other commands
+  stand at its end.
+- Rows are short: an icon, a title, and a mark only while something works or waits.
+  Every other detail belongs to the hover card or the details panel.
+
+## Text
+
+- One weight. Bold is only for the open thing and for the title of a window.
+- Facts beside a name are muted.
+- A long title fades out (`ui.WriteTitle`). Without full colors it ends with `…`.
+- The words follow [user language](user-language.md).
+
+## Icons
+
+- One meaning has one icon, and one icon has one meaning. Icons are filled.
+- An agent shows the logo of its model everywhere: in Chats, in tabs, in menus and
+  in the chat header. Without a known logo it shows the robot (`ui.AgentIcon`).
+  In a list its state stands at the end of the row. In a tab a state that a person
+  must see takes the place of the logo, so the tab keeps its width.
+- Chats have a stack of three solid layers (`TokenSet.ChatIcon`): work with AI that you
+  can open again. **New chat** has the plus, as every row that starts something.
+- An icon at rest is muted.
+
+## Motion
+
+Only work moves: the logo of a working agent breathes, and a small arc turns.
+Nothing moves to decorate, and nothing moves while Crude waits for a person.

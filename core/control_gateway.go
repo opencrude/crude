@@ -562,7 +562,8 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 		command.result <- failedControl(in, control.Denied, "history restore owns admission")
 		return true
 	}
-	if a.lifecycle && (in.CommandID == "session.create" || in.CommandID == "session.open") {
+	pin := in.CommandID == coreprotocol.SessionPin
+	if a.lifecycle && (pin || in.CommandID == "session.create" || in.CommandID == "session.open") {
 		command.result <- failedControl(in, control.Unavailable, "session creation owns admission")
 		return true
 	}
@@ -662,7 +663,7 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 		return true
 	}
 	a.inFlight++
-	if lifecycle != nil {
+	if lifecycle != nil || pin {
 		a.lifecycle = true
 	}
 	if in.CommandID == "session.clear" && a.clearingSession {
@@ -706,7 +707,7 @@ func (a *actor) startControlDomainJob(command *actorControlCommand, owner corepr
 			}
 		}()
 		completion := make(chan coreprotocol.Response, 1)
-		a.jobs <- actorJobResult{command: actorCommand{result: completion}, admitted: true, lifecycle: lifecycle != nil, settings: settings, finish: finish, apply: func() coreprotocol.Response {
+		a.jobs <- actorJobResult{command: actorCommand{result: completion}, admitted: true, lifecycle: lifecycle != nil || pin, settings: settings, finish: finish, apply: func() coreprotocol.Response {
 			defer func() {
 				if recovered := recover(); recovered != nil {
 					logger.RecoveredPanic("control publication", recovered)

@@ -182,7 +182,7 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				case "search.project.replace":
 					return m.toggleReplaceInFiles()
 				case actionShowPreviousAgents:
-					m.showPreviousAgents()
+					m.showChats()
 					return m, nil
 				case "memory.browse":
 					return m.toggleMemoryBrowser()
@@ -481,9 +481,9 @@ func (m *App) focusLauncherHostControl() bool {
 }
 
 func (m *App) dispatchTreeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	// In a section body Esc goes back to the section header first.
-	inBody := m.rootHost != nil && activitylist.InBody(m.rootHost.Focused())
-	if msg.Code == tea.KeyEsc && !m.treeFilterBlocksEscPop() && !inBody {
+	// In a page of the sidebar Esc goes back to its list first.
+	inPage := m.rootHost != nil && activitylist.InPage(m.rootHost.Focused())
+	if msg.Code == tea.KeyEsc && !m.treeFilterBlocksEscPop() && !inPage {
 		if m.FocusStack.Top() == FocusTree {
 			m.FocusStack.Pop()
 		}
@@ -508,9 +508,32 @@ func (m *App) dispatchTreeKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
+	if msg.Code == tea.KeyF10 && msg.Mod == tea.ModShift {
+		if focused := m.rootHost.Focused(); focused != activitylist.ListID && focused != shelltree.TreeID && !activitylist.InPage(focused) {
+			anchor, _ := m.screenRectOf(focused)
+			return m, m.openMenuFor(anchor, m.sidebarCommands())
+		}
+	}
 	res := m.rootHost.Handle(msg)
 	cmd := m.handleHostAction(res.Action)
 	return m, tea.Batch(res.Cmd, cmd)
+}
+
+// sidebarCommands are the commands of the open sidebar, not of one row. A
+// right-click on its free part opens them, and so does the menu key on its search
+// or on a start row.
+func (m *App) sidebarCommands() *ui.ContextMenuState {
+	switch m.activity.view {
+	case activityFiles:
+		return m.treeResourceMenu(nil)
+	case activityAgents:
+		return m.agentItemMenu(ui.ListItem{}, false)
+	case activityWorkspaces:
+		return &ui.ContextMenuState{Title: "Recent Workspaces", Sections: []ui.ContextMenuSection{m.workspaceNavigationActions()}}
+	case activityRemotes:
+		return m.remoteItemMenu(ui.ListItem{})
+	}
+	return nil
 }
 
 func (m *App) focusTreeHostControl() bool {
@@ -518,11 +541,11 @@ func (m *App) focusTreeHostControl() bool {
 		return false
 	}
 	if m.activity.view == activityFiles {
-		if m.rootHost.Focused() != shelltree.FilterID {
+		if focused := m.rootHost.Focused(); !m.tree.screen.TakesFocus(focused) {
 			m.rootHost.Focus(shelltree.TreeID)
 		}
 	} else if m.activity.list != nil {
-		if focused := m.rootHost.Focused(); focused != activitylist.FilterID && !activitylist.InBody(focused) &&
+		if focused := m.rootHost.Focused(); !m.activity.list.TakesFocus(focused) && !activitylist.InPage(focused) &&
 			(m.activity.view != activitySettings || focused != settingsScopeSwitchID) {
 			m.rootHost.Focus(activitylist.ListID)
 		}
@@ -1019,13 +1042,13 @@ func (m *App) handleInputEvent(evt any) []tea.Cmd {
 		if agentID := m.activeAgentTabID(); agentID != "" {
 			cmds = append(cmds, m.submitPreparedInput(agentID, provider.InputWithRefs(e.Text, e.ReferenceIDs), e.DraftRevision))
 		} else if m.Feedback != nil {
-			m.Feedback.NotifyError("Message not sent. Open an agent tab first.")
+			m.Feedback.NotifyError("Message not sent. Open a chat first.")
 		}
 	case input.SteeringSubmitEvent:
 		if agentID := m.activeAgentTabID(); agentID != "" {
 			cmds = append(cmds, m.submitSteering(agentID, e.Text, e.ReferenceIDs))
 		} else if m.Feedback != nil {
-			m.Feedback.NotifyError("Note not sent. Open an agent tab first.")
+			m.Feedback.NotifyError("Note not sent. Open a chat first.")
 		}
 	case input.SubmitHeldEvent:
 		m.focusPendingDeck()

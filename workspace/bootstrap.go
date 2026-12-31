@@ -1096,6 +1096,7 @@ func (w *Workspace) enrichSessionMeta(r sessiondb.SessionMeta) sessiondb.Session
 	m.RoundCount, _ = sessiondb.CountAssistantRounds(db)
 	m.HistoryTitle, m.HistorySummary, m.HistoryOutcome = r.HistoryTitle, r.HistorySummary, r.HistoryOutcome
 	m.LastUsedAt = r.LastUsedAt
+	m.NameChosen, m.Pinned = r.NameChosen, r.Pinned
 	// Preserve the model/provider from the registry if the DB is empty.
 	if m.Model == "" {
 		m.Model = r.Model

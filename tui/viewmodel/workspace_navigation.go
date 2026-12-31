@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"crude/workspace/projectstore"
@@ -15,7 +16,6 @@ import (
 )
 
 const (
-	sidebarItemNewWorkspace    = "workspace.new"
 	sidebarItemWorkspacePrefix = "workspace:"
 )
 
@@ -77,8 +77,11 @@ func (m *App) workspaceSidebarItems() []ui.ListItem {
 		rows.nerd == nerd && rows.phone == phone && rows.minute == now.Unix()/60 && rows.root == root && rows.err == m.workspaces.listError && rows.loading == m.workspaces.listLoading {
 		return rows.items
 	}
-	items := make([]ui.ListItem, 1, len(m.workspaces.infos)+2)
-	items[0] = ui.ListItem{ID: sidebarItemNewWorkspace, Icon: ui.NewFolderIcon.ForFont(nerd), Label: "New workspace", Command: true}
+	names := map[string]int{}
+	for _, info := range m.workspaces.infos {
+		names[projectstore.DisplayName(info)]++
+	}
+	items := make([]ui.ListItem, 0, len(m.workspaces.infos)+1)
 	for _, info := range m.workspaces.infos {
 		if info.ProjectDir == "" {
 			continue
@@ -90,28 +93,32 @@ func (m *App) workspaceSidebarItems() []ui.ListItem {
 		}
 		info.Activity = state.counts[info.ID]
 		facts := launcher.WorkspaceItem(info, now, nerd)
-		there, opened := facts.Trailing[0], facts.Trailing[1]
-		if current {
-			opened = "open"
+		used := ""
+		if info.LastAccessed > 0 {
+			used = usedAgo(time.Unix(0, info.LastAccessed), now)
 		}
-		item := ui.ListItem{ID: sidebarItemWorkspacePrefix + info.ProjectDir,
-			Icon: icon.ForFont(nerd), Label: facts.Label, Detail: opened, Subtitle: info.ShortPath(), Active: current,
-			SearchText: info.ProjectDir, Trailing: launcher.WorkspaceBadges(info.Activity, nerd), Tooltip: launcher.WorkspaceTooltip(info.ShortPath(), info.Activity)}
+		if current {
+			used = "Open here"
+		}
+		item := ui.ListItem{ID: sidebarItemWorkspacePrefix + info.ProjectDir, Icon: icon.ForFont(nerd), Label: facts.Label, Prose: true, Active: current,
+			SearchText: info.ProjectDir, Trailing: launcher.WorkspaceBadges(info.Activity, nerd),
+			Tooltip: chatTooltip(info.ShortPath(), append(launcher.WorkspaceFacts(info.Activity), used)...)}
+		if names[facts.Label] > 1 {
+			item.LabelSuffix = lastPathName(info.ProjectDir[:max(0, strings.LastIndexAny(info.ProjectDir, `/\\`))]) // the same name twice
+		}
 		if phone {
 			// A finger has no tooltip: words say what the badges mean.
 			// What works there says more than the end of its path, which the
 			// menu of the row copies.
 			item.Trailing = ui.RowBadges{}
-			if item.Subtitle = facts.Detail; there != "" {
-				item.Subtitle, item.Prose = there, true
+			if item.Subtitle, item.Prose = facts.Detail, false; facts.Trailing[0] != "" {
+				item.Subtitle, item.Prose = facts.Trailing[0], true
 			}
 		}
 		items = append(items, item)
 	}
 	if m.workspaces.listError != "" {
 		items = append(items, ui.ListItem{ID: "workspace.error", Label: "Could not refresh. " + m.workspaces.listError, Disabled: true})
-	} else if !m.workspaces.listLoading && len(items) == 1 {
-		items = append(items, ui.ListItem{ID: "workspace.empty", Label: "No recent workspaces", Disabled: true})
 	}
 	state.rows = workspaceRowsCache{first: first, size: len(m.workspaces.infos), root: root, err: m.workspaces.listError,
 		loading: m.workspaces.listLoading, nerd: nerd, phone: phone, minute: now.Unix() / 60, items: items}
@@ -134,12 +141,12 @@ func (m *App) workspaceNavigationActions() ui.ContextMenuSection {
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
 	valid := func() bool { return m.ws == owner && generation == m.workspaces.switchGen.Load() }
 	return ui.ContextMenuSection{SectionLabel: "Workspaces", Items: []ui.ContextMenuItem{
-		{Label: "New workspace", Action: func() {
+		{Label: "New workspace", Mark: m.menuMark(ui.AddIcon), Action: func() {
 			if valid() {
 				m.openFolderPicker()
 			}
 		}},
-		{Label: "Refresh recent workspaces", Action: func() {
+		{Label: "Refresh recent workspaces", Mark: m.menuMark(ui.RefreshIcon), Action: func() {
 			if valid() {
 				m.refreshLauncherAsync(m.ws.RootPath())
 			}
@@ -233,12 +240,10 @@ func (m *App) fitWorkspaceSwitcher() {
 }
 
 func (m *App) buildWorkspaceSidebarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
-	menu := &ui.ContextMenuState{Title: "Recent Workspaces"}
 	if item, hit := m.activityItemAtMouse(mouse); hit {
 		return m.sidebarItemMenu(item)
 	}
-	menu.Sections = append(menu.Sections, m.workspaceNavigationActions())
-	return menu
+	return m.sidebarCommands()
 }
 
 func (m *App) resetWorkspaceNavigation() {

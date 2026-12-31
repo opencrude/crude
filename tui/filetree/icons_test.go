@@ -67,7 +67,7 @@ func TestTreePaintsSupplementaryPlanePowerShellIcon(t *testing.T) {
 	icons := NewIconResolver()
 	icons.UseNerdFont = true
 	buf := surface.NewCellBuffer(40, 1)
-	painter := NewTreeRowPainter(model, icons, PaintConfig{IndentWidth: 2, ShowIcons: true})
+	painter := NewTreeRowPainter(model, icons, PaintConfig{ShowIcons: true})
 	painter(buf, 0, 0, 0, 40, ui.TreeItem{ID: path, Label: node.Name, Depth: node.Depth, Payload: node}, ui.TreeRowState{}, ui.NewTokenSet(theme.DefaultDark()))
 	for x := 0; x < buf.Width(); x++ {
 		if buf.Get(x, 0).Char == '\U000f0a0a' {

@@ -31,8 +31,8 @@ right-click on both folders and files. Searching for `agent` must show
 `agent/`. Check ranked branches in Files and the startup and attached
 pickers: only ancestor context may repeat. Verify entry to the first hit,
 return to the query, right-click and **×** while a search is pending.
-Test both cases with and without **Aa**. Check **New Agent** above both
-collapsed sections.
+Test both cases with and without **Aa**. Check **New chat** below search,
+including while a chat is working.
 It also replays the shell's frame-state seeds against a full reference paint.
 It runs `go test -mod=readonly ./...` inside `third_party/glamour`. The root
 build alone cannot detect a stale module file there. Renderer tests use the
@@ -305,7 +305,7 @@ at an isolated home whose `.pki/nssdb` contains one test server identity
 (CN `Test host`, IP SAN `127.0.0.1`, no database password). It signs a real
 TLS handshake. Do not use a personal store for this test.
 
-### Agents view: current and previous agents
+### Chats: working and saved conversations
 
 For empty splits, run `TestEmptyPaneRestoreAgentStaysInPane` and
 `TestEmptyPaneIllustrationOnlyUsesNativeGraphics`, then use the compiled
@@ -316,25 +316,23 @@ press R, filter, press Esc twice, then F9 to
 exit. Compare a tall Kitty window with a short, text-only terminal. The
 illustration must not move any row. The filter replaces the pane actions.
 
-`tui/viewmodel/agent_sections_test.go` drives the Agents accordion through the
-real App: sections and rows as painted, the one automatic close of Previous
-agents when a user agent starts work, saved names alongside titles, nested
-children folded by default, typo-tolerant search across both sections, saved
-outcomes and hover details, and opening
-a saved agent by Ctrl+Alt+S and Enter, by double click and by its menu.
+`tui/viewmodel/agent_sections_test.go` drives **Chats** through the real
+App. Check the titles, date headings, child folds, typo-tolerant search and
+hover details. A working chat moves to **Now** without hiding saved chats.
+Use Ctrl+Alt+S and Enter, a click and the row menu to reopen saved chats.
 `TestPreviousAgentsUseRecencyAfterCoreRestart` sends a prompt to the older
 agent, stops the core, and checks both saved-session lists on a new core. It
 then opens the other agent without sending a prompt and verifies that the next
 cold start keeps that agent first without starting another provider turn.
-`TestAgentsAccordionNativeCapture` shows the same workspace with saved agents
+`TestAgentsAccordionNativeCapture` shows the same workspace with saved chats
 in a dedicated window: compile `./tui/viewmodel` with `go test -c`, set
 `CRUDE_AGENTS_CAPTURE` to a result file, and pass the binary with
 `-test.run ^TestAgentsAccordionNativeCapture$` to the visual capture workflow
 at 160×40 and 80×24. Escape closes the disposable fixture's trust prompt; F5
 starts a run on a user agent, as a sent prompt does; F6 opens the header
-workspace switcher on a long recent catalog; F7 opens **Workspace → Agents**.
+workspace switcher on a long recent catalog; F7 opens **Workspace → Chats**.
 Mira was created first and used last; she appears first in both lists.
-F9 quits and writes `PASS` when the run closed Previous agents.
+F9 quits and writes `PASS` after the run starts.
 `TestHeaderWorkspaceSwitcherSearchAndScroll` checks that the menu leaves the
 shell footer visible and keeps its commands below the Recent list. It also
 checks wheel and thumb drag, full-path matching with a typo and extra spaces,
@@ -1113,7 +1111,7 @@ first observe the grid, then capture again with `drag:` from the reported
 `from` cell (**Paragraph 39**) to the `to` cell (the end of **selectable
 tokens**): the fixture appends text during the native held motion. In both modes press
 Ctrl+C after release. Releasing alone must not write the clipboard. The fixture
-checks the thought text between the endpoints, with its blank line and no rail. In agents mode, open **Workspace → Agents** and scroll to **Previous agents**. In details mode, check the last agent’s activity. F9 exits; require
+checks the thought text between the endpoints, with its blank line and no rail. In agents mode, open **Workspace → Chats** and scroll to the saved chats. In details mode, check the last agent’s activity. F9 exits; require
 `failures=[]` and clean exit independently of the screenshots. These local
 fixtures use no hosted model and do not open synthetic attachments.
 
@@ -1185,7 +1183,7 @@ longer fits.
 Workspace panel with fixed cost and storage reports and a real Local History
 store. Precompile the viewmodel test binary and capture it at 160x45 and 90x28,
 one capture at a time. F2 opens Overview in a window; F8 shows the next page
-(Agents, then Board); F3 shows Local History with the agent turn selected; F6
+(Chats, then Board); F3 shows Local History with the agent turn selected; F6
 opens its Restore preview, and Escape closes it; F4 shows Storage; F5 opens the
 Remove temporary files confirmation, and Escape closes it; F7 docks the
 window; F9 exits. Check that the tab strip, the cost
@@ -1208,7 +1206,7 @@ before you use it: its open recovery incident makes the open take the
 recovery path. The journey opens each session, idles, pages through the whole
 transcript, scrolls with the wheel, resizes, runs chat find, shows every
 Workspace panel page, switches between the sessions, and watches the
-Agents selection while updates arrive. Commands run off
+Chats selection while updates arrive. Commands run off
 the test goroutine as Bubble Tea runs them; only Update and View are timed.
 It prints each scenario's frame count, p95, frames over 16 ms and the worst
 message, fails when one frame exceeds `CRUDE_TEST_FRAME_BUDGET` (default

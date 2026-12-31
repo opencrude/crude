@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"fmt"
 	"path/filepath"
 
 	"crude/tui/cell"
@@ -82,26 +83,34 @@ func (m *App) tabIcon(tab window.Tab) (string, cell.Color) {
 func (m *App) treeDragGhost(state shelltree.TreeDrop) ui.DragGhost {
 	icon := m.tree.screen.DragIcon()
 	ghost := ui.DragGhost{
-		Icon: icon.Icon, IconColor: rendering.ThemeColorToCell(icon.Color),
+		Inline: true, Icon: icon.Icon, IconColor: rendering.ThemeColorToCell(icon.Color),
 		Label: filepath.Base(state.Source), X: state.X, Y: state.Y,
 	}
+	if len(state.Entries) > 1 {
+		ghost.Label = fmt.Sprintf("%d files", len(state.Entries))
+		if len(state.Files) < len(state.Entries) {
+			ghost.Label = fmt.Sprintf("%d items", len(state.Entries)) // a folder is among them
+		}
+		ghost.Icon = ""
+	}
+	files := state.Files
 	switch {
-	case !state.IsDir && !state.InTree && m.windowDropAt(state.X, state.Y):
-		ghost.Intent = m.windowIntent(0, state.Source)
+	case len(files) > 0 && !state.InTree && m.windowDropAt(state.X, state.Y):
+		ghost.Intent = m.windowIntent(0, files[0])
 	case state.InTree && state.TargetDir != "":
-		folder := filepath.Base(state.TargetDir)
+		folder := m.treeRel(state.TargetDir)
 		if state.TargetDir == m.Tree.Model.RootPath() {
 			folder = "the workspace root"
 		}
 		ghost.Intent = "Move to " + folder
 	case state.InTree:
-		ghost.Intent, ghost.Blocked = "Drop on another folder", true
-	case state.IsDir:
-		ghost.Intent, ghost.Blocked = "Drop on a folder to move", true
+		ghost.Blocked = true
+	case len(files) == 0:
+		ghost.Blocked = true
 	default:
 		d := m.panes.treeFileDrop(state.Source)
 		if d == nil {
-			ghost.Intent, ghost.Blocked = "Drop on a pane to open", true
+			ghost.Blocked = true
 			break
 		}
 		ghost.Intent = fileDropIntents[d.edge]
@@ -128,7 +137,7 @@ func (p *panesFeature) treeFileDrop(path string) *paneDrop {
 func (m *App) trackTreeDrag(state shelltree.TreeDrop) {
 	p := m.ensureMainPanes()
 	p.drop = nil
-	if !state.InTree && !state.IsDir {
+	if !state.InTree && len(state.Files) > 0 {
 		if m.windowDropAt(state.X, state.Y) {
 			p.drop = &paneDrop{path: state.Source}
 		} else {

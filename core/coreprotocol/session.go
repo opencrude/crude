@@ -60,6 +60,9 @@ type Welcome struct {
 	CoreBuildID string `json:"core_build_id"`
 	// CoreVersion is the core binary's own version label, for display only.
 	CoreVersion string `json:"core_version"`
+	// ComputerName is what the computer of the core calls itself. A shell
+	// names a new connection after it.
+	ComputerName string `json:"computer_name,omitempty"`
 	// CoreStartedAt is when this core process started serving. Shells show
 	// it as core uptime; a resume always reaches the same process.
 	CoreStartedAt time.Time `json:"core_started_at"`

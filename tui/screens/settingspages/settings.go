@@ -3171,7 +3171,7 @@ func (m *Model) collectEditor(cfg *setting.Editor) {
 
 func (m *Model) collectUI(cfg *setting.UI) {
 	*cfg = m.layerBase.UI
-	cfg.SidebarWidth = parseOpt(m.value(catAppearance, "sidebar-width"), 30)
+	cfg.SidebarWidth = parseOpt(m.value(catAppearance, "sidebar-width"), 34)
 	m.collectFileTree(cfg)
 	cfg.SettingsWindow = m.appearanceChoice("settings-window", cfg.SettingsWindow, cfg.SettingsWindow != nil && *cfg.SettingsWindow)
 	cfg.ContextHelp = defaultString(m.value(catAppearance, "context-help"), "compact")

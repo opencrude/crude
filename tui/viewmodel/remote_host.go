@@ -102,7 +102,7 @@ func (m *App) syncRemoteHost(now time.Time) {
 	if !h.local {
 		return
 	}
-	open := m.activity.view == activityRemotes && s.open == remoteSectionPair && m.sidebarContentVisible()
+	open := s.open == remotePagePair && (s.guide != nil || m.activity.view == activityRemotes && m.sidebarContentVisible())
 	if open {
 		h.closeAt = time.Time{}
 		if !h.active && !h.busy {
@@ -122,7 +122,7 @@ func (m *App) syncRemoteHost(now time.Time) {
 	}
 	h.active = false
 	h.closeAt = time.Time{}
-	if s.open == remoteSectionPair {
+	if s.open == remotePagePair {
 		s.open = ""
 	}
 	if h.view.Pairing.Open || h.failed {
@@ -134,11 +134,19 @@ func (m *App) publishRemoteHost() {
 	h := &m.remotes.host
 	newRequest := h.body.SetState(remotesscreen.PairState{Local: h.local, Loaded: h.loaded, Busy: h.busy, Notice: h.notice, Failed: h.failed, View: h.view}, time.Now())
 	if m.rootHost != nil {
-		m.rootHost.MarkLayout()
-		m.rootHost.MarkComponentPaint(h.body.ID())
+		host := m.rootHost
+		if guide := m.remotes.guide; guide != nil {
+			host = guide.frame.Host()
+		}
+		host.MarkLayout()
 		// An incoming question does not start on They match.
-		if newRequest && h.active && h.closeAt.IsZero() && strings.HasPrefix(string(m.rootHost.Focused()), string(h.body.ID())+"/") {
+		if newRequest && h.active && h.closeAt.IsZero() && strings.HasPrefix(string(host.Focused()), string(h.body.ID())+"/") {
 			m.remotes.focus = h.body.EnterFocus(false)
+		}
+		if m.remotes.guide != nil {
+			m.markRemoteGuide()
+		} else {
+			host.MarkComponentPaint(h.body.ID())
 		}
 	}
 }
@@ -286,7 +294,7 @@ func (m *App) applyRemoteHostWatch(r remoteHostWatchMsg) tea.Cmd {
 // handleRemoteHostAction runs one decision of the Pair a device section.
 func (m *App) handleRemoteHostAction(msg remotesscreen.PairMsg) tea.Cmd {
 	h := &m.remotes.host
-	if h.busy || !h.active || m.remotes.open != remoteSectionPair || !h.closeAt.IsZero() {
+	if h.busy || !h.active || m.remotes.open != remotePagePair || !h.closeAt.IsZero() {
 		return nil
 	}
 	v := h.view
@@ -306,7 +314,7 @@ func (m *App) handleRemoteHostAction(msg remotesscreen.PairMsg) tea.Cmd {
 		return m.beginRemoteHost("pair", "")
 	case remotesscreen.ActionHostDone:
 		h.body.Clear()
-		m.toggleRemoteSection(remoteSectionPair)
+		m.closeRemotePage()
 	case remotesscreen.ActionHostPair:
 		if h.loaded && !v.Pairing.Open {
 			return m.beginRemoteHost("pair", "")
@@ -369,14 +377,18 @@ func (m *App) allowRemoteAccess() tea.Cmd {
 // tickRemoteHost advances the pairing countdown on the shell's clock.
 func (m *App) tickRemoteHost(now time.Time) {
 	s := m.remotes
-	if s == nil || s.stopped || s.host.body == nil || !s.host.active && s.open != remoteSectionPair {
+	if s == nil || s.stopped || s.host.body == nil || !s.host.active && s.open != remotePagePair {
 		return
 	}
 	m.syncRemoteHost(now)
-	if m.activity.view != activityRemotes || s.open != remoteSectionPair {
+	if s.open != remotePagePair || s.guide == nil && m.activity.view != activityRemotes {
 		return
 	}
 	if s.host.body.Tick(now) && m.rootHost != nil {
-		m.rootHost.MarkComponentPaint(s.host.body.ID())
+		if s.guide != nil {
+			m.markRemoteGuide()
+		} else {
+			m.rootHost.MarkComponentPaint(s.host.body.ID())
+		}
 	}
 }

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"crude/tui/ui"
+	tea "charm.land/bubbletea/v2"
 	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 )
@@ -129,11 +129,14 @@ func TestNewAgentWhileEditing_SidebarButton(t *testing.T) {
 	defer ws.Close()
 
 	paths := openEditorTabs(t, app, "main.go")
-	runAppCommand(t, app, app.handleSidebarActivate(ui.ListItem{
-		ID:      sidebarItemNewAgent,
-		Label:   "New Agent",
-		Command: true,
-	}))
+	app.setActivity(activityAgents, true)
+	app.paintShellFrame()
+	r, ok := app.rootHost.ScreenRect(app.activity.list.StartID(0))
+	if !ok || r.Empty() {
+		t.Fatal("New chat is not mounted")
+	}
+	_, cmd := app.Update(tea.MouseClickMsg{X: r.X + 2, Y: r.Y, Button: tea.MouseLeft})
+	runAppCommand(t, app, cmd)
 	id := app.AgentView.ActiveID()
 	if id == "" {
 		t.Fatal("Agents panel New Agent must start a session")

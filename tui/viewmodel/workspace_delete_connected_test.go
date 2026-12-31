@@ -65,7 +65,7 @@ func TestConnectedWorkspaceDeleteRetiresUnusedActorAndUndo(t *testing.T) {
 	if !ok {
 		t.Fatal("workspace sidebar is not mounted")
 	}
-	app.Update(tea.MouseClickMsg{X: list.X + 2, Y: list.Y + 1, Button: tea.MouseRight})
+	app.Update(tea.MouseClickMsg{X: list.X + 2, Y: list.Y, Button: tea.MouseRight})
 	if app.LastContextMenu == nil || !strings.Contains(app.View().RenderContent(), "Delete workspace") {
 		t.Fatal("right-click did not paint the shared resource Delete action")
 	}

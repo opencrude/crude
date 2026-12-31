@@ -222,7 +222,7 @@ Not set. An account that no longer exists is **Removed account**, never an ID.
 ## Optional sections
 
 Use one **Advanced** heading per form. Start it folded. Its `ui.SectionFieldState`
-uses the same `DisclosureRow` as the Agents sidebar: trailing chevron, bold
+uses `DisclosureRow`: trailing chevron, bold
 title, rule and field count. Use ink, not background fill, for focus and hover.
 Keep it on one line even when labels stack. Click or tap anywhere on the row,
 press Enter or Space to toggle, or use Right to open and Left to close.

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -258,7 +259,8 @@ func (t *TextField) visiblePrompt() string {
 	if t.atEnd() {
 		return " " + cross
 	}
-	return cross
+	// The text keeps its column when the cross takes the place of the icon.
+	return cross + strings.Repeat(" ", max(0, rendering.VisibleWidth(t.prompt)-rendering.VisibleWidth(cross)))
 }
 
 // clearIcon empties a query in a phone's search bar. Its disc tells it from

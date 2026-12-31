@@ -43,7 +43,7 @@ func (s *Screen) FolderMenu(host *ui.Host, x, y int, dispatch func(tea.Cmd), cop
 	}
 	row := y - rect.Y
 	target := func() string {
-		if node := s.tree.nodeAt(row); node != nil {
+		if node := s.model.VisibleNodeAt(s.tree.tree.RowAt(row)); node != nil {
 			if node.IsDir {
 				return node.Path
 			}

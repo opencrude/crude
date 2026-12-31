@@ -184,7 +184,7 @@ func ApplyAppDefaults(s *App) {
 		s.LSP = NormalizeLSP(s.LSP)
 	}
 	if s.UI.SidebarWidth == 0 {
-		s.UI.SidebarWidth = 30
+		s.UI.SidebarWidth = 34
 	}
 	if s.UI.ContextHelp == "" {
 		s.UI.ContextHelp = "compact"

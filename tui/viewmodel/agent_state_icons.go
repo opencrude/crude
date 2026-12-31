@@ -54,6 +54,9 @@ var (
 	agentBackgroundTone = ui.ColorAccent
 )
 
+// stateFailed is the word of a run that ended with an error.
+const stateFailed = "failed"
+
 // stateOfAgentPhase maps one live phase.
 func stateOfAgentPhase(status statuscenter.AgentStatusSnapshot) agentState {
 	switch status.Phase {
@@ -64,7 +67,7 @@ func stateOfAgentPhase(status statuscenter.AgentStatusSnapshot) agentState {
 	case statuscenter.AgentNeedsAttention:
 		return agentState{icon: agentAttentionIcon, tone: agentNeedsYouTone, word: "needs you", rank: agentRankNeedsYou}
 	case statuscenter.AgentFailed:
-		return agentState{icon: ui.ErrorIcon, tone: agentProblemTone, word: "failed", rank: agentRankProblem}
+		return agentState{icon: ui.ErrorIcon, tone: agentProblemTone, word: stateFailed, rank: agentRankProblem}
 	case statuscenter.AgentRetrying:
 		return agentState{icon: agentRetryIcon, tone: agentNeedsYouTone, word: "retrying", rank: agentRankProblem}
 	case statuscenter.AgentRecovering:
@@ -111,16 +114,15 @@ func (m *App) liveAgentState(node *agentstate.Node) agentState {
 	return stateOfAgentPhase(status)
 }
 
-// tabStatus shows the same state in an agent tab. A working agent breathes
-// with its own head instead of the play icon; an idle one shows its head
-// quietly, never a dash.
-func (s agentState) tabStatus() ui.TabStatus {
-	head := ui.AgentIcon.Nerd
+// tabStatus shows the same state in a chat tab. The icon of its model breathes
+// while the agent works. A state that a person must see takes the place of the
+// icon, so the tab keeps its width and the tabs beside it do not move.
+func (s agentState) tabStatus(icon string) ui.TabStatus {
 	switch {
 	case s.working:
-		return ui.TabStatus{NerdIcon: head, Color: agentProgressTone, Pulse: true}
+		return ui.TabStatus{NerdIcon: firstNonempty(icon, ui.AgentIcon.Nerd), Color: agentProgressTone, Pulse: true}
 	case s.idle:
-		return ui.TabStatus{NerdIcon: head, Color: agentQuietTone}
+		return ui.TabStatus{NerdIcon: firstNonempty(icon, ui.AgentIcon.Nerd), Color: agentQuietTone}
 	}
 	return ui.TabStatus{NerdIcon: s.icon.Nerd, Color: s.tone}
 }

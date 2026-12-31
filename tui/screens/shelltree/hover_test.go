@@ -35,9 +35,9 @@ func TestHoverPaintUsesModelHoverIndex(t *testing.T) {
 	if len(nodes) < 3 {
 		t.Fatalf("need >=3 visible nodes, got %d", len(nodes))
 	}
-	host.Handle(tea.MouseMotionMsg{X: 2, Y: 2})
+	host.Handle(tea.MouseMotionMsg{X: 2, Y: 3})
 
-	if model.Hover.Index < 0 {
+	if model.Hover.Index != 1 {
 		t.Fatal("model hover index should be set after motion")
 	}
 	if screen.TreeControl() == nil {
@@ -53,8 +53,8 @@ func TestHoverPaintUsesModelHoverIndex(t *testing.T) {
 		t.Fatalf("hover must not add menu dots:\n%s", text)
 	}
 	hoverBG := ui.NewTokenSet(th).TreeHoverBg()
-	if !buf.Get(34, 2).BG.Equal(hoverBG) {
-		t.Fatalf("hover ends before the divider: %s", bufferPlain(buf))
+	if !buf.Get(33, 3).BG.Equal(hoverBG) || buf.Get(34, 3).BG.Equal(hoverBG) || buf.Get(0, 3).BG.Equal(hoverBG) {
+		t.Fatalf("hover must stop one column before the divider: %s", bufferPlain(buf))
 	}
 	found := false
 	for y := 0; y < buf.Height(); y++ {

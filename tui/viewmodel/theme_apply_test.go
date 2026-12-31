@@ -123,7 +123,7 @@ func TestTreeSettingsReachMountedRenderer(t *testing.T) {
 	paneJourneySize(app, 160, 40)
 	app.Tree.Visible = true
 	root := app.Tree.Model.Root
-	root.GitStatus = filetree.GitModified
+	app.Tree.Model.NodeByPath(filepath.Join(root.Path, "main.go")).GitStatus = filetree.GitModified
 	app.Tree.Model.SetDiagnostics(filepath.Join(root.Path, "main.go"), 9, 0, 0)
 	assertTree := func(icons, git, problems, hidden bool) {
 		t.Helper()
@@ -138,8 +138,16 @@ func TestTreeSettingsReachMountedRenderer(t *testing.T) {
 		}
 		bounds.H = 1
 		text := paneJourneyText(app, bounds)
-		if tree.ShowGitStatus != git || strings.Contains(text, " M") || (strings.Contains(text, "9E") || strings.Contains(text, "9\uf00d")) != problems {
-			t.Fatalf("file-tree search row %q does not match Git status=%t and Problems=%t", text, git, problems)
+		if strings.Contains(text, " M") || strings.Contains(text, "9E") || strings.Contains(text, "9\uf00d") {
+			t.Fatalf("decorations moved into search: %q", text)
+		}
+		rows, ok := app.rootHost.ScreenRect(shelltree.TreeID)
+		if !ok {
+			t.Fatal("tree rows not mounted")
+		}
+		text = paneJourneyText(app, rows)
+		if tree.ShowGitStatus != git || tree.ShowDiagnostics != problems || strings.Contains(text, " M") != git || (strings.Contains(text, "9E") || strings.Contains(text, "9\uf00d")) != problems {
+			t.Fatalf("file rows %q do not match Git status=%t and Problems=%t", text, git, problems)
 		}
 	}
 	assertTree(true, true, true, true)
@@ -191,7 +199,7 @@ func TestApplyThemePreset_PreservesExplicitNerdFontPreference(t *testing.T) {
 
 	_ = app.View()
 	for _, button := range []struct{ id, icon string }{
-		{activitybar.ViewAgents.ID(), activitybar.ViewAgents.Icon(true)},
+		{activitybar.ViewAgents.ID(), activitybar.ViewAgents.Icon(app.rootHost.Tokens())},
 		{"settings", activitybar.SettingsIcon(true)},
 	} {
 		bounds, ok := app.rootHost.ScreenRect(ui.NewID(activitybar.ScreenID, button.id))

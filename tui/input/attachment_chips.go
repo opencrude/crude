@@ -94,7 +94,7 @@ func (m Model) paintPills(buf *surface.CellBuffer, ox, oy, width int) {
 		if m.phone {
 			ui.PaintRoundedRect(buf, 0, 0, pill, fill, behind)
 		} else {
-			ui.PaintChipFill(buf, pill, fill, behind)
+			ui.PaintDrop(buf, pill, fill, behind, m.tokens)
 		}
 		text := rendering.TruncateVisual(chip.Label, max(0, chip.Body.W-2), "…")
 		buf.WriteString(pill.X+1, pill.Y, text, m.tokens.Color(ui.ColorFg), fill, 0)

@@ -84,12 +84,12 @@ func TestFilePickerDirectoryNavigationAndDoubleClick(t *testing.T) {
 	if !host.Focus(ListID) {
 		t.Fatal("could not focus tree")
 	}
-	first := host.Handle(tea.MouseClickMsg{X: 2, Y: 3, Button: tea.MouseLeft})
+	first := clickPickerRow(host, tea.MouseClickMsg{X: 2, Y: 3, Button: tea.MouseLeft})
 	load := commandMessage[LoadMsg](t, first)
 	if load.Path != pickerPath("src") {
 		t.Fatalf("first click load=%#v", load)
 	}
-	second := host.Handle(tea.MouseClickMsg{X: 2, Y: 3, Button: tea.MouseLeft})
+	second := clickPickerRow(host, tea.MouseClickMsg{X: 2, Y: 3, Button: tea.MouseLeft})
 	navigate := commandMessage[NavigateMsg](t, second)
 	if navigate.Path != pickerPath("src") {
 		t.Fatalf("double-click navigate=%#v", navigate)
@@ -414,7 +414,7 @@ func TestFolderPickerOnAPhoneDrillsDownWithTouchRows(t *testing.T) {
 		t.Fatal("the list has no folder to tap")
 	}
 	// Any line of the touch row goes into the folder.
-	result := host.Handle(tea.MouseClickMsg{X: list.X + 4, Y: list.Y + ui.PhoneTargetRows - 1, Button: tea.MouseLeft})
+	result := clickPickerRow(host, tea.MouseClickMsg{X: list.X + 4, Y: list.Y + ui.PhoneTargetRows - 1, Button: tea.MouseLeft})
 	if nav := commandMessage[NavigateMsg](t, result); nav.Path != first.Path {
 		t.Fatalf("the tap went to %q, want %q", nav.Path, first.Path)
 	}

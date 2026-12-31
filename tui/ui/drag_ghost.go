@@ -12,6 +12,7 @@ import (
 // (file tree rows, tabs) describes itself with one DragGhost so all drags look
 // and read the same.
 type DragGhost struct {
+	Inline    bool // one row for files; no shadow or edge
 	Icon      string
 	IconColor cell.Color
 	Label     string
@@ -28,8 +29,9 @@ type DragGhost struct {
 func (g DragGhost) Active() bool { return g.Label != "" }
 
 const (
-	dragGhostMaxWidth = 36
-	dragGhostShadow   = 0.5
+	dragGhostMaxWidth    = 36
+	dragGhostInlineWidth = 64
+	dragGhostShadow      = 0.5
 )
 
 // Rect is the ghost card in screen cells, excluding its shadow. The card sits
@@ -41,9 +43,16 @@ func (g DragGhost) Rect(screenW, screenH int) Rect {
 		label = g.Icon + " " + label
 	}
 	w := min(dragGhostMaxWidth, max(rendering.VisibleWidth(label), rendering.VisibleWidth(g.Intent))+4)
+	if g.Inline {
+		w = rendering.VisibleWidth(label) + 4
+		if g.Intent != "" {
+			w += 2 + rendering.VisibleWidth(g.Intent)
+		}
+		w = min(dragGhostInlineWidth, w)
+	}
 	w = min(w, max(1, screenW-1))
 	h := 2
-	if g.Intent == "" {
+	if g.Inline || g.Intent == "" {
 		h = 1
 	}
 	x, y := g.X+2, g.Y+1
@@ -65,6 +74,33 @@ func PaintDragGhost(buf *surface.CellBuffer, g DragGhost, tokens *TokenSet) {
 	}
 	r := g.Rect(buf.Width(), buf.Height())
 	if r.Empty() {
+		return
+	}
+	if g.Inline {
+		bg := tokens.Color(ColorPopupBg)
+		fg := tokens.Color(ColorFg)
+		PaintDrop(buf, r, bg, buf.Get(r.X, r.Y).BG, tokens)
+		x, end := r.X+2, r.X+r.W-2
+		if g.Icon != "" && x+rendering.VisibleWidth(g.Icon)+1 < end {
+			ink := g.IconColor
+			if ink.IsDefault() {
+				ink = fg
+			}
+			x = buf.WriteString(x, r.Y, g.Icon, ink, bg, 0) + 1
+		}
+		if end <= x {
+			return
+		}
+		nameRoom := end - x
+		if g.Intent != "" {
+			// What a release does comes first, and the name gives way. A long
+			// folder leaves the name a third of the row.
+			nameRoom -= min(2+rendering.VisibleWidth(g.Intent), nameRoom*2/3)
+		}
+		x = buf.WriteString(x, r.Y, rendering.TruncateMiddleVisual(g.Label, nameRoom, "…"), fg, bg, cell.AttrBold)
+		if g.Intent != "" && x+2 < end {
+			buf.WriteString(x+2, r.Y, rendering.TruncateMiddleVisual(g.Intent, end-x-2, "…"), tokens.Color(ColorMuted), bg, 0)
+		}
 		return
 	}
 	shadow := tokens.Color(ColorShadow)

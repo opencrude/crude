@@ -98,7 +98,7 @@ func remoteProbe(ctx context.Context, dial remote.Dialer) (shellport.RemoteStatu
 	}
 	carrier, rtt := client.Carrier()
 	err = client.Close()
-	return shellport.RemoteStatus{State: "connected", Carrier: string(carrier), RTT: rtt}, err
+	return shellport.RemoteStatus{State: "connected", Carrier: string(carrier), RTT: rtt, Name: client.ComputerName()}, err
 }
 
 // identity reads the device identity of a connection. A secret that is not
@@ -207,7 +207,7 @@ func (m *remoteBackendManager) Pair(ctx context.Context, draft shellport.RemoteC
 		return nil, usertext.InputError("Crude could not save the device identity. Nothing was sent to the host.")
 	}
 	pairCtx, cancel := context.WithTimeout(context.Background(), remotePairingTime)
-	p := &remotePairing{manager: m, connection: c, identity: identity, notice: notice, secrets: secrets, cancel: cancel,
+	p := &remotePairing{manager: m, connection: c, nameByAddress: draft.NameByAddress, identity: identity, notice: notice, secrets: secrets, cancel: cancel,
 		sas: make(chan remotelink.Comparison, 1), answer: make(chan bool, 1), done: make(chan remotePairResult, 1)}
 	go p.run(pairCtx, draft.Pin)
 	select {
@@ -239,16 +239,18 @@ const (
 type remotePairing struct {
 	manager    *remoteBackendManager
 	connection remoteconn.Connection
-	identity   *remotelink.Identity
-	secrets    *remoteconn.Secrets
-	notice     string
-	comparison remotelink.Comparison
-	cancel     context.CancelFunc
-	sas        chan remotelink.Comparison
-	answer     chan bool
-	done       chan remotePairResult
-	mu         sync.Mutex
-	state      int
+	// nameByAddress lets the computer name its connection.
+	nameByAddress bool
+	identity      *remotelink.Identity
+	secrets       *remoteconn.Secrets
+	notice        string
+	comparison    remotelink.Comparison
+	cancel        context.CancelFunc
+	sas           chan remotelink.Comparison
+	answer        chan bool
+	done          chan remotePairResult
+	mu            sync.Mutex
+	state         int
 }
 
 func (p *remotePairing) String() string   { return "[remote pairing redacted]" }
@@ -352,9 +354,19 @@ func (p *remotePairing) Finish(ctx context.Context, match bool) (status shellpor
 	if err != nil {
 		return status, usertext.InputError("The host admitted this computer, but the test connection failed. Remove the device on the host and pair again.")
 	}
+	if p.nameByAddress {
+		if snapshot, err := p.manager.store.Snapshot(ctx); err == nil {
+			named := c
+			named.Name = remoteconn.UniqueName(snapshot.Connections, status.Name)
+			if named.Validate() == nil {
+				c = named
+			}
+		}
+	}
 	if err = p.manager.store.Save(ctx, c); err != nil {
 		return status, fmt.Errorf("the connection was not saved: %w", err)
 	}
+	status.Name = c.Name
 	saved = true
 	return status, nil
 }

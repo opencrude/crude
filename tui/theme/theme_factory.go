@@ -48,12 +48,11 @@ func newTheme(c Colors) *Theme {
 	}
 
 	treeConfig := TreeConfig{
-		IndentWidth:     2,
 		ShowIcons:       true,
 		ShowGitStatus:   true,
 		ShowDiagnostics: true,
 		ShowHidden:      false,
-		DefaultWidth:    30,
+		DefaultWidth:    34,
 		MinWidth:        20,
 		MaxWidth:        60,
 		UseNerdFont:     nil,

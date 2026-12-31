@@ -116,9 +116,9 @@ func (m *App) addWorkspaceResources(menu *ui.ContextMenuState, entry launcher.Wo
 		return item
 	}
 	groups := []ui.ContextMenuItem{
-		group("Unsaved documents", "Find a document", counts.Unsaved),
-		group("Open terminals", "Find a terminal", counts.Terminals),
-		group("Running agents", "Find an agent", counts.Agents),
+		m.withMenuIcon(ui.EditIcon, group("Unsaved documents", "Find a document", counts.Unsaved)),
+		m.withMenuIcon(ui.TerminalIcon, group("Open terminals", "Find a terminal", counts.Terminals)),
+		m.withMenuIcon(ui.AgentIcon, group("Running agents", "Find an agent", counts.Agents)),
 	}
 	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: groups})
 	menu.SearchPlaceholder = "Find an item or action"

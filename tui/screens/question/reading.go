@@ -341,7 +341,7 @@ func (a *answerList) paintRow(buf *surface.CellBuffer, x, y, width int, item ui.
 		ui.FillRect(buf, 0, 0, ui.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(bg))
 	} else if band := (ui.Rect{X: x - 1, Y: y, W: width + 2, H: 1}); tokens.NerdFont() && item.Height == 1 {
 		// The margin beside the text has the ends of the fill, as in a table.
-		ui.PaintChipFill(buf, band, bg, surface)
+		ui.PaintPlace(buf, band, bg, surface, tokens)
 	} else {
 		ui.FillRect(buf, 0, 0, band, cell.BlankCell(bg))
 	}

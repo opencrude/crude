@@ -8,7 +8,7 @@ Settings lists Skills, MCP, Sources and Acquisition immediately after Memory in
 one AI group, before Security and IDE. Application and Workspace scope share this
 order; Accounts and their complete connections remain application-only.
 
-The activity rail contains Files, Agents, Recent Workspaces and Remotes. Settings
+The activity rail contains Files, Chats, Workspaces and Remote. Settings
 stays at its foot. Right-click a destination to pin/unpin, reorder or reset its
 shortcut. This affects presentation, not workspace data. Terminals and Git are
 available through the footer, palette and named picker/shortcut; they have no

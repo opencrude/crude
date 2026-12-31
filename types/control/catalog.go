@@ -273,6 +273,7 @@ var commandCatalog = sync.OnceValue(func() []Descriptor {
 	add("accounts.usage", Domain, Read, "Read plan windows, balances and spending for saved accounts. Omit account_ids for all, or use exact IDs from accounts.list. A program may report only session use.", `{"account_ids":{"type":"array","items":{"type":"string","minLength":1,"maxLength":256},"minItems":1,"maxItems":64,"uniqueItems":true}}`)
 	add("accounts.list", Domain, Read, "List saved accounts without keys or tokens: name, connection type, whether credentials are saved and what removing each account changes. connections lists the types that settings.account can add.", `{}`)
 	add("session.list", Domain, Read, "List the saved sessions.", `{}`)
+	add("session.pin", Domain, Write, "Set pinned for a session ID from session.list. This does not open the session.", `{"session_id":{"type":"string","minLength":1},"pinned":{"type":"boolean"}}`, "session_id", "pinned")
 	add("operation.receipt", Domain, Read, "Get the result of an earlier call of yours whose answer was pending, partial or uncertain. Do not send that call again.", `{"request_id":{"type":"string"}}`, "request_id")
 	add("session.create", Domain, Execute, "Make a new session. It sends no message.", `{}`)
 	add("session.clear_preview", Domain, Read, "Show what session.clear deletes from a session that does no work now. Returns the token for it.", `{"session_id":{"type":"string"}}`, "session_id")

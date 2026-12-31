@@ -66,7 +66,7 @@ func (m *App) navigationDestinations() []navDestination {
 		if phone && (view == activityFiles || view == activityAgents || view == activityWorkspaces) {
 			continue
 		}
-		d := navDestination{id: fmt.Sprintf("view:%d", view), label: view.Label(), icon: view.Icon(nerdFont),
+		d := navDestination{id: fmt.Sprintf("view:%d", view), label: view.Label(), icon: view.Icon(m.rootHost.Tokens()),
 			active: m.sidebarHostVisible() && m.activity.view == view, run: func() tea.Cmd { return m.toggleActivity(view) }}
 		if view == activityFiles && m.compactShell() {
 			d.label = "Files"
@@ -189,7 +189,7 @@ func (m *App) compactFooter(panels []shellfooter.Segment) (dock, right []shellfo
 	}
 	right = make([]shellfooter.Segment, 0, 8)
 	if m.usableWidth() >= 40 {
-		right = append(right, pill("Files", "phone.files"), pill("Agents", "phone.agents"))
+		right = append(right, pill("Files", "phone.files"), pill("Chats", "phone.agents"))
 	}
 	right = append(right, more)
 	for _, p := range panels {
@@ -356,8 +356,8 @@ func (m *App) phoneTabs() []shellfooter.Segment {
 		return s
 	}
 	tabs := []shellfooter.Segment{
-		tab("Agents", "phone.chats", activityAgents.Icon(true), phoneTabChats),
-		tab("Files", "phone.files", activityFiles.Icon(true), phoneTabFiles),
+		tab("Chats", "phone.chats", activityAgents.Icon(m.rootHost.Tokens()), phoneTabChats),
+		tab("Files", "phone.files", activityFiles.Icon(m.rootHost.Tokens()), phoneTabFiles),
 		tab("Git", "git", ui.BranchIcon.Nerd, phoneTabChanges),
 		tab("Terminal", "terminals", ui.TerminalIcon.ForFont(true), phoneTabTerminal),
 	}
@@ -399,17 +399,11 @@ func (m *App) phoneTabDestinations() []navDestination {
 		icon, _ := m.tabIcon(tab)
 		switch {
 		case m.isAgentTabTitle(tab.Title):
-			icon = activityAgents.Icon(nerd)
+			icon = ui.AgentIcon.ForFont(nerd)
 			if m.ws != nil && m.ws.AgentMgr() != nil {
 				if node := m.ws.AgentMgr().Node(m.agentIDFromTabTitle(tab.Title)); node != nil {
-					// An Incognito chat shows its mask as the row icon.
-					label = m.agentName(node)
-					switch {
-					case m.incognitoAgent(node.ID):
-						icon = ui.IncognitoIcon.Nerd
-					case nerd && m.drivenAgent(node.ID):
-						icon = ui.DrivenIcon.Nerd
-					}
+					label = m.chatLabel(node)
+					icon = m.chatIcon(node)
 				}
 			}
 		case icon == "" && tab.Resource.Kind == window.ResourcePanel:

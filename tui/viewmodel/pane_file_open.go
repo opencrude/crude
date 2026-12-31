@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -84,6 +85,7 @@ type paneFilesOpenedMsg struct {
 	window bool
 	// activePath selects the remembered document after a restored pane opens.
 	activePath  string
+	treeTotal   int
 	places      map[string]textsource.Place
 	pdfPlaces   map[string]pdfview.Place
 	folds       map[string]*editor.FoldMemory
@@ -112,9 +114,10 @@ func (m *App) openPaneFilesChecked(ctx context.Context, paths []string, group wi
 }
 
 type paneFileOptions struct {
-	existing bool
-	window   bool
-	newFile  string
+	treeTotal int
+	existing  bool
+	window    bool
+	newFile   string
 	// A rendered picture has already been identified by content. Never
 	// open it as text, even when it has no filename or extension.
 	picture  bool
@@ -163,6 +166,10 @@ func (m *App) preparePaneFiles(ctx context.Context, paths []string, group window
 	// whether a file appeared before Save.
 	viewer := func(path string) bool { return options.unsaved == nil && path != options.newFile }
 	msg.window = options.window
+	if options.treeTotal > 0 {
+		msg.activePath = paths[0]
+		msg.treeTotal = options.treeTotal
+	}
 	isImage := func(path string) bool { return options.picture || viewer(path) && imagepreview.RasterPath(path) }
 	isModel := func(path string) bool { return viewer(path) && modelFilePath(path) }
 	isPDF := func(path string) bool { return viewer(path) && pdfFilePath(path) }
@@ -618,6 +625,15 @@ func (m *App) applyPaneFilesOpened(msg paneFilesOpenedMsg) tea.Cmd {
 			}
 		}
 	}
+	if msg.treeTotal > len(msg.files) {
+		openedCount := 0
+		for _, file := range msg.files {
+			if file.err == nil {
+				openedCount++
+			}
+		}
+		m.Feedback.NotifyInfo(fmt.Sprintf("Opened %d of %d files.", openedCount, msg.treeTotal))
+	}
 	if msg.activePath != "" {
 		// A restored pane reopens its last selected document, not simply the
 		// last file in the remembered order.
@@ -790,4 +806,9 @@ func searchLandingColumns(match fileio.ProjectSearchMatch, current string, tabW 
 		return 0, 0, false
 	}
 	return editor.RuneIndexToVisualColumn(tabW, current, from), editor.RuneIndexToVisualColumn(tabW, current, to), true
+}
+
+func (m *App) openTreeTabs(files []string, group window.GroupID) tea.Cmd {
+	const limit = 12
+	return m.preparePaneFiles(context.Background(), files[:min(limit, len(files))], group, paneFileOptions{existing: true, treeTotal: len(files)})
 }

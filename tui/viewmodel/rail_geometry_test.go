@@ -58,14 +58,15 @@ func TestAgentTabUsesItsOwnAccountLogo(t *testing.T) {
 	for _, c := range []struct {
 		font, private bool
 		want          string
-	}{{true, false, fileicons.AgentLogo("openai")}, {true, true, ui.AgentIcon.Nerd}, {false, false, ui.AgentIcon.Nerd}} {
+	}{{true, false, fileicons.AgentLogo("openai")}, {true, true, fileicons.AgentLogo("openai")}, {false, false, ui.AgentIcon.Nerd}} {
 		th := theme.DefaultDark()
 		th.Tree.Config.UseNerdFont = new(true)
 		th.Tree.Config.UseCrudeFont = new(c.font)
 		app.rootHost.SetTheme(th)
 		sess.Incognito = c.private
-		if got := app.tabStatus(*app.Win.ActiveTab()).NerdIcon; got != c.want || got == "" {
-			t.Errorf("font=%v private=%v: tab shows %q, want %q", c.font, c.private, got, c.want)
+		status := app.tabStatus(*app.Win.ActiveTab())
+		if status.NerdIcon != c.want || status.NerdIcon == "" || (status.Mark == ui.IncognitoIcon.Nerd) != c.private {
+			t.Errorf("font=%v private=%v: tab shows %+v, want %q", c.font, c.private, status, c.want)
 		}
 	}
 }

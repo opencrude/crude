@@ -64,7 +64,7 @@ func TestTreeRowIndicatorConsumesExpandGlyphs(t *testing.T) {
 	th.Glyphs.TreeExpanded = "X"
 	tokens := ui.NewTokenSet(th)
 
-	painter := NewTreeRowPainter(model, nil, PaintConfig{IndentWidth: 2, ShowIcons: false})
+	painter := NewTreeRowPainter(model, nil, PaintConfig{ShowIcons: false})
 	buf := surface.NewCellBuffer(30, 1)
 	painter(buf, 0, 0, 0, 30, item, ui.TreeRowState{}, tokens)
 	if !strings.Contains(rowOf(buf, 0), "x") {
@@ -79,9 +79,8 @@ func TestTreeRowIndicatorConsumesExpandGlyphs(t *testing.T) {
 	}
 }
 
-// TestBreadcrumbLineConsumesBreadcrumbSepToken verifies the sticky parent
-// path header joins ancestors with the theme BreadcrumbSep glyph.
-func TestBreadcrumbLineConsumesBreadcrumbSepToken(t *testing.T) {
+// The path control paints separators and icons; the model supplies each ancestor once.
+func TestViewportSuppliesEachAncestorOnce(t *testing.T) {
 	dir := t.TempDir()
 	sub := filepath.Join(dir, "sub")
 	mkdirForTest(t, sub)
@@ -127,27 +126,9 @@ func TestBreadcrumbLineConsumesBreadcrumbSepToken(t *testing.T) {
 		t.Fatalf("scroll offset = %d, want the visible leaf at %d", got, idx)
 	}
 
-	sep := theme.DefaultGlyphs().BreadcrumbSep
-	if sep == "" {
-		sep = "▸"
-	}
-	got := BreadcrumbLine(model, 80)
-	if !strings.Contains(got, " "+sep+" ") {
-		t.Fatalf("breadcrumb %q missing BreadcrumbSep token %q", got, sep)
-	}
-	if !strings.Contains(got, "sub") || !strings.Contains(got, "deep") {
-		t.Fatalf("breadcrumb %q missing ancestor path segments", got)
-	}
-	if strings.Contains(got, filepath.Base(dir)) {
-		t.Fatalf("breadcrumb %q must not name the workspace root", got)
-	}
-
-	icons := NewIconResolver()
-	icons.UseNerdFont = false
-	withIcons := BreadcrumbLineWithIcons(model, 80, icons)
-	folderIcon := icons.ResolveIcon("sub", true, false, true).Icon
-	if folderIcon == "" || !strings.Contains(withIcons, folderIcon+" sub") {
-		t.Fatalf("icon breadcrumb %q missing normal tree folder icon %q", withIcons, folderIcon)
+	got := ViewportContext(model, 1).Folders
+	if len(got) != 2 || got[0] != subNode || got[1] != deepNode {
+		t.Fatalf("path ancestors: %+v", got)
 	}
 }
 

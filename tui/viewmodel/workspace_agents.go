@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,26 +15,22 @@ import (
 	"crude/workspace/projectstore"
 )
 
-// The Workspace panel's Agents page is the sidebar's Agents list at the
-// panel's width: the open agents with their subagents, then this workspace's
-// saved agents, most recently used first. It has no accordion; two quiet
-// headings name the groups. Rows, folds, menus and group operations are the
-// sidebar's own; the page only adds cost and prompt counts to the details.
+// The Workspace panel's Chats page is the sidebar's list at the panel's width.
+// Rows, groups, folds, menus and group operations are the sidebar's own; the
+// page only adds the cost and the number of prompts.
 const (
 	workspaceAgentsID ui.ComponentID = "workspace-hub/agents"
 	// actionWorkspaceAgent carries one of the list's actions to the App, so
 	// the sidebar's handlers never act on a row of this page.
-	actionWorkspaceAgent       = "workspace.agents.choice"
-	workspaceAgentsHeadingOpen = "heading:open"
-	workspaceAgentsHeadingSave = "heading:saved"
+	actionWorkspaceAgent = "workspace.agents.choice"
 )
 
 type workspaceAgentsPage struct {
 	ui.Base
 	list *activitylist.Screen
-	// rows caches the saved rows for this page's search state; the folds
-	// are the sidebar's.
-	rows previousAgentRows
+	// rows caches the rows for this page's search; the folds are the
+	// sidebar's.
+	rows chatRowsCache
 	// details shows one agent in place of the list while detail is set.
 	details *workspacehub.AgentDetails
 	detail  *workspaceAgentDetail
@@ -46,7 +41,8 @@ func (m *App) newWorkspaceAgentsPage() *workspaceAgentsPage {
 	p.list = activitylist.NewPanel(m.Theme, ui.NewID(workspaceAgentsID, "list"))
 	p.list.SetKeepGroupSpacing(true)
 	p.details = workspacehub.NewAgentDetails(ui.NewTokenSet(m.Theme))
-	p.list.SetHeading("Agents")
+	p.list.SetHeading("Chats")
+	p.list.SetEmpty(ui.EmptyState{Icon: m.rootHost.Tokens().ChatIcon(), Title: "No chats yet"})
 	// One click on a row opens its details, as Enter does. The details
 	// page and the row menu open the agent itself.
 	p.list.SetActivateOnClick(true)
@@ -134,7 +130,7 @@ func (p *workspaceAgentsPage) PhoneTitle() string {
 }
 
 func (p *workspaceAgentsPage) Semantics() ui.Semantics {
-	return ui.Semantics{Role: ui.RoleGroup, Label: "Agents"}
+	return ui.Semantics{Role: ui.RoleGroup, Label: "Chats"}
 }
 
 // syncWorkspaceAgents publishes the page's rows from the sidebar's
@@ -168,56 +164,20 @@ func (m *App) syncWorkspaceAgents() {
 
 func (m *App) workspaceAgentItems() []ui.ListItem {
 	p := m.hub.agents
-	searching := p.list.Filtering()
-	live := m.agentTreeItems(searching)
-	saved, empty := m.savedAgentRows(&p.rows, &m.agents.accordion, searching)
+	rows := m.chatRows(&p.rows, p.list.Filtering())
 	costs := make(map[string]projectstore.SessionCost, len(m.hub.reads.usage.Sessions))
 	for _, cost := range m.hub.reads.usage.Sessions {
 		costs[cost.SessionID] = cost
 	}
-	// Headings count main agents; subagents nest.
-	heading := func(id, label string, rows []ui.ListItem) ui.ListItem {
-		roots := 0
-		for _, row := range rows {
-			if row.Depth == 0 {
-				roots++
-			}
+	items := make([]ui.ListItem, 0, len(rows))
+	for _, item := range rows {
+		if item.Spacer && m.phoneChrome() {
+			continue // a touch row has its own space
 		}
-		return ui.ListItem{ID: id, Label: label, Detail: strconv.Itoa(roots), Header: true}
-	}
-	items := make([]ui.ListItem, 0, len(live)+len(saved)+3)
-	if len(live) > 0 {
-		items = append(items, heading(workspaceAgentsHeadingOpen, "Current agents", live))
-		for _, item := range live {
-			items = append(items, m.withAgentFacts(item, costs))
-		}
-		if !m.phoneChrome() { // a touch row has its own space
-			items = append(items, ui.ListItem{Spacer: true})
-		}
-	}
-	items = append(items, heading(workspaceAgentsHeadingSave, "Previous agents", saved))
-	if len(saved) == 0 {
-		items = append(items, ui.ListItem{ID: "saved-empty", Label: empty, Disabled: true})
-	}
-	for _, item := range saved {
-		items = append(items, m.withAgentFacts(item, costs))
-	}
-	// The details page has every fact, so a hover names only the agent and
-	// its state.
-	for i := range items {
-		items[i].Tooltip = shortAgentTooltip(items[i].Tooltip)
+		item = m.withAgentFacts(item, costs)
+		items = append(items, item)
 	}
 	return items
-}
-
-// shortAgentTooltip keeps the first line of a row's hover text and its
-// state word, and says what a click and a right-click do.
-func shortAgentTooltip(text string) string {
-	if text == "" {
-		return ""
-	}
-	first, _, _ := strings.Cut(text, "\n")
-	return first + "\nClick for details. Right-click for actions."
 }
 
 // withAgentFacts adds what the panel has room for to a main agent's row:
@@ -266,7 +226,7 @@ func (m *App) handleWorkspaceAgentChoice(a ui.Action) tea.Cmd {
 		if m.agentSessionOf(item) != "" {
 			return m.openWorkspaceAgentDetails(item)
 		}
-		return m.activateAgentRow(item, m.openWorkspaceAgent)
+		return m.activateChatRow(item, m.openWorkspaceAgent)
 	case a.ID == activitylist.ActionToggleFold:
 		if item.Foldable {
 			m.toggleAgentFold(item.ID)
@@ -282,7 +242,7 @@ func (m *App) handleWorkspaceAgentChoice(a ui.Action) tea.Cmd {
 		m.closeWorkspaceAgentDetails()
 	case a.ID == workspacehub.ActionAgentDetailsOpen:
 		if detail := p.detail; detail != nil {
-			return m.activateAgentRow(detail.item, m.openWorkspaceAgent)
+			return m.activateChatRow(detail.item, m.openWorkspaceAgent)
 		}
 	case a.ID == workspacehub.ActionAgentDetailsDelete:
 		// The review names what goes; the details close when it is gone.

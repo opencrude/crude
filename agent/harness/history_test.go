@@ -36,6 +36,9 @@ func TestImportedAgentSessionContinuesInTheAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if record.Title != "Find the login bug" {
+		t.Fatalf("lost session/list title: %q", record.Title)
+	}
 	var shape []string
 	for _, message := range record.Messages {
 		part := string(message.Role)

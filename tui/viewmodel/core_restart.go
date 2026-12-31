@@ -114,7 +114,7 @@ func (m *App) coreRestartBlocked() string {
 		return "close the open dialog"
 	}
 	if len(m.composer.carried) > 0 {
-		return "a prompt from a cleared conversation waits. Start a new agent for it first"
+		return "a prompt from a cleared conversation waits. Start a new chat for it first"
 	}
 	if m.composer.input.HasPendingPastes() {
 		return "a paste is still loading"

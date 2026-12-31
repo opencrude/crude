@@ -62,7 +62,7 @@ func TestAgentDetailsReadableAtEveryWidth(t *testing.T) {
 			{Label: "Context summary", Value: "Check the entire report including the final warning.\nSecond paragraph."},
 			{Label: "Active request", Value: "部署" + model},
 		},
-		Usage: []DetailFact{{Value: "This agent", Heading: true}, {Label: "Last request cache", Value: "83% from cache"}},
+		Usage: []DetailFact{{Value: "This chat", Heading: true}, {Label: "Last request cache", Value: "83% from cache"}},
 	})
 	for _, w := range []int{23, 24, 34, 40, 55, 80, 96, 124, 160} {
 		th := theme.DefaultLight()
@@ -106,7 +106,7 @@ func TestAgentDetailsScrollToLastLineAfterResize(t *testing.T) {
 		host.Focus(AgentDetailsID)
 		host.Handle(tea.KeyPressMsg{Code: tea.KeyEnd})
 		screen := hostText(host, w, 10)
-		for _, want := range []string{"Final decision.", "[ Back ]", "[ Open agent ]", "[ Delete ]"} {
+		for _, want := range []string{"Final decision.", "[ Back ]", "[ Open chat ]", "[ Delete ]"} {
 			if !strings.Contains(screen, want) {
 				t.Fatalf("End at %d columns: missing %q:\n%s", w, want, screen)
 			}
@@ -145,7 +145,7 @@ func TestOverviewShowsCostTilesChartAndModels(t *testing.T) {
 	overview.now = func() time.Time { return now }
 	overview.SetData(OverviewData{Report: usageReport(now), Session: SessionSpend{Cost: statuscenter.CostValue{USD: 167.11, Known: true}, Requests: 1110}, Read: now})
 	screen := paint(t, overview, 140, 40)
-	for _, want := range []string{"This agent", "$167.11", "1,110 requests", "Today", "$12.50", "Last 7 days", "$15.00", "This workspace", "Cost per day", "highest $12.50", "today", "By model", "claude-opus-5-5", "4.2M", "3.9M", "$12.00", "80%", "2 requests had no known price"} {
+	for _, want := range []string{"This chat", "$167.11", "1,110 requests", "Today", "$12.50", "Last 7 days", "$15.00", "This workspace", "Cost per day", "highest $12.50", "today", "By model", "claude-opus-5-5", "4.2M", "3.9M", "$12.00", "80%", "2 requests had no known price"} {
 		if !strings.Contains(screen, want) {
 			t.Fatalf("Overview is missing %q:\n%s", want, screen)
 		}
@@ -238,7 +238,7 @@ func TestOverviewRefreshKeepsTotalsAndScroll(t *testing.T) {
 	}
 }
 
-// The workspace tile counts agents, else requests, never "0 agents",
+// The workspace tile counts chats, else requests, never "0 chats",
 // and drops the start date before it truncates.
 func TestOverviewWorkspaceTileFitsItsDetail(t *testing.T) {
 	now := time.Now()
@@ -247,22 +247,22 @@ func TestOverviewWorkspaceTileFitsItsDetail(t *testing.T) {
 	report := usageReport(now)
 	since := "since " + Day(time.Unix(0, report.First), now)
 	overview.SetData(OverviewData{Report: report, Read: now})
-	if wide := paint(t, overview, 140, 40); !strings.Contains(wide, "1 agent "+since) {
+	if wide := paint(t, overview, 140, 40); !strings.Contains(wide, "1 chat "+since) {
 		t.Fatalf("wide workspace tile lacks its sessions and start:\n%s", wide)
 	}
-	if narrow := paint(t, overview, 84, 40); !strings.Contains(narrow, "1 agent") || strings.Contains(narrow, "…") {
+	if narrow := paint(t, overview, 84, 40); !strings.Contains(narrow, "1 chat") || strings.Contains(narrow, "…") {
 		t.Fatalf("narrow workspace tile must drop the date, not truncate:\n%s", narrow)
 	}
 	report.Sessions = nil
 	overview.SetData(OverviewData{Report: report, Read: now})
-	if screen := paint(t, overview, 140, 40); strings.Contains(screen, "0 agents") || !strings.Contains(screen, "50 requests "+since) {
+	if screen := paint(t, overview, 140, 40); strings.Contains(screen, "0 chats") || !strings.Contains(screen, "50 requests "+since) {
 		t.Fatalf("a report without sessions counts requests:\n%s", screen)
 	}
 }
 
 func TestOverviewSaysWhyTotalsAreMissing(t *testing.T) {
 	overview := NewOverview(ui.NewTokenSet(theme.DefaultDark()))
-	if screen := paint(t, overview, 100, 12); !strings.Contains(screen, "Reading the cost of every agent") {
+	if screen := paint(t, overview, 100, 12); !strings.Contains(screen, "Reading the cost of every chat") {
 		t.Fatalf("loading:\n%s", screen)
 	}
 	overview.SetData(OverviewData{Problem: "Crude cannot read the cost of this workspace: disk is busy"})
@@ -287,7 +287,7 @@ func TestStorageShowsCategoriesAndCleanups(t *testing.T) {
 		{ID: projectstore.StorageOther},
 	}}})
 	screen := paint(t, storage, 140, 30)
-	for _, want := range []string{"Crude keeps 5 GB for this workspace", "Agents", "3 GB", "72 agents", "Temporary files", "200 MB in closed agents can be removed", "Remove…", "Local History", "Clean up…", "Worktrees", "Remove finished…", "Workspace index", "Measure again"} {
+	for _, want := range []string{"Crude keeps 5 GB for this workspace", "Chats", "3 GB", "72 chats", "Temporary files", "200 MB in closed chats can be removed", "Remove…", "Local History", "Clean up…", "Worktrees", "Remove finished…", "Workspace index", "Measure again"} {
 		if !strings.Contains(screen, want) {
 			t.Fatalf("Storage is missing %q:\n%s", want, screen)
 		}
@@ -320,7 +320,7 @@ func TestCompactReportsKeepActionsBesideTheTrack(t *testing.T) {
 		{ID: projectstore.StorageWorktrees, Bytes: 1 << 30},
 	}}})
 	narrow := strings.Join(strings.Fields(paint(t, s, 40, 24)), " ")
-	if !strings.Contains(narrow, "Open agents keep 1 GB.") {
+	if !strings.Contains(narrow, "Open chats keep 1 GB.") {
 		t.Fatalf("the compact cleanup explanation is clipped: %s", narrow)
 	}
 	for _, w := range []int{20, 32, 40, 52, 94} {
@@ -453,7 +453,7 @@ func TestHubSwitchesPagesFromItsStrip(t *testing.T) {
 	if strings.Contains(screen, "Tabs") || hub.Page(Tab("tabs")) != nil {
 		t.Fatalf("retired page remains reachable:\n%s", screen)
 	}
-	for _, want := range []string{"Overview", "Agents", "Local History", "Storage", "Cost and use"} {
+	for _, want := range []string{"Overview", "Chats", "Local History", "Storage", "Cost and use"} {
 		if !strings.Contains(screen, want) {
 			t.Fatalf("hub is missing %q:\n%s", want, screen)
 		}
@@ -505,11 +505,11 @@ func TestStorageIconColumn(t *testing.T) {
 		}}})
 		text := paint(t, storage, 96, 20)
 		icon := categories[projectstore.StorageSessions].icon.ForFont(nerd)
-		if !strings.Contains(text, ui.IconText(icon, "Agents")) {
-			t.Errorf("Storage lacks %q", ui.IconText(icon, "Agents"))
+		if !strings.Contains(text, ui.IconText(icon, "Chats")) {
+			t.Errorf("Storage lacks %q", ui.IconText(icon, "Chats"))
 		}
 		col := rendering.VisibleWidth(ui.IconText(icon, ""))
-		for _, label := range []string{"Agents", "2 agents", "Worktrees"} {
+		for _, label := range []string{"Chats", "2 chats", "Worktrees"} {
 			before, _, ok := strings.Cut(text, label)
 			if !ok || rendering.VisibleWidth(before[strings.LastIndexByte(before, '\n')+1:]) != col {
 				t.Errorf("%q not at column %d", label, col)

@@ -220,15 +220,13 @@ func TestTreeShowsStrangeNames(t *testing.T) {
 
 // shownInTree reports whether the tree or its search has a row for path.
 func shownInTree(app *App, path string) bool {
-	for y := app.tree.screen.BodyTop(); ; y++ {
-		node := app.tree.screen.NodeAtLocalY(y)
-		if node == nil {
-			return false
-		}
-		if node.Path == path {
+	// This asks about the full ranked projection, not the mouse viewport.
+	for _, item := range app.tree.screen.TreeControl().Items() {
+		if item.ID == path {
 			return true
 		}
 	}
+	return false
 }
 
 // marksDiffer names a file whose Git mark in the tree is wrong.

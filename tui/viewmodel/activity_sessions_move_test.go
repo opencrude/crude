@@ -66,7 +66,7 @@ func TestWorkspaceAgentsPageOpensAPreviousAgent(t *testing.T) {
 			app.width, app.height = 160, 36
 			seedSavedAgent(t, app, "saved-session", "Fix compiler warnings")
 			app.toggleWorkspacePanel(termdock.PanelWorkspace)
-			clickHubTab(t, app, "Agents")
+			clickHubTab(t, app, "Chats")
 			if strings.Contains(rowText(app, app.height-1), "Previous agents") {
 				t.Fatal("Previous agents must not have a footer button")
 			}
@@ -90,13 +90,13 @@ func TestWorkspaceAgentsPageOpensAPreviousAgent(t *testing.T) {
 				painted.WriteString(rowText(app, row))
 				painted.WriteByte('\n')
 			}
-			if text := painted.String(); !strings.Contains(text, "Previous agents") || strings.Contains(text, "Resume session") || strings.Contains(text, "Previous Sessions") {
+			if text := painted.String(); !strings.Contains(text, "Last 7 days") && !strings.Contains(text, "Today") && !strings.Contains(text, "Older") || strings.Contains(text, "Resume session") || strings.Contains(text, "Previous Sessions") {
 				t.Fatalf("the page is not the Agents list:\n%s", text)
 			}
 			// One click or Enter on the row opens its details, not the agent.
 			if keyboard {
 				app.rootHost.Focus(app.hub.agents.FocusOrder()[1])
-				_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+				_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyHome})
 				runAppCommand(t, app, cmd)
 				_, cmd = app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 				runAppCommand(t, app, cmd)
@@ -122,7 +122,7 @@ func TestWorkspaceAgentsPageOpensAPreviousAgent(t *testing.T) {
 			}
 			_, titleY, titled := findRow("Fix compiler warnings")
 			backX, backY, back := findRow("[ Back ]")
-			openX, openY, open := findRow("[ Open agent ]")
+			openX, openY, open := findRow("[ Open chat ]")
 			_, deleteY, deleted := findRow("[ Delete ]")
 			panel, _ := app.screenRectOf(workspacehub.AgentDetailsID)
 			if !titled || !back || !open || !deleted || backY != openY || openY != deleteY || backY <= titleY || backY != panel.Y+panel.H-1 || openX <= backX {
@@ -197,18 +197,22 @@ func TestWorkspaceResumeAfterNewSessionPaintsHydratedHistoryImmediately(t *testi
 }
 
 func TestWorkspaceAgentsSearchRefreshAndEmptyState(t *testing.T) {
+	blank := newFullTestApp(t)
+	blank.width, blank.height = 160, 60
+	blank.toggleWorkspacePanel(termdock.PanelWorkspace)
+	clickHubTab(t, blank, "Chats")
+	var empty strings.Builder
+	for y := range blank.height {
+		empty.WriteString(rowText(blank, y) + "\n")
+	}
+	if !strings.Contains(empty.String(), "No chats yet") {
+		t.Fatalf("missing inline empty state:\n%s", empty.String())
+	}
 	app := newTransitionApp(t)
 	t.Cleanup(wsOf(app).Close)
 	app.width, app.height = 160, 36
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	clickHubTab(t, app, "Agents")
-	foundEmpty := false
-	for y := 0; y < app.height; y++ {
-		foundEmpty = foundEmpty || strings.Contains(rowText(app, y), "No previous agents yet")
-	}
-	if !foundEmpty {
-		t.Fatal("missing inline empty state")
-	}
+	clickHubTab(t, app, "Chats")
 	seedSavedAgent(t, app, "first", "Fix compiler warnings")
 	seedSavedAgent(t, app, "second", "Improve documentation")
 	app.workspaces.sessions.readAt = time.Time{}

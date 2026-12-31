@@ -177,22 +177,6 @@ func accountFacts(agent agentrail.Agent) string {
 	return facts
 }
 
-// agentLogo is the logo of the account that an agent works with, or "" when
-// the terminal or the account has none.
-func (m *App) agentLogo(agentID string) string {
-	session := m.ws.SessionForAgent(agentID)
-	if session == nil || session.Incognito || session.Settings == nil {
-		return ""
-	}
-	account := session.Settings.Effective.AccountID
-	for _, agent := range m.activity.agents.accounts {
-		if agent.ID == account {
-			return m.rootHost.Tokens().AgentLogo(agent.Provider)
-		}
-	}
-	return ""
-}
-
 // planNote is the last known usage of an account, or "" when its service told
 // nothing: beside a name, "Unavailable" would speak about the agent. It never
 // reads the usage.
@@ -271,7 +255,7 @@ func (m *App) agentItems(agents []agentrail.Agent, pick func(agentrail.Agent) fu
 			}
 			mark := tokens.AgentLogo(agent.Provider)
 			if mark == "" && tokens.NerdFont() {
-				mark = activityAgents.Icon(true)
+				mark = ui.AgentIcon.Nerd
 			}
 			items = append(items, ui.ContextMenuItem{ID: "agent-account/" + agent.ID, Label: agent.Name, Detail: accountFacts(agent),
 				SearchText: agent.Provider + " " + agent.Model, Mark: mark, Action: pick(agent)})
@@ -287,7 +271,7 @@ func (m *App) programs() []agentrail.Agent {
 
 // moreAgentsMenu lists the ACP programs that have no room on the rail.
 func (m *App) moreAgentsMenu() *ui.ContextMenuState {
-	return &ui.ContextMenuState{Title: "New agent on", SearchPlaceholder: "Find a program", Sections: []ui.ContextMenuSection{{Searchable: true, Items: m.agentItems(m.programs(), m.startOn(0, newAgentRequest{}))}}}
+	return &ui.ContextMenuState{Title: "New chat on", SearchPlaceholder: "Find a program", Sections: []ui.ContextMenuSection{{Searchable: true, Items: m.agentItems(m.programs(), m.startOn(0, newAgentRequest{}))}}}
 }
 
 // openRailMenu opens the menu of a logo beside it.
@@ -350,11 +334,11 @@ func (m *App) programSections(agents []agentrail.Agent) []ui.ContextMenuSection 
 		}
 		return m.withMenuIcon(icon, item)
 	}
-	start := ui.ContextMenuSection{SectionLabel: "New agent on", Items: m.agentItems(agents, m.startOn(0, newAgentRequest{}))}
+	start := ui.ContextMenuSection{SectionLabel: "New chat on", Items: m.agentItems(agents, m.startOn(0, newAgentRequest{}))}
 	if len(agents) == 1 {
-		start = ui.ContextMenuSection{Items: []ui.ContextMenuItem{each(ui.AgentIcon, "New agent", false, m.startOn(0, newAgentRequest{}))}}
+		start = ui.ContextMenuSection{Items: []ui.ContextMenuItem{each(ui.AddIcon, newChatTitle, false, m.startOn(0, newAgentRequest{}))}}
 	}
-	start.Items = append(start.Items, each(ui.IncognitoIcon, "New incognito agent", !private, m.startOn(0, newAgentRequest{incognito: true})))
+	start.Items = append(start.Items, each(ui.IncognitoIcon, "New incognito chat", !private, m.startOn(0, newAgentRequest{incognito: true})))
 	start.Items = append(start.Items, m.olderSessionsItem(agents[0].ID, m.agentMenuFence(0)))
 	return append([]ui.ContextMenuSection{start}, m.usageSections(agents)...)
 }

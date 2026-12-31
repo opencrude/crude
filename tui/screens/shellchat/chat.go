@@ -69,7 +69,7 @@ type Screen struct {
 	// emptyTitle and emptyHint name an empty chat on a phone (SetEmptyState);
 	// emptyY is the row of its picture, or -1 when it is not shown.
 	emptyTitle, emptyHint     string
-	emptyLogo                 string // of the account, instead of the robot
+	emptyLogo                 string // of the model, instead of the robot
 	emptyY                    int
 	activitySet               bool
 	activityStrip             chatprojection.ActivityStrip

@@ -19,29 +19,16 @@ const (
 	HistoryContinuation = "settings.history.continuation"
 	HistoryLatest       = "settings.history.latest"
 	HistorySave         = "settings.history.save"
-	HistoryPage         = "settings.history.page"
-	HistoryRead         = "settings.history.read"
 )
 
-// HistoryPageRequest asks for one page of the sessions that other agents
-// keep.
-type HistoryPageRequest struct {
+// HistoryIndexRequest selects metadata from the startup or workspace index.
+type HistoryIndexRequest struct {
 	Query sessionimport.Query `json:"query"`
 }
 
-// HistoryPageResult is one page, newest first.
-type HistoryPageResult struct {
-	Page sessionimport.Page `json:"page"`
-}
-
-// HistoryReadRequest reads one listed session whole, for its preview.
-type HistoryReadRequest struct {
+// HistoryLatestRequest opens the selected source revision without saving it.
+type HistoryLatestRequest struct {
 	Entry sessionimport.Entry `json:"entry"`
-}
-
-// HistoryReadResult is a session's preview.
-type HistoryReadResult struct {
-	Preview workspace.HistoryPreview `json:"preview"`
 }
 
 // HistoryBrowseResult carries the core's history metadata reply.

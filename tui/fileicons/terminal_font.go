@@ -48,7 +48,7 @@ func firstNerdFont(families []string, files func(string) []string) fontSupport {
 }
 
 // installedCrudeFont reports whether an installed Crude RTL face carries
-// Crude's own symbols. Faces before revision 7 have not all of them.
+// Crude's own symbols. Faces before revision 8 have not all of them.
 func installedCrudeFont(files func(string) []string) bool {
 	return installedFont(crudeFamily, files, func(font *sfnt.Font) bool {
 		var buf sfnt.Buffer

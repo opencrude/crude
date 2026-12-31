@@ -1,7 +1,6 @@
 package viewmodel
 
 import (
-	"crude/agent/sessionimport"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -11,12 +10,11 @@ import (
 	"crude/tui/window"
 )
 
-// Each empty pane browses the same inventory as Agents, with its own cursor,
-// scroll positions, search and disclosure state.
+// Each empty pane browses the same chats as the sidebar, with its own cursor,
+// scroll position and search.
 type paneAgentPicker struct {
-	list  *activitylist.Screen
-	state agentSectionState
-	rows  previousAgentRows
+	list *activitylist.Screen
+	rows chatRowsCache
 }
 
 func (m *App) openRestoreAgentForGroup(group window.GroupID) {
@@ -26,10 +24,9 @@ func (m *App) openRestoreAgentForGroup(group window.GroupID) {
 	m.focusMainGroup(group)
 	g := m.ensureMainPanes().group(group)
 	if g.restore == nil {
-		g.restore = &paneAgentPicker{
-			list:  activitylist.NewPicker(m.Theme, ui.NewID(g.ID(), "restore")),
-			state: agentSectionState{current: true, previous: true},
-		}
+		g.restore = &paneAgentPicker{list: activitylist.NewPicker(m.Theme, ui.NewID(g.ID(), "restore"))}
+		g.restore.list.SetHeading("Chats")
+		g.restore.list.SetKeepGroupSpacing(true)
 	}
 	m.mainHost().MarkLayout()
 	m.forceFrame()
@@ -39,11 +36,8 @@ func (m *App) configurePaneRestore(g *mainPaneGroup, body ui.Rect) {
 	p := g.restore
 	p.list.SetTokens(m.rootHost.Tokens())
 	p.list.SetPickerFocus(m.Win.ActiveGroup() == g.id && m.focusTarget() == FocusInput)
-	previous, empty := m.savedAgentRows(&p.rows, &p.state, p.list.Filtering())
-	if p.list.SetSections([]activitylist.Section{
-		{ID: agentSectionCurrent, Title: "Minimized agents", Items: m.minimizedAgentItems(), Expanded: p.state.current, Empty: "No minimized agents"},
-		{ID: agentSectionPrevious, Title: "Previous agents", Items: previous, Expanded: p.state.previous, CountRoots: true, Empty: empty},
-	}) {
+	p.list.SetEmpty(ui.EmptyState{Icon: m.rootHost.Tokens().ChatIcon(), Title: "No chats yet"})
+	if p.list.SetItems(m.chatRows(&p.rows, p.list.Filtering())) {
 		m.mainHost().MarkLayout()
 	}
 	g.add(p.list, body)
@@ -80,7 +74,7 @@ type paneRestoreChoice struct {
 
 func (p *paneAgentPicker) handleAction(group window.GroupID, a ui.Action) ui.EventResult {
 	switch a.ID {
-	case activitylist.ActionBack, activitylist.ActionActivate, activitylist.ActionToggleSection, activitylist.ActionToggleFold:
+	case activitylist.ActionBack, activitylist.ActionActivate, activitylist.ActionToggleFold:
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: "pane.restore-choice", Payload: paneRestoreChoice{group, a}}}
 	}
 	return ui.EventResult{}
@@ -100,23 +94,14 @@ func (m *App) applyPaneRestoreChoice(choice paneRestoreChoice) tea.Cmd {
 	switch a.ID {
 	case activitylist.ActionBack:
 		g.restore = nil
-	case activitylist.ActionToggleSection:
-		id, _ := a.Payload.(string)
-		p.state.toggleSection(id)
 	case activitylist.ActionToggleFold:
 		if item.Foldable {
-			p.state.toggleFamily(item.ID)
+			m.toggleAgentFold(item.ID)
 		}
 	case activitylist.ActionActivate:
 		m.focusMainGroup(g.id)
-		if id, ok := strings.CutPrefix(item.ID, "agent:"); ok {
-			m.restoreAgent(id)
-		} else if target, ok := item.Payload.(previousChildTarget); ok {
-			return m.openPreviousAgent(target.rootSession)
-		} else if id, ok := strings.CutPrefix(item.ID, sidebarItemPreviousPrefix); ok {
-			return m.openPreviousAgent(id)
-		} else if entry, ok := item.Payload.(sessionimport.Entry); ok {
-			return m.openForeignSession(entry)
+		if cmd := m.activateChatRow(item, m.openPreviousAgent); cmd != nil {
+			return cmd
 		}
 	}
 	m.mainHost().MarkLayout()

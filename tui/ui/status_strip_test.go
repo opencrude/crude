@@ -44,7 +44,7 @@ func TestStatusStripLightsOnlyTheOpenControl(t *testing.T) {
 			_, news := tokens.StatusStripColors(hue, false, true)
 			_, open := tokens.StatusStripColors(hue, true, false)
 			ink, hover := tokens.StatusStripHoverColors(hue, false, false)
-			if open != tokens.Color(ColorSelection) || away(open) <= away(idle) || away(news) <= away(idle) {
+			if open != tokens.TreeCursorBg() || away(open) <= away(idle) || away(news) <= away(idle) {
 				t.Errorf("%s hue %v: idle %d, news %d, open %d from the background", th.Name, hue, away(idle), away(news), away(open))
 			}
 			if away(hover) <= away(idle) || away(hover) > away(news) || hover.Equal(tokens.Color(ColorHover)) || cell.ContrastRatio(ink, hover) < 4.5 {

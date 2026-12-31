@@ -44,7 +44,7 @@ func TestWorkspaceAgentsSelectionToolbar(t *testing.T) {
 	app.registerOverlayHandlers()
 	questionDockSend(t, app, tea.WindowSizeMsg{Width: 160, Height: 36})
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	clickHubTab(t, app, "Agents")
+	clickHubTab(t, app, "Chats")
 	expectHeader := func(text string) {
 		t.Helper()
 		if _, _, ok := presentedTextAt(app, text); !ok {
@@ -86,12 +86,12 @@ func TestWorkspaceAgentsSelectionToolbar(t *testing.T) {
 		}
 	}
 	expectHeader("[-] 2 selected")
-	for _, label := range []string{"[ Delete 2 agents… ]", "[ Copy names ]", "[ Deselect all ]"} {
+	for _, label := range []string{"[ Delete 2 chats… ]", "[ Copy names ]", "[ Deselect all ]"} {
 		if _, _, ok := presentedTextAt(app, label); !ok {
 			t.Fatalf("no %q in the selected Agents page:\n%s", label, bufferPlain(app.mainSurf.Buffer()))
 		}
 	}
-	clickPresentedPromptText(t, app, "[ Delete 2 agents… ]")
+	clickPresentedPromptText(t, app, "[ Delete 2 chats… ]")
 	slices.Sort(owner.previewed)
 	if !slices.Equal(owner.previewed, []string{"Amber", "Coral"}) || !app.overlayHost.IsOpen(sessionClearOverlay) || len(owner.cleared) != 0 {
 		t.Fatalf("previewed %v, cleared %v", owner.previewed, owner.cleared)
@@ -105,7 +105,7 @@ func TestWorkspaceAgentsSelectionToolbar(t *testing.T) {
 	if len(owner.cleared) != 0 || len(app.hub.agents.list.MarkedItems()) != 0 {
 		t.Fatalf("Deselect changed data or kept checks: %v", owner.cleared)
 	}
-	if _, _, ok := presentedTextAt(app, "Delete 2 agents"); ok {
+	if _, _, ok := presentedTextAt(app, "Delete 2 chats"); ok {
 		t.Fatal("deselection left the group actions")
 	}
 	questionDockSend(t, app, tea.MouseClickMsg{X: x + 5, Y: y, Button: tea.MouseLeft, Mod: tea.ModCtrl})
@@ -324,7 +324,7 @@ func TestWorkspaceAgentDetailsDelete(t *testing.T) {
 	app.registerOverlayHandlers()
 	questionDockSend(t, app, tea.WindowSizeMsg{Width: 160, Height: 36})
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	clickHubTab(t, app, "Agents")
+	clickHubTab(t, app, "Chats")
 	x, y, ok := presentedTextAt(app, "Project Amber")
 	if !ok {
 		t.Fatalf("no saved agent:\n%s", bufferPlain(app.mainSurf.Buffer()))

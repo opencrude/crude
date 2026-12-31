@@ -374,8 +374,7 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 		}
 		buf.WriteString(x, y, text, fg, bg, attr)
 		if tokens.Chips() && r.W >= 5 && !bg.Equal(surfaceColor) {
-			buf.Set(x-1, y, cell.NewCell(roundLeft, bg, surfaceColor, 0))
-			buf.Set(x+r.W-2, y, cell.NewCell(roundRight, bg, surfaceColor, 0))
+			shapeDrop.paintEnds(buf, x-1, y, r.W, bg, surfaceColor, tokens)
 		}
 		if b.choice && b.value != "" && st == StateDefault {
 			// The value is what differs from the other fields.
@@ -449,9 +448,7 @@ func (b *Button) paintChip(buf *surface.CellBuffer, x, y, w int, face string, st
 	if b.regularWeight {
 		attr = 0
 	}
-	buf.Set(x, y, cell.NewCell(roundLeft, fill, behind, 0))
-	FillRect(buf, 0, 0, Rect{X: x + 1, Y: y, W: w - 2, H: 1}, cell.BlankCell(fill))
-	buf.Set(x+w-1, y, cell.NewCell(roundRight, fill, behind, 0))
+	PaintDrop(buf, Rect{X: x, Y: y, W: w, H: 1}, fill, behind, tokens)
 	text := rendering.TruncateVisual(face, w-4, "…")
 	buf.WriteString(x+(w-rendering.VisibleWidth(text))/2, y, text, fg, fill, attr)
 }

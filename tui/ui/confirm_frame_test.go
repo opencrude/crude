@@ -285,7 +285,7 @@ func TestTextButtonsAreChips(t *testing.T) {
 	for i := range 3 {
 		r, _ := cw.Host().ScreenRect(ConfirmButtonID(i))
 		left, fill, right := surf.Buffer().Get(r.X, r.Y), surf.Buffer().Get(r.X+1, r.Y).BG, surf.Buffer().Get(r.X+r.W-1, r.Y)
-		if left.Char != roundLeft || right.Char != roundRight || left.FG != fill || right.FG != fill || left.BG != tokens.Color(ColorPopupBg) {
+		if left.Char != dropLeft || right.Char != dropRight || left.FG != fill || right.FG != fill || left.BG != tokens.Color(ColorPopupBg) {
 			t.Errorf("button %d has no round ends: %+v %+v", i, left, right)
 		}
 		fills = append(fills, fill)

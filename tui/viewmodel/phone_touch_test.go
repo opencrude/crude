@@ -190,7 +190,7 @@ func TestPhoneDrawerSlidesAndNavigates(t *testing.T) {
 			labels = append(labels, item.Label)
 		}
 	}
-	for _, label := range []string{filepath.Base(root), "Switch workspace", "Open", "sample.txt", "Tools", "Problems", "Workspace", "Command Palette", "Remotes", "Errand", "Settings"} {
+	for _, label := range []string{filepath.Base(root), "Switch workspace", "Open", "sample.txt", "Tools", "Problems", "Workspace", "Command Palette", "Remote", "Errand", "Settings"} {
 		if !slices.Contains(labels, label) {
 			t.Fatalf("drawer is missing %q: %q", label, labels)
 		}
@@ -733,7 +733,7 @@ func TestPhoneDrawerPlacesReplaceEachOther(t *testing.T) {
 
 	app.toggleWorkspacePanel(termdock.PanelPerformance)
 	app.toggleActivity(activityRemotes)
-	if app.phonePanel() != "" || !strings.Contains(title(), "Remotes") {
+	if app.phonePanel() != "" || !strings.Contains(title(), "Remote") {
 		t.Fatalf("the panel stayed over Remotes: %q", title())
 	}
 }

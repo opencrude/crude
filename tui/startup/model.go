@@ -426,9 +426,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.leavePicker()
 		}
 		return m, nil
-	case filepicker.SortMenuMsg:
+	case filepicker.MenuMsg:
 		if v.Screen == m.picker && m.picker.IsOpen() {
-			m.openSortMenu()
+			m.openPickerMenu(v)
 		}
 		return m, nil
 	case filepicker.SortChangedMsg:

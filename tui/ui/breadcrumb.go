@@ -179,3 +179,8 @@ func (b *Breadcrumbs) HandleAction(_ EventContext, action Action) EventResult {
 	}
 	return EventResult{Handled: true, Action: &Action{ID: action.ID, Payload: index}}
 }
+
+// PartAt identifies the painted link at a local column, excluding separators.
+func (b *Breadcrumbs) PartAt(x int) int {
+	return BreadcrumbIndex(b.parts, b.sep, x, min(b.Bounds().W, b.width))
+}

@@ -93,14 +93,14 @@ func TestOpenFileKeyboardSelectsDocumentWithoutAttach(t *testing.T) {
 func TestOpenFileMouseArmsThenOpensExactFile(t *testing.T) {
 	screen, host := pickerHost(t, ModeOpenFile)
 	click := tea.MouseClickMsg{X: 3, Y: screen.tree.Bounds().Y + 2, Button: tea.MouseLeft}
-	first := host.Handle(click)
+	first := clickPickerRow(host, click)
 	if first.Cmd != nil || !first.Handled || screen.FocusedPath() != pickerPath("a.txt") {
 		t.Fatalf("first click must only select file: %#v path=%q", first, screen.FocusedPath())
 	}
-	assertDocumentSelection(t, screen, host.Handle(click), pickerPath("a.txt"))
+	assertDocumentSelection(t, screen, clickPickerRow(host, click), pickerPath("a.txt"))
 
 	screen, host = pickerHost(t, ModeOpenFile)
-	host.Handle(click)
+	clickPickerRow(host, click)
 	button, ok := screen.actions.ButtonBounds("filepicker.select")
 	if !ok {
 		t.Fatal("missing Open File button")
@@ -131,7 +131,7 @@ func TestOpenFileMarksAcrossPlaces(t *testing.T) {
 	h.MarkLayout()
 	h.Layout()
 	h.Focus(ListID)
-	h.Handle(tea.MouseClickMsg{X: s.tree.Bounds().X + 3, Y: s.tree.Bounds().Y, Button: tea.MouseLeft, Mod: tea.ModCtrl})
+	clickPickerRow(h, tea.MouseClickMsg{X: s.tree.Bounds().X + 3, Y: s.tree.Bounds().Y, Button: tea.MouseLeft, Mod: tea.ModCtrl})
 	m := commandMessage[SelectMsg](t, h.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}))
 	if len(m.Paths) != 2 || !s.selected[second] || !s.selected[pickerPath("a.txt")] || !m.ValidFor(s) {
 		t.Fatalf("lost marks: %+v", m)
@@ -171,11 +171,11 @@ func TestOpenFileDirectoriesAndEmptyStateCannotConfirm(t *testing.T) {
 	if result := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter}); result.Cmd != nil {
 		t.Fatalf("folder enabled Open File: %#v", result)
 	}
-	load := commandMessage[LoadMsg](t, host.Handle(tea.MouseClickMsg{X: 3, Y: screen.tree.Bounds().Y, Button: tea.MouseLeft}))
+	load := commandMessage[LoadMsg](t, clickPickerRow(host, tea.MouseClickMsg{X: 3, Y: screen.tree.Bounds().Y, Button: tea.MouseLeft}))
 	if load.Path != pickerPath("src") {
 		t.Fatalf("folder click did not expand: %#v", load)
 	}
-	nav := commandMessage[NavigateMsg](t, host.Handle(tea.MouseClickMsg{X: 3, Y: screen.tree.Bounds().Y, Button: tea.MouseLeft}))
+	nav := commandMessage[NavigateMsg](t, clickPickerRow(host, tea.MouseClickMsg{X: 3, Y: screen.tree.Bounds().Y, Button: tea.MouseLeft}))
 	if !nav.ValidFor(screen) || nav.Path != pickerPath("src") {
 		t.Fatalf("folder double click did not navigate: %#v", nav)
 	}
@@ -244,7 +244,7 @@ func TestOpenFileSearchAndDirectoryIntentsRetainOwnerFences(t *testing.T) {
 	if !screen.BeginAsyncDirectoryExpandFor(load.Path, load.Intent()) {
 		t.Fatal("current expansion did not start")
 	}
-	if result := host.Handle(tea.MouseClickMsg{X: 3, Y: screen.tree.Bounds().Y + 1, Button: tea.MouseLeft}); result.Cmd != nil {
+	if result := clickPickerRow(host, tea.MouseClickMsg{X: 3, Y: screen.tree.Bounds().Y + 1, Button: tea.MouseLeft}); result.Cmd != nil {
 		t.Fatalf("file activated during directory load: %#v", result)
 	}
 	screen.Close()
@@ -297,7 +297,7 @@ func TestOpenFileFailedNavigationKeepsSearchRows(t *testing.T) {
 func TestAttachModeStillTogglesMultipleFilesOnSingleClick(t *testing.T) {
 	screen, host := pickerHost(t, ModeFile)
 	for _, click := range []tea.MouseClickMsg{{X: 3, Y: screen.tree.Bounds().Y + 2, Button: tea.MouseLeft}, {X: 3, Y: screen.tree.Bounds().Y + 3, Button: tea.MouseLeft}} {
-		toggle := commandMessage[ToggleMsg](t, host.Handle(click))
+		toggle := commandMessage[ToggleMsg](t, clickPickerRow(host, click))
 		if !toggle.ValidFor(screen) || !screen.TogglePath(toggle.Path) {
 			t.Fatal("attach click failed to toggle")
 		}
@@ -326,4 +326,35 @@ func TestBreadcrumbKeepsCurrentFolderThroughResize(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestPickerEllipsisOpensHiddenFolders(t *testing.T) {
+	s, h := pickerHost(t, ModeFolder)
+	s.SetDirectory(pickerPath("alpha/bravo/charlie/delta/echo/foxtrot/golf/hotel/india/juliet/kilo/lima/mike/november/oscar"), nil)
+	h.MarkLayout()
+	h.Layout()
+	h.Paint(surface.NewCellBuffer(80, 14))
+	r, _ := h.ScreenRect(BreadcrumbID)
+	for _, part := range s.breadcrumb.parts {
+		if part.label != "…" {
+			continue
+		}
+		res := h.Handle(tea.MouseClickMsg{X: r.X + part.x, Y: r.Y, Button: tea.MouseLeft})
+		msg := commandMessage[MenuMsg](t, res)
+		var chosen tea.Cmd
+		anchor, menu := msg.Menu(h, func(cmd tea.Cmd) { chosen = cmd })
+		if menu == nil || menu.SearchPlaceholder != "Find a folder" || menu.Title != "" || anchor.X != r.X+part.x {
+			t.Fatalf("missing hidden folders: %+v", menu)
+		}
+		items := menu.Sections[0].Items
+		if len(items) < 8 || items[0].Label != "root" || items[1].Label != "alpha" {
+			t.Fatal(items)
+		}
+		items[1].Action()
+		if nav := chosen().(NavigateMsg); nav.Path != pickerPath("alpha") {
+			t.Fatal(nav.Path)
+		}
+		return
+	}
+	t.Fatal("no overflow")
 }

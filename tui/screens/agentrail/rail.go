@@ -272,9 +272,9 @@ func (b *agentButton) name() {
 	switch {
 	case !b.agents[0].Program:
 	case len(lines) == 1:
-		lines[0] = "New agent · " + lines[0]
+		lines[0] = "New chat · " + lines[0]
 	default:
-		lines = append([]string{"New agent"}, lines...)
+		lines = append([]string{"New chat"}, lines...)
 	}
 	b.SetLabel(strings.Join(lines, "\n"))
 }

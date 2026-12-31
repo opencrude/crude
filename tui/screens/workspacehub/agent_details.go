@@ -13,7 +13,7 @@ import (
 const (
 	// AgentDetailsID is the details page of one agent on the Agents tab.
 	AgentDetailsID ui.ComponentID = "workspace-hub/agents/details"
-	// AgentDetailsActionsID is the page's footer bar: Back, Open agent and
+	// AgentDetailsActionsID is the page's footer bar: Back, Open chat and
 	// Delete, docked at the bottom as on the Memory details.
 	AgentDetailsActionsID ui.ComponentID = "workspace-hub/agents/details/actions"
 	// ActionAgentDetailsBack returns from the details to the list.
@@ -75,14 +75,14 @@ func NewAgentDetails(tokens *ui.TokenSet) *AgentDetails {
 	return d
 }
 
-// syncActions publishes the footer: Back, Open agent, then Delete.
+// syncActions publishes the footer: Back, Open chat, then Delete.
 func (d *AgentDetails) syncActions() {
 	button := func(label, action string, variant ui.ButtonVariant, enabled bool) ui.ActionBarButton {
 		return ui.ActionBarButton{ID: ui.NewID(AgentDetailsActionsID, action), Label: label, Action: action, Variant: variant, Enabled: enabled}
 	}
 	buttons := []ui.ActionBarButton{
 		button("Back", ActionAgentDetailsBack, ui.VariantSecondary, true),
-		button("Open agent", ActionAgentDetailsOpen, ui.VariantPrimary, true),
+		button("Open chat", ActionAgentDetailsOpen, ui.VariantPrimary, true),
 		button("Delete", ActionAgentDetailsDelete, ui.VariantSecondary, d.data.CanDelete),
 	}
 	if d.phone {

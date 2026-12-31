@@ -35,14 +35,14 @@ func TestAgentTabInkTracksStatusWithoutMovingTheCloseTarget(t *testing.T) {
 		tabs := app.panes.tabs.TabsControl()
 		tabs.SetTokens(app.rootHost.Tokens())
 		closeX := -1
-		head := activityAgents.Icon(true)
+		head := app.chatIcon(node)
 		for _, tc := range []struct {
 			phase  statuscenter.AgentPhase
 			icon   string
 			moving bool
 		}{
-			// Idle shows the agent's head quietly, never a dash; working
-			// breathes; each momentary block has its own icon.
+			// Idle shows the logo of the agent quietly, never a dash; working
+			// breathes; each momentary block has its own icon in the same place.
 			{statuscenter.AgentIdle, head, false}, {statuscenter.AgentPreparing, head, true},
 			{statuscenter.AgentThinking, head, true}, {statuscenter.AgentTool, head, true},
 			{statuscenter.AgentResponding, head, true}, {statuscenter.AgentWaiting, head, true},
@@ -56,7 +56,7 @@ func TestAgentTabInkTracksStatusWithoutMovingTheCloseTarget(t *testing.T) {
 		} {
 			wsOf(app).Status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{ID: "alpha"}, Phase: tc.phase})
 			text := paintedTabStrip(t, app, 81)
-			want := "Alpha"
+			want := newChatTitle
 			if nerd {
 				want = tc.icon + " " + want
 			}
@@ -88,7 +88,7 @@ func TestAgentTabInkTracksStatusWithoutMovingTheCloseTarget(t *testing.T) {
 }
 
 func TestWideAgentHeadKeepsNameAndCloseTargetInPlace(t *testing.T) {
-	head := activityAgents.Icon(true)
+	head := ui.AgentIcon.Nerd
 	ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{Exact: map[string]int{head: 2}})
 	t.Cleanup(func() { ansi.SetTerminalWidthProfile(ansi.TerminalWidthProfile{}) })
 	app := newFullTestApp(t)
@@ -109,7 +109,7 @@ func TestWideAgentHeadKeepsNameAndCloseTargetInPlace(t *testing.T) {
 		if closeX < 0 {
 			closeX = tabs.CloseLocalX(0)
 		}
-		if !strings.HasPrefix(strings.TrimLeft(string([]rune(text)[tabs.LabelInset()+2:]), " "), "Alpha") || tabs.CloseLocalX(0) != closeX {
+		if !strings.HasPrefix(strings.TrimLeft(string([]rune(text)[tabs.LabelInset()+2:]), " "), newChatTitle) || tabs.CloseLocalX(0) != closeX {
 			t.Fatalf("%s moved the name or close button (%d, was %d): %q", phase, tabs.CloseLocalX(0), closeX, text+"|"+strings.Repeat("w", rendering.VisibleWidth(head)))
 		}
 	}

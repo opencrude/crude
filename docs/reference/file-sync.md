@@ -33,7 +33,7 @@ Every writer takes the lease in `workspace/fileio/mutation_lease.go`. Its releas
 calls `fileio.OnMutation`, which wakes `Listings`. A new writer needs no report of
 its own. It must take the lease.
 
-The tree makes, renames, moves and copies files off Update (`App.mutateTree`). It
+The tree makes, renames, moves and copies files off Update. It
 then reads the folders again, also after a refusal: "already exists" names an
 entry that the tree must show. A new entry is selected and its folders open.
 
@@ -55,6 +55,11 @@ it has no line break, or that two names that look the same are the same.
   Raw bytes of a name never reach the terminal.
 - A new file takes a free name in one step (`O_EXCL`). A check before the write
   can be old, and a link whose target is gone also takes its name.
+- A move and the publication of a staged copy use `fileio.RenameNoReplace`.
+  The platform refuses an entry created by another writer, even after the
+  preview. If the kernel or file system does not support exclusive rename,
+  these two operations retain their earlier check followed by rename. That
+  fallback cannot exclude a simultaneous writer outside Crude.
 - Rename and delete act on a link, never on what it names. The folder of the
   entry can hold no link.
 - A rename that changes only the case of a name works on disks that ignore case.

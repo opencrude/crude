@@ -54,7 +54,7 @@ func (m *RowMarks) Retain(n int, id func(int) string) {
 	var keep RowMarks
 	for i := range n {
 		key := id(i)
-		if m.Has(key) {
+		if m.Has(key) && !keep.Has(key) {
 			keep.Toggle(key)
 		}
 	}

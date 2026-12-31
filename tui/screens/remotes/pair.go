@@ -16,7 +16,6 @@ import (
 	"crude/internal/qrcode"
 	"crude/tui/cell"
 	"crude/tui/rendering"
-	"crude/tui/screens/activitylist"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -71,7 +70,7 @@ func Comparable(req coreprotocol.RemotePairingRequest) bool {
 
 // PairDevice lets another computer or a phone pair with this computer. It has
 // one thing to do at a time: scan the code, then answer one question. Settings
-// shows it as a page and Remotes as a section. Identities and the certificate
+// and the Remote sidebar show it as a page. Identities and the certificate
 // are in Settings › Remote access.
 type PairDevice struct {
 	ui.Base
@@ -97,7 +96,7 @@ type PairDevice struct {
 	titleRect, codeRect, textRect, tipsRect, clockRect, qrRect, barRect ui.Rect
 }
 
-var _ activitylist.SectionBody = (*PairDevice)(nil)
+var _ GuideBody = (*PairDevice)(nil)
 
 // NewPairDevice builds the screen with its component ID.
 func NewPairDevice(th *theme.Theme, id ui.ComponentID) *PairDevice {
@@ -114,8 +113,7 @@ func NewPairDevice(th *theme.Theme, id ui.ComponentID) *PairDevice {
 	return p
 }
 
-// SetPage makes the screen a page of its own: the keyboard goes around inside
-// it, Esc belongs to the page's owner, and decide carries out the decisions
+// SetPage makes the screen a page of Settings: Esc belongs to the page's owner, and decide carries out the decisions
 // instead of a PairMsg.
 func (p *PairDevice) SetPage(decide func(ctx ui.EventContext, action, request string) ui.EventResult) {
 	p.page, p.decide = true, decide
@@ -181,7 +179,7 @@ func (p *PairDevice) Link() string {
 	return ""
 }
 
-// HeaderDetail keeps the countdown visible in the section header when the
+// HeaderDetail keeps the countdown visible beside the title or the steps when the
 // code and its buttons use every row of the body.
 func (p *PairDevice) HeaderDetail() string {
 	if p.stage() == stageScan && p.clockRect.Empty() {
@@ -236,6 +234,41 @@ func (p *PairDevice) stage() pairStage {
 		return stageAllow
 	}
 	return stageScan
+}
+
+// Asks reports a step of a few words: the host cannot show a code yet, or only
+// this computer can open the link.
+func (p *PairDevice) Asks() bool {
+	return p.stage() < stageScan || p.stage() == stageScan && p.loopback()
+}
+
+// Steps are the way to a new device.
+func (p *PairDevice) Steps() ([]string, int) {
+	step := 0
+	switch p.stage() {
+	case stageCompare, stageFinishing:
+		step = 1
+	case stagePaired:
+		step = 2
+	}
+	return []string{"Scan", "Same pictures", "Ready"}, step
+}
+
+// Scene shows both devices when neither the scan code nor the pictures do.
+func (p *PairDevice) Scene() (Scene, bool) {
+	scene := Scene{Other: ui.PhoneIcon, Name: "Phone or computer"}
+	switch p.stage() {
+	case stageScan, stageCompare:
+		return Scene{}, false
+	case stageStarting, stageFinishing:
+		scene.State = SceneWorking
+	case stagePaired:
+		scene.State = SceneJoined
+	}
+	if p.accepted.Name != "" {
+		scene.Name = p.accepted.Name
+	}
+	return scene, true
 }
 
 // pairingWindow bounds how long before its end a window opened, so a device
@@ -496,16 +529,6 @@ func (p *PairDevice) linkActions(scan bool) {
 // GridWidth is the exact width of the scan code, including its quiet zone.
 func (p *PairDevice) GridWidth() int { return p.grid }
 
-// WantedWidth is the width that shows the scan code and then the pictures as
-// tiles, or 0. It stays while the window is open, so that a sidebar which grew
-// for the code does not jump when a device asks.
-func (p *PairDevice) WantedWidth() int {
-	if p.grid == 0 {
-		return 0
-	}
-	return max(p.grid, ui.MatchCodeWidth(remotelink.SASLength)) + bodyInset + 1
-}
-
 const (
 	besideWidth = 36 // the least columns of words beside the code
 	wordsWidth  = 60 // the most columns of a line that reads well
@@ -528,7 +551,7 @@ func (p *PairDevice) columns(width, height int) int {
 // blocks are the parts in one column, from the top. The scan code already has
 // a quiet zone around it and is never cut. Where the rows do not hold
 // everything, the tips go first, then the text, the countdown (its
-// section header shows it, HeaderDetail) and the title; the code and the
+// title shows it, HeaderDetail) and the title; the code and the
 // buttons stay.
 func (p *PairDevice) blocks(width, height int) []bodyBlock {
 	columns := p.columns(width, height)
@@ -576,9 +599,6 @@ func wrapped(text string, width int) []string {
 	}
 	return rendering.WrapText(text, max(1, width))
 }
-
-// BodyHeight requests space for the complete code.
-func (p *PairDevice) BodyHeight(width int) int { return 1 + bodyStack(p.blocks(width, 1<<16)) }
 
 // EnterFocus starts at the buttons. A question starts on no control: the person
 // has to choose an answer, and an Enter meant for something else cannot give
@@ -677,18 +697,14 @@ func (p *PairDevice) SetTokens(t *ui.TokenSet) {
 	}
 }
 
-// leave moves the keyboard out of the screen, or around to its other end in
-// a page.
-func (p *PairDevice) leave(forward bool) ui.EventResult {
-	if p.page {
-		if !forward {
-			p.actions.FocusLast()
-			return focusTarget(p.actions.ID())
-		}
+// around moves the keyboard to the first or the last button of the screen.
+func (p *PairDevice) around(forward bool) ui.EventResult {
+	if forward {
 		p.actions.FocusFirst()
-		return focusTarget(p.actions.ID())
+	} else {
+		p.actions.FocusLast()
 	}
-	return ui.EventResult{Handled: true, Action: &ui.Action{ID: activitylist.ActionLeaveBody, Payload: activitylist.LeaveBody{ID: p.ID(), Forward: forward}}}
+	return focusTarget(p.actions.ID())
 }
 
 // Handle moves the keyboard from a question to its answers, and makes Esc go
@@ -698,8 +714,10 @@ func (p *PairDevice) Handle(_ ui.EventContext, e ui.Event) ui.EventResult {
 		return ui.EventResult{}
 	}
 	switch key := e.Key; {
-	case key.Code == tea.KeyEsc && key.Mod == 0 && !p.page, key.Code == tea.KeyUp && !p.page, key.Code == tea.KeyTab && key.Mod == tea.ModShift:
-		return p.leave(false)
+	case key.Code == tea.KeyEsc && key.Mod == 0 && !p.page:
+		return back()
+	case key.Code == tea.KeyUp && !p.page, key.Code == tea.KeyTab && key.Mod == tea.ModShift:
+		return p.around(false)
 	case key.Code == tea.KeyTab, key.Code == tea.KeyDown, key.Code == tea.KeyLeft, key.Code == tea.KeyRight:
 		p.actions.FocusFirst()
 		return focusTarget(p.actions.ID())
@@ -715,9 +733,9 @@ func (p *PairDevice) HandleAction(ctx ui.EventContext, action ui.Action) ui.Even
 	case ui.ActionQRColors:
 		return p.qr.ToggleQRColors(p.actions)
 	case "actionbar.exit.forward":
-		return p.leave(true)
+		return p.around(true)
 	case "actionbar.exit.backward":
-		return p.leave(false)
+		return p.around(false)
 	case ActionHostHere:
 		p.here = true
 		p.rebuild()

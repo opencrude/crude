@@ -40,7 +40,7 @@ fill. The shared `ui.FormField` painter owns this rule for every consumer.
 | Plan host permission and plan decision | Read-only dock text wraps inside its own scroll area. Page Up, Page Down and the wheel scroll the details without moving the actions. The docked action bar wraps whole labels and shortcuts when it needs more than one row. Enter defaults to **Do not run** for host permission and **Keep planning** for a proposal. | `ui.NewDockedReadingForm`, `ui.ActionBar` |
 | Background job controls | The **Job** link reveals its originating call. Native Output and Stop buttons target the exact job. Only running rows offer Stop; it becomes the close glyph on narrow grids. The status column carries the phase and progress for capabilities. Arrows navigate the control grid; Tab follows reading order. Opening is passive. | same |
 | Chat Latest | Exact-screen native `ui.Button` centered in the existing activity gap when scrolled up; materializes the tail and re-arms follow, without extra transcript height. | same |
-| Footer panel controls | Contiguous theme-derived `ui.ActionSpans` in order: `Problems`, `Terminals`, `Git`, `Performance`, `Workspace`. Each destination shows a text label. With Nerd Fonts enabled, add its matching icon, except when severity counts already identify Problems. Icons share the label's hit target and width budget. The Git pill carries no count; the changed-file count stays in the header Git identity. Only the open panel has a full fill; it stays inside its own row. A closed panel is a quiet tint of its hue, a stronger one when it has news. The pointer adds a little of the same hue (`StatusStripHoverColors`), never the general hover fill. `Segment.Primary` gives a full fill to one action such as **Send**. While the bar at the right edge is not shown, Workspace groups counts for unread notices, running jobs and connected MCP servers (`@1`) on the same fill. Each count opens the matching page. Keep all three counts available in compact mode; Performance is an app utility with no session slash command. All remain available without an active agent. The selected destination, actionable attention and Workspace take priority when space is constrained; a reserved `More` target exposes every destination without clipped pills. Ranked guidance and completion feedback retain up to half the row before navigation overflows, except that the selected destination, actionable attention and `More` always keep their room when the row can hold them. The Workspace pill opens Notices by default. Previous agents are searchable on Agents. Local History actions open Local History. |
+| Footer panel controls | Contiguous theme-derived `ui.ActionSpans` in order: `Problems`, `Terminals`, `Git`, `Performance`, `Workspace`. Each destination shows a text label. With Nerd Fonts enabled, add its matching icon, except when severity counts already identify Problems. Icons share the label's hit target and width budget. The Git pill carries no count; the changed-file count stays in the header Git identity. Only the open panel has a full fill; it stays inside its own row. A closed panel is a quiet tint of its hue, a stronger one when it has news. The pointer adds a little of the same hue (`StatusStripHoverColors`), never the general hover fill. `Segment.Primary` gives a full fill to one action such as **Send**. While the bar at the right edge is not shown, Workspace groups counts for unread notices, running jobs and connected MCP servers (`@1`) on the same fill. Each count opens the matching page. Keep all three counts available in compact mode; Performance is an app utility with no session slash command. All remain available without an active agent. The selected destination, actionable attention and Workspace take priority when space is constrained; a reserved `More` target exposes every destination without clipped pills. Ranked guidance and completion feedback retain up to half the row before navigation overflows, except that the selected destination, actionable attention and `More` always keep their room when the row can hold them. The Workspace pill opens Notices by default. Find saved conversations in Chats. Local History actions open Local History. |
 | Text command links | `ui.ActionLink` gives enabled labels the link color. The underline comes with the pointer; a terminal without the icon font or with few colors has it always. Panel links use `VariantSecondary` (`ColorAccent2`), matching Problems. Focus adds the shared selection fill and bold ink; disabled links stay muted and do not activate. New command links use this control, not a local underline or bracket wrapper. |
 
 A `ui.Button` without a named variant is quiet. Use `VariantPrimary` for
@@ -98,7 +98,7 @@ Shift extends the range. Ctrl+A selects filtered resources, not subcommands,
 headings or disabled rows. Escape clears marks. The trailing menu, right-click
 and Shift+F10 act on a checked group only when the addressed row belongs to it.
 Memory reviews checked deletions together. Notices can mark or dismiss a group.
-Agents, Board and Local History can copy a group. Open, restore and
+Chats, Board and Local History can copy a group. Open, restore and
 other single-destination operations never fan out across checked resources.
 
 In Notices, Workspace lists, Local History, Memory, Board, Background jobs
@@ -142,7 +142,7 @@ reserves one icon column across all rows, even on rows without an icon.
 |---------|--------|
 | Command palette list | `ui.List` with section headings, in the same column as the rows |
 | File tree | `ui.Tree` via `shelltree` |
-| Activity lists (Workspaces / Agents / Remotes) | `ui.VirtualList` via `activitylist`. Resources may supply a secondary line; workspace paths sit under their names in theme-muted ink, with no blank separators. Keep the leading padding clear. The open destination uses an accent icon; other destination icons are muted. Without a destination icon, `TokenSet.ResourceLabel` marks the open row with bold `ColorFg` text. On a focus fill it keeps the contrasting row ink. Do not add a stripe or underline. Command rows keep a theme-derived `ColorSubPaneBg` idle fill and share the sidebar focus/hover palette. The launcher's `ui.ProgressRule` sits beneath search, with loading motion on the Host clock and no loading-text row. Agents is an accordion of titled sections in the same list control: a header row (bold title, quiet rule, count, end chevron) above a body that scrolls on its own with its own `ScrollbarControl`. Rows and inline bodies start at the title's column; no column is reserved for a chevron. A row that folds a family ends its count badge with the same chevron, and the badge and chevron are one touch target before the detail column. Trees with nested levels (Files, Problems, Find in Files, Git changes, diff files) keep their leading tree disclosure, which marks the depth. The last open body takes the spare height, including inline forms. Collapsed headers stay above or below open bodies in order. Terminals and Git live in the workspace dock, never in the activity rail. |
+| Activity lists (Workspaces / Chats / Remote) | `ui.VirtualList` via `activitylist`. Search comes first. Start rows follow it. Workspace rows show names; hover and search include the full path. The current resource and the keyboard cursor are independent. |
 | Git change list | `gitpanel` grouped list with shared `RowCheckbox` controls for files and tri-state section headers. A shared checkbox `ToggleButton` selects all files eligible for staging; Stage N / Unstage N buttons act on the checked sets; without checks Stage all N takes every unstaged file, and Unstage does not show. Row buttons (plus, minus and an arrow back, or words without a Nerd Font) stage, unstage or discard the row under the pointer or the cursor. Every button at the right of a pane ends on one column (`actionEnd`): the status row, the message, the list toolbar and the rows, and the file and hunk headers of the diff. A blank column keeps them clear of the scrollbar, and they stay there without one. **Commit** is the only primary action. `gitdiff.PaintPath` shows a file as icon, name and quiet folder in every list of changes. The files and the commit half share a `SplitDivider` when both fit. Click or Enter opens a main-area `gitdiff.Document` review (sticky headers, folded gaps, unified/split). In the review each run of changed lines has a `RowCheckbox` that says whether it is staged. The line numbers of a split stand beside the middle, and the fill of a change crosses it (`flow.go`). |
 | Git repositories | `gitpanel` uses a native `VirtualList` with a scrollbar. The exact worktree root identifies a row. The displayed repository is independent of browsing focus. The visible list refreshes from the workspace Git catalog without taking focus or selecting a repository. |
 | Message list | ✅ `chatprojection.Renderer` export; `shellchat` paints message-level `ui.VirtualList`; all rows native `PaintLine` (markdown/thinking bridged at render time via `BridgeAnsiLine`); main `ScrollbarControl` |
@@ -153,8 +153,8 @@ reserves one icon column across all rows, even on rows without an icon.
 | Find in Files results | native `ui.VirtualList` + `ui.ScrollbarControl` |
 | Header workspace switcher | Popover `WindowFrame`, `FilterField` and a uniform `List` with `ScrollbarControl`. Match full names and paths with the shared list query. Pin workspace commands below the scrolling results. On very short grids, scroll the commands too rather than clipping them. |
 | Launcher workspaces | VirtualList name/path pairs with non-interactive separator rows in the right pane; dedicated-row FilterField, ScrollbarControl and ProgressRule; one shared row stride drives paint, scrolling and context menus. A phone uses `WorkspaceRows` touch rows with a search field and its own `ScrollbarControl` |
-| Recent Workspaces sidebar | The same retained `activitylist` screen as Agents/Skills/MCP: `panelchrome` icon/search/count header, launcher-standard ProgressRule, name/path pairs in one variable-height resource item (accent on the attached root), + New workspace command row with a persistent idle fill, ScrollbarControl and SplitDivider. Paths use theme-muted text and remain visible beneath names; no empty separator rows. Both lines share selection, hover and context targeting. A single resource click or Enter requests the exact-path switch confirmation; it does not attach until approved. New workspace activates on one click. Refresh stays on the Files-style header or background menu. Open/Copy path/Delete use the same row-menu builder as Home. Home and rail share one recent-access catalog and the same Cancel-default navigation confirmation. |
-| Connections (Remotes) sidebar | Shared `activitylist` header/search/progress/list/divider and Workspaces' visible-only loading cadence. Names and host/status lines target one connection-aware row menu: Connect/Open, Test, Edit/Pair, and Remove. The header and background offer Add and Refresh. Local has no saved-connection operations; current remotes cannot be removed. Refresh has no dedicated list/footer row, preserves the usable catalog on error and clears its error on retry. The mandatory globe stays beside Recent Workspaces and offers no ineffective pin/reorder controls. |
+| Workspaces sidebar | Search, **New workspace**, then one row per workspace. Hover and search include the path. Click or Enter requests confirmation with the exact path and Cancel selected. The row menu shares Open, Copy path and Delete with Home. Refresh remains a menu action. |
+| Remote sidebar | Search, **Add a computer**, **Use my phone**, then computers. Refresh keeps the list usable. An action opens a window on a wide screen or replaces the list with a page on a narrow screen or phone. |
 | LSP popup lists | List |
 | Completion and selected documentation | Content-sized caret-anchored WindowFrame with one native List/Scrollbar and read-only TextArea, adjacent on wide frames and stacked when constrained. Thin native wrappers observe selection intents without another item, cursor or scroll model; Host inventory and identity validation read the promoted native List source. Wrapper descriptors retain exact IDs with unresolved effects until the contextual shell owner authorizes them. Selected documentation is passive; Ctrl+PgUp/PgDn uses native page movement; Enter/Tab revalidates only the original insertion ([completion documentation](editor.md#completion-documentation-and-original-insertion)). |
 | Parameter information | Content-sized WindowFrame/TextReader: native delimiter input opens a passive caret-anchored card after canonical acknowledgement, while Alt+I/context explicitly requests the complete focusable reader. Overflow uses the native scrollbar. One request/source/context owner; quiet automatic absence, normal explicit feedback, Escape/outside retirement. Neither surface writes source ([parameter information](editor.md#parameter-information)). |
@@ -199,7 +199,7 @@ review after a destructive action. A group is not a confirmation.
 | Surface | Direct actions and groups |
 |---|---|
 | Editor | Clipboard, Find, Find and replace, Go to line, common edits, Ask Crude, and available frequent code actions are direct. Ask Crude runs the question, and its chevron opens the other questions. Lines and selection, Document, Compare, Code, Git, and Plan review collect secondary actions when applicable. |
-| Files and tabs | Open, copy paths, file operations, every close action of a tab, and common placements stay direct. Use Open in for alternate destinations, New beside this file for sibling creation, and Layout or Move to pane for extra directions. Every tab, the blank strip and an empty pane end with the same **Agents** section: New agent and New incognito agent are direct; New agent with and Restore agent are searchable lists. Every list of agents, accounts and models is the same three levels (`App.leadRows`, `App.leadAccountRows`, `App.modelsMenu`): the start page, New agent with, and the account and model of the chat header. A level that reads from a service or a long list sets `ui.ContextMenuState.Lazy`, so the search of its parent leaves it out until a person opens it. |
+| Files and tabs | Open, copy paths, file operations, every close action of a tab, and common placements stay direct. Use Open in for alternate destinations, New beside this file for sibling creation, and Layout or Move to pane for extra directions. Every tab, the blank strip and an empty pane end with the same **Chats** section: New chat and New incognito chat are direct; New chat with and Open a chat are searchable lists. Every list of agents, accounts and models is the same three levels (`App.leadRows`, `App.leadAccountRows`, `App.modelsMenu`): the start page, New chat with, and the account and model of the chat header. A level that reads from a service or a long list sets `ui.ContextMenuState.Lazy`, so the search of its parent leaves it out until a person opens it. |
 | Composer, attachments, transcript and terminals | Clipboard and primary actions are direct. The chat input adds Select all, **Attachments** (Attach file, Clear attachments with the count) and **Prompt** (Prompt history, Clear input). An attachment has Open plus alternate destinations under Open in. Place terminal contains alternate placements, not a second copy of the current placement. |
 | Git | Repository actions keep common branch, sync, and path actions direct. Groups hold setup, patches, multi-repository operations and other secondary actions. Search matches commands inside those groups. Commit rows keep Open and Copy commit hash direct. |
 | Resource and status panels | Keep short row menus flat, including Problems, Notices, Local History, Board, Memory, Background Jobs and Language Tools. Keep shelf and catalog pickers distinct from action menus; their search filters resources and retains fixed commands. |
@@ -252,17 +252,10 @@ selects only the background the strip sits on (shell `ColorBg` vs popup
   characters; consumers mark a state with it instead of editing label text. The
   main bar uses it for an editor tab with unsaved changes (`window.TabModified`,
   synced per frame from the live editor by `viewmodel.syncEditorTabPresentation`).
-- **Agent status** uses `ui.TabStatus` on the name, including inline
-  question and approval tabs. With Nerd Fonts, the Agents rail robot stays
-  in place through all work phases. A one-cell glyph gets a space after it;
-  a two-cell glyph fills the same slot. Without Nerd Fonts, only the name
-  changes color. The theme's primary accent blends toward the foreground
-  and back every 2.8 seconds on the shared clock. Waiting for input, failure,
-  completion and stop stay steady. A steady terminal icon and accent color
-  replace the check while background commands outlive the turn.
-  Neither the name nor the close button
-  moves when the phase changes. The selection rule is independent.
-  Incognito uses the same mask on the Agents list, tab and chat activity
+- **Chat tabs** keep one icon slot for the model logo. A state that needs
+  the person replaces the logo in that slot. It does not move the name or
+  close button. The selection rule is independent.
+  Incognito uses the same mask on the Chats list, tab and chat activity
   switch. The switch is reversible in the creating window until first input.
   It rests on the chat background. Use muted ink for off and bold accent
   ink for on, including when locked. Only hover or focus adds a fill.
@@ -664,10 +657,10 @@ Jobs already have Output and Stop. Tap the status for other actions.
 Use `ui.SelectionHeader` for browse lists, including Workspace pages,
 sidebar lists and search results. Until the first check, reserve no
 space or hit target for selection. Then show `[-] N selected` or `[+] N selected`.
-In an accordion, align the active section's selector above its row checkboxes.
-Leave other headings alone. Shorten the selection label in a narrow pane.
-Tap the header to check all filtered resources, or clear a full selection.
-Each accordion section owns its own group. Do not count commands, headings,
+In a sidebar, give the selection count its own row immediately above the
+list. Align the header check with row checks. A narrow pane can shorten the
+label. Tap the header to check all filtered resources or clear a full selection.
+Count each path once. Do not count commands, headings,
 disabled rows or continuation lines. Use `RowChecksOnSelection`: only the
 first mark reveals `[x]` and `[ ]` at the left of the rows. Show applicable
 group actions and remove them with the last mark. Keep single-row restore
@@ -702,23 +695,20 @@ second for picker-style collections. Workspace navigation uses the shared
 single-click activation policy to request its existing confirmation. Command
 rows always fire on a single click — a
 button that needs a double click reads as broken.
-Command rows retain `ColorSubPaneBg` when focus or hover leaves; focus/hover
-feedback never provides their only visible background. This is control chrome,
-not a current-resource marker. **New Agent** and **New workspace**
-are ordinary command rows directly below the search rule. Keep **New Agent**
-above both agent headers so that closing either group never hides the command.
-Remotes has no command row: **Add a connection** and **Pair a device** are
-accordion sections whose bodies hold their inline forms
-(`activitylist.SectionBody`). A form body uses the shared Form and ActionBar on
-the sidebar background and aligns labels, instructions and actions with the
-section title. Give up space between blocks before clipping actions. Opening one form closes the other and gives it the keyboard;
-Esc goes back to its header.
+`activitylist.Screen.SetStarts` places **New chat**, **New workspace**, **Add a
+computer** and **Use my phone** below the search in their respective sidebars.
+Click, Enter and Space activate a start row. Down from search goes to the first
+start. Right opens a start row’s menu when it has one. Esc returns. The list
+uses one scroll position. Date headings are not buttons. Only a chat with
+children can fold its branch.
 
-The same `ui.ProgressRule` used by the launcher and settings sits directly under
-sidebar search. Its row stays reserved so catalog refresh never moves the item
-hit targets. Loading changes only the rule's ink, not labels or row count; the
-catalog owner stops animation on completion and only visible loading views use
-the fast frame clock.
+On wide screens the two Remote actions open a window. On narrower screens
+and phones the same controls open on a page in the sidebar. A complete pasted
+link starts pairing. Leaving **Add a computer** stops a pending request and
+keeps the link. See [Remote](network.md#client-connection-manager).
+
+A refresh must not move targets. On short screens give the blank row to
+content. A loading rule can use available space without adding a row.
 
 `ui.ListItem.Subtitle` retains an optional secondary resource line. The shared
 VirtualList owns its two-row height, scrolling and hit lookup; names and paths
@@ -734,11 +724,8 @@ theme and middle truncation at the pane width, without extra separator rows.
   last column to an overflowing collection, below any fixed table heading.
   The adjacent cell belongs to the row or its action, not the scrollbar.
   A floating window supplies its own frame; do not inset the page again.
-- The Agents page mounts `activitylist.NewPanel`: the sidebar list with no
-  leading inset (`panelchrome.Title.Flush`), quiet headings instead of
-  accordion sections, and `SetSelectionBar` for joined group actions. Its
-  rows, folds, menus and group operations are the sidebar's owners
-  (`agentTreeItems`, `savedAgentRows`, `resourceRowMenu`, `resourceGroupOps`).
+- The Workspace **Chats** page shares the sidebar’s rows, folds, menus and
+  group operations. `SetSelectionBar` joins the group actions.
 
 ## Icons, bars and rows
 
@@ -753,7 +740,7 @@ for the checked names and aliases.
 |---|---|---|---|
 | Agent or new chat | `AgentIcon` | `nf-md-robot` | U+F06A9 |
 | Previous or restored agent, prompt or local history | `HistoryIcon` | `nf-fa-history` | U+F1DA |
-| Account, person or New Agent With | `PersonIcon` | `nf-fa-user` | U+F007 |
+| Account, person or New Chat With | `PersonIcon` | `nf-fa-user` | U+F007 |
 | Skills | `SkillsIcon` | `nf-fa-magic` | U+F0D0 |
 | MCP server or externally driven agent | `MCPIcon`, `DrivenIcon` | `nf-fa-plug` | U+F1E6 |
 | Connect to a kernel | `ConnectIcon` | `nf-fa-plug` | U+F1E6 |

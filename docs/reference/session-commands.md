@@ -44,18 +44,17 @@ need a selected agent; plan commands a proposed plan; file commands an open
 editor; language commands a connected language server; Markdown views a
 Markdown file; inlay commands a language service; project search, Go to File
 and workspace settings a workspace folder; Git commands a repository;
-**Restore Agent…** a minimized or earlier agent; **New Incognito Agent** a
+**Open a Chat…** a minimized or earlier chat; **New Incognito Chat** a
 connection that supports it; **Connect to Remote** a window on this computer
 and **Switch Backend** a window on a remote core; and **Restart to Update** an
-installed update. **New Agent**, **New Incognito Agent**, **New Agent With…**
-and **Restore Agent…** share their owners with the tab rail's **Agents**
-section. **Add a Connection** and **Pair a Device** open those sections of
-**Remotes**. Plan mode,
+installed update. **New Chat**, **New Incognito Chat**, **New Chat With…**
+and **Open a Chat…** share their owners with the tab menu's **Chats**
+section. In **Remote**, choose **Add a computer** or **Use my phone**.
+Plan mode,
 goals and fork follow the established Codex contracts (`/plan`, `/goal`,
 `/fork`); Crude adds runtime enforcement and an independent goal verifier.
-There is no `/sessions`: earlier agents are listed under **Previous agents** in
-the Agents view (palette **Previous Agents**, Ctrl+Alt+S); see
-[Agents panel](interaction-matrix.md#agents-panel).
+There is no `/sessions`. Search **Chats** or use **Previous Chats**
+(Ctrl+Alt+S) for earlier conversations. See [Chats](interaction-matrix.md#chats).
 
 ## Shell access (`/elevate`)
 
@@ -71,7 +70,7 @@ using `/yolo` does not start a conversation. A child, a fork, Workspace Errand
 or a resumed session cannot opt in. Use the same switch or command to turn
 Incognito off before the first message. This restores the session's previous
 memory and logging choices. After input, the conversation stays private.
-A mask marks the tab, Agents list and chat strip with Nerd Fonts; otherwise
+A mask marks the tab, Chats list and chat strip with Nerd Fonts; otherwise
 these surfaces use text.
 
 Incognito is a **retention policy**, not a separate security account. Other
@@ -98,7 +97,7 @@ goes along: its text, the caret and its attachments (`carriedDraft`). Crude
 copies the attachments before it removes anything; if one cannot be read, it
 clears nothing. If the new agent cannot start, Crude reports the completed
 removal and the startup failure, and the next new agent gets the prompt.
-**Delete agent** on an Agents row removes the agent without starting another.
+**Delete chat…** on a Chats row removes the conversation without starting another.
 The preview becomes stale if the session or the application choices change.
 Clear closes the conversation and removes its saved session, attachments,
 agent inventory, notices and session undo links. This includes data owned by
@@ -112,7 +111,7 @@ cite this session in their immutable evidence; use **Keep what it learned**
 if you want to keep those records. Prompts saved before Crude recorded their
 origin can be removed individually in **Memory → Prompts**.
 
-Check saved agents and choose **Delete agents…** to review them as a group.
+Check saved chats and choose the group delete action to review them together.
 **Deselect all** only removes the checks. **Review each** lets you clear
 or skip each one. Cancel discards
 all decisions before the last one. Every session has its own preview token.
@@ -551,11 +550,11 @@ state the agent's turn is in.
 
 ## Import (`/import`)
 
-- `/import` opens **Restore agent**, the list of the earlier agents. The
+- `/import` opens **Open a chat**, the list of earlier chats. The
   sessions that Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Kimi Code,
   Droid and Pi keep for this folder stand there among the saved chats of
   Crude, the one used last first. The logo says whose session it is. The same
-  rows are in **Previous agents**, on the start page, in the search of the
+  rows are in **Chats**, on the start page, in the search of the
   + menu and in the pane list.
 - A click or Enter opens the session as a normal chat. Crude reads its newest
   state, saves it as a chat and opens that chat. The files of the other agent
@@ -570,7 +569,7 @@ state the agent's turn is in.
   choice can change between two messages.
 - The menu of a program's logo at the right edge has **Older sessions**: the
   sessions of that program for this folder. A program whose files Crude cannot
-  read starts and lists them itself (ACP `session/list`). **Restore agent**
+  read starts and lists them itself (ACP `session/list`). **Open a chat**
   has these programs below its list. See [ACP](acp.md#history-import).
 - The start page lists up to five folders where only other agents worked in the
   last month. Such a folder opens like any workspace.

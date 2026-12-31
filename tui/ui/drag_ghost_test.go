@@ -73,3 +73,26 @@ func TestDragGhostBlockedIntentIsMuted(t *testing.T) {
 		t.Fatal("blocked ghost kept the accent edge")
 	}
 }
+
+func TestDragGhostInlineKeepsNameAndShortensIntentFirst(t *testing.T) {
+	tokens := NewTokenSet(theme.DefaultDark())
+	under := cell.NewCell('x', tokens.Color(ColorFg), tokens.Color(ColorBg), 0)
+	buf := surface.NewCellBuffer(80, 8)
+	buf.Fill(under)
+	g := DragGhost{Inline: true, Label: "notes.txt", Intent: "Move to " + strings.Repeat("deep/", 15) + "target", X: 1, Y: 1}
+	r := g.Rect(80, 8)
+	PaintDragGhost(buf, g, tokens)
+	if r.H != 1 || r.W != 48 || !strings.Contains(ghostRow(buf, r.Y), "notes.txt  Move to ") || !strings.Contains(ghostRow(buf, r.Y), "…") || !strings.Contains(ghostRow(buf, r.Y), "target") {
+		t.Fatal(ghostRow(buf, r.Y))
+	}
+	if buf.Get(r.X+13, r.Y).FG != tokens.Color(ColorMuted) || buf.Get(r.X, r.Y).Char == '▌' {
+		t.Fatal("wrong intent ink or accent bar")
+	}
+	for y := range buf.Height() {
+		for x := range buf.Width() {
+			if !r.Contains(x, y) && buf.Get(x, y) != under {
+				t.Fatalf("shadow or overflow at %d,%d", x, y)
+			}
+		}
+	}
+}

@@ -15,7 +15,6 @@ import (
 
 	"crude/tui/fileicons"
 	"crude/tui/rendering"
-	"crude/tui/screens/activitybar"
 	"crude/tui/screens/gitdiff"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/panelchrome"
@@ -626,7 +625,7 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 			problemIcon = ui.ProblemsIcon.Nerd
 		}
 		terminalIcon, performanceIcon = ui.TerminalIcon.Nerd, ui.PerformanceIcon.Nerd
-		gitIcon, workspaceIcon = gitdiff.BranchIcon(true), activitybar.ViewWorkspaces.Icon(true)
+		gitIcon, workspaceIcon = gitdiff.BranchIcon(true), ui.WorkspaceIcon.Nerd
 	}
 	workspaceHue := ui.ColorAccent
 	if needsInput > 0 {
@@ -1043,7 +1042,7 @@ func (m *App) noticeAgentAction(owner statuscenter.ResourceRef) (action, label, 
 		}
 	}
 	if _, ok := m.savedSession(owner.SessionID); ok {
-		return "session:resume:" + owner.SessionID, "Open agent", ""
+		return "session:resume:" + owner.SessionID, "Open chat", ""
 	}
 	return "", "", "The agent and its saved session are not available."
 }

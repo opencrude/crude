@@ -190,8 +190,8 @@ func TestClosingOrchestratorTabCleansEntireAgentSubtree(t *testing.T) {
 		t.Fatalf("idle count after close=%d, want 0", got)
 	}
 
-	items := app.agentSidebarItems()
-	if len(items) != 1 || items[0].ID != sidebarItemNewAgent {
+	items := app.chatRows(&app.agents.chats, false)
+	if len(items) != 0 {
 		t.Fatalf("Agents panel did not remove the closed agents: %#v", items)
 	}
 }
@@ -367,15 +367,15 @@ func TestCompletedSubAgentCanBeReopenedForReview(t *testing.T) {
 	if app.ws.PaneMgr().Get("child") != pane || app.subPaneProjections.Existing("child") != projection {
 		t.Fatal("completion discarded the retained review surface")
 	}
-	for _, item := range app.agentSidebarItems() {
+	for _, item := range app.chatRows(&app.agents.chats, false) {
 		if item.ID == "agent:child" {
 			t.Fatal("the idle family did not collapse by default")
 		}
 	}
 	app.toggleAgentFold("agent:root")
 	foundClosedReview := false
-	for _, item := range app.agentSidebarItems() {
-		if item.ID == "agent:child" && item.Icon == ui.SuccessIcon.ForFont(app.rootHost.Tokens().NerdFont()) {
+	for _, item := range app.chatRows(&app.agents.chats, false) {
+		if item.ID == "agent:child" && item.Icon == app.chatIcon(app.ws.AgentMgr().Node("child")) && strings.Contains(strings.ToLower(item.Tooltip), "finished") {
 			foundClosedReview = true
 		}
 	}

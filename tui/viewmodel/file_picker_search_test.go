@@ -303,14 +303,16 @@ func TestFilePickerDoubleClickFolderAdvancesBreadcrumb(t *testing.T) {
 		t.Fatal("folder tree not mounted")
 	}
 	click := tea.MouseClickMsg{X: row.X + 2, Y: row.Y, Button: tea.MouseLeft}
-	first := host.Handle(click)
+	host.Handle(click)
+	first := host.Handle(tea.MouseReleaseMsg(click))
 	if first.Cmd == nil {
 		t.Fatal("first folder click did not start child loading")
 	}
 	if _, ok := first.Cmd().(filepickerscreen.LoadMsg); !ok {
 		t.Fatalf("first folder click command=%T", first.Cmd())
 	}
-	second := host.Handle(click)
+	host.Handle(click)
+	second := host.Handle(tea.MouseReleaseMsg(click))
 	if second.Cmd == nil {
 		t.Fatal("double-click did not emit navigation")
 	}

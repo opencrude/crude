@@ -32,7 +32,7 @@ func TestAgentRenameFromInactiveTab(t *testing.T) {
 		t.Fatal("no inactive tab")
 	}
 	rowJourneyClick(t, app, x, y, tea.MouseRight)
-	chooseMenuItem(t, app, "Rename agent…")
+	chooseMenuItem(t, app, "Rename chat…")
 	if app.TextPrompt == nil || app.TextPrompt.ValueText() != old {
 		t.Fatal("rename did not target the clicked agent")
 	}
@@ -55,9 +55,12 @@ func TestAgentRenameFromInactiveTab(t *testing.T) {
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		return app.ws.AgentMgr().Node(id).Label == "Release review"
 	})
-	app.paintShellFrame()
-	if app.AgentView.ActiveID() != other || !strings.Contains(app.Win.TabByTitle(app.agentTabTitle(id)).DisplayTitle, "Release review") {
-		t.Fatal("rename changed focus or did not update the tab")
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
+		app.paintShellFrame()
+		return strings.Contains(app.Win.TabByTitle(app.agentTabTitle(id)).DisplayTitle, "Release review")
+	})
+	if app.AgentView.ActiveID() != other {
+		t.Fatal("rename changed focus")
 	}
 	if err := app.ws.(shellport.AgentRenamer).RenameAgent(t.Context(), coreprotocol.AgentRenameRequest{
 		SessionID: session, Previous: old, Name: "Stale",
@@ -65,7 +68,7 @@ func TestAgentRenameFromInactiveTab(t *testing.T) {
 		t.Fatal("a stale prompt overwrote the new name")
 	}
 	app.toggleWorkspacePanel(termdock.PanelWorkspace)
-	clickHubTab(t, app, "Agents")
+	clickHubTab(t, app, "Chats")
 	// Target the panel, not the tab with the same label.
 	rect, _ := app.mountedRowRect(app.hub.agents.list)
 	for y = rect.Y; y < rect.Y+rect.H; y++ {
@@ -81,7 +84,7 @@ func TestAgentRenameFromInactiveTab(t *testing.T) {
 	if app.LastContextMenu == nil {
 		t.Fatalf("no row menu at %d,%d in %v, hit=%v:\n%s", x, y, rect, app.rootHost.HitTest(x, y), paintedText(app))
 	}
-	chooseMenuItem(t, app, "Rename agent…")
+	chooseMenuItem(t, app, "Rename chat…")
 	if app.TextPrompt == nil || app.TextPrompt.ValueText() != "Release review" {
 		t.Fatal("panel rename did not use the committed name")
 	}
@@ -95,7 +98,7 @@ func TestAgentRenameFromInactiveTab(t *testing.T) {
 	}
 	side, _ := app.screenRectOf(activitylist.ScreenID)
 	rowJourneyClick(t, app, side.X+4, side.Y+at, tea.MouseRight)
-	chooseMenuItem(t, app, "Rename agent…")
+	chooseMenuItem(t, app, "Rename chat…")
 	if app.TextPrompt == nil || app.TextPrompt.ValueText() != "Release review" {
 		t.Fatal("sidebar did not offer the same name")
 	}

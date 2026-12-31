@@ -26,20 +26,23 @@ func TestTreePaintAndActivate(t *testing.T) {
 	}
 
 	res := tree.Handle(EventContext{LocalX: 5, LocalY: 1}, MouseClickEvent(tea.MouseClickMsg{Button: tea.MouseLeft}))
+	if !res.Handled || res.Action != nil {
+		t.Fatal("activated before release")
+	}
+	res = tree.Handle(EventContext{LocalX: 5, LocalY: 1}, NormalizeEvent(tea.MouseReleaseMsg{Button: tea.MouseLeft}))
 	if !res.Handled || res.Action == nil || res.Action.ID != "tree.activate" {
 		t.Fatalf("activate result=%+v", res)
 	}
 }
 
-func TestTreeBreadcrumbOffsetsRows(t *testing.T) {
+func TestTreeRowsBelowExternalPath(t *testing.T) {
 	tree := NewTree("tree", NewTokenSet(theme.DefaultDark()))
 	tree.SetItems([]TreeItem{{ID: "/a", Label: "a"}})
-	tree.SetBreadcrumb("parent/", false)
-	tree.Layout(LayoutContext{}, Rect{W: 20, H: 5})
-	if tree.rowAt(0) != -1 {
+	tree.Layout(LayoutContext{}, Rect{Y: 1, W: 20, H: 5})
+	if tree.Bounds().Contains(2, 0) || tree.RowAt(-1) != -1 {
 		t.Fatal("breadcrumb row should not hit an item")
 	}
-	if tree.rowAt(1) != 0 {
-		t.Fatalf("row under breadcrumb should be index 0, got %d", tree.rowAt(1))
+	if tree.RowAt(1-tree.Bounds().Y) != 0 {
+		t.Fatalf("row under breadcrumb should be index 0, got %d", tree.RowAt(1-tree.Bounds().Y))
 	}
 }

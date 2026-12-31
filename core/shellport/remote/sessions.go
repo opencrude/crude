@@ -15,6 +15,11 @@ import (
 	"crude/workspace"
 )
 
+// PinSession commits a pin. The registry topic supplies the resulting state.
+func (w *Workspace) PinSession(ctx context.Context, id string, pinned bool) error {
+	return w.call(ctx, coreprotocol.SessionPin, &coreprotocol.SessionPinRequest{SessionID: id, Pinned: pinned}, &coreprotocol.Empty{})
+}
+
 // SetIncognito requests a privacy change for a new conversation. Only a core
 // snapshot changes the visible state.
 func (w *Workspace) SetIncognito(ctx context.Context, id string, enabled bool) error {
@@ -195,33 +200,15 @@ func (w *Workspace) ClearSession(ctx context.Context, request coreprotocol.Sessi
 	return w.call(ctx, coreprotocol.SessionClearApply, &request, &coreprotocol.Empty{})
 }
 
-// HistoryPage lists, in the core, the sessions that other agents keep.
-func (w *Workspace) HistoryPage(ctx context.Context, q sessionimport.Query) (sessionimport.Page, error) {
-	result, err := w.rpc().HistoryPage(ctx, coreprotocol.HistoryPageRequest{Query: q})
-	return result.Page, err
-}
-
-// HistoryRead reads, in the core, one session of another agent.
-func (w *Workspace) HistoryRead(ctx context.Context, entry sessionimport.Entry) (workspace.HistoryPreview, error) {
-	result, err := w.rpc().HistoryRead(ctx, coreprotocol.HistoryReadRequest{Entry: entry})
-	return result.Preview, err
-}
-
-// ImportHistory asks the core to save a previewed session of another agent
-// as a new session.
-func (w *Workspace) ImportHistory(request workspace.HistoryImportRequest) *workspace.NewSessionResult {
-	return w.lifecycle(coreprotocol.NewSession, &coreprotocol.InvocationSessionRequest{History: &request})
-}
-
 // HistoryBrowse operates on history kept on the core's computer.
 func (w *Workspace) HistoryBrowse(ctx context.Context, q sessionimport.Query) (sessionimport.IndexPage, error) {
-	out, err := w.rpc().HistoryBrowse(ctx, coreprotocol.HistoryPageRequest{Query: q})
+	out, err := w.rpc().HistoryBrowse(ctx, coreprotocol.HistoryIndexRequest{Query: q})
 	return out.Result, err
 }
 
 // HistoryFolders operates on history kept on the core's computer.
 func (w *Workspace) HistoryFolders(ctx context.Context, q sessionimport.Query) (sessionimport.FolderPage, error) {
-	out, err := w.rpc().HistoryFolders(ctx, coreprotocol.HistoryPageRequest{Query: q})
+	out, err := w.rpc().HistoryFolders(ctx, coreprotocol.HistoryIndexRequest{Query: q})
 	return out.Result, err
 }
 
@@ -233,7 +220,7 @@ func (w *Workspace) HistoryRefresh(ctx context.Context) (sessionimport.RefreshRe
 
 // HistoryLatest opens a read-only source revision on the core.
 func (w *Workspace) HistoryLatest(ctx context.Context, e sessionimport.Entry) (workspace.HistoryOpening, error) {
-	out, err := w.rpc().HistoryLatest(ctx, coreprotocol.HistoryReadRequest{Entry: e})
+	out, err := w.rpc().HistoryLatest(ctx, coreprotocol.HistoryLatestRequest{Entry: e})
 	return out.Opening, err
 }
 
