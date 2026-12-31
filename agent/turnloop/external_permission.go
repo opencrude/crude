@@ -466,7 +466,9 @@ func (t *ExternalTurn) AskPermission(ctx context.Context, request ExternalPermis
 	}
 	emit, responses, done := t.run.prompts.open(ctx, t.emit)
 	defer done()
-	blockID := row.InternalID
+	// Crude can ask about the same call again when it runs it, so the question
+	// has an id of its own.
+	blockID := provider.NewMessageID()
 	choices := request.choices()
 	tool := row.Function.Name
 	if action.command || action.singleWrite {

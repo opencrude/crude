@@ -160,12 +160,15 @@ type ExternalTurn struct {
 }
 
 type externalTool struct {
-	call     provider.ToolCall
-	kind     string
-	name     string
-	title    string
-	input    json.RawMessage
-	paths    []string
+	call  provider.ToolCall
+	kind  string
+	name  string
+	title string
+	input json.RawMessage
+	paths []string
+	// opened is the first report of the call. It can name the tool server when
+	// a later one, for example a permission request, has a title for people.
+	opened   ExternalToolCall
 	started  time.Time
 	emitted  bool
 	finished bool
@@ -271,7 +274,7 @@ func (t *ExternalTurn) Tool(id string, call ExternalToolCall) {
 			return
 		}
 		tool = t.addToolLocked(id, externalCallID(id))
-		tool.reported = true
+		tool.reported, tool.opened = true, call
 	}
 	if tool.finished || tool.crude {
 		return

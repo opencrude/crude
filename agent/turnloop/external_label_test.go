@@ -107,6 +107,8 @@ func TestNamesCrudeTool(t *testing.T) {
 		{"command with arguments", ExternalToolCall{Kind: "execute", Title: `crude read_file: {"path":"a"}`}, false},
 		{"command kind with the server in the input", ExternalToolCall{Kind: "execute", Title: "crude: read_file", Input: json.RawMessage(`{"server":"crude","tool":"read_file","arguments":{}}`)}, true},
 		{"a command with the same words", ExternalToolCall{Kind: "execute", Title: "crude read_file", Input: json.RawMessage(`{"command":"crude read_file"}`)}, false},
+		{"a command of the tool, not of the program", ExternalToolCall{Kind: "execute", Title: "crude-read_file", Input: json.RawMessage(`{"command":"sleep 60"}`)}, true},
+		{"a command that starts with the same words", ExternalToolCall{Kind: "execute", Title: "crude read_file", Input: json.RawMessage(`{"command":"crude read_file && rm -rf ."}`)}, false},
 		{"another server", ExternalToolCall{Kind: "other", Name: "mcp__other__read_file"}, false},
 	}
 	for _, test := range tests {

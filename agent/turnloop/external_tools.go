@@ -201,14 +201,26 @@ func (t *ExternalTurn) IsCrudeTool(id string) bool {
 		t.mu.Unlock()
 		return ok
 	}
-	call := ExternalToolCall{Kind: tool.kind, Name: tool.name, Title: tool.title, Input: tool.input}
+	reports := tool.reports()
 	t.mu.Unlock()
 	for _, def := range t.run.toolDefs() {
-		if namesCrudeTool(call, def.Function.Name) || idNamesCrudeTool(id, def.Function.Name) {
+		if reportsNameTool(id, reports, def.Function.Name) {
 			return true
 		}
 	}
 	return false
+}
+
+// reports returns what the agent says about the call: its last report and the
+// one that opened it.
+func (t *externalTool) reports() [2]ExternalToolCall {
+	return [2]ExternalToolCall{{Kind: t.kind, Name: t.name, Title: t.title, Input: t.input}, t.opened}
+}
+
+// reportsNameTool reports whether an agent's reports of the call id name the
+// Crude tool name.
+func reportsNameTool(id string, reports [2]ExternalToolCall, name string) bool {
+	return namesCrudeTool(reports[0], name) || namesCrudeTool(reports[1], name) || idNamesCrudeTool(id, name)
 }
 
 // idNamesCrudeTool reports whether an agent made the id of its call from the
@@ -251,7 +263,7 @@ func (t *ExternalTurn) claimLocked(ids []string, name, arguments string) (claime
 			continue
 		}
 		equal := sameJSON(string(tool.input), arguments) || sameJSON(tool.title, arguments)
-		switch names := namesCrudeTool(ExternalToolCall{Kind: tool.kind, Name: tool.name, Title: tool.title, Input: tool.input}, name) || idNamesCrudeTool(id, name); {
+		switch names := reportsNameTool(id, tool.reports(), name); {
 		case names && equal:
 			return tool, true
 		case names && named == nil:
@@ -302,9 +314,16 @@ func namesCrudeTool(call ExternalToolCall, name string) bool {
 	if titleNamesTool(call.Name, name) {
 		return true
 	}
+	if !titleNamesTool(call.Title, name) {
+		return false
+	}
+	if call.Kind != "execute" || namesToolServer(call.Input) {
+		return true
+	}
 	// The title of a command can be the command itself, which can hold any
 	// words.
-	return (call.Kind != "execute" || namesToolServer(call.Input)) && titleNamesTool(call.Title, name)
+	line := externalCommandLine(call.Input)
+	return line != "" && !strings.Contains(plainWords(line), plainWords(call.Title))
 }
 
 func titleNamesTool(title, name string) bool {

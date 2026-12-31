@@ -132,6 +132,8 @@ own project folder over ACP.
   decides itself: Manual, Auto Review, YOLO and Plan mode work as for a model
   of Crude. A question that remains is a Crude approval with the agent's own
   choices. **Always** is a promise of Crude, so it holds for all agents.
+  For a call of Crude's own tools the person gets only the question of Crude,
+  when the tool runs. Each question has an id of its own.
 - **Forms.** A form of the agent (ACP elicitation) shows as Crude questions.
   The answers go back to the agent. Crude declines a form with a field that it
   cannot show.
