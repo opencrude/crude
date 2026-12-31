@@ -674,6 +674,9 @@ func (list *changeList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 		if list.entries[index].header {
 			return list.toggleSection(index)
 		}
+		if list.anyChecked() && list.entries[index].section != sectionConflicts {
+			return list.toggleCheck(index)
+		}
 		list.selected = index
 		paint.Action = &ui.Action{ID: ActionReview, Payload: list.selectedKey()}
 		return paint

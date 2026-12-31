@@ -29,13 +29,15 @@ import (
 
 // Component IDs used by the Problems screen.
 const (
-	ScreenID     ui.ComponentID = "problems"
-	FilterID     ui.ComponentID = "problems/filter"
-	ListID       ui.ComponentID = "problems/list"
-	ScrollID     ui.ComponentID = "problems/scroll"
-	refreshID    ui.ComponentID = "problems/action/refresh"
-	statusID     ui.ComponentID = "problems/action/status"
-	statusAction                = "problems:status"
+	ScreenID ui.ComponentID = "problems"
+	FilterID ui.ComponentID = "problems/filter"
+	ListID   ui.ComponentID = "problems/list"
+
+	actionFirstResult                = "problems.first-result" // Enter in the search field
+	ScrollID          ui.ComponentID = "problems/scroll"
+	refreshID         ui.ComponentID = "problems/action/refresh"
+	statusID          ui.ComponentID = "problems/action/status"
+	statusAction                     = "problems:status"
 
 	// listTop is the first list row: the header row, then its rule.
 	listTop = 2
@@ -188,7 +190,7 @@ func New(th *theme.Theme) *Screen {
 	s.filter = ui.NewFilterField(FilterID, ts)
 	s.filter.SetPlaceholder("Search problems")
 	s.filter.SetPromptPlacement(ui.PromptEnd)
-	s.filter.SetSubmitAction("")
+	s.filter.SetSubmitAction(actionFirstResult)
 	s.filter.OnChanged(func(value string) {
 		// Old rows index the old groups. A new search neither restores that
 		// cursor nor completes a pointer gesture against a reordered file.

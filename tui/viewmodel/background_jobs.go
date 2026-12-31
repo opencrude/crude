@@ -171,18 +171,22 @@ func (m *App) jobMenu(screen *backgroundjobs.Screen, job backgroundjobs.Job) *ui
 				running = append(running, j)
 			}
 		}
-		items := []ui.ContextMenuItem{{Label: "Copy commands", Action: func() { m.copyToClipboard(strings.Join(commands, "\n")) }}, {Label: "Stop running jobs…", Disabled: len(running) == 0, Action: func() {
-			if _, mounted := m.jobsRect(screen); !mounted {
-				return
-			}
-			reviewBatch(m, "stop-selected-jobs", "Stop", "job", "Each selected command and its child processes will stop.", running, func(j backgroundjobs.Job) string { return title(j) + "\n" + j.Command }, func(rows []backgroundjobs.Job) tea.Cmd {
-				var cmds []tea.Cmd
-				for _, j := range rows {
-					cmds = append(cmds, m.terminateBackgroundJob(backgroundjobs.TerminateRequest{Target: screen, Job: j}))
+		var items []ui.ContextMenuItem
+		if len(running) > 0 {
+			items = append(items, ui.ContextMenuItem{Label: "Stop " + countNoun(len(running), "job") + "…", Mark: m.menuMark(ui.StopIcon), Action: func() {
+				if _, mounted := m.jobsRect(screen); !mounted {
+					return
 				}
-				return tea.Sequence(cmds...)
-			})
-		}}}
+				reviewBatch(m, "stop-selected-jobs", "Stop", "job", "Each selected command and its child processes will stop.", running, func(j backgroundjobs.Job) string { return title(j) + "\n" + j.Command }, func(rows []backgroundjobs.Job) tea.Cmd {
+					var cmds []tea.Cmd
+					for _, j := range rows {
+						cmds = append(cmds, m.terminateBackgroundJob(backgroundjobs.TerminateRequest{Target: screen, Job: j}))
+					}
+					return tea.Sequence(cmds...)
+				})
+			}})
+		}
+		items = append(items, ui.ContextMenuItem{Label: "Copy commands", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(strings.Join(commands, "\n")) }})
 		return &ui.ContextMenuState{Title: fmt.Sprintf("%d jobs", len(jobs)), Sections: []ui.ContextMenuSection{{Items: items}, {Items: selection}}}
 	}
 	return &ui.ContextMenuState{Title: title(job), Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{

@@ -716,7 +716,7 @@ var defaultActions = []*ActionDef{
 	},
 	{ID: "git.review", Label: "Review All Changes", Icon: ActionIcon{Text: "-", Nerd: "\ueae1"}, Description: "every changed file as one scrollable diff in the main area", Category: "Git"},
 	{ID: "git.history", Label: "Git History", Icon: ActionIcon{Text: "H", Nerd: CommitIcon.Nerd}, Description: "browse recent commits and their changes in the Git panel", Category: "Git"},
-	{ID: "git.conflicts", Label: "Resolve Conflicts", Icon: ActionIcon{Text: "R", Nerd: MergeIcon.Nerd}, Description: "choose the text to keep in each file with a conflict", Category: "Git"},
+	{ID: "git.conflicts", Label: "Resolve Conflicts", Icon: ActionIcon{Text: "≠", Nerd: MergeIcon.Nerd}, Description: "choose the text to keep in each file with a conflict", Category: "Git"},
 	{ID: "git.lfs.install", Label: "Set Up Git LFS", Icon: ActionIcon{Text: "L", Nerd: "\U000f03d6"}, Description: "configure large file filters and hooks for this repository", Category: "Git"},
 	{ID: "git.lfs.pull", Label: "Download Git LFS Files", Icon: ActionIcon{Text: "l", Nerd: "\uf0ed"}, Description: "download large file content for the current checkout", Category: "Git"},
 	{ID: "markdown.preview", Label: "Markdown Preview", Icon: ActionIcon{Text: "m", Nerd: "\ueb2f"}, Description: "show the rendered Markdown, Typst or SVG", Category: "View"},

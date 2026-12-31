@@ -638,6 +638,9 @@ func (m *App) footerStatusSegments() []shellfooter.Segment {
 	// frame builds this list, so it reserves no unused segment.
 	servers := len(m.capabilities.activity.servers)
 	size := 5
+	if m.agentRailWidth() > 0 {
+		unread, running, servers = 0, 0, 0 // the bar at the right edge has them
+	}
 	for _, count := range [...]int{unread, running, servers} {
 		if count != 0 {
 			size++

@@ -865,7 +865,7 @@ refuses automatic close if another attachment could hold a private draft.
 It checks the actual context and reserves idle admission before closing.
 Any work, child, recovery, schedule, goal, review or collaboration record
 protects the agent. So do an unknown owner and a failed check. The shell
-never substitutes **Terminate agent** for a refused close. Workspace Errand,
+never substitutes **End agent** for a refused close. Workspace Errand,
 subagents, forks and resumed sessions do not qualify.
 
 - `App.MinimizeAgent` / `RestoreAgent` change only that shell's exact-node
@@ -949,7 +949,7 @@ through the collaboration journal (sender **Crude**, body
 At most three notices go out at once. Crude never starts Errand for a notice; the
 shell's Errand ensure stays the one start owner. Errand's contract makes it
 investigate with Crude first and ask the user once before it changes anything.
-- **Terminate agent** in the tab or Agents-panel menu stops the agent.
+- **End agent** in the tab or Agents-panel menu stops the agent.
   Incognito removes the private conversation instead of saving it. The
   composer's **/clear** review also reserves the departing tab's pane for a
   fresh agent. Deleting a row or terminating from a menu does not replace it.

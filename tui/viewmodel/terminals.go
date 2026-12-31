@@ -380,6 +380,7 @@ func (m *App) openTerminalWindow(id string, screen *shellterm.Screen) {
 		h,
 	)
 	if frame.Frame() != nil && !screen.ReadOnly() {
+		frame.Frame().KeepTab()
 		frame.Frame().SetCloseGlyph(termdock.KillTerminal.ForFont(m.rootHost.Tokens().NerdFont()))
 		// JetBrains-style title-bar control: dock the tool window back into
 		// the panel (replaces the old in-body action bar).

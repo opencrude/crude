@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -278,7 +279,7 @@ func (m *App) openGitBranchMenu(branch gitrepo.BranchSummary) {
 func (m *App) gitBranchMenu(branch gitrepo.BranchSummary) *ui.ContextMenuState {
 	snapshot := m.git.panel.Snapshot()
 	list := m.git.panel.BranchRows()
-	selection := ui.ContextMenuSection{Items: list.SelectionItems("branch:" + branch.Name)}
+	selection := m.selectionSection(list.SelectionItems("branch:" + branch.Name))
 	rows := list.ActionRows("branch:" + branch.Name)
 	if len(rows) < 2 {
 		return &ui.ContextMenuState{Title: branch.Name, Sections: append(m.gitBranchActions(snapshot, branch), selection)}
@@ -296,7 +297,18 @@ func (m *App) gitBranchMenu(branch gitrepo.BranchSummary) *ui.ContextMenuState {
 			}
 		}}))
 	}
-	return &ui.ContextMenuState{Title: "Selected branches", Sections: []ui.ContextMenuSection{{Items: items}, selection}}
+	if target, refs := m.gitRefTargetNow(); refs {
+		var local []gitrepo.BranchSummary
+		for _, branch := range snapshot.Branches {
+			if !branch.Remote && !branch.Current && slices.Contains(names, branch.Name) {
+				local = append(local, branch)
+			}
+		}
+		if len(local) > 0 {
+			items = append(items, ui.ContextMenuItem{Label: "Delete " + countNoun(len(local), "branch") + "…", Mark: m.menuMark(ui.TrashIcon), Danger: true, Action: func() { m.runDetachedAsyncCmd(m.deleteGitBranches(target, local)) }})
+		}
+	}
+	return &ui.ContextMenuState{Title: countNoun(len(names), "branch"), Sections: []ui.ContextMenuSection{{Items: items}, selection}}
 }
 
 // gitBranchActions are the things to do with one branch. The Branches tab and

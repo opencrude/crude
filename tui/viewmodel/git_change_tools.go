@@ -61,7 +61,7 @@ func (m *App) gitPatchItems(row gitpanel.ChangeRow) []ui.ContextMenuItem {
 			}))
 		}},
 		{Label: "Save as patch…", Action: func() {
-			m.openTextPrompt(ui.TextPromptGeneric, "Save as patch", "Enter a new file path relative to the workspace.", name, func(value string) error {
+			m.openActionPrompt(ui.TextPromptGeneric, "Save", "Save as patch", "Enter a new file path relative to the workspace.", name, func(value string) error {
 				if owner != m.workspaces.switchGen.Load() {
 					return errors.New("the workspace changed. Close this window")
 				}

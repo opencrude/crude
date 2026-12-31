@@ -105,7 +105,7 @@ func (m *App) promptGitShelf(changes []gitrepo.Change) {
 	}
 	slices.Sort(paths)
 	paths = slices.Compact(paths)
-	m.openTextPrompt(ui.TextPromptGeneric, "Shelve selected files", "Name this set of working changes.", "", func(value string) error {
+	m.openActionPrompt(ui.TextPromptGeneric, "Continue", "Shelve selected files", "Name this set of working changes.", "", func(value string) error {
 		if !m.gitRefTargetCurrent(target) {
 			return gitrepo.ErrReviewStale
 		}

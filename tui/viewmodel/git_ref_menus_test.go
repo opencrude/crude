@@ -386,3 +386,37 @@ func TestGitCommitPage(t *testing.T) {
 		}
 	}
 }
+
+// Several checked branches go after one question, also when one of them stands
+// on another and the first deletion changes what the second one would lose.
+func TestCheckedBranchesGoTogether(t *testing.T) {
+	j := newGitMenuJourney(t, func(git func(...string), write func(string, string)) {
+		git("switch", "-c", "lower")
+		write("file.txt", "one\n")
+		git("commit", "-am", "Lower")
+		git("switch", "-c", "upper")
+		write("file.txt", "two\n")
+		git("commit", "-am", "Upper")
+		git("switch", "main")
+	})
+	target, ok := j.app.gitRefTargetNow()
+	if !ok {
+		t.Fatal("no repository")
+	}
+	var branches []gitrepo.BranchSummary
+	for _, branch := range j.app.git.panel.Snapshot().Branches {
+		if !branch.Current {
+			branches = append(branches, branch)
+		}
+	}
+	j.app.runDetachedAsyncCmd(j.app.deleteGitBranches(target, branches))
+	settle[gitReadMsg](j)
+	answerGitQuestion(t, j.app, "Delete 2 branches?", "Delete 2 branches")
+	j.mutated()
+	if left := j.git("branch", "--format=%(refname:short)"); left != "main" {
+		t.Fatalf("branches left: %s", left)
+	}
+	if kept := j.app.git.deletedBranches[target.root]; len(kept) != 2 {
+		t.Fatalf("%d branches can come back", len(kept))
+	}
+}

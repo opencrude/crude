@@ -929,11 +929,11 @@ func (m *App) historyResourceMenu(panel *historyscreen.Panel, row ui.ListItem) *
 	if row.Command {
 		return &ui.ContextMenuState{Title: row.Label, Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{{Label: row.Label, Action: action("")}}}}}
 	}
-	items := []ui.ContextMenuItem{{Label: "Inspect changes", Action: action("")}}
+	items := []ui.ContextMenuItem{{Label: "Inspect changes", Mark: m.menuMark(ui.CompareIcon), Action: action("")}}
 	if event, ok := row.Payload.(localhistory.Event); ok {
 		items = append(items,
-			ui.ContextMenuItem{Label: "Review undo", Disabled: len(event.Paths) == 0, Action: action(historyscreen.ActionUndoEvent)},
-			ui.ContextMenuItem{Label: "Review restore", Action: action(historyscreen.ActionRestoreEvent)},
+			ui.ContextMenuItem{Label: "Review undo", Mark: m.menuMark(ui.DiscardIcon), Disabled: len(event.Paths) == 0, Action: action(historyscreen.ActionUndoEvent)},
+			ui.ContextMenuItem{Label: "Review restore", Mark: m.menuMark(ui.HistoryIcon), Action: action(historyscreen.ActionRestoreEvent)},
 		)
 	}
 	list := panel.RowList()
@@ -947,8 +947,8 @@ func (m *App) historyResourceMenu(panel *historyscreen.Panel, row ui.ListItem) *
 		items = nil
 		title = fmt.Sprintf("%d selected", len(rows))
 	}
-	items = append(items, ui.ContextMenuItem{Label: "Copy", Action: func() { m.copyToClipboard(text) }})
-	return &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{Items: items}, {Items: list.SelectionItems(row.ID)}}}
+	items = append(items, ui.ContextMenuItem{Label: "Copy", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(text) }})
+	return &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{Items: items}, m.selectionSection(list.SelectionItems(row.ID))}}
 }
 
 // focusedHistoryControl is the focused control of the host that mounts the

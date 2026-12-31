@@ -48,7 +48,7 @@ func (m *App) gitRefMenuItems() []ui.ContextMenuItem {
 		return nil
 	}
 	return []ui.ContextMenuItem{
-		{Label: "Manage branches…", Action: func() { m.openGitRefBranches(target) }},
+		{Label: "Manage branches…", Mark: m.menuMark(ui.BranchIcon), Action: func() { m.openGitRefBranches(target) }},
 		{Label: "Check out revision…", Action: func() { m.promptRevisionCheckout(target) }},
 		{Label: "Manage local tags…", Action: func() { m.runDetachedAsyncCmd(m.readGitRefList(target, gitTagList)) }},
 		{Label: "Manage stashes…", Action: func() { m.runDetachedAsyncCmd(m.readGitRefList(target, gitStashList)) }},
@@ -249,7 +249,7 @@ func (m *App) promptGitRefStash(target gitRefTarget, title string, options gitre
 	if !m.gitRefTargetCurrent(target) {
 		return
 	}
-	m.openTextPrompt(ui.TextPromptGeneric, title, "Enter a message, or leave it blank.", "", func(value string) error {
+	m.openActionPrompt(ui.TextPromptGeneric, "Stash", title, "Enter a message, or leave it blank.", "", func(value string) error {
 		// Git can return success when there is nothing to stash. Refresh the
 		// status without claiming that a new stash exists.
 		return m.runGitRefMutation(target, "", func(ctx context.Context, refs shellport.GitRefActions) error {
@@ -263,7 +263,8 @@ func (m *App) promptGitRefName(target gitRefTarget, title, description, initial 
 	if !m.gitRefTargetCurrent(target) {
 		return
 	}
-	m.openTextPrompt(ui.TextPromptGeneric, title, description, initial, func(value string) error {
+	verb, _, _ := strings.Cut(title, " ") // Rename, Restore
+	m.openActionPrompt(ui.TextPromptGeneric, verb, title, description, initial, func(value string) error {
 		name := strings.TrimSpace(value)
 		if name == "" {
 			return errors.New("enter a name")

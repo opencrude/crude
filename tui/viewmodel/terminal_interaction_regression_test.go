@@ -47,7 +47,7 @@ func TestTerminalMenuRenamePlacementAndHidePreserveThePTY(t *testing.T) {
 			items[item.Label] = item
 		}
 	}
-	for _, label := range []string{"Copy", "Paste", "Select all", "Rename terminal", "New terminal", "Kill terminal"} {
+	for _, label := range []string{"Copy", "Paste", "Select all", "Rename terminal", "New terminal", "End terminal"} {
 		if _, found := items[label]; !found {
 			t.Fatal("missing terminal action", label)
 		}

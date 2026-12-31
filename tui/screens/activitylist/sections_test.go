@@ -208,7 +208,7 @@ func TestAgentSelectionStartsAboveTheRowChecks(t *testing.T) {
 		}
 		click(6, previous+1, tea.ModCtrl)
 		rows := draw()
-		if rows[current] != idle[current] || !strings.Contains(rows[previous], "Previous agents") || !strings.HasPrefix(rows[previous], "[-] 1") || !strings.HasPrefix(rows[previous+1], "[x]") {
+		if rows[current] != idle[current] || !strings.Contains(rows[previous], "Previous agents") || !strings.HasPrefix(rows[previous], " [-] 1") || !strings.HasPrefix(rows[previous+1], " [x]") {
 			t.Fatalf("selection does not line up with the checks:\n%s", strings.Join(rows, "\n"))
 		}
 		if action := click(strings.Index(rows[previous], "Previous agents"), previous, 0).Action; action == nil || action.ID != ActionToggleSection || action.Payload != "previous" {
@@ -219,10 +219,10 @@ func TestAgentSelectionStartsAboveTheRowChecks(t *testing.T) {
 			want int
 		}{{"[-]", 19}, {"[+]", 0}} {
 			line := draw()[previous]
-			if !strings.HasPrefix(line, step.mark) {
+			if !strings.HasPrefix(line, " "+step.mark) {
 				t.Fatalf("missing %s in %q", step.mark, line)
 			}
-			click(1, previous, 0)
+			click(2, previous, 0)
 			if n := len(s.MarkedItems()); n != step.want {
 				t.Fatalf("selected %d, want %d", n, step.want)
 			}

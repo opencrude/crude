@@ -236,6 +236,7 @@ func (m *App) newPaneWindow(group window.GroupID) *paneWindow {
 		// so every element looks as it does in the main area. The Settings
 		// window has the fill of the other windows (settingsTokens).
 		frame.Frame().SetFill(ui.ColorBg)
+		frame.Frame().KeepTab()
 	}
 	policy := ui.DefaultOverlayPolicy()
 	if m.isSettingsWindow(group) {

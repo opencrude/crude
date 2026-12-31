@@ -394,6 +394,10 @@ func (m *App) openSymbolHoverCard(r *symbolHoverRequest, docs []chatprojection.P
 		}
 	}
 	reader := m.newRichReader("lsp-hover/reader", rows)
+	var actions *ui.ActionBar
+	if len(diags) > 0 && !r.pointer {
+		actions = m.problemActions(reader)
+	}
 	width := readerFrameWidth(title, rows)
 	anchor := m.editorPopoverAnchor(ed, width, symbolHoverMaxHeight)
 	if anchor == nil {
@@ -413,6 +417,10 @@ func (m *App) openSymbolHoverCard(r *symbolHoverRequest, docs []chatprojection.P
 	frame, fw := m.newEditorPopover(ui.OverlaySymbolHover, title, reader, focus, bounds)
 	if accent != ui.ColorBorder {
 		frame.Frame().SetBorderAccent(accent)
+	}
+	if actions != nil {
+		frame.Frame().SetActions(actions)
+		frame.Host().MarkLayout()
 	}
 	card := &symbolHoverCard{editor: ed, pointer: r.pointer, start: start, end: end, problems: len(diags) > 0, factID: factID, reader: reader}
 	policy := ui.PopoverPolicy(true)

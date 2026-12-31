@@ -76,7 +76,7 @@ func (m *App) openIndentationWidth(ed *editor.Editor, tab bool) tea.Cmd {
 		title = "Tab width"
 		current = ed.TabWidth()
 	}
-	prompt := m.openTextPrompt(ui.TextPromptGeneric, title, fmt.Sprintf("Enter 1 to %d columns.", indentation.MaxWidth), strconv.Itoa(current), func(value string) error {
+	prompt := m.openActionPrompt(ui.TextPromptGeneric, "Apply", title, fmt.Sprintf("Enter 1 to %d columns.", indentation.MaxWidth), strconv.Itoa(current), func(value string) error {
 		if generation != m.workspaces.switchGen.Load() || m.EditorState.Editor != ed || !ed.IsOpen() || ed.ActionToken() != token {
 			return fmt.Errorf("the editor changed; close this prompt and try again")
 		}

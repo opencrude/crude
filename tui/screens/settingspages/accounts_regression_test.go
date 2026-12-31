@@ -448,11 +448,16 @@ func TestAccountRemoveKeepsTheCheckedRowUntilConfirmed(t *testing.T) {
 	if !box.Marks().Has("work") || box.Marks().Count() != 1 {
 		t.Fatalf("the checkbox did not check Work: %d checked", box.Marks().Count())
 	}
-	// A plain click on another row moves the cursor; it keeps the check.
+	// While a row is checked, a click on another row checks it too, and one
+	// more click takes the check away. It opens nothing.
 	_, homeY := find(paint(), "Home")
 	click(r.X+12, homeY, 0)
+	if !box.Marks().Has("work") || !box.Marks().Has("home") {
+		t.Fatal("a click on another row did not check it")
+	}
+	click(r.X+12, homeY, 0)
 	if !box.Marks().Has("work") || box.Marks().Count() != 1 {
-		t.Fatal("a plain click on another row cleared the check")
+		t.Fatal("a second click did not take the check away")
 	}
 	x, y := find(paint(), "[ Remove ]")
 	prompt := settingsPrompt(t, click(x+2, y, 0))

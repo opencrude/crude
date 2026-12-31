@@ -28,6 +28,7 @@ type richReader struct {
 	display    chatprojection.MessageRow
 	source     uint64
 	generation uint64
+	actionRows int // of the buttons that the window has below the text
 }
 
 var richReaderSources atomic.Uint64

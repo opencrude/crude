@@ -27,7 +27,7 @@ func (m *App) promptGitPushURL(owner uint64, root, remote string) {
 		return
 	}
 	target := gitRefTarget{owner: owner, root: root, repositoryGen: m.git.repositoryGen, port: port}
-	m.openTextPrompt(ui.TextPromptGeneric, "Push URL of "+remote, "Where Crude pushes to, without a password in it. Fetch and pull keep their own URL.", "", func(value string) error {
+	m.openActionPrompt(ui.TextPromptGeneric, "Save", "Push URL of "+remote, "Where Crude pushes to, without a password in it. Fetch and pull keep their own URL.", "", func(value string) error {
 		if !m.gitRefTargetCurrent(target) {
 			return gitrepo.ErrReviewStale
 		}

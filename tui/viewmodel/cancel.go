@@ -56,7 +56,7 @@ func (m *App) currentStopTarget(id string) stopTarget {
 // command list closes, then the draft is cleared, and only then does Esc ask
 // to stop the turn of the selected agent, the one whose tab or pane has focus.
 // Agents in other tabs and panes keep running: each is stopped from its own
-// pane or with Stop current run. Esc with nothing to stop is a no-op: it
+// pane or with Stop agent. Esc with nothing to stop is a no-op: it
 // reports nothing and never re-enters a stopping boundary.
 func (m *App) handleCancel() tea.Cmd {
 	if m.composer.input.HasInputSelection() {
@@ -82,7 +82,7 @@ func (m *App) handleCancel() tea.Cmd {
 	return nil
 }
 
-// Esc and every Stop current run item share this exact-run decision.
+// Esc and every Stop agent item share this exact-run decision.
 func (m *App) requestStopAgent(agentID string) {
 	target := m.currentStopTarget(agentID)
 	if target.agent == "" {

@@ -135,7 +135,7 @@ func (s *Screen) layoutStop(ctx ui.LayoutContext, width int) int {
 	if w+2 > width {
 		return width
 	}
-	style := ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorError, PadLeft: 1, Bold: true, Tooltip: "Stop current run"}
+	style := ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorError, PadLeft: 1, Bold: true, Tooltip: "Stop agent"}
 	s.runActions.Place(ctx, ui.Rect{X: s.layout.padLR + width - w, Y: s.height - 1, W: w, H: 1}, label, "chat.stop", s.stopTarget, style)
 	return width - w - 1
 }

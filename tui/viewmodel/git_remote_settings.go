@@ -22,7 +22,7 @@ type gitNewRemoteURLMsg struct {
 func (m *App) openGitRemoteSettings(msg gitPushRemotesMsg) {
 	root := msg.snapshot.RepositoryRoot
 	items := []ui.ContextMenuItem{{Label: "Add remote…", Action: func() {
-		m.openTextPrompt(ui.TextPromptGeneric, "Add remote", "Remote name", "", func(value string) error {
+		m.openActionPrompt(ui.TextPromptGeneric, "Continue", "Add remote", "Remote name", "", func(value string) error {
 			name := strings.TrimSpace(value)
 			if name == "" {
 				return errors.New("enter a remote name")
@@ -56,7 +56,7 @@ func (m *App) promptGitRemoteURL(owner uint64, root, name string, add bool) {
 	if add {
 		title = "Add remote: " + name
 	}
-	m.openTextPrompt(ui.TextPromptGeneric, title, "Enter the Git URL or path.", "", func(value string) error {
+	m.openActionPrompt(ui.TextPromptGeneric, "Save", title, "Enter the Git URL or path.", "", func(value string) error {
 		address := strings.TrimSpace(value)
 		if address == "" {
 			return errors.New("enter a Git URL or path")

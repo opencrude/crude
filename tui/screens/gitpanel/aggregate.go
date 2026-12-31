@@ -555,8 +555,7 @@ func (list *allChangesList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventRe
 		}
 		paint.Invalidate |= ui.InvalidateFocus
 		if list.phone {
-			item := list.entries[index]
-			if !item.header && list.owner.AnyChecked() && item.change.Area != gitrepo.AreaConflict {
+			if list.clickChecks(index) {
 				return list.toggleCheck(index)
 			}
 		} else if list.checkbox(list.entries[index]).Contains(ctx.LocalX, 0) {
@@ -577,11 +576,21 @@ func (list *allChangesList) Handle(ctx ui.EventContext, evt ui.Event) ui.EventRe
 			list.selected = index
 			return list.toggleGroup(index)
 		}
+		if list.clickChecks(index) {
+			return list.toggleCheck(index)
+		}
 		list.selected = index
 		paint.Action = list.intent(ActionOpenRepositoryChange, index)
 		return paint
 	}
 	return ui.EventResult{}
+}
+
+// clickChecks reports whether a click on entry index changes its check: while
+// a file is checked, a click on a file never opens it.
+func (list *allChangesList) clickChecks(index int) bool {
+	item := list.entries[index]
+	return !item.header && list.owner.AnyChecked() && item.change.Area != gitrepo.AreaConflict
 }
 
 func (list *allChangesList) move(direction int) bool {

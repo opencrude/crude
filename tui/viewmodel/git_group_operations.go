@@ -73,22 +73,56 @@ type gitGroupResultMsg struct {
 }
 
 func (m *App) gitGroupMenuItems(msg gitRepositoriesMsg) []ui.ContextMenuItem {
+	return m.gitGroupItems(msg, func(kind gitGroupKind) string {
+		switch kind {
+		case gitGroupCheckout:
+			return "Check out branches…"
+		case gitGroupCommit:
+			return "Commit staged changes in repositories…"
+		}
+		return string(kind) + " repositories…"
+	}, func(target gitGroupTarget) { m.openGitGroupSelection(target, msg.roots) })
+}
+
+// gitCheckedRepositoryItems are the same actions for the repositories that
+// the person checked in the list: the choice is made, the review comes next.
+func (m *App) gitCheckedRepositoryItems(msg gitRepositoriesMsg) []ui.ContextMenuItem {
+	return m.gitGroupItems(msg, func(kind gitGroupKind) string {
+		switch kind {
+		case gitGroupCheckout:
+			return "Check out branches…"
+		case gitGroupCommit:
+			return "Commit staged changes…"
+		}
+		return fmt.Sprintf("%s %d repositories…", kind, len(msg.roots))
+	}, func(target gitGroupTarget) { m.loadGitGroup(target, m.gitGroupRows(msg.roots), false) })
+}
+
+func (m *App) gitGroupRows(roots []string) []gitGroupRow {
+	rows := make([]gitGroupRow, len(roots))
+	for i, root := range roots {
+		rows[i] = gitGroupRow{root: root, label: m.gitGroupRootLabel(root)}
+	}
+	return rows
+}
+
+func (m *App) gitGroupItems(msg gitRepositoriesMsg, label func(gitGroupKind) string, start func(gitGroupTarget)) []ui.ContextMenuItem {
 	port, ok := m.ws.(shellport.GitRepositories)
 	if !ok || len(msg.roots) < 2 {
 		return nil
 	}
 	items := make([]ui.ContextMenuItem, 0, 4)
 	for _, option := range []struct {
-		kind  gitGroupKind
-		label string
-	}{{gitGroupUpdate, "Update repositories…"}, {gitGroupCheckout, "Check out branches…"}, {gitGroupCommit, "Commit staged changes in repositories…"}, {gitGroupPush, "Push repositories…"}} {
-		items = append(items, ui.ContextMenuItem{Label: option.label, Action: func() {
+		kind gitGroupKind
+		icon ui.ActionIcon
+	}{{gitGroupUpdate, ui.PullIcon}, {gitGroupCheckout, ui.BranchIcon}, {gitGroupCommit, ui.CommitIcon}, {gitGroupPush, ui.PushIcon}} {
+		items = append(items, ui.ContextMenuItem{Label: label(option.kind), Mark: m.menuMark(option.icon), Action: func() {
 			if msg.owner != m.workspaces.switchGen.Load() || msg.sequence != m.git.repositoryGen || m.git.panel == nil {
 				return
 			}
 			m.git.groupGen++
 			target := gitGroupTarget{owner: msg.owner, generation: m.git.groupGen, repositoryGen: msg.sequence, kind: option.kind, port: port}
-			m.openGitGroupSelection(target, msg.roots)
+			start(target)
 		}})
 	}
 	return items
@@ -115,11 +149,7 @@ func (m *App) openGitGroupSelection(target gitGroupTarget, roots []string) {
 		one: "repository", many: "repositories", rows: rows,
 		current: func() bool { return m.gitGroupCurrent(target) },
 		submit: func(roots []string) {
-			chosen := make([]gitGroupRow, len(roots))
-			for i, root := range roots {
-				chosen[i] = gitGroupRow{root: root, label: m.gitGroupRootLabel(root)}
-			}
-			m.loadGitGroup(target, chosen, false)
+			m.loadGitGroup(target, m.gitGroupRows(roots), false)
 		},
 	})
 }
@@ -423,7 +453,7 @@ func (m *App) openGitGroupPushRemote(target gitGroupTarget, rows []gitGroupRow, 
 			if name, upstream := gitGroupUpstream(row.snapshot); name == remote.Name {
 				initial = upstream
 			}
-			m.openTextPrompt(ui.TextPromptGeneric, "Push "+row.label, "Destination branch on "+remote.Name, initial, func(value string) error {
+			m.openActionPrompt(ui.TextPromptGeneric, "Review", "Push "+row.label, "Destination branch on "+remote.Name, initial, func(value string) error {
 				if !m.gitGroupCurrent(target) {
 					return errors.New("the repository selection changed. Start the push review again")
 				}
@@ -518,7 +548,7 @@ func (m *App) promptGitGroupCommit(target gitGroupTarget, rows []gitGroupRow) {
 	if !m.gitGroupCurrent(target) {
 		return
 	}
-	m.openTextPrompt(ui.TextPromptGeneric, "Commit message", "Enter one message for the selected repositories.", "", func(message string) error {
+	m.openActionPrompt(ui.TextPromptGeneric, "Continue", "Commit message", "Enter one message for the selected repositories.", "", func(message string) error {
 		if !m.gitGroupCurrent(target) {
 			return errors.New("the repository selection changed. Review the commits again")
 		}

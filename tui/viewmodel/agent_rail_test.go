@@ -11,9 +11,11 @@ import (
 	"crude/agent/provider"
 	"crude/tui/rendering"
 	"crude/tui/screens/agentrail"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/accounting"
 	"crude/types/setting"
+	"crude/types/statuscenter"
 	"crude/workspace"
 )
 
@@ -261,5 +263,48 @@ func TestStartPageOffersEveryAgent(t *testing.T) {
 	app.activity.agents.accounts = nil
 	if place := app.launcherPlace(); place.Account != "" || place.Lead != "" {
 		t.Fatalf("a removed account still leads: %+v", place)
+	}
+}
+
+// The lower end of the rail has MCP servers, background jobs and Notices. The
+// footer has their counts only without the rail.
+func TestRailOpensActivityPages(t *testing.T) {
+	app := railApp(t)
+	app.Update(tea.WindowSizeMsg{Width: 150, Height: 42})
+	app.ws.Status().Notify(statuscenter.NotificationRecord{Summary: "Look here"})
+	counts := func() int {
+		n := 0
+		for _, segment := range app.footerStatusSegments() {
+			if strings.HasPrefix(segment.Action, "workspace.") {
+				n++
+			}
+		}
+		return n
+	}
+	app.Update(tea.WindowSizeMsg{Width: agentRailShell - 1, Height: 42})
+	_ = app.View()
+	if counts() != 1 {
+		t.Fatal("a narrow window lost the count of Notices")
+	}
+	app.Update(tea.WindowSizeMsg{Width: 150, Height: 42})
+	app.forceFrame()
+	_ = app.View()
+	if counts() != 0 {
+		t.Fatal("the footer repeats the counts of the rail")
+	}
+	r, ok := app.screenRectOf(ui.NewID(agentrail.ScreenID, "notices"))
+	if !ok {
+		t.Fatal("the rail has no Notices")
+	}
+	last, _ := app.screenRectOf(agentrail.ScreenID)
+	if r.Y+r.H != last.Y+last.H {
+		t.Fatalf("Notices end at row %d of a rail that ends at %d", r.Y+r.H, last.Y+last.H)
+	}
+	for _, msg := range []tea.Msg{tea.MouseClickMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseLeft}} {
+		_, command := app.Update(msg)
+		runAppCommand(t, app, command)
+	}
+	if !app.workspacePageShown(workspacehub.TabNotices) {
+		t.Fatal("the click did not open Notices")
 	}
 }

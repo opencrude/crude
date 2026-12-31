@@ -17,15 +17,15 @@ const fieldUsageRing = "usage-ring"
 // its workspaces, like the pinned account.
 func (m *Model) usageRingField(current setting.UI) *ui.FieldState {
 	return m.applicationToggle(fieldUsageRing, "Plan usage", current.ShowUsageRingOrDefault(),
-		"A line below each agent at the right edge shows how much of its plan is left. Without those agents, a ring around Errand shows it.")
+		"A line below each agent at the right edge shows how much of its plan is left. Without that bar, the line is below Errand.")
 }
 
-// fieldAgentRail shows or hides the signed-in agents at the right edge.
+// fieldAgentRail shows or hides the bar at the right edge.
 const fieldAgentRail = "agent-rail"
 
 func (m *Model) agentRailField(current setting.UI) *ui.FieldState {
-	return m.applicationToggle(fieldAgentRail, "Agents at the right edge", current.ShowAgentRailOrDefault(),
-		"A click on the logo of an account starts an agent with it.")
+	return m.applicationToggle(fieldAgentRail, "Bar at the right edge", current.ShowAgentRailOrDefault(),
+		"It has the accounts that start an agent, MCP servers, background jobs and Notices.")
 }
 
 // themeField lists the themes by name: "high-contrast" reads High contrast.

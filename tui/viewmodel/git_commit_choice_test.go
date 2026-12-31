@@ -306,7 +306,7 @@ func TestChangeMenuTakesTheCheckedFiles(t *testing.T) {
 		}
 		return strings.Join(out, ", ")
 	}
-	if got := labels(menuOf("a.txt")); got != "Review changes, Open file, Stage, Copy path, Copy as patch, Save as patch…, Select, Select all, Discard changes" {
+	if got := labels(menuOf("a.txt")); got != "Review changes, Open file, "+desktopRevealLabel()+", Open in terminal, Stage, Copy path, Copy as patch, Save as patch…, Select, Select all, Discard changes" {
 		t.Errorf("one file: %s", got)
 	}
 	checkGitChange(t, app, "a.txt")

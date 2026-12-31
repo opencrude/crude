@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"crude/tui/rendering"
+	"crude/tui/screens/agentrail"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/conversation"
@@ -46,7 +47,7 @@ func TestActivityStopKeepsDraftAndTargetsShownTurn(t *testing.T) {
 	state.Running = true
 	app.composer.input.SetInput("preserve my follow-up")
 	app.forceFrame()
-	clickActivityControl(t, app, "Stop current run")
+	clickActivityControl(t, app, "Stop agent")
 	if !p.deckFocused || len(app.agents.stopping) != 1 || state.Cancelling {
 		t.Fatal("missing safe Stop confirmation")
 	}
@@ -56,7 +57,7 @@ func TestActivityStopKeepsDraftAndTargetsShownTurn(t *testing.T) {
 	}
 	app.View()
 	for _, b := range app.ensureMainPanes().agentView("agent").chat.Children() {
-		if b.Semantics().Label == "Stop current run" {
+		if b.Semantics().Label == "Stop agent" {
 			t.Fatal("stopping still has a Stop action")
 		}
 	}
@@ -76,7 +77,7 @@ func TestActivityStopRejectsReplacedTurnAndDoesNotDuplicatePhoneStop(t *testing.
 	}
 	chat := app.ensureMainPanes().agentView("agent").chat
 	for _, b := range chat.Children() {
-		if b.Semantics().Label == "Stop current run" {
+		if b.Semantics().Label == "Stop agent" {
 			t.Fatal("Stop appears in both the activity row and the empty composer")
 		}
 	}
@@ -85,7 +86,7 @@ func TestActivityStopRejectsReplacedTurnAndDoesNotDuplicatePhoneStop(t *testing.
 	app.View()
 	var stale *ui.Action
 	for _, b := range chat.Children() {
-		if b.Semantics().Label == "Stop current run" {
+		if b.Semantics().Label == "Stop agent" {
 			stale = b.Handle(ui.EventContext{}, ui.KeyEvent(tea.KeyPressMsg{Code: tea.KeyEnter})).Action
 		}
 	}
@@ -179,6 +180,16 @@ func clickWorkspaceCount(t *testing.T, app *App, action, count string) {
 			}
 		}
 		t.Fatalf("the drawer has no %s row with %s: %s", label, count, rendering.StripAnsi(app.View().RenderContent()))
+	}
+	if id := strings.TrimPrefix(action, "workspace."); app.agentRailWidth() > 0 {
+		// The bar at the right edge has these pages, and its tooltip the count.
+		r, ok := app.screenRectOf(ui.NewID(agentrail.ScreenID, id))
+		rail, _ := app.screenRectOf(agentrail.ScreenID)
+		if place, shown := app.activity.rail.PlaceAt(r.Y - rail.Y); !ok || !shown || !strings.Contains(place.Label, strings.TrimPrefix(count, "@")) {
+			t.Fatalf("the rail has no %s with %s: %+v", id, count, place)
+		}
+		rowJourneyClick(t, app, r.X+2, r.Y+r.H-1, tea.MouseLeft)
+		return
 	}
 	r, ok := app.footerSegmentRect(action)
 	if !ok || r.Empty() || !strings.Contains(paneJourneyText(app, r), count) {
@@ -390,7 +401,7 @@ func TestJobsWorkspaceKeyboardAndStatusMenu(t *testing.T) {
 }
 
 func TestJobsIndicatorsAndAgentActionsFit(t *testing.T) {
-	for _, size := range [][2]int{{110, 32}, {44, 18}, {32, 20}} {
+	for _, size := range [][2]int{{109, 32}, {44, 18}, {32, 20}} {
 		app, p := setupSessionDeckApp(t)
 		settings := app.ws.AppDefaults()
 		settings.UI.UseNerdFont, settings.UI.ShowIcons = new(true), new(true)

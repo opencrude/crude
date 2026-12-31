@@ -233,8 +233,8 @@ func (m *App) editorReaderBounds(ed *editor.Editor, position editor.Position, re
 
 func (m *App) editorReaderBoundsAvoiding(ed *editor.Editor, position editor.Position, reader *richReader, preferredWidth int, avoid ui.Rect) (ui.Rect, bool) {
 	w, h := min(preferredWidth, max(1, m.width-4)), min(18, max(1, m.height-4))
-	size := reader.Measure(ui.LayoutContext{}, ui.Constraints{MaxW: max(1, w-ui.TooltipChrome), MaxH: max(1, h-2)})
-	return m.editorPositionHelpBoundsAvoiding(ed, position, w, min(h, ui.PopoverHeight(size.H, m.rootHost.Tokens())), avoid)
+	size := reader.Measure(ui.LayoutContext{}, ui.Constraints{MaxW: max(1, w-ui.TooltipChrome), MaxH: max(1, h-2-reader.actionRows)})
+	return m.editorPositionHelpBoundsAvoiding(ed, position, w, min(h, ui.PopoverHeight(size.H+reader.actionRows, m.rootHost.Tokens())), avoid)
 }
 
 func (m *App) editorPositionHelpBounds(ed *editor.Editor, position editor.Position, preferW, preferH int) (ui.Rect, bool) {

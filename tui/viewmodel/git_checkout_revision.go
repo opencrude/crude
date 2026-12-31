@@ -97,7 +97,7 @@ func (m *App) applyRevisionCheckout(msg gitRevisionCheckoutMsg) {
 }
 
 func (m *App) promptRevisionCheckout(target gitRefTarget) {
-	m.openTextPrompt(ui.TextPromptGeneric, "Check out revision", "Enter a tag or commit. Review it before switching.", "", func(value string) error {
+	m.openActionPrompt(ui.TextPromptGeneric, "Review", "Check out revision", "Enter a tag or commit. Review it before switching.", "", func(value string) error {
 		value = strings.TrimSpace(value)
 		if value == "" {
 			return errors.New("enter a tag or commit")

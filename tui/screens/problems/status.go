@@ -59,6 +59,8 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 	case statusAction:
 		next := s.model.Status.Action
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ActionMsg{Action: next} }}
+	case actionFirstResult:
+		return s.focusID(ListID)
 	case RefreshAction:
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return ActionMsg{Action: RefreshAction} }}
 	}

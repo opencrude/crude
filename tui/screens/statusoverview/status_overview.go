@@ -811,6 +811,10 @@ func (s *searchControl) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult
 		s.owner.FocusList()
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 	}
+	if evt.IsKey() && evt.Key.Code == tea.KeyEnter {
+		s.owner.FocusList() // Enter goes to what the search found
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
+	}
 	if s.owner.query != s.field.Value() {
 		s.owner.query = s.field.Value()
 		s.owner.syncItems(false)

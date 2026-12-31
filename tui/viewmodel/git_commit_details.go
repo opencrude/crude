@@ -206,7 +206,7 @@ func (m *App) showGitCommitFileTab(view *gitReviewView) {
 // checked files, or with a folder.
 func (m *App) gitCommitFileMenu(row ui.ListItem) *ui.ContextMenuState {
 	list := m.git.panel.CommitFileRows()
-	selection := ui.ContextMenuSection{Items: list.SelectionItems(row.ID)}
+	selection := m.selectionSection(list.SelectionItems(row.ID))
 	rows := list.ActionRows(row.ID)
 	paths := make([]string, len(rows))
 	for i, r := range rows {
@@ -219,7 +219,20 @@ func (m *App) gitCommitFileMenu(row ui.ListItem) *ui.ContextMenuState {
 		if len(rows) > 1 {
 			title, copyPaths.Label = gitCountNoun(len(rows), "file"), "Copy paths"
 		}
-		return &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{Items: []ui.ContextMenuItem{copyPaths}}, selection}}
+		items := []ui.ContextMenuItem{copyPaths}
+		if len(rows) > 1 {
+			root := m.git.panel.Snapshot().RepositoryRoot
+			var onDisk []string
+			for i, r := range rows {
+				if _, file := m.git.panel.CommitFileAt(r); file {
+					onDisk = append(onDisk, filepath.Join(root, filepath.FromSlash(paths[i])))
+				}
+			}
+			if len(onDisk) > 0 {
+				items = append([]ui.ContextMenuItem{m.withMenuIcon(ui.OpenFileIcon, ui.ContextMenuItem{Label: "Open " + countNoun(len(onDisk), "file"), Action: func() { m.runDetachedAsyncCmd(m.openPaneFiles(onDisk, m.Win.ActiveGroup())) }})}, items...)
+			}
+		}
+		return &ui.ContextMenuState{Title: title, Sections: []ui.ContextMenuSection{{Items: items}, selection}}
 	}
 	root := m.git.panel.Snapshot().RepositoryRoot
 	onDisk := filepath.Join(root, filepath.FromSlash(intent.File.Path))
@@ -241,6 +254,7 @@ func (m *App) gitCommitFileMenu(row ui.ListItem) *ui.ContextMenuState {
 		look = look[:2]
 	}
 	places := []ui.ContextMenuItem{{Label: "Open the file", Action: open},
+		m.desktopRevealItem(onDisk, false), m.openInTerminalItem(onDisk, false),
 		m.withMenuIcon(ui.HistoryIcon, ui.ContextMenuItem{Label: "History of this file", Action: func() { m.runDetachedAsyncCmd(m.editorFileHistory(gitRefTarget{}, intent.File.Path)) }})}
 	menu := &ui.ContextMenuState{Title: gitRefStashSubject(filepath.Base(intent.File.Path)), Sections: []ui.ContextMenuSection{{Items: look}, {Items: places}, {Items: []ui.ContextMenuItem{copyPaths}}, selection}}
 	menu.Sections[0].SectionLabel = gitRefStashSubject(filepath.Base(intent.File.Path))

@@ -219,6 +219,7 @@ func TestAgentView_LongChatDoesNotOverflowInputOrStatus(t *testing.T) {
 	// Slice by RUNES: the prompt glyph is wide (multi-byte UTF-8), and a
 	// byte-wise slice can land mid-rune.
 	promptRunes := []rune(prompt)
+	promptRunes = promptRunes[:min(len(promptRunes), lay.SidebarW+lay.ContentW)] // the bar at the right edge has its own letters
 	checkCol := lay.SidebarW + lay.PadLR + 2
 	if checkCol >= len(promptRunes) {
 		checkCol = len(promptRunes) - 1

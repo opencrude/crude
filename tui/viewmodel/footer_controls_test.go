@@ -178,7 +178,7 @@ func TestBoardAndMemoryLiveInsideWorkspace(t *testing.T) {
 		}
 	}
 
-	app.width, app.height = 160, 40
+	app.width, app.height = 108, 40 // without the bar at the right edge the footer has the counts
 	app.ws.Status().Notify(statuscenter.NotificationRecord{Summary: "Unread before opening Workspace"})
 	app.View()
 	r, ok := app.footerSegmentRect("workspace")

@@ -2597,6 +2597,11 @@ func (m *App) forwardNativeWindowContent(fw *wm.FloatingWindow, w *ui.WindowFram
 	if result.Action != nil && result.Action.ID == "window.close" {
 		return tea.Batch(result.Cmd, m.closePopupWindowByID(fw.ID)), result.Handled
 	}
+	if result.Action != nil {
+		if cmd, ok := m.runProblemAction(result.Action.ID); ok {
+			return tea.Batch(result.Cmd, cmd), true
+		}
+	}
 	if result.Action != nil && result.Action.ID == "window.titleaction" {
 		// Terminal and surface windows use the title action as their Dock button.
 		if id, ok := ui.TerminalIDFromOverlay(ui.OverlayID(fw.ID)); ok {

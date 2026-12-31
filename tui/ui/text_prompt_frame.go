@@ -12,6 +12,9 @@ import (
 // TextPromptFieldID is the focused TextField id inside the frame.
 const TextPromptFieldID = "text-prompt/field"
 
+// TextPromptActionsID is the row of buttons below the field.
+const TextPromptActionsID ComponentID = "text-prompt/actions"
+
 // BuildTextPromptFrame builds the shared WindowFrame-backed text dialog used by
 // file create/rename, attachment rename and go to line. It is
 // the reference surface on the unified WindowFrame chrome path.
@@ -84,13 +87,11 @@ func TextPromptBody(th *theme.Theme, st *TextPromptState) Component {
 	title := NewDialogHead("text-prompt/title", "", ColorFg, st.Title, tokens)
 	rows := []Component{title, promptLabel, dialogLabel(th, "text-prompt/gap", " ", ColorFg, 0),
 		&fieldBox{Base: NewBase(NewID(RootID, "text-prompt/box")), field: field, tokens: tokens}}
-	if st.SubmitLabel != "" {
-		bar := NewActionBar("text-prompt/actions", tokens,
-			ActionBarButton{Label: st.SubmitLabel, Action: ConfirmActionYes, Variant: VariantPrimary, Enabled: true},
-			ActionBarButton{Label: "Cancel", Action: ConfirmActionCancel, Variant: VariantSecondary, Enabled: true})
-		bar.SetAlignEnd(true)
-		rows = append(rows, NewInset(NewID(RootID, "text-prompt/actions-pad"), theme.Insets{Top: 1}, bar))
-	}
+	bar := NewActionBar(TextPromptActionsID, tokens,
+		ActionBarButton{Label: st.SubmitLabel, Action: ConfirmActionYes, Variant: VariantPrimary, Enabled: true},
+		ActionBarButton{Label: "Cancel", Action: ConfirmActionCancel, Variant: VariantSecondary, Enabled: true})
+	bar.SetAlignEnd(true)
+	rows = append(rows, NewInset(NewID(RootID, "text-prompt/actions-pad"), theme.Insets{Top: 1}, bar))
 	icon := ""
 	if tokens.NerdFont() {
 		icon = kindIcon(st.Kind)

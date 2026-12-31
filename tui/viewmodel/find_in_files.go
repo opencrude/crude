@@ -84,6 +84,8 @@ func (m *App) searchResultMenu(open findinfiles.OpenMsg) *ui.ContextMenuState {
 				m.copyToClipboard(open.Match.Path)
 			}
 		}},
+		m.desktopRevealItem(open.Match.Path, false),
+		m.openInTerminalItem(open.Match.Path, false),
 	}
 	if len(matches) > 1 {
 		type location struct {

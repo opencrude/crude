@@ -460,13 +460,8 @@ func (s *Screen) handleSelectionRelease(ctx ui.EventContext, msg tea.MouseReleas
 	}
 	s.selection.Clear()
 	if inlineAction != nil {
-		if inlineAction.ID == ui.FileLinkActionID {
-			index := sort.Search(len(s.paintState.globalStart), func(i int) bool { return s.paintState.globalStart[i] > lineIdx }) - 1
-			if index >= 0 && index < len(s.rows) && s.rows[index].ExecutionID != "" {
-				if value, ok := inlineAction.Payload.(string); ok {
-					inlineAction = &ui.Action{ID: inlineAction.ID, Payload: chatprojection.FileReference{Target: value, ExecutionID: s.rows[index].ExecutionID}}
-				}
-			}
+		if link, ok := s.fileLink(inlineAction, lineIdx); ok && link.ExecutionID != "" {
+			inlineAction = &ui.Action{ID: inlineAction.ID, Payload: link}
 		}
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint, Action: inlineAction}
 	}
@@ -481,6 +476,30 @@ func (s *Screen) handleSelectionRelease(ctx ui.EventContext, msg tea.MouseReleas
 		}
 	}
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
+}
+
+// fileLink is the file that an action of a line opens, with the checkout that
+// its message speaks about.
+func (s *Screen) fileLink(action *ui.Action, line int) (chatprojection.FileReference, bool) {
+	if action == nil || action.ID != ui.FileLinkActionID {
+		return chatprojection.FileReference{}, false
+	}
+	target, ok := action.Payload.(string)
+	link := chatprojection.FileReference{Target: target}
+	index := sort.Search(len(s.paintState.globalStart), func(i int) bool { return s.paintState.globalStart[i] > line }) - 1
+	if index >= 0 && index < len(s.rows) {
+		link.ExecutionID = s.rows[index].ExecutionID
+	}
+	return link, ok
+}
+
+// FileLinkAt is the file link under a point of the transcript.
+func (s *Screen) FileLinkAt(localX, localY int) (chatprojection.FileReference, bool) {
+	line, ok := s.mouseToGlobalLine(localY)
+	if !ok {
+		return chatprojection.FileReference{}, false
+	}
+	return s.fileLink(s.inlineActionAt(line, max(0, localX-s.layout.padLR)), line)
 }
 
 // inlineActionAt is the action under a press. A finger can miss a small icon by

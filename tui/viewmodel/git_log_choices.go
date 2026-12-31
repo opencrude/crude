@@ -136,7 +136,7 @@ func (m *App) gitLogBranchMenu(owner gitLogOwner) *ui.ContextMenuState {
 		return row
 	})...)
 	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: "Tag or commit…", Action: func() {
-		m.openTextPrompt(ui.TextPromptGeneric, "History of a revision", "Enter a tag or commit.", "", func(value string) error {
+		m.openActionPrompt(ui.TextPromptGeneric, "Show", "History of a revision", "Enter a tag or commit.", "", func(value string) error {
 			if value = strings.TrimSpace(value); value == "" {
 				return errors.New("enter a tag or commit")
 			}
@@ -181,7 +181,7 @@ func (m *App) gitLogAuthorMenu(owner gitLogOwner) *ui.ContextMenuState {
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "People", Searchable: true, Items: people})
 	}
 	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: "Other name or email…", Action: func() {
-		m.openTextPrompt(ui.TextPromptGeneric, "Commits of an author", "Enter a part of the name or email.", m.git.log.authorText(), func(value string) error {
+		m.openActionPrompt(ui.TextPromptGeneric, "Show", "Commits of an author", "Enter a part of the name or email.", m.git.log.authorText(), func(value string) error {
 			choose(strings.TrimSpace(value))()
 			return nil
 		})
@@ -285,7 +285,7 @@ func (m *App) gitLogPathMenu(owner gitLogOwner) *ui.ContextMenuState {
 		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "Open files", Items: open})
 	}
 	other := ui.ContextMenuItem{Label: "Other path…", Action: func() {
-		m.openTextPrompt(ui.TextPromptGeneric, "History of a path", "Enter a file or folder from the repository root.", query.Path, func(value string) error {
+		m.openActionPrompt(ui.TextPromptGeneric, "Show", "History of a path", "Enter a file or folder from the repository root.", query.Path, func(value string) error {
 			next := query
 			if err := setGitLogPath(&next, strings.Trim(strings.ReplaceAll(strings.TrimSpace(value), "\\", "/"), "/")); err != nil {
 				return err

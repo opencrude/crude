@@ -633,6 +633,9 @@ func countNoun(count int, noun string) string {
 	if count == 1 {
 		return "1 " + noun
 	}
+	if strings.HasSuffix(noun, "ch") {
+		return strconv.Itoa(count) + " " + noun + "es"
+	}
 	return strconv.Itoa(count) + " " + noun + "s"
 }
 

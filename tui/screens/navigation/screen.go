@@ -24,6 +24,7 @@ const (
 	ScreenID    ui.ComponentID = "navigation"
 	ListID      ui.ComponentID = "navigation/list"
 	TextID      ui.ComponentID = "navigation/detail"
+	ActionsID   ui.ComponentID = "navigation/actions"
 	ActionOpen                 = "navigation.open"
 	ActionClose                = "navigation.close"
 
@@ -50,6 +51,7 @@ type Screen struct {
 	list      *ui.List
 	scrollbar *ui.ScrollbarControl
 	text      *reader
+	actions   *ui.ActionBar // below a text; a list opens and closes by its rows and Esc
 	result    insight.LSPNavigation
 	hasResult bool
 	busy      bool
@@ -69,6 +71,10 @@ func New(th *theme.Theme) *Screen {
 	s.text = &reader{ui.NewTextArea(TextID, ts, true)}
 	s.text.SetReadOnly(true)
 	s.text.SetLinks(true)
+	s.actions = ui.NewActionBar(ActionsID, ts)
+	s.actions.SetSurfaceBackground(ui.ColorPopupBg)
+	s.actions.SetCancelAction(ActionClose)
+	s.actions.SetExitActions(actionFocusText, actionFocusText)
 	s.SetTokens(ts)
 	s.SetLoading("")
 	return s
@@ -83,6 +89,7 @@ func (s *Screen) SetTokens(ts *ui.TokenSet) {
 	s.scrollbar.SetTokens(ts)
 	s.text.SetTokens(ts)
 	s.text.SetBackgroundColor(ts.Color(ui.ColorPopupBg))
+	s.actions.SetTokens(ts)
 }
 
 func (s *Screen) SetTheme(th *theme.Theme) {
@@ -220,10 +227,15 @@ func (s *Screen) DefaultFocus() ui.ComponentID {
 	if s.InList() {
 		return ListID
 	}
-	return TextID
+	return ActionsID
 }
 
 func (s *Screen) setText(value string) {
+	label := "Close"
+	if s.busy {
+		label = "Cancel"
+	}
+	s.actions.SetButtons(ui.ActionBarButton{Label: label, Action: ActionClose, Enabled: true, Variant: ui.VariantSecondary})
 	s.text.CancelPointerCapture()
 	s.text.SetLinkedValue(value, s.paths)
 	s.text.SetCursorFlat(0)
@@ -234,16 +246,21 @@ func (s *Screen) Children() []ui.Component {
 	if s.InList() {
 		return []ui.Component{s.list, s.scrollbar}
 	}
-	return []ui.Component{s.text}
+	return []ui.Component{s.text, s.actions}
 }
 
 func (s *Screen) Measure(ctx ui.LayoutContext, cs ui.Constraints) ui.Size {
 	if s.InList() {
 		return s.list.ContentSize(cs, 12)
 	}
-	cs.MaxW, cs.MaxH = min(cs.MaxW, 58), min(cs.MaxH, 6)
-	return s.text.Measure(ctx, cs)
+	cs.MaxW, cs.MaxH = min(cs.MaxW, 58), min(cs.MaxH, 6+actionRows)
+	size := s.text.Measure(ctx, cs)
+	size.H += actionRows
+	return cs.ClampSize(size)
 }
+
+// actionRows are a blank row and the buttons below a text.
+const actionRows = 2
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
@@ -257,7 +274,11 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.list.Layout(ctx, ui.Rect{W: w - barW, H: bodyH})
 		s.scrollbar.Layout(ctx, ui.Rect{X: w - barW, W: barW, H: bodyH})
 	} else {
+		if h > actionRows {
+			bodyH -= actionRows
+		}
 		s.text.Layout(ctx, ui.Rect{W: w, H: bodyH})
+		s.actions.Layout(ctx, ui.Rect{Y: max(0, h-1), W: w, H: min(1, h-bodyH)})
 	}
 }
 
@@ -265,6 +286,9 @@ func (s *Screen) Paint(*surface.CellBuffer, int, int, ui.PaintContext) {}
 
 func (s *Screen) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 	if e.IsKey() && e.Key.Code == tea.KeyTab {
+		if !s.InList() {
+			return focusOn(ActionsID)
+		}
 		return ui.EventResult{Handled: true}
 	}
 	if e.IsKey() && e.Key.Code == tea.KeyEsc {
@@ -275,6 +299,8 @@ func (s *Screen) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 
 func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResult {
 	switch action.ID {
+	case actionFocusText:
+		return focusOn(TextID)
 	case ActionClose:
 		return ui.EventResult{Handled: true, Cmd: func() tea.Msg { return CloseMsg{s} }}
 	case ActionOpen:
@@ -295,6 +321,12 @@ func (s *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.EventResul
 			Cmd: func() tea.Msg { return OpenMsg{s, index} }}
 	}
 	return ui.EventResult{}
+}
+
+const actionFocusText = "navigation.focus-text"
+
+func focusOn(id ui.ComponentID) ui.EventResult {
+	return ui.EventResult{Handled: true, Action: &ui.Action{ID: "ui.focus", Payload: id}, Invalidate: ui.InvalidateFocus | ui.InvalidatePaint}
 }
 
 func canOpen(target insight.LSPNavigationTarget) bool {
@@ -327,7 +359,7 @@ type reader struct{ *ui.TextArea }
 
 func (r *reader) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
 	if event.IsKey() && event.Key.Code == tea.KeyTab {
-		return ui.EventResult{Handled: true}
+		return ui.EventResult{} // the screen moves the focus to the buttons
 	}
 	return r.TextArea.Handle(ctx, event)
 }

@@ -1106,7 +1106,8 @@ func (c *rowControl) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCont
 func (c *rowControl) WheelTarget() ui.ComponentID { return c.owner.ID() }
 
 func (c *rowControl) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
-	if c.owner != nil && (event.IsKey() || event.Kind == ui.EventMouseClick && event.MouseClick.Mod != 0) {
+	// Stop stays a button of its own while rows are checked.
+	if c.owner != nil && (event.IsKey() || event.Kind == ui.EventMouseClick && (event.MouseClick.Mod != 0 || c.kind != controlTerminate && c.owner.marks.Count() > 0)) {
 		local := ctx
 		local.LocalY = c.row + c.owner.rowStart
 		local.LocalX += c.Bounds().X

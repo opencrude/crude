@@ -30,7 +30,7 @@ const (
 // Value/Cursor fields are derived accessors for render compatibility.
 type TextPromptState struct {
 	HumanOnly    bool           // semantic control cannot submit this prompt
-	SubmitLabel  string         // optional action row instead of the keyboard hint
+	SubmitLabel  string         // the button that Enter presses
 	Title        string         // popup window title (e.g. "New file")
 	Prompt       string         // short instruction, e.g. "Create new file in <dir>:"
 	Kind         TextPromptKind // drives the icon and the hint row
@@ -70,7 +70,26 @@ func NewTextPromptState(kind TextPromptKind, title, prompt, initial string) *Tex
 		Value:        initial,
 		Cursor:       ed.Cursor(),
 		Focused:      true,
+		SubmitLabel:  kind.submitLabel(),
 	}
+}
+
+// submitLabel names what the prompt does, on its button. A prompt of the
+// generic kind gets its own label from its owner.
+func (k TextPromptKind) submitLabel() string {
+	switch k {
+	case TextPromptNewFile, TextPromptNewFolder:
+		return "Create"
+	case TextPromptRename:
+		return "Rename"
+	case TextPromptGoToLine:
+		return "Go"
+	case TextPromptComment:
+		return "Save"
+	case TextPromptAbbreviation:
+		return "Wrap"
+	}
+	return "Continue"
 }
 
 // SyncFromEdit copies Edit state into Value/Cursor for renderers.
@@ -120,11 +139,8 @@ func TextPromptPopupWidth(st *TextPromptState) int {
 }
 
 // TextPromptPopupHeight is the popup total height (chrome + body).
-func TextPromptPopupHeight(st *TextPromptState) int {
-	if st != nil && st.SubmitLabel != "" {
-		return 8 // a blank row and the buttons
-	}
-	return 6 // the borders, the title, the instruction, a blank row and the text
+func TextPromptPopupHeight(*TextPromptState) int {
+	return 8 // the borders, the title, the instruction, a blank row, the text, a blank row and the buttons
 }
 
 func kindIcon(k TextPromptKind) string {

@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -338,10 +339,16 @@ func (m *App) deletePlace(path string) string {
 // issues; the popup stays open in that case so the user can fix
 // the value.
 func (m *App) openTextPrompt(kind ui.TextPromptKind, title, prompt, initial string, onSubmit func(value string) error) *ui.TextPromptState {
+	return m.openActionPrompt(kind, "", title, prompt, initial, onSubmit)
+}
+
+// openActionPrompt is openTextPrompt with the words of its button.
+func (m *App) openActionPrompt(kind ui.TextPromptKind, submit, title, prompt, initial string, onSubmit func(value string) error) *ui.TextPromptState {
 	if onSubmit == nil {
 		return nil
 	}
 	st := ui.NewTextPromptState(kind, title, prompt, initial)
+	st.SubmitLabel = cmp.Or(submit, st.SubmitLabel)
 	st.OnSubmit = onSubmit
 	st.OnCancel = func() {}
 	m.mountTextPrompt(st)
@@ -388,6 +395,13 @@ func (m *App) handleTextPromptInput(input tea.Msg) tea.Cmd {
 	}
 	st := m.TextPrompt
 	if msg, ok := input.(tea.KeyPressMsg); ok {
+		action, onButton := m.textPromptButtonKey(msg)
+		switch {
+		case action == ui.ConfirmActionCancel:
+			msg.Code = tea.KeyEsc
+		case onButton && action == "":
+			return nil
+		}
 		switch msg.Code {
 		case tea.KeyEsc:
 			if st.OnCancel != nil {
@@ -435,6 +449,52 @@ func (m *App) handleTextPromptInput(input tea.Msg) tea.Cmd {
 	_, cmd := m.routeOverlayText(fw, field, input, deliver)
 	st.SyncFromEdit()
 	return cmd
+}
+
+// textPromptButtonKey gives Tab, and the keys of a focused button, to the
+// buttons of the prompt. Every other key belongs to the text.
+func (m *App) textPromptButtonKey(key tea.KeyPressMsg) (action string, handled bool) {
+	fw, field := m.textPromptField()
+	if field == nil {
+		return "", false
+	}
+	host := fw.Content.(interface{ Host() *ui.Host }).Host()
+	host.Resize(fw.Size())
+	host.Layout()
+	bar, ok := host.Component(ui.TextPromptActionsID).(*ui.ActionBar)
+	if !ok {
+		return "", false
+	}
+	focus := func(id ui.ComponentID) {
+		host.Focus(id)
+		fw.MarkContentDirty()
+	}
+	if host.Focused() != bar.ID() {
+		if key.Code != tea.KeyTab {
+			return "", false
+		}
+		bar.FocusFirst()
+		if key.Mod.Contains(tea.ModShift) {
+			bar.FocusLast()
+		}
+		focus(bar.ID())
+		return "", true
+	}
+	if key.Text != "" && key.Code != tea.KeySpace {
+		focus(field.ID())
+		return "", false
+	}
+	result := host.Handle(key)
+	fw.MarkContentDirty()
+	if result.Action == nil {
+		return "", result.Handled
+	}
+	switch result.Action.ID {
+	case ui.ConfirmActionYes, ui.ConfirmActionCancel:
+		return result.Action.ID, true
+	}
+	focus(field.ID()) // the row of buttons ended
+	return "", true
 }
 
 // textPromptField returns the mounted prompt window and its bound field.

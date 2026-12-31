@@ -856,6 +856,9 @@ func (s *Screen) selectionRow(width, top int) (ui.Rect, ui.Rect) {
 	if !s.list.rowActions || s.list.accordion() || s.list.inner.Marks().Count() == 0 {
 		return ui.Rect{}, row
 	}
+	if !s.phone {
+		row.X, row.W = s.list.inset, row.W-s.list.inset
+	}
 	return s.list.inner.SelectionHeader().Split(row, 0)
 }
 

@@ -129,7 +129,7 @@ func (m *App) navigationDestinations() []navDestination {
 		list = append(list, work("panes", "Panes", "\uf0db", "", m.openMainPaneMenu))
 	}
 	if target := m.currentStopTarget(m.activeAgentTabID()); target.agent != "" {
-		stop := work("stop", "Stop current run", "\uf04d", "", func() tea.Cmd {
+		stop := work("stop", "Stop agent", "\uf04d", "", func() tea.Cmd {
 			if m.currentStopTarget(target.agent) == target {
 				m.requestStopAgent(target.agent)
 			}

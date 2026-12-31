@@ -110,11 +110,16 @@ func sweepShell(t *testing.T, preset string, width, height int, folder string) [
 		}
 	}
 	var out []sweepFind
+	seen := map[string]bool{} // windows and lists that were tried already
 	look := func(where string) {
 		app.forceFrame()
 		_ = app.View()
 		at := fmt.Sprintf("%s (%s %dx%d)", where, preset, width, height)
 		out = append(out, sweepCells(app, at, folder != "")...)
+		for _, find := range append(sweepKeys(t, app, seen), sweepChecks(t, app, seen)...) {
+			find.where = at
+			out = append(out, find)
+		}
 		if folder != "" {
 			name := strings.NewReplacer(" ", "-", "(", "", ")", "").Replace(at)
 			if err := os.WriteFile(filepath.Join(folder, name+".txt"), []byte(sweepText(app)), 0o600); err != nil {

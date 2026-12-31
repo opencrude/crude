@@ -427,3 +427,27 @@ func TestWebLinkConfirmationBindsExactDestinationAndShellLifetime(t *testing.T) 
 		t.Fatal("SSH offered a browser launch")
 	}
 }
+
+// The menu of a file link in a chat acts on that file. Beside the link the menu
+// has none of it.
+func TestChatFileLinkMenu(t *testing.T) {
+	app, path := fileLinkApp(t, 160, 40)
+	x, y, ok := paintedFileLink(app)
+	if !ok {
+		t.Fatal("no file link painted")
+	}
+	menu := app.buildChatContextMenu(tea.Mouse{X: x, Y: y})
+	labels := joinedLabels(menu)
+	for _, want := range []string{"Open", "Copy path", "Reveal in tree", "Open in terminal"} {
+		if menuItem(t, menu, want).Disabled {
+			t.Errorf("%s is off: %s", want, labels)
+		}
+	}
+	if beside := joinedLabels(app.buildChatContextMenu(tea.Mouse{X: x, Y: y + 2})); strings.Contains(beside, "Open in terminal") {
+		t.Errorf("a line without a link has the file actions: %s", beside)
+	}
+	menuItem(t, menu, "Open").Action()
+	if app.chatFilePath("src/main.go") != path {
+		t.Errorf("the link is %s, want %s", app.chatFilePath("src/main.go"), path)
+	}
+}

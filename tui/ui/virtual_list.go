@@ -35,6 +35,7 @@ type VirtualList struct {
 	Base
 	compact                bool
 	inset                  int // SetInset
+	checksInside           bool
 	items                  []VirtItem
 	marks                  RowMarks
 	context                string
@@ -77,6 +78,10 @@ func NewVirtualList(id ComponentID, tokens *TokenSet) *VirtualList {
 // SetInset keeps cols columns free on both sides of the rows' content. The fill
 // of a row still uses the whole width (List.SetInset).
 func (v *VirtualList) SetInset(cols int) { v.inset = cols }
+
+// SetChecksInside keeps a blank column before the row checks, for rows that
+// reach the edge of their panel (RowGutters.Inside).
+func (v *VirtualList) SetChecksInside(on bool) { v.checksInside = on }
 
 func (v *VirtualList) rowWidth() int { return max(0, v.Bounds().W-2*v.inset) }
 
@@ -504,7 +509,11 @@ func (v *VirtualList) RowGutters() RowGutters {
 	if v.context == "" {
 		return RowGutters{}
 	}
-	return ResourceGutters(v.tokens, v.rowWidth(), true, &v.marks, v.compact)
+	g := ResourceGutters(v.tokens, v.rowWidth(), true, &v.marks, v.compact)
+	if v.checksInside {
+		return g.Inside()
+	}
+	return g
 }
 
 // SetRowActions enables group operations for stable, variable-height resources.
@@ -521,6 +530,9 @@ func (v *VirtualList) rowID(i int) string {
 	}
 	return v.items[i].ID
 }
+
+// HasRowActions reports that the rows have checks and a menu (SetRowActions).
+func (v *VirtualList) HasRowActions() bool { return v.context != "" }
 
 // Marks returns the explicit selection, not the browsing cursor.
 func (v *VirtualList) Marks() *RowMarks { return &v.marks }

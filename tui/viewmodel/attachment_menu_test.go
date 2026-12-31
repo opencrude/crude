@@ -66,7 +66,7 @@ func TestBuildAttachmentContextMenu(t *testing.T) {
 			}
 		}
 		destinations := menuItem(t, st, "Open in").Submenu
-		for _, want := range []string{native, "Open with default app", "Show in file manager"} {
+		for _, want := range []string{native, "Open with default app", desktopRevealLabel()} {
 			menuItem(t, destinations, want)
 		}
 		if _, ok := contextMenuItem(destinations, absent); ok {

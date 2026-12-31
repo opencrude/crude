@@ -40,7 +40,7 @@ fill. The shared `ui.FormField` painter owns this rule for every consumer.
 | Plan host permission and plan decision | Read-only dock text wraps inside its own scroll area. Page Up, Page Down and the wheel scroll the details without moving the actions. The docked action bar wraps whole labels and shortcuts when it needs more than one row. Enter defaults to **Do not run** for host permission and **Keep planning** for a proposal. | `ui.NewDockedReadingForm`, `ui.ActionBar` |
 | Background job controls | The **Job** link reveals its originating call. Native Output and Stop buttons target the exact job. Only running rows offer Stop; it becomes the close glyph on narrow grids. The status column carries the phase and progress for capabilities. Arrows navigate the control grid; Tab follows reading order. Opening is passive. | same |
 | Chat Latest | Exact-screen native `ui.Button` centered in the existing activity gap when scrolled up; materializes the tail and re-arms follow, without extra transcript height. | same |
-| Footer panel controls | Contiguous theme-derived `ui.ActionSpans` in order: `Problems`, `Terminals`, `Git`, `Performance`, `Workspace`. Each destination shows a text label. With Nerd Fonts enabled, add its matching icon, except when severity counts already identify Problems. Icons share the label's hit target and width budget. The Git pill carries no count; the changed-file count stays in the header Git identity. Only the open panel has a full fill; it stays inside its own row. A closed panel is a quiet tint of its hue, a stronger one when it has news. The pointer adds a little of the same hue (`StatusStripHoverColors`), never the general hover fill. `Segment.Primary` gives a full fill to one action such as **Send**. Workspace groups counts for unread notices, running jobs and connected MCP servers (`@1`) on the same fill. Each count opens the matching page. Keep all three counts available in compact mode; Performance is an app utility with no session slash command. All remain available without an active agent. The selected destination, actionable attention and Workspace take priority when space is constrained; a reserved `More` target exposes every destination without clipped pills. Ranked guidance and completion feedback retain up to half the row before navigation overflows, except that the selected destination, actionable attention and `More` always keep their room when the row can hold them. The Workspace pill opens Notices by default. Previous agents are searchable on Agents. Local History actions open Local History. |
+| Footer panel controls | Contiguous theme-derived `ui.ActionSpans` in order: `Problems`, `Terminals`, `Git`, `Performance`, `Workspace`. Each destination shows a text label. With Nerd Fonts enabled, add its matching icon, except when severity counts already identify Problems. Icons share the label's hit target and width budget. The Git pill carries no count; the changed-file count stays in the header Git identity. Only the open panel has a full fill; it stays inside its own row. A closed panel is a quiet tint of its hue, a stronger one when it has news. The pointer adds a little of the same hue (`StatusStripHoverColors`), never the general hover fill. `Segment.Primary` gives a full fill to one action such as **Send**. While the bar at the right edge is not shown, Workspace groups counts for unread notices, running jobs and connected MCP servers (`@1`) on the same fill. Each count opens the matching page. Keep all three counts available in compact mode; Performance is an app utility with no session slash command. All remain available without an active agent. The selected destination, actionable attention and Workspace take priority when space is constrained; a reserved `More` target exposes every destination without clipped pills. Ranked guidance and completion feedback retain up to half the row before navigation overflows, except that the selected destination, actionable attention and `More` always keep their room when the row can hold them. The Workspace pill opens Notices by default. Previous agents are searchable on Agents. Local History actions open Local History. |
 | Text command links | `ui.ActionLink` gives enabled labels the link color. The underline comes with the pointer; a terminal without the icon font or with few colors has it always. Panel links use `VariantSecondary` (`ColorAccent2`), matching Problems. Focus adds the shared selection fill and bold ink; disabled links stay muted and do not activate. New command links use this control, not a local underline or bracket wrapper. |
 
 A `ui.Button` without a named variant is quiet. Use `VariantPrimary` for
@@ -373,9 +373,9 @@ Use Nerd Font icons when enabled and ASCII or plain labels otherwise. Only
 the launcher animation uses emoji. This restriction applies to Crude's own
 controls, not user content, documents or terminal width probes. A text label
 needs no fallback icon. A bare rail uses `F A W R S`. `TokenSet.Rebuild`
-resolves font-specific glyphs for every host. Errand uses the filled Nerd Font
-four-point star and alternates with its outline while working. Without Nerd
-Fonts it uses `✦` and `✧`. With Nerd Fonts, information uses an uncircled `i` and
+resolves font-specific glyphs for every host. Errand uses the drop of
+the Crude font and alternates with its half-full form while working. Without
+the font it uses `✦` and `✧`. With Nerd Fonts, information uses an uncircled `i` and
 errors use an uncircled `×`. `ui.ActionIcon.Count` puts digits directly before
 the glyph. Its ink can extend into the gap between badges. Measure and fit
 the whole badge. Do not change terminal width profiles for ink. Git Discard
@@ -676,10 +676,13 @@ selection tasks such as Git Changes and Settings. Docked tables use the same bac
 idle rows and empty space.
 `RowMarks` tracks IDs, not positions, and drops hidden targets. The store's
 virtual cards use the same marks. Space toggles; Shift extends the range;
-Ctrl+A marks every result. Enter on a marked row, **…**, right-click and
+Ctrl+A marks every result. While a row is marked, a click on a row marks or
+unmarks it; Enter opens the row under the cursor. **…**, right-click and
 Shift+F10 open the applicable menu. An unmarked row never inherits the group.
+A group menu offers every operation that makes sense for several rows. Its
+label has the number of rows that the operation takes, and it asks once.
 Esc or **Clear selection** releases the group before navigating back.
-Nothing else releases it: a plain click on a row body, a row action, a
+Unmarking the last row ends it too. Nothing else releases it: a row action, a
 confirmation that opens or is cancelled, and an operation that keeps its rows
 all leave the checks in place. Rows that leave the list (a deleted resource,
 another search) leave the group with them.

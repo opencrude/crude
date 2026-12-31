@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"context"
+	"strconv"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -79,6 +80,60 @@ func (m *App) deleteGitBranch(target gitRefTarget, branch gitrepo.BranchSummary)
 				return nil
 			}
 			m.git.keepDeletedBranch(target.root, reviewed)
+			return nil
+		}}}
+		return q, nil
+	})
+}
+
+// deleteGitBranches deletes several checked branches after one question.
+func (m *App) deleteGitBranches(target gitRefTarget, branches []gitrepo.BranchSummary) tea.Cmd {
+	if len(branches) == 1 {
+		return m.deleteGitBranch(target, branches[0])
+	}
+	return m.prepareGitQuestion("Could not delete the branches", target, func(ctx context.Context, refs shellport.GitRefActions) (gitQuestion, error) {
+		var reviewed []gitrepo.BranchDeletion
+		var names []string
+		lost := 0
+		for _, branch := range branches {
+			deletion, err := refs.PreviewBranchDelete(ctx, branch.Name)
+			if err != nil {
+				return gitQuestion{}, err
+			}
+			reviewed, names = append(reviewed, deletion), append(names, branch.Name)
+			lost += deletion.LostCount
+		}
+		count := strconv.Itoa(len(branches)) + " branches"
+		q := gitQuestion{title: "Delete branches", question: "Delete " + count + "?", danger: true, facts: names}
+		if lost > 0 {
+			q.note = "No other branch has " + countNoun(lost, "commit") + " of these branches. "
+		}
+		q.note += "You can restore the branches later from the branch menu in the header."
+		q.answers = []gitAnswer{{label: "Delete " + count, danger: true, run: func() tea.Cmd {
+			err := m.runGitRefMutation(target, "Deleted "+count, func(ctx context.Context, refs shellport.GitRefActions) error {
+				for _, branch := range reviewed {
+					// A branch before it in the list can have had the same
+					// commits, so only its place must be as reviewed.
+					now, err := refs.PreviewBranchDelete(ctx, branch.Name)
+					if err != nil {
+						return err
+					}
+					if now.Tip != branch.Tip {
+						return gitrepo.ErrBranchDeletionStale
+					}
+					if err := refs.DeleteBranch(ctx, now); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				m.gitRefused("Could not delete the branches", err)
+				return nil
+			}
+			for _, branch := range reviewed {
+				m.git.keepDeletedBranch(target.root, branch)
+			}
 			return nil
 		}}}
 		return q, nil

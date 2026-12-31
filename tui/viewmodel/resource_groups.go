@@ -150,14 +150,25 @@ type resourceGroupOp struct {
 // resourceGroupPrefix starts the action ID of every group operation.
 const resourceGroupPrefix = "group."
 
-// resourceGroupOps are the operations that every checked row supports.
+// resourceGroupOps are the operations on the checked rows. An operation that
+// not every row supports says how many rows it takes.
 func (m *App) resourceGroupOps(rows []ui.ListItem) []resourceGroupOp {
-	var names, agents, sessions []string
+	var names, working, ending, shown, minimized, sessions []string
 	var tests []func()
 	for _, row := range rows {
 		names = append(names, row.Label)
-		if id, ok := strings.CutPrefix(row.ID, "agent:"); ok {
-			agents = append(agents, id)
+		if id, ok := strings.CutPrefix(row.ID, "agent:"); ok && m.ws.AgentMgr().Node(id) != nil {
+			if m.canCancelAgent(id) {
+				working = append(working, id)
+			}
+			if m.canEndAgent(id) {
+				ending = append(ending, id)
+			}
+			if m.AgentView.IsHidden(id) {
+				minimized = append(minimized, id)
+			} else {
+				shown = append(shown, id)
+			}
 		}
 		if id := m.agentDeleteSession(row); id != "" {
 			sessions = append(sessions, id)
@@ -167,33 +178,30 @@ func (m *App) resourceGroupOps(rows []ui.ListItem) []resourceGroupOp {
 		}
 	}
 	var ops []resourceGroupOp
-	if len(agents) == len(rows) {
-		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "minimize", "Minimize agents", ui.HideIcon, func() tea.Cmd {
-			for _, id := range agents {
-				if m.ws.AgentMgr().Node(id) != nil && !m.AgentView.IsHidden(id) {
-					m.minimizeAgent(id)
-				}
-			}
-			return nil
-		}}, resourceGroupOp{resourceGroupPrefix + "restore", "Restore agents", ui.HistoryIcon, func() tea.Cmd {
-			for _, id := range agents {
-				if m.ws.AgentMgr().Node(id) != nil && m.AgentView.IsHidden(id) {
-					m.restoreAgent(id)
-				}
-			}
-			return nil
-		}})
+	agents := func(id, verb, end string, icon ui.ActionIcon, ids []string, run func(...string) tea.Cmd) {
+		if len(ids) > 0 {
+			ops = append(ops, resourceGroupOp{resourceGroupPrefix + id, verb + " " + countNoun(len(ids), "agent") + end, icon, func() tea.Cmd { return run(ids...) }})
+		}
 	}
+	each := func(apply func(string)) func(...string) tea.Cmd {
+		return func(ids ...string) tea.Cmd {
+			for _, id := range ids {
+				if m.ws.AgentMgr().Node(id) != nil {
+					apply(id)
+				}
+			}
+			return nil
+		}
+	}
+	agents("stop", "Stop", "", ui.StopIcon, working, m.stopAgents)
+	agents("end", "End", "", ui.PowerIcon, ending, m.endAgents)
+	agents("minimize", "Minimize", "", ui.MinimizedIcon, shown, each(m.minimizeAgent))
+	agents("restore", "Restore", "", ui.AgentIcon, minimized, each(m.restoreAgent))
 	// Delete acts on the main agents of a mixed selection, open or saved.
 	// Subagents, Errand and Incognito agents stay as they are.
-	switch {
-	case len(sessions) == len(rows):
-		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "delete", "Delete agents…", ui.TrashIcon, func() tea.Cmd { return m.previewSessionClear(sessions...) }})
-	case len(sessions) > 0:
-		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "delete", fmt.Sprintf("Delete %s…", countNoun(len(sessions), "agent")), ui.TrashIcon, func() tea.Cmd { return m.previewSessionClear(sessions...) }})
-	}
+	agents("delete", "Delete", "…", ui.TrashIcon, sessions, m.previewSessionClear)
 	if len(tests) > 0 {
-		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "test", "Test connections", ui.ConnectIcon, func() tea.Cmd {
+		ops = append(ops, resourceGroupOp{resourceGroupPrefix + "test", "Test " + countNoun(len(tests), "connection"), ui.ConnectIcon, func() tea.Cmd {
 			for _, test := range tests {
 				test()
 			}

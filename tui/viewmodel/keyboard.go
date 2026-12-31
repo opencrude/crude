@@ -1558,7 +1558,7 @@ func (m *App) handleOutlinePopupKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.EditorState.Editor.ScrollToCursor()
 			layout := m.computeLayout()
 			m.EditorState.Editor.RefreshCursorHover(layout.SidebarW, layout.ChatAreaTop)
-			// Keep outline open (keyboard jump); mouse activation closes.
+			m.closeOutlinePopup()
 		}
 	case "esc":
 		m.closeOutlinePopup()

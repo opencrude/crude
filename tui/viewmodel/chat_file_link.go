@@ -14,6 +14,7 @@ import (
 	"crude/internal/filelink"
 	"crude/tui/chatprojection"
 	"crude/tui/editor"
+	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/workspace/fileio"
 	"crude/workspace/pathbrowse"
@@ -123,6 +124,39 @@ func (m *App) tryChatFile(msg chatFileResolvedMsg, target string) tea.Cmd {
 		}
 		return msg
 	})
+}
+
+// chatLinkItems are the commands of the file link under the pointer.
+func (m *App) chatLinkItems(mouse tea.Mouse) []ui.ContextMenuItem {
+	screen := m.chat.screen
+	if screen == nil {
+		return nil
+	}
+	r, ok := m.screenRectOf(screen.ID())
+	if !ok {
+		return nil
+	}
+	link, ok := screen.FileLinkAt(mouse.X-r.X, mouse.Y-r.Y)
+	ref, valid := filelink.Parse(link.Target)
+	if !ok || !valid {
+		return nil
+	}
+	items := []ui.ContextMenuItem{{Label: "Open", Mark: m.menuMark(ui.OpenFileIcon), Action: func() {
+		if link.ExecutionID != "" {
+			m.runDetachedAsyncCmd(m.openExecutionChatFile(link))
+			return
+		}
+		m.runDetachedAsyncCmd(m.openChatFile(link.Target))
+	}}}
+	if link.ExecutionID != "" {
+		return append(items, ui.ContextMenuItem{Label: "Copy path", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(ref.Path) }})
+	}
+	target, folder := m.chatFilePath(ref.Path), strings.HasSuffix(ref.Path, "/")
+	owner := m.paneOwner(0, m.Win.ActiveGroup())
+	return append(items,
+		ui.ContextMenuItem{Label: "Copy path", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(target) }},
+		ui.ContextMenuItem{Label: "Reveal in tree", Mark: m.menuMark(ui.FolderIcon), Action: func() { m.runDetachedAsyncCmd(m.beginUserTreeReveal(target, owner)) }},
+		m.desktopRevealItem(target, folder), m.openInTerminalItem(target, folder))
 }
 
 // chatFilePath resolves a reference against the selected core's root.

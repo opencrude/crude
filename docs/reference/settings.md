@@ -351,7 +351,7 @@ bounds. The remaining semantic work is tracked in [Complete editor experience](.
 ### Stop confirmation
 
 **Application settings → General → Conversations → Ask before stopping**
-is on by default. Esc in an empty composer and **Stop current run** ask before
+is on by default. Esc in an empty composer and **Stop agent** ask before
 stopping the agent. **Stop** with **Do not ask again** stops that run and turns
 off confirmation across workspaces. Turn the setting on to restore the question.
 
@@ -1746,10 +1746,12 @@ outline pin lets you pin a different account. Without Nerd Font, the
 menu uses **Pin** and **Unpin** instead. Removing a pin or losing that
 account selects the first account in the usage list. Sign-ins without a usage
 endpoint still appear as **Not reported**. No percentage means no line.
-**Appearance → Agents at the right edge** (`ui.show_agent_rail`, application
+**Appearance → Bar at the right edge** (`ui.show_agent_rail`, application
 only, on by default) shows the logos of the signed-in accounts beside the main
 panes. A click starts an agent with that account, or asks which one when several
-accounts share the logo. The bar needs an account and a window of 110 columns.
+accounts share the logo. The lower end has MCP servers, background jobs and
+Notices; a click opens that page. The bar needs a window of 110 columns. Without
+it the footer has the counts of these three pages.
 
 **Appearance → Plan usage** (`ui.show_usage_ring`, application only, on by
 default) shows what is left of each plan: as a line below each logo at the right

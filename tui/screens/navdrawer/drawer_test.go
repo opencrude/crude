@@ -16,7 +16,7 @@ func drawerProjection(touch bool) Projection {
 		Title: "crude", Subtitle: "main",
 		Sections: []Section{
 			{Title: "Places", Items: []Item{{ID: "files", Label: "Files", Active: true}, {ID: "agents", Label: "Agents", Badge: "2"}, {ID: "remotes", Label: "Remotes"}}},
-			{Title: "Tools", Items: []Item{{ID: "terminal", Label: "Terminal", Badge: "3"}, {ID: "git", Label: "Git"}, {ID: "stop", Label: "Stop current run", Danger: true}}},
+			{Title: "Tools", Items: []Item{{ID: "terminal", Label: "Terminal", Badge: "3"}, {ID: "git", Label: "Git"}, {ID: "stop", Label: "Stop agent", Danger: true}}},
 		},
 		Header: Item{ID: "switch", Label: "Switch workspace"},
 		Pinned: []Item{{ID: "settings", Label: "Settings"}},
@@ -128,7 +128,7 @@ func TestTouchDrawerScrollsWithTheFinger(t *testing.T) {
 		host.Handle(tea.MouseWheelMsg{X: 5, Y: 10, Button: tea.MouseWheelDown})
 	}
 	rows = repaint(host, 30, 24)
-	stop := rowOf(rows, "Stop current run")
+	stop := rowOf(rows, "Stop agent")
 	if stop < 0 || choose(host, 10, stop).ID != "stop" {
 		t.Fatalf("the last row is out of reach:\n%s", strings.Join(rows, "\n"))
 	}
@@ -173,7 +173,7 @@ func TestShortDrawerScrollsAndTakesKeys(t *testing.T) {
 	if files, agents := rowOf(rows, "Files"), rowOf(rows, "Agents"); agents-files != 1 {
 		t.Fatalf("a mouse drawer has tall rows: %d, %d\n%s", files, agents, strings.Join(rows, "\n"))
 	}
-	if rowOf(rows, "Stop current run") >= 0 {
+	if rowOf(rows, "Stop agent") >= 0 {
 		t.Fatalf("expected the list to scroll on 8 rows:\n%s", strings.Join(rows, "\n"))
 	}
 	host.Handle(tea.MouseWheelMsg{X: 5, Y: 3, Button: tea.MouseWheelDown})
@@ -190,7 +190,7 @@ func TestShortDrawerScrollsAndTakesKeys(t *testing.T) {
 		}
 		text += "\n"
 	}
-	if !strings.Contains(text, "Stop current run") || !strings.Contains(text, "Settings") {
+	if !strings.Contains(text, "Stop agent") || !strings.Contains(text, "Settings") {
 		t.Fatalf("wheel did not reveal the last rows:\n%s", text)
 	}
 

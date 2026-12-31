@@ -109,7 +109,7 @@ func (m *App) promptGitCommitTest(target gitRefTarget) {
 			return
 		}
 	}
-	m.openTextPrompt(ui.TextPromptGeneric, "Run tests in "+gitRefStashSubject(filepath.Base(target.root)),
+	m.openActionPrompt(ui.TextPromptGeneric, "Run", "Run tests in "+gitRefStashSubject(filepath.Base(target.root)),
 		"Enter the test program and arguments. Press Enter to run.", "", func(input string) error {
 			if !m.gitRefTargetCurrent(target) {
 				return errors.New("the repository changed. Open the check again")

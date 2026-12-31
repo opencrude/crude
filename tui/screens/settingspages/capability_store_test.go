@@ -292,9 +292,9 @@ func TestCatalogCheckedCardsCopyTheExactGroup(t *testing.T) {
 	if root.selectionCount() != 2 || !strings.Contains(bufferPlain(buf), "Actions for 2") {
 		t.Fatalf("Ctrl+A did not expose both results: %d checked", root.selectionCount())
 	}
-	open := host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
+	open := host.Handle(tea.KeyPressMsg{Code: tea.KeyF10, Mod: tea.ModShift})
 	if open.Cmd == nil {
-		t.Fatal("Enter on a checked result must open the group menu")
+		t.Fatal("Shift+F10 on a checked result must open the group menu")
 	}
 	msg, ok := open.Cmd().(RowMenuMsg)
 	if !ok || !root.current(msg) {
@@ -333,6 +333,10 @@ func TestCatalogCheckedCardsCopyTheExactGroup(t *testing.T) {
 	buf = paintCapabilityStore(host, 130, 36)
 	x, y := storeTextPoint(t, buf, "Guide B")
 	host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	if c.detail || root.selectionCount() != 2 {
+		t.Fatal("a click on a neighbor opened it while a result was checked")
+	}
+	host.Handle(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !c.detail || c.id != "vendor:b" || !c.store.Marks().Has("vendor:a") {
 		t.Fatal("opening a neighbor lost the checked result or used the wrong card")
 	}

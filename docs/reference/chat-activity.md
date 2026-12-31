@@ -736,7 +736,7 @@ not change table widths, wrapping, selection text, or the painted transcript.
   Memory-summary titles
   load through session-owned cancellable jobs, never from a screen or Update.
 - While a turn can stop, the right side offers **Stop**. It uses the same
-  exact-run decision as **Stop current run** and never clears a draft. Do not
+  exact-run decision as **Stop agent** and never clears a draft. Do not
   repeat the button when the compact primary action already shows Stop.
   The [background jobs](background-commands.md) table opens in the shared
   session deck. The footer shows the running count for the whole workspace.

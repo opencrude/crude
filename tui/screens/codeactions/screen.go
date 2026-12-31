@@ -187,7 +187,7 @@ func (s *Screen) DefaultFocus() ui.ComponentID {
 }
 
 func (s *Screen) hasActions() bool {
-	return s.hasSet && (s.selected >= 0 || s.failure != "")
+	return !s.InList()
 }
 
 func (s *Screen) Title() string {
@@ -221,6 +221,10 @@ func (s *Screen) detailText() string {
 func (s *Screen) rebuildActions() {
 	s.actions.SetCancelAction(ActionClose)
 	var buttons []ui.ActionBarButton
+	closeLabel := "Close"
+	if s.busy && !s.hasSet {
+		closeLabel = "Cancel"
+	}
 	if s.hasSet && (s.selected >= 0 || s.failure != "") {
 		if !s.busy {
 			s.actions.SetCancelAction(ActionBack)
@@ -230,7 +234,7 @@ func (s *Screen) rebuildActions() {
 		})
 	}
 	buttons = append(buttons, ui.ActionBarButton{
-		Label: "Close", Action: ActionClose, Enabled: true, Variant: ui.VariantSecondary,
+		Label: closeLabel, Action: ActionClose, Enabled: true, Variant: ui.VariantSecondary,
 	})
 	s.actions.SetButtons(buttons...)
 	s.actions.FocusLast()

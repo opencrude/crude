@@ -568,7 +568,7 @@ func (s *Screen) layoutHeader(ctx ui.LayoutContext, width, top int, glyphs []hea
 			names := map[string]string{
 				"terminal.picker": "Choose terminal",
 				ActionOpenAsTab:   "Open as tab", ActionOpenAsWindow: "Open as window",
-				shellterm.ActionPromote: "Open as window", shellterm.ActionClose: "Kill terminal",
+				shellterm.ActionPromote: "Open as window", shellterm.ActionClose: "End terminal",
 				ActionHide: "Hide panel", ActionClosePanel: "Close panel",
 			}
 			button = ui.NewIconButton(ui.NewID(HeaderID, id), glyphs[index].glyph, names[id], id, s.tokens)

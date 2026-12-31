@@ -24,6 +24,9 @@ const (
 	// ActionChoose asks which account of one logo starts the agent. Its
 	// payload is the []Agent of that logo.
 	ActionChoose = "agent-rail.choose"
+	// ActionPlace opens one of the places below the accounts. Its payload is
+	// the ID of the place.
+	ActionPlace = "agent-rail.place"
 	// ActionMore lists the accounts that have no room in a low window.
 	ActionMore = "agent-rail.more"
 )
@@ -48,12 +51,48 @@ type Agent struct {
 	Used int64
 }
 
+// Place is a page that the rail opens from its lower end.
+type Place struct {
+	ID string
+	// Label names the page and what is new there, for the tooltip.
+	Label string
+	Icon  string
+	// Ink is quiet while nothing waits or runs there.
+	Ink ui.SemanticColor
+	// Open is the page that is on the screen.
+	Open bool
+}
+
+type placeButton struct {
+	*ui.RailButton
+	place Place
+}
+
+func (b *placeButton) choose(action *ui.Action) {
+	if action != nil {
+		action.Payload = b.place.ID
+	}
+}
+
+func (b *placeButton) Handle(ctx ui.EventContext, event ui.Event) ui.EventResult {
+	result := b.RailButton.Handle(ctx, event)
+	b.choose(result.Action)
+	return result
+}
+
+func (b *placeButton) HandleControl(ctx ui.EventContext, op ui.ControlOperation) (ui.EventResult, error) {
+	result, err := b.RailButton.HandleControl(ctx, op)
+	b.choose(result.Action)
+	return result, err
+}
+
 // Screen is the rail.
 type Screen struct {
 	ui.Base
 	tokens  *ui.TokenSet
 	agents  []Agent
 	buttons []*agentButton
+	places  []*placeButton
 	more    *ui.RailButton
 	shown   int
 }
@@ -93,6 +132,35 @@ func (s *Screen) SetAgents(agents []Agent) bool {
 	return true
 }
 
+// SetPlaces replaces the pages at the lower end, top to bottom, and reports a
+// change.
+func (s *Screen) SetPlaces(places []Place) bool {
+	if slices.EqualFunc(s.places, places, func(b *placeButton, place Place) bool { return b.place == place }) {
+		return false
+	}
+	if len(s.places) != len(places) {
+		s.places = make([]*placeButton, len(places))
+		for i, place := range places {
+			s.places[i] = &placeButton{RailButton: ui.NewRailButton(ui.NewID(ScreenID, place.ID), "", ActionPlace)}
+		}
+	}
+	for i, place := range places {
+		s.places[i].place = place
+		s.places[i].SetLabel(place.Label)
+	}
+	return true
+}
+
+// PlaceAt returns the page at a row of the rail.
+func (s *Screen) PlaceAt(row int) (Place, bool) {
+	for _, button := range s.places {
+		if b := button.Bounds(); row >= b.Y && row < b.Y+b.H {
+			return button.place, true
+		}
+	}
+	return Place{}, false
+}
+
 // AgentsAt returns the accounts of the logo at a row of the rail.
 func (s *Screen) AgentsAt(row int) []Agent {
 	if i := row / ui.RailStride; row >= 0 && i < s.shown {
@@ -103,12 +171,15 @@ func (s *Screen) AgentsAt(row int) []Agent {
 
 // Children implements ui.Parent.
 func (s *Screen) Children() []ui.Component {
-	out := make([]ui.Component, 0, s.shown+1)
+	out := make([]ui.Component, 0, s.shown+1+len(s.places))
 	for _, button := range s.buttons[:s.shown] {
 		out = append(out, button)
 	}
 	if s.shown < len(s.buttons) && !s.more.Bounds().Empty() {
 		out = append(out, s.more)
+	}
+	for _, button := range s.places {
+		out = append(out, button)
 	}
 	return out
 }
@@ -121,7 +192,10 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 // Layout puts the logos on the rows of the navigation rail at the other side.
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	rows := (r.H + ui.RailStride - 1) / ui.RailStride
+	// The places have the rows of Errand and Settings at the other side: the
+	// last icon stands on the last row.
+	free := max(0, r.H-ui.RailStride*len(s.places))
+	rows := (free + ui.RailStride - 1) / ui.RailStride
 	s.shown = min(len(s.buttons), rows)
 	if s.shown < len(s.buttons) {
 		s.shown = max(0, rows-1)
@@ -130,7 +204,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		button.SetTokens(s.tokens)
 		button.SetDisplay(icon, false, false)
 		button.SetShift(s.tokens.Gutter())
-		button.Layout(ctx, ui.Rect{Y: i * ui.RailStride, W: r.W, H: min(ui.RailStride, r.H-i*ui.RailStride)})
+		button.Layout(ctx, ui.Rect{Y: i * ui.RailStride, W: r.W, H: min(ui.RailStride, free-i*ui.RailStride)})
 	}
 	for i, button := range s.buttons[:s.shown] {
 		place(button.RailButton, i, s.mark(button.agents[0]))
@@ -138,6 +212,14 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.more.Layout(ctx, ui.Rect{})
 	if s.shown < len(s.buttons) && s.shown < rows {
 		place(s.more, s.shown, "…")
+	}
+	for i, button := range s.places {
+		button.SetTokens(s.tokens)
+		button.SetInk(button.place.Ink)
+		button.SetDisplay(button.place.Icon, button.place.Open, button.place.Open)
+		button.SetShift(s.tokens.Gutter())
+		button.SetIconRow(ui.RailStride - 1)
+		button.Layout(ctx, ui.Rect{Y: max(0, r.H-ui.RailStride*(len(s.places)-i)), W: r.W, H: min(ui.RailStride, r.H)})
 	}
 }
 
@@ -165,7 +247,7 @@ func (s *Screen) Handle(ui.EventContext, ui.Event) ui.EventResult { return ui.Ev
 
 // Semantics implements ui.Component.
 func (s *Screen) Semantics() ui.Semantics {
-	return ui.Semantics{Role: ui.RoleGroup, Label: "Signed-in agents"}
+	return ui.Semantics{Role: ui.RoleGroup, Label: "Agents and activity"}
 }
 
 // agentButton is one logo with its accounts, the one used last first.

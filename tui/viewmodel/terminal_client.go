@@ -600,7 +600,7 @@ func (m *App) terminalContextMenu(id string) *ui.ContextMenuState {
 		ui.ContextMenuItem{Label: "Clear terminal", Mark: m.menuMark(ui.BroomIcon), Disabled: !screen.PasteActive(), Action: guard(func() {
 			m.runDetachedAsyncCmd(m.terminalCommand(shellterm.Command{ID: id, Kind: shellterm.CommandClear}))
 		})},
-		ui.ContextMenuItem{Label: "Kill terminal", Mark: m.menuMark(ui.TrashIcon), Danger: true, Action: guard(func() { m.closeTerminal(id) })},
+		ui.ContextMenuItem{Label: "End terminal", Mark: m.menuMark(ui.TrashIcon), Danger: true, Action: guard(func() { m.closeTerminal(id) })},
 	)
 	place := m.terminals.placement(id)
 	var destinations []ui.ContextMenuItem

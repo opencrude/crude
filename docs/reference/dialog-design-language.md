@@ -131,10 +131,19 @@ Git owns the reference: `askGit`, `openGitForm` and `openGitMenu` in
   them. A dialog has no hairlines and no line of key hints: Enter runs the strong
   button and Esc cancels in every dialog. Esc never first clears a selection.
 - A text prompt (`BuildTextPromptFrame`) is the same dialog with a filled field.
-  It has buttons only when its state has a `SubmitLabel`. Show the folder of a
+  It always has a button for its action and **Cancel**. The kind of the prompt
+  names the action (`TextPromptKind`), and `openActionPrompt` takes other words.
+  Typing stays in the field; Tab goes to the buttons. Show the folder of a
   file from the workspace, never as an absolute path.
 - A question in a session deck has the same rows: `Form.SetSpaced` and
   `ActionBar.SetSpaced` leave the rows of their lines blank.
+- **Every window works with the mouse and with the keyboard.** A window that asks
+  something has visible buttons (`WindowFrame.SetActions` puts a row of them
+  below the content). Tab visits every control of a window in reading order,
+  also when no control handles it (`Host.moveTabFocus`); a window that owns Tab,
+  such as a pane or a terminal, sets `WindowFrame.KeepTab`.
+  `TestEveryScreenKeepsTheDesign` opens the windows of the palette and fails
+  when Tab does not reach a button row.
 - Dirty-state markers (`●`) never enter dialog text: use `editor.BaseTitle()`
   when the tab title carries the modified marker.
 

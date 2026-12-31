@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"crude/workspace/gitrepo"
@@ -82,12 +83,20 @@ func (m *App) gitRepositoryRowMenu(root string) *ui.ContextMenuState {
 			paths = append(paths, r.ID)
 			names = append(names, filepath.Base(r.ID))
 		}
-		menu = ui.QuickMenu("Selected repositories", ui.ContextMenuItem{Label: "Copy paths", Action: func() { m.copyToClipboard(strings.Join(paths, "\n")) }}, ui.ContextMenuItem{Label: "Copy names", Action: func() { m.copyToClipboard(strings.Join(names, "\n")) }})
+		count := strconv.Itoa(len(rows)) + " repositories"
+		msg := gitRepositoriesMsg{owner: m.workspaces.switchGen.Load(), sequence: m.git.repositoryGen, roots: paths}
+		menu = &ui.ContextMenuState{Title: count, Sections: []ui.ContextMenuSection{
+			{Items: append([]ui.ContextMenuItem{{Label: "Fetch " + count + "…", Mark: m.menuMark(ui.RefreshIcon), Action: func() { m.confirmGitFetchAll(msg) }}}, m.gitCheckedRepositoryItems(msg)...)},
+			{Items: []ui.ContextMenuItem{
+				{Label: "Copy paths", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(strings.Join(paths, "\n")) }},
+				{Label: "Copy names", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(strings.Join(names, "\n")) }},
+			}},
+		}}
 	} else {
 		menu = m.singleRepositoryMenu(root)
 	}
 	if menu != nil && len(rows) > 0 {
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: list.SelectionItems(root)})
+		menu.Sections = append(menu.Sections, m.selectionSection(list.SelectionItems(root)))
 	}
 	return menu
 }
@@ -117,20 +126,22 @@ func (m *App) singleRepositoryMenu(root string) *ui.ContextMenuState {
 // gitRepositoryLocationItems act on the folder, not on Git: they never
 // change which repository the panel shows.
 func (m *App) gitRepositoryLocationItems(root string, valid func() bool) []ui.ContextMenuItem {
-	items := []ui.ContextMenuItem{{Label: "Reveal in tree", Action: func() {
+	items := []ui.ContextMenuItem{{Label: "Reveal in tree", Mark: m.menuMark(ui.FolderIcon), Action: func() {
 		if valid() && m.Win != nil {
 			m.runDetachedAsyncCmd(m.beginUserTreeReveal(root, m.paneOwner(0, m.Win.ActiveGroup())))
 		}
 	}}}
 	if !m.workspaceRootMatches(root) {
-		items = append(items, ui.ContextMenuItem{Label: "Open as workspace", Action: func() {
+		items = append(items, ui.ContextMenuItem{Label: "Open as workspace", Mark: m.menuMark(ui.WorkspaceIcon), Action: func() {
 			if valid() {
 				m.runDetachedAsyncCmd(m.requestWorkspaceOpen(root, ""))
 			}
 		}})
 	}
 	items = append(items,
-		ui.ContextMenuItem{Label: "Copy path", Action: func() { m.copyToClipboard(root) }},
+		m.desktopRevealItem(root, true),
+		m.openInTerminalItem(root, true),
+		ui.ContextMenuItem{Label: "Copy path", Mark: m.menuMark(ui.CopyIcon), Action: func() { m.copyToClipboard(root) }},
 		ui.ContextMenuItem{Label: "Open Git console", Action: func() {
 			if valid() {
 				m.runDetachedAsyncCmd(m.openGitConsole(root))
@@ -192,11 +203,11 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 			)
 		}
 		group("Changes and shelves", changes)
-		items = append(items, ui.ContextMenuItem{Label: "Push to…", Action: func() {
+		items = append(items, ui.ContextMenuItem{Label: "Push to…", Mark: m.menuMark(ui.PushIcon), Action: func() {
 			if m.gitPushCurrent(msg.owner, root) {
 				m.runDetachedAsyncCmd(m.openGitSyncRemotes("Push"))
 			}
-		}}, ui.ContextMenuItem{Label: "Pull from…", Action: func() {
+		}}, ui.ContextMenuItem{Label: "Pull from…", Mark: m.menuMark(ui.PullIcon), Action: func() {
 			if m.gitPushCurrent(msg.owner, root) {
 				m.runDetachedAsyncCmd(m.openGitSyncRemotes("Pull"))
 			}
@@ -219,7 +230,11 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 		group("Remote settings", remotes)
 		items = append(items, m.gitRepositoryLocationItems(root, valid)...)
 	}
-	sections := []ui.ContextMenuSection{{SectionLabel: ui.ShortPath(root), Items: items}}
+	name := m.gitGroupRootLabel(root)
+	if m.workspaceRootMatches(root) {
+		name = filepath.Base(root)
+	}
+	sections := []ui.ContextMenuSection{{SectionLabel: name, Items: items}}
 	if len(groups) > 0 {
 		sections = append(sections, ui.ContextMenuSection{Items: groups})
 	}
@@ -228,7 +243,7 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 
 func (m *App) openGitRepositoryPath() {
 	owner := m.workspaces.switchGen.Load()
-	m.openTextPrompt(ui.TextPromptGeneric, "Open repository", "Enter a path relative to the workspace.", "", func(value string) error {
+	m.openActionPrompt(ui.TextPromptGeneric, "Open", "Open repository", "Enter a path relative to the workspace.", "", func(value string) error {
 		if owner != m.workspaces.switchGen.Load() {
 			return errors.New("the workspace changed. Open the repository again")
 		}

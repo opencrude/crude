@@ -357,6 +357,7 @@ func (l *sidebarList) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	l.SetBounds(r)
 	for _, sec := range l.sections {
 		if sec.open && sec.body == nil {
+			sec.list.SetChecksInside(l.inset > 0 && !l.phone)
 			sec.list.Layout(ctx, ui.Rect{Y: sec.bodyY, W: r.W, H: sec.bodyH})
 		} else {
 			sec.list.Layout(ctx, ui.Rect{})
@@ -607,7 +608,11 @@ func (l *sidebarList) sectionHeader(sec *section) (ui.DisclosureRow, ui.Rect) {
 		return header, ui.Rect{}
 	}
 	keep := rendering.VisibleWidth(sec.title) + 2*l.inset + ui.DisclosureMarkWidth
-	check, rest := sec.list.SelectionHeader().Split(header.Rect, min(keep, max(5, r.W-7)))
+	line := header.Rect
+	if !l.phone {
+		line.X, line.W = line.X+l.inset, line.W-l.inset
+	}
+	check, rest := sec.list.SelectionHeader().Split(line, min(keep, max(5, r.W-7)))
 	if !check.Empty() {
 		header.Rect, header.Count = rest, 0
 	}

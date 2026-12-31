@@ -46,7 +46,7 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 	text := []ui.ContextMenuItem{m.withMenuIcon(ui.CopyIcon, ui.ContextMenuItem{Label: "Copy commit hash", Action: run(func() { m.copyToClipboard(commit.Hash) })})}
 	if !canResolve {
 		add(append(look, text...)...)
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: list.SelectionItems(commit.Hash)})
+		menu.Sections = append(menu.Sections, m.selectionSection(list.SelectionItems(commit.Hash)))
 		return menu
 	}
 	look = append(look,
@@ -71,7 +71,7 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 	}
 	add(text...)
 	add(m.gitCommitWalkItems(commit, run)...)
-	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: list.SelectionItems(commit.Hash)})
+	menu.Sections = append(menu.Sections, m.selectionSection(list.SelectionItems(commit.Hash)))
 	return menu
 }
 
@@ -88,7 +88,7 @@ func (m *App) gitCommitsMenu(snapshot gitrepo.Snapshot, rows []ui.ListItem, run 
 			m.runDetachedAsyncCmd(m.readGitComparison(snapshot, gitrepo.BranchCompareQuery{Base: hashes[1], Target: hashes[0]}, gitRefCommitDetail(hashes[1]), gitRefCommitDetail(hashes[0])))
 		})})
 	}
-	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: selection})
+	menu.Sections = append(menu.Sections, m.selectionSection(selection))
 	return menu
 }
 

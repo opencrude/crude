@@ -38,6 +38,8 @@ type WindowFrame struct {
 	icon       string
 	tokens     *TokenSet
 	content    Component
+	actions    *ActionBar
+	keepsTab   bool
 	closable   bool
 	closeGlyph string
 	// Optional severity accents for the border and title. They are roles,
@@ -174,6 +176,29 @@ func (f *WindowFrame) SetContent(c Component) { f.content = c }
 
 // Content returns the body component, or nil.
 func (f *WindowFrame) Content() Component { return f.content }
+
+// KeepTab leaves Tab to the content: a pane or a terminal has its own order.
+func (f *WindowFrame) KeepTab() { f.keepsTab = true }
+
+// SetActions puts a row of buttons below the content. Tab moves between the
+// content and the buttons.
+func (f *WindowFrame) SetActions(bar *ActionBar) {
+	bar.SetExitActions(actionFrameContent, actionFrameContent)
+	f.actions = bar
+}
+
+const actionFrameContent = "window.content"
+
+// HandleAction moves the focus from the buttons back to the content.
+func (f *WindowFrame) HandleAction(_ EventContext, action Action) EventResult {
+	if action.ID != actionFrameContent || f.content == nil {
+		return EventResult{}
+	}
+	return EventResult{Handled: true, Action: &Action{ID: "ui.focus", Payload: f.content.ID()}, Invalidate: InvalidateFocus | InvalidatePaint}
+}
+
+// FrameActionRows are the rows of the buttons that SetActions adds.
+const FrameActionRows = 2
 
 // SetTabStatus decorates the title when it replaces a single tab.
 func (f *WindowFrame) SetTabStatus(status TabStatus) { f.tabStatus = status }
@@ -395,6 +420,9 @@ func (f *WindowFrame) Children() []Component {
 	if f.content == nil {
 		return nil
 	}
+	if f.actions != nil {
+		return []Component{f.content, f.actions}
+	}
 	return []Component{f.content}
 }
 
@@ -524,6 +552,15 @@ func (f *WindowFrame) Layout(ctx LayoutContext, r Rect) {
 		contentH := f.contentR.H
 		if f.reveal < 1 {
 			contentH = int(float64(contentH) * f.reveal)
+		}
+		if f.actions != nil {
+			row := Rect{X: f.contentR.X, Y: f.contentR.Y + contentH - 1, W: f.contentR.W, H: 1}
+			if contentH > FrameActionRows {
+				contentH -= FrameActionRows
+			} else {
+				row = Rect{}
+			}
+			f.actions.Layout(ctx, row)
 		}
 		f.content.Layout(ctx, Rect{X: f.contentR.X, Y: f.contentR.Y, W: f.contentR.W, H: contentH})
 	}
@@ -805,6 +842,10 @@ func (f *WindowFrame) Handle(ctx EventContext, evt Event) EventResult {
 	}
 	if f.content == nil {
 		return EventResult{}
+	}
+	if f.actions != nil && evt.IsKey() && evt.Key.Code == tea.KeyTab {
+		f.actions.FocusFirst()
+		return EventResult{Handled: true, Action: &Action{ID: "ui.focus", Payload: f.actions.ID()}, Invalidate: InvalidateFocus | InvalidatePaint}
 	}
 	cctx := ctx
 	cctx.LocalX = ctx.LocalX - f.contentR.X

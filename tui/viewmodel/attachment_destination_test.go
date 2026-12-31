@@ -353,7 +353,7 @@ func TestAttachmentRunningDownloadIsCancelledBeforeDesktopLaunch(t *testing.T) {
 }
 
 func TestAttachmentContextMenuDestinationsIgnorePreference(t *testing.T) {
-	for _, action := range []string{"Open with default app", "Show in file manager", "Preview in Crude"} {
+	for _, action := range []string{"Open with default app", desktopRevealLabel(), "Preview in Crude"} {
 		t.Run(action, func(t *testing.T) {
 			app := newTranscriptAttachmentApp(t)
 			calls := recordDesktopLauncher(t, app)
@@ -381,7 +381,7 @@ func TestAttachmentContextMenuDestinationsIgnorePreference(t *testing.T) {
 					t.Fatal("explicit native preview unavailable")
 				}
 			} else {
-				path := desktopAttachmentFile(t, calls, action == "Show in file manager")
+				path := desktopAttachmentFile(t, calls, action == desktopRevealLabel())
 				if _, err := os.Stat(path); err != nil || currentAttachmentWindow(app) != nil {
 					t.Fatal("explicit OS action followed the Crude preference")
 				}

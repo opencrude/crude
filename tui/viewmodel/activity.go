@@ -27,6 +27,7 @@ import (
 	"crude/tui/screens/shellchat"
 	"crude/tui/screens/shelltree"
 	"crude/tui/screens/termdock"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	captypes "crude/types/capability"
 	"crude/types/setting"
@@ -831,6 +832,9 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 	case agentrail.ActionChoose:
 		agents, _ := action.Payload.([]agentrail.Agent)
 		return m.chooseRailAccount(agents)
+	case agentrail.ActionPlace:
+		id, _ := action.Payload.(string)
+		return m.showWorkspacePage(workspacehub.Tab(id))
 	case agentrail.ActionMore:
 		anchor, _ := m.screenRectOf(ui.NewID(agentrail.ScreenID, "more"))
 		return m.openMenuFor(anchor, m.accountAgentMenu(0))

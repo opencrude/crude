@@ -1015,7 +1015,11 @@ func (h *Host) Handle(msg tea.Msg) EventResult {
 		if id == RootID {
 			id = h.root.ID()
 		}
-		return h.dispatchTo(id, 0, 0, msg)
+		result := h.dispatchTo(id, 0, 0, msg)
+		if key, ok := msg.(tea.KeyPressMsg); ok {
+			return h.moveTabFocus(key, result)
+		}
+		return result
 	}
 }
 

@@ -134,8 +134,8 @@ func NewActionBar(id ComponentID, tokens *TokenSet, btns ...ActionBarButton) *Ac
 		gap:          2,
 		alignEnd:     true,
 		hovered:      -1,
-		exitForward:  "actionbar.exit.forward",
-		exitBackward: "actionbar.exit.backward",
+		exitForward:  ActionBarExitForward,
+		exitBackward: ActionBarExitBackward,
 		buttons:      make([]actionBarBtn, len(btns)),
 	}
 	ab.labelGen = KeyboardProfileGeneration()

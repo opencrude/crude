@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/screens/agentrail"
 	settingsui "crude/tui/screens/settingspages"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/types/setting"
@@ -44,10 +46,10 @@ type accountWork struct {
 // agentRailShell is the narrowest shell that has room for the rail.
 const agentRailShell = 110
 
-// agentRailWidth is the width of the rail, or 0 when nobody is signed in, the
-// window is narrow or the person hides it.
+// agentRailWidth is the width of the rail, or 0 when the window is narrow or
+// the person hides it.
 func (m *App) agentRailWidth() int {
-	if !m.framed() || m.width < agentRailShell || m.activity.agents.hidden || len(m.activity.agents.accounts) == 0 {
+	if !m.framed() || m.width < agentRailShell || m.activity.agents.hidden {
 		return 0
 	}
 	return agentrail.Width
@@ -57,7 +59,11 @@ func (m *App) agentRailWidth() int {
 // frame costs nothing while no setting and no reading changes.
 func (m *App) syncAgentRail() {
 	rail := &m.activity.agents
-	if m.ws == nil || rail.known {
+	if m.ws == nil {
+		return
+	}
+	if rail.known {
+		m.syncRailPlaces()
 		return
 	}
 	defaults := m.ws.AppDefaults()
@@ -71,6 +77,34 @@ func (m *App) syncAgentRail() {
 	}
 	m.activity.rail.SetTokens(m.rootHost.Tokens())
 	if m.activity.rail.SetAgents(rail.accounts) {
+		m.rootHost.MarkLayout()
+	}
+	m.syncRailPlaces()
+}
+
+// syncRailPlaces puts MCP servers, background jobs and Notices at the lower end
+// of the rail. An icon has color while something runs or is unread there, and
+// its tooltip has the number. The footer has the counts without the rail.
+func (m *App) syncRailPlaces() {
+	if m.activity.rail == nil || m.agentRailWidth() == 0 {
+		return
+	}
+	unread, running := m.workspaceCounts()
+	nerd := m.rootHost.Tokens().NerdFont()
+	place := func(tab workspacehub.Tab, icon ui.ActionIcon, name string, count int, state string, ink ui.SemanticColor) agentrail.Place {
+		label := name
+		if count > 0 {
+			label += " · " + strconv.Itoa(count) + " " + state
+		} else {
+			ink = ui.ColorMuted
+		}
+		return agentrail.Place{ID: string(tab), Label: label, Icon: icon.ForFont(nerd), Ink: ink, Open: m.workspacePageShown(tab)}
+	}
+	if m.activity.rail.SetPlaces([]agentrail.Place{
+		place(workspacehub.TabTools, ui.ActionIcon{Text: "M", Nerd: ui.ConnectIcon.Nerd}, "MCP servers", len(m.capabilities.activity.servers), "connected", ui.ColorFg),
+		place(workspacehub.TabJobs, ui.ActionIcon{Text: "J", Nerd: ui.JobsIcon.Nerd}, "Background jobs", running, "running", ui.ColorSuccess),
+		place(workspacehub.TabNotices, ui.ActionIcon{Text: "N", Nerd: "\uf0f3"}, "Notices", unread, "new", ui.ColorAccent2),
+	}) {
 		m.rootHost.MarkLayout()
 	}
 }
@@ -299,6 +333,15 @@ func (m *App) chooseAgentAccount(request newAgentRequest) (tea.Cmd, bool) {
 func (m *App) agentRailMenu(row int) *ui.ContextMenuState {
 	fence := m.agentMenuFence(0)
 	menu := &ui.ContextMenuState{Title: "Agents"}
+	if place, ok := m.activity.rail.PlaceAt(row); ok {
+		tab := workspacehub.Tab(place.ID)
+		menu.Title = place.Label
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{
+			{Label: "Open", Mark: m.menuMark(ui.OpenFileIcon), Action: fence(func() { m.runDetachedAsyncCmd(m.showWorkspacePage(tab)) })},
+			m.withMenuIcon(ui.HideIcon, ui.ContextMenuItem{Label: "Hide this bar", Action: fence(func() { m.runDetachedAsyncCmd(m.hideAgentRail()) })}),
+		}})
+		return menu
+	}
 	agents := m.activity.rail.AgentsAt(row)
 	switch {
 	case len(agents) > 1:
@@ -356,5 +399,5 @@ func (m *App) sharedLogoSections(agents []agentrail.Agent) []ui.ContextMenuSecti
 // hideAgentRail saves the choice. Settings, Appearance shows the bar again.
 func (m *App) hideAgentRail() tea.Cmd {
 	hidden, _ := json.Marshal(false)
-	return m.saveSettingsShortcut(setting.ScopeApplication, []setting.Edit{{Path: []string{"ui", "show_agent_rail"}, After: hidden}}, "The agents are hidden. Settings, Appearance shows them again.", nil, 0)
+	return m.saveSettingsShortcut(setting.ScopeApplication, []setting.Edit{{Path: []string{"ui", "show_agent_rail"}, After: hidden}}, "The bar is hidden. Settings, Appearance shows it again.", nil, 0)
 }

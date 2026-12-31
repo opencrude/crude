@@ -111,7 +111,7 @@ func (m *App) gitChangelistItems(changes []gitrepo.Change) []ui.ContextMenuItem 
 				if len(paths) != 0 {
 					prompt = "Name the changelist for the selected files."
 				}
-				m.openTextPrompt(ui.TextPromptGeneric, "New changelist", prompt, "", func(value string) error {
+				m.openActionPrompt(ui.TextPromptGeneric, "Create", "New changelist", prompt, "", func(value string) error {
 					if !current() {
 						return gitrepo.ErrReviewStale
 					}

@@ -906,7 +906,7 @@ func TestPanelHeaderSelectionSkipsHeadingsAndKeepsFoldTarget(t *testing.T) {
 		}
 		click(2, 1)
 		b := paint()
-		if !strings.Contains(rowText(b, 1), "[+] 3 selected") || len(s.MarkedItems()) != 3 || !strings.HasPrefix(rowText(b, listTop+2), "[x]") {
+		if !strings.Contains(rowText(b, 1), "[+] 3 selected") || len(s.MarkedItems()) != 3 || !strings.HasPrefix(rowText(b, listTop+2), " [x]") {
 			t.Fatalf("select all missed offscreen rows or counted chrome:\n%s", strings.Join(paintedRows(b), "\n"))
 		}
 		fold := slices.Index([]rune(rowText(b, listTop+2)), ui.FirstRune(ui.AccordionChevron(s.tokens, false), '▾'))
@@ -951,8 +951,8 @@ func TestSidebarColumnsStayFixedAcrossRowActions(t *testing.T) {
 			a, z := rowText(b, listTop+1), rowText(b, listTop+2)
 			nameX := 3
 			if marked {
-				nameX += ui.CheckboxWidth(nil)
-				if !strings.HasPrefix(a, "[x]") || !strings.HasPrefix(z, "[ ]") || !strings.Contains(rowText(b, 1), "[-] 1 selected") {
+				nameX += ui.CheckboxWidth(nil) + 1
+				if !strings.HasPrefix(a, " [x]") || !strings.HasPrefix(z, " [ ]") || !strings.HasPrefix(rowText(b, 1), " [-] 1 selected") {
 					t.Fatalf("missing row checks or selection count: %s", strings.Join(paintedRows(b), "\n"))
 				}
 			}

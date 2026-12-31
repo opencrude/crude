@@ -90,6 +90,10 @@ func (m *App) openDiagnosticPopover(id ui.OverlayID, ed *editor.Editor, factID s
 	if len(diags) > 1 {
 		label = "Diagnostics"
 	}
+	var actions *ui.ActionBar
+	if explicit {
+		actions = m.problemActions(reader)
+	}
 	// Leave room for the scrollbar so tall messages keep their width when
 	// the bar appears.
 	preferredWidth := readerFrameWidth(label, rows)
@@ -103,6 +107,10 @@ func (m *App) openDiagnosticPopover(id ui.OverlayID, ed *editor.Editor, factID s
 	}
 	frame, fw := m.newEditorPopover(id, label, reader, focus, bounds)
 	frame.Frame().SetBorderAccent(accent)
+	if actions != nil {
+		frame.Frame().SetActions(actions)
+		frame.Host().MarkLayout()
+	}
 	if len(diags) == 1 {
 		frame.Frame().SetTitleAccent(accent) // the title is the severity
 	}

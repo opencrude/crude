@@ -64,6 +64,9 @@ func (m *App) gitChangeMenu(row gitpanel.ChangeRow) *ui.ContextMenuState {
 	items := []ui.ContextMenuItem{m.withMenuIcon(ui.CompareIcon, ui.ContextMenuItem{Label: "Review" + cmp.Or(name, " changes"), Action: run(review, reviewed)})}
 	if change.AbsolutePath != "" {
 		items = append(items, ui.ContextMenuItem{Label: "Open" + cmp.Or(name, " file"), FilePath: change.Path, Action: run(gitpanel.ActionOpenFile, change)})
+		if len(paths) == 1 {
+			items = append(items, m.desktopRevealItem(change.AbsolutePath, false), m.openInTerminalItem(change.AbsolutePath, false))
+		}
 	}
 	switch {
 	case row.Stale:

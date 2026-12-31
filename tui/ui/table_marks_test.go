@@ -63,8 +63,8 @@ func TestTableGroupsByIdentity(t *testing.T) {
 	if table.Marks().Count() != 4 {
 		t.Fatal("select all failed")
 	}
-	if got := key(tea.KeyEnter, 0); got.Action == nil || got.Action.ID != "actions" {
-		t.Fatal("Enter activated one item instead of the group")
+	if got := key(tea.KeyEnter, 0); got.Action == nil || got.Action.ID == "actions" || table.Marks().Count() != 4 {
+		t.Fatal("Enter did not open the row under the cursor")
 	}
 	key(tea.KeyEsc, 0)
 	if table.Marks().Count() != 0 {

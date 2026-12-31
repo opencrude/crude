@@ -146,7 +146,7 @@ func (m *App) openGitWorktreeList(msg gitWorktreeActionMsg) {
 		if !m.gitRefTargetCurrent(msg.target) {
 			return
 		}
-		m.openTextPrompt(ui.TextPromptGeneric, "Create worktree", "Enter a new branch name. Git starts it at the current commit.", "", func(value string) error {
+		m.openActionPrompt(ui.TextPromptGeneric, "Create", "Create worktree", "Enter a new branch name. Git starts it at the current commit.", "", func(value string) error {
 			name := strings.TrimSpace(value)
 			if name == "" {
 				return errors.New("enter a new branch name")
@@ -208,7 +208,7 @@ func (m *App) promptGitHostPath(target gitRefTarget, title, prompt, initial stri
 	if !m.gitRefTargetCurrent(target) || m.overlayHost == nil {
 		return
 	}
-	m.openTextPrompt(ui.TextPromptGeneric, title, prompt, initial, func(value string) error {
+	m.openActionPrompt(ui.TextPromptGeneric, "Continue", title, prompt, initial, func(value string) error {
 		if !m.gitRefTargetCurrent(target) {
 			return errors.New("the repository changed. Open Git repositories and try again")
 		}

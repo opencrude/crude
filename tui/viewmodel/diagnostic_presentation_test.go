@@ -184,7 +184,11 @@ func TestDiagnosticPresentationOverlappingMessagesVisibleTogether(t *testing.T) 
 			if strings.Contains(paint, "E Error:") || strings.Contains(paint, "W Warning:") {
 				t.Fatalf("redundant severity in plain mode:\n%s", paint)
 			}
-			if _, h := fw.Size(); h > 6 {
+			limit := 6
+			if explicit {
+				limit += ui.FrameActionRows
+			}
+			if _, h := fw.Size(); h > limit {
 				t.Fatalf("two short problems use %d rows", h)
 			}
 			if area := fw.Content.(*ui.WindowFrameWidget).Body().(*richReader); area.ScrollModel().MaxOffset() != 0 {

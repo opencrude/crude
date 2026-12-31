@@ -78,18 +78,20 @@ func TestWorkspaceAgentsSelectionToolbar(t *testing.T) {
 		t.Fatal("clicking the unchecked box must add Blue without opening details")
 	}
 	clickBox()
-	clickPresentedPromptText(t, app, "Project Blue")
-	if app.hub.agents.detail == nil {
-		t.Fatal("the row body no longer opens details")
+	// The rest of the row does the same while rows are checked.
+	for _, want := range []int{3, 2} {
+		clickPresentedPromptText(t, app, "Project Blue")
+		if got := len(app.hub.agents.list.MarkedItems()); app.hub.agents.detail != nil || got != want {
+			t.Fatalf("a click on a row left %d checked rows, want %d, details %t", got, want, app.hub.agents.detail != nil)
+		}
 	}
-	clickPresentedPromptText(t, app, "[ Back ]")
 	expectHeader("[-] 2 selected")
-	for _, label := range []string{"[ Delete agents… ]", "[ Copy names ]", "[ Deselect all ]"} {
+	for _, label := range []string{"[ Delete 2 agents… ]", "[ Copy names ]", "[ Deselect all ]"} {
 		if _, _, ok := presentedTextAt(app, label); !ok {
 			t.Fatalf("no %q in the selected Agents page:\n%s", label, bufferPlain(app.mainSurf.Buffer()))
 		}
 	}
-	clickPresentedPromptText(t, app, "[ Delete agents… ]")
+	clickPresentedPromptText(t, app, "[ Delete 2 agents… ]")
 	slices.Sort(owner.previewed)
 	if !slices.Equal(owner.previewed, []string{"Amber", "Coral"}) || !app.overlayHost.IsOpen(sessionClearOverlay) || len(owner.cleared) != 0 {
 		t.Fatalf("previewed %v, cleared %v", owner.previewed, owner.cleared)
@@ -103,7 +105,7 @@ func TestWorkspaceAgentsSelectionToolbar(t *testing.T) {
 	if len(owner.cleared) != 0 || len(app.hub.agents.list.MarkedItems()) != 0 {
 		t.Fatalf("Deselect changed data or kept checks: %v", owner.cleared)
 	}
-	if _, _, ok := presentedTextAt(app, "Delete agents"); ok {
+	if _, _, ok := presentedTextAt(app, "Delete 2 agents"); ok {
 		t.Fatal("deselection left the group actions")
 	}
 	questionDockSend(t, app, tea.MouseClickMsg{X: x + 5, Y: y, Button: tea.MouseLeft, Mod: tea.ModCtrl})

@@ -415,7 +415,7 @@ func (m *App) clickTextPrompt(localX, localY int, msg tea.Msg) tea.Cmd {
 	cw.Host().Layout()
 	if cw.Host().HitTest(localX, localY) == field.ID() {
 		overlayFieldPointer(fw, localX, localY, msg)
-	} else if click, ok := msg.(tea.MouseClickMsg); ok && click.Button == tea.MouseLeft && m.TextPrompt.SubmitLabel != "" {
+	} else if click, ok := msg.(tea.MouseClickMsg); ok && click.Button == tea.MouseLeft {
 		click.X, click.Y = localX, localY
 		if result := cw.Host().Handle(click); result.Action != nil {
 			switch result.Action.ID {

@@ -33,7 +33,7 @@ func (m *App) compareGitBranches(snapshot gitrepo.Snapshot, branch gitrepo.Branc
 
 func (m *App) promptGitCommitComparison(target gitRefTarget, snapshot gitrepo.Snapshot, base string) {
 	first := gitRefCommitDetail(base)
-	m.openTextPrompt(ui.TextPromptGeneric, "Compare with "+first, "Enter the second revision: a branch, tag or commit.", "HEAD", func(value string) error {
+	m.openActionPrompt(ui.TextPromptGeneric, "Compare", "Compare with "+first, "Enter the second revision: a branch, tag or commit.", "HEAD", func(value string) error {
 		ref := strings.TrimSpace(value)
 		if ref == "" {
 			return errors.New("enter a branch, tag or commit")

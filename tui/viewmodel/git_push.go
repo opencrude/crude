@@ -79,7 +79,7 @@ func (m *App) applyGitPushRemotes(msg gitPushRemotesMsg) {
 			if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) {
 				return
 			}
-			m.openTextPrompt(ui.TextPromptGeneric, "Push to "+remote.Name, "Destination branch", branch, func(value string) error {
+			m.openActionPrompt(ui.TextPromptGeneric, "Review", "Push to "+remote.Name, "Destination branch", branch, func(value string) error {
 				current := m.git.panel.Snapshot()
 				if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) || current.Head != msg.snapshot.Head || current.Branch != msg.snapshot.Branch {
 					return gitrepo.ErrReviewStale

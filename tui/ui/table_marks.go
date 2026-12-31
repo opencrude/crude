@@ -128,7 +128,10 @@ const (
 // Gutters is the room of the controls of a row in a collection with this style.
 func (style RowMarkStyle) Gutters(tokens *TokenSet, width int, marks *RowMarks, compact bool) RowGutters {
 	g := ResourceGutters(tokens, width, style != RowChecks, marks, compact)
-	if style == RowChecksBesideText && g.Left > 0 && width >= 40 {
+	switch {
+	case style == RowChecksOnSelection:
+		return g.Inside()
+	case style == RowChecksBesideText && g.Left > 0 && width >= 40:
 		g.Left++
 	}
 	return g
@@ -136,7 +139,22 @@ func (style RowMarkStyle) Gutters(tokens *TokenSet, width int, marks *RowMarks, 
 
 // RowGutters is the single paint and hit geometry for checked collections.
 // Hierarchy controls and content start after the leading checkbox.
-type RowGutters struct{ Left, Right int }
+type RowGutters struct {
+	Left, Right int
+	// inset is the blank column before the checkbox.
+	inset int
+}
+
+// Inside keeps a blank column before the checkbox, for rows that reach the
+// edge of their panel: the checkbox stands on the column of the header, and the
+// fill of the row has room for its round end.
+func (g RowGutters) Inside() RowGutters {
+	if g.Left > 0 {
+		g.Left++
+		g.inset = 1
+	}
+	return g
+}
 
 // ResourceGutters reserves checkboxes for selection tasks, and a menu
 // target only in compact presentation. A narrow desktop pane is not a phone.
@@ -210,7 +228,7 @@ func (g RowGutters) Paint(buf *surface.CellBuffer, tokens *TokenSet, x, y, width
 		role, menu = ColorFg, ColorFg
 	}
 	if g.Left > 0 {
-		box.Paint(buf, x, y, tokens, bg, role, StateDefault)
+		box.Paint(buf, x+g.inset, y, tokens, bg, role, StateDefault)
 	}
 	if showMenu && g.Right > 0 {
 		buf.WriteString(x+width-min(2, g.Right), y, "…", tokens.Color(menu), bg, 0)
@@ -259,6 +277,12 @@ func (l *List) rowID(i int) string {
 
 // ActionRows returns the addressed resource or its checked group in display order.
 func (l *List) ActionRows(id string) []ListItem { return actionRows(l.items, &l.marks, id, l.rowID) }
+
+// HasRowActions reports that the rows have checks and a menu (SetRowActions).
+func (l *List) HasRowActions() bool { return l.context != "" }
+
+// HasRowActions reports that the rows have checks and a menu (SetRowActions).
+func (t *Table) HasRowActions() bool { return t.context != "" }
 
 // MarkedRows returns just the checked resources, even when the cursor has moved.
 func (l *List) MarkedRows() []ListItem { return markedRows(l.items, &l.marks, l.rowID) }
@@ -327,8 +351,6 @@ func (g RowGroup[T]) Handle(ctx EventContext, evt Event) (EventResult, bool) {
 			result.Action = &Action{ID: g.Action, Payload: rows[index]}
 		case evt.Key.Code == tea.KeySpace && selected != "":
 			marks.Toggle(selected)
-		case evt.Key.Code == tea.KeyEnter && marks.Has(selected):
-			result.Action = &Action{ID: g.Action, Payload: rows[index]}
 		default:
 			return EventResult{}, false
 		}
@@ -348,12 +370,11 @@ func (g RowGroup[T]) Handle(ctx EventContext, evt Event) (EventResult, bool) {
 			return result, true
 		case evt.MouseClick.Mod.Contains(tea.ModShift) && selected != "":
 			marks.Extend(len(rows), index, i, key)
-		case hit || evt.MouseClick.Mod.Contains(tea.ModCtrl):
+		case hit || evt.MouseClick.Mod.Contains(tea.ModCtrl) || marks.Count() > 0:
+			// While a row is checked, a click anywhere on a row checks or
+			// unchecks it. It never opens one: Enter does.
 			marks.Toggle(key(i))
 		default:
-			// A plain click keeps the checked rows. It moves the cursor
-			// or opens the row as the collection's own click rule says;
-			// only Esc, Clear or Deselect all release the group.
 			return EventResult{}, false
 		}
 		g.Select(i)

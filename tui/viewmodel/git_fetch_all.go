@@ -25,9 +25,9 @@ func (m *App) confirmGitBatch(msg gitRepositoriesMsg, update bool) {
 	if !ok || msg.owner != m.workspaces.switchGen.Load() || m.overlayHost == nil {
 		return
 	}
-	verb, title, detail := "Fetch", "Fetch all repositories", "Fetch does not change working files."
+	verb, title, detail := "Fetch", "Fetch repositories", "Fetch does not change working files."
 	if update {
-		verb, title, detail = "Update", "Update all repositories", "Update clean branches from their upstream. Stop if a branch cannot fast-forward. Earlier updates remain."
+		verb, title, detail = "Update", "Update repositories", "Update clean branches from their upstream. Stop if a branch cannot fast-forward. Earlier updates remain."
 	}
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
 		Title: title, Question: fmt.Sprintf("%s %d repositories?", verb, len(msg.roots)),
