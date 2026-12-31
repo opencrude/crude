@@ -437,6 +437,12 @@ func TestLivePreviewShowsSearchMatches(t *testing.T) {
 	if got := fills(); got[current] != len("release") || got[other] != len("release") {
 		t.Fatalf("the current match covers %d cells and the other %d", got[current], got[other])
 	}
+	// Find selects its match. The selection does not hide the color of a match.
+	ed.SelectOffsets(len("Plan a **"), len("Plan a **release"))
+	if got := fills(); got[current] != len("release") || got[other] != len("release") {
+		t.Fatalf("a selected match covers %d cells and the other %d", got[current], got[other])
+	}
+	ed.SelectOffsets(0, 0)
 	ed.SetSearchOpen(false)
 	if got := fills(); got[current]+got[other] != 0 {
 		t.Fatal("a closed search left its colors")

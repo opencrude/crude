@@ -118,7 +118,7 @@ func TestConnectedActivationJobControls(t *testing.T) {
 	})
 	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool {
 		view := rendering.StripAnsi(app.View().RenderContent())
-		return strings.Contains(view, "STATUS") &&
+		return strings.Contains(view, "Status") &&
 			strings.Contains(view, "Server exited before it answered")
 	})
 	select {

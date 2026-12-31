@@ -45,6 +45,8 @@ func TestSharedIconCatalog(t *testing.T) {
 		{OpenFolderIcon, "\uf07c", []ActionID{"view.activity.workspaces"}},
 		{PlanIcon, "\U000f014e", []ActionID{"plan.review"}},
 		{WorkspaceIcon, "\uf0b1", []ActionID{"status.overview"}},
+		{StorageIcon, "\uf0a0", []ActionID{"workspace.storage"}},
+		{UsageIcon, "\uf200", []ActionID{"workspace.cost"}},
 		{ReasoningIcon, "\U000f09d1", nil},
 		{CheckCircleIcon, "\uf058", nil},
 		{MessagesIcon, "\uf086", nil},

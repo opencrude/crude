@@ -135,7 +135,7 @@ func (m *App) agentSelectors(node *agentstate.Node, target string, identity conv
 			shellheader.Segment{Text: modelWithEffort(identity), Role: ui.ColorMuted, Action: "agent.details", TargetID: target, Priority: 4})
 	}
 	identity = nextConnection(node, identity)
-	effort := effortName(identity.ThinkingEffort)
+	effort := ui.EffortLabel(identity.ThinkingEffort)
 	if node.Parent == nil && persistentSelected(owner, identity) {
 		effort = "∞ Persistent"
 	}
@@ -233,7 +233,7 @@ func (c *agentHeaderMenu) open(m *App, action, account string) tea.Cmd {
 			items = append(items, c.connectionItems(m)...)
 		}
 		if usage := c.readUsage(m); usage.Requests > 0 || usage.ContextUsed.Known {
-			items = append(items, ui.ContextMenuItem{Label: "Agent usage", Mark: c.mark(m, "\uf200"), Action: c.follow(m, shellheader.UsageAction, account)})
+			items = append(items, ui.ContextMenuItem{Label: "Agent usage", Mark: c.mark(m, ui.UsageIcon.Nerd), Action: c.follow(m, shellheader.UsageAction, account)})
 		}
 		if usage := m.familyUsage(c.node); usage.Requests > 0 && rendering.HasUsageCost(usage.Cost) {
 			items = append(items, ui.ContextMenuItem{Label: "Session cost", Mark: c.mark(m, "\uf155"), Detail: rendering.FormatUsageCost(usage.Cost), Action: c.follow(m, shellheader.CostAction, account)})
@@ -408,17 +408,6 @@ func (c *agentHeaderMenu) accounts(m *App) *ui.ContextMenuState {
 	return &ui.ContextMenuState{Title: "Account", SearchPlaceholder: "Find an account", Sections: []ui.ContextMenuSection{{Searchable: true, Items: items}, {Items: commands}}}
 }
 
-// effortName is the reasoning effort as a person reads it.
-func effortName(level string) string {
-	switch level {
-	case "", "default":
-		return "Default"
-	case "xhigh":
-		return "Extra high"
-	}
-	return strings.ToUpper(level[:1]) + level[1:]
-}
-
 func (c *agentHeaderMenu) efforts(m *App) *ui.ContextMenuState {
 	current := c.identity.ThinkingEffort
 	if c.node.Parent == nil {
@@ -430,9 +419,9 @@ func (c *agentHeaderMenu) efforts(m *App) *ui.ContextMenuState {
 		items = append(items, ui.ContextMenuItem{Label: "Persistent", Mark: "∞", Checked: enabled, Action: c.follow(m, persistentAction, c.identity.AccountID)})
 	}
 	for _, level := range append([]string{""}, conversation.ThinkingLevels...) {
-		label, detail := effortName(level), ""
+		label, detail := ui.EffortLabel(level), ""
 		if level == "" && current == "" && c.identity.ThinkingEffort != "" {
-			detail = effortName(c.identity.ThinkingEffort)
+			detail = ui.EffortLabel(c.identity.ThinkingEffort)
 		}
 		items = append(items, ui.ContextMenuItem{Label: label, Detail: detail, Checked: !enabled && level == current, Action: func() {
 			if !c.current(m) {

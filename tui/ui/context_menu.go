@@ -189,11 +189,15 @@ func (s *ContextMenuState) separateDanger() {
 func (s *ContextMenuState) Build() {
 	s.prepare()
 	s.separateDanger()
+	first := s.FlatItems == nil && s.Cursor == 0 && s.hasOneChoice()
 	s.FlatItems = nil
 	for si, sec := range s.Sections {
 		for ii, it := range sec.Items {
 			if it.Disabled {
 				continue
+			}
+			if first && it.Checked {
+				s.Cursor, first = len(s.FlatItems), false // a list of choices opens on the current one
 			}
 			s.FlatItems = append(s.FlatItems, flatItem{sectionIdx: si, itemIdx: ii})
 		}
@@ -204,6 +208,23 @@ func (s *ContextMenuState) Build() {
 	if s.Cursor < 0 && len(s.FlatItems) > 0 {
 		s.Cursor = 0
 	}
+}
+
+// hasOneChoice reports a menu whose first section has its only checked row: the
+// current one of some choices, not one of the switches of a command menu.
+func (s *ContextMenuState) hasOneChoice() bool {
+	checked := 0
+	for si, section := range s.Sections {
+		for _, item := range section.Items {
+			if item.Checked && si > 0 {
+				return false
+			}
+			if item.Checked {
+				checked++
+			}
+		}
+	}
+	return checked == 1
 }
 
 // Activate runs the action for the currently-selected item, if any. A row

@@ -985,12 +985,11 @@ func (v *View) paintRow(buf *surface.CellBuffer, x, y int, r *row, base, lo, hi 
 		if fg.IsDefault() {
 			fg = pal.fg
 		}
-		if selected {
+		// Find selects its match, so the fill of a match comes first.
+		if match, found := v.matchFill(base, c); found {
+			fg, bg = cell.ContrastInk(match), match
+		} else if selected {
 			fg, bg = pal.selFg, pal.selBg
-		} else if v.shownMatch != nil {
-			if match, found := v.matchFill(base, c); found {
-				fg, bg = cell.ContrastInk(match), match
-			}
 		}
 		if c.loading {
 			v.paintTide(buf, x+col, y, w, bg)

@@ -106,7 +106,9 @@ func codeToolTime(t time.Time, empty string) string {
 
 func codeToolText(id, label, value string) *ui.FieldState {
 	f := ui.TextAreaFieldState(id, label, value, "Read and copy the complete details.")
-	f.ReadOnly, f.Rows = true, min(8, max(2, strings.Count(value, "\n")+1))
+	lines := strings.Count(value, "\n") + 1
+	// Short details take the rows that they need. Long ones scroll.
+	f.ReadOnly, f.Rows, f.FitValue = true, min(8, max(2, lines)), lines <= 8
 	return f
 }
 
@@ -116,7 +118,7 @@ func toolDescription(t insight.CodeTool) string {
 		checksumSource = "Checked against the source checksum"
 	}
 	if t.DigestOrigin == "first-download" {
-		checksumSource = "Recorded at first download; the source provided no checksum"
+		checksumSource = "Recorded at the first download, because the source has no checksum"
 	}
 	if t.DigestOrigin == "prepared-tree" {
 		checksumSource = "Calculated from installed files, not a source checksum"

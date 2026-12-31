@@ -110,6 +110,7 @@ type List struct {
 	headerInset      int // where context menu section titles start
 	flatRows         bool
 	flushRows        bool
+	bleed            int // columns of a filled row in the margin beside the list
 	// centredRows paints each label on the middle line of its stride, so
 	// a touch row's press area is centred on its label (a phone sheet).
 	centredRows     bool
@@ -599,6 +600,10 @@ func (l *List) ContentSize(cs Constraints, maxRows int) Size {
 func (l *List) Layout(ctx LayoutContext, r Rect) {
 	l.compact = ctx.Compact && !ctx.Touch // a finger long-presses a row for its menu
 	l.touch, l.touchFlush = ctx.Touch, ctx.Phone() && ctx.DockInset > 0
+	l.bleed = 0
+	if l.flushRows && l.inset == 0 && !ctx.Phone() {
+		l.bleed = min(tableBleed, ctx.DockInset)
+	}
 	l.SetBounds(r)
 	if l.pinnedBottomRows > 0 {
 		l.syncScrollGeometry()
@@ -707,7 +712,7 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 	if l.inset == 0 {
 		scroll = nil // its bar stands beside it
 	}
-	defer roundRows(buf, Rect{X: originX + r.X, Y: originY + r.Y, W: r.W, H: r.H}, scroll, l.rowBg(), l.tokens)
+	defer roundRows(buf, Rect{X: originX + r.X - l.bleed, Y: originY + r.Y, W: r.W + 2*l.bleed, H: r.H}, scroll, l.rowBg(), l.tokens)
 	for row := range r.H {
 		idx := l.indexAtRow(row)
 		y := originY + r.Y + row
@@ -813,7 +818,7 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			fg, muted = l.tokens.MenuInk(st, fg)
 		}
 		if !bg.IsDefault() {
-			FillRect(buf, 0, 0, Rect{X: x, Y: y, W: r.W, H: 1}, cell.BlankCell(bg))
+			FillRect(buf, 0, 0, Rect{X: x - l.bleed, Y: y, W: r.W + 2*l.bleed, H: 1}, cell.BlankCell(bg))
 		}
 		if continued {
 			if item.model != nil {

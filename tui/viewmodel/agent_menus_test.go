@@ -178,8 +178,14 @@ func TestBlankRailAndEmptyPaneShareAgentRows(t *testing.T) {
 	x, y := paneTabPoint(t, app, tab.ID)
 	g := app.panes.layout.groups[group]
 	r, _ := app.screenRectOf(g.tabs.ID())
+	// The menu of + is the menu of its arrow, also on a right-click.
+	for _, button := range []ui.Rect{g.tabs.NewButtonBounds(), g.tabs.NewMenuBounds()} {
+		if menu := app.buildTabBarContextMenu(tea.Mouse{X: r.X + button.X + 1, Y: y}); button.Empty() || menu == nil || menu.Title != "New tab" {
+			t.Fatalf("the menu at %+v is %+v", button, menu)
+		}
+	}
 	blankX := -1
-	for cx := r.X + r.W - 1; cx > x; cx-- {
+	for cx := r.X + g.tabs.NewButtonBounds().X - 1; cx > x; cx-- {
 		if at, index := app.paneRailAt(cx, y); at == group && index < 0 {
 			blankX = cx
 			break

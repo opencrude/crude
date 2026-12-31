@@ -1646,10 +1646,10 @@ func (ff *FormField) PaintOverlay(buf *surface.CellBuffer, originX, originY int,
 			}
 		}
 		buf.WriteString(contentX, panel.Y+head, rendering.TruncateVisual(message, contentW, "…"), mutedFG, panelBG, 0)
-		return
+	} else {
+		ff.selectList.PaintModelHeader(buf, panel.X, y+ff.selectList.Bounds().Y-1)
+		ff.selectList.Paint(buf, originX+r.X, originY+r.Y, ctx)
 	}
-	ff.selectList.PaintModelHeader(buf, panel.X, y+ff.selectList.Bounds().Y-1)
-	ff.selectList.Paint(buf, originX+r.X, originY+r.Y, ctx)
 	// The rim comes last, over the ends of the rows and the line.
 	if ff.overlayTight {
 		paintEdgeSides(buf, panel, ff.tokensColor(ColorPopupBorder, mutedFG))

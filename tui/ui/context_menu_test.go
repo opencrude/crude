@@ -138,3 +138,16 @@ func repeat(s string, n int) string {
 	}
 	return out
 }
+
+// A list of choices opens on the current choice, and it keeps the row that the
+// person moved to when the menu is built again.
+func TestContextMenuChoicesOpenOnTheCurrentOne(t *testing.T) {
+	st := &ContextMenuState{Sections: []ContextMenuSection{{Searchable: true, Items: []ContextMenuItem{
+		{Label: "a"}, {Label: "b", Disabled: true}, {Label: "c", Checked: true}, {Label: "d"},
+	}}}}
+	st.Build()
+	assert.Equal(t, 1, st.Cursor, "the row of c")
+	st.Prev()
+	st.Build()
+	assert.Equal(t, 0, st.Cursor)
+}

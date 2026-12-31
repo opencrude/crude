@@ -127,16 +127,16 @@ func TestMixedJobsLeadWithWorkAndKeepControlsAligned(t *testing.T) {
 		host.Paint(buf)
 		lines := strings.Split(bufferText(buf), "\n")
 		header := lines[0]
-		if !strings.Contains(header, "JOB") || strings.Index(header, "STATUS") <= strings.Index(header, "JOB") || strings.Contains(header, "COMMAND") || strings.Contains(header, "PID") || strings.Contains(header, "EXIT") {
+		if !strings.Contains(header, "Job") || strings.Index(header, "Status") <= strings.Index(header, "Job") || strings.Contains(header, "COMMAND") || strings.Contains(header, "PID") || strings.Contains(header, "EXIT") {
 			t.Fatal(header)
 		}
 		for i, want := range []string{"go test ./...", "Desktop tools", "Review guide", "go vet"} {
-			row := lines[i+2]
-			if !strings.Contains(row, want) || rendering.VisibleWidth(strings.SplitN(row, "Output", 2)[0]) != rendering.VisibleWidth(strings.SplitN(lines[2], "Output", 2)[0]) {
+			row := lines[i+1]
+			if !strings.Contains(row, want) || rendering.VisibleWidth(strings.SplitN(row, "Output", 2)[0]) != rendering.VisibleWidth(strings.SplitN(lines[1], "Output", 2)[0]) {
 				t.Fatalf("%d: %s", width, row)
 			}
 		}
-		if !strings.Contains(lines[4], "37%") || strings.Contains(lines[3], "%") || strings.Contains(lines[5], "Stop") {
+		if !strings.Contains(lines[3], "37%") || strings.Contains(lines[2], "%") || strings.Contains(lines[4], "Stop") {
 			t.Fatalf("%d: %s", width, bufferText(buf))
 		}
 	}
@@ -164,27 +164,27 @@ func TestColumnsShareWidthAcrossAllVisibleRows(t *testing.T) {
 		host.Paint(buf)
 		lines := strings.Split(bufferText(buf), "\n")
 		header := lines[0]
-		statusAt := strings.Index(header, "STATUS")
-		jobAt := strings.Index(header, "JOB")
+		statusAt := strings.Index(header, "Status")
+		jobAt := strings.Index(header, "Job")
 		// The name column takes the spare width, and only that: the error keeps
 		// what it needs, and the table ends at the right margin.
 		if room := statusAt - jobAt - ui.TableMinGap; room < rendering.VisibleWidth("Windows computer use") {
-			t.Fatalf("%d: JOB has %d cells:\n%s", width, room, strings.Join(lines[:7], "\n"))
+			t.Fatalf("%d: Job has %d cells:\n%s", width, room, strings.Join(lines[:7], "\n"))
 		}
-		if end := rendering.VisibleWidth(strings.TrimRight(lines[2], " ")); end != width-min(2, 1+width/100) {
+		if end := rendering.VisibleWidth(strings.TrimRight(lines[1], " ")); end != width {
 			t.Fatalf("%d: the table ends at %d:\n%s", width, end, strings.Join(lines[:7], "\n"))
 		}
 		// Rows are ordered by start time.
 		for row, name := range []string{"go test ./...", "Windows computer use", "Fixture server"} {
-			line := []rune(lines[2+row])
+			line := []rune(lines[1+row])
 			if !strings.HasPrefix(strings.TrimSpace(string(line[jobAt:])), name) {
 				t.Fatalf("%d: %q does not start under JOB: %s", width, name, string(line))
 			}
 			if status, want := line[statusAt], []rune{'●', ui.FirstRune(ui.ErrorIcon.ForFont(s.tokens.NerdFont()), 'x'), '◜'}[row]; status != want {
-				t.Fatalf("%d: status of %q does not start under STATUS with %c: %s", width, name, want, string(line))
+				t.Fatalf("%d: status of %q does not start under Status with %c: %s", width, name, want, string(line))
 			}
 		}
-		failed := lines[3]
+		failed := lines[2]
 		if !strings.Contains(failed, ui.ErrorIcon.ForFont(s.tokens.NerdFont())+" Failed · Server exited") || strings.Contains(failed, "stderr") {
 			t.Fatalf("%d: the failure summary is not its first line: %s", width, failed)
 		}
@@ -192,8 +192,8 @@ func TestColumnsShareWidthAcrossAllVisibleRows(t *testing.T) {
 			t.Fatalf("%d: the error was cut although the row has room: %s", width, failed)
 		}
 		column := func(line string) int { return rendering.VisibleWidth(strings.SplitN(line, "Output", 2)[0]) }
-		for _, line := range lines[3:5] {
-			if column(line) != column(lines[2]) {
+		for _, line := range lines[2:4] {
+			if column(line) != column(lines[1]) {
 				t.Fatalf("%d: Output is not aligned:\n%s", width, strings.Join(lines[2:5], "\n"))
 			}
 		}
@@ -211,12 +211,8 @@ func TestJobColumnTakesTheSpareWidth(t *testing.T) {
 		host.Resize(width, 5)
 		buf := surface.NewCellBuffer(width, 5)
 		host.Paint(buf)
-		margin := 1
-		if width >= 100 {
-			margin = 2
-		}
 		c := s.columns
-		if end := c.terminateX + c.terminateW; end != width-margin {
+		if end := c.terminateX + c.terminateW; end != width {
 			t.Fatalf("width=%d: Stop ends at %d:\n%s", width, end, bufferText(buf))
 		}
 		if width >= 110 && c.commandW < width-70 {

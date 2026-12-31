@@ -429,7 +429,7 @@ func TestJobsIndicatorsAndAgentActionsFit(t *testing.T) {
 		if !strings.Contains(shellText(app), "check this") || !strings.Contains(shellText(app), "Running") {
 			t.Fatalf("%v: Workspace obscured the draft or lost the table:\n%s", size, shellText(app))
 		}
-		if !app.compactShell() && (!strings.Contains(shellText(app), "AGENT") || !strings.Contains(shellText(app), "Output") || !strings.Contains(shellText(app), "Stop")) {
+		if !app.compactShell() && (!strings.Contains(shellText(app), "Agent") || !strings.Contains(shellText(app), "Output") || !strings.Contains(shellText(app), "Stop")) {
 			t.Fatalf("wide table lost agent or labeled actions:\n%s", shellText(app))
 		}
 	}

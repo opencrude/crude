@@ -87,8 +87,6 @@ type Screen struct {
 	page                      ui.ActionSpans
 	mounted                   []ui.Component
 	visibleArc                bool
-	ruleBleedX                int
-	ruleBleedW                int
 	rules                     map[string]*ui.ProgressRule
 	rows                      []Job
 	statuses                  []rowStatus
@@ -214,10 +212,6 @@ func (s *Screen) SetTokens(tokens *ui.TokenSet) {
 	}
 }
 
-// SetRuleBleed records the deck row geometry supplied by the parent PanelDeck
-// so the title rule can span the deck row edge to edge.
-func (s *Screen) SetRuleBleed(offsetX, width int) { s.ruleBleedX, s.ruleBleedW = offsetX, width }
-
 // Children returns only the current rows and any page controls.
 func (s *Screen) Children() []ui.Component { return s.mounted }
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
@@ -233,16 +227,7 @@ func (s *Screen) PreferredHeight(_, maxHeight int) int {
 	if s.phone {
 		return min(maxHeight, s.visible*phonePitch)
 	}
-	height := min(maxHeight, 2+s.visible)
-	return min(height, s.headerRows(height)+s.visible)
-}
-
-// Drop the divider before it costs a row of commands.
-func (s *Screen) headerRows(height int) int {
-	if height < 5 || s.visible+2 > height {
-		return 1
-	}
-	return 2
+	return min(maxHeight, 1+s.visible)
 }
 
 // controlID identifies a control of a job across layouts.
@@ -280,7 +265,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 		s.layoutPhone(ctx, rect)
 		return
 	}
-	s.rowStart = s.headerRows(rect.H)
+	s.rowStart = 1
 	s.capacity = max(0, rect.H-s.rowStart)
 	if s.capacity > 0 {
 		s.first = min(s.first/s.capacity, max(0, len(s.rows)-1)/s.capacity) * s.capacity
@@ -312,6 +297,8 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 		if control.button != nil {
 			control.button.SetIcon(ui.ActionIcon{}, 0)
 			control.button.SetStripIcon(compact)
+		} else {
+			control.link.SetInline(ctx.DockInset == 0)
 		}
 	}
 	cols := s.columns
@@ -334,11 +321,12 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 			bar.Layout(ctx, ui.Rect{X: cols.barX, Y: y, W: cols.barW, H: 1})
 			rules[jobKey(job)] = bar
 		}
-		// The link's one-cell padding sits in the column gap so its text
-		// aligns with the JOB header.
+		// The padding of the link stands in the margin of the panel and in the
+		// gap after the column, so its text starts below the header.
 		if text := s.commandText(job); text != "" && cols.commandW > 0 {
-			w := min(rendering.VisibleWidth(text)+2, cols.commandW+2)
-			place(controlReveal, columnCommand, index, job, ui.Rect{X: max(0, cols.commandX-1), Y: y, W: w, H: 1}, text)
+			pad := min(1, ctx.DockInset)
+			w := min(rendering.VisibleWidth(text), cols.commandW) + 2*pad
+			place(controlReveal, columnCommand, index, job, ui.Rect{X: cols.commandX - pad, Y: y, W: w, H: 1}, text)
 		}
 		if cols.outputW > 0 {
 			place(controlOutput, columnOutput, index, job, ui.Rect{X: cols.outputX, Y: y, W: cols.outputW, H: 1}, outputLabel)
@@ -391,7 +379,6 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 		return
 	}
 	bg := s.tokens.Color(ui.ColorBg)
-	divider := s.tokens.Color(ui.ColorPopupDivider)
 	muted := s.tokens.Color(ui.ColorMuted)
 	fg := s.tokens.Color(ui.ColorFg)
 	ui.FillRect(buf, originX, originY, r, cell.BlankCell(bg))
@@ -405,8 +392,6 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 		s.paintPhone(buf, x, y, ctx.Frame, bg)
 		return
 	}
-	hBorder := string(ui.FirstRune(ui.DefaultGlyphsFromTokens(s.tokens).BorderH, '─'))
-
 	header := s.selectionHeader()
 	head, title := header.Split(ui.Rect{W: s.titleWidth(), H: 1}, 10)
 	header.Paint(buf, x, y, head, s.tokens)
@@ -421,22 +406,13 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 		s.paintHeader(buf, x, y, cols, muted, bg)
 	}
 
-	// Full-bleed rule under the title (same mechanism as the settings picker).
-	divX, divW := x, r.W
-	if s.ruleBleedW-s.ruleBleedX > r.W {
-		divX, divW = x-s.ruleBleedX, s.ruleBleedW
-	}
-	if s.rowStart > 1 && r.H > 1 {
-		buf.WriteString(divX, y+1, strings.Repeat(hBorder, max(0, divW)), divider, bg, 0)
-	}
-
 	for i, status := range s.statuses {
 		job := s.rows[s.first+i]
 		checked := s.marks.Has(jobKey(job))
 		rowBG := bg
 		if checked {
 			rowBG = s.tokens.Color(ui.ColorSelection)
-			ui.FillRect(buf, x, y+s.rowStart+i, ui.Rect{W: r.W, H: 1}, cell.BlankCell(rowBG))
+			ui.FillTableRow(buf, ui.Rect{X: x, Y: y + s.rowStart + i, W: r.W, H: 1}, rowBG)
 		}
 		s.paintRow(buf, x, y+s.rowStart+i, cols, job, status.text, ctx.Frame, rowBG)
 		s.jobGutters(r.W).Paint(buf, s.tokens, x, y+s.rowStart+i, r.W, checked, false, rowBG)
@@ -446,6 +422,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.Pai
 			}
 		}
 	}
+	ui.RoundTableRows(buf, ui.Rect{X: x, Y: y + s.rowStart, W: r.W, H: len(s.statuses)}, bg, s.tokens)
 }
 
 // columnLayout describes the resolved tabular geometry for the current size.
@@ -484,13 +461,7 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	gap := ui.TableMinGap
 	var c columnLayout
 	g := s.jobGutters(total)
-	// The buttons keep off the edge where a row has cells for it.
 	right := total
-	if total >= 100 {
-		right -= 2
-	} else if total >= 60 {
-		right--
-	}
 	reserve := func(w int) (int, int) {
 		w = min(max(0, right), w)
 		right -= w
@@ -499,13 +470,13 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 		return x, w
 	}
 	var stop, tasks bool
-	jobNat, leadMax, taskLead, statusNat := len("JOB"), 0, 0, 0
-	ownerW, handleW, timeW := 0, len("HANDLE"), len("TIME")
+	jobNat, leadMax, taskLead, statusNat := len("Job"), 0, 0, 0
+	ownerW, handleW, timeW := 0, len("Handle"), len("Time")
 	for i, job := range jobs {
 		stop = stop || job.Status == "running"
 		jobNat = max(jobNat, rendering.VisibleWidth(rendering.SanitizeForTerminal(job.Command)))
 		if s.ID() == workspaceID && job.OwnerName != "" {
-			ownerW = max(ownerW, len("AGENT"), rendering.VisibleWidth(rendering.SanitizeForTerminal(job.OwnerName)))
+			ownerW = max(ownerW, len("Agent"), rendering.VisibleWidth(rendering.SanitizeForTerminal(job.OwnerName)))
 		}
 		status := s.statuses[i]
 		leadMax = max(leadMax, status.leadWidth)
@@ -525,7 +496,7 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 		c.glyphW = max(c.glyphW, ui.ActivityArcWidth(), rendering.VisibleWidth(ui.ActivityDot(0)))
 	}
 	glyphSlot := c.glyphW + 1
-	leadMax = max(len("STATUS"), leadMax+glyphSlot)
+	leadMax = max(len("Status"), leadMax+glyphSlot)
 	statusNat = max(leadMax, statusNat+glyphSlot)
 	if tasks {
 		taskLead += glyphSlot
@@ -547,15 +518,15 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 	} else if right >= outputButtonW || !stop {
 		c.outputX, c.outputW = reserve(outputButtonW)
 	}
-	c.commandX = min(1+g.Left, max(0, right))
-	// right is now the end of the free region. JOB and STATUS share it once
+	c.commandX = min(g.Left, max(0, right))
+	// right is now the end of the free region. Job and Status share it once
 	// the gap between them is paid.
 	flex := right - c.commandX - gap
 	jobMin := min(jobNat, jobFloor)
 	statusFloor := min(statusNat, leadMax+detailFloor)
 	// Never let an owner prefix hide the command. Reserve a separate
 	// column only when the command and its state will still fit.
-	if width := min(ownerW, flex-jobMin-leadMax-gap); width >= len("AGENT") {
+	if width := min(ownerW, flex-jobMin-leadMax-gap); width >= len("Agent") {
 		c.ownerW = width
 		flex -= width + gap
 	}
@@ -618,7 +589,7 @@ func (s *Screen) paintHeader(buf *surface.CellBuffer, x, y int, c columnLayout, 
 	for _, h := range [...]struct {
 		label string
 		x, w  int
-	}{{"JOB", c.commandX, c.commandW}, {"STATUS", c.statusX, c.statusW}, {"AGENT", c.ownerX, c.ownerW}, {"HANDLE", c.handleX, c.handleW}, {"TIME", c.durationX, c.durationW}} {
+	}{{"Job", c.commandX, c.commandW}, {"Status", c.statusX, c.statusW}, {"Agent", c.ownerX, c.ownerW}, {"Handle", c.handleX, c.handleW}, {"Time", c.durationX, c.durationW}} {
 		s.paintCell(buf, x+h.x, y, h.w, h.label, muted, bg, cell.AttrBold, ui.TableAlignLeft)
 	}
 }

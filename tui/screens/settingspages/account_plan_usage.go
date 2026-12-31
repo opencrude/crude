@@ -354,7 +354,7 @@ func (m *Model) planUsageFields(now time.Time) []*ui.FieldState {
 	usage := state.usage
 	switch {
 	case usage == nil && state.problem != "":
-		row(fieldPlanSummary, label, "Not read", "Refresh usage reads it again.").Errors = []string{state.problem}
+		row(fieldPlanSummary, label, state.problem, "Refresh usage reads it again.")
 		return fields
 	case usage == nil && state.reading && subscription:
 		// The first read shows the rows that every plan reports.

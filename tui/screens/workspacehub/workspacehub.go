@@ -234,9 +234,11 @@ func (h *Hub) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	var link ui.Rect
 	if h.unsavedCount > 0 && height > 0 {
 		count := "(" + strconv.Itoa(h.unsavedCount) + ")"
-		label := "Unsaved documents " + count
-		if rendering.VisibleWidth(label) > width {
-			label = "Unsaved " + count
+		label, short := "Unsaved documents "+count, "Unsaved "+count
+		// A narrow panel keeps more than one tab beside the link.
+		beside := stripW >= 16+2+rendering.VisibleWidth(short) && stripW < 56+rendering.VisibleWidth(label)
+		if beside || rendering.VisibleWidth(label) > width {
+			label = short
 		}
 		h.unsaved.SetLabel(label)
 		w := rendering.VisibleWidth(label)

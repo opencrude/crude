@@ -77,7 +77,8 @@ func (c *agentCatalog) syncCapabilityFields() {
 	}
 	addGroup("agent-tool-group/builtin", "Built-in tools")
 	for _, tool := range tools.AgentTools {
-		add(tool.Function.Name, strings.ReplaceAll(tool.Function.Name, "_", " "), nativeAllowed[tool.Function.Name])
+		label := strings.ReplaceAll(tool.Function.Name, "_", " ")
+		add(tool.Function.Name, strings.ToUpper(label[:1])+label[1:], nativeAllowed[tool.Function.Name])
 	}
 	for _, connection := range c.connectionTools() {
 		addGroup("agent-tool-group/mcp/"+connection.ID, "MCP · "+connection.ID)
@@ -87,11 +88,11 @@ func (c *agentCatalog) syncCapabilityFields() {
 	}
 	for _, name := range append(slices.Clone(c.base.AllowedTools), c.base.DeniedTools...) {
 		if c.draft.Field("agent-tool/"+name) == nil {
-			addGroup("agent-tool-group/unavailable", "Retained unavailable selections")
+			addGroup("agent-tool-group/unavailable", "Not available now")
 			add(name, name, slices.Contains(c.base.AllowedTools, name))
 		}
 	}
-	addGroup("agent-skill-group", "Skills · invocation preferences")
+	addGroup("agent-skill-group", "Skills")
 	skills := make(map[string]string)
 	for _, entry := range c.model.capabilitySnapshot.Entries {
 		if entry.Kind == captypes.KindSkill {

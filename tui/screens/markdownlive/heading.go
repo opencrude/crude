@@ -175,8 +175,7 @@ func (v *View) paintSizedText(buf *surface.CellBuffer, x, y int, r *row, base, l
 		fg, bg := c.fg, v.pal.bg
 		if match, found := v.matchFill(base, &c); found {
 			fg, bg = cell.ContrastInk(match), match
-		}
-		if c.stop() && base+c.src < hi && base+c.end > lo {
+		} else if c.stop() && base+c.src < hi && base+c.end > lo {
 			fg, bg = v.pal.selFg, v.pal.selBg
 		}
 		start := 0
@@ -381,8 +380,7 @@ func (v *View) paintHeading(buf *surface.CellBuffer, x, y int, r *row, pic *ui.P
 				current := buf.Get(x+j, y)
 				if found {
 					current.BG = match
-				}
-				if selected {
+				} else if selected {
 					current.BG = v.pal.selBg
 				}
 				if c.link != "" {

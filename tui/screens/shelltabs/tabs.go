@@ -247,7 +247,11 @@ func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
 			menuW = menuWidth // a narrow bar needs the columns for its tabs
 		}
 	}
-	tabW := s.width - buttonW - menuW
+	buttonX := s.width - buttonW - menuW
+	tabW := buttonX
+	if s.newEnabled {
+		tabW = max(0, tabW-1) // the × of a last tab never touches +
+	}
 	s.tabs.SetRuleFullBleed(s.newEnabled)
 	s.tabs.SetRuleBleed(0, s.width)
 	s.tabs.Layout(ui.LayoutContext{}, ui.Rect{
@@ -264,8 +268,8 @@ func (s *Screen) Layout(_ ui.LayoutContext, r ui.Rect) {
 	}
 	// Match the tabs' label band. The second row belongs exclusively to the
 	// strip baseline; filling it makes the action hang below the other tabs.
-	s.newButton.Layout(ui.LayoutContext{}, ui.Rect{X: tabW, W: buttonW, H: min(1, max(0, r.H))})
-	s.menuButton.Layout(ui.LayoutContext{}, ui.Rect{X: tabW + buttonW, W: menuW, H: min(1, max(0, r.H))})
+	s.newButton.Layout(ui.LayoutContext{}, ui.Rect{X: buttonX, W: buttonW, H: min(1, max(0, r.H))})
+	s.menuButton.Layout(ui.LayoutContext{}, ui.Rect{X: buttonX + buttonW, W: menuW, H: min(1, max(0, r.H))})
 }
 
 func (s *Screen) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {

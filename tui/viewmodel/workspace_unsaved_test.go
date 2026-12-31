@@ -54,7 +54,7 @@ func TestWorkspaceUnsavedOpensSharedEdits(t *testing.T) {
 	app.paintShellFrame()
 	runAppCommand(t, app, app.workspaceActivityCmd(time.Now().Add(2*time.Second)))
 	app.paintShellFrame()
-	x, y, ok := presentedTextAt(app, "Unsaved documents (2)")
+	x, y, ok := presentedTextAt(app, "Unsaved (2)")
 	if !ok {
 		t.Fatalf("missing count:\n%s", paintedText(app))
 	}
@@ -75,7 +75,7 @@ func TestWorkspaceUnsavedOpensSharedEdits(t *testing.T) {
 		}
 		runAppCommand(t, app, app.workspaceActivityCmd(time.Now().Add(time.Duration(3+i*2)*time.Second)))
 		app.paintShellFrame()
-		if _, _, visible := presentedTextAt(app, "Unsaved documents (1)"); visible != (i == 0) {
+		if _, _, visible := presentedTextAt(app, "Unsaved (1)"); visible != (i == 0) {
 			t.Fatalf("count did not follow the dirty set:\n%s", paintedText(app))
 		}
 	}

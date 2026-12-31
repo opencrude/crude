@@ -170,9 +170,9 @@ func TestOverviewDistinguishesUnpricedAndFreeSessions(t *testing.T) {
 		want   []string
 		absent []string
 	}{
-		{statuscenter.CostValue{}, []string{"$?", "2 requests · no price"}, []string{"$0.00", "Cost unavailable"}},
+		{statuscenter.CostValue{}, []string{"No price", "2 requests"}, []string{"$0.00", "$?", "Cost unavailable"}},
 		{statuscenter.CostValue{USD: 1.5}, []string{"≥$1.50", "have no price"}, []string{"priced"}},
-		{statuscenter.CostValue{Known: true}, []string{"$0.00", "2 requests"}, []string{"$?", "no price"}},
+		{statuscenter.CostValue{Known: true}, []string{"$0.00", "2 requests"}, []string{"$?", "No price"}},
 	} {
 		overview.SetData(OverviewData{
 			Report: usageReport(now), Session: SessionSpend{Cost: test.cost, Requests: 2},
@@ -406,7 +406,7 @@ func TestNewHubShowsNoticesByDefault(t *testing.T) {
 }
 
 func TestWorkspaceUnsavedLink(t *testing.T) {
-	for _, width := range []int{32, 70, 150} {
+	for width, label := range map[int]string{32: "Unsaved documents (12)", 70: "Unsaved (12)", 150: "Unsaved documents (12)"} {
 		tokens := ui.NewTokenSet(theme.DefaultDark())
 		hub := New(tokens, map[Tab]ui.Component{
 			TabNotices: ui.NewButton("notices-page", "Notices page", "noop"),
@@ -423,7 +423,7 @@ func TestWorkspaceUnsavedLink(t *testing.T) {
 			host.Layout()
 			screen := hostText(host, width, 9)
 			link := hub.unsaved.Bounds()
-			if !strings.Contains(screen, "Unsaved documents (12)") || link.Y >= hub.Page(tab).Bounds().Y ||
+			if !strings.Contains(screen, label) || link.Y >= hub.Page(tab).Bounds().Y ||
 				(link.Y == 0 && (link.X < hub.strip.Bounds().W || link.X+link.W > width-9)) {
 				t.Fatalf("misplaced link at %d columns:\n%s", width, screen)
 			}
@@ -515,5 +515,33 @@ func TestStorageIconColumn(t *testing.T) {
 				t.Errorf("%q not at column %d", label, col)
 			}
 		}
+	}
+}
+
+// An amount without a price is not zero, and a workspace without requests has
+// one sentence in place of empty tiles and an empty chart.
+func TestOverviewNeverShowsAnUnknownCostAsZero(t *testing.T) {
+	now := time.Now()
+	overview := NewOverview(ui.NewTokenSet(theme.DefaultDark()))
+	overview.now = func() time.Time { return now }
+	report := usageReport(now)
+	report.CostUSD, report.UnknownCost = 0, report.Requests
+	for i := range report.Days {
+		report.Days[i].CostUSD = 0
+	}
+	for i := range report.Models {
+		report.Models[i].CostUSD = 0
+	}
+	overview.SetData(OverviewData{Report: report, Read: now})
+	if screen := paint(t, overview, 140, 40); strings.Contains(screen, "$0.00") || !strings.Contains(screen, "No price") || strings.Contains(screen, "Share of cost") {
+		t.Fatalf("a missing price reads as a cost:\n%s", screen)
+	}
+	report = projectstore.UsageReport{Days: report.Days}
+	for i := range report.Days {
+		report.Days[i].Requests = 0
+	}
+	overview.SetData(OverviewData{Report: report, Read: now})
+	if screen := paint(t, overview, 140, 40); strings.Contains(screen, "Today") || strings.Contains(screen, "By model") || !strings.Contains(screen, "No model requests are recorded") {
+		t.Fatalf("an unused workspace shows empty parts:\n%s", screen)
 	}
 }

@@ -164,7 +164,7 @@ func (d *AgentDetails) paintStats(p pen, row int) int {
 		{"\uf155", "Spent", USD(r.CostUSD), priced},
 		{"\uf0ec", "Tokens", Tokens(r.InputTokens + r.OutputTokens), Tokens(r.CachedTokens) + " from cache"},
 		{ui.MessagesIcon.Nerd, "Messages", Count(int64(r.Prompts + r.Steering)), plural(r.Steering, "steer")},
-		{"\uf0a0", "On disk", rendering.FormatBytes(disk), plural(r.Subagents, "subagent")},
+		{ui.StorageIcon.Nerd, "On disk", rendering.FormatBytes(disk), plural(r.Subagents, "subagent")},
 	}
 	const gap = 2
 	columns := tileColumns(p.width)
@@ -585,7 +585,7 @@ func (d *AgentDetails) toolsCard() card {
 func (d *AgentDetails) diskCard() card {
 	r := d.data.Report
 	total := r.DatabaseBytes + r.SubagentBytes + r.FolderBytes
-	return card{icon: "\uf0a0", title: "Disk use", note: rendering.FormatBytes(total), body: func(p pen, row int) int {
+	return card{icon: ui.StorageIcon.Nerd, title: "Disk use", note: rendering.FormatBytes(total), body: func(p pen, row int) int {
 		if total <= 0 {
 			return p.flow(row, "Nothing is saved on disk yet.", ui.ColorMuted, 0)
 		}

@@ -196,7 +196,7 @@ func (w *Workspace) planConnection(accountID string) (*provider.Provider, error)
 		return nil, provider.PlanUsageError("Save the account before you read its plan usage.")
 	}
 	if !provider.PlanUsageSupported(account.Connection) {
-		return nil, provider.PlanUsageError("This connection has no usage endpoint; check the service's billing page.")
+		return nil, provider.PlanUsageError("This connection does not report usage. See the billing page of the service.")
 	}
 	if account.Connection.APIStandard != provider.AgentProtocolID && account.OAuth == nil && account.APIKey == "" {
 		return nil, provider.PlanUsageError("Save the account credentials to read usage.")

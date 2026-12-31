@@ -61,7 +61,7 @@ func (c *layoutCtx) code(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 	if pal.tokens.Lines() {
 		side = "│"
 	}
-	inset := decor(nil, side, style{fg: pal.codeBorder, bg: pal.codeBg})
+	inset := decor(nil, side, style{fg: pal.codeBorder, bg: pal.codeRim()})
 	f := append(append([]vcell(nil), first...), inset...)
 	k := append(append([]vcell(nil), cont...), inset...)
 	var rows []row
@@ -85,6 +85,7 @@ func (c *layoutCtx) code(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 			add(in.wrap(wrapSpec{width: c.width, first: prefix(), cont: k, end: int32(c.rel(fenceEnd))}))
 		} else {
 			r := row{cells: append([]vcell(nil), prefix()...), lineEnd: true, end: int32(c.rel(fenceEnd))}
+			pal.codeCorner(r.cells, 0)
 			r.cells = pal.codeHeader(r.cells, c.width, lang, lexer)
 			if c.reader == nil && len(r.cells) > len(f) {
 				r.cells[len(f)].src, r.cells[len(f)].end = int32(c.rel(n.Marker.Start)), int32(c.rel(fenceEnd))
@@ -120,7 +121,8 @@ func (c *layoutCtx) code(n *mdsyntax.Node, first, cont []vcell, out *[]row) {
 		} else if len(rows) > 0 {
 			// Keep the same height when editing the closing fence.
 			r := row{cells: append([]vcell(nil), k...), end: -1, hit: int32(c.rel(n.Closer.Start)) + 1}
-			r.cells = decor(r.cells, strings.Repeat(pal.codeRule(), max(0, c.width-cellsWidth(k))), style{fg: pal.codeBorder, bg: pal.codeBg})
+			pal.codeCorner(r.cells, 6)
+			r.cells = decor(r.cells, strings.Repeat(pal.codeRule(), max(0, c.width-cellsWidth(k))), style{fg: pal.codeBorder, bg: pal.codeRim()})
 			finishRow(&r)
 			r.stops = false
 			add([]row{r})
@@ -144,11 +146,28 @@ func (p *palette) codeRule() string {
 	return " "
 }
 
+// codeRim is the fill behind the lines of a block. A line stands in the middle
+// of its cell, so the fill of the code starts beside it.
+func (p *palette) codeRim() cell.Color {
+	if p.tokens.Lines() {
+		return p.tokens.Color(ui.ColorBg)
+	}
+	return p.codeBg
+}
+
+// codeCorner joins the side line of a block, the last of cells, to the line above
+// or below the code. at is the corner in palette.corners.
+func (p *palette) codeCorner(cells []vcell, at int) {
+	if p.tokens.Lines() {
+		cells[len(cells)-1].text = p.glyphs.corners[at]
+	}
+}
+
 // codeHeader uses the syntax lexer's filename pattern for the same icon
 // as a file of that language. The rule and label are never copyable code.
 func (p *palette) codeHeader(cells []vcell, width int, lang string, lexer chroma.Lexer) []vcell {
 	room := max(0, width-cellsWidth(cells))
-	rule := style{fg: p.codeBorder, bg: p.codeBg}
+	rule := style{fg: p.codeBorder, bg: p.codeRim()}
 	if lang != "" && room >= 4 {
 		name := "file." + lang
 		if lexer != nil {
@@ -167,7 +186,7 @@ func (p *palette) codeHeader(cells []vcell, width int, lang string, lexer chroma
 		if p.tokens.Lines() {
 			cells = decor(cells, "─ ", rule)
 		}
-		cells = decor(cells, label+" ", style{fg: p.muted, bg: p.codeBg})
+		cells = decor(cells, label+" ", style{fg: p.muted, bg: p.codeRim()})
 		room = max(0, width-cellsWidth(cells))
 	}
 	return decor(cells, strings.Repeat(p.codeRule(), room), rule)

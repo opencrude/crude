@@ -294,7 +294,7 @@ Screens must implement `SetTokens` / `SetTheme` and forward to children.
 | `ColorAccent`, `ColorAccent2` | Active markers, chips, the open tab’s underline, compact-form focused labels |
 | `ColorHover`, `ColorSelection` | Mouse/keyboard highlight. Compact form focus uses `ColorHover`; lists keep accent-fill focus via `ListRowColors` |
 | `ColorBorder` | Separators, tree gutter |
-| `ColorPopupBg`, `ColorPopupBorder` | The one fill of windows, and their border in a theme with lines |
+| `ColorPopupBg`, `ColorPopupBorder` | The one fill of windows, and their edge |
 | `ColorFrameBg` | The shell around the panels: header, rail, footer and gaps ([frame and islands](../architecture/shell-host.md#frame-and-islands)) |
 | `ColorError` | Diagnostics, chip close marks |
 | `ColorStatusGit` | Git pill hue, independent of neutral Performance ink |
@@ -305,6 +305,8 @@ Screens must implement `SetTokens` / `SetTheme` and forward to children.
 - Product screens: call `SetTheme` then re-paint; assert accent FG still present.
 - Built-in presets follow the JetBrains themes: Dark is Rider's Islands Dark,
   Light is Islands Light, Warm is Darcula and High Contrast is High contrast.
+  High Contrast has the shapes of the other themes, with stronger ink, edges and
+  fills. Only a terminal with few colors draws windows and controls with lines.
   Midnight has no counterpart there and takes the same steps in deep blue. The
   accent is Crude's own orange, or violet in Midnight. Change a color toward
   the source theme first, and then only until its ink reads on every surface.

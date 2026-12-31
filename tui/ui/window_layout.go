@@ -37,6 +37,17 @@ func PaintWindowRule(buf *surface.CellBuffer, originX, originY int, r Rect, toke
 	}
 }
 
+// PaintPageRule draws a hairline over r, one row high, on a page of a panel.
+func PaintPageRule(buf *surface.CellBuffer, originX, originY int, r Rect, tokens *TokenSet) {
+	if r.Empty() || tokens == nil {
+		return
+	}
+	line := cell.NewCell(FirstRune(tokens.Glyphs().BorderH, '─'), tokens.Color(ColorBorder), tokens.Color(ColorBg), 0)
+	for x := range r.W {
+		buf.Set(originX+r.X+x, originY+r.Y, line)
+	}
+}
+
 // paintJoints joins the content's hairlines to a border of lines.
 func (f *WindowFrame) paintJoints(buf *surface.CellBuffer, ox, oy int, fg, bg cell.Color, lines bool) {
 	ruler, ok := f.content.(WindowRuler)
@@ -154,3 +165,13 @@ const (
 	roundLeft  = '\ue0b6'
 	roundRight = '\ue0b4'
 )
+
+// PaintChipFill fills r, one row on buf, as a chip with round ends. The text of
+// the chip keeps off its first and last column.
+func PaintChipFill(buf *surface.CellBuffer, r Rect, fill, behind cell.Color) {
+	FillRect(buf, 0, 0, r, cell.BlankCell(fill))
+	if r.W >= 2 {
+		buf.Set(r.X, r.Y, cell.NewCell(roundLeft, fill, behind, 0))
+		buf.Set(r.X+r.W-1, r.Y, cell.NewCell(roundRight, fill, behind, 0))
+	}
+}

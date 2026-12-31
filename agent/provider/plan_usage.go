@@ -50,7 +50,7 @@ type PlanUsageError string
 func (e PlanUsageError) Error() string { return string(e) }
 
 const (
-	errPlanUnsupported = PlanUsageError("This account does not report usage; check the service’s billing page.")
+	errPlanUnsupported = PlanUsageError("This account does not report usage. See the billing page of the service.")
 	errPlanSignIn      = PlanUsageError("Sign in again in Settings → Accounts because the service rejected the sign-in.")
 	errPlanRead        = PlanUsageError("Check the account page because the service sent an invalid usage reply.")
 	errPlanConnection  = PlanUsageError("Check the network because Crude could not reach the account.")
@@ -376,7 +376,7 @@ func (c *Client) planCall(ctx context.Context, method string, endpoint *url.URL,
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		if c.connection.authType != AuthChatGPT {
-			return nil, PlanUsageError("The service refused this key; check its permissions in the account console.")
+			return nil, PlanUsageError("The service refused this key. Check its permissions in the account console.")
 		}
 		return nil, errPlanSignIn
 	case resp.StatusCode == http.StatusNotFound:

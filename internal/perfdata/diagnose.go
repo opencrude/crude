@@ -154,9 +154,9 @@ func Verdict(findings []Finding) (Severity, string) {
 		label = "Problems found"
 	}
 	if count == 1 {
-		return worst, label + " — " + title
+		return worst, label + " · " + title
 	}
-	return worst, fmt.Sprintf("%s — %s and %d more", label, title, len(findings)-1)
+	return worst, fmt.Sprintf("%s · %s and %d more", label, title, len(findings)-1)
 }
 
 func blockingFinding(d Data) Finding {
@@ -351,6 +351,13 @@ func noteFinding(d Data, group, section string) Finding {
 	}
 	if sev == SeverityOK {
 		return Finding{}
+	}
+	// The title says it once.
+	for label, count := range labels {
+		if short, ok := strings.CutPrefix(label, title+": "); ok && short != "" {
+			delete(labels, label)
+			labels[short] += count
+		}
 	}
 	return Finding{Kind: group, Severity: sev, Section: section, Title: title, Detail: topLabels(labels, 2)}
 }

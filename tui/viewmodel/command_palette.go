@@ -61,7 +61,7 @@ var paletteOrder = append(slices.Clone(paletteEditorCommands),
 	"history.snapshot", "editor.privateRecovery",
 	// View
 	"view.toggle.sidebar", "terminal.toggle", "terminal.new", "terminal.picker", "terminal.menu", "view.jobs",
-	"view.activity.workspaces", "chat.compact", "chat.full", "lsp.problems", "status.overview", "performance.open", "markdown.preview",
+	"view.activity.workspaces", "chat.compact", "chat.full", "lsp.problems", "status.overview", "workspace.cost", "workspace.storage", "performance.open", "markdown.preview",
 	"markdown.split", "markdown.source", "lsp.inlayShow", "lsp.inlayHide", "lsp.inlayRefresh", "notifications.test",
 	// Git
 	"view.activity.git", "git.review", "git.history", "git.lfs.install", "git.lfs.pull",
@@ -810,6 +810,10 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 		return m.openAgentSelector(shellheader.ActionMsg{Action: shellheader.AgentAction, TargetID: "agent:" + m.activeAgentTabID()})
 	case "view.jobs":
 		return m.showWorkspacePage(workspacehub.TabJobs)
+	case "workspace.cost":
+		return m.showWorkspacePage(workspacehub.TabOverview)
+	case "workspace.storage":
+		return m.showWorkspacePage(workspacehub.TabStorage)
 	case "plan.evidence":
 		return m.browsePlanEvidence()
 	case "plan.review":

@@ -80,6 +80,7 @@ type Screen struct {
 	scrollbar        *ui.ScrollbarControl
 	status           *ui.Label
 	selectionRow     ui.Rect
+	rule             ui.Rect // the line below the search field
 	emptyRect        ui.Rect // the place of emptyState
 	reader           *readingArea
 	form             *ui.Form
@@ -461,7 +462,7 @@ func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
 
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	s.selectionRow, s.emptyRect = ui.Rect{}, ui.Rect{}
+	s.selectionRow, s.emptyRect, s.rule = ui.Rect{}, ui.Rect{}, ui.Rect{}
 	width, height := max(0, r.W), max(0, r.H)
 	s.setPhone(ctx.Phone())
 	if s.phone {
@@ -534,6 +535,12 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			s.selectionRow, status = s.list.list.SelectionHeader().Split(s.status.Bounds(), 0)
 			s.status.Layout(ctx, status)
 		}
+		if s.status.Text() == "" && s.selectionRow.Empty() && !s.status.Bounds().Empty() {
+			// The row of a message shows the line below a search field at rest.
+			offset, length := ctx.DockRule(width)
+			s.rule = ui.Rect{X: -offset, Y: s.status.Bounds().Y, W: length, H: 1}
+			s.status.Layout(ctx, ui.Rect{})
+		}
 		bodyY := min(ui.StripHeight+2, footerY)
 		bodyH := max(0, footerY-bodyY)
 		header := 0
@@ -579,6 +586,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 
 func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintContext) {
 	ui.FillRect(buf, originX, originY, s.Bounds(), cell.BlankCell(s.tokens.Color(ui.ColorBg)))
+	ui.PaintPageRule(buf, originX+s.Bounds().X, originY+s.Bounds().Y, s.rule, s.tokens)
 	if !s.selectionRow.Empty() {
 		s.list.list.SelectionHeader().Paint(buf, originX+s.Bounds().X, originY+s.Bounds().Y, s.selectionRow, s.tokens)
 	}

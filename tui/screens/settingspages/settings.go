@@ -1593,11 +1593,7 @@ func (m *Model) speedOptions(inherit ui.FormOption, accountID, modelID, current 
 func thinkingSegments(current string) *ui.FieldState {
 	options := []ui.FormOption{{ID: "", Label: "Default"}}
 	for _, level := range conversation.ThinkingLevels {
-		label := strings.ToUpper(level[:1]) + level[1:]
-		if level == "xhigh" {
-			label = "X-High"
-		}
-		options = append(options, ui.FormOption{ID: level, Label: label})
+		options = append(options, ui.FormOption{ID: level, Label: ui.EffortLabel(level)})
 	}
 	return ui.SegmentedFieldState(fieldThinkingEffort, "Thinking", options, current,
 		"How long the model thinks before it answers. More thinking costs more.")
@@ -1822,7 +1818,7 @@ func (m *Model) autoReviewPolicyFields(settings setting.AutoPermission) []*ui.Fi
 	auto := settings.Normalized()
 	agentOrAsk := []ui.FormOption{{ID: "deny", Label: "Tell the agent"}, {ID: "ask", Label: "Ask me"}}
 	thinking := ui.SegmentedFieldState(fieldAutoPermThinking, "Thinking effort", []ui.FormOption{
-		{ID: "low", Label: "Low"}, {ID: "medium", Label: "Medium"}, {ID: "high", Label: "High"}, {ID: "max", Label: "Maximum"},
+		{ID: "low", Label: "Low"}, {ID: "medium", Label: "Medium"}, {ID: "high", Label: "High"}, {ID: "max", Label: "Max"},
 	}, auto.ThinkingEffort, "Low uses fewer tokens. A review fails if its model does not have the level.")
 	format := ui.SegmentedFieldState(fieldAutoPermFormat, "Answer format", []ui.FormOption{
 		{ID: setting.AutoPermissionFormatAuto, Label: "Auto"},

@@ -383,7 +383,9 @@ func lexSyntax(ctx context.Context, lexer chroma.Lexer, source textSnapshot) (do
 			document.spans = []syntaxSpan{{end: len(document.text), kind: chroma.Text}}
 		}
 	} else {
-		iterator, err := lexer.Tokenise(&chroma.TokeniseOptions{State: "root"}, document.text)
+		// The rules of the lexers end a line at \n only. With \r\n a rule that
+		// needs the end of its line fails, such as a code fence of Markdown.
+		iterator, err := lexer.Tokenise(&chroma.TokeniseOptions{State: "root"}, strings.ReplaceAll(document.text, "\r\n", "\n"))
 		if err != nil {
 			return nil, err
 		}
@@ -396,7 +398,7 @@ func lexSyntax(ctx context.Context, lexer chroma.Lexer, source textSnapshot) (do
 			if token == chroma.EOF {
 				break
 			}
-			offset = min(len(document.text), offset+len(token.Value))
+			offset = sourceOffset(document.text, offset, token.Value)
 			if n := len(document.spans); n > 0 && document.spans[n-1].kind == token.Type {
 				document.spans[n-1].end = offset
 			} else {
@@ -412,6 +414,23 @@ func lexSyntax(ctx context.Context, lexer chroma.Lexer, source textSnapshot) (do
 		return index == len(document.spans) || structuralExcluded(document.spans[index].kind)
 	})
 	return document, err
+}
+
+// sourceOffset is the end in text of a token that starts at offset. The token has
+// \n where text can have \r\n.
+func sourceOffset(text string, offset int, token string) int {
+	for {
+		line, rest, more := strings.Cut(token, "\n")
+		offset += len(line)
+		if !more {
+			return min(len(text), offset)
+		}
+		if strings.HasPrefix(text[min(len(text), offset):], "\r\n") {
+			offset++
+		}
+		offset++
+		token = rest
+	}
 }
 
 func syntaxSource(ctx context.Context, source textSnapshot) (*syntaxDocument, error) {

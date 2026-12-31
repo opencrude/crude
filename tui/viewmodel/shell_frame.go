@@ -136,7 +136,7 @@ func (m *App) roundWindows() {
 			continue
 		}
 		_, top := window.Position()
-		m.roundEdge(content.Buffer(), window.ID, ui.Rect{W: content.Width(), H: content.Height()}, top)
+		m.roundEdge(content.Buffer(), window.ID, ui.Rect{W: content.Width(), H: content.Height()}, top, false)
 		m.roundBoxes(windowContentHost(window), content.Buffer(), window.ID, top)
 	}
 }
@@ -155,7 +155,7 @@ func (m *App) roundBoxes(host *ui.Host, buf *surface.CellBuffer, window string, 
 		}
 	}
 	for _, box := range boxes {
-		m.roundEdge(buf, window+boxKeySep+box.Key(), box.Rect, top)
+		m.roundEdge(buf, window+boxKeySep+box.Key(), box.Rect, top, true)
 	}
 }
 
@@ -163,8 +163,9 @@ func (m *App) roundBoxes(host *ui.Host, buf *surface.CellBuffer, window string, 
 const boxKeySep = "|"
 
 // roundEdge puts round corners on a box that ui.PaintEdge drew in buf. top is
-// the row of the screen where buf starts.
-func (m *App) roundEdge(buf *surface.CellBuffer, id string, r ui.Rect, top int) {
+// the row of the screen where buf starts. A window (box is false) shows what
+// lies below it at its corners.
+func (m *App) roundEdge(buf *surface.CellBuffer, id string, r ui.Rect, top int, box bool) {
 	if r.W < 4 || r.H < 2 {
 		return
 	}
@@ -182,7 +183,10 @@ func (m *App) roundEdge(buf *surface.CellBuffer, id string, r ui.Rect, top int) 
 		switch {
 		case ui.IsWindowCorner(c) && !c.BG.IsDefault():
 			corners[i] = cornerImage{corner: at.corner, page: c.BG, edge: c.FG, open: at.y == r.Y && buf.Get(at.next, r.Y).Char != ui.WindowEdgeTop}
-		case corners[i].page.IsDefault() || !c.BG.IsDefault() || c.Char == 0:
+			if outside := 2*at.x - at.next; box && outside >= 0 && outside < buf.Width() {
+				corners[i].frame = buf.Get(outside, at.y).BG // a box stands on the fill of its page
+			}
+		case corners[i].page.IsDefault() || !c.BG.IsDefault() && !c.BG.Equal(corners[i].frame) || c.Char == 0:
 			corners[i] = cornerImage{}
 			continue // no window edge stands there
 		}
@@ -196,7 +200,7 @@ func (m *App) roundEdge(buf *surface.CellBuffer, id string, r ui.Rect, top int) 
 			}
 		}
 		if m.rootHost.Tokens().NerdFont() {
-			buf.Set(at.x, at.y, cell.NewCell(at.step, corners[i].page, cell.NoColor, 0))
+			buf.Set(at.x, at.y, cell.NewCell(at.step, corners[i].page, corners[i].frame, 0))
 		}
 	}
 	m.images.windowCorners[id] = corners

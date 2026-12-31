@@ -30,7 +30,7 @@ func (p *Provider) BindProgramPlan(source ProgramPlan) {
 }
 
 func (p *Provider) readProgramUsage(ctx context.Context, s *planReads, fresh time.Duration) (accounting.PlanUsage, error) {
-	const missing = PlanUsageError("The program has not reported usage; check its account page.")
+	const missing = PlanUsageError("This program does not report usage. See the page of the account.")
 	source := s.program.Load()
 	if source == nil || source.proxy != p.Route().Proxy() {
 		return accounting.PlanUsage{}, missing

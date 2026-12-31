@@ -16,7 +16,7 @@ type Theme struct {
 	Styles  Styles
 	Tree    Tree
 	// Lines draws windows and panels with lines. Fills cannot separate them in
-	// a terminal with few colors, and the strongest contrast wants both.
+	// a terminal with few colors.
 	Lines bool
 }
 

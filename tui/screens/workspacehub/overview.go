@@ -2,6 +2,7 @@ package workspacehub
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"crude/workspace/projectstore"
@@ -144,13 +145,13 @@ func (o *Overview) tiles() []tile {
 	if o.data.Session.Requests > 0 {
 		cost, count := o.data.Session.Cost, requests(o.data.Session.Requests)
 		session = tile{"This agent", rendering.FormatUsageCost(cost), []string{count}}
-		// Say in words what the compact "≥" and "$?" marks mean. A narrow
+		// Say in words what the compact "≥" mark means. A narrow
 		// tile keeps the explanation before the request count.
 		switch {
 		case !cost.Known && cost.USD > 0:
 			session.details = []string{count + " · some have no price", "Some have no price", count}
 		case !cost.Known:
-			session.details = []string{count + " · no price", "No price", count}
+			session.value = noPrice
 		}
 	}
 	// The workspace counts sessions when the report has them, else requests.
@@ -164,10 +165,28 @@ func (o *Overview) tiles() []tile {
 	}
 	return []tile{
 		session,
-		{"Today", USD(today.CostUSD), []string{requests(today.Requests)}},
-		{"Last 7 days", USD(week.CostUSD), []string{requests(week.Requests)}},
-		{"This workspace", USD(report.CostUSD), workspaceDetails},
+		o.spent("Today", today),
+		o.spent("Last 7 days", week),
+		{"This workspace", o.cost(report.CostUSD), workspaceDetails},
 	}
+}
+
+const noPrice = "No price"
+
+// cost is an amount of the report. It has no zero for requests without a price.
+func (o *Overview) cost(usd float64) string {
+	if usd == 0 && o.data.Report.CostUSD == 0 && o.data.Report.UnknownCost > 0 {
+		return noPrice
+	}
+	return USD(usd)
+}
+
+// spent is the tile of a period. A period without requests says so.
+func (o *Overview) spent(label string, cost projectstore.DayCost) tile {
+	if cost.Requests == 0 {
+		return tile{label, "No cost yet", []string{"No requests yet"}}
+	}
+	return tile{label, o.cost(cost.CostUSD), []string{requests(cost.Requests)}}
 }
 
 // fitting is the first of texts that fits width, else the last.
@@ -216,13 +235,26 @@ func (o *Overview) waiting() bool {
 	return (o.data.Loading || o.data.Problem != "") && len(o.data.Report.Days) == 0
 }
 
+// unused reports that no agent of the workspace sent a request yet.
+func (o *Overview) unused() bool {
+	return !o.waiting() && o.data.Report.Requests == 0 && o.data.Session.Requests == 0
+}
+
+// priced reports a day with a cost, which the chart can draw.
+func (o *Overview) priced() bool {
+	return slices.ContainsFunc(o.data.Report.Days, func(day projectstore.DayCost) bool { return day.CostUSD > 0 })
+}
+
 func (o *Overview) contentHeight(width int) int {
-	if o.waiting() {
+	if o.waiting() || o.unused() {
 		return 3
 	}
 	rows := 2 // heading and gap
-	rows += (4/tileColumns(width))*4 + 1
-	rows += 2 + chartRows + 2 // chart heading, bars, axis and gap
+	rows += (4 / tileColumns(width)) * 4
+	rows += 2 + 2 // chart heading, then the axis or a message, and a gap
+	if o.priced() {
+		rows += chartRows
+	}
 	if narrowModels(width) {
 		rows += 1 + 3*len(o.data.Report.Models) // heading, then a blank row and two lines each
 	} else {
@@ -264,6 +296,10 @@ func (o *Overview) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pai
 		}
 		return
 	}
+	if o.unused() {
+		p.text(0, row, width, "No model requests are recorded in this workspace yet.", ui.ColorMuted, 0)
+		return
+	}
 	row = o.paintTiles(p, row, width)
 	row = o.paintChart(p, row, width, now)
 	o.paintModels(p, row, width)
@@ -280,7 +316,7 @@ func (o *Overview) paintTiles(p pen, row, width int) int {
 		p.text(col, top+1, tileW, t.value, ui.ColorFg, cell.AttrBold)
 		p.text(col, top+2, tileW, fitting(t.details, tileW), ui.ColorMuted, 0)
 	}
-	return row + (4/columns)*4 + 1
+	return row + (4/columns)*4
 }
 
 func (o *Overview) paintChart(p pen, row, width int, now time.Time) int {
@@ -305,7 +341,7 @@ func (o *Overview) paintChart(p pen, row, width int, now time.Time) int {
 	row += 2
 	if peak <= 0 || len(days) == 0 {
 		p.text(0, row, width, "No priced requests in this period.", ui.ColorMuted, 0)
-		return row + chartRows + 2
+		return row + 2
 	}
 	colW := min(4, max(1, (width+1)/len(days)))
 	barW := colW
@@ -366,7 +402,7 @@ func (o *Overview) paintModels(p pen, row, width int) {
 		{title: "Input", cell: func(m projectstore.ModelCost) string { return Tokens(m.InputTokens) }},
 		{title: "Cached", cell: func(m projectstore.ModelCost) string { return Tokens(m.CachedTokens) }},
 		{title: "Output", cell: func(m projectstore.ModelCost) string { return Tokens(m.OutputTokens) }},
-		{title: "Cost", cell: func(m projectstore.ModelCost) string { return USD(m.CostUSD) }},
+		{title: "Cost", cell: func(m projectstore.ModelCost) string { return o.cost(m.CostUSD) }},
 	}
 	for i := range columns {
 		columns[i].width = rendering.VisibleWidth(columns[i].title)
@@ -375,7 +411,7 @@ func (o *Overview) paintModels(p pen, row, width int) {
 		}
 	}
 	const shareW = 16
-	share := width >= 70
+	share := width >= 70 && o.data.Report.CostUSD > 0
 	nameW := 0
 	for _, model := range models {
 		nameW = max(nameW, rendering.VisibleWidth(modelName(model)))
@@ -441,7 +477,7 @@ func narrowModels(width int) bool { return width < 48 }
 // then its use. It returns the row after them.
 func (o *Overview) paintNarrowModels(p pen, row, width int) int {
 	for _, m := range o.data.Report.Models {
-		cost := USD(m.CostUSD)
+		cost := o.cost(m.CostUSD)
 		p.text(0, row+1, width-rendering.VisibleWidth(cost)-2, modelName(m), ui.ColorFg, 0)
 		p.right(0, row+1, width, cost, ui.ColorFg, cell.AttrBold)
 		p.text(0, row+2, width, join(requests(m.Requests), Tokens(m.InputTokens)+" in", Tokens(m.OutputTokens)+" out"), ui.ColorMuted, 0)

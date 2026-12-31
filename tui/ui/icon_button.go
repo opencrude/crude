@@ -232,6 +232,8 @@ var (
 	// line number, code, rename, format and comment.
 	SelectionIcon = ActionIcon{Nerd: "\U000f05e7"}
 	ReplaceIcon   = ActionIcon{Nerd: "\ueb3d"}
+	StorageIcon   = ActionIcon{Nerd: "\uf0a0"}
+	UsageIcon     = ActionIcon{Nerd: "\uf200"}
 	GoToIcon      = ActionIcon{Nerd: "\uf124"}
 	LinesIcon     = ActionIcon{Nerd: "\uf0cb"}
 	CodeIcon      = ActionIcon{Nerd: "\uf121"}

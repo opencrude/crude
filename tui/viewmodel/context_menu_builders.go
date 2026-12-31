@@ -775,6 +775,13 @@ func (m *App) buildTabBarContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		return nil
 	}
 	if hitIndex < 0 || hitIndex >= m.Win.TabCount() {
+		if g := m.ensureMainPanes().groups[group]; g != nil {
+			bar, ok := m.screenRectOf(g.tabs.ID())
+			at := ui.Rect{X: mouse.X - bar.X, Y: mouse.Y - bar.Y}
+			if ok && (g.tabs.NewButtonBounds().Contains(at.X, at.Y) || g.tabs.NewMenuBounds().Contains(at.X, at.Y)) {
+				return m.newTabMenu(group) // the menu of + and of its arrow
+			}
+		}
 		return m.paneContextMenu(group)
 	}
 	return m.tabContextMenu(m.Win.Tabs()[hitIndex])

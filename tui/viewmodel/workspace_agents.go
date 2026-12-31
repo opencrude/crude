@@ -229,7 +229,7 @@ func (m *App) withAgentFacts(item ui.ListItem, costs map[string]projectstore.Ses
 		if meta, found := m.savedSession(id); found && meta.TurnCount > 0 {
 			facts = append(facts, countNoun(meta.TurnCount, "prompt"))
 		}
-		if cost, priced := costs[id]; priced && cost.Requests > 0 {
+		if cost, priced := costs[id]; priced && cost.CostUSD > 0 {
 			facts = append(facts, workspacehub.USD(cost.CostUSD))
 		}
 	}

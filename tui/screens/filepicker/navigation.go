@@ -72,7 +72,7 @@ func (s *Screen) SetLocations(roots []string, places []folderkind.Place) {
 		if label == "" {
 			label = path
 		}
-		add(label, path, "\uf0a0")
+		add(label, path, ui.StorageIcon.Nerd)
 	}
 	s.drives.SetItems(items)
 	s.drives.SetRegularWeight(true)

@@ -998,7 +998,7 @@ func (m *App) statusNotificationItems() []statusoverview.Item {
 			lines = append(lines, statusoverview.DetailLine{Value: notice.Detail, Role: ui.ColorFg}, statusoverview.DetailLine{Blank: true})
 		}
 		items = append(items, statusoverview.Item{
-			ID: "notice:" + notice.ID, Label: notice.Summary, Summary: noticeAge(notice, now), Icon: severityIcon(notice.Severity), Owner: notice.Owner,
+			ID: "notice:" + notice.ID, Label: notice.Summary, Summary: noticeAge(notice, now), Icon: severityIcon(notice.Severity, panelchrome.NerdFont(m.Theme)), IconTone: severityIconTone(notice.Severity), Owner: notice.Owner,
 			NotificationID:     notice.ID,
 			NotificationUnread: !notice.Read,
 			Lines: append(lines,
@@ -1561,15 +1561,28 @@ func severityRole(severity statuscenter.Severity) ui.SemanticColor {
 	}
 }
 
-func severityIcon(severity statuscenter.Severity) string {
+func severityIcon(severity statuscenter.Severity, nerd bool) string {
 	switch severity {
 	case statuscenter.SeverityCritical, statuscenter.SeverityError:
+		if nerd {
+			return ui.ErrorIcon.Nerd
+		}
 		return "×"
 	case statuscenter.SeverityWarning:
-		return "!"
+		return ui.WarningIcon.ForFont(nerd)
 	default:
+		if nerd {
+			return ui.InfoIcon.Nerd
+		}
 		return "i"
 	}
+}
+
+func severityIconTone(severity statuscenter.Severity) ui.SemanticColor {
+	if role := severityRole(severity); role != ui.ColorFg {
+		return role
+	}
+	return ui.ColorMuted
 }
 
 func formatDuration(duration time.Duration) string {

@@ -535,7 +535,7 @@ func TestAgentChoicesKeepLeftEdgeAndCheckOnlyTheRight(t *testing.T) {
 		st.Sections[0].Items[1].Checked = false
 		RefreshContextMenu(frame)
 		paint()
-		if got := plainRow(surf, 2); strings.Index(got, "second") != left || strings.Contains(got, check) {
+		if got := row(2); strings.Index(got, "second") != left || strings.Contains(got, check) {
 			t.Fatalf("check added a gutter or stayed on a stale row: %q", got)
 		}
 		// The details of the other rows end on the column of the chosen one.

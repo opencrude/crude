@@ -165,6 +165,28 @@ func TestList_HeaderFlushItemIndented(t *testing.T) {
 	}
 }
 
+// On a page of a panel the text of a row starts below the search field. The fill
+// of the row takes a column of the margin at each side.
+func TestListRowFillsTheMarginOfItsPanel(t *testing.T) {
+	tokens := NewTokenSet(theme.DefaultDark())
+	list := NewList("list", tokens)
+	list.SetFlushRows(true)
+	list.SetDefaultRowBackground(ColorBg)
+	list.SetItems([]ListItem{{ID: "a", Label: "First"}, {ID: "b", Label: "Second"}})
+	list.Layout(LayoutContext{DockInset: 1}, Rect{X: 1, W: 20, H: 2})
+	buf := surface.NewCellBuffer(22, 2)
+	list.Paint(buf, 0, 0, PaintContext{Focused: true})
+	row := buf.Get(5, 0).BG
+	if buf.Get(1, 0).Char != 'F' || row.Equal(tokens.Color(ColorBg)) {
+		t.Fatalf("the text starts with %q on %v", buf.Get(1, 0).Char, row)
+	}
+	for _, x := range []int{0, 21} {
+		if c := buf.Get(x, 0); !c.BG.Equal(row) && !c.FG.Equal(row) {
+			t.Fatalf("column %d has no fill: %+v", x, c)
+		}
+	}
+}
+
 func TestList_DefaultRowsKeepOpaqueControlBackground(t *testing.T) {
 	tokens := NewTokenSet(theme.DefaultDark())
 	list := NewList("list", tokens)

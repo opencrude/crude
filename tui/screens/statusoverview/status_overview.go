@@ -44,6 +44,8 @@ type Item struct {
 
 	Context string
 	Icon    string
+	// IconTone is the color of the icon. The zero value is the ink of the label.
+	IconTone ui.SemanticColor
 
 	Header bool
 
@@ -601,7 +603,11 @@ func (s *Surface) paintStatusRow(buf *surface.CellBuffer, x, y, width int, item 
 		attr = cell.AttrBold
 	}
 	layout := s.headlineLayout(entry, width)
-	buf.WriteString(x, y, rendering.TruncateVisual(layout.prefix, width, ""), fg, bg, attr)
+	iconFG := fg
+	if entry.IconTone != 0 {
+		iconFG = tokens.Color(entry.IconTone)
+	}
+	buf.WriteString(x, y, rendering.TruncateVisual(layout.prefix, width, ""), iconFG, bg, attr)
 	if layout.chevronW > 0 {
 		// The accordion mark ends the row, as in the Agents list.
 		mark := muted
@@ -646,6 +652,9 @@ func (s *Surface) headlineLayout(item Item, width int) headlineLayout {
 	}
 	if item.Icon != "" {
 		layout.prefix += item.Icon + " "
+		if ui.IsIcon(item.Icon) {
+			layout.prefix += " " // one gap for all of them, so that the labels start on one column
+		}
 	}
 	layout.contentW = max(0, width-rendering.VisibleWidth(layout.prefix))
 	// An expandable row ends with the accordion mark: down while its details

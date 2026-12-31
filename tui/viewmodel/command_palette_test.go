@@ -511,6 +511,8 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"voice.settings",
 		"voice.stop",
 		"voice.talk",
+		"workspace.cost",
+		"workspace.storage",
 	}
 	got := make([]string, 0, len(entries))
 	for _, entry := range entries {

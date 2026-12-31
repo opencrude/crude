@@ -640,3 +640,14 @@ func (t *Table) Semantics() Semantics {
 	row, _ := t.Selected()
 	return Semantics{Role: RoleList, Label: string(t.ID()), Value: row.ID, Selected: t.sel.Index() >= 0}
 }
+
+// FillTableRow fills row r of a table that a screen lays out itself. The fill
+// takes one column more at each side, so the text keeps the column of the page.
+func FillTableRow(buf *surface.CellBuffer, r Rect, bg cell.Color) {
+	FillRect(buf, 0, 0, Rect{X: r.X - tableBleed, Y: r.Y, W: r.W + 2*tableBleed, H: r.H}, cell.BlankCell(bg))
+}
+
+// RoundTableRows gives the filled rows in r the round ends of the rows of Table.
+func RoundTableRows(buf *surface.CellBuffer, r Rect, behind cell.Color, tokens *TokenSet) {
+	roundRows(buf, Rect{X: r.X - tableBleed, Y: r.Y, W: r.W + 2*tableBleed, H: r.H}, nil, behind, tokens)
+}

@@ -55,6 +55,7 @@ type Screen struct {
 	dockHeaderInset int
 	compactActions  bool
 	statusY         int
+	rule            ui.Rect // the line below the search field
 	overflowActions *ui.Button
 	moreActions     bool
 	actionsMenu     bool
@@ -487,6 +488,13 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 	s.tabs.SetRuleBleed(ctx.DockRule(width))
 	s.tabs.Layout(ctx, ui.Rect{W: headerW, H: min(ui.StripHeight, height)})
 	bodyY := min(filterY+1, s.statusY)
+	s.rule = ui.Rect{}
+	if s.statusY-bodyY >= 6 {
+		// The line below a search field, as on the other pages of the panel.
+		offset, length := ctx.DockRule(width)
+		s.rule = ui.Rect{X: -offset, Y: bodyY, W: length, H: 1}
+		bodyY++
+	}
 	body := ui.Rect{Y: bodyY, W: width, H: max(0, s.statusY-bodyY)}
 	s.detail.Layout(ctx, body)
 	s.table.Layout(ctx, s.scroll.LayoutRight(ctx, body, 1))
@@ -524,13 +532,16 @@ func (s *Screen) summary(width int) string {
 func (s *Screen) Paint(buffer *surface.CellBuffer, originX, originY int, _ ui.PaintContext) {
 	rect := s.Bounds()
 	ui.FillRect(buffer, originX, originY, rect, cell.BlankCell(s.tokens.Color(ui.ColorBg)))
+	if !s.rule.Empty() && !s.phone && !s.actionsMenu {
+		ui.PaintPageRule(buffer, originX+rect.X, originY+rect.Y, s.rule, s.tokens)
+	}
 	text, role := s.status(rect.W)
 	state, empty := s.emptyState()
 	if empty && !s.actionsMenu {
 		at := ui.Rect{X: rect.X, Y: rect.Y + s.statusY, W: rect.W, H: rect.H - s.statusY}
 		if !s.phone {
 			// Below the search field, without the header of a table that has no rows.
-			top := s.filter.Bounds().Y + s.filter.Bounds().H
+			top := s.filter.Bounds().Y + s.filter.Bounds().H + s.rule.H
 			at.Y, at.H = rect.Y+top, max(0, s.statusY-top)
 		}
 		state.Paint(buffer, originX, originY, at, s.tokens, s.tokens.Color(ui.ColorBg), s.phone)

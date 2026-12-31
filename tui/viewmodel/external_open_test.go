@@ -168,7 +168,7 @@ func TestExternalFileShortcutRailAndPalette(t *testing.T) {
 				if !ok || r.Empty() {
 					t.Fatal("missing tab strip")
 				}
-				_, cmd := m.Update(tea.MouseClickMsg{X: r.X + r.W - 3, Y: r.Y, Button: tea.MouseRight})
+				_, cmd := m.Update(tea.MouseClickMsg{X: r.X + m.panes.layout.groups[group].tabs.NewButtonBounds().X - 2, Y: r.Y, Button: tea.MouseRight})
 				runAppCommand(t, m, cmd)
 				m.View()
 				paneChooseMenuPath(t, m, true, "Open file")

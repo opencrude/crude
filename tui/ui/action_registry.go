@@ -537,7 +537,7 @@ var defaultActions = []*ActionDef{
 	{
 		ID:          "search.project.replace",
 		Label:       "Replace in Files",
-		Icon:        ActionIcon{Text: "%", Nerd: "\ueb3d"},
+		Icon:        ActionIcon{Text: "%", Nerd: "\ueb3c"},
 		Description: "find and replace across the project",
 		Category:    "File",
 		Bindings: []KeyBinding{
@@ -552,7 +552,7 @@ var defaultActions = []*ActionDef{
 
 	// ─── Edit ────────────────────────────────────────────────────────
 	{ID: "edit.blame", Icon: BranchIcon, Label: "Annotate with Git Blame", Category: "Edit", FocusContext: "editor"},
-	{ID: "edit.actions", Icon: ActionIcon{Text: ".", Nerd: "\uf0e7"}, Label: "Editor actions", Category: "Edit", FocusContext: "editor", Bindings: []KeyBinding{{Key: "alt+/"}}, HintKey: "Alt+/"},
+	{ID: "edit.actions", Icon: ActionIcon{Text: ".", Nerd: "\uf0e7"}, Label: "Editor Actions", Category: "Edit", FocusContext: "editor", Bindings: []KeyBinding{{Key: "alt+/"}}, HintKey: "Alt+/"},
 	{
 		ID:           "edit.undo",
 		Label:        "Undo Typing",
@@ -729,7 +729,7 @@ var defaultActions = []*ActionDef{
 	{ID: "settings.mcp", Label: "Manage MCP Servers", Icon: ActionIcon{Text: "C", Nerd: MCPIcon.Nerd}, Description: "open MCP in Settings", Category: "App"},
 	{ID: "capabilities.pick", Label: "Session Skills", Icon: ActionIcon{Text: "K", Nerd: SkillsIcon.Nerd}, Description: "change the skill switches for this session", Category: "Session"},
 	{ID: "capabilities.pick.mcp", Label: "Session MCP Servers", Icon: ActionIcon{Text: "k", Nerd: MCPIcon.Nerd}, Description: "change the MCP switches for this session", Category: "Session"},
-	{ID: "workspace.panel.hide", Label: "Hide Workspace Panel", Description: "hide the panel without stopping processes or deleting drafts", Category: "View", Bindings: []KeyBinding{{Key: "ctrl+alt+j"}, {Mod: tea.ModCtrl | tea.ModAlt, Code: 'j'}}, HintKey: "Ctrl+Alt+J", Contextual: true},
+	{ID: "workspace.panel.hide", Label: "Hide Panel", Description: "hide the panel without stopping processes or deleting drafts", Category: "View", Bindings: []KeyBinding{{Key: "ctrl+alt+j"}, {Mod: tea.ModCtrl | tea.ModAlt, Code: 'j'}}, HintKey: "Ctrl+Alt+J", Contextual: true},
 	{ID: "workspace.panel.tab", Label: "Open Panel as Tab", Description: "move the visible dock panel into the main tabs, like a file or agent", Category: "View", Contextual: true},
 	{ID: "workspace.panel.window", Label: "Open Panel as Window", Description: "move the visible dock panel into its own movable window", Category: "View", Contextual: true},
 	{ID: "tab.window", Label: "Open Tab in Window", Description: "move the focused tab into its own movable, resizable window", Category: "View", Contextual: true},
@@ -772,11 +772,13 @@ var defaultActions = []*ActionDef{
 	},
 	{
 		ID:          "status.overview",
-		Label:       "Workspace Status",
+		Label:       "Workspace Panel",
 		Icon:        ActionIcon{Text: "s", Nerd: WorkspaceIcon.Nerd},
-		Description: "inspect tabs and workspace health",
+		Description: "show or hide notices, jobs, agents, cost and storage",
 		Category:    "View",
 	},
+	{ID: "workspace.cost", Label: "Workspace Cost", Icon: ActionIcon{Text: "0", Nerd: UsageIcon.Nerd}, Description: "see the cost and use of each day and model", Category: "View"},
+	{ID: "workspace.storage", Label: "Workspace Storage", Icon: ActionIcon{Text: "5", Nerd: StorageIcon.Nerd}, Description: "see what uses disk space and remove it", Category: "View"},
 
 	// ─── Tabs ────────────────────────────────────────────────────────
 	{

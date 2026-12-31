@@ -357,7 +357,7 @@ func (b *promptBox) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintConte
 	x, y := ox+r.X, oy+r.Y
 	if r.H >= 3 {
 		if at := (ui.Rect{X: x, Y: y, W: r.W, H: r.H}); t.Lines() {
-			ui.PaintOutline(buf, at, t, edge, fill)
+			ui.PaintOutline(buf, at, t, edge, t.Color(ui.ColorBg)) // the fill ends at the line
 		} else {
 			ui.PaintEdge(buf, at, edge, fill, false)
 		}

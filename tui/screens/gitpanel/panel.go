@@ -1550,7 +1550,11 @@ func (panel *Panel) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 			panel.statusRow = ui.Rect{}
 		}
 	}
-	panel.selectionRow, panel.statusRow = panel.selectionHeader().Split(panel.statusRow, 12)
+	panel.selectionRow, panel.statusRow = panel.selectionHeader().Split(panel.statusRow, 14)
+	if panel.selectionRow.W > 0 { // the count and the branch are two things
+		panel.statusRow.X += 2
+		panel.statusRow.W -= 2
+	}
 	if panel.statusRow.H > 0 {
 		// Status buttons sit at the right end of the row; the identity text
 		// keeps at least a short branch name, so a narrow panel drops buttons

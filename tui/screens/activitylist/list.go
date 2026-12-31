@@ -727,6 +727,14 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		}
 		s.applyFilter() // rebuild row heights only on a device transition
 	}
+	bleed := 0
+	if s.flush && !s.phone && ctx.DockInset > 0 {
+		bleed = 1 // the fill of a row ends in the margin of the panel
+	}
+	if s.flush && s.list.inset != bleed {
+		s.list.inset, s.list.end = bleed, bleed
+		s.applyFilter()
+	}
 	contentW := s.contentWidth(r)
 	listY := s.listTopRow(r)
 	listH := max(0, r.H-listY)
@@ -734,11 +742,11 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.tight = tight
 		s.applyFilter()
 	}
-	s.list.place(contentW, listH)
+	s.list.place(contentW+2*bleed, listH)
 	listW := s.listWidth(r)
 	if listW != contentW {
 		// A scrollbar beside another section narrows every body.
-		s.list.place(listW, listH)
+		s.list.place(listW+2*bleed, listH)
 	}
 	if s.filter != nil {
 		field := s.headerTitle().FieldRect(listW)
@@ -784,7 +792,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	if s.list != nil {
 		s.list.loading = s.progress.NeedsFrame()
-		s.list.Layout(ctx, ui.Rect{X: 0, Y: listY, W: listW, H: listH})
+		s.list.Layout(ctx, ui.Rect{X: -bleed, Y: listY, W: listW + 2*bleed, H: listH})
 		// Each open body has its own scrollbar beside it.
 		for _, sec := range s.list.sections {
 			if !sec.open || sec.bodyH <= 0 || contentW < 1 || !sec.scrollbar.NeededForViewport(sec.bodyH) {

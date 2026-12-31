@@ -329,3 +329,14 @@ func ModelOptions(models []setting.ModelEntry) []FormOption {
 	}
 	return options
 }
+
+// EffortLabel is a thinking effort as a person reads it.
+func EffortLabel(level string) string {
+	switch level {
+	case "", "default":
+		return "Default"
+	case "xhigh":
+		return "Extra high"
+	}
+	return strings.ToUpper(level[:1]) + level[1:]
+}
