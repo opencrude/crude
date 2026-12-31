@@ -39,7 +39,7 @@ var grammars = map[syntaxdata.LanguageID]grammarSpec{
 	TSX:          {module: typescriptModule, version: typescriptVersion, queries: []string{"javascript", "typescript"}, places: "javascript"},
 	"bash":       {module: "github.com/tree-sitter/tree-sitter-bash", version: "v0.25.1", queries: []string{"bash"}},
 	"c":          {module: "github.com/tree-sitter/tree-sitter-c", version: "v0.24.2", queries: []string{"c"}},
-	"c-sharp":    {module: "github.com/tree-sitter/tree-sitter-c-sharp", version: "v0.25.0", queries: []string{"c-sharp"}},
+	"c-sharp":    {module: "github.com/tree-sitter/tree-sitter-c-sharp", version: "v0.25.2", queries: []string{"c-sharp"}},
 	"cmake":      {module: "github.com/uyha/tree-sitter-cmake", version: "v0.7.7", queries: []string{"cmake"}},
 	"cpp":        {module: "github.com/tree-sitter/tree-sitter-cpp", version: "v0.23.4", queries: []string{"c", "cpp"}},
 	"css":        {module: "github.com/tree-sitter/tree-sitter-css", version: "v0.25.0", queries: []string{"css"}},

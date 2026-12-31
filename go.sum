@@ -367,8 +367,8 @@ github.com/tree-sitter/tree-sitter-bash v0.25.1 h1:ZD3MK4oDB5lAsFztqbdcyYEd24pxD
 github.com/tree-sitter/tree-sitter-bash v0.25.1/go.mod h1:AksQ6zE+sP9hnp7mKTMT7Q+CwpthV7VGQLXvweVXz9U=
 github.com/tree-sitter/tree-sitter-c v0.24.2 h1:nW+M6BnPUa/fBwks8nqf1NiVvu7nltaC+5bR/lTtJCs=
 github.com/tree-sitter/tree-sitter-c v0.24.2/go.mod h1:/SpJlv2BuiCgFA5xvtgukFGi51WxctByPUGDxPl60fc=
-github.com/tree-sitter/tree-sitter-c-sharp v0.25.0 h1:iKQMW5mpyDfuw++fv/YDZRU4NYMZSuzC9JgCpzLJJlI=
-github.com/tree-sitter/tree-sitter-c-sharp v0.25.0/go.mod h1:H7/aFm5vR1A8Yn5VIOfLWPdlKuJsMgZ5eDmaJdv8bY0=
+github.com/tree-sitter/tree-sitter-c-sharp v0.25.2 h1:B5HXiGQE7l4siyMYEQ8aCZzTmNS/PQE0wQWdj80NIas=
+github.com/tree-sitter/tree-sitter-c-sharp v0.25.2/go.mod h1:fEw7s0r18ryRuhyTUrqSJSuK+lBgN8JoIUJgxLUwlqY=
 github.com/tree-sitter/tree-sitter-cpp v0.23.4 h1:LaWZsiqQKvR65yHgKmnaqA+uz6tlDJTJFCyFIeZU/8w=
 github.com/tree-sitter/tree-sitter-cpp v0.23.4/go.mod h1:doqNW64BriC7WBCQ1klf0KmJpdEvfxyXtoEybnBo6v8=
 github.com/tree-sitter/tree-sitter-css v0.25.0 h1:S5NbzhdZ5LE5V474wmdg+7NthmLjIg5v4wbyewMpziw=

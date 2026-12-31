@@ -14,8 +14,48 @@
 (record_declaration (identifier) @type)
 (union_declaration name: (identifier) @type)
 (union_case_list (identifier) @type)
-(namespace_declaration name: (identifier) @module)
-(file_scoped_namespace_declaration name: (identifier) @module)
+
+;; Namespaces
+;
+; `A.B.C` is a `qualified_name` nested in another. Queries can't match a
+; descendant at any depth, so names are covered up to seven parts. Nesting the
+; alternatives in one pattern loads much faster than a pattern for each depth.
+
+(namespace_declaration name: [(identifier) @module (qualified_name
+  [(identifier) @module (qualified_name
+    [(identifier) @module (qualified_name
+      [(identifier) @module (qualified_name
+        [(identifier) @module (qualified_name
+          [(identifier) @module (qualified_name
+            (identifier) @module)])])])])])])
+
+(file_scoped_namespace_declaration name: [(identifier) @module (qualified_name
+  [(identifier) @module (qualified_name
+    [(identifier) @module (qualified_name
+      [(identifier) @module (qualified_name
+        [(identifier) @module (qualified_name
+          [(identifier) @module (qualified_name
+            (identifier) @module)])])])])])])
+
+; The last part of `using X = A.B` may be a type or a namespace, so it is left alone.
+(using_directive !name [
+  (identifier) @module
+  (alias_qualified_name (identifier) @module)
+  (qualified_name name: (identifier) @module)
+])
+(using_directive (qualified_name qualifier: [(identifier) @module (alias_qualified_name (identifier) @module) (qualified_name
+  [(identifier) @module (alias_qualified_name (identifier) @module) (qualified_name
+    [(identifier) @module (alias_qualified_name (identifier) @module) (qualified_name
+      [(identifier) @module (alias_qualified_name (identifier) @module) (qualified_name
+        [(identifier) @module (alias_qualified_name (identifier) @module) (qualified_name
+          [(identifier) @module (alias_qualified_name (identifier) @module)])])])])])]))
+
+; `using static System.Math;` ends in a type
+(using_directive "static" [
+  (identifier) @type
+  (alias_qualified_name name: (identifier) @type)
+  (qualified_name name: (identifier) @type)
+])
 
 ;; Fields and properties
 
@@ -39,8 +79,24 @@
 
 (predefined_type) @type.builtin
 
-;; Enum
-(enum_member_declaration (identifier) @property.definition)
+;; Constants
+;
+; Where they are declared, and in patterns, where a dotted name such as
+; `Color.Red` is nearly always a constant or an enum member. Elsewhere they can't be
+; told apart from other names without knowing what the name refers to.
+
+(enum_member_declaration name: (identifier) @constant)
+
+(field_declaration
+  (modifier "const")
+  (variable_declaration (variable_declarator name: (identifier) @constant)))
+
+(local_declaration_statement
+  (modifier "const")
+  (variable_declaration (variable_declarator name: (identifier) @constant)))
+
+(constant_pattern (member_access_expression name: (identifier) @constant))
+(goto_statement "case" (member_access_expression name: (identifier) @constant))
 
 ;; Literals
 
@@ -54,10 +110,13 @@
   (string_literal)
   (raw_string_literal)
   (verbatim_string_literal)
-  (interpolated_string_expression)
   (interpolation_start)
   (interpolation_quote)
  ] @string
+
+; Only the text of an interpolated string, not the code inside its braces
+(interpolated_string_expression ["\"" (string_content)] @string)
+(interpolation_format_clause) @string
 
 (escape_sequence) @string.escape
 
@@ -78,6 +137,7 @@
   ";"
   "."
   ","
+  "::"
 ] @punctuation.delimiter
 
 [
@@ -122,6 +182,7 @@
   "%="
   ":"
   ".."
+  "->"
 ] @operator
 
 [
@@ -203,6 +264,20 @@
   "with"
   "unsafe"
 ] @keyword
+
+;; Contextual keywords, and keywords that are also a `modifier`. Each is matched only
+;; inside its own construct, like the query keywords below.
+
+(and_pattern "and" @keyword)
+(or_pattern "or" @keyword)
+(negated_pattern "not" @keyword)
+(fixed_statement "fixed" @keyword)
+(scoped_type "scoped" @keyword)
+(ref_type "readonly" @keyword)
+(function_pointer_parameter "readonly" @keyword)
+(calling_convention ["managed" "unmanaged"] @keyword)
+(extension_declaration "extension" @keyword)
+(type_parameter_constraint "unmanaged" @keyword)
 
 ;; Query expressions (LINQ). Each keyword is matched only inside its own clause:
 ;; these words are ordinary identifiers elsewhere (`var from = 1;`), and an
@@ -290,6 +365,9 @@
 
 ;; Method calls
 
-(invocation_expression function: (identifier) @function)
-(invocation_expression (member_access_expression name: (identifier) @function))
-(invocation_expression (member_binding_expression name: (identifier) @function))
+; `Call()` and `Call<T>()`, on their own or after `.` or `?.`
+(invocation_expression function: [(identifier) @function (generic_name (identifier) @function)])
+(invocation_expression (member_access_expression
+  name: [(identifier) @function (generic_name (identifier) @function)]))
+(invocation_expression (member_binding_expression
+  name: [(identifier) @function (generic_name (identifier) @function)]))
