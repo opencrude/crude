@@ -110,21 +110,17 @@ func build(out string) error {
 // path rules of the computer behind the browser (package corepath) in place of
 // path/filepath, and returns its name.
 func corePaths(tmp string) (string, error) {
-	list := exec.Command("go", "list", "-deps", "-f", "{{if and .Module (not .Standard)}}{{$dir := .Dir}}{{range .GoFiles}}{{$dir}}{{\"\\t\"}}{{.}}{{\"\\n\"}}{{end}}{{end}}", clientPackage, shellPackage)
+	list := exec.Command("go", "list", "-deps", "-f", "{{if and .Module .Module.Main}}{{$dir := .Dir}}{{range .GoFiles}}{{$dir}}{{\"\\t\"}}{{.}}{{\"\\n\"}}{{end}}{{end}}", clientPackage, shellPackage)
 	list.Env, list.Stderr = browserEnv(), os.Stderr
 	files, err := list.Output()
 	if err != nil {
 		return "", fmt.Errorf("list the files of the shell: %w", err)
 	}
-	root, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
 	replace := map[string]string{}
 	for line := range strings.Lines(string(files)) {
 		dir, name, ok := strings.Cut(strings.TrimSpace(line), "\t")
-		if rel, err := filepath.Rel(root, dir); !ok || err != nil || !filepath.IsLocal(rel) {
-			continue // a module outside the repository
+		if !ok {
+			continue
 		}
 		source := filepath.Join(dir, name)
 		data, err := os.ReadFile(source)

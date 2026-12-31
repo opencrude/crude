@@ -78,3 +78,25 @@ func TestAgentDetailsCanTargetOffscreenAgent(t *testing.T) {
 		}
 	}
 }
+
+// On a phone a request of another agent is the same card as one above its
+// chat: each choice is as high as a finger needs.
+func TestPhoneRequestSheetIsTheTouchCard(t *testing.T) {
+	app := newPromptFamilyApp(t)
+	wsOf(app).Logger = stubLogger{}
+	questionDockSend(t, app, tea.WindowSizeMsg{Width: 45, Height: 47})
+	useFinger(t, app, true)
+	app.switchToAgentView("beta")
+	app.enqueueAgentQuestions(agentPromptRequest{agentID: "child-a", blockID: "q", kind: agentPromptQuestions,
+		questionsJSON: `[{"question":"Which format?","options":["Summary","Report"]}]`})
+	if state := app.agents.prompt; state == nil || state.inline {
+		t.Fatal("setup: the request did not open in the floating window")
+	}
+	app.presentPhoneSheets()
+	questionDockPaint(app)
+	_, first, ok := presentedTextAt(app, "Summary")
+	_, second, found := presentedTextAt(app, "Report")
+	if !ok || !found || second-first != ui.PhoneTargetRows {
+		t.Fatalf("the choices stand on rows %d and %d", first, second)
+	}
+}
