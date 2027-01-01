@@ -728,6 +728,11 @@ func (s Settings) SessionPart() Session {
 	}
 }
 
+// ThemePresets returns the choices shared by Appearance and semantic control.
+func ThemePresets() []string {
+	return []string{"dark", "light", "high-contrast", "warm", "midnight", "dusk"}
+}
+
 // Theme holds the palette and the frame padding of the shell.
 type Theme struct {
 	Preset    string `json:"preset,omitempty"`

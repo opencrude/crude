@@ -23,7 +23,7 @@ func MidnightTheme() *theme.Theme {
 	return theme.DefaultMidnight()
 }
 
-// ThemeFromPreset resolves a named reference theme (dark/light/high-contrast/warm/midnight).
+// ThemeFromPreset resolves a named reference theme.
 func ThemeFromPreset(name string) *theme.Theme {
 	return theme.FromPreset(name)
 }

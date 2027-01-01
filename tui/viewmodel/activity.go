@@ -710,7 +710,15 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		return m.openRailMenu(account)
 	case agentrail.ActionPlace:
 		id, _ := action.Payload.(string)
-		return m.showWorkspacePage(workspacehub.Tab(id))
+		tab := workspacehub.Tab(id)
+		// Only the rail toggles. A link to a page must always reveal it.
+		if m.workspacePageShown(tab) {
+			m.releasePlacement(termdock.PanelWorkspace)
+			m.syncWorkspacePanels()
+			m.forceFrame()
+			return nil
+		}
+		return m.showWorkspacePage(tab)
 	case agentrail.ActionMore:
 		anchor, _ := m.screenRectOf(ui.NewID(agentrail.ScreenID, "more"))
 		return m.openMenuFor(anchor, m.moreAgentsMenu())

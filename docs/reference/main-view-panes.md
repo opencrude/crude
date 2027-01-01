@@ -1232,7 +1232,11 @@ files keep equal lines on one row, with the join in the empty number gutter.
 The whole-file band uses prepared change ranges, not the combined context
 blocks. The same ranges tell a staging check box which lines to act on.
 The width depends on the file and available text space, never on the changes
-currently in view. A narrow or combined layout follows the same source line.
+currently in view. A shallow change needs only three columns in a read-only
+review. Staging boxes have their own space on either side of the handle.
+The resize rule crosses unchanged space and yields to the change bands.
+Hover or drag to reveal the track. A tall review separates the toolbar from
+source by one row. A narrow or combined layout follows the same source line.
 A change of font or input mode restores the hunk controls when boxes no
 longer fit. A patch excerpt has no continuous source and stays aligned.
 

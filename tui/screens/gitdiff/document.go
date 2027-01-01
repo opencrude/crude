@@ -981,7 +981,14 @@ func (document *Document) splitLineAt(y int) bool {
 
 // splitLinePaints leaves a changed row to the fill that runs through it.
 func (document *Document) splitLinePaints(y int) bool {
-	return !document.flowsSides() && document.splitLineAt(y) && document.rows.At(document.scroll.Offset()+y).lk == lineContext
+	if document.flowsSides() {
+		// Leave the full envelope of each crossing intact. In the clear
+		// stretches the ordinary divider shows where to drag.
+		paths := document.bands.visible
+		i := sort.Search(len(paths), func(i int) bool { return max(paths[i].old1, paths[i].new1) > y })
+		return i == len(paths) || y < min(paths[i].old0, paths[i].new0)
+	}
+	return document.splitLineAt(y) && document.rows.At(document.scroll.Offset()+y).lk == lineContext
 }
 
 // unifiedGutter is the line-number gutter of a unified diff: the old and new
@@ -1014,7 +1021,9 @@ func (document *Document) boxLead() int {
 // Sides that flow apart say with their color what a mark would repeat.
 func (document *Document) splitGutter() int {
 	if document.flowsSides() && document.tokens.Chips() {
-		return document.numberW + 2
+		// The join already pads both numbers on the inside. Keep one
+		// space between the numbers and the source on the outside.
+		return document.numberW + 1
 	}
 	return document.numberW + 4
 }
@@ -1397,6 +1406,9 @@ func (document *Document) paintTitle(buf *surface.CellBuffer, x, y, col, limit i
 	if code := file.Code(); code != "" {
 		buf.WriteString(x+col, y, code, document.tokens.Color(CodeRole(code, file.Change.Area)), fill, cell.AttrBold)
 		col += rendering.VisibleWidth(code) + 1
+		if icon := document.tokens.FileIconWidth(file.Path()); icon > 0 && limit-col > icon+1 {
+			col++
+		}
 	}
 	return document.paintName(buf, x, y, col, limit, file, fill, cell.AttrBold)
 }
@@ -1421,7 +1433,13 @@ func (document *Document) paintName(buf *surface.CellBuffer, x, y, col, limit in
 	if room := limit - col; note != "" {
 		// The state of the file says more than its folder. Letters of a cut
 		// word say nothing.
-		if both := detail + " · " + note; detail != "" && rendering.VisibleWidth(both) <= room {
+		separator := " · "
+		if file.Historical && tokens.NerdFont() {
+			if label := ui.CommitIcon.Prefix(true, note); rendering.VisibleWidth(label) <= room {
+				note, separator = label, "  "
+			}
+		}
+		if both := detail + separator + note; detail != "" && rendering.VisibleWidth(both) <= room {
 			detail = both
 		} else if rendering.VisibleWidth(note) <= room {
 			detail = note

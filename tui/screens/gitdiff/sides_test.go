@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -38,7 +40,7 @@ func screenLines(t *testing.T, document *Document, width, height int) (before, a
 	old := document.sourceRect(sideOld)
 	for y := range document.body.H {
 		before = append(before, read(old.X+old.W+1, y))
-		after = append(after, read(document.newPane.X+1, y))
+		after = append(after, read(document.sourceRect(sideNew).X-document.numberW-1, y))
 	}
 	return before, after
 }
@@ -313,5 +315,43 @@ func BenchmarkCrowdedChangeIndicators(b *testing.B) {
 				doc.Layout(ctx, wide)
 			}
 		})
+	}
+}
+
+func TestCompactReviewDividerPreservesTextAndDrag(t *testing.T) {
+	const w, h = 106, 28
+	before := lines(180, map[int]string{1: strings.Repeat("a", 46), 15: "original"})
+	doc := wholeDocument(before, strings.Replace(before, "original", "after\nmore", 1))
+	doc.SetReadOnly(true)
+	th := theme.DefaultDark()
+	th.Tree.Config.UseNerdFont = new(true)
+	host := ui.NewHost(th, doc)
+	host.Resize(w, h)
+	buf := surface.NewCellBuffer(w, h)
+	host.Paint(buf)
+	doc.scroll.ScrollTo(0)
+	host.Paint(buf)
+	line := doc.divider.Bounds().X
+	if buf.Get(line, 2).Char != '│' || host.HitTest(line, 2) != doc.divider.ID() {
+		t.Errorf("missing resize rule at %d: %+v", line, buf.Get(line, 2))
+	}
+	if body := doc.sourceRect(sideOld); body.W < 46 || buf.Get(body.X+45, 0).Char != 'a' {
+		t.Errorf("padding clipped a 46-column line at %d columns", body.W)
+	}
+	if buf.Get(line, 14).Char == '│' {
+		t.Error("idle rule cut through a change")
+	}
+	host.Handle(tea.MouseMotionMsg{X: line, Y: 14})
+	host.Paint(buf)
+	if c := buf.Get(line, 14); c.Char != '│' || c.FG != doc.tokens.Color(ui.ColorAccent) {
+		t.Errorf("invisible drag target over the band: %+v", c)
+	}
+	host.Handle(tea.MouseClickMsg{X: line, Y: 14, Button: tea.MouseLeft})
+	host.Handle(tea.MouseMotionMsg{X: line - 5, Y: 16, Button: tea.MouseLeft})
+	host.Handle(tea.MouseReleaseMsg{X: line - 5, Y: 16, Button: tea.MouseLeft})
+	host.Layout()
+	host.Paint(buf)
+	if x := doc.divider.Bounds().X; x != line-5 || host.HitTest(x, 2) != doc.divider.ID() || buf.Get(x, 2).Char != '│' {
+		t.Fatalf("resize cue and hit target did not follow drag: handle %d, target %d", x, line-5)
 	}
 }

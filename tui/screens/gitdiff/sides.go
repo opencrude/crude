@@ -15,9 +15,10 @@ import (
 // anchor, a third down the view. While the lines of one side only pass the
 // anchor, the other side waits.
 
-// joinWidth is the band between two sides that flow apart. The divider is its
-// middle column.
+// A narrow change needs a central handle and one column on either side.
+// A steep change uses the usual seven columns, or spare space up to 17.
 const (
+	minJoinWidth = 3
 	joinWidth    = 7
 	maxJoinWidth = 17
 	maxEdgeWidth = 23
@@ -43,7 +44,11 @@ func (document *Document) partSides() {
 	// never from the visible edits: scrolling must not move either column.
 	const sourceReserve = 37
 	room := min(document.oldPane.W, document.newPane.W) - document.splitGutter() - splitTextLead - max(sourceReserve, document.maxWidth)
-	half := max(joinWidth/2, min(maxJoinWidth/2, document.files[0].drift/2, room))
+	drift := document.files[0].drift
+	half := max(minJoinWidth/2, min(joinWidth/2, (drift+1)/2), min(maxJoinWidth/2, drift/2, room))
+	if document.checks() {
+		half = max(half, ui.CheckboxWidth(document.tokens))
+	}
 	document.oldPane.W = max(0, document.oldPane.W-half)
 	document.newPane.X += half
 	document.newPane.W = max(0, document.newPane.W-half)

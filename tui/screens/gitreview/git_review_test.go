@@ -291,3 +291,30 @@ func TestReviewKeyboardRefreshRetainsExactScreenOwner(t *testing.T) {
 		t.Fatalf("refresh lost owner: %+v", result.Action)
 	}
 }
+
+func TestCommitFileLabelAndToolbarStaySeparate(t *testing.T) {
+	for _, icons := range []bool{false, true} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont = new(icons)
+		screen := New(th)
+		files := gitdiff.PrepareComparisons([]gitrepo.Comparison{{Path: "tui/screens/gitdiff/rows.go", Before: []byte("old\n"), After: []byte("new\nmore\n"), BeforePresent: true, AfterPresent: true, Historical: true}})
+		commit := gitrepo.CommitSummary{Hash: "12345678", ShortHash: "12345678"}
+		files[0].ExtractFrom = commit
+		screen.ShowCommitFile(commit, files)
+		_, text := render(t, screen, 108, 32)
+		title := strings.Split(text, "\n")[0]
+		if !strings.Contains(title, "rows.go") || !strings.Contains(title, "+2 −1") || !strings.Contains(title, "12345678") || strings.Contains(title, ui.CommitIcon.Nerd) != icons {
+			t.Fatalf("icons=%t: %q", icons, title)
+		}
+		if icons && !strings.Contains(title, "M  \ue627") {
+			t.Fatal(title)
+		}
+		if screen.document.Bounds().Y != 2 {
+			t.Errorf("toolbar touches code at desktop height: %q", title)
+		}
+		render(t, screen, 108, 12)
+		if screen.document.Bounds().Y != 1 {
+			t.Error("short view lost a code row")
+		}
+	}
+}

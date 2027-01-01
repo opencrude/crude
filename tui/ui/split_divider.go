@@ -123,7 +123,8 @@ func (d *SplitDivider) Nudge(delta int) EventResult {
 func (d *SplitDivider) SetVisibleAt(visible func(offset int) bool) { d.visibleAt = visible }
 
 // SetPaintedAt leaves the offsets that it refuses to what lies below. They stay
-// part of the handle: a fill that crosses a split must not end the drag.
+// part of the handle. Hover and drag reveal the full resize track without
+// intercepting controls excluded by SetVisibleAt.
 func (d *SplitDivider) SetPaintedAt(painted func(offset int) bool) { d.paintedAt = painted }
 
 // PointerHitAt restricts input to the painted parts of a resizable divider.
@@ -180,8 +181,9 @@ func (d *SplitDivider) Paint(buf *surface.CellBuffer, originX, originY int, ctx 
 	if d.fill {
 		start, end = 0, main
 	}
+	reveal := d.resizable() && (ctx.Hovered || d.model.Dragging())
 	for offset := 0; offset < cross; offset++ {
-		if d.visibleAt != nil && !d.visibleAt(offset) || d.paintedAt != nil && !d.paintedAt(offset) {
+		if d.visibleAt != nil && !d.visibleAt(offset) || !reveal && d.paintedAt != nil && !d.paintedAt(offset) {
 			continue
 		}
 		for i := start; i < end; i++ {

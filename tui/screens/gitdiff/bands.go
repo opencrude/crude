@@ -62,7 +62,7 @@ const bandPixelBudget = 640000
 
 func (s BandStrip) supported() bool {
 	g := s.Graphics
-	return g.CanDrawCurves() && s.Rows > 0 && s.Rows <= 255 && s.Cols >= joinWidth && s.Cols <= maxJoinWidth &&
+	return g.CanDrawCurves() && s.Rows > 0 && s.Rows <= 255 && s.Cols >= minJoinWidth && s.Cols <= maxJoinWidth &&
 		s.Cols*g.CellWidth*s.Rows*g.CellHeight <= bandPixelBudget &&
 		(g.Protocol != tea.ImageSixel || tea.SixelSizeSupported(s.Cols, s.Rows, g.CellWidth, g.CellHeight))
 }

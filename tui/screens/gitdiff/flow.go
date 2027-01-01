@@ -55,6 +55,9 @@ func (document *Document) paintSide(buf *surface.CellBuffer, x, y, index, which 
 	body := document.sourceRect(which)
 	marked := document.splitGutter() > document.numberW+2
 	markX, numberX := left+document.numberW+2, left+1
+	if !marked {
+		numberX = x + body.X - document.numberW - 1
+	}
 	lines, source, spans := file.after, file.afterSource, file.spans(false)
 	if which == sideOld {
 		markX, numberX = x+body.X+body.W+1, x+body.X+body.W+1

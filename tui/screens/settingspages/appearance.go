@@ -35,7 +35,7 @@ func themeField(current string) *ui.FieldState {
 		name := strings.ReplaceAll(id, "-", " ")
 		options[i] = ui.FormOption{ID: id, Label: strings.ToUpper(name[:1]) + name[1:]}
 	}
-	field := ui.SelectFieldState("preset", "Theme", current, options, "The colors of the whole window.")
+	field := ui.SelectFieldState("preset", "Theme", current, options, "Choose Dusk for softer text or High contrast for stronger text.")
 	field.Preview = true
 	return field
 }

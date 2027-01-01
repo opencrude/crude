@@ -15,6 +15,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/rendering"
 	"crude/tui/screens/agentrail"
+	"crude/tui/screens/termdock"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/accounting"
@@ -432,5 +433,62 @@ func TestRailOpensActivityPages(t *testing.T) {
 	}
 	if !app.workspacePageShown(workspacehub.TabNotices) {
 		t.Fatal("the click did not open Notices")
+	}
+}
+
+func TestRailTogglesOnlyItsVisiblePage(t *testing.T) {
+	for _, placement := range []string{"dock", "tab", "window"} {
+		t.Run(placement, func(t *testing.T) {
+			app := railApp(t)
+			app.Update(tea.WindowSizeMsg{Width: 150, Height: 42})
+			app.forceFrame()
+			app.View()
+			press := func(tab workspacehub.Tab) {
+				t.Helper()
+				r, ok := app.screenRectOf(ui.NewID(agentrail.ScreenID, string(tab)))
+				if !ok || r.Empty() {
+					t.Fatalf("missing %s", tab)
+				}
+				x, y := r.X+r.W/2, r.Y+r.H/2
+				for _, msg := range []tea.Msg{tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}, tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft}} {
+					_, cmd := app.Update(msg)
+					runAppCommand(t, app, cmd)
+				}
+				app.View()
+			}
+			for _, tab := range []workspacehub.Tab{workspacehub.TabTools, workspacehub.TabJobs, workspacehub.TabNotices} {
+				press(tab)
+				if !app.workspacePageShown(tab) {
+					t.Fatalf("first press did not open %s", tab)
+				}
+				if placement == "tab" {
+					app.openPanelAsTab(termdock.PanelWorkspace)
+				} else if placement == "window" {
+					app.openPanelAsWindow(termdock.PanelWorkspace)
+				}
+				app.View()
+				other := workspacehub.TabJobs
+				if tab == other {
+					other = workspacehub.TabNotices
+				}
+				press(other)
+				if !app.workspacePageShown(other) {
+					t.Fatalf("switch from %s to %s closed the panel", tab, other)
+				}
+				press(tab)
+				if !app.workspacePageShown(tab) {
+					t.Fatalf("switch back to %s failed", tab)
+				}
+				press(tab)
+				if app.workspaceHubShown() || app.panelTab(termdock.PanelWorkspace) != nil {
+					t.Fatalf("second press left %s open", tab)
+				}
+				r, _ := app.screenRectOf(ui.NewID(agentrail.ScreenID, string(tab)))
+				rail, _ := app.screenRectOf(agentrail.ScreenID)
+				if place, ok := app.activity.rail.PlaceAt(r.Y - rail.Y); !ok || place.Open {
+					t.Fatalf("closed %s still marked active", tab)
+				}
+			}
+		})
 	}
 }

@@ -1,27 +1,22 @@
 package theme
 
-import "strings"
+import (
+	"strings"
+
+	"crude/types/setting"
+)
 
 // AllPresetNames is the canonical ordered list of reference theme profiles.
 // Settings, FromPreset aliases, and gallery tests must stay aligned with this.
-var AllPresetNames = []string{
-	"dark",
-	"light",
-	"high-contrast",
-	"warm",
-	"midnight",
-}
+var AllPresetNames = setting.ThemePresets()
 
-// AllPresets returns a fresh slice of every reference theme built through
-// the shared newTheme factory.
+// AllPresets returns a fresh slice of all reference palettes in Settings order.
 func AllPresets() []*Theme {
-	return []*Theme{
-		DefaultDark(),
-		DefaultLight(),
-		DefaultHighContrast(),
-		DefaultWarm(),
-		DefaultMidnight(),
+	presets := make([]*Theme, len(AllPresetNames))
+	for i, name := range AllPresetNames {
+		presets[i] = FromPreset(name)
 	}
+	return presets
 }
 
 // FromPreset returns the reference theme for a named preset.
@@ -34,6 +29,8 @@ func FromPreset(name string) *Theme {
 		return DefaultHighContrast()
 	case "warm", "sepia", "ember":
 		return DefaultWarm()
+	case "dusk":
+		return DefaultDusk()
 	case "midnight", "deep", "nord":
 		return DefaultMidnight()
 	default:

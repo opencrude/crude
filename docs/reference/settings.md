@@ -321,6 +321,14 @@ bottom-anchored actions; narrow screens stack actions below results. The retaine
 Settings frame never resizes or moves because an editor opened. Back/Esc handles
 navigation and exact discard decisions; × and Close close the whole window.
 
+### Window colors
+
+**Appearance → Theme** previews the whole window. **Dusk** uses softer gray
+text and subdued syntax on charcoal. **High contrast** keeps white text on
+an almost black page. **Dark** is the default. The preset list is shared
+with semantic settings control. Choose **Theme** for syntax colors to use
+the window palette for code as well.
+
 ### Editor presentation
 
 The Editor page's Tab size, Word wrap, Wrap at column, Line direction, Line

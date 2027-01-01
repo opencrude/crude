@@ -21,15 +21,15 @@ type Tool struct {
 func (screen *Screen) Tools() []Tool {
 	tools := []Tool{
 		{Label: "Find", Icon: ui.ActionIcon{Nerd: "\uf002"}, Action: ui.ActionOpenFind},
-		{Label: "Refresh", Icon: ui.ActionIcon{Nerd: "\uf021"}, Action: ActionRefresh},
+		{Label: "Refresh", Icon: ui.RefreshIcon, Action: ActionRefresh},
 	}
 	if screen.scope != "" && screen.source == SourceChanges {
-		tools = append(tools, Tool{Label: "All changes", Icon: ui.ActionIcon{Nerd: "\uf0ca"}, Action: ActionOpenAll})
+		tools = append(tools, Tool{Label: "All changes", Icon: allIcon, Action: ActionOpenAll})
 	}
 	if files, _, _ := screen.document.Stats(); files > 1 {
 		tools = append(tools,
-			Tool{Label: "Collapse all files", Icon: ui.ActionIcon{Nerd: "\uf066"}, Action: actionCollapseAll},
-			Tool{Label: "Expand all files", Icon: ui.ActionIcon{Nerd: "\uf065"}, Action: actionExpandAll})
+			Tool{Label: "Collapse all files", Icon: ui.FoldIcon, Action: actionCollapseAll},
+			Tool{Label: "Expand all files", Icon: ui.UnfoldIcon, Action: actionExpandAll})
 	}
 	return tools
 }

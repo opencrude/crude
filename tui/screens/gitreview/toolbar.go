@@ -21,14 +21,14 @@ const (
 var (
 	previousIcon = ui.ActionIcon{Text: "↑", Nerd: "\uf062"}
 	nextIcon     = ui.ActionIcon{Text: "↓", Nerd: "\uf063"}
-	unifiedIcon  = ui.ActionIcon{Text: "Unified", Nerd: "\uf036"}
+	unifiedIcon  = ui.ActionIcon{Text: "Unified", Nerd: "\ueae1"}
 	changesIcon  = ui.ActionIcon{Text: "Changes only", Nerd: ui.FoldIcon.Nerd}
 	wholeIcon    = ui.ActionIcon{Text: "Whole file", Nerd: ui.UnfoldIcon.Nerd}
 	allIcon      = ui.ActionIcon{Text: "All changes", Nerd: "\U000f0645"}
 
 	fileIcons = map[gitdiff.Op]ui.ActionIcon{
 		gitdiff.OpExtract: ui.CutIcon, gitdiff.OpStage: ui.StageIcon, gitdiff.OpUnstage: ui.UnstageIcon,
-		gitdiff.OpDiscard: {Nerd: "\uf0e2"}, gitdiff.OpOpen: ui.OpenFileIcon,
+		gitdiff.OpDiscard: ui.DiscardIcon, gitdiff.OpOpen: ui.OpenFileIcon,
 	}
 )
 
@@ -139,12 +139,12 @@ func (screen *Screen) commands() []command {
 	bar.view.SetGlyph(icon.ForFont(nerd))
 	bar.view.SetName(name)
 	bar.refresh.SetGlyph(ui.RefreshIcon.ForFont(nerd))
-	out = append(out, command{bar.view, 5, true})
+	out = append(out, command{bar.view, 5, false})
 	if screen.scope != "" && screen.source == SourceChanges {
 		bar.all.SetGlyph(allIcon.ForFont(nerd))
 		out = append(out, command{bar.all, 8, false})
 	}
-	return append(out, command{bar.refresh, 7, false})
+	return append(out, command{bar.refresh, 7, true})
 }
 
 // layoutToolbar places the commands at the end of the row and returns the

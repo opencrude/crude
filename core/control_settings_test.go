@@ -476,3 +476,12 @@ func TestErrandControlReadsResolvedHumanOnlyChoices(t *testing.T) {
 		}
 	}
 }
+
+func TestControlSettingsThemeChoices(t *testing.T) {
+	for _, name := range setting.ThemePresets() {
+		app := setting.App{Theme: setting.Theme{Preset: name}}
+		if err := controlValidateField(app, "theme.preset"); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}

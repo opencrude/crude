@@ -361,3 +361,19 @@ func TestSelectionStandsOutFromWindowsInEveryPreset(t *testing.T) {
 		}
 	}
 }
+
+// Dusk reduces the brightest sustained ink while preserving the contrast
+// floors for every preset. High contrast stays available at the other end.
+func TestDuskSoftensBodySyntaxAndSelection(t *testing.T) {
+	c := FromPreset("dusk").Colors
+	dark := DefaultDark().Colors
+	if ratio := contrastRatio(c.Fg, c.Bg); ratio < 7 || ratio >= contrastRatio(dark.Fg, dark.Bg) {
+		t.Fatalf("Dusk body contrast %.2f", ratio)
+	}
+	for _, ink := range []color.Color{c.Fg, c.Muted, c.TextSelectionFg, c.Code.Function, c.Code.Type, c.Code.Keyword, c.Code.Comment, c.Code.String, c.Code.Number, c.Code.Operator, c.Code.Property, c.Accent, c.Accent2, c.Diff.Add, c.Diff.Delete} {
+		if relativeLuminance(ink) >= relativeLuminance(dark.Fg) {
+			t.Fatalf("ink %v reaches Dark body brightness", ink)
+		}
+	}
+	t.Logf("body contrast: Dusk %.2f Dark %.2f, Dusk selected text %.2f", contrastRatio(c.Fg, c.Bg), contrastRatio(dark.Fg, dark.Bg), contrastRatio(c.TextSelectionFg, c.TextSelection))
+}

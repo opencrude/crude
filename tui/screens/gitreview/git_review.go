@@ -333,6 +333,11 @@ func (screen *Screen) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	screen.titleEnd = screen.layoutToolbar(ctx, pad, bounds.W-max(pad, ui.ScrollbarWidth+1))
 	screen.statusY = bounds.H
 	top := min(1, bounds.H)
+	// On a tall comparison give the toolbar and the first line of source
+	// separate baselines. Short docked reviews keep every code row.
+	if screen.titled() && bounds.H >= 24 {
+		top++
+	}
 	if screen.source == SourceCommit {
 		if text, _ := screen.status(); text == "" {
 			screen.titleX = screen.message.layoutToggle(ctx, screen.tokens, pad, 0, screen.titleEnd-pad)
