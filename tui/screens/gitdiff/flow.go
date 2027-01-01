@@ -2,6 +2,7 @@ package gitdiff
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"crude/tui/cell"
@@ -205,22 +206,20 @@ func (document *Document) paintChangeBox(buf *surface.CellBuffer, x, y, index in
 func (document *Document) changeIntent(index int) *ui.Action {
 	first := document.rows.At(index)
 	file := &document.files[first.file]
-	block := file.blocks[first.block]
-	old, next := block.oldStart, block.newStart
-	for i := index - 1; i >= 0; i-- {
-		r := document.rows.At(i)
-		if r.kind != rowLine || r.file != first.file || r.block != first.block || r.inGap {
-			break
+	// The first row can have only one side, even for a replacement. Match
+	// its exact starting line; never infer a staging range from screen rows.
+	i := sort.Search(len(file.changes), func(i int) bool {
+		if first.old > 0 {
+			return file.changes[i].OldStart >= first.old-1
 		}
-		old, next = max(old, r.old), max(next, r.new)
+		return file.changes[i].NewStart >= first.new-1
+	})
+	if i == len(file.changes) {
+		return nil
 	}
-	change := gitrepo.HunkRange{OldStart: old, OldEnd: old, NewStart: next, NewEnd: next}
-	for i := index; i < document.rows.Len(); i++ {
-		r := document.rows.At(i)
-		if r.kind != rowLine || r.lk == lineContext || r.file != first.file || r.block != first.block {
-			break
-		}
-		change.OldEnd, change.NewEnd = max(change.OldEnd, r.old), max(change.NewEnd, r.new)
+	change := file.changes[i]
+	if first.old > 0 && first.old != change.OldStart+1 || first.new > 0 && first.new != change.NewStart+1 {
+		return nil
 	}
 	op := OpStageHunk
 	if file.Change.Area == gitrepo.AreaStaged {

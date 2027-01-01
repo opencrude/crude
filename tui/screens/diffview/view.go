@@ -183,13 +183,8 @@ func (s *Screen) top() int {
 }
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	previous := s.presented
-	oldRows := s.rows()
 	oldOffset, _ := s.sourceRow(s.scroll.Offset())
 	resultWasVisible := s.showResult()
-	anchor := Row{}
-	if oldOffset < len(oldRows) {
-		anchor = oldRows[oldOffset]
-	}
 	s.SetBounds(r)
 	s.presented = Unified
 	if s.preferred == SideBySide && r.W >= 60 {
@@ -204,12 +199,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.scroll.SetViewport(max(0, r.H-2))
 	s.syncScroll()
 	if previous != s.presented {
-		for index, row := range s.rows() {
-			if anchor.AfterLine > 0 && row.AfterLine == anchor.AfterLine || anchor.AfterLine == 0 && anchor.BeforeLine > 0 && row.BeforeLine == anchor.BeforeLine {
-				s.scroll.ScrollTo(s.displayRow(index))
-				break
-			}
-		}
+		s.scroll.ScrollTo(s.displayRow(s.prepared.otherRow(oldOffset, previous)))
 	}
 	if previous == s.presented && resultWasVisible != s.showResult() {
 		s.scroll.ScrollTo(s.displayRow(oldOffset))

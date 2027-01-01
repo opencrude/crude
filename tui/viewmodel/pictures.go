@@ -20,6 +20,7 @@ import (
 	"crude/tui/imagepreview"
 	"crude/tui/recolor"
 	"crude/tui/rendering"
+	"crude/tui/screens/gitdiff"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/markdownlive"
 	"crude/tui/screens/markdownview"
@@ -52,6 +53,7 @@ type picturesReadyMsg struct {
 	posted     *atomic.Bool
 	generation uint64
 	graph      bool
+	bands      bool
 	corners    bool
 	emptyPane  bool
 }
@@ -74,6 +76,7 @@ type pictureState struct {
 	previews     map[pictureFolder]*documentPictures
 	live         map[pictureFolder]*livePictures
 	graphReady   func()
+	bandsReady   func()
 	graphKeys    map[gitpanel.GraphRow]string
 	cornersReady func()
 	cornerKeys   map[cornerImage]string
@@ -202,6 +205,7 @@ func (m *App) refreshPictures() {
 		m.git.panel.SetGraphPictures(graphs)
 	}
 	p.graphReady = notice(picturesReadyMsg{graph: true})
+	p.bandsReady = notice(picturesReadyMsg{bands: true})
 	p.cornersReady = notice(picturesReadyMsg{corners: true})
 	source := m.newLivePictures(m.pictureOptions(chatPictureRows), m.pictureFiles("", false))
 	p.chat = &chatPictures{markdown: markdownlive.NewReadPictures(source, look.headings, look.sized, notice(picturesReadyMsg{}))}
@@ -236,6 +240,26 @@ func (m *App) applyPicturesReady(msg picturesReadyMsg) {
 		if layout := m.panes.layout; layout != nil {
 			for _, g := range layout.groups {
 				m.rootHost.MarkComponentPaint(g.empty.ID())
+			}
+		}
+		return
+	}
+	if msg.bands {
+		if m.panes.layout == nil {
+			return
+		}
+		for group := range m.panes.layout.groups {
+			tab := m.Win.GroupActiveTab(group)
+			if tab == nil {
+				continue
+			}
+			view := m.git.reviews[tab.ID]
+			if view == nil {
+				continue
+			}
+			id := view.screen.DocumentID()
+			if host := m.hostOf(id); host != nil {
+				host.MarkComponentPaint(id)
 			}
 		}
 		return
@@ -319,6 +343,49 @@ func (m *App) artPicture(key *string, name string, svg []byte, rows int) *ui.Pic
 	p.cache.Start(*key, func(ctx context.Context) (cachedPicture, error) {
 		return fitPicture(ctx, svg, options)
 	}, p.emptyReady)
+	return nil
+}
+
+// BandPicture prepares a viewport strip through the same bounded
+// workers and workspace cache as history graphs and document illustrations.
+func (p *pictureState) BandPicture(strip gitdiff.BandStrip, prefetch bool) *ui.Picture {
+	if p.cache == nil {
+		return nil
+	}
+	if entry, ok, _ := p.cache.Lookup(strip.Key()); ok {
+		return entry.Picture
+	}
+	notify := p.bandsReady
+	if prefetch {
+		notify = nil
+	}
+	p.cache.Start(strip.Key(), func(ctx context.Context) (cachedPicture, error) {
+		canvas, err := strip.Draw(ctx)
+		if err != nil {
+			return cachedPicture{}, err
+		}
+		// Supply a ready-to-draw tile. Publishing a new, unquantized
+		// image first would blank the gutter for a frame on Sixel.
+		var resource *tea.TerminalImage
+		var encoded int
+		if strip.Graphics.Protocol == tea.ImageSixel {
+			resource, err = tea.NewSixelTile(ctx, canvas)
+			if err != nil {
+				return cachedPicture{}, err
+			}
+			encoded = canvas.Rect.Dx()*canvas.Rect.Dy() + 4*256
+		} else {
+			resource, encoded = imagepreview.TerminalResource(canvas, strip.Graphics.Protocol)
+		}
+		return cachedPicture{Picture: ui.NewPicture(strip.Cols, strip.Rows, canvas, resource), bytes: int64(cap(canvas.Pix) + encoded + strip.Cols*strip.Rows*64)}, nil
+	}, notify)
+	// A speculative draw can finish between Lookup and Start, before it
+	// acquires a visible consumer to wake.
+	if !prefetch {
+		if entry, ok, _ := p.cache.Lookup(strip.Key()); ok {
+			return entry.Picture
+		}
+	}
 	return nil
 }
 

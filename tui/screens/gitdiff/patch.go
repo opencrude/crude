@@ -95,7 +95,7 @@ func (e *excerpt) hunk(oldStart, newStart int) {
 
 func (e *excerpt) add(kind lineKind, text string) {
 	b := &e.blocks[len(e.blocks)-1]
-	next := line{kind: kind}
+	next := line{kind: kind, old: b.oldEnd, new: b.newEnd}
 	if kind != lineAdded {
 		e.before = append(e.before, text)
 		next.old, b.oldEnd = len(e.before), len(e.before)

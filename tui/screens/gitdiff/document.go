@@ -142,7 +142,7 @@ type Document struct {
 	expanded     map[string]bool
 	whole        bool // a lone file shows its unchanged lines too (SetWhole)
 	atChange     bool // the next layout starts a whole file at its first change
-	joins        []join
+	flowingRows  bool // rows built without separate hunk controls
 	empty        string
 	numberW      int
 	touch        bool // laid out for a finger (Layout)
@@ -159,6 +159,7 @@ type Document struct {
 	selection     selection
 	search        diffview.SearchProjection
 	geometryState string
+	bands         bandPaint
 }
 
 // New creates an empty document.
@@ -319,6 +320,11 @@ func (document *Document) openWidth() int {
 		file := &document.files[index]
 		if file.Note != "" || document.fileCollapsed(index) || max(file.beforeSource.Width(), file.afterSource.Width()) <= width {
 			continue
+		}
+		// The prepared geometry already knows the widest column. Only folded
+		// views have to exclude hidden lines from the horizontal scroll range.
+		if document.showsWhole() {
+			return max(file.beforeSource.Width(), file.afterSource.Width())
 		}
 		widen := func(source diffview.SourceLines, from, to int) {
 			for number := from + 1; number <= to; number++ {
@@ -687,6 +693,7 @@ func (document *Document) gapKey(file, gap int) string {
 // rebuild derives the flat row index from files, fold state and presentation.
 func (document *Document) rebuild() {
 	document.wrapW = document.wrapWidth()
+	document.flowingRows = document.flowing()
 	document.rows.reset()
 	document.headerRows, document.hunkRows = document.headerRows[:0], document.hunkRows[:0]
 	document.maxWidth = document.openWidth()
@@ -731,10 +738,6 @@ func (document *Document) rebuild() {
 		if len(file.blocks) > 0 {
 			document.appendGap(fileIndex, len(file.blocks), oldCursor, newCursor, len(file.before))
 		}
-	}
-	document.joins = document.joins[:0]
-	if document.flowsSides() {
-		document.joins = appendJoins(document.joins, &document.files[0])
 	}
 	document.scroll.SetContent(document.rows.Len())
 	document.scroll.Clamp()
@@ -858,8 +861,8 @@ func (document *Document) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	if presented != document.presented || ctx.Phone() != document.phone {
 		document.presented, document.phone = presented, ctx.Phone()
 		document.rebuildInPlace()
-	} else if document.wrapW != document.wrapWidth() {
-		document.rebuildInPlace() // the screen turned
+	} else if document.wrapW != document.wrapWidth() || document.flowingRows != document.flowing() {
+		document.rebuildInPlace() // wrapping or the available change controls changed
 	}
 	top := 0
 	folds := ui.Rect{}
@@ -941,18 +944,7 @@ func (document *Document) rebuildInPlace() {
 	if top.file >= len(document.headerRows) {
 		return
 	}
-	target := document.headerRows[top.file]
-	for index := target; index < document.rows.Len(); index++ {
-		r := document.rows.At(index)
-		if r.file != top.file {
-			break
-		}
-		if r.kind == top.kind && r.block == top.block && r.old == top.old && r.new == top.new && r.sub == 0 {
-			target = index
-			break
-		}
-	}
-	document.scroll.ScrollTo(target)
+	document.scroll.ScrollTo(document.rows.locate(top, document.headerRows[top.file]))
 }
 
 // sourceRect is the painted and hit-tested text area, excluding line numbers.
@@ -1058,6 +1050,10 @@ func (document *Document) rowAt(localY int) (index int, sticky bool) {
 	return index, false
 }
 
+func (file *File) canExtract() bool {
+	return file.Historical && file.ExtractFrom.Hash != "" && !file.Comparison.IsGitlink() && file.Comparison.OriginalPath == "" && len(file.changes) > 0
+}
+
 func (document *Document) actionsFor(fileIndex int) []headerAction {
 	file := &document.files[fileIndex]
 	if document.reviewOnly {
@@ -1082,7 +1078,7 @@ func (document *Document) actionsFor(fileIndex int) []headerAction {
 			}
 		}
 	}
-	if file.ExtractFrom.Hash != "" && len(file.changes) > 0 {
+	if file.canExtract() {
 		add(OpExtract, "Take out a change…")
 	}
 	if !file.Comparison.Deleted && !file.Comparison.IsGitlink() {
@@ -1227,6 +1223,7 @@ func ChangedLines(added, removed int) (plus, minus string) {
 
 func (document *Document) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.PaintContext) {
 	bounds := document.Bounds()
+	document.bands.placement = tea.ImagePlacement{}
 	tokens := document.tokens
 	bg := tokens.Color(document.surface)
 	ui.FillRect(buf, originX, originY, bounds, cell.BlankCell(bg))
@@ -1247,7 +1244,7 @@ func (document *Document) Paint(buf *surface.CellBuffer, originX, originY int, c
 	sticky := document.stickyFile()
 	y += document.body.Y
 	if document.flowsSides() {
-		document.paintSides(buf, x, y)
+		document.paintSides(buf, x, y, ctx.Images)
 		return
 	}
 	for local := 0; local < document.body.H; local++ {
@@ -1697,7 +1694,7 @@ func (document *Document) intent(op Op, fileIndex, line int) *ui.Action {
 		return nil
 	}
 	if op == OpExtract {
-		if !file.Historical || file.ExtractFrom.Hash == "" || len(file.changes) == 0 {
+		if !file.canExtract() {
 			return nil
 		}
 		return &ui.Action{ID: ActionFile, Payload: FileIntent{Op: op, Key: file.Key, Change: file.Change, Comparison: file.Comparison, Historical: true, Commit: file.ExtractFrom, Changes: file.changes}}

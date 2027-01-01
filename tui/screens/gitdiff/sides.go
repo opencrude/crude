@@ -6,6 +6,7 @@ import (
 	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/ui"
+	"crude/workspace/gitrepo"
 )
 
 // A whole file in a split comparison has no holes: each side runs on with its own
@@ -16,32 +17,11 @@ import (
 
 // joinWidth is the band between two sides that flow apart. The divider is its
 // middle column.
-const joinWidth = 7
-
-// join is one change: its lines on each side, from 0, without the end.
-type join struct{ old0, old1, new0, new1 int }
-
-func appendJoins(joins []join, file *File) []join {
-	for i := range file.blocks {
-		b := &file.blocks[i]
-		for at := 0; at < len(b.pairs); {
-			if !b.pairs[at].changed {
-				at++
-				continue
-			}
-			j := join{old0: b.pairs[at].oldAt, new0: b.pairs[at].newAt}
-			for at < len(b.pairs) && b.pairs[at].changed {
-				at++
-			}
-			j.old1, j.new1 = b.oldEnd, b.newEnd
-			if at < len(b.pairs) {
-				j.old1, j.new1 = b.pairs[at].oldAt, b.pairs[at].newAt
-			}
-			joins = append(joins, j)
-		}
-	}
-	return joins
-}
+const (
+	joinWidth    = 7
+	maxJoinWidth = 17
+	maxEdgeWidth = 23
+)
 
 // flowsSides reports a whole file whose sides run apart.
 func (document *Document) flowsSides() bool {
@@ -50,7 +30,7 @@ func (document *Document) flowsSides() bool {
 	}
 	file := &document.files[0]
 	// A part of a file, as a patch has it, does not know the lines between.
-	return file.Note == "" && len(file.blocks) > 0 && file.blocks[0].oldBase+file.blocks[0].newBase == 0
+	return file.Note == "" && len(file.changes) > 0
 }
 
 // partSides makes the room of the band between the two panes.
@@ -58,7 +38,12 @@ func (document *Document) partSides() {
 	if !document.flowsSides() {
 		return
 	}
-	const half = joinWidth / 2
+	// Spread a steep fan into spare columns. Reserve the source first,
+	// including a readable measure for short lines. Compute this per file,
+	// never from the visible edits: scrolling must not move either column.
+	const sourceReserve = 37
+	room := min(document.oldPane.W, document.newPane.W) - document.splitGutter() - splitTextLead - max(sourceReserve, document.maxWidth)
+	half := max(joinWidth/2, min(maxJoinWidth/2, document.files[0].drift/2, room))
 	document.oldPane.W = max(0, document.oldPane.W-half)
 	document.newPane.X += half
 	document.newPane.W = max(0, document.newPane.W-half)
@@ -82,13 +67,18 @@ func (document *Document) sideLines(side int) int {
 
 // sideTop is the line of a side on the first row of the view.
 func (document *Document) sideTop(side int) int {
-	anchor := document.anchorRow()
-	before, after := document.rows.above(document.scroll.Offset() + anchor)
-	line := after
+	tops := document.sideTops(document.scroll.Offset())
 	if side == sideOld {
-		line = before
+		return tops[0]
 	}
-	return max(0, min(line-anchor, document.sideLines(side)-document.scroll.Viewport()))
+	return tops[1]
+}
+
+// sideTops projects an aligned scroll position without moving either pane.
+func (document *Document) sideTops(offset int) [2]int {
+	anchor, height := document.anchorRow(), document.scroll.Viewport()
+	before, after := document.rows.above(offset + anchor)
+	return [2]int{max(0, min(before-anchor, document.sideLines(sideOld)-height)), max(0, min(after-anchor, document.sideLines(sideNew)-height))}
 }
 
 // lineOn is the line of a side on a row of the view, or the nearest one.
@@ -121,11 +111,26 @@ func (document *Document) rowY(side, index int) int {
 	return document.body.Y + before - document.sideTop(side)
 }
 
-func (document *Document) paintSides(buf *surface.CellBuffer, x, y int) {
+func (document *Document) visibleBands(top [2]int, dst []joinRows) ([]gitrepo.HunkRange, []joinRows) {
+	height := document.body.H
+	changes := document.files[0].changes
+	first := sort.Search(len(changes), func(i int) bool {
+		return max(changes[i].OldEnd-top[0], changes[i].NewEnd-top[1]) >= 0
+	})
+	changes = changes[first:]
+	last := sort.Search(len(changes), func(i int) bool { return min(changes[i].OldStart-top[0], changes[i].NewStart-top[1]) > height })
+	changes = changes[:last]
+	dst = dst[:0]
+	for _, j := range changes {
+		dst = append(dst, joinRows{j.OldStart - top[0], j.OldEnd - top[0], j.NewStart - top[1], j.NewEnd - top[1]})
+	}
+	return changes, dst
+}
+
+func (document *Document) paintSides(buf *surface.CellBuffer, x, y int, graphics ui.ImageGraphics) {
 	height := document.body.H
 	base := document.tokens.Color(document.surface)
-	buf.FillRect(surface.Rect{X: x, Y: y, W: document.body.W, H: height}, cell.BlankCell(base))
-	top := [2]int{document.sideTop(sideOld), document.sideTop(sideNew)}
+	top := document.sideTops(document.scroll.Offset())
 	for i, side := range [2]int{sideOld, sideNew} {
 		for row := range min(height, document.sideLines(side)-top[i]) {
 			document.paintSide(buf, x, y+row, document.rows.of(side, top[i]+row), side)
@@ -133,29 +138,38 @@ func (document *Document) paintSides(buf *surface.CellBuffer, x, y int) {
 	}
 	deleted, _, _ := document.lineColors(lineDeleted)
 	added, _, _ := document.lineColors(lineAdded)
-	first := sort.Search(len(document.joins), func(i int) bool {
-		return max(document.joins[i].old1-top[0], document.joins[i].new1-top[1]) >= 0
-	})
-	for _, j := range document.joins[first:] {
-		at := joinRows{old0: y + j.old0 - top[0], old1: y + j.old1 - top[0], new0: y + j.new0 - top[1], new1: y + j.new1 - top[1]}
-		if min(at.old0, at.new0) > y+height {
-			break
-		}
+	bands := &document.bands
+	changes, visible := document.visibleBands(top, bands.visible)
+	bands.visible = visible
+	bandX := x + document.oldPane.X + document.oldPane.W
+	bandWidth := x + document.newPane.X - bandX
+	native := document.tokens.Curves() && document.paintBands(buf, bandX, y, BandStrip{Graphics: graphics, Cols: bandWidth, Rows: height, base: base, deleted: deleted, added: added})
+	for i, j := range changes {
+		at := bands.visible[i]
+		at.old0 += y
+		at.old1 += y
+		at.new0 += y
+		at.new1 += y
 		left, right, line, foot := deleted, added, cell.NoColor, false
 		switch {
-		case j.old0 == j.old1:
+		case j.OldStart == j.OldEnd:
 			left = added
 			line = base.Blend(document.tokens.Color(ui.ColorDiffAddition), 0.45)
 			foot = paintBetween(buf, x+document.oldPane.X, document.oldPane.W, y, y+height, at.old0, line, base)
-		case j.new0 == j.new1:
+		case j.NewStart == j.NewEnd:
 			right = deleted
 			line = base.Blend(document.tokens.Color(ui.ColorDiffDeletion), 0.45)
 			foot = paintBetween(buf, x+document.newPane.X, document.newPane.W, y, y+height, at.new0, line, base)
 		}
-		document.paintJoin(buf, x+document.oldPane.X+document.oldPane.W, joinWidth, y, y+height, at, left, right, line, foot)
+		if !native {
+			document.paintJoin(buf, bandX, bandWidth, y, y+height, at, left, right, line, foot)
+		}
 		// The first row of the change has its check box.
-		index, row := document.rows.of(sideNew, j.new0), at.new0
-		if old := document.rows.of(sideOld, j.old0); j.new0 == j.new1 || j.old0 < j.old1 && old < index {
+		if !document.checks() {
+			continue
+		}
+		index, row := document.rows.of(sideNew, j.NewStart), at.new0
+		if old := document.rows.of(sideOld, j.OldStart); j.NewStart == j.NewEnd || j.OldStart < j.OldEnd && old < index {
 			index = old
 			if document.rows.At(index).new == 0 {
 				row = at.old0
@@ -211,43 +225,34 @@ const (
 	lineUp        = '\ue0bb'
 )
 
-// edgeRows is an edge of the band: its row at the left and at the right of each
-// column. They differ by one at most.
-type edgeRows struct{ from, to [joinWidth + 16]int }
-
-// edgePath goes from one row to another. It leaves and arrives level if the way
-// is short. A long way goes straight down in the middle.
-func edgePath(from, to, width int) (path edgeRows, jump int) {
+// edgePath follows a short diagonal or distributes a steeper slope across
+// the gutter. Consecutive columns always share an endpoint. There is no
+// vertical jump where a later change could appear to join an earlier one.
+func edgePath(from, to, width int) (path [maxEdgeWidth + 1]int) {
 	rows, step := to-from, 1
 	if rows < 0 {
 		rows, step = -rows, -1
 	}
-	slanted := min(rows, width)
-	lead := (width - slanted) / 2
-	jump = (rows - slanted) * step
-	at := from
-	for col := range width {
-		if col == width/2 {
-			at += jump
+	lead := (width - rows) / 2
+	for col := 0; col <= width; col++ {
+		delta := min(rows, max(0, col-lead))
+		if rows > width {
+			delta = (rows*col + width/2) / width
 		}
-		path.from[col] = at
-		if col >= lead && col < lead+slanted {
-			at += step
-		}
-		path.to[col] = at
+		path[col] = from + step*delta
 	}
-	return path, jump
+	return path
 }
 
 // paintJoin draws the band of a change in width columns at x, between the rows
 // top and bottom of the view. Its color runs from left to right. line draws the
 // band where it has no height; foot puts it on the edge of the row above.
 func (document *Document) paintJoin(buf *surface.CellBuffer, x, width, top, bottom int, at joinRows, left, right, line cell.Color, foot bool) {
-	if width <= 0 || width > joinWidth+16 {
+	if width <= 0 || width > maxEdgeWidth {
 		return
 	}
-	above, jump := edgePath(at.old0, at.new0, width)
-	below, _ := edgePath(at.old1, at.new1, width)
+	above := edgePath(at.old0, at.new0, width)
+	below := edgePath(at.old1, at.new1, width)
 	nerd := document.tokens.NerdFont()
 	glyph := func(cut, plain rune) rune {
 		if nerd {
@@ -262,12 +267,16 @@ func (document *Document) paintJoin(buf *surface.CellBuffer, x, width, top, bott
 	}
 	for col := range width {
 		fill := left.Blend(right, (float32(col)+0.5)/float32(width))
-		a0, a1, b0, b1 := above.from[col], above.to[col], below.from[col], below.to[col]
+		a0, a1, b0, b1 := above[col], above[col+1], below[col], below[col+1]
 		if a0 == b0 && a1 == b1 {
 			if line == cell.NoColor {
 				continue
 			}
 			switch {
+			case max(a1-a0, a0-a1) > 1:
+				for row := max(top, min(a0, a1)); row < min(bottom, max(a0, a1)); row++ {
+					put(col, row, '│', line)
+				}
 			case a1 > a0:
 				put(col, a0, glyph(lineDown, '\\'), line)
 			case a1 < a0:
@@ -277,17 +286,17 @@ func (document *Document) paintJoin(buf *surface.CellBuffer, x, width, top, bott
 			default:
 				put(col, a0, []rune(insertionLine)[0], line)
 			}
-			if col == width/2 && jump != 0 {
-				for row := max(top, min(a0, a0-jump)); row < min(bottom, max(a0, a0-jump)); row++ {
-					put(col, row, '▏', line)
-				}
-			}
 			continue
 		}
 		for row := max(top, min(a0, a1)); row < min(bottom, max(b0, b1)); row++ {
-			cutAbove, cutBelow := a0 != a1 && row == min(a0, a1), b0 != b1 && row == min(b0, b1)
+			cutAbove, cutBelow := row < max(a0, a1), row >= min(b0, b1)
 			switch {
-			case cutAbove && cutBelow: // both edges cross here, side by side
+			case cutAbove && cutBelow:
+				put(col, row, '│', fill)
+			case cutAbove && a1-a0 > 1 || cutBelow && b0-b1 > 1:
+				put(col, row, '▌', fill)
+			case cutAbove && a0-a1 > 1 || cutBelow && b1-b0 > 1:
+				put(col, row, '▐', fill)
 			case cutAbove && a1 > a0:
 				put(col, row, glyph(cutLowerLeft, '▄'), fill)
 			case cutAbove:

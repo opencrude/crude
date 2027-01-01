@@ -64,6 +64,11 @@ func (r *rowIndex) At(index int) row {
 	case s.lines != nil:
 		l := s.lines[offset]
 		out.old, out.new, out.lk = l.old, l.new, l.kind
+		if l.kind == lineAdded {
+			out.old = 0
+		} else if l.kind == lineDeleted {
+			out.new = 0
+		}
 	case s.pairs != nil:
 		p := s.pairs[offset]
 		out.old, out.new, out.lk, out.lone = p.old, p.new, lineContext, p.lone
@@ -113,6 +118,60 @@ func (r *rowIndex) of(side, line int) int {
 		return s.start + line - from(s.oldFrom, s.newFrom)
 	}
 	return s.start + sort.Search(len(s.pairs), func(i int) bool { return from(s.pairs[i].oldAt, s.pairs[i].newAt) > line }) - 1
+}
+
+// locate finds a reading position after the view changes shape. The same
+// edit can have one paired row in Split and two separate rows in Unified.
+// Prefer the new line, or follow the old one for a deletion.
+func (r *rowIndex) locate(top row, fallback int) int {
+	for i := range r.spans {
+		s := &r.spans[i]
+		if s.start < fallback {
+			continue
+		}
+		if s.base.file != top.file {
+			break
+		}
+		if s.base.kind != top.kind || s.base.block != top.block || s.base.inGap != top.inGap {
+			continue
+		}
+		if top.kind != rowLine {
+			return s.start
+		}
+		target := top.new
+		if target == 0 {
+			target = top.old
+		}
+		var offset int
+		switch {
+		case s.gap:
+			offset = top.old - s.base.old
+		case s.pairs != nil:
+			offset = sort.Search(len(s.pairs), func(j int) bool {
+				p := s.pairs[j]
+				if top.new != 0 {
+					return p.newAt+min(1, p.new) >= target
+				}
+				return p.oldAt+min(1, p.old) >= target
+			})
+		default:
+			offset = sort.Search(len(s.lines), func(j int) bool {
+				l := s.lines[j]
+				if top.new != 0 {
+					return l.new >= target
+				}
+				return l.old >= target
+			})
+		}
+		if s.ends != nil && offset > 0 && offset <= len(s.ends) {
+			offset = int(s.ends[offset-1])
+		}
+		if offset >= 0 && offset < s.count {
+			return s.start + offset
+		}
+		break
+	}
+	return fallback
 }
 
 func (r *rowIndex) All() iter.Seq2[int, row] {

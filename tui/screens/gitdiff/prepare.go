@@ -29,7 +29,9 @@ const (
 	lineAdded
 )
 
-// line is one unified-presentation line; old/new are one-based, zero absent.
+// A unified line stores both cumulative source counts. They stay monotone
+// through runs of insertions and deletions, so a resize can find either line.
+// rowIndex.At hides the absent number when projecting a display row.
 type line struct {
 	kind     lineKind
 	old, new int
@@ -70,6 +72,7 @@ type File struct {
 	// ExtractFrom identifies a single commit whose changes can be taken out.
 	ExtractFrom gitrepo.CommitSummary
 	changes     []gitrepo.HunkRange
+	drift       int    // largest change of line offset between two edits
 	Note        string // replaces the body: binary, conflict, unreadable
 	Added       int
 	Removed     int
@@ -237,8 +240,11 @@ func (file *File) SourceGeometry() []diffview.SourceLines {
 func (file *File) FirstChangedLine() int {
 	for _, block := range file.blocks {
 		for _, line := range block.lines {
-			if line.kind != lineContext {
-				return max(1, line.new, min(line.old, len(file.after)))
+			if line.kind == lineAdded {
+				return line.new
+			}
+			if line.kind == lineDeleted {
+				return max(1, min(line.old, len(file.after)))
 			}
 		}
 	}
@@ -400,14 +406,16 @@ func prepareBody(ctx context.Context, file *File) error {
 	}
 	hunks := textdiff.ReviewHunks(before, after)
 	file.blocks = buildBlocks(hunks, len(file.before), len(file.after))
-	if file.Historical && !comparison.IsGitlink() && comparison.OriginalPath == "" {
-		// Store source ranges, not the display blocks that combine nearby edits
-		// and surround them with context.
-		file.changes = make([]gitrepo.HunkRange, len(hunks))
-		for i, h := range hunks {
-			file.changes[i] = gitrepo.HunkRange{OldStart: h.OldStart, OldEnd: h.OldStart + len(h.OldLines), NewStart: h.NewStart, NewEnd: h.NewStart + len(h.NewLines)}
-		}
+	// These source ranges drive bands, check boxes and extraction. Keep them
+	// independent of how nearby edits are grouped or paired on screen.
+	file.changes = make([]gitrepo.HunkRange, len(hunks))
+	low, high := 0, 0
+	for i, h := range hunks {
+		offset := h.NewStart + len(h.NewLines) - h.OldStart - len(h.OldLines)
+		low, high = min(low, offset), max(high, offset)
+		file.changes[i] = gitrepo.HunkRange{OldStart: h.OldStart, OldEnd: h.OldStart + len(h.OldLines), NewStart: h.NewStart, NewEnd: h.NewStart + len(h.NewLines)}
 	}
+	file.drift = high - low
 	for _, block := range file.blocks {
 		for _, line := range block.lines {
 			if err := ctx.Err(); err != nil {
@@ -481,10 +489,10 @@ func buildBlocks(hunks []textdiff.Hunk, beforeN, afterN int) []block {
 			context(hunk.OldStart)
 			oldCursor, newCursor = hunk.OldStart, hunk.NewStart
 			for index := range hunk.OldLines {
-				b.lines = append(b.lines, line{kind: lineDeleted, old: hunk.OldStart + index + 1})
+				b.lines = append(b.lines, line{kind: lineDeleted, old: hunk.OldStart + index + 1, new: hunk.NewStart})
 			}
 			for index := range hunk.NewLines {
-				b.lines = append(b.lines, line{kind: lineAdded, new: hunk.NewStart + index + 1})
+				b.lines = append(b.lines, line{kind: lineAdded, old: hunk.OldStart + len(hunk.OldLines), new: hunk.NewStart + index + 1})
 			}
 			first := len(b.pairs)
 			b.pairHunk(hunk)

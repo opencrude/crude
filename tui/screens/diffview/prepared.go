@@ -7,6 +7,7 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/ui"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/alecthomas/chroma/v2"
@@ -31,6 +32,35 @@ type Prepared struct {
 	// and unifiedChange map each row to its change, or -1 for equal text.
 	changes                  []textdiff.Hunk
 	rowChange, unifiedChange []int
+}
+
+// otherRow maps the top line to the other presentation without walking the
+// file. Context has the same distance to the next change in both layouts.
+// A replacement shows deletions before additions in the combined view.
+func (p *Prepared) otherRow(index int, from Presentation) int {
+	rows, changes, starts, targets, end := p.rows, p.rowChange, p.hunks, p.unifiedHunks, len(p.unified)
+	if from == Unified {
+		rows, changes, starts, targets, end = p.unified, p.unifiedChange, p.unifiedHunks, p.hunks, len(p.rows)
+	}
+	if index < 0 || index >= len(rows) {
+		return 0
+	}
+	if change := changes[index]; change >= 0 {
+		row, h := rows[index], p.changes[change]
+		if row.AfterLine > 0 {
+			offset := row.AfterLine - h.NewStart - 1
+			if from == SideBySide {
+				offset += len(h.OldLines)
+			}
+			return targets[change] + offset
+		}
+		return targets[change] + row.BeforeLine - h.OldStart - 1
+	}
+	next := sort.SearchInts(starts, index)
+	if next == len(starts) {
+		return end - (len(rows) - index)
+	}
+	return targets[next] - (starts[next] - index)
 }
 
 type syntaxSpan struct {

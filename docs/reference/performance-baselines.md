@@ -19,6 +19,29 @@ amortizes; cold/width-change workloads remain separate gates.
 
 Recorded: 2026-08-30 (previous captures: 2026-07-17, 2026-07-31)
 
+## Crowded Git comparisons (2027-01-01)
+
+Windows amd64, i7-9850H, `GOMAXPROCS=6`, three samples of 25 operations.
+`BenchmarkCrowdedChangeIndicators` uses a 100,000-line replacement followed
+by one small edit. It measures the component, not a Git process, a complete
+shell frame or the terminal. `BenchmarkDenseConflictResize` switches a
+100,000-line comparison with **Both** selected between 144 and 48 columns.
+
+| Stage | Before | After |
+|---|---:|---:|
+| Press the last change box, derive its exact range | 1.39–1.45 ms | 0.82–1.46 µs |
+| Resize a whole-file review 148 → 52 → 148 columns | 2.95–3.56 ms | 2.90–3.18 µs |
+| Resize the conflict host 144 → 48 → 144 columns | 0.92–1.21 ms | 10.1–14.0 µs |
+
+Cell paint for 148×34 measured 80–94 µs before and 84–89 µs after. This
+is not a paint speedup claim. `BenchmarkCrowdedBandRaster` measures the
+separate worker drawing stage. Its eleven adjacent bands cross 16 rows
+in an 84×1040 pixel strip. Check motion in Windows Terminal as well: use
+`video:start` / `video:stop` around a scroll with direction changes. Compare
+the decoded frame timestamps, source rows and both ends of each band. An
+unchanged source with a redrawn divider, or a temporarily blank divider,
+can be visible even when individual paint timings are low.
+
 ## Tree input and long-running command inventories (2027-01-01)
 
 Windows amd64, i7-9850H, `GOMAXPROCS=6`, three samples of 25 operations.

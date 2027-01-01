@@ -95,6 +95,7 @@ func (m *App) openGitReviewTab(resource window.Resource, title string) *gitRevie
 	if view == nil {
 		screen := gitreview.NewWithID(m.Theme, ui.ComponentID(fmt.Sprintf("%s/%d", gitreview.ScreenPrefix, tab.ID)))
 		screen.SetFocusHandler(m.rootHost.Focus, m.rootHost.Focused)
+		screen.Document().SetBandPictures(&m.images.pictures)
 		if m.git.presentation != "" {
 			screen.SetPresentation(m.git.presentation)
 		}

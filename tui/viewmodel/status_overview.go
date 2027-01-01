@@ -63,7 +63,7 @@ func (m *App) statusHeaderLeftSegments() []shellheader.Segment {
 		}
 	}
 	if workspacePath := shortWorkspacePath(m.ws.RootPath()); workspacePath != "" {
-		segments = append(segments, shellheader.Segment{Text: workspacePath, Role: ui.ColorMuted, Action: "workspace-path", Priority: 1})
+		segments = append(segments, shellheader.Segment{Text: workspacePath, Short: rendering.TruncateMiddleVisual(m.workspaceName(), 14, "…"), Tooltip: workspacePath, Role: ui.ColorMuted, Action: "workspace-path", Priority: 1})
 	}
 	if m.git.panel != nil {
 		snapshot := m.git.panel.Snapshot()
@@ -78,7 +78,7 @@ func (m *App) statusHeaderLeftSegments() []shellheader.Segment {
 					full = filepath.Base(root) + "  " + text
 				}
 			}
-			segments = append(segments, shellheader.Segment{Text: full, Short: text, Role: ui.ColorMuted, Action: "git-branch", Priority: 2})
+			segments = append(segments, shellheader.Segment{Text: full, Short: rendering.TruncateMiddleVisual(text, 14, "…"), Tooltip: full, Role: ui.ColorMuted, Action: "git-branch", Priority: 2})
 			segments = append(segments, gitHeaderCounts(panelchrome.NerdFont(m.Theme), snapshot)...)
 		}
 	}

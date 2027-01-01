@@ -1227,7 +1227,22 @@ leaves only the changes. Side by side, each side then runs on without blank rows
 side has no lines, a thin line shows their place. The scroll position counts the
 rows of the aligned comparison, and equal lines meet a third down the view. Paint,
 pointer and selection all ask `rowOn` which line a side shows on a row. Several
-files keep equal lines on one row, with the same curve in the empty numbers.
+files keep equal lines on one row, with the join in the empty number gutter.
+
+The whole-file band uses prepared change ranges, not the combined context
+blocks. The same ranges tell a staging check box which lines to act on.
+The width depends on the file and available text space, never on the changes
+currently in view. A narrow or combined layout follows the same source line.
+A change of font or input mode restores the hunk controls when boxes no
+longer fit. A patch excerpt has no continuous source and stays aligned.
+
+On an image-capable output the shared picture workers draw both boundaries
+as antialiased cubics, in one viewport strip. Only the relative geometry,
+colors and measured terminal graphics identify a drawing. The workers
+prepare nearby scroll positions after the visible one, at most 640,000
+speculative pixels per position. Sixel tiles arrive quantized for the first
+flush. Unsupported outputs, oversize grids and cache misses paint connected
+cell bands at the current position. Never reuse a previous offset's drawing.
 
 The Git executable is the one authority for Git's two content forms
 (repository form in HEAD/index, working-tree form on disk, translated per path

@@ -169,3 +169,81 @@ func TestResultTracksUnequalRegionsAndResize(t *testing.T) {
 		t.Fatalf("preview %q != resolved %q", s.result.SelectedText(), out)
 	}
 }
+
+// Keep both creates extra rows in the middle pane. A switch of layout must
+// still point at the same source change, not the row with the same offset.
+func TestDenseConflictIndicatorsAcrossWidths(t *testing.T) {
+	const count = 1200
+	var changes []textdiff.Hunk
+	choices := make([]Choice, count)
+	for i := range count {
+		changes = append(changes, textdiff.Hunk{OldStart: i * 2, NewStart: i * 2, OldLines: []string{"local\n"}, NewLines: []string{"remote\n"}})
+		choices[i] = ChoiceBoth
+	}
+	c := Comparison{Before: strings.Repeat("local\ncontext\n", count), After: strings.Repeat("remote\ncontext\n", count)}
+	p, err := PrepareChangesContext(t.Context(), c, changes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(theme.DefaultDark())
+	s.SetResolvable(true, ChoiceNone)
+	s.EnableResult()
+	s.SetPrepared(p)
+	s.SetChoices(choices)
+	h := host(s, 144, 21)
+	const change = 1100
+	s.scroll.ScrollTo(s.displayRow(s.prepared.hunks[change]))
+	for _, w := range []int{144, 72, 48, 128, 45, 144} {
+		h.Resize(w, 21)
+		h.Layout()
+		painted := paintText(h, w, 21)
+		if s.changeAt(s.scroll.Offset()) != change || !strings.Contains(painted, "local") || !strings.Contains(painted, "remote") {
+			t.Fatalf("width %d lost conflict %d at offset %d", w, change, s.scroll.Offset())
+		}
+		if s.showResult() {
+			index, ok := s.firstChangeRow(s.scroll.Offset())
+			if !ok || index != change {
+				t.Fatalf("width %d: conflict control at %d, want %d", w, index, change)
+			}
+		}
+	}
+	s.result.selected, s.result.all = true, true
+	if result, ok := s.ResolvedText(); !ok || result != s.result.SelectedText() {
+		t.Fatal("crowded preview disagrees with resolution")
+	}
+}
+
+func BenchmarkDenseConflictResize(b *testing.B) {
+	s := New(theme.DefaultDark())
+	s.SetResolvable(true, ChoiceBoth)
+	s.EnableResult()
+	s.SetPrepared(Prepare(dense(100000)))
+	h := host(s, 144, 24)
+	b.ReportAllocs()
+	for b.Loop() {
+		s.scroll.ScrollTo(99000)
+		h.Resize(48, 24)
+		h.Layout()
+		h.Resize(144, 24)
+		h.Layout()
+	}
+}
+
+func TestResizeFollowsVisibleSourceAcrossMixedChanges(t *testing.T) {
+	p := Prepare(Comparison{Before: "aa\nremoved\nkeep\nold\nold2\ncontext\ntail\n", After: "aa\nkeep\nnew\ncontext\nextra\nsecond\ntail\n"})
+	for _, from := range []Presentation{SideBySide, Unified} {
+		source, target := p.rows, p.unified
+		if from == Unified {
+			source, target = target, source
+		}
+		for i, row := range source {
+			at := p.otherRow(i, from)
+			if at < 0 || at >= len(target) {
+				t.Fatalf("%s: %d → %d", from, i, at)
+			}
+			if row.AfterLine > 0 && target[at].AfterLine != row.AfterLine || row.AfterLine == 0 && target[at].BeforeLine != row.BeforeLine {
+				t.Fatalf("%s: line %+v went to %+v", from, row, target[at])
+			}
+		}
+	}
+}

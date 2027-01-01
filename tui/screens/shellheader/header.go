@@ -337,7 +337,7 @@ func (s *Screen) layoutSegments(ctx ui.LayoutContext, x, innerW int) {
 		navW = gap + segmentWidth(nav, " ")
 	}
 	leftBudget := min(innerW, max(10, innerW/3)+navW)
-	left := fitSegments(s.proj.LeftSegments, leftBudget-navW, "  ")
+	left := fitIdentity(s.proj.LeftSegments, leftBudget-navW)
 	leftW := segmentWidth(left, "  ")
 	if len(left) == 0 {
 		navW = 0
@@ -347,8 +347,8 @@ func (s *Screen) layoutSegments(ctx ui.LayoutContext, x, innerW int) {
 	rightW := segmentWidth(right, " · ")
 	// The initial split protects the right side. Give its unused cells back
 	// to the identity group before omitting a branch or one of its counts.
-	if room := innerW - rightW - 2 - navW; room > leftBudget-navW && len(left) < len(s.proj.LeftSegments) {
-		left = fitSegments(s.proj.LeftSegments, room, "  ")
+	if room := innerW - rightW - 2 - navW; room > leftBudget-navW && leftW-navW < segmentWidth(s.proj.LeftSegments, "  ") {
+		left = fitIdentity(s.proj.LeftSegments, room)
 		leftW = segmentWidth(left, "  ") + navW
 	}
 	if navW > 0 {
@@ -414,7 +414,7 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 // them as a unit, preserving the access warning and the usage readings.
 func (s *Screen) fitRight(width int, separator string) []Segment {
 	all := s.proj.RightSegments
-	fitted := fitSegments(all, width, separator)
+	fitted := fitSegments(all, width, separator, false)
 	isChoice := func(seg Segment) bool {
 		return seg.Action == AccountAction || seg.Action == ModelAction || seg.Action == EffortAction
 	}
@@ -445,10 +445,19 @@ func (s *Screen) fitRight(width int, separator string) []Segment {
 			folded = append(folded, seg)
 		}
 	}
-	return fitSegments(folded, width, separator)
+	return fitSegments(folded, width, separator, false)
 }
 
-func fitSegments(segments []Segment, width int, separator string) []Segment {
+// fitIdentity reserves room for the controls before expanding paths and
+// branch names. Never shorten a count or make its target a partial number.
+func fitIdentity(all []Segment, width int) []Segment {
+	if segmentWidth(all, "  ") <= width {
+		return all
+	}
+	return fitSegments(all, width, "  ", true)
+}
+
+func fitSegments(segments []Segment, width int, separator string, compactFirst bool) []Segment {
 	if width <= 0 {
 		return nil
 	}
@@ -468,10 +477,29 @@ func fitSegments(segments []Segment, width int, separator string) []Segment {
 		if count > 0 {
 			sep = rendering.VisibleWidth(separator)
 		}
-		for _, text := range []string{segments[index].Text, segments[index].Short} {
+		full, short := segments[index].Text, segments[index].Short
+		if compactFirst && short != "" {
+			full, short = short, full
+		}
+		for _, text := range [...]string{full, short} {
 			if needed := sep + rendering.VisibleWidth(text); text != "" && used+needed <= width {
 				kept[index], used, count = text, used+needed, count+1
 				break
+			}
+		}
+	}
+	if compactFirst {
+		// Expand the branch before the workspace path: the folder name is
+		// already visible. Keep both ends of a name that still does not fit.
+		for i := len(kept) - 1; i >= 0 && used < width; i-- {
+			if kept[i] == "" || kept[i] == segments[i].Text {
+				continue
+			}
+			current := rendering.VisibleWidth(kept[i])
+			expanded := rendering.TruncateMiddleVisual(segments[i].Text, current+width-used, "…")
+			if extra := rendering.VisibleWidth(expanded) - current; extra > 0 {
+				kept[i] = expanded
+				used += extra
 			}
 		}
 	}

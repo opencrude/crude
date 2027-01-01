@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"crude/tui/cell"
 	"crude/tui/surface"
+	"crude/tui/theme"
 	"crude/tui/ui"
 	"crude/workspace/gitrepo"
 )
@@ -138,29 +140,178 @@ func TestWholeFileGoesToItsChanges(t *testing.T) {
 }
 
 // The edge of the band never has a gap: each column starts where the one before
-// ended, and only the middle goes straight down.
+// ended. No single column takes the full drop of a steep change.
 func TestBandEdgeIsConnected(t *testing.T) {
 	for _, width := range []int{1, 5, joinWidth, 11} {
 		for from := -3; from <= 3; from++ {
 			for to := -20; to <= 20; to++ {
-				path, jump := edgePath(from, to, width)
+				path := edgePath(from, to, width)
+				limit := max(1, (max(from-to, to-from)+width-1)/width)
 				at := from
 				for col := range width {
-					if col == width/2 {
-						at += jump
+					if path[col] != at {
+						t.Fatalf("%d to %d in %d columns: column %d starts at %d, not at %d", from, to, width, col, path[col], at)
 					}
-					if path.from[col] != at {
-						t.Fatalf("%d to %d in %d columns: column %d starts at %d, not at %d", from, to, width, col, path.from[col], at)
-					}
-					if step := path.to[col] - at; step < -1 || step > 1 {
+					if step := path[col+1] - at; step < -limit || step > limit || step*(to-from) < 0 {
 						t.Fatalf("%d to %d in %d columns: column %d goes %d rows", from, to, width, col, step)
 					}
-					at = path.to[col]
+					at = path[col+1]
 				}
 				if at != to {
 					t.Fatalf("%d to %d in %d columns ends at %d", from, to, width, at)
 				}
 			}
 		}
+	}
+}
+
+// A file can have one changed line after a large insertion. Even when
+// both ends fit on screen, the drop can be taller than the gutter is wide.
+func TestSteepChangeBandHasNoBreak(t *testing.T) {
+	for _, nerd := range []bool{false, true} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont = new(nerd)
+		doc := New("steep", ui.NewTokenSet(th))
+		base := doc.tokens.Color(doc.surface)
+		old, _, _ := doc.lineColors(lineDeleted)
+		next, _, _ := doc.lineColors(lineAdded)
+		const height = 41
+		buf := surface.NewCellBuffer(joinWidth+2, height)
+		for _, dy := range []int{8, 12, 24, 36, -8, -12, -24, -36} {
+			a, b := 2+max(0, -dy), 2+max(0, dy)
+			buf.FillRect(surface.Rect{W: joinWidth + 2, H: height}, cell.BlankCell(base))
+			doc.paintJoin(buf, 1, joinWidth, 1, height-1, joinRows{a, a + 1, b, b + 1}, old, next, cell.NoColor, false)
+			for y := range height {
+				painted := false
+				for x := range joinWidth + 2 {
+					c := buf.Get(x, y)
+					if c.Char == ' ' && c.BG == base {
+						continue
+					}
+					if x == 0 || x > joinWidth {
+						t.Fatalf("band entered source column %d", x)
+					}
+					painted = true
+				}
+				if painted != (y >= min(a, b) && y <= max(a, b)) {
+					t.Errorf("nerd=%v: band %d → %d, row %d painted=%t", nerd, a, b, y, painted)
+					break
+				}
+			}
+		}
+	}
+}
+
+func TestCrowdedChangesKeepLineAcrossSplitResize(t *testing.T) {
+	old, next := crowdedLines(300)
+	doc := wholeDocument(old, next)
+	paint(doc, 138, 20)
+	doc.scroll.ScrollTo(246)
+	first := doc.rows.At(doc.scroll.Offset())
+	if first.new == 0 || first.old == 0 || first.lk == lineContext {
+		t.Fatalf("fixture: %+v", first)
+	}
+	narrow := paint(doc, 47, 20)
+	if !strings.Contains(narrow, "setting 246 = on") {
+		t.Fatal("narrow comparison no longer shows the selected change")
+	}
+	if top := doc.rows.At(doc.scroll.Offset()); top.new != first.new && top.old != first.old {
+		t.Fatalf("narrow view lost change %d: %+v", first.new, top)
+	}
+	paint(doc, 138, 20)
+	if top := doc.rows.At(doc.scroll.Offset()); top != first {
+		t.Fatalf("resize moved change %d to %+v", first.new, top)
+	}
+}
+
+func TestWholeFileIndicatorsFollowInputAndFont(t *testing.T) {
+	doc := wholeDocument(lines(80, nil), lines(80, map[int]string{10: "new", 48: "extra"}))
+	for _, state := range []struct{ icons, touch bool }{{true, false}, {false, false}, {true, true}, {true, false}} {
+		th := theme.DefaultDark()
+		th.Tree.Config.UseNerdFont = new(state.icons)
+		doc.SetTokens(ui.NewTokenSet(th))
+		doc.Layout(ui.LayoutContext{Touch: state.touch}, ui.Rect{W: 128, H: 28})
+		doc.scroll.ScrollTo(0)
+		buf := surface.NewCellBuffer(128, 28)
+		doc.Paint(buf, 0, 0, ui.PaintContext{})
+		var text strings.Builder
+		for y := range 28 {
+			for x := range 128 {
+				text.WriteRune(buf.Get(x, y).Char)
+			}
+		}
+		if strings.Contains(text.String(), "Stage hunk") == (state.icons && !state.touch) {
+			t.Fatalf("%+v: wrong staging controls on screen", state)
+		}
+		controls := 0
+		for _, r := range doc.rows.All() {
+			if r.kind == rowHunk {
+				controls++
+			}
+		}
+		want := 2
+		if state.icons && !state.touch {
+			want = 0
+		}
+		if controls != want {
+			t.Errorf("%+v: %d action rows, want %d", state, controls, want)
+		}
+	}
+}
+
+func crowdedLines(count int) (string, string) {
+	var old, next strings.Builder
+	for i := range count {
+		if i%2 == 0 {
+			fmt.Fprintf(&old, "setting %d = off\n", i)
+			fmt.Fprintf(&next, "setting %d = on\n", i)
+		} else {
+			fmt.Fprintf(&old, "context %d\n", i)
+			fmt.Fprintf(&next, "context %d\n", i)
+		}
+	}
+	return old.String(), next.String()
+}
+
+// A single long hunk with sparse edits at either end exercises the same
+// presentation and pointer paths as a regenerated file in Changes.
+func BenchmarkCrowdedChangeIndicators(b *testing.B) {
+	for _, count := range []int{200, 100000} {
+		before := strings.Repeat("before\n", count) + "context\nlast old\nend\n"
+		after := strings.Repeat("after\n", count) + "context\nlast new\nend\n"
+		doc := wholeDocument(before, after)
+		wide, narrow := ui.Rect{W: 148, H: 34}, ui.Rect{W: 52, H: 34}
+		ctx := ui.LayoutContext{}
+		doc.Layout(ctx, wide)
+		doc.scroll.ScrollTo(count)
+		buf := surface.NewCellBuffer(wide.W, wide.H)
+		doc.Paint(buf, 0, 0, ui.PaintContext{})
+		b.Run(fmt.Sprintf("paint/%d", count), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				doc.Paint(buf, 0, 0, ui.PaintContext{})
+			}
+		})
+		b.Run(fmt.Sprintf("press/%d", count), func(b *testing.B) {
+			box, ok := doc.changeBox(count + 1)
+			if !ok {
+				b.Fatalf("missing last change: %d", doc.rows.Len())
+			}
+			y := doc.rowY(sideNew, count+1)
+			b.ReportAllocs()
+			for b.Loop() {
+				if click(doc, box.X, y).Action == nil {
+					b.Fatal("missing action")
+				}
+			}
+		})
+		b.Run(fmt.Sprintf("resize/%d", count), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				doc.scroll.ScrollTo(count - 50)
+				doc.Layout(ctx, narrow)
+				doc.Layout(ctx, wide)
+			}
+		})
 	}
 }
