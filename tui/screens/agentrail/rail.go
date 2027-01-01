@@ -11,9 +11,10 @@ import (
 	"crude/tui/ui"
 )
 
-// Width is the rail in cells: a logo of two cells below the end of the header,
-// and the gap that the navigation rail has at the other side.
-const Width = 5
+// Width is the rail in cells, the same as the navigation rail at the other side:
+// its icons have the same room before and after them. A terminal that keeps blank
+// columns at its right side (gutter) gives a part of that room itself.
+func Width(gutter int) int { return max(ui.RailColumns, ui.RailColumns+1-gutter) }
 
 const (
 	// DetailsID identifies the first rail control.
@@ -128,7 +129,6 @@ func (s *Screen) SetDetails(open bool) {
 	s.details.SetLabel(DetailsLabel(open))
 	s.details.SetTokens(s.tokens)
 	s.details.SetDisplay(ui.DetailsIcon.ForFont(s.tokens.NerdFont()), open, open)
-	s.details.SetShift(s.tokens.Gutter())
 }
 
 func (s *Screen) top() int {
@@ -230,7 +230,7 @@ func (s *Screen) Children() []ui.Component {
 
 // Measure implements ui.Component.
 func (s *Screen) Measure(_ ui.LayoutContext, cs ui.Constraints) ui.Size {
-	return cs.ClampSize(ui.Size{W: Width, H: cs.MaxH})
+	return cs.ClampSize(ui.Size{W: Width(s.tokens.Gutter()), H: cs.MaxH})
 }
 
 // Layout puts the logos on the rows of the navigation rail at the other side.
@@ -251,7 +251,6 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	place := func(button *ui.RailButton, i int, icon string) {
 		button.SetTokens(s.tokens)
 		button.SetDisplay(icon, false, false)
-		button.SetShift(s.tokens.Gutter())
 		button.Layout(ctx, ui.Rect{Y: top + i*ui.RailStride, W: r.W, H: min(ui.RailStride, free-i*ui.RailStride)})
 	}
 	for i, button := range s.buttons[:s.shown] {
@@ -265,7 +264,6 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		button.SetTokens(s.tokens)
 		button.SetInk(button.place.Ink)
 		button.SetDisplay(button.place.Icon, button.place.Open, button.place.Open)
-		button.SetShift(s.tokens.Gutter())
 		button.SetIconRow(ui.RailStride - 1)
 		y := r.H - ui.RailStride*(len(s.places)-i)
 		button.Layout(ctx, ui.Rect{Y: max(top, y), W: r.W, H: max(0, y+ui.RailStride-max(top, y))})

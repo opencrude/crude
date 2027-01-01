@@ -381,7 +381,7 @@ func TestPageWithoutTheIconFont(t *testing.T) {
 		h.Layout()
 		h.Paint(buf)
 		text := bufferText(buf)
-		if strings.Contains(text, "\uf07c") != nerd || strings.Contains(text, "Enter") == nerd {
+		if strings.Contains(text, "\U000f018d") != nerd || strings.Contains(text, "Enter") == nerd {
 			t.Fatalf("icon font %v:\n%s", nerd, text)
 		}
 	}

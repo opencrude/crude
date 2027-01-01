@@ -36,6 +36,7 @@ func (m *App) View() tea.View {
 		return m.newSurfaceTerminalView()
 	}
 	m.renderCtx.ViewportWidth = m.usableWidth()
+	m.renderCtx.ViewportHeight = m.height
 	m.renderCtx.SpinFrame = m.SpinFrame
 	m.renderCtx.TerminalBlurred = m.terminals.blurred
 	m.renderCtx.Touch = m.viewer.touch

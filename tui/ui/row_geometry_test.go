@@ -15,7 +15,7 @@ func TestIconLabelsKeepAVisibleGap(t *testing.T) {
 		mark, want string
 		icon       bool
 	}{
-		{"", "Add", false}, {"+", "+ Add", false}, {BranchIcon.Nerd, BranchIcon.Nerd + " Add", true}, {AgentIcon.Nerd, AgentIcon.Nerd + "  Add", true},
+		{"", "Add", false}, {"+", "+ Add", false}, {BranchIcon.Nerd, BranchIcon.Nerd + " Add", true}, {AgentIcon.Nerd, AgentIcon.Nerd + " Add", true}, {"\uf0c2", "\uf0c2  Add", true},
 	} {
 		if got := IconText(c.mark, "Add"); got != c.want || IsIcon(c.mark) != c.icon || IsIcon(got) {
 			t.Errorf("%q: icon=%v, label=%q; want %v and %q", c.mark, IsIcon(c.mark), got, c.icon, c.want)

@@ -117,7 +117,8 @@ type Document struct {
 	ownTitle     bool  // the owner shows the name and the actions of a lone file
 	titleNote    string
 	ownFolds     bool // the owner shows Expand all and Collapse all
-	fileCursor   int  // explicitly selected file while the viewport stays put
+	headerCols   headerColumns
+	fileCursor   int // explicitly selected file while the viewport stays put
 	cursorOffset int
 	scroll       *ui.ScrollModel
 	scrollbar    *ui.ScrollbarControl
@@ -135,6 +136,9 @@ type Document struct {
 	surface      ui.SemanticColor // what the document sits on
 	fileFolds    map[string]bool  // explicit choices; absent uses the document default
 	expanded     map[string]bool
+	whole        bool // a lone file shows its unchanged lines too (SetWhole)
+	atChange     bool // the next layout starts a whole file at its first change
+	joins        []join
 	empty        string
 	numberW      int
 	touch        bool // laid out for a finger (Layout)
@@ -285,6 +289,7 @@ func (document *Document) SetFiles(files []File) {
 			}
 		}
 	}
+	document.showFirstChange()
 }
 
 func (document *Document) SourceGeometry() []diffview.SourceLines {
@@ -325,7 +330,7 @@ func (document *Document) openWidth() int {
 				widen(file.beforeSource, b.oldStart, b.oldEnd)
 				widen(file.afterSource, b.newStart, b.newEnd)
 			}
-			if len(document.expanded) > 0 && document.expanded[document.gapKey(index, gap)] {
+			if document.gapOpen(index, gap) {
 				widen(file.afterSource, shown, next)
 			}
 			if gap < len(file.blocks) {
@@ -530,6 +535,10 @@ func (document *Document) HandleAction(_ ui.EventContext, action ui.Action) ui.E
 func (document *Document) RevealFile(key string) bool {
 	for index := range document.files {
 		if document.files[index].Key == key {
+			if document.showsWhole() {
+				document.showFirstChange()
+				return true
+			}
 			document.scroll.ScrollTo(document.headerRows[index])
 			document.rememberFile(index)
 			return true
@@ -593,7 +602,7 @@ func (document *Document) NavigateFile(direction int) bool {
 func (document *Document) NavigateHunk(direction int) bool {
 	pinned := document.controlRows()
 	if document.untitled() {
-		pinned = 0
+		pinned = document.anchorRow()
 	}
 	offset := document.scroll.Offset() + pinned
 	next := sort.SearchInts(document.hunkRows, offset+1)
@@ -616,6 +625,57 @@ func (document *Document) expandGap(r row) {
 	document.rebuild()
 }
 
+// SetWhole shows a lone file with every line, as an editor does, or only the
+// lines around its changes. Several files and a phone always have the changes.
+func (document *Document) SetWhole(whole bool) {
+	if document.whole == whole {
+		return
+	}
+	document.whole = whole
+	clear(document.expanded)
+	document.maxWidth = document.openWidth()
+	document.rebuild()
+	document.showFirstChange()
+}
+
+// Whole reports the choice of SetWhole.
+func (document *Document) Whole() bool { return document.whole }
+
+func (document *Document) showsWhole() bool {
+	return document.whole && !document.phone && len(document.files) == 1
+}
+
+// HasUnchanged reports a lone file with lines that only the whole file shows.
+func (document *Document) HasUnchanged() bool {
+	if document.phone || len(document.files) != 1 || len(document.files[0].blocks) == 0 {
+		return false
+	}
+	file := &document.files[0]
+	shown := 0
+	for i := range file.blocks {
+		shown += file.blocks[i].newEnd - file.blocks[i].newStart
+	}
+	return shown < len(file.after)
+}
+
+func (document *Document) gapOpen(file, gap int) bool {
+	return document.showsWhole() || len(document.expanded) > 0 && document.expanded[document.gapKey(file, gap)]
+}
+
+// flowing reports a whole file without a row above each change. The check boxes
+// and the menu of a change have the actions of that row. Plain text has no
+// boxes, so a file that can still change keeps the rows there.
+func (document *Document) flowing() bool {
+	return document.showsWhole() && (document.readOnly || document.checks())
+}
+
+// showFirstChange starts a whole file at its first change. The place waits for
+// the layout, which knows the height of the view.
+func (document *Document) showFirstChange() {
+	document.scroll.ScrollTo(0)
+	document.atChange = document.whole
+}
+
 func (document *Document) gapKey(file, gap int) string {
 	return fmt.Sprintf("%s#%d", document.files[file].Key, gap)
 }
@@ -626,6 +686,7 @@ func (document *Document) rebuild() {
 	document.rows.reset()
 	document.headerRows, document.hunkRows = document.headerRows[:0], document.hunkRows[:0]
 	document.maxWidth = document.openWidth()
+	document.measureHeaders()
 	split := document.presented == Split
 	for fileIndex := range document.files {
 		file := &document.files[fileIndex]
@@ -647,11 +708,11 @@ func (document *Document) rebuild() {
 		for blockIndex, b := range file.blocks {
 			hidden := document.appendGap(fileIndex, blockIndex, oldCursor, newCursor, b.oldStart)
 			document.hunkRows = append(document.hunkRows, document.rows.Len())
-			if hidden > 0 || !document.wholeText(fileIndex) {
+			if hidden > 0 || !document.wholeText(fileIndex) && !document.flowing() {
 				document.control(row{kind: rowHunk, file: fileIndex, block: blockIndex, count: hidden})
 			}
 			if split {
-				document.rows.add(rowSpan{count: len(b.pairs), base: row{kind: rowLine, file: fileIndex, block: blockIndex}, pairs: b.pairs})
+				document.rows.add(rowSpan{count: len(b.pairs), oldFrom: b.oldStart, newFrom: b.newStart, base: row{kind: rowLine, file: fileIndex, block: blockIndex}, pairs: b.pairs})
 			} else {
 				span := rowSpan{count: len(b.lines), base: row{kind: rowLine, file: fileIndex, block: blockIndex}, lines: b.lines}
 				document.rows.add(document.wrap(span, func(i int) (diffview.SourceLines, int) {
@@ -666,6 +727,10 @@ func (document *Document) rebuild() {
 		if len(file.blocks) > 0 {
 			document.appendGap(fileIndex, len(file.blocks), oldCursor, newCursor, len(file.before))
 		}
+	}
+	document.joins = document.joins[:0]
+	if document.flowsSides() {
+		document.joins = appendJoins(document.joins, &document.files[0])
 	}
 	document.scroll.SetContent(document.rows.Len())
 	document.scroll.Clamp()
@@ -695,14 +760,14 @@ func (document *Document) appendGap(fileIndex, gap, oldFrom, newFrom, oldTo int)
 		return 0
 	}
 	file := &document.files[fileIndex]
-	if !document.expanded[document.gapKey(fileIndex, gap)] {
+	if !document.gapOpen(fileIndex, gap) {
 		if !document.phone && gap < len(file.blocks) {
 			return count
 		}
 		document.control(row{kind: rowGap, file: fileIndex, block: gap, count: count})
 		return 0
 	}
-	span := rowSpan{count: min(count, max(0, len(file.after)-newFrom)), base: row{kind: rowLine, file: fileIndex, block: gap, old: oldFrom + 1, new: newFrom + 1, lk: lineContext, inGap: true}, gap: true}
+	span := rowSpan{count: min(count, max(0, len(file.after)-newFrom)), base: row{kind: rowLine, file: fileIndex, block: gap, old: oldFrom + 1, new: newFrom + 1, lk: lineContext, inGap: true}, gap: true, oldFrom: oldFrom, newFrom: newFrom}
 	document.rows.add(document.wrap(span, func(i int) (diffview.SourceLines, int) { return file.afterSource, newFrom + 1 + i }))
 	return 0
 }
@@ -807,6 +872,7 @@ func (document *Document) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		minimum := splitTextLead + document.splitGutter() + 16
 		document.divider.Model().SetMinSizes(minimum, minimum)
 		document.oldPane, _, document.newPane = document.divider.Model().ResolveRects(ui.Rect{W: max(0, bounds.W-ui.ScrollbarWidth), H: height})
+		document.partSides()
 	}
 	acrossH, gutter := 0, document.textLead()
 	if height >= minAcrossRows && document.wrapWidth() == 0 && document.maxWidth > document.textWidth(bounds.W-ui.ScrollbarWidth) {
@@ -829,6 +895,13 @@ func (document *Document) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 		document.oldPane, document.newPane = document.divider.LayoutSplit(ctx, document.body)
 	} else {
 		document.divider.Layout(ctx, ui.Rect{})
+	}
+	document.partSides()
+	if document.atChange && height > 0 {
+		document.atChange = false
+		if document.showsWhole() && len(document.hunkRows) > 0 {
+			document.scroll.ScrollTo(max(0, document.hunkRows[0]-document.anchorRow()))
+		}
 	}
 	document.syncAcross()
 }
@@ -899,6 +972,9 @@ func (document *Document) splitLineAt(y int) bool {
 	if document.geometryState != "" {
 		return false
 	}
+	if document.flowsSides() {
+		return true // the check boxes stand beside this column
+	}
 	row, sticky := document.rowAt(document.body.Y + y)
 	if sticky || row < 0 || document.rows.At(row).kind != rowLine {
 		return false
@@ -909,7 +985,7 @@ func (document *Document) splitLineAt(y int) bool {
 
 // splitLinePaints leaves a changed row to the fill that runs through it.
 func (document *Document) splitLinePaints(y int) bool {
-	return document.splitLineAt(y) && document.rows.At(document.scroll.Offset()+y).lk == lineContext
+	return !document.flowsSides() && document.splitLineAt(y) && document.rows.At(document.scroll.Offset()+y).lk == lineContext
 }
 
 // unifiedGutter is the line-number gutter of a unified diff: the old and new
@@ -931,7 +1007,13 @@ func (document *Document) boxLead() int {
 }
 
 // splitGutter is a number and its mark, with a blank column around each.
-func (document *Document) splitGutter() int { return document.numberW + 4 }
+// Sides that flow apart say with their color what a mark would repeat.
+func (document *Document) splitGutter() int {
+	if document.flowsSides() && document.tokens.Chips() {
+		return document.numberW + 2
+	}
+	return document.numberW + 4
+}
 
 // stickyFile is the file whose header pins to the first row, or -1.
 func (document *Document) stickyFile() int {
@@ -994,13 +1076,58 @@ func (document *Document) actionsFor(fileIndex int) []headerAction {
 	return actions
 }
 
-// headerLayout places the trailing stats and actions for one header row.
+// headerColumns are the widest counts and status letters of all files, so the
+// headers of a review are a table.
+type headerColumns struct{ plus, minus, code int }
+
+// leastTitle is the room of a name that matters more than the counts.
+const leastTitle = 28
+
+func (document *Document) measureHeaders() {
+	cols := headerColumns{code: 1}
+	for i := range document.files {
+		file := &document.files[i]
+		cols.code = max(cols.code, rendering.VisibleWidth(file.Code()))
+		if document.statsText(file) == "" {
+			continue
+		}
+		plus, minus := ChangedLines(file.Added, file.Removed)
+		cols.plus = max(cols.plus, rendering.VisibleWidth(strings.TrimSpace(plus)))
+		cols.minus = max(cols.minus, rendering.VisibleWidth(strings.TrimSpace(minus)))
+	}
+	document.headerCols = cols
+}
+
+// headerCounts returns the columns where the added and the removed lines of a
+// row end, and where the counts start. Without room they have no columns.
+func (document *Document) headerCounts(width int) (plus, minus, start int) {
+	cols := document.headerCols
+	start = width - cols.code
+	total := cols.plus + cols.minus
+	if cols.plus > 0 && cols.minus > 0 {
+		total++
+	}
+	if total == 0 || start-2-total < leastTitle {
+		return 0, 0, start
+	}
+	minus = start - 2
+	plus = minus
+	if cols.minus > 0 {
+		plus = minus - cols.minus - 1
+	}
+	return plus, minus, minus - total
+}
+
+// headerLayout places the actions of one header row before its counts, and
+// returns the column where the title has to end.
 func (document *Document) headerLayout(fileIndex, width int) ([]headerAction, int) {
+	_, _, end := document.headerCounts(width)
+	end -= 2
 	leading := min(20, width/2)
-	actions, start := document.layoutTrailingActions(document.actionsFor(fileIndex), width, leading)
-	if first, discard := document.actionColumns(width); first >= leading {
+	actions, start := document.layoutTrailingActions(document.actionsFor(fileIndex), end, leading)
+	if first, discard := document.actionColumns(end); first >= leading {
 		// The files have different actions: a column for each keeps the
-		// actions and the counts of all of them in line.
+		// actions of all of them in line.
 		for i := range actions {
 			switch actions[i].op {
 			case OpStage, OpUnstage:
@@ -1010,11 +1137,20 @@ func (document *Document) headerLayout(fileIndex, width int) ([]headerAction, in
 			}
 		}
 		start = first - 1
+	} else if first >= 0 && len(actions) > 0 {
+		// A narrow list keeps the first action, in one column.
+		actions = actions[:1]
+		actions[0].x = end - ui.BareButtonWidth("Unstage")
+		start = actions[0].x - 1
 	}
-	if len(actions) > 0 {
-		start-- // a second blank before the buttons
-	}
-	return actions, start - rendering.VisibleWidth(document.statsText(&document.files[fileIndex]))
+	return actions, start
+}
+
+// headerActionsShown reports whether a header paints its actions. The files of
+// a commit have only Open, which comes with the pointer: the keys and a double
+// click open a file too.
+func (document *Document) headerActionsShown(fileIndex, rowIndex int) bool {
+	return document.touch || !document.files[fileIndex].Historical || document.hovered && document.hoverRow == rowIndex
 }
 
 // actionColumns returns the columns of the first action and of Discard in a
@@ -1095,6 +1231,10 @@ func (document *Document) Paint(buf *surface.CellBuffer, originX, originY int, c
 	}
 	sticky := document.stickyFile()
 	y += document.body.Y
+	if document.flowsSides() {
+		document.paintSides(buf, x, y)
+		return
+	}
 	for local := 0; local < document.body.H; local++ {
 		index := document.scroll.Offset() + local
 		if local < document.controlRows() && sticky >= 0 {
@@ -1181,28 +1321,36 @@ func (document *Document) breakFill() cell.Color {
 func (document *Document) paintHeader(buf *surface.CellBuffer, x, y, fileIndex, rowIndex int) {
 	tokens := document.tokens
 	file := &document.files[fileIndex]
-	width := document.body.W
-	fill := tokens.Color(ui.ColorSubPaneBg)
+	width, end := document.body.W, document.actionEnd()
+	folded := document.fileCollapsed(fileIndex)
+	// Closed files are a quiet list. The header of an open one leads its lines.
+	fill, attr := tokens.Color(document.surface), cell.Attrs(0)
+	if !folded {
+		fill, attr = tokens.Color(ui.ColorSubPaneBg), cell.AttrBold
+	}
 	hovered := document.hovered && document.hoverRow == rowIndex
-	if hovered && document.actionAt(rowIndex, document.hoverX) == "" {
+	switch {
+	case hovered && document.actionAt(rowIndex, document.hoverX) == "":
 		fill = tokens.Color(ui.ColorHover)
+	case document.fileCursor == fileIndex && len(document.files) > 1 && document.currentFileIndex() == fileIndex:
+		fill = tokens.Color(ui.ColorSelection) // the keys act on this file
 	}
 	buf.FillRect(surface.Rect{X: x, Y: y, W: width, H: 1}, cell.BlankCell(fill))
-	mark := ui.DisclosureMark{X: 1, W: min(max(0, width-1), ui.DisclosureMarkWidth), H: 1, Expanded: !document.fileCollapsed(fileIndex)}
+	mark := ui.DisclosureMark{X: 1, W: min(max(0, width-1), ui.DisclosureMarkWidth), H: 1, Expanded: !folded}
 	mark.Paint(buf, x, y, tokens, tokens.Color(ui.ColorMuted), fill, ui.StateDefault)
-	col := 1 + ui.DisclosureMarkWidth
-	actions, statsX := document.headerLayout(fileIndex, document.actionEnd())
-	limit, stats := max(col, statsX-1), document.statsText(file)
-	name, _ := SplitPath(file.Path())
-	if stats != "" && col+2+tokens.FileIconWidth(name)+rendering.VisibleWidth(name) > limit {
-		// The name of the file comes before the counts of its lines.
-		limit, stats = max(col, statsX+rendering.VisibleWidth(stats)), ""
+	actions, limit := document.headerLayout(fileIndex, end)
+	document.paintName(buf, x, y, 1+ui.DisclosureMarkWidth, limit, file, fill, attr)
+	code := file.Code()
+	buf.WriteString(x+end-document.headerCols.code, y, code, tokens.Color(CodeRole(code, file.Change.Area)), fill, 0)
+	if plusEnd, minusEnd, _ := document.headerCounts(end); minusEnd > 0 && document.statsText(file) != "" {
+		plus, minus := ChangedLines(file.Added, file.Removed)
+		plus, minus = strings.TrimSpace(plus), strings.TrimSpace(minus)
+		buf.WriteString(x+plusEnd-rendering.VisibleWidth(plus), y, plus, tokens.Color(ui.ColorDiffAddition), fill, 0)
+		buf.WriteString(x+minusEnd-rendering.VisibleWidth(minus), y, minus, tokens.Color(ui.ColorDiffDeletion), fill, 0)
 	}
-	col = document.paintTitle(buf, x, y, col, limit, file, fill)
-	if stats != "" && statsX > col-2 {
-		document.paintStats(buf, x+statsX, y, file, fill)
+	if document.headerActionsShown(fileIndex, rowIndex) {
+		document.paintActions(buf, x, y, actions, fill, hovered, false)
 	}
-	document.paintActions(buf, x, y, actions, fill, hovered, false)
 }
 
 func (document *Document) paintStats(buf *surface.CellBuffer, x, y int, file *File, fill cell.Color) {
@@ -1234,14 +1382,19 @@ func (document *Document) PaintTitle(buf *surface.CellBuffer, x, y, width int, f
 // paintTitle paints the status letter, icon, name and folder of a file from
 // column col up to limit, and returns the column two blanks after them.
 func (document *Document) paintTitle(buf *surface.CellBuffer, x, y, col, limit int, file *File, fill cell.Color) int {
-	tokens := document.tokens
 	code := file.Code()
-	buf.WriteString(x+col, y, code, tokens.Color(CodeRole(code, file.Change.Area)), fill, cell.AttrBold)
-	col += rendering.VisibleWidth(code) + 1
+	buf.WriteString(x+col, y, code, document.tokens.Color(CodeRole(code, file.Change.Area)), fill, cell.AttrBold)
+	return document.paintName(buf, x, y, col+rendering.VisibleWidth(code)+1, limit, file, fill, cell.AttrBold)
+}
+
+// paintName paints the icon, name and folder of a file from column col up to
+// limit, and returns the column two blanks after them.
+func (document *Document) paintName(buf *surface.CellBuffer, x, y, col, limit int, file *File, fill cell.Color, attr cell.Attrs) int {
+	tokens := document.tokens
 	name, dir := SplitPath(file.Path())
 	col += tokens.PaintFileIcon(buf, x+col, y, limit-col, name, cell.NoColor, fill)
 	nameText := rendering.TruncateVisual(name, max(0, limit-col), "…")
-	buf.WriteString(x+col, y, nameText, tokens.Color(ui.ColorFg), fill, cell.AttrBold)
+	buf.WriteString(x+col, y, nameText, tokens.Color(ui.ColorFg), fill, attr)
 	col += rendering.VisibleWidth(nameText) + 2
 	detail := dir
 	if file.Comparison.OriginalPath != "" {
@@ -1481,7 +1634,9 @@ func (document *Document) actionAt(rowIndex, localX int) Op {
 	row := document.rows.At(rowIndex)
 	switch row.kind {
 	case rowHeader:
-		actions, _ = document.headerLayout(row.file, document.actionEnd())
+		if document.headerActionsShown(row.file, rowIndex) {
+			actions, _ = document.headerLayout(row.file, document.actionEnd())
+		}
 	case rowHunk:
 		actions = document.hunkLayout(row.file, row.block, document.actionEnd())
 	default:
@@ -1569,7 +1724,7 @@ func (document *Document) handle(ctx ui.EventContext, evt ui.Event) ui.EventResu
 			document.dragTo(ctx)
 			return paint
 		}
-		index, _ := document.rowAt(ctx.LocalY)
+		index, _ := document.rowOn(document.sideAt(ctx.LocalX), ctx.LocalY)
 		if index != document.hoverRow || ctx.LocalX != document.hoverX {
 			document.hoverRow, document.hoverX = index, ctx.LocalX
 			return paint
@@ -1587,7 +1742,7 @@ func (document *Document) handle(ctx ui.EventContext, evt ui.Event) ui.EventResu
 		if evt.MouseClick.Button != tea.MouseLeft {
 			return ui.EventResult{}
 		}
-		index, _ := document.rowAt(ctx.LocalY)
+		index, _ := document.rowOn(document.sideAt(ctx.LocalX), ctx.LocalY)
 		if index < 0 {
 			return ui.EventResult{Handled: true}
 		}

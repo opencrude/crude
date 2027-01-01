@@ -79,21 +79,34 @@ func (m *App) statusHeaderLeftSegments() []shellheader.Segment {
 				}
 			}
 			segments = append(segments, shellheader.Segment{Text: full, Short: text, Role: ui.ColorMuted, Action: "git-branch", Priority: 2})
-			if changes, _ := gitChanges(panelchrome.NerdFont(m.Theme), snapshot); changes != "" {
-				segments = append(segments, shellheader.Segment{Text: changes, Role: ui.ColorMuted, Action: "git-changes", Priority: 2})
-			}
+			segments = append(segments, gitHeaderCounts(panelchrome.NerdFont(m.Theme), snapshot)...)
 		}
 	}
 	return segments
 }
 
-// gitChanges supplies both strips from the same Git snapshot. Neither
+// gitHeaderCounts are the counts beside the branch. Each one opens what it
+// counts: the changed files, the commits to push and the commits to pull.
+func gitHeaderCounts(nerd bool, snapshot gitrepo.Snapshot) []shellheader.Segment {
+	var segments []shellheader.Segment
+	add := func(count int, text, tooltip, action string) {
+		if count > 0 {
+			segments = append(segments, shellheader.Segment{Text: text, Tooltip: tooltip, Role: ui.ColorMuted, Action: action, Priority: 2})
+		}
+	}
+	files := len(snapshot.Changes)
+	add(files, ui.IconText(ui.EditIcon.ForFont(nerd), strconv.Itoa(files)), gitCountNoun(files, "changed file"), "git-changes")
+	add(snapshot.Ahead, fmt.Sprintf("↑%d", snapshot.Ahead), gitCountNoun(snapshot.Ahead, "commit")+" to push", "git-outgoing")
+	add(snapshot.Behind, fmt.Sprintf("↓%d", snapshot.Behind), gitCountNoun(snapshot.Behind, "commit")+" to pull", "git-incoming")
+	return segments
+}
+
+// gitChanges supplies the strip at the bottom from the Git snapshot. Neither
 // the accessible label nor the tooltip depends on how much text fits.
 func gitChanges(nerd bool, snapshot gitrepo.Snapshot) (string, string) {
 	var parts []string
 	label := "Git"
 	if count := len(snapshot.Changes); count > 0 {
-		// Leave room for Ghostty to draw the full pencil.
 		parts = append(parts, ui.IconText(ui.EditIcon.ForFont(nerd), strconv.Itoa(count)))
 		label += ", " + gitCountNoun(count, "changed file")
 	}
@@ -1109,6 +1122,8 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 		return nil
 	case action == "git:open":
 		return m.toggleGitPanel()
+	case action == gitShowPullAction:
+		return m.showLastGitPull(msg.Item.Owner)
 	case action == "history:open":
 		return m.openLocalHistory()
 	case action == "memory:open":

@@ -130,7 +130,7 @@ func TestAgentsViewShowsCurrentAndPreviousAgents(t *testing.T) {
 	}
 	app.RemoveOrchestrator("agent-1")
 	rows = agentsPanel(t, app)
-	if panelRow(rows, newChatTitle) != 1 || panelRow(rows, "Now") >= 0 || strings.TrimSpace(rows[4]) == "" || panelRow(rows, "Ship the rel") < 3 {
+	if panelRow(rows, newChatTitle) != 1 || panelRow(rows, "Active") >= 0 || strings.TrimSpace(rows[4]) == "" || panelRow(rows, "Ship the rel") < 3 {
 		t.Fatalf("empty group reserved rows: %v", rows)
 	}
 }
@@ -144,12 +144,12 @@ func TestWorkingChatMovesFirstWithoutHidingSavedChats(t *testing.T) {
 	for frame := range 3 {
 		rows := agentsPanel(t, app)
 		first, ok := app.activity.list.ItemAtLocalY(4)
-		if panelRow(rows, "Now") != 3 || !ok || first.ID != "agent:busy" || !first.Busy || panelRow(rows, "Fix compiler") <= 4 {
+		if panelRow(rows, "Active") != 3 || !ok || first.ID != "agent:busy" || !first.Busy || panelRow(rows, "Fix compiler") <= 4 {
 			t.Fatalf("frame %d lost the working or saved chat: %+v %v", frame, first, rows)
 		}
 	}
 	node.State.Streaming = false
-	if rows := agentsPanel(t, app); panelRow(rows, "Now") >= 0 || panelRow(rows, "Fix compiler") < 0 {
+	if rows := agentsPanel(t, app); panelRow(rows, "Active") >= 0 || panelRow(rows, "Fix compiler") < 0 {
 		t.Fatalf("old working group survived: %v", rows)
 	}
 }
@@ -157,7 +157,7 @@ func TestWorkingChatMovesFirstWithoutHidingSavedChats(t *testing.T) {
 func TestAgentsSearchFindsCurrentAndPreviousAgents(t *testing.T) {
 	app := newAgentsViewApp(t, "Fix compiler warnings", "Improve documentation")
 	app.ws.AgentMgr().AddOrchestrator("busy", &agentstate.State{Streaming: true})
-	if rows := agentsPanel(t, app); panelRow(rows, "Now") < 0 || panelRow(rows, "Fix compiler") < 0 {
+	if rows := agentsPanel(t, app); panelRow(rows, "Active") < 0 || panelRow(rows, "Fix compiler") < 0 {
 		t.Fatal("working and saved chats must both be visible")
 	}
 	app.setFocusTree()
@@ -167,7 +167,7 @@ func TestAgentsSearchFindsCurrentAndPreviousAgents(t *testing.T) {
 		runAppCommand(t, app, cmd)
 	}
 	rows := agentsPanel(t, app)
-	if panelRow(rows, "Fix compiler") < 0 || panelRow(rows, "Improve docum") >= 0 || panelRow(rows, "Now") >= 0 || panelRow(rows, newChatTitle) != 1 {
+	if panelRow(rows, "Fix compiler") < 0 || panelRow(rows, "Improve docum") >= 0 || panelRow(rows, "Active") >= 0 || panelRow(rows, newChatTitle) != 1 {
 		t.Fatalf("search did not filter chats: %v", rows)
 	}
 	if item, ok := app.activity.list.SelectedItem(); !ok || item.ID != sidebarItemPreviousPrefix+"saved-a" {
@@ -177,7 +177,7 @@ func TestAgentsSearchFindsCurrentAndPreviousAgents(t *testing.T) {
 		_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 		runAppCommand(t, app, cmd)
 	}
-	if rows = agentsPanel(t, app); panelRow(rows, "Fix compiler") < 0 || panelRow(rows, "Improve docum") < 0 || panelRow(rows, "Now") < 0 || panelRow(rows, newChatTitle) != 1 {
+	if rows = agentsPanel(t, app); panelRow(rows, "Fix compiler") < 0 || panelRow(rows, "Improve docum") < 0 || panelRow(rows, "Active") < 0 || panelRow(rows, newChatTitle) != 1 {
 		t.Fatalf("clearing the search did not restore the groups:\n%s", strings.Join(rows, "\n"))
 	}
 }

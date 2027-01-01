@@ -22,6 +22,8 @@ var (
 	previousIcon = ui.ActionIcon{Text: "↑", Nerd: "\uf062"}
 	nextIcon     = ui.ActionIcon{Text: "↓", Nerd: "\uf063"}
 	unifiedIcon  = ui.ActionIcon{Text: "Unified", Nerd: "\uf036"}
+	changesIcon  = ui.ActionIcon{Text: "Changes only", Nerd: ui.FoldIcon.Nerd}
+	wholeIcon    = ui.ActionIcon{Text: "Whole file", Nerd: ui.UnfoldIcon.Nerd}
 	allIcon      = ui.ActionIcon{Text: "All changes", Nerd: "\U000f0645"}
 
 	fileIcons = map[gitdiff.Op]ui.ActionIcon{
@@ -39,6 +41,7 @@ type toolbar struct {
 	all              *ui.IconButton
 	previous, next   *ui.IconButton
 	expand, collapse *ui.IconButton
+	whole            *ui.IconButton // of a lone file: every line, or the changes
 	view, refresh    *ui.IconButton
 	actions          []gitdiff.FileAction
 }
@@ -53,6 +56,7 @@ func newToolbar(id ui.ComponentID, tokens *ui.TokenSet) *toolbar {
 		next:     button("next", "Next change (N)", actionNext),
 		expand:   button("expand", "Expand all files (Shift+Z)", actionExpandAll),
 		collapse: button("collapse", "Collapse all files (Shift+Z)", actionCollapseAll),
+		whole:    button("whole", "", actionWhole),
 		view:     button("presentation", "", actionPresentation),
 		refresh:  button("refresh", "Refresh (Ctrl+R)", ActionRefresh),
 	}
@@ -63,7 +67,7 @@ func newToolbar(id ui.ComponentID, tokens *ui.TokenSet) *toolbar {
 }
 
 func (bar *toolbar) buttons() []*ui.IconButton {
-	return []*ui.IconButton{bar.file[0], bar.file[1], bar.file[2], bar.previous, bar.next, bar.expand, bar.collapse, bar.view, bar.all, bar.refresh}
+	return []*ui.IconButton{bar.file[0], bar.file[1], bar.file[2], bar.previous, bar.next, bar.expand, bar.collapse, bar.whole, bar.view, bar.all, bar.refresh}
 }
 
 func (bar *toolbar) setTokens(tokens *ui.TokenSet) {
@@ -114,6 +118,15 @@ func (screen *Screen) commands() []command {
 		bar.expand.SetGlyph(ui.UnfoldIcon.ForFont(nerd))
 		bar.collapse.SetGlyph(ui.FoldIcon.ForFont(nerd))
 		out = append(out, command{bar.expand, 6, true}, command{bar.collapse, 6, false})
+	}
+	if screen.document.HasUnchanged() {
+		icon, name := changesIcon, "Show only the changes (W)"
+		if !screen.document.Whole() {
+			icon, name = wholeIcon, "Show the whole file (W)"
+		}
+		bar.whole.SetGlyph(icon.ForFont(nerd))
+		bar.whole.SetName(name)
+		out = append(out, command{bar.whole, 6, true})
 	}
 	icon, name := unifiedIcon, "Show one column (V)"
 	if screen.document.Presentation() != gitdiff.Split {

@@ -65,9 +65,10 @@ func (h *homePage) children() []ui.Component {
 	return []ui.Component{h.brand, h.prompt, h.lead, h.terminal, h.git, h.chatsTitle, h.chats, h.rule, h.skills, h.mcp}
 }
 
+// The icons of the two chips. Without the icon font they are only words.
 var (
-	folderOpenIcon = ui.OpenFolderIcon
-	terminalIcon   = ui.ActionIcon{Nerd: "\uf120"}
+	newWorkspaceIcon = ui.ActionIcon{Nerd: ui.AddIcon.Nerd}
+	terminalIcon     = ui.ActionIcon{Nerd: ui.TerminalIcon.Nerd}
 )
 
 // leadModelWidth is the most room of a model beside the agent that leads. The
@@ -84,7 +85,7 @@ func (h *homePage) sync() {
 	h.prompt.name = name
 	h.lead.SetChoice("")
 	h.nameLead(true)
-	s.openWorkspace.SetLabel(folderOpenIcon.Prefix(s.nerd && !s.phone, "New workspace"))
+	s.openWorkspace.SetLabel(newWorkspaceIcon.Prefix(s.nerd && !s.phone, "New workspace"))
 	h.terminal.SetLabel(terminalIcon.Prefix(s.nerd, "Terminal"))
 	git := "Git"
 	if s.place.Changes != "" {
@@ -144,7 +145,7 @@ func (h *homePage) setFrame(before, frame int) bool {
 // The sizes of the page. Each part gives its place away when the window is too
 // small for it, the mark first.
 const (
-	promptWidth  = 88
+	promptWidth  = ui.PageWidth
 	twoListWidth = 84 // the chats stand beside the workspaces
 	promptRows   = 5
 	promptShort  = 3

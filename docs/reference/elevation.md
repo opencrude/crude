@@ -7,7 +7,9 @@
 The first process to start the shared core determines its rights. Before an
 administrator or root launch, the terminal warns that **all agents and
 terminals**, including those in connected windows, can change system files.
-Type `yes` to continue. Enter, EOF and an unavailable terminal do not approve.
+**Cancel** is the default. Choose **Start anyway** with the arrow keys, or type
+`yes`, and press Enter. Enter alone, Esc, EOF and an unavailable terminal do not
+approve.
 For a headless client, start the core in a terminal first. The launcher asks
 before starting its detached copy. A direct `--core` asks at its own terminal.
 
@@ -159,7 +161,7 @@ reconciliation, not another write.
 ## Verification
 
 Use focused `TestOneApprovalServesEveryUse`, `TestShellAccessConnectedRequest`, `TestGrantOwnsExactCommands`,
-`TestAccessDecisionBoundToOwnerAndRevocation` and `TestCoreRightsDecision`.
+`TestAccessDecisionBoundToOwnerAndRevocation` and `TestCoreRightsQuestionNamesTheDanger`.
 Without changing real system rights, these exercise human decisions, task
 lifetime and the connected command path. Separately test a fresh profile in
 an administrator terminal, an ordinary window, a paired device, real OS

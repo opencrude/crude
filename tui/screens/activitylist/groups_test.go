@@ -11,7 +11,7 @@ import (
 func groupedRows(current, saved int) []ui.ListItem {
 	var rows []ui.ListItem
 	if current > 0 {
-		rows = append(rows, ui.ListItem{ID: "now", Label: "Now", Header: true})
+		rows = append(rows, ui.ListItem{ID: "now", Label: "Active", Header: true})
 	}
 	for i := range current {
 		rows = append(rows, ui.ListItem{ID: fmt.Sprintf("agent:a%d", i), Label: fmt.Sprintf("Agent%d", i), Icon: "◆"})

@@ -3,27 +3,13 @@ package launcher
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"crude/tui/cell"
 	"crude/tui/surface"
 	"crude/tui/ui"
 )
 
-// brandLetters is the name in square dots. Half a cell is about as high as a
-// cell is wide, so two rows of dots make one row of the page.
-var brandLetters = [...]string{
-	" ####   #####   ##  ##  #####   ###### ",
-	"######  ######  ##  ##  ######  ###### ",
-	"##  ##  ##  ##  ##  ##  ##  ##  ##     ",
-	"##      ######  ##  ##  ##  ##  #####  ",
-	"##      #####   ##  ##  ##  ##  #####  ",
-	"##  ##  ## ##   ##  ##  ##  ##  ##     ",
-	"######  ##  ##  ######  ######  ###### ",
-	" ####   ##  ##   ####   #####   ###### ",
-}
-
 const (
-	brandWidth = 38
-	brandRows  = len(brandLetters) / 2
+	brandWidth = ui.BannerWidth
+	brandRows  = ui.BannerHeight
 	brandGap   = 3 // between the picture and the name
 )
 
@@ -87,32 +73,7 @@ func (b *brand) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) 
 		x += icon.Cols + brandGap
 	}
 	x += room
-	// The name goes from a light to the full accent, as the icon does.
-	accent := t.Color(ui.ColorAccent)
-	light := accent.Blend(t.Color(ui.ColorFg), .45)
-	if cell.RelativeLuminance(bg) > .5 {
-		light = accent.Blend(bg, .4) // a darker ink would be brown
-	}
-	ink := func(dots int) cell.Color {
-		if t.Lines() {
-			return accent
-		}
-		return light.Blend(accent, float32(dots)/float32(len(brandLetters)-1))
-	}
-	for row := range brandRows {
-		top, bottom := brandLetters[2*row], brandLetters[2*row+1]
-		for i := range brandWidth {
-			up, down := top[i] == '#', bottom[i] == '#'
-			switch {
-			case up && down:
-				buf.Set(x+i, y+row, cell.NewCell('▀', ink(2*row), ink(2*row+1), 0))
-			case up:
-				buf.Set(x+i, y+row, cell.NewCell('▀', ink(2*row), bg, 0))
-			case down:
-				buf.Set(x+i, y+row, cell.NewCell('▄', ink(2*row+1), bg, 0))
-			}
-		}
-	}
+	ui.PaintBanner(buf, x, y, brandWidth, t, bg)
 }
 
 func (b *brand) Semantics() ui.Semantics { return ui.Semantics{Role: ui.RoleLabel, Label: "Crude"} }

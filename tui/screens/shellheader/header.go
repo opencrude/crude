@@ -364,8 +364,11 @@ func (s *Screen) layoutSegments(ctx ui.LayoutContext, x, innerW int) {
 func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, separator string) {
 	for i, segment := range segments {
 		if i > 0 {
-			s.runs = append(s.runs, positionedRun{x, paintRun{text: separator, fg: s.color(ui.ColorMuted)}})
-			x += rendering.VisibleWidth(separator)
+			gap := rendering.VisibleWidth(separator)
+			if !ui.IsIcon(segment.Text) { // a dot parts words; an icon stands by itself
+				s.runs = append(s.runs, positionedRun{x, paintRun{text: separator, fg: s.color(ui.ColorMuted)}})
+			}
+			x += gap
 		}
 		width := rendering.VisibleWidth(segment.Text)
 		bold := segment.Role == ui.ColorAccent

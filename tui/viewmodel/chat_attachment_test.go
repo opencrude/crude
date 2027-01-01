@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
@@ -260,7 +261,7 @@ func attachmentTranscriptPoint(t *testing.T, app *App, label string) (int, int) 
 			return app.chat.rect.X + at + 1, y
 		}
 	}
-	t.Fatalf("attachment %q not painted in transcript %+v", label, app.chat.rect)
+	t.Fatalf("attachment %q not painted in transcript %+v\n%s", label, app.chat.rect, ansi.Strip(app.View().RenderContent()))
 	return 0, 0
 }
 

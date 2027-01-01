@@ -62,7 +62,7 @@ func TerminalWidthProbeCorpus() []string {
 		"بِ", "\ufeb3", "\ufb58",
 		// Crude's fixed Nerd Font chrome. Dynamic file icons share the same PUA
 		// cell policy, while these representatives protect every persistent rail.
-		"\U000f06a9", "\uf120", "\uf418", fileicons.Folder, fileicons.SettingsGear,
+		"\U000f06a9", "\U000f018d", "\uf418", fileicons.Folder, fileicons.SettingsGear,
 	}
 	return corpus
 }

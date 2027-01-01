@@ -1065,7 +1065,7 @@ the agent, not a second line of text in the sidebar.
 | Finished | `nf-cod-check` (`+`), green | finished |
 | Idle | the agent's own icon, muted | none |
 
-Minimizing hides a tab. It does not stop the agent. **Now** groups work
+Minimizing hides a tab. It does not stop the agent. **Active** groups work
 that is active or needs attention. More urgent work comes first. The other
 chats follow in order of last use under **Today**, **Yesterday**, **Last 7
 days**, **Last 30 days** or **Older**. Headings do not open or close.
@@ -1220,6 +1220,14 @@ The Git **Changes** review (every changed file, or one commit, stacked in one
 `gitdiff.Document`) and local comparison tabs move/split through the same main
 groups as documents and agents. Git keeps its exact reviewed-byte stage/unstage
 policy and its shown-set commit check.
+
+A review of one file shows the whole file and starts at its first change; **W**
+leaves only the changes. Side by side, each side then runs on without blank rows
+(`gitdiff/sides.go`). A band between them joins the lines of a change. Where one
+side has no lines, a thin line shows their place. The scroll position counts the
+rows of the aligned comparison, and equal lines meet a third down the view. Paint,
+pointer and selection all ask `rowOn` which line a side shows on a row. Several
+files keep equal lines on one row, with the same curve in the empty numbers.
 
 The Git executable is the one authority for Git's two content forms
 (repository form in HEAD/index, working-tree form on disk, translated per path

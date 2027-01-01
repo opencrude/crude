@@ -12,9 +12,10 @@ import (
 )
 
 // Card is a choice that people make often, so it is large: the last workspace
-// of the start page, a new session and the last chat of workspace home. A
-// mouse and keys get an outline; the accent shows the focus. A finger gets a
-// filled card.
+// of the start page, a new session and the last chat of workspace home. For a
+// mouse and keys it looks like the field for a first message: it has the fill
+// and the edge of a window, and the edge shows the focus. A finger gets a
+// rounded card.
 type Card struct {
 	ui.Base
 	tokens *ui.TokenSet
@@ -33,10 +34,10 @@ type CardText struct {
 	Go bool
 }
 
-// The rows of a card: its outline and two lines, or three lines with an arrow.
+// The rows of a card: its edge and two lines, or three lines with an arrow.
 const (
 	CardRows      = 4
-	cardShortRows = 3 // one line of text in its outline
+	cardShortRows = 3 // one line of text in its edge
 	PhoneGoRows   = 5
 )
 
@@ -65,7 +66,8 @@ func (c *Card) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	c.SetBounds(r)
 }
 
-// Paint draws an outlined card for a pointer and a filled one for a finger.
+// Paint draws a card with the edge of a window for a pointer and a rounded one
+// for a finger.
 func (c *Card) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	r := c.Bounds()
 	if r.W < 8 || r.H < cardShortRows || c.tokens == nil {
@@ -75,17 +77,21 @@ func (c *Card) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 		c.paintTouch(buf, ox, oy, r)
 		return
 	}
-	bg, fg, muted, accent := c.tokens.Color(ui.ColorBg), c.tokens.Color(ui.ColorFg), c.tokens.Color(ui.ColorMuted), c.tokens.Color(ui.ColorAccent)
-	border := c.tokens.Color(ui.ColorBorder)
+	bg, fg, muted, accent := c.tokens.Color(ui.ColorPopupBg), c.tokens.Color(ui.ColorFg), c.tokens.Color(ui.ColorMuted), c.tokens.Color(ui.ColorAccent)
+	border := c.tokens.Color(ui.ColorPopupBorder)
 	switch {
 	case ctx.Focused:
-		border = accent
+		border = c.tokens.Color(ui.ColorPopupBorderFocused)
 	case ctx.Hovered:
-		border = muted
+		border = border.Blend(fg, .3)
 	}
 	card := ui.Rect{X: ox + r.X, Y: oy + r.Y, W: r.W, H: r.H}
 	ui.FillRect(buf, 0, 0, card, cell.BlankCell(bg))
-	ui.PaintOutline(buf, card, c.tokens, border, bg)
+	if c.tokens.Lines() {
+		ui.PaintOutline(buf, card, c.tokens, border, c.tokens.Color(ui.ColorBg)) // the fill ends at the line
+	} else {
+		ui.PaintEdge(buf, card, border, bg, false)
+	}
 	x, y, w := card.X+2, card.Y+1, r.W-4
 	if c.text.Icon != "" {
 		buf.WriteString(x, y, c.text.Icon, accent, bg, 0)

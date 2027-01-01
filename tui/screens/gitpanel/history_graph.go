@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -226,7 +227,16 @@ func (panel *Panel) AppendImagePlacements(out []tea.ImagePlacement) []tea.ImageP
 	return append(out, panel.graphPaint.placements...)
 }
 
+// NextStep is the time until the subject under the pointer moves, if one does.
+func (panel *Panel) NextStep(frame int) (time.Duration, bool) {
+	if !panel.HistoryVisible() || !panel.walk.Walking() {
+		return 0, false
+	}
+	return panel.walk.NextStep(frame), true
+}
+
 func (panel *Panel) beginGraphPaint() {
+	panel.walk.Begin()
 	paint := &panel.graphPaint
 	paint.placements = paint.placements[:0]
 	paint.columns = 0
@@ -330,8 +340,11 @@ func (panel *Panel) paintHistoryRow(buf *surface.CellBuffer, x, y, width int, it
 		gap = 1
 	}
 	space := end - col
-	if space-rendering.VisibleWidth(detail)-gap-rendering.VisibleWidth(label) < 22 {
-		if commit, ok := item.Payload.(gitrepo.CommitSummary); ok {
+	if commit, ok := item.Payload.(gitrepo.CommitSummary); ok {
+		switch {
+		case panel.details.shown && !columns:
+			detail = ui.RelativeAge(commit.When, panel.historyRead) // the hash is beside the log
+		case space-rendering.VisibleWidth(detail)-gap-rendering.VisibleWidth(label) < 22:
 			detail = commit.ShortHash
 		}
 	}
@@ -368,7 +381,12 @@ func (panel *Panel) paintHistoryRow(buf *surface.CellBuffer, x, y, width int, it
 		}
 		suffix(text, role, 0, minSubjectCols)
 	}
-	if col < end {
-		buf.WriteString(col, y, rendering.TruncateVisual(item.Label, end-col, "…"), ink, fill, 0)
+	if col >= end {
+		return
 	}
+	if ctx.Hovered && panel.history.HoveredID() == item.ID {
+		panel.walk.Write(buf, col, y, end-col, item.Label, ink, fill, 0, t, ctx.Frame)
+		return
+	}
+	ui.WriteTitle(buf, col, y, end-col, item.Label, ink, fill, 0, t)
 }

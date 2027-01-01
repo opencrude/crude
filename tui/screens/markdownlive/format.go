@@ -33,7 +33,7 @@ var formats = [...]formatCommand{
 	{"bullet", "Bullet list", "\uf0ca", "-", 'l', mdsyntax.ListItem, "- "},
 	{"number", "Numbered list", "\uf0cb", "1", 'n', mdsyntax.ListItem, "1. "},
 	{"task", "Task list", "\uf14a", "x", 't', mdsyntax.ListItem, "- [ ] "},
-	{"block", "Code block", "\uf120", "{}", 'd', mdsyntax.CodeBlock, "```"},
+	{"block", "Code block", "\U000f018d", "{}", 'd', mdsyntax.CodeBlock, "```"},
 	{"table", "Insert table", "\uf0ce", "|", 'a', mdsyntax.Table, ""},
 	{"row", "Insert row below", "\U000f04f3", "+R", 'r', mdsyntax.TableRow, ""},
 	{"column", "Insert column after this cell", "\U000f04ec", "+C", 'j', mdsyntax.TableCell, ""},

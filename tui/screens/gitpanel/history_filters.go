@@ -10,6 +10,7 @@ const (
 	HistoryFilterFormID ui.ComponentID = "gitpanel/history-filter-form"
 	historyFilterBarID  ui.ComponentID = "gitpanel/history-filter-actions"
 	HistoryBranchID     ui.ComponentID = "gitpanel/history-branch"
+	HistoryPullID       ui.ComponentID = "gitpanel/history-pull"
 	HistoryAuthorID     ui.ComponentID = "gitpanel/history-author"
 	HistoryDateID       ui.ComponentID = "gitpanel/history-date"
 	HistoryPathID       ui.ComponentID = "gitpanel/history-path"
@@ -17,8 +18,9 @@ const (
 	ActionHistoryFiltersApply = "gitpanel.history-filters.apply"
 	ActionHistoryFiltersClear = "gitpanel.history-filters.clear"
 	ActionHistoryFiltersClose = "gitpanel.history-filters.close"
-	// The four fields beside the search open the menu of one filter each.
+	// The fields beside the search open the menu of one filter each.
 	ActionHistoryBranch = "gitpanel.history-branch"
+	ActionHistoryPull   = "gitpanel.history-pull"
 	ActionHistoryAuthor = "gitpanel.history-author"
 	ActionHistoryDate   = "gitpanel.history-date"
 	ActionHistoryPath   = "gitpanel.history-path"
@@ -32,7 +34,7 @@ const (
 
 // HistoryChoices are the values of the filters beside the search. An empty
 // one filters nothing.
-type HistoryChoices struct{ Branch, Author, Date, Path string }
+type HistoryChoices struct{ Branch, Pull, Author, Date, Path string }
 
 func (panel *Panel) newHistoryChoices() {
 	for _, field := range []struct {
@@ -40,6 +42,7 @@ func (panel *Panel) newHistoryChoices() {
 		label, action string
 	}{
 		{HistoryBranchID, "Branch", ActionHistoryBranch},
+		{HistoryPullID, "Pull", ActionHistoryPull},
 		{HistoryAuthorID, "Author", ActionHistoryAuthor},
 		{HistoryDateID, "Date", ActionHistoryDate},
 		{HistoryPathID, "Path", ActionHistoryPath},
@@ -52,7 +55,7 @@ func (panel *Panel) newHistoryChoices() {
 
 // SetHistoryChoices shows what each filter beside the search lets through.
 func (panel *Panel) SetHistoryChoices(values HistoryChoices) {
-	for i, value := range []string{values.Branch, values.Author, values.Date, values.Path} {
+	for i, value := range []string{values.Branch, values.Pull, values.Author, values.Date, values.Path} {
 		panel.logChoices[i].SetChoice(value)
 	}
 }

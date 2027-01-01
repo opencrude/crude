@@ -345,7 +345,10 @@ The script instead:
 2. Launches a uniquely named `CrudeShot-<GUID>` window.
 3. Accepts only the new HWND carrying that exact unique title.
 4. Activates and verifies that exact HWND before every input or capture.
-5. Discards a screenshot if another window takes focus during capture.
+5. Discards a screenshot if another window takes focus during capture, takes
+   the focus back and captures again. It stops after ten lost frames, or when
+   Windows refuses the focus for two minutes. One lost focus is no reason for
+   an agent to end a run or to ask a person.
 6. Closes the exact HWND it created, never every `WindowsTerminal.exe`.
 
 An exclusive lock file rejects concurrent Windows captures and releases

@@ -57,6 +57,8 @@ type sourceControlResultMsg struct {
 	// never sets the panel's loading state, records a status operation, notifies
 	// a failure, or touches the commit field.
 	silent bool
+	// pull is what a pull brought.
+	pull gitrepo.Pull
 	// remoteSeq identifies a fetch, pull, push or merge (runGitRemote); its
 	// completion is matched by sequence and workspace, not by read generation.
 	remoteSeq    uint64

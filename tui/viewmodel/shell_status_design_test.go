@@ -275,7 +275,7 @@ func TestEditorAndGitFactsLiveInHeaderNotFooterHints(t *testing.T) {
 	if !strings.Contains(controls, "Git * 2 ↑1 ↓2") {
 		t.Fatalf("the Git control has no counts: %q", footer)
 	}
-	for _, fact := range []string{"2", "↑1 ↓2"} {
+	for _, fact := range []string{"2", "↑1  ↓2"} {
 		if !strings.Contains(header, fact) {
 			t.Fatalf("header missing Git workspace fact %q: %q", fact, header)
 		}

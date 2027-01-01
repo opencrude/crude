@@ -66,7 +66,7 @@ func TestFooterDestinationsHaveDistinctIcons(t *testing.T) {
 			if segment.Icon == "" || seen[segment.Icon] {
 				t.Fatalf("nerd=%v: missing or repeated icon for %s: %q", nerd, segment.Action, segment.Icon)
 			}
-			want := map[string]string{"problems": "\uf071", "terminals": "\uf120", "performance": "\uf21e", "workspace": "\uf0b1", "git": "\uf418"}
+			want := map[string]string{"problems": "\uf071", "terminals": "\U000f018d", "performance": "\uf21e", "workspace": "\uf0b1", "git": "\uf418"}
 			if segment.Icon != want[segment.Action] {
 				t.Fatalf("%s: unexpected icon %q", segment.Action, segment.Icon)
 			}
@@ -249,7 +249,7 @@ func TestFooterDiagnosticCountsFollowFont(t *testing.T) {
 		seg := app.footerStatusSegments()[0]
 		want := "2E 1W 1I Problems"
 		if nerd {
-			want = "2\uf00d 1\uf071 1\uf129 Problems"
+			want = "\uf00d 2 \uf071 1 \uf129 1 Problems"
 		}
 		if !strings.HasPrefix(seg.Text, want) || seg.Icon != "" || !seg.Attention {
 			t.Fatalf("nerd=%t: %+v", nerd, seg)

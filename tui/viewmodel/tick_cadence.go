@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/tui/screens/gitpanel"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/voicelink"
@@ -87,6 +88,19 @@ func (m *App) nextTickDelay(now time.Time) time.Duration {
 		phase := time.Duration(ui.ActivityBlinkPhaseMillis) * time.Millisecond
 		delay = min(delay, phase-time.Duration(now.UnixMilli()%ui.ActivityBlinkPhaseMillis)*time.Millisecond)
 	}
+	// A title under the pointer walks one column at a time.
+	if !m.terminals.blurred {
+		if m.activity.list != nil && m.sidebarHostVisible() {
+			if wait, walks := m.activity.list.NextStep(int(now.UnixMilli())); walks {
+				delay = min(delay, wait)
+			}
+		}
+		if m.git.panel != nil && m.gitPanelOpen() {
+			if wait, walks := m.git.panel.NextStep(int(now.UnixMilli())); walks {
+				delay = min(delay, wait)
+			}
+		}
+	}
 	return delay
 }
 
@@ -103,6 +117,11 @@ func (m *App) invalidateClockContent(now time.Time) {
 		// Pane windows repaint in syncPaneWindows. The dock and main
 		// tabs use the root Host's retained surface.
 		m.rootHost.MarkComponentPaint(m.sessions.projections.jobs.ID())
+	}
+	if m.git.panel != nil && m.gitPanelOpen() {
+		if _, walks := m.git.panel.NextStep(int(now.UnixMilli())); walks {
+			m.rootHost.MarkSubtreePaint(gitpanel.ScreenID)
+		}
 	}
 	for _, body := range m.settings.pages {
 		if !body.TickPairing(now) && !body.NeedsAnimation() {

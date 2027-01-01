@@ -35,6 +35,8 @@ type DataUpdate struct {
 	Version string `json:"version"`
 	// Theme is the theme preset the update screen uses.
 	Theme string `json:"theme,omitempty"`
+	// NerdFont is the font choice of the person, or nil to detect it.
+	NerdFont *bool `json:"nerd_font,omitempty"`
 	// Done and Total measure the work in bytes of saved data.
 	Done  int64 `json:"done"`
 	Total int64 `json:"total"`

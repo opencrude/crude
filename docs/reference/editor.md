@@ -2360,8 +2360,8 @@ its clean neighbors. A skipped open-file workspace report is not a result-ID
 base for the next pull.
 
 Compact counts share `ui.DiagnosticCount`. Plain labels put the severity after
-the number (`2E 1W 1I`); with Nerd Fonts the icon follows the number,
-without a space. Aggregate
+the number (`2E 1W 1I`); with Nerd Fonts the icon stands
+before the number, as in every other label. Aggregate
 counts group hints with information under the `i` icon. Problems can show
 hints separately with a lightbulb (`H`).
 Zero counts disappear. The gutter uses the severity glyph or a single letter.

@@ -371,11 +371,12 @@ needs no fallback icon. A bare rail uses `F A W R S`. `TokenSet.Rebuild`
 resolves font-specific glyphs for every host. Errand uses the drop of
 the Crude font and alternates with its half-full form while working. Without
 the font it uses `✦` and `✧`. With Nerd Fonts, information uses an uncircled `i` and
-errors use an uncircled `×`. `ui.ActionIcon.Count` puts digits directly before
-the glyph. Its ink can extend into the gap between badges. Measure and fit
-the whole badge. Do not change terminal width profiles for ink. Git Discard
-uses the undo arrow. The Git header reserves one blank cell after its pencil
-so Ghostty can draw it at full size. Snapshot Workspace uses the save icon.
+errors use an uncircled `×`. `ui.IconText` puts one blank cell between an icon
+and its word or number, in every label and count. That cell holds the rest of
+an icon that draws past its own cell. Only an icon that almost fills both cells, such
+as the cloud or the open folder, has two (`fileicons.IsWide`, measured by `tools/iconwidth`).
+Do not change terminal width profiles for ink. Git Discard
+uses the undo arrow. Snapshot Workspace uses the save icon.
 Window and tab close actions share the close icon or `x`. Recent-workspace
 badges use the same spacing for the agent, terminal and pencil counts.
 Without Nerd Fonts, append `A` (agents), `T` (terminals) or `U` (unsaved).

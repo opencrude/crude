@@ -14,7 +14,7 @@ import (
 func PaintPath(buf *surface.CellBuffer, x, y, end int, tokens *ui.TokenSet, path string, ink, iconInk, muted, fill cell.Color, attr cell.Attrs) {
 	name, dir := SplitPath(path)
 	x += tokens.PaintFileIcon(buf, x, y, end-x, name, iconInk, fill)
-	x = buf.WriteString(x, y, rendering.TruncateVisual(name, max(0, end-x), "…"), ink, fill, attr) + 1
+	x = buf.WriteString(x, y, rendering.TruncateVisual(name, max(0, end-x), "…"), ink, fill, attr) + 2
 	if dir != "" && x < end {
 		buf.WriteString(x, y, rendering.TruncateMiddleVisual(dir, end-x, "…"), muted, fill, 0)
 	}

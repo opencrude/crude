@@ -29,7 +29,7 @@ func Prepare(request coreprotocol.Request, git *gitrepo.Service, root string, ca
 	case coreprotocol.GitRemotes, coreprotocol.GitAddRemote, coreprotocol.GitEditRemote, coreprotocol.GitRemoveRemote,
 		coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPreviewPush, coreprotocol.GitPushReviewed,
 		coreprotocol.GitLog, coreprotocol.GitCompareBranches, coreprotocol.GitCompareRevisionFile,
-		coreprotocol.GitLogAuthors, coreprotocol.GitCommitRefs, coreprotocol.GitCommitOverview, coreprotocol.GitCommitPatch, coreprotocol.GitSelectedPatch, coreprotocol.GitCompareWorkingTree:
+		coreprotocol.GitLogAuthors, coreprotocol.GitCommitRefs, coreprotocol.GitCommitOverview, coreprotocol.GitRangeOverview, coreprotocol.GitPulls, coreprotocol.GitBranchFacts, coreprotocol.GitCommitPatch, coreprotocol.GitSelectedPatch, coreprotocol.GitCompareWorkingTree:
 		return prepareExtended(request, git, canSelectGit)
 	case coreprotocol.GitPreviewIgnore:
 		return Bind(request, func(ctx context.Context, in coreprotocol.GitNamedRefRequest) (coreprotocol.GitIgnoreRequest, error) {

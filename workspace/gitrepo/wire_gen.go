@@ -563,6 +563,88 @@ func (z *BranchDeletion) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
+func (z *BranchFact) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 8
+	o = append(o, 0x98)
+	o = msgp.AppendString(o, z.Name)
+	o = msgp.AppendBool(o, z.Remote)
+	o = msgp.AppendString(o, z.Tip)
+	o = msgp.AppendString(o, z.Subject)
+	o = msgp.AppendTime(o, z.When)
+	o = msgp.AppendInt(o, z.Ahead)
+	o = msgp.AppendInt(o, z.Behind)
+	o = msgp.AppendBool(o, z.Gone)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *BranchFact) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 8 {
+		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
+		return
+	}
+	z.Name, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Name")
+		return
+	}
+	z.Remote, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Remote")
+		return
+	}
+	z.Tip, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Tip")
+		return
+	}
+	z.Subject, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Subject")
+		return
+	}
+	z.When, bts, err = msgp.ReadTimeBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "When")
+		return
+	}
+	z.Ahead, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Ahead")
+		return
+	}
+	z.Behind, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Behind")
+		return
+	}
+	z.Gone, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Gone")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *BranchFact) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.Name) + msgp.BoolSize + msgp.StringPrefixSize + len(z.Tip) + msgp.StringPrefixSize + len(z.Subject) + msgp.TimeSize + msgp.IntSize + msgp.IntSize + msgp.BoolSize
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
 func (z *BranchSummary) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 6
@@ -3069,6 +3151,76 @@ func (z *LogQuery) UnmarshalMsg(bts []byte) (o []byte, err error) {
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *LogQuery) Msgsize() (s int) {
 	s = 1 + msgp.StringPrefixSize + len(z.Ref) + msgp.StringPrefixSize + len(z.TrackingTip) + msgp.StringPrefixSize + len(z.ExcludeCommit) + msgp.BoolSize + msgp.StringPrefixSize + len(z.Author) + msgp.StringPrefixSize + len(z.Message) + msgp.StringPrefixSize + len(z.Search) + msgp.StringPrefixSize + len(z.Path) + msgp.BoolSize + msgp.TimeSize + msgp.TimeSize + msgp.BoolSize + msgp.IntSize + msgp.IntSize
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z *Pull) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 6
+	o = append(o, 0x96)
+	o = msgp.AppendString(o, z.Base)
+	o = msgp.AppendString(o, z.Tip)
+	o = msgp.AppendString(o, z.From)
+	o = msgp.AppendTime(o, z.When)
+	o = msgp.AppendInt(o, z.Commits)
+	o = msgp.AppendBool(o, z.Waiting)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *Pull) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 6 {
+		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
+		return
+	}
+	z.Base, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Base")
+		return
+	}
+	z.Tip, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Tip")
+		return
+	}
+	z.From, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "From")
+		return
+	}
+	z.When, bts, err = msgp.ReadTimeBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "When")
+		return
+	}
+	z.Commits, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Commits")
+		return
+	}
+	z.Waiting, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Waiting")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *Pull) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.Base) + msgp.StringPrefixSize + len(z.Tip) + msgp.StringPrefixSize + len(z.From) + msgp.TimeSize + msgp.IntSize + msgp.BoolSize
 	return
 }
 

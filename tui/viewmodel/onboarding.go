@@ -10,6 +10,7 @@ import (
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
 	"crude/types/setting"
+	"crude/types/usertext"
 	"crude/workspace"
 )
 
@@ -116,7 +117,8 @@ func (m *App) handleOnboardingMessage(msg tea.Msg) (bool, tea.Cmd) {
 		}
 		prompt.busy = false
 		if msg.result.Err != nil {
-			prompt.err = "The reminder preference could not be saved: " + msg.result.Err.Error()
+			m.shellLog("WARN", "CONFIG", "onboarding_save_failed", "error", msg.result.Err.Error())
+			prompt.err = usertext.Failure("Could not save this choice", msg.result.Err)
 			m.refreshAISetupReminder()
 			return true, nil
 		}
@@ -195,15 +197,14 @@ func (m *App) maybeShowAISetupReminder() {
 // keeps that work quick and cheap.
 // The whole text always shows; the frame grows instead of cutting it.
 const aiSetupDetail = "Add an account, then select models for Main Agent and Errand.\n" +
-	"Errand does background work: checkpoints, code suggestions, memory and language-server checks. " +
-	"A fast, low-cost model is a good choice for Errand. Until you select one, Errand uses the Main Agent model.\n" +
+	"Errand does the background work. A fast, low-cost model is a good choice for it. Without one, it uses the Main Agent model.\n" +
 	"You can edit files without AI."
 
 func (m *App) aiSetupReminderFrame() *ui.ComponentWidget {
 	detail := aiSetupDetail
 	if prompt := m.onboarding.prompt; prompt != nil {
 		if prompt.busy {
-			detail = "Saving your reminder preference…"
+			detail = "Saving your choice…"
 		} else if prompt.err != "" {
 			detail = prompt.err
 		}

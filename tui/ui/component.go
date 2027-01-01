@@ -186,12 +186,19 @@ const compactWidthLimit = 60
 // CompactWidth identifies the phone presentation from usable terminal cells.
 func CompactWidth(width int) bool { return width > 0 && width <= compactWidthLimit }
 
+// shortHeightLimit is the height of a screen from which rows of buttons can
+// stand apart.
+const shortHeightLimit = 20
+
 // LayoutContext is passed to Measure/Layout.
 type LayoutContext struct {
 	Theme *theme.Theme
 	// Compact shows one surface at a time: a narrow shell viewport, never a
 	// pane or list width, or a phone on its side.
-	Compact   bool
+	Compact bool
+	// Short means that the screen has few rows. Text needs them more than
+	// the blank rows between buttons.
+	Short     bool
 	DockInset int // symmetric margin outside the content of a bottom panel or a phone sheet
 	// Touch means a finger points (Host.SetCoarsePointer). Keyboard hint
 	// rows take no room then: a finger has no shortcut keys.

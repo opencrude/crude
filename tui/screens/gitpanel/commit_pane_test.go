@@ -302,9 +302,17 @@ func TestWideHistoryIsATable(t *testing.T) {
 	if end := func(row, age string) int { return column(row, age) + len(age) }; end(first, "2h") != end(second, "20d") {
 		t.Fatalf("the ages do not end together:\n%s\n%s", first, second)
 	}
-	h.Resize(80, 16)
-	if text = repaint(h, 80, 16); strings.Contains(text, "Ada Cole") || !strings.Contains(text, "aaa111") {
+	h.Resize(64, 16)
+	if text = repaint(h, 64, 16); strings.Contains(text, "Ada Cole") || !strings.Contains(text, "aaa111") {
 		t.Fatalf("a narrow log has the wrong columns:\n%s", text)
+	}
+	// A dock beside a wide sidebar has less room than a whole window. The files
+	// of the commit stay, and the hash is with them.
+	for _, width := range []int{80, 103} {
+		h.Resize(width, 16)
+		if text = repaint(h, width, 16); !p.CommitDetailsShown() || strings.Contains(text, "aaa111") || !strings.Contains(text, "2h") {
+			t.Fatalf("%d columns do not show the files of the commit:\n%s", width, text)
+		}
 	}
 }
 

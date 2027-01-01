@@ -30,12 +30,13 @@ func (a *App) StartupSnapshot(ctx context.Context) (coreprotocol.StartupSnapshot
 	if err != nil && !os.IsNotExist(err) {
 		out.Issues = []statuscenter.OperationIssue{configStartupIssue(ConfigPath(), err)}
 		a.configMu.Lock()
-		out.Theme = FileConfigToAppSettings(a.fc).Theme
+		settings := FileConfigToAppSettings(a.fc)
+		out.Theme, out.NerdFont = settings.Theme, settings.UI.UseNerdFont
 		a.configMu.Unlock()
 		return out, nil
 	}
 	settings := FileConfigToAppSettings(config)
-	out.Theme, out.Onboarding = settings.Theme, settings.Onboarding
+	out.Theme, out.NerdFont, out.Onboarding = settings.Theme, settings.UI.UseNerdFont, settings.Onboarding
 	if out.Onboarding.IntroductionCompleted || len(config.Accounts) > 0 {
 		return out, nil
 	}

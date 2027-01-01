@@ -111,7 +111,7 @@ func (m *App) navigationDestinations() []navDestination {
 		if m.git.panel != nil {
 			git.badge, _ = gitChanges(panelchrome.NerdFont(m.Theme), m.git.panel.Snapshot())
 		}
-		list = append(list, work("terminal", "Terminal", "\uf120", "", func() tea.Cmd { m.openTerminalPicker(); return nil }), git)
+		list = append(list, work("terminal", "Terminal", "\U000f018d", "", func() tea.Cmd { m.openTerminalPicker(); return nil }), git)
 	}
 	list = append(list, work("palette", "Command Palette", "\uf0e7", "", func() tea.Cmd { _, cmd := m.toggleCommandPalette(); return cmd }))
 	if owner := m.activeSessionDeck(); owner != nil && m.ActiveSession != nil {

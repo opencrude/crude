@@ -319,6 +319,10 @@ around them. A phone gives its whole screen to one page and has no frame.
   between islands into gaps, and turns the rules above and below them into half
   rows of the page. It costs no rows; the right edge takes one column
   (`App.frameGap`).
+- Both edges have the same margin. Windows Terminal keeps a column for its
+  scrollbar and puts padding around the grid. `fileicons.TerminalGutter` reads
+  both from the settings of the profile, and the right rail is one column wider
+  when the terminal keeps no column free (`agentrail.Width`).
 - A divider that the pointer or the keyboard holds shows its line again. Work in
   progress glows in the row below the panels, where its rule was.
 - Corners are pictures of one cell (`cornerImage`), prepared by the picture

@@ -82,9 +82,22 @@ func (m *App) applyGitBranchComparison(msg gitBranchComparisonMsg) {
 	versions := gitRefStashSubject(msg.baseName + " → " + msg.targetName)
 	menu := &ui.ContextMenuState{Title: "Compare revisions: " + gitRefStashSubject(filepath.Base(msg.root)), SearchPlaceholder: "Find a changed file"}
 	disk := comparison.TargetHash == ""
-	history := []ui.ContextMenuItem{m.gitLogRangeItem("Only on "+msg.baseName, msg.owner, msg.selection, msg.root, comparison.BaseHash, comparison.TargetHash), m.gitLogRangeItem("Only on "+msg.targetName, msg.owner, msg.selection, msg.root, comparison.TargetHash, comparison.BaseHash)}
-	history[0].Disabled = comparison.Behind == 0
-	history[1].Disabled = comparison.Ahead == 0
+	only := func(name, include, exclude string, commits int) ui.ContextMenuItem {
+		label := "Only on " + name
+		item := m.gitLogRangeItem(label, msg.owner, msg.selection, msg.root, include, exclude)
+		if item.Disabled = commits == 0; commits > 0 && len(comparison.MergeBases) == 1 {
+			// From the place where the two parted, the files are only the
+			// ones that this side changed.
+			pull := gitrepo.Pull{Base: comparison.MergeBases[0], Tip: include, Commits: commits}
+			item.Action = func() {
+				if m.gitPushCurrent(msg.owner, msg.root) && msg.selection == m.git.repositoryGen && m.gitPanelOpen() {
+					m.runDetachedAsyncCmd(m.showGitRange(pull, label))
+				}
+			}
+		}
+		return item
+	}
+	history := []ui.ContextMenuItem{only(msg.baseName, comparison.BaseHash, comparison.TargetHash, comparison.Behind), only(msg.targetName, comparison.TargetHash, comparison.BaseHash, comparison.Ahead)}
 	history[0].Detail = gitCountNoun(comparison.Behind, "commit")
 	history[1].Detail = gitCountNoun(comparison.Ahead, "commit")
 	var items []ui.ContextMenuItem
@@ -107,7 +120,7 @@ func (m *App) applyGitBranchComparison(msg gitBranchComparisonMsg) {
 	}
 	menu.Sections = []ui.ContextMenuSection{{SectionLabel: gitRefStashSubject(filepath.Base(msg.root)) + " · " + versions, Searchable: true, Items: items}}
 	if !disk {
-		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "Commit history", Items: history})
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "Commits and their files", Items: history})
 	}
 	m.openMenuFor(ui.Rect{}, menu)
 }

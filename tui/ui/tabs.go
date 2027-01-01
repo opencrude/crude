@@ -54,15 +54,11 @@ func tabDetailText(folder string) string {
 
 // tabIconGap stands between the icon and the name of a tab. It is one column:
 // a tab is one piece, and the wide space is the one between two tabs. An icon of
-// a Nerd Font reaches over half of it, and the one of a terminal over all of it.
+// a Nerd Font reaches over half of it.
 // The name keeps its place when the state of an agent changes the icon, also
 // where the terminal gives the head of an agent two columns.
 func tabIconGap(icon string) string {
-	wide := rendering.VisibleWidth(AgentIcon.Nerd)
-	if icon == TerminalIcon.Nerd {
-		wide++
-	}
-	return strings.Repeat(" ", max(1, wide+1-rendering.VisibleWidth(icon)))
+	return strings.Repeat(" ", max(1, rendering.VisibleWidth(AgentIcon.Nerd)+1-rendering.VisibleWidth(icon)))
 }
 
 // TabStatus decorates a name without changing its identity or hit area.

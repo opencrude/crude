@@ -191,9 +191,13 @@ type Panel struct {
 	splitter         *ui.SplitDivider
 	history          *ui.List
 	historyBox       *selectList
+	walk             ui.TitleWalk // the subject under the pointer
 	historyBar       *ui.ScrollbarControl
 	details          *commitDetails // of the selected commit, beside a wide log
 	branches         *ui.List
+	branchFacts      map[branchKey]gitrepo.BranchFact
+	branchCols       branchColumns
+	onServer         map[string]bool // names of branches that a server has
 	branchesBox      *selectList
 	focus            func(ui.ComponentID) bool
 	focusedID        func() ui.ComponentID
@@ -317,7 +321,7 @@ func New(th *theme.Theme) *Panel {
 	panel.branches.SetMarkStyle(ui.RowChecksOnSelection)
 	panel.branches.SetRowActions(ActionBranchMenu)
 	panel.branches.SetDefaultRowBackground(ui.ColorBg)
-	panel.branches.SetRowPainter(paintLabelRow)
+	panel.branches.SetRowPainter(panel.paintBranchRow)
 	panel.branchesBox = &selectList{list: panel.branches, onMove: func() *ui.Action { return &ui.Action{ID: actionBranchSelect} }}
 	panel.SetTokens(tokens)
 	panel.sync()
@@ -898,34 +902,6 @@ func BranchIcon(branch gitrepo.BranchSummary) ui.ActionIcon {
 		return ui.CloudIcon
 	}
 	return ui.BranchIcon
-}
-
-func (panel *Panel) syncBranches() {
-	var local, remote []ui.ListItem
-	for _, branch := range panel.snapshot.Branches {
-		item := ui.ListItem{ID: "branch:" + branch.Name, Label: branch.Name, Active: branch.Current, Payload: branch}
-		if item.Icon = BranchIcon(branch).ForFont(panel.tokens.NerdFont()); branch.Upstream != "" {
-			item.Detail = "→ " + branch.Upstream
-		}
-		if branch.Remote {
-			remote = append(remote, item)
-		} else {
-			local = append(local, item)
-		}
-	}
-	rows := make([]ui.ListItem, 0, len(local)+len(remote)+2)
-	if len(local) > 0 {
-		rows = append(rows, ui.ListItem{ID: "local", Label: " Local", Header: true})
-		rows = append(rows, local...)
-	}
-	if len(remote) > 0 {
-		rows = append(rows, ui.ListItem{ID: "remote", Label: " Remote", Header: true})
-		rows = append(rows, remote...)
-	}
-	if len(rows) == 0 {
-		rows = append(rows, ui.ListItem{ID: "empty", Label: "No branches", Disabled: true})
-	}
-	panel.branches.SetItemsStable(rows)
 }
 
 func fileCount(n int) string {
@@ -2275,6 +2251,10 @@ func (panel *Panel) HandleAction(_ ui.EventContext, action ui.Action) ui.EventRe
 		return result
 	}
 	if action.ID == ActionOpenCommit {
+		if d := panel.details; d.shown && d.whole {
+			d.whole = false // the files of the commit come first
+			return result
+		}
 		if row, ok := panel.history.Selected(); ok {
 			if row.ID == clearFiltersRow {
 				result.Action = &ui.Action{ID: ActionHistoryFiltersClear}

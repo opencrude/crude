@@ -135,7 +135,7 @@ func (m *App) openGitPullBranches(msg gitPushRemotesMsg) {
 						if !m.gitPushCurrent(msg.owner, msg.snapshot.RepositoryRoot) {
 							return
 						}
-						m.runDetachedAsyncCmd(m.runGitRemote("Pull", "Pulled from "+prefix+branch, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
+						m.runDetachedAsyncCmd(m.runGitRemote(gitPullLabel, "Pulled from "+prefix+branch, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
 							current, err := service.Snapshot(ctx)
 							if err != nil {
 								return gitrepo.SyncResult{}, err

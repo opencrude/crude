@@ -572,21 +572,28 @@ function Wait-CaptureBoundary {
     throw "capture did not publish: $Marker"
 }
 
+# A notification or a person can take the focus at any time. That is no reason
+# to stop: take the window back, and give up only after two minutes.
 function Switch-CaptureWindow {
-    if ($CaptureHwnd -eq [IntPtr]::Zero -or -not [CrudeShot.Native]::IsWindow($CaptureHwnd)) {
-        throw "the dedicated CrudeShot window no longer exists"
-    }
-    $handleText = "0x{0:X}" -f $CaptureHwnd.ToInt64()
-    & $NirCmd win activate handle $handleText
-    [CrudeShot.Native]::ShowWindow($CaptureHwnd, 9) | Out-Null
-    [CrudeShot.Native]::SetForegroundWindow($CaptureHwnd) | Out-Null
-    for ($attempt = 0; $attempt -lt 20; $attempt++) {
-        if ([CrudeShot.Native]::GetForegroundWindow() -eq $CaptureHwnd) {
-            return
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        if ($CaptureHwnd -eq [IntPtr]::Zero -or -not [CrudeShot.Native]::IsWindow($CaptureHwnd)) {
+            throw "the dedicated CrudeShot window no longer exists"
         }
-        Start-Sleep -Milliseconds 50
-    }
-    throw "Windows refused to activate the dedicated CrudeShot window"
+        if ([CrudeShot.Native]::GetForegroundWindow() -eq $CaptureHwnd) { return }
+        $handleText = "0x{0:X}" -f $CaptureHwnd.ToInt64()
+        & $NirCmd win activate handle $handleText
+        [CrudeShot.Native]::ShowWindow($CaptureHwnd, 9) | Out-Null
+        [CrudeShot.Native]::SetForegroundWindow($CaptureHwnd) | Out-Null
+        for ($attempt = 0; $attempt -lt 20; $attempt++) {
+            if ([CrudeShot.Native]::GetForegroundWindow() -eq $CaptureHwnd) {
+                return
+            }
+            Start-Sleep -Milliseconds 50
+        }
+        Start-Sleep -Milliseconds 1000
+    } while ($clock.ElapsedMilliseconds -lt 120000)
+    throw "Windows refused to activate the dedicated CrudeShot window for two minutes"
 }
 
 function Convert-ToSlug {
@@ -659,25 +666,26 @@ function Stop-CaptureVideo {
 $ShotNumber = 0
 function Save-Shot {
     param([string]$Label = "shot")
-    Switch-CaptureWindow
     $script:ShotNumber++
     $fileName = "{0:D2}-{1}.png" -f $script:ShotNumber, (Convert-ToSlug $Label)
     $path = Join-Path $OutDir $fileName
-    $before = [CrudeShot.Native]::GetForegroundWindow()
-    if ($before -ne $CaptureHwnd) {
-        throw "capture aborted because the dedicated window lost focus"
-    }
-    & $NirCmd savescreenshotwin $path
-    for ($attempt = 0; $attempt -lt 40; $attempt++) {
-        if ((Test-Path $path) -and (Get-Item $path).Length -gt 0) {
-            break
+    # A frame counts only when the window had the focus before and after it.
+    for ($take = 1; ; $take++) {
+        Switch-CaptureWindow
+        & $NirCmd savescreenshotwin $path
+        for ($attempt = 0; $attempt -lt 40; $attempt++) {
+            if ((Test-Path $path) -and (Get-Item $path).Length -gt 0) {
+                break
+            }
+            Start-Sleep -Milliseconds 50
         }
-        Start-Sleep -Milliseconds 50
-    }
-    $after = [CrudeShot.Native]::GetForegroundWindow()
-    if ($after -ne $CaptureHwnd) {
+        if ([CrudeShot.Native]::GetForegroundWindow() -eq $CaptureHwnd) { break }
         Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
-        throw "capture discarded because another window became active"
+        if ($take -ge 10) {
+            throw "capture discarded because another window became active 10 times"
+        }
+        Write-Host "retake ${take}: another window became active"
+        Start-Sleep -Milliseconds 1000
     }
     if (-not (Test-Path $path) -or (Get-Item $path).Length -eq 0) {
         throw "NirCmd did not produce $path"

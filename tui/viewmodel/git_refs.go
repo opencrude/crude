@@ -112,7 +112,7 @@ func (m *App) gitBranchManageItems(target gitRefTarget, branch gitrepo.BranchSum
 	}
 	return []ui.ContextMenuItem{
 		m.gitBranchFavoriteItem(target, branch),
-		{Label: "Rename branch…", Action: func() {
+		{Label: "Rename branch…", Mark: m.menuMark(ui.RenameIcon), Action: func() {
 			m.promptGitRefName(target, "Rename branch: "+branch.Name, "Enter the new branch name.", branch.Name, func(name string) error {
 				if name == branch.Name {
 					return errors.New("enter a different branch name")
@@ -122,7 +122,7 @@ func (m *App) gitBranchManageItems(target gitRefTarget, branch gitrepo.BranchSum
 				})
 			})
 		}},
-		{Label: "Delete branch…", Detail: current, Danger: true, Disabled: branch.Current, Action: func() { m.runDetachedAsyncCmd(m.deleteGitBranch(target, branch)) }},
+		{Label: "Delete branch…", Mark: m.menuMark(ui.TrashIcon), Detail: current, Danger: true, Disabled: branch.Current, Action: func() { m.runDetachedAsyncCmd(m.deleteGitBranch(target, branch)) }},
 	}
 }
 

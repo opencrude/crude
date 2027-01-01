@@ -208,6 +208,9 @@ func (document *Document) paintActions(buf *surface.CellBuffer, x, y int, action
 // one below it: the target of the hunk keys.
 func (document *Document) currentHunk() (int, int, bool) {
 	start := document.scroll.Offset()
+	if start > 0 {
+		start += document.anchorRow()
+	}
 	if document.stickyFile() >= 0 {
 		start += document.controlRows()
 	}
@@ -255,7 +258,8 @@ func (document *Document) sideAt(localX int) int {
 	if document.presented != Split {
 		return sideUnified
 	}
-	if localX < document.newPane.X {
+	// Between two sides that flow apart, each has the half next to it.
+	if localX < (document.oldPane.X+document.oldPane.W+document.newPane.X)/2+1 && localX < document.newPane.X {
 		return sideOld
 	}
 	return sideNew
@@ -300,6 +304,9 @@ func (document *Document) dragTo(ctx ui.EventContext) {
 		document.scroll.ScrollBy(1)
 	}
 	rowIndex := max(0, min(document.rows.Len()-1, document.scroll.Offset()+max(0, y)))
+	if document.flowsSides() {
+		rowIndex = document.rows.of(document.selection.side, document.lineOn(document.selection.side, y))
+	}
 	document.selection.end = document.pointAt(rowIndex, ctx.LocalX, document.selection.side)
 }
 
@@ -337,7 +344,7 @@ func (document *Document) SelectionForCopy(x, y int) string {
 	if !document.sourceRect(document.selection.side).Contains(x, y) {
 		return ""
 	}
-	row, sticky := document.rowAt(y)
+	row, sticky := document.rowOn(document.selection.side, y)
 	if row < 0 || sticky || row >= document.rows.Len() || document.rows.At(row).kind != rowLine {
 		return ""
 	}

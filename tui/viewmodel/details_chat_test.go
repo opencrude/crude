@@ -99,7 +99,7 @@ func TestDetailsChatLastChangeOpensTheSelectedRecordedFile(t *testing.T) {
 	runAppCommand(t, app, app.tickDetails(time.Now().Add(time.Second)))
 	runAppCommand(t, app, app.tickDetails(time.Now().Add(2*time.Second)))
 	app.View()
-	if got := paneJourneyText(app, detailsRect(t, app, details.ScreenID)); !strings.Contains(got, "Last change") || !strings.Contains(got, "b.txt") || !strings.Contains(got, "+2") || strings.Contains(got, "-0") {
+	if got := paneJourneyText(app, detailsRect(t, app, details.ScreenID)); !strings.Contains(got, "Last change") || !strings.Contains(got, "b.txt") || !strings.Contains(got, "+2") || strings.Contains(got, " -0") {
 		t.Fatal(got)
 	}
 	pressDetail(t, app, "b.txt")

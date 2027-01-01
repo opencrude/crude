@@ -39,28 +39,29 @@ func TestChooserArrowKeysVisitActionsAndPreviousWorkspaces(t *testing.T) {
 	m := keyboardChooser(t, 3)
 	assertStartupFocus(t, m, continueID)
 	send(t, m, key(tea.KeyDown))
+	assertStartupFocus(t, m, openID)
+	send(t, m, key(tea.KeyTab))
+	assertStartupFocus(t, m, quitID)
+	send(t, m, key(tea.KeyDown))
 	assertStartupFocus(t, m, previousID)
 	if selected, _ := m.root.previous.Selected(); selected.Label != "B" {
-		t.Fatalf("Down from the last workspace must land on the next one: %+v", selected)
+		t.Fatalf("Down from the actions must land on the next workspace: %+v", selected)
 	}
 	send(t, m, key(tea.KeyDown))
 	if selected, _ := m.root.previous.Selected(); selected.Label != "C" {
 		t.Fatalf("Down did not move to C: %+v", selected)
 	}
-	send(t, m, key(tea.KeyDown))
-	assertStartupFocus(t, m, openID)
-	send(t, m, key(tea.KeyDown))
-	assertStartupFocus(t, m, quitID)
 	send(t, m, key(tea.KeyUp))
+	send(t, m, key(tea.KeyUp))
+	assertStartupFocus(t, m, openID) // Quit stands beside it, not above the list
+	send(t, m, key(tea.KeyUp))
+	assertStartupFocus(t, m, continueID)
 	send(t, m, key(tea.KeyUp))
 	assertStartupFocus(t, m, previousID)
 	if selected, _ := m.root.previous.Selected(); selected.Label != "C" {
-		t.Fatalf("Up from New workspace must land on the last row: %+v", selected)
+		t.Fatalf("Up from the card must land on the last row: %+v", selected)
 	}
-	send(t, m, key(tea.KeyHome))
 	send(t, m, key(tea.KeyUp))
-	assertStartupFocus(t, m, continueID)
-	send(t, m, key(tea.KeyDown))
 	send(t, m, key(tea.KeyEnter))
 	if m.Result() != m.initial.Workspaces[1].ProjectDir {
 		t.Fatalf("Enter did not open keyboard-selected B: %q", m.Result())
@@ -72,7 +73,7 @@ func TestChooserArrowKeysVisitActionsAndPreviousWorkspaces(t *testing.T) {
 func TestStartContinuesTheLastWorkspace(t *testing.T) {
 	m := keyboardChooser(t, 3)
 	text := paintText(m)
-	order := []string{"Continue", "A ", "Other workspaces", "B ", "C ", "New workspace"}
+	order := []string{"Continue", "A ", "New workspace", "Other workspaces", "B ", "C "}
 	for i, at := 0, 0; i < len(order); i++ {
 		next := strings.Index(text[at:], order[i])
 		if next < 0 {

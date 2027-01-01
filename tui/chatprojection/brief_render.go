@@ -35,7 +35,7 @@ const (
 
 var workIcons = [workKinds]ui.ActionIcon{
 	workEdit:    {Text: "●", Nerd: "\uf040"},
-	workRun:     {Text: "●", Nerd: "\uf120"},
+	workRun:     {Text: "●", Nerd: "\U000f018d"},
 	workRead:    {Text: "●", Nerd: ui.OpenFileIcon.Nerd},
 	workSearch:  {Text: "●", Nerd: "\uf002"},
 	workWeb:     {Text: "●", Nerd: "\uf0ac"},

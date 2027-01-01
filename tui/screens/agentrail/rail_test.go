@@ -11,6 +11,8 @@ import (
 	"crude/tui/ui"
 )
 
+const testWidth = 5
+
 func mountRail(t *testing.T, font bool, height int, agents ...Agent) (*Screen, *ui.Host) {
 	t.Helper()
 	th := theme.DefaultDark()
@@ -18,16 +20,16 @@ func mountRail(t *testing.T, font bool, height int, agents ...Agent) (*Screen, *
 	s := New(ui.NewTokenSet(th))
 	s.SetAgents(agents)
 	host := ui.NewHost(th, s)
-	host.Resize(Width, height)
+	host.Resize(testWidth, height)
 	host.Layout()
 	return s, host
 }
 
 func railRow(host *ui.Host, height, row int) string {
-	buf := surface.NewCellBuffer(Width, height)
+	buf := surface.NewCellBuffer(testWidth, height)
 	host.Paint(buf)
 	text := ""
-	for x := range Width {
+	for x := range testWidth {
 		if c := buf.Get(x, row); c.Char > ' ' {
 			text += string(c.Char)
 		}
@@ -93,7 +95,7 @@ func TestRailNeedsNoFont(t *testing.T) {
 func TestTooltipSaysTheAccountAndItsPlan(t *testing.T) {
 	s, host := mountRail(t, true, 20, fourAgents...)
 	host.Handle(tea.MouseMotionMsg{X: 1, Y: 0})
-	host.Paint(surface.NewCellBuffer(Width, 20))
+	host.Paint(surface.NewCellBuffer(testWidth, 20))
 	if text, _, ok := s.buttons[0].Tooltip(); !ok || text != "New chat · Work · 5 hours 40%" {
 		t.Fatalf("the tooltip is %q, %v", text, ok)
 	}
@@ -139,10 +141,10 @@ func TestPlanLineBelowTheLogo(t *testing.T) {
 		{Agent{ID: "a", Provider: "chatgpt", Metered: true}, 2, ui.ColorError},
 	} {
 		s, host := mountRail(t, true, 20, test.agent)
-		buf := surface.NewCellBuffer(Width, 20)
+		buf := surface.NewCellBuffer(testWidth, 20)
 		host.Paint(buf)
 		cells := 0
-		for x := range Width {
+		for x := range testWidth {
 			c := buf.Get(x, 1)
 			if c.Char != fileicons.MeterCell(0) && c.Char != fileicons.MeterCell(1) {
 				continue
@@ -154,6 +156,16 @@ func TestPlanLineBelowTheLogo(t *testing.T) {
 		}
 		if cells != test.cells {
 			t.Errorf("%+v: %d cells, want %d", test.agent, cells, test.cells)
+		}
+	}
+}
+
+// The terminal keeps a column free at its right edge, or the rail does. The
+// logos have the margin of the icons at the left edge in both.
+func TestRailKeepsTheMarginOfTheLeftEdge(t *testing.T) {
+	for gutter, want := range map[int]int{0: 6, 1: 5, 2: 5} {
+		if got := Width(gutter); got != want {
+			t.Errorf("a gutter of %d gives %d columns, want %d", gutter, got, want)
 		}
 	}
 }

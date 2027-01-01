@@ -82,6 +82,7 @@ type ActionBar struct {
 	// touch lays the buttons out for a finger (TouchButtonRects). Layout and
 	// Measure record it, so the height queries agree with the last layout.
 	touch bool
+	tight bool // rows of buttons stand together (LayoutContext.Short)
 	quiet bool // SetQuiet
 	// labelGen is the keyboard profile generation the shortcut captions were
 	// resolved for; a profile change re-resolves them before measuring.
@@ -334,6 +335,7 @@ func (ab *ActionBar) PreferredHeight() int {
 // PreferredHeightAtWidth, before the bar's first layout in a context.
 func (ab *ActionBar) HeightAt(ctx LayoutContext, width, room int) int {
 	ab.setFinger(ctx.Touch)
+	ab.tight = ctx.Short
 	ab.touch = ctx.Touch && !ab.links
 	if ab.touch && ab.touchHeight(width) > room/3 {
 		ab.touch = false
@@ -345,7 +347,7 @@ func (ab *ActionBar) HeightAt(ctx LayoutContext, width, room int) int {
 // must stay beside the bar: touch buttons when content rows still fit in
 // room with them, else one compact row.
 func (ab *ActionBar) TouchHeightBeside(width, content, room int) int {
-	finger := LayoutContext{Touch: true, Compact: true}
+	finger := LayoutContext{Touch: true, Compact: true, Short: ab.tight}
 	if touch := ab.HeightAt(finger, width, 1<<12); touch+content <= room {
 		return touch
 	}
@@ -383,7 +385,7 @@ func (ab *ActionBar) PreferredHeightAtWidth(width int) int {
 		}
 		return rule + TouchButtonsHeight(width, ab.titles())
 	}
-	return ab.PreferredHeight() + max(0, len(ab.wrappedRows(width))-1)
+	return ab.PreferredHeight() + actionRowsHeight(max(1, len(ab.wrappedRows(width))), ab.tight) - 1
 }
 
 // titles are the button labels without shortcut captions: a finger has no
@@ -414,6 +416,26 @@ func (ab *ActionBar) OneRowWidth() int {
 }
 
 type actionBarRow struct{ start, end, width int }
+
+// actionRowStride is the distance of two rows of buttons: the blank row between
+// them keeps their fills apart. Without room for it the rows stand together.
+const actionRowStride = 2
+
+// actionRowsHeight is the height of rows of buttons, tight on a short screen.
+func actionRowsHeight(rows int, tight bool) int {
+	if tight {
+		return rows
+	}
+	return actionRowStride*(rows-1) + 1
+}
+
+// rowStride is the distance that fits rows of buttons in height.
+func rowStride(rows, height int) int {
+	if actionRowStride*(rows-1) < height {
+		return actionRowStride
+	}
+	return 1
+}
 
 func (ab *ActionBar) wrappedRows(width int) []actionBarRow {
 	if !ab.wrap || width < 1 || len(ab.buttons) < 2 {
@@ -579,6 +601,7 @@ func (ab *ActionBar) syncShortcutLabels() {
 // they fit the height, else compact rows.
 func (ab *ActionBar) Measure(ctx LayoutContext, cs Constraints) Size {
 	ab.setFinger(ctx.Touch)
+	ab.tight = ctx.Short
 	ab.touch = ctx.Touch && !ab.links && ab.touchHeight(cs.MaxW) <= cs.MaxH
 	if ab.touch {
 		return cs.ClampSize(Size{W: cs.MaxW, H: ab.PreferredHeightAtWidth(cs.MaxW)})
@@ -609,6 +632,7 @@ func (ab *ActionBar) chooseLead() {
 func (ab *ActionBar) Layout(ctx LayoutContext, r Rect) {
 	ab.chooseLead()
 	ab.setFinger(ctx.Touch)
+	ab.tight = ctx.Short
 	ab.SetBounds(r)
 	ab.wrapped = false
 	// Touch buttons need their full height; a shorter bar keeps compact
@@ -643,6 +667,7 @@ func (ab *ActionBar) Layout(ctx LayoutContext, r Rect) {
 	if rows := ab.wrappedRows(r.W); len(rows) > 1 && r.H >= ab.PreferredHeight()+len(rows)-1 {
 		ab.wrapped = true
 		y := ab.PreferredHeight() - 1
+		stride := rowStride(len(rows), r.H-y)
 		for _, row := range rows {
 			x := 0
 			if ab.alignEnd && row.start >= ab.leadingCount {
@@ -662,7 +687,7 @@ func (ab *ActionBar) Layout(ctx LayoutContext, r Rect) {
 				b.button.Layout(ctx, Rect{X: x, Y: y, W: w, H: 1})
 				x += w + ab.gap
 			}
-			y++
+			y += stride
 		}
 		return
 	}
@@ -899,11 +924,15 @@ func (ab *ActionBar) focusInAdjacentRow(delta int) bool {
 		return false
 	}
 	bounds := ab.buttons[ab.focused].button.Bounds()
-	best, distance := -1, 2*ab.Bounds().W
+	best, distance, rows := -1, 0, 0
 	for i := range ab.buttons {
 		next := ab.buttons[i].button.Bounds()
-		if next.Y != bounds.Y+delta || !ab.buttons[i].enabled {
+		away := (next.Y - bounds.Y) * delta
+		if away <= 0 || next.Empty() || !ab.buttons[i].enabled || best >= 0 && away > rows {
 			continue
+		}
+		if away < rows || best < 0 {
+			best, rows, distance = -1, away, 1<<30
 		}
 		d := 2*next.X + next.W - 2*bounds.X - bounds.W
 		if d < 0 {

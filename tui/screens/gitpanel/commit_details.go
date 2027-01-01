@@ -1,6 +1,7 @@
 package gitpanel
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 
@@ -20,15 +21,18 @@ import (
 // its comparison in the main area.
 
 const (
-	// minCommitListWidth keeps the subject, the person and the age of a commit.
-	minCommitListWidth = 64
+	// minCommitListWidth keeps a readable subject beside the graph. The person
+	// and the age get their columns from minHistoryColumns on. The two halves
+	// fit beside an open sidebar: 105 columns did not, and the files of a commit
+	// disappeared when the sidebar grew.
+	minCommitListWidth = 40
 	// minCommitDetailsWidth keeps a file name beside its counts.
-	minCommitDetailsWidth = 40
+	minCommitDetailsWidth = 30
 	minCommitDetailsRows  = 6
 	commitDetailsShare    = 0.4
 	// commitMessageShare is the most of the height that the message takes
-	// before the person moves the rule.
-	commitMessageShare = 0.6
+	// before the person moves the rule: the files come first.
+	commitMessageShare = 0.4
 )
 
 // Component IDs of the commit half.
@@ -41,6 +45,7 @@ const (
 	commitExpandID   ui.ComponentID = "gitpanel/commit-expand"
 	commitCollapseID ui.ComponentID = "gitpanel/commit-collapse"
 	CommitMoreID     ui.ComponentID = "gitpanel/commit-more"
+	CommitPullID     ui.ComponentID = "gitpanel/commit-pull"
 )
 
 const (
@@ -54,6 +59,7 @@ const (
 	actionCommitRow      = "gitpanel.commit-row"
 	actionCommitExpand   = "gitpanel.commit-expand"
 	actionCommitCollapse = "gitpanel.commit-collapse"
+	actionCommitPull     = "gitpanel.commit-pull"
 )
 
 // CommitFileIntent is one file of the commit on show.
@@ -74,8 +80,17 @@ type commitDetails struct {
 	bar                      *ui.ScrollbarControl
 	note                     *commitnote.Note
 	open, expand, fold, more *ui.IconButton
+	all                      *ui.IconButton // back to the files of the whole pull
+
+	// pull is the one that the log shows, if it shows one. whole says that this
+	// half is about all of it, until the person goes to one of its commits.
+	pull      gitrepo.Pull
+	pullTitle string // of a range that is not a pull
+	whole     bool
+	wholeAt   string // the commit that was selected then
 
 	commit    gitrepo.CommitSummary // the one that this half is about
+	base      string                // and where its pull starts; empty for a commit
 	view      gitrepo.CommitOverview
 	tree      CommitFiles
 	ready     bool // view and tree are of commit
@@ -116,6 +131,7 @@ func newCommitDetails(panel *Panel) *commitDetails {
 		return ui.NewIconButton(id, "", name, action, panel.tokens)
 	}
 	d.open = button(commitOpenID, "Open all files of the commit", ActionOpenCommit)
+	d.all = button(CommitPullID, "Show the files of the whole pull", actionCommitPull)
 	d.expand = button(commitExpandID, "Expand all folders", actionCommitExpand)
 	d.fold = button(commitCollapseID, "Collapse all folders", actionCommitCollapse)
 	d.more = button(CommitMoreID, "More for this commit", ActionCommitDetailsMenu)
@@ -132,7 +148,7 @@ func (d *commitDetails) setTokens(tokens *ui.TokenSet) {
 	for _, set := range []struct {
 		button *ui.IconButton
 		icon   ui.ActionIcon
-	}{{d.open, ui.ActionIcon{Text: "Open", Nerd: ui.CompareIcon.Nerd}}, {d.expand, ui.UnfoldIcon}, {d.fold, ui.FoldIcon}, {d.more, ui.MoreIcon}} {
+	}{{d.open, ui.ActionIcon{Text: "Open", Nerd: ui.CompareIcon.Nerd}}, {d.all, ui.ActionIcon{Text: "All commits", Nerd: ui.PullIcon.Nerd}}, {d.expand, ui.UnfoldIcon}, {d.fold, ui.FoldIcon}, {d.more, ui.MoreIcon}} {
 		set.button.SetTokens(tokens)
 		set.button.SetGlyph(set.icon.ForFont(tokens.NerdFont()))
 	}
@@ -144,10 +160,69 @@ func (d *commitDetails) setTokens(tokens *ui.TokenSet) {
 // the screen and has another one, or none.
 func (panel *Panel) WantedCommitDetails() (gitrepo.CommitSummary, bool) {
 	commit, ok := panel.SelectedCommit()
-	if !ok || !panel.details.shown || commit.Hash == panel.details.commit.Hash {
+	d := panel.details
+	if !ok || !d.shown || d.wantsPull(commit.Hash) || commit.Hash == d.commit.Hash && d.base == "" {
 		return gitrepo.CommitSummary{}, false
 	}
 	return commit, true
+}
+
+// wantsPull reports whether this half is about the whole pull. Another selected
+// commit ends that.
+func (d *commitDetails) wantsPull(selected string) bool {
+	if d.whole && d.wholeAt == "" {
+		d.wholeAt = selected
+	}
+	if d.wholeAt != selected {
+		d.whole = false
+	}
+	return d.whole
+}
+
+// WantedPullDetails is the pull on show while the half beside the log is about
+// all of it and has something else, or nothing.
+func (panel *Panel) WantedPullDetails() (gitrepo.Pull, bool) {
+	d := panel.details
+	commit, ok := panel.SelectedCommit()
+	if !ok || !d.shown || !d.wantsPull(commit.Hash) || d.commit.Hash == d.pull.Tip && d.base == d.pull.Base {
+		return gitrepo.Pull{}, false
+	}
+	return d.pull, true
+}
+
+// SetPull says that the log shows the commits of a pull, or of another range
+// with its own title. The half beside it starts with the files of all of them.
+// A zero pull ends this.
+func (panel *Panel) SetPull(pull gitrepo.Pull, title string) {
+	d := panel.details
+	d.pullTitle = title
+	if d.pull.Tip == pull.Tip && d.pull.Base == pull.Base {
+		return
+	}
+	d.pull, d.whole, d.wholeAt = pull, pull.Tip != "", ""
+}
+
+// BeginPullDetails is BeginCommitDetails for a whole pull.
+func (panel *Panel) BeginPullDetails(pull gitrepo.Pull) {
+	short := func(hash string) string { return hash[:min(8, len(hash))] }
+	title := cmp.Or(panel.details.pullTitle, PullTitle(pull))
+	panel.BeginCommitDetails(gitrepo.CommitSummary{Hash: pull.Tip, ShortHash: short(pull.Base) + ".." + short(pull.Tip), Subject: title, When: pull.When})
+	panel.details.base = pull.Base
+}
+
+// PullTitle says in one line what a pull is.
+func PullTitle(pull gitrepo.Pull) string {
+	commits := "1 commit"
+	if pull.Commits != 1 {
+		commits = fmt.Sprintf("%d commits", pull.Commits)
+	}
+	if pull.Waiting {
+		return commits + " to pull from " + repositoryLabel(pull.From)
+	}
+	if pull.From == "" {
+		return commits + " pulled"
+	}
+	return commits + " pulled from " + repositoryLabel(pull.From)
 }
 
 // CommitDetailsShown reports whether a selected commit shows beside the log.
@@ -164,7 +239,7 @@ func (panel *Panel) CommitOnShow() gitrepo.CommitSummary { return panel.details.
 // through the log does not blink. They cannot be opened.
 func (panel *Panel) BeginCommitDetails(commit gitrepo.CommitSummary) {
 	d := panel.details
-	d.commit, d.ready, d.problem = commit, false, ""
+	d.commit, d.base, d.ready, d.problem = commit, "", false, ""
 	d.note.Show(commitnote.Commit{Summary: commit})
 }
 
@@ -180,8 +255,11 @@ func (panel *Panel) ResetCommitDetails() {
 // SetCommitDetails shows a commit that was read.
 func (panel *Panel) SetCommitDetails(view gitrepo.CommitOverview, tree CommitFiles) {
 	d := panel.details
-	if view.Commit.Hash != d.commit.Hash {
+	if view.Commit.Hash != d.commit.Hash || d.base != "" && !slices.Equal(view.Parents, []string{d.base}) {
 		return
+	}
+	if d.base != "" {
+		view.Commit = d.commit // the title of the pull
 	}
 	d.commit, d.view, d.tree, d.ready, d.problem = view.Commit, view, tree, true, ""
 	clear(d.folded)
@@ -287,6 +365,9 @@ func (d *commitDetails) handle(action ui.Action) (*ui.Action, bool) {
 		row, _ := d.files.Selected()
 		intent, _ := d.panel.CommitFileAt(row)
 		return &ui.Action{ID: ActionCommitFile, Payload: intent}, true
+	case actionCommitPull:
+		d.whole, d.wholeAt = true, ""
+		return nil, true
 	case actionCommitExpand:
 		clear(d.folded)
 		d.syncRows(true)
@@ -304,7 +385,7 @@ func (d *commitDetails) handle(action ui.Action) (*ui.Action, bool) {
 // ---- layout and paint -------------------------------------------------------
 
 func (d *commitDetails) children() []ui.Component {
-	return []ui.Component{d.open, d.expand, d.fold, d.more, d.box, d.bar, d.rule, d.note.Reader(), d.divider}
+	return []ui.Component{d.all, d.open, d.expand, d.fold, d.more, d.box, d.bar, d.rule, d.note.Reader(), d.divider}
 }
 
 func (d *commitDetails) hide(ctx ui.LayoutContext) {
@@ -332,7 +413,14 @@ func (d *commitDetails) layout(ctx ui.LayoutContext, area ui.Rect) ui.Rect {
 	log, pane := d.divider.LayoutSplit(ctx, area)
 	d.head = ui.Rect{X: pane.X + 1, Y: pane.Y, W: max(0, actionEnd(pane.W)-1), H: 1}
 	end := d.head.X + d.head.W
-	for _, button := range slices.Backward([]*ui.IconButton{d.open, d.expand, d.fold, d.more}) {
+	buttons := []*ui.IconButton{d.open, d.expand, d.fold, d.more}
+	switch {
+	case d.base != "":
+		buttons = []*ui.IconButton{d.expand, d.fold} // the others work on one commit
+	case d.pull.Tip != "":
+		buttons = slices.Insert(buttons, len(buttons)-1, d.all) // the first ones give way
+	}
+	for _, button := range slices.Backward(buttons) {
 		w := button.Measure(ctx, ui.Loose(d.head.W, 1)).W
 		if end-w < d.head.X+12 {
 			break

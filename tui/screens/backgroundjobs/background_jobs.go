@@ -317,7 +317,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 		}
 		compact := r.W < 5
 		if compact && kind == controlOutput {
-			label = ui.ActionIcon{Nerd: "\uf120", Text: ">_"}.ForFont(s.tokens.NerdFont())
+			label = ui.ActionIcon{Nerd: "\U000f018d", Text: ">_"}.ForFont(s.tokens.NerdFont())
 		}
 		if compact && kind == controlTerminate {
 			label = stopIcon.ForFont(s.tokens.NerdFont())

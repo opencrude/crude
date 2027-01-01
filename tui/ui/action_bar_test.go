@@ -90,13 +90,24 @@ func TestActionBarKeepsRelatedButtonsTogetherWhenWrapping(t *testing.T) {
 	)
 	bar.SetWrap(true)
 	bar.SetAlignEnd(false)
-	for _, width := range []int{24, 13} {
-		bar.Layout(LayoutContext{}, Rect{W: width, H: bar.PreferredHeightAtWidth(width)})
-		servers, _ := bar.ButtonBounds("servers")
-		limit, _ := bar.ButtonBounds("limit")
-		if servers.Empty() || limit.Empty() || servers.X != 0 || servers.Y != 1 ||
-			(servers.Y == limit.Y) != (width == 24) {
-			t.Fatalf("width %d: servers %+v, limit %+v", width, servers, limit)
+	// A blank row keeps the fills of two rows apart. A short screen has no
+	// room for it.
+	for _, short := range []bool{false, true} {
+		for _, width := range []int{24, 13} {
+			ctx, step := LayoutContext{Short: short}, 2
+			if short {
+				step = 1
+			}
+			bar.Layout(ctx, Rect{W: width, H: bar.HeightAt(ctx, width, 40)})
+			servers, _ := bar.ButtonBounds("servers")
+			limit, _ := bar.ButtonBounds("limit")
+			want := step
+			if width == 13 {
+				want = 2 * step
+			}
+			if servers.Empty() || servers.X != 0 || servers.Y != step || limit.Empty() || limit.Y != want {
+				t.Fatalf("width %d, short %v: servers %+v, limit %+v", width, short, servers, limit)
+			}
 		}
 	}
 }

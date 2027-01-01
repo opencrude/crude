@@ -85,7 +85,7 @@ type ActionMsg struct {
 
 var (
 	iconAgent     = ui.ActionIcon{Text: "@", Nerd: ui.AgentIcon.Nerd}      // md-robot
-	iconTerminal  = ui.ActionIcon{Text: "$", Nerd: "\uf120"}               // fa-terminal
+	iconTerminal  = ui.ActionIcon{Text: "$", Nerd: "\U000f018d"}           // fa-terminal
 	iconWorkspace = ui.ActionIcon{Text: "#", Nerd: ui.OpenFolderIcon.Nerd} // fa-folder_open
 	iconWindow    = ui.ActionIcon{Text: "~", Nerd: "\uf2d0"}               // fa-window_maximize
 	iconUpdate    = ui.ActionIcon{Text: "v", Nerd: "\uf019"}               // fa-download

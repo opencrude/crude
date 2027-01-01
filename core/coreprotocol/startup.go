@@ -39,6 +39,7 @@ type StartupSnapshot struct {
 	ShowIntroduction bool                          `json:"show_introduction"`
 	Onboarding       setting.Onboarding            `json:"onboarding"`
 	Theme            setting.Theme                 `json:"theme"`
+	NerdFont         *bool                         `json:"nerd_font,omitempty"` // the font choice of the person; nil detects it
 	Workspaces       []projectstore.Info           `json:"workspaces,omitempty"`
 	WorkspacesError  string                        `json:"workspaces_error,omitempty"`
 	Issues           []statuscenter.OperationIssue `json:"issues,omitempty"`

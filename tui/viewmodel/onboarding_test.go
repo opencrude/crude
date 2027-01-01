@@ -104,9 +104,9 @@ func TestOnboardingReminderAsksForErrandModelInFull(t *testing.T) {
 		flat := strings.Join(text, " ")
 		for _, want := range []string{
 			"select models for Main Agent and Errand.",
-			"Errand does background work: checkpoints, code suggestions, memory and language-server checks.",
-			"A fast, low-cost model is a good choice for Errand.",
-			"Until you select one, Errand uses the Main Agent model.",
+			"Errand does the background work.",
+			"A fast, low-cost model is a good choice for it.",
+			"Without one, it uses the Main Agent model.",
 			"You can edit files without AI.",
 		} {
 			if !strings.Contains(flat, want) {
@@ -213,7 +213,7 @@ func TestOnboardingReminderSuppressionFailureAndRetry(t *testing.T) {
 	}
 	m.handleOnboardingMessage(cmd())
 	painted := paintOnboarding(t, m)
-	for _, want := range []string{"disk full", "Do not show this again", "Add account"} {
+	for _, want := range []string{"Could not save this choice.", "Do not show this again", "Add account"} {
 		if !strings.Contains(painted, want) {
 			t.Fatal("failure lost modal actions or reason:", painted)
 		}

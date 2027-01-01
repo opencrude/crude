@@ -111,6 +111,10 @@ func remoteJourneyUntilWithin(t *testing.T, shells []remoteJourneyShell, timeout
 			for draining := true; draining; {
 				select {
 				case msg := <-shell.fifo:
+					if batch, ok := msg.(tea.BatchMsg); ok { // the program runs its commands
+						runAppCommand(t, shell.app, tea.Batch(batch...))
+						continue
+					}
 					_, cmd := shell.app.Update(msg)
 					runAppCommand(t, shell.app, cmd)
 				default:

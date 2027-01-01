@@ -72,23 +72,30 @@ func (s *Service) CommitOverview(ctx context.Context, commit string) (CommitOver
 		Commit:  CommitSummary{Hash: hash, ShortHash: shortGitHash(hash), Subject: subject, Author: fields[2], When: at(fields[4])},
 		Message: message, Email: fields[3], Committer: fields[5], Committed: at(fields[6]), Parents: strings.Fields(fields[1]),
 	}
-	// Against the first parent, as the review of the whole commit reads it.
+	if err := view.readFiles(ctx, root); err != nil {
+		return CommitOverview{}, err
+	}
+	return view, ctx.Err()
+}
+
+// readFiles compares the commit with its first parent, as the review of the
+// whole commit reads it.
+func (view *CommitOverview) readFiles(ctx context.Context, root string) error {
 	args := []string{"diff-tree", "-r", "-z", "--raw", "--numstat", "--no-commit-id", "--root", "--find-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative", "--ignore-submodules=none"}
 	if len(view.Parents) > 0 {
 		args = append(args, view.Parents[0])
 	}
-	out, err = gitStdout(ctx, root, nil, append(args, hash, "--")...)
+	out, err := gitStdout(ctx, root, nil, append(args, view.Commit.Hash, "--")...)
 	if err != nil {
-		return CommitOverview{}, err
+		return err
 	}
-	view.Files, err = parseCommitFiles(string(out))
-	if err != nil {
-		return CommitOverview{}, err
+	if view.Files, err = parseCommitFiles(string(out)); err != nil {
+		return err
 	}
 	if n := len(view.Files); n > commitOverviewFiles {
 		view.Files, view.Hidden = view.Files[:commitOverviewFiles], n-commitOverviewFiles
 	}
-	return view, ctx.Err()
+	return nil
 }
 
 // parseCommitFiles reads the raw records and the line counts that follow them.

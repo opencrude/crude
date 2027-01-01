@@ -192,8 +192,9 @@ var (
 var (
 	// NewFolderIcon identifies folder creation in tree and picker controls.
 	NewFolderIcon = ActionIcon{Text: "+", Nerd: "\ueec7"}
-	// TerminalIcon names the terminal destination in the footer and palette.
-	TerminalIcon = ActionIcon{Text: "$", Nerd: "\uf120"}
+	// TerminalIcon is a terminal. The filled window leaves the same gap before a
+	// word as the other icons; a bare prompt touches it.
+	TerminalIcon = ActionIcon{Text: "$", Nerd: "\U000f018d"}
 	// PerformanceIcon names the performance dashboard.
 	PerformanceIcon = ActionIcon{Text: "p", Nerd: "\uf21e"}
 	// ProblemsIcon names the panel. Individual diagnostic counts keep their severity icons.

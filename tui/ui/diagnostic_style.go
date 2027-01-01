@@ -33,13 +33,16 @@ func DiagnosticGlyph(severity int, nerd bool) string {
 	}
 }
 
-// DiagnosticCount keeps the number and severity together in compact displays.
+// DiagnosticCount keeps the number and severity together in compact displays: an
+// icon before the number, or the number and a letter.
 func DiagnosticCount(severity, n int, nerd bool) string {
 	if n <= 0 {
 		return ""
 	}
-	icon := ActionIcon{Text: DiagnosticGlyph(severity, false), Nerd: DiagnosticGlyph(severity, true)}
-	return icon.Count(nerd, strconv.Itoa(n))
+	if nerd {
+		return IconText(DiagnosticGlyph(severity, true), strconv.Itoa(n))
+	}
+	return strconv.Itoa(n) + DiagnosticGlyph(severity, false)
 }
 
 // DiagnosticSummary formats the aggregate editor, tree and workspace counts.

@@ -187,10 +187,16 @@ func (n *Note) factLines(width int) []line {
 	if !n.subject {
 		lead, hash = "", ""
 	}
-	text := lead + who + "  " + when
+	if author == "" {
+		lead = strings.TrimSuffix(lead, "  ") // a range has many authors
+	}
+	if summary.When.IsZero() {
+		when = ""
+	}
+	text := strings.TrimRight(lead+who+"  "+when, " ")
 	if rendering.VisibleWidth(text) > width {
 		// The address gives way before the time takes a row of its own.
-		text = lead + author + "  " + when
+		text = strings.TrimRight(lead+author+"  "+when, " ")
 	}
 	quiet(text, len(hash))
 	if by := n.commit.Committer; by != "" && by != summary.Author {

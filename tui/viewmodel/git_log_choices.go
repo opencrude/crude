@@ -35,8 +35,13 @@ func (m *App) showGitLogQuery() {
 	query := m.git.log.query
 	m.git.panel.SetHistorySearch(query.Search, gitLogFilterCount(query))
 	m.git.panel.SetHistoryChoices(gitpanel.HistoryChoices{
-		Branch: gitLogBranchText(query), Author: m.git.log.authorText(), Date: gitLogDatesText(query, time.Now()), Path: query.Path,
+		Branch: m.git.log.branchText(), Pull: m.git.log.pullText(time.Now()), Author: m.git.log.authorText(), Date: gitLogDatesText(query, time.Now()), Path: query.Path,
 	})
+	title := m.git.log.rangeName
+	if pull := m.git.log.shownPull(); title != "" {
+		title = gitCountNoun(pull.Commits, "commit") + " · " + title
+	}
+	m.git.panel.SetPull(m.git.log.shownPull(), title)
 }
 
 // changeGitLogQuery applies one filter to the history that the menu was
@@ -63,6 +68,8 @@ func (m *App) openGitLogChoice(action string) tea.Cmd {
 	switch action {
 	case gitpanel.ActionHistoryBranch:
 		m.openGitLogMenu(gitpanel.HistoryBranchID, m.gitLogBranchMenu(owner))
+	case gitpanel.ActionHistoryPull:
+		return m.readGitPulls(owner)
 	case gitpanel.ActionHistoryDate:
 		m.openGitLogMenu(gitpanel.HistoryDateID, m.gitLogDateMenu(owner))
 	case gitpanel.ActionHistoryPath:

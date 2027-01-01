@@ -33,6 +33,12 @@ const (
 	GitCommitRefs = "git.commit_refs"
 	// GitCommitOverview reads the message and the changed files of a commit.
 	GitCommitOverview = "git.commit_overview"
+	// GitRangeOverview reads the changed files between two commits.
+	GitRangeOverview = "git.range_overview"
+	// GitPulls lists what the server brought to the current branch.
+	GitPulls = "git.pulls"
+	// GitBranchFacts reads the last commit and the distance of each branch.
+	GitBranchFacts = "git.branch_facts"
 	// GitCommitPatch returns one commit as patch text.
 	GitCommitPatch = "git.commit_patch"
 )
@@ -61,6 +67,33 @@ type GitCommitRefsResult struct {
 // GitCommitOverviewResult has no file text.
 type GitCommitOverviewResult struct {
 	Overview gitrepo.CommitOverview `json:"overview"`
+}
+
+// GitRangeRequest selects two commits by their full hashes.
+type GitRangeRequest struct {
+	RepositoryRoot string `json:"repository_root,omitempty"`
+	Base           string `json:"base"`
+	Tip            string `json:"tip"`
+}
+
+// GitPullsRequest selects the worktree whose branch to read.
+type GitPullsRequest struct {
+	RepositoryRoot string `json:"repository_root,omitempty"`
+}
+
+// GitPullsResult lists the pulls, the newest first.
+type GitPullsResult struct {
+	Pulls []gitrepo.Pull `json:"pulls"`
+}
+
+// GitBranchFactsRequest selects the worktree whose branches to read.
+type GitBranchFactsRequest struct {
+	RepositoryRoot string `json:"repository_root,omitempty"`
+}
+
+// GitBranchFactsResult has one entry for each local and remote branch.
+type GitBranchFactsResult struct {
+	Facts []gitrepo.BranchFact `json:"facts"`
 }
 
 // GitCommitPatchResult contains a mail patch.

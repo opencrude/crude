@@ -49,6 +49,7 @@ type sidebarList struct {
 	inset, end int
 	phone      bool // rows for a finger, on the phone grid
 	busy       bool // a visible row shows that it works
+	walk       ui.TitleWalk
 }
 
 func newSidebarList(root ui.ComponentID, tokens *ui.TokenSet) *sidebarList {
@@ -124,6 +125,7 @@ func (l *sidebarList) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintCon
 		return
 	}
 	l.busy = false
+	l.walk.Begin()
 	if len(l.inner.Items()) == 0 {
 		state := l.empty
 		switch {
@@ -274,7 +276,12 @@ func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.Virt
 		return
 	}
 	cx := x + parts.labelX
-	end := ui.WriteTitle(buf, cx, y, max(1, parts.labelW), item.Label, fg, bg, attr, tokens)
+	var end int
+	if ctx.Hovered && item.ID == l.hoverID {
+		end = l.walk.Write(buf, cx, y, max(1, parts.labelW), item.Label, fg, bg, attr, tokens, ctx.Frame)
+	} else {
+		end = ui.WriteTitle(buf, cx, y, max(1, parts.labelW), item.Label, fg, bg, attr, tokens)
+	}
 	if item.LabelSuffix != "" && cx+parts.labelW-end > 3 {
 		ink := tokens.Color(ui.ColorMuted)
 		if state == ui.StateFocused {

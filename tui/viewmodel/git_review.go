@@ -96,6 +96,7 @@ func (m *App) openGitReviewTab(resource window.Resource, title string) *gitRevie
 		if m.git.presentation != "" {
 			screen.SetPresentation(m.git.presentation)
 		}
+		screen.SetWhole(!m.git.changesOnly)
 		view = &gitReviewView{tab: tab.ID, returnTab: returnTab, screen: screen}
 		m.git.reviews[tab.ID] = view
 	} else if returnTab != 0 {
@@ -406,7 +407,7 @@ func (m *App) handleGitReviewScreenAction(action ui.Action) (tea.Cmd, bool) {
 	}
 	switch action.ID {
 	case gitreview.ActionPresented:
-		m.git.presentation = screen.Presentation()
+		m.git.presentation, m.git.changesOnly = screen.Presentation(), !screen.Whole()
 	case gitreview.ActionReturn:
 		m.returnFromGitReview(view)
 	case gitreview.ActionOpenAll:

@@ -11,10 +11,12 @@ import (
 // Update; paint resolves only the visible rows from immutable prepared files.
 type rowSpan struct {
 	start, count int
-	base         row
-	lines        []line
-	pairs        []pair
-	gap          bool
+	// oldFrom and newFrom are the lines of each side above the span.
+	oldFrom, newFrom int
+	base             row
+	lines            []line
+	pairs            []pair
+	gap              bool
 	// tall repeats one row over count screen rows: a touch target.
 	tall bool
 	// ends wraps long lines: ends[i] is the number of screen rows of the
@@ -74,6 +76,45 @@ func (r *rowIndex) At(index int) row {
 	}
 	return out
 }
+
+// above is the number of lines that each side has before a row of a whole file.
+func (r *rowIndex) above(index int) (before, after int) {
+	i := sort.Search(len(r.spans), func(i int) bool { return r.spans[i].start+r.spans[i].count > index })
+	if i == len(r.spans) {
+		if i == 0 {
+			return 0, 0
+		}
+		last := r.At(r.count - 1)
+		before, after = r.above(r.count - 1)
+		return before + min(last.old, 1), after + min(last.new, 1)
+	}
+	s, offset := &r.spans[i], index-r.spans[i].start
+	if s.pairs != nil {
+		return s.pairs[offset].oldAt, s.pairs[offset].newAt
+	}
+	return s.oldFrom + offset, s.newFrom + offset
+}
+
+// of is the row that has a line of one side of a whole file. Lines count from 0.
+func (r *rowIndex) of(side, line int) int {
+	from := func(before, after int) int {
+		if side == sideOld {
+			return before
+		}
+		return after
+	}
+	// A row without a line on this side stands before the row that has it.
+	i := sort.Search(len(r.spans), func(i int) bool { return from(r.spans[i].oldFrom, r.spans[i].newFrom) > line }) - 1
+	if i < 0 {
+		return 0
+	}
+	s := &r.spans[i]
+	if s.pairs == nil {
+		return s.start + line - from(s.oldFrom, s.newFrom)
+	}
+	return s.start + sort.Search(len(s.pairs), func(i int) bool { return from(s.pairs[i].oldAt, s.pairs[i].newAt) > line }) - 1
+}
+
 func (r *rowIndex) All() iter.Seq2[int, row] {
 	return func(yield func(int, row) bool) {
 		for i := 0; i < r.count; i++ {

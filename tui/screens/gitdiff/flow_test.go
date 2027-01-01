@@ -70,8 +70,9 @@ func TestChangeBoxStagesItsOwnLines(t *testing.T) {
 	}
 }
 
-// The fill of an edited line crosses the middle of a split comparison, and a
-// thin line shows where added lines belong on the side that has none.
+// The fill of an edited line crosses the middle of a split comparison. A thin
+// line shows where added lines belong on the side that has none, and the color
+// grows from it over the numbers that are not there.
 func TestSplitChangeCrossesTheMiddle(t *testing.T) {
 	const width, height = 140, 20
 	document := iconDocument(gitrepo.AreaWorking, "one\ntwo\nthree\nfour\n", "one\nTWO\nthree\nadded\nfour\n")
@@ -92,10 +93,11 @@ func TestSplitChangeCrossesTheMiddle(t *testing.T) {
 		y := document.body.Y + index
 		cell := buf.Get(middle, y)
 		left, right := buf.Get(middle-1, y), buf.Get(middle+1, y)
+		text := buf.Get(document.oldPane.X, y)
 		if r.old == 0 {
 			added++
-			if left.Char != '▔' || left.BG != base || cell.BG != right.BG || cell.BG == base {
-				t.Errorf("added line: left %q, middle %+v, right %+v", left.Char, cell, right)
+			if text.Char != '▔' || text.BG != base || left.BG != right.BG || cell.BG != right.BG || cell.BG == base {
+				t.Errorf("added line: text %q, left %+v, middle %+v, right %+v", text.Char, left, cell, right)
 			}
 			continue
 		}

@@ -131,7 +131,7 @@ func (g *ButtonGroup) Measure(ctx LayoutContext, cs Constraints) Size {
 	for _, row := range rows {
 		widest = max(widest, row.width)
 	}
-	return cs.ClampSize(Size{W: widest, H: len(rows)})
+	return cs.ClampSize(Size{W: widest, H: actionRowsHeight(len(rows), ctx.Short)})
 }
 
 // Layout places every button.
@@ -148,7 +148,9 @@ func (g *ButtonGroup) Layout(ctx LayoutContext, r Rect) {
 		return
 	}
 	rows, gap := g.rows(r.W)
-	for y, row := range rows {
+	stride := rowStride(len(rows), r.H)
+	for index, row := range rows {
+		y := index * stride
 		x := 0
 		if g.alignEnd {
 			x = max(0, r.W-row.width)

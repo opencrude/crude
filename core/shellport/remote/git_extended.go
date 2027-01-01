@@ -123,6 +123,24 @@ func (g gitService) CommitOverview(ctx context.Context, commit string) (gitrepo.
 	return out.Overview, err
 }
 
+func (g gitService) RangeOverview(ctx context.Context, base, tip string) (gitrepo.CommitOverview, error) {
+	var out coreprotocol.GitCommitOverviewResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitRangeOverview, &coreprotocol.GitRangeRequest{RepositoryRoot: g.root, Base: base, Tip: tip}, &out)
+	return out.Overview, err
+}
+
+func (g gitService) Pulls(ctx context.Context) ([]gitrepo.Pull, error) {
+	var out coreprotocol.GitPullsResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitPulls, &coreprotocol.GitPullsRequest{RepositoryRoot: g.root}, &out)
+	return out.Pulls, err
+}
+
+func (g gitService) BranchFacts(ctx context.Context) ([]gitrepo.BranchFact, error) {
+	var out coreprotocol.GitBranchFactsResult
+	err := g.w.callCancellable(ctx, coreprotocol.GitBranchFacts, &coreprotocol.GitBranchFactsRequest{RepositoryRoot: g.root}, &out)
+	return out.Facts, err
+}
+
 func (g gitService) CommitRefs(ctx context.Context, commit string) ([]string, error) {
 	var out coreprotocol.GitCommitRefsResult
 	err := g.w.callCancellable(ctx, coreprotocol.GitCommitRefs, &coreprotocol.GitCommitRequest{RepositoryRoot: g.root, Commit: commit}, &out)

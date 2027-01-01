@@ -189,8 +189,7 @@ func (m *App) roundEdge(buf *surface.CellBuffer, id string, r ui.Rect, top int, 
 	for i, at := range [4]struct {
 		x, y, next int
 		corner     frameCorner
-		step       rune
-	}{{r.X, r.Y, r.X + 1, insideLeft, '▟'}, {right, r.Y, right - 1, insideRight, '▙'}, {r.X, bottom, r.X + 1, insideBottomLeft, '▜'}, {right, bottom, right - 1, insideBottomRight, '▛'}} {
+	}{{r.X, r.Y, r.X + 1, insideLeft}, {right, r.Y, right - 1, insideRight}, {r.X, bottom, r.X + 1, insideBottomLeft}, {right, bottom, right - 1, insideBottomRight}} {
 		c := buf.Get(at.x, at.y)
 		switch {
 		case ui.IsWindowCorner(c) && !c.BG.IsDefault():
@@ -212,7 +211,7 @@ func (m *App) roundEdge(buf *surface.CellBuffer, id string, r ui.Rect, top int, 
 			}
 		}
 		if m.rootHost.Tokens().NerdFont() {
-			buf.Set(at.x, at.y, cell.NewCell(at.step, corners[i].page, corners[i].frame, 0))
+			buf.Set(at.x, at.y, cell.NewCell(ui.CornerSteps[i], corners[i].page, corners[i].frame, 0))
 		}
 	}
 	m.images.windowCorners[id] = corners

@@ -30,7 +30,8 @@ func newAnsiBridgeState(tokens *ui.TokenSet) ansiBridgeState {
 	}
 	for _, role := range semanticFgRoles {
 		c := tokens.Color(role)
-		if !c.IsDefault() {
+		// Two roles can have one color. The plain ink comes first and keeps it.
+		if _, taken := st.fgRoles[c]; !taken && !c.IsDefault() {
 			st.fgRoles[c] = role
 		}
 	}
@@ -46,7 +47,6 @@ func newAnsiBridgeState(tokens *ui.TokenSet) ansiBridgeState {
 var semanticFgRoles = []ui.SemanticColor{
 	ui.ColorFg, ui.ColorMuted, ui.ColorAccent, ui.ColorAccent2,
 	ui.ColorSuccess, ui.ColorError, ui.ColorWarning, ui.ColorBorder,
-	ui.ColorPopupTitle, ui.ColorPopupTitleFocused,
 	ui.ColorDiffFile, ui.ColorDiffHunk, ui.ColorDiffContext,
 	ui.ColorDiffAddition, ui.ColorDiffDeletion,
 }

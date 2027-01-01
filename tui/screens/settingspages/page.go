@@ -60,7 +60,7 @@ var pageIcons = map[Page]string{
 	PageGeneral:         "\uf1de",              // sliders
 	"appearance":        "\uf1fc",              // paintbrush
 	"editor":            "\uf044",              // pencil in square
-	"terminal":          "\uf120",              // terminal prompt
+	"terminal":          ui.TerminalIcon.Nerd,  // terminal
 	"notifications":     "\uf0f3",              // bell
 	"code-intelligence": ui.LightbulbIcon.Nerd, // light bulb; code brackets are too wide
 	PageLanguageTools:   "\uf0ad",              // wrench

@@ -373,7 +373,15 @@ func (s *Screen) SetHint(state ui.EmptyState) { s.list.hint = state }
 func (s *Screen) SetEmpty(state ui.EmptyState) { s.list.empty = state }
 
 // Animated reports that a visible row turns its mark of running work.
-func (s *Screen) Animated() bool { return s.list.busy && s.page == nil }
+func (s *Screen) Animated() bool { return (s.list.busy || s.list.walk.Walking()) && s.page == nil }
+
+// NextStep is the time until the title under the pointer moves, if one does.
+func (s *Screen) NextStep(frame int) (time.Duration, bool) {
+	if s.page != nil || !s.list.walk.Walking() {
+		return 0, false
+	}
+	return s.list.walk.NextStep(frame), true
+}
 
 // ViewState is the search and the place of a view that the shell saves.
 type ViewState struct {

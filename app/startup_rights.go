@@ -1,17 +1,16 @@
 package app
 
 import (
-	"bufio"
-	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"golang.org/x/term"
 
 	"crude/app/internal/corefiles"
 	"crude/internal/elevation"
+	"crude/tui/corestop"
 	"crude/types/usertext"
-	"golang.org/x/term"
 )
 
 // A detached core has no console. Its launcher asks before staging it. A
@@ -33,16 +32,15 @@ func checkCoreRights() error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(out.Fd())) {
 		return usertext.InputError("Crude needs your approval to start with administrator or root rights. Start Crude in a terminal first.")
 	}
-	if !confirmCoreRights(os.Stdin, out) {
+	if !corestop.Ask(savedTheme(), coreRights, tea.WithInput(os.Stdin), tea.WithOutput(out)) {
 		return usertext.InputError("Crude did not start. Open a normal terminal to use standard rights.")
 	}
 	return nil
 }
 
-func confirmCoreRights(input io.Reader, output io.Writer) bool {
-	if _, err := fmt.Fprint(output, "Crude will run with administrator or root rights. This is dangerous.\nAll agents and terminals can change system files, even from other connected windows.\nType yes to start anyway. Press Enter to cancel: "); err != nil {
-		return false
-	}
-	answer, err := bufio.NewReader(io.LimitReader(input, 16)).ReadString('\n')
-	return err == nil && strings.EqualFold(strings.TrimSpace(answer), "yes")
+// coreRights is what a person decides before Crude starts with all rights.
+var coreRights = corestop.Question{
+	Title: "Crude will run with administrator or root rights",
+	Why:   "This is dangerous. All agents and terminals can change system files, even from other connected windows.",
+	No:    "Cancel", Yes: "Start anyway",
 }

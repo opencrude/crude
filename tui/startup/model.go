@@ -194,6 +194,7 @@ func newModel(ctx context.Context, service shellport.Startup, initial coreprotoc
 	saveParent := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	th := theme.FromPreset(initial.Theme.Preset)
+	th.Tree.Config.UseNerdFont = initial.NerdFont
 	if viewer != nil && viewer.NerdFont {
 		// The browser ships a font with Nerd Font icons.
 		nerdFont := true
@@ -294,6 +295,10 @@ func (m *Model) View() tea.View {
 	m.comp.BeginFrame()
 	m.comp.Root().AddChild(m.surf)
 	m.host.Paint(m.surf.Buffer())
+	tokens := m.root.tokens
+	for _, box := range m.host.RoundBoxes(nil) {
+		ui.PaintCornerSteps(m.surf.Buffer(), box.Rect, tokens, tokens.Color(ui.ColorBg))
+	}
 	if menu := m.menu; menu != nil {
 		menu.frame.Render(menu.surface, nil)
 		m.comp.Root().AddChild(menu.surface)
@@ -716,6 +721,9 @@ func (m *Model) moveChooserFocus(back bool) bool {
 		}
 	}
 	m.cycleFocus(back)
+	if m.host.Focused() == quitID && m.root.hasLast() {
+		m.cycleFocus(back) // it stands beside New workspace, not below it
+	}
 	if m.host.Focused() == previousID {
 		key := tea.KeyHome
 		if back {
@@ -730,7 +738,7 @@ func (m *Model) cycleFocus(back bool) {
 	ids := []ui.ComponentID{goID}
 	switch m.root.mode {
 	case selection:
-		ids = []ui.ComponentID{continueID, searchID, previousID, openID, quitID}
+		ids = []ui.ComponentID{continueID, openID, quitID, searchID, previousID}
 	case picking:
 		ids = []ui.ComponentID{pathID, pathGoID, moreID, filepicker.DrivesID, filepicker.FilterID, filepicker.NewFolderID, filepicker.ListID, filepicker.ActionsID}
 	}
@@ -874,8 +882,7 @@ func (m *Model) search(v filepicker.SearchMsg) tea.Cmd {
 }
 func (m *Model) inspect(path string, target *filepicker.Screen, intent filepicker.IntentToken) tea.Cmd {
 	ctx, gen := m.request()
-	m.root.pickerNotice = "Checking project folder…"
-	m.root.notice = "Checking project folder…"
+	m.root.pickerNotice, m.root.notice = checkingFolder, checkingFolder
 	return m.owner.command(ctx, func(ctx context.Context) tea.Msg {
 		snapshot, err := m.service.Inspect(ctx, path)
 		return inspectResult{gen: gen, target: target, intent: intent, snapshot: snapshot, err: err}

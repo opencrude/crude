@@ -27,10 +27,6 @@ const (
 	issuesID   ui.ComponentID = "startup/issues"
 )
 
-// titleRow is the first row under the banner, on every page before a
-// workspace is open.
-const titleRow = ui.BannerHeight + 1
-
 type phase uint8
 
 const (
@@ -66,9 +62,21 @@ type screen struct {
 	banner   ui.Rect
 	titleRow int
 	// noticeRow and otherRow are the rows of the notice and of the title of
-	// the list, or -1.
+	// the list on a phone, or -1.
 	noticeRow, otherRow int
+	// lines are the words of the page on a desktop, in rows of the window.
+	lines []pageLine
 }
+
+// pageLine is one line of words in the column of the page.
+type pageLine struct {
+	row, col int
+	text     string
+	role     ui.SemanticColor
+	attr     cell.Attrs
+}
+
+const newWorkspaceLabel = "New workspace"
 
 // emptyWorkspaces guides a person with no workspace yet.
 const emptyWorkspaces = "Open a project folder to begin."
@@ -92,7 +100,7 @@ func newScreen(th *theme.Theme, picker *filepicker.Screen, initial coreprotocol.
 		s.mode = introduction
 	}
 	s.goButton = ui.NewButton(goID, "Let's go!", "startup.go")
-	s.open = ui.NewButton(openID, "New workspace", "startup.open")
+	s.open = ui.NewButton(openID, newWorkspaceLabel, "startup.open")
 	s.quit = ui.NewButton(quitID, "Quit", "startup.quit")
 	s.pathGo = ui.NewButton(pathGoID, "Go", "startup.path")
 	s.more = ui.NewButton(moreID, "More folders", "startup.more")
@@ -107,7 +115,6 @@ func newScreen(th *theme.Theme, picker *filepicker.Screen, initial coreprotocol.
 	s.search.SetPrompt(ui.SearchGlyphEnd(tokens))
 	s.search.SetPromptPlacement(ui.PromptEnd)
 	s.search.SetPlaceholder("Search workspaces")
-	s.search.SetInset(launcher.RowInset)
 	s.search.SetSubmitAction("startup.search")
 	s.search.OnChanged(func(string) { s.listWorkspaces() })
 	s.listWorkspaces()
@@ -132,6 +139,7 @@ func (s *screen) SetTokens(tokens *ui.TokenSet) {
 	s.goButton.SetVariant(ui.VariantPrimary)
 	// A new workspace leads only while there is nothing to continue.
 	s.open.SetVariant(ui.VariantSecondary)
+	s.open.SetLabel(ui.ActionIcon{Nerd: ui.AddIcon.Nerd}.Prefix(tokens.NerdFont() && !s.phone, newWorkspaceLabel))
 	if !s.hasLast() {
 		s.open.SetVariant(ui.VariantPrimary)
 	}
@@ -189,27 +197,19 @@ func (s *screen) setIssues(issues []statuscenter.OperationIssue) {
 }
 func (s *screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
-	s.phone = ctx.Phone() && s.mode != picking
+	s.lines = s.lines[:0]
+	if phone := ctx.Phone() && s.mode != picking; phone != s.phone {
+		s.phone = phone
+		s.open.SetLabel(ui.ActionIcon{Nerd: ui.AddIcon.Nerd}.Prefix(s.tokens.NerdFont() && !phone, newWorkspaceLabel))
+		s.search.SetInset(0)
+		if phone {
+			s.search.SetInset(launcher.RowInset)
+		}
+	}
 	if s.phone {
 		s.layoutPhone(ctx, r)
 		return
 	}
-	// Reduce the margins before clipping the wordmark on a phone.
-	margin := min(4, max(0, (r.W-rendering.VisibleWidth(ui.BannerText()[0]))/2))
-	w := min(76, max(0, r.W-2*margin))
-	// The page grows with its list, up to a height that reads as one page.
-	h := min(24, max(0, r.H-2))
-	if rows := len(s.previous.Items()); s.mode == selection && rows > 0 {
-		h = min(max(h, titleRow+launcher.CardRows+rows+9), 38, max(0, r.H-2))
-	}
-	y := max(0, (r.H-h)/2)
-	if ui.CompactWidth(r.W) {
-		// A phone is tall and narrow: start at the top and give the rest of
-		// the height to the workspace list instead of blank rows around it.
-		h, y = r.H, 0
-	}
-	s.content = ui.Rect{X: max(0, (r.W-w)/2), Y: y, W: w, H: h}
-	c := s.content
 	if s.mode == picking {
 		// A phone shows the folder browser as a sheet over the whole
 		// screen, as it shows every dialog.
@@ -223,38 +223,240 @@ func (s *screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.frame.Layout(ctx, ui.Rect{X: max(0, (r.W-fw)/2), Y: max(0, (r.H-fh)/2), W: fw, H: fh})
 		return
 	}
-	s.goButton.Layout(ctx, ui.Rect{X: c.X, Y: c.Y + min(19, max(0, c.H-2)), W: min(15, c.W), H: 1})
-	bottom := c.H - 3 // the first row that the page's text cannot use
-	if s.issues.Value() != "" {
-		s.issues.SetBackgroundColor(s.tokens.Color(ui.ColorBg))
-		issueH := min(5, max(0, c.H-titleRow-8))
-		if s.hasLast() {
-			// Keep the card and at least one row between the banner and the
-			// bounded issue reader, including at 80x24.
-			issueH = min(5, max(0, c.H-titleRow-launcher.CardRows-8))
-		}
-		issueY := max(0, c.H-3-issueH)
-		s.issues.Layout(ctx, ui.Rect{X: c.X, Y: c.Y + issueY, W: c.W, H: issueH})
-		bottom = issueY - 1
-		if s.mode == introduction {
-			s.goButton.Layout(ctx, ui.Rect{X: c.X, Y: c.Y + max(0, issueY-2), W: min(15, c.W), H: 1})
-		}
+	for _, part := range s.Children() {
+		part.Layout(ctx, ui.Rect{})
 	}
-	s.layoutChoices(ctx, c, titleRow, bottom, launcher.CardRows, 1)
-	buttonY := c.Y + max(0, c.H-2)
-	openW := min(ui.ButtonWidth("New workspace"), c.W)
-	if !s.hasLast() {
-		buttonY = min(buttonY, c.Y+titleRow+2)
+	if s.previous.SetPhoneWidth(0) {
+		s.listWorkspaces()
 	}
-	s.open.Layout(ctx, ui.Rect{X: c.X, Y: buttonY, W: openW, H: 1})
-	s.quit.Layout(ctx, ui.Rect{X: c.X + min(openW+2, c.W), Y: c.Y + max(0, c.H-2), W: min(ui.ButtonWidth("Quit"), max(0, c.W-openW-2)), H: 1})
-	if !s.hasLast() {
-		s.quit.Layout(ctx, ui.Rect{X: c.X, Y: c.Y + max(0, c.H-2), W: min(ui.ButtonWidth("Quit"), c.W), H: 1})
+	side := 2
+	if r.W < 48 {
+		side = 1
+	}
+	w := min(ui.PageWidth, max(0, r.W-2*side))
+	s.content = ui.Rect{X: (r.W - w) / 2, W: w, H: r.H}
+	if s.mode == introduction {
+		s.layoutIntroduction(ctx, r)
+	} else {
+		s.layoutSelection(ctx, r)
 	}
 }
 
-// layoutChoices places what a person can open, from row top of the page to
-// row bottom: the notice, the card of the last workspace, then the title, the
+// The parts of a page that do not depend on what it says: the wordmark with
+// the room below it, and the keys in the last row but one.
+const (
+	markRows = 1 + ui.BannerHeight + 2 // never against the edge of the window
+	keysRows = 3                       // with a blank row above and below
+)
+
+// say adds a line of words that starts at the edge of the page.
+func (s *screen) say(row int, text string, role ui.SemanticColor, attr cell.Attrs) {
+	s.lines = append(s.lines, pageLine{row: row, text: text, role: role, attr: attr})
+}
+
+// center adds a line of words in the middle of the page.
+func (s *screen) center(row int, text string, role ui.SemanticColor, attr cell.Attrs) {
+	col := max(0, (s.content.W-rendering.VisibleWidth(text))/2)
+	s.lines = append(s.lines, pageLine{row: row, col: col, text: text, role: role, attr: attr})
+}
+
+// startPage places the wordmark above need rows of content, and returns the
+// first row of the content and the row after the last one it can use. A low
+// window gives up the wordmark first. extra are rows that the content can use
+// but does not need.
+func (s *screen) startPage(r ui.Rect, need, extra int) (top, bottom int) {
+	bottom = max(0, r.H-keysRows)
+	mark := 0
+	if bottom >= markRows+need {
+		mark = markRows
+	}
+	if !ui.CompactWidth(r.W) {
+		// As on the page of a workspace, more room stays below than above.
+		top = max(0, bottom-mark-need-extra) * 2 / 5
+	}
+	s.content.Y, s.banner = top, ui.Rect{}
+	if mark > 0 {
+		s.banner = ui.Rect{X: s.content.X + max(0, (s.content.W-ui.BannerWidth)/2), Y: top + 1, W: min(ui.BannerWidth, s.content.W), H: ui.BannerHeight}
+	}
+	return top + mark, bottom
+}
+
+// rowOf places buttons side by side in the middle of a row.
+func (s *screen) rowOf(ctx ui.LayoutContext, row int, buttons ...*ui.Button) {
+	total := 2 * (len(buttons) - 1)
+	for _, b := range buttons {
+		total += b.Measure(ctx, ui.Loose(s.content.W, 1)).W
+	}
+	x := s.content.X + max(0, (s.content.W-total)/2)
+	for _, b := range buttons {
+		width := b.Measure(ctx, ui.Loose(s.content.W, 1)).W
+		b.Layout(ctx, ui.Rect{X: x, Y: row, W: min(width, max(0, s.content.X+s.content.W-x)), H: 1})
+		x += width + 2
+	}
+}
+
+// issueRows is the height of the block of startup issues: its title and the
+// text, up to most rows of it.
+func (s *screen) issueRows(most int) int {
+	if s.issues.Value() == "" {
+		return 0
+	}
+	rows := 0
+	for line := range strings.SplitSeq(s.issues.Value(), "\n") {
+		rows += max(1, len(rendering.WordWrap(line, max(1, s.content.W-iconCols-2))))
+		if rows >= most {
+			return 1 + most
+		}
+	}
+	return 1 + rows
+}
+
+// layoutIssues places the startup issues from row on.
+func (s *screen) layoutIssues(ctx ui.LayoutContext, row, rows int) {
+	if rows < 2 {
+		return
+	}
+	s.issues.SetBackgroundColor(s.tokens.Color(ui.ColorBg))
+	s.say(row, ui.WarningIcon.ForFont(s.tokens.NerdFont()), ui.ColorWarning, 0)
+	s.lines = append(s.lines, pageLine{row: row, col: iconCols, text: issuesTitle, role: ui.ColorWarning})
+	s.issues.Layout(ctx, ui.Rect{X: s.content.X + iconCols, Y: row + 1, W: max(0, s.content.W-iconCols), H: rows - 1})
+}
+
+// iconCols are the columns of an icon and the gap after it.
+const iconCols = 3
+
+const issuesTitle = "Startup issues · Tab to read · Arrow keys to scroll"
+
+// introductionFeatures say what Crude is for.
+var introductionFeatures = []struct {
+	icon ui.ActionIcon
+	text string
+}{
+	{ui.EditIcon, "Edit project files."},
+	{ui.BranchIcon, "Compare changes with Git."},
+	{ui.TerminalIcon, "Run commands in built-in terminals."},
+	{ui.AgentIcon, "Use AI agents, skills, and MCP tools."},
+}
+
+// layoutIntroduction places the first page that a new person sees.
+func (s *screen) layoutIntroduction(ctx ui.LayoutContext, r ui.Rect) {
+	features := len(introductionFeatures)
+	issues := s.issueRows(5)
+	if issues > 0 {
+		issues++ // a blank row above
+	}
+	stride := 2
+	// The title, the features, the button and what comes next, with the blank
+	// rows between them.
+	rows := func() int { return 2 + stride*(features-1) + 1 + 2 + 1 + 2 + issues }
+	if r.H-keysRows < markRows+rows() {
+		stride = 1
+	}
+	row, bottom := s.startPage(r, rows(), 0)
+	s.center(row, "Welcome to Crude", ui.ColorFg, cell.AttrBold)
+	row += 2
+	wide := 0
+	for _, feature := range introductionFeatures {
+		wide = max(wide, iconCols+rendering.VisibleWidth(feature.text))
+	}
+	col := max(0, (s.content.W-wide)/2)
+	for _, feature := range introductionFeatures {
+		icon := ui.ActionIcon{Text: "•", Nerd: feature.icon.Nerd}.ForFont(s.tokens.NerdFont())
+		s.lines = append(s.lines, pageLine{row: row, col: col, text: icon, role: ui.ColorAccent},
+			pageLine{row: row, col: col + iconCols, text: feature.text, role: ui.ColorFg})
+		row += stride
+	}
+	row += 3 - stride
+	s.rowOf(ctx, row, s.goButton)
+	hint := "Choose a project folder next. You can edit files without an account."
+	if s.content.W < rendering.VisibleWidth(hint) {
+		hint = "Choose a project folder next."
+	}
+	s.center(row+2, hint, ui.ColorMuted, 0)
+	if issues > 0 {
+		s.layoutIssues(ctx, row+4, min(issues-1, bottom-row-4))
+	}
+	s.center(r.H-2, "Enter Start   Esc Quit", ui.ColorMuted, 0)
+}
+
+// layoutSelection places what a person can open: the card of the last
+// workspace, the actions below it, and then the other workspaces.
+func (s *screen) layoutSelection(ctx ui.LayoutContext, r ui.Rect) {
+	c := &s.content
+	issues := s.issueRows(5)
+	if issues > 0 {
+		issues++ // a blank row above
+	}
+	if !s.hasLast() {
+		row, bottom := s.startPage(r, 4+issues, 0)
+		s.center(row, emptyWorkspaces, ui.ColorFg, 0)
+		s.center(row+1, s.problem(), s.problemRole(), 0)
+		s.rowOf(ctx, row+3, s.open, s.quit)
+		if issues > 0 {
+			s.layoutIssues(ctx, row+5, min(issues-1, bottom-row-5))
+		}
+		s.center(r.H-2, "Enter Open   Esc Quit", ui.ColorMuted, 0)
+		return
+	}
+	// The title and the card, the actions, and the title of the other ones.
+	const cardBlock, actionBlock, titleBlock = 2 + launcher.CardRows, 2, 3
+	need, rows := cardBlock+actionBlock+issues, 0
+	if s.others > 0 {
+		rows = len(s.previous.Items())
+		if s.hasSearch() {
+			rows = max(rows, s.others) // the page stands still during a search
+		}
+		need += titleBlock + min(rows, 3)
+	}
+	row, bottom := s.startPage(r, need, max(0, rows-3))
+	s.say(row, "Continue", ui.ColorMuted, 0)
+	if text := s.problem(); text != "" {
+		const col = len("Continue") + 2
+		s.lines = append(s.lines, pageLine{row: row, col: col, text: text, role: s.problemRole()})
+	}
+	s.last.Layout(ctx, ui.Rect{X: c.X, Y: row + 2, W: c.W, H: launcher.CardRows})
+	row += cardBlock
+	s.rowOf(ctx, row+1, s.open, s.quit)
+	row += actionBlock
+	if room := min(rows, bottom-issues-row-titleBlock); s.others > 0 && room > 0 {
+		s.layoutOthers(ctx, row+1, room)
+		row += titleBlock + room
+	}
+	if issues > 0 {
+		s.layoutIssues(ctx, row+1, min(issues-1, bottom-row-1))
+	}
+	hint := "Enter Open   ↑↓ Choose   Esc Quit"
+	if s.hasSearch() && s.content.W >= 52 {
+		hint = "Enter Open   ↑↓ Choose   Type to search   Esc Quit"
+	}
+	s.center(r.H-2, hint, ui.ColorMuted, 0)
+}
+
+// layoutOthers places the title of the other workspaces, with their search at
+// its end, and rows of them from row on. Their text stands on the edges of the
+// card. A filled row goes past it, where the page has room for that.
+func (s *screen) layoutOthers(ctx ui.LayoutContext, row, rows int) {
+	c := s.content
+	s.say(row, "Other workspaces", ui.ColorMuted, 0)
+	if s.hasSearch() {
+		w := min(28, c.W/2)
+		s.search.Layout(ctx, ui.Rect{X: c.X + c.W - w, Y: row, W: w, H: 1})
+	}
+	list := ui.Rect{X: c.X, Y: row + 2, W: c.W, H: rows}
+	if c.X >= launcher.RowInset {
+		list.X, list.W = c.X-launcher.RowInset, c.W+2*launcher.RowInset
+	}
+	if len(s.previous.Items()) > list.H {
+		if c.X <= launcher.RowInset {
+			list.W-- // no column is left beside the rows
+		}
+		s.scrollbar.Layout(ctx, ui.Rect{X: list.X + list.W, Y: list.Y, W: 1, H: list.H})
+	}
+	s.previous.Layout(ctx, list)
+}
+
+// layoutChoices places what a person can open on a phone, from row top of the
+// page to row bottom: the notice, the card of the last workspace, then the title, the
 // search and the rows of the others. The title of the page is at top.
 func (s *screen) layoutChoices(ctx ui.LayoutContext, c ui.Rect, top, bottom, cardH, searchH int) {
 	s.noticeRow, s.otherRow = -1, -1
@@ -264,17 +466,10 @@ func (s *screen) layoutChoices(ctx ui.LayoutContext, c ui.Rect, top, bottom, car
 	if s.mode != selection {
 		return
 	}
-	width := 0
-	if s.phone {
-		width = c.W
-	}
-	if s.previous.SetPhoneWidth(width) {
+	if s.previous.SetPhoneWidth(c.W) {
 		s.listWorkspaces()
 	}
-	row := top + 1
-	if s.phone {
-		row++ // a blank row: a finger needs no density
-	}
+	row := top + 2 // a blank row: a finger needs no density
 	if s.problem() != "" {
 		s.noticeRow = row
 		row += 2
@@ -285,7 +480,7 @@ func (s *screen) layoutChoices(ctx ui.LayoutContext, c ui.Rect, top, bottom, car
 	if !s.searching {
 		s.last.Layout(ctx, ui.Rect{X: c.X, Y: c.Y + row, W: c.W, H: min(cardH, max(0, bottom-row))})
 		row += cardH + 1
-		if s.phone && bottom-row > 4*ui.PhoneTargetRows {
+		if bottom-row > 4*ui.PhoneTargetRows {
 			row++
 		}
 	}
@@ -296,29 +491,17 @@ func (s *screen) layoutChoices(ctx ui.LayoutContext, c ui.Rect, top, bottom, car
 		row = top // the search takes the place of the titles
 	} else {
 		s.otherRow = row
-		row++
-		if s.phone {
-			row++
-		}
+		row += 2
 	}
 	if s.hasSearch() {
 		s.search.Layout(ctx, ui.Rect{X: c.X, Y: c.Y + row, W: c.W, H: min(searchH, max(0, bottom-row))})
 		row += searchH + 1
 	}
-	list := ui.Rect{X: c.X, Y: c.Y + row, W: c.W, H: max(0, bottom-row)}
-	bar := ui.Rect{X: c.X + c.W - 1, Y: list.Y, W: 1, H: list.H}
-	if s.phone {
-		// A marked row reaches one column past its text, which stays on the
-		// margin; the scrollbar stands in the margin.
-		list.X, list.W = list.X-1, list.W+2
-		bar.X = c.X + c.W + ui.PhoneMargin - 1
-	} else if len(s.previous.Items()) > list.H {
-		list.W--
-	} else {
-		bar = ui.Rect{} // the rows take its column
-	}
+	// A marked row reaches one column past its text, which stays on the
+	// margin; the scrollbar stands in the margin.
+	list := ui.Rect{X: c.X - 1, Y: c.Y + row, W: c.W + 2, H: max(0, bottom-row)}
 	s.previous.Layout(ctx, list)
-	s.scrollbar.Layout(ctx, bar)
+	s.scrollbar.Layout(ctx, ui.Rect{X: c.X + c.W + ui.PhoneMargin - 1, Y: list.Y, W: 1, H: list.H})
 }
 
 // problem is what the person must know before they choose, or "".
@@ -332,6 +515,17 @@ func (s *screen) problem() string {
 	return s.initial.PathError
 }
 
+// problemRole is the color of problem: a check in progress is no warning.
+func (s *screen) problemRole() ui.SemanticColor {
+	if s.notice == checkingFolder {
+		return ui.ColorMuted
+	}
+	return ui.ColorWarning
+}
+
+// checkingFolder is the notice while the core looks at the chosen folder.
+const checkingFolder = "Checking project folder…"
+
 // layoutPhone places the page on the phone grid: content on the side
 // margin, list rows as touch targets and one full-width primary action on
 // the bottom margin, with any startup issues just above it. Keyboard hints
@@ -339,14 +533,14 @@ func (s *screen) problem() string {
 // on its side has few rows: the wordmark stands beside the page, not above it.
 func (s *screen) layoutPhone(ctx ui.LayoutContext, r ui.Rect) {
 	m, bottomGap := ui.PhoneMargin, ui.PhoneMargin
-	bannerW, bannerH := rendering.VisibleWidth(ui.BannerText()[0]), len(ui.BannerText())
+	bannerW, bannerH := ui.BannerWidth, ui.BannerHeight
 	page := ui.Rect{W: r.W, H: r.H}
 	s.titleRow = phoneTitleRow
-	s.banner = ui.Rect{X: max(0, (r.W-bannerW)/2), Y: phoneTop, W: min(r.W, bannerW+2), H: bannerH}
+	s.banner = ui.Rect{X: max(0, (r.W-bannerW)/2), Y: phoneTop, W: min(r.W, bannerW), H: bannerH}
 	if left := r.W / 2; left >= bannerW+2*m && r.H < phoneTitleRow+4+3*ui.PhoneTargetRows {
 		page = ui.Rect{X: left, W: r.W - left, H: r.H}
 		s.titleRow, bottomGap = 1, 1
-		s.banner = ui.Rect{X: (left - bannerW) / 2, Y: max(0, (r.H-bannerH)/2), W: bannerW + 2, H: bannerH}
+		s.banner = ui.Rect{X: (left - bannerW) / 2, Y: max(0, (r.H-bannerH)/2), W: bannerW, H: bannerH}
 	}
 	s.content = ui.Rect{X: page.X + m, W: max(0, page.W-2*m), H: r.H}
 	action := ui.Rect{X: s.content.X, Y: max(0, r.H-bottomGap-ui.PhoneTargetRows), W: s.content.W, H: ui.PhoneTargetRows}
@@ -396,9 +590,9 @@ func (s *screen) paintPhone(buf *surface.CellBuffer, ox, oy int, r ui.Rect, bg c
 			icon ui.ActionIcon
 			text string
 		}{
-			{ui.ActionIcon{Text: "•", Nerd: "\uf044"}, "Edit project files"},
+			{ui.ActionIcon{Text: "•", Nerd: ui.EditIcon.Nerd}, "Edit project files"},
 			{ui.ActionIcon{Text: "•", Nerd: ui.BranchIcon.Nerd}, "Compare changes with Git"},
-			{ui.ActionIcon{Text: "•", Nerd: "\uf120"}, "Run commands in terminals"},
+			{ui.ActionIcon{Text: "•", Nerd: ui.TerminalIcon.Nerd}, "Run commands in terminals"},
 			{ui.ActionIcon{Text: "•", Nerd: ui.AgentIcon.Nerd}, "Use AI agents, skills and MCP tools"},
 		}
 		for i, feature := range features {
@@ -446,48 +640,40 @@ func (s *screen) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 		s.paintPhone(buf, ox, oy, r, bg)
 		return
 	}
-	c := s.content
-	x, y := ox+r.X+c.X, oy+r.Y+c.Y
-	write := func(row int, text string, role ui.SemanticColor, attr cell.Attrs) {
-		if row < 0 || row >= c.H {
-			return
-		}
-		buf.WriteString(x, y+row, rendering.TruncateVisual(text, c.W, "…"), s.tokens.Color(role), bg, attr)
-	}
 	if s.mode == picking {
 		if s.notice != "" {
-			buf.WriteString(ox+r.X+1, oy+r.Y+max(0, r.H-1), rendering.TruncateVisual(s.notice, max(0, r.W-2), "…"), s.tokens.Color(ui.ColorWarning), bg, 0)
+			buf.WriteString(ox+r.X+1, oy+r.Y+max(0, r.H-1), rendering.TruncateVisual(s.notice, max(0, r.W-2), "…"), s.tokens.Color(s.problemRole()), bg, 0)
 		}
 		return
 	}
-	ui.PaintBanner(buf, x, y, c.W, s.tokens, bg)
-	if s.mode == introduction {
-		write(7, "Welcome to Crude", ui.ColorFg, cell.AttrBold)
-		features := []string{"Edit project files.", "Compare changes with Git.", "Run commands in built-in terminals.", "Use AI agents, skills, and MCP tools."}
-		stride := 2
-		if s.issues.Value() != "" || c.H < 19 {
-			stride = 1
-		}
-		for i, feature := range features {
-			write(9+i*stride, feature, ui.ColorFg, 0)
-		}
-		hint := "Select a project folder next. You can edit files without an account."
-		if c.W < rendering.VisibleWidth(hint) {
-			hint = "Select a project folder next."
-		}
-		write(min(21, max(0, c.H-1)), hint, ui.ColorMuted, 0)
-		return
+	if !s.banner.Empty() {
+		ui.PaintBanner(buf, ox+r.X+s.banner.X, oy+r.Y+s.banner.Y, s.banner.W, s.tokens, bg)
 	}
-	s.writeTitles(titleRow, write)
-	if s.issues.Value() != "" {
-		write(s.issues.Bounds().Y-c.Y-1, "Startup issues · Tab to read · Arrow keys to scroll", ui.ColorWarning, cell.AttrBold)
+	c := s.content
+	for _, line := range s.lines {
+		if line.row < 0 || line.row >= r.H || line.col >= c.W {
+			continue
+		}
+		buf.WriteString(ox+r.X+c.X+line.col, oy+r.Y+line.row, rendering.TruncateVisual(line.text, c.W-line.col, "…"), s.tokens.Color(line.role), bg, line.attr)
 	}
-	hint := "Enter Open   ↑↓ Choose   Esc Quit"
-	if s.hasSearch() {
-		hint = "Enter Open   ↑↓ Choose   Type to search   Esc Quit"
-	}
-	write(max(0, c.H-1), rendering.TruncateVisual(hint, c.W, "…"), ui.ColorMuted, 0)
 }
+
+// RoundBoxes are the boxes of the page that have round corners.
+func (s *screen) RoundBoxes() []ui.Rect {
+	switch {
+	case s.phone:
+		return nil
+	case s.mode == picking:
+		if s.frame.IsSheet() {
+			return nil
+		}
+		return []ui.Rect{s.frame.Bounds()}
+	case s.last.Bounds().Empty():
+		return nil
+	}
+	return []ui.Rect{s.last.Bounds()}
+}
+
 func (s *screen) Handle(_ ui.EventContext, e ui.Event) ui.EventResult {
 	if e.IsKey() && e.Key.Code == tea.KeyEsc {
 		action := "startup.quit"
@@ -521,7 +707,10 @@ func (b *pickerBody) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		moreW = 0
 	}
 	const inset = ui.WindowInset
-	fieldW := max(0, r.W-goW-moreW-2-2*inset)
+	fieldW := max(0, r.W-goW-1-2*inset)
+	if moreW > 0 {
+		fieldW = max(0, fieldW-moreW-1)
+	}
 	if s.picker.CreatingFolder() {
 		s.path.Layout(ctx, ui.Rect{})
 		s.pathGo.Layout(ctx, ui.Rect{})

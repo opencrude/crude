@@ -350,6 +350,14 @@ func (l *List) Selected() (ListItem, bool) {
 	return l.items[i], true
 }
 
+// HoveredID is the ID of the row under the pointer, or empty.
+func (l *List) HoveredID() string {
+	if l.hoverIdx < 0 || l.hoverIdx >= len(l.items) {
+		return ""
+	}
+	return l.items[l.hoverIdx].ID
+}
+
 // SetActivateAction sets the action ID for activation.
 func (l *List) SetActivateAction(id string) { l.activate = id }
 

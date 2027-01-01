@@ -35,7 +35,7 @@ func Directory(name string, expanded bool) string {
 	case "etc", "config", ".config", "settings":
 		return SettingsGear
 	case "bin", "scripts":
-		return "\uf120"
+		return "\U000f018d"
 	case "build", "dist", "out", "target":
 		return "\uf085"
 	case "trash", "$recycle.bin", ".trash":

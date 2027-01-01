@@ -10,53 +10,74 @@ import (
 	"crude/workspace/gitrepo"
 )
 
-// The two sides of a split comparison meet at their line numbers. The fill of a
-// change runs from one side to the other through the divider. Where only one
+// The two sides of a split comparison meet at their line numbers. Where only one
 // side has lines, a thin line across the other one shows the place that they
-// belong to, and the divider has the color of the side that has them.
+// belong to. Between the two, the color runs from that line into the lines: a
+// curve, as in a graphical diff. A review of several files keeps equal lines on
+// one row, and the curve takes the room of the numbers that are not there. A
+// whole file lets each side run on without holes (sides.go).
 
-// insertionLine draws the thin line on the top edge of its row.
-const insertionLine = "▔"
+// insertionLine draws the thin line on the top edge of its row, and
+// insertionFoot on the bottom edge.
+const (
+	insertionLine = "▔"
+	insertionFoot = "▁"
+)
 
 // splitTextLead is the blank column before the text of the old side. The text
 // of the new side stands after its number.
 const splitTextLead = 1
 
-func (document *Document) paintSplitLine(buf *surface.CellBuffer, x, y, index int) {
+// paintSide draws one line of one side: its number, its mark and its text. It
+// returns the fill.
+func (document *Document) paintSide(buf *surface.CellBuffer, x, y, index, which int) cell.Color {
 	r := document.rows.At(index)
 	file := &document.files[r.file]
-	oldNumber, newNumber := file.numbers(r)
-	oldKind, newKind := lineContext, lineContext
-	if r.lk != lineContext {
-		oldKind, newKind = lineDeleted, lineAdded
+	pane, number, kind := document.newPane, r.new, lineAdded
+	shown, _ := file.numbers(r)
+	if which == sideOld {
+		pane, number, kind = document.oldPane, r.old, lineDeleted
+	} else {
+		_, shown = file.numbers(r)
 	}
-	from := document.across.Offset()
-	base := document.tokens.Color(document.surface)
-	side := func(pane ui.Rect, which, number, shown int, kind lineKind) cell.Color {
-		left := x + pane.X
-		fill, role, mark := document.lineColors(kind)
-		if number == 0 {
-			buf.FillRect(surface.Rect{X: left, Y: y, W: pane.W, H: 1}, cell.BlankCell(base))
-			return base
-		}
+	if r.lk == lineContext {
+		kind = lineContext
+	}
+	left := x + pane.X
+	fill, role, mark := document.lineColors(kind)
+	if number == 0 {
+		fill = document.tokens.Color(document.surface)
 		buf.FillRect(surface.Rect{X: left, Y: y, W: pane.W, H: 1}, cell.BlankCell(fill))
-		body := document.sourceRect(which)
-		markX, numberX := left+document.numberW+2, left+1
-		lines, source, spans := file.after, file.afterSource, file.spans(false)
-		if which == sideOld {
-			markX, numberX = x+body.X+body.W+1, x+body.X+body.W+3
-			lines, source, spans = file.before, file.beforeSource, file.spans(true)
-		}
-		buf.WriteString(numberX, y, fmt.Sprintf("%*d", document.numberW, shown), document.numberInk(fill, role, kind), fill, 0)
-		buf.WriteString(markX, y, mark, document.tokens.Color(role), fill, cell.AttrBold)
-		document.paintSource(buf, x+body.X, y, lines, source, spans, file.changedWords(r, which == sideOld), number, fill, document.wordFill(fill, role), index, which, from, from+body.W)
-		if kind != lineContext {
-			document.paintNoNewline(buf, x+body.X, y, lines, source, number, fill, from, from+body.W)
-		}
 		return fill
 	}
-	before := side(document.oldPane, sideOld, r.old, oldNumber, oldKind)
-	after := side(document.newPane, sideNew, r.new, newNumber, newKind)
+	buf.FillRect(surface.Rect{X: left, Y: y, W: pane.W, H: 1}, cell.BlankCell(fill))
+	body := document.sourceRect(which)
+	marked := document.splitGutter() > document.numberW+2
+	markX, numberX := left+document.numberW+2, left+1
+	lines, source, spans := file.after, file.afterSource, file.spans(false)
+	if which == sideOld {
+		markX, numberX = x+body.X+body.W+1, x+body.X+body.W+1
+		if marked {
+			numberX += 2
+		}
+		lines, source, spans = file.before, file.beforeSource, file.spans(true)
+	}
+	buf.WriteString(numberX, y, fmt.Sprintf("%*d", document.numberW, shown), document.numberInk(fill, role, kind), fill, 0)
+	if marked {
+		buf.WriteString(markX, y, mark, document.tokens.Color(role), fill, cell.AttrBold)
+	}
+	from := document.across.Offset()
+	document.paintSource(buf, x+body.X, y, lines, source, spans, file.changedWords(r, which == sideOld), number, fill, document.wordFill(fill, role), index, which, from, from+body.W)
+	if kind != lineContext {
+		document.paintNoNewline(buf, x+body.X, y, lines, source, number, fill, from, from+body.W)
+	}
+	return fill
+}
+
+func (document *Document) paintSplitLine(buf *surface.CellBuffer, x, y, index int) {
+	r := document.rows.At(index)
+	before := document.paintSide(buf, x, y, index, sideOld)
+	after := document.paintSide(buf, x, y, index, sideNew)
 	if r.lk == lineContext {
 		return // the divider paints itself
 	}
@@ -64,9 +85,18 @@ func (document *Document) paintSplitLine(buf *surface.CellBuffer, x, y, index in
 	switch {
 	case r.old == 0:
 		document.paintInsertion(buf, x, y, index, document.oldPane, ui.ColorDiffAddition)
+		body := document.sourceRect(sideOld)
+		place, height := document.flowPlace(index)
+		top := y - place
+		document.paintJoin(buf, x+body.X+body.W, document.oldPane.X+document.oldPane.W-body.X-body.W, y, y+1,
+			joinRows{old0: top, old1: top, new0: top, new1: top + height}, after, after, cell.NoColor, false)
 		buf.Set(divider, y, cell.BlankCell(after))
 	case r.new == 0:
 		document.paintInsertion(buf, x, y, index, document.newPane, ui.ColorDiffDeletion)
+		place, height := document.flowPlace(index)
+		top := y - place
+		document.paintJoin(buf, x+document.newPane.X, document.sourceRect(sideNew).X-document.newPane.X, y, y+1,
+			joinRows{old0: top, old1: top + height, new0: top, new1: top}, before, before, cell.NoColor, false)
 		buf.Set(divider, y, cell.BlankCell(before))
 	default:
 		buf.Set(divider, y, cell.NewCell('▌', before, after, 0))
@@ -84,6 +114,32 @@ func (document *Document) paintInsertion(buf *surface.CellBuffer, x, y, index in
 	}
 	base := document.tokens.Color(document.surface)
 	buf.WriteString(x+pane.X, y, strings.Repeat(insertionLine, pane.W), base.Blend(document.tokens.Color(role), 0.45), base, 0)
+}
+
+// flowRows is the height of the tallest curve. Longer runs end it there, so that
+// the curve stays round and a row looks at few neighbors.
+const flowRows = 8
+
+// flowPlace is the place of a row in its run of lines that one side does not
+// have, and the height of the run, both up to flowRows.
+func (document *Document) flowPlace(index int) (place, height int) {
+	r := document.rows.At(index)
+	same := func(at int) bool {
+		if at < 0 || at >= document.rows.Len() {
+			return false
+		}
+		other := document.rows.At(at)
+		return other.kind == rowLine && other.lk != lineContext && other.file == r.file && other.block == r.block &&
+			(other.old == 0) == (r.old == 0) && (other.new == 0) == (r.new == 0)
+	}
+	for place < flowRows && same(index-place-1) {
+		place++
+	}
+	height = place + 1
+	for height < flowRows && same(index+height-place) {
+		height++
+	}
+	return place, min(height, flowRows)
 }
 
 // ---- the check box of a change -----------------------------------------------
@@ -125,6 +181,9 @@ func (document *Document) changeBox(index int) (ui.RowCheckbox, bool) {
 	box := ui.RowCheckbox{Checked: staged, X: 1, W: ui.CheckboxWidth(document.tokens), H: 1}
 	if document.presented == Split {
 		box.X = document.oldPane.X + document.oldPane.W
+		if document.flowsSides() && r.new > 0 {
+			box.X = document.newPane.X - box.W // beside the new lines
+		}
 	}
 	return box, true
 }
@@ -190,6 +249,9 @@ func (document *Document) Tooltip() (string, ui.Rect, bool) {
 	}
 	box, _ := document.changeBox(index)
 	box.Y = document.body.Y + index - document.scroll.Offset()
+	if document.flowsSides() {
+		box.Y = document.rowY(document.sideAt(document.hoverX), index)
+	}
 	if box.Checked {
 		return "Unstage this change", box.Rect, true
 	}

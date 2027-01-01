@@ -18,6 +18,7 @@ import (
 	"crude/internal/elevation"
 	"crude/tui/cell"
 	"crude/tui/compositor"
+	"crude/tui/hostterm"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
@@ -73,20 +74,36 @@ type Model struct {
 }
 
 // Run shows the page until the update finishes or the user quits.
-// Options run the page on a terminal other than this process's console.
-func Run(ctx context.Context, first coreprotocol.DataUpdate, feed <-chan Status, retry func(), options ...tea.ProgramOption) (Result, error) {
-	m := NewModel(ctx, first, feed, retry)
+// A hosted viewer (a paired browser) gets it on its terminal, with its icons
+// and its pointing device; nil is this process's console.
+func Run(ctx context.Context, first coreprotocol.DataUpdate, feed <-chan Status, retry func(), viewer *hostterm.Terminal) (Result, error) {
+	var options []tea.ProgramOption
+	if viewer != nil {
+		options = viewer.ProgramOptions()
+	}
+	m := newModel(ctx, first, feed, retry, viewer)
 	_, err := tea.NewProgram(m, append(options, tea.WithContext(ctx), tea.WithWidthMethod(ansi.GraphemeWidth))...).Run()
 	return m.result, err
 }
 
 // NewModel builds the page for a first status.
 func NewModel(ctx context.Context, first coreprotocol.DataUpdate, feed <-chan Status, retry func()) *Model {
+	return newModel(ctx, first, feed, retry, nil)
+}
+
+func newModel(ctx context.Context, first coreprotocol.DataUpdate, feed <-chan Status, retry func(), viewer *hostterm.Terminal) *Model {
 	th := theme.FromPreset(first.Theme)
+	th.Tree.Config.UseNerdFont = first.NerdFont
+	if viewer != nil && viewer.NerdFont {
+		th.Tree.Config.UseNerdFont = &viewer.NerdFont // the browser ships the font
+	}
 	tokens := ui.NewTokenSet(th)
 	m := &Model{ctx: ctx, feed: feed, retry: retry, result: Quit}
 	m.root = newPage(tokens)
 	m.host = ui.NewHost(th, m.root)
+	if viewer != nil {
+		m.host.SetCoarsePointer(viewer.Touch())
+	}
 	m.comp = compositor.NewCompositor(80, 24)
 	m.surf = surface.NewSurface("dataupdate", 80, 24, cell.BlankCell(tokens.Color(ui.ColorBg)))
 	m.host.Resize(80, 24)
@@ -186,6 +203,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	msg = ui.NormalizeKeyMsg(msg)
 	switch v := msg.(type) {
+	case hostterm.ViewerMsg:
+		m.host.SetCoarsePointer(v.Touch)
+		m.layout()
+		return m, nil
 	case tea.WindowSizeMsg:
 		w, h := max(0, v.Width), max(0, v.Height)
 		m.host.Resize(w, h)
@@ -309,6 +330,19 @@ type page struct {
 	feedErr               error
 	left                  time.Duration
 	content               ui.Rect
+	mark                  bool // the page has room for the wordmark
+	lines                 []pageLine
+}
+
+// pageLine is one line of the page, in rows of the window and columns of the
+// content. An icon stands before the text.
+type pageLine struct {
+	row, col int
+	icon     string
+	iconRole ui.SemanticColor
+	text     string
+	role     ui.SemanticColor
+	bold     bool
 }
 
 func newPage(tokens *ui.TokenSet) *page {
@@ -407,39 +441,219 @@ func (p *page) showProgress() bool {
 	}
 }
 
-// geometry reserves footer actions first. Drop the wordmark before clipping a recovery path.
-func (p *page) rows() (top, bar, detail, stores int) {
-	c := p.content
-	if c.H >= 23 && p.status.Phase != coreprotocol.DataUpdateBlocked {
-		top = ui.BannerHeight + 1
-	}
-	title, subtitle := p.title()
-	bar = top + len(rendering.WordWrap(title, c.W)) + len(rendering.WordWrap(subtitle, c.W)) + 1
-	detail = bar
-	if p.showProgress() {
-		detail++
-	}
-	stores = detail + len(rendering.WordWrap(p.detail(), c.W)) + 1
-	return
-}
+const (
+	markRows = 1 + ui.BannerHeight + 2 // never against the edge of the window
+	keysRows = 3                       // the keys, with a blank row above and below
+	usual    = 24                      // the rows of a usual page; the top does not move while it grows
+	iconCols = 3
+)
 
+// Layout builds the page from its content: the words, and then the buttons
+// right below them. The wordmark gives its place away first, and a long list of
+// files next, so the way out and the folder of the backup always show.
 func (p *page) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	p.SetBounds(r)
-	w := min(112, max(1, r.W-2*max(2, r.W/14)))
-	h := min(30, max(1, r.H-2))
-	p.content = ui.Rect{X: max(0, (r.W-w)/2), Y: max(0, (r.H-h)/2), W: w, H: h}
-	c := p.content
-	_, barRow, _, _ := p.rows()
-	p.bar.Layout(ctx, ui.Rect{X: c.X, Y: c.Y + barRow, W: max(0, c.W-6), H: 1})
-	x := c.X
+	p.lines = p.lines[:0]
+	side := 2
+	if r.W < 48 {
+		side = 1
+	}
+	w := min(ui.PageWidth, max(1, r.W-2*side))
+	p.content = ui.Rect{X: max(0, (r.W-w)/2), W: w, H: r.H}
 	for _, b := range []*ui.Button{p.continueButton, p.retry, p.quit} {
 		b.Layout(ctx, ui.Rect{})
 	}
-	for _, b := range p.buttons() {
-		width := b.Measure(ctx, ui.Constraints{MaxW: max(0, c.X+c.W-x), MaxH: 1}).W
-		b.Layout(ctx, ui.Rect{X: x, Y: c.Y + max(0, c.H-2), W: min(width, max(0, c.X+c.W-x)), H: 1})
-		x += width + 2
+	p.bar.Layout(ctx, ui.Rect{})
+
+	hint := p.hint()
+	bottom := r.H
+	if hint != "" {
+		bottom = max(0, r.H-keysRows)
 	}
+	buttonRows := 0
+	buttons := p.buttons()
+	if len(buttons) > 0 {
+		buttonRows = 1 + buttons[0].Measure(ctx, ui.Loose(w, ui.PhoneTargetRows)).H
+	}
+	files := append(append([]coreprotocol.DataUpdateProblem(nil), p.status.Newer...), p.status.Problems...)
+	room := bottom - buttonRows
+	need := p.write(0, files, -1)
+	top, budget := 0, -1
+	p.mark = need+markRows <= room
+	if p.mark {
+		top = max(0, min(room-need-markRows, max(0, r.H-keysRows-usual)*2/5))
+		p.content.Y = top
+		top += markRows
+	} else if need > room {
+		p.content.Y = 0
+		rest := p.write(0, nil, -1)
+		budget = max(1, room-rest-1)
+	}
+	row := p.write(top, files, budget)
+	if p.showProgress() {
+		// The bar is the last thing above the numbers.
+		p.bar.Layout(ctx, ui.Rect{X: p.content.X, Y: p.barRow(top), W: w, H: 1})
+	}
+	p.layoutButtons(ctx, row+1, buttons)
+	if hint != "" {
+		p.center(r.H-2, hint, ui.ColorMuted, false)
+	}
+}
+
+func (p *page) layoutButtons(ctx ui.LayoutContext, row int, buttons []*ui.Button) {
+	c, total := p.content, 2*max(0, len(buttons)-1)
+	sizes := make([]ui.Size, len(buttons))
+	for i, b := range buttons {
+		sizes[i] = b.Measure(ctx, ui.Loose(c.W, ui.PhoneTargetRows))
+		total += sizes[i].W
+	}
+	x := c.X + max(0, (c.W-total)/2)
+	for i, b := range buttons {
+		b.Layout(ctx, ui.Rect{X: x, Y: row, W: min(sizes[i].W, max(0, c.X+c.W-x)), H: sizes[i].H})
+		x += sizes[i].W + 2
+	}
+}
+
+func (p *page) center(row int, text string, role ui.SemanticColor, bold bool) {
+	p.lines = append(p.lines, pageLine{row: row, col: max(0, (p.content.W-rendering.VisibleWidth(text))/2), text: text, role: role, bold: bold})
+}
+
+// paragraph is the width that words in the middle of the page wrap at.
+func (p *page) paragraph() int { return min(72, p.content.W) }
+
+func (p *page) titleRows() int {
+	title, subtitle := p.title()
+	rows := len(rendering.WordWrap(title, p.paragraph()))
+	if subtitle != "" {
+		rows += len(rendering.WordWrap(subtitle, p.paragraph()))
+	}
+	return rows
+}
+
+// barRow is the row of the progress bar on a page whose words start at top.
+func (p *page) barRow(top int) int { return top + p.titleRows() + 1 }
+
+// write builds the words from row top on and returns the row after them. most
+// bounds the rows of files; a negative value shows them all.
+func (p *page) write(top int, files []coreprotocol.DataUpdateProblem, most int) int {
+	p.lines = p.lines[:0]
+	nerd, row := p.tokens.NerdFont(), top
+	title, subtitle := p.title()
+	role := ui.ColorFg
+	if p.refused() {
+		role = ui.ColorWarning
+	}
+	for _, line := range rendering.WordWrap(title, p.paragraph()) {
+		p.center(row, line, role, true)
+		row++
+	}
+	if subtitle != "" {
+		for _, line := range rendering.WordWrap(subtitle, p.paragraph()) {
+			p.center(row, line, ui.ColorMuted, false)
+			row++
+		}
+	}
+	wrapped := func(col int, text string, role ui.SemanticColor) {
+		for _, line := range rendering.WordWrap(text, max(1, p.content.W-col)) {
+			p.lines = append(p.lines, pageLine{row: row, col: col, text: line, role: role})
+			row++
+		}
+	}
+	atEnd := func(text string, role ui.SemanticColor) {
+		p.lines = append(p.lines, pageLine{row: row, col: max(0, p.content.W-rendering.VisibleWidth(text)), text: text, role: role})
+	}
+	detail := p.detail()
+	switch {
+	case p.showProgress():
+		row += 2 // a blank row and the bar
+		if !p.bar.NeedsFrame() {
+			atEnd(fmt.Sprintf("%d%%", int(p.bar.Fraction()*100)), ui.ColorFg)
+		}
+		p.lines = append(p.lines, pageLine{row: row, text: rendering.TruncateVisual(detail, max(0, p.content.W-6), "…"), role: ui.ColorMuted})
+		row++
+	case detail != "":
+		for _, line := range rendering.WordWrap(detail, p.paragraph()) {
+			p.center(row, line, ui.ColorMuted, false)
+			row++
+		}
+	}
+
+	if stores := p.stores(); len(stores) > 0 {
+		row++
+		glyphs := p.tokens.Glyphs()
+		for _, store := range stores {
+			mark, ink, state := glyphs.SwitchOff, ui.ColorMuted, "waiting"
+			switch {
+			case store.Done+store.Failed == store.Files && store.Failed > 0:
+				mark, ink, state = ui.WarningIcon.ForFont(nerd), ui.ColorWarning, fmt.Sprintf("%d updated, %d not updated", store.Done, store.Failed)
+			case store.Done+store.Failed == store.Files:
+				mark, ink, state = ui.SuccessIcon.ForFont(nerd), ui.ColorSuccess, plural(store.Done, "file updated", "files updated")
+			case store.Name == p.status.Step:
+				mark, ink, state = glyphs.SwitchOn, ui.ColorAccent, fmt.Sprintf("%d of %d", store.Done+store.Failed, store.Files)
+			}
+			p.lines = append(p.lines, pageLine{row: row, icon: mark, iconRole: ink, col: iconCols, text: store.Name, role: ui.ColorFg})
+			atEnd(state, ui.ColorMuted)
+			row++
+		}
+	}
+	if len(files) > 0 {
+		row++
+		first := row
+		for _, file := range files {
+			text := file.Path + ": " + file.Detail
+			if rows := len(rendering.WordWrap(text, max(1, p.content.W-iconCols))); most >= 0 && row > first && row-first+rows > most-1 {
+				wrapped(iconCols, "More files are listed in core.log.", ui.ColorMuted)
+				break
+			}
+			p.lines = append(p.lines, pageLine{row: row, icon: ui.WarningIcon.ForFont(nerd), iconRole: ui.ColorWarning})
+			wrapped(iconCols, text, ui.ColorFg)
+		}
+	}
+	if p.status.Backup != "" {
+		row++
+		p.lines = append(p.lines, pageLine{row: row, text: "Backup folder", role: ui.ColorMuted})
+		row++
+		wrapped(0, p.status.Backup, ui.ColorFg)
+	}
+	return row
+}
+
+// stores are the kinds of saved data that the page counts.
+func (p *page) stores() []coreprotocol.DataUpdateStore {
+	if p.status.Phase == coreprotocol.DataUpdateBlocked || p.feedErr != nil {
+		return nil
+	}
+	var stores []coreprotocol.DataUpdateStore
+	for _, store := range p.status.Stores {
+		if store.Files > 0 {
+			stores = append(stores, store)
+		}
+	}
+	return stores
+}
+
+// refused reports that Crude cannot open now.
+func (p *page) refused() bool {
+	switch p.status.Phase {
+	case coreprotocol.DataUpdateNewer, coreprotocol.DataUpdateBlocked, coreprotocol.DataUpdateNoSpace:
+		return true
+	default:
+		return p.feedErr != nil
+	}
+}
+
+func (p *page) hint() string {
+	switch {
+	case p.feedErr != nil:
+		return ""
+	case p.status.Phase == coreprotocol.DataUpdateNewer:
+		return "Install the newer Crude to open this data."
+	case p.status.Phase == coreprotocol.DataUpdateNoSpace:
+		return "Free some space, then select Try again."
+	case len(p.buttons()) == 0:
+		return "Esc closes this window. The update continues."
+	}
+	return ""
 }
 
 func (p *page) title() (string, string) {
@@ -463,6 +677,9 @@ func (p *page) title() (string, string) {
 			steps += "Check the backup folder below. "
 		}
 		return "Crude could not update your saved data", steps + "Restore a known good backup in a separate profile with the matching Crude version."
+	}
+	if n := len(s.Problems); n > 0 {
+		return "Crude updated your saved data", plural(n, "file stays as it was.", "files stay as they were.")
 	}
 	return "Your saved data is up to date", "Crude opens in a moment."
 }
@@ -502,94 +719,23 @@ func (p *page) Paint(buf *surface.CellBuffer, ox, oy int, _ ui.PaintContext) {
 	bg := p.tokens.Color(ui.ColorBg)
 	ui.FillRect(buf, ox, oy, r, cell.BlankCell(bg))
 	c := p.content
-	x, y := ox+r.X+c.X, oy+r.Y+c.Y
-	write := func(row, column int, text string, role ui.SemanticColor, bold bool) {
-		if row < 0 || row >= c.H-2 || column >= c.W {
-			return
-		}
-		attr := cell.Attrs(0)
-		if bold {
-			attr = cell.AttrBold
-		}
-		buf.WriteString(x+column, y+row, rendering.TruncateVisual(text, c.W-column, "…"), p.tokens.Color(role), bg, attr)
+	x, y := ox+r.X+c.X, oy+r.Y
+	if p.mark {
+		left := max(0, (c.W-ui.BannerWidth)/2)
+		ui.PaintBanner(buf, x+left, y+c.Y+1, c.W-left, p.tokens, bg)
 	}
-	titleRow, barRow, detailRow, storesRow := p.rows()
-	if titleRow > 0 {
-		ui.PaintBanner(buf, x, y, c.W, p.tokens, bg)
-	}
-	wrapped := func(row, col int, text string, role ui.SemanticColor, bold bool) int {
-		for _, line := range rendering.WordWrap(text, max(1, c.W-col)) {
-			write(row, col, line, role, bold)
-			row++
-		}
-		return row
-	}
-	title, subtitle := p.title()
-	titleRole := ui.ColorFg
-	if p.status.Phase == coreprotocol.DataUpdateNewer || p.status.Phase == coreprotocol.DataUpdateBlocked || p.status.Phase == coreprotocol.DataUpdateNoSpace || p.feedErr != nil {
-		titleRole = ui.ColorWarning
-	}
-	subtitleRow := wrapped(titleRow, 0, title, titleRole, true)
-	wrapped(subtitleRow, 0, subtitle, ui.ColorMuted, false)
-	if p.showProgress() {
-		percent := fmt.Sprintf("%3d%%", int(p.bar.Fraction()*100))
-		if p.bar.NeedsFrame() {
-			percent = ""
-		}
-		write(barRow, max(0, c.W-5), percent, ui.ColorFg, true)
-	}
-	wrapped(detailRow, 0, p.detail(), ui.ColorMuted, false)
-	row := storesRow
-	glyphs := p.tokens.Glyphs()
-	for _, store := range p.status.Stores {
-		if p.status.Phase == coreprotocol.DataUpdateBlocked {
-			break
-		}
-		if store.Files == 0 {
+	for _, line := range p.lines {
+		if line.row >= r.H || line.col >= c.W {
 			continue
 		}
-		mark, role, state := glyphs.SwitchOff, ui.ColorMuted, "waiting"
-		switch {
-		case store.Done+store.Failed == store.Files && store.Failed > 0:
-			mark, role, state = ui.WarningIcon.ForFont(p.tokens.NerdFont()), ui.ColorWarning, fmt.Sprintf("%d updated, %d not updated", store.Done, store.Failed)
-		case store.Done+store.Failed == store.Files:
-			mark, role, state = ui.SuccessIcon.ForFont(p.tokens.NerdFont()), ui.ColorSuccess, plural(store.Done, "file updated", "files updated")
-		case store.Name == p.status.Step:
-			mark, role, state = glyphs.SwitchOn, ui.ColorAccent, fmt.Sprintf("%d of %d", store.Done+store.Failed, store.Files)
+		attr := cell.Attrs(0)
+		if line.bold {
+			attr = cell.AttrBold
 		}
-		write(row, 0, mark, role, true)
-		write(row, 2, store.Name, ui.ColorFg, false)
-		write(row, max(2, c.W-rendering.VisibleWidth(state)), state, ui.ColorMuted, false)
-		row++
-	}
-	if row > storesRow {
-		row++
-	}
-	for _, problem := range append(append([]coreprotocol.DataUpdateProblem(nil), p.status.Newer...), p.status.Problems...) {
-		if row >= c.H-4 {
-			write(row, 0, "More files are listed in core.log.", ui.ColorMuted, false)
-			row++
-			break
+		if line.icon != "" {
+			buf.WriteString(x, y+line.row, line.icon, p.tokens.Color(line.iconRole), bg, 0)
 		}
-		write(row, 0, "!", ui.ColorWarning, true)
-		row = wrapped(row, 2, problem.Path+": "+problem.Detail, ui.ColorFg, false)
-	}
-	if p.status.Backup != "" && row < c.H-3 {
-		write(row, 0, "Backup folder", ui.ColorAccent, true)
-		wrapped(row+1, 0, p.status.Backup, ui.ColorFg, false)
-	}
-	hint := ""
-	switch {
-	case p.feedErr != nil:
-	case p.status.Phase == coreprotocol.DataUpdateNewer:
-		hint = "Install the newer Crude to open this data."
-	case p.status.Phase == coreprotocol.DataUpdateNoSpace:
-		hint = "Free some space, then select Try again."
-	case len(p.buttons()) == 0:
-		hint = "Esc closes this window. The update continues."
-	}
-	if hint != "" {
-		buf.WriteString(x, y+max(0, c.H-1), rendering.TruncateVisual(hint, c.W, "…"), p.tokens.Color(ui.ColorMuted), bg, 0)
+		buf.WriteString(x+line.col, y+line.row, rendering.TruncateVisual(line.text, c.W-line.col, "…"), p.tokens.Color(line.role), bg, attr)
 	}
 }
 

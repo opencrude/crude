@@ -9,55 +9,53 @@ import (
 	"crude/tui/theme"
 )
 
-func TestPaintBannerOwnsWordmarkIdentity(t *testing.T) {
+// The wordmark is the name in dots, from a light to the full accent.
+func TestPaintBannerShowsTheName(t *testing.T) {
 	tokens := NewTokenSet(theme.DefaultDark())
 	buf := surface.NewCellBuffer(60, BannerHeight)
 	PaintBanner(buf, 0, 0, 60, tokens, cell.NoColor)
-
-	rows := BannerText()
-	if len(rows) != BannerHeight {
-		t.Fatalf("banner rows=%d, want %d", len(rows), BannerHeight)
+	want := [BannerHeight]string{
+		"▄████▄  █████▄  ██  ██  █████▄  ██████",
+		"██  ▀▀  ██▄▄██  ██  ██  ██  ██  ██▄▄▄",
+		"██  ▄▄  ██▀██   ██  ██  ██  ██  ██▀▀▀",
+		"▀████▀  ██  ██  ▀████▀  █████▀  ██████",
 	}
-	accent := tokens.Color(ColorAccent)
-	for y, want := range rows {
+	for y := range BannerHeight {
 		var got strings.Builder
 		for x := range 60 {
 			c := buf.Get(x, y)
-			if c.Width == 0 {
-				continue
-			}
-			got.WriteRune(c.Char)
-			if c.Char == ' ' {
-				continue
-			}
-			if c.FG != accent || c.Attr&cell.AttrBold == 0 {
-				t.Fatalf("row %d column %d is not the accent wordmark: %+v", y, x, c)
-			}
-		}
-		if strings.TrimRight(got.String(), " ") != strings.TrimRight(want, " ") {
-			t.Fatalf("row %d = %q, want %q", y, got.String(), want)
-		}
-	}
-}
-
-func TestPaintBannerTruncatesWithoutLeaking(t *testing.T) {
-	tokens := NewTokenSet(theme.DefaultDark())
-	buf := surface.NewCellBuffer(20, BannerHeight)
-	PaintBanner(buf, 0, 0, 10, tokens, cell.NoColor)
-	for y := range BannerHeight {
-		var got strings.Builder
-		for x := range 20 {
-			if c := buf.Get(x, y); c.Width > 0 {
+			switch {
+			case c.Char == '▀' && c.BG != cell.NoColor:
+				got.WriteRune('█') // both halves are ink
+			case c.Char == 0:
+				got.WriteRune(' ')
+			default:
 				got.WriteRune(c.Char)
 			}
 		}
-		line := strings.TrimRight(got.String(), " ")
-		if len([]rune(line)) > 10 {
-			t.Fatalf("row %d leaked past its width: %q", y, line)
+		if row := strings.TrimRight(got.String(), " "); row != want[y] {
+			t.Errorf("row %d = %q, want %q", y, row, want[y])
 		}
-		if !strings.HasSuffix(line, "…") {
-			t.Fatalf("row %d lost the truncation marker: %q", y, line)
+	}
+	accent := tokens.Color(ColorAccent)
+	if first, last := buf.Get(2, 0), buf.Get(2, BannerHeight-1); first.FG == accent || last.BG != accent && last.FG != accent {
+		t.Errorf("the color does not go to the full accent: %+v, %+v", first, last)
+	}
+}
+
+// A narrow page has no half of a mark: it names Crude in words.
+func TestPaintBannerNamesCrudeInWordsWhenNarrow(t *testing.T) {
+	tokens := NewTokenSet(theme.DefaultDark())
+	buf := surface.NewCellBuffer(40, BannerHeight)
+	PaintBanner(buf, 0, 0, BannerWidth-1, tokens, cell.NoColor)
+	var got strings.Builder
+	for _, c := range buf.Cells() {
+		if c.Char != 0 && c.Char != ' ' {
+			got.WriteRune(c.Char)
 		}
+	}
+	if got.String() != "Crude" {
+		t.Fatalf("a narrow page shows %q", got.String())
 	}
 }
 

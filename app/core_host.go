@@ -369,11 +369,16 @@ func updateCoreData(ctx context.Context, dataDir, owner string, grace time.Durat
 		case <-updating.Done():
 		}
 	}()
-	theme := ""
-	if fc, err := loadFileConfigFrom(ConfigPath()); err == nil && fc.Theme != nil {
-		theme = fc.Theme.Preset
+	theme, nerdFont := "", (*bool)(nil)
+	if fc, err := loadFileConfigFrom(ConfigPath()); err == nil {
+		if fc.Theme != nil {
+			theme = fc.Theme.Preset
+		}
+		if fc.UI != nil {
+			nerdFont = fc.UI.UseNerdFont
+		}
 	}
-	runner := &dataupdate.Runner{DataDir: dataDir, Stores: dataStores(), Progress: server, Theme: theme, Grace: grace, Show: show,
+	runner := &dataupdate.Runner{DataDir: dataDir, Stores: dataStores(), Progress: server, Theme: theme, NerdFont: nerdFont, Grace: grace, Show: show,
 		Log: func(level, msg string, pairs ...any) {
 			if level == "INFO" {
 				lg.Info("UPDATE", msg, pairs...)

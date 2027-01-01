@@ -215,6 +215,10 @@ strip's rule, with no blank row between them. Full contract:
   wrap complete actions in focus order, not one row per button. Confirm
   frames reduce the gap to one cell if this saves a row. A full-width
   accent slab in a dialog is a bug.
+- Two rows of buttons have a blank row between them (`actionRowStride`), because
+  two fills that touch look like one shape. Only a screen of less than 20 rows
+  (`LayoutContext.Short`) keeps them together. `ui.ActionBar` and
+  `ui.ButtonGroup` do this; a screen never places rows of buttons itself.
 - **Variant by action semantics** (`actionVariant`), not dialog severity alone:
   - Save / Allow / affirmative → `VariantPrimary`
   - Discard / Deny / Delete / destructive → `VariantDanger` (error fill on focus)

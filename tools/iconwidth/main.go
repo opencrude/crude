@@ -17,9 +17,11 @@ import (
 	"crude/tui/fileicons"
 )
 
-// wide is the ink, in cells from the start of the icon, after which one space
-// no longer separates the icon from a word.
-const wide = 1.3
+// wide is the ink, in cells from the start of the icon, from which one space
+// leaves too small a gap before a word. Most icons are one and a half cells
+// wide: one space leaves them half a cell, as much as the letters have between
+// two words, and a second space would look like a hole.
+const wide = 1.7
 
 func main() {
 	if err := run(); err != nil {

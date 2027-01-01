@@ -113,7 +113,7 @@ func chatGroup(chat chatRow, now time.Time) string {
 	case chat.pinned:
 		return "Pinned"
 	case chat.now:
-		return "Now"
+		return "Active"
 	}
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	switch {

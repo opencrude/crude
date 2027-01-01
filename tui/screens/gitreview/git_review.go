@@ -30,6 +30,7 @@ const (
 	ActionPresented = "gitreview.presented"
 
 	actionPresentation = "gitreview.presentation"
+	actionWhole        = "gitreview.whole"
 	actionNavigate     = "gitreview.navigate"
 	actionCollapseAll  = "gitreview.collapse-all"
 	actionExpandAll    = "gitreview.expand-all"
@@ -90,6 +91,7 @@ func NewWithID(th *theme.Theme, id ui.ComponentID) *Screen {
 	screen.document = gitdiff.New(ui.NewID(id, "document"), tokens)
 	screen.document.SetEmptyText("")
 	screen.document.SetPresentation(gitdiff.Split)
+	screen.document.SetWhole(true)
 	screen.navigator = newFileNavigator(screen)
 	screen.bar = newToolbar(id, tokens)
 	screen.message = newCommitMessage(id, tokens)
@@ -285,6 +287,12 @@ func (screen *Screen) SetPresentation(presentation gitdiff.Presentation) {
 	screen.document.SetPresentation(presentation)
 }
 
+// SetWhole shows a lone file with every line, or only its changes.
+func (screen *Screen) SetWhole(whole bool) { screen.document.SetWhole(whole) }
+
+// Whole reports the choice of SetWhole.
+func (screen *Screen) Whole() bool { return screen.document.Whole() }
+
 func (screen *Screen) Presentation() gitdiff.Presentation { return screen.document.Presentation() }
 
 func (screen *Screen) Document() *gitdiff.Document { return screen.document }
@@ -476,6 +484,10 @@ func (screen *Screen) Handle(_ ui.EventContext, evt ui.Event) ui.EventResult {
 		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionRefresh, Payload: screen}}
 	case "v":
 		return screen.HandleAction(ui.EventContext{}, ui.Action{ID: actionPresentation})
+	case "w":
+		if screen.document.HasUnchanged() {
+			return screen.HandleAction(ui.EventContext{}, ui.Action{ID: actionWhole})
+		}
 	case "m":
 		if !screen.message.toggle.Bounds().Empty() {
 			return screen.HandleAction(ui.EventContext{}, ui.Action{ID: actionMessage})
@@ -496,6 +508,9 @@ func (screen *Screen) HandleAction(_ ui.EventContext, action ui.Action) ui.Event
 		} else {
 			screen.SetPresentation(gitdiff.Split)
 		}
+		result.Action = &ui.Action{ID: ActionPresented, Payload: screen}
+	case actionWhole:
+		screen.document.SetWhole(!screen.document.Whole())
 		result.Action = &ui.Action{ID: ActionPresented, Payload: screen}
 	case actionMessage:
 		screen.toggleMessage()

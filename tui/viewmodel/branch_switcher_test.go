@@ -44,9 +44,10 @@ func TestHeaderGitSegmentsSplitBranchFromChanges(t *testing.T) {
 	if !strings.Contains(branch.Text, "main") {
 		t.Fatalf("branch segment text=%q missing the branch", branch.Text)
 	}
-	for _, want := range []string{"* 2", "↑1 ↓2"} {
-		if !strings.Contains(changes.Text, want) {
-			t.Fatalf("changes segment text=%q missing %q", changes.Text, want)
+	// Each count is a control of its own: it opens what it counts.
+	for action, want := range map[string]string{"git-changes": "* 2", "git-outgoing": "↑1", "git-incoming": "↓2"} {
+		if count := segmentWithAction(segments, action); count == nil || count.Text != want || count.Tooltip == "" {
+			t.Fatalf("%s segment = %+v, want %q", action, count, want)
 		}
 	}
 	if strings.Contains(branch.Text, "*") || strings.Contains(branch.Text, "↑") {
@@ -56,10 +57,10 @@ func TestHeaderGitSegmentsSplitBranchFromChanges(t *testing.T) {
 		t.Fatalf("changed-count must not reuse the branch glyph: %q", branch.Text)
 	}
 	header, footer := rowText(app, 0), rowText(app, app.height-1)
-	if !strings.Contains(header, "↑1 ↓2") {
+	if !strings.Contains(header, "↑1") || !strings.Contains(header, "↓2") {
 		t.Fatalf("header missing tracking: %q", header)
 	}
-	if !strings.Contains(footer, "Git "+changes.Text) {
+	if !strings.Contains(footer, "Git "+changes.Text+" ↑1 ↓2") {
 		t.Fatalf("Git pill disagrees with header: %q", footer)
 	}
 }
@@ -386,15 +387,15 @@ func TestHeaderWorkspaceSwitcherSearchAndScroll(t *testing.T) {
 	}
 }
 
-func TestHeaderGitPencilHasRoomBeforeCount(t *testing.T) {
+func TestHeaderGitPencilStandsNearItsCount(t *testing.T) {
 	app := newFullTestApp(t)
 	app.Theme.Tree.Config.UseNerdFont = new(true)
 	app.rootHost.SetTheme(app.Theme)
 	app.width, app.height = 81, 24
 	app.git.panel.SetSnapshot(gitrepo.Snapshot{Branch: "master", Changes: make([]gitrepo.Change, 71)})
 	app.paintShellFrame()
-	if header := rowText(app, 0); !strings.Contains(header, "\uf040  71") {
-		t.Fatalf("the Git pencil needs a blank cell before the count: %q", header)
+	if header := rowText(app, 0); !strings.Contains(header, "\uf040 71") {
+		t.Fatalf("one blank cell parts the Git pencil and its count: %q", header)
 	}
 }
 
@@ -506,7 +507,7 @@ func TestGitPillUsesHeaderNumbersAndWords(t *testing.T) {
 					continue
 				}
 				head := segmentWithAction(m.statusHeaderLeftSegments(), "git-changes")
-				if head == nil || seg.Extra != head.Text || seg.Detail != "Git, "+gitCountNoun(n, "changed file")+", 2 commits to push, 1 commit to pull" {
+				if head == nil || seg.Extra != head.Text+" ↑2 ↓1" || seg.Detail != "Git, "+gitCountNoun(n, "changed file")+", 2 commits to push, 1 commit to pull" {
 					t.Fatalf("nerd=%t, header=%+v footer=%+v", nerd, head, seg)
 				}
 			}

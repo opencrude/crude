@@ -15,6 +15,8 @@ import (
 type RenderContext struct {
 	// ViewportWidth is the usable shell width, independent of the window size.
 	ViewportWidth int
+	// ViewportHeight is the height of the shell.
+	ViewportHeight int
 
 	// Theme provides the current color scheme and styles.
 	Theme *theme.Theme

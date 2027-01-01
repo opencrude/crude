@@ -376,7 +376,7 @@ func phoneTabs() []Segment {
 		{Text: "Agents", Icon: "\U000F06A9", Action: "phone.chats", Active: true},
 		{Text: "Files", Icon: "\uf07b", Action: "phone.files"},
 		{Text: "Changes", Icon: ui.BranchIcon.Nerd, Action: "git", Indicator: "5"},
-		{Text: "Terminal", Icon: "\uf120", Action: "terminals"},
+		{Text: "Terminal", Icon: "\U000f018d", Action: "terminals"},
 	}
 }
 

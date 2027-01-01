@@ -56,6 +56,7 @@ func (m *App) runGitRemote(label, done string, op func(context.Context, shellpor
 	m.git.remoteSeq++
 	seq, workspaceGen := m.git.remoteSeq, m.workspaces.switchGen.Load()
 	gen := m.git.refreshGen.Add(1)
+	before := m.git.panel.Snapshot().Head
 	m.git.readsInFlight++
 	m.recordGitOperation(gen, label)
 	m.git.panel.SetRemoteBusy(label)
@@ -100,6 +101,9 @@ func (m *App) runGitRemote(label, done string, op func(context.Context, shellpor
 		stopRead := context.AfterFunc(ioCtx, readCancel)
 		defer stopRead()
 		msg.snapshot, msg.err = service.Snapshot(readCtx)
+		if label == gitPullLabel && msg.err == nil && len(msg.conflicts) == 0 {
+			msg.pull, msg.notice = readGitPullResult(readCtx, service, before, msg.snapshot, done)
+		}
 		return msg
 	})
 	return func() tea.Msg {
@@ -167,11 +171,16 @@ func (m *App) applyGitRemoteResult(msg sourceControlResultMsg) tea.Cmd {
 	if m.Feedback != nil && msg.notice != "" {
 		if len(msg.conflicts) > 0 {
 			m.Feedback.NotifyError(msg.notice)
+		} else if msg.pull.Tip != "" {
+			m.notifyGitPull(msg)
 		} else {
 			m.Feedback.NotifyInfo(msg.notice)
 		}
 	}
 	var cmds []tea.Cmd
+	if msg.pull.Tip != "" && m.gitLogVisible() {
+		cmds = append(cmds, m.showGitPull(msg.pull))
+	}
 	if m.Tree != nil && m.Tree.Model != nil {
 		cmds = append(cmds, m.Tree.Model.RefreshGitStatus())
 	}
@@ -216,7 +225,7 @@ func (m *App) handleGitSyncAction(action ui.Action) (tea.Cmd, bool) {
 			return gitrepo.SyncResult{}, service.Fetch(ctx)
 		}), true
 	case gitpanel.ActionPull:
-		return m.runGitRemote("Pull", "Pulled from "+m.git.panel.Snapshot().Upstream, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
+		return m.runGitRemote(gitPullLabel, "Pulled from "+m.git.panel.Snapshot().Upstream, func(ctx context.Context, service shellport.GitService) (gitrepo.SyncResult, error) {
 			return service.Pull(ctx)
 		}), true
 	case gitpanel.ActionPush:

@@ -172,7 +172,7 @@ func (m *App) fileDetails(now time.Time) details.Data {
 			if age := usedAgo(c.When, now); age != "" {
 				text += ", " + age
 			}
-			rows.add("commit", "Last change", strings.TrimSpace(text+" "+agentLine(c.Subject)), true)
+			rows.add("commit", "Last change", strings.TrimSuffix(text+": "+agentLine(c.Subject), ": "), true)
 		}
 		rows = append(rows, details.Row{ID: "history", Label: "History of this file", Action: true}, details.Row{ID: "blame", Label: "Blame", Action: true})
 		rows.group(&data, "Git")

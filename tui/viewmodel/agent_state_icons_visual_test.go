@@ -117,7 +117,7 @@ func (m *agentStatesVisual) observe() error {
 		return fmt.Errorf("the Agents view is not painted:\n%s", frame)
 	}
 	rows := frame[section:]
-	want := []string{"\uf128 Release notes", "\uf04b Refactor", "\uf120 Build watch", "\uf04c Old review", "Docs pass"}
+	want := []string{"\uf128 Release notes", "\uf04b Refactor", "\U000f018d Build watch", "\uf04c Old review", "Docs pass"}
 	last := -1
 	for _, row := range want {
 		at := strings.Index(rows, row)

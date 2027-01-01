@@ -473,7 +473,7 @@ func TestAgentEditsKeepTheFileNameOfALongPath(t *testing.T) {
 			heading += string(cells[divider:]) + "\n"
 		}
 	}
-	if !strings.Contains(list, "notes-0930.md C:/") || !strings.Contains(heading, "notes-0930.md") {
+	if !strings.Contains(list, "notes-0930.md  C:/") || !strings.Contains(heading, "notes-0930.md") {
 		t.Fatalf("the file name is cut:\n%s", strings.Join(screen, "\n"))
 	}
 }

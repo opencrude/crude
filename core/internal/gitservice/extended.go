@@ -153,6 +153,33 @@ func prepareExtended(request coreprotocol.Request, git *gitrepo.Service, canSele
 			view, err := service.CommitOverview(ctx, in.Commit)
 			return coreprotocol.GitCommitOverviewResult{Overview: view}, err
 		})
+	case coreprotocol.GitRangeOverview:
+		return Bind(request, func(ctx context.Context, in coreprotocol.GitRangeRequest) (coreprotocol.GitCommitOverviewResult, error) {
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return coreprotocol.GitCommitOverviewResult{}, err
+			}
+			view, err := service.RangeOverview(ctx, in.Base, in.Tip)
+			return coreprotocol.GitCommitOverviewResult{Overview: view}, err
+		})
+	case coreprotocol.GitPulls:
+		return Bind(request, func(ctx context.Context, in coreprotocol.GitPullsRequest) (coreprotocol.GitPullsResult, error) {
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return coreprotocol.GitPullsResult{}, err
+			}
+			pulls, err := service.Pulls(ctx)
+			return coreprotocol.GitPullsResult{Pulls: pulls}, err
+		})
+	case coreprotocol.GitBranchFacts:
+		return Bind(request, func(ctx context.Context, in coreprotocol.GitBranchFactsRequest) (coreprotocol.GitBranchFactsResult, error) {
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return coreprotocol.GitBranchFactsResult{}, err
+			}
+			facts, err := service.BranchFacts(ctx)
+			return coreprotocol.GitBranchFactsResult{Facts: facts}, err
+		})
 	case coreprotocol.GitCommitPatch:
 		return Bind(request, func(ctx context.Context, in coreprotocol.GitCommitRequest) (coreprotocol.GitCommitPatchResult, error) {
 			service, err := resolve(ctx, in.RepositoryRoot)

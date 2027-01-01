@@ -39,6 +39,8 @@ const (
 type gitCommitDetailsMsg struct {
 	owner, sequence uint64
 	root, commit    string
+	key             string // of the kept result: a pull starts with its base
+	whole           bool   // the view is of a whole pull
 	view            gitrepo.CommitOverview
 	files           gitpanel.CommitFiles
 	refs            []string
@@ -64,16 +66,27 @@ func (m *App) drainGitCommitDetails() tea.Cmd {
 		state.root, state.kept, state.order = root, nil, nil
 		m.git.panel.ResetCommitDetails()
 	}
-	commit, wanted := m.git.panel.WantedCommitDetails()
 	service, ok := m.gitPanelService().(shellport.GitCommitDetails)
-	if !wanted || !ok {
+	if !ok {
 		return nil
 	}
-	m.git.cancelCommitDetails()
-	m.git.panel.BeginCommitDetails(commit)
+	pulls, _ := m.gitPanelService().(shellport.GitPulls)
+	pull, whole := m.git.panel.WantedPullDetails()
+	commit, wanted := m.git.panel.WantedCommitDetails()
+	switch {
+	case whole && pulls != nil:
+		m.git.cancelCommitDetails()
+		m.git.panel.BeginPullDetails(pull)
+		commit = m.git.panel.CommitOnShow()
+	case wanted:
+		m.git.cancelCommitDetails()
+		m.git.panel.BeginCommitDetails(commit)
+	default:
+		return nil
+	}
 	state.sequence++
-	base := gitCommitDetailsMsg{owner: m.workspaces.switchGen.Load(), sequence: state.sequence, root: root, commit: commit.Hash}
-	kept, known := state.kept[commit.Hash]
+	base := gitCommitDetailsMsg{owner: m.workspaces.switchGen.Load(), sequence: state.sequence, root: root, commit: commit.Hash, key: pull.Base + commit.Hash}
+	kept, known := state.kept[base.key]
 	if known {
 		m.git.panel.SetCommitDetails(kept.view, kept.files)
 		m.git.panel.SetCommitDetailsRefs(commit.Hash, kept.refs)
@@ -90,6 +103,16 @@ func (m *App) drainGitCommitDetails() tea.Cmd {
 		}
 		ctx, done := context.WithTimeout(ctx, defaultSourceControlTimeout)
 		defer done()
+		if whole {
+			if known {
+				return nil // two commits always differ in the same files
+			}
+			msg.whole = true
+			if msg.view, msg.err = pulls.RangeOverview(ctx, pull.Base, pull.Tip); msg.err == nil {
+				msg.files = gitpanel.PrepareCommitFiles(msg.view.Files)
+			}
+			return msg
+		}
 		if known {
 			// A branch can move over a commit that was read before.
 			msg.refsOnly = true
@@ -112,9 +135,9 @@ func (m *App) applyGitCommitDetails(msg gitCommitDetailsMsg) tea.Cmd {
 	panel := m.git.panel
 	defer m.hostFor(gitpanel.HistoryID).MarkLayout()
 	if msg.refsOnly {
-		if kept, ok := state.kept[msg.commit]; ok {
+		if kept, ok := state.kept[msg.key]; ok {
 			kept.refs = msg.refs
-			state.kept[msg.commit] = kept
+			state.kept[msg.key] = kept
 		}
 		panel.SetCommitDetailsRefs(msg.commit, msg.refs)
 		return nil
@@ -130,14 +153,17 @@ func (m *App) applyGitCommitDetails(msg gitCommitDetailsMsg) tea.Cmd {
 		delete(state.kept, state.order[0])
 		state.order = state.order[1:]
 	}
-	state.kept[msg.commit], state.order = msg, append(state.order, msg.commit)
+	state.kept[msg.key], state.order = msg, append(state.order, msg.key)
 	panel.SetCommitDetails(msg.view, msg.files)
+	if msg.whole {
+		return nil
+	}
 	// Git walks every branch for the names, so the files show first.
 	service, ok := m.gitPanelService().(shellport.GitCommitDetails)
 	if !ok {
 		return nil
 	}
-	refs := gitCommitDetailsMsg{owner: msg.owner, sequence: msg.sequence, root: msg.root, commit: msg.commit, refsOnly: true}
+	refs := gitCommitDetailsMsg{owner: msg.owner, sequence: msg.sequence, root: msg.root, commit: msg.commit, key: msg.key, refsOnly: true}
 	ctx, cancel := context.WithTimeout(context.Background(), defaultSourceControlTimeout)
 	state.cancel = cancel
 	return m.clientIOCommand(ctx, func(ctx context.Context) tea.Msg {

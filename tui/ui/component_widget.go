@@ -158,6 +158,7 @@ func (c *ComponentWidget) Render(surf *surface.Surface, ctx *wm.RenderContext) {
 	}
 	if ctx != nil {
 		c.host.SetViewportWidth(ctx.ViewportWidth)
+		c.host.SetViewportHeight(ctx.ViewportHeight)
 		c.host.SetCoarsePointer(ctx.Touch)
 		c.host.SetPhoneScreen(ctx.Phone)
 		c.host.SetCaretHidden(ctx.CaretHidden)

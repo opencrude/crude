@@ -68,7 +68,7 @@ func (p palette) colors() Colors {
 		TextSelection: c(p.textSelection), TextSelectionFg: c(p.textSelectionFg), ReviewCommentRange: c(p.noteBg),
 		Hover: c(p.hover), Shadow: c(p.shadow),
 		PopupBg: c(p.raised), FrameBg: c(p.frame), PopupBorder: c(p.popupBorder), PopupBorderFocused: c(p.accent2),
-		PopupTitle: c(p.muted), PopupTitleFocused: c(p.accent2), PopupDivider: c(p.border), PopupSubtleBg: c(p.fill),
+		PopupTitle: c(p.muted), PopupTitleFocused: c(p.fg), PopupDivider: c(p.border), PopupSubtleBg: c(p.fill),
 		PopupButtonBg: c(p.buttonBg), PopupButtonFg: c(p.buttonFg),
 		Code: CodeColors{
 			Keyword: c(p.keyword), String: c(p.text), Number: c(p.number), Comment: c(p.comment),

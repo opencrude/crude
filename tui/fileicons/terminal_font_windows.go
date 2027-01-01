@@ -100,6 +100,8 @@ type terminalProfile struct {
 	Font        *struct {
 		Face string `json:"face"`
 	} `json:"font"`
+	ScrollbarState string          `json:"scrollbarState"`
+	Padding        json.RawMessage `json:"padding"`
 }
 
 func (p terminalProfile) face() string {

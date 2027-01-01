@@ -33,6 +33,18 @@ type GitCommitDetails interface {
 	CommitPatch(ctx context.Context, commit string) ([]byte, error)
 }
 
+// GitPulls reads what the server brought to the current branch: the pulls, and
+// the files that each one changed.
+type GitPulls interface {
+	Pulls(ctx context.Context) ([]gitrepo.Pull, error)
+	RangeOverview(ctx context.Context, base, tip string) (gitrepo.CommitOverview, error)
+}
+
+// GitBranchFacts reads what a list of branches says about each one.
+type GitBranchFacts interface {
+	BranchFacts(ctx context.Context) ([]gitrepo.BranchFact, error)
+}
+
 // GitPartialPush reviews a push of the current branch that stops at a commit.
 type GitPartialPush interface {
 	PreviewPushUpTo(ctx context.Context, remote, branch, commit string) (gitrepo.PushPreview, error)

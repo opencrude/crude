@@ -21,6 +21,7 @@ type gitFeature struct {
 	panel                *gitpanel.Panel
 	reviews              map[window.TabID]*gitReviewView
 	presentation         gitdiff.Presentation // the last choice, for the next review
+	changesOnly          bool                 // the same for a lone file without its unchanged lines
 	explorerReviewGen    uint64
 	explorerReviewCancel context.CancelFunc
 	// changes prepares the Changes comparisons in view first
@@ -39,6 +40,8 @@ type gitFeature struct {
 	repositoryCatalog      gitRepositoryCatalog
 	log                    gitLogState
 	details                gitCommitDetailsState
+	branchFacts            gitBranchFactsState
+	lastPull               gitLastPull
 	groupGen               uint64
 	rebasePlanSeq          uint64
 	branchFavorites        gitBranchFavorites

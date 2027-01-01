@@ -193,7 +193,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.git.panel != nil && m.git.panel.TakeHistoryPageRequest() {
 		command = tea.Batch(command, m.readGitLog(true))
 	}
-	command = tea.Batch(command, m.drainGitCommitDetails())
+	command = tea.Batch(command, m.drainGitCommitDetails(), m.drainGitBranchFacts())
 	if m.tree.reveal != nil && !m.treeRevealCurrent(m.tree.reveal) {
 		m.cancelTreeReveal()
 	}
@@ -890,6 +890,8 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.openBranchSwitcher()
 		case "git-changes":
 			return m, m.openGitChangesWindow()
+		case "git-outgoing", "git-incoming":
+			return m, m.showGitUnsynced(msg.Action == "git-incoming")
 		case "workspace-path":
 			return m, m.openWorkspacePathSwitcher()
 		}
@@ -1470,6 +1472,12 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyGitRefList(msg)
 	case gitLogResultMsg:
 		m.applyGitLogResult(msg)
+	case gitBranchFactsMsg:
+		m.applyGitBranchFacts(msg)
+	case gitUnsyncedMsg:
+		cmds = append(cmds, m.applyGitUnsynced(msg))
+	case gitPullsMsg:
+		m.applyGitPulls(msg)
 	case gitLogAuthorsMsg:
 		m.applyGitLogAuthors(msg)
 	case gitCommitDetailsMsg:

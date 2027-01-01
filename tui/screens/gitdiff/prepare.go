@@ -41,6 +41,8 @@ type pair struct {
 	changed  bool
 	// lone is a change that has lines on one side only.
 	lone bool
+	// oldAt and newAt are the lines of each side above this row.
+	oldAt, newAt int
 }
 
 // block is one display hunk: changes plus surrounding context.
@@ -450,6 +452,17 @@ func buildBlocks(hunks []textdiff.Hunk, beforeN, afterN int) []block {
 		}
 		context(min(beforeN, last.OldStart+len(last.OldLines)+ContextLines))
 		b.oldEnd, b.newEnd = oldCursor, newCursor
+		oldAt, newAt := b.oldStart, b.newStart
+		for i := range b.pairs {
+			p := &b.pairs[i]
+			p.oldAt, p.newAt = oldAt, newAt
+			if p.old > 0 {
+				oldAt++
+			}
+			if p.new > 0 {
+				newAt++
+			}
+		}
 		blocks = append(blocks, b)
 		start = end
 	}

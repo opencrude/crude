@@ -11,8 +11,8 @@ var _ ui.TextPicker = (*Document)(nil)
 // PickText implements ui.TextPicker for the source text of the review. Its
 // headers, gaps and line numbers have menus instead.
 func (document *Document) PickText(x, y int) bool {
-	index, sticky := document.rowAt(y)
 	side := document.sideAt(x)
+	index, sticky := document.rowOn(side, y)
 	if index < 0 || sticky || document.rows.At(index).kind != rowLine || !document.sourceRect(side).Contains(x, y) {
 		return false
 	}
@@ -33,7 +33,7 @@ func (document *Document) MovePicked(x, y int, last, words bool) bool {
 		return false
 	}
 	y = max(document.body.Y, min(y, document.body.Y+document.body.H-1))
-	index, _ := document.rowAt(y)
+	index, _ := document.rowOn(s.side, y)
 	if index < 0 || document.rows.At(index).kind != rowLine {
 		return false
 	}
@@ -68,7 +68,7 @@ func (document *Document) PickedEnds() (ui.PickedEnds, bool) {
 func (document *Document) pickedEnd(at point, shows int) ui.PickedEnd {
 	r := document.sourceRect(document.selection.side)
 	for y := r.Y; y < r.Y+r.H; y++ {
-		index, sticky := document.rowAt(y)
+		index, sticky := document.rowOn(document.selection.side, y)
 		if index < 0 || sticky || index-document.rows.At(index).sub != at.row {
 			continue
 		}

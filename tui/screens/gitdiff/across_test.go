@@ -109,21 +109,24 @@ func TestPanRangeFollowsTheShownLines(t *testing.T) {
 	}
 }
 
-// The buttons of file and hunk headers share one right edge. It leaves a blank
-// column before the scrollbar and does not move when the scrollbar goes away.
-func TestHeaderButtonsShareOneEdgeClearOfTheScrollbar(t *testing.T) {
+// The status letter of a file and the buttons of its hunks share one right edge.
+// It leaves a blank column before the scrollbar and does not move when the
+// scrollbar goes away.
+func TestHeadersShareOneEdgeClearOfTheScrollbar(t *testing.T) {
 	document, host := longDiff(t)
 	for _, height := range []int{acrossH, 80} {
 		host.Resize(acrossW, height)
 		host.Layout()
+		_, _, counts := document.headerCounts(document.actionEnd())
 		header, _ := document.headerLayout(0, document.actionEnd())
 		hunk := document.hunkLayout(0, 0, document.actionEnd())
 		if len(header) == 0 || len(hunk) == 0 {
 			t.Fatal("fixture has no buttons")
 		}
 		a, b := header[len(header)-1], hunk[len(hunk)-1]
-		if a.x+a.w != acrossW-2 || b.x+b.w != acrossW-2 {
-			t.Fatalf("height %d: buttons end at %d and %d, want %d", height, a.x+a.w, b.x+b.w, acrossW-2)
+		letter := strings.LastIndexAny(strings.Split(acrossText(host), "\n")[0], "M")
+		if b.x+b.w != acrossW-2 || a.x+a.w > counts-2 || letter < 0 {
+			t.Fatalf("height %d: the buttons end at %d and %d, and the counts start at %d", height, a.x+a.w, b.x+b.w, counts)
 		}
 	}
 }

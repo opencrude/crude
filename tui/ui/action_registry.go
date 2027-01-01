@@ -77,12 +77,6 @@ type ActionIcon struct {
 	Text, Nerd string
 }
 
-// Count places the number before the glyph. Its right overhang goes into
-// the gap between badges instead of colliding with the first digit.
-func (icon ActionIcon) Count(nerd bool, digits string) string {
-	return digits + icon.ForFont(nerd && icon.Nerd != "")
-}
-
 // Prefix adds an optional glyph to an already descriptive label.
 func (icon ActionIcon) Prefix(nerd bool, label string) string {
 	if nerd && icon.Nerd != "" {
@@ -91,8 +85,9 @@ func (icon ActionIcon) Prefix(nerd bool, label string) string {
 	return label
 }
 
-// IconText puts an icon before a word. The font draws many icons into the next
-// cell, so these get a second space: the gap that a person sees stays the same.
+// IconText puts an icon before a word or a number. The font draws most icons
+// into the next cell, and one space leaves the gap that a person expects. Only an
+// icon that fills both cells gets a second space (fileicons.IsWide).
 func IconText(icon, label string) string {
 	if icon == "" {
 		return label

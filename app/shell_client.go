@@ -20,7 +20,6 @@ import (
 	"crude/app/internal/winaccess"
 	"crude/app/shellstart"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/gofrs/flock"
 
 	"crude/assets"
@@ -324,10 +323,10 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	dial := shellDialer(home, flags)
 	localStartup := flags.CoreHandover == "" && !isFallbackShell() && flags.webShell == nil
 	// A shell hosted for a browser runs its pages on the browser's terminal.
-	var pageOptions []tea.ProgramOption
+	var viewer *hostterm.Terminal
 	if hosted := flags.webShell; hosted != nil {
 		ctx = hosted.Terminal.Context
-		pageOptions = hosted.Terminal.ProgramOptions()
+		viewer = hosted.Terminal
 		dial = func(ctx context.Context, id string) (*coreclient.Client, error) {
 			return coreclient.DialDevice(ctx, localCarrier(DataDir(home)), id, hosted.device)
 		}
@@ -462,7 +461,7 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 		return fmt.Errorf("inspect launch folder: %w", err)
 	}
 	if selection.DataUpdate != nil && !updateShown {
-		choice, err := dataupdate.Run(ctx, *selection.DataUpdate, nil, nil, pageOptions...)
+		choice, err := dataupdate.Run(ctx, *selection.DataUpdate, nil, nil, viewer)
 		if err != nil {
 			return err
 		}
@@ -480,10 +479,6 @@ func runConnectedShellAttachment(home, root, resumeID, profile string, flags CLI
 	}
 	selectedRoot, ws, startupIssues, err := shellstart.Attach(ctx, root, flags.CoreHandover != "", entry, selection,
 		func(ctx context.Context, initial coreprotocol.StartupSnapshot) (startuptui.Selection, error) {
-			var viewer *hostterm.Terminal
-			if flags.webShell != nil {
-				viewer = flags.webShell.Terminal
-			}
 			selected, err := startuptui.Run(ctx, navigation, initial, viewer)
 			if err == nil && selected.Root != "" && selected.Root != initial.Root {
 				resumeID = ""
@@ -668,7 +663,7 @@ wait:
 			_ = coreclient.WatchDataUpdate(retryCtx, carrier, clientID, true, func(coreprotocol.DataUpdate) { cancel() })
 		}()
 	}
-	result, err := dataupdate.Run(ctx, first, feed, retry)
+	result, err := dataupdate.Run(ctx, first, feed, retry, nil)
 	if err != nil {
 		return false, true, err
 	}

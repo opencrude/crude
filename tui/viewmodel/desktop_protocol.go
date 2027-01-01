@@ -14,6 +14,7 @@ import (
 
 	"crude/core/coreprotocol"
 	"crude/internal/hostenv"
+	"crude/tui/fileicons"
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/workspace/pathbrowse"
@@ -30,7 +31,7 @@ func (v *viewerFeature) configureDrops() {
 	v.ssh = hostenv.SSHSession(os.Getenv)
 	v.measureDropGrid = runtime.GOOS == "windows" && os.Getenv("WT_SESSION") != "" && os.Getenv("TMUX") == "" && os.Getenv("STY") == ""
 	if v.measureDropGrid && !v.ssh {
-		v.gutter = 1 // Windows Terminal keeps the room of its scrollbar
+		v.gutter = fileicons.TerminalGutter()
 	}
 	v.nativeDrops = os.Getenv("TMUX") == "" && os.Getenv("STY") == "" &&
 		(os.Getenv("TERM") == "xterm-kitty" || os.Getenv("KITTY_WINDOW_ID") != "")

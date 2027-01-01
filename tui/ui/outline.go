@@ -73,6 +73,24 @@ func paintEdgeSides(buf *surface.CellBuffer, r Rect, line cell.Color) {
 	}
 }
 
+// CornerSteps take a quarter off the corners of a box that PaintEdge drew: the
+// top left, top right, bottom left and bottom right one. They stand in for the
+// round corners where the terminal shows no pictures and the font has them.
+var CornerSteps = [4]rune{'▟', '▙', '▜', '▛'}
+
+// PaintCornerSteps takes the corners off the box r. page is the color around it.
+func PaintCornerSteps(buf *surface.CellBuffer, r Rect, tokens *TokenSet, page cell.Color) {
+	if r.W < 4 || r.H < 2 || tokens.Lines() || !tokens.NerdFont() {
+		return
+	}
+	for i, step := range CornerSteps {
+		x, y := r.X+i%2*(r.W-1), r.Y+i/2*(r.H-1)
+		if c := buf.Get(x, y); IsWindowCorner(c) {
+			buf.Set(x, y, cell.NewCell(step, c.BG, page, 0))
+		}
+	}
+}
+
 // RoundBoxer is a component that draws boxes with the edge of a window
 // (PaintEdge) in its own page. The shell gives them the round corners of one.
 type RoundBoxer interface {

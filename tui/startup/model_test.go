@@ -161,7 +161,7 @@ func TestNativePaintThemesAndSizes(t *testing.T) {
 				}
 				found := false
 				for _, c := range m.surf.Buffer().Cells() {
-					if c.Char == '█' && c.FG == m.host.Tokens().Color(ui.ColorAccent) {
+					if c.Char == '▀' && c.BG == m.host.Tokens().Color(ui.ColorAccent) {
 						found = true
 					}
 				}
@@ -738,7 +738,7 @@ func TestLongStartupIssueScrollKeepsActionsAndPreviousRows(t *testing.T) {
 		t.Fatalf("long error escaped its viewport\n%s", text)
 	}
 	// Focus the mounted native reader through the same keyboard cycle as users.
-	for range 3 {
+	for range 3 { // New workspace, Quit, the reader
 		send(t, m, key(tea.KeyTab))
 	}
 	if m.host.Focused() != issuesID {
@@ -800,6 +800,7 @@ func TestPreviousPathFailureKeepsOtherRowsUsable(t *testing.T) {
 	if m.root.mode != selection || m.Result() != "" || !strings.Contains(paintText(m), "folder vanished") || !strings.Contains(paintText(m), "Good project") {
 		t.Fatal("previous path failure discarded usable rows or selected a folder")
 	}
+	send(t, m, key(tea.KeyDown)) // the actions
 	send(t, m, key(tea.KeyDown))
 	send(t, m, key(tea.KeyEnter))
 	if m.Result() != fixturePath("/good/project") {
@@ -844,17 +845,16 @@ func TestPhoneChooserFillsTheHeight(t *testing.T) {
 	t.Cleanup(m.Close)
 	send(t, m, tea.WindowSizeMsg{Width: 46, Height: 50})
 	text := paintText(m)
-	if first, _, _ := strings.Cut(text, "\n"); !strings.Contains(first, "█") {
+	if rows := strings.Split(text, "\n"); !strings.Contains(rows[1], "▀▀") {
 		t.Fatalf("the phone chooser does not start at the top:\n%s", text)
 	}
 	list, _ := m.host.ScreenRect(previousID)
-	quit, _ := m.host.ScreenRect(quitID)
-	if list.H < 30 || quit.Y != 48 {
-		t.Fatalf("the phone list has %d rows and Quit is on row %d:\n%s", list.H, quit.Y, text)
+	if list.H < 28 {
+		t.Fatalf("the phone list has only %d rows:\n%s", list.H, text)
 	}
-	// A desktop keeps the centered welcome.
-	send(t, m, tea.WindowSizeMsg{Width: 120, Height: 50})
-	if list, _ := m.host.ScreenRect(previousID); list.Y < 13 {
-		t.Fatalf("the desktop chooser is not centered: list at row %d", list.Y)
+	// A desktop keeps the page in the middle.
+	send(t, m, tea.WindowSizeMsg{Width: 160, Height: 60})
+	if at := m.root.content; at.Y < 2 || at.X != (160-ui.PageWidth)/2 {
+		t.Fatalf("the desktop chooser is not in the middle: %+v", at)
 	}
 }

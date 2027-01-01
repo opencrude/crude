@@ -145,7 +145,7 @@ func storageIcon(nerd string) ui.ActionIcon { return ui.ActionIcon{Text: "■", 
 
 var categories = map[string]category{
 	projectstore.StorageSessions:  {label: "Chats", role: ui.ColorAccent, icon: storageIcon(ui.AgentIcon.Nerd)},
-	projectstore.StorageSubagents: {label: "Sub-agents", role: ui.ColorAccent2, icon: storageIcon("\uf0e8")},
+	projectstore.StorageSubagents: {label: "Sub-agents", role: ui.ColorAccent2, icon: storageIcon("\U000f04aa")},
 	projectstore.StorageTemporary: {label: "Temporary files", role: ui.ColorWarning, icon: storageIcon("\uf0c5"), cleanup: "Remove…", clean: ui.TrashIcon},
 	projectstore.StorageHistory:   {label: "Local History", role: ui.ColorSuccess, icon: storageIcon(ui.HistoryIcon.Nerd), cleanup: "Clean up…", clean: ui.BroomIcon},
 	projectstore.StorageWorktrees: {label: "Worktrees", role: ui.ColorDiffFile, icon: storageIcon(ui.BranchIcon.Nerd), cleanup: "Remove finished…", clean: ui.TrashIcon},

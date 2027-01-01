@@ -270,6 +270,7 @@ type Runner struct {
 	Progress Progress
 	Log      func(level, msg string, pairs ...any)
 	Theme    string
+	NerdFont *bool // the font choice of the person
 	// Grace bounds how long a refusal waits for a shell that shows it.
 	Grace time.Duration
 	// FreeSpace reports the free bytes of the disk that holds a path.
@@ -300,7 +301,7 @@ var ErrNewer = errors.New("saved data comes from a newer Crude")
 // returns ErrNewer, without changing anything, when a database comes from
 // a newer Crude.
 func (r *Runner) Run(ctx context.Context) (coreprotocol.DataUpdate, error) {
-	status := coreprotocol.DataUpdate{Phase: coreprotocol.DataUpdateChecking, Version: buildinfo.Version, Theme: r.Theme}
+	status := coreprotocol.DataUpdate{Phase: coreprotocol.DataUpdateChecking, Version: buildinfo.Version, Theme: r.Theme, NerdFont: r.NerdFont}
 	r.Progress.Publish(status, false)
 	for {
 		files, err := surveyData(ctx, r.DataDir, r.Stores)

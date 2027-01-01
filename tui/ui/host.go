@@ -19,9 +19,11 @@ type Host struct {
 	width         int
 	height        int
 	viewportWidth int
-	phone         bool // SetPhoneScreen
-	focused       ComponentID
-	hovered       ComponentID
+	// viewportHeight is the height of the shell around a window (SetViewportHeight).
+	viewportHeight int
+	phone          bool // SetPhoneScreen
+	focused        ComponentID
+	hovered        ComponentID
 	// inactive suppresses focus paint while a parent window or terminal owns
 	// input elsewhere. The remembered focus remains available on return.
 	inactive bool
@@ -145,7 +147,11 @@ func (h *Host) LayoutContext() LayoutContext {
 	if width <= 0 {
 		width = h.width
 	}
-	return LayoutContext{Theme: h.theme, Compact: h.phone || CompactWidth(width), Touch: h.coarse, Viewer: h.viewer}
+	height := h.viewportHeight
+	if height <= 0 {
+		height = h.height
+	}
+	return LayoutContext{Theme: h.theme, Compact: h.phone || CompactWidth(width), Short: height > 0 && height < shortHeightLimit, Touch: h.coarse, Viewer: h.viewer}
 }
 
 // FocusAcceptsText reports whether the focused control takes typed text.
@@ -319,6 +325,15 @@ func (h *Host) Root() Component { return h.root }
 func (h *Host) SetViewportWidth(width int) {
 	if h.viewportWidth != width {
 		h.viewportWidth = width
+		h.MarkLayout()
+	}
+}
+
+// SetViewportHeight gives a floating host the height of the shell, so that its
+// layout does not change with the height of its own window.
+func (h *Host) SetViewportHeight(height int) {
+	if h.viewportHeight != height {
+		h.viewportHeight = height
 		h.MarkLayout()
 	}
 }

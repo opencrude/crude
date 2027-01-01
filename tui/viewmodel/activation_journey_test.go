@@ -236,7 +236,7 @@ func (m *activationCapture) motionReady() bool {
 				text.WriteRune(c.Char)
 			}
 			row := text.String()
-			if !strings.Contains(row, phase) || (!strings.Contains(row, "Output") && !strings.Contains(row, "\uf120")) {
+			if !strings.Contains(row, phase) || (!strings.Contains(row, "Output") && !strings.Contains(row, "\U000f018d")) {
 				continue
 			}
 			for i, glyph := range []rune("◜◝◞◟") {

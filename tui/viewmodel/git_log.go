@@ -31,11 +31,14 @@ type gitLogState struct {
 	query    gitrepo.LogQuery
 	cancel   context.CancelFunc
 	entries  []gitrepo.LogEntry
-	authors  []gitrepo.LogAuthor // of the repository, once the Author menu read them
-	offset   int
-	started  bool
-	hasMore  bool
-	waiting  bool
+	pull     gitrepo.Pull // the one that query shows (shownPull)
+	// rangeName is what the range of pull is, when it is not a pull.
+	rangeName string
+	authors   []gitrepo.LogAuthor // of the repository, once the Author menu read them
+	offset    int
+	started   bool
+	hasMore   bool
+	waiting   bool
 }
 
 type gitLogResultMsg struct {
@@ -70,11 +73,11 @@ func (m *App) syncGitLog() tea.Cmd {
 		if state.cancel != nil {
 			state.cancel()
 		}
-		query, authors := state.query, state.authors
+		query, pull, name, authors := state.query, state.pull, state.rangeName, state.authors
 		if state.owner.workspace != owner.workspace || state.owner.root != owner.root || state.owner.source != owner.source {
-			query, authors = gitrepo.LogQuery{}, nil
+			query, pull, name, authors = gitrepo.LogQuery{}, gitrepo.Pull{}, "", nil
 		}
-		*state = gitLogState{owner: owner, sequence: state.sequence + 1, query: query, authors: authors}
+		*state = gitLogState{owner: owner, sequence: state.sequence + 1, query: query, pull: pull, rangeName: name, authors: authors}
 		m.showGitLogQuery()
 		m.git.panel.SetLog(nil, gitpanel.HistoryGraph{}, "", false)
 		m.git.panel.SetLogStatus(false, false, nil)
@@ -220,7 +223,7 @@ func (m *App) handleGitLogAction(action ui.Action) (tea.Cmd, bool) {
 		return m.syncGitLog(), true
 	case gitpanel.ActionLogFilters:
 		return m.openGitLogFiltersAt(""), true
-	case gitpanel.ActionHistoryBranch, gitpanel.ActionHistoryAuthor, gitpanel.ActionHistoryDate, gitpanel.ActionHistoryPath:
+	case gitpanel.ActionHistoryBranch, gitpanel.ActionHistoryPull, gitpanel.ActionHistoryAuthor, gitpanel.ActionHistoryDate, gitpanel.ActionHistoryPath:
 		return m.openGitLogChoice(action.ID), true
 	case gitpanel.ActionHistoryFiltersApply, gitpanel.ActionHistoryFiltersClear, gitpanel.ActionHistoryFiltersClose:
 		return m.applyGitLogFilters(action.ID), true

@@ -5,16 +5,12 @@ import (
 	"testing"
 )
 
-func TestCoreRightsDecision(t *testing.T) {
-	for _, s := range []string{"", "\n", "n\n", "yes", "yes please\n", "yes\n"} {
-		var out strings.Builder
-		if got := confirmCoreRights(strings.NewReader(s), &out); got != (s == "yes\n") {
-			t.Errorf("%q continued = %v", s, got)
-		}
-		for _, term := range []string{"administrator", "root", "dangerous", "agents", "terminals"} {
-			if !strings.Contains(out.String(), term) {
-				t.Errorf("warning lacks %q: %s", term, out.String())
-			}
+// The question names the rights and what can go wrong with them.
+func TestCoreRightsQuestionNamesTheDanger(t *testing.T) {
+	text := coreRights.Title + " " + coreRights.Why
+	for _, term := range []string{"administrator", "root", "dangerous", "agents", "terminals"} {
+		if !strings.Contains(text, term) {
+			t.Errorf("the question lacks %q: %s", term, text)
 		}
 	}
 }

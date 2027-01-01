@@ -51,7 +51,7 @@ func (m *App) agentRailWidth() int {
 	if !m.framed() || m.width < agentRailShell || m.activity.agents.hidden {
 		return 0
 	}
-	return agentrail.Width
+	return agentrail.Width(m.Theme.Spacing.Gutter)
 }
 
 // syncAgentRail brings the roster and the usage of the plans to the rail. A

@@ -1115,3 +1115,44 @@ func TestShortSidebarRefreshDoesNotMoveRows(t *testing.T) {
 		}
 	}
 }
+
+// A long title under the pointer walks, and the screen asks for the frames that
+// it needs. Without the pointer every title stands still.
+func TestTitleUnderThePointerWalks(t *testing.T) {
+	items := []ui.ListItem{{ID: "one", Label: "A chat with a title that does not fit"}, {ID: "two", Label: "Another chat with a long title"}}
+	s, host := newTestScreen(t, items)
+	paint := func(frame int) []string {
+		host.SetFrame(frame)
+		buf := paintFrame(host, testW, testH)
+		rows := make([]string, testH)
+		for y := range rows {
+			rows[y] = rowText(buf, y)
+		}
+		return rows
+	}
+	find := func(rows []string, text string) int {
+		return slices.IndexFunc(rows, func(row string) bool { return strings.Contains(row, text) })
+	}
+	still := paint(1000)
+	first, second := find(still, "A chat with"), find(still, "Another chat")
+	if first < 0 || second < 0 {
+		t.Fatalf("no rows:\n%s", strings.Join(still, "\n"))
+	}
+	if _, walks := s.NextStep(1000); walks || s.Animated() {
+		t.Fatal("a title walks without the pointer")
+	}
+	host.Handle(tea.MouseMotionMsg{X: 8, Y: first})
+	paint(2000)
+	wait, walks := s.NextStep(2000)
+	if !walks || !s.Animated() || wait <= 0 {
+		t.Fatalf("the title under the pointer rests: %v %t", wait, walks)
+	}
+	later := paint(2000 + int(wait/time.Millisecond) + 1000)
+	if later[first] == still[first] || later[second] != still[second] {
+		t.Fatalf("after a second:\n%s", strings.Join(later, "\n"))
+	}
+	host.Handle(tea.MouseMotionMsg{X: 8, Y: second})
+	if moved := paint(4000); moved[first] != still[first] || moved[second] != still[second] {
+		t.Fatalf("the first title did not go back:\n%s", strings.Join(moved, "\n"))
+	}
+}
