@@ -123,7 +123,7 @@ depth and the terminal program name do not establish glyph support.
   without verified font support uses plain labels.
   Use the explicit switch for terminals that cannot report their font.
 - The same probe reads whether the terminal draws Crude's own symbols, such
-  as the logos of the agents and the round scrollbars. They need Crude RTL 7 or
+  as the logos of the agents and the round scrollbars. They need Crude RTL 8 or
   later as a fallback: in the Windows Terminal face list, a Ghostty
   `font-family` on macOS, or the face that Fontconfig selects for the symbols on
   Linux. It has no setting; it is not a preference. `CRUDE_FONT=1` or `0`
