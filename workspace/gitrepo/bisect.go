@@ -493,13 +493,25 @@ func (v *bisectView) readLog(ctx context.Context, log string) error {
 			started = true
 			continue
 		}
-		if strings.HasPrefix(line, "# first "+state.BadTerm+" commit: [") || strings.HasPrefix(line, "# possible first "+state.BadTerm+" commit: [") {
-			_, rest, _ := strings.Cut(line, "[")
+		// Git 2.56 quotes the term in both result comments. Match the
+		// complete prefix, never text inside the subject of another entry.
+		result, possible := strings.CutPrefix(line, "# possible first ")
+		if !possible {
+			result, _ = strings.CutPrefix(line, "# first ")
+		}
+		if result != line {
+			rest, ok := strings.CutPrefix(result, state.BadTerm+" commit: [")
+			if !ok {
+				rest, ok = strings.CutPrefix(result, "'"+state.BadTerm+"' commit: [")
+			}
+			if !ok {
+				continue
+			}
 			id, _, ok := strings.Cut(rest, "]")
 			if !ok || !gitLogHash(id) {
 				return ErrBisectStale
 			}
-			if strings.HasPrefix(line, "# possible") {
+			if possible {
 				state.Candidates = append(state.Candidates, id)
 			} else {
 				first = id
@@ -746,19 +758,9 @@ func (s *Service) RunBisectStep(ctx context.Context, token string, command Bisec
 		return result, err
 	}
 	result.State = v.state
-	program := command.Argv[0]
-	if !filepath.IsAbs(program) {
-		if strings.ContainsAny(program, `/\`) {
-			if !filepath.IsLocal(program) {
-				return result, ErrBisectCommand
-			}
-			program = filepath.Join(v.path, program)
-		} else {
-			program, err = exec.LookPath(program)
-			if err != nil {
-				return result, errors.Join(ErrBisectCommand, err)
-			}
-		}
+	program, err := commandrun.ResolveProgram(v.path, command.Argv[0])
+	if err != nil {
+		return result, errors.Join(ErrBisectCommand, err)
 	}
 	run, cancel := context.WithTimeout(ctx, command.Timeout)
 	defer cancel()

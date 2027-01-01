@@ -325,6 +325,7 @@ func TestErrandShowsItsPlanBelowTheDrop(t *testing.T) {
 	const height = 21
 	for _, crude := range []bool{false, true} {
 		th := theme.DefaultDark()
+		th.Shapes = theme.RasterCurves
 		th.Tree.Config.UseNerdFont, th.Tree.Config.UseCrudeFont = new(true), &crude
 		s := New(th)
 		s.SetErrand(Errand{Label: "Workspace Errand", Ink: ui.ColorAccent2, Working: true, Left: 50, Metered: true})

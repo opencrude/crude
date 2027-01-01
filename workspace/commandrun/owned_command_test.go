@@ -308,3 +308,18 @@ func TestOwnedCommandCancellationJoinsProcess(t *testing.T) {
 		t.Fatalf("already cancelled command: %v", err)
 	}
 }
+
+func TestResolveProgram(t *testing.T) {
+	dir := t.TempDir()
+	absolute := filepath.Join(dir, "tools", "git")
+	for _, program := range []string{absolute, "./tools/git"} {
+		if got, err := ResolveProgram(dir, program); err != nil || got != absolute {
+			t.Fatalf("%q: %q, %v", program, got, err)
+		}
+	}
+	for _, program := range []string{"", "../git", "foo\nbar", "crude-missing-program-610712"} {
+		if got, err := ResolveProgram(dir, program); err == nil {
+			t.Fatalf("%q resolved to %q", program, got)
+		}
+	}
+}

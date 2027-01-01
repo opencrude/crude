@@ -257,6 +257,7 @@ func TestPhonePagesLeaveTitleAndBackToTheAppBar(t *testing.T) {
 		"default": {Model: "main-model"}, "researcher": {Model: "other-model"}, "crafter": {Model: "third-model"},
 	}}}
 	th := theme.DefaultDark()
+	th.Shapes = theme.ShapeCells
 	s := New(th, st, st, map[string]setting.Category{"researcher": {Model: "other-model"}})
 	deck := ui.NewPanelDeck("deck", ui.NewTokenSet(th))
 	deck.Open(ui.PanelEntry{ID: "settings", Title: "Session Settings", Content: s, PhonePage: true})

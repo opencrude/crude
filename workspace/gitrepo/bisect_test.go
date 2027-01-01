@@ -24,6 +24,45 @@ func bisectFixture(t *testing.T, n int) (string, *Service, []string) {
 	}
 	return root, New(root), ids
 }
+
+func TestBisectLogResultTerms(t *testing.T) {
+	root, _, ids := bisectFixture(t, 3)
+	for _, term := range []string{"bad", "new"} {
+		for _, printed := range []string{term, "'" + term + "'"} {
+			t.Run(printed, func(t *testing.T) {
+				read := func(comment string) (BisectState, error) {
+					v := bisectView{path: root}
+					v.owner.Start = BisectStart{Bad: ids[2], Good: ids[:1], OldNew: term == "new"}
+					v.state.BadTerm = term
+					v.state.GoodTerm = "good"
+					if term == "new" {
+						v.state.GoodTerm = "old"
+					}
+					v.state.Current.Hash = ids[1]
+					err := v.readLog(t.Context(), "git bisect start "+ids[2]+" "+ids[0]+"\r\n"+comment+"\r\n")
+					return v.state, err
+				}
+				line := "first " + printed + " commit: ["
+				got, err := read("# " + line + ids[1] + "] subject [extra]")
+				if err != nil || !got.Done || got.FirstBad == nil || got.FirstBad.Hash != ids[1] || len(got.Candidates) != 0 {
+					t.Errorf("result: %+v, %v", got, err)
+				}
+				got, err = read("# possible " + line + ids[1] + "] one\r\n# possible " + line + ids[2] + "] two")
+				if err != nil || !got.Done || got.FirstBad != nil || !slices.Equal(got.Candidates, ids[1:]) {
+					t.Errorf("skipped: %+v, %v", got, err)
+				}
+				if _, err := read("# " + line + "broken] bad hash"); !errors.Is(err, ErrBisectStale) {
+					t.Errorf("invalid result: %v", err)
+				}
+				got, err = read("# first 'other' commit: [" + ids[2] + "] # " + line + ids[1] + "]")
+				if err != nil || got.Done {
+					t.Errorf("unrelated comment: %+v, %v", got, err)
+				}
+			})
+		}
+	}
+}
+
 func TestIsolatedBisectSearch(t *testing.T) {
 	root, s, ids := bisectFixture(t, 9)
 	ctx := t.Context()

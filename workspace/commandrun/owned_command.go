@@ -9,9 +9,28 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
+
+// ResolveProgram resolves an explicit program relative to its working folder,
+// never Crude's own current directory. Bare names use the host's PATH.
+func ResolveProgram(dir, program string) (string, error) {
+	if program == "" || !filepath.IsAbs(dir) || strings.ContainsAny(program, "\x00\r\n") {
+		return "", errors.New("choose a program in the worktree or use an absolute path")
+	}
+	if filepath.IsAbs(program) {
+		return program, nil
+	}
+	if !strings.ContainsAny(program, `/\`) {
+		return exec.LookPath(program)
+	}
+	if !filepath.IsLocal(program) {
+		return "", errors.New("choose a program in the worktree or use an absolute path")
+	}
+	return filepath.Join(dir, program), nil
+}
 
 // OwnedCommand describes an exact executable invocation. It never passes
 // arguments through a shell and never inherits an implicit environment.
