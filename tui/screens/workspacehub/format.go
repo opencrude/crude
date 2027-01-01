@@ -129,11 +129,11 @@ func (p pen) icon(col, row int, icon ui.ActionIcon, role ui.SemanticColor, two b
 // lead puts half a row between the title on row and the notes lines below it.
 func (p pen) lead(col, row, notes int) {
 	if p.visible(row) {
-		ui.LeadTitle(p.buf, p.x+col, p.y+row-p.offset, p.x+p.width)
+		p.tokens.OffsetLine(p.buf, p.x+col, p.y+row-p.offset, p.x+p.width, ui.LeadTitle)
 	}
 	for i := range notes {
 		if p.visible(row + 1 + i) {
-			ui.LeadNote(p.buf, p.x+col, p.y+row+1+i-p.offset, p.x+p.width)
+			p.tokens.OffsetLine(p.buf, p.x+col, p.y+row+1+i-p.offset, p.x+p.width, ui.LeadNote)
 		}
 	}
 }

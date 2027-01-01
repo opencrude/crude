@@ -16,6 +16,11 @@ type ProjectFormatter interface {
 	FormatProject(context.Context) (workspace.FormatProjectResult, error)
 }
 
+// SelectedFormatter formats only the named saved files in a trusted workspace.
+type SelectedFormatter interface {
+	FormatSelectedFiles(context.Context, []string) (workspace.FormatProjectResult, error)
+}
+
 // FileImporter copies a client file or terminal-supplied bytes to a new
 // workspace file. Only directory and name are interpreted on the core host.
 type FileImporter interface {

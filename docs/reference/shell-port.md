@@ -42,7 +42,7 @@ Unavailable document and terminal samples are not empty inventories.
 | `completion.go` | `Completions` | Canonical source/view-bound original completions, selected documentation-only resolve, acceptance preflight and ordered release |
 | `semantic.go` | optional `SemanticTokens` | Source-qualified semantic color reads and private view release; delta bases stay in core |
 | `history_safety.go` | `HistorySafety` | Native review-safety administration with bounded traversal, original evidence, exact human consent and original core receipt observation |
-| `git.go` | `SourceControl`, `GitService` | Git reads and mutations |
+| `git.go` | `SourceControl`, `GitService`, `GitHelp` | Git reads and mutations; read-only Errand requests for confirmed revisions and conflict regions |
 | `history.go` | `History`, `LocalHistoryStore`, `LocalHistoryService` | Local History |
 | `history_import.go` | `HistoryIndex`, `HistoryPickup`, `HistoryContinuation` | [Sessions of other agents](acp.md#history-import): indexed metadata, versioned open and save, and continuation of a saved chat |
 | `memory.go` | `Memory`, `MemoryStore` | memory browse and curation |

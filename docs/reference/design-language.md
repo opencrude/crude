@@ -63,6 +63,14 @@ High Contrast keeps strong blue fills. Marked text keeps its own color.
 
 - The first column of a panel is its margin. Icons start on the next one. Labels
   start `ui.RowIconColumns` after the icon, in every list.
+- Use `TokenSet.OffsetLine` for quarter-row text offsets inside a reserved
+  area. A title moves up one quarter and its note down one quarter. Center
+  an icon beside both with half a row. Only direct shape renderers can
+  move text. A cell terminal keeps the same target and a whole baseline.
+- In consecutive action rows, keep the full hit area and separate the controls
+  with ink instead of touching fills. `Button.SetRowAction` uses a themed icon
+  and word when they fit. `ActionBar` uses the same style for tight wraps.
+  A control that has focus or hover can still use its fill.
 - One blank row divides two groups. Use a line only where a blank row cannot do it,
   for example below the tabs.
 - Thin connector lines in a tree show which folder holds a file. They have the

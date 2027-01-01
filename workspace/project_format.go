@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"crude/text/textencoding"
 
@@ -37,6 +38,22 @@ type FormatProjectResult struct {
 // language. It captures one Local History safety snapshot before any write and
 // applies every changed file through the one transactional workspace-edit owner.
 func (w *Workspace) FormatProject(ctx context.Context) (FormatProjectResult, error) {
+	return w.formatProjectFiles(ctx, nil)
+}
+
+// FormatSelectedFiles uses the same transactional editor as FormatProject but
+// never walks the repository or touches a file outside the selected set.
+func (w *Workspace) FormatSelectedFiles(ctx context.Context, paths []string) (FormatProjectResult, error) {
+	if len(paths) == 0 || len(paths) > formatProjectMaxFiles {
+		return FormatProjectResult{}, errors.New("select between 1 and 200 files to format")
+	}
+	if w == nil || !w.EffectiveAnalysisSettings().Trusted() {
+		return FormatProjectResult{}, errors.New("trust this workspace before running a formatter")
+	}
+	return w.formatProjectFiles(ctx, paths)
+}
+
+func (w *Workspace) formatProjectFiles(ctx context.Context, paths []string) (FormatProjectResult, error) {
 	if w == nil || w.FileOps == nil || w.LocalHistory == nil || w.LiveDocuments == nil {
 		return FormatProjectResult{}, errors.New("project formatting requires file, history and document owners")
 	}
@@ -44,7 +61,7 @@ func (w *Workspace) FormatProject(ctx context.Context) (FormatProjectResult, err
 	var edits []fileops.Edit
 	preimages := make([]localhistory.RetainedFile, 0, formatProjectMaxFiles)
 	total := 0
-	err := fileio.WalkProjectFiles(ctx, w.RootPath, formatProjectFileBytes, func(path string, data []byte) error {
+	visit := func(path string, data []byte) error {
 		if w.LiveDocuments.IsOpen(path) {
 			result.SkippedOpen++
 			return nil
@@ -82,21 +99,76 @@ func (w *Workspace) FormatProject(ctx context.Context) (FormatProjectResult, err
 		result.Files = append(result.Files, key)
 		total += len(data) + len(formatted)
 		return nil
-	})
-	if err != nil {
-		return result, err
+	}
+	if paths == nil {
+		if err := fileio.WalkProjectFiles(ctx, w.RootPath, formatProjectFileBytes, visit); err != nil {
+			return result, err
+		}
+	} else {
+		seen := map[string]bool{}
+		for _, rel := range paths {
+			if err := ctx.Err(); err != nil {
+				return result, err
+			}
+			if !filepath.IsLocal(filepath.FromSlash(rel)) || strings.ContainsRune(rel, ':') || rel == "." {
+				return result, errors.New("choose a file in this workspace")
+			}
+			path, err := fileio.ReviewedPath(w.RootPath, rel)
+			if err != nil {
+				return result, err
+			}
+			if seen[path] {
+				continue
+			}
+			seen[path] = true
+			if !w.EffectiveAnalysisSettings().Trusted() {
+				return result, errors.New("the workspace is no longer trusted")
+			}
+			info, err := os.Lstat(path)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return result, err
+			}
+			if !info.Mode().IsRegular() || info.Size() > formatProjectFileBytes {
+				result.SkippedUnreadable++
+				continue
+			}
+			data, err := fileio.ReadRegularNoFollow(ctx, path, formatProjectFileBytes)
+			if err != nil {
+				return result, err
+			}
+			if fileio.IsBinary(data) {
+				result.SkippedUnreadable++
+				continue
+			}
+			if err := visit(path, data); err != nil {
+				return result, err
+			}
+		}
 	}
 	if len(edits) == 0 {
 		return result, nil
 	}
 	sort.Strings(result.Files)
 	reference := "format-" + rand.Text()
-	safety, err := w.LocalHistory.SnapshotRetainedFiles(ctx, reference, "Before Format Project", preimages)
+	title := "Before Format Project"
+	if paths != nil {
+		title = "Before formatting files to commit"
+	}
+	safety, err := w.LocalHistory.SnapshotRetainedFiles(ctx, reference, title, preimages)
 	if err != nil {
 		return result, err
 	}
 	result.SafetySnapshotID = safety.ID
 	apply := w.FileOps.ApplyReviewed(edits, nil, func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if paths != nil && !w.EffectiveAnalysisSettings().Trusted() {
+			return errors.New("the workspace is no longer trusted")
+		}
 		for _, edit := range edits {
 			if w.LiveDocuments.IsOpen(edit.Path) {
 				return errors.New("a document opened during project formatting; no files changed")

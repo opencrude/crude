@@ -107,10 +107,25 @@ func (m *App) requestActiveEditorFormat() tea.Cmd {
 	}
 }
 
-type projectFormatResultMsg struct {
+// formatJob identifies one request even if a failed workspace switch
+// restores the same workspace generation.
+type formatJob struct {
 	generation uint64
-	result     workspace.FormatProjectResult
-	err        error
+	git        bool
+}
+
+func (m *App) finishFormat(job *formatJob) bool {
+	if job == nil || job != m.editor.projectFormatting || job.generation != m.workspaces.switchGen.Load() {
+		return false
+	}
+	m.editor.projectFormatting = nil
+	return true
+}
+
+type projectFormatResultMsg struct {
+	job    *formatJob
+	result workspace.FormatProjectResult
+	err    error
 }
 
 // requestProjectFormat formats saved project files in the core. Open documents
@@ -123,28 +138,27 @@ func (m *App) requestProjectFormat() tea.Cmd {
 		}
 		return nil
 	}
-	if m.editor.projectFormatting {
+	if m.editor.projectFormatting != nil {
 		if m.Feedback != nil {
 			m.Feedback.NotifyInfo("Project formatting is already running.")
 		}
 		return nil
 	}
-	m.editor.projectFormatting = true
+	job := &formatJob{generation: m.workspaces.switchGen.Load()}
+	m.editor.projectFormatting = job
 	if m.Feedback != nil {
 		m.Feedback.NotifyInfo("Formatting project…")
 	}
-	generation := m.workspaces.switchGen.Load()
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
 		result, err := formatter.FormatProject(ctx)
-		return projectFormatResultMsg{generation: generation, result: result, err: err}
-	}
+		return projectFormatResultMsg{job: job, result: result, err: err}
+	})
 }
 
 func (m *App) handleProjectFormatResult(msg projectFormatResultMsg) {
-	m.editor.projectFormatting = false
-	if msg.generation != m.workspaces.switchGen.Load() || m.Feedback == nil {
+	if !m.finishFormat(msg.job) || m.Feedback == nil {
 		return
 	}
 	if msg.err != nil {

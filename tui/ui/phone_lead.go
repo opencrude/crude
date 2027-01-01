@@ -27,19 +27,42 @@ const (
 	leadReach = 0xFF     // the most columns that one mark moves
 )
 
-// LeadTitle moves the text on row y from column x to end toward the row above:
-// a title with lines below it that explain it. The cell before x must be
-// blank. Every line of a wrapped title moves.
-func LeadTitle(buf *surface.CellBuffer, x, y, end int) { paintLead(buf, leadTitle, x, y, end) }
+// LineOffset is a baseline displacement in quarters of a text row. It does
+// not change the bounds of the control, its selection or its hit targets.
+type LineOffset int8
 
-// LeadNote moves the text on row y from column x to end toward the row below:
-// a line that explains the title above it. Every line of the note moves.
-func LeadNote(buf *surface.CellBuffer, x, y, end int) { paintLead(buf, leadNote, x, y, end) }
+const (
+	// LeadTitle and LeadNote separate related lines by half a row in total.
+	LeadTitle LineOffset = -1
+	LeadNote  LineOffset = 1
+	// LeadCenter centers one line beside a two-line label.
+	LeadCenter LineOffset = 2
+)
 
-func paintLead(buf *surface.CellBuffer, mark rune, x, y, end int) {
-	at := buf.Get(x-1, y)
-	if x < 1 || end <= x || !at.IsBlank() {
+// OffsetLine applies fractional spacing within the reserved area of a
+// control. A whole-cell renderer keeps the normal baseline. Image support
+// by itself does not allow moving the text of the terminal.
+func (t *TokenSet) OffsetLine(buf *surface.CellBuffer, x, y, end int, offset LineOffset) {
+	if !t.ShapeCells() {
 		return
 	}
-	buf.Set(x-1, y, cell.NewCell(mark+rune(min(end-x, leadReach)), at.FG, at.BG, 0))
+	switch offset {
+	case LeadTitle:
+		paintLead(buf, leadTitle, x, y, end)
+	case LeadNote:
+		paintLead(buf, leadNote, x, y, end)
+	case LeadCenter:
+		paintLead(buf, leadIcon, x, y, end)
+	}
+}
+
+func paintLead(buf *surface.CellBuffer, mark rune, x, y, end int) {
+	if x < 1 || end <= x || end-x > leadReach {
+		return
+	}
+	at := buf.Get(x-1, y)
+	if !at.IsBlank() {
+		return
+	}
+	buf.Set(x-1, y, cell.NewCell(mark+rune(end-x), at.FG, at.BG, 0))
 }

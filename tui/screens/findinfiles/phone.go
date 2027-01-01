@@ -127,13 +127,13 @@ func (s *Screen) paintPhoneRow(buf *surface.CellBuffer, x, y, width int, item ui
 		return
 	}
 	if line == 0 {
-		defer ui.LeadTitle(buf, x+phoneTextX, y, x+width)
+		defer tokens.OffsetLine(buf, x+phoneTextX, y, x+width, ui.LeadTitle)
 	}
 	fg, muted, accent := tokens.Color(ui.ColorFg), tokens.Color(ui.ColorMuted), tokens.Color(ui.ColorAccent)
 	end := x + width
 	below := func(text string) {
 		buf.WriteString(x+phoneTextX, y, rendering.TruncateVisual(text, max(0, width-phoneTextX), "…"), muted, bg, 0)
-		ui.LeadNote(buf, x+phoneTextX, y, x+width)
+		tokens.OffsetLine(buf, x+phoneTextX, y, x+width, ui.LeadNote)
 	}
 	icon := func(name string) {
 		if s.th.Tree.Config.ShowIcons {

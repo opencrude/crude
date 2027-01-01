@@ -169,9 +169,9 @@ func (p *Panel) paintPhone(buf *surface.CellBuffer, x, y int, bg cell.Color) {
 		title := p.phoneTitle(row.W)
 		for i, line := range title {
 			buf.WriteString(x+row.X, y+row.Y+i, rendering.TruncateVisual(line, row.W, "…"), p.tokens.Color(ui.ColorFg), bg, cell.AttrBold)
-			ui.LeadTitle(buf, x+row.X, y+row.Y+i, x+row.X+row.W)
+			p.tokens.OffsetLine(buf, x+row.X, y+row.Y+i, x+row.X+row.W, ui.LeadTitle)
 		}
 		buf.WriteString(x+row.X, y+row.Y+len(title), rendering.TruncateVisual(p.headerMeta(), p.metaW, "…"), p.tokens.Color(ui.ColorMuted), bg, 0)
-		ui.LeadNote(buf, x+row.X, y+row.Y+len(title), x+row.X+row.W)
+		p.tokens.OffsetLine(buf, x+row.X, y+row.Y+len(title), x+row.X+row.W, ui.LeadNote)
 	}
 }

@@ -15,6 +15,7 @@ const (
 	fieldGitPull     = "git-pull"
 	fieldGitMessages = "git-messages"
 	fieldGitRules    = "git-message-rules"
+	fieldGitFormat   = "git-format"
 	fieldGitSignOff  = "git-sign-off"
 	fieldGitCommits  = "git-agent-commits"
 	fieldGitPushes   = "git-agent-pushes"
@@ -53,6 +54,7 @@ func (m *Model) buildGitForm(current setting.App) *ui.FormModel {
 			{ID: setting.GitMessagesSubject, Label: "One line"},
 		}, git.CommitMessagesOrDefault(), "How Errand writes a commit message for you. Conventional starts with a type, for example fix: or feat:."),
 		rules,
+		ui.BoolFieldState(fieldGitFormat, "Format before commit", git.FormatBeforeCommit != nil && *git.FormatBeforeCommit, "Format selected saved files. Review any changes before you commit."),
 		ui.BoolFieldState(fieldGitSignOff, "Sign off", git.SignOffOrDefault(), "Add a Signed-off-by line with your name to each commit."),
 		m.lfsConfirmField(current.UI),
 		ui.SeparatorFieldState("git-agents", "Agents"),
@@ -94,6 +96,9 @@ func (m *Model) collectGit(cfg *setting.Git) {
 		cfg.CommitMessages = messages
 	}
 	cfg.MessageRules = m.value(catGit, fieldGitRules)
+	if format := m.value(catGit, fieldGitFormat) == "on"; format != (cfg.FormatBeforeCommit != nil && *cfg.FormatBeforeCommit) {
+		cfg.FormatBeforeCommit = &format
+	}
 	if signOff := m.value(catGit, fieldGitSignOff) == "on"; signOff != cfg.SignOffOrDefault() {
 		cfg.SignOff = &signOff
 	}

@@ -20,6 +20,8 @@ type Button struct {
 	selected      bool
 	regularWeight bool
 	stripIcon     bool
+	dense         bool
+	rowIcon       ActionIcon
 	tokens        *TokenSet
 	variant       ButtonVariant
 	variantSet    bool
@@ -61,6 +63,23 @@ const PhoneIconCols = 4
 // are on. While there are any, the icon is lit and says how many.
 func (b *Button) SetIcon(icon ActionIcon, count int) {
 	b.icon, b.count = icon.Nerd, count
+}
+
+// SetRowAction identifies a control in a run of adjacent rows. A terminal
+// cannot inset a fill behind text by a fraction of a cell. In those rows the
+// action uses ink at rest, leaving the full hit target for hover and focus.
+func (b *Button) SetRowAction(icon ActionIcon) {
+	b.dense = true
+	b.rowIcon = icon
+}
+
+// RowActionWidth leaves the same padding for the icon and the whole word
+// as the button paints. Plain mode keeps the bracketed text control.
+func RowActionWidth(t *TokenSet, icon ActionIcon, label string) int {
+	if !t.Chips() {
+		return ButtonWidth(label)
+	}
+	return max(ButtonWidth(label), BareButtonWidth(IconText(icon.Nerd, label)))
 }
 
 // SetChoice makes the button the field of a menu of choices, such as the
@@ -179,6 +198,9 @@ func (b *Button) Measure(ctx LayoutContext, cs Constraints) Size {
 	}
 	if b.unframed() {
 		return cs.ClampSize(Size{W: BareButtonWidth(b.face()), H: 1})
+	}
+	if b.dense {
+		return cs.ClampSize(Size{W: RowActionWidth(b.tokenSet(), b.rowIcon, b.face()), H: 1})
 	}
 	return cs.ClampSize(Size{W: ButtonWidth(b.face()), H: 1})
 }
@@ -385,6 +407,25 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 		return
 	}
 	face := b.face()
+	if b.dense && tokens.Chips() && r.W >= 5 {
+		if b.rowIcon.Nerd != "" && r.W >= RowActionWidth(tokens, b.rowIcon, face) {
+			face = IconText(b.rowIcon.Nerd, face)
+		}
+		if st == StateDefault || st == StateHovered {
+			ink := ColorAccent
+			if b.variant == VariantDanger {
+				ink = ColorError
+			}
+			fg = legible(tokens.Color(ink), bg)
+		}
+		text := rendering.TruncateVisual(face, r.W-2, "…")
+		x, y := originX+r.X, originY+r.Y
+		if !bg.Equal(surfaceColor) {
+			shapeDrop.paintEnds(buf, x, y, r.W, bg, surfaceColor, tokens)
+		}
+		buf.WriteString(x+(r.W-rendering.VisibleWidth(text))/2, y, text, fg, bg, attr)
+		return
+	}
 	if tokens.Chips() && r.W >= 5 {
 		b.paintChip(buf, originX+r.X, originY+r.Y, r.W, face, st, surfaceColor)
 		return

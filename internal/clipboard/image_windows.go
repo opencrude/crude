@@ -48,7 +48,7 @@ func readFormat(format uintptr) ([]byte, error) {
 	if available, _, _ := isClipboardFormatAvailable.Call(format); available == 0 {
 		return nil, errUnavailable
 	}
-	if err := openClipboardWithRetry(); err != nil {
+	if err := openClipboardWithRetry(0); err != nil {
 		return nil, err
 	}
 	defer func() { _, _, _ = closeClipboard.Call() }()

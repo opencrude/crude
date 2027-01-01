@@ -1,6 +1,8 @@
 package viewmodel
 
 import (
+	"slices"
+
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/filepicker"
@@ -92,11 +94,6 @@ func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSecti
 	section := ui.ContextMenuSection{
 		SectionLabel: "Clipboard",
 		Items: []ui.ContextMenuItem{
-			{Label: "Copy", Mark: m.menuMark(ui.CopyIcon), Disabled: value == "" || secret, Action: func() {
-				if !hit.target.TextSecret() {
-					m.copyToClipboard(value)
-				}
-			}},
 			{Label: "Cut", Mark: m.menuMark(ui.CutIcon), Detail: "Ctrl+X", Disabled: cut == "" || !editable, Action: func() {
 				current, _ := hit.target.TextSelection()
 				if current != selected || hit.target.TextValue() != value || hit.target.TextSecret() || !hit.target.TextEditable() {
@@ -117,6 +114,11 @@ func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSecti
 				}
 				if res.Action != nil {
 					m.handleHostAction(res.Action)
+				}
+			}},
+			{Label: "Copy", Mark: m.menuMark(ui.CopyIcon), Disabled: value == "" || secret, Action: func() {
+				if !hit.target.TextSecret() {
+					m.copyToClipboard(value)
 				}
 			}},
 		},
@@ -142,7 +144,7 @@ func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSecti
 		})
 	}
 	if selected != "" {
-		section.Items[0].Label = "Copy all"
+		section.Items[1].Label = "Copy all"
 		copy := m.copySelectionItem(true, func() {
 			current, _ := hit.target.TextSelection()
 			if current != selected || hit.target.TextValue() != value || hit.target.TextSecret() {
@@ -154,7 +156,7 @@ func (m *App) textClipboardMenuSection(hit textClipboardHit) ui.ContextMenuSecti
 				hit.host.MarkComponentPaint(hit.id)
 			}
 		})
-		section.Items = append([]ui.ContextMenuItem{copy}, section.Items...)
+		section.Items = slices.Insert(section.Items, 0, copy)
 	}
 	return section
 }

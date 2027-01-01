@@ -65,12 +65,12 @@ func (c *card) paintPhone(buf *surface.CellBuffer, x, y int, r ui.Rect) {
 	text := phoneTextWidth(r.W)
 	buf.WriteString(x, y+1, rendering.TruncateVisual(value.name, text, "…"), fg, cell.NoColor, cell.AttrBold)
 	buf.WriteString(x, y+2, rendering.TruncateVisual(value.meta, text, "…"), tokens.Color(value.tone), cell.NoColor, 0)
-	ui.LeadTitle(buf, x, y+1, x+text)
-	ui.LeadNote(buf, x, y+2, x+text)
+	tokens.OffsetLine(buf, x, y+1, x+text, ui.LeadTitle)
+	tokens.OffsetLine(buf, x, y+2, x+text, ui.LeadNote)
 	if !c.expanded() {
 		for i, line := range c.phoneDescription(r.W) {
 			buf.WriteString(x, y+3+i, line, muted, cell.NoColor, 0)
-			ui.LeadNote(buf, x, y+3+i, x+r.W)
+			tokens.OffsetLine(buf, x, y+3+i, x+r.W, ui.LeadNote)
 		}
 		return
 	}
@@ -83,6 +83,6 @@ func (c *card) paintPhone(buf *surface.CellBuffer, x, y int, r ui.Rect) {
 			end = buf.WriteString(x, y+3+i, row.label, muted, cell.NoColor, 0)
 		}
 		buf.WriteString(end, y+3+i, row.text, tokens.Color(row.tone), cell.NoColor, 0)
-		ui.LeadNote(buf, x, y+3+i, x+r.W)
+		tokens.OffsetLine(buf, x, y+3+i, x+r.W, ui.LeadNote)
 	}
 }

@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"errors"
 
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
@@ -23,15 +24,18 @@ func (g gitService) AnnotateFileWithOptions(ctx context.Context, absPath, conten
 	return g.client().AnnotateFileWithOptions(ctx, absPath, content, options)
 }
 
-func (g gitService) PreviewWorktree(ctx context.Context, branch, path string) (gitrepo.WorktreeIncludePreview, error) {
+func (g gitService) PreviewWorktree(ctx context.Context, branch, path string, setup []string) (gitrepo.WorktreeIncludePreview, error) {
 	var out coreprotocol.GitPreviewWorktreeResult
-	err := g.w.callCancellable(ctx, coreprotocol.GitPreviewWorktree, &coreprotocol.GitPreviewWorktreeRequest{RepositoryRoot: g.root, Path: path, Branch: branch}, &out)
+	err := g.w.callCancellable(ctx, coreprotocol.GitPreviewWorktree, &coreprotocol.GitPreviewWorktreeRequest{RepositoryRoot: g.root, Path: path, Branch: branch, Setup: setup}, &out)
 	return out.Preview, err
 }
 
-func (g gitService) CreateWorktreeReviewed(ctx context.Context, branch, path, token string) (gitrepo.Worktree, error) {
+func (g gitService) CreateWorktreeReviewed(ctx context.Context, branch, path, token string, setup []string) (gitrepo.Worktree, error) {
 	var out coreprotocol.GitCreateWorktreeResult
-	err := g.w.call(ctx, coreprotocol.GitCreateWorktree, &coreprotocol.GitCreateWorktreeRequest{RepositoryRoot: g.root, Path: path, Branch: branch, Token: token}, &out)
+	err := g.callRemoteTransfer(ctx, coreprotocol.GitCreateWorktree, &coreprotocol.GitCreateWorktreeRequest{RepositoryRoot: g.root, Path: path, Branch: branch, Token: token, Setup: setup}, &out)
+	if err == nil && out.SetupProblem != "" {
+		return out.Worktree, errors.New(out.SetupProblem)
+	}
 	return out.Worktree, err
 }
 

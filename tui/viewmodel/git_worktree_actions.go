@@ -14,6 +14,8 @@ import (
 	"crude/tui/ui"
 )
 
+type worktreeSetupError struct{ error }
+
 const gitPatchConfirmOverlay ui.OverlayID = "git-apply-patch"
 
 type gitWorktreeActionKind uint8
@@ -265,6 +267,9 @@ func (m *App) newGitWorktree(target gitRefTarget) {
 	folder := ui.TextFieldState("folder", "New folder", "", "")
 	folder.Placeholder = "folder or ../folder"
 	model.AddField(folder)
+	setup := ui.TextFieldState("setup", "Setup command", "", "")
+	setup.Placeholder = "Optional"
+	model.AddField(setup)
 	model.AddField(ui.ReadOnlyFieldState("from", "From", gitRefCommitDetail(m.git.panel.Snapshot().Head), ""))
 	m.openGitForm(gitFormSpec{title: "Create worktree", submit: "Review", model: model, run: func(form *ui.FormModel) error {
 		name := strings.TrimSpace(form.Field("branch").Value.String())
@@ -275,38 +280,58 @@ func (m *App) newGitWorktree(target gitRefTarget) {
 		if !m.gitRefTargetCurrent(target) {
 			return gitrepo.ErrReviewStale
 		}
-		m.runDetachedAsyncCmd(m.reviewNewWorktree(target, name, path))
+		input := strings.TrimSpace(form.Field("setup").Value.String())
+		var args []string
+		if input != "" {
+			if !m.ws.AnalysisSettings().Trusted() {
+				return errors.New("trust the workspace before running a setup command")
+			}
+			var err error
+			args, err = gitCommitTestArgs(input)
+			if err != nil {
+				return err
+			}
+		}
+		m.runDetachedAsyncCmd(m.reviewNewWorktree(target, name, path, input, args))
 		return nil
 	}})
 }
 
-func (m *App) reviewNewWorktree(target gitRefTarget, branch, path string) tea.Cmd {
+func (m *App) reviewNewWorktree(target gitRefTarget, branch, path, input string, args []string) tea.Cmd {
 	return m.readGit("Could not prepare the worktree", target, func(ctx context.Context, refs shellport.GitRefActions) (func() tea.Cmd, error) {
 		port, err := gitPort[shellport.GitWorktreeCreation](refs)
 		if err != nil {
 			return nil, err
 		}
-		p, err := port.PreviewWorktree(ctx, branch, path)
+		p, err := port.PreviewWorktree(ctx, branch, path, args)
 		if err != nil {
 			return nil, err
 		}
 		return func() tea.Cmd {
 			q := gitQuestion{title: "New worktree", question: "Create the branch " + branch + " in " + path + "?", current: func() bool { return m.gitRefTargetCurrent(target) }, facts: []string{"From " + gitRefCommitDetail(p.Head)}}
+			if len(args) > 0 {
+				q.facts = append(q.facts, "Run in the new worktree: "+input)
+				q.note = "The program runs with your permissions in the new folder. It can run for up to 10 minutes."
+				q.danger = true
+			}
 			create := func() tea.Cmd {
-				if err := m.runGitRefMutation(target, "Created worktree "+path, func(ctx context.Context, _ shellport.GitRefActions) error {
-					_, err := port.CreateWorktreeReviewed(ctx, branch, path, p.Token)
-					return err
-				}); err != nil {
-					m.gitRefused("Could not create the worktree", err)
-				}
-				return nil
+				return m.runGitRemote("Create worktree", "Created worktree "+path, func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
+					row, err := port.CreateWorktreeReviewed(ctx, branch, path, p.Token, args)
+					if row.Path != "" && err != nil {
+						return gitrepo.SyncResult{}, &worktreeSetupError{err}
+					}
+					return gitrepo.SyncResult{}, err
+				})
 			}
 			q.answers = []gitAnswer{{label: "Create worktree", run: create}}
 			if p.Count == 0 {
 				m.askGit(q)
 				return nil
 			}
-			q.note = "Crude copies " + gitCountNoun(p.Count, "ignored file") + " from .worktreeinclude. These files can contain secrets."
+			if q.note != "" {
+				q.note += " "
+			}
+			q.note += "Crude copies " + gitCountNoun(p.Count, "ignored file") + " from .worktreeinclude. These files can contain secrets."
 			items := []ui.ContextMenuItem{{Label: "Create and copy " + gitCountNoun(p.Count, "file") + "…", Action: func() { m.askGit(q) }}}
 			for _, f := range p.Files {
 				items = append(items, ui.ContextMenuItem{Label: gitRefStashSubject(f.Path), FilePath: f.Path, Disabled: true})

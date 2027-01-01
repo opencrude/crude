@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 func treeActionsApp(t *testing.T) (*App, string) {
 	t.Helper()
 	app, _ := newRealShellApp(t)
+	recordingClipboard(t, app) // This fixture never changes the developer’s desktop clipboard.
 	root := app.ws.RootPath()
 	for path, data := range map[string]string{
 		"manual/guide.txt": "guide",
@@ -493,5 +495,103 @@ func TestValidMoveTargetKeepsFoldersOutOfThemselves(t *testing.T) {
 		if got := shelltree.ValidMoveTarget(c.source, c.dir); got != c.want {
 			t.Fatalf("ValidMoveTarget(%s, %s) = %v", c.source, c.dir, got)
 		}
+	}
+}
+
+func TestTreeFileClipboardUsesDesktopAndKeepsDestination(t *testing.T) {
+	app, root := treeActionsApp(t)
+	var paths []string
+	var seq uint32
+	t.Cleanup(installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{
+		writeFiles: func(names []string) (uint32, error) { paths = slices.Clone(names); seq++; return seq, nil },
+		readFiles:  func() ([]string, uint32, error) { return slices.Clone(paths), seq, nil },
+	}))
+	treeSelect(t, app, "notes.txt")
+	treeKey(t, app, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	if !slices.Equal(paths, []string{filepath.Join(root, "notes.txt")}) {
+		t.Fatalf("desktop got %v", paths)
+	}
+	treeSelect(t, app, "target")
+	treeKey(t, app, tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
+	requireFile(t, filepath.Join(root, "target", "notes.txt"), "notes")
+}
+
+func TestConnectedFileClipboardPasteIntoTree(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "target"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://127.0.0.1:9"), root)
+	app := shell.app
+	app.Update(tea.WindowSizeMsg{Width: 120, Height: 34})
+	runAppCommand(t, app, app.beginClientFileTreeLoad())
+	app.setActivity(activityFiles, true)
+	_ = frameText(app)
+	external := filepath.Join(t.TempDir(), "Résumé 1.txt")
+	if err := os.WriteFile(external, []byte("external"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{external}
+	t.Cleanup(installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{
+		writeFiles: func([]string) (uint32, error) { t.Error("unexpected write"); return 0, nil },
+		readFiles:  func() ([]string, uint32, error) { return slices.Clone(paths), 18, nil },
+	}))
+	treeSelect(t, app, "target")
+	app.setFocusTree()
+	_, cmd := app.Update(tea.PasteMsg{})
+	runAppCommand(t, app, cmd)
+	d := app.viewer.drop
+	if d == nil || d.directory != filepath.Join(root, "target") || !slices.Equal(d.paths, paths) {
+		t.Fatalf("missing desktop review: %v, focus=%v, target=%s: %s", d, app.rootHost.Focused(), root, frameText(app))
+	}
+	dest := filepath.Join(d.directory, filepath.Base(external))
+	requireMissing(t, dest)
+	action := dropCopy
+	if d.remote {
+		action = dropUpload
+	}
+	chooseDropAction(t, app, action)
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.viewer.drop == nil })
+	requireFile(t, dest, "external")
+	requireFile(t, external, "external")
+	requireMissing(t, filepath.Join(root, "target", "notes copy.txt"))
+}
+
+func TestTreeFileClipboardRejectsLateAndSSHReads(t *testing.T) {
+	app, root := treeActionsApp(t)
+	reads := 0
+	t.Cleanup(installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{
+		writeFiles: func([]string) (uint32, error) { t.Error("unexpected write"); return 0, nil },
+		readFiles:  func() ([]string, uint32, error) { reads++; return []string{filepath.Join(root, "notes.txt")}, 1, nil },
+	}))
+	app.viewer.ssh = true
+	if app.pasteTreeEntry(root) != nil {
+		t.Fatal("SSH accessed the server clipboard")
+	}
+	app.viewer.ssh = false
+	cmd := app.pasteTreeEntry(root)
+	if cmd == nil {
+		t.Fatal("desktop paste disabled")
+	}
+	app.workspaces.switchGen.Add(1)
+	runAppCommand(t, app, cmd)
+	if reads != 1 || app.viewer.drop != nil {
+		t.Fatal("stale clipboard result reached another workspace")
+	}
+}
+
+func TestDesktopCopyOfSameFileCannotReuseCut(t *testing.T) {
+	app, root := treeActionsApp(t)
+	source := filepath.Join(root, "notes.txt")
+	app.tree.clip = &treeClipboard{owner: app.ws, path: source, cut: true, sequence: 7}
+	t.Cleanup(installAsyncClipboardBackendForTest(app, clipboardAsyncBackend{
+		writeFiles: func([]string) (uint32, error) { t.Error("unexpected write"); return 0, nil },
+		readFiles:  func() ([]string, uint32, error) { return []string{source}, 8, nil },
+	}))
+	runAppCommand(t, app, app.pasteTreeEntry(filepath.Join(root, "target")))
+	requireFile(t, source, "notes")
+	requireMissing(t, filepath.Join(root, "target", "notes.txt"))
+	if app.tree.clip != nil {
+		t.Fatal("a new desktop selection kept the old cut")
 	}
 }

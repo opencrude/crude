@@ -88,7 +88,9 @@ type DocumentSaveUntitledRequest struct {
 	Encoding   textencoding.Encoding `json:"encoding"`
 }
 type ProjectFormatRequest struct {
-	RequestID string `json:"request_id,omitempty"`
+	Selected  bool     `json:"selected,omitempty"`
+	Paths     []string `json:"paths,omitempty"`
+	RequestID string   `json:"request_id,omitempty"`
 }
 type TerminalIDRequest struct {
 	ID string `json:"id"`

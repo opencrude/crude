@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/diffview"
+	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
 )
@@ -141,5 +142,82 @@ func TestResolverFollowsResolvedFiles(t *testing.T) {
 	r.act(actionComplete)
 	if len(*decisions) != 1 || (*decisions)[0].Kind != DecideComplete {
 		t.Fatalf("decisions = %+v", *decisions)
+	}
+}
+
+func TestSuggestionsPreserveManualDecisions(t *testing.T) {
+	r, host, decisions := newTestResolver(t)
+	key(host, "1")
+	choices := []gitrepo.ConflictChoice{gitrepo.ChooseIncoming, gitrepo.ChooseBoth}
+	if r.Suggest("b.go", "f1", choices) || r.Suggest("a.go", "older", choices) || r.Suggest("a.go", "f1", choices[:1]) {
+		t.Fatal("accepted an unrelated suggestion")
+	}
+	if !r.Suggest("a.go", "f1", choices) {
+		t.Fatal("undecided region did not receive a suggestion")
+	}
+	if got := r.Choices(); got[0] != gitrepo.ChooseCurrent || got[1] != gitrepo.ChooseBoth || len(*decisions) != 0 {
+		t.Fatalf("suggestion overwrote an answer or wrote the file: %v", got)
+	}
+	key(host, "ctrl+s")
+	if len(*decisions) != 1 || (*decisions)[0].Kind != DecideSave {
+		t.Fatal("explicit review did not save")
+	}
+}
+
+func TestResultBetweenSourcesReflectsUnwrittenChoices(t *testing.T) {
+	r, host, decisions := newTestResolver(t)
+	paint := func() string {
+		host.Layout()
+		b := surface.NewCellBuffer(140, 30)
+		host.Paint(b)
+		var text strings.Builder
+		for y := range 30 {
+			for x := range 140 {
+				ch := b.Get(x, y).Char
+				if ch == 0 {
+					ch = ' '
+				}
+				text.WriteRune(ch)
+			}
+			text.WriteByte('\n')
+		}
+		return text.String()
+	}
+	preview := func() string {
+		text := paint()
+		lines := strings.Split(text, "\n")
+		for i, row := range lines {
+			a, b, c := strings.Index(row, "Current ·"), strings.Index(row, "Result"), strings.Index(row, "Incoming ·")
+			if a >= 0 && b > a && c > b {
+				// Find the same columns by cell, not by UTF-8 byte offset.
+				left, right := len([]rune(row[:b]))-1, len([]rune(row[:c]))-1
+				var out strings.Builder
+				for _, line := range lines[i+1 : len(lines)-3] {
+					out.WriteString(string([]rune(line)[left:right]))
+					out.WriteByte('\n')
+				}
+				return out.String()
+			}
+		}
+		t.Fatalf("missing three aligned versions:\n%s", text)
+		return ""
+	}
+	if got := preview(); !strings.Contains(got, "Choose a side") || strings.Contains(got, "mine") {
+		t.Fatal(got)
+	}
+	key(host, "1")
+	if got := preview(); !strings.Contains(got, "mine") || strings.Contains(got, "theirs") {
+		t.Fatal(got)
+	}
+	key(host, "3")
+	if got := preview(); !strings.Contains(got, "mine") || strings.Index(got, "theirs") < strings.Index(got, "mine") {
+		t.Fatal(got)
+	}
+	key(host, "2")
+	if got := preview(); strings.Contains(got, "mine") || !strings.Contains(got, "theirs") {
+		t.Fatal(got)
+	}
+	if len(*decisions) != 0 || r.Choices()[1] != gitrepo.ChooseNone {
+		t.Fatal("preview changed another conflict or submitted the file")
 	}
 }

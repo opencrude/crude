@@ -26,9 +26,13 @@ func drawerProjection(touch bool) Projection {
 
 func paintDrawer(t *testing.T, p Projection, w, h int) (*Screen, *ui.Host, []string) {
 	t.Helper()
-	screen := New(theme.DefaultDark())
+	th := theme.DefaultDark()
+	if p.Touch {
+		th.Shapes = theme.ShapeCells
+	}
+	screen := New(th)
 	screen.SetProjection(p)
-	host := ui.NewHost(theme.DefaultDark(), screen)
+	host := ui.NewHost(th, screen)
 	host.Resize(w, h)
 	return screen, host, repaint(host, w, h)
 }

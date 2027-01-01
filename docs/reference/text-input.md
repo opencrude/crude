@@ -267,6 +267,23 @@ selectors.
   replacement field at the same position. **Masked controls (`TextSecret`)**
   accept paste but refuse Copy and Cut.
 
+### Files and the desktop clipboard
+
+Files uses the same ordered shell worker as text. **Copy** offers the selected
+local paths, not a string with their names. Windows uses a Unicode `CF_HDROP`
+list. On Wayland and X11 the file list is `text/uri-list` with `wl-clipboard`
+or `xclip`. Without a supported desktop clipboard an internal copy still works.
+**Copy path** and **Copy relative path** remain text commands.
+
+**Paste** reads file references only, on request. The folder is the one
+addressed at the time of the request. An external selection opens the same
+copy or upload review as a desktop drop. A Windows Terminal empty paste
+on a file row uses this route; a search field still owns its text.
+An outside program cannot ask Crude to delete sources. A cut moves only
+inside its original workspace. On Windows the paths and the clipboard
+sequence must still match. SSH and browser shells never read the host's
+clipboard, and a remote repository's paths never go to the local desktop.
+
 ## Desktop file drops
 
 Drop on a **pane** to open a file, on **Files** to copy into the folder

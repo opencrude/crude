@@ -344,6 +344,30 @@ func (a *actor) prepareOwner(request coreprotocol.Request) (func(context.Context
 			return func(context.Context) coreprotocol.Response { return rpccall.FaultOf(request, "unavailable", err) }, true
 		}
 		return done(coreprotocol.CommitModelResult{Model: writer.Model})
+	case coreprotocol.GitExplain:
+		var in coreprotocol.GitExplainRequest
+		if err := rpccall.DecodeRequest(request, &in); err != nil {
+			return bad(err)
+		}
+		writer, err := ws.PrepareCommitMessageWriter()
+		git := ws.Git
+		return func(ctx context.Context) coreprotocol.Response {
+			if err != nil {
+				return rpccall.FaultOf(request, "unavailable", err)
+			}
+			if in.RepositoryRoot == "" {
+				return rpccall.FaultOf(request, "git_failed", gitrepo.ErrReviewStale)
+			}
+			service, err := gitservice.ResolveRepository(ctx, git, in.RepositoryRoot, true)
+			if err != nil {
+				return rpccall.FaultOf(request, "git_failed", err)
+			}
+			answer, err := writer.ForRepository(service).ReviewGit(ctx, in.Selection)
+			if err != nil {
+				return rpccall.FaultOf(request, "generation_failed", err)
+			}
+			return rpccall.Respond(request, coreprotocol.GitExplainResult{Answer: answer})
+		}, true
 	case coreprotocol.GitCommitMessage:
 		var in coreprotocol.CommitMessageRequest
 		if err := rpccall.DecodeRequest(request, &in); err != nil {
@@ -432,7 +456,7 @@ func ownerOperation(method string) bool {
 	case coreprotocol.WorkspaceOpenFolder, coreprotocol.AgentRecover, coreprotocol.AgentRecoverCancel, coreprotocol.AgentStopCommand, coreprotocol.AgentCompact, coreprotocol.AgentReview, coreprotocol.ChildConnection, coreprotocol.ShellAccess, coreprotocol.AgentPlanMode, coreprotocol.AgentGoal, coreprotocol.AgentLoop,
 		coreprotocol.AgentPlanReviewOpen, coreprotocol.AgentPlanComment, coreprotocol.AgentPlanSettle,
 		coreprotocol.HistoryUndoScopes, coreprotocol.CommandViewOpen, coreprotocol.AgentPlanEvidence, coreprotocol.AgentCommands,
-		coreprotocol.GitStagePaths, coreprotocol.GitUnstagePaths, coreprotocol.GitCommitModel, coreprotocol.GitCommitMessage, coreprotocol.VoiceAnswer, coreprotocol.VoiceModels:
+		coreprotocol.GitStagePaths, coreprotocol.GitUnstagePaths, coreprotocol.GitCommitModel, coreprotocol.GitExplain, coreprotocol.GitCommitMessage, coreprotocol.VoiceAnswer, coreprotocol.VoiceModels:
 		return true
 	}
 	return false

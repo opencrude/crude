@@ -300,8 +300,8 @@ func (a *answerList) paintPhoneRow(buf *surface.CellBuffer, x, y, width int, row
 	switch {
 	case row.labelRows >= len(row.lines):
 	case line < row.labelRows:
-		ui.LeadTitle(buf, x+row.indent, y, x+width)
+		tokens.OffsetLine(buf, x+row.indent, y, x+width, ui.LeadTitle)
 	default:
-		ui.LeadNote(buf, x+row.indent, y, x+width)
+		tokens.OffsetLine(buf, x+row.indent, y, x+width, ui.LeadNote)
 	}
 }

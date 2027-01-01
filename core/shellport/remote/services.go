@@ -280,6 +280,13 @@ func (c commitWriter) Write(ctx context.Context, stage []string, emit func(strin
 	return out.Message, err
 }
 
+// ReviewGit asks the attached core to explain a read-only selection.
+func (w *Workspace) ReviewGit(ctx context.Context, root string, in workspace.GitHelpRequest) (workspace.GitHelpResult, error) {
+	var out coreprotocol.GitExplainResult
+	err := w.callCancellable(ctx, coreprotocol.GitExplain, &coreprotocol.GitExplainRequest{RepositoryRoot: root, Selection: in}, &out)
+	return out.Answer, err
+}
+
 // ---- Local History --------------------------------------------------------
 
 type historyStore struct{ w *Workspace }

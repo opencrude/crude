@@ -341,6 +341,8 @@ type Git struct {
 	// MessageRules is what the person wants of each one.
 	CommitMessages string `json:"commit_messages,omitempty"`
 	MessageRules   string `json:"message_rules,omitempty"`
+	// FormatBeforeCommit formats selected saved files before a single or grouped commit.
+	FormatBeforeCommit *bool `json:"format_before_commit,omitempty"`
 	// SignOff adds a Signed-off-by line to each commit.
 	SignOff *bool `json:"sign_off,omitempty"`
 }

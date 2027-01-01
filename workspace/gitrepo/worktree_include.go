@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -33,6 +34,7 @@ type WorktreeIncludeFile struct {
 // WorktreeIncludePreview binds the source, destination and exact ignored bytes.
 type WorktreeIncludePreview struct {
 	RepositoryRoot, Head, Branch, Path, Token string
+	Setup                                     []string
 	Limits                                    WorktreeIncludeLimits
 	Files                                     []WorktreeIncludeFile
 	Count                                     int
@@ -57,15 +59,15 @@ type includedFile struct {
 // PreviewWorktreeInclude asks Git to match both the real ignore rules and the
 // independent .worktreeinclude patterns. Tracked and ordinary untracked files
 // cannot enter the copy, even if a broad pattern names them.
-func (s *Service) PreviewWorktreeInclude(ctx context.Context, branch, path string, limits WorktreeIncludeLimits) (WorktreeIncludePreview, error) {
+func (s *Service) PreviewWorktreeInclude(ctx context.Context, branch, path string, limits WorktreeIncludeLimits, setup []string) (WorktreeIncludePreview, error) {
 	if err := s.lock(ctx); err != nil {
 		return WorktreeIncludePreview{}, err
 	}
 	defer s.unlock()
-	v, _, err := s.includePlan(ctx, branch, path, limits)
+	v, _, err := s.includePlan(ctx, branch, path, limits, setup)
 	return v, err
 }
-func (s *Service) includePlan(ctx context.Context, branch, path string, limits WorktreeIncludeLimits) (WorktreeIncludePreview, []includedFile, error) {
+func (s *Service) includePlan(ctx context.Context, branch, path string, limits WorktreeIncludeLimits, setup []string) (WorktreeIncludePreview, []includedFile, error) {
 	var v WorktreeIncludePreview
 	if limits.Files == 0 {
 		limits.Files = 1024
@@ -80,7 +82,7 @@ func (s *Service) includePlan(ctx context.Context, branch, path string, limits W
 	if err != nil {
 		return v, nil, errors.Join(ErrIncludePath, err)
 	}
-	v = WorktreeIncludePreview{RepositoryRoot: root, Head: head, Branch: branch, Path: path, Limits: limits}
+	v = WorktreeIncludePreview{RepositoryRoot: root, Head: head, Branch: branch, Path: path, Limits: limits, Setup: slices.Clone(setup)}
 	parentID, err := fileio.DirectoryIdentity(filepath.Dir(path))
 	if err != nil {
 		return v, nil, err
@@ -268,7 +270,7 @@ func (s *Service) CreateWorktreeWithIncludes(ctx context.Context, review Worktre
 		return none, err
 	}
 	defer s.unlock()
-	fresh, files, err := s.includePlan(ctx, review.Branch, review.Path, review.Limits)
+	fresh, files, err := s.includePlan(ctx, review.Branch, review.Path, review.Limits, review.Setup)
 	if err != nil {
 		return none, err
 	}

@@ -56,11 +56,11 @@ func (source SourceLines) Text(number, from, to int) string {
 
 // PickText implements ui.TextPicker.
 func (p *pane) PickText(x, y int) bool {
-	if row := p.owner.scroll.Offset() + y - 1; x < p.gutter() || y < 1 || y >= p.Bounds().H-1 || row >= len(p.owner.rows()) {
+	if row := p.owner.scroll.Offset() + y - 1; x < p.gutter() || y < 1 || y >= p.Bounds().H-1 || row >= p.owner.rowCount() {
 		return false
 	}
 	start, end := p.pickUnit(x, y, true)
-	source, number := p.sourceLines(p.owner.rows()[start.row])
+	source, number := p.sourceLines(p.rowAt(start.row))
 	if strings.TrimSpace(source.Text(number, start.column, end.column)) == "" {
 		return false
 	}
@@ -84,7 +84,7 @@ func pointBefore(a, b point) bool { return a.row < b.row || a.row == b.row && a.
 
 func (p *pane) pickUnit(x, y int, words bool) (start, end point) {
 	at := p.pointer(ui.EventContext{LocalX: max(p.gutter(), min(x, p.gutter()+p.textWidth()-1)), LocalY: y})
-	source, number := p.sourceLines(p.owner.rows()[at.row])
+	source, number := p.sourceLines(p.rowAt(at.row))
 	from, to := source.UnitAt(number, at.column, words)
 	return point{at.row, from}, point{at.row, to}
 }

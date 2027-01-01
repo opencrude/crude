@@ -5,6 +5,7 @@ import (
 	"crude/types/setting"
 	"crude/types/statuscenter"
 	"crude/types/voicelink"
+	"crude/workspace"
 	"crude/workspace/commandrun"
 	"crude/workspace/localhistory"
 )
@@ -42,6 +43,7 @@ const (
 	HistoryUndoScopes     = "history.undo_scopes"
 	GitStagePaths         = "git.stage_paths"
 	GitUnstagePaths       = "git.unstage_paths"
+	GitExplain            = "git.explain"
 	GitCommitMessage      = "git.commit_message"
 	VoiceAnswer           = "voice.answer"
 	VoiceModels           = "voice.models"
@@ -203,6 +205,15 @@ type GitPathsRequest struct {
 	RepositoryRoot string   `json:"repository,omitempty"`
 	Paths          []string `json:"paths"`
 }
+
+// GitExplainRequest asks about one reviewed commit, range or conflict.
+type GitExplainRequest struct {
+	RepositoryRoot string
+	Selection      workspace.GitHelpRequest
+}
+
+// GitExplainResult contains no executable operation.
+type GitExplainResult struct{ Answer workspace.GitHelpResult }
 
 type CommitMessageRequest struct {
 	RepositoryRoot string `json:"repository,omitempty"`

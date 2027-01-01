@@ -37,7 +37,6 @@ const (
 	outputLabel    = "Output"
 	terminateLabel = "Stop"
 	// Bracketed button widths: "[ " + label + " ]".
-	outputButtonW    = 10
 	terminateButtonW = 8
 )
 
@@ -317,7 +316,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 		}
 		compact := r.W < 5
 		if compact && kind == controlOutput {
-			label = ui.ActionIcon{Nerd: "\U000f018d", Text: ">_"}.ForFont(s.tokens.NerdFont())
+			label = ui.TerminalIcon.ForFont(s.tokens.NerdFont())
 		}
 		if compact && kind == controlTerminate {
 			label = stopIcon.ForFont(s.tokens.NerdFont())
@@ -530,8 +529,9 @@ func (s *Screen) columnWidths(total int, jobs []Job) columnLayout {
 		statusNat = max(statusNat, taskLead+1+barWidth)
 	}
 	compact := total < 40 || total < 72 && s.tokens.NerdFont()
+	outputButtonW := ui.RowActionWidth(s.tokens, ui.TerminalIcon, outputLabel)
 	if stop {
-		w := terminateButtonW
+		w := ui.RowActionWidth(s.tokens, ui.StopIcon, terminateLabel)
 		if total < 72 {
 			w = rendering.VisibleWidth(s.tokens.Glyphs().Close) + 4
 		}
@@ -1085,7 +1085,9 @@ func newRowControl(id ui.ComponentID, kind int) *rowControl {
 	control.button = ui.NewButton(id, "", string(id))
 	control.button.SetRegularWeight(true)
 	control.button.SetVariant(ui.VariantSecondary)
+	control.button.SetRowAction(ui.TerminalIcon)
 	if kind == controlTerminate {
+		control.button.SetRowAction(ui.StopIcon)
 		control.button.SetVariant(ui.VariantDanger)
 	}
 	control.Component = control.button

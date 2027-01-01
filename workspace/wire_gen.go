@@ -6,6 +6,7 @@ import (
 	"crude/agent/memory"
 	"crude/types/conversation"
 	"crude/workspace/commandrun"
+	"crude/workspace/gitrepo"
 
 	"github.com/tinylib/msgp/msgp"
 )
@@ -613,6 +614,146 @@ func (z *FormatProjectResult) Msgsize() (s int) {
 		s += msgp.StringPrefixSize + len(z.Files[za0001])
 	}
 	s += msgp.StringPrefixSize + len(z.SafetySnapshotID)
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z *GitHelpRequest) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 4
+	o = append(o, 0x94)
+	o = msgp.AppendString(o, z.Commit)
+	o = msgp.AppendString(o, z.Base)
+	o = msgp.AppendString(o, z.Conflict)
+	o = msgp.AppendString(o, z.Fingerprint)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *GitHelpRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 4 {
+		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
+		return
+	}
+	z.Commit, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Commit")
+		return
+	}
+	z.Base, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Base")
+		return
+	}
+	z.Conflict, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Conflict")
+		return
+	}
+	z.Fingerprint, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Fingerprint")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *GitHelpRequest) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.Commit) + msgp.StringPrefixSize + len(z.Base) + msgp.StringPrefixSize + len(z.Conflict) + msgp.StringPrefixSize + len(z.Fingerprint)
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z *GitHelpResult) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 2
+	o = append(o, 0x92)
+	o = msgp.AppendString(o, z.Text)
+	if z.Choices == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Choices)))
+		for za0001 := range z.Choices {
+			o, err = z.Choices[za0001].MarshalMsg(o)
+			if err != nil {
+				err = msgp.WrapError(err, "Choices", za0001)
+				return
+			}
+		}
+	}
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *GitHelpResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+		return
+	}
+	z.Text, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Text")
+		return
+	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Choices = nil
+	} else {
+		var zb0002 uint32
+		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Choices")
+			return
+		}
+		if uint64(zb0002)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Choices != nil && cap(z.Choices) >= int(zb0002) {
+			z.Choices = (z.Choices)[:zb0002]
+		} else {
+			z.Choices = make([]gitrepo.ConflictChoice, zb0002)
+		}
+		for za0001 := range z.Choices {
+			bts, err = z.Choices[za0001].UnmarshalMsg(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Choices", za0001)
+				return
+			}
+		}
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *GitHelpResult) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.Text) + msgp.ArrayHeaderSize
+	for za0001 := range z.Choices {
+		s += z.Choices[za0001].Msgsize()
+	}
 	return
 }
 

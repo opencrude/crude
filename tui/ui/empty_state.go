@@ -84,12 +84,12 @@ func (e EmptyState) Paint(buf *surface.CellBuffer, ox, oy int, r Rect, tokens *T
 		return
 	}
 	hint := e.hint(r.W, large)
-	center := func(row int, text string, role SemanticColor, attr cell.Attrs, lead func(*surface.CellBuffer, int, int, int)) {
+	center := func(row int, text string, role SemanticColor, attr cell.Attrs, offset LineOffset) {
 		text = rendering.TruncateVisual(text, r.W, "…")
 		x := ox + r.X + (r.W-rendering.VisibleWidth(text))/2
 		end := buf.WriteString(x, oy+r.Y+row, text, tokens.Color(role), bg, attr)
 		if large && len(hint) > 0 {
-			lead(buf, x, oy+r.Y+row, end)
+			tokens.OffsetLine(buf, x, oy+r.Y+row, end, offset)
 		}
 	}
 	rows := e.Rows(r.W, large)

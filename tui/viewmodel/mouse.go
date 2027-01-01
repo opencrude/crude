@@ -833,6 +833,11 @@ func (m *App) textClipboardMenu(title string, hit textClipboardHit) *ui.ContextM
 	}
 	st := &ui.ContextMenuState{Title: title}
 	st.Sections = append(st.Sections, m.textClipboardMenuSection(hit))
+	// With no selection the first item cuts the whole field. Keep Copy as
+	// the safe keyboard default without changing the conventional order.
+	if selected, _ := hit.target.TextSelection(); selected == "" && hit.target.TextEditable() && !hit.target.TextSecret() && hit.target.TextValue() != "" {
+		st.Cursor = 1
+	}
 	return st
 }
 

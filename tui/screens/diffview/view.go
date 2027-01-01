@@ -23,10 +23,13 @@ const (
 type point struct{ row, column int }
 type Screen struct {
 	ui.Base
+	gaps                   []resultGap
 	tokens                 *ui.TokenSet
 	prepared               Prepared
 	preferred, presented   Presentation
 	divider                *ui.SplitDivider
+	resultDivider          *ui.SplitDivider
+	result                 *pane
 	scroll                 *ui.ScrollModel
 	scrollbar              *ui.ScrollbarControl
 	before, after, unified *pane
@@ -70,13 +73,16 @@ func (s *Screen) SetPrepared(p Prepared) {
 	s.scroll.ScrollTo(0)
 	s.hunkIndex = -1
 	s.matchIndex = -1
-	for _, pane := range []*pane{s.before, s.after, s.unified} {
+	for _, pane := range []*pane{s.before, s.after, s.unified, s.result} {
+		if pane == nil {
+			continue
+		}
 		pane.CancelPointerCapture()
 		pane.selected = false
 		pane.horizontal.ScrollTo(0)
 	}
-	s.syncScroll()
 	s.resetChoices()
+	s.syncScroll()
 	s.syncBar()
 	if s.resolve.enabled && s.hunkIndex >= 0 {
 		// A resolution starts at its first change.
@@ -117,9 +123,15 @@ func (s *Screen) SetTokens(t *ui.TokenSet) {
 	}
 	s.tokens = t
 	s.divider.SetTokens(t)
+	if s.resultDivider != nil {
+		s.resultDivider.SetTokens(t)
+	}
 	s.scrollbar.SetTokens(t)
 	s.resolve.bar.SetTokens(t)
-	for _, p := range []*pane{s.before, s.after, s.unified} {
+	for _, p := range []*pane{s.before, s.after, s.unified, s.result} {
+		if p == nil {
+			continue
+		}
 		p.bar.SetTokens(t)
 	}
 }
@@ -146,11 +158,14 @@ func (s *Screen) rows() []Row {
 	}
 	return s.prepared.unified
 }
-func (s *Screen) syncScroll() { s.scroll.SetContent(len(s.rows())) }
+func (s *Screen) syncScroll() { s.scroll.SetContent(s.rowCount()) }
 func (s *Screen) Children() []ui.Component {
 	children := []ui.Component{s.unified, s.scrollbar}
 	if s.presented == SideBySide {
 		children = []ui.Component{s.before, s.after, s.divider, s.scrollbar}
+		if s.showResult() {
+			children = []ui.Component{s.before, s.resultDivider, s.result, s.divider, s.after, s.scrollbar}
+		}
 	}
 	if s.resolve.enabled {
 		children = append(children, s.resolve.bar)
@@ -162,14 +177,15 @@ func (s *Screen) Children() []ui.Component {
 // above the panes.
 func (s *Screen) top() int {
 	if s.resolve.enabled {
-		return min(1, s.Bounds().H)
+		return min(s.resolve.bar.Bounds().H, s.Bounds().H)
 	}
 	return 0
 }
 func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	previous := s.presented
 	oldRows := s.rows()
-	oldOffset := s.scroll.Offset()
+	oldOffset, _ := s.sourceRow(s.scroll.Offset())
+	resultWasVisible := s.showResult()
 	anchor := Row{}
 	if oldOffset < len(oldRows) {
 		anchor = oldRows[oldOffset]
@@ -179,25 +195,37 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if s.preferred == SideBySide && r.W >= 60 {
 		s.presented = SideBySide
 	}
-	top := s.top()
 	s.resolve.bar.Layout(ctx, ui.Rect{})
-	if top > 0 {
+	if s.resolve.enabled && r.H > 0 && r.W > margin {
 		s.layoutBar(ctx, max(0, r.W-margin))
 	}
+	top := s.top()
 	r = ui.Rect{X: r.X, Y: r.Y + top, W: r.W, H: max(0, r.H-top)}
 	s.scroll.SetViewport(max(0, r.H-2))
 	s.syncScroll()
 	if previous != s.presented {
 		for index, row := range s.rows() {
 			if anchor.AfterLine > 0 && row.AfterLine == anchor.AfterLine || anchor.AfterLine == 0 && anchor.BeforeLine > 0 && row.BeforeLine == anchor.BeforeLine {
-				s.scroll.ScrollTo(index)
+				s.scroll.ScrollTo(s.displayRow(index))
 				break
 			}
 		}
 	}
+	if previous == s.presented && resultWasVisible != s.showResult() {
+		s.scroll.ScrollTo(s.displayRow(oldOffset))
+	}
 	w := max(0, r.W-1)
 	if s.presented == SideBySide {
-		before, after := s.divider.LayoutSplit(ctx, ui.Rect{Y: top, W: w, H: r.H})
+		area := ui.Rect{Y: top, W: w, H: r.H}
+		var before, after ui.Rect
+		if s.showResult() {
+			before, area = s.resultDivider.LayoutSplit(ctx, area)
+			var middle ui.Rect
+			middle, after = s.divider.LayoutSplit(ctx, area)
+			s.result.Layout(ctx, middle)
+		} else {
+			before, after = s.divider.LayoutSplit(ctx, area)
+		}
 		s.before.Layout(ctx, before)
 		s.after.Layout(ctx, after)
 	} else {
@@ -250,7 +278,7 @@ func (s *Screen) HandleAction(_ ui.EventContext, a ui.Action) ui.EventResult {
 		return ui.EventResult{Handled: true, Invalidate: ui.InvalidatePaint}
 	}
 	if a.ID == ui.ActionSplitResize {
-		if resize, ok := a.Payload.(ui.SplitResize); ok && resize.ID == s.divider.ID() {
+		if resize, ok := a.Payload.(ui.SplitResize); ok && (resize.ID == s.divider.ID() || s.resultDivider != nil && resize.ID == s.resultDivider.ID()) {
 			return ui.EventResult{Handled: true}
 		}
 	}
@@ -285,7 +313,7 @@ func (s *Screen) revealChange() {
 	if s.hunkIndex < 0 || s.hunkIndex >= len(rows) {
 		return
 	}
-	s.scroll.ScrollTo(max(0, rows[s.hunkIndex]-1))
+	s.scroll.ScrollTo(max(0, s.displayRow(rows[s.hunkIndex])-1))
 }
 
 // SetQuery finds text in the diff and shows its matches.
@@ -361,7 +389,7 @@ func (s *Screen) revealMatch() {
 	}
 	m := s.search.Matches[s.search.Active]
 	s.matchIndex = m.Row
-	s.scroll.EnsureVisible(m.Row)
+	s.scroll.EnsureVisible(s.displayRow(m.Row))
 	s.matchPane(m).horizontal.EnsureVisible(m.End - 1)
 	if m.End > s.matchPane(m).horizontal.Offset()+s.matchPane(m).horizontal.Viewport() || m.Start > s.matchPane(m).horizontal.Offset()+s.matchPane(m).horizontal.Viewport()/2 {
 		s.matchPane(m).horizontal.ScrollTo(max(0, m.Start-1))
@@ -409,13 +437,16 @@ func (p *pane) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if p.before {
 		width = p.owner.prepared.beforeWidth
 	}
-	if p.unified {
+	if p.unified || p.resultPane() {
 		width = max(width, p.owner.prepared.beforeWidth)
 	}
 	p.horizontal.SetContent(width)
 	p.bar.Layout(ctx, ui.Rect{X: min(r.W, p.gutter()), Y: max(0, r.H-1), W: max(0, r.W-p.gutter()), H: min(1, r.H)})
 }
 func (p *pane) gutter() int {
+	if p.resultPane() {
+		return min(2, p.Bounds().W)
+	}
 	n := max(len(p.owner.prepared.rows), 1)
 	width := len(fmt.Sprint(n)) + 2
 	if p.unified {
@@ -445,6 +476,9 @@ func (p *pane) boxWidth() int {
 // choiceBoxes shares clipped bounds between painting and input. A narrow
 // pane never exposes an invisible choice or lets its marker cross the divider.
 func (p *pane) choiceBoxes(y, change int) (boxes [2]ui.RowCheckbox, count int) {
+	if p.resultPane() {
+		return boxes, 0
+	}
 	count = 1
 	if p.unified {
 		count = 2
@@ -472,7 +506,7 @@ func (p *pane) choiceSide(box int) bool {
 }
 
 func (p *pane) source(r Row) (string, int, ui.SemanticColor) {
-	if p.unified {
+	if p.unified || p.resultPane() {
 		if r.AfterLine > 0 {
 			return r.After, r.AfterLine, r.Kind
 		}
@@ -496,7 +530,7 @@ func (p *pane) source(r Row) (string, int, ui.SemanticColor) {
 func (p *pane) textWidth() int { return max(0, p.Bounds().W-p.gutter()) }
 
 func (p *pane) sourceLines(r Row) (SourceLines, int) {
-	if p.before || p.unified && r.AfterLine == 0 {
+	if p.before || (p.unified || p.resultPane()) && r.AfterLine == 0 {
 		return p.owner.prepared.beforeSource, r.BeforeLine
 	}
 	return p.owner.prepared.afterSource, r.AfterLine
@@ -521,15 +555,20 @@ func (p *pane) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 	if p.unified {
 		label = s.prepared.Comparison.BeforeLabel + " → " + s.prepared.Comparison.AfterLabel
 	}
-	buf.WriteString(x+margin, y, rendering.TruncateVisual(label, max(0, r.W-margin), "…"), t.Color(ui.ColorMuted), bg, cell.AttrBold)
-	rows := s.rows()
+	ink := ui.ColorMuted
+	if p.resultPane() {
+		label, ink = "Result", ui.ColorAccent
+	}
+	buf.WriteString(x+margin, y, rendering.TruncateVisual(label, max(0, r.W-margin), "…"), t.Color(ink), bg, cell.AttrBold)
+	count := s.rowCount()
 	g := p.gutter()
 	for local := 0; local < max(0, r.H-2); local++ {
 		index := s.scroll.Offset() + local
-		if index >= len(rows) {
+		if index >= count {
 			break
 		}
-		row := rows[index]
+		row := p.rowAt(index)
+		sourceIndex, _ := s.sourceRow(index)
 		_, line, role := p.source(row)
 		rowBG := bg
 		if line != 0 && role == ui.ColorDiffAddition {
@@ -539,12 +578,15 @@ func (p *pane) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 		}
 		textAttr := cell.Attrs(0)
 		change, boxes := s.firstChangeRow(index)
-		if change >= 0 && !s.kept(change, p.before || p.unified && row.AfterLine == 0) {
+		if !p.resultPane() && change >= 0 && !s.kept(change, p.before || p.unified && row.AfterLine == 0) {
 			// A side the decision drops reads as removed text.
 			rowBG, role, textAttr = bg, ui.ColorMuted, cell.AttrStrikethrough
 		}
 		buf.FillRect(surface.Rect{X: x, Y: y + local + 1, W: r.W, H: 1}, cell.BlankCell(rowBG))
-		if s.resolve.enabled && boxes {
+		if p.resultPane() && boxes && s.resolve.choices[change] == ChoiceNone {
+			buf.WriteString(x+g, y+local+1, rendering.TruncateVisual("Choose a side", r.W-g, "…"), t.Color(ui.ColorWarning), rowBG, cell.AttrBold)
+		}
+		if s.resolve.enabled && boxes && !p.resultPane() {
 			role := ui.ColorMuted
 			if s.resolve.choices[change] == ChoiceNone {
 				role = ui.ColorWarning
@@ -559,39 +601,41 @@ func (p *pane) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 		if line == 0 {
 			continue
 		}
-		box := p.boxWidth()
-		number := fmt.Sprintf("%*d ", max(0, g-box-2), line)
-		if !p.unified {
-			mark := " "
-			switch role {
-			case ui.ColorDiffAddition:
-				mark = "+"
-			case ui.ColorDiffDeletion:
-				mark = "-"
+		if !p.resultPane() {
+			box := p.boxWidth()
+			number := fmt.Sprintf("%*d ", max(0, g-box-2), line)
+			if !p.unified {
+				mark := " "
+				switch role {
+				case ui.ColorDiffAddition:
+					mark = "+"
+				case ui.ColorDiffDeletion:
+					mark = "-"
+				}
+				number += mark
 			}
-			number += mark
+			if p.unified {
+				mark := " "
+				if role == ui.ColorDiffAddition {
+					mark = "+"
+				}
+				if role == ui.ColorDiffDeletion {
+					mark = "-"
+				}
+				old, next := "", ""
+				if row.BeforeLine > 0 {
+					old = fmt.Sprint(row.BeforeLine)
+				}
+				if row.AfterLine > 0 {
+					next = fmt.Sprint(row.AfterLine)
+				}
+				nw := max(1, (g-box-4)/2)
+				number = fmt.Sprintf("%-*s%s", g-box-1, fmt.Sprintf("%*s %*s", nw, old, nw, next), mark)
+			}
+			buf.WriteString(x+box, y+local+1, rendering.TruncateVisual(number, g-box, ""), t.Color(ui.ColorMuted), rowBG, 0)
 		}
-		if p.unified {
-			mark := " "
-			if role == ui.ColorDiffAddition {
-				mark = "+"
-			}
-			if role == ui.ColorDiffDeletion {
-				mark = "-"
-			}
-			old, next := "", ""
-			if row.BeforeLine > 0 {
-				old = fmt.Sprint(row.BeforeLine)
-			}
-			if row.AfterLine > 0 {
-				next = fmt.Sprint(row.AfterLine)
-			}
-			nw := max(1, (g-box-4)/2)
-			number = fmt.Sprintf("%-*s%s", g-box-1, fmt.Sprintf("%*s %*s", nw, old, nw, next), mark)
-		}
-		buf.WriteString(x+box, y+local+1, rendering.TruncateVisual(number, g-box, ""), t.Color(ui.ColorMuted), rowBG, 0)
 		syntax := s.prepared.afterSyntax
-		if p.before || p.unified && row.AfterLine == 0 {
+		if p.before || (p.unified || p.resultPane()) && row.AfterLine == 0 {
 			syntax = s.prepared.beforeSyntax
 		}
 		var spans []syntaxSpan
@@ -614,9 +658,9 @@ func (p *pane) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
 					}
 				}
 				sourceFG := fg
-				for _, j := range s.search.ByRow[index] {
+				for _, j := range s.search.ByRow[sourceIndex] {
 					m := s.search.Matches[j]
-					if s.matchPane(m) == p && m.Row == index && unit.column < m.End && unit.column+unit.width > m.Start {
+					if s.matchPane(m) == p && m.Row == sourceIndex && unit.column < m.End && unit.column+unit.width > m.Start {
 						fill = t.FindMatchFill(j == s.search.Active)
 						fg = cell.ContrastInk(fill)
 						break
@@ -659,7 +703,7 @@ func (p *pane) SelectedText() string {
 	if !p.selected {
 		return ""
 	}
-	if p.all {
+	if p.all && !p.resultPane() {
 		c := p.owner.prepared.Comparison
 		if !p.unified && p.before {
 			return c.Before
@@ -671,11 +715,11 @@ func (p *pane) SelectedText() string {
 	a, b := p.ordered()
 	if p.all {
 		a = point{}
-		b = point{row: len(p.owner.rows()) - 1, column: 1 << 30}
+		b = point{row: p.owner.rowCount() - 1, column: 1 << 30}
 	}
 	var out strings.Builder
-	for i := max(0, a.row); i <= b.row && i < len(p.owner.rows()); i++ {
-		text, line, _ := p.source(p.owner.rows()[i])
+	for i := max(0, a.row); i <= b.row && i < p.owner.rowCount(); i++ {
+		text, line, _ := p.source(p.rowAt(i))
 		if line == 0 {
 			continue
 		}
@@ -686,7 +730,7 @@ func (p *pane) SelectedText() string {
 		if i == b.row {
 			to = b.column
 		}
-		source, number := p.sourceLines(p.owner.rows()[i])
+		source, number := p.sourceLines(p.rowAt(i))
 		for unit := range source.rangeUnits(number, from, to) {
 			if unit.column+unit.width > from && unit.column < to {
 				out.WriteString(unit.raw)
@@ -718,23 +762,23 @@ func (p *pane) SelectionForCopy(x, y int) string {
 }
 
 func (p *pane) pointer(ctx ui.EventContext) point {
-	row := max(0, min(len(p.owner.rows())-1, p.owner.scroll.Offset()+max(0, ctx.LocalY-1)))
+	row := max(0, min(p.owner.rowCount()-1, p.owner.scroll.Offset()+max(0, ctx.LocalY-1)))
 	x := ctx.LocalX - p.gutter()
 	// The pointer addresses the source column painted under it, also inside
 	// an arranged right-to-left run.
-	if rows := p.owner.rows(); row < len(rows) && x >= 0 && x < p.textWidth() {
-		source, number := p.sourceLines(rows[row])
+	if row < p.owner.rowCount() && x >= 0 && x < p.textWidth() {
+		source, number := p.sourceLines(p.rowAt(row))
 		x = source.Window(number, p.horizontal.Offset(), p.textWidth()).Logical(x)
 	}
 	return p.snap(point{row: row, column: max(0, x+p.horizontal.Offset())})
 }
 func (p *pane) snap(target point) point {
-	rows := p.owner.rows()
-	if len(rows) == 0 {
+	count := p.owner.rowCount()
+	if count == 0 {
 		return point{}
 	}
-	target.row = max(0, min(len(rows)-1, target.row))
-	source, number := p.sourceLines(rows[target.row])
+	target.row = max(0, min(count-1, target.row))
+	source, number := p.sourceLines(p.rowAt(target.row))
 	for u := range source.rangeUnits(number, target.column, target.column+1) {
 		if target.column < u.column+u.width {
 			target.column = u.column
@@ -745,7 +789,7 @@ func (p *pane) snap(target point) point {
 	return target
 }
 func (p *pane) extend(key string) {
-	if len(p.owner.rows()) == 0 {
+	if p.owner.rowCount() == 0 {
 		return
 	}
 	if !p.selected || p.all {
@@ -763,7 +807,7 @@ func (p *pane) extend(key string) {
 	case "shift+left":
 		next.column--
 	case "shift+right":
-		source, number := p.sourceLines(p.owner.rows()[next.row])
+		source, number := p.sourceLines(p.rowAt(next.row))
 		for u := range source.rangeUnits(number, next.column, int(^uint(0)>>1)) {
 			if u.column >= next.column {
 				next.column = u.column + u.width
@@ -798,7 +842,7 @@ func (p *pane) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 		}
 		switch e.Key.String() {
 		case "shift+left", "shift+right", "shift+up", "shift+down":
-			if len(s.rows()) == 0 {
+			if s.rowCount() == 0 {
 				return result
 			}
 			p.extend(e.Key.String())
@@ -856,7 +900,7 @@ func (p *pane) Handle(ctx ui.EventContext, e ui.Event) ui.EventResult {
 					}
 				}
 			}
-			if change := s.changeAt(row); change >= 0 && row < len(s.rows()) {
+			if change := s.changeAt(row); change >= 0 && row < s.rowCount() {
 				s.hunkIndex = change
 			}
 		}

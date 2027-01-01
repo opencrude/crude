@@ -241,7 +241,7 @@ func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.Virt
 			buf.WriteString(x+indent, y, path, tokens.Color(ui.ColorMuted), bg, 0)
 		}
 		if l.phone {
-			ui.LeadNote(buf, x+indent, y, x+w-end)
+			tokens.OffsetLine(buf, x+indent, y, x+w-end, ui.LeadNote)
 		}
 		return
 	}
@@ -304,7 +304,7 @@ func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.Virt
 		buf.WriteString(x+parts.fold.X, y, ui.AccordionChevron(tokens, !item.Folded), ink, bg, 0)
 	}
 	if l.phone && item.Subtitle != "" {
-		ui.LeadTitle(buf, cx, y, x+w-l.end)
+		tokens.OffsetLine(buf, cx, y, x+w-l.end, ui.LeadTitle)
 	}
 }
 

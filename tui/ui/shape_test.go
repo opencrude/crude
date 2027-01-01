@@ -43,3 +43,23 @@ func TestRendererShapeCapabilities(t *testing.T) {
 		}
 	}
 }
+
+func TestFractionalLineOffsetsFollowTheRenderer(t *testing.T) {
+	for _, mode := range []theme.ShapeMode{theme.SquareShapes, theme.RasterCurves, theme.ShapeCells} {
+		th := theme.DefaultDark()
+		th.Shapes = mode
+		tks := NewTokenSet(th)
+		buf := surface.NewCellBuffer(45, 4)
+		for y, offset := range []LineOffset{LeadTitle, LeadNote, LeadCenter, 0} {
+			tks.OffsetLine(buf, 2, y, 42, offset)
+			mark := buf.Get(1, y).Char
+			if mode == theme.ShapeCells && offset != 0 {
+				if mark != rune(0x10F100+y*256+40) {
+					t.Fatalf("offset %d: %U", offset, mark)
+				}
+			} else if !buf.Get(1, y).IsBlank() {
+				t.Fatalf("unsupported offset leaked in mode %d: %U", mode, mark)
+			}
+		}
+	}
+}

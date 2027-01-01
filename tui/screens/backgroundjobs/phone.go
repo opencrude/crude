@@ -74,8 +74,8 @@ func (s *Screen) paintPhone(buf *surface.CellBuffer, x, y, frame int, bg cell.Co
 		parts = append(parts, s.durationLabel(job))
 		buf.WriteString(x+phoneTextCol, top+1, rendering.TruncateVisual(rendering.SanitizeForTerminal(job.Command), max(0, room), "…"), fg, fill, 0)
 		buf.WriteString(x+phoneTextCol, top+2, rendering.TruncateVisual(strings.Join(parts, " · "), max(0, room), "…"), muted, fill, 0)
-		ui.LeadTitle(buf, x+phoneTextCol, top+1, x+phoneTextCol+room)
-		ui.LeadNote(buf, x+phoneTextCol, top+2, x+phoneTextCol+room)
+		s.tokens.OffsetLine(buf, x+phoneTextCol, top+1, x+phoneTextCol+room, ui.LeadTitle)
+		s.tokens.OffsetLine(buf, x+phoneTextCol, top+2, x+phoneTextCol+room, ui.LeadNote)
 	}
 }
 

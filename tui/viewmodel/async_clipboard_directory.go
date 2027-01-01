@@ -38,14 +38,18 @@ const (
 	clipboardAsyncPasteInputImage
 	clipboardAsyncPasteNative
 	clipboardAsyncReadText
+	clipboardAsyncWriteFiles
+	clipboardAsyncPasteFiles
 )
 
 type clipboardAsyncRequestMsg struct {
-	operation  clipboardAsyncOperation
-	generation uint64
-	result     <-chan clipboardAsyncResultMsg
-	text       string
-	editor     *editor.Editor
+	operation   clipboardAsyncOperation
+	files       *treeClipboard
+	destination string
+	generation  uint64
+	result      <-chan clipboardAsyncResultMsg
+	text        string
+	editor      *editor.Editor
 	// A screenshot paste belongs to a report or a composer, never both.
 	report              *bugReportState
 	composer            composerTarget
@@ -65,6 +69,8 @@ type clipboardAsyncResultMsg struct {
 	terminalQuery *terminalPasteQuery // intermediate wake; not a completed read
 	sshQuery      bool                // final result of a terminal paste fallback over SSH
 	request       clipboardAsyncRequestMsg
+	paths         []string
+	fileSequence  uint32
 	content       string
 	readable      bool
 	// missingTool names the package that would let Crude read the desktop
@@ -81,6 +87,8 @@ type clipboardAsyncResultMsg struct {
 }
 
 type clipboardAsyncBackend struct {
+	readFiles    func() ([]string, uint32, error)
+	writeFiles   func([]string) (uint32, error)
 	read         func(clipboard.Format) []byte
 	writeText    func(string) error
 	terminalRead bool // a local Wayland terminal can read the current selection
@@ -182,6 +190,7 @@ func asyncIOStateFor(m *App) *appAsyncIOState {
 	remote := rendering.RemoteTerminalSession()
 	state := &appAsyncIOState{
 		clipboardBackend: clipboardAsyncBackend{
+			readFiles: clipboard.ReadFiles, writeFiles: clipboard.WriteFiles,
 			terminalRead: os.Getenv("WAYLAND_DISPLAY") != "" && !remote,
 			sshPaste:     remote && os.Getenv("STY") == "",
 			read: func(format clipboard.Format) []byte {
@@ -322,7 +331,9 @@ func (s *appAsyncIOState) runClipboardWorker() {
 		s.mu.Unlock()
 
 		result := executeClipboardAsyncRequest(job.backend, job.request)
-		if job.request.operation == clipboardAsyncWriteText {
+		if job.request.operation == clipboardAsyncWriteFiles {
+			terminalCopy = ""
+		} else if job.request.operation == clipboardAsyncWriteText {
 			terminalCopy = ""
 			if result.operationErr != nil {
 				// OSC 52 writes have no read-back guarantee. A shell without
@@ -363,6 +374,14 @@ func executeClipboardAsyncRequest(
 ) clipboardAsyncResultMsg {
 	result := clipboardAsyncResultMsg{request: request}
 	switch request.operation {
+	case clipboardAsyncWriteFiles:
+		if backend.writeFiles != nil {
+			result.fileSequence, result.operationErr = backend.writeFiles(request.files.names())
+		}
+	case clipboardAsyncPasteFiles:
+		if backend.readFiles != nil {
+			result.paths, result.fileSequence, result.operationErr = backend.readFiles()
+		}
 	case clipboardAsyncWriteText:
 		result.operationErr = backend.writeText(request.text)
 		// The desktop here can be another one than the person's: tmux keeps
@@ -451,6 +470,8 @@ func (m *App) deliverClipboardResult(result clipboardAsyncResultMsg) tea.Cmd {
 		result.operationErr = errors.New(ui.ClipboardReadUnavailable(result.missingTool))
 	}
 	switch request.operation {
+	case clipboardAsyncWriteFiles, clipboardAsyncPasteFiles:
+		return m.deliverTreeClipboard(result)
 	case clipboardAsyncReadText:
 		if request.readResult != nil {
 			request.readResult(result.content, result.operationErr)

@@ -10,17 +10,19 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
-
-	"crude/workspace/gitrepo"
 
 	"crude/core/coreprotocol"
 	"crude/core/internal/gitservice"
 	"crude/core/internal/rpccall"
 	"crude/internal/buildinfo"
+	"crude/internal/network"
 	"crude/types/usertext"
 	"crude/workspace"
+	"crude/workspace/commandrun"
 	"crude/workspace/fileio"
+	"crude/workspace/gitrepo"
 )
 
 const gitPatchFileLimit = 16 << 20
@@ -58,7 +60,7 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 			if err != nil {
 				return coreprotocol.GitPreviewWorktreeResult{}, err
 			}
-			preview, err := service.PreviewWorktreeInclude(ctx, in.Branch, path, gitrepo.WorktreeIncludeLimits{})
+			preview, err := service.PreviewWorktreeInclude(ctx, in.Branch, path, gitrepo.WorktreeIncludeLimits{}, in.Setup)
 			return coreprotocol.GitPreviewWorktreeResult{Preview: preview}, err
 		})
 	case coreprotocol.GitCreateWorktree:
@@ -66,6 +68,9 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 			service, err := resolve(ctx, in.RepositoryRoot)
 			if err != nil {
 				return coreprotocol.GitCreateWorktreeResult{}, err
+			}
+			if len(in.Setup) > 0 && (in.Token == "" || !ws.EffectiveAnalysisSettings().Trusted()) {
+				return coreprotocol.GitCreateWorktreeResult{}, errors.New("trust this workspace and review the setup command first")
 			}
 			// Reviewed creation acquires the mutation lock in the service, then
 			// checks the parent identity and source bytes before creating anything.
@@ -84,7 +89,7 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 				return coreprotocol.GitCreateWorktreeResult{}, err
 			}
 			if in.Token != "" {
-				preview, err := service.PreviewWorktreeInclude(ctx, in.Branch, path, gitrepo.WorktreeIncludeLimits{})
+				preview, err := service.PreviewWorktreeInclude(ctx, in.Branch, path, gitrepo.WorktreeIncludeLimits{}, in.Setup)
 				if err == nil && preview.Token != in.Token {
 					err = gitrepo.ErrIncludeStale
 				}
@@ -92,6 +97,14 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 					return coreprotocol.GitCreateWorktreeResult{}, err
 				}
 				worktree, err := service.CreateWorktreeWithIncludes(ctx, preview)
+				if err == nil && len(in.Setup) > 0 {
+					if !ws.EffectiveAnalysisSettings().Trusted() {
+						return coreprotocol.GitCreateWorktreeResult{Worktree: worktree, SetupProblem: "The worktree was created. Setup did not run because workspace trust changed."}, nil
+					}
+					if err = runWorktreeSetup(ctx, worktree.Path, preview.Setup); err != nil {
+						return coreprotocol.GitCreateWorktreeResult{Worktree: worktree, SetupProblem: fmt.Sprintf("The worktree was created, but setup failed. Open its terminal to check it: %v", err)}, nil
+					}
+				}
 				return coreprotocol.GitCreateWorktreeResult{Worktree: worktree}, err
 			}
 			worktree, err := service.CreateWorktree(ctx, in.Branch, path)
@@ -293,4 +306,19 @@ func exportGitPatchFile(ctx context.Context, service *gitrepo.Service, root, nam
 		return err
 	}
 	return nil
+}
+
+// runWorktreeSetup runs the program the person reviewed, without shell expansion.
+func runWorktreeSetup(ctx context.Context, dir string, args []string) error {
+	if len(args) == 0 || args[0] == "" {
+		return errors.New("enter a setup program")
+	}
+	program, err := commandrun.ResolveProgram(dir, args[0])
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	_, err = commandrun.RunOwnedCommand(ctx, commandrun.OwnedCommand{Executable: program, Directory: dir, Arguments: args[1:], Environment: network.RouteOf(ctx).Environ(), OutputLimit: 4096})
+	return err
 }

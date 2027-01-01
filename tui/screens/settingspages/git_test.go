@@ -22,12 +22,12 @@ func TestGitPageRoundTrip(t *testing.T) {
 	model := New(theme.DefaultDark(), base, nil)
 	for id, value := range map[string]string{
 		fieldGitFetch: "0", fieldGitPull: setting.GitPullRebase, fieldGitMessages: setting.GitMessagesConventional, fieldGitRules: "Write in German.",
-		fieldGitSignOff: "on", fieldGitCommits: setting.AgentGitAsk, fieldGitPushes: setting.AgentGitNever, fieldLFSConfirm: "off",
+		fieldGitSignOff: "on", fieldGitFormat: "on", fieldGitCommits: setting.AgentGitAsk, fieldGitPushes: setting.AgentGitNever, fieldLFSConfirm: "off",
 	} {
 		model.SetValueForTest(catGit, id, value)
 	}
 	got := model.AppSettings()
-	if got.Git.FetchMinutesOrDefault() != 0 || got.Git.Pull != setting.GitPullRebase || got.Git.CommitMessages != setting.GitMessagesConventional || got.Git.MessageRules != "Write in German." || !got.Git.SignOffOrDefault() ||
+	if got.Git.FetchMinutesOrDefault() != 0 || got.Git.Pull != setting.GitPullRebase || got.Git.CommitMessages != setting.GitMessagesConventional || got.Git.MessageRules != "Write in German." || !got.Git.SignOffOrDefault() || got.Git.FormatBeforeCommit == nil || !*got.Git.FormatBeforeCommit ||
 		got.Safety.AgentCommits != setting.AgentGitAsk || got.Safety.AgentPushes != setting.AgentGitNever || !got.UI.SkipLFSTrackConfirmation || !got.Git.Excluded["vendor/lib"] {
 		data, _ := json.Marshal(got.Git)
 		t.Fatalf("the page gave %s %q %q", data, got.Safety.AgentCommits, got.Safety.AgentPushes)

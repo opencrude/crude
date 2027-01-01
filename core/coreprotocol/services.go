@@ -63,7 +63,7 @@ func RemoteBound(method string) bool {
 		return true
 	case HistoryRefresh, StartupHistoryRefresh, HistoryLatest, HistorySave:
 		return true
-	case AgentCompact, GitCommitMessage, VoiceAnswer, VoiceModels, GitFetch, GitPull, GitPush, GitLFS, GitFetchRemote, GitPullRemote, GitPushReviewed, GitPushTagReviewed, GitPreviewRemoteTagDelete, GitDeleteRemoteTag:
+	case AgentCompact, GitExplain, GitCommitMessage, VoiceAnswer, VoiceModels, GitFetch, GitPull, GitPush, GitLFS, GitFetchRemote, GitPullRemote, GitPushReviewed, GitPushTagReviewed, GitPreviewRemoteTagDelete, GitDeleteRemoteTag:
 		return true
 	}
 	return false

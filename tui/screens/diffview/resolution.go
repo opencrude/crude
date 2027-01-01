@@ -63,6 +63,7 @@ type resolution struct {
 func newResolutionBar(id ui.ComponentID, tokens *ui.TokenSet) *ui.ActionBar {
 	bar := ui.NewActionBar(ui.NewID(id, "resolve"), tokens)
 	bar.SetAlignEnd(false)
+	bar.SetWrap(true)
 	bar.SetSurfaceBackground(ui.ColorBg)
 	return bar
 }
@@ -103,6 +104,11 @@ func (s *Screen) barButtons(compact bool) []ui.ActionBarButton {
 	if commit := s.resolve.commit; commit.action != "" {
 		buttons = append(buttons, ui.ActionBarButton{ID: ui.NewID(s.ID(), "commit"), Label: commit.label, Shortcut: commit.shortcut, Action: commit.action,
 			Enabled: commit.allowed && s.Decided(), Variant: ui.VariantPrimary})
+	}
+	if compact {
+		for i := range buttons {
+			buttons[i].Shortcut = ""
+		}
 	}
 	return buttons
 }
@@ -172,6 +178,7 @@ func (s *Screen) Resolvable() bool { return s.resolve.enabled }
 
 func (s *Screen) resetChoices() {
 	s.resolve.choices = nil
+	s.gaps = nil
 	if !s.resolve.enabled {
 		return
 	}
@@ -179,6 +186,7 @@ func (s *Screen) resetChoices() {
 	for i := range s.resolve.choices {
 		s.resolve.choices[i] = s.resolve.initial
 	}
+	s.updateResult()
 	if len(s.resolve.choices) > 0 && s.hunkIndex < 0 {
 		s.hunkIndex = 0
 	}
@@ -192,6 +200,7 @@ func (s *Screen) Choices() []Choice { return append([]Choice(nil), s.resolve.cho
 func (s *Screen) SetChoices(choices []Choice) {
 	if len(choices) == len(s.resolve.choices) {
 		copy(s.resolve.choices, choices)
+		s.updateResult()
 		s.syncBar()
 	}
 }
@@ -220,6 +229,7 @@ func (s *Screen) RestoreChoices(decisions map[ChangeKey]Choice) int {
 			kept++
 		}
 	}
+	s.updateResult()
 	s.syncBar()
 	return kept
 }
@@ -304,7 +314,13 @@ func (s *Screen) layoutBar(ctx ui.LayoutContext, w int) {
 	if x+full < w {
 		w -= margin // the same margin at the end when there is room
 	}
-	s.resolve.bar.Layout(ctx, ui.Rect{X: margin + min(x, w), W: max(0, w-x), H: 1})
+	width := max(0, w-x)
+	height := 1
+	if width < s.resolve.buttonsW || ctx.Touch {
+		room := s.Bounds().H
+		height = min(max(1, room-3), s.resolve.bar.HeightAt(ctx, width, room))
+	}
+	s.resolve.bar.Layout(ctx, ui.Rect{X: margin + min(x, w), W: width, H: height})
 }
 
 func (s *Screen) barStatus() string {
@@ -365,6 +381,7 @@ func (s *Screen) toggle(index int, left bool) bool {
 }
 
 func (s *Screen) changed() {
+	s.updateResult()
 	s.syncBar()
 	if s.resolve.onChange != nil {
 		s.resolve.onChange()
@@ -438,6 +455,7 @@ func lineBreak(text string) string {
 
 // changeAt maps a row of the current presentation to its change, or -1.
 func (s *Screen) changeAt(row int) int {
+	row, _ = s.sourceRow(row)
 	index := s.prepared.rowChange
 	if s.presented != SideBySide {
 		index = s.prepared.unifiedChange
@@ -456,7 +474,7 @@ func (s *Screen) firstChangeRow(row int) (change int, ok bool) {
 		return -1, false
 	}
 	if s.presented == SideBySide {
-		return change, s.prepared.hunks[change] == row
+		return change, s.displayRow(s.prepared.hunks[change]) == row
 	}
 	return change, s.prepared.unifiedHunks[change] == row
 }

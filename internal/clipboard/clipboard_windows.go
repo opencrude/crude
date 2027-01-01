@@ -35,10 +35,30 @@ const (
 	gmemMoveable    = uintptr(0x0002)
 )
 
-func openClipboardWithRetry() error {
+// SetClipboardData needs a non-null window owner after EmptyClipboard.
+// A message-only window stays on the worker thread and cannot take focus.
+func openClipboardWriter() (func(), error) {
+	class, err := syscall.UTF16PtrFromString("STATIC")
+	if err != nil {
+		return nil, err
+	}
+	const messageOnly = ^uintptr(2) // HWND_MESSAGE (-3)
+	window, _, err := user32.MustFindProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(class)), 0, 0, 0, 0, 0, 0, messageOnly, 0, 0, 0)
+	if window == 0 {
+		return nil, fmt.Errorf("could not create the clipboard owner: %w", err)
+	}
+	destroy := user32.MustFindProc("DestroyWindow")
+	if err := openClipboardWithRetry(window); err != nil {
+		_, _, _ = destroy.Call(window)
+		return nil, err
+	}
+	return func() { _, _, _ = closeClipboard.Call(); _, _, _ = destroy.Call(window) }, nil
+}
+
+func openClipboardWithRetry(owner uintptr) error {
 	const maxRetries = 10
 	for range maxRetries {
-		r, _, _ := openClipboard.Call(0)
+		r, _, _ := openClipboard.Call(owner)
 		if r != 0 {
 			return nil
 		}
@@ -62,7 +82,7 @@ func read(t Format) ([]byte, error) {
 		return nil, errUnsupported
 	}
 
-	if err := openClipboardWithRetry(); err != nil {
+	if err := openClipboardWithRetry(0); err != nil {
 		return nil, err
 	}
 	defer func() { _, _, _ = closeClipboard.Call() }()
@@ -108,10 +128,11 @@ func write(t Format, buf []byte) (bool, error) {
 		return false, errUnsupported
 	}
 
-	if err := openClipboardWithRetry(); err != nil {
+	closeWriter, err := openClipboardWriter()
+	if err != nil {
 		return false, err
 	}
-	defer func() { _, _, _ = closeClipboard.Call() }()
+	defer closeWriter()
 
 	r, _, err := emptyClipboard.Call()
 	if r == 0 {

@@ -156,10 +156,10 @@ func (c *Card) paintTouch(buf *surface.CellBuffer, ox, oy int, r ui.Rect) {
 	buf.WriteString(x, y+1, rendering.TruncateMiddleVisual(c.text.Detail, room, "…"), muted, fill, 0)
 	if r.H >= PhoneGoRows {
 		buf.WriteString(x, y+2, rendering.TruncateVisual(note, room, "…"), muted, fill, 0)
-		ui.LeadNote(buf, x, y+2, x+room)
+		c.tokens.OffsetLine(buf, x, y+2, x+room, ui.LeadNote)
 	}
-	ui.LeadTitle(buf, x, y, x+room)
-	ui.LeadNote(buf, x, y+1, x+room)
+	c.tokens.OffsetLine(buf, x, y, x+room, ui.LeadTitle)
+	c.tokens.OffsetLine(buf, x, y+1, x+room, ui.LeadNote)
 }
 
 // Handle sends the action for a click, Enter or Space.

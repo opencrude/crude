@@ -240,6 +240,13 @@ func (m *App) applyGitCommitWorkflow(msg gitCommitWorkflowMsg) {
 }
 
 func (m *App) commitReviewedWithOptions(msg gitCommitWorkflowMsg) tea.Cmd {
+	if m.formatBeforeCommit() {
+		return m.formatGitFiles(msg.target, msg.request, func() tea.Cmd { return m.commitGitOptionsPrepared(msg) })
+	}
+	return m.commitGitOptionsPrepared(msg)
+}
+
+func (m *App) commitGitOptionsPrepared(msg gitCommitWorkflowMsg) tea.Cmd {
 	if !m.gitRefTargetCurrent(msg.target) || m.git.panel.Message() != msg.request.Message || m.git.panel.Snapshot().Head != msg.review.Head {
 		m.gitRefused("Could not commit", gitrepo.ErrReviewStale)
 		return nil

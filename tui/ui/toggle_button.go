@@ -370,8 +370,8 @@ func (b *ToggleButton) paintCard(buf *surface.CellBuffer, originX, originY int, 
 	buf.WriteString(x, y, rendering.TruncateVisual(b.label, room, "…"), ink, fill, cell.AttrBold)
 	if lines == 2 {
 		buf.WriteString(x, y+1, rendering.TruncateVisual(b.cardText, room, "…"), t.Color(ColorMuted), fill, 0)
-		LeadTitle(buf, x, y, x+room)
-		LeadNote(buf, x, y+1, x+room)
+		b.tokens.OffsetLine(buf, x, y, x+room, LeadTitle)
+		b.tokens.OffsetLine(buf, x, y+1, x+room, LeadNote)
 	}
 	PaintTouchSwitch(buf, switchX, originY+r.Y+(r.H-1)/2, b.checked, b.busy, b.disabled, t, fill)
 }

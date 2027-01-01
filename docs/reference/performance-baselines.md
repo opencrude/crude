@@ -41,6 +41,25 @@ sorting. These measurements do not establish terminal flush latency or
 explain the full duration of a sampled 327 ms click. The empty and 500-message
 resize controls did not improve (both remained below 0.23 ms per frame).
 
+## Native Git tracking refs (2027-01-01)
+
+Windows amd64, i7-9850H, `GOMAXPROCS=6`, two samples of two warm reads.
+`BenchmarkSnapshotTrackingRefs` populates a real repository with native Git,
+packs the refs and adds a symbolic remote alias. Each sample checks the count.
+
+| Tracking branches | Snapshot before | Snapshot after | Bytes/op before → after |
+|---|---:|---:|---:|
+| 0 | 42–47 ms | 32–33 ms | 250–283 kB → 283–317 kB |
+| 2,000 | 1.27–1.42 s | 43–48 ms | 422.6–422.7 MB → 1.64–1.68 MB |
+
+Use the type of the reference returned by the iterator. Reopening a name for
+its type rescanned the pack once per remote branch. The small-repository
+control varies with native process startup; do not attribute its variation to
+this change. This is asynchronous core time, not UI input-to-display latency.
+The simulated warm recovery publication with a reused image took 1.43–1.68 ms
+(1 KiB and 4 MiB, two samples of 10). It did not reproduce a 326 ms outlier
+and does not establish a bound for database contention or cold publications.
+
 ## Core memory and workspace open (2026-12-23)
 
 The core of a workspace with 24 saved worktrees held 3 GB from its first minute

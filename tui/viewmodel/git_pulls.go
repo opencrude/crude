@@ -11,6 +11,7 @@ import (
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
 	"crude/types/statuscenter"
+	"crude/workspace"
 	"crude/workspace/gitrepo"
 )
 
@@ -113,6 +114,15 @@ func (m *App) gitPullMenu(owner gitLogOwner, pulls []gitrepo.Pull, now time.Time
 			m.changeGitLogQuery(owner, func(q *gitrepo.LogQuery) { q.Ref, q.AllRefs, q.ExcludeCommit = "", false, "" })
 		}
 	}}}
+	if shown.Tip != "" && shown.Base != "" && !shown.Waiting && m.git.log.rangeName == "" {
+		if target, ok := m.gitRefTargetNow(); ok {
+			first = append(first, ui.ContextMenuItem{Label: "Explain this pull…", Mark: m.menuMark(ui.ErrandIcon), Action: func() {
+				if m.gitRefTargetCurrent(target) {
+					m.askGitHelp(target, workspace.GitHelpRequest{Base: shown.Base, Commit: shown.Tip}, nil)
+				}
+			}})
+		}
+	}
 	var done []ui.ContextMenuItem
 	for _, pull := range pulls {
 		if pull.Waiting {

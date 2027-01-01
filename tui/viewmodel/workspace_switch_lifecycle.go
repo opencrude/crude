@@ -110,6 +110,12 @@ func (m *App) beginWorkspaceSwitch() workspaceSwitchState {
 		}
 	}
 	m.cancelClientIOOperations()
+	if job := m.editor.projectFormatting; job != nil {
+		m.editor.projectFormatting = nil
+		if job.git && m.git.panel != nil {
+			m.git.panel.SetBusy("")
+		}
+	}
 	m.resetLSPRequestContext()
 	m.git.refreshGen.Add(1)
 	// Reads started for the old project are abandoned by that generation bump:

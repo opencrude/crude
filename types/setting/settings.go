@@ -774,6 +774,9 @@ func cloneAppSettings(s App) App {
 	out := s
 	out.Git.Excluded = maps.Clone(s.Git.Excluded)
 	out.Git.FetchMinutes = cloneIntSetting(s.Git.FetchMinutes)
+	if s.Git.FormatBeforeCommit != nil {
+		out.Git.FormatBeforeCommit = new(*s.Git.FormatBeforeCommit)
+	}
 	if s.Git.SignOff != nil {
 		out.Git.SignOff = new(*s.Git.SignOff)
 	}

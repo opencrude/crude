@@ -583,6 +583,16 @@ func (m *App) confirmGitGroup(target gitGroupTarget, rows []gitGroupRow) {
 	})
 	m.openOneShotConfirm(gitGroupConfirmOverlay, frame, func(index int) tea.Cmd {
 		if index == 0 {
+			if target.kind == gitGroupCommit && m.formatBeforeCommit() {
+				draft := m.git.panel.Message()
+				return m.formatGitSelection(rows, func() bool { return m.gitGroupCurrent(target) }, func() tea.Cmd {
+					if draft != m.git.panel.Message() {
+						m.gitRefused("Could not commit", gitrepo.ErrReviewStale)
+						return nil
+					}
+					return m.runGitGroup(target, rows)
+				})
+			}
 			return m.runGitGroup(target, rows)
 		}
 		return nil

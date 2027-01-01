@@ -65,7 +65,7 @@ row; **Missing** is not in Crude.
 | Partial commit by hunk and by line | Stage hunk; stage selected lines | Done |
 | Commit, Commit and Push, message history, `commit.template`, pre-filled merge message | Commit, Commit and Push and message history. Opening a blank full message editor reads `MERGE_MSG` or `commit.template`; a nonempty draft is not replaced. | Done for the full message editor |
 | Amend, Author, Sign-off, Run Git hooks off | **Amend** above the message, or **Amend…** in the latest commit's row menu. **Commit with options…** sets the author, sign-off and hook choice for the reviewed index. | Done |
-| Commit checks (reformat, analyze, TODO, tests) and warnings (detached HEAD, large files, CRLF, problem file names) | Optional diagnostics and tests; staged review warns about detached HEAD, large files, CRLF, Windows-incompatible names and additional TODO markers. No automatic reformat or fix-all step. | Partial |
+| Commit checks (reformat, analyze, TODO, tests) and warnings (detached HEAD, large files, CRLF, problem file names) | Optional diagnostics and tests; staged review warns about detached HEAD, large files, CRLF, Windows-incompatible names and additional TODO markers. Format selected saved files before single or grouped commits and review any new changes. No automatic fix-all step. | Partial |
 | GPG and SSH signing settings | Commit options → Repository signing changes the repository defaults for commits, tags, format and key. Each setting can inherit again. A reviewed commit can override the default. | Implemented; configuration preimage tests |
 | Rollback, Add to VCS, Add to .gitignore | Discard with Local History; Stage; **Add to .gitignore…** previews a literal rule for the selected untracked file and refuses to overwrite a changed ignore file. | Done for individual files |
 | Gutter markers with rollback of changed lines | Gutter markers; the change window of the editor rolls back one change; blame in the header and as a column | Done |
@@ -82,7 +82,7 @@ row; **Missing** is not in Crude.
 | Update Project (merge or rebase, stash and restore) | Group Update defaults to clean fast-forwards. **Update method…** also offers merge, rebase and native autostash of tracked edits. Conflicts stop the group and remain available in the resolver. | Done for selected branches; detached submodules are separate |
 | Pull and Merge options (`--rebase`, `--ff-only`, `--no-ff`, `--squash`, `--no-commit`) | Selected Pull and Merge offer fast-forward only, a merge commit, squash into the index or stop before committing. Pull also offers rebase. | Implemented; native outcome tests in `TestGitMergeAndPullOptionsHonorReviewedCommitMode` |
 | Push: outgoing commits, target branch, force with lease, protected branches, push tags | Review a branch push or an individual tag push. A same-name topic branch can use an explicit remote-object lease after typed confirmation; group Push never forces. The default branch, main/master/trunk and `crude.protectedBranch` patterns are protected. | Branch and individual tag flows implemented |
-| Conflicts dialog and three-way merge editor | Resolve opens the three-way editor for operation and working-tree conflicts, including a conflicted stash apply. Choose ours, theirs or both per conflict. **Resolve simple conflicts…** writes the conflicts in which both edits can stay, after a review. | Done |
+| Conflicts dialog and three-way merge editor | Resolve opens a synchronized Current / Result / Incoming preview on wide screens for operation and working-tree conflicts, including a conflicted stash apply. Choose ours, theirs or both per conflict. **Suggest choices…** asks Errand only after confirmation and preserves manual decisions. **Resolve simple conflicts…** writes the conflicts in which both edits can stay, after a review. | Partial: free-form editing still opens the editor, not the middle pane. |
 | Rebase dialog (`--onto`, `--rebase-merges`), interactive rebase | Review a linear plan from History. Keep, reorder, drop, fix up or squash commits. Rebase from a branch, or move only the commits after a selected commit onto another branch. Optionally keep merges. | Implemented; connected rebase and native merge tests |
 
 ### History
@@ -102,7 +102,13 @@ row; **Missing** is not in Crude.
 | Shelf: shelve, unshelve with three-way merge, silent shelve | Shelves with Local History | Partial |
 | Create Patch, Apply Patch, Apply from Clipboard | Export staged or working changes, or copy and save the checked files as one patch. Apply a patch from a file or the clipboard after checking the affected files. Local History keeps their original bytes; the index stays unchanged. | Done for edits to existing regular files |
 | Tags: annotated, push to remote, delete on remote, restore | Review a push, list remote tags, delete with an exact object check and restore local or server tags from this window. | Implemented; native recovery tests |
-| Worktrees: create, open, lock, move, remove, prune, `.worktreeinclude` | List, create, move, lock, unlock, remove and prune. Review ignored files selected by `.worktreeinclude` before creating a worktree. | Partial: setup command |
+| Worktrees: create, open, lock, move, remove, prune, `.worktreeinclude` | List, create, move, lock, unlock, remove and prune. Review ignored files selected by `.worktreeinclude` and an optional setup command before creating a worktree. | Done |
+
+## Explanations
+
+**Explain commit…** uses the commit under the pointer. Select a pull in
+History, then use **Pull → Explain this pull…** for the selected range.
+The confirmation names what Errand will receive. Its response is read-only.
 
 ## Recovery beyond the matrix
 
@@ -162,6 +168,11 @@ staging, stale review refusal, and the independent child file list.
 6. History supports a two-tip tracking graph, incoming/outgoing ranges, pinned file comparisons, ref creation, detached checkout, a recoverable undo and linear fixup/squash. The project browser opens files without checking out the commit.
 7. Daily task switching and team recovery include selected-file stashes, restore on a new branch, autostash updates and push with lease. `TestGitReplacingARemoteBranchAsksTwice` checks that the remote ref changes only after the second question, which names the commits that it removes.
 8. Repository actions check pasted patches without creating an intermediate file. File and clipboard patches use the same keyboard confirmation and safety snapshot.
+
+9. Selected and grouped commits can format saved files in a single transaction.
+   Review edits before staging. Worktree setup is optional and bound to the reviewed command.
+   Compare the conflict workflow with [Rider](https://www.jetbrains.com/help/rider/Resolve_conflicts.html):
+   keep result navigation synchronized and check the narrow combined layout.
 
 The matrix is not a full-parity declaration. Close the remaining settings,
 repository setup, branch/sync, history and stash/shelf/worktree rows before

@@ -150,3 +150,27 @@ func TestSaveQuestionOpensAtTheCrossOfItsTab(t *testing.T) {
 		t.Fatalf("the question of the cross at %d,%d stands at %d,%d", closeX, row, x, y)
 	}
 }
+
+func TestRowMenuOpensAtPressNotFarEdge(t *testing.T) {
+	app := frameApp(t, true)
+	area := ui.Rect{X: 5, Y: 4, W: 98, H: 16}
+	click := tea.MouseClickMsg{X: 16, Y: 10, Button: tea.MouseRight}
+	app.noteOrigin(click)
+	app.openRowMenu(area, func(y int) bool { return y == 5 || y == 6 }, ui.QuickMenu("Files", ui.ContextMenuItem{Label: "Open"}))
+	fw := app.overlayHost.Window(ui.OverlayContextMenu)
+	if fw == nil {
+		t.Fatal("no menu")
+	}
+	x, y := fw.Position()
+	if x != click.X || y != click.Y {
+		t.Fatalf("clicked %d,%d but menu opened at %d,%d", click.X, click.Y, x, y)
+	}
+	app.closeContextMenu()
+	app.noteOrigin(tea.KeyPressMsg{Code: tea.KeyF10, Mod: tea.ModShift})
+	app.openRowMenu(area, func(y int) bool { return y == 9 }, ui.QuickMenu("Files", ui.ContextMenuItem{Label: "Open"}))
+	fw = app.overlayHost.Window(ui.OverlayContextMenu)
+	x, y = fw.Position()
+	if y != area.Y+10 || x > area.X+3 {
+		t.Fatalf("keyboard menu missed row at %d,%d", x, y)
+	}
+}

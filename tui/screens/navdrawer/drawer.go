@@ -440,8 +440,8 @@ func (s *Screen) paintHeader(buf *surface.CellBuffer, ox, oy, w int, bg cell.Col
 		note := rendering.TruncateVisual(s.projection.Subtitle, max(0, textW-rendering.VisibleWidth(counts)), "…") + counts
 		buf.WriteString(ox+textX, oy+y+1, rendering.TruncateVisual(note, textW, "…"), s.tokens.Color(ui.ColorMuted), bg, 0)
 		if s.projection.Touch {
-			ui.LeadTitle(buf, ox+textX, oy+y, ox+textX+textW)
-			ui.LeadNote(buf, ox+textX, oy+y+1, ox+textX+textW)
+			s.tokens.OffsetLine(buf, ox+textX, oy+y, ox+textX+textW, ui.LeadTitle)
+			s.tokens.OffsetLine(buf, ox+textX, oy+y+1, ox+textX+textW, ui.LeadNote)
 		}
 	}
 }

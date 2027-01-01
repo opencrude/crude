@@ -13694,12 +13694,20 @@ func (z *GitCreateTagRequest) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *GitCreateWorktreeRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 4
-	o = append(o, 0x94)
+	// array header, size 5
+	o = append(o, 0x95)
 	o = msgp.AppendString(o, z.RepositoryRoot)
 	o = msgp.AppendString(o, z.Path)
 	o = msgp.AppendString(o, z.Branch)
 	o = msgp.AppendString(o, z.Token)
+	if z.Setup == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Setup)))
+		for za0001 := range z.Setup {
+			o = msgp.AppendString(o, z.Setup[za0001])
+		}
+	}
 	return
 }
 
@@ -13715,8 +13723,8 @@ func (z *GitCreateWorktreeRequest) UnmarshalMsg(bts []byte) (o []byte, err error
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 4 {
-		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
+	if zb0001 != 5 {
+		err = msgp.ArrayError{Wanted: 5, Got: zb0001}
 		return
 	}
 	z.RepositoryRoot, bts, err = msgp.ReadStringBytes(bts)
@@ -13739,21 +13747,52 @@ func (z *GitCreateWorktreeRequest) UnmarshalMsg(bts []byte) (o []byte, err error
 		err = msgp.WrapError(err, "Token")
 		return
 	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Setup = nil
+	} else {
+		var zb0002 uint32
+		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Setup")
+			return
+		}
+		if uint64(zb0002)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Setup != nil && cap(z.Setup) >= int(zb0002) {
+			z.Setup = (z.Setup)[:zb0002]
+		} else {
+			z.Setup = make([]string, zb0002)
+		}
+		for za0001 := range z.Setup {
+			z.Setup[za0001], bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Setup", za0001)
+				return
+			}
+		}
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *GitCreateWorktreeRequest) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.RepositoryRoot) + msgp.StringPrefixSize + len(z.Path) + msgp.StringPrefixSize + len(z.Branch) + msgp.StringPrefixSize + len(z.Token)
+	s = 1 + msgp.StringPrefixSize + len(z.RepositoryRoot) + msgp.StringPrefixSize + len(z.Path) + msgp.StringPrefixSize + len(z.Branch) + msgp.StringPrefixSize + len(z.Token) + msgp.ArrayHeaderSize
+	for za0001 := range z.Setup {
+		s += msgp.StringPrefixSize + len(z.Setup[za0001])
+	}
 	return
 }
 
 // MarshalMsg implements msgp.Marshaler
 func (z *GitCreateWorktreeResult) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 1
-	o = append(o, 0x91)
+	// array header, size 2
+	o = append(o, 0x92)
+	o = msgp.AppendString(o, z.SetupProblem)
 	o, err = z.Worktree.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Worktree")
@@ -13774,8 +13813,13 @@ func (z *GitCreateWorktreeResult) UnmarshalMsg(bts []byte) (o []byte, err error)
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 1 {
-		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
+	if zb0001 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+		return
+	}
+	z.SetupProblem, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SetupProblem")
 		return
 	}
 	bts, err = z.Worktree.UnmarshalMsg(bts)
@@ -13789,7 +13833,7 @@ func (z *GitCreateWorktreeResult) UnmarshalMsg(bts []byte) (o []byte, err error)
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *GitCreateWorktreeResult) Msgsize() (s int) {
-	s = 1 + z.Worktree.Msgsize()
+	s = 1 + msgp.StringPrefixSize + len(z.SetupProblem) + z.Worktree.Msgsize()
 	return
 }
 
@@ -14078,6 +14122,100 @@ func (z *GitDropStashRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *GitDropStashRequest) Msgsize() (s int) {
 	s = 1 + msgp.StringPrefixSize + len(z.RepositoryRoot) + z.Selection.Msgsize()
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z *GitExplainRequest) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 2
+	o = append(o, 0x92)
+	o = msgp.AppendString(o, z.RepositoryRoot)
+	o, err = z.Selection.MarshalMsg(o)
+	if err != nil {
+		err = msgp.WrapError(err, "Selection")
+		return
+	}
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *GitExplainRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+		return
+	}
+	z.RepositoryRoot, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "RepositoryRoot")
+		return
+	}
+	bts, err = z.Selection.UnmarshalMsg(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Selection")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *GitExplainRequest) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.RepositoryRoot) + z.Selection.Msgsize()
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z *GitExplainResult) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 1
+	o = append(o, 0x91)
+	o, err = z.Answer.MarshalMsg(o)
+	if err != nil {
+		err = msgp.WrapError(err, "Answer")
+		return
+	}
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *GitExplainResult) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 1 {
+		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
+		return
+	}
+	bts, err = z.Answer.UnmarshalMsg(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Answer")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *GitExplainResult) Msgsize() (s int) {
+	s = 1 + z.Answer.Msgsize()
 	return
 }
 
@@ -16578,10 +16716,18 @@ func (z GitPreviewUnshelfRequest) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
-func (z GitPreviewWorktreeRequest) MarshalMsg(b []byte) (o []byte, err error) {
+func (z *GitPreviewWorktreeRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 3
-	o = append(o, 0x93)
+	// array header, size 4
+	o = append(o, 0x94)
+	if z.Setup == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Setup)))
+		for za0001 := range z.Setup {
+			o = msgp.AppendString(o, z.Setup[za0001])
+		}
+	}
 	o = msgp.AppendString(o, z.RepositoryRoot)
 	o = msgp.AppendString(o, z.Path)
 	o = msgp.AppendString(o, z.Branch)
@@ -16600,9 +16746,36 @@ func (z *GitPreviewWorktreeRequest) UnmarshalMsg(bts []byte) (o []byte, err erro
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 3 {
-		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+	if zb0001 != 4 {
+		err = msgp.ArrayError{Wanted: 4, Got: zb0001}
 		return
+	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Setup = nil
+	} else {
+		var zb0002 uint32
+		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Setup")
+			return
+		}
+		if uint64(zb0002)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Setup != nil && cap(z.Setup) >= int(zb0002) {
+			z.Setup = (z.Setup)[:zb0002]
+		} else {
+			z.Setup = make([]string, zb0002)
+		}
+		for za0001 := range z.Setup {
+			z.Setup[za0001], bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Setup", za0001)
+				return
+			}
+		}
 	}
 	z.RepositoryRoot, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
@@ -16624,8 +16797,12 @@ func (z *GitPreviewWorktreeRequest) UnmarshalMsg(bts []byte) (o []byte, err erro
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
-func (z GitPreviewWorktreeRequest) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.RepositoryRoot) + msgp.StringPrefixSize + len(z.Path) + msgp.StringPrefixSize + len(z.Branch)
+func (z *GitPreviewWorktreeRequest) Msgsize() (s int) {
+	s = 1 + msgp.ArrayHeaderSize
+	for za0001 := range z.Setup {
+		s += msgp.StringPrefixSize + len(z.Setup[za0001])
+	}
+	s += msgp.StringPrefixSize + len(z.RepositoryRoot) + msgp.StringPrefixSize + len(z.Path) + msgp.StringPrefixSize + len(z.Branch)
 	return
 }
 
@@ -25003,10 +25180,19 @@ func (z Progress) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
-func (z ProjectFormatRequest) MarshalMsg(b []byte) (o []byte, err error) {
+func (z *ProjectFormatRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 1
-	o = append(o, 0x91)
+	// array header, size 3
+	o = append(o, 0x93)
+	o = msgp.AppendBool(o, z.Selected)
+	if z.Paths == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Paths)))
+		for za0001 := range z.Paths {
+			o = msgp.AppendString(o, z.Paths[za0001])
+		}
+	}
 	o = msgp.AppendString(o, z.RequestID)
 	return
 }
@@ -25023,9 +25209,41 @@ func (z *ProjectFormatRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 1 {
-		err = msgp.ArrayError{Wanted: 1, Got: zb0001}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
 		return
+	}
+	z.Selected, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Selected")
+		return
+	}
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Paths = nil
+	} else {
+		var zb0002 uint32
+		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Paths")
+			return
+		}
+		if uint64(zb0002)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Paths != nil && cap(z.Paths) >= int(zb0002) {
+			z.Paths = (z.Paths)[:zb0002]
+		} else {
+			z.Paths = make([]string, zb0002)
+		}
+		for za0001 := range z.Paths {
+			z.Paths[za0001], bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Paths", za0001)
+				return
+			}
+		}
 	}
 	z.RequestID, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
@@ -25037,8 +25255,12 @@ func (z *ProjectFormatRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
-func (z ProjectFormatRequest) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.RequestID)
+func (z *ProjectFormatRequest) Msgsize() (s int) {
+	s = 1 + msgp.BoolSize + msgp.ArrayHeaderSize
+	for za0001 := range z.Paths {
+		s += msgp.StringPrefixSize + len(z.Paths[za0001])
+	}
+	s += msgp.StringPrefixSize + len(z.RequestID)
 	return
 }
 

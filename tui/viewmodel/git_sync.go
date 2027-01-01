@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"crude/workspace"
 	"crude/workspace/gitrepo"
 
 	tea "charm.land/bubbletea/v2"
@@ -134,6 +135,9 @@ func (m *App) applyGitRemoteResult(msg sourceControlResultMsg) tea.Cmd {
 		}
 		if uncertain, ok := errors.AsType[*coreclient.UncertainError](msg.err); ok {
 			summary := msg.remoteLabel + " outcome unknown. Check the remote before you try again."
+			if msg.remoteLabel == "Create worktree" {
+				summary = "Check the worktree and setup results before you try again."
+			}
 			// The status operation could not confirm the result; do not
 			// report that the Git effect failed or that Stop took effect.
 			m.finishGitOperation(msg.gen, statuscenter.OperationFailed, summary)
@@ -153,6 +157,9 @@ func (m *App) applyGitRemoteResult(msg sourceControlResultMsg) tea.Cmd {
 			return m.refreshSourceControl()
 		}
 		summary, detail := gitRemoteFailureText(msg.remoteLabel, msg.err)
+		if problem, ok := errors.AsType[*worktreeSetupError](msg.err); ok {
+			summary = problem.Error()
+		}
 		m.finishGitOperation(msg.gen, statuscenter.OperationFailed, detail)
 		m.ws.Status().SetIssue(statuscenter.IssueSnapshot{ID: "git", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()}, Severity: statuscenter.SeverityError, Summary: summary, Detail: detail})
 		// The panel keeps the failure through the refresh below, until the
@@ -644,6 +651,10 @@ func (m *App) applyGitMergeDecision(msg gitMergeDecisionMsg) tea.Cmd {
 		m.openFileAtLine(filepath.Join(root, filepath.FromSlash(decision.Path)), decision.Line)
 	case gitmerge.DecideAbort:
 		m.confirmAbortGitOperation()
+	case gitmerge.DecideSuggest:
+		if target, ok := m.gitRefTargetNow(); ok {
+			m.askGitHelp(target, workspace.GitHelpRequest{Conflict: decision.Path, Fingerprint: decision.Fingerprint}, dialog)
+		}
 	case gitmerge.DecideSimple:
 		return m.gitSimpleConflicts(dialog, nil)
 	case gitmerge.DecideComplete:

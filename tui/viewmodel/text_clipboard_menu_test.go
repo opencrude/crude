@@ -124,6 +124,14 @@ func TestInputContextMenuOffersWholeDraftCopyCut(t *testing.T) {
 	if st == nil {
 		t.Fatal("input context menu was not built")
 	}
+	for i, label := range []string{"Cut", "Copy", "Paste", "Select all"} {
+		if got := st.Sections[0].Items[i].Label; got != label {
+			t.Fatalf("clipboard command %d: got %q want %q", i, got, label)
+		}
+	}
+	if st.Cursor != 1 {
+		t.Fatal("Enter would remove the draft")
+	}
 	for _, label := range []string{"Paste", "Copy", "Cut", "Clear input"} {
 		if item := menuItem(t, st, label); item.Disabled {
 			t.Fatalf("%q should be enabled with a non-empty draft", label)

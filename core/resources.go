@@ -297,6 +297,10 @@ func (a *actor) prepareClientResource(request coreprotocol.Request, client *Conn
 			return bad(err)
 		}
 		return func(ctx context.Context) coreprotocol.Response {
+			if input.Selected || len(input.Paths) != 0 {
+				value, err := a.ws.FormatSelectedFiles(ctx, input.Paths)
+				return ok(wire(value), err)
+			}
 			value, err := a.ws.FormatProject(ctx)
 			return ok(wire(value), err)
 		}, true

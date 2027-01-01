@@ -551,6 +551,18 @@ func (m *App) unstageGitChanges(changes []gitrepo.Change) tea.Cmd {
 // commitGit commits exactly the set the panel showed and stages the files of it
 // that are not staged yet. A staged set the user did not see fails closed.
 func (m *App) commitGit(request gitpanel.CommitRequest) tea.Cmd {
+	if len(request.Paths) > 0 && m.formatBeforeCommit() {
+		m.git.panel.SetBusy("")
+		if target, ok := m.gitCommitTarget(); ok {
+			return m.formatGitFiles(target, request, func() tea.Cmd { return m.commitGitPrepared(request) })
+		}
+		m.gitRefused("Could not format files", gitrepo.ErrReviewStale)
+		return nil
+	}
+	return m.commitGitPrepared(request)
+}
+
+func (m *App) commitGitPrepared(request gitpanel.CommitRequest) tea.Cmd {
 	if len(request.Stage) != 0 {
 		if path := m.gitDirtyEditor(request.Changes); path != "" {
 			m.git.panel.SetErrorText(fmt.Sprintf("%s has unsaved edits · save it before you commit it", path))

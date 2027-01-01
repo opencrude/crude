@@ -3,8 +3,14 @@ package shellport
 import (
 	"context"
 
+	"crude/workspace"
 	"crude/workspace/gitrepo"
 )
+
+// GitHelp explains selected changes without running an agent or editing files.
+type GitHelp interface {
+	ReviewGit(context.Context, string, workspace.GitHelpRequest) (workspace.GitHelpResult, error)
+}
 
 // GitRepositories exposes exact worktree selection without changing the
 // workspace's default source-control service.

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"crude/text/textencoding"
+	"crude/types/setting"
 	"crude/workspace/document"
 	"crude/workspace/fileops"
 	"crude/workspace/livedoc"
@@ -93,5 +94,16 @@ func TestFormatProjectPreservesEncodingAndContinuesPastUnreadableFiles(t *testin
 	}
 	if data, err := os.ReadFile(bad); err != nil || string(data) != string([]byte{0xff, 0x80}) {
 		t.Fatal("format modified the unreadable file")
+	}
+}
+
+func TestSelectedFormatRequiresFilesAndTrust(t *testing.T) {
+	w := NewWorkspace(t.TempDir(), "", "", setting.Settings{}, nil)
+	t.Cleanup(w.Close)
+	for _, files := range [][]string{nil, {}, make([]string, formatProjectMaxFiles+1), {"sample.go"}} {
+		result, err := w.FormatSelectedFiles(t.Context(), files)
+		if err == nil || result.Changed != 0 || result.SafetySnapshotID != "" {
+			t.Fatalf("unexpected edit of %d files: %+v %v", len(files), result, err)
+		}
 	}
 }

@@ -559,7 +559,9 @@ func gitBranches(repo *git.Repository, current string) []BranchSummary {
 			if short == "HEAD" || strings.HasSuffix(short, "/HEAD") {
 				return nil
 			}
-			if target, err := repo.Reference(name, false); err == nil && target.Type() == plumbing.SymbolicReference {
+			// References already yields unresolved refs. Looking each name up
+			// again rescans packed-refs once per tracking branch.
+			if ref.Type() == plumbing.SymbolicReference {
 				return nil
 			}
 			remote = append(remote, BranchSummary{Name: short, Tip: ref.Hash().String(), Remote: true})

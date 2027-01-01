@@ -21,8 +21,8 @@ type GitBlameOptions interface {
 // GitWorktreeCreation reviews a new worktree with the ignored files that come
 // along, and makes it.
 type GitWorktreeCreation interface {
-	PreviewWorktree(ctx context.Context, branch, path string) (gitrepo.WorktreeIncludePreview, error)
-	CreateWorktreeReviewed(ctx context.Context, branch, path, token string) (gitrepo.Worktree, error)
+	PreviewWorktree(ctx context.Context, branch, path string, setup []string) (gitrepo.WorktreeIncludePreview, error)
+	CreateWorktreeReviewed(ctx context.Context, branch, path, token string, setup []string) (gitrepo.Worktree, error)
 }
 
 // GitCommitExtract takes changes out of a commit of the checked-out branch.

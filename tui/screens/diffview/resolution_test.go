@@ -106,3 +106,66 @@ func TestPrepareChangesUsesExactRegions(t *testing.T) {
 		t.Fatal("misaligned regions must be refused")
 	}
 }
+
+func TestResolutionActionsStayWhole(t *testing.T) {
+	c := Comparison{BeforeLabel: "Current · HEAD", AfterLabel: "Incoming · topic", Before: "mine\n", After: "theirs\n"}
+	s, host := resolvingScreen(t, c, ChoiceLeft)
+	s.SetCommit("Resolve file", "Ctrl+S", "save", true)
+	for _, w := range []int{44, 33, 110} {
+		host.Resize(w, 14)
+		host.Layout()
+		text := paintText(host, w, 14)
+		for _, want := range []string{"Resolve file", "mine", "theirs"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("width %d missing %q:\n%s", w, want, text)
+			}
+		}
+		for y, row := range strings.Split(text, "\n") {
+			if at := strings.Index(row, "Resolve file"); at >= 0 {
+				x := len([]rune(row[:at])) + 1
+				result := host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+				host.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+				if result.Action == nil || result.Action.ID != "save" {
+					t.Fatalf("width %d: click at %d,%d did not resolve: %+v\n%s", w, x, y, result.Action, text)
+				}
+			}
+		}
+	}
+}
+
+func TestResultTracksUnequalRegionsAndResize(t *testing.T) {
+	c := Comparison{Before: "head\na\nb\ncontext\nc\ntail\n", After: "head\nx\ncontext\ny\nz\ntail\n"}
+	s, h := resolvingScreen(t, c, ChoiceNone)
+	s.EnableResult()
+	s.SetChoices([]Choice{ChoiceBoth, ChoiceBoth})
+	for _, width := range []int{120, 64, 40, 120} {
+		h.Resize(width, 18)
+		h.Layout()
+		painted := paintText(h, width, 18)
+		if width < 84 {
+			if strings.Contains(painted, "Result") {
+				t.Fatal(painted)
+			}
+			continue
+		}
+		if s.rowCount() != 9 || !strings.Contains(painted, "tail") {
+			t.Fatalf("rows=%d:\n%s", s.rowCount(), painted)
+		}
+		s.result.selected, s.result.all = true, true
+		if text := s.result.SelectedText(); text != "head\na\nb\nx\ncontext\nc\ny\nz\ntail\n" {
+			t.Fatalf("wrong result: %q", text)
+		}
+		if change, first := s.firstChangeRow(5); change != 1 || !first {
+			t.Fatal("wrong gutter after keeping both")
+		}
+	}
+	s.choose(0, ChoiceRight)
+	s.choose(1, ChoiceLeft)
+	if s.rowCount() != 7 || s.result.HasActiveSelection() {
+		t.Fatal("old alignment or selection survived")
+	}
+	s.result.selected, s.result.all = true, true
+	if out, ok := s.ResolvedText(); !ok || s.result.SelectedText() != out {
+		t.Fatalf("preview %q != resolved %q", s.result.SelectedText(), out)
+	}
+}

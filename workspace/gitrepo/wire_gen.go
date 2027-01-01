@@ -7940,13 +7940,21 @@ func (z WorktreeIncludeLimits) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *WorktreeIncludePreview) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 9
-	o = append(o, 0x99)
+	// array header, size 10
+	o = append(o, 0x9a)
 	o = msgp.AppendString(o, z.RepositoryRoot)
 	o = msgp.AppendString(o, z.Head)
 	o = msgp.AppendString(o, z.Branch)
 	o = msgp.AppendString(o, z.Path)
 	o = msgp.AppendString(o, z.Token)
+	if z.Setup == nil { // allownil: if nil
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendArrayHeader(o, uint32(len(z.Setup)))
+		for za0001 := range z.Setup {
+			o = msgp.AppendString(o, z.Setup[za0001])
+		}
+	}
 	// array header, size 2
 	o = append(o, 0x92)
 	o = msgp.AppendInt(o, z.Limits.Files)
@@ -7955,11 +7963,11 @@ func (z *WorktreeIncludePreview) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendNil(o)
 	} else {
 		o = msgp.AppendArrayHeader(o, uint32(len(z.Files)))
-		for za0001 := range z.Files {
+		for za0002 := range z.Files {
 			// array header, size 2
 			o = append(o, 0x92)
-			o = msgp.AppendString(o, z.Files[za0001].Path)
-			o = msgp.AppendInt64(o, z.Files[za0001].Size)
+			o = msgp.AppendString(o, z.Files[za0002].Path)
+			o = msgp.AppendInt64(o, z.Files[za0002].Size)
 		}
 	}
 	o = msgp.AppendInt(o, z.Count)
@@ -7979,8 +7987,8 @@ func (z *WorktreeIncludePreview) UnmarshalMsg(bts []byte) (o []byte, err error) 
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 9 {
-		err = msgp.ArrayError{Wanted: 9, Got: zb0001}
+	if zb0001 != 10 {
+		err = msgp.ArrayError{Wanted: 10, Got: zb0001}
 		return
 	}
 	z.RepositoryRoot, bts, err = msgp.ReadStringBytes(bts)
@@ -8008,18 +8016,45 @@ func (z *WorktreeIncludePreview) UnmarshalMsg(bts []byte) (o []byte, err error) 
 		err = msgp.WrapError(err, "Token")
 		return
 	}
-	var zb0002 uint32
-	zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if msgp.IsNil(bts) {
+		bts = bts[1:]
+		z.Setup = nil
+	} else {
+		var zb0002 uint32
+		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Setup")
+			return
+		}
+		if uint64(zb0002)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if z.Setup != nil && cap(z.Setup) >= int(zb0002) {
+			z.Setup = (z.Setup)[:zb0002]
+		} else {
+			z.Setup = make([]string, zb0002)
+		}
+		for za0001 := range z.Setup {
+			z.Setup[za0001], bts, err = msgp.ReadStringBytes(bts)
+			if err != nil {
+				err = msgp.WrapError(err, "Setup", za0001)
+				return
+			}
+		}
+	}
+	var zb0003 uint32
+	zb0003, bts, err = msgp.ReadArrayHeaderBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Limits")
 		return
 	}
-	if uint64(zb0002)*1 > uint64(len(bts)) {
+	if uint64(zb0003)*1 > uint64(len(bts)) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0002 != 2 {
-		err = msgp.ArrayError{Wanted: 2, Got: zb0002}
+	if zb0003 != 2 {
+		err = msgp.ArrayError{Wanted: 2, Got: zb0003}
 		return
 	}
 	z.Limits.Files, bts, err = msgp.ReadIntBytes(bts)
@@ -8036,44 +8071,44 @@ func (z *WorktreeIncludePreview) UnmarshalMsg(bts []byte) (o []byte, err error) 
 		bts = bts[1:]
 		z.Files = nil
 	} else {
-		var zb0003 uint32
-		zb0003, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		var zb0004 uint32
+		zb0004, bts, err = msgp.ReadArrayHeaderBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Files")
 			return
 		}
-		if uint64(zb0003)*1 > uint64(len(bts)) {
+		if uint64(zb0004)*1 > uint64(len(bts)) {
 			err = msgp.ErrShortBytes
 			return
 		}
-		if z.Files != nil && cap(z.Files) >= int(zb0003) {
-			z.Files = (z.Files)[:zb0003]
+		if z.Files != nil && cap(z.Files) >= int(zb0004) {
+			z.Files = (z.Files)[:zb0004]
 		} else {
-			z.Files = make([]WorktreeIncludeFile, zb0003)
+			z.Files = make([]WorktreeIncludeFile, zb0004)
 		}
-		for za0001 := range z.Files {
-			var zb0004 uint32
-			zb0004, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		for za0002 := range z.Files {
+			var zb0005 uint32
+			zb0005, bts, err = msgp.ReadArrayHeaderBytes(bts)
 			if err != nil {
-				err = msgp.WrapError(err, "Files", za0001)
+				err = msgp.WrapError(err, "Files", za0002)
 				return
 			}
-			if uint64(zb0004)*1 > uint64(len(bts)) {
+			if uint64(zb0005)*1 > uint64(len(bts)) {
 				err = msgp.ErrShortBytes
 				return
 			}
-			if zb0004 != 2 {
-				err = msgp.ArrayError{Wanted: 2, Got: zb0004}
+			if zb0005 != 2 {
+				err = msgp.ArrayError{Wanted: 2, Got: zb0005}
 				return
 			}
-			z.Files[za0001].Path, bts, err = msgp.ReadStringBytes(bts)
+			z.Files[za0002].Path, bts, err = msgp.ReadStringBytes(bts)
 			if err != nil {
-				err = msgp.WrapError(err, "Files", za0001, "Path")
+				err = msgp.WrapError(err, "Files", za0002, "Path")
 				return
 			}
-			z.Files[za0001].Size, bts, err = msgp.ReadInt64Bytes(bts)
+			z.Files[za0002].Size, bts, err = msgp.ReadInt64Bytes(bts)
 			if err != nil {
-				err = msgp.WrapError(err, "Files", za0001, "Size")
+				err = msgp.WrapError(err, "Files", za0002, "Size")
 				return
 			}
 		}
@@ -8094,9 +8129,13 @@ func (z *WorktreeIncludePreview) UnmarshalMsg(bts []byte) (o []byte, err error) 
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *WorktreeIncludePreview) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.RepositoryRoot) + msgp.StringPrefixSize + len(z.Head) + msgp.StringPrefixSize + len(z.Branch) + msgp.StringPrefixSize + len(z.Path) + msgp.StringPrefixSize + len(z.Token) + 1 + msgp.IntSize + msgp.Int64Size + msgp.ArrayHeaderSize
-	for za0001 := range z.Files {
-		s += 1 + msgp.StringPrefixSize + len(z.Files[za0001].Path) + msgp.Int64Size
+	s = 1 + msgp.StringPrefixSize + len(z.RepositoryRoot) + msgp.StringPrefixSize + len(z.Head) + msgp.StringPrefixSize + len(z.Branch) + msgp.StringPrefixSize + len(z.Path) + msgp.StringPrefixSize + len(z.Token) + msgp.ArrayHeaderSize
+	for za0001 := range z.Setup {
+		s += msgp.StringPrefixSize + len(z.Setup[za0001])
+	}
+	s += 1 + msgp.IntSize + msgp.Int64Size + msgp.ArrayHeaderSize
+	for za0002 := range z.Files {
+		s += 1 + msgp.StringPrefixSize + len(z.Files[za0002].Path) + msgp.Int64Size
 	}
 	s += msgp.IntSize + msgp.Int64Size
 	return

@@ -31,9 +31,10 @@ type GitListWorktreesResult struct {
 
 // GitPreviewWorktreeRequest names the new branch and folder.
 type GitPreviewWorktreeRequest struct {
-	RepositoryRoot string `json:"repository_root"`
-	Path           string `json:"path"`
-	Branch         string `json:"branch"`
+	Setup          []string `json:"setup,omitempty"`
+	RepositoryRoot string   `json:"repository_root"`
+	Path           string   `json:"path"`
+	Branch         string   `json:"branch"`
 }
 
 // GitPreviewWorktreeResult lists the ignored files that come along.
@@ -44,15 +45,17 @@ type GitPreviewWorktreeResult struct {
 // GitCreateWorktreeRequest selects a source and a new workspace-relative folder
 // and branch. Without the token of a preview no ignored file comes along.
 type GitCreateWorktreeRequest struct {
-	RepositoryRoot string `json:"repository_root"`
-	Path           string `json:"path"`
-	Branch         string `json:"branch"`
-	Token          string `json:"token,omitempty"`
+	RepositoryRoot string   `json:"repository_root"`
+	Path           string   `json:"path"`
+	Branch         string   `json:"branch"`
+	Token          string   `json:"token,omitempty"`
+	Setup          []string `json:"setup,omitempty"`
 }
 
 // GitCreateWorktreeResult identifies the created worktree.
 type GitCreateWorktreeResult struct {
-	Worktree gitrepo.Worktree `json:"worktree"`
+	SetupProblem string           `json:"setup_problem,omitempty"`
+	Worktree     gitrepo.Worktree `json:"worktree"`
 }
 
 // GitExportPatchRequest selects a change area, exact change rows or one

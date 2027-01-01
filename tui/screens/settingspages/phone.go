@@ -335,7 +335,7 @@ func (c *capabilityCatalog) paintPhoneCard(buf *surface.CellBuffer, x, y, width 
 	bg, room := tokens.Color(pageSurface), width
 	if localRow > 0 {
 		c.paintCardLine(buf, x, y, room, card, localRow, bg, tokens)
-		ui.LeadNote(buf, x, y, x+room)
+		tokens.OffsetLine(buf, x, y, x+room, ui.LeadNote)
 		return
 	}
 	if button := c.storeButton(card.entry, width); button.W > 0 {
@@ -343,7 +343,7 @@ func (c *capabilityCatalog) paintPhoneCard(buf *surface.CellBuffer, x, y, width 
 		room = max(0, room-button.W-1)
 	}
 	buf.WriteString(x, y, rendering.TruncateVisual(card.lines[0], room, "…"), tokens.Color(ui.ColorFg), bg, cell.AttrBold)
-	ui.LeadTitle(buf, x, y, x+room)
+	tokens.OffsetLine(buf, x, y, x+room, ui.LeadTitle)
 }
 
 // PhoneFiltersMsg asks the shell to open the filters of the page's list

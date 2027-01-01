@@ -96,7 +96,7 @@ func (l *list) paintPhoneRow(buf *surface.CellBuffer, x, y, width int, r row, bg
 			place += " · " + tag
 		}
 		buf.WriteString(x+phoneTextX, y, rendering.TruncateVisual(place, max(0, width-phoneTextX), "…"), muted, bg, 0)
-		ui.LeadNote(buf, x+phoneTextX, y, x+width)
+		l.owner.tokens.OffsetLine(buf, x+phoneTextX, y, x+width, ui.LeadNote)
 		return
 	}
 	ink, mark := t.Color(ui.ColorFg), t.Color(severityRole(p.Severity))
@@ -111,7 +111,7 @@ func (l *list) paintPhoneRow(buf *surface.CellBuffer, x, y, width int, r row, bg
 		buf.WriteString(x, y, ui.DiagnosticGlyph(int(p.Severity)+1, t.NerdFont()), mark, bg, 0)
 	}
 	buf.WriteString(x+phoneTextX, y, rendering.TruncateVisual(r.text, max(0, width-phoneTextX), "…"), ink, bg, 0)
-	ui.LeadTitle(buf, x, y, x+width) // with its mark
+	l.owner.tokens.OffsetLine(buf, x, y, x+width, ui.LeadTitle) // with its mark
 }
 
 // paintPhoneFile draws a file as the other phone lists do: its large icon,

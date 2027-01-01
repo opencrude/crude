@@ -635,6 +635,9 @@ func (ab *ActionBar) Layout(ctx LayoutContext, r Rect) {
 	ab.tight = ctx.Short
 	ab.SetBounds(r)
 	ab.wrapped = false
+	for i := range ab.buttons {
+		ab.buttons[i].button.dense = false
+	}
 	// Touch buttons need their full height; a shorter bar keeps compact
 	// buttons on one row (or wrapped rows) instead of losing them.
 	ab.touch = ctx.Touch && !ab.links && ab.touchHeight(r.W) <= r.H
@@ -678,6 +681,7 @@ func (ab *ActionBar) Layout(ctx LayoutContext, r Rect) {
 					x += max(0, r.W-row.width)
 				}
 				b := &ab.buttons[i]
+				b.button.dense = stride == 1
 				label := b.label
 				if ab.labelWidth(label) > r.W {
 					label = b.title

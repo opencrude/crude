@@ -23,10 +23,12 @@ import (
 
 // treeClipboard is a cut or copied tree entry, owned by one workspace.
 type treeClipboard struct {
-	owner shellport.Workspace
-	path  string
-	paths []string
-	cut   bool
+	owner     shellport.Workspace
+	path      string
+	paths     []string
+	cut       bool
+	sequence  uint32
+	localOnly bool
 }
 
 type treeCopyResultMsg struct {
@@ -84,7 +86,7 @@ func (m *App) handleTreeAction(a *ui.Action) (tea.Cmd, bool) {
 	case shelltree.ActionDelete:
 		m.startDeleteInTree(path)
 	case shelltree.ActionCut, shelltree.ActionCopy:
-		m.setTreeClipboard(path, a.ID == shelltree.ActionCut)
+		return m.setTreeClipboard(path, a.ID == shelltree.ActionCut), true
 	case shelltree.ActionPaste:
 		return m.pasteTreeEntry(m.treeTargetDir(path)), true
 	case shelltree.ActionDuplicate:
@@ -149,9 +151,9 @@ func (m *App) treeMoveConfirmKey(msg tea.KeyPressMsg) tea.Cmd {
 	return cmd
 }
 
-func (m *App) setTreeClipboard(path string, cut bool) {
+func (m *App) setTreeClipboard(path string, cut bool) tea.Cmd {
 	if path == "" {
-		return
+		return nil
 	}
 	m.tree.clip = &treeClipboard{owner: m.ws, path: path, cut: cut}
 	verb := "Copied"
@@ -159,13 +161,14 @@ func (m *App) setTreeClipboard(path string, cut bool) {
 		verb = "Cut"
 	}
 	m.Feedback.NotifyInfo(verb + " " + filepath.Base(path) + ". Select a folder and press Ctrl+V to paste.")
+	return m.publishTreeFiles()
 }
 
 func (m *App) treeClipboardReady() bool {
 	return m.tree.clip != nil && m.tree.clip.owner == m.ws
 }
 
-func (m *App) pasteTreeEntry(dir string) tea.Cmd {
+func (m *App) pasteLocalTreeEntry(dir string) tea.Cmd {
 	if !m.treeClipboardReady() {
 		m.Feedback.NotifyInfo("Nothing to paste. Cut or copy a file first.")
 		return nil
@@ -308,6 +311,7 @@ func (m *App) treeGroupAction(id string, paths []string) tea.Cmd {
 	case shelltree.ActionCopy:
 		m.tree.clip = &treeClipboard{owner: m.ws, path: roots[0], paths: roots}
 		m.Feedback.NotifyInfo(fmt.Sprintf("Copied %d items. Select a folder and press Ctrl+V.", len(roots)))
+		return m.publishTreeFiles()
 	case shelltree.ActionDuplicate:
 		var cmds []tea.Cmd
 		given := make(map[string]bool, len(roots))

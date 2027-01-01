@@ -21,11 +21,12 @@ import (
 
 func TestPaintGoldenCellBufferContract(t *testing.T) {
 	screen, host := searchHost(t)
-	// A golden fixes font preference explicitly, rather than encoding an OS
-	// heuristic as different expected product geometry.
+	// The recorded frame uses both the icon font and curved controls.
+	// Neither capability follows from the operating system.
 	th := theme.DefaultDark()
 	nerd := true
 	th.Tree.Config.UseNerdFont = &nerd
+	th.Shapes = theme.RasterCurves
 	host.SetTheme(th)
 	screen.SetQuery("needle")
 	screen.ScheduleSearch()

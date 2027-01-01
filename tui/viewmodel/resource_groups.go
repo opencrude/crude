@@ -20,9 +20,12 @@ func (m *App) openRowMenu(bounds ui.Rect, matches func(int) bool, menu *ui.Conte
 	if menu == nil || bounds.Empty() {
 		return nil
 	}
+	if press := m.placement.press; press.Button != tea.MouseNone && bounds.Contains(press.X, press.Y) && matches(press.Y-bounds.Y) {
+		return m.openContextMenuState(press, menu)
+	}
 	for y := range bounds.H {
 		if matches(y) {
-			return m.openMenuFor(ui.Rect{X: bounds.X + max(0, bounds.W-2), Y: bounds.Y + y, W: 1, H: 1}, menu)
+			return m.openMenuFor(ui.Rect{X: bounds.X + min(1, bounds.W-1), Y: bounds.Y + y, W: 1, H: 1}, menu)
 		}
 	}
 	return nil

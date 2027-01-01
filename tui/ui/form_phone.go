@@ -334,9 +334,9 @@ func (ff *FormField) paintPhone(buf *surface.CellBuffer, originX, originY int, c
 	}
 	below := s.label.H > 0 && (s.value.H == 1 || ff.area != nil && s.value.H > 0) && s.value.Y == s.label.Y+s.label.H
 	if below { // the value is too long to stand beside its label
-		LeadTitle(buf, x, y+s.label.Y, x+r.W)
+		ff.tokens.OffsetLine(buf, x, y+s.label.Y, x+r.W, LeadTitle)
 		for i := range min(s.value.H, r.H-s.value.Y) {
-			LeadNote(buf, x+s.value.X, y+s.value.Y+i, x+r.W)
+			ff.tokens.OffsetLine(buf, x+s.value.X, y+s.value.Y+i, x+r.W, LeadNote)
 		}
 	}
 	room := r.W
@@ -351,8 +351,8 @@ func (ff *FormField) paintPhone(buf *surface.CellBuffer, originX, originY int, c
 		}
 		buf.WriteString(x, y+s.notes+i, text, ff.tokensColor(role, muted), bg, 0)
 		if explained {
-			LeadTitle(buf, x, y+s.label.Y, x+r.W)
-			LeadNote(buf, x, y+s.notes+i, x+r.W)
+			ff.tokens.OffsetLine(buf, x, y+s.label.Y, x+r.W, LeadTitle)
+			ff.tokens.OffsetLine(buf, x, y+s.notes+i, x+r.W, LeadNote)
 		}
 	})
 }
@@ -484,8 +484,8 @@ func (ff *FormField) paintPhoneCard(buf *surface.CellBuffer, originX, originY in
 	buf.WriteString(x+phoneBoxPad, line, rendering.TruncateVisual(ff.field.Label, max(0, card.W-2*phoneBoxPad), "…"), fg, fill, cell.AttrBold)
 	for i, text := range ff.phoneCardText(card.W) {
 		buf.WriteString(x+phoneBoxPad, line+1+i, text, muted, fill, 0)
-		LeadTitle(buf, x+phoneBoxPad, line, x+card.W)
-		LeadNote(buf, x+phoneBoxPad, line+1+i, x+card.W)
+		ff.tokens.OffsetLine(buf, x+phoneBoxPad, line, x+card.W, LeadTitle)
+		ff.tokens.OffsetLine(buf, x+phoneBoxPad, line+1+i, x+card.W, LeadNote)
 	}
 	if ff.phoneCardSearches() {
 		ff.selectFilter.Paint(buf, x, y, ctx)

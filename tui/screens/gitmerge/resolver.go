@@ -34,6 +34,7 @@ const (
 	DecideSelect   = "select"   // Path
 	DecideSave     = "save"     // Path, Fingerprint, Choices
 	DecideOpen     = "open"     // Path, Line (1-based)
+	DecideSuggest  = "suggest"  // Path, Fingerprint
 	DecideSimple   = "simple"   // resolve what needs no decision
 	DecideAbort    = "abort"    //
 	DecideComplete = "complete" //
@@ -41,6 +42,7 @@ const (
 
 	actionSave     = "git-merge.save"
 	actionOpen     = "git-merge.open"
+	actionSuggest  = "git-merge.suggest"
 	actionSimple   = "git-merge.simple"
 	actionAbort    = "git-merge.abort"
 	actionComplete = "git-merge.complete"
@@ -95,8 +97,10 @@ func New(tokens *ui.TokenSet, decide func(Decision) tea.Cmd) *Resolver {
 	r.viewer = diffview.NewWithID(tokens.Theme(), viewerID)
 	r.viewer.SetTokens(tokens)
 	r.viewer.SetResolvable(true, diffview.ChoiceNone)
+	r.viewer.EnableResult()
 	r.viewer.SetOnResolutionChange(r.syncActions)
 	r.actions = ui.NewActionBar(barID, tokens)
+	r.actions.SetWrap(true)
 	r.actions.SetCancelAction(actionClose)
 	r.syncActions()
 	return r
@@ -222,6 +226,40 @@ func (r *Resolver) File() (gitrepo.ConflictFile, bool) {
 	return *r.file, true
 }
 
+// Suggest fills undecided regions of this exact preview. It never writes
+// the file, stages changes or replaces an answer made during the request.
+func (r *Resolver) Suggest(path, fingerprint string, proposed []gitrepo.ConflictChoice) bool {
+	if r.file == nil || r.file.Path != path || fingerprint == "" || r.file.Fingerprint != fingerprint || r.busy != "" || r.loading != "" {
+		return false
+	}
+	choices := r.viewer.Choices()
+	if len(choices) != len(proposed) {
+		return false
+	}
+	changed := false
+	for i, c := range proposed {
+		if choices[i] != diffview.ChoiceNone || c == gitrepo.ChooseNone {
+			continue
+		}
+		switch c {
+		case gitrepo.ChooseCurrent:
+			choices[i] = diffview.ChoiceLeft
+		case gitrepo.ChooseIncoming:
+			choices[i] = diffview.ChoiceRight
+		case gitrepo.ChooseBoth:
+			choices[i] = diffview.ChoiceBoth
+		default:
+			return false
+		}
+		changed = true
+	}
+	if changed {
+		r.viewer.SetChoices(choices)
+		r.syncActions()
+	}
+	return changed
+}
+
 // Choices returns the decided choice of every conflict in the file.
 func (r *Resolver) Choices() []gitrepo.ConflictChoice {
 	choices := r.viewer.Choices()
@@ -280,6 +318,7 @@ func (r *Resolver) syncActions() {
 	idle := r.busy == "" && r.loading == ""
 	r.viewer.SetCommit("Resolve file", "Ctrl+S", actionSave, idle && r.file != nil)
 	buttons := []ui.ActionBarButton{{ID: "git-merge/open", Label: "Open in editor", Shortcut: "E", Action: actionOpen, Enabled: idle && r.file != nil, Variant: ui.VariantSecondary}}
+	buttons = append(buttons, ui.ActionBarButton{ID: "git-merge/suggest", Label: "Suggest choices…", Shortcut: "S", Action: actionSuggest, Enabled: idle && r.file != nil, Variant: ui.VariantSecondary})
 	buttons = append(buttons, ui.ActionBarButton{ID: "git-merge/simple", Label: "Resolve simple conflicts…", Shortcut: "R", Action: actionSimple, Enabled: idle && len(r.conflicts) > 0, Variant: ui.VariantSecondary})
 	if r.operation != "" {
 		buttons = append(buttons, ui.ActionBarButton{ID: "git-merge/complete", Label: finish, Action: actionComplete, Enabled: idle && len(r.conflicts) == 0, Variant: ui.VariantPrimary}, ui.ActionBarButton{ID: "git-merge/abort", Label: "Abort…", Action: actionAbort, Enabled: idle, Variant: ui.VariantDanger})
@@ -324,7 +363,8 @@ func (r *Resolver) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	if bounds.H < roomyHeight {
 		bodyY--
 	}
-	bodyH := max(0, bounds.H-bodyY-2)
+	barH := min(bounds.H, r.actions.HeightAt(ctx, bounds.W, max(1, bounds.H-bodyY-2)))
+	bodyH := max(0, bounds.H-bodyY-barH-1)
 	r.viewArea = ui.Rect{Y: bodyY, W: bounds.W, H: bodyH}
 	var files ui.Rect
 	if bounds.W >= 80 && bodyH > 0 {
@@ -340,7 +380,7 @@ func (r *Resolver) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	} else {
 		r.viewer.Layout(ctx, r.viewArea)
 	}
-	r.actions.Layout(ctx, ui.Rect{Y: max(0, bounds.H-1), W: bounds.W, H: min(1, bounds.H)})
+	r.actions.Layout(ctx, ui.Rect{Y: max(0, bounds.H-barH), W: bounds.W, H: barH})
 }
 
 func (r *Resolver) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintContext) {
@@ -397,6 +437,11 @@ func (r *Resolver) act(action string) ui.EventResult {
 			line = conflicts[current].StartLine + 1
 		}
 		return r.emit(Decision{Kind: DecideOpen, Path: r.file.Path, Line: line})
+	case actionSuggest:
+		if r.file == nil || r.busy != "" || r.loading != "" {
+			return ui.EventResult{Handled: true}
+		}
+		return r.emit(Decision{Kind: DecideSuggest, Path: r.file.Path, Fingerprint: r.file.Fingerprint})
 	case actionSimple:
 		if len(r.conflicts) == 0 || r.busy != "" {
 			return ui.EventResult{Handled: true}
@@ -434,6 +479,8 @@ func (r *Resolver) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	switch evt.Key.String() {
 	case "e":
 		return r.act(actionOpen)
+	case "s":
+		return r.act(actionSuggest)
 	case "r":
 		return r.act(actionSimple)
 	case "ctrl+s":

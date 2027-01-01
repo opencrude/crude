@@ -16,6 +16,8 @@ type placementFeature struct {
 	// used, or empty when that was no control on the screen, such as a
 	// shortcut or a row of the palette.
 	origin ui.Rect
+	// A row menu belongs to the actual press, not the end of the row.
+	press tea.Mouse
 }
 
 const (
@@ -32,10 +34,11 @@ const (
 func (m *App) noteOrigin(msg tea.Msg) {
 	switch msg := msg.(type) {
 	case tea.MouseClickMsg:
+		m.placement.press = msg.Mouse()
 		host, x, y := m.rootHost, 0, 0
 		if m.windowManager != nil {
 			if fw := m.windowManager.WindowAt(msg.X, msg.Y); fw != nil {
-				if w, h := fw.Size(); isContextMenuWindow(fw.ID) || fw.Modal() && w <= nearMaxW && h <= nearMaxH {
+				if w, h := fw.Size(); isContextMenuWindow(fw.ID) || msg.Button != tea.MouseRight && fw.Modal() && w <= nearMaxW && h <= nearMaxH {
 					return
 				}
 				host = windowContentHost(fw)
@@ -50,6 +53,7 @@ func (m *App) noteOrigin(msg tea.Msg) {
 			m.placement.origin = ui.Rect{X: r.X + x, Y: r.Y + y, W: r.W, H: r.H}
 		}
 	case tea.KeyPressMsg:
+		m.placement.press = tea.Mouse{}
 		host, x, y := m.rootHost, 0, 0
 		if m.overlayHost != nil {
 			if top := m.overlayHost.Top(); top != nil {

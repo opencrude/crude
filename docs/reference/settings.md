@@ -35,6 +35,11 @@ An application config may contain an inert value for this field; it is never
 published as application or inherited workspace authority. Unrelated application
 saves retain that data without accepting a new or changed value.
 
+**Git → Format before commit** is off by default. In a trusted workspace,
+Crude formats the selected saved files with the same formatters as Format
+Project. Open documents stay with the editor. Crude stops before staging if
+it changes a file. Review the changes and select the lines to commit.
+
 **Repositories → Repository actions → Exclude repository** stores one workspace mapping per worktree. **Include excluded repository…** clears that mapping. Exclusions do not inherit from the application and are not file access controls.
 
 **General → Workspace → Ask before switching** is an application preference. It is

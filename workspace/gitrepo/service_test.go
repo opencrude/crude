@@ -2,6 +2,7 @@ package gitrepo
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -262,5 +263,54 @@ func TestGitSnapshotNamesTheUpstreamOfEachBranch(t *testing.T) {
 		if want := map[string]string{"topic": "origin/review"}[branch.Name]; branch.Upstream != want {
 			t.Errorf("%s follows %q, want %q", branch.Name, branch.Upstream, want)
 		}
+	}
+}
+
+// A fetch packs tracking refs. Enumerating them must not reopen the pack
+// for every branch to decide whether to hide a symbolic alias.
+func snapshotWithTrackingRefs(t testing.TB, n int) *Service {
+	t.Helper()
+	root := testgit.Seed(t)
+	var refs strings.Builder
+	for i := range n {
+		fmt.Fprintf(&refs, "create refs/remotes/origin/topic-%04d HEAD\n", i)
+	}
+	if n > 0 {
+		cmd := exec.Command("git", "update-ref", "--stdin")
+		cmd.Dir = root
+		cmd.Stdin = strings.NewReader(refs.String())
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		testgit.Must(t, root, "pack-refs", "--all")
+		testgit.Must(t, root, "symbolic-ref", "refs/remotes/origin/alternate", "refs/remotes/origin/topic-0000")
+	}
+	return New(root)
+}
+
+func TestSnapshotOmitsSymbolicRemoteAliases(t *testing.T) {
+	s := snapshotWithTrackingRefs(t, 2)
+	got, err := s.Snapshot(t.Context())
+	if err != nil || len(got.Branches) != 3 || !got.Branches[0].Current || got.Branches[1].Name != "origin/topic-0000" || got.Branches[2].Name != "origin/topic-0001" || got.Branches[1].Tip != got.Head {
+		t.Fatalf("branches: %+v, %v", got.Branches, err)
+	}
+}
+
+func BenchmarkSnapshotTrackingRefs(b *testing.B) {
+	for _, n := range []int{0, 2000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			s := snapshotWithTrackingRefs(b, n)
+			if _, err := s.Snapshot(b.Context()); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				snap, err := s.Snapshot(b.Context())
+				if err != nil || len(snap.Branches) != n+1 {
+					b.Fatalf("%d refs, error %v", len(snap.Branches), err)
+				}
+			}
+		})
 	}
 }

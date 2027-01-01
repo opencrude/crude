@@ -12,6 +12,7 @@ import (
 	"crude/core/shellport"
 	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
+	"crude/workspace"
 	"crude/workspace/gitrepo"
 )
 
@@ -51,7 +52,8 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 		return menu
 	}
 	look = append(look,
-		ui.ContextMenuItem{Label: "Find the first broken commit…", Detail: "This commit works", Action: run(func() { m.startGitSearch(target, commit) })},
+		ui.ContextMenuItem{Label: "Explain commit…", Mark: m.menuMark(ui.ErrandIcon), Action: run(func() { m.askGitHelp(target, workspace.GitHelpRequest{Commit: commit.Hash}, nil) })},
+		ui.ContextMenuItem{Label: "Find the first broken commit…", Mark: m.menuMark(ui.FindIcon), Detail: "This commit works", Action: run(func() { m.startGitSearch(target, commit) })},
 		m.withMenuIcon(ui.FolderIcon, ui.ContextMenuItem{Label: "Browse files at this commit", Action: run(func() {
 			m.git.panel.BrowseCommit(commit)
 			m.hostFor(gitpanel.HistoryID).MarkLayout()
@@ -63,20 +65,20 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 	)
 	add(look...)
 	menu.Sections[0].SectionLabel = gitRefCommitDetail(commit.Hash) + "  " + gitRefStashSubject(commit.Subject)
-	add(
-		ui.ContextMenuItem{Label: "Check out this commit…", Action: run(func() { m.runDetachedAsyncCmd(m.readRevisionCheckout(target, commit.Hash)) })},
-		m.withMenuIcon(ui.BranchIcon, ui.ContextMenuItem{Label: "New branch here…", Action: run(func() { m.openGitNewBranch(target, commit.Hash, gitRefCommitDetail(commit.Hash)) })}),
-		ui.ContextMenuItem{Label: "New tag here…", Mark: m.menuMark(ui.TagIcon), Action: run(func() { m.openGitNewTag(target, commit.Hash) })},
-	)
-	if !snapshot.Detached && snapshot.Branch != "" {
-		add(m.gitCommitEditItems(target, snapshot, commit, run)...)
-	}
 	if _, ok := m.gitPanelService().(shellport.GitCommitDetails); ok {
 		text = append(text,
 			ui.ContextMenuItem{Label: "Copy as patch", Mark: m.menuMark(ui.CopyIcon), Action: run(func() { m.runDetachedAsyncCmd(m.copyGitCommitPatch(target, commit)) })},
 			ui.ContextMenuItem{Label: "Save as patch…", Mark: m.menuMark(ui.SaveIcon), Action: run(func() { m.saveGitCommitPatch(target, commit) })})
 	}
 	add(text...)
+	add(
+		ui.ContextMenuItem{Label: "Check out this commit…", Mark: m.menuMark(ui.CommitIcon), Action: run(func() { m.runDetachedAsyncCmd(m.readRevisionCheckout(target, commit.Hash)) })},
+		m.withMenuIcon(ui.BranchIcon, ui.ContextMenuItem{Label: "New branch here…", Action: run(func() { m.openGitNewBranch(target, commit.Hash, gitRefCommitDetail(commit.Hash)) })}),
+		ui.ContextMenuItem{Label: "New tag here…", Mark: m.menuMark(ui.TagIcon), Action: run(func() { m.openGitNewTag(target, commit.Hash) })},
+	)
+	if !snapshot.Detached && snapshot.Branch != "" {
+		add(m.gitCommitEditItems(target, snapshot, commit, run)...)
+	}
 	add(m.gitCommitWalkItems(commit, run)...)
 	menu.Sections = append(menu.Sections, m.selectionSection(list.SelectionItems(commit.Hash)))
 	return menu

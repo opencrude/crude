@@ -2298,8 +2298,8 @@ func (z *ErrandPolicy) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Git) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 6
-	o = append(o, 0x96)
+	// array header, size 7
+	o = append(o, 0x97)
 	if z.Excluded == nil { // allownil: if nil
 		o = msgp.AppendNil(o)
 	} else {
@@ -2317,6 +2317,11 @@ func (z *Git) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.Pull)
 	o = msgp.AppendString(o, z.CommitMessages)
 	o = msgp.AppendString(o, z.MessageRules)
+	if z.FormatBeforeCommit == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendBool(o, *z.FormatBeforeCommit)
+	}
 	if z.SignOff == nil {
 		o = msgp.AppendNil(o)
 	} else {
@@ -2337,8 +2342,8 @@ func (z *Git) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 6 {
-		err = msgp.ArrayError{Wanted: 6, Got: zb0001}
+	if zb0001 != 7 {
+		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
 		return
 	}
 	if msgp.IsNil(bts) {
@@ -2415,6 +2420,22 @@ func (z *Git) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		if err != nil {
 			return
 		}
+		z.FormatBeforeCommit = nil
+	} else {
+		if z.FormatBeforeCommit == nil {
+			z.FormatBeforeCommit = new(bool)
+		}
+		*z.FormatBeforeCommit, bts, err = msgp.ReadBoolBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "FormatBeforeCommit")
+			return
+		}
+	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
 		z.SignOff = nil
 	} else {
 		if z.SignOff == nil {
@@ -2445,6 +2466,11 @@ func (z *Git) Msgsize() (s int) {
 		s += msgp.IntSize
 	}
 	s += msgp.StringPrefixSize + len(z.Pull) + msgp.StringPrefixSize + len(z.CommitMessages) + msgp.StringPrefixSize + len(z.MessageRules)
+	if z.FormatBeforeCommit == nil {
+		s += msgp.NilSize
+	} else {
+		s += msgp.BoolSize
+	}
 	if z.SignOff == nil {
 		s += msgp.NilSize
 	} else {

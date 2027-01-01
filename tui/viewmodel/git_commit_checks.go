@@ -15,6 +15,7 @@ import (
 	"github.com/mattn/go-shellwords"
 
 	"crude/core/shellport"
+	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
 	"crude/types/insight"
 	"crude/types/setting"
@@ -24,6 +25,9 @@ func (m *App) gitCommitChecksMenuItems(target gitRefTarget) []ui.ContextMenuItem
 	return []ui.ContextMenuItem{
 		{Label: "Review diagnostics before commit…", Action: func() { m.openGitCommitDiagnostics(target) }},
 		{Label: "Run tests before commit…", Action: func() { m.promptGitCommitTest(target) }},
+		{Label: "Format files to commit", Action: func() {
+			m.runDetachedAsyncCmd(m.formatGitFiles(target, gitpanel.CommitRequest{Paths: m.git.panel.CommitPaths()}, nil))
+		}},
 		{Label: "Repository signing…", Action: func() { m.runDetachedAsyncCmd(m.readGitSigning(target)) }},
 	}
 }

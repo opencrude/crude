@@ -1011,7 +1011,7 @@ func (l *List) paintTouchLine(buf *surface.CellBuffer, x, y, w, line int, item L
 		}
 		buf.WriteString(textX+prefixW, y, rendering.TruncateVisual(item.Label, max(0, available), "…"), fg, bg, attr)
 		if explained {
-			LeadTitle(buf, textX+prefixW, y, textX+textW)
+			l.tokens.OffsetLine(buf, textX+prefixW, y, textX+textW, LeadTitle)
 		}
 	case 2:
 		if explained {
@@ -1020,7 +1020,7 @@ func (l *List) paintTouchLine(buf *surface.CellBuffer, x, y, w, line int, item L
 				detail = item.CompactDetail
 			}
 			buf.WriteString(textX+prefixW, y, rendering.TruncateVisual(detail, max(0, textW-prefixW), "…"), muted, bg, 0)
-			LeadNote(buf, textX+prefixW, y, textX+textW)
+			l.tokens.OffsetLine(buf, textX+prefixW, y, textX+textW, LeadNote)
 		}
 	}
 }

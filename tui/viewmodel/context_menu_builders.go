@@ -646,14 +646,14 @@ func (m *App) treeResourceMenu(node *filetree.TreeNode) *ui.ContextMenuState {
 			ui.ContextMenuItem{Label: "Copy", Mark: m.menuMark(ui.CopyIcon), Detail: "Ctrl+C", Action: treeAction(shelltree.ActionCopy)},
 		)
 	}
-	editItems = append(editItems, ui.ContextMenuItem{Label: "Paste", Mark: m.menuMark(ui.PasteIcon), Detail: pasteDetail, Disabled: !m.treeClipboardReady(), Action: treeAction(shelltree.ActionPaste)})
+	editItems = append(editItems, ui.ContextMenuItem{Label: "Paste", Mark: m.menuMark(ui.PasteIcon), Detail: pasteDetail, Disabled: !m.treeClipboardReady() && !m.desktopFileClipboard(), Action: treeAction(shelltree.ActionPaste)})
 	if path != "" {
 		editItems = append(editItems,
+			ui.ContextMenuItem{Label: "Copy path", Mark: m.menuMark(ui.CopyIcon), Action: guard(func() { m.copyToClipboard(path) })},
+			ui.ContextMenuItem{Label: "Copy relative path", Mark: m.menuMark(ui.CopyIcon), Action: guard(func() { m.copyToClipboard(m.treeRel(path)) })},
 			ui.ContextMenuItem{Label: "Duplicate", Mark: m.menuMark(ui.DuplicateIcon), Detail: "Ctrl+D", Action: treeAction(shelltree.ActionDuplicate)},
 			ui.ContextMenuItem{Label: "Rename", Mark: m.menuMark(ui.RenameIcon), Detail: "F2", Action: treeAction(shelltree.ActionRename)},
 			ui.ContextMenuItem{Label: "Delete", Mark: m.menuMark(ui.TrashIcon), Danger: true, Detail: "Delete", Action: treeAction(shelltree.ActionDelete)},
-			ui.ContextMenuItem{Label: "Copy path", Mark: m.menuMark(ui.CopyIcon), Action: guard(func() { m.copyToClipboard(path) })},
-			ui.ContextMenuItem{Label: "Copy relative path", Mark: m.menuMark(ui.CopyIcon), Action: guard(func() { m.copyToClipboard(m.treeRel(path)) })},
 		)
 	}
 	if m.tree.lastMove != nil && m.tree.lastMove.owner == m.ws {
@@ -934,14 +934,14 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 			// control's menu. The Ctrl+C/Ctrl+X chords keep their selection
 			// semantics (copy a selection, or clear the draft).
 			// Both keep the draft's attachments for a later paste.
-			{Label: "Copy", Mark: m.menuMark(ui.CopyIcon), Disabled: empty, Action: func() {
-				m.composer.input.RememberFragment(0, len([]rune(m.composer.input.Value())))
-				m.runDetachedAsyncCmd(m.composerCopyCommand(m.composer.input.Value()))
-			}},
 			{Label: "Cut", Mark: m.menuMark(ui.CutIcon), Disabled: empty, Action: func() {
 				m.composer.input.RememberFragment(0, len([]rune(m.composer.input.Value())))
 				m.runDetachedAsyncCmd(m.composerCopyCommand(m.composer.input.Value()))
 				m.composer.input.ClearDraft()
+			}},
+			{Label: "Copy", Mark: m.menuMark(ui.CopyIcon), Disabled: empty, Action: func() {
+				m.composer.input.RememberFragment(0, len([]rune(m.composer.input.Value())))
+				m.runDetachedAsyncCmd(m.composerCopyCommand(m.composer.input.Value()))
 			}},
 			{Label: "Paste", Mark: m.menuMark(ui.PasteIcon), Detail: "Ctrl+V", Action: func() {
 				m.pasteIntoInput()
@@ -970,7 +970,10 @@ func (m *App) buildInputContextMenu(mouse tea.Mouse) *ui.ContextMenuState {
 		},
 	})
 	if selection != nil {
-		st.Sections[0].Items = append([]ui.ContextMenuItem{*selection}, st.Sections[0].Items...)
+		st.Sections[0].Items = slices.Insert(st.Sections[0].Items, 0, *selection)
+	} else if !empty {
+		// A keyboard activation must not cut a draft by default.
+		st.Cursor = 1
 	}
 	return st
 }

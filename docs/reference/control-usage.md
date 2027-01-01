@@ -101,6 +101,11 @@ Memory reviews checked deletions together. Notices can mark or dismiss a group.
 Chats, Board and Local History can copy a group. Open, restore and
 other single-destination operations never fan out across checked resources.
 
+Keep **Copy selection** first when there is a text selection. Otherwise use
+Cut, Copy and Paste in that order. Keep file path copies together. Put destructive file actions last. Anchor a
+pointer menu at the press on the actual item. A keyboard menu uses the start
+of the visible row. Do not anchor at the far edge of a wide list.
+
 In Notices, Workspace lists, Local History, Memory, Board, Background jobs
 and project search, a context click uses the resource on the painted row, not
 the keyboard selection. The row menu uses the shared Git-style menu and calls

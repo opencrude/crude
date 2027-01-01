@@ -33,7 +33,7 @@ func (c *Client) CallCancellableWithProgress(ctx context.Context, workspaceID, m
 func (c *Client) callCancellable(ctx context.Context, workspaceID, method string, in coreprotocol.Value, out coreprotocol.Target, cleanupTimeout time.Duration, progress func(string)) error {
 	err := c.callJoinedJob(ctx, workspaceID, method, in, out, cleanupTimeout, progress)
 	switch method {
-	case coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPushReviewed, coreprotocol.GitPushTagReviewed, coreprotocol.GitDeleteRemoteTag,
+	case coreprotocol.GitCreateWorktree, coreprotocol.ProjectFormat, coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPushReviewed, coreprotocol.GitPushTagReviewed, coreprotocol.GitDeleteRemoteTag,
 		coreprotocol.GitApplyCommitAction, coreprotocol.GitCommitReviewed, coreprotocol.GitApplyRebasePlan,
 		coreprotocol.GitStartBisect, coreprotocol.GitMarkBisect, coreprotocol.GitUndoBisect, coreprotocol.GitStopBisect, coreprotocol.GitRunBisectStep, coreprotocol.GitApplyUndo, coreprotocol.GitApplyBranchRebase, coreprotocol.GitApplyCommitExtract, coreprotocol.GitApplySubmoduleUpdate, coreprotocol.GitDeleteRemoteTagRecoverable, coreprotocol.GitRestoreDeletedTag:
 		return err

@@ -104,8 +104,8 @@ func (t *Table) paintPhone(buf *surface.CellBuffer, originX, originY int, bg cel
 		}
 		if detail := phoneDetail(row); detail != "" && top+2 < r.H {
 			line(2, detail, muted)
-			LeadTitle(buf, x+indent, y+1, x+r.W)
-			LeadNote(buf, x+indent, y+2, x+r.W)
+			t.tokens.OffsetLine(buf, x+indent, y+1, x+r.W, LeadTitle)
+			t.tokens.OffsetLine(buf, x+indent, y+2, x+r.W, LeadNote)
 		}
 	}
 }

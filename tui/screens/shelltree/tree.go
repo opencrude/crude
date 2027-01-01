@@ -225,6 +225,15 @@ func (v *fileTreeView) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult 
 			return res
 		}
 	}
+	// Windows Terminal may deliver an empty bracketed paste when the
+	// desktop selection contains files rather than text.
+	if paste, ok := evt.Custom.(tea.PasteMsg); ok && paste.Content == "" && !model.FilterActive() {
+		path := ""
+		if node := model.SelectedNode(); node != nil {
+			path = node.Path
+		}
+		return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionPaste, Payload: path}}
+	}
 	switch evt.Kind {
 	case ui.EventKey:
 		if id := fileKeyAction(evt.Key); id != "" && !model.FilterActive() {

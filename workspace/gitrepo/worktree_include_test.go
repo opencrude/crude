@@ -26,7 +26,7 @@ func TestWorktreeIncludeSelection(t *testing.T) {
 	write("dir/one.local", "1234")
 	write("other", "untracked")
 	preview := func(l WorktreeIncludeLimits) (WorktreeIncludePreview, error) {
-		return s.PreviewWorktreeInclude(ctx, "topic", dir, l)
+		return s.PreviewWorktreeInclude(ctx, "topic", dir, l, nil)
 	}
 	for _, l := range []WorktreeIncludeLimits{{Files: 1}, {Bytes: 6}} {
 		if _, e := preview(l); !errors.Is(e, ErrIncludeLimit) {
@@ -70,8 +70,13 @@ func TestWorktreeIncludeEmpty(t *testing.T) {
 	ctx := t.Context()
 	s := New(root)
 	gitLogCommit(t, root, "Ana", "2024-01-01", "first", "file")
-	v, e := s.PreviewWorktreeInclude(ctx, "other", filepath.Join(root, "work tree"), WorktreeIncludeLimits{})
+	v, e := s.PreviewWorktreeInclude(ctx, "other", filepath.Join(root, "work tree"), WorktreeIncludeLimits{}, nil)
 	gitActionOK(t, e)
+	altered := v
+	altered.Setup = []string{"git", "status"}
+	if _, err := s.CreateWorktreeWithIncludes(ctx, altered); !errors.Is(err, ErrIncludeStale) {
+		t.Fatalf("unreviewed setup accepted: %v", err)
+	}
 	if v.Count != 0 || len(v.Files) != 0 || v.Token == "" {
 		t.Fatal(v)
 	}
@@ -91,7 +96,7 @@ func TestWorktreeIncludeLinks(t *testing.T) {
 	if err := os.Symlink(secret, filepath.Join(root, "bad.local")); err != nil {
 		t.Skip(err)
 	}
-	if _, err := s.PreviewWorktreeInclude(ctx, "other", dest, WorktreeIncludeLimits{}); !errors.Is(err, ErrIncludePath) {
+	if _, err := s.PreviewWorktreeInclude(ctx, "other", dest, WorktreeIncludeLimits{}, nil); !errors.Is(err, ErrIncludePath) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {

@@ -58,5 +58,5 @@ type editorFeature struct {
 	attachmentCopies  map[string]string
 	selectionFormat   *selectionFormatState
 	pendingTopics     map[string]shellport.LiveDocumentsChangedMsg
-	projectFormatting bool
+	projectFormatting *formatJob
 }
