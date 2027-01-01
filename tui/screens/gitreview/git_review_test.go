@@ -302,7 +302,7 @@ func TestCommitFileLabelAndToolbarStaySeparate(t *testing.T) {
 		files[0].ExtractFrom = commit
 		screen.ShowCommitFile(commit, files)
 		_, text := render(t, screen, 108, 32)
-		title := strings.Split(text, "\n")[0]
+		title, _, _ := strings.Cut(text, "\n")
 		if !strings.Contains(title, "rows.go") || !strings.Contains(title, "+2 −1") || !strings.Contains(title, "12345678") || strings.Contains(title, ui.CommitIcon.Nerd) != icons {
 			t.Fatalf("icons=%t: %q", icons, title)
 		}

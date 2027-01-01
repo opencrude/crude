@@ -3,6 +3,7 @@ package settingspages
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -189,5 +190,55 @@ func TestSettingsPresetSavesThroughHost(t *testing.T) {
 	}
 	if settings.Theme.Preset != "warm" {
 		t.Fatalf("SaveMsg preset=%q want warm", settings.Theme.Preset)
+	}
+}
+
+func TestThemeListBrowsesWithoutChangingTheWindow(t *testing.T) {
+	th := theme.DefaultDark()
+	model := New(th, setting.App{Theme: setting.Theme{Preset: "dark"}}, nil)
+	page := NewSurface(th, model)
+	frame := ui.NewWindowFrameWidget(th, "settings-frame", ui.FrameWindow, "Settings", page, nil, true, 100, 26)
+	page.SetFocusHandler(frame.Focus)
+	host := frame.Host()
+	host.Resize(100, 26)
+	host.Layout()
+	model.SelectCategory(catAppearance)
+	page.syncModel()
+	host.MarkLayout()
+	host.Layout()
+	page.form.FocusFirst()
+	page.FocusForm()
+	host.Layout()
+	changes := 0
+	page.SetSaveScheduler(func(*Model, uint64, time.Duration) { changes++ })
+	press := func(code rune) ui.EventResult {
+		res := host.Handle(tea.KeyPressMsg{Code: code})
+		host.Layout()
+		return res
+	}
+	for _, finish := range []rune{tea.KeyEscape, tea.KeyEnter} {
+		press(tea.KeyEnter)
+		for _, id := range theme.AllPresetNames[1:] {
+			press(tea.KeyDown)
+			if v := model.value(catAppearance, "preset"); v != "dark" || changes != 0 {
+				t.Fatalf("browsing %s applied %q and requested %d saves", id, v, changes)
+			}
+			if id == "dusk" {
+				break
+			}
+		}
+		result := press(finish)
+		if finish == tea.KeyEscape {
+			if changes != 0 || model.SaveDue() {
+				t.Fatal("cancel wrote a theme")
+			}
+			continue
+		}
+		if result.Cmd == nil || model.value(catAppearance, "preset") != "dusk" || changes != 1 {
+			t.Fatalf("confirm made %d edits and selected %q", changes, model.value(catAppearance, "preset"))
+		}
+		if preview, ok := result.Cmd().(ThemePreviewMsg); !ok || preview.Preset != "dusk" {
+			t.Fatal("Dusk did not preview immediately after the choice")
+		}
 	}
 }

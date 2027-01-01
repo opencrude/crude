@@ -461,9 +461,10 @@ func TestRailTogglesOnlyItsVisiblePage(t *testing.T) {
 				if !app.workspacePageShown(tab) {
 					t.Fatalf("first press did not open %s", tab)
 				}
-				if placement == "tab" {
+				switch placement {
+				case "tab":
 					app.openPanelAsTab(termdock.PanelWorkspace)
-				} else if placement == "window" {
+				case "window":
 					app.openPanelAsWindow(termdock.PanelWorkspace)
 				}
 				app.View()

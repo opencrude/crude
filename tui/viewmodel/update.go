@@ -2273,7 +2273,7 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.showSettingsPrompt(msg)
 	case settingsui.ThemePreviewMsg:
 		// The theme shows at once; the page saves it on its own.
-		if m.settingsOwner(msg.Target) != nil && msg.Preset != "" {
+		if m.settingsOwner(msg.Target) != nil && msg.Current() && (m.Theme == nil || m.Theme.Name != msg.Preset) {
 			m.applyThemePreset(msg.Preset)
 		}
 	case settingsui.FramePreviewMsg:

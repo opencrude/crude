@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"errors"
 	"image/color"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 	"crude/tui/cell"
 	"crude/tui/filetree"
 	"crude/tui/rendering"
+	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -242,4 +244,91 @@ func countExactBG(buf *surface.CellBuffer, bg cell.Color) int {
 		}
 	}
 	return n
+}
+
+func TestThemePreviewDoesNotReplayOrRebuildOnSave(t *testing.T) {
+	app := newPaintableThemeApp(t)
+	saved := app.ws.AppDefaults()
+	wsOf(app).OnAppPreferencesCommit = func(edits []setting.Edit) (setting.App, error) {
+		err := setting.ApplyEdits(&saved, edits)
+		return saved, err
+	}
+	body, _ := app.openSettingsAt(setting.ScopeApplication, "appearance", "")
+	model := body.Model()
+	model.SetValueForTest(model.SelectedCategory(), "preset", "dusk")
+	preview := settingsui.ThemePreviewMsg{Target: model, Preset: "dusk", Change: model.ChangeSequence()}
+	_, save := app.Update(preview)
+	live := app.Theme
+	if theme.PresetName(live) != "dusk" {
+		t.Fatal("preview missing")
+	}
+	app.Update(settingsui.ThemePreviewMsg{Target: model, Preset: "light", Change: preview.Change})
+	if app.Theme != live {
+		t.Error("a delayed preview replaced Dusk")
+	}
+	runAppCommand(t, app, save)
+	if saved.Theme.Preset != "dusk" || app.ws.AppDefaults().Theme.Preset != "dusk" || model.Saving() || model.SaveDue() {
+		t.Fatalf("Dusk did not save: %s", model.SaveError())
+	}
+	app.Update(preview)
+	if model.SaveError() != "" {
+		t.Fatal(model.SaveError())
+	}
+	if app.Theme != live {
+		t.Error("save invalidated the same palette")
+	}
+	preview.Change = model.ChangeSequence()
+	app.Update(preview)
+	if app.Theme != live {
+		t.Error("confirming the current theme invalidated the window")
+	}
+	if countExactBG(paintThemeFrame(t, app), rendering.ThemeColorToCell(live.Colors.Bg)) == 0 {
+		t.Fatal("Dusk disappeared from the window")
+	}
+	runAppCommand(t, app, body.RequestClose().Cmd)
+	if app.Theme != live || app.settingsOwner(model) != nil {
+		t.Fatal("Dusk did not survive close")
+	}
+}
+
+func TestFailedThemeSaveRejectsLatePreview(t *testing.T) {
+	app := newPaintableThemeApp(t)
+	wsOf(app).OnAppPreferencesCommit = func([]setting.Edit) (setting.App, error) {
+		return setting.App{}, errors.New("disk full")
+	}
+	body, _ := app.openSettingsAt(setting.ScopeApplication, "appearance", "")
+	model := body.Model()
+	model.SetValueForTest(model.SelectedCategory(), "preset", "dusk")
+	preview := settingsui.ThemePreviewMsg{Target: model, Preset: "dusk", Change: model.ChangeSequence()}
+	_, save := app.Update(preview)
+	if theme.PresetName(app.Theme) != "dusk" {
+		t.Fatal("Dusk did not apply before the save")
+	}
+	runAppCommand(t, app, save)
+	app.Update(preview)
+	if model.SaveError() == "" || theme.PresetName(app.Theme) != "dark" {
+		t.Fatal("a failed choice must show the error and keep the stored theme")
+	}
+}
+
+func TestSettingsPaletteAppliesFontChangesWithoutSwitchingTheme(t *testing.T) {
+	app := newPaintableThemeApp(t)
+	cfg := app.ws.AppDefaults()
+	cfg.Theme.Preset = "dusk"
+	cfg.UI.UseNerdFont = new(true)
+	wsOf(app).SetAppDefaults(cfg)
+	app.applySettingsPalette(app.ws.LoadAppSettings())
+	live := app.Theme
+	cfg.UI.UseNerdFont = new(true)
+	wsOf(app).SetAppDefaults(cfg)
+	app.applySettingsPalette(app.ws.LoadAppSettings())
+	if app.Theme != live {
+		t.Fatal("equivalent font choice invalidated the window")
+	}
+	cfg.UI.UseNerdFont = new(false)
+	wsOf(app).SetAppDefaults(cfg)
+	app.applySettingsPalette(app.ws.LoadAppSettings())
+	if font := app.Theme.Tree.Config.UseNerdFont; font == nil || *font || app.rootHost.Theme() != app.Theme {
+		t.Fatal("the window missed a new font choice under the same preset")
+	}
 }

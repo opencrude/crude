@@ -1642,11 +1642,11 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 		}
 		fieldID, _ := action.Payload.(string)
 		if fieldID == "preset" {
-			preset, target := s.model.value(catAppearance, "preset"), s.model
+			preview := ThemePreviewMsg{Target: s.model, Preset: s.model.value(catAppearance, "preset"), Change: s.model.ChangeSequence()}
 			return ui.EventResult{
 				Handled:    true,
 				Invalidate: invalidate,
-				Cmd:        func() tea.Msg { return ThemePreviewMsg{Target: target, Preset: preset} },
+				Cmd:        func() tea.Msg { return preview },
 			}
 		}
 		if frame, ok := s.model.framePreview(fieldID); ok {

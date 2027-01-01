@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"time"
@@ -622,8 +623,14 @@ func (m *App) applySettingsPalette(effective setting.App) {
 		(appearance.Model().Saving() || appearance.Model().SaveDue()) && appearance.Model().SaveError() == "" {
 		return
 	}
+	// A preview, the settings topic and the save receipt can all describe
+	// the same look. Only invalidate the painted window when it changes.
+	next := m.displayPreset(themePresetFromSettings(effective))
+	if m.frameOverlay == nil && reflect.DeepEqual(m.Theme, next) {
+		return
+	}
 	m.clearFramePreview()
-	m.applyThemePreset(themePresetFromSettings(effective))
+	m.publishPreset(next)
 }
 
 // settingsAutoSaveMsg runs a page's save after a typing pause.

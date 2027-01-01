@@ -104,7 +104,7 @@ does from its shape:
 |-------|---------|------|
 | On/off | `BoolFieldState` / `ToggleFieldState` | A check box with its label beside it. Check boxes that follow each other are a group without blank rows. A click on the box or the label changes it |
 | 2 or 3 short choices | `SegmentedFieldState`, `CycleFieldState` | One track that holds every choice. The selected one lies on it |
-| More choices | `SelectFieldState`; a longer `CycleFieldState` becomes one | A list that opens, as wide as its longest choice. Left and Right change a closed list that was a cycle, and a theme shows its preview at once (`Preview`) |
+| More choices | `SelectFieldState`; a longer `CycleFieldState` becomes one | A list that opens, as wide as its longest choice. Left and Right change a closed list that was a cycle. Browsing the open theme list does not change the window. Enter or a click applies the choice |
 | Number | `NumberFieldState` (unit) or `Numeric` | A short box with a muted unit |
 | Text | `TextFieldState` | A box of the shared width |
 | Name → value list | `KeyValuesFieldState` with `Placeholder` (append row) and two `Columns` (captions) | One box with captions and a row to add a value. An empty table shows only that row |

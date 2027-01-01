@@ -113,13 +113,21 @@ func (m *App) ApplyThemePreset(preset string) {
 	if m == nil {
 		return
 	}
-	// wheelHost borrows an existing mounted Host; it owns no theme. End its
-	// gesture before the actual root/window owners republish themed geometry.
-	m.setWheelHost(nil)
+	m.publishPreset(m.displayPreset(preset))
+}
+
+func (m *App) displayPreset(preset string) *theme.Theme {
 	th := ui.ThemeFromPreset(preset)
 	m.applyThemeFrame(th)
 	th.Lines = th.Lines || m.terminals.images.fewColors
 	th.Shapes = m.shapeMode()
+	return th
+}
+
+func (m *App) publishPreset(th *theme.Theme) {
+	// wheelHost borrows an existing mounted Host; it owns no theme. End its
+	// gesture before the actual root/window owners republish themed geometry.
+	m.setWheelHost(nil)
 	m.applyTheme(th)
 }
 

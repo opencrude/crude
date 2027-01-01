@@ -136,6 +136,15 @@ type AccountChangeResultMsg struct {
 type ThemePreviewMsg struct {
 	Target *Model
 	Preset string
+	Change uint64
+}
+
+// Current rejects a delayed preview after another choice or a settled save.
+// PrepareSave advances the sequence while the same edit is being written.
+func (msg ThemePreviewMsg) Current() bool {
+	m := msg.Target
+	return m != nil && msg.Preset != "" && m.SaveError() == "" &&
+		(msg.Change == m.ChangeSequence() || m.Saving()) && m.value(catAppearance, "preset") == msg.Preset
 }
 
 // FramePreviewMsg applies edited shell frame paddings immediately while

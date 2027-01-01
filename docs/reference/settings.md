@@ -323,7 +323,9 @@ navigation and exact discard decisions; × and Close close the whole window.
 
 ### Window colors
 
-**Appearance → Theme** previews the whole window. **Dusk** uses softer gray
+**Appearance → Theme** changes the whole window when you choose a theme.
+Moving through the open list does not change or save the theme. Esc closes
+the list without a change. **Dusk** uses softer gray
 text and subdued syntax on charcoal. **High contrast** keeps white text on
 an almost black page. **Dark** is the default. The preset list is shared
 with semantic settings control. Choose **Theme** for syntax colors to use

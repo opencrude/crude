@@ -30,13 +30,13 @@ func (m *Model) agentRailField(current setting.UI) *ui.FieldState {
 
 // themeField lists the themes by name: "high-contrast" reads High contrast.
 func themeField(current string) *ui.FieldState {
-	options := make([]ui.FormOption, len(theme.AllPresetNames))
+	// A closed list steps with Left and Right. Browsing the open list must
+	// not apply or save each theme on the way to the chosen one.
+	field := ui.CycleFieldState("preset", "Theme", theme.AllPresetNames, current, "Choose Dusk for softer text or High contrast for stronger text.")
 	for i, id := range theme.AllPresetNames {
 		name := strings.ReplaceAll(id, "-", " ")
-		options[i] = ui.FormOption{ID: id, Label: strings.ToUpper(name[:1]) + name[1:]}
+		field.Options[i].Label = strings.ToUpper(name[:1]) + name[1:]
 	}
-	field := ui.SelectFieldState("preset", "Theme", current, options, "Choose Dusk for softer text or High contrast for stronger text.")
-	field.Preview = true
 	return field
 }
 
