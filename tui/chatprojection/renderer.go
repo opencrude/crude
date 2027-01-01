@@ -1881,6 +1881,10 @@ func (r *Renderer) buildRenderContext(msg *conversation.ChatMessage) renderConte
 	if chatH <= 0 {
 		chatH = r.height
 	}
+	actions := r.actions
+	if r.briefProgress(msg) {
+		actions = messageActions{}
+	}
 	return renderContext{
 		th:               r.theme,
 		tokens:           r.Tokens(),
@@ -1904,7 +1908,7 @@ func (r *Renderer) buildRenderContext(msg *conversation.ChatMessage) renderConte
 		thinkingBodyOnly: r.thinkingBodyOnly,
 		planSuperseded:   r.planMessageSuperseded(msg),
 		brief:            r.brief,
-		actions:          r.actions,
+		actions:          actions,
 	}
 }
 

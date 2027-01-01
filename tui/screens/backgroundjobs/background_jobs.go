@@ -117,6 +117,17 @@ func newScreen(th *theme.Theme, id ui.ComponentID) *Screen {
 // RunningCount excludes the short-lived finished rows.
 func (s *Screen) RunningCount() int { return s.running }
 
+// FailedCount is the number of the failed jobs that the table still shows.
+func (s *Screen) FailedCount() int {
+	n := 0
+	for _, job := range s.rows {
+		if job.Status == "failed" && !s.isCorrected(job) {
+			n++
+		}
+	}
+	return n
+}
+
 // ReplaceSession accepts a complete notice for just one owner. An empty notice
 // retires only that owner's rows; an identical notice needs no re-layout.
 func (s *Screen) ReplaceSession(session string, jobs []Job, now time.Time) bool {

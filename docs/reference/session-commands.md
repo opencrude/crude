@@ -565,7 +565,14 @@ state the agent's turn is in.
   Droid and Pi keep for this folder stand there among the saved chats of
   Crude, the one used last first. The logo says whose session it is. The same
   rows are in **Chats**, on the start page, in the search of the
-  + menu and in the pane list.
+  + menu and in the pane list. A small tilted arrow beside the logo says that
+  the chat started in another program. It stays after Crude opens the chat.
+- The runs of subagents stand below the chat that started them and fold, as
+  Crude's own. A session in which nobody wrote has no row. A session that
+  Crude itself started in another agent has only its row in Crude.
+- The menu beside **New chat** has **Chats from other programs**: each program
+  with the number of its chats in this list, then the programs that Crude must
+  ask.
 - A click or Enter opens the session as a normal chat. Crude reads its newest
   state, saves it as a chat and opens that chat. The files of the other agent
   stay as they are. A session that is already in Crude opens its chat, so there

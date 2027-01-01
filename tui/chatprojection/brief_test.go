@@ -2,6 +2,7 @@ package chatprojection
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -600,4 +601,42 @@ func BenchmarkBriefCall(b *testing.B) {
 			}
 		})
 	}
+}
+
+// While a turn runs, its texts have no time and no buttons. The answer gets
+// them when the turn ends, and the question always has them.
+func TestBriefActionsWaitForTheAnswer(t *testing.T) {
+	c := newBriefChat(t)
+	c.r.SetMessageActions("agent", false, "", false, false)
+	c.r.SetWorking(true)
+	c.add(user("q0", "Before"), reply("a0", "Old answer."), user("q", "Fix it"), reply("a1", "I look first."), run("r1", "ls", 0), reply("a2", "Done now."))
+	actions := func() map[string]bool {
+		rows, _, _ := c.r.ExportMessageRows(100)
+		out := map[string]bool{}
+		for _, row := range rows {
+			for _, line := range row.Native {
+				for _, span := range line.Spans {
+					if span.Action != nil && span.Action.ID == CopyMessageActionID {
+						out[strings.TrimPrefix(span.Action.Payload.(string), "agent\x00")] = true
+					}
+				}
+			}
+		}
+		return out
+	}
+	if got := actions(); !maps.Equal(got, map[string]bool{"q0": true, "a0": true, "q": true}) {
+		t.Fatalf("while it works: %v", got)
+	}
+	c.r.SetWorking(false)
+	if got := actions(); !maps.Equal(got, map[string]bool{"q0": true, "a0": true, "q": true, "a2": true}) {
+		t.Fatalf("after the turn: %v", got)
+	}
+}
+
+// Calls of MCP servers are work like other calls, with a name for a person.
+func TestBriefNamesMCPCalls(t *testing.T) {
+	c := newBriefChat(t)
+	c.r.SetWorking(true)
+	c.add(user("q", "Look"), reply("a", "First."), call("m1", "mcp__browser__open_page", "", "ok"), call("m2", "mcp__browser__read_console", "", "ok"), call("m3", "mcp__browser__open_page", "", "ok"))
+	c.shows([]string{"Made 3 MCP calls"}, []string{"mcp__", "Used 3 tools"})
 }

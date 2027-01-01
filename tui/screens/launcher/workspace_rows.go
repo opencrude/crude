@@ -44,6 +44,14 @@ func NewWorkspaceRows(id ui.ComponentID, tokens *ui.TokenSet, action string) *Wo
 	return rows
 }
 
+// Paint paints the rows. Only the list under the pointer has a marked row.
+func (rows *WorkspaceRows) Paint(buf *surface.CellBuffer, ox, oy int, ctx ui.PaintContext) {
+	if !ctx.Hovered {
+		rows.ClearHover()
+	}
+	rows.List.Paint(buf, ox, oy, ctx)
+}
+
 // SetPhoneWidth sets the width of a phone's rows, or 0 for other rows. It
 // reports a change; the owner then shows the workspaces again.
 func (rows *WorkspaceRows) SetPhoneWidth(width int) bool {

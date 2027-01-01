@@ -136,11 +136,8 @@ func (c *detailsSavedChats) count(m *App) int {
 			}
 		}
 		if foreign.owner == m.ws {
-			for i := range foreign.entries {
-				if foreign.entries[i].Imported == "" {
-					c.total++
-				}
-			}
+			chats, _ := foreignChats(foreign.entries)
+			c.total += len(chats)
 		}
 	}
 	n := c.total

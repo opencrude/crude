@@ -68,7 +68,7 @@ func (m *App) chatReadingSection() ui.ContextMenuSection {
 	}
 	return ui.ContextMenuSection{Items: []ui.ContextMenuItem{
 		find,
-		{Label: "Compact view", Mark: m.menuMark(ui.ActionIcon{Nerd: "\ueaf5"}), Checked: brief, Action: func() {
+		{Label: "Compact view", Mark: m.menuMark(ui.CompactIcon), Checked: brief, Action: func() {
 			m.runDetachedAsyncCmd(m.setChatBrief(!brief))
 		}},
 	}}

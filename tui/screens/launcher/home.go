@@ -122,7 +122,7 @@ func (h *homePage) syncChats() {
 	h.chatsTitle.text = "Continue"
 	items := make([]ui.ListItem, 0, 5)
 	for _, chat := range s.chats {
-		item := ui.ListItem{ID: chat.ID, Label: chat.Label, Detail: chat.LabelSuffix, Prose: true, Icon: chat.Icon, IconTone: chat.IconTone,
+		item := ui.ListItem{ID: chat.ID, Label: chat.Label, Detail: chat.LabelSuffix, Prose: true, Icon: chat.Icon, IconMark: chat.IconMark, IconTone: chat.IconTone,
 			Trailing: ui.RowBadges{1: chat.Detail}, Payload: chat}
 		items = append(items, item)
 	}
@@ -150,6 +150,7 @@ const (
 	promptRows   = 5
 	promptShort  = 3
 	leastRows    = 3 // of a list
+	mostRows     = 5 // of a list: as many as there are chats; the rest scrolls
 )
 
 func (h *homePage) layout(ctx ui.LayoutContext, r ui.Rect) {
@@ -198,7 +199,7 @@ func (h *homePage) layout(ctx ui.LayoutContext, r ui.Rect) {
 	if box.W >= brandWidth && take(brandRows+4) {
 		brandH = brandRows
 	}
-	want := max(len(s.list.rows.Items()), len(h.chats.rows.Items()))
+	want := min(mostRows, max(len(s.list.rows.Items()), len(h.chats.rows.Items())))
 	grow := min(max(0, want-leastRows), max(0, left))
 	left -= grow
 	y := max(0, left) * 2 / 5
@@ -315,7 +316,7 @@ func (h *homePage) layoutPlaces(ctx ui.LayoutContext, r ui.Rect) {
 	if s.loading {
 		h.rule.Layout(ctx, ui.Rect{X: r.X + RowInset, Y: r.Y + 1, W: max(0, r.W-2*RowInset), H: min(1, r.H-1)})
 	}
-	rows := ui.Rect{X: r.X, Y: r.Y + 2, W: r.W, H: max(0, r.H-2)}
+	rows := ui.Rect{X: r.X, Y: r.Y + 2, W: r.W, H: min(mostRows, max(0, r.H-2))}
 	bar := 0
 	if len(s.list.rows.Items()) > rows.H && rows.H > 0 {
 		bar = 1

@@ -26,6 +26,7 @@ type ListItem struct {
 	Tooltip     string // optional full resource label or detail for hover
 	Trailing    RowBadges
 	Icon        string
+	IconMark    string        // a small mark in the gap after the icon, for where the row comes from
 	FilePath    string        // typed file identity for the default row's file icon
 	IconTone    SemanticColor // optional icon color in touch rows and feature-owned row painters
 	Disabled    bool          // not activatable; skipped by keyboard nav
@@ -582,6 +583,10 @@ func (l *List) Selection() *SelectionModel { return l.sel }
 // Scroll returns the scroll model.
 func (l *List) Scroll() *ScrollModel { return l.scroll }
 
+// ClearHover forgets the row under the pointer, for an owner that paints the
+// list after the pointer left it.
+func (l *List) ClearHover() { l.hoverIdx = -1 }
+
 // ItemAtRow returns the painted item at a local viewport row without moving selection.
 func (l *List) ItemAtRow(row int) (ListItem, bool) {
 	index := l.indexAtRow(row)
@@ -839,7 +844,9 @@ func (l *List) Paint(buf *surface.CellBuffer, originX, originY int, ctx PaintCon
 			case ctx.Focused || l.leads:
 				st = StateFocused
 			case l.idleCursorSet:
-				st = l.idleCursor
+				if st = l.idleCursor; st == StateDefault && idx == l.hoverIdx {
+					st = StateHovered // a cursor that does not show is a row as any other
+				}
 			default:
 				st = StateSelected
 			}

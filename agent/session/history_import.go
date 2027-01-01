@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -204,6 +205,16 @@ func MarkImportedHistory(dir string, entries []sessionimport.Entry) {
 			e.Imported = old.Session
 		}
 	}
+}
+
+// WithoutOwnHistory removes the sessions that a chat of Crude in dir already
+// shows: Crude ran them in the agent program, and the program saved them too.
+func WithoutOwnHistory(dir string, entries []sessionimport.Entry) []sessionimport.Entry {
+	started := harness.Default().Bindings.Started()
+	return slices.DeleteFunc(entries, func(e sessionimport.Entry) bool {
+		owner := started[e.ID]
+		return e.Imported == "" && owner != "" && sessionSaved(dir, owner)
+	})
 }
 
 // ForgetImportedHistory removes a deleted Crude session from the record of

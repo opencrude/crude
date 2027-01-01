@@ -4,12 +4,16 @@ package sessionimport
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
+
+	"crude/internal/fileuri"
 )
 
 func piCatalog(t testing.TB, n int) *Catalog {
@@ -233,4 +237,42 @@ func TestIndexSmallUpdateSurvivesRestartAndTornCacheRebuilds(t *testing.T) {
 	if err != nil || result.Changed != 20 {
 		t.Fatal(result, err)
 	}
+}
+
+// OpenCode keeps its subagents as sessions beside the one that started them.
+func TestIndexNamesTheParentOfAnOpenCodeSubagent(t *testing.T) {
+	catalog, root := fixtureCatalog(t, "opencode")
+	db, err := sql.Open("sqlite", fileuri.SQLiteDSN(filepath.Join(root, "home", ".local", "share", "opencode", "opencode.db"), ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`INSERT INTO session (id, parent_id, project_id, slug, directory, title, version, time_created, time_updated)
+		SELECT 'ses_child', id, project_id, 'child', directory, 'Explore the code', version, 1798143100000, 1798143100003 FROM session LIMIT 1`,
+		`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES ('m1', 'ses_child', 'user', 1, 1798143100000, 1798143100000, '{"text":"Explore"}')`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if _, err := NewIndex(dir).Refresh(t.Context(), catalog); err != nil {
+		t.Fatal(err)
+	}
+	page, err := NewIndex(dir).Browse(t.Context(), Query{}) // also after a restart
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range page.Entries {
+		if entry.ID == "ses_child" {
+			if entry.Parent == "" || entry.Parent == entry.ID || strings.Contains(entry.Parent, ":") {
+				t.Fatalf("the parent is %q", entry.Parent)
+			}
+			return
+		}
+	}
+	t.Fatalf("no subagent in %+v", page.Entries)
 }

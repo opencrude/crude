@@ -151,7 +151,7 @@ func TestAgentUsageFitsCompactHeaderAndTracksAgent(t *testing.T) {
 	}
 	for _, width := range []int{136, 54, 36} {
 		paneJourneySize(app, width, 18)
-		header := rowText(app, app.frameTopRow())
+		header := headerNumbers(app)
 		if strings.Contains(header, "99.9%") || strings.Contains(header, "2.5M") {
 			t.Fatalf("totals still visible: %s", header)
 		}
@@ -192,4 +192,16 @@ func TestAgentUsageFitsCompactHeaderAndTracksAgent(t *testing.T) {
 	if app.LastContextMenu != nil || !app.headerActionRect(shellheader.UsageAction).Empty() {
 		t.Fatal("new agent inherited the previous meter or dropdown")
 	}
+}
+
+// headerNumbers is the header with the pointer on the context line, which then
+// shows its numbers.
+func headerNumbers(app *App) string {
+	app.paintShellFrame()
+	if r := app.headerActionRect(shellheader.UsageAction); !r.Empty() {
+		_, _ = app.Update(tea.MouseMotionMsg{X: r.X + 1, Y: r.Y})
+		defer func() { _, _ = app.Update(tea.MouseMotionMsg{X: 0, Y: app.height - 1}) }()
+	}
+	app.paintShellFrame()
+	return rowText(app, app.frameTopRow())
 }

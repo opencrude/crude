@@ -29,7 +29,7 @@ func TestIndexRetainsLockedDirectoryAndRefreshesSibling(t *testing.T) {
 	if err = os.Mkdir(filepath.Join(root, "zzz"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	writeLines(t, filepath.Join(root, "zzz", "other.jsonl"), map[string]any{"type": "session", "id": "other", "cwd": "/another"})
+	writeLines(t, filepath.Join(root, "zzz", "other.jsonl"), map[string]any{"type": "session", "id": "other", "cwd": "/another"}, map[string]any{"type": "message", "message": map[string]any{"role": "user", "content": "Hello"}})
 	result, err := idx.Refresh(ctx, c)
 	if err != nil || result.Removed != 0 || result.Changed != 1 || len(result.Problems) != 1 || result.Problems[0].Kind != "busy" {
 		t.Fatal(result, err)

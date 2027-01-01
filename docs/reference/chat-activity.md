@@ -107,8 +107,18 @@ not change the desktop.
 - When a turn is finished, everything before its last text folds into one line.
 - The line comes from the facts of the calls, never from a model, so it costs
   no tokens.
+- Calls of MCP tools are part of that line: *Made 3 MCP calls*, or the name of
+  the one tool, with the plug icon.
 - A running call has no row. The activity strip shows it with its icon and
   what it does now.
+- The texts of a running turn have no time and no **Read** or **Copy**. The
+  answer gets them when the turn ends (`briefProgress`).
+- Background jobs do not open their table. The activity strip has one control
+  for them (`shellchat.JobsSummary`): *2 jobs running*, *1 job failed* in the
+  error color, or only the count when the row is narrow. It stands at the
+  right of the running step, and at the left when the agent rests. A click
+  opens the table above the composer, and a second click closes it. Questions
+  and approvals still open by themselves.
 - Find reaches folded text and opens the lines that hide a match. A jump to a
   command does the same.
 
@@ -738,8 +748,8 @@ not change table widths, wrapping, selection text, or the painted transcript.
 - While a turn can stop, the right side offers **Stop**. It uses the same
   exact-run decision as **Stop agent** and never clears a draft. Do not
   repeat the button when the compact primary action already shows Stop.
-  The [background jobs](background-commands.md) table opens in the shared
-  session deck. The footer shows the running count for the whole workspace.
+  In the full view the [background jobs](background-commands.md) table opens in
+  the shared session deck. The compact view shows its jobs control here. The footer shows the running count for the whole workspace.
 - After a turn, the right side offers **Review** with file and line counts
   for retained direct edits. The mounted action belongs to that pane's agent
   and run. It opens the [Local History](local-history.md) comparison, not

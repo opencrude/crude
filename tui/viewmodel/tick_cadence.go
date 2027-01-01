@@ -79,6 +79,9 @@ func (m *App) nextTickDelay(now time.Time) time.Duration {
 			}
 		}
 	}
+	if m.headerScreen != nil && m.headerScreen.LevelMoves(m.SpinFrame) {
+		return 33 * time.Millisecond
+	}
 	delay := agentstate.IdleTickInterval
 	if m.voice.activity == voicelink.ActivityConverse {
 		delay = voiceFrame // the wave

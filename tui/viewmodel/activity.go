@@ -342,7 +342,7 @@ func agentSubtreeSummary(n *agentstate.Node) (count int, working bool) {
 // toggleAgentFold hides or shows the subtree below an agent row. The fold
 // belongs to the shell, keyed by agent ID, so it survives list rebuilds.
 func (m *App) toggleAgentFold(itemID string) {
-	if strings.HasPrefix(itemID, sidebarItemPreviousPrefix) || strings.HasPrefix(itemID, sidebarItemSavedChildPrefix) {
+	if strings.HasPrefix(itemID, sidebarItemPreviousPrefix) || strings.HasPrefix(itemID, sidebarItemSavedChildPrefix) || strings.HasPrefix(itemID, sidebarItemForeignPrefix) {
 		m.agents.toggleFamily(itemID)
 		return
 	}
@@ -593,6 +593,11 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		target := m.currentStopTarget(m.activeAgentTabID())
 		if key, ok := action.Payload.(string); ok && key != "" && key == target.key() {
 			m.requestStopAgent(target.agent)
+		}
+		return nil
+	case shellchat.JobsAction:
+		if target, ok := action.Payload.(string); ok {
+			m.toggleJobs(target)
 		}
 		return nil
 	case backgroundjobs.ActionBlur:

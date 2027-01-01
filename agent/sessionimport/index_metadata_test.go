@@ -131,3 +131,40 @@ func TestIndexPreservesUnreadableSubtree(t *testing.T) {
 		t.Fatal(page)
 	}
 }
+
+// A session that nobody wrote in is no chat. Codex can write more than a
+// hundred kilobytes of its own before the first prompt, and a subagent names
+// the session that started it.
+func TestIndexListsOnlyWhatAPersonStarted(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".codex", "sessions", "2026", "12", "25")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record := func(kind string, payload map[string]any) map[string]any {
+		return map[string]any{"type": kind, "timestamp": "2026-12-25T10:00:00Z", "payload": payload}
+	}
+	message := func(role, text string) map[string]any {
+		return record("response_item", map[string]any{"type": "message", "role": role, "content": []any{map[string]any{"type": "input_text", "text": text}}})
+	}
+	file := func(id string) string {
+		return filepath.Join(dir, "rollout-2026-12-25T10-00-00-"+id+".jsonl")
+	}
+	const long, empty, child = "01a2b0e5-188c-7b13-98b3-c5cd99308e82", "01a2b0e5-188c-7b13-98b3-c5cd99308e83", "01a2b0e5-188c-7b13-98b3-c5cd99308e84"
+	tools := message("developer", strings.Repeat("a tool ", 40<<10))
+	writeLines(t, file(long), record("session_meta", map[string]any{"id": long, "cwd": "/work"}), tools, message("user", "# AGENTS.md instructions"), message("user", "Find the slow query"))
+	writeLines(t, file(empty), record("session_meta", map[string]any{"id": empty, "cwd": "/work"}), message("user", "<environment_context>here</environment_context>"))
+	writeLines(t, file(child), record("session_meta", map[string]any{"id": child, "cwd": "/work", "source": map[string]any{"subagent": map[string]any{"thread_spawn": map[string]any{"parent_thread_id": long}}}}), message("user", "Read the schema"))
+	idx := NewIndex(t.TempDir())
+	if r, err := idx.Refresh(t.Context(), homeCatalog(home)); err != nil || len(r.Problems) != 0 {
+		t.Fatal(r, err)
+	}
+	page, _ := idx.Browse(t.Context(), Query{})
+	got := map[string]string{}
+	for _, entry := range page.Entries {
+		got[entry.ID] = entry.Title + "|" + entry.Parent
+	}
+	if len(got) != 2 || got[long] != "Find the slow query|" || got[child] != "Read the schema|"+long {
+		t.Fatalf("the index has %q", got)
+	}
+}

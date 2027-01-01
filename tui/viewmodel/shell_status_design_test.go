@@ -54,6 +54,11 @@ func TestShellStatusUsesSharedRailsAndOmitsZeroNoise(t *testing.T) {
 			t.Fatalf("footer repeats routine active-resource state %q: %q", noise, footer)
 		}
 	}
+	// At rest the numbers are a line with the percentage after it.
+	if strings.Contains(header, "71.5k") || !strings.Contains(header, "━ 7%") {
+		t.Fatalf("no context line: %q", header)
+	}
+	header = headerNumbers(app)
 	if !strings.Contains(header, "glm-5.3") || !strings.Contains(header, "71.5k/1.05M 7%") || strings.Contains(header, "↓177") || strings.Contains(header, "$") || strings.Contains(header, "Cache") {
 		t.Fatalf("agent context missing from header: %q", header)
 	}
@@ -68,8 +73,7 @@ func TestShellStatusUsesSharedRailsAndOmitsZeroNoise(t *testing.T) {
 		t.Fatalf("header exposes low-level agent phase: %q", header)
 	}
 	wsOf(app).Status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: "root"}, Phase: statuscenter.AgentThinking, TotalBytes: 2 * 1024 * 1024})
-	app.paintShellFrame()
-	header = rowText(app, 0)
+	header = headerNumbers(app)
 	if !strings.Contains(header, "↑~71.5k/1.05M 7%") || strings.Contains(header, " MB") || strings.Contains(header, "last ctx") {
 		t.Fatalf("active request changed telemetry units or added lifecycle detail: %q", header)
 	}
@@ -107,8 +111,7 @@ func TestAgentHeaderKeepsPricedSubtotalAfterModelSwitch(t *testing.T) {
 		}
 	}
 	header := func() string {
-		app.paintShellFrame()
-		return rowText(app, app.frameTopRow())
+		return headerNumbers(app)
 	}
 	node.Model = "unpriced-model"
 	record("unpriced", node.Model, now, 0, false)
@@ -243,7 +246,7 @@ func TestBackgroundContextSummaryIsExplainedInDetailsNotHeader(t *testing.T) {
 
 func TestEditorAndGitFactsLiveInHeaderNotFooterHints(t *testing.T) {
 	app := newFullTestApp(t)
-	app.width, app.height = 120, 28
+	app.width, app.height = 140, 28
 	app.launcher.screen = nil
 	path := filepath.Join(t.TempDir(), "main.go")
 	if err := os.WriteFile(path, []byte("package main\n"), 0o600); err != nil {

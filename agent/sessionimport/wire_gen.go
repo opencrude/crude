@@ -11,8 +11,8 @@ import (
 // MarshalMsg implements msgp.Marshaler
 func (z *Entry) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 13
-	o = append(o, 0x9d)
+	// array header, size 14
+	o = append(o, 0x9e)
 	o = msgp.AppendString(o, z.Store)
 	o = msgp.AppendString(o, z.Home)
 	o = msgp.AppendString(o, z.AccountID)
@@ -33,6 +33,7 @@ func (z *Entry) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.Source)
 	o = msgp.AppendString(o, z.ID)
 	o = msgp.AppendString(o, z.Title)
+	o = msgp.AppendString(o, z.Parent)
 	o = msgp.AppendString(o, z.Workspace)
 	o = msgp.AppendTime(o, z.Updated)
 	o = msgp.AppendInt64(o, z.Size)
@@ -52,8 +53,8 @@ func (z *Entry) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 13 {
-		err = msgp.ArrayError{Wanted: 13, Got: zb0001}
+	if zb0001 != 14 {
+		err = msgp.ArrayError{Wanted: 14, Got: zb0001}
 		return
 	}
 	z.Store, bts, err = msgp.ReadStringBytes(bts)
@@ -123,6 +124,11 @@ func (z *Entry) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Title")
 		return
 	}
+	z.Parent, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Parent")
+		return
+	}
 	z.Workspace, bts, err = msgp.ReadStringBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "Workspace")
@@ -153,7 +159,7 @@ func (z *Entry) Msgsize() (s int) {
 	for za0001 := range z.Programs {
 		s += z.Programs[za0001].Msgsize()
 	}
-	s += msgp.StringPrefixSize + len(z.Source) + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.Title) + msgp.StringPrefixSize + len(z.Workspace) + msgp.TimeSize + msgp.Int64Size + msgp.StringPrefixSize + len(z.Locator)
+	s += msgp.StringPrefixSize + len(z.Source) + msgp.StringPrefixSize + len(z.ID) + msgp.StringPrefixSize + len(z.Title) + msgp.StringPrefixSize + len(z.Parent) + msgp.StringPrefixSize + len(z.Workspace) + msgp.TimeSize + msgp.Int64Size + msgp.StringPrefixSize + len(z.Locator)
 	return
 }
 

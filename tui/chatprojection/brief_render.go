@@ -23,6 +23,7 @@ const (
 	workSearch
 	workWeb
 	workSpeech
+	workMCP
 	workAgent
 	workMessage
 	workOther
@@ -40,6 +41,7 @@ var workIcons = [workKinds]ui.ActionIcon{
 	workSearch:  {Text: "●", Nerd: "\uf002"},
 	workWeb:     {Text: "●", Nerd: "\uf0ac"},
 	workSpeech:  {Text: "●", Nerd: "\uf028"},
+	workMCP:     {Text: "●", Nerd: ui.MCPIcon.Nerd},
 	workAgent:   {Text: "●", Nerd: ui.AgentIcon.Nerd},
 	workMessage: {Text: "●", Nerd: "\uf075"},
 	workOther:   {Text: "●", Nerd: "\uf0ad"},
@@ -84,6 +86,9 @@ func workKindOf(msg *conversation.ChatMessage) workKind {
 		return workMemory
 	case "write_stdin", "kill_async_command", "check_async_command", "read_async_output", "wait", "agent_list", "agent_inspect", "agent_wait", "board_read":
 		return workCheck
+	}
+	if tools.IsMCPTool(msg.ToolName) {
+		return workMCP
 	}
 	return workOther
 }
@@ -184,6 +189,8 @@ func workName(kind workKind, msg *conversation.ChatMessage) string {
 	case workEdit, workRead:
 		name, _, _ = strings.Cut(name, " line ")
 		name, _, _ = strings.Cut(name, " (first ")
+	case workMCP:
+		name = tools.CapabilityToolLabel(msg.ToolName)
 	default:
 		return ""
 	}
@@ -238,6 +245,12 @@ func (r *Renderer) workPhrase(kind workKind, c *workCount) (full, short string) 
 		return "Searched the web" + times(n), countOf(n, "web search", "web searches")
 	case workSpeech:
 		short = countOf(n, "voice clip", "voice clips")
+		return "Made " + short, short
+	case workMCP:
+		short = countOf(n, "MCP call", "MCP calls")
+		if n == 1 {
+			return "Used " + c.name, short
+		}
 		return "Made " + short, short
 	case workAgent:
 		return "Directed agents" + times(n), countOf(n, "agent step", "agent steps")

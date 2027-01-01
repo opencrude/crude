@@ -84,6 +84,7 @@ func (h HistoryDiscovery) Browse(ctx context.Context, q sessionimport.Query) (se
 	page, err := h.index.BrowseFor(ctx, h.catalog(false), q)
 	if err == nil && h.dir != "" && len(page.Entries) > 0 {
 		session.MarkImportedHistory(h.dir, page.Entries)
+		page.Entries = session.WithoutOwnHistory(h.dir, page.Entries)
 	}
 	return page, err
 }

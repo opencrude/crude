@@ -208,7 +208,11 @@ It never authorizes a file read, a workspace or an agent launch.
 
 The index reads a bounded header for Claude, Codex and Pi JSONL transcripts.
 For formats without a distinct header it takes the reader's session metadata
-and first user text. A database and WAL form one change unit. The index
+and first user text. Codex writes its instructions and tools before the first
+prompt, so its header can take 1 MB. An entry names its parent (`Entry.Parent`)
+when a subagent ran it. A session without a message of a person is not an
+entry. `HistoryBrowse` leaves out the sessions that Crude started itself over
+ACP (`session.WithoutOwnHistory`): their chat is already in Crude. A database and WAL form one change unit. The index
 keeps metadata, not transcript bodies, credentials or program arguments.
 An explicit literal program home from a saved ACP command can add a store.
 A matching account, installed program and existing folder do not prove that

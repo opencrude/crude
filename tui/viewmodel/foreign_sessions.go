@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -97,7 +98,7 @@ func (m *App) applyForeignSessions(msg foreignSessionsMsg) {
 		return // the rows that it had stay; the next look tries again
 	}
 	same := slices.EqualFunc(state.entries, msg.entries, func(a, b sessionimport.Entry) bool {
-		return a.Locator == b.Locator && a.Source == b.Source && a.Title == b.Title && a.Updated.Equal(b.Updated) && a.Imported == b.Imported && len(a.Programs) == len(b.Programs)
+		return a.Locator == b.Locator && a.Source == b.Source && a.Title == b.Title && a.Parent == b.Parent && a.Updated.Equal(b.Updated) && a.Imported == b.Imported && len(a.Programs) == len(b.Programs)
 	})
 	state.entries = msg.entries
 	if !same {
@@ -116,6 +117,42 @@ func (m *App) applyForeignSessions(msg foreignSessionsMsg) {
 type earlierAgent struct {
 	meta  *sessiondb.SessionMeta
 	entry *sessionimport.Entry
+	below *foreignFamilies // of an entry
+}
+
+// foreignFamilies are the subagent sessions of other programs by the session
+// that started them. A subagent is no chat of its own.
+type foreignFamilies struct {
+	entries []sessionimport.Entry
+	below   map[string][]int
+}
+
+func foreignKey(source, id string) string { return source + "\x00" + id }
+
+// foreignChats splits sessions into chats and the subagents below them. A
+// subagent whose chat is not here stands alone.
+func foreignChats(entries []sessionimport.Entry) (chats []*sessionimport.Entry, families *foreignFamilies) {
+	families = &foreignFamilies{entries: entries}
+	known := make(map[string]bool, len(entries))
+	for i := range entries {
+		known[foreignKey(entries[i].Source, entries[i].ID)] = true
+	}
+	for i := range entries {
+		entry := &entries[i]
+		if parent := foreignKey(entry.Source, entry.Parent); entry.Parent != "" && entry.Parent != entry.ID && known[parent] {
+			if families.below == nil {
+				families.below = make(map[string][]int)
+			}
+			families.below[parent] = append(families.below[parent], i)
+		} else if entry.Imported == "" {
+			chats = append(chats, entry)
+		}
+	}
+	return chats, families
+}
+
+func (f *foreignFamilies) of(entry *sessionimport.Entry) []int {
+	return f.below[foreignKey(entry.Source, entry.ID)]
 }
 
 func hasChatHistory(meta *sessiondb.SessionMeta) bool {
@@ -131,10 +168,9 @@ func (m *App) earlierAgents() []earlierAgent {
 		entries = nil
 	}
 	list := make([]earlierAgent, 0, len(saved)+len(entries))
-	for i := range entries {
-		if entries[i].Imported == "" {
-			list = append(list, earlierAgent{entry: &entries[i]})
-		}
+	chats, families := foreignChats(entries)
+	for _, entry := range chats {
+		list = append(list, earlierAgent{entry: entry, below: families})
 	}
 	foreign := len(list)
 	for i := range saved {
@@ -162,16 +198,47 @@ func (m *App) foreignSessionItem(entry sessionimport.Entry, now time.Time) ui.Li
 	source := historySourceName(entry.Source)
 	title := firstNonempty(taskTitle(entry.Title), "Untitled chat")
 	item := ui.ListItem{
-		ID: sidebarItemForeignPrefix + entry.Source + "\x00" + entry.Locator, Label: title, Prose: true, Icon: m.sourceLogo(entry.Source),
+		ID: sidebarItemForeignPrefix + entry.Source + "\x00" + entry.Locator, Label: title, Prose: true, Icon: m.sourceLogo(entry.Source), IconMark: m.elsewhereMark(),
 		SearchText: source + " " + entry.ID, Payload: entry,
 	}
 	folder := ""
 	if entry.Workspace != "" && !samePath(entry.Workspace, m.ws.RootPath()) {
 		folder = ui.ShortPath(entry.Workspace)
 	}
-	item.Tooltip = chatTooltip(title, source, usedAgo(entry.Updated, now), folder)
+	item.Tooltip = chatTooltip(title, "From "+source, usedAgo(entry.Updated, now), folder)
 	return item
 }
+
+// elsewhereMark is the small arrow at the logo of a chat that began in another
+// program.
+func (m *App) elsewhereMark() string { return ui.ElsewhereMark.ForFont(m.rootHost.Tokens().NerdFont()) }
+
+// foreignRows is a chat of another program with the subagents that it started.
+func (m *App) foreignRows(chat earlierAgent, now time.Time, searching bool) []ui.ListItem {
+	var items []ui.ListItem
+	var add func(entry *sessionimport.Entry, depth int, last bool)
+	add = func(entry *sessionimport.Entry, depth int, last bool) {
+		item, below := m.foreignSessionItem(*entry, now), chat.below.of(entry)
+		item.Depth, item.TreeLast = depth, last
+		item.Foldable = len(below) > 0 && !searching
+		item.Folded = item.Foldable && !m.agents.openFamilies[item.ID]
+		if item.Folded {
+			item.Trailing = ui.RowBadges{strconv.Itoa(len(below))}
+		}
+		items = append(items, item)
+		if item.Folded || depth == foreignDepth {
+			return
+		}
+		for i, child := range below {
+			add(&chat.below.entries[child], depth+1, i == len(below)-1)
+		}
+	}
+	add(chat.entry, 0, false)
+	return items
+}
+
+// foreignDepth ends a family whose sessions name each other as parents.
+const foreignDepth = 8
 
 func (m *App) foreignMenuItem(entry sessionimport.Entry, now time.Time, fence func(func()) func()) ui.ContextMenuItem {
 	return chatMenuItem(m.foreignSessionItem(entry, now), fence(func() { m.runDetachedAsyncCmd(m.openForeignSession(entry)) }))
@@ -199,12 +266,19 @@ func (m *App) olderSessionsItem(id string, fence func(func()) func()) ui.Context
 		item.Action = fence(func() { m.runDetachedAsyncCmd(m.listAgentSessions(account)) })
 		return item
 	}
-	item.Submenu = &ui.ContextMenuState{Title: "Older sessions", SearchPlaceholder: "Find a session", Lazy: true, Prepare: func(menu *ui.ContextMenuState) {
+	item.Submenu = m.sourceSessionsMenu(source, "Older sessions", fence)
+	return item
+}
+
+// sourceSessionsMenu lists the chats that one program keeps for this folder.
+func (m *App) sourceSessionsMenu(source sessionimport.Source, title string, fence func(func()) func()) *ui.ContextMenuState {
+	return &ui.ContextMenuState{Title: title, SearchPlaceholder: "Find a session", Lazy: true, Prepare: func(menu *ui.ContextMenuState) {
 		var items []ui.ContextMenuItem
 		now := time.Now()
-		for _, entry := range m.agents.foreign.entries {
+		chats, _ := foreignChats(m.agents.foreign.entries)
+		for _, entry := range chats {
 			if entry.Source == source.ID {
-				items = append(items, m.foreignMenuItem(entry, now, fence))
+				items = append(items, m.foreignMenuItem(*entry, now, fence))
 			}
 		}
 		if len(items) == 0 {
@@ -212,25 +286,57 @@ func (m *App) olderSessionsItem(id string, fence func(func()) func()) ui.Context
 		}
 		menu.Sections = []ui.ContextMenuSection{{SectionLabel: source.Name, Searchable: true, Items: items}}
 	}}
-	return item
 }
 
-// programSessionItems ask the agent programs whose files Crude cannot read.
+// programSessionItems is the menu of every program that can have chats for this
+// folder. Crude reads the files of most of them, so their chats are in the list
+// already and the menu says how many; it asks the others when the person
+// chooses them.
 func (m *App) programSessionItems(fence func(func()) func()) []ui.ContextMenuItem {
-	var items []ui.ContextMenuItem
+	counts := map[string]int{}
+	if m.agents.foreign.owner == m.ws {
+		chats, _ := foreignChats(m.agents.foreign.entries)
+		for _, entry := range chats {
+			counts[entry.Source]++
+		}
+	}
+	var listed, asked []ui.ContextMenuItem
+	programs := map[string]bool{}
 	for _, agent := range m.programs() {
-		if _, readable := sourceOf(m.ws.AllAccounts()[agent.ID]); readable {
+		if source, readable := sourceOf(m.ws.AllAccounts()[agent.ID]); readable {
+			programs[source.ID] = true
 			continue
 		}
 		item := m.olderSessionsItem(agent.ID, fence)
-		item.Label, item.Mark = "Chats of "+agent.Name, m.rootHost.Tokens().AgentLogo(agent.Provider)
-		items = append(items, item)
+		item.Label, item.Mark = agent.Name, m.rootHost.Tokens().AgentLogo(agent.Provider)
+		asked = append(asked, item)
 	}
-	if len(items) < 2 {
-		return items
+	for _, source := range sessionimport.Sources() {
+		count := counts[source.ID]
+		if count == 0 && !programs[source.ID] {
+			continue
+		}
+		item := ui.ContextMenuItem{Label: source.Name, Mark: m.sourceLogo(source.ID), Detail: strconv.Itoa(count), Submenu: m.sourceSessionsMenu(source, source.Name, fence)}
+		if count == 0 {
+			item.Detail, item.Submenu, item.Disabled = "None here", nil, true
+		}
+		listed = append(listed, item)
 	}
-	return []ui.ContextMenuItem{m.withMenuIcon(ui.HistoryIcon, ui.ContextMenuItem{Label: "Chats of other programs", Submenu: ui.QuickMenu("Chats of other programs", items...)})}
+	if len(listed)+len(asked) == 0 {
+		return nil
+	}
+	menu := &ui.ContextMenuState{Title: otherProgramsLabel}
+	if len(listed) > 0 {
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "In your chats", Items: listed})
+	}
+	if len(asked) > 0 {
+		menu.Sections = append(menu.Sections, ui.ContextMenuSection{SectionLabel: "Ask the program", Items: asked})
+	}
+	menu.Build()
+	return []ui.ContextMenuItem{m.withMenuIcon(ui.HistoryIcon, ui.ContextMenuItem{Label: otherProgramsLabel, Submenu: menu})}
 }
+
+const otherProgramsLabel = "Chats from other programs"
 
 // sourceLogo is the logo of the agent that keeps a session, or the robot.
 func (m *App) sourceLogo(source string) string {

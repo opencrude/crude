@@ -792,7 +792,13 @@ func (t *TextArea) paintAtomicChip(buf *surface.CellBuffer, x, y int, label stri
 			cellFG = cursorFG
 			attr |= cell.AttrReverse
 		}
-		buf.WriteLogical(x+col, y, cluster, cellFG, cellBG, attr)
+		if edge := cluster == "[" && pos == 0 || cluster == "]" && len(label) == 1; edge && attr == cell.AttrBold && cellBG == chipBG && t.tokens.roundDrops() {
+			// Only the picture of the brackets changes. The caret, a selection
+			// and a copy have the text.
+			shapeDrop.paintEnd(buf, x+col, y, pos > 0, true, true, chipBG, bg, t.tokens)
+		} else {
+			buf.WriteLogical(x+col, y, cluster, cellFG, cellBG, attr)
+		}
 		if clusterW > 0 {
 			col += clusterW
 		}

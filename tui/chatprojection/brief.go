@@ -213,6 +213,15 @@ func (r *Renderer) SetWorking(working bool) {
 		return
 	}
 	r.working, r.foldHeld = working, held
+	if r.brief {
+		// The time and the actions of a reply wait for the end of the turn.
+		for _, msg := range r.activityFlat[min(turnStart(r.activityFlat), len(r.activityFlat)):] {
+			if msg.Role == conversation.RoleAssistant {
+				r.InvalidateItem(msg.InternalID)
+			}
+		}
+		r.sync.BumpVersion()
+	}
 	if r.brief && r.activityFlat != nil {
 		r.deriveActivityItems(len(r.activityFlat), 1, nil)
 	}
@@ -487,6 +496,23 @@ func (r *Renderer) briefSuppressesHeader(index int) bool {
 		}
 	}
 	return true
+}
+
+// briefProgress reports a text of the turn that still runs. The answer is not
+// there yet, so the text has no time and no actions of its own.
+func (r *Renderer) briefProgress(msg *conversation.ChatMessage) bool {
+	if !r.brief || !r.working || msg.Role != conversation.RoleAssistant {
+		return false
+	}
+	for _, current := range slices.Backward(r.activityFlat) {
+		if current.InternalID == msg.InternalID {
+			return true
+		}
+		if current.Role == conversation.RoleUser && !current.PendingSteering && !isCollaborationRow(current) {
+			return false
+		}
+	}
+	return true // it has just arrived
 }
 
 // workOutcome is how a call ended.

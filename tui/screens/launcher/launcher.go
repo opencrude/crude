@@ -336,7 +336,7 @@ func (s *Screen) SetWorkspaceActivity(activity map[string]projectstore.Activity)
 // SetChats gives the page the agents to go on with and reports a change.
 func (s *Screen) SetChats(chats []ui.ListItem) bool {
 	if slices.EqualFunc(s.chats, chats, func(a, b ui.ListItem) bool {
-		return a.ID == b.ID && a.Label == b.Label && a.LabelSuffix == b.LabelSuffix && a.Detail == b.Detail && a.Icon == b.Icon && a.IconTone == b.IconTone
+		return a.ID == b.ID && a.Label == b.Label && a.LabelSuffix == b.LabelSuffix && a.Detail == b.Detail && a.Icon == b.Icon && a.IconTone == b.IconTone && a.IconMark == b.IconMark && a.Tooltip == b.Tooltip
 	}) {
 		return false
 	}

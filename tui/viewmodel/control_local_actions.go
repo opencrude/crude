@@ -11,6 +11,7 @@ import (
 	"crude/tui/screens/inlay"
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/navigation"
+	"crude/tui/screens/shellchat"
 	"crude/tui/screens/shellheader"
 	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
@@ -24,7 +25,7 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 	switch action {
 	case "chat.access", "chat.stop", "chat.read-aloud", "phone.send", "phone.stop", voiceFooterAction, voiceTurnAction, voiceTalkAction, voiceTurnsAction:
 		return control.Authority, true, nil
-	case "workspace.jobs", "workspace.notices", "workspace.tools", "jobs.next", "jobs.previous":
+	case "workspace.jobs", "workspace.notices", "workspace.tools", "jobs.next", "jobs.previous", shellchat.JobsAction:
 		return control.Write, false, nil
 	}
 	if action == shellheader.AccessAction || owner.window != nil && (owner.window == m.overlayHost.Window(fullAccessOverlay) ||

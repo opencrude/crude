@@ -474,8 +474,7 @@ func TestRemoteAppJourneyCompactionRefreshesHeaderWithoutAnotherTurn(t *testing.
 		return true
 	}
 	header := func(shell remoteJourneyShell) string {
-		_ = shell.app.View()
-		return shellBufferRow(shell.app, shell.app.frameTopRow())
+		return headerNumbers(shell.app)
 	}
 	assertHeader := func(shell remoteJourneyShell, want, absent string) string {
 		t.Helper()

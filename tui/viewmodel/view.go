@@ -636,7 +636,7 @@ func (m *App) configureHeaderScreen() {
 		Connection:    health.brand,
 		Remote:        health.away(),
 		Phone:         m.phoneChrome(),
-	}) || m.headerScreen.NeedsAnimation() {
+	}) || m.headerScreen.NeedsAnimation() || m.headerScreen.LevelMoves(m.SpinFrame) {
 		m.rootHost.MarkComponentPaint(m.headerScreen.ID())
 	}
 }
@@ -723,6 +723,7 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 		stop = m.currentStopTarget(agentID).key()
 	}
 	screen.SetStopTarget(stop)
+	screen.SetJobs(m.jobsSummary(agentID))
 	screen.SetShellAccess(shellAccessTarget(agentID, m.ws.ShellRights(agentID)))
 	activeML.SetMessageActions(agentID, m.chat.speechAvailable, m.voice.reading, m.voice.activity == "", m.viewer.touch)
 	screen.SetTurnReview(m.turnReview(projection, agentID, activity.Active))

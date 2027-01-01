@@ -105,6 +105,10 @@ blank row, and the list. It has no title, because the rail names it, and no line
   must see takes the place of the logo, so the tab keeps its width.
 - Chats have a stack of three solid layers (`TokenSet.ChatIcon`): work with AI that you
   can open again. **New chat** has the plus, as every row that starts something.
+- A chat that started in another program has a small tilted arrow
+  (`ui.ElsewhereMark`) in the blank cell after its logo. The title does not move.
+- An attachment has the icon of its kind (picture, sound, video, pasted text, MCP
+  or the file type), and its pill takes a little of the color of that icon.
 - An icon at rest is muted.
 - Without a Nerd Font there are no icons and no logos. A bare icon of a rail is then one
   capital letter, and Errand is `E`.
@@ -112,4 +116,7 @@ blank row, and the list. It has no title, because the rail names it, and no line
 ## Motion
 
 Only work moves: the logo of a working agent breathes, and a small arc turns.
+The context line in the header (`ui.Level`) glides to its new length, and a soft
+light runs along it while the agent works. Its bright end is the part that the last
+request added.
 Nothing moves to decorate, and nothing moves while Crude waits for a person.

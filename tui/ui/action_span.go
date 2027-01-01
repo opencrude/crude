@@ -22,6 +22,7 @@ type SpanStyle struct {
 	PadLeft                 int
 	IconAbove               string // a centred icon over the label in a tall strip
 	TideWidth               int
+	Level                   Level // a line in the place of the first cells of the label
 	AccentSuffix            string
 	Tooltip                 string
 	TabForward, TabBackward string // optional focus destinations published as actions
@@ -58,6 +59,7 @@ type actionSpan struct {
 	style          SpanStyle
 	used           bool
 	tide           TextTideMotion
+	level          levelMotion
 	previousPill   *actionSpan
 	pillTokens     *TokenSet
 	pillVersion    uint64
@@ -134,6 +136,16 @@ func (s *ActionSpans) End() {
 	}
 	clear(s.all[n:])
 	s.all = s.all[:n]
+}
+
+// Moving reports whether a level of the strip still moves to its new place.
+func (s *ActionSpans) Moving(frame int) bool {
+	for _, child := range s.visible {
+		if c := child.(*actionSpan); c.style.Level.Cells > 0 && (c.level.moving(frame) || c.level.known && c.level.to != c.style.Level.Full) {
+			return true
+		}
+	}
+	return false
 }
 
 // Children returns only fitted actions; hidden actions have no hit area.
@@ -264,6 +276,20 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	}
 	x += min(r.W, style.PadLeft)
 	buf.WriteString(x, y, text, fg, bg, attr)
+	if n := min(style.Level.Cells, r.W-style.PadLeft); n > 0 && !ctx.Focused && !ctx.Hovered {
+		level := style.Level
+		level.Cells = n
+		full := c.level.at(level.Full, ctx.Frame)
+		var tide func(int, cell.Color) cell.Color
+		if used := int(full*float32(n) + .5); level.Working && used > 0 {
+			center := c.tide.Advance(ctx.Frame, used, true)
+			tide = func(column int, ink cell.Color) cell.Color {
+				ink, _ = TextTide(ink, 0, t, center, column)
+				return ink
+			}
+		}
+		paintLevel(buf, x, y, level, full, bg, tide, t)
+	}
 	if round {
 		// The round ends take the blank cells, so the control keeps its columns.
 		shapeDrop.paintEnds(buf, ox+r.X, y, r.W, bg, t.Color(style.Surface), t)

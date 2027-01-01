@@ -24,6 +24,8 @@ type Entry struct {
 	Source    string    `json:"source"`
 	ID        string    `json:"id"`
 	Title     string    `json:"title,omitempty"`
+	// Parent is the ID of the session that started this one as a subagent.
+	Parent    string    `json:"parent,omitempty"`
 	Workspace string    `json:"workspace,omitempty"`
 	Updated   time.Time `json:"updated,omitzero"`
 	// Size is the byte size of the session's main file, or 0 when the

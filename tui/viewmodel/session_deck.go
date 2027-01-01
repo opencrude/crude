@@ -11,6 +11,7 @@ import (
 	"crude/tui/screens/backgroundjobs"
 	"crude/tui/screens/decision"
 	"crude/tui/screens/sessionsettings"
+	"crude/tui/screens/shellchat"
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/types/statuscenter"
@@ -74,13 +75,38 @@ func (m *App) updateSessionBackgroundJobs(agentID string, commands []commandrun.
 	m.jobsChanged()
 }
 
+// syncJobPanel keeps the table of the jobs in the deck. The compact chat view
+// has one control in the activity row instead, which opens the table.
 func (m *App) syncJobPanel(p *sessionProjection, agentID string) {
+	p.jobsBrief = m.chatBrief()
 	if p.backgroundJobs.VisibleCount() == 0 {
+		p.jobsOpen = false
+	}
+	if p.backgroundJobs.VisibleCount() == 0 || p.jobsBrief && !p.jobsOpen {
 		m.closeProjectionPanel(p, sessionBackgroundJobsPanelID)
 		return
 	}
 	p.deck.Open(sessionBackgroundJobsPanel(p.backgroundJobs, agentID))
 	p.deckHost.MarkLayout()
+}
+
+// jobsSummary is the work of an agent for the control in its activity row, in
+// the compact view only.
+func (m *App) jobsSummary(agentID string) shellchat.JobsSummary {
+	_, p := m.sessionProjectionForAgent(agentID)
+	if p == nil || p.backgroundJobs == nil || p.backgroundJobs.VisibleCount() == 0 || !m.chatBrief() {
+		return shellchat.JobsSummary{}
+	}
+	return shellchat.JobsSummary{Target: agentID, Running: p.backgroundJobs.RunningCount(), Failed: p.backgroundJobs.FailedCount(), Open: p.jobsOpen}
+}
+
+// toggleJobs opens or closes the table of the jobs of a compact chat.
+func (m *App) toggleJobs(agentID string) {
+	if _, p := m.sessionProjectionForAgent(agentID); p != nil && p.backgroundJobs != nil && p.backgroundJobs.VisibleCount() > 0 {
+		p.jobsOpen = !p.jobsOpen
+		m.syncJobPanel(p, agentID)
+		m.jobsChanged()
+	}
 }
 
 func (m *App) refreshSessionBackgroundJobs(now time.Time) {
@@ -95,7 +121,7 @@ func (m *App) refreshSessionBackgroundJobs(now time.Time) {
 		if jobs := p.backgroundJobs; jobs != nil && jobs.VisibleCount() > 0 {
 			count := jobs.VisibleCount()
 			jobs.Refresh(now)
-			if count != jobs.VisibleCount() {
+			if count != jobs.VisibleCount() || p.jobsBrief != m.chatBrief() {
 				m.syncJobPanel(p, session.AgentID)
 			} else if jobs.TimeOutgrown() {
 				p.deckHost.MarkLayout()

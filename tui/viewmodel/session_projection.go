@@ -28,10 +28,14 @@ type sessionProjection struct {
 	textOverlay    *textoverlay.Screen
 	settings       *sessionsettings.Screen
 	backgroundJobs *backgroundjobs.Screen
-	deck           *ui.PanelDeck
-	deckHost       *ui.Host
-	deckFocused    bool
-	deckFocus      ui.ComponentID
+	// jobsOpen is the person's choice in the compact chat view to see the
+	// table of the jobs, and jobsBrief the view that the deck was made for.
+	jobsOpen, jobsBrief bool
+
+	deck        *ui.PanelDeck
+	deckHost    *ui.Host
+	deckFocused bool
+	deckFocus   ui.ComponentID
 }
 
 type sessionProjectionRegistry struct {

@@ -165,6 +165,25 @@ func (b *Bindings) FindSession(address, agentSession string) (string, bool) {
 	return found, found != ""
 }
 
+// Started maps each session that Crude opened in an agent program, by the
+// program's own ID, to the Crude session that holds it. A session that Crude
+// continues from the program's own history is not among them.
+func (b *Bindings) Started() map[string]string {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.loadLocked()
+	started := make(map[string]string, len(b.items))
+	for key, binding := range b.items {
+		if binding.Original == nil && !binding.Imported {
+			started[binding.Session], _, _ = strings.Cut(key, "\x00")
+		}
+	}
+	return started
+}
+
 // Delete removes a binding.
 func (b *Bindings) Delete(crudeSession, crudeAgent, address string) error {
 	if b == nil {

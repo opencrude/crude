@@ -413,3 +413,55 @@ func TestNarrowPromptNamesTheAgentAlone(t *testing.T) {
 		}
 	}
 }
+
+// Many workspaces do not fill a tall page: the list is as tall as the one of
+// the chats, and the rest scrolls.
+func TestManyWorkspacesKeepABoundedList(t *testing.T) {
+	s, h, buf := testScreen(t, 150, 60, manyWorkspaces(14))
+	repaint(h, buf)
+	r, _ := h.ScreenRect(WorkspaceListID)
+	if r.H != mostRows || s.scrollbar.Bounds().Empty() {
+		t.Fatalf("the list is %v, its scrollbar %v", r, s.scrollbar.Bounds())
+	}
+	h.Handle(tea.MouseWheelMsg{X: r.X + 3, Y: r.Y + 1, Button: tea.MouseWheelDown})
+	if s.ListScrollOffset() == 0 {
+		t.Fatal("the other workspaces cannot be reached")
+	}
+}
+
+// Every row of both lists shows itself under the pointer, the first one too,
+// and only one row at a time does.
+func TestRowsAnswerThePointer(t *testing.T) {
+	s, h, buf := testScreen(t, 150, 50, manyWorkspaces(3))
+	s.SetChats([]ui.ListItem{{ID: "session:1", Label: "Fix the login", Tooltip: "Fix the login of the shop"}, {ID: "session:2", Label: "Port", Tooltip: "Port the scripts"}})
+	repaint(h, buf)
+	fill := func(id ui.ComponentID, row int) cell.Color {
+		r, _ := h.ScreenRect(id)
+		return buf.Get(r.X+r.W-3, r.Y+row).BG
+	}
+	rest := fill(ChatListID, 1)
+	for _, at := range []struct {
+		id   ui.ComponentID
+		row  int
+		want string
+	}{{ChatListID, 0, "Fix the login of the shop"}, {ChatListID, 1, "Port the scripts"}, {WorkspaceListID, 0, "/projects/ws-00"}, {WorkspaceListID, 1, "/projects/ws-01"}} {
+		r, _ := h.ScreenRect(at.id)
+		h.Handle(tea.MouseMotionMsg{X: r.X + 4, Y: r.Y + at.row})
+		text, anchor, ok := h.Component(at.id).(ui.TooltipSource).Tooltip()
+		if !ok || text != at.want || anchor.Y != at.row {
+			t.Errorf("%s row %d: tooltip %q at %v (%v)", at.id, at.row, text, anchor, ok)
+		}
+		repaint(h, buf)
+		marked := 0
+		for _, id := range []ui.ComponentID{ChatListID, WorkspaceListID} {
+			for row := range 2 {
+				if fill(id, row) != rest {
+					marked++
+				}
+			}
+		}
+		if marked != 1 || fill(at.id, at.row) == rest {
+			t.Errorf("%s row %d: %d marked rows", at.id, at.row, marked)
+		}
+	}
+}

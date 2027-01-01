@@ -162,6 +162,12 @@ var (
 	MessagesIcon = ActionIcon{Nerd: "\U000f0369"}
 	// FileIcon marks a generic file, a new file or a page.
 	FileIcon = ActionIcon{Nerd: "\uf15b"}
+	// ImageIcon, AudioIcon and VideoIcon are kinds of media.
+	ImageIcon = ActionIcon{Nerd: "\uf03e"}
+	AudioIcon = ActionIcon{Nerd: "\uf001"}
+	VideoIcon = ActionIcon{Nerd: "\uf03d"}
+	// CompactIcon makes a long thing short (nf-cod-fold).
+	CompactIcon = ActionIcon{Nerd: "\ueaf5"}
 	// OpenFileIcon opens or reads a file.
 	OpenFileIcon = ActionIcon{Nerd: "\uf15c"}
 	// DuplicateIcon makes a second copy beside the first.
@@ -221,6 +227,9 @@ var (
 	MinimizedIcon = ActionIcon{Text: "-", Nerd: "\uf2d1"}
 	// IncognitoIcon identifies a private session (nf-fa-mask).
 	IncognitoIcon = ActionIcon{Text: "Incognito ·", Nerd: "\uef07"}
+	// ElsewhereMark stands at the icon of a chat that another program keeps or
+	// kept. It is a character of every font, and one cell wide.
+	ElsewhereMark = ActionIcon{Nerd: "↗"}
 	// DrivenIcon identifies an agent that an outside app drives over MCP
 	// (nf-fa-plug).
 	DrivenIcon = ActionIcon{Text: "MCP ·", Nerd: MCPIcon.Nerd}

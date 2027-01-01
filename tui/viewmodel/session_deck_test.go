@@ -14,7 +14,9 @@ import (
 	"crude/types/setting"
 
 	"crude/tui/screens/question"
+	"crude/tui/screens/shellchat"
 	"crude/tui/surface"
+	"crude/tui/ui"
 	"crude/workspace"
 	"crude/workspace/commandrun"
 )
@@ -479,5 +481,40 @@ func BenchmarkBackgroundCommandNotice(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		app.updateSessionBackgroundJobs("root", jobs, now)
+	}
+}
+
+// The compact chat view has one control for the jobs in place of their table.
+// The control opens the table, and the full view always has it.
+func TestCompactChatHasOneControlForItsJobs(t *testing.T) {
+	app := newFullTestApp(t)
+	session := &workspace.Session{SessionID: "session", Settings: workspace.NewSessionSettingsState(setting.Settings{}, setting.Settings{}, nil)}
+	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"agent": session}
+	selectDeckSession(t, app, session, "agent")
+	app.chat.view = setting.ChatViewCompact
+	now := time.Date(2026, 7, 21, 12, 0, 0, 0, time.UTC)
+	jobs := []commandrun.Info{{Handle: "server", Command: "serve", Status: commandrun.AsyncRunning, StartedAt: now}, {Handle: "build", Command: "build", Status: commandrun.AsyncRunning, StartedAt: now}}
+	app.updateSessionBackgroundJobs("agent", jobs, now)
+	deck := app.activeSessionProjection().deck
+	if got := app.jobsSummary("agent"); deck.IsOpen() || got.Running != 2 || got.Open || got.Target != "agent" {
+		t.Fatalf("open %v, control %+v", deck.IsOpen(), got)
+	}
+	app.handleHostAction(&ui.Action{ID: shellchat.JobsAction, Payload: "agent"})
+	if !deck.IsOpen() || !app.jobsSummary("agent").Open {
+		t.Fatal("the control does not open the table")
+	}
+	app.handleHostAction(&ui.Action{ID: shellchat.JobsAction, Payload: "agent"})
+	if deck.IsOpen() {
+		t.Fatal("the control does not close the table")
+	}
+	app.chat.view = setting.ChatViewFull
+	app.refreshSessionBackgroundJobs(now.Add(time.Second))
+	if !deck.IsOpen() || app.jobsSummary("agent").Target != "" {
+		t.Fatal("the full view does not have the table")
+	}
+	app.chat.view = setting.ChatViewCompact
+	app.refreshSessionBackgroundJobs(now.Add(2 * time.Second))
+	if deck.IsOpen() {
+		t.Fatal("the table stays open in the compact view")
 	}
 }

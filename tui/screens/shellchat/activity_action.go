@@ -2,12 +2,14 @@ package shellchat
 
 import (
 	"fmt"
+	"strconv"
 
 	"crude/tui/cell"
 	"crude/tui/chatprojection"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
+	"crude/types/statuscenter"
 )
 
 // activityAction uses the native button's input, focus and semantic
@@ -138,6 +140,68 @@ func (s *Screen) layoutStop(ctx ui.LayoutContext, width int) int {
 	style := ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorError, PadLeft: 1, Bold: true, Tooltip: "Stop agent"}
 	s.runActions.Place(ctx, ui.Rect{X: s.layout.padLR + width - w, Y: s.height - 1, W: w, H: 1}, label, "chat.stop", s.stopTarget, style)
 	return width - w - 1
+}
+
+// JobsAction opens or closes the table of the background jobs of a chat.
+const JobsAction = "chat.jobs"
+
+// JobsSummary is the background work of a chat in the compact view, where one
+// control stands for the table.
+type JobsSummary struct {
+	Target          string // the agent; empty without jobs
+	Running, Failed int
+	Open            bool // the table is open below
+}
+
+// SetJobs binds the jobs control to the agent whose jobs it opens.
+func (s *Screen) SetJobs(jobs JobsSummary) { s.jobs = jobs }
+
+// label says the most important state first.
+func (j JobsSummary) label() (string, ui.SemanticColor) {
+	count := func(n int, state string) string {
+		if n == 1 {
+			return "1 job " + state
+		}
+		return fmt.Sprintf("%d jobs %s", n, state)
+	}
+	switch {
+	case j.Failed > 0:
+		return count(j.Failed, "failed"), ui.ColorError
+	case j.Running > 0:
+		return count(j.Running, "running"), ui.ColorActivityText
+	}
+	return "Jobs finished", ui.ColorActivityText
+}
+
+// layoutJobs places the control at the start of the row while only jobs run,
+// and before the other controls while the agent works.
+func (s *Screen) layoutJobs(ctx ui.LayoutContext, width int) int {
+	if s.jobs.Target == "" || width < 3 {
+		return width
+	}
+	words, ink := s.jobs.label()
+	nerd := s.tokens.NerdFont()
+	mark := " " + ui.AccordionChevron(s.tokens, s.jobs.Open)
+	label := ui.JobsIcon.Prefix(nerd, words) + mark
+	idle := !s.activity.Active && s.activity.Status.Phase == statuscenter.AgentBackground
+	if room := width - 12; !idle && rendering.VisibleWidth(label) > room {
+		label = ui.JobsIcon.Prefix(nerd, strconv.Itoa(max(s.jobs.Failed, s.jobs.Running))) + mark
+	}
+	w := rendering.VisibleWidth(label)
+	if w > width {
+		return width
+	}
+	x := width - w
+	if idle {
+		x = 0
+	}
+	tip := "Show the background jobs"
+	if s.jobs.Open {
+		tip = "Hide the background jobs"
+	}
+	style := ui.SpanStyle{Surface: ui.ColorBg, Ink: ink, Tooltip: tip, Halo: true}
+	s.runActions.Place(ctx, ui.Rect{X: s.layout.padLR + x, Y: s.height - 1, W: w, H: 1}, label, JobsAction, s.jobs.Target, style)
+	return max(0, width-w-2)
 }
 
 // SetShellAccess binds the status action to the grant the user can see.

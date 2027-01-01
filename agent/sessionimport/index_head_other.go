@@ -19,6 +19,10 @@ import (
 
 const indexHeadBytes = 128 << 10
 
+// codexHeadBytes is larger: Codex writes its tools and instructions before the
+// first prompt, and the scan ends at that prompt.
+const codexHeadBytes = 1 << 20
+
 func shortTitle(text string) string {
 	text = title(text)
 	if len(text) > 1024 {
@@ -89,6 +93,7 @@ func (f indexFile) head(e *Entry, buf []byte) error {
 	}
 	reader := f.root.spec.Reader
 	var custom, ai string
+	asked := false // a person wrote in it
 	readTitle := func(line []byte, kind string) {
 		switch kind {
 		case "custom-title":
@@ -99,8 +104,12 @@ func (f indexFile) head(e *Entry, buf []byte) error {
 	}
 	// Allow one byte of headroom so the last prefix is yielded, even on a
 	// truncated line. The buffer starts at one block for ordinary sessions.
-	scanner := bufio.NewScanner(io.LimitReader(rd, indexHeadBytes))
-	scanner.Buffer(buf[:0], indexHeadBytes+1)
+	limit := indexHeadBytes
+	if reader == "codex" {
+		limit = codexHeadBytes
+	}
+	scanner := bufio.NewScanner(io.LimitReader(rd, int64(limit)))
+	scanner.Buffer(buf[:0], limit+1)
 	for scanner.Scan() {
 		line := scanner.Bytes()
 		kind := gjson.GetBytes(line, "type").Str
@@ -112,6 +121,7 @@ func (f indexFile) head(e *Entry, buf []byte) error {
 			}
 			if kind == "message" && e.Title == "" {
 				e.Title = shortTitle(headerPrompt(line, "message"))
+				asked = asked || gjson.GetBytes(line, "message.role").Str == "user"
 			}
 		case "claude":
 			if e.ID == "" {
@@ -122,21 +132,29 @@ func (f indexFile) head(e *Entry, buf []byte) error {
 			}
 			readTitle(line, kind)
 			if kind == "user" && !gjson.GetBytes(line, "isMeta").Bool() && e.Title == "" {
-				e.Title = metadataPrompt(reader, headerPrompt(line, "message"))
+				text := headerPrompt(line, "message")
+				e.Title = metadataPrompt(reader, text)
+				asked = asked || text == "" || e.Title != ""
 			}
 		case "codex":
 			if kind == "session_meta" {
 				e.ID = firstNonEmpty(gjson.GetBytes(line, "payload.session_id").Str, gjson.GetBytes(line, "payload.id").Str)
 				e.Workspace = gjson.GetBytes(line, "payload.cwd").Str
+				if agent := gjson.GetBytes(line, "payload.source.subagent"); agent.Exists() {
+					e.Parent = firstNonEmpty(agent.Get("thread_spawn.parent_thread_id").Str, gjson.GetBytes(line, "payload.parent_thread_id").Str)
+				}
 			}
 			if kind == "event_msg" && gjson.GetBytes(line, "payload.type").Str == "user_message" {
+				asked = true
 				if prompt := metadataPrompt(reader, gjson.GetBytes(line, "payload.message").Str); prompt != "" && e.ID != "" {
 					e.Title = prompt
 					return nil
 				}
 			}
 			if e.Title == "" && kind == "response_item" && gjson.GetBytes(line, "payload.type").Str == "message" {
-				e.Title = metadataPrompt(reader, headerPrompt(line, "payload"))
+				text := headerPrompt(line, "payload")
+				e.Title = metadataPrompt(reader, text)
+				asked = asked || gjson.GetBytes(line, "payload.role").Str == "user" && (text == "" || e.Title != "")
 			}
 		}
 		if reader == "pi" && e.Title != "" && e.ID != "" {
@@ -168,6 +186,9 @@ func (f indexFile) head(e *Entry, buf []byte) error {
 			return errNoMessages
 		}
 		return errHeader
+	}
+	if !asked && e.Title == "" && f.size < int64(limit) && !strings.HasSuffix(f.path, ".zst") {
+		return errNoMessages // the program opened it, and nobody wrote in it
 	}
 	return nil
 }

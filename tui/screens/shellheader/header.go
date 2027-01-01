@@ -84,6 +84,9 @@ type Segment struct {
 	TargetID string
 	Priority int
 	Tooltip  string
+	// Level draws a line in the place of the first cells of Text. Short has
+	// no line.
+	Level ui.Level
 }
 
 type ActionMsg struct {
@@ -256,7 +259,14 @@ func (s *Screen) Semantics() ui.Semantics {
 }
 
 func (s *Screen) NeedsAnimation() bool {
-	return s.connectionAnimates()
+	return s.connectionAnimates() || s.levelWorks()
+}
+
+// LevelMoves reports whether a level moves to its new place at frame.
+func (s *Screen) LevelMoves(frame int) bool { return s.actions.Moving(frame) }
+
+func (s *Screen) levelWorks() bool {
+	return slices.ContainsFunc(s.proj.RightSegments, func(segment Segment) bool { return segment.Level.Working })
 }
 
 func (s *Screen) connectionAnimates() bool {
@@ -344,6 +354,15 @@ func (s *Screen) layoutSegments(ctx ui.LayoutContext, x, innerW int) {
 	}
 	leftW += navW
 	right := s.fitRight(max(0, innerW-leftW-2), " · ")
+	// A control on the right is worth more than the rest of a long path.
+	if len(right) < len(s.proj.RightSegments) {
+		if short := shortIdentity(left, s.proj.LeftSegments); segmentWidth(short, "  ") < leftW-navW {
+			shortW := segmentWidth(short, "  ") + navW
+			if more := s.fitRight(max(0, innerW-shortW-2), " · "); len(more) > len(right) {
+				left, leftW, right = short, shortW, more
+			}
+		}
+	}
 	rightW := segmentWidth(right, " · ")
 	// The initial split protects the right side. Give its unused cells back
 	// to the identity group before omitting a branch or one of its counts.
@@ -385,7 +404,7 @@ func (s *Screen) layoutGroup(ctx ui.LayoutContext, x int, segments []Segment, se
 			}
 			s.runs = append(s.runs, positionedRun{x, paintRun{text: segment.Text, fg: s.color(segment.Role), attr: attrs}})
 		} else {
-			style := ui.SpanStyle{Ink: segment.Role, Bold: bold, Tooltip: segment.Tooltip, Halo: !s.proj.Phone}
+			style := ui.SpanStyle{Ink: segment.Role, Bold: bold, Tooltip: segment.Tooltip, Halo: !s.proj.Phone, Level: segment.Level}
 			h := 1
 			if s.proj.Phone {
 				style.Surface, h = ui.ColorPopupBg, s.Bounds().H
@@ -457,6 +476,19 @@ func fitIdentity(all []Segment, width int) []Segment {
 	return fitSegments(all, width, "  ", true)
 }
 
+// shortIdentity returns the fitted segments with their short text.
+func shortIdentity(fitted, all []Segment) []Segment {
+	out := slices.Clone(fitted)
+	for i := range out {
+		for _, segment := range all {
+			if segment.Action == out[i].Action && segment.Short != "" && rendering.VisibleWidth(segment.Short) < rendering.VisibleWidth(out[i].Text) {
+				out[i].Text = segment.Short
+			}
+		}
+	}
+	return out
+}
+
 func fitSegments(segments []Segment, width int, separator string, compactFirst bool) []Segment {
 	if width <= 0 {
 		return nil
@@ -506,6 +538,9 @@ func fitSegments(segments []Segment, width int, separator string, compactFirst b
 	out := make([]Segment, 0, count)
 	for index, segment := range segments {
 		if kept[index] != "" {
+			if kept[index] != segment.Text {
+				segment.Level = ui.Level{}
+			}
 			segment.Text = kept[index]
 			out = append(out, segment)
 		}

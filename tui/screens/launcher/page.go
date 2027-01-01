@@ -437,7 +437,9 @@ func (l *pageRows) Semantics() ui.Semantics {
 
 func (l *pageRows) Tooltip() (string, ui.Rect, bool) {
 	if l != l.owner.list {
-		return "", ui.Rect{}, false
+		row, ok := l.rows.ItemAtRow(l.hoverY)
+		chat, _ := row.Payload.(ui.ListItem)
+		return chat.Tooltip, ui.Rect{Y: l.hoverY, W: l.Bounds().W, H: 1}, ok && chat.Tooltip != ""
 	}
 	entry := l.owner.WorkspaceItemAt(0, l.hoverY)
 	if entry == nil {

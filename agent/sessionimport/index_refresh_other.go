@@ -253,7 +253,7 @@ func (s *indexScan) add(r *indexRoot, e Entry) {
 			e.Programs[n].FolderPresent = state
 		}
 	}
-	if s.previous.records != 0 && len(s.updates) <= 256 && (old == nil || !old.Modified.Equal(e.Modified) || old.Size != e.Size || !old.Updated.Equal(e.Updated) || old.Title != e.Title || old.ID != e.ID || old.Workspace != e.Workspace || !slices.Equal(old.Programs, e.Programs)) {
+	if s.previous.records != 0 && len(s.updates) <= 256 && (old == nil || !old.Modified.Equal(e.Modified) || old.Size != e.Size || !old.Updated.Equal(e.Updated) || old.Title != e.Title || old.ID != e.ID || old.Parent != e.Parent || old.Workspace != e.Workspace || !slices.Equal(old.Programs, e.Programs)) {
 		s.updates = append(s.updates, e)
 	}
 	s.page.Entries = append(s.page.Entries, e)
@@ -332,14 +332,23 @@ func (s *indexScan) storeHead(f indexFile, e *Entry) error {
 	e.ID = sourceSessionID(f.root.spec.Reader, ps)
 	e.Workspace = firstNonEmpty(ps.Cwd, ps.StartCwd)
 	e.Title = shortTitle(ps.SessionName)
+	// OpenCode names a parent only for a subagent.
+	if ps.RelationshipType == parser.RelSubagent || f.root.spec.Reader == "opencode" {
+		e.Parent = stripReaderPrefix(f.root.spec.Reader, ps.ParentSessionID)
+	}
 	if e.Title == "" {
+		asked := false
 		for _, m := range parsed.Messages {
-			if !m.IsSystem && m.Role == parser.RoleUser && strings.TrimSpace(m.Content) != "" {
-				e.Title = metadataPrompt(f.root.spec.Reader, m.Content)
-				if e.Title != "" {
-					break
-				}
+			if m.IsSystem || m.Role != parser.RoleUser {
+				continue
 			}
+			asked = true
+			if e.Title = metadataPrompt(f.root.spec.Reader, m.Content); e.Title != "" {
+				break
+			}
+		}
+		if !asked {
+			return errNoMessages // the program opened it, and nobody wrote in it
 		}
 	}
 	s.result.Changed++

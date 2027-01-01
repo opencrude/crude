@@ -60,7 +60,9 @@ check box without its check.
 Use the shared `ui.ActionSpans` for fitted header and footer actions, `ui.RailButton`
 for the multi-row rail, `ui.Breadcrumbs` for navigable form titles, and
 `ui.ToggleButton` for a checkable action. Native controls use the same mounted
-bounds for hover, focus and activation. A separator is not a target. Virtual
+bounds for hover, focus and activation. A separator is not a target. An action
+whose text is a measure can set `SpanStyle.Level`: the span paints a line in the
+first cells of its text, and hover or focus shows the text. Virtual
 lists use `ui.RowButton`, `ui.RowCheckbox`, `ui.DisclosureRow` and
 `ui.DisclosureMark` with exact row-local bounds. Do not mount controls for
 rows outside the viewport. Inline transcript actions use the shared link

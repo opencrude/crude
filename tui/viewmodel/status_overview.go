@@ -313,7 +313,7 @@ func (m *App) statusHeaderRightSegments() []shellheader.Segment {
 				segments = append(segments, cost)
 			}
 			if usage.Requests > 0 || usage.ContextUsed.Known {
-				segments = append(segments, m.agentUsageSegment(contextForRoute(usage, identity), target))
+				segments = append(segments, m.agentUsageSegment(contextForRoute(usage, identity), target, m.ws.AgentActivity(agentID).Active))
 			}
 		}
 	} else {
@@ -409,7 +409,10 @@ func speedIndicator(speed setting.Speed, nerd bool) (string, ui.SemanticColor) {
 
 // Keep only context occupancy on the strip. A switch of route can leave
 // accounting data but no valid context measurement for the new model.
-func (m *App) agentUsageSegment(usage statuscenter.UsageSummary, target string) shellheader.Segment {
+//
+// With a known limit the numbers are a line that fills. Its bright end is what
+// the last request added. The pointer shows the numbers in the same cells.
+func (m *App) agentUsageSegment(usage statuscenter.UsageSummary, target string, working bool) shellheader.Segment {
 	segment := shellheader.Segment{Text: "Usage", Role: ui.ColorMuted, Action: shellheader.UsageAction, TargetID: target, Tooltip: "Agent usage", Priority: 1}
 	if usage.ContextUsed.Known {
 		segment.Text = "↑" + headerContextReport(usage)
@@ -419,9 +422,37 @@ func (m *App) agentUsageSegment(usage statuscenter.UsageSummary, target string) 
 			if tone := contextRole(usage); tone == ui.ColorWarning || tone == ui.ColorError {
 				segment.Role = tone
 			}
+			segment.Level = contextLevel(usage, working)
+			segment.Level.Cells = rendering.VisibleWidth(segment.Text) - rendering.VisibleWidth(" "+contextPercent(usage))
+			segment.Tooltip = contextTooltip(usage)
 		}
 	}
 	return segment
+}
+
+// contextLevel is the context as a line. Most of a request is read from the
+// cache: only the rest is new to the model.
+func contextLevel(usage statuscenter.UsageSummary, working bool) ui.Level {
+	limit := float32(usage.ContextLimit.Value)
+	level := ui.Level{Full: min(1, float32(usage.ContextUsed.Value)/limit), Ink: ui.ColorMuted, Working: working}
+	if tone := contextRole(usage); tone != ui.ColorFg {
+		level.Ink = tone
+	}
+	if cache := usage.LatestCache; !usage.ContextCheckpoint && cache.Present && cache.Read.Known && cache.InputTotal.Known && cache.Read.Value > 0 {
+		level.Fresh = min(level.Full, float32(max(0, cache.InputTotal.Value-cache.Read.Value))/limit)
+	}
+	return level
+}
+
+// contextTooltip says what the line shows and what a click does.
+func contextTooltip(usage statuscenter.UsageSummary) string {
+	left := usage.ContextUsed
+	left.Value = max(0, usage.ContextLimit.Value-usage.ContextUsed.Value)
+	text := "Context: " + preciseUsageValue(usage.ContextUsed) + " of " + preciseUsageValue(usage.ContextLimit) + " tokens. " + preciseUsageValue(left) + " left."
+	if contextLevel(usage, false).Fresh > 0 {
+		text += "\nThe bright end is new in the last request."
+	}
+	return text
 }
 
 func contextForRoute(usage statuscenter.UsageSummary, identity conversation.TurnIdentity) statuscenter.UsageSummary {

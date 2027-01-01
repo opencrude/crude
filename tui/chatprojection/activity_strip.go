@@ -137,6 +137,9 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 			label = "Working"
 		}
 	}
+	if s.brief && status.Phase == statuscenter.AgentBackground {
+		return // the control of the jobs says it
+	}
 	role := ui.ColorActivityText
 	if status.NeedsAction {
 		role = ui.ColorWarning

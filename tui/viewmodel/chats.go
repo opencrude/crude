@@ -202,6 +202,11 @@ func (m *App) appendLiveAgent(items []ui.ListItem, n *agentstate.Node, depth int
 		Foldable: foldable, Folded: folded, Active: n.ID == m.AgentView.ActiveID(),
 		SearchText: n.Model, SearchName: name,
 	}
+	if session := m.ws.SessionForAgent(n.ID); depth == 0 && session != nil {
+		if meta, ok := m.savedSession(session.SessionID); ok && meta.ImportedFrom != "" {
+			item.IconMark = m.elsewhereMark()
+		}
+	}
 	m.markState(&item, state, m.agents.unread[n.ID], m.chatKindIcon(n.ID))
 	if folded {
 		item.Trailing = ui.RowBadges{fmt.Sprintf("%d", count)}
@@ -377,7 +382,7 @@ func (m *App) readSavedChats(cache *chatRowsCache, searching bool, now time.Time
 	for _, chat := range m.earlierAgents() {
 		row := chatRow{used: chat.used()}
 		if chat.entry != nil {
-			row.rows = []ui.ListItem{m.foreignSessionItem(*chat.entry, now)}
+			row.rows = m.foreignRows(chat, now, searching)
 		} else {
 			row.rows, row.pinned = m.savedChatRows(*chat.meta, now, searching), chat.meta.Pinned
 		}
@@ -401,6 +406,7 @@ func (m *App) savedChatItem(meta sessiondb.SessionMeta, now time.Time) ui.ListIt
 	}
 	if imported != "" {
 		imported = "From " + imported
+		item.IconMark = m.elsewhereMark()
 	}
 	if name == title {
 		name = ""

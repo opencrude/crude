@@ -402,7 +402,9 @@ open**. Uploading to a draft stores a private attachment, not a workspace file.
   Base64 payload as text. Ctrl+V and bracketed paste are exercised with both inline
   and multi-megabyte chunked images under the race detector, retaining exact bytes
   once in the provider request and the existing user-visible completion deadline.
-- Attachment paint and hit testing share `ReferenceChips` geometry. Filename
+- Attachment paint and hit testing share `ReferenceChips` geometry. With Nerd
+  Fonts a pill starts with the icon of its kind, and the brackets of its token in
+  the text paint as round ends. Copied and sent text does not change. Filename
   bodies open; separate three-cell remove targets only detach the draft.
   In Crude, a named file uses its existing tab, including hidden tabs in
   nested panes or floating windows. Prefer a view in the initiating pane,

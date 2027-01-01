@@ -65,7 +65,15 @@ func (c *agentHeaderMenu) usageSections(m *App, u statuscenter.UsageSummary) []u
 		}
 		sections = append(sections, ui.ContextMenuSection{SectionLabel: "Agent totals", Items: totals})
 	}
-	return append(sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{row("Agent details", "")}})
+	var last []ui.ContextMenuItem
+	if u.ContextUsed.Known && m.canCompactDetails(c.node) {
+		last = append(last, ui.ContextMenuItem{Label: "Compact now", Mark: c.mark(m, ui.CompactIcon.Nerd), Action: func() {
+			if c.current(m) && m.canCompactDetails(c.node) {
+				m.menus.command = m.executeSlashCommandWithRefs("/compact", nil)
+			}
+		}})
+	}
+	return append(sections, ui.ContextMenuSection{Items: append(last, row("Agent details", ""))})
 }
 
 // A streaming request or a late price can change totals without changing the
