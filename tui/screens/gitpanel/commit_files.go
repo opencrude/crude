@@ -17,9 +17,14 @@ type commitNode struct {
 	end   int // the index after the last node inside a folder
 	files int // in a folder
 	file  *gitrepo.CommitFile
+
+	// The rows of the whole project (commit_project.go).
+	whole bool // opens the file as it was, also when the commit changed it
+	link  bool // a submodule
+	note  bool // words, not a file
 }
 
-func (n *commitNode) folder() bool { return n.file == nil }
+func (n *commitNode) folder() bool { return n.file == nil && !n.note }
 
 // rowID keeps a folder apart from a file that had its name.
 func (n *commitNode) rowID() string {
@@ -99,6 +104,20 @@ func (tree *CommitFiles) visible(folded map[string]bool) []*commitNode {
 		}
 	}
 	return rows
+}
+
+// under is the file of a node, or the files in a folder.
+func (tree *CommitFiles) under(node *commitNode) []*gitrepo.CommitFile {
+	if !node.folder() {
+		return []*gitrepo.CommitFile{node.file}
+	}
+	var files []*gitrepo.CommitFile
+	for i := range tree.nodes {
+		if at := &tree.nodes[i]; !at.folder() && strings.HasPrefix(at.path, node.path+"/") {
+			files = append(files, at.file)
+		}
+	}
+	return files
 }
 
 // folders are the paths of every folder.

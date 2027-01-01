@@ -92,6 +92,10 @@ func (s *Service) DeleteRemoteTag(ctx context.Context, reviewed RemoteTagDeletio
 	if v != reviewed {
 		return errRemoteTagChanged
 	}
+	return s.deleteRemoteTagLeased(ctx, root, v)
+}
+
+func (s *Service) deleteRemoteTagLeased(ctx context.Context, root string, v RemoteTagDeletion) error {
 	ref := "refs/tags/" + v.Tag
 	// Pin the reviewed push URL as well as the object. Do not inherit mirror,
 	// push refspecs or follow-tags from the selected named remote.

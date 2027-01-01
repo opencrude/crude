@@ -33,7 +33,7 @@ type MoreItem struct {
 
 // opLabels say what an action does in a menu, where no row gives context.
 var opLabels = map[Op]string{
-	OpStage: "Stage file", OpUnstage: "Unstage file", OpDiscard: "Discard changes", OpOpen: "Open file",
+	OpExtract: "Take out a change…", OpStage: "Stage file", OpUnstage: "Unstage file", OpDiscard: "Discard changes", OpOpen: "Open file",
 	OpStageHunk: "Stage this change", OpUnstageHunk: "Unstage this change", OpDiscardHunk: "Discard this change",
 }
 

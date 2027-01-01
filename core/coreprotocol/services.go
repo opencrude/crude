@@ -126,9 +126,11 @@ type GitCompareChangesResult struct {
 }
 
 type GitAnnotateFileRequest struct {
-	RepositoryRoot string `json:"repository,omitempty"`
-	Path           string `json:"path"`
-	Content        string `json:"content"`
+	// Options change whose line it is, not the text.
+	Options        gitrepo.BlameOptions `json:"options,omitzero"`
+	RepositoryRoot string               `json:"repository,omitempty"`
+	Path           string               `json:"path"`
+	Content        string               `json:"content"`
 }
 type GitAnnotateFileResult struct {
 	Annotation gitrepo.FileAnnotation `json:"annotation"`

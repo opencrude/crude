@@ -2,7 +2,6 @@ package viewmodel
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -175,6 +174,9 @@ func (m *App) applyGitCommitDetails(msg gitCommitDetailsMsg) tea.Cmd {
 
 // gitCommitFileRevision selects one file of a commit against its first parent.
 func gitCommitFileRevision(intent gitpanel.CommitFileIntent) gitrepo.RevisionFile {
+	if intent.Whole {
+		return gitrepo.RevisionFile{Base: intent.Commit.Hash, Target: intent.Commit.Hash, Change: gitrepo.BranchChange{Path: intent.File.Path, Code: "M"}}
+	}
 	base := intent.Parent
 	if base == "" {
 		base = intent.Commit.Hash // a file of the first commit has no older side
@@ -191,17 +193,19 @@ func (m *App) openGitCommitFile(intent gitpanel.CommitFileIntent, apart bool) te
 	}
 	root := m.git.panel.Snapshot().RepositoryRoot
 	file := gitCommitFileRevision(intent)
+	canExtract := !intent.Range && !intent.Whole && intent.File.OriginalPath == ""
 	id := []string{"commit-file", root}
 	if apart {
 		id = append(id, file.Target, file.Change.Path)
 	}
 	view := m.gitCommitFileTab(strings.Join(id, "\x00"), intent)
-	if view.revisions != nil && *view.revisions == file && view.root == root {
+	if view.revisions != nil && *view.revisions == file && view.root == root && view.reading == intent.Whole && view.canExtract == canExtract {
 		m.showGitCommitFileTab(view)
 		return nil // it is there, or on its way
 	}
 	view.revisions, view.root, view.service = &file, root, m.gitPanelService()
-	view.commitFile = intent.Commit
+	view.canExtract = canExtract
+	view.commitFile, view.reading = intent.Commit, intent.Whole
 	view.screen.ShowCommitFile(intent.Commit, nil)
 	view.screen.SetLoading(true)
 	m.showGitCommitFileTab(view)
@@ -246,6 +250,9 @@ func (m *App) gitCommitFileMenu(row ui.ListItem) *ui.ContextMenuState {
 			title, copyPaths.Label = gitCountNoun(len(rows), "file"), "Copy paths"
 		}
 		items := []ui.ContextMenuItem{copyPaths}
+		if takeOut, ok := m.gitTakeOutItem(rows); ok {
+			items = append(items, takeOut)
+		}
 		if len(rows) > 1 {
 			root := m.git.panel.Snapshot().RepositoryRoot
 			var onDisk []string
@@ -263,10 +270,6 @@ func (m *App) gitCommitFileMenu(row ui.ListItem) *ui.ContextMenuState {
 	root := m.git.panel.Snapshot().RepositoryRoot
 	onDisk := filepath.Join(root, filepath.FromSlash(intent.File.Path))
 	open := func() {
-		if _, err := os.Stat(onDisk); err != nil {
-			m.Feedback.NotifyError(intent.File.Path + " is not on disk now.")
-			return
-		}
 		m.openFileAtLine(onDisk, 1)
 	}
 	look := []ui.ContextMenuItem{
@@ -279,10 +282,17 @@ func (m *App) gitCommitFileMenu(row ui.ListItem) *ui.ContextMenuState {
 	if intent.File.Code == "D" {
 		look = look[:2]
 	}
+	if intent.Whole {
+		look[0].Label, look[0].Mark = "Show the file", m.menuMark(ui.OpenFileIcon)
+		look[1].Label = "Show the file in a new tab"
+	}
 	places := []ui.ContextMenuItem{{Label: "Open the file", Action: open},
 		m.desktopRevealItem(onDisk, false), m.openInTerminalItem(onDisk, false),
 		m.withMenuIcon(ui.HistoryIcon, ui.ContextMenuItem{Label: "History of this file", Action: func() { m.runDetachedAsyncCmd(m.editorFileHistory(gitRefTarget{}, intent.File.Path)) }})}
 	menu := &ui.ContextMenuState{Title: gitRefStashSubject(filepath.Base(intent.File.Path)), Sections: []ui.ContextMenuSection{{Items: look}, {Items: places}, {Items: []ui.ContextMenuItem{copyPaths}}, selection}}
+	if takeOut, ok := m.gitTakeOutItem(rows); ok {
+		menu.Sections[2].Items = append(menu.Sections[2].Items, takeOut)
+	}
 	menu.Sections[0].SectionLabel = gitRefStashSubject(filepath.Base(intent.File.Path))
 	return menu
 }

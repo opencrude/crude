@@ -70,24 +70,28 @@ func (s *Service) Pulls(ctx context.Context) ([]Pull, error) {
 			}
 		}
 	}
-	out, err = gitStdout(ctx, root, nil, "log", "--walk-reflogs", "--max-count="+strconv.Itoa(pullScan), "--no-show-signature", "--date=unix", "--format=%H%x00%gd%x00%gs", branch, "--")
+	out, err = gitStdout(ctx, root, nil, "log", "--walk-reflogs", "--max-count="+strconv.Itoa(pullScan), "--no-show-signature", "--date=unix", "--format=%H%x00%gd%x00%P%x00%gs", branch, "--")
 	if err != nil {
 		return nil, err
 	}
 	moves := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	for i := 0; i+1 < len(moves) && len(pulls) < maxPulls; i++ {
-		move := strings.SplitN(moves[i], "\x00", 3)
+		move := strings.SplitN(moves[i], "\x00", 4)
 		before, _, _ := strings.Cut(moves[i+1], "\x00")
-		if len(move) != 3 || !gitLogHash(move[0]) || !gitLogHash(before) {
+		if len(move) != 4 || !gitLogHash(move[0]) || !gitLogHash(before) {
 			return nil, errors.New("could not read the moves of the branch from Git")
 		}
-		from, onto, ok := pullSource(move[2], upstream)
+		from, onto, ok := pullSource(move[3], upstream)
 		if !ok || move[0] == before {
 			continue
 		}
 		tip := move[0]
 		if onto != "" {
 			tip = onto // the local commits that follow it came from here
+		} else if parents := strings.Fields(move[2]); len(parents) == 2 && parents[0] == before && strings.Contains(move[3], ": Merge made by ") {
+			// Git made this merge here. Its second parent is what arrived.
+			// A fast-forward to a merge made on the server keeps that merge.
+			tip = parents[1]
 		}
 		pull, ok, err := pullBetween(ctx, root, before, tip)
 		if err != nil {

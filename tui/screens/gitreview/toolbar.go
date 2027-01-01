@@ -27,7 +27,7 @@ var (
 	allIcon      = ui.ActionIcon{Text: "All changes", Nerd: "\U000f0645"}
 
 	fileIcons = map[gitdiff.Op]ui.ActionIcon{
-		gitdiff.OpStage: ui.StageIcon, gitdiff.OpUnstage: ui.UnstageIcon,
+		gitdiff.OpExtract: ui.CutIcon, gitdiff.OpStage: ui.StageIcon, gitdiff.OpUnstage: ui.UnstageIcon,
 		gitdiff.OpDiscard: {Nerd: "\uf0e2"}, gitdiff.OpOpen: ui.OpenFileIcon,
 	}
 )
@@ -110,6 +110,10 @@ func (screen *Screen) commands() []command {
 			button.SetVariant(ui.VariantDanger)
 		}
 		out = append(out, command{button: button, rank: i})
+	}
+	if screen.document.Reading() {
+		bar.refresh.SetGlyph(ui.RefreshIcon.ForFont(nerd))
+		return append(out, command{bar.refresh, 7, false})
 	}
 	bar.previous.SetGlyph(previousIcon.ForFont(nerd))
 	bar.next.SetGlyph(nextIcon.ForFont(nerd))

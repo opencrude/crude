@@ -54,3 +54,17 @@ func TestStatusSegmentsKeepCriticalAndActionableAtNarrowWidth(t *testing.T) {
 		t.Fatal("the focused header action did not activate from the keyboard")
 	}
 }
+
+func TestHeaderSharesUnusedSpaceWithGitCounts(t *testing.T) {
+	th := theme.DefaultDark()
+	screen := New(th)
+	screen.SetProjection(Projection{LeftSegments: []Segment{{Text: "Crude"}, {Text: "@ capture-review"}, {Text: "Edit 1"}, {Text: "↑1", Action: "out"}, {Text: "↓30", Action: "in"}}, RightSegments: []Segment{{Text: "Agent", Action: "agent"}}})
+	host := ui.NewHost(th, screen)
+	host.Resize(110, 2)
+	host.Paint(surface.NewCellBuffer(110, 2))
+	for _, id := range []string{"in", "out", "agent"} {
+		if screen.ActionBounds(id).Empty() {
+			t.Fatalf("missing %s", id)
+		}
+	}
+}

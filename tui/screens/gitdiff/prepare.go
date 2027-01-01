@@ -65,9 +65,14 @@ type File struct {
 	Change     gitrepo.Change
 	Comparison gitrepo.Comparison
 	Historical bool
-	Note       string // replaces the body: binary, conflict, unreadable
-	Added      int
-	Removed    int
+	// Reading shows one version of a file, and compares nothing.
+	Reading bool
+	// ExtractFrom identifies a single commit whose changes can be taken out.
+	ExtractFrom gitrepo.CommitSummary
+	changes     []gitrepo.HunkRange
+	Note        string // replaces the body: binary, conflict, unreadable
+	Added       int
+	Removed     int
 
 	before, after             []string
 	beforeSource, afterSource diffview.SourceLines
@@ -206,6 +211,9 @@ func (file *File) Path() string {
 
 // Code is the one-letter status shown beside the path.
 func (file *File) Code() string {
+	if file.Reading {
+		return ""
+	}
 	if file.Change.Code != "" {
 		return file.Change.Code
 	}
@@ -390,7 +398,16 @@ func prepareBody(ctx context.Context, file *File) error {
 	if len(before)+len(after) <= syntaxByteLimit && diffview.SyntaxAvailable(comparison.Path) {
 		file.syntax = &fileSyntax{}
 	}
-	file.blocks = buildBlocks(textdiff.ReviewHunks(before, after), len(file.before), len(file.after))
+	hunks := textdiff.ReviewHunks(before, after)
+	file.blocks = buildBlocks(hunks, len(file.before), len(file.after))
+	if file.Historical && !comparison.IsGitlink() && comparison.OriginalPath == "" {
+		// Store source ranges, not the display blocks that combine nearby edits
+		// and surround them with context.
+		file.changes = make([]gitrepo.HunkRange, len(hunks))
+		for i, h := range hunks {
+			file.changes[i] = gitrepo.HunkRange{OldStart: h.OldStart, OldEnd: h.OldStart + len(h.OldLines), NewStart: h.NewStart, NewEnd: h.NewStart + len(h.NewLines)}
+		}
+	}
 	for _, block := range file.blocks {
 		for _, line := range block.lines {
 			if err := ctx.Err(); err != nil {
@@ -403,6 +420,33 @@ func prepareBody(ctx context.Context, file *File) error {
 				file.Removed++
 			}
 		}
+	}
+	return ctx.Err()
+}
+
+// PrepareReading turns a comparison of a file with itself into the file to read.
+func PrepareReading(ctx context.Context, files []File) error {
+	for i := range files {
+		file := &files[i]
+		file.Reading = true
+		if file.Comparison.Binary || file.Comparison.MetadataOnly || len(file.after) == 0 {
+			continue
+		}
+		var err error
+		if file.afterSource, err = diffview.PrepareSourceLinesContext(ctx, file.after); err != nil {
+			return err
+		}
+		file.beforeSource, file.Note = file.afterSource, ""
+		if diffview.SyntaxAvailable(file.Comparison.Path) && len(file.Comparison.After)*2 <= syntaxByteLimit {
+			file.syntax = &fileSyntax{}
+		}
+		n := len(file.after)
+		b := block{lines: make([]line, n), pairs: make([]pair, n), oldEnd: n, newEnd: n}
+		for at := range n {
+			b.lines[at] = line{kind: lineContext, old: at + 1, new: at + 1}
+			b.pairs[at] = pair{old: at + 1, new: at + 1, oldAt: at, newAt: at}
+		}
+		file.blocks = []block{b}
 	}
 	return ctx.Err()
 }

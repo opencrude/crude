@@ -124,6 +124,9 @@ func (m *App) applyGitRemoteResult(msg sourceControlResultMsg) tea.Cmd {
 	}
 	m.git.remoteCancel = nil
 	m.git.panel.SetRemoteBusy("")
+	if msg.completed && msg.tagChange != nil {
+		m.git.recordTagChange(*msg.tagChange)
+	}
 	if msg.err != nil {
 		if msg.completed {
 			m.finishGitWithStatusError(msg)
@@ -178,6 +181,11 @@ func (m *App) applyGitRemoteResult(msg sourceControlResultMsg) tea.Cmd {
 		}
 	}
 	var cmds []tea.Cmd
+	if msg.pull.Tip != "" {
+		if target, ok := m.gitRefTargetNow(); ok {
+			cmds = append(cmds, m.reviewSubmodules(target, true))
+		}
+	}
 	if msg.pull.Tip != "" && m.gitLogVisible() {
 		cmds = append(cmds, m.showGitPull(msg.pull))
 	}

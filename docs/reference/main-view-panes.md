@@ -1516,8 +1516,9 @@ workspace database, so its cost grows with the number of saved workspaces.
   and are dropped when stale.
 - Remote tracking stays current without a manual Fetch: each core workspace
   actor runs `GitService.StartAutoFetch` (10 s after open, then every 3 minutes,
-  backing off to 30 minutes while the remote is unreachable). It fetches only the
-  checked-out branch's upstream remote, takes a separate remote lane (a busy lane
+  backing off to 30 minutes while the remote is unreachable). It fetches the
+  checked-out branch’s upstream remote and up to 32 distinct upstreams per
+  round for linked worktrees on other remotes. It takes a separate remote lane (a busy lane
   skips the round; status reads never wait for the network), disables every
   askpass helper, and pauses after a credential failure until a user-started
   remote operation succeeds. The moved `.git` refs reach the header and the Git

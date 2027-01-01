@@ -169,6 +169,9 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 		group("Revisions, tags and stashes", refs[1:])
 	}
 	group("Worktrees and patches", m.gitWorktreeMenuItems())
+	if target, ok := m.gitRefTargetNow(); ok {
+		items = append(items, ui.ContextMenuItem{Label: "Update submodules…", Action: func() { m.runDetachedAsyncCmd(m.reviewSubmodules(target, false)) }})
+	}
 	if len(msg.roots) > 1 {
 		group("Multiple repositories", append([]ui.ContextMenuItem{
 			{Label: "Fetch all repositories…", Action: func() { m.confirmGitFetchAll(msg) }},

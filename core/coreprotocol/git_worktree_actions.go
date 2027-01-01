@@ -7,7 +7,9 @@ import (
 const (
 	// GitListWorktrees lists the worktrees registered with the selected repository.
 	GitListWorktrees = "git.list_worktrees"
-	// GitCreateWorktree creates a new local branch and checkout within the workspace.
+	// GitPreviewWorktree reviews a new worktree and the ignored files it copies.
+	GitPreviewWorktree = "git.preview_worktree"
+	// GitCreateWorktree creates a new local branch and checkout in or beside the workspace.
 	GitCreateWorktree = "git.create_worktree"
 	// GitExportPatch writes selected changes to a new file on the core host.
 	GitExportPatch = "git.export_patch"
@@ -27,11 +29,25 @@ type GitListWorktreesResult struct {
 	Worktrees []gitrepo.Worktree `json:"worktrees"`
 }
 
-// GitCreateWorktreeRequest selects a source and a new workspace-relative folder and branch.
+// GitPreviewWorktreeRequest names the new branch and folder.
+type GitPreviewWorktreeRequest struct {
+	RepositoryRoot string `json:"repository_root"`
+	Path           string `json:"path"`
+	Branch         string `json:"branch"`
+}
+
+// GitPreviewWorktreeResult lists the ignored files that come along.
+type GitPreviewWorktreeResult struct {
+	Preview gitrepo.WorktreeIncludePreview `json:"preview"`
+}
+
+// GitCreateWorktreeRequest selects a source and a new workspace-relative folder
+// and branch. Without the token of a preview no ignored file comes along.
 type GitCreateWorktreeRequest struct {
 	RepositoryRoot string `json:"repository_root"`
 	Path           string `json:"path"`
 	Branch         string `json:"branch"`
+	Token          string `json:"token,omitempty"`
 }
 
 // GitCreateWorktreeResult identifies the created worktree.

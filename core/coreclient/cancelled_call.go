@@ -34,7 +34,8 @@ func (c *Client) callCancellable(ctx context.Context, workspaceID, method string
 	err := c.callJoinedJob(ctx, workspaceID, method, in, out, cleanupTimeout, progress)
 	switch method {
 	case coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPushReviewed, coreprotocol.GitPushTagReviewed, coreprotocol.GitDeleteRemoteTag,
-		coreprotocol.GitApplyCommitAction, coreprotocol.GitCommitReviewed, coreprotocol.GitApplyRebasePlan:
+		coreprotocol.GitApplyCommitAction, coreprotocol.GitCommitReviewed, coreprotocol.GitApplyRebasePlan,
+		coreprotocol.GitApplyBranchRebase, coreprotocol.GitApplyCommitExtract, coreprotocol.GitApplySubmoduleUpdate, coreprotocol.GitDeleteRemoteTagRecoverable, coreprotocol.GitRestoreDeletedTag:
 		return err
 	}
 	// A cancelled read no longer needs its result. Never hide an uncertain

@@ -757,6 +757,14 @@ func (m *App) openPointerMenu(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	if view := m.activeGitReview(); view != nil {
+		if rect, ok := m.screenRectOf(view.screen.DocumentID()); ok && rect.Contains(mouse.X, mouse.Y) {
+			if more := view.screen.Document().ChangeMenuAt(mouse.X-rect.X, mouse.Y-rect.Y); more != nil {
+				menu := m.gitMoreMenu(*more, true)
+				return m, m.openContextMenuState(mouse, m.withReaderSelection(menu, m.rootHost, mouse.X, mouse.Y))
+			}
+		}
+	}
 	if st := m.panelRowMenuAt(mouse); st != nil {
 		return m, m.openContextMenuState(mouse, m.withReaderSelection(st, m.rootHost, mouse.X, mouse.Y))
 	}

@@ -79,9 +79,9 @@ func TestPullsListWhatTheServerBrought(t *testing.T) {
 	}
 
 	// A merge names the branch that the person gave.
-	commit(server, "four.txt")
+	four := commit(server, "four.txt")
 	gitLogRun(t, work, "pull", "--quiet", "--no-rebase", "--no-edit", "origin", "refs/heads/main")
-	if pulls = read(); len(pulls) != 3 || pulls[0].From != "origin/main" || pulls[0].Commits != 2 {
+	if pulls = read(); len(pulls) != 3 || pulls[0].From != "origin/main" || pulls[0].Commits != 1 || pulls[0].Tip != four {
 		t.Fatalf("merge = %+v", pulls)
 	}
 	if names := files(pulls[0]); len(names) != 1 || names[0] != "four.txt" {
@@ -93,7 +93,7 @@ func TestPullsListWhatTheServerBrought(t *testing.T) {
 	gitLogRun(t, work, "fetch", "--quiet")
 	gitLogRun(t, work, "merge", "--quiet", "--no-edit", "origin/main")
 	commit(work, "mine-again.txt")
-	if pulls = read(); len(pulls) != 4 || pulls[0].Waiting {
+	if pulls = read(); len(pulls) != 4 || pulls[0].Waiting || pulls[0].Commits != 1 {
 		t.Fatalf("fetch and merge = %+v", pulls)
 	}
 	gitLogRun(t, work, "checkout", "--quiet", "--detach")

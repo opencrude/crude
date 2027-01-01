@@ -25,7 +25,7 @@ func TestGitAutoFetchRevealsRemoteCommits(t *testing.T) {
 	if before.Ahead != 1 || before.Behind != 0 {
 		t.Fatalf("before fetch: ↑%d ↓%d, want stale ↑1 ↓0", before.Ahead, before.Behind)
 	}
-	if err := service.autoFetch(t.Context()); err != nil {
+	if err := service.autoFetchRound(t.Context(), new(int)); err != nil {
 		t.Fatal(err)
 	}
 	after, err := service.Snapshot(t.Context())
@@ -46,7 +46,7 @@ func TestGitAutoFetchNeverBlocksOrQueues(t *testing.T) {
 	defer func() { <-service.remote }()
 
 	done := make(chan error, 1)
-	go func() { done <- service.autoFetch(t.Context()) }()
+	go func() { done <- service.autoFetchRound(t.Context(), new(int)) }()
 	select {
 	case err := <-done:
 		if err != nil {
@@ -97,13 +97,13 @@ func TestGitAutoFetchPausesOnCredentialFailure(t *testing.T) {
 	testgit.Must(t, ours, "remote", "set-url", "origin", server.URL+"/repo.git")
 	service := New(ours)
 
-	if err := service.autoFetch(t.Context()); !errors.Is(err, ErrAuthentication) {
+	if err := service.autoFetchRound(t.Context(), new(int)); !errors.Is(err, ErrAuthentication) {
 		t.Fatalf("err = %v, want a credential failure", err)
 	}
 	if !service.autoFetchPaused.Load() {
 		t.Fatal("auto-fetch keeps retrying a remote that needs credentials")
 	}
-	if err := service.autoFetch(t.Context()); err != nil {
+	if err := service.autoFetchRound(t.Context(), new(int)); err != nil {
 		t.Fatalf("paused auto-fetch still ran: %v", err)
 	}
 	testgit.Must(t, ours, "remote", "set-url", "origin", origin)

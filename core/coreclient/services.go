@@ -73,8 +73,13 @@ func (s *GitService) CompareChanges(ctx context.Context, changes []gitrepo.Chang
 
 // AnnotateFile reads Git annotations for the exact text supplied by the editor.
 func (s *GitService) AnnotateFile(ctx context.Context, path string, content string) (gitrepo.FileAnnotation, error) {
+	return s.AnnotateFileWithOptions(ctx, path, content, gitrepo.BlameOptions{})
+}
+
+// AnnotateFileWithOptions is AnnotateFile with the choices of the blame column.
+func (s *GitService) AnnotateFileWithOptions(ctx context.Context, path, content string, options gitrepo.BlameOptions) (gitrepo.FileAnnotation, error) {
 	var out coreprotocol.GitAnnotateFileResult
-	err := s.client.CallCancellable(ctx, s.workspaceID, coreprotocol.GitAnnotateFile, coreprotocol.GitAnnotateFileRequest{RepositoryRoot: s.repositoryRoot, Path: path, Content: content}, &out)
+	err := s.client.CallCancellable(ctx, s.workspaceID, coreprotocol.GitAnnotateFile, &coreprotocol.GitAnnotateFileRequest{RepositoryRoot: s.repositoryRoot, Path: path, Content: content, Options: options}, &out)
 	return out.Annotation, err
 }
 

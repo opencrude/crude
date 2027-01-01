@@ -171,37 +171,3 @@ func (m *App) gitRestoreBranchItems(target gitRefTarget) []ui.ContextMenuItem {
 	}
 	return items
 }
-
-// rebaseGitBranch replays the commits of the current branch on another one.
-func (m *App) rebaseGitBranch(target gitRefTarget, snapshot gitrepo.Snapshot, onto gitrepo.BranchSummary) tea.Cmd {
-	edits := len(snapshot.Changes) > 0
-	return m.prepareGitQuestion("Could not rebase", target, func(ctx context.Context, refs shellport.GitRefActions) (gitQuestion, error) {
-		history, ok := refs.(shellport.GitHistory)
-		if !ok {
-			return gitQuestion{}, gitrepo.ErrReviewStale
-		}
-		comparison, err := history.CompareBranches(ctx, gitrepo.BranchCompareQuery{Base: onto.Tip, Target: snapshot.Head, Limit: gitQuestionFacts})
-		if err != nil {
-			return gitQuestion{}, err
-		}
-		rebase := func(strategy gitrepo.PullStrategy) func() tea.Cmd {
-			return func() tea.Cmd {
-				return m.integrateGitBranch("Rebase", "Rebased "+snapshot.Branch+" onto "+onto.Name, snapshot, onto, strategy)
-			}
-		}
-		q := gitQuestion{title: "Rebase " + snapshot.Branch, question: "Put " + gitCountNoun(comparison.Ahead, "commit") + " of " + snapshot.Branch + " on top of " + onto.Name + "?",
-			facts: gitCommitFacts(comparison.TargetCommits), total: comparison.Ahead,
-			note: "The commits get new IDs.", answers: []gitAnswer{{label: "Rebase", run: rebase(gitrepo.PullRebase)}}}
-		if comparison.Ahead == 0 {
-			q.question = "Move " + snapshot.Branch + " to " + onto.Name + "?"
-			q.note = snapshot.Branch + " has no commits of its own."
-		} else if snapshot.Upstream != "" {
-			q.note += " If " + snapshot.Upstream + " already has them, you must replace that branch at the next push."
-		}
-		if edits {
-			q.answers = []gitAnswer{{label: "Rebase and keep my edits", run: rebase(gitrepo.PullRebaseStash)}}
-			q.note += " Git sets your local edits aside and puts them back at the end."
-		}
-		return q, nil
-	})
-}

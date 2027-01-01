@@ -179,7 +179,7 @@ func (m *App) blameMenu(hit editor.BlameClick) *ui.ContextMenuState {
 			m.withMenuIcon(ui.HistoryIcon, m.editorGitItem(ed, ed.ActionToken(), "File history", m.editorFileHistory)),
 		}})
 	}
-	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{{Label: "Hide blame", Action: func() {
+	menu.Sections = append(menu.Sections, ui.ContextMenuSection{Items: []ui.ContextMenuItem{m.blameOptionsItem(ed, ed.ActionToken()), {Label: "Hide blame", Action: func() {
 		if ed.BlameShown() {
 			m.toggleEditorBlame(ed)
 		}
@@ -218,6 +218,7 @@ func (m *App) editorGitMenu(ed *editor.Editor, token string, line int) *ui.Conte
 		m.editorGitItem(ed, token, "Compare with revision…", m.chooseGitFileRevision),
 		m.editorGitItem(ed, token, "Compare with branch or tag…", m.chooseGitFileRef),
 		m.withMenuIcon(ui.BranchIcon, ui.ContextMenuItem{Label: "Annotate with blame", Checked: ed.BlameShown(), Action: m.editorMenuCommand(ed, token, "edit.blame")}),
+		m.blameOptionsItem(ed, token),
 		m.withMenuIcon(ui.HistoryIcon, m.editorGitItem(ed, token, "File history", m.editorFileHistory)),
 	}
 	if hasSelection {
@@ -272,4 +273,32 @@ func (m *App) editorGitMenu(ed *editor.Editor, token string, line int) *ui.Conte
 		}),
 		m.withMenuIcon(ui.StashIcon, m.editorGitItem(ed, token, "Stash…", func(target gitRefTarget, _ string) tea.Cmd { return m.readGitRefList(target, gitStashList) })))
 	return menu
+}
+
+// blameOptionsItem changes the attribution rules for this shell. The editor
+// keeps the same document, cursor and selection while the new blame loads.
+func (m *App) blameOptionsItem(ed *editor.Editor, token string) ui.ContextMenuItem {
+	options := m.editor.blameOptions
+	var items []ui.ContextMenuItem
+	add := func(label string, checked bool, toggle func(*gitrepo.BlameOptions)) {
+		items = append(items, ui.ContextMenuItem{Label: label, Checked: checked, Action: func() {
+			if m.EditorState == nil || m.EditorState.Editor != ed || !ed.IsOpen() || ed.ActionToken() != token {
+				return
+			}
+			toggle(&m.editor.blameOptions)
+			if !ed.BlameShown() {
+				m.toggleEditorBlame(ed)
+			}
+			m.runDetachedAsyncCmd(m.refreshEditorGitCmd())
+		}})
+	}
+	add("Ignore spaces and tabs", options.IgnoreWhitespace, func(o *gitrepo.BlameOptions) { o.IgnoreWhitespace = !o.IgnoreWhitespace })
+	add("Follow moved lines", options.DetectMoves, func(o *gitrepo.BlameOptions) { o.DetectMoves = !o.DetectMoves })
+	add("Follow copies from other files", options.DetectCopies, func(o *gitrepo.BlameOptions) { o.DetectCopies = !o.DetectCopies })
+	add("Use the Git ignore list", !options.DisableIgnoreRevsFile, func(o *gitrepo.BlameOptions) { o.DisableIgnoreRevsFile = !o.DisableIgnoreRevsFile })
+	item := ui.MenuGroup("Blame options", items...)
+	if m.editor.blameSkipped != "" && m.editor.blameSkipped == ed.FilePath() {
+		item.Detail = "Git could not read the ignore list. Check blame.ignoreRevsFile."
+	}
+	return item
 }

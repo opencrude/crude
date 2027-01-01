@@ -128,7 +128,7 @@ func (m *App) gitMoreMenu(more gitdiff.More, historical bool) *ui.ContextMenuSta
 	var items, discard []ui.ContextMenuItem
 	for _, item := range more.Items {
 		intent := item.Intent
-		intent.Historical = historical
+		intent.Historical = intent.Historical || historical
 		row := ui.ContextMenuItem{Label: item.Label, Action: func() { m.runDetachedAsyncCmd(m.handleGitFileIntent(intent)) }}
 		if item.Op == gitdiff.OpDiscard || item.Op == gitdiff.OpDiscardHunk {
 			discard = append(discard, row)

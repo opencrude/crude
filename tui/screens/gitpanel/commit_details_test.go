@@ -78,3 +78,44 @@ func TestCommitDetailsOpenOneFile(t *testing.T) {
 		t.Fatal("a narrow panel has no room for two halves")
 	}
 }
+
+func TestPullRangeLoadsBeforeHistoryLayout(t *testing.T) {
+	p := New(theme.DefaultDark())
+	p.SetSnapshot(twoCommits())
+	p.SetMode(ModeHistory)
+	p.SetPull(gitrepo.Pull{Base: "before", Tip: "aaa111", Commits: 2}, "")
+	if pull, ok := p.WantedPullDetails(); !ok || pull.Tip != "aaa111" {
+		t.Fatal("a pull must not need mouse motion to start its file read")
+	}
+}
+
+func TestCompactProjectKeepsHistorySelection(t *testing.T) {
+	p := New(theme.DefaultDark())
+	p.SetSnapshot(twoCommits())
+	p.SetMode(ModeHistory)
+	h, _ := mount(t, p, 60, 21)
+	before, _ := p.SelectedCommit()
+	other := gitrepo.CommitSummary{Hash: "bbb222", ShortHash: "bbb222"}
+	p.BrowseCommit(other)
+	h.MarkLayout()
+	repaint(h, 60, 21)
+	if c, ok := p.WantedCommitDetails(); !ok || c.Hash != other.Hash {
+		t.Fatalf("wrong commit: %v", c)
+	}
+	p.BeginCommitDetails(other)
+	p.SetCommitDetails(gitrepo.CommitOverview{Commit: other}, CommitFiles{})
+	asked, ok := p.WantedProjectFolder()
+	if !ok {
+		t.Fatal("missing project")
+	}
+	p.SetProjectFolder(asked, gitrepo.RevisionPage{Entries: []gitrepo.RevisionEntry{{Name: "notes.md"}}}, "")
+	h.MarkLayout()
+	if text := repaint(h, 60, 21); !strings.Contains(text, "notes.md") {
+		t.Fatal(text)
+	}
+	h.Handle(tea.KeyPressMsg{Code: tea.KeyEsc})
+	repaint(h, 60, 21)
+	if c, _ := p.SelectedCommit(); c.Hash != before.Hash || p.CommitDetailsShown() {
+		t.Fatalf("did not return to selected row: %v", c)
+	}
+}

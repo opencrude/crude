@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"crude/core/shellport"
 	"crude/text/textdiff"
 	"crude/tui/editor"
 )
@@ -18,6 +19,7 @@ type editorGitAnnotationMsg struct {
 	workspace  uint64
 	path       string
 	revision   uint64
+	skipped    bool
 	annotation editorGitProjection
 	err        error
 }
@@ -82,6 +84,7 @@ func (m *App) refreshEditorGitCmd() tea.Cmd {
 	gen := m.editor.gitGen.Add(1)
 	workspaceGen := m.workspaces.switchGen.Load()
 	service := m.ws.Git()
+	options := m.editor.blameOptions
 	if m.editor.gitCancel != nil {
 		m.editor.gitCancel()
 	}
@@ -92,14 +95,22 @@ func (m *App) refreshEditorGitCmd() tea.Cmd {
 	m.editor.gitSince = time.Time{}
 	return func() tea.Msg {
 		defer cancel()
-		ann, err := service.AnnotateFile(ctx, path, content)
+		var ann gitrepo.FileAnnotation
+		var err error
+		if options == (gitrepo.BlameOptions{}) {
+			ann, err = service.AnnotateFile(ctx, path, content)
+		} else if port, ok := service.(shellport.GitBlameOptions); ok {
+			ann, err = port.AnnotateFileWithOptions(ctx, path, content, options)
+		} else {
+			err = errors.New("update the core to use blame options")
+		}
 		return editorGitAnnotationMsg{
 			generation: gen,
 			workspace:  workspaceGen,
 			path:       path,
 			revision:   revision,
-			annotation: prepareEditorGit(ann),
-			err:        err,
+			skipped:    ann.IgnoreRevsFileSkipped, annotation: prepareEditorGit(ann),
+			err: err,
 		}
 	}
 }
@@ -118,6 +129,10 @@ func (m *App) applyEditorGitAnnotation(msg editorGitAnnotationMsg) {
 		return
 	}
 	m.editor.gitCancel = nil
+	m.editor.blameSkipped = ""
+	if msg.skipped {
+		m.editor.blameSkipped = msg.path
+	}
 	if msg.err != nil {
 		// A transient failure (canceled or timed-out Git work) must not blank a
 		// projection the user is looking at; the next refresh replaces it.

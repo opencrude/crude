@@ -345,6 +345,12 @@ func (s *Screen) layoutSegments(ctx ui.LayoutContext, x, innerW int) {
 	leftW += navW
 	right := s.fitRight(max(0, innerW-leftW-2), " · ")
 	rightW := segmentWidth(right, " · ")
+	// The initial split protects the right side. Give its unused cells back
+	// to the identity group before omitting a branch or one of its counts.
+	if room := innerW - rightW - 2 - navW; room > leftBudget-navW && len(left) < len(s.proj.LeftSegments) {
+		left = fitSegments(s.proj.LeftSegments, room, "  ")
+		leftW = segmentWidth(left, "  ") + navW
+	}
 	if navW > 0 {
 		// Wordmark, then the arrows, then the rest of the identity.
 		s.layoutGroup(ctx, x, left[:1], "  ")

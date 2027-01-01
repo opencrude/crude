@@ -20,7 +20,6 @@ type gitWorktreeActionKind uint8
 
 const (
 	gitWorktreeList gitWorktreeActionKind = iota
-	gitWorktreeFolder
 	gitPatchChecked
 )
 
@@ -28,7 +27,6 @@ type gitWorktreeActionMsg struct {
 	target    gitRefTarget
 	kind      gitWorktreeActionKind
 	worktrees []gitrepo.Worktree
-	branch    string
 	path      string
 	digest    string
 	text      string
@@ -120,13 +118,6 @@ func (m *App) applyGitWorktreeAction(msg gitWorktreeActionMsg) {
 	switch msg.kind {
 	case gitWorktreeList:
 		m.openGitWorktreeList(msg)
-	case gitWorktreeFolder:
-		m.promptGitHostPath(msg.target, "Create worktree", "Enter a new folder path relative to the workspace.", "", func(path string) error {
-			return m.runGitWorktreeMutation(msg.target, "Created worktree "+path, func(ctx context.Context, service shellport.GitWorktreeActions) error {
-				_, err := service.CreateWorktree(ctx, msg.branch, path)
-				return err
-			})
-		})
 	case gitPatchChecked:
 		if len(msg.paths) > 1 {
 			items := make([]ui.ContextMenuItem, 0, len(msg.paths)+1)
@@ -146,16 +137,7 @@ func (m *App) openGitWorktreeList(msg gitWorktreeActionMsg) {
 		if !m.gitRefTargetCurrent(msg.target) {
 			return
 		}
-		m.openActionPrompt(ui.TextPromptGeneric, "Create", "Create worktree", "Enter a new branch name. Git starts it at the current commit.", "", func(value string) error {
-			name := strings.TrimSpace(value)
-			if name == "" {
-				return errors.New("enter a new branch name")
-			}
-			m.runDetachedAsyncCmd(func() tea.Msg {
-				return gitWorktreeActionMsg{target: msg.target, kind: gitWorktreeFolder, branch: name}
-			})
-			return nil
-		})
+		m.newGitWorktree(msg.target)
 	}}}
 	for index, tree := range msg.worktrees {
 		label := tree.Branch
@@ -275,4 +257,62 @@ func (m *App) runGitWorktreeMutation(target gitRefTarget, notice string, run fun
 		return run(ctx, service)
 	}))
 	return nil
+}
+
+func (m *App) newGitWorktree(target gitRefTarget) {
+	model := ui.NewFormModel()
+	model.AddField(ui.TextFieldState("branch", "New branch", "", ""))
+	folder := ui.TextFieldState("folder", "New folder", "", "")
+	folder.Placeholder = "folder or ../folder"
+	model.AddField(folder)
+	model.AddField(ui.ReadOnlyFieldState("from", "From", gitRefCommitDetail(m.git.panel.Snapshot().Head), ""))
+	m.openGitForm(gitFormSpec{title: "Create worktree", submit: "Review", model: model, run: func(form *ui.FormModel) error {
+		name := strings.TrimSpace(form.Field("branch").Value.String())
+		path := strings.TrimSpace(form.Field("folder").Value.String())
+		if name == "" || path == "" {
+			return errors.New("enter a branch name and a folder")
+		}
+		if !m.gitRefTargetCurrent(target) {
+			return gitrepo.ErrReviewStale
+		}
+		m.runDetachedAsyncCmd(m.reviewNewWorktree(target, name, path))
+		return nil
+	}})
+}
+
+func (m *App) reviewNewWorktree(target gitRefTarget, branch, path string) tea.Cmd {
+	return m.readGit("Could not prepare the worktree", target, func(ctx context.Context, refs shellport.GitRefActions) (func() tea.Cmd, error) {
+		port, err := gitPort[shellport.GitWorktreeCreation](refs)
+		if err != nil {
+			return nil, err
+		}
+		p, err := port.PreviewWorktree(ctx, branch, path)
+		if err != nil {
+			return nil, err
+		}
+		return func() tea.Cmd {
+			q := gitQuestion{title: "New worktree", question: "Create the branch " + branch + " in " + path + "?", current: func() bool { return m.gitRefTargetCurrent(target) }, facts: []string{"From " + gitRefCommitDetail(p.Head)}}
+			create := func() tea.Cmd {
+				if err := m.runGitRefMutation(target, "Created worktree "+path, func(ctx context.Context, _ shellport.GitRefActions) error {
+					_, err := port.CreateWorktreeReviewed(ctx, branch, path, p.Token)
+					return err
+				}); err != nil {
+					m.gitRefused("Could not create the worktree", err)
+				}
+				return nil
+			}
+			q.answers = []gitAnswer{{label: "Create worktree", run: create}}
+			if p.Count == 0 {
+				m.askGit(q)
+				return nil
+			}
+			q.note = "Crude copies " + gitCountNoun(p.Count, "ignored file") + " from .worktreeinclude. These files can contain secrets."
+			items := []ui.ContextMenuItem{{Label: "Create and copy " + gitCountNoun(p.Count, "file") + "…", Action: func() { m.askGit(q) }}}
+			for _, f := range p.Files {
+				items = append(items, ui.ContextMenuItem{Label: gitRefStashSubject(f.Path), FilePath: f.Path, Disabled: true})
+			}
+			m.openGitMenu("Files to copy to "+path, items)
+			return nil
+		}, nil
+	})
 }

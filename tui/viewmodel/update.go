@@ -193,7 +193,7 @@ func (m *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.git.panel != nil && m.git.panel.TakeHistoryPageRequest() {
 		command = tea.Batch(command, m.readGitLog(true))
 	}
-	command = tea.Batch(command, m.drainGitCommitDetails(), m.drainGitBranchFacts())
+	command = tea.Batch(command, m.drainGitCommitDetails(), m.drainGitProjectFolder(), m.drainGitBranchFacts())
 	if m.tree.reveal != nil && !m.treeRevealCurrent(m.tree.reveal) {
 		m.cancelTreeReveal()
 	}
@@ -1480,6 +1480,9 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyGitPulls(msg)
 	case gitLogAuthorsMsg:
 		m.applyGitLogAuthors(msg)
+	case gitProjectFolderMsg:
+		m.applyGitProjectFolder(msg)
+		return nil
 	case gitCommitDetailsMsg:
 		cmds = append(cmds, m.applyGitCommitDetails(msg))
 	case gitCommitRefsMsg:

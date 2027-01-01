@@ -3,7 +3,6 @@ package viewmodel
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"unicode"
 
@@ -165,6 +164,10 @@ func (m *App) applyGitRefList(msg gitRefListMsg) {
 func (m *App) openGitRefTags(target gitRefTarget, tags []gitrepo.Tag) {
 	head := m.git.panel.Snapshot().Head
 	items := []ui.ContextMenuItem{m.withMenuIcon(ui.AddIcon, ui.ContextMenuItem{Label: "New tag…", Detail: gitRefCommitDetail(head), Action: func() { m.openGitNewTag(target, head) }})}
+	items = append(items, ui.ContextMenuItem{Label: "Tags on a remote…", Action: func() {
+		m.runDetachedAsyncCmd(m.chooseGitTagRemote(target, "Tags on", func(remote string) tea.Cmd { return m.readServerTags(target, remote) }))
+	}})
+	items = append(items, m.restoreTagItems(target)...)
 	if len(tags) == 0 {
 		items = append(items, ui.ContextMenuItem{Label: "No tags", Disabled: true})
 	}
@@ -181,20 +184,7 @@ func (m *App) openGitRefTags(target gitRefTarget, tags []gitrepo.Tag) {
 			})
 		}})
 	}
-	m.openGitMenu("Tags", items)
-}
-
-func (m *App) deleteGitLocalTag(target gitRefTarget, tag gitrepo.Tag) {
-	m.confirmGitRefRemoval(target, "Delete tag", "Delete the tag "+tag.Name+" here?", nil, "A remote that has the tag keeps it.", "Deleted tag "+tag.Name, func(ctx context.Context, refs shellport.GitRefActions) error {
-		current, err := refs.Tags(ctx)
-		if err != nil {
-			return err
-		}
-		if slices.Contains(current, tag) {
-			return refs.DeleteTag(ctx, tag.Name)
-		}
-		return errors.New("the tag changed. Open Manage local tags and select it again")
-	})
+	m.openTagMenu("Tags", items)
 }
 
 func (m *App) openGitRefStashes(target gitRefTarget, stashes []gitrepo.Stash) {

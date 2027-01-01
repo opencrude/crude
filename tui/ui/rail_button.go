@@ -86,7 +86,7 @@ func (b *RailButton) iconColumn() int {
 	r := b.Bounds()
 	column := min(RailIconColumn, max(0, r.W/2))
 	if logo := rendering.VisibleWidth(b.icon); logo > 1 {
-		column = max(0, (r.W-logo+1)/2)
+		column = min(column, max(0, r.W-logo))
 	}
 	return column
 }

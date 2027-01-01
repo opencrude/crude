@@ -86,47 +86,21 @@ func listGitWorktrees(ctx context.Context, root string) ([]Worktree, error) {
 // CreateWorktree checks out a new explicit branch from the selected HEAD.
 // It does not run checkout hooks, filter drivers, or bootstrap scripts.
 func (s *Service) CreateWorktree(ctx context.Context, branch, path string) (Worktree, error) {
-	if branch == "" || branch == "HEAD" || strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "refs/") || strings.Contains(branch, "@{") {
-		return Worktree{}, errors.New("enter a new local branch name")
-	}
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path || !filepath.IsLocal(filepath.Base(path)) {
-		return Worktree{}, errors.New("enter an absolute path for a new worktree folder")
-	}
-	for part := range strings.SplitSeq(filepath.ToSlash(path), "/") {
-		if strings.EqualFold(part, ".git") {
-			return Worktree{}, errors.New("the worktree folder cannot be in Git administration")
-		}
-	}
 	if err := s.lock(ctx); err != nil {
 		return Worktree{}, err
 	}
 	defer s.unlock()
-	root, err := s.gitNativeRoot(ctx)
+	return s.createWorktree(ctx, branch, path, "")
+}
+
+func (s *Service) createWorktree(ctx context.Context, branch, path, expected string) (Worktree, error) {
+	root, oid, err := s.worktreeStart(ctx, branch, path)
 	if err != nil {
 		return Worktree{}, err
 	}
-	if _, err := gitNative(ctx, root, nil, nil, "check-ref-format", "refs/heads/"+branch); err != nil {
-		return Worktree{}, err
+	if expected != "" && expected != oid {
+		return Worktree{}, ErrIncludeStale
 	}
-	parent := filepath.Dir(path)
-	canonical, err := filepath.EvalSymlinks(parent)
-	if err != nil {
-		return Worktree{}, fmt.Errorf("open the worktree parent folder: %w", err)
-	}
-	if !gitSamePath(canonical, parent) {
-		return Worktree{}, errors.New("the worktree parent path contains a symbolic link; use the resolved path")
-	}
-	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-		return Worktree{}, errors.New("the new worktree folder must not exist")
-	}
-	if err := checkGitAdministration(ctx, root, []string{path}); err != nil {
-		return Worktree{}, err
-	}
-	head, err := gitNative(ctx, root, nil, nil, "rev-parse", "--verify", "HEAD^{commit}")
-	if err != nil {
-		return Worktree{}, err
-	}
-	oid := strings.TrimSpace(string(head))
 	filters, err := gitNativeFilters(ctx, root)
 	if err != nil {
 		return Worktree{}, err
@@ -146,6 +120,47 @@ func (s *Service) CreateWorktree(ctx context.Context, branch, path string) (Work
 		return Worktree{}, fmt.Errorf("could not confirm worktree creation; check the worktree list before trying again: %w", err)
 	}
 	return Worktree{Path: path, Head: oid, Branch: branch}, nil
+}
+
+func (s *Service) worktreeStart(ctx context.Context, branch, path string) (string, string, error) {
+	if branch == "" || branch == "HEAD" || strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "refs/") || strings.Contains(branch, "@{") {
+		return "", "", errors.New("enter a new local branch name")
+	}
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || !filepath.IsLocal(filepath.Base(path)) {
+		return "", "", errors.New("enter an absolute path for a new worktree folder")
+	}
+	for part := range strings.SplitSeq(filepath.ToSlash(path), "/") {
+		if strings.EqualFold(part, ".git") {
+			return "", "", errors.New("the worktree folder cannot be in Git administration")
+		}
+	}
+	root, err := s.gitNativeRoot(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if _, err := gitNative(ctx, root, nil, nil, "check-ref-format", "refs/heads/"+branch); err != nil {
+		return "", "", err
+	}
+	parent := filepath.Dir(path)
+	canonical, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return "", "", fmt.Errorf("open the worktree parent folder: %w", err)
+	}
+	if !gitSamePath(canonical, parent) {
+		return "", "", errors.New("the worktree parent path contains a symbolic link; use the resolved path")
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return "", "", errors.New("the new worktree folder must not exist")
+	}
+	if err := checkGitAdministration(ctx, root, []string{path}); err != nil {
+		return "", "", err
+	}
+	head, err := gitNative(ctx, root, nil, nil, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return "", "", err
+	}
+	oid := strings.TrimSpace(string(head))
+	return root, oid, nil
 }
 
 func gitSamePath(a, b string) bool {

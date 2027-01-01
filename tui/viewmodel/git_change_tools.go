@@ -127,27 +127,6 @@ func (m *App) chooseGitTagRemote(target gitRefTarget, title string, act func(rem
 	})
 }
 
-func (m *App) deleteGitRemoteTag(target gitRefTarget, tag gitrepo.Tag) tea.Cmd {
-	return m.chooseGitTagRemote(target, "Delete "+tag.Name+" from", func(remote string) tea.Cmd {
-		return m.prepareGitQuestion("Could not delete the tag", target, func(ctx context.Context, refs shellport.GitRefActions) (gitQuestion, error) {
-			service, ok := refs.(shellport.GitRemoteTags)
-			if !ok {
-				return gitQuestion{}, errors.New("this repository cannot change tags on a remote")
-			}
-			reviewed, err := service.PreviewRemoteTagDelete(ctx, remote, tag.Name)
-			return gitQuestion{
-				title: "Delete remote tag", question: "Delete the tag " + tag.Name + " from " + remote + "?", danger: true,
-				facts: []string{gitRefCommitDetail(reviewed.Hash) + " on " + reviewed.PushURL}, note: "Your own copy of the tag stays.",
-				answers: []gitAnswer{{label: "Delete remote tag", danger: true, run: func() tea.Cmd {
-					return m.runGitRemote("Delete tag", "Deleted the tag "+tag.Name+" from "+remote, func(ctx context.Context, _ shellport.GitService) (gitrepo.SyncResult, error) {
-						return gitrepo.SyncResult{}, service.DeleteRemoteTag(ctx, reviewed)
-					})
-				}}},
-			}, err
-		})
-	})
-}
-
 // ---- conflicts with one possible answer -------------------------------------
 
 type gitSimpleConflictsMsg struct {

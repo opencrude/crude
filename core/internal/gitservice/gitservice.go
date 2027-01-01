@@ -20,6 +20,8 @@ func Prepare(request coreprotocol.Request, git *gitrepo.Service, root string, ca
 		return preparePushConfig(request, git, canSelectGit)
 	case coreprotocol.GitPreviewRebasePlan, coreprotocol.GitApplyRebasePlan:
 		return prepareRebasePlan(request, git, canSelectGit)
+	case coreprotocol.GitPreviewBranchRebase, coreprotocol.GitApplyBranchRebase, coreprotocol.GitPreviewCommitExtract, coreprotocol.GitRemoteTags, coreprotocol.GitDeleteLocalTagReviewed, coreprotocol.GitDeleteRemoteTagRecoverable, coreprotocol.GitRestoreDeletedTag, coreprotocol.GitListRevisionDirectory, coreprotocol.GitReadSigningSettings, coreprotocol.GitApplySigningSettings, coreprotocol.GitPreviewSubmoduleUpdate:
+		return prepareReviewed(request, git, canSelectGit)
 	case coreprotocol.GitLineHistory:
 		return prepareLineHistory(request, git, canSelectGit)
 	case coreprotocol.GitCreateBranch, coreprotocol.GitRenameBranch, coreprotocol.GitPreviewBranchDelete, coreprotocol.GitDeleteBranch, coreprotocol.GitRestoreBranch,
@@ -112,7 +114,7 @@ func Prepare(request coreprotocol.Request, git *gitrepo.Service, root string, ca
 					return coreprotocol.GitAnnotateFileResult{}, err
 				}
 			}
-			value, err := git.AnnotateFile(ctx, in.Path, in.Content)
+			value, err := git.AnnotateFileWithOptions(ctx, in.Path, in.Content, in.Options)
 			return coreprotocol.GitAnnotateFileResult{Annotation: value}, err
 		})
 	case coreprotocol.GitStageReviewed:
@@ -290,7 +292,8 @@ func Bind[I, O any, PI interface {
 		switch request.Method {
 		case coreprotocol.GitFetch, coreprotocol.GitPull, coreprotocol.GitPush, coreprotocol.GitMerge,
 			coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPushReviewed, coreprotocol.GitPushTagReviewed, coreprotocol.GitPreviewRemoteTagDelete, coreprotocol.GitDeleteRemoteTag,
-			coreprotocol.GitApplyCommitAction, coreprotocol.GitApplyRebasePlan:
+			coreprotocol.GitApplyCommitAction, coreprotocol.GitApplyRebasePlan, coreprotocol.GitApplyBranchRebase, coreprotocol.GitApplyCommitExtract, coreprotocol.GitApplySubmoduleUpdate,
+			coreprotocol.GitRemoteTags, coreprotocol.GitDeleteRemoteTagRecoverable, coreprotocol.GitRestoreDeletedTag:
 			if errors.Is(err, context.Canceled) {
 				return "cancelled"
 			}

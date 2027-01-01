@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/core/shellport"
+	"crude/tui/screens/gitpanel"
 	"crude/tui/ui"
 	"crude/workspace/gitrepo"
 )
@@ -50,6 +51,11 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 		return menu
 	}
 	look = append(look,
+		m.withMenuIcon(ui.FolderIcon, ui.ContextMenuItem{Label: "Browse files at this commit", Action: run(func() {
+			m.git.panel.BrowseCommit(commit)
+			m.hostFor(gitpanel.HistoryID).MarkLayout()
+			m.runDetachedAsyncCmd(m.drainGitCommitDetails())
+		})}),
 		m.withMenuIcon(ui.CompareIcon, ui.ContextMenuItem{Label: "Compare with revision…", Action: run(func() { m.promptGitCommitComparison(target, snapshot, commit.Hash) })}),
 		ui.ContextMenuItem{Label: "Compare with files on disk", Mark: m.menuMark(ui.CompareIcon), Action: run(func() { m.runDetachedAsyncCmd(m.compareGitCommitWithDisk(snapshot, commit)) })},
 		m.withMenuIcon(ui.WebIcon, ui.ContextMenuItem{Label: "Open on the web…", Action: run(func() { m.runDetachedAsyncCmd(m.openGitCommitOnWeb(target, snapshot, commit)) })}),
@@ -130,6 +136,9 @@ func (m *App) gitCommitEditItems(target gitRefTarget, snapshot gitrepo.Snapshot,
 	}
 	if _, ok := m.gitPanelService().(shellport.GitRebasePlanner); ok {
 		item(ui.LinesIcon, "Interactive rebase from here…", unless(!last, "Earlier commits only"), func() { m.runDetachedAsyncCmd(m.openGitRebasePlan(commit)) })
+	}
+	if _, ok := m.gitPanelService().(shellport.GitBranchRebase); ok {
+		item(ui.BranchIcon, "Move the commits after this to…", unless(!last, "Earlier commits only"), func() { m.chooseGitMoveOnto(target, snapshot, commit) })
 	}
 	if actions {
 		reset := ui.ContextMenuItem{Label: "Reset " + snapshot.Branch + " to here", Disabled: last}

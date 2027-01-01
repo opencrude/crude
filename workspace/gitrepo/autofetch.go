@@ -2,7 +2,6 @@ package gitrepo
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -34,7 +33,8 @@ func (s *Service) StartAutoFetch(ctx context.Context) (stop func()) {
 	if s == nil || s.remote == nil {
 		return func() {}
 	}
-	return s.startAutoFetch(ctx, s.autoFetch)
+	offset := 0
+	return s.startAutoFetch(ctx, func(ctx context.Context) error { return s.autoFetchRound(ctx, &offset) })
 }
 
 // startAutoFetch runs fetch at the time that the person chose.
@@ -85,33 +85,6 @@ func gitAutoFetchDelay(every time.Duration, failures int) time.Duration {
 		delay *= 2
 	}
 	return min(delay, longest)
-}
-
-// autoFetch fetches the upstream remote of the checked-out branch. It never
-// waits: a remote operation already in flight makes this round a no-op. It
-// never takes the repository lane, so status reads do not queue behind the
-// network.
-func (s *Service) autoFetch(ctx context.Context) error {
-	if s.autoFetchPaused.Load() {
-		return nil
-	}
-	remote, ok := s.upstreamRemote()
-	if !ok {
-		return nil
-	}
-	select {
-	case s.remote <- struct{}{}:
-	default:
-		return nil
-	}
-	defer func() { <-s.remote }()
-	ctx, cancel := context.WithTimeout(ctx, gitAutoFetchTimeout)
-	defer cancel()
-	_, err := s.execRemote(ctx, gitAutoFetchEnv, "fetch", "--prune", remote)
-	if errors.Is(err, ErrAuthentication) {
-		s.autoFetchPaused.Store(true)
-	}
-	return err
 }
 
 // upstreamRemote names the remote the checked-out branch tracks. Detached

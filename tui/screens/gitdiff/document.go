@@ -35,6 +35,8 @@ const (
 	OpDiscard Op = "discard"
 	OpOpen    Op = "open"
 
+	// OpExtract asks which change to take out of a reviewed commit.
+	OpExtract     Op = "extract"
 	OpStageHunk   Op = "stage-hunk"
 	OpUnstageHunk Op = "unstage-hunk"
 	OpDiscardHunk Op = "discard-hunk"
@@ -53,6 +55,8 @@ type FileIntent struct {
 	Change     gitrepo.Change
 	Comparison gitrepo.Comparison
 	Historical bool
+	Commit     gitrepo.CommitSummary
+	Changes    []gitrepo.HunkRange
 	Line       int // one-based new-side line for OpOpen; zero = first change
 	// Hunk is the displayed hunk a *Hunk op targets, in comparison lines.
 	Hunk          gitrepo.HunkRange
@@ -396,7 +400,7 @@ func sameFiles(a, b []File) bool {
 	}
 	for index := range a {
 		x, y := &a[index], &b[index]
-		if x.Key != y.Key || x.Note != y.Note || x.pending != y.pending || x.Change.Revision != y.Change.Revision ||
+		if x.Reading != y.Reading || x.Key != y.Key || x.Note != y.Note || x.pending != y.pending || x.Change.Revision != y.Change.Revision ||
 			x.Comparison.Fingerprint != y.Comparison.Fingerprint || len(x.blocks) != len(y.blocks) ||
 			len(x.Comparison.Before) != len(y.Comparison.Before) || len(x.Comparison.After) != len(y.Comparison.After) ||
 			x.Comparison.Fingerprint == "" && (!bytes.Equal(x.Comparison.Before, y.Comparison.Before) || !bytes.Equal(x.Comparison.After, y.Comparison.After)) {
@@ -848,7 +852,7 @@ func (document *Document) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	document.SetBounds(bounds)
 	document.touch = ctx.Touch
 	presented := Unified
-	if document.preferred == Split && bounds.W >= splitMinWidth && !ctx.Phone() {
+	if document.preferred == Split && bounds.W >= splitMinWidth && !ctx.Phone() && !document.Reading() {
 		presented = Split
 	}
 	if presented != document.presented || ctx.Phone() != document.phone {
@@ -992,10 +996,18 @@ func (document *Document) splitLinePaints(y int) bool {
 // numbers and the mark. A finger's narrow screen gets one number, the line's
 // own (old for a deleted line), so the text keeps the width.
 func (document *Document) unifiedGutter() int {
+	if document.Reading() {
+		return document.numberW + 2
+	}
 	if document.touch {
 		return document.numberW + 3
 	}
 	return 2*document.numberW + 5 + document.boxLead()
+}
+
+// Reading reports that the document shows one version of one file.
+func (document *Document) Reading() bool {
+	return len(document.files) == 1 && document.files[0].Reading
 }
 
 // boxLead is the room of the check boxes before the numbers of a unified diff.
@@ -1069,6 +1081,9 @@ func (document *Document) actionsFor(fileIndex int) []headerAction {
 				add(OpDiscard, "Discard")
 			}
 		}
+	}
+	if file.ExtractFrom.Hash != "" && len(file.changes) > 0 {
+		add(OpExtract, "Take out a change…")
 	}
 	if !file.Comparison.Deleted && !file.Comparison.IsGitlink() {
 		add(OpOpen, "Open")
@@ -1382,9 +1397,11 @@ func (document *Document) PaintTitle(buf *surface.CellBuffer, x, y, width int, f
 // paintTitle paints the status letter, icon, name and folder of a file from
 // column col up to limit, and returns the column two blanks after them.
 func (document *Document) paintTitle(buf *surface.CellBuffer, x, y, col, limit int, file *File, fill cell.Color) int {
-	code := file.Code()
-	buf.WriteString(x+col, y, code, document.tokens.Color(CodeRole(code, file.Change.Area)), fill, cell.AttrBold)
-	return document.paintName(buf, x, y, col+rendering.VisibleWidth(code)+1, limit, file, fill, cell.AttrBold)
+	if code := file.Code(); code != "" {
+		buf.WriteString(x+col, y, code, document.tokens.Color(CodeRole(code, file.Change.Area)), fill, cell.AttrBold)
+		col += rendering.VisibleWidth(code) + 1
+	}
+	return document.paintName(buf, x, y, col, limit, file, fill, cell.AttrBold)
 }
 
 // paintName paints the icon, name and folder of a file from column col up to
@@ -1511,16 +1528,21 @@ func (document *Document) paintUnifiedLine(buf *surface.CellBuffer, x, y, index 
 		next = fmt.Sprint(newNumber)
 	}
 	muted := document.numberInk(fill, markRole, r.lk)
-	if document.touch {
+	switch {
+	case document.Reading():
+		buf.WriteString(x, y, fmt.Sprintf("%*s ", document.numberW+1, next), muted, fill, 0)
+	case document.touch:
 		number := next
 		if r.lk == lineDeleted {
 			number = old
 		}
 		buf.WriteString(x, y, fmt.Sprintf("%*s ", document.numberW, number), muted, fill, 0)
-	} else {
+	default:
 		buf.WriteString(x+1+document.boxLead(), y, fmt.Sprintf("%*s %*s ", document.numberW, old, document.numberW, next), muted, fill, 0)
 	}
-	buf.WriteString(x+document.unifiedGutter()-2, y, mark, document.tokens.Color(markRole), fill, cell.AttrBold)
+	if !document.Reading() {
+		buf.WriteString(x+document.unifiedGutter()-2, y, mark, document.tokens.Color(markRole), fill, cell.AttrBold)
+	}
 	text, spans, source := file.after, file.spans(false), file.afterSource
 	number := r.new
 	if r.lk == lineDeleted {
@@ -1674,6 +1696,12 @@ func (document *Document) intent(op Op, fileIndex, line int) *ui.Action {
 	if document.reviewOnly || op == OpOpen && file.Comparison.Deleted {
 		return nil
 	}
+	if op == OpExtract {
+		if !file.Historical || file.ExtractFrom.Hash == "" || len(file.changes) == 0 {
+			return nil
+		}
+		return &ui.Action{ID: ActionFile, Payload: FileIntent{Op: op, Key: file.Key, Change: file.Change, Comparison: file.Comparison, Historical: true, Commit: file.ExtractFrom, Changes: file.changes}}
+	}
 	if op != OpOpen && (document.readOnly || file.Historical) {
 		return nil
 	}
@@ -1689,6 +1717,39 @@ func (document *Document) toggleFile(fileIndex int) {
 	document.rebuild()
 	document.scroll.ScrollTo(min(document.scroll.Offset(), document.headerRows[fileIndex]))
 	document.rememberFile(fileIndex)
+}
+
+// ChangeMenuAt targets the original change under the pointer on either side.
+// A display block can contain several changes separated by unchanged lines.
+func (document *Document) ChangeMenuAt(x, y int) *More {
+	index, _ := document.rowOn(document.sideAt(x), y)
+	if index < 0 || index >= document.rows.Len() {
+		return nil
+	}
+	r := document.rows.At(index)
+	if r.kind != rowLine || r.lk == lineContext {
+		return nil
+	}
+	action := document.intent(OpExtract, r.file, 0)
+	if action == nil {
+		return nil
+	}
+	intent := action.Payload.(FileIntent)
+	at := sort.Search(len(intent.Changes), func(i int) bool {
+		h := intent.Changes[i]
+		return r.old > 0 && h.OldEnd >= r.old || r.new > 0 && h.NewEnd >= r.new
+	})
+	if at == len(intent.Changes) {
+		return nil
+	}
+	h := intent.Changes[at]
+	if (r.old <= h.OldStart || r.old > h.OldEnd) && (r.new <= h.NewStart || r.new > h.NewEnd) {
+		return nil
+	}
+	intent.Changes = intent.Changes[at : at+1]
+	title := hunkLines(block{oldStart: h.OldStart, oldEnd: h.OldEnd, newStart: h.NewStart, newEnd: h.NewEnd})
+	item := MoreItem{Label: "Take out of this commit…", Op: OpExtract, Intent: intent}
+	return &More{Title: title, Items: []MoreItem{item}}
 }
 
 // Handle runs the keys and the pointer. A selection that starts or ends changes
@@ -1886,6 +1947,10 @@ func (document *Document) handleKey(ctx ui.EventContext, key tea.KeyPressMsg) ui
 		}
 		return paint
 	case "x":
+		if current >= 0 && document.files[current].ExtractFrom.Hash != "" {
+			paint.Action = document.intent(OpExtract, current, 0)
+			return paint
+		}
 		if fileIndex, blockIndex, ok := document.currentHunk(); ok && document.hunkAllowed(fileIndex, OpDiscardHunk) {
 			paint.Action = document.hunkIntent(OpDiscardHunk, fileIndex, blockIndex)
 		}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -35,10 +34,11 @@ type gitDiscardPreviewMsg struct {
 const defaultSourceControlTimeout = 30 * time.Second
 
 type sourceControlResultMsg struct {
-	gen      uint64
-	snapshot gitrepo.Snapshot
-	err      error
-	notice   string
+	tagChange *gitTagChange
+	gen       uint64
+	snapshot  gitrepo.Snapshot
+	err       error
+	notice    string
 	// commit is the request a successful commit completes, so the panel
 	// clears only the draft that was actually committed.
 	commit          *gitpanel.CommitRequest
@@ -577,6 +577,9 @@ func (m *App) commitGit(request gitpanel.CommitRequest) tea.Cmd {
 // Stage/unstage of a painted comparison records exactly the painted bytes; a
 // file that changed since it was painted fails closed and is re-read.
 func (m *App) handleGitFileIntent(intent gitdiff.FileIntent) tea.Cmd {
+	if intent.Op == gitdiff.OpExtract {
+		return m.chooseGitChange(intent)
+	}
 	if intent.Op != gitdiff.OpOpen && !m.gitPanelOwnsChanges([]gitrepo.Change{intent.Change}) {
 		return nil
 	}
@@ -588,12 +591,6 @@ func (m *App) handleGitFileIntent(intent gitdiff.FileIntent) tea.Cmd {
 		path := intent.Comparison.AbsolutePath
 		if path == "" {
 			path = intent.Change.AbsolutePath
-		}
-		if intent.Historical {
-			if _, err := os.Stat(path); err != nil {
-				m.Feedback.NotifyError(intent.Comparison.Path + " no longer exists in the working tree")
-				return nil
-			}
 		}
 		m.openFileAtLine(path, max(1, intent.Line))
 		return nil
@@ -699,9 +696,10 @@ func (m *App) loadGitEvidence(hash string, tab window.TabID, sequence uint64) te
 	m.ws.EnsureGit()
 	owner, service := m.workspaces.switchGen.Load(), m.gitPanelService()
 	var revisions *gitrepo.RevisionFile
+	var reading bool
 	var root string
 	if view := m.git.reviews[tab]; view != nil && view.service != nil {
-		revisions, root = view.revisions, view.root
+		revisions, root, reading = view.revisions, view.root, view.reading
 		service = view.service
 	}
 	widthGen := m.comparison.widthGen
@@ -733,6 +731,9 @@ func (m *App) loadGitEvidence(hash string, tab window.TabID, sequence uint64) te
 			return gitEvidenceMsg{workspace: owner, sequence: sequence, tab: tab, err: err}
 		}
 		files, err := gitdiff.PrepareComparisonsContext(ctx, evidence.Comparisons)
+		if err == nil && reading {
+			err = gitdiff.PrepareReading(ctx, files)
+		}
 		return gitEvidenceMsg{workspace: owner, sequence: sequence, widthGen: widthGen, tab: tab, evidence: evidence, files: files, err: err}
 	})
 }
@@ -751,6 +752,9 @@ func (m *App) applyGitEvidence(msg gitEvidenceMsg) {
 		return
 	}
 	if view.commitFile.Hash != "" {
+		if view.canExtract && len(msg.files) == 1 {
+			msg.files[0].ExtractFrom = view.commitFile
+		}
 		view.screen.ShowCommitFile(view.commitFile, msg.files)
 	} else if view.revisions != nil {
 		view.screen.ShowRevisionFile(view.revisionLabel(), msg.files)

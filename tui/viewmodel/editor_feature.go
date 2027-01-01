@@ -12,6 +12,7 @@ import (
 	"crude/tui/screens/shelleditor"
 	"crude/tui/ui"
 	"crude/types/setting"
+	"crude/workspace/gitrepo"
 )
 
 // editorFeature is the shell plumbing around open editors: the editor screen,
@@ -31,6 +32,8 @@ type editorFeature struct {
 	rect              ui.Rect
 	screen            *shelleditor.Screen
 	gitGen            atomic.Uint64
+	blameOptions      gitrepo.BlameOptions
+	blameSkipped      string // active path whose ignore list Git could not use
 	gitStale          atomic.Bool
 	gitEditAt         time.Time // most recent text change awaiting projection refresh
 	gitSince          time.Time // start of the current unrefreshed burst (hold cap)

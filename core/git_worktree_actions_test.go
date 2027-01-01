@@ -137,8 +137,8 @@ func TestGitWorktreeAndPatchService(t *testing.T) {
 	coreGit(t, root, "diff", "--cached", "--quiet")
 
 	var created coreprotocol.GitCreateWorktreeResult
-	create := coreprotocol.GitCreateWorktreeRequest{RepositoryRoot: root, Branch: "another", Path: "../outside"}
-	call(coreprotocol.GitCreateWorktree, create, nil, "relative to the workspace")
+	create := coreprotocol.GitCreateWorktreeRequest{RepositoryRoot: root, Branch: "another", Path: "../../outside"}
+	call(coreprotocol.GitCreateWorktree, create, nil, "beside it")
 	create.Path = "linked"
 	call(coreprotocol.GitCreateWorktree, create, &created, "")
 	assert(filepath.Join(root, "linked", "file.txt"), "before\n")

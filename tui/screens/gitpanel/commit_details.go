@@ -35,6 +35,12 @@ const (
 	commitMessageShare = 0.4
 )
 
+// The names of the button that changes what the files are.
+const (
+	projectOff = "Show all files of the project at this commit"
+	projectOn  = "Show the changed files only"
+)
+
 // Component IDs of the commit half.
 const (
 	CommitFilesID    ui.ComponentID = "gitpanel/commit-files"
@@ -46,6 +52,7 @@ const (
 	commitCollapseID ui.ComponentID = "gitpanel/commit-collapse"
 	CommitMoreID     ui.ComponentID = "gitpanel/commit-more"
 	CommitPullID     ui.ComponentID = "gitpanel/commit-pull"
+	CommitProjectID  ui.ComponentID = "gitpanel/commit-project"
 )
 
 const (
@@ -67,6 +74,10 @@ type CommitFileIntent struct {
 	Commit gitrepo.CommitSummary
 	Parent string // the first parent, or empty for the first commit
 	File   gitrepo.CommitFile
+	// Whole is the file as it was at the commit, without a comparison.
+	Whole bool
+	// Range compares several commits and cannot rewrite any one of them.
+	Range bool
 }
 
 type commitDetails struct {
@@ -80,7 +91,13 @@ type commitDetails struct {
 	bar                      *ui.ScrollbarControl
 	note                     *commitnote.Note
 	open, expand, fold, more *ui.IconButton
-	all                      *ui.IconButton // back to the files of the whole pull
+	pullFiles                *ui.IconButton // back to the files of the whole pull
+	back                     *ui.IconButton
+	pinned                   gitrepo.CommitSummary // a full-width browser opened from the row menu
+	browse                   *ui.IconButton        // the project at the commit, or its changes
+
+	all     bool // show the project
+	project *commitProject
 
 	// pull is the one that the log shows, if it shows one. whole says that this
 	// half is about all of it, until the person goes to one of its commits.
@@ -131,7 +148,9 @@ func newCommitDetails(panel *Panel) *commitDetails {
 		return ui.NewIconButton(id, "", name, action, panel.tokens)
 	}
 	d.open = button(commitOpenID, "Open all files of the commit", ActionOpenCommit)
-	d.all = button(CommitPullID, "Show the files of the whole pull", actionCommitPull)
+	d.pullFiles = button(CommitPullID, "Show the files of the whole pull", actionCommitPull)
+	d.back = button("gitpanel/commit-back", "Back to history", "gitpanel.commit-back")
+	d.browse = button(CommitProjectID, projectOff, actionCommitProject)
 	d.expand = button(commitExpandID, "Expand all folders", actionCommitExpand)
 	d.fold = button(commitCollapseID, "Collapse all folders", actionCommitCollapse)
 	d.more = button(CommitMoreID, "More for this commit", ActionCommitDetailsMenu)
@@ -148,7 +167,7 @@ func (d *commitDetails) setTokens(tokens *ui.TokenSet) {
 	for _, set := range []struct {
 		button *ui.IconButton
 		icon   ui.ActionIcon
-	}{{d.open, ui.ActionIcon{Text: "Open", Nerd: ui.CompareIcon.Nerd}}, {d.all, ui.ActionIcon{Text: "All commits", Nerd: ui.PullIcon.Nerd}}, {d.expand, ui.UnfoldIcon}, {d.fold, ui.FoldIcon}, {d.more, ui.MoreIcon}} {
+	}{{d.back, ui.ActionIcon{Text: "Back", Nerd: "←"}}, {d.open, ui.ActionIcon{Text: "Open", Nerd: ui.CompareIcon.Nerd}}, {d.pullFiles, ui.ActionIcon{Text: "All commits", Nerd: ui.PullIcon.Nerd}}, {d.browse, ui.ActionIcon{Text: "All files", Nerd: ui.FolderIcon.Nerd}}, {d.expand, ui.UnfoldIcon}, {d.fold, ui.FoldIcon}, {d.more, ui.MoreIcon}} {
 		set.button.SetTokens(tokens)
 		set.button.SetGlyph(set.icon.ForFont(tokens.NerdFont()))
 	}
@@ -161,6 +180,9 @@ func (d *commitDetails) setTokens(tokens *ui.TokenSet) {
 func (panel *Panel) WantedCommitDetails() (gitrepo.CommitSummary, bool) {
 	commit, ok := panel.SelectedCommit()
 	d := panel.details
+	if d.pinned.Hash != "" {
+		return d.pinned, d.base != "" || d.commit.Hash != d.pinned.Hash
+	}
 	if !ok || !d.shown || d.wantsPull(commit.Hash) || commit.Hash == d.commit.Hash && d.base == "" {
 		return gitrepo.CommitSummary{}, false
 	}
@@ -184,7 +206,9 @@ func (d *commitDetails) wantsPull(selected string) bool {
 func (panel *Panel) WantedPullDetails() (gitrepo.Pull, bool) {
 	d := panel.details
 	commit, ok := panel.SelectedCommit()
-	if !ok || !d.shown || !d.wantsPull(commit.Hash) || d.commit.Hash == d.pull.Tip && d.base == d.pull.Base {
+	// A range was requested explicitly. Its log can arrive before the first
+	// layout of History. Do not wait for another input event to load its tree.
+	if !ok || d.pinned.Hash != "" || !d.wantsPull(commit.Hash) || d.commit.Hash == d.pull.Tip && d.base == d.pull.Base {
 		return gitrepo.Pull{}, false
 	}
 	return d.pull, true
@@ -199,6 +223,7 @@ func (panel *Panel) SetPull(pull gitrepo.Pull, title string) {
 	if d.pull.Tip == pull.Tip && d.pull.Base == pull.Base {
 		return
 	}
+	d.pinned = gitrepo.CommitSummary{}
 	d.pull, d.whole, d.wholeAt = pull, pull.Tip != "", ""
 }
 
@@ -247,6 +272,7 @@ func (panel *Panel) BeginCommitDetails(commit gitrepo.CommitSummary) {
 func (panel *Panel) ResetCommitDetails() {
 	d := panel.details
 	panel.BeginCommitDetails(gitrepo.CommitSummary{})
+	d.pinned = gitrepo.CommitSummary{}
 	d.view, d.tree = gitrepo.CommitOverview{}, CommitFiles{}
 	clear(d.folded)
 	d.syncRows(false)
@@ -262,6 +288,7 @@ func (panel *Panel) SetCommitDetails(view gitrepo.CommitOverview, tree CommitFil
 		view.Commit = d.commit // the title of the pull
 	}
 	d.commit, d.view, d.tree, d.ready, d.problem = view.Commit, view, tree, true, ""
+	d.followProject()
 	clear(d.folded)
 	d.note.Show(commitnote.Commit{Summary: view.Commit, Message: view.Message, Email: view.Email, Committer: view.Committer, Committed: view.Committed})
 	d.syncRows(false)
@@ -284,6 +311,9 @@ func (panel *Panel) SetCommitDetailsError(commit, reason string) {
 
 func (d *commitDetails) syncRows(stable bool) {
 	nodes := d.tree.visible(d.folded)
+	if d.browsing() {
+		nodes = d.project.rows(d.changedFiles())
+	}
 	rows := make([]ui.ListItem, len(nodes))
 	for i, node := range nodes {
 		rows[i] = ui.ListItem{ID: node.rowID(), Label: node.path, Payload: node}
@@ -309,14 +339,37 @@ func (d *commitDetails) selected() (*commitNode, bool) {
 func (panel *Panel) CommitFileAt(row ui.ListItem) (CommitFileIntent, bool) {
 	d := panel.details
 	node, ok := row.Payload.(*commitNode)
-	if !ok || node.folder() || !d.ready {
+	if !ok || node.file == nil || node.link || !d.ready {
 		return CommitFileIntent{}, false
 	}
-	intent := CommitFileIntent{Commit: d.commit, File: *node.file}
+	intent := CommitFileIntent{Commit: d.commit, File: *node.file, Whole: node.whole, Range: d.base != ""}
 	if len(d.view.Parents) > 0 {
 		intent.Parent = d.view.Parents[0]
 	}
 	return intent, true
+}
+
+// CommitRowFiles are the files of rows and the commit that has them. A folder
+// stands for the files in it. ok is false while the half shows no single commit.
+func (panel *Panel) CommitRowFiles(rows []ui.ListItem) (files []gitrepo.CommitFile, commit gitrepo.CommitSummary, ok bool) {
+	d := panel.details
+	if !d.ready || d.base != "" || d.browsing() {
+		return nil, gitrepo.CommitSummary{}, false
+	}
+	seen := map[string]bool{}
+	for _, row := range rows {
+		node, known := row.Payload.(*commitNode)
+		if !known {
+			continue
+		}
+		for _, file := range d.tree.under(node) {
+			if !seen[file.Path] {
+				seen[file.Path] = true
+				files = append(files, *file)
+			}
+		}
+	}
+	return files, d.commit, len(files) > 0
 }
 
 // foldKey opens and closes folders with Right and Left. Left on a file or on a
@@ -326,7 +379,7 @@ func (d *commitDetails) foldKey(key tea.KeyPressMsg) bool {
 	if !ok || key.Mod != 0 || key.Code != tea.KeyLeft && key.Code != tea.KeyRight {
 		return false
 	}
-	open := node.folder() && !d.folded[node.path]
+	open := node.folder() && d.isOpen(node)
 	switch {
 	case key.Code == tea.KeyRight && node.folder() && !open:
 		d.toggle(node)
@@ -346,13 +399,27 @@ func (d *commitDetails) foldKey(key tea.KeyPressMsg) bool {
 }
 
 func (d *commitDetails) toggle(node *commitNode) {
-	d.folded[node.path] = !d.folded[node.path]
+	if d.browsing() {
+		d.project.open[node.path] = !d.project.open[node.path]
+	} else {
+		d.folded[node.path] = !d.folded[node.path]
+	}
 	d.syncRows(true)
+}
+
+func (d *commitDetails) isOpen(node *commitNode) bool {
+	if d.browsing() {
+		return d.project.open[node.path]
+	}
+	return !d.folded[node.path]
 }
 
 // handle runs the actions of this half that no owner has to know.
 func (d *commitDetails) handle(action ui.Action) (*ui.Action, bool) {
 	switch action.ID {
+	case "gitpanel.commit-back":
+		d.leaveBrowser()
+		return nil, true
 	case actionCommitRow:
 		node, ok := d.selected()
 		if !ok {
@@ -363,8 +430,14 @@ func (d *commitDetails) handle(action ui.Action) (*ui.Action, bool) {
 			return nil, true
 		}
 		row, _ := d.files.Selected()
-		intent, _ := d.panel.CommitFileAt(row)
+		intent, ok := d.panel.CommitFileAt(row)
+		if !ok {
+			return nil, true
+		}
 		return &ui.Action{ID: ActionCommitFile, Payload: intent}, true
+	case actionCommitProject:
+		d.showProject(!d.all)
+		return nil, true
 	case actionCommitPull:
 		d.whole, d.wholeAt = true, ""
 		return nil, true
@@ -373,6 +446,11 @@ func (d *commitDetails) handle(action ui.Action) (*ui.Action, bool) {
 		d.syncRows(true)
 		return nil, true
 	case actionCommitCollapse:
+		if d.browsing() {
+			d.project.closeAll()
+			d.syncRows(true)
+			return nil, true
+		}
 		for _, path := range d.tree.folders() {
 			d.folded[path] = true
 		}
@@ -385,7 +463,7 @@ func (d *commitDetails) handle(action ui.Action) (*ui.Action, bool) {
 // ---- layout and paint -------------------------------------------------------
 
 func (d *commitDetails) children() []ui.Component {
-	return []ui.Component{d.all, d.open, d.expand, d.fold, d.more, d.box, d.bar, d.rule, d.note.Reader(), d.divider}
+	return []ui.Component{d.back, d.pullFiles, d.browse, d.open, d.expand, d.fold, d.more, d.box, d.bar, d.rule, d.note.Reader(), d.divider}
 }
 
 func (d *commitDetails) hide(ctx ui.LayoutContext) {
@@ -406,29 +484,47 @@ func (d *commitDetails) filesHeight(total int) int {
 // when there is no room for both.
 func (d *commitDetails) layout(ctx ui.LayoutContext, area ui.Rect) ui.Rect {
 	d.hide(ctx)
-	if ctx.Phone() || area.H < minCommitDetailsRows || area.W < minCommitListWidth+d.split.DividerSize()+minCommitDetailsWidth {
+	solo := d.pinned.Hash != ""
+	if !solo && (ctx.Phone() || area.H < minCommitDetailsRows || area.W < minCommitListWidth+d.split.DividerSize()+minCommitDetailsWidth) {
 		return area
 	}
 	d.shown = true
-	log, pane := d.divider.LayoutSplit(ctx, area)
+	log, pane := ui.Rect{}, area
+	if !solo {
+		log, pane = d.divider.LayoutSplit(ctx, area)
+	}
 	d.head = ui.Rect{X: pane.X + 1, Y: pane.Y, W: max(0, actionEnd(pane.W)-1), H: 1}
 	end := d.head.X + d.head.W
-	buttons := []*ui.IconButton{d.open, d.expand, d.fold, d.more}
+	d.browse.SetName(projectOff)
+	d.browse.SetGlyph(ui.ActionIcon{Text: "All files", Nerd: ui.FolderIcon.Nerd}.ForFont(d.panel.tokens.NerdFont()))
+	buttons := []*ui.IconButton{d.browse, d.open, d.expand, d.fold, d.more}
+	if d.browsing() {
+		d.browse.SetName(projectOn)
+		d.browse.SetGlyph(ui.ActionIcon{Text: "Changed files", Nerd: ui.OpenFolderIcon.Nerd}.ForFont(d.panel.tokens.NerdFont()))
+		buttons = []*ui.IconButton{d.browse, d.fold, d.more} // folders open one by one
+	}
 	switch {
+	case solo:
+		buttons = []*ui.IconButton{d.browse, d.back}
 	case d.base != "":
 		buttons = []*ui.IconButton{d.expand, d.fold} // the others work on one commit
 	case d.pull.Tip != "":
-		buttons = slices.Insert(buttons, len(buttons)-1, d.all) // the first ones give way
+		buttons = slices.Insert(buttons, len(buttons)-1, d.pullFiles) // the first ones give way
 	}
 	for _, button := range slices.Backward(buttons) {
 		w := button.Measure(ctx, ui.Loose(d.head.W, 1)).W
-		if end-w < d.head.X+12 {
+		if end-w < d.head.X+12 && button != d.back {
 			break
 		}
 		end -= w
 		button.Layout(ctx, ui.Rect{X: end, Y: pane.Y, W: w, H: 1})
 	}
 	d.head.W = max(0, end-d.head.X-1)
+	if solo {
+		d.box.Layout(ctx, ui.Rect{X: pane.X, Y: pane.Y + 1, W: max(0, pane.W-ui.ScrollbarWidth), H: max(0, pane.H-1)})
+		d.bar.Layout(ctx, ui.Rect{X: pane.X + pane.W - ui.ScrollbarWidth, Y: pane.Y + 1, W: ui.ScrollbarWidth, H: max(0, pane.H-1)})
+		return log
+	}
 	d.noteWidth = pane.W - 1
 	files, message := d.rule.LayoutSplit(ctx, ui.Rect{X: pane.X, Y: pane.Y + 1, W: pane.W, H: pane.H - 1})
 	barW := 0
@@ -461,6 +557,8 @@ func (d *commitDetails) paint(buf *surface.CellBuffer, x, y int) {
 			write(d.problem, ui.ColorError, 0)
 		case !d.ready:
 			write("Reading files…", ui.ColorMuted, 0)
+		case d.browsing():
+			write(d.projectNote(), ui.ColorFg, cell.AttrBold)
 		case files == 0:
 			write("No files changed", ui.ColorMuted, 0)
 		default:
@@ -503,7 +601,7 @@ func (d *commitDetails) paintRow(buf *surface.CellBuffer, x, y, width int, item 
 		state = ui.StateDisabled // the files of the commit before
 	}
 	fill, ink, muted := paintRowFrame(buf, x, y, width, tokens, state)
-	node.paintLine(buf, x, y, width, ink, muted, fill, tokens, state == ui.StateFocused, d.ready, d.folded[node.path])
+	node.paintLine(buf, x, y, width, ink, muted, fill, tokens, state == ui.StateFocused, d.ready, !d.isOpen(node))
 }
 
 // CommitFileRow is one visible row of the shared comparison tree.
@@ -539,6 +637,10 @@ func (n *commitNode) paintLine(buf *surface.CellBuffer, x, y, width int, ink, mu
 	}
 	mark := ui.DisclosureMark{X: col, Y: y, W: ui.DisclosureMarkWidth, H: 1, Expanded: !folded}
 	col += ui.DisclosureMarkWidth
+	if n.note {
+		buf.WriteString(col, y, rendering.TruncateVisual(n.name, end-col, "…"), muted, fill, 0)
+		return
+	}
 	if n.folder() {
 		mark.Paint(buf, 0, 0, tokens, muted, fill, ui.StateDefault)
 		if tokens.NerdFont() && col+4 < end {
@@ -551,7 +653,7 @@ func (n *commitNode) paintLine(buf *surface.CellBuffer, x, y, width int, ink, mu
 			col += rendering.VisibleWidth(icon) + 2
 		}
 		col = buf.WriteString(col, y, rendering.TruncateMiddleVisual(n.name, end-col, "…"), ink, fill, 0)
-		if count := "  " + fileCount(n.files); col+rendering.VisibleWidth(count) <= end {
+		if count := "  " + fileCount(n.files); n.files >= 0 && col+rendering.VisibleWidth(count) <= end {
 			buf.WriteString(col, y, count, muted, fill, 0)
 		}
 		return
@@ -571,7 +673,14 @@ func (n *commitNode) paintLine(buf *surface.CellBuffer, x, y, width int, ink, mu
 		plus, minus = "", "binary"
 	}
 	// A file that only moved has no lines to count.
-	counted := file.Binary || file.Added+file.Removed > 0
+	counted := !n.whole && (file.Binary || file.Added+file.Removed > 0)
+	if n.link {
+		note := "submodule"
+		if at := end + 2 - rendering.VisibleWidth(note); at > col+minNameCols {
+			buf.WriteString(at, y, note, muted, fill, 0)
+			end = at - 1
+		}
+	}
 	if w := rendering.VisibleWidth(plus+minus) + 1; counted && end-w-col >= minNameCols {
 		at := end - rendering.VisibleWidth(minus)
 		inkMinus := role(ui.ColorDiffDeletion)

@@ -2,6 +2,7 @@ package gitrepo
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -28,17 +29,23 @@ type BlameLine struct {
 
 // FileAnnotation is the editor-local Git projection for one path.
 type FileAnnotation struct {
-	HeadContent string
-	Path        string
-	Blame       []BlameLine
-	Hunks       []textdiff.Hunk
-	Conflicted  bool
+	HeadContent           string
+	Path                  string
+	Blame                 []BlameLine
+	Hunks                 []textdiff.Hunk
+	Conflicted            bool
+	IgnoreRevsFileSkipped bool
 }
 
 // AnnotateFile reads blame and HEAD-vs-content line edits for absPath.
 // content is the editor buffer (unsaved text included). Results are
 // presentation-neutral; the TUI owns gutter paint and hover.
 func (s *Service) AnnotateFile(ctx context.Context, absPath, content string) (FileAnnotation, error) {
+	return s.AnnotateFileWithOptions(ctx, absPath, content, BlameOptions{})
+}
+
+// AnnotateFileWithOptions reads the same buffer and hunks with optional blame flags.
+func (s *Service) AnnotateFileWithOptions(ctx context.Context, absPath, content string, options BlameOptions) (FileAnnotation, error) {
 	if s == nil {
 		return FileAnnotation{}, errorsNewGitUnavailable()
 	}
@@ -95,7 +102,14 @@ func (s *Service) AnnotateFile(ctx context.Context, absPath, content string) (Fi
 		return FileAnnotation{}, headErr
 	}
 	annotation.Conflicted = s.isConflicted(ctx, root, rel)
-	blame, blameErr := s.blameFile(ctx, root, rel, content)
+	blame, blameErr := options.blameFile(ctx, root, rel, content)
+	if blameErr != nil && !options.DisableIgnoreRevsFile && ctx.Err() == nil {
+		if configured, err := gitStdout(ctx, root, nil, "config", "--get-all", "blame.ignoreRevsFile"); err == nil && len(bytes.TrimSpace(configured)) > 0 {
+			options.DisableIgnoreRevsFile = true
+			blame, blameErr = options.blameFile(ctx, root, rel, content)
+			annotation.IgnoreRevsFileSkipped = blameErr == nil
+		}
+	}
 	if blameErr == nil {
 		annotation.Blame = blame
 	}
@@ -132,16 +146,6 @@ func repoRelPath(root, absPath string) (string, error) {
 		return "", fmt.Errorf("path %q is outside the repository", absPath)
 	}
 	return filepath.ToSlash(rel), nil
-}
-
-// blameFile blames the buffer; Git applies the path's clean conversion to
-// --contents, so checkout line endings never read as uncommitted lines.
-func (s *Service) blameFile(ctx context.Context, root, rel, content string) ([]BlameLine, error) {
-	out, err := gitStdout(ctx, root, []byte(content), "blame", "--line-porcelain", "--contents", "-", "--", rel)
-	if err != nil {
-		return nil, err
-	}
-	return parseBlamePorcelain(string(out))
 }
 
 func isUntrackedGitError(err error) bool {

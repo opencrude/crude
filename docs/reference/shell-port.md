@@ -549,6 +549,14 @@ It needs no clean worktree and never touches the index. The preview reports how
 many commits get a new ID, how many lose a signature, and a remote branch that
 already has them. The old commits stay in the reflog.
 
+Branch rebase, commit extraction, worktree creation, submodule updates,
+signing changes and tag recovery use the exact worktree service for both
+review and mutation. A review from the default service cannot authorize an
+operation on another service. Worktree includes bind destination, ignore
+patterns and file bytes. Extraction of a change uses source coordinates;
+its checkout review must still match after the user chooses the destination.
+The project browser requests immutable tree pages of at most 512 entries.
+
 The Git service writes its errors for people. `gitReason` is the one place that
 turns an error into that text; `gitRefused` opens the window for an action that
 did not run. An apply handler opens its result through `gitAnswer`, so a result

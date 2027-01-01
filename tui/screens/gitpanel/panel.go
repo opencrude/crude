@@ -476,6 +476,9 @@ func (panel *Panel) PreferredFocus() ui.ComponentID {
 	case ModeChanges:
 		return panel.ChangeListID()
 	case ModeHistory:
+		if panel.details.pinned.Hash != "" {
+			return CommitFilesID
+		}
 		return HistoryID
 	case ModeBranches:
 		return BranchesID
@@ -1758,6 +1761,11 @@ func (panel *Panel) layoutHistory(ctx ui.LayoutContext, area, search ui.Rect, fi
 	}
 	listH := max(0, height-y)
 	log := panel.details.layout(ctx, ui.Rect{X: contentX, Y: y, W: leftW, H: listH})
+	if panel.details.pinned.Hash != "" {
+		panel.historyBox.Layout(ctx, ui.Rect{})
+		panel.historyBar.Layout(ctx, ui.Rect{})
+		return
+	}
 	leftW = log.W
 	// Beside its files a commit only has to be selected. Enter, or a click on
 	// the selected one, opens all of them.
@@ -1991,6 +1999,11 @@ func (panel *Panel) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 		return ui.EventResult{}
 	}
 	switch evt.Key.String() {
+	case "esc":
+		if panel.HistoryVisible() && panel.details.pinned.Hash != "" {
+			panel.details.leaveBrowser()
+			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
+		}
 	case "alt+a":
 		if panel.ChangesVisible() && (panel.allChanges || len(panel.repos.rows) > 1) {
 			return ui.EventResult{Handled: true, Action: &ui.Action{ID: ActionToggleChangesScope}}
@@ -2068,7 +2081,7 @@ func (panel *Panel) cycleFocus(direction int) {
 		add(files...)
 	case ModeHistory:
 		add(panel.historyFilterRow()...)
-		add(panel.historyBox, panel.details.box, panel.details.note.Reader().TextArea())
+		add(panel.historyBox, panel.details.box, panel.details.note.Reader().TextArea(), panel.details.browse, panel.details.back)
 	case ModeRepositories:
 		order = panel.repos.appendFocusOrder(order)
 	default:

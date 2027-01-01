@@ -1093,6 +1093,10 @@ These limits are not evidence of VS Code or JetBrains parity.
   independent stable lanes. A new file or a complete multiline rewrite has no
   full-height rail. Its blame, hunk inspection and navigation remain available.
   Git conflicts and deletion edges still show. Stale async hunks never attach to new revisions.
+- **Blame options** is available in both the editor Git menu and the blame
+  column. Ignore whitespace, follow moves or copies, or bypass the configured
+  ignore list. Changes refresh attribution with the same revision checks.
+  If Git cannot use its ignore list, the menu reports that it was skipped.
 - **Git → Annotate with blame** and **Annotate with Git Blame** in the
   Command Palette use the same per-view switch. Linked views share the Git
   annotation but not the switch. The left lane (`tui/editor/blame.go`) is slim

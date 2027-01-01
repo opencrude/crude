@@ -92,12 +92,14 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 			inventory, err := readCodeToolInventory(ctx, store, plan, in.Offset, in.Limit)
 			return coreprotocol.ReadCodeToolInventoryResult{Inventory: inventory}, err
 		})
-	case coreprotocol.GitListWorktrees, coreprotocol.GitCreateWorktree, coreprotocol.GitExportPatch, coreprotocol.GitCheckPatch, coreprotocol.GitApplyPatch:
+	case coreprotocol.GitListWorktrees, coreprotocol.GitPreviewWorktree, coreprotocol.GitCreateWorktree, coreprotocol.GitExportPatch, coreprotocol.GitCheckPatch, coreprotocol.GitApplyPatch:
 		return gitWorktreeActionsServiceReply(request, ws, git, canSelectGit)
 	case coreprotocol.GitReviewWorktreeAction, coreprotocol.GitApplyWorktreeAction:
 		return gitWorktreeManageServiceReply(request, ws, git, canSelectGit)
 	case coreprotocol.GitPreviewShelf, coreprotocol.GitCreateShelf, coreprotocol.GitListShelves, coreprotocol.GitPreviewUnshelf, coreprotocol.GitRestoreShelf:
 		return gitShelfServiceReply(request, ws, git, canSelectGit)
+	case coreprotocol.GitApplyCommitExtract, coreprotocol.GitApplySubmoduleUpdate:
+		return gitRewriteServiceReply(request, ws, git, canSelectGit)
 	case coreprotocol.GitApplyIgnore:
 		docs := ws.LiveDocuments
 		return gitservice.Bind(request, func(ctx context.Context, in coreprotocol.GitIgnoreRequest) (coreprotocol.Empty, error) {
@@ -321,6 +323,8 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 func serviceMutation(method string) bool {
 	switch method {
 	case coreprotocol.GitApplySimpleConflicts, coreprotocol.GitApplyIgnore, coreprotocol.GitCreateShelf, coreprotocol.GitRestoreShelf, coreprotocol.GitRestoreSwitchChanges, coreprotocol.GitCreateRepository:
+		return true
+	case coreprotocol.GitApplyBranchRebase, coreprotocol.GitApplyCommitExtract, coreprotocol.GitDeleteLocalTagReviewed, coreprotocol.GitDeleteRemoteTagRecoverable, coreprotocol.GitRestoreDeletedTag, coreprotocol.GitApplySigningSettings, coreprotocol.GitApplySubmoduleUpdate:
 		return true
 	case coreprotocol.GitCommitReviewed, coreprotocol.GitApplyCommitAction, coreprotocol.GitSetPushURLReviewed, coreprotocol.GitPushTagReviewed, coreprotocol.GitDeleteRemoteTag:
 		return true

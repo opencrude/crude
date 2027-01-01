@@ -11,10 +11,10 @@ import (
 	"crude/tui/ui"
 )
 
-// Width is the rail in cells, the same as the navigation rail at the other side:
-// its icons have the same room before and after them. A terminal that keeps blank
-// columns at its right side (gutter) gives a part of that room itself.
-func Width(gutter int) int { return max(ui.RailColumns, ui.RailColumns+1-gutter) }
+// Width mirrors the navigation buttons, not their inner divider. Subtract
+// the outer column already supplied by the terminal, keeping enough room
+// for a two-cell logo and its usage meter.
+func Width(gutter int) int { return max(ui.RailIconColumn+2, ui.RailColumns-max(0, gutter)) }
 
 const (
 	// DetailsID identifies the first rail control.

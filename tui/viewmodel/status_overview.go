@@ -1122,6 +1122,14 @@ func (m *App) handleStatusOverviewNavigate(msg statusoverview.NavigateMsg) tea.C
 		return nil
 	case action == "git:open":
 		return m.toggleGitPanel()
+	case action == "git:submodules":
+		if m.git.panel != nil {
+			if target, ok := m.gitRefTargetNow(); ok && target.root == msg.Item.Owner.ID {
+				return m.reviewSubmodules(target, false)
+			}
+		}
+		m.Feedback.NotifyInfo("Open the repository in Git first.")
+		return nil
 	case action == gitShowPullAction:
 		return m.showLastGitPull(msg.Item.Owner)
 	case action == "history:open":

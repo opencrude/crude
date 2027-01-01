@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"crude/types/usertext"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -19,6 +18,7 @@ import (
 	"crude/core/internal/gitservice"
 	"crude/core/internal/rpccall"
 	"crude/internal/buildinfo"
+	"crude/types/usertext"
 	"crude/workspace"
 	"crude/workspace/fileio"
 )
@@ -48,20 +48,51 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 			worktrees, err := service.ListWorktrees(ctx)
 			return coreprotocol.GitListWorktreesResult{Worktrees: worktrees}, err
 		})
+	case coreprotocol.GitPreviewWorktree:
+		return gitservice.Bind(request, func(ctx context.Context, in coreprotocol.GitPreviewWorktreeRequest) (coreprotocol.GitPreviewWorktreeResult, error) {
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return coreprotocol.GitPreviewWorktreeResult{}, err
+			}
+			path, err := gitWorktreePath(root, in.Path)
+			if err != nil {
+				return coreprotocol.GitPreviewWorktreeResult{}, err
+			}
+			preview, err := service.PreviewWorktreeInclude(ctx, in.Branch, path, gitrepo.WorktreeIncludeLimits{})
+			return coreprotocol.GitPreviewWorktreeResult{Preview: preview}, err
+		})
 	case coreprotocol.GitCreateWorktree:
 		return gitservice.Bind(request, func(ctx context.Context, in coreprotocol.GitCreateWorktreeRequest) (coreprotocol.GitCreateWorktreeResult, error) {
 			service, err := resolve(ctx, in.RepositoryRoot)
 			if err != nil {
 				return coreprotocol.GitCreateWorktreeResult{}, err
 			}
-			unlock, err := fileio.LockMutationContext(ctx)
+			// Reviewed creation acquires the mutation lock in the service, then
+			// checks the parent identity and source bytes before creating anything.
+			if in.Token == "" {
+				if strings.HasPrefix(in.Path, "../") {
+					return coreprotocol.GitCreateWorktreeResult{}, errors.New("review the worktree before creating a folder beside it")
+				}
+				unlock, err := fileio.LockMutationContext(ctx)
+				if err != nil {
+					return coreprotocol.GitCreateWorktreeResult{}, err
+				}
+				defer unlock()
+			}
+			path, err := gitWorktreePath(root, in.Path)
 			if err != nil {
 				return coreprotocol.GitCreateWorktreeResult{}, err
 			}
-			defer unlock()
-			path, err := gitWorkspacePath(root, in.Path, true)
-			if err != nil {
-				return coreprotocol.GitCreateWorktreeResult{}, err
+			if in.Token != "" {
+				preview, err := service.PreviewWorktreeInclude(ctx, in.Branch, path, gitrepo.WorktreeIncludeLimits{})
+				if err == nil && preview.Token != in.Token {
+					err = gitrepo.ErrIncludeStale
+				}
+				if err != nil {
+					return coreprotocol.GitCreateWorktreeResult{}, err
+				}
+				worktree, err := service.CreateWorktreeWithIncludes(ctx, preview)
+				return coreprotocol.GitCreateWorktreeResult{Worktree: worktree}, err
 			}
 			worktree, err := service.CreateWorktree(ctx, in.Branch, path)
 			return coreprotocol.GitCreateWorktreeResult{Worktree: worktree}, err
@@ -120,6 +151,19 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 	default:
 		return nil, false
 	}
+}
+
+// gitWorktreePath accepts a new folder in the workspace, or one beside it: a
+// worktree inside its own repository would show there as new files.
+func gitWorktreePath(root, name string) (string, error) {
+	beside, ok := strings.CutPrefix(name, "../")
+	if !ok {
+		return gitWorkspacePath(root, name, true)
+	}
+	if beside == "" || strings.ContainsAny(beside, `/\:`) {
+		return "", errors.New("enter a folder in the workspace, or ../name for one beside it")
+	}
+	return gitWorkspacePath(filepath.Dir(root), beside, true)
 }
 
 // gitWorkspacePath accepts canonical slash paths independently of the shell OS.

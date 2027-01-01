@@ -163,9 +163,32 @@ func TestPlanLineBelowTheLogo(t *testing.T) {
 // The terminal keeps a column free at its right edge, or the rail does. The
 // logos have the margin of the icons at the left edge in both.
 func TestRailKeepsTheMarginOfTheLeftEdge(t *testing.T) {
-	for gutter, want := range map[int]int{0: 6, 1: 5, 2: 5} {
+	for gutter, want := range map[int]int{0: 5, 1: 4, 2: 4} {
 		if got := Width(gutter); got != want {
 			t.Errorf("a gutter of %d gives %d columns, want %d", gutter, got, want)
+		}
+	}
+}
+
+func TestRightRailMirrorsLeftIconColumn(t *testing.T) {
+	for _, gutter := range []int{0, 1} {
+		for _, nerd := range []bool{false, true} {
+			s, host := mountRail(t, nerd, 8, Agent{ID: "a", Name: "Code", Provider: "chatgpt", Metered: true, Left: 75})
+			s.SetDetails(false)
+			width := Width(gutter)
+			host.Resize(width, 8)
+			host.MarkLayout()
+			buf := surface.NewCellBuffer(width, 8)
+			host.Paint(buf)
+			for _, y := range []int{0, ui.RailStride, ui.RailStride + 1} {
+				start := 0
+				for start < width && buf.Get(start, y).Char <= ' ' {
+					start++
+				}
+				if start != ui.RailIconColumn || width-start-1+gutter != ui.RailIconColumn {
+					t.Fatalf("gutter %d, icons %v, row %d: first cell %d of %d", gutter, nerd, y, start, width)
+				}
+			}
 		}
 	}
 }

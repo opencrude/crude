@@ -613,6 +613,11 @@ instead of leaving the panel loading indefinitely
   target (`SetPointerTargetSize(1)`) and reserve a blank gutter column
   (`ui.ScrollbarWidth+1`), so a click aimed at the field, filter, or list row
   beside the bar cannot land on the scrollbar.
+- The project browser in History reuses the commit list and folder rows. A
+  historical source file uses the Git viewer in one-column reading mode.
+  The action to extract one change uses original source coordinates, not
+  the expanded or collapsed display block. A comparison of several commits
+  cannot offer this action.
 - Changed lines have one viewer, `gitdiff.Document`. Git, Local History, the
   Restore preview, the editor's change window and the reviews of Rename, code
   actions and Replace in Files all mount it; a dialog uses `gitdiff.Review` or
