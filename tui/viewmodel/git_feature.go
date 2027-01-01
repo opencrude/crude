@@ -15,6 +15,7 @@ import (
 // gitFeature is the shell's Git feature state: the panel, open reviews, repository
 // selection, snapshot reads and the generations that fence their results.
 type gitFeature struct {
+	recovery             *gitRecoveryList
 	discardPending       *gitrepo.Change
 	discardPreview       *gitrepo.DiscardPreview
 	discardSequence      uint64

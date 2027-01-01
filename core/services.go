@@ -98,7 +98,7 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 		return gitWorktreeManageServiceReply(request, ws, git, canSelectGit)
 	case coreprotocol.GitPreviewShelf, coreprotocol.GitCreateShelf, coreprotocol.GitListShelves, coreprotocol.GitPreviewUnshelf, coreprotocol.GitRestoreShelf:
 		return gitShelfServiceReply(request, ws, git, canSelectGit)
-	case coreprotocol.GitApplyCommitExtract, coreprotocol.GitApplySubmoduleUpdate:
+	case coreprotocol.GitApplyUndo, coreprotocol.GitApplyCommitExtract, coreprotocol.GitApplySubmoduleUpdate:
 		return gitRewriteServiceReply(request, ws, git, canSelectGit)
 	case coreprotocol.GitApplyIgnore:
 		docs := ws.LiveDocuments
@@ -324,7 +324,7 @@ func serviceMutation(method string) bool {
 	switch method {
 	case coreprotocol.GitApplySimpleConflicts, coreprotocol.GitApplyIgnore, coreprotocol.GitCreateShelf, coreprotocol.GitRestoreShelf, coreprotocol.GitRestoreSwitchChanges, coreprotocol.GitCreateRepository:
 		return true
-	case coreprotocol.GitApplyBranchRebase, coreprotocol.GitApplyCommitExtract, coreprotocol.GitDeleteLocalTagReviewed, coreprotocol.GitDeleteRemoteTagRecoverable, coreprotocol.GitRestoreDeletedTag, coreprotocol.GitApplySigningSettings, coreprotocol.GitApplySubmoduleUpdate:
+	case coreprotocol.GitApplyUndo, coreprotocol.GitApplyBranchRebase, coreprotocol.GitApplyCommitExtract, coreprotocol.GitDeleteLocalTagReviewed, coreprotocol.GitDeleteRemoteTagRecoverable, coreprotocol.GitRestoreDeletedTag, coreprotocol.GitApplySigningSettings, coreprotocol.GitApplySubmoduleUpdate:
 		return true
 	case coreprotocol.GitCommitReviewed, coreprotocol.GitApplyCommitAction, coreprotocol.GitSetPushURLReviewed, coreprotocol.GitPushTagReviewed, coreprotocol.GitDeleteRemoteTag:
 		return true

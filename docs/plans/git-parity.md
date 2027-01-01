@@ -104,6 +104,13 @@ row; **Missing** is not in Crude.
 | Tags: annotated, push to remote, delete on remote, restore | Review a push, list remote tags, delete with an exact object check and restore local or server tags from this window. | Implemented; native recovery tests |
 | Worktrees: create, open, lock, move, remove, prune, `.worktreeinclude` | List, create, move, lock, unlock, remove and prune. Review ignored files selected by `.worktreeinclude` before creating a worktree. | Partial: setup command |
 
+## Recovery beyond the matrix
+
+**What Git did** uses the local checkout and branch logs. It offers a review,
+a recovery branch, undo and redo for recorded moves. It does not roll back a
+server, expired objects or arbitrary commands that did not move a ref. Lost
+commits can be saved on a new branch. A deeper object scan is explicit.
+
 ## Performance evidence
 
 On Windows amd64, Intel i7-9850H, Git 2.51.2.vfs.0.1, the three matched

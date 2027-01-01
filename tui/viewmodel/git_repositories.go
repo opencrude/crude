@@ -170,6 +170,7 @@ func (m *App) gitActionsMenu(msg gitRepositoriesMsg) *ui.ContextMenuState {
 	}
 	group("Worktrees and patches", m.gitWorktreeMenuItems())
 	if target, ok := m.gitRefTargetNow(); ok {
+		items = append(items, m.withMenuIcon(ui.HistoryIcon, ui.ContextMenuItem{Label: "What Git did…", Detail: "Undo or redo", Action: func() { m.runDetachedAsyncCmd(m.openGitRecovery(target, false, false)) }}))
 		items = append(items, ui.ContextMenuItem{Label: "Update submodules…", Action: func() { m.runDetachedAsyncCmd(m.reviewSubmodules(target, false)) }})
 	}
 	if len(msg.roots) > 1 {

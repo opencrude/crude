@@ -557,6 +557,11 @@ patterns and file bytes. Extraction of a change uses source coordinates;
 its checkout review must still match after the user chooses the destination.
 The project browser requests immutable tree pages of at most 512 entries.
 
+`GitUndo` lists local reflog movements in pages. The original action ID,
+current branch, checkout contents, publication evidence and optional stash
+choice are bound to the review. The core guards open documents. Apply keeps a
+recovery branch and records the reverse move. This never undoes a server push.
+
 The Git service writes its errors for people. `gitReason` is the one place that
 turns an error into that text; `gitRefused` opens the window for an action that
 did not run. An apply handler opens its result through `gitAnswer`, so a result

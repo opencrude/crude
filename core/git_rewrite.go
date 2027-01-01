@@ -31,6 +31,20 @@ func gitRewriteServiceReply(request coreprotocol.Request, ws *workspace.Workspac
 		return gitservice.ResolveRepository(ctx, git, root, true)
 	}
 	switch request.Method {
+	case coreprotocol.GitApplyUndo:
+		return gitservice.Bind(request, func(ctx context.Context, in coreprotocol.GitApplyUndoRequest) (coreprotocol.GitApplyUndoResult, error) {
+			var result coreprotocol.GitApplyUndoResult
+			service, err := resolve(ctx, in.RepositoryRoot)
+			if err != nil {
+				return result, err
+			}
+			err = documents.WithHistoryMutation(ctx, []string{in.RepositoryRoot}, func() error {
+				var e error
+				result.Outcome, e = service.ApplyUndo(ctx, in.Action, in.AutoStash, in.Token)
+				return e
+			})
+			return result, err
+		})
 	case coreprotocol.GitApplyCommitExtract:
 		return gitservice.Bind(request, func(ctx context.Context, in coreprotocol.GitApplyCommitExtractRequest) (coreprotocol.GitApplyCommitExtractResult, error) {
 			service, err := resolve(ctx, in.RepositoryRoot)
