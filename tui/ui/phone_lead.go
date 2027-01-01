@@ -32,9 +32,10 @@ const (
 type LineOffset int8
 
 const (
-	// LeadTitle and LeadNote separate related lines by half a row in total.
+	// LeadTitle lifts a heading by one quarter of a row.
 	LeadTitle LineOffset = -1
-	LeadNote  LineOffset = 1
+	// LeadNote lowers its explanation by one quarter of a row.
+	LeadNote LineOffset = 1
 	// LeadCenter centers one line beside a two-line label.
 	LeadCenter LineOffset = 2
 )
@@ -42,8 +43,8 @@ const (
 // OffsetLine applies fractional spacing within the reserved area of a
 // control. A whole-cell renderer keeps the normal baseline. Image support
 // by itself does not allow moving the text of the terminal.
-func (t *TokenSet) OffsetLine(buf *surface.CellBuffer, x, y, end int, offset LineOffset) {
-	if !t.ShapeCells() {
+func (ts *TokenSet) OffsetLine(buf *surface.CellBuffer, x, y, end int, offset LineOffset) {
+	if !ts.ShapeCells() {
 		return
 	}
 	switch offset {

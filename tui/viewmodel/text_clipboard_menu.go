@@ -228,6 +228,10 @@ func (m *App) windowPointerMenu(fw *wm.FloatingWindow, msg tea.MouseClickMsg) *u
 	host := windowContentHost(fw)
 	local := m.translateToLocalMouse(msg, fw).(tea.MouseClickMsg)
 	var st *ui.ContextMenuState
+	if dialog := m.git.merge; fw.ID == string(gitMergeOverlay) && m.liveGitMerge(dialog) {
+		menu := dialog.resolver.MenuAt(host, local.X, local.Y, func() bool { return m.liveGitMerge(dialog) }, m.git.markMergeDirty)
+		return m.withReaderSelection(menu, host, local.X, local.Y)
+	}
 	if fw.ID == string(navDrawerOverlay) {
 		return m.drawerRowMenu(local.X, local.Y)
 	}

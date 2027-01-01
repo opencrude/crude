@@ -41,6 +41,17 @@ sorting. These measurements do not establish terminal flush latency or
 explain the full duration of a sampled 327 ms click. The empty and 500-message
 resize controls did not improve (both remained below 0.23 ms per frame).
 
+A separate Windows Terminal check drove five right-clicks on the same
+folder in a 142×38 connected shell, dismissing the menu between presses.
+The empty workspace home took 2.65 ms median (4.14 ms max) from Update
+entry through the first substantial stdout write after View. A chat with
+500 seeded messages took 2.69 ms median (18.05 ms max). In the slowest
+chat sample, Update plus View took 1.61 ms, the wait before the write
+15.90 ms and the write 0.54 ms. The writer forwarded the unmodified bytes
+to the real terminal. The captures showed the folder menu in both cases.
+This small tree is not the 50,000-path benchmark. The sample does not
+measure the delay before Update, monitor presentation or a reliable p95.
+
 ## Native Git tracking refs (2027-01-01)
 
 Windows amd64, i7-9850H, `GOMAXPROCS=6`, two samples of two warm reads.

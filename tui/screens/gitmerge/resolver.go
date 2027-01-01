@@ -40,6 +40,7 @@ const (
 	DecideComplete = "complete" //
 	DecideClose    = "close"    //
 
+	actionBrowse   = "git-merge.browse"
 	actionSave     = "git-merge.save"
 	actionOpen     = "git-merge.open"
 	actionSuggest  = "git-merge.suggest"
@@ -64,11 +65,19 @@ type Decision struct {
 	Line        int
 }
 
+type fileDecisions struct {
+	fingerprint string
+	choices     []diffview.Choice
+}
+
 // Resolver is the body of the merge dialog.
 type Resolver struct {
 	ui.Base
 	tokens    *ui.TokenSet
 	files     *ui.List
+	browse    *ui.Button
+	browsing  bool
+	saved     map[string]fileDecisions
 	viewer    *diffview.Screen
 	actions   *ui.ActionBar
 	decide    func(Decision) tea.Cmd
@@ -84,6 +93,11 @@ type Resolver struct {
 
 func New(tokens *ui.TokenSet, decide func(Decision) tea.Cmd) *Resolver {
 	r := &Resolver{Base: ui.NewBase(ScreenID), tokens: tokens, decide: decide}
+	r.saved = make(map[string]fileDecisions)
+	r.browse = ui.NewButton("git-merge/browse", "Files", actionBrowse)
+	r.browse.SetTokens(tokens)
+	r.browse.SetVariant(ui.VariantSecondary)
+	r.browse.SetRowAction(ui.ActionIcon{})
 	r.files = ui.NewList(filesID, tokens)
 	r.files.SetActivateAction(actionFile)
 	r.files.SetActivateOnClick(true)
@@ -104,6 +118,17 @@ func New(tokens *ui.TokenSet, decide func(Decision) tea.Cmd) *Resolver {
 	r.actions.SetCancelAction(actionClose)
 	r.syncActions()
 	return r
+}
+
+// SetTokens updates the entire dialog, including controls that a narrow
+// layout temporarily removes from the host.
+func (r *Resolver) SetTokens(tokens *ui.TokenSet) {
+	r.tokens = tokens
+	r.files.SetTokens(tokens)
+	r.browse.SetTokens(tokens)
+	r.actions.SetTokens(tokens)
+	r.viewer.SetTokens(tokens)
+	r.divider.SetTokens(tokens)
 }
 
 // DocumentID is the comparison pane that takes keyboard focus.
@@ -157,6 +182,25 @@ func sideLabel(side, marker string) string {
 // SetConflicts installs the paths still conflicted and the operation they
 // belong to. The loaded file stays until it is no longer conflicted.
 func (r *Resolver) SetConflicts(operation string, paths []string) {
+	if r.operation != operation {
+		clear(r.saved)
+		r.file = nil
+		r.viewer.SetPrepared(diffview.Prepared{})
+	}
+	if len(r.saved) > 0 {
+		stillOpen := make(map[string]bool, len(paths))
+		for _, path := range paths {
+			stillOpen[path] = true
+		}
+		for path := range r.saved {
+			if !stillOpen[path] {
+				delete(r.saved, path)
+			}
+		}
+	}
+	if len(paths) < 2 {
+		r.browsing = false
+	}
 	r.operation, r.conflicts = operation, append([]string(nil), paths...)
 	items := make([]ui.ListItem, 0, len(paths)+1)
 	for _, path := range paths {
@@ -198,6 +242,7 @@ func (r *Resolver) Loading() string { return r.loading }
 
 // SetLoading marks path as being read.
 func (r *Resolver) SetLoading(path string) {
+	r.browsing = false
 	r.loading, r.errText = path, ""
 	r.selectListPath(path)
 	r.syncActions()
@@ -206,13 +251,17 @@ func (r *Resolver) SetLoading(path string) {
 // SetFile shows a conflicted file and its prepared comparison. Choices stay
 // when the same bytes are shown again.
 func (r *Resolver) SetFile(file gitrepo.ConflictFile, prepared diffview.Prepared) {
-	same := r.file != nil && r.file.Path == file.Path && r.file.Fingerprint == file.Fingerprint
-	previous := r.viewer.Choices()
+	if r.file != nil && r.file.Fingerprint != "" && containsPath(r.conflicts, r.file.Path) {
+		r.saved[r.file.Path] = fileDecisions{fingerprint: r.file.Fingerprint, choices: r.viewer.Choices()}
+	}
+	previous := r.saved[file.Path]
+	delete(r.saved, file.Path)
+	r.browsing = false
 	copy := file
 	r.file, r.loading, r.errText = &copy, "", ""
 	r.viewer.SetPrepared(prepared)
-	if same {
-		r.viewer.SetChoices(previous)
+	if file.Fingerprint != "" && previous.fingerprint == file.Fingerprint {
+		r.viewer.SetChoices(previous.choices)
 	}
 	r.selectListPath(file.Path)
 	r.syncActions()
@@ -224,6 +273,18 @@ func (r *Resolver) File() (gitrepo.ConflictFile, bool) {
 		return gitrepo.ConflictFile{}, false
 	}
 	return *r.file, true
+}
+
+// MenuAt offers decisions only on a conflict in this exact loaded file.
+func (r *Resolver) MenuAt(host *ui.Host, x, y int, current func() bool, changed func()) *ui.ContextMenuState {
+	file := r.file
+	valid := func() bool {
+		return current() && file != nil && r.file == file && r.busy == "" && r.loading == "" && !r.browsing
+	}
+	if !valid() {
+		return nil
+	}
+	return r.viewer.ResolutionMenuAt(host, x, y, valid, changed)
 }
 
 // Suggest fills undecided regions of this exact preview. It never writes
@@ -344,9 +405,18 @@ func markerLabel(label string) string {
 }
 
 func (r *Resolver) Children() []ui.Component {
-	children := []ui.Component{r.viewer, r.actions}
+	var children []ui.Component
+	if !r.browsing {
+		children = append(children, r.viewer, r.actions)
+	}
+	if !r.browse.Bounds().Empty() {
+		children = append(children, r.browse)
+	}
+	if !r.files.Bounds().Empty() {
+		children = append(children, r.files)
+	}
 	if !r.divider.Bounds().Empty() {
-		children = append(children, r.files, r.divider)
+		children = append(children, r.divider)
 	}
 	return children
 }
@@ -363,7 +433,30 @@ func (r *Resolver) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	if bounds.H < roomyHeight {
 		bodyY--
 	}
+	var browse ui.Rect
+	if bounds.W < 80 && len(r.conflicts) > 1 {
+		label := "Files"
+		if r.browsing {
+			label = "Back"
+		}
+		r.browse.SetLabel(label)
+		r.browse.SetDisabled(r.busy != "" || r.loading != "")
+		w := min(bounds.W, ui.ButtonWidth("Files"))
+		height := 1
+		if ctx.Touch && bounds.H >= ui.PhoneTargetRows+6 {
+			height = ui.PhoneTargetRows
+			w = min(bounds.W, ui.TouchButtonWidth("Files"))
+			bodyY = height
+		}
+		browse = ui.Rect{X: bounds.W - w, W: w, H: min(height, bounds.H)}
+	} else {
+		r.browsing = false
+	}
+	r.browse.Layout(ctx, browse)
 	barH := min(bounds.H, r.actions.HeightAt(ctx, bounds.W, max(1, bounds.H-bodyY-2)))
+	if r.browsing {
+		barH = 0
+	}
 	bodyH := max(0, bounds.H-bodyY-barH-1)
 	r.viewArea = ui.Rect{Y: bodyY, W: bounds.W, H: bodyH}
 	var files ui.Rect
@@ -372,8 +465,11 @@ func (r *Resolver) Layout(ctx ui.LayoutContext, bounds ui.Rect) {
 	} else {
 		r.divider.Layout(ctx, ui.Rect{})
 	}
+	if r.browsing {
+		files = r.viewArea
+	}
 	r.files.Layout(ctx, files)
-	if r.file == nil && r.loading == "" {
+	if r.browsing || r.file == nil && r.loading == "" {
 		// No file to decide: no comparison and no decision bar, only the
 		// message Paint writes in their place.
 		r.viewer.Layout(ctx, ui.Rect{})
@@ -398,10 +494,23 @@ func (r *Resolver) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Pai
 		summary, role = r.busy+"…", ui.ColorMuted
 	case r.loading != "":
 		summary, role = "Reading "+r.loading+"…", ui.ColorMuted
+	case r.file != nil && !r.browsing && r.files.Bounds().Empty():
+		labels := ui.FileLabels{Tokens: tokens}
+		summary = labels.File(rendering.SanitizeForTerminal(r.file.Path))
+		if len(r.conflicts) > 1 {
+			summary += fmt.Sprintf(" · %d files", len(r.conflicts))
+		}
 	case len(r.conflicts) == 0:
 		summary, role = ui.SuccessIcon.Prefix(r.tokens.NerdFont(), "Every conflict is resolved. "+finish+" to finish."), ui.ColorSuccess
 	}
-	buf.WriteString(x, y, rendering.TruncateVisual(summary, bounds.W, "…"), tokens.Color(role), bg, cell.AttrBold)
+	room := bounds.W
+	if !r.browse.Bounds().Empty() {
+		room = max(0, r.browse.Bounds().X-1)
+	}
+	buf.WriteString(x, y+max(0, r.browse.Bounds().H-1)/2, rendering.TruncateMiddleVisual(summary, room, "…"), tokens.Color(role), bg, cell.AttrBold)
+	if r.browsing {
+		return
+	}
 	if r.file == nil && r.loading == "" {
 		message := "Select a conflicted file"
 		if len(r.conflicts) == 0 {
@@ -422,8 +531,13 @@ func (r *Resolver) emit(decision Decision) ui.EventResult {
 
 func (r *Resolver) act(action string) ui.EventResult {
 	switch action {
+	case actionBrowse:
+		if !r.browse.Bounds().Empty() && !r.browse.Disabled() {
+			r.browsing = !r.browsing
+		}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout}
 	case actionSave:
-		if r.file == nil || !r.decided() || r.busy != "" {
+		if r.file == nil || !r.decided() || r.busy != "" || r.loading != "" || r.browsing {
 			return ui.EventResult{Handled: true}
 		}
 		return r.emit(Decision{Kind: DecideSave, Path: r.file.Path, Fingerprint: r.file.Fingerprint, Choices: r.Choices()})
@@ -460,12 +574,13 @@ func (r *Resolver) act(action string) ui.EventResult {
 	case actionClose:
 		return r.emit(Decision{Kind: DecideClose})
 	case actionFile:
+		r.browsing = false
 		if item, ok := r.files.Selected(); ok {
-			if path, ok := item.Payload.(string); ok && (r.file == nil || r.file.Path != path) {
+			if path, ok := item.Payload.(string); ok && r.busy == "" && (r.file == nil || r.file.Path != path) {
 				return r.emit(Decision{Kind: DecideSelect, Path: path})
 			}
 		}
-		return ui.EventResult{Handled: true}
+		return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout}
 	}
 	return ui.EventResult{}
 }
@@ -475,6 +590,16 @@ func (r *Resolver) act(action string) ui.EventResult {
 func (r *Resolver) Handle(ctx ui.EventContext, evt ui.Event) ui.EventResult {
 	if !evt.IsKey() {
 		return ui.EventResult{}
+	}
+	if evt.Key.String() == "f" || r.browsing && evt.Key.String() == "esc" {
+		return r.act(actionBrowse)
+	}
+	if r.browsing {
+		res := r.files.Handle(ctx, evt)
+		if res.Action != nil && res.Action.ID == actionFile {
+			return r.act(actionFile)
+		}
+		return res
 	}
 	switch evt.Key.String() {
 	case "e":

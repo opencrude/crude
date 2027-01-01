@@ -517,3 +517,37 @@ func (s *Screen) resolutionKey(key string) bool {
 	}
 	return false
 }
+
+// ResolutionMenuAt addresses the change under the press in any input or
+// result pane. The menu never chooses a side merely by opening.
+func (s *Screen) ResolutionMenuAt(host *ui.Host, x, y int, current func() bool, changed func()) *ui.ContextMenuState {
+	if !s.resolve.enabled || host == nil {
+		return nil
+	}
+	id := host.HitTest(x, y)
+	p, ok := host.Component(id).(*pane)
+	if !ok || p.owner != s {
+		return nil
+	}
+	bounds, ok := host.ScreenRect(id)
+	if !ok || y <= bounds.Y || y >= bounds.Y+bounds.H-1 {
+		return nil
+	}
+	index := s.changeAt(s.scroll.Offset() + y - bounds.Y - 1)
+	if index < 0 || index >= len(s.resolve.choices) {
+		return nil
+	}
+	selected := s.resolve.choices[index]
+	choice := func(label, key string, value Choice) ui.ContextMenuItem {
+		return ui.ContextMenuItem{Label: label, Detail: key, Checked: value != ChoiceNone && selected == value, Disabled: value == ChoiceNone && selected == ChoiceNone, Action: func() {
+			if current() && index < len(s.resolve.choices) && s.resolve.choices[index] == selected && s.choose(index, value) {
+				changed()
+			}
+		}}
+	}
+	c := s.prepared.Comparison
+	return ui.QuickMenu(fmt.Sprintf("Change %d of %d", index+1, len(s.resolve.choices)),
+		choice("Keep "+sideLabel(c.BeforeLabel, "left"), "1", ChoiceLeft),
+		choice("Keep "+sideLabel(c.AfterLabel, "right"), "2", ChoiceRight),
+		choice("Keep both", "3", ChoiceBoth), choice("Clear choice", "0", ChoiceNone))
+}

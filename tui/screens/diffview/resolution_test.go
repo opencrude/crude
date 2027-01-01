@@ -121,8 +121,8 @@ func TestResolutionActionsStayWhole(t *testing.T) {
 			}
 		}
 		for y, row := range strings.Split(text, "\n") {
-			if at := strings.Index(row, "Resolve file"); at >= 0 {
-				x := len([]rune(row[:at])) + 1
+			if prefix, _, ok := strings.Cut(row, "Resolve file"); ok {
+				x := len([]rune(prefix)) + 1
 				result := host.Handle(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 				host.Handle(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
 				if result.Action == nil || result.Action.ID != "save" {

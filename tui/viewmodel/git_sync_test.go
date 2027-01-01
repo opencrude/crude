@@ -474,3 +474,51 @@ func TestGitPushKeepsOriginalOutcomeWhenReceiptCleanupFails(t *testing.T) {
 		})
 	}
 }
+
+func TestGitMergeMenuUsesThePressedChange(t *testing.T) {
+	root := conflictingClones(t)
+	app := gitSyncApp(t, root)
+	app.Update(tea.WindowSizeMsg{Width: 152, Height: 38})
+	pumpGit(t, app, app.toggleGitPanel())
+	cmd, handled := app.handleGitPanelAction(ui.Action{ID: gitpanel.ActionPull})
+	if !handled {
+		t.Fatal("pull unavailable")
+	}
+	pumpGit(t, app, cmd)
+	x, y, ok := presentedTextAt(app, "Choose a side")
+	if !ok {
+		t.Fatal("missing result")
+	}
+	rowJourneyClick(t, app, x+2, y, tea.MouseRight)
+	if app.LastContextMenu == nil {
+		t.Fatal("no menu over the conflict")
+	}
+	resolver := app.git.merge.resolver
+	if resolver.Choices()[0] != gitrepo.ChooseNone {
+		t.Fatal("opening a menu changed the result")
+	}
+	pick := menuItem(t, app.LastContextMenu, "Keep incoming")
+	app.closeContextMenu()
+	pick.Action()
+	if resolver.Choices()[0] != gitrepo.ChooseIncoming {
+		t.Fatal("no choice")
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "app.txt")); err != nil || !strings.Contains(string(data), "<<<<<<<") {
+		t.Fatal("menu wrote the file before Resolve file")
+	}
+	x, y, ok = presentedTextAt(app, "value = 2")
+	if !ok {
+		t.Fatal("missing chosen text")
+	}
+	rowJourneyClick(t, app, x, y, tea.MouseRight)
+	if app.LastContextMenu == nil {
+		t.Fatal("cannot revise a choice")
+	}
+	clearChoice := menuItem(t, app.LastContextMenu, "Clear choice")
+	app.closeContextMenu()
+	app.closeGitMergeDialog()
+	clearChoice.Action()
+	if resolver.Choices()[0] != gitrepo.ChooseIncoming {
+		t.Fatal("stale menu changed a closed review")
+	}
+}

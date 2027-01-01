@@ -23,16 +23,16 @@ type GitHelpResult struct {
 
 // ReviewGit asks Errand about just the named evidence. No model output is
 // executable and this request never modifies files, the index or a draft.
-func (w CommitMessageWriter) ReviewGit(ctx context.Context, in GitHelpRequest) (GitHelpResult, error) {
+func (writer CommitMessageWriter) ReviewGit(ctx context.Context, in GitHelpRequest) (GitHelpResult, error) {
 	var out GitHelpResult
-	if w.git == nil {
+	if writer.git == nil {
 		return out, errors.New("select a repository first")
 	}
 	if in.Conflict != "" && (in.Commit != "" || in.Base != "") || in.Conflict == "" && (in.Commit == "" || in.Fingerprint != "") {
 		return out, gitrepo.ErrReviewStale
 	}
 	if in.Conflict != "" {
-		file, err := w.git.ConflictFile(ctx, in.Conflict)
+		file, err := writer.git.ConflictFile(ctx, in.Conflict)
 		if err != nil {
 			return out, err
 		}
@@ -51,14 +51,14 @@ func (w CommitMessageWriter) ReviewGit(ctx context.Context, in GitHelpRequest) (
 			return out, errors.New("the conflicts are too large for a suggestion. Choose the changes in the viewer")
 		}
 		system, user := prompt.GitConflictSuggestion(file.Path, string(data))
-		text, err := w.completer.Complete(ctx, system, user, nil)
+		text, err := writer.completer.Complete(ctx, system, user, nil)
 		if err != nil {
 			return out, err
 		}
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
-		current, err := w.git.ConflictFile(ctx, in.Conflict)
+		current, err := writer.git.ConflictFile(ctx, in.Conflict)
 		if err != nil {
 			return out, err
 		}
@@ -71,9 +71,9 @@ func (w CommitMessageWriter) ReviewGit(ctx context.Context, in GitHelpRequest) (
 	var view gitrepo.CommitOverview
 	var err error
 	if in.Base != "" {
-		view, err = w.git.RangeOverview(ctx, in.Base, in.Commit)
+		view, err = writer.git.RangeOverview(ctx, in.Base, in.Commit)
 	} else {
-		view, err = w.git.CommitOverview(ctx, in.Commit)
+		view, err = writer.git.CommitOverview(ctx, in.Commit)
 	}
 	if err != nil {
 		return out, err
@@ -102,7 +102,7 @@ func (w CommitMessageWriter) ReviewGit(ctx context.Context, in GitHelpRequest) (
 		if file.Binary {
 			part = fmt.Sprintf("Binary file: %s\n", file.Path)
 		} else {
-			comparison, err := w.git.CompareRevisionFile(ctx, gitrepo.RevisionFile{Base: base, Target: in.Commit, Change: file.Change()})
+			comparison, err := writer.git.CompareRevisionFile(ctx, gitrepo.RevisionFile{Base: base, Target: in.Commit, Change: file.Change()})
 			if err != nil {
 				return out, err
 			}
@@ -123,7 +123,7 @@ func (w CommitMessageWriter) ReviewGit(ctx context.Context, in GitHelpRequest) (
 	}
 	title := gitHelpTitle(in, view.Commit.Subject)
 	system, user := prompt.GitExplanation(title, diff.String())
-	text, err := w.completer.Complete(ctx, system, user, nil)
+	text, err := writer.completer.Complete(ctx, system, user, nil)
 	if err != nil {
 		return out, err
 	}
