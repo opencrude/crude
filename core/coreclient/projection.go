@@ -1,6 +1,7 @@
 package coreclient
 
 import (
+	"cmp"
 	"fmt"
 	"reflect"
 	"slices"
@@ -441,12 +442,19 @@ func (v *WorkspaceView) AcceptsConfirmation(agentID, blockID, choice string) boo
 
 func (v *WorkspaceView) PlanModeForAgent(id string) bool { return v.agents[id].PlanMode }
 
-// PromptFor returns the decision that the agent waits for, if any.
+// PromptFor returns the decision that the agent waits for, or else its oldest
+// open question, if any.
 func (v *WorkspaceView) PromptFor(id string) (agentstate.Prompt, bool) {
-	if prompt := v.agents[id].Prompt; prompt != nil {
+	if prompt := cmp.Or(v.agents[id].Prompt, v.agents[id].Question); prompt != nil {
 		return *prompt, true
 	}
 	return agentstate.Prompt{}, false
+}
+
+// OpenQuestion returns the oldest question of an agent that waits for the person
+// while the agent goes on, and how many wait.
+func (v *WorkspaceView) OpenQuestion(id string) (*agentstate.Prompt, int) {
+	return v.agents[id].Question, v.agents[id].Questions
 }
 
 // PlanReviewForAgent returns a copy of the agent's plan review.

@@ -24,7 +24,9 @@ import (
 // reviewOverrideKey persists the session's Manual or Auto Review choice with
 // the conversation, as planModeKey does for Plan mode. A restart of the core,
 // such as an update restart, reopens the session with the choice the user made.
-// Full Access is never saved: it needs a fresh confirmation after a restart.
+// Full Access is not saved with a session: a choice for all chats is an
+// application setting (setting.Safety), and one for a single chat ends with the
+// core.
 const reviewOverrideKey = "review_override"
 
 // ReviewOverride returns the live Auto Review choice, or empty for workspace policy.
@@ -81,14 +83,7 @@ func (s *Session) SetReviewOverride(mode string) error {
 	s.permissionReviewRevision.Add(1)
 	s.mu.Unlock()
 	s.wakePermissionWaiters()
-	message := "Manual approval is on for this session."
-	if settings.Enabled == "on" {
-		message = "Auto Review is on for this session."
-	}
-	if mode == "" {
-		message = "This session now follows the workspace approval setting."
-	}
-	s.recordStatusRow("session_review", message)
+	s.publishAccess()
 	return nil
 }
 

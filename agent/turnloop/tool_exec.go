@@ -411,6 +411,12 @@ func (a *Agent) executeToolCall(ctx context.Context, tc provider.ToolCall, emit 
 			"name":        "question",
 			"args":        formatToolArgs(params),
 		}})
+		if a.OpenQuestion != nil {
+			if err := a.OpenQuestion(blockID, string(questionsJSON)); err != nil {
+				return execResult{id: tc.ID, name: "question", result: tools.ToolResult{Content: "Error: " + err.Error()}, toolError: true}
+			}
+			return execResult{id: tc.ID, name: "question", result: tools.ToolResult{Content: openQuestionResult(questionsJSON), AgentHint: prompt.HintQuestionOpen}}
+		}
 		drainStaleBlockResponses(blockResolveCh)
 		emit(AgentEvent{Type: "blocking", Data: map[string]any{
 			"block_id":       blockID,
@@ -1163,6 +1169,21 @@ func normalizeQuestionRequest(params map[string]any) ([]byte, error) {
 		})
 	}
 	return json.Marshal(questions)
+}
+
+// openQuestionResult says what the person was asked. The transcript shows it in
+// the row of the call, as it shows an answer.
+func openQuestionResult(questionsJSON []byte) string {
+	var questions []normalizedQuestion
+	_ = json.Unmarshal(questionsJSON, &questions) // normalizeQuestionRequest made it
+	var text strings.Builder
+	for i, q := range questions {
+		if i > 0 {
+			text.WriteString("\n\n")
+		}
+		fmt.Fprintf(&text, "Q%d: %s\nA%d: %s", i+1, q.Question, i+1, tools.OpenAnswer)
+	}
+	return text.String()
 }
 
 func questionBlockResult(response conversation.BlockResponse) (tools.ToolResult, bool) {

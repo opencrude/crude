@@ -578,6 +578,13 @@ func (ts *TokenSet) ModelLogo(model string) string {
 	return fileicons.ModelLogo(model)
 }
 
+// AwayIcon is the variant of a chat's icon for a chat that began in another
+// program: its logo with a tilted arrow in the corner. Without the logos it is
+// the sign of a link that leads outside.
+func (ts *TokenSet) AwayIcon(icon string) string {
+	return cmp.Or(fileicons.AwayLogo(icon), OutsideIcon.ForFont(ts.NerdFont()))
+}
+
 // ErrandMark is the icon of Errand, the drop of Crude: full, or low while the
 // clock shows that it works. It is two cells wide in Crude's own font, as the
 // logos are. Among the letters of a plain rail it is a letter too, small while

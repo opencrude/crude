@@ -20,12 +20,14 @@ type LiveStep struct {
 	Action, Operand string
 	More            int // other calls that run at the same time
 	Since           time.Time
+	Last            lastStep // the call that ended last in this turn
 }
 
 // longStepSeconds is when a running call says how long it takes.
 const longStepSeconds = 3
 
-// LiveStep returns the newest running call, or a zero step.
+// LiveStep returns the newest running call and the call that ended last in the
+// turn, or a zero step.
 func (r *Renderer) LiveStep() LiveStep {
 	var step LiveStep
 	// Running calls are the newest rows; an older one is not worth a walk
@@ -35,7 +37,13 @@ func (r *Renderer) LiveStep() LiveStep {
 		if msg.Role == conversation.RoleUser && !msg.WaitingAtTail() && !isCollaborationRow(msg) {
 			break // the turn starts here
 		}
-		if !activityRunning(msg) || msg.ToolName == "question" {
+		if msg.Role != conversation.RoleTool || msg.ToolName == "question" {
+			continue
+		}
+		if !activityRunning(msg) {
+			if step.Last.Text == "" && r.brief && msg.SubPaneID == "" {
+				step.Last = r.lastStepOf(msg)
+			}
 			continue
 		}
 		if step.Action != "" {
@@ -43,10 +51,13 @@ func (r *Renderer) LiveStep() LiveStep {
 			continue
 		}
 		state, phase, _, _ := toolTitleState(*msg, r.phase)
+		if r.brief && phase == conversation.ToolPreviewPreparing {
+			phase = conversation.ToolPreviewStreaming // one action from its first word to its result
+		}
 		title := tools.BuildToolTitle(state, phase)
 		step.Icon = workIcons[workKindOf(msg)]
 		step.Action = rendering.SanitizeForTerminal(title.Action)
-		step.Operand = rendering.SanitizeForTerminal(tools.ToolOperand(ui.FileLabels{Paths: r.projectPaths}, msg, title.Operand))
+		step.Operand = stripText(tools.ToolOperand(ui.FileLabels{Paths: r.projectPaths}, msg, title.Operand))
 		step.Since = msg.ToolStartTime
 	}
 	return step
@@ -66,12 +77,16 @@ func (s *ActivityStrip) stepLine(source statuscenter.AgentActivityView) (PaintLi
 	if plan && source.Plan.Total > 0 {
 		end = append(end, RowSpan{Text: fmt.Sprintf(" · %d/%d done", source.Plan.Completed, source.Plan.Total), Role: ui.ColorActivityText})
 	}
-	spans := []RowSpan{iconSpan(s.step.Icon, s.nerd, ui.ColorActivityText), {Text: s.step.Action, Role: ui.ColorActivityText}}
+	var spans []RowSpan
+	if !s.brief {
+		spans = append(spans, iconSpan(s.step.Icon, s.nerd, ui.ColorActivityText))
+	}
+	spans = append(spans, RowSpan{Text: s.step.Action, Role: ui.ColorActivityText})
 	if s.step.Operand != "" {
-		room := s.width - spansWidth(spans) - spansWidth(end) - 1
+		room := s.words - spansWidth(spans) - spansWidth(end) - 1
 		if room < 6 && len(end) > 1 {
 			end = end[:1]
-			room = s.width - spansWidth(spans) - spansWidth(end) - 1
+			room = s.words - spansWidth(spans) - spansWidth(end) - 1
 		}
 		if room > 0 {
 			spans = append(spans, RowSpan{Text: " " + rendering.TruncateVisual(s.step.Operand, room, "…"), Role: ui.ColorActivityText})

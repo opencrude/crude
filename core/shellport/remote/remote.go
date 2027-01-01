@@ -722,10 +722,11 @@ func (w *Workspace) applyPublication(batch publicationBatch) (shellport.ReplicaA
 		return applied, fmt.Errorf("snapshot/reset boundary mismatch")
 	}
 	known := make(map[string]bool)
-	blocks := make(map[string]string)
+	blocks, questions := make(map[string]string), make(map[string]string)
 	for _, node := range w.view.AgentMgr.AllNodes() {
 		known[node.ID] = true
 		blocks[node.ID] = node.State.PendingBlockID
+		questions[node.ID] = w.openQuestionID(node.ID)
 	}
 	var ids []string
 	snapshots := make(map[string]agentstate.Snapshot)
@@ -784,6 +785,9 @@ func (w *Workspace) applyPublication(batch publicationBatch) (shellport.ReplicaA
 		if previous != "" && (node == nil || node.State.PendingBlockID != previous) {
 			applied.Reductions = append(applied.Reductions, workspace.AgentReduction{Accepted: true, AgentID: id, Effects: agentstate.Effects{DismissPrompt: true, DismissBlockID: previous}})
 		}
+		if question := questions[id]; question != "" && w.openQuestionID(id) != question {
+			applied.Reductions = append(applied.Reductions, workspace.AgentReduction{Accepted: true, AgentID: id, Effects: agentstate.Effects{DismissPrompt: true, DismissBlockID: question}})
+		}
 	}
 	for _, node := range w.view.AgentMgr.Orchestrators() {
 		if applied.Initial || !known[node.ID] {
@@ -794,6 +798,9 @@ func (w *Workspace) applyPublication(batch publicationBatch) (shellport.ReplicaA
 		if node := w.view.AgentMgr.Node(id); node != nil {
 			if prompt := snapshots[id].Prompt; prompt != nil && (applied.Initial || prompt.BlockID != blocks[id]) {
 				applied.Reductions = append(applied.Reductions, workspace.AgentReduction{Accepted: true, AgentID: id, Effects: agentstate.Effects{Prompt: prompt}})
+			}
+			if question := snapshots[id].Question; question != nil && (applied.Initial || question.BlockID != questions[id]) {
+				applied.Reductions = append(applied.Reductions, workspace.AgentReduction{Accepted: true, AgentID: id, Effects: agentstate.Effects{Prompt: question}})
 			}
 		}
 	}
@@ -937,3 +944,12 @@ func (nopLogger) Info(string, string, ...any)  {}
 func (nopLogger) Warn(string, string, ...any)  {}
 func (nopLogger) Error(string, string, ...any) {}
 func (nopLogger) Debug(string, string, ...any) {}
+
+// openQuestionID names the oldest question of an agent that waits for the person
+// while the agent goes on.
+func (w *Workspace) openQuestionID(agentID string) string {
+	if question, _ := w.view.OpenQuestion(agentID); question != nil {
+		return question.BlockID
+	}
+	return ""
+}

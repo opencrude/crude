@@ -532,13 +532,14 @@ the first call while the agent works, hears the results without a new question:
   or a typed message.
 - What the person types during the call goes to the live model as a silent
   note (`Up.Typed`). The agent answers it.
-- An approval or a question blocks the agent. The voice asks it at once, and
+- The voice asks an approval or a question at once, and
   the person answers by voice or on the screen. `prompt.VoiceAnswerSystem`
   lets the Errand model read the words, in any wording and language
   (`Workspace.PrepareVoiceAnswer`). The shell then gives that answer as a
   click does, for each kind of request. The answer belongs to the request
   that was open when the person spoke. If the words do not answer it, the
-  voice asks again.
+  voice asks again. A question of a main agent does not block it: the agent goes
+  on, also gets the words, and the voice does not ask again.
 - The person can ask what a request is for. The agent waits and cannot speak, so
   the same reading answers from the latest talk and the plan
   (`App.requestDetails`, `Answer.Reply`). The agent hears what its voice said

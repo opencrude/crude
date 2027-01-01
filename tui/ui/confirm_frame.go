@@ -29,7 +29,7 @@ func (s ConfirmPromptSeverity) Icon(nerd bool) string {
 	case ConfirmPromptDanger:
 		return ErrorIcon.ForFont(nerd)
 	case ConfirmPromptQuestion:
-		return ActionIcon{Nerd: "\uf059"}.ForFont(nerd)
+		return ActionIcon{Nerd: QuestionIcon.Nerd}.ForFont(nerd)
 	default:
 		return InfoIcon.ForFont(nerd)
 	}

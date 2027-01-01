@@ -486,9 +486,9 @@ func TestRemoteAppJourneyCompactionRefreshesHeaderWithoutAnotherTurn(t *testing.
 	}
 	runAppCommand(t, one.app, send(one, "Keep this evidence.\n"+strings.Repeat("source evidence\n", 4_000)))
 	remoteJourneyUntil(t, shells, func() bool { return allAt(statuscenter.AgentCompleted) })
-	const oldContext = "↑140.0k/200.0k 70%"
+	const oldContext = "140k 70%"
 	for _, shell := range shells {
-		assertHeader(shell, oldContext, "↑~")
+		assertHeader(shell, oldContext, "61k 30%")
 	}
 
 	cmd := send(one, "/compact")
@@ -502,7 +502,7 @@ func TestRemoteAppJourneyCompactionRefreshesHeaderWithoutAnotherTurn(t *testing.
 			two.app.ws.AgentMgr().Node(id).State.ActiveCompaction.Phase == "compaction_extracting"
 	})
 	for _, shell := range shells {
-		assertHeader(shell, oldContext, "↑~")
+		assertHeader(shell, oldContext, "61k 30%")
 	}
 	gate.Release()
 	select {
@@ -522,7 +522,7 @@ func TestRemoteAppJourneyCompactionRefreshesHeaderWithoutAnotherTurn(t *testing.
 	if afterTokens < 1000 || afterTokens >= 140_000 {
 		t.Fatalf("fixture did not produce the expected reduction: %d tokens", afterTokens)
 	}
-	estimate := fmt.Sprintf("↑~%.1fk/200.0k", float64(afterTokens)/1000)
+	estimate := roughTokens(int64(afterTokens)) + " "
 	for _, shell := range shells {
 		assertHeader(shell, estimate, oldContext)
 		if got := lastRequestCache(shell.app, id); got != "50.0%" {
@@ -539,7 +539,7 @@ func TestRemoteAppJourneyCompactionRefreshesHeaderWithoutAnotherTurn(t *testing.
 	}
 	runAppCommand(t, resumed.app, send(resumed, "Continue."))
 	remoteJourneyUntil(t, []remoteJourneyShell{resumed}, func() bool { return resumed.app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted })
-	assertHeader(resumed, "↑61.0k/200.0k 30%", estimate)
+	assertHeader(resumed, "61k 30%", estimate)
 }
 
 // Read the terminal cell buffer, not the activity strip or a serialized

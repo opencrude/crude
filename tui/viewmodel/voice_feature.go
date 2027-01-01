@@ -1206,6 +1206,8 @@ func (m *App) applyVoiceAnswer(msg voiceAnswerMsg) {
 		m.resolveAgentQuestion(state.question, state.question.SpokenResult(msg.answer.Items), false)
 	case m.askerName(state.request.agentID) != "":
 		// They went on with their own agent. The request stays on the screen.
+	case state.request.open:
+		// The agent does not wait. It got the words and replies itself.
 	case msg.aside:
 		// The live model answered them, for example a remark. Do not ask again.
 	case msg.answer.Reply != "":

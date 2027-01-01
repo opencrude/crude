@@ -350,11 +350,11 @@ func sweepCells(app *App, where string, report bool) []sweepFind {
 		x, y := fw.Position()
 		w, h := fw.Size()
 		if frame, ok := fw.Content.(interface{ Frame() *ui.WindowFrame }); ok && frame.Frame() != nil {
-			chrome := frame.Frame().TitleChrome()
-			if chrome.CloseW > 0 {
+			// On a sheet the whole corner closes, and the mark is in its second row.
+			if button := frame.Frame().CloseBounds(); !button.Empty() {
 				closed := false
-				for col := range chrome.CloseW {
-					closed = closed || !blank(at(x+chrome.CloseX+col, y+chrome.Row))
+				for cell := range button.W * button.H {
+					closed = closed || !blank(at(x+button.X+cell%button.W, y+button.Y+cell/button.W))
 				}
 				if !closed {
 					add("a window without its close button", fw.ID)

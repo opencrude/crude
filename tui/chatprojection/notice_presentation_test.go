@@ -12,7 +12,7 @@ import (
 	"crude/types/statuscenter"
 )
 
-func TestErrorAndYoloNoticesShareReadableBoundedRows(t *testing.T) {
+func TestErrorNoticesHaveReadableBoundedRows(t *testing.T) {
 	diagnostic := `File-change tracking could not start: localhistory: scan workspace: sync C:\Users\name\.crude\workspaces\0123456789abcdef\local-history\objects\files\df: Access is denied.`
 	for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
 		for _, width := range []int{1, 12, 40, 80, 160} {
@@ -22,8 +22,6 @@ func TestErrorAndYoloNoticesShareReadableBoundedRows(t *testing.T) {
 				role    ui.SemanticColor
 			}{
 				{conversation.ChatMessage{Role: conversation.RoleError, Content: diagnostic}, ui.ColorError},
-				{conversation.ChatMessage{Role: conversation.RoleStatus, LifecyclePhase: "yolo_enabled", Content: "Commands and file changes can run without confirmation."}, ui.ColorWarning},
-				{conversation.ChatMessage{Role: conversation.RoleStatus, LifecyclePhase: "yolo_disabled", Content: "Tool approval prompts are restored for this session."}, ui.ColorSuccess},
 			} {
 				test.message.Time = time.Now()
 				rows := renderMessageContent(test.message, ctx, false)

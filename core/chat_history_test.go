@@ -63,7 +63,7 @@ func TestColdIndexedChatPagesOnTheLiveWire(t *testing.T) {
 	// Rows that another table owns stand between the messages of their time: one
 	// on an older page, one on the page that opens.
 	for key, at := range map[string]int{"old-status": 100, "new-status": 290} {
-		if _, err := db.Exec(`INSERT INTO session_status_rows (id, phase, content, created_at) VALUES (?, 'yolo_enabled', 'status', ?)`, key, at); err != nil {
+		if _, err := db.Exec(`INSERT INTO session_status_rows (id, phase, content, created_at) VALUES (?, 'plan_mode_on', 'status', ?)`, key, at); err != nil {
 			t.Fatal(err)
 		}
 	}

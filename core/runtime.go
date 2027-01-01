@@ -1626,8 +1626,7 @@ func (a *actor) mutate(request coreprotocol.Request) coreprotocol.Response {
 		if err := rpccall.DecodeRequest(request, &input); err != nil {
 			return rpccall.FaultOf(request, "invalid_request", err)
 		}
-		node := a.ws.AgentMgr.Node(input.AgentID)
-		if node == nil || node.State == nil || input.BlockID == "" || node.State.PendingBlockID != input.BlockID {
+		if !a.ws.OwnsDecision(input.AgentID, input.BlockID) {
 			return rpccall.Fault(request, "stale_decision", "decision no longer owns this pending block")
 		}
 		var accepted bool
@@ -1778,7 +1777,9 @@ func (a *actor) startJob(command actorCommand) bool {
 	}
 	closeAgent := request.Method == coreprotocol.TerminateAgent || request.Method == coreprotocol.CloseUnusedAgent
 	lifecycle := request.Method == coreprotocol.SessionPin || request.Method == coreprotocol.AgentRename || request.Method == coreprotocol.SessionIncognito || request.Method == coreprotocol.NewSession || request.Method == coreprotocol.OpenSession || request.Method == coreprotocol.ForkSession || request.Method == coreprotocol.EnsureSession || closeAgent
-	input := request.Method == coreprotocol.SubmitInput
+	// The person's answer to an open question is a message like every other one.
+	answer, answers := a.questionAnswer(request)
+	input := request.Method == coreprotocol.SubmitInput || answers
 	service, serviceKnown := a.prepareService(request)
 	resource, resourceKnown := a.prepareClientResource(request, command.client)
 	if resourceKnown {
@@ -1827,7 +1828,7 @@ func (a *actor) startJob(command actorCommand) bool {
 		command.result <- rpccall.FaultOf(request, "session_clear_busy", usertext.InputError("A session is being cleared. Try again when it finishes."))
 		return true
 	}
-	if !lifecycle && !historyRestore && !clearMethod && request.Method != coreprotocol.SubmitInput && request.Method != coreprotocol.ListSessions && !serviceKnown && !ownerKnown {
+	if !lifecycle && !historyRestore && !clearMethod && !input && request.Method != coreprotocol.ListSessions && !serviceKnown && !ownerKnown {
 		return false
 	}
 	if input && a.inputJobs >= maxInputJobs || !input && a.inFlight-a.inputJobs >= 16 || lifecycle && a.lifecycle {
@@ -2091,15 +2092,24 @@ func (a *actor) startJob(command actorCommand) bool {
 				return rpccall.Respond(request, *out)
 			}
 		}
-	} else if request.Method == coreprotocol.SubmitInput {
+	} else if input {
 		var input coreprotocol.InputRequest
-		if err := rpccall.DecodeRequest(request, &input); err != nil {
+		if answers {
+			input.AgentID, input.Text, input.ReferenceIDs = answer.agentID, answer.input.Text, answer.input.ReferenceIDs
+		} else if err := rpccall.DecodeRequest(request, &input); err != nil {
 			return fail(rpccall.FaultOf(request, "invalid_request", err))
 		}
 		if strings.TrimSpace(input.Text) == "" {
 			return fail(rpccall.Fault(request, "invalid_input", "only nonempty human input is accepted"))
 		}
 		value := humanInput(request, input)
+		value.QuestionID = answer.input.QuestionID
+		respond := func(result coreprotocol.InputResult) coreprotocol.Response {
+			if answers {
+				return a.questionAnswered(request, answer, result)
+			}
+			return rpccall.Respond(request, result)
+		}
 		a.bindInputExecution(&value, input.AgentID)
 		// Enter has one authoritative route. Shell activity is a lagging mirror,
 		// so only the execution owner decides whether this input steers its live
@@ -2112,7 +2122,7 @@ func (a *actor) startJob(command actorCommand) bool {
 		if steered {
 			steering.DraftRevision = input.DraftRevision
 			a.changed([]string{input.AgentID})
-			return fail(rpccall.Respond(request, coreprotocol.InputResult{Status: workspace.InputAdmissionSteered, Receipt: steering}))
+			return fail(respond(coreprotocol.InputResult{Status: workspace.InputAdmissionSteered, Receipt: steering}))
 		}
 		intent, err := a.ws.PrepareAgentInputAdmission(input.AgentID, value, input.DraftRevision)
 		if err != nil {
@@ -2146,7 +2156,7 @@ func (a *actor) startJob(command actorCommand) bool {
 				if result.Err != nil {
 					out.Error = coreprotocol.NewFault("", result.Err)
 				}
-				return rpccall.Respond(request, out)
+				return respond(out)
 			}
 		}
 	} else {

@@ -290,6 +290,9 @@ terminal fallback ([settings](settings.md)). Else it draws plain characters.
   `scripts/agent_logos` has the drawings, and `fileicons.AgentLogo` finds the
   logo of an account. Add a logo at the end of both lists, and build the font
   again.
+- From U+10D100, the same logos in the same order, with a tilted arrow in the corner:
+  a chat that began in another program (`fileicons.AwayLogo`). The builder draws them
+  from the logos, so a new logo needs no second drawing.
 - From U+10E000, one cell each: controls (`tui/fileicons/controls.go`). A scrollbar
   thumb has a start, a middle and an end, so its ends are round; no character of
   Unicode has that. The parts overlap at the cell edges, so a thumb stays closed

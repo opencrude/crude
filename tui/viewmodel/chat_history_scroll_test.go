@@ -10,6 +10,7 @@ import (
 	"crude/core/coreprotocol"
 	"crude/internal/termstream"
 	"crude/types/conversation"
+	"crude/types/setting"
 	"crude/workspace"
 	"crude/workspace/transcript"
 )
@@ -65,6 +66,7 @@ func testEarlierMessages(t *testing.T, first, down int, prepared bool) {
 		t.Fatal(err)
 	}
 	app.syncAgentMessages(node.ID, false)
+	app.chat.view = setting.ChatViewCompact
 	finger := onPhone(t, app)
 	list := app.activeMessageList()
 	list.MaterializeBudget, list.MaterializeClock = 0, nil

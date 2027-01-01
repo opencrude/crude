@@ -11,7 +11,7 @@ import (
 )
 
 // recordStatusRow is the one place a change the user made to the session
-// (Plan mode, YOLO, the goal) becomes a transcript row: it is stored with the
+// (Plan mode, the goal) becomes a transcript row: it is stored with the
 // session, so a reopened transcript shows what the live one showed, and sent
 // to every shell through the main agent.
 func (s *Session) recordStatusRow(phase, content string) {
@@ -63,11 +63,12 @@ func planModeRow(enabled bool) (string, string) {
 	return "plan_mode_off", "Plan mode off. From the next turn the agent can change project files."
 }
 
-func yoloRow(enabled bool) (string, string) {
-	if enabled {
-		return "yolo_enabled", "Commands and file changes can run without confirmation. Hard blocks and restore safeguards remain enforced. Use /yolo to restore approval prompts."
+// publishAccess tells every shell that the access of this session changed. The
+// chat header shows the access, so the transcript has no row for it.
+func (s *Session) publishAccess() {
+	if o := s.liveOrchestrator(); o != nil && o.sender != nil {
+		o.sender.SendAgentEventWithID("session_access", nil, o.ID)
 	}
-	return "yolo_disabled", "Tool approval prompts are restored for this session."
 }
 
 // goalTransitionRow is the transcript line for a goal change, or "".

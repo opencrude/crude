@@ -484,9 +484,9 @@ func BenchmarkBackgroundCommandNotice(b *testing.B) {
 	}
 }
 
-// The compact chat view has one control for the jobs in place of their table.
-// The control opens the table, and the full view always has it.
-func TestCompactChatHasOneControlForItsJobs(t *testing.T) {
+// The compact chat view has an icon with a number in place of the table of the
+// jobs. The icon opens the table, and the full view always has it.
+func TestCompactChatHasAnIconForItsJobs(t *testing.T) {
 	app := newFullTestApp(t)
 	session := &workspace.Session{SessionID: "session", Settings: workspace.NewSessionSettingsState(setting.Settings{}, setting.Settings{}, nil)}
 	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"agent": session}
@@ -496,11 +496,11 @@ func TestCompactChatHasOneControlForItsJobs(t *testing.T) {
 	jobs := []commandrun.Info{{Handle: "server", Command: "serve", Status: commandrun.AsyncRunning, StartedAt: now}, {Handle: "build", Command: "build", Status: commandrun.AsyncRunning, StartedAt: now}}
 	app.updateSessionBackgroundJobs("agent", jobs, now)
 	deck := app.activeSessionProjection().deck
-	if got := app.jobsSummary("agent"); deck.IsOpen() || got.Running != 2 || got.Open || got.Target != "agent" {
-		t.Fatalf("open %v, control %+v", deck.IsOpen(), got)
+	if got := app.chatAsides("agent"); deck.IsOpen() || len(got) != 1 || got[0].Count != 2 || got[0].Open || got[0].Target != "agent" {
+		t.Fatalf("open %v, icons %+v", deck.IsOpen(), got)
 	}
 	app.handleHostAction(&ui.Action{ID: shellchat.JobsAction, Payload: "agent"})
-	if !deck.IsOpen() || !app.jobsSummary("agent").Open {
+	if !deck.IsOpen() || !app.chatAsides("agent")[0].Open {
 		t.Fatal("the control does not open the table")
 	}
 	app.handleHostAction(&ui.Action{ID: shellchat.JobsAction, Payload: "agent"})
@@ -509,7 +509,7 @@ func TestCompactChatHasOneControlForItsJobs(t *testing.T) {
 	}
 	app.chat.view = setting.ChatViewFull
 	app.refreshSessionBackgroundJobs(now.Add(time.Second))
-	if !deck.IsOpen() || app.jobsSummary("agent").Target != "" {
+	if !deck.IsOpen() || len(app.chatAsides("agent")) != 0 {
 		t.Fatal("the full view does not have the table")
 	}
 	app.chat.view = setting.ChatViewCompact

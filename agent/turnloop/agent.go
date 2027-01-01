@@ -212,7 +212,10 @@ type Agent struct {
 	// AnswerReferences names the retained attachments of a question answer
 	// by their labels, so the transcript can open them. Nil keeps the labels
 	// as plain text.
-	AnswerReferences   func(referenceIDs []string) []attachment.Target
+	AnswerReferences func(referenceIDs []string) []attachment.Target
+	// OpenQuestion gives a question to the person while the agent goes on. The
+	// answer arrives as their message. Nil makes the question wait.
+	OpenQuestion       func(id, questionsJSON string) error
 	ToolResultAccepted func(string, string, []provider.ChatMessage)
 	// RecallMemories starts to choose the saved memories for the task of the
 	// active context, or returns nil when it already did.

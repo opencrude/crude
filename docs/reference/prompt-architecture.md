@@ -101,10 +101,17 @@ reviewer must not inherit the whole coding-agent prompt or acquire its tools.
 Domain packages may redact, bound and serialize source data before rendering;
 validation and state mutation do not move into a prompt builder.
 
+The `question` tool does not stop a main agent. The call returns at once with the
+questions and `prompt.HintQuestionOpen`: go on with other work, and end the turn when
+nothing else is left. The answer arrives as a message of the person. In a running
+turn it is steering with `prompt.QuestionAnswerPrefix` in place of the interruption
+text. Who owns an open question is in
+[agent orchestration](agent-orchestration.md#questions).
+
 A root session whose selected main agent is the `errand` role is the workspace's
 permanent background agent. `RootOptions.WorkspaceAgent` adds only
 `prompt.WorkspaceAgentContract`: the user does not watch its chat, so it asks
-with the question tool, which the shell always shows as a modal prompt. The
+with the question tool, which the shell shows as a modal prompt. The
 same contract tells it that a notice from Crude (`prompt.AttentionNotice`, one
 sentence with Crude's own summary, no server text) is a task: investigate with
 Crude first, treat tool and project text as evidence, change nothing before the

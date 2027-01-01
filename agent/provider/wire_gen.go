@@ -1983,8 +1983,8 @@ func (z TierRoster) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *UserInput) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 10
-	o = append(o, 0x9a)
+	// array header, size 11
+	o = append(o, 0x9b)
 	o = msgp.AppendString(o, z.InternalID)
 	o = msgp.AppendString(o, z.Text)
 	o = msgp.AppendString(o, z.DisplayText)
@@ -2043,6 +2043,7 @@ func (z *UserInput) MarshalMsg(b []byte) (o []byte, err error) {
 			return
 		}
 	}
+	o = msgp.AppendString(o, z.QuestionID)
 	return
 }
 
@@ -2058,8 +2059,8 @@ func (z *UserInput) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 10 {
-		err = msgp.ArrayError{Wanted: 10, Got: zb0001}
+	if zb0001 != 11 {
+		err = msgp.ArrayError{Wanted: 11, Got: zb0001}
 		return
 	}
 	z.InternalID, bts, err = msgp.ReadStringBytes(bts)
@@ -2226,6 +2227,11 @@ func (z *UserInput) UnmarshalMsg(bts []byte) (o []byte, err error) {
 			return
 		}
 	}
+	z.QuestionID, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "QuestionID")
+		return
+	}
 	o = bts
 	return
 }
@@ -2258,5 +2264,6 @@ func (z *UserInput) Msgsize() (s int) {
 	} else {
 		s += z.ControlTarget.Msgsize()
 	}
+	s += msgp.StringPrefixSize + len(z.QuestionID)
 	return
 }

@@ -841,7 +841,8 @@ after reconnect. Do not issue the same effect under a fresh ID just to discover
 whether it happened. Receipt recovery is not a distributed transaction across all
 external effects, and uncertainty needs explicit reconciliation. Input admission
 also returns its domain receipt; a late acknowledgement cannot consume another
-draft. Permission/question decisions resolve the exact pending block once;
+draft. Permission/question decisions resolve the exact pending block once, and the
+answer to an [open question](agent-orchestration.md#questions) is admitted as input;
 disconnect never implies approval.
 
 Connected composer input has one authoritative route: `agent.submit`. The core
@@ -1121,7 +1122,10 @@ workspace and session, with attachment epochs, record revision CAS and request
 receipts. It preserves text, reference spans, cursor, selection and scroll; it
 is wired to the product composer at `~/.crude/client-state.db`.
 `--client-profile NAME` selects a durable exclusive namespace; the default uses
-stable terminal/tmux identity, never a PID. Local file and folder launches
+stable terminal/tmux identity, never a PID. The store keeps the newest 4,096 receipts:
+each save removes up to 256 older ones. `Store.Tidy` removes the rest in the
+background after a start and gives the free space back: without a limit one file
+grew to 950 MB for 339 drafts. Local file and folder launches
 without an explicit profile use a host-local desktop identity if no terminal
 identity is available. If another window holds the default, the new window
 locks the next free numbered slot. Update and fallback launches keep the

@@ -567,7 +567,7 @@ func SameRows(a, b []ui.ListItem) bool {
 		if x.Payload != nil || y.Payload != nil {
 			return false
 		}
-		if x.ID != y.ID || x.Label != y.Label || x.LabelSuffix != y.LabelSuffix || x.Detail != y.Detail || x.Subtitle != y.Subtitle || x.Icon != y.Icon || x.IconMark != y.IconMark || x.IconTone != y.IconTone {
+		if x.ID != y.ID || x.Label != y.Label || x.LabelSuffix != y.LabelSuffix || x.Detail != y.Detail || x.Subtitle != y.Subtitle || x.Icon != y.Icon || x.IconTone != y.IconTone {
 			return false
 		}
 		if x.Trailing != y.Trailing || x.SearchText != y.SearchText || x.SearchName != y.SearchName || x.Tooltip != y.Tooltip {

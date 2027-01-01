@@ -14,6 +14,7 @@ import (
 	"crude/agent/provider"
 	"crude/agent/session"
 	"crude/core/coreprotocol"
+	"crude/internal/retry"
 	"crude/types/conversation"
 	"crude/types/statuscenter"
 	"crude/types/usertext"
@@ -197,6 +198,12 @@ func (w *Workspace) GoalAction(agentID, action, objective string) (conversation.
 		return conversation.Goal{}, false, nil
 	}
 	return *out.Goal, true, nil
+}
+
+// OpenQuestion returns the oldest question of an agent that waits for the person
+// while the agent goes on, and how many wait.
+func (w *Workspace) OpenQuestion(agentID string) (*agentstate.Prompt, int) {
+	return w.view.OpenQuestion(agentID)
 }
 
 // LoopsForAgent returns the review loops of an agent.
@@ -475,12 +482,23 @@ func (w *Workspace) ResolveQuestion(agentID, blockID string, answers, questions 
 }
 
 // ResolveQuestionReceipt sends question answers, with each answer's
-// attachments by answer key, and reports the core's decision.
+// attachments by answer key, and reports the core's decision. The answer to an
+// open question is a message, and a turn that ends just now takes none, so it
+// goes again a moment later.
 func (w *Workspace) ResolveQuestionReceipt(ctx context.Context, agentID, blockID string, answers, questions map[string]string, references map[string][]string, cancelled bool) (coreprotocol.QuestionControlResult, error) {
-	var out coreprotocol.DecisionResult
-	err := w.call(ctx, coreprotocol.Decide, &coreprotocol.DecisionRequest{AgentID: agentID, BlockID: blockID, Answers: answers, Questions: questions, References: references, Cancelled: cancelled}, &out)
-	return coreprotocol.QuestionControlResult{Accepted: out.Accepted, BlockID: blockID}, err
+	deadline := time.Now().Add(inputBusyWait)
+	for {
+		var out coreprotocol.DecisionResult
+		err := w.call(ctx, coreprotocol.Decide, &coreprotocol.DecisionRequest{AgentID: agentID, BlockID: blockID, Answers: answers, Questions: questions, References: references, Cancelled: cancelled}, &out)
+		fault, ok := errors.AsType[*coreprotocol.Fault](err)
+		if !ok || fault.Code != coreprotocol.InputBusy || time.Now().After(deadline) || retry.Wait(ctx, 50*time.Millisecond) != nil {
+			return coreprotocol.QuestionControlResult{Accepted: out.Accepted, BlockID: blockID}, err
+		}
+	}
 }
+
+// inputBusyWait is how long a message waits for the turn before it to end.
+const inputBusyWait = 10 * time.Second
 
 func (w *Workspace) ResolveQuestionControl(ctx context.Context, request coreprotocol.QuestionControlRequest) (coreprotocol.QuestionControlResult, error) {
 	var out coreprotocol.QuestionControlResult

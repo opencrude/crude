@@ -40,7 +40,7 @@ func TestPermissionDenyImmediatelyClearsApprovalWithoutWaitingForBackend(t *test
 				switch route {
 				case "dock-click":
 					var cmd tea.Cmd
-					for y := range app.height {
+					for y := 1; y < app.height; y++ { // the header has the path of this test
 						line := shellBufferRow(app, y)
 						if before, _, ok := strings.Cut(line, "Deny"); ok {
 							_, cmd = app.dispatchMouseClick(tea.MouseClickMsg{

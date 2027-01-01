@@ -795,6 +795,9 @@ func TestVoiceAnswersTheQuestionOfTheAgent(t *testing.T) {
 		if calls.Add(1) == 1 {
 			return simulatedCalls(providersim.ToolCall{ID: "ask", Name: "question", Arguments: `{"questions":[{"question":"Which name?","header":"Name","options":["Quiet hours","Do not disturb"]}]}`})
 		}
+		if !strings.Contains(all.String(), "> Which name?") {
+			return simulatedAnswer("I go on with the rest.")
+		}
 		result.Store(all.String())
 		return simulatedAnswer("I use that name.")
 	})

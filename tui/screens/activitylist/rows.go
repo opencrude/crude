@@ -271,9 +271,6 @@ func (l *sidebarList) paintRow(buf *surface.CellBuffer, x, y, w int, row ui.Virt
 		// A phone row draws its icon large, centred beside both lines of
 		// a two-line row.
 		ui.PaintIcon(buf, x+parts.iconX, y, item.Icon, iconFG, bg, l.phone, item.Subtitle != "")
-		if end := parts.iconX + rendering.VisibleWidth(item.Icon); item.IconMark != "" && end < parts.labelX {
-			buf.WriteString(x+end, y, item.IconMark, iconFG.Blend(tokens.Color(ui.ColorBg), .2), bg, 0)
-		}
 	}
 	if parts.labelW <= 0 {
 		return

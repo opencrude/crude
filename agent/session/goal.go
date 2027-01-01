@@ -571,9 +571,11 @@ func (s *Session) goalTurnEnd(turn *goalTurn, stopped, failed bool, failure stri
 }
 
 // goalContinuation is the next automatic turn's input, if the goal should
-// continue now. The caller owns idleness; queued human input goes first.
+// continue now. The caller owns idleness; queued human input goes first. An
+// agent that ended its turn with an open question waits for the answer, and the
+// turn of the answer goes on with the goal.
 func (s *Session) goalContinuation() (provider.UserInput, bool) {
-	if s.PlanMode() {
+	if s.PlanMode() || len(s.OpenQuestions()) > 0 {
 		return provider.UserInput{}, false
 	}
 	s.queueMu.Lock()

@@ -315,7 +315,7 @@ For the failed-server action, run the viewmodel test binary with
 `CRUDE_VISUAL_PROBLEMS_RESTART=1` and
 `-test.run=TestProblemsRestartVisualAcceptance`. Press F2, click **Restart
 failed servers**, then use `quit:F9`. Check that the warning remains visible
-and the footer says **Restart blocked. See Workspace.** The fixture writes
+and the footer says **Restart failed. See Notices.** The fixture writes
 `PASS problems restart` to `CRUDE_CAPTURE_EVIDENCE` after the program exits.
 Capture at 160×40 and 80×24; the narrow action wraps below the filter.
 

@@ -584,36 +584,9 @@ func renderErrorMessage(msg conversation.ChatMessage, ctx renderContext) message
 	return out
 }
 
-func renderNoticeMessage(msg conversation.ChatMessage, ctx renderContext, title string, role ui.SemanticColor) messageLines {
-	if ctx.innerW <= 0 {
-		return messageLines{}
-	}
-	header := PaintLine{Spans: []RowSpan{{Text: rendering.TruncateVisual(title, ctx.innerW, ""), Role: role, Attr: cell.AttrBold}}}
-	header = padHeaderWithTime(header, rendering.FormatTimeLabel(msg.Time), ctx.innerW)
-	ml := messageLines{lines: []string{header.PlainText()}, native: []PaintLine{header}}
-	width := ctx.innerW
-	if ctx.contentWidth > 0 {
-		width = min(width, ctx.contentWidth)
-	}
-	for paragraph := range strings.SplitSeq(msg.Content, "\n") {
-		for _, line := range rendering.WordWrap(paragraph, width) {
-			body := buildPlainBodyLine(line)
-			ml.lines = append(ml.lines, body.PlainText())
-			ml.native = append(ml.native, body)
-		}
-	}
-	return ml
-}
-
 func renderLifecycleMessage(msg conversation.ChatMessage, ctx renderContext) messageLines {
 	if msg.Recovery != nil {
 		return renderRecoveryMessage(msg, ctx)
-	}
-	switch msg.LifecyclePhase {
-	case "yolo_enabled":
-		return renderNoticeMessage(msg, ctx, "YOLO enabled", ui.ColorWarning)
-	case "yolo_disabled":
-		return renderNoticeMessage(msg, ctx, "YOLO disabled", ui.ColorSuccess)
 	}
 	if msg.LifecyclePhase == "history_restored" {
 		return renderHistoryRestoreMessage(msg, ctx)

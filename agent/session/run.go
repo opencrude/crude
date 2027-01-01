@@ -950,6 +950,9 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	s.goalHandoverSource = handoverSource
 	s.goalMu.Unlock()
 	ag := s.newAgent(turnProvider, effectiveCfg.IsMultiAgentEnabled(), activeCfg.ModelModalities)
+	if turnProvider.StandardID() != provider.DrivenProtocolID {
+		ag.OpenQuestion = s.openQuestion // an app that drives the agent takes the answer from its call
+	}
 	ag.Persistent = effectiveCfg.rootPersistent(activeCfg)
 	ag.WorkDir = executionRoot
 	ag.ToolFn = s.buildToolFnAtRoot(turnProvider, activeCfg.ModelModalities, executionRoot)

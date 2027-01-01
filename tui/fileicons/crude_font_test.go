@@ -38,7 +38,7 @@ func TestShippedCrudeRTLCarriesEverySymbol(t *testing.T) {
 			return index, int(advance)
 		}
 		_, cell := cellAdvance(0x0628) // Arabic beh: the font's cell
-		for _, symbols := range [][2]rune{{crudeLogo, crudeLogoLast}, {crudeBar, crudeBarLast}} {
+		for _, symbols := range [][2]rune{{crudeLogo, crudeLogoLast}, {crudeAway, crudeAwayLast}, {crudeBar, crudeBarLast}} {
 			for r := symbols[0]; r <= symbols[1]; r++ {
 				if index, advance := cellAdvance(r); index == 0 || advance != cell {
 					t.Fatalf("%s: U+%X has glyph %d, advance %d; want one cell (%d)", style, r, index, advance, cell)

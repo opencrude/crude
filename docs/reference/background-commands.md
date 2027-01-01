@@ -10,8 +10,8 @@ files and does not launch agent commands.
 
 - In the full chat view, the session's **Background jobs** table appears
   automatically between the conversation and the composer. The
-  [compact view](chat-activity.md#compact-view) shows one control with the
-  count instead, which opens the same table. It shares the deck with settings, questions
+  [compact view](chat-activity.md#compact-view) shows an icon with the
+  count beside **Stop** instead, which opens and closes the same table. It shares the deck with settings, questions
   and approvals. An update does not take focus or change the selected panel.
 - The footer groups unread notices, running jobs and live MCP connections
   with **Workspace**. Select the job count or use **Background Jobs** in the

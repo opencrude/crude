@@ -38,7 +38,7 @@ func TestLogosAreInTheFont(t *testing.T) {
 		}
 		var buf sfnt.Buffer
 		for _, name := range names {
-			for _, r := range AgentLogo(name) {
+			for _, r := range AgentLogo(name) + AwayLogo(AgentLogo(name)) {
 				if index, err := font.GlyphIndex(&buf, r); err != nil || index == 0 {
 					t.Errorf("%s has no %s at %U: %v", style, name, r, err)
 				}
@@ -58,5 +58,10 @@ func TestLogoOfAProvider(t *testing.T) {
 	}
 	if got := AgentLogo("custom"); got != "" {
 		t.Errorf("an unknown provider has the logo %q", got)
+	}
+	for _, icon := range []string{"", "x", "\U000f06a9", AwayLogo(AgentLogo("claude"))} {
+		if got := AwayLogo(icon); got != "" {
+			t.Errorf("%q is not a logo and has the variant %q", icon, got)
+		}
 	}
 }

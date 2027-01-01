@@ -158,6 +158,22 @@ func TestGitRequestsUseTheLimitsOfGit(t *testing.T) {
 	}
 }
 
+// Opening one large chat took 1.1 s, and the Performance button blinked red for
+// a minute. The same time again and again is a problem.
+func TestOneSlowCallAloneIsNoAlarm(t *testing.T) {
+	for _, test := range []struct {
+		count  uint64
+		micros int64
+		want   Severity
+	}{{1, 1_100_000, SeverityWarn}, {1, 4_000_000, SeverityCrit}, {3, 1_100_000, SeverityCrit}} {
+		core := metrics.Snapshot{Taken: time.Now(), Tables: []metrics.TableSeries{{Meta: metrics.Meta{Name: "core.requests", Warn: 100_000, Crit: 1_000_000},
+			Rows: []metrics.TableRow{{Key: "session.open", Count: test.count, Sum: int64(test.count) * test.micros, Max: test.micros}}}}}
+		if f := tableFinding(Data{Core: &core}, ProcessCore, "core.requests", SectionCore, "Slow core work"); f.Severity != test.want {
+			t.Errorf("%d calls of %d µs are %v, want %v", test.count, test.micros, f.Severity, test.want)
+		}
+	}
+}
+
 func TestBusyUsesMetricsProjectionAndNotProcessCPU(t *testing.T) {
 	s := metrics.Snapshot{Taken: time.Now(), Seconds: 2, Step: 1, UIBusyPeak: 80, Latencies: []metrics.LatencySeries{
 		{Meta: metrics.Meta{Name: "ui.update"}, Total: 2, Window: metrics.Summary{Count: 2, Sum: 800_000}, Recent: metrics.Summary{Count: 2, Sum: 800_000}, Points: []metrics.LatencyPoint{{Sum: 800_000}, {}}},

@@ -2,6 +2,7 @@ package shellchat
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 
 	"crude/tui/cell"
@@ -9,7 +10,6 @@ import (
 	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/ui"
-	"crude/types/statuscenter"
 )
 
 // activityAction uses the native button's input, focus and semantic
@@ -145,63 +145,60 @@ func (s *Screen) layoutStop(ctx ui.LayoutContext, width int) int {
 // JobsAction opens or closes the table of the background jobs of a chat.
 const JobsAction = "chat.jobs"
 
-// JobsSummary is the background work of a chat in the compact view, where one
-// control stands for the table.
-type JobsSummary struct {
-	Target          string // the agent; empty without jobs
-	Running, Failed int
-	Open            bool // the table is open below
+// QuestionsAction puts the open question of a chat aside, or shows it again.
+const QuestionsAction = "chat.questions"
+
+// Aside is something that the compact view does not show by itself, such as the
+// background jobs: an icon and a number beside Stop. A click opens it, and a
+// second click closes it.
+type Aside struct {
+	Action, Target string
+	Icon           ui.ActionIcon
+	Count          int
+	Word           string // says what the number counts where there are no icons
+	Tip            string // what it is and how many
+	Open, Failed   bool
+	Asks           bool // it waits for the person
 }
 
-// SetJobs binds the jobs control to the agent whose jobs it opens.
-func (s *Screen) SetJobs(jobs JobsSummary) { s.jobs = jobs }
+// SetAsides binds the asides of the chat, from left to right.
+func (s *Screen) SetAsides(asides []Aside) { s.asides = append(s.asides[:0], asides...) }
 
-// label says the most important state first.
-func (j JobsSummary) label() (string, ui.SemanticColor) {
-	count := func(n int, state string) string {
-		if n == 1 {
-			return "1 job " + state
+// layoutAsides places the asides before Stop. They keep that place when the
+// agent rests, so a hand finds them again.
+func (s *Screen) layoutAsides(ctx ui.LayoutContext, width int) int {
+	nerd, right := s.tokens.NerdFont(), width
+	for _, aside := range slices.Backward(s.asides) {
+		count := strconv.Itoa(aside.Count)
+		label := count + " " + aside.Word
+		if nerd {
+			label = aside.Icon.Prefix(true, count)
 		}
-		return fmt.Sprintf("%d jobs %s", n, state)
+		w := rendering.VisibleWidth(label) + 2
+		if w+12 > width { // what the agent does now comes first
+			continue
+		}
+		style := ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorActivityText, PadLeft: 1, Tooltip: "Show " + aside.Tip}
+		switch {
+		case aside.Failed:
+			style.Ink = ui.ColorError
+		case aside.Asks:
+			style.Ink = ui.ColorWarning
+		}
+		if aside.Open {
+			style.Tooltip = "Hide " + aside.Tip
+			style.Open = true
+			if !aside.Failed && !aside.Asks {
+				style.Ink = ui.ColorAccent
+			}
+		}
+		s.runActions.Place(ctx, ui.Rect{X: s.layout.padLR + width - w, Y: s.height - 1, W: w, H: 1}, label, aside.Action, aside.Target, style)
+		width -= w
 	}
-	switch {
-	case j.Failed > 0:
-		return count(j.Failed, "failed"), ui.ColorError
-	case j.Running > 0:
-		return count(j.Running, "running"), ui.ColorActivityText
+	if width < right {
+		width-- // the words before them keep their distance
 	}
-	return "Jobs finished", ui.ColorActivityText
-}
-
-// layoutJobs places the control at the start of the row while only jobs run,
-// and before the other controls while the agent works.
-func (s *Screen) layoutJobs(ctx ui.LayoutContext, width int) int {
-	if s.jobs.Target == "" || width < 3 {
-		return width
-	}
-	words, ink := s.jobs.label()
-	nerd := s.tokens.NerdFont()
-	mark := " " + ui.AccordionChevron(s.tokens, s.jobs.Open)
-	label := ui.JobsIcon.Prefix(nerd, words) + mark
-	idle := !s.activity.Active && s.activity.Status.Phase == statuscenter.AgentBackground
-	if room := width - 12; !idle && rendering.VisibleWidth(label) > room {
-		label = ui.JobsIcon.Prefix(nerd, strconv.Itoa(max(s.jobs.Failed, s.jobs.Running))) + mark
-	}
-	w := rendering.VisibleWidth(label)
-	if w > width {
-		return width
-	}
-	x := width - w
-	if idle {
-		x = 0
-	}
-	tip := "Show the background jobs"
-	if s.jobs.Open {
-		tip = "Hide the background jobs"
-	}
-	style := ui.SpanStyle{Surface: ui.ColorBg, Ink: ink, Tooltip: tip, Halo: true}
-	s.runActions.Place(ctx, ui.Rect{X: s.layout.padLR + x, Y: s.height - 1, W: w, H: 1}, label, JobsAction, s.jobs.Target, style)
-	return max(0, width-w-2)
+	return width
 }
 
 // SetShellAccess binds the status action to the grant the user can see.

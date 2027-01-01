@@ -367,6 +367,7 @@ func TestVoiceOneClickReadAloud(t *testing.T) {
 			}, func(ws *workspace.Workspace) {
 				app := ws.AppDefaults()
 				app.Voice = v
+				app.UI.ChatView = "" // compact, as people have it
 				app.Accounts = map[string]provider.Account{account.ID: account}
 				ws.SetAppDefaults(app)
 			})
@@ -402,8 +403,8 @@ func TestVoiceOneClickReadAloud(t *testing.T) {
 				if manual {
 					copies, reads = ui.CopyIcon.Nerd, "\uf028"
 				}
-				if before, _, found := strings.Cut(row, reads); found && strings.Contains(row, copies) {
-					x, y = rendering.VisibleWidth(before), line
+				if at := strings.LastIndex(row, reads); at >= 0 && strings.Contains(row, copies) {
+					x, y = rendering.VisibleWidth(row[:at]), line
 					break
 				}
 			}

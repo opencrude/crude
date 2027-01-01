@@ -204,7 +204,7 @@ func (m *App) appendLiveAgent(items []ui.ListItem, n *agentstate.Node, depth int
 	}
 	if session := m.ws.SessionForAgent(n.ID); depth == 0 && session != nil {
 		if meta, ok := m.savedSession(session.SessionID); ok && meta.ImportedFrom != "" {
-			item.IconMark = m.elsewhereMark()
+			item.Icon = m.rootHost.Tokens().AwayIcon(item.Icon)
 		}
 	}
 	m.markState(&item, state, m.agents.unread[n.ID], m.chatKindIcon(n.ID))
@@ -406,7 +406,7 @@ func (m *App) savedChatItem(meta sessiondb.SessionMeta, now time.Time) ui.ListIt
 	}
 	if imported != "" {
 		imported = "From " + imported
-		item.IconMark = m.elsewhereMark()
+		item.Icon = m.rootHost.Tokens().AwayIcon(item.Icon)
 	}
 	if name == title {
 		name = ""

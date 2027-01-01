@@ -122,7 +122,7 @@ func (h *homePage) syncChats() {
 	h.chatsTitle.text = "Continue"
 	items := make([]ui.ListItem, 0, 5)
 	for _, chat := range s.chats {
-		item := ui.ListItem{ID: chat.ID, Label: chat.Label, Detail: chat.LabelSuffix, Prose: true, Icon: chat.Icon, IconMark: chat.IconMark, IconTone: chat.IconTone,
+		item := ui.ListItem{ID: chat.ID, Label: chat.Label, Detail: chat.LabelSuffix, Prose: true, Icon: chat.Icon, IconTone: chat.IconTone,
 			Trailing: ui.RowBadges{1: chat.Detail}, Payload: chat}
 		items = append(items, item)
 	}

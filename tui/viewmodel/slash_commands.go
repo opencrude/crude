@@ -125,7 +125,7 @@ func (m *App) executeSlashCommandWithRefs(cmd string, referenceIDs []string) tea
 			break
 		}
 		if m.ws.YoloForAgent(agentID) {
-			m.setAgentYolo(agentID, false)
+			return m.setAgentYolo(agentID, false)
 		} else {
 			m.openSessionYoloPanel()
 			m.ws.Logger().Info("SAFETY", "yolo_prompt", "source", "slash")

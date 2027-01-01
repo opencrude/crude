@@ -50,6 +50,7 @@ const (
 	HintReviewBlocked     = "Do not retry variants to get around this block. Use a safer approach. If this exact action is necessary, ask the user for it and say why."
 	HintUncertain         = "Inspect authoritative state before another effect. Do not replay an operation that may have committed."
 	HintQuestionRequired  = "A missing answer is not approval. Continue only if it is not required; otherwise explain what information is still needed."
+	HintQuestionOpen      = "The user sees the question and you do not wait for the answer. Go on with work that does not depend on it. The answer arrives as a message from the user, also after your turn ended. When nothing else is left to do, end your turn. Do not ask again, do not wait or poll, and do not act as if you had the answer. A question that the user closes without an answer is not approval."
 	HintPlanMode          = "Explore read-only and put the proposed action in the plan. Only the user can end Plan mode."
 	HintForwardedQuestion = "Continue with available information unless the missing answer is required."
 	HintWaitNoSnapshot    = "No fresh snapshot was available; retry only if another observation is still required."

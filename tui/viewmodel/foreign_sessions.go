@@ -193,12 +193,12 @@ func (a earlierAgent) used() time.Time {
 }
 
 // foreignSessionItem is the row of a session that another agent keeps. The logo
-// says whose it is.
+// says whose it is, and its arrow that it is not a chat of Crude.
 func (m *App) foreignSessionItem(entry sessionimport.Entry, now time.Time) ui.ListItem {
 	source := historySourceName(entry.Source)
 	title := firstNonempty(taskTitle(entry.Title), "Untitled chat")
 	item := ui.ListItem{
-		ID: sidebarItemForeignPrefix + entry.Source + "\x00" + entry.Locator, Label: title, Prose: true, Icon: m.sourceLogo(entry.Source), IconMark: m.elsewhereMark(),
+		ID: sidebarItemForeignPrefix + entry.Source + "\x00" + entry.Locator, Label: title, Prose: true, Icon: m.rootHost.Tokens().AwayIcon(m.sourceLogo(entry.Source)),
 		SearchText: source + " " + entry.ID, Payload: entry,
 	}
 	folder := ""
@@ -208,10 +208,6 @@ func (m *App) foreignSessionItem(entry sessionimport.Entry, now time.Time) ui.Li
 	item.Tooltip = chatTooltip(title, "From "+source, usedAgo(entry.Updated, now), folder)
 	return item
 }
-
-// elsewhereMark is the small arrow at the logo of a chat that began in another
-// program.
-func (m *App) elsewhereMark() string { return ui.ElsewhereMark.ForFont(m.rootHost.Tokens().NerdFont()) }
 
 // foreignRows is a chat of another program with the subagents that it started.
 func (m *App) foreignRows(chat earlierAgent, now time.Time, searching bool) []ui.ListItem {

@@ -184,15 +184,19 @@ func TestTerminalPasteOnlyComposerCanReadClipboardImage(t *testing.T) {
 			state.mu.Lock()
 			requests := state.nextClipboard
 			state.mu.Unlock()
-			if requests != 0 {
+			want := uint64(0)
+			if owner == "tree" {
+				want = 1 // it takes files that another program copied
+			}
+			if uint64(requests) != want {
 				t.Fatalf("%s paste started %d clipboard requests", owner, requests)
 			}
-			want := "unchanged draft"
+			draft := "unchanged draft"
 			if owner == "text paste" {
-				want += "terminal text"
+				draft += "terminal text"
 			}
-			if got := app.composer.input.Value(); got != want {
-				t.Fatalf("draft=%q want %q", got, want)
+			if got := app.composer.input.Value(); got != draft {
+				t.Fatalf("draft=%q want %q", got, draft)
 			}
 		})
 	}

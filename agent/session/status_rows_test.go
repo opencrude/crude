@@ -80,7 +80,8 @@ func TestStatusRowsAreRecordedOnceAndSurviveReopen(t *testing.T) {
 	if _, err := s.PauseGoal("Paused for review."); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"yolo_enabled", "plan_mode_on", "goal", "goal"}
+	// The header shows the access. The chat has no row for it.
+	want := []string{"plan_mode_on", "goal", "goal"}
 	phases := func(rows []sessiondb.StatusRow) []string {
 		out := make([]string, len(rows))
 		for i, row := range rows {
@@ -89,7 +90,7 @@ func TestStatusRowsAreRecordedOnceAndSurviveReopen(t *testing.T) {
 		return out
 	}
 	rows := s.StatusRows()
-	if got := phases(rows); strings.Join(got, ",") != strings.Join(want, ",") || rows[2].Content != "Goal set: Ship it" || rows[3].Content != "Goal paused. Paused for review." {
+	if got := phases(rows); strings.Join(got, ",") != strings.Join(want, ",") || rows[1].Content != "Goal set: Ship it" || rows[2].Content != "Goal paused. Paused for review." {
 		t.Fatalf("rows = %+v", rows)
 	}
 	live := 0

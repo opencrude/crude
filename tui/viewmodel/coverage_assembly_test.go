@@ -206,7 +206,7 @@ func TestProblemsRestartReportsCoreRefusal(t *testing.T) {
 	for _, segment := range app.footerHelpSegments() {
 		footer = append(footer, segment.Text)
 	}
-	if !strings.Contains(strings.Join(footer, " "), "Restart blocked. See Workspace.") {
+	if !strings.Contains(strings.Join(footer, " "), "Restart failed. See Notices.") {
 		t.Fatalf("the refusal is not visible at the action: %q", footer)
 	}
 }

@@ -163,16 +163,13 @@ func TestConnectedQuestionControlReceiptAndFailedAckRetainsDraft(t *testing.T) {
 	evidence := make(chan string, 2)
 	server := providersim.New(t)
 	server.Respond(func(request providersim.Request) providersim.Turn {
-		answered := false
-		for _, m := range request.Messages {
-			if m.Role == "tool" {
-				answered = true
-				evidence <- string(simulatedToolResult(m).Raw)
-			}
-		}
-		if !answered {
+		switch request.Index {
+		case 1:
 			return simulatedCalls(providersim.ToolCall{ID: "fixture-question", Name: "question", Arguments: `{"questions":[{"header":"Choice","question":"Choose fixture","options":["Yes","No"]}]}`})
+		case 2:
+			return simulatedAnswer("I wait for your choice.")
 		}
+		evidence <- string(request.Raw)
 		return simulatedAnswer("QUESTION RECEIPT ACCEPTED")
 	})
 	runtime := remoteJourneyRuntime(t, server.BaseURL(providersim.Chat))
@@ -200,7 +197,7 @@ func TestConnectedQuestionControlReceiptAndFailedAckRetainsDraft(t *testing.T) {
 	// Typed RPC without its admitted shell receipt must not consume the prompt.
 	state := one.app.agents.prompts[0]
 	one.app.applyQuestionReply(questionReplyMsg{target: state.question, workspace: one.app.ws, generation: one.app.workspaces.switchGen.Load(), agentID: id, blockID: state.request.blockID, receipt: coreprotocol.QuestionControlResult{Accepted: false, BlockID: state.request.blockID}})
-	if one.app.agents.promptForScreen(state.question) == nil || !one.app.sessionDeckBlocking() {
+	if one.app.agents.promptForScreen(state.question) == nil || one.app.sessionDeckBlocking() {
 		t.Fatal("failed acknowledgment consumed question prompt")
 	}
 	if got := notices(one.app); !strings.Contains(got, "Crude did not accept your answer.") ||
@@ -243,6 +240,6 @@ func TestConnectedQuestionControlReceiptAndFailedAckRetainsDraft(t *testing.T) {
 			t.Fatalf("control answer fabricated human attribution: %s", text)
 		}
 	default:
-		t.Fatal("provider did not receive tool evidence")
+		t.Fatal("the agent did not receive the answer")
 	}
 }

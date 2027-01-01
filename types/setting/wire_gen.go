@@ -3882,8 +3882,8 @@ func (z Onboarding) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Safety) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 8
-	o = append(o, 0x98)
+	// array header, size 10
+	o = append(o, 0x9a)
 	o = msgp.AppendString(o, z.ConfirmAt)
 	o = msgp.AppendString(o, z.UnknownCommandRisk)
 	o = msgp.AppendString(o, z.ScriptExecutionRisk)
@@ -3906,6 +3906,8 @@ func (z *Safety) MarshalMsg(b []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "AutoPermission")
 		return
 	}
+	o = msgp.AppendString(o, z.FullAccessIn)
+	o = msgp.AppendBool(o, z.FullAccess)
 	return
 }
 
@@ -3921,8 +3923,8 @@ func (z *Safety) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 8 {
-		err = msgp.ArrayError{Wanted: 8, Got: zb0001}
+	if zb0001 != 10 {
+		err = msgp.ArrayError{Wanted: 10, Got: zb0001}
 		return
 	}
 	z.ConfirmAt, bts, err = msgp.ReadStringBytes(bts)
@@ -4006,6 +4008,16 @@ func (z *Safety) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "AutoPermission")
 		return
 	}
+	z.FullAccessIn, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "FullAccessIn")
+		return
+	}
+	z.FullAccess, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "FullAccess")
+		return
+	}
 	o = bts
 	return
 }
@@ -4016,7 +4028,7 @@ func (z *Safety) Msgsize() (s int) {
 	for za0001 := range z.CommandRules {
 		s += 1 + msgp.StringPrefixSize + len(z.CommandRules[za0001].Pattern) + msgp.StringPrefixSize + len(z.CommandRules[za0001].Risk)
 	}
-	s += msgp.StringPrefixSize + len(z.NotifyDangerous) + msgp.StringPrefixSize + len(z.AgentCommits) + msgp.StringPrefixSize + len(z.AgentPushes) + z.AutoPermission.Msgsize()
+	s += msgp.StringPrefixSize + len(z.NotifyDangerous) + msgp.StringPrefixSize + len(z.AgentCommits) + msgp.StringPrefixSize + len(z.AgentPushes) + z.AutoPermission.Msgsize() + msgp.StringPrefixSize + len(z.FullAccessIn) + msgp.BoolSize
 	return
 }
 

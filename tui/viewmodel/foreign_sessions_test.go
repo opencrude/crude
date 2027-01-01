@@ -183,8 +183,8 @@ func TestSubagentsOfOtherProgramsStandBelowTheirChat(t *testing.T) {
 		var out []string
 		for _, row := range app.chatRows(&cache, false) {
 			if strings.HasPrefix(row.ID, sidebarItemForeignPrefix) {
-				if row.IconMark != ui.ElsewhereMark.Nerd {
-					t.Errorf("%q has no mark", row.Label)
+				if row.Icon != app.rootHost.Tokens().AwayIcon("") {
+					t.Errorf("%q has the icon %q of a chat of Crude", row.Label, row.Icon)
 				}
 				out = append(out, strings.Repeat(">", row.Depth)+row.Label)
 			}

@@ -210,7 +210,7 @@ var (
 	BroomIcon = ActionIcon{Text: "~", Nerd: "\U000f00e2"}
 	// MenuIcon opens the navigation; MoreIcon opens the other commands of
 	// what it stands beside.
-	MenuIcon = ActionIcon{Text: "☰", Nerd: "\uf0c9"}
+	MenuIcon = ActionIcon{Text: "≡", Nerd: "\uf0c9"}
 	MoreIcon = ActionIcon{Text: "⋮", Nerd: "\uf142"}
 	// AddIcon adds a resource to a collection.
 	AddIcon = ActionIcon{Text: "+", Nerd: "\uf067"}
@@ -227,9 +227,9 @@ var (
 	MinimizedIcon = ActionIcon{Text: "-", Nerd: "\uf2d1"}
 	// IncognitoIcon identifies a private session (nf-fa-mask).
 	IncognitoIcon = ActionIcon{Text: "Incognito ·", Nerd: "\uef07"}
-	// ElsewhereMark stands at the icon of a chat that another program keeps or
-	// kept. It is a character of every font, and one cell wide.
-	ElsewhereMark = ActionIcon{Nerd: "↗"}
+	// OutsideIcon marks a chat that began in another program, where no logo can
+	// say it (nf-fa-external_link).
+	OutsideIcon = ActionIcon{Nerd: "\uf08e"}
 	// DrivenIcon identifies an agent that an outside app drives over MCP
 	// (nf-fa-plug).
 	DrivenIcon = ActionIcon{Text: "MCP ·", Nerd: MCPIcon.Nerd}
@@ -263,6 +263,8 @@ var (
 	PasteIcon = ActionIcon{Nerd: "\U000f0192"}
 	// FindIcon is the glyph of the search fields (nf-fa-search).
 	FindIcon = ActionIcon{Nerd: "\uf002"}
+	// QuestionIcon is a question of an agent (nf-fa-question_circle).
+	QuestionIcon = ActionIcon{Text: "?", Nerd: "\uf059"}
 	// LightbulbIcon marks a suggestion, hint or code action (nf-md-lightbulb).
 	LightbulbIcon = ActionIcon{Nerd: "\U000f0335"}
 	// AskIcon asks Crude about something (nf-fa-comment).

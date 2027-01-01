@@ -312,8 +312,8 @@ func (z ErrorResult) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Prompt) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 15
-	o = append(o, 0x9f)
+	// array header, size 16
+	o = append(o, 0xdc, 0x0, 0x10)
 	o = msgp.AppendString(o, z.BlockID)
 	o = msgp.AppendString(o, z.Question)
 	o = msgp.AppendString(o, z.Operation)
@@ -335,6 +335,7 @@ func (z *Prompt) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.AutoReview)
 	o = msgp.AppendString(o, z.QuestionsJSON)
 	o = msgp.AppendBool(o, z.IsQuestion)
+	o = msgp.AppendBool(o, z.Open)
 	o = msgp.AppendBool(o, z.PersonDecides)
 	return
 }
@@ -351,8 +352,8 @@ func (z *Prompt) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 15 {
-		err = msgp.ArrayError{Wanted: 15, Got: zb0001}
+	if zb0001 != 16 {
+		err = msgp.ArrayError{Wanted: 16, Got: zb0001}
 		return
 	}
 	z.BlockID, bts, err = msgp.ReadStringBytes(bts)
@@ -447,6 +448,11 @@ func (z *Prompt) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "IsQuestion")
 		return
 	}
+	z.Open, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Open")
+		return
+	}
 	z.PersonDecides, bts, err = msgp.ReadBoolBytes(bts)
 	if err != nil {
 		err = msgp.WrapError(err, "PersonDecides")
@@ -458,19 +464,19 @@ func (z *Prompt) UnmarshalMsg(bts []byte) (o []byte, err error) {
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *Prompt) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.BlockID) + msgp.StringPrefixSize + len(z.Question) + msgp.StringPrefixSize + len(z.Operation) + msgp.StringPrefixSize + len(z.Tool) + msgp.StringPrefixSize + len(z.Target) + msgp.StringPrefixSize + len(z.Risk) + msgp.StringPrefixSize + len(z.Reason) + msgp.StringPrefixSize + len(z.Suggestion) + msgp.BoolSize + msgp.StringPrefixSize + len(z.Directory) + msgp.ArrayHeaderSize
+	s = 3 + msgp.StringPrefixSize + len(z.BlockID) + msgp.StringPrefixSize + len(z.Question) + msgp.StringPrefixSize + len(z.Operation) + msgp.StringPrefixSize + len(z.Tool) + msgp.StringPrefixSize + len(z.Target) + msgp.StringPrefixSize + len(z.Risk) + msgp.StringPrefixSize + len(z.Reason) + msgp.StringPrefixSize + len(z.Suggestion) + msgp.BoolSize + msgp.StringPrefixSize + len(z.Directory) + msgp.ArrayHeaderSize
 	for za0001 := range z.Choices {
 		s += msgp.StringPrefixSize + len(z.Choices[za0001])
 	}
-	s += msgp.StringPrefixSize + len(z.AutoReview) + msgp.StringPrefixSize + len(z.QuestionsJSON) + msgp.BoolSize + msgp.BoolSize
+	s += msgp.StringPrefixSize + len(z.AutoReview) + msgp.StringPrefixSize + len(z.QuestionsJSON) + msgp.BoolSize + msgp.BoolSize + msgp.BoolSize
 	return
 }
 
 // MarshalMsg implements msgp.Marshaler
 func (z *Snapshot) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 31
-	o = append(o, 0xdc, 0x0, 0x1f)
+	// array header, size 33
+	o = append(o, 0xdc, 0x0, 0x21)
 	o, err = z.ShellAccess.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "ShellAccess")
@@ -584,6 +590,16 @@ func (z *Snapshot) MarshalMsg(b []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Activity")
 		return
 	}
+	if z.Question == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o, err = z.Question.MarshalMsg(o)
+		if err != nil {
+			err = msgp.WrapError(err, "Question")
+			return
+		}
+	}
+	o = msgp.AppendInt(o, z.Questions)
 	return
 }
 
@@ -599,8 +615,8 @@ func (z *Snapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 31 {
-		err = msgp.ArrayError{Wanted: 31, Got: zb0001}
+	if zb0001 != 33 {
+		err = msgp.ArrayError{Wanted: 33, Got: zb0001}
 		return
 	}
 	bts, err = z.ShellAccess.UnmarshalMsg(bts)
@@ -835,6 +851,27 @@ func (z *Snapshot) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Activity")
 		return
 	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.Question = nil
+	} else {
+		if z.Question == nil {
+			z.Question = new(Prompt)
+		}
+		bts, err = z.Question.UnmarshalMsg(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Question")
+			return
+		}
+	}
+	z.Questions, bts, err = msgp.ReadIntBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Questions")
+		return
+	}
 	o = bts
 	return
 }
@@ -867,5 +904,11 @@ func (z *Snapshot) Msgsize() (s int) {
 		s += z.Prompt.Msgsize()
 	}
 	s += z.Usage.Msgsize() + z.Activity.Msgsize()
+	if z.Question == nil {
+		s += msgp.NilSize
+	} else {
+		s += z.Question.Msgsize()
+	}
+	s += msgp.IntSize
 	return
 }

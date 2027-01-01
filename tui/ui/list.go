@@ -26,7 +26,6 @@ type ListItem struct {
 	Tooltip     string // optional full resource label or detail for hover
 	Trailing    RowBadges
 	Icon        string
-	IconMark    string        // a small mark in the gap after the icon, for where the row comes from
 	FilePath    string        // typed file identity for the default row's file icon
 	IconTone    SemanticColor // optional icon color in touch rows and feature-owned row painters
 	Disabled    bool          // not activatable; skipped by keyboard nav

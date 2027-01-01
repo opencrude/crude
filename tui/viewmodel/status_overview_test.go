@@ -155,7 +155,7 @@ func TestAgentUsageFitsCompactHeaderAndTracksAgent(t *testing.T) {
 		if strings.Contains(header, "99.9%") || strings.Contains(header, "2.5M") {
 			t.Fatalf("totals still visible: %s", header)
 		}
-		if width == 136 && !strings.Contains(header, "$395.07 · ↑534.7k/1.00M 53%") {
+		if width == 136 && !strings.Contains(header, "$395.07 · 535k 53%") {
 			t.Fatalf("missing meter: %s", header)
 		}
 		arrow := ui.DropdownChevron(app.rootHost.Tokens())

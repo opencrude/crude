@@ -243,10 +243,10 @@ var AgentTools = []ToolDef{
 		Type: "function",
 		Function: ToolFuncDef{
 			Name: "question",
-			Description: "Ask the user 1-4 focused questions only when an answer is genuinely required to continue. " +
+			Description: "Ask the user 1-4 focused questions when the work needs a decision or a fact that only they have. " +
 				"Supply questions as a real JSON array, not a JSON-encoded string. Each item needs a short header and a clear question. " +
 				"Options are optional because the user can write a custom response. Batch related questions in one call. " +
-				"The result maps each question to the user's answer, or explicitly reports cancellation or validation failure. " +
+				"A main agent does not wait: the call returns at once, and the answer arrives later as a message from the user. A subagent gets the answers as the result. " +
 				"A question the user left unanswered reads as \"(no answer)\": the human may skip any question, so treat a skip as a decision, not an error.",
 			Parameters: json.RawMessage(`{
 				"type":"object",

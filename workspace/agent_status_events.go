@@ -332,6 +332,7 @@ func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 			center.FinishOperations(evt.AgentID, statuscenter.OperationCancelled, "")
 		default:
 			snapshot.Phase, snapshot.Detail = w.finishedTurnStatus(snapshot.Ref)
+			snapshot.NeedsAction = snapshot.Phase == statuscenter.AgentQuestion
 			center.FinishOperations(evt.AgentID, statuscenter.OperationSucceeded, "")
 			center.ResolveAgentFailures(evt.AgentID)
 		}
@@ -353,8 +354,12 @@ func (w *Workspace) ApplyAgentStatusEvent(evt agentstate.Event) {
 }
 
 // A successful turn releases the composer even when a command can wake the
-// agent. Only the last command's settlement restores the completion mark.
+// agent. Only the last command's settlement restores the completion mark. An
+// open question comes first: the work goes on with the answer.
 func (w *Workspace) finishedTurnStatus(owner statuscenter.ResourceRef) (statuscenter.AgentPhase, string) {
+	if _, open := w.OpenQuestion(owner.ID); open > 0 {
+		return statuscenter.AgentQuestion, "Needs answer"
+	}
 	switch n := w.Status.RunningCommands(owner); n {
 	case 0:
 		return statuscenter.AgentCompleted, "Completed"

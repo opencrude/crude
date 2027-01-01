@@ -273,6 +273,10 @@ func (l *local) GoalAction(agentID, action, objective string) (conversation.Goal
 	return l.ws.GoalAction(agentID, action, objective)
 }
 
+func (l *local) OpenQuestion(agentID string) (*agentstate.Prompt, int) {
+	return l.ws.OpenQuestion(agentID)
+}
+
 func (l *local) LoopsForAgent(agentID string) []conversation.Loop {
 	return l.ws.LoopsForAgent(agentID)
 }

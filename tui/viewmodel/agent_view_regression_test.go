@@ -282,7 +282,8 @@ func TestAgentView_ResumeContextOnlyMessagesDoNotCreateBlankTail(t *testing.T) {
 				for frame := range 2 {
 					app.paintShellFrame()
 					bottom := rowText(app, app.chat.rect.Y+app.chat.screen.ScrollModel().Viewport()-1)
-					if !strings.Contains(bottom, "END-OF-CHAT") {
+					// The row with the time and the actions can come below the text.
+					if !strings.Contains(bottom, "END-OF-CHAT") && !strings.Contains(bottom, "Copy") {
 						t.Fatalf("width=%d frame=%d: resumed chat left a blank tail; bottom=%q", width, frame, bottom)
 					}
 				}

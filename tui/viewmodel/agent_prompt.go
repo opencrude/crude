@@ -43,6 +43,7 @@ type agentPromptRequest struct {
 	autoReview        string
 	questionsJSON     string
 	needsPerson       bool // no permission mode answers for the person
+	open              bool // a question that the agent does not wait for
 }
 
 type agentPromptState struct {
@@ -52,6 +53,7 @@ type agentPromptState struct {
 	question        *question.Screen
 	confirmation    *confirmation.Screen
 	inline          bool
+	hidden          bool // the person put an open question aside
 	projection      *sessionProjection
 }
 
@@ -187,7 +189,7 @@ func (m *App) openNextAgentPrompt() {
 				m.agents.prompt = nil
 			}
 		}
-		if !state.inline && m.agentPromptDockable(state) && (m.agents.prompt == state || canDock) {
+		if !state.inline && !state.hidden && m.agentPromptDockable(state) && (m.agents.prompt == state || canDock) {
 			if m.agents.prompt == state {
 				m.overlayHost.Close(ui.OverlayAgentPrompt)
 				m.agents.prompt = nil
@@ -197,7 +199,7 @@ func (m *App) openNextAgentPrompt() {
 	}
 	if canPresent && m.agents.prompt == nil && !m.inspectedPromptVisible() && m.overlayHost != nil {
 		for _, state := range m.agents.prompts {
-			if state.inline {
+			if state.inline || state.hidden {
 				continue
 			}
 			m.agents.prompt = state
@@ -260,7 +262,7 @@ func (m *App) tickAgentPrompts(now time.Time) {
 	}
 	canPresent := m.canPresentAgentPrompt(now)
 	for _, state := range m.agents.prompts {
-		if !state.inline && (canPresent || m.agentPromptDockable(state)) {
+		if !state.inline && !state.hidden && (canPresent || m.agentPromptDockable(state)) {
 			m.openNextAgentPrompt()
 			return
 		}
@@ -309,6 +311,10 @@ func (m *App) openInlineAgentPrompt(state *agentPromptState, takeFocus bool) {
 	} else {
 		focus = state.confirmation.InitialFocus()
 	}
+	policy := ui.PanelBlocking
+	if state.request.open {
+		policy = ui.PanelInteractive
+	}
 	state.setFloating(false)
 	name := state.request.agentID
 	if node := m.ws.AgentMgr().Node(name); node != nil && node.Label != "" {
@@ -316,7 +322,7 @@ func (m *App) openInlineAgentPrompt(state *agentPromptState, takeFocus bool) {
 	}
 	m.openProjectionPanel(projection, ui.PanelEntry{
 		ID: state.panelID(), Title: name + ": " + label, OwnerID: state.request.agentID, TabStatus: agentTabStatus(phase),
-		Content: content, Closable: true, Policy: ui.PanelBlocking,
+		Content: content, Closable: true, Policy: policy,
 		CloseAction: "agent-prompt.close", PreferredHeight: 12,
 		FocusID: focus,
 	}, takeFocus)
@@ -367,6 +373,9 @@ func (m *App) familyHasAgentPrompt(session *workspace.Session, agentID string) b
 		return false
 	}
 	for _, state := range m.agents.prompts {
+		if state.request.open {
+			continue // the agent goes on, and so does the person
+		}
 		if state.request.agentID == agentID || session != nil && m.ws.SessionForAgent(state.request.agentID) == session {
 			return true
 		}
@@ -577,6 +586,46 @@ func (m *App) resolveAgentQuestion(target *question.Screen, result question.Resu
 	m.openNextAgentPrompt()
 }
 
+// toggleQuestion puts the open question of an agent aside, or shows it again. What
+// the person wrote in it stays.
+func (m *App) toggleQuestion(agentID string) {
+	state := m.openQuestionPrompt(agentID)
+	if state == nil {
+		return
+	}
+	state.hidden = state.inline
+	if state.hidden {
+		state.inline = false
+		m.closeProjectionPanel(state.projection, state.panelID())
+	}
+	m.openNextAgentPrompt()
+	if state.inline {
+		m.focusPendingDeck()
+	}
+	m.forceFrame()
+}
+
+// questionEnter lets Enter on an empty draft go to the open question above it.
+func (m *App) questionEnter(msg tea.KeyPressMsg) bool {
+	if msg.Code != tea.KeyEnter || msg.Mod != 0 || m.composer.input.HasDraftText() || len(m.composer.input.ReferencedIDs()) != 0 {
+		return false
+	}
+	if state := m.openQuestionPrompt(m.activeAgentTabID()); state == nil || !state.inline {
+		return false
+	}
+	m.focusPendingDeck()
+	return true
+}
+
+func (m *App) openQuestionPrompt(agentID string) *agentPromptState {
+	for _, state := range m.agents.prompts {
+		if state.request.open && state.request.agentID == agentID {
+			return state
+		}
+	}
+	return nil
+}
+
 func (m *App) removeAgentPrompt(state *agentPromptState) {
 	if state == nil {
 		return
@@ -605,7 +654,8 @@ func (m *App) dismissAgentPromptFor(agentID string) {
 
 func (m *App) dismissAgentPromptBlock(agentID, blockID string) {
 	for _, state := range append([]*agentPromptState(nil), m.agents.prompts...) {
-		if state.request.agentID == agentID && (blockID == "" || state.request.blockID == blockID) {
+		// The end of a turn closes what it waits for. An open question stays.
+		if state.request.agentID == agentID && (blockID == "" && !state.request.open || state.request.blockID == blockID) {
 			m.removeAgentPrompt(state)
 		}
 	}

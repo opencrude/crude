@@ -252,6 +252,66 @@ func TestDurableReceiptsReconnectWithoutReplayingWrites(t *testing.T) {
 	}
 }
 
+// A store kept every save of every draft: one grew to 560,000 receipts and
+// 950 MB.
+func TestOldReceiptsGoWithLaterSaves(t *testing.T) {
+	s := openTestStore(t, filepath.Join(t.TempDir(), "clients.db"))
+	a := attach(t, s, "client")
+	if _, err := s.db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ?)
+INSERT INTO draft_receipts SELECT 'client', 'old-'||i, x'00', 'w', 's', 1, x'00' FROM n`, keptReceipts+2*prunedPerSave); err != nil {
+		t.Fatal(err)
+	}
+	var revision uint64
+	for i := range 4 {
+		record, err := s.Save(context.Background(), putFor(a, fmt.Sprintf("new-%d", i), revision, Draft{Text: "x"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		revision = record.Revision
+	}
+	var count int
+	if err := s.db.QueryRow("SELECT count(*) FROM draft_receipts").Scan(&count); err != nil || count != keptReceipts {
+		t.Fatalf("%d receipts stay, want %d: %v", count, keptReceipts, err)
+	}
+	if _, err := s.LookupReceipt(context.Background(), a.ClientID, a.Epoch, "new-0"); err != nil {
+		t.Fatalf("a new receipt is gone: %v", err)
+	}
+}
+
+func TestTidyGivesTheSpaceOfOldReceiptsBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "clients.db")
+	s := openTestStore(t, path)
+	if _, err := s.db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ?)
+INSERT INTO draft_receipts SELECT 'client', 'old-'||i, zeroblob(40000), 'w', 's', 1, x'00' FROM n`, keptReceipts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ?)
+INSERT INTO draft_receipts SELECT 'client', 'new-'||i, x'00', 'w', 's', 1, x'00' FROM n`, keptReceipts); err != nil {
+		t.Fatal(err)
+	}
+	size := func() int64 {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.Size()
+	}
+	before := size()
+	if err := s.Tidy(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var count, old int
+	if err := s.db.QueryRow("SELECT count(*), count(*) FILTER (WHERE request_id LIKE 'old-%') FROM draft_receipts").Scan(&count, &old); err != nil || count != keptReceipts || old != 0 {
+		t.Fatalf("%d receipts stay, %d of them old: %v", count, old, err)
+	}
+	if after := size(); before < 100<<20 || after > 8<<20 {
+		t.Fatalf("the file has %d bytes, before %d", after, before)
+	}
+	if err := s.Tidy(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestConcurrentWritersAcrossStoresOnlyOneWinsCAS(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "clients.db")
 	stores := []*Store{openTestStore(t, path), openTestStore(t, path)}

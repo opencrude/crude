@@ -418,16 +418,34 @@ func (m *App) agentUsageSegment(usage statuscenter.UsageSummary, target string, 
 		segment.Text = "↑" + headerContextReport(usage)
 		segment.Short = "↑" + preciseUsageValue(usage.ContextUsed)
 		if usage.ContextLimit.Known && usage.ContextLimit.Value > 0 {
-			segment.Short = "↑" + contextPercent(usage)
+			percent := contextPercent(usage)
+			segment.Text, segment.Short = fmt.Sprintf("%*s %s", contextCells, roughTokens(usage.ContextUsed.Value), percent), "↑"+percent
 			if tone := contextRole(usage); tone == ui.ColorWarning || tone == ui.ColorError {
 				segment.Role = tone
 			}
 			segment.Level = contextLevel(usage, working)
-			segment.Level.Cells = rendering.VisibleWidth(segment.Text) - rendering.VisibleWidth(" "+contextPercent(usage))
+			segment.Level.Cells = contextCells
 			segment.Tooltip = contextTooltip(usage)
 		}
 	}
 	return segment
+}
+
+// contextCells is the width of the line, and of the number that the pointer shows
+// in its place.
+const contextCells = 4
+
+// roughTokens is a count in at most contextCells columns.
+func roughTokens(n int64) string {
+	switch {
+	case n >= 10_000_000:
+		return fmt.Sprintf("%dM", n/1_000_000)
+	case n >= 999_500:
+		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
+	case n >= 1_000:
+		return fmt.Sprintf("%.0fk", float64(n)/1_000)
+	}
+	return strconv.FormatInt(n, 10)
 }
 
 // contextLevel is the context as a line. Most of a request is read from the

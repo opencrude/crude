@@ -166,7 +166,10 @@ func remoteJourneyRuntimeConfig(t *testing.T, endpoint string, configureConfig f
 			return nil, fmt.Errorf("invalid destination %s", root)
 		}
 		ws := workspace.NewWorkspace(root, "test-model", "tester", setting.Settings{}, nil)
-		ws.SetAppDefaults(setting.App{LocalHistory: setting.LocalHistory{Enabled: "off"}, Memory: setting.Memory{AutoRecall: "off", AutoExtract: "off", Consolidation: "off"}})
+		ws.SetAppDefaults(setting.App{
+			UI:           setting.UI{ChatView: setting.ChatViewFull}, // the compact view has tests of its own
+			LocalHistory: setting.LocalHistory{Enabled: "off"}, Memory: setting.Memory{AutoRecall: "off", AutoExtract: "off", Consolidation: "off"},
+		})
 		agents := session.DefaultAgentsConfig()
 		off := false
 		profile := agents.Profiles["default"]
@@ -442,7 +445,7 @@ func TestRemoteYoloFromDeckResumesPendingToolOnce(t *testing.T) {
 	app.composer.input.SetInput("/yolo")
 	questionDockSend(t, app, tea.KeyPressMsg{Code: tea.KeyEnter})
 	deck := app.activeSessionDeck()
-	if deck.deck.Active() == nil || deck.deck.Active().ID != sessionDecisionPanelID || !strings.Contains(shellText(app), "Enable YOLO") {
+	if deck.deck.Active() == nil || deck.deck.Active().ID != sessionDecisionPanelID || !strings.Contains(shellText(app), "Enable Full Access for all chats?") {
 		t.Fatalf("/yolo did not show its decision: %s", paneJourneyText(app, app.sessions.deckRect))
 	}
 	questionDockClickText(t, app, app.sessions.deckRect, "Confirmation")
@@ -450,7 +453,7 @@ func TestRemoteYoloFromDeckResumesPendingToolOnce(t *testing.T) {
 		t.Fatal("could not inspect the original command")
 	}
 	questionDockClickText(t, app, app.sessions.deckRect, "YOLO")
-	if !strings.Contains(paneJourneyText(app, app.sessions.deckRect), "Enable YOLO") || !app.sessionDecisionPending() {
+	if !strings.Contains(paneJourneyText(app, app.sessions.deckRect), "Enable Full Access for all chats?") || !app.sessionDecisionPending() {
 		t.Fatal("wrong body or lost pending permission")
 	}
 	path := filepath.Join(root, "run-count.txt")
@@ -546,16 +549,17 @@ func TestRemoteAppJourneyQuestionResolvedFromPeerOnce(t *testing.T) {
 	remoteJourneyUntil(t, []remoteJourneyShell{one, two}, func() bool {
 		return len(one.app.agents.prompts) == 0 && len(two.app.agents.prompts) == 0 && strings.Contains(ansi.Strip(one.app.View().RenderContent()), "PEER DECISION ACCEPTED") && strings.Contains(ansi.Strip(two.app.View().RenderContent()), "PEER DECISION ACCEPTED")
 	})
-	if calls.Load() != 2 {
-		t.Fatalf("expected exactly one question request and one continuation, got %d", calls.Load())
+	// The answer can come before the turn of the question ends, or start the next.
+	if got := calls.Load(); got < 2 || got > 3 {
+		t.Fatalf("the answer started work more than once: %d requests", got)
 	}
 }
 
-func TestRemoteQuestionStopDoesNotWakeOnPendingResults(t *testing.T) {
+func TestRemoteApprovalStopDoesNotWakeOnPendingResults(t *testing.T) {
 	server := providersim.New(t)
 	server.Respond(func(r providersim.Request) providersim.Turn {
 		if r.Index == 1 {
-			return simulatedCalls(providersim.ToolCall{ID: "choice", Name: "question", Arguments: `{"questions":[{"header":"Choice","question":"Which file?"}]}`})
+			return simulatedCalls(providersim.ToolCall{ID: "remove", Name: "execute_command", Arguments: `{"command":"rm -rf blocked-stop-folder"}`})
 		}
 		return simulatedAnswer("FOLLOW-UP RECEIVED")
 	})
@@ -575,7 +579,7 @@ func TestRemoteQuestionStopDoesNotWakeOnPendingResults(t *testing.T) {
 		_, cmd := one.app.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		runAppCommand(t, one.app, cmd)
 	}
-	send("Ask a question")
+	send("Remove the folder")
 	remoteJourneyUntil(t, shells, func() bool { return len(one.app.agents.prompts) == 1 && len(two.app.agents.prompts) == 1 })
 	generation := one.app.ws.AgentMgr().Node(id).State.TurnIdentity.Generation
 	for _, key := range []string{"test", "capture"} {
@@ -587,7 +591,7 @@ func TestRemoteQuestionStopDoesNotWakeOnPendingResults(t *testing.T) {
 		}
 	}
 	if !two.app.cancelAgentTurn(id) {
-		t.Fatal("second shell could not stop the question")
+		t.Fatal("second shell could not stop the request")
 	}
 	remoteJourneyUntil(t, shells, func() bool {
 		for _, shell := range shells {

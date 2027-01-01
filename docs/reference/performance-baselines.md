@@ -2431,6 +2431,10 @@ again. The phone drawer shows the same critical state.
   Crude when the computer used 85% or more of its CPU and Crude less than one
   core. A pause of one second or more, or one without a CPU reading, stays a
   pause of Crude.
+- One slow call alone is a warning, unless it took three times the critical limit
+  (`aloneFactor`). A table keeps its worst call for two minutes, so one chat that
+  opened in 1.1 s made the button red and blink for that time. Pauses of the
+  interface keep their own rule: one is enough.
 - A critical latency, busy share or request also becomes a warning when more
   than half of its slow observations happened on such a full computer.
 

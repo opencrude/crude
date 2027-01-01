@@ -59,10 +59,7 @@ func (c columns) paint(buf *surface.CellBuffer, x, y, width int, item ui.ListIte
 				tokens.PaintFileIcon(buf, left, y, room, item.FilePath, cell.NoColor, bg)
 			}
 		} else {
-			end := buf.WriteString(left, y, item.Icon, ink, bg, 0)
-			if item.IconMark != "" && end < left+iconColumn {
-				buf.WriteString(end, y, item.IconMark, ink.Blend(bg, .2), bg, 0)
-			}
+			buf.WriteString(left, y, item.Icon, ink, bg, 0)
 		}
 		left, room = left+iconColumn, max(0, room-iconColumn)
 	}

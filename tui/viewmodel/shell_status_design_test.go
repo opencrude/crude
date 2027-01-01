@@ -55,11 +55,11 @@ func TestShellStatusUsesSharedRailsAndOmitsZeroNoise(t *testing.T) {
 		}
 	}
 	// At rest the numbers are a line with the percentage after it.
-	if strings.Contains(header, "71.5k") || !strings.Contains(header, "━ 7%") {
+	if strings.Contains(header, "72k") || !strings.Contains(header, "━ 7%") {
 		t.Fatalf("no context line: %q", header)
 	}
 	header = headerNumbers(app)
-	if !strings.Contains(header, "glm-5.3") || !strings.Contains(header, "71.5k/1.05M 7%") || strings.Contains(header, "↓177") || strings.Contains(header, "$") || strings.Contains(header, "Cache") {
+	if !strings.Contains(header, "glm-5.3") || !strings.Contains(header, " 72k 7%") || strings.Contains(header, "↓177") || strings.Contains(header, "$") || strings.Contains(header, "Cache") {
 		t.Fatalf("agent context missing from header: %q", header)
 	}
 	checkUsageDropdown(t, app, "Output tokens", "177", "<$0.01", "20.0%", "Remaining", "978.5k")
@@ -74,7 +74,7 @@ func TestShellStatusUsesSharedRailsAndOmitsZeroNoise(t *testing.T) {
 	}
 	wsOf(app).Status.SetAgent(statuscenter.AgentStatusSnapshot{Ref: statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: "root"}, Phase: statuscenter.AgentThinking, TotalBytes: 2 * 1024 * 1024})
 	header = headerNumbers(app)
-	if !strings.Contains(header, "↑~71.5k/1.05M 7%") || strings.Contains(header, " MB") || strings.Contains(header, "last ctx") {
+	if !strings.Contains(header, " 72k 7%") || strings.Contains(header, " MB") || strings.Contains(header, "last ctx") {
 		t.Fatalf("active request changed telemetry units or added lifecycle detail: %q", header)
 	}
 	if strings.Contains(footer, "Enter send") || strings.Contains(footer, "cancel") {
@@ -123,7 +123,7 @@ func TestAgentHeaderKeepsPricedSubtotalAfterModelSwitch(t *testing.T) {
 	record("priced", node.Model, now.Add(time.Second), 1.50, true)
 	for _, width := range []int{140, 76} {
 		paneJourneySize(app, width, 28)
-		if got := header(); !strings.Contains(got, "≥$1.50 · ↑318.4k/1.05M") {
+		if got := header(); !strings.Contains(got, "≥$1.50 · 318k 30%") {
 			t.Fatalf("width %d: model switch misplaced cost or context: %q", width, got)
 		}
 		checkUsageDropdown(t, app, "≥$1.50", "318.4k/1.05M")

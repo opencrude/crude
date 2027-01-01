@@ -79,3 +79,7 @@ func listDirectoryRecursive(path string, exec fileio.Executer) string {
 	}
 	return strings.TrimRight(sb.String(), "\n")
 }
+
+// OpenAnswer stands for the answer of a question that the agent did not wait for.
+// The answer itself is a later message of the person.
+const OpenAnswer = "(not answered yet)"

@@ -29,28 +29,14 @@ func (m *App) applyReadingSettings(settings setting.App) {
 	m.chat.view = settings.UI.ChatViewOrDefault()
 }
 
-// chatBrief reports whether chats show the compact view. The automatic choice
-// is compact on a phone and full elsewhere.
-func (m *App) chatBrief() bool {
-	switch m.chat.view {
-	case setting.ChatViewCompact:
-		return true
-	case setting.ChatViewFull:
-		return false
-	}
-	return m.phoneChrome()
-}
+// chatBrief reports whether chats show the compact view.
+func (m *App) chatBrief() bool { return m.chat.view != setting.ChatViewFull }
 
-// setChatBrief saves the chat view. When the wanted view is what Automatic
-// shows on this screen, it saves Automatic: a choice made on a phone then
-// does not change the desktop.
+// setChatBrief saves the view of all chats, open and later ones.
 func (m *App) setChatBrief(brief bool) tea.Cmd {
-	view, label := setting.ChatViewFull, "Full chat view is on."
+	view, label := setting.ChatViewFull, "All chats show the full view."
 	if brief {
-		view, label = setting.ChatViewCompact, "Compact chat view is on."
-	}
-	if brief == m.phoneChrome() {
-		view = "" // Automatic
+		view, label = "", "All chats show the compact view." // the default
 	}
 	before := m.ws.AppDefaults()
 	after := setting.CloneApp(before)

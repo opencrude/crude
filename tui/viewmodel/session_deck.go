@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"crude/tui/screens/decision"
 	"crude/tui/screens/sessionsettings"
 	"crude/tui/screens/shellchat"
+	"crude/tui/screens/workspacehub"
 	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/types/statuscenter"
@@ -90,14 +92,36 @@ func (m *App) syncJobPanel(p *sessionProjection, agentID string) {
 	p.deckHost.MarkLayout()
 }
 
-// jobsSummary is the work of an agent for the control in its activity row, in
-// the compact view only.
-func (m *App) jobsSummary(agentID string) shellchat.JobsSummary {
-	_, p := m.sessionProjectionForAgent(agentID)
-	if p == nil || p.backgroundJobs == nil || p.backgroundJobs.VisibleCount() == 0 || !m.chatBrief() {
-		return shellchat.JobsSummary{}
+// chatAsides are the things that a chat does not show in full, for the icons
+// beside Stop: its open questions, and in the compact view the background jobs
+// and the connected MCP servers.
+func (m *App) chatAsides(agentID string) []shellchat.Aside {
+	var asides []shellchat.Aside
+	if question := m.openQuestionPrompt(agentID); question != nil {
+		_, count := m.ws.OpenQuestion(agentID)
+		asides = append(asides, shellchat.Aside{Action: shellchat.QuestionsAction, Target: agentID, Icon: ui.QuestionIcon, Count: max(1, count), Word: "asks", Tip: "the question of the agent", Open: question.inline, Asks: true})
 	}
-	return shellchat.JobsSummary{Target: agentID, Running: p.backgroundJobs.RunningCount(), Failed: p.backgroundJobs.FailedCount(), Open: p.jobsOpen}
+	if !m.chatBrief() {
+		return asides
+	}
+	if _, p := m.sessionProjectionForAgent(agentID); p != nil && p.backgroundJobs != nil && p.backgroundJobs.VisibleCount() > 0 {
+		running, failed := p.backgroundJobs.RunningCount(), p.backgroundJobs.FailedCount()
+		count, state := p.backgroundJobs.VisibleCount(), "finished"
+		if running > 0 {
+			count, state = running, "running"
+		} else if failed > 0 {
+			count, state = failed, "failed"
+		}
+		tip := fmt.Sprintf("background jobs · %d %s", count, state)
+		if running > 0 && failed > 0 {
+			tip += fmt.Sprintf(", %d failed", failed)
+		}
+		asides = append(asides, shellchat.Aside{Action: shellchat.JobsAction, Target: agentID, Icon: ui.JobsIcon, Count: count, Word: "jobs", Tip: tip, Open: p.jobsOpen, Failed: failed > 0})
+	}
+	if servers := len(m.capabilities.activity.servers); servers > 0 {
+		asides = append(asides, shellchat.Aside{Action: "workspace.tools", Icon: ui.ConnectIcon, Count: servers, Word: "MCP", Tip: fmt.Sprintf("MCP servers · %d connected", servers), Open: m.workspacePageShown(workspacehub.TabTools)})
+	}
+	return asides
 }
 
 // toggleJobs opens or closes the table of the jobs of a compact chat.
@@ -228,15 +252,16 @@ func (m *App) tickSessionDecision() {
 
 func (m *App) openSessionYoloPanel() {
 	warning := ui.ConfirmPromptWarning.Icon(m.rootHost.Tokens().NerdFont())
+	question, _ := m.fullAccessQuestion()
 	m.openSessionDecision(m.AgentView.ActiveID(), "YOLO", decision.Spec{
-		Purpose: "yolo", Title: warning + " Enable Full Access (YOLO) for this session?", Hint: "Use /yolo to restore the previous approval mode.",
+		Purpose: "yolo", Title: warning + " " + question, Hint: "Use /yolo again to switch it off.",
 		Facts: []decision.Fact{
 			{Label: "Approval prompts", Value: "Allow current and future requests"},
 			{Label: "Commands / edits", Value: "No confirmation"},
 			{Label: "Hard blocks", Value: "Enforced"},
 			{Label: "Restore safeguards", Value: "Enforced"},
 		},
-		Confirm:        decision.Answer{Label: "Enable YOLO", Shortcut: "y"},
+		Confirm:        decision.Answer{Label: "Enable Full Access", Shortcut: "y"},
 		Cancel:         decision.Answer{Label: "Cancel", Shortcut: "n"},
 		SemanticsLabel: "YOLO mode confirmation",
 	}, true)
@@ -343,14 +368,16 @@ func (m *App) focusPendingDeck() {
 	if projection == nil {
 		return
 	}
+	shown := false // an open question does not block, but it can take the keys
 	if !m.sessionDeckBlocking() {
 		for _, state := range m.agents.prompts {
 			if state.inline && state.projection == projection && projection.deck.Activate(state.panelID()) {
+				shown = true
 				break
 			}
 		}
 	}
-	if !m.sessionDeckBlocking() {
+	if active := projection.deck.Active(); active == nil || active.Policy != ui.PanelBlocking && !shown {
 		return
 	}
 	m.setTermDockFocused(false)
@@ -440,7 +467,7 @@ func (m *App) resolveSessionDecision(msg decision.ResultMsg) tea.Cmd {
 	}
 	switch msg.Purpose {
 	case "yolo":
-		m.setAgentYolo(agentID, true)
+		return m.setAgentYolo(agentID, true)
 	case "implement_plan":
 		return m.resolvePlanDecision(agentID, data, msg)
 	case "goal_replace":
@@ -451,10 +478,36 @@ func (m *App) resolveSessionDecision(msg decision.ResultMsg) tea.Cmd {
 	return nil
 }
 
-// setAgentYolo changes the owning session's policy; the session records the
-// change's transcript row for every shell.
-func (m *App) setAgentYolo(agentID string, enabled bool) {
+// setAgentYolo applies a person's choice of Full Access to this chat at once,
+// and to all others unless Security keeps it in one chat.
+func (m *App) setAgentYolo(agentID string, enabled bool) tea.Cmd {
 	if !m.ws.SetYoloForAgent(agentID, enabled) {
-		m.notifyStatus(statuscenter.SeverityError, "safety", "YOLO mode was not changed", "The owning session is no longer available.", statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: agentID})
+		m.notifyStatus(statuscenter.SeverityError, "safety", "Full Access was not changed", "The owning session is no longer available.", statuscenter.ResourceRef{Kind: statuscenter.ResourceAgent, ID: agentID})
+		return nil
 	}
+	return m.shareFullAccess(enabled)
+}
+
+// shareFullAccess saves the choice for all chats. The core gives it to the
+// open ones, and every later chat starts with it.
+func (m *App) shareFullAccess(enabled bool) tea.Cmd {
+	before := m.ws.AppDefaults()
+	if !before.Safety.FullAccessShared() || before.Safety.FullAccess == enabled {
+		return nil
+	}
+	after := setting.CloneApp(before)
+	after.Safety.FullAccess = enabled
+	label := "Full Access is off in all chats."
+	if enabled {
+		label = "Full Access is on in all chats."
+	}
+	return m.saveSettingsShortcut(setting.ScopeApplication, setting.Edits(before, after), label, nil, 0)
+}
+
+// fullAccessQuestion says which chats the choice reaches.
+func (m *App) fullAccessQuestion() (question, detail string) {
+	if m.ws.AppDefaults().Safety.FullAccessShared() {
+		return "Enable Full Access for all chats?", "Commands and edits run without asking, in the open chats and in new ones, until you switch it off. Requests that wait for approval run now. Hard blocks and restore safeguards still apply."
+	}
+	return "Enable Full Access for this chat?", "Commands and edits run without asking. Requests that wait for approval run now. Hard blocks and restore safeguards still apply."
 }

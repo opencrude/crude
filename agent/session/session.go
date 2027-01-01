@@ -153,7 +153,11 @@ type Session struct {
 	// protects detached reads without holding a lock during event delivery.
 	loopOpMu sync.Mutex
 	loopMu   sync.Mutex
-	loops    []conversation.Loop
+	// The questions that wait for the person (questions.go).
+	questionMu sync.Mutex
+	questions  []OpenQuestion
+	questionWg sync.WaitGroup
+	loops      []conversation.Loop
 
 	usageMu       sync.RWMutex
 	usageRecords  map[string]sessiondb.UsageRecord
@@ -563,6 +567,7 @@ func NewWithRootConnection(id string, cfg *Config, homeDir, sessionDir string, p
 	asyncMgr.SetShell(sess.agentShell)
 	asyncMgr.SetRoute(sess.route())
 
+	sess.yolo.Store(cfg.Safety.FullAccessEverywhere())
 	if err := sess.loadQueuedInputs(); err != nil {
 		return nil, err
 	}
@@ -715,6 +720,7 @@ func (s *Session) finishClose() {
 		s.subAgentSup.Wait()
 	}
 	s.historyWg.Wait()
+	s.questionWg.Wait()
 	s.releaseSpeech(context.Background(), func(heldSpeech) bool { return true })
 	finishPhase("join_work")
 

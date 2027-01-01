@@ -208,9 +208,9 @@ func isPending(s *Screen, id string) bool {
 	return saving
 }
 
-// paintBox draws the shared border in color; the interior keeps the window fill.
+// paintBox draws the shared border in color on the fill of the window.
 func paintBox(buf *surface.CellBuffer, tokens *ui.TokenSet, x, y, w, h int, color cell.Color) {
-	ui.PaintOutline(buf, ui.Rect{X: x, Y: y, W: w, H: h}, tokens, color, cell.NoColor)
+	ui.PaintOutline(buf, ui.Rect{X: x, Y: y, W: w, H: h}, tokens, color, tokens.Color(ui.ColorPopupBg))
 }
 
 func (c *card) Semantics() ui.Semantics {

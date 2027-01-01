@@ -30,6 +30,8 @@ type UserInput struct {
 	// ControlTarget is trusted IDE admission context, not model-authored text.
 	// The immutable submitting attachment does not follow later tab selections.
 	ControlTarget *control.Target
+	// QuestionID is the open question that this message answers.
+	QuestionID string `json:",omitempty"`
 }
 
 type CollaborationAttribution struct {

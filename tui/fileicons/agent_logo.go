@@ -15,6 +15,9 @@ var agentLogos = [...]string{
 const (
 	crudeLogo     rune = 0x10D000
 	crudeLogoLast      = crudeLogo + rune(len(agentLogos))*2 - 1
+	// The same logos with an arrow in the corner, in the same order.
+	crudeAway     rune = 0x10D100
+	crudeAwayLast      = crudeAway + crudeLogoLast - crudeLogo
 )
 
 // logoNames are the providers and agents whose name is not the one of their
@@ -41,6 +44,17 @@ func AgentLogo(name string) string {
 		}
 	}
 	return ""
+}
+
+// AwayLogo returns the variant of a logo that says that its chat began in
+// another program: the logo with a tilted arrow in the corner. It is "" when
+// icon is not a logo of this package.
+func AwayLogo(icon string) string {
+	cells := []rune(icon)
+	if len(cells) != 2 || cells[0] < crudeLogo || cells[1] > crudeLogoLast {
+		return ""
+	}
+	return string([]rune{cells[0] + crudeAway - crudeLogo, cells[1] + crudeAway - crudeLogo})
 }
 
 // modelMakers are the starts of model names and the logo of who makes them.

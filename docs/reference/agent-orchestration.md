@@ -115,13 +115,36 @@ changing the workspace reviewer or its limits. A change invalidates in-flight
 review decisions and wakes waiting requests. The session's live YOLO state skips ordinary review and confirmation
 for already permitted actions throughout that root's descendant tree. Enabling
 it wakes pending permission checks; a queued human answer wins. The shell
-never records an automatic decision as human consent. Another root is isolated.
+never records an automatic decision as human consent. A choice for all chats
+reaches every root through the application setting; otherwise another root is
+isolated.
 YOLO cannot grant tools, expand claims or write scope, waive hard blocks,
 change a read-only or Plan policy, bypass capability limits, answer questions
 or consent to host access or model handoff.
 When confirmation is still required, the currently painted agent chat uses its
 session dock, while background sessions/agents and editor views use the global
 owner-correlated modal without switching the user's active view.
+
+### Questions
+
+A main agent asks and goes on. The session owns its open questions
+(`agent/session/questions.go`): it saves them (`open_questions`), keeps them over
+turns, Stop and restarts, and a fork does not take them. At most eight wait. The
+workspace shows the oldest (`Workspace.OpenQuestion`), beside an approval that the
+agent waits at, never in its place.
+
+- The person's answer is their message. `agent.decide` admits it on the route of
+  `agent.submit`: it steers the turn that runs, or starts the next one. The question
+  closes only when the agent has the message.
+- An answer from another agent or an outside client arrives as a runtime event that
+  names it, never as the person's word.
+- An agent that ended its turn with an open question **Needs answer**. Its goal
+  starts no turn until the answer is there.
+- A subagent has no later turn, so it still waits for its answers. So does an
+  agent that an outside app drives over MCP. A form of an MCP server and every
+  approval wait too.
+- A prompt of an ACP client ends with the turn of the answer, not with the turn that
+  asked.
 
 ## Design references
 

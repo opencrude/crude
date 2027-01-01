@@ -19,7 +19,7 @@ from fontTools.ttLib import TTFont
 FONTS = Path(__file__).resolve().parent.parent / "assets" / "fonts"
 CELL = 1233
 # The symbols, as scripts/build_rtl_font.py lays them out.
-LOGO_BASE, LOGO_COUNT = 0x10D000, 31
+LOGO_BASE, AWAY_BASE, LOGO_COUNT = 0x10D000, 0x10D100, 32
 BAR_BASE = 0x10E000
 GRID, CENTER = 0.6 * 2048, 0.35 * 2048  # the terminal cell and the middle of its row
 LETTERS = "ءآأؤإئابةتثجحخدذرزسشصضطظعغفقكلمنهوىيپچژکگیۀ"
@@ -97,7 +97,7 @@ class RTLFontTests(unittest.TestCase):
                                 self.assertTrue(ink.getResult(), (edge, y))
 
     def test_symbols_take_one_cell(self):
-        codes = [LOGO_BASE + i for i in range(LOGO_COUNT * 2)] + [BAR_BASE + i for i in range(22)]
+        codes = [base + i for base in (LOGO_BASE, AWAY_BASE) for i in range(LOGO_COUNT * 2)] + [BAR_BASE + i for i in range(22)]
         for style in ("Regular", "Bold"):
             with TTFont(FONTS / f"CrudeRTL-{style}.ttf") as font:
                 cmap = font.getBestCmap() or {}

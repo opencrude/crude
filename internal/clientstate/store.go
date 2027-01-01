@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -408,6 +409,9 @@ ON CONFLICT(client_id, workspace_id, session_id) DO UPDATE SET revision = exclud
 		if e != nil {
 			return e
 		}
+		if e = pruneReceipts(ctx, c); e != nil {
+			return e
+		}
 		result, e = decodeRecord(put.Key, revision, raw)
 		return e
 	})
@@ -415,6 +419,58 @@ ON CONFLICT(client_id, workspace_id, session_id) DO UPDATE SET revision = exclud
 		return Record{}, err
 	}
 	return result, nil
+}
+
+// keptReceipts is how many saves can still be replayed. A shell asks for the
+// receipt of a save right after a lost answer, never days later.
+const (
+	keptReceipts  = 4096
+	prunedPerSave = 256
+	tidyRest      = 50 * time.Millisecond
+	tidyFree      = 32 << 20 // bytes that are worth a new file
+)
+
+// Tidy removes the receipts of a store from before this limit and gives the free
+// space back to the disk. It works in short steps with rests between them, so a
+// save of any window waits only a moment. Call it in the background.
+func (s *Store) Tidy(ctx context.Context) error {
+	for {
+		var left bool
+		err := s.transaction(ctx, func(c *sql.Conn) error {
+			if err := pruneReceipts(ctx, c); err != nil {
+				return err
+			}
+			return c.QueryRowContext(ctx, "SELECT count(*) > ? FROM (SELECT 1 FROM draft_receipts LIMIT ?)", keptReceipts, keptReceipts+1).Scan(&left)
+		})
+		if err != nil {
+			return err
+		}
+		if !left {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(tidyRest):
+		}
+	}
+	var free, pages, size int64
+	if err := s.db.QueryRowContext(ctx, "SELECT (SELECT * FROM pragma_freelist_count), (SELECT * FROM pragma_page_count), (SELECT * FROM pragma_page_size)").Scan(&free, &pages, &size); err != nil {
+		return err
+	}
+	if free*size < tidyFree || free < pages/2 {
+		return nil
+	}
+	// It copies only what is still used, which is a few megabytes.
+	_, err := s.db.ExecContext(ctx, "VACUUM")
+	return err
+}
+
+// pruneReceipts removes the oldest receipts, a few with each save.
+func pruneReceipts(ctx context.Context, c *sql.Conn) error {
+	_, err := c.ExecContext(ctx, `DELETE FROM draft_receipts WHERE rowid IN (
+ SELECT rowid FROM draft_receipts WHERE rowid <= (SELECT max(rowid) FROM draft_receipts) - ? ORDER BY rowid LIMIT ?)`, keptReceipts, prunedPerSave)
+	return err
 }
 
 // ForgetDraft removes one private draft and its receipts from the current

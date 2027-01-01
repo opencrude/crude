@@ -941,6 +941,9 @@ func (m *App) dispatchChatKey(msg tea.KeyPressMsg, cmds *[]tea.Cmd) (tea.Model, 
 	if ui.IsPasteChord(msg) {
 		return m, m.beginInputClipboardPaste(m.sessionDraft(), clipboardAsyncPasteInputImageFirst)
 	}
+	if m.questionEnter(msg) {
+		return m, nil
+	}
 	if cmd, spoken := m.voiceEnter(msg); spoken {
 		return m, cmd
 	}

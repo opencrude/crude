@@ -2,6 +2,7 @@ package viewmodel
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -32,7 +33,12 @@ func TestWorkspaceErrandPanelPlacementAndNamedAgentAbsence(t *testing.T) {
 			t.Run(fmt.Sprint(size)+placement, func(t *testing.T) {
 				app := newFullTestApp(t)
 				app.width, app.height = size[0], size[1]
-				wsOf(app).RootPath = t.TempDir()
+				root, err := os.MkdirTemp("", "panel") // the header shows the path, and the test's own folder names Errand
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.RemoveAll(root) })
+				wsOf(app).RootPath = root
 				app.AddOrchestrator("main")
 				app.ActiveSession = workspace.NewSession("main", t.TempDir(), nil, stubLogger{})
 				wsOf(app).SessionsByAgent = map[string]*workspace.Session{"main": app.ActiveSession}

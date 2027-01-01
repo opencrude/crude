@@ -152,6 +152,11 @@ func (s *Session) SetYolo(enabled bool) {
 		return
 	}
 	defer s.endSettingsOperation()
+	s.changeYolo(enabled)
+}
+
+// changeYolo needs a settings operation.
+func (s *Session) changeYolo(enabled bool) {
 	if s.yolo.Swap(enabled) == enabled {
 		return
 	}
@@ -160,7 +165,7 @@ func (s *Session) SetYolo(enabled bool) {
 	if s.logger != nil {
 		s.logger.Info("SAFETY", "yolo", "enabled", enabled)
 	}
-	s.recordStatusRow(yoloRow(enabled))
+	s.publishAccess()
 }
 
 // YoloEnabled reports the live session policy. Active turns consult this
@@ -572,6 +577,16 @@ func (s *Session) UpdateWorkspaceDefaults(settings setting.App) {
 		return
 	}
 	defer s.endSettingsOperation()
+	// A choice for all chats reaches this one when it changes, so a chat that a
+	// client switched on its own keeps its access.
+	if before, after := s.applyWorkspaceDefaults(settings); before != after {
+		s.changeYolo(after)
+	}
+}
+
+// applyWorkspaceDefaults reports Full Access for all chats before and after. It
+// needs a settings operation.
+func (s *Session) applyWorkspaceDefaults(settings setting.App) (before, after bool) {
 	s.delegationMu.Lock()
 	defer s.delegationMu.Unlock()
 	s.mu.Lock()
@@ -582,10 +597,12 @@ func (s *Session) UpdateWorkspaceDefaults(settings setting.App) {
 	ApplyWorkspaceAgentDefaults(s.workspaceCfg, settings.Agents)
 	s.workspaceCfg.Memory = settings.Memory
 	s.workspaceCfg.Capabilities = settings.Capabilities
+	before = s.workspaceCfg.Safety.FullAccessEverywhere()
 	s.workspaceCfg.Safety = settings.Safety
 	s.workspaceCfg.Voice = setting.CloneVoice(settings.Voice)
 	s.rebuildEffectiveConfigLocked()
 	s.wakeAllRecoveries()
+	return before, settings.Safety.FullAccessEverywhere()
 }
 
 // refreshProviderCredentialsLocked updates how the session reaches a

@@ -72,6 +72,9 @@ type Agents interface {
 	// GoalAction applies a workspace.Goal* action; it does I/O, so shells call
 	// it from a command. present is false once the goal is cleared.
 	GoalAction(agentID, action, objective string) (goal conversation.Goal, present bool, err error)
+	// OpenQuestion is the oldest question of a main agent that waits for the
+	// person while the agent goes on, and how many wait.
+	OpenQuestion(agentID string) (*agentstate.Prompt, int)
 	// LoopsForAgent reads the core's detached session schedule projection.
 	LoopsForAgent(agentID string) []conversation.Loop
 	// LoopAction persists a user action outside the UI thread.

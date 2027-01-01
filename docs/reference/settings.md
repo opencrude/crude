@@ -128,7 +128,7 @@ depth and the terminal program name do not establish glyph support.
   without verified font support uses plain labels.
   Use the explicit switch for terminals that cannot report their font.
 - The same probe reads whether the terminal draws Crude's own symbols, such
-  as the logos of the agents and the round scrollbars. They need Crude RTL 8 or
+  as the logos of the agents and the round scrollbars. They need Crude RTL 9 or
   later as a fallback: in the Windows Terminal face list, a Ghostty
   `font-family` on macOS, or the face that Fontconfig selects for the symbols on
   Linux. It has no setting; it is not a preference. `CRUDE_FONT=1` or `0`
@@ -1050,8 +1050,8 @@ its role ID is `errand`. It has the Main
 Agent's full tool set: it can research,
 install and configure workspace tools. It has no shipped allow-list, deny-list
 or read-only policy. Explicit user tool choices still apply. Errand uses
-the configured Auto Review or manual policy, not implicit YOLO. A live
-`/yolo` override ends when the session closes.
+the configured Auto Review or manual policy. Full Access for all chats includes
+Errand ([access](session-commands.md#status-rows)).
 
 **Instructions extend policy; they do not replace it.** `agent/prompt/` owns the
 canonical model-neutral root/child policy and specialized background-job

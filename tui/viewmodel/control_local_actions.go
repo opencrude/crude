@@ -25,7 +25,7 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 	switch action {
 	case "chat.access", "chat.stop", "chat.read-aloud", "phone.send", "phone.stop", voiceFooterAction, voiceTurnAction, voiceTalkAction, voiceTurnsAction:
 		return control.Authority, true, nil
-	case "workspace.jobs", "workspace.notices", "workspace.tools", "jobs.next", "jobs.previous", shellchat.JobsAction:
+	case "workspace.jobs", "workspace.notices", "workspace.tools", "jobs.next", "jobs.previous", shellchat.JobsAction, shellchat.QuestionsAction:
 		return control.Write, false, nil
 	}
 	if action == shellheader.AccessAction || owner.window != nil && (owner.window == m.overlayHost.Window(fullAccessOverlay) ||

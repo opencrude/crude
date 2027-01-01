@@ -99,11 +99,11 @@ func connectedProblemsRestart(t *testing.T, width, height int) {
 	for _, segment := range app.footerHelpSegments() {
 		footer = append(footer, segment.Text)
 	}
-	if !strings.Contains(strings.Join(footer, " "), "Restart blocked. See Workspace.") {
+	if !strings.Contains(strings.Join(footer, " "), "Restart failed. See Notices.") {
 		t.Fatalf("the failure is not visible at the action: %q", footer)
 	}
 	app.paintShellFrame()
-	if line := rowText(app, app.height-1); !strings.Contains(line, "Restart blocked. See Workspace.") {
+	if line := rowText(app, app.height-1); !strings.Contains(line, "Restart failed. See Notices.") {
 		t.Fatalf("the shell did not paint the restart result: %q", line)
 	}
 	if len(provider.Snapshot()) != 1 {
@@ -209,7 +209,7 @@ func (m *problemsRestartVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if result, ok := msg.(failedServerRestartResult); ok && len(result.failures) > 0 {
 		m.sawResult = true
 		for _, segment := range m.App.footerHelpSegments() {
-			m.sawFeedback = m.sawFeedback || strings.Contains(segment.Text, "Restart blocked. See Workspace.")
+			m.sawFeedback = m.sawFeedback || strings.Contains(segment.Text, "Restart failed. See Notices.")
 		}
 	}
 	return m, cmd

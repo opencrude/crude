@@ -38,6 +38,10 @@ type Snapshot struct {
 	Prompt               *Prompt
 	Usage                statuscenter.UsageSummary
 	Activity             statuscenter.AgentActivityView
+	// Question is the oldest question that waits for the person while the agent
+	// goes on, and Questions is how many there are.
+	Question  *Prompt
+	Questions int
 }
 
 // InstallSnapshot installs metadata into a client-owned read mirror without

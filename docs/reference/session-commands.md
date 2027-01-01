@@ -532,7 +532,13 @@ same choices from the keyboard. Disabling `/yolo` returns to the preceding
 review choice. **Manual** and **Auto Review** leave Full Access and select a
 review choice for this live session only.
 
-Plan mode, access, goal and loop changes are transcript rows owned by the session,
+Full Access is for all chats, also in other workspaces and in later chats, until a
+person switches it off in any of them. **Settings → Security → Full Access** can
+keep it in one chat; then it ends when Crude's core ends. The application setting
+(`safety.full_access`) has the choice, and agents cannot change it. A session
+applies it when it changes and when it opens.
+
+Plan mode, goal and loop changes are transcript rows owned by the session,
 never by a shell: the session stores each in `session_status_rows` and sends
 it as a `status_row` event (`recordStatusRow`), so every shell shows it and a
 reopened session hydrates the same rows in time order (`statusRowView` serves
@@ -565,7 +571,7 @@ state the agent's turn is in.
   Droid and Pi keep for this folder stand there among the saved chats of
   Crude, the one used last first. The logo says whose session it is. The same
   rows are in **Chats**, on the start page, in the search of the
-  + menu and in the pane list. A small tilted arrow beside the logo says that
+  + menu and in the pane list. A tilted arrow in the corner of the logo says that
   the chat started in another program. It stays after Crude opens the chat.
 - The runs of subagents stand below the chat that started them and fold, as
   Crude's own. A session in which nobody wrote has no row. A session that

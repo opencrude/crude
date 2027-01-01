@@ -286,6 +286,11 @@ func gaugePeakFinding(d Data, p Process, name, section, title, detail string) Fi
 		Title: fmt.Sprintf("%s peaked at %s", title, FormatValue(float64(series.Peak), series.Meta.Unit)), Detail: detail}
 }
 
+// aloneFactor is how far above the critical limit one call alone must be. To
+// open one large chat can take a little more than a second, and that is over
+// when the alarm shows.
+const aloneFactor = 3
+
 // tableFinding reports the slowest key whose worst observation crossed the
 // table's thresholds.
 func tableFinding(d Data, p Process, name, section, title string) Finding {
@@ -309,7 +314,11 @@ func tableFinding(d Data, p Process, name, section, title string) Finding {
 			limits = gitLimits
 		}
 		mean := row.Sum / int64(row.Count)
-		rowSev := max(d.loadLimits(SeverityOf(mean, limits), p, row.Key, name), min(SeverityOf(row.Max, limits), SeverityWarn))
+		meanSev := SeverityOf(mean, limits)
+		if row.Count == 1 && mean < aloneFactor*limits.Crit {
+			meanSev = min(meanSev, SeverityWarn) // no pattern: nothing for a person to act on
+		}
+		rowSev := max(d.loadLimits(meanSev, p, row.Key, name), min(SeverityOf(row.Max, limits), SeverityWarn))
 		if rowSev > sev || rowSev == sev && rowSev > SeverityOK && row.Max > worst.Max {
 			sev, worst = rowSev, row
 		}

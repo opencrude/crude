@@ -95,9 +95,8 @@ A chat has two views of the same retained messages: full and compact
 (`chatprojection/brief.go`). **Compact view** in the chat menu, **Compact Chat
 View** and **Full Chat View** in the command palette, and **Chat view** in
 Settings choose one (`UI.ChatView`).
-*Automatic* is compact on a phone and full elsewhere. A choice that equals what
-Automatic shows on that screen saves Automatic, so a choice on the phone does
-not change the desktop.
+The compact view is the default on every screen. The choice is an application
+setting, so it is the same in all chats, also in later ones.
 
 - The person's messages, questions, errors and recovery always stay.
 - The work between two texts of the agent (calls, edits, thoughts, messages
@@ -105,22 +104,42 @@ not change the desktop.
   ran 3 commands*. A click or tap opens it in place, and each call opens its
   own details.
 - When a turn is finished, everything before its last text folds into one line.
+  The first text after a note of the person to the running turn stays: it
+  answers them.
 - The line comes from the facts of the calls, never from a model, so it costs
   no tokens.
 - Calls of MCP tools are part of that line: *Made 3 MCP calls*, or the name of
   the one tool, with the plug icon.
-- A running call has no row. The activity strip shows it with its icon and
-  what it does now.
+- A running call has no row. The activity strip shows it, and the call that ended
+  before it ([the last action](#the-last-action)).
 - The texts of a running turn have no time and no **Read** or **Copy**. The
   answer gets them when the turn ends (`briefProgress`).
-- Background jobs do not open their table. The activity strip has one control
-  for them (`shellchat.JobsSummary`): *2 jobs running*, *1 job failed* in the
-  error color, or only the count when the row is narrow. It stands at the
-  right of the running step, and at the left when the agent rests. A click
-  opens the table above the composer, and a second click closes it. Questions
-  and approvals still open by themselves.
+- What the view leaves out has an icon and a number beside **Stop**
+  (`shellchat.Aside`): the background jobs and the connected MCP servers. They keep
+  that place when the agent rests. A click opens the table or the list, and a
+  second click closes it. What is open keeps a quiet fill. Failed jobs have the
+  error color. Without icons the number has a word: *2 jobs*. Questions and
+  approvals still open by themselves.
 - Find reaches folded text and opens the lines that hide a match. A jump to a
   command does the same.
+
+### The last action
+
+The strip of the compact view joins what the agent does now with what it did just
+before (`chatprojection/last_action.go`):
+
+`[icon] Reading server.go · 4s   ✓ Searched for retry`
+
+- The action that runs comes first: an icon for its kind, a verb and its
+  operand. The call that ended stands behind it, dimmed, in the past tense. A
+  failed one has the error sign. The narrow strip drops it first.
+- Between calls the icon says who the agent waits for, as the logo of the model,
+  or that it thinks. The words of every state start in the same column.
+- `ui.TextTide` goes over the action that runs, as in the full view, and never
+  over the one that ended. The words change at once.
+- A call has one name from its first word to its result. Elapsed time appears after
+  three seconds.
+- Nothing moves when the turn is over.
 
 A change of the view keeps the text at the top of the screen in its place. The
 costs in a long chat are gated in
@@ -749,7 +768,7 @@ not change table widths, wrapping, selection text, or the painted transcript.
   exact-run decision as **Stop agent** and never clears a draft. Do not
   repeat the button when the compact primary action already shows Stop.
   In the full view the [background jobs](background-commands.md) table opens in
-  the shared session deck. The compact view shows its jobs control here. The footer shows the running count for the whole workspace.
+  the shared session deck. The compact view has an icon and a number for it beside **Stop**. The footer shows the running count for the whole workspace.
 - After a turn, the right side offers **Review** with file and line counts
   for retained direct edits. The mounted action belongs to that pane's agent
   and run. It opens the [Local History](local-history.md) comparison, not
@@ -1121,7 +1140,7 @@ usage by producing model below the aggregate totals.
   with explicit More overflow. Adding an app utility must not crowd out a
   completion notice or the useful composer hints. `configureFooterScreen`
   supplies the two groups; the component owns their width and hit geometry.
-- The **Full Access** (YOLO) warning belongs only to the displayed agent's owning session. Editor
+- The header shows **Full Access** (YOLO) of the displayed agent's owning session. Editor
   and terminal contexts do not borrow the last agent's warning. Descendant tabs
   use the same owning-session policy; background updates do not change this scope.
 - The agent header has four selectors: session access, account, model and
@@ -1168,11 +1187,12 @@ The fixed strip carries concise recovery/countdown or explicit recovery guidance
 never the raw diagnostic. Waiting for attention is static. Repeated failures update
 one incident instead of spamming red rows; owner-scoped Notices expose action.
 
-YOLO enable and disable use that same notice-row layout as system status, never
-assistant speech. Slash and palette toggles share one policy path, and the
-backend session remains authoritative. Confirmation starts on Cancel; cancelling
-or a stale confirmation adds no transcript row. The warning accurately describes
-bypassed approval prompts while retaining hard blocks and restore safeguards.
+A change of the access adds no row to the chat: the header shows it, in every
+window. Rows that an earlier Crude stored stay hidden
+(`sessiondb.ListStatusRows`). Slash and palette toggles share one policy path, and
+the backend session remains authoritative. Confirmation starts on Cancel. The
+warning names the chats that the choice reaches, and that hard blocks and restore
+safeguards stay.
 
 The transport owns retries only before model output has been accepted. It must
 never replay a stochastic request and compare the new response to an old prefix.

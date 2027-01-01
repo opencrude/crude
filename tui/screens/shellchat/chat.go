@@ -79,7 +79,7 @@ type Screen struct {
 	review                    *activityAction[TurnReview]
 	reviewData                TurnReview
 	stopTarget                string
-	jobs                      JobsSummary
+	asides                    []Aside
 	accessTarget, accessLabel string
 	runActions                ui.ActionSpans
 	activityWidth             int
@@ -505,6 +505,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	if s.activitySet && ActivityRows(r.H) > 0 {
 		width := max(0, r.W-2*s.layout.padLR)
 		width = s.layoutStop(ctx, width)
+		width = s.layoutAsides(ctx, width)
 		width = s.layoutAccess(ctx, width)
 		if s.showPrivacy && width >= 20 && !ctx.Touch {
 			s.privacy.SetTokens(s.tokens)
@@ -526,14 +527,13 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 			width -= size.W + 1
 		}
 		width = s.layoutReview(ctx, width)
-		width = s.layoutJobs(ctx, width)
 		s.activityWidth = width
 		s.activityStrip.Update(s.activity, width, s.th, s.tokens)
 		line, interactive := s.activityStrip.Presentation(s.activityFrame)
 		s.activityLine = line
 		if interactive {
 			s.reasoning.update(line, chatprojection.ChatTogglePayload{AgentID: s.agentID, MessageID: s.activity.ThinkingID})
-			s.reasoning.Layout(ctx, ui.Rect{X: s.layout.padLR, Y: r.H - 1, W: min(width, line.VisibleWidth()), H: 1})
+			s.reasoning.Layout(ctx, ui.Rect{X: s.layout.padLR, Y: r.H - 1, W: min(width, line.Columns()), H: 1})
 		}
 	}
 }

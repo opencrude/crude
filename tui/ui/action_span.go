@@ -34,6 +34,9 @@ type SpanStyle struct {
 	// Halo gives the fill of the pointer or the keys a round end on the blank
 	// column at each side, so that it does not cut the words.
 	Halo bool
+	// Open keeps a quiet fill with round ends: what the control opened is on
+	// the screen.
+	Open bool
 	// Tab paints a phone tab bar destination: IconAbove alone at column
 	// TabIcon of the span, on the middle row, with a rounded pill behind
 	// it while Active. The label names the control for assistive tools.
@@ -221,6 +224,9 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	if style.Bold || style.Active {
 		attr = cell.AttrBold
 	}
+	if style.Open {
+		bg = t.Color(ColorPopupSubtleBg)
+	}
 	switch ResolveControlState(style.Disabled, ctx.Focused, false, false, ctx.Hovered) {
 	case StateDisabled:
 		fg = t.Color(ColorMuted)
@@ -243,12 +249,12 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	if style.Rounded && style.Surface != 0 {
 		bg = t.Color(style.Surface)
 		PaintRoundedRect(buf, ox, oy, r, bg, t.Color(style.Behind), t)
-	} else if style.Pill || ctx.Focused || ctx.Hovered {
+	} else if style.Pill || style.Open || ctx.Focused || ctx.Hovered {
 		// Include padding in both the paint and the native bounds.
 		FillRect(buf, ox, oy, r, cell.NewCell(' ', fg, bg, attr))
 	}
 	// Keep the active fill in line mode, but never draw loose end caps.
-	filled := style.Pill && (t.Chips() || style.Active && t.NerdFont()) || style.Surface != 0 && !style.Rounded && t.Chips() && (ctx.Focused || ctx.Hovered)
+	filled := style.Pill && (t.Chips() || style.Active && t.NerdFont()) || style.Surface != 0 && !style.Rounded && t.Chips() && (style.Open || ctx.Focused || ctx.Hovered)
 	round := t.roundDrops() && filled && style.PadLeft > 0 && r.H == 1 && r.W > style.PadLeft+rendering.VisibleWidth(text)
 	if icon := style.IconAbove; icon != "" && r.H >= 2 {
 		// The tall dock uses the top of the tap area for its selection mark.

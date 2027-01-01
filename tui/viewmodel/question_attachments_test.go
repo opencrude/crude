@@ -18,24 +18,23 @@ import (
 // A question answer uses the session composer's engine: a large paste becomes
 // an attachment chip, Ctrl+P attaches a file to the question on screen, each
 // question keeps its own draft, and Submit delivers every attachment's content
-// to the model in the question's tool result.
+// to the model with the answer.
 func TestQuestionAnswerAttachmentsReachTheModel(t *testing.T) {
 	const pasteMarker, fileMarker = "PASTED_LOG_MARKER", "ATTACHED_FILE_MARKER"
-	toolResults := make(chan string, 2)
+	answers := make(chan string, 2)
 	server := providersim.New(t)
 	server.Respond(func(r providersim.Request) providersim.Turn {
-		// Chat Completions tool messages carry text only, so the encoder moves
-		// multi-part tool evidence into the next user message. Read both.
-		for index, message := range r.Messages {
-			if message.Role == "tool" {
-				var evidence strings.Builder
-				for _, later := range r.Messages[index:] {
-					evidence.WriteString(simulatedText(later.Parts))
-					evidence.WriteString("\n")
-				}
-				toolResults <- evidence.String()
-				return simulatedAnswer("Thanks")
+		switch r.Index {
+		case 2:
+			return simulatedAnswer("I wait for the log.")
+		case 3:
+			var evidence strings.Builder
+			for _, message := range r.Messages {
+				evidence.WriteString(simulatedText(message.Parts))
+				evidence.WriteString("\n")
 			}
+			answers <- evidence.String()
+			return simulatedAnswer("Thanks")
 		}
 		return simulatedTool("ask", "question", map[string]any{"questions": []question.Item{
 			{Header: "Log", Question: "Paste the failing log"},
@@ -153,15 +152,15 @@ func TestQuestionAnswerAttachmentsReachTheModel(t *testing.T) {
 	var got string
 	remoteJourneyUntil(t, shells, func() bool {
 		select {
-		case got = <-toolResults:
+		case got = <-answers:
 			return true
 		default:
 			return false
 		}
 	})
-	for _, want := range []string{pasteMarker, fileMarker, "Attachments that the user added to A1:", "Attachments that the user added to A2:"} {
+	for _, want := range []string{pasteMarker, fileMarker, "Paste the failing log", "Which build failed?"} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("tool result is missing %q:\n%s", want, got)
+			t.Fatalf("the answer is missing %q:\n%s", want, got)
 		}
 	}
 	remoteJourneyUntil(t, shells, func() bool { return app.ws.AgentActivity(id).Status.Phase == statuscenter.AgentCompleted })

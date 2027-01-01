@@ -135,7 +135,7 @@ func (a *State) ApplySessionFact(evt Event) bool {
 	switch evt.Type {
 	case "goal":
 		a.applyGoalEvent(evt.Data)
-	case "loops":
+	case "loops", "session_access", "session_questions":
 		// The session remains authoritative; this event invalidates the
 		// detached agent snapshot for all connected shells.
 	case "voice_dialogue":

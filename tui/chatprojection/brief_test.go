@@ -205,6 +205,23 @@ func TestBriefKeepsWhatMatters(t *testing.T) {
 	c.shows([]string{"Build it", "Which database?", "SQLite", "SQLite it is.", "Edited db.go +9", "Turn failed", "Go on", "I continue.", "Ran go build"}, nil)
 }
 
+// The person asks something while the agent works. The answer stays when the
+// turn folds; the progress texts after it do not.
+func TestBriefKeepsTheAnswerToANote(t *testing.T) {
+	c := newBriefChat(t)
+	c.r.SetWorking(true)
+	note := user("n1", "Why this port?")
+	note.Origin = provider.OriginHumanSteering
+	c.add(user("u1", "Fix the server"), reply("a1", "I look at the server."), call("r1", "read_file", "server.go", "x"), note,
+		call("r2", "read_file", "ports.go", "x"), reply("a2", "The proxy owns the other one."), edit("e1", "server.go", 2, 1),
+		reply("a3", "I test it now."), run("c1", "go test ./...", 0), reply("a4", "The server works."))
+	c.r.SetWorking(false)
+	c.shows([]string{"Why this port?", "The proxy owns the other one.", "Worked for", "The server works."}, []string{"I test it now."})
+	if got, want := c.rowIDs(), []string{"u1", "a1", "r1", "n1", "r2", "a2", "turn:a4", "a4"}; !slices.Equal(got, want) {
+		t.Fatalf("rows %v, want %v", got, want)
+	}
+}
+
 // A reply names its model only where the model changed.
 func TestBriefHeaderOnlyWhenTheModelChanges(t *testing.T) {
 	c := newBriefChat(t)

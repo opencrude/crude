@@ -37,6 +37,7 @@ func (w *Workspace) SyncAgentStatusInventory() {
 		question := blocked && (prompt.IsQuestion || status.Phase == statuscenter.AgentQuestion)
 		approval := blocked && !question && (prompt.NeedsPerson() || !w.YoloForAgent(node.ID))
 		status.NeedsAction = question || approval
+		_, open := w.OpenQuestion(node.ID)
 		incident, actionable := state.ActionableRecovery()
 		switch {
 		case state.Cancelling:
@@ -45,6 +46,9 @@ func (w *Workspace) SyncAgentStatusInventory() {
 			status.Phase, status.Detail = statuscenter.AgentQuestion, "Needs answer"
 		case approval:
 			status.Phase, status.Detail = statuscenter.AgentApproval, "Needs approval"
+		case open > 0 && !state.IsActive() && !actionable:
+			// The turn is over and the next one starts with the answer.
+			status.Phase, status.Detail, status.NeedsAction = statuscenter.AgentQuestion, "Needs answer", true
 		case actionable && incident.State == recovery.NeedsAttention:
 			status.Phase, status.Detail, status.NeedsAction = statuscenter.AgentNeedsAttention, incident.Summary, true
 		case actionable && incident.State == recovery.Interrupted:

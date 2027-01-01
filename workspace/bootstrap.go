@@ -695,6 +695,9 @@ func (w *Workspace) AdmitAgentSteering(agentID string, input provider.UserInput)
 			references = append(references, collaboration.Reference{Kind: "prompt_reference", ID: id})
 		}
 	}
+	if input.QuestionID != "" {
+		references = append(references, collaboration.Reference{Kind: "question", ID: input.QuestionID})
+	}
 	owner := w.sessionForAgent(agentID)
 	if owner == nil || owner.backend == nil {
 		return session.InputAdmissionReceipt{}, false, nil
@@ -886,6 +889,9 @@ func (w *Workspace) ResolveConfirmation(agentID, blockID, choice string) bool {
 // rather than failing the whole response. references lists each answer's
 // attachments by answer key; the run turns them into tool-result content.
 func (w *Workspace) ResolveQuestion(agentID, blockID string, answers, questions map[string]string, references map[string][]string, cancelled bool) bool {
+	if input, open := w.OpenQuestionAnswer(agentID, blockID, answers, questions, references, cancelled); open {
+		return w.deliverQuestionAnswer(agentID, input)
+	}
 	if cancelled {
 		return w.resolveAgentBlock(agentID, conversation.BlockResponse{
 			RequestID: blockID,
@@ -949,6 +955,9 @@ func formatQuestionAnswers(answers, questions map[string]string) (string, bool) 
 // RejectQuestion reports a frontend validation failure without attributing it
 // to the user. The model receives actionable feedback and can retry the tool.
 func (w *Workspace) RejectQuestion(agentID, blockID, detail string) bool {
+	if w.questionIsOpen(agentID, blockID) {
+		return w.relayQuestionAnswer(agentID, blockID, "Crude", "Crude could not show your question: "+detail)
+	}
 	return w.resolveAgentBlock(agentID, conversation.BlockResponse{
 		RequestID: blockID,
 		Outcome:   conversation.BlockValidationError,

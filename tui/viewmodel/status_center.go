@@ -236,7 +236,7 @@ func (m *App) applyFailedServerRestart(result failedServerRestartResult) {
 			refused = refused && restartRefused(err)
 		}
 		if refused {
-			m.Feedback.NotifyInfo("Restart blocked. See Workspace.")
+			m.Feedback.NotifyInfo("Restart failed. See Notices.")
 		} else {
 			m.Feedback.NotifyInfo("Check restart in Workspace.")
 		}

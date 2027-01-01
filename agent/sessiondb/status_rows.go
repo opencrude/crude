@@ -58,12 +58,14 @@ func AppendStatusRow(db *sql.DB, row StatusRow) error {
 	return appendStatusRow(db, row)
 }
 
-// ListStatusRows returns the rows in the order they were recorded.
+// ListStatusRows returns the rows in the order they were recorded. Chats from
+// before the header showed the access have rows about it; they stay hidden.
 func ListStatusRows(db *sql.DB) ([]StatusRow, error) {
 	if db == nil {
 		return nil, nil
 	}
-	rows, err := db.Query(`SELECT id, phase, content, created_at FROM session_status_rows ORDER BY created_at, id`)
+	rows, err := db.Query(`SELECT id, phase, content, created_at FROM session_status_rows
+WHERE phase NOT IN ('yolo_enabled', 'yolo_disabled', 'session_review') ORDER BY created_at, id`)
 	if err != nil {
 		return nil, fmt.Errorf("sessiondb: list status rows: %w", err)
 	}

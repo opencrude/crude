@@ -17,7 +17,8 @@ import (
 //   - Work between two texts of the agent (calls, edits, thoughts, messages
 //     between agents) is one line that says what was done. It opens in place.
 //   - When a turn is finished, everything before its last text folds into one
-//     line, so an old turn reads as question, work, answer.
+//     line, so an old turn reads as question, work, answer. What the agent said
+//     first to a note of the person stays: it answers them.
 //
 // The summary comes from the facts of the calls, never from a model. The
 // activity strip shows the call in progress, so a running call has no row.
@@ -313,6 +314,12 @@ func (r *Renderer) deriveBriefItems(build *itemBuild, start int) {
 			i++
 			continue
 		}
+		if answer := r.noteAnswer(i, end); answer >= i {
+			r.addBriefItems(build, i, answer+1, false)
+			if i = answer + 1; i == end {
+				continue
+			}
+		}
 		if last := r.lastText(i, end); r.foldsTurn(i, last) {
 			item := r.turnFoldItem(i, last, build.previous)
 			build.add(i, item)
@@ -377,6 +384,20 @@ func (r *Renderer) lastText(from, to int) int {
 		}
 	}
 	return from
+}
+
+// noteAnswer is the flat row of the first text of the agent in [from, to), when
+// a note of the person to the running turn comes before it. Otherwise it is -1.
+func (r *Renderer) noteAnswer(from, to int) int {
+	if from == 0 || !r.activityFlat[from-1].IsHumanSteering() {
+		return -1
+	}
+	for i := from; i < to; i++ {
+		if msg := r.activityFlat[i]; msg.Role == conversation.RoleAssistant && !r.activityInvisible(msg) {
+			return i
+		}
+	}
+	return -1
 }
 
 // foldsTurn reports whether [from, to) is worth a line of its own: it has work

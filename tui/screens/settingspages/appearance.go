@@ -57,10 +57,9 @@ func appearanceForm(appearance setting.Theme, uiSettings setting.UI, nerdFont bo
 		ui.SegmentedFieldState("settings-window", "Open Settings in", []ui.FormOption{{ID: "off", Label: "Tabs"}, {ID: "on", Label: "Window"}}, placement, "Used the next time you open Settings."),
 		ui.SegmentedFieldState("context-help", "Shortcut hints", []ui.FormOption{{ID: "compact", Label: "Compact"}, {ID: "expanded", Label: "Full"}, {ID: "off", Label: "Off"}}, defaultString(uiSettings.ContextHelp, "compact"), "Keyboard help at the bottom of the window. In Settings, F1 explains a setting."),
 		ui.SegmentedFieldState("chat-view", "Chat view", []ui.FormOption{
-			{ID: setting.ChatViewAuto, Label: "Automatic"},
-			{ID: setting.ChatViewFull, Label: "Full"},
 			{ID: setting.ChatViewCompact, Label: "Compact"},
-		}, uiSettings.ChatViewOrDefault(), "Compact folds the work of an agent into one line that you can open. Automatic uses it on a phone."),
+			{ID: setting.ChatViewFull, Label: "Full"},
+		}, uiSettings.ChatViewOrDefault(), "Compact folds the work of an agent into one line that you can open. Full shows every step."),
 		ui.NumberFieldState("sidebar-width", "Sidebar width", uiSettings.SidebarWidth, "columns", "The bar with files, agents and workspaces."),
 		usageRing,
 		agentRail,

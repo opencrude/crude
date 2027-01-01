@@ -362,6 +362,7 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 	if err := sess.loadPlanMode(); err != nil {
 		return nil, fmt.Errorf("resume: load plan mode: %w", err)
 	}
+	sess.yolo.Store(cfg.Safety.FullAccessEverywhere())
 	if err := sess.loadReviewOverride(); err != nil {
 		return nil, fmt.Errorf("resume: load session access: %w", err)
 	}
@@ -372,6 +373,9 @@ func ResumeSessionWithDir(dbPath string, cfg *Config, homeDir, sessionDir string
 		return nil, fmt.Errorf("resume: load goal: %w", err)
 	}
 	if err := sess.loadLoops(); err != nil {
+		return nil, fmt.Errorf("resume: %w", err)
+	}
+	if err := sess.loadQuestions(); err != nil {
 		return nil, fmt.Errorf("resume: %w", err)
 	}
 	if err := sess.loadQueuedInputs(); err != nil {

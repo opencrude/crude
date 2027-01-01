@@ -135,6 +135,12 @@ func HumanSteeringPrefix() string {
 	return "[USER INTERRUPTION — READ THIS NOW]\nThe user interrupted your work with an important message while you were running. Stop what you're doing, read this carefully, and adjust your approach accordingly. This takes priority over whatever you are doing.\n\n"
 }
 
+// QuestionAnswerPrefix introduces the user's answer to a question that the agent
+// left open while it worked.
+func QuestionAnswerPrefix() string {
+	return "The user answered the question that you left open. Use the answer from here on, and change work that it contradicts.\n\n"
+}
+
 type CollaborationEventData struct {
 	Origin, EventID, ThreadID, SenderID, SenderName, Kind, RequestID, RunID, Body, Disposition string
 	RequestRevision                                                                            uint64

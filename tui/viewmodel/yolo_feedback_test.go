@@ -5,14 +5,15 @@ import (
 	"testing"
 
 	"crude/tui/screens/decision"
-	"crude/types/conversation"
+	"crude/types/setting"
+	"crude/workspace"
 	"crude/workspace/agentstate"
 	"crude/workspace/subpane"
 
 	"crude/tui/ui"
 )
 
-func TestYoloTransitionsUseOnePathAndDoNotImpersonateAssistant(t *testing.T) {
+func TestYoloTransitionsUseOnePathAndStayOutOfTheChat(t *testing.T) {
 	app := newFullTestApp(t)
 	wsOf(app).Logger = stubLogger{}
 	id := addBackendTestOrchestrator(t, app)
@@ -30,21 +31,52 @@ func TestYoloTransitionsUseOnePathAndDoNotImpersonateAssistant(t *testing.T) {
 	if app.ws.YoloForAgent(id) {
 		t.Fatal("/yolo did not restore the owning session's approval policy")
 	}
-	messages := state.Messages.Messages()
-	if len(messages) != 2 || messages[0].LifecyclePhase != "yolo_enabled" || messages[1].LifecyclePhase != "yolo_disabled" {
-		t.Fatalf("enable/disable feedback differs: %+v", messages)
+	if messages := state.Messages.Messages(); len(messages) != 0 {
+		t.Fatalf("the chat has rows about its access: %+v", messages)
 	}
-	for _, message := range messages {
-		if message.Role != conversation.RoleStatus || message.LifecycleOperationID == "" {
-			t.Fatalf("YOLO feedback became assistant or transient turn content: %+v", message)
-		}
-	}
-	state.Messages.ClearTurnStatus()
 	app.executeSlashCommand("/yolo")
 	app.resolveSessionDecision(decision.ResultMsg{Target: projection.decision, Purpose: "yolo", Confirmed: false})
 	app.resolveSessionDecision(decision.ResultMsg{Target: projection.decision, Purpose: "yolo", Confirmed: true})
-	if len(state.Messages.Messages()) != 2 || app.ws.YoloForAgent(id) {
+	if len(state.Messages.Messages()) != 0 || app.ws.YoloForAgent(id) {
 		t.Fatal("cancel or stale confirmation changed policy/transcript")
+	}
+}
+
+// Full Access in one chat reaches the others and the next one, until a person
+// takes it back in any of them. Security can keep it in one chat.
+func TestFullAccessIsForAllChatsUnlessSecurityKeepsItInOne(t *testing.T) {
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://127.0.0.1:1", func(ws *workspace.Workspace) {
+		ws.OnAppPreferencesCommit = func(edits []setting.Edit) (setting.App, error) {
+			next := ws.AppDefaults()
+			err := setting.ApplyEdits(&next, edits)
+			return next, err
+		}
+	}), t.TempDir())
+	app, shells := shell.app, []remoteJourneyShell{shell}
+	first, second := remoteJourneyCreate(t, shell), remoteJourneyCreate(t, shell)
+	set := func(id string, enabled bool) { t.Helper(); runAppCommand(t, app, app.setAgentYolo(id, enabled)) }
+
+	set(first, true)
+	remoteJourneyUntil(t, shells, func() bool { return app.ws.YoloForAgent(first) && app.ws.YoloForAgent(second) })
+	later := remoteJourneyCreate(t, shell)
+	remoteJourneyUntil(t, shells, func() bool { return app.ws.YoloForAgent(later) })
+	if question, _ := app.fullAccessQuestion(); !strings.Contains(question, "all chats") {
+		t.Fatalf("the question hides its reach: %q", question)
+	}
+	set(later, false)
+	remoteJourneyUntil(t, shells, func() bool {
+		return !app.ws.YoloForAgent(first) && !app.ws.YoloForAgent(second) && !app.ws.YoloForAgent(later)
+	})
+
+	before := app.ws.AppDefaults()
+	after := setting.CloneApp(before)
+	after.Safety.FullAccessIn = setting.FullAccessOneChat
+	runAppCommand(t, app, app.saveSettingsShortcut(setting.ScopeApplication, setting.Edits(before, after), "", nil, 0))
+	remoteJourneyUntil(t, shells, func() bool { return !app.ws.AppDefaults().Safety.FullAccessShared() })
+	set(first, true)
+	remoteJourneyUntil(t, shells, func() bool { return app.ws.YoloForAgent(first) })
+	if app.ws.YoloForAgent(second) || app.ws.AppDefaults().Safety.FullAccess {
+		t.Fatal("one chat gave its Full Access to others")
 	}
 }
 

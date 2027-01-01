@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"image"
 	"image/png"
 	"io"
@@ -50,10 +51,11 @@ type toolResults struct {
 	user   string
 }
 
-func (r *toolResults) all() string {
+// answer is the last message of the person that the model received.
+func (r *toolResults) answer() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return strings.Join(r.seen, "\n")
+	return r.user
 }
 
 func recordingModel(t *testing.T) (*httptest.Server, *toolResults) {
@@ -945,7 +947,8 @@ func TestQuestionsByPermission(t *testing.T) {
 	if len(asks) != 1 || len(asks[0].Options) != 3 {
 		t.Fatalf("asks = %s", mustJSON(asks))
 	}
-	if got := results.all(); !strings.Contains(got, "red") {
+	// The prompt ends with the turn of the answer, not with the one that asked.
+	if got := html.UnescapeString(results.answer()); !strings.Contains(got, "> Which color?\n\nred") {
 		t.Fatalf("the model did not get the answer: %q", got)
 	}
 }
@@ -968,7 +971,7 @@ func TestQuestionsByForm(t *testing.T) {
 	if len(forms) != 1 || len(forms[0].RequestedSchema.Properties) != 2 {
 		t.Fatalf("forms = %s", mustJSON(forms))
 	}
-	got := results.all()
+	got := results.answer()
 	if !strings.Contains(got, "blue") || !strings.Contains(got, "free text") {
 		t.Fatalf("the model did not get the answers: %q", got)
 	}

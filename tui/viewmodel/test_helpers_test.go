@@ -51,6 +51,7 @@ import (
 	"crude/tui/ui"
 	"crude/tui/window"
 	"crude/tui/wm"
+	"crude/types/setting"
 	"crude/workspace"
 )
 
@@ -279,6 +280,7 @@ func newTestApp(t testing.TB) *App {
 			screen: inputScreen,
 		},
 	}
+	app.chat.view = setting.ChatViewFull // the compact view has tests of its own
 	app.launcher.screen = launcherScreen
 	app.lsp.popup = NewLSPPopupState()
 	app.sessions.projections = newSessionProjectionRegistry(th, nil)

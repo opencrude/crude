@@ -141,6 +141,8 @@ type shellDraftProfile struct {
 	store      *clientstate.Store
 	attachment clientstate.Attachment
 	lock       *flock.Flock
+	stopTidy   context.CancelFunc
+	tidied     chan struct{} // closes when the store is tidy or the window closes
 }
 
 // A local file or folder launch can share its inherited terminal ID with
@@ -188,10 +190,19 @@ func openShellDraftProfile(home, profile string) (*shellDraftProfile, error) {
 		_ = lock.Unlock()
 		return nil, err
 	}
-	return &shellDraftProfile{store: store, attachment: attachment, lock: lock}, nil
+	p := &shellDraftProfile{store: store, attachment: attachment, lock: lock, tidied: make(chan struct{})}
+	tidy, stop := context.WithCancel(context.Background())
+	p.stopTidy = stop
+	go func() {
+		defer close(p.tidied)
+		_ = store.Tidy(tidy) // the next window goes on with what is left
+	}()
+	return p, nil
 }
 
 func (p *shellDraftProfile) Close() error {
+	p.stopTidy()
+	<-p.tidied
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err := p.store.Release(ctx, p.attachment.ClientID, p.attachment.Epoch)

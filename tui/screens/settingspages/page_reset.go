@@ -70,7 +70,7 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 		// The Memory Agent page owns how memories are chosen.
 		return pageOwnership{include: [][]string{{"memory"}}, exclude: append([][]string{{"memory", "memory_category"}}, memoryAgentRecall...)}, true
 	case catSafety:
-		return pageOwnership{include: [][]string{{"safety"}}, exclude: [][]string{{"safety", "auto_permission"}, {"safety", "agent_commits"}, {"safety", "agent_pushes"}}}, true
+		return pageOwnership{include: [][]string{{"safety"}}, exclude: [][]string{{"safety", "auto_permission"}, {"safety", "agent_commits"}, {"safety", "agent_pushes"}, {"safety", "full_access"}}}, true
 	case catAutoReviewPolicy:
 		return pageOwnership{include: [][]string{{"safety", "auto_permission"}}, exclude: autoReviewIdentity}, true
 	case catHistory:

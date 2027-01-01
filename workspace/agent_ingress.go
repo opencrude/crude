@@ -124,6 +124,12 @@ func (w *Workspace) ApplyAgentEvent(evt agentstate.Event) AgentReduction {
 	}
 	state := node.State
 	if state.ApplySessionFact(evt) {
+		if evt.Type == "session_questions" {
+			if closed := agentstate.EventString(evt.Data, "closed"); closed != "" {
+				result.Effects.DismissPrompt, result.Effects.DismissBlockID = true, closed
+			}
+			result.Effects.Prompt, _ = w.OpenQuestion(node.ID)
+		}
 		w.agentRevision++
 		result.ChangedAgents = append(result.ChangedAgents, node.ID)
 		result.Accepted, result.Revision = true, w.agentRevision
@@ -450,6 +456,7 @@ func (w *Workspace) snapshotAgent(node *agentstate.Node, includeMessages bool) a
 		snapshot.PlanReview = &review
 	}
 	snapshot.Loops = w.LoopsForAgent(node.ID)
+	snapshot.Question, snapshot.Questions = w.OpenQuestion(node.ID)
 	if includeMessages {
 		snapshot.Messages = state.Messages.Messages()
 	}

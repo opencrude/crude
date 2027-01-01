@@ -312,9 +312,9 @@ func (c *agentHeaderMenu) show(m *App, menu *ui.ContextMenuState, cancel context
 const fullAccessOverlay ui.OverlayID = "session-full-access"
 
 func (c *agentHeaderMenu) confirmFullAccess(m *App) {
+	question, detail := m.fullAccessQuestion()
 	frame := ui.BuildConfirmFrame(m.Theme, ui.ConfirmFrameSpec{
-		Title: "Session access", Question: "Enable Full Access for this session?",
-		Detail:   "Allow commands and edits without asking. This includes requests waiting for approval. Hard blocks and restore safeguards still apply.",
+		Title: "Session access", Question: question, Detail: detail,
 		Severity: ui.ConfirmPromptWarning, Width: min(60, m.width-2), FocusedIndex: 1,
 		Buttons: []ui.ConfirmButtonSpec{
 			{Label: "Enable Full Access", ActionID: ui.ConfirmActionYes},
@@ -323,7 +323,7 @@ func (c *agentHeaderMenu) confirmFullAccess(m *App) {
 	})
 	m.openOneShotConfirm(fullAccessOverlay, frame, func(index int) tea.Cmd {
 		if index == 0 && c.current(m) {
-			m.setAgentYolo(c.node.ID, true)
+			return m.setAgentYolo(c.node.ID, true)
 		}
 		return nil
 	})
@@ -350,6 +350,9 @@ func (c *agentHeaderMenu) accessMenu(m *App) *ui.ContextMenuState {
 					return
 				}
 				m.menus.command = c.review(m, mode)
+				if current == "Full Access" {
+					m.menus.command = tea.Batch(m.menus.command, m.shareFullAccess(false))
+				}
 			}}
 	}
 	menu := ui.QuickMenu("Session access",

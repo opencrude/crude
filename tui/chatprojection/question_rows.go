@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	toolargs "crude/agent/tools"
 	"crude/tui/rendering"
 	"crude/tui/ui"
 	"crude/types/attachment"
@@ -148,6 +149,9 @@ func answeredQuestionRows(msg conversation.ChatMessage, width int, preview bool)
 		block(question, questionPreviewRows)
 		lead := RowSpan{Text: answerBranch, Role: ui.ColorMuted}
 		text := strings.TrimSpace(pair.answer)
+		if text == toolargs.OpenAnswer {
+			continue // the person's message below has the answer
+		}
 		if text == "" || text == "(no answer)" {
 			ml.appendStructuredLine(PaintLine{Spans: []RowSpan{lead, {Text: "No answer", Role: ui.ColorMuted}}}, width)
 			continue

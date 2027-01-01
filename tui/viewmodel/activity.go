@@ -595,6 +595,11 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 			m.requestStopAgent(target.agent)
 		}
 		return nil
+	case shellchat.QuestionsAction:
+		if target, ok := action.Payload.(string); ok {
+			m.toggleQuestion(target)
+		}
+		return nil
 	case shellchat.JobsAction:
 		if target, ok := action.Payload.(string); ok {
 			m.toggleJobs(target)

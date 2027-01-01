@@ -364,6 +364,7 @@ const (
 	fieldSafetyScript         = "safety-script-risk"
 	fieldSafetyRules          = "safety-command-rules"
 	fieldSafetyNotify         = "safety-notify-dangerous"
+	fieldSafetyFullAccess     = "safety-full-access"
 	fieldAutoPermission       = "auto-permission-enabled"
 	fieldAutoPermModel        = "auto-permission-model"
 	fieldAutoPermConfidence   = "auto-permission-confidence"
@@ -1779,7 +1780,19 @@ func (m *Model) buildSafetyForm(settings setting.Safety) *ui.FormModel {
 	rules.Placeholder = "Add rule"
 	rules.Columns = []string{"Pattern", "Kind"}
 	rules.Validator = commandRulesValidator
-	return formModel(
+	var access []*ui.FieldState
+	if m.scope == setting.ScopeApplication {
+		reach := setting.FullAccessAllChats
+		if !settings.FullAccessShared() {
+			reach = setting.FullAccessOneChat
+		}
+		access = []*ui.FieldState{
+			ui.SeparatorFieldState("full-access", "Full Access"),
+			ui.SegmentedFieldState(fieldSafetyFullAccess, "Applies to", []ui.FormOption{{ID: setting.FullAccessAllChats, Label: "All chats"}, {ID: setting.FullAccessOneChat, Label: "One chat"}}, reach,
+				"All chats: when you switch Full Access on or off in a chat, the other chats and new ones follow."),
+		}
+	}
+	return formModel(append(access,
 		ui.SeparatorFieldState("command-policy", "Command policy"),
 		ui.SegmentedFieldState(fieldSafetyConfirmAt, "Ask before", severity("unknown", "project-write", "network", "destructive"), settings.ConfirmAt,
 			"Crude asks before a command of this kind and of every more dangerous kind."),
@@ -1791,7 +1804,7 @@ func (m *Model) buildSafetyForm(settings setting.Safety) *ui.FormModel {
 		ui.SeparatorFieldState("safety-attention", "Notices"),
 		ui.BoolFieldState(fieldSafetyNotify, "Show blocked actions", settings.NotifyDangerous != "off",
 			"Keep a notice of every dangerous or blocked action. Blocks always apply."),
-	)
+	)...)
 }
 
 func (m *Model) buildAutoReviewPolicyForm(settings setting.AutoPermission) *ui.FormModel {
@@ -2893,6 +2906,12 @@ func (m *Model) collectSafety(settings *setting.Safety) {
 		ScriptExecutionRisk: m.value(catSafety, fieldSafetyScript),
 		CommandRules:        parseCommandRules(m.value(catSafety, fieldSafetyRules)),
 		NotifyDangerous:     onOff(m.value(catSafety, fieldSafetyNotify) == "on"),
+		// A chat owns the choice itself. This page owns its reach.
+		FullAccess:   m.layerBase.Safety.FullAccess,
+		FullAccessIn: m.layerBase.Safety.FullAccessIn,
+	}
+	if m.scope == setting.ScopeApplication {
+		settings.FullAccessIn = explicitChoice(m.value(catSafety, fieldSafetyFullAccess), setting.FullAccessAllChats)
 	}
 	auto := autoPermissionFromForm(m.autoReviewer, m.categories[catAutoReviewPolicy].Form)
 	m.autoReviewer = auto
@@ -3185,7 +3204,7 @@ func (m *Model) collectUI(cfg *setting.UI) {
 	cfg.SettingsWindow = m.appearanceChoice("settings-window", cfg.SettingsWindow, cfg.SettingsWindow != nil && *cfg.SettingsWindow)
 	cfg.ContextHelp = defaultString(m.value(catAppearance, "context-help"), "compact")
 	cfg.AttachmentOpen = m.value(catUI, "attachment-open")
-	cfg.ChatView = explicitChoice(m.value(catAppearance, "chat-view"), setting.ChatViewAuto)
+	cfg.ChatView = explicitChoice(m.value(catAppearance, "chat-view"), setting.ChatViewCompact)
 	cfg.RightToLeft = explicitChoice(m.value(catAppearance, "right-to-left"), setting.RightToLeftAuto)
 	cfg.CaretMovement = explicitChoice(m.value(catAppearance, "caret-movement"), setting.CaretMovementVisual)
 	if m.Scope() == setting.ScopeApplication {

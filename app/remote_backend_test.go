@@ -271,7 +271,7 @@ func TestRemoteBackendPairingThatStopsSavesNothing(t *testing.T) {
 	t.Run("window closed", func(t *testing.T) {
 		m := remoteBackendFixture(t)
 		h.access.ClosePairing()
-		if _, err := m.Pair(t.Context(), draft); !strings.Contains(userText(err), "not pairing") {
+		if _, err := m.Pair(t.Context(), draft); !strings.Contains(userText(err), "Pairing is closed") {
 			t.Fatalf("closed window: %v", err)
 		}
 		nothingSaved(t, m)

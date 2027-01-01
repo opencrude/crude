@@ -134,6 +134,8 @@ own project folder over ACP.
   choices. **Always** is a promise of Crude, so it holds for all agents.
   For a call of Crude's own tools the person gets only the question of Crude,
   when the tool runs. Each question has an id of its own.
+- **Questions.** An agent that asks with Crude's own question tool goes on, as a
+  model of Crude does, and gets the answer as the person's next message.
 - **Forms.** A form of the agent (ACP elicitation) shows as Crude questions.
   The answers go back to the agent. Crude declines a form with a field that it
   cannot show.

@@ -208,6 +208,10 @@ func (l *live) sync() {
 		return
 	}
 	if !state.Running {
+		// The answer to an open question starts the next turn of this prompt.
+		if prompt, asks := l.sp.view.PromptFor(l.agentID); asks && prompt.Open {
+			return
+		}
 		if state.TurnIdentity.Generation >= t.target {
 			l.finish(acp.StopReasonEndTurn)
 		}

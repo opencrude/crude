@@ -364,7 +364,11 @@ func (s *Session) humanSteeringMessage(ctx context.Context, delivery collaborati
 		input.ContextParts = parts
 	}
 	prepared, prepareErr := s.prepareInput(ctx, input, cfg, nil, retained...)
-	steeringText := rootprompt.HumanSteeringPrefix() + rootprompt.CollaborationEvent(rootprompt.CollaborationEventData{
+	prefix := rootprompt.HumanSteeringPrefix()
+	if slices.ContainsFunc(event.References, func(r collaboration.Reference) bool { return r.Kind == questionReference }) {
+		prefix = rootprompt.QuestionAnswerPrefix()
+	}
+	steeringText := prefix + rootprompt.CollaborationEvent(rootprompt.CollaborationEventData{
 		Origin: string(event.Origin), EventID: event.ID, ThreadID: event.ThreadID,
 		SenderID: event.SenderID, SenderName: event.SenderName, Kind: string(event.Kind),
 		RequestID: event.RequestID, RequestRevision: event.RequestRevision,

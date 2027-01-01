@@ -44,6 +44,8 @@ type Prompt struct {
 	AutoReview    string
 	QuestionsJSON string
 	IsQuestion    bool
+	// Open marks a question that the agent does not wait for.
+	Open bool
 	// PersonDecides means that the person's settings keep this answer for
 	// them in every permission mode.
 	PersonDecides bool

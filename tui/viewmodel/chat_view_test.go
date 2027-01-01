@@ -79,9 +79,8 @@ func TestCompactChatFindReachesFoldedWork(t *testing.T) {
 	}
 }
 
-// A choice that equals what Automatic shows on this screen is saved as
-// Automatic, so a phone and a desktop keep their own views.
-func TestChatViewChoiceKeepsAutomaticWherePossible(t *testing.T) {
+// A new user reads the compact view. A choice stays for every later chat.
+func TestChatViewStartsCompactAndKeepsTheChoice(t *testing.T) {
 	app, _ := workChatApp(t)
 	saved := func() string { return app.ws.LoadAppSettings().UI.ChatView }
 	choose := func(id string) {
@@ -92,15 +91,17 @@ func TestChatViewChoiceKeepsAutomaticWherePossible(t *testing.T) {
 		runAppCommand(t, app, app.executePaletteCommand(id))
 		app.paintShellFrame()
 	}
-	if app.chatBrief() || app.paletteCommandAvailable("chat.full") {
-		t.Fatal("a desktop starts in the compact view")
-	}
-	choose("chat.compact")
-	if !app.chatBrief() || saved() != setting.ChatViewCompact || !app.activeMessageList().Brief() {
-		t.Fatalf("the compact view is not on: saved %q", saved())
+	app.applyReadingSettings(setting.App{})
+	app.paintShellFrame()
+	if !app.chatBrief() || app.paletteCommandAvailable("chat.compact") {
+		t.Fatal("chats do not start in the compact view")
 	}
 	choose("chat.full")
-	if app.chatBrief() || saved() != "" || app.activeMessageList().Brief() {
-		t.Fatalf("the desktop's own view is saved as %q, want Automatic", saved())
+	if app.chatBrief() || saved() != setting.ChatViewFull || app.activeMessageList().Brief() {
+		t.Fatalf("the full view is not on: saved %q", saved())
+	}
+	choose("chat.compact")
+	if !app.chatBrief() || saved() != "" || !app.activeMessageList().Brief() {
+		t.Fatalf("the compact view is not on: saved %q", saved())
 	}
 }

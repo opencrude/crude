@@ -15,9 +15,9 @@ import (
 	"crude/workspace/commandrun"
 )
 
-func TestStopBlockedQuestionKeepsInboxPassive(t *testing.T) {
-	t.Run("direct", func(t *testing.T) { checkQuestionStop(t, false) })
-	t.Run("journal_with_storage_failure", func(t *testing.T) { checkQuestionStop(t, true) })
+func TestStopBlockedTurnKeepsInboxPassive(t *testing.T) {
+	t.Run("direct", func(t *testing.T) { checkBlockedStop(t, false) })
+	t.Run("journal_with_storage_failure", func(t *testing.T) { checkBlockedStop(t, true) })
 }
 
 func TestStopParkedRootKeepsEvidenceWithoutRestarting(t *testing.T) {
@@ -108,17 +108,17 @@ func TestLateCommandWakeUsesLaunchingAttempt(t *testing.T) {
 	}
 }
 
-func checkQuestionStop(t *testing.T, journal bool) {
+func checkBlockedStop(t *testing.T, journal bool) {
 	t.Helper()
 	server := providersim.New(t)
 	server.Respond(func(r providersim.Request) providersim.Turn {
 		if r.Index == 1 {
-			return simTool("question-1", "question", `{"questions":[{"header":"Choice","question":"Which file?"}]}`)
+			return simTool("command-1", "execute_command", `{"command":"deploy-everything --now"}`) // asks for permission
 		}
 		return providersim.Text("New work handled.").WithoutUsage()
 	})
 	home, project := t.TempDir(), t.TempDir()
-	cfg := modelAttributionConfig(server.BaseURL(providersim.Chat), "stop-question")
+	cfg := modelAttributionConfig(server.BaseURL(providersim.Chat), "stop-blocked")
 	cfg.Agents.Enabled = true
 	*cfg.Agents.Profiles["default"].MultiAgent = true
 	s, err := NewWithSessionDir("", cfg, home, home)
@@ -132,7 +132,7 @@ func checkQuestionStop(t *testing.T, journal bool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close(); _ = store.Close() })
-	s.SetCollaboration(store, "question-owner")
+	s.SetCollaboration(store, "blocked-owner")
 	sender := newMockEventSender()
 	root, err := s.NewOrchestrator(sender)
 	if err != nil {
@@ -151,7 +151,7 @@ func checkQuestionStop(t *testing.T, journal bool) {
 	runID, version := root.collaborationRunIdentity()
 	generation := s.AgentTurnGeneration(root.ID)
 	if ok, _ := s.CancelOrchestrator(root.ID, generation+1); ok {
-		t.Fatal("a stale Stop cancelled the question")
+		t.Fatal("a stale Stop cancelled the approval")
 	}
 	// This job is not a turn-owned process. It may settle after the next
 	// run, but its result must never resume the stopped owner.
@@ -248,13 +248,13 @@ func checkQuestionStop(t *testing.T, journal bool) {
 		}
 		if _, err := store.Publish(t.Context(), collaboration.PublishRequest{
 			SenderID: "human", Origin: collaboration.OriginHuman, Kind: collaboration.EventLifecycleControl,
-			IdempotencyKey: "stop-question", RecipientIDs: []string{root.ID}, RunID: runID, Body: "Stop.",
+			IdempotencyKey: "stop-blocked", RecipientIDs: []string{root.ID}, RunID: runID, Body: "Stop.",
 			References: []collaboration.Reference{{Kind: "control", ID: "cancel", Revision: int(version)}},
 		}); err != nil {
 			t.Fatal(err)
 		}
 	} else if ok, run := s.CancelOrchestrator(root.ID, generation); !ok || run.ID != runID || run.Version != version {
-		t.Fatalf("Stop did not target the question: %+v", run)
+		t.Fatalf("Stop did not target the blocked run: %+v", run)
 	}
 	waitControlJourneyTurn(t, sender, root, "cancelled")
 	if journal {

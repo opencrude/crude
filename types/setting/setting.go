@@ -408,7 +408,24 @@ type Safety struct {
 	AgentCommits   string         `json:"agent_commits,omitempty"`
 	AgentPushes    string         `json:"agent_pushes,omitempty"`
 	AutoPermission AutoPermission `json:"auto_permission"`
+	// FullAccessIn says which chats a choice of Full Access reaches:
+	// FullAccessAllChats or FullAccessOneChat. FullAccess is the last choice
+	// for all chats; only a person sets it, in a chat.
+	FullAccessIn string `json:"full_access_in,omitempty"`
+	FullAccess   bool   `json:"full_access,omitempty"`
 }
+
+// Which chats a choice of Full Access reaches.
+const (
+	FullAccessAllChats = "all"
+	FullAccessOneChat  = "chat"
+)
+
+// FullAccessShared reports whether a choice of Full Access is for all chats.
+func (s Safety) FullAccessShared() bool { return s.FullAccessIn != FullAccessOneChat }
+
+// FullAccessEverywhere reports whether every chat starts with Full Access.
+func (s Safety) FullAccessEverywhere() bool { return s.FullAccess && s.FullAccessShared() }
 
 // Who decides about the commits and pushes of agents.
 const (
@@ -1088,8 +1105,8 @@ type UI struct {
 	// DesktopNotifications selects which agent news reaches the desktop
 	// while the user is away from Crude.
 	DesktopNotifications DesktopNotifications `json:"desktop_notifications,omitzero"`
-	// ChatView selects how much of an agent's work a chat shows: automatic
-	// (the default: compact on a phone, full elsewhere), full or compact.
+	// ChatView selects how much of an agent's work a chat shows: compact (the
+	// default) or full.
 	ChatView string `json:"chat_view,omitempty"`
 	// RightToLeft selects who arranges right-to-left text (Arabic, Persian,
 	// Hebrew): automatic (the default: Crude with joined letters, unless the
@@ -1103,19 +1120,16 @@ type UI struct {
 
 // Chat view choices.
 const (
-	ChatViewAuto    = "auto"
 	ChatViewFull    = "full"
 	ChatViewCompact = "compact"
 )
 
-// ChatViewOrDefault returns a supported chat view. An absent choice is
-// ChatViewAuto.
+// ChatViewOrDefault returns a supported chat view.
 func (s UI) ChatViewOrDefault() string {
-	switch s.ChatView {
-	case ChatViewFull, ChatViewCompact:
-		return s.ChatView
+	if s.ChatView == ChatViewFull {
+		return ChatViewFull
 	}
-	return ChatViewAuto
+	return ChatViewCompact
 }
 
 // Right-to-left text arrangement and caret movement choices.

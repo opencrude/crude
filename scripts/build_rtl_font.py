@@ -25,7 +25,8 @@ paints them only when it knows that the terminal uses this font
 
 - the logos of the agents and services that a person can sign in to, and the
   drop of Crude, from the drawings in scripts/agent_logos. Each one is two
-  cells wide.
+  cells wide. Each has a second drawing with an arrow in its corner, for a chat
+  that comes from that program.
 - the controls: scrollbar thumbs with round ends, a horizontal track in the
   middle of the thumb, the line of a meter, the gap between two panels, and the
   corners of a filled row. Unicode has no character for them.
@@ -68,7 +69,7 @@ VAZIR_DIR = "vazir-code-font-1.1.2/"
 VAZIR_FACE = "dist/Without-Latin/Vazir-Code-Hack-WOL.ttf"
 DESCRIPTION = "Build Crude RTL, the right-to-left fallback font of Crude's terminal window."
 FAMILY = "Crude RTL"
-REVISION = 8.00
+REVISION = 9.00
 VERSION = f"Version {REVISION:.2f}"
 
 # Right-to-left scripts the font carries.
@@ -118,6 +119,13 @@ LOGO_SIZE = 0.98  # the longest side in em, a little less than its two cells
 # The icons of Nerd Fonts start at the edge of their cell and reach over the next
 # one. A logo has its middle where they have theirs, so both stand on one axis.
 LOGO_CENTER = 0.462
+
+# The logos with an arrow. Code point = AWAY_BASE + place in LOGOS * 2 + cell. The
+# logo is smaller and keeps its lower left corner, and the arrow stands in the
+# upper right one with a clear space around it.
+AWAY_BASE = 0x10D100
+AWAY_SCALE = 0.84
+AWAY_ARROW, AWAY_STROKE, AWAY_CLEAR = 0.33, 0.095, 0.075
 
 # The scrollbars. Code point = BAR_BASE + direction * 8 + weight * 4 + part:
 # direction 0 is vertical and 1 horizontal, weight 1 is under the pointer, and
@@ -454,12 +462,34 @@ def logo_outline(name, em):
     return placed
 
 
+def away_outline(logo, em):
+    """A logo with a tilted arrow in its upper right corner."""
+    left, right = (LOGO_CENTER - LOGO_SIZE / 2) * em, (LOGO_CENTER + LOGO_SIZE / 2) * em
+    bottom, top = (CENTER - LOGO_SIZE / 2) * em, (CENTER + LOGO_SIZE / 2) * em
+    small = pathops.Path()
+    logo.draw(TransformPen(small.getPen(), (
+        AWAY_SCALE, 0, 0, AWAY_SCALE, left * (1 - AWAY_SCALE), bottom * (1 - AWAY_SCALE))))
+    edge, size = AWAY_STROKE * em / 2, AWAY_ARROW * em
+    tip, low = (right - edge, top - edge), (right - edge - size, top - edge - size)
+    arrow = pathops.Path()
+    arrow.moveTo(*low)
+    arrow.lineTo(*tip)
+    arrow.moveTo(tip[0] - size * 0.82, tip[1])
+    arrow.lineTo(*tip)
+    arrow.lineTo(tip[0], tip[1] - size * 0.82)
+    space = stroked(arrow, (AWAY_STROKE + 2 * AWAY_CLEAR) * em, pathops.LineCap.ROUND_CAP)
+    line = stroked(arrow, AWAY_STROKE * em, pathops.LineCap.ROUND_CAP)
+    rest = pathops.op(small, space, pathops.PathOp.DIFFERENCE, clockwise=True)
+    return pathops.op(rest, line, pathops.PathOp.UNION, clockwise=True)
+
+
 def logos(em):
     """The two halves of every logo by code point."""
     grid, overlap = GRID * em, OVERLAP * em
     symbols = {}
-    for place, logo in enumerate(LOGOS):
-        outline = logo_outline(logo, em)
+    drawings = [(LOGO_BASE, "logo", place, logo, logo_outline(logo, em)) for place, logo in enumerate(LOGOS)]
+    drawings += [(AWAY_BASE, "away", place, logo, away_outline(outline, em)) for _, _, place, logo, outline in drawings]
+    for base, kind, place, logo, outline in drawings:
         for half in range(2):
             clip = pathops.Path()
             left, right = half * grid - overlap, (half + 1) * grid + overlap
@@ -471,7 +501,7 @@ def logos(em):
             shape = pathops.op(outline, clip, pathops.PathOp.INTERSECTION, clockwise=True)
             placed = pathops.Path()
             shape.draw(TransformPen(placed.getPen(), (1, 0, 0, 1, -half * grid, 0)))
-            symbols[LOGO_BASE + place * 2 + half] = f"logo.{logo}.{half}", placed
+            symbols[base + place * 2 + half] = f"{kind}.{logo}.{half}", placed
     return symbols
 
 
